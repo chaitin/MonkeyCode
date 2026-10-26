@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖真实审批卡、权限菜单、生产 CSS 与隔离预览运行时。
- * [OUTPUT]: 验证用途、详情、按按钮实测宽度切换布局、悬停说明、直接信任及底栏切换、业务问题保留，并保存四种主题的卡片截图。
+ * [INPUT]: 依赖真实审批卡、底栏权限切换、生产 CSS 与隔离预览运行时。
+ * [OUTPUT]: 验证用途、详情、自适应布局、卡片授权效果提示、底栏模式对照与单击和键盘切换、业务问题保留，并保存四种主题的卡片截图。
  * [POS]: 审批体验浏览器回归；node apps/web/test/permissions.browser.mjs，不执行工具或访问用户会话。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -62,7 +62,8 @@ try {
     await trust.hover()
     const tip = page.locator('.permission-trust-tooltip')
     await tip.waitFor()
-    assert.match(await tip.textContent(), english ? /Only this chat.*Ask when needed/ : /仅此对话.*输入框下方.*按需确认/)
+    assert.equal(await tip.textContent(), english ? 'Lets AI edit files and run commands in this chat without asking for approval each time.' : '允许 AI 在此对话中自动修改文件、运行命令，无需每次确认。')
+    assert.equal(await tip.locator('.composer-permission-mode').count(), 0, '卡片只解释本次点击的效果')
     assert.equal(await page.locator('.composer-permission').getAttribute('data-mode'), 'auto', '悬停不会授权')
     const tipBox = await tip.boundingBox()
     assert.ok(tipBox.x >= 0 && tipBox.x + tipBox.width <= width + 1, '提示不能超出窄窗')
@@ -89,27 +90,29 @@ try {
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, '展开后的命令不能撑破窄栏')
     await card.locator('summary').click()
     const permission = page.locator('.composer-permission')
-    await permission.focus()
-    await page.keyboard.press('Space')
-    const menu = page.locator('.composer-permission-menu')
-    await menu.waitFor()
-    assert.equal(await permission.getAttribute('data-mode'), 'auto', '打开菜单不切换模式')
-    const menuBounds = await menu.boundingBox()
-    assert.ok(menuBounds.x >= 0 && menuBounds.x + menuBounds.width <= width + 1)
-    await page.keyboard.press('Escape')
-    await menu.waitFor({ state: 'hidden' })
-    await page.waitForFunction(() => document.activeElement?.classList.contains('composer-permission'))
-    assert.equal(await permission.evaluate(node => node === document.activeElement), true)
+    assert.equal(await permission.getAttribute('aria-haspopup'), null, '底栏保持直接切换')
+    await permission.hover()
+    const composerTip = page.locator('.composer-permission-tooltip')
+    await composerTip.waitFor()
+    assert.equal(await composerTip.locator('.composer-permission-mode').count(), 2, '底栏保留两种模式的对照')
+    assert.match(await composerTip.locator('[data-current] dt').textContent(), english ? /Ask when needed.*Current/ : /按需确认.*当前/)
+    assert.equal(await permission.getAttribute('data-mode'), 'auto', '悬停查看两种模式不改变权限')
+    await page.mouse.move(width - 1, 849)
+    await composerTip.waitFor({ state: 'hidden' })
     await trust.click()
     await card.waitFor({ state: 'detached' })
-    assert.equal(await menu.isVisible(), false, '点击完全信任直接生效，不再打开菜单')
+    assert.equal(await page.getByRole('menu').count(), 0, '点击完全信任直接生效')
     assert.equal(await permission.getAttribute('data-mode'), 'bypassPermissions')
     assert.ok(await page.getByText('页面使用哪一种配色？', { exact: true }).isVisible(), '完全信任不能代答业务问题')
     assert.equal(await page.getByRole('textbox', { name: '消息草稿' }).inputValue(), '保留未发送的草稿')
-    await permission.click()
-    await page.getByRole('menuitemradio', { name: english ? /^Ask when needed/ : /^按需确认/ }).click()
-    await menu.waitFor({ state: 'hidden' })
+    await permission.focus()
+    await page.keyboard.press('Space')
     assert.equal(await permission.getAttribute('data-mode'), 'auto')
+    await permission.click()
+    assert.equal(await permission.getAttribute('data-mode'), 'bypassPermissions', '鼠标单击直接切换')
+    await permission.press('Enter')
+    assert.equal(await permission.getAttribute('data-mode'), 'auto', '键盘回车直接切回')
+    assert.equal(await page.getByRole('menu').count(), 0)
   }
   await page.setViewportSize({ width: 390, height: 850 })
   await page.goto(url({ theme: 'light', purpose: 'Run rendering + logic harness' }))
@@ -120,7 +123,7 @@ try {
   await page.locator('[data-permission-purpose]').waitFor()
   assert.equal(await page.locator('[data-permission-purpose]').textContent(), '执行命令')
   assert.deepEqual(errors, [])
-  process.stdout.write(`审批卡与权限菜单浏览器验证通过；截图：${output}\n`)
+  process.stdout.write(`审批卡授权提示与底栏直接切换验证通过；截图：${output}\n`)
 } finally {
   await browser?.close()
   await server.close()

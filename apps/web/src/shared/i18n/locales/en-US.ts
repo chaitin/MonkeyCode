@@ -401,7 +401,7 @@ export default {
     permissionDetails: 'View details',
     permissionSubmitting: 'Submitting…',
     trustConversation: 'Trust this chat',
-    trustConversationHint: 'Only this chat. Routine actions run automatically. Switch back to “Ask when needed” below the message box.',
+    trustConversationHint: 'Lets AI edit files and run commands in this chat without asking for approval each time.',
     allow: 'Allow once',
     allowAlways: 'Always allow',
     reject: 'Reject',

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖国际化、共享按钮与浮层组件，接收权限和上下文投影。
- * [OUTPUT]: 提供 PermissionControl 与 ContextUsage；权限悬浮提示对照各模式并标出后端确认的当前值，点击菜单显式选择；上下文还没有用量时不画空环。
+ * [OUTPUT]: 提供单击切换的 PermissionControl 与 ContextUsage；权限浮层对照两种模式并按确认值展示，上下文没有用量时不画空环。
  * [POS]: 输入框底栏的权限与上下文控件；动作由调用方注入，不读取会话仓库。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,43 +10,45 @@ import { ArrowShrink02Icon, FlashIcon, ShieldPlusIcon } from '@hugeicons/core-fr
 import type { SessionPermissionMode } from '@monkeyai/protocol'
 import { Button } from '@monkeyai/ui/components/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components/tooltip'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuRadioGroup, DropdownMenuRadioItem } from '@monkeyai/ui/components/dropdown-menu'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
 
 const modeIcon = (mode: string) => (mode === 'bypassPermissions' ? FlashIcon : ShieldPlusIcon)
 
 export function PermissionControl({ mode, disabled, onChange }: { mode: string; disabled?: boolean; onChange(mode: SessionPermissionMode): void }) {
   const { t } = useTranslation()
+  const nextMode: SessionPermissionMode = mode === 'auto' ? 'bypassPermissions' : 'auto'
   const label = t('mode.' + mode, { defaultValue: mode })
-  const rows: SessionPermissionMode[] = mode === 'plan' || mode === 'default' ? [mode, 'auto', 'bypassPermissions'] : ['auto', 'bypassPermissions']
+  const switchHint = t('composer.switchMode', { mode: t('mode.' + nextMode) })
   return (
-    <DropdownMenu modal={false}>
-      <Tooltip>
-        <TooltipTrigger render={<DropdownMenuTrigger render={<Button type="button" variant="ghost" size="xs" className="composer-tool composer-permission" data-mode={mode} disabled={disabled} aria-label={t('composer.permissions') + ': ' + label} />} />}>
-          <HugeiconsIcon icon={modeIcon(mode)} size={14} strokeWidth={1.6} className="composer-permission-icon size-3.5" />
-          <span className="composer-permission-label">{label}</span>
-        </TooltipTrigger>
-        <TooltipContent side="top" align="center" sideOffset={8} className="composer-tooltip composer-permission-tooltip">
-          <dl className="space-y-2">
-            {rows.map(item => <div key={item} className="composer-permission-mode" data-current={item === mode ? '' : undefined}>
-              <dt className="composer-permission-mode-name">
-                <HugeiconsIcon icon={modeIcon(item)} size={14} strokeWidth={1.6} className="size-3.5" aria-hidden="true" />
-                <span className="font-medium">{t('mode.' + item)}</span>
-                {item === mode && <span className="composer-permission-current">{t('composer.currentMode')}</span>}
-              </dt>
-              <dd className="opacity-80">{t('composer.modeHelp.' + item)}</dd>
-            </div>)}
-          </dl>
-        </TooltipContent>
-      </Tooltip>
-      <DropdownMenuContent side="top" align="start" sideOffset={8} className="composer-menu composer-permission-menu w-48 max-w-[calc(100vw-24px)]">
-        <DropdownMenuRadioGroup value={mode} onValueChange={next => { if (!disabled && next !== mode && rows.includes(next as SessionPermissionMode)) onChange(next as SessionPermissionMode) }}>
-          {rows.map(item => <DropdownMenuRadioItem key={item} value={item} disabled={disabled} closeOnClick className="py-2">
-            <HugeiconsIcon icon={modeIcon(item)} size={16} aria-hidden="true" />
-            <span>{t('mode.' + item)}</span>
-          </DropdownMenuRadioItem>)}
-        </DropdownMenuRadioGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <Tooltip>
+      <TooltipTrigger render={<Button type="button" variant="ghost" size="xs" className="composer-tool composer-permission" data-mode={mode} disabled={disabled} aria-label={t('composer.permissions') + ': ' + label + ' · ' + switchHint} onClick={() => { if (!disabled) onChange(nextMode) }} />}>
+        <HugeiconsIcon icon={modeIcon(mode)} size={14} strokeWidth={1.6} className="composer-permission-icon size-3.5" />
+        <span className="composer-permission-label">{label}</span>
+      </TooltipTrigger>
+      <TooltipContent side="top" align="center" sideOffset={8} className="composer-tooltip composer-permission-tooltip">
+        <PermissionModeHelp mode={mode} nextMode={nextMode} />
+      </TooltipContent>
+    </Tooltip>
+  )
+}
+
+function PermissionModeHelp({ mode, nextMode }: { mode: string; nextMode: SessionPermissionMode }) {
+  const { t } = useTranslation()
+  const rows = mode === 'auto' || mode === 'bypassPermissions' ? ['auto', 'bypassPermissions'] : [mode, 'auto', 'bypassPermissions']
+  return (
+    <div className="space-y-3">
+      <dl className="space-y-2">
+        {rows.map(item => <div key={item} className="composer-permission-mode" data-current={item === mode ? '' : undefined}>
+          <dt className="composer-permission-mode-name">
+            <HugeiconsIcon icon={modeIcon(item)} size={14} strokeWidth={1.6} className="size-3.5" aria-hidden="true" />
+            <span className="font-medium">{t('mode.' + item, { defaultValue: item })}</span>
+            {item === mode && <span className="composer-permission-current">{t('composer.currentMode')}</span>}
+          </dt>
+          <dd className="opacity-80">{t('composer.modeHelp.' + item, { defaultValue: '' })}</dd>
+        </div>)}
+      </dl>
+      <p className="opacity-60">{t('composer.switchMode', { mode: t('mode.' + nextMode) })}</p>
+    </div>
   )
 }
 

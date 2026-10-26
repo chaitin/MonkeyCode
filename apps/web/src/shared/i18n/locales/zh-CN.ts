@@ -380,7 +380,7 @@ export default {
     permissionDetails: '查看详情',
     permissionSubmitting: '正在提交…',
     trustConversation: '完全信任此对话',
-    trustConversationHint: '仅此对话，后续常规操作自动执行。可在输入框下方切回「按需确认」。',
+    trustConversationHint: '允许 AI 在此对话中自动修改文件、运行命令，无需每次确认。',
     allow: '允许这次',
     allowAlways: '总是允许',
     reject: '拒绝',

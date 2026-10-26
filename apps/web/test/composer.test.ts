@@ -13,7 +13,6 @@ import * as jsx from 'react/jsx-runtime'
 import * as protocol from '@monkeyai/protocol'
 import { elements, fixture, settle, textContent, tick } from './helpers/composer.ts'
 const require = createRequire(import.meta.url)
-const choosePermission = (composer: ReturnType<ReturnType<typeof fixture>['mount']>, mode: string) => elements(composer.child('PermissionControl')).find(node => node.type === 'DropdownMenuRadioGroup').props.onValueChange(mode)
 
 test('canvas selection follows the current containers without changing the draft and hides during queue editing', async () => {
   const composer = fixture().mount('canvas-selection', {
@@ -52,29 +51,28 @@ test('composer activity follows running and approval states while preserving the
   assert.equal(composer.activity(), undefined)
 })
 
-test('permission menu selects an explicit mode, waits for acknowledgement, and respects disabled controls', async () => {
+test('permission clicks toggle auto and full trust, wait for acknowledgement, and respect disabled controls', async () => {
   const changes: string[] = []
   const composer = fixture().mount('permission', { mode: 'plan', onModeChange: (mode: string) => changes.push(mode) })
   const button = () => elements(composer.child('PermissionControl')).find((node) => node.type === 'button')
   assert.deepEqual([...changes], [])
   assert.equal(button().props['data-mode'], 'plan')
-  assert.equal(button().props.onClick, undefined, 'opening the menu does not switch permissions')
-  choosePermission(composer, 'auto')
+  assert.equal(elements(composer.child('PermissionControl')).some(node => node.type === 'DropdownMenu'), false, 'permission clicks do not open a menu')
+  button().props.onClick()
   assert.deepEqual([...changes], ['auto'])
   assert.equal(button().props['data-mode'], 'plan', 'the displayed mode waits for acknowledgement')
   composer.props.mode = 'auto'
   assert.match(button().props['aria-label'], /mode.auto/)
-  assert.deepEqual(elements(composer.child('PermissionControl')).filter(node => node.type === 'DropdownMenuRadioItem').map(node => node.props.value), ['auto', 'bypassPermissions'])
-  choosePermission(composer, 'bypassPermissions')
+  button().props.onClick()
   assert.deepEqual([...changes], ['auto', 'bypassPermissions'])
   composer.props.mode = 'bypassPermissions'
   assert.match(button().props['aria-label'], /mode.bypassPermissions/)
-  choosePermission(composer, 'auto')
+  button().props.onClick()
   assert.deepEqual([...changes], ['auto', 'bypassPermissions', 'auto'])
   const locked = fixture().mount('permission-controls-disabled', { controlsDisabled: true, onModeChange: (mode: string) => changes.push(mode) })
   const lockedControl = elements(locked.child('PermissionControl')).find((node) => node.type === 'button')
   assert.equal(lockedControl.props.disabled, true)
-  choosePermission(locked, 'bypassPermissions')
+  lockedControl.props.onClick()
   assert.deepEqual([...changes], ['auto', 'bypassPermissions', 'auto'])
   // 普通和设计会话在其他配置应用中仍能切，避免等待授权期间被共享的 configuring 状态锁住
   const variantChanges: string[] = []
@@ -87,14 +85,14 @@ test('permission menu selects an explicit mode, waits for acknowledgement, and r
     })
     const configuringControl = elements(configuring.child('PermissionControl')).find((node) => node.type === 'button')
     assert.equal(configuringControl.props.disabled, false)
-    choosePermission(configuring, 'bypassPermissions')
+    configuringControl.props.onClick()
   }
   assert.deepEqual(variantChanges, ['normal:bypassPermissions', 'design:bypassPermissions'])
   // 运行中也能切换：引擎对后续工具调用立即生效，不用等轮次结束
   const running = fixture().mount('permission-running', { mode: 'auto', running: true, onModeChange: (mode: string) => changes.push(mode) })
   const control = elements(running.child('PermissionControl')).find((node) => node.type === 'button')
   assert.equal(control.props.disabled, false)
-  choosePermission(running, 'bypassPermissions')
+  control.props.onClick()
   assert.deepEqual([...changes], ['auto', 'bypassPermissions', 'auto', 'bypassPermissions'])
   // 已有会话发出消息后 prompt 请求到轮次结束才返回，submitting 持续整轮，这期间也要能切
   const sending = fixture().mount('permission-sending', { mode: 'auto', onSubmit: () => new Promise<void>(() => {}), onModeChange: (mode: string) => changes.push(mode) })
@@ -103,7 +101,7 @@ test('permission menu selects an explicit mode, waits for acknowledgement, and r
   await tick()
   const inFlight = elements(sending.child('PermissionControl')).find((node) => node.type === 'button')
   assert.equal(inFlight.props.disabled, false)
-  choosePermission(sending, 'bypassPermissions')
+  inFlight.props.onClick()
   assert.deepEqual([...changes], ['auto', 'bypassPermissions', 'auto', 'bypassPermissions', 'bypassPermissions'])
   // 新对话创建中还没有会话可切，仍然禁用
   const creating = fixture().mount('permission-creating', { mode: 'auto', newSession: true, onSubmit: () => new Promise<void>(() => {}), onModeChange: (mode: string) => changes.push(mode) })
@@ -500,7 +498,7 @@ test('operation failures use one notification and leave no error text below the 
   composer.button('composer.addAttachment').props.onClick()
   await tick()
   assert.equal(composer.error(), 'composer.attachmentRestart')
-  choosePermission(composer, 'bypassPermissions')
+  elements(composer.child('PermissionControl')).find(node => node.type === 'button').props.onClick()
   await tick()
   assert.equal(composer.error(), 'Permission change rejected')
   composer.props.running = true
