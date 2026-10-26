@@ -1,5 +1,5 @@
-// [INPUT]: 真实磁盘文件、本机/远程文件入口及可选大视频工作区。
-// [OUTPUT]: 验证超过旧预算的媒体 HEAD、首尾 Range、下载及非媒体预算；提供手动浏览器验收服务。
+// [INPUT]: 真实磁盘文件、工作区根句柄、本机/远程文件入口及可选大视频工作区。
+// [OUTPUT]: 验证媒体范围请求、文档预算与预检后文件替换；提供手动浏览器验收服务。
 // [POS]: 大媒体传输回归，浏览器夹具不进入产品二进制。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package httpserver
@@ -66,16 +66,21 @@ func TestLargeMediaIsStreamedWithoutDocumentBudget(t *testing.T) {
 }
 
 func TestSendFileRechecksOpenedIdentityAndDocumentBudget(t *testing.T) {
-	root := t.TempDir()
-	target := filepath.Join(root, "document.pdf")
-	if err := os.WriteFile(target, []byte("original"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	info, err := os.Stat(target)
+	directory := t.TempDir()
+	root, err := os.OpenRoot(directory)
 	if err != nil {
 		t.Fatal(err)
 	}
-	replacement := filepath.Join(root, "replacement.pdf")
+	defer root.Close()
+	target := filepath.Join(directory, "document.pdf")
+	if err := os.WriteFile(target, []byte("original"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	info, err := root.Lstat("document.pdf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	replacement := filepath.Join(directory, "replacement.pdf")
 	if err := os.WriteFile(replacement, []byte("must not be served"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -83,11 +88,11 @@ func TestSendFileRechecksOpenedIdentityAndDocumentBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	w := httptest.NewRecorder()
-	sendFile(w, httptest.NewRequest("GET", "/document.pdf", nil), target, info, "application/pdf")
+	sendFile(w, httptest.NewRequest("GET", "/document.pdf", nil), root, "document.pdf", info, "application/pdf")
 	if w.Code != http.StatusNotFound || strings.Contains(w.Body.String(), "must not be served") {
 		t.Fatalf("replaced file accepted: %d %q", w.Code, w.Body.String())
 	}
-	info, err = os.Stat(target)
+	info, err = root.Lstat("document.pdf")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,9 +100,59 @@ func TestSendFileRechecksOpenedIdentityAndDocumentBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	w = httptest.NewRecorder()
-	sendFile(w, httptest.NewRequest("HEAD", "/document.pdf", nil), target, info, "application/pdf")
+	sendFile(w, httptest.NewRequest("HEAD", "/document.pdf", nil), root, "document.pdf", info, "application/pdf")
 	if w.Code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("grown document bypassed budget: %d", w.Code)
+	}
+}
+
+// 首次设置响应头时，身份预检已完成，文件尚未打开；在此模拟路径被替换。
+type beforeFileOpenWriter struct {
+	*httptest.ResponseRecorder
+	before func()
+}
+
+func (w *beforeFileOpenWriter) Header() http.Header {
+	if before := w.before; before != nil {
+		w.before = nil
+		before()
+	}
+	return w.ResponseRecorder.Header()
+}
+
+func TestWorkspaceFilesRejectsReplacementWithSameSizeAndModTime(t *testing.T) {
+	directory := t.TempDir()
+	target, replacement := filepath.Join(directory, "document.pdf"), filepath.Join(directory, "replacement.pdf")
+	modified := time.Unix(1700000000, 0)
+	for path, content := range map[string]string{target: "original", replacement: "replaced"} {
+		if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, modified, modified); err != nil {
+			t.Fatal(err)
+		}
+	}
+	files := NewWorkspaceFiles(func(string) string { return directory })
+	link, err := files.Link("session", "document.pdf", 0, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parts := strings.SplitN(strings.TrimPrefix(link, "/files/"), "/", 2)
+	before := httptest.NewRecorder()
+	files.Serve(before, httptest.NewRequest("GET", link, nil), parts[0], parts[1])
+	if before.Code != http.StatusOK || before.Body.String() != "original" {
+		t.Fatalf("unchanged workspace file rejected: %d %q", before.Code, before.Body.String())
+	}
+	replaced := false
+	w := &beforeFileOpenWriter{ResponseRecorder: httptest.NewRecorder(), before: func() {
+		if err := os.Rename(replacement, target); err != nil {
+			t.Fatal(err)
+		}
+		replaced = true
+	}}
+	files.Serve(w, httptest.NewRequest("GET", link, nil), parts[0], parts[1])
+	if !replaced || w.Code != http.StatusNotFound || strings.Contains(w.Body.String(), "replaced") {
+		t.Fatalf("replacement accepted by workspace entry: changed=%v status=%d body=%q", replaced, w.Code, w.Body.String())
 	}
 }
 

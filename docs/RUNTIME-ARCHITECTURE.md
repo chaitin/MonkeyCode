@@ -58,7 +58,7 @@
 
 ```
 GET  /acp                      ACP over WebSocket，一帧一条 JSON-RPC
-GET  /files/<sessionId>/<path> 会话目录内的文件：realpath 限制在 cwd 内；Range、MIME、64 MiB 上限
+GET  /files/<grant>/<path>     根句柄限制会话目录；Range、MIME；媒体流式交付，非媒体上限 200 MiB
 *    /cap/<server>/mcp         反向代理到已注册能力的 MCP 服务
 GET  /health
 ```
@@ -246,7 +246,7 @@ renderer                       design-provider（MCP）              runtime
 - **会话头只给点名的能力。** `X-MonkeyAI-Session-ID` 只加在 `_meta.capabilities` 点名的能力的服务上；`auto` 能力（浏览器）照旧从工具调用的 `_meta` 取会话，免得每个新会话多一次热更新。点名能力的会话在 `session/new` 时先经 `session/generate_id` 拿到 ID。
 - **设置页与资源快照。** `hostCapabilities.browser` 改为 `capabilities: { [id]: { available, reason?, servers, auto } }`；`_monkeyai/capabilities/list` 与 `changed` 也带 `available`、`reason`。原因码是 `capability_unavailable`、`engine_not_started`、`mcp_name_conflict`、`capability_unresponsive`。
 - **渲染能力。** `main/capabilities/render.ts` 注册 `monkeyai-render`（`agent: false`，没有 `session` 段），工具 `render_html { session_id, path, html, width, height } → { data_url }`，只经 `/cap` 给界面和之后的 design-provider 用。它是无会话的回环 MCP 服务（`startLoopbackMcp`）：每次请求核对随机 bearer，拒绝带 `Origin` 的请求，浏览器页面不能绕过 runtime 直连。
-- **`/files`。** grant 是 `会话 ID.过期时间.签名`，签名密钥每个进程启动时随机生成，runtime 重启后旧地址全部失效；有效期默认 12 小时、最长 24 小时。文件经 realpath 限制在会话工作区内，只认已知的媒体与网页类型；HTML 带禁止联网、提交表单与嵌套的 CSP（它与 runtime 的 API 同源）。`workspace/publish` 发布的页面只放内存，单页 2 MiB、每个进程最多 64 页，会话删除时一并丢掉。
+- **`/files`。** grant 是 `会话 ID.过期时间.签名`，签名密钥每个进程启动时随机生成，runtime 重启后旧地址全部失效；有效期默认 12 小时、最长 24 小时。文件通过同一工作区 `os.Root` 预检和打开；`Root.Lstat` 从句柄取得身份，避免 Windows 的延迟路径查询。打开后核对身份与最新大小，拒绝被替换的文件；末端符号链接拒绝，父级链接遵循 Root 的根内相对链接规则。只认已知的媒体、网页与文档类型；媒体流式交付，非媒体上限 200 MiB。HTML 带禁止联网、提交表单与嵌套的 CSP（它与 runtime 的 API 同源）。`workspace/publish` 发布的页面只放内存，单页 2 MiB、每个进程最多 64 页，会话删除时一并丢掉。
 - **一次性会话。** `_meta.runOnce` 要求 `_meta.model` 和一个真实存在的目录，默认免审批（没有人能应答），只装 `_meta.capabilities` 点名的能力、不装 `auto` 能力与账号资源；增量只发给创建它的连接，连接断开时没跑完的一并取消删除（`server/one-shot.ts`）。
 
 ## 5. 宿主（main）

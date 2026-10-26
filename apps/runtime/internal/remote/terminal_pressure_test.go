@@ -1,7 +1,7 @@
 //go:build !windows
 
 // [INPUT]: 依赖真实 runtime/PTY、中转、受限链路、64 MiB 文件及持续 SSE。
-// [OUTPUT]: 记录空载和并发负载的控制请求 P95，并检查回显、传输字节和连接存活。
+// [OUTPUT]: 记录控制请求 P95；负载不足时输出终端状态、首个连接错误与最近输出。
 // [POS]: 校准链路下的性能门禁；审批经过实际持久业务，真实网络另行验收。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package remote_test
@@ -64,7 +64,9 @@ func pressureConnection(t *testing.T, ctx context.Context, f *endpointFixture, t
 			_, data, err := ws.Read(ctx)
 			if err != nil {
 				p.mu.Lock()
-				p.err = err
+				if p.err == nil {
+					p.err = err
+				}
 				close(p.changed)
 				p.changed = make(chan struct{})
 				p.mu.Unlock()
@@ -76,6 +78,8 @@ func pressureConnection(t *testing.T, ctx context.Context, f *endpointFixture, t
 				Data       string `json:"data"`
 				Generation uint64 `json:"controlGeneration"`
 				Code       string `json:"code"`
+				Reason     string `json:"reason"`
+				Resource   string `json:"resource"`
 				Nonce      string `json:"nonce"`
 			}
 			if json.Unmarshal(data, &frame) != nil {
@@ -93,8 +97,8 @@ func pressureConnection(t *testing.T, ctx context.Context, f *endpointFixture, t
 					p.output = bytes.Clone(p.output[len(p.output)-128*1024:])
 				}
 			}
-			if frame.Type == "error" {
-				p.err = fmt.Errorf("terminal error: %s", frame.Code)
+			if frame.Type == "error" && p.err == nil {
+				p.err = fmt.Errorf("terminal error: %s (reason=%s resource=%s)", frame.Code, frame.Reason, frame.Resource)
 			}
 			close(p.changed)
 			p.changed = make(chan struct{})
@@ -392,7 +396,12 @@ func TestTerminalAndBulkDataKeepControlLatencyBounded(t *testing.T) {
 		t.Fatal("uploaded file changed in transit")
 	}
 	if downloaded.Load() != 64<<20 || uploaded.Load() != 64<<20 || sseBytes.Load() < 4096 || terminal.bytes.Load() < 64*1024 {
-		t.Fatalf("missing concurrent workload: download=%d upload=%d SSE=%d terminal=%d", downloaded.Load(), uploaded.Load(), sseBytes.Load(), terminal.bytes.Load())
+		terminal.mu.Lock()
+		terminalErr := terminal.err
+		recent := string(terminal.output[max(0, len(terminal.output)-512):])
+		terminal.mu.Unlock()
+		state = terminalState(t, control, f.sessionID)
+		t.Fatalf("missing concurrent workload: download=%d upload=%d SSE=%d terminal=%d state=%s lastError=%s socketError=%v recentOutput=%q", downloaded.Load(), uploaded.Load(), sseBytes.Load(), terminal.bytes.Load(), state.State, state.LastError, terminalErr, recent)
 	}
 	queryP95, mutationP95, echoP95 := percentile(loadedQuery), percentile(loadedMutation), percentile(echoes)
 	approvalP95 := percentile(loadedApproval)

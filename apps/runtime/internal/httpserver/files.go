@@ -1,6 +1,6 @@
-// [INPUT]: 依赖会话工作区查询、文件系统与能力提供方地址。
-// [OUTPUT]: 提供本机文件服务和流式能力代理；远程代理复用转发器并追加会话校验。
-// [POS]: 本机文件与能力访问边界；签名和真实路径校验独立于主连接 token。
+// [INPUT]: 依赖会话工作区查询、os.Root 文件身份与目录边界、能力提供方地址。
+// [OUTPUT]: 提供本机文件服务和流式能力代理；文件通过同一根句柄预检与读取。
+// [POS]: 本机文件与能力访问边界；签名和根目录校验独立于主连接 token。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package httpserver
 
@@ -237,8 +237,15 @@ func (f *WorkspaceFiles) Serve(w http.ResponseWriter, r *http.Request, grant, ra
 		plain(w, http.StatusNotFound, "Not found")
 		return
 	}
-	target := filepath.Join(append([]string{cwd}, parts...)...)
-	info, err := os.Lstat(target)
+	root, err := os.OpenRoot(cwd)
+	if err != nil {
+		plain(w, http.StatusNotFound, "Not found")
+		return
+	}
+	defer root.Close()
+	target := filepath.Join(parts...)
+	// Root.Lstat 从句柄取得文件身份；Windows 的 os.Lstat 会延迟按路径读取文件 ID。
+	info, err := root.Lstat(target)
 	if err != nil || !info.Mode().IsRegular() {
 		plain(w, http.StatusNotFound, "Not found")
 		return
@@ -247,25 +254,10 @@ func (f *WorkspaceFiles) Serve(w http.ResponseWriter, r *http.Request, grant, ra
 		plain(w, http.StatusRequestEntityTooLarge, "file_too_large")
 		return
 	}
-	real, err := filepath.EvalSymlinks(target)
-	if err != nil {
-		plain(w, http.StatusNotFound, "Not found")
-		return
-	}
-	root, err := filepath.EvalSymlinks(cwd)
-	if err != nil {
-		plain(w, http.StatusNotFound, "Not found")
-		return
-	}
-	rel, err := filepath.Rel(root, real)
-	if err != nil || rel == "" || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
-		plain(w, http.StatusNotFound, "Not found")
-		return
-	}
 	if r.URL.Query().Get("download") == "1" {
 		w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": info.Name()}))
 	}
-	sendFile(w, r, real, info, contentType)
+	sendFile(w, r, root, target, info, contentType)
 }
 
 // 媒体直接流式交付，不沿用文档/内联预览的整文件大小预算。
@@ -273,7 +265,8 @@ func streamingMediaType(contentType string) bool {
 	return strings.HasPrefix(contentType, "video/") || strings.HasPrefix(contentType, "audio/")
 }
 
-func sendFile(w http.ResponseWriter, r *http.Request, path string, info os.FileInfo, contentType string) {
+// info 必须来自同一 Root 的 Lstat，打开后继续核对身份与最新大小。
+func sendFile(w http.ResponseWriter, r *http.Request, root *os.Root, path string, info os.FileInfo, contentType string) {
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Accept-Ranges", "bytes")
 	w.Header().Set("Cache-Control", "no-store")
@@ -286,7 +279,7 @@ func sendFile(w http.ResponseWriter, r *http.Request, path string, info os.FileI
 		plain(w, http.StatusRequestedRangeNotSatisfiable, "invalid_range")
 		return
 	}
-	file, err := os.Open(path)
+	file, err := root.Open(path)
 	if err != nil {
 		plain(w, http.StatusNotFound, "Not found")
 		return

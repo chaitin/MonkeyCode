@@ -20,7 +20,7 @@
 - `session_reads_test.go`：真实 TLS/yamux 的大历史、工具全文与只读队列；验证原文和设备身份，控制连接继续可用。
 - `control_backpressure_test.go`：停止消费 64 MiB 下载正文，验证两条 ACP 仍可查询和变更；关闭下载只回收该数据流。
 - `network_shape_test.go`：有界、保序的链路仿真；控制与数据隧道共用每方向带宽和单程延迟。
-- `terminal_pressure_test.go`：校准 100 Mbps/50 ms 链路下的 64 MiB 上传下载、SSE 与 PTY 并发；量测查询、变更及持久审批 P95。
+- `terminal_pressure_test.go`：校准 100 Mbps/50 ms 链路下的 64 MiB 上传下载、SSE 与 PTY 并发及控制 P95；负载不足时输出终端状态、错误码、首个连接错误和最近输出，避免 EOF 覆盖原始错误。
 - `approval_pressure_test.go`：独立引擎发起真实审批；通过操作接口回答，核对磁盘中的完成状态及引擎收到的唯一答案。
 - `config_reads_test.go`：真实 TLS/yamux 验证大配置数据读取、设置回执、设备身份及资源管理权限。
 - `service.go`：本机远程开关、状态、授时诊断及账号启停；先断开访问，再保存关闭状态与同步撤销。
