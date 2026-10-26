@@ -6,7 +6,7 @@
 
 - `publisher-dn.mts`：打包校验用的 ESM 发布者比对（verify-win7-package.mjs 核对签名者与 app-update.yml 的 publisherName）；公司名比对 CN，DN 按配置属性匹配，拒绝重复属性与歧义。客户端不再在 Win7 上核对更新包签名。
 
-- `platform.ts`：BrowserView 工作台分组、跨窗口移动、导航和固定宿主身份；把 ws 构造器交给 runtime。
+- `platform.ts`：BrowserView 工作台分组、跨窗口移动、导航和固定宿主身份；原生标题栏按钮选择主题实色，避免旧图层透明合成为黑块；把 ws 构造器交给 runtime。
 - `install.ts`：在共享业务求值前安装 Win7 平台。
 - `pptx-export.ts`：构建时替换共享 PPTX 导出，保留类型签名并返回现有不可用错误码；阻断未随兼容包提供的设计技能与 sharp 依赖。
 - `fetch.ts`：文件响应与 Electron HTTP 请求；接受 URL 或 Request，保留请求体、MIME、取消、缓存控制和凭据选项。

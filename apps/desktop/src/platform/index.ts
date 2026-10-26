@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 Electron 类型、宿主能力契约与 Web 请求类型。
- * [OUTPUT]: 定义宿主身份、传输、原生视图、工作台与平台安装接口。
+ * [OUTPUT]: 定义宿主身份、标题栏背景策略、传输、原生视图、工作台与平台安装接口。
  * [POS]: 桌面版本差异边界；业务只能读取已安装实现，平台不依赖主进程业务。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -30,8 +30,11 @@ export interface NativeWorkbench {
 }
 
 export type ProtocolHandler = (request: Request) => Response | Promise<Response>
+export type TitleBarOverlayBackground = 'transparent' | 'opaque'
 
 export interface DesktopPlatform {
+  /** 默认透出页面背景；旧原生按钮图层无法透底时使用主题实色。 */
+  readonly titleBarOverlayBackground?: TitleBarOverlayBackground
   readonly terminalOptions?: { useConpty?: boolean; useConptyDll?: boolean }
   readonly features: HostFeatures
   readonly appName: string

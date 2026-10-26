@@ -1,3 +1,9 @@
+/*
+ * [INPUT]: 依赖本机背景偏好生成的 CSS 变量、根主题状态与工作台布局。
+ * [OUTPUT]: 绘制窗口、标题栏和侧栏的壁纸及遮罩，并提供背景预览样式。
+ * [POS]: 共享主题的背景层；只改变外壳，不覆盖画布作品与文件预览。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 /* 壳层壁纸统一衔接；仅创建页的收起侧栏叠加少量白色，不改变其他页面。 */
 html[data-custom-background] #root {
   isolation: isolate;

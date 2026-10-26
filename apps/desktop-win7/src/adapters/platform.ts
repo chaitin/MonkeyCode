@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 Electron 22 BrowserView、旧协议适配、网络、frame 规则与 ws。
- * [OUTPUT]: 提供 Win7 DesktopPlatform；按工作台分组挂载、隐藏与移动 BrowserView。
- * [POS]: 共享主进程的旧版原生边界；原生圆角不可用，位置与可见性保持独立。
+ * [OUTPUT]: 提供 Win7 DesktopPlatform；原生标题栏按钮使用主题实色，工作台按组挂载、隐藏与移动。
+ * [POS]: 共享主进程的旧版原生边界；按钮不依赖透明合成，原生圆角不可用，位置与可见性独立。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { BrowserView, BrowserWindow, protocol, session } from 'electron'
@@ -46,6 +46,7 @@ function nativeView(owner: () => BrowserWindow, webPreferences: Electron.WebPref
 
 export const platform: DesktopPlatform = {
   features,
+  titleBarOverlayBackground: 'opaque',
   terminalOptions: { useConpty: false, useConptyDll: false },
   appName: 'MonkeyAI Legacy',
   appScheme: 'monkeyai-legacy',
