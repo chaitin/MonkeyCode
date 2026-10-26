@@ -9,6 +9,10 @@
       "2in1",
       "tablet"
     ],
+    // 配了 executableBinaryPaths 却不设解压模式时，非 PC/2in1 的安装检测会在解析阶段
+    // 直接失败：BusinessError 17700010 / 8522711。本机 2in1 能装上，不能代表审核通过。
+    // 见 modulecheck schema：compressNativeLibs 默认 false（libs 不压缩、安装时直接加载）。
+    "compressNativeLibs": true,
     "executableBinaryPaths": [
       {
         // MonkeyAI 的 Go 运行时（scripts/runtime-go.mjs --os ohos --arch arm64）
