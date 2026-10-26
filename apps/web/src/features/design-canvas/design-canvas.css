@@ -2935,6 +2935,13 @@ body.is-chat-resizing .design-chat-resize-handle::after {
 .design-canvas-world .design-canvas-node-thinking strong {
   font-size: var(--placeholder-font-size);
 }
+.design-canvas-node-content:has(.design-canvas-image-generation) {
+  z-index: 8;
+  isolation: isolate;
+}
+.design-canvas-node:has(.design-canvas-image-generation) .design-canvas-markups {
+  z-index: 1;
+}
 .design-canvas-image-generation,
 .design-canvas-image-generation-surface,
 .design-canvas-image-generation-surface > div {

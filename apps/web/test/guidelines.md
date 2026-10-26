@@ -175,7 +175,7 @@
 - `browser-inspiration.browser.mjs`：真实 Chromium 加载 BrowserPane 与生产样式，在国内/国际全部轮换窗口及明暗主题下逐个解码 79 个本地图标，校验透明度、标志内容、实际 16px 衬底上的像素对比，不以文件存在或文字回退代替 Logo 验收；截图保存在临时目录，不访问外部网站。
 - `browser-preview.test.ts`：验证预览资格由画布产物决定，排除隐藏、草稿和空图片。
 - `browser-state.test.ts`：回归场景包括：delayed status from the previous runtime cannot restore its browser connection。
-- `canvas-lock-isolation.test.ts`：覆盖七种节点类型及空容器、GIF、图片序列、PPT、音视频工程变体；全部锁来源按节点/会话隔离及 HTML 草稿隔离，210 组忙碌目标与空闲节点的真实指针拖动及撤销；验证媒体/HTML 工具栏只根据自身实际锁禁用，音频分离、GIF 分帧、视频截帧可跨容器并行且失败/完成只释放自身状态，旧截帧不关闭新弹窗，同名节点跨会话独立。
+- `canvas-lock-isolation.test.ts`：覆盖七种节点类型及空容器、GIF、图片序列、PPT、音视频工程变体；全部锁来源按节点/会话隔离及 HTML 草稿隔离，210 组忙碌目标与空闲节点的真实指针拖动及撤销；验证媒体/HTML 工具栏只根据自身实际锁禁用，音频分离、GIF 分帧、视频截帧可跨容器并行且失败/完成只释放自身状态，旧截帧不关闭新弹窗，同名节点跨会话独立。已标注图片进入生成后，点阵表面盖住容器，标注层不叠在点阵上；生成结束后标注层回到原容器。
 - `canvas-appearance.test.ts`：回归场景包括：canvas appearance persists per session and ignores invalid values。
 - `canvas-selection.test.ts`：所有容器类型共享选中/编辑描边，类型阴影和样式导入顺序不覆盖选框；水印、分组/工程/序列拖入及拒绝、空容器虚线、框选、裁剪/切片、字幕、钢笔和擦除光标避免随画布缩放变粗。
 - `canvas-selection.browser.mjs`：独立运行 `node apps/web/test/canvas-selection.browser.mjs`，使用 Playwright Chromium 或系统 Chrome，验证 10%–800%、DPR 1/2、正反样式顺序下的真实 CSS；截图逐像素检查全部容器的 1px 选框与钢笔 2px 路径，真实进入全屏验证字幕线宽重置，不依赖仅检查 CSS 字符串。
