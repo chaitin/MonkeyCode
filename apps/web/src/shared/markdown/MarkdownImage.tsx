@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖图片节点、上层注入的图片读取能力与宿主外链入口。
+ * [OUTPUT]: 导出 MarkdownImage、MarkdownImageContext 与 MarkdownImages。
+ * [POS]: Markdown 的图片边界；区分内嵌、远程与工作区图片，不自行读取文件。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { createContext, useContext, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'

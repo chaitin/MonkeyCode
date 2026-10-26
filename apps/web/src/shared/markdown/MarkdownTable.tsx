@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 markstream 表格节点、剪贴板与共享按钮。
+ * [OUTPUT]: 导出 MarkdownTable 与 tableClipboard，提供表格及 HTML/Markdown 复制。
+ * [POS]: Markdown 的表格适配器；复制解析结果，避免混入交互控件。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useState, type ComponentProps } from 'react'
 import { TableNode } from 'markstream-react'
 import { useTranslation } from 'react-i18next'

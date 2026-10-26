@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖界面语言与 markstream 的默认文案注册入口。
+ * [OUTPUT]: 导出 applyMarkdownLocale，整体替换 Markdown 控件文案。
+ * [POS]: Markdown 的语言适配器；切换语言时提交完整词表。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { setDefaultI18nMap } from 'markstream-react'
 import type { Locale } from '@/shared/prefs/store'
 

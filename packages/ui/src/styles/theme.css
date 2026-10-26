@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖 shadcn.css 基础色值、Tailwind 主题指令与 dark/data-accent 状态。
- * [OUTPUT]: 提供应用字体、字号、控件尺寸及八种强调色的明暗变量。
+ * [OUTPUT]: 提供应用字体、字号、控件尺寸及八种强调色的明暗变量；普通强调统一字重，嵌套强调保持标题、表头或外层强调的字重。
  * [POS]: 共享样式的产品主题层；在生成的 preset 后加载，供工作台与命名主题复用。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,8 +10,8 @@
    给手写 CSS 引用的 Tailwind 变量要用 @theme static 强制输出：Tailwind 默认只输出它编译时见过引用的变量，
    各组件自己引入的 CSS 不在同一次编译里，引用没输出的变量会直接失效。
 
-   字体规则刻意不放进 @layer base：preset 的 base 层可能带自己的 html 字体规则，
-   无层级的规则优先级高于任何 @layer，无论谁先谁后都覆盖得住。 */
+   html 的字体规则不放进 @layer base，以覆盖 preset 的默认字体。
+   语义标签的默认字重放进 base，允许组件通过工具类明确覆盖。 */
 
 /* -- 字体 -- */
 
@@ -58,10 +58,20 @@ html {
   font-weight: var(--weight-regular);
 }
 
-/* preflight 给 b/strong 的是 bolder，那是相对刻度，算在 MiSans 的内部刻度上会错档，直接钉死。 */
-b,
-strong {
-  font-weight: var(--weight-bold);
+/* -- 文字强调 -- */
+/* b/strong 用阅读强调档；MiSans Bold 的 630 过重，不适合正文。
+   显式 font-bold 保留独立档位，嵌套强调也不再通过 bolder 逐层增重。 */
+@layer base {
+  b,
+  strong {
+    font-weight: var(--weight-strong);
+  }
+  th {
+    font-weight: var(--weight-demibold);
+  }
+  :where(h1, h2, h3, h4, h5, h6, th, b, strong) :is(b, strong) {
+    font-weight: inherit;
+  }
 }
 
 /* JetBrains Mono 是通用刻度，不能跟着 MiSans 的内部刻度变细。 */

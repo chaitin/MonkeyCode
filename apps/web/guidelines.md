@@ -161,4 +161,6 @@ Logo 概念板等 Agent 新建且尚未提交的 HTML 产物读取持久 draft �
 
 画布创建菜单仅在真正空白处双击时打开：除检查事件目标外，还按当前平移/缩放与图片旋转命中可见节点，避免指针捕获将双击重定向到视口后误开菜单；锁定和处理中节点同样阻止创建。创建菜单开放图片容器、视频容器、视频工程、音频工程、文本容器与网页原型容器（HTML），点击后关闭菜单并调用对应创建路径。
 
+界面字重由 `packages/ui/src/styles/theme.css` 定义。正文强调与表头使用语义档位；Markdown 文档和聊天共用阅读字重。`app/styles.css` 将 markstream 的控件字重映射到主题。画布的 `design-canvas.css`、`canvas-groups.css`、`media-project-export-status.css` 和 `text-whiteboard.css` 中的界面文字按角色选择档位。白板作品继续读取节点的字体与字重，保留原有的 bold 强调档和 600 标题字重；空白提示、编辑与预览使用应用字重。
+
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

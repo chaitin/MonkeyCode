@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖共享 UI 变量、工作台结构与 Markdown 渲染样式。
- * [OUTPUT]: 提供工作台布局、普通/设计对话的面板宽度响应与文字选择边界；用户 Markdown 格式继承气泡的主题字色。界面默认禁选，输入和显式正文保留选择。点进区域后，全选不再跨到旁边的正文。
+ * [OUTPUT]: 提供工作台布局、面板宽度响应与文字选择边界；所有 Markdown 共用阅读字重，第三方控件映射到主题字重。用户 Markdown 继承气泡字色。界面默认禁选，显式正文保留选择，全选不跨区。
  * [POS]: app 的样式入口；首页与会话按完整内容区计算同一阅读宽度，普通会话内容区沿用外层面板圆角供展开遮罩读取。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -398,16 +398,14 @@ body.is-chat-dragging .workspace-stage-gap {
 /* 字体与主题共用；文档保留库的阅读间距，会话单独收紧排版。 */
 .markdown {
   font-family: var(--font-sans);
-  font-weight: var(--weight-regular);
+  font-weight: var(--weight-normal);
   color: var(--mk-fg);
 }
 .markdown-chat {
-  font-weight: var(--weight-normal);
   color: var(--chat-prose-color);
 }
 /* 气泡根节点保留主题前景色；标题、加粗和代码只继承气泡字色。 */
 .chat-message[data-role='user'] [data-user-markdown] strong {
-  font-weight: var(--weight-bold);
   color: inherit;
 }
 .chat-message[data-role='user'] [data-user-markdown] .user-markdown-inline-code,
@@ -433,9 +431,12 @@ body.is-chat-dragging .workspace-stage-gap {
   white-space: pre;
 }
 .chat-message[data-role='user'] [data-user-markdown] .user-markdown-heading {
-  font-weight: var(--weight-bold);
+  font-weight: var(--weight-demibold);
   line-height: 1.35;
   color: inherit;
+}
+.chat-message[data-role='user'] [data-user-markdown] .user-markdown-heading strong {
+  font-weight: inherit;
 }
 .chat-message[data-role='user'] [data-user-markdown] .user-markdown-heading[data-heading='1'] {
   font-size: 1.15em;
@@ -449,8 +450,22 @@ body.is-chat-dragging .workspace-stage-gap {
   color: inherit;
 }
 .markdown-chat .strong-node {
-  font-weight: var(--weight-strong);
   color: var(--chat-emphasis-color);
+}
+
+/* -- 第三方字重适配 -- */
+/* markstream 自带的 500/600 属于通用刻度；界面控件与表头统一使用应用字重。 */
+.markstream-react .font-medium,
+.markstream-react .code-block-header .code-header-title,
+.markstream-react .html-preview-frame__title {
+  font-weight: var(--weight-medium);
+}
+.markstream-react .font-semibold,
+.markstream-react .admonition-node__title,
+.markstream-react .admonition-header,
+.markstream-react .mermaid-modal-title,
+.markstream-react .mode-btn.is-active {
+  font-weight: var(--weight-demibold);
 }
 
 /* 段落与顶层列表共用间距；列表项首尾不再额外叠加段落留白。 */

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖图表尺寸、视口尺寸与源 SVG。
+ * [OUTPUT]: 导出适应视口、定点缩放和隔离 SVG 标识的快照函数及类型。
+ * [POS]: Mermaid 与共享缩放查看器使用的纯计算及快照工具。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 export interface Size { width: number; height: number }
 export interface DiagramTransform { x: number; y: number; scale: number }
 

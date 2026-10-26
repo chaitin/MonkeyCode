@@ -1,3 +1,9 @@
+/*
+ * [INPUT]: 依赖设计任务选择器、示例卡片与共享主题变量。
+ * [OUTPUT]: 提供任务入口、分类、示例卡片与输入框的样式。
+ * [POS]: 首页和设计会话共用的任务入口外观。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 @property --design-task-metal-angle {
   syntax: '<angle>';
   inherits: false;
@@ -327,7 +333,7 @@
 .design-example-card:hover .design-example-preview { border-color: color-mix(in srgb, var(--foreground) 24%, var(--border)); box-shadow: 0 14px 28px -18px color-mix(in srgb, var(--foreground) 48%, transparent); }
 .design-example-more { text-decoration: none; }
 .design-example-more .design-example-preview { display: grid; place-items: center; align-content: center; gap: 8px; background: var(--muted); color: var(--muted-foreground); }
-.design-example-more-mark { font-size: 30px; font-weight: 300; line-height: 1; }
+.design-example-more-mark { font-size: 30px; font-weight: var(--weight-normal); line-height: 1; }
 .design-example-more-label { font-size: var(--text-sm); font-weight: var(--weight-medium); line-height: 1.35; }
 .design-example-more:hover .design-example-more-mark, .design-example-more:hover .design-example-more-label { color: var(--foreground); }
 .design-example-card[aria-pressed="true"] .design-example-preview { border-color: var(--foreground); box-shadow: 0 0 0 2px var(--background), 0 0 0 4px var(--foreground); }

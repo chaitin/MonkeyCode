@@ -1,3 +1,9 @@
+/*
+ * [INPUT]: 依赖画布分组节点、拖放状态与共享主题变量。
+ * [OUTPUT]: 提供分组卡片、拖放提示与面包屑样式。
+ * [POS]: 画布分组的界面外观；标题与操作文字沿用全局字重。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 .design-canvas-node.is-group {
   border-radius: 14px;
   background: var(--background);
@@ -5,7 +11,7 @@
 }
 .design-canvas-node.is-group .design-canvas-node-content { border-radius: inherit; }
 .design-canvas-node.is-group.is-group-drop-target { --canvas-node-border-color: transparent; --canvas-node-ring: 0 0 0 calc(var(--selection-outline-width, 1px) * 2) var(--ring); }
-.design-canvas-group-drop-label { position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; border-radius: inherit; background: color-mix(in oklab, var(--background) 88%, transparent); color: var(--foreground); font-size: 13px; font-weight: 500; pointer-events: none; }
+.design-canvas-group-drop-label { position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; border-radius: inherit; background: color-mix(in oklab, var(--background) 88%, transparent); color: var(--foreground); font-size: 13px; font-weight: var(--weight-medium); pointer-events: none; }
 .design-canvas-group-move-dialog .canvas-select-trigger { width: 100%; height: 36px; padding: 0 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--background); color: var(--foreground); font-size: 13px; }
 .design-canvas-group-move-dialog .canvas-select-trigger:focus-visible { border-color: var(--ring); box-shadow: 0 0 0 2px color-mix(in oklab, var(--ring) 22%, transparent); }
 .design-canvas-group-card {
@@ -21,7 +27,7 @@
 .design-canvas-group-heading { display: flex; align-items: center; gap: .5em; color: var(--muted-foreground); font-size: .8em; }
 .design-canvas-group-heading svg { width: 1.5em; height: 1.5em; flex-shrink: 0; }
 .design-canvas-group-heading > :last-child { margin-left: auto; white-space: nowrap; }
-.design-canvas-group-title { margin-top: .7em; font-size: 1.25em; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: auto; }
+.design-canvas-group-title { margin-top: .7em; font-size: 1.25em; font-weight: var(--weight-demibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: auto; }
 .design-canvas-group-title[role='button'] { width: fit-content; max-width: 100%; cursor: text; }
 .design-canvas-group-title[role='button']:hover { text-decoration: underline dashed; text-decoration-color: var(--muted-foreground); text-underline-offset: .3em; }
 .design-canvas-group-title:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
@@ -69,9 +75,9 @@
 .design-canvas-group-breadcrumb > button { display: inline-flex; align-items: center; flex-shrink: 0; height: 32px; padding: 0 10px; border: 0; border-radius: 999px; background: transparent; color: var(--muted-foreground); font: inherit; white-space: nowrap; text-decoration: none; cursor: pointer; transition: background-color .15s, color .15s; }
 .design-canvas-group-breadcrumb > button:hover { background: var(--muted); color: var(--foreground); text-decoration: none; }
 .design-canvas-group-breadcrumb > button:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
-.design-canvas-group-breadcrumb-separator { flex-shrink: 0; color: var(--muted-foreground); opacity: .5; font-weight: 400; }
-.design-canvas-group-breadcrumb > strong { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 32px; padding: 0 8px; font-weight: 500; }
+.design-canvas-group-breadcrumb-separator { flex-shrink: 0; color: var(--muted-foreground); opacity: .5; font-weight: var(--weight-regular); }
+.design-canvas-group-breadcrumb > strong { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 32px; padding: 0 8px; font-weight: var(--weight-medium); }
 .design-canvas-group-breadcrumb > strong > svg { color: var(--muted-foreground); }
 .design-canvas-group-breadcrumb > strong > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .design-canvas-group-breadcrumb.is-group-leave-target { border-color: var(--ring); box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 25%, transparent), 0 3px 12px #00000008; }
-.design-canvas-group-breadcrumb > .design-canvas-group-leave-label { padding: 0 8px; color: var(--foreground); font-weight: 500; white-space: nowrap; }
+.design-canvas-group-breadcrumb > .design-canvas-group-leave-label { padding: 0 8px; color: var(--foreground); font-weight: var(--weight-medium); white-space: nowrap; }

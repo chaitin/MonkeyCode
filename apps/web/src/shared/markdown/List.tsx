@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 markstream 列表节点的起始编号与条目。
+ * [OUTPUT]: 导出 MarkdownList，按最长编号预留列表缩进。
+ * [POS]: Markdown 的列表适配器；保留原生编号与嵌套结构。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import type { ComponentProps, CSSProperties } from 'react'
 import { ListNode } from 'markstream-react'
 

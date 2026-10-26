@@ -1,3 +1,9 @@
+/*
+ * [INPUT]: 依赖共享播放器控件结构、播放进度与主题字重。
+ * [OUTPUT]: 提供播放条、时间、音量、进度与全屏控件样式。
+ * [POS]: 画布、会话和文件播放器共用的控制条外观。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 .video-playback-controls { position:absolute; z-index:4; right:0; bottom:0; left:0; box-sizing:border-box; display:flex; flex-direction:column; gap:.15em; padding:.45em .65em .3em; color:rgb(255 255 255 / .92); background:transparent; container-type:inline-size; font-size:calc(var(--control-border-width,1px) * 12); line-height:1; user-select:none; }
 .video-playback-controls[hidden] { display:none; }
 .video-playback-row { display:flex; align-items:center; gap:.35em; min-width:0; font-size:clamp(calc(var(--control-border-width,1px) * 10),4.5cqw,calc(var(--control-border-width,1px) * 12)); }
@@ -6,7 +12,7 @@
 .video-playback-controls button:disabled { opacity:.4; cursor:default; }
 .video-playback-controls button svg { width:1.4em; height:1.4em; fill:none; stroke:currentColor; stroke-width:1.2; stroke-linecap:round; stroke-linejoin:round; }
 .video-playback-controls .video-playback-solid { fill:currentColor; stroke:none; }
-.video-playback-time { flex:none; white-space:nowrap; font-weight:400; font-variant-numeric:tabular-nums; text-shadow:0 1px 2px rgb(0 0 0 / .3); }
+.video-playback-time { flex:none; white-space:nowrap; font-weight:var(--weight-regular); font-variant-numeric:tabular-nums; text-shadow:0 1px 2px rgb(0 0 0 / .3); }
 .video-playback-spacer { flex:1; }
 .video-playback-progress { display:block; flex:none; appearance:none; box-sizing:border-box; width:100%; height:1em; margin:0; padding:0; border:0; border-radius:0; background:transparent; cursor:pointer; font:inherit; }
 .video-playback-progress::-webkit-slider-runnable-track { height:.125em; border-radius:1em; background:linear-gradient(to right,#fff var(--video-progress),rgb(255 255 255 / .4) var(--video-progress)); }

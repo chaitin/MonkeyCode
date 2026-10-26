@@ -1,1 +1,7 @@
+/*
+ * [INPUT]: MermaidBlock 保留的样式入口。
+ * [OUTPUT]: 不增加图表专用规则；放大样式由共享查看器提供。
+ * [POS]: Markdown 的 Mermaid 样式边界，避免重复定义缩放查看器外观。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 /* 放大查看器的样式在 shared/ui/zoom-viewer.css，Mermaid 与图片附件共用 */

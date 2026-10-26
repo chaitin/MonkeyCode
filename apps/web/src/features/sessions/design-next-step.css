@@ -1,3 +1,9 @@
+/*
+ * [INPUT]: 依赖设计后续动作菜单结构与共享主题字重。
+ * [OUTPUT]: 提供后续动作分组、菜单和操作文案的布局与状态样式。
+ * [POS]: 会话设计入口的样式；字体沿用全局主题档位。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 .design-next-step {
   width: 100%;
   margin-bottom: 8px;
@@ -22,7 +28,7 @@
   gap: 7px;
   color: var(--foreground);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: var(--weight-demibold);
 }
 
 .design-next-step-kicker svg {
@@ -68,7 +74,7 @@
   padding: 0 3px;
   color: var(--muted-foreground);
   font-size: 10px;
-  font-weight: 620;
+  font-weight: var(--weight-demibold);
   letter-spacing: 0.06em;
 }
 
@@ -106,7 +112,7 @@
   overflow: hidden;
   color: var(--foreground);
   font-size: 11px;
-  font-weight: 580;
+  font-weight: var(--weight-strong);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -183,7 +189,7 @@
 .design-next-step-copy > span {
   color: var(--foreground);
   font-size: 12px;
-  font-weight: 570;
+  font-weight: var(--weight-strong);
 }
 
 .design-next-step-copy small {

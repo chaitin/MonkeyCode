@@ -235,6 +235,10 @@ Markdown 统一使用 `apps/web/src/shared/markdown` 的组件。
 | 主题 | shadcn token；ThemeProvider 支持 system / light / dark，并把主题色写到根元素的 `data-accent` | 三层样式：preset 产物 `shadcn.css` 不手改，团队决策在最后引入的 `theme.css`；主题色是一组预制强调色，与明暗模式独立组合，每色各有浅深两套并满足对比度；主色按落点分角色：实心底色用 `primary`，它的悬停用 `primary-hover`，写在页面上的文字、描边、指示线和半透明浅底用 `primary-text`，深色模式下后者浅一档 |
 | 测试 | Node.js test runner、JSDOM（store 与组件）、原生 Electron 冒烟脚本 | 使用临时目录、模拟账号和本地服务验证交互与隔离 |
 
+字重统一由 `packages/ui/src/styles/theme.css` 提供。界面正文用 `regular`，阅读正文用 `normal`，控件标签用 `medium`，普通强调用 `strong`，标题与表头用 `demibold`。`b` / `strong` 的默认字重处于基础样式层，允许显式工具类覆盖；标题、表头和外层强调中的嵌套强调继承父级字重，避免变细或重复增重。
+
+界面 CSS 按文字角色引用主题字重。第三方 Markdown 控件在 `app/styles.css` 统一映射到主题字重。代码、等宽字体和用户作品保留各自刻度；白板作品的原有强调与标题字重不随阅读档位调整。
+
 ## 6. 前端目录（apps/web）
 
 前端是独立应用，不在 Electron 项目里。内部六层，依赖只能向下，features 之间不许互相 import，只有 services 允许做 I/O：

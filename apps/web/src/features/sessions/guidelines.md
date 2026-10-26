@@ -54,8 +54,8 @@
 - `composer-layout.css`（在 shared/ui）：编辑区、顶部内容行、实时画布选区提示、画布外观和缩略图布局；顶部内容正常占位，新建设计任务保留项目选择底栏，已有设计会话隐藏底栏；展开面板与遮罩共用换算到 fixed 包含块的内容区边界，遮罩沿用内容区圆角，以黑色透明底压暗背景。
 - `connection.ts`：维护连接纪元与指数重连排期，使过期响应失效。
 - `conversation-outline.css`：对话导航轨与轮次列表的布局样式。
-- `design-next-step.css`：设计后续动作菜单的布局样式。
-- `design-resource-picker.css`：设计资源检索与选择面板样式；按输入卡片宽度切换文字和图标入口。
+- `design-next-step.css`：设计后续动作菜单布局；标题和操作文字沿用共享主题字重。
+- `design-resource-picker.css`：设计资源检索与选择面板样式，文字沿用共享主题字重；按输入卡片宽度切换文字和图标入口。
 - `design-system-zh.ts`：提供设计系统名称与分类的中文映射；目录本身来自远程。
 - `design-resource-error.ts`：将设计目录和 MCP 错误映射为可翻译原因码；未知原因保留截断原文供排查。
 - `design-resource-media.ts`：媒体地址补短期 token，加载失败刷新一次；token 只出现在 URL 里。

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实 UI 组件、生产 CSS 与隔离的预览运行时。
- * [OUTPUT]: 提供审批与权限切换、普通/设计会话面板、主区导航、基础控件和媒体工程的隔离浏览器验收入口。
+ * [OUTPUT]: 提供审批与权限切换、普通/设计会话面板、主区导航、字体、基础控件和媒体工程的隔离浏览器验收入口。
  * [POS]: 仅测试夹具；不登录账号，不调用模型，不写真实工作区。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -46,6 +46,7 @@ const { WorkspacePanel } = await import('../src/features/workspace/WorkspacePane
 const { useContextPanel } = await import('../src/features/workspace/useContextPanel')
 const { PermissionCard, QuestionCard } = await import('../src/features/sessions/InteractionCards')
 const { PermissionControl } = await import('../src/features/sessions/ComposerControls')
+const { TypographyPreview } = await import('./typography-preview')
 
 function PermissionPreview() {
   const [mode, setMode] = useState('auto')
@@ -137,6 +138,7 @@ function Preview() {
   const [ratio, setRatio] = useState('16:9')
   const [model, setModel] = useState({})
   if (params.get('scene') === 'permission') return <PermissionPreview />
+  if (params.get('scene') === 'typography') return <TypographyPreview />
   if (params.get('scene') === 'design-navigation') return <MemoryRouter initialEntries={['/sessions/navigation-preview']}><DesignNavigationPreview /></MemoryRouter>
   if (params.get('scene') === 'header') return <HeaderPreview />
   if (params.get('scene') === 'adjust') return <AdjustPreview />

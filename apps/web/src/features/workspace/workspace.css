@@ -482,7 +482,7 @@
   flex-direction: column;
   gap: 2px;
 }
-.design-browser-login strong { font-size: 13px; font-weight: 600; }
+.design-browser-login strong { font-size: 13px; font-weight: var(--weight-demibold); }
 .design-browser-login small { color: var(--muted-foreground); font-size: 12px; }
 .design-browser-login-import { border-radius: 999px; }
 .workspace-placeholder {

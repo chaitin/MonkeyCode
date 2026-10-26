@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖文本节点、Tiptap Markdown 编辑能力与共享弹窗。
+ * [OUTPUT]: 提供文本卡片、只读预览与可保存的白板编辑器。
+ * [POS]: 画布文稿的展示与编辑边界；卡片保留节点字体，预览和编辑使用应用字体，保存由调用方执行。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import { EditorContent, useEditor, useEditorState, type Editor } from '@tiptap/react'

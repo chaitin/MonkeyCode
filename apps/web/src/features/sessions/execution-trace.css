@@ -523,7 +523,7 @@
   background: color-mix(in srgb, var(--primary-text) 8%, var(--background));
   color: color-mix(in srgb, var(--primary-text) 72%, var(--foreground));
   font-size: 10px;
-  font-weight: var(--weight-semibold);
+  font-weight: var(--weight-demibold);
 }
 .browser-research-site > svg {
   width: 12px;

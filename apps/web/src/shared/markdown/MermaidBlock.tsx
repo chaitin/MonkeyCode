@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 markstream 图表、diagram-viewport 快照与共享 ZoomViewer。
+ * [OUTPUT]: 导出 MermaidBlock，提供图表及可缩放的完整快照。
+ * [POS]: Markdown 的 Mermaid 适配器；放大查看复用图片查看器。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useId, useState, type ComponentProps } from 'react'
 import { MermaidBlockNode } from 'markstream-react'
 import { useTranslation } from 'react-i18next'
