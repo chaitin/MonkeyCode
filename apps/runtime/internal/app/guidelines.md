@@ -71,7 +71,7 @@
 - `session_http_test.go`：只读鉴权、诊断元数据兼容、方法白名单、并发回收及大历史不走控制回放的回归。
 - `state_details_test.go`：只读状态详情、文件身份、无广播及本机协商隔离。
 - `history_refresh_test.go`：隔离引擎接收大输入后，经远程 ACP 通知修订并通过 HTTP 读取原文；本机不能启用远程格式。
-- `workspace.go`：工作区目录、文件、Git 和签名地址；聊天引用按会话批量验证，远程文件带设备身份，受 files/read 权限保护。
+- `workspace.go`：工作区目录、文件、Git 和签名地址；聊天引用按会话批量验证，远程文件带设备身份，受 files/read 权限保护；本机 download 用途生成 attachment 链接，浏览器无需先读取整文件字节。
 - `workspace_references_test.go`：实际远程 ACP 验证引用批次、设备身份、文件权限和 UTF-8 路径预算。
 
 - `expert_import_test.go`：沿真实本机 ACP 验证专家 ZIP 只读零 HTTP 预览、完整技能资源与规则新建、专家依赖 UUID、无规则导入、摘要变化与无效输入零写入、部分失败保留已创建资源和配置回执；远程 ACP 即使具备资源与文件权限也不得接收本机路径。

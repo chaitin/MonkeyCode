@@ -1,10 +1,10 @@
 /**
- * [INPUT]: 视频生成记录、真实 React DOM 与限时文件读取/保存替身。
+ * [INPUT]: 视频生成记录、真实 React DOM、限时文件读取与宿主流式保存替身。
  * [OUTPUT]: 验证安全提取、完整长结果播放、对话播放器、历史重开、失败重试、截断全文和会话隔离。
  * [POS]: 对话视频预览回归，不调用视频生成模型。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { test } from 'node:test'
+import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import * as React from 'react'
 import type { ToolCallView } from '../src/entities/tool-call/types.ts'
@@ -36,14 +36,21 @@ test('only successful video generation calls and safe generated-video files qual
   assert.equal(generatedVideo(JSON.stringify({ source_path: '.monkeyai/design/canvas/assets/videos/clip.mp4', mime_type: 'video/mp4' }))?.path, '.monkeyai/design/canvas/assets/videos/clip.mp4')
 })
 
-async function fixture(t: { after(fn: () => Promise<void> | void): void }, kind = 'electron') {
+async function fixture(t: TestContext, kind = 'electron') {
   const dom = createMarkdownDom()
+  t.mock.method(globalThis, 'fetch', async (_url: unknown, options: RequestInit) => {
+    assert.equal(options.method, 'HEAD', '界面只读取元数据，不读取原文件字节')
+    return new Response(null, { headers: { ETag: 'original' } })
+  })
+  t.mock.method(window.HTMLMediaElement.prototype, 'pause', () => {})
+  t.mock.method(window.HTMLMediaElement.prototype, 'load', () => {})
   const { createRoot } = await import('react-dom/client')
-  const requests: { method: string; params: { sessionId: string; path: string } }[] = []
-  const saved: { bytes: Uint8Array; name: string }[] = []
+  const requests: { method: string; params: { sessionId: string; path: string; purpose?: string } }[] = []
+  const saved: { sessionId: string; path: string; downloadId: string }[] = []
+  const cancelled: string[] = []
   let responder = async (_params: { sessionId: string; path: string }): Promise<{ url: string }> => ({ url: `http://localhost/files/video-${requests.length}.mp4` })
   let fullOutput = async () => output
-  let saveFile = async (bytes: Uint8Array, name: string) => { saved.push({ bytes, name }); return { saved: true } }
+  let saveVideo = async (sessionId: string, path: string, downloadId: string): Promise<{ saved: boolean }> => { saved.push({ sessionId, path, downloadId }); return { saved: true } }
   const loader = createSourceLoader({
     '@hugeicons/react': { HugeiconsIcon: () => null },
     '@hugeicons/core-free-icons': {},
@@ -52,7 +59,7 @@ async function fixture(t: { after(fn: () => Promise<void> | void): void }, kind 
     '@/services/acp': { connect: async () => ({ request: async (method: string, params: { sessionId: string; path: string }) => { requests.push({ method, params }); return responder(params) } }) },
     '@/services/acp/files': { clientFiles: { isRemote: () => false } },
     '@/entities/tool-call/output': { fetchToolOutput: (..._args: unknown[]) => fullOutput() },
-    '@/services/host': { host: { kind, saveFile: (...args: [Uint8Array, string]) => saveFile(...args) } },
+    '@/services/host': { host: { kind, saveWorkspaceVideo: (...args: [string, string, string]) => saveVideo(...args), cancelWorkspaceVideo: async (id: string) => { cancelled.push(id) } } },
   })
   const { GeneratedVideo } = loader.load(loader.source('features/sessions/GeneratedVideo.tsx')) as { GeneratedVideo: React.ComponentType<{ sessionId: string; call: ToolCallView }> }
   const container = document.createElement('div')
@@ -60,12 +67,12 @@ async function fixture(t: { after(fn: () => Promise<void> | void): void }, kind 
   const root = createRoot(container)
   t.after(async () => { await React.act(async () => root.unmount()); container.remove(); dom.close() })
   return {
-    dom, container, requests, saved,
+    dom, container, requests, saved, cancelled,
     render: (sessionId = 'source', value = call) => React.act(async () => root.render(React.createElement(GeneratedVideo, { sessionId, call: value }))),
     remove: () => React.act(async () => root.render(null)),
     respond: (fn: typeof responder) => { responder = fn },
     fullOutput: (fn: typeof fullOutput) => { fullOutput = fn },
-    saveFile: (fn: typeof saveFile) => { saveFile = fn },
+    saveVideo: (fn: typeof saveVideo) => { saveVideo = fn },
   }
 }
 
@@ -105,7 +112,7 @@ test('link failures keep a retryable video card and playback errors renew the li
   f.respond(async () => { throw new Error('file_not_found') })
   await f.render()
   await f.dom.reveal()
-  assert.match(f.container.querySelector('[role="alert"]')?.textContent ?? '', /video.unavailable/)
+  assert.match(f.container.querySelector('[role="alert"]')?.textContent ?? '', /video.missing/)
   assert.equal(f.container.querySelector('video'), null)
   f.respond(async () => ({ url: `http://localhost/files/retry-${f.requests.length}.mp4` }))
   await click(button(f.container, 'session.retry'))
@@ -162,70 +169,62 @@ test('late video links cannot leak into a different source session', async t => 
   await f.dom.reveal()
   f.respond(async () => ({ url: 'http://localhost/files/new.mp4' }))
   await f.render('new')
+  await f.dom.reveal()
   assert.equal(f.container.querySelector('video')?.src, 'http://localhost/files/new.mp4')
   await React.act(async () => resolve({ url: 'http://localhost/files/old.mp4' }))
   assert.equal(f.container.querySelector('video')?.src, 'http://localhost/files/new.mp4')
 })
 
-test('downloads obtain a fresh link and preserve the original bytes through the native save dialog', async t => {
+test('downloads delegate the source session and path to native streaming save without reading the file in the renderer', async t => {
   const f = await fixture(t)
-  const bytes = new Uint8Array([0, 1, 2, 255])
-  t.mock.method(globalThis, 'fetch', async () => new Response(bytes, { headers: { 'Content-Type': 'video/mp4' } }))
   await f.render()
   await f.dom.reveal()
   await click(button(f.container, 'video.save'))
-  assert.equal(f.requests.length, 2)
-  assert.deepEqual(f.saved, [{ bytes, name: 'clip.mp4' }])
-  f.saveFile(async () => { throw new Error('save_failed') })
+  assert.equal(f.requests.length, 1, '下载由宿主重新签发地址，不复用界面播放地址')
+  assert.equal(f.saved.length, 1)
+  assert.equal(f.saved[0]!.sessionId, 'source')
+  assert.equal(f.saved[0]!.path, path)
+  assert.match(f.saved[0]!.downloadId, /^[0-9a-f-]{36}$/)
+  f.saveVideo(async () => { throw new Error('save_failed') })
   await click(button(f.container, 'video.save'))
   assert.match(f.container.querySelector('[role="alert"]')?.textContent ?? '', /video.saveFailed/)
   assert.equal(button(f.container, 'video.save').disabled, false)
 })
 
-test('browser downloads use the original video blob and release the temporary URL after the click', async t => {
+test('browser downloads stream through a fresh download grant without creating an in-memory file copy', async t => {
   const f = await fixture(t, 'browser')
-  const bytes = new Uint8Array([1, 2, 3])
-  let downloaded: Blob | undefined
   let clicked = false
-  let release: (() => void) | undefined
-  const revoked: string[] = []
-  t.mock.method(globalThis, 'fetch', async () => new Response(bytes, { headers: { 'Content-Type': 'video/mp4' } }))
-  t.mock.method(URL, 'createObjectURL', (blob: Blob) => { downloaded = blob; return 'blob:video-download' })
-  t.mock.method(URL, 'revokeObjectURL', (url: string) => { revoked.push(url) })
-  t.mock.method(window, 'setTimeout', (callback: () => void) => { release = callback; return 1 })
+  t.mock.method(URL, 'createObjectURL', () => { assert.fail('不应创建整文件 Blob') })
   t.mock.method(window.HTMLAnchorElement.prototype, 'click', function (this: HTMLAnchorElement) {
     clicked = true
     assert.equal(this.download, 'clip.mp4')
-    assert.equal(this.href, 'blob:video-download')
+    assert.equal(this.href, 'http://localhost/files/video-2.mp4')
+    assert.equal(this.rel, 'noreferrer')
     assert.equal(this.isConnected, true)
   })
   await f.render()
   await f.dom.reveal()
   await click(button(f.container, 'video.save'))
   assert.equal(clicked, true)
-  assert.equal(downloaded?.type, 'video/mp4')
-  assert.deepEqual(new Uint8Array(await downloaded!.arrayBuffer()), bytes)
+  assert.deepEqual(f.requests.at(-1)?.params, { sessionId: 'source', path, purpose: 'download' })
   assert.equal(f.container.querySelector('a'), null)
-  assert.deepEqual(revoked, [])
-  release!()
-  assert.deepEqual(revoked, ['blob:video-download'])
 })
 
 test('changing the source session cancels a pending download without saving stale bytes or showing a false error', async t => {
   const f = await fixture(t)
-  let finish!: (response: Response) => void
-  let signal: AbortSignal | undefined
-  t.mock.method(globalThis, 'fetch', async (_url: unknown, options: { signal: AbortSignal }) => {
-    signal = options.signal
-    return new Promise<Response>(resolve => { finish = resolve })
+  let finish!: (result: { saved: boolean }) => void
+  let downloadId: string | undefined
+  f.saveVideo(async (_sessionId, _path, id) => {
+    downloadId = id
+    return new Promise(resolve => { finish = resolve })
   })
   await f.render('old')
   await f.dom.reveal()
   await click(button(f.container, 'video.save'))
   assert.equal(button(f.container, 'video.saving').disabled, true)
   await f.render('new')
-  assert.equal(signal?.aborted, true)
-  await React.act(async () => finish(new Response(new Uint8Array([42]))))
+  assert.deepEqual(f.cancelled, [downloadId])
+  await React.act(async () => finish({ saved: true }))
   assert.deepEqual(f.saved, [])
   assert.equal(f.container.querySelector('[role="alert"]'), null)
   assert.equal(button(f.container, 'video.save').disabled, false)

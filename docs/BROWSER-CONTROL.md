@@ -16,7 +16,7 @@ pnpm dev
 
 `pnpm dev` 会准备开发版扩展和 native host。单独准备可以使用 `pnpm browser:prepare:dev`。
 
-当前桥接协议为 4，Desktop、helper 和扩展须同步更新。修改扩展源码后重新构建，并在浏览器扩展管理页重新加载扩展。native host 异常退出时可在设置的「连接管理」中点击「重新连接」重启连接组件。
+当前桥接协议为 4，Desktop、helper 和扩展须同步更新。修改扩展源码后重新构建，并在浏览器扩展管理页重新加载扩展。桌面侧 native host 异常退出、启动失败或握手超时时会自动退避重启；连续失败 5 次后冷却 60 秒再试，连续稳定运行 30 秒后重置失败计数。协议版本不匹配时不自动重试，需要修复安装或更新。仍可在设置的「连接管理」中点击「重新连接」立即重试。主动断开所有浏览器或退出应用会取消待执行的重启。重启只恢复连接组件，不重放结果不确定的浏览器操作。
 
 工作区「浏览器 → 系统浏览器」和「设置 → 浏览器」使用相同的连接引导：
 
@@ -97,7 +97,7 @@ apps/web → ACP → Runtime → OhMyAgent → MCP（monkeyai_browser）→ Brow
 
 会话的执行权限随 `_monkeyai/capability/session` 收放：`preparing` 在引擎采用新配置之前只收窄，`active` 在采用之后给出实际访问，`stopped` / `resumed` 对应取消与下一轮，`closed` / `released` 对应关闭与删除。引擎重启时 runtime 发 `_monkeyai/capability/reset`：BrowserService 撤销旧代次、换新 bearer，main 重新注册后才应答。
 
-引擎在 MCP `tools/call` 的 `_meta` 里带上执行上下文中的真实 `session_id` 和 `tool_call_id`。宿主把 `tool_call_id` 当作必填项：缺失直接以 `invalid_browser_identity` 拒绝，任何派发之前。去重和操作记录归属都依赖这个身份可信，所以它不接受来自工具参数的值。
+引擎在 MCP `tools/call` 的 `_meta` 里带上执行上下文中的真实 `session_id` 和 `tool_call_id`，子代理另带 `parent_session_id`。未独立登记的子代理按父会话访问同一组外部与内置页面，实时沿用父会话的工具范围、计划模式、暂停、接管和撤权状态；已独立登记的会话始终使用自己的授权，不因携带父会话字段绕过限制。父子操作共用页面队列，但回执、去重身份及产物仍按各自 `session_id` 隔离。宿主把 `tool_call_id` 当作必填项：缺失直接以 `invalid_browser_identity` 拒绝，任何派发之前。身份字段只取自引擎注入的 `_meta`，不接受模型填写的工具参数。
 
 新建和恢复会话通过 `session/create.resource_config` 下发宿主 MCP，并用 `preload_tools` 预加载已启用的 `browser_tabs` 入口。引擎在创建期间完成工具发现，其他浏览器工具通过 `CapabilitySearch → ToolLoad` 按需加载；明确打开的单工具开关也可加入预加载清单。预加载只准备 Schema，宿主仍在引擎返回真实会话 ID 后才登记执行权限。资源收紧先更新宿主执行范围；取消先停止浏览器派发；引擎退出、Runtime 重启和账号切换撤销旧实例的访问。
 

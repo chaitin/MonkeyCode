@@ -38,7 +38,7 @@ export const host = {kind: 'electron', listFonts: async () => []};
 export const notifyError = error => { throw error; };`
 const server = await createServer({
   root: web, configFile: join(web, 'vite.config.ts'), cacheDir: join(output, 'vite-cache'), logLevel: 'error',
-  server: { host: '127.0.0.1', port: 0 },
+  server: { host: '127.0.0.1', port: 0, watch: null },
   plugins: [{
     name: 'html-editor-isolated-preview', enforce: 'pre',
     resolveId(id) { if (id === '/__html_editor_entry.js' || id === '/__html_editor_mocks.js') return '\0' + id },
@@ -107,6 +107,52 @@ try {
   assert.equal(await page.evaluate(() => window.requests.length), 0, '拖动不触发持久化')
   await field('文字', '字号').fill('64')
   assert.equal(await computed('title', 'fontSize'), '64px')
+  await panel.getByRole('button', { name: '文字色', exact: true }).click()
+  const colorPanel = page.locator('.color-field-panel:not([inert])')
+  const colorHex = colorPanel.locator('input[type="text"]').first()
+  await colorHex.fill('123456'); await colorHex.press('Enter')
+  assert.equal(await computed('title', 'color'), 'rgb(18, 52, 86)', '共享调色盘即时预览')
+  assert.equal(await colorPanel.evaluate(element => element.closest('.html-element-editor')?.matches(':popover-open')), true, '调色盘必须留在原生顶层内')
+  const colorBounds = await colorPanel.boundingBox()
+  assert.ok(colorBounds.x >= 0 && colorBounds.y >= 0 && colorBounds.x + colorBounds.width <= 1440 && colorBounds.y + colorBounds.height <= 1000, '顶层调色盘正确定位且不被属性面板裁切')
+  await page.waitForFunction(() => {
+    const panel = document.querySelector('.color-field-panel:not([inert])')
+    const area = panel?.querySelector('[aria-roledescription="2D slider"]')?.closest('.touch-none')
+    if (!panel || !area) return false
+    const box = area.getBoundingClientRect(), outer = panel.getBoundingClientRect()
+    return Math.abs(box.y - outer.y - 12) < 1 && Math.abs(box.width - outer.width + 24) < 1 && Math.abs(box.height - 160) < 1
+  })
+  assert.equal(await colorHex.evaluate(input => getComputedStyle(input).paddingLeft), '24px', '属性面板输入规则不能压掉色号前缀间距')
+  const measureColor = async name => {
+    const layout = await colorPanel.evaluate(panel => {
+      const area = panel.querySelector('.color-picker-area')?.getBoundingClientRect()
+      const hex = panel.querySelector('input[type="text"]')?.getBoundingClientRect()
+      const presets = [...panel.querySelectorAll('[data-color-picker-preset]')].map(item => item.getBoundingClientRect())
+      const box = panel.getBoundingClientRect()
+      return { width: box.width, area: area?.width ?? 0, hex: hex?.width ?? 0, presets: presets.length, clipped: presets.some(item => item.left < box.left - 1 || item.right > box.right + 1 || item.bottom > box.bottom + 1) }
+    })
+    assert.ok(layout.width >= 280 && layout.area >= layout.width - 28 && layout.hex >= 80 && layout.presets === 8 && !layout.clipped, `${name}调色盘被父级样式挤坏：${JSON.stringify(layout)}`)
+  }
+  await measureColor('文字')
+  await page.screenshot({ path: join(output, 'color-picker-top-layer.png'), animations: 'disabled' })
+  await colorHex.press('Escape')
+  for (const name of ['背景色', '边框颜色']) {
+    await panel.getByRole('button', { name, exact: true }).click()
+    await colorPanel.waitFor()
+    await page.waitForFunction(() => {
+      const panel = document.querySelector('.color-field-panel:not([inert])')
+      const area = panel?.querySelector('.color-picker-area')
+      if (!area) return false
+      const box = area.getBoundingClientRect(), outer = panel.getBoundingClientRect()
+      return Math.abs(box.width - outer.width + 24) < 1 && Math.abs(box.height - 160) < 1
+    })
+    await measureColor(name)
+    await page.screenshot({ path: join(output, `color-${name}.png`), animations: 'disabled' })
+    await page.keyboard.press('Escape')
+  }
+  await page.waitForFunction(() => document.querySelector('[data-color-picker-trigger][aria-label="文字色"]')?.getAttribute('aria-expanded') === 'false')
+  assert.equal(await panel.isVisible(), true, 'Escape 只关闭调色盘')
+  assert.equal(await page.evaluate(() => window.requests.length), 0, '选色不提前持久化')
   await panel.locator('textarea').fill('<em>内容已改变</em>')
   assert.equal(await frame.locator('#title').textContent(), '内容已改变')
   await panel.getByRole('button', { name: '取消', exact: true }).click()

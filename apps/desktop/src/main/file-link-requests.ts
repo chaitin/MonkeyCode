@@ -1,11 +1,11 @@
 /**
  * [INPUT]: 依赖窗口发送函数、当前账号检查和精确文件引用。
- * [OUTPUT]: 向所属界面申请短期链接，按请求标识接收结果并回收等待。
+ * [OUTPUT]: 按精确引用和资源/下载用途申请短期链接，关联结果并回收取消或超时等待。
  * [POS]: 原生预览到现有 ACP 连接的只读接缝；不创建另一份用户凭据。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { randomUUID } from 'node:crypto'
-import { ErrorCode, type DeviceFileLink, type DeviceFileRef } from '@monkeyai/protocol'
+import { ErrorCode, type DeviceFileLink, type DeviceFileRef, type FilePurpose } from '@monkeyai/protocol'
 import type { NativeFileLinkRequest, NativeFileLinkReply } from '@monkeyai/host-bridge'
 
 interface Pending {
@@ -21,7 +21,7 @@ export class FileLinkRequests {
   private readonly assertCurrent: () => void
   constructor(send: (request: NativeFileLinkRequest) => void, assertCurrent: () => void) { this.send = send; this.assertCurrent = assertCurrent }
 
-  request(fileRef: DeviceFileRef, refresh: boolean, signal: AbortSignal): Promise<DeviceFileLink> {
+  request(fileRef: DeviceFileRef, refresh: boolean, signal: AbortSignal, purpose?: FilePurpose): Promise<DeviceFileLink> {
     this.assertCurrent()
     if (this.closed || signal.aborted) return Promise.reject(new Error(ErrorCode.deviceTargetChanged))
     if (this.pending.size >= 64) return Promise.reject(new Error(ErrorCode.fileTransferBusy))
@@ -32,7 +32,7 @@ export class FileLinkRequests {
       timer.unref?.()
       signal.addEventListener('abort', stop, { once: true })
       this.pending.set(id, { resolve, reject, timer, abort: () => signal.removeEventListener('abort', stop) })
-      try { this.send({ id, fileRef, refresh }) }
+      try { this.send({ id, fileRef, refresh, ...(purpose ? { purpose } : {}) }) }
       catch { this.finish(id, undefined, new Error(ErrorCode.fileReadFailed)) }
     })
   }

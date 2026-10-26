@@ -1,5 +1,5 @@
 // [INPUT]: 依赖真实 WS/WSS/yamux、中转签名、runtime App 和原会话目录。
-// [OUTPUT]: 验证真实会话读取和修改、自动续租、数据重建、撤销与故障宽限。
+// [OUTPUT]: 验证真实会话读取和修改、跨租约周期自动续租、数据重建、撤销与故障宽限。
 // [POS]: 客户端发布到 runtime 业务的集成回归；不以回声服务替代会话验证。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package remote_test
@@ -264,7 +264,9 @@ func TestEndpointRoutesExistingSessionThroughSignedAuthorization(t *testing.T) {
 }
 
 func testEndpointRoutesExistingSession(t *testing.T, scheme string) {
-	f := endpointSetupTransport(t, scheme, false, 200, nil)
+	// CI 并行构建和竞态检查需要调度余量；不能用放宽生产到期规则来容忍测试抖动。
+	const leaseTTL = 1500 * time.Millisecond
+	f := endpointSetupTransport(t, scheme, false, leaseTTL.Milliseconds(), nil)
 	ticket := f.ticket(map[string]any{})
 	ws := f.connect(ticket)
 	if reply := rpc(t, ws, "initialize", map[string]any{"protocolVersion": 1}); reply["error"] != nil {
@@ -277,8 +279,8 @@ func testEndpointRoutesExistingSession(t *testing.T, scheme string) {
 	if reply := rpc(t, ws, "_monkeyai/session/rename", map[string]any{"sessionId": f.sessionID, "title": "远程修改后的标题"}); reply["error"] != nil {
 		t.Fatal(string(reply["error"]))
 	}
-	// 明显跨过首个 200 ms 租约，连接必须由真实反向流上的续租延续。
-	timer := time.NewTimer(500 * time.Millisecond)
+	// 跨过两个完整租约周期，连接必须由真实反向流上的续租延续。
+	timer := time.NewTimer(2 * leaseTTL)
 	defer timer.Stop()
 	<-timer.C
 	listing = rpc(t, ws, "session/list", map[string]any{})

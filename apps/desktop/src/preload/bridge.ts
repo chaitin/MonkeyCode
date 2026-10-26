@@ -82,6 +82,8 @@ export function exposeHostApi(getPathForFile: (file: File) => string, features?:
     fetchRemoteImage: (url) => ipcRenderer.invoke('images:fetch', url),
     saveImage: (dataUrl, name) => ipcRenderer.invoke('images:save', dataUrl, name),
     saveFile: (data, name) => ipcRenderer.invoke('files:save-bytes', data, name),
+    saveWorkspaceVideo: (sessionId, path, id) => ipcRenderer.invoke('files:save-video', sessionId, path, id),
+    cancelWorkspaceVideo: id => ipcRenderer.invoke('files:cancel-video', id),
     captureWindow: () => ipcRenderer.invoke('feedback:capture'),
     getRuntimeEndpoint: rejectedToken => ipcRenderer.invoke('runtime:endpoint', rejectedToken),
     files: {
@@ -95,6 +97,8 @@ export function exposeHostApi(getPathForFile: (file: File) => string, features?:
       chooseSave: ref => ipcRenderer.invoke('files:choose-save', ref),
       save: (id, link) => ipcRenderer.invoke('files:save', id, link),
       cancel: id => ipcRenderer.invoke('files:cancel', id),
+      media: link => ipcRenderer.invoke('files:media', link),
+      releaseMedia: url => ipcRenderer.invoke('files:release-media', url),
     },
     uploads: {
       prepare: uri => ipcRenderer.invoke('uploads:prepare', uri),

@@ -1,4 +1,5 @@
 import test from 'node:test'
+import { setColorField } from './helpers/color-field.ts'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import * as React from 'react'
@@ -76,7 +77,7 @@ test('色键实际更新预览通道，支持自选颜色、预设、重置、�
   const paint = async () => React.act(async () => { const list = [...callbacks.values()]; callbacks.clear(); for (const callback of list) callback(1000) })
   await paint(); assert.equal(rendered.at(-1)?.fxKeyEnabled, 1)
   await change('色键容差', '0'); await paint(); assert.equal(rendered.at(-1)?.fxKeyTolerance, 0)
-  await change('色键颜色', '#1234ab'); await paint(); assert.equal(rendered.at(-1)?.fxKeyR, 18 / 255)
+  await setColorField(host, '色键颜色', '#1234ab'); await paint(); assert.equal(rendered.at(-1)?.fxKeyR, 18 / 255)
   await click('色键蓝色'); await click('撤销'); await paint(); assert.equal(rendered.at(-1)?.fxKeyB, 171 / 255)
   await click('重做'); await click('保存')
   assert.deepEqual((saved[0]!.clips[0] as any).chromaKey, { ...defaults, enabled: true, tolerance: 0, keyColor: { r: 0, g: 0, b: 1 } })

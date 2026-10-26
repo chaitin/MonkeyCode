@@ -17,7 +17,7 @@ export function createMarkdownDom() {
     previous.set(name, Object.getOwnPropertyDescriptor(globalThis, name))
     Object.defineProperty(globalThis, name, { configurable: true, writable: true, value })
   }
-  for (const name of ['window', 'document', 'navigator', 'Node', 'Element', 'HTMLElement', 'NodeFilter', 'MutationObserver']) install(name, dom.window[name])
+  for (const name of ['window', 'document', 'navigator', 'Node', 'Element', 'HTMLElement', 'HTMLInputElement', 'HTMLButtonElement', 'SVGElement', 'Document', 'ShadowRoot', 'NodeList', 'NodeFilter', 'MutationObserver']) install(name, dom.window[name])
   install('IS_REACT_ACT_ENVIRONMENT', true)
   install('getComputedStyle', dom.window.getComputedStyle.bind(dom.window))
   Object.defineProperty(dom.window.HTMLElement.prototype, 'offsetHeight', { get: () => 32 })
@@ -48,6 +48,9 @@ export function createMarkdownDom() {
     disconnect() { this.targets.clear(); observers.delete(this) }
     takeRecords() { return [] }
   }
+  class ResizeObserverStub { observe() {} unobserve() {} disconnect() {} }
+  dom.window.ResizeObserver = ResizeObserverStub
+  install('ResizeObserver', ResizeObserverStub)
   dom.window.IntersectionObserver = VisibilityObserver
   install('IntersectionObserver', VisibilityObserver)
 
@@ -92,6 +95,15 @@ export function createMarkdownDom() {
         await settle()
       }
       if (idle.size) throw new Error('Idle callbacks did not settle')
+    },
+    async conceal(predicate: (element: Element) => boolean = () => true) {
+      await act(async () => {
+        for (const observer of [...observers]) {
+          const entries = [...observer.targets].filter(predicate).map(target => ({ target, isIntersecting: false, intersectionRatio: 0 }))
+          if (entries.length) observer.callback(entries, observer)
+        }
+      })
+      await settle()
     },
     clear() { observers.clear(); idle.clear(); frames.clear() },
     close() {

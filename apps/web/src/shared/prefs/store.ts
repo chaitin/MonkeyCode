@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖宿主偏好读写、广播与 Zustand。
- * [OUTPUT]: 提供界面偏好、本地自定义背景的校验、恢复、保存与跨工作台同步；背景草稿不落盘。
+ * [OUTPUT]: 提供界面偏好、自定义主题色与本地背景的校验、恢复、保存与跨工作台同步；背景草稿不落盘。
  * [POS]: Web 的设备级界面偏好，持久化由宿主承担。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -13,7 +13,7 @@ import { host } from '@/services/host'
 export type Theme = 'system' | 'light' | 'dark' | 'century-blue' | 'textured-gray'
 /** 设置里可选的主题色，顺序就是色块顺序。色值在 @monkeyai/ui 的 theme.css，按 data-accent 取，两边的标识要一致。 */
 export const ACCENTS = ['ink', 'clay', 'green', 'teal', 'blue', 'indigo', 'purple', 'pink'] as const
-export type Accent = (typeof ACCENTS)[number]
+export type Accent = (typeof ACCENTS)[number] | 'custom'
 export type Locale = 'zh-CN' | 'en-US'
 export type WorkspaceChatSide = 'left' | 'right'
 export type DesignChatSide = WorkspaceChatSide | 'top' | 'bottom'
@@ -34,6 +34,7 @@ export interface Prefs {
   uiScale: UiScale
   /** 强调色，与明暗模式独立组合 */
   accent: Accent
+  customAccent: string
   locale: Locale
   sidebarOpen: boolean
   /** 用户拖动过的侧栏宽度（像素）；未设置时用组件默认的 16rem，所以默认值不落盘 */
@@ -59,6 +60,7 @@ export const DEFAULT_PREFS: Prefs = {
   customBackground: null,
   uiScale: DEFAULT_UI_SCALE,
   accent: 'ink',
+  customAccent: '#7C3AED',
   locale: 'zh-CN',
   sidebarOpen: true,
   hideIdentity: false,
@@ -93,7 +95,8 @@ function sanitize(raw: Record<string, unknown>): Partial<Prefs> {
     if (key === 'uiScale' && !isUiScale(value)) continue
     if (key === 'theme' && value !== 'system' && value !== 'light' && value !== 'dark' && value !== 'century-blue' && value !== 'textured-gray') continue
     // 去掉的颜色或手改的值退回默认墨色，不让根元素挂上没有色值的标识
-    if (key === 'accent' && !ACCENTS.includes(value as Accent)) continue
+    if (key === 'accent' && value !== 'custom' && !ACCENTS.includes(value as (typeof ACCENTS)[number])) continue
+    if (key === 'customAccent' && (typeof value !== 'string' || !/^#[0-9a-f]{6}$/i.test(value))) continue
     if (key === 'designChatSide' && value !== 'left' && value !== 'right' && value !== 'top' && value !== 'bottom') continue
     if (key === 'workspaceChatSide' && value !== 'left' && value !== 'right') continue
     // 快捷键的合法性由 resolveHotkeys 兜底（认不出来的当没改过），这里只保证是个字符串字典

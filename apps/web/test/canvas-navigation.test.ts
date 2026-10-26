@@ -19,7 +19,8 @@ test('canvas navigation keeps separate compact buttons without an embossed toolb
   assert.match(bar, /background:\s*transparent;/)
   assert.match(bar, /box-shadow:\s*none;/)
   const button = body('.design-canvas-navigation-bar button')
-  assert.match(button, /width:\s*28px;/)
+  assert.match(button, /width:\s*auto;/)
+  assert.match(button, /min-width:\s*28px;/)
   assert.match(button, /height:\s*28px;/)
   assert.match(button, /border-radius:\s*10px;/)
   assert.match(button, /background:\s*color-mix\(in oklab, var\(--foreground\) 6%, var\(--background\)\);/)
@@ -309,7 +310,7 @@ test('minimap projects every visible container at its real scale and keeps large
   const original = structuredClone(nodes)
   const render = async () => { await React.act(async () => root.render(React.createElement(CanvasNavigation, props))) }
   await render()
-  await React.act(async () => container.querySelector<HTMLButtonElement>('button[title="小地图"]')!.click())
+  await React.act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="小地图"]')!.click())
 
   const shape = (id: string) => {
     const rect = container.querySelector(`[data-minimap-node="${id}"] .design-minimap-node`)!
@@ -391,7 +392,7 @@ test('minimap renders radar waves for active nodes and highlights completed node
     focusedNodeId: 'focused', activeNodeIds: new Set(['running']), completedNodeIds: new Set(['completed']),
     appearance: {}, onAppearance: () => {}, onView: () => {},
   })))
-  await React.act(async () => container.querySelector<HTMLButtonElement>('button[title="小地图"]')!.click())
+  await React.act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="小地图"]')!.click())
 
   const running = container.querySelector('[data-minimap-node="running"]')!
   assert.equal(running.getAttribute('data-minimap-state'), 'running')

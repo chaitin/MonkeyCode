@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 助手消息分片、工具调用投影、来源会话和文件打开回调。
- * [OUTPUT]: 带已验证文件引用的正文与执行过程；成功生成的视频直接在记录内播放，普通任务的图片在同一条回复里从生成面变成成图，实时阶段交给回复末尾活动行。
- * [POS]: 会话消息展示，保留执行过程的自动展开与手动折叠状态。
+ * [OUTPUT]: 带已验证文件引用的正文与实时活动流；思考和工具按顺序在限高视口展示，回答开始后收起，生成媒体独立保留。
+ * [POS]: 会话消息展示；活动中保持展开，历史记录可手动展开，整轮阶段与耗时仍由回复末尾活动行提供。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { memo, useEffect, useMemo, useState } from 'react'
@@ -23,7 +23,7 @@ import { groupAssistantParts, type ProcessBlock } from './message-blocks'
 import { CompactionNotice } from './CompactionNotice'
 import { ErrorNotice } from './ErrorNotice'
 import { SubagentStep } from './SubagentStep'
-import { thoughtTail } from './thought-preview'
+import { ActivityViewport } from './ActivityViewport'
 import { GeneratedVideo, GeneratingVideo } from './GeneratedVideo'
 import { isPendingVideoGeneration, isVideoGeneration } from './generated-video'
 import { GeneratedImage } from './GeneratedImage'
@@ -119,71 +119,66 @@ function ExecutionTrace({
 }) {
   const { t } = useTranslation()
   const executing = running && current
-  // 整段只有思考时不套第二层折叠：外层直接当这段思考的标题，正文内联。
-  // 判断放在组件内部而不是分发处，这样块从纯思考长出工具时只是换渲染分支，不会重挂载丢掉展开状态。
+  // 思考长出工具时保留同一个组件和视口，避免流式追加使滚动位置重置。
   const pureThought = block.steps.every(({ part }) => part.type === 'thought')
-  // 带工具的执行段生成中自动展开，能看到在读什么、跑什么；后续正文出现或执行结束时收起，当前段追加步骤时保留手动展开状态。
-  // 纯思考段不自动展开：原始思考流是半句半句的草稿，盯着看没有信息量，还把正文往下顶；点开的保留。
-  const autoOpen = executing && !pureThought
-  const [open, setOpen] = useState(autoOpen)
-  useEffect(() => setOpen(autoOpen), [autoOpen])
+  const [expanded, setExpanded] = useState(false)
+  const open = executing || expanded
+  useEffect(() => setExpanded(false), [executing])
   const calls = block.steps.flatMap(({ part }) => (part.type === 'tool_call' && toolCalls[part.toolCallId] ? [toolCalls[part.toolCallId]] : []))
   const thoughts = pureThought ? block.steps.map(({ part }) => (part.type === 'thought' ? part.text : '')).join('') : null
-  // 正在思考且收起时露出最新的一截：有些模型一想几分钟，只写"正在思考"像是卡住了
-  const thoughtPreview = thoughts !== null && executing && !open ? thoughtTail(thoughts) : ''
+  const label = t(pureThought ? 'session.thought' : 'session.executionProcess')
+  const heading = <>
+    <span className="execution-summary-label"><span className={executing ? 'activity-shine' : undefined}>{label}</span></span>
+    {thoughts === null && (block.summary ? (
+      <span className="execution-summary-detail" title={block.summary}>{block.summary}</span>
+    ) : calls.length > 0 && <span className="execution-summary-count">{t('session.executionCalls', { count: calls.length })}</span>)}
+  </>
 
   return (
-    <Collapsible open={open} onOpenChange={setOpen} className="execution-trace">
-      <CollapsibleTrigger className="execution-summary" title={t(thoughts !== null ? (open ? 'session.thoughtCollapse' : 'session.thoughtExpand') : open ? 'session.executionCollapse' : 'session.executionExpand')}>
-        <span className="execution-summary-label">{t(thoughts !== null ? 'session.thought' : 'session.executionProcess')}</span>
-        {/* 副标题位放引擎生成的批次小结，没有才退回调用次数。
-            纯思考只在进行中、收起时放最新的一截，表明还在想；想完就不放了：截出来的半句话事后没有信息量，点开就能看全文。 */}
-        {thoughtPreview && <span className="execution-thought-preview" aria-hidden="true">{thoughtPreview}</span>}
-        {thoughts === null &&
-          (block.summary ? (
-            <span className="execution-summary-detail" title={block.summary}>{block.summary}</span>
-          ) : (
-            calls.length > 0 && <span className="execution-summary-count">{t('session.executionCalls', { count: calls.length })}</span>
-          ))}
-        <span className="execution-toggle-hint" aria-hidden="true">{t(open ? 'session.executionCollapseAction' : 'session.executionExpandAction')}</span>
-      </CollapsibleTrigger>
-      <CollapsibleContent>
-        {open && thoughts !== null && <Markdown variant="chat" text={thoughts} streaming={executing} className="execution-thought-text" />}
-        {open && thoughts === null && (
-          <ol className="execution-steps">
-            {block.steps.map(({ part, index }) => (
-              <li key={index} className="execution-step">
-                {part.type === 'thought' ? (
-                  <ThoughtStep text={part.text} streaming={current && running && index === lastPartIndex} />
-                ) : toolCalls[part.toolCallId]?.name === 'Agent' || continuedAgentId(toolCalls[part.toolCallId]) ? (
-                  <SubagentStep call={toolCalls[part.toolCallId]} running={running} cwd={cwd} sessionId={sessionId} />
-                ) : (
-                  <ToolStep call={toolCalls[part.toolCallId]} running={running} cwd={cwd} sessionId={sessionId} />
-                )}
-              </li>
-            ))}
-          </ol>
-        )}
+    <Collapsible open={open} onOpenChange={next => { if (!executing) setExpanded(next) }} className="execution-trace" data-working={executing || undefined} aria-busy={executing}>
+      {executing ? <div className="execution-summary" role="status">{heading}</div> : (
+        <CollapsibleTrigger className="execution-summary" title={t(pureThought ? (open ? 'session.thoughtCollapse' : 'session.thoughtExpand') : open ? 'session.executionCollapse' : 'session.executionExpand')}>
+          {heading}
+          <span className="execution-toggle-hint" aria-hidden="true">{t(open ? 'session.executionCollapseAction' : 'session.executionExpandAction')}</span>
+        </CollapsibleTrigger>
+      )}
+      <CollapsibleContent role="region" aria-label={label}>
+        {open && <ActivityViewport active={executing} label={label}>
+          {thoughts !== null ? <Markdown variant="chat" text={thoughts} streaming={executing} className="execution-thought-text" /> : (
+            <ol className="execution-steps">
+              {block.steps.map(({ part, index }) => (
+                <li key={index} className="execution-step">
+                  {part.type === 'thought' ? (
+                    <ThoughtStep text={part.text} live={executing} streaming={executing && index === lastPartIndex} />
+                  ) : toolCalls[part.toolCallId]?.name === 'Agent' || continuedAgentId(toolCalls[part.toolCallId]) ? (
+                    <SubagentStep call={toolCalls[part.toolCallId]} running={running} cwd={cwd} sessionId={sessionId} />
+                  ) : (
+                    <ToolStep call={toolCalls[part.toolCallId]} running={running} cwd={cwd} sessionId={sessionId} />
+                  )}
+                </li>
+              ))}
+            </ol>
+          )}
+        </ActivityViewport>}
       </CollapsibleContent>
     </Collapsible>
   )
 }
 
-function ThoughtStep({ text, streaming }: { text: string; streaming: boolean }) {
+function ThoughtStep({ text, streaming, live }: { text: string; streaming: boolean; live: boolean }) {
   const { t } = useTranslation()
-  const [open, setOpen] = useState(false)
-  // 正在想的那一步露出最新的一截，内容到了就往前走；展开后下面就是全文，不再重复
-  const preview = streaming && !open ? thoughtTail(text) : ''
+  const [expanded, setExpanded] = useState(false)
+  const open = live || expanded
+  const heading = <span className="execution-thought-label">{t('session.thought')}</span>
   return (
-    <Collapsible open={open} onOpenChange={setOpen} className="execution-thought" data-active={streaming || undefined}>
+    <Collapsible open={open} onOpenChange={setExpanded} className="execution-thought" data-active={streaming || undefined}>
       <span className="execution-marker" aria-hidden="true">
         {streaming ? <span className="running-node" /> : <span className="execution-thought-dot" />}
       </span>
-      <CollapsibleTrigger className="execution-tool-trigger execution-thought-trigger">
-        <span className="execution-thought-label">{t('session.thought')}</span>
-        {preview && <span className="execution-thought-preview" aria-hidden="true">{preview}</span>}
+      {live ? <div className="execution-tool-trigger execution-thought-trigger">{heading}</div> : <CollapsibleTrigger className="execution-tool-trigger execution-thought-trigger">
+        {heading}
         <HugeiconsIcon icon={ArrowRight01Icon} size={11} strokeWidth={1.6} className="execution-chevron" data-open={open || undefined} aria-hidden="true" />
-      </CollapsibleTrigger>
+      </CollapsibleTrigger>}
       <CollapsibleContent>{open && <Markdown variant="chat" text={text} streaming={streaming} className="execution-thought-text" />}</CollapsibleContent>
     </Collapsible>
   )

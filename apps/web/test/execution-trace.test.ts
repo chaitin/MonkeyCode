@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 真实消息分组、工具摘要与思考预览逻辑，以及隔离 Hook 状态的 AssistantMessage。
- * [OUTPUT]: 验证步骤状态、自动折叠、手动展开和纯思考内容投影。
+ * [INPUT]: 真实消息分组、工具摘要，以及隔离 Hook 状态的 AssistantMessage。
+ * [OUTPUT]: 验证实时活动保持展开、完成后折叠、历史手动展开和纯思考内容投影。
  * [POS]: 会话执行过程的组件回归，不连接运行时或执行工具。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -9,7 +9,6 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import * as blocks from '../src/features/sessions/message-blocks.ts'
-import * as thoughtPreview from '../src/features/sessions/thought-preview.ts'
 import * as presentation from '../src/entities/tool-call/presentation.ts'
 import * as generatedVideo from '../src/features/sessions/generated-video.ts'
 // 被测模块经共享错误码模块依赖 protocol 包，直接用真实实现
@@ -61,7 +60,7 @@ function fixture() {
     '@/shared/markdown/Markdown': { Markdown: 'Markdown' },
     './message-blocks': blocks,
     './useMessageFiles': { useMessageFiles: () => undefined },
-    './thought-preview': thoughtPreview,
+    './ActivityViewport': { ActivityViewport: 'ActivityViewport' },
     './generated-video': generatedVideo,
     './generated-image': { isImageGeneration: () => false },
     './GeneratedVideo': { GeneratedVideo: 'GeneratedVideo', GeneratingVideo: 'GeneratingVideo' },
@@ -136,7 +135,7 @@ test('generated videos stay visible outside the collapsed execution trace and be
   assert.equal(elements(repeated).filter(node => node.type === 'GeneratedVideo').length, 1)
 })
 
-test('activity shows collapsed steps, preserves manual toggles, and collapses when assistant text follows or execution ends', () => {
+test('live activity stays open, streams thoughts, and collapses when assistant text follows or execution ends', () => {
   const f = fixture()
   const parts = [
     { type: 'text', text: 'Introduction' },
@@ -163,21 +162,18 @@ test('activity shows collapsed steps, preserves manual toggles, and collapses wh
   const thoughtElement = elements(expanded).find((node) => typeof node.type === 'function' && node.type.name === 'ThoughtStep')
   const thought = { type: thoughtElement.type, props: { ...thoughtElement.props, streaming: true } }
   const renderThought = f.renderer(thought)
-  const collapsedThought = renderThought()
-  assert.equal(collapsedThought.props.open, false)
-  const thoughtTailNode = (tree: any) => elements(tree).find((node) => node.props?.className === 'execution-thought-preview')
-  assert.equal(thoughtTailNode(collapsedThought).props.children, 'Private work detail', '正在想的那一步露出最新的一截')
-  assert.equal(elements(collapsedThought).some((node) => node.props?.className === 'running-node'), true)
-  assert.equal(
-    elements(collapsedThought).some((node) => node.type === 'Markdown'),
-    false,
-  )
+  const liveThought = renderThought()
+  assert.equal(liveThought.props.open, true)
+  assert.equal(elements(liveThought).some((node) => node.props?.className === 'running-node'), true)
+  assert.equal(elements(liveThought).find((node) => node.type === 'Markdown').props.text, 'Private work detail')
   thought.props.text += ' streamed tail'
-  assert.equal(renderThought().props.open, false)
-  assert.equal(thoughtTailNode(renderThought()).props.children, 'Private work detail streamed tail', '内容到了预览跟着往前走')
-  collapsedThought.props.onOpenChange(true)
-  assert.equal(thoughtTailNode(renderThought()), undefined, '展开后不重复预览')
+  assert.equal(renderThought().props.open, true)
   assert.equal(elements(renderThought()).find((node) => node.type === 'Markdown').props.text, 'Private work detail streamed tail')
+  assert.equal(elements(renderThought()).some(node => node.type === 'CollapsibleTrigger'), false, '实时思考不套可收起的第二层标题')
+  thought.props.live = false
+  assert.equal(renderThought().props.open, false, '历史混合记录中的思考可独立展开')
+  liveThought.props.onOpenChange(true)
+  assert.equal(renderThought().props.open, true)
   const tool = elements(expanded).find((node) => typeof node.type === 'function' && node.type.name === 'ToolStep')
   const renderTool = f.renderer(tool)
   const collapsedTool = renderTool()
@@ -196,11 +192,12 @@ test('activity shows collapsed steps, preserves manual toggles, and collapses wh
   assert.equal(render().props.open, true)
   expanded.props.onOpenChange(false)
   trace.props.block = blocks.groupAssistantParts([...parts, { type: 'thought', text: 'More reasoning streamed tail' }] as any, toolCalls)[1]
-  const manuallyClosed = render()
-  assert.equal(manuallyClosed.props.open, false, 'streaming updates preserve a manual collapse')
-  assert.equal(elements(manuallyClosed).some((node) => node.props?.className === 'running-node'), false, '当前阶段由回复末尾活动行展示')
-  assert.equal(elements(manuallyClosed).filter((node) => node.type === 'ol').length, 0)
-  manuallyClosed.props.onOpenChange(true)
+  const stillOpen = render()
+  assert.equal(stillOpen.props.open, true, '活动中始终展开，不允许意外隐藏进度')
+  assert.equal(stillOpen.props['aria-busy'], true)
+  assert.equal(elements(stillOpen).find(node => node.props?.className === 'execution-summary').props.role, 'status')
+  assert.equal(elements(stillOpen).filter((node) => node.type === 'ol').length, 1)
+  assert.equal(elements(stillOpen).find(node => node.type === 'ActivityViewport').props.active, true)
   const proseParts = [...parts, { type: 'thought', text: 'More reasoning streamed tail' }, { type: 'text', text: 'I will now install dependencies.' }]
   const prose = f.assistant({ parts: proseParts, toolCalls, running: true, streaming: true })
   Object.assign(trace.props, elements(prose).find((node) => node.type === trace.type).props)
@@ -304,7 +301,7 @@ test('the batch summary takes the sub-heading slot from the call count, leaving 
   }
   // 小结没到（或引擎生成失败、开关关掉）时维持原样：固定标签 + 调用次数
   const before = row(plain)
-  assert.equal(before.label.props.children, 'session.executionProcess')
+  assert.equal(before.label.props.children.props.children, 'session.executionProcess')
   assert.equal(before.count.props.children, 'session.executionCalls')
   assert.equal(before.detail, undefined)
   // 小结到了就占掉调用次数那个位置，标签不动；挂 title 供悬停看全文，超长由 CSS 省略
@@ -313,7 +310,7 @@ test('the batch summary takes the sub-heading slot from the call count, leaving 
     grep: { ...plain.grep, summary: '检查了认证实现' },
   }
   const after = row(summarised)
-  assert.equal(after.label.props.children, 'session.executionProcess', '左边的标签是固定锚点，不随小结变')
+  assert.equal(after.label.props.children.props.children, 'session.executionProcess', '左边的标签是固定锚点，不随小结变')
   assert.equal(after.count, undefined, '小结顶掉了没信息量的调用次数')
   assert.equal(after.detail.props.children, '检查了认证实现')
   assert.equal(after.detail.props.title, '检查了认证实现')
@@ -326,40 +323,34 @@ test('a block with only thinking collapses to one layer: the heading becomes the
   const detail = (tree: any) => elements(tree).find((node) => node.props?.className === 'execution-summary-detail')
   const trigger = (tree: any) => elements(tree).find((node) => node.props?.className === 'execution-summary')
 
-  // 执行中也默认收起：只留「正在思考」和最新预览，不在末尾重复运行节点；点开后正文内联，不套第二层折叠，也不重复显示首行预览
+  // 真实思考到达后始终展开，由限高视口跟随增长；不生成摘要或假步骤。
   const streamingTree = f.assistant({ parts, toolCalls: {}, running: true, streaming: true })
   const streamingTrace = elements(streamingTree).find((node) => typeof node.type === 'function' && node.type.name === 'ExecutionTrace')
   const renderStreaming = f.renderer({ type: streamingTrace.type, props: { ...streamingTrace.props } })
-  const collapsedStreaming = renderStreaming()
-  assert.equal(collapsedStreaming.props.open, false)
-  assert.equal(label(collapsedStreaming).props.children, 'session.thought')
-  assert.equal(trigger(collapsedStreaming).props.title, 'session.thoughtExpand')
-  assert.equal(elements(collapsedStreaming).some((node) => node.props?.className === 'running-node'), false)
-  assert.equal(elements(collapsedStreaming).some((node) => node.type === 'Markdown'), false)
-  // 进行中收起时副标题位露出最新的一截：只写"正在思考"，长时间思考像是卡住了
-  const preview = (tree: any) => elements(tree).find((node) => node.props?.className === 'execution-thought-preview')
-  assert.equal(preview(collapsedStreaming).props.children, parts[0].text)
-  collapsedStreaming.props.onOpenChange(true)
   const open = renderStreaming()
-  assert.equal(preview(open), undefined, '展开后下面就是全文，不再重复')
   assert.equal(open.props.open, true)
-  assert.equal(trigger(open).props.title, 'session.thoughtCollapse')
+  assert.equal(open.props['aria-busy'], true)
+  assert.equal(label(open).props.children.props.children, 'session.thought')
+  assert.equal(trigger(open).props.role, 'status')
   assert.equal(elements(open).some((node) => typeof node.type === 'function' && node.type.name === 'ThoughtStep'), false, '纯思考不再套第二层折叠')
-  assert.equal(elements(open).filter((node) => node.type === 'ol').length, 0, '一条思考不值得排成列表')
-  assert.equal(detail(open), undefined, '思考不占副标题位')
+  assert.equal(elements(open).filter((node) => node.type === 'ol').length, 0)
+  assert.equal(detail(open), undefined)
   const markdown = elements(open).find((node) => node.type === 'Markdown')
   assert.equal(markdown.props.text, parts[0].text)
   assert.equal(markdown.props.className, 'execution-thought-text')
+  assert.equal(elements(open).find(node => node.type === 'ActivityViewport').props.active, true)
+  open.props.onOpenChange(false)
+  assert.equal(renderStreaming().props.open, true)
 
   // 结束收起：标题回到「思考过程」，副标题位放正文预览（换行折成一行）
   const doneTree = f.assistant({ parts, toolCalls: {}, running: false, streaming: false })
   const doneTrace = elements(doneTree).find((node) => typeof node.type === 'function' && node.type.name === 'ExecutionTrace')
   const closed = f.renderer({ type: doneTrace.type, props: { ...doneTrace.props } })()
   assert.equal(closed.props.open, false)
-  assert.equal(label(closed).props.children, 'session.thought')
+  assert.equal(label(closed).props.children.props.children, 'session.thought')
   assert.equal(trigger(closed).props.title, 'session.thoughtExpand')
   assert.equal(detail(closed), undefined, '收起时也不放预览：原始思考流截出的半句话没有信息量')
-  assert.equal(preview(closed), undefined, '想完了就不再放最新一截')
+  assert.equal(elements(closed).some(node => node.type === 'ActivityViewport'), false, '完成后卸载视口，折叠内容不参与键盘导航')
   assert.equal(elements(closed).some((node) => node.type === 'Markdown'), false)
 
   // 同一个块长出工具后立刻回到执行过程形态——组件类型不变，所以不会重挂载丢掉展开状态
@@ -372,5 +363,5 @@ test('a block with only thinking collapses to one layer: the heading becomes the
   const mixedTrace = elements(mixed).find((node) => typeof node.type === 'function' && node.type.name === 'ExecutionTrace')
   assert.equal(mixedTrace.type, doneTrace.type, '仍是同一个组件，React 不会卸载重建')
   const grown = f.renderer({ type: mixedTrace.type, props: { ...mixedTrace.props, block: { ...mixedTrace.props.block }, } })()
-  assert.equal(label(grown).props.children, 'session.executionProcess')
+  assert.equal(label(grown).props.children.props.children, 'session.executionProcess')
 })

@@ -1,4 +1,5 @@
 import { test } from 'node:test'
+import { openColorField, setColorField } from './helpers/color-field.ts'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
@@ -11,6 +12,8 @@ import { createSourceLoader } from './helpers/load-source.ts'
 
 test('video container keeps primary tools in the toolbar, secondary tools in more and reveal in context menu', async (t) => {
   const dom = createMarkdownDom()
+  // 这里验证字幕布局而非弹簧动画；真实动效在浏览器验收。
+  window.matchMedia = () => ({ matches: true, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} }) as any
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   const node = { id: 'video-1', type: 'video', title: '产品视频', source: 'assets/videos/product.mp4', x: 20, y: 30, width: 800, height: 450, zIndex: 0, durationMs: 6000, trimStartMs: 0, trimEndMs: 6000, parameters: { aspectRatio: '16:9', durationSeconds: 6 }, versions: [] }
   let navigationProps: any
@@ -1207,15 +1210,21 @@ test('watermark style settings combine color and opacity, preview edits and keep
   assert.ok(color.contains(input('水印透明度')), '颜色和百分比编辑在同一行')
   assert.equal(input('水印透明度').type, 'number')
   assert.equal(input('水印透明度').value, '72', '仅调整布局，不改变已有默认值')
-  await type('水印颜色十六进制值', '')
-  await type('水印颜色十六进制值', '12')
-  assert.equal(input('水印颜色十六进制值').value, '12', '允许输入不完整的颜色草稿')
+  const hex = await openColorField(style, '水印颜色')
+  const typeHex = async (value: string) => React.act(async () => {
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(hex, value)
+    hex.dispatchEvent(new window.Event('input', { bubbles: true }))
+  })
+  await typeHex('')
+  await typeHex('12')
+  assert.equal(hex.value, '12', '允许输入不完整的颜色草稿')
   assert.equal(latest.color, '#ffffff')
-  await type('水印颜色十六进制值', '12ab34')
+  await typeHex('12ab34')
   assert.equal(latest.color, '#12ab34')
-  assert.equal(input('水印颜色').value, '#12ab34')
-  await type('水印颜色', '#000000')
-  assert.equal(input('水印颜色十六进制值').value, '000000', '调色板同步十六进制值')
+  await React.act(async () => hex.blur())
+  await React.act(async () => style.querySelector<HTMLButtonElement>('button[data-color-picker-trigger]')!.click())
+  await setColorField(style, '水印颜色', '#000000')
+  assert.equal(latest.color, '#000000', '统一调色盘写回水印草稿')
   for (const percent of ['0', '100', '35']) {
     await type('水印透明度', percent)
     assert.equal(latest.opacity, Number(percent) / 100)

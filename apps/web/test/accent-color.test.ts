@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 @monkeyai/ui 的 shadcn.css 与 theme.css、emboss.css、真实偏好仓库、外观设置分区与 ThemeProvider。
- * [OUTPUT]: 验证主题色清单与色值、中英文名称一一对应，Tailwind 映射与兜底存在，填充色及其悬停态与页面主色在两种模式下的对比度，默认墨色不变、浮雕主题不覆盖强调色，弹窗关闭钮在浮雕主题下有可见悬浮底，以及设置色块到根元素的整条链路。
+ * [OUTPUT]: 验证预设色值、文案、对比度和主题隔离，以及自定义取色、色号、草稿、跨主题切换与根变量清理。
  * [POS]: 主题色的回归测试；改色值或增删颜色后都要跑。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,7 +10,9 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { createElement, act } from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
+import { openColorField } from './helpers/color-field.ts'
 import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
+import { customAccentVars } from '../src/shared/theme/custom-accent.ts'
 
 const styles = (name: string) => readFileSync(new URL(`../../../packages/ui/src/styles/${name}`, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
 const ACCENT_VARS = ['--primary', '--primary-foreground', '--primary-hover', '--primary-text', '--ring', '--sidebar-primary', '--sidebar-primary-foreground', '--sidebar-ring']
@@ -203,7 +205,7 @@ test('picking a swatch in appearance settings saves the accent and the whole pag
   const dom = createMarkdownDom()
   // Base UI 的单选在点击时构造 PointerEvent，jsdom 没有，用 MouseEvent 顶上；测试结束后还原全局
   const window = document.defaultView! as Window & typeof globalThis
-  const globals = ['HTMLInputElement', 'HTMLButtonElement', 'Document', 'ShadowRoot', 'SVGElement', 'PointerEvent']
+  const globals = ['HTMLInputElement', 'HTMLButtonElement', 'Document', 'ShadowRoot', 'SVGElement', 'PointerEvent', 'NodeList', 'Element']
   const previous = globals.map(name => Object.getOwnPropertyDescriptor(globalThis, name))
   window.PointerEvent ??= window.MouseEvent as typeof PointerEvent
   globals.forEach(name => Object.defineProperty(globalThis, name, { configurable: true, value: (window as any)[name] }))
@@ -250,13 +252,14 @@ test('picking a swatch in appearance settings saves the accent and the whole pag
   })
   await act(async () => root.render(createElement(ThemeProvider, null, createElement(SettingsSection, { section: 'appearance' }))))
 
-  const swatches = [...container.querySelectorAll<HTMLElement>('[role="radio"]')]
+  const swatches = [...container.querySelectorAll<HTMLInputElement>('input[type="radio"][data-accent]')]
   assert.deepEqual(swatches.map(swatch => swatch.dataset.accent), [...await accents()], 'one swatch per accent, in order')
   // 每个色块用自己的 data-accent 在子树里取色，能读出颜色名
   assert.equal(swatches[0]!.getAttribute('aria-label'), 'settings.appearance.accents.ink')
-  assert.equal(container.querySelector('[role="radiogroup"]')?.getAttribute('aria-labelledby'), container.querySelector('h3[id]')?.id)
+  assert.equal(container.querySelector('fieldset legend')?.textContent, 'settings.appearance.accent')
+  assert.match(readFileSync(new URL('../../../packages/ui/src/components/color-selector.tsx', import.meta.url), 'utf8'), /arc\(\{ strength: -0\.2 \}\)/)
   assert.equal(document.documentElement.dataset.accent, 'ink', 'the default accent is applied before anything is picked')
-  assert.equal(swatches[0]!.getAttribute('aria-checked'), 'true')
+  assert.equal(swatches[0]!.checked, true)
   // 颜色名不常驻在色块后面，只在悬停或聚焦时由提示浮出
   const shownNames = [...container.querySelectorAll('*')].filter(el => el.children.length === 0 && el.textContent?.startsWith('settings.appearance.accents.'))
   assert.deepEqual(shownNames, [], 'no color name is printed next to the swatches')
@@ -266,8 +269,8 @@ test('picking a swatch in appearance settings saves the accent and the whole pag
   assert.equal(usePrefs.getState().accent, 'blue')
   assert.deepEqual(writes.at(-1), { accent: 'blue' }, 'only the accent is written to the host')
   assert.equal(document.documentElement.dataset.accent, 'blue', 'the root element switches to the picked accent')
-  assert.equal(blue.getAttribute('aria-checked'), 'true')
-  assert.equal(swatches[0]!.getAttribute('aria-checked'), 'false')
+  assert.equal(blue.checked, true)
+  assert.equal(swatches[0]!.checked, false)
 
   for (const theme of ['century-blue', 'textured-gray', 'light', 'dark']) {
     await act(async () => usePrefs.getState().update({ theme }))
@@ -276,7 +279,84 @@ test('picking a swatch in appearance settings saves the accent and the whole pag
     for (const swatch of swatches) {
       await act(async () => swatch.click())
       assert.equal(document.documentElement.dataset.accent, swatch.dataset.accent, `${theme}: accent follows the picked swatch`)
-      assert.equal(swatch.getAttribute('aria-checked'), 'true')
+      assert.equal(swatch.checked, true)
+    }
+  }
+
+  assert.ok(container.querySelector('[class*="-inset-1"]'), 'the selection ring is present')
+  const custom = container.querySelector<HTMLInputElement>('input[type="radio"][aria-label="settings.appearance.customAccent"]')!
+  await act(async () => custom.click())
+  assert.equal(usePrefs.getState().accent, 'custom')
+  assert.equal(custom.checked, true)
+  const input = await openColorField(container, 'settings.appearance.pickAccent')
+  const picker = container.querySelector<HTMLButtonElement>('[data-color-picker-trigger]')!
+  assert.equal(input.value, '7C3AED')
+  const type = async (element: HTMLInputElement, value: string, event = 'input') => act(async () => {
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(element, value)
+    element.dispatchEvent(new window.Event(event, { bubbles: true }))
+  })
+  await type(input, '12abef')
+  assert.equal(usePrefs.getState().customAccent, '#12ABEF')
+  assert.deepEqual(writes.at(-1), { accent: 'custom', customAccent: '#12ABEF' })
+  assert.match(picker.textContent!, /#12abef/i)
+
+  await act(async () => input.focus())
+  await type(input, '#abc')
+  assert.equal(usePrefs.getState().customAccent, '#12ABEF', 'short drafts do not apply before blur')
+  await act(async () => input.blur())
+  assert.equal(input.value, 'AABBCC', 'three-digit hex expands on commit')
+  assert.equal(usePrefs.getState().customAccent, '#AABBCC')
+
+  await act(async () => input.focus())
+  await type(input, '#zzzzzz')
+  const count = writes.length
+  await act(async () => input.blur())
+  assert.equal(input.value, 'AABBCC', 'invalid input restores the saved color')
+  assert.equal(writes.length, count, 'invalid drafts never reach the host')
+  await act(async () => input.focus())
+  await type(input, '#123')
+  await act(async () => input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+  await act(async () => input.blur())
+  assert.equal(usePrefs.getState().customAccent, '#AABBCC', 'Escape cancels a short draft')
+
+  await act(async () => document.querySelector<HTMLButtonElement>('[data-color-picker-preset][aria-label="#3478f6"]')!.click())
+  assert.equal(input.value, '3478F6', '调色盘预设与 HEX 同步')
+  await act(async () => input.focus())
+  await type(input, '#de2456')
+  await act(async () => input.blur())
+  assert.equal(usePrefs.getState().customAccent, '#DE2456')
+  assert.equal(input.value, 'DE2456', '共享调色盘与主题色保持同步')
+  for (const theme of ['light', 'dark', 'century-blue', 'textured-gray', 'system']) {
+    await act(async () => usePrefs.getState().update({ theme }))
+    const expected = customAccentVars('#DE2456', theme === 'dark' || theme === 'textured-gray')
+    for (const [key, value] of Object.entries(expected)) assert.equal(document.documentElement.style.getPropertyValue(key), value, `${theme}: ${key}`)
+  }
+  await act(async () => blue.click())
+  assert.equal(container.querySelector('[data-color-picker-trigger]'), null, 'preset selection collapses the editor')
+  for (const key of ACCENT_VARS) assert.equal(document.documentElement.style.getPropertyValue(key), '', 'no inline custom variables leak into presets')
+  assert.equal(usePrefs.getState().customAccent, '#DE2456', 'switching to a preset remembers the custom color')
+  await act(async () => custom.click())
+  assert.equal((await openColorField(container, 'settings.appearance.pickAccent')).value, 'DE2456')
+})
+
+test('custom colors remain readable for pale, saturated and neutral input colors', () => {
+  const luma = (hex: string) => {
+    const linear = [1, 3, 5].map(start => {
+      const value = parseInt(hex.slice(start, start + 2), 16) / 255
+      return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
+    })
+    return linear[0]! * 0.2126 + linear[1]! * 0.7152 + linear[2]! * 0.0722
+  }
+  const ratio = (a: string, b: string) => (Math.max(luma(a), luma(b)) + 0.05) / (Math.min(luma(a), luma(b)) + 0.05)
+  for (const color of ['#FFFFFF', '#000000', '#FFFF00', '#00FF00', '#0000FF', '#FF0000', '#00FFFF', '#FF00FF', '#FBE8FA', '#18181B', '#888888', '#3B82F6']) {
+    for (const dark of [false, true]) {
+      const vars = customAccentVars(color, dark)
+      assert.deepEqual(Object.keys(vars).sort(), [...ACCENT_VARS].sort())
+      assert.ok(ratio(vars['--primary']!, vars['--primary-foreground']!) >= 5, `${color}: fill is readable`)
+      assert.ok(ratio(vars['--primary-hover']!, vars['--primary-foreground']!) >= 5, `${color}: hover is readable`)
+      for (const bg of dark ? ['#171717', '#262626', '#404044'] : ['#FFFFFF', '#E8EAEE']) {
+        assert.ok(ratio(vars['--primary-text']!, bg) >= 4.5, `${color}: text is readable on ${bg}`)
+      }
     }
   }
 })

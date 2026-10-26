@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@monkeyai/ui/components/select'
 import type { VideoCanvasNode, VideoSubtitle } from '@monkeyai/protocol'
 import { drawVideoSubtitle, fitSubtitleFrame, SUBTITLE_FONTS, subtitleVisible } from './video-subtitles'
+import { ColorField } from '@/shared/ui/ColorField'
 import './video-subtitles.css'
 
 type SubtitleBox = ReturnType<typeof drawVideoSubtitle> & { id: string }
@@ -175,7 +176,7 @@ export function VideoSubtitlePanel({ node, editor, style, onClose }: {
         <label className="is-wide">字幕内容<textarea aria-label="字幕内容" maxLength={500} rows={3} value={selected.text} onChange={event => update({ text: event.target.value })} /></label>
         <label>字体<SubtitleSelect label="字幕字体" value={selected.fontFamily} disabled={editor.disabled} options={[...new Set([...SUBTITLE_FONTS, selected.fontFamily])].map(font => ({ value: font, label: font }))} onChange={fontFamily => update({ fontFamily })} /></label>
         <label>字号<SubtitleNumberInput key={selected.id} label="字幕字号" min={12} max={160} value={selected.fontSize} onValueChange={fontSize => update({ fontSize })} /></label>
-        <label>文字颜色<input aria-label="字幕颜色" type="color" value={selected.color} onChange={event => update({ color: event.target.value })} /></label>
+        <div className="video-subtitle-color"><span>文字颜色</span><ColorField label="字幕颜色" value={selected.color} disabled={editor.disabled} onChange={color => update({ color })} /></div>
         <label>字重<SubtitleSelect label="字幕字重" value={String(selected.fontWeight)} disabled={editor.disabled} options={[...new Set([400, 600, 700, selected.fontWeight])].map(weight => ({ value: String(weight), label: weight === 400 ? '常规' : weight === 600 ? '半粗' : weight === 700 ? '加粗' : String(weight) }))} onChange={value => update({ fontWeight: Number(value) })} /></label>
         <label className="video-subtitle-check is-wide"><input aria-label="字幕底色" type="checkbox" checked={Boolean(selected.backgroundColor)} onChange={event => update({ backgroundColor: event.target.checked ? '#000000' : undefined })} />黑色底色</label>
         <label className="video-subtitle-check is-wide"><input aria-label="全片显示字幕" type="checkbox" checked={selected.startMs === 0 && selected.endMs === undefined} disabled={end === undefined} onChange={event => update(event.target.checked ? { startMs: 0, endMs: undefined } : { startMs: start, endMs: end })} />全片显示</label>

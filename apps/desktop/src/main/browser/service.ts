@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 依赖浏览器桥接、会话授权、操作记录与 MCP 服务。
- * [OUTPUT]: 提供浏览器执行、路径上传、未知结果与弹窗恢复、授权撤销及界面只读查询。
- * [POS]: 桌面浏览器能力的业务入口；按账号和会话隔离控制与历史。
+ * [INPUT]: 依赖浏览器桥接、会话授权、引擎注入的父子会话身份、操作记录与 MCP 服务。
+ * [OUTPUT]: 提供浏览器执行、子代理父会话授权继承、路径上传、未知结果与弹窗恢复及界面只读查询。
+ * [POS]: 桌面浏览器能力的业务入口；父子代理共享页面控制边界，操作记录及产物按调用会话隔离。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { EventEmitter } from 'node:events'
@@ -461,28 +461,31 @@ export class BrowserService extends EventEmitter {
     let rejected: { store: BrowserOperationStore; record: BrowserOperationRecord } | undefined
     try {
       const { name, args } = parseBrowserTool(rawName, input)
-      const scope = { accountId: this.accountId ?? '', sessionId: id(meta.session_id) }, toolCallId = id(meta.tool_call_id)
+      const sessionId = id(meta.session_id), toolCallId = id(meta.tool_call_id)
+      // Only engine-supplied lineage may borrow a parent's grant. An explicitly
+      // registered session keeps its own policy, including disabled access.
+      const scope = { accountId: this.accountId ?? '', sessionId: !this.sessions.has(sessionId) && meta.parent_session_id !== undefined ? id(meta.parent_session_id) : sessionId }
       const registration = this.registered(scope)
       const checkReplay = () => { if (name === 'browser_screenshot' && !registration.supportsImages) throw new BrowserControlError('model_vision_unavailable') }
       const epoch = this.descriptor!, store = this.storeFor(scope.accountId)
       const hash = createHash('sha256').update(JSON.stringify([name, Object.entries(args).sort(([a], [b]) => a.localeCompare(b))])).digest('hex')
-      const key = `${epoch.runtimeEpoch}/${epoch.engineGeneration}/${scope.sessionId}/${toolCallId}`
+      const key = `${epoch.runtimeEpoch}/${epoch.engineGeneration}/${sessionId}/${toolCallId}`
       const executing = this.executing.get(key)
       if (executing) { checkReplay(); if (executing.hash !== hash) throw new BrowserControlError('operation_conflict'); return executing.task }
-      const previous = store.get(scope.sessionId, toolCallId)
+      const previous = store.get(sessionId, toolCallId)
       if (previous) {
         checkReplay()
         if (previous.hash !== hash) throw new BrowserControlError('operation_conflict')
         const result = structuredClone(previous.operation)
         const artifact = result.artifacts?.[0]
         if (artifact && result.outcome === 'succeeded' && (name === 'browser_snapshot' || name === 'browser_screenshot')) {
-          const saved = store.readArtifact(scope.sessionId, artifact.id)
+          const saved = store.readArtifact(sessionId, artifact.id)
           if (saved.kind === 'snapshot') { result.data = JSON.parse(Buffer.from(saved.data, 'base64').toString('utf8')); return this.encode(result) }
           return this.encode(result, { image: { data: saved.data, mimeType: saved.mimeType } })
         }
         return this.encode(result)
       }
-      const operation: BrowserOperation = { operationId, sessionId: scope.sessionId, toolCallId, tool: name, ...(typeof args.tabId === 'string' ? { tabId: args.tabId } : {}), input: Object.fromEntries(Object.entries(args).map(([key, value]) => [key, ['text', 'promptText', 'expression'].includes(key) ? { length: String(value).length } : value])), startedAt: Date.now(), outcome: 'unknown' }
+      const operation: BrowserOperation = { operationId, sessionId, toolCallId, tool: name, ...(typeof args.tabId === 'string' ? { tabId: args.tabId } : {}), input: Object.fromEntries(Object.entries(args).map(([key, value]) => [key, ['text', 'promptText', 'expression'].includes(key) ? { length: String(value).length } : value])), startedAt: Date.now(), outcome: 'unknown' }
       const record: BrowserOperationRecord = { operation, hash, epoch: epoch.runtimeEpoch, generation: epoch.engineGeneration }
       rejected = { store, record }
       // Host-only built-in browser tools and browser_open_tab do not attach to an extension tab.
@@ -584,7 +587,7 @@ export class BrowserService extends EventEmitter {
             if (typeof snapshot?.snapshotId === 'string') target.recoverySnapshot = { id: snapshot.snapshotId, operationId: target.tab.unknownOperationId, revision: target.tab.revision }
           }
           operation.page = publicPage(result.page)
-          operation.artifacts = store.saveArtifacts(scope.sessionId, name, result)
+          operation.artifacts = store.saveArtifacts(sessionId, name, result)
           operation.outcome = 'succeeded'; operation.endedAt = Date.now()
           operation.data = name === 'browser_snapshot' ? { snapshotId: (result.data as { snapshotId?: string })?.snapshotId, artifactId: operation.artifacts[0]?.id } : result.data
           store.save(record)

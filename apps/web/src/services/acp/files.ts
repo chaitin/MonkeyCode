@@ -41,7 +41,7 @@ export class ClientFiles {
       this.current(connection)
       const fileRef = parseDeviceFileRef(request.fileRef)
       if (deviceKey(fileRef) !== deviceKey(connection.target)) throw new Error(ErrorCode.deviceTargetChanged)
-      return this.link(agent, { sessionId: fileRef.sessionId, path: fileRef.path, fileRef }, 'resource', request.refresh)
+      return this.link(agent, { sessionId: fileRef.sessionId, path: fileRef.path, fileRef }, request.purpose ?? 'resource', request.refresh)
     }) ?? null
   }
   detach(): void { this.unsubscribe?.(); this.unsubscribe = null; this.connection = null; this.cached.clear(); this.aliases.clear(); this.pending.clear() }
@@ -125,22 +125,27 @@ export class ClientFiles {
     }
   }
 
-  async save(agent: ClientContext, request: FileRequest): Promise<boolean> {
+  async save(agent: ClientContext, request: FileRequest, signal?: AbortSignal): Promise<boolean> {
     const connection = this.available(agent)
+    signal?.throwIfAborted()
     let link = await this.link(agent, request, 'download')
+    signal?.throwIfAborted()
     const id = await this.native.chooseSave(link.fileRef)
     if (!id) return false
+    const cancel = () => { void this.native.cancel(id).catch(() => {}) }
+    signal?.addEventListener('abort', cancel, { once: true })
     try {
+      signal?.throwIfAborted()
       this.current(connection)
       for (let attempt = 0; ; attempt++) {
-        try { await this.native.save(id, link); this.current(connection); return true }
+        try { await this.native.save(id, link); signal?.throwIfAborted(); this.current(connection); return true }
         catch (error) {
           this.current(connection)
           if (attempt !== 0 || codeOf(error) !== ErrorCode.fileGrantExpired) throw error
           link = await this.link(agent, { ...request, fileRef: link.fileRef }, 'download', true)
         }
       }
-    } finally { await this.native.cancel(id).catch(() => {}) }
+    } finally { signal?.removeEventListener('abort', cancel); await this.native.cancel(id).catch(() => {}) }
   }
 
   async office(agent: ClientContext, scope: WorkspaceScope, path: string, preview: OfficePreviewHost, fileRef?: DeviceFileRef): Promise<{ id: string; url: string }> {

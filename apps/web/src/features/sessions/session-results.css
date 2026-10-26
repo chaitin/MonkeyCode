@@ -83,11 +83,8 @@
 }
 
 .message-generated-image {
-  width: min(100%, 320px);
+  width: min(100%, 320px, calc(220px * var(--generated-image-aspect, 1)));
   margin-block: 10px;
-}
-.message-generated-image [data-slot="image-generation"] [role="img"] {
-  max-height: 220px;
 }
 .message-generated-image-open {
   display: block;

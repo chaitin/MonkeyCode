@@ -29,19 +29,23 @@
 - `app-links.test.mjs`：验证安装版与开发版的独立协议、固定入口和冷启动；核对 Go 页面与启动包声明。
 - `attachments.test.mjs`：验证 attachments 的行为。
 - `upload-transfer.test.mjs`：真实附件快照、重启恢复、目标隔离、HTTP/HTTPS 分块字节、逐块换票与进度回调（监听器抛错不中断传输）和关闭中断。
+- `media-save.test.mjs`：真实目录验证媒体流原始字节、长度核验、取消、HTTP 错误和无长度卡住流的超时竞态，失败保留原件并清理临时文件。
+- `media-proxy.test.mjs`：真实回环 HTTP 验证能力地址、Host/方法边界、HEAD/Range、错误映射、撤销和在途取消。
+- `large-video-smoke.mjs`：隔离真实 Electron/preload/文件 IPC，以完整大视频验证原子保存散列、选址取消、并发、账号/导航回收与磁盘故障；账号作用域和故障明确注入。
+- `large-video-remote.mjs`：本机模拟远程设备，实际 RemoteFiles/MediaProxy/Chromium 读取真实大视频，验证 4 MiB 续签下载散列、解码/跳转、票据隔离、取消与文件变化；不替代跨设备真机验收。
 - `remote-files.test.mjs`：HTTP/HTTPS 签发链接归一到可信设备代理；验证 ticket 轮换、拒绝向外部地址发送凭据、范围与大小、下载原子替换、关闭中断及诊断脱敏。
 - `remote-files-smoke.mjs`：真实 Electron 文件网络回归；服务只开放带 ticket 的 /api/v1 代理，验证中文路径、预览、下载、HEAD、Range、Cookie 隔离、拒绝重定向及失败诊断。
 - `file-link-requests.test.mjs`：原生预览链接请求的关联、容量、超时、取消与窗口失效回归。
 - `html-resources.test.mjs`：产物目录、编码路径、资源类型、来源与预览关闭的边界回归。
-- `browser-agent.test.mjs`：真引擎 + Go 运行时 + main 的浏览器能力，整条链路：能力经 WebSocket 注册，会话自动装上它；模型经 ToolSearch/ToolLoad 找到截图工具。
+- `browser-agent.test.mjs`：真引擎 + Go 运行时 + main 验证父子代理共享页面授权，ToolSearch 加载截图工具，图片进入模型、回执及产物独立且宿主凭据不落盘；可指定测试引擎二进制。
 - `browser-capability.test.mjs`：验证注入的 WebSocket 构造器实际参与连接；main 作为能力进程连真实的 runtime（Go 内核 + 假引擎）：经 WebSocket 注册浏览器能力，界面经 runtime 的 /cap 读浏览器状态并收通知；。
-- `browser-control.test.mjs`：验证浏览器控制及 MCP 不枚举/拒绝面板可见性工具与 visible 参数；内置页无扩展也可发现/操作，沿用会话隔离、工具开关、暂停/恢复及持久回执去重；检索/打开不可绕过暂停、接管、未知结果和撤权，与点击共用页面队列，独立后台页不被误拦；覆盖路径上传的成功、确定失败和结果未知生命周期，大段填写、长期授权与弹窗处理后的观察恢复，用户暂停不能被 Agent 解除。
+- `browser-control.test.mjs`：验证父子代理共享页面与实时授权、独立回执产物及串行队列；验证浏览器控制及 MCP 不枚举/拒绝面板可见性工具与 visible 参数；内置页无扩展也可发现/操作，沿用会话隔离、工具开关、暂停/恢复及持久回执去重；检索/打开不可绕过暂停、接管、未知结果和撤权，与点击共用页面队列，独立后台页不被误拦；覆盖路径上传的成功、确定失败和结果未知生命周期，大段填写、长期授权与弹窗处理后的观察恢复，用户暂停不能被 Agent 解除。
 - `browser-embedded-focus.test.mjs`：CDP 命令挂起时模拟真实鼠标、按键及离开/返回窗口，验证旧焦点补偿不会覆盖新用户意图或重复聚焦聊天框。
 - `browser-embedded-smoke.mjs`：`--focus` 使用可见临时窗口验证原生焦点、延迟导航及其他窗口前台；默认真实 Electron 加载内置浏览器与共享 CDP 执行器，验证后台发现、密码填写、原生弹窗与 opener、关闭、frame、截图及撤权；只用临时 profile 和本机网页。
 - `browser-research-visibility.test.mjs`：验证 Agent 无面板控制入口，搜索/读取跟随用户状态，同次检索中关闭后持续后台、三种搜索引擎与长查询、会话隔离及成功/失败后不自动收起；真实页面访问守卫必须在呈现/导航/读取之前执行，每条查询重新取得访问权。
 - `browser-downloads.test.mjs`：用 POSIX、Windows 路径验证下载重名避让、通知和定位；存在文件集合与被测路径规则一致。
 - `browser-host.test.mjs`：内置浏览器视图按窗口、账号、会话保存；只读恢复已有标签/选中页/导航消费记录，背景检索不混入；窗口主页面重新加载后要能整体藏起来，再打开时接着用同一个页面。
-- `browser-native-bridge.test.mjs`：验证真实 helper 连接、Native Messaging 大结果分块、请求归属与关闭。
+- `browser-native-bridge.test.mjs`：验证真实 helper 连接、崩溃恢复、Native Messaging 大结果分块与请求归属；可控时钟覆盖退避冷却、稳定重置、启动失败、主动停用、并发重连及不重放在途操作。
 - `browser-registration.test.mjs`：验证 browser-registration 的行为。
 - `browser-smoke.mjs`：用真实 Chrome、扩展和 Native Host 验证扩展工具及控制界面；宿主内置工具不计入扩展覆盖断言。
 - `browser-uploads.test.mjs`：验证文件副本不可变、租约、过期、撤权、路径和手选上传后延迟读取、句柄到期与页面生命周期隔离，以及取消、撤权后的回收。
@@ -85,8 +89,8 @@
 - `pptx-export.test.mjs`：验证页面同步/异步求值、产物/报告摘要独立失效与校对后只读预览复用；报告丢失且复检提前失败仍保留 CSS/图片/字体依赖，检查期间资源变动拒绝提交，缓存未命中不继承旧摘要；覆盖错误/未完成检查阻止保存、疑似差异默认拒绝且不弹原生警告，仅接受客户端明确确认的同一摘要，旧摘要及硬错误/未完成不能绕过门禁，以及保存框期间产物替换不能交付；排版检查/报告写入异常仍保留文件与预览，拒绝越界符号链接。
 - `pptx-layout-validation.test.mjs`：验证缺字/越界/换行及像素判断、一次上传实际 PPTX 后完整扫描全部页、单页失败继续、服务不可用不假通过；覆盖整稿问题报告和本机隔离，以及工作流最多3轮修复、每轮仅一次整稿导出、任一轮通过立即结束，三轮耗尽或质量检查不可用转带问题交付而不是生成失败。
 - `pptx-export-smoke.mjs`：真实 Electron 和本机 Office 服务导出/渲染两页，中英文标题正文保留原生文字；未修改及重载后文件/报告复用且不创建离屏窗口，校对后预览及报告缺失/检查不可用时不重导出或重复复检，主动校对恢复报告但不重导出，HTML/CSS/图片修改或输出丢失后重新生成；多页批量修改期间不导出，统一请求只重导出一次；注入检查异常仍返回真实可编辑文件，报告失效且复检提前失败后修改 CSS/图片仍重导出并验证真实文字新色值，恢复检查不重复生成，只用临时工作区和 profile。
-- `prefs.test.mjs`：验证 prefs 的持久化、renderer 白名单与原生主题同步；本地背景保存/重启/广播/移除、不合法位图和越界参数整体拒绝；主题色只校验标识形状，不改原生外观；侧栏宽度越界或不是数字的补丁整体拒绝；用户气泡 Markdown 开关只收布尔值，非法值不覆盖已保存的开关。
-- `titlebar-colors.test.mjs`：验证 Windows 纹理主题独立取色、Linux 冰川蓝与磨砂灰透出页面颗粒背景，system 才跟随系统明暗；实际窗口装配覆盖创建、切换主题、系统明暗与关窗退订；对照页面 CSS 的外壳、颗粒透明度和侧栏变量，源值变化即失败。
+- `prefs.test.mjs`：验证 prefs 的持久化、renderer 白名单与原生主题同步；本地背景保存/重启/广播/移除、不合法位图和越界参数整体拒绝；预设主题色校验标识形状，自定义色仅接受六位色号并验证重启恢复、广播与非法补丁整体拒绝，不改原生外观；侧栏宽度越界或不是数字的补丁整体拒绝；用户气泡 Markdown 开关只收布尔值，非法值不覆盖已保存的开关。
+- `titlebar-colors.test.mjs`：验证 Windows / Linux 所有主题透明透底、独立符号色及 system 跟随系统明暗；实际窗口装配覆盖两端创建、主题切换、系统明暗、壁纸修改无需原生重绘与关窗退订，并确认 macOS 不受影响；对照页面 CSS 的符号色源值，原生合成效果仍需目标系统实测。
 - `prepare-pty.mjs`：node-pty 1.1 的 npm 预构建包未保留 macOS spawn-helper 的执行位。
 - `poster-fonts.test.mjs`：验证字体声明解析不把中文显示名当字族，unicode-range 能区分中文与拉丁切片，声明残缺时直接失败。
 - `poster-fonts.browser.mjs`：真实 Chromium 验证海报字体按实际文本注入后在原文本节点生效；缺字回退、字体未加载和普通系统字体不被误判，核验探针清理干净。

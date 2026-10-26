@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖资源客户端与假传输（config/token/remote）。
- * [OUTPUT]: 验证拿不到 hub 凭据时改走匿名公开目录：无鉴权请求、摘要归一、快照身份反推、空 taxonomy 与地址信任。
+ * [OUTPUT]: 验证拿不到 hub 凭据时改走匿名公开目录：无鉴权请求、摘要归一、快照身份反推、静图封面、空 taxonomy 与地址信任。
  * [POS]: 匿名来源降级链路的回归；只覆盖本客户端行为，不访问真实网络。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -185,6 +185,45 @@ test('匿名目录列表把裸摘要归一化，并用 asset_snapshot_id 作为 
   // 匿名目录没有 snapshot/publisher 参数
   const listCall = rec.calls.find(call => call.url.includes('/catalog/templates') && !call.url.includes('page_size=1'))!
   assert.doesNotMatch(listCall.url, /snapshot=|publisher_id=/)
+})
+
+test('匿名目录的预览视频不充当封面，静图和悬停视频分开', async () => {
+  const poster = 'https://storage.baizhi.cloud/users/1/objects/poster/current'
+  const video = 'https://storage.baizhi.cloud/users/1/objects/video/current'
+  const rec = recorder({
+    remote: (url) => {
+      if (url.startsWith(`${anonBase}/catalog/templates?page=1&page_size=1`)) return jsonResponse({ items: [], asset_snapshot_id: assetSnapshotId })
+      if (url.startsWith(`${anonBase}/catalog/templates`)) {
+        return jsonResponse({
+          items: [{
+            id: 'ltx-video',
+            name: 'LTX',
+            content_digest: bareDigest,
+            asset_snapshot_id: assetSnapshotId,
+            preview: { type: 'video', path: 'preview.mp4' },
+            preview_url: '/openapi/v1/catalog/previews/ltx-video/preview.mp4',
+            card_preview: { type: 'video', poster_url: poster, video_url: video, width: 960, height: 700 },
+          }, {
+            id: 'html-deck',
+            name: 'Deck',
+            content_digest: bareDigest,
+            asset_snapshot_id: assetSnapshotId,
+            preview: { type: 'html', path: 'example.html' },
+            preview_url: '/openapi/v1/catalog/previews/html-deck/example.html',
+            card_preview: { poster_url: poster, video_url: video },
+          }],
+          asset_snapshot_id: assetSnapshotId,
+        })
+      }
+      throw new Error(`unexpected request: ${url}`)
+    },
+  })
+  const items = await createClient(rec.transport).list('ohmyinspire', 'template', { page: 1, pageSize: 20, mode: 'prototype' })
+  assert.equal(items[0]!.previewUrl, poster)
+  assert.equal(items[0]!.previewVideoUrl, video)
+  assert.equal(items[1]!.previewUrl, poster)
+  assert.equal(items[1]!.previewVideoUrl, video)
+  assert.equal(items.some(item => item.previewUrl?.endsWith('.mp4') || item.previewUrl?.endsWith('.html')), false)
 })
 
 test('匿名目录的 taxonomy 直接返回空词表', async () => {

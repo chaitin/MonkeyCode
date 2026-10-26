@@ -24,15 +24,20 @@ async function fixture(t: TestContext) {
   const { createRoot } = await import('react-dom/client')
   let remote = false, pauses = 0
   const requests: { sessionId: string; path: string }[] = []
-  const saved: { name: string; bytes: Uint8Array }[] = []
+  const saved: { sessionId: string; path: string; downloadId: string }[] = []
   let respond = async (_request: { sessionId: string; path: string }): Promise<{ url: string }> => ({ url: `http://localhost/video-${requests.length}.mp4` })
   t.mock.method(window.HTMLMediaElement.prototype, 'pause', () => { pauses++ })
+  t.mock.method(window.HTMLMediaElement.prototype, 'load', () => {})
+  t.mock.method(globalThis, 'fetch', async (_url: unknown, options: RequestInit) => {
+    assert.equal(options.method, 'HEAD', '界面只读取元数据，不读取原文件字节')
+    return new Response(null, { headers: { ETag: 'original' } })
+  })
   const loader = createSourceLoader({
     'react-i18next': fakeTranslation(),
     '@/services/acp': { connect: async () => ({ request: async (_method: string, params: { sessionId: string; path: string }) => { requests.push(params); return respond(params) } }) },
     '@/services/acp/files': { clientFiles: { isRemote: () => remote } },
-    '@/services/host': { host: { kind: 'electron', saveFile: async (bytes: Uint8Array, name: string) => { saved.push({ name, bytes }); return { saved: true } } } },
-    '@/shared/ui/GeneratedVideoControls': { GeneratedVideoControls: ({ onDownload, saving }: { onDownload(): void; saving: boolean }) => React.createElement('button', { 'data-download': true, disabled: saving, onClick: onDownload }, 'download') },
+    '@/services/host': { host: { kind: 'electron', saveWorkspaceVideo: async (sessionId: string, path: string, downloadId: string) => { saved.push({ sessionId, path, downloadId }); return { saved: true } }, cancelWorkspaceVideo: async () => {} } },
+    './GeneratedVideoControls': { GeneratedVideoControls: ({ onDownload, saving }: { onDownload(): void; saving: boolean }) => React.createElement('button', { 'data-download': true, disabled: saving, onClick: onDownload }, 'download') },
   })
   const { VideoFilePreview } = loader.load(loader.source('features/workspace/VideoFilePreview.tsx')) as { VideoFilePreview: React.ComponentType<{ scope: typeof scope; path: string; active: boolean }> }
   const container = document.createElement('div')
@@ -103,14 +108,15 @@ test('switching files discards late video addresses from the old source', async 
   assert.deepEqual(f.requests.at(-1), { sessionId: 'current', path: '/other/current.mp4' })
 })
 
-test('file video downloads the original bytes with a fresh file grant', async t => {
+test('file video delegates its original source to native streaming save without fetching bytes in the renderer', async t => {
   const f = await fixture(t)
-  const bytes = new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112])
-  t.mock.method(globalThis, 'fetch', async () => new Response(bytes))
   await f.render()
   await click(f.container.querySelector('[data-download]')!)
-  assert.deepEqual(f.saved, [{ name: 'example.mp4', bytes }])
-  assert.equal(f.requests.length, 2)
+  assert.equal(f.saved.length, 1)
+  assert.equal(f.saved[0]!.sessionId, 'original')
+  assert.equal(f.saved[0]!.path, path)
+  assert.match(f.saved[0]!.downloadId, /^[0-9a-f-]{36}$/)
+  assert.equal(f.requests.length, 1)
 })
 
 test('remote video never bypasses the host authenticated file transport', async t => {

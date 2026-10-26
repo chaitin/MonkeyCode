@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
 import { createPortal } from 'react-dom'
+import { ColorField } from '@/shared/ui/ColorField'
 import type { CanvasPoint, ImageCanvasNode, ImageMarkup } from '@monkeyai/protocol'
 import { applyMarkupStyle, brushFromPoints, eraseMarkups, hitTestHandle, hitTestMarkup, markupBounds, markupHandles, markupSizePx, markupStrokePixels, markupTextInk, moveMarkup, newMarkupId, resizeMarkup, shapeFromDrag, textMarkupAt, type MarkupHandle, type MarkupTool } from './image-markups.ts'
 
@@ -303,7 +304,7 @@ export function ImageMarkupToolbar({ tool, color, size, sizingText, disabled, ca
     <button type="button" className={tool === 'text' ? 'is-active' : undefined} aria-pressed={tool === 'text'} disabled={disabled} onClick={() => onTool('text')}><MarkupIcon name="text" />文字</button>
     <button type="button" className={tool === 'erase' ? 'is-active' : undefined} aria-pressed={tool === 'erase'} disabled={disabled} title="擦掉经过的笔画、图形和文字" onClick={() => onTool('erase')}><MarkupIcon name="erase" />橡皮</button>
     <span className="design-canvas-image-toolbar-divider" />
-    <label className="design-markup-color"><input aria-label="标注颜色" type="color" value={color} disabled={disabled} onInput={event => onColor(event.currentTarget.value)} onChange={event => onColorCommit(event.currentTarget.value)} /></label>
+    <ColorField compact label="标注颜色" value={color} disabled={disabled} onChange={onColor} onCommit={onColorCommit} />
     <label className="design-markup-size"><span>{sizingText ? '字号' : '粗细'} {Math.round(size)}</span><input aria-label={sizingText ? '标注字号' : '标注粗细'} type="range" min={sizingText ? 12 : 2} max={sizingText ? 96 : 64} step="1" value={size} disabled={disabled} onChange={event => onSize(Number(event.target.value))} onPointerUp={onSizeCommit} onKeyUp={event => { if (event.key === 'ArrowLeft' || event.key === 'ArrowRight' || event.key === 'Home' || event.key === 'End') onSizeCommit() }} /></label>
     <button type="button" disabled={disabled || !canDelete} onClick={onDelete}>删除</button>
     <button type="button" disabled={disabled || !canClear} onClick={onClear}>清空</button>

@@ -1,4 +1,5 @@
 import { test } from 'node:test'
+import { setColorField } from './helpers/color-field.ts'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { createSourceLoader } from './helpers/load-source.ts'
@@ -166,6 +167,11 @@ test('HTML element editor follows the iframe click in the top layer and exposes 
 async function editorFixture() {
   const dom = new JSDOM('<div id="root"></div>', { pretendToBeVisual: true })
   Object.defineProperty(dom.window.HTMLCanvasElement.prototype, 'getContext', { value: () => null })
+  const extraGlobals = ['requestAnimationFrame', 'cancelAnimationFrame', 'getComputedStyle', 'ResizeObserver', 'HTMLInputElement', 'HTMLButtonElement', 'SVGElement', 'ShadowRoot', 'Document']
+  const extraPrevious = extraGlobals.map(name => Object.getOwnPropertyDescriptor(globalThis, name))
+  dom.window.matchMedia = () => ({ matches: true, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} }) as any
+  ;(dom.window as any).ResizeObserver = class { observe() {} unobserve() {} disconnect() {} }
+  for (const name of extraGlobals) Object.defineProperty(globalThis, name, { configurable: true, writable: true, value: ['requestAnimationFrame', 'cancelAnimationFrame', 'getComputedStyle'].includes(name) ? (dom.window as any)[name].bind(dom.window) : (dom.window as any)[name] })
   const previous = { window: globalThis.window, document: globalThis.document, Element: globalThis.Element, Node: globalThis.Node, HTMLElement: globalThis.HTMLElement, DOMParser: globalThis.DOMParser, IS_REACT_ACT_ENVIRONMENT: (globalThis as any).IS_REACT_ACT_ENVIRONMENT }
   Object.assign(globalThis, { window: dom.window, document: dom.window.document, Element: dom.window.Element, Node: dom.window.Node, HTMLElement: dom.window.HTMLElement, DOMParser: dom.window.DOMParser, IS_REACT_ACT_ENVIRONMENT: true })
   const requests: any[] = []
@@ -215,7 +221,7 @@ async function editorFixture() {
   return {
     dom, source, content, requests, errors, render, panel, element, click, change, field, select, button, pointer,
     setSave(handler: () => Promise<void>) { save = handler },
-    async close() { await React.act(async () => root.unmount()); Object.assign(globalThis, previous); dom.window.close() },
+    async close() { await React.act(async () => root.unmount()); Object.assign(globalThis, previous); extraGlobals.forEach((name, index) => { const descriptor = extraPrevious[index]; if (descriptor) Object.defineProperty(globalThis, name, descriptor); else Reflect.deleteProperty(globalThis, name) }); dom.window.close() },
   }
 }
 
@@ -272,7 +278,8 @@ test('every HTML property previews before save, including container layout, text
       ['边框', '颜色', '#654321', 'borderColor', 'rgb(101, 67, 33)'], ['边框', '宽度', '4', 'borderWidth', '4px'],
       ['布局', '间距', '18', 'gap', '18px'],
     ]) {
-      await f.change(f.field(group!, label!), value!)
+      if (['文字色', '背景色', '颜色'].includes(label!)) await setColorField(f.panel(), label === '颜色' ? '边框颜色' : label!, value!)
+      else await f.change(f.field(group!, label!), value!)
       assert.equal((layout.style as any)[property!], expected, `${group}/${label} 必须在保存前生效`)
     }
     for (const [label, value, property] of [

@@ -12,7 +12,7 @@
 - `tsconfig.test.json`：测试 TypeScript 配置。
 - `vite.config.ts`：win7 模式使用独立入口、chrome108 目标与带配方指纹的 JS/CSS 名称；绝对根路径：app://monkeyai/ 是带 host 的标准协议，深链接（/sessions/x）下资源仍从根解析；Web 版同样按根部署。
 
-演示文稿预览和主动校对交给宿主按真实导出输入校验复用，不再用整张画布的 updatedAt 或前端内存记录判定是否重做；缩略图、画布布局和刷新页面不会单独触发 PPTX 重新生成，缓存检查期间不把按钮状态误报为正在生成。`src/features/design-canvas/delivery-preview.ts` 只协调当前画布的预览入口。PPT 设计任务运行中或仍有 draft 页面时，预览入口仅提示等待或继续完成任务，不触发整稿导出；任务结束且页面提交后恢复正常预览。导出发现文字越界等问题时说明具体页码和处理办法，不直接显示内部校验码。回归见 `test/pptx-preview-actions.test.ts`、`test/browser-export-pptx.test.ts`。PPT 左上角在画布、预览及工作区各表面复用 `DesignSurfaceNavigation`，画布固定第一位，当前页面常驻第二位；PPT 画布页默认画布/预览（眼睛图标），切换终端/文件/变更/浏览器后以当前页面替换第二位，预览及其他入口移入悬浮或键盘展开组，底部不重复显示；画布通过渲染回调传入真实导出进度和禁用状态，预览页选中预览，返回画布保留编辑；文件列表和其他文档不误标为 PPTX 预览。
+演示文稿预览和主动校对交给宿主按真实导出输入校验复用，不再用整张画布的 updatedAt 或前端内存记录判定是否重做；缩略图、画布布局和刷新页面不会单独触发 PPTX 重新生成，缓存检查期间不把按钮状态误报为正在生成。`src/features/design-canvas/delivery-preview.ts` 只协调当前画布的预览入口。PPT 设计任务运行中或仍有 draft 页面时，预览入口仅提示等待或继续完成任务，不触发整稿导出；任务结束且页面提交后恢复正常预览。导出发现文字越界等问题时说明具体页码和处理办法，不直接显示内部校验码。回归见 `test/pptx-preview-actions.test.ts`、`test/browser-export-pptx.test.ts`。PPT 左上角在画布、预览及工作区各表面复用 `DesignSurfaceNavigation`，画布固定第一位，当前页面常驻第二位；左上角和右上角图标按钮的名称在按钮内展开，不再在上方另弹工具名；PPT 画布页默认画布/预览（眼睛图标），切换终端/文件/变更/浏览器后以当前页面替换第二位，预览及其他入口移入悬浮或键盘展开组，底部不重复显示；画布通过渲染回调传入真实导出进度和禁用状态，预览页选中预览，返回画布保留编辑；文件列表和其他文档不误标为 PPTX 预览。
 
 Logo 概念板等 Agent 新建且尚未提交的 HTML 产物读取持久 draft 状态，当前会话运行时在原容器显示生成动效，类型不明确时写「产物生成中」，不依赖单次生图/裁剪/写文件工具忙闲，也不读取尚未提交的入口；停止或失败后保留「产物尚未完成」，提交后立即加载内容。已提交文件真正缺失仍报错，用户预建空容器不伪装生成中，PPT 草稿隐藏与导出门禁保持不变。图片、视频、网页和文档容器真正在生成或更新时，框内使用同一块细点阵表面，文案仍写各自在生成什么；读已有文件时的「加载中」不伪装成生成。回归见 `test/design-canvas-image-load.test.ts`。
 
@@ -27,6 +27,8 @@ Logo 概念板等 Agent 新建且尚未提交的 HTML 产物读取持久 draft �
 已有片段组仅保留进入分组、重命名和排布等通用能力；分镜组另可提供用户明确要求的“生成视频制作计划”，不将该计划入口当成旧直接生成流程清除。片段组不展示生成、继续制作、输入版本、修改、验收、下一段、工程或定位视频按钮；删除相应回调、状态投影、验收对话框及专用样式，不新增替代入口。已有任务、视频、历史、来源快照和原任务查询保留，不迁移或删除持久数据。回归：`test/production-segment-card.test.ts`、`test/production-workspace.test.ts`。
 
 ## UI 一致性
+
+- 自定义选色统一复用 `src/shared/ui/ColorField.tsx` 与完整 beUI 调色盘，不再使用系统颜色输入；保留色域、色相、可选透明度、HEX/RGB/HSL、屏幕取色、常用色和原版动效。设置仍即时保存，HTML/水印仍显式保存，标注区分实时预览与提交，媒体工程一次连续操作只增加一个撤销步骤；原有业务预设独立保留。原生顶层属性面板必须指定调色盘挂载容器，浮层不能被滚动区域裁切。回归见 `test/color-field.test.ts`、`test/color-picker.browser.mjs`、`test/custom-accent.browser.mjs` 与 `test/html-element-editor.browser.mjs`。
 
 - 设置快捷键由 `src/pages/settings/sections/ShortcutsSection.tsx` 用平面列表展示应用绑定和终端按键，点击组合键直接修改；外观与快捷键沿用设置页统一内容宽度。画布与媒体操作不重复列入设置；画布帮助继续使用 `src/features/design-canvas/canvas-shortcuts.ts`，删除容器和回退钢笔锚点同时列出 Backspace 与 Delete。
 - 画布图片和视频生成输入框复用对话输入框的 `conversation-composer` / `composer-frame`、附件按钮、发送按钮与图标；左上角素材入口在首尾帧模式下也排在附件之前，发送使用同一金属圈、禁用态和主题样式，不再另写一套。消除背景、图像分层、修复的描述框也复用同一外框、字号和发送按钮，保持留空自动处理，不添加无实际用途的附件入口；重命名、字幕、水印、标注、白板和 HTML/媒体属性保留专用编辑方式。视频脚本参考绑定状态在独立换行区域展示，不复用绝对定位的字数栏。画布生成点阵不展示组件默认的示例尺寸，不把固定的 1024×1024 冒充真实尺寸。视频生成点阵关闭组件自带的状态文字，任务标题与进度在同一个状态区纵向排列，避免重复提示叠在一起。回归见 `test/design-canvas-image.test.ts`、`test/design-canvas-video.test.ts`、`test/video-script-composer.test.ts`；真实浏览器运行 `node apps/web/test/canvas-composers.browser.mjs`。

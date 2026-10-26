@@ -1,0 +1,28 @@
+/* 揭开期间关掉颜色过渡，否则新画面截到的仍是旧颜色。 */
+html[data-theme-vt='circle'] *,
+html[data-theme-vt='circle'] *::before,
+html[data-theme-vt='circle'] *::after {
+  transition: none !important;
+}
+
+html[data-theme-vt='circle']::view-transition-old(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+html[data-theme-vt='circle']::view-transition-new(root) {
+  mix-blend-mode: normal;
+  animation: theme-circle-reveal 700ms cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+
+@keyframes theme-circle-reveal {
+  from { clip-path: circle(0% at var(--theme-vt-origin, 50% 50%)); }
+  to { clip-path: circle(150% at var(--theme-vt-origin, 50% 50%)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-theme-vt='circle']::view-transition-old(root),
+  html[data-theme-vt='circle']::view-transition-new(root) {
+    animation: none;
+  }
+}

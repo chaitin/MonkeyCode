@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖账号索引、目标绑定、跨版本 frame 检查、平台环境与系统信息、注入的 WebSocket。
- * [OUTPUT]: 提供运行时生命周期、固定页面端点、账号业务代理与原生传输作用域；握手失败重验票据，账号变化清空凭据。
+ * [OUTPUT]: 提供运行时生命周期、固定页面端点、账号业务代理与本机/远程原生传输作用域；握手失败重验票据，账号变化清空凭据。
  * [POS]: Electron 到 Go runtime 的宿主生命周期；停止请求共用收尾，退出期间禁止重新启动。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -528,6 +528,25 @@ export function stopRuntime(): Promise<void> {
 }
 
 /** 本机宿主操作也要检查窗口、账号、进程与主 frame；不采用迟到的旧账号结果。 */
+export async function captureLocalRuntime(sender: WebContents) {
+  const account = deviceAccount()
+  if (!account) throw new Error(ErrorCode.noActiveAccount)
+  const binding = deviceWindows.capture(sender, account), frame = captureMainFrame(sender)
+  if (binding.target?.transport === 'relay') throw new Error(ErrorCode.remoteHostUnsupported)
+  const selected = await readyRuntime(sender), runtimeProcess = child
+  const assertCurrent = () => {
+    deviceWindows.assertCurrent(sender, binding, deviceAccount())
+    if (!mainFrameAlive(sender, frame) || child !== runtimeProcess || endpoint !== selected) throw new Error(ErrorCode.deviceTargetChanged)
+  }
+  assertCurrent()
+  return { assertCurrent, request: async <T>(method: string, params: unknown) => {
+    assertCurrent()
+    const result = await runtimeRequest<T>(method, params)
+    assertCurrent()
+    return result
+  } }
+}
+
 export async function localRuntimeRequest<T>(sender: WebContents, method: string, params: unknown): Promise<T> {
   const account = deviceAccount()
   if (!account) throw new Error(ErrorCode.noActiveAccount)

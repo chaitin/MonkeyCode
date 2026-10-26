@@ -9,6 +9,7 @@ import { billingZh } from './billing.ts'
 import { settingsZh } from './settings-zh-CN.ts'
 
 export default {
+  colorPicker: { area: '饱和度与明度', hue: '色相', opacity: '不透明度', eyeDropper: '从屏幕取色', hex: '十六进制色号', format: '切换颜色格式', presets: '常用颜色', red: '红色通道', green: '绿色通道', blue: '蓝色通道', saturation: '饱和度', lightness: '亮度' },
   operationRecovery: {
     storageTitle: '本机提交记录暂不可用', retryStorage: '重试读取', checking: '正在查看…',
     retryFailed: '重试后仍无法读取提交记录。请展开错误详情以便排查。', details: '错误详情',
@@ -162,7 +163,7 @@ export default {
       recovery_draft_exists: '会话中已有未发送内容，请先保存或发送当前草稿。',
       invalid_file_link: '文件链接与当前设备或文件不匹配。', file_grant_expired: '文件链接已失效，请重新读取。', file_access_denied: '当前无权读取该文件。', file_unavailable: '文件已删除或暂不可用。',
       file_changed: '读取期间文件发生变化，请重新打开。',
-      file_read_failed: '文件读取中断，请重试。', file_download_failed: '文件保存失败，请检查本机空间和权限。', file_download_missing: '保存任务已结束，请重新选择保存位置。', file_transfer_busy: '正在读取的文件过多，请稍后重试。', remote_files_unavailable: '当前设备暂不支持远程文件读取。',
+      file_read_failed: '文件读取中断，请重试。', file_read_timeout: '文件读取超时，请检查连接后重试。', file_download_failed: '文件保存失败，请检查本机空间和权限。', file_download_missing: '保存任务已结束，请重新选择保存位置。', file_transfer_busy: '正在读取的文件过多，请稍后重试。', remote_files_unavailable: '当前设备暂不支持远程文件读取。',
       invalid_upload_request: '上传参数无效，请重新选择附件。', uploads_unavailable: '当前设备暂不支持附件上传。', upload_busy: '正在上传的附件过多，请稍后重试。', upload_too_large: '远程附件不能超过 64 MiB。',
       upload_source_unavailable: '这份附件在当前电脑上不可用，请重新选择。', upload_source_changed: '附件内容发生变化，请重新选择。', upload_source_quota_exceeded: '本机待上传附件占用过多，请发送或移除已有附件后重试。',
       upload_offset_mismatch: '上传进度发生变化，请重试以继续上传。', upload_transfer_failed: '附件上传中断，请重试以继续上传。', upload_storage_unavailable: '无法保存上传记录，请检查本机可用空间后重试。',
@@ -234,7 +235,7 @@ export default {
   image: { open: '查看图片', load: '点击加载', save: '保存图片', saved: '已保存到 {{path}}', savedPlain: '已保存', saveFailed: '保存图片失败', reveal: '在文件夹中显示', openExternal: '在浏览器中打开', unavailable: '无法预览', too_large: '图片过大，无法预览', unsupported: '这种格式无法预览', missing: '文件不存在', binary: '无法预览', not_file: '无法预览', error: '读取失败' },
   table: { copy: '复制表格', copied: '已复制', copyFailed: '复制失败，请重试' },
   imageGeneration: { preview: '生成的图片', queued: '等待生成', generating: '正在生成图片', refining: '正在细化细节', loading: '正在读取图片…', complete: '图片已生成', ready: '生成的图片', error: '图片生成失败', unavailable: '图片暂时无法显示，可重试。', retry: '重试', save: '下载图片', saving: '正在下载…', saveFailed: '图片下载失败，请重试。' },
-  video: { preview: '视频预览', generated: '生成的视频', queued: '等待生成视频', generating: '正在生成视频', loading: '正在读取视频…', unavailable: '视频暂时无法播放，可重试或下载原文件。', save: '下载视频', saving: '正在下载…', saveFailed: '视频下载失败，请重试。', more: '更多视频操作', volume: '视频音量', speed: '播放速度', normalSpeed: '正常', pip: '画中画', exitPip: '退出画中画', pipFailed: '无法打开画中画，请先播放视频后重试。' },
+  video: { preview: '视频预览', generated: '生成的视频', queued: '等待生成视频', generating: '正在生成视频', loading: '正在读取视频…', unavailable: '视频暂时无法播放，可重试或下载原文件。', save: '下载视频', saving: '正在下载…', saveFailed: '视频下载失败，请重试。', more: '更多视频操作', volume: '视频音量', speed: '播放速度', normalSpeed: '正常', pip: '画中画', exitPip: '退出画中画', pipFailed: '无法打开画中画，请先播放视频后重试。', buffering: '正在缓冲…', timeout: '视频读取超时，请检查连接后重试；重试会保留播放位置。', missing: '视频文件不存在或已移走。', tooLarge: '执行设备仍限制此文件大小，请更新执行设备后重试。', denied: '没有读取此视频的权限，请检查连接与授权。', unsupported: '当前设备无法解码此视频，或文件已损坏；可下载原文件。', changed: '视频文件已被替换，请重试以打开新版本。', pausedOffscreen: '视频已暂停，返回后可继续播放。', playBlocked: '播放未能启动，请重试或下载原文件。', downloadBusy: '已有两个视频正在下载，请等待完成后再试。', diskFull: '保存位置空间不足，请清理磁盘或选择其他位置。', saveDenied: '无法写入保存位置，请选择有写入权限的目录。', cancelDownload: '取消下载', performanceWarning: '当前设备播放此视频掉帧较多，可降低播放速度或下载后用本地播放器打开。' },
   diagram: { title: 'Mermaid 图表', zoomIn: '放大', zoomOut: '缩小', fit: '适应窗口', actualSize: '原始大小', close: '关闭', hint: '滚轮缩放 · 拖动平移 · + / − 缩放 · 方向键移动 · 0 适应窗口' },
   home: {
     title: '百智办公，我和你',

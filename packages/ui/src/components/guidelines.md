@@ -12,6 +12,8 @@
 - `card.tsx`：卡片区块。
 - `checkbox.tsx`：复选框。
 - `collapsible.tsx`：折叠内容。
+- `color-picker.tsx`：完整 beUI 动效调色盘；色域、色相/透明度、HEX/RGB/HSL、屏幕取色、预设跃迁及色块变形保留；Base UI 管理浮层定位和焦点，首次打开才解析顶层挂载容器，拖动预览与提交分开，精确保留 alpha 字节，关闭取消迟到取色。
+- `color-selector.tsx`：beUI 色块选择器原组件。选中环用 layoutId 共用，切换时按 arc strength -0.2 的小弧度弹簧跳过去；减少动效时不跳、按下不缩放。
 - `context-menu.tsx`：上下文菜单。
 - `dialog.tsx`：Base UI 模态内容、标题与关闭入口。
 - `dropdown-menu.tsx`：下拉菜单；自定义挂载容器默认使用视口固定定位，避免原生顶层浮层重复叠加坐标偏移，可显式传 positionMethod。
@@ -24,7 +26,7 @@
 - `kbd.tsx`：按键标记。
 - `label.tsx`：表单标签。
 - `popover.tsx`：浮层内容。
-- `radio-group.tsx`：单选组。
+- `radio-group.tsx`：单选组；`RadioGroupItem` 先渲染传入的内容再画选中圆点，圆点不再把子节点吞掉。
 - `scroll-area.tsx`：Base UI 滚动区域和滚动条。
 - `select.tsx`：选择列表；应用可通过 SelectContentDefaultsProvider 指定默认对齐方式，调用方显式参数优先；支持 portalContainer，让原生顶层 popover 内的菜单留在同一顶层子树，未指定时保持 body 挂载；自定义挂载容器默认使用 fixed 定位，避免顶层浮层重复叠加坐标偏移，可显式传 positionMethod。
 - `separator.tsx`：分隔线。

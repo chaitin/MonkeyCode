@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实会话页、生产样式、隔离会话数据与 Chromium。
- * [OUTPUT]: 验证执行摘要的视觉层级、折叠提示、唯一运行文案与停止入口，截图保存到临时目录。
+ * [OUTPUT]: 验证活动流限高与跟随、上翻暂停、完成折叠、工具详情和减少动态效果，截图保存到临时目录。
  * [POS]: 手动界面回归：node apps/web/test/execution-trace.browser.mjs；不连接账号或执行示例命令。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -40,7 +40,8 @@ async function setPhase(page, phase) {
       parts.push({ type: 'tool_call', toolCallId: 'dev' })
     }
     if (next === 'pure') parts = [{ type: 'thought', text: '先确认游戏状态与渲染边界，再连接键盘事件。' }]
-    if (next === 'done') parts.push({ type: 'text', text: '已用 React + Canvas 重写完成，工程在 `snake-react/`。\n\n可以开始运行并检查键盘控制。' })
+    if (next === 'empty') parts = []
+    if (next === 'done' || next === 'replying') parts.push({ type: 'text', text: '已用 React + Canvas 重写完成，工程在 `snake-react/`。\n\n可以开始运行并检查键盘控制。' })
     useSessions.setState(state => ({ views: { ...state.views, [id]: {
       ...state.views[id], status: next === 'done' ? 'idle' : 'running', newerCursor: null, tasks: [], plan: [], ask: null, question: null,
       queue: { paused: false, messages: [] }, toolCalls, toolProgress: { summary: '创建 React Canvas 贪吃蛇 index.html', sequence: 1 },
@@ -67,7 +68,7 @@ try {
     await page.goto(`${server.resolvedUrls.local[0]}test/session-controls-preview.html?scene=session&lang=${lang}${dark ? '&dark' : ''}`)
     await page.locator('.conversation-composer').waitFor()
     await setPhase(page, 'thinking')
-    await page.locator('.execution-thought-preview').waitFor()
+    await page.locator('.execution-thought-text').waitFor()
     await page.evaluate(() => document.fonts.ready)
     await page.mouse.move(0, 0)
     assert.equal(await page.locator('.message-activity').count(), 1)
@@ -76,11 +77,12 @@ try {
     assert.equal(await page.locator('.composer-activity, .tool-progress, .execution-running').count(), 0)
     assert.equal(await page.locator('.composer-stop').isEnabled(), true)
     assert.equal(await page.locator('.execution-thought-label').innerText(), lang === 'en' ? 'Reasoning' : '思考过程')
-    const heading = page.locator('.execution-summary').last()
-    const hint = heading.locator('.execution-toggle-hint')
-    assert.equal(await heading.locator('svg').count(), 0)
-    assert.equal(await hint.innerText(), lang === 'en' ? 'Collapse' : '收起')
-    await page.waitForFunction(touch => getComputedStyle(document.querySelectorAll('.execution-toggle-hint')[1]).opacity === (touch ? '1' : '0'), touch)
+    assert.equal(await page.locator('div.execution-thought-trigger').evaluate(node => getComputedStyle(node).cursor), 'default', '实时思考标题不伪装成可点击按钮')
+    const liveHeading = page.locator('.execution-trace[data-working] > .execution-summary')
+    assert.equal(await liveHeading.evaluate(node => node.tagName), 'DIV')
+    assert.equal(await liveHeading.getAttribute('role'), 'status')
+    assert.equal(await liveHeading.locator('.execution-toggle-hint').count(), 0)
+    assert.equal(await page.locator('.execution-trace[data-working]').getAttribute('aria-busy'), 'true')
     const styles = await page.evaluate(() => {
       const row = document.querySelector('.execution-tool-summary[data-code]')
       return { code: getComputedStyle(row).color, trace: getComputedStyle(row.closest('.execution-trace')).color, prose: getComputedStyle(row.closest('.chat-message')).color,
@@ -91,22 +93,6 @@ try {
     assert.ok(styles.heights.every(height => height === 26))
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
     await page.screenshot({ path: join(output, `${name}-thinking.png`), animations: 'disabled' })
-    const before = await heading.boundingBox()
-    if (!touch) {
-      await heading.hover()
-      await page.waitForFunction(() => getComputedStyle(document.querySelectorAll('.execution-toggle-hint')[1]).opacity === '1')
-      assert.deepEqual(await heading.boundingBox(), before, '提示出现时不挤动标题')
-    }
-    await heading.click()
-    await page.locator('.execution-tool-trigger').first().waitFor({ state: 'hidden' })
-    assert.equal(await heading.getAttribute('aria-expanded'), 'false')
-    assert.equal(await hint.innerText(), lang === 'en' ? 'Expand' : '展开')
-    assert.equal(await page.locator('.message-activity').count(), 1)
-    await page.screenshot({ path: join(output, `${name}-collapsed.png`), animations: 'disabled' })
-    await heading.focus()
-    await page.keyboard.press('Space')
-    await page.locator('.execution-tool-trigger').first().waitFor()
-    assert.equal(await heading.getAttribute('aria-expanded'), 'true')
     const command = page.locator('.execution-tool-trigger').first()
     await command.click()
     await page.locator('.execution-tool-details').first().waitFor()
@@ -117,21 +103,70 @@ try {
     assert.equal(await page.locator('.message-activity').count(), 1)
     assert.equal(await page.locator('.composer-activity, .tool-progress, .execution-running').count(), 0)
     await page.screenshot({ path: join(output, `${name}-command.png`), animations: 'disabled' })
+    await setPhase(page, 'replying')
+    await page.locator('.execution-viewport').waitFor({ state: 'hidden' })
+    assert.equal(await page.locator('.message-activity').count(), 1, '正文开始即收起活动，不等整轮结束')
     await setPhase(page, 'done')
     await page.locator('.message-activity').waitFor({ state: 'hidden' })
     assert.equal(await page.locator('.execution-summary[aria-expanded="true"]').count(), 0)
     await page.screenshot({ path: join(output, `${name}-done.png`), animations: 'disabled' })
+    const heading = page.locator('button.execution-summary').last()
+    const hint = heading.locator('.execution-toggle-hint')
+    assert.equal(await hint.innerText(), lang === 'en' ? 'Expand' : '展开')
+    const before = await heading.boundingBox()
+    if (!touch) {
+      await heading.hover()
+      await page.waitForFunction(() => getComputedStyle(document.querySelectorAll('.execution-toggle-hint')[1]).opacity === '1')
+      assert.deepEqual(await heading.boundingBox(), before, '提示出现时不挤动标题')
+    }
+    await heading.focus()
+    await page.keyboard.press('Space')
+    await page.locator('.execution-tool-trigger').first().waitFor()
+    assert.equal(await heading.getAttribute('aria-expanded'), 'true')
+    assert.equal(await hint.innerText(), lang === 'en' ? 'Collapse' : '收起')
+    assert.equal(await page.locator('.execution-viewport').evaluate(node => getComputedStyle(node).maxHeight), 'none', '历史展开不裁切详情')
+    await page.screenshot({ path: join(output, `${name}-history.png`), animations: 'disabled' })
 
+    await setPhase(page, 'empty')
+    await page.locator('.execution-trace').waitFor({ state: 'hidden' })
+    assert.equal(await page.locator('.message-activity').count(), 1, '没有真实事件时只显示等待状态')
     await setPhase(page, 'pure')
-    const pureHeading = page.locator('.execution-summary')
-    await page.locator('.execution-thought-preview').waitFor()
-    assert.equal(await pureHeading.getAttribute('aria-expanded'), 'false')
-    await pureHeading.focus()
-    await page.keyboard.press('Enter')
     await page.locator('.execution-thought-text').waitFor()
     assert.equal((await page.locator('.execution-summary-label').boundingBox()).x, (await page.locator('.execution-thought-text').boundingBox()).x)
+    const appendThought = async text => page.evaluate(async text => {
+      const { useSessions } = await import('/src/features/sessions/store.ts')
+      useSessions.setState(state => {
+        const view = state.views['preview-session']
+        return { views: { ...state.views, [view.id]: { ...view, messages: view.messages.map(message => message.role !== 'assistant' ? message : {
+          ...message, at: Date.now(), parts: message.parts.map(part => part.type !== 'thought' ? part : { ...part, text: part.text + text }),
+        }) } } }
+      })
+    }, text)
+    const viewport = page.locator('.execution-viewport[data-active]')
+    await appendThought(Array.from({ length: 35 }, (_, index) => `\n\n第 ${index + 1} 步：检查真实活动的顺序与滚动位置。`).join(''))
+    await page.waitForFunction(() => {
+      const node = document.querySelector('.execution-viewport[data-active]')
+      return node && node.scrollTop > 0 && node.scrollHeight - node.scrollTop - node.clientHeight < 2
+    })
+    assert.ok((await viewport.boundingBox()).height <= 208)
+    assert.equal(await viewport.getAttribute('tabindex'), '0')
+    await appendThought('\n\n新增真实思考内容，视口继续跟随。')
+    await page.waitForFunction(() => {
+      const node = document.querySelector('.execution-viewport[data-active]')
+      return node.scrollHeight - node.scrollTop - node.clientHeight < 2
+    })
+    if (lang === 'en') assert.equal(await liveHeading.locator('.activity-shine').evaluate(node => getComputedStyle(node).animationName), 'none')
+    await page.screenshot({ path: join(output, `${name}-stream.png`), animations: 'disabled' })
+    await viewport.hover()
+    await page.mouse.wheel(0, -10_000)
+    await page.waitForFunction(() => document.querySelector('.execution-viewport[data-active]').scrollTop < 2)
+    await appendThought('\n\n用户正在回看前文，此时不要抢走滚动位置。')
+    await page.waitForFunction(() => document.querySelector('.execution-thought-text').textContent.includes('不要抢走滚动位置'))
+    assert.ok(await viewport.evaluate(node => node.scrollTop < 2), '上翻后新内容不强行拉回底部')
     await page.locator('.composer-stop').click()
     await page.locator('.message-activity').waitFor({ state: 'hidden' })
+    await page.locator('.execution-viewport').waitFor({ state: 'hidden' })
+    assert.equal(await page.locator('button.execution-summary').getAttribute('aria-expanded'), 'false')
     await page.close()
   }
   assert.deepEqual(errors, [])

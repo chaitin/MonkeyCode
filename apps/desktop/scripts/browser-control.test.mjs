@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖浏览器服务、文件系统与 Node 测试替身。
- * [OUTPUT]: 验证浏览器生命周期、会话隔离、路径上传与操作去重。
+ * [OUTPUT]: 验证浏览器生命周期、父子授权继承、独立回执与产物、路径上传及操作去重。
  * [POS]: 桌面浏览器边界回归；仅使用临时目录和测试页面。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -57,8 +57,8 @@ async function fixture(t, hello = {}, builtin = {}) {
   bridge.emit('event', 'connection1', { kind: 'hello', protocol: BROWSER_PROTOCOL_VERSION, tools: BROWSER_TOOL_NAMES, installationId: 'install1', browser: 'Chrome', version: '1', ...hello })
   bridge.tabs = [{ tabId: 1, url: page.url, title: page.title, active: true, windowId: 1 }]
   let requestId = 0, listed = 0
-  const call = async (name, args, toolCallId, sessionId = 'session1', headers = {}) => {
-    const meta = { session_id: sessionId, ...(toolCallId === undefined ? {} : { tool_call_id: toolCallId }) }
+  const call = async (name, args, toolCallId, sessionId = 'session1', headers = {}, lineage = {}) => {
+    const meta = { ...lineage, session_id: sessionId, ...(toolCallId === undefined ? {} : { tool_call_id: toolCallId }) }
     const response = await fetch(descriptor.endpoint, { method: 'POST', headers: { Authorization: `Bearer ${descriptor.bearer}`, 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', ...headers }, body: JSON.stringify({ jsonrpc: '2.0', id: ++requestId, method: 'tools/call', params: { name, arguments: args, _meta: meta } } ) })
     if (response.status !== 200) return { status: response.status, body: await response.text() }
     const envelope = await response.json()
@@ -244,6 +244,154 @@ test('a tab belongs to one conversation at a time, and another cannot reach it',
   assert.equal((await f.call('browser_click', { tabId: tab.id, snapshotId: 's', ref: 'e1' }, 'call1')).outcome, 'succeeded')
   assert.equal((await f.call('browser_snapshot', { tabId: tab.id }, 'call2', 'session2')).error.code, 'tab_not_granted')
   assert.equal(await f.grant('session2'), undefined, 'a tab another conversation drives is not even listed')
+})
+
+test('an engine-linked child borrows the parent tab but retains its own receipts and artifacts', async t => {
+  const f = await fixture(t), tab = await f.attach(await f.grant())
+  const child = (name, args, callId, sessionId = 'child1') => f.call(name, args, callId, sessionId, {}, { parent_session_id: 'session1' })
+  assert.ok((await child('browser_tabs', {}, 'list')).data.some(item => item.id === tab.id))
+  f.bridge.action = async () => ({ page, data: { snapshotId: 'child-snapshot', nodes: [] } })
+  const result = await child('browser_snapshot', { tabId: tab.id }, 'shared-id')
+  assert.equal(result.outcome, 'succeeded')
+  assert.equal(f.service.operation({ ...f.scope, sessionId: 'child1' }, 'shared-id').sessionId, 'child1')
+  assert.equal(f.service.operation(f.scope, 'shared-id'), null)
+  const artifact = f.service.artifact({ ...f.scope, sessionId: 'child1' }, result.artifacts[0].id)
+  assert.equal(JSON.parse(Buffer.from(artifact.data, 'base64').toString()).snapshotId, 'child-snapshot')
+  assert.throws(() => f.service.artifact(f.scope, result.artifacts[0].id), /artifact_expired/)
+  const before = f.bridge.executions.length
+  assert.deepEqual((await child('browser_snapshot', { tabId: tab.id }, 'shared-id')).data, result.data)
+  assert.equal(f.bridge.executions.length, before, 'a child retry replays its own receipt')
+  assert.equal((await child('browser_snapshot', { tabId: tab.id }, 'shared-id', 'child2')).outcome, 'succeeded')
+  assert.equal((await f.call('browser_snapshot', { tabId: tab.id }, 'shared-id')).outcome, 'succeeded')
+  assert.equal(f.bridge.executions.length, before + 2, 'siblings and the parent do not share call-ID namespaces')
+})
+
+test('child access cannot bypass registration, parent permissions, pause or disconnection', async t => {
+  const f = await fixture(t), tab = await f.attach(await f.grant())
+  let next = 0
+  const child = (parent = 'session1', sessionId = 'child1') => f.call('browser_snapshot', { tabId: tab.id }, 'child-' + ++next, sessionId, {}, { parent_session_id: parent })
+  assert.equal((await child('unknown')).error.code, 'session_not_registered')
+  f.register('session2')
+  assert.equal((await child('session2')).error.code, 'tab_not_granted')
+  assert.equal((await child('session1', 'session2')).error.code, 'tab_not_granted', 'a registered unrelated session cannot borrow an asserted parent')
+  f.register('child1', { enabled: false })
+  assert.equal((await child()).error.code, 'tab_not_granted', 'an explicitly registered child keeps its own tab scope')
+  assert.equal((await f.call('browser_tabs', {}, 'disabled-child-list', 'child1', {}, { parent_session_id: 'session1' })).error.code, 'browser_tools_disabled', 'an explicit child policy is not bypassed')
+  f.service.revokeSession('child1')
+  f.register('session1', { tools: ['browser_tabs'] })
+  assert.equal((await child()).error.code, 'browser_tools_disabled')
+  f.register('session1', { mode: 'plan' })
+  assert.equal((await child()).outcome, 'succeeded', 'plan mode still permits observation')
+  assert.equal((await f.call('browser_click', { tabId: tab.id, snapshotId: 's', ref: 'e1' }, 'plan-child', 'child1', {}, { parent_session_id: 'session1' })).error.code, 'browser_tools_disabled')
+  f.register('session1', { supportsImages: false })
+  assert.equal((await f.call('browser_screenshot', { tabId: tab.id }, 'vision-child', 'child1', {}, { parent_session_id: 'session1' })).error.code, 'model_vision_unavailable')
+  f.register()
+  await f.service.control(f.scope, tab.id, 'pause')
+  assert.equal((await child()).error.code, 'paused')
+  await f.service.control(f.scope, tab.id, 'takeOver')
+  assert.equal((await child()).error.code, 'user_control')
+  await f.service.control(f.scope, tab.id, 'resume')
+  f.register('session1', { stopped: true })
+  assert.equal((await child()).error.code, 'cancelled')
+  f.register()
+  f.bridge.emit('disconnected', 'connection1')
+  assert.equal((await child()).error.code, 'browser_disconnected')
+  f.register('session1', { enabled: false })
+  assert.equal((await child()).error.code, 'browser_tools_disabled')
+  f.service.revokeSession('session1')
+  assert.equal((await child()).error.code, 'session_not_registered')
+})
+
+test('parent and child operations share the same per-tab execution queue', async t => {
+  const f = await fixture(t), tab = await f.attach(await f.grant())
+  let started, release, active = 0, maximum = 0
+  const entered = new Promise(resolve => { started = resolve })
+  f.bridge.action = async () => {
+    maximum = Math.max(maximum, ++active)
+    if (active === 1 && !release) { started(); await new Promise(resolve => { release = resolve }) }
+    active--
+    return { page, data: {} }
+  }
+  const parent = f.call('browser_snapshot', { tabId: tab.id }, 'parent-call')
+  await entered
+  const child = f.call('browser_snapshot', { tabId: tab.id }, 'child-call', 'child1', {}, { parent_session_id: 'session1' })
+  const deadline = Date.now() + 5000
+  while (f.service.executing.size !== 2) {
+    assert.ok(Date.now() < deadline, 'both calls must reach the host queue')
+    await new Promise(resolve => setImmediate(resolve))
+  }
+  assert.equal(maximum, 1, 'the child remains queued while the parent is active')
+  release()
+  assert.ok((await Promise.all([parent, child])).every(result => result.outcome === 'succeeded'))
+  assert.equal(maximum, 1)
+})
+
+test('browser lineage must come from engine metadata, not tool arguments or headers', async t => {
+  const f = await fixture(t)
+  assert.equal((await f.call('browser_tabs', { parent_session_id: 'session1' }, 'args', 'child1')).error.code, 'invalid_browser_arguments')
+  assert.equal((await f.call('browser_tabs', {}, 'headers', 'child1', { 'X-MAI-Parent-Session-ID': 'session1' })).error.code, 'session_not_registered')
+  for (const parent of [null, '', {}, ['session1']]) {
+    assert.equal((await f.call('browser_tabs', {}, 'malformed', 'child1', {}, { parent_session_id: parent })).error.code, 'invalid_browser_identity')
+  }
+  assert.equal(f.bridge.executions.length, 0)
+})
+
+test('children use the parent built-in pages and host navigation with separate operation records', async t => {
+  const embedded = new Embedded(), received = []
+  const f = await fixture(t, {}, {
+    control: embedded,
+    open: async scope => { received.push(scope); return { url: page.url, title: page.title, text: 'body' } },
+    research: async scope => { received.push(scope); return [] },
+  })
+  f.bridge.emit('disconnected', 'connection1')
+  const child = (name, args, callId) => f.call(name, args, callId, 'child1', {}, { parent_session_id: 'session1' })
+  const tab = (await child('browser_tabs', {}, 'list')).data[0]
+  assert.equal(tab.connectionId, 'builtin-browser')
+  assert.equal((await child('browser_snapshot', { tabId: tab.id }, 'snapshot')).outcome, 'succeeded')
+  assert.equal((await child('browser_builtin_open', { url: page.url }, 'open')).outcome, 'succeeded')
+  assert.equal((await child('browser_research', { queries: ['query'] }, 'search')).outcome, 'succeeded')
+  assert.deepEqual(received, [f.scope, f.scope])
+  assert.ok(embedded.calls.every(call => call.scope.sessionId === 'session1'))
+  assert.equal(f.service.operation({ ...f.scope, sessionId: 'child1' }, 'snapshot').outcome, 'succeeded')
+  assert.equal(f.service.operation(f.scope, 'snapshot'), null)
+  await f.service.control(f.scope, tab.id, 'pause')
+  assert.equal((await child('browser_click', { tabId: tab.id, snapshotId: 'snapshot1', ref: 'e1' }, 'paused')).error.code, 'paused')
+  f.service.resetEngine()
+  assert.equal((await child('browser_tabs', {}, 'old-engine')).status, 401)
+})
+
+test('a child cannot bypass the parent unknown-outcome state or user pause', async t => {
+  const f = await fixture(t), tab = await f.attach(await f.grant())
+  const child = (name, args, callId) => f.call(name, args, callId, 'child1', {}, { parent_session_id: 'session1' })
+  const args = { tabId: tab.id, snapshotId: 'snapshot1', ref: 'e1' }
+  f.bridge.action = async () => { throw new BrowserControlError('browser_disconnected', '', true) }
+  const unknown = await f.call('browser_click', args, 'unknown-parent')
+  assert.equal((await child('browser_click', args, 'blocked')).error.code, 'outcome_unknown')
+  f.bridge.action = async () => ({ page, data: { snapshotId: 'observed', nodes: [] } })
+  assert.equal((await child('browser_snapshot', { tabId: tab.id }, 'observe')).outcome, 'succeeded')
+  assert.equal((await child('browser_recover', { tabId: tab.id, snapshotId: 'observed', operationId: unknown.operationId }, 'recover')).outcome, 'succeeded')
+  await f.service.control(f.scope, tab.id, 'pause')
+  assert.equal((await child('browser_click', args, 'still-paused')).error.code, 'paused')
+})
+
+test('queued child calls recheck the live parent cancellation state before dispatch', async t => {
+  const f = await fixture(t), tab = await f.attach(await f.grant())
+  const entered = deferred(), release = deferred()
+  f.bridge.executions.length = 0
+  f.bridge.action = async () => { entered.resolve(); await release.promise; return { page, data: {} } }
+  const parent = f.call('browser_snapshot', { tabId: tab.id }, 'active-parent')
+  await entered.promise
+  const child = f.call('browser_snapshot', { tabId: tab.id }, 'queued-child', 'child1', {}, { parent_session_id: 'session1' })
+  const deadline = Date.now() + 5000
+  while (f.service.executing.size !== 2) {
+    assert.ok(Date.now() < deadline, 'the child must reach the host queue')
+    await new Promise(resolve => setImmediate(resolve))
+  }
+  f.register('session1', { stopped: true })
+  release.resolve()
+  await parent
+  assert.equal((await child).error.code, 'cancelled')
+  assert.equal(f.bridge.executions.length, 1, 'the queued child never dispatches')
 })
 
 test('duplicate calls execute once and a conflicting parameter set cannot reuse an ID', async t => {

@@ -1,13 +1,14 @@
 /**
  * [INPUT]: 依赖本机桥接子进程、标准输入输出和共享浏览器帧协议。
- * [OUTPUT]: 提供 BrowserBridge 契约与 NativeBrowserBridge，关联请求、取消和连接事件。
- * [POS]: BrowserService 与浏览器扩展之间的传输边界；子进程只在 start 时启动。
+ * [OUTPUT]: 提供 BrowserBridge 契约与 NativeBrowserBridge，关联请求、取消、连接及重启状态事件。
+ * [POS]: BrowserService 与浏览器扩展之间的传输及监督边界；启用后退避重启，主动停用后取消恢复。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import { randomUUID } from 'node:crypto'
 import { endianness } from 'node:os'
+import { initialRestartState, recordReady, recordUnexpectedExit, restartDelayMs, RESTART_COOLDOWN_MS, RESTART_BACKOFF_MAX_MS } from '../restart-policy.ts'
 import { BROWSER_FRAME_LIMIT, BROWSER_PROTOCOL_VERSION, BROWSER_TOOL_NAMES, BrowserControlError, BrowserMessageReader, browserMessageFrames, negotiateBrowserProtocol, type BrowserBridgeMessage, type BrowserBridgeRequest, type BrowserExtensionEvent, type BrowserToolName, type BrowserWireResult } from '@monkeyai/protocol/browser'
 
 type Pending = { connectionId: string; resolve(result: BrowserWireResult): void; reject(error: Error): void; cleanup(): void }
@@ -26,55 +27,113 @@ export class NativeBrowserBridge extends EventEmitter implements BrowserBridge {
   private pending = new Map<string, Pending>()
   private starting: Promise<void> | null = null
   private stopping = false
+  private stopPromise: Promise<void> | null = null
+  private generation = 0
+  private cancelStart: (() => void) | null = null
+  private restart = initialRestartState()
+  private retryTimer: ReturnType<typeof setTimeout> | null = null
+  private settledTimer: ReturnType<typeof setTimeout> | null = null
   private readonly executable: string
   version = ''
   constructor(executable: string) { super(); this.executable = executable }
 
   start(): Promise<void> {
-    if (this.starting) return this.starting
     this.stopping = false
-    this.starting = new Promise<void>((resolve, reject) => {
-      const child = this.child = spawn(this.executable, ['--listen'], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env: { ...process.env, NODE_OPTIONS: undefined, ELECTRON_RUN_AS_NODE: undefined } })
-      let ready = false, buffer = Buffer.alloc(0)
-      const timer = setTimeout(() => { reject(new BrowserControlError('native_host_start_timeout')); child.kill() }, 5000)
-      child.stderr.on('data', () => {}) // Protocol errors are represented as status codes, never raw page data.
-      child.stdin.on('error', () => child.kill())
-      child.on('error', () => { clearTimeout(timer); if (this.child === child) { this.child = null; this.starting = null } reject(new BrowserControlError('native_host_unavailable')) })
-      child.stdout.on('data', (chunk: Buffer) => {
-        if (this.child !== child) return
-        buffer = Buffer.concat([buffer, chunk])
-        try {
-          while (buffer.length >= 4) {
-            const length = endianness() === 'LE' ? buffer.readUInt32LE(0) : buffer.readUInt32BE(0)
-            if (!length || length > BROWSER_FRAME_LIMIT) throw new BrowserControlError('invalid_bridge_message')
-            if (buffer.length < length + 4) break
-            const event = JSON.parse(buffer.subarray(4, 4 + length).toString('utf8')) as { type: string; connectionId?: string; message?: unknown; protocol?: number; version?: string }
-            buffer = buffer.subarray(4 + length)
-            if (event.type === 'ready') {
-              negotiateBrowserProtocol(event.protocol ?? 1)
-              if (ready || event.version !== undefined && (typeof event.version !== 'string' || event.version.length > 80)) throw new BrowserControlError('invalid_bridge_message')
-              this.version = event.version ?? 'legacy'; ready = true; clearTimeout(timer); resolve(); continue
-            }
-            if (!ready || typeof event.connectionId !== 'string' || !/^[a-f0-9]{32}$/.test(event.connectionId)) throw new BrowserControlError('invalid_bridge_message')
-            if (event.type === 'connect') { this.readers.set(event.connectionId, new BrowserMessageReader()); this.emit('connected', event.connectionId) }
-            else if (event.type === 'disconnect') this.closed(event.connectionId)
-            else if (event.type === 'message') {
-              const message = this.readers.get(event.connectionId)?.read(event.message)
-              if (message) this.accept(event.connectionId, message)
-            } else throw new BrowserControlError('invalid_bridge_message')
-          }
-        } catch (error) { clearTimeout(timer); if (!ready) reject(error); child.kill() }
-      })
-      child.once('exit', () => {
-        clearTimeout(timer)
-        if (!ready) reject(new BrowserControlError('native_host_unavailable'))
-        if (this.child !== child) return
-        this.child = null; this.starting = null
-        for (const id of [...this.readers.keys()]) this.closed(id)
-        if (!this.stopping) this.emit('unavailable')
-      })
+    const generation = this.generation
+    if (this.stopPromise) return this.stopPromise.then(() => {
+      if (this.stopping || generation !== this.generation) throw new BrowserControlError('cancelled')
+      return this.start()
     })
-    return this.starting
+    if (this.starting) return this.starting
+    if (this.retryTimer) clearTimeout(this.retryTimer)
+    this.retryTimer = null
+    this.restart = initialRestartState()
+    return this.launch()
+  }
+  private launch(): Promise<void> {
+    let resolve!: () => void, reject!: (error: Error) => void
+    const started = this.starting = new Promise<void>((yes, no) => { resolve = yes; reject = no })
+    this.cancelStart = () => reject(new BrowserControlError('cancelled'))
+    let child: ChildProcessWithoutNullStreams
+    try {
+      child = this.child = spawn(this.executable, ['--listen'], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env: { ...process.env, NODE_OPTIONS: undefined, ELECTRON_RUN_AS_NODE: undefined } })
+    } catch {
+      this.starting = null; this.cancelStart = null
+      reject(new BrowserControlError('native_host_unavailable'))
+      this.unavailable('native_host_unavailable', true)
+      return started
+    }
+    let ready = false, buffer = Buffer.alloc(0), reason = 'native_host_unavailable', retryable = true
+    const timer = setTimeout(() => { reject(new BrowserControlError('native_host_start_timeout')); child.kill('SIGKILL') }, 5000)
+    child.stderr.on('data', () => {}) // Protocol errors are represented as status codes, never raw page data.
+    child.stdin.on('error', () => child.kill('SIGKILL'))
+    child.on('error', () => {
+      if (this.child !== child) return
+      clearTimeout(timer)
+      reject(new BrowserControlError('native_host_unavailable'))
+      // A failed spawn closes without exit; an already running child must die
+      // before its replacement can be launched.
+      if (child.pid) child.kill('SIGKILL')
+    })
+    child.stdout.on('data', (chunk: Buffer) => {
+      if (this.child !== child || this.stopping || this.stopPromise) return
+      buffer = Buffer.concat([buffer, chunk])
+      try {
+        while (this.child === child && !this.stopping && !this.stopPromise && buffer.length >= 4) {
+          const length = endianness() === 'LE' ? buffer.readUInt32LE(0) : buffer.readUInt32BE(0)
+          if (!length || length > BROWSER_FRAME_LIMIT) throw new BrowserControlError('invalid_bridge_message')
+          if (buffer.length < length + 4) break
+          const event = JSON.parse(buffer.subarray(4, 4 + length).toString('utf8')) as { type: string; connectionId?: string; message?: unknown; protocol?: number; version?: string }
+          buffer = buffer.subarray(4 + length)
+          if (event.type === 'ready') {
+            negotiateBrowserProtocol(event.protocol ?? 1)
+            if (ready || event.version !== undefined && (typeof event.version !== 'string' || event.version.length > 80)) throw new BrowserControlError('invalid_bridge_message')
+            this.version = event.version ?? 'legacy'; ready = true; clearTimeout(timer); this.cancelStart = null
+            // A helper that says ready then immediately crashes is not healthy.
+            this.settledTimer = setTimeout(() => { this.settledTimer = null; this.restart = recordReady() }, RESTART_BACKOFF_MAX_MS)
+            this.settledTimer.unref()
+            resolve(); this.emit('ready'); continue
+          }
+          if (!ready || typeof event.connectionId !== 'string' || !/^[a-f0-9]{32}$/.test(event.connectionId)) throw new BrowserControlError('invalid_bridge_message')
+          if (event.type === 'connect') { this.readers.set(event.connectionId, new BrowserMessageReader()); this.emit('connected', event.connectionId) }
+          else if (event.type === 'disconnect') this.closed(event.connectionId)
+          else if (event.type === 'message') {
+            const message = this.readers.get(event.connectionId)?.read(event.message)
+            if (message) this.accept(event.connectionId, message)
+          } else throw new BrowserControlError('invalid_bridge_message')
+        }
+      } catch (error) {
+        clearTimeout(timer)
+        if (error instanceof Error && error.message === 'version_mismatch') { reason = 'version_mismatch'; retryable = false }
+        if (!ready) reject(error instanceof Error ? error : new BrowserControlError('invalid_bridge_message'))
+        child.kill('SIGKILL')
+      }
+    })
+    const exited = () => {
+      clearTimeout(timer)
+      if (!ready) reject(new BrowserControlError('native_host_unavailable'))
+      if (this.child !== child) return
+      if (this.settledTimer) clearTimeout(this.settledTimer)
+      this.settledTimer = null
+      this.child = null; this.starting = null; this.cancelStart = null; this.version = ''
+      for (const id of [...this.readers.keys()]) this.closed(id)
+      if (!this.stopping && !this.stopPromise) this.unavailable(reason, retryable)
+    }
+    child.once('exit', exited)
+    child.once('close', exited)
+    return started
+  }
+  private unavailable(reason: string, retryable: boolean): void {
+    if (retryable) {
+      this.restart = recordUnexpectedExit(this.restart, Date.now())
+      const delay = restartDelayMs(this.restart, Date.now()) ?? RESTART_COOLDOWN_MS
+      this.retryTimer = setTimeout(() => {
+        this.retryTimer = null
+        if (!this.stopping && !this.stopPromise && !this.child) void this.launch().catch(() => {}) // Failure is published and rescheduled by the lifecycle handlers.
+      }, delay)
+      this.retryTimer.unref()
+    }
+    this.emit('unavailable', reason)
   }
   welcome(connectionId: string, tools: BrowserToolName[] = BROWSER_TOOL_NAMES): void { this.send(connectionId, { type: 'welcome', connectionId, protocol: BROWSER_PROTOCOL_VERSION, tools }) }
   reject(connectionId: string, reason: string): void { this.send(connectionId, { type: 'rejected', reason }) }
@@ -128,13 +187,22 @@ export class NativeBrowserBridge extends EventEmitter implements BrowserBridge {
   }
   stop(): Promise<void> {
     this.stopping = true
+    this.generation++
+    if (this.retryTimer) clearTimeout(this.retryTimer)
+    if (this.settledTimer) clearTimeout(this.settledTimer)
+    this.retryTimer = null; this.settledTimer = null
+    this.cancelStart?.(); this.cancelStart = null
+    if (this.stopPromise) return this.stopPromise
     const child = this.child
     if (!child) return Promise.resolve()
     for (const id of [...this.readers.keys()]) this.closed(id)
-    return new Promise(resolve => {
+    const stopped = this.stopPromise = new Promise<void>(resolve => {
+      const timer = setTimeout(() => child.kill('SIGKILL'), 500)
+      const done = () => { clearTimeout(timer); resolve() }
+      timer.unref(); child.once('exit', done); child.once('close', done)
       child.stdin.end()
-      const timer = setTimeout(() => child.kill(), 500)
-      timer.unref(); child.once('exit', () => { clearTimeout(timer); resolve() })
     })
+    void stopped.then(() => { if (this.stopPromise === stopped) this.stopPromise = null })
+    return stopped
   }
 }
