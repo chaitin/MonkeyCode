@@ -184,7 +184,11 @@ test('local background restores only bounded inline rasters, independent of them
   const valid = fixture({ customBackground: background, theme: 'dark', accent: 'teal' })
   await valid.store.getState().hydrate()
   assert.deepEqual(valid.store.getState().customBackground, background)
-  for (const value of [undefined, {}, [], { ...background, image: 'https://example.invalid/private.png' }, { ...background, image: 'data:image/svg+xml;base64,YWJj' }, { ...background, image: 'data:image/png;base64,YWJj"' }, { ...background, image: 'data:image/webp;base64,' + 'a'.repeat(1_400_000) }, ...['opacity', 'blur', 'x', 'y'].flatMap(key => [NaN, Infinity, -1, '15', 101].map(value => ({ ...background, [key]: value })))]) {
+  const motion = { ...background, image: 'wallpaper:video:4b1c2d3e-5f60-4123-8abc-def012345678' }
+  const motionFixture = fixture({ customBackground: motion })
+  await motionFixture.store.getState().hydrate()
+  assert.deepEqual(motionFixture.store.getState().customBackground, motion)
+  for (const value of [undefined, {}, [], { ...background, image: 'https://example.invalid/private.png' }, { ...background, image: 'data:image/svg+xml;base64,YWJj' }, { ...background, image: 'data:image/png;base64,YWJj"' }, { ...background, image: 'data:image/webp;base64,' + 'a'.repeat(1_400_000) }, { ...background, image: 'wallpaper:image:not-a-uuid' }, { ...background, image: 'wallpaper:svg:4b1c2d3e-5f60-4123-8abc-def012345678' }, ...['opacity', 'blur', 'x', 'y'].flatMap(key => [NaN, Infinity, -1, '15', 101].map(value => ({ ...background, [key]: value })))]) {
     const f = fixture({ customBackground: value })
     await f.store.getState().hydrate()
     assert.equal(f.store.getState().customBackground, null)
@@ -220,6 +224,6 @@ test('a failed background save keeps the last persisted background and rejects i
   await f.store.getState().hydrate()
   await assert.rejects(f.store.getState().saveBackground(null), /disk_full/)
   assert.deepEqual(f.store.getState().customBackground, background)
-  await assert.rejects(f.store.getState().saveBackground({ ...background, opacity: 41 }), /invalid_background/)
+  await assert.rejects(f.store.getState().saveBackground({ ...background, opacity: 101 }), /invalid_background/)
   assert.deepEqual(f.writes, [])
 })

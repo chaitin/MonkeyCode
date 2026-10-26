@@ -18,17 +18,13 @@ html[data-custom-background] #root {
   pointer-events: none;
 }
 
-.theme-background > img {
+.theme-background > :is(img, video) {
   width: 100%;
   height: 100%;
   object-fit: cover;
   object-position: center;
-  filter: blur(var(--theme-background-blur, 3px)) saturate(0.8) brightness(var(--theme-background-brightness, 1));
+  filter: blur(var(--theme-background-blur, 3px));
   transform: scale(1.04);
-}
-
-html.dark {
-  --theme-background-brightness: 0.65;
 }
 
 /* 用足够高的壳层作用域覆盖内置浮雕主题，但不触及弹窗、作品、终端和预览底色。 */
@@ -82,7 +78,7 @@ html[data-custom-background] .app-shell .app-sidebar [data-slot='sidebar-inner']
   background-image: var(--theme-background-image);
   background-size: cover;
   background-position: center;
-  filter: blur(var(--theme-background-blur)) saturate(0.8) brightness(var(--theme-background-brightness, 1));
+  filter: blur(var(--theme-background-blur));
   transform: scale(1.04);
   opacity: var(--theme-background-opacity);
   pointer-events: none;
@@ -91,6 +87,21 @@ html[data-custom-background] .app-shell .app-sidebar [data-slot='sidebar-inner']
 html[data-custom-background] .app-titlebar::before {
   /* pointer-events 不影响原生拖动命中；用初始值阻断 drag 继承，显式 none/no-drag 都会扣掉标题栏。 */
   -webkit-app-region: initial;
+}
+
+/* 动图和视频不能再靠 CSS 背景各播一份，否则标题栏和侧栏会错帧。画布只抄唯一播放源的当前帧。 */
+html[data-animated-background] .theme-background-live {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+  -webkit-app-region: initial;
+  filter: blur(var(--theme-background-blur, 3px));
+  transform: scale(1.04);
+  opacity: var(--theme-background-opacity, 0.25);
 }
 
 /* 只提亮创建任务页的窄栏；悬停展开即撤销，白色层位于壁纸之上、图标之下。 */
@@ -125,14 +136,27 @@ html[data-custom-background] :is([data-slot='dialog-overlay'], [data-slot='alert
   pointer-events: none;
 }
 
-html[data-custom-background] .app-shell .workspace-stage-card,
-html[data-custom-background] .app-shell .design-session-chat {
-  background: color-mix(in oklab, var(--background) 65%, transparent);
+/* 透明度只减这层纸色，壁纸按原样对齐窗口。纸色用渐变盖在图片之上。
+   不在卡片上建裁剪层：输入框的 @ 候选浮层挂在卡片内部、向上探出，裁剪会把它切掉。 */
+html[data-custom-background] {
+  --theme-panel-veil: color-mix(in oklab, var(--background) calc((1 - var(--theme-background-opacity, 0)) * 100%), transparent);
 }
 
+html[data-custom-background] .app-shell .workspace-stage-card,
+html[data-custom-background] .app-shell .workspace-stage .workspace-panel,
+html[data-custom-background] .app-shell .design-session-chat {
+  background-color: transparent;
+  background-image: linear-gradient(var(--theme-panel-veil), var(--theme-panel-veil)), var(--theme-background-image);
+  background-size: cover;
+  background-position: center;
+  background-attachment: fixed;
+  background-repeat: no-repeat;
+}
+
+/* 页头要压住滚上来的正文，所以比卡片更实，不单独铺壁纸。 */
 html[data-custom-background] .app-shell .chat-page > [data-slot='page-header'],
 html[data-custom-background] .app-shell .design-session-chat > [data-slot='page-header'] {
-  background: color-mix(in oklab, var(--background) 85%, transparent);
+  background: color-mix(in oklab, var(--background) calc((1 - var(--theme-background-opacity, 0) * .5) * 100%), transparent);
 }
 
 .theme-background-thumbnail {
@@ -148,7 +172,7 @@ html[data-custom-background] .app-shell .design-session-chat > [data-slot='page-
   cursor: zoom-in;
 }
 
-.theme-background-thumbnail > img {
+.theme-background-thumbnail > :is(img, video) {
   width: 100%;
   height: 100%;
   object-fit: contain;

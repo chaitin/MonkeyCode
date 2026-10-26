@@ -55,8 +55,8 @@ try {
     await open()
     assert.equal(await page.locator('.theme-background-thumbnail').count(), 0, '没有上传时不内置图片')
     assert.equal(await page.locator('.theme-background').count(), 0)
-    await page.locator('input[type=file][accept="image/png,image/jpeg,image/webp"]').setInputFiles({ name: 'landscape.png', mimeType: 'image/png', buffer: image })
-    const intensity = page.getByRole('slider', { name: lang === 'en' ? 'Background intensity' : '背景浓度', exact: true })
+    await page.locator('input[type=file][accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm"]').setInputFiles({ name: 'landscape.png', mimeType: 'image/png', buffer: image })
+    const intensity = page.getByRole('slider', { name: lang === 'en' ? 'Interface transparency' : '界面透明度', exact: true })
     const blur = page.getByRole('slider', { name: lang === 'en' ? 'Background blur' : '背景模糊', exact: true })
     const framing = page.getByRole('group', { name: lang === 'en' ? 'Background framing' : '背景取景', exact: true })
     const center = page.getByRole('button', { name: lang === 'en' ? 'Recenter' : '恢复居中', exact: true })
@@ -141,21 +141,21 @@ try {
       assert.equal(await page.locator('.theme-background > img').getAttribute('src'), saved.image)
       await page.getByRole('button', { name: '浅色', exact: true }).click()
       const fittedImage = await sharp({ create: { width: 1440, height: 1000, channels: 3, background: '#607d82' } }).png().toBuffer()
-      await page.locator('input[type=file][accept="image/png,image/jpeg,image/webp"]').setInputFiles({ name: 'fitted.png', mimeType: 'image/png', buffer: fittedImage })
+      await page.locator('input[type=file][accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm"]').setInputFiles({ name: 'fitted.png', mimeType: 'image/png', buffer: fittedImage })
       await page.waitForFunction(() => document.querySelector('.theme-background > img')?.naturalWidth === 1440)
       await page.setViewportSize({ width: 1600, height: 1000 })
       await assertCentered()
       await page.setViewportSize({ width, height: 1000 })
       await assertCentered()
       const replacement = await sharp({ create: { width: 800, height: 600, channels: 3, background: '#274d72' } }).jpeg().toBuffer()
-      await page.locator('input[type=file][accept="image/png,image/jpeg,image/webp"]').setInputFiles({ name: 'replacement.jpg', mimeType: 'image/jpeg', buffer: replacement })
+      await page.locator('input[type=file][accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm"]').setInputFiles({ name: 'replacement.jpg', mimeType: 'image/jpeg', buffer: replacement })
       await page.waitForFunction(async old => (await window.monkeyai.getPrefs()).customBackground?.image !== old, saved.image)
       assert.equal((await page.evaluate(() => window.monkeyai.getPrefs())).customBackground.opacity, 25)
     }
     // 拖动中只预览，松手后才落盘。
     await intensity.scrollIntoViewIfNeeded()
     const box = await intensity.boundingBox()
-    const point = value => ({ x: box.x + 8 + (box.width - 16) * value / 40, y: box.y + box.height / 2 })
+    const point = value => ({ x: box.x + 8 + (box.width - 16) * value / 100, y: box.y + box.height / 2 })
     const start = point(25), end = point(30)
     try {
       await page.mouse.move(start.x, start.y)
@@ -215,7 +215,7 @@ try {
     await page.keyboard.press('Meta+,')
     await page.getByRole('button', { name: lang === 'en' ? 'Appearance' : '外观', exact: true }).click()
     await intensity.waitFor()
-    const file = page.locator('input[type=file][accept="image/png,image/jpeg,image/webp"]')
+    const file = page.locator('input[type=file][accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm"]')
     for (const invalid of [
       { name: 'unsupported.svg', mimeType: 'image/svg+xml', buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>') },
       { name: 'broken.png', mimeType: 'image/png', buffer: Buffer.from('not a real image') },
