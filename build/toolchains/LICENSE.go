@@ -1,5 +1,4 @@
 Copyright 2009 The Go Authors.
-Copyright 2025 The Project X Community.
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are

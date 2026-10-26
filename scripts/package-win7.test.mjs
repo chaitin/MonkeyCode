@@ -133,7 +133,7 @@ test('Win7 构建及 bin 白名单不包含关闭的能力，配置与唯一清�
   assert.deepEqual(config.extraResources.find(entry => entry.to==='build').filter,WIN7_BUILD_FILES)
   assert.equal(expectedFuses(target).GrantFileProtocolExtraPrivileges,undefined)
   assert.deepEqual(expectedFuses(),EXPECTED_FUSES)
-  assert.equal(targetGoToolchain(root,target),'go1.27.1')
+  assert.equal(targetGoToolchain(root,target),'go1.27.3')
 })
 
 test('清理 Win7 输入只影响独立目录，现代二进制与 dist 保留', t => {

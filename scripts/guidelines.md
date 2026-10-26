@@ -7,7 +7,7 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 
 成员清单：
 
-- `prepare-win7-acceptance.mjs`：使用同一补丁 SDK 生成 Root、PTY、VT 和生命周期探针；仅 Root 探针强制 Openat 兼容路径，让现代 Windows 也验证回退；连同锁定 WinPTY、官方 Electron、许可及摘要准备验收工具包。
+- `prepare-win7-acceptance.mjs`：使用同一锁定 SDK 生成 Root、PTY、VT 和生命周期探针；仅 Root 探针强制 Openat 回退，并注入目录查询参数错误，验证真实重试分支；连同锁定 WinPTY、官方 Electron、许可及摘要准备验收工具包。
 - `win7-acceptance.ps1`：PowerShell 2.0 验收入口；支持只执行 Go 终端原生探针，不使用发行主程序的 Node 模式。
 - `win7-acceptance.test.mjs`：缺少套件、失败、异常、空输出、超时或跳过均不得记作原生验收通过。
 - [fixtures/guidelines.md](fixtures/guidelines.md)：目标机自动探针与临时夹具。
@@ -34,7 +34,7 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `native-win7.mjs`：校验锁定原生归档；分别准备旧 N-API 绑定和仅含 DLL、agent、许可的 runtime 目录。
 - `native-win7.test.mjs`：验证被替换的原生文件无法通过锁定摘要。
 - `package-win7.test.mjs`：验证版本、资源与目标隔离；静态核对 MSVC 激活走 DevShell（真实验证由 win7 job 的 `pnpm package --win7` 完成，它必须实际调到 cl.exe）；约束源码测试的子模块前置条件和 Win7 smoke 的独立 CI 步骤。
-- `verify-win7-package.mjs`：组装和签名后核对文件、执行节、Root/Openat 补丁来源和兼容 CSS；最终阶段用 Electron 22 验证同一 ASAR 的隔离启动，失败阻止生成校验和及整理更新目录，另写 win7-startup-verification.json。
+- `verify-win7-package.mjs`：组装和签名后核对文件、执行节、完整 Go SDK 来源和兼容 CSS；最终阶段用 Electron 22 验证同一 ASAR 的隔离启动，失败阻止生成校验和及整理更新目录，另写 win7-startup-verification.json。
 
 - `win7-css-transform.test.mjs`：验证预乘 alpha、命名主题与明暗强调色组合、根选择器级联顺序、深色子树继承及不确定局部颜色的拒绝；读取实际用户 Markdown 样式，校验代码和文件引用在普通与浮雕主题中的前景色混色，并检查回退保留条件、样式层、声明顺序与优先级。
 
@@ -49,8 +49,8 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `win7-css-fallbacks.mjs`：已审查的继承色、滚动条与布局回退；用户气泡的代码与文件引用按主色前景色混色，冰川蓝和磨砂灰按浮雕字色覆盖，保留原规则的条件、样式层、声明顺序和选择器优先级；placeholder 按百分比换算透明度；浮雕普通输入框的最小高度按已核对的 1.5 行高换算 lh，未知场景仍拒绝。
 - `win7-css-transform.mjs`：按选择器优先级与源码顺序求值命名根主题及明暗强调色组合，别名在声明元素求值后继承；为已登记根变量生成保留继承语义的运行时规则，镜像深色子树，拒绝不确定局部颜色、跨层覆盖和匿名、嵌套颜色层。
 
-- `win7-toolchain.mjs`：准备隔离 Go SDK；校验 Root 删除和上游 Openat 补丁前后摘要；统一校验 PE 架构、导入及补丁链接，供构建、组包和探针复用。
-- `win7-toolchain.test.mjs`：验证固定摘要、补丁的 LF/CRLF 一致性与损坏输入拒绝；失败不得覆盖 SDK 源码。
+- `win7-toolchain.mjs`：准备固定 Librazy SDK，按宿主解包 tar.gz 或 ZIP；核验兼容源码，统一生成并校验仓库、发布提交与归档来源；检查 PE 架构、导入、Root 句柄删除及 Openat 回退链接。
+- `win7-toolchain.test.mjs`：拒绝损坏归档、被改动的 SDK 源码和旧版或混合来源记录；源码摘要兼容 LF/CRLF，校验过程不改源码。
 - `pe-file.mjs`：只读解析架构、导入、节与签名区域，以及版本资源里的文件版本（按资源目录逐级定位，不搜特征字节）；两者共用一份带边界检查的头部与节表解析；不加载代码。
 - `pe-file.test.mjs`：验证固定摘要、损坏输入与兼容边界；真实 Windows 二进制的文件版本、没有版本资源与版本资源残缺。
 - `win7-imports.mjs`：拒绝不兼容静态导入；不代替动态 API 与目标机验收。

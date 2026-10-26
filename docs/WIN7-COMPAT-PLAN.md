@@ -122,7 +122,7 @@ P1 已隔离下表的 Electron 调用。表中业务位置仍保留，具体原�
 | `monkeyai-browser-host` | P1 已将 -4 伪句柄改为 `OpenCurrentProcessToken()`，并用 `defer token.Close()` 关闭。SID、管道地址与访问控制不变；Win7 目标机尚未验证 |
 | `monkeyai-dpapi` | 干净（`CryptUnprotectData`） |
 
-老分支打的 `os.Root.RemoveAll` 修正补丁：当前引擎已经没有调用方（老调用点 `monkeydesign_select_template.go` 已删除）。`engine-win7.mjs` 和 `verify-win7-package.mjs` 却硬性要求产物里链接了修正代码，没有调用方时链接器会把它剔掉，这条检查必然失败。补丁保留作保险，链接检查改成"有调用方才要求"。
+初次审计时，旧引擎曾移除 `os.Root.RemoveAll` 的调用方，要求所有产物都链接修正代码会误报。当前门禁只在存在调用时检查句柄相对删除实现。4.5 节的 Librazy SDK 已包含该实现，不再依赖本地删除补丁。
 
 ### 3.5 Rust 程序
 
@@ -256,13 +256,18 @@ P1 已新增 `pnpm check:win7-css`，扫描 `apps/web/dist` 的全部 CSS，不�
 
 ### 4.5 Go 工具链
 
-- 首版随包的 Go 程序只有引擎和运行时。浏览器连接程序和 DPAPI 程序只服务于首版不做的浏览器控制和 Chrome 登录态导入，不随包；以后启用这两项时按同样方式加入。Go 程序统一用 XTLS/go-win7 `patched-1.27.1` 编译，沿用老分支的 `go-win7.lock.json`（各宿主平台的 SDK 归档摘要）。参数：`GOOS=windows GOARCH=amd64 GOAMD64=v1 CGO_ENABLED=0 GOTOOLCHAIN=local`。所有模块的 `go` 指令最高是 1.26，1.27 都能编译。
-- 想让 Win7 版和现代版保持同一个 Go 版本，可以换用 thongtech/go-legacy-win7 的 `v1.26.9-1`。但老分支的锁文件、补丁和删除探针都是围绕 XTLS 建的，换的话要重做这部分验证。建议首版继续用 XTLS，G0 阶段再评估。
-- `toolchains.mjs` 增加按 flavor 指定的工具链：Win7 用补丁 SDK 的 GOROOT，期望版本是 `go1.27.1`，现代版不变。
-- 引擎 overlay（PowerShell 2.0 改写 + ripgrep 替换）沿用老分支的做法：不改子模块、锁定前后摘要、检查产物里确实链接了新代码。引擎升级导致 overlay 的源文件变化时，CI 的 Win7 引擎构建会失败，提示重新审查锁文件。
-- `os.Root.RemoveAll` 修正补丁保留，链接检查改为有条件（3.4 节）。
-- `go-win7-openat.patch` 回移 [Go 上游 59ea07ba](https://go.googlesource.com/go/+/59ea07ba27f521de41bbfab78a6a12f71c2fb17c)。旧 Windows 拒绝 `OBJ_DONT_REPARSE` 时，使用单路径分量的 `FILE_OPEN_REPARSE_POINT` 并校验已打开句柄，写入或删除前保持 Root 目录边界。此缺失导致专家资源摘要遍历在 `Stat(".")` 返回 `statat .: The parameter is incorrect.`。补丁、输入和输出摘要全部锁定；产物使用 Openat 时必须链接回退实现。仅 Root 验收探针通过 overlay 强制回退，发行引擎与 runtime 按系统返回值选择路径。
-- `go-win7.mjs` 用同一个临时 SDK 构建引擎和 runtime，各自保留来源记录。SDK 准备和 Go 产物校验都由 `win7-toolchain.mjs` 提供；构建、组包及验收探针复用同一校验。
+- 随包 Go 程序为引擎与 runtime；浏览器连接程序和 DPAPI 不进入兼容包。Win7 固定使用 [Librazy/go-legacy-win7 v1.27.3-1](https://github.com/Librazy/go-legacy-win7/releases/tag/v1.27.3-1)，发布提交为 `8b9d9bdc1884381aad9f0dcbd265efaff22eb5b7`。参数：`GOOS=windows GOARCH=amd64 GOAMD64=v1 CGO_ENABLED=0 GOTOOLCHAIN=local`。
+- `go-win7.lock.json` 锁定仓库、发布提交、五种宿主归档、解包目录与九份源码/版本/许可摘要。macOS、Linux 读取 tar.gz，Windows 读取 ZIP；统一使用 `go-legacy-win7/` 顶层目录。每轮构建核验归档后解包到临时 SDK，不再修改标准库源码。
+- `toolchains.mjs` 按 flavor 读取版本：Win7 使用独立 GOROOT 的 `go1.27.3`，现代版继续读取自身 go.mod。构建记录与组包门禁共用完整 SDK 来源校验，拒绝旧 SDK 或混合来源。
+- 引擎继续使用 PowerShell 2.0 与 ripgrep overlay；不修改子模块，并锁定前后摘要。引擎升级导致 overlay 源码变化时，构建要求重新审查锁文件。
+- SDK 已包含 Root 句柄相对删除、[Go 上游 Openat 回退](https://go.googlesource.com/go/+/59ea07ba27f521de41bbfab78a6a12f71c2fb17c) 与目录枚举兼容实现，移除原三份本地 Go 补丁。存在 Root.RemoveAll 调用时检查 `rootRemoveAll`、`removeAllFrom` 和 `root_openat.go` 链接；存在 Openat 调用时检查回退函数链接。
+- `go-win7.mjs` 用同一临时 SDK 构建引擎和 runtime，各自保留来源记录。构建、组包和验收探针复用 `win7-toolchain.mjs` 的检查。
+
+目录枚举另有独立兼容缺口。FAT32、exFAT 或卷信息查询失败时，Go 会请求 `FileFullDirectoryRestartInfo`；[微软文档](https://learn.microsoft.com/en-us/windows/win32/api/minwinbase/ne-minwinbase-file_info_by_handle_class) 明确该类型从 Win8 起支持。工作区文件列表、搜索、技能扫描和历史记录读取均调用目录枚举，因此需要修复。
+
+SDK 内的目录兼容实现来自 [go-legacy-win7 的 0005 补丁](https://github.com/thongtech/go-legacy-win7/blob/d1a1ccbd047c3da1af53ca34e39e8a7b0b4f795b/patches/0005-os-fall-back-to-file-id-both-dir-info-when-reading-directories.patch)。只有新类型返回 `ERROR_INVALID_PARAMETER` 时才切换到 `FileIdBothDirectoryRestartInfo`。回退复用原目录句柄，继续使用原有分批读取与元数据解析；对应源码摘要进入 SDK 锁文件与构建记录。
+
+Root 探针的独立 overlay 禁用 File ID 优先选择，并让系统调用对新目录类型返回参数错误。这样现代 Windows CI 也会经过实际失败和重试分支。探针检查超过 64 KiB 的目录数据、三种分批读取接口、中文名称、大小、类型和空目录；可通过 `--directory-only --base-dir` 在指定卷或共享目录运行。真实 Win7 与各文件系统的验收仍需单独执行。
 
 ### 4.6 Rust 工具链
 

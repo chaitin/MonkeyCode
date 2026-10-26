@@ -1,5 +1,7 @@
 # Win7 兼容版验收
 
+当前 Go SDK 固定为 Librazy `v1.27.3-1`。新 SDK 的 Win7 实机执行待完成；下述旧安装包记录保留作历史证据。
+
 状态：远程分支已在 Mac 基于 `83e39056` 生成 `26.1018.1` 未签名 Win7 x64 NSIS 测试包。组包及最终静态门禁通过，并直接解开安装器核对修复内容；真实 Win7 登录、退出及双机业务待验收。本包供手工安装，没有可用的自动更新源。
 
 此前主线基于 `d027aec3` 生成过 `26.1017.1` 签名测试包。签名服务、五个文件的发布者核对与完整包校验通过；构建用 Node 警告已修复，详见兼容方案 4.23。该包试装发现新任务请求已关闭的 `design` 能力，以及更新检查调用 `mainFrame.isDestroyed`，修复见方案 4.24、4.25。
@@ -47,9 +49,18 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\win7-acceptance.ps1 -A
 
 工具包使用独立、经归档摘要核验的官方 Electron 22 运行探针。安装程序的 RunAsNode fuse 保持关闭；探针不修改安装目录、不读取真实账号密钥。测试 profile、中文工作区和搜索文件都在单独临时目录。报告包含系统补丁列表、应用摘要、Root 删除边界、Go/Office 服务启动和鉴权、嵌入 ripgrep 的 PCRE2/中文搜索，以及 WinPTY 输入、尺寸、Ctrl+C 和退出结果。
 
-Root 探针额外验证 `Stat(".")`、中文专家目录读写、完整遍历和资源摘要。探针通过上游测试开关强制执行 Openat 兼容路径；现代 Windows CI 也必须通过目录联接下的读取、截断和删除边界检查。`root-filesystem.json` 构建记录包含补丁摘要和 `openatFallbackForced=true`；发行程序不注入测试开关。构建通过不能替代 Win7 实机执行。
+Root 探针验证 `Stat(".")`、中文专家资源摘要、大目录分批读取与空目录。探针强制执行 Openat 回退，并模拟系统拒绝新目录查询参数；现代 Windows CI 也必须通过目录联接下的读取、截断和删除边界检查。`root-filesystem.json` 构建记录包含 SDK 仓库、发布提交、归档与源码摘要，以及 `openatFallbackForced=true`、`readDirFailureInjected=true` 和各 overlay 源码摘要；这些注入只用于探针。构建通过不能替代 Win7 实机执行。
 
-当前工具包还包含由补丁 Go SDK 编译的 PTY、VT 和终端生命周期测试。完整模式先运行这三套测试，再验证安装包内 runtime 的终端；旧 Node 终端另记为 `legacyTerminal`，不能代替 runtime 通过证据。原生套件失败、异常退出、超时、空结果或跳过均判失败；日志和结果保存在报告目录。
+在 FAT32、exFAT 或共享目录上单独验证目录读取时，用 `--base-dir` 指定已有目录。例如：
+
+```powershell
+.\root-filesystem.exe --directory-only --base-dir 'E:\'
+.\root-filesystem.exe --directory-only --base-dir '\\server\share\test'
+```
+
+探针只在该位置创建并清理自己的临时目录。目录模式不创建联接，输出 `scope=directory-enumeration`，不能代替完整 Root 边界验收。现代 Windows 另加 `--allow-modern`，报告仍标记 `win7=false`。
+
+当前工具包还包含由锁定 Go SDK 编译的 PTY、VT 和终端生命周期测试。完整模式先运行这三套测试，再验证安装包内 runtime 的终端；旧 Node 终端另记为 `legacyTerminal`，不能代替 runtime 通过证据。原生套件失败、异常退出、超时、空结果或跳过均判失败；日志和结果保存在报告目录。
 
 尚未安装新应用时，可先验证 Go WinPTY 与 VT：
 

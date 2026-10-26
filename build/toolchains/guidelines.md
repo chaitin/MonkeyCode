@@ -4,10 +4,8 @@
 
 成员清单：
 
-- `LICENSE.go`：Go 工具链许可原文。
-- `go-win7.lock.json`：XTLS patched-1.27.1 各宿主归档与补丁前后摘要。
-- `go-win7-root-removeall.patch`：Win7 rooted 删除修正；与锁文件共同校验。
-- `go-win7-openat.patch`：回移 Go 上游的旧 Windows Openat 兼容路径；逐段打开并校验句柄，保留 Root 边界。
+- `LICENSE.go`：锁定 Librazy Go SDK 内的许可原文。
+- `go-win7.lock.json`：Librazy v1.27.3-1 的发布提交、五种宿主归档、解包布局与兼容源码摘要；SDK 自带 Root/Openat/目录枚举回退。
 - `electron-win7.lock.json`：Electron 22.3.27 Windows x64 归档及执行区域摘要。
 - `node-pty-win7.lock.json`：WinPTY 原生模块与辅助程序摘要。
 - `terminal-vt.lock.json`：内嵌 xterm、Unicode 提供方、解析配置及滚动历史上限；校验两端版本、常量与资源摘要。

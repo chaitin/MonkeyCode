@@ -1,40 +1,46 @@
 {
-  "version": "1.27.1",
-  "release": "patched-1.27.1",
+  "repository": "Librazy/go-legacy-win7",
+  "version": "1.27.3",
+  "release": "v1.27.3-1",
+  "revision": "8b9d9bdc1884381aad9f0dcbd265efaff22eb5b7",
+  "directory": "go-legacy-win7",
   "assets": {
     "darwin-amd64": {
-      "url": "https://github.com/XTLS/go-win7/releases/download/patched-1.27.1/go-for-win7-darwin-amd64.zip",
-      "sha256": "fd463e22f25408cb1727184f7136821ed7cda771603c6ef4b157a5b3ed2d2fef"
+      "url": "https://github.com/Librazy/go-legacy-win7/releases/download/v1.27.3-1/go-legacy-win7-1.27.3-1.darwin_amd64.tar.gz",
+      "format": "tar.gz",
+      "sha256": "9a631f27faacac81d6a1b72fe07cc3b8406ed1d08ae29f5d30d273d04bc41af7"
     },
     "darwin-arm64": {
-      "url": "https://github.com/XTLS/go-win7/releases/download/patched-1.27.1/go-for-win7-darwin-arm64.zip",
-      "sha256": "f7bf5acebe2a0c3abfc3ef8237765763904b003185c58651fedf3293a579c034"
+      "url": "https://github.com/Librazy/go-legacy-win7/releases/download/v1.27.3-1/go-legacy-win7-1.27.3-1.darwin_arm64.tar.gz",
+      "format": "tar.gz",
+      "sha256": "1bc30f94ea0cc4dba8dadc89c6ca21f885260d26ac081066996a52ade9f7a3b4"
     },
     "linux-amd64": {
-      "url": "https://github.com/XTLS/go-win7/releases/download/patched-1.27.1/go-for-win7-linux-amd64.zip",
-      "sha256": "4f0434fceea1b1c80c6d3511f0f777b0dc3b1260f172f1bf1ec202575bd36ec1"
+      "url": "https://github.com/Librazy/go-legacy-win7/releases/download/v1.27.3-1/go-legacy-win7-1.27.3-1.linux_amd64.tar.gz",
+      "format": "tar.gz",
+      "sha256": "16ac89944c33668280d94f85572a152336c91a984f123e316feb4734c3ba32fd"
     },
     "linux-arm64": {
-      "url": "https://github.com/XTLS/go-win7/releases/download/patched-1.27.1/go-for-win7-linux-arm64.zip",
-      "sha256": "01e1b59ab1c84faa9744f0022e15a1bb74a4c8809584067615f9ff8a7fd5f1ff"
+      "url": "https://github.com/Librazy/go-legacy-win7/releases/download/v1.27.3-1/go-legacy-win7-1.27.3-1.linux_arm64.tar.gz",
+      "format": "tar.gz",
+      "sha256": "b5ecc0d17eb6be84bf01aaa908259b7145722b125b07f7d2e7d930e954c33efc"
     },
     "windows-amd64": {
-      "url": "https://github.com/XTLS/go-win7/releases/download/patched-1.27.1/go-for-win7-windows-amd64.zip",
-      "sha256": "96aa831b4001f3bf0acb3c7e46c3e18608ff56bac5a53d756db8ce9b31f95137"
+      "url": "https://github.com/Librazy/go-legacy-win7/releases/download/v1.27.3-1/go-legacy-win7-1.27.3-1.windows_amd64.zip",
+      "format": "zip",
+      "sha256": "65119cddcec247230c0553c2e40cf96adb8a08a4a148eb091f87ba68dbd6d3d1"
     }
   },
-  "rootPatch": {
-    "source": "go-win7-root-removeall.patch",
-    "sha256": "6ea86e8a631eb62ec14db952e6c4f78868ca7eb756d15e0808eaf5dc2cf66cce",
-    "inputs": {
-      "src/os/removeall_at.go": "4c5665829f1ffcc863e73b23fd2488eb6faf34ffeff015ac64780190a4cc3d17",
-      "src/os/removeall_noat.go": "519c960c34617ed8da3d0604b7f278b10ed052067e4c4c61122a7432928d1327"
-    },
-    "outputs": {
-      "src/os/removeall_noat.go": "c92ab00e42832ac8568283fb4240105319225d66822b3f10614aa25ffd55625b",
-      "src/os/root_removeall_win7_windows.go": "d1d2ad0da461c6d4c7e1cbe03127ba2a96d63bce08ff3ae42fb1a898b3af4af3",
-      "src/os/root_removeall_noat_compat.go": "52df1bb5b14df6839e5478a9b074b43c9ceb9e6c16fd924afd74a37852cd0358"
-    }
+  "sourceFiles": {
+    "VERSION": "49b1651ee92b70282766993b556905e9464050a811572e047a74f95534ee9ce6",
+    "LICENSE": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+    "src/os/root_openat.go": "ed015476176e245d77cd330242eb19fb4abcb9b81b125eece3b43b3a290f35f2",
+    "src/os/root_noopenat.go": "c89fa49bc6bb493d5c41a604ab177bb9be4646a3112149317aafa72f97fd3154",
+    "src/os/root_windows.go": "63ae6fb1bc4944944fe99684bcf4210147293a81ea21b33695b2f96e9cb19558",
+    "src/os/removeall_at.go": "77d5ea8558ccf4d1018ac6baad111d67d6bc39ab120cf6efe18065700b6d14eb",
+    "src/os/dir_windows.go": "0a7b9d1bd254d01c459e4ffe18f52565fd55dde237098a14dfbf26751c095edc",
+    "src/internal/syscall/windows/at_windows.go": "ca2bb43612f3331441df070d15224beb3ec23122a5fcddd24fbf0110a6e4539b",
+    "src/internal/syscall/windows/zsyscall_windows.go": "c9c8cd1bdf502d91393d40eb77547bef375637c43189f6b4436733f33cb2fd7e"
   },
   "target": {
     "GOOS": "windows",
@@ -42,16 +48,5 @@
     "GOAMD64": "v1",
     "CGO_ENABLED": "0",
     "GOTOOLCHAIN": "local"
-  },
-  "openatPatch": {
-    "source": "go-win7-openat.patch",
-    "upstream": "https://go.googlesource.com/go/+/59ea07ba27f521de41bbfab78a6a12f71c2fb17c",
-    "sha256": "ee2c37d991dcada4563bc28b1c280e557760b947a088bb4aec79cacd28f59e64",
-    "inputs": {
-      "src/internal/syscall/windows/at_windows.go": "21429ed7631fd7c21e9fd221d0e3aaff4a9b212f83153cc6c889ce2a887a260d"
-    },
-    "outputs": {
-      "src/internal/syscall/windows/at_windows.go": "42604919190b16c0e64553799f47d265a611222ce5f57272ea1ef211e6f961f6"
-    }
   }
 }
