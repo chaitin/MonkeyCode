@@ -1,6 +1,6 @@
-// [INPUT]: 依赖 OAuth 端点与权限发现、凭据封装及回环 HTTP 服务。
+// [INPUT]: 依赖严格的 OAuth 登录发现、凭据封装及回环 HTTP 服务。
 // [OUTPUT]: 提供 Authorize、Login、Session 保存与撤销、LogoutStored。
-// [POS]: 身份模块的交互登录入口；授权结果交给宿主选定 profile，页面由 login_page.go 渲染。
+// [POS]: 身份模块的交互登录入口；发现失败不发起授权，授权结果交给宿主选定 profile，页面由 login_page.go 渲染。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package identity
 
@@ -198,9 +198,9 @@ func Authorize(ctx context.Context, o LoginOptions) (*Session, error) {
 	}
 	ctx, cancel := context.WithTimeoutCause(ctx, loginTimeout, &OAuthError{Code: "timeout", Message: "login timed out"})
 	defer cancel()
-	endpoints := DiscoverEndpoints(ctx, server)
-	if ctx.Err() != nil {
-		return nil, causeOf(ctx)
+	endpoints, err := discoverLoginEndpoints(ctx, server, log)
+	if err != nil {
+		return nil, err
 	}
 	state, err := randomURLSafe(32)
 	if err != nil {
@@ -286,7 +286,7 @@ func Authorize(ctx context.Context, o LoginOptions) (*Session, error) {
 	if result.err != nil {
 		return nil, result.err
 	}
-	tokens, err := tokenRequest(ctx, endpoints.Token, url.Values{"grant_type": {"authorization_code"}, "client_id": {ClientID}, "redirect_uri": {redirectURI}, "code": {result.code}, "code_verifier": {verifier}})
+	tokens, err := tokenRequest(ctx, endpoints.Token, url.Values{"grant_type": {"authorization_code"}, "client_id": {ClientID}, "redirect_uri": {redirectURI}, "code": {result.code}, "code_verifier": {verifier}}, log)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, causeOf(ctx)

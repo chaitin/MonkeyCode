@@ -1,6 +1,6 @@
-// [INPUT]: 依赖真实身份续期、加密凭据文件与隔离 HTTP 服务。
-// [OUTPUT]: 验证弱网续期失败可重试、已有网关密钥保留，以及真实授权失效才返回 401。
-// [POS]: 登录凭据到控制面请求的集成回归。
+// [INPUT]: 依赖真实登录与身份续期、加密凭据文件和隔离 HTTP 服务。
+// [OUTPUT]: 验证发现暂时失败后首次登录即可连接设备、弱网续期保留凭据，以及真实授权失效才返回 401。
+// [POS]: 登录凭据到设备票据和控制面请求的集成回归。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package controlplane
 
@@ -11,7 +11,9 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -19,6 +21,102 @@ import (
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/identity"
 )
+
+func TestFirstLoginConnectsAfterTemporaryDiscoveryFailure(t *testing.T) {
+	const owner = "11111111-1111-4111-8111-111111111111"
+	const machine = "22222222-2222-4222-8222-222222222222"
+	const connection = "33333333-3333-4333-8333-333333333333"
+	const fullScope = "device:bind device:connect device:manage device:publish files:read files:write resources:manage session:control session:read session:report"
+	var discoveries, authorizations atomic.Int32
+	var granted atomic.Value
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		base := "http://" + r.Host
+		w.Header().Set("Content-Type", "application/json")
+		write := func(value any) { _ = json.NewEncoder(w).Encode(value) }
+		denied := func() {
+			w.WriteHeader(http.StatusForbidden)
+			write(map[string]any{"error": map[string]string{"code": "permission_denied"}})
+		}
+		switch r.URL.Path {
+		case "/.well-known/oauth-authorization-server":
+			if discoveries.Add(1) == 1 {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+			write(map[string]any{"token_endpoint": base + "/oauth/token", "scopes_supported": strings.Fields(fullScope)})
+		case "/oauth/authorize":
+			authorizations.Add(1)
+			query := r.URL.Query()
+			scopes := strings.Fields(query.Get("scope"))
+			if len(scopes) == 0 {
+				// 服务端默认权限允许列表，却不足以签发客户端申请的业务票据。
+				scopes = strings.Fields("device:bind device:publish device:connect session:report")
+			}
+			granted.Store(scopes)
+			http.Redirect(w, r, query.Get("redirect_uri")+"?"+url.Values{"code": {"code"}, "state": {query.Get("state")}}.Encode(), http.StatusFound)
+		case "/oauth/token":
+			write(map[string]any{"access_token": "login-access", "refresh_token": "login-refresh", "expires_in": 3600, "scope": strings.Join(granted.Load().([]string), " ")})
+		case "/api/v1/me":
+			write(map[string]string{"id": owner, "name": "Fixture"})
+		case "/api/v1/endpoints":
+			if r.Header.Get("Authorization") != "Bearer login-access" || !slices.Contains(granted.Load().([]string), "device:connect") {
+				denied()
+				return
+			}
+			write(map[string]any{"items": []any{map[string]any{"machine_id": machine, "display_name": "Remote", "platform": "linux", "arch": "amd64", "status": "online", "remote_access_state": "enabled", "execution_supported": true, "protocols": map[string][]int{"acp": {1}, "runtime_api": {1}}}}, "total": 1, "page": 1, "page_size": 100, "version": 1})
+		case "/api/v1/endpoints/" + machine + "/connections":
+			var request struct {
+				Scopes []string `json:"scopes"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+				t.Error(err)
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			for _, scope := range append(request.Scopes, "device:connect") {
+				if r.Header.Get("Authorization") != "Bearer login-access" || !slices.Contains(granted.Load().([]string), scope) {
+					denied()
+					return
+				}
+			}
+			write(map[string]any{"connection_id": connection, "machine_id": machine, "http_base": base + "/api/v1/endpoints/" + machine + "/proxy/", "ticket": strings.Repeat("t", 40), "ticket_version": 1, "expires_in": 900, "scopes": request.Scopes, "protocol": map[string]int{"acp": 1, "runtime_api": 1}})
+		default:
+			t.Error("unexpected request", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	profile, key := t.TempDir(), bytes.Repeat([]byte{7}, 32)
+	browser := &http.Client{Timeout: 3 * time.Second}
+	_, err := identity.Login(ctx, identity.LoginOptions{ServerURL: server.URL, ProfileDir: profile, DataKey: key, Authorize: func(address string) {
+		response, err := browser.Get(address)
+		if err != nil {
+			t.Error(err)
+			cancel()
+			return
+		}
+		response.Body.Close()
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := identity.New(identity.Options{ProfileDir: profile, DataKey: key, ServerURL: server.URL, UserID: owner, Log: func(string) {}})
+	api := New(server.URL, id.AccessToken)
+	defer api.Stop()
+	directory, err := api.ListDevices(ctx, &RuntimeMetadata{ServerID: "44444444-4444-4444-8444-444444444444", Features: map[string]bool{"runtime_relay": true}}, owner)
+	if err != nil || len(directory.Devices) != 1 {
+		t.Fatal("first login could not list remote device", err)
+	}
+	ticket, err := api.ConnectDevice(ctx, machine, "")
+	if err != nil || ticket.ConnectionID != connection {
+		t.Fatalf("first login listed device but could not connect: %v", err)
+	}
+	if discoveries.Load() != 2 || authorizations.Load() != 1 {
+		t.Fatalf("recovery must not require a second login: discovery=%d authorization=%d", discoveries.Load(), authorizations.Load())
+	}
+}
 
 func TestRefreshFailureKeepsCredentialsAndRecoversWithoutLogin(t *testing.T) {
 	for _, test := range []struct {

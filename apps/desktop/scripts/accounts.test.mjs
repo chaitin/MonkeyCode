@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖账号索引、主进程监督器与宿主替身。
- * [OUTPUT]: 验证账号切换、凭据生命周期、浏览器确认返回、登录前品牌查询，以及数据迁移后删旧数据前的密钥确认。
+ * [OUTPUT]: 验证账号切换、凭据生命周期、登录发现失败文案、浏览器确认返回、登录前品牌查询，以及迁移后的密钥确认。
  * [POS]: 桌面账号边界测试；提供设备偏好替身。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -401,6 +401,11 @@ test('login failures reported by the runtime become readable text in the preferr
   await assert.rejects(f.login(oldServer), /无法连接服务器/)
   f.setLocale('en-US')
   await assert.rejects(f.login(oldServer), /Cannot reach the server/)
+  failure('oauth_discovery_failed')
+  await assert.rejects(f.login(oldServer), /Could not retrieve sign-in authorization settings/)
+  f.setLocale('zh-CN')
+  await assert.rejects(f.login(oldServer), /获取登录授权信息失败/)
+  f.setLocale('en-US')
   failure('me_500')
   await assert.rejects(f.login(oldServer), /Sign-in failed \(me_500\)/)
   f.setLoginFailure(new CodedError(ErrorCode.loginTimeout))

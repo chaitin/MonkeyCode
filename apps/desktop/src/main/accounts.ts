@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖账号索引、数据密钥封装、runtime-cli、系统唤起能力与公开品牌读取函数与平台网络。
- * [OUTPUT]: 提供账号状态、数据密钥与其可读性检查、账号与品牌 IPC、安全存储故障通知。
+ * [OUTPUT]: 提供账号状态、数据密钥与其可读性检查、账号与品牌 IPC、安全存储故障通知及登录发现失败文案。
  * [POS]: 串行协调宿主账号变更；通过回调通知 runtime，不反向导入运行时监督模块。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -198,6 +198,7 @@ function locale(): Locale {
 function loginFailureText(lang: Locale, reason: string): string {
   const known: Record<string, [string, string]> = {
     network_error: ['无法连接服务器，请检查网络和服务器地址。', 'Cannot reach the server. Check your network and the server address.'],
+    oauth_discovery_failed: ['获取登录授权信息失败，请稍后重试；若持续失败，请检查服务器地址或联系管理员。', 'Could not retrieve sign-in authorization settings. Try again later; if this continues, check the server address or contact your administrator.'],
     access_denied: ['授权被拒绝，登录没有完成。', 'Authorization was refused, so sign-in did not complete.'],
     user_mismatch: ['登录的不是当前账号。', 'You signed in as a different user.'],
     login_failed: ['登录失败，请重试。', 'Sign-in failed. Please try again.'],

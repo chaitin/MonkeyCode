@@ -1,6 +1,6 @@
-// [INPUT]: 依赖已选 server 的 OAuth 发现、HTTP 接口与 token 类型。
-// [OUTPUT]: 提供 OAuth 端点与权限发现、token 兑换、刷新和撤销。
-// [POS]: identity 的 OAuth 传输层；限制同源端点，错误只保留已归一化的代码。
+// [INPUT]: 依赖 discovery.go 的 OAuth 端点与 Desktop 权限，以及 HTTP 和 token 类型。
+// [OUTPUT]: 提供 token 兑换、刷新和撤销；登录兑换仅记录已知权限，不记录凭据。
+// [POS]: identity 的 OAuth 凭据传输层；限制跨源跳转，错误只保留已归一化的代码。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package identity
 
@@ -17,41 +17,7 @@ import (
 	"time"
 )
 
-// Endpoints 是登录、续期与撤销用到的 OAuth 端点；Scope 只用于新登录授权。
-// Settled 表示服务器明确答复过。
-type Endpoints struct {
-	Authorize string
-	Token     string
-	Revoke    string
-	Scope     string
-	Settled   bool
-}
-
-// Desktop 同时承担执行端与控制端；只申请本版使用且服务端声明支持的权限。
-var desktopOAuthScopes = [...]string{
-	"device:bind", "device:connect", "device:manage", "device:publish",
-	"files:read", "files:write", "resources:manage",
-	"session:control", "session:read", "session:report",
-}
-
-func discoveredDesktopScope(value any) string {
-	values, _ := value.([]any)
-	supported := make(map[string]bool, len(values))
-	for _, value := range values {
-		if scope, ok := value.(string); ok {
-			supported[scope] = true
-		}
-	}
-	var requested []string
-	for _, scope := range desktopOAuthScopes {
-		if supported[scope] {
-			requested = append(requested, scope)
-		}
-	}
-	return strings.Join(requested, " ")
-}
-
-// OAuthError 是 token 端点的失败，只留错误码。
+// OAuthError 表示登录与 token 流程失败；Code 用于跨进程返回，不保留服务端任意描述。
 type OAuthError struct {
 	Code    string
 	Message string
@@ -82,55 +48,6 @@ func oauthCode(value string) string {
 	return "oauth_error"
 }
 
-// DiscoverEndpoints 同时发现端点与 Desktop 权限；旧服务器未声明权限时保留默认授权。
-// 端点只接受同源地址，配错时退回约定路径。
-func DiscoverEndpoints(ctx context.Context, serverURL string) Endpoints {
-	fallback := Endpoints{Authorize: serverURL + "/oauth/authorize", Token: serverURL + "/oauth/token", Revoke: serverURL + "/oauth/revoke", Settled: true}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, serverURL+"/.well-known/oauth-authorization-server", nil)
-	if err != nil {
-		return fallback
-	}
-	request.Header.Set("Accept", "application/json")
-	response, err := httpClient.Do(request)
-	if err != nil {
-		fallback.Settled = false
-		return fallback
-	}
-	defer response.Body.Close()
-	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return fallback
-	}
-	var metadata map[string]any
-	if err := json.NewDecoder(response.Body).Decode(&metadata); err != nil {
-		return fallback
-	}
-	origin := originOf(serverURL)
-	sameOrigin := func(value any) (string, bool) {
-		s, ok := value.(string)
-		if !ok {
-			return "", false
-		}
-		parsed, err := url.Parse(s)
-		if err != nil || parsed.Scheme == "" || parsed.Host == "" || originOf(s) != origin {
-			return "", false
-		}
-		return s, true
-	}
-	token, ok := sameOrigin(metadata["token_endpoint"])
-	if !ok {
-		return fallback
-	}
-	out := Endpoints{Authorize: fallback.Authorize, Token: token, Revoke: fallback.Revoke, Settled: true}
-	if revoke, ok := sameOrigin(metadata["revocation_endpoint"]); ok {
-		out.Revoke = revoke
-	}
-	if authorize, ok := sameOrigin(metadata["authorization_endpoint"]); ok {
-		out.Authorize = authorize
-	}
-	out.Scope = discoveredDesktopScope(metadata["scopes_supported"])
-	return out
-}
-
 // originOf 是 scheme://host 的小写形式；默认端口视同没写，https://h:443 与 https://h 同源。
 func originOf(value string) string {
 	parsed, err := url.Parse(value)
@@ -147,11 +64,11 @@ func originOf(value string) string {
 
 // RefreshTokens 用 refresh token 换一套新 token。
 func RefreshTokens(ctx context.Context, endpoints Endpoints, refreshToken string) (*TokenSet, error) {
-	return tokenRequest(ctx, endpoints.Token, url.Values{"grant_type": {"refresh_token"}, "client_id": {ClientID}, "refresh_token": {refreshToken}})
+	return tokenRequest(ctx, endpoints.Token, url.Values{"grant_type": {"refresh_token"}, "client_id": {ClientID}, "refresh_token": {refreshToken}}, nil)
 }
 
-// tokenRequest 向 token 端点换一套 token；失败只留错误码，服务端的错误描述不进日志。
-func tokenRequest(ctx context.Context, endpoint string, form url.Values) (*TokenSet, error) {
+// tokenRequest 向 token 端点换一套 token；登录调用方可记录已知权限，服务端原文不进日志。
+func tokenRequest(ctx context.Context, endpoint string, form url.Values, log func(string)) (*TokenSet, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(form.Encode()))
 	if err != nil {
 		return nil, &OAuthError{Code: "network_error", Message: err.Error()}
@@ -176,6 +93,16 @@ func tokenRequest(ctx context.Context, endpoint string, form url.Values) (*Token
 	refresh, ok2 := body["refresh_token"].(string)
 	if !ok1 || !ok2 {
 		return nil, &OAuthError{Code: "invalid_token_response", Message: "token response is missing access_token or refresh_token"}
+	}
+	if log != nil {
+		state, scope := "omitted", ""
+		if raw, present := body["scope"]; present {
+			state = "invalid"
+			if value, ok := raw.(string); ok {
+				state, scope = "returned", desktopScope(strings.Fields(value))
+			}
+		}
+		log(fmt.Sprintf("oauth login token: scope=%s granted_desktop_scope=%q", state, scope))
 	}
 	expiresIn := 1800.0
 	if value, ok := body["expires_in"].(float64); ok && value > 0 {
