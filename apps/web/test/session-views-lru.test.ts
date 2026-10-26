@@ -74,7 +74,7 @@ test('sessions waiting on the user survive eviction until their request is answe
   for (let i = 1; i <= 8; i++) await f.store.getState().open('s' + i)
   assert.ok(f.store.getState().views.s0, 'a pending approval keeps its projection alive')
   assert.equal(f.store.getState().views.s1, undefined)
-  f.store.getState().answer('s0', 'allow')
+  await f.store.getState().answer('s0', 'allow')
   assert.deepEqual(await outcome, { outcome: { outcome: 'selected', optionId: 'allow' } })
   await f.store.getState().open('s9')
   assert.equal(f.store.getState().views.s0, undefined, 'once answered the old projection can be evicted')

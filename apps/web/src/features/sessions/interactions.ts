@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖会话视图、审批/提问协议和当前请求提醒。
- * [OUTPUT]: 按会话排队展示交互，制作提问等Host原文核定后展示，失效确认回传独立 invalidated 结果且不生成答案；可信保存后发布 answerSaved 再回传，RPC重试复用受理ID。
- * [POS]: 界面交互协调器；界面离开与用户拒绝使用不同回复。
+ * [OUTPUT]: 按会话排队展示交互，制作提问等Host原文核定后展示，失效确认回传独立 invalidated 结果且不生成答案；可信保存后发布 answerSaved 再回传，RPC重试复用受理ID；审批返回提交完成状态供卡片等待。
+ * [POS]: 界面交互协调器；有完成回执的错误交给卡片，跳过问题的异步失败单独通知；界面离开与用户拒绝使用不同回复。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { RequestPermissionRequest, RequestPermissionResponse } from '@agentclientprotocol/sdk'
@@ -200,7 +200,7 @@ export function createInteractions(options: InteractionOptions) {
       if (retained.length) waiting.set(id, retained)
       else waiting.delete(id)
       showNext(id)
-    }, error => { entry.submitting = false; options.failed?.(error); throw error })
+    }, error => { entry.submitting = false; throw error })
     void entry.submission.catch(() => {})
     return true
   }
@@ -208,7 +208,7 @@ export function createInteractions(options: InteractionOptions) {
   const answer = (id: string, optionId: string) => {
     const entry = waiting.get(id)?.[0]
     if (entry?.kind !== 'permission' || entry.ask.loading || entry.ask.error || !entry.ask.options.some(option => option.optionId === optionId)) return
-    if (submit(id, entry, { outcome: { outcome: 'selected', optionId } })) return
+    if (submit(id, entry, { outcome: { outcome: 'selected', optionId } })) return entry.submission
     entry.ask.resolve({ outcome: { outcome: 'selected', optionId } })
     advance(id)
   }
@@ -241,9 +241,12 @@ export function createInteractions(options: InteractionOptions) {
   }
   const dismissQuestion = (id: string) => {
     const entry = waiting.get(id)?.[0]
-    if (entry?.kind !== 'question' || entry.ask.loading || entry.savedAnswers) return
+    if (entry?.kind !== 'question' || entry.submitting || entry.ask.loading || entry.savedAnswers) return
     if (entry.invalidated) { void expireQuestion(id, entry); return }
-    if (submit(id, entry, { cancelled: true })) return
+    if (submit(id, entry, { cancelled: true })) {
+      void entry.submission?.catch(error => options.failed?.(error))
+      return
+    }
     entry.ask.resolve({ cancelled: true })
     advance(id)
   }

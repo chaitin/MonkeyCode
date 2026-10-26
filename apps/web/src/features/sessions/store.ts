@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖宿主能力、窗口目标、ACP、持久操作、有界历史回放、会话投影、发送编排和能力服务。
- * [OUTPUT]: 提供连接、会话视图、输入提交与配置操作；发送编排记录本地提交和贴底请求，媒体选择仅采用确认回执和状态投影。
+ * [OUTPUT]: 提供连接、会话视图、输入提交与配置操作；发送编排记录本地提交和贴底请求，媒体选择仅采用确认回执和状态投影；审批返回持久提交状态。
  * [POS]: 会话功能的编排层；远程输入先记录，断线保留执行状态，界面消费确认后清理恢复记录；新建请求遵循宿主设计能力开关。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -86,7 +86,7 @@ interface SessionsState {
   send: ReturnType<typeof createSessionSender>
   queue(request: SessionQueueRequest, options?: { onUpload?: (progress: AttachmentUploadProgress) => void }): Promise<void>
   cancel(id: string): Promise<void>
-  answer(id: string, optionId: string): void
+  answer(id: string, optionId: string): void | Promise<void>
   answerQuestion(id: string, answers: Answer[]): Promise<void>
   dismissQuestion(id: string): void
   setMode(id: string, mode: string): Promise<void>

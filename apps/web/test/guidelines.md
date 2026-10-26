@@ -71,7 +71,7 @@
 - `dropdown-preview.html` / `dropdown-preview.tsx` / `dropdowns.browser.mjs`：真实主题、选择列表、菜单及子菜单、SelectField、自定义图片模型及参数入口与积分页面验收；对照冰川蓝/质感灰的凸起按钮和紧凑列表仅配色不同，验证尺寸/圆角/间距/阴影几何完全一致；图片容器输入框的模型名和比例入口保持平整（透明底、无外阴影、7px 圆角），悬停铺实色浅底且不恢复凸起，弹出的模型列表和参数面板仍用紧凑列表皮肤；覆盖选中/禁用/焦点、按钮外侧锚定、桌面/窄窗、边缘翻转、滚动跟随、长列表、模态和原生顶层容器，并对照其他主题的原有定位及样式。
 - `search-fields.browser.mjs`：用生产 CSS 验证冰川蓝和磨砂灰的九类搜索结构在桌面及窄栏下统一为地址栏同色的胶囊形内凹槽，组合框聚焦前后均无双层背景和阴影，焦点可见且可编辑；对照基础深浅主题和普通输入不变，截图写临时目录。
 - `ui-consistency.test.ts`：页头面板入口保持可见、展开态与重复点击收起、设计对话入口隔离；目录失败重试与空态区分、不可用入口说明、减少动态效果滚动，以及实心主操作正确配对 primary / primary-foreground，避免深色主题文字失去对比度。
-- `ui-consistency-preview.html` / `ui-consistency-preview.tsx`：完整普通/设计会话面板、真实页头、基础控件、音频模态、媒体工程及独立调整栏的隔离验收夹具，不连接真实账号或调用模型；调整栏复用真实组件和父级样式，覆盖五种片段类型与长标题。
+- `ui-consistency-preview.html` / `ui-consistency-preview.tsx`：包含真实审批卡与权限菜单的隔离场景；完整普通/设计会话面板、真实页头、基础控件、音频模态、媒体工程及独立调整栏的隔离验收夹具，不连接真实账号或调用模型；调整栏复用真实组件和父级样式，覆盖五种片段类型与长标题。
 - `ui-consistency.browser.mjs`：真实 Chromium 下检查完整会话圆角面板与内嵌页头、消息内部滚动及草稿区域可达性，避免只给页头套框、48px/32px/14px/16px尺寸、长标题窄栏及展开反馈，覆盖深浅主题、桌面/矮桌面/窄窗口；额外对照世纪蓝和质感灰下普通/设计对话的底色、纹理、圆角、标题栏与面板宽度响应，确认画布仍是独立面板；验证冰川蓝和磨砂灰下全部八种主题色的实心操作、文字、悬停、选中标记和焦点环取色一致；覆盖 12px 字号下限与提示对比度、音频模态焦点循环/恢复、导出按钮空格行为与菜单边界，截图写临时目录。
 
 - `media-project-export-jobs.test.ts`：页面外导出任务的工程快照、重复任务拦截、进度单调与节流、会话隔离、显式取消、写入阶段保护、失败重试；后台导入保留选区及撤销历史，普通导入仍选中新节点。
@@ -90,7 +90,7 @@
 - `media-project-adjustments.test.ts`：原版像素位置与适配后对齐、cover 移动保留完整素材、圆角遮罩、文字样式真实预览及绘制、单步撤销重做与保存；校验字号、行高和字距范围。
 - `media-project-adjustment-export.test.ts`：逐帧提交、60fps 尾帧、音轨裁剪、预处理与音高修正即时取消；共享任务继续完成也不能恢复已取消导出。
 - `media-project-export.test.ts`：桌面原生二进制保存等待、取消/写入失败不回退浏览器下载、浏览器 Blob 下载与延迟释放；WAV 编码、进度单调、字幕坐标与中文标点换行、取消监听清理及迟到任务失败的处理。覆盖视频格式支持。
-- `session-configuration.test.ts`：配置版本在等待连接前捕获，冲突不重放，旧回执和通知不能覆盖新设置。媒体选择覆盖版本回执、历史与广播的时序隔离。
+- `session-configuration.test.ts`：模式切换回执丢失时查询真实状态，不重发切换；恢复期间切换账号丢弃旧错误；配置版本在等待连接前捕获，冲突不重放，旧回执和通知不能覆盖新设置。媒体选择覆盖版本回执、历史与广播的时序隔离。
 
 - `cancel-target.test.ts`：连接等待期间保持点击时捕获的取消目标，不改为下一轮标识。
 - `session-reads.test.ts`：大历史、换票、断流及身份预算回归；取消沿用 Fetch 的 signal 覆盖规则，票据等待受期限约束，Chromium 正文 AbortError 保留超时原因；诊断关联请求且隔离原始错误，日志故障不影响读取。
@@ -118,10 +118,10 @@
 - `media-project-tools.test.ts`：媒体片段选择、分割、源偏移和播放时字幕；不等长同轨换位保留完整时长/间隙/数组顺序、跨轨占用处插入顺延及单步撤销；裁剪产生重叠后双向换位、嵌套/同起点/无序片段不产生负起点，连续裁剪→换位→保存及分步撤销重做；音频分离保留默认/自定义/零音量且原片静音，撤销重做原子恢复；锁定工程的编辑禁用、播放保留及异步字幕迟到保护。
 - `media-project-persistence.test.ts`：保存快捷键、失败重试、外部并发修改与保存回传；打开中的工程锁定后冻结草稿和撤销重做，解锁恢复已有历史。
 - `media-project-source-picker.test.ts`：媒体库导入、SVG 筛选、资源与本地文件选择；锁定时关闭导入弹窗并禁用导入/添加/拖拽，解锁不重新弹出旧对话框。
-- `interactions.test.ts`：多交互排队、落选撤回与断线放弃等待的行为回归；Host问答异步准备期间不能答题，完成才展示原文，失败可重试或取消，撤回后的迟到结果不覆盖下一题。
+- `interactions.test.ts`：多交互排队、落选撤回与断线放弃等待的行为回归；跳过问题失败仍通知一次并保留同 ID 重试；Host问答异步准备期间不能答题，完成才展示原文，失败可重试或取消，撤回后的迟到结果不覆盖下一题。
 - `interaction-bodies.test.ts`：加载、重试、排队、先取消后正文和断线语义，未加载内容不能产生回答。
 - `interaction-reads.test.ts`：大交互正文、投递错配、读取取消及版本元信息校验。
-- `interaction-cards.test.ts`：审批操作统一常规高度、最小宽度与圆角，仅允许一次使用主色，逐项点击仍回传原 optionId；真实卡片的加载、重试和正文就绪后回答入口；Logo 四案/六案完整展示全部方案及独立换批选项，第五/第七项点击后直接提交「换一批」，不使用其他或要求自由输入。
+- `interaction-cards.test.ts`：验证真实用途与未知工具回退、折叠详情、审批等待和失败重试，隐藏总是允许；审批操作统一常规高度、最小宽度与圆角，仅允许一次使用主色，逐项点击仍回传原 optionId；真实卡片的加载、重试和正文就绪后回答入口；Logo 四案/六案完整展示全部方案及独立换批选项，第五/第七项点击后直接提交「换一批」，不使用其他或要求自由输入。
 
 - `operations.test.ts`：提交前预算与落盘、存储失败及实际重读、响应丢失查询、并发终态防回退、目标隔离与上传完成去重；取消回执校验目标和状态，异常后只查询原操作，区分仍在收尾与已停止。
 - `uploads.test.ts`：上传恢复与消息来源转换；复用旧文件不访问原生上传源，全部引用先校验作用域；进度按文件序号跟随宿主逐块确认，续传从已确认偏移继续。
@@ -176,7 +176,7 @@
 - `canvas-activity.test.ts`：验证节点活动快照恢复和乱序保护，运行节点拒绝修改且空闲节点的撤销/重做可用，Agent HTML 写入按实际路径关联，不锁只读工具或当前选区；并发创建与异步生成保留无关节点改动和用户新选区；迟到旧响应不撤回编辑期间用户已保存的内容；`changed` 通知重建选区对象不算用户切换选区，生成完成仍选中新结果。
 - `canvas-navigation.test.ts`：验证网页原型长页面按宽度/首屏适配、生成变长不缩小、手动滚动及视口变化不抢镜头、「合适」恢复首屏且幻灯片/混合海报不受影响；验证 Agent 修改已有节点位置/尺寸后自动适配、不停留在占位阶段的 100%、启停/内容/点选不缩放、本地拖拽与手动视图保留，以及小地图的运行中节点波纹与已完成节点标记；验证尺寸差异不丢失任何未隐藏节点、全部节点共用真实等比例投影、生成的大视频仍可点击聚焦且不修改视频引用、总范围随实际节点变化，以及单个大容器仍正常显示。
 - `capabilities.test.ts`：回归场景包括：tool calls go through the runtime proxy with the local token and return structured results。
-- `composer.test.ts`：验证草稿、附件、提交、权限、补全与队列编辑；实时画布选区不展示额外标题，同名文本容器展示正文摘要和悬停提示，随单选、多选及取消更新且不改草稿，排队编辑时隐藏并在取消编辑后恢复；Windows 桌面端与浏览器 Ctrl+Enter 按光标/选区换行、绕过候选确认并尊重 IME，其他平台保持发送；普通与设计会话等待审批或回答时仍可通过按钮和 Escape 停止，消息提交受限且草稿保留，断线时停止不可用；复用共享输入框夹具。
+- `composer.test.ts`：验证打开权限菜单不切换、显式选择才提交且等待确认；验证草稿、附件、提交、权限、补全与队列编辑；实时画布选区不展示额外标题，同名文本容器展示正文摘要和悬停提示，随单选、多选及取消更新且不改草稿，排队编辑时隐藏并在取消编辑后恢复；Windows 桌面端与浏览器 Ctrl+Enter 按光标/选区换行、绕过候选确认并尊重 IME，其他平台保持发送；普通与设计会话等待审批或回答时仍可通过按钮和 Escape 停止，消息提交受限且草稿保留，断线时停止不可用；复用共享输入框夹具。
 - `composer-layout.test.ts`：验证输入行数、附件样式隔离和展开布局；普通、画布及视频外观的新建任务在收起和展开时均保留项目入口，已有设计会话仍隐藏底栏；Escape 按菜单、展开态、编辑、停止顺序退出，长按不连续触发；等待问答时发送受限但停止按钮和 Esc 仍可用，连接不可用仍禁止取消。
 - `connector-context.test.ts`：验证连接器默认关闭、显式选择和专家必需依赖；凭证只决定工具目录，失效绑定不回退；连接按连接器 ID 的服务键归并，快照按引擎服务名对齐，超长工具名标出原因。
 - `connector-enablement.test.ts`：验证设置与 composer 的凭证引导和目录同步；未明确开启的连接器保持关闭，配置凭证不写全局开关；用真实仓库检查取消、重试和默认选择隔离，切换账号或页面时取消。
@@ -289,7 +289,7 @@
 - `session-results.test.ts`：通过真实文件协调器验证本机预览；覆盖 HTML 文件入口的滚动兜底与源码不变、快照缓存、动画跟踪、取消与卸载清理，以及显隐诊断上报。
 - `session-skill-commands.test.ts`：回归场景包括：skill commands come from the expert first, then enabled library skills with a real command name; case-insensitive name clashes are dropped。
 - `session-create.test.ts`：验证宿主关闭设计能力时普通任务与首条消息可提交；现代版保留媒体、设计 profile 和能力缺失报错。
-- `session-store.test.ts`：回归场景包括：session file summaries survive paging and live changes update the summary while older messages remain visible；a message occupies the transcript as a local submission from send until the queue confirms it。
+- `session-store.test.ts`：验证模式失败后重读已确认值且不重发变更；文件摘要在分页和实时变化期间保留，输入入队前占位持续到运行时确认。
 - `session-tasks-ui.test.ts`：回归场景包括：the task list groups running and finished work, opens sub-agent transcripts, stops commands and shows their live output。
 - `session-ui-state.test.ts`：验证会话独立保存聊天、画布与工作区视图状态。
 - `session-views-lru.test.ts`：回归场景包括：opening many sessions keeps the current one plus the most recent few and reloads evicted ones on return。
@@ -332,5 +332,8 @@
 分辨率边界回归同时覆盖 `canvas-navigation.test.ts` 的显式比例切换 fit 请求与手动视图保护、`navigation-geometry.test.ts` 的低于 1% 超大节点适配和窄画布水印堆叠，以及 `session-ui-state.test.ts` 的小比例镜头持久化。
 
 - `media-model-config.test.ts`：核对全部媒体预设默认值合法，Seedance 输入框提交 30 秒、音频 false、十张参考图及模式允许的空提示词。`settings-editors.test.ts` 同时以 DOM 身份及 MutationObserver 验证多次类型切换不移除弹窗、遮罩、表单及类型选择器，保留各类型独立草稿/密钥且切换清除旧错误；覆盖十种接入预设创建、图片/视频接入仅显示连接字段且自动提交完整预设、改名/换密钥保留已有能力范围和默认值、切换接入使用目标预设、不兼容的已有配置或空能力列表仍拦截保存且不静默重置、无隐式付费测试、个人媒体编辑保留限制/密钥和接收者只读。
+
+- `permissions.browser.mjs`：验证审批用途、详情折叠、实测宽度决定的同行或底栏布局、分栏和字号变化中的焦点保留、悬停说明与窄窗边界、直接信任与底栏菜单键盘焦点、信任后业务问题保留；四种主题的卡片截图写临时目录。
+- `permission-flow.test.ts`：真实转录、审批卡与交互协调器接线；验证配置等待不锁审批、独立按钮直接开启本会话完全信任、断线禁用、失败只在卡片提示和复用同受理 ID 重试。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖配置提交器、状态投影与可控连接。
- * [OUTPUT]: 验证配置版本捕获、冲突不重放及媒体模型的旧回执、通知和历史隔离。
+ * [OUTPUT]: 验证配置版本捕获、模式切换失败重读、恢复期间账号切换隔离、冲突不重放及媒体模型的旧回执、通知和历史隔离。
  * [POS]: 多端修改会话配置的客户端回归。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -15,6 +15,28 @@ import { applyPage, applyState, applyUpdate, defaultIds, emptyView } from '../sr
 const loader = createSourceLoader({})
 const { createSessionConfigurator } = loader.load(loader.source('features/sessions/configuration.ts')) as typeof import('../src/features/sessions/configuration')
 function gate<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>(yes => { resolve = yes }); return { promise, resolve } }
+
+test('a lost mode-change receipt refreshes the actual mode without replaying the change', async () => {
+  let view = { ...emptyView('session', '/work'), mode: 'auto' }, calls = 0, refreshed = 0
+  const configure = createSessionConfigurator({ connect: async () => ({ request: async () => { calls++; throw new Error('Receipt lost') } }), epoch: () => 1, current: () => true, view: () => view, patch: (_id, change) => { view = change(view) }, refresh: async () => { refreshed++; view = { ...view, mode: 'bypassPermissions' } } })
+  await assert.rejects(configure('session', 'session/set_mode', { sessionId: 'session', modeId: 'bypassPermissions' }), /Receipt lost/)
+  assert.equal(view.mode, 'bypassPermissions')
+  assert.equal(view.configuring, false)
+  assert.equal(calls, 1)
+  assert.equal(refreshed, 1)
+})
+
+test('switching accounts during mode recovery discards the old failure', async () => {
+  let active = true, writes = 0
+  const started = gate<void>(), refreshed = gate<void>()
+  const configure = createSessionConfigurator({ connect: async () => ({ request: async () => { throw new Error('Receipt lost') } }), epoch: () => 1, current: () => active, view: () => emptyView('session', '/work'), patch: () => { writes++ }, refresh: async () => { started.resolve(); await refreshed.promise } })
+  const pending = configure('session', 'session/set_mode', { sessionId: 'session', modeId: 'bypassPermissions' })
+  await started.promise
+  active = false
+  refreshed.resolve()
+  assert.equal(await pending, undefined, '旧账号恢复结束后不再向新页面抛错')
+  assert.equal(writes, 1, '新账号视图不接受旧请求的清理')
+})
 
 test('configuration method contracts reject unsafe revisions while preserving legacy local requests', () => {
   const cases = [

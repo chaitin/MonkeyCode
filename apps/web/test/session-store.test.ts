@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实会话 store、历史分页与可控 ACP 和宿主目标。
- * [OUTPUT]: 验证历史状态、输入提交与入队前占位、设计创建边界及跨连接响应隔离。
+ * [OUTPUT]: 验证历史状态、模式失败重读、输入提交与入队前占位、设计创建边界及跨连接响应隔离。
  * [POS]: 会话编排回归；远程设计在提交前拒绝，普通任务保留媒体配置。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -551,7 +551,7 @@ test('replayed attachment chunks append to their user message in order', async (
   assert.equal(f.store.getState().views.s.messages.at(-1).at, at + 1000, 'replayed replies use their stored time, not replay time')
 })
 
-test('permission controls wait for acknowledgement and retain their previous selection after an error', async () => {
+test('permission controls wait for acknowledgement and refresh the confirmed mode after an error', async () => {
   const f = fixture()
   await f.store.getState().open('s')
   let resolve!: (value: unknown) => void
@@ -569,11 +569,16 @@ test('permission controls wait for acknowledgement and retain their previous sel
   await change
   assert.equal(f.store.getState().views.s.configuring, false)
   assert.equal(f.store.getState().views.s.mode, 'plan')
+  const confirmed = page('latest', 'older')
+  confirmed.session.mode = 'plan'
+  f.setReader(async () => confirmed)
   f.setResponder(() => {
     throw new Error('mode failed')
   })
   await assert.rejects(f.store.getState().setMode('s', 'bypassPermissions'))
   assert.equal(f.store.getState().views.s.mode, 'plan')
+  assert.equal(f.requests.filter(request => request.method === '_monkeyai/session/messages').length, 2, '切换失败后重读已确认模式')
+  assert.equal(f.requests.filter(request => request.method === 'session/set_mode').length, 2, '失败恢复不重发权限变更')
   assert.equal(f.store.getState().views.s.configError, undefined, 'configuration failures are reported by the initiating control')
 })
 
@@ -706,7 +711,7 @@ test('requests work before opening a session and remain pending until answered o
   assert.equal(f.store.getState().attention.s.kind, 'request', 'reading cannot answer a pending request')
   await f.store.getState().open('s')
   assert.ok(f.store.getState().views.s.ask, 'history hydration keeps the live permission callback')
-  f.store.getState().answer('s', 'allow')
+  await f.store.getState().answer('s', 'allow')
   assert.deepEqual(await permission, { outcome: { outcome: 'selected', optionId: 'allow' } })
   assert.equal(f.store.getState().attention.s, undefined)
   assert.deepEqual(f.store.getState().notifications, [])
@@ -1242,7 +1247,7 @@ test('a disconnect marks every running session as interrupted for the sidebar, a
   assert.equal(g.store.getState().views.s.newerCursor, null, 'the pending approval pulls the view back to the latest page')
   assert.ok(g.requests.some((r) => r.method === '_monkeyai/session/messages' && !r.params.cursor), 'the latest page was re-read')
   assert.ok(g.store.getState().views.s.ask, 'the permission callback survives the reload')
-  g.store.getState().answer('s', 'allow')
+  await g.store.getState().answer('s', 'allow')
   await permission
 })
 

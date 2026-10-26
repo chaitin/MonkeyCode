@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实 UI 组件、生产 CSS 与隔离的预览运行时。
- * [OUTPUT]: 提供普通/设计会话面板对照、主区悬浮导航、基础控件、音频模态和媒体工程的隔离浏览器验收入口。
+ * [OUTPUT]: 提供审批与权限菜单、普通/设计会话面板、主区导航、基础控件和媒体工程的隔离浏览器验收入口。
  * [POS]: 仅测试夹具；不登录账号，不调用模型，不写真实工作区。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -13,6 +13,8 @@ import { PROTOCOL_VERSION } from '@agentclientprotocol/sdk'
 import type { AudioCanvasNode, MediaProjectCanvasNode, MediaProjectClip, MediaProjectTrack, ModelListing } from '@monkeyai/protocol'
 import { installPreviewRuntime, PREVIEW_ENDPOINT } from './helpers/preview-runtime'
 import '../src/app/styles.css'
+import '../src/features/sessions/execution-trace.css'
+import '../src/shared/ui/composer.css'
 import '../src/features/design-canvas/design-canvas.css'
 import '../src/app/emboss.css'
 
@@ -42,6 +44,30 @@ const { SessionHeader } = await import('../src/features/sessions/SessionHeader')
 const { DesignSessionCanvas } = await import('../src/pages/DesignSessionCanvas')
 const { WorkspacePanel } = await import('../src/features/workspace/WorkspacePanel')
 const { useContextPanel } = await import('../src/features/workspace/useContextPanel')
+const { PermissionCard, QuestionCard } = await import('../src/features/sessions/InteractionCards')
+const { PermissionControl } = await import('../src/features/sessions/ComposerControls')
+
+function PermissionPreview() {
+  const [mode, setMode] = useState('auto')
+  const [pending, setPending] = useState(true)
+  const [result, setResult] = useState('')
+  const cwd = '/Users/demo/Library/Application Support/MonkeyAI/workspaces/chat-preview'
+  const description = params.get('purpose') === 'missing' ? undefined : params.get('purpose') ?? '启动本地静态服务器'
+  const changeMode = async (next: string) => {
+    setMode(next)
+    if (next === 'bypassPermissions') { setPending(false); setResult('已开启完全信任，正在继续') }
+  }
+  return <main className="mx-auto flex min-h-screen max-w-3xl flex-col gap-6 p-4 sm:p-8">
+    <p className="text-sm">网页已生成，接下来检查页面能否正常打开。</p>
+    {pending && <PermissionCard ask={{ id: 'preview-approval', toolCall: { toolCallId: 'preview-command', name: 'Bash', rawInput: { description, command: `cd "${cwd}" && (python3 -m http.server 8765 >/tmp/snake_server.log 2>&1 &) ; sleep 1; curl -s -o /dev/null -w "%{http_code}\\n" http://127.0.0.1:8765/index.html` } }, options: [{ optionId: 'once', kind: 'allow_once', name: '允许' }, { optionId: 'always', kind: 'allow_always', name: '总是允许' }, { optionId: 'reject', kind: 'reject_once', name: '拒绝' }], resolve() {} }} cwd={cwd} permissions={{ mode, onChange: changeMode }} onAnswer={id => { setPending(false); setResult(id === 'once' ? '已允许这次操作' : '已拒绝这次操作') }} />}
+    {result && <p role="status" className="text-sm" data-permission-result>{result}</p>}
+    {!pending && <QuestionCard ask={{ requestId: 'business-choice', questions: [{ header: '方案', question: '页面使用哪一种配色？', multiSelect: false, options: [{ label: '浅色', description: '' }, { label: '深色', description: '' }] }], resolve() {} }} onSubmit={() => setResult('已记录配色选择')} onSkip={() => {}} />}
+    <div className="mt-auto rounded-xl border p-3">
+      <textarea aria-label="消息草稿" className="mb-2 w-full resize-none bg-transparent text-sm outline-none" defaultValue="保留未发送的草稿" />
+      <PermissionControl mode={mode} onChange={next => { void changeMode(next).catch(() => {}) }} />
+    </div>
+  </main>
+}
 
 function DesignNavigationCanvas({ renderSurfaceNavigation }: { renderSurfaceNavigation?: (action: DeliveryPreviewAction) => ReactNode }) {
   const workspace = useContextPanel()
@@ -110,6 +136,7 @@ function Preview() {
   const [open, setOpen] = useState(false)
   const [ratio, setRatio] = useState('16:9')
   const [model, setModel] = useState({})
+  if (params.get('scene') === 'permission') return <PermissionPreview />
   if (params.get('scene') === 'design-navigation') return <MemoryRouter initialEntries={['/sessions/navigation-preview']}><DesignNavigationPreview /></MemoryRouter>
   if (params.get('scene') === 'header') return <HeaderPreview />
   if (params.get('scene') === 'adjust') return <AdjustPreview />

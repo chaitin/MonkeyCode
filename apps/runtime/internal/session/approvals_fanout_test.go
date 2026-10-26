@@ -1,5 +1,5 @@
 // [INPUT]: 依赖实际 JSON-RPC、观察者登记和交互落盘。
-// [OUTPUT]: 验证多端投递、首答仲裁、落选取消、无观察者等待与失效答案拒绝；确认失效独立落盘、幂等转发且不冒充用户决定。
+// [OUTPUT]: 验证多端投递、首答仲裁、无观察者等待、失效答案及完全信任只放行本会话工具审批。
 // [POS]: 审批扇出的并发回归；直接统计引擎收到的回答数。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
@@ -74,6 +74,32 @@ func approvalFixture(t *testing.T) (*Registry, *ApprovalQueue, *Interaction, *at
 	queue := NewApprovalQueue(ApprovalDeps{Targets: registry.Controllers, Alive: registry.Alive, Journal: store.NewInteractions(t.TempDir()), Exists: func(string) bool { return true }, Flush: func(string) {}, Log: func(string) {}, RespondPermission: func(context.Context, string, bool, bool) error { calls.Add(1); return nil }, RespondQuestion: func(context.Context, string, []json.RawMessage, bool, bool) error { calls.Add(1); return nil }})
 	t.Cleanup(func() { queue.Clear("session") })
 	return registry, queue, &Interaction{Kind: "permission", RequestID: "request", Method: "session/request_permission", Params: map[string]any{"sessionId": "session", "toolCall": map[string]any{"toolCallId": "tool"}}}, &calls
+}
+
+func TestFullTrustApprovesOnlyThisSessionsPermissions(t *testing.T) {
+	_, queue, permission, calls := approvalFixture(t)
+	question := &Interaction{Kind: "question", RequestID: "question", Method: "_monkeyai/session/question", Params: map[string]any{"sessionId": "session"}}
+	other := &Interaction{Kind: "permission", RequestID: "other", Method: "session/request_permission", Params: map[string]any{"sessionId": "other"}}
+	t.Cleanup(func() { queue.Clear("other") })
+	queue.Enqueue("session", permission)
+	queue.Enqueue("session", question)
+	queue.Enqueue("other", other)
+	approved := queue.ApprovePermissions(context.Background(), "session")
+	if len(approved) != 1 || approved[0] != permission || calls.Load() != 1 {
+		t.Fatalf("wrong approvals: %v, engine calls=%d", approved, calls.Load())
+	}
+	if again := queue.ApprovePermissions(context.Background(), "session"); len(again) != 0 || calls.Load() != 1 {
+		t.Fatal("repeated trust executed an answered permission twice")
+	}
+	for _, target := range []struct {
+		session string
+		entry   *Interaction
+	}{{"session", question}, {"other", other}} {
+		record, err := queue.deps.Journal.Get(target.session, target.entry.Version)
+		if err != nil || record.State != "pending" {
+			t.Fatalf("unrelated decision was answered: %+v %v", record, err)
+		}
+	}
 }
 
 func readInteraction(t *testing.T, wire *clientTransport) jsonrpc.Message {

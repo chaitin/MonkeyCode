@@ -26,14 +26,14 @@ test('loading cannot answer blindly and the complete body uses the durable answe
   const f = fixture(), ref = reference()
   const response = f.interactions.onReference(ref)
   assert.equal(f.views.s.ask?.loading, true)
-  f.interactions.answer('s', 'allow')
+  await f.interactions.answer('s', 'allow')
   assert.deepEqual(f.answers, [])
   const full = body(ref), content = '正文👋'.repeat(300_000)
   full.params.toolCall = { toolCallId: 'tool', rawInput: { content } }
   f.reads[0].resolve(full)
   await tick()
   assert.deepEqual(f.views.s.ask?.toolCall.rawInput, { content })
-  f.interactions.answer('s', 'allow')
+  await f.interactions.answer('s', 'allow')
   const result = await response as { _meta: { abandoned: boolean } }
   assert.equal(result._meta.abandoned, true)
   assert.equal(f.answers.length, 1)
@@ -77,7 +77,7 @@ test('only the visible interaction reads its body, and disconnect abandons a pen
   assert.equal(f.reads.length, 1)
   f.reads[0].resolve(body(first))
   await tick()
-  f.interactions.answer('s', 'allow')
+  await f.interactions.answer('s', 'allow')
   await a
   assert.equal(f.reads.length, 2)
   await f.interactions.answerQuestion('s', []); f.interactions.dismissQuestion('s')

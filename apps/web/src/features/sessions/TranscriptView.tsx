@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 依赖会话投影、分页状态、共享活动行可见条件、交互卡片、文件打开回调与本机 Markdown 展示偏好。
+ * [INPUT]: 依赖会话投影、分页状态、共享活动行可见条件、交互卡片、连接与会话模式、文件打开回调与本机 Markdown 展示偏好。
  * [OUTPUT]: 展示消息、本地提交与上传进度、交互和运行提示；消费消息定位或主动发送的贴底请求；用户气泡按偏好排版标题、加粗和代码；保留历史和状态读取重试入口。
- * [POS]: 会话转录视图；正文可选择复制，操作与元信息禁选；每行独立订阅消息，正文保留文件验证与打开入口。
+ * [POS]: 会话转录视图；审批不等待无关配置，仅断线禁用；正文可选择复制，操作与元信息禁选；每行独立订阅消息，正文保留文件验证与打开入口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useDesignMedia } from './design-resource-media'
@@ -92,6 +92,8 @@ function TranscriptContent({ view, onOpenFile, onOpenWorkspaceFile, onReuseMessa
   const { t } = useTranslation()
   const { scrollRef, escapedFromLock, stopScroll, scrollToBottom } = useStickToBottomContext()
   const answer = useSessions((s) => s.answer)
+  const setMode = useSessions((s) => s.setMode)
+  const connected = useSessions((s) => s.ready)
   const loadOlder = useSessions((s) => s.loadOlder)
   const loadNewer = useSessions((s) => s.loadNewer)
   const showLatest = useSessions((s) => s.showLatest)
@@ -275,7 +277,7 @@ function TranscriptContent({ view, onOpenFile, onOpenWorkspaceFile, onReuseMessa
       >
         <div className="message-footer" data-role="user" role="status"><Spinner className="size-3" />{t(view.queue?.preparing ? 'composer.activity.preparing' : 'session.queue.submitting')}</div>
       </UserMessage>}
-      {atLatest && view.ask && <PermissionCard key={view.ask.id} ask={view.ask} cwd={view.cwd} onAnswer={(optionId) => answer(view.id, optionId)} />}
+      {atLatest && view.ask && <PermissionCard key={view.ask.id} ask={view.ask} cwd={view.cwd} disabled={!connected} onAnswer={(optionId) => answer(view.id, optionId)} permissions={{ mode: view.mode, onChange: mode => setMode(view.id, mode) }} />}
       {atLatest && questionProps && (!questionShownElsewhere || questionProps.ask.loading || questionProps.ask.error) && <Fragment key={questionProps.ask.version ?? questionProps.ask.requestId}>{renderQuestionCard ? renderQuestionCard(questionProps) : <QuestionCard {...questionProps} />}</Fragment>}
       {/* 这一轮的页脚：在卡片之后，始终是这一轮的最后一样东西。整个视图只挂这一个，卡片出现消失时不重挂，用时不会跳回去；
           紧跟回复时由样式贴回回复下方，和结束后的页脚同一个位置 */}

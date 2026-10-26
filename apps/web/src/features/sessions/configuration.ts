@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖会话视图版本、ACP 连接和账号代次。
  * [OUTPUT]: 提交带观察版本的配置变更，拒绝把迟到回执应用到较新视图。
- * [POS]: 会话配置提交边界；冲突只刷新，不自动重放用户变更。
+ * [POS]: 会话配置提交边界；冲突和模式切换失败重读真实状态，不自动重放用户变更；恢复期间切换账号丢弃旧错误。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { ClientContext } from '@/services/acp'
@@ -38,7 +38,8 @@ export function createSessionConfigurator(options: Options) {
       return result
     } catch (error) {
       if (!options.current(epoch)) return
-      if (errorMessage(error) === ErrorCode.configurationConflict) await options.refresh(id).catch(() => {})
+      if (method === 'session/set_mode' || errorMessage(error) === ErrorCode.configurationConflict) await options.refresh(id).catch(() => {})
+      if (!options.current(epoch)) return
       throw error
     } finally {
       if (options.current(epoch)) options.patch(id, view => ({ ...view, configuring: false }))

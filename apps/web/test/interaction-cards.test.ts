@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实交互卡片、React 和隔离 DOM。
- * [OUTPUT]: 验证审批按钮尺寸与主次层级、选项回传、加载时不可回答、错误可重试、正文就绪入口及 Logo 四/六案的独立换批选项。
+ * [OUTPUT]: 验证审批用途与折叠详情、单次选项回传、提交等待与失败重试、加载时不可回答、错误可重试、正文就绪入口及 Logo 四/六案的独立换批选项。
  * [POS]: 交互正文加载的界面回归；网络和仲裁分别由对应测试验证。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -40,7 +40,7 @@ test('Logo candidate questions show every design and submit a dedicated reroll w
   })
 })
 
-test('approval actions share comfortable sizing, emphasize only allow once, and preserve option IDs', async t => {
+test('approval offers single-use decisions and hides ambiguous always-allow rules', async t => {
   const dom = createMarkdownDom(), { createRoot } = await import('react-dom/client')
   const loader = createSourceLoader({ 'react-i18next': fakeTranslation(), '@hugeicons/core-free-icons': await import('@hugeicons/core-free-icons'), '@hugeicons/react': await import('@hugeicons/react'), '@/entities/tool-call/ToolDetails': { ToolDetails: () => null } })
   const { PermissionCard } = loader.load(loader.source('features/sessions/InteractionCards.tsx')) as typeof import('../src/features/sessions/InteractionCards')
@@ -55,14 +55,14 @@ test('approval actions share comfortable sizing, emphasize only allow once, and 
   const answers: string[] = []
   await act(async () => root.render(createElement(PermissionCard, { ask: { id: 'p', toolCall: { toolCallId: 't' }, options, resolve() {} }, cwd: '', onAnswer: id => { answers.push(id) } })))
   const buttons = [...container.querySelectorAll<HTMLButtonElement>('button')]
-  assert.deepEqual(buttons.map(button => button.textContent), ['session.allow', 'session.allowAlways', 'session.reject'])
+  assert.deepEqual(buttons.map(button => button.textContent), ['session.allow', 'session.reject'])
   for (const button of buttons) {
     for (const token of ['h-9', 'min-w-20', 'rounded-[8px]', 'px-4']) assert.ok(button.classList.contains(token), token)
     await act(async () => button.click())
   }
   assert.ok(buttons[0]!.classList.contains('bg-primary'))
   assert.ok(buttons.slice(1).every(button => button.classList.contains('border-border') && !button.classList.contains('bg-primary')))
-  assert.deepEqual(answers, ['once', 'always', 'deny'])
+  assert.deepEqual(answers, ['once', 'deny'])
 })
 
 test('loading approval and question bodies expose no answer controls, and errors expose only retry', async t => {
@@ -93,4 +93,42 @@ test('loading approval and question bodies expose no answer controls, and errors
   assert.ok(skip)
   await act(async () => skip.click())
   assert.equal(answers, 2)
+})
+
+test('approval uses the supplied purpose, keeps details folded, and waits for its answer receipt', async t => {
+  const dom = createMarkdownDom(), { createRoot } = await import('react-dom/client')
+  const loader = createSourceLoader({ 'react-i18next': fakeTranslation(), '@hugeicons/core-free-icons': await import('@hugeicons/core-free-icons'), '@hugeicons/react': await import('@hugeicons/react'), '@/entities/tool-call/ToolDetails': { ToolDetails: () => createElement('pre', {}, '原始命令') } })
+  const { PermissionCard } = loader.load(loader.source('features/sessions/InteractionCards.tsx')) as typeof import('../src/features/sessions/InteractionCards')
+  const container = document.createElement('div'); document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await act(async () => root.unmount()); container.remove(); dom.close() })
+  let finish!: () => void, fail!: (error: Error) => void
+  const answers: string[] = []
+  const ask: PermissionAsk = { id: 'p', toolCall: { toolCallId: 'tool', name: 'Bash', rawInput: { command: 'cd /work && python3 -m http.server', description: '启动本地静态服务器' } }, options: [{ optionId: 'once', kind: 'allow_once', name: 'Allow' }, { optionId: 'deny', kind: 'reject_once', name: 'Reject' }], resolve() {} }
+  await act(async () => root.render(createElement(PermissionCard, { ask, cwd: '/work', onAnswer: id => { answers.push(id); return new Promise<void>((resolve, reject) => { finish = resolve; fail = reject }) } })))
+  assert.equal(container.querySelector('[data-permission-purpose]')!.textContent, '启动本地静态服务器')
+  assert.equal(container.querySelector('details')!.open, false)
+  const allow = [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'session.allow')!
+  await act(async () => { allow.click(); allow.click() })
+  assert.deepEqual(answers, ['once'])
+  assert.ok([...container.querySelectorAll<HTMLButtonElement>('button')].every(button => button.disabled))
+  assert.equal(container.querySelector('[role=status]')!.textContent, 'session.permissionSubmitting')
+  await act(async () => fail(new Error('Approval failed')))
+  assert.match(container.querySelector('[role=alert]')!.textContent!, /Approval failed/)
+  assert.equal(allow.disabled, false)
+  await act(async () => allow.click())
+  await act(async () => finish())
+  assert.deepEqual(answers, ['once', 'once'])
+  assert.equal(container.querySelector('[role=alert]'), null)
+})
+
+test('unknown tools do not turn an arbitrary description argument into an approval purpose', async t => {
+  const dom = createMarkdownDom(), { createRoot } = await import('react-dom/client')
+  const loader = createSourceLoader({ 'react-i18next': fakeTranslation(), '@hugeicons/core-free-icons': await import('@hugeicons/core-free-icons'), '@hugeicons/react': await import('@hugeicons/react'), '@/entities/tool-call/ToolDetails': { ToolDetails: () => null } })
+  const { PermissionCard } = loader.load(loader.source('features/sessions/InteractionCards.tsx')) as typeof import('../src/features/sessions/InteractionCards')
+  const container = document.createElement('div'); document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await act(async () => root.unmount()); container.remove(); dom.close() })
+  await act(async () => root.render(createElement(PermissionCard, { ask: { id: 'p', toolCall: { toolCallId: 'tool', name: 'custom_tool', rawInput: { description: 'This is a document field, not the operation' } }, options: [], resolve() {} }, cwd: '/work', onAnswer() {} })))
+  assert.equal(container.querySelector('[data-permission-purpose]')!.textContent, 'custom_tool')
 })

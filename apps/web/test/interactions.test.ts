@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实交互协调器与最小会话视图。
- * [OUTPUT]: 验证请求排队、来源绑定、先落盘再发布已保存状态与回传、同ID幂等重试、失效制作确认自动取消，以及撤回、断线放弃和迟到隔离。
+ * [OUTPUT]: 验证请求排队、来源绑定、先落盘再发布已保存状态与回传、同ID幂等重试、跳过失败通知、失效制作确认自动取消，以及撤回、断线放弃和迟到隔离。
  * [POS]: 多端审批的界面语义回归；自动关闭不能生成用户答案。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -65,6 +65,24 @@ test('a failed production save or RPC keeps the question retryable without advan
   failRpc = false
   await f.interactions.answerQuestion('s', [])
   await response
+  assert.equal(f.views.s.question, null)
+})
+
+test('dismissing a question reports a failed background submission and preserves retry', async () => {
+  const notices: unknown[] = [], requests: unknown[] = []
+  let fail = true
+  const f = fixture({ submitAnswer: async request => { requests.push(request); if (fail) throw new Error('dismiss_failed') }, failed: error => notices.push(error) })
+  const response = f.interactions.onQuestion({ sessionId: 's', requestId: 'question', questions: [], _meta: { requestId: 'question', interactionVersion: randomUUID(), answerMethod: '_monkeyai/session/interaction/answer' } })
+  f.interactions.dismissQuestion('s')
+  f.interactions.dismissQuestion('s')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(notices.length, 1)
+  assert.match(String(notices[0]), /dismiss_failed/)
+  assert.equal(f.views.s.question?.requestId, 'question')
+  fail = false
+  f.interactions.dismissQuestion('s')
+  await response
+  assert.deepEqual(requests[1], requests[0], '重试跳过仍复用受理 ID 和回答')
   assert.equal(f.views.s.question, null)
 })
 
@@ -265,11 +283,11 @@ test('new requests wait behind the current approval instead of cancelling it', a
   assert.equal(f.views.s.ask?.toolCall.toolCallId, 'first')
   let secondAnswered = false
   void second.then(() => { secondAnswered = true })
-  f.interactions.answer('s', 'allow')
+  await f.interactions.answer('s', 'allow')
   assert.deepEqual(await first, { outcome: { outcome: 'selected', optionId: 'allow' } })
   assert.equal(secondAnswered, false)
   assert.equal(f.views.s.ask?.toolCall.toolCallId, 'second')
-  f.interactions.answer('s', 'reject')
+  await f.interactions.answer('s', 'reject')
   assert.deepEqual(await second, { outcome: { outcome: 'selected', optionId: 'reject' } })
   assert.equal(f.views.s.question?.requestId, 'question')
   f.interactions.dismissQuestion('s')
@@ -283,7 +301,7 @@ test('a cancellation removes queued requests and leaves the current request inta
   f.interactions.onRequestCancelled({ sessionId: 's', requestId: 'second', reason: 'answered_elsewhere' })
   assert.deepEqual(await second, { outcome: { outcome: 'cancelled' } })
   assert.equal(f.views.s.ask?.toolCall.toolCallId, 'first')
-  f.interactions.answer('s', 'allow')
+  await f.interactions.answer('s', 'allow')
   await first
   assert.equal(f.views.s.ask, null)
 })
@@ -306,8 +324,8 @@ test('versioned approval submits once through the durable request and ignores an
   const f = fixture({ submitAnswer: async request => { calls.push(request); await pending } })
   const version = randomUUID()
   const response = f.interactions.onPermission({ ...permission('tool'), _meta: { requestId: 'request', interactionVersion: version, answerMethod: '_monkeyai/session/interaction/answer' } })
-  f.interactions.answer('s', 'allow')
-  f.interactions.answer('s', 'reject')
+  const submitted = f.interactions.answer('s', 'allow')
+  assert.equal(f.interactions.answer('s', 'reject'), submitted)
   assert.equal(calls.length, 1)
   f.interactions.onRequestCancelled({ sessionId: 's', requestId: 'request', toolCallId: 'tool', interactionVersion: randomUUID(), reason: 'answered_elsewhere' })
   assert.ok(f.views.s.ask)
@@ -316,8 +334,8 @@ test('versioned approval submits once through the durable request and ignores an
   await response
   const next = f.interactions.onPermission(permission('next'))
   finish()
-  await Promise.resolve(); await Promise.resolve()
+  await submitted
   assert.equal((f.views.s as SessionView).ask?.toolCall.toolCallId, 'next', 'late acknowledgement must not remove the next prompt')
-  f.interactions.answer('s', 'allow')
+  await f.interactions.answer('s', 'allow')
   await next
 })

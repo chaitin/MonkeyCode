@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖共享主题变量、根节点的 data-theme/data-accent 和工作台组件选择器。
- * [OUTPUT]: 提供冰川蓝与磨砂灰的外壳、控件、阅读面与展开输入框的深色模糊遮罩，审批按钮保持统一圆角和平整外观。
+ * [OUTPUT]: 提供冰川蓝与磨砂灰的外壳、控件、阅读面与展开输入框的深色模糊遮罩；审批按钮保持平整，完全信任适配右侧按钮与整宽底栏。
  * [POS]: app 的命名主题覆盖层；在共享样式后加载，保留画布节点装饰。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -342,13 +342,29 @@
   box-shadow: none;
 }
 
-:root:is([data-theme='century-blue'], [data-theme='textured-gray']) [data-interaction='approval'] .permission-actions [data-slot='button'].border-border:hover:not(:disabled){
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) [data-interaction='approval'] :is(.permission-actions [data-slot='button'].border-border, .permission-trust):hover:not(:disabled){
   background: var(--emboss-hover);
 }
 
 :root:is([data-theme='century-blue'], [data-theme='textured-gray']) [data-interaction='approval'] .permission-actions [data-slot='button']:focus-visible{
   outline: 2px solid var(--ring);
   outline-offset: 2px;
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) [data-interaction='approval'] .permission-trust,
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) [data-interaction='approval'] .permission-trust:is(:hover, :active, :focus-visible){
+  border-radius: 0;
+  border-color: var(--border);
+  box-shadow: none;
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) [data-interaction='approval'] .permission-trust:focus-visible{
+  outline: 2px solid var(--ring);
+  outline-offset: -3px;
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) [data-interaction='approval'][data-permission-layout='inline'] .permission-trust{
+  border-radius: 8px;
 }
 
 /* 输入槽和下拉框用比阅读面深一档的灰，凹槽才看得出来，不然只剩一圈糊影。 */
@@ -598,7 +614,7 @@
   box-shadow: var(--emboss-raise-sm);
 }
 
-/* 两种浮雕主题共用凸起下拉按钮与列表结构；画布下载保留半透明底，缩放、附件和容器模型/比例入口保留平整按钮，不覆盖锚点或展开方向。 */
+/* 两种浮雕主题共用凸起下拉按钮与列表结构；权限入口保留状态色，画布下载保留半透明底，缩放、附件和容器模型/比例入口保留平整按钮，不覆盖锚点或展开方向。 */
 :root:is([data-theme='century-blue'], [data-theme='textured-gray']) button:is(
   [data-slot='select-trigger'],
   [data-slot='dropdown-menu-trigger'],
@@ -608,7 +624,7 @@
   .design-resource-trigger,
   .media-model-trigger,
   .design-grid-picker-trigger
-):not(.design-navigation-zoom, .composer-attachment, .design-canvas-node-download){
+):not(.design-navigation-zoom, .composer-attachment, .composer-permission, .design-canvas-node-download){
   border-color: transparent;
   border-radius: 14px;
   background: var(--emboss-control);
