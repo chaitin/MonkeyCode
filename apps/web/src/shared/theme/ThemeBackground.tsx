@@ -73,6 +73,8 @@ const POPUP_SELECTOR = [
   '.sidebar-popup',
   '.composer-menu',
   '.search-dialog',
+  '.design-canvas-settings',
+  '.design-canvas-asset-sidebar',
   '[data-slot="dropdown-menu-content"]',
   '[data-slot="dropdown-menu-sub-content"]',
   '[data-slot="select-content"]',

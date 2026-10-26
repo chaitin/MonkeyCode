@@ -40,7 +40,8 @@ html[data-custom-background] .app-shell .design-session-body {
 html:root[data-custom-background] .app-titlebar {
   isolation: isolate;
   clip-path: inset(0);
-  background: var(--sidebar);
+  /* 停靠时不另铺静态磨砂，和缝隙一样透出壳层那张壁纸。 */
+  background: transparent;
 }
 
 /* 不用半透明侧栏直接看穿画布：以窗口相同的底色和浓度重画壁纸。
@@ -49,7 +50,9 @@ html[data-custom-background] .app-shell .app-sidebar [data-slot='sidebar-inner']
   position: relative;
   isolation: isolate;
   clip-path: inset(0);
-  background: var(--sidebar);
+  /* 停靠时不另铺静态磨砂，和缝隙一样透出壳层那张壁纸。右缘阴影会压进缝隙，一并去掉。 */
+  background: transparent;
+  box-shadow: none;
 }
 
 @media (width >= 48rem) {
@@ -87,6 +90,30 @@ html[data-custom-background] .app-shell .app-sidebar [data-slot='sidebar-inner']
 html[data-custom-background] .app-titlebar::before {
   /* pointer-events 不影响原生拖动命中；用初始值阻断 drag 继承，显式 none/no-drag 都会扣掉标题栏。 */
   -webkit-app-region: initial;
+}
+
+/* 停靠的标题栏和侧栏不再画第二份壁纸。那一份是静态图加模糊，缝隙透出的是正在播的那张，看起来就不是一层。
+   悬停展开盖住画布时仍要自己铺，否则画布会从侧栏透出来。 */
+html[data-custom-background] .app-titlebar::before,
+html[data-custom-background] .app-shell .app-sidebar [data-slot='sidebar-inner']::before {
+  content: none;
+}
+
+html[data-animated-background] .app-titlebar > canvas.theme-background-live,
+html[data-animated-background] .app-shell .app-sidebar [data-slot='sidebar-inner'] > canvas.theme-background-live {
+  display: none;
+}
+
+html:root[data-custom-background] .app-shell .group[data-state='collapsed']:not([data-collapsible='icon']) .app-sidebar [data-slot='sidebar-inner'] {
+  background: var(--sidebar);
+}
+
+html[data-custom-background] .app-shell .group[data-state='collapsed']:not([data-collapsible='icon']) .app-sidebar [data-slot='sidebar-inner']::before {
+  content: '';
+}
+
+html[data-animated-background] .app-shell .group[data-state='collapsed']:not([data-collapsible='icon']) .app-sidebar [data-slot='sidebar-inner'] > canvas.theme-background-live {
+  display: block;
 }
 
 /* 动图和视频不能再靠 CSS 背景各播一份，否则标题栏和侧栏会错帧。画布只抄唯一播放源的当前帧。 */
@@ -182,6 +209,18 @@ html:root[data-custom-background] .app-shell :is(
   border: 1px solid color-mix(in oklab, var(--border) 55%, transparent);
 }
 
+/* 对话框仍透出动态壁纸，只罩一点点颜色，字才不贴在画面上。
+   亮色加一点白，暗色加一点黑。画布不加，保持全透。 */
+html:root[data-custom-background] .app-shell .design-session-body .design-session-chat,
+html:root[data-custom-background] .app-shell .workspace-stage .workspace-stage-card {
+  background-color: rgba(255, 255, 255, 0.16);
+}
+
+html:root[data-custom-background].dark .app-shell .design-session-body .design-session-chat,
+html:root[data-custom-background].dark .app-shell .workspace-stage .workspace-stage-card {
+  background-color: rgba(0, 0, 0, 0.08);
+}
+
 html:root[data-custom-background] .app-shell :is(
   .chat-page [data-slot='page-header'],
   .design-session-chat [data-slot='page-header'],
@@ -195,6 +234,85 @@ html:root[data-custom-background] .app-shell :is(
   background-image: none;
 }
 
+/* 浏览器只罩一层，和对话框同一点淡色。起始页、工具栏不再自己铺底，否则会叠深。 */
+html:root[data-custom-background] .app-shell .design-surface-pane.is-browser,
+html:root[data-custom-background] .app-shell .workspace-stage .workspace-browser {
+  background-color: rgba(255, 255, 255, 0.16);
+}
+
+html:root[data-custom-background].dark .app-shell .design-surface-pane.is-browser,
+html:root[data-custom-background].dark .app-shell .workspace-stage .workspace-browser {
+  background-color: rgba(0, 0, 0, 0.08);
+}
+
+html:root[data-custom-background] .app-shell .design-surface-pane.is-browser :is(.workspace-browser, .design-browser-start, .design-browser-chrome) {
+  background-color: transparent;
+  background-image: none;
+}
+
+/* 壁纸上的小按钮不能铺实色纸。实色在亮底上发白，在暗底上发黑。改成一点前景色透出壁纸。 */
+html:root[data-custom-background] .app-shell :is(
+  .design-chat-dock-handle,
+  .design-chat-dock-button,
+  .workspace-chat-dock-handle,
+  .design-surface-navigation .design-surface-button,
+  .design-canvas-navigation-bar button,
+  .design-canvas-global-toolbar,
+  .workspace-tab
+) {
+  background-color: color-mix(in oklab, var(--foreground) 10%, transparent);
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+html:root[data-custom-background] .app-shell :is(
+  .design-chat-dock-handle:hover,
+  .design-chat-dock-button:hover,
+  .design-chat-dock-button[aria-expanded='true'],
+  .workspace-chat-dock-handle:hover,
+  .design-surface-navigation .design-surface-button:hover,
+  .design-surface-navigation .design-surface-button[aria-pressed='true'],
+  .design-canvas-navigation-bar button:hover,
+  .design-canvas-navigation-bar button[aria-pressed='true'],
+  .design-canvas-navigation-bar button[data-state='open'],
+  .workspace-tab:hover,
+  .workspace-tab[data-active]
+) {
+  background-color: color-mix(in oklab, var(--foreground) 16%, transparent);
+}
+
+/* 变更、文件夹、终端共用工作区这块实心底。罩上和对话框同一点淡色。
+   终端自己的纸色让开，否则会在淡色上再叠一层。 */
+html:root[data-custom-background] .app-shell :is(.design-surface-pane.is-workspace, .workspace-stage) .workspace-panel {
+  background-color: rgba(255, 255, 255, 0.16);
+  background-image: none;
+}
+
+html:root[data-custom-background].dark .app-shell :is(.design-surface-pane.is-workspace, .workspace-stage) .workspace-panel {
+  background-color: rgba(0, 0, 0, 0.08);
+  background-image: none;
+}
+
+html:root[data-custom-background] .app-shell .workspace-terminal,
+html:root[data-custom-background] .app-shell .workspace-terminal[data-dark] {
+  background-color: transparent;
+  background-image: none;
+}
+
+/* 画布默认工作面也罩同一点淡色。点阵还在。用户自己选了画布底色时仍用那个颜色。 */
+html:root[data-custom-background] .app-shell .design-canvas {
+  background-color: transparent;
+  background-image: none;
+}
+
+html:root[data-custom-background] .app-shell .design-canvas-viewport {
+  background-color: var(--canvas-bg, rgba(255, 255, 255, 0.16));
+}
+
+html:root[data-custom-background].dark .app-shell .design-canvas-viewport {
+  background-color: var(--canvas-bg, rgba(0, 0, 0, 0.08));
+}
+
 /* 创建页、画布和展开态的输入框外框同样不盖深色纸，只留圆角边框。 */
 html:root[data-custom-background] .app-shell :is(
   .new-session-entry .composer-frame,
@@ -203,6 +321,11 @@ html:root[data-custom-background] .app-shell :is(
 ) {
   background-color: transparent;
   background-image: none;
+}
+
+/* 设置左侧不另铺浅灰。和右边一样透出弹窗里的壁纸，选中项仍有自己的浅底。 */
+html[data-custom-background] .settings-nav {
+  background-color: transparent;
 }
 
 /* 弹窗和菜单：和侧栏同一套，底色不透明 + 上面压一层糊掉的壁纸。
@@ -215,6 +338,7 @@ html:root[data-custom-background] .app-shell :is(
 html[data-custom-background] :is(
   .sidebar-popup,
   .composer-menu,
+  .design-canvas-settings,
   [data-slot='dropdown-menu-content'],
   [data-slot='dropdown-menu-sub-content'],
   [data-slot='select-content'],
@@ -226,6 +350,8 @@ html[data-custom-background] :is(
 html[data-custom-background] :is(
   .sidebar-popup,
   .composer-menu,
+  .design-canvas-settings,
+  .design-canvas-asset-sidebar,
   .search-dialog,
   [data-slot='dropdown-menu-content'],
   [data-slot='dropdown-menu-sub-content'],
@@ -245,6 +371,8 @@ html[data-custom-background] :is(
 html[data-custom-background] :is(
   .sidebar-popup,
   .composer-menu,
+  .design-canvas-settings,
+  .design-canvas-asset-sidebar,
   .search-dialog,
   [data-slot='dropdown-menu-content'],
   [data-slot='dropdown-menu-sub-content'],
@@ -266,6 +394,8 @@ html[data-custom-background] :is(
 html[data-custom-background] :is(
   .sidebar-popup,
   .composer-menu,
+  .design-canvas-settings,
+  .design-canvas-asset-sidebar,
   .search-dialog,
   [data-slot='dropdown-menu-content'],
   [data-slot='dropdown-menu-sub-content'],
@@ -291,6 +421,8 @@ html[data-custom-background] :is(
 html[data-custom-background] :is(
   .sidebar-popup,
   .composer-menu,
+  .design-canvas-settings,
+  .design-canvas-asset-sidebar,
   .search-dialog,
   [data-slot='dropdown-menu-content'],
   [data-slot='dropdown-menu-sub-content'],
