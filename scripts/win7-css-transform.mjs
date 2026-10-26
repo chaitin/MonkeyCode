@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 PostCSS、P1 变量来源索引、颜色求值与已审查的回退策略。
- * [OUTPUT]: 将现代 CSS 转为 Chromium 108 样式，求值命名根主题、明暗强调色及深色子树的混色。
- * [POS]: 构建后转换核心；保留根选择器优先级与变量继承，拒绝跨层覆盖、未知级联或动态颜色。
+ * [OUTPUT]: 将现代 CSS 转为 Chromium 108 样式，求值静态主题混色，并为已登记的根变量输出运行时混色规则。
+ * [POS]: 构建后转换核心；保留根选择器优先级与变量继承，拒绝跨层覆盖、未知级联或未登记的动态颜色。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { createHash } from 'node:crypto'
@@ -22,7 +22,7 @@ function declarations(rule) {
 }
 const merge = (...maps) => new Map(maps.flatMap(map => [...map]))
 
-function themeContexts(root, options) {
+function themeContexts(root, options, rootOverrides = new Map()) {
   const dark = new Map(), accents = new Map(), darkAccents = new Map(), themes = new Set(), locals = [], rootRules = []
   root.walkRules(rule => {
     const values = declarations(rule)
@@ -66,7 +66,7 @@ function themeContexts(root, options) {
   rootRules.sort((a, b) => a.specificity - b.specificity)
   const rootValues = ({ dark: night = false, accent, theme } = {}) => values(merge(...rootRules
     .filter(rule => (!rule.dark || night) && (!rule.accent || rule.accent === accent) && (!rule.theme || rule.theme === theme))
-    .map(rule => rule.values)))
+    .map(rule => rule.values), rootOverrides))
   const lightRoot = rootValues(), darkRoot = rootValues({ dark: true })
   const darkScope = { selector: '.dark', values: values(dark, lightRoot), changed: dark }
   const contexts = [{ selector: ':root', values: lightRoot }, darkScope, { selector: ':root.dark', values: darkRoot }]
@@ -105,12 +105,18 @@ function themeContexts(root, options) {
 }
 
 /** knownMissing 仅允许经源码审查确认不存在定义的变量使用字面量回退。 */
-export function transformWin7Css(css, { file = 'input.css', legacyCss = '', knownMissing = new Set() } = {}) {
+export function transformWin7Css(css, { file = 'input.css', legacyCss = '', knownMissing = new Set(), runtimeVariables = [] } = {}) {
   const root = postcss.parse(css, { from: file })
   const fallbackChanges = applyFallbacks(root, legacyCss)
   const definitions = collectCustomProperties([{ file, root }])
   for (const name of knownMissing) if (definitions.has(name)) throw new Error(`Previously absent variable now has a definition; review its fallback: ${name}`)
   const { contexts, locals } = themeContexts(root, { knownMissing })
+  // 独立命名占位保留根元素的已求值别名，子树覆盖同名变量时不能改变继承值。
+  const runtimeNames = new Map(runtimeVariables.map(name => [`--w7-runtime-${name.slice(2)}`, name]))
+  for (const name of runtimeNames.keys()) if (definitions.has(name)) throw new Error(`Reserved runtime color variable: ${name}`)
+  const preserve = new Set(runtimeNames.keys())
+  const runtimeContexts = runtimeVariables.length ? themeContexts(root, { knownMissing, preserve },
+    new Map([...runtimeNames].map(([symbol, name]) => [name, `var(${symbol})`]))).contexts : []
   const expressions = new Map(), identifiers = new Map(), invalidContexts = [], invalidKeys = new Set()
   let staticColors = 0
   function transformValue(value, condition = false) {
@@ -195,5 +201,37 @@ export function transformWin7Css(css, { file = 'input.css', legacyCss = '', know
     }
   }
   root.append(generated)
-  return { css: root.toString(), report: { file, staticColors, mixes: Object.fromEntries([...expressions].map(([value, { id }]) => [id, value])), contexts: contexts.map(context => context.selector), fallbackChanges, invalidContexts } }
+  const runtimeRules = []
+  for (const context of runtimeContexts) {
+    const selector = runtimeSelector(context.selector)
+    if (!selector) continue
+    const declarations = {}
+    for (const [expression, { id, variables }] of expressions) {
+      if (context.changed && ![...variables].some(name => context.changed.has(name))) continue
+      try {
+        const expanded = expandVariables(expression, name => context.values.get(name), { knownMissing, preserve })
+        if ([...directVariables(expanded)].some(name => preserve.has(name))) declarations[id] = expanded
+      } catch (error) {
+        if (error.code === 'UNKNOWN_VARIABLE' && definitions.has(error.value)) continue
+        throw error
+      }
+    }
+    if (Object.keys(declarations).length) runtimeRules.push({ selector, declarations })
+  }
+  return { css: root.toString(), runtime: { variables: Object.fromEntries(runtimeNames), rules: runtimeRules }, report: { file, staticColors, mixes: Object.fromEntries([...expressions].map(([value, { id }]) => [id, value])), contexts: contexts.map(context => context.selector), fallbackChanges, invalidContexts } }
+}
+
+/** 仅根元素 data-accent=custom 启用运行时颜色；预设色根规则保持静态。 */
+function runtimeSelector(selector) {
+  if (selector.startsWith(':root')) {
+    if (/\[data-accent=/.test(selector)) return null
+    return selector.replace(':root', ':root[data-accent=custom]')
+  }
+  if (selector.startsWith(':where(:root')) {
+    const boundary = selector.lastIndexOf(') ')
+    const scope = selector.slice(0, boundary)
+    if (/\[data-accent=/.test(scope)) return null
+    return selector.replace(':not([data-accent])', '').replace(':root', ':root[data-accent=custom]')
+  }
+  return postcss.list.comma(selector).map(part => `:where(:root[data-accent=custom]) ${part}`).join(',')
 }

@@ -38,13 +38,16 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 
 - `win7-css-transform.test.mjs`：验证预乘 alpha、命名主题与明暗强调色组合、根选择器级联顺序、深色子树继承及不确定局部颜色的拒绝；读取实际用户 Markdown 样式，校验代码和文件引用在普通与浮雕主题中的前景色混色，并检查回退保留条件、样式层、声明顺序与优先级。
 
-- `build-win7-css.mjs`：转换独立前端并严格扫描；支持隔离验收报告路径，先全部验证再写入。
-- `win7-css-recipe.mjs`：计算转换源码、回退和锁文件指纹，供产物缓存键与记录共用。
+- `build-win7-css.mjs`：转换独立前端并严格扫描；只允许已适配的自定义主题色写入，复用 Web 的 Vite 将混色规则打包成兼容版专用脚本并注入入口；先全部验证再写入，报告记录 CSS 与脚本摘要。
+- `win7-css-runtime.mjs`：自定义主题色的八项根变量白名单、混色规则求值与根属性监听；复用构建期颜色求值器，切回预设清除运行时覆盖，仅进入兼容产物。
+- `win7-css-runtime.test.mjs`：核对真实自定义主题色写入、动态混色、父级别名继承、预设恢复与卸载、独立浏览器脚本打包及浮雕输入框行高回退；未知赋值仍拒绝。
+- `win7-css-runtime.browser.mjs`：传入转换前 CSS，对照 Chrome 原生混色与 Electron 22 中的实际兼容产物；核验来源摘要、自定义色、四类主题、预设恢复和输入框高度，使用隔离页面与用户目录。
+- `win7-css-recipe.mjs`：计算转换与运行时混色源码、回退样式和锁文件指纹，供产物缓存键与记录共用。
 - `win7-css-recipe.d.mts`：向 Vite 配置声明配方指纹接口。
 
-- `win7-css-colors.mjs`：展开静态变量，按颜色空间与预乘 alpha 混色，输出 sRGB。
-- `win7-css-fallbacks.mjs`：已审查的继承色、滚动条与布局回退；用户气泡的代码与文件引用按主色前景色混色，冰川蓝和磨砂灰按浮雕字色覆盖，保留原规则的条件、样式层、声明顺序和选择器优先级；placeholder 的 `color-mix(…currentColor N%…)` 按百分比机械换算成 `color: inherit` + 等价 `opacity`，其余未知写法拒绝构建。
-- `win7-css-transform.mjs`：按选择器优先级与源码顺序求值命名根主题及明暗强调色组合，别名在声明元素求值后继承；镜像深色子树，拒绝不确定局部颜色、跨层覆盖和匿名、嵌套颜色层。
+- `win7-css-colors.mjs`：展开静态变量或保留显式运行时占位，按颜色空间与预乘 alpha 混色，向构建与兼容版适配器输出相同 sRGB 值。
+- `win7-css-fallbacks.mjs`：已审查的继承色、滚动条与布局回退；用户气泡的代码与文件引用按主色前景色混色，冰川蓝和磨砂灰按浮雕字色覆盖，保留原规则的条件、样式层、声明顺序和选择器优先级；placeholder 按百分比换算透明度；浮雕普通输入框的最小高度按已核对的 1.5 行高换算 lh，未知场景仍拒绝。
+- `win7-css-transform.mjs`：按选择器优先级与源码顺序求值命名根主题及明暗强调色组合，别名在声明元素求值后继承；为已登记根变量生成保留继承语义的运行时规则，镜像深色子树，拒绝不确定局部颜色、跨层覆盖和匿名、嵌套颜色层。
 
 - `win7-toolchain.mjs`：准备隔离 Go SDK；统一校验 PE 架构、导入和 Root.RemoveAll 补丁链接，供构建、组包和探针复用。
 - `win7-toolchain.test.mjs`：验证固定摘要、损坏输入与兼容边界。
@@ -53,7 +56,7 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `win7-imports.mjs`：拒绝不兼容静态导入；不代替动态 API 与目标机验收。
 - `win7-imports.test.mjs`：核对锁定子模块的 ripgrep 与 WinPTY 导入；由 test:win7-source 执行。
 - `powershell-win7.mjs`：生成 Go overlay 和来源记录，校验链接的编码与剪贴板代码。
-- `powershell-win7.test.mjs`：对锁定子模块验证 PowerShell overlay；由 test:win7-source 执行。
+- `powershell-win7.test.mjs`：对锁定子模块验证 PowerShell 2.0 overlay、两类 PowerShell 的共享命令指引保留及 LF/CRLF 一致性，拒绝未经核对的源码；由 test:win7-source 执行。
 - `electron-win7.mjs`：取得经锁定 SHA256 校验的 Windows x64 Electron 归档。
 
 - `brand.mjs`：一键更换所有图标：从一张源图派生界面 logo、三平台应用图标、托盘图标。

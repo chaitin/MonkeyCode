@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖固定子模块源码摘要与 PowerShell 2.0 替换清单。
- * [OUTPUT]: 验证powershell-win7的校验失败与边界行为。
+ * [OUTPUT]: 验证 PowerShell 2.0 改写、共享命令指引保留、源码校验与换行边界。
  * [POS]: 固定工具链与输入边界回归；使用隔离夹具。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -27,6 +27,13 @@ test('PowerShell overlay adapts command encoding and clipboard without changing 
 test('PowerShell overlay rejects changed upstream source and missing compiled compatibility code', () => {
   for (const file of powerShellLock.files) assert.throws(() => applyPowerShellPatch(readFileSync(join(source, file.path), 'utf8') + '\n', file), /source changed/)
   assert.throws(() => verifyPowerShellPayload(Buffer.from('unpatched engine')), /missing/)
+})
+
+test('PowerShell overlay preserves upstream command discovery guidance for both shells', () => {
+  const file = powerShellLock.files.find(file => file.path === 'internal/tools/powershell.go')
+  const output = applyPowerShellPatch(readFileSync(join(source, file.path), 'utf8'), file)
+  assert.match(output, /return "Execute commands with PowerShell 7\+\.[^"\n]+" \+ shellDiscoveryGuidance/)
+  assert.match(output, /return "Execute Windows PowerShell 2\.0-compatible commands\.[^"\n]+" \+ shellDiscoveryGuidance/)
 })
 
 test('CRLF submodule checkouts produce the same verified LF PowerShell overlay', () => {

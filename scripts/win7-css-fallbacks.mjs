@@ -11,6 +11,8 @@ const userMarkdownSelectors = new Set(['.user-markdown-inline-code', '.user-mark
   .map(suffix => `.chat-message[data-role=user] [data-user-markdown] ${suffix}`))
 const isUserMarkdownSelector = selector => Boolean(selector) && postcss.list.comma(selector).every(part => userMarkdownSelectors.has(part.replace(/['"]/g, '')))
 const isUserMarkdownMix = decl => ['background', 'border-color'].includes(decl.prop) && /color-mix\([^;]*currentcolor/i.test(decl.value)
+const embossedComposerSelectors = new Set(['century-blue', 'textured-gray'].map(theme =>
+  `:root[data-theme=${theme}] .conversation-composer:not([data-canvas-layout]) .composer-input`))
 
 export function applyFallbacks(root, legacyCss) {
   const changes = []
@@ -83,7 +85,8 @@ export function applyFallbacks(root, legacyCss) {
       decl.value = '27px minmax(0,1fr) minmax(40px,56px) minmax(4.5em,max-content)'
     }
     if (/(?:\d|\.)lh\b/.test(decl.value)) {
-      if (!['.composer-input', '::-webkit-date-and-time-value'].includes(selector) && !selector.endsWith('>.markstream-pre__line-numbers-text')) throw new Error(`lh needs a reviewed line height: ${selector}`)
+      const embossedComposer = decl.prop === 'min-height' && postcss.list.comma(selector).every(part => embossedComposerSelectors.has(part.replace(/['"]/g, '')))
+      if (!embossedComposer && !['.composer-input', '::-webkit-date-and-time-value'].includes(selector) && !selector.endsWith('>.markstream-pre__line-numbers-text')) throw new Error(`lh needs a reviewed line height: ${selector}`)
       decl.value = decl.value.replace(/(\d*\.?\d+)lh\b/g, (_match, value) => `${Number(value) * 1.5}em`)
     }
   })

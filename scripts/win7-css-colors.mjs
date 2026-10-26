@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 CSS 值语法树、Culori 颜色转换与调用方提供的变量查找。
- * [OUTPUT]: 展开静态变量，按 CSS 百分比及预乘 alpha 计算混色，输出 sRGB。
+ * [OUTPUT]: 展开静态变量或保留显式运行时占位，按 CSS 百分比及预乘 alpha 计算混色，输出 sRGB。
  * [POS]: Win7 CSS 后处理的纯颜色层；未知变量、循环和不支持的表达式明确失败。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -25,13 +25,14 @@ export function directVariables(value) {
   return names
 }
 
-export function expandVariables(value, lookup, { knownMissing = new Set(), visiting = new Set() } = {}) {
+export function expandVariables(value, lookup, { knownMissing = new Set(), visiting = new Set(), preserve = new Set() } = {}) {
   const parsed = valueParser(value)
   parsed.walk(node => {
     if (node.type !== 'function' || node.value.toLowerCase() !== 'var') return
     const first = significant(node.nodes)[0]
     const name = first?.type === 'word' ? first.value : ''
     if (!name.startsWith('--')) throw new ColorEvaluationError('INVALID_VARIABLE', serialize(node.nodes))
+    if (preserve.has(name)) return false
     if (visiting.has(name)) throw new ColorEvaluationError('CYCLIC_VARIABLE', name)
     let raw = lookup(name)
     if (raw === undefined) {
@@ -39,7 +40,7 @@ export function expandVariables(value, lookup, { knownMissing = new Set(), visit
       if (comma < 0 || !knownMissing.has(name)) throw new ColorEvaluationError('UNKNOWN_VARIABLE', name)
       raw = serialize(node.nodes.slice(comma + 1))
     }
-    const expanded = expandVariables(raw, lookup, { knownMissing, visiting: new Set(visiting).add(name) })
+    const expanded = expandVariables(raw, lookup, { knownMissing, visiting: new Set(visiting).add(name), preserve })
     replace(node, expanded)
     return false
   })

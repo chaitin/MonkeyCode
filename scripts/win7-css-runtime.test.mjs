@@ -1,0 +1,122 @@
+/**
+ * [INPUT]: 依赖实际自定义主题色契约、CSS 转换器、颜色适配器与隔离 DOM。
+ * [OUTPUT]: 验证动态根颜色、命名主题和别名继承，预设恢复、独立浏览器脚本打包及未知赋值拒绝。
+ * [POS]: Win7 自定义主题色的构建与运行时回归，不读取用户偏好。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import postcss from 'postcss'
+import { converter } from 'culori'
+import { customAccentVars } from '../apps/web/src/shared/theme/custom-accent.ts'
+import { transformWin7Css } from './win7-css-transform.mjs'
+import { analyzeStylesheets } from './win7-css.mjs'
+import { bundleRuntimeColors } from './build-win7-css.mjs'
+import { assertRuntimeColorAssignments, CUSTOM_ACCENT_VARIABLES, installRuntimeColors, renderRuntimeColors } from './win7-css-runtime.mjs'
+
+const { JSDOM } = createRequire(new URL('../apps/web/package.json', import.meta.url))('jsdom')
+const rgb = converter('rgb')
+const close = (actual, expected) => assert.ok(Math.abs(actual - expected) < 0.00001, `${actual} != ${expected}`)
+const palette = `
+  :root{--primary:red;--alias:var(--primary);--surface:white}
+  .dark{--primary:blue;--surface:black}
+  :root[data-theme=custom-paper]{--surface:#cccccc}
+  .sample{background:color-mix(in srgb,var(--alias),var(--surface))}
+`
+function colorAt(css, selector, property) {
+  let value
+  postcss.parse(css).walkRules(rule => {
+    if (rule.selector === selector) rule.walkDecls(property, decl => { value = decl.value })
+  })
+  assert.ok(value, `${selector} must provide ${property}`)
+  return rgb(value)
+}
+
+test('自定义主题色适配白名单与实际写入契约一致，其余动态赋值仍拒绝', () => {
+  assert.deepEqual(Object.keys(customAccentVars('#336699', false)).sort(), [...CUSTOM_ACCENT_VARIABLES].sort())
+  const file = 'apps/web/src/shared/theme/custom-accent.ts'
+  const source = readFileSync(new URL('../' + file, import.meta.url), 'utf8')
+  const referenced = new Set([...CUSTOM_ACCENT_VARIABLES, '--background'])
+  assert.doesNotThrow(() => assertRuntimeColorAssignments([{file, source}], referenced))
+  assert.throws(() => assertRuntimeColorAssignments([{file: 'other.ts', source: "style.setProperty('--primary', 'red')"}], referenced), /must be adapted explicitly/)
+  assert.throws(() => assertRuntimeColorAssignments([{file, source: "({'--background': 'red'})"}], referenced), /must be adapted explicitly/)
+  assert.throws(() => transformWin7Css(':root{--w7-runtime-primary:red}', {runtimeVariables: ['--primary']}), /Reserved runtime color variable/)
+})
+
+test('动态颜色覆盖根上的命名主题，继承的别名不被深色子树重新解释', () => {
+  const result = transformWin7Css(palette, { runtimeVariables: ['--primary'] })
+  const id = Object.keys(result.report.mixes)[0]
+  for (const value of ['#ff0000', '#00ff00', '#336699']) {
+    const css = renderRuntimeColors(result.runtime, {'--primary': value})
+    const primary = rgb(value)
+    for (const [selector, background] of [
+      [':root[data-accent=custom]', 1],
+      [':root[data-accent=custom].dark', 0],
+      [':root[data-accent=custom][data-theme=custom-paper]', .8],
+      [':root[data-accent=custom].dark[data-theme=custom-paper]', .8],
+      [':where(:root[data-accent=custom]) .dark', 0],
+      [':where(:root[data-accent=custom]:not(.dark)[data-theme=custom-paper]) .dark', 0],
+    ]) {
+      const actual = colorAt(css, selector, id)
+      for (const channel of ['r', 'g', 'b']) close(actual[channel], (primary[channel] + background) / 2)
+    }
+    assert.equal(analyzeStylesheets([{file: 'runtime.css', css}]).summary.total, 0)
+  }
+})
+
+test('运行时监听换色，切回预设清除覆盖，卸载后不再写入', async () => {
+  const dom = new JSDOM('<html><head></head><body></body></html>')
+  const { document } = dom.window
+  const root = document.documentElement
+  const result = transformWin7Css(palette, { runtimeVariables: ['--primary'] })
+  const dispose = installRuntimeColors(result.runtime, document)
+  const style = document.querySelector('[data-win7-runtime-colors]')
+  const flush = () => new Promise(resolve => dom.window.setTimeout(resolve, 0))
+  try {
+    assert.equal(style.textContent, '')
+    root.style.setProperty('--primary', '#ff0000'); root.dataset.accent = 'custom'
+    await flush()
+    assert.equal(style.textContent, renderRuntimeColors(result.runtime, {'--primary': '#ff0000'}))
+    root.style.setProperty('--primary', '#00ff00')
+    await flush()
+    assert.equal(style.textContent, renderRuntimeColors(result.runtime, {'--primary': '#00ff00'}))
+    root.dataset.accent = 'blue'; root.style.removeProperty('--primary')
+    await flush()
+    assert.equal(style.textContent, '')
+    root.dataset.accent = 'custom'; root.style.setProperty('--primary', '#336699')
+    await flush()
+    assert.equal(style.textContent, renderRuntimeColors(result.runtime, {'--primary': '#336699'}))
+    dispose()
+    root.style.setProperty('--primary', '#ff0000')
+    await flush()
+    assert.equal(document.querySelector('[data-win7-runtime-colors]'), null)
+  } finally { dispose(); dom.window.close() }
+})
+
+test('兼容颜色脚本可独立打包，并在没有 Node 模块的页面中响应自定义色', async () => {
+  const result = transformWin7Css(palette, { runtimeVariables: ['--primary'] })
+  const code = await bundleRuntimeColors(result.runtime)
+  const dom = new JSDOM('<html data-accent="custom" style="--primary:#336699"><head></head><body></body></html>', {runScripts: 'outside-only'})
+  try {
+    dom.window.eval(code)
+    const style = dom.window.document.querySelector('[data-win7-runtime-colors]')
+    assert.ok(style)
+    assert.equal(style.textContent, renderRuntimeColors(result.runtime, {'--primary': '#336699'}))
+  } finally { dom.window.close() }
+})
+
+test('浮雕普通输入框的实际最小高度使用已审查的行高回退', () => {
+  const source = readFileSync(new URL('../apps/web/src/app/emboss.css', import.meta.url), 'utf8')
+  const rules = []
+  postcss.parse(source).walkRules(rule => {
+    if (!rule.selector.includes('.conversation-composer:not([data-canvas-layout]) .composer-input')) return
+    if (rule.nodes.some(node => node.type === 'decl' && /\blh\b|\dlh\b/.test(node.value))) rules.push(rule.toString())
+  })
+  assert.ok(rules.length)
+  const result = transformWin7Css(rules.join('\n'))
+  assert.match(result.css, /\* 1\.5em/)
+  assert.doesNotMatch(result.css, /\dlh\b/)
+  assert.throws(() => transformWin7Css(':root[data-theme=new-theme] .conversation-composer:not([data-canvas-layout]) .composer-input{min-height:2lh}'), /reviewed line height/)
+})
