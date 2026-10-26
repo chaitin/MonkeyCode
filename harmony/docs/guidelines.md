@@ -235,9 +235,9 @@ activate 会返回 `code 4`（`PERMISSION_NOT_PERSISTED`），只能让用户重
 覆盖安装只换了磁盘上的包，旧进程还在跑旧代码——`hdc install -r` 不会杀掉正在运行的实例。
 `sign-ohos.mjs --install` 装完会自动 `aa force-stop` + `aa start`，
 白名单用 `hdc shell bm get --udid` 的结果比对（`hdc list targets` 给的是连接序列号）
-手动操作时这两条不能漏。release 材料也能 `--install`，前提是 Profile 带设备白名单
-（AGC 的 targeted Profile，`app-distribution-type` 为 `internaltesting`）；
-`signature/release/` 里同时放了上架 Profile 时，脚本优先挑带白名单的那份。
+手动操作时这两条不能漏。`--mode targeted` 用 Targeted-Release Profile
+（AGC 的 targeted Profile，`app-distribution-type` 为 `internaltesting`）才能 `--install`；
+`--mode release` 只用上架 Profile，签出来的包装不进设备。
 没有白名单的 Profile 签出来的包装上去会报 9568322：
 
 ```sh

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖临时目录里构造的 p7b 与签名材料布局。
- * [OUTPUT]: 验证 Profile 白名单解析、release 优先挑 targeted、以及显式 --profile 覆盖。
+ * [OUTPUT]: 验证 Profile 白名单解析、release 只用上架 Profile、targeted 只用 Targeted-Release Profile。
  * [POS]: 本地签名入口回归；不读写真实 signature/，也不接触密码与设备。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -65,11 +65,32 @@ test('解析不了的 Profile 不阻断签名，按无白名单处理', () => {
   }
 })
 
-test('release 模式优先挑带设备白名单的 Profile', () => {
+test('release 模式使用上架 Profile，不挑 Targeted', () => {
   const root = project(true)
   try {
     const material = discoverMaterial('release', root)
+    assert.match(material.profile, /Priv2Release/)
+    assert.doesNotMatch(material.profile, /Targeted/)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('targeted 模式使用 Targeted-Release Profile', () => {
+  const root = project(true)
+  try {
+    const material = discoverMaterial('targeted', root)
     assert.match(material.profile, /Targeted/)
+    assert.match(material.cert, /MonkeyAI_Release\.cer/)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('targeted 模式找不到 Targeted-Release Profile 时报错', () => {
+  const root = project(false)
+  try {
+    assert.throws(() => discoverMaterial('targeted', root), /Targeted-Release Profile/)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

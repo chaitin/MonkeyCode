@@ -10,14 +10,15 @@
  * 用法：
  *   node scripts/sign-ohos.mjs                       # 自动找未签名 HAP，按材料决定签名模式
  *   node scripts/sign-ohos.mjs --mode debug          # 用 signature/debug/ 下的调试材料
- *   node scripts/sign-ohos.mjs --mode release        # 用 signature/release/ 下的发布材料
+ *   node scripts/sign-ohos.mjs --mode release        # 用 signature/release/ 里的上架 Profile
+ *   node scripts/sign-ohos.mjs --mode targeted       # 用 signature/release/ 里的 Targeted-Release Profile
  *   node scripts/sign-ohos.mjs --hap path/to.hap     # 指定输入
  *   node scripts/sign-ohos.mjs --profile path.p7b    # 指定 Profile，绕开自动挑选
  *   node scripts/sign-ohos.mjs --install             # 签完装到设备并重启应用（需带设备白名单的 Profile）
  *   node scripts/sign-ohos.mjs --unsigned            # 只改名输出未签名 HAP
  *
- * release 目录里同时放着上架 Profile 和 targeted Profile 时，自动优先用带设备白名单的那份：
- * 只有它能装到设备上，上架那份只能走应用市场。
+ * 上架 Profile（app_gallery）和 Targeted-Release Profile（internaltesting，带设备白名单）
+ * 都放在 signature/release/。--mode release 只用前者，--mode targeted 只用后者。
  *
  * 密码从环境变量读，不接受命令行参数（避免进 shell 历史与 ps）：
  *   OHOS_KEY_PWD / OHOS_STORE_PWD
@@ -37,7 +38,10 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const MATERIAL_DIRS = {
   debug: 'signature/debug',
   release: 'signature/release',
+  // targeted 与上架共用证书和密钥库，只是 Profile 不同
+  targeted: 'signature/release',
 }
+const MODES = Object.keys(MATERIAL_DIRS)
 
 const NO_DEVICE_INFO = { udids: [], distribution: undefined }
 
@@ -76,23 +80,35 @@ function jsonEnd(raw, start) {
   return undefined
 }
 
+/** Targeted-Release Profile：分发类型是 internaltesting，或文件名带 Targeted，或带设备白名单 */
+export function isTargetedProfile(file) {
+  const info = profileDevices(file)
+  return info.distribution === 'internaltesting'
+    || info.udids.length > 0
+    || /(?:^|[-_])targeted(?:[-_.]|$)/i.test(file)
+}
+
 /**
  * 在指定目录里找签名材料。证书与 Profile 由 AGC 下载，文件名各不相同，
  * 所以按扩展名挑；verify-* 是上次 verify-app 的回读副本，必须排除。
  * 密钥库优先用与目录同级的 <mode>.p12，找不到再退回 signature/ 下的共享那份。
  *
- * Profile 可能同时放了上架版和 targeted 版：优先挑带设备白名单的那份，
- * 否则 release 模式签出来的包装不进设备，只能等上架。
+ * release 与 targeted 共用 signature/release/，只按 Profile 分开：
+ * release 用上架 Profile，targeted 用 Targeted-Release Profile。缺了不互相回退。
  */
 export function discoverMaterial(mode, project = root) {
+  if (!MODES.includes(mode)) throw new Error(`--mode 只支持 ${MODES.join('、')}`)
   const dir = join(project, MATERIAL_DIRS[mode])
   if (!existsSync(dir)) throw new Error(`找不到 ${relative(project, dir)}/：把 AGC 下载的证书与 Profile 放进去`)
-  const pick = (suffix, prefer = () => false) => {
+  const pick = (suffix, prefer, { required = false, missing } = {}) => {
     const found = readdirSync(dir)
       .filter(name => name.endsWith(suffix) && !name.startsWith('verify-'))
       .sort()
     if (found.length === 0) throw new Error(`${relative(project, dir)}/ 下没有 ${suffix} 文件`)
-    const preferred = found.filter(name => prefer(join(dir, name)))
+    const preferred = prefer ? found.filter(name => prefer(join(dir, name))) : found
+    if (required && preferred.length === 0) {
+      throw new Error(missing ?? `${relative(project, dir)}/ 下没有符合 ${mode} 的 ${suffix}`)
+    }
     const candidates = preferred.length > 0 ? preferred : found
     if (candidates.length > 1) {
       throw new Error(`${relative(project, dir)}/ 下有多个 ${suffix}：${candidates.join(', ')}；用 --profile 指定`)
@@ -102,14 +118,19 @@ export function discoverMaterial(mode, project = root) {
   // 密钥库可能在模式目录里，也可能在 signature/ 根下（调试与发布共用一把私钥时）
   const keystoreCandidates = [
     join(dir, 'monkeyai.p12'),
-    join(dir, `${mode}.p12`),
+    join(dir, `${mode === 'targeted' ? 'release' : mode}.p12`),
     join(project, 'signature', 'monkeyai.p12'),
   ]
   const keystore = keystoreCandidates.find(existsSync)
   if (!keystore) throw new Error(`找不到密钥库：${keystoreCandidates.map(p => relative(project, p)).join(' 或 ')}`)
-  const profile = mode === 'release'
-    ? pick('.p7b', file => profileDevices(file).udids.length > 0)
-    : pick('.p7b')
+  const profile = mode === 'debug'
+    ? pick('.p7b')
+    : pick('.p7b', file => isTargetedProfile(file) === (mode === 'targeted'), {
+      required: true,
+      missing: mode === 'targeted'
+        ? `${relative(project, dir)}/ 下没有 Targeted-Release Profile`
+        : `${relative(project, dir)}/ 下没有上架 Release Profile`,
+    })
   return { cert: pick('.cer'), profile, keystore }
 }
 
@@ -223,6 +244,8 @@ export function signLocal(project, options) {
       console.log(`  设备白名单 ${devices.join(', ')}`)
     } else if (mode === 'release') {
       console.log('  提示：这份 Profile 没有设备白名单，签出来的包装不进设备，只能走应用市场上架')
+    } else if (mode === 'targeted') {
+      console.log('  提示：这份 Targeted Profile 没有设备白名单，--install 会失败')
     }
   }
 
@@ -299,7 +322,7 @@ if (isMain(import.meta.url)) {
     install: { type: 'boolean' },
     unsigned: { type: 'boolean' },
   } })
-  if (!['debug', 'release'].includes(values.mode)) throw new Error('--mode 只支持 debug 或 release')
+  if (!MODES.includes(values.mode)) throw new Error(`--mode 只支持 ${MODES.join('、')}`)
   const artifacts = signLocal(root, {
     mode: values.mode,
     hap: values.hap,
