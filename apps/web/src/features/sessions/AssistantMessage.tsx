@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 助手消息分片、工具调用投影、来源会话和文件打开回调。
- * [OUTPUT]: 带已验证文件引用的正文与实时活动流；思考和工具按顺序在限高视口展示，回答开始后收起，生成媒体独立保留。
- * [POS]: 会话消息展示；活动中保持展开，历史记录可手动展开，整轮阶段与耗时仍由回复末尾活动行提供。
+ * [OUTPUT]: 带已验证文件引用的正文与实时活动流；思考单行刷新、工具在限高视口展示，结束后可展开完整思考，生成媒体独立保留。
+ * [POS]: 会话消息展示；活动中思考单行预览、工具保持展开，历史记录可手动展开，整轮阶段与耗时仍由回复末尾活动行提供。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { memo, useEffect, useMemo, useState } from 'react'
@@ -24,6 +24,7 @@ import { CompactionNotice } from './CompactionNotice'
 import { ErrorNotice } from './ErrorNotice'
 import { SubagentStep } from './SubagentStep'
 import { ActivityViewport } from './ActivityViewport'
+import { thoughtTail } from './thought-preview'
 import { GeneratedVideo, GeneratingVideo } from './GeneratedVideo'
 import { isPendingVideoGeneration, isVideoGeneration } from './generated-video'
 import { GeneratedImage } from './GeneratedImage'
@@ -119,16 +120,17 @@ function ExecutionTrace({
 }) {
   const { t } = useTranslation()
   const executing = running && current
-  // 思考长出工具时保留同一个组件和视口，避免流式追加使滚动位置重置。
+  // 思考长出工具时保留同一个组件；后续工具追加复用视口，避免滚动位置重置。
   const pureThought = block.steps.every(({ part }) => part.type === 'thought')
   const [expanded, setExpanded] = useState(false)
-  const open = executing || expanded
+  const open = executing ? !pureThought : expanded
   useEffect(() => setExpanded(false), [executing])
   const calls = block.steps.flatMap(({ part }) => (part.type === 'tool_call' && toolCalls[part.toolCallId] ? [toolCalls[part.toolCallId]] : []))
   const thoughts = pureThought ? block.steps.map(({ part }) => (part.type === 'thought' ? part.text : '')).join('') : null
   const label = t(pureThought ? 'session.thought' : 'session.executionProcess')
   const heading = <>
     <span className="execution-summary-label"><span className={executing ? 'activity-shine' : undefined}>{label}</span></span>
+    {executing && thoughts !== null && <span className="execution-thought-preview"><span>{thoughtTail(thoughts)}</span></span>}
     {thoughts === null && (block.summary ? (
       <span className="execution-summary-detail" title={block.summary}>{block.summary}</span>
     ) : calls.length > 0 && <span className="execution-summary-count">{t('session.executionCalls', { count: calls.length })}</span>)}
@@ -168,8 +170,11 @@ function ExecutionTrace({
 function ThoughtStep({ text, streaming, live }: { text: string; streaming: boolean; live: boolean }) {
   const { t } = useTranslation()
   const [expanded, setExpanded] = useState(false)
-  const open = live || expanded
-  const heading = <span className="execution-thought-label">{t('session.thought')}</span>
+  const open = !live && expanded
+  const heading = <>
+    <span className="execution-thought-label">{t('session.thought')}</span>
+    {live && <span className="execution-thought-preview"><span>{thoughtTail(text)}</span></span>}
+  </>
   return (
     <Collapsible open={open} onOpenChange={setExpanded} className="execution-thought" data-active={streaming || undefined}>
       <span className="execution-marker" aria-hidden="true">
