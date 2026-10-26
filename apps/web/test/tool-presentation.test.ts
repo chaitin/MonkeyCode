@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { agentResult, capabilityResults, continuedAgentId, describeTool, displayPath, editReplacements, globFiles, readFileLines, searchMatches, toolIdentity, toolInputPreview } from '../src/entities/tool-call/presentation.ts'
+import { agentResult, capabilityResults, codeModeResult, continuedAgentId, describeTool, displayPath, editReplacements, globFiles, readFileLines, searchMatches, toolIdentity, toolInputPreview } from '../src/entities/tool-call/presentation.ts'
 import zhCN from '../src/shared/i18n/locales/zh-CN.ts'
 import enUS from '../src/shared/i18n/locales/en-US.ts'
 
@@ -24,6 +24,17 @@ test('tool summaries describe the action and target without changing protocol in
   assert.equal(describeTool({ name: 'Bash', title: 'Bash', kind: 'execute', input: { command: 'npm run dev', run_in_background: true } }).action, 'commandBackground')
   assert.equal(describeTool({ name: 'Agent', title: 'Agent', kind: 'think', input: { prompt: 'Audit', description: 'Audit deps', run_in_background: true } }).action, 'agentBackground')
   assert.equal(describeTool({ name: 'Read', title: 'Read', kind: 'read', input: { file_path: '/repo/a.ts', run_in_background: true } }).action, 'read')
+})
+
+test('code mode programs use a readable action label and parse the inner call ledger without hiding the raw result', () => {
+  const described = describeTool({ name: 'ExecuteCode', title: 'ExecuteCode', input: { code: 'const a = await tools.Bash({ command: "ls" })' } })
+  assert.equal(described.action, 'executeCode')
+  assert.equal(described.summary, '')
+  assert.equal(zhCN.tools.actions.executeCode, '运行程序')
+  assert.equal(enUS.tools.actions.executeCode, 'Run program')
+  const parsed = codeModeResult(JSON.stringify({ output: 'listed', error: 'program failed', tool_calls: [{ id: 't', name: 'Bash', status: 'error' }] }))
+  assert.deepEqual(parsed, { output: 'listed', error: 'program failed', tool_calls: [{ id: 't', name: 'Bash', status: 'error' }] })
+  assert.equal(codeModeResult('{"output":"partial'), null, 'truncated output falls back to the raw result')
 })
 
 test('workspace paths show relative to the workspace, external paths collapse to their file name, and Windows drives match case-insensitively', () => {

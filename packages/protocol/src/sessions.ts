@@ -129,6 +129,8 @@ export const TOOL_OUTPUT_PREVIEW_CHARS = 64_000
 export interface StoredToolCall {
   id: string
   name: string
+  /** 代码模式里发起这次内层调用的 ExecuteCode；普通工具调用为空 */
+  parentToolCallId?: string
   title: string
   kind: string
   status: ToolStatus

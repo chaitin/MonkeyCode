@@ -201,7 +201,7 @@
 .design-selection-chip button:disabled { cursor: not-allowed; opacity: .5; }
 .design-examples { margin-top: 34px; }
 .design-examples > header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
-.design-examples h2 { margin: 0; color: var(--muted-foreground); font-size: 12px; font-weight: var(--weight-medium); }
+.design-examples h2 { margin: 0; color: var(--foreground); font-size: 15px; font-weight: var(--weight-demibold); line-height: 28px; letter-spacing: -0.01em; }
 .design-unavailable-label { padding: 2px 5px; border-radius: 4px; background: var(--muted); font-size: var(--text-xs); font-weight: var(--weight-regular); }
 .design-examples-empty > p { margin: 0; }
 .design-examples-empty {
@@ -264,47 +264,55 @@
 }
 .design-examples-retry:hover { background: var(--muted); border-color: var(--muted-foreground); }
 .design-examples-retry:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
-.design-examples-tools { display: flex; align-items: center; gap: 10px; }
-.design-resource-mode {
-  display: inline-grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  border-radius: 999px;
-  color: var(--muted-foreground);
-  cursor: default;
-  transition: background-color 160ms ease, color 160ms ease;
-}
-.design-resource-mode:hover { background: var(--muted); color: var(--foreground); }
-.design-resource-mode[data-mode='online'] { color: oklch(0.62 0.14 155); }
-.design-resource-mode[data-mode='snapshot'] { color: oklch(0.62 0.13 250); }
-.design-resource-mode[data-mode='bundled'] { color: oklch(0.66 0.12 75); }
-.design-example-nav { display: flex; gap: 4px; }
-.design-example-nav button {
-  display: grid;
-  width: 28px;
+.design-examples-more {
+  display: inline-flex;
+  align-items: center;
   height: 28px;
-  place-items: center;
-  border: 0;
+  padding: 0 10px;
   border-radius: 999px;
-  background: transparent;
   color: var(--muted-foreground);
-  cursor: pointer;
-  transition: background-color 160ms ease, color 160ms ease;
+  font-size: 13px;
+  font-weight: var(--weight-medium);
+  line-height: 28px;
+  text-decoration: none;
 }
-.design-example-nav button:hover { background: var(--muted); color: var(--foreground); }
-.design-example-nav button:focus-visible, .design-example-card:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
-.design-example-rail {
-  display: flex;
-  gap: 12px;
-  padding: 2px 2px 8px;
-  overflow-x: auto;
-  overscroll-behavior-inline: contain;
-  scroll-behavior: smooth;
-  scroll-snap-type: x proximity;
-  scrollbar-width: none;
+.design-examples-more:hover { background: var(--muted); color: var(--foreground); }
+.design-examples-more:focus-visible, .design-example-card:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.design-example-cylinder { border: 0; background: transparent; }
+.design-examples .design-example-cylinder .design-example-card {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 12px;
+  cursor: inherit;
 }
-.design-example-rail::-webkit-scrollbar { display: none; }
+.design-examples .design-example-cylinder .design-example-preview {
+  width: 100%;
+  height: 100%;
+  aspect-ratio: auto;
+  border-radius: 12px;
+  border-color: color-mix(in srgb, var(--foreground) 14%, transparent);
+}
+.design-example-caption {
+  max-width: 100%;
+  margin: 8px 0 0;
+  overflow: hidden;
+  color: var(--foreground);
+  font-size: 14px;
+  font-weight: var(--weight-medium);
+  line-height: 1.4;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.design-example-carousel-hint { margin: 4px 0 0; color: var(--muted-foreground); font-size: 11px; text-align: center; }
+.design-example-loading { display: flex; justify-content: center; gap: 18px; overflow: hidden; padding: 28px 2px; }
+.design-examples .design-example-loading .design-example-card.is-loading {
+  width: 148px;
+  height: auto;
+  flex: none;
+  border-radius: 12px;
+}
 .design-example-card {
   display: grid;
   flex: 0 0 clamp(128px, 16vw, 160px);
@@ -317,7 +325,6 @@
   font: inherit;
   text-align: left;
   cursor: pointer;
-  scroll-snap-align: start;
 }
 .design-example-preview {
   position: relative;
@@ -331,11 +338,7 @@
   transition: border-color 180ms ease, box-shadow 180ms ease, transform 180ms ease;
 }
 .design-example-card:hover .design-example-preview { border-color: color-mix(in srgb, var(--foreground) 24%, var(--border)); box-shadow: 0 14px 28px -18px color-mix(in srgb, var(--foreground) 48%, transparent); }
-.design-example-more { text-decoration: none; }
-.design-example-more .design-example-preview { display: grid; place-items: center; align-content: center; gap: 8px; background: var(--muted); color: var(--muted-foreground); }
-.design-example-more-mark { font-size: 30px; font-weight: var(--weight-normal); line-height: 1; }
-.design-example-more-label { font-size: var(--text-sm); font-weight: var(--weight-medium); line-height: 1.35; }
-.design-example-more:hover .design-example-more-mark, .design-example-more:hover .design-example-more-label { color: var(--foreground); }
+
 .design-example-card[aria-pressed="true"] .design-example-preview { border-color: var(--foreground); box-shadow: 0 0 0 2px var(--background), 0 0 0 4px var(--foreground); }
 .design-example-preview img,
 .design-example-preview video { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
@@ -397,8 +400,7 @@
   .design-example-detail-copy { border-top: 1px solid var(--border); border-left: 0; padding: 20px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .design-task-modes::before, .design-task-modes::after, .design-task-modes button, .design-category-row button, .design-example-nav button, .design-example-preview { animation: none; transition: none; }
-  .design-example-rail { scroll-behavior: auto; }
+  .design-task-modes::before, .design-task-modes::after, .design-task-modes button, .design-category-row button, .design-examples-more, .design-example-preview { animation: none; transition: none; }
   .design-example-card.is-loading { animation: none; }
 }
 .design-task-status { display: grid; grid-template-columns: minmax(180px, 1fr) auto auto; align-items: center; gap: 14px; margin: 10px auto 0; width: min(calc(100% - 32px), 60rem); border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; background: var(--card); }

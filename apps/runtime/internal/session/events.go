@@ -1,5 +1,5 @@
 // [INPUT]: 依赖引擎事件、store 工具投影和文本长度转换。
-// [OUTPUT]: 提供 ACP 更新映射、Outcome 和工具输出预览上限。
+// [OUTPUT]: 提供 ACP 更新映射、Outcome 和工具输出预览上限；代码模式的内层调用保留父调用 id 供界面缩进。
 // [POS]: session 的事件翻译层；通知使用工具预览，存储与发送由调用方负责。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
@@ -99,6 +99,10 @@ func toolLocations(name string, input json.RawMessage) []map[string]any {
 
 func toolCallUpdate(t *store.ToolCall, withOutput bool) Update {
 	base := Update{"toolCallId": t.ID, "title": t.Title, "name": t.Name, "kind": t.Kind, "status": t.Status, "locations": toolLocations(t.Name, t.Input)}
+	// 代码模式的内层调用带父调用 id，客户端据此缩进到发起它的 ExecuteCode 下。
+	if t.ParentToolCallID != "" {
+		base["_meta"] = map[string]any{"parentToolCallId": t.ParentToolCallID}
+	}
 	if len(t.Input) > 0 {
 		base["rawInput"] = rawInput(t)
 	}
@@ -221,7 +225,7 @@ func translateEngineEvent(ev *engine.Event, session *eventSession, pendingTool f
 			id = ev.ToolCallID
 		}
 		name := stringOf(data["name"])
-		t := &store.ToolCall{ID: id, Name: name, Title: store.ToolTitle(name, data["input"]), Kind: store.ToolKind(name), Status: "in_progress", StartedAt: nowMillis()}
+		t := &store.ToolCall{ID: id, Name: name, ParentToolCallID: stringOf(data["parent_tool_call_id"]), Title: store.ToolTitle(name, data["input"]), Kind: store.ToolKind(name), Status: "in_progress", StartedAt: nowMillis()}
 		if input, ok := data["input"]; ok {
 			t.Input, _ = json.Marshal(input)
 		}
@@ -239,7 +243,7 @@ func translateEngineEvent(ev *engine.Event, session *eventSession, pendingTool f
 			if title == "" {
 				title = id
 			}
-			t = &store.ToolCall{ID: id, Name: name, Title: title, Kind: "other", Status: "in_progress", StartedAt: nowMillis()}
+			t = &store.ToolCall{ID: id, Name: name, ParentToolCallID: stringOf(data["parent_tool_call_id"]), Title: title, Kind: "other", Status: "in_progress", StartedAt: nowMillis()}
 		}
 		var output string
 		if ev.Type == "tool_result" {

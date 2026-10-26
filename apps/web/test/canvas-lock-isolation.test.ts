@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实画布状态、React DOM 和可控媒体任务。
- * [OUTPUT]: 验证不同容器与会话的任务锁互不影响。
+ * [OUTPUT]: 验证不同容器与会话的任务锁互不影响；生成中的图片不把标注画在点阵上面。
  * [POS]: 画布并发操作回归；媒体输入直接提供 Blob，隔离网络流的调度。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -158,6 +158,25 @@ test('first-frame generation stays inside its existing placeholder without rende
   assert.equal(f.container.querySelectorAll('[data-canvas-node]').length, 2)
   assert.equal(f.container.querySelectorAll('[data-canvas-node].is-image').length, 1)
   assert.doesNotMatch(f.container.querySelector(`[data-canvas-node="${first.id}"]`)!.textContent!, /图片生成中/)
+})
+
+test('generating image keeps saved markups off the dither surface', async t => {
+  const f = await fixture(t)
+  const marked = {
+    ...nodes.find(node => node.id === 'image')!,
+    markups: [{ id: 'stroke', kind: 'brush' as const, color: '#E23D3D', size: 0.02, opacity: 1, points: [{ x: 0.2, y: 0.2 }, { x: 0.45, y: 0.3 }] }],
+  }
+  await React.act(async () => f.useDesignCanvas.setState({
+    documents: { s: { ...f.useDesignCanvas.getState().documents.s, nodes: [marked] } },
+    activity: { s: { sessionId: 's', revision: 1, tasks: [{ nodeId: marked.id, kind: 'generating' }] } },
+  }))
+  const generating = f.container.querySelector(`[data-canvas-node="${marked.id}"]`)!
+  assert.ok(generating.querySelector('[data-slot="image-generation"]'), '生成中使用点阵表面')
+  assert.equal(generating.querySelector('[aria-label="图片标注"]'), null, '标注不能画在点阵上面')
+  await React.act(async () => f.useDesignCanvas.setState({
+    activity: { s: { sessionId: 's', revision: 2, tasks: [] } },
+  }))
+  assert.ok(f.container.querySelector(`[data-canvas-node="${marked.id}"] [aria-label="图片标注"]`), '生成结束后标注回到原容器')
 })
 
 test('all lock sources stay isolated by container and session for every node type', async t => {

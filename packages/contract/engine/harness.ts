@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实引擎二进制、runtime 启动器和本地 HTTP 替身。
- * [OUTPUT]: 提供实引擎场景、模型剧本及停机后的凭据落盘断言。
+ * [OUTPUT]: 提供实引擎场景、默认代码模式的模型剧本与工具目录探针，以及停机后的凭据落盘断言。
  * [POS]: 引擎契约测试的组合入口；设备标识由测试显式提供。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -208,6 +208,35 @@ export async function resourceItems(page: Wire, sessionId: string): Promise<Reso
 
 /** 工具表里的名字 */
 export const toolNames = (request: ModelRequest): string[] => (request.tools ?? []).map((tool) => tool.function.name)
+
+/** 显式构造模型的代码调用，不修改或伪造引擎发来的请求和结果。 */
+export function codeCall(call: ToolCall): ToolCall {
+  return { name: 'ExecuteCode', arguments: { code: `text((await tools[${JSON.stringify(call.name)}](${JSON.stringify(call.arguments)})).content)` }, ...(call.id ? { id: call.id } : {}) }
+}
+
+export function codeSearch(query: string, limit = 8): ToolCall {
+  return { name: 'ExecuteCode', arguments: { code: `text(search(${JSON.stringify(query)}, ${limit}))` } }
+}
+
+/** 最新工具目录在模型消息中，不再作为顶层工具声明。 */
+export function codeCatalog(request: ModelRequest): string {
+  const texts = request.messages.filter(message => message.role === 'user').flatMap(message => {
+    if (typeof message.content === 'string') return [message.content]
+    if (!Array.isArray(message.content)) return []
+    return (message.content as { text?: string }[]).flatMap(block => block.text ? [block.text] : [])
+  })
+  return texts.reverse().find(text => text.startsWith('Code Mode catalog revision ')) ?? ''
+}
+
+export interface CodeResult {
+  output: string
+  error?: string
+  tool_calls: { id: string; name: string; status: string; error?: string }[]
+}
+
+export function lastCodeResult(request: ModelRequest): CodeResult {
+  return JSON.parse(lastToolResult(request)) as CodeResult
+}
 
 /** 本轮最后一条工具结果的文本 */
 export const lastToolResult = (request: ModelRequest): string => String(request.messages.filter((message) => message.role === 'tool').at(-1)?.content ?? '')

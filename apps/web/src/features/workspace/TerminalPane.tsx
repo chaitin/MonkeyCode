@@ -24,10 +24,23 @@ import { TerminalListDialog } from './TerminalListDialog'
 import '@xterm/xterm/css/xterm.css'
 
 // 选区颜色跟随主题：xterm 默认是 30% 的白色，叠在浅色背景上看不出选中了什么
-function terminalTheme(dark: boolean): ITheme {
+function terminalTheme(dark: boolean, wallpaper: boolean): ITheme {
+  const background = wallpaper ? 'transparent' : dark ? '#151515' : '#fcfcfc'
   return dark
-    ? { background: '#151515', foreground: '#ddd', cursor: '#ddd', selectionBackground: 'rgba(221, 221, 221, 0.28)', selectionInactiveBackground: 'rgba(221, 221, 221, 0.16)' }
-    : { background: '#fcfcfc', foreground: '#252525', cursor: '#252525', selectionBackground: 'rgba(37, 37, 37, 0.18)', selectionInactiveBackground: 'rgba(37, 37, 37, 0.1)' }
+    ? { background, foreground: '#ddd', cursor: '#ddd', selectionBackground: 'rgba(221, 221, 221, 0.28)', selectionInactiveBackground: 'rgba(221, 221, 221, 0.16)' }
+    : { background, foreground: '#252525', cursor: '#252525', selectionBackground: 'rgba(37, 37, 37, 0.18)', selectionInactiveBackground: 'rgba(37, 37, 37, 0.1)' }
+}
+
+function useWallpaper() {
+  return useSyncExternalStore(
+    onChange => {
+      const observer = new MutationObserver(onChange)
+      observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-custom-background'] })
+      return () => observer.disconnect()
+    },
+    () => document.documentElement.hasAttribute('data-custom-background'),
+    () => false,
+  )
 }
 
 /** 快捷键和右键菜单共用。粘贴经 term.paste 走 xterm 自己的换行归一和括号粘贴处理。 */
@@ -55,7 +68,8 @@ export function TerminalPane({ scope, active }: { scope: WorkspaceScope; active:
   const container = useRef<HTMLDivElement>(null)
   const display = useRef<WorkspaceTerminalDisplay | null>(null)
   const dark = useIsDark()
-  const theme = useRef(dark); theme.current = dark
+  const wallpaper = useWallpaper()
+  const theme = useRef({ dark, wallpaper }); theme.current = { dark, wallpaper }
   const [visible, setVisible] = useState(document.visibilityState !== 'hidden')
   const [hasSelection, setHasSelection] = useState(false)
   const [listOpen, setListOpen] = useState(false)
@@ -69,7 +83,7 @@ export function TerminalPane({ scope, active }: { scope: WorkspaceScope; active:
     document.addEventListener('visibilitychange', changed)
     return () => document.removeEventListener('visibilitychange', changed)
   }, [])
-  useEffect(() => { display.current?.theme(terminalTheme(dark)) }, [dark])
+  useEffect(() => { display.current?.theme(terminalTheme(dark, wallpaper)) }, [dark, wallpaper])
   useEffect(() => {
     if (!active || !visible || !support || !container.current) return
     let disposed = false
@@ -87,14 +101,14 @@ export function TerminalPane({ scope, active }: { scope: WorkspaceScope; active:
     }
     const mount = async () => {
       const cached = entry.display as WorkspaceTerminalDisplay | null
-      const current = cached ?? await createTerminalDisplay({ theme: terminalTheme(theme.current), input: data => entry.input(data), link: openLink })
+      const current = cached ?? await createTerminalDisplay({ theme: terminalTheme(theme.current.dark, theme.current.wallpaper), input: data => entry.input(data), link: openLink })
       if (disposed || !container.current) { if (!cached) current.dispose(); return }
       display.current = current
       focused.current = false
       setShellTitle(current.title)
       releaseTitle = current.subscribeTitle(() => setShellTitle(current.title))
       current.link(openLink)
-      current.theme(terminalTheme(theme.current)); current.mount(container.current)
+      current.theme(terminalTheme(theme.current.dark, theme.current.wallpaper)); current.mount(container.current)
       current.terminal.attachCustomKeyEventHandler(event => {
         const action = terminalShortcut(event, host.platform, current.terminal.hasSelection())
         if (!action) return true

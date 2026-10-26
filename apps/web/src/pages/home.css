@@ -201,6 +201,27 @@
   .new-session-resource + .new-session-entry { margin-top: 0; }
   .new-session-entry .conversation-composer .composer-input { --composer-input-padding: 14px; font-size: 14px; }
 }
+/* 模板轮播和输入框是一组。贴顶会显得头重，居中后上下都留白，卡片再按剩余高度缩小。 */
+.new-session-page:has(.design-examples) .new-session-main {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  flex: 1;
+  height: 100%;
+  min-height: 0;
+  box-sizing: border-box;
+  padding-block: 40px 32px;
+}
+.new-session-page:has(.design-examples) .new-session-intro h1 {
+  margin-bottom: 16px;
+}
+.new-session-page:has(.design-examples) .new-session-resource,
+.new-session-page:has(.design-examples) .new-session-entry {
+  margin-top: 28px;
+}
+.new-session-page:has(.design-examples) .design-examples {
+  margin-top: 20px;
+}
 @media (prefers-reduced-motion: reduce) {
   .new-session-suggestions > button { transition: none; }
   .dark .new-session-entry .conversation-composer .composer-frame::before { left: 40%; animation: none; }

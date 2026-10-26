@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { liveRuntime, newSession, requireEngine, type ModelMessage } from './harness.ts'
+import { codeCall, liveRuntime, newSession, requireEngine, toolNames, type ModelMessage } from './harness.ts'
 
 // 附件到真引擎：选中的文件复制进工作区后以路径交给引擎（正文不展开），引擎的 Read 工具能读到它；
 // 图片走引擎自己的图片管线，模型收到的是 data URL；历史里附件卡片的名字是原名。
@@ -15,7 +15,8 @@ test('picked files reach the real engine as paths and images go through its nati
     supportsVision: true,
     turn: (body) => {
       const ref = JSON.stringify(body.messages).match(/\[文件\] (\.monkeyai\/uploads\/[^\\\s"]+)/)?.[1]
-      if (ref && !body.messages.some((message) => message.role === 'tool')) return [{ name: 'Read', arguments: { file_path: ref } }]
+      assert.deepEqual(toolNames(body), ['ExecuteCode'], 'new sessions follow the engine default tool mode')
+      if (ref && !body.messages.some((message) => message.role === 'tool')) return [codeCall({ name: 'Read', arguments: { file_path: ref } })]
       return 'Attachment received.'
     },
   })

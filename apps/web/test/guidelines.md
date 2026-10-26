@@ -7,6 +7,9 @@
 - `typography-preview.tsx`：字体验收场景；组合真实 Markdown、资源详情与白板，覆盖嵌套强调、表头和自定义作品字体。
 - `typography.browser.mjs`：四主题及宽窄窗口的浏览器回归；验证全局字重变量联动、表头和嵌套强调不降级、白板空白提示的字体隔离，保留代码、作品保存的字体与字重及原有加粗档位。
 
+- `template-carousel-preview.html` / `template-carousel-preview.tsx` / `template-carousel.browser.mjs`：真实模板列表的柱面投影、鼠标惯性/真实触摸滑动与轻触、子节点隐式捕获转交不中断拖动、滚轮不带动页面、循环/Tab 焦点导航、圆角矩形比例、凸面拱起与居中名称、点击详情并使用、标题旁更多链接打开 OhMyInspire 模板目录、少量模板不补更多卡片、圆角矩形加载占位；覆盖桌面深浅色、390px 窄窗与减少动态效果，素材为本地 SVG 替身，截图写临时目录。
+
+- `range-slider-inline.browser.mjs`：真实标注工具条与画布橡皮擦验证四主题、窄窗、24px 滑块和颜色触发器/色块的共同垂直中线、精细步进、拖动实时值、松手单次提交、文字避让、键盘/失焦、禁用、减少动态效果和快捷键隔离。
 - `color-field.test.ts` 与 `helpers/color-field.ts`：真实共享调色盘的精确 alpha 往返、HEX 草稿、RGB/HSL 切换、连续拖动单次提交、禁用和关闭取色隔离；助手通过实际浮层操作业务入口，不再依赖系统颜色输入。
 - `color-picker-preview.html` / `color-picker-preview.tsx` / `color-picker.browser.mjs`：完整动效下的四主题调色盘、画布设置、标注、字幕及水印，验证边缘避让、取色放大镜、格式/透明度、实时预览与显式保存；复用实际媒体工程验证单次撤销/重做和透明度保留。紧凑工具栏不把色点抽进色域。
 - `color-field-hosts.browser.mjs`：设置主题色、媒体文字/描边/背景/阴影和 280px 色键都按同一标准检查色域宽度、色号、八个常用色、窗口边界和透明度滑杆。HTML 文字色、背景色、边框色由 html-element-editor.browser.mjs 在原生顶层里检查。
@@ -15,13 +18,17 @@
 - `large-video-preview.html` 与 `large-video-preview.tsx`：实际 GeneratedVideo 和生产样式的大视频验收页，连接本机 Go 文件入口。
 - `large-video.browser.mjs`：完整超过 200 MiB 的真实视频验证首帧/Range、跳转和拖动、离屏恢复、多视频、过期续签、尾部元数据、4K 派生样本、明确错误、弱网恢复及浏览器下载散列；模拟故障明确标注，证据写 `.cache/video-risk-tests/evidence/`。
 - `generated-image.test.ts`：对话图片结果的安全路径、比例和尺寸校验；覆盖横图、方图、竖图及长图的等比尺寸约束，加载后以原图尺寸纠正缺失或错误元数据，切换结果不沿用旧比例；生成中先占位，完成后在同一位置显示图片，设计任务不在对话里重复展示。
+- `image-generation-theme.test.ts`：生成点阵在根节点主题属性变化后按新底色重采点色，暗底白点切到亮底后改为暗点，不需要重新挂载。
 - `generated-video.test.ts`：对话视频结果的安全路径、成功状态与格式校验；超过旧引擎 500 字节上限的结果直接播放、超过运行时预览上限的历史补读全文后播放；自定义播放条的可见性读取、历史重开续签、有限错误重试、截断输出补读、迟到会话隔离及图标按钮原始视频下载。
 - `video-file-preview.test.ts`：本机文件视频的激活读取、来源会话、实际比例、离开暂停、有限续签/相同地址重试、迟到响应隔离、原始文件下载与远程鉴权边界。
 - `generated-video.browser.mjs`：本机 ffmpeg 生成样本经真实 HTTP 供播放和下载，按 SHA-256 核对原件，避免浏览器下载绕过 page.route 后拿到 SPA 网页；真实 Chromium 验证深浅主题与窄窗下的圆角矩形菜单、下载图标、倍速、原文件下载、键盘关闭与焦点恢复、全屏菜单位置，以及目录点击视频直接播放、返回后暂停；画中画调用使用替身验证，截图写临时目录。
 
+- `sidebar-search-wallpaper.browser.mjs`：真实搜索和侧栏的四主题、有/无壁纸回归；覆盖 1440px、960px 和 390px 窗口，断言搜索保持 fixed、靠上居中、完整可见，可输入筛选并用 Escape 关闭；壁纸下新建会话透明、新建与搜索入口悬停共用轻量底色，截图写临时目录。
+
 - `sidebar-background.browser.mjs`：真实设计工作台在四种主题、有/无壁纸下的标题栏与悬停侧栏隔离，像素断言前等待壁纸解码并完成绘制；标题栏非侧栏区域对比同位置窗口壁纸逐像素差异（仅允许每通道 1/255 的独立合成舍入），抽屉顶部在收起/悬停/固定/调宽/再次收起时严格逐像素对比自身背景补齐，各状态再逐像素对比整块抽屉与同位置窗口壁纸（个别通道至多 2/255 滤镜/缩放合成舍入，平均差小于 1/255），检查顶部空白实际命中标题栏拖动区域，用红蓝底层探针验证不透出下方界面，保留高度/层级/拖动区域，断言整窗壁纸伪层为 `none` 且标题栏本身仍为 `drag`，防止按钮与侧栏被原生拖动区吞掉点击，移除壁纸恢复原主题；替换画布红蓝探针后逐像素对比侧栏不变，确认壁纸仍可见且不越界、悬停壁纸浓度不变并保留边界、画布尺寸不动，固定展开预留宽度、实际指针调宽、收起恢复，以及历史位置忽略、居中显示、壁纸效果预览与清理、账号菜单不被侧栏裁切。另验证冰川蓝/磨砂灰创建页收起窄栏仅叠加 4% 白色，保留顶部拖动命中，悬停/固定展开、普通/设计会话及移除壁纸后不加白色；保存创建页前后对比截图。截图保存临时目录。
 
 - `theme-transition.test.ts`：圆形揭开从指针或按钮中心定位，回调里同步提交主题；减弱动效、缺少接口、接口抛错或已有揭开时立即切换并清掉标记。外观按钮点击后，根元素在截取新画面前已经换成目标主题。
+- `background-motion.test.ts`：验证 GIF、动态 WebP、MP4、WebM 与 QuickTime 的文件头判定，以及壁纸引用只接受本机 UUID、拒绝外链和 GIF data URL。
 - `theme-background.browser.mjs`：真实工作台与外观设置的无默认图片、本地上传/重新编码/尺寸限制、完整缩略图与大图查看、25%/3px 默认值、取景界面已移除、新旧图片与窗口变化始终居中等比铺满、重开恢复、异常图片与写入失败回退；中英文明确的删除按钮，验证删除清空偏好/缩略图/壳层壁纸参数，重开不恢复图片。覆盖四种主题与跟随系统、首页/普通/设计会话和窄窗；打开设置及关闭嵌套大图后，跨标题栏逐像素对比无色带（每通道至多一级合成舍入），视觉遮罩完整覆盖窗口而交互区域仍让开标题栏，不扩大原生拖动范围。验证配色令牌不变、圆角内画布及工具栏逐像素一致（排除圆角外壳层和 2px 抗锯齿边缘）、处理不访问外部网络，截图保存临时目录，滑杆异常同时保存页面和弹窗诊断。复用 `session-controls-preview.html?background` 启用真实主题层。
 
 - `canvas-wheel.test.ts`：验证画布滚轮的目标归属与嵌入内容隔离。
@@ -172,7 +179,7 @@
 - `browser-inspiration.browser.mjs`：真实 Chromium 加载 BrowserPane 与生产样式，在国内/国际全部轮换窗口及明暗主题下逐个解码 79 个本地图标，校验透明度、标志内容、实际 16px 衬底上的像素对比，不以文件存在或文字回退代替 Logo 验收；截图保存在临时目录，不访问外部网站。
 - `browser-preview.test.ts`：验证预览资格由画布产物决定，排除隐藏、草稿和空图片。
 - `browser-state.test.ts`：回归场景包括：delayed status from the previous runtime cannot restore its browser connection。
-- `canvas-lock-isolation.test.ts`：覆盖七种节点类型及空容器、GIF、图片序列、PPT、音视频工程变体；全部锁来源按节点/会话隔离及 HTML 草稿隔离，210 组忙碌目标与空闲节点的真实指针拖动及撤销；验证媒体/HTML 工具栏只根据自身实际锁禁用，音频分离、GIF 分帧、视频截帧可跨容器并行且失败/完成只释放自身状态，旧截帧不关闭新弹窗，同名节点跨会话独立。
+- `canvas-lock-isolation.test.ts`：覆盖七种节点类型及空容器、GIF、图片序列、PPT、音视频工程变体；全部锁来源按节点/会话隔离及 HTML 草稿隔离，210 组忙碌目标与空闲节点的真实指针拖动及撤销；验证媒体/HTML 工具栏只根据自身实际锁禁用，音频分离、GIF 分帧、视频截帧可跨容器并行且失败/完成只释放自身状态，旧截帧不关闭新弹窗，同名节点跨会话独立。已标注图片进入生成后，点阵表面盖住容器，标注层不叠在点阵上；生成结束后标注层回到原容器。
 - `canvas-appearance.test.ts`：回归场景包括：canvas appearance persists per session and ignores invalid values。
 - `canvas-selection.test.ts`：所有容器类型共享选中/编辑描边，类型阴影和样式导入顺序不覆盖选框；水印、分组/工程/序列拖入及拒绝、空容器虚线、框选、裁剪/切片、字幕、钢笔和擦除光标避免随画布缩放变粗。
 - `canvas-selection.browser.mjs`：独立运行 `node apps/web/test/canvas-selection.browser.mjs`，使用 Playwright Chromium 或系统 Chrome，验证 10%–800%、DPR 1/2、正反样式顺序下的真实 CSS；截图逐像素检查全部容器的 1px 选框与钢笔 2px 路径，真实进入全屏验证字幕线宽重置，不依赖仅检查 CSS 字符串。
@@ -183,7 +190,7 @@
 - `composer-layout.test.ts`：验证输入行数、附件样式隔离和展开布局；普通、画布及视频外观的新建任务在收起和展开时均保留项目入口，已有设计会话仍隐藏底栏；Escape 按菜单、展开态、编辑、停止顺序退出，长按不连续触发；等待问答时发送受限但停止按钮和 Esc 仍可用，连接不可用仍禁止取消。
 - `connector-context.test.ts`：验证连接器默认关闭、显式选择和专家必需依赖；凭证只决定工具目录，失效绑定不回退；连接按连接器 ID 的服务键归并，快照按引擎服务名对齐，超长工具名标出原因。
 - `connector-enablement.test.ts`：验证设置与 composer 的凭证引导和目录同步；未明确开启的连接器保持关闭，配置凭证不写全局开关；用真实仓库检查取消、重试和默认选择隔离，切换账号或页面时取消。
-- `conversation-outline.test.ts`：回归场景包括：outline entries put the whole-session list first, append unknown local user messages and keep their identity。
+- `conversation-outline.test.ts` / `conversation-outline-preview.html` / `conversation-outline-preview.tsx` / `conversation-outline.browser.mjs`：真实对话刻度轨与消息流的悬停邻近缩放、完整大纲列表、键盘与触屏、跨历史换页跳转和回看时追加输出；覆盖深浅色、窄窗和矮窗，夹具只替换历史数据，截图写临时目录。
 - `create-project-dialog.test.ts`：回归场景包括：a project folder can be typed without a native picker and only the suggested name follows the path。
 - `crop-geometry.test.ts`：回归场景包括：crop presets preserve their visual ratio on portrait images。
 - `prepare-skill-command.test.ts`：验证 `/` 选中未启用、未下载技能时的启用目标、按需下载、命令名读取与失败提示。
@@ -237,7 +244,7 @@
 - `errors.test.ts`：抠图隔离与质量失败翻译为可操作提示、隐藏内部 reason；回归场景包括：ACP and Electron error envelopes retain their actual reason without stacks；引擎没在预算内回复时界面说"运行时长时间没有响应"，不显示引擎原文。
 - `execution-trace.browser.mjs`：真实会话页验证 208px 活动视口、流式跟随与上翻暂停、正文开始后收起、完成后键盘展开与工具详情；没有事件只显示等待状态；覆盖中英文、明暗主题、窄屏、减少动效和停止入口，截图仅写临时目录。
 - `reply-activity.test.ts`：验证活动行仅在最新运行区间可见，普通提交让位、补充消息保留；覆盖阶段选择、工具忙闲与输出字数。
-- `execution-trace.test.ts`：验证工作区路径隔离、工具状态与摘要；思考和混合活动生成中保持展开，真实文本交给限高视口，正文开始或停止后收起；纯思考只用一层标题，历史记录可手动展开，媒体播放器保留在折叠区域之外。
+- `execution-trace.test.ts`：验证工作区路径隔离、工具状态与摘要；思考和混合活动生成中保持展开，真实文本交给限高视口，正文开始或停止后收起；纯思考只用一层标题，历史记录可手动展开，媒体播放器保留在折叠区域之外。生成图片跟在对应生成步骤后、后续正文前，同一批横排，不沉到整段回复末尾；重复调用只出现一次，设计任务不重复贴已完成的图。横排翻页一次一张，首尾不再翻。
 - `duration.test.ts`：一轮用时文案的单位取舍与不足一秒的说法。
 - `message-footer.test.ts`：页脚的用时只给带起止时间的助手消息；补充消息前仅标分段结束，没有 endedAt 不标已结束；正文未到时活动行仍可用且不伪造用时。流式中的已用时按 runtime 起点加本机间隔每秒走字，新内容到达后不重复计时。
 - `expert-chip.test.ts`：验证输入框专家标识：通用助理不显示，选中专家显示名称与说明，新对话可改回通用助理，已有会话以资源状态为准且只读。
@@ -310,7 +317,7 @@
 - `storage-section.test.ts`：验证平台、能力与窗口目标共同筛选分区；回归场景包括：存储分区只在 Windows 上列出，展示位置、占用与上次迁移结果，Windows 上的凭据提示不提钥匙串，确认只回传计划 token，默认迁移并保留旧数据、勾选后才删除，选重新开始时不删且说明数据留在哪里，放不下现有数据时只能重新开始，直接使用已有数据时不提供删除，环境变量锁定与浏览器版无入口。远程窗口隐藏存储入口，深链接回到账户，直接渲染也不调用本机接口。
 - `style-card.test.ts`：回归场景包括：a style question from the engine always shows the card, even while the design state is still being fetched。
 - `terminal-clipboard.test.ts`：回归场景包括：macOS copies and pastes with Cmd and leaves everything else to xterm；macOS 的 ⌘K 清屏，其他平台的 Ctrl+K 留给 shell，清屏的菜单标签只在 macOS 有。
-- `terminal-pane.test.ts`：实际终端服务、传输和 xterm 验证显示缓存、标题、焦点、剪贴板与 ⌘K 清屏（吃掉按键、不落到全局快捷键）；恢复不启动 shell。
+- `terminal-pane.test.ts`：实际终端服务、传输和 xterm 验证显示缓存、标题、焦点、剪贴板与 ⌘K 清屏（吃掉按键、不落到全局快捷键）；恢复不启动 shell。隔离 DOM 提供 JSDOM 的真实 MutationObserver，结束后恢复全局对象。
 - `thinking-preferences.test.ts`：通过共享加载器验证偏好串行保存、配置版本保护与账号切换后的响应隔离。
 - `tool-details.test.ts`：回归命令与结果复制、文件/搜索/编辑专用视图、未知 MCP 完整原始参数及空值类型、结果优先且调用详情默认收起；后台命令审批直接显示完整命令与目录。
 - `tool-output.test.ts`：回归场景包括：a truncated tool output shows its full length and loads the complete text on demand without touching the call。

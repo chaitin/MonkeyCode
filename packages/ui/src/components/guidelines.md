@@ -15,17 +15,19 @@
 - `color-picker.tsx`：完整 beUI 动效调色盘；色域、色相/透明度、HEX/RGB/HSL、屏幕取色、预设跃迁及色块变形保留；Base UI 管理浮层定位和焦点，首次打开才解析顶层挂载容器，拖动预览与提交分开，精确保留 alpha 字节，关闭取消迟到取色。
 - `color-selector.tsx`：beUI 色块选择器原组件。选中环用 layoutId 共用，切换时按 arc strength -0.2 的小弧度弹簧跳过去；减少动效时不跳、按下不缩放。
 - `context-menu.tsx`：上下文菜单。
+- `cylinder-carousel.tsx`：基于 beUI 原柱面投影和弹簧惯性的模板轮播，支持矩形比例、响应式尺寸、拖动/滚轮/键盘与外部导航；点击和拖动分离，少量条目不在可见区域内循环跳变，减少动态效果时无惯性。
 - `dialog.tsx`：Base UI 模态内容、标题与关闭入口。
 - `dropdown-menu.tsx`：下拉菜单；自定义挂载容器默认使用视口固定定位，避免原生顶层浮层重复叠加坐标偏移，可显式传 positionMethod。
 - `empty.tsx`：空状态。
 - `field.tsx`：表单字段、说明与错误呈现。
-- `image-generation.tsx`：生图占位到成图的稳定表面。点阵、模糊和状态机来自 beUI image-generation；三个状态图标改用 hugeicons。调用方传入文案，默认英文状态只作兜底。
+- `image-generation.tsx`：生图占位到成图的稳定表面。点阵、模糊和状态机来自 beUI image-generation；三个状态图标改用 hugeicons。调用方传入文案，默认英文状态只作兜底。完成态不再留 blur(0) 滤镜，避免 Chromium 108 在 Win7 上把同一张图再合成一次。点色按底色亮度取样，根节点主题属性变化时重采，避免暗色白点留在亮底上直到刷新。
 - `input-group.tsx`：组合输入、前后附加内容与多行输入。
 - `input.tsx`：单行输入。
 - `item.tsx`：列表条目、分隔与内容组合。
 - `kbd.tsx`：按键标记。
 - `label.tsx`：表单标签。
 - `popover.tsx`：浮层内容。
+- `range-slider-inline.tsx`：完整 beUI 内嵌滑块；保留点状刻度、文字避让、跟手拖动和弹簧反馈，支持精细步进、键盘及手势结束单次提交；工具栏紧凑款使用 24px 高度、6px 圆角和常规字重，鼠标聚焦不绘制键盘焦点圈。
 - `radio-group.tsx`：单选组；`RadioGroupItem` 先渲染传入的内容再画选中圆点，圆点不再把子节点吞掉。
 - `scroll-area.tsx`：Base UI 滚动区域和滚动条。
 - `select.tsx`：选择列表；应用可通过 SelectContentDefaultsProvider 指定默认对齐方式，调用方显式参数优先；支持 portalContainer，让原生顶层 popover 内的菜单留在同一顶层子树，未指定时保持 body 挂载；自定义挂载容器默认使用 fixed 定位，避免顶层浮层重复叠加坐标偏移，可显式传 positionMethod。

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 ToolCallView 与工具的原始输入、输出。
- * [OUTPUT]: 提供真实工具身份、单行参数摘要、路径展示和结构化输出解析。
+ * [OUTPUT]: 提供真实工具身份、单行参数摘要、路径展示和结构化输出解析；代码模式程序不截断标题，结果按 output/error 拆分。
  * [POS]: 工具展示的纯转换层，不翻译或修改引擎原始数据。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -54,6 +54,7 @@ const ACTIONS: Record<string, string> = {
   CronDelete: 'scheduleDelete',
   ReportFindings: 'report',
   StructuredOutput: 'structured',
+  ExecuteCode: 'executeCode',
 }
 
 export function inputRecord(input: unknown): Record<string, unknown> {
@@ -106,6 +107,25 @@ export function capabilityTargets(input: Record<string, unknown>, labels?: Reado
   if (Array.isArray(input.ids)) return input.ids.filter((id): id is string => typeof id === 'string').map(id => capabilityName(id, labels))
   const name = inputText(input, 'id', 'skill')
   return name ? [capabilityName(name, labels)] : []
+}
+
+export interface CodeModeResult {
+  output: string
+  error?: string
+  tool_calls?: { id: string; name: string; status: string; error?: string }[]
+}
+
+/** 代码模式的工具结果是 JSON 文本；解析失败时交给调用方按原文展示。 */
+export function codeModeResult(output: string): CodeModeResult | null {
+  try {
+    const value = JSON.parse(output) as Partial<CodeModeResult> | null
+    if (!value || typeof value !== 'object' || typeof value.output !== 'string') return null
+    return {
+      output: value.output,
+      ...(typeof value.error === 'string' && value.error ? { error: value.error } : {}),
+      ...(Array.isArray(value.tool_calls) ? { tool_calls: value.tool_calls as CodeModeResult['tool_calls'] } : {}),
+    }
+  } catch { return null }
 }
 
 export interface CapabilityResult { id: string; name: string; description?: string; status?: string; type?: 'tool' | 'skill'; generation?: string; load_with?: 'ToolLoad' | 'SkillLoad' }
@@ -189,6 +209,10 @@ export function describeTool(call: Pick<ToolCallView, 'name' | 'kind' | 'title' 
       break
     case 'webSearch':
       summary = inputText(input, 'query') || (Array.isArray(input.queries) ? input.queries.filter((item): item is string => typeof item === 'string' && item.length > 0).join('；') : '')
+      break
+    // 程序本身放在详情里按代码展示，标题行不再截断整段 JavaScript。
+    case 'executeCode':
+      summary = ''
       break
     default:
       summary = inputText(input, 'description', 'summary', 'query', 'url', 'skill', 'name', 'operation', 'task_id', 'to', 'path', 'command')

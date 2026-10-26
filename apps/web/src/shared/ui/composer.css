@@ -46,6 +46,7 @@
 }
 .composer-menu.composer-options-menu {
   width: 188px;
+  overflow: hidden;
 }
 .capability-back {
   flex-shrink: 0;
@@ -61,8 +62,9 @@
   gap: 6px;
   width: 360px;
   max-height: min(460px, var(--available-height));
-  padding: 10px;
+  padding: 8px;
   overflow: hidden;
+  border-radius: 16px;
   font-family: var(--font-sans);
   color-scheme: light;
 }
@@ -74,9 +76,20 @@
   display: flex;
   align-items: center;
   flex-shrink: 0;
-  height: 36px;
-  padding-inline: 14px;
-  border-radius: 999px;
+  height: 28px;
+  padding-inline: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--background);
+}
+.capability-search [data-slot='input'] {
+  height: 100%;
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
 }
 .capability-panel {
   display: flex;
@@ -706,9 +719,9 @@
 .composer-menu {
   width: 256px;
   max-width: calc(100vw - 24px);
-  padding: 5px;
+  padding: 6px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 16px;
   box-shadow:
     0 8px 28px #00000010,
     0 2px 6px #00000006;
@@ -731,10 +744,31 @@
   min-height: 32px;
   padding: 6px 9px;
   gap: 7px;
-  border-radius: 6px;
+  border-radius: 10px;
   font-size: var(--text-sm);
   line-height: 1.4;
   font-weight: var(--weight-regular);
+}
+/* 选中靠勾，不要整行铺成贴边深色块。悬停和键盘高亮用实色，避免从透明做颜色过渡时停在透明。 */
+.composer-menu :is(
+  [data-slot='dropdown-menu-sub-trigger'],
+  [data-slot='dropdown-menu-checkbox-item'],
+  [data-slot='dropdown-menu-radio-item'],
+  [data-slot='dropdown-menu-item']
+) {
+  background: transparent;
+  box-shadow: none;
+  transition: none;
+}
+.composer-menu :is(
+  [data-slot='dropdown-menu-sub-trigger'],
+  [data-slot='dropdown-menu-checkbox-item'],
+  [data-slot='dropdown-menu-radio-item'],
+  [data-slot='dropdown-menu-item']
+):is(:hover, :focus, :focus-visible, [data-highlighted], [data-popup-open], [data-open]) {
+  background: var(--muted);
+  color: var(--foreground);
+  box-shadow: none;
 }
 .composer-menu [data-slot='dropdown-menu-radio-item'],
 .composer-menu [data-slot='dropdown-menu-checkbox-item'] {

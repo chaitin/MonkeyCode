@@ -43,7 +43,7 @@ export async function createTerminalDisplay(options: { theme: ITheme; input(data
     import('@xterm/xterm'), import('@xterm/addon-fit'), import('@xterm/addon-web-links'), import('@xterm/addon-unicode-graphemes'),
   ])
   const term = new Terminal({ cols: 80, rows: 24, fontFamily: 'Menlo, Consolas, monospace', fontSize: 12, lineHeight: 1.25,
-    scrollback: TERMINAL_SCROLLBACK, cursorBlink: true, disableStdin: true, allowProposedApi: true, macOptionClickForcesSelection: true, theme: options.theme,
+    scrollback: TERMINAL_SCROLLBACK, cursorBlink: true, disableStdin: true, allowProposedApi: true, allowTransparency: true, macOptionClickForcesSelection: true, theme: options.theme,
     windowOptions: { getWinSizeChars: true, getScreenSizeChars: true }, linkHandler: { activate: (_event, url) => openLink(url) } })
   term.loadAddon(new UnicodeGraphemesAddon())
   const fit: FitAddon = new FitAddon()

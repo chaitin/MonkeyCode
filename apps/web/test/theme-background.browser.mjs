@@ -55,8 +55,8 @@ try {
     await open()
     assert.equal(await page.locator('.theme-background-thumbnail').count(), 0, '没有上传时不内置图片')
     assert.equal(await page.locator('.theme-background').count(), 0)
-    await page.locator('input[type=file][accept="image/png,image/jpeg,image/webp"]').setInputFiles({ name: 'landscape.png', mimeType: 'image/png', buffer: image })
-    const intensity = page.getByRole('slider', { name: lang === 'en' ? 'Background intensity' : '背景浓度', exact: true })
+    await page.locator('input[type=file][accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm"]').setInputFiles({ name: 'landscape.png', mimeType: 'image/png', buffer: image })
+    const intensity = page.getByRole('slider', { name: lang === 'en' ? 'Interface transparency' : '界面透明度', exact: true })
     const blur = page.getByRole('slider', { name: lang === 'en' ? 'Background blur' : '背景模糊', exact: true })
     const framing = page.getByRole('group', { name: lang === 'en' ? 'Background framing' : '背景取景', exact: true })
     const center = page.getByRole('button', { name: lang === 'en' ? 'Recenter' : '恢复居中', exact: true })
@@ -76,7 +76,7 @@ try {
       })
       assert.deepEqual([layout.fit, layout.position], ['cover', '50% 50%'], '背景固定居中等比铺满')
       assert.deepEqual([layout.width, layout.height], layout.viewport, '背景覆盖整个窗口')
-      assert.equal(await page.locator('.app-titlebar').evaluate(node => getComputedStyle(node, '::before').backgroundPosition), '50% 50%', '标题栏与窗口背景都居中')
+      assert.equal(await page.locator('.app-titlebar').evaluate(node => getComputedStyle(node).backgroundColor), 'rgba(0, 0, 0, 0)', '停靠标题栏不另铺磨砂，透出同一张壁纸')
     }
     await assertCentered()
     const assertContinuousScrim = async phase => {
@@ -141,21 +141,21 @@ try {
       assert.equal(await page.locator('.theme-background > img').getAttribute('src'), saved.image)
       await page.getByRole('button', { name: '浅色', exact: true }).click()
       const fittedImage = await sharp({ create: { width: 1440, height: 1000, channels: 3, background: '#607d82' } }).png().toBuffer()
-      await page.locator('input[type=file][accept="image/png,image/jpeg,image/webp"]').setInputFiles({ name: 'fitted.png', mimeType: 'image/png', buffer: fittedImage })
+      await page.locator('input[type=file][accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm"]').setInputFiles({ name: 'fitted.png', mimeType: 'image/png', buffer: fittedImage })
       await page.waitForFunction(() => document.querySelector('.theme-background > img')?.naturalWidth === 1440)
       await page.setViewportSize({ width: 1600, height: 1000 })
       await assertCentered()
       await page.setViewportSize({ width, height: 1000 })
       await assertCentered()
       const replacement = await sharp({ create: { width: 800, height: 600, channels: 3, background: '#274d72' } }).jpeg().toBuffer()
-      await page.locator('input[type=file][accept="image/png,image/jpeg,image/webp"]').setInputFiles({ name: 'replacement.jpg', mimeType: 'image/jpeg', buffer: replacement })
+      await page.locator('input[type=file][accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm"]').setInputFiles({ name: 'replacement.jpg', mimeType: 'image/jpeg', buffer: replacement })
       await page.waitForFunction(async old => (await window.monkeyai.getPrefs()).customBackground?.image !== old, saved.image)
       assert.equal((await page.evaluate(() => window.monkeyai.getPrefs())).customBackground.opacity, 25)
     }
     // 拖动中只预览，松手后才落盘。
     await intensity.scrollIntoViewIfNeeded()
     const box = await intensity.boundingBox()
-    const point = value => ({ x: box.x + 8 + (box.width - 16) * value / 40, y: box.y + box.height / 2 })
+    const point = value => ({ x: box.x + 8 + (box.width - 16) * value / 100, y: box.y + box.height / 2 })
     const start = point(25), end = point(30)
     try {
       await page.mouse.move(start.x, start.y)
@@ -189,21 +189,10 @@ try {
     await page.mouse.move(width - 2, 2)
     assert.deepEqual(await page.evaluate(() => ['--background', '--foreground', '--primary'].map(key => getComputedStyle(document.documentElement).getPropertyValue(key))), tokens, '背景不修改主题配色')
     if (canvas) {
-      const after = await canvas.screenshot({ path: join(output, `${name}-canvas-after.png`), animations: 'disabled' })
-      const beforeRaw = await sharp(canvasBefore).ensureAlpha().raw().toBuffer({ resolveWithObject: true })
-      const afterRaw = await sharp(after).ensureAlpha().raw().toBuffer()
-      const bounds = { left: beforeRaw.info.width, top: beforeRaw.info.height, right: 0, bottom: 0, count: 0 }
-      for (let i = 0; i < afterRaw.length; i += 4) {
-        if (afterRaw.subarray(i, i + 4).equals(beforeRaw.data.subarray(i, i + 4))) continue
-        const x = i / 4 % beforeRaw.info.width, y = Math.floor(i / 4 / beforeRaw.info.width)
-        // 截图矩形包含圆角外的壳层；仅排除圆角外部及 2px 抗锯齿边缘，仍逐像素比较画布内部和工具栏。
-        const w = beforeRaw.info.width, h = beforeRaw.info.height, radius = 24
-        const cx = Math.max(radius, Math.min(x, w - radius - 1)), cy = Math.max(radius, Math.min(y, h - radius - 1))
-        if (x < 2 || y < 2 || x >= w - 2 || y >= h - 2 || (x - cx) ** 2 + (y - cy) ** 2 > (radius - 2) ** 2) continue
-        bounds.left = Math.min(bounds.left, x); bounds.right = Math.max(bounds.right, x)
-        bounds.top = Math.min(bounds.top, y); bounds.bottom = Math.max(bounds.bottom, y); bounds.count++
-      }
-      assert.equal(bounds.count, 0, `画布像素不受背景影响：${JSON.stringify(bounds)}`)
+      const wash = await page.locator('.design-canvas-viewport').evaluate(node => getComputedStyle(node).backgroundColor)
+      const dark = await page.evaluate(() => document.documentElement.classList.contains('dark'))
+      assert.equal(wash, dark ? 'rgba(0, 0, 0, 0.08)' : 'rgba(255, 255, 255, 0.16)', '画布默认工作面和对话框一样只罩一点点颜色')
+      await canvas.screenshot({ path: join(output, `${name}-canvas-after.png`), animations: 'disabled' })
     }
     assert.equal(await page.locator('.app-viewport').evaluate(node => getComputedStyle(node).backgroundColor), 'rgba(0, 0, 0, 0)')
     await page.screenshot({ path: join(output, `${name}-workspace.png`), animations: 'disabled' })
@@ -215,7 +204,7 @@ try {
     await page.keyboard.press('Meta+,')
     await page.getByRole('button', { name: lang === 'en' ? 'Appearance' : '外观', exact: true }).click()
     await intensity.waitFor()
-    const file = page.locator('input[type=file][accept="image/png,image/jpeg,image/webp"]')
+    const file = page.locator('input[type=file][accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm"]')
     for (const invalid of [
       { name: 'unsupported.svg', mimeType: 'image/svg+xml', buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>') },
       { name: 'broken.png', mimeType: 'image/png', buffer: Buffer.from('not a real image') },

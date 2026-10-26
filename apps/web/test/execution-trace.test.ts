@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实消息分组、工具摘要，以及隔离 Hook 状态的 AssistantMessage。
- * [OUTPUT]: 验证实时活动保持展开、完成后折叠、历史手动展开和纯思考内容投影。
+ * [OUTPUT]: 验证实时思考单行刷新、工具活动保持展开、完成后折叠与历史完整思考展开。
  * [POS]: 会话执行过程的组件回归，不连接运行时或执行工具。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,7 +10,10 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import * as blocks from '../src/features/sessions/message-blocks.ts'
 import * as presentation from '../src/entities/tool-call/presentation.ts'
+import * as generatedImage from '../src/features/sessions/generated-image.ts'
+import { imageRowStep } from '../src/features/sessions/image-row.ts'
 import * as generatedVideo from '../src/features/sessions/generated-video.ts'
+import * as thoughtPreview from '../src/features/sessions/thought-preview.ts'
 // 被测模块经共享错误码模块依赖 protocol 包，直接用真实实现
 import * as protocol from '@monkeyai/protocol'
 
@@ -20,7 +23,7 @@ const code = ts.transpileModule(readFileSync(new URL('../src/features/sessions/A
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
 }).outputText
 
-function fixture() {
+function fixture(extra: Record<string, unknown> = {}) {
   let cells: unknown[] = []
   let cursor = 0
   let effects: (() => void)[] = []
@@ -59,12 +62,15 @@ function fixture() {
     '@monkeyai/ui/components/spinner': { Spinner: 'Spinner' },
     '@/shared/markdown/Markdown': { Markdown: 'Markdown' },
     './message-blocks': blocks,
+    './thought-preview': thoughtPreview,
     './useMessageFiles': { useMessageFiles: () => undefined },
     './ActivityViewport': { ActivityViewport: 'ActivityViewport' },
     './generated-video': generatedVideo,
-    './generated-image': { isImageGeneration: () => false },
+    './generated-image': { isImageGeneration: () => false, isPendingImageGeneration: () => false },
     './GeneratedVideo': { GeneratedVideo: 'GeneratedVideo', GeneratingVideo: 'GeneratingVideo' },
     './GeneratedImage': { GeneratedImage: 'GeneratedImage' },
+    './GeneratedImageRow': { GeneratedImageRow: 'GeneratedImageRow' },
+    './generation-copy': { useGenerationCopy: () => (_key: string, fallback: string) => fallback },
     './CompactionNotice': { CompactionNotice: 'CompactionNotice' },
     './ErrorNotice': { ErrorNotice: 'ErrorNotice' },
     './SubagentStep': { SubagentStep: 'SubagentStep' },
@@ -74,6 +80,7 @@ function fixture() {
     '@/entities/tool-call/ToolDetails': { ToolDetails: 'ToolDetails' },
     '@/entities/tool-call/ToolName': { ToolName: 'ToolName' },
     './execution-trace.css': {},
+    ...extra,
   }
   const module = { exports: {} as any }
   new Function('require', 'exports', 'module', code)(
@@ -135,6 +142,52 @@ test('generated videos stay visible outside the collapsed execution trace and be
   assert.equal(elements(repeated).filter(node => node.type === 'GeneratedVideo').length, 1)
 })
 
+test('an image row pages one picture at a time and stops at either end', () => {
+  assert.equal(imageRowStep(0, [0, 280, 560], 1), 280)
+  assert.equal(imageRowStep(270, [0, 280, 560], 1), 560)
+  assert.equal(imageRowStep(560, [0, 280, 560], 1), undefined)
+  assert.equal(imageRowStep(560, [0, 280, 560], -1), 280)
+  assert.equal(imageRowStep(0, [0, 280], -1), undefined)
+  assert.equal(imageRowStep(0, [], 1), undefined)
+  assert.equal(imageRowStep(Number.NaN, [0], 1), undefined)
+})
+
+test('generated images stay with the generation step and do not sink below later reply text', () => {
+  const f = fixture({ './generated-image': generatedImage })
+  const first = { id: 'one', name: 'media_generate_image', title: '生成图片', status: 'completed', output: JSON.stringify({ source_path: '.monkeyai/media/generated/one.png', mime_type: 'image/png' }) }
+  const second = { id: 'two', name: 'media_edit_image', title: '改图', status: 'completed', output: JSON.stringify({ source_path: '.monkeyai/media/generated/two.png', mime_type: 'image/png' }) }
+  const tree = f.assistant({
+    sessionId: 'source',
+    parts: [
+      { type: 'text', text: '先说明' },
+      { type: 'tool_call', toolCallId: 'one' },
+      { type: 'text', text: '这张之后还有话' },
+      { type: 'tool_call', toolCallId: 'two' },
+      { type: 'tool_call', toolCallId: 'two' },
+      { type: 'text', text: '最后一句' },
+    ],
+    toolCalls: { one: first, two: second },
+    running: false,
+    streaming: false,
+  })
+  const order = elements(tree.props.children).flatMap(node => node.type === 'Markdown' ? [node.props.text] : node.type === 'GeneratedImage' ? [node.props.call.id] : node.type?.name === 'ExecutionTrace' ? ['trace'] : [])
+  assert.deepEqual(order, ['先说明', 'trace', 'one', '这张之后还有话', 'trace', 'two', '最后一句'])
+  const rows = elements(tree).filter(node => node.type === 'GeneratedImageRow')
+  assert.equal(rows.length, 2)
+  assert.deepEqual(rows.map(row => elements(row.props.children).filter(node => node.type === 'GeneratedImage').map(node => node.props.call.id)), [['one'], ['two']])
+  const sideBySide = f.assistant({ sessionId: 'source', parts: [{ type: 'tool_call', toolCallId: 'one' }, { type: 'tool_call', toolCallId: 'two' }], toolCalls: { one: first, two: second }, running: false, streaming: false })
+  const shared = elements(sideBySide).filter(node => node.type === 'GeneratedImageRow')
+  assert.equal(shared.length, 1)
+  assert.deepEqual(elements(shared[0].props.children).filter(node => node.type === 'GeneratedImage').map(node => node.props.call.id), ['one', 'two'])
+  assert.equal(elements(tree).find(node => node.type === 'GeneratedImage' && node.props.call.id === 'one').props.sessionId, 'source')
+  const design = f.assistant({ sessionId: 'source', inlineGeneratedImages: false, parts: [{ type: 'tool_call', toolCallId: 'one' }], toolCalls: { one: first }, running: false, streaming: false })
+  assert.equal(elements(design).some(node => node.type === 'GeneratedImage'), false)
+  const pending = { ...first, id: 'pending', status: 'in_progress', output: undefined }
+  const waiting = f.assistant({ sessionId: 'source', inlineGeneratedImages: false, parts: [{ type: 'text', text: '等待' }, { type: 'tool_call', toolCallId: 'pending' }, { type: 'text', text: '还没好' }], toolCalls: { pending }, running: true, streaming: true })
+  const waitingOrder = elements(waiting.props.children).flatMap(node => node.type === 'Markdown' ? [node.props.text] : node.type === 'GeneratedImage' ? ['image'] : [])
+  assert.deepEqual(waitingOrder, ['等待', 'image', '还没好'])
+})
+
 test('live activity stays open, streams thoughts, and collapses when assistant text follows or execution ends', () => {
   const f = fixture()
   const parts = [
@@ -163,17 +216,19 @@ test('live activity stays open, streams thoughts, and collapses when assistant t
   const thought = { type: thoughtElement.type, props: { ...thoughtElement.props, streaming: true } }
   const renderThought = f.renderer(thought)
   const liveThought = renderThought()
-  assert.equal(liveThought.props.open, true)
+  assert.equal(liveThought.props.open, false)
   assert.equal(elements(liveThought).some((node) => node.props?.className === 'running-node'), true)
-  assert.equal(elements(liveThought).find((node) => node.type === 'Markdown').props.text, 'Private work detail')
+  assert.equal(elements(liveThought).some((node) => node.type === 'Markdown'), false)
+  assert.equal(elements(liveThought).find(node => node.props?.className === 'execution-thought-preview').props.children.props.children, 'Private work detail')
   thought.props.text += ' streamed tail'
-  assert.equal(renderThought().props.open, true)
-  assert.equal(elements(renderThought()).find((node) => node.type === 'Markdown').props.text, 'Private work detail streamed tail')
+  assert.equal(renderThought().props.open, false)
+  assert.equal(elements(renderThought()).find(node => node.props?.className === 'execution-thought-preview').props.children.props.children, 'Private work detail streamed tail')
   assert.equal(elements(renderThought()).some(node => node.type === 'CollapsibleTrigger'), false, '实时思考不套可收起的第二层标题')
   thought.props.live = false
   assert.equal(renderThought().props.open, false, '历史混合记录中的思考可独立展开')
   liveThought.props.onOpenChange(true)
   assert.equal(renderThought().props.open, true)
+  assert.equal(elements(renderThought()).find(node => node.type === 'Markdown').props.text, 'Private work detail streamed tail')
   const tool = elements(expanded).find((node) => typeof node.type === 'function' && node.type.name === 'ToolStep')
   const renderTool = f.renderer(tool)
   const collapsedTool = renderTool()
@@ -316,33 +371,45 @@ test('the batch summary takes the sub-heading slot from the call count, leaving 
   assert.equal(after.detail.props.title, '检查了认证实现')
 })
 
-test('a block with only thinking collapses to one layer: the heading becomes the thought label and the text inlines', () => {
+test('pure thinking refreshes one preview line and preserves complete reasoning for history', () => {
   const f = fixture()
   const parts = [{ type: 'thought', text: '先看一眼工作区里有什么，再决定怎么搭工程。' }]
   const label = (tree: any) => elements(tree).find((node) => node.props?.className === 'execution-summary-label')
   const detail = (tree: any) => elements(tree).find((node) => node.props?.className === 'execution-summary-detail')
   const trigger = (tree: any) => elements(tree).find((node) => node.props?.className === 'execution-summary')
 
-  // 真实思考到达后始终展开，由限高视口跟随增长；不生成摘要或假步骤。
+  // 活动中只在标题行刷新末尾预览，不挂载全文或滚动视口。
   const streamingTree = f.assistant({ parts, toolCalls: {}, running: true, streaming: true })
   const streamingTrace = elements(streamingTree).find((node) => typeof node.type === 'function' && node.type.name === 'ExecutionTrace')
-  const renderStreaming = f.renderer({ type: streamingTrace.type, props: { ...streamingTrace.props } })
+  const liveTrace = { type: streamingTrace.type, props: { ...streamingTrace.props } }
+  const renderStreaming = f.renderer(liveTrace)
   const open = renderStreaming()
-  assert.equal(open.props.open, true)
+  assert.equal(open.props.open, false)
   assert.equal(open.props['aria-busy'], true)
   assert.equal(label(open).props.children.props.children, 'session.thought')
   assert.equal(trigger(open).props.role, 'status')
   assert.equal(elements(open).some((node) => typeof node.type === 'function' && node.type.name === 'ThoughtStep'), false, '纯思考不再套第二层折叠')
   assert.equal(elements(open).filter((node) => node.type === 'ol').length, 0)
   assert.equal(detail(open), undefined)
-  const markdown = elements(open).find((node) => node.type === 'Markdown')
-  assert.equal(markdown.props.text, parts[0].text)
-  assert.equal(markdown.props.className, 'execution-thought-text')
-  assert.equal(elements(open).find(node => node.type === 'ActivityViewport').props.active, true)
-  open.props.onOpenChange(false)
-  assert.equal(renderStreaming().props.open, true)
+  assert.equal(elements(open).some(node => node.type === 'Markdown' || node.type === 'ActivityViewport'), false)
+  const preview = (tree: any) => elements(tree).find(node => node.props?.className === 'execution-thought-preview')
+  assert.equal(preview(open).props.children.props.children, parts[0].text)
+  const fullText = parts[0].text + '\n\n**后续思考**：' + '检查顺序与边界。'.repeat(50) + '最新结论。'
+  liveTrace.props.block = blocks.groupAssistantParts([{ type: 'thought', text: fullText }], {})[0]
+  assert.equal(preview(renderStreaming()).props.children.props.children, thoughtPreview.thoughtTail(fullText))
+  open.props.onOpenChange(true)
+  assert.equal(renderStreaming().props.open, false, '运行中不展开思考全文')
+  liveTrace.props.running = false
+  liveTrace.props.current = false
+  const stopped = renderStreaming()
+  assert.equal(stopped.props.open, false)
+  assert.equal(preview(stopped), undefined)
+  stopped.props.onOpenChange(true)
+  const history = renderStreaming()
+  assert.equal(history.props.open, true)
+  assert.equal(elements(history).find(node => node.type === 'Markdown').props.text, fullText)
 
-  // 结束收起：标题回到「思考过程」，副标题位放正文预览（换行折成一行）
+  // 结束后收起，预览不再保留。
   const doneTree = f.assistant({ parts, toolCalls: {}, running: false, streaming: false })
   const doneTrace = elements(doneTree).find((node) => typeof node.type === 'function' && node.type.name === 'ExecutionTrace')
   const closed = f.renderer({ type: doneTrace.type, props: { ...doneTrace.props } })()

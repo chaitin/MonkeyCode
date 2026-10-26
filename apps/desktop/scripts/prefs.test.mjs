@@ -196,7 +196,11 @@ test('local backgrounds persist, broadcast and reset without changing native app
   f.set({ customBackground: background })
   assert.deepEqual(fixture(t, f.read()).get().customBackground, background)
   assert.deepEqual(f.broadcasts.at(-1), ['prefs:changed', { theme: 'dark', accent: 'teal', customBackground: background }])
-  for (const value of [{ ...background, opacity: 41 }, { ...background, blur: 21 }, { ...background, x: -1 }, { ...background, y: Infinity }, { ...background, image: 'https://example.invalid/a.jpg' }, { ...background, image: 'data:image/svg+xml;base64,YWJj' }, { ...background, image: 'data:image/png;base64,' + 'a'.repeat(1_400_000) }, { ...background, extra: true }, {}, [], 'image']) {
+  const motion = { ...background, image: 'wallpaper:image:4b1c2d3e-5f60-4123-8abc-def012345678' }
+  f.set({ customBackground: motion })
+  assert.equal(f.read().customBackground.image, motion.image)
+  f.set({ customBackground: background })
+  for (const value of [{ ...background, opacity: 101 }, { ...background, blur: 21 }, { ...background, x: -1 }, { ...background, y: Infinity }, { ...background, image: 'https://example.invalid/a.jpg' }, { ...background, image: 'data:image/svg+xml;base64,YWJj' }, { ...background, image: 'data:image/png;base64,' + 'a'.repeat(1_400_000) }, { ...background, image: 'wallpaper:video:nope' }, { ...background, image: 'wallpaper:svg:4b1c2d3e-5f60-4123-8abc-def012345678' }, { ...background, extra: true }, {}, [], 'image']) {
     assert.throws(() => f.set({ theme: 'light', customBackground: value }), /invalid_prefs/)
     assert.deepEqual(f.read().customBackground, background)
     assert.equal(f.read().theme, 'dark')

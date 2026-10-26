@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实会话页、生产样式、隔离会话数据与 Chromium。
- * [OUTPUT]: 验证活动流限高与跟随、上翻暂停、完成折叠、工具详情和减少动态效果，截图保存到临时目录。
+ * [OUTPUT]: 验证思考单行原位刷新、完整历史展开、完成折叠、工具详情和减少动态效果，截图保存到临时目录。
  * [POS]: 手动界面回归：node apps/web/test/execution-trace.browser.mjs；不连接账号或执行示例命令。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -68,7 +68,7 @@ try {
     await page.goto(`${server.resolvedUrls.local[0]}test/session-controls-preview.html?scene=session&lang=${lang}${dark ? '&dark' : ''}`)
     await page.locator('.conversation-composer').waitFor()
     await setPhase(page, 'thinking')
-    await page.locator('.execution-thought-text').waitFor()
+    await page.locator('.execution-thought-preview').waitFor()
     await page.evaluate(() => document.fonts.ready)
     await page.mouse.move(0, 0)
     assert.equal(await page.locator('.message-activity').count(), 1)
@@ -131,8 +131,11 @@ try {
     await page.locator('.execution-trace').waitFor({ state: 'hidden' })
     assert.equal(await page.locator('.message-activity').count(), 1, '没有真实事件时只显示等待状态')
     await setPhase(page, 'pure')
-    await page.locator('.execution-thought-text').waitFor()
-    assert.equal((await page.locator('.execution-summary-label').boundingBox()).x, (await page.locator('.execution-thought-text').boundingBox()).x)
+    await page.locator('.execution-thought-preview').waitFor()
+    assert.equal(await page.locator('.execution-thought-text, .execution-viewport').count(), 0)
+    const thinkingRow = page.locator('.execution-summary')
+    const initialRow = await thinkingRow.boundingBox()
+    const preview = page.locator('.execution-thought-preview')
     const appendThought = async text => page.evaluate(async text => {
       const { useSessions } = await import('/src/features/sessions/store.ts')
       useSessions.setState(state => {
@@ -142,31 +145,33 @@ try {
         }) } } }
       })
     }, text)
-    const viewport = page.locator('.execution-viewport[data-active]')
     await appendThought(Array.from({ length: 35 }, (_, index) => `\n\n第 ${index + 1} 步：检查真实活动的顺序与滚动位置。`).join(''))
-    await page.waitForFunction(() => {
-      const node = document.querySelector('.execution-viewport[data-active]')
-      return node && node.scrollTop > 0 && node.scrollHeight - node.scrollTop - node.clientHeight < 2
-    })
-    assert.ok((await viewport.boundingBox()).height <= 208)
-    assert.equal(await viewport.getAttribute('tabindex'), '0')
-    await appendThought('\n\n新增真实思考内容，视口继续跟随。')
-    await page.waitForFunction(() => {
-      const node = document.querySelector('.execution-viewport[data-active]')
-      return node.scrollHeight - node.scrollTop - node.clientHeight < 2
-    })
+    await page.waitForFunction(() => document.querySelector('.execution-thought-preview').textContent.includes('第 35 步'))
+    await appendThought('\n\n**最新思考**：只在原位更新这一行。')
+    await page.waitForFunction(() => document.querySelector('.execution-thought-preview').textContent.endsWith('只在原位更新这一行。'))
+    assert.equal(await preview.count(), 1)
+    assert.equal(await page.locator('.execution-thought-text, .execution-viewport').count(), 0)
+    assert.equal((await thinkingRow.boundingBox()).height, initialRow.height, '长思考不会撑高标题')
+    assert.equal((await thinkingRow.boundingBox()).y, initialRow.y, '新文字原位刷新')
+    assert.equal(await preview.evaluate(node => getComputedStyle(node).whiteSpace), 'nowrap')
+    assert.equal(await preview.evaluate(node => {
+      const bounds = node.getBoundingClientRect()
+      const text = node.firstElementChild.getBoundingClientRect()
+      return Math.abs(text.right - bounds.right) < 1
+    }), true, '窄栏也露出最新末尾，不把新文字省略掉')
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
     if (lang === 'en') assert.equal(await liveHeading.locator('.activity-shine').evaluate(node => getComputedStyle(node).animationName), 'none')
     await page.screenshot({ path: join(output, `${name}-stream.png`), animations: 'disabled' })
-    await viewport.hover()
-    await page.mouse.wheel(0, -10_000)
-    await page.waitForFunction(() => document.querySelector('.execution-viewport[data-active]').scrollTop < 2)
-    await appendThought('\n\n用户正在回看前文，此时不要抢走滚动位置。')
-    await page.waitForFunction(() => document.querySelector('.execution-thought-text').textContent.includes('不要抢走滚动位置'))
-    assert.ok(await viewport.evaluate(node => node.scrollTop < 2), '上翻后新内容不强行拉回底部')
     await page.locator('.composer-stop').click()
     await page.locator('.message-activity').waitFor({ state: 'hidden' })
     await page.locator('.execution-viewport').waitFor({ state: 'hidden' })
     assert.equal(await page.locator('button.execution-summary').getAttribute('aria-expanded'), 'false')
+    assert.equal(await preview.count(), 0)
+    await page.locator('button.execution-summary').click()
+    await page.locator('.execution-thought-text').waitFor()
+    assert.match(await page.locator('.execution-thought-text').innerText(), /先确认游戏状态与渲染边界/)
+    assert.match(await page.locator('.execution-thought-text').innerText(), /只在原位更新这一行/)
+    assert.equal((await page.locator('.execution-summary-label').boundingBox()).x, (await page.locator('.execution-thought-text').boundingBox()).x)
     await page.close()
   }
   assert.deepEqual(errors, [])

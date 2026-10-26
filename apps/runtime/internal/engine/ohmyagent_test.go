@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 rpc 的收发路径、显式同步的假管道与引擎适配器的调用边界。
- * [OUTPUT]: 验证预分配预算宽于 quickTimeout、超时后迟到的预分配被删除、手动停止任务不触发模型续跑、审批与提问撤回时清理请求索引，以及确认失效不冒充用户取消。
+ * [OUTPUT]: 验证新建与恢复不覆盖引擎工具模式、预分配预算宽于 quickTimeout、超时后迟到的预分配被删除、手动停止任务不触发模型续跑、审批与提问撤回时清理请求索引，以及确认失效不冒充用户取消。
  * [POS]: 引擎适配器回归；不依赖真实引擎进程。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -77,6 +77,38 @@ func fakeEngine(t *testing.T) (*OhMyAgent, *rpc, *bufio.Reader, chan string) {
 	}
 	engine := &OhMyAgent{rpc: connection, info: &Info{Capabilities: []string{"session/generate_id", "sessionDelete"}}, interactions: map[string]string{}, snapshots: map[string]*ResourceSnapshot{}, abandonedCreates: map[string]chan struct{}{}}
 	return engine, connection, bufio.NewReader(requests), diagnostics
+}
+
+func TestCreateSessionLeavesToolModeToEngine(t *testing.T) {
+	for _, resume := range []string{"", "existing"} {
+		t.Run("resume="+resume, func(t *testing.T) {
+			engine, connection, requests, _ := fakeEngine(t)
+			engine.info.Capabilities = append(engine.info.Capabilities, "sessionResources")
+			results := make(chan error, 1)
+			go func() {
+				_, err := engine.CreateSession(context.Background(), CreateSessionParams{Resume: resume})
+				results <- err
+			}()
+			request := readEngineRequest(t, requests)
+			var params map[string]any
+			if err := json.Unmarshal(request.Params, &params); err != nil {
+				t.Fatal(err)
+			}
+			if request.Method != "session/create" {
+				t.Fatalf("unexpected method: %s", request.Method)
+			}
+			if _, exists := params["tool_mode"]; exists {
+				t.Errorf("host must not override the engine default or restored tool mode: %s", request.Params)
+			}
+			if resume != "" && params["resume"] != resume {
+				t.Errorf("missing resume: %s", request.Params)
+			}
+			connection.handleLine([]byte(fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"result":{"session_id":"session"}}`, request.ID)))
+			if err := <-results; err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
 }
 
 func TestCancelledInteractionRemovesRequestIndex(t *testing.T) {

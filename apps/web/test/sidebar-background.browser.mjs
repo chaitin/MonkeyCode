@@ -54,7 +54,7 @@ try {
       const titlebar = page.locator('.app-titlebar')
       const chrome = () => titlebar.evaluate(node => {
         const css = getComputedStyle(node)
-        return { background: css.background, height: css.height, position: css.position, appRegion: css.getPropertyValue('-webkit-app-region'), zIndex: css.zIndex }
+        return { background: css.background, backgroundColor: css.backgroundColor, height: css.height, position: css.position, appRegion: css.getPropertyValue('-webkit-app-region'), zIndex: css.zIndex }
       })
       const checkSidebarCap = async phase => {
         if (!withWallpaper) return
@@ -99,41 +99,20 @@ try {
       const initialChrome = await chrome()
       if (!withWallpaper) plainTitlebars.set(theme, initialChrome)
       else {
-        const wallpaperRegion = await titlebar.evaluate(node => getComputedStyle(node, '::before').getPropertyValue('-webkit-app-region'))
-        assert.equal(wallpaperRegion, 'none', '整窗壁纸伪层不能继承标题栏拖动区域，也不能用 no-drag 扣掉正常标题栏')
         assert.equal(initialChrome.appRegion, 'drag', '标题栏本身仍可拖动窗口')
+        assert.equal(initialChrome.backgroundColor, 'rgba(0, 0, 0, 0)', '停靠标题栏不另铺静态磨砂')
         const barBounds = await titlebar.boundingBox()
-        const actualBar = await titlebar.screenshot({ path: join(output, `${name}-titlebar.png`), animations: 'disabled' })
-        await page.locator('.app-titlebar,.app-shell').evaluateAll(nodes => nodes.forEach(node => { node.style.visibility = 'hidden' }))
-        const expectedBar = await page.screenshot({ path: join(output, `${name}-titlebar-reference.png`), clip: barBounds, animations: 'disabled' })
-        await page.locator('.app-titlebar,.app-shell').evaluateAll(nodes => nodes.forEach(node => node.style.removeProperty('visibility')))
         const left = Math.ceil((await sidebar.boundingBox()).width)
-        const crop = { left, top: 0, width: Math.floor(barBounds.width) - left, height: Math.floor(barBounds.height) }
-        const actualPixels = await raw(await sharp(actualBar).extract(crop).toBuffer()), expectedPixels = await raw(await sharp(expectedBar).extract(crop).toBuffer())
+        const barClip = { x: barBounds.x + left, y: barBounds.y, width: Math.floor(barBounds.width) - left, height: Math.floor(barBounds.height) }
+        const actualBar = await page.screenshot({ path: join(output, `${name}-titlebar.png`), clip: barClip, animations: 'disabled' })
+        await page.locator('.app-titlebar,.app-shell').evaluateAll(nodes => nodes.forEach(node => { node.style.visibility = 'hidden' }))
+        const expectedBar = await page.screenshot({ path: join(output, `${name}-titlebar-reference.png`), clip: barClip, animations: 'disabled' })
+        await page.locator('.app-titlebar,.app-shell').evaluateAll(nodes => nodes.forEach(node => node.style.removeProperty('visibility')))
+        const actualPixels = await raw(actualBar), expectedPixels = await raw(expectedBar)
         const maxDifference = actualPixels.reduce((max, value, index) => Math.max(max, Math.abs(value - expectedPixels[index])), 0)
-        // img 与背景伪层独立合成时，每通道可能有 1/255 的取整差；不允许额外底色、噪点或取景偏移。
-        assert.ok(maxDifference <= 1, `标题栏与同位置壁纸的每通道差不超过 1，实际为 ${maxDifference}`)
+        assert.ok(maxDifference <= 1, `标题栏与缝隙透出的是同一张壁纸，每通道差不超过 1，实际为 ${maxDifference}`)
         for (const key of ['height', 'position', 'appRegion', 'zIndex']) assert.equal(initialChrome[key], plainTitlebars.get(theme)[key], '壁纸不改变标题栏高度、层级和窗口拖动区域')
         await checkSidebarCap('collapsed')
-        const isolatedBar = await titlebar.screenshot({ animations: 'disabled' })
-        await page.evaluate(() => {
-          const probe = document.createElement('div')
-          probe.dataset.titlebarProbe = ''
-          probe.style.cssText = 'position:fixed;inset:0 0 auto;height:var(--titlebar-height);z-index:29;pointer-events:none;background:rgb(240,20,50)'
-          document.getElementById('root').append(probe)
-        })
-        const redBar = await titlebar.screenshot({ animations: 'disabled' })
-        await page.locator('[data-titlebar-probe]').evaluate(node => { node.style.background = 'rgb(10,50,240)' })
-        const blueBar = await titlebar.screenshot({ animations: 'disabled' })
-        await page.locator('[data-titlebar-probe]').evaluate(node => node.remove())
-        const redPixels = await raw(redBar), actualBarPixels = await raw(isolatedBar)
-        if (!redPixels.equals(actualBarPixels)) {
-          await sharp(redBar).toFile(join(output, `${name}-titlebar-red.png`))
-          await sharp(blueBar).toFile(join(output, `${name}-titlebar-blue.png`))
-          console.error('标题栏隔离差异', { name, max: redPixels.reduce((max, value, index) => Math.max(max, Math.abs(value - actualBarPixels[index])), 0), overlays: await page.locator('[data-slot="dialog-overlay"]').count() })
-        }
-        assert.equal(redPixels.equals(actualBarPixels), true, '标题栏不能透出后方界面')
-        assert.equal((await raw(blueBar)).equals(actualBarPixels), true, '后方颜色变化不影响标题栏')
       }
       // 在真实画布内放高饱和探针，避免只测空画布却漏掉海报串色。
       await canvas.evaluate(node => {

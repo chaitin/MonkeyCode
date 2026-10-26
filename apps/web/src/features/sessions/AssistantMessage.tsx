@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 助手消息分片、工具调用投影、来源会话和文件打开回调。
- * [OUTPUT]: 带已验证文件引用的正文与实时活动流；思考和工具按顺序在限高视口展示，回答开始后收起，生成媒体独立保留。
- * [POS]: 会话消息展示；活动中保持展开，历史记录可手动展开，整轮阶段与耗时仍由回复末尾活动行提供。
+ * [OUTPUT]: 带已验证文件引用的正文与实时活动流；思考单行刷新、工具在限高视口展示，代码模式的内层调用缩进到发起它的程序下，结束后可展开完整思考。生成图片跟在对应生成步骤后并横排，一排放不下时滚轮翻看，不集中接到回复末尾。
+ * [POS]: 会话消息展示；活动中思考单行预览、工具保持展开，历史记录可手动展开，整轮阶段与耗时仍由回复末尾活动行提供。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { memo, useEffect, useMemo, useState } from 'react'
@@ -24,9 +24,12 @@ import { CompactionNotice } from './CompactionNotice'
 import { ErrorNotice } from './ErrorNotice'
 import { SubagentStep } from './SubagentStep'
 import { ActivityViewport } from './ActivityViewport'
+import { thoughtTail } from './thought-preview'
+import { useGenerationCopy } from './generation-copy'
 import { GeneratedVideo, GeneratingVideo } from './GeneratedVideo'
 import { isPendingVideoGeneration, isVideoGeneration } from './generated-video'
 import { GeneratedImage } from './GeneratedImage'
+import { GeneratedImageRow } from './GeneratedImageRow'
 import { isImageGeneration, isPendingImageGeneration } from './generated-image'
 import './execution-trace.css'
 
@@ -54,12 +57,12 @@ export const AssistantMessage = memo(function AssistantMessage({
   inlineGeneratedImages?: boolean
 }) {
   const fileReferences = useMessageFiles(sessionId, cwd, files, running, onOpenWorkspaceFile)
+  const copy = useGenerationCopy()
   const blocks = useMemo(() => groupAssistantParts(parts, toolCalls), [parts, toolCalls])
   const videos = useMemo(() => [...new Set(parts.flatMap(part => part.type === 'tool_call' ? [part.toolCallId] : []))]
     .map(id => toolCalls[id]).filter(isVideoGeneration), [parts, toolCalls])
   const mediaCalls = useMemo(() => [...new Set(parts.flatMap(part => part.type === 'tool_call' ? [part.toolCallId] : []))].map(id => toolCalls[id]), [parts, toolCalls])
   const pendingVideos = useMemo(() => mediaCalls.filter(call => isPendingVideoGeneration(call, running)), [mediaCalls, running])
-  const generatedImages = useMemo(() => mediaCalls.filter(call => inlineGeneratedImages ? isImageGeneration(call) : isPendingImageGeneration(call, running)), [inlineGeneratedImages, mediaCalls, running])
   // 回复里引用的工作区图片经本会话读取，相对路径按会话工作目录解析，工作区之外的读不到；远程图片点击后由宿主抓取
   const images = useMemo<MarkdownImages | undefined>(
     () =>
@@ -73,14 +76,12 @@ export const AssistantMessage = memo(function AssistantMessage({
   )
   return (
     <>
-      {blocks.map((block, index) =>
-        block.type === 'text' ? (
-          <Markdown key={block.index} variant="chat" text={block.text} streaming={streaming && block.index === parts.length - 1} images={images} files={fileReferences} />
-        ) : block.type === 'compaction' ? (
-          <CompactionNotice key={block.index} part={block.part} />
-        ) : block.type === 'error' ? (
-          <ErrorNotice key={block.index} part={block.part} />
-        ) : (
+      {blocks.map((block, index) => {
+        if (block.type === 'text') return <Markdown key={block.index} variant="chat" text={block.text} streaming={streaming && block.index === parts.length - 1} images={images} files={fileReferences} />
+        if (block.type === 'compaction') return <CompactionNotice key={block.index} part={block.part} />
+        if (block.type === 'error') return <ErrorNotice key={block.index} part={block.part} />
+        const pictures = sessionId ? imageCallsIn(block, toolCalls, inlineGeneratedImages, running) : []
+        return [
           <ExecutionTrace
             key={block.index}
             block={block}
@@ -90,15 +91,28 @@ export const AssistantMessage = memo(function AssistantMessage({
             lastPartIndex={parts.length - 1}
             cwd={cwd}
             sessionId={sessionId}
-          />
-        ),
-      )}
+          />,
+          pictures.length ? <GeneratedImageRow key={`${block.index}-images`} label={copy('row', 'imageGeneration.row')}>{pictures.map(call => <GeneratedImage key={call.id} sessionId={sessionId!} call={call} />)}</GeneratedImageRow> : null,
+        ]
+      })}
       {sessionId && pendingVideos.map(call => <GeneratingVideo key={call.id} call={call} />)}
       {sessionId && videos.map(call => <GeneratedVideo key={call.id} sessionId={sessionId} call={call} />)}
-      {sessionId && generatedImages.map(call => <GeneratedImage key={call.id} sessionId={sessionId} call={call} />)}
     </>
   )
 })
+
+/** 图片跟在包含这次生成的执行段后面，后续正文仍留在原位；同一调用只出现一次。 */
+function imageCallsIn(block: ProcessBlock, toolCalls: Record<string, ViewToolCall>, inlineGeneratedImages: boolean, running: boolean) {
+  const seen = new Set<string>()
+  return block.steps.flatMap(({ part }) => {
+    if (part.type !== 'tool_call' || seen.has(part.toolCallId)) return []
+    const call = toolCalls[part.toolCallId]
+    const visible = inlineGeneratedImages ? isImageGeneration(call) : isPendingImageGeneration(call, running)
+    if (!visible) return []
+    seen.add(part.toolCallId)
+    return [call]
+  })
+}
 
 function ExecutionTrace({
   block,
@@ -119,16 +133,17 @@ function ExecutionTrace({
 }) {
   const { t } = useTranslation()
   const executing = running && current
-  // 思考长出工具时保留同一个组件和视口，避免流式追加使滚动位置重置。
+  // 思考长出工具时保留同一个组件；后续工具追加复用视口，避免滚动位置重置。
   const pureThought = block.steps.every(({ part }) => part.type === 'thought')
   const [expanded, setExpanded] = useState(false)
-  const open = executing || expanded
+  const open = executing ? !pureThought : expanded
   useEffect(() => setExpanded(false), [executing])
   const calls = block.steps.flatMap(({ part }) => (part.type === 'tool_call' && toolCalls[part.toolCallId] ? [toolCalls[part.toolCallId]] : []))
   const thoughts = pureThought ? block.steps.map(({ part }) => (part.type === 'thought' ? part.text : '')).join('') : null
   const label = t(pureThought ? 'session.thought' : 'session.executionProcess')
   const heading = <>
     <span className="execution-summary-label"><span className={executing ? 'activity-shine' : undefined}>{label}</span></span>
+    {executing && thoughts !== null && <span className="execution-thought-preview"><span>{thoughtTail(thoughts)}</span></span>}
     {thoughts === null && (block.summary ? (
       <span className="execution-summary-detail" title={block.summary}>{block.summary}</span>
     ) : calls.length > 0 && <span className="execution-summary-count">{t('session.executionCalls', { count: calls.length })}</span>)}
@@ -146,8 +161,11 @@ function ExecutionTrace({
         {open && <ActivityViewport active={executing} label={label}>
           {thoughts !== null ? <Markdown variant="chat" text={thoughts} streaming={executing} className="execution-thought-text" /> : (
             <ol className="execution-steps">
-              {block.steps.map(({ part, index }) => (
-                <li key={index} className="execution-step">
+              {block.steps.map(({ part, index }) => {
+                const call = part.type === 'tool_call' ? toolCalls[part.toolCallId] : undefined
+                const nested = Boolean(call?.parentToolCallId && toolCalls[call.parentToolCallId])
+                return (
+                <li key={index} className="execution-step" data-nested={nested || undefined}>
                   {part.type === 'thought' ? (
                     <ThoughtStep text={part.text} live={executing} streaming={executing && index === lastPartIndex} />
                   ) : toolCalls[part.toolCallId]?.name === 'Agent' || continuedAgentId(toolCalls[part.toolCallId]) ? (
@@ -156,7 +174,8 @@ function ExecutionTrace({
                     <ToolStep call={toolCalls[part.toolCallId]} running={running} cwd={cwd} sessionId={sessionId} />
                   )}
                 </li>
-              ))}
+                )
+              })}
             </ol>
           )}
         </ActivityViewport>}
@@ -168,8 +187,11 @@ function ExecutionTrace({
 function ThoughtStep({ text, streaming, live }: { text: string; streaming: boolean; live: boolean }) {
   const { t } = useTranslation()
   const [expanded, setExpanded] = useState(false)
-  const open = live || expanded
-  const heading = <span className="execution-thought-label">{t('session.thought')}</span>
+  const open = !live && expanded
+  const heading = <>
+    <span className="execution-thought-label">{t('session.thought')}</span>
+    {live && <span className="execution-thought-preview"><span>{thoughtTail(text)}</span></span>}
+  </>
   return (
     <Collapsible open={open} onOpenChange={setExpanded} className="execution-thought" data-active={streaming || undefined}>
       <span className="execution-marker" aria-hidden="true">
