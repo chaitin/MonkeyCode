@@ -12,8 +12,12 @@
  *   node scripts/sign-ohos.mjs --mode debug          # 用 signature/debug/ 下的调试材料
  *   node scripts/sign-ohos.mjs --mode release        # 用 signature/release/ 下的发布材料
  *   node scripts/sign-ohos.mjs --hap path/to.hap     # 指定输入
- *   node scripts/sign-ohos.mjs --install             # 签完装到设备并重启应用（仅调试材料可装）
+ *   node scripts/sign-ohos.mjs --profile path.p7b    # 指定 Profile，绕开自动挑选
+ *   node scripts/sign-ohos.mjs --install             # 签完装到设备并重启应用（需带设备白名单的 Profile）
  *   node scripts/sign-ohos.mjs --unsigned            # 只改名输出未签名 HAP
+ *
+ * release 目录里同时放着上架 Profile 和 targeted Profile 时，自动优先用带设备白名单的那份：
+ * 只有它能装到设备上，上架那份只能走应用市场。
  *
  * 密码从环境变量读，不接受命令行参数（避免进 shell 历史与 ps）：
  *   OHOS_KEY_PWD / OHOS_STORE_PWD
@@ -35,23 +39,65 @@ const MATERIAL_DIRS = {
   release: 'signature/release',
 }
 
+const NO_DEVICE_INFO = { udids: [], distribution: undefined }
+
+/**
+ * 读 Profile 里的设备白名单。p7b 是 PKCS#7 签名信封，载荷是一段明文 JSON；
+ * 带 debug-info.device-ids 的才装得上指定设备（AGC 的 targeted Profile）。
+ * 解析失败按「不带白名单」处理：调用方只用来决定能不能 --install，不该因此签不了名。
+ */
+export function profileDevices(file) {
+  try {
+    const raw = readFileSync(file, 'latin1')
+    const start = raw.indexOf('{\"version-name\"')
+    if (start < 0) return NO_DEVICE_INFO
+    // 用 JSON 解析器自己找结尾：证书 PEM 里有大括号，手写配对会截断
+    const payload = JSON.parse(raw.slice(start, jsonEnd(raw, start) ?? raw.length))
+    const udids = payload?.['debug-info']?.['device-ids']
+    return {
+      udids: Array.isArray(udids) ? udids : [],
+      distribution: payload?.['app-distribution-type'],
+      bundleName: payload?.['bundle-info']?.['bundle-name'],
+    }
+  } catch {
+    return NO_DEVICE_INFO
+  }
+}
+
+/** 从 start 起截出第一段完整 JSON 对象的长度；解析失败交给调用方兜底 */
+function jsonEnd(raw, start) {
+  for (let end = raw.length; end > start; end -= 1) {
+    if (raw[end - 1] !== '}') continue
+    try {
+      JSON.parse(raw.slice(start, end))
+      return end
+    } catch { /* 继续往前缩 */ }
+  }
+  return undefined
+}
+
 /**
  * 在指定目录里找签名材料。证书与 Profile 由 AGC 下载，文件名各不相同，
  * 所以按扩展名挑；verify-* 是上次 verify-app 的回读副本，必须排除。
  * 密钥库优先用与目录同级的 <mode>.p12，找不到再退回 signature/ 下的共享那份。
+ *
+ * Profile 可能同时放了上架版和 targeted 版：优先挑带设备白名单的那份，
+ * 否则 release 模式签出来的包装不进设备，只能等上架。
  */
 export function discoverMaterial(mode, project = root) {
   const dir = join(project, MATERIAL_DIRS[mode])
   if (!existsSync(dir)) throw new Error(`找不到 ${relative(project, dir)}/：把 AGC 下载的证书与 Profile 放进去`)
-  const pick = (suffix) => {
+  const pick = (suffix, prefer = () => false) => {
     const found = readdirSync(dir)
       .filter(name => name.endsWith(suffix) && !name.startsWith('verify-'))
       .sort()
     if (found.length === 0) throw new Error(`${relative(project, dir)}/ 下没有 ${suffix} 文件`)
-    if (found.length > 1) {
-      throw new Error(`${relative(project, dir)}/ 下有多个 ${suffix}：${found.join(', ')}；用 --cert/--profile 指定`)
+    const preferred = found.filter(name => prefer(join(dir, name)))
+    const candidates = preferred.length > 0 ? preferred : found
+    if (candidates.length > 1) {
+      throw new Error(`${relative(project, dir)}/ 下有多个 ${suffix}：${candidates.join(', ')}；用 --profile 指定`)
     }
-    return join(dir, found[0])
+    return join(dir, candidates[0])
   }
   // 密钥库可能在模式目录里，也可能在 signature/ 根下（调试与发布共用一把私钥时）
   const keystoreCandidates = [
@@ -61,7 +107,10 @@ export function discoverMaterial(mode, project = root) {
   ]
   const keystore = keystoreCandidates.find(existsSync)
   if (!keystore) throw new Error(`找不到密钥库：${keystoreCandidates.map(p => relative(project, p)).join(' 或 ')}`)
-  return { cert: pick('.cer'), profile: pick('.p7b'), keystore }
+  const profile = mode === 'release'
+    ? pick('.p7b', file => profileDevices(file).udids.length > 0)
+    : pick('.p7b')
+  return { cert: pick('.cer'), profile, keystore }
 }
 
 /**
@@ -105,7 +154,12 @@ function connectedDevice() {
 
 export function signLocal(project, options) {
   const mode = options.mode
-  const material = options.unsigned ? undefined : discoverMaterial(mode, project)
+  const material = options.unsigned
+    ? undefined
+    : options.profile
+      ? { ...discoverMaterial(mode, project), profile: resolve(project, options.profile) }
+      : discoverMaterial(mode, project)
+  if (material?.profile && !existsSync(material.profile)) throw new Error(`找不到 Profile：${material.profile}`)
 
   const hap = options.hap ?? newestArtifact(join(project, 'harmony/electron/build/default/outputs/default'), '-unsigned.hap')
   if (!hap) throw new Error('找不到未签名 HAP：先跑一次 pnpm package:ohos（或 hvigorw assembleHap），或用 --hap 指定')
@@ -134,8 +188,11 @@ export function signLocal(project, options) {
     console.log(`  证书       ${relative(project, material.cert)}`)
     console.log(`  Profile    ${relative(project, material.profile)}`)
     console.log(`  密钥库     ${relative(project, material.keystore)}`)
-    if (mode === 'release' && !process.env.OHOS_PROFILE_IS_RELEASE) {
-      console.log('  提示：发布 Profile 才能在 AGC 上架；调试 Profile 只能装本机。用 --mode 切换。')
+    const devices = profileDevices(material.profile).udids
+    if (devices.length > 0) {
+      console.log(`  设备白名单 ${devices.join(', ')}`)
+    } else if (mode === 'release') {
+      console.log('  提示：这份 Profile 没有设备白名单，签出来的包装不进设备，只能走应用市场上架')
     }
   }
 
@@ -159,8 +216,14 @@ export function signLocal(project, options) {
   if (options.install) {
     const udid = connectedDevice()
     if (!udid) throw new Error('没有连接的设备：先 hdc list targets 确认，或去掉 --install')
-    if (mode !== 'debug') {
-      console.log('\n注意：发布证书签的包装不上设备（9568322，只信任应用市场来源），请用 --mode debug。')
+    if (!material) throw new Error('--unsigned 只改名输出，不能装：去掉 --unsigned 用签名材料重新签')
+    // release 材料同样能装，但 Profile 必须登记了这台设备；没有白名单的只能上架
+    const devices = profileDevices(material.profile).udids
+    if (devices.length === 0) {
+      throw new Error(`${relative(project, material.profile)} 没有设备白名单，装上会报 9568322：把设备 UDID 加进 AGC 的 targeted Profile 后再试`)
+    }
+    if (!devices.includes(udid)) {
+      throw new Error(`Profile 的白名单是 ${devices.join(', ')}，当前设备是 ${udid}：换一份 Profile，或在 AGC 里补上这个 UDID`)
     }
     console.log(`\n安装到 ${udid}`)
     execFileSync('hdc', ['install', '-r', artifacts.hap], { stdio: 'inherit' })
@@ -198,6 +261,7 @@ if (isMain(import.meta.url)) {
     hap: { type: 'string' },
     app: { type: 'string' },
     'out-dir': { type: 'string' },
+    profile: { type: 'string' },
     install: { type: 'boolean' },
     unsigned: { type: 'boolean' },
   } })
@@ -207,6 +271,7 @@ if (isMain(import.meta.url)) {
     hap: values.hap,
     app: values.app,
     outDir: values['out-dir'],
+    profile: values.profile,
     install: Boolean(values.install),
     unsigned: Boolean(values.unsigned),
   })

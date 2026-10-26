@@ -124,7 +124,7 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `runtime-go.mjs`：用固定工具链编译当前或指定平台的 runtime，向 Desktop 平台资源目录写入二进制与第三方许可；Windows 目标另准备锁定的 WinPTY 资源目录。
 - `release-preflight.mjs`：在安装依赖前检查 tag、发行门禁、更新地址、签名和公证配置；不构建或发布产物。
 - `release-preflight.test.mjs`：验证跨平台发行配置和 runtime 公钥必填、无依赖预检、凭据隔离、鸿蒙提前检查，以及工具链、缓存和 sandbox 开关。
-- `sign-ohos.mjs`：本地补签名：拿已有的未签名 HAP 与 .app 模板，用 signature/{debug,release} 下的材料签名，可选 --install 装到设备；不重跑 stage 与 hvigor。
+- `sign-ohos.mjs`：本地补签名：拿已有的未签名 HAP 与 .app 模板，用 signature/{debug,release} 下的材料签名，可选 --install 装到设备；release 目录里有 targeted Profile 时优先用它（只有带 UDID 白名单的能装机）；不重跑 stage 与 hvigor。
 - `signing-mode.mjs`：按平台签名凭据是否配齐判定本轮发行是否降级为未签名；只影响签名与公证，不改版本、来源与更新地址门禁；附写 GITHUB_OUTPUT 的命令入口。
 - `signing-mode.test.mjs`：验证缺凭据、只配一半、配置齐全、空白凭据、Linux 无需凭据与 matrix 强制未签名，以及命令入口的 output 与告警。
 - `sync-design-systems.mjs`：校验指定来源的设计系统清单，更新内置目录摘要和资源包 JSON。
