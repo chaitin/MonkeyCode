@@ -142,14 +142,29 @@ html[data-custom-background] {
   /* 浮层（弹窗、菜单、大纲）比面板更实：滑杆拉满也留一半侧栏色，壁纸只当纹理。 */
   --theme-popup-veil: color-mix(in oklab, var(--sidebar) calc((1 - var(--theme-background-opacity, 0) * .5) * 100%), transparent);
   --theme-popup-fill: linear-gradient(var(--theme-popup-veil), var(--theme-popup-veil)), var(--theme-background-image);
-  /* 高亮和主按钮比面板更实，但仍跟着同一根滑杆走，拉满时也留一半壁纸。 */
-  --theme-accent-veil: color-mix(in oklab, var(--sidebar-accent) calc((1 - var(--theme-background-opacity, 0) * .5) * 100%), transparent);
+  /* 高亮直接取壁纸作用域里重设过的 --sidebar-accent，见下面那段。
+     这里不再按滑杆二次稀释：它已经是 8% 的 tint，再乘一次在滑杆拉满时几乎看不见。 */
+  --theme-accent-veil: var(--sidebar-accent);
+  /* 当前会话和多选比悬停再深一档，否则和鼠标划过的行分不开。
+     用侧栏正文色而不是 --primary-text：浮雕主题只改了 --sidebar-foreground。 */
+  --theme-accent-strong-veil: color-mix(in oklab, var(--sidebar-foreground) 13%, transparent);
   --theme-control-veil: color-mix(in oklab, var(--primary) calc((1 - var(--theme-background-opacity, 0) * .4) * 100%), transparent);
   /* 浅色和深色的任务模式是反白胶囊（深底浅字），不能套侧栏的灰，只让底色跟着滑杆变浅。
      冰川蓝和磨砂灰不是反白胶囊，选中沿用平面主色浅底。 */
   --theme-invert-veil: color-mix(in oklab, var(--foreground) calc((1 - var(--theme-background-opacity, 0) * .35) * 100%), transparent);
   --theme-emboss-selected-veil: color-mix(in oklab, color-mix(in oklab, var(--primary) 16%, var(--emboss-paper)) calc((1 - var(--theme-background-opacity, 0) * .35) * 100%), transparent);
 
+}
+
+/* 壁纸下重设侧栏高亮。主题自带的 --sidebar-accent 是近白（深色主题是近黑）实色，
+   压在彩色壁纸上就是一块和壁纸色相无关的平片，滑杆拉满时最明显；父项目行和子会话行叠在一起还会越叠越白。
+   换成侧栏正文色的半透明 tint：浅色主题压暗、深色主题提亮，色相永远跟着壁纸走。
+   透明度固定，壁纸浓度仍由滑杆决定，高亮不用再跟着淡一次。
+   只改这一个变量，shadcn 的 hover:bg-sidebar-accent 和侧栏自己写的 background: var(--sidebar-accent) 一起变，
+   行尾 ⋯ 和账号行也跟随同一底色。
+   必须写成 html:root，才盖得住浮雕主题在 :root[data-theme] 上设的同名变量。 */
+html:root[data-custom-background] {
+  --sidebar-accent: color-mix(in oklab, var(--sidebar-foreground) 8%, transparent);
 }
 
 /* 壁纸只有壳层那一张，亮度只由滑杆决定。
@@ -196,11 +211,10 @@ html:root[data-custom-background] .app-shell :is(
    壁纸也不能按菜单自身尺寸铺：那样等于把整张图缩进一个小方块，成一团色斑；
    按视口尺寸铺，取到的是原图同比例的中间一块。 */
 /* 菜单的 position 是 static，伪元素要靠它定尺寸，所以这里补 relative。
-   弹窗不能改：它靠 fixed 居中，改成 relative 会掉出视口。弹窗本身已是定位元素，伪元素照样能定尺寸。 */
+   搜索和其他弹窗保留 fixed，否则会随页面排版掉出视口。 */
 html[data-custom-background] :is(
   .sidebar-popup,
   .composer-menu,
-  .search-dialog,
   [data-slot='dropdown-menu-content'],
   [data-slot='dropdown-menu-sub-content'],
   [data-slot='select-content'],
@@ -332,8 +346,21 @@ html[data-custom-background] .conversation-outline-panel > *:not(canvas) {
   z-index: 1;
 }
 
-/* 侧栏自己的选中规则比通用选择器更具体，这里必须写到同一层才能盖住实色。 */
-html:root[data-custom-background] .app-sidebar .sidebar-session > [data-sidebar='menu-button']:is([data-active], [data-selected], :hover, :focus-visible),
+/* 新建会话保留轮廓和点击区域，不在壁纸上铺不透明白底。 */
+html:root[data-custom-background] .app-sidebar .sidebar-compose {
+  background-color: transparent;
+  background-image: none;
+  box-shadow: none;
+}
+
+html:root[data-custom-background] .app-sidebar :is(.sidebar-compose, .sidebar-search-toggle):not(:disabled):is(:hover, :focus-visible, [aria-expanded='true']) {
+  background-color: var(--sidebar-accent);
+  background-image: none;
+}
+
+/* 侧栏自己的选中规则比通用选择器更具体，这里必须写到同一层才能盖住实色。
+   悬停一档、当前会话和多选再深一档：壁纸下三种状态得能分开。 */
+html:root[data-custom-background] .app-sidebar .sidebar-session > [data-sidebar='menu-button']:is(:hover, :focus-visible),
 html:root[data-custom-background] .app-sidebar .sidebar-session[data-menu-open] > [data-sidebar='menu-button'],
 html:root[data-custom-background] .app-sidebar .sidebar-project-toggle:is(:hover, [data-menu-open]),
 html:root[data-custom-background] .app-sidebar .sidebar-user[data-menu-open] .sidebar-user-button,
@@ -341,6 +368,14 @@ html:root[data-custom-background] .app-sidebar .sidebar-user-settings:is(:hover,
 html:root[data-custom-background] .app-sidebar .sidebar-project-missing:hover,
 html:root[data-custom-background] .search-dialog-option[aria-selected='true'] {
   background-color: var(--theme-accent-veil);
+  background-image: none;
+}
+
+/* 当前会话和多选比悬停再深一档。带上 :hover 是为了压住 sidebar.css 里更具体的
+   [data-active]:hover 规则，否则鼠标划过当前行会换成另一种色相的紫/墨色 tint。 */
+html:root[data-custom-background] .app-sidebar .sidebar-session > [data-sidebar='menu-button']:is([data-active], [data-selected]):hover,
+html:root[data-custom-background] .app-sidebar .sidebar-session > [data-sidebar='menu-button']:is([data-active], [data-selected]) {
+  background-color: var(--theme-accent-strong-veil);
   background-image: none;
 }
 
