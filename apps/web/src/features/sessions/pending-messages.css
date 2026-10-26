@@ -4,9 +4,10 @@
   color: var(--foreground); font-size: var(--text-xs); font-weight: var(--weight-regular); cursor: default;
 }
 .pending-header { display: flex; align-items: center; gap: 7px; min-height: 22px; padding: 0 4px 3px; }
-.pending-title { display: inline-flex; align-items: center; gap: 6px; margin-right: auto; padding: 0; border: 0; background: none; color: var(--muted-foreground); font: inherit; font-size: var(--text-xs); font-weight: var(--weight-medium); cursor: pointer; }
+.pending-title { display: inline-flex; align-items: center; gap: 6px; margin-right: auto; padding: 1px 6px; border: 0; border-radius: 6px; appearance: none; background: none; color: var(--muted-foreground); font: inherit; font-size: var(--text-xs); font-weight: var(--weight-medium); cursor: pointer; }
 .pending-title:hover { color: var(--foreground); }
-.pending-title:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; border-radius: 3px; }
+.pending-title[aria-expanded='true'] { background: color-mix(in oklch, var(--foreground) 6%, transparent); }
+.pending-title:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .pending-title svg { opacity: .55; transition: transform .15s; }
 .pending-count { color: var(--muted-foreground); font-size: var(--text-xs); opacity: .7; font-variant-numeric: tabular-nums; }
 .pending-state { color: var(--muted-foreground); font-size: var(--text-xs); }
