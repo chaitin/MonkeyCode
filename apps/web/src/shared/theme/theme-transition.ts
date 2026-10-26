@@ -56,10 +56,13 @@ export function revealTheme(origin: string, apply: () => void) {
     else throw error
     return
   }
-  if (!transition?.finished) {
+  // 老实现或测试替身可能没有 finished：不能拿 Promise 本身当布尔值判断。
+  const finished = transition?.finished
+  if (typeof finished?.then !== 'function') {
     clearReveal(root)
     if (!started) apply()
     return
   }
-  transition.finished.finally(() => clearReveal(root))
+  // 收尾必须接住成功和失败两条路径，否则过渡被跳过时留下未处理的拒绝。
+  void finished.then(() => clearReveal(root), () => clearReveal(root))
 }
