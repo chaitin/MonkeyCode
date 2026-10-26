@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实对话大纲、消息流、生产样式与隔离的历史数据。
- * [OUTPUT]: 刻度预览、跨历史换页与流式输出验收页；不展示完整大纲。
+ * [OUTPUT]: 刻度、完整大纲、跨历史换页与流式输出验收页。
  * [POS]: 浏览器夹具；只替换历史数据，不连接账号或执行模型。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -26,7 +26,7 @@ const questions = ['把对话历史的大纲换成更轻量的导航。', '刻�
 const outline = Array.from({ length: 40 }, (_, index) => ({ id: `u${index}`, text: `${index + 1}. ${questions[index % questions.length]}`, at: Date.now() - (40 - index) * 120_000, attachments: 0, cursor: `cursor-${index}` }))
 const messages: ViewMessage[] = outline.flatMap((entry, index) => [
   { id: entry.id, role: 'user', at: entry.at, parts: [{ type: 'text', text: entry.text }] },
-  { id: `a${index}`, role: 'assistant', at: entry.at + 10_000, endedAt: entry.at + 12_000, parts: [{ type: 'text', text: '可以。导航按你的提问分轮，平时只显示一列细刻度。\n\n把指针移到刻度上，就能看到那一轮的问题摘要。点击可以直接回到对应的消息，不需要从头翻找。\n\n不再额外显示完整大纲，尚未加载的历史会先读取，再定位到消息。' }] },
+  { id: `a${index}`, role: 'assistant', at: entry.at + 10_000, endedAt: entry.at + 12_000, parts: [{ type: 'text', text: '可以。左侧刻度标位置，悬停会展开完整大纲，每一轮提问都能直接点回去。\n\n刻度只告诉你大概在第几轮。大纲才写清那一轮问了什么，比如「轮播」或「窄窗口」。\n\n尚未加载的历史会先读取，再定位到消息。' }] },
 ])
 const patch = (change: object) => useSessions.setState(state => ({ views: { ...state.views, preview: { ...state.views.preview, ...change } } }))
 const latest = () => patch({ messages: messages.slice(-12), olderCursor: 'older', newerCursor: null, scrollTarget: { messageId: null } })

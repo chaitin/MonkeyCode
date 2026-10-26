@@ -186,7 +186,7 @@
 - `composer-layout.test.ts`：验证输入行数、附件样式隔离和展开布局；普通、画布及视频外观的新建任务在收起和展开时均保留项目入口，已有设计会话仍隐藏底栏；Escape 按菜单、展开态、编辑、停止顺序退出，长按不连续触发；等待问答时发送受限但停止按钮和 Esc 仍可用，连接不可用仍禁止取消。
 - `connector-context.test.ts`：验证连接器默认关闭、显式选择和专家必需依赖；凭证只决定工具目录，失效绑定不回退；连接按连接器 ID 的服务键归并，快照按引擎服务名对齐，超长工具名标出原因。
 - `connector-enablement.test.ts`：验证设置与 composer 的凭证引导和目录同步；未明确开启的连接器保持关闭，配置凭证不写全局开关；用真实仓库检查取消、重试和默认选择隔离，切换账号或页面时取消。
-- `conversation-outline.test.ts` / `conversation-outline-preview.html` / `conversation-outline-preview.tsx` / `conversation-outline.browser.mjs`：真实对话刻度轨与消息流的悬停邻近缩放、单轮预览、键盘与触屏、无完整大纲按钮、跨历史换页跳转和回看时追加输出；覆盖深浅色、窄窗和矮窗，夹具只替换历史数据，截图写临时目录。
+- `conversation-outline.test.ts` / `conversation-outline-preview.html` / `conversation-outline-preview.tsx` / `conversation-outline.browser.mjs`：真实对话刻度轨与消息流的悬停邻近缩放、完整大纲列表、键盘与触屏、跨历史换页跳转和回看时追加输出；覆盖深浅色、窄窗和矮窗，夹具只替换历史数据，截图写临时目录。
 - `create-project-dialog.test.ts`：回归场景包括：a project folder can be typed without a native picker and only the suggested name follows the path。
 - `crop-geometry.test.ts`：回归场景包括：crop presets preserve their visual ratio on portrait images。
 - `prepare-skill-command.test.ts`：验证 `/` 选中未启用、未下载技能时的启用目标、按需下载、命令名读取与失败提示。

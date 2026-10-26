@@ -7,7 +7,7 @@ import type { ViewMessage } from './types'
 
 export interface OutlineEntry {
   id: string
-  /** 消息时间戳，悬停预览里显示时间 */
+  /** 消息时间戳，大纲列表里每行显示时间 */
   at: number
   /** 正文摘要：空白折叠、超长截断；没有正文时为空串 */
   text: string
