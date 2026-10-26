@@ -10,6 +10,8 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import * as blocks from '../src/features/sessions/message-blocks.ts'
 import * as presentation from '../src/entities/tool-call/presentation.ts'
+import * as generatedImage from '../src/features/sessions/generated-image.ts'
+import { imageRowStep } from '../src/features/sessions/image-row.ts'
 import * as generatedVideo from '../src/features/sessions/generated-video.ts'
 import * as thoughtPreview from '../src/features/sessions/thought-preview.ts'
 // 被测模块经共享错误码模块依赖 protocol 包，直接用真实实现
@@ -21,7 +23,7 @@ const code = ts.transpileModule(readFileSync(new URL('../src/features/sessions/A
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
 }).outputText
 
-function fixture() {
+function fixture(extra: Record<string, unknown> = {}) {
   let cells: unknown[] = []
   let cursor = 0
   let effects: (() => void)[] = []
@@ -64,9 +66,11 @@ function fixture() {
     './useMessageFiles': { useMessageFiles: () => undefined },
     './ActivityViewport': { ActivityViewport: 'ActivityViewport' },
     './generated-video': generatedVideo,
-    './generated-image': { isImageGeneration: () => false },
+    './generated-image': { isImageGeneration: () => false, isPendingImageGeneration: () => false },
     './GeneratedVideo': { GeneratedVideo: 'GeneratedVideo', GeneratingVideo: 'GeneratingVideo' },
     './GeneratedImage': { GeneratedImage: 'GeneratedImage' },
+    './GeneratedImageRow': { GeneratedImageRow: 'GeneratedImageRow' },
+    './generation-copy': { useGenerationCopy: () => (_key: string, fallback: string) => fallback },
     './CompactionNotice': { CompactionNotice: 'CompactionNotice' },
     './ErrorNotice': { ErrorNotice: 'ErrorNotice' },
     './SubagentStep': { SubagentStep: 'SubagentStep' },
@@ -76,6 +80,7 @@ function fixture() {
     '@/entities/tool-call/ToolDetails': { ToolDetails: 'ToolDetails' },
     '@/entities/tool-call/ToolName': { ToolName: 'ToolName' },
     './execution-trace.css': {},
+    ...extra,
   }
   const module = { exports: {} as any }
   new Function('require', 'exports', 'module', code)(
@@ -135,6 +140,52 @@ test('generated videos stay visible outside the collapsed execution trace and be
   assert.equal(elements(f.assistant({ ...props, parts: [{ type: 'text', text: '另一条回复' }] })).some(node => node.type === 'GeneratedVideo'), false)
   const repeated = f.assistant({ ...props, parts: [...props.parts, { type: 'tool_call', toolCallId: 'video' }] })
   assert.equal(elements(repeated).filter(node => node.type === 'GeneratedVideo').length, 1)
+})
+
+test('an image row pages one picture at a time and stops at either end', () => {
+  assert.equal(imageRowStep(0, [0, 280, 560], 1), 280)
+  assert.equal(imageRowStep(270, [0, 280, 560], 1), 560)
+  assert.equal(imageRowStep(560, [0, 280, 560], 1), undefined)
+  assert.equal(imageRowStep(560, [0, 280, 560], -1), 280)
+  assert.equal(imageRowStep(0, [0, 280], -1), undefined)
+  assert.equal(imageRowStep(0, [], 1), undefined)
+  assert.equal(imageRowStep(Number.NaN, [0], 1), undefined)
+})
+
+test('generated images stay with the generation step and do not sink below later reply text', () => {
+  const f = fixture({ './generated-image': generatedImage })
+  const first = { id: 'one', name: 'media_generate_image', title: '生成图片', status: 'completed', output: JSON.stringify({ source_path: '.monkeyai/media/generated/one.png', mime_type: 'image/png' }) }
+  const second = { id: 'two', name: 'media_edit_image', title: '改图', status: 'completed', output: JSON.stringify({ source_path: '.monkeyai/media/generated/two.png', mime_type: 'image/png' }) }
+  const tree = f.assistant({
+    sessionId: 'source',
+    parts: [
+      { type: 'text', text: '先说明' },
+      { type: 'tool_call', toolCallId: 'one' },
+      { type: 'text', text: '这张之后还有话' },
+      { type: 'tool_call', toolCallId: 'two' },
+      { type: 'tool_call', toolCallId: 'two' },
+      { type: 'text', text: '最后一句' },
+    ],
+    toolCalls: { one: first, two: second },
+    running: false,
+    streaming: false,
+  })
+  const order = elements(tree.props.children).flatMap(node => node.type === 'Markdown' ? [node.props.text] : node.type === 'GeneratedImage' ? [node.props.call.id] : node.type?.name === 'ExecutionTrace' ? ['trace'] : [])
+  assert.deepEqual(order, ['先说明', 'trace', 'one', '这张之后还有话', 'trace', 'two', '最后一句'])
+  const rows = elements(tree).filter(node => node.type === 'GeneratedImageRow')
+  assert.equal(rows.length, 2)
+  assert.deepEqual(rows.map(row => elements(row.props.children).filter(node => node.type === 'GeneratedImage').map(node => node.props.call.id)), [['one'], ['two']])
+  const sideBySide = f.assistant({ sessionId: 'source', parts: [{ type: 'tool_call', toolCallId: 'one' }, { type: 'tool_call', toolCallId: 'two' }], toolCalls: { one: first, two: second }, running: false, streaming: false })
+  const shared = elements(sideBySide).filter(node => node.type === 'GeneratedImageRow')
+  assert.equal(shared.length, 1)
+  assert.deepEqual(elements(shared[0].props.children).filter(node => node.type === 'GeneratedImage').map(node => node.props.call.id), ['one', 'two'])
+  assert.equal(elements(tree).find(node => node.type === 'GeneratedImage' && node.props.call.id === 'one').props.sessionId, 'source')
+  const design = f.assistant({ sessionId: 'source', inlineGeneratedImages: false, parts: [{ type: 'tool_call', toolCallId: 'one' }], toolCalls: { one: first }, running: false, streaming: false })
+  assert.equal(elements(design).some(node => node.type === 'GeneratedImage'), false)
+  const pending = { ...first, id: 'pending', status: 'in_progress', output: undefined }
+  const waiting = f.assistant({ sessionId: 'source', inlineGeneratedImages: false, parts: [{ type: 'text', text: '等待' }, { type: 'tool_call', toolCallId: 'pending' }, { type: 'text', text: '还没好' }], toolCalls: { pending }, running: true, streaming: true })
+  const waitingOrder = elements(waiting.props.children).flatMap(node => node.type === 'Markdown' ? [node.props.text] : node.type === 'GeneratedImage' ? ['image'] : [])
+  assert.deepEqual(waitingOrder, ['等待', 'image', '还没好'])
 })
 
 test('live activity stays open, streams thoughts, and collapses when assistant text follows or execution ends', () => {

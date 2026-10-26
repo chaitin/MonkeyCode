@@ -55,7 +55,8 @@ const MEDIA_STATE: Record<
   queued: { filter: "blur(4px) saturate(0.75)", opacity: 0, scale: 1.02 },
   generating: { filter: "blur(3px) saturate(0.85)", opacity: 0, scale: 1.015 },
   refining: { filter: "blur(1.5px) saturate(0.95)", opacity: 0.62, scale: 1.005 },
-  complete: { filter: "blur(0px) saturate(1)", opacity: 1, scale: 1 },
+  // 完成态不能留 blur(0)：Chromium 108 会因此再合成一层，Win7 上同一张图画两次。
+  complete: { filter: "none", opacity: 1, scale: 1 },
   error: { filter: "blur(2px) saturate(0.5)", opacity: 0.28, scale: 1 },
 }
 
@@ -319,8 +320,8 @@ export function ImageGeneration({
             aria-hidden={children ? undefined : true}
             initial={false}
             animate={
-              reduce
-                ? { opacity: mediaState.opacity }
+              reduce || status === "complete"
+                ? { opacity: mediaState.opacity, filter: "none", scale: 1 }
                 : {
                     filter: mediaState.filter,
                     opacity: mediaState.opacity,
@@ -330,6 +331,7 @@ export function ImageGeneration({
             transition={
               reduce ? { duration: 0 } : { duration: 0.4, ease: EASE_OUT }
             }
+            data-image-media=""
             className={cn(
               "absolute inset-0 [&>*]:size-full [&>*]:object-cover [&_img]:size-full [&_img]:object-cover",
               mediaClassName,

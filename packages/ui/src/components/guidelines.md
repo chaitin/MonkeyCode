@@ -20,7 +20,7 @@
 - `dropdown-menu.tsx`：下拉菜单；自定义挂载容器默认使用视口固定定位，避免原生顶层浮层重复叠加坐标偏移，可显式传 positionMethod。
 - `empty.tsx`：空状态。
 - `field.tsx`：表单字段、说明与错误呈现。
-- `image-generation.tsx`：生图占位到成图的稳定表面。点阵、模糊和状态机来自 beUI image-generation；三个状态图标改用 hugeicons。调用方传入文案，默认英文状态只作兜底。
+- `image-generation.tsx`：生图占位到成图的稳定表面。点阵、模糊和状态机来自 beUI image-generation；三个状态图标改用 hugeicons。调用方传入文案，默认英文状态只作兜底。完成态不再留 blur(0) 滤镜，避免 Chromium 108 在 Win7 上把同一张图再合成一次。
 - `input-group.tsx`：组合输入、前后附加内容与多行输入。
 - `input.tsx`：单行输入。
 - `item.tsx`：列表条目、分隔与内容组合。
