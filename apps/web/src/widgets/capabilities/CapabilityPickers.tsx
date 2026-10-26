@@ -49,7 +49,7 @@ function Panel({ section, onManage, children, actions, manageLabel }: Pick<Panel
 function Search({ section, query, onChange, label }: { section: CapabilitySection; query: string; onChange(value: string): void; label?: string }) {
   const { t } = useTranslation()
   return <div className="capability-search">
-    <Input className="h-8 min-w-0 text-xs focus-visible:ring-1" value={query} onChange={event => { onChange(event.target.value); const list = event.currentTarget.closest('[role="menu"]')?.querySelector('.capability-list'); if (list) list.scrollTop = 0 }} placeholder={label ?? t('capabilities.' + section + '.search')} aria-label={label ?? t('capabilities.' + section + '.search')} onKeyDown={event => {
+    <Input className="h-full min-h-0 min-w-0 border-0 bg-transparent px-0 py-0 text-xs shadow-none focus-visible:border-transparent focus-visible:ring-0" value={query} onChange={event => { onChange(event.target.value); const list = event.currentTarget.closest('[role="menu"]')?.querySelector('.capability-list'); if (list) list.scrollTop = 0 }} placeholder={label ?? t('capabilities.' + section + '.search')} aria-label={label ?? t('capabilities.' + section + '.search')} onKeyDown={event => {
       if (event.key === 'ArrowDown') {
         event.preventDefault()
         const menu = event.currentTarget.closest('[role="menu"]')
