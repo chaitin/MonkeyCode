@@ -71,7 +71,8 @@ const OVERLAY_OPACITY: Record<ImageGenerationStatus, number> = {
 const DOT_GAP = 10
 const TWO_PI = Math.PI * 2
 
-/** 点不跟文字色走。磨砂灰和暗色的文字色叠在底上几乎看不见，暗底用白点，亮底用暗点。 */
+/** 点不跟文字色走。磨砂灰和暗色的文字色叠在底上几乎看不见，暗底用白点，亮底用暗点。
+ *  只在尺寸变化时采样会把暗色的白点留在亮底上，切主题后必须重采。 */
 function contrastDot(background: string): string {
   const probe = document.createElement("canvas")
   probe.width = 1
@@ -159,6 +160,11 @@ function DitherField({
     }
     const pointerEnabled = interactive && canHover && !reduce
 
+    const syncDotColor = () => {
+      const background = window.getComputedStyle(canvas.parentElement ?? canvas).backgroundColor
+      dotColor = contrastDot(background)
+    }
+
     const resize = () => {
       const rect = canvas.getBoundingClientRect()
       width = rect.width || canvas.clientWidth || 208
@@ -168,8 +174,7 @@ function DitherField({
       canvas.width = Math.round(width * dpr)
       canvas.height = Math.round(height * dpr)
       context.setTransform(dpr, 0, 0, dpr, 0, 0)
-      const background = window.getComputedStyle(canvas.parentElement ?? canvas).backgroundColor
-      dotColor = contrastDot(background)
+      syncDotColor()
       pointer.x = width / 2
       pointer.y = height / 2
       pointer.targetX = pointer.x
@@ -242,6 +247,30 @@ function DitherField({
         ? null
         : new ResizeObserver(resize)
 
+    const repaint = () => {
+      if (frame) window.cancelAnimationFrame(frame)
+      frame = 0
+      draw(performance.now())
+    }
+
+    // 圆形揭开截新画面时，计算样式可能还停在旧底色。属性变化后再补一帧，揭开结束也会再采。
+    let themeFrame = 0
+    const onTheme = () => {
+      syncDotColor()
+      repaint()
+      if (themeFrame) window.cancelAnimationFrame(themeFrame)
+      themeFrame = window.requestAnimationFrame(() => {
+        themeFrame = 0
+        syncDotColor()
+        repaint()
+      })
+    }
+    const themeObserver = new MutationObserver(onTheme)
+    themeObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["class", "data-theme", "data-accent", "data-theme-vt", "style"],
+    })
+
     resize()
     resizeObserver?.observe(canvas)
     canvas.addEventListener("pointermove", handlePointerMove, { passive: true })
@@ -250,6 +279,8 @@ function DitherField({
 
     return () => {
       if (frame) window.cancelAnimationFrame(frame)
+      if (themeFrame) window.cancelAnimationFrame(themeFrame)
+      themeObserver.disconnect()
       resizeObserver?.disconnect()
       canvas.removeEventListener("pointermove", handlePointerMove)
       canvas.removeEventListener("pointerleave", handlePointerLeave)
