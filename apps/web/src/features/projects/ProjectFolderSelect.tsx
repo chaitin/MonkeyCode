@@ -1,13 +1,13 @@
 /**
- * [INPUT]: 依赖调用方提供的项目列表、当前目录与选择回调，以及共享菜单和界面文案。
- * [OUTPUT]: 提供 ProjectFolderSelect，选择已有项目、独立目录或清除关联。
- * [POS]: 首页的项目选择入口；未选择时显示动作名称，选择后展示项目或文件夹名称。
+ * [INPUT]: 依赖调用方的项目列表、当前目录与选择回调，以及 CreateProjectDialog、共享菜单和界面文案。
+ * [OUTPUT]: 提供 ProjectFolderSelect，创建并选中项目、选择已有项目或独立目录、清除关联。
+ * [POS]: 首页输入框的项目入口；已有项目与创建入口同组，独立目录另组；创建沿用选择回调并保留输入草稿。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { ArrowDown01Icon, Folder01Icon } from '@hugeicons/core-free-icons'
+import { ArrowDown01Icon, Folder01Icon, PlusSignIcon } from '@hugeicons/core-free-icons'
 import { Button } from '@monkeyai/ui/components/button'
 import type { Project } from '@monkeyai/protocol'
 import {
@@ -21,6 +21,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@monkeyai/ui/components/dropdown-menu'
+import { CreateProjectDialog } from './CreateProjectDialog'
 
 export function ProjectFolderSelect({
   projects,
@@ -41,6 +42,7 @@ export function ProjectFolderSelect({
 }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
+  const [creating, setCreating] = useState(false)
   useEffect(() => {
     if (disabled) setOpen(false)
   }, [disabled])
@@ -52,7 +54,7 @@ export function ProjectFolderSelect({
       .pop() || workspace
   const label = current?.name || folderName || t('composer.selectProject')
 
-  return (
+  return <>
     <DropdownMenu open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger
         disabled={disabled}
@@ -93,7 +95,7 @@ export function ProjectFolderSelect({
           </DropdownMenuRadioItem>
           <DropdownMenuSeparator />
           <DropdownMenuGroup>
-            <DropdownMenuLabel>{t('composer.savedProjects')}</DropdownMenuLabel>
+            <DropdownMenuLabel>{t('projects.title')}</DropdownMenuLabel>
             {projects.map((project) => (
               <DropdownMenuRadioItem key={project.id} value={project.id} closeOnClick label={project.name} title={project.missing ? t('projects.missingHint', { cwd: project.cwd }) : project.cwd}>
                 <span className="composer-project-option">
@@ -102,14 +104,23 @@ export function ProjectFolderSelect({
                 </span>
               </DropdownMenuRadioItem>
             ))}
-            {projects.length === 0 && <DropdownMenuItem disabled>{t(loading ? 'session.loading' : 'composer.noSavedProjects')}</DropdownMenuItem>}
+            {projects.length === 0 && loading && <DropdownMenuItem disabled>{t('session.loading')}</DropdownMenuItem>}
+            {error && (
+              <p className="composer-project-menu-error" role="alert">
+                {error}
+              </p>
+            )}
+            <DropdownMenuItem
+              onClick={() => {
+                setOpen(false)
+                setCreating(true)
+              }}
+            >
+              <HugeiconsIcon icon={PlusSignIcon} size={15} strokeWidth={1.6} />
+              {t('projects.create')}
+            </DropdownMenuItem>
           </DropdownMenuGroup>
         </DropdownMenuRadioGroup>
-        {error && (
-          <p className="composer-project-menu-error" role="alert">
-            {error}
-          </p>
-        )}
         <DropdownMenuSeparator />
         <DropdownMenuItem
           disabled={!onPickFolder}
@@ -123,5 +134,6 @@ export function ProjectFolderSelect({
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
-  )
+    {creating && <CreateProjectDialog onClose={() => setCreating(false)} onCreated={onSelect} />}
+  </>
 }
