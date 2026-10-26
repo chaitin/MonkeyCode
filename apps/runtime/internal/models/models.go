@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖内嵌引擎能力表、服务端模型目录与本机偏好。
- * [OUTPUT]: 提供模型目录视图、网关模型身份、引擎配置与思考设置校验。
+ * [INPUT]: 依赖内嵌引擎能力表、服务端模型目录、本机偏好与 serverhttp 已验证的产品 CA 源。
+ * [OUTPUT]: 提供模型目录视图、网关模型身份、直连配置与思考设置校验；产品 CA 源自动携带引擎 insecure。
  * [POS]: runtime 的模型边界；将服务端资源转换为引擎所需配置，能力表随引擎版本同步。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -20,6 +20,7 @@ import (
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/engine"
 	"github.com/chaitin/MonkeyAI/runtime/internal/identity"
+	"github.com/chaitin/MonkeyAI/runtime/internal/serverhttp"
 )
 
 //go:embed engine-models.json
@@ -225,7 +226,7 @@ func (r *Registry) RuntimeConfig(id string, thinking *engine.Thinking) (*engine.
 		return nil, err
 	}
 	supports := m.SupportsVision
-	return &engine.ModelConfig{Name: m.ID, Model: GatewayModel(m.ID, m.Model), Type: engineProtocol[m.Protocol], BaseURL: gateway.BaseURL, APIKey: r.catalog.Key().APIKey, ContextWindow: m.ContextWindowTokens, MaxOutput: m.MaxOutputTokens, SupportsImages: &supports, Thinking: &preference}, nil
+	return &engine.ModelConfig{Name: m.ID, Model: GatewayModel(m.ID, m.Model), Type: engineProtocol[m.Protocol], BaseURL: gateway.BaseURL, TLSInsecureSkipVerify: serverhttp.UsesProductCA(gateway.BaseURL), APIKey: r.catalog.Key().APIKey, ContextWindow: m.ContextWindowTokens, MaxOutput: m.MaxOutputTokens, SupportsImages: &supports, Thinking: &preference}, nil
 }
 
 // GatewayTarget 是试调用已保存模型的目标。

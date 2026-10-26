@@ -15,6 +15,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "package": "node ../../scripts/package.mjs",
     "test": "node --test scripts/*.test.mjs",
+    "smoke:certificates": "node scripts/server-certificates-smoke.mjs",
     "smoke:resources": "node scripts/resource-runtime-smoke.mjs",
     "smoke:payload": "node scripts/web-payload-smoke.mjs",
     "smoke:remote-files": "node scripts/remote-files-smoke.mjs",

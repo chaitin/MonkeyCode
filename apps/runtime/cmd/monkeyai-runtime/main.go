@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖宿主握手、身份子命令与 App。
+ * [INPUT]: 依赖宿主握手、身份子命令、服务器 TLS 策略与 App。
  * [OUTPUT]: 提供托管、独立运行、Linux 安装、前台启动和主动升级命令；独立状态根不读取宿主 init。
  * [POS]: 命令分派与旧宿主协议边界；HTTP 生命周期由 serve.go 复用。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -22,6 +22,8 @@
 //	logout --profile-dir <dir> [--server <url>]
 //	       stdin 第一行收 {"type":"init","dataKey"}；撤销网关密钥与 token、删凭据文件，stdout 报 done。
 //	       这个 profile 还有 serve 在跑（runtime.lock 被占）就不替它收尾：报 {"event":"error","reason":"runtime_running","pid"} 以 1 退出
+//	certificates：导出内置 CA 公共证书
+//	verify-certificate：stdin 接收 {hostname,certificates}，离线校验服务器证书链
 //	version
 //
 // 独立安装入口（不读取 stdin）：login --device-code --state-dir <dir> --server <url>，
@@ -42,6 +44,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -49,6 +52,7 @@ import (
 	"github.com/chaitin/MonkeyAI/runtime/internal/host"
 	"github.com/chaitin/MonkeyAI/runtime/internal/identity"
 	"github.com/chaitin/MonkeyAI/runtime/internal/profilelock"
+	"github.com/chaitin/MonkeyAI/runtime/internal/serverhttp"
 )
 
 // 宿主等 10 秒后强杀并在同一 profile 上拉起新进程；必须更早自行退出，避免两个运行时并存
@@ -60,7 +64,7 @@ func logf(format string, args ...any) {
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: monkeyai-runtime serve|run|login|logout|status|setup|upgrade|uninstall|bundle-info|licenses|version [flags]")
+		fmt.Fprintln(os.Stderr, "usage: monkeyai-runtime serve|run|login|logout|status|setup|upgrade|uninstall|bundle-info|licenses|certificates|verify-certificate|version [flags]")
 		os.Exit(2)
 	}
 	switch os.Args[1] {
@@ -84,6 +88,10 @@ func main() {
 		os.Exit(bundleInformation(false))
 	case "licenses":
 		os.Exit(bundleInformation(true))
+	case "certificates":
+		fmt.Print(serverhttp.Certificates())
+	case "verify-certificate":
+		os.Exit(verifyCertificate())
 	case "version", "--version":
 		fmt.Println(app.Version)
 	default:
@@ -163,6 +171,13 @@ func login(args []string) int {
 		emit("error", map[string]any{"reason": "invalid_init"})
 		return 2
 	}
+	restoreHTTP, err := serverhttp.Install(*server)
+	if err != nil {
+		logf("configure server certificates: %v", err)
+		emit("error", map[string]any{"reason": "network_error"})
+		return 1
+	}
+	defer restoreHTTP()
 	// 目录定了就直接落盘（独立运行），密钥必须随 init 给；没定目录则授权后报出用户，等宿主的 save 行
 	direct := *profileDir != ""
 	var dataKey []byte
@@ -299,6 +314,18 @@ func logout(args []string) int {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
+	// --server 只供诊断；撤销必须按已加密保存的凭据绑定信任范围。
+	serverURL := ""
+	if stored, err := identity.ReadCredentials(filepath.Join(*profileDir, identity.CredentialsFile), dataKey); err == nil && stored != nil {
+		serverURL = stored.Server
+	}
+	restoreHTTP, err := serverhttp.Install(serverURL)
+	if err != nil {
+		logf("configure server certificates: %v", err)
+		emit("error", map[string]any{"reason": "network_error"})
+		return 1
+	}
+	defer restoreHTTP()
 	identity.LogoutStored(ctx, *profileDir, *server, dataKey, func(line string) { logf("%s", line) })
 	emit("done", nil)
 	return 0

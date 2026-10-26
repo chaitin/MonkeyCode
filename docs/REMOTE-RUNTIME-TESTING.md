@@ -461,7 +461,9 @@ Windows PowerShell 使用 `curl.exe`。发现响应至少需要：
 
 发现通过后，还需实际实现设备证明握手、设备目录、连接票据、ACP/HTTP 中转和租约续期。只补字段或改能力位不能让链路工作。登录授权应包含设备绑定、发布、连接及对应业务权限；旧 token 不一定具备这些权限。
 
-使用 HTTPS 时，两台机器必须信任服务器 TLS 证书。测试服务器使用自建 CA 时，在两台机器安装该 CA；保留正常证书校验。
+runtime、Desktop 和设计进程仅为当前服务端完整 HTTPS 源启用产品 CA；其他主机、端口、第三方资源和跨来源跳转保留系统验证。Desktop 本机和设备工作台均支持私服图片与 HTTPS/WSS；切换服务端关闭旧连接，保留原存储分区。浏览器与更新不安装兼容回调。CA 公共证书由 runtime 内置，桌面和设计进程复用。服务端须使用该 CA 直接签发、未过期且用于服务器认证的证书；这些进程兼容其域名/IP 不匹配。引擎模型与 MCP 直连网关；只有当前服务端已经完成产品 CA 验证的同源地址自动下发 insecure。取消、超时和网络故障不撤销已有验证。本机 MCP 测试默认不继承产品 CA，显式 TLS 开关与 OMA 一致，编辑保存保留开关。当前锁定 OMA `c9385d371e31` 同时支持模型与 MCP 开关。外部浏览器授权由用户自行处理，不纳入本次验收。
+
+直连集成回归使用独立测试 CA 和名称不匹配的 HTTPS 替身。将 `MONKEYAI_TEST_NETWORK_ENGINE` 设置为锁定引擎的绝对路径，执行 `go -C apps/runtime test -race ./internal/engine -run 'TestDirectNetwork|TestGatewayConfigurationUsesVerifiedCA'`。实际模型目录与会话资源组装器依据一次账号请求的验链结果下发配置，连接器在夹具中显式启用。2026-10-24 对 `c9385d371e31` 的九组真实引擎用例全部通过：三种模型协议，普通与私有证书 MCP 的 HTTP、SSE、自动回退、工具调用、取消与退出。测试只替换 runtime 进程的 HTTP 传输，不向 agent 或系统信任库添加测试 CA。未提供引擎路径时明确跳过；实际部署的 Desktop 登录与使用仍需另行验收。
 
 本仓 `relay-fixture` 供自动测试使用：默认只监听回环，静态授权，没有完整 Desktop OAuth 登录，发现能力也未开启。不能直接用它代替本节的服务端。
 

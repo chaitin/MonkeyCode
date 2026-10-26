@@ -6,6 +6,8 @@
 
 - `os-info.test.mjs`：以纯解析函数和 Electron 桩验证鸿蒙版本串与回退顺序。
 
+- `server-certificates-smoke.mjs`：真实 Electron HTTPS/WSS 回归；--legacy 使用 Electron 22 适配器；Go overlay 只为临时二进制嵌入测试 CA。验证本机/设备图片、同来源刷新保留 HTTP/2 响应、服务端切换与存储保留；第三方请求、浏览器、更新及跨来源跳转保留系统验证。
+
 - `powershell-environment.mjs`：复制 Windows PowerShell 子进程环境，移除所有大小写的 `PSModulePath`，避免经 Node 中转继承 PowerShell 7 模块路径；安装器的界面观察与 ACL 查询共用。
 - `powershell-environment.test.mjs`：真实子进程验证模块路径隔离与父环境不变；Windows 必须在清理后的环境中读出目录 ACL，未清理环境的成败仅作诊断。
 - `ui-scale.test.mjs`：默认 100%、六档恢复、跨工作台和预览同步、导航重新应用、重复注册与销毁回收。
@@ -22,10 +24,10 @@
 - `device-workbenches-smoke.mjs`：真实 Electron 验证本机设置、远程设置往返、页面移动、存储恢复及 IPC 隔离；macOS 可启用原生鼠标点击，捕捉原生视图遮挡。
 - `account-requests.test.mjs`：账号代理白名单、执行方法拒绝和业务错误信封。
 
-- `branding.test.mjs`：验证公开品牌路径、根对象、无凭据请求、超时、响应大小及错误响应取消；按语言的默认品牌与产品名留空时的兜底。
+- `branding.test.mjs`：验证公开品牌路径、根对象、无凭据请求、超时、响应大小、错误响应取消及证书错误透传；按语言的默认品牌与产品名留空时的兜底。
 - `branding-http-smoke.mjs`：真实 Electron 网络回归；验证改名绕过 HTTP 缓存、Cookie 隔离与错误响应取消，仅使用临时 profile。
 - `accounts-state.test.mjs`：账号索引与登录态常驻内存：热路径不读盘，数据密钥的迁移只在启动和登录时发生，退出登录不覆盖并发的账号切换。
-- `accounts.test.mjs`：验证账号凭据生命周期、确认返回及窗口恢复；登录发现失败显示中英文提示且不建立登录态；地址变化使用真实设备绑定模块验证监督器重启，后台密钥重试静默。
+- `accounts.test.mjs`：验证账号凭据生命周期、确认返回及窗口恢复；登录发现失败显示中英文提示且不建立登录态；地址变化使用真实设备绑定模块验证监督器重启，后台密钥重试静默。证书错误保留共享原因码。
 - `app-menu.test.mjs`：应用菜单保留 Electron 默认结构与 role，带产品名的项按语言换文案；Windows / Linux 只留快捷键用的几组。全选打到当前焦点页面，不用默认 role 退回主窗口。装配比较结构与回调类型，不要求新建函数引用相等；官网回调通过 shell 打开带 Help 来源的入口。
 - `app-links.test.mjs`：验证安装版与开发版的独立协议、固定入口和冷启动；核对 Go 页面与启动包声明。
 - `attachments.test.mjs`：验证 attachments 的行为。

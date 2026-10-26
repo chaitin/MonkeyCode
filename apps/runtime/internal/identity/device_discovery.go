@@ -1,5 +1,5 @@
 // [INPUT]: 依赖已选 server、现有 OAuth HTTP 客户端和设备授权协议。
-// [OUTPUT]: 提供严格同源的设备授权发现与有界 JSON 请求。
+// [OUTPUT]: 提供严格同源的设备授权发现与有界 JSON 请求，证书失败保留独立原因码。
 // [POS]: 独立授权的网络边界；不沿用旧服务器的端点猜测，不跟随重定向。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package identity
@@ -66,7 +66,7 @@ func deviceJSON(ctx context.Context, endpoint string, form url.Values, token str
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	response, err := client.Do(request)
 	if err != nil {
-		return nil, deviceOAuthError("network_error")
+		return nil, networkError(err, "device endpoint unreachable")
 	}
 	defer response.Body.Close()
 	if response.StatusCode >= 300 && response.StatusCode < 400 {

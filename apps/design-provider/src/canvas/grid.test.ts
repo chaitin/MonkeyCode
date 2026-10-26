@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖画布工具、存储、媒体资源、Sharp 与注入的目录预览请求。
+ * [OUTPUT]: 验证画布布局、类型约束、媒体格式保留与合成预览。
+ * [POS]: 画布服务的行为回归；本地资源落盘，远程预览使用局部请求夹具。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
@@ -212,12 +218,12 @@ test('composite previews are thumbnails while canvas assets and outputs preserve
 
 test('imported photos, catalog references and video frames keep their encoded format', async t => {
   const workspace = mkdtempSync(join(tmpdir(), 'canvas-import-format-'))
-  const fetchOriginal = globalThis.fetch
-  t.after(() => { globalThis.fetch = fetchOriginal; rmSync(workspace, { recursive: true, force: true }) })
+  t.after(() => rmSync(workspace, { recursive: true, force: true }))
   const canvases = new CanvasStore()
   canvases.create(workspace, { id: 'test-canvas', title: 'Images' })
   const sessions = { context: async (sessionId: string) => ({ sessionId, cwd: workspace, payload: { canvasId: 'test-canvas', designType: 'image' } }) } as unknown as DesignSessions
-  const canvas = new DesignCanvasService(sessions, canvases)
+  let preview: Response
+  const canvas = new DesignCanvasService(sessions, canvases, undefined, async () => preview)
   const video = (await canvas.createBlankVideo('session', { x: 0, y: 0, width: 120, height: 80 })).node
   for (const format of ['jpeg', 'png', 'webp'] as const) {
     const data = await sharp({ create: { width: 120, height: 80, channels: 4, background: { r: 120, g: 60, b: 30, alpha: format === 'png' ? 0.5 : 1 } } }).toFormat(format).toBuffer()
@@ -231,7 +237,7 @@ test('imported photos, catalog references and video frames keep their encoded fo
     const clip = appended.node.clips!.at(-1)!
     assert.ok(clip.source.endsWith(`.${extension}`))
     assert.deepEqual(readFileSync(join(workspace, '.monkeyai/design/test-canvas', clip.source)), data)
-    globalThis.fetch = (async () => new Response(data, { headers: { 'content-type': `image/${format}` } })) as typeof fetch
+    preview = new Response(data, { headers: { 'content-type': `image/${format}` } })
     const reference = await canvas.saveCatalogPreview('session', 'https://storage.baizhi.cloud/preview')
     assert.ok(reference.endsWith(`.${extension}`))
     assert.deepEqual(readFileSync(join(workspace, reference)), data)

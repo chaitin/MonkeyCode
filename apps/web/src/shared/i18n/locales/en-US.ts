@@ -680,6 +680,7 @@ export default {
   },
   settings: settingsEn,
   login: {
+    certificateUntrusted: 'The server certificate could not be verified. Contact your administrator to check the certificate.',
     title: 'Sign in to MonkeyAI',
     subtitle: 'Sign in with your team account to get started.',
     server: 'Server',

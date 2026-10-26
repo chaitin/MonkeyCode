@@ -1,12 +1,13 @@
 /**
- * [INPUT]: 依赖现代 Electron 的视图、导航、协议与网络 API。
- * [OUTPUT]: 提供 modernPlatform，按工作台组合页面与预览；截图状态交给现代 Electron。
+ * [INPUT]: 依赖现代 Electron 的视图、导航、协议与网络 API，以及共用的手动跳转适配。
+ * [OUTPUT]: 提供 modernPlatform，按工作台组合页面与预览；截图状态交给现代 Electron，网络请求可指定 session。
  * [POS]: 现代桌面适配器；工作台整体移动且保留主 frame；后台浏览器摘下以保留宿主焦点。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { BrowserWindow, View, WebContentsView, net, protocol, session, webContents } from 'electron'
 import type { DesktopPlatform, NativeView, NativeWorkbench } from './index'
 import { preventPreviewNavigation } from './frame-navigation'
+import { fetchNetwork } from './network'
 
 const workbenches = new Map<number, NativeWorkbench>()
 
@@ -104,5 +105,7 @@ export const modernPlatform: DesktopPlatform = {
       ? event => { if (!allow(event.url)) event.preventDefault() }
       : preventPreviewNavigation)
   },
-  fetch: (input, init) => net.fetch(input, init),
+  fetch: (input, init, target) => (init?.redirect ?? (typeof input === 'string' ? undefined : input.redirect)) === 'manual'
+    ? fetchNetwork(input, init, target)
+    : target ? target.fetch(input, init) : net.fetch(input, init),
 }

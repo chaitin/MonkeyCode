@@ -1,10 +1,10 @@
 /**
  * [INPUT]: 依赖 Electron 类型、宿主能力契约与 Web 请求类型。
- * [OUTPUT]: 定义宿主身份、标题栏背景策略、传输、原生视图、截图作用域、工作台与平台安装接口。
+ * [OUTPUT]: 定义宿主身份、标题栏背景策略、可指定 session 的传输、原生视图、截图作用域、工作台与平台安装接口。
  * [POS]: 桌面版本差异边界；业务只能读取已安装实现，平台不依赖主进程业务。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import type { Rectangle, WebContents, WebPreferences } from 'electron'
+import type { Rectangle, Session, WebContents, WebPreferences } from 'electron'
 import type { HostFeatures } from '@monkeyai/host-bridge'
 
 export interface NativeView {
@@ -52,7 +52,7 @@ export interface DesktopPlatform {
   registerPreviewProtocol(partition: string, scheme: string, handler: ProtocolHandler): void
   /** 默认保护主界面的子 frame，保留主 frame 与 about:blank/srcdoc；显式 allow 则校验每个 frame。 */
   protectFrames(contentsId: number, allow?: (url: string) => boolean): void
-  fetch(input: string | Request, init?: RequestInit): Promise<Response>
+  fetch(input: string | Request, init?: RequestInit, session?: Session): Promise<Response>
 }
 
 let platform: DesktopPlatform | undefined

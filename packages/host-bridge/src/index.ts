@@ -358,7 +358,7 @@ export interface HostApi {
    *  入口已存在但指向旧的 AppImage 时同样重写（current 为 false 就是这种情况）。 */
   createLinuxDesktopEntry(): Promise<LinuxDesktopEntryStatus>
   getAuthStatus(): Promise<AuthStatus>
-  /** 读取指定服务器的公开品牌；无需登录，读取失败返回 null。 */
+  /** 无需登录读取公开品牌；证书校验失败拒绝并携带 certificate_untrusted，其余读取失败返回 null。 */
   getBranding(server: ServerConfig): Promise<Branding | null>
   /**
    * 登录到指定服务器。宿主负责整个流程：在 127.0.0.1 上临时监听回调、用系统浏览器打开授权页、

@@ -34,13 +34,16 @@ type stub struct {
 	deleted []string
 }
 
-func newStub(t *testing.T) *stub {
+func newStub(t *testing.T, secure ...bool) *stub {
 	t.Helper()
 	s := &stub{user: "user-1"}
-	s.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	s.server = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		base := "http://" + r.Host
+		if r.TLS != nil {
+			base = "https://" + r.Host
+		}
 		switch {
 		case r.URL.Path == "/.well-known/oauth-authorization-server":
 			w.Header().Set("Content-Type", "application/json")
@@ -65,6 +68,11 @@ func newStub(t *testing.T) *stub {
 			w.WriteHeader(http.StatusNotFound)
 		}
 	}))
+	if len(secure) > 0 && secure[0] {
+		s.server.StartTLS()
+	} else {
+		s.server.Start()
+	}
 	t.Cleanup(s.server.Close)
 	return s
 }
@@ -153,9 +161,12 @@ func (c *command) exit(t *testing.T) int {
 }
 
 // browse 扮演浏览器：打开授权页，跟着 302 回到回环回调
-func browse(t *testing.T, authorize string) string {
+func browse(t *testing.T, authorize string, trusted ...*http.Client) string {
 	t.Helper()
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	if len(trusted) > 0 {
+		client.Transport = trusted[0].Transport
+	}
 	response, err := client.Get(authorize)
 	if err != nil {
 		t.Fatal(err)

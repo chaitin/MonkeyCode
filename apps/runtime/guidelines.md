@@ -28,6 +28,7 @@
 - [internal/bundledengine/guidelines.md](internal/bundledengine/guidelines.md)
 - [internal/deployment/guidelines.md](internal/deployment/guidelines.md)
 - [internal/distribution/guidelines.md](internal/distribution/guidelines.md)
+- [internal/serverhttp/guidelines.md](internal/serverhttp/guidelines.md)：内置产品 CA、离线验链与仅限该 CA 的名称兼容。
 - [internal/jsonrpc/guidelines.md](internal/jsonrpc/guidelines.md)
 - [internal/models/guidelines.md](internal/models/guidelines.md)
 - [internal/operation/guidelines.md](internal/operation/guidelines.md)

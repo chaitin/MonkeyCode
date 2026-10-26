@@ -280,7 +280,7 @@
 - `list-reorder.test.ts`：回归场景包括：shared reorder resolves list gaps and isolates independent lists even when IDs match。
 - `linux-desktop-entry.test.ts`：回归场景包括：外观分区只在 AppImage 缺 .desktop 或入口指向旧 AppImage 时给出创建/更新入口，完成后自己消失。
 - `links.test.ts`：官网链接带 utm_source / utm_medium / utm_content 并记下入口，仓库地址不带追踪参数。
-- `login-page.test.ts`：验证本机账号继续登录、所选服务器品牌、历史账号等待与取消时的品牌切换。
+- `login-page.test.ts`：验证账号登录、所选品牌与取消时的品牌恢复；覆盖证书失败提示且无关闭验证入口；历史账号失败后回填其服务器并重试。
 - `identity-mask.test.ts`：回归场景包括：names keep their first character and emails keep their domain；the sidebar row masks on the preference or while a capture holds it, and the menu toggle writes the preference。
 - `markdown-preview.test.ts`：回归场景包括：frontmatter handles multiline YAML, BOM, CRLF and end-of-document delimiters。
 - `markdown.test.ts`：Markdown 的延迟展示、流式正文、公式和 HTML 隔离；文件引用验证、点击刷新、流式等待及切换会话后的迟到响应；PATH 说明中未验证的路径保持普通代码，已验证文件临时故障可重试但不按旧结果打开，换路径/来源不沿用信任；追问中的纯路径块显示紧凑目录入口，表格裸文件名可验证，根目录文件优先于唯一记录回退，未验证的块保留原文，刷新时保持已验证布局且暂停点击，同名文件保留相对目录，复制路径跟随实际目标。
@@ -365,5 +365,7 @@
 
 - `media-project-volume.test.ts`：验证音量关键帧插值、音频参数调度、裁剪与分割边界的连续音量，以及变速后的关键帧时间缩放。
 - `wallpaper-chrome.browser.mjs`：用 Chromium 验证壁纸透明度影响卡片、按钮、输入、高亮和回复代码块；关闭壁纸后恢复实色，截图写入临时目录。
+
+`settings-editors.test.ts` 同时验证本机 MCP 编辑和测试保留 TLS 开关的 true、false 与缺省状态。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

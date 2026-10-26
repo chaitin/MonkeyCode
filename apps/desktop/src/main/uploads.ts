@@ -1,11 +1,11 @@
 /**
- * [INPUT]: 依赖受信任窗口、固定设备绑定、原生附件快照与平台网络。
+ * [INPUT]: 依赖受信任窗口、固定设备绑定、原生附件快照与限定账号服务器的 CA fetch。
  * [OUTPUT]: 注册上传 IPC，提供原生选择结果转换、安全预览与分块进度广播。
  * [POS]: 上传宿主组合根；窗口销毁、重载或账号变更使在途传输失效。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { WebContents } from 'electron'
-import { desktopPlatform } from '../platform'
+import { fetchWithServerCertificate } from './server-certificates'
 import { pathToFileURL } from 'node:url'
 import { ErrorCode } from '@monkeyai/protocol'
 import type { FileAttachment, UploadSendRequest } from '@monkeyai/host-bridge'
@@ -48,7 +48,7 @@ function transfer(sender: WebContents) {
   const service = new UploadTransfer({
     ...scope,
     selections: selectionStore(scope.profile),
-    fetch: (url, options) => desktopPlatform().fetch(url, options),
+    fetch: (input, init) => fetchWithServerCertificate(input, init, scope.serverUrl),
     progress: event => { if (!sender.isDestroyed()) sender.send('uploads:progress', event) },
   })
   const entry = { scope, service }

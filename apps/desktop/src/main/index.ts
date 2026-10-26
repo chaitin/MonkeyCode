@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 Electron 生命周期、已安装平台、账号与运行时、隔离设备工作台、界面协议及原生恢复策略。
+ * [INPUT]: 依赖 Electron 生命周期、已安装平台、账号与运行时、隔离设备工作台、界面协议、服务器证书策略及原生恢复策略。
  * [OUTPUT]: 启动宿主，在同窗口切换或独立窗口承载工作台并恢复界面缩放；新设备窗口在当前窗口所在屏幕错开，装配原生接口与退出清理；
  * Windows / Linux 标题栏按钮按宿主采用透明或主题实色底色，符号色跟随主题；Windows 会话结束时这次退出不安装更新（只是要求关闭应用时不算），更新安装与数据位置迁移互斥。
  * [POS]: 桌面主进程装配入口；数据目录在 ready 前定下，安全存储检测和恢复界面不依赖 renderer 或 runtime。
@@ -35,6 +35,7 @@ import { handle, integer, none, rendererAlive, text, trustedWindow } from './ipc
 import { setDesignMediaOrigins } from './design-csp'
 import { flushLogs, setupDiagnosticsIpc, setupLogging, writeLog } from './logging'
 import { desktopPlatform } from '../platform'
+import { fetchWithServerCertificate, setupWorkbenchCertificates } from './server-certificates'
 import { isTrustedNavigation, WEB_SCHEME, WEB_URL, webOrigin } from './web-security'
 import { createWebProtocolHandler } from './web-protocol'
 import { createWebPayloadRecovery, webPayloadDialog } from './web-payload'
@@ -56,7 +57,7 @@ import { DeviceWorkbench } from './device-workbench'
 import { followUiScale } from './ui-scale'
 import { DeviceWorkbenches } from './device-workbenches'
 import type { WorkspaceOwner } from './workbench-owner'
-import { currentAccount } from './accounts'
+import { addAccountChangeListener, currentAccount } from './accounts'
 import { setDesignRuntime, setupDesignProvider } from './design-provider'
 import { onPrefsChanged, readPrefs, setupPrefs } from './prefs'
 import { initialRecoveryState, recordRendererCrash, recoveryAction } from './renderer-recovery'
@@ -245,6 +246,11 @@ function createDeviceWorkbench(window: BrowserWindow, target: DeviceTarget): Dev
 }
 
 function configureWorkbench(win: WorkspaceOwner): void {
+  const refreshCertificates = setupWorkbenchCertificates(win.webContents, () => currentAccount()?.server.url)
+  const refresh = () => { void refreshCertificates().catch(error => writeLog('error', 'main', `workbench network reset failed: ${String(error)}`)) }
+  const stopObserving = addAccountChangeListener(refresh)
+  win.webContents.once('destroyed', stopObserving)
+  refresh()
   followUiScale(win.webContents)
   // 每个工作台独立校验页面导航；预览网页不取得应用 preload 或宿主权限。
   const openExternalOnly = (url: string) => {
@@ -477,7 +483,7 @@ function onReady(): void {
   }
   // runtime 就绪后：设计能力重连；鸿蒙还要恢复项目目录的持久授权（见 ohos-file-access.ts）
   setRuntimeEndpointListener((endpoint) => {
-    if (platform.features.design) setDesignRuntime(endpoint)
+    if (platform.features.design) setDesignRuntime(endpoint, currentAccount()?.server.url)
     if (endpoint) void restoreProjectAccess()
   })
   workspaceHost = setupWorkspaceHost(platform.features)
@@ -509,7 +515,10 @@ function onReady(): void {
     return destination(await pastedAttachments.resolve(sources))
   })
   handle('attachments:preview', raw, (event, uri) => remoteAttachmentPreview(event.sender, text(uri, ErrorCode.attachmentInvalidPaths)))
-  handle('images:fetch', raw, (_event, url) => fetchRemoteImage(url))
+  handle('images:fetch', raw, (_event, url) => {
+    const server = currentAccount()?.server.url
+    return fetchRemoteImage(url, (input, init) => fetchWithServerCertificate(input, init, server))
+  })
   // 反馈截图：只抓发起请求的窗口自己的画面，页面在调用前已把反馈弹窗收起
   handle('feedback:capture', none, async (event) => encodeCapture(await event.sender.capturePage()))
   // 右键菜单的条目由页面自己画（见 apps/web 的 EditContextMenu），落到剪贴板和撤销栈的动作仍走原生

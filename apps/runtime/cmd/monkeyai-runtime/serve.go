@@ -1,5 +1,5 @@
-// [INPUT]: 依赖启动配置、宿主握手、App、本机 HTTP/设计资源服务与退出信号。
-// [OUTPUT]: 提供托管和独立 serve 共用的启动、状态观测及有界收尾。
+// [INPUT]: 依赖启动配置、宿主握手、服务器 TLS 策略、App、本机 HTTP/设计资源服务与退出信号。
+// [OUTPUT]: 提供托管和独立 serve 共用的启动、服务端 CA 范围、状态观测及有界收尾。
 // [POS]: 两种部署方式共享执行生命周期；只有托管入口把 stdin EOF 解释为退出。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package main
@@ -19,6 +19,7 @@ import (
 	"github.com/chaitin/MonkeyAI/runtime/internal/host"
 	"github.com/chaitin/MonkeyAI/runtime/internal/httpserver"
 	"github.com/chaitin/MonkeyAI/runtime/internal/profilelock"
+	"github.com/chaitin/MonkeyAI/runtime/internal/serverhttp"
 	"github.com/coder/websocket"
 )
 
@@ -100,6 +101,12 @@ func serve(args []string) int {
 }
 
 func runRuntime(ctx context.Context, opts app.Options, token, origin string, ready func(*app.App, int) error, observe func(*app.App)) (code int) {
+	restoreHTTP, err := serverhttp.Install(opts.ServerURL)
+	if err != nil {
+		logf("configure server certificates: %v", err)
+		return 1
+	}
+	defer restoreHTTP()
 	a, err := app.New(opts)
 	if err != nil {
 		logf("start failed: %v", err)

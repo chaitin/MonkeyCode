@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖设计资源夹具、目录查询、画布服务与注入的预览请求。
+ * [OUTPUT]: 验证目录筛选、分页、MCP 查询及预览来源校验。
+ * [POS]: 设计目录契约回归；预览请求使用局部夹具，不替换进程网络入口。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
@@ -77,12 +83,11 @@ test('catalog preview is saved as a readable workspace image without fetching un
   const workspace = mkdtempSync(join(tmpdir(), 'logo-preview-'))
   t.after(() => rmSync(workspace, { recursive: true, force: true }))
   const sessions = { context: async (sessionId: string) => ({ sessionId, cwd: workspace, payload: { canvasId: 'logo-canvas' } }) } as unknown as DesignSessions
-  const canvas = new DesignCanvasService(sessions, undefined, async url => url.startsWith('https://hub.example.com/api/design/'))
-  const originalFetch = globalThis.fetch
   let fetchCount = 0
   const png = await sharp({ create: { width: 2, height: 2, channels: 4, background: '#000000' } }).png().toBuffer()
-  globalThis.fetch = async () => { fetchCount++; return new Response(png, { status: 200, headers: { 'content-type': 'image/png' } }) }
-  t.after(() => { globalThis.fetch = originalFetch })
+  const canvas = new DesignCanvasService(sessions, undefined,
+    async url => url.startsWith('https://hub.example.com/api/design/'),
+    async () => { fetchCount++; return new Response(png, { status: 200, headers: { 'content-type': 'image/png' } }) })
   await assert.rejects(canvas.saveCatalogPreview('logo-session', 'https://other.example/preview'), /invalid_catalog_preview_url/)
   assert.equal(fetchCount, 0)
   const path = await canvas.saveCatalogPreview('logo-session', 'https://hub.example.com/api/design/catalog/previews/logo/cover.png')

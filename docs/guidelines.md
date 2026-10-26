@@ -27,6 +27,7 @@
 - `MEDIA-PROJECT-MIGRATION-BACKLOG.md`：媒体工程高级功能暂缓清单、已完成基础范围和后续恢复迁移的约束；目前不纳入迭代。
 - `OHMYAGENT-INTEGRATION-PLAN.md`：OhMyAgent 接入原则、接口与资源模型。
 - `OHMYAGENT-CANCEL-EXECUTION-REQUIREMENTS.md`：远端停止的引擎契约；上游已合入，当前锁定版本通过真实引擎和远程 ACP 接入回归，执行设备安装包与双机 UI 仍待验收。
+- `OHMYAGENT-MCP-INSECURE-REQUIREMENTS.md`：已交付的 MCP insecure 契约；明确 resource_config 的 stdio RPC 字段位置、HTTP/SSE 接线和真实引擎验证边界。
 - `PACKAGING-RELEASE-PLAN.md`：打包与发布流水线的根因分析、封闭发行方案、分阶段实施与验收。
 - `PENDING-MESSAGES-PLAN.md`：待发送列表的行为与职责划分。
 - `RELIABILITY.md`：Go 内核与独立设计进程的现状、剩余降级目标、监督及发布验证。

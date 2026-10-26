@@ -110,6 +110,7 @@ const CODE_KEYS: Partial<Record<ErrorCode, string>> = {
   [ErrorCode.uploadStorageUnavailable]: 'errors.codes.upload_storage_unavailable',
   [ErrorCode.noActiveAccount]: 'errors.codes.no_active_account',
   [ErrorCode.loginTimeout]: 'errors.codes.login_timeout',
+  [ErrorCode.certificateUntrusted]: 'login.certificateUntrusted',
   [ErrorCode.unknownAccount]: 'errors.codes.unknown_account',
   [ErrorCode.credentialsLocked]: 'errors.codes.credentials_locked',
   [ErrorCode.credentialsUnreadable]: 'errors.codes.credentials_unreadable',

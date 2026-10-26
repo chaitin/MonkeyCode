@@ -1,10 +1,11 @@
 /**
- * [INPUT]: 依赖可信 IPC、窗口目标、原生保存对话框、平台网络、日志与远程字节读取器。
+ * [INPUT]: 依赖可信 IPC、窗口目标、原生保存对话框、限定账号服务器的 CA fetch、平台网络、日志与远程字节读取器。
  * [OUTPUT]: 注册文件预览、鉴权媒体代理和流式保存；账号/导航/关窗回收在途流与临时文件。
  * [POS]: Desktop 文件消费组合根；renderer 不得指定保存路径或授权域名。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { dialog, type WebContents } from 'electron'
+import { fetchWithServerCertificate } from './server-certificates'
 import { desktopPlatform } from '../platform'
 import { basename } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -31,7 +32,7 @@ function reader(sender: WebContents) {
   const links = new FileLinkRequests(request => sender.send('files:link-request', request), scope.assertCurrent)
   const files = new RemoteFiles({
     ...scope,
-    fetch: (url, options) => desktopPlatform().fetch(url, options),
+    fetch: (input, init) => fetchWithServerCertificate(input, init, scope.serverUrl),
     log: message => writeLog('warn', 'main', message),
     renew: (ref, purpose, signal) => links.request(ref, true, signal, purpose),
   })

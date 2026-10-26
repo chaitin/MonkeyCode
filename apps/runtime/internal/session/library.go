@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖账号资源目录、本机偏好、能力专家清单和 rulefiles 的规则落盘。
- * [OUTPUT]: 提供技能、规则、专家及连接器的引擎资源配置与引擎服务名；服务端连接器未明确选择时默认关闭，专家必需依赖强制开启；连接器携带工具发现用的展示名称和用途。
+ * [INPUT]: 依赖账号资源目录、本机偏好、能力专家清单、rulefiles 的规则落盘和 serverhttp 已验证的产品 CA 源。
+ * [OUTPUT]: 提供技能、规则、专家及连接器的引擎资源配置与引擎服务名；服务端连接器未明确选择时默认关闭，专家必需依赖强制开启；连接器携带工具发现用的展示名称和用途；产品 CA 源自动携带 insecure，本机 MCP 保留显式配置。
  * [POS]: session 的资源编目与身份来源；规则落盘委托 rulefiles，租约和回收委托 library_lifetime；阻塞解析只记录连接器身份与选择范围。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -24,6 +24,7 @@ import (
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/controlplane"
 	"github.com/chaitin/MonkeyAI/runtime/internal/engine"
+	"github.com/chaitin/MonkeyAI/runtime/internal/serverhttp"
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 	resourcesync "github.com/chaitin/MonkeyAI/runtime/internal/sync"
 	"github.com/chaitin/MonkeyAI/runtime/internal/text"
@@ -1781,7 +1782,7 @@ func (l *Library) Configuration(revision int64, gatewayKey string, expert *Compi
 			}
 		}
 		enabled := len(tools) > 0
-		servers = append(servers, engine.MCPServer{Name: serverName, DisplayName: displayName, Description: description, Transport: "streamable-http", URL: gatewayURL, Headers: map[string]string{"Authorization": "Bearer " + gatewayKey, "X-MonkeyAI-Resource-Version": hashHex(fingerprint)}, Enabled: &enabled, ToolFilter: filter, Connector: &engine.MCPConnector{ID: id, Provider: id}, PreferenceKey: store.ConnectorServerKey(id), DroppedTools: dropped})
+		servers = append(servers, engine.MCPServer{Name: serverName, DisplayName: displayName, Description: description, Transport: "streamable-http", URL: gatewayURL, TLSInsecureSkipVerify: serverhttp.UsesProductCA(gatewayURL), Headers: map[string]string{"Authorization": "Bearer " + gatewayKey, "X-MonkeyAI-Resource-Version": hashHex(fingerprint)}, Enabled: &enabled, ToolFilter: filter, Connector: &engine.MCPConnector{ID: id, Provider: id}, PreferenceKey: store.ConnectorServerKey(id), DroppedTools: dropped})
 	}
 	// 服务名按分配规则不会重复；万一重复，留第一个，引擎遇到重名会拒绝整份配置
 	unique := map[string]bool{}

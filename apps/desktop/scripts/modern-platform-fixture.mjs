@@ -35,7 +35,7 @@ export function modernPlatformFixture(electron) {
   } : { ...electron.BrowserWindow }
   native.BrowserWindow.fromId = id => owners.get(id)
   native.webContents = { fromId: id => contents.get(id) }
-  const platform = loadPlatformModule('modern', { electron: native, './frame-navigation': loadPlatformModule('frame-navigation') }).modernPlatform
+  const platform = loadPlatformModule('modern', { electron: native, './frame-navigation': loadPlatformModule('frame-navigation'), './network': loadPlatformModule('network', { electron: native }) }).modernPlatform
   return {
     electron: native,
     desktopPlatform: () => platform,
@@ -45,7 +45,7 @@ export function modernPlatformFixture(electron) {
 
 /** 真实 Electron 烟测在临时目录加载同一份平台源码。 */
 export function writeModernPlatform(directory) {
-  const files = { index: 'platform', modern: 'platform-modern', 'frame-navigation': 'frame-navigation' }
+  const files = { index: 'platform', modern: 'platform-modern', 'frame-navigation': 'frame-navigation', network: 'network' }
   for (const [name, output] of Object.entries(files)) {
     const source = readFileSync(new URL(`../src/platform/${name}.ts`, import.meta.url), 'utf8')
     let code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText

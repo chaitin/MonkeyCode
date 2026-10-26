@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖能力协议、设计会话与 runtime 网关配置。
+ * [INPUT]: 依赖能力协议、设计会话、runtime 网关配置与宿主网络策略。
  * [OUTPUT]: 组装共享的制作进度与媒体恢复协调器，提供设计能力及媒体依赖组装、制作计划缺省图片模型的会话绑定、按会话类型隔离的画布工具定义，媒体生成不依赖旧制作状态机，仅校验实际目标类型、锁定与忙碌状态，普通任务开放图片生成、图片编辑、视频能力只读查询与视频生成；预览原始错误透传到调用方与日志；截图携带独立取消信号与显式通道选择。
  * [POS]: 设计进程组合根；界面媒体内容走独立有界二进制处理，凭据只在能力进程使用。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -64,7 +64,7 @@ export interface DesignCapabilityOptions {
   /** runtime 的本机 HTTP 面；截图经它的 /cap 调渲染能力 */
   endpoint(): RuntimeEndpoint | null
   log(line: string): void
-  /** 测试替身：媒体网关请求 */
+  /** 宿主网络策略：目录、预览与媒体请求共用；测试可替换 */
   fetch?: typeof globalThis.fetch
   /** 测试替身：设计资源客户端；缺省时经 ACP、本机桥接与 hub 直连组装 */
   resources?: DesignResourceClient
@@ -109,7 +109,7 @@ export class DesignCapability implements CapabilityProvider {
     })
     this.bundled = createBundledResources()
     this.catalog = designCatalogSource(this.resources, () => this.preferredSource(), this.bundled)
-    this.canvas = new DesignCanvasService(this.sessions, undefined, url => this.resources.isTrustedUrl(url))
+    this.canvas = new DesignCanvasService(this.sessions, undefined, url => this.resources.isTrustedUrl(url), options.fetch)
     const artifacts = new MediaArtifactStore(this.sessions)
     this.media = new MediaService({
       resolveModel: async (sessionId, modelId) => {

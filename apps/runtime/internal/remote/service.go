@@ -1,5 +1,5 @@
-// [INPUT]: 依赖设备身份、用户开关、服务端发现、条件撤销和 endpoint。
-// [OUTPUT]: 提供本机远程状态、显式启停、在线发现刷新、账号暂停和进程关闭。
+// [INPUT]: 依赖设备身份、用户开关、服务端发现、启动时 HTTP 传输、条件撤销和 endpoint。
+// [OUTPUT]: 提供本机远程状态、显式启停、在线发现刷新、账号暂停和进程关闭；后台握手固定使用启动时的传输。
 // [POS]: 托管与独立执行端共用的生命周期入口；状态代次隔离迟到网络结果。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package remote
@@ -7,6 +7,7 @@ package remote
 import (
 	"context"
 	"errors"
+	"net/http"
 	"sync"
 	"time"
 
@@ -58,6 +59,16 @@ type Service struct {
 func NewService(options ServiceOptions) *Service {
 	options.DataKey = append([]byte(nil), options.DataKey...)
 	options.ExecutionSeed = append([]byte(nil), options.ExecutionSeed...)
+	// 后台拨号可能正在取消；退出时不再读取已被命令恢复的全局传输。
+	client := http.DefaultClient
+	if options.HTTPClient != nil {
+		client = options.HTTPClient
+	}
+	copied := *client
+	if copied.Transport == nil {
+		copied.Transport = http.DefaultTransport
+	}
+	options.HTTPClient = &copied
 	if options.RetryMin <= 0 {
 		options.RetryMin = time.Second
 	}

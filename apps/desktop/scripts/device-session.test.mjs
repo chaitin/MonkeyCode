@@ -60,6 +60,7 @@ function fixture(t, existingRoot) {
   const platform = modernPlatformFixture(electron)
   const module = { exports: {} }
   new Function('require', 'exports', 'module', code)(name => name === 'electron' ? electron : name === '../platform' ? platform : name === './web-security' ? security
+    : name === './server-certificates' ? { fetchWithServerCertificate: (input, init) => platform.desktopPlatform().fetch(input, init) }
     : name === './design-csp' ? loadSource('../src/main/design-csp.ts') : require(name), module.exports, module)
   return { root, partitions, calls, electron, ...module.exports }
 }

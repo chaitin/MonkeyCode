@@ -1,5 +1,5 @@
-// [INPUT]: 依赖安装状态根、设备码授权、独立凭据目录、可选内嵌引擎校验及既有 App 和隧道。
-// [OUTPUT]: 接通独立登录、启动与退出；无需 Electron 或 stdin init。
+// [INPUT]: 依赖安装状态根、设备码授权、服务器 TLS 策略、独立凭据目录、可选内嵌引擎校验及既有 App 和隧道。
+// [OUTPUT]: 接通独立登录、启动与退出；按登录输入或已保存账号限定 CA 范围，无需 Electron 或 stdin init。
 // [POS]: Headless 命令编排；沿用设备目标、执行锁和业务协议，不迁移 Desktop 数据。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package main
@@ -22,6 +22,7 @@ import (
 	"github.com/chaitin/MonkeyAI/runtime/internal/profilelock"
 	"github.com/chaitin/MonkeyAI/runtime/internal/remote"
 	"github.com/chaitin/MonkeyAI/runtime/internal/reporting"
+	"github.com/chaitin/MonkeyAI/runtime/internal/serverhttp"
 )
 
 func standaloneFailure(err error) int {
@@ -70,6 +71,11 @@ func standaloneLogin(root, server, expectedUser, name, expectedServerID string) 
 	}
 	ctx, cancel := runtimeContext()
 	defer cancel()
+	restoreHTTP, err := serverhttp.Install(normalized)
+	if err != nil {
+		return standaloneFailure(err)
+	}
+	defer restoreHTTP()
 	session, err := identity.AuthorizeDevice(ctx, identity.DeviceLoginOptions{
 		ServerURL: normalized, MachineID: i.MachineID, ExecutionPublicKey: i.PublicKey(), DisplayName: name,
 		Platform: runtime.GOOS, Arch: runtime.GOARCH, ExpectUser: expectedUser, ExpectServerID: expectedServerID,
@@ -221,6 +227,11 @@ func standaloneLogout(root string) int {
 	if _, err := i.OwnedCredentials(account); err != nil {
 		return standaloneFailure(err)
 	}
+	restoreHTTP, err := serverhttp.Install(account.ServerURL)
+	if err != nil {
+		return standaloneFailure(err)
+	}
+	defer restoreHTTP()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	identity.RevokeStoredCredentials(ctx, i.CredentialsDir(account), i.DataKey, func(line string) { logf("%s", line) })

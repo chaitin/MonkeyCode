@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖账号投影、服务器地址输入、品牌查询与浏览器登录流程。
  * [OUTPUT]: 提供首次登录、添加账号与本机账号继续登录的页面；登录错误保留选择复制。
- * [POS]: 登录入口；品牌跟随待登录账号或输入草稿，查询不阻塞登录。
+ * [POS]: 登录入口；品牌跟随待登录账号或输入草稿，查询不阻塞登录；历史账号登录失败后回填其服务器，便于调整后重试。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useState } from 'react'
@@ -53,7 +53,12 @@ export function LoginPage() {
   // 本机已有账号点一下就继续：退出登录只是删掉凭证、账号还在，没必要重填私有化地址。
   const pick = (target: AccountSummary) => {
     setPending(target.id)
-    void signIn.switchTo(target.id).then(done)
+    void signIn.switchTo(target.id).then(result => {
+      if (result === 'failed') {
+        setDraft(draftFrom(target.server))
+      }
+      done(result)
+    })
   }
 
   const submit = () => {

@@ -63,6 +63,7 @@ export interface McpServer extends ResourceOwnership {
   args?: string[]
   env?: Record<string, string>
   url?: string
+  tls_insecure_skip_verify?: boolean
   headers?: Record<string, string>
   enabled?: boolean
   tool_states?: Record<string, boolean>
