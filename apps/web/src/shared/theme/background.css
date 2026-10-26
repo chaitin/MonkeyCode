@@ -147,8 +147,10 @@ html[data-custom-background] {
   /* 高亮和主按钮比面板更实，但仍跟着同一根滑杆走，拉满时也留一半壁纸。 */
   --theme-accent-veil: color-mix(in oklab, var(--sidebar-accent) calc((1 - var(--theme-background-opacity, 0) * .5) * 100%), transparent);
   --theme-control-veil: color-mix(in oklab, var(--primary) calc((1 - var(--theme-background-opacity, 0) * .4) * 100%), transparent);
-  /* 任务模式是反白胶囊（深底浅字），不能套侧栏的灰，只让底色跟着滑杆变浅。 */
+  /* 浅色和深色的任务模式是反白胶囊（深底浅字），不能套侧栏的灰，只让底色跟着滑杆变浅。
+     冰川蓝和磨砂灰不是反白胶囊，选中沿用平面主色浅底。 */
   --theme-invert-veil: color-mix(in oklab, var(--foreground) calc((1 - var(--theme-background-opacity, 0) * .35) * 100%), transparent);
+  --theme-emboss-selected-veil: color-mix(in oklab, color-mix(in oklab, var(--primary) 16%, var(--emboss-paper)) calc((1 - var(--theme-background-opacity, 0) * .35) * 100%), transparent);
 
 }
 
@@ -158,9 +160,6 @@ html:root[data-custom-background] .app-shell :is(
   .design-session-chat,
   .chat-page [data-slot='page-header'],
   .design-session-chat [data-slot='page-header'],
-  .conversation-composer .composer-frame,
-  .conversation-composer[data-expanded] .composer-frame,
-  .new-session-entry .composer-frame,
   .composer-surface,
   .design-task-modes,
   .design-category-row > button,
@@ -216,6 +215,35 @@ html:root[data-custom-background] .app-shell :is(
 
 html:root[data-custom-background] .app-shell .design-session-chat::before {
   clip-path: inset(0 round var(--design-panel-radius));
+}
+
+/* 输入框有两种卡片模型：
+   普通会话的圆角边框在输入区（8px），壁纸就铺在输入区上；
+   浮雕主题、创建页、画布和展开态的圆角在 composer-frame（16–22px），
+   壁纸必须跟着 frame 走，否则内层 8px 的角会从大圆角里探出直角。
+   同一条链上只许一层铺壁纸，多铺一层还会把纸色叠深，露出一个矩形。 */
+html:root[data-custom-background]:is([data-theme='century-blue'], [data-theme='textured-gray']) .app-shell .conversation-composer .composer-frame,
+html:root[data-custom-background] .app-shell :is(
+  .new-session-entry .composer-frame,
+  .conversation-composer[data-canvas-layout] .composer-frame,
+  .conversation-composer[data-expanded] .composer-frame
+) {
+  background-color: transparent;
+  background-image: var(--theme-panel-fill);
+  background-size: cover;
+  background-position: center;
+  background-attachment: fixed;
+  background-repeat: no-repeat;
+}
+
+html:root[data-custom-background]:is([data-theme='century-blue'], [data-theme='textured-gray']) .app-shell .conversation-composer .composer-frame .composer-surface,
+html:root[data-custom-background] .app-shell :is(
+  .new-session-entry .composer-frame,
+  .conversation-composer[data-canvas-layout] .composer-frame,
+  .conversation-composer[data-expanded] .composer-frame
+) .composer-surface {
+  background-color: transparent;
+  background-image: none;
 }
 
 /* 页头和浏览器区若再铺一层固定纸色，会从圆角里探出直角，盖住上面那层裁切。 */
@@ -386,9 +414,17 @@ html:root[data-custom-background] .search-dialog-option[aria-selected='true'] {
   background-image: none;
 }
 
-html:root[data-custom-background] .design-task-modes button[aria-pressed='true'] {
+html:root[data-custom-background]:not([data-theme='century-blue']):not([data-theme='textured-gray']) .design-task-modes button[aria-pressed='true'] {
   background-color: var(--theme-invert-veil);
   background-image: none;
+}
+
+/* 壁纸不能把冰川蓝、磨砂灰的选中项改回反白胶囊。底色仍随滑杆变淡，文字保持页面主色。 */
+html:root[data-custom-background]:is([data-theme='century-blue'], [data-theme='textured-gray']) .design-task-modes button[aria-pressed='true'] {
+  background-color: var(--theme-emboss-selected-veil);
+  background-image: none;
+  color: var(--primary-text);
+  box-shadow: none;
 }
 
 /* 输入框底栏在卡片里面，再铺一层纸色会叠深。只留卡片那一层。 */
