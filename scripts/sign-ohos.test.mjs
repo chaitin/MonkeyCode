@@ -9,7 +9,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { discoverMaterial, profileDevices } from './sign-ohos.mjs'
+import { discoverMaterial, parseUdid, profileDevices } from './sign-ohos.mjs'
 
 /** 造一个最小 p7b：载荷是明文 JSON，前后各带一段非 JSON 字节 */
 function profile(path, payload) {
@@ -84,4 +84,18 @@ test('只有上架 Profile 时照常选中它', () => {
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
+})
+
+test('parseUdid 从 bm 输出里取出 UDID 并统一大写', () => {
+  const real = 'udid of current device is :\n735fae1473156bf0c9c9f5faa82cc229df71e24f5f6719f22205d16497645176\n'
+  assert.equal(parseUdid(real), udid)
+  assert.equal(parseUdid('no udid here'), undefined)
+  assert.equal(parseUdid(undefined), undefined)
+})
+
+test('连接序列号不能当 UDID 用', () => {
+  // hdc list targets 给的是这个；拿它去比白名单永远不匹配
+  const serial = '73P0225C16000869'
+  assert.equal(parseUdid(serial), undefined)
+  assert.notEqual(serial, udid)
 })

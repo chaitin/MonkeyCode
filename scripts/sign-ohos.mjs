@@ -141,12 +141,42 @@ function newestArtifact(dir, suffix) {
   return found.at(-1)
 }
 
-/** 设备已连接时返回 UDID；没连返回 undefined */
+/**
+ * 设备已连接时返回 { serial, udid }；没连返回 undefined。
+ *
+ * hdc list targets 给的是连接序列号（73P0225C16000869 那种），Profile 里的
+ * debug-info.device-ids 是设备的 UDID（十六进制串），两者不是一回事：
+ * 白名单只能拿 bm get --udid 的结果去比。拿序列号比会永远不匹配。
+ */
 function connectedDevice() {
   try {
     const out = execFileSync('hdc', ['list', 'targets'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
-    const udid = out.split('\n').map(line => line.trim()).find(line => line && !line.startsWith('['))
-    return udid || undefined
+    const serial = out.split('\n').map(line => line.trim()).find(line => line && !line.startsWith('['))
+    if (!serial) return undefined
+    return { serial, udid: deviceUdid(serial) }
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * 从 `bm get --udid` 的输出里取 UDID。实际输出是两行：
+ *   udid of current device is :
+ *   735FAE14...
+ * 统一转大写，和 Profile 里的写法对齐后再比较。
+ */
+export function parseUdid(text) {
+  const match = /[0-9A-Fa-f]{32,}/.exec(text ?? '')
+  return match?.[0]?.toUpperCase()
+}
+
+/** 读设备自己的 UDID；取不到就返回 undefined，由调用方决定怎么退化 */
+function deviceUdid(serial) {
+  try {
+    const out = execFileSync('hdc', ['-t', serial, 'shell', 'bm', 'get', '--udid'], {
+      encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
+    })
+    return parseUdid(out)
   } catch {
     return undefined
   }
@@ -214,20 +244,23 @@ export function signLocal(project, options) {
   })
 
   if (options.install) {
-    const udid = connectedDevice()
-    if (!udid) throw new Error('没有连接的设备：先 hdc list targets 确认，或去掉 --install')
+    const device = connectedDevice()
+    if (!device) throw new Error('没有连接的设备：先 hdc list targets 确认，或去掉 --install')
     if (!material) throw new Error('--unsigned 只改名输出，不能装：去掉 --unsigned 用签名材料重新签')
     // release 材料同样能装，但 Profile 必须登记了这台设备；没有白名单的只能上架
-    const devices = profileDevices(material.profile).udids
+    const devices = profileDevices(material.profile).udids.map(id => id.toUpperCase())
     if (devices.length === 0) {
       throw new Error(`${relative(project, material.profile)} 没有设备白名单，装上会报 9568322：把设备 UDID 加进 AGC 的 targeted Profile 后再试`)
     }
-    if (!devices.includes(udid)) {
-      throw new Error(`Profile 的白名单是 ${devices.join(', ')}，当前设备是 ${udid}：换一份 Profile，或在 AGC 里补上这个 UDID`)
+    if (!device.udid) {
+      throw new Error(`读不到 ${device.serial} 的 UDID（hdc shell bm get --udid 失败）：Profile 白名单是 ${devices.join(', ')}，无法确认能否安装`)
     }
-    console.log(`\n安装到 ${udid}`)
-    execFileSync('hdc', ['install', '-r', artifacts.hap], { stdio: 'inherit' })
-    restartApp(project)
+    if (!devices.includes(device.udid)) {
+      throw new Error(`Profile 的白名单是 ${devices.join(', ')}，${device.serial} 的 UDID 是 ${device.udid}：换一份 Profile，或在 AGC 里补上这个 UDID`)
+    }
+    console.log(`\n安装到 ${device.serial}（UDID ${device.udid}）`)
+    execFileSync('hdc', ['-t', device.serial, 'install', '-r', artifacts.hap], { stdio: 'inherit' })
+    restartApp(project, device.serial)
   }
 
   return artifacts
@@ -237,7 +270,7 @@ export function signLocal(project, options) {
  * 覆盖安装后旧进程还在跑（装的是新包，跑的是旧代码），必须停掉再起。
  * 起不来的情况不抛错：安装已经成功，启动失败要去看 bootstrap.log / main.log，不该让脚本以一个无关的失败码结束。
  */
-function restartApp(project) {
+function restartApp(project, serial) {
   const appJson = readFileSync(join(project, 'harmony/AppScope/app.json5'), 'utf8')
   const bundle = /"bundleName"\s*:\s*"([^"]+)"/.exec(appJson)?.[1]
   const moduleJson = readFileSync(join(project, 'harmony/electron/src/main/module.json5'), 'utf8')
@@ -248,8 +281,9 @@ function restartApp(project) {
   }
   console.log(`\n重启应用 ${bundle}`)
   try {
-    execFileSync('hdc', ['shell', 'aa', 'force-stop', bundle], { stdio: 'inherit' })
-    execFileSync('hdc', ['shell', 'aa', 'start', '-a', ability, '-b', bundle], { stdio: 'inherit' })
+    const target = serial ? ['-t', serial] : []
+    execFileSync('hdc', [...target, 'shell', 'aa', 'force-stop', bundle], { stdio: 'inherit' })
+    execFileSync('hdc', [...target, 'shell', 'aa', 'start', '-a', ability, '-b', bundle], { stdio: 'inherit' })
   } catch (error) {
     console.log(`  重启失败（安装已完成，手动启动即可）：${error instanceof Error ? error.message : String(error)}`)
   }
