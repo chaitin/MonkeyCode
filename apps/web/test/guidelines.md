@@ -317,7 +317,7 @@
 - `storage-section.test.ts`：验证平台、能力与窗口目标共同筛选分区；回归场景包括：存储分区只在 Windows 上列出，展示位置、占用与上次迁移结果，Windows 上的凭据提示不提钥匙串，确认只回传计划 token，默认迁移并保留旧数据、勾选后才删除，选重新开始时不删且说明数据留在哪里，放不下现有数据时只能重新开始，直接使用已有数据时不提供删除，环境变量锁定与浏览器版无入口。远程窗口隐藏存储入口，深链接回到账户，直接渲染也不调用本机接口。
 - `style-card.test.ts`：回归场景包括：a style question from the engine always shows the card, even while the design state is still being fetched。
 - `terminal-clipboard.test.ts`：回归场景包括：macOS copies and pastes with Cmd and leaves everything else to xterm；macOS 的 ⌘K 清屏，其他平台的 Ctrl+K 留给 shell，清屏的菜单标签只在 macOS 有。
-- `terminal-pane.test.ts`：实际终端服务、传输和 xterm 验证显示缓存、标题、焦点、剪贴板与 ⌘K 清屏（吃掉按键、不落到全局快捷键）；恢复不启动 shell。
+- `terminal-pane.test.ts`：实际终端服务、传输和 xterm 验证显示缓存、标题、焦点、剪贴板与 ⌘K 清屏（吃掉按键、不落到全局快捷键）；恢复不启动 shell。隔离 DOM 提供 JSDOM 的真实 MutationObserver，结束后恢复全局对象。
 - `thinking-preferences.test.ts`：通过共享加载器验证偏好串行保存、配置版本保护与账号切换后的响应隔离。
 - `tool-details.test.ts`：回归命令与结果复制、文件/搜索/编辑专用视图、未知 MCP 完整原始参数及空值类型、结果优先且调用详情默认收起；后台命令审批直接显示完整命令与目录。
 - `tool-output.test.ts`：回归场景包括：a truncated tool output shows its full length and loads the complete text on demand without touching the call。

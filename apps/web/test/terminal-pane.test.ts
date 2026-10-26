@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖真实终端服务、传输、xterm 解析器及隔离 DOM。
+ * [INPUT]: 依赖真实终端服务、传输、xterm 解析器及 JSDOM 的 DOM 与 MutationObserver。
  * [OUTPUT]: 验证恢复、显示缓存、剪贴板和退出；打开外部链接失败不改变终端连接。
  * [POS]: 终端界面迁移回归；只替换网络、字体布局与菜单外壳。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -27,6 +27,7 @@ Object.defineProperty(dom.window.navigator, 'clipboard', {
 const previous = new Map<string, PropertyDescriptor | undefined>()
 for (const [name, value] of Object.entries({
   window: dom.window, document: dom.window.document, navigator: dom.window.navigator,
+  MutationObserver: dom.window.MutationObserver,
   IS_REACT_ACT_ENVIRONMENT: true,
   ResizeObserver: class { observe() {} disconnect() {} },
 })) {
