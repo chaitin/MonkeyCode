@@ -91,6 +91,16 @@ export default {
     flagsPartialFailed: '{{total}} 个会话中有 {{failed}} 个失败，已恢复原状',
   },
   common: { cancel: '取消', confirm: '确定', save: '保存' },
+  support: {
+    communityTitle: '微信交流群',
+    qrAlt: '微信交流群二维码',
+    enlargeQr: '点击放大二维码',
+    scanHint: '打开微信扫一扫，加入交流群。',
+    closeQr: '关闭二维码',
+    consultTitle: '咨询购买',
+    consultHint: '了解产品方案与购买方式，欢迎联系我们。',
+    consultAction: '前往咨询',
+  },
   feedback: {
     entry: '反馈',
     title: '意见反馈',

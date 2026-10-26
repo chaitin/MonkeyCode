@@ -94,6 +94,16 @@ export default {
     flagsPartialFailed: '{{failed}} of {{total}} sessions failed and were restored',
   },
   common: { cancel: 'Cancel', confirm: 'Confirm', save: 'Save' },
+  support: {
+    communityTitle: 'WeChat community',
+    qrAlt: 'WeChat community QR code',
+    enlargeQr: 'Enlarge QR code',
+    scanHint: 'Scan with WeChat to join the community.',
+    closeQr: 'Close QR code',
+    consultTitle: 'Contact sales',
+    consultHint: 'Get in touch to explore our products and purchase options.',
+    consultAction: 'Contact us',
+  },
   feedback: {
     entry: 'Feedback',
     title: 'Send feedback',

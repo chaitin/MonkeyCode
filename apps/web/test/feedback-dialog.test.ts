@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖真实反馈组件、草稿仓库与隔离的截图和提交宿主。
+ * [OUTPUT]: 验证自动截图、身份遮蔽、草稿恢复、附件预览与联系入口隔离。
+ * [POS]: 反馈交互回归；联系二维码不能被当作反馈截图提交。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
@@ -21,6 +27,7 @@ test('opening captures the page first, closing keeps the draft, reopening with a
   let captures = 0
   let shot = new Uint8Array([137, 80, 78, 71])
   const submitted: unknown[] = []
+  const externalUrls: string[] = []
   const pass = ({ children }: any) => React.createElement('div', null, children)
   // 截图那一刻侧栏的名字和邮箱要打着码，抓完就放开
   const holdsAtCapture: number[] = []
@@ -47,7 +54,7 @@ test('opening captures the page first, closing keeps the draft, reopening with a
       SelectTrigger: () => null, SelectContent: () => null, SelectItem: () => null, SelectValue: () => null,
     },
     '@/shared/ui/ZoomViewer': { ZoomViewer: ({ title, children }: any) => React.createElement('div', { 'data-zoom': title }, children) },
-    '@/services/host': { host: { kind: 'electron', captureWindow: async () => { captures++; holdsAtCapture.push(readHolds()); return { mimeType: 'image/png', data: shot } } } },
+    '@/services/host': { host: { kind: 'electron', captureWindow: async () => { captures++; holdsAtCapture.push(readHolds()); return { mimeType: 'image/png', data: shot } }, openExternal: async (url: string) => { externalUrls.push(url) } } },
     '@/services/feedback': { submitFeedback: async (input: unknown) => { submitted.push(input); return { data: { id: 'f1', created_at: 'now', attachments: [], created: true }, error: null } } },
   })
   const { useFeedbackDialog } = loader.load(loader.source('features/feedback/dialog-store.ts'))
@@ -71,9 +78,17 @@ test('opening captures the page first, closing keeps the draft, reopening with a
   assert.equal(captures, 1)
   assert.deepEqual(holdsAtCapture, [1], 'the identity mask is held while the page is captured')
   assert.equal(useIdentityMask.getState().holds, 0, 'and released once the capture is attached')
-  await until(() => container.querySelectorAll('img').length === 1, 'the capture is attached as a thumbnail')
-  assert.equal(container.querySelector('img')?.getAttribute('alt'), 'screenshot-1.png')
-  assert.match(container.querySelector('img')?.getAttribute('src') ?? '', /^data:image\/png;base64,/)
+  await until(() => container.querySelectorAll('form img').length === 1, 'the capture is attached as a thumbnail')
+  assert.equal(container.querySelector('form img')?.getAttribute('alt'), 'screenshot-1.png')
+  assert.match(container.querySelector('form img')?.getAttribute('src') ?? '', /^data:image\/png;base64,/)
+
+  // 联系入口在表单外，打开咨询不会提交或清空反馈，也不会把二维码加入附件。
+  const consult = [...container.querySelectorAll('button')].find(button => button.textContent?.includes('support.consultAction'))!
+  assert.equal(consult.closest('form'), null)
+  await React.act(async () => consult.click())
+  assert.deepEqual(externalUrls, ['https://baizhi.cloud/consult?utm_source=monkeyai-desktop&utm_medium=app&utm_content=feedback'])
+  assert.equal(submitted.length, 0)
+  assert.equal(useFeedbackDialog.getState().draft.images.length, 1)
 
   // 输入正文，关闭，再打开：正文和截图都还在，草稿里已经有截图就不会再截（页面水印会变，靠字节去重拦不住）
   const textarea = container.querySelector('textarea')!
@@ -92,16 +107,16 @@ test('opening captures the page first, closing keeps the draft, reopening with a
   await until(() => container.querySelector('[data-dialog]') !== null, 'the dialog reopens')
   await React.act(async () => { await new Promise(resolve => setTimeout(resolve, 150)) })
   assert.equal(captures, 1, 'a draft that already has a screenshot is resumed, not re-captured')
-  assert.equal(container.querySelectorAll('img').length, 1)
+  assert.equal(container.querySelectorAll('form img').length, 1)
   assert.equal(container.querySelector('textarea')?.value, '画布拖图片会卡住')
 
   // 删掉截图再打开：没有截图了，重新截当前页面；缩略图点开放大
   const remove = container.querySelector('button[aria-label="feedback.images.remove name=screenshot-1.png"]') as HTMLButtonElement
   await React.act(async () => remove.click())
-  assert.equal(container.querySelectorAll('img').length, 0)
+  assert.equal(container.querySelectorAll('form img').length, 0)
   await closeDialog()
   await React.act(async () => useFeedbackDialog.getState().show())
-  await until(() => container.querySelectorAll('img').length === 1, 'an empty screenshot list is filled again on open')
+  await until(() => container.querySelectorAll('form img').length === 1, 'an empty screenshot list is filled again on open')
   assert.equal(captures, 2)
   const thumb = container.querySelector('button[aria-label="feedback.images.view name=screenshot-1.png"]') as HTMLButtonElement
   await React.act(async () => thumb.click())

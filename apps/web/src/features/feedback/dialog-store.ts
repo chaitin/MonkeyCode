@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 zustand、反馈协议及 images 的截图限额与幂等键生成。
+ * [OUTPUT]: 提供反馈草稿类型、空草稿判断及 useFeedbackDialog 状态仓库。
+ * [POS]: 保存跨弹窗关闭的草稿；打开请求交给 FeedbackDialog 截图后展示。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { create } from 'zustand'
 import type { FeedbackCategory } from '@monkeyai/protocol'
 import { acceptImages, attemptKey, type ImageDraft } from './images'

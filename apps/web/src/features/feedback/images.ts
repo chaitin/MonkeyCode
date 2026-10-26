@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖反馈协议的图片类型与容量限制，以及浏览器 FileReader。
+ * [OUTPUT]: 提供截图校验、图片筛选、data URL 读取与幂等键生成。
+ * [POS]: 反馈图片进入草稿前的校验边界；弹窗与草稿仓库共用。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { FEEDBACK_IMAGE_BYTES_MAX, FEEDBACK_IMAGE_TYPES, FEEDBACK_IMAGES_MAX, FEEDBACK_IMAGES_TOTAL_BYTES_MAX, type FeedbackImageType } from '@monkeyai/protocol'
 
 // 截图在进入表单时就按服务端的规则拦下：类型、单张大小、张数和合计大小。

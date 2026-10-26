@@ -17,7 +17,7 @@
 - `file-preview.ts`：识别可尝试浏览器播放的视频容器；浏览器降级 HTML 的 CSP、项目预览入口判断及普通文件的双向滚动兜底；只解锁根页面和真实溢出的顶层裁切容器，保留原始尺寸、内部裁切与现有滚动，检查后加载及动态新增内容，不修改源文件。
 - `workspace-video.ts`：本机限时地址或远程鉴权媒体代理；保留精确文件引用，错误映射与两项下载并发。原生保存只传来源与取消标识，浏览器交下载管理器，不创建整文件 Blob。
 - `ui/WorkspaceVideoPlayer.tsx`：对话和文件共用懒加载、单视频播放、离屏/后台暂停与释放、画中画/全屏保护、缓冲超时、有限续签、进度/速度/音量恢复、文件变化确认、解码和掉帧提示以及下载取消。
-- `links.ts`：产品官网与 GitHub 仓库地址，websiteUrl 给官网链接带 UTM 来源参数；官网给侧栏账号菜单与设置页「关于」，仓库地址只在「关于」，桌面 Help 菜单另有同值常量。
+- `links.ts`：产品官网、GitHub 仓库与咨询购买地址；websiteUrl 与 consultUrl 共用 UTM 规则：source 为 monkeyai-desktop，medium 为 app，content 由入口传入。桌面 Help 菜单另存官网地址。
 - `model-brand.ts`：按模型信息匹配品牌标识和图标。
 - `model-brand-icons.ts`：由脚本生成的品牌 SVG 数据，不手工改写。
 - `notifications.css`：界面通知的展示样式。对话框打开时，顶部通知改到窗口底部，避开标题。
@@ -39,6 +39,8 @@
 - `markdown/file-reference.css`：文件引用的原位状态、紧凑目录入口、悬浮复制和键盘焦点样式。
 
 子模块：
+
+- [support/guidelines.md](support/guidelines.md)：关于与反馈共用的微信群二维码、放大弹窗与咨询购买入口。
 
 - [hotkeys/guidelines.md](hotkeys/guidelines.md)：全局快捷键目录、按键监听与组合键展示。
 

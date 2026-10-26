@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖反馈草稿、截图校验、账号遮蔽、宿主截图、提交服务与 SupportContacts。
+ * [OUTPUT]: 提供 FeedbackDialog，组合反馈表单、截图预览与微信群和咨询入口。
+ * [POS]: 全局唯一的反馈弹窗；打开前截图，关闭保留草稿，提交成功后清空；咨询来源标为 feedback。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -17,6 +23,7 @@ import { holdIdentityMask } from '@/entities/account/identity'
 import { submitFeedback } from '@/services/feedback'
 import { host } from '@/services/host'
 import { errorMessage } from '@/shared/errors'
+import { SupportContacts } from '@/shared/support/SupportContacts'
 import { isDraftEmpty, useFeedbackDialog } from './dialog-store'
 import { FEEDBACK_ACCEPT, acceptImages, imageFiles, readImageDataUrl, type ImageDraft } from './images'
 
@@ -134,128 +141,133 @@ export function FeedbackDialog() {
   const categories = FEEDBACK_CATEGORIES.map(value => ({ value, label: t(`feedback.categories.${value}`) }))
   return (
     <Dialog open={open} onOpenChange={next => { if (!next && !busy) close() }}>
-      <DialogContent className="sm:max-w-lg" closeLabel={t('feedback.close')}>
+      <DialogContent className="sm:max-w-3xl" closeLabel={t('feedback.close')}>
         <DialogHeader>
           <DialogTitle>{t('feedback.title')}</DialogTitle>
           <DialogDescription>{t('feedback.hint', { count: FEEDBACK_IMAGES_MAX })}</DialogDescription>
         </DialogHeader>
-        <form
-          className="flex min-w-0 flex-col gap-4"
-          onSubmit={event => { event.preventDefault(); void submit() }}
-          onDragOver={event => event.preventDefault()}
-          onDrop={onDrop}
-        >
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div className="flex min-w-0 flex-col gap-2">
-              <Label htmlFor="feedback-category">{t('feedback.category')}</Label>
-              <Select value={category} items={categories} onValueChange={value => { if (value !== null) { setError(null); update({ category: value as FeedbackCategory }) } }} disabled={busy}>
-                <SelectTrigger id="feedback-category" className="w-full"><SelectValue /></SelectTrigger>
-                <SelectContent>{categories.map(option => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}</SelectContent>
-              </Select>
-            </div>
-            <div className="flex min-w-0 flex-col gap-2">
-              {/* 和左边 Label 一样的行高，两列的控件才能齐平 */}
-              <span id="feedback-rating-label" className="flex items-center text-sm leading-none font-medium">{t('feedback.rating')}</span>
-              <div role="radiogroup" aria-labelledby="feedback-rating-label" className="flex h-9 items-center gap-0.5">
-                {STARS.map(value => {
-                  const filled = rating !== null && value <= rating
-                  return (
-                    <button
-                      key={value}
-                      type="button"
-                      role="radio"
-                      aria-checked={rating === value}
-                      aria-label={t('feedback.ratingValue', { value })}
-                      title={rating === value ? t('feedback.ratingClear') : t('feedback.ratingValue', { value })}
-                      disabled={busy}
-                      className={cn('rounded-md p-1 transition-colors hover:text-amber-500 disabled:opacity-50', filled ? 'text-amber-500' : 'text-muted-foreground')}
-                      onClick={() => { setError(null); update({ rating: rating === value ? null : value }) }}
-                    >
-                      <HugeiconsIcon icon={StarIcon} size={20} strokeWidth={1.6} className={filled ? 'fill-current' : undefined} />
-                    </button>
-                  )
-                })}
+        <div className="grid min-w-0 gap-6 md:grid-cols-[minmax(0,1fr)_14rem]">
+          <form
+            className="flex min-w-0 flex-col gap-4"
+            onSubmit={event => { event.preventDefault(); void submit() }}
+            onDragOver={event => event.preventDefault()}
+            onDrop={onDrop}
+          >
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="flex min-w-0 flex-col gap-2">
+                <Label htmlFor="feedback-category">{t('feedback.category')}</Label>
+                <Select value={category} items={categories} onValueChange={value => { if (value !== null) { setError(null); update({ category: value as FeedbackCategory }) } }} disabled={busy}>
+                  <SelectTrigger id="feedback-category" className="w-full"><SelectValue /></SelectTrigger>
+                  <SelectContent>{categories.map(option => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}</SelectContent>
+                </Select>
+              </div>
+              <div className="flex min-w-0 flex-col gap-2">
+                {/* 和左边 Label 一样的行高，两列的控件才能齐平 */}
+                <span id="feedback-rating-label" className="flex items-center text-sm leading-none font-medium">{t('feedback.rating')}</span>
+                <div role="radiogroup" aria-labelledby="feedback-rating-label" className="flex h-9 items-center gap-0.5">
+                  {STARS.map(value => {
+                    const filled = rating !== null && value <= rating
+                    return (
+                      <button
+                        key={value}
+                        type="button"
+                        role="radio"
+                        aria-checked={rating === value}
+                        aria-label={t('feedback.ratingValue', { value })}
+                        title={rating === value ? t('feedback.ratingClear') : t('feedback.ratingValue', { value })}
+                        disabled={busy}
+                        className={cn('rounded-md p-1 transition-colors hover:text-amber-500 disabled:opacity-50', filled ? 'text-amber-500' : 'text-muted-foreground')}
+                        onClick={() => { setError(null); update({ rating: rating === value ? null : value }) }}
+                      >
+                        <HugeiconsIcon icon={StarIcon} size={20} strokeWidth={1.6} className={filled ? 'fill-current' : undefined} />
+                      </button>
+                    )
+                  })}
+                </div>
               </div>
             </div>
-          </div>
-          <div className="flex min-w-0 flex-col gap-2">
-            <div className="flex items-baseline justify-between gap-2">
-              <Label htmlFor="feedback-content">{t('feedback.content')}</Label>
-              <span className="text-xs tabular-nums text-muted-foreground" aria-hidden="true">{[...content].length}/{FEEDBACK_CONTENT_MAX}</span>
-            </div>
-            <Textarea
-              id="feedback-content"
-              value={content}
-              onChange={event => { setError(null); update({ content: event.target.value }) }}
-              onPaste={onPaste}
-              placeholder={t('feedback.contentPlaceholder')}
-              maxLength={FEEDBACK_CONTENT_MAX}
-              rows={5}
-              className="max-h-60 min-h-28"
-              disabled={busy}
-              autoFocus
-            />
-          </div>
-          <div className="flex min-w-0 flex-col gap-2">
-            <div className="flex items-center justify-between gap-2">
-              <span className="flex items-center text-sm leading-none font-medium">{t('feedback.images.label')}</span>
-              <Button type="button" variant="outline" size="sm" disabled={busy || images.length >= FEEDBACK_IMAGES_MAX} onClick={() => picker.current?.click()}>
-                <HugeiconsIcon icon={ImageAdd01Icon} size={16} />
-                {t('feedback.images.add')}
-              </Button>
-              <input
-                ref={picker}
-                type="file"
-                accept={FEEDBACK_ACCEPT}
-                multiple
-                hidden
-                onChange={event => {
-                  const files = imageFiles(event.target.files)
-                  // 清掉选择，同一个文件删掉后还能再选
-                  event.target.value = ''
-                  void addFiles(files)
-                }}
+            <div className="flex min-w-0 flex-1 flex-col gap-2">
+              <div className="flex items-baseline justify-between gap-2">
+                <Label htmlFor="feedback-content">{t('feedback.content')}</Label>
+                <span className="text-xs tabular-nums text-muted-foreground" aria-hidden="true">{[...content].length}/{FEEDBACK_CONTENT_MAX}</span>
+              </div>
+              <Textarea
+                id="feedback-content"
+                value={content}
+                onChange={event => { setError(null); update({ content: event.target.value }) }}
+                onPaste={onPaste}
+                placeholder={t('feedback.contentPlaceholder')}
+                maxLength={FEEDBACK_CONTENT_MAX}
+                rows={5}
+                className="max-h-60 min-h-28 flex-1"
+                disabled={busy}
+                autoFocus
               />
             </div>
-            {images.length > 0 ? (
-              <ul className="flex flex-wrap gap-2">
-                {images.map((image, index) => (
-                  <li key={`${index}-${image.name}`} className="relative size-16 overflow-hidden rounded-md border border-border bg-muted">
-                    <button type="button" className="block size-full cursor-zoom-in" aria-label={t('feedback.images.view', { name: image.name })} onClick={() => openPreview(index)}>
-                      <img src={image.dataUrl} alt={image.name} className="size-full object-cover" draggable={false} />
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={t('feedback.images.remove', { name: image.name })}
-                      disabled={busy}
-                      onClick={() => { setError(null); removeImage(index) }}
-                      className="absolute top-0.5 right-0.5 rounded-full bg-background/90 p-0.5 text-foreground shadow-xs hover:bg-background"
-                    >
-                      <HugeiconsIcon icon={Cancel01Icon} size={12} strokeWidth={2} />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="text-xs text-muted-foreground">{t('feedback.images.hint')}</p>
-            )}
-          </div>
-          {error && (
-            <p role="alert" className="text-xs break-all text-destructive">
-              {error}
-            </p>
-          )}
-          <DialogFooter className="sm:justify-between">
-            <Button type="button" variant="ghost" disabled={busy || isDraftEmpty(draft)} onClick={() => { setError(null); reset() }}>{t('feedback.clear')}</Button>
-            <div className="flex gap-2">
-              <Button type="button" variant="outline" disabled={busy} onClick={close}>{t('feedback.close')}</Button>
-              <Button type="submit" disabled={!canSend}>
-                {busy && <Spinner />}
-                {t(busy ? 'feedback.submitting' : 'feedback.submit')}
-              </Button>
+            <div className="flex min-w-0 flex-col gap-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center text-sm leading-none font-medium">{t('feedback.images.label')}</span>
+                <Button type="button" variant="outline" size="sm" disabled={busy || images.length >= FEEDBACK_IMAGES_MAX} onClick={() => picker.current?.click()}>
+                  <HugeiconsIcon icon={ImageAdd01Icon} size={16} />
+                  {t('feedback.images.add')}
+                </Button>
+                <input
+                  ref={picker}
+                  type="file"
+                  accept={FEEDBACK_ACCEPT}
+                  multiple
+                  hidden
+                  onChange={event => {
+                    const files = imageFiles(event.target.files)
+                    // 清掉选择，同一个文件删掉后还能再选
+                    event.target.value = ''
+                    void addFiles(files)
+                  }}
+                />
+              </div>
+              {images.length > 0 ? (
+                <ul className="flex flex-wrap gap-2">
+                  {images.map((image, index) => (
+                    <li key={`${index}-${image.name}`} className="relative size-16 overflow-hidden rounded-md border border-border bg-muted">
+                      <button type="button" className="block size-full cursor-zoom-in" aria-label={t('feedback.images.view', { name: image.name })} onClick={() => openPreview(index)}>
+                        <img src={image.dataUrl} alt={image.name} className="size-full object-cover" draggable={false} />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={t('feedback.images.remove', { name: image.name })}
+                        disabled={busy}
+                        onClick={() => { setError(null); removeImage(index) }}
+                        className="absolute top-0.5 right-0.5 rounded-full bg-background/90 p-0.5 text-foreground shadow-xs hover:bg-background"
+                      >
+                        <HugeiconsIcon icon={Cancel01Icon} size={12} strokeWidth={2} />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-xs text-muted-foreground">{t('feedback.images.hint')}</p>
+              )}
             </div>
-          </DialogFooter>
-        </form>
+            {error && (
+              <p role="alert" className="text-xs break-all text-destructive">
+                {error}
+              </p>
+            )}
+            <DialogFooter className="mt-auto sm:justify-between">
+              <Button type="button" variant="ghost" disabled={busy || isDraftEmpty(draft)} onClick={() => { setError(null); reset() }}>{t('feedback.clear')}</Button>
+              <div className="flex gap-2">
+                <Button type="button" variant="outline" disabled={busy} onClick={close}>{t('feedback.close')}</Button>
+                <Button type="submit" disabled={!canSend}>
+                  {busy && <Spinner />}
+                  {t(busy ? 'feedback.submitting' : 'feedback.submit')}
+                </Button>
+              </div>
+            </DialogFooter>
+          </form>
+          <aside className="min-w-0 border-t border-border pt-6 md:border-t-0 md:border-l md:pt-0 md:pl-5">
+            <SupportContacts placement="feedback" compact />
+          </aside>
+        </div>
         {/* 缩略图点开放大，和消息里的图片用同一个查看器 */}
         <Dialog open={previewImage !== undefined} onOpenChange={next => { if (!next) setPreview(null) }}>
           {previewImage && (

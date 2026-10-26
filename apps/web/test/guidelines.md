@@ -238,7 +238,7 @@
 - `duration.test.ts`：一轮用时文案的单位取舍与不足一秒的说法。
 - `message-footer.test.ts`：页脚的用时只给带起止时间的助手消息；补充消息前仅标分段结束，没有 endedAt 不标已结束；正文未到时活动行仍可用且不伪造用时。流式中的已用时按 runtime 起点加本机间隔每秒走字，新内容到达后不重复计时。
 - `expert-chip.test.ts`：验证输入框专家标识：通用助理不显示，选中专家显示名称与说明，新对话可改回通用助理，已有会话以资源状态为准且只读。
-- `feedback-dialog.test.ts`：回归场景包括：opening captures the page first, closing keeps the draft, reopening with a shot does not capture again, and thumbnails open the viewer。
+- `feedback-dialog.test.ts`：验证打开前截图与账号遮蔽、关闭后草稿恢复、已有截图不重复抓取与附件预览；咨询经宿主打开并携带 feedback 入口的 UTM，不触发表单提交，二维码不进入反馈附件。
 - `feedback.test.ts`：回归场景包括：screenshots are screened by type, size, count and total before they reach the runtime。
 - `file-preview.test.ts`：验证普通 HTML 文件双向滚动兜底、原始尺寸与内部裁切保留，以及动态新增顶层容器的解锁。
 - `file-preview.browser.mjs`：真实 Chromium 检查固定尺寸页面、顶层裁切与原生滚动容器的双向滚轮、末端内容可达及点击交互；覆盖窄矮窗口、独立页面与受限 iframe，不读取用户文件。
