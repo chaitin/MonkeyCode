@@ -136,11 +136,9 @@ html[data-custom-background] :is([data-slot='dialog-overlay'], [data-slot='alert
   pointer-events: none;
 }
 
-/* 壳层上每一块实色都走同一层：壁纸对齐窗口，透明度只减上面的纸色。
-   页头、输入框、文件区以前各垫自己的实色，滑杆拉了也不动。 */
+/* 壁纸只在壳层铺一张。卡片纸色跟着滑杆变淡，圆角由卡片自己裁切。 */
 html[data-custom-background] {
   --theme-panel-veil: color-mix(in oklab, var(--background) calc((1 - var(--theme-background-opacity, 0)) * 100%), transparent);
-  --theme-panel-fill: linear-gradient(var(--theme-panel-veil), var(--theme-panel-veil)), var(--theme-background-image);
   /* 浮层（弹窗、菜单、大纲）比面板更实：滑杆拉满也留一半侧栏色，壁纸只当纹理。 */
   --theme-popup-veil: color-mix(in oklab, var(--sidebar) calc((1 - var(--theme-background-opacity, 0) * .5) * 100%), transparent);
   --theme-popup-fill: linear-gradient(var(--theme-popup-veil), var(--theme-popup-veil)), var(--theme-background-image);
@@ -154,107 +152,39 @@ html[data-custom-background] {
 
 }
 
+/* 壁纸只有壳层那一张，亮度只由滑杆决定。
+   卡片不再盖深色纸：壳层已经按滑杆淡过一次，再盖一层 --background 会把对话框压黑。
+   也不再往卡片、页头、浏览器铺 fixed 图：fixed 不吃圆角，还会越过留白把浏览器和对话框连成一块。
+   圆角靠卡片自己的圆角和边框，圆角外露出的就是同一张背景。 */
 html:root[data-custom-background] .app-shell :is(
   .workspace-stage-card,
   .workspace-stage .workspace-panel,
   .design-session-chat,
+  .design-session-canvas
+) {
+  background-color: transparent;
+  background-image: none;
+  border: 1px solid color-mix(in oklab, var(--border) 55%, transparent);
+}
+
+html:root[data-custom-background] .app-shell :is(
   .chat-page [data-slot='page-header'],
   .design-session-chat [data-slot='page-header'],
+  .workspace-browser,
+  .design-browser-start,
+  .design-browser-chrome,
   .composer-surface,
-  .design-task-modes,
-  .design-category-row > button,
-  .new-session-suggestions > button,
-  .workspace-browser,
-  .design-browser-start
+  .composer-frame
 ) {
-  background-color: transparent;
-  background-image: var(--theme-panel-fill);
-  background-size: cover;
-  background-position: center;
-  background-attachment: fixed;
-  background-repeat: no-repeat;
-}
-
-/* 固定壁纸不吃 border-radius。浅色纸色会在圆角外铺成直角。
-   纸色改画在裁切层上，不能裁面板本身，否则展开的输入框会被卡住。 */
-html:root[data-custom-background] .app-shell :is(
-  .workspace-stage-card,
-  .workspace-stage .workspace-panel,
-  .design-session-chat
-) {
-  position: relative;
-  isolation: isolate;
   background-color: transparent;
   background-image: none;
 }
 
-html:root[data-custom-background] .app-shell :is(
-  .workspace-stage-card,
-  .workspace-stage .workspace-panel,
-  .design-session-chat
-)::before {
-  content: '';
-  position: absolute;
-  z-index: -1;
-  inset: 0;
-  border-radius: inherit;
-  background-image: var(--theme-panel-fill);
-  background-size: cover;
-  background-position: center;
-  background-attachment: fixed;
-  background-repeat: no-repeat;
-  pointer-events: none;
-}
-
-html:root[data-custom-background] .app-shell :is(
-  .workspace-stage-card,
-  .workspace-stage .workspace-panel
-)::before {
-  clip-path: inset(0 round var(--workspace-panel-radius));
-}
-
-html:root[data-custom-background] .app-shell .design-session-chat::before {
-  clip-path: inset(0 round var(--design-panel-radius));
-}
-
-/* 输入框有两种卡片模型：
-   普通会话的圆角边框在输入区（8px），壁纸就铺在输入区上；
-   浮雕主题、创建页、画布和展开态的圆角在 composer-frame（16–22px），
-   壁纸必须跟着 frame 走，否则内层 8px 的角会从大圆角里探出直角。
-   同一条链上只许一层铺壁纸，多铺一层还会把纸色叠深，露出一个矩形。 */
-html:root[data-custom-background]:is([data-theme='century-blue'], [data-theme='textured-gray']) .app-shell .conversation-composer .composer-frame,
+/* 创建页、画布和展开态的输入框外框同样不盖深色纸，只留圆角边框。 */
 html:root[data-custom-background] .app-shell :is(
   .new-session-entry .composer-frame,
   .conversation-composer[data-canvas-layout] .composer-frame,
   .conversation-composer[data-expanded] .composer-frame
-) {
-  background-color: transparent;
-  background-image: var(--theme-panel-fill);
-  background-size: cover;
-  background-position: center;
-  background-attachment: fixed;
-  background-repeat: no-repeat;
-}
-
-html:root[data-custom-background]:is([data-theme='century-blue'], [data-theme='textured-gray']) .app-shell .conversation-composer .composer-frame .composer-surface,
-html:root[data-custom-background] .app-shell :is(
-  .new-session-entry .composer-frame,
-  .conversation-composer[data-canvas-layout] .composer-frame,
-  .conversation-composer[data-expanded] .composer-frame
-) .composer-surface {
-  background-color: transparent;
-  background-image: none;
-}
-
-/* 页头和浏览器区若再铺一层固定纸色，会从圆角里探出直角，盖住上面那层裁切。 */
-html:root[data-custom-background] .app-shell :is(
-  .workspace-stage-card,
-  .workspace-stage .workspace-panel,
-  .design-session-chat
-) :is(
-  [data-slot='page-header'],
-  .workspace-browser,
-  .design-browser-start
 ) {
   background-color: transparent;
   background-image: none;
