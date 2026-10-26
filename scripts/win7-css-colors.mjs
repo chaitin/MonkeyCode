@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 CSS 值语法树、Culori 颜色转换与调用方提供的变量查找。
- * [OUTPUT]: 展开静态变量或保留显式运行时占位，按 CSS 百分比及预乘 alpha 计算混色，输出 sRGB。
+ * [OUTPUT]: 展开静态变量或保留运行时占位，求值百分比 calc 与预乘 alpha 混色，输出 sRGB。
  * [POS]: Win7 CSS 后处理的纯颜色层；未知变量、循环和不支持的表达式明确失败。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -56,12 +56,66 @@ function argumentsOf(nodes) {
   return groups
 }
 
+/** 混色百分比只接受数值、百分比、括号与四则运算；保留单位约束，不执行任意文本。 */
+function calculatedPercentage(node) {
+  const source = serialize(node.nodes)
+  const lexer = /\s*(calc|(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?%?|[()+*/-])/giy
+  const tokens = []
+  let offset = 0
+  const invalid = () => { throw new ColorEvaluationError('INVALID_PERCENTAGE', source) }
+  while (offset < source.length) {
+    lexer.lastIndex = offset
+    const token = lexer.exec(source)
+    if (!token) invalid()
+    tokens.push(token[1].toLowerCase())
+    offset = lexer.lastIndex
+  }
+  let index = 0
+  const primary = () => {
+    const token = tokens[index++]
+    if (token === '+' || token === '-') {
+      const value = primary()
+      return { ...value, number: token === '-' ? -value.number : value.number }
+    }
+    if (token === '(' || token === 'calc') {
+      if (token === 'calc' && tokens[index++] !== '(') invalid()
+      const value = sum()
+      if (tokens[index++] !== ')') invalid()
+      return value
+    }
+    if (!token || !/^[\d.]/.test(token)) invalid()
+    return { number: Number.parseFloat(token), percent: token.endsWith('%') }
+  }
+  const product = () => {
+    let value = primary()
+    while (tokens[index] === '*' || tokens[index] === '/') {
+      const operator = tokens[index++], right = primary()
+      if (operator === '*' ? value.percent && right.percent : right.percent || right.number === 0) invalid()
+      value = { number: operator === '*' ? value.number * right.number : value.number / right.number, percent: value.percent || right.percent }
+    }
+    return value
+  }
+  const sum = () => {
+    let value = product()
+    while (tokens[index] === '+' || tokens[index] === '-') {
+      const operator = tokens[index++], right = product()
+      if (value.percent !== right.percent) invalid()
+      value = { number: operator === '+' ? value.number + right.number : value.number - right.number, percent: value.percent }
+    }
+    return value
+  }
+  const value = sum()
+  if (index !== tokens.length || !value.percent || !Number.isFinite(value.number)) invalid()
+  return value.number
+}
+
 function stop(nodes) {
   const parts = significant(nodes)
-  const percentage = node => node?.type === 'word' && /^(?:\d*\.)?\d+%$/.test(node.value)
+  const percentage = node => node?.type === 'word' && /^(?:\d*\.)?\d+%$/.test(node.value) || node?.type === 'function' && node.value.toLowerCase() === 'calc'
+  const percentValue = node => node.type === 'function' ? calculatedPercentage(node) : Number.parseFloat(node.value)
   let percent
-  if (percentage(parts[0])) percent = Number.parseFloat(parts.shift().value)
-  else if (percentage(parts.at(-1))) percent = Number.parseFloat(parts.pop().value)
+  if (percentage(parts[0])) percent = percentValue(parts.shift())
+  else if (percentage(parts.at(-1))) percent = percentValue(parts.pop())
   if (percent !== undefined && (percent < 0 || percent > 100)) throw new ColorEvaluationError('INVALID_PERCENTAGE', percent)
   try { return { color: colorValue(parts.map(part => valueParser.stringify(part)).join(' ')), percent } }
   catch (error) { error.stop ??= serialize(nodes); throw error }

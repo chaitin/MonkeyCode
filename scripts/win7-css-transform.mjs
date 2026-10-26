@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 PostCSS、P1 变量来源索引、颜色求值与已审查的回退策略。
- * [OUTPUT]: 将现代 CSS 转为 Chromium 108 样式，求值静态主题混色，并为已登记的根变量输出运行时混色规则。
- * [POS]: 构建后转换核心；保留根选择器优先级与变量继承，拒绝跨层覆盖、未知级联或未登记的动态颜色。
+ * [OUTPUT]: 转换 Chromium 108 样式，组合根主题与壁纸状态，并为已登记的根变量输出运行时混色规则。
+ * [POS]: 构建后转换核心；保留根选择器优先级与变量继承，动态值采用显式默认值，未知级联仍拒绝。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { createHash } from 'node:crypto'
@@ -41,6 +41,9 @@ function themeContexts(root, options, rootOverrides = new Map()) {
       themes.add(name)
       rootRules.push({ specificity: 2, theme: name, values })
     }
+    else if (/^html(?::root)?\[data-custom-background\]$/.test(selector)) {
+      rootRules.push({ specificity: selector.includes(':root') ? 2 : 1, types: 1, wallpaper: true, values })
+    }
     else {
       const name = /data-accent=(?:['"])?([\w-]+)/.exec(selector)?.[1]
       if (name && selector.includes('.dark')) {
@@ -61,11 +64,11 @@ function themeContexts(root, options, rootOverrides = new Map()) {
       },
     }
   }
-  // 已识别的根选择器只有一档或两档类优先级；稳定排序保留同优先级的源码顺序。
+  // 先比较类与属性，再比较 html 类型选择器；稳定排序保留同优先级的源码顺序。
   // 命名主题与深色强调色优先级相同，不能固定让其中一方最后覆盖。
-  rootRules.sort((a, b) => a.specificity - b.specificity)
-  const rootValues = ({ dark: night = false, accent, theme } = {}) => values(merge(...rootRules
-    .filter(rule => (!rule.dark || night) && (!rule.accent || rule.accent === accent) && (!rule.theme || rule.theme === theme))
+  rootRules.sort((a, b) => a.specificity - b.specificity || (a.types ?? 0) - (b.types ?? 0))
+  const rootValues = ({ dark: night = false, accent, theme, wallpaper = false } = {}) => values(merge(...rootRules
+    .filter(rule => (!rule.dark || night) && (!rule.accent || rule.accent === accent) && (!rule.theme || rule.theme === theme) && (!rule.wallpaper || wallpaper))
     .map(rule => rule.values), rootOverrides))
   const lightRoot = rootValues(), darkRoot = rootValues({ dark: true })
   const darkScope = { selector: '.dark', values: values(dark, lightRoot), changed: dark }
@@ -89,12 +92,22 @@ function themeContexts(root, options, rootOverrides = new Map()) {
       { selector: ':root.dark' + light.selector, scope: ':root.dark' + light.selector, state: { dark: true, accent: name } },
     )
   }
+  const rootVariants = [...variants]
   for (const theme of themes) {
     const attribute = `[data-theme=${theme}]`
     for (const variant of variants) {
       const resolved = rootValues({ ...variant.state, theme })
       contexts.push({ selector: variant.selector + attribute, values: resolved })
       // 普通强调色子树规则也会命中；即使等于默认深色值，命名主题仍须显式覆盖。
+      roots.push({ selector: variant.scope + attribute, values: resolved })
+      rootVariants.push({ selector: variant.selector + attribute, scope: variant.scope + attribute, state: { ...variant.state, theme } })
+    }
+  }
+  if (rootRules.some(rule => rule.wallpaper)) {
+    for (const variant of rootVariants) {
+      const attribute = '[data-custom-background]'
+      const resolved = rootValues({ ...variant.state, wallpaper: true })
+      contexts.push({ selector: variant.selector + attribute, values: resolved })
       roots.push({ selector: variant.scope + attribute, values: resolved })
     }
   }
@@ -105,12 +118,15 @@ function themeContexts(root, options, rootOverrides = new Map()) {
 }
 
 /** knownMissing 仅允许经源码审查确认不存在定义的变量使用字面量回退。 */
-export function transformWin7Css(css, { file = 'input.css', legacyCss = '', knownMissing = new Set(), runtimeVariables = [] } = {}) {
+export function transformWin7Css(css, { file = 'input.css', legacyCss = '', knownMissing = new Set(), runtimeVariables = [], runtimeDefaults = {} } = {}) {
   const root = postcss.parse(css, { from: file })
   const fallbackChanges = applyFallbacks(root, legacyCss)
   const definitions = collectCustomProperties([{ file, root }])
   for (const name of knownMissing) if (definitions.has(name)) throw new Error(`Previously absent variable now has a definition; review its fallback: ${name}`)
-  const { contexts, locals } = themeContexts(root, { knownMissing })
+  for (const name of Object.keys(runtimeDefaults)) {
+    if (!runtimeVariables.includes(name) || definitions.has(name)) throw new Error(`Runtime default requires an undefined registered variable: ${name}`)
+  }
+  const { contexts, locals } = themeContexts(root, { knownMissing }, new Map(Object.entries(runtimeDefaults)))
   // 独立命名占位保留根元素的已求值别名，子树覆盖同名变量时不能改变继承值。
   const runtimeNames = new Map(runtimeVariables.map(name => [`--w7-runtime-${name.slice(2)}`, name]))
   for (const name of runtimeNames.keys()) if (definitions.has(name)) throw new Error(`Reserved runtime color variable: ${name}`)
@@ -188,7 +204,7 @@ export function transformWin7Css(css, { file = 'input.css', legacyCss = '', know
         catch (error) {
           if (error.code === 'UNKNOWN_VARIABLE' && definitions.has(error.value)) continue
           // Markdown 的 HSL 三元组不是独立颜色。原表达式在该作用域无效，保留相同的无效值语义。
-          if (error.code === 'INVALID_COLOR' && tuple(error.stop ?? error.value)) {
+          if (error.code === 'INVALID_COLOR' && (tuple(error.value) || tuple(error.stop))) {
             resolved.add('initial')
             const detail = { selector: rule.selector, expression, value: error.stop ?? error.value }
             const key = JSON.stringify(detail)
@@ -218,20 +234,16 @@ export function transformWin7Css(css, { file = 'input.css', legacyCss = '', know
     }
     if (Object.keys(declarations).length) runtimeRules.push({ selector, declarations })
   }
-  return { css: root.toString(), runtime: { variables: Object.fromEntries(runtimeNames), rules: runtimeRules }, report: { file, staticColors, mixes: Object.fromEntries([...expressions].map(([value, { id }]) => [id, value])), contexts: contexts.map(context => context.selector), fallbackChanges, invalidContexts } }
+  return { css: root.toString(), runtime: { variables: Object.fromEntries(runtimeNames), defaults: runtimeDefaults, rules: runtimeRules }, report: { file, staticColors, mixes: Object.fromEntries([...expressions].map(([value, { id }]) => [id, value])), contexts: contexts.map(context => context.selector), fallbackChanges, invalidContexts } }
 }
 
-/** 仅根元素 data-accent=custom 启用运行时颜色；预设色根规则保持静态。 */
+/** 适配器仅在自定义主题色或壁纸启用时标记根元素，预设主题的壁纸也需要动态混色。 */
 function runtimeSelector(selector) {
   if (selector.startsWith(':root')) {
-    if (/\[data-accent=/.test(selector)) return null
-    return selector.replace(':root', ':root[data-accent=custom]')
+    return selector.replace(':root', ':root[data-win7-colors-active]')
   }
   if (selector.startsWith(':where(:root')) {
-    const boundary = selector.lastIndexOf(') ')
-    const scope = selector.slice(0, boundary)
-    if (/\[data-accent=/.test(scope)) return null
-    return selector.replace(':not([data-accent])', '').replace(':root', ':root[data-accent=custom]')
+    return selector.replace(':not([data-accent])', '').replace(':root', ':root[data-win7-colors-active]')
   }
-  return postcss.list.comma(selector).map(part => `:where(:root[data-accent=custom]) ${part}`).join(',')
+  return postcss.list.comma(selector).map(part => `:where(:root[data-win7-colors-active]) ${part}`).join(',')
 }

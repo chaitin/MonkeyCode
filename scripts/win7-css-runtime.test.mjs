@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖实际自定义主题色契约、CSS 转换器、颜色适配器与隔离 DOM。
- * [OUTPUT]: 验证动态根颜色、命名主题和别名继承，预设恢复、独立浏览器脚本打包及未知赋值拒绝。
- * [POS]: Win7 自定义主题色的构建与运行时回归，不读取用户偏好。
+ * [OUTPUT]: 验证动态主题色与壁纸透明度、根级联与别名继承、预设恢复及独立浏览器脚本。
+ * [POS]: Win7 颜色兼容回归；读取实际壁纸样式，不读取用户偏好，未知赋值仍拒绝。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import test from 'node:test'
@@ -14,7 +14,7 @@ import { customAccentVars } from '../apps/web/src/shared/theme/custom-accent.ts'
 import { transformWin7Css } from './win7-css-transform.mjs'
 import { analyzeStylesheets } from './win7-css.mjs'
 import { bundleRuntimeColors } from './build-win7-css.mjs'
-import { assertRuntimeColorAssignments, CUSTOM_ACCENT_VARIABLES, installRuntimeColors, renderRuntimeColors } from './win7-css-runtime.mjs'
+import { assertRuntimeColorAssignments, CUSTOM_ACCENT_VARIABLES, RUNTIME_COLOR_DEFAULTS, installRuntimeColors, renderRuntimeColors } from './win7-css-runtime.mjs'
 
 const { JSDOM } = createRequire(new URL('../apps/web/package.json', import.meta.url))('jsdom')
 const rgb = converter('rgb')
@@ -25,6 +25,22 @@ const palette = `
   :root[data-theme=custom-paper]{--surface:#cccccc}
   .sample{background:color-mix(in srgb,var(--alias),var(--surface))}
 `
+function wallpaperFixture() {
+  const rules = []
+  postcss.parse(readFileSync(new URL('../apps/web/src/shared/theme/background.css', import.meta.url), 'utf8')).walkRules(rule => {
+    if (['html[data-custom-background]', 'html:root[data-custom-background]', 'html:root[data-custom-background] .conversation-composer .composer-send:disabled'].includes(rule.selector)) rules.push(rule.toString())
+  })
+  assert.equal(rules.length, 3)
+  return transformWin7Css(`
+    :root{--primary:red;--background:white;--foreground:black;--sidebar:#ccc;--sidebar-foreground:black;--sidebar-accent:#eee;--emboss-paper:#ddd}
+    .dark{--primary:blue;--background:black;--foreground:white;--sidebar:#222;--sidebar-foreground:white;--sidebar-accent:#333}
+    [data-accent=green]{--primary:lime}
+    .dark[data-accent=green],.dark [data-accent=green]{--primary:green}
+    :root[data-theme=paper]{--background:#ccc;--sidebar-foreground:#666;--sidebar-accent:white}
+    .sample{background:color-mix(in srgb,var(--sidebar-accent),transparent)}
+    ${rules.join('\n')}
+  `, { runtimeVariables: ['--primary', '--theme-background-opacity'], runtimeDefaults: RUNTIME_COLOR_DEFAULTS })
+}
 function colorAt(css, selector, property) {
   let value
   postcss.parse(css).walkRules(rule => {
@@ -52,18 +68,78 @@ test('动态颜色覆盖根上的命名主题，继承的别名不被深色子�
     const css = renderRuntimeColors(result.runtime, {'--primary': value})
     const primary = rgb(value)
     for (const [selector, background] of [
-      [':root[data-accent=custom]', 1],
-      [':root[data-accent=custom].dark', 0],
-      [':root[data-accent=custom][data-theme=custom-paper]', .8],
-      [':root[data-accent=custom].dark[data-theme=custom-paper]', .8],
-      [':where(:root[data-accent=custom]) .dark', 0],
-      [':where(:root[data-accent=custom]:not(.dark)[data-theme=custom-paper]) .dark', 0],
+      [':root[data-win7-colors-active]', 1],
+      [':root[data-win7-colors-active].dark', 0],
+      [':root[data-win7-colors-active][data-theme=custom-paper]', .8],
+      [':root[data-win7-colors-active].dark[data-theme=custom-paper]', .8],
+      [':where(:root[data-win7-colors-active]) .dark', 0],
+      [':where(:root[data-win7-colors-active]:not(.dark)[data-theme=custom-paper]) .dark', 0],
     ]) {
       const actual = colorAt(css, selector, id)
       for (const channel of ['r', 'g', 'b']) close(actual[channel], (primary[channel] + background) / 2)
     }
     assert.equal(analyzeStylesheets([{file: 'runtime.css', css}]).summary.total, 0)
   }
+})
+
+test('实际壁纸表达式跟随透明度，自定义色与预设色均有运行时规则', () => {
+  const result = wallpaperFixture()
+  const entries = Object.entries(result.report.mixes)
+  const find = predicate => {
+    const entry = entries.find(([, expression]) => predicate(expression))
+    assert.ok(entry)
+    return entry[0]
+  }
+  const panel = find(expression => expression.startsWith('color-mix(in oklab, var(--background) calc((1 - var(--theme-background-opacity, 0))'))
+  const send = find(expression => expression.includes('var(--primary) 22%'))
+  const highlight = find(expression => expression.includes('var(--sidebar-accent)'))
+  close(colorAt(result.css, ':root', highlight).alpha, .5)
+  for (const theme of ['', '[data-theme=paper]']) {
+    for (const dark of ['', '.dark']) {
+      const selector = `:root${dark}${theme}[data-custom-background]`
+      close(colorAt(result.css, selector, highlight).alpha, .04, '壁纸覆盖根高亮，不能被命名主题覆盖回实色')
+    }
+  }
+  for (const opacity of [0, .25, 1]) {
+    const css = renderRuntimeColors(result.runtime, {'--primary': '#336699', '--theme-background-opacity': String(opacity)})
+    for (const accent of ['', '[data-accent=green]']) {
+      for (const theme of ['', '[data-theme=paper]']) {
+        const selector = `:root[data-win7-colors-active]${accent}${theme}[data-custom-background]`
+        close(colorAt(css, selector, panel).alpha, 1 - opacity)
+        close(colorAt(css, selector, send).alpha, .22 + .78 * (1 - opacity * .55))
+      }
+    }
+    assert.equal(analyzeStylesheets([{file: 'wallpaper.css', css}]).summary.total, 0)
+  }
+  assert.throws(() => transformWin7Css(':root{--theme-background-opacity:.5}', {runtimeVariables: ['--theme-background-opacity'], runtimeDefaults: RUNTIME_COLOR_DEFAULTS}), /undefined registered variable/)
+})
+
+test('预设主题启用壁纸后重算颜色，移除壁纸恢复静态样式，自定义色可用透明度默认值', async () => {
+  const dom = new JSDOM('<html data-accent="blue" style="--primary:#336699"><head></head><body></body></html>')
+  const { document } = dom.window
+  const root = document.documentElement
+  const result = wallpaperFixture()
+  const dispose = installRuntimeColors(result.runtime, document)
+  const style = document.querySelector('[data-win7-runtime-colors]')
+  const flush = () => new Promise(resolve => dom.window.setTimeout(resolve, 0))
+  try {
+    assert.equal(style.textContent, '')
+    root.setAttribute('data-custom-background', '')
+    for (const opacity of [0, .3, 1]) {
+      root.style.setProperty('--theme-background-opacity', String(opacity))
+      await flush()
+      assert.equal(style.textContent, renderRuntimeColors(result.runtime, {'--primary': '#336699', '--theme-background-opacity': String(opacity)}))
+      assert.equal(root.hasAttribute('data-win7-colors-active'), true)
+    }
+    root.removeAttribute('data-custom-background')
+    root.style.removeProperty('--theme-background-opacity')
+    await flush()
+    assert.equal(style.textContent, '')
+    assert.equal(root.hasAttribute('data-win7-colors-active'), false)
+    root.dataset.accent = 'custom'
+    await flush()
+    assert.equal(style.textContent, renderRuntimeColors(result.runtime, {'--primary': '#336699', '--theme-background-opacity': '0'}))
+  } finally { dispose(); dom.window.close() }
 })
 
 test('运行时监听换色，切回预设清除覆盖，卸载后不再写入', async () => {

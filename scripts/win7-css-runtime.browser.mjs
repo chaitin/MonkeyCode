@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 转换前 CSS 路径、兼容构建报告、本机 Chrome 与 Electron 22。
- * [OUTPUT]: 对照原生混色与实际兼容产物，验证自定义色、主题、预设恢复及输入框高度。
+ * [OUTPUT]: 对照原生混色与兼容产物，验证主题、壁纸开关与透明度、预设恢复及输入框高度。
  * [POS]: Win7 颜色适配的真实浏览器验收；只使用临时页面和隔离用户目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -13,7 +13,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium, _electron as electron } from 'playwright'
 import { customAccentVars } from '../apps/web/src/shared/theme/custom-accent.ts'
-import { CUSTOM_ACCENT_VARIABLES } from './win7-css-runtime.mjs'
+import { RUNTIME_COLOR_VARIABLES } from './win7-css-runtime.mjs'
 import { win7CssRecipe } from './win7-css-recipe.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
@@ -39,8 +39,13 @@ const probes = ['--primary', '--primary-text', '--ring'].map(name => {
   return found
 })
 const properties = ['color', 'background-color', 'border-color']
-const probeCss = legacy => `.win7-color-probe{${probes.map(([id, expression], index) => `${properties[index]}:${legacy ? `var(${id})` : expression}`).join(';')}}\n*{transition:none!important;animation:none!important}html{font-size:16px}`
-const body = '<div class="win7-color-probe" id="root-probe"></div><section class="dark"><div class="win7-color-probe" id="dark-probe"></div></section><div class="conversation-composer"><textarea class="composer-input"></textarea></div>'
+const wallpaperProbes = entries.filter(([, expression]) => expression.includes('--theme-background-opacity'))
+assert.ok(wallpaperProbes.length >= 6, '实际壁纸混色必须进入验收')
+const probeCss = legacy => `.win7-color-probe{${probes.map(([id, expression], index) => `${properties[index]}:${legacy ? `var(${id})` : expression}`).join(';')}}\n` +
+  wallpaperProbes.map(([id, expression], index) => `.win7-wallpaper-probe-${index}{background-color:${legacy ? `var(${id})` : expression}}`).join('\n') +
+  '\n.win7-sidebar-probe{background-color:var(--sidebar-accent)}\n*{transition:none!important;animation:none!important}html{font-size:16px}'
+const body = '<div class="win7-color-probe" id="root-probe"></div><section class="dark"><div class="win7-color-probe" id="dark-probe"></div></section><div class="conversation-composer"><textarea class="composer-input"></textarea></div>' +
+  wallpaperProbes.map((_, index) => `<div class="win7-wallpaper-probe-${index}" id="wallpaper-probe-${index}"></div>`).join('') + '<div class="win7-sidebar-probe" id="sidebar-probe"></div>'
 const states = []
 for (const [dark, theme] of [[false, ''], [true, ''], [false, 'century-blue'], [true, 'textured-gray']]) {
   for (const color of ['#ee6633', '#4099dd', '#808080', '#ffffff', '#000000']) states.push({ dark, theme, accent: 'custom', variables: customAccentVars(color, dark) })
@@ -49,6 +54,14 @@ for (const [dark, theme] of [[false, ''], [true, ''], [false, 'century-blue'], [
 // 同一组根颜色保持不变时，主题底色仍须由已生成的作用域规则正确切换。
 for (const [dark, theme] of [[false, ''], [false, 'century-blue'], [true, ''], [true, 'textured-gray']]) {
   states.push({ dark, theme, accent: 'custom', variables: customAccentVars('#4099dd', dark) })
+}
+for (const [dark, theme] of [[false, ''], [true, ''], [false, 'century-blue'], [true, 'textured-gray']]) {
+  for (const accent of ['blue', 'green', 'custom']) {
+    for (const opacity of [0, .25, .5, 1]) {
+      states.push({ dark, theme, accent, wallpaper: true, variables: { ...(accent === 'custom' ? customAccentVars('#4099dd', dark) : {}), '--theme-background-opacity': String(opacity) } })
+    }
+    states.push({ dark, theme, accent, variables: accent === 'custom' ? customAccentVars('#4099dd', dark) : {} })
+  }
 }
 
 const directory = mkdtempSync(join(tmpdir(), 'monkeyai-win7-colors-'))
@@ -70,7 +83,7 @@ try {
   for (const [page, css, compatibility] of [[referencePage, original, false], [legacyPage, converted, true]]) {
     await page.setContent('<style>' + css + '\n' + probeCss(compatibility) + '</style>' + body)
     if (compatibility) await page.addScriptTag({ content: runtime })
-    results.push(await page.evaluate(async ({states, names}) => {
+    results.push(await page.evaluate(async ({states, names, wallpaperCount}) => {
       const canvas = document.createElement('canvas')
       canvas.width = canvas.height = 1
       const context = canvas.getContext('2d', {willReadFrequently: true})
@@ -81,6 +94,7 @@ try {
         if (state.theme) root.dataset.theme = state.theme
         else delete root.dataset.theme
         root.dataset.accent = state.accent
+        root.toggleAttribute('data-custom-background', Boolean(state.wallpaper))
         for (const name of names) root.style.removeProperty(name)
         for (const [name, value] of Object.entries(state.variables)) root.style.setProperty(name, value)
         await Promise.resolve()
@@ -93,11 +107,17 @@ try {
             return [...context.getImageData(0, 0, 1, 1).data]
           })
         })
+        for (const id of [...Array.from({length: wallpaperCount}, (_, index) => `wallpaper-probe-${index}`), 'sidebar-probe']) {
+          context.clearRect(0, 0, 1, 1)
+          context.fillStyle = getComputedStyle(document.getElementById(id)).backgroundColor
+          context.fillRect(0, 0, 1, 1)
+          colors.push([...context.getImageData(0, 0, 1, 1).data])
+        }
         samples.push({ colors, height: document.querySelector('.composer-input').getBoundingClientRect().height,
           runtimeEmpty: !document.querySelector('[data-win7-runtime-colors]')?.textContent })
       }
       return samples
-    }, {states, names: CUSTOM_ACCENT_VARIABLES}))
+    }, {states, names: RUNTIME_COLOR_VARIABLES, wallpaperCount: wallpaperProbes.length}))
   }
   for (let index = 0; index < states.length; index++) {
     const expected = results[0][index], actual = results[1][index]
@@ -108,10 +128,10 @@ try {
         JSON.stringify({state: states[index], sample, expected: left, actual: right}))
     }
     assert.ok(Math.abs(actual.height - expected.height) < 1, JSON.stringify({state: states[index], expectedHeight: expected.height, actualHeight: actual.height}))
-    if (states[index].accent !== 'custom') assert.equal(actual.runtimeEmpty, true)
+    if (states[index].accent !== 'custom' && !states[index].wallpaper) assert.equal(actual.runtimeEmpty, true)
   }
   const version = await legacy.evaluate(({ app }) => ({ electron: app.getVersion(), chromium: process.versions.chrome }))
-  console.log(JSON.stringify({ modern: modern.version(), legacy: version, states: states.length, colorSamples: states.length * 6, inputHeights: states.length, presetReset: 'passed' }))
+  console.log(JSON.stringify({ modern: modern.version(), legacy: version, states: states.length, colorSamples: states.length * (7 + wallpaperProbes.length), inputHeights: states.length, presetReset: 'passed' }))
 } finally {
   await legacy?.close()
   await modern?.close()

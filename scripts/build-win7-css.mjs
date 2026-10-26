@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * [INPUT]: 依赖 dist-win7、转换配方、运行时颜色白名单及 Web 已安装的 Vite。
- * [OUTPUT]: 原位转换兼容 CSS，仅向兼容入口注入自定义主题色适配脚本，并记录来源摘要。
+ * [OUTPUT]: 原位转换兼容 CSS，向兼容入口注入主题色与壁纸透明度适配脚本，并记录来源摘要。
  * [POS]: Win7 Web 构建最后一步；先校验与打包全部结果，再写入兼容目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -15,7 +15,7 @@ import { analyzeStylesheets } from './win7-css.mjs'
 import { transformWin7Css } from './win7-css-transform.mjs'
 import { win7CssRecipe } from './win7-css-recipe.mjs'
 import { isMain } from './is-main.mjs'
-import { assertRuntimeColorAssignments, CUSTOM_ACCENT_VARIABLES } from './win7-css-runtime.mjs'
+import { assertRuntimeColorAssignments, RUNTIME_COLOR_VARIABLES, RUNTIME_COLOR_DEFAULTS } from './win7-css-runtime.mjs'
 
 const project = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const hash = text => createHash('sha256').update(text).digest('hex')
@@ -63,10 +63,10 @@ export async function buildWin7Css(directory = join(project, 'apps/web/dist-win7
   const sources = [...filesIn(join(project, 'apps/web/src'), file => /\.tsx?$/.test(file)), ...filesIn(join(project, 'packages/ui/src'), file => /\.tsx?$/.test(file))]
   assertRuntimeColorAssignments(sources.map(file => ({ file: relative(project, file).split(sep).join('/'), source: readFileSync(file, 'utf8') })), referenced)
   const legacyCss = readFileSync(join(project, 'packages/ui/src/styles/legacy/fallbacks.css'), 'utf8').replaceAll('\r\n', '\n')
-  const converted = inputs.map(input => ({ ...input, ...transformWin7Css(input.css, { file: input.file, legacyCss, knownMissing, runtimeVariables: CUSTOM_ACCENT_VARIABLES }), inputSha256: hash(input.css) }))
+  const converted = inputs.map(input => ({ ...input, ...transformWin7Css(input.css, { file: input.file, legacyCss, knownMissing, runtimeVariables: RUNTIME_COLOR_VARIABLES, runtimeDefaults: RUNTIME_COLOR_DEFAULTS }), inputSha256: hash(input.css) }))
   const after = analyzeStylesheets(converted)
   if (after.errors.length || after.summary.total) throw new Error('Unconverted Chromium 108 CSS: ' + JSON.stringify({ summary: after.summary, errors: after.errors, examples: after.findings.slice(0, 5) }))
-  const plan = { variables: Object.assign({}, ...converted.map(entry => entry.runtime.variables)), rules: converted.flatMap(entry => entry.runtime.rules) }
+  const plan = { variables: Object.assign({}, ...converted.map(entry => entry.runtime.variables)), defaults: RUNTIME_COLOR_DEFAULTS, rules: converted.flatMap(entry => entry.runtime.rules) }
   let runtimeColors
   if (plan.rules.length) {
     const code = await bundleRuntimeColors(plan)
@@ -81,7 +81,7 @@ export async function buildWin7Css(directory = join(project, 'apps/web/dist-win7
     writeFileSync(runtimeColors.index, runtimeColors.html)
   }
   const report = { schemaVersion: 1, recipe, before: before.summary, after: after.summary,
-    ...(runtimeColors ? { runtimeColors: { file: runtimeColors.asset, sha256: hash(runtimeColors.code), rules: plan.rules.length, variables: CUSTOM_ACCENT_VARIABLES } } : {}),
+    ...(runtimeColors ? { runtimeColors: { file: runtimeColors.asset, sha256: hash(runtimeColors.code), rules: plan.rules.length, variables: RUNTIME_COLOR_VARIABLES } } : {}),
     files: converted.map(({ file, css, inputSha256, report }) => ({ ...report, file, inputSha256, outputSha256: hash(css) })) }
   mkdirSync(dirname(reportFile), { recursive: true })
   writeFileSync(reportFile, JSON.stringify(report, null, 2) + '\n')

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖纯颜色求值、主题转换、P1 扫描器与应用中的用户 Markdown 样式。
- * [OUTPUT]: 验证 alpha、命名主题与强调色组合、根级联顺序、变量继承、用户气泡混色的颜色与级联语义，以及未知写法的拒绝。
+ * [OUTPUT]: 验证百分比 calc、alpha、命名主题与强调色组合、根级联、变量继承及未知写法的拒绝。
  * [POS]: Win7 CSS 转换回归；比较颜色数值与作用域，不只匹配源码字符串。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -40,6 +40,21 @@ test('嵌套变量与混色可求值，未知值和循环必须失败', () => {
   assert.throws(() => expandVariables('var(--a)', name => name === '--a' ? 'var(--b)' : 'var(--a)'), /CYCLIC_VARIABLE/)
   assert.throws(() => evaluateColor('color-mix(in srgb,currentColor,white)'), /CURRENT_COLOR/)
   assert.throws(() => evaluateColor('color-mix(in srgb,red 0%,blue 0%)'), /INVALID_PERCENTAGE/)
+})
+
+test('壁纸混色的百分比 calc 保留运算优先级、单位和预乘透明度', () => {
+  for (const opacity of [0, .25, 1]) {
+    const color = rgb(evaluateColor('color-mix(in oklab,rgba(255,0,0,.4) calc((1 - var(--opacity) * .5) * 100%),transparent)', () => String(opacity)))
+    close(color.r, 1)
+    close(color.alpha, .4 * (1 - opacity * .5))
+  }
+  close(rgb(evaluateColor('color-mix(in srgb,calc((25% + calc(50% / 2)) * 1) red,transparent)')).alpha, .5)
+  for (const invalid of ['calc(50% + 1)', 'calc(10% * 10%)', 'calc(20% / 0)', 'calc(20% / 10%)', 'calc(101%)', 'calc(-1%)', 'calc(0.5)', 'calc(50px)', 'calc(min(10%,20%))']) {
+    assert.throws(() => evaluateColor(`color-mix(in srgb,red ${invalid},transparent)`), /INVALID_PERCENTAGE/, invalid)
+  }
+  const result = transformWin7Css(':root{--background:white}.markdown{--background:0 0% 100%}.sample{background:color-mix(in srgb,var(--background) calc(50% / 2),transparent)}')
+  const id = Object.keys(result.report.mixes)[0]
+  assert.equal(valuesAt(result.css, '.markdown')[id], 'initial', 'HSL 三元组在裸颜色位置仍须无效')
 })
 
 test('同一表达式用同一变量，在根、明暗强调色和子树选择器镜像', () => {
