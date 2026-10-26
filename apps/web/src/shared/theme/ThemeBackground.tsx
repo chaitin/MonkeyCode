@@ -64,24 +64,44 @@ export function ThemeBackground() {
   </div>
 }
 
+/** 需要和窗口同一张壁纸的浮层。窗口壁纸按窗口坐标画，弹窗只截自己盖住的那块。 */
+const POPUP_SELECTOR = [
+  '.sidebar-popup',
+  '.composer-menu',
+  '.search-dialog',
+  '[data-slot="dropdown-menu-content"]',
+  '[data-slot="dropdown-menu-sub-content"]',
+  '[data-slot="select-content"]',
+  '[data-slot="popover-content"]',
+  '[data-slot="dialog-content"]',
+  '[data-slot="alert-dialog-content"]',
+  '.conversation-outline-panel',
+].join(',')
+
 function useWallpaperChrome(active: boolean, mediaRef: RefObject<HTMLImageElement | HTMLVideoElement | null>) {
   useLayoutEffect(() => {
     if (!active) return
     const canvases = new Set<HTMLCanvasElement>()
     const ensure = () => {
-      const hosts = [
+      const windowHosts = [
         ...document.querySelectorAll<HTMLElement>('.app-titlebar'),
         ...document.querySelectorAll<HTMLElement>('.app-shell .app-sidebar [data-slot="sidebar-inner"]'),
       ]
+      // 弹窗和菜单也各画一块自己的画布：动图壁纸没有 CSS 图变量，只靠画布逐帧画。
+      const popupHosts = [...document.querySelectorAll<HTMLElement>(POPUP_SELECTOR)]
+      const hosts = [...windowHosts, ...popupHosts]
       const live = new Set<HTMLCanvasElement>()
       for (const host of hosts) {
-        let canvas = host.querySelector<HTMLCanvasElement>(':scope > canvas.theme-background-live')
+        const local = popupHosts.includes(host)
+        const name = local ? 'theme-background-popup' : 'theme-background-live'
+        let canvas = host.querySelector<HTMLCanvasElement>(`:scope > canvas.${name}`)
         if (!canvas) {
           canvas = document.createElement('canvas')
-          canvas.className = 'theme-background-live'
+          canvas.className = name
           canvas.setAttribute('aria-hidden', 'true')
           host.prepend(canvas)
         }
+        if (local) canvas.dataset.wallpaperLocal = 'true'
         live.add(canvas)
         canvases.add(canvas)
       }
@@ -106,12 +126,22 @@ function useWallpaperChrome(active: boolean, mediaRef: RefObject<HTMLImageElemen
       const dx = (viewW - dw) / 2
       const dy = (viewH - dh) / 2
       for (const canvas of canvases) {
-        if (canvas.width !== viewW || canvas.height !== viewH) {
-          canvas.width = viewW
-          canvas.height = viewH
+        const host = canvas.parentElement
+        let cw = viewW, ch = viewH, ox = 0, oy = 0
+        // 弹窗只画它盖住的那一块：整张图铺进去会把窗口壁纸缩成一小团色斑。
+        if (canvas.dataset.wallpaperLocal === 'true' && host) {
+          const rect = host.getBoundingClientRect()
+          cw = Math.max(1, Math.round(rect.width * dpr))
+          ch = Math.max(1, Math.round(rect.height * dpr))
+          ox = rect.left * dpr
+          oy = rect.top * dpr
+        }
+        if (canvas.width !== cw || canvas.height !== ch) {
+          canvas.width = cw
+          canvas.height = ch
         }
         const context = canvas.getContext('2d')
-        context?.drawImage(node, dx, dy, dw, dh)
+        context?.drawImage(node, dx - ox, dy - oy, dw, dh)
       }
     }
     ensure()

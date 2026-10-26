@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖共享主题变量、根节点的 data-theme/data-accent 和工作台组件选择器。
- * [OUTPUT]: 提供冰川蓝与磨砂灰的外壳、控件、阅读面与展开输入框的深色模糊遮罩；审批按钮保持平整，完全信任适配右侧按钮与整宽底栏。
+ * [OUTPUT]: 提供冰川蓝与磨砂灰的外壳、控件、阅读面与展开输入框的深色模糊遮罩；审批按钮保持平整，完全信任适配右侧按钮与整宽底栏。工作台圆角变量与面板 22px 一致，壁纸裁切不再沿用 14px。
  * [POS]: app 的命名主题覆盖层；在共享样式后加载，保留画布节点装饰。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -109,6 +109,8 @@
 
 :root[data-theme='century-blue'] .workspace-stage,
 :root[data-theme='textured-gray'] .workspace-stage{
+  /* 卡片边框写死 22px。变量必须一样，壁纸裁切才不会按外壳上的 14px 切偏。 */
+  --workspace-panel-radius: 22px;
   padding: 14px 14px 14px 10px;
   background: var(--emboss-surface);
 }
@@ -128,6 +130,7 @@
 /* 和普通会话一样，画布与对话是背景上的两块独立面板；留白露出外壳，不另铺中间底板。 */
 :root[data-theme='century-blue'] .design-session-body,
 :root[data-theme='textured-gray'] .design-session-body{
+  --design-panel-radius: 22px;
   gap: 10px;
   padding: 14px 14px 14px 10px;
   background: transparent;

@@ -136,27 +136,284 @@ html[data-custom-background] :is([data-slot='dialog-overlay'], [data-slot='alert
   pointer-events: none;
 }
 
-/* 透明度只减这层纸色，壁纸按原样对齐窗口。纸色用渐变盖在图片之上。
-   不在卡片上建裁剪层：输入框的 @ 候选浮层挂在卡片内部、向上探出，裁剪会把它切掉。 */
+/* 壳层上每一块实色都走同一层：壁纸对齐窗口，透明度只减上面的纸色。
+   页头、输入框、文件区以前各垫自己的实色，滑杆拉了也不动。 */
 html[data-custom-background] {
   --theme-panel-veil: color-mix(in oklab, var(--background) calc((1 - var(--theme-background-opacity, 0)) * 100%), transparent);
+  --theme-panel-fill: linear-gradient(var(--theme-panel-veil), var(--theme-panel-veil)), var(--theme-background-image);
+  /* 浮层（弹窗、菜单、大纲）比面板更实：滑杆拉满也留一半侧栏色，壁纸只当纹理。 */
+  --theme-popup-veil: color-mix(in oklab, var(--sidebar) calc((1 - var(--theme-background-opacity, 0) * .5) * 100%), transparent);
+  --theme-popup-fill: linear-gradient(var(--theme-popup-veil), var(--theme-popup-veil)), var(--theme-background-image);
+  /* 高亮和主按钮比面板更实，但仍跟着同一根滑杆走，拉满时也留一半壁纸。 */
+  --theme-accent-veil: color-mix(in oklab, var(--sidebar-accent) calc((1 - var(--theme-background-opacity, 0) * .5) * 100%), transparent);
+  --theme-control-veil: color-mix(in oklab, var(--primary) calc((1 - var(--theme-background-opacity, 0) * .4) * 100%), transparent);
+  /* 任务模式是反白胶囊（深底浅字），不能套侧栏的灰，只让底色跟着滑杆变浅。 */
+  --theme-invert-veil: color-mix(in oklab, var(--foreground) calc((1 - var(--theme-background-opacity, 0) * .35) * 100%), transparent);
+
 }
 
-html[data-custom-background] .app-shell .workspace-stage-card,
-html[data-custom-background] .app-shell .workspace-stage .workspace-panel,
-html[data-custom-background] .app-shell .design-session-chat {
+html:root[data-custom-background] .app-shell :is(
+  .workspace-stage-card,
+  .workspace-stage .workspace-panel,
+  .design-session-chat,
+  .chat-page [data-slot='page-header'],
+  .design-session-chat [data-slot='page-header'],
+  .conversation-composer .composer-frame,
+  .conversation-composer[data-expanded] .composer-frame,
+  .new-session-entry .composer-frame,
+  .composer-surface,
+  .design-task-modes,
+  .design-category-row > button,
+  .new-session-suggestions > button,
+  .workspace-browser,
+  .design-browser-start
+) {
   background-color: transparent;
-  background-image: linear-gradient(var(--theme-panel-veil), var(--theme-panel-veil)), var(--theme-background-image);
+  background-image: var(--theme-panel-fill);
   background-size: cover;
   background-position: center;
   background-attachment: fixed;
   background-repeat: no-repeat;
 }
 
-/* 页头要压住滚上来的正文，所以比卡片更实，不单独铺壁纸。 */
-html[data-custom-background] .app-shell .chat-page > [data-slot='page-header'],
-html[data-custom-background] .app-shell .design-session-chat > [data-slot='page-header'] {
-  background: color-mix(in oklab, var(--background) calc((1 - var(--theme-background-opacity, 0) * .5) * 100%), transparent);
+/* 固定壁纸不吃 border-radius。浅色纸色会在圆角外铺成直角。
+   纸色改画在裁切层上，不能裁面板本身，否则展开的输入框会被卡住。 */
+html:root[data-custom-background] .app-shell :is(
+  .workspace-stage-card,
+  .workspace-stage .workspace-panel,
+  .design-session-chat
+) {
+  position: relative;
+  isolation: isolate;
+  background-color: transparent;
+  background-image: none;
+}
+
+html:root[data-custom-background] .app-shell :is(
+  .workspace-stage-card,
+  .workspace-stage .workspace-panel,
+  .design-session-chat
+)::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
+  background-image: var(--theme-panel-fill);
+  background-size: cover;
+  background-position: center;
+  background-attachment: fixed;
+  background-repeat: no-repeat;
+  pointer-events: none;
+}
+
+html:root[data-custom-background] .app-shell :is(
+  .workspace-stage-card,
+  .workspace-stage .workspace-panel
+)::before {
+  clip-path: inset(0 round var(--workspace-panel-radius));
+}
+
+html:root[data-custom-background] .app-shell .design-session-chat::before {
+  clip-path: inset(0 round var(--design-panel-radius));
+}
+
+/* 页头和浏览器区若再铺一层固定纸色，会从圆角里探出直角，盖住上面那层裁切。 */
+html:root[data-custom-background] .app-shell :is(
+  .workspace-stage-card,
+  .workspace-stage .workspace-panel,
+  .design-session-chat
+) :is(
+  [data-slot='page-header'],
+  .workspace-browser,
+  .design-browser-start
+) {
+  background-color: transparent;
+  background-image: none;
+}
+
+/* 弹窗和菜单：和侧栏同一套，底色不透明 + 上面压一层糊掉的壁纸。
+   不能用 backdrop-filter：定位容器带 transform 和 isolation，会形成新的 backdrop root，
+   采样不到容器外的内容，等于没模糊，后面的正文就直接透上来。
+   壁纸也不能按菜单自身尺寸铺：那样等于把整张图缩进一个小方块，成一团色斑；
+   按视口尺寸铺，取到的是原图同比例的中间一块。 */
+/* 菜单的 position 是 static，伪元素要靠它定尺寸，所以这里补 relative。
+   弹窗不能改：它靠 fixed 居中，改成 relative 会掉出视口。弹窗本身已是定位元素，伪元素照样能定尺寸。 */
+html[data-custom-background] :is(
+  .sidebar-popup,
+  .composer-menu,
+  .search-dialog,
+  [data-slot='dropdown-menu-content'],
+  [data-slot='dropdown-menu-sub-content'],
+  [data-slot='select-content'],
+  [data-slot='popover-content']
+) {
+  position: relative;
+}
+
+html[data-custom-background] :is(
+  .sidebar-popup,
+  .composer-menu,
+  .search-dialog,
+  [data-slot='dropdown-menu-content'],
+  [data-slot='dropdown-menu-sub-content'],
+  [data-slot='select-content'],
+  [data-slot='popover-content'],
+  [data-slot='dialog-content'],
+  [data-slot='alert-dialog-content']
+) {
+  isolation: isolate;
+  overflow: hidden;
+  background-color: var(--sidebar) !important;
+  background-image: none !important;
+}
+
+/* 动图/视频壁纸没有 --theme-background-image，由 ThemeBackground 逐帧画一块画布进来，
+   只画弹窗自己盖住的那块窗口区域，和周围壁纸同比例。 */
+html[data-custom-background] :is(
+  .sidebar-popup,
+  .composer-menu,
+  .search-dialog,
+  [data-slot='dropdown-menu-content'],
+  [data-slot='dropdown-menu-sub-content'],
+  [data-slot='select-content'],
+  [data-slot='popover-content'],
+  [data-slot='dialog-content'],
+  [data-slot='alert-dialog-content']
+) > canvas.theme-background-popup {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  width: 100%;
+  height: 100%;
+  opacity: var(--theme-background-opacity, .3);
+  filter: blur(var(--theme-background-blur, 8px));
+  pointer-events: none;
+}
+
+html[data-custom-background] :is(
+  .sidebar-popup,
+  .composer-menu,
+  .search-dialog,
+  [data-slot='dropdown-menu-content'],
+  [data-slot='dropdown-menu-sub-content'],
+  [data-slot='select-content'],
+  [data-slot='popover-content'],
+  [data-slot='dialog-content'],
+  [data-slot='alert-dialog-content']
+)::before {
+  content: '' !important;
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  background-image: var(--theme-background-image);
+  background-size: 100vw 100vh;
+  background-position: center;
+  background-repeat: no-repeat;
+  filter: blur(var(--theme-background-blur, 8px));
+  opacity: var(--theme-background-opacity, .3);
+  pointer-events: none;
+}
+
+html[data-custom-background] :is(
+  .sidebar-popup,
+  .composer-menu,
+  .search-dialog,
+  [data-slot='dropdown-menu-content'],
+  [data-slot='dropdown-menu-sub-content'],
+  [data-slot='select-content'],
+  [data-slot='popover-content'],
+  [data-slot='dialog-content'],
+  [data-slot='alert-dialog-content']
+) > *:not(canvas) {
+  position: relative;
+  z-index: 1;
+}
+
+/* 大纲不能自铺壁纸：自身有位移，图会按列表尺寸重铺。
+   也不能跟着滑杆透光：滑杆拉满时后面的正文会和大纲字叠在一起。
+   拉满仍留八成自身底色，模糊只抹掉剩下的一点。 */
+/* 大纲和弹窗、菜单同一套：不透明底色挡住后面的正文，上面铺一张按窗口对齐的壁纸。
+   不能用 backdrop-filter：祖先带 transform 时采样不到外层，等于没糊，正文会透上来。 */
+html[data-custom-background] .conversation-outline-panel {
+  isolation: isolate;
+  overflow: hidden;
+  background-color: var(--sidebar) !important;
+  background-image: none !important;
+}
+
+html[data-custom-background] .conversation-outline-panel::before {
+  content: '' !important;
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  background-image: var(--theme-background-image);
+  background-size: 100vw 100vh;
+  background-position: center;
+  background-repeat: no-repeat;
+  filter: blur(var(--theme-background-blur, 8px));
+  opacity: var(--theme-background-opacity, .3);
+  pointer-events: none;
+}
+
+html[data-custom-background] .conversation-outline-panel > canvas.theme-background-popup {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  width: 100%;
+  height: 100%;
+  opacity: var(--theme-background-opacity, .3);
+  filter: blur(var(--theme-background-blur, 8px));
+  pointer-events: none;
+}
+
+html[data-custom-background] .conversation-outline-panel > *:not(canvas) {
+  position: relative;
+  z-index: 1;
+}
+
+/* 侧栏自己的选中规则比通用选择器更具体，这里必须写到同一层才能盖住实色。 */
+html:root[data-custom-background] .app-sidebar .sidebar-session > [data-sidebar='menu-button']:is([data-active], [data-selected], :hover, :focus-visible),
+html:root[data-custom-background] .app-sidebar .sidebar-session[data-menu-open] > [data-sidebar='menu-button'],
+html:root[data-custom-background] .app-sidebar .sidebar-project-toggle:is(:hover, [data-menu-open]),
+html:root[data-custom-background] .app-sidebar .sidebar-user[data-menu-open] .sidebar-user-button,
+html:root[data-custom-background] .app-sidebar .sidebar-user-settings:is(:hover, :focus-visible, .is-active),
+html:root[data-custom-background] .app-sidebar .sidebar-project-missing:hover,
+html:root[data-custom-background] .search-dialog-option[aria-selected='true'] {
+  background-color: var(--theme-accent-veil);
+  background-image: none;
+}
+
+html:root[data-custom-background] .design-task-modes button[aria-pressed='true'] {
+  background-color: var(--theme-invert-veil);
+  background-image: none;
+}
+
+/* 输入框底栏在卡片里面，再铺一层纸色会叠深。只留卡片那一层。 */
+html:root[data-custom-background] .app-shell .composer-footnote,
+html:root[data-custom-background] .app-shell .new-session-entry .composer-surface {
+  background-color: transparent;
+  background-image: none;
+}
+
+html:root[data-custom-background] .conversation-composer .composer-send:not(:disabled) {
+  background-color: var(--theme-control-veil);
+}
+
+/* 不可发送时比可发送态明显更淡，但仍看得出是一个按钮。
+   底色随滑杆透出壁纸：主色只掺 14%，再压上可透视的纸色。 */
+html:root[data-custom-background] .conversation-composer .composer-send:disabled {
+  background-color: color-mix(in oklab, var(--primary) 22%,
+    color-mix(in oklab, var(--background) calc((1 - var(--theme-background-opacity, 0) * .55) * 100%), transparent)) !important;
+  color: var(--muted-foreground);
+}
+
+html:root[data-custom-background] .design-category-row > button[aria-pressed='true'],
+html:root[data-custom-background] .design-category-row > button:hover {
+  background-color: var(--theme-accent-veil);
+  background-image: none;
 }
 
 .theme-background-thumbnail {
