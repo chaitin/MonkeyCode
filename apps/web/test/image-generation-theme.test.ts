@@ -62,7 +62,7 @@ test('dither dots are resampled when the document theme changes', async t => {
       fill() { paints.push(fill) },
       globalAlpha: 1,
     }
-  } as typeof HTMLCanvasElement.prototype.getContext
+  } as unknown as typeof HTMLCanvasElement.prototype.getContext
 
   const loader = createSourceLoader({
     '@hugeicons/react': { HugeiconsIcon: () => null },
