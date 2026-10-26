@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 助手消息分片、工具调用投影、来源会话和文件打开回调。
- * [OUTPUT]: 带已验证文件引用的正文与实时活动流；思考单行刷新、工具在限高视口展示，结束后可展开完整思考。生成图片跟在对应生成步骤后并横排，一排放不下时滚轮翻看，不集中接到回复末尾。
+ * [OUTPUT]: 带已验证文件引用的正文与实时活动流；思考单行刷新、工具在限高视口展示，代码模式的内层调用缩进到发起它的程序下，结束后可展开完整思考。生成图片跟在对应生成步骤后并横排，一排放不下时滚轮翻看，不集中接到回复末尾。
  * [POS]: 会话消息展示；活动中思考单行预览、工具保持展开，历史记录可手动展开，整轮阶段与耗时仍由回复末尾活动行提供。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -161,8 +161,11 @@ function ExecutionTrace({
         {open && <ActivityViewport active={executing} label={label}>
           {thoughts !== null ? <Markdown variant="chat" text={thoughts} streaming={executing} className="execution-thought-text" /> : (
             <ol className="execution-steps">
-              {block.steps.map(({ part, index }) => (
-                <li key={index} className="execution-step">
+              {block.steps.map(({ part, index }) => {
+                const call = part.type === 'tool_call' ? toolCalls[part.toolCallId] : undefined
+                const nested = Boolean(call?.parentToolCallId && toolCalls[call.parentToolCallId])
+                return (
+                <li key={index} className="execution-step" data-nested={nested || undefined}>
                   {part.type === 'thought' ? (
                     <ThoughtStep text={part.text} live={executing} streaming={executing && index === lastPartIndex} />
                   ) : toolCalls[part.toolCallId]?.name === 'Agent' || continuedAgentId(toolCalls[part.toolCallId]) ? (
@@ -171,7 +174,8 @@ function ExecutionTrace({
                     <ToolStep call={toolCalls[part.toolCallId]} running={running} cwd={cwd} sessionId={sessionId} />
                   )}
                 </li>
-              ))}
+                )
+              })}
             </ol>
           )}
         </ActivityViewport>}

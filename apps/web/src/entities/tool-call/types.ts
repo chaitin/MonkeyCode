@@ -8,6 +8,8 @@ export interface ToolCallView {
   id: string
   title: string
   name?: string
+  /** 代码模式里发起这次内层调用的 ExecuteCode；普通工具调用为空 */
+  parentToolCallId?: string
   kind?: string
   status: 'pending' | 'in_progress' | 'completed' | 'failed'
   input?: unknown

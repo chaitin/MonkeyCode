@@ -432,7 +432,7 @@ export default {
       sendMessage: 'Send agent message', sendUserMessage: 'Send message', workflow: 'Run workflow', enterWorktree: 'Create worktree', exitWorktree: 'Leave worktree',
       memoryRead: 'Read memory', memoryWrite: 'Save memory', memorySearch: 'Search memory', memoryDelete: 'Delete memory',
       commandBackground: 'Run command in background', agentBackground: 'Delegate background task', agentResume: 'Resume sub-agent', schedule: 'Schedule task', scheduleList: 'List scheduled tasks', scheduleDelete: 'Delete scheduled task',
-      report: 'Report findings', structured: 'Organize results', other: 'Use tool',
+      report: 'Report findings', structured: 'Organize results', executeCode: 'Run program', other: 'Use tool',
     },
     fields: {
       cwd: 'Working directory',
@@ -440,7 +440,7 @@ export default {
       subagent_type: 'Agent role', task_id: 'Task', operation: 'Operation', to: 'Recipient', name: 'Name', skill: 'Skill', capabilities: 'Load targets',
       startLine: 'Start line', limit: 'Line limit', timeout: 'Timeout', execution: 'Execution',
     },
-    currentFolder: 'Project directory', command: 'Command', fileContent: 'File content', writeContent: 'Content to write',
+    currentFolder: 'Project directory', command: 'Command', fileContent: 'File content', writeContent: 'Content to write', program: 'Program code', rawResult: 'Raw result',
     results: 'Search results', result: 'Result', agentResult: 'Task result', assignment: 'Assignment', instructions: 'Instructions',
     loaded: 'Loaded', alreadyLoaded: 'Already loaded', availableToLoad: 'Available to load',
     capabilityKinds: { tool: 'Tool', skill: 'Skill' },

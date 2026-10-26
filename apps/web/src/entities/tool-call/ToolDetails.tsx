@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖工具投影、展示转换、全文读取和浏览器工具详情。
- * [OUTPUT]: 结果优先的工具详情，正文、命令、名称与参数可复制；审批直接展示输入。
+ * [OUTPUT]: 结果优先的工具详情，正文、命令、名称与参数可复制；审批直接展示输入；代码模式分开显示程序、输出和错误，原始 JSON 收在可折叠区排错。
  * [POS]: 通用工具详情入口；全文按需读取，浏览器工具交给专用组件。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -15,7 +15,7 @@ import { fetchToolOutput } from './output'
 import { useServerLabels } from './server-labels'
 import { ToolName } from './ToolName'
 import { ToolCopyButton as CopyButton } from './ToolCopyButton'
-import { agentResult, capabilityName, capabilityResults, capabilityTargets, describeTool, toolIdentity, displayPath, editReplacements, globFiles, inputRecord, inputText, isWorkspacePath, loadedCapabilities, readFileLines, searchMatches } from './presentation'
+import { agentResult, capabilityName, capabilityResults, capabilityTargets, codeModeResult, describeTool, toolIdentity, displayPath, editReplacements, globFiles, inputRecord, inputText, isWorkspacePath, loadedCapabilities, readFileLines, searchMatches } from './presentation'
 
 const PREVIEW_LINES = 120
 const PREVIEW_CHARS = 16_000
@@ -185,6 +185,13 @@ export function ToolDetails({ call, cwd = '', running = false, approval = false,
   const input = inputRecord(call.input)
   const labels = useServerLabels()
   const { action } = describeTool(call, cwd, labels)
+  // 代码模式的输出是 {output,error,tool_calls}；程序正文和内层调用已经分开显示，原始 JSON 只留在可折叠区里排错。
+  const program = action === 'executeCode'
+  const programResult = program && output !== undefined ? codeModeResult(output) : null
+  const rawResult = program ? (() => {
+    if (output === undefined) return ''
+    try { return JSON.stringify(JSON.parse(output), null, 2) } catch { return output }
+  })() : ''
   const identity = toolIdentity(call.name ?? '', labels)
   const generic = action === 'other'
   const isCommand = action === 'command' || action === 'commandBackground'
@@ -243,6 +250,11 @@ export function ToolDetails({ call, cwd = '', running = false, approval = false,
         {actions}
       </div>}
       {approval && <div className="tool-call-body">{parameters}</div>}
+      {program && typeof input.code === 'string' && (
+        <Section title={t('tools.program')} copy={input.code}>
+          <ToolText text={input.code} />
+        </Section>
+      )}
       {isCommand && command && (
         <Section title={approval ? t('tools.command') : <code className="tool-full-name select-text" tabIndex={0} title={command} aria-label={t('tools.command')}>{'$ ' + command}</code>} copy={output ? command + '\n\n' + output : command} className={'tool-command-result' + (call.status === 'failed' ? ' tool-error' : '')}>
           {approval && <ToolText text={command} />}
@@ -280,7 +292,23 @@ export function ToolDetails({ call, cwd = '', running = false, approval = false,
           <ToolText text={input.new_source} />
         </Section>
       )}
-      {!(isCommand && command) && (output !== undefined ? (
+      {!(isCommand && command) && (program ? (
+        programResult ? (
+          <>
+            {programResult.output && <Section title={t('tools.result')} copy={programResult.output}><ToolText text={programResult.output} /></Section>}
+            {programResult.error && <Section title={t('tools.error')} copy={programResult.error} className="tool-error"><ToolText text={programResult.error} /></Section>}
+            {!programResult.output && !programResult.error && <p className="tool-empty">{t('session.executionNoOutput')}</p>}
+          </>
+        ) : output !== undefined ? (
+          !output ? <p className="tool-empty">{t('session.executionNoOutput')}</p> : (
+            <Section title={t('tools.rawResult')} copy={output} className={call.status === 'failed' ? 'tool-error' : ''}>
+              <ToolText text={output} />
+            </Section>
+          )
+        ) : (
+          !approval && <p className="tool-empty">{t(active ? 'tools.waitingOutput' : 'tools.noResult')}</p>
+        )
+      ) : output !== undefined ? (
         !output ? (
           <p className="tool-empty">{t('session.executionNoOutput')}</p>
         ) : call.status === 'failed' ? (
@@ -312,13 +340,22 @@ export function ToolDetails({ call, cwd = '', running = false, approval = false,
           {full.state === 'failed' && <span className="text-destructive">{t('tools.loadFullOutputFailed')}</span>}
         </p>
       )}
+      {program && rawResult && (
+        <details className="tool-call-details">
+          <summary>
+            <HugeiconsIcon icon={ArrowRight01Icon} size={12} aria-hidden="true" />
+            <span>{t('tools.rawResult')}</span>
+          </summary>
+          <div className="tool-call-body"><pre className="tool-text select-text">{rawResult}</pre></div>
+        </details>
+      )}
       {!approval && <details className="tool-call-details">
         <summary>
           <HugeiconsIcon icon={ArrowRight01Icon} size={12} aria-hidden="true" />
           <span>{t('tools.callDetails')}</span>
           {identity.source && <span className="tool-call-source" title={identity.source}>{identity.source}</span>}
         </summary>
-        <div className="tool-call-body">{parameters}</div>
+        <div className="tool-call-body">{parameters}{program && <ToolParameters input={call.input} />}</div>
       </details>}
     </div>
   )

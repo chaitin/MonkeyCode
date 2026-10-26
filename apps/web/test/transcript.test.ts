@@ -102,6 +102,18 @@ test('truncated tool output keeps the preview and records the full length for on
   assert.equal(plain.outputTruncated, false)
 })
 
+test('nested tool updates keep the parent program id across later status-only updates', () => {
+  const i = ids()
+  let view = applyUpdate(emptyView('s', '/w'), tool('code', { name: 'ExecuteCode', rawInput: { code: 'text(1)' } }, { messageId: 'a1' }), i)
+  view = applyUpdate(view, tool('child', { name: 'Bash', rawInput: { command: 'ls' }, _meta: { parentToolCallId: 'code' } }, { messageId: 'a1' }), i)
+  assert.equal(view.toolCalls.child?.parentToolCallId, 'code')
+  view = applyUpdate(view, toolUpdate('child', { status: 'completed', _meta: { parentToolCallId: 'code' } }, { messageId: 'a1' }), i)
+  assert.equal(view.toolCalls.child?.parentToolCallId, 'code')
+  view = applyUpdate(view, toolUpdate('child', { status: 'failed' }, { messageId: 'a1' }), i)
+  assert.equal(view.toolCalls.child?.parentToolCallId, 'code', 'status-only updates do not drop the linkage')
+  assert.equal(view.toolCalls.code?.parentToolCallId, undefined)
+})
+
 test('user chunks start a message per id, append to the same id and collect attachments', () => {
   const i = ids()
   let view = emptyView('s', '/w')

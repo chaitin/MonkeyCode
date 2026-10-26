@@ -411,7 +411,7 @@ export default {
       sendMessage: '发送协作消息', sendUserMessage: '发送消息', workflow: '执行工作流', enterWorktree: '创建独立工作区', exitWorktree: '退出独立工作区',
       memoryRead: '读取记忆', memoryWrite: '保存记忆', memorySearch: '搜索记忆', memoryDelete: '删除记忆',
       commandBackground: '后台运行命令', agentBackground: '后台委派任务', agentResume: '唤醒子代理', schedule: '创建定时任务', scheduleList: '查看定时任务', scheduleDelete: '删除定时任务',
-      report: '汇报发现', structured: '整理结果', other: '调用工具',
+      report: '汇报发现', structured: '整理结果', executeCode: '运行程序', other: '调用工具',
     },
     fields: {
       cwd: '工作目录',
@@ -419,7 +419,7 @@ export default {
       subagent_type: '执行角色', task_id: '任务', operation: '操作', to: '接收方', name: '名称', skill: '技能', capabilities: '加载目标',
       startLine: '起始行', limit: '行数上限', timeout: '超时时间', execution: '执行方式',
     },
-    currentFolder: '当前项目目录', command: '命令', fileContent: '文件内容', writeContent: '写入内容',
+    currentFolder: '当前项目目录', command: '命令', fileContent: '文件内容', writeContent: '写入内容', program: '程序代码', rawResult: '原始返回',
     results: '搜索结果', result: '执行结果', agentResult: '任务结果', assignment: '任务说明', instructions: '处理要求',
     loaded: '已加载', alreadyLoaded: '此前已加载', availableToLoad: '可加载',
     capabilityKinds: { tool: '工具', skill: '技能' },

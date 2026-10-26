@@ -59,8 +59,19 @@ test('engine default code mode preserves write approvals, denial and reads after
   ], 'restore does not replay prior writes or approvals')
   assert.equal(live.model.requests.length, 6)
   assert.deepEqual(live.model.errors, [])
-  const updates = live.page.notifications('session/update').map(params => params.update as { sessionUpdate: string; name?: string })
+  const updates = live.page.notifications('session/update').map(params => params.update as {
+    sessionUpdate: string
+    name?: string
+    toolCallId?: string
+    _meta?: { parentToolCallId?: string }
+  })
   for (const name of ['ExecuteCode', 'Write', 'Read']) {
     assert.ok(updates.some(update => update.sessionUpdate === 'tool_call' && update.name === name), `${name} reaches the existing client event path`)
+  }
+  const programIds = new Set(updates.filter(update => update.name === 'ExecuteCode').map(update => update.toolCallId))
+  const children = updates.filter(update => update.name === 'Write' || update.name === 'Read')
+  assert.ok(children.length >= 3, 'inner writes and reads reach the client')
+  for (const child of children) {
+    assert.ok(child._meta?.parentToolCallId && programIds.has(child._meta.parentToolCallId), `${child.name} carries the program id for indentation`)
   }
 })

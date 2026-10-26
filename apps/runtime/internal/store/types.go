@@ -1,5 +1,5 @@
 // [INPUT]: 依赖引擎共享类型、JSON 与 Unicode 兼容转换。
-// [OUTPUT]: 提供会话元信息、投影、资源偏好及克隆规范化类型。
+// [OUTPUT]: 提供会话元信息、投影、资源偏好及克隆规范化类型；工具记录保留代码模式的父调用 id。
 // [POS]: store 的持久化数据形状，与共享会话协议对应。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
@@ -247,19 +247,21 @@ type Message struct {
 }
 
 type ToolCall struct {
-	ID              string          `json:"id"`
-	Name            string          `json:"name"`
-	Title           string          `json:"title"`
-	Kind            string          `json:"kind"`
-	Status          string          `json:"status"`
-	Input           json.RawMessage `json:"input,omitempty"`
-	Output          *string         `json:"output,omitempty"`
-	OutputTruncated *bool           `json:"outputTruncated,omitempty"`
-	OutputLength    *int64          `json:"outputLength,omitempty"`
-	IsError         *bool           `json:"isError,omitempty"`
-	StartedAt       int64           `json:"startedAt"`
-	EndedAt         *int64          `json:"endedAt,omitempty"`
-	Summary         string          `json:"summary,omitempty"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// ParentToolCallID 指向代码模式里发起这次内层调用的 ExecuteCode；普通工具调用为空。
+	ParentToolCallID string          `json:"parentToolCallId,omitempty"`
+	Title            string          `json:"title"`
+	Kind             string          `json:"kind"`
+	Status           string          `json:"status"`
+	Input            json.RawMessage `json:"input,omitempty"`
+	Output           *string         `json:"output,omitempty"`
+	OutputTruncated  *bool           `json:"outputTruncated,omitempty"`
+	OutputLength     *int64          `json:"outputLength,omitempty"`
+	IsError          *bool           `json:"isError,omitempty"`
+	StartedAt        int64           `json:"startedAt"`
+	EndedAt          *int64          `json:"endedAt,omitempty"`
+	Summary          string          `json:"summary,omitempty"`
 }
 
 // ReplayRecord 是 replay.jsonl 的一行：一条完整消息及其工具数据，带来源事件区间。

@@ -145,6 +145,8 @@ type ToolUpdate = Extract<SessionNotification['update'], { sessionUpdate: 'tool_
 /** 合并一次工具通知：输出可能被运行时截断，截断标记与完整长度放在 _meta 里 */
 export function mergeToolCall(prev: ViewToolCall | undefined, u: ToolUpdate, meta: Record<string, unknown> | undefined): ViewToolCall {
   const base: ViewToolCall = prev ?? { id: u.toolCallId, title: u.title ?? u.toolCallId, status: 'pending' }
+  const updateMeta = u._meta && typeof u._meta === 'object' ? u._meta as Record<string, unknown> : undefined
+  const parentToolCallId = typeof updateMeta?.parentToolCallId === 'string' ? updateMeta.parentToolCallId : base.parentToolCallId
   const output =
     u.rawOutput !== undefined
       ? typeof u.rawOutput === 'string'
@@ -162,6 +164,7 @@ export function mergeToolCall(prev: ViewToolCall | undefined, u: ToolUpdate, met
     ...base,
     title: u.title ?? base.title,
     name: u.name ?? base.name,
+    ...(parentToolCallId ? { parentToolCallId } : {}),
     kind: u.kind ?? base.kind,
     status: u.status ?? base.status,
     input: u.rawInput ?? base.input,
