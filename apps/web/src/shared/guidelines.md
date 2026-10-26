@@ -10,7 +10,7 @@
 - `ui/ColorField.tsx` 与 `ui/color-field.css`：设置、画布及媒体属性统一使用完整 beUI 调色盘，包含色域、色相、可选透明度、屏幕取色、HEX/RGB/HSL 与常用色；实时预览和单次提交分开，撤销事务由调用方提供，原生顶层面板可指定挂载容器；画布工具栏中的紧凑色块覆盖自身顶对齐，保持触发器和色块垂直居中。
 - `ui/SelectField.tsx`：受控下拉与分组/字体预览；portalContainer 可指定原生顶层面板内的菜单挂载位置，默认 body，事件不外泄到画布。
 - `ui/ZoomViewer.tsx`：图片附件、背景图片和 Mermaid 共用的弹窗缩放查看器；适应窗口、缩放与拖动平移，非 Tab/Escape 按键只在查看器内处理，不触发后方画布操作。
-- `ui/QuestionCard.tsx`：会话提问与视频设置共用的完整问答控件、输入投影与加载/重试状态；保留选项、自定义回答、异步保存和确认失效保护，不依赖业务 feature。可选 renderOptions 整组替换选项展示，返回 null 时仍用默认单选/多选，提交值不变。
+- `ui/QuestionCard.tsx`：会话提问与视频设置共用的完整问答控件、输入投影与加载/重试状态；保留选项、自定义回答、异步保存和确认失效保护，不依赖业务 feature。可选 renderOptions 整组替换选项展示，返回 null 时仍用默认单选/多选，提交值不变。确认按钮没选时也保持实心可读，不靠整颗变淡表示不可点。
 - `ErrorBoundary.tsx`：React 渲染错误边界；通过 fallback 与 resetKeys 恢复局部界面。
 - `bytes.ts`：按 1024 进制格式化字节数；存储设置与上传进度共用。
 - `errors.ts`：先解包 RPC、IPC 原因码再匹配本地化提示，覆盖配置冲突、大小限制、设备隔离及本机提交记录错误。

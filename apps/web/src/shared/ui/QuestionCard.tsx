@@ -27,7 +27,7 @@ export type QuestionOptionsRenderer = (input: { questionIndex: number; question:
 export type QuestionCardProps = { ask: QuestionCardAsk; renderQuestionDetails?: QuestionDetailsRenderer; renderOptions?: QuestionOptionsRenderer; onSubmit: (answers: Answer[]) => void | Promise<void>; onSkip: () => void }
 
 const OTHER = '__other__'
-const questionShell = 'mr-12 flex flex-col gap-3 rounded-[14px] border border-border bg-background p-4'
+const questionShell = 'question-card mr-12 flex flex-col gap-3 rounded-[14px] border border-border bg-background p-4'
 
 /** 只拆展示层级，不改写实际提交的题干。行内引用仍属于问题本身。 */
 function questionPresentation(question: string) {
@@ -37,7 +37,7 @@ function questionPresentation(question: string) {
 
 export function questionOptionClass(selected: boolean, described: boolean) {
   return `flex min-w-0 cursor-pointer gap-3 rounded-md border px-3 font-normal transition-colors ${described ? 'items-start py-2.5' : 'items-center py-2'} ${
-    selected ? 'border-primary-text/30 bg-primary-text/[0.06]' : 'border-border/70 bg-muted/25 hover:bg-muted/50'
+    selected ? 'border-primary-text/40 bg-primary-text/[0.08]' : 'border-border bg-muted/40 hover:bg-muted/60'
   }`
 }
 
@@ -135,7 +135,7 @@ export function QuestionCard({ ask, renderQuestionDetails, renderOptions, onSubm
       {renderQuestionDetails?.(setReviewReady)}
       {saveError && <p role="alert" className="text-sm text-destructive">{saveError}</p>}
       <div className="flex items-center justify-end gap-1 border-t border-border/70 pt-3">
-        <Button size="sm" disabled={!complete || submitting} onClick={() => void submit()}>
+        <Button size="sm" className="question-submit" disabled={!complete || submitting} onClick={() => void submit()}>
           {submitting && <Spinner className="size-3" />}{t('question.submit')}
         </Button>
         <Button size="sm" variant="ghost" className="-order-1 mr-auto" disabled={submitting} onClick={onSkip}>

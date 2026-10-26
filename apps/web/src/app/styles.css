@@ -292,6 +292,27 @@ body.is-chat-dragging .workspace-stage-gap {
   background-size: 20px 20px;
 }
 
+/* 提问卡要压在壁纸上仍是一张实心卡片。
+   没选时不能把整颗确认按钮淡到 50%：白字会一起淡进白底，字就看不见了。 */
+html [data-interaction='question'].question-card {
+  background-color: var(--background);
+  box-shadow: 0 10px 28px -18px rgb(0 0 0 / 0.4);
+}
+
+html [data-interaction='question'].question-card [data-slot='button'].question-submit:not(:disabled) {
+  opacity: 1;
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+html [data-interaction='question'].question-card [data-slot='button'].question-submit:disabled {
+  opacity: 1;
+  background: color-mix(in oklab, var(--foreground) 14%, var(--background));
+  color: var(--foreground);
+  border-color: color-mix(in oklab, var(--foreground) 18%, transparent);
+  box-shadow: none;
+}
+
 /* 圆角由会话外层面板统一承载；页头作为内部工具栏，不再单独套一层框。 */
 .chat-page > [data-slot='page-header'] {
   height: var(--panel-header-height);
