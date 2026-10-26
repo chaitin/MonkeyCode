@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实引擎、runtime、模型剧本与 MCP 能力替身。
- * [OUTPUT]: 验证专家资源、Logo 可选参考分支与写入门禁、原生制作 workflow 规划加载/暂缓/再启动及恢复身份。
+ * [OUTPUT]: 通过默认代码模式验证专家资源与工具白名单、Logo 可选参考分支与写入门禁、原生制作 workflow 规划加载/暂缓/再启动及恢复身份。
  * [POS]: 专家发布与实际执行的端到端契约；生产生命周期测试不提交媒体任务。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,7 +10,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { startMcpServer } from '../src/mcp-server.ts'
-import { lastToolResult, liveRuntime, newSession, prompt, registerCapability, requireEngine, resourceItems, toolNames, type ToolCall } from './harness.ts'
+import { codeCall, codeCatalog, codeSearch, lastCodeResult, liveRuntime, newSession, prompt, registerCapability, requireEngine, resourceItems, toolNames, type ToolCall } from './harness.ts'
 
 // 专家包在真引擎里：能力带来的专家包（内置设计专家）和本机编出来的专家都要被引擎接受，
 // 专家的提示词、规则、技能与内置工具白名单真的到模型那一轮，普通会话不受影响，重开后身份还在。
@@ -71,22 +71,25 @@ test('native logo workflow asks for optional references and continues in the sam
       { call: advance('explore'), result: /current_step=search-logo-templates/ },
       { call: advance('ready'), result: /current_step=plan-directions/ },
       { call: advance('ready'), result: /current_step=create-concept-artifact/ },
-      { call: { name: 'ToolSearch', arguments: { query: 'mcp__monkeyai-canvas__canvas_create_html', limit: 1 } }, result: /mcp__monkeyai-canvas__connect/ },
+      { call: codeSearch('mcp__monkeyai-canvas__canvas_create_html', 1), result: /mcp__monkeyai-canvas__connect/ },
       { call: { name: 'mcp__monkeyai-canvas__connect', arguments: {} }, result: /Connected to MCP server monkeyai-canvas/ },
-      { call: { name: 'ToolSearch', arguments: { query: 'mcp__monkeyai-canvas__canvas_create_html', limit: 1 } }, result: /mcp__monkeyai-canvas__canvas_create_html/ },
+      { call: codeSearch('mcp__monkeyai-canvas__canvas_create_html', 1), result: /mcp__monkeyai-canvas__canvas_create_html/ },
       { call: { name: 'mcp__monkeyai-canvas__canvas_create_html', arguments: { title: 'Logo branch contract' } }, result: /Logo branch contract/ },
       { call: advance('html_created'), result: /current_step=build-concepts/ },
-      { call: { name: 'ToolSearch', arguments: { query: 'mcp__monkeyai-media__media_generate_image', limit: 1 } }, result: /mcp__monkeyai-media__connect/ },
+      { call: codeSearch('mcp__monkeyai-media__media_generate_image', 1), result: /mcp__monkeyai-media__connect/ },
       { call: { name: 'mcp__monkeyai-media__connect', arguments: {} }, result: /Connected to MCP server monkeyai-media/ },
-      { call: { name: 'ToolSearch', arguments: { query: 'mcp__monkeyai-media__media_generate_image', limit: 1 } }, result: /mcp__monkeyai-media__media_generate_image/ },
+      { call: codeSearch('mcp__monkeyai-media__media_generate_image', 1), result: /mcp__monkeyai-media__media_generate_image/ },
       { call: { name: 'mcp__monkeyai-media__media_generate_image', arguments: { prompt: 'Logo branch contract' } }, result: /Logo branch contract/ },
       { call: advance('cancelled'), result: /Workflow is cancelled/ },
     ]
     const results: string[] = []
     const live = await liveRuntime(t, { turn: (body, step) => {
-      if (step > 1) results.push(lastToolResult(body))
+      if (step > 1) {
+        const result = lastCodeResult(body)
+        results.push(result.error ?? result.output)
+      }
       const entry = script[step - 1]
-      return entry ? [entry.call] : 'Logo reference branches verified with loopback-only tools.'
+      return entry ? [entry.call.name === 'ExecuteCode' ? entry.call : codeCall(entry.call)] : 'Logo reference branches verified with loopback-only tools.'
     } })
     const bundle = JSON.parse(readFileSync(join(DESIGN_EXPERT, 'bundle.json'), 'utf8')) as { requires: { host_tools: string[] } }
     const mcp = await startMcpServer([...bundle.requires.host_tools, 'media_generate_image'])
@@ -150,8 +153,11 @@ test('native logo selection preserves all candidates and rerolls templates or fa
     ]
     const results: string[] = []
     const live = await liveRuntime(t, { turn: (body, step) => {
-      if (step > 1) results.push(lastToolResult(body))
-      return script[step - 1] ? [script[step - 1]!.call] : 'Logo reroll contract verified without real generation.'
+      if (step > 1) {
+        const result = lastCodeResult(body)
+        results.push(result.error ?? result.output)
+      }
+      return script[step - 1] ? [codeCall(script[step - 1]!.call)] : 'Logo reroll contract verified without real generation.'
     } })
     const bundle = JSON.parse(readFileSync(join(DESIGN_EXPERT, 'bundle.json'), 'utf8')) as { requires: { host_tools: string[] } }
     const mcp = await startMcpServer([...bundle.requires.host_tools, 'media_generate_image'])
@@ -202,9 +208,12 @@ test('bundled storyboard workflow starts through native Skill and Workflow tools
   const results: string[] = []
   const live = await liveRuntime(t, {
     turn: (body, step) => {
-      if (step > 1) results.push(lastToolResult(body))
+      if (step > 1) {
+        const result = lastCodeResult(body)
+        results.push(result.error ?? result.output)
+      }
       const call = calls[step - 1]
-      return call ? [call] : 'Workflow lifecycle verified; no manuscript or media was generated.'
+      return call ? [codeCall(call)] : 'Workflow lifecycle verified; no manuscript or media was generated.'
     },
   })
   const bundle = JSON.parse(readFileSync(join(DESIGN_EXPERT, 'bundle.json'), 'utf8')) as { requires: { host_tools: string[] } }
@@ -260,8 +269,9 @@ test('a local expert supplies its prompt, rules, skills and tool whitelist to th
   const first = live.model.requests[0]!
   assert.match(JSON.stringify(first.messages), /EXPERT_PROMPT_MARKER/)
   assert.match(JSON.stringify(first.messages), /EXPERT_RULE_MARKER/)
-  assert.ok(toolNames(first).includes('Read'))
-  assert.ok(!toolNames(first).includes('Bash'), 'the whitelist keeps the other builtin tools out')
+  assert.deepEqual(toolNames(first), ['ExecuteCode'])
+  assert.match(codeCatalog(first), /"name":"Read"/)
+  assert.doesNotMatch(codeCatalog(first), /"name":"Bash"/, 'the whitelist keeps the other builtin tools out of the code catalog')
 
   await live.page.request('session/close', { sessionId: created.sessionId })
   await live.page.request('session/load', { sessionId: created.sessionId, cwd: live.rt.workspace, mcpServers: [] })
@@ -272,7 +282,8 @@ test('a local expert supplies its prompt, rules, skills and tool whitelist to th
   const normal = await newSession(live.page, live.rt)
   await prompt(live.page, normal.sessionId, 'Say done.')
   const last = live.model.requests.at(-1)!
-  assert.ok(toolNames(last).includes(process.platform === 'win32' ? 'Cmd' : 'Bash'), 'an empty builtin policy inherits host tools')
+  assert.deepEqual(toolNames(last), ['ExecuteCode'])
+  assert.ok(codeCatalog(last).includes(`"name":"${process.platform === 'win32' ? 'Cmd' : 'Bash'}"`), 'an empty builtin policy inherits host tools in the code catalog')
   assert.ok(!JSON.stringify(last.messages).includes('EXPERT_RULE_MARKER'), 'expert rules stay scoped to the expert')
   assert.deepEqual(live.model.errors, [])
 })

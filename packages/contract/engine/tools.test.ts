@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实引擎夹具、模型剧本与 MCP 服务替身。
- * [OUTPUT]: 验证延迟工具加载、连接器来源目录与按用途搜索、可信调用标识及凭据不落盘。
+ * [OUTPUT]: 验证默认代码模式下工具搜索与真实 MCP 调用、连接器来源目录、固定顶层声明、可信调用标识及凭据不落盘。
  * [POS]: 能力工具的端到端契约；正常停机并释放文件锁后扫描完整 profile。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -8,33 +8,36 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { GATEWAY_KEY } from '../src/control-plane.ts'
 import { startMcpServer } from '../src/mcp-server.ts'
-import { assertNotPersisted, lastToolResult, liveRuntime, newSession, prompt, registerCapability, requireEngine, toolNames } from './harness.ts'
+import { assertNotPersisted, codeCall, codeCatalog, codeSearch, lastCodeResult, liveRuntime, newSession, prompt, registerCapability, requireEngine, toolNames } from './harness.ts'
 
-// 能力的 MCP 工具在真引擎里的可见性：清单里的入口工具预加载，其余的先是"延迟"的，模型经 ToolSearch 找到并自动激活后下一轮拿到 Schema；
-// ToolLoad 仍作为显式加载兼容入口；调用打到能力的服务时带着登记的请求头与会话头，工具调用 id 由引擎定，不是模型说了算。
+// 能力的 MCP 工具由代码里的 search() 发现完整 Schema，再通过 tools 调用；顶层声明始终只有 ExecuteCode。
+// 调用打到能力服务时携带登记的请求头与会话归属，真实内层调用 id 由引擎生成，不沿用模型的外层 id。
 
 const SERVER = 'workspace'
 const SECRET = 'capability-fixture-secret'
 
-test('the real engine preloads a capability entry point, activates deferred tools through ToolSearch and calls them with trusted ids', { timeout: 120_000 }, async (t) => {
+test('the default code mode searches capability schemas and calls real tools with trusted ids without changing native declarations', { timeout: 120_000 }, async (t) => {
   if (!requireEngine(t)) return
   const mcp = await startMcpServer(['gateway', 'review'])
   t.after(() => mcp.close())
   const live = await liveRuntime(t, {
     turn: (body, step) => {
-      const names = toolNames(body)
+      assert.deepEqual(toolNames(body), ['ExecuteCode'], 'discovery never changes the native tool list')
       if (step === 1) {
-        assert.ok(names.includes('ToolSearch') && names.includes('ToolLoad'), 'deferred tools are reached through search and load')
-        assert.ok(names.includes(`mcp__${SERVER}__gateway`), 'the preloaded entry point is available at once')
-        assert.ok(!names.includes(`mcp__${SERVER}__review`), 'other tools of the server stay deferred')
-        return [{ name: 'ToolSearch', arguments: { query: 'review' } }]
+        assert.ok(codeCatalog(body).includes(`mcp__${SERVER}__gateway`), 'the preloaded entry point is listed in the code catalog')
+        return [codeSearch('review')]
       }
+      const result = lastCodeResult(body)
+      assert.equal(result.error, undefined, JSON.stringify(result))
       if (step === 2) {
-        assert.match(lastToolResult(body), new RegExp(`mcp__${SERVER}__review \\(newly loaded, tool:mcp:${SERVER}:review\\)`), 'search lists and loads the deferred tool with its capability id')
-        assert.ok(names.includes(`mcp__${SERVER}__review`), 'search activates the schema for the next call')
-        return [{ name: `mcp__${SERVER}__review`, arguments: { text: 'ENGINE_TOOL_ARG' }, id: 'model-chosen-id' }]
+        const schemas = JSON.parse(result.output) as { name: string; input_schema: { type?: string } }[]
+        const review = schemas.find(tool => tool.name === `mcp__${SERVER}__review`)
+        assert.ok(review, 'search finds the deferred review tool')
+        assert.deepEqual(review.input_schema, { type: 'object' }, 'search returns the actual MCP input schema as data')
+        return [codeCall({ name: review.name, arguments: { text: 'ENGINE_TOOL_ARG' }, id: 'model-chosen-id' })]
       }
-      assert.match(JSON.stringify(body.messages), /ENGINE_TOOL_ARG/, 'the tool result comes back to the model')
+      assert.match(result.output, /ENGINE_TOOL_ARG/, 'the real tool result comes back through the program')
+      assert.ok(result.tool_calls.some(call => call.name === `mcp__${SERVER}__review` && call.status === 'completed'))
       return 'Done.'
     },
   })
@@ -75,7 +78,7 @@ test('the real engine preloads a capability entry point, activates deferred tool
   assertNotPersisted(live.rt.profileDir, GATEWAY_KEY)
 })
 
-test('the real engine exposes connector capabilities before searching opaque MCP tool names', { timeout: 120_000 }, async (t) => {
+test('the default code mode discovers opaque connector tools by business metadata', { timeout: 120_000 }, async (t) => {
   if (!requireEngine(t)) return
   const mcp = await startMcpServer(['lookup'])
   t.after(() => mcp.close())
@@ -89,26 +92,35 @@ test('the real engine exposes connector capabilities before searching opaque MCP
     }] },
     turn: (body, step) => {
       if (step === 1) {
-        const search = body.tools?.find(tool => tool.function.name === 'ToolSearch')?.function.description ?? ''
-        assert.ok(search.includes('致用') && search.includes('CRM 客户和商机管理'), 'source capabilities reach the first model request')
-        assert.ok(search.includes('before falling back to public web search'), 'business discovery is preferred over public search')
-        assert.ok(!search.includes(mcp.base) && !search.includes(GATEWAY_KEY), 'discovery context contains no connection credentials')
-        assert.ok(!toolNames(body).some(name => name.endsWith('__lookup')), 'source directory does not preload tools')
-        return [{ name: 'ToolSearch', arguments: { query: '致用 CRM' } }]
+        assert.deepEqual(toolNames(body), ['ExecuteCode'])
+        const catalog = codeCatalog(body)
+        assert.ok(catalog.includes('mcp__c'), 'the initial code catalog lists the connector tools')
+        // 新版目录只列工具名与简述；业务名称和用途通过真实 search() 的检索结果验证，不要求旧 ToolSearch 文案。
+        assert.ok(!catalog.includes(mcp.base) && !catalog.includes(GATEWAY_KEY), 'discovery context contains no connection credentials')
+        return [codeSearch('致用 CRM')]
       }
+      assert.deepEqual(toolNames(body), ['ExecuteCode'])
+      const result = lastCodeResult(body)
+      assert.equal(result.error, undefined, JSON.stringify(result))
       if (step === 2) {
-        const lookupName = toolNames(body).find(name => name.endsWith('__lookup')) ?? ''
-        assert.ok(lookupName.startsWith('mcp__c'), 'source metadata discovers the runtime-derived tool name')
-        assert.ok(lastToolResult(body).includes(lookupName))
-        return [{ name: lookupName, arguments: {} }]
+        const schemas = JSON.parse(result.output) as { name: string; input_schema: unknown }[]
+        const lookup = schemas.find(tool => tool.name.endsWith('__lookup'))
+        assert.ok(lookup, 'search returns the connector tool')
+        assert.ok(lookup.name.startsWith('mcp__c'), 'source metadata discovers the runtime-derived tool name')
+        assert.ok(lookup.input_schema, 'search provides the schema before the call')
+        return [codeCall({ name: lookup.name, arguments: {} })]
       }
       assert.equal(step, 3)
+      assert.ok(result.tool_calls.some(call => call.name.endsWith('__lookup') && call.status === 'completed'))
       return '已通过业务工具查到客户资料。'
     },
   })
   await live.page.call('_monkeyai/resources/preferences/set', { enabled: { ['mcp/server/' + connectorId]: true }, tool_states: {}, builtin_tools: {}, connector_bindings: {} })
   const { sessionId } = await newSession(live.page, live.rt)
-  const result = await prompt(live.page, sessionId, '用致用查询客户资料。')
+  const result = await prompt(live.page, sessionId, '用致用查询客户资料。').catch(error => {
+    assert.deepEqual(live.model.errors, [], String(error))
+    throw error
+  })
   assert.equal(result.stopReason, 'end_turn')
   assert.deepEqual(live.model.errors, [])
   assert.equal(live.model.requests.length, 3)

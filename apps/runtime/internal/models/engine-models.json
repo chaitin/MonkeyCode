@@ -1,5 +1,5 @@
 {
-  "revision": "242eb36b3e29f663cf4f4080ec730670fd4c9402",
+  "revision": "dfbd7786dd19e67a9d040dcf51155a528bd9ede0",
   "models": {
     "gpt-4o": {
       "context_window": 128000,
@@ -184,11 +184,12 @@
         "openai-chat": {}
       }
     },
-    "host:api.openai.com": {
+    "host:ai-api-gateway.app.baizhi.cloud": {
       "protocols": {
         "openai-responses": {}
       }
     },
+    "host:api.openai.com": {},
     "deepseek-v4-flash": {
       "context_window": 1048576,
       "max_output": 393216,
@@ -341,7 +342,8 @@
         "xhigh"
       ],
       "protocols": {
-        "anthropic": {}
+        "anthropic": {},
+        "openai-responses": {}
       }
     },
     "model:*kimi-k3*": {
@@ -390,11 +392,7 @@
     "model:*kimi-k2.5*": {
       "thinking_control": "binary"
     },
-    "model:*mimo-v2.6*": {
-      "protocols": {
-        "openai-responses": {}
-      }
-    },
+    "model:*mimo-v2.6*": {},
     "model:*agnes-3.0-flash*": {
       "context_window": 512000,
       "max_output": 65536
@@ -422,7 +420,10 @@
         "high",
         "xhigh",
         "max"
-      ]
+      ],
+      "protocols": {
+        "openai-responses": {}
+      }
     },
     "model:*minimax-m3*": {
       "context_window": 1000000,
