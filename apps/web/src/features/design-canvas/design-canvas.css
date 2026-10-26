@@ -3173,17 +3173,15 @@ body.is-chat-resizing .design-chat-resize-handle::after {
 .design-markup-shape-menu { position: fixed; z-index: 80; display: flex; gap: 2px; padding: 4px; border-radius: 8px; background: color-mix(in oklab, var(--background) 94%, transparent); backdrop-filter: blur(12px); }
 .design-markup-shape-menu button { display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--foreground); cursor: pointer; }
 .design-markup-shape-menu button:hover, .design-markup-shape-menu button.is-active { background: var(--muted); }
-.design-markup-color, .design-markup-size { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 6px; color: var(--muted-foreground); font-size: var(--text-xs); white-space: nowrap; }
+.design-markup-color { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 6px; color: var(--muted-foreground); font-size: var(--text-xs); white-space: nowrap; }
+.design-markup-size, .design-erase-size { width: 180px; flex: none; margin-inline: 4px; }
 .design-markup-color input { width: 22px; height: 22px; padding: 0; border: 0; background: transparent; cursor: pointer; }
-.design-markup-size input { width: 72px; }
 
 .design-canvas-node.is-locked { cursor: default; }
 .design-canvas-erase-draft { position: absolute; inset: 0; z-index: 3; width: 100%; height: 100%; overflow: hidden; pointer-events: none; }
 .design-canvas-erase-draft polyline { fill: none; stroke: rgb(255 122 22 / 0.5); stroke-linecap: round; stroke-linejoin: round; }
 .design-canvas-erase-draft circle { fill: rgb(255 122 22 / 0.5); }
 .design-canvas-erase-draft .design-canvas-erase-cursor { fill: rgb(255 122 22 / 0.12); stroke: rgb(255 122 22 / 0.9); stroke-width: calc(var(--selection-outline-width, 1px) * 1.5); vector-effect: non-scaling-stroke; }
-.design-canvas-image-toolbar .design-erase-size { height: 32px; padding: 0 7px; }
-.design-canvas-image-toolbar .design-erase-size input[type='range'] { width: 96px; }
 .design-canvas-crop-hint { position: absolute; bottom: 16px; left: 50%; padding: 6px 10px; transform: translateX(-50%); border-radius: 7px; color: var(--foreground); background: var(--background); box-shadow: 0 8px 24px rgb(0 0 0 / 0.2); font-size: var(--text-xs); pointer-events: none; }
 
 @media (max-width: 900px) {
