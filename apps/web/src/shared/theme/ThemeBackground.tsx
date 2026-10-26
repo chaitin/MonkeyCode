@@ -9,6 +9,10 @@ import { usePrefs } from '@/shared/prefs/store'
 import { useWallpaperSource } from './wallpaper-store'
 import './background.css'
 
+/** Node 测试环境没有 HTMLVideoElement，直接 instanceof 会抛 ReferenceError。 */
+const isVideo = (node: HTMLImageElement | HTMLVideoElement | null): node is HTMLVideoElement =>
+  typeof HTMLVideoElement !== 'undefined' && node instanceof HTMLVideoElement
+
 export function ThemeBackground() {
   const saved = usePrefs(s => s.customBackground)
   const preview = usePrefs(s => s.backgroundPreview)
@@ -38,7 +42,7 @@ export function ThemeBackground() {
   useWallpaperChrome(Boolean(motion && visual), mediaRef)
   useLayoutEffect(() => {
     const node = mediaRef.current
-    if (!(node instanceof HTMLVideoElement)) return
+    if (!isVideo(node)) return
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)')
     const sync = () => {
       node.muted = true
@@ -114,8 +118,8 @@ function useWallpaperChrome(active: boolean, mediaRef: RefObject<HTMLImageElemen
     const draw = () => {
       const node = mediaRef.current
       if (!node) return
-      const width = node instanceof HTMLVideoElement ? node.videoWidth : node.naturalWidth
-      const height = node instanceof HTMLVideoElement ? node.videoHeight : node.naturalHeight
+      const width = isVideo(node) ? node.videoWidth : node.naturalWidth
+      const height = isVideo(node) ? node.videoHeight : node.naturalHeight
       if (!width || !height) return
       const dpr = Math.min(window.devicePixelRatio || 1, 2)
       const viewW = Math.max(1, Math.round(window.innerWidth * dpr))
