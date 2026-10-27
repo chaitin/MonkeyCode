@@ -131,6 +131,7 @@
   margin-left: -16px;
   padding-left: 16px;
   overflow-x: auto;
+  overflow-y: hidden;
   scrollbar-width: none;
 }
 .design-category-row::-webkit-scrollbar { display: none; }
