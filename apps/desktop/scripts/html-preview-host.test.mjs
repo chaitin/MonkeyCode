@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖宿主源码、现代平台与原生视图替身；界面缩放控制器在独立测试与真实内核烟测覆盖。
- * [OUTPUT]: 验证宿主生命周期、隔离与交互行为。
+ * [OUTPUT]: 验证宿主生命周期、隔离、交互与截图分阶段诊断。
  * [POS]: 主进程宿主回归；平台调用经过真实现代适配器。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -27,7 +27,8 @@ function loadModule(path, dependencies = {}) {
   return module.exports
 }
 
-function fixture({ deviceScaleFactor = 1, failCommand, alpha = 255, stallFrames = false } = {}) {
+function fixture({ deviceScaleFactor = 1, failCommand, alpha = 255, stallFrames = false, failLoad = false, failFonts = false, stallCommand, stallCapture = false, stallFonts = false, failConstruction = false, onLog } = {}) {
+  const logs = []
   const views = []
   const resizes = []
   const jpegQualities = []
@@ -71,11 +72,15 @@ function fixture({ deviceScaleFactor = 1, failCommand, alpha = 255, stallFrames 
   // 离屏渲染改用隐藏的 BrowserWindow：记进同一份 views 列表，尺寸来自构造参数，render 结束后 destroy
   class BrowserWindow {
     constructor(options) {
+      if (failConstruction) throw new Error('window construction failed')
       this.options = options
       this.bounds = { x: 0, y: 0, width: options.width, height: options.height }
       this.destroyed = false
       views.push(this)
       const window = this
+      this.id = views.length
+      this.listeners = {}
+      window.webListeners = {}
       window.deviceScaleFactor = deviceScaleFactor
       window.commands = []
       window.fallbackCaptures = 0
@@ -86,6 +91,7 @@ function fixture({ deviceScaleFactor = 1, failCommand, alpha = 255, stallFrames 
         detach: () => { protocol.attached = false },
         sendCommand: async (name, params) => {
           window.commands.push({ name, params })
+          if (name === stallCommand) return new Promise(() => {})
           if (name === failCommand) throw new Error('capture command failed')
           if (name === 'Emulation.setDeviceMetricsOverride') {
             window.deviceScaleFactor = params.deviceScaleFactor
@@ -100,20 +106,27 @@ function fixture({ deviceScaleFactor = 1, failCommand, alpha = 255, stallFrames 
       this.webContents = {
         isDestroyed: () => window.destroyed,
         setWindowOpenHandler() {},
-        on() {},
+        id: views.length,
+        getOSProcessId: () => 12345,
+        on: (name, listener) => { window.webListeners[name] = listener },
         // stallFrames 模拟隐藏窗口不进合成器：rAF 永不触发
         executeJavaScript: async script => stallFrames && String(script).includes('requestAnimationFrame') ? new Promise(() => {}) : true,
         debugger: protocol,
         invalidate() {},
         capturePage: async () => {
           window.fallbackCaptures++
+          if (stallCapture) return new Promise(() => {})
           return image(options.width * deviceScaleFactor, options.height * deviceScaleFactor)
         },
       }
     }
-    async loadURL() {}
+    async loadURL() {
+      if (failLoad) throw new Error('load failed with private page content')
+      this.webListeners['did-finish-load']?.()
+    }
+    on(name, listener) { this.listeners[name] = listener }
     isDestroyed() { return this.destroyed }
-    destroy() { this.destroyed = true }
+    destroy() { this.destroyed = true; this.listeners.closed?.(); this.webListeners.destroyed?.() }
   }
   const partitions = new Map()
   const session = {
@@ -127,7 +140,7 @@ function fixture({ deviceScaleFactor = 1, failCommand, alpha = 255, stallFrames 
     return image(width, height)
   } }
   const platform = modernPlatformFixture({ BrowserWindow, WebContentsView, nativeImage, session })
-  const module = loadModule(join(desktop, 'html-preview-host.ts'), { '../platform': platform, electron: platform.electron, './poster-fonts': { preparePosterFonts: async () => {} }, './poster-font-assets': { loadPosterFontCss: () => '', POSTER_FONT_FAMILIES: [] }, './hotkeys': hotkeys, './ui-scale': { followUiScale() {} }, './preview-page-turn': loadModule(join(desktop, 'preview-page-turn.ts')), './html-preview': loadModule(join(desktop, 'html-preview.ts')) })
+  const module = loadModule(join(desktop, 'html-preview-host.ts'), { '@monkeyai/capability-kit': { ...loadModule(join(desktop, '../../../../packages/capability-kit/src/preview-trace.ts')), ...loadModule(join(desktop, '../../../../packages/capability-kit/src/preview-task.ts')) }, '../platform': platform, electron: platform.electron, './poster-fonts': { preparePosterFonts: async () => { if (stallFonts) return new Promise(() => {}); if (failFonts) throw new Error('private font text') } }, './poster-font-assets': { loadPosterFontCss: () => '', POSTER_FONT_FAMILIES: [] }, './hotkeys': hotkeys, './ui-scale': { followUiScale() {} }, './preview-page-turn': loadModule(join(desktop, 'preview-page-turn.ts')), './html-preview': loadModule(join(desktop, 'html-preview.ts')), './preview-image': loadModule(join(desktop, 'preview-image.ts')) })
   const owner = id => {
     const added = [], removed = [], sent = [], listeners = {}
     const webContents = {
@@ -152,7 +165,7 @@ function fixture({ deviceScaleFactor = 1, failCommand, alpha = 255, stallFrames 
     }
     return platform.registerWindow(window)
   }
-  return { host: new module.HtmlPreviewHost(), views, owner, resizes, jpegQualities, limit: module.MAX_PREVIEWS_PER_OWNER }
+  return { host: new module.HtmlPreviewHost(line => { const event = JSON.parse(line.slice('[preview-trace] '.length)); logs.push(event); onLog?.(event) }), logs, views, resume() { stallCommand = undefined; stallCapture = false; stallFonts = false }, owner, resizes, jpegQualities, limit: module.MAX_PREVIEWS_PER_OWNER }
 }
 
 test('display previews and exports of the same file use different sessions so interface zoom cannot change output size', async () => {
@@ -272,6 +285,85 @@ for (const deviceScaleFactor of [1, 2]) {
     }
   }
 }
+
+test('render diagnostics identify capture, fallback, process events and cleanup without page contents', async () => {
+  const f = fixture({ failCommand: 'Page.captureScreenshot' })
+  const id = '00000000-0000-4000-8000-000000000001'
+  await f.host.render(1, scope, 'private-path.html', '<p>private-page</p>', 320, 240, id)
+  const statuses = stage => f.logs.filter(event => event.stage === stage).map(event => event.status)
+  assert.deepEqual(statuses('capture-screenshot'), ['start', 'error'])
+  assert.deepEqual(statuses('capture-page'), ['start', 'done'])
+  assert.deepEqual(statuses('window-cleanup'), ['start', 'done'])
+  assert.ok(f.logs.every(event => event.request_id === id))
+  assert.equal(f.logs.find(event => event.stage === 'page-load' && event.status === 'metadata').renderer_pid, 12345)
+  f.views[0].listeners.unresponsive()
+  f.views[0].listeners.responsive()
+  f.views[0].webListeners['render-process-gone']({}, { reason: 'crashed', exitCode: 9 })
+  assert.deepEqual(statuses('window').slice(-2), ['unresponsive', 'responsive'])
+  assert.ok(f.logs.some(event => event.stage === 'renderer' && event.reason === 'crashed' && event.exit_code === 9))
+  assert.ok(!JSON.stringify(f.logs).includes('private-'))
+})
+
+for (const failure of ['load', 'fonts']) {
+  test('render failure in ' + failure + ' records the failing stage and window cleanup', async () => {
+    const f = fixture({ failLoad: failure === 'load', failFonts: failure === 'fonts' })
+    await assert.rejects(f.host.render(1, scope, 'private.html', '<body data-monkeyai-poster-preview>private</body>', 320, 240))
+    const stage = failure === 'load' ? 'page-load' : 'poster-fonts'
+    assert.ok(f.logs.some(event => event.stage === stage && event.status === 'error'))
+    assert.ok(f.logs.some(event => event.stage === 'window-cleanup' && event.status === 'done'))
+    assert.ok(f.views[0].destroyed)
+    assert.ok(!JSON.stringify(f.logs).includes('private'))
+  })
+}
+
+for (const stage of ['Page.captureScreenshot', 'Emulation.setDeviceMetricsOverride', 'capturePage', 'fonts']) {
+  test('a hung ' + stage + ' expires, destroys its window and allows the next screenshot', async t => {
+    const timeout = globalThis.setTimeout
+    t.mock.method(globalThis, 'setTimeout', (run, delay, ...args) => timeout(run, delay === 50_000 ? 25 : delay, ...args))
+    const f = fixture({
+      stallCommand: stage.startsWith('Page.') || stage.startsWith('Emulation.') ? stage : undefined,
+      failCommand: stage === 'capturePage' ? 'Page.captureScreenshot' : undefined,
+      stallCapture: stage === 'capturePage', stallFonts: stage === 'fonts',
+    })
+    const html = stage === 'fonts' ? '<body data-monkeyai-poster-preview>poster</body>' : '<p>preview</p>'
+    await assert.rejects(f.host.render(1, scope, 'page.html', html, 320, 240), /canvas_preview_timeout/)
+    assert.equal(f.views[0].destroyed, true)
+    assert.equal(f.host.renders.size, 0)
+    assert.ok(f.logs.some(event => event.stage === 'window-cleanup' && event.status === 'done'))
+    f.resume()
+    const next = await f.host.render(1, scope, 'next.html', '<p>next</p>', 320, 240)
+    assert.match(next, /^data:image/)
+    assert.equal(f.views[1].destroyed, true)
+  })
+}
+
+for (const action of ['abort', 'release', 'account-switch', 'crash', 'closed']) {
+  test('a screenshot ends immediately on ' + action, { timeout: 2_000 }, async () => {
+    const entered = Promise.withResolvers()
+    const f = fixture({ stallCommand: 'Page.captureScreenshot', onLog: event => { if (event.stage === 'capture-screenshot' && event.status === 'start') entered.resolve() } })
+    const controller = new AbortController()
+    const render = f.host.render(1, scope, 'page.html', '<p>preview</p>', 320, 240, 'request', controller.signal)
+    const failed = assert.rejects(render)
+    await entered.promise
+    if (action === 'abort') controller.abort(new Error('caller cancelled'))
+    if (action === 'release') f.host.release(scope.accountId, scope.sessionId)
+    if (action === 'account-switch') f.host.retainAccount('another-account')
+    if (action === 'crash') f.views[0].webListeners['render-process-gone']({}, { reason: 'crashed', exitCode: 1 })
+    if (action === 'closed') f.views[0].destroy()
+    await failed
+    assert.equal(f.views[0].destroyed, true)
+    assert.equal(f.host.renders.size, 0)
+    assert.equal(f.views[0].fallbackCaptures, 0, 'cancelled work must not start fallback capture')
+  })
+}
+
+test('window construction failure revokes its temporary document', async t => {
+  const f = fixture({ failConstruction: true })
+  const revoke = t.mock.method(f.host.documents, 'revoke')
+  await assert.rejects(f.host.render(1, scope, 'page.html', '<p>preview</p>', 320, 240), /construction failed/)
+  assert.equal(revoke.mock.callCount(), 1)
+  assert.equal(f.host.renders.size, 0)
+})
 
 test('limits apply per window and revoking an evicted preview is harmless', async () => {
   const f = fixture()

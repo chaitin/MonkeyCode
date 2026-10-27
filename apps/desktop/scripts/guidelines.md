@@ -38,7 +38,7 @@
 - `file-link-requests.test.mjs`：原生预览链接请求的关联、容量、超时、取消与窗口失效回归。
 - `html-resources.test.mjs`：产物目录、编码路径、资源类型、来源与预览关闭的边界回归。
 - `browser-agent.test.mjs`：真引擎 + Go 运行时 + main 验证父子代理共享页面授权，ToolSearch 加载截图工具，图片进入模型、回执及产物独立且宿主凭据不落盘；可指定测试引擎二进制。
-- `browser-capability.test.mjs`：验证注入的 WebSocket 构造器实际参与连接；main 作为能力进程连真实的 runtime（Go 内核 + 假引擎）：经 WebSocket 注册浏览器能力，界面经 runtime 的 /cap 读浏览器状态并收通知；。
+- `browser-capability.test.mjs`：补充截图服务启停、并发排队、失败释放与日志隐私验证；验证注入的 WebSocket 构造器实际参与连接；main 作为能力进程连真实的 runtime（Go 内核 + 假引擎）：经 WebSocket 注册浏览器能力，界面经 runtime 的 /cap 读浏览器状态并收通知；。
 - `browser-control.test.mjs`：验证父子代理共享页面与实时授权、独立回执产物及串行队列；验证浏览器控制及 MCP 不枚举/拒绝面板可见性工具与 visible 参数；内置页无扩展也可发现/操作，沿用会话隔离、工具开关、暂停/恢复及持久回执去重；检索/打开不可绕过暂停、接管、未知结果和撤权，与点击共用页面队列，独立后台页不被误拦；覆盖路径上传的成功、确定失败和结果未知生命周期，大段填写、长期授权与弹窗处理后的观察恢复，用户暂停不能被 Agent 解除。
 - `browser-embedded-focus.test.mjs`：CDP 命令挂起时模拟真实鼠标、按键及离开/返回窗口，验证旧焦点补偿不会覆盖新用户意图或重复聚焦聊天框。
 - `browser-embedded-smoke.mjs`：`--focus` 使用可见临时窗口验证原生焦点、延迟导航及其他窗口前台；默认真实 Electron 加载内置浏览器与共享 CDP 执行器，验证后台发现、密码填写、原生弹窗与 opener、关闭、frame、截图及撤权；只用临时 profile 和本机网页。
@@ -75,7 +75,9 @@
 - `files.test.mjs`：原生二进制保存的参数/发送方校验、用户选址与取消、等待写入、失败传播和目标文件可读；PPTX 原样另存不依赖清单、报告或导出器，保留原件，选址期间输出变化仍保存所选快照，缺失/非文件与越界链接拒绝，不自动生成。
 - `files-smoke.mjs`：真实 Electron 将内联协议常量的共享桥接与现代路径适配合成沙箱 preload，经 IPC 保存 16 MiB 二进制，验证写入完成才返回、字节完整及取消不写入；仅使用临时目录和 profile。
 - `hotkeys.test.mjs`：验证 hotkeys 的行为。
-- `html-preview-host.test.mjs`：覆盖预览视图生命周期与窗口上限；验证 DPR 1/2 下正常截图及各回退路径的目标尺寸，完全不透明结果为 JPEG，透明及半透明结果为 PNG。
+- `browser-preview.test.mjs`：驱动替身验证浏览器选择、沙箱/临时资料、单次软件重试、清理失败不重试、预取消/启动迟到/执行取消与挂起超时；有本机 Chrome/Edge 时真实核验尺寸、透明/半透明、进程退出、无限循环页面取消后恢复、srcdoc 字体及缺字拒绝，不可用时明确跳过真实内核用例。
+- `render-timeout.test.mjs`：真实 HTTP 验证排队/总超时、排队及执行中断连取消、服务关闭、并发上限和后续恢复。
+- `html-preview-host.test.mjs`：覆盖原生取图/字体挂起后销毁、后续截图恢复、取消、会话释放、账号切换、进程退出及构造失败撤销文档；补充截图阶段关联、回退、加载/字体失败及进程状态诊断验证；覆盖预览视图生命周期与窗口上限；验证 DPR 1/2 下正常截图及各回退路径的目标尺寸，完全不透明结果为 JPEG，透明及半透明结果为 PNG。
 - `html-preview-smoke.mjs`：真实 Electron 验证相对资源、模块与跨设备存储；翻页保留完整按键周期，受保护 /files/ 图片可读，其余本机请求仍由 CSP 拒绝。
 - `html-preview.test.mjs`：验证隔离预览地址、存储来源、大小边界及 CSP 本机图片权限仅限 /files/ 路径。
 - `installer-fixtures.test.mjs`：守护 Windows 夹具的编码和退出码；共享品牌宏覆盖 electron-builder 的全部语言，两版安装器分别传入中英文显示名，快捷方式与卸载条目引用同一 LangString，安装标识保持独立；安装扩展挂靠的上游钩子、宏、变量与安装段顺序仍在（customInit 在 initMultiUser 之后，旧版卸载程序由 ExecWait 启动），customCheckAppRunning 不落在安装器专用块里；卸载程序运行失败才中止并照上游弹窗（不带 /SD、带退出码），编译期脚本拿到 exe 文件名；核对通过后、标记已校验之前只追加安装目录的 S-1-15-2-2 可继承读取与执行（不重置、不删除、不加 /T，失败不中止）；两版安装器更新时在 customInit 换临时目录、customInstall 先还原，共享脚本只在安装器里展开，按卷 GUID 比较、守住 MAX_PATH、只收拾 NSIS 命名的条目，烟测开关只跳过同卷判断。
@@ -92,7 +94,7 @@
 - `prefs.test.mjs`：验证 prefs 的持久化、renderer 白名单与原生主题同步；本地背景保存/重启/广播/移除、不合法位图、非法壁纸引用和越界参数整体拒绝，合法 `wallpaper:` 引用可以保存；预设主题色校验标识形状，自定义色仅接受六位色号并验证重启恢复、广播与非法补丁整体拒绝，不改原生外观；侧栏宽度越界或不是数字的补丁整体拒绝；用户气泡 Markdown 开关只收布尔值，非法值不覆盖已保存的开关。
 - `titlebar-colors.test.mjs`：验证现代透明与 Win7 实色策略、符号色和悬停明暗；使用真实兼容平台与窗口装配源码覆盖启动、主题切换、system 跟随系统明暗、壁纸修改无需原生重绘和关窗退订，并确认 macOS 不受影响；对照页面 CSS 色值，原生合成效果仍需目标系统实测。
 - `prepare-pty.mjs`：node-pty 1.1 的 npm 预构建包未保留 macOS spawn-helper 的执行位。
-- `poster-fonts.test.mjs`：验证字体声明解析不把中文显示名当字族，unicode-range 能区分中文与拉丁切片，声明残缺时直接失败。
+- `poster-fonts.test.mjs`：补充字体协议失败、清理挂起总预算、解绑/探针清理阶段与文本隐私诊断验证；验证字体声明解析不把中文显示名当字族，unicode-range 能区分中文与拉丁切片，声明残缺时直接失败。
 - `poster-fonts.browser.mjs`：真实 Chromium 验证海报字体按实际文本注入后在原文本节点生效；缺字回退、字体未加载和普通系统字体不被误判，核验探针清理干净。
 - `preview-navigation.test.mjs`：验证 platform/frame-navigation 的默认 frame 导航例外。
 - `preview-page-turn.test.mjs`：验证 preview-page-turn 的行为。

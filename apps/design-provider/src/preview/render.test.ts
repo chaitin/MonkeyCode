@@ -17,13 +17,19 @@ test('standalone HTML captures preserve intrinsic layout while scaling the whole
   ]) {
     let rendered: Parameters<RenderHtml>[0] | undefined
     const result = { previewPath: 'preview.png' }
+    const logs: string[] = []
     const input = {
+      log: (line: string) => logs.push(line),
       canvas: { previewTarget: async () => ({ path: 'index.html', ...dimensions }), savePreview: async () => result },
       sessions: { context: async () => ({ cwd }) },
       render: async (value: Parameters<RenderHtml>[0]) => { rendered = value; return 'data:image/png;base64,AA==' },
       sessionId: 'session', nodeId: 'html',
     } as unknown as Parameters<typeof capturePreview>[0]
     assert.equal(await capturePreview(input), result)
+    const events = logs.map(line => JSON.parse(line.slice('[preview-trace] '.length)))
+    assert.ok(events.some(event => event.stage === 'save-preview' && event.status === 'done'))
+    assert.ok(events.every(event => event.request_id === rendered!.requestId))
+    assert.ok(!logs.join('').includes('右下角'))
     const scale = Math.min(1, 4096 / dimensions.width, 4096 / dimensions.height)
     assert.equal(rendered!.width, dimensions.width * scale)
     assert.equal(rendered!.height, dimensions.height * scale)

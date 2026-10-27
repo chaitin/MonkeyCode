@@ -1,5 +1,5 @@
 // [INPUT]: 依赖宿主 token、Origin 白名单和业务连接回调。
-// [OUTPUT]: 提供回环 HTTP、ACP 与独立终端 WebSocket 的鉴权及路由入口。
+// [OUTPUT]: 提供回环 HTTP、ACP 与独立终端 WebSocket 的鉴权、路由及截图转发阶段诊断。
 // [POS]: 本机传输边界；在业务请求前检查 Host、Origin 和凭据。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 // Package httpserver 是 runtime 的本机 HTTP 面（docs/RUNTIME-ARCHITECTURE.md 第 3 节）：
@@ -15,13 +15,16 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -41,8 +44,9 @@ const (
 const designPathPrefix = "/design-resources/"
 
 var (
-	capPath   = regexp.MustCompile(`^/cap/([^/]+)/mcp$`)
-	filesPath = regexp.MustCompile(`^/files/([^/]+)/(.+)$`)
+	previewClientID = regexp.MustCompile(`^[0-9a-f]{32}$`)
+	capPath         = regexp.MustCompile(`^/cap/([^/]+)/mcp$`)
+	filesPath       = regexp.MustCompile(`^/files/([^/]+)/(.+)$`)
 )
 
 // Options 配置本机 HTTP 面。
@@ -67,13 +71,14 @@ type Options struct {
 
 // Server 是正在监听的本机 HTTP 面。
 type Server struct {
-	cancel   context.CancelFunc
-	Port     int
-	server   *http.Server
-	listener net.Listener
-	conns    sync.Map // *websocket.Conn → struct{}
-	closing  sync.Once
-	done     chan struct{}
+	cancel          context.CancelFunc
+	Port            int
+	server          *http.Server
+	listener        net.Listener
+	conns           sync.Map // *websocket.Conn → struct{}
+	previewRequests atomic.Uint64
+	closing         sync.Once
+	done            chan struct{}
 }
 
 // Start 开始监听；起不来就是 runtime 启动失败。
@@ -191,11 +196,35 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			reply(w, http.StatusNotFound, nil)
 			return
 		}
+		if name == "monkeyai-render" && h.opts.Log != nil {
+			started := time.Now()
+			id := h.server.previewRequests.Add(1)
+			clientID := r.Header.Get("X-MonkeyAI-Preview-Client-ID")
+			if !previewClientID.MatchString(clientID) {
+				clientID = "unknown"
+			}
+			log := func(stage string, failed bool) {
+				h.opts.Log(fmt.Sprintf("[preview-proxy] http_id=%d client_id=%s method=%s stage=%s failed=%t elapsed_ms=%d", id, clientID, r.Method, stage, failed, time.Since(started).Milliseconds()))
+			}
+			log("received", false)
+			r = r.WithContext(context.WithValue(r.Context(), previewProxyLogKey{}, log))
+			defer func() { log("returned", r.Context().Err() != nil) }()
+			r = r.WithContext(httptrace.WithClientTrace(r.Context(), &httptrace.ClientTrace{
+				ConnectStart:         func(_, _ string) { log("upstream-dial", false) },
+				ConnectDone:          func(_, _ string, err error) { log("upstream-dial-done", err != nil) },
+				GotConn:              func(httptrace.GotConnInfo) { log("upstream-connected", false) },
+				WroteRequest:         func(info httptrace.WroteRequestInfo) { log("upstream-request-written", info.Err != nil) },
+				GotFirstResponseByte: func() { log("upstream-response-started", false) },
+			}))
+		}
 		if h.opts.Capability != nil {
 			if target := h.opts.Capability(name); target != nil {
 				target.ServeHTTP(w, r)
 				return
 			}
+		}
+		if log, ok := r.Context().Value(previewProxyLogKey{}).(func(string, bool)); ok {
+			log("target-unavailable", true)
 		}
 		reply(w, http.StatusNotFound, nil)
 		return

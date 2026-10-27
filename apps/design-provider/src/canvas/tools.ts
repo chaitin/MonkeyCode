@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖画布服务、会话工具上下文与 MCP 取消信号。
- * [OUTPUT]: 提供画布 MCP 工具、视频附加音轨参数、可空媒体目标与放置引用，以及参数失败的恢复指引；风格等待检查取消。
+ * [OUTPUT]: 提供画布 MCP 工具、视频附加音轨参数、可空媒体目标与放置引用，以及参数失败的恢复指引；风格等待与截图传递取消信号，截图通道可显式选择。
  * [POS]: 设计能力面向引擎的画布工具入口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -19,7 +19,7 @@ import { loadDesignCatalogDetail, loadLogoCatalogPool, searchDesignCatalogTempla
 // 引擎用的画布工具（MCP 服务 monkeyai-canvas）。会话由请求头 X-MonkeyAI-Session-ID 给出；改动经 changed 推给界面。
 
 type Changed = (sessionId: string, operation: CanvasOperation, document: CanvasDocument) => void
-type Capture = (sessionId: string, nodeId: string, includeNodeIds?: string[], compositeMode?: CanvasCompositeMode) => Promise<{ document: CanvasDocument; operation: CanvasOperation; previewPath?: string; outputPath?: string; compositeNode?: ImageCanvasNode; failureReason?: string }>
+type Capture = (sessionId: string, nodeId: string, includeNodeIds?: string[], compositeMode?: CanvasCompositeMode, signal?: AbortSignal, backend?: 'desktop' | 'browser') => Promise<{ document: CanvasDocument; operation: CanvasOperation; previewPath?: string; outputPath?: string; compositeNode?: ImageCanvasNode; failureReason?: string }>
 type JuryChanged = (sessionId: string, result: Record<string, unknown>) => void
 
 /** 画布服务以 ACP invalidParams 抛出的错误把原因码放在 data.reason，工具结果里给原因码而不是信封 */
@@ -148,7 +148,7 @@ export const CANVAS_TOOLS: Tool[] = [
   { name: 'canvas_add_artifact_asset', description: '把工作区内已有图片安全复制到指定 HTML Artifact，并返回可直接写入 HTML/CSS 的相对路径。', inputSchema: { type: 'object', properties: { node_id: { type: 'string' }, source_path: { type: 'string' } }, required: ['node_id', 'source_path'], additionalProperties: false } },
   { name: 'canvas_commit_html', description: '验证 HTML 节点的 index.html 并提交到画布。' + HTML_ARTIFACT_SIZE_HINT, inputSchema: { type: 'object', properties: { node_id: { type: 'string' }, allow_duplicate: { type: 'boolean', description: '仅当用户明确要求完全重复页面时设为 true。' } }, required: ['node_id'], additionalProperties: false } },
   { name: 'canvas_prepare_pptx', description: '依据当前设计画布中按 slide_index 排序的 HTML 页面生成可编辑 PPTX 导出清单，返回 manifest_path 和页数；画布上没有页序页面时拒绝。', inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
-  { name: 'canvas_capture_preview', description: '使用真实隔离 Renderer 截取节点。网页原型和 PPTX 只传 node_id。include_node_ids 只用于海报分层合成，会创建标题为「合成海报」的独立图片节点；prototype 与 slide_deck 会话传入 include_node_ids 会被拒绝。layout_mode=current 保留当前坐标、旋转、翻转、裁剪和透明度；layout_mode=align 以图片容器为基准自动精确重叠。同一组参数失败后最多重试一次；再次失败应报告错误并停止，不得连续盲目重试。', inputSchema: { type: 'object', properties: { node_id: { type: 'string' }, include_node_ids: { type: 'array', maxItems: 31, items: { type: 'string' } }, layout_mode: { type: 'string', enum: ['current', 'align'] } }, required: ['node_id'], additionalProperties: false } },
+  { name: 'canvas_capture_preview', description: '使用真实隔离 Renderer 截取节点。网页原型和 PPTX 不传 include_node_ids。backend=desktop（默认）使用客户端隔离窗口；backend=browser 使用设备上已安装的独立无头 Chrome/Edge（Win7 兼容版不支持），可在默认通道故障时对比截图，不会自动回到默认通道。include_node_ids 只用于海报分层合成，会创建标题为「合成海报」的独立图片节点；prototype 与 slide_deck 会话传入 include_node_ids 会被拒绝。layout_mode=current 保留当前坐标、旋转、翻转、裁剪和透明度；layout_mode=align 以图片容器为基准自动精确重叠。同一组参数失败后最多重试一次；再次失败应报告错误并停止，不得连续盲目重试。', inputSchema: { type: 'object', properties: { backend: { type: 'string', enum: ['desktop', 'browser'] }, node_id: { type: 'string' }, include_node_ids: { type: 'array', maxItems: 31, items: { type: 'string' } }, layout_mode: { type: 'string', enum: ['current', 'align'] } }, required: ['node_id'], additionalProperties: false } },
   {
     name: 'design_jury_submit',
     description: '提交一轮五视角结构化评审。每次新建或精修任务以 round=1 开启新的评审周期，同一周期内 round 连续递增且每轮只能成功提交一次；参数错误时修正后重试原 round，不得跳轮。Host 确定性计算分数、must-fix 阻塞和通过状态。',
@@ -455,7 +455,8 @@ export class CanvasTools {
     if (name === 'canvas_capture_preview') {
       if (typeof args.node_id !== 'string' || (args.include_node_ids !== undefined && (!Array.isArray(args.include_node_ids) || args.include_node_ids.some(id => typeof id !== 'string')))) throw new Error('invalid_canvas_node_id')
       if (args.layout_mode !== undefined && args.layout_mode !== 'current' && args.layout_mode !== 'align') throw new Error('invalid_canvas_composite_mode')
-      const result = await this.capture(sessionId, args.node_id, args.include_node_ids as string[] | undefined, args.layout_mode as CanvasCompositeMode | undefined)
+      if (args.backend !== undefined && args.backend !== 'desktop' && args.backend !== 'browser') throw new Error('invalid_render_request')
+      const result = await this.capture(sessionId, args.node_id, args.include_node_ids as string[] | undefined, args.layout_mode as CanvasCompositeMode | undefined, context?.signal, args.backend as 'desktop' | 'browser' | undefined)
       this.changed(sessionId, result.operation, result.document)
       if (result.failureReason) throw new Error(result.failureReason)
       return { node_id: args.node_id, preview_path: result.previewPath, ...(result.outputPath ? { output_path: result.outputPath } : {}), ...(result.compositeNode ? { composite_node: result.compositeNode } : {}), document: result.document }

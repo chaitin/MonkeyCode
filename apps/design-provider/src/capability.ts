@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖能力协议、设计会话与 runtime 网关配置。
- * [OUTPUT]: 组装共享的制作进度与媒体恢复协调器，提供设计能力及媒体依赖组装、制作计划缺省图片模型的会话绑定、按会话类型隔离的画布工具定义，媒体生成不依赖旧制作状态机，仅校验实际目标类型、锁定与忙碌状态，普通任务开放图片生成、图片编辑、视频能力只读查询与视频生成；预览原始错误透传到调用方与日志。
+ * [OUTPUT]: 组装共享的制作进度与媒体恢复协调器，提供设计能力及媒体依赖组装、制作计划缺省图片模型的会话绑定、按会话类型隔离的画布工具定义，媒体生成不依赖旧制作状态机，仅校验实际目标类型、锁定与忙碌状态，普通任务开放图片生成、图片编辑、视频能力只读查询与视频生成；预览原始错误透传到调用方与日志；截图携带独立取消信号与显式通道选择。
  * [POS]: 设计进程组合根；凭据只在能力进程使用。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -22,7 +22,9 @@ import { MediaService } from './media/media-service.ts'
 import { MEDIA_MCP_TOOLS, MEDIA_TOOLS, mediaTools } from './media/tools.ts'
 import { assertMediaTarget } from './media/production-guard.ts'
 import type { ResolvedMediaModel, ResolvedVideoModel } from './media/types.ts'
-import { capturePreview } from './preview/render.ts'
+import { AsyncLocalStorage } from 'node:async_hooks'
+import { capturePreview, type RenderHtml } from './preview/render.ts'
+import { createPreviewTask, createPreviewTrace, type PreviewTrace } from '@monkeyai/capability-kit'
 import { DesignSessions, type DesignPayload } from './sessions.ts'
 import { designSelection, initializeDesignTask } from './task/task.ts'
 import { prepareDesignTemplate } from './task/template.ts'
@@ -87,6 +89,7 @@ export class DesignCapability implements CapabilityProvider {
   private readonly media: MediaService
   private readonly canvasTools: CanvasTools
   private readonly ui: UiMcpEndpoint
+  private readonly renderSignals = new AsyncLocalStorage<AbortSignal>()
   private render: { key: string; client: Promise<Client> } | null = null
 
   constructor(options: DesignCapabilityOptions) {
@@ -137,7 +140,7 @@ export class DesignCapability implements CapabilityProvider {
         options.log(`canvas changed session_id=${sessionId} canvas_id=${document.id} operation=${operation.type} nodes=${document.nodes.length}`)
         notify(DESIGN_CANVAS_CHANGED, { sessionId, canvasId: document.id, operation, document })
       },
-      capture: (sessionId, nodeId, includeNodeIds, compositeMode) => capturePreview({ canvas: this.canvas, sessions: this.sessions, render: input => this.renderHtml(input), sessionId, nodeId, ...(includeNodeIds ? { includeNodeIds } : {}), ...(compositeMode ? { compositeMode } : {}) }),
+      capture: (sessionId, nodeId, includeNodeIds, compositeMode, signal, backend) => capturePreview({ signal, backend, log: options.log, canvas: this.canvas, sessions: this.sessions, render: input => this.renderHtml(input), sessionId, nodeId, ...(includeNodeIds ? { includeNodeIds } : {}), ...(compositeMode ? { compositeMode } : {}) }),
       juryChanged: (sessionId, result) => notify(DESIGN_JURY_CHANGED, { sessionId, nodeId: result.nodeId, round: result.round, composite: result.composite, mustFixCount: result.mustFixCount, passed: result.passed, reviewPath: result.reviewPath }),
       catalog: this.catalog,
     })
@@ -338,23 +341,34 @@ export class DesignCapability implements CapabilityProvider {
   }
 
   /** 截图：经 runtime 的 /cap 调渲染能力 */
-  private async renderHtml(input: { sessionId: string; path: string; html: string; width: number; height: number }): Promise<string> {
+  private async renderHtml(input: Parameters<RenderHtml>[0]): Promise<string> {
+    const task = createPreviewTask(60_000, input.signal)
+    const baseTrace = createPreviewTrace(input.requestId, 'design-mcp', this.options.log)
+    const trace: PreviewTrace = { ...baseTrace, step: (stage, run) => baseTrace.step(stage, () => task.run(run)) }
     const call = async () => {
-      const client = await this.renderClient()
-      const result = await client.callTool({ name: 'render_html', arguments: { session_id: input.sessionId, path: input.path, html: input.html, width: input.width, height: input.height } }, undefined, { timeout: 60_000 })
+      const client = await trace.step('client-ready', () => this.renderClient())
+      trace.event('client-ready', 'metadata', { client_id: (client as Client & { previewClientId?: string }).previewClientId })
+      const result = await trace.step('call-render-html', () => this.renderSignals.run(task.signal, () => client.callTool({ name: 'render_html', arguments: { request_id: input.requestId, session_id: input.sessionId, path: input.path, html: input.html, width: input.width, height: input.height, ...(input.backend ? { backend: input.backend } : {}) } }, undefined, { timeout: 60_000, signal: task.signal })))
+      trace.event('render-response', 'received', { is_error: result.isError === true })
       if (result.isError) throw new Error((result.content as { type: string; text?: string }[] | undefined)?.find(part => part.type === 'text')?.text || 'canvas_preview_failed')
       const dataUrl = (result.structuredContent as { result?: { data_url?: unknown } } | undefined)?.result?.data_url
       if (typeof dataUrl !== 'string') throw new Error('canvas_preview_failed')
       return dataUrl
     }
-    try { return await call() }
-    catch (error) {
-      // 渲染能力或 runtime 重启过，MCP 会话失效：换个客户端再试一次（截图没有副作用）；别的错误照实报，不重复渲染
-      if (!staleRenderClient(error)) throw this.previewFailure(error)
-      this.render = null
-      try { return await call() }
-      catch (again) { throw this.previewFailure(again) }
-    }
+    try {
+      return await trace.step('render', async () => {
+        try { return await call() }
+        catch (error) {
+          // 渲染能力或 runtime 重启过，MCP 会话失效：换个客户端再试一次（截图没有副作用）；别的错误照实报，不重复渲染
+          task.check()
+          if (!staleRenderClient(error)) throw this.previewFailure(error)
+          trace.event('client-retry', 'stale')
+          this.render = null
+          try { return await call() }
+          catch (again) { throw this.previewFailure(again) }
+        }
+      })
+    } finally { task.close(); trace.close() }
   }
 
   /** 原始渲染错误同时交给调用方与日志，不用通用错误码覆盖真实原因。 */
@@ -371,8 +385,20 @@ export class DesignCapability implements CapabilityProvider {
     if (this.render?.key === key) return this.render.client
     const client = (async () => {
       const value = new Client({ name: 'design-provider', version: this.options.version })
-      await value.connect(new StreamableHTTPClientTransport(new URL(runtimeCapabilityUrl(endpoint, 'monkeyai-render')), { requestInit: { headers: { Authorization: `Bearer ${endpoint.token}` } } }))
-      return value
+      const clientId = randomBytes(16).toString('hex')
+      const trace = createPreviewTrace(clientId, 'design-connection', this.options.log)
+      value.onclose = () => trace.event('connection', 'closed')
+      value.onerror = () => trace.event('connection', 'error')
+      try {
+        await trace.step('connect', () => value.connect(new StreamableHTTPClientTransport(new URL(runtimeCapabilityUrl(endpoint, 'monkeyai-render')), {
+          requestInit: { headers: { Authorization: `Bearer ${endpoint.token}`, 'X-MonkeyAI-Preview-Client-ID': clientId } },
+          fetch: (url, init) => {
+            const signal = this.renderSignals.getStore()
+            return fetch(url, signal ? { ...init, signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal } : init)
+          },
+        })))
+      } finally { trace.close() }
+      return Object.assign(value, { previewClientId: clientId })
     })()
     this.render = { key, client }
     client.catch(() => { if (this.render?.client === client) this.render = null })

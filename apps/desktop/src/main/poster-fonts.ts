@@ -1,10 +1,15 @@
 /**
- * [INPUT]: 内置字体 CSS、所需文本和隔离 Chromium WebContents。
- * [OUTPUT]: 按需注册字体并核对实际文本节点的字形来源，拒绝未加载或缺字回退。
+ * [INPUT]: 内置字体 CSS、所需文本和隔离 Chromium 页面或 WebContents。
+ * [OUTPUT]: 按需注册字体并核对实际文本节点的字形来源，拒绝未加载或缺字回退；可关联记录字体加载、核验和清理阶段。
  * [POS]: 海报/HTML 离屏截图的字体一致性边界；不改写用户 Artifact。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import type { WebContents } from 'electron'
+import type { PreviewTrace } from '@monkeyai/capability-kit'
+
+export interface PosterFontContents {
+  executeJavaScript(code: string): Promise<unknown>
+  debugger: { isAttached(): boolean; attach(version?: string): void; detach(): void; sendCommand(method: string, params?: Record<string, unknown>): Promise<unknown> }
+}
 
 export interface PosterFontFace {
   family: string
@@ -101,20 +106,23 @@ async function cleanup(document: Document): Promise<void> {
 
 /** 用独立探针识别字库实际名称，再核对原文本节点；CSS family 或 fonts.check 不能证明无缺字回退。 */
 export async function preparePosterFonts(
-  contents: Pick<WebContents, 'executeJavaScript' | 'debugger'>,
+  contents: PosterFontContents,
   families: string[],
   loadCss: (targets: PosterFontTarget[]) => string,
+  trace?: PreviewTrace,
 ): Promise<void> {
-  const targets = await contents.executeJavaScript(`(${collectTargets.toString()})(${JSON.stringify(families)})`) as PosterFontTarget[]
+  const step = <T>(stage: string, run: () => T | Promise<T>): Promise<T> => trace ? trace.step(stage, run) : Promise.resolve().then(run)
+  const targets = await step('fonts-collect', () => contents.executeJavaScript(`(${collectTargets.toString()})(${JSON.stringify(families)})`)) as PosterFontTarget[]
+  trace?.event('fonts-collect', 'metadata', { target_count: targets.length })
   if (!targets.length) return
-  await contents.executeJavaScript(`(${installFonts.toString()})(${JSON.stringify(loadCss(targets))},${JSON.stringify(targets)})`)
+  await step('fonts-install', () => contents.executeJavaScript(`(${installFonts.toString()})(${JSON.stringify(loadCss(targets))},${JSON.stringify(targets)})`))
   const debug = contents.debugger
   const attached = !debug.isAttached()
-  if (attached) debug.attach('1.3')
+  if (attached) await step('fonts-debugger-attach', () => debug.attach('1.3'))
   try {
-    await debug.sendCommand('DOM.enable')
-    await debug.sendCommand('CSS.enable')
-    const { root } = await debug.sendCommand('DOM.getDocument', { depth: -1, pierce: true }) as { root: DomNode }
+    await step('fonts-dom-enable', () => debug.sendCommand('DOM.enable'))
+    await step('fonts-css-enable', () => debug.sendCommand('CSS.enable'))
+    const { root } = await step('fonts-dom-document', () => debug.sendCommand('DOM.getDocument', { depth: -1, pierce: true })) as { root: DomNode }
     const original = new Map<string, number[]>(), probes = new Map<string, number>()
     const walk = (node: DomNode) => {
       const attrs = node.attributes ?? []
@@ -134,7 +142,7 @@ export async function preparePosterFonts(
       if (node.contentDocument) walk(node.contentDocument)
     }
     walk(root)
-    const fonts = async (nodeId: number) => (await debug.sendCommand('CSS.getPlatformFontsForNode', { nodeId }) as { fonts: PlatformFont[] }).fonts.filter(font => font.glyphCount > 0)
+    const fonts = async (nodeId: number) => (await step('fonts-platform-fonts', () => debug.sendCommand('CSS.getPlatformFontsForNode', { nodeId })) as { fonts: PlatformFont[] }).fonts.filter(font => font.glyphCount > 0)
     const permittedEmoji = (font: PlatformFont, text: string) => /emoji/i.test(font.familyName) && /\p{Extended_Pictographic}/u.test(text)
     for (const target of targets) {
       const probeId = probes.get(target.id), nodes = original.get(`${target.parent}\0${target.text}`)
@@ -148,8 +156,8 @@ export async function preparePosterFonts(
       }
     }
   } finally {
-    if (debug.isAttached()) debug.detach()
-    await contents.executeJavaScript(`(${cleanup.toString()})(document)`)
+    if (debug.isAttached()) await step('fonts-debugger-detach', () => debug.detach())
+    await step('fonts-cleanup', () => contents.executeJavaScript(`(${cleanup.toString()})(document)`))
   }
 }
 
