@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实引擎默认配置、Go runtime、模型剧本与审批客户端。
- * [OUTPUT]: 验证失败分类结果解析、代码内写入的批准与拒绝、真实文件结果、事件投递及恢复后的免审批读取，不重放旧操作。
+ * [OUTPUT]: 验证失败分类结果解析、受保护测试目录写入的批准与拒绝、真实文件结果、事件投递及恢复后的免审批读取，不重放旧操作。
  * [POS]: 默认代码模式的端到端回归；仅操作临时工作区，不覆盖工具模式。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -21,14 +21,15 @@ test('code results preserve payloads with and without failure classification', (
 
 test('engine default code mode preserves write approvals, denial and reads after session restore', { timeout: 120_000 }, async t => {
   if (!requireEngine(t)) return
+  // /tmp 内普通写入免审批；受保护目录确保各平台都真正走批准与拒绝链路。
   const marker = 'code-mode-write-restore-8b270'
   const live = await liveRuntime(t, {
     turn: (body, step) => {
       assert.deepEqual(toolNames(body), ['ExecuteCode'], 'the host follows the engine default, including after restore')
       if (step === 1 || step === 3) return [codeCall({ name: 'Write', arguments: {
-        file_path: join(live.rt.workspace, step === 1 ? 'approved.txt' : 'denied.txt'), content: marker,
+        file_path: join(live.rt.workspace, '.ohmyagent', 'approval-fixtures', step === 1 ? 'approved.txt' : 'denied.txt'), content: marker,
       }, id: `program-${step}` })]
-      if (step === 5) return [codeCall({ name: 'Read', arguments: { file_path: join(live.rt.workspace, 'approved.txt') } })]
+      if (step === 5) return [codeCall({ name: 'Read', arguments: { file_path: join(live.rt.workspace, '.ohmyagent', 'approval-fixtures', 'approved.txt') } })]
       const result = lastCodeResult(body)
       if (step === 4) {
         assert.ok(result.error, 'a denied inner write fails the program')
@@ -54,16 +55,16 @@ test('engine default code mode preserves write approvals, denial and reads after
   })
 
   assert.equal((await prompt(live.page, sessionId, 'Write the approved fixture through the program.')).stopReason, 'end_turn')
-  assert.equal(readFileSync(join(live.rt.workspace, 'approved.txt'), 'utf8'), marker)
+  assert.equal(readFileSync(join(live.rt.workspace, '.ohmyagent', 'approval-fixtures', 'approved.txt'), 'utf8'), marker)
   assert.equal((await prompt(live.page, sessionId, 'Try the denied fixture through the program.')).stopReason, 'end_turn')
-  assert.equal(existsSync(join(live.rt.workspace, 'denied.txt')), false)
+  assert.equal(existsSync(join(live.rt.workspace, '.ohmyagent', 'approval-fixtures', 'denied.txt')), false)
 
   await live.page.request('session/close', { sessionId })
   await live.page.request('session/load', { sessionId, cwd: live.rt.workspace, mcpServers: [] })
   assert.equal((await prompt(live.page, sessionId, 'Read the approved file after restoring.')).stopReason, 'end_turn')
   assert.deepEqual(approvals, [
-    { name: 'Write', path: join(live.rt.workspace, 'approved.txt') },
-    { name: 'Write', path: join(live.rt.workspace, 'denied.txt') },
+    { name: 'Write', path: join(live.rt.workspace, '.ohmyagent', 'approval-fixtures', 'approved.txt') },
+    { name: 'Write', path: join(live.rt.workspace, '.ohmyagent', 'approval-fixtures', 'denied.txt') },
   ], 'restore does not replay prior writes or approvals, and ordinary reads need no approval')
   assert.equal(live.model.requests.length, 6)
   assert.deepEqual(live.model.errors, [])
