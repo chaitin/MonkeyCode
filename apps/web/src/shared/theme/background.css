@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖本机背景偏好生成的 CSS 变量、根主题状态与工作台布局。
- * [OUTPUT]: 绘制窗口、标题栏和侧栏的壁纸及遮罩；控件按不同比例跟着界面透明度，会话输入区保留承托底色、轮廓与聚焦环，并提供背景预览样式。
+ * [OUTPUT]: 绘制窗口、标题栏和侧栏的壁纸及遮罩；控件按不同比例跟着界面透明度，会话输入区保留承托底色、轮廓与聚焦环，候选浮层保持绝对定位，并提供背景预览样式。
  * [POS]: 共享主题的背景层；只改变外壳，不覆盖画布作品与文件预览。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -459,7 +459,7 @@ html:root[data-custom-background] .markdown-chat .inline-code {
    壁纸也不能按菜单自身尺寸铺：那样等于把整张图缩进一个小方块，成一团色斑；
    按视口尺寸铺，取到的是原图同比例的中间一块。 */
 /* 菜单的 position 是 static，伪元素要靠它定尺寸，所以这里补 relative。
-   搜索和其他弹窗保留 fixed，否则会随页面排版掉出视口。 */
+   命令与文件候选保留 absolute，避免占进输入框排版；搜索和其他弹窗保留 fixed。 */
 html[data-custom-background] :is(
   .sidebar-popup,
   .composer-menu,
@@ -468,7 +468,7 @@ html[data-custom-background] :is(
   [data-slot='dropdown-menu-sub-content'],
   [data-slot='select-content'],
   [data-slot='popover-content']
-) {
+):not(.composer-skill-menu) {
   position: relative;
 }
 

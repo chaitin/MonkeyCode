@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实首页、普通/设计会话及侧栏，生产主题和隔离预览运行时。
- * [OUTPUT]: 验证浅色首页边界、动态壁纸下输入区承托/单层底色/聚焦/展开/草稿，以及浮雕主题内部平整和控件状态。
+ * [OUTPUT]: 验证浅色首页边界、动态壁纸下输入区承托/单层底色/聚焦/展开/草稿、命令与文件候选浮层定位，以及浮雕主题内部平整和控件状态。
  * [POS]: node apps/web/test/composer-surfaces.browser.mjs；不连接账号、模型或真实工作区。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -211,6 +211,31 @@ try {
     assert.equal((await paint(surface)).alpha, 0, '展开态不重复铺底')
     await frame.locator('.composer-expand').click(); await settle()
     assert.equal(await input.inputValue(), '动态壁纸上的草稿')
+    for (const expanded of [false, true]) {
+      if (expanded) { await frame.locator('.composer-expand').click(); await settle() }
+      for (const token of scene === 'home' ? ['/'] : ['/', '@']) {
+        await input.fill(''); await input.focus(); await settle()
+        const before = await surface.boundingBox()
+        await input.fill(token)
+        const menu = page.locator(token === '/' ? '.composer-skill-menu:not(.composer-mention-menu)' : '.composer-mention-menu')
+        await menu.waitFor(); await settle()
+        assert.equal(await menu.evaluate(el => getComputedStyle(el).position), 'absolute', '背景不能把候选浮层改成普通排版')
+        assert.deepEqual(await surface.boundingBox(), before, '候选列表不能撑高或移动输入框')
+        const box = await menu.boundingBox(), surfaceBox = await surface.boundingBox()
+        assert.ok(box.x >= 0 && box.x + box.width <= width + 1 && box.y >= 0 && box.y + box.height <= 961, '候选列表不能越过视口')
+        if (expanded) {
+          const toolbarBox = await page.locator('.composer-toolbar').boundingBox()
+          assert.ok(box.y >= surfaceBox.y && box.y + box.height <= toolbarBox.y, '展开后候选浮层留在面板内、工具栏上方')
+        } else assert.ok(box.y + box.height <= surfaceBox.y || box.y >= surfaceBox.y + surfaceBox.height, '候选列表应浮在输入框外侧')
+        const heading = menu.locator('.composer-skill-menu-heading')
+        assert.equal(await heading.evaluate(el => { const r = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)) }), true, '候选浮层不能被输入框裁切或被壁纸层遮住')
+        await input.press('Escape'); await menu.waitFor({ state: 'hidden' })
+        assert.equal(await input.inputValue(), token, '关闭候选保留草稿')
+        assert.equal(await input.evaluate(el => el === document.activeElement), true, '关闭候选后仍能继续输入')
+      }
+    }
+    await frame.locator('.composer-expand').click(); await settle()
+    await input.fill('动态壁纸上的草稿')
     await page.evaluate(() => document.activeElement?.blur()); await settle()
     await page.screenshot({ path: join(output, 'wallpaper-' + theme + '-' + scene + '-' + width + '.png'), animations: 'disabled' })
   }
