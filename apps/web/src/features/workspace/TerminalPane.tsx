@@ -34,6 +34,7 @@ function terminalTheme(dark: boolean, wallpaper: boolean): ITheme {
 function useWallpaper() {
   return useSyncExternalStore(
     onChange => {
+      if (typeof MutationObserver === 'undefined') return () => {}
       const observer = new MutationObserver(onChange)
       observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-custom-background'] })
       return () => observer.disconnect()
