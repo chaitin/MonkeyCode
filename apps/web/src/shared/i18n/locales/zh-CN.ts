@@ -337,6 +337,7 @@ export default {
     activity: {
       working: '正在处理…', thinking: '正在思考…', replying: '正在回复…', tool: '正在{{action}}…', waiting: '等待模型响应…',
       output: '已输出 {{formatted}} 字', quiet: '已 {{duration}}没有新内容',
+      currentOperation: '当前操作：{{operation}}', recentOperation: '最近完成：{{operation}}', failedOperation: '最近失败：{{operation}}',
       nudge: '已经两分钟没有新内容。复杂问题模型可能要想更久，可以继续等，也可以停止后换个说法。',
     },
     modelAndThinking: '模型与思考深度',

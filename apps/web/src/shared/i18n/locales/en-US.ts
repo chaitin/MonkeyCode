@@ -358,6 +358,7 @@ export default {
     activity: {
       working: 'Working…', thinking: 'Thinking…', replying: 'Writing…', tool: '{{action}}…', waiting: 'Waiting for the model…',
       output_one: '{{formatted}} character', output_other: '{{formatted}} characters', quiet: 'no new output for {{duration}}',
+      currentOperation: 'Current action: {{operation}}', recentOperation: 'Last completed: {{operation}}', failedOperation: 'Last failed: {{operation}}',
       nudge: 'No new output for two minutes. Complex problems can take the model longer; keep waiting, or stop and rephrase.',
     },
     modelAndThinking: 'Model and thinking depth',

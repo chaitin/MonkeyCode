@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖消息页脚组件、翻译替身与浏览器 DOM。
- * [OUTPUT]: 验证分段与结束页脚的语义，以及正文未到时仍可用的活动行计时、阶段与等待判定。
+ * [OUTPUT]: 验证页脚、活动行计时、实际检查操作与等待判定，区分工具执行和最近完成。
  * [POS]: 助手消息用时回归；用 Node 的假时钟推进秒数。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -72,6 +72,40 @@ test('the activity line remains available before any assistant content arrives',
   await render(React.createElement(MessageActivity, { message, activity }))
   assert.equal(container.querySelector('.message-activity-verb')?.textContent, 'session.activity.working')
   assert.equal(container.querySelector('.message-activity-detail'), null)
+})
+
+test('video verification remains visible through tool execution, model waits and failures', async t => {
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: 50_000 })
+  const { MessageActivity } = load()
+  const loader = createSourceLoader({})
+  const { replyActivity } = loader.load(loader.source('features/sessions/reply-activity.ts'))
+  const { container, render } = await mount(t)
+  const message: ViewMessage = { id: 'a', role: 'assistant', at: 50_000, startedAt: 40_000, parts: [{ type: 'tool_call', toolCallId: 'program' }, { type: 'tool_call', toolCallId: 'check' }] }
+  const check = { id: 'check', name: 'Bash', title: 'Bash', parentToolCallId: 'program', input: { command: 'ffmpeg private-source.mp4 contact.jpg', description: '抽帧并核对视频画面' } }
+  const show = (status: string, attention?: string, current = message) => render(React.createElement(MessageActivity, {
+    message: current, attention,
+    activity: replyActivity(current.parts, {
+      program: { id: 'program', name: 'ExecuteCode', title: 'ExecuteCode', status: status === 'in_progress' ? 'in_progress' : 'completed' },
+      check: { ...check, status },
+    }),
+  }))
+  const operation = () => container.querySelector('.message-activity-operation')?.textContent ?? null
+  await show('in_progress')
+  assert.equal(operation(), 'session.activity.currentOperation operation=抽帧并核对视频画面')
+  await React.act(async () => { t.mock.timers.tick(60_000) })
+  assert.equal(container.querySelector('.message-activity')?.hasAttribute('data-stalled'), false)
+  assert.equal(operation()?.includes('private-source'), false, '默认反馈不泄漏原始命令')
+  await show('completed')
+  assert.equal(operation(), 'session.activity.recentOperation operation=抽帧并核对视频画面')
+  await React.act(async () => { t.mock.timers.tick(20_000) })
+  assert.equal(container.querySelector('.message-activity-verb')?.textContent, 'session.activity.waiting')
+  assert.equal(operation(), 'session.activity.recentOperation operation=抽帧并核对视频画面', '等待模型时仍能看见刚才做了什么')
+  await show('failed')
+  assert.equal(operation(), 'session.activity.failedOperation operation=抽帧并核对视频画面')
+  await show('in_progress', 'awaitingApproval')
+  assert.equal(operation(), null, '等待授权时不冒称操作已经在执行')
+  await show('completed', undefined, { ...message, parts: [...message.parts, { type: 'text', text: '核对完成' }] })
+  assert.equal(operation(), null, '新回复到达后清除过期操作')
 })
 
 test('the activity line counts the whole turn from the runtime start and keeps ticking without double counting new chunks', async (t) => {

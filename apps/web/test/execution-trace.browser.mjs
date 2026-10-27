@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实会话页、生产样式、隔离会话数据与 Chromium。
- * [OUTPUT]: 验证默认用途摘要、工具日志点击展开、重复重试收起、思考刷新、历史展开、工具详情与代码模式去重、按需程序详情、失败记录不在默认对话刷屏且仍能展开检查及历史边界，截图保存到临时目录。
+ * [OUTPUT]: 验证默认用途摘要、工具日志点击展开、重复重试收起、思考刷新、历史展开、工具详情与代码模式去重、按需程序详情、失败记录不在默认对话刷屏且仍能展开检查及历史边界，视频核对操作在执行与等待期间直接可见、完成/失败语义独立，深浅主题及窄窗不溢出；截图保存到临时目录。
  * [POS]: 手动界面回归：node apps/web/test/execution-trace.browser.mjs；不连接账号或执行示例命令。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -70,6 +70,12 @@ async function setPhase(page, phase) {
         toolCalls.writeA = { ...call('writeA', 'Write', { file_path: 'note.txt', content: 'file-body-marker' }), parentToolCallId: 'codeA', output: 'Created note.txt' }
         parts = ['codeA', 'writeA'].map(toolCallId => ({ type: 'tool_call', toolCallId }))
       }
+    }
+    if (next.startsWith('video-check')) {
+      const status = next === 'video-check' ? 'in_progress' : next === 'video-checked' ? 'completed' : 'failed'
+      toolCalls.program = { ...call('program', 'ExecuteCode', { code: 'await tools.Bash(...)' }), status: status === 'in_progress' ? status : 'completed' }
+      toolCalls.check = { ...call('check', 'Bash', { command: 'ffmpeg private-source.mp4 contact.jpg', description: '抽帧检查视频画面，核对角色外观、开场姿势与镜头运动是否符合已确认方案' }), status, parentToolCallId: 'program' }
+      parts = ['program', 'check'].map(toolCallId => ({ type: 'tool_call', toolCallId }))
     }
     if (next === 'done' || next === 'replying') parts.push({ type: 'text', text: '已用 React + Canvas 重写完成，工程在 `snake-react/`。\n\n可以开始运行并检查键盘控制。' })
     useSessions.setState(state => ({ views: { ...state.views, [id]: {
@@ -166,6 +172,23 @@ try {
     assert.equal(await page.locator('.execution-viewport').evaluate(node => getComputedStyle(node).maxHeight), 'none', '历史展开不裁切详情')
     await page.screenshot({ path: join(output, `${name}-history.png`), animations: 'disabled' })
 
+    const operation = page.locator('.message-activity-operation')
+    await setPhase(page, 'video-check')
+    await operation.waitFor()
+    assert.equal(await operation.innerText(), (lang === 'en' ? 'Current action: ' : '当前操作：') + '抽帧检查视频画面，核对角色外观、开场姿势与镜头运动是否符合已确认方案')
+    assert.equal(await page.locator('.execution-viewport').count(), 0, '不需要展开工具日志就能看见核对用途')
+    assert.equal(await page.locator('.message-activity-slot').innerText().then(text => /ffmpeg|private-source|ExecuteCode/.test(text)), false)
+    const bounds = await operation.boundingBox()
+    assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= width + 1, '核对用途在窄窗完整换行，不横向溢出')
+    await page.screenshot({ path: join(output, name + '-video-checking.png'), animations: 'disabled' })
+    await setPhase(page, 'video-checked')
+    await page.waitForFunction(prefix => document.querySelector('.message-activity-operation')?.textContent.startsWith(prefix), lang === 'en' ? 'Last completed:' : '最近完成：')
+    assert.match(await operation.innerText(), /抽帧检查视频画面/)
+    await page.screenshot({ path: join(output, name + '-video-checked-waiting.png'), animations: 'disabled' })
+    await setPhase(page, 'video-check-failed')
+    await page.waitForFunction(prefix => document.querySelector('.message-activity-operation')?.textContent.startsWith(prefix), lang === 'en' ? 'Last failed:' : '最近失败：')
+    await setPhase(page, 'done')
+    await operation.waitFor({ state: 'hidden' })
     await setPhase(page, 'empty')
     await page.locator('.execution-trace').waitFor({ state: 'hidden' })
     assert.equal(await page.locator('.message-activity').count(), 1, '没有真实事件时只显示等待状态')

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖消息时间、会话活动与翻译资源。
- * [OUTPUT]: 展示消息元信息；区分回复分段与最终结束，正文未到时仍能显示运行反馈。
+ * [OUTPUT]: 展示消息元信息、实际操作与等待反馈；区分工具完成、回复分段和整轮结束。
  * [POS]: 会话消息页脚与唯一运行活动行。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -84,7 +84,10 @@ export function MessageActivity({ message, activity, attention }: {
   const now = Date.now()
   const quiet = Math.max(0, now - quietSince)
   const stalled = !attention && !activity.busy && quiet >= STALL_MS
-  const { phase } = activity
+  const { phase, operation } = activity
+  const operationText = operation && (operation.text || [t('tools.actions.' + operation.action), operation.target].filter(Boolean).join(' '))
+  const operationKey = operation?.status === 'failed' ? 'failedOperation'
+    : operation?.status === 'completed' ? 'recentOperation' : 'currentOperation'
   const verb = attention ? t('composer.activity.' + attention)
     : stalled ? t('session.activity.waiting')
     : phase.kind === 'tool' ? t('session.activity.tool', { action: t('tools.actions.' + phase.action) })
@@ -100,6 +103,7 @@ export function MessageActivity({ message, activity, attention }: {
         {stalled ? <span className="message-activity-detail">{t('session.activity.quiet', { duration: formatDuration(quiet, t) })}</span>
           : activity.chars > 0 && <span className="message-activity-detail">{t('session.activity.output', { count: activity.chars, formatted: activity.chars.toLocaleString(i18n.language) })}</span>}
       </div>
+      {operationText && !attention && <p className="message-activity-operation" role="status">{t('session.activity.' + operationKey, { operation: operationText })}</p>}
       {stalled && quiet >= NUDGE_MS && <p className="message-activity-nudge">{t('session.activity.nudge')}</p>}
     </>
   )
