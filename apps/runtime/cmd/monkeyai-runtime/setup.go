@@ -158,7 +158,7 @@ func installationOutput(jsonOutput bool) deployment.Emit {
 				}
 				printForegroundCommand(event)
 			} else if event["online"] == true {
-				fmt.Fprintf(os.Stdout, "设备已上线。在 Desktop 的“添加设备 → Linux 服务器 → 连接已安装的设备”中粘贴以下设备 ID 即可打开。\n设备 ID：%v\n", event["machineId"])
+				fmt.Fprintf(os.Stdout, "设备已上线，可在 Desktop 的设备列表中打开。\n设备 ID：%v\n", event["machineId"])
 			} else {
 				fmt.Fprintln(os.Stdout, "离线预装完成。服务尚未启用，尚未生成设备身份或授权。")
 			}

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实输入框、工作台、首页和会话页及活动动效样式，以及隔离的模型与运行时夹具。
- * [OUTPUT]: 提供控件、home、session、design-session 场景；设备账号与目录一致，支持独立服务器在线切换、主题、语言与侧栏，background 启用真实主题与偏好恢复。
+ * [OUTPUT]: 提供控件、home、session、design-session 场景；devices 支持目标在线切换与 installer=ready，保留主题、语言、侧栏和 background 偏好恢复。
  * [POS]: test 的浏览器验收入口；真实页面只替换数据与宿主，背景验收在隔离浏览器中持久化。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -41,6 +41,10 @@ if (params.has('devices')) {
   const record = (action: unknown) => { document.documentElement.dataset.deviceAction = JSON.stringify(action) }
   window.monkeyai.devices = {
     ...createBrowserHost().devices,
+    installation: async () => params.get('installer') === 'ready'
+      ? { available: true, version: '26.1023.2', url: 'https://download.test/monkeyai-runtime', sha256: 'a'.repeat(64), size: 100, server: 'http://server.test', serverId: common.serverId, userId: common.userId, command: 'curl --fail https://download.test/monkeyai-runtime -o monkeyai-runtime && chmod +x monkeyai-runtime && sudo ./monkeyai-runtime setup --server http://server.test', localCommand: 'chmod +x monkeyai-runtime && sudo ./monkeyai-runtime setup --server http://server.test' }
+      : { available: false, reason: 'download_not_configured' },
+    downloadInstaller: async () => ({ saved: true }),
     target: async () => params.get('device') === 'win' ? remote : local,
     list: async () => ({ supported: true, serverId: common.serverId, devices: [
       { target: local, platform: 'mac', arch: 'arm64', deploymentMode: 'desktop_managed', status: 'online', accessState: 'enabled', executionSupported: true, compatible: true },

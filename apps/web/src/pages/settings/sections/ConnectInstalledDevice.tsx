@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖安装终端返回的设备 ID、当前账号和宿主设备目录。
- * [OUTPUT]: 在当前账号下定位独立设备，等待上线后在独立窗口打开工作台；关闭或切换账号取消等待。
- * [POS]: 安装后的接入步骤；设备 ID 只定位目标，访问授权仍由宿主申请。
+ * [OUTPUT]: 提供独立的设备 ID 表单，等待目标上线后打开工作台；返回、关闭或换账号取消等待。
+ * [POS]: 添加设备中的独立运行设备入口；不与安装下载混排，访问授权仍由宿主申请。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useId, useRef, useState } from 'react'
@@ -25,7 +25,7 @@ function waitForRetry(signal: AbortSignal): Promise<void> {
   })
 }
 
-export function ConnectInstalledDevice({ onConnected }: { onConnected(): void }) {
+export function ConnectInstalledDevice({ onConnected, onBack }: { onConnected(): void; onBack?(): void }) {
   const { t } = useTranslation()
   const account = useAuth(state => state.account)
   const scope = JSON.stringify([account?.id, account?.server.url, account?.user.id])
@@ -79,18 +79,17 @@ export function ConnectInstalledDevice({ onConnected }: { onConnected(): void })
       if (pending.current === controller) { pending.current = null; setConnecting(false) }
     }
   }
-  return <details className="border-t pt-3 text-sm">
-    <summary className="cursor-pointer">{t('settings.devices.install.connectInstalled')}</summary>
-    <form className="mt-3 space-y-3" onSubmit={event => { event.preventDefault(); void connect() }}>
-      <label className="block" htmlFor={inputId}>{t('settings.devices.install.machineId')}</label>
-      <Input id={inputId} value={machineId} maxLength={36} disabled={connecting} autoComplete="off" spellCheck={false} placeholder={t('settings.devices.install.machineIdPlaceholder')} onChange={event => { setMachineId(event.target.value); setFailure('') }} />
-      <p className="text-xs text-muted-foreground">{t('settings.devices.install.machineIdHint')}</p>
-      {failure && <p role="alert" className="text-destructive">{failure}</p>}
-      {connecting && <p role="status" className="text-muted-foreground">{t('settings.devices.install.waitingDevice')}</p>}
-      <div className="flex gap-2">
-        <Button type="submit" size="sm" disabled={connecting}>{t('settings.devices.open')}</Button>
-        {connecting && <Button type="button" size="sm" variant="ghost" onClick={cancel}>{t('settings.devices.install.cancelWait')}</Button>}
+  return <form className="space-y-5 text-sm" onSubmit={event => { event.preventDefault(); void connect() }}>
+    <label className="sr-only" htmlFor={inputId}>{t('settings.devices.install.machineId')}</label>
+    <Input id={inputId} value={machineId} maxLength={36} disabled={connecting} autoFocus autoComplete="off" spellCheck={false} placeholder={t('settings.devices.install.machineIdPlaceholder')} onChange={event => { setMachineId(event.target.value); setFailure('') }} />
+    {failure && <p role="alert" className="text-destructive">{failure}</p>}
+    {connecting && <p role="status" className="text-muted-foreground">{t('settings.devices.install.waitingDevice')}</p>}
+    <div className="flex items-center justify-between gap-2">
+      {onBack && <Button type="button" variant="ghost" onClick={onBack}>{t('settings.devices.install.back')}</Button>}
+      <div className="ml-auto flex gap-2">
+        {connecting && <Button type="button" variant="ghost" onClick={cancel}>{t('settings.devices.install.cancelWait')}</Button>}
+        <Button type="submit" disabled={connecting || !machineId.trim()}>{t('settings.devices.open')}</Button>
       </div>
-    </form>
-  </details>
+    </div>
+  </form>
 }

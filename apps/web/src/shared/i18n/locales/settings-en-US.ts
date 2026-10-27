@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 无运行时依赖，文案采用静态资源对象。
- * [OUTPUT]: 提供 settingsEn，包含设备安装与前台启动、设置外观与自定义主题色、应用与终端快捷键文案。
+ * [OUTPUT]: 提供 settingsEn；设备按运行方式接入，平台限制仅在安装步骤说明，保留外观、自定义主题色与快捷键文案。
  * [POS]: locales 的设置文案模块，由 en-US.ts 合并到 settings 命名空间。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -8,17 +8,17 @@ export const settingsEn = {
   devices: {
     add: 'Add device',
     install: {
-      account: 'Account {{name}} · {{server}}', desktop: 'Another computer', desktopDescription: 'Windows / macOS Desktop', linux: 'Linux server', linuxDescription: 'Install and start from the terminal without a desktop environment',
-      desktopSteps: 'Install Desktop on the other computer, sign in to the same server and account, enable remote access in Settings → Devices, then refresh this device list.',
-      checking: 'Checking the installer and server support…', retry: 'Retry', back: 'Back', refresh: 'Refresh devices',
-      run: 'Run the installation command on your Linux x64 server as your usual user. The installer uses sudo and runs tasks as that user.', transfer: 'Transfer the downloaded file to your server as monkeyai-runtime, then run the installation command from its directory.',
-      authorize: 'Open the address shown in the terminal in your browser and confirm the account and device code.', finish: 'Follow the terminal instructions to start the runtime. Once the device is online, paste its device ID below to open it. Keep the terminal connected for foreground operation, or use your own process supervisor to keep it running in the background.',
-      connectInstalled: 'Connect an installed device', machineId: 'Device ID', machineIdPlaceholder: 'Paste the device ID shown by the installer', machineIdHint: 'Copy the device ID printed when installation completes, and use the same authorized account shown above.',
+      account: '{{name}} · {{server}}', desktop: 'Desktop app', desktopTitle: 'Connect through the desktop app', standalone: 'Standalone runtime', standaloneTitle: 'Standalone runtime',
+      desktopSteps: 'Install the desktop app on the other device, sign in to the same account, and enable Settings → Devices → Remote access.',
+      checking: 'Getting the installer…', retry: 'Retry', back: 'Back', viewDevices: 'View existing devices',
+      run: 'Run the installation command on your Linux x64 device as your usual user.', transfer: 'Transfer the installer to your Linux x64 device as monkeyai-runtime, then run the installation command.',
+      authorize: 'Follow the terminal instructions to authorize the device in your browser.', finish: 'Start as instructed, then return to the device list. Keep the terminal connected when running in the foreground.',
+      connectInstalled: 'Connect by device ID', machineId: 'Device ID', machineIdPlaceholder: 'Paste the device ID from the installation terminal',
       invalidMachineId: 'Enter the complete device ID.', waitingDevice: 'Waiting for this device to come online…', cancelWait: 'Cancel waiting', deviceNotOnline: 'The device is not online yet. Check the device ID, authorized account, and server network, then retry.',
-      notStandalone: 'This ID does not identify a standalone server. Check the installer output.', authorizationRequired: 'This device needs authorization. Authorize it on the server, then retry.', deviceUnavailable: 'This device is unavailable. Check its remote access status and version.', connectFailed: 'Could not connect to this device. Please retry.',
+      notStandalone: 'This device does not use standalone mode. Open it from the device list.', authorizationRequired: 'This device needs authorization. Authorize it on the target device, then retry.', deviceUnavailable: 'This device is unavailable. Check its remote access status and version.', connectFailed: 'Could not connect to this device. Please retry.',
       copy: 'Copy install command', copied: 'Copied', download: 'Download installer', downloading: 'Downloading…', showCommand: 'View install command',
       failed: 'Could not load installation information. Please retry.', copyFailed: 'Could not copy. Expand the command and copy it manually.', downloadFailed: 'The installer could not be downloaded or verified. Please retry.',
-      reasons: { download_not_configured: 'Server installer downloads are not configured in this client. Contact your administrator.', signing_not_configured: 'Installer verification is not configured in this client. Ask your administrator for an updated client.', not_published: 'The server installer has not been published yet. Please retry later.', invalid_release: 'Installer information could not be verified. Retry or contact your administrator.', release_expired: 'Installer release information has expired. Please refresh later.', server_unsupported: 'This server does not support standalone device authorization yet. Update the server first.', network_error: 'Could not retrieve installer information. Check your connection and retry.' },
+      reasons: { download_not_configured: 'This version does not offer a standalone installer download yet.', signing_not_configured: 'This version cannot verify installers. Update the app to continue.', not_published: 'The standalone installer has not been published yet.', invalid_release: 'Installer verification failed. Please retry.', release_expired: 'Installer information has expired. Please retrieve it again.', server_unsupported: 'This server does not support standalone runtimes yet.', network_error: 'Could not get the installer. Check your connection and retry.' },
     },
     switchDevice: 'Switch device, currently {{name}}', chooseDevice: 'Switch device', manage: 'Manage devices…',
     executionDevice: 'Execution device', open: 'Open device', savedOnDevice: 'Conversations and files stay on this device',

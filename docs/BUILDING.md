@@ -20,7 +20,7 @@ git submodule update --init --recursive
 
 默认构建要求子模块的工作区干净，且 checkout 的 commit 与主仓库记录的指针一致。高级开发仍可通过 `MONKEYAI_OHMYAGENT_SRC=/path/to/OhMyAgent` 使用独立源码，有本地修改时版本标记为 `-dirty`。发行模式（配置了更新根目录）下 `pnpm package` 直接拒绝这种覆盖。
 
-运行时是 Go 内核（`apps/runtime`）：`pnpm runtime:go` 把它编到 `apps/desktop/resources/bin/<os>-<arch>/monkeyai-runtime`（与引擎同目录；`--os`/`--arch` 可交叉编译；Windows 目标还会把锁定的 WinPTY 放进旁边的 `winpty/`，1809 一代系统没有可用的 ConPTY 时 runtime 用它），`pnpm dev` 会先编它，`pnpm package` 按目标编译并校验产物里带着它。`pnpm test:runtime-go` 核对方法表并跑 `go vet` 与 Go 单元测试；`pnpm contract` 先构建再让契约套件对它跑一遍。
+运行时是 Go 内核（`apps/runtime`）：`pnpm runtime:go` 把它编到 `apps/desktop/resources/bin/<os>-<arch>/monkeyai-runtime`（与引擎同目录；`--os`/`--arch` 可交叉编译；Windows 目标还会把锁定的 WinPTY 放进旁边的 `winpty/`，1809 一代系统没有可用的 ConPTY 时 runtime 用它）。`pnpm dev` 先执行 `pnpm engine`，再执行 `pnpm runtime:go`，防止切换分支或 rebase 后复用旧引擎；默认引擎取仓库锁定提交，显式源码覆盖遵循上文规则。`pnpm package` 按目标编译并校验两份产物。`pnpm test:runtime-go` 核对方法表并跑 `go vet` 与 Go 单元测试；`pnpm contract` 先构建再让契约套件对它跑一遍。
 
 Windows 上导入 Chrome 登录状态要解开被 DPAPI 保护的密钥，这一步由 `apps/dpapi` 完成：零依赖的 Go 程序（`pnpm dpapi` 编成 `monkeyai-dpapi.exe`，只有 Windows 目标的包里会带上），主进程只经 stdin/stdout 与它交换 base64 密文，不再调 PowerShell——受限语言模式或安全软件会拦掉那条路。`pnpm test:dpapi` 跑它的 `go vet` 与单元测试，Windows CI 上还会真跑一次 `CryptProtectData`/`CryptUnprotectData` 往返。这条路的边界是 Chromium 自己的两种加密格式：`Local State` 里的密钥和 cookie 值都以 `v10`/`v11` 开头时才由本机用户密钥（DPAPI）保护，Chrome 127 起默认启用的 App-Bound Encryption 写的是 `v20`，密钥由 Chrome 自己的提权服务持有，这个程序解不开——那样的用户会导入到 0 条 cookie（界面显示未导入到登录状态）而不是报错，此时不要当成解密故障排查。
 

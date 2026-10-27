@@ -8,7 +8,7 @@
     "node": ">=22.18.0"
   },
   "scripts": {
-    "dev": "pnpm office-preview:build && pnpm runtime:go && pnpm dpapi && pnpm browser:prepare:dev && concurrently -k -n web,desktop -c cyan,magenta \"pnpm --filter @monkeyai/web dev\" \"wait-on http://localhost:5180 && MONKEYAI_WEB_URL=http://localhost:5180 pnpm --filter @monkeyai/desktop dev\"",
+    "dev": "pnpm office-preview:build && pnpm engine && pnpm runtime:go && pnpm dpapi && pnpm browser:prepare:dev && concurrently -k -n web,desktop -c cyan,magenta \"pnpm --filter @monkeyai/web dev\" \"wait-on http://localhost:5180 && MONKEYAI_WEB_URL=http://localhost:5180 pnpm --filter @monkeyai/desktop dev\"",
     "dev:web": "pnpm --filter @monkeyai/web dev",
     "build": "turbo run build",
     "typecheck": "turbo run typecheck",
