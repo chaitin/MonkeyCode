@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实首页、普通/设计会话及侧栏，生产主题和隔离预览运行时。
- * [OUTPUT]: 验证浅色首页失焦边界清晰且聚焦增强、输入框整体浮雕/内部平整、侧栏平整及发送/模型/权限/选中/焦点状态。
+ * [OUTPUT]: 验证浅色首页边界、动态壁纸下输入区承托/单层底色/聚焦/展开/草稿，以及浮雕主题内部平整和控件状态。
  * [POS]: node apps/web/test/composer-surfaces.browser.mjs；不连接账号、模型或真实工作区。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createServer } from 'vite'
+import sharp from 'sharp'
 const require = createRequire(import.meta.url), { chromium } = require('playwright')
 const root = fileURLToPath(new URL('..', import.meta.url))
 const output = mkdtempSync(join(tmpdir(), 'monkeyai-composer-surfaces-'))
@@ -157,6 +158,61 @@ try {
     }
     await setCss(css.slice(0, marker)); const before = await sample()
     await setCss(css); assert.deepEqual(await sample(), before, '基础深浅主题不变')
+  }
+  const pixels = Buffer.alloc(64 * 128 * 3)
+  for (let y = 0; y < 128; y++) for (let x = 0; x < 64; x++) {
+    const color = (Math.floor(x / 16) + Math.floor(y / 16) + Math.floor(y / 64)) % 2 ? [246, 218, 229] : [204, 231, 245]
+    pixels.set(color, (y * 64 + x) * 3)
+  }
+  const gif = await sharp(pixels, { raw: { width: 64, height: 128, channels: 3, pageHeight: 64 } }).gif({ loop: 0, delay: [160, 160] }).toBuffer()
+  assert.equal((await sharp(gif, { animated: true }).metadata()).pages, 2)
+  const wallpaper = await page.evaluate(async bytes => {
+    const { saveWallpaper } = await import('/src/shared/theme/wallpaper-store.ts')
+    return saveWallpaper('image', new Blob([new Uint8Array(bytes)], { type: 'image/gif' }))
+  }, [...gif])
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  const paint = locator => locator.evaluate(el => {
+    const css = getComputedStyle(el), canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 1
+    const ctx = canvas.getContext('2d')
+    ctx.fillStyle = css.backgroundColor; ctx.fillRect(0, 0, 1, 1)
+    return { alpha: ctx.getImageData(0, 0, 1, 1).data[3] / 255, border: css.borderColor, shadow: css.boxShadow }
+  })
+  for (const theme of ['light', 'dark', 'century-blue', 'textured-gray']) for (const scene of ['home', 'session', 'design-session']) for (const width of [1280, 480]) {
+    await page.setViewportSize({ width, height: 960 })
+    await open(scene, theme); await frame.waitFor()
+    await page.evaluate(async image => {
+      const { usePrefs } = await import('/src/shared/prefs/store.ts')
+      usePrefs.setState({ customBackground: { image, opacity: 25, blur: 3, x: 50, y: 50 } })
+    }, wallpaper)
+    await page.waitForFunction(() => document.querySelector('.theme-background > img')?.naturalWidth === 64)
+    const surface = page.locator('.composer-surface')
+    const owner = scene === 'session' ? surface : frame
+    const other = scene === 'session' ? frame : surface
+    await input.fill('动态壁纸上的草稿')
+    for (const opacity of [0, 25, 100]) {
+      await page.evaluate(async opacity => {
+        const { usePrefs } = await import('/src/shared/prefs/store.ts')
+        usePrefs.setState(state => ({ customBackground: { ...state.customBackground, opacity } }))
+      }, opacity)
+      await page.evaluate(() => document.activeElement?.blur()); await settle()
+      const blurred = await paint(owner), box = await owner.boundingBox()
+      assert.ok(blurred.alpha >= .775, '透明度拉满时输入区也保留至少 78% 底色')
+      assert.equal((await paint(other)).alpha, 0, '只有一层承托底色')
+      assert.notEqual(blurred.shadow, 'none', '失焦保留轻阴影')
+      await input.focus(); await settle()
+      const focused = await paint(owner)
+      assert.notEqual(focused.border, blurred.border, '聚焦加深边界')
+      assert.match(focused.shadow, /0px 0px 0px 1px/, '聚焦环可见')
+      assert.deepEqual(await owner.boundingBox(), box, '聚焦不造成布局跳动')
+    }
+    await frame.locator('.composer-expand').click(); await settle()
+    assert.ok((await paint(frame)).alpha >= .775, '展开态同样保留底色')
+    assert.equal((await paint(surface)).alpha, 0, '展开态不重复铺底')
+    await frame.locator('.composer-expand').click(); await settle()
+    assert.equal(await input.inputValue(), '动态壁纸上的草稿')
+    await page.evaluate(() => document.activeElement?.blur()); await settle()
+    await page.screenshot({ path: join(output, 'wallpaper-' + theme + '-' + scene + '-' + width + '.png'), animations: 'disabled' })
   }
   assert.deepEqual(errors, [])
   console.log(`通过：双主题首页/会话/设计会话桌面与窄窗、整体浮雕/内部平整、发送/禁用/鼠标按下/焦点、权限/模型/侧栏菜单与多选、展开输入和任务切换、草稿保持及基础主题隔离。截图：${output}`)

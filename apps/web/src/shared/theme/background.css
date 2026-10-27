@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖本机背景偏好生成的 CSS 变量、根主题状态与工作台布局。
- * [OUTPUT]: 绘制窗口、标题栏和侧栏的壁纸及遮罩；卡片、按钮、输入、高亮和回复代码块按不同比例跟着界面透明度，并提供背景预览样式。
+ * [OUTPUT]: 绘制窗口、标题栏和侧栏的壁纸及遮罩；控件按不同比例跟着界面透明度，会话输入区保留承托底色、轮廓与聚焦环，并提供背景预览样式。
  * [POS]: 共享主题的背景层；只改变外壳，不覆盖画布作品与文件预览。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -337,14 +337,28 @@ html:root[data-custom-background] .app-shell .design-canvas-viewport {
   background-color: var(--canvas-bg, var(--theme-surface-veil));
 }
 
-/* 创建页、画布和展开态的输入框外框同样不盖深色纸，只留圆角边框。 */
+/* 输入区不能随大面一起透空：动态图案会穿过文字，浅色轮廓也会消失。
+   普通会话由 surface 承托，其余布局由 frame 承托，避免内外重复铺底。 */
+html:root[data-custom-background] .app-shell .conversation-composer {
+  --theme-composer-veil: color-mix(in oklab, var(--card) calc(clamp(.78, 1 - var(--theme-background-opacity, 0) * .6, 1) * 100%), transparent);
+  --theme-composer-border: color-mix(in oklab, var(--foreground) 22%, var(--border));
+  --theme-composer-shadow: 0 6px 20px -8px rgb(0 0 0 / 18%);
+}
+html:root[data-custom-background] .app-shell .conversation-composer:focus-within {
+  --theme-composer-border: var(--ring);
+  --theme-composer-shadow: 0 0 0 1px color-mix(in oklab, var(--ring) 28%, transparent),
+    0 6px 20px -8px rgb(0 0 0 / 18%);
+}
 html:root[data-custom-background] .app-shell :is(
   .new-session-entry .composer-frame,
   .conversation-composer[data-canvas-layout] .composer-frame,
-  .conversation-composer[data-expanded] .composer-frame
+  .conversation-composer[data-expanded] .composer-frame,
+  .conversation-composer:not([data-new-session]):not([data-canvas-layout]):not([data-expanded]) .composer-surface
 ) {
-  background-color: transparent;
+  background-color: var(--theme-composer-veil);
   background-image: none;
+  border-color: var(--theme-composer-border);
+  box-shadow: var(--theme-composer-shadow);
 }
 
 /* 设置左侧不另铺浅灰。和右边一样透出弹窗里的壁纸。选中项用跟着滑杆的高亮，不再铺一块实浅底。 */
