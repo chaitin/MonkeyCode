@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 实际对话/文件视频组件、生产 CSS、Chromium 与经真实 HTTP 提供的 ffmpeg 样本。
- * [OUTPUT]: 验证播放中结果补全和自动预览均不中断、横竖方视频比例、元数据纠正、圆角菜单、下载、倍速/画中画、窄屏/全屏与返回暂停，并保存截图。
+ * [OUTPUT]: 验证播放中结果补全和自动预览均不中断、横竖方视频比例、文件预览宽高适配、元数据纠正、圆角菜单、下载、倍速/画中画、窄屏/全屏与返回暂停，并保存截图。
  * [POS]: 独立浏览器回归，不登录账号，不调用模型。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -210,14 +210,31 @@ try {
   console.log('菜单原文件保存完成')
   const hash = path => createHash('sha256').update(readFileSync(path)).digest('hex')
   assert.equal(hash(join(output, 'downloaded.webm')), hash(sample), '下载必须是原始视频，不能是网页回退内容')
-  for (const theme of ['light', 'dark']) for (const width of [1000, 360]) {
-    await page.setViewportSize({ width, height: 760 })
-    console.log('打开文件视频场景', theme, width)
-    await page.goto(new URL(`/test/tool-call-app-preview.html?scene=file-video&theme=${theme}`, server.resolvedUrls.local[0]).href)
+  for (const theme of ['light', 'dark']) for (const [width, height] of [[1000, 900], [360, 760], [1000, 420]]) for (const shape of ['landscape', 'square', 'portrait']) {
+    await page.setViewportSize({ width, height })
+    console.log('打开文件视频场景', theme, width, height, shape)
+    await page.goto(new URL(`/test/tool-call-app-preview.html?scene=file-video&theme=${theme}&videoShape=${shape}`, server.resolvedUrls.local[0]).href)
     await page.getByRole('button', { name: 'preview.webm', exact: true }).click()
     await page.locator('.workspace-video-preview video').waitFor()
     await page.waitForFunction(() => document.querySelector('video')?.readyState >= 2)
     assert.equal(await page.locator('.file-panel-notice').count(), 0)
+    await page.getByRole('region', { name: '视频文件查看区', exact: true }).evaluate(region => { region.style.height = `${window.innerHeight - region.getBoundingClientRect().top - 16}px` })
+    const geometry = await page.locator('.file-panel-video').evaluate(body => {
+      const card = body.querySelector('.workspace-video-preview')
+      const picture = card.querySelector('.message-video-picture').getBoundingClientRect()
+      const video = card.querySelector('video')
+      const frame = video.getBoundingClientRect()
+      const actions = card.querySelector('.message-video-actions').getBoundingClientRect()
+      const box = body.getBoundingClientRect()
+      const style = getComputedStyle(body)
+      return { availableWidth: body.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight), cardWidth: card.getBoundingClientRect().width, picture: { x: picture.x, y: picture.y, width: picture.width, height: picture.height }, frame: { x: frame.x, y: frame.y, width: frame.width, height: frame.height }, fit: getComputedStyle(video).objectFit, actionsBottom: actions.bottom, bodyBottom: box.bottom, overflow: body.scrollHeight > body.clientHeight || body.scrollWidth > body.clientWidth }
+    })
+    assert.ok(Math.abs(geometry.cardWidth - geometry.availableWidth) < 1, JSON.stringify(geometry))
+    assert.deepEqual(geometry.frame, geometry.picture, '视频元素与可用画面区域同宽同高')
+    assert.equal(geometry.fit, 'contain', '横竖方视频均完整等比居中显示')
+    assert.ok(geometry.picture.height > 0 && geometry.actionsBottom <= geometry.bodyBottom, JSON.stringify(geometry))
+    assert.equal(geometry.overflow, false, '矮窗口不应挤出播放区或底栏')
+    if (width === 1000 && height === 900) assert.ok(geometry.picture.height > 420, '文件视频不应沿用聊天卡片高度上限')
     const video = await page.locator('video').elementHandle()
     await video.evaluate(element => { element.loop = true })
     await page.getByRole('button', { name: '播放视频', exact: true }).click()
@@ -228,7 +245,7 @@ try {
     assert.equal(await menu.evaluate(element => getComputedStyle(element).borderRadius), '12px')
     const box = await menu.boundingBox()
     assert.ok(box.x >= 0 && box.x + box.width <= width)
-    await page.screenshot({ path: join(output, `file-${theme}-${width}.png`) })
+    await page.screenshot({ path: join(output, `file-${shape}-${theme}-${width}-${height}.png`) })
     await page.keyboard.press('Escape')
     await page.getByRole('button', { name: '返回所在目录', exact: true }).click()
     await page.getByRole('button', { name: 'preview.webm', exact: true }).waitFor()

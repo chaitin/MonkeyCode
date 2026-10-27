@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖文件查看组件的类名与共享主题变量。
- * [OUTPUT]: 文件面板、源码与引用行高亮、图片、HTML 和 Markdown 预览样式，HTML 视口随矮窗口收缩。
+ * [OUTPUT]: 文件面板、源码与引用行高亮、图片、HTML 和 Markdown 预览样式；视频按可用宽高等比适配，HTML 视口随矮窗口收缩。
  * [POS]: workspace 文件查看布局，由 FileViewer 引入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -95,7 +95,30 @@
   height: auto;
   margin: auto;
 }
-.workspace-video-preview { width: 100%; margin: 0; }
+.file-panel-video {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.file-panel-video > .workspace-video-preview {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  margin: 0;
+}
+.file-panel-video .message-video-picture {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+}
+.file-panel-video .message-video-picture video {
+  position: absolute;
+  inset: 0;
+  max-height: none;
+}
+.file-panel-video .message-video-actions { flex-shrink: 0; }
 .file-panel-empty {
   display: flex;
   flex-direction: column;
