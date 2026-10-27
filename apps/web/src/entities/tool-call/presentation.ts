@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 ToolCallView 与工具的原始输入、输出。
- * [OUTPUT]: 提供真实工具身份、单行参数摘要、路径展示和结构化输出解析；代码模式程序不截断标题，结果按 output/error 拆分。
+ * [OUTPUT]: 提供真实工具身份、单行参数摘要、路径展示和结构化输出解析；代码模式程序仅展示收到的批次小结，不回显源码或旧标题，结果按 output/error 拆分。
  * [POS]: 工具展示的纯转换层，不翻译或修改引擎原始数据。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -172,7 +172,7 @@ export function isWorkspacePath(path: string, cwd = ''): boolean {
   return target === base || target.startsWith(base + '/')
 }
 
-export function describeTool(call: Pick<ToolCallView, 'name' | 'kind' | 'title' | 'input'>, cwd = '', labels?: ReadonlyMap<string, string>) {
+export function describeTool(call: Pick<ToolCallView, 'name' | 'kind' | 'title' | 'input' | 'summary'>, cwd = '', labels?: ReadonlyMap<string, string>) {
   const input = inputRecord(call.input)
   const name = call.name ?? ''
   const base = Object.hasOwn(ACTIONS, name) ? ACTIONS[name] : 'other'
@@ -210,14 +210,14 @@ export function describeTool(call: Pick<ToolCallView, 'name' | 'kind' | 'title' 
     case 'webSearch':
       summary = inputText(input, 'query') || (Array.isArray(input.queries) ? input.queries.filter((item): item is string => typeof item === 'string' && item.length > 0).join('；') : '')
       break
-    // 程序本身放在详情里按代码展示，标题行不再截断整段 JavaScript。
+    // 程序本身留在详情里；只有收到批次小结后才显示行内说明。
     case 'executeCode':
-      summary = ''
+      summary = call.summary?.trim() ?? ''
       break
     default:
       summary = inputText(input, 'description', 'summary', 'query', 'url', 'skill', 'name', 'operation', 'task_id', 'to', 'path', 'command')
   }
-  if (!summary && call.title && call.title !== name) {
+  if (base !== 'executeCode' && !summary && call.title && call.title !== name) {
     summary = name && call.title.startsWith(name + ' ') ? call.title.slice(name.length + 1) : call.title
   }
   if (action === 'other' && name) {

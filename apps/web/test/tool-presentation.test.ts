@@ -26,6 +26,18 @@ test('tool summaries describe the action and target without changing protocol in
   assert.equal(describeTool({ name: 'Read', title: 'Read', kind: 'read', input: { file_path: '/repo/a.ts', run_in_background: true } }).action, 'read')
 })
 
+test('code mode programs show only received summaries, never source code or legacy titles', () => {
+  const call = { name: 'ExecuteCode', title: 'ExecuteCode const secret = await tools.Read({})', input: { code: 'const secret = await tools.Read({})' } }
+  assert.equal(describeTool(call).summary, '')
+  assert.equal(describeTool({ ...call, summary: '' }).summary, '')
+  assert.equal(describeTool({ ...call, summary: '   ' }).summary, '')
+  const described = describeTool({ ...call, summary: '  已检查工具配置  ' })
+  assert.equal(described.summary, '已检查工具配置')
+  assert.equal(described.fullSummary, '已检查工具配置')
+  assert.equal(described.code, false)
+  assert.equal(described.isPath, false)
+})
+
 test('code mode programs use a readable action label and parse the inner call ledger without hiding the raw result', () => {
   const described = describeTool({ name: 'ExecuteCode', title: 'ExecuteCode', input: { code: 'const a = await tools.Bash({ command: "ls" })' } })
   assert.equal(described.action, 'executeCode')
