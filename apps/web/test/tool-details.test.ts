@@ -33,31 +33,6 @@ const dependencies = { './presentation': presentation, './server-labels': { useS
 const { ToolDetails } = load(new URL('../src/entities/tool-call/ToolDetails.tsx', import.meta.url), dependencies)
 const call = (name: string, input: unknown, output?: string, status = 'completed') => ({ id: 'test', name, title: name, kind: 'other', status, input, output })
 
-test('inner built-in details keep every original input key and value', async () => {
-  const i18n = await locale()
-  const tool = { ...call('Read', { file_path: 'README.md', offset: 0, limit: 20 }, 'file body'), parentToolCallId: 'exec-1' }
-  const html = renderToStaticMarkup(React.createElement(I18nextProvider, { i18n }, React.createElement(ToolDetails, { call: tool })))
-  for (const key of ['file_path', 'offset', 'limit']) assert.ok(html.includes('>' + key + '</code>'))
-  assert.ok(html.includes('>0</pre>'))
-  assert.ok(html.includes('>20</pre>'))
-  assert.ok(html.includes('>README.md</pre>'))
-})
-
-test('parent program code and output are lazy behind a secondary disclosure, including browser tools', async () => {
-  for (const language of ['zh-CN', 'en-US']) {
-    const i18n = await locale(language)
-    const parentProgram = { ...call('ExecuteCode', { code: 'parent-code-marker' }, JSON.stringify({ output: 'parent-output-marker' })), id: 'exec-1' }
-    for (const name of ['Write', 'mcp__monkeyai_browser__browser_click']) {
-      const tool = { ...call(name, { file_path: 'note.txt', content: 'file body' }, 'Created note.txt'), parentToolCallId: 'exec-1' }
-      const html = renderToStaticMarkup(React.createElement(I18nextProvider, { i18n }, React.createElement(ToolDetails, { call: tool, parentProgram, sessionId: 's' })))
-      assert.ok(html.includes(i18n.t('tools.programDetails')))
-      assert.ok(!html.includes('parent-code-marker'))
-      assert.ok(!html.includes('parent-output-marker'))
-      assert.ok(!html.includes('tools.programDetails'), 'both languages include the disclosure label')
-    }
-  }
-})
-
 async function locale(lng = 'zh-CN') {
   const i18n = createInstance()
   await i18n.init({ lng, fallbackLng: false, resources: { 'zh-CN': { translation: zhCN }, 'en-US': { translation: enUS } }, interpolation: { escapeValue: false } })

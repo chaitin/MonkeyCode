@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 消息分片与工具名称、批次摘要。
- * [OUTPUT]: 合并相邻过程步骤并按调用 ID 去重，实际工具保留事件顺序，隐藏已有内层动作的成功程序但保留程序失败。
+ * [OUTPUT]: 导出执行过程块类型和 groupAssistantParts，合并相邻步骤并保留正文顺序。
  * [POS]: AssistantMessage 的分组投影；跳过计划工具，压缩与错误记录独立成块。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -11,19 +11,6 @@ export interface ProcessStep {
   index: number
   part: ProcessPart
 }
-/** 只隐藏已有实际动作的成功包装程序，不移动内层调用或思考的位置，也不从程序输出补造步骤。 */
-export function visibleExecutionSteps(steps: ProcessStep[], toolCalls: Record<string, { name?: string; parentToolCallId?: string; status?: string }>): ProcessStep[] {
-  const parents = new Set(steps.flatMap(({ part }) => {
-    const call = part.type === 'tool_call' ? toolCalls[part.toolCallId] : undefined
-    return call?.parentToolCallId ? [call.parentToolCallId] : []
-  }))
-  return steps.filter(({ part }) => {
-    if (part.type !== 'tool_call') return true
-    const call = toolCalls[part.toolCallId]
-    return call?.name !== 'ExecuteCode' || !parents.has(part.toolCallId) || call.status === 'failed'
-  })
-}
-
 export interface ProcessBlock {
   type: 'process'
   index: number
@@ -46,7 +33,6 @@ const PLAN_TOOLS = new Set(['TodoWrite', 'TaskCreate', 'TaskUpdate', 'TaskList',
 /** 只合并相邻的过程步骤，正文仍留在原来的时间位置。源下标让流式追加时的展开状态保持稳定。 */
 export function groupAssistantParts(parts: MessagePart[], toolCalls: Record<string, { name?: string; summary?: string }>): AssistantBlock[] {
   const blocks: AssistantBlock[] = []
-  const seen = new Set<string>()
   parts.forEach((part, index) => {
     if (part.type === 'file' || part.type === 'canvas_node') return
     // 压缩记录自成一段分隔，不并入执行过程
@@ -65,10 +51,7 @@ export function groupAssistantParts(parts: MessagePart[], toolCalls: Record<stri
     }
     if (part.type === 'thought' && !part.text.trim()) return
     const tool = part.type === 'tool_call' ? toolCalls[part.toolCallId] : undefined
-    if (part.type === 'tool_call') {
-      if (!tool || PLAN_TOOLS.has(tool.name ?? '') || seen.has(part.toolCallId)) return
-      seen.add(part.toolCallId)
-    }
+    if (part.type === 'tool_call' && (!tool || PLAN_TOOLS.has(tool.name ?? ''))) return
     const previous = blocks.at(-1)
     if (previous?.type === 'process') previous.steps.push({ index, part })
     else blocks.push({ type: 'process', index, steps: [{ index, part }] })

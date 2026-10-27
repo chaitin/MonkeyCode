@@ -358,7 +358,6 @@ export default {
     activity: {
       working: 'Working…', thinking: 'Thinking…', replying: 'Writing…', tool: '{{action}}…', waiting: 'Waiting for the model…',
       output_one: '{{formatted}} character', output_other: '{{formatted}} characters', quiet: 'no new output for {{duration}}',
-      currentOperation: 'Current action: {{operation}}', recentOperation: 'Last completed: {{operation}}', failedOperation: 'Last failed: {{operation}}',
       nudge: 'No new output for two minutes. Complex problems can take the model longer; keep waiting, or stop and rephrase.',
     },
     modelAndThinking: 'Model and thinking depth',
@@ -441,7 +440,7 @@ export default {
       subagent_type: 'Agent role', task_id: 'Task', operation: 'Operation', to: 'Recipient', name: 'Name', skill: 'Skill', capabilities: 'Load targets',
       startLine: 'Start line', limit: 'Line limit', timeout: 'Timeout', execution: 'Execution',
     },
-    currentFolder: 'Project directory', command: 'Command', fileContent: 'File content', writeContent: 'Content to write', program: 'Program code', programDetails: 'Program details', programFailed: 'Program failed', rawResult: 'Raw result',
+    currentFolder: 'Project directory', command: 'Command', fileContent: 'File content', writeContent: 'Content to write', program: 'Program code', rawResult: 'Raw result',
     results: 'Search results', result: 'Result', agentResult: 'Task result', assignment: 'Assignment', instructions: 'Instructions',
     loaded: 'Loaded', alreadyLoaded: 'Already loaded', availableToLoad: 'Available to load',
     capabilityKinds: { tool: 'Tool', skill: 'Skill' },

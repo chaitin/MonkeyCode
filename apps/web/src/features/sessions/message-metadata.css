@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 共享主题、活动动效与消息页脚的 DOM 结构。
- * [OUTPUT]: 消息时间、复制入口、运行活动行、实际操作与等待反馈的样式。
+ * [OUTPUT]: 消息时间、复制入口、运行活动行和等待反馈的样式。
  * [POS]: MessageMetadata 的样式入口；活动行与执行步骤节点对齐。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -78,13 +78,6 @@
 .message-activity[data-stalled] .message-activity-verb {
   --activity-shine-base: var(--activity-warning);
   --activity-shine-glint: var(--activity-warning-glint);
-}
-.message-activity-operation {
-  margin: 2px 0 4px 22px;
-  color: var(--muted-foreground);
-  font-size: var(--text-sm);
-  line-height: 1.5;
-  overflow-wrap: anywhere;
 }
 .message-activity-nudge {
   margin: 0 0 4px 22px;

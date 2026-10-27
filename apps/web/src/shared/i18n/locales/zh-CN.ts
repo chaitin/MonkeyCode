@@ -337,7 +337,6 @@ export default {
     activity: {
       working: '正在处理…', thinking: '正在思考…', replying: '正在回复…', tool: '正在{{action}}…', waiting: '等待模型响应…',
       output: '已输出 {{formatted}} 字', quiet: '已 {{duration}}没有新内容',
-      currentOperation: '当前操作：{{operation}}', recentOperation: '最近完成：{{operation}}', failedOperation: '最近失败：{{operation}}',
       nudge: '已经两分钟没有新内容。复杂问题模型可能要想更久，可以继续等，也可以停止后换个说法。',
     },
     modelAndThinking: '模型与思考深度',
@@ -420,7 +419,7 @@ export default {
       subagent_type: '执行角色', task_id: '任务', operation: '操作', to: '接收方', name: '名称', skill: '技能', capabilities: '加载目标',
       startLine: '起始行', limit: '行数上限', timeout: '超时时间', execution: '执行方式',
     },
-    currentFolder: '当前项目目录', command: '命令', fileContent: '文件内容', writeContent: '写入内容', program: '程序代码', programDetails: '程序详情', programFailed: '程序执行失败', rawResult: '原始返回',
+    currentFolder: '当前项目目录', command: '命令', fileContent: '文件内容', writeContent: '写入内容', program: '程序代码', rawResult: '原始返回',
     results: '搜索结果', result: '执行结果', agentResult: '任务结果', assignment: '任务说明', instructions: '处理要求',
     loaded: '已加载', alreadyLoaded: '此前已加载', availableToLoad: '可加载',
     capabilityKinds: { tool: '工具', skill: '技能' },
