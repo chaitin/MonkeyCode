@@ -1,10 +1,10 @@
 /**
  * [INPUT]: 来源会话的视频路径、尺寸和激活状态。
- * [OUTPUT]: 懒加载、互斥播放、离屏释放、缓冲超时、续签进度恢复及流式下载反馈。
+ * [OUTPUT]: 按真实比例同步外框与画面尺寸，提供懒加载、前台视频互斥且不受自动预览干扰、离屏释放、缓冲超时、续签恢复及流式下载反馈。
  * [POS]: 对话与文件视频共用的媒体生命周期；不持有整文件字节。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import type { DeviceFileRef } from '@monkeyai/protocol'
 import { useTranslation } from 'react-i18next'
 import { downloadWorkspaceVideo, releaseWorkspaceVideoUrl, videoErrorKey, workspaceVideoUrl } from '@/shared/workspace-video'
@@ -145,7 +145,11 @@ export function WorkspaceVideoPlayer({ sessionId, path, fileRef, width, height, 
     const onPlay = () => { snapshot.current.resume = true; if (current.readyState < 3) startWaiting() }
     const onPause = () => { if (!current.error) snapshot.current.resume = false; clearWaiting() }
     const otherPlay = (event: Event) => {
-      if (event.target !== current && (event.target as Element | null)?.tagName === 'VIDEO') { snapshot.current.resume = false; current.pause() }
+      const other = event.target as HTMLVideoElement | null
+      if (other === current || other?.tagName !== 'VIDEO') return
+      // 壁纸和悬停预览不参与用户播放器之间的互斥。
+      if (other.dataset.userPlayback !== 'true' && (other.dataset.hoverPreviewActive === 'true' || other.dataset.hoverPreviewStarting === 'true' || other.autoplay && other.muted)) return
+      snapshot.current.resume = false; current.pause()
     }
     let diagnostics: AbortController | undefined
     let diagnosticTimer: ReturnType<typeof setTimeout> | undefined
@@ -209,7 +213,7 @@ export function WorkspaceVideoPlayer({ sessionId, path, fileRef, width, height, 
     finally { if (download.current === abort && !abort.signal.aborted) { download.current = null; setSaving(false) } }
   }
   const showVideo = active && !released && source && !error
-  return <section ref={setElement} className={'message-video' + (generated ? '' : ' workspace-video-preview')} aria-label={t('video.preview')}>
+  return <section ref={setElement} className={'message-video' + (generated ? '' : ' workspace-video-preview')} style={{ '--message-video-aspect': ratio } as CSSProperties} aria-label={t('video.preview')}>
     <div className="message-video-picture" style={{ aspectRatio: String(ratio) }}>
       {showVideo && <><video key={`${source.url}-${source.revision}`} ref={media} src={source.url} playsInline preload="metadata" aria-label={t('video.preview')} />
         <GeneratedVideoControls video={media} source={`${source.url}-${source.revision}`} durationMs={durationMs} saving={saving} onDownload={() => void save()} /></>}

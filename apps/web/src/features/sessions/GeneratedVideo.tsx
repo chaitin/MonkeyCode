@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 消息所属会话与成功视频工具的输出；截断结果按需读取全文。
- * [OUTPUT]: 对话中的独立视频卡片，播放与下载使用共享媒体生命周期。
+ * [OUTPUT]: 对话中的独立视频卡片，同一文件的结果补全保留播放实例，仅换会话、调用或文件时重建。
  * [POS]: AssistantMessage 的可见产物，不放入执行过程，不打开画布。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -24,14 +24,15 @@ export function GeneratingVideo({ call }: { call: ToolCallView }) {
 }
 
 export function GeneratedVideo({ sessionId, call }: { sessionId: string; call: ToolCallView }) {
-  const key = JSON.stringify([sessionId, call.id, call.output, call.outputTruncated])
+  const key = JSON.stringify([sessionId, call.id])
   return <GeneratedVideoResult key={key} sessionId={sessionId} call={call} />
 }
 function GeneratedVideoResult({ sessionId, call }: { sessionId: string; call: ToolCallView }) {
   const { t } = useTranslation()
   const [element, setElement] = useState<HTMLElement | null>(null)
   const [visible, setVisible] = useState(typeof IntersectionObserver === 'undefined')
-  const [full, setFull] = useState<string>()
+  const [fetched, setFetched] = useState<{ input: string | undefined; output: string }>()
+  const full = fetched?.input === call.output ? fetched?.output : undefined
   const [failed, setFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const video = generatedVideo(full ?? call.output)
@@ -46,10 +47,10 @@ function GeneratedVideoResult({ sessionId, call }: { sessionId: string; call: To
     let active = true
     const timer = setTimeout(() => { if (active) setFailed(true) }, 30_000)
     setFailed(false)
-    void fetchToolOutput(sessionId, call.id).then(output => { if (active) setFull(output) }).catch(() => { if (active) setFailed(true) }).finally(() => clearTimeout(timer))
+    void fetchToolOutput(sessionId, call.id).then(output => { if (active) setFetched({ input: call.output, output }) }).catch(() => { if (active) setFailed(true) }).finally(() => clearTimeout(timer))
     return () => { active = false; clearTimeout(timer) }
-  }, [visible, sessionId, call.id, attempt, Boolean(video)])
-  if (video) return <WorkspaceVideoPlayer sessionId={sessionId} path={video.path} width={video.width} height={video.height} durationMs={video.durationMs} lazy={!visible} generated />
+  }, [visible, sessionId, call.id, call.output, attempt, Boolean(video)])
+  if (video) return <WorkspaceVideoPlayer key={video.path} sessionId={sessionId} path={video.path} width={video.width} height={video.height} durationMs={video.durationMs} lazy={!visible} generated />
   if (full !== undefined) return null
   return <section ref={setElement} className="message-video" aria-label={t('video.preview')}>
     <div className="message-video-picture" style={{ aspectRatio: '16 / 9' }}><div className="message-video-status" role={failed ? 'alert' : 'status'}>

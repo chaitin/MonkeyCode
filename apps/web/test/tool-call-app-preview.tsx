@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实会话、工具详情、目录组件与生产样式，隔离的运行时与示例数据。
- * [OUTPUT]: 实际组件的工具展示、对话视频菜单及从文件列表打开视频的交互预览。
+ * [OUTPUT]: 实际组件的工具展示、横竖方视频尺寸/菜单、结果补全不中断及文件视频交互预览。
  * [POS]: 本地验收入口；不登录账号，不调用模型或执行命令。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -15,10 +15,13 @@ import '../src/shared/ui/activity.css'
 import '../src/features/workspace/workspace.css'
 
 const params = new URLSearchParams(location.search)
+const videoShape = params.get('videoShape') ?? 'landscape'
+const videoSize = videoShape === 'portrait' ? { width: 360, height: 640 } : videoShape === 'square' ? { width: 480, height: 480 } : { width: 640, height: 360 }
+const videoMetadata = params.get('videoMetadata') === 'missing' ? {} : params.get('videoMetadata') === 'wrong' ? { width: 640, height: 360 } : videoSize
 document.documentElement.classList.toggle('dark', params.get('theme') === 'dark')
 document.documentElement.dataset.accent = 'ink'
 installPreviewRuntime(request => request.method === 'initialize' ? { protocolVersion: PROTOCOL_VERSION, agentCapabilities: {} }
-  : request.method === '_monkeyai/workspace/link' ? { url: new URL('/test/generated-video.webm', location.href).href }
+  : request.method === '_monkeyai/workspace/link' ? { url: new URL(`/test/generated-video.webm?shape=${videoShape}`, location.href).href }
   : request.method === '_monkeyai/workspace/list' ? { path: '/preview', entries: [{ name: 'preview.webm', path: '/preview/preview.webm', kind: 'file' }], nextOffset: null }
   : request.method === '_monkeyai/workspace/read' ? { path: '/preview/preview.webm', kind: 'unavailable', reason: 'binary' } : {})
 window.monkeyai = { ...createBrowserHost(), kind: ['video', 'file-video'].includes(params.get('scene') ?? '') ? 'browser' : 'electron', platform: 'darwin', getRuntimeEndpoint: async () => PREVIEW_ENDPOINT }
@@ -59,12 +62,14 @@ const edgeCalls = [
   makeCall('partial', 'mcp__unknown_service__streaming_tool', '{"query":', undefined, 'in_progress'),
 ]
 const labels = new Map([['directory', '企业通讯录'], ['zhiyong', '致用']])
-const videoCalls = [makeCall('video', 'mcp__monkeyai-media__media_generate_video', { prompt: '本地播放器样本' }, JSON.stringify({ source_path: '.monkeyai/media/generated/preview.webm', mime_type: 'video/webm', width: 640, height: 360, duration_ms: 4000 }))]
+const videoCalls = [makeCall('video', 'mcp__monkeyai-media__media_generate_video', { prompt: '本地播放器样本' }, JSON.stringify({ source_path: '.monkeyai/media/generated/preview.webm', mime_type: 'video/webm', ...videoMetadata, duration_ms: 4000 }))]
 
 function Preview() {
   const [scene, setScene] = useState(params.get('scene') ?? 'workflow')
   const [dark, setDark] = useState(params.get('theme') === 'dark')
-  const calls = scene === 'video' ? videoCalls : scene === 'names' ? namedCalls : scene === 'edge' ? edgeCalls : workflow
+  const [videoRevision, setVideoRevision] = useState(0)
+  const currentVideoCalls = videoRevision ? videoCalls.map(call => ({ ...call, output: JSON.stringify({ ...JSON.parse(call.output!), usage: { revision: videoRevision } }), outputTruncated: false })) : videoCalls
+  const calls = scene === 'video' ? currentVideoCalls : scene === 'names' ? namedCalls : scene === 'edge' ? edgeCalls : workflow
   return <ServerLabelsContext value={labels}>
     <main className="mx-auto max-w-4xl px-4 py-8 sm:px-8">
       <header className="mb-8 flex items-center justify-between gap-4">
@@ -73,6 +78,7 @@ function Preview() {
       </header>
       <nav className="mb-6 flex flex-wrap gap-2" aria-label="预览场景">
         {([['workflow', '会话记录'], ['names', '长工具名'], ['catalog', '工具列表'], ['edge', '复杂参数'], ['approval', '命令审批'], ['video', '视频菜单'], ['file-video', '视频文件']] as const).map(([key, label]) => <Button key={key} variant={scene === key ? 'secondary' : 'ghost'} size="sm" aria-pressed={scene === key} onClick={() => setScene(key)}>{label}</Button>)}
+        {scene === 'video' && <Button size="sm" variant="ghost" onClick={() => setVideoRevision(value => value + 1)}>补全视频结果</Button>}
       </nav>
       {scene === 'file-video' ? <VideoFileScene /> : scene === 'catalog' ? <section className="divide-y" aria-label="致用工具列表">{toolNames.map(name => <ToolCatalogItem key={name} name={name} description={'Release.Release_ALL.Release_ALL/' + name.slice(name.lastIndexOf('__') + 2)} />)}</section>
         : scene === 'approval' ? <ToolDetails approval call={makeCall('approval', 'Bash', { command: 'pnpm install\npnpm build', description: '安装依赖并构建项目。', run_in_background: true, timeout: 120000 }, undefined, 'pending')} cwd="/preview" />

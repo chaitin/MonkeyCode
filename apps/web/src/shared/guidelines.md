@@ -16,7 +16,7 @@
 - `errors.ts`：先解包 RPC、IPC 原因码再匹配本地化提示，覆盖配置冲突、大小限制、设备隔离及本机提交记录错误。
 - `file-preview.ts`：识别可尝试浏览器播放的视频容器；浏览器降级 HTML 的 CSP、项目预览入口判断及普通文件的双向滚动兜底；只解锁根页面和真实溢出的顶层裁切容器，保留原始尺寸、内部裁切与现有滚动，检查后加载及动态新增内容，不修改源文件。
 - `workspace-video.ts`：本机限时地址或远程鉴权媒体代理；保留精确文件引用，错误映射与两项下载并发。原生保存只传来源与取消标识，浏览器交下载管理器，不创建整文件 Blob。
-- `ui/WorkspaceVideoPlayer.tsx`：对话和文件共用懒加载、单视频播放、离屏/后台暂停与释放、画中画/全屏保护、缓冲超时、有限续签、进度/速度/音量恢复、文件变化确认、解码和掉帧提示以及下载取消。
+- `ui/WorkspaceVideoPlayer.tsx`：对话和文件共用懒加载、用户播放器之间单视频播放（自动静音壁纸/示例及悬停预览不抢占）、离屏/后台暂停与释放、画中画/全屏保护、缓冲超时、有限续签、进度/速度/音量恢复、文件变化确认、解码和掉帧提示以及下载取消。
 - `links.ts`：产品官网、GitHub 仓库与咨询购买地址；websiteUrl 与 consultUrl 共用 UTM 规则：source 为 monkeyai-desktop，medium 为 app，content 由入口传入。桌面 Help 菜单另存官网地址。
 - `model-brand.ts`：按模型信息匹配品牌标识和图标。
 - `model-brand-icons.ts`：由脚本生成的品牌 SVG 数据，不手工改写。
@@ -25,7 +25,7 @@
 - `ui/composer.css` 与 `ui/composer-layout.css`：会话与画布共用的输入框外观、金属发送按钮、附件布局与窄栏适配；调用方提供内容区圆角与换算到 fixed 包含块的展开边界，遮罩压暗背景，不依赖业务 feature。
 - `styles/design-task.css`：首页和设计会话共用的任务入口、分类和示例卡片样式；文字使用主题字重。
 - `ui/VideoPlaybackControls.tsx` 与 `ui/video-playback.css`：画布、对话与文件预览共用的播放、节流进度拖动、静音、全屏和控件自动隐藏；松手、键盘与失焦提交最终位置，播放拒绝通知外层。
-- `ui/GeneratedVideoControls.tsx` 与 `ui/message-video.css`：对话与文件视频共用的播放菜单和展示样式，保留下载、音量、倍速与画中画；来源读取和下载由调用方负责。
+- `ui/GeneratedVideoControls.tsx` 与 `ui/message-video.css`：对话与文件视频共用的播放菜单和展示样式，外框按同一视频比例同时约束 520px 宽和 420px 高，避免竖屏/方形画面缩小后留下宽外框；元数据加载后用真实比例同步纠正。保留下载、音量、倍速与画中画；来源读取和下载由调用方负责。
 - `ui/prompt-keys.ts`：画布里图片、视频生成输入框和图片处理提示框共用的回车规则：Enter 提交所在表单，Shift+Enter 换行，Windows（含浏览器）上 Ctrl+Enter 也换行，和对话输入框一致；输入法候选中的回车不算。
 - `ui/activity.css`：运行指示样式——进行中节点 running-node、活动行的四点阵 activity-glyph（2×2 方块顺时针依次亮起）与文字扫光 activity-shine（色调可用变量换）；关闭动效时都退回静态。由 app/providers 全局引入。
 - `session-ui-state.ts`：按会话保存本机布局，含设计对话栏四边停靠、宽度和高度；媒体模型等执行配置由 runtime 的会话投影提供，不再从布局缓存回显。

@@ -1,5 +1,5 @@
 .message-video {
-  width: min(100%, 520px);
+  width: min(100%, 520px, calc(420px * var(--message-video-aspect, 1.7777777778)));
   min-width: 0;
   margin-block: 10px;
   overflow: hidden;
