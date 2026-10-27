@@ -425,13 +425,13 @@ function Thumb({
   );
   const lifted = dragging && !reduce;
   return (
-    <motion.div className="pointer-events-none absolute inset-0" style={{ x, y }}>
+    // A point anchor positions the thumb without translating a full rail-sized box into scroll overflow.
+    <motion.div className="pointer-events-none absolute size-0" style={{ left: x, top: y ?? "50%" }}>
       <div
         {...props}
         ref={thumbRef}
         className={cn(
-          "absolute left-0 size-[18px] -translate-x-1/2 -translate-y-1/2 rounded-full outline-none",
-          y ? "top-0" : "top-1/2",
+          "absolute top-0 left-0 size-[18px] -translate-x-1/2 -translate-y-1/2 rounded-full outline-none",
           "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground",
           className,
         )}

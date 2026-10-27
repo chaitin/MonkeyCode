@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实设置、媒体工程、窄调整栏、生产 CSS 与本机 Chromium。
- * [OUTPUT]: 检查其余选色入口没有被父级按钮或输入规则挤窄、裁切或丢掉透明度。
+ * [OUTPUT]: 检查其余选色入口没有被挤窄、裁切、丢掉透明度或产生内部横向滚动。
  * [POS]: node apps/web/test/color-field-hosts.browser.mjs；不连接真实账号。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -35,13 +35,15 @@ try {
       const box = panel.getBoundingClientRect()
       const view = { width: innerWidth, height: innerHeight }
       return {
-        width: box.width, area: area?.width ?? 0, hex: hex?.width ?? 0, alpha: alpha ? alpha.width : null,
+        width: box.width, clientWidth: panel.clientWidth, scrollWidth: panel.scrollWidth,
+        area: area?.width ?? 0, hex: hex?.width ?? 0, alpha: alpha ? alpha.width : null,
         presets: presets.length,
         clipped: presets.some(item => item.left < box.left - 1 || item.right > box.right + 1 || item.bottom > box.bottom + 1),
         offscreen: box.left < -1 || box.top < -1 || box.right > view.width + 1 || box.bottom > view.height + 1,
       }
     })
     assert.ok(layout.width >= 280 && layout.area >= layout.width - 28 && layout.hex >= 80 && layout.presets === 8 && !layout.clipped && !layout.offscreen, `${name}被挤坏：${JSON.stringify(layout)}`)
+    assert.ok(layout.scrollWidth <= layout.clientWidth, `${name}不应出现内部横向滚动：${JSON.stringify(layout)}`)
     return layout
   }
   const open = async label => {
