@@ -1,5 +1,10 @@
+// [INPUT]: 依赖任务选择、设计资源、CanvasStore 和共享 atomicWrite。
+// [OUTPUT]: 创建任务说明与上下文，保存风格和设计系统选择。
+// [POS]: 设计任务文件入口；已有上下文须先成功读取，更新使用原子替换。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 import { randomUUID } from 'node:crypto'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
+import { atomicWrite } from '../atomic-file.ts'
 import { join } from 'node:path'
 import { DESIGN_AGENT_TOOL_ALLOWLIST, DESIGN_CANVAS_TOOLS, DESIGN_TYPES, type DesignResourceRef, type DesignSourceKind, type DesignTaskSelection, type DesignTaskState } from '@monkeyai/protocol'
 import { RequestError } from '@agentclientprotocol/sdk'
@@ -21,13 +26,13 @@ export async function persistDesignStyleDecision(cwd: string, design: DesignTask
     context.styleDecision = decision
     context.styleRef = styleRef
     context.styleResources = resource
-    writeFileSync(contextPath, JSON.stringify(context, null, 2) + '\n', { mode: 0o600 })
+    atomicWrite(contextPath, JSON.stringify(context, null, 2) + '\n')
   }
   const taskPath = join(dir, 'DESIGN_TASK.md')
   const reference = styleRef && resource
     ? visualStyleInstruction(design.localDesignPath, styleRef, resource)
     : '- Visual style reference: none.'
-  writeFileSync(taskPath, readFileSync(taskPath, 'utf8').replace(/^- Visual style reference:.*$/m, reference), { mode: 0o600 })
+  atomicWrite(taskPath, readFileSync(taskPath, 'utf8').replace(/^- Visual style reference:.*$/m, reference))
 }
 
 export async function persistDesignSystemSelection(cwd: string, design: DesignTaskState, designSystemRef: DesignResourceRef | null, resources: DesignResourceClient, source: DesignSourceKind = 'respub') {
@@ -38,13 +43,13 @@ export async function persistDesignSystemSelection(cwd: string, design: DesignTa
   if (isRecord(context)) {
     context.designSystemRef = designSystemRef
     context.designSystemResources = resource
-    writeFileSync(contextPath, JSON.stringify(context, null, 2) + '\n', { mode: 0o600 })
+    atomicWrite(contextPath, JSON.stringify(context, null, 2) + '\n')
   }
   const taskPath = join(dir, 'DESIGN_TASK.md')
   const reference = designSystemRef && resource
     ? designSystemInstruction(design.localDesignPath, designSystemRef, resource)
     : '- Design System reference: none.'
-  writeFileSync(taskPath, readFileSync(taskPath, 'utf8').replace(/^- Design System reference:.*$/m, reference), { mode: 0o600 })
+  atomicWrite(taskPath, readFileSync(taskPath, 'utf8').replace(/^- Design System reference:.*$/m, reference))
 }
 
 function visualStyleInstruction(localDesignPath: string, ref: DesignResourceRef, resource: PreparedDesignResource): string {
@@ -157,7 +162,7 @@ export async function initializeDesignTask(cwd: string, sessionId: string, selec
     state.styleRef = null
     state.designSystemRef = null
   }
-  writeFileSync(join(target, 'design-context.json'), JSON.stringify({
+  atomicWrite(join(target, 'design-context.json'), JSON.stringify({
     schemaVersion: 1,
     designSessionId: state.designSessionId,
     canvasId: state.canvasId,
@@ -173,8 +178,8 @@ export async function initializeDesignTask(cwd: string, sessionId: string, selec
     mediaModelId: state.mediaModelId,
     agentToolAllowlist: DESIGN_AGENT_TOOL_ALLOWLIST,
     canvasToolAllowlist: DESIGN_CANVAS_TOOLS,
-  }, null, 2) + '\n', { mode: 0o600 })
-  writeFileSync(join(target, 'DESIGN_TASK.md'), `# MonkeyAI Design Task
+  }, null, 2) + '\n')
+  atomicWrite(join(target, 'DESIGN_TASK.md'), `# MonkeyAI Design Task
 
 - ${state.designType ? `The user explicitly selected design capability \`${state.designType}\` for the first turn${state.initialArtifactType ? ` and initial artifact \`${state.initialArtifactType}\`` : ''}.` : 'The user selected the general design workspace without choosing a specific design type. Infer the requested artifact from the prompt and keep all work on the editable canvas.'} ${state.initialArtifactType === 'image' ? 'The initial artifact is `image`, so this is direct image generation, not a design workflow. Load the `image-generation` skill and deliver one editable image node by calling `media_generate_image`, then passing the returned `source_path` to `canvas_create_image`. Do not load `canvas-workflow`, and do not run poster layering, logo exploration, jury review, vectorization, or HTML wrapping. If the user message is already a complete image prompt, pass it through unchanged.' : ''} ${state.initialArtifactType === 'video' ? 'The initial artifact is `video`, so call `media_generate_video` with the mode matching the user request and supplied reference images, then pass its `source_path`, `duration_ms`, dimensions, and `generation_parameters` to `canvas_create_video`. Do not fall back to an HTML animation or claim completion before the asynchronous video task succeeds and the video node is on the canvas.' : ''} On later turns, switch only when the user explicitly asks for a poster, logo, or another artifact. If it is \`logo\`, use the logo workflow: follow a user-specified style or requested reference image directly; otherwise use design_catalog_logo_batch to draw four unused templates at random from the Logo secondary category (20 free entries), passing every previously shown template ID as exclude_ids on reroll; do not use semantic search. If the category API fails, yields fewer than four full prompts, or has fewer than four unused entries, fall back automatically to six distinct brand-led directions; wait for selection or reroll. Never deliver a single generic image as a final vector logo. Treat first-turn text describing icons, illustration, or signage as logo concept input rather than changing the selected route. A provided reference image adds analysis within the logo workflow; without it, skip that step. If logo-critical brand details are missing, ask instead of generating an unrelated image.
 - For an initial \`logo\` task, before any media generation or vectorization, load the \`canvas-workflow\` skill with Skill, select its \`logo\` route with Workflow, and advance that route. Do not bypass it merely because the user pasted a complete image prompt or chose a homepage template. Within the logo route, if the user's complete prompt already specifies the desired target Logo and has no old brand to replace, and the entire current user message consists only of that prompt, call media_generate_user_prompt so the media service supplies the exact user message; do not write prompt yourself, paraphrase, translate, simplify, or add geometric/negative instructions. If the message includes instructions around a quoted prompt, do not send the entire message as the image prompt; clarify the prompt boundary or use the old-brand style-reference route when applicable. Only when the text describes an old-brand style reference should you preserve it as a quoted reference and add separate target-brand instructions; never invent a new subtitle or reuse old-industry metaphors as anatomy. First inspect the generated bitmap; only vectorize when its visual design is suitable.
@@ -199,6 +204,6 @@ ${state.designSystemRef && designSystemResources ? designSystemInstruction(state
 - Move, resize, update, reorder, or delete nodes only through Canvas tools. Never delete a canvas container unless the user explicitly asks for deletion; replacement and editing are not deletion requests: ${DESIGN_CANVAS_TOOLS.map(name => `\`${name}\``).join(', ')}.
 - The Host owns previews, reviews, history, snapshots, checkpoints, and releases.
 - After the task enters \`APPLICATION\`, stop editing design files and modify only the generated application workspace.
-${template && state.designType ? templateInstructions(template, state.designType) : ''}`, { mode: 0o600 })
+${template && state.designType ? templateInstructions(template, state.designType) : ''}`)
   return state
 }

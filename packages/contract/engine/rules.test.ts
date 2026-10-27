@@ -1,7 +1,16 @@
+/**
+ * [INPUT]: 依赖真实 runtime、OMA 引擎、本地模型与规则目录替身。
+ * [OUTPUT]: 验证规则开关与恢复，以及损坏索引后重启仍能重建正文并发送新会话。
+ * [POS]: 规则从账号目录到模型请求的契约回归；文件故障只注入临时 profile。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { jsonFile } from '../src/control-plane.ts'
+import { readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { ACCESS_TOKEN, REFRESH_TOKEN, jsonFile } from '../src/control-plane.ts'
+import { ENGINE_BIN, launchRuntime } from '../src/launch.ts'
 import { liveRuntime, newSession, prompt, requireEngine, resourceItems } from './harness.ts'
 
 for (const protocol of ['openai_chat_completions', 'openai_responses'] as const)
@@ -67,4 +76,54 @@ for (const expert of ['ordinary', 'local expert', 'server expert']) test(`${prot
   }
   await checkPrompt()
   assert.deepEqual(live.model.errors, [])
+})
+
+for (const damaged of [{ name: 'empty', content: '' }, { name: 'truncated', content: '[' }])
+test(`a corrupt rule index (${damaged.name}) is rebuilt after restart and new conversations receive all required rules`, { timeout: 120_000 }, async (t) => {
+  if (!requireEngine(t)) return
+  const rules = [
+    { id: '11111111-1111-4111-8111-111111111111', name: '沉淀技能 i-have-a-routine 触发器', content: 'REQUIRED_ROUTINE_RULE' },
+    { id: '22222222-2222-4222-8222-222222222222', name: '冷知识', content: 'REQUIRED_KNOWLEDGE_RULE' },
+  ].map(rule => ({ ...rule, ownership_type: 'system', required: true, revision: 1, sha256: createHash('sha256').update(rule.content).digest('hex') }))
+  const live = await liveRuntime(t, { turn: () => 'Done.', resources: { rules } })
+  await live.rt.stop()
+  const directory = join(live.rt.profileDir, 'runtime', 'ohmyagent', 'rules')
+  const indexPath = join(directory, '.monkeyai-managed.json')
+  writeFileSync(indexPath, damaged.content)
+  rmSync(join(directory, 'team', rules[0]!.id + '.md'))
+  writeFileSync(join(directory, 'team', rules[1]!.id + '.md'), 'OUTDATED_KNOWLEDGE_RULE')
+  const manualPath = join(directory, 'team', 'manual.md')
+  writeFileSync(manualPath, 'KEEP_MANUAL_RULE')
+
+  const restarted = await launchRuntime({
+    root: live.rt.root,
+    engineBin: ENGINE_BIN,
+    serverUrl: live.cp.url,
+    credentials: { server: live.cp.url, tokens: { accessToken: ACCESS_TOKEN, refreshToken: REFRESH_TOKEN, expiresAt: new Date(Date.now() + 3600_000).toISOString() } },
+  })
+  try {
+    const page = await restarted.connect({ timeoutMs: 60_000 })
+    await page.request('initialize', { protocolVersion: 1, clientCapabilities: {} })
+    await page.request('_monkeyai/config/sync', {})
+    const { sessionId } = await newSession(page, restarted)
+    assert.equal((await prompt(page, sessionId, 'Say done.')).stopReason, 'end_turn')
+    const requests = live.model.requests
+    assert.ok(requests.length > 0, 'the new conversation reached the model after restart')
+    for (const request of requests) {
+      const instructions = JSON.stringify(request.messages.filter(message => message.role === 'system' || message.role === 'developer'))
+      for (const rule of rules) assert.ok(instructions.includes(rule.content), 'every required rule remains enforced')
+      assert.ok(!instructions.includes('OUTDATED_KNOWLEDGE_RULE'), 'stale rule text was replaced')
+    }
+    const items = await resourceItems(page, sessionId)
+    for (const rule of rules) {
+      const item = items.find(item => item.id === 'rule/server/' + rule.id)
+      assert.ok(item?.enabled && item.available, 'the engine loaded the required rule')
+      assert.equal(readFileSync(join(directory, 'team', rule.id + '.md'), 'utf8'), rule.content)
+    }
+    assert.deepEqual(JSON.parse(readFileSync(indexPath, 'utf8')), rules.map(rule => 'team/' + rule.id + '.md'))
+    assert.equal(readFileSync(manualPath, 'utf8'), 'KEEP_MANUAL_RULE')
+    assert.deepEqual(live.model.errors, [])
+  } finally {
+    await restarted.dispose()
+  }
 })

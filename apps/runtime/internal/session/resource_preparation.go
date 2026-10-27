@@ -194,7 +194,9 @@ func (r *Resources) prepare(ctx context.Context, expertID string, changes []stor
 		r.RefreshCatalogs()
 	}
 	preparationID := "create-" + uuid.NewString()
-	r.library().Retain(preparationID, r.library().Configuration(1, r.deps.apiKey(), expert, &preferences, nil, 0), expert)
+	if err := r.library().Retain(preparationID, r.library().Configuration(1, r.deps.apiKey(), expert, &preferences, nil, 0), expert); err != nil {
+		return nil, err
+	}
 	return &Prepared{Expert: expert, Preferences: preferences, PreparationID: preparationID}, nil
 }
 
@@ -413,11 +415,13 @@ func (r *Resources) resolvePrepared(ctx context.Context, prepared *Prepared, lim
 	if problem := r.nameProblem(config, prepared.Expert); problem != "" {
 		return nil, errors.New(problem)
 	}
-	r.library().Retain(prepared.PreparationID, config, prepared.Expert)
+	if err := r.library().Retain(prepared.PreparationID, config, prepared.Expert); err != nil {
+		return nil, err
+	}
 	return &Prepared{Expert: prepared.Expert, Preferences: bound, PreparationID: prepared.PreparationID, Resolved: resolved, Config: config, Resolution: resolution}, nil
 }
 
-// adopt：新建成功，登记会话的资源字段并接收引擎返回的首个快照（锁内）。
+// adopt：创建入口已持久保存资源引用；登记会话资源字段并接收首个快照（锁内）。
 // adopt 让新建的会话接手准备好的资源；config 是装了能力之后真正下发给引擎的配置。
 func (r *Resources) adopt(s *LiveSession, prepared *Prepared, config *engine.ResourceConfig, snapshot *engine.ResourceSnapshot) {
 	blocking := false
@@ -438,7 +442,6 @@ func (r *Resources) adopt(s *LiveSession, prepared *Prepared, config *engine.Res
 	r.sent(s, config)
 	r.instanceSeq++
 	s.resourceInstance = r.instanceSeq
-	r.library().Retain(s.stored.ID, config, prepared.Expert)
 	if snapshot != nil {
 		r.accept(s, snapshot)
 	}

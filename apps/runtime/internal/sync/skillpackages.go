@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖控制面下载、store ZIP 读取和本机文件系统。
- * [OUTPUT]: 提供技能包准备、状态通知和缓存回收接口。
+ * [OUTPUT]: 提供技能包准备、状态通知和缓存回收；坏 JSON、null 与部分解码失败按空缓存重新准备。
  * [POS]: sync 的按需下载队列，按授权上下文和摘要隔离缓存。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -161,7 +161,9 @@ func readCache(path string) map[string]*cacheEntry {
 	if err != nil {
 		return out
 	}
-	_ = json.Unmarshal(data, &out)
+	if json.Unmarshal(data, &out) != nil || out == nil {
+		return map[string]*cacheEntry{}
+	}
 	for key, entry := range out {
 		if entry == nil {
 			delete(out, key)

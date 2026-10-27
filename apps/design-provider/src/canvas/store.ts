@@ -1,5 +1,10 @@
+// [INPUT]: 依赖画布协议、版本校验和共享 atomicWrite。
+// [OUTPUT]: 提供 CanvasStore，保存画布、产物及可恢复批次。
+// [POS]: 画布文件存储边界；保存前校验节点和版本，失败保留既有内容。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+import { atomicWrite } from '../atomic-file.ts'
 import { createHash, randomUUID } from 'node:crypto'
-import { closeSync, constants, copyFileSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { closeSync, constants, copyFileSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync } from 'node:fs'
 import { dirname, extname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path'
 import { MAX_HTML_ARTIFACT_BYTES } from '@monkeyai/protocol/html-artifact'
 import { parseProduction } from '@monkeyai/protocol'
@@ -849,23 +854,6 @@ function syncDirectory(path: string): void {
     try { fsyncSync(fd) } finally { closeSync(fd) }
   } catch {
     // Windows and some filesystems do not support fsync on directories.
-  }
-}
-
-function atomicWrite(path: string, content: string | Buffer): void {
-  const tmp = `${path}.${randomUUID()}.tmp`
-  const fd = openSync(tmp, 'wx', 0o600)
-  try {
-    writeFileSync(fd, content)
-    fsyncSync(fd)
-  } finally {
-    closeSync(fd)
-  }
-  try {
-    renameSync(tmp, path)
-    syncDirectory(dirname(path))
-  } finally {
-    rmSync(tmp, { force: true })
   }
 }
 

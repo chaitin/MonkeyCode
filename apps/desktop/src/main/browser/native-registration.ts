@@ -1,10 +1,10 @@
 /**
  * [INPUT]: 依赖扩展清单、本机宿主路径、用户目录和 Windows 注册表命令。
- * [OUTPUT]: 提供扩展标识计算、宿主登记查询、写入和撤销接口。
+ * [OUTPUT]: 提供扩展标识计算、宿主登记查询和撤销；登记标记通过原子替换保存。
  * [POS]: setup 的系统登记边界；撤销前核对本安装实例保存的清单摘要。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { copyFileSync, chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -61,7 +61,11 @@ export function registerBrowserHost(options: NativeRegistrationOptions, run = ex
   if (options.platform === 'win32') for (const key of registryKeys(options)) run('reg.exe', ['ADD', key, '/ve', '/t', 'REG_SZ', '/d', paths[0], '/f'], { stdio: 'pipe', windowsHide: true })
   const marker = markerPath(options)
   mkdirSync(dirname(marker), { recursive: true, mode: 0o700 })
-  writeFileSync(marker, JSON.stringify({ name: hostName(options), paths, extensionId, digest: digest(manifest) }) + '\n', { mode: 0o600 })
+  const temporary = `${marker}.${randomUUID()}.tmp`
+  try {
+    writeFileSync(temporary, JSON.stringify({ name: hostName(options), paths, extensionId, digest: digest(manifest) }) + '\n', { mode: 0o600, flag: 'wx' })
+    renameSync(temporary, marker)
+  } finally { rmSync(temporary, { force: true }) }
 }
 export function hasBrowserHostRegistration(options: NativeRegistrationOptions): boolean { return existsSync(markerPath(options)) }
 

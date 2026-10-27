@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖本机文件系统、JSON 编码和 UTF-8 兼容转换。
+ * [INPUT]: 依赖 atomicfile 的原子替换、JSON 编码和 UTF-8 兼容转换。
  * [OUTPUT]: 提供原子文件替换、JSON 读写和可确认落盘写入。
  * [POS]: store 的共享文件工具；上报复用持久化写入保证。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -14,12 +14,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
-	"runtime"
 	"time"
 
-	"github.com/google/uuid"
-
+	"github.com/chaitin/MonkeyAI/runtime/internal/atomicfile"
 	"github.com/chaitin/MonkeyAI/runtime/internal/wtf8"
 )
 
@@ -72,49 +69,10 @@ func readJSON(path string, out any) (bool, error) {
 }
 
 // writeText 原子替换：先写临时文件再改名。
-func writeText(path string, data []byte) error { return writeFile(path, data, false) }
+func writeText(path string, data []byte) error { return atomicfile.Write(path, data) }
 
 // WriteDurable 原子替换前同步文件，替换后同步父目录。
-func WriteDurable(path string, data []byte) error { return writeFile(path, data, true) }
-
-func writeFile(path string, data []byte, durable bool) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	temporary := fmt.Sprintf("%s.%s.tmp", path, uuid.NewString())
-	defer os.Remove(temporary)
-	if durable {
-		file, err := os.OpenFile(temporary, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-		if err != nil {
-			return err
-		}
-		_, err = file.Write(data)
-		if err == nil {
-			err = file.Sync()
-		}
-		closeErr := file.Close()
-		if err != nil {
-			return err
-		}
-		if closeErr != nil {
-			return closeErr
-		}
-	} else if err := os.WriteFile(temporary, data, 0600); err != nil {
-		return err
-	}
-	if err := os.Rename(temporary, path); err != nil {
-		return err
-	}
-	if !durable || runtime.GOOS == "windows" {
-		return nil
-	}
-	directory, err := os.Open(filepath.Dir(path))
-	if err != nil {
-		return err
-	}
-	defer directory.Close()
-	return directory.Sync()
-}
+func WriteDurable(path string, data []byte) error { return atomicfile.WriteDurable(path, data) }
 
 // writeJSON 与 writeJson 一致：两空格缩进加末尾换行。
 func writeJSON(path string, value any) error {

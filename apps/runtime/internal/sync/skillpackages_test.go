@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 SkillPackages、ZIP 夹具和 HTTP 替身。
- * [OUTPUT]: 验证下载合并、授权隔离、包校验和缓存迁移。
+ * [OUTPUT]: 验证下载合并、授权隔离、包校验和缓存迁移；坏缓存不保留部分解码结果或 nil map。
  * [POS]: sync 技能包生命周期测试，并提供资源目录测试夹具。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -31,6 +31,22 @@ import (
 )
 
 const reviewManifest = "---\nname: review\ndescription: Review code\n---\nReview carefully.\n"
+
+func TestPackageCacheRejectsNullAndPartiallyDecodedEntries(t *testing.T) {
+	for _, data := range []string{"", "null", `{"good":{"version":"old"},"bad":7}`} {
+		t.Run(data, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "index.json")
+			if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			cache := readCache(path)
+			if cache == nil || len(cache) != 0 {
+				t.Fatalf("invalid cache was not replaced with a usable empty map: %#v", cache)
+			}
+			cache["new"] = &cacheEntry{Version: "new"}
+		})
+	}
+}
 
 func packageZip(t *testing.T, files map[string]string) []byte {
 	t.Helper()

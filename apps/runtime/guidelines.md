@@ -12,6 +12,7 @@
 - [cmd/monkeyai-runtime/guidelines.md](cmd/monkeyai-runtime/guidelines.md)
 - [cmd/relay-fixture/guidelines.md](cmd/relay-fixture/guidelines.md)
 - [internal/app/guidelines.md](internal/app/guidelines.md)
+- [internal/atomicfile/guidelines.md](internal/atomicfile/guidelines.md)
 - [internal/capability/guidelines.md](internal/capability/guidelines.md)
 - [internal/access/guidelines.md](internal/access/guidelines.md)
 - [internal/controlplane/guidelines.md](internal/controlplane/guidelines.md)

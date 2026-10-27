@@ -4,6 +4,10 @@
 
 成员清单：
 
+- `atomic-file.ts`：任务、画布和媒体共用的原子文件替换；可重建资源使用无 fsync 的 atomicReplace，画布和媒体保留 atomicWrite 持久写入；失败清理临时文件。
+- `atomic-file.test.ts`：替换失败保留原内容、清理临时文件及重试保存回归。
+- `task/task.ts`：任务说明和设计选择上下文；已有上下文须成功读取，JSON 与说明通过共享原子写入保存。
+
 - `capability.ts`：设计进程组合根；凭据只在能力进程使用；设计能力及媒体依赖组装；Agent通用媒体生成不经过旧制作归属拦截，仅对显式输出目标核对类型、锁定与活动保护；画布 MCP 按请求中的会话身份选择独立工具定义，无会话枚举默认不暴露 PPT 参数；普通任务媒体 profile 仅开放图片生成、图片编辑、视频能力只读查询与视频生成，不加载画布、设计专家或设计任务规则。
 - `errors.ts`：将错误文案、结构化原因码与 cause 原因链提取为可传输文本；不序列化堆栈、请求对象或请求头。
 - `index.ts`：显式注入全局 WebSocket 的设计能力进程入口（docs/RUNTIME-ARCHITECTURE.md 第 6 节）。main 用 utilityProcess 拉起，经 parentPort 交来。runtime 广播 `_monkeyai/auth/changed`，或宿主交来的 runtime 端点换了（切账号会停掉旧进程再起新的，旧进程来不及广播），都转给能力的 `credentialsChanged()`，不再沿用旧身份的 respub token 与目录缓存。
@@ -22,7 +26,7 @@
 - `catalog/transport.ts`：config/token 走 ACP，本地 JSON/ZIP 走 runtime 桥接并注入本机 Bearer，hub 直连；不读全局服务器配置。config 与 token 只在进程内存缓存；token 端点不可达时只有仍在有效期内的缓存 token 可用，hub 返回 401/403 才作废缓存。`reset()` 在账号切换时清空缓存并用代次丢弃在途的旧身份结果，旧 token 不再兜底。token 的请求/签发/失败/命中各打一行诊断（只含 target、原因、耗时、expires_at），缓存命中那行只在 development 构建输出，绝不记录 token。
 - `catalog/resource-client.test.ts`：快照绑定、发布者校验、401/403、非 JSON、参数透传、桥接与下载地址信任、媒体 token 的回归。
 - `catalog/anonymous-resource.test.ts`：匿名公开目录降级的回归；token 签发失败与 hub 401 才转匿名，网络/5xx 不转；请求不带 Authorization；裸摘要归一、`asset_snapshot_id` 作为 ref.version、站点根相对地址补全、空 taxonomy、下载不带凭据、reset 后重新探测。
-- `catalog/design-resources.ts`：风格与设计系统的远程物化；目录名按 publisher/kind/id/digest 派生，写 `resource.json` 清单。设计系统按详情 `files` 逐文件核对摘要，上游包统一包在 `design-system-<id>/` 下时剥掉该层，清单路径带不带前缀都认；`DESIGN.md` 正文以详情 `content` 为准。
+- `catalog/design-resources.ts`：风格与设计系统的远程物化；目录名按 publisher/kind/id/digest 派生，正文和 `resource.json` 清单原子替换。设计系统按详情 `files` 逐文件核对摘要，上游包统一包在 `design-system-<id>/` 下时剥掉该层，清单路径带不带前缀都认；`DESIGN.md` 正文以详情 `content` 为准。
 - `canvas/export-uploads.ts`：工程自产 MP4/WebM/WAV 的分块落盘，单块 512 KiB、总量资源保护上限 16 GiB；凭证绑定会话/工作区/画布，校验顺序、完整大小及文件头，完成后一次性消费，不接受客户端路径；失败、取消或 15 分钟空闲回收临时文件。`ui.ts` 的 `canvas_export_upload` 管理传输，既有音视频导入入口接受 uploadId 或 dataUrl（二选一），外部上传仍保留原有限额。`canvas/export-uploads.test.ts` 覆盖顺序、身份隔离、伪造格式、失败清理与超时；`canvas/grid.test.ts` 验证超过 30 MiB 的三种媒体原字节导入并保留工程。
 
 - `canvas/`：画布节点、资源与合成结果存储；收纳组使用 group 节点与公共 groupId，校验成员必须指向现有分组且禁止嵌套；移动/删除分组包含全部成员（包括隐藏成员），修改成员归属同时保护来源与目标组的锁定/忙碌成员，原子批操作支持移入已有组及撤销，取消分组先清除成员归属；批操作上限 1024，支持百镜分组，单个分组再限制成员上限 1023，让「删除分组」的重建成员仍能在一次批操作内撤销，超限的入组与建点返回 canvas_group_full；整组复制重映射成员归属并为 HTML 复制独立 Artifact，组内创建、媒体替换与衍生节点保留归属，选择分组时同时提供成员内容与图片附件；`canvas/groups.test.ts` 覆盖层级校验、原子持久化、复制、移动、删除、容量上限和忙碌保护。HTML 创建/更新及直接写文件后提交共用协议中的 UTF-8 字节预算，为预览加工预留 16 KiB，超限不标记提交完成，工具定义与错误返回具体上限及外置图片/拆页建议；图片容器的 `markups` 保存画笔、矩形、椭圆、直线、箭头和短文字，坐标相对容器可见区域，不改原图像素；选中后发给模型的附件和 `marked_source` 是叠上标注的副本，原文件仍不含标注；原位填充或替换保留标记，旁置结果不复制标记，拆成图层时按中心点换算到对应图层。`canvas/store.test.ts`、`canvas/image-markups.test.ts` 覆盖校验、重开和填充保留。`canvas/store.test.ts`、`canvas/grid.test.ts` 覆盖字节边界、文件保留及真实 MCP 错误，并覆盖乐观保存比对真实文件、保留尚未 commit 的 Agent 写入；HTML 创建工具按设计类型深复制定义，非 PPT 会话隐藏 slide_index、style_source 及 PPT 创建说明，PPT 保持完整定义；非 PPT 创建时仍容错忽略误带的合法 slide_index，不写入页码，PPT 仍校验页码与唯一性；Agent 先创建但未提供 HTML 内容的产物统一持久保存 draft，覆盖 Logo 概念板生成素材到首次提交的间隔，成功 commit 才清除，失败及重开保留；用户预建空容器和直接带内容创建的普通 HTML 不冒充生成任务；校验视频水印的可选九宫格位置、调色参数、有界 3D LUT 与最多 50 段轻量字幕，替换视频时字幕随旧版本归档而不套用到新片；导入照片、目录参考图和时间轴静态图片保留原编码，仅需纠正 EXIF 方向或提取 GIF 静态帧时重编码；合成预览按合成节点独立保存并关联，最长边 1024、文件不超过 2 MiB，高清资源与导出优先使用写时复制共享磁盘数据，不支持时普通复制，文件仍可独立编辑。媒体工程新建时只摆一条同类轨道（视频工程「视频轨道 1」、音频工程「音频轨道 1」），音频、字幕轨道等真正用到时再由 `appendMediaProject` 与文字面板按需新建，按需新建的轨道沿用「视频轨道 N / 音频轨道 N」命名；`canvas/grid.test.ts` 覆盖默认轨道与按需新建。

@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 依赖账号资源目录、本机偏好和能力专家清单。
+ * [INPUT]: 依赖账号资源目录、本机偏好、能力专家清单和 rulefiles 的规则落盘。
  * [OUTPUT]: 提供技能、规则、专家及连接器的引擎资源配置与引擎服务名；服务端连接器未明确选择时默认关闭，专家必需依赖强制开启；连接器携带工具发现用的展示名称和用途。
- * [POS]: session 的资源编目与身份来源；会话和统计适配读取其快照，阻塞解析只记录连接器身份与选择范围。
+ * [POS]: session 的资源编目与身份来源；规则落盘委托 rulefiles，租约和回收委托 library_lifetime；阻塞解析只记录连接器身份与选择范围。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 package session
@@ -341,8 +341,7 @@ func ImportLocalSkill(profileDir, source string) ([]LocalSkill, error) {
 		return nil, err
 	}
 	record := map[string]any{"id": "skill/local/" + meta.Name, "name": meta.Name, "description": meta.Description, "invokable": meta.Invokable, "version": version, "origin": "local", "scope": "mine"}
-	data, _ := json.MarshalIndent(record, "", "  ")
-	if err := os.WriteFile(filepath.Join(target, "resource.json"), append(data, '\n'), 0o600); err != nil {
+	if err := store.WriteJSON(filepath.Join(target, "resource.json"), record); err != nil {
 		return nil, err
 	}
 	return LocalSkills(profileDir), nil
@@ -534,123 +533,6 @@ func LocalExperts(profileDir string) ([]ExpertDefinition, error) {
 	return experts, nil
 }
 
-var ruleUUID = regexp.MustCompile(`^[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$`)
-var managedRulePath = regexp.MustCompile(`^(?:(?:team|user)/(?:[a-f0-9]{64}|[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})\.md|user/local/my-rules\.md)$`)
-
-func ruleFilesDir(profileDir string) string {
-	return filepath.Join(store.ResourceRoot(profileDir), "rules")
-}
-
-func relativeRulePath(rule *ConversationRule) string {
-	if rule.Origin == "local" && rule.ReferenceID == "local/my-rules" {
-		return "user/local/my-rules.md"
-	}
-	id := hashHex([]byte(rule.ID))
-	if ruleUUID.MatchString(rule.ReferenceID) {
-		id = strings.ToLower(rule.ReferenceID)
-	}
-	if rule.Source == "team" {
-		return "team/" + id + ".md"
-	}
-	return "user/" + id + ".md"
-}
-
-// RuleFilePath 是规则在磁盘上的位置。
-func RuleFilePath(profileDir string, rule *ConversationRule) string {
-	return filepath.Join(ruleFilesDir(profileDir), filepath.FromSlash(relativeRulePath(rule)))
-}
-
-// syncRuleFiles 物化规则目录，与任何会话的启用选择无关。
-func syncRuleFiles(profileDir string, rules []ConversationRule, prune bool) error {
-	directory := ruleFilesDir(profileDir)
-	indexPath := filepath.Join(directory, ".monkeyai-managed.json")
-	var index []string
-	if data, err := os.ReadFile(indexPath); err == nil {
-		var raw []any
-		if json.Unmarshal(data, &raw) != nil {
-			return errors.New("Invalid managed rule index")
-		}
-		for _, item := range raw {
-			s, ok := item.(string)
-			if !ok {
-				return errors.New("Invalid managed rule index")
-			}
-			index = append(index, s)
-		}
-	}
-	var previous []string
-	for _, path := range index {
-		if managedRulePath.MatchString(path) {
-			previous = append(previous, path)
-		}
-	}
-	next := map[string]string{}
-	var order []string
-	for i := range rules {
-		path := relativeRulePath(&rules[i])
-		if _, dup := next[path]; dup {
-			return errors.New("Duplicate rule file: " + rules[i].ID)
-		}
-		next[path] = rules[i].Content
-		order = append(order, path)
-	}
-	for _, relative := range order {
-		path := filepath.Join(directory, filepath.FromSlash(relative))
-		if existing, err := os.ReadFile(path); err == nil && string(existing) == next[relative] {
-			continue
-		}
-		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-			return err
-		}
-		temporary := path + "." + uuid.NewString() + ".tmp"
-		if err := os.WriteFile(temporary, []byte(next[relative]), 0o600); err != nil {
-			os.Remove(temporary)
-			return err
-		}
-		if err := os.Rename(temporary, path); err != nil {
-			os.Remove(temporary)
-			return err
-		}
-	}
-	if prune {
-		for _, path := range previous {
-			if _, keep := next[path]; !keep {
-				_ = os.Remove(filepath.Join(directory, filepath.FromSlash(path)))
-			}
-		}
-	}
-	seen := map[string]bool{}
-	var paths []string
-	if !prune {
-		for _, path := range previous {
-			if !seen[path] {
-				seen[path] = true
-				paths = append(paths, path)
-			}
-		}
-	}
-	for _, path := range order {
-		if !seen[path] {
-			seen[path] = true
-			paths = append(paths, path)
-		}
-	}
-	sort.Strings(paths)
-	if paths == nil {
-		paths = []string{}
-	}
-	current, _ := json.Marshal(index)
-	wanted, _ := json.Marshal(paths)
-	if string(current) != string(wanted) {
-		data, _ := json.MarshalIndent(paths, "", "  ")
-		if err := os.MkdirAll(directory, 0o700); err != nil {
-			return err
-		}
-		return os.WriteFile(indexPath, append(data, '\n'), 0o600)
-	}
-	return nil
-}
-
 // ResourceSource 是账号资源目录（ResourceSync）里资源库要读的部分；没有账号时为 nil。
 type ResourceSource interface {
 	UserID() string
@@ -682,25 +564,27 @@ type lease struct {
 
 // Library 是本机资源库。
 type Library struct {
-	mu             sync.Mutex
-	Revision       int64
-	contentKey     string
-	Skills         []CompiledSkill
-	Rules          []ConversationRule
-	Experts        []CompiledExpert
-	known          map[string]bool
-	current        map[string]bool
-	expertVersions map[string]cachedExpert
-	expertIndex    string
-	leases         map[string]*lease
-	sessionSources map[string]map[string]bool
-	root           string
-	ledger         string
-	profileDir     string
-	local          *store.LocalConfig
-	source         ResourceSource
-	log            func(string)
-	lastLedger     string
+	mu                    sync.Mutex
+	Revision              int64
+	contentKey            string
+	Skills                []CompiledSkill
+	Rules                 []ConversationRule
+	Experts               []CompiledExpert
+	known                 map[string]bool
+	current               map[string]bool
+	expertVersions        map[string]cachedExpert
+	expertIndex           string
+	leases                map[string]*lease
+	sessionSources        map[string]map[string]bool
+	root                  string
+	ledger                string
+	profileDir            string
+	local                 *store.LocalConfig
+	source                ResourceSource
+	log                   func(string)
+	lastLedger            string
+	sessionSourcesDirty   bool
+	sessionSourcesInvalid bool
 	// capabilityExperts 给出在线能力带来的专家包；loadedExperts 按目录指纹缓存读过的包
 	capabilityExperts func() []CapabilityExpert
 	loadedExperts     map[string]cachedCapabilityExpert
@@ -751,21 +635,7 @@ func NewLibrary(profileDir string, local *store.LocalConfig, source ResourceSour
 	}
 	index, _ := json.Marshal(l.expertVersions)
 	l.expertIndex = string(index)
-	if data, err := os.ReadFile(filepath.Join(root, ".session-resource-versions.json")); err == nil {
-		var sources map[string][]string
-		if json.Unmarshal(data, &sources) == nil {
-			for id, paths := range sources {
-				set := map[string]bool{}
-				for _, path := range paths {
-					full := filepath.Join(root, filepath.FromSlash(path))
-					if l.owned(full) {
-						set[full] = true
-					}
-				}
-				l.sessionSources[id] = set
-			}
-		}
-	}
+	l.loadSessionSources()
 	if data, err := os.ReadFile(l.ledger); err == nil {
 		var paths []string
 		if json.Unmarshal(data, &paths) == nil {
@@ -826,7 +696,7 @@ func (l *Library) Refresh() {
 		ruleContents["local/my-rules"] = userRules
 	}
 	l.Rules = rules
-	if err := syncRuleFiles(l.profileDir, l.Rules, l.source == nil || l.source.RulesReady()); err != nil {
+	if err := syncRuleFiles(l.profileDir, l.Rules, l.source == nil || l.source.RulesReady(), l.log); err != nil {
 		l.log("rule files: " + err.Error())
 	}
 	skills := []CompiledSkill{}
@@ -944,10 +814,11 @@ func (l *Library) Refresh() {
 	}
 	index, _ := json.Marshal(l.expertVersions)
 	if string(index) != l.expertIndex {
-		data, _ := json.MarshalIndent(l.expertVersions, "", "  ")
-		_ = os.MkdirAll(filepath.Join(l.root, "experts"), 0o700)
-		_ = os.WriteFile(filepath.Join(l.root, "experts", ".compiled.json"), append(data, '\n'), 0o600)
-		l.expertIndex = string(index)
+		if err := store.WriteJSON(filepath.Join(l.root, "experts", ".compiled.json"), l.expertVersions); err != nil {
+			l.log("expert index: " + err.Error())
+		} else {
+			l.expertIndex = string(index)
+		}
 	}
 	l.collectLocked()
 }
@@ -2040,176 +1911,4 @@ func (l *Library) Configuration(revision int64, gatewayKey string, expert *Compi
 	}
 	builtin := engine.ToolFilter{Whitelist: prefs.BuiltinTools.Whitelist, Blacklist: prefs.BuiltinTools.Blacklist}
 	return &engine.ResourceConfig{Revision: revision, Rules: l.ruleReferencesLocked(prefs, expert), Skills: skills, Experts: experts, BuiltinTools: builtin, MCPConfig: engine.MCPConfig{Servers: servers}}
-}
-
-// Retain 给一份配置登记租约：准备期间与活动会话引用的版本目录不被回收。
-func (l *Library) Retain(sessionID string, config *engine.ResourceConfig, expert *CompiledExpert) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	paths := map[string]bool{}
-	for _, ref := range append(append([]engine.ResourceRef{}, config.Skills...), config.Experts...) {
-		if ref.Enabled && l.owned(ref.Path) {
-			paths[ref.Path] = true
-		}
-	}
-	l.leases[sessionID+"/"+fmt.Sprint(config.Revision)] = &lease{paths: paths, config: config}
-	sources := l.leases[sessionID+"/sources"]
-	if sources == nil {
-		sources = &lease{paths: map[string]bool{}}
-		l.leases[sessionID+"/sources"] = sources
-	}
-	for path := range paths {
-		sources.paths[path] = true
-	}
-	if !strings.HasPrefix(sessionID, "create-") {
-		previous := l.sessionSources[sessionID]
-		if previous == nil {
-			previous = map[string]bool{}
-		}
-		size := len(previous)
-		for path := range sources.paths {
-			previous[path] = true
-		}
-		if len(previous) != size {
-			l.sessionSources[sessionID] = previous
-			l.saveSessionSourcesLocked()
-		}
-	}
-	if expert != nil {
-		l.leases[sessionID+"/expert"] = &lease{paths: map[string]bool{expert.Path: true}}
-	}
-}
-
-// Settled：引擎确认了某个 revision 之后，释放更早的准备期租约。
-func (l *Library) Settled(sessionID string, snapshot *engine.ResourceSnapshot) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	for key, entry := range l.leases {
-		if !strings.HasPrefix(key, sessionID+"/") || entry.config == nil || entry.config.Revision > snapshot.Revision {
-			continue
-		}
-		pending := false
-		for _, item := range snapshot.Items {
-			if (item.Kind == "skill" || item.Kind == "expert") && item.Status == "preparing" {
-				pending = true
-			}
-		}
-		if !pending {
-			delete(l.leases, key)
-		}
-	}
-	l.collectLocked()
-}
-
-// Release 放掉一个会话（或准备期 id）的全部租约。
-func (l *Library) Release(sessionID string) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	for key := range l.leases {
-		if strings.HasPrefix(key, sessionID+"/") {
-			delete(l.leases, key)
-		}
-	}
-	l.collectLocked()
-}
-
-// Discard 放掉某个 revision 的租约。
-func (l *Library) Discard(sessionID string, revision int64) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	delete(l.leases, sessionID+"/"+fmt.Sprint(revision))
-	l.collectLocked()
-}
-
-// ForgetSession：会话删除。
-func (l *Library) ForgetSession(sessionID string) {
-	l.mu.Lock()
-	if _, ok := l.sessionSources[sessionID]; ok {
-		delete(l.sessionSources, sessionID)
-		l.saveSessionSourcesLocked()
-	}
-	l.mu.Unlock()
-	l.Release(sessionID)
-}
-
-func (l *Library) saveSessionSourcesLocked() {
-	out := map[string][]string{}
-	for id, paths := range l.sessionSources {
-		var list []string
-		for path := range paths {
-			rel, _ := filepath.Rel(l.root, path)
-			list = append(list, filepath.ToSlash(rel))
-		}
-		sort.Strings(list)
-		out[id] = list
-	}
-	data, _ := json.MarshalIndent(out, "", "  ")
-	_ = os.MkdirAll(l.root, 0o700)
-	_ = os.WriteFile(filepath.Join(l.root, ".session-resource-versions.json"), append(data, '\n'), 0o600)
-}
-
-var localPackage = regexp.MustCompile(`^(?:skills|experts)/(?:team|user|shared)/local/[^/]+/[a-f0-9]{64}$`)
-
-func (l *Library) collectLocked() {
-	keep := map[string]bool{}
-	for path := range l.current {
-		keep[path] = true
-	}
-	for _, entry := range l.leases {
-		for path := range entry.paths {
-			keep[path] = true
-		}
-	}
-	for _, paths := range l.sessionSources {
-		for path := range paths {
-			keep[path] = true
-		}
-	}
-	// 两个目录都拉到了才回收；清单缺失的专家由 PackagePaths 继续保护它上一轮的包
-	if l.source == nil || l.source.CanPrunePackages() {
-		var retired []string
-		for path := range l.known {
-			if keep[path] {
-				continue
-			}
-			rel, _ := filepath.Rel(l.root, path)
-			if l.source == nil && !localPackage.MatchString(filepath.ToSlash(rel)) {
-				continue
-			}
-			retired = append(retired, path)
-		}
-		sort.Strings(retired)
-		if l.source != nil {
-			var owned []string
-			for _, path := range retired {
-				if l.owned(path) {
-					owned = append(owned, path)
-				}
-			}
-			l.source.ForgetPackages(owned)
-		}
-		for _, path := range retired {
-			if l.owned(path) {
-				_ = os.RemoveAll(path)
-			}
-			delete(l.known, path)
-		}
-	}
-	var entries []string
-	for path := range l.known {
-		rel, _ := filepath.Rel(l.root, path)
-		entries = append(entries, filepath.ToSlash(rel))
-	}
-	sort.Strings(entries)
-	if entries == nil {
-		entries = []string{}
-	}
-	serialized, _ := json.Marshal(entries)
-	if string(serialized) == l.lastLedger {
-		return
-	}
-	data, _ := json.MarshalIndent(entries, "", "  ")
-	_ = os.MkdirAll(l.root, 0o700)
-	_ = os.WriteFile(l.ledger, append(data, '\n'), 0o600)
-	l.lastLedger = string(serialized)
 }

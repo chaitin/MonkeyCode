@@ -4,7 +4,7 @@
 
 成员清单：
 
-- `artifacts.ts`：媒体产物落在设计会话工作区的 .monkeyai/media：图片和视频在 generated/，生成记录在 records/。参考素材只读工作区内普通文件；音视频读取须显式声明 referenceMedia 并按文件头识别类型，不放宽默认图片读取和路径/符号链接边界；安全目录与原子写入也供画布生成任务持久化复用。
+- `artifacts.ts`：媒体产物落在设计会话工作区的 .monkeyai/media：图片和视频在 generated/，生成记录在 records/。参考素材只读工作区内普通文件；音视频读取须显式声明 referenceMedia 并按文件头识别类型，不放宽默认图片读取和路径/符号链接边界；安全目录也供画布生成任务复用；原子写入委托 src/atomic-file.ts，并保留原导出接口。
 - `backend.test.ts`：媒体 HTTP 契约验证；生图归属、下载边界、轮询异常保留任务/模型/网关错误原因、缺少产物与恢复不重提测试。
 - `backend.ts`：图片网关适配器；会话归属只附在任务创建请求；生图提交、接单持久化回调、按原 ID 恢复轮询和结果读取。非成功状态保留 task_id、model_id、error_code 与 error_message；unknown 明确结果不明并提示先核对原任务和扣费，不自动重提；成功但无输出单独报告 media_output_missing，不误报 generation_succeeded。
 - `chroma-key.ts`：色键选择与透明蒙版；`chromaBackgroundAlpha` 返回实际观测底色，`inferTransparentChromaKey` 以最多16K透明RGB采样识别稳定饱和色键，供前置去色及统一边缘精修复用。

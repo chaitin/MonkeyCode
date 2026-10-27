@@ -370,11 +370,13 @@ item 的 id 约定（客户端就是按这个匹配的）：
 
 ### 规则
 
-`syncRuleFiles()`（`store/rule-files.ts`）把正文写成 Markdown，**与任何会话的开关无关**——目录里有的就物化，会话只决定 `enabled`。
+`syncRuleFiles()`（`apps/runtime/internal/session/rulefiles.go`）把正文写成 Markdown，**与任何会话的开关无关**——目录里有的就物化，会话只决定 `enabled`。
 
 - 文件名：服务端规则用小写 uuid，非 uuid 的 referenceId 用 `sha256(rule.id)`；「我的规则」固定 `user/local/my-rules.md`。
 - `version = sha256(正文)`，内容没变不重写文件。
-- `.monkeyai-managed.json` 记录受管路径；只有服务端规则目录已就绪（`rulesReady()`）时才清理消失的规则，否则保留，避免网络故障期间删掉正文。
+- 本机 `user/local/my-rules.md` 只由 `LocalConfig.SetMyRules` 保存和删除。同步不回写本机快照，旧索引中的该路径只移出清单，不删除正文。
+- `.monkeyai-managed.json` 记录受管路径，使用共享文件工具原子替换；空清单写为 `[]`。只有服务端规则目录已就绪（`RulesReady()`）时才清理消失的规则，否则保留，避免网络故障期间删掉正文。
+- 索引为空文件或 JSON 损坏时，记录诊断并从当前规则重建正文和索引。无法证明归属的旧文件保留，不扫描目录推断删除目标。真实读取、写入和删除错误仍记录操作与路径；清理失败不丢弃旧索引，下次同步继续重试。
 - 所有会话共享同一份原文件，不按会话复制；引擎在接受资源更新前同步读取规则，每次模型请求动态生成系统提示。
 - 目录本身缓存在 `rules/.directory.json`（只有元信息与正文，没有凭据）。`rulesReady()` 的语义是"这台机器知不知道账号有哪些规则"，它一旦为假就会拦住所有会话发送（见 §8），所以不能让一次请求失败等于"不知道"：拉取失败时退回这份缓存，正文本来也还在磁盘上。从来没成功拉过的情况仍然为假——那才是真的不知道。每次刷新按 page/page_size 读取完整分页目录后覆盖；仅有首页的旧缓存不能作为完整规则目录。
 
@@ -444,6 +446,8 @@ revision 越过"已发出过"的值，而不只是"已生效"的值：一次失�
 专家私有技能原来混存在顶层 `skills/` 的缓存会在使用时异步复制到专家目录，先持久化新索引，再移除旧的独立技能索引条目。旧路径登记给引用回收器，活动及持久会话引用都释放后才删除；专家最终运行包仍包含自己的 `skills/<n>/` 依赖。
 
 回收（`collect()`）的前提是 `canPrunePackages()`：技能与专家两个目录都已经发布到内存，此时 `packagePaths()` 才涵盖当前在用的全部包。清单缺失的专家**不**让整体回收停摆——它上一轮的技能包由 `experts/.packages.json` 里的归属记录继续保护（跨进程重启也有效），否则任何一个长期拉不到的专家清单都会让所有历史版本目录无声堆积。
+
+会话引用账本还必须可信。`.session-resource-versions.json` 损坏或不可读时暂停回收并保留原文件。有历史会话但账本丢失时，只有有效的空资源版本账本可证明没有包引用，允许初始化空会话账本；否则暂停回收。当前账号目录无法还原历史引用，不能按空账本重建。正常账本原子保存失败时，资源下发返回错误；恢复存储后，相同配置仍重试保存。资源版本账本和专家编译索引仅在写入成功后更新内存保存标记。
 
 ## 7. 更新通知
 
@@ -600,7 +604,8 @@ revision 越过"已发出过"的值，而不只是"已生效"的值：一次失�
 | 会话协调、热更新、广播 | `apps/runtime/internal/session/resources.go` |
 | 服务端目录拉取与技能下载 | `apps/runtime/internal/sync/resources.go`、`apps/runtime/internal/sync/skillpackages.go` |
 | ETag 轮询与网关密钥 | `apps/runtime/internal/sync/configsync.go` |
-| 规则文件物化、版本目录发布 | `apps/runtime/internal/session/library.go`、`apps/runtime/internal/store/skillpackage.go` |
+| 规则文件与受管索引、版本目录发布 | `apps/runtime/internal/session/rulefiles.go`、`apps/runtime/internal/store/skillpackage.go` |
+| 会话资源引用、租约与回收 | `apps/runtime/internal/session/library_lifetime.go` |
 | 本机 MCP / 偏好 / 遮蔽 | `apps/runtime/internal/store/localconfig.go`、`packages/protocol/src/mcp.ts` |
 | 本机 MCP 连接测试 | `apps/runtime/internal/discovery/`、`apps/web/src/pages/settings/sections/ConnectionTest.tsx` |
 | 本机技能与专家定义 | `apps/runtime/internal/session/library.go` |

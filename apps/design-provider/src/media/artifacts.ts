@@ -1,6 +1,11 @@
+// [INPUT]: 依赖设计会话、媒体类型与共享 atomicWrite。
+// [OUTPUT]: 提供媒体产物保存、工作区素材读取、SVG 与目录校验，并保留 atomicWrite 导出。
+// [POS]: 媒体文件与记录的存储边界；路径校验先于原子写入。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 import { randomUUID } from 'node:crypto'
-import { closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { atomicWrite } from '../atomic-file.ts'
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync } from 'node:fs'
+import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { GeneratedMediaArtifact, MediaSource, SaveMediaArtifactInput } from './types.ts'
 import type { DesignSessions } from '../sessions.ts'
 
@@ -106,13 +111,4 @@ function extensionFor(mimeType: string): 'png' | 'jpg' | 'webp' | 'gif' | 'svg' 
   throw new Error('unsupported_generated_media_type')
 }
 
-export function atomicWrite(path: string, data: Buffer): void {
-  const tmp = `${path}.${randomUUID()}.tmp`
-  const fd = openSync(tmp, 'wx', 0o600)
-  try { writeFileSync(fd, data); fsyncSync(fd) } finally { closeSync(fd) }
-  try { renameSync(tmp, path) } finally { rmSync(tmp, { force: true }) }
-  try {
-    const fd = openSync(dirname(path), 'r')
-    try { fsyncSync(fd) } finally { closeSync(fd) }
-  } catch { /* Some filesystems cannot fsync directories. */ }
-}
+export { atomicWrite } from '../atomic-file.ts'

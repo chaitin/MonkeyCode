@@ -1,11 +1,12 @@
 /**
- * [INPUT]: 依赖统一设计资源客户端与本地文件系统。
+ * [INPUT]: 依赖统一设计资源客户端、本地文件系统与共享 atomicReplace。
  * [OUTPUT]: 提供风格与设计系统的远程物化：安全目录名、resource.json 清单、按 files 清单写盘。
  * [POS]: 设计资源的本地落盘边界；目录命名与摘要绑定，不再依赖内置 JSON。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { createHash } from 'node:crypto'
-import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { atomicReplace } from '../atomic-file.ts'
+import { existsSync, lstatSync, mkdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { DesignResourceRef, DesignSourceKind } from '@monkeyai/protocol'
 import type { DesignResourceClient } from './resource-client.ts'
@@ -42,14 +43,14 @@ function resourceRoot(root: string, kind: 'styles' | 'design-systems', ref: Desi
 }
 
 function writeManifest(directory: string, ref: DesignResourceRef, files: string[], snapshot?: string) {
-  writeFileSync(join(directory, 'resource.json'), JSON.stringify({
+  atomicReplace(join(directory, 'resource.json'), JSON.stringify({
     ...(ref.publisherId ? { publisher_id: ref.publisherId } : {}),
     kind: ref.kind,
     catalog_id: ref.id,
     snapshot: snapshot ?? ref.version,
     content_digest: ref.digest,
     files,
-  }, null, 2) + '\n', { mode: 0o600 })
+  }, null, 2) + '\n')
 }
 
 function safeEntryPath(path: string): string {
@@ -76,7 +77,7 @@ export async function materializeVisualStyle(root: string, ref: DesignResourceRe
     'If a design system is also selected, its `DESIGN.md` and token files provide the concrete brand primitives; this visual style controls composition, mood, and expression without replacing those primitives.',
     '',
   ]
-  writeFileSync(join(directory, 'STYLE.md'), lines.join('\n'), { mode: 0o600 })
+  atomicReplace(join(directory, 'STYLE.md'), lines.join('\n'))
   writeManifest(directory, ref, ['STYLE.md'])
   return { id: ref.id, path: relative.split('\\').join('/'), files: ['STYLE.md'] }
 }
@@ -112,12 +113,12 @@ export async function materializeDesignSystem(root: string, ref: DesignResourceR
       if (lstatSync(destination).isSymbolicLink()) throw new Error('design_system_path_must_be_a_regular_file')
       if (readFileSync(destination).equals(entry.data)) { written.push(name); continue }
     }
-    writeFileSync(destination, entry.data, { mode: 0o600 })
+    atomicReplace(destination, entry.data)
     written.push(name)
   }
   // DESIGN.md 正文以详情 content 为准；ZIP 内同名文件只作为回退。
   if (typeof detail.content === 'string' && detail.content) {
-    writeFileSync(join(directory, 'DESIGN.md'), detail.content, { mode: 0o600 })
+    atomicReplace(join(directory, 'DESIGN.md'), detail.content)
     if (!written.includes('DESIGN.md')) written.push('DESIGN.md')
   }
   if (!written.length) throw new Error('design_system_package_empty')

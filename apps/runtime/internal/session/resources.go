@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖账号资源目录、引擎、能力与管理器的状态锁。
- * [OUTPUT]: 定义资源协调依赖、目录快照和配置采用标记，独立传递部署身份并纳入热更新指纹；会话用上的凭证记成新会话默认绑定。
+ * [OUTPUT]: 定义资源协调依赖、目录快照和配置采用标记；展示清单原子写入并记录错误；独立传递部署身份并纳入热更新指纹，会话用上的凭证记成新会话默认绑定。
  * [POS]: 资源协调器的组合边界；准备、激活、选择及状态投影由职责文件承接。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -237,12 +237,12 @@ func (r *Resources) RefreshCatalogs() {
 	source := r.deps.resources
 	if r.deps.modelsCatalog != nil {
 		models, ready := r.deps.modelsCatalog()
-		writeResourceCatalog(r.deps.profileDir, "models", models, ready)
+		r.writeResourceCatalog(r.deps.profileDir, "models", models, ready)
 	}
-	writeResourceCatalog(r.deps.profileDir, "skills", r.skillCatalog(), source == nil || source.Ready("skills"))
-	writeResourceCatalog(r.deps.profileDir, "experts", r.expertCatalog(), source == nil || source.Ready("experts"))
-	writeResourceCatalog(r.deps.profileDir, "rules", r.ruleCatalog(), source == nil || source.RulesReady())
-	writeResourceCatalog(r.deps.profileDir, "connectors", r.connectorCatalog(), source == nil || source.Ready("connectors"))
+	r.writeResourceCatalog(r.deps.profileDir, "skills", r.skillCatalog(), source == nil || source.Ready("skills"))
+	r.writeResourceCatalog(r.deps.profileDir, "experts", r.expertCatalog(), source == nil || source.Ready("experts"))
+	r.writeResourceCatalog(r.deps.profileDir, "rules", r.ruleCatalog(), source == nil || source.RulesReady())
+	r.writeResourceCatalog(r.deps.profileDir, "connectors", r.connectorCatalog(), source == nil || source.Ready("connectors"))
 }
 
 // CatalogResource 是资源清单里的一条（给组合根填模型清单用）。
@@ -353,7 +353,7 @@ func (r *Resources) connectorCatalog() []catalogResource {
 }
 
 // writeResourceCatalog 只是给人看的清单，不是离线权威，也不是引擎配置。
-func writeResourceCatalog(profileDir, kind string, resources []catalogResource, serverReady bool) {
+func (r *Resources) writeResourceCatalog(profileDir, kind string, resources []catalogResource, serverReady bool) {
 	root := store.ResourceRoot(profileDir)
 	path := filepath.Join(root, kind, ".catalog.json")
 	var previous struct {
@@ -404,7 +404,6 @@ func writeResourceCatalog(profileDir, kind string, resources []catalogResource, 
 		return
 	}
 	value := map[string]any{"kind": kind, "resources": entries}
-	data, _ := json.MarshalIndent(value, "", "  ")
 	if hasPrevious {
 		current, _ := json.Marshal(map[string]any{"kind": kind, "resources": previous.Resources})
 		wanted, _ := json.Marshal(value)
@@ -412,8 +411,9 @@ func writeResourceCatalog(profileDir, kind string, resources []catalogResource, 
 			return
 		}
 	}
-	_ = os.MkdirAll(filepath.Dir(path), 0o700)
-	_ = os.WriteFile(path, append(data, '\n'), 0o600)
+	if err := store.WriteJSON(path, value); err != nil {
+		r.deps.log("resource catalog " + kind + ": " + err.Error())
+	}
 }
 
 func hasPrefix(s, prefix string) bool { return len(s) >= len(prefix) && s[:len(prefix)] == prefix }

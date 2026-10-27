@@ -1,5 +1,5 @@
 // [INPUT]: 依赖引擎接口、资源快照和管理器状态锁。
-// [OUTPUT]: 激活会话、按模型工具名上限合并热更新，退出或关闭时回收资源任务。
+// [OUTPUT]: 激活会话、按模型工具名上限合并热更新；资源引用保存失败时不下发，退出或关闭时回收资源任务。
 // [POS]: 资源到引擎的生命周期边界，选择存储由 resource_selection 承担。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
@@ -67,7 +67,11 @@ func (r *Resources) activateInEngine(ctx context.Context, s *LiveSession, config
 	if s.stored.ResourceRevision != nil {
 		baseRevision = *s.stored.ResourceRevision
 	}
-	r.library().Retain(id, r.library().Configuration(baseRevision+1, r.deps.apiKey(), expert, &preferences, nil, 0), expert)
+	if err := r.library().Retain(id, r.library().Configuration(baseRevision+1, r.deps.apiKey(), expert, &preferences, nil, 0), expert); err != nil {
+		r.deps.unlock()
+		r.library().Release(id)
+		return nil, err
+	}
 	catalog := r.library().CurrentRevision()
 	r.deps.unlock()
 	resolved, err := r.library().ResolveConnectors(ctx, preferences, expert)
@@ -88,7 +92,11 @@ func (r *Resources) activateInEngine(ctx context.Context, s *LiveSession, config
 		}
 		s.resourceExpert = expert
 		preferences = r.preferences(s)
-		r.library().Retain(id, r.library().Configuration(baseRevision+1, r.deps.apiKey(), expert, &preferences, nil, 0), expert)
+		if err := r.library().Retain(id, r.library().Configuration(baseRevision+1, r.deps.apiKey(), expert, &preferences, nil, 0), expert); err != nil {
+			r.deps.unlock()
+			r.library().Release(id)
+			return nil, err
+		}
 		catalog = r.library().CurrentRevision()
 		r.deps.unlock()
 		resolved, err = r.library().ResolveConnectors(ctx, preferences, expert)
@@ -137,7 +145,11 @@ func (r *Resources) activateInEngine(ctx context.Context, s *LiveSession, config
 	// 激活按 meta 里已生效的 revision 起算，之前那个引擎实例上发过的尝试不再计入
 	s.resourceAttempt = 0
 	r.clearPending(s, false)
-	r.library().Retain(id, resourceConfig, expert)
+	if err := r.library().Retain(id, resourceConfig, expert); err != nil {
+		r.deps.unlock()
+		r.library().Release(id)
+		return nil, err
+	}
 	view := viewOf(s)
 	supportsImages := configuration.ModelConfig.SupportsImages != nil && *configuration.ModelConfig.SupportsImages
 	params := engine.CreateSessionParams{Cwd: s.stored.Cwd, Resume: id, PermissionMode: s.stored.Mode, Model: configuration.Model, ModelConfig: configuration.ModelConfig, ExpertID: s.stored.ExpertID, ResourceConfig: resourceConfig, PreloadTools: r.preloadTools(resourceConfig, view.scope())}
@@ -375,7 +387,11 @@ func (r *Resources) queue(ctx context.Context, s *LiveSession) {
 		if config.Revision > s.resourceAttempt {
 			s.resourceAttempt = config.Revision
 		}
-		r.library().Retain(s.stored.ID, config, s.resourceExpert)
+		if err := r.library().Retain(s.stored.ID, config, s.resourceExpert); err != nil {
+			s.resourceError = err.Error()
+			r.deps.unlock()
+			return
+		}
 		view := viewOf(s)
 		supportsImages := r.deps.supportsImages(s)
 		r.deps.unlock()
