@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 CSS 值语法树、Culori 颜色转换与调用方提供的变量查找。
- * [OUTPUT]: 展开静态变量或保留运行时占位，求值百分比 calc 与预乘 alpha 混色，输出 sRGB。
+ * [OUTPUT]: 展开静态变量或保留运行时占位，求值带单位校验的 calc/min/max/clamp 百分比与预乘 alpha 混色，输出 sRGB。
  * [POS]: Win7 CSS 后处理的纯颜色层；未知变量、循环和不支持的表达式明确失败。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -56,10 +56,10 @@ function argumentsOf(nodes) {
   return groups
 }
 
-/** 混色百分比只接受数值、百分比、括号与四则运算；保留单位约束，不执行任意文本。 */
+/** 混色百分比只接受数值、百分比、四则运算和 calc/min/max/clamp；保留单位约束，不执行任意文本。 */
 function calculatedPercentage(node) {
-  const source = serialize(node.nodes)
-  const lexer = /\s*(calc|(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?%?|[()+*/-])/giy
+  const source = valueParser.stringify(node)
+  const lexer = /\s*(calc|min|max|clamp|(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?%?|[(),+*/-])/giy
   const tokens = []
   let offset = 0
   const invalid = () => { throw new ColorEvaluationError('INVALID_PERCENTAGE', source) }
@@ -82,6 +82,17 @@ function calculatedPercentage(node) {
       const value = sum()
       if (tokens[index++] !== ')') invalid()
       return value
+    }
+    if (token === 'min' || token === 'max' || token === 'clamp') {
+      if (tokens[index++] !== '(') invalid()
+      const values = [sum()]
+      while (tokens[index] === ',') { index++; values.push(sum()) }
+      if (tokens[index++] !== ')' || (token === 'clamp' && values.length !== 3)) invalid()
+      if (values.some(value => value.percent !== values[0].percent || !Number.isFinite(value.number))) invalid()
+      const number = token === 'clamp'
+        ? Math.max(values[0].number, Math.min(values[1].number, values[2].number))
+        : values.reduce((left, right) => ({ number: token === 'min' ? Math.min(left.number, right.number) : Math.max(left.number, right.number) })).number
+      return { number, percent: values[0].percent }
     }
     if (!token || !/^[\d.]/.test(token)) invalid()
     return { number: Number.parseFloat(token), percent: token.endsWith('%') }
@@ -111,7 +122,7 @@ function calculatedPercentage(node) {
 
 function stop(nodes) {
   const parts = significant(nodes)
-  const percentage = node => node?.type === 'word' && /^(?:\d*\.)?\d+%$/.test(node.value) || node?.type === 'function' && node.value.toLowerCase() === 'calc'
+  const percentage = node => node?.type === 'word' && /^(?:\d*\.)?\d+%$/.test(node.value) || node?.type === 'function' && ['calc', 'min', 'max', 'clamp'].includes(node.value.toLowerCase())
   const percentValue = node => node.type === 'function' ? calculatedPercentage(node) : Number.parseFloat(node.value)
   let percent
   if (percentage(parts[0])) percent = percentValue(parts.shift())
