@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖草稿、宿主附件、队列文件身份、引用补全、useComposerLayout 与页面任务动作。
- * [OUTPUT]: 提供 ConversationComposer、ComposerHandle 与活动类型；Windows Ctrl+Enter 换行，Escape 按界面层级退出；等待用户选择而禁用输入时仍可停止当前轮。
- * [POS]: 会话输入区入口；首页三行、会话两行，类型、画布选区与附件共用顶部内容区，编辑排队消息时隐藏实时选区，页面标记展开区域。
+ * [OUTPUT]: 提供 ConversationComposer、ComposerHandle 与活动类型；Windows Ctrl+Enter 换行，Escape 按界面层级退出；等待用户选择而禁用输入时仍可停止当前轮；选中容器标签可叉掉，只把该容器 id 交给页面取消选中。
+ * [POS]: 会话输入区入口；首页三行、会话两行，类型、画布选区与附件共用顶部内容区，编辑排队消息时隐藏实时选区，叉掉不改草稿，页面标记展开区域。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useId, useImperativeHandle, useRef, useState, useSyncExternalStore, type ClipboardEvent, type CSSProperties, type DragEvent, type KeyboardEvent, type ReactNode, type Ref } from 'react'
@@ -88,6 +88,8 @@ interface ComposerProps {
   pendingSlot?: ReactNode
   headerSlot?: ReactNode
   selectedCanvasNodes?: { id: string; title: string; preview?: string }[]
+  /** 叉掉输入框里的选中容器。只取消选中，不删除容器。 */
+  onDismissCanvasNode?(id: string): void
   designControls?: ReactNode
   /** 输入框左下工具行的媒体模型选择；设计会话与普通会话都传 */
   mediaControls?: ReactNode
@@ -135,6 +137,7 @@ function ComposerBody({
   pendingSlot,
   headerSlot,
   selectedCanvasNodes = [],
+  onDismissCanvasNode,
   designControls,
   mediaControls,
   appearance = 'default',
@@ -696,6 +699,21 @@ function ComposerBody({
                           <span className="composer-file-name">{node.title}</span>
                           {node.preview && <span className="composer-canvas-selection-preview">{node.preview}</span>}
                         </span>
+                        {onDismissCanvasNode && <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-xs"
+                          className="composer-file-remove"
+                          aria-label={t('composer.removeSelectedCanvasNode', { name: node.title })}
+                          title={t('composer.removeSelectedCanvasNode', { name: node.title })}
+                          onClick={event => {
+                            event.stopPropagation()
+                            onDismissCanvasNode(node.id)
+                            input.current?.focus()
+                          }}
+                        >
+                          <HugeiconsIcon icon={Cancel01Icon} size={12} strokeWidth={1.8} />
+                        </Button>}
                       </li>)}
                     </ul>
                   </div>}

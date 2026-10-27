@@ -9,6 +9,23 @@ export function canvasSelectedContentNodes(nodes: CanvasNode[], nodeIds: string[
   return nodes.filter((node): node is Exclude<CanvasNode, GroupCanvasNode> => node.type !== 'group' && !isProductionRecord(node) && (selected.has(node.id) || node.groupId !== undefined && selected.has(node.groupId)))
 }
 
+/** 输入框叉掉一个内容容器：只改选区，不删节点。分组被选中时不能只删成员 id，否则该成员仍会随分组进入下一条消息。 */
+export function canvasSelectionWithoutContentNode(nodes: CanvasNode[], selection: { nodeIds: string[]; focusedNodeId?: string } | undefined, dismissedId: string): { nodeIds: string[]; focusedNodeId?: string } {
+  const nodeIds = selection?.nodeIds ?? []
+  const selected = new Set(nodeIds)
+  const next = new Set(nodeIds.filter(id => id !== dismissedId))
+  for (const node of nodes) {
+    if (node.id !== dismissedId || node.type === 'group' || isProductionRecord(node) || !node.groupId || !selected.has(node.groupId)) continue
+    next.delete(node.groupId)
+    for (const member of nodes) {
+      if (member.type !== 'group' && !isProductionRecord(member) && member.groupId === node.groupId && member.id !== dismissedId) next.add(member.id)
+    }
+  }
+  const ids = [...next]
+  const focusedNodeId = selection?.focusedNodeId && ids.includes(selection.focusedNodeId) ? selection.focusedNodeId : ids.at(-1)
+  return { nodeIds: ids, ...(focusedNodeId ? { focusedNodeId } : {}) }
+}
+
 export function createCanvasGroup(nodes: CanvasNode[], memberIds: string[], scale: number, id: string): CanvasOperation {
   const ids = new Set(memberIds)
   const members = nodes.filter(node => ids.has(node.id))

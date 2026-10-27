@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 窗口设备目标、主/子会话文件打开回调、会话投影与共享活动行可见条件、设计画布、工作区面板和账号设置。
- * [OUTPUT]: 提供 SessionPage，注入交付文件预览回调，设计工作区共用主区导航，文件入口返回原目录列表并传入当前文件以区分 PPTX 预览，组合消息流与独立修订确认卡片、任务、队列和输入；普通任务生成的图片留在对话里，不再自动打开文件预览；文稿流程不改聊天草稿，提供媒体工程及 PPT 排版修复入口，同步浏览器可见状态，并在输入框实时展示将随消息发送的画布内容选区。
+ * [OUTPUT]: 提供 SessionPage，注入交付文件预览回调，设计工作区共用主区导航，文件入口返回原目录列表并传入当前文件以区分 PPTX 预览，组合消息流与独立修订确认卡片、任务、队列和输入；普通任务生成的图片留在对话里，不再自动打开文件预览；文稿流程不改聊天草稿，提供媒体工程及 PPT 排版修复入口，同步浏览器可见状态，并在输入框实时展示将随消息发送的画布内容选区。叉掉某一容器时从选区移除；若它因分组被选中，则改为选中同组其余成员，不删除容器。
  * [POS]: 会话页面组合层；画布输入框直连媒体生成，进度由画布容器呈现，只在失败时补原因且不回放到已切走的会话，聊天输入框交给 Agent。 远程设计仅展示历史、审批与文件，普通会话保留输入；复用附件保留文件身份。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -51,7 +51,7 @@ import { useContextPanel } from '@/features/workspace/useContextPanel'
 import { WorkspacePanel } from '@/features/workspace/WorkspacePanel'
 import { BrowserControlPanel } from '@/features/browser-control/BrowserControl'
 import { DesignCanvas } from '@/features/design-canvas/DesignCanvas'
-import { canvasSelectedContentNodes } from '@/features/design-canvas/canvas-groups'
+import { canvasSelectedContentNodes, canvasSelectionWithoutContentNode } from '@/features/design-canvas/canvas-groups'
 import { previewableArtifacts, supportsBrowserPreview } from '@/features/design-canvas/browser-preview'
 import { useDesignCanvas } from '@/entities/design-canvas/store'
 import { agentHtmlNodeIds } from '@/entities/design-canvas/activity'
@@ -357,6 +357,11 @@ export function SessionPage() {
               ref={composerRef}
               appearance={view.design ? 'canvas' : 'default'}
               selectedCanvasNodes={view.design && canvasSelection?.nodeIds.length ? canvasSelectedContentNodes(canvasDocument?.nodes ?? [], canvasSelection?.nodeIds ?? []).map(node => ({ id: node.id, title: node.title?.trim() || node.id, ...(node.type === 'text' && node.content.trim() ? { preview: node.content.replace(/\s+/g, ' ').trim().slice(0, 160) } : {}) })) : undefined}
+              onDismissCanvasNode={nodeId => {
+                const canvas = useDesignCanvas.getState()
+                const next = canvasSelectionWithoutContentNode(canvas.documents[id]?.nodes ?? [], canvas.selected[id], nodeId)
+                canvas.select(id, next.nodeIds, next.focusedNodeId)
+              }}
               queueEditingIds={view.queue?.editingIds}
               queueEventSeq={view.queueSeq}
               designControls={view.design && styleContextForPrimary(view.design.designType) ? <>

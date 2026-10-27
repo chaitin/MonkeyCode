@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实输入框与草稿逻辑，以及共享的 React 和宿主替身。
- * [OUTPUT]: 验证实时画布选区提示、提交、Windows 换行、附件、补全、权限与队列编辑，以及等待用户选择时的停止行为。
+ * [OUTPUT]: 验证实时画布选区提示、叉掉单个容器且不改草稿、提交、Windows 换行、附件、补全、权限与队列编辑，以及等待用户选择时的停止行为。
  * [POS]: 会话输入区行为回归；外观与展开布局由 composer-layout.test.ts 验证。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -38,6 +38,39 @@ test('canvas selection follows the current containers without changing the draft
   composer.props.selectedCanvasNodes = []
   assert.equal(selection(), undefined)
   assert.equal(composer.input().props.value, '修改这个方案')
+})
+
+test('dismissing a selected canvas container reports only that container and keeps the draft', () => {
+  const dismissed: string[] = []
+  const composer = fixture().mount('canvas-dismiss', {
+    appearance: 'canvas',
+    onDismissCanvasNode: (id: string) => dismissed.push(id),
+    selectedCanvasNodes: [
+      { id: 'text-2', title: '视觉设定', preview: '参考图与人物设定' },
+      { id: 'text-3', title: '分镜', preview: '方案二：镜头拆解' },
+    ],
+  })
+  composer.text('改这一条')
+  const buttons = () => composer.find('button').filter(node => node.props['aria-label'] === 'composer.removeSelectedCanvasNode')
+  assert.equal(buttons().length, 2)
+  buttons()[0]!.props.onClick({ stopPropagation() {} })
+  assert.deepEqual(dismissed, ['text-2'])
+  assert.equal(composer.input().props.value, '改这一条')
+  const locked = fixture().mount('canvas-dismiss-disabled', {
+    appearance: 'canvas',
+    disabled: true,
+    onDismissCanvasNode: (id: string) => dismissed.push(id),
+    selectedCanvasNodes: [{ id: 'text-2', title: '视觉设定' }],
+  })
+  const lockedButton = locked.find('button').find(node => node.props['aria-label'] === 'composer.removeSelectedCanvasNode')
+  assert.notEqual(lockedButton?.props.disabled, true)
+  lockedButton?.props.onClick({ stopPropagation() {} })
+  assert.deepEqual(dismissed, ['text-2', 'text-2'])
+  const plain = fixture().mount('canvas-dismiss-missing', {
+    appearance: 'canvas',
+    selectedCanvasNodes: [{ id: 'text-2', title: '视觉设定' }],
+  })
+  assert.equal(plain.find('button').some(node => node.props['aria-label'] === 'composer.removeSelectedCanvasNode'), false)
 })
 
 test('composer activity follows running and approval states while preserving the next draft', () => {

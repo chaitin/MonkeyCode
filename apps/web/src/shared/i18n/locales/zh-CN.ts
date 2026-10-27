@@ -481,6 +481,7 @@ export default {
     addAttachment: '添加附件',
     attachments: '待发送的附件',
     selectedCanvasNodes: '已选中画布容器',
+    removeSelectedCanvasNode: '取消选中 {{name}}',
     removeAttachment: '移除 {{name}}',
     attachmentHint: '添加图片、文档或其他文件，支持拖入或粘贴',
     mention: {
