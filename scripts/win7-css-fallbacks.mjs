@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖已知应用选择器、P1 分类器和 PostCSS 样式树。
- * [OUTPUT]: 为继承色、滚动条及已审查布局写法安装明确的 Win7 回退；用户气泡回退保留原规则的作用域、顺序与优先级。
+ * [OUTPUT]: 展开构建生成的静态混色能力探测，并安装继承色、滚动条及布局回退；保留外层作用域、顺序与优先级。
  * [POS]: 兼容策略边界；用户气泡按普通或浮雕主题取前景色，placeholder 按百分比换算透明度；其余未审查的 currentColor、subgrid 或 lh 使用直接拒绝。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -16,6 +16,14 @@ const embossedComposerSelectors = new Set(['century-blue', 'textured-gray'].map(
 
 export function applyFallbacks(root, legacyCss) {
   const changes = []
+  root.walkAtRules('supports', rule => {
+    // Tailwind 优化器会为自定义属性生成此探测。混色被完整转为 RGB 后，
+    // 原探测也会变成恒真的 (color:rgb(...))；提前就地展开，供主题级联求值。
+    // 只识别这一静态探测，不移除外层媒体查询、样式层或其他 supports 条件。
+    if (!/^\(\s*color\s*:\s*color-mix\(\s*in\s+lab\s*,\s*red\s*,\s*red\s*\)\s*\)$/i.test(rule.params)) return
+    changes.push({ property: '@supports', condition: rule.params, fallback: 'converted-color-probe' })
+    rule.replaceWith(rule.nodes)
+  })
   root.walkRules(rule => {
     if (!isUserMarkdownSelector(rule.selector)) return
     // 浮雕气泡由 emboss.css 改用 emboss-ink；在原作用域内完整复制声明顺序。

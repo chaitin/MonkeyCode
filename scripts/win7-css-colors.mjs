@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 CSS 值语法树、Culori 颜色转换与调用方提供的变量查找。
- * [OUTPUT]: 展开静态变量或保留运行时占位，求值带单位校验的 calc/min/max/clamp 百分比与预乘 alpha 混色，输出 sRGB。
+ * [OUTPUT]: 展开静态变量或保留运行时占位，求值带单位校验的百分比与预乘 alpha 混色；端点保留原色，输出 sRGB。
  * [POS]: Win7 CSS 后处理的纯颜色层；未知变量、循环和不支持的表达式明确失败。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -145,7 +145,8 @@ function colorValue(value) {
     const total = a + b
     if (total <= 0) throw new ColorEvaluationError('INVALID_PERCENTAGE', value)
     const mode = { srgb: 'rgb', 'srgb-linear': 'lrgb' }[modeName] ?? modeName
-    const mixed = interpolateWithPremultipliedAlpha([left.color, right.color], mode)(b / total)
+    // Culori 在起点返回未预乘的原色，但仍执行反预乘；端点直接取原色，避免半透明颜色被提亮。
+    const mixed = a === 0 ? right.color : b === 0 ? left.color : interpolateWithPremultipliedAlpha([left.color, right.color], mode)(b / total)
     return { ...mixed, alpha: (mixed.alpha ?? 1) * Math.min(1, total / 100) }
   }
   const result = parse(value)

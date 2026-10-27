@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖纯颜色求值、主题转换、P1 扫描器与应用中的用户 Markdown 样式。
- * [OUTPUT]: 验证百分比 calc/min/max/clamp 的单位及边界、alpha、命名主题与强调色组合、根级联、变量继承及未知写法的拒绝。
+ * [OUTPUT]: 验证百分比运算、alpha、主题级联与继承，以及构建生成的混色能力探测和未知条件的拒绝。
  * [POS]: Win7 CSS 转换回归；比较颜色数值与作用域，不只匹配源码字符串。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -30,6 +30,23 @@ test('透明混色预乘 alpha，百分比不足 100 时保留透明度乘数', 
   close(normalized.r, .5); close(normalized.b, .5); close(normalized.alpha, .4)
   const leading = rgb(evaluateColor('color-mix(in srgb, 25% red, blue)'))
   close(leading.r, .25); close(leading.b, .75)
+})
+
+test('半透明颜色的混色端点不重复反预乘，嵌套混色保留色值和 alpha', () => {
+  const base = 'rgba(64,128,192,.4)'
+  for (const mode of ['srgb', 'srgb-linear', 'oklab', 'oklch', 'lab']) {
+    for (const [stops, alpha] of [
+      [base + ' 100%,transparent', .4],
+      [base + ' 40%,transparent 0%', .16],
+      ['transparent 0%,' + base + ' 100%', .4],
+      ['transparent 0%,' + base + ' 40%', .16],
+      [`color-mix(in ${mode},${base} 50%,transparent) 100%,transparent`, .2],
+    ]) {
+      const color = rgb(evaluateColor(`color-mix(in ${mode},${stops})`))
+      close(color.r, 64 / 255); close(color.g, 128 / 255); close(color.b, 192 / 255)
+      close(color.alpha, alpha)
+    }
+  }
 })
 
 test('嵌套变量与混色可求值，未知值和循环必须失败', () => {
@@ -186,6 +203,17 @@ test('局部覆盖不重新求值从父级继承的别名', () => {
   close(rgb(valuesAt(result.css, ':root.dark')[id]).b, 1)
 })
 
+test('根级深色声明按双重优先级覆盖，不能混入普通深色子树', () => {
+  const result = transformWin7Css(':root{--color:red;--alias:var(--color)}:root.dark{--alias:color-mix(in srgb,var(--color) 40%,transparent)}.dark{--color:blue;--alias:var(--color)}.sample{background:color-mix(in srgb,var(--alias) 50%,transparent)}')
+  const id = Object.entries(result.report.mixes).find(([, expression]) => expression.includes('var(--alias)'))[0]
+  const light = rgb(valuesAt(result.css, ':root')[id])
+  close(light.r, 1); close(light.alpha, .5)
+  const subtree = rgb(valuesAt(result.css, '.dark')[id])
+  close(subtree.b, 1); close(subtree.alpha, .5)
+  const dark = rgb(valuesAt(result.css, ':root.dark')[id])
+  close(dark.b, 1); close(dark.alpha, .2)
+})
+
 test('子树混色同时使用本地底色与已求值的父级别名，强调色不丢失', () => {
   const result = transformWin7Css(':root{--color:red;--alias:var(--color);--card:white}.dark{--color:blue;--card:black}[data-accent=green]{--alias:lime}.dark[data-accent=green],.dark [data-accent=green]{--alias:green}.a{background:color-mix(in srgb,var(--alias),var(--card))}')
   const id = Object.keys(result.report.mixes)[0]
@@ -259,6 +287,50 @@ test('经审查的缺失变量可取字面量回退，新增定义时强制复�
   const options = { knownMissing: new Set(['--success']) }
   assert.doesNotThrow(() => transformWin7Css('.x{color:color-mix(in srgb,var(--success,#16a34a),transparent)}',options))
   assert.throws(() => transformWin7Css(':root{--success:green}.x{color:color-mix(in srgb,var(--success,#16a34a),transparent)}',options), /now has a definition/)
+})
+
+test('构建生成的混色探测使用已转换的增强定义，保留源码顺序与样式层', () => {
+  const palette = ':root{--primary:red;--primary-hover:var(--primary)}.dark{--primary:blue}'
+  const definition = ':root{--primary-hover:color-mix(in oklab,var(--primary) 80%,transparent)}'
+  const use = '.sample{background:color-mix(in srgb,var(--primary-hover) 50%,transparent)}'
+  for (const condition of ['(color:color-mix(in lab,red,red))', '( color: color-mix( in lab, red, red ) )']) {
+    const enhanced = `@supports ${condition}{${definition}}`
+    for (const layer of [false, true]) {
+      for (const [source, alpha] of [[palette + enhanced, .4], [enhanced + palette, .5]]) {
+        const css = source + use
+        const result = transformWin7Css(layer ? `@layer theme{${css}}` : css)
+        const id = Object.entries(result.report.mixes).find(([, expression]) => expression.includes('var(--primary-hover)'))[0]
+        const light = rgb(valuesAt(result.css, ':root')[id])
+        close(light.r, 1); close(light.alpha, alpha)
+        const dark = rgb(valuesAt(result.css, ':root.dark')[id])
+        close(dark.b, 1); close(dark.alpha, alpha)
+        assert.equal(analyzeStylesheets([{ file: 'optimized.css', css: result.css }]).summary.total, 0)
+        const output = postcss.parse(result.css)
+        const guards = []
+        output.walkAtRules('supports', rule => guards.push(rule))
+        assert.equal(guards.length, 0)
+        output.walkDecls('--primary-hover', decl => assert.equal(decl.parent.parent.type, layer ? 'atrule' : 'root'))
+      }
+    }
+  }
+})
+
+test('混色探测不能消除外层条件、跨层覆盖或 important，也不能放行未知探测', () => {
+  const palette = ':root{--primary:red;--primary-hover:var(--primary)}'
+  const definition = ':root{--primary-hover:color-mix(in oklab,var(--primary) 80%,transparent)}'
+  const guard = `@supports(color:color-mix(in lab,red,red)){${definition}}`
+  const use = '.sample{background:color-mix(in srgb,var(--primary-hover),transparent)}'
+  for (const condition of ['@media(min-width:10px)', '@supports(display:grid)', '@container(min-width:10px)']) {
+    assert.throws(() => transformWin7Css(palette + `${condition}{${guard}}` + use), /explicit cascade support/)
+  }
+  for (const condition of [
+    'not (color:color-mix(in lab,red,red))',
+    '(color:color-mix(in lab,red,red)) and (display:grid)',
+    '(color:color-mix(in lab,red,red)) or (display:grid)',
+    '(color:color-mix(in lab,red,blue))',
+  ]) assert.throws(() => transformWin7Css(palette + `@supports ${condition}{${definition}}` + use), /explicit cascade support/)
+  assert.throws(() => transformWin7Css(palette + guard.replace('80%,transparent)', '80%,transparent)!important') + use), /explicit cascade support/)
+  assert.throws(() => transformWin7Css(palette + `@layer theme{${guard}}` + use), /spans cascade layers/)
 })
 
 test('有条件、注册或 important 的颜色来源不被错误地展开成全局值', () => {
