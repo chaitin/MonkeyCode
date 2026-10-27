@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 媒体工程草稿、预览时钟、共享导出任务和公共菜单。
- * [OUTPUT]: 多轨工程编辑与播放；容器字幕随视频片段预览，音频分离原子静音原片，锁定时保留只读预览和导出。
+ * [OUTPUT]: 多轨工程编辑与播放，图片页支持画布图片与 SVG；容器字幕随视频片段预览，音频分离原子静音原片，锁定时保留只读预览和导出。
  * [POS]: 画布媒体工程内容与独立工程编辑器；修改先进入草稿，保存与导出分离。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -78,7 +78,7 @@ interface MediaProjectLibraryTabItem { id: MediaProjectLibraryTab; icon: 'video'
 function libraryTabs(projectKind: MediaProjectCanvasNode['projectKind']): MediaProjectLibraryTabItem[] {
   const tabs: MediaProjectLibraryTabItem[] = [{ id: 'media', icon: 'video', title: '媒体' }]
   if (projectKind === 'video') tabs.push({ id: 'text', icon: 'text', title: '文字' })
-  tabs.push({ id: 'graphic', icon: 'image', title: '图形' })
+  tabs.push({ id: 'graphic', icon: 'image', title: '图片' })
   if (projectKind === 'video') tabs.push({ id: 'effect', icon: 'snap', title: '效果' }, { id: 'transition', icon: 'transition', title: '转场' })
   tabs.push({ id: 'adjust', icon: 'sliders', title: '调整' })
   return tabs
@@ -1439,7 +1439,7 @@ export function MediaProjectEditor({ sessionId, designPath, node, nodes, onClose
               ? <MediaProjectTransitionPanel sessionId={sessionId} designPath={designPath} previewPair={mediaProjectTransitionPreviewPair(tracks, transitionClip ?? selectedClip)} transition={transitionClip?.transition} dragDisabled={Boolean(node.locked)} onDragStateChange={dragging => { setDraggingTransition(dragging); if (!dragging) { setTransitionDropTarget(undefined); setTransitionDropHalf(undefined) } }} />
               : null}
             {libraryTab === 'adjust' ? <MediaProjectAdjustPanel clip={selectedClip} track={selectedTrack} projectSize={size} sourceSize={sourceSize} onCrop={clip => { setPlaying(false); setCropClipId(clip.id) }} currentMs={currentMs} getCurrentMs={() => clock.value} hasLinkedAudio={selectedClip?.kind !== 'text' && tracks.some(track => track.kind === 'audio' && track.clips.some(clip => clip.kind !== 'text' && clip.id !== selectedClip?.id && clip.source === selectedClip?.source))} onSpeedChange={updateSelectedSpeed} disabled={Boolean(node.locked || selectedTrack?.locked)} onChange={update => updateSelectedClip(update, { history: !adjustBase.current })} onBeginChange={beginAdjust} onEndChange={endAdjust} /> : null}
-            <div className="media-project-media-library" hidden={libraryTab === 'text' || libraryTab === 'effect' || libraryTab === 'transition' || libraryTab === 'adjust'}><MediaProjectSourcePicker sessionId={sessionId} designPath={designPath} node={{ ...node, tracks }} sources={sources} graphicOnly={libraryTab === 'graphic'} onAdd={addSource} /></div>
+            <div className="media-project-media-library" hidden={libraryTab === 'text' || libraryTab === 'effect' || libraryTab === 'transition' || libraryTab === 'adjust'}><MediaProjectSourcePicker sessionId={sessionId} designPath={designPath} node={{ ...node, tracks }} sources={sources} imageOnly={libraryTab === 'graphic'} onAdd={addSource} /></div>
           </div>
         </aside>
         <main className="media-project-preview" aria-label="工程预览"><div className="media-project-preview-heading"><span>工程预览</span><span>{node.projectKind === 'video' ? '视频' : '音频'} · {format(durationMs)}</span></div><MediaProjectPlayer sessionId={sessionId} designPath={designPath} node={node} tracks={tracks} size={size} onSizeChange={setSize} clock={clock} playing={playing} onPlayingChange={setPlaying} selectedClipId={selectedClipId} editingTextClipId={editingTextClipId} onSelectTextClip={selectTextClip} onClearTextSelection={clearTextSelection} onBeginTextEdit={beginTextEdit} onTextChange={updateText} onBeginTextTransform={beginTextTransform} onTextTransform={updateTextTransform} onEndTextTransform={endTextTransform} onEndTextEdit={endTextEdit} onCancelTextEdit={cancelTextEdit} />{cropClip && <MediaProjectCropEditor key={`${cropClip.id}:${cropClip.source}`} sessionId={sessionId} designPath={designPath} clip={cropClip} currentMs={currentMs} onCancel={() => setCropClipId(undefined)} onApply={applyCrop} />}</main>

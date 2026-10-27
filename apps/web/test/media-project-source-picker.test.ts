@@ -84,7 +84,7 @@ test('locking the project disables media import and adding clips and closes its 
   assert.equal(container.querySelector<HTMLButtonElement>('[aria-label="添加 图片 到时间线"]')!.disabled, false)
 })
 
-test('graphic panel imports only SVG files and marks them as graphics', async t => {
+test('image panel includes bitmap and SVG clips while excluding video and audio', async t => {
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   const container = document.createElement('div')
@@ -100,26 +100,28 @@ test('graphic panel imports only SVG files and marks them as graphics', async t 
   const tracks = [{ id: 'track', kind: 'video', clips: [
     { id: 'clip-svg', kind: 'image', source: 'assets/images/logo.svg', title: 'logo.svg', startMs: 0, durationMs: 3000 },
     { id: 'clip-png', kind: 'image', source: 'assets/images/photo.png', title: '照片.png', startMs: 3000, durationMs: 3000 },
+    { id: 'clip-video', kind: 'video', source: 'assets/videos/movie.mp4', title: '视频.mp4', startMs: 6000, durationMs: 3000 },
   ] }]
-  const props = { sessionId: 's', designPath: '.monkeyai/design/s', node: { id: 'p', projectKind: 'video', tracks }, sources, graphicOnly: true, onAdd: (source: unknown) => added.push(source) }
+  const props = { sessionId: 's', designPath: '.monkeyai/design/s', node: { id: 'p', projectKind: 'video', tracks }, sources, imageOnly: true, onAdd: (source: unknown) => added.push(source) }
   await React.act(async () => root.render(React.createElement(MediaProjectSourcePicker, props)))
   const library = container.querySelector('.media-project-source-list')!
   assert.match(library.textContent ?? '', /logo\.svg/)
-  assert.doesNotMatch(library.textContent ?? '', /照片\.png/, '图形面板不列出位图')
+  assert.match(library.textContent ?? '', /照片\.png/, '图片面板列出位图')
   assert.equal(container.querySelector('.media-project-source-kind')!.textContent, '图形')
-  assert.match(container.querySelector('.media-project-add-media')!.textContent ?? '', /导入 SVG/)
+  assert.doesNotMatch(library.textContent ?? '', /视频\.mp4/)
+  assert.match(container.querySelector('.media-project-add-media')!.textContent ?? '', /导入图片/)
   await React.act(async () => container.querySelector<HTMLButtonElement>('[aria-label="添加 logo.svg 到时间线"]')!.click())
   assert.deepEqual(added.map(item => [item.kind, item.source, item.title, item.durationMs]), [['image', 'assets/images/logo.svg', 'logo.svg', 3000]])
-  // 弹窗按图形模式打开：顶部只剩视图切换与「仅显示可用」，本地上传只收 SVG。
+  // 图片弹窗同时支持位图与 SVG。
   await React.act(async () => container.querySelector<HTMLButtonElement>('.media-project-add-media')!.click())
   const dialog = container.querySelector('.media-project-media-dialog')!
   assert.deepEqual([...dialog.querySelectorAll('.media-project-view-switch button')].map(item => item.getAttribute('aria-label')), ['网格视图', '列表视图'])
   assert.equal(dialog.querySelector('.media-project-media-available')!.getAttribute('aria-pressed'), 'false')
-  assert.equal(dialog.querySelector<HTMLInputElement>('[aria-label="选择本地媒体文件"]')!.accept, '.svg')
+  assert.equal(dialog.querySelector<HTMLInputElement>('[aria-label="选择本地媒体文件"]')!.accept, '.png,.jpg,.jpeg,.webp,.gif,.svg')
   assert.match(dialog.querySelector('.media-project-media-upload')!.textContent ?? '', /本地上传/)
 })
 
-test('graphic dialog rejects a non-SVG local upload and accepts an SVG one', async t => {
+test('image dialog rejects local video uploads and accepts PNG and SVG files', async t => {
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   const originalReader = Object.getOwnPropertyDescriptor(globalThis, 'FileReader')
@@ -140,20 +142,54 @@ test('graphic dialog rejects a non-SVG local upload and accepts an SVG one', asy
   let imported: any[] = []
   let finished!: () => void
   const completion = new Promise<void>(resolve => { finished = resolve })
-  await React.act(async () => root.render(React.createElement(MediaProjectMediaDialog, { sessionId: 's', designPath: '.monkeyai/design/s', node: { id: 'p', projectKind: 'video', tracks: [] }, sources: [], graphicOnly: true, onImport(items: any[]) { imported = items; finished() }, onClose() {} })))
+  await React.act(async () => root.render(React.createElement(MediaProjectMediaDialog, { sessionId: 's', designPath: '.monkeyai/design/s', node: { id: 'p', projectKind: 'video', tracks: [] }, sources: [], imageOnly: true, onImport(items: any[]) { imported = items; finished() }, onClose() {} })))
   const input = container.querySelector<HTMLInputElement>('[aria-label="选择本地媒体文件"]')!
   const upload = async (file: File) => { Object.defineProperty(input, 'files', { configurable: true, value: [file] }); await React.act(async () => input.dispatchEvent(new window.Event('change', { bubbles: true }))) }
-  await upload(new window.File([new Uint8Array([1, 2, 3])], 'photo.png', { type: '' }))
-  assert.match(container.querySelector('[role="alert"]')!.textContent ?? '', /photo\.png.*图形面板只支持 SVG/)
+  await upload(new window.File([new Uint8Array([1, 2, 3])], 'clip.mp4', { type: '' }))
+  assert.match(container.querySelector('[role="alert"]')!.textContent ?? '', /clip\.mp4.*图片面板只支持/)
   assert.match(container.querySelector('.media-project-media-footer')!.textContent ?? '', /已选 0 项/)
+  await upload(new window.File([new Uint8Array([1, 2, 3])], 'photo.png', { type: '' }))
   await upload(new window.File([new Uint8Array([60])], 'logo.svg', { type: '' }))
-  assert.match(container.querySelector('.media-project-media-footer')!.textContent ?? '', /已选 1 项/)
+  assert.match(container.querySelector('.media-project-media-footer')!.textContent ?? '', /已选 2 项/)
   assert.equal(calls.length, 0, '确认前不导入')
   await React.act(async () => { container.querySelector<HTMLButtonElement>('.media-project-media-confirm')!.click(); await completion })
   assert.equal(calls[0]!.args.kind, 'image')
-  assert.equal(calls[0]!.args.dataUrl, 'data:image/svg+xml;base64,PA==')
-  assert.equal(imported[0].durationMs, 3000, '图形按静帧时长进入时间轴')
+  assert.equal(calls[0]!.args.dataUrl, 'data:image/png;base64,AQID')
+  assert.equal(calls[1]!.args.dataUrl, 'data:image/svg+xml;base64,PA==')
+  assert.equal(imported.length, 2)
+  assert.equal(imported[0].durationMs, 3000, '图片按静帧时长进入时间轴')
+  assert.equal(imported[1].durationMs, 3000)
   assert.equal(imported[0].sourceStartMs, undefined)
+})
+
+test('image import lists canvas images without filename titles and reuses their sources', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  calls.length = 0
+  const images = ['png', 'jpg', 'webp', 'gif', 'svg'].map((extension, index) => ({ id: extension, kind: 'image', source: 'assets/images/scene.' + extension, title: '画布图片 ' + (index + 1), durationMs: 3000 }))
+  const sources = [...images, { id: 'video', kind: 'video', source: 'assets/videos/clip.mp4', title: '画布视频', durationMs: 5000 }]
+  const added: any[] = []
+  await React.act(async () => root.render(React.createElement(MediaProjectSourcePicker, { sessionId: 's', designPath: 'd', node: { id: 'p', projectKind: 'video', tracks: [] }, sources, imageOnly: true, onAdd: (source: unknown) => added.push(source) })))
+  assert.match(container.querySelector('.media-project-source-empty')!.textContent ?? '', /尚未导入图片.*从画布选择图片/)
+  await React.act(async () => container.querySelector<HTMLButtonElement>('.media-project-add-media')!.click())
+  assert.equal(container.querySelectorAll('[role="checkbox"]').length, images.length)
+  assert.equal(container.querySelector('[aria-label="选择素材 画布视频"]'), null)
+  await React.act(async () => {
+    for (const image of images) container.querySelector<HTMLButtonElement>('[aria-label="选择素材 ' + image.title + '"]')!.click()
+  })
+  await React.act(async () => container.querySelector<HTMLButtonElement>('.media-project-media-confirm')!.click())
+  assert.equal(container.querySelector('[role="dialog"]'), null)
+  assert.equal(container.querySelectorAll('.media-project-source-card').length, images.length)
+  assert.equal(added.length, 0)
+  await React.act(async () => {
+    for (const image of images) container.querySelector<HTMLButtonElement>('[aria-label="添加 ' + image.title + ' 到时间线"]')!.click()
+  })
+  assert.deepEqual(added, images)
+  assert.equal(calls.length, 0, '画布图片复用原素材，不重新上传或复制')
 })
 
 test('library scrollbar stays in the sidebar gap rather than overlapping grid or list cards', () => {

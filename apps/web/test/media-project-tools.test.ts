@@ -210,7 +210,7 @@ test('standalone media project editor keeps the library visible and native scrol
     root.render(React.createElement(MediaProjectEditor, { sessionId: 's', designPath: '.monkeyai/design/s', node, nodes: [], onClose() { closed++ }, onConfirm() {} }))
   })
   assert.ok(container.querySelector('.media-project-library .media-project-source-browser'), '素材库无需点击按钮即常驻左侧')
-  assert.deepEqual([...container.querySelectorAll('.media-project-library-tools button span')].map(item => item.textContent), ['媒体', '文字', '图形', '效果', '转场', '调整'], '音频并入媒体，末尾留一个调整页签')
+  assert.deepEqual([...container.querySelectorAll('.media-project-library-tools button span')].map(item => item.textContent), ['媒体', '文字', '图片', '效果', '转场', '调整'], '音频并入媒体，末尾留一个调整页签')
   const transitionTab = container.querySelector<HTMLButtonElement>('.media-project-library-tools [aria-label="转场"]')!
   assert.equal(transitionTab.querySelector('img'), null, '不能把含黑底和文字的截图当作图标')
   assert.equal(transitionTab.querySelector('svg')?.getAttribute('stroke'), 'currentColor', '转场图标跟随工具栏主题颜色')
@@ -1725,6 +1725,39 @@ test('the editor leaves blank and canvas containers out of the library until the
   assert.match(container.querySelector('.media-project-source-list')!.textContent ?? '', /海报/, '导入的素材出现在素材库里')
   await React.act(async () => container.querySelector<HTMLButtonElement>('[aria-label="添加 海报 到时间线"]')!.click())
   assert.match(container.querySelector('.media-project-tracks')!.textContent ?? '', /海报/, '点卡片上的加号才落到时间轴')
+})
+
+test('图片页可将画布图片导入视频时间线并保存，支持撤销重做', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  window.HTMLMediaElement.prototype.pause = function () {}
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  const node = { id: 'p', type: 'media-project', projectKind: 'video', width: 640, height: 360, durationMs: 0, tracks: [] }
+  const image = { id: 'image', type: 'image', title: '画布海报', source: 'assets/images/poster.png', width: 640, height: 360 }
+  const blank = { ...image, id: 'blank', title: '空白图片', empty: true }
+  let saved: MediaProjectTrack[] = [], duration = 0
+  await React.act(async () => root.render(React.createElement(MediaProjectEditor, { sessionId: 's', designPath: 'd', node, nodes: [image, blank], onClose() {}, onConfirm(value: MediaProjectTrack[], ms: number) { saved = value; duration = ms } })))
+  const button = (name: string) => container.querySelector<HTMLButtonElement>('[aria-label="' + name + '"]')!
+  await React.act(async () => button('图片').click())
+  assert.match(container.querySelector('.media-project-source-empty')!.textContent ?? '', /从画布选择图片/)
+  await React.act(async () => container.querySelector<HTMLButtonElement>('.media-project-add-media')!.click())
+  assert.equal(container.querySelector('[aria-label="选择素材 空白图片"]'), null)
+  await React.act(async () => button('选择素材 画布海报').click())
+  await React.act(async () => container.querySelector<HTMLButtonElement>('.media-project-media-confirm')!.click())
+  assert.equal(container.querySelectorAll('.media-project-clip').length, 0)
+  await React.act(async () => button('添加 画布海报 到时间线').click())
+  assert.match(container.querySelector('.media-project-tracks')!.textContent ?? '', /画布海报/)
+  await React.act(async () => button('撤销').click())
+  assert.doesNotMatch(container.querySelector('.media-project-tracks')!.textContent ?? '', /画布海报/)
+  await React.act(async () => button('重做').click())
+  await React.act(async () => [...container.querySelectorAll<HTMLButtonElement>('button')].find(item => item.textContent === '保存')!.click())
+  assert.equal(saved[0]!.kind, 'video')
+  const clip = saved[0]!.clips[0] as MediaProjectMediaClip
+  assert.deepEqual([clip.kind, clip.source, clip.startMs, clip.durationMs], ['image', image.source, 0, 3000])
+  assert.equal(duration, 3000)
 })
 
 test('the playback clock wakes frame subscribers every tick and the editor only on discrete seeks', () => {

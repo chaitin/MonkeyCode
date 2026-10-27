@@ -54,7 +54,7 @@ export function readProjectFileDuration(url: string, kind: 'video' | 'audio', si
 
 const localMime: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', svg: 'image/svg+xml', mp4: 'video/mp4', webm: 'video/webm', mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4' }
 
-/** 图形面板只收 SVG；工程按图片片段使用，但素材库与媒体弹窗要能单独筛出来。 */
+/** SVG 与位图都按图片片段使用，素材库保留矢量图形标记。 */
 export const isSvgFile = (name: string) => /\.svg$/i.test(name)
 
 export function projectLocalFileMime(file: File): string {
