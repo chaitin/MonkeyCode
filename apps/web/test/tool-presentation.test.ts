@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { agentResult, capabilityResults, codeModeResult, continuedAgentId, describeTool, displayPath, editReplacements, globFiles, readFileLines, searchMatches, toolIdentity, toolInputPreview } from '../src/entities/tool-call/presentation.ts'
+import { agentResult, capabilityResults, codeModeError, codeModeResult, continuedAgentId, describeTool, displayPath, editReplacements, globFiles, readFileLines, searchMatches, toolIdentity, toolInputPreview, toolProgress } from '../src/entities/tool-call/presentation.ts'
 import zhCN from '../src/shared/i18n/locales/zh-CN.ts'
 import enUS from '../src/shared/i18n/locales/en-US.ts'
 
@@ -26,15 +26,37 @@ test('tool summaries describe the action and target without changing protocol in
   assert.equal(describeTool({ name: 'Read', title: 'Read', kind: 'read', input: { file_path: '/repo/a.ts', run_in_background: true } }).action, 'read')
 })
 
-test('code mode programs use a readable action label and parse the inner call ledger without hiding the raw result', () => {
+test('progress describes the active purpose without exposing commands or stale completed work', () => {
+  const command = { id: 'c', title: 'PowerShell function Get-Url', name: 'PowerShell', status: 'in_progress' as const, input: { command: 'function Get-Url { ... }', description: '正在检查浏览器环境' } }
+  assert.equal(toolProgress([command], '下载已完成', true).text, '正在检查浏览器环境')
+  const withoutDescription = { ...command, input: { command: 'function Get-Url { ... }' } }
+  assert.deepEqual(toolProgress([withoutDescription], '下载已完成', true), { text: undefined, action: 'command', target: '' })
+  const done = { ...command, status: 'completed' as const }
+  assert.equal(toolProgress([done], '已确认浏览器可用', false).text, '已确认浏览器可用')
+  assert.equal(toolProgress([done], undefined, false).text, '正在检查浏览器环境', 'an operation description is not rewritten as an unverified success')
+  const read = { id: 'r', title: 'Read', name: 'Read', status: 'in_progress' as const, input: { file_path: '/repo/README.md' } }
+  assert.deepEqual(toolProgress([read, done], undefined, true, '/repo'), { text: undefined, action: 'read', target: 'README.md' })
+  assert.equal(toolProgress([{ ...command, input: { description: '检查浏览器\n  环境' } }], undefined, true).text, '检查浏览器 环境')
+})
+
+test('code mode results only expose output and error, never the inner call ledger', () => {
   const described = describeTool({ name: 'ExecuteCode', title: 'ExecuteCode', input: { code: 'const a = await tools.Bash({ command: "ls" })' } })
   assert.equal(described.action, 'executeCode')
   assert.equal(described.summary, '')
   assert.equal(zhCN.tools.actions.executeCode, '运行程序')
   assert.equal(enUS.tools.actions.executeCode, 'Run program')
   const parsed = codeModeResult(JSON.stringify({ output: 'listed', error: 'program failed', tool_calls: [{ id: 't', name: 'Bash', status: 'error' }] }))
-  assert.deepEqual(parsed, { output: 'listed', error: 'program failed', tool_calls: [{ id: 't', name: 'Bash', status: 'error' }] })
+  assert.deepEqual(parsed, { output: 'listed', error: 'program failed' })
   assert.equal(codeModeResult('{"output":"partial'), null, 'truncated output falls back to the raw result')
+})
+
+test('program errors are independent of inner tool success and survive empty or unstructured output', () => {
+  const base = { name: 'ExecuteCode', status: 'completed' as const }
+  assert.equal(codeModeError({ ...base, output: JSON.stringify({ output: 'Created note.txt', error: 'ReferenceError: missing' }) }), 'ReferenceError: missing')
+  assert.equal(codeModeError({ ...base, output: JSON.stringify({ output: 'Created note.txt' }) }), undefined)
+  assert.equal(codeModeError({ ...base, status: 'failed', output: 'program failed' }), 'program failed')
+  assert.equal(codeModeError({ ...base, status: 'failed' }), '')
+  assert.equal(codeModeError({ ...base, name: 'Write', status: 'failed', output: 'tool failed' }), undefined)
 })
 
 test('workspace paths show relative to the workspace, external paths collapse to their file name, and Windows drives match case-insensitively', () => {

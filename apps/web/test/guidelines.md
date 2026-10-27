@@ -243,9 +243,9 @@
 - `edit-menu.test.ts`：回归场景包括：an editable field gets the full edit menu with platform shortcuts。
 - `error-boundary.test.ts`：经共享加载器验证异常隔离、重试、重置键恢复与助手消息纯文本回退。
 - `errors.test.ts`：抠图隔离与质量失败翻译为可操作提示、隐藏内部 reason；回归场景包括：ACP and Electron error envelopes retain their actual reason without stacks；引擎没在预算内回复时界面说"运行时长时间没有响应"，不显示引擎原文。
-- `execution-trace.browser.mjs`：真实会话页验证 208px 活动视口、流式跟随与上翻暂停、正文开始后收起、完成后键盘展开与工具详情；没有事件只显示等待状态；覆盖中英文、明暗主题、窄屏、减少动效和停止入口，截图仅写临时目录。
+- `execution-trace.browser.mjs`：真实会话页验证工具日志默认收起、用途摘要、键盘展开与连续重试不刷屏，以及代码模式并发归属、单行写入和真实调用计数、原始参数与程序详情按需展开、调用失败不在对话刷屏且错误仍可从程序详情取回，以及历史缺失内层事件时不补造步骤；同时验证 208px 活动视口、流式跟随与上翻暂停、正文开始后收起、完成后键盘展开与工具详情；没有事件只显示等待状态；覆盖中英文、明暗主题、窄屏、减少动效和停止入口，截图仅写临时目录。
 - `reply-activity.test.ts`：验证活动行仅在最新运行区间可见，普通提交让位、补充消息保留；覆盖阶段选择、工具忙闲与输出字数。
-- `execution-trace.test.ts`：验证工作区路径隔离、工具状态与摘要；思考和混合活动生成中保持展开，真实文本交给限高视口，正文开始或停止后收起；纯思考只用一层标题，历史记录可手动展开，媒体播放器保留在折叠区域之外。生成图片跟在对应生成步骤后、后续正文前，同一批横排，不沉到整段回复末尾；重复调用只出现一次，设计任务不重复贴已完成的图。横排翻页一次一张，首尾不再翻。
+- `execution-trace.test.ts`：验证代码模式按所属程序归组且包装不增加步骤与计数、默认行只保留动作和目标、完整参数与程序详情可取回、程序错误保留在详情且不增加默认失败提示、无事件不补造历史；验证工作区路径隔离、工具状态与摘要；工具与混合活动生成中默认收起，手动展开或收起后追加事件保留选择；标题直接显示用途或批次小结，真实文本点击后交给限高视口，正文开始或停止后收起；纯思考只用一层标题，历史记录可手动展开，媒体播放器保留在折叠区域之外。生成图片跟在对应生成步骤后、后续正文前，同一批横排，不沉到整段回复末尾；重复调用只出现一次，设计任务不重复贴已完成的图。横排翻页一次一张，首尾不再翻。
 - `duration.test.ts`：一轮用时文案的单位取舍与不足一秒的说法。
 - `message-footer.test.ts`：页脚的用时只给带起止时间的助手消息；补充消息前仅标分段结束，没有 endedAt 不标已结束；正文未到时活动行仍可用且不伪造用时。流式中的已用时按 runtime 起点加本机间隔每秒走字，新内容到达后不重复计时。
 - `expert-chip.test.ts`：验证输入框专家标识：通用助理不显示，选中专家显示名称与说明，新对话可改回通用助理，已有会话以资源状态为准且只读。
@@ -276,7 +276,7 @@
 - `mention-search.test.ts`：回归场景包括：mention search debounces keystrokes, serves repeats from cache, and drops stale responses。
 - `mermaid-rendering.test.ts`：测试入口；与同名源码能力共同验证。
 - `mermaid.test.ts`：回归场景包括：viewer SVG keeps the entire viewBox and gives markers, labels and styles independent IDs。
-- `message-blocks.test.ts`：回归场景包括：adjacent thoughts and tools form one process block while prose keeps its chronological position。
+- `message-blocks.test.ts`：验证并发程序的子调用归属、兄弟顺序和缺失父调用不隐藏工具；回归场景包括：adjacent thoughts and tools form one process block while prose keeps its chronological position。
 - `native-viewport.test.ts`：验证遮挡来源、重叠区域、透明度过滤、动画目标筛选与原生视口裁切；覆盖 14px/22px 外层圆角、矩形中间层、内外裁切合并及不贴角时不误裁。
 - `native-viewport-diagnostics.test.ts`：验证去重、内容排除、同步与异步失败重试，以及 A → B → A 状态下的迟到失败隔离。
 - `navigation-geometry.test.ts`：验证不同视口下网页高度增长保持首屏位置与宽度、短页面居中、多页面宽度、空/极小视口及节点尺寸不变；回归场景包括：navigation bounds include negative coordinates and rotated images；非幻灯片落到缩放下限时仍总览，单个失控超大节点不把短节点放大到铺满视口。
@@ -320,9 +320,9 @@
 - `terminal-clipboard.test.ts`：回归场景包括：macOS copies and pastes with Cmd and leaves everything else to xterm；macOS 的 ⌘K 清屏，其他平台的 Ctrl+K 留给 shell，清屏的菜单标签只在 macOS 有。
 - `terminal-pane.test.ts`：实际终端服务、传输和 xterm 验证显示缓存、标题、焦点、剪贴板与 ⌘K 清屏（吃掉按键、不落到全局快捷键）；恢复不启动 shell。隔离 DOM 提供 JSDOM 的真实 MutationObserver，结束后恢复全局对象。
 - `thinking-preferences.test.ts`：通过共享加载器验证偏好串行保存、配置版本保护与账号切换后的响应隔离。
-- `tool-details.test.ts`：回归命令与结果复制、文件/搜索/编辑专用视图、未知 MCP 完整原始参数及空值类型、结果优先且调用详情默认收起；后台命令审批直接显示完整命令与目录。
+- `tool-details.test.ts`：回归命令与结果复制、文件/搜索/编辑专用视图、未知 MCP 与内层内置工具的完整原始参数及空值类型、结果优先且调用详情默认收起；后台命令审批直接显示完整命令与目录；程序代码与输出在次级详情展开前不挂载，覆盖普通和浏览器内层工具。
 - `tool-output.test.ts`：回归场景包括：a truncated tool output shows its full length and loads the complete text on demand without touching the call。
-- `tool-presentation.test.ts`：回归真实命令、MCP 身份与参数分离、原始命名空间和参数类型保留、路径脱敏与输出解析。
+- `tool-presentation.test.ts`：回归真实命令、MCP 身份与参数分离、原始命名空间和参数类型保留、路径脱敏与输出解析；程序结果只拆分 output/error，不读取内层调用账本；程序错误独立于内层工具状态，包含空输出与非结构化失败；进度优先当前用途，不暴露命令或把旧小结冒充新进度。
 - `tool-summary-ui.test.ts`：验证摘要让位于等待提示、任务计划优先；回复已有活动行时不重复运行文案，查看历史时恢复摘要或默认状态。
 - `transcript-scroll.test.ts`：真实 store 与转录接线，验证快速发送、延迟回执、空闲/运行中历史窗口、导航被新发送替换、减少动态效果及历史失败不提交。
 - `transcript-scroll.browser.mjs`：真实会话页、输入框、发送编排和贴底库；验证上翻后点击/Enter 发送、快速/延迟回执、多行输入收缩、后续输出跟随及手动上翻退出；隔离队列应答，截图写临时目录。

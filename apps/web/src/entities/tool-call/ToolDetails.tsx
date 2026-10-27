@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖工具投影、展示转换、全文读取和浏览器工具详情。
- * [OUTPUT]: 结果优先的工具详情，正文、命令、名称与参数可复制；审批直接展示输入；代码模式分开显示程序、输出和错误，原始 JSON 收在可折叠区排错。
+ * [OUTPUT]: 结果优先的工具详情，正文、命令、名称与参数可复制；审批直接展示输入；内层调用保留完整参数，所属程序详情按需展开，代码模式只拆分程序、输出和错误，原始 JSON 收在可折叠区排错。
  * [POS]: 通用工具详情入口；全文按需读取，浏览器工具交给专用组件。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -178,14 +178,23 @@ function useFullOutput(call: ToolCallView, sessionId?: string) {
   return { output: full ?? call.output, truncated: Boolean(call.outputTruncated) && full === null, loadable: Boolean(sessionId), state, load }
 }
 
-export function ToolDetails({ call, cwd = '', running = false, approval = false, sessionId, actions }: { call: ToolCallView; cwd?: string; running?: boolean; approval?: boolean; sessionId?: string; actions?: ReactNode }) {
+function ParentProgramDetails({ call, cwd, running, sessionId }: { call: ToolCallView; cwd: string; running: boolean; sessionId?: string }) {
+  const { t } = useTranslation()
+  const [open, setOpen] = useState(false)
+  return <details className="tool-call-details tool-program-details" onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary><HugeiconsIcon icon={ArrowRight01Icon} size={12} aria-hidden="true" /><span>{t('tools.programDetails')}</span></summary>
+    {open && <ToolDetails call={call} cwd={cwd} running={running} sessionId={sessionId} />}
+  </details>
+}
+
+export function ToolDetails({ call, parentProgram, cwd = '', running = false, approval = false, sessionId, actions }: { call: ToolCallView; parentProgram?: ToolCallView; cwd?: string; running?: boolean; approval?: boolean; sessionId?: string; actions?: ReactNode }) {
   const { t } = useTranslation()
   const full = useFullOutput(call, sessionId)
   const output = full.output
   const input = inputRecord(call.input)
   const labels = useServerLabels()
   const { action } = describeTool(call, cwd, labels)
-  // 代码模式的输出是 {output,error,tool_calls}；程序正文和内层调用已经分开显示，原始 JSON 只留在可折叠区里排错。
+  // 只拆分程序输出与错误；内层调用来自事件，原始 JSON 仅用于排错。
   const program = action === 'executeCode'
   const programResult = program && output !== undefined ? codeModeResult(output) : null
   const rawResult = program ? (() => {
@@ -220,7 +229,8 @@ export function ToolDetails({ call, cwd = '', running = false, approval = false,
   if (typeof input.timeout === 'number') fields.push({ key: 'timeout', value: t('tools.milliseconds', { count: input.timeout }) })
   if (input.run_in_background === true) fields.push({ key: 'execution', value: t('tools.background') })
 
-  if (!approval && sessionId && call.name?.startsWith('mcp__monkeyai_browser__')) return <BrowserToolDetails key={sessionId + '/' + call.id} call={call} sessionId={sessionId} />
+  const parentDetails = parentProgram ? <ParentProgramDetails call={parentProgram} cwd={cwd} running={running} sessionId={sessionId} /> : null
+  if (!approval && sessionId && call.name?.startsWith('mcp__monkeyai_browser__')) return <><BrowserToolDetails key={sessionId + '/' + call.id} call={call} sessionId={sessionId} />{parentDetails}</>
 
   const parameters = <>
     <div className="tool-call-identity">
@@ -228,7 +238,7 @@ export function ToolDetails({ call, cwd = '', running = false, approval = false,
       {call.name && <CopyButton text={call.name} label={t('tools.copyName')} />}
     </div>
     {!generic && inputText(input, 'description') && <p className="tool-call-description select-text">{inputText(input, 'description')}</p>}
-    {generic ? <ToolParameters input={call.input} /> : <>
+    {generic || call.parentToolCallId ? <ToolParameters input={call.input} /> : <>
       {fields.length > 0 && <dl className="tool-fields [&_dd]:select-text">
         {fields.map(field => <div key={field.key}>
           <dt>{t('tools.fields.' + field.key)}</dt>
@@ -357,6 +367,7 @@ export function ToolDetails({ call, cwd = '', running = false, approval = false,
         </summary>
         <div className="tool-call-body">{parameters}{program && <ToolParameters input={call.input} />}</div>
       </details>}
+      {parentDetails}
     </div>
   )
 }

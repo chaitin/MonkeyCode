@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实消息分组、工具摘要，以及隔离 Hook 状态的 AssistantMessage。
- * [OUTPUT]: 验证实时思考单行刷新、工具活动保持展开、完成后折叠与历史完整思考展开。
+ * [OUTPUT]: 验证用途进度、实时日志默认收起与手动展开、历史思考、内层工具精简展示与计数、原始详情可取回，以及调用失败不刷屏、错误详情按需查看。
  * [POS]: 会话执行过程的组件回归，不连接运行时或执行工具。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -114,6 +114,118 @@ function elements(node: any): any[] {
   return [node, ...elements(node.props.children)]
 }
 
+function expandTrace(f: ReturnType<typeof fixture>, trace: any) {
+  const render = f.renderer(trace)
+  render().props.onOpenChange(true)
+  return render()
+}
+
+test('inner tool rows show compact actions while retaining the correct parent program in details', () => {
+  const f = fixture()
+  const input = { file_path: 'README.md', offset: 0, limit: 20 }
+  const toolCalls = {
+    first: { id: 'first', name: 'ExecuteCode', title: 'ExecuteCode', status: 'in_progress' },
+    second: { id: 'second', name: 'ExecuteCode', title: 'ExecuteCode', status: 'in_progress' },
+    read: { id: 'read', name: 'Read', title: 'Read README.md', status: 'in_progress', parentToolCallId: 'first', input },
+    grep: { id: 'grep', name: 'Grep', title: 'Grep', status: 'completed', parentToolCallId: 'second', input: { pattern: 'test' } },
+  }
+  const parts = ['first', 'second', 'grep', 'read'].map(toolCallId => ({ type: 'tool_call', toolCallId }))
+  const tree = f.assistant({ parts, toolCalls, running: true, streaming: true })
+  const trace = elements(tree).find(node => typeof node.type === 'function' && node.type.name === 'ExecutionTrace')
+  const rendered = expandTrace(f, trace)
+  const list = elements(rendered).find(node => node.type === 'ol')
+  assert.equal(list.props.children.length, 2)
+  for (const [index, id] of ['read', 'grep'].entries()) {
+    const item = list.props.children[index]
+    assert.equal(item.props['data-program-id'], index === 0 ? 'first' : 'second')
+    const child = elements(item).find(node => typeof node.type === 'function' && node.type.name === 'ToolStep')
+    assert.equal(child.props.parentProgram.id, index === 0 ? 'first' : 'second')
+    assert.equal(child.props.call.id, id)
+    assert.equal(elements(item).some(node => node.type === 'SubagentStep'), false)
+    if (id !== 'read') continue
+    const renderRead = f.renderer(child)
+    const read = renderRead()
+    assert.equal(elements(read).some(node => node.type === 'ToolName' || node.type === 'code'), false)
+    assert.equal(elements(read).find(node => node.props.className === 'execution-tool-name').props.children, 'tools.actions.read')
+    assert.equal(elements(read).find(node => node.props.className === 'execution-tool-summary').props.children, 'README.md')
+    assert.equal(elements(read).find(node => node.type === 'CollapsibleTrigger').props.title, 'Read · README.md')
+    read.props.onOpenChange(true)
+    const details = elements(renderRead()).find(node => node.type === 'ToolDetails')
+    assert.deepEqual(details.props.call.input, input)
+    assert.equal(details.props.parentProgram.id, 'first')
+  }
+})
+
+test('a successful write appears once, counts once, and keeps its content out of the default row', () => {
+  const f = fixture({ 'react-i18next': { useTranslation: () => ({ t: (key: string, options?: { count: number }) => key === 'session.executionCalls' ? String(options?.count) : key }) } })
+  const toolCalls = {
+    code: { id: 'code', name: 'ExecuteCode', title: 'ExecuteCode', status: 'completed', input: { code: 'program-body' }, output: JSON.stringify({ output: 'Created note.txt' }) },
+    write: { id: 'write', name: 'Write', title: 'Write note.txt', status: 'completed', parentToolCallId: 'code', input: { file_path: 'note.txt', content: 'file-content' }, output: 'Created note.txt' },
+  }
+  const tree = f.assistant({ parts: ['code', 'write'].map(toolCallId => ({ type: 'tool_call', toolCallId })), toolCalls, running: true, streaming: true })
+  const trace = elements(tree).find(node => typeof node.type === 'function' && node.type.name === 'ExecutionTrace')
+  const visible = elements(expandTrace(f, trace))
+  assert.equal(visible.find(node => node.props.className === 'execution-summary-count').props.children, '1')
+  const rows = visible.filter(node => typeof node.type === 'function' && node.type.name === 'ToolStep')
+  assert.equal(rows.length, 1)
+  assert.equal(rows[0].props.call.id, 'write')
+  const row = elements(f.renderer(rows[0])())
+  assert.equal(row.some(node => node.type === 'ToolDetails'), false)
+  assert.equal(row.find(node => node.props.className === 'execution-tool-summary').props.children, 'note.txt')
+})
+
+test('program failures do not add default alerts, and remain inspectable through inner tool details', () => {
+  const f = fixture()
+  const code = { id: 'code', name: 'ExecuteCode', title: 'ExecuteCode', status: 'failed', output: JSON.stringify({ output: 'Created note.txt', error: 'ReferenceError: missing is not defined' }) }
+  const write = { id: 'write', name: 'Write', title: 'Write', status: 'completed', parentToolCallId: 'code' }
+  const tree = f.assistant({ parts: ['code', 'write'].map(toolCallId => ({ type: 'tool_call', toolCallId })), toolCalls: { code, write }, running: false, streaming: false })
+  const trace = elements(tree).find(node => typeof node.type === 'function' && node.type.name === 'ExecutionTrace')
+  const render = f.renderer(trace)
+  const collapsed = render()
+  assert.equal(collapsed.props.open, false)
+  assert.equal(elements(collapsed).some(node => node.props.role === 'alert' || node.type === 'pre'), false)
+  collapsed.props.onOpenChange(true)
+  const rows = elements(render()).filter(node => typeof node.type === 'function' && node.type.name === 'ToolStep')
+  assert.equal(rows.length, 1)
+  assert.equal(rows[0].props.call.status, 'completed')
+  assert.equal(rows[0].props.parentProgram, code)
+  const renderWrite = f.renderer(rows[0])
+  renderWrite().props.onOpenChange(true)
+  const details = elements(renderWrite()).find(node => node.type === 'ToolDetails')
+  assert.equal(details.props.parentProgram.output, code.output)
+})
+
+test('repeated program failures stay in their records instead of adding banners to the conversation', () => {
+  const f = fixture()
+  const toolCalls = {
+    first: { id: 'first', name: 'ExecuteCode', title: 'ExecuteCode', status: 'failed', output: JSON.stringify({ output: '', error: 'First failure' }) },
+    second: { id: 'second', name: 'ExecuteCode', title: 'ExecuteCode', status: 'failed', output: JSON.stringify({ output: '', error: 'Second failure' }) },
+    third: { id: 'third', name: 'ExecuteCode', title: 'ExecuteCode', status: 'completed', output: JSON.stringify({ output: 'done' }) },
+  }
+  const tree = f.assistant({ parts: Object.keys(toolCalls).map(toolCallId => ({ type: 'tool_call', toolCallId })), toolCalls, running: false, streaming: false })
+  const trace = elements(tree).find(node => typeof node.type === 'function' && node.type.name === 'ExecutionTrace')
+  const render = f.renderer(trace)
+  const collapsed = render()
+  assert.equal(elements(collapsed).some(node => node.props.role === 'alert' || node.type === 'pre'), false)
+  collapsed.props.onOpenChange(true)
+  const expanded = render()
+  assert.equal(elements(expanded).some(node => node.props.role === 'alert'), false)
+  const rows = elements(expanded).filter(node => typeof node.type === 'function' && node.type.name === 'ToolStep')
+  assert.deepEqual(rows.map(node => node.props.call.output), Object.values(toolCalls).map(call => call.output))
+})
+
+test('a program result ledger never creates steps missing from history', () => {
+  const f = fixture()
+  const call = { id: 'code', name: 'ExecuteCode', title: 'ExecuteCode', status: 'completed', output: JSON.stringify({ output: '', tool_calls: [{ id: 'inner', name: 'Read', status: 'completed' }] }) }
+  const tree = f.assistant({ parts: [{ type: 'tool_call', toolCallId: 'code' }], toolCalls: { code: call }, running: false, streaming: false })
+  const trace = elements(tree).find(node => typeof node.type === 'function' && node.type.name === 'ExecutionTrace')
+  const render = f.renderer(trace)
+  render().props.onOpenChange(true)
+  const visible = elements(render())
+  assert.equal(visible.filter(node => typeof node.type === 'function' && node.type.name === 'ToolStep').length, 1)
+  assert.equal(visible.some(node => node.props.className === 'execution-steps execution-inner-steps'), false)
+})
+
 test('tool paths stay workspace-relative and redact external host paths', () => {
   assert.equal(presentation.displayPath('/workspace/notes.md', '/workspace'), 'notes.md')
   assert.equal(presentation.displayPath('/Users/alice/Library/Application Support/MonkeyAI/research.md', '/workspace'), 'research.md')
@@ -188,7 +300,7 @@ test('generated images stay with the generation step and do not sink below later
   assert.deepEqual(waitingOrder, ['等待', 'image', '还没好'])
 })
 
-test('live activity stays open, streams thoughts, and collapses when assistant text follows or execution ends', () => {
+test('live activity starts collapsed, preserves manual disclosure while streaming, and collapses when answering or stopped', () => {
   const f = fixture()
   const parts = [
     { type: 'text', text: 'Introduction' },
@@ -201,6 +313,10 @@ test('live activity stays open, streams thoughts, and collapses when assistant t
   const traceElement = elements(tree).find((node) => typeof node.type === 'function' && node.type.name === 'ExecutionTrace')
   const trace = { type: traceElement.type, props: { ...traceElement.props } }
   const render = f.renderer(trace)
+  const collapsed = render()
+  assert.equal(collapsed.props.open, false)
+  assert.equal(elements(collapsed).some(node => node.type === 'ActivityViewport'), false)
+  collapsed.props.onOpenChange(true)
   const expanded = render()
   assert.equal(expanded.props.open, true)
   assert.equal(
@@ -248,11 +364,12 @@ test('live activity stays open, streams thoughts, and collapses when assistant t
   expanded.props.onOpenChange(false)
   trace.props.block = blocks.groupAssistantParts([...parts, { type: 'thought', text: 'More reasoning streamed tail' }] as any, toolCalls)[1]
   const stillOpen = render()
-  assert.equal(stillOpen.props.open, true, '活动中始终展开，不允许意外隐藏进度')
+  assert.equal(stillOpen.props.open, false, '用户收起后追加事件不能再次展开')
   assert.equal(stillOpen.props['aria-busy'], true)
-  assert.equal(elements(stillOpen).find(node => node.props?.className === 'execution-summary').props.role, 'status')
-  assert.equal(elements(stillOpen).filter((node) => node.type === 'ol').length, 1)
-  assert.equal(elements(stillOpen).find(node => node.type === 'ActivityViewport').props.active, true)
+  assert.equal(elements(stillOpen).find(node => node.props?.className === 'execution-summary').type, 'CollapsibleTrigger')
+  assert.equal(elements(stillOpen).filter((node) => node.type === 'ol').length, 0)
+  stillOpen.props.onOpenChange(true)
+  assert.equal(elements(render()).find(node => node.type === 'ActivityViewport').props.active, true)
   const proseParts = [...parts, { type: 'thought', text: 'More reasoning streamed tail' }, { type: 'text', text: 'I will now install dependencies.' }]
   const prose = f.assistant({ parts: proseParts, toolCalls, running: true, streaming: true })
   Object.assign(trace.props, elements(prose).find((node) => node.type === trace.type).props)
@@ -275,7 +392,7 @@ test('live activity stays open, streams thoughts, and collapses when assistant t
   assert.equal(render().props.open, false, 'the next process does not reopen the previous one')
   const nextTrace = { type: traces[1].type, props: { ...traces[1].props } }
   const renderNext = f.renderer(nextTrace)
-  assert.equal(renderNext().props.open, true, 'the new process automatically shows its steps')
+  assert.equal(renderNext().props.open, false, 'a new process waits for an explicit click')
   nextTrace.props.running = false
   nextTrace.props.current = false
   assert.equal(elements(renderNext()).some((node) => node.props?.className === 'running-node'), false)
@@ -340,7 +457,7 @@ test('failed calls are marked on their own rows, not counted again in the trace 
   assert.equal(elements(heading).some((node) => node.props?.className === 'execution-failed'), false)
 })
 
-test('the batch summary takes the sub-heading slot from the call count, leaving the trace label fixed', () => {
+test('the collapsed heading states the actual purpose instead of a generic label and call count', () => {
   const f = fixture()
   const parts = [
     { type: 'tool_call', toolCallId: 'read' },
@@ -354,21 +471,19 @@ test('the batch summary takes the sub-heading slot from the call count, leaving 
     const pick = (className: string) => elements(rendered).find((node) => node.props?.className === className)
     return { label: pick('execution-summary-label'), count: pick('execution-summary-count'), detail: pick('execution-summary-detail') }
   }
-  // 小结没到（或引擎生成失败、开关关掉）时维持原样：固定标签 + 调用次数
   const before = row(plain)
-  assert.equal(before.label.props.children.props.children, 'session.executionProcess')
-  assert.equal(before.count.props.children, 'session.executionCalls')
+  assert.equal(before.label.props.children.props.children, 'tools.actions.grep')
+  assert.equal(before.count, undefined)
   assert.equal(before.detail, undefined)
-  // 小结到了就占掉调用次数那个位置，标签不动；挂 title 供悬停看全文，超长由 CSS 省略
   const summarised = {
     read: { ...plain.read, summary: '检查了认证实现' },
     grep: { ...plain.grep, summary: '检查了认证实现' },
   }
   const after = row(summarised)
-  assert.equal(after.label.props.children.props.children, 'session.executionProcess', '左边的标签是固定锚点，不随小结变')
+  assert.equal(after.label.props.children.props.children, '检查了认证实现')
   assert.equal(after.count, undefined, '小结顶掉了没信息量的调用次数')
-  assert.equal(after.detail.props.children, '检查了认证实现')
-  assert.equal(after.detail.props.title, '检查了认证实现')
+  assert.equal(after.detail, undefined)
+  assert.equal(after.label.props.title, '检查了认证实现')
 })
 
 test('pure thinking refreshes one preview line and preserves complete reasoning for history', () => {
@@ -430,5 +545,5 @@ test('pure thinking refreshes one preview line and preserves complete reasoning 
   const mixedTrace = elements(mixed).find((node) => typeof node.type === 'function' && node.type.name === 'ExecutionTrace')
   assert.equal(mixedTrace.type, doneTrace.type, '仍是同一个组件，React 不会卸载重建')
   const grown = f.renderer({ type: mixedTrace.type, props: { ...mixedTrace.props, block: { ...mixedTrace.props.block }, } })()
-  assert.equal(label(grown).props.children.props.children, 'session.executionProcess')
+  assert.equal(label(grown).props.children.props.children, 'tools.actions.read notes')
 })

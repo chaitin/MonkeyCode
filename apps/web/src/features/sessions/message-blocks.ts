@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 消息分片与工具名称、批次摘要。
- * [OUTPUT]: 导出执行过程块类型和 groupAssistantParts，合并相邻步骤并保留正文顺序。
+ * [OUTPUT]: 合并相邻过程步骤并保留正文顺序，按事件父调用 id 将内层工具分组到所属程序。
  * [POS]: AssistantMessage 的分组投影；跳过计划工具，压缩与错误记录独立成块。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -11,6 +11,23 @@ export interface ProcessStep {
   index: number
   part: ProcessPart
 }
+export interface ProcessStepGroup extends ProcessStep {
+  children: ProcessStep[]
+}
+
+/** 只关联同一执行段里实际出现的调用，不从程序输出或代码中推断子步骤。 */
+export function groupExecutionSteps(steps: ProcessStep[], toolCalls: Record<string, { name?: string; parentToolCallId?: string }>): ProcessStepGroup[] {
+  const groups = steps.map(step => ({ ...step, children: [] as ProcessStep[] }))
+  const programs = new Map(groups.flatMap(group => group.part.type === 'tool_call' && toolCalls[group.part.toolCallId]?.name === 'ExecuteCode' ? [[group.part.toolCallId, group] as const] : []))
+  return groups.filter(group => {
+    const call = group.part.type === 'tool_call' ? toolCalls[group.part.toolCallId] : undefined
+    const parent = call?.parentToolCallId ? programs.get(call.parentToolCallId) : undefined
+    if (!parent || call?.name === 'ExecuteCode') return true
+    parent.children.push(group)
+    return false
+  })
+}
+
 export interface ProcessBlock {
   type: 'process'
   index: number

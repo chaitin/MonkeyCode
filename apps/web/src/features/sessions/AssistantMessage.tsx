@@ -1,10 +1,10 @@
 /**
  * [INPUT]: 助手消息分片、工具调用投影、来源会话和文件打开回调。
- * [OUTPUT]: 带已验证文件引用的正文与实时活动流；思考单行刷新、工具在限高视口展示，代码模式的内层调用缩进到发起它的程序下，结束后可展开完整思考。生成图片跟在对应生成步骤后并横排，一排放不下时滚轮翻看，不集中接到回复末尾。
- * [POS]: 会话消息展示；活动中思考单行预览、工具保持展开，历史记录可手动展开，整轮阶段与耗时仍由回复末尾活动行提供。
+ * [OUTPUT]: 带已验证文件引用的正文与实时活动流；思考单行刷新、工具日志默认收起，标题显示真实用途，点击后在限高视口查看，代码模式默认只展示实际工具动作，程序代码与输出收进详情，调用失败仅在展开记录后查看，不在正文旁重复提示，结束后可展开完整思考。生成图片跟在对应生成步骤后并横排，一排放不下时滚轮翻看，不集中接到回复末尾。
+ * [POS]: 会话消息展示；活动中思考单行预览、工具日志由用户按需展开，历史记录可手动展开，整轮阶段与耗时仍由回复末尾活动行提供。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { memo, useEffect, useMemo, useState } from 'react'
+import { memo, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Alert02Icon, ArrowRight01Icon, Tick02Icon } from '@hugeicons/core-free-icons'
@@ -14,12 +14,12 @@ import { useMessageFiles } from './useMessageFiles'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@monkeyai/ui/components/collapsible'
 import { Markdown, type MarkdownImages } from '@/shared/markdown/Markdown'
 import { AttachmentImage } from '@/entities/image-preview/AttachmentImage'
-import { continuedAgentId, describeTool, toolIdentity, toolInputPreview } from '@/entities/tool-call/presentation'
+import { continuedAgentId, describeTool, toolIdentity, toolInputPreview, toolProgress } from '@/entities/tool-call/presentation'
 import { useServerLabels } from '@/entities/tool-call/server-labels'
 import { ToolDetails } from '@/entities/tool-call/ToolDetails'
 import { ToolName } from '@/entities/tool-call/ToolName'
 import type { ViewToolCall } from './store'
-import { groupAssistantParts, type ProcessBlock } from './message-blocks'
+import { groupAssistantParts, groupExecutionSteps, type ProcessBlock, type ProcessStep } from './message-blocks'
 import { CompactionNotice } from './CompactionNotice'
 import { ErrorNotice } from './ErrorNotice'
 import { SubagentStep } from './SubagentStep'
@@ -136,22 +136,38 @@ function ExecutionTrace({
   // 思考长出工具时保留同一个组件；后续工具追加复用视口，避免滚动位置重置。
   const pureThought = block.steps.every(({ part }) => part.type === 'thought')
   const [expanded, setExpanded] = useState(false)
-  const open = executing ? !pureThought : expanded
+  const open = executing && pureThought ? false : expanded
   useEffect(() => setExpanded(false), [executing])
-  const calls = block.steps.flatMap(({ part }) => (part.type === 'tool_call' && toolCalls[part.toolCallId] ? [toolCalls[part.toolCallId]] : []))
+  const groups = groupExecutionSteps(block.steps, toolCalls)
+  const visibleSteps = groups.flatMap(group => group.children.length ? group.children : [group])
+  const calls = visibleSteps.flatMap(({ part }) => (part.type === 'tool_call' && toolCalls[part.toolCallId] ? [toolCalls[part.toolCallId]] : []))
   const thoughts = pureThought ? block.steps.map(({ part }) => (part.type === 'thought' ? part.text : '')).join('') : null
   const label = t(pureThought ? 'session.thought' : 'session.executionProcess')
+  const progress = toolProgress(calls, block.summary, executing, cwd)
+  const purpose = progress.text || [t('tools.actions.' + progress.action), progress.target].filter(Boolean).join(' ')
+  const renderStep = ({ part, index }: ProcessStep, parentProgram?: ViewToolCall): ReactNode => {
+    const call = part.type === 'tool_call' ? toolCalls[part.toolCallId] : undefined
+    return (
+      <li key={index} className="execution-step" data-program-id={call?.parentToolCallId}>
+        {part.type === 'thought' ? (
+          <ThoughtStep text={part.text} live={executing} streaming={executing && index === lastPartIndex} />
+        ) : call?.name === 'Agent' || continuedAgentId(call) ? (
+          <SubagentStep call={call!} parentProgram={parentProgram} running={running} cwd={cwd} sessionId={sessionId} />
+        ) : (
+          <ToolStep call={call!} parentProgram={parentProgram} running={running} cwd={cwd} sessionId={sessionId} />
+        )}
+      </li>
+    )
+  }
   const heading = <>
-    <span className="execution-summary-label"><span className={executing ? 'activity-shine' : undefined}>{label}</span></span>
+    <span className="execution-summary-label" data-purpose={thoughts === null || undefined} title={thoughts === null ? purpose : undefined}><span className={executing ? 'activity-shine' : undefined}>{thoughts === null ? purpose : label}</span></span>
     {executing && thoughts !== null && <span className="execution-thought-preview"><span>{thoughtTail(thoughts)}</span></span>}
-    {thoughts === null && (block.summary ? (
-      <span className="execution-summary-detail" title={block.summary}>{block.summary}</span>
-    ) : calls.length > 0 && <span className="execution-summary-count">{t('session.executionCalls', { count: calls.length })}</span>)}
+    {open && thoughts === null && calls.length > 0 && <span className="execution-summary-count">{t('session.executionCalls', { count: calls.length })}</span>}
   </>
 
   return (
-    <Collapsible open={open} onOpenChange={next => { if (!executing) setExpanded(next) }} className="execution-trace" data-working={executing || undefined} aria-busy={executing}>
-      {executing ? <div className="execution-summary" role="status">{heading}</div> : (
+    <Collapsible open={open} onOpenChange={next => { if (!(executing && pureThought)) setExpanded(next) }} className="execution-trace" data-working={executing || undefined} aria-busy={executing}>
+      {executing && pureThought ? <div className="execution-summary" role="status">{heading}</div> : (
         <CollapsibleTrigger className="execution-summary" title={t(pureThought ? (open ? 'session.thoughtCollapse' : 'session.thoughtExpand') : open ? 'session.executionCollapse' : 'session.executionExpand')}>
           {heading}
           <span className="execution-toggle-hint" aria-hidden="true">{t(open ? 'session.executionCollapseAction' : 'session.executionExpandAction')}</span>
@@ -161,20 +177,9 @@ function ExecutionTrace({
         {open && <ActivityViewport active={executing} label={label}>
           {thoughts !== null ? <Markdown variant="chat" text={thoughts} streaming={executing} className="execution-thought-text" /> : (
             <ol className="execution-steps">
-              {block.steps.map(({ part, index }) => {
-                const call = part.type === 'tool_call' ? toolCalls[part.toolCallId] : undefined
-                const nested = Boolean(call?.parentToolCallId && toolCalls[call.parentToolCallId])
-                return (
-                <li key={index} className="execution-step" data-nested={nested || undefined}>
-                  {part.type === 'thought' ? (
-                    <ThoughtStep text={part.text} live={executing} streaming={executing && index === lastPartIndex} />
-                  ) : toolCalls[part.toolCallId]?.name === 'Agent' || continuedAgentId(toolCalls[part.toolCallId]) ? (
-                    <SubagentStep call={toolCalls[part.toolCallId]} running={running} cwd={cwd} sessionId={sessionId} />
-                  ) : (
-                    <ToolStep call={toolCalls[part.toolCallId]} running={running} cwd={cwd} sessionId={sessionId} />
-                  )}
-                </li>
-                )
+              {groups.flatMap(group => {
+                const parentProgram = group.part.type === 'tool_call' ? toolCalls[group.part.toolCallId] : undefined
+                return group.children.length ? group.children.map(child => renderStep(child, parentProgram)) : [renderStep(group)]
               })}
             </ol>
           )}
@@ -206,19 +211,20 @@ function ThoughtStep({ text, streaming, live }: { text: string; streaming: boole
   )
 }
 
-function ToolStep({ call, running, cwd, sessionId }: { call: ViewToolCall; running: boolean; cwd: string; sessionId?: string }) {
+function ToolStep({ call, parentProgram, running, cwd, sessionId }: { call: ViewToolCall; parentProgram?: ViewToolCall; running: boolean; cwd: string; sessionId?: string }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const active = running && (call.status === 'in_progress' || call.status === 'pending')
   const labels = useServerLabels()
   const { action, summary, fullSummary, code, isPath } = describeTool(call, cwd, labels)
+  const inner = Boolean(call.parentToolCallId)
   const identity = action === 'other' && call.name ? toolIdentity(call.name, labels) : null
   const parameter = identity ? toolInputPreview(call.input) : undefined
-  const hasDetail = call.input !== undefined || call.output !== undefined
+  const hasDetail = call.input !== undefined || call.output !== undefined || Boolean(parentProgram)
   const status = call.status === 'failed' ? 'failed' : call.status === 'completed' ? 'completed' : active ? 'running' : 'unfinished'
 
   return (
-    <Collapsible open={open} onOpenChange={setOpen} className="execution-tool" data-active={active || undefined}>
+    <Collapsible open={open} onOpenChange={setOpen} className="execution-tool" data-inner={inner || undefined} data-active={active || undefined}>
       <span className="execution-marker" data-status={status} title={t('session.executionStatus.' + status)} aria-label={t('session.executionStatus.' + status)}>
         {active ? (
           <span className="running-node" />
@@ -239,7 +245,7 @@ function ToolStep({ call, running, cwd, sessionId }: { call: ViewToolCall; runni
         )}
         {hasDetail && <HugeiconsIcon icon={ArrowRight01Icon} size={11} strokeWidth={1.6} className="execution-chevron" data-open={open || undefined} aria-hidden="true" />}
       </CollapsibleTrigger>
-      <CollapsibleContent>{open && hasDetail && <ToolDetails call={call} cwd={cwd} running={running} sessionId={sessionId} />}</CollapsibleContent>
+      <CollapsibleContent>{open && hasDetail && <ToolDetails call={call} parentProgram={parentProgram} cwd={cwd} running={running} sessionId={sessionId} />}</CollapsibleContent>
     </Collapsible>
   )
 }

@@ -440,7 +440,7 @@ export default {
       subagent_type: 'Agent role', task_id: 'Task', operation: 'Operation', to: 'Recipient', name: 'Name', skill: 'Skill', capabilities: 'Load targets',
       startLine: 'Start line', limit: 'Line limit', timeout: 'Timeout', execution: 'Execution',
     },
-    currentFolder: 'Project directory', command: 'Command', fileContent: 'File content', writeContent: 'Content to write', program: 'Program code', rawResult: 'Raw result',
+    currentFolder: 'Project directory', command: 'Command', fileContent: 'File content', writeContent: 'Content to write', program: 'Program code', programDetails: 'Program details', programFailed: 'Program failed', rawResult: 'Raw result',
     results: 'Search results', result: 'Result', agentResult: 'Task result', assignment: 'Assignment', instructions: 'Instructions',
     loaded: 'Loaded', alreadyLoaded: 'Already loaded', availableToLoad: 'Available to load',
     capabilityKinds: { tool: 'Tool', skill: 'Skill' },

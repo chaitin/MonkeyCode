@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 ToolCallView 与工具的原始输入、输出。
- * [OUTPUT]: 提供真实工具身份、单行参数摘要、路径展示和结构化输出解析；代码模式程序不截断标题，结果按 output/error 拆分。
+ * [OUTPUT]: 提供用途进度、真实工具身份、单行参数摘要、路径展示和结构化输出解析；代码模式只拆分 output/error，并提取程序级错误，不恢复内层调用。
  * [POS]: 工具展示的纯转换层，不翻译或修改引擎原始数据。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -112,10 +112,9 @@ export function capabilityTargets(input: Record<string, unknown>, labels?: Reado
 export interface CodeModeResult {
   output: string
   error?: string
-  tool_calls?: { id: string; name: string; status: string; error?: string }[]
 }
 
-/** 代码模式的工具结果是 JSON 文本；解析失败时交给调用方按原文展示。 */
+/** 只读取程序输出与错误；内层调用只能来自实时事件，不能从结果账本恢复。 */
 export function codeModeResult(output: string): CodeModeResult | null {
   try {
     const value = JSON.parse(output) as Partial<CodeModeResult> | null
@@ -123,9 +122,15 @@ export function codeModeResult(output: string): CodeModeResult | null {
     return {
       output: value.output,
       ...(typeof value.error === 'string' && value.error ? { error: value.error } : {}),
-      ...(Array.isArray(value.tool_calls) ? { tool_calls: value.tool_calls as CodeModeResult['tool_calls'] } : {}),
     }
   } catch { return null }
+}
+
+/** 程序错误独立于内层工具状态；成功执行工具后，JavaScript 仍可能失败。 */
+export function codeModeError(call: Pick<ToolCallView, 'name' | 'status' | 'output'>): string | undefined {
+  if (call.name !== 'ExecuteCode') return undefined
+  const result = call.output !== undefined ? codeModeResult(call.output) : null
+  return result?.error ?? (call.status === 'failed' ? result?.output || call.output || '' : undefined)
 }
 
 export interface CapabilityResult { id: string; name: string; description?: string; status?: string; type?: 'tool' | 'skill'; generation?: string; load_with?: 'ToolLoad' | 'SkillLoad' }
@@ -225,6 +230,16 @@ export function describeTool(call: Pick<ToolCallView, 'name' | 'kind' | 'title' 
     code = true
   }
   return { action, summary: path ? displayPath(summary, cwd) : summary, fullSummary: path ? displayPath(summary, cwd) : summary, code, isPath: path }
+}
+
+/** 标题只说明用途；没有明确说明时回退动作与文件目标，绝不拿命令或参数冒充进度。 */
+export function toolProgress(calls: ToolCallView[], summary: string | undefined, running: boolean, cwd = '') {
+  const active = running ? calls.filter(call => call.status === 'in_progress' || call.status === 'pending').at(-1) : undefined
+  const current = active ?? calls.at(-1)
+  const description = inputText(inputRecord(current?.input), 'description').trim()
+  const text = (active ? description || active.summary : summary || description)?.replace(/\s+/g, ' ').trim()
+  const { action, summary: target, isPath } = describeTool(current ?? { title: '' }, cwd)
+  return { text: text || undefined, action, target: isPath ? target : '' }
 }
 
 export interface FileLine {

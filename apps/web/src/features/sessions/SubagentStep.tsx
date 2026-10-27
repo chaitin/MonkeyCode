@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 工具调用、父会话任务状态、工具详情组件和共用的执行步骤样式。
- * [OUTPUT]: 子代理步骤摘要、任务状态和可展开的调用详情，提供子会话入口与后台停止操作。
+ * [OUTPUT]: 子代理步骤摘要、任务状态和可展开的调用详情，提供子会话入口、后台停止操作与按需展开的所属程序详情。
  * [POS]: AssistantMessage 的子代理步骤，按任务记录展示状态，子会话记录交给 SubagentDialog。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -20,7 +20,7 @@ import { useSessions, type ViewToolCall } from './store'
 // 执行过程里的 Agent 调用，以及唤醒了后台子代理的 SendMessage 调用：状态来自父会话的任务记录，而不是工具调用本身（后台启动即"完成"）；
 // 展开后只有这次调用的任务说明和结果，子代理干了什么去它自己的会话里看——行内再摘一遍就是把弹窗抄一份。
 
-export function SubagentStep({ call, running, cwd, sessionId }: { call: ViewToolCall; running: boolean; cwd: string; sessionId?: string }) {
+export function SubagentStep({ call, parentProgram, running, cwd, sessionId }: { call: ViewToolCall; parentProgram?: ViewToolCall; running: boolean; cwd: string; sessionId?: string }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   // Agent 调用按自己的 id 找任务；SendMessage 唤醒的按结果里的 agent id 找回原来那条任务（任务挂在最初的 Agent 调用上）
@@ -36,7 +36,7 @@ export function SubagentStep({ call, running, cwd, sessionId }: { call: ViewTool
   const active = status === 'running'
   const labels = useServerLabels()
   const { summary, fullSummary } = describeTool(call, cwd, labels)
-  const hasDetail = call.input !== undefined || call.output !== undefined
+  const hasDetail = call.input !== undefined || call.output !== undefined || Boolean(parentProgram)
   // 子会话由弹窗自己按需读取：这里不再预读，运行中的子代理也就不会被整段拉进 store 跟着流
   const actions = childId ? (
     <span className="subagent-actions">
@@ -68,7 +68,7 @@ export function SubagentStep({ call, running, cwd, sessionId }: { call: ViewTool
           <div className="subagent-trace" data-testid="subagent-trace">
             {/* 入口跟在结果卡片的标题行里；卡片还没有内容（调用刚发出）时单独给一行，免得展开是空的 */}
             {hasDetail ? (
-              <ToolDetails call={call} cwd={cwd} running={running} sessionId={sessionId} actions={actions} />
+              <ToolDetails call={call} parentProgram={parentProgram} cwd={cwd} running={running} sessionId={sessionId} actions={actions} />
             ) : (
               actions ?? <div className="subagent-empty">{t(active ? 'tasks.trace.pending' : 'tasks.trace.none')}</div>
             )}

@@ -1,7 +1,26 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { MessagePart } from '@monkeyai/protocol'
-import { groupAssistantParts } from '../src/features/sessions/message-blocks.ts'
+import { groupAssistantParts, groupExecutionSteps } from '../src/features/sessions/message-blocks.ts'
+
+test('interleaved inner calls belong to their own program and retain sibling event order', () => {
+  const toolCalls = {
+    first: { name: 'ExecuteCode' }, second: { name: 'ExecuteCode' },
+    read: { name: 'Read', parentToolCallId: 'first' },
+    grep: { name: 'Grep', parentToolCallId: 'second' },
+    glob: { name: 'Glob', parentToolCallId: 'first' },
+    orphan: { name: 'Read', parentToolCallId: 'missing' },
+    direct: { name: 'Bash' },
+  }
+  const steps = ['first', 'second', 'grep', 'read', 'glob', 'orphan', 'direct'].map((toolCallId, index) => ({ index, part: { type: 'tool_call' as const, toolCallId } }))
+  const before = structuredClone(steps)
+  const groups = groupExecutionSteps(steps, toolCalls)
+  assert.deepEqual(groups.map(group => group.index), [0, 1, 5, 6])
+  assert.deepEqual(groups[0].children.map(child => child.index), [3, 4])
+  assert.deepEqual(groups[1].children.map(child => child.index), [2])
+  assert.deepEqual(steps, before, 'grouping does not rewrite the transcript')
+  assert.deepEqual(groupExecutionSteps([steps[3]], toolCalls).map(group => group.index), [3], 'a parent in another process block cannot hide its child')
+})
 
 test('adjacent thoughts and tools form one process block while prose keeps its chronological position', () => {
   const parts: MessagePart[] = [
