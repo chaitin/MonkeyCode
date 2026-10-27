@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖能力选择投影、当前对话的写入回调和凭证配置入口。
  * [OUTPUT]: 导出规则、技能、连接器和专家选择面板；技能显示成「显示名 /命令名」，专家和连接器有头像或图标时替换首字母，检索覆盖所有语言；连接器开启前检查凭证选择，有凭证可选却没定的在详情里列出来就地选。
- * [POS]: composer 能力菜单的交互视图；内置连接器的列表、详情与开关共用本地化名称，检索保留服务标识；没有可用凭证时才交回协调器打开配置。
+ * [POS]: composer 能力菜单的交互视图；每次打开固定排序依据，状态实时更新，重开才重排；详情返回沿用本次顺序。内置连接器共用本地化名称，没有可用凭证时才交回协调器打开配置。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { compareSkillNames, SKILL_BATCH_SIZE } from '@/features/settings/skill-library'
@@ -104,10 +104,23 @@ function Initial({ name, image }: { name: string; image?: { kind: 'expert' | 'co
 const matches = (item: Pick<CapabilityChoice, 'name' | 'description' | 'search'> & LocalizedText, query: string) => (item.search ?? resourceSearchText(item)).toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())
 const selectedFirst = (a: { id: string; name: string; selected: boolean }, b: { id: string; name: string; selected: boolean }) => Number(b.selected) - Number(a.selected) || compareResourceNames(a, b)
 
+/** 面板随菜单关闭卸载；只保留排序依据，不冻结条目的开关、权限或错误状态。 */
+function useMenuOrder<T extends { id: string }>(items: T[], compare: (a: T, b: T) => number) {
+  const [snapshot, setSnapshot] = useState(items)
+  const initial = new Map(snapshot.map(item => [item.id, item]))
+  const added = items.filter(item => !initial.has(item.id))
+  if (added.length) {
+    setSnapshot([...snapshot, ...added])
+    for (const item of added) initial.set(item.id, item)
+  }
+  return { ordered: [...items].sort((a, b) => compare(initial.get(a.id)!, initial.get(b.id)!)), initial }
+}
+
 export function RulesPanel({ items, ...props }: ChoiceProps & { items: CapabilityChoice[] }) {
   const { t } = useTranslation()
   const [query, setQuery] = useState('')
-  const visible = items.filter(item => matches(item, query)).sort((a, b) => Number(Boolean(b.locked)) - Number(Boolean(a.locked)) || selectedFirst(a, b))
+  const { ordered } = useMenuOrder(items, (a, b) => Number(Boolean(b.locked)) - Number(Boolean(a.locked)) || selectedFirst(a, b))
+  const visible = ordered.filter(item => matches(item, query))
   const row = (item: CapabilityChoice) => item.locked
     ? <div key={item.id} className="capability-included" title={item.description}>
         <span className="capability-initial" aria-hidden="true">{item.name.slice(0, 1).toLocaleUpperCase()}</span>
@@ -129,9 +142,10 @@ export function SkillsPanel({ items, onUseSkill, ...props }: ChoiceProps & { ite
   const [query, setQuery] = useState('')
   const [limit, setLimit] = useState(SKILL_BATCH_SIZE)
   const listRef = useRef<HTMLDivElement>(null)
-  const filtered = items.filter(i => matches(i, query)).sort((a, b) => Number(b.selected) - Number(a.selected) || compareSkillNames(a, b))
+  const { ordered, initial } = useMenuOrder(items, (a, b) => Number(b.selected) - Number(a.selected) || compareSkillNames(a, b))
+  const filtered = ordered.filter(i => matches(i, query))
   const visible = filtered.slice(0, limit)
-  const selectedCount = visible.filter(i => i.selected).length
+  const selectedCount = visible.filter(i => initial.get(i.id)?.selected).length
   return <Panel section="skills" onManage={props.onManage} actions={onUseSkill && <DropdownMenuItem onClick={onUseSkill} className="capability-use-skill"><span>{t('capabilities.skills.use')}</span><span className="capability-count">/</span></DropdownMenuItem>}>
     <Search section="skills" query={query} onChange={value => { setQuery(value); setLimit(SKILL_BATCH_SIZE); if (listRef.current) listRef.current.scrollTop = 0 }} />
     <div ref={listRef} data-composer-skills-scroll className="capability-list" onScroll={event => {
@@ -139,8 +153,8 @@ export function SkillsPanel({ items, onUseSkill, ...props }: ChoiceProps & { ite
       if (node.scrollHeight - node.scrollTop - node.clientHeight <= 48 && limit < filtered.length) setLimit(Math.min(filtered.length, limit + SKILL_BATCH_SIZE))
     }}>
       {visible.map((item, index) => <Fragment key={item.id}>
-        {index === 0 && item.selected && <p className="capability-section-label">{t('capabilities.skills.selected')}</p>}
-        {!item.selected && index === selectedCount && selectedCount > 0 && <p className="capability-section-label">{t('capabilities.skills.additional')}</p>}
+        {index === 0 && initial.get(item.id)?.selected && <p className="capability-section-label">{t('capabilities.skills.selected')}</p>}
+        {!initial.get(item.id)?.selected && index === selectedCount && selectedCount > 0 && <p className="capability-section-label">{t('capabilities.skills.additional')}</p>}
         <Choice item={item} disabled={props.loading || props.disabled} onChange={props.onChange} />
       </Fragment>)}
       {!visible.length && !props.loading && <p className="capability-empty">{t(query ? 'capabilities.noMatches' : 'capabilities.skills.empty')}</p>}
@@ -166,7 +180,7 @@ export function ToolsPanel({ builtin, connections, onConfigureConnection, ...pro
     const action = describeTool({ name: item.name, title: item.name }).action
     return action === 'other' ? item : { ...item, name: t('tools.actions.' + action), description: item.name }
   }
-  const builtinTools = builtin.map(translateBuiltin).sort(selectedFirst)
+  const { ordered: builtinTools } = useMenuOrder(builtin.map(translateBuiltin), selectedFirst)
   const visibleBuiltin = builtinTools.filter(item => matches(item, query))
   const namedConnections = connections.map(connection => {
     if (!connection.builtin) return connection
@@ -174,12 +188,15 @@ export function ToolsPanel({ builtin, connections, onConfigureConnection, ...pro
     const description = connection.builtin === 'browser' ? t('browserControl.hint') : connection.description
     return { ...connection, name, description, search: [name, connection.name, description, connection.search].filter(Boolean).join(' ') }
   })
-  const visibleConnections = namedConnections.filter(connection => matches(connection, query) || connection.tools.some(tool => matches(tool, query))).sort(selectedFirst)
+  const { ordered: orderedConnections } = useMenuOrder(namedConnections, selectedFirst)
+  const { ordered: connectionTools } = useMenuOrder(namedConnections.flatMap(connection => connection.tools), selectedFirst)
+  const visibleConnections = orderedConnections.filter(connection => matches(connection, query) || connection.tools.some(tool => matches(tool, query)))
   const connection = view?.kind === 'connection' ? namedConnections.find(item => item.id === view.id) : undefined
   const credential = connection?.credential
   const needsAuth = connection?.issue === 'authorizationRequired' || Boolean(credential && !credential.choices.length)
   const needsCredential = Boolean(credential && credential.choices.length && !credential.choices.some(item => item.id === credential.selectedId))
-  const tools = (view?.kind === 'builtin' ? builtinTools : connection?.tools ?? []).filter(item => matches(item, toolQuery)).sort(selectedFirst)
+  const toolIds = new Set(connection?.tools.map(tool => tool.id))
+  const tools = (view?.kind === 'builtin' ? builtinTools : connectionTools.filter(tool => toolIds.has(tool.id))).filter(item => matches(item, toolQuery))
   const activeKey = view?.kind === 'connection' ? view.id : view?.kind
   useEffect(() => {
     let active = true
@@ -310,7 +327,8 @@ export function ExpertPanel({ experts, value, onSelect, ...props }: PanelProps &
   const { t } = useTranslation()
   const [query, setQuery] = useState('')
   const general: ExpertSummary = { id: '', name: t('home.generalExpert'), description: t('home.generalExpertHint'), skills: [] }
-  const visible = [general, ...experts].filter(e => matches(e, query)).sort((a, b) => Number(b.id === value) - Number(a.id === value) || compareResourceNames(a, b))
+  const { ordered } = useMenuOrder([general, ...experts].map(expert => ({ ...expert, selected: expert.id === value })), selectedFirst)
+  const visible = ordered.filter(e => matches(e, query))
   const option = (expert: ExpertSummary) => <DropdownMenuRadioItem key={expert.id} value={expert.id} disabled={props.disabled} closeOnClick={false} label={expert.name} className="capability-choice" title={expert.description}>
     <Initial name={expert.name} image={expert.avatar_path ? { kind: 'expert', id: expert.id, path: expert.avatar_path } : undefined} />
     <span className="min-w-0 flex-1"><span className="capability-name">{expert.name}</span>
