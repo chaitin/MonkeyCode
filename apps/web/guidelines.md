@@ -28,6 +28,8 @@ Logo 概念板等 Agent 新建且尚未提交的 HTML 产物读取持久 draft �
 
 ## UI 一致性
 
+- 设计对话栏宽度拖动柄以整栏中线为准，上下拖动区域各留 12px，不再只在顶部避开标题栏而导致抓手偏下；左右停靠保持垂直居中，上下停靠保持水平居中。回归见 `test/design-chat-dock.test.ts`。
+
 - 自定义选色统一复用 `src/shared/ui/ColorField.tsx` 与完整 beUI 调色盘，不再使用系统颜色输入；保留色域、色相、可选透明度、HEX/RGB/HSL、屏幕取色、常用色和原版动效。设置仍即时保存，HTML/水印仍显式保存，标注区分实时预览与提交，媒体工程一次连续操作只增加一个撤销步骤；原有业务预设独立保留。原生顶层属性面板必须指定调色盘挂载容器，浮层不能被滚动区域裁切。回归见 `test/color-field.test.ts`、`test/color-picker.browser.mjs`、`test/custom-accent.browser.mjs` 与 `test/html-element-editor.browser.mjs`。
 
 - 设置快捷键由 `src/pages/settings/sections/ShortcutsSection.tsx` 用平面列表展示应用绑定和终端按键，点击组合键直接修改；外观与快捷键沿用设置页统一内容宽度。画布与媒体操作不重复列入设置；画布帮助继续使用 `src/features/design-canvas/canvas-shortcuts.ts`，删除容器和回退钢笔锚点同时列出 Backspace 与 Delete。
