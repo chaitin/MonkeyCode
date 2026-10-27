@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实模型表单、Vite 样式管线与本机 Chromium。
- * [OUTPUT]: 验证真实指针/键盘切换，无运行时异常、弹窗重建或遮罩动画重启。
+ * [OUTPUT]: 验证真实指针/键盘切换保留未保存的完整对话配置和手填图片型号，无运行时异常、弹窗重建或遮罩动画重启。
  * [POS]: 隔离浏览器回归：node apps/web/test/model-dialog.browser.mjs。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -44,7 +44,14 @@ try {
       observer.observe(document.body, { subtree: true, childList: true })
       nodes[0].addEventListener('animationstart', () => probe.animations++)
     })
-    for (const label of ['图片', '视频', '对话', '视频', '图片', '对话']) {
+    await page.locator('#model-name').fill('对话草稿')
+    await page.locator('#model-upstream').fill('custom-chat-model')
+    await page.locator('#model-url').fill('https://chat.invalid/v1')
+    await page.locator('#model-key').fill('chat-test-key')
+    await page.locator('#model-context').fill('8192')
+    await page.locator('#model-output').fill('1024')
+    let expectedImageModel = 'gpt-image-2.5-sunburst'
+    for (const label of ['视频', '对话', '图片', '视频', '对话', '视频', '图片', '对话']) {
       await page.locator('#model-kind').click()
       await page.getByRole('option', { name: label, exact: true }).click()
       await page.waitForFunction(label => document.getElementById('model-kind')?.textContent === label, label)
@@ -58,6 +65,16 @@ try {
       assert.ok(state.stable && state.removed === 0 && state.animations === 0, '切换触发弹窗重建或遮罩动画')
       assert.deepEqual(state.alerts, [], '切换出现错误提示')
       assert.deepEqual(errors, [], '真实浏览器出现运行时错误')
+      if (label === '对话') {
+        for (const [id, value] of Object.entries({ 'model-name': '对话草稿', 'model-upstream': 'custom-chat-model', 'model-url': 'https://chat.invalid/v1', 'model-key': 'chat-test-key', 'model-context': '8192', 'model-output': '1024' })) {
+          assert.equal(await page.locator('#' + id).inputValue(), value, '未保存的对话配置切换后必须保留：' + id)
+        }
+      }
+      if (label === '图片') {
+        assert.equal(await page.locator('#model-upstream').inputValue(), expectedImageModel, '切换视频不能覆盖图片型号')
+        await page.locator('#model-upstream').fill('custom-image-model')
+        expectedImageModel = 'custom-image-model'
+      }
     }
     await page.locator('#model-kind').focus()
     await page.keyboard.press('ArrowDown')

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 个人模型详情、媒体表单状态和设置接口。
- * [OUTPUT]: 对话/图片/视频共用稳定弹窗，切换只替换字段并保留各类型草稿；测试与发现错误可复制。
+ * [OUTPUT]: 对话/图片/视频共用稳定弹窗，切换只替换字段并保留各类型草稿、对话型号选择与测试结果；测试与发现错误可复制。
  * [POS]: 设置模型编辑入口，统一承载保存、加载和类型选择。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -326,7 +326,7 @@ export function ModelDialog({ id, onClose }: { id: string | null; onClose: () =>
       successText={kind === 'text' && batch ? t('settings.models.addedMany', { count: selected.length }) : undefined}
       onSave={kind === 'text' ? () => (batch ? submitBatch() : submitSingle()) : media.submit}
     >
-      <ModelKindField kind={kind} disabled={Boolean(id)} onChange={next => { resetDiscovery(); setTests(new Map()); setKind(next) }} />
+      <ModelKindField kind={kind} disabled={Boolean(id)} onChange={setKind} />
       {kind !== 'text' ? <MediaModelFields form={media} /> : <>
       <Field>
         <FieldLabel htmlFor="model-protocol">{t('settings.models.type')}</FieldLabel>
