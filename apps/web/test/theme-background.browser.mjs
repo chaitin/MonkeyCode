@@ -189,9 +189,15 @@ try {
     await page.mouse.move(width - 2, 2)
     assert.deepEqual(await page.evaluate(() => ['--background', '--foreground', '--primary'].map(key => getComputedStyle(document.documentElement).getPropertyValue(key))), tokens, '背景不修改主题配色')
     if (canvas) {
-      const wash = await page.locator('.design-canvas-viewport').evaluate(node => getComputedStyle(node).backgroundColor)
-      const dark = await page.evaluate(() => document.documentElement.classList.contains('dark'))
-      assert.equal(wash, dark ? 'rgba(0, 0, 0, 0.08)' : 'rgba(255, 255, 255, 0.16)', '画布默认工作面和对话框一样只罩一点点颜色')
+      const wash = await page.locator('.design-canvas-viewport').evaluate(node => {
+        const probe = document.createElement('span')
+        probe.style.backgroundColor = 'var(--theme-surface-veil)'
+        node.append(probe)
+        const expected = getComputedStyle(probe).backgroundColor
+        probe.remove()
+        return { actual: getComputedStyle(node).backgroundColor, expected }
+      })
+      assert.equal(wash.actual, wash.expected, '画布默认工作面和对话框一样跟着界面透明度')
       await canvas.screenshot({ path: join(output, `${name}-canvas-after.png`), animations: 'disabled' })
     }
     assert.equal(await page.locator('.app-viewport').evaluate(node => getComputedStyle(node).backgroundColor), 'rgba(0, 0, 0, 0)')

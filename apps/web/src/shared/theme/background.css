@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖本机背景偏好生成的 CSS 变量、根主题状态与工作台布局。
- * [OUTPUT]: 绘制窗口、标题栏和侧栏的壁纸及遮罩，并提供背景预览样式。
+ * [OUTPUT]: 绘制窗口、标题栏和侧栏的壁纸及遮罩；卡片、按钮、输入、高亮和回复代码块按不同比例跟着界面透明度，并提供背景预览样式。
  * [POS]: 共享主题的背景层；只改变外壳，不覆盖画布作品与文件预览。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -174,8 +174,26 @@ html[data-custom-background] {
   --theme-accent-veil: var(--sidebar-accent);
   /* 当前会话和多选比悬停再深一档，否则和鼠标划过的行分不开。
      用侧栏正文色而不是 --primary-text：浮雕主题只改了 --sidebar-foreground。 */
-  --theme-accent-strong-veil: color-mix(in oklab, var(--sidebar-foreground) 13%, transparent);
-  --theme-control-veil: color-mix(in oklab, var(--primary) calc((1 - var(--theme-background-opacity, 0) * .4) * 100%), transparent);
+  --theme-accent-strong-veil: color-mix(in oklab, var(--sidebar-foreground) calc((.13 + (1 - var(--theme-background-opacity, 0)) * .04) * 100%), transparent);
+  /* 主按钮让得最少：滑杆拉满仍留七成以上，始终比描边按钮更实。 */
+  --theme-control-alpha: clamp(.72, 1 - var(--theme-background-opacity, 0) * .28, 1);
+  --theme-control-veil: color-mix(in oklab, var(--primary) calc(var(--theme-control-alpha) * 100%), transparent);
+  --theme-control-hover-veil: color-mix(in oklab, var(--primary-hover) calc(var(--theme-control-alpha) * 100%), transparent);
+  /* 大面让得最多。默认 25% 仍是这一点淡色；再往下拉回到主题纸色，再往上拉则更透。 */
+  --theme-surface-alpha: clamp(.06, 1 - var(--theme-background-opacity, 0) * 3.36, 1);
+  --theme-surface-veil: color-mix(in oklab, var(--background) calc(var(--theme-surface-alpha) * 100%), transparent);
+  /* 卡片比大面实、比按钮透：能分出一块，但不再盖死壁纸。 */
+  --theme-card-alpha: clamp(.28, 1 - var(--theme-background-opacity, 0) * 1.8, 1);
+  --theme-card-veil: color-mix(in oklab, var(--card) calc(var(--theme-card-alpha) * 100%), transparent);
+  /* 描边按钮、输入框和下拉再实一档，拉满也还像个控件。 */
+  --theme-field-alpha: clamp(.55, 1 - var(--theme-background-opacity, 0) * 1.2, 1);
+  --theme-field-veil: color-mix(in oklab, var(--background) calc(var(--theme-field-alpha) * 100%), transparent);
+  /* 高亮反着走：壁纸越浓越让出色相，壁纸越淡高亮稍深，避免和纸色混成一块白。 */
+  --theme-highlight-veil: color-mix(in oklab, var(--foreground) calc((.07 + (1 - var(--theme-background-opacity, 0)) * .06) * 100%), transparent);
+  /* 代码块比设置卡片更实，彩色命令才读得清；标题条用次级纸色，仍和正文分开。 */
+  --theme-markdown-alpha: clamp(.42, 1 - var(--theme-background-opacity, 0) * 1.4, 1);
+  --theme-markdown-veil: color-mix(in oklab, var(--card) calc(var(--theme-markdown-alpha) * 100%), transparent);
+  --theme-markdown-header-veil: color-mix(in oklab, var(--muted) calc(var(--theme-markdown-alpha) * 100%), transparent);
   /* 浅色和深色的任务模式是反白胶囊（深底浅字），不能套侧栏的灰，只让底色跟着滑杆变浅。
      冰川蓝和磨砂灰不是反白胶囊，选中沿用平面主色浅底。 */
   --theme-invert-veil: color-mix(in oklab, var(--foreground) calc((1 - var(--theme-background-opacity, 0) * .35) * 100%), transparent);
@@ -183,15 +201,19 @@ html[data-custom-background] {
 
 }
 
+html[data-custom-background].dark {
+  --theme-surface-alpha: clamp(.04, 1 - var(--theme-background-opacity, 0) * 3.68, 1);
+}
+
 /* 壁纸下重设侧栏高亮。主题自带的 --sidebar-accent 是近白（深色主题是近黑）实色，
    压在彩色壁纸上就是一块和壁纸色相无关的平片，滑杆拉满时最明显；父项目行和子会话行叠在一起还会越叠越白。
    换成侧栏正文色的半透明 tint：浅色主题压暗、深色主题提亮，色相永远跟着壁纸走。
-   透明度固定，壁纸浓度仍由滑杆决定，高亮不用再跟着淡一次。
+   滑杆拉满留 8%，拉到头加到 14%。不再乘一次，避免拉满时高亮消失。
    只改这一个变量，shadcn 的 hover:bg-sidebar-accent 和侧栏自己写的 background: var(--sidebar-accent) 一起变，
    行尾 ⋯ 和账号行也跟随同一底色。
    必须写成 html:root，才盖得住浮雕主题在 :root[data-theme] 上设的同名变量。 */
 html:root[data-custom-background] {
-  --sidebar-accent: color-mix(in oklab, var(--sidebar-foreground) 8%, transparent);
+  --sidebar-accent: color-mix(in oklab, var(--sidebar-foreground) calc((.08 + (1 - var(--theme-background-opacity, 0)) * .06) * 100%), transparent);
 }
 
 /* 壁纸只有壳层那一张，亮度只由滑杆决定。
@@ -209,16 +231,10 @@ html:root[data-custom-background] .app-shell :is(
   border: 1px solid color-mix(in oklab, var(--border) 55%, transparent);
 }
 
-/* 对话框仍透出动态壁纸，只罩一点点颜色，字才不贴在画面上。
-   亮色加一点白，暗色加一点黑。画布不加，保持全透。 */
+/* 对话框仍透出动态壁纸。淡色跟着滑杆：默认这一点，拉低才回到纸色，拉高则更透。画布不加。 */
 html:root[data-custom-background] .app-shell .design-session-body .design-session-chat,
 html:root[data-custom-background] .app-shell .workspace-stage .workspace-stage-card {
-  background-color: rgba(255, 255, 255, 0.16);
-}
-
-html:root[data-custom-background].dark .app-shell .design-session-body .design-session-chat,
-html:root[data-custom-background].dark .app-shell .workspace-stage .workspace-stage-card {
-  background-color: rgba(0, 0, 0, 0.08);
+  background-color: var(--theme-surface-veil);
 }
 
 html:root[data-custom-background] .app-shell :is(
@@ -234,15 +250,10 @@ html:root[data-custom-background] .app-shell :is(
   background-image: none;
 }
 
-/* 浏览器只罩一层，和对话框同一点淡色。起始页、工具栏不再自己铺底，否则会叠深。 */
+/* 浏览器只罩一层，和对话框同一点淡色，并跟着滑杆。起始页、工具栏不再自己铺底，否则会叠深。 */
 html:root[data-custom-background] .app-shell .design-surface-pane.is-browser,
 html:root[data-custom-background] .app-shell .workspace-stage .workspace-browser {
-  background-color: rgba(255, 255, 255, 0.16);
-}
-
-html:root[data-custom-background].dark .app-shell .design-surface-pane.is-browser,
-html:root[data-custom-background].dark .app-shell .workspace-stage .workspace-browser {
-  background-color: rgba(0, 0, 0, 0.08);
+  background-color: var(--theme-surface-veil);
 }
 
 html:root[data-custom-background] .app-shell .design-surface-pane.is-browser :is(.workspace-browser, .design-browser-start, .design-browser-chrome) {
@@ -260,7 +271,7 @@ html:root[data-custom-background] .app-shell :is(
   .design-canvas-global-toolbar,
   .workspace-tab
 ) {
-  background-color: color-mix(in oklab, var(--foreground) 10%, transparent);
+  background-color: var(--theme-highlight-veil);
   box-shadow: none;
   backdrop-filter: none;
 }
@@ -278,7 +289,7 @@ html:root[data-custom-background] .app-shell :is(
   .workspace-tab:hover,
   .workspace-tab[data-active]
 ) {
-  background-color: color-mix(in oklab, var(--foreground) 16%, transparent);
+  background-color: color-mix(in oklab, var(--foreground) calc((.12 + (1 - var(--theme-background-opacity, 0)) * .06) * 100%), transparent);
 }
 
 /* 图片工具条的普通按钮默认不铺底。没悬浮就有一块灰，看起来像被选中了。 */
@@ -292,7 +303,7 @@ html:root[data-custom-background] .app-shell :is(.design-canvas-image-toolbar, .
   button[aria-pressed='true'],
   button[data-popup-open]
 ):not(.design-crop-confirm) {
-  background-color: color-mix(in oklab, var(--foreground) 14%, transparent);
+  background-color: var(--theme-highlight-veil);
   color: var(--foreground);
 }
 
@@ -303,15 +314,10 @@ html:root[data-custom-background] .app-shell :is(.design-canvas-image-toolbar, .
   color: var(--background);
 }
 
-/* 变更、文件夹、终端共用工作区这块实心底。罩上和对话框同一点淡色。
+/* 变更、文件夹、终端共用工作区这块底。淡色跟着滑杆。
    终端自己的纸色让开，否则会在淡色上再叠一层。 */
 html:root[data-custom-background] .app-shell :is(.design-surface-pane.is-workspace, .workspace-stage) .workspace-panel {
-  background-color: rgba(255, 255, 255, 0.16);
-  background-image: none;
-}
-
-html:root[data-custom-background].dark .app-shell :is(.design-surface-pane.is-workspace, .workspace-stage) .workspace-panel {
-  background-color: rgba(0, 0, 0, 0.08);
+  background-color: var(--theme-surface-veil);
   background-image: none;
 }
 
@@ -328,11 +334,7 @@ html:root[data-custom-background] .app-shell .design-canvas {
 }
 
 html:root[data-custom-background] .app-shell .design-canvas-viewport {
-  background-color: var(--canvas-bg, rgba(255, 255, 255, 0.16));
-}
-
-html:root[data-custom-background].dark .app-shell .design-canvas-viewport {
-  background-color: var(--canvas-bg, rgba(0, 0, 0, 0.08));
+  background-color: var(--canvas-bg, var(--theme-surface-veil));
 }
 
 /* 创建页、画布和展开态的输入框外框同样不盖深色纸，只留圆角边框。 */
@@ -345,9 +347,96 @@ html:root[data-custom-background] .app-shell :is(
   background-image: none;
 }
 
-/* 设置左侧不另铺浅灰。和右边一样透出弹窗里的壁纸，选中项仍有自己的浅底。 */
+/* 设置左侧不另铺浅灰。和右边一样透出弹窗里的壁纸。选中项用跟着滑杆的高亮，不再铺一块实浅底。 */
 html[data-custom-background] .settings-nav {
   background-color: transparent;
+}
+
+html:root[data-custom-background] .settings-nav [aria-current='page'],
+html:root[data-custom-background] .settings-nav [aria-current='page']:hover {
+  background-color: var(--theme-highlight-veil);
+}
+
+/* 卡片、描边按钮、输入和高亮各自跟着滑杆，但让出的比例不同。
+   字色不动。作品、终端、文件预览和菜单里那条已经透底的搜索不在这里重铺。 */
+html:root[data-custom-background] [data-slot='card'] {
+  background-color: var(--theme-card-veil);
+  box-shadow: none;
+}
+
+html:root[data-custom-background] [data-slot='button'].bg-primary:not(:disabled) {
+  background-color: var(--theme-control-veil);
+}
+
+html:root[data-custom-background] [data-slot='button'].bg-primary:hover:not(:disabled) {
+  background-color: var(--theme-control-hover-veil);
+}
+
+html:root[data-custom-background] [data-slot='button']:is(.bg-background, .bg-secondary, .border-border):not(:disabled) {
+  background-color: var(--theme-field-veil);
+}
+
+html:root[data-custom-background] [data-slot='button']:is(.bg-background, .border-border):is(:hover, [aria-expanded='true']):not(:disabled) {
+  background-color: var(--theme-highlight-veil);
+}
+
+html:root[data-custom-background] [data-slot='button']:not(.bg-primary, .bg-background, .bg-secondary, .border-border, .bg-destructive\/10, .design-crop-confirm):is(:hover, [aria-expanded='true']):not(:disabled) {
+  background-color: var(--theme-highlight-veil);
+}
+
+html:root[data-custom-background] :is([data-slot='input'], [data-slot='textarea'], [data-slot='select-trigger']) {
+  background-color: var(--theme-field-veil);
+}
+
+html:root[data-custom-background] :is(
+  .conversation-composer,
+  .capability-search,
+  .composer-model-search,
+  .search-dialog-field,
+  [data-search-field]
+) :is([data-slot='input'], [data-slot='textarea'], [data-slot='input-group-control']) {
+  background-color: transparent;
+}
+
+html:root[data-custom-background] :is([data-slot='table-header'] tr, tr.bg-muted\/30, tr.bg-muted\/50) {
+  background-color: var(--theme-highlight-veil);
+}
+
+/* 回复里的代码块、提示框和图形块不再盖一块实纸。语法色不改。
+   库会用 !important 把高亮面板刷回实色，这里只压那一层底。 */
+html:root[data-custom-background] .markstream-react {
+  --code-bg: var(--theme-markdown-veil);
+  --code-header-bg: var(--theme-markdown-header-veil);
+  --markstream-code-fallback-bg: var(--theme-markdown-veil);
+  --vscode-editor-background: var(--theme-markdown-veil);
+}
+
+html:root[data-custom-background] .markstream-react :is(
+  .code-block-container,
+  .code-block-node,
+  .mermaid-block,
+  .code-block-container pre,
+  .code-block-container .stream-diffs-shell,
+  .code-block-container .diffs-container
+) {
+  background-color: var(--theme-markdown-veil) !important;
+  background-image: none !important;
+}
+
+html:root[data-custom-background] .markstream-react .code-block-header {
+  background-color: var(--theme-markdown-header-veil) !important;
+}
+
+html:root[data-custom-background] .markstream-react .admonition-node {
+  background-color: var(--theme-markdown-header-veil);
+}
+
+html:root[data-custom-background] .markstream-react .inline-code {
+  background-color: color-mix(in oklab, var(--mk-muted) calc(60% * var(--theme-markdown-alpha)), transparent);
+}
+
+html:root[data-custom-background] .markdown-chat .inline-code {
+  background-color: color-mix(in oklab, var(--chat-inline-code-bg) calc(var(--theme-markdown-alpha) * 100%), transparent);
 }
 
 /* 弹窗和菜单：和侧栏同一套，底色不透明 + 上面压一层糊掉的壁纸。
@@ -386,6 +475,12 @@ html[data-custom-background] :is(
   overflow: hidden;
   background-color: var(--sidebar) !important;
   background-image: none !important;
+}
+
+/* 能力搜索只留边框，和列表共用菜单的壁纸底，避免再叠一块实白或浮雕纸色。 */
+html:root[data-custom-background] .composer-menu .capability-search {
+  background: transparent;
+  box-shadow: none;
 }
 
 /* 动图/视频壁纸没有 --theme-background-image，由 ThemeBackground 逐帧画一块画布进来，
