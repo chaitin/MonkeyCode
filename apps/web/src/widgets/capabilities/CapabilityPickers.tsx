@@ -1,12 +1,12 @@
 /**
  * [INPUT]: 依赖能力选择投影、当前对话的写入回调和凭证配置入口。
  * [OUTPUT]: 导出规则、技能、连接器和专家选择面板；技能显示成「显示名 /命令名」，专家和连接器有头像或图标时替换首字母，检索覆盖所有语言；连接器开启前检查凭证选择，有凭证可选却没定的在详情里列出来就地选。
- * [POS]: composer 能力菜单的交互视图；每次打开固定排序依据，状态实时更新，重开才重排；详情返回沿用本次顺序。内置连接器共用本地化名称，没有可用凭证时才交回协调器打开配置。
+ * [POS]: composer 能力菜单的交互视图；每次打开固定排序依据，状态实时更新，重开才重排；详情返回沿用本次顺序；派生专家保留原文与多语言检索来源。内置连接器共用本地化名称，没有可用凭证时才交回协调器打开配置。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { compareSkillNames, SKILL_BATCH_SIZE } from '@/features/settings/skill-library'
 import { compareResourceNames } from '@/features/settings/resources'
-import { resourceSearchText } from '@/features/settings/localized'
+import { inheritLocalization, resourceSearchText } from '@/features/settings/localized'
 import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -327,7 +327,7 @@ export function ExpertPanel({ experts, value, onSelect, ...props }: PanelProps &
   const { t } = useTranslation()
   const [query, setQuery] = useState('')
   const general: ExpertSummary = { id: '', name: t('home.generalExpert'), description: t('home.generalExpertHint'), skills: [] }
-  const { ordered } = useMenuOrder([general, ...experts].map(expert => ({ ...expert, selected: expert.id === value })), selectedFirst)
+  const { ordered } = useMenuOrder([general, ...experts].map(expert => inheritLocalization({ ...expert, selected: expert.id === value }, expert)), selectedFirst)
   const visible = ordered.filter(e => matches(e, query))
   const option = (expert: ExpertSummary) => <DropdownMenuRadioItem key={expert.id} value={expert.id} disabled={props.disabled} closeOnClick={false} label={expert.name} className="capability-choice" title={expert.description}>
     <Initial name={expert.name} image={expert.avatar_path ? { kind: 'expert', id: expert.id, path: expert.avatar_path } : undefined} />
