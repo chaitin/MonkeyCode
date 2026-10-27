@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实设计资源选择器、设计目录替身与隔离 DOM。
- * [OUTPUT]: 验证资源检索、选中元数据与弹层打开和关闭行为。
+ * [OUTPUT]: 验证资源检索、云端详情空字段从 ZIP 元数据经真实资源适配后绘制色板和分类、选中元数据与弹层开关。
  * [POS]: 设计配置入口的交互回归；图标库作为渲染边界替换。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,6 +10,9 @@ import { createRequire } from 'node:module'
 import * as React from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader } from './helpers/load-source.ts'
+import { createResourceClient } from '../../design-provider/src/catalog/resource-client.ts'
+import { storedZip } from '../../design-provider/test/resource-fixtures.ts'
+import { designCatalogSource, loadDesignCatalog } from '../../design-provider/src/catalog/catalog.ts'
 
 const iconModules = { '@hugeicons/react': { HugeiconsIcon: () => null }, '@hugeicons/core-free-icons': {}, '@/services/design': { designCall: async () => ({ url: 'https://hub.example.com/x.png?token=t', expiresAt: '2030-01-01T00:00:00Z' }) } }
 
@@ -113,4 +116,41 @@ test('design system picker lists remote systems, not visual styles', async t => 
   assert.doesNotMatch(document.body.textContent ?? '', /Academic research/)
   assert.equal(document.body.querySelector('.design-resource-list')?.getAttribute('data-columns'), '2')
   assert.ok((document.body.querySelector('.design-resource-palette')?.children.length ?? 0) >= 2)
+})
+
+test('cloud compact system summaries render actual palette colors and category through the real catalog adapter', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  const summary = { id: 'airbnb', name: 'Airbnb', content_digest: `sha256:${'b'.repeat(64)}` }
+  const response = (data: unknown) => new Response(JSON.stringify({ code: 0, data }), { headers: { 'content-type': 'application/json' } })
+  const client = createResourceClient({
+    config: async () => { throw new Error('cloud catalog must not need server config') },
+    token: async () => ({ token: 'test-only', expires_at: '2030-01-01T00:00:00Z' }),
+    monkeyAI: async () => { throw new Error('unexpected server request') },
+    remote: async url => {
+      const parsed = new URL(url)
+      if (parsed.pathname.endsWith('/snapshot')) return response({ publisher_id: 'pub-1', revision: 'a'.repeat(64), schema_version: 1, digest_schema: 'design-content-v1' })
+      if (parsed.pathname.endsWith('.zip')) return new Response(new Uint8Array(storedZip({ 'design-system-airbnb/metadata.json': JSON.stringify({ category: 'E-Commerce & Retail', colors: ['#ffffff', '#222222'] }) })), { headers: { 'content-type': 'application/zip' } })
+      if (parsed.pathname.endsWith('/airbnb')) return response({ ...summary, category: '', colors: null, metadata: { file_roles: { 'design-system-airbnb/metadata.json': 'source' } }, download_url: new URL('../packages/airbnb.zip', parsed).href })
+      return response({ items: parsed.searchParams.get('page') === '1' ? [summary] : [] })
+    },
+  })
+  const source = designCatalogSource(client, 'respub')
+  const load = () => loadDesignCatalog(source, [], { resource: 'design-system' })
+  const loader = createSourceLoader({ ...iconModules, './store': { useSessions: (select: (store: { designCatalog: typeof load }) => unknown) => select({ designCatalog: load }) }, 'react-i18next': { useTranslation: () => ({ i18n: { language: 'en-US' }, t: (key: string) => key === 'design.resource.system' ? 'Design system' : key }) } })
+  const { DesignResourcePicker } = loader.load(loader.source('features/sessions/DesignResourcePicker.tsx'))
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); container.remove(); dom.close() })
+  await React.act(async () => root.render(React.createElement(DesignResourcePicker, { resource: 'design-system', onSelect: () => {} })))
+  await React.act(async () => container.querySelector<HTMLButtonElement>('.design-resource-trigger')!.click())
+  await React.act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
+  const card = document.body.querySelector('.design-resource-item')!
+  assert.equal(card.querySelector('strong')?.textContent, 'Airbnb')
+  assert.equal(card.querySelector('small')?.textContent, 'E-Commerce & Retail')
+  const colors = card.querySelectorAll<HTMLElement>('.design-resource-palette i')
+  assert.equal(colors.length, 2)
+  assert.equal(colors[0]?.style.backgroundColor, 'rgb(255, 255, 255)')
+  assert.equal(colors[1]?.style.backgroundColor, 'rgb(34, 34, 34)')
 })

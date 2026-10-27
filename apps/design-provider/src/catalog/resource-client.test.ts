@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { createHash } from 'node:crypto'
+import { storedZip } from '../../test/resource-fixtures.ts'
 import type { DesignResourcesConfig } from '@monkeyai/protocol'
 import { createResourceClient, DESIGN_NOT_CONFIGURED, DesignResourceError, type ResourceTransport } from './resource-client.ts'
 
@@ -68,6 +70,33 @@ function recorder(options: {
 }
 
 const snapshotBody = { publisher_id: 'pub-1', revision, schema_version: 1, digest_schema: 'design-content-v1' }
+
+for (const wrapped of [true, false]) test(`云端空分类及 null 色板从原包 metadata.json 补齐，包装目录=${wrapped}`, async () => {
+  const path = wrapped ? 'design-system-airbnb/metadata.json' : 'metadata.json'
+  const metadata = JSON.stringify({ category: 'E-Commerce & Retail', colors: ['#ffffff', '#222222', '#ff385c'], capabilities: ['components'] })
+  let downloads = 0
+  let corrupt = true
+  const summary = { id: 'airbnb', name: 'Airbnb', category: '', colors: null, capabilities: [], content_digest: digest('b') }
+  const rec = recorder({ remote: url => {
+    const parsed = new URL(url)
+    if (parsed.pathname.endsWith('/snapshot')) return jsonResponse(snapshotBody)
+    if (parsed.pathname.endsWith('/package.zip')) {
+      downloads++
+      return new Response(new Uint8Array(storedZip({ [path]: metadata })), { headers: { 'content-type': 'application/zip' } })
+    }
+    if (parsed.pathname.endsWith('/airbnb')) return jsonResponse({ ...summary, metadata: { file_roles: { [path]: 'source' } }, download_url: base + '/package.zip', files: [{ path, sha256: corrupt ? digest('0') : 'sha256:' + createHash('sha256').update(metadata).digest('hex'), size: Buffer.byteLength(metadata), mime: 'application/json' }] })
+    return jsonResponse({ items: [summary] })
+  } })
+  const client = createClient(rec.transport)
+  await assert.rejects(client.list('respub', 'design-system'), error => error instanceof DesignResourceError && error.code === 'resource_version_mismatch')
+  corrupt = false
+  const items = await client.list('respub', 'design-system')
+  assert.equal(items[0]?.category, 'E-Commerce & Retail')
+  assert.deepEqual(items[0]?.colors, ['#ffffff', '#222222', '#ff385c'])
+  assert.deepEqual(items[0]?.capabilities, ['components'])
+  await client.list('respub', 'design-system')
+  assert.equal(downloads, 2, '损坏包不可缓存，成功后重复打开无需再下载')
+})
 
 test('snapshot 保留 base 的路径前缀并校验发布者', async () => {
   const rec = recorder({ remote: (url) => {
@@ -380,3 +409,28 @@ test('hub 拒收 token 时改用服务端目录，未登录仍上抛', async () 
   await assert.rejects(createClient(login.transport).available(), /design_unauthorized/)
   assert.equal(login.calls.filter(call => call.kind === 'monkeyai').length, 0)
 })
+
+for (const source of ['respub', 'monkeyai'] as const) {
+  test(`${source} 系统列表也补全色板和分类，不只修复匿名目录`, async () => {
+    const summary = { id: 'airbnb', name: 'Airbnb', content_digest: digest('b') }
+    let details = 0
+    const respond = (url: string) => {
+      const parsed = new URL(url, base)
+      if (parsed.pathname.endsWith('/snapshot')) return jsonResponse(source === 'respub' ? snapshotBody : config().monkeyai.snapshot)
+      if (parsed.pathname.endsWith('/airbnb')) {
+        details += 1
+        assert.equal(parsed.searchParams.get('content_digest'), digest('b'))
+        return jsonResponse({ ...summary, metadata: { category: 'E-Commerce & Retail', colors: ['#ffffff', '#222222'], capabilities: ['components'] } })
+      }
+      return jsonResponse({ items: [summary] })
+    }
+    const rec = recorder({ remote: respond, monkeyAI: respond })
+    const client = createClient(rec.transport)
+    const items = await client.list(source, 'design-system')
+    assert.equal(items[0]?.category, 'E-Commerce & Retail')
+    assert.deepEqual(items[0]?.colors, ['#ffffff', '#222222'])
+    assert.deepEqual(items[0]?.capabilities, ['components'])
+    await client.list(source, 'design-system')
+    assert.equal(details, 1)
+  })
+}

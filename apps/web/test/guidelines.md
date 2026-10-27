@@ -235,7 +235,8 @@
 - `media-model-picker.test.ts`：验证会话输入框媒体模型入口的固定文案「媒体模型」，悬浮提示按会话选择或目录第一个回显当前生效的生图与生视频模型（未就绪模型不进目录），面板生图/生视频分组且一行一个模型、选中项带对勾、不再有「跟随默认」项；运行时确认后收起并同步会话投影，新建任务只上报给父组件，宿主关闭设计或没有可用媒体模型时不显示入口、只配一类时提示与面板也只列这一类且不写「未配置」；入口与相邻工具共用同一套工具栏按钮样式（悬浮、展开有灰色高亮）。保存等待与失败保留确认值，失败可重试，跨会话迟到响应隔离，其他控制端更新同步回显。
 - `design-help-menu.test.ts`：回归场景包括：canvas help button opens the guide menu。
 - `design-next-step.test.ts`：回归场景包括：web prototype next steps expose the complete follow-up catalogue。
-- `design-resource-picker.test.ts`：回归场景包括：creation picker opens a compact dropdown and closes on outside click or Escape。
+- `design-resource-picker.test.ts`：验证资源弹层开关、类型检索、选中系统元数据；云端精简列表及详情 category 为空、colors 为 null、metadata 只有 file_roles 时，从 ZIP 内 metadata.json 经真实资源客户端和目录适配后，检查卡片分类文字与实际色块背景色，不能只验证返回条数或直接注入补齐后的色板。
+- `design-resource-picker.browser.mjs`：真实资源客户端经目录装配、MCP 边界和生产选择器验证云端详情空字段从 ZIP 元数据补齐、精简分页后的分类、色块绘制尺寸和颜色、风格图片实际加载与选中预览，覆盖明暗主题和1006/390px宽度；`MONKEYAI_RESOURCE_LIVE=1` 实测公开目录；`MONKEYAI_RESOURCE_CLOUD_TOKEN_URL` 仅从127.0.0.1取得内存中的短期凭据做云端只读验收，不记录凭据；默认离线，截图只写临时目录。
 - `design-state.test.ts`：验证未指定设计类型时保留画布，缺少画布时不创建设计状态。
 - `design-surface-navigation.browser.mjs`：真实主区与工作区组件验证画布固定第一位、当前页面常驻第二位、悬浮和键盘展开、点击离开收起、跨表面同位切换、草稿保留及 PPT 预览，覆盖明暗主题和1006/733/390px宽度、正常/减少动效；同时验证交付预览 PDF 工具栏含上下留白总高48px且翻页/缩放按钮仍为28px。
 - `design-surface-switch.test.ts`：验证统一导航及当前页面动态提升第二位、PPT 画布导航由画布注入真实预览操作与状态、键盘展开和鼠标释放、恢复终端不创建且显式选择才创建；验证设计主区打开文件并返回画布时不重挂编辑器或丢失草稿，文件展示期间停用画布浏览器并释放占用；验证单一内置浏览器租约、可见状态上报及用户切换；检索通知不主动展开，迟到通知不能覆盖用户关闭；搜索结束与画布更新不擅自收起浏览器。
