@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实会话页、生产样式、隔离会话数据与 Chromium。
- * [OUTPUT]: 验证默认用途摘要、工具日志点击展开、重复重试收起、思考刷新、历史展开、工具详情与代码模式去重、按需程序详情、失败记录不在默认对话刷屏且仍能展开检查及历史边界，视频核对操作在执行与等待期间直接可见、完成/失败语义独立，深浅主题及窄窗不溢出；截图保存到临时目录。
+ * [OUTPUT]: 验证默认用途摘要、工具日志点击展开、重复重试收起、思考刷新、历史展开、工具详情与代码模式按实际顺序去重、按需程序详情、失败记录不在默认对话刷屏且仍能展开检查及历史边界，视频核对操作在执行与等待期间直接可见、完成/失败语义独立，深浅主题及窄窗不溢出；截图保存到临时目录。
  * [POS]: 手动界面回归：node apps/web/test/execution-trace.browser.mjs；不连接账号或执行示例命令。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -238,8 +238,8 @@ try {
     await page.locator('button.execution-summary[aria-expanded="false"]').waitFor()
     await page.locator('button.execution-summary').click()
     const roots = page.locator('.execution-viewport-content > .execution-steps > .execution-step')
-    const reads = roots.nth(0)
-    const searches = roots.nth(1)
+    const searches = roots.nth(0)
+    const reads = roots.nth(1)
     await reads.waitFor()
     assert.equal(await roots.count(), 2)
     assert.match(await reads.innerText(), /README.md/)
@@ -301,8 +301,11 @@ try {
     assert.equal(await page.locator('[role="alert"], .execution-program-error').count(), 0, '调用失败不在对话里重复提示')
     await page.screenshot({ path: join(output, name + '-program-error.png'), animations: 'disabled' })
     await page.locator('button.execution-summary').click()
-    await roots.locator('.execution-tool-trigger').click()
-    const failedProgram = roots.locator('.tool-program-details')
+    assert.equal(await roots.count(), 2, '程序错误和成功的实际工具分别保留记录')
+    assert.equal(await roots.nth(0).locator('.execution-marker').getAttribute('data-status'), 'failed')
+    assert.equal(await roots.nth(1).locator('.execution-marker').getAttribute('data-status'), 'completed')
+    await roots.nth(1).locator('.execution-tool-trigger').click()
+    const failedProgram = roots.nth(1).locator('.tool-program-details')
     assert.equal(await failedProgram.locator('.tool-error').count(), 0, '程序错误只在主动展开程序详情后挂载')
     await failedProgram.locator(':scope > summary').click()
     await failedProgram.locator('.tool-error').waitFor()

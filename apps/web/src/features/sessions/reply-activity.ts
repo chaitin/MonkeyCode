@@ -1,12 +1,12 @@
 /**
  * [INPUT]: 依赖会话状态、历史位置、提交队列，以及助手内容片段与工具动作描述。
- * [OUTPUT]: 导出 hasReplyActivity 与 replyActivity，推导活动行阶段、工具忙闲、实际操作及已输出字数。
+ * [OUTPUT]: 导出 hasReplyActivity 与 replyActivity，推导活动行阶段、工具忙闲、实际操作及已输出字数，实际操作与工具记录共用事件顺序。
  * [POS]: 回复末尾活动行的数据来源；会话页与转录共用可见条件，避免输入框重复显示运行摘要。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { MessagePart } from '@monkeyai/protocol'
 import { describeTool, toolProgress } from '@/entities/tool-call/presentation'
-import { groupAssistantParts, groupExecutionSteps } from './message-blocks'
+import { groupAssistantParts, visibleExecutionSteps } from './message-blocks'
 import type { SessionView, ViewToolCall } from './types'
 import { submittingMessage } from './transcript'
 
@@ -47,8 +47,7 @@ export function replyActivity(parts: MessagePart[], toolCalls: Record<string, Vi
   const block = groupAssistantParts(parts, toolCalls).at(-1)
   let operation: ReplyActivity['operation']
   if (block?.type === 'process') {
-    const calls = groupExecutionSteps(block.steps, toolCalls)
-      .flatMap(group => group.children.length ? group.children : [group])
+    const calls = visibleExecutionSteps(block.steps, toolCalls)
       .flatMap(({ part }) => part.type === 'tool_call' && toolCalls[part.toolCallId] ? [toolCalls[part.toolCallId]] : [])
     const current = calls.filter(unfinished).at(-1) ?? calls.at(-1)
     if (current) operation = { ...toolProgress(calls, block.summary, true), status: current.status }

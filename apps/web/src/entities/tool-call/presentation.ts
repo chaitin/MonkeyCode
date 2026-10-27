@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 ToolCallView 与工具的原始输入、输出。
- * [OUTPUT]: 提供用途进度、真实工具身份、单行参数摘要、路径展示和结构化输出解析；代码模式只拆分 output/error，并提取程序级错误，不恢复内层调用。
+ * [OUTPUT]: 提供用途进度、真实工具身份、单行参数摘要、路径展示和结构化输出解析；代码模式只拆分 output/error，并提取程序级错误，不恢复内层调用，也不从旧标题回显源码。
  * [POS]: 工具展示的纯转换层，不翻译或修改引擎原始数据。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -222,7 +222,7 @@ export function describeTool(call: Pick<ToolCallView, 'name' | 'kind' | 'title' 
     default:
       summary = inputText(input, 'description', 'summary', 'query', 'url', 'skill', 'name', 'operation', 'task_id', 'to', 'path', 'command')
   }
-  if (!summary && call.title && call.title !== name) {
+  if (base !== 'executeCode' && !summary && call.title && call.title !== name) {
     summary = name && call.title.startsWith(name + ' ') ? call.title.slice(name.length + 1) : call.title
   }
   if (action === 'other' && name) {

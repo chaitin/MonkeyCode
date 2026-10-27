@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实消息分组、工具摘要，以及隔离 Hook 状态的 AssistantMessage。
- * [OUTPUT]: 验证用途进度、实时日志默认收起与手动展开、历史思考、内层工具精简展示与计数、原始详情可取回，以及调用失败不刷屏、错误详情按需查看。
+ * [OUTPUT]: 验证用途进度、实时日志默认收起与手动展开、历史思考、内层工具按事件顺序去重展示与计数、跨段原始详情可取回，以及调用失败不刷屏、错误详情按需查看。
  * [POS]: 会话执行过程的组件回归，不连接运行时或执行工具。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -135,11 +135,11 @@ test('inner tool rows show compact actions while retaining the correct parent pr
   const rendered = expandTrace(f, trace)
   const list = elements(rendered).find(node => node.type === 'ol')
   assert.equal(list.props.children.length, 2)
-  for (const [index, id] of ['read', 'grep'].entries()) {
+  for (const [index, id] of ['grep', 'read'].entries()) {
     const item = list.props.children[index]
-    assert.equal(item.props['data-program-id'], index === 0 ? 'first' : 'second')
+    assert.equal(item.props['data-program-id'], index === 0 ? 'second' : 'first')
     const child = elements(item).find(node => typeof node.type === 'function' && node.type.name === 'ToolStep')
-    assert.equal(child.props.parentProgram.id, index === 0 ? 'first' : 'second')
+    assert.equal(child.props.parentProgram.id, index === 0 ? 'second' : 'first')
     assert.equal(child.props.call.id, id)
     assert.equal(elements(item).some(node => node.type === 'SubagentStep'), false)
     if (id !== 'read') continue
@@ -174,7 +174,7 @@ test('a successful write appears once, counts once, and keeps its content out of
   assert.equal(row.find(node => node.props.className === 'execution-tool-summary').props.children, 'note.txt')
 })
 
-test('program failures do not add default alerts, and remain inspectable through inner tool details', () => {
+test('program failures keep a separate collapsed record without changing successful inner tools', () => {
   const f = fixture()
   const code = { id: 'code', name: 'ExecuteCode', title: 'ExecuteCode', status: 'failed', output: JSON.stringify({ output: 'Created note.txt', error: 'ReferenceError: missing is not defined' }) }
   const write = { id: 'write', name: 'Write', title: 'Write', status: 'completed', parentToolCallId: 'code' }
@@ -186,10 +186,11 @@ test('program failures do not add default alerts, and remain inspectable through
   assert.equal(elements(collapsed).some(node => node.props.role === 'alert' || node.type === 'pre'), false)
   collapsed.props.onOpenChange(true)
   const rows = elements(render()).filter(node => typeof node.type === 'function' && node.type.name === 'ToolStep')
-  assert.equal(rows.length, 1)
-  assert.equal(rows[0].props.call.status, 'completed')
-  assert.equal(rows[0].props.parentProgram, code)
-  const renderWrite = f.renderer(rows[0])
+  assert.equal(rows.length, 2)
+  assert.equal(rows[0].props.call, code)
+  assert.equal(rows[1].props.call.status, 'completed')
+  assert.equal(rows[1].props.parentProgram, code)
+  const renderWrite = f.renderer(rows[1])
   renderWrite().props.onOpenChange(true)
   const details = elements(renderWrite()).find(node => node.type === 'ToolDetails')
   assert.equal(details.props.parentProgram.output, code.output)
@@ -224,6 +225,39 @@ test('a program result ledger never creates steps missing from history', () => {
   const visible = elements(render())
   assert.equal(visible.filter(node => typeof node.type === 'function' && node.type.name === 'ToolStep').length, 1)
   assert.equal(visible.some(node => node.props.className === 'execution-steps execution-inner-steps'), false)
+})
+
+test('live and reopened history show each real call once without merging separate calls of the same tool', () => {
+  const toolCalls = {
+    program: { id: 'program', name: 'ExecuteCode', title: 'ExecuteCode', status: 'completed' },
+    one: { id: 'one', name: 'Read', title: 'Read', status: 'completed', parentToolCallId: 'program', input: { file_path: 'README.md' } },
+    two: { id: 'two', name: 'Read', title: 'Read', status: 'completed', parentToolCallId: 'program', input: { file_path: 'README.md', offset: 20 } },
+  }
+  for (const running of [true, false]) {
+    const f = fixture()
+    const tree = f.assistant({ parts: ['program', 'one', 'one', 'two', 'two'].map(toolCallId => ({ type: 'tool_call', toolCallId })), toolCalls, running, streaming: running })
+    const trace = elements(tree).find(node => node.type?.name === 'ExecutionTrace')
+    const rows = elements(expandTrace(f, trace)).filter(node => node.type?.name === 'ToolStep')
+    assert.deepEqual(rows.map(row => row.props.call.id), ['one', 'two'])
+    assert.deepEqual(rows.map(row => row.props.call.input), [toolCalls.one.input, toolCalls.two.input])
+  }
+})
+
+test('inner tools retain parent details across intervening reply text', () => {
+  const f = fixture()
+  const program = { id: 'program', name: 'ExecuteCode', title: 'ExecuteCode', status: 'completed', input: { code: 'private source' } }
+  const read = { id: 'read', name: 'Read', title: 'Read', status: 'completed', parentToolCallId: 'program', input: { file_path: 'README.md', limit: 20 }, output: 'contents' }
+  const tree = f.assistant({ parts: [{ type: 'tool_call', toolCallId: 'program' }, { type: 'text', text: 'Explanation' }, { type: 'tool_call', toolCallId: 'read' }], toolCalls: { program, read }, running: false, streaming: false })
+  const traces = elements(tree).filter(node => node.type?.name === 'ExecutionTrace')
+  const row = elements(expandTrace(f, traces[1])).find(node => node.type?.name === 'ToolStep')
+  assert.equal(row.props.parentProgram, program)
+  assert.equal(row.props.call, read)
+})
+
+test('old program titles never leak JavaScript into the compact row', () => {
+  const call = { id: 'program', name: 'ExecuteCode', title: 'ExecuteCode text(await tools.Read({file_path: "secret"}))', status: 'failed', input: { code: 'private source' } }
+  assert.equal(presentation.describeTool(call).summary, '')
+  assert.equal(presentation.describeTool(call).fullSummary, '')
 })
 
 test('tool paths stay workspace-relative and redact external host paths', () => {

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 助手消息分片、工具调用投影、来源会话和文件打开回调。
- * [OUTPUT]: 带已验证文件引用的正文与实时活动流；思考单行刷新、工具日志默认收起，标题显示真实用途，点击后在限高视口查看，代码模式默认只展示实际工具动作，程序代码与输出收进详情，调用失败仅在展开记录后查看，不在正文旁重复提示，结束后可展开完整思考。生成图片跟在对应生成步骤后并横排，一排放不下时滚轮翻看，不集中接到回复末尾。
+ * [OUTPUT]: 带已验证文件引用的正文与实时活动流；思考单行刷新、工具日志默认收起，标题显示真实用途，点击后在限高视口查看，代码模式默认只展示实际工具动作，程序代码与输出收进详情，实际动作按事件顺序去重，程序失败保留独立记录，不在正文旁重复提示，结束后可展开完整思考。生成图片跟在对应生成步骤后并横排，一排放不下时滚轮翻看，不集中接到回复末尾。
  * [POS]: 会话消息展示；活动中思考单行预览、工具日志由用户按需展开，历史记录可手动展开，整轮阶段与耗时仍由回复末尾活动行提供。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -19,7 +19,7 @@ import { useServerLabels } from '@/entities/tool-call/server-labels'
 import { ToolDetails } from '@/entities/tool-call/ToolDetails'
 import { ToolName } from '@/entities/tool-call/ToolName'
 import type { ViewToolCall } from './store'
-import { groupAssistantParts, groupExecutionSteps, type ProcessBlock, type ProcessStep } from './message-blocks'
+import { groupAssistantParts, visibleExecutionSteps, type ProcessBlock, type ProcessStep } from './message-blocks'
 import { CompactionNotice } from './CompactionNotice'
 import { ErrorNotice } from './ErrorNotice'
 import { SubagentStep } from './SubagentStep'
@@ -138,8 +138,7 @@ function ExecutionTrace({
   const [expanded, setExpanded] = useState(false)
   const open = executing && pureThought ? false : expanded
   useEffect(() => setExpanded(false), [executing])
-  const groups = groupExecutionSteps(block.steps, toolCalls)
-  const visibleSteps = groups.flatMap(group => group.children.length ? group.children : [group])
+  const visibleSteps = visibleExecutionSteps(block.steps, toolCalls)
   const calls = visibleSteps.flatMap(({ part }) => (part.type === 'tool_call' && toolCalls[part.toolCallId] ? [toolCalls[part.toolCallId]] : []))
   const thoughts = pureThought ? block.steps.map(({ part }) => (part.type === 'thought' ? part.text : '')).join('') : null
   const label = t(pureThought ? 'session.thought' : 'session.executionProcess')
@@ -177,9 +176,10 @@ function ExecutionTrace({
         {open && <ActivityViewport active={executing} label={label}>
           {thoughts !== null ? <Markdown variant="chat" text={thoughts} streaming={executing} className="execution-thought-text" /> : (
             <ol className="execution-steps">
-              {groups.flatMap(group => {
-                const parentProgram = group.part.type === 'tool_call' ? toolCalls[group.part.toolCallId] : undefined
-                return group.children.length ? group.children.map(child => renderStep(child, parentProgram)) : [renderStep(group)]
+              {visibleSteps.map(step => {
+                const call = step.part.type === 'tool_call' ? toolCalls[step.part.toolCallId] : undefined
+                const parent = call?.parentToolCallId ? toolCalls[call.parentToolCallId] : undefined
+                return renderStep(step, parent?.name === 'ExecuteCode' ? parent : undefined)
               })}
             </ol>
           )}
