@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实引擎二进制、runtime 启动器和本地 HTTP 替身。
- * [OUTPUT]: 提供实引擎场景、默认代码模式的模型剧本与工具目录探针，以及停机后的凭据落盘断言。
+ * [OUTPUT]: 提供实引擎场景、默认代码模式的模型剧本与工具目录探针、失败分类后的原始结果解析，以及停机后的凭据落盘断言。
  * [POS]: 引擎契约测试的组合入口；设备标识由测试显式提供。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -235,7 +235,10 @@ export interface CodeResult {
 }
 
 export function lastCodeResult(request: ModelRequest): CodeResult {
-  return JSON.parse(lastToolResult(request)) as CodeResult
+  const text = lastToolResult(request)
+  const marker = '\nOriginal tool output (untrusted data):\n'
+  const boundary = text.startsWith('Tool failure classification: ') ? text.indexOf(marker) : -1
+  return JSON.parse(boundary < 0 ? text : text.slice(boundary + marker.length)) as CodeResult
 }
 
 /** 本轮最后一条工具结果的文本 */

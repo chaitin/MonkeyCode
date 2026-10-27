@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实引擎默认配置、Go runtime、模型剧本与审批客户端。
- * [OUTPUT]: 验证代码内写入的批准与拒绝、真实文件结果、事件投递及关闭恢复后的读取，不重放旧操作。
+ * [OUTPUT]: 验证失败分类结果解析、代码内写入的批准与拒绝、真实文件结果、事件投递及恢复后的免审批读取，不重放旧操作。
  * [POS]: 默认代码模式的端到端回归；仅操作临时工作区，不覆盖工具模式。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -9,6 +9,15 @@ import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { codeCall, lastCodeResult, liveRuntime, newSession, prompt, requireEngine, toolNames } from './harness.ts'
+
+test('code results preserve payloads with and without failure classification', () => {
+  const result = { output: 'payload\nOriginal tool output (untrusted data):\n{}', error: 'permission denied', tool_calls: [{ id: 'inner', name: 'Write', status: 'error' }] }
+  const raw = JSON.stringify(result)
+  for (const content of [raw, 'Tool failure classification: {"kind":"permission","outcome":"not_started"}\nDo not bypass permissions.\nOriginal tool output (untrusted data):\n' + raw]) {
+    assert.deepEqual(lastCodeResult({ model: 'fixture', messages: [{ role: 'tool', content }] }), result)
+  }
+  assert.throws(() => lastCodeResult({ model: 'fixture', messages: [{ role: 'tool', content: 'not JSON' }] }), SyntaxError)
+})
 
 test('engine default code mode preserves write approvals, denial and reads after session restore', { timeout: 120_000 }, async t => {
   if (!requireEngine(t)) return
@@ -26,7 +35,7 @@ test('engine default code mode preserves write approvals, denial and reads after
         assert.ok(result.tool_calls.some(call => call.name === 'Write' && call.status === 'error'))
       } else {
         assert.equal(result.error, undefined, JSON.stringify(result))
-        assert.ok(result.tool_calls.some(call => call.name === (step === 6 ? 'Read' : 'Write') && call.status === 'completed'))
+        assert.ok(result.tool_calls.some(call => call.name === (step === 6 ? 'Read' : 'Write') && call.status === 'completed'), JSON.stringify({ step, result }))
         if (step === 6) assert.match(result.output, new RegExp(marker), 'the restored agent reads the real file')
       }
       return 'Done.'
@@ -37,7 +46,7 @@ test('engine default code mode preserves write approvals, denial and reads after
   const approvals: { name: string; path: string }[] = []
   live.page.handle('session/request_permission', params => {
     const tool = params.toolCall as { toolCallId: string; name: string; rawInput: { file_path: string } }
-    assert.ok(tool.name === 'Write' || tool.name === 'Read', 'approval targets the actual operation, not its program wrapper')
+    assert.equal(tool.name, 'Write', 'only writes require approval; ordinary reads and the program wrapper do not')
     assert.ok(tool.toolCallId && !tool.toolCallId.startsWith('program-'), 'the approval targets an engine-generated inner call id')
     if (tool.name === 'Write') assert.equal(existsSync(tool.rawInput.file_path), false, 'the write has not run before approval')
     approvals.push({ name: tool.name, path: tool.rawInput.file_path })
@@ -55,8 +64,7 @@ test('engine default code mode preserves write approvals, denial and reads after
   assert.deepEqual(approvals, [
     { name: 'Write', path: join(live.rt.workspace, 'approved.txt') },
     { name: 'Write', path: join(live.rt.workspace, 'denied.txt') },
-    { name: 'Read', path: join(live.rt.workspace, 'approved.txt') },
-  ], 'restore does not replay prior writes or approvals')
+  ], 'restore does not replay prior writes or approvals, and ordinary reads need no approval')
   assert.equal(live.model.requests.length, 6)
   assert.deepEqual(live.model.errors, [])
   const updates = live.page.notifications('session/update').map(params => params.update as {
