@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { DESIGN_TYPES } from '@monkeyai/protocol'
 import { designPreferencesKey, saveDesignPreferences, withDesignPreferences, withInitialDesignPreferences } from '../src/features/sessions/initial-design-preferences.ts'
 
 test('initial prototype and slide-deck messages carry selected design resources', () => {
@@ -23,6 +24,17 @@ test('follow-up slide-deck messages carry switched style and design system tags'
   )
 })
 
+for (const designType of DESIGN_TYPES) test(`${designType} 首条及后续消息携带实际选择，单选和清空不遗留另一项`, () => {
+  const style = '视觉风格「黑白胶片」。'
+  const system = '设计系统「Artistic」。'
+  for (const build of [withInitialDesignPreferences, withDesignPreferences]) {
+    for (const [chosenStyle, chosenSystem] of [[style, system], [style, ''], ['', system]]) {
+      assert.equal(build('你好', designType, '设计偏好：', chosenStyle!, chosenSystem!), `你好\n\n设计偏好：${chosenStyle}${chosenSystem}`)
+    }
+    assert.equal(build('你好', designType, '设计偏好：', '', ''), '你好')
+  }
+})
+
 test('creation selections are saved for every follow-up message in the session', () => {
   const values = new Map<string, string>()
   saveDesignPreferences({ setItem: (key, value) => values.set(key, value) }, 'account-1', 'session-1', {
@@ -40,6 +52,6 @@ test('creation selections are saved for every follow-up message in the session',
 
 test('initial messages stay unchanged without applicable design resources', () => {
   assert.equal(withInitialDesignPreferences('普通消息', undefined, '设计偏好：', '', ''), '普通消息')
-  assert.equal(withInitialDesignPreferences('制作海报', 'image', '设计偏好：', '视觉风格「温暖工坊」。', ''), '制作海报')
+  assert.equal(withInitialDesignPreferences('普通消息', undefined, '设计偏好：', '视觉风格「温暖工坊」。', '设计系统「Linear」。'), '普通消息')
   assert.equal(withInitialDesignPreferences('制作演示文稿', 'slide_deck', '设计偏好：', '', ''), '制作演示文稿')
 })

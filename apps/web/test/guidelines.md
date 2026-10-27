@@ -236,7 +236,7 @@
 - `design-help-menu.test.ts`：回归场景包括：canvas help button opens the guide menu。
 - `design-next-step.test.ts`：回归场景包括：web prototype next steps expose the complete follow-up catalogue。
 - `design-resource-picker.test.ts`：验证资源弹层开关、类型检索、选中系统元数据；云端精简列表及详情 category 为空、colors 为 null、metadata 只有 file_roles 时，从 ZIP 内 metadata.json 经真实资源客户端和目录适配后，检查卡片分类文字与实际色块背景色，不能只验证返回条数或直接注入补齐后的色板。
-- `design-resource-picker.browser.mjs`：真实资源客户端经目录装配、MCP 边界和生产选择器验证云端详情空字段从 ZIP 元数据补齐、精简分页后的分类、色块绘制尺寸和颜色、风格图片实际加载与选中预览，覆盖明暗主题和1006/390px宽度；`MONKEYAI_RESOURCE_LIVE=1` 实测公开目录；`MONKEYAI_RESOURCE_CLOUD_TOKEN_URL` 仅从127.0.0.1取得内存中的短期凭据做云端只读验收，不记录凭据；默认离线，截图只写临时目录。
+- `design-resource-picker.browser.mjs`：真实资源客户端经目录装配、MCP 边界和生产选择器验证云端详情空字段从 ZIP 元数据补齐、精简分页后的分类、色块绘制尺寸和颜色、风格图片实际加载与选中预览；真实图片设计页点击选择后经发送内容、JSON 回显和生产消息流检查两项气泡标签，清除单项或全部后只影响新消息，不回填旧消息，覆盖中英文、明暗主题和1006/390px宽度；`MONKEYAI_RESOURCE_LIVE=1` 实测公开目录；`MONKEYAI_RESOURCE_CLOUD_TOKEN_URL` 仅从127.0.0.1取得内存中的短期凭据做云端只读验收，不记录凭据；默认离线，截图只写临时目录。
 - `design-state.test.ts`：验证未指定设计类型时保留画布，缺少画布时不创建设计状态。
 - `design-surface-navigation.browser.mjs`：真实主区与工作区组件验证画布固定第一位、当前页面常驻第二位、悬浮和键盘展开、点击离开收起、跨表面同位切换、草稿保留及 PPT 预览，覆盖明暗主题和1006/733/390px宽度、正常/减少动效；同时验证交付预览 PDF 工具栏含上下留白总高48px且翻页/缩放按钮仍为28px。
 - `design-surface-switch.test.ts`：验证统一导航及当前页面动态提升第二位、PPT 画布导航由画布注入真实预览操作与状态、键盘展开和鼠标释放、恢复终端不创建且显式选择才创建；验证设计主区打开文件并返回画布时不重挂编辑器或丢失草稿，文件展示期间停用画布浏览器并释放占用；验证单一内置浏览器租约、可见状态上报及用户切换；检索通知不主动展开，迟到通知不能覆盖用户关闭；搜索结束与画布更新不擅自收起浏览器。
@@ -266,7 +266,7 @@
 - `html-element-editor.test.ts`：验证所有 HTML 层的文字/字体、图片/背景填充、几何/边框/间距/容器布局参数在保存前即时预览且不写入；标题栏拖动可移动面板、限制在视口内、关闭前跨层沿用且不触发持久化；取消/关闭/切换层恢复基线、祖先回滚后正确选择子节点、重复点击保留草稿、保存失败可撤回、提交中禁止修改、锁定/内容冲突禁止覆盖、原始图片路径不被预览链接替换、增删嵌套节点后索引仍正确；保存携带原始正文 `expectedContent`，自己保存后重新选层不误报冲突；正文滚轮转发默认关闭，启用后换算外层坐标并保留 delta/修饰键，阻止内层重复滚动并清理监听，面板及输入控件隔离滚动。
 - `html-element-editor.browser.mjs`：真实 Chromium、实际组件和生产 CSS 验证文字、图片、背景及容器即时预览与保存/取消；实际拖动标题栏移动面板、换层沿用位置且保存前不写入；实际点击填充和布局下拉选项，防止原生 top layer 遮挡 portal 菜单；覆盖冰川蓝/磨砂灰桌面及窄窗的整窗浮雕、内部平整按钮及下拉、主操作/危险/禁用/键盘焦点、菜单边界与面板位置不变，并对照基础深浅主题不变；持久化隔离，截图保存到临时目录。
 - `image-preview.test.ts`：图片来源、缓存淘汰、失败重试与文件引用透传；相同路径按设备分别缓存。
-- `initial-design-preferences.test.ts`：回归场景包括：initial prototype and slide-deck messages carry selected design resources。
+- `initial-design-preferences.test.ts`：覆盖全部 DESIGN_TYPES 的首条和后续消息携带已选风格、系统，包含图片设计原先被类型白名单漏掉的情况，以及单选、清空、普通会话和账号 scoped 存储。
 - `list-reorder.test.ts`：回归场景包括：shared reorder resolves list gaps and isolates independent lists even when IDs match。
 - `linux-desktop-entry.test.ts`：回归场景包括：外观分区只在 AppImage 缺 .desktop 或入口指向旧 AppImage 时给出创建/更新入口，完成后自己消失。
 - `links.test.ts`：官网链接带 utm_source / utm_medium / utm_content 并记下入口，仓库地址不带追踪参数。

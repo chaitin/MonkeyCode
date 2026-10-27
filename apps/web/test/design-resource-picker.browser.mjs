@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实资源客户端、目录适配、MCP 界面边界、选择器、生产 CSS 与 Playwright。
- * [OUTPUT]: 验证云端空字段从包内元数据补齐后实际绘制分类和色块、风格缩略图与选中预览；可选实测公开或云端目录。
+ * [OUTPUT]: 验证云端空字段补齐、缩略图及选中预览；图片设计的真实选择与发送携带两项标签，清空不回填历史；可选实测公开或云端目录。
  * [POS]: node apps/web/test/design-resource-picker.browser.mjs；默认离线，MONKEYAI_RESOURCE_LIVE=1 使用公开目录；MONKEYAI_RESOURCE_CLOUD_TOKEN_URL 仅从本机取得内存凭据做云端只读验收，不记录凭据。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -137,8 +137,73 @@ try {
     await page.locator(resource === 'design-system' ? '.design-resource-selected-colors i' : '.design-resource-selected-preview').first().waitFor()
     await page.close()
   }
+  for (const theme of ['light', 'dark']) for (const width of [1006, 390]) {
+    const page = await browser.newPage({ viewport: { width, height: 800 }, reducedMotion: 'reduce' })
+    page.on('pageerror', error => failures.push(error.message))
+    if (!live) await page.route('https://hub.example.test/**', route => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#222"/></svg>' }))
+    await page.goto(new URL('/test/session-controls-preview.html?scene=design-session&' + (theme === 'dark' ? 'dark&' : '') + (width === 390 ? 'lang=en' : ''), server.resolvedUrls.local[0]).href)
+    await page.locator('textarea.composer-input').waitFor()
+    await page.evaluate(async () => {
+      const { useSessions } = await import('/src/features/sessions/store.ts')
+      const id = 'preview-session'
+      const update = changes => useSessions.setState(state => ({ views: { ...state.views, [id]: { ...state.views[id], ...changes } } }))
+      update({ status: 'idle', queue: { paused: false, messages: [] } })
+      window.__designTagTexts = []
+      useSessions.setState({
+        designCatalog: async args => (await fetch('/__resource-call', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'design_catalog', args }) })).json(),
+        designStyleDecision: async (_id, _decision, ref) => update({ design: { ...useSessions.getState().views[id].design, styleRef: ref ?? null } }),
+        designSystemSet: async (_id, ref) => update({ design: { ...useSessions.getState().views[id].design, designSystemRef: ref ?? null } }),
+        send: async (_id, text) => {
+          window.__designTagTexts.push(text)
+          const message = JSON.parse(JSON.stringify({ id: 'resource-message-' + window.__designTagTexts.length, role: 'user', at: Date.now(), parts: [{ type: 'text', text }] }))
+          update({ messages: [...useSessions.getState().views[id].messages, message] })
+        },
+      })
+    })
+    for (const resource of ['style', 'design-system']) {
+      await page.locator('.design-resource-trigger').nth(resource === 'style' ? 0 : 1).click()
+      await page.locator('.design-resource-panel[data-resource="' + resource + '"] .design-resource-item').first().click()
+      await page.waitForFunction(field => Boolean(JSON.parse(localStorage.getItem('design-preferences:preview-account:preview-session') ?? '{}')[field]), resource === 'style' ? 'style' : 'designSystem')
+    }
+    const selected = await page.evaluate(() => {
+      const saved = JSON.parse(localStorage.getItem('design-preferences:preview-account:preview-session'))
+      return { style: saved.style.name, system: saved.designSystem.name }
+    })
+    const send = async (index, text) => {
+      await page.locator('textarea.composer-input').fill(text)
+      await page.locator('.composer-send').click()
+      const message = page.locator('[data-message-id="resource-message-' + index + '"]')
+      await message.waitFor()
+      assert.equal(await message.locator('.bg-primary').innerText(), text, '气泡正文不混入偏好说明')
+      return message
+    }
+    const first = await send(1, '验证当前选择')
+    const tags = first.locator('.message-context-chip')
+    assert.equal(await tags.count(), 2, '图片设计必须分别携带风格和系统标签')
+    const titles = await tags.evaluateAll(items => items.map(item => item.title))
+    assert.ok(titles[0].includes(selected.style))
+    assert.ok(titles[1].includes(selected.system))
+    assert.equal(await tags.evaluateAll(items => items.every(item => Boolean(item.compareDocumentPosition(item.closest('.chat-message').querySelector('.bg-primary')) & Node.DOCUMENT_POSITION_FOLLOWING))), true, '两项标签必须位于气泡上方')
+    await page.screenshot({ path: resolve(output, 'message-tags-' + theme + '-' + width + '.png') })
+    await page.locator('.design-resource-trigger').nth(0).click()
+    await page.locator('.design-resource-clear').click()
+    const second = await send(2, '只保留设计系统')
+    assert.equal(await second.locator('.message-context-chip').count(), 1)
+    assert.ok((await second.locator('.message-context-chip').getAttribute('title')).includes(selected.system))
+    await page.locator('.design-resource-trigger').nth(1).click()
+    await page.locator('.design-resource-clear').click()
+    const third = await send(3, '清空两项选择')
+    assert.equal(await third.locator('.message-context-chip').count(), 0)
+    assert.deepEqual(await tags.evaluateAll(items => items.map(item => item.title)), titles, '当前选择清空不改写历史标签')
+    const texts = await page.evaluate(() => window.__designTagTexts)
+    assert.ok(texts[0].includes(selected.style) && texts[0].includes(selected.system), '发送内容本身携带选择，不是气泡临时补画')
+    assert.ok(!texts[1].includes(selected.style) && texts[1].includes(selected.system))
+    assert.equal(texts[2], '清空两项选择')
+    assert.equal(await page.locator('[data-message-id="user"] .message-context-chip').count(), 0, '原本没有偏好的历史消息不回填当前选择')
+    await page.close()
+  }
   assert.deepEqual(failures, [])
-  console.log('资源展示浏览器验收通过：' + source + '，明暗主题 × 1006/390px，分类、色块、缩略图和选中预览；截图 ' + output)
+  console.log('资源展示浏览器验收通过：' + source + '，明暗主题 × 1006/390px，分类、色块、缩略图、选中预览和图片设计发送标签/清空/历史隔离；截图 ' + output)
 } finally {
   await browser?.close()
   await server.close()

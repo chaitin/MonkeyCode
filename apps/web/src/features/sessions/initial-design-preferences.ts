@@ -5,7 +5,7 @@ export function withDesignPreferences(
   style: string,
   designSystem: string,
 ) {
-  if ((designType !== 'prototype' && designType !== 'slide_deck') || (!style && !designSystem)) return text
+  if (!designType || (!style && !designSystem)) return text
   return `${text}\n\n${header}${style}${designSystem}`
 }
 
