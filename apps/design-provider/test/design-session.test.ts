@@ -322,7 +322,7 @@ test('slide deck style decision is recorded and bound into the task file', async
   assert.match(task, /call `design_await_style_choice` and wait for it to return in the same turn/)
   assert.match(task, /browser_research` with separate focused queries.*live browser panel state.*background by default.*user opens it.*background again when closed.*agents cannot change it/s)
   assert.match(task, /Browser panel visibility is controlled exclusively by the user in the client.*Agents have no visibility parameter or panel-control tool/s)
-  assert.match(task, /call `mcp__monkeyai_browser__browser_builtin_open` for each source.*Reading a source never expands the browser panel/s)
+  assert.match(task, /call `mcp__monkey_browser__browser_builtin_open` for each source.*Reading a source never expands the browser panel/s)
   assert.doesNotMatch(task, /browser_builtin_(?:set|get)_visibility|visible=(?:true|false)/)
   const context = JSON.parse(readFileSync(join(f.workspace, selected.localDesignPath, 'design-context.json'), 'utf8'))
   assert.equal(context.styleDecision, 'selected')

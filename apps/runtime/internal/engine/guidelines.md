@@ -12,6 +12,6 @@
 - `cancel_execution_integration_test.go`：显式指定新引擎后验证两轮真实 stdio 取消；覆盖模型等待和 HTTP MCP 工具等待，旧标识不终止下一轮。
 - `rpc_test.go`：显式同步首次管道写入，验证阻塞写入的取消、写锁等待的超时及回复与取消的唯一交付。
 - `settings.go`：MaterializeSettings 通过 atomicfile 原子替换 <engineDir>/settings.json（只有权限模式和额外目录）。模型不写进来：每个会话内联传 model_config。
-- `types.go`：引擎适配层的共享数据边界；模型配置、客户端提供的身份说明字符串、含连接器展示名称和用途的资源、轮次与事件类型。
+- `types.go`：引擎适配层的共享数据边界；模型配置、客户端提供的身份说明字符串、含连接器展示名称和用途的资源、轮次与事件类型；MCPServer.tool_namespace 独立指定模型前缀，不改稳定服务标识。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

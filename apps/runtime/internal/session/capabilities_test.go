@@ -12,6 +12,19 @@ import (
 	"github.com/chaitin/MonkeyAI/runtime/internal/capability"
 )
 
+func TestBuiltinToolNamespacesKeepStableServiceKeys(t *testing.T) {
+	for server, want := range map[string]string{
+		"monkeyai-canvas":  "monkey_canvas",
+		"monkeyai_browser": "monkey_browser",
+		"monkeyai-media":   "monkey_media",
+		"external":         "",
+	} {
+		if got := builtinToolNamespace(server); got != want {
+			t.Fatalf("namespace for %s = %q, want %q", server, got, want)
+		}
+	}
+}
+
 func TestMissingSkipsOptionalCapability(t *testing.T) {
 	// 空注册表：点名的能力都不在线
 	caps := NewCapabilities(CapabilityDeps{Registry: capability.NewRegistry(), Log: func(string) {}})

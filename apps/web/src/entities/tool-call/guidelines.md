@@ -11,6 +11,6 @@
 - `ToolName.tsx` / `tool-name.css`：会话和目录共用的单行工具名；长名中间省略，保留操作尾部；完整名称可悬停查看或单行横向滚动。
 - `ToolCopyButton.tsx`：复制完整值，提供成功和失败的可访问反馈。
 - `ToolCatalogItem.tsx`：单行目录项，展开后查看完整原名、复制和原始说明。
-- `BrowserToolDetails.tsx`：浏览器操作、页面与产物展示，按需读取快照和截图。
+- `BrowserToolDetails.tsx`：浏览器操作、页面与产物展示，按需读取快照和截图；ToolDetails 同时识别 monkey_browser 与历史 monkeyai_browser 前缀。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

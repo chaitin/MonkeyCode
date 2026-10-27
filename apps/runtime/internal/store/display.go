@@ -110,7 +110,7 @@ func ToolKind(name string) string {
 		return "edit"
 	case "Bash", "PowerShell", "TaskStop":
 		return "execute"
-	case "WebFetch", "WebSearch", "browser_research", "mcp__monkeyai_browser__browser_research":
+	case "WebFetch", "WebSearch", "browser_research", "mcp__monkeyai_browser__browser_research", "mcp__monkey_browser__browser_research":
 		return "fetch"
 	case "Agent":
 		return "think"

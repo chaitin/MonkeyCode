@@ -106,6 +106,13 @@ test('unknown and partially streamed tools retain their identity and do not inve
   })
 })
 
+test('new browser namespace retains web actions alongside historical names', () => {
+  for (const namespace of ['monkey_browser', 'monkeyai_browser']) {
+    assert.equal(describeTool({ name: `mcp__${namespace}__browser_research`, title: 'browser_research', input: { queries: ['品牌'] } }).action, 'webSearch')
+    assert.equal(describeTool({ name: `mcp__${namespace}__browser_builtin_open`, title: 'browser_builtin_open', input: { url: 'https://example.com/' } }).action, 'webFetch')
+  }
+})
+
 test('MCP tool identity is independent of argument values and preserves the entire provider tool name', () => {
   const name = 'cs-1e4d5facb1b34f0f1bdf08f5d2__release__release__queryaudits'
   const call = { name: 'mcp__connector__' + name, title: '李昌志', input: { name: '李昌志', active: false } }

@@ -67,15 +67,15 @@ test('the real parent and child agents reach the same browser with separate rece
       const agentTurn = Array.isArray(body.tools) && body.tools.length > 0
       if (agentTurn) step++
       const searching = step === 1 || step === 4
-      const name = searching ? 'ToolSearch' : step === 3 ? 'Agent' : 'mcp__monkeyai_browser__browser_screenshot'
+      const name = searching ? 'ToolSearch' : step === 3 ? 'Agent' : 'mcp__monkey_browser__browser_screenshot'
       const args = searching ? { query: 'browser_screenshot' } : step === 3 ? { description: 'View the shared browser', prompt: `Use ToolSearch to load browser_screenshot, then screenshot tab ${tabId}.`, subagent_type: 'general-purpose' } : { tabId }
       if (agentTurn && [2, 5].includes(step)) {
         // ToolSearch 返回文字清单并自动加载匹配项，下一轮直接提供截图工具的 Schema。
         const listing = body.messages.filter(m => m.role === 'tool').map(m => String(m.content)).join('\n')
-        assert.match(listing, /^- mcp__monkeyai_browser__browser_screenshot \((?:newly loaded|already loaded), tool:mcp:monkeyai_browser:browser_screenshot\): /m, 'browser screenshot is discoverable and loaded')
+        assert.match(listing, /^- mcp__monkey_browser__browser_screenshot \((?:newly loaded|already loaded), tool:mcp:monkeyai_browser:browser_screenshot\): /m, 'browser screenshot is discoverable and loaded')
       }
-      if (agentTurn && step === 1) assert.ok(body.tools.some(tool => tool.function.name === 'mcp__monkeyai_browser__browser_tabs'), 'the browser entry point is preloaded')
-      if (agentTurn && [2, 5].includes(step)) assert.ok(body.tools.some(tool => tool.function.name === 'mcp__monkeyai_browser__browser_screenshot'), 'the calling agent receives the screenshot schema')
+      if (agentTurn && step === 1) assert.ok(body.tools.some(tool => tool.function.name === 'mcp__monkey_browser__browser_tabs'), 'the browser entry point is preloaded')
+      if (agentTurn && [2, 5].includes(step)) assert.ok(body.tools.some(tool => tool.function.name === 'mcp__monkey_browser__browser_screenshot'), 'the calling agent receives the screenshot schema')
       const callsTool = agentTurn && step <= 5
       const delta = callsTool ? { role: 'assistant', tool_calls: [{ index: 0, id: 'provider-call-' + step, type: 'function', function: { name, arguments: JSON.stringify(args) } }] } : { role: 'assistant', content: 'Browser image received.' }
       res.writeHead(200, { 'Content-Type': 'text/event-stream' })
@@ -129,7 +129,7 @@ test('the real parent and child agents reach the same browser with separate rece
     const path = join(sessionsDir, id, 'events.jsonl')
     return existsSync(path) ? readFileSync(path, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line).message) : []
   })
-  const screenshotCall = events.map(message => message.params).find(params => params?.session_id === sessionId && params.type === 'tool_call' && params.data?.name === 'mcp__monkeyai_browser__browser_screenshot')
+  const screenshotCall = events.map(message => message.params).find(params => params?.session_id === sessionId && params.type === 'tool_call' && params.data?.name === 'mcp__monkey_browser__browser_screenshot')
   assert.ok(screenshotCall, JSON.stringify(events).slice(0, 2000))
   const callId = screenshotCall.tool_call_id ?? screenshotCall.data.id
   assert.notEqual(callId, 'provider-call-2', 'the model does not choose the operation identity')
@@ -140,7 +140,7 @@ test('the real parent and child agents reach the same browser with separate rece
   assert.ok(modelRequests.some(body => JSON.stringify(body.messages).includes('data:image/jpeg;base64,' + jpeg.toString('base64'))), 'the model receives the actual MCP image block')
   assert.equal(browser.artifact({ accountId: 'account', sessionId }, record.artifacts[0].id).data, jpeg.toString('base64'))
 
-  const childScreenshot = events.map(message => message.params).find(params => params?.parent_session_id === sessionId && params.type === 'tool_call' && params.data?.name === 'mcp__monkeyai_browser__browser_screenshot')
+  const childScreenshot = events.map(message => message.params).find(params => params?.parent_session_id === sessionId && params.type === 'tool_call' && params.data?.name === 'mcp__monkey_browser__browser_screenshot')
   assert.ok(childScreenshot, 'the child must actually call the browser, not just claim success')
   const childId = childScreenshot.session_id, childCallId = childScreenshot.tool_call_id ?? childScreenshot.data.id
   assert.notEqual(childId, sessionId)

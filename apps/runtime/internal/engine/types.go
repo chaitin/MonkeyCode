@@ -92,20 +92,21 @@ func (f ToolFilter) MarshalJSON() ([]byte, error) {
 
 // MCPServer 是 resource_config 里的一台 MCP 服务。
 type MCPServer struct {
-	// Name 在本机 MCP 配置里是用户填写的名字；下发给引擎时是运行时派生的服务名，即模型看到的 mcp__<Name>__<工具> 前缀
-	Name        string            `json:"name"`
-	DisplayName string            `json:"display_name,omitempty"`
-	Description string            `json:"description,omitempty"`
-	Transport   string            `json:"transport"`
-	Command     string            `json:"command,omitempty"`
-	Args        []string          `json:"args,omitempty"`
-	URL         string            `json:"url,omitempty"`
-	Env         map[string]string `json:"env,omitempty"`
-	Headers     map[string]string `json:"headers,omitempty"`
-	Connector   *MCPConnector     `json:"connector,omitempty"`
-	ToolFilter  *ToolFilter       `json:"tool_filter,omitempty"`
-	Enabled     *bool             `json:"enabled,omitempty"`
-	ToolStates  map[string]bool   `json:"tool_states"`
+	// Name 是稳定的服务与权限标识；ToolNamespace 可独立指定模型看到的前缀。
+	Name          string            `json:"name"`
+	ToolNamespace string            `json:"tool_namespace,omitempty"`
+	DisplayName   string            `json:"display_name,omitempty"`
+	Description   string            `json:"description,omitempty"`
+	Transport     string            `json:"transport"`
+	Command       string            `json:"command,omitempty"`
+	Args          []string          `json:"args,omitempty"`
+	URL           string            `json:"url,omitempty"`
+	Env           map[string]string `json:"env,omitempty"`
+	Headers       map[string]string `json:"headers,omitempty"`
+	Connector     *MCPConnector     `json:"connector,omitempty"`
+	ToolFilter    *ToolFilter       `json:"tool_filter,omitempty"`
+	Enabled       *bool             `json:"enabled,omitempty"`
+	ToolStates    map[string]bool   `json:"tool_states"`
 	// PreferenceKey 是资源选择里的服务键（本机与宿主能力是名字，服务端连接器是 server/<id>），不发给引擎
 	PreferenceKey string `json:"-"`
 	// DroppedTools 是因名字不被会话模型接受而没有下发的连接器工具，只在运行时内部用，不发给引擎

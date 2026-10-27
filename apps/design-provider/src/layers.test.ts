@@ -10,7 +10,7 @@ test('layer agent must review and merge a draft before generation', () => {
   const prompt = canvasLayerPrompt(target)
   const draft = prompt.indexOf('候选图层的草案')
   const review = prompt.indexOf('逐项复核并合并草案')
-  const generate = prompt.indexOf('mcp__monkeyai-media__media_extract_layers')
+  const generate = prompt.indexOf('mcp__monkey_media__media_extract_layers')
   assert.ok(draft >= 0 && review > draft && generate > review)
   assert.match(prompt, /是否会把这些可见像素作为一个整体选择、移动、隐藏或设样式/)
   assert.match(prompt, /颜色、纹理、材质、边界或语义名称不同本身都不是拆层依据/)

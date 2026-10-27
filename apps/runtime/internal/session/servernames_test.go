@@ -288,10 +288,10 @@ func TestAcceptedConfigRecordsServerKeysAndDroppedTools(t *testing.T) {
 	config := &engine.ResourceConfig{MCPConfig: engine.MCPConfig{Servers: []engine.MCPServer{
 		{Name: "coqwcog", PreferenceKey: store.ConnectorServerKey(reportedConnector), Connector: &engine.MCPConnector{ID: reportedConnector}, DroppedTools: []string{"too_long"}},
 		{Name: "l1a2b3c", PreferenceKey: "飞书"},
-		{Name: "monkeyai_browser"},
+		{Name: "monkeyai_browser", ToolNamespace: "monkey_browser"},
 	}}}
 	(&Resources{}).sent(s, config)
-	if s.serverKeys["coqwcog"] != store.ConnectorServerKey(reportedConnector) || s.serverKeys["l1a2b3c"] != "飞书" || s.serverKeys["monkeyai_browser"] != "monkeyai_browser" {
+	if s.serverKeys["coqwcog"] != store.ConnectorServerKey(reportedConnector) || s.serverKeys["l1a2b3c"] != "飞书" || s.serverKeys["monkeyai_browser"] != "monkeyai_browser" || s.serverKeys["monkey_browser"] != "monkeyai_browser" {
 		t.Fatalf("server names must map to preference keys: %v", s.serverKeys)
 	}
 	if len(s.toolNameIssues) != 1 || s.toolNameIssues[0]["connector_id"] != reportedConnector || s.toolNameIssues[0]["blocking"] != false {

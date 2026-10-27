@@ -50,7 +50,7 @@ test('bundled expert separates deployment identity from design responsibilities 
   assert.match(prompt, /产品名称与所属团队名称以运行时提供的 Product identity 为准/)
   assert.match(prompt, /不改写工具标识或用户作品的品牌/)
   assert.match(prompt, /资深数字产品设计师/)
-  assert.match(prompt, /mcp__monkeyai_browser__browser_tabs/)
+  assert.match(prompt, /mcp__monkey_browser__browser_tabs/)
 })
 
 test('PPT skill root comes from the successful bundled Skill result, not a task-file field', () => {

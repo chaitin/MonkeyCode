@@ -11,7 +11,7 @@
 - `approvals_fanout_test.go`：验证完全信任只放行本会话工具审批，不回答问题或影响其他会话；多控制端投递、首答与落选关闭、版本校验、无观察者等待和落盘故障。
 - `interaction_api.go`：受理前校验会话观察资格，已受理答案提交到审批仲裁。
 - `interaction_body.go`：交互引用与正文读取；绑定投递、连接、授权和交互版本，关闭或失效后拒绝读取。
-- `capabilities.go`：按清单把能力装进会话（docs/RUNTIME-ARCHITECTURE.md 4.3、4.4）：给引擎配置添服务、规则与内置工具限制。
+- `capabilities.go`：按清单把能力装进会话（docs/RUNTIME-ARCHITECTURE.md 4.3、4.4）：给引擎配置添服务、规则与内置工具限制；画布、浏览器、媒体仅通过 tool_namespace 改为 monkey_canvas、monkey_browser、monkey_media，持久服务键和权限标识不变。
 - `capabilityexperts.go`：能力随清单带来的专家包（清单的 provides.experts，docs/RUNTIME-ARCHITECTURE.md 4.1）：从能力给的本机目录读出来。
 - `capabilityexperts_test.go`：验证 capabilityexperts 的行为；入口 writeFile、TestLoadCapabilityExpert。
 - `clients.go`：客户端、交互与历史传输能力的登记；审批只投递给在线会话控制端，排除能力进程和只读观察者。
