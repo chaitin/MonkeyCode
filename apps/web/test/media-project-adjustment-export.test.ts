@@ -44,7 +44,7 @@ function exportHarness(t: TestContext, { failGpu = false, empty = false, video =
   const { exportMediaProjectVideo, exportMediaProjectWav } = loader.load(loader.source('features/design-canvas/media-project-export.ts')) as typeof import('../src/features/design-canvas/media-project-export.ts')
   const node: MediaProjectCanvasNode = { id: 'p', type: 'media-project', projectKind: 'video', x: 0, y: 0, zIndex: 0, width: 640, height: 360, durationMs: 1000, tracks: [{ id: 'v', kind: 'video', name: '视频', clips: [{ id: 'clip', kind: video ? 'video' : 'image', source: video ? 'frame.mp4' : 'frame.png', startMs: 0, durationMs: 1000, colorGrading: { ...DEFAULT_COLOR_GRADING, brightness: 60 }, transform: { x: .5, y: .5, scaleX: .5, scaleY: 1, rotation: 0, opacity: .5, fitMode: 'contain' } }] }] }
   t.after(() => { for (const [key, value] of previous) { if (value) Object.defineProperty(globalThis, key, value); else Reflect.deleteProperty(globalThis, key) } dom.close() })
-  const run = (options: { signal?: AbortSignal; settings?: MediaProjectVideoSettings } = {}) => exportMediaProjectVideo('s', 'design', node, 'webm', { ...options, onProgress: value => progress.push(value) })
+  const run = (options: NonNullable<Parameters<typeof exportMediaProjectVideo>[4]> = {}) => exportMediaProjectVideo('s', 'design', node, 'webm', { ...options, onProgress: value => progress.push(value) })
   return { run, wav: (signal?: AbortSignal) => exportMediaProjectWav('s', 'design', node, { signal }), loader, install, node, mock, events, progress, draws, context, compositionOptions: () => compositionOptions }
 }
 
@@ -59,6 +59,28 @@ test('image export composes every adjusted frame before encoding without a dummy
   assert.equal(h.context.globalAlpha, .5)
   assert.ok(!h.events.includes('audio-track'))
   assert.ok(h.events.includes('dispose'))
+})
+
+test('video export draws imported subtitles after grading and before transforms and encoding', async t => {
+  const h = exportHarness(t, { video: true })
+  const clip = h.node.tracks[0]!.clips[0]!
+  assert.equal(clip.kind, 'video')
+  if (clip.kind !== 'video') return
+  clip.sourceStartMs = 1_000
+  clip.sourceEndMs = 2_000
+  clip.subtitles = [{ id: 's', text: '周一的我', x: .5, y: .12, fontFamily: 'Arial', fontSize: 48, fontWeight: 700, color: '#ffffff', backgroundColor: '#000000', startMs: 1_200, endMs: 1_600 }]
+  const subtitles: { frame: number; text: string; font: string; color: string }[] = []
+  Object.assign(h.context, {
+    beginPath() {}, rect() {}, clip() {}, measureText: (text: string) => ({ width: text.length * 8 }),
+    fillText(text: string) { subtitles.push({ frame: h.mock.frames.length, text, font: (h.context as unknown as CanvasRenderingContext2D).font, color: h.context.fillStyle }); h.events.push('subtitle') },
+  })
+  assert.ok((await h.run()).size > 0)
+  assert.deepEqual(subtitles.map(item => item.frame), Array.from({ length: 12 }, (_, i) => i + 6))
+  assert.ok(subtitles.every(item => item.text === '周一的我' && item.font === '700 16px Arial' && item.color === '#ffffff'))
+  const first = h.events.indexOf('subtitle')
+  assert.ok(h.events.lastIndexOf('grade', first) < first)
+  assert.ok(first < h.events.indexOf('draw', first))
+  assert.ok(h.events.indexOf('draw', first) < h.events.indexOf('encode', first))
 })
 
 test('video export reports continuous overall progress across loading, rendering and encoding', async t => {
@@ -210,6 +232,49 @@ for (const audioOnly of [false, true]) test(`${audioOnly ? '仅音频导出' : '
   assert.deepEqual(volumes, [.6])
   if (audioOnly) { assert.equal(result.type, 'audio/wav'); assert.equal(h.mock.frames.length, 0) }
   else assert.ok(h.events.includes('audio-encode'))
+})
+
+test('container export reuses the fetched source and draws the watermark before every encoded frame', async t => {
+  const h = exportHarness(t, { video: true })
+  const clip = h.node.tracks[0]!.clips[0]!
+  assert.ok(clip.kind === 'video')
+  const watermark = { text: '署名', fontFamily: 'Arial', fontWeight: 'bold' as const, fontSize: 24, color: '#ffffff', opacity: .4, rotation: -20, layout: 'single' as const, position: 'center' as const, spacing: 40, shadow: false }
+  const text: string[] = []
+  Object.assign(h.context, { fillText(value: string) { text.push(value); h.events.push('watermark') } })
+  t.mock.method(globalThis, 'fetch', async () => { throw new Error('原视频不应重复读取') })
+  assert.ok((await h.run({ sourceBlobs: new Map([[clip.source, new Blob(['original'])]]), watermark: { value: watermark, width: 640, height: 360 } })).size > 0)
+  assert.equal(text.length, 30)
+  assert.ok(text.every(value => value === '署名'))
+  assert.ok(h.events.indexOf('watermark') < h.events.indexOf('encode'))
+})
+
+test('container export mixes original audio and clipped attached tracks once, respecting gain and mute', async t => {
+  const h = exportHarness(t, { video: true })
+  const { appendProjectSource, projectSourceFromNode } = h.loader.load(h.loader.source('features/design-canvas/media-project-sources.ts')) as typeof import('../src/features/design-canvas/media-project-sources.ts')
+  const source = projectSourceFromNode({ id: 'v', type: 'video', x: 0, y: 0, zIndex: 0, width: 640, height: 360, source: 'assets/videos/original.mp4', durationMs: 8_000, trimStartMs: 1_500, trimEndMs: 4_500, audioTracks: [
+    { id: 'music', source: 'assets/audio/music.wav', startMs: 500, sourceStartMs: 1_000, sourceEndMs: 5_000, sourceDurationMs: 6_000, volume: 1.5 },
+    { id: 'voice', source: 'assets/audio/voice.wav', startMs: 3_000, sourceStartMs: 0, sourceEndMs: 3_000, sourceDurationMs: 3_000, volume: .4, muted: true },
+  ] })!
+  h.node.tracks = appendProjectSource([], source)
+  const starts: number[][] = [], windows: number[][] = [], gains: number[] = []
+  const rendered = { numberOfChannels: 2, sampleRate: 48_000, length: 144_000, getChannelData: () => new Float32Array(144_000) }
+  h.install('OfflineAudioContext', class {
+    destination = {}
+    createGain() { const gain = { value: 1 }; return { gain, connect() { gains.push(gain.value) } } }
+    createBufferSource() { return { buffer: undefined, connect() {}, start(...args: number[]) { starts.push(args) } } }
+    async startRendering() { return rendered }
+  })
+  h.mock.bunny.Input.prototype.getPrimaryAudioTrack = async () => ({ getFirstTimestamp: async () => 0 }) as never
+  Object.assign(h.mock.bunny, {
+    AudioBufferSink: class { async *buffers(start: number, end: number) { windows.push([start, end]); yield { timestamp: start, duration: end - start, buffer: rendered } } },
+    AudioBufferSource: class { async add() { h.events.push('audio-encode') } close() {} },
+  })
+  assert.ok((await h.run()).size > 0)
+  assert.deepEqual(windows, [[1.5, 4.5], [2, 5]])
+  assert.deepEqual(gains, [1, 1.5])
+  assert.deepEqual(starts, [[0, 0, 3], [0, 0, 3]])
+  assert.equal(h.events.filter(event => event === 'audio-encode').length, 1)
+  assert.equal(h.mock.frames.length, 90)
 })
 
 test('unsupported audio encoding fails explicitly instead of producing a silent video', async t => {

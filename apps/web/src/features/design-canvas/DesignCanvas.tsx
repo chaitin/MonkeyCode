@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type FormEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type WheelEvent } from 'react'
-import type { AudioCanvasNode, CanvasBezierAnchor, CanvasCompositeMode, CanvasNode, CanvasOperation, DesignType, HtmlCanvasNode, ImageCanvasNode, MediaProjectCanvasNode, ModelListing, SessionFilePreview, TextCanvasNode, VideoCanvasNode, VideoGenerationParameters, VideoSequenceCanvas, VideoTimelineClip, VideoSubtitle, VideoWatermark } from '@monkeyai/protocol'
+import type { AudioCanvasNode, CanvasBezierAnchor, CanvasCompositeMode, CanvasNode, CanvasOperation, DesignType, HtmlCanvasNode, ImageCanvasNode, MediaProjectCanvasNode, ModelListing, SessionFilePreview, TextCanvasNode, VideoCanvasNode, VideoGenerationParameters, VideoSequenceCanvas, VideoTimelineClip, VideoAudioTrack, VideoSubtitle, VideoWatermark } from '@monkeyai/protocol'
 import { productionState } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { connect } from '@/services/acp'
@@ -48,6 +48,7 @@ import { ImageGeneration } from '@monkeyai/ui/components/image-generation'
 import { ImagePromptComposer, type ImageGenerationParameters } from './ImageTools'
 import { ImageMarkupLayer, ImageMarkupToolbar } from './ImageMarkupLayer'
 import { applyMarkupStyle, markupSizePx, type MarkupTool } from './image-markups.ts'
+import { VideoAudioDialog } from './VideoAudioDialog'
 import { VideoColorDialog } from './VideoColorTools'
 import { hasColorGrading } from './color-grading'
 import { VideoSubtitlePanel, type VideoSubtitleEditor } from './VideoSubtitleTools'
@@ -694,6 +695,8 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
   const [containerMenu, setContainerMenu] = useState<ContainerMenu>()
   const [nodeContextMenu, setNodeContextMenu] = useState<NodeContextMenu>()
   const [renamingNode, setRenamingNode] = useState<{ nodeId: string; value: string }>()
+  const [audioVideoId, setAudioVideoId] = useState<string>()
+  const [audioSaving, setAudioSaving] = useState(false)
   const [trimmingVideoId, setTrimmingVideoId] = useState<string>()
   const [coloringVideoId, setColoringVideoId] = useState<string>()
   const [trimmingAudioId, setTrimmingAudioId] = useState<string>()
@@ -739,6 +742,7 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
     setSequenceDrop(undefined)
     setExternalSequenceTarget(undefined)
     setTimelineVideoId(undefined)
+    setAudioVideoId(undefined)
   }, [sessionId])
   useLayoutEffect(() => {
     if (zoomMode !== 'custom' || !pendingView.current) return
@@ -958,11 +962,13 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
       const response = await fetch(url)
       if (!response.ok) throw new Error(`HTTP ${response.status}`)
       const original = await response.blob()
-      const blob = hasColorGrading(node.colorGrading) || Boolean(node.subtitles?.length)
+      const blob = node.audioTracks?.length
+        ? await (await import('./video-audio-export')).exportVideoWithAudio(sessionId, designPath, node, original)
+        : hasColorGrading(node.colorGrading) || Boolean(node.subtitles?.length)
         ? await (await import('./color-grading-export')).exportColorGradedVideo(original, node)
         : original
       const blobUrl = URL.createObjectURL(blob)
-      const extension = node.source.match(/\.([a-z0-9]{2,8})(?:[?#]|$)/i)?.[1]?.toLowerCase() ?? 'mp4'
+      const extension = blob.type === 'video/webm' ? 'webm' : blob.type === 'video/mp4' ? 'mp4' : node.source.match(/\.([a-z0-9]{2,8})(?:[?#]|$)/i)?.[1]?.toLowerCase() ?? 'mp4'
       const anchor = window.document.createElement('a')
       anchor.href = blobUrl
       anchor.download = `${(node.title?.trim() || '视频').replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_')}.${extension}`
@@ -1847,6 +1853,7 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
   const trimmingAudio = nodes.find((node): node is AudioCanvasNode => node.id === trimmingAudioId && node.type === 'audio')
   const timelineVideo = nodes.find((node): node is VideoCanvasNode => node.id === timelineVideoId && node.type === 'video')
   const frameVideo = nodes.find((node): node is VideoCanvasNode => node.id === frameVideoId && node.type === 'video')
+  const audioVideo = nodes.find((node): node is VideoCanvasNode => node.id === audioVideoId && node.type === 'video')
   const previewVideo = nodes.find((node): node is VideoCanvasNode => node.id === previewVideoId && node.type === 'video')
   const watermarkingVideo = nodes.find((node): node is VideoCanvasNode => node.id === watermarkingVideoId && node.type === 'video')
   const subtitlingVideo = nodes.find((node): node is VideoCanvasNode => node.type === 'video' && node.id === subtitleDraft?.nodeId && node.source === subtitleDraft.source && subtitleDraft.sessionId === sessionId)
@@ -2002,8 +2009,9 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
     }
     focusFromMinimap(result, fitResult, selectResult)
   }
-  const beginVideoEditor = (keep: 'subtitle' | 'watermark' | 'color' | 'trim' | 'timeline' | 'frame' | 'preview') => {
-    if (subtitleSaving && keep !== 'subtitle') return false
+  const beginVideoEditor = (keep: 'audio' | 'subtitle' | 'watermark' | 'color' | 'trim' | 'timeline' | 'frame' | 'preview') => {
+    if (subtitleSaving && keep !== 'subtitle' || audioSaving && keep !== 'audio') return false
+    if (keep !== 'audio') setAudioVideoId(undefined)
     if (keep !== 'watermark') { setWatermarkingVideoId(undefined); setWatermarkPreview(undefined) }
     if (keep !== 'subtitle') setSubtitleDraft(undefined)
     if (keep !== 'color') setColoringVideoId(undefined)
@@ -2139,7 +2147,7 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
     if (!node.source || isNodeLocked(node) || endMs <= startMs) return
     if (startMs === (node.trimStartMs ?? 0) && endMs === (node.trimEndMs ?? node.durationMs)) { setTrimmingVideoId(undefined); return }
     const previousAction = (node.trimStartMs ?? 0) > 0 || node.durationMs !== undefined && node.trimEndMs !== undefined && node.trimEndMs < node.durationMs ? 'trimmed' as const : 'generated' as const
-    const version = { id: crypto.randomUUID(), source: node.source, createdAt: Date.now(), action: previousAction, ...(node.durationMs === undefined ? {} : { durationMs: node.durationMs }), ...(node.trimStartMs === undefined ? {} : { trimStartMs: node.trimStartMs }), ...(node.trimEndMs === undefined ? {} : { trimEndMs: node.trimEndMs }), ...(node.parameters === undefined ? {} : { parameters: node.parameters }), ...(node.colorGrading ? { colorGrading: node.colorGrading } : {}), ...(node.subtitles ? { subtitles: node.subtitles } : {}) }
+    const version = { id: crypto.randomUUID(), source: node.source, createdAt: Date.now(), action: previousAction, ...(node.durationMs === undefined ? {} : { durationMs: node.durationMs }), ...(node.trimStartMs === undefined ? {} : { trimStartMs: node.trimStartMs }), ...(node.trimEndMs === undefined ? {} : { trimEndMs: node.trimEndMs }), ...(node.parameters === undefined ? {} : { parameters: node.parameters }), ...(node.colorGrading ? { colorGrading: node.colorGrading } : {}), ...(node.subtitles ? { subtitles: node.subtitles } : {}), ...(node.audioTracks ? { audioTracks: node.audioTracks } : {}) }
     void apply(sessionId, { type: 'node.update', nodeId: node.id, patch: { type: 'video', trimStartMs: startMs, trimEndMs: endMs, versions: [...(node.versions ?? []), version].slice(-50) } })
       .then(() => { setTrimmingVideoId(undefined); toast.success('剪辑已应用，原版本已保留') })
       .catch(error => notifyError(error, '视频剪辑失败'))
@@ -2153,10 +2161,21 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
   }
   const restoreVideoVersion = (node: VideoCanvasNode, version: NonNullable<VideoCanvasNode['versions']>[number]) => {
     if (isNodeLocked(node)) return
-    const current = node.source ? { id: crypto.randomUUID(), source: node.source, createdAt: Date.now(), action: 'restored' as const, ...(node.durationMs === undefined ? {} : { durationMs: node.durationMs }), ...(node.trimStartMs === undefined ? {} : { trimStartMs: node.trimStartMs }), ...(node.trimEndMs === undefined ? {} : { trimEndMs: node.trimEndMs }), ...(node.parameters === undefined ? {} : { parameters: node.parameters }), ...(node.colorGrading ? { colorGrading: node.colorGrading } : {}), ...(node.subtitles ? { subtitles: node.subtitles } : {}) } : undefined
-    void apply(sessionId, { type: 'node.update', nodeId: node.id, patch: { type: 'video', source: version.source, empty: null, durationMs: version.durationMs ?? null, trimStartMs: version.trimStartMs ?? null, trimEndMs: version.trimEndMs ?? null, parameters: version.parameters ?? null, colorGrading: version.colorGrading ?? null, subtitles: version.subtitles ?? null, versions: [...(node.versions ?? []), ...(current ? [current] : [])].slice(-50) } })
+    const current = node.source ? { id: crypto.randomUUID(), source: node.source, createdAt: Date.now(), action: 'restored' as const, ...(node.durationMs === undefined ? {} : { durationMs: node.durationMs }), ...(node.trimStartMs === undefined ? {} : { trimStartMs: node.trimStartMs }), ...(node.trimEndMs === undefined ? {} : { trimEndMs: node.trimEndMs }), ...(node.parameters === undefined ? {} : { parameters: node.parameters }), ...(node.colorGrading ? { colorGrading: node.colorGrading } : {}), ...(node.subtitles ? { subtitles: node.subtitles } : {}), ...(node.audioTracks ? { audioTracks: node.audioTracks } : {}) } : undefined
+    void apply(sessionId, { type: 'node.update', nodeId: node.id, patch: { type: 'video', source: version.source, empty: null, durationMs: version.durationMs ?? null, trimStartMs: version.trimStartMs ?? null, trimEndMs: version.trimEndMs ?? null, parameters: version.parameters ?? null, colorGrading: version.colorGrading ?? null, subtitles: version.subtitles ?? null, audioTracks: version.audioTracks ?? null, versions: [...(node.versions ?? []), ...(current ? [current] : [])].slice(-50) } })
       .then(() => toast.success('已恢复历史视频版本'))
       .catch(error => notifyError(error, '恢复视频版本失败'))
+  }
+  const saveVideoAudio = async (tracks: VideoAudioTrack[], original: VideoCanvasNode) => {
+    const latest = useDesignCanvas.getState().documents[sessionId]?.nodes.find(node => node.id === original.id)
+    if (!latest || latest.type !== 'video' || isNodeLocked(latest)) throw new Error('视频当前不可编辑，请稍后重试')
+    if (latest.source !== original.source || latest.trimStartMs !== original.trimStartMs || latest.trimEndMs !== original.trimEndMs || latest.durationMs !== original.durationMs || JSON.stringify(latest.audioTracks ?? []) !== JSON.stringify(original.audioTracks ?? [])) throw new Error('视频或音轨已在其它位置修改，请重新打开音轨设置')
+    setAudioSaving(true)
+    try {
+      await apply(sessionId, { type: 'node.update', nodeId: latest.id, patch: { type: 'video', audioTracks: tracks.length ? tracks : null } })
+      if (committedSessionId.current === sessionId) setAudioVideoId(current => current === original.id ? undefined : current)
+      toast.success(tracks.length ? '音轨已应用，原视频已保留' : '附加音轨已移除')
+    } finally { setAudioSaving(false) }
   }
   const openVideoSubtitles = (node: VideoCanvasNode) => {
     if (!node.source || node.empty || node.clips?.length || isNodeLocked(node) || subtitleSaving || !beginVideoEditor('subtitle')) return
@@ -2699,6 +2718,7 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
           <button type="button" disabled={toolbarNode.empty || !toolbarNode.source && !toolbarNode.clips?.length} title={videoPreviewTitle(toolbarNode)} onClick={() => openVideoPreview(toolbarNode)}><svg className="design-video-tool-icon is-preview" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2.5 12S6 6.5 12 6.5 21.5 12 21.5 12 18 17.5 12 17.5 2.5 12 2.5 12Z" /><circle cx="12" cy="12" r="2.25" /></svg><span>预览</span></button>
           <button type="button" disabled={!toolbarNode.source && !toolbarNode.clips?.length || isNodeLocked(toolbarNode)} onClick={() => { if (!beginVideoEditor(toolbarNode.clips?.length ? 'timeline' : 'trim')) return; if (toolbarNode.clips?.length) setTimelineVideoId(toolbarNode.id); else setTrimmingVideoId(toolbarNode.id) }}><svg className="design-video-tool-icon is-trim" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="3" /><circle cx="6" cy="18" r="3" /><path d="m8.2 8.2 12 12M8.2 15.8 20.2 3.8M14 12h2m3 0h2" /></svg><span>{toolbarNode.clips?.length ? '编辑序列' : '剪辑'}</span></button>
           {!toolbarNode.clips?.length && <><button type="button" disabled={!toolbarNode.source || toolbarNode.empty || Boolean(toolbarNode.clips?.length) || isNodeLocked(toolbarNode) || subtitleSaving} aria-pressed={Boolean(toolbarNode.subtitles?.length)} onClick={() => openVideoSubtitles(toolbarNode)}><span className="design-video-tool-icon is-subtitle" aria-hidden="true" /><span>字幕</span></button>
+          <button type="button" disabled={!toolbarNode.source || toolbarNode.empty || !toolbarNode.durationMs || isNodeLocked(toolbarNode)} aria-pressed={Boolean(toolbarNode.audioTracks?.length)} onClick={() => { if (!beginVideoEditor('audio')) return; viewport.current?.querySelector<HTMLVideoElement>(`[data-canvas-node="${toolbarNode.id}"] video`)?.pause(); setAudioVideoId(toolbarNode.id) }}><svg className="design-video-tool-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M9 18V5l12-2v13M9 9l12-2" /><circle cx="6" cy="18" r="3" /><circle cx="18" cy="16" r="3" /></svg><span>音轨</span></button>
           <button type="button" disabled={!toolbarNode.source || toolbarNode.empty || Boolean(toolbarNode.clips?.length) || isNodeLocked(toolbarNode)} aria-pressed={hasColorGrading(toolbarNode.colorGrading)} onClick={() => { if (beginVideoEditor('color')) setColoringVideoId(toolbarNode.id) }}><span className="design-video-tool-icon is-color" aria-hidden="true" /><span>调色</span></button>
           <button type="button" disabled={!toolbarNode.source || toolbarNode.empty || selectedNodeProcessing || extractingAudio[`${sessionId}:${toolbarNode.id}`]} onClick={() => void extractVideoAudio(toolbarNode)}><svg className="design-video-tool-icon is-audio" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M8 4H5v5m0 6v5h3m8-16h3v5m0 6v5h-3M10 15V8l5-1v7" /><ellipse cx="8" cy="16" rx="2" ry="1.5" /><ellipse cx="13" cy="15" rx="2" ry="1.5" /></svg><span>{extractingAudio[`${sessionId}:${toolbarNode.id}`] ? '分离中…' : '音频分离'}</span></button></>}
           {Boolean(toolbarNode.clips?.length) && <button type="button" disabled={downloading} onClick={() => void exportVideoGif(toolbarNode)}><HugeiconsIcon icon={Download01Icon} size={16} strokeWidth={1.7} aria-hidden="true" /><span>{downloading ? '导出中…' : '导出 GIF'}</span></button>}
@@ -2789,6 +2809,7 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
           toast.success(colorGrading ? '调色已应用，原视频已保留' : '调色已重置')
         }} />}
         {frameVideo && <VideoFrameDialog sessionId={sessionId} designPath={designPath} node={frameVideo} busy={Boolean(capturingFrame[`${sessionId}:${frameVideo.id}`])} onClose={() => setFrameVideoId(undefined)} onConfirm={timeMs => void grabVideoFrame(frameVideo, timeMs)} />}
+        {audioVideo && <VideoAudioDialog key={`${sessionId}:${audioVideo.id}`} sessionId={sessionId} designPath={designPath} node={audioVideo} sources={nodes.flatMap(node => node.type === 'audio' ? [projectSourceFromNode(node)].filter((source): source is NonNullable<typeof source> => Boolean(source)) : [])} disabled={isNodeLocked(audioVideo)} onClose={() => { if (!audioSaving) setAudioVideoId(undefined) }} onConfirm={saveVideoAudio} />}
         {previewVideo && <VideoPreviewDialog sessionId={sessionId} designPath={designPath} node={previewVideo} onClose={() => setPreviewVideoId(undefined)} />}
         {trimmingVideo && <VideoTrimDialog sessionId={sessionId} designPath={designPath} node={trimmingVideo} onClose={() => setTrimmingVideoId(undefined)} onConfirm={(startMs, endMs) => applyVideoTrim(trimmingVideo, startMs, endMs)} />}
         {trimmingAudio && <AudioTrimDialog sessionId={sessionId} designPath={designPath} node={trimmingAudio} onClose={() => setTrimmingAudioId(undefined)} onConfirm={(startMs, endMs) => applyAudioTrim(trimmingAudio, startMs, endMs)} />}

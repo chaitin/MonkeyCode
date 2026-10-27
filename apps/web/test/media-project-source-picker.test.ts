@@ -32,6 +32,25 @@ const { projectFileKind, readProjectFileDuration } = loader.load(loader.source('
 const { MediaProjectSourcePicker } = loader.load(loader.source('features/design-canvas/MediaProjectSourcePicker.tsx')) as { MediaProjectSourcePicker(props: Record<string, unknown>): React.ReactNode }
 const { MediaProjectMediaDialog } = loader.load(loader.source('features/design-canvas/MediaProjectMediaDialog.tsx')) as { MediaProjectMediaDialog(props: Record<string, unknown>): React.ReactNode }
 
+test('reusing an imported video from the library keeps subtitle and attached audio snapshots', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  const subtitles = [{ id: 's', text: '对白', x: .5, y: .12, fontFamily: 'Arial', fontSize: 48, fontWeight: 600, color: '#ffffff', startMs: 500 }]
+  const audioTracks = [{ id: 'music', source: 'assets/audio/music.wav', startMs: 0, sourceStartMs: 0, sourceEndMs: 5_000, sourceDurationMs: 5_000, volume: .6, muted: true }]
+  const clip = { id: 'c', kind: 'video', source: 'assets/videos/a.mp4', title: '字幕视频', startMs: 0, durationMs: 2_000, sourceStartMs: 1_000, sourceEndMs: 3_000, subtitles, audioTracks }
+  const added: Array<{ subtitles: unknown; audioTracks: unknown }> = []
+  await React.act(async () => root.render(React.createElement(MediaProjectSourcePicker, { sessionId: 's', designPath: 'd', node: { id: 'p', projectKind: 'video', tracks: [{ id: 'v', kind: 'video', clips: [clip] }] }, sources: [], onAdd: (source: { subtitles: unknown; audioTracks: unknown }) => added.push(source) })))
+  await React.act(async () => container.querySelector<HTMLButtonElement>('[aria-label="添加 字幕视频 到时间线"]')!.click())
+  assert.deepEqual(added[0]!.subtitles, subtitles)
+  assert.notEqual(added[0]!.subtitles, subtitles)
+  assert.deepEqual(added[0]!.audioTracks, audioTracks)
+  assert.notEqual(added[0]!.audioTracks, audioTracks)
+})
+
 test('locking the project disables media import and adding clips and closes its open dialog', async t => {
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')

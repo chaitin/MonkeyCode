@@ -7,6 +7,7 @@
 - `atomic-file.ts`：任务、画布和媒体共用的原子文件替换；可重建资源使用无 fsync 的 atomicReplace，画布和媒体保留 atomicWrite 持久写入；失败清理临时文件。
 - `atomic-file.test.ts`：替换失败保留原内容、清理临时文件及重试保存回归。
 - `task/task.ts`：任务说明和设计选择上下文；已有上下文须成功读取，JSON 与说明通过共享原子写入保存。
+- `canvas/store.ts` / `canvas/service.ts` / `canvas/composition.ts` / `canvas/video-audio.test.ts`：视频容器音轨持久化校验仅允许 `assets/audio/` 安全相对路径，限制数量、唯一 ID、有限时间、音源区间和 0–200% 音量；新素材替换前将旧音轨归档进历史版本，新视频不误继承旧音轨；视频目标可经素材导入入口导入音频但不创建额外容器，仍执行锁定/活动/路径校验。组合工程按实际源区间拆出独立音轨，保留静音/音量；超过工程 16 轨上限整体失败，不丢失部分音轨；源音轨快照随工程视频片段保存，实际混音只使用独立轨道。
 
 - `capability.ts`：设计进程组合根；凭据只在能力进程使用；设计能力及媒体依赖组装；Agent通用媒体生成不经过旧制作归属拦截，仅对显式输出目标核对类型、锁定与活动保护；画布 MCP 按请求中的会话身份选择独立工具定义，无会话枚举默认不暴露 PPT 参数；普通任务媒体 profile 仅开放图片生成、图片编辑、视频能力只读查询与视频生成，不加载画布、设计专家或设计任务规则。
 - `errors.ts`：将错误文案、结构化原因码与 cause 原因链提取为可传输文本；不序列化堆栈、请求对象或请求头。
@@ -44,7 +45,7 @@
 - `canvas/production.ts` 不提供片段验收或下一段导航动作，不返回卡片/下一段待办；旧验收与真实尾帧记录只作历史读取，视频结果落盘后不自动续作。通用工程能力不因制作记录退役而移除，不覆盖人工剪辑。
 - `canvas/production-questions.ts`：只签发 duration 与 script_review；版本、来源和完整问题绑定可信 UI 回答，取消不是采用，旧媒体问题不能执行。
 - `canvas/production-continuity.test.ts`：保留历史请求连续性元数据的静态校验，不能作为新生成的强制逐段流程。
-- `canvas/composition.ts` / `composition.test.ts`：Agent 的 `canvas_compose_media_project` 按真实节点 ID、明确图片时长和音视频入出点原子创建新的可编辑工程，分别排列画面与声音轨道，核对整片预算；只引用已有画布文件，不复制、修改或覆盖原素材，不跳过缺镜、不循环补齐、不添加转场。拒绝缺失/空白/忙碌素材、越界、同轨重叠、未烘焙容器效果及文件缺失/符号链接越界；写入成功仍返回 `quality_verdict=not_assessed`，不冒充已导出 MP4。测试覆盖真实 MCP、重开持久化、原素材不变和整批失败不落盘。
+- `canvas/composition.ts` / `composition.test.ts`：Agent 的 `canvas_compose_media_project` 按真实节点 ID、明确图片时长和音视频入出点原子创建新的可编辑工程，分别排列画面与声音轨道，核对整片预算；只引用已有画布文件，不复制、修改或覆盖原素材，不跳过缺镜、不循环补齐、不添加转场。视频字幕复制为片段独立快照，保留样式、位置与原片时间，由 `canvas/store.ts` 复用容器字幕校验并持久化，其他媒体片段不接受字幕；拒绝缺失/空白/忙碌素材、越界、同轨重叠、尚不支持的未烘焙容器效果及文件缺失/符号链接越界；写入成功仍返回 `quality_verdict=not_assessed`，不冒充已导出 MP4。测试覆盖真实 MCP、重开持久化、原素材不变和整批失败不落盘。
 - `canvas/generation.ts`：图片/视频容器生成的持久任务协调器；失败修订仍为空占位时复用原nodeId，写回原容器而不新增空壳；新请求覆盖终态记录前将原完整请求/供应商ID归档到generation-tasks/<session>/history/<nodeId>/，未知/可恢复任务不能借归档重提，真实旧素材仍保留另建版本。production.test覆盖模型拒绝/终态失败后的空容器复用、历史保留、用户填图不覆盖及已知退役空壳清理。视频接单及恢复查询时核对目标后先显示截取回退标题，并在媒体旁路独立总结完整提示词；标题请求身份、已请求标记和结果随任务落盘，相同提示词、重试及恢复不重复总结，新提示词生成新身份；回传时在同一同步读写区间核对最新标题请求、节点类型和原始/成片源，避免旧请求、目标替换及手动命名被覆盖；成片写回读取最新 AI 标题，成功前后都可更新并通知画布；接单后立即将任务 ID、模型标识与请求写入 `.monkeyai/design/<canvasId>/generation-tasks/<sessionId>/`，不存凭据；CanvasGenerationTask 仅公开 providerTask.id/modelId 便于核对。unknown 不是终态失败，允许按原ID查询、禁止因此新POST；明确failed/expired才不可恢复，重复查询仍未知不会改成新任务。重启按原 ID 恢复，参考图不重复上传，恢复路径不重建失败任务；画布操作与写回目标快照先落盘再应用，恢复时合并用户后续名称、几何、收纳组归属等展示属性，媒体/时间轴冲突停止写回并释放旧任务，源文件变化也释放旧绑定，临时锁定不放弃原任务；重复恢复不重复创建节点或历史版本；接单结果不明且无 ID 时只报告中断，不自动重提。
 - `preview/`：文件解析仅将 ENOENT/ENOTDIR 归为 missing，路径过长、权限与其他系统错误原样抛出；MCP 预览失败保留原始文案与原因链，不替换为通用错误码；合成失败持久保存真实错误与源路径，compositeError 上限 20000 字符，避免长路径诊断被旧 255 字符校验拒绝。`errors.test.ts` 验证真实 ENAMETOOLONG/EACCES、原因链、长错误节点创建/更新与超时持久化。独立 HTML 与合成均使用内在 contentWidth/contentHeight 布局的 iframe，再缩放到截图尺寸，不能仅缩小渲染视口裁切页面；截图最长边 4096，极窄长图保留比例，输出短边最小 1px。`render.test.ts` 覆盖缩小容器、超大页面和极端比例；`canvas/grid.test.ts` 验证节点缩放后仍传递原始布局尺寸。
 - [media/guidelines.md](media/guidelines.md)

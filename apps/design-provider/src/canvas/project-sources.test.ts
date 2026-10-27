@@ -100,6 +100,29 @@ test('workspace project source imports reject traversal, symlink escapes, wrong 
   })
 })
 
+test('project video subtitles survive saving and reopening, with validation at the boundary', async t => {
+  const workspace = mkdtempSync(join(tmpdir(), 'project-subtitles-'))
+  t.after(() => rmSync(workspace, { recursive: true, force: true }))
+  const sessions = { context: async () => ({ cwd: workspace, payload: { canvasId: 'canvas', designType: 'video' } }) } as unknown as DesignSessions
+  const store = new CanvasStore()
+  store.create(workspace, { id: 'canvas', title: 'Subtitles' })
+  const canvas = new DesignCanvasService(sessions, store)
+  const project = (await canvas.createMediaProject('s', { projectKind: 'video', x: 0, y: 0 })).node
+  const subtitles = [{ id: 's1', text: '周一的我', x: .5, y: .12, fontFamily: 'Arial', fontSize: 48, fontWeight: 600, color: '#ffffff', backgroundColor: '#000000', startMs: 500, endMs: 3_000 }]
+  const clip = { id: 'clip', kind: 'video' as const, source: 'assets/videos/a.mp4', startMs: 2_000, durationMs: 4_000, sourceStartMs: 1_000, sourceEndMs: 5_000, subtitles }
+  const patch = (item: unknown) => ({ type: 'media-project' as const, durationMs: 6_000, tracks: [{ id: 'v', kind: 'video' as const, name: '视频', clips: [item] }] })
+  await canvas.apply('s', { type: 'node.update', nodeId: project.id, patch: patch(clip) as never })
+  const saved = (await new DesignCanvasService(sessions, new CanvasStore()).get('s')).document.nodes.find(node => node.id === project.id)
+  assert.equal(saved?.type, 'media-project')
+  if (saved?.type !== 'media-project') return
+  const reopened = saved.tracks[0]!.clips[0]!
+  assert.equal(reopened.kind, 'video')
+  if (reopened.kind === 'video') assert.deepEqual(reopened.subtitles, subtitles)
+  for (const invalid of [{ ...clip, subtitles: [{ ...subtitles[0], x: 2 }] }, { ...clip, subtitles: [{ ...subtitles[0], endMs: 100 }] }, { ...clip, subtitles: [{ ...subtitles[0], extra: true }] }, { ...clip, kind: 'image', source: 'assets/images/a.png' }]) {
+    await assert.rejects(canvas.apply('s', { type: 'node.update', nodeId: project.id, patch: patch(invalid) as never }))
+  }
+})
+
 test('project clips persist effects and transitions while rejecting malformed ones', async t => {
   const workspace = mkdtempSync(join(tmpdir(), 'project-effects-'))
   t.after(() => rmSync(workspace, { recursive: true, force: true }))

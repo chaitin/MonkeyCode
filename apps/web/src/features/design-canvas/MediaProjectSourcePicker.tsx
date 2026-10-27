@@ -35,7 +35,7 @@ export function MediaProjectSourcePicker({ sessionId, designPath, node, sources,
   // 时间线已有片段和已导入但尚未使用的素材都会出现在素材库；画布容器仍在弹窗里按需挑选。
   const assets = new Map<string, MediaProjectSource>()
   for (const track of node.tracks) for (const clip of track.clips) {
-    if (clip.kind !== 'text' && !assets.has(clip.source)) assets.set(clip.source, { id: `project:${clip.source}`, kind: clip.kind, source: clip.source, title: clip.title || mediaProjectSourceLabel(clip.kind), durationMs: clip.durationMs, ...(clip.sourceStartMs === undefined ? {} : { sourceStartMs: clip.sourceStartMs, sourceEndMs: clip.sourceEndMs }) })
+    if (clip.kind !== 'text' && !assets.has(clip.source)) assets.set(clip.source, { id: `project:${clip.source}`, kind: clip.kind, source: clip.source, title: clip.title || mediaProjectSourceLabel(clip.kind), durationMs: clip.durationMs, ...(clip.sourceStartMs === undefined ? {} : { sourceStartMs: clip.sourceStartMs, sourceEndMs: clip.sourceEndMs }), ...(clip.kind === 'video' && clip.subtitles?.length ? { subtitles: structuredClone(clip.subtitles) } : {}), ...(clip.kind === 'video' && clip.audioTracks?.length ? { audioTracks: structuredClone(clip.audioTracks) } : {}) })
   }
   for (const source of importedSources) if (!assets.has(source.source)) assets.set(source.source, source)
   const library = [...assets.values()].filter(source => !removedSources.has(source.source) && (!graphicOnly || isSvgFile(source.source) || isSvgFile(source.title)))

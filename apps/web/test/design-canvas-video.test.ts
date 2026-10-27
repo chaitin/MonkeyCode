@@ -100,7 +100,7 @@ test('video container keeps primary tools in the toolbar, secondary tools in mor
   assert.ok(toolbar)
   assert.equal(toolbar.querySelector('.design-canvas-image-toolbar-title')?.textContent, '产品视频')
   const primaryButtons = [...toolbar.querySelectorAll('button')].filter(item => !item.closest('[role="menu"]'))
-  assert.deepEqual(primaryButtons.map(item => item.textContent || item.getAttribute('aria-label')), ['预览', '剪辑', '字幕', '调色', '音频分离', '更多视频操作'], '预览紧邻标题之后，音频分离位于顶部工具栏的更多按钮前')
+  assert.deepEqual(primaryButtons.map(item => item.textContent || item.getAttribute('aria-label')), ['预览', '剪辑', '字幕', '音轨', '调色', '音频分离', '更多视频操作'], '预览紧邻标题之后，音频分离位于顶部工具栏的更多按钮前')
   assert.equal(primaryButtons[0].previousElementSibling?.className, 'design-canvas-image-toolbar-divider', '预览是标题后的第一个工具')
   const moreMenu = toolbar.querySelector('.design-video-history-menu') as HTMLElement
   assert.ok(moreMenu)
@@ -224,6 +224,33 @@ test('video container keeps primary tools in the toolbar, secondary tools in mor
   assert.deepEqual(structuredClone(operations[0]), { type: 'node.update', nodeId: node.id, patch: { type: 'video', colorGrading: { brightness: 25 } } })
   assert.equal(container.querySelector('[data-color-dialog]'), null)
   operations.length = 0
+
+  const attachedAudio = { id: 'music', source: 'assets/audio/music.wav', startMs: 0, sourceStartMs: 500, sourceEndMs: 3_500, sourceDurationMs: 5_000, volume: 1 }
+  state.documents.s = { nodes: [{ ...node, audioTracks: [attachedAudio] }], updatedAt: 4 }
+  const renderAudioState = () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s', designType: 'video', onRegenerateVideo: regenerateVideo }))
+  window.HTMLMediaElement.prototype.pause = () => {}
+  await React.act(async () => renderAudioState())
+  const audioTool = () => [...container.querySelectorAll<HTMLButtonElement>('[aria-label="视频容器工具"] button')].find(item => item.textContent === '音轨')!
+  await React.act(async () => audioTool().click())
+  assert.ok(container.querySelector('[aria-labelledby="video-audio-title"]'))
+  const audioVolume = container.querySelector<HTMLInputElement>('[aria-label="音轨 1 音量"]')!
+  Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(audioVolume, '140')
+  await React.act(async () => audioVolume.dispatchEvent(new window.Event('input', { bubbles: true })))
+  const applyAudio = () => [...container.querySelectorAll<HTMLButtonElement>('.video-audio-dialog button')].find(item => item.textContent === '应用音轨')!
+  await React.act(async () => applyAudio().click())
+  assert.deepEqual(structuredClone(operations[0]), { type: 'node.update', nodeId: node.id, patch: { type: 'video', audioTracks: [{ ...attachedAudio, volume: 1.4 }] } })
+  assert.equal(container.querySelector('[aria-labelledby="video-audio-title"]'), null)
+  operations.length = 0
+  await React.act(async () => audioTool().click())
+  state.documents.s = { nodes: [{ ...node, audioTracks: [{ ...attachedAudio, volume: .2 }] }], updatedAt: 5 }
+  await React.act(async () => renderAudioState())
+  await React.act(async () => applyAudio().click())
+  assert.match(container.querySelector('.video-audio-validation')?.textContent ?? '', /其它位置修改/)
+  assert.equal(operations.length, 0, '过期草稿不能覆盖另一处保存的音轨')
+  await React.act(async () => container.querySelector<HTMLButtonElement>('[aria-label="关闭音轨设置"]')!.click())
+  state.documents.s = { nodes: [node], updatedAt: 6 }
+  await React.act(async () => renderAudioState())
+  window.HTMLMediaElement.prototype.pause = originalMediaPause
 
   const watermark = [...container.querySelectorAll('.design-video-history-menu button')].find(item => item.textContent === '水印') as HTMLButtonElement
   const watermarkComposer = container.querySelector('.design-video-composer-position') as HTMLElement

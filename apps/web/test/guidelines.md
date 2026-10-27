@@ -4,6 +4,8 @@
 
 成员清单：
 
+- `video-audio.test.ts`：视频音轨草稿增删改、非法区间、保存失败、原数据隔离、源时间/跳转/倍速/静音/200% 增益同步与原片尺寸导出；`media-project-sources.test.ts` 覆盖裁剪交集、源快照和容量不足不部分导入；`media-project-adjustment-export.test.ts` 覆盖原声与附加轨只混音一次、源区间、音量和静音。
+
 - `typography-preview.tsx`：字体验收场景；组合真实 Markdown、资源详情与白板，覆盖嵌套强调、表头和自定义作品字体。
 - `typography.browser.mjs`：四主题及宽窄窗口的浏览器回归；验证全局字重变量联动、表头和嵌套强调不降级、白板空白提示的字体隔离，保留代码、作品保存的字体与字重及原有加粗档位。
 
@@ -35,6 +37,7 @@
 - `category-row-wheel.test.ts`：设计分类横排放不下时，上下滚轮按同样方向左右翻；放得下、翻到头、左右滚轮、触控板横滑和缩放滚轮都不拦住页面。指针停在按钮上同样生效。
 - `composer-geometry.test.ts`：验证创建、缩放和适配视口时为输入框与工具栏预留空间。
 - `composer-expanded.browser.mjs`：使用隔离的 Win7 生产构建与真实 Electron 22/现代版，检查首页和普通会话在基础深浅色、冰川蓝、磨砂灰、窄窗及 100%/125%/150% 缩放下的展开居中、四角可达、遮罩边界、改窗后重定位、重复展开、输入节点和草稿保留、Escape 与点击遮罩收起；对照展开前后像素，验证背景压暗、面板圆角外侧不被遮罩染色，命名主题模糊规则实际生效。按宿主能力范围，设计会话仅在现代版验证。截图写临时目录，不连接真实账号或工作区。
+- `media-project-subtitles.test.ts`：容器字幕随原片时间同步，覆盖裁剪、移动、分割、变速、倒放和开放结束时间；导入快照、素材库复用、紧凑/工程播放器及带调色的视频导出分别在 sources、source-picker、player 和 adjustment-export 测试中验证。
 - `design-canvas-media-project.test.ts`：验证真实画布拖入素材保留原节点，并支持撤销。
 - `design-resource-error.test.ts`：验证设计资源错误原因与界面翻译键的映射。
 - `design-resource-media.test.ts`：验证素材 URL 保留快照身份，且不重复附加访问令牌。

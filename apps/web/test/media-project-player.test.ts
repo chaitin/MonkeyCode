@@ -32,6 +32,32 @@ const typeInto = async (element: HTMLInputElement, value: string) => {
   await React.act(async () => { setter.call(element, value); element.dispatchEvent(new window.Event('input', { bubbles: true })) })
 }
 
+for (const compact of [true, false]) test(`imported subtitles render in the ${compact ? 'canvas player' : 'project editor'} with source-time visibility`, async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  window.HTMLMediaElement.prototype.pause = function () {}
+  const drawn: string[] = []
+  const context = { save() {}, restore() {}, beginPath() {}, rect() {}, clip() {}, fillRect() {}, measureText: (text: string) => ({ width: text.length * 8 }), fillText(text: string) { drawn.push(text) } }
+  window.HTMLCanvasElement.prototype.getContext = (() => context) as never
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  const { MediaProjectEditor, MediaProjectNodeContent } = editor()
+  const node = { id: 'project-subtitle', type: 'media-project', projectKind: 'video', width: 1080, height: 1920, durationMs: 2_000, tracks: [{ id: 'v', kind: 'video', name: '视频', clips: [{ id: 'c', kind: 'video', source: 'assets/videos/a.mp4', startMs: 0, durationMs: 2_000, sourceStartMs: 1_000, sourceEndMs: 3_000, subtitles: [{ id: 's', text: '周一的我', x: .5, y: .12, fontFamily: 'Arial', fontSize: 48, fontWeight: 600, color: '#ffffff', backgroundColor: '#000000', startMs: 500, endMs: 1_500 }] }] }] }
+  await React.act(async () => root.render(React.createElement(compact ? MediaProjectNodeContent : MediaProjectEditor, { sessionId: 's', designPath: 'design', node, nodes: [], onClose() {}, onConfirm() {} })))
+  const overlay = container.querySelector<HTMLCanvasElement>('canvas[aria-label="视频片段字幕"]')
+  assert.ok(overlay, '两种工程预览都必须挂载字幕层')
+  assert.ok(overlay.closest('.media-project-media-window'), '字幕跟随素材窗口裁剪和片段变换')
+  assert.equal(overlay.style.pointerEvents, 'none')
+  assert.ok(drawn.includes('周一的我'), '起始位置对应原视频 1000ms，字幕应该可见')
+  drawn.length = 0
+  const rail = container.querySelector<HTMLInputElement>('[aria-label="媒体工程播放位置"]')!
+  const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!
+  await React.act(async () => { setter.call(rail, '1000'); rail.dispatchEvent(new window.Event('input', { bubbles: true })) })
+  assert.equal(drawn.includes('周一的我'), false, '原片 2000ms 已超过字幕结束时间')
+})
+
 test('the playback bar splits the rail from the transport bar and keeps the readout in sync', async t => {
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')

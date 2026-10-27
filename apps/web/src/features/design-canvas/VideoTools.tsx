@@ -9,6 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { connect } from '@/services/acp'
 import { ColorGradedVideo } from './VideoColorTools'
 import { hasColorGrading } from './color-grading'
+import { VideoAudioOverlay } from './VideoAudioOverlay'
 import { VideoSubtitleOverlay, type VideoSubtitleEditor } from './VideoSubtitleTools'
 import { VideoPlaybackControls, autoplayPreviewMedia, videoPlaybackBounds } from '@/shared/ui/VideoPlaybackControls'
 import { clamp, openFrameSource, releaseFrameSource, seekFrameSource } from './video-frame-source'
@@ -349,11 +350,12 @@ export function VideoNodeContent({ sessionId, designPath, path, node, previewWat
   const bounds = (video: { duration: number }) => videoPlaybackBounds(video, node.trimStartMs, node.trimEndMs, node.durationMs)
   const watermark = previewWatermark === undefined ? node.watermark : previewWatermark
   const subtitles = subtitleEditor?.subtitles ?? node.subtitles ?? []
+  const audioOverlay = node.audioTracks?.length ? <VideoAudioOverlay sessionId={sessionId} designPath={designPath} tracks={node.audioTracks} /> : null
   const subtitleOverlay = subtitles.length || subtitleEditor ? <VideoSubtitleOverlay subtitles={subtitles} editor={subtitleEditor} viewScale={viewScale} /> : null
   if (node.clips?.length) return <ImageTimelinePlayer sessionId={sessionId} designPath={designPath} node={node} autoPlay={immersive} hoverPreview={hoverPreview} controlsLayout={immersive ? 'footer' : 'overlay'} />
   if (node.empty || !node.source) return <div className="design-canvas-video-placeholder"><span className="design-video-placeholder-icon" aria-hidden="true">▶</span><strong>空白视频容器</strong><span>输入描述生成视频，或拖入多张图片制作 GIF</span></div>
   if (!url) return <div className="design-canvas-video-placeholder"><strong>视频加载中…</strong></div>
-  if (hasColorGrading(node.colorGrading)) return <><div className="design-canvas-graded-video" tabIndex={0} {...interaction}><ColorGradedVideo url={url} grading={node.colorGrading} startMs={node.trimStartMs} endMs={node.trimEndMs} durationMs={node.durationMs} controlsVisible={controlsVisible} autoPlay={immersive} onBeforePlay={handoffVideoHoverPreview}>{watermark && <VideoWatermarkOverlay watermark={watermark} />}{subtitleOverlay}</ColorGradedVideo></div></>
+  if (hasColorGrading(node.colorGrading)) return <><div className="design-canvas-graded-video" tabIndex={0} {...interaction}><ColorGradedVideo url={url} grading={node.colorGrading} startMs={node.trimStartMs} endMs={node.trimEndMs} durationMs={node.durationMs} controlsVisible={controlsVisible} autoPlay={immersive} onBeforePlay={handoffVideoHoverPreview}>{watermark && <VideoWatermarkOverlay watermark={watermark} />}{subtitleOverlay}{audioOverlay}</ColorGradedVideo></div></>
   return <div className="design-video-picture" {...interaction}><video
     className="design-canvas-video"
     src={url}
@@ -389,7 +391,7 @@ export function VideoNodeContent({ sessionId, designPath, path, node, previewWat
       media.currentTime = bounds(media).start
       if (media.dataset.hoverPreviewActive === 'true') startVideoHoverPreview(media)
     }}
-  />{watermark && <VideoWatermarkOverlay watermark={watermark} />}{subtitleOverlay}
+  />{watermark && <VideoWatermarkOverlay watermark={watermark} />}{subtitleOverlay}{audioOverlay}
     <VideoPlaybackControls video={videoRef} source={url} visible={controlsVisible} startMs={node.trimStartMs} endMs={node.trimEndMs} durationMs={node.durationMs} onBeforePlay={handoffVideoHoverPreview} />
   </div>
 }

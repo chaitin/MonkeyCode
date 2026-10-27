@@ -26,7 +26,7 @@ const formatDuration = (ms: number) => `${Math.floor(ms / 60_000).toString().pad
 export function MediaProjectMediaDialog({ sessionId, designPath, node, sources, graphicOnly, initialFiles, onImport, onClose }: {
   sessionId: string
   designPath: string
-  node: MediaProjectCanvasNode
+  node: Pick<MediaProjectCanvasNode, 'id' | 'projectKind' | 'tracks' | 'locked'>
   sources: MediaProjectSource[]
   graphicOnly?: boolean
   /** 从素材库拖进来的本地文件：打开就暂存成候选项并勾选，等用户确认。 */

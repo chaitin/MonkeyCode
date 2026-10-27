@@ -12,11 +12,21 @@ import { waitForMediaProjectTask } from './media-project-abort'
 import { mediaProjectSpeedEngine } from './media-project-speed'
 import { mediaProjectFontDescriptor, prepareMediaProjectFont } from './media-project-fonts'
 import { hasMediaProjectBlend, mediaProjectBlend } from './media-project-blending'
+import { drawMediaProjectVideoSubtitles, prepareMediaProjectVideoSubtitles } from './media-project-subtitles'
+import { drawVideoWatermark, prepareVideoWatermark } from './video-watermark'
+import type { VideoWatermark } from '@monkeyai/protocol'
 
 export type MediaProjectVideoFormat = 'webm' | 'mp4'
 export interface MediaProjectExportProgress { phase: 'loading' | 'mixing' | 'rendering' | 'encoding'; progress: number }
 export interface MediaProjectVideoSettings { width: number; height: number; frameRate: number; bitrate: number; codec: 'avc' | 'vp9' | 'vp8'; audioBitrate: number }
-interface ExportOptions { signal?: AbortSignal; onProgress?(value: MediaProjectExportProgress): void; settings?: MediaProjectVideoSettings }
+interface ExportOptions {
+  /** 视频容器下载已读取的原片，避免重复获取或额外有损转码。 */
+  sourceBlobs?: ReadonlyMap<string, Blob>
+  watermark?: { value: VideoWatermark; width: number; height: number }
+  signal?: AbortSignal
+  onProgress?(value: MediaProjectExportProgress): void
+  settings?: MediaProjectVideoSettings
+}
 
 const abortError = () => new DOMException('导出已取消', 'AbortError')
 const checkAbort = (signal?: AbortSignal) => { if (signal?.aborted) throw abortError() }
@@ -378,6 +388,7 @@ export async function exportMediaProjectVideo(sessionId: string, designPath: str
   const ctx = scene ? scene.getContext('2d', { alpha: true }) : outputContext
   if (!ctx) throw new Error('无法创建透明混合画布')
   let textLayer: HTMLCanvasElement | undefined
+  let subtitleLayer: HTMLCanvasElement | undefined
   const cancel = () => {
     for (const asset of assets.values()) asset.input?.dispose()
     void output.cancel().catch(() => {})
@@ -386,11 +397,13 @@ export async function exportMediaProjectVideo(sessionId: string, designPath: str
   emit(options, 'loading', 0)
   try {
     checkAbort(options.signal)
-    const urls = await workspaceUrls(sessionId, designPath, media.map(item => item.clip.source), options.signal)
+    const urls = await workspaceUrls(sessionId, designPath, media.map(item => item.clip.source).filter(source => !options.sourceBlobs?.has(source)), options.signal)
+    for (const source of options.sourceBlobs?.keys() ?? []) urls.set(source, `memory:${source}`)
     for (let index = 0; index < media.length; index++) {
       checkAbort(options.signal)
       const item = media[index]!
-      const prepared = await waitForMediaProjectTask(resolveMediaProjectPlaybackSource(item.clip, urls.get(item.clip.source)!), options.signal)
+      const supplied = options.sourceBlobs?.get(item.clip.source)
+      const prepared = supplied ? { url: urls.get(item.clip.source)!, trimmed: false, reversed: false } : await waitForMediaProjectTask(resolveMediaProjectPlaybackSource(item.clip, urls.get(item.clip.source)!), options.signal)
       checkAbort(options.signal)
       const url = prepared.url
       const assetKey = JSON.stringify([item.clip.source, url])
@@ -401,9 +414,12 @@ export async function exportMediaProjectVideo(sessionId: string, designPath: str
           const image = new Image(); asset.image = image; image.crossOrigin = 'anonymous'; image.src = url
           await waitForMedia(image, options.signal)
         } else {
-          const response = await fetch(url, { signal: options.signal })
-          if (!response.ok) throw new Error(`读取 ${item.clip.title || '媒体片段'} 失败：HTTP ${response.status}`)
-          const blob = await response.blob()
+          let blob = supplied
+          if (!blob) {
+            const response = await fetch(url, { signal: options.signal })
+            if (!response.ok) throw new Error(`读取 ${item.clip.title || '媒体片段'} 失败：HTTP ${response.status}`)
+            blob = await response.blob()
+          }
           asset.blob = blob
           checkAbort(options.signal)
           asset.input = new bunny.Input({ source: new bunny.BlobSource(blob), formats: bunny.ALL_FORMATS })
@@ -414,6 +430,7 @@ export async function exportMediaProjectVideo(sessionId: string, designPath: str
           if (!Number.isFinite(asset.origin)) throw new Error('媒体素材没有可解码的轨道')
         }
       }
+      if (item.clip.kind === 'audio' && !asset.audio) throw new Error(`音频素材没有可解码的音轨：${item.clip.title || item.clip.source}`)
       const entry: ExportClip = { ...item, asset, prepared }
       loaded.push(entry)
       if (item.clip.kind === 'video') {
@@ -433,6 +450,8 @@ export async function exportMediaProjectVideo(sessionId: string, designPath: str
       emit(options, 'loading', .1 * (index + 1) / Math.max(1, media.length))
     }
     await waitForMediaProjectTask(Promise.all(node.tracks.filter(track => !track.hidden).flatMap(track => track.clips.filter(clip => clip.kind === 'text').map(clip => prepareMediaProjectFont(clip.style, clip.text)))), options.signal)
+    await waitForMediaProjectTask(Promise.all(videoClips.map(prepareMediaProjectVideoSubtitles)), options.signal)
+    await waitForMediaProjectTask(prepareVideoWatermark(options.watermark?.value), options.signal)
     checkAbort(options.signal)
     const audio = await mixVideoAudio(loaded, durationMs, bunny, options.signal)
     const videoSource = new bunny.CanvasSource(canvas, { codec, bitrate: settings.bitrate, keyFrameInterval: 2 })
@@ -471,6 +490,18 @@ export async function exportMediaProjectVideo(sessionId: string, designPath: str
         const sourceHeight = source instanceof HTMLImageElement ? source.naturalHeight : source.height
         const effect = hasMediaProjectEffects(item.clip.effects, item.clip.colorGrading, item.clip.chromaKey, item.clip.masks) ? mediaProjectEffectGrading(item.clip.effects, item.clip.colorGrading, item.clip.chromaKey) : undefined
         const graded = effect && effectRenderer ? effectRenderer.render(source, sourceWidth, sourceHeight, effect.grading, timestamp, Math.max(width, height), effect.extras, item.clip.masks) : source
+        let visual = graded
+        if (item.clip.subtitles?.length) {
+          subtitleLayer ??= document.createElement('canvas')
+          const scale = Math.min(1, Math.max(width, height) / Math.max(sourceWidth, sourceHeight))
+          subtitleLayer.width = Math.max(1, Math.round(sourceWidth * scale))
+          subtitleLayer.height = Math.max(1, Math.round(sourceHeight * scale))
+          const subtitles = subtitleLayer.getContext('2d')
+          if (!subtitles) throw new Error('无法创建视频片段字幕画布')
+          subtitles.drawImage(graded, 0, 0, subtitleLayer.width, subtitleLayer.height)
+          drawMediaProjectVideoSubtitles(subtitles, item.clip, currentMs, subtitleLayer.width, subtitleLayer.height)
+          visual = subtitleLayer
+        }
         ctx.save()
         const blend = mediaProjectBlend(item.clip)
         ctx.globalCompositeOperation = blend.operation
@@ -483,7 +514,7 @@ export async function exportMediaProjectVideo(sessionId: string, designPath: str
           ctx.translate(-width / 2, -height / 2)
         }
         if (enter && enter.wipe < 100) { ctx.beginPath(); ctx.rect(0, 0, width * enter.wipe / 100, height); ctx.clip() }
-        drawMediaProjectVisual(ctx, graded, graded === source ? sourceWidth : graded.width, graded === source ? sourceHeight : graded.height, width, height, item.clip.transform, Math.min(width / node.width, height / node.height))
+        drawMediaProjectVisual(ctx, visual, visual === source ? sourceWidth : visual.width, visual === source ? sourceHeight : visual.height, width, height, item.clip.transform, Math.min(width / node.width, height / node.height))
         ctx.restore()
       }
       if (render.fade) { ctx.save(); ctx.globalAlpha = render.fade.opacity; ctx.fillStyle = render.fade.color; ctx.fillRect(0, 0, width, height); ctx.restore() }
@@ -508,6 +539,7 @@ export async function exportMediaProjectVideo(sessionId: string, designPath: str
         ctx.restore()
       }
       if (scene) { outputContext.fillStyle = '#000000'; outputContext.fillRect(0, 0, width, height); outputContext.drawImage(scene, 0, 0) }
+      if (options.watermark) drawVideoWatermark(outputContext, options.watermark.value, width, height, options.watermark.width, options.watermark.height)
       await videoSource.add(timestamp, Math.min(1 / settings.frameRate, durationMs / 1000 - timestamp))
       emit(options, 'rendering', .1 + .85 * (frame + 1) / frameCount)
       if (frame % 5 === 4) await new Promise<void>(resolve => setTimeout(resolve, 0))
