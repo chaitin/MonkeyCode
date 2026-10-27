@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖控制面分页目录、store 和 SkillPackages。
- * [OUTPUT]: 提供账号资源目录、专家依赖和按需准备入口；目录行的多语言、标签与头像路径清洗后透传。
+ * [OUTPUT]: 提供账号资源目录、专家依赖和按需准备入口；规则目录与专家依赖缓存仅在保存成功后更新指纹，失败保留重试；目录行的多语言、标签与头像路径清洗后透传。
  * [POS]: sync 的资源投影，目录刷新与技能包下载分离；目录提供授权与可调用状态，连接器启用选择由 session 生成。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -843,8 +843,11 @@ func (r *ResourceSync) refreshKind(kind string) (bool, error) {
 		}
 		serialized, _ := json.Marshal(bundle)
 		if string(serialized) != r.rulesCache {
-			_ = store.WriteJSON(rulesCacheFile(r.o.ProfileDir), bundle)
-			r.rulesCache = string(serialized)
+			if err := store.WriteJSON(rulesCacheFile(r.o.ProfileDir), bundle); err != nil {
+				r.log("rule directory cache write failed: " + err.Error())
+			} else {
+				r.rulesCache = string(serialized)
+			}
 		}
 	case "connectors":
 		next := []map[string]any{}
@@ -1552,7 +1555,10 @@ func (r *ResourceSync) saveExpertPackagesLocked() {
 	if string(serialized) == r.expertPackagesJSON {
 		return
 	}
-	_ = store.WriteJSON(expertPackagesFile(r.o.ProfileDir), r.expertSkills)
+	if err := store.WriteJSON(expertPackagesFile(r.o.ProfileDir), r.expertSkills); err != nil {
+		r.log("expert package cache write failed: " + err.Error())
+		return
+	}
 	r.expertPackagesJSON = string(serialized)
 }
 

@@ -1,0 +1,114 @@
+// [INPUT]: 依赖资源同步、HTTP 目录替身和真实文件替换失败。
+// [OUTPUT]: 验证缓存保存失败后相同内容可重试，成功后不重复写盘。
+// [POS]: 规则离线目录与专家依赖缓存的持久化回归；不改变目录就绪语义。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+package sync
+
+import (
+	"encoding/json"
+	"net/http"
+	"os"
+	"reflect"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func TestRuleCacheRetriesFailedWriteAfter304(t *testing.T) {
+	var requests atomic.Int32
+	rule := map[string]any{"id": "required", "name": "Team policy", "content": "Keep this rule", "sha256": "version-1", "required": true, "ownership_type": "system"}
+	api := packageAPI(t, func(w http.ResponseWriter, r *http.Request) {
+		if requests.Add(1) > 1 {
+			if r.Header.Get("If-None-Match") != `"rules-v1"` {
+				t.Error("retry did not reuse the catalog ETag")
+			}
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		w.Header().Set("ETag", `"rules-v1"`)
+		catalogReply(w, "rules", []any{rule})
+	})
+	root := t.TempDir()
+	r := managedResources(t, root, api)
+	var logs []string
+	r.o.Log = func(line string) { logs = append(logs, line) }
+	path := rulesCacheFile(root)
+	if err := os.MkdirAll(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	refreshResources(t, r, "rules")
+	if !r.RulesReady() || len(r.ServerRules()) != 1 {
+		t.Fatal("cache write failure invalidated the successfully fetched directory")
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	refreshResources(t, r, "rules")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("unchanged directory did not retry its failed cache write: %v", err)
+	}
+	var saved struct {
+		Rules []map[string]any `json:"rules"`
+	}
+	if err := json.Unmarshal(data, &saved); err != nil || len(saved.Rules) != 1 || saved.Rules[0]["content"] != rule["content"] {
+		t.Fatalf("wrong directory persisted: %s, %v", data, err)
+	}
+	if !strings.Contains(strings.Join(logs, "\n"), "rule directory cache write failed") {
+		t.Fatalf("write failure was not logged: %v", logs)
+	}
+	old := time.Unix(1000, 0)
+	if err := os.Chtimes(path, old, old); err != nil {
+		t.Fatal(err)
+	}
+	refreshResources(t, r, "rules")
+	info, err := os.Stat(path)
+	if err != nil || !info.ModTime().Equal(old) {
+		t.Fatalf("successful unchanged cache was rewritten: %v, %v", info, err)
+	}
+	if requests.Load() != 3 {
+		t.Fatalf("unexpected refresh requests: %d", requests.Load())
+	}
+}
+
+func TestExpertPackageCacheRetriesFailedWriteWithoutContentChange(t *testing.T) {
+	root := t.TempDir()
+	r := managedResources(t, root, nil)
+	var logs []string
+	r.o.Log = func(line string) { logs = append(logs, line) }
+	wanted := []ExpertPackage{{ExpertID: "expert", AgentSkill: AgentSkill{ID: "skill", PackageSHA256: "version-1"}, PackageDir: "prepared-package"}}
+	r.expertSkills = wanted
+	path := expertPackagesFile(root)
+	if err := os.MkdirAll(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	save := func() { r.mu.Lock(); defer r.mu.Unlock(); r.saveExpertPackagesLocked() }
+	save()
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	save()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("same expert packages did not retry their failed cache write: %v", err)
+	}
+	var saved []ExpertPackage
+	if err := json.Unmarshal(data, &saved); err != nil || !reflect.DeepEqual(saved, wanted) {
+		t.Fatalf("wrong packages persisted: %s, %v", data, err)
+	}
+	if !strings.Contains(strings.Join(logs, "\n"), "expert package cache write failed") {
+		t.Fatalf("write failure was not logged: %v", logs)
+	}
+	old := time.Unix(1000, 0)
+	if err := os.Chtimes(path, old, old); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 100; i++ {
+		save()
+	}
+	info, err := os.Stat(path)
+	if err != nil || !info.ModTime().Equal(old) {
+		t.Fatalf("successful unchanged cache was rewritten: %v, %v", info, err)
+	}
+}
