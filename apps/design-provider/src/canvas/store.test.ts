@@ -466,6 +466,19 @@ test('媒体工程速度、倒放、曲线和定格保存重开不丢失，并�
   assert.doesNotThrow(() => parseCanvasOperation({ type: 'node.create', node: project({ id: 'audio-project', projectKind: 'audio', durationMs: 4000, tracks: [{ id: 'a', kind: 'audio', name: '分离音频', clips: [{ ...clip, kind: 'audio', source: 'assets/videos/clip.mp4' }] }] }) }), '分离音频可以引用同一视频素材并保留速度数据')
 })
 
+test('媒体工程音量点保存重开不丢失，并拒绝越界、重复和图片上的音量线', t => {
+  const { workspace, store } = fixture(t)
+  const location = { workspace, canvasId: 'canvas-1' }
+  store.create(workspace, { id: 'canvas-1', title: 'Volume' })
+  const node = project({ projectKind: 'audio', durationMs: 30_000, tracks: [{ id: 'a', kind: 'audio', name: '音频', clips: [{ id: 'music', kind: 'audio', source: 'assets/audio/a.wav', startMs: 0, durationMs: 30_000, volume: 1, volumeKeyframes: [{ id: 'pin', timeMs: 8_000, volume: 1 }, { id: 'down', timeMs: 12_000, volume: .2 }] }] }] })
+  store.apply(location, { type: 'node.create', node })
+  assert.deepEqual((new CanvasStore().get(location).nodes[0] as MediaProjectCanvasNode).tracks[0]!.clips[0], node.tracks[0]!.clips[0])
+  const clip = node.tracks[0]!.clips[0]!
+  const parse = (patch: Record<string, unknown>) => parseCanvasOperation({ type: 'node.update', nodeId: node.id, patch: { type: 'media-project', tracks: [{ ...node.tracks[0], clips: [{ ...clip, ...patch }] }] } })
+  for (const volumeKeyframes of [[{ ...((clip as { volumeKeyframes: Array<Record<string, unknown>> }).volumeKeyframes[0]!), timeMs: -1 }], [{ ...((clip as { volumeKeyframes: Array<Record<string, unknown>> }).volumeKeyframes[0]!), timeMs: 30_001 }], [{ ...((clip as { volumeKeyframes: Array<Record<string, unknown>> }).volumeKeyframes[0]!), volume: 2.1 }], [((clip as { volumeKeyframes: unknown[] }).volumeKeyframes[0]), ((clip as { volumeKeyframes: unknown[] }).volumeKeyframes[0])], { id: 'x' }]) assert.throws(() => parse({ volumeKeyframes }))
+  assert.throws(() => parseCanvasOperation({ type: 'node.create', node: project({ id: 'image-volume', durationMs: 1_000, tracks: [{ id: 'v', kind: 'video', name: '画面', clips: [{ id: 'image', kind: 'image', source: 'assets/images/a.png', startMs: 0, durationMs: 1_000, volumeKeyframes: [{ id: 'pin', timeMs: 0, volume: 1 }] }] }] }) }))
+})
+
 test('media project effect parameters persist and validate per effect kind', t => {
   const { workspace, store } = fixture(t)
   const location = { workspace, canvasId: 'canvas-1' }

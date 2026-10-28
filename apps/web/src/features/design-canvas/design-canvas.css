@@ -4308,7 +4308,7 @@ button.design-video-model:hover,button.design-video-model[aria-expanded="true"] 
 .media-project-track-controls button:hover:not(:disabled) { color:var(--foreground) }
 .media-project-track-controls .media-project-track-delete:hover:not(:disabled) { color:var(--destructive) }
 .media-project-track-controls button[aria-pressed="true"] { color:var(--primary-text) }
-.media-project-track-lane { position:relative; z-index:0; min-width:0; overflow:hidden; cursor:crosshair }
+.media-project-track-lane { --clip-top:6px; --clip-height:56px; position:relative; z-index:0; min-width:0; overflow:hidden; cursor:crosshair }
 .media-project-empty-track { position:absolute; inset:0; display:flex; align-items:center; padding:0 20px; color:color-mix(in oklab,var(--muted-foreground) 72%,transparent); font-size:var(--text-xs); pointer-events:none }
 .media-project-playhead { position:absolute; z-index:20; top:0; bottom:0; width:12px; transform:translateX(-50%); cursor:ew-resize; touch-action:none }
 .media-project-playhead::before { position:absolute; inset:0 5px; content:""; background:var(--foreground) }
@@ -4337,6 +4337,10 @@ button.design-video-model:hover,button.design-video-model[aria-expanded="true"] 
 .media-project-track[data-kind="audio"] button.media-project-clip { border-color:var(--border); background:color-mix(in oklab,var(--primary-text) 10%,var(--muted)) }
 .media-project-track[data-kind="subtitle"] button.media-project-clip { border-color:var(--border); background:var(--muted) }
 .media-project-waveform-host,.media-project-clip-waveform { position:absolute; z-index:0; inset:0; width:100%; height:100%; pointer-events:none }
+.media-project-volume-line { position:absolute; z-index:2; inset:0; width:100%; height:100%; overflow:visible; pointer-events:none }
+.media-project-volume-line path { fill:none; stroke:#fff; stroke-width:1.5px; vector-effect:non-scaling-stroke; filter:drop-shadow(0 0 1px #000) }
+.media-project-volume-point { position:absolute; z-index:23; width:10px; height:10px; transform:translate(-50%, -50%); top:calc(var(--clip-top) + (1 - var(--volume, 1)) * var(--clip-height)); border:1.5px solid #fff; border-radius:50%; background:var(--primary-text); cursor:grab; touch-action:none }
+.media-project-volume-point.is-selected,.media-project-volume-point:focus-visible { outline:2px solid #fff; outline-offset:2px }
 .media-project-clip-waveform { opacity:.9 }
 .media-project-track.is-hidden .media-project-clip { opacity:.4 }
 .media-project-track.is-locked .media-project-clip { opacity:.6 }
@@ -4351,6 +4355,7 @@ button.design-video-model:hover,button.design-video-model[aria-expanded="true"] 
 .media-project-trim-handle:focus-visible::before { box-shadow:0 0 0 2px color-mix(in oklab,var(--primary-text) 45%,transparent) }
 /* 紧凑轨道：轨道与片段一起压矮，一屏能放下更多轨道；只影响这次预览，不写回工程。 */
 .media-project-tracks.is-track-compact .media-project-track { height:48px }
+.media-project-tracks.is-track-compact .media-project-track-lane { --clip-top:5px; --clip-height:38px }
 .media-project-tracks.is-track-compact .media-project-track-head { gap:4px; padding:6px 12px }
 .media-project-tracks.is-track-compact button.media-project-clip { top:5px; height:38px }
 .media-project-tracks.is-track-compact .media-project-trim-handle { top:5px; height:38px }

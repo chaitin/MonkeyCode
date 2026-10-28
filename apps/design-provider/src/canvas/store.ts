@@ -9,7 +9,7 @@ import { dirname, extname, isAbsolute, join, posix, relative, resolve, sep } fro
 import { MAX_HTML_ARTIFACT_BYTES } from '@monkeyai/protocol/html-artifact'
 import { VIDEO_AUDIO_MAX_TRACKS, type VideoAudioTrack, parseProduction } from '@monkeyai/protocol'
 import { synchronizeStoryboardEdits } from './storyboard-edits.ts'
-import { VIDEO_SEQUENCE_MAX_EDGE, MAX_IMAGE_MARKUPS, MAX_IMAGE_MARKUP_POINTS, MAX_IMAGE_MARKUP_TEXT, MAX_MEDIA_PROJECT_MASKS, MEDIA_PROJECT_BLEND_MODES, type MediaProjectBlendMode, MEDIA_PROJECT_EFFECT_PARAMETERS, DESIGN_CANVAS_SCHEMA_VERSION, MAX_CANVAS_BATCH_OPERATIONS, MAX_CANVAS_GROUP_MEMBERS, type CanvasDocument, type CanvasNode, type CanvasNodePatch, type CanvasOperation, type CanvasTextStyle, type ImageMarkup, type MediaProjectClip, type MediaProjectTrack, type VideoCanvasVersion, type VideoColorGrading, type VideoGenerationParameters, type VideoTimelineClip, type VideoSequenceCanvas, type VideoSubtitle, type VideoWatermark, type MediaProjectTextStyle } from '@monkeyai/protocol'
+import { VIDEO_SEQUENCE_MAX_EDGE, MAX_IMAGE_MARKUPS, MAX_IMAGE_MARKUP_POINTS, MAX_IMAGE_MARKUP_TEXT, MAX_MEDIA_PROJECT_MASKS, MEDIA_PROJECT_VOLUME_KEYFRAME_LIMIT, MEDIA_PROJECT_BLEND_MODES, type MediaProjectBlendMode, MEDIA_PROJECT_EFFECT_PARAMETERS, DESIGN_CANVAS_SCHEMA_VERSION, MAX_CANVAS_BATCH_OPERATIONS, MAX_CANVAS_GROUP_MEMBERS, type CanvasDocument, type CanvasNode, type CanvasNodePatch, type CanvasOperation, type CanvasTextStyle, type ImageMarkup, type MediaProjectClip, type MediaProjectTrack, type VideoCanvasVersion, type VideoColorGrading, type VideoGenerationParameters, type VideoTimelineClip, type VideoSequenceCanvas, type VideoSubtitle, type VideoWatermark, type MediaProjectTextStyle } from '@monkeyai/protocol'
 
 const ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/
 // 错误包含完整文件路径和原因链，不能再受文件名级别的 255 字符上限限制。
@@ -355,13 +355,28 @@ function parseProjectTracks(value: unknown, projectKind: unknown): MediaProjectT
       }
       if (clip.kind !== 'video' && clip.kind !== 'audio' && clip.kind !== 'image') fail('invalid_canvas_media_clips')
       if ((candidate.kind === 'video' && clip.kind !== 'video' && clip.kind !== 'image') || (candidate.kind === 'audio' && clip.kind !== 'audio') || (candidate.kind === 'text' || candidate.kind === 'subtitle')) fail('invalid_canvas_media_clips')
-      if (Object.keys(clip).some(key => !['id', 'kind', 'source', 'title', 'startMs', 'durationMs', 'sourceStartMs', 'sourceEndMs', 'volume', 'speed', 'reversed', 'speedRamp', 'effects', 'transform', 'colorGrading', 'subtitles', 'audioTracks', 'transition', 'blendMode', 'blendOpacity', 'chromaKey', 'masks'].includes(key))) fail('invalid_canvas_media_clips')
+      if (Object.keys(clip).some(key => !['id', 'kind', 'source', 'title', 'startMs', 'durationMs', 'sourceStartMs', 'sourceEndMs', 'volume', 'volumeKeyframes', 'speed', 'reversed', 'speedRamp', 'effects', 'transform', 'colorGrading', 'subtitles', 'audioTracks', 'transition', 'blendMode', 'blendOpacity', 'chromaKey', 'masks'].includes(key))) fail('invalid_canvas_media_clips')
       relativePath(clip.source, clip.kind === 'video' || clip.kind === 'audio' && typeof clip.source === 'string' && clip.source.startsWith('assets/videos/') ? 'assets/videos/' : clip.kind === 'audio' ? 'assets/audio/' : 'assets/images/', 'invalid_canvas_media_clips')
       if (clip.title !== undefined && (typeof clip.title !== 'string' || clip.title.length > 255)) fail('invalid_canvas_media_clips')
       if (clip.sourceStartMs !== undefined) { finite(clip.sourceStartMs, 'invalid_canvas_media_clips'); if (clip.sourceStartMs < 0) fail('invalid_canvas_media_clips') }
       if (clip.sourceEndMs !== undefined) positive(clip.sourceEndMs, 'invalid_canvas_media_clips')
       if (clip.sourceStartMs !== undefined && clip.sourceEndMs !== undefined && clip.sourceStartMs >= clip.sourceEndMs) fail('invalid_canvas_media_clips')
       if (clip.volume !== undefined && (typeof clip.volume !== 'number' || !Number.isFinite(clip.volume) || clip.volume < 0 || clip.volume > 2)) fail('invalid_canvas_media_clips')
+      if (clip.volumeKeyframes !== undefined) {
+        if (clip.kind === 'image' || !Array.isArray(clip.volumeKeyframes) || clip.volumeKeyframes.length > MEDIA_PROJECT_VOLUME_KEYFRAME_LIMIT) fail('invalid_canvas_media_clips')
+        const pointIds = new Set<string>(), times = new Set<number>()
+        for (const point of clip.volumeKeyframes) {
+          if (!record(point) || Object.keys(point).some(key => !['id', 'timeMs', 'volume'].includes(key))) fail('invalid_canvas_media_clips')
+          validId(point.id, 'invalid_canvas_media_clips')
+          if (pointIds.has(point.id)) fail('invalid_canvas_media_clips')
+          pointIds.add(point.id)
+          finite(point.timeMs, 'invalid_canvas_media_clips')
+          finite(point.volume, 'invalid_canvas_media_clips')
+          if (point.timeMs < 0 || point.timeMs > clip.durationMs || point.volume < 0 || point.volume > 2) fail('invalid_canvas_media_clips')
+          if (times.has(point.timeMs)) fail('invalid_canvas_media_clips')
+          times.add(point.timeMs)
+        }
+      }
       if (clip.speed !== undefined && (typeof clip.speed !== 'number' || !Number.isFinite(clip.speed) || clip.speed < .1 || clip.speed > 100)) fail('invalid_canvas_media_clips')
       if (clip.reversed !== undefined && typeof clip.reversed !== 'boolean') fail('invalid_canvas_media_clips')
       if (clip.speedRamp !== undefined) {

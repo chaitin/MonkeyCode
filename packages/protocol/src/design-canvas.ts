@@ -468,6 +468,15 @@ export interface MediaProjectSpeedRamp {
   freezeFrames: MediaProjectFreezeFrame[]
   pitchCorrection: boolean
 }
+
+/** 音频条上的音量点。timeMs 相对片段起点；两点之间线性过渡，点外保持相邻点的响度。 */
+export const MEDIA_PROJECT_VOLUME_KEYFRAME_LIMIT = 64
+export interface MediaProjectVolumeKeyframe {
+  id: string
+  timeMs: number
+  /** 与片段音量同一尺度，0–2。时间线上的线把 0–1 画满片段高度。 */
+  volume: number
+}
 export const MEDIA_PROJECT_BLEND_MODES = ['normal', 'multiply', 'screen', 'overlay', 'darken', 'lighten', 'color-dodge', 'color-burn', 'hard-light', 'soft-light', 'difference', 'exclusion'] as const
 export type MediaProjectBlendMode = typeof MEDIA_PROJECT_BLEND_MODES[number]
 
@@ -505,6 +514,8 @@ export interface MediaProjectMediaClip {
   sourceStartMs?: number
   sourceEndMs?: number
   volume?: number
+  /** 相对片段起点的音量点。有点时播放和导出用这条线，不再用恒定音量。 */
+  volumeKeyframes?: MediaProjectVolumeKeyframe[]
   speed?: number
   reversed?: boolean
   speedRamp?: MediaProjectSpeedRamp
