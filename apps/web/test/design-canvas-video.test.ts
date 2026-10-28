@@ -33,7 +33,7 @@ test('video container keeps primary tools in the toolbar, secondary tools in mor
   globalThis.FileReader = window.FileReader
   const state: any = {
     documents: { s: { nodes: [node], updatedAt: 1 } }, loading: {}, processing: {}, generating: {}, errors: {}, splitting: {}, selected: { s: { nodeIds: ['video-1'], focusedNodeId: 'video-1' } },
-    load: async () => {}, apply: async (_sessionId: string, operation: any) => { operations.push(operation) }, createVideo: async () => 'video-1', importImage: async (_sessionId: string, input: any) => { mediaImports.push({ kind: 'image', input }) }, importVideo: async (_sessionId: string, input: any) => { mediaImports.push({ kind: 'video', input }) }, importAudio: async (_sessionId: string, input: any) => { mediaImports.push({ kind: 'audio', input }); finishSeparation() }, media: async () => {}, split: async () => {}, undo: async () => {}, redo: async () => {}, select: () => {}, syncSelection: async () => {},
+    load: async () => {}, apply: async (_sessionId: string, operation: any) => { operations.push(operation) }, createVideo: async () => 'video-1', importImage: async (_sessionId: string, input: any) => { mediaImports.push({ kind: 'image', input }) }, importExtractedMedia: async (_sessionId: string, input: any) => { mediaImports.push({ kind: 'video', input: { ...input, ...input.video } }, { kind: 'audio', input: { ...input, ...input.audio, y: input.y + input.height + 96 } }); finishSeparation() }, media: async () => {}, split: async () => {}, undo: async () => {}, redo: async () => {}, select: () => {}, syncSelection: async () => {},
   }
   let finishGeneration!: () => void
   const regenerateVideo = async () => {
@@ -57,6 +57,7 @@ test('video container keeps primary tools in the toolbar, secondary tools in mor
     './CanvasHelpMenu': { CanvasHelpMenu: () => null },
     './HtmlElementEditor': { HtmlElementEditor: () => null, installBundledFonts: () => {} },
     './download-image': { canDownloadSvg: () => false, downloadCanvasImage: async () => {} },
+    './media-project-canvas-export': { withCanvasMediaFile: async (_sessionId: string, file: File, _mime: string, _signal: AbortSignal, commit: (id: string) => Promise<unknown>) => commit(`upload:${file.name}`) },
     './audio-extraction': { extractAudioFromVideo: async () => ({ audioFile: new window.File(['RIFF'], '产品视频-音频.wav', { type: 'audio/wav' }), videoFile: new window.File(['video'], '产品视频-无声.mp4', { type: 'video/mp4' }), durationMs: 6000 }) },
     './VideoColorTools': { VideoColorDialog: ({ node: video, onConfirm, onClose }: any) => React.createElement('div', { 'data-color-dialog': true },
       React.createElement('button', { 'aria-label': '应用测试调色', onClick: () => { void onConfirm({ brightness: 25 }, video.source) } }),
@@ -431,6 +432,10 @@ test('video container keeps primary tools in the toolbar, secondary tools in mor
   await React.act(async () => { separate.click(); await separationDone; await Promise.resolve() })
   assert.deepEqual(mediaImports.map(item => item.kind), ['video', 'audio'])
   assert.equal(mediaImports[0]?.input.name, '产品视频-无声.mp4')
+  assert.equal(mediaImports[0]?.input.uploadId, 'upload:产品视频-无声.mp4')
+  assert.equal(mediaImports[1]?.input.uploadId, 'upload:产品视频-音频.wav')
+  assert.equal(mediaImports[0]?.input.dataUrl, undefined)
+  assert.equal(mediaImports[1]?.input.dataUrl, undefined)
   assert.equal(mediaImports[0]?.input.x, node.x + node.width + 96)
   assert.equal(mediaImports[0]?.input.y, node.y)
   assert.equal(mediaImports[1]?.input.name, '产品视频-音频.wav')

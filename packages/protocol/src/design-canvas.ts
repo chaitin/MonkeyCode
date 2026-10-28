@@ -9,9 +9,19 @@ export const MAX_CANVAS_GROUP_MEMBERS = MAX_CANVAS_BATCH_OPERATIONS - 1
 /** 工程导出按小块落盘，不受本地上传 30 MiB 限额影响；总量仅保留磁盘资源保护上限。 */
 export const CANVAS_EXPORT_CHUNK_BYTES = 512 * 1024
 export const MAX_CANVAS_EXPORT_BYTES = 16 * 1024 ** 3
+/** 界面媒体二进制分块的凭证与偏移；会话沿用 CAPABILITY_SESSION_HEADER。 */
+export const CANVAS_UPLOAD_ID_HEADER = 'X-MonkeyAI-Upload-ID'
+export const CANVAS_UPLOAD_OFFSET_HEADER = 'X-MonkeyAI-Upload-Offset'
+export type CanvasMediaUploadFormat = 'mp4' | 'webm' | 'wav' | 'mp3' | 'm4a'
+export interface CanvasExtractedMediaImport {
+  groupId?: string
+  video: { uploadId: string; name: string }
+  audio: { uploadId: string; name: string }
+  x: number; y: number; width: number; height: number; durationMs: number
+}
 export type CanvasMediaImportSource = { dataUrl: string; uploadId?: never } | { uploadId: string; dataUrl?: never }
 export type CanvasExportUploadRequest =
-  | { action: 'begin'; format: 'mp4' | 'webm' | 'wav'; bytes: number }
+  | { action: 'begin'; format: CanvasMediaUploadFormat; bytes: number; purpose?: 'import' }
   | { action: 'append'; uploadId: string; offset: number; data: string }
   | { action: 'cancel'; uploadId: string }
 export const DESIGN_CANVAS_TOOLS = [
@@ -59,6 +69,7 @@ export const DESIGN_UI_TOOLS = [
   'canvas_import_image',
   'canvas_import_video',
   'canvas_import_audio',
+  'canvas_import_extracted_media',
   'canvas_export_upload',
   'canvas_append_media_project',
   'canvas_import_project_source',

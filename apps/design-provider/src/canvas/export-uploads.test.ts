@@ -31,6 +31,22 @@ test('export uploads require ordered bounded chunks and a complete file before c
   await assert.rejects(h.uploads.consume('s', h.location, id, 'video', async () => 'duplicate'))
 })
 
+test('binary appends share the existing ordering and identity guards without changing legacy JSON appends', async t => {
+  const h = setup(t), id = h.begin('mp4', mp4.length)
+  assert.throws(() => h.uploads.appendBytes('other', h.location, id, 0, mp4))
+  assert.throws(() => h.uploads.appendBytes('s', { ...h.location, canvasId: 'other' }, id, 0, mp4))
+  assert.throws(() => h.uploads.appendBytes('s', h.location, id, 0, Buffer.alloc(0)))
+  assert.throws(() => h.uploads.appendBytes('s', h.location, id, 0, Buffer.alloc(CANVAS_EXPORT_CHUNK_BYTES + 1)))
+  assert.throws(() => h.uploads.appendBytes('s', h.location, id, 0, Buffer.alloc(mp4.length + 1)))
+  assert.throws(() => h.uploads.appendBytes('s', h.location, id, Number.MAX_SAFE_INTEGER + 1, mp4))
+  assert.equal(h.uploads.appendBytes('s', h.location, id, 0, mp4.subarray(0, 4)), 4)
+  assert.throws(() => h.uploads.appendBytes('s', h.location, id, 0, mp4))
+  assert.equal(h.uploads.append('s', h.location, id, 4, mp4.subarray(4, 8).toString('base64')), 8)
+  h.uploads.appendBytes('s', h.location, id, 8, mp4.subarray(8))
+  await h.uploads.consume('s', h.location, id, 'video', async path => assert.deepEqual(readFileSync(path), mp4))
+  assert.deepEqual(h.files(), [])
+})
+
 test('upload credentials cannot cross sessions, canvases or media kinds', async t => {
   const h = setup(t), id = h.begin('mp4', mp4.length)
   assert.throws(() => h.uploads.append('other', h.location, id, 0, mp4.toString('base64')))
@@ -51,6 +67,16 @@ test('invalid signatures and failed commits clean up staged files without reusin
   h.uploads.append('s', h.location, valid, 0, mp4.toString('base64'))
   await assert.rejects(h.uploads.consume('s', h.location, valid, 'video', async () => { throw new Error('canvas locked') }), /canvas locked/)
   assert.deepEqual(h.files(), [])
+})
+
+test('local import budget is enforced at begin and cannot be bypassed at project consumption', async t => {
+  const h = setup(t), size = 30 * 1024 * 1024 + 1
+  assert.throws(() => h.uploads.begin('s', h.location, 'wav', size, 'import'), (error: any) => error.data?.reason === 'canvas_media_too_large')
+  const id = h.begin('mp4', size)
+  const bytes = Buffer.alloc(size); mp4.copy(bytes)
+  for (let offset = 0; offset < size; offset += CANVAS_EXPORT_CHUNK_BYTES) h.uploads.append('s', h.location, id, offset, bytes.subarray(offset, offset + CANVAS_EXPORT_CHUNK_BYTES).toString('base64'))
+  await assert.rejects(h.uploads.consume('s', h.location, id, 'video', async () => assert.fail('不能绕过本地文件限制'), 30 * 1024 * 1024), (error: any) => error.data?.reason === 'canvas_media_too_large')
+  h.uploads.cancel('s', h.location, id)
 })
 
 test('idle uploads expire and empty or unsafe total sizes never create files', t => {

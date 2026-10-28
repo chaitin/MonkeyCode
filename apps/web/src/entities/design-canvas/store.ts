@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { type CanvasProduction, productionQuestionMatches, DESIGN_MEDIA_STAGES, type CanvasApplyResponse, type CanvasChangedNotification, type CanvasActivityNotification, type CanvasDocument, type CanvasGenerationInput, type CanvasGenerationTask, type CanvasGetResponse, type CanvasJuryResult, type CanvasMediaImportSource, type CanvasMediaProgressNotification, type CanvasMediaRequest, type CanvasMediaResponse, type CanvasNode, type CanvasOperation, type CanvasSelection, type ImageCanvasNode, type MediaProjectCanvasNode, type MediaProjectKind } from '@monkeyai/protocol'
+import { type CanvasProduction, productionQuestionMatches, DESIGN_MEDIA_STAGES, type CanvasApplyResponse, type CanvasChangedNotification, type CanvasActivityNotification, type CanvasDocument, type CanvasGenerationInput, type CanvasGenerationTask, type CanvasGetResponse, type CanvasJuryResult, type CanvasMediaImportSource, type CanvasExtractedMediaImport, type CanvasMediaProgressNotification, type CanvasMediaRequest, type CanvasMediaResponse, type CanvasNode, type CanvasOperation, type CanvasSelection, type ImageCanvasNode, type MediaProjectCanvasNode, type MediaProjectKind } from '@monkeyai/protocol'
 import { designCall, DESIGN_MEDIA_TIMEOUT_MS } from '@/services/design'
 import { errorMessage } from '@/shared/errors'
 import { canvasOperationNodeIds } from './activity'
@@ -64,7 +64,8 @@ interface CanvasViewState {
   importImage(sessionId: string, input: { groupId?: string; name: string; dataUrl: string; x: number; y: number; width?: number; height?: number }): Promise<void>
   importVideo(sessionId: string, input: { groupId?: string; name: string; x: number; y: number; width: number; height: number; durationMs: number } & CanvasMediaImportSource, options?: { select?: boolean }): Promise<string | undefined>
   importAudio(sessionId: string, input: { groupId?: string; name: string; x: number; y: number; durationMs: number } & CanvasMediaImportSource, options?: { select?: boolean }): Promise<string | undefined>
-  appendMediaProject(sessionId: string, input: { nodeId: string; kind: 'video' | 'audio'; name: string; dataUrl: string; durationMs: number }): Promise<void>
+  importExtractedMedia(sessionId: string, input: CanvasExtractedMediaImport): Promise<void>
+  appendMediaProject(sessionId: string, input: { nodeId: string; kind: 'video' | 'audio'; name: string; durationMs: number } & CanvasMediaImportSource): Promise<void>
   appendVideoImage(sessionId: string, input: { nodeId: string; name: string; dataUrl: string; durationMs?: number }): Promise<void>
   appendVideoImages(sessionId: string, input: { nodeId: string; images: Array<{ imageNodeId?: string; name?: string; dataUrl?: string; expandGif?: boolean }>; durationMs?: number }): Promise<void>
   expandGifTimeline(sessionId: string, input: { nodeId: string; startMs?: number }): Promise<{ frameCount: number; originalFrameCount: number; durationMs: number; sampled: boolean }>
@@ -401,6 +402,16 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
     const focused = result.nodeIds.at(-1)
     if (options?.select !== false) get().select(sessionId, focused ? [focused] : [], focused)
     return focused
+  },
+  importExtractedMedia: async (sessionId, input) => {
+    const result = await designCall<CanvasMediaResponse>('canvas_import_extracted_media', { sessionId, ...input })
+    const nodes = result.document.nodes.filter(node => result.nodeIds.includes(node.id))
+    const entry: HistoryEntry = {
+      undo: { type: 'node.batch', operations: nodes.map(node => ({ type: 'node.delete', nodeId: node.id })) },
+      redo: { type: 'node.batch', operations: nodes.map(node => ({ type: 'node.create', node })) },
+    }
+    set(state => ({ documents: { ...state.documents, [sessionId]: applyPending(sessionId, mergeMediaDocument(sessionId, state.documents[sessionId], result)) }, past: { ...state.past, [sessionId]: cap([...(state.past[sessionId] ?? []), entry]) }, future: { ...state.future, [sessionId]: [] } }))
+    get().select(sessionId, result.nodeIds, result.nodeIds.at(-1))
   },
   appendMediaProject: async (sessionId, input) => {
     const before = get().documents[sessionId]?.nodes.find((node): node is MediaProjectCanvasNode => node.id === input.nodeId && node.type === 'media-project')

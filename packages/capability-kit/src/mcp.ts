@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 Node HTTP、MCP SDK 与调用方工具定义。
- * [OUTPUT]: 提供回环 MCP 服务、会话端点和统一工具结果。
+ * [OUTPUT]: 提供回环 MCP 服务、会话端点和显式启用的有界二进制上传，统一校验来源与凭据。
  * [POS]: 能力进程的 MCP 边界；每次请求校验回环来源与 bearer。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -136,6 +136,8 @@ export interface LoopbackMcpOptions {
   /** 每次请求都核对，凭据可以随时轮换 */
   authenticate(token: string): boolean
   maxBodyBytes?: number
+  /** 仅显式登记的路径接受 application/octet-stream；不改变其他 MCP 请求的解析和大小限制。 */
+  binaryRoutes?: Record<string, { maxBodyBytes: number; handle(req: IncomingMessage, res: ServerResponse, body: Buffer): Promise<void> }>
 }
 
 export interface LoopbackMcp {
@@ -156,15 +158,17 @@ export async function startLoopbackMcp(options: LoopbackMcpOptions): Promise<Loo
       if (req.headers.host !== host || req.headers.origin !== undefined || !route) { res.writeHead(403).end(); return }
       const auth = req.headers.authorization
       if (!auth?.startsWith('Bearer ') || auth.length > 1024 || !options.authenticate(auth.slice(7))) { res.writeHead(401).end(); return }
+      const binary = req.method === 'POST' && req.headers['content-type'] === 'application/octet-stream' ? options.binaryRoutes?.[req.url!] : undefined
       let body: unknown
       if (req.method === 'POST') {
         let bytes = 0
         const chunks: Buffer[] = []
         for await (const chunk of req) {
           bytes += (chunk as Buffer).length
-          if (bytes > limit) { res.writeHead(413).end(); return }
+          if (bytes > (binary?.maxBodyBytes ?? limit)) { res.writeHead(413).end(); return }
           chunks.push(chunk as Buffer)
         }
+        if (binary) { await binary.handle(req, res, Buffer.concat(chunks)); return }
         try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')) } catch { res.writeHead(400).end(); return }
       }
       await route(req, res, body)

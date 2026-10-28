@@ -1,5 +1,5 @@
 // [INPUT]: 依赖会话工作区查询、os.Root 文件身份与目录边界、能力提供方地址。
-// [OUTPUT]: 提供本机文件服务和流式能力代理；文件通过同一根句柄预检与读取，截图代理记录上游状态与连接错误。
+// [OUTPUT]: 提供本机文件服务和流式能力代理；文件通过同一根句柄预检与读取，设计二进制上传头仅在本机界面入口放行，截图代理记录阶段。
 // [POS]: 本机文件与能力访问边界；签名和根目录校验独立于主连接 token。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package httpserver
@@ -356,6 +356,14 @@ func proxyCapability(target CapabilityTarget, modify func(*http.Response) error)
 			for _, name := range forwardedRequest {
 				if values := request.In.Header.Values(name); len(values) > 0 {
 					headers[http.CanonicalHeaderKey(name)] = values
+				}
+			}
+			// 只给本机设计界面的二进制上传传递会话与上传凭证，不向 Agent 工具开放会话头伪造。
+			if request.In.Method == http.MethodPost && request.In.URL.Path == "/cap/monkeyai-design/mcp" && request.In.Header.Get("Content-Type") == "application/octet-stream" {
+				for _, name := range []string{"X-MonkeyAI-Session-ID", "X-MonkeyAI-Upload-ID", "X-MonkeyAI-Upload-Offset"} {
+					if values := request.In.Header.Values(name); len(values) > 0 {
+						headers[http.CanonicalHeaderKey(name)] = values
+					}
 				}
 			}
 			for name, value := range target.Headers {

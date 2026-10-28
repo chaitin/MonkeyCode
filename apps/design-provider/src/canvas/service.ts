@@ -5,7 +5,7 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSy
 import sharp, { type Metadata } from 'sharp'
 import { RequestError } from '@agentclientprotocol/sdk'
 import { MAX_CANVAS_BATCH_OPERATIONS, videoSequenceCanvas, videoSequenceCrop } from '@monkeyai/protocol'
-import type { CanvasExportUploadRequest, CanvasMediaImportSource, AudioCanvasNode, CanvasApplyResponse, CanvasAtomicOperation, CanvasCompositeMode, CanvasDocument, CanvasGetResponse, CanvasNode, CanvasOperation, CanvasPreviewLayer, CanvasSelection, HtmlCanvasNode, ImageCanvasNode, MediaProjectCanvasNode, MediaProjectMediaClip, MediaProjectTrack, TextCanvasNode, VideoCanvasNode, VideoGenerationParameters, VideoTimelineClip } from '@monkeyai/protocol'
+import type { CanvasExtractedMediaImport, CanvasExportUploadRequest, CanvasMediaImportSource, AudioCanvasNode, CanvasApplyResponse, CanvasAtomicOperation, CanvasCompositeMode, CanvasDocument, CanvasGetResponse, CanvasNode, CanvasOperation, CanvasPreviewLayer, CanvasSelection, HtmlCanvasNode, ImageCanvasNode, MediaProjectCanvasNode, MediaProjectMediaClip, MediaProjectTrack, TextCanvasNode, VideoCanvasNode, VideoGenerationParameters, VideoTimelineClip } from '@monkeyai/protocol'
 import { CanvasError, CanvasStore, parseCanvasOperation } from './store.ts'
 import { CanvasActivity } from './activity.ts'
 import { composeMediaProject, type CompositionInput } from './composition.ts'
@@ -509,12 +509,17 @@ export class DesignCanvasService {
     const location = await this.location(sessionId)
     if (input.action === 'begin') {
       this.canvases.get(location)
-      return { uploadId: this.exportUploads.begin(sessionId, location, input.format, input.bytes) }
+      return { uploadId: this.exportUploads.begin(sessionId, location, input.format, input.bytes, input.purpose) }
     }
     if (input.action === 'append') return { receivedBytes: this.exportUploads.append(sessionId, location, input.uploadId, input.offset, input.data) }
     if (input.action !== 'cancel') throw RequestError.invalidParams({ reason: 'invalid_canvas_export_upload' })
     this.exportUploads.cancel(sessionId, location, input.uploadId)
     return { cancelled: true }
+  }
+
+  async appendUploadBytes(sessionId: string, uploadId: string, offset: number, bytes: Buffer) {
+    const location = await this.location(sessionId)
+    return { receivedBytes: this.exportUploads.appendBytes(sessionId, location, uploadId, offset, bytes) }
   }
 
   async importVideo(sessionId: string, input: { groupId?: string; name: string; x: number; y: number; width: number; height: number; durationMs: number } & CanvasMediaImportSource) {
@@ -574,7 +579,45 @@ export class DesignCanvasService {
     return place(artifact.sourcePath)
   }
 
-  async importProjectSource(sessionId: string, input: { nodeId: string; kind: 'video' | 'audio' | 'image' } & ({ sourcePath: string; dataUrl?: never; name?: never } | { dataUrl: string; name: string; sourcePath?: never })): Promise<{ source: string }> {
+  async importExtractedMedia(sessionId: string, input: CanvasExtractedMediaImport) {
+    const location = await this.location(sessionId)
+    if ([input.x, input.y, input.width, input.height, input.durationMs].some(value => !Number.isFinite(value)) || input.width <= 0 || input.height <= 0 || input.width > 16_384 || input.height > 16_384 || input.durationMs <= 0 || input.durationMs > 24 * 60 * 60 * 1000 || typeof input.video?.name !== 'string' || typeof input.audio?.name !== 'string' || input.video.name.length > 255 || input.audio.name.length > 255) throw RequestError.invalidParams({ reason: 'invalid_canvas_media_clip' })
+    return this.exportUploads.consume(sessionId, location, input.video.uploadId, 'video', videoPath =>
+      this.exportUploads.consume(sessionId, location, input.audio.uploadId, 'audio', async audioPath => this.wrap(() => {
+        const document = this.canvases.get(location)
+        const files: string[] = []
+        try {
+          const importedVideo = this.canvases.importVideo(location, videoPath)
+          files.push(importedVideo.absolutePath)
+          const importedAudio = this.canvases.importAudio(location, audioPath)
+          files.push(importedAudio.absolutePath)
+          const scale = Math.min(1, 800 / input.width, 600 / input.height)
+          const video: VideoCanvasNode = { id: randomUUID(), type: 'video', ...groupMembership(input.groupId), source: importedVideo.source, title: input.video.name.trim() || '视频', titleSource: 'user', x: input.x, y: input.y, ...preferredContainerSize(document, 'video', input.width * scale, input.height * scale), zIndex: document.nodes.length, durationMs: input.durationMs, trimStartMs: 0, trimEndMs: input.durationMs, parameters: { durationSeconds: input.durationMs / 1000 }, versions: [] }
+          avoidContainerOverlap(document, video)
+          const audio: AudioCanvasNode = { id: randomUUID(), type: 'audio', ...groupMembership(input.groupId), source: importedAudio.source, title: input.audio.name.trim() || '音频', x: video.x, y: video.y + video.height + 96, ...preferredContainerSize(document, 'audio', 480, 112), zIndex: document.nodes.length + 1, durationMs: input.durationMs }
+          avoidContainerOverlap({ ...document, nodes: [...document.nodes, video] }, audio)
+          const operation = parseCanvasOperation({ type: 'node.batch', operations: [{ type: 'node.create', node: video }, { type: 'node.create', node: audio }] })
+          let next: CanvasDocument
+          try { next = this.canvases.apply(location, operation) }
+          catch (error) {
+            // 落盘后的清理也可能报错；先恢复写入日志，不能删除已被文档引用的媒体。
+            next = this.canvases.get(location)
+            if (![video.id, audio.id].every(id => next.nodes.some(node => node.id === id))) throw error
+          }
+          return { operation, document: next, nodeIds: [video.id, audio.id] }
+        } catch (error) {
+          let document: CanvasDocument | undefined
+          try { document = this.canvases.get(location) } catch { /* 无法确定写入状态时保留资源供日志恢复。 */ }
+          if (document) for (const path of files) {
+            const referenced = document.nodes.some(node => (node.type === 'video' || node.type === 'audio') && node.source && join(location.workspace, '.monkeyai/design', location.canvasId, node.source) === path)
+            if (!referenced && realpathSync(join(path, '..')) === join(path, '..')) rmSync(path, { force: true })
+          }
+          throw error
+        }
+      }), 30 * 1024 * 1024), 30 * 1024 * 1024)
+  }
+
+  async importProjectSource(sessionId: string, input: { nodeId: string; kind: 'video' | 'audio' | 'image' } & ({ sourcePath: string; dataUrl?: never; uploadId?: never; name?: never } | (CanvasMediaImportSource & { name: string; sourcePath?: never }))): Promise<{ source: string }> {
     const location = await this.location(sessionId)
     const checkTarget = () => {
       const target = this.canvases.get(location).nodes.find(node => node.id === input.nodeId)
@@ -583,6 +626,18 @@ export class DesignCanvasService {
       this.activity.assertIdle(sessionId, [target.id])
     }
     this.wrap(checkTarget)
+    const place = async (sourcePath: string) => this.wrap(() => {
+      checkTarget()
+      // 只准备工程资产，不创建容器或提前保存时间轴草稿。
+      const imported = input.kind === 'video' ? this.canvases.importVideo(location, sourcePath)
+        : input.kind === 'audio' ? this.canvases.importAudio(location, sourcePath)
+          : this.canvases.importImage(location, sourcePath)
+      return { source: imported.source }
+    })
+    if (input.uploadId !== undefined) {
+      if (input.kind === 'image' || input.dataUrl !== undefined || input.sourcePath !== undefined || input.name.length > 255) throw RequestError.invalidParams({ reason: 'invalid_canvas_media_clip' })
+      return this.exportUploads.consume(sessionId, location, input.uploadId, input.kind, place, 30 * 1024 * 1024)
+    }
     let sourcePath = input.sourcePath
     if (input.dataUrl !== undefined) {
       if (input.name.length > 255 || input.dataUrl.length > (input.kind === 'image' ? 14 : 42) * 1024 * 1024) throw RequestError.invalidParams({ reason: 'invalid_canvas_media_clip' })
@@ -611,39 +666,17 @@ export class DesignCanvasService {
       this.wrap(checkTarget)
       sourcePath = (await new MediaArtifactStore(this.sessions).save(sessionId, { data, mimeType, model: 'local-import', prompt: '本地上传工程素材' })).sourcePath
     }
-    return this.wrap(() => {
-      checkTarget()
-      // 只准备工程资产，不创建容器或提前保存时间轴草稿。
-      const imported = input.kind === 'video' ? this.canvases.importVideo(location, sourcePath!)
-        : input.kind === 'audio' ? this.canvases.importAudio(location, sourcePath!)
-          : this.canvases.importImage(location, sourcePath!)
-      return { source: imported.source }
-    })
+    return place(sourcePath!)
   }
 
-  async appendMediaProject(sessionId: string, input: { nodeId: string; kind: 'video' | 'audio'; name: string; dataUrl: string; durationMs: number }) {
+  async appendMediaProject(sessionId: string, input: { nodeId: string; kind: 'video' | 'audio'; name: string; durationMs: number } & CanvasMediaImportSource) {
     const location = await this.location(sessionId)
-    if (!input.nodeId || !Number.isFinite(input.durationMs) || input.durationMs <= 0 || input.durationMs > 24 * 60 * 60 * 1000 || input.name.length > 255 || input.dataUrl.length > 42 * 1024 * 1024) throw RequestError.invalidParams({ reason: 'invalid_canvas_media_clip' })
-    const match = input.kind === 'video'
-      ? /^data:video\/(mp4|webm);base64,([A-Za-z0-9+/]+={0,2})$/.exec(input.dataUrl)
-      : /^data:audio\/(mpeg|wav|mp4);base64,([A-Za-z0-9+/]+={0,2})$/.exec(input.dataUrl)
-    if (!match) throw RequestError.invalidParams({ reason: 'invalid_canvas_media_clip' })
-    const bytes = Buffer.from(match[2]!, 'base64')
-    if (!bytes.length || bytes.length > 30 * 1024 * 1024) throw RequestError.invalidParams({ reason: 'canvas_media_too_large' })
-    const subtype = match[1]!
-    const validSignature = input.kind === 'video'
-      ? subtype === 'mp4' ? bytes.length >= 12 && bytes.subarray(4, 8).toString('ascii') === 'ftyp' : bytes.length >= 4 && bytes.subarray(0, 4).equals(Buffer.from([0x1a, 0x45, 0xdf, 0xa3]))
-      : subtype === 'mpeg' ? bytes.subarray(0, 3).toString('ascii') === 'ID3' || bytes.length >= 2 && bytes[0] === 0xff && (bytes[1]! & 0xe0) === 0xe0
-        : subtype === 'wav' ? bytes.length >= 12 && bytes.subarray(0, 4).toString('ascii') === 'RIFF' && bytes.subarray(8, 12).toString('ascii') === 'WAVE'
-          : bytes.length >= 12 && bytes.subarray(4, 8).toString('ascii') === 'ftyp'
-    if (!validSignature) throw RequestError.invalidParams({ reason: 'invalid_canvas_media_clip' })
-    const mimeType = `${input.kind}/${subtype}` as 'video/mp4' | 'video/webm' | 'audio/mpeg' | 'audio/wav' | 'audio/mp4'
-    const artifact = await new MediaArtifactStore(this.sessions).save(sessionId, { data: bytes, mimeType, model: 'local-import', prompt: `拖入${input.kind === 'video' ? '视频' : '音频'}工程` })
-    return this.wrap(() => {
+    if (!input.nodeId || !Number.isFinite(input.durationMs) || input.durationMs <= 0 || input.durationMs > 24 * 60 * 60 * 1000 || input.name.length > 255) throw RequestError.invalidParams({ reason: 'invalid_canvas_media_clip' })
+    const place = async (sourcePath: string) => this.wrap(() => {
       const document = this.canvases.get(location)
       const target = document.nodes.find((node): node is MediaProjectCanvasNode => node.id === input.nodeId && node.type === 'media-project')
       if (!target || target.locked || target.projectKind === 'audio' && input.kind !== 'audio') throw new CanvasError('invalid_canvas_media_project_target')
-      const imported = input.kind === 'video' ? this.canvases.importVideo(location, artifact.sourcePath) : this.canvases.importAudio(location, artifact.sourcePath)
+      const imported = input.kind === 'video' ? this.canvases.importVideo(location, sourcePath) : this.canvases.importAudio(location, sourcePath)
       const tracks = target.tracks.map(track => ({ ...track, clips: [...track.clips] }))
       let track = tracks.find(candidate => candidate.kind === input.kind && !candidate.locked)
       if (!track) {
@@ -659,6 +692,27 @@ export class DesignCanvasService {
       const next = this.canvases.apply(location, operation)
       return { operation, document: next, node: next.nodes.find(node => node.id === target.id) as MediaProjectCanvasNode, clip }
     })
+    if (input.uploadId !== undefined) {
+      if (input.dataUrl !== undefined) throw RequestError.invalidParams({ reason: 'invalid_canvas_media_clip' })
+      return this.exportUploads.consume(sessionId, location, input.uploadId, input.kind, place, 30 * 1024 * 1024)
+    }
+    if (typeof input.dataUrl !== 'string' || input.dataUrl.length > 42 * 1024 * 1024) throw RequestError.invalidParams({ reason: 'invalid_canvas_media_clip' })
+    const match = input.kind === 'video'
+      ? /^data:video\/(mp4|webm);base64,([A-Za-z0-9+/]+={0,2})$/.exec(input.dataUrl)
+      : /^data:audio\/(mpeg|wav|mp4);base64,([A-Za-z0-9+/]+={0,2})$/.exec(input.dataUrl)
+    if (!match) throw RequestError.invalidParams({ reason: 'invalid_canvas_media_clip' })
+    const bytes = Buffer.from(match[2]!, 'base64')
+    if (!bytes.length || bytes.length > 30 * 1024 * 1024) throw RequestError.invalidParams({ reason: 'canvas_media_too_large' })
+    const subtype = match[1]!
+    const validSignature = input.kind === 'video'
+      ? subtype === 'mp4' ? bytes.length >= 12 && bytes.subarray(4, 8).toString('ascii') === 'ftyp' : bytes.length >= 4 && bytes.subarray(0, 4).equals(Buffer.from([0x1a, 0x45, 0xdf, 0xa3]))
+      : subtype === 'mpeg' ? bytes.subarray(0, 3).toString('ascii') === 'ID3' || bytes.length >= 2 && bytes[0] === 0xff && (bytes[1]! & 0xe0) === 0xe0
+        : subtype === 'wav' ? bytes.length >= 12 && bytes.subarray(0, 4).toString('ascii') === 'RIFF' && bytes.subarray(8, 12).toString('ascii') === 'WAVE'
+          : bytes.length >= 12 && bytes.subarray(4, 8).toString('ascii') === 'ftyp'
+    if (!validSignature) throw RequestError.invalidParams({ reason: 'invalid_canvas_media_clip' })
+    const mimeType = `${input.kind}/${subtype}` as 'video/mp4' | 'video/webm' | 'audio/mpeg' | 'audio/wav' | 'audio/mp4'
+    const artifact = await new MediaArtifactStore(this.sessions).save(sessionId, { data: bytes, mimeType, model: 'local-import', prompt: `拖入${input.kind === 'video' ? '视频' : '音频'}工程` })
+    return place(artifact.sourcePath)
   }
 
   async groupStoryAssets(sessionId: string, input: StoryGroupInput, boundGroupId?: string) {

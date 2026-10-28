@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖能力协议、设计会话与 runtime 网关配置。
  * [OUTPUT]: 组装共享的制作进度与媒体恢复协调器，提供设计能力及媒体依赖组装、制作计划缺省图片模型的会话绑定、按会话类型隔离的画布工具定义，媒体生成不依赖旧制作状态机，仅校验实际目标类型、锁定与忙碌状态，普通任务开放图片生成、图片编辑、视频能力只读查询与视频生成；预览原始错误透传到调用方与日志；截图携带独立取消信号与显式通道选择。
- * [POS]: 设计进程组合根；凭据只在能力进程使用。
+ * [POS]: 设计进程组合根；界面媒体内容走独立有界二进制处理，凭据只在能力进程使用。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { randomBytes, timingSafeEqual } from 'node:crypto'
@@ -13,6 +13,7 @@ import { CAPABILITY_SESSION_HEADER, DESIGN_AGENT_TOOL_ALLOWLIST, DESIGN_CANVAS_C
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { DesignCanvasService } from './canvas/service.ts'
 import { CanvasGenerationService } from './canvas/generation.ts'
+import { canvasMediaUpload } from './canvas/media-upload.ts'
 import { CanvasProductionService } from './canvas/production.ts'
 import { CANVAS_TOOLS, CanvasTools, canvasToolsForDesignType } from './canvas/tools.ts'
 import type { McpServerSummary } from './catalog/catalog.ts'
@@ -168,6 +169,7 @@ export class DesignCapability implements CapabilityProvider {
       name: 'design-provider',
       maxBodyBytes: MAX_BODY_BYTES,
       authenticate: token => sameToken(token, this.bearer) || (this.previousBearer !== null && Date.now() < this.previousBearer.until && sameToken(token, this.previousBearer.value)),
+      binaryRoutes: { '/mcp/design': canvasMediaUpload(this.canvas) },
       routes: {
         '/mcp/canvas': async (req, res, body) => {
           const sessionId = req.headers[CAPABILITY_SESSION_HEADER.toLowerCase()]

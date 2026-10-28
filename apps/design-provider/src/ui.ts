@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖画布、媒体、设计会话与 runtime 请求接口。
  * [OUTPUT]: 提供三阶段制作、片段卡片验收/下一段启动/整片预览与片段版本修订的可信确认入口，修订帧只接受原生UI提交并绑定实际入点，共享媒体恢复协调器，并提供 UI_TOOLS、uiTools 和不经 Agent 的可恢复画布媒体生成入口；视频容器异步复用 AI 标题流程，失败回退截取标题，保留手动名称并防止旧请求覆盖。媒体写回优先实际像素比例，无实际尺寸才用选定比例，不强制沿用1:1占位；工程可从工作区导入媒体资源而不创建画布容器或提前保存草稿；界面新建/导入接受收纳组归属，分组操作检查成员的实际活动状态。
- * [POS]: 设计界面的 MCP 工具入口；经 runtime 转发请求，由设计能力执行画布和媒体操作；工程自产媒体按块落盘后用会话绑定凭证导入。
+ * [POS]: 设计界面的 MCP 工具入口；经 runtime 转发请求，由设计能力执行画布和媒体操作；音视频按块落盘后用会话绑定凭证导入，分离结果用单个批操作同时入画布。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { pathToFileURL } from 'node:url'
@@ -46,9 +46,10 @@ export const UI_TOOLS: Tool[] = [
   { name: 'canvas_import_image', description: '把拖入的图片存进工作区并建图片节点，可指定容器显示尺寸', inputSchema: object({ ...scopedSession, name: { type: 'string' }, dataUrl: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' }, width: { type: 'number' }, height: { type: 'number' } }, ['sessionId', 'name', 'dataUrl', 'x', 'y']) },
   { name: 'canvas_import_video', description: '把上传或已分块写入的视频存进工作区并建视频节点', inputSchema: { ...object({ ...scopedSession, name: { type: 'string' }, dataUrl: { type: 'string' }, uploadId: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' }, width: { type: 'number' }, height: { type: 'number' }, durationMs: { type: 'number' } }, ['sessionId', 'name', 'x', 'y', 'width', 'height', 'durationMs']), oneOf: [{ required: ['dataUrl'] }, { required: ['uploadId'] }] } },
   { name: 'canvas_import_audio', description: '把上传或已分块写入的音频存进工作区并建音频节点', inputSchema: { ...object({ ...scopedSession, name: { type: 'string' }, dataUrl: { type: 'string' }, uploadId: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' }, durationMs: { type: 'number' } }, ['sessionId', 'name', 'x', 'y', 'durationMs']), oneOf: [{ required: ['dataUrl'] }, { required: ['uploadId'] }] } },
-  { name: 'canvas_export_upload', description: '工程导出按块写入工作区；开始、追加或取消，不创建画布容器', inputSchema: object({ ...session, action: { type: 'string', enum: ['begin', 'append', 'cancel'] }, format: { type: 'string', enum: ['mp4', 'webm', 'wav'] }, bytes: { type: 'integer' }, uploadId: { type: 'string' }, offset: { type: 'integer' }, data: { type: 'string' } }, ['sessionId', 'action']) },
-  { name: 'canvas_append_media_project', description: '把视频或音频追加到媒体工程轨道', inputSchema: object({ ...session, nodeId: { type: 'string' }, kind: { type: 'string', enum: ['video', 'audio'] }, name: { type: 'string' }, dataUrl: { type: 'string' }, durationMs: { type: 'number' } }, ['sessionId', 'nodeId', 'kind', 'name', 'dataUrl', 'durationMs']) },
-  { name: 'canvas_import_project_source', description: '从工作区或本地上传准备工程媒体资源，不创建画布容器或保存时间轴', inputSchema: { ...object({ ...session, nodeId: { type: 'string' }, kind: { type: 'string', enum: ['video', 'audio', 'image'] }, sourcePath: { type: 'string' }, name: { type: 'string' }, dataUrl: { type: 'string' } }, ['sessionId', 'nodeId', 'kind']), oneOf: [{ required: ['sourcePath'] }, { required: ['name', 'dataUrl'] }] } },
+  { name: 'canvas_import_extracted_media', description: '把已上传的无声视频和独立音频同时导入画布，失败不创建半份结果', inputSchema: object({ ...scopedSession, video: object({ uploadId: { type: 'string' }, name: { type: 'string' } }, ['uploadId', 'name']), audio: object({ uploadId: { type: 'string' }, name: { type: 'string' } }, ['uploadId', 'name']), x: { type: 'number' }, y: { type: 'number' }, width: { type: 'number' }, height: { type: 'number' }, durationMs: { type: 'number' } }, ['sessionId', 'video', 'audio', 'x', 'y', 'width', 'height', 'durationMs']) },
+  { name: 'canvas_export_upload', description: '工程导出按块写入工作区；开始、追加或取消，不创建画布容器', inputSchema: object({ ...session, action: { type: 'string', enum: ['begin', 'append', 'cancel'] }, format: { type: 'string', enum: ['mp4', 'webm', 'wav', 'mp3', 'm4a'] }, purpose: { type: 'string', enum: ['import'] }, bytes: { type: 'integer' }, uploadId: { type: 'string' }, offset: { type: 'integer' }, data: { type: 'string' } }, ['sessionId', 'action']) },
+  { name: 'canvas_append_media_project', description: '把视频或音频追加到媒体工程轨道', inputSchema: { ...object({ ...session, nodeId: { type: 'string' }, kind: { type: 'string', enum: ['video', 'audio'] }, name: { type: 'string' }, dataUrl: { type: 'string' }, uploadId: { type: 'string' }, durationMs: { type: 'number' } }, ['sessionId', 'nodeId', 'kind', 'name', 'durationMs']), oneOf: [{ required: ['dataUrl'] }, { required: ['uploadId'] }] } },
+  { name: 'canvas_import_project_source', description: '从工作区或本地上传准备工程媒体资源，不创建画布容器或保存时间轴', inputSchema: { ...object({ ...session, nodeId: { type: 'string' }, kind: { type: 'string', enum: ['video', 'audio', 'image'] }, sourcePath: { type: 'string' }, name: { type: 'string' }, dataUrl: { type: 'string' }, uploadId: { type: 'string' } }, ['sessionId', 'nodeId', 'kind']), oneOf: [{ required: ['sourcePath'] }, { required: ['name', 'dataUrl'] }, { required: ['name', 'uploadId'] }] } },
   { name: 'canvas_append_video_images', description: '批量把图片或已确认展开的 GIF 追加为图片序列，不覆盖真实视频', inputSchema: object({ ...session, nodeId: { type: 'string' }, durationMs: { type: 'number', minimum: 20, maximum: 60000 }, images: { type: 'array', minItems: 1, maxItems: 20, items: { type: 'object', properties: { imageNodeId: { type: 'string' }, name: { type: 'string' }, dataUrl: { type: 'string' }, expandGif: { type: 'boolean' } }, additionalProperties: false } } }, ['sessionId', 'nodeId', 'images']) },
   { name: 'canvas_append_video_image', description: '把图片追加为视频容器的时间轴片段', inputSchema: object({ ...session, nodeId: { type: 'string' }, name: { type: 'string' }, dataUrl: { type: 'string' }, durationMs: { type: 'number' } }, ['sessionId', 'nodeId', 'name', 'dataUrl']) },
   { name: 'canvas_inspect_gif', description: '读取 GIF 帧数、总时长和循环次数', inputSchema: object({ ...session, nodeId: { type: 'string' } }, ['sessionId', 'nodeId']) },
@@ -272,11 +273,19 @@ export function uiTools(options: UiToolOptions): ToolHandler {
       changed(sessionId, result)
       return { document: result.document, nodeIds: [result.node.id] }
     },
+    canvas_import_extracted_media: async args => {
+      const sessionId = text(args.sessionId, 'invalid_session_id')
+      if (!record(args.video) || !record(args.audio)) throw RequestError.invalidParams({ reason: 'invalid_canvas_media_source' })
+      const media = (value: Record<string, unknown>) => ({ uploadId: text(value.uploadId, 'invalid_canvas_export_upload'), name: text(value.name, 'invalid_canvas_media_source') })
+      const result = await canvas.importExtractedMedia(sessionId, { ...nodeScope(args), video: media(args.video), audio: media(args.audio), x: Number(args.x), y: Number(args.y), width: Number(args.width), height: Number(args.height), durationMs: Number(args.durationMs) })
+      changed(sessionId, result)
+      return { document: result.document, nodeIds: result.nodeIds }
+    },
     canvas_export_upload: async args => {
       const sessionId = text(args.sessionId, 'invalid_session_id')
       if (args.action === 'begin') {
-        if (args.format !== 'mp4' && args.format !== 'webm' && args.format !== 'wav') throw RequestError.invalidParams({ reason: 'invalid_canvas_export_upload' })
-        return canvas.exportUpload(sessionId, { action: 'begin', format: args.format, bytes: Number(args.bytes) })
+        if (args.format !== 'mp4' && args.format !== 'webm' && args.format !== 'wav' && args.format !== 'mp3' && args.format !== 'm4a' || args.purpose !== undefined && args.purpose !== 'import') throw RequestError.invalidParams({ reason: 'invalid_canvas_export_upload' })
+        return canvas.exportUpload(sessionId, { action: 'begin', format: args.format, bytes: Number(args.bytes), ...(args.purpose === 'import' ? { purpose: 'import' } : {}) })
       }
       const uploadId = text(args.uploadId, 'invalid_canvas_export_upload')
       if (args.action === 'append') return canvas.exportUpload(sessionId, { action: 'append', uploadId, offset: Number(args.offset), data: text(args.data, 'invalid_canvas_export_upload') })
@@ -285,14 +294,14 @@ export function uiTools(options: UiToolOptions): ToolHandler {
     },
     canvas_import_project_source: async args => {
       if (args.kind !== 'video' && args.kind !== 'audio' && args.kind !== 'image') throw RequestError.invalidParams({ reason: 'invalid_canvas_media_clip' })
-      if (args.sourcePath !== undefined && args.dataUrl !== undefined) throw RequestError.invalidParams({ reason: 'invalid_canvas_media_source' })
-      const source = args.sourcePath !== undefined ? { sourcePath: text(args.sourcePath, 'invalid_canvas_media_source') } : { name: text(args.name, 'invalid_canvas_media_source'), dataUrl: text(args.dataUrl, 'invalid_canvas_media_source') }
+      if (args.sourcePath !== undefined && (args.dataUrl !== undefined || args.uploadId !== undefined)) throw RequestError.invalidParams({ reason: 'invalid_canvas_media_source' })
+      const source = args.sourcePath !== undefined ? { sourcePath: text(args.sourcePath, 'invalid_canvas_media_source') } : { name: text(args.name, 'invalid_canvas_media_source'), ...mediaImportSource(args) }
       return canvas.importProjectSource(text(args.sessionId, 'invalid_session_id'), { nodeId: text(args.nodeId, 'invalid_canvas_node_id'), kind: args.kind, ...source })
     },
     canvas_append_media_project: async args => {
       const sessionId = text(args.sessionId, 'invalid_session_id')
       if (args.kind !== 'video' && args.kind !== 'audio') throw RequestError.invalidParams({ reason: 'invalid_canvas_media_clip' })
-      const result = await canvas.appendMediaProject(sessionId, { nodeId: text(args.nodeId, 'invalid_canvas_node_id'), kind: args.kind, name: String(args.name ?? ''), dataUrl: String(args.dataUrl ?? ''), durationMs: Number(args.durationMs) })
+      const result = await canvas.appendMediaProject(sessionId, { nodeId: text(args.nodeId, 'invalid_canvas_node_id'), kind: args.kind, name: String(args.name ?? ''), ...mediaImportSource(args), durationMs: Number(args.durationMs) })
       changed(sessionId, result)
       return { document: result.document, nodeIds: [result.node.id], clip: result.clip }
     },

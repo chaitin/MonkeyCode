@@ -63,6 +63,7 @@ import { productionMediaFeedback, productionManuscriptAction, productionPrompt, 
 import { host } from '@/services/host'
 import { workspaceAbsolutePath, workspaceRelativePath } from '@/shared/workspace-path'
 import { extractAudioFromVideo } from './audio-extraction'
+import { withCanvasMediaFile } from './media-project-canvas-export'
 import { MediaProjectNodeContent } from './MediaProjectTools'
 import { MediaProjectExportStatus } from './MediaProjectExportStatus'
 import { appendProjectSource, canvasMediaProjectDropTarget, mediaProjectDuration, projectSourceFromNode } from './media-project-sources'
@@ -145,8 +146,6 @@ const canonicalAudioMime = (file: File): 'audio/mpeg' | 'audio/wav' | 'audio/mp4
   if (file.type === 'audio/wav' || file.type === 'audio/x-wav' || extension === 'wav') return 'audio/wav'
   if (file.type === 'audio/mp4' || file.type === 'audio/x-m4a' || extension === 'm4a') return 'audio/mp4'
 }
-
-const withDataUrlMime = (dataUrl: string, mimeType: string) => dataUrl.replace(/^data:[^;,]*;/, `data:${mimeType};`)
 
 type ContainerKind = 'image' | 'video' | 'audio' | 'html' | 'slide' | 'text' | 'group'
 
@@ -1234,13 +1233,13 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
           if (['video/mp4', 'video/webm'].includes(file.type)) {
             if (node.projectKind === 'audio') throw new Error('音频工程只能添加音频')
             if (file.size > 30 * 1024 * 1024) throw new Error('每段视频不能超过 30 MB')
-            const [{ durationMs }, dataUrl] = await Promise.all([readVideoMetadata(file), readFileDataUrl(file)])
-            await useDesignCanvas.getState().appendMediaProject(sessionId, { nodeId: node.id, kind: 'video', name: file.name, dataUrl, durationMs })
+            const { durationMs } = await readVideoMetadata(file)
+            await withCanvasMediaFile(sessionId, file, file.type, new AbortController().signal, uploadId => useDesignCanvas.getState().appendMediaProject(sessionId, { nodeId: node.id, kind: 'video', name: file.name, uploadId, durationMs }))
           } else if (canonicalAudioMime(file)) {
             if (file.size > 30 * 1024 * 1024) throw new Error('每段音频不能超过 30 MB')
             const mimeType = canonicalAudioMime(file)!
-            const [durationMs, dataUrl] = await Promise.all([readAudioDuration(file), readFileDataUrl(file)])
-            await useDesignCanvas.getState().appendMediaProject(sessionId, { nodeId: node.id, kind: 'audio', name: file.name, dataUrl: withDataUrlMime(dataUrl, mimeType), durationMs })
+            const durationMs = await readAudioDuration(file)
+            await withCanvasMediaFile(sessionId, file, mimeType, new AbortController().signal, uploadId => useDesignCanvas.getState().appendMediaProject(sessionId, { nodeId: node.id, kind: 'audio', name: file.name, uploadId, durationMs }))
           } else throw new Error(node.projectKind === 'video' ? '视频工程仅支持 MP4、WebM、MP3、WAV、M4A' : '音频工程仅支持 MP3、WAV、M4A')
           appended++
         } catch (error) { notifyError(error, `添加 ${file.name} 失败`) }
@@ -1263,13 +1262,13 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
             await importDataUrl(file.name, dataUrl, position)
           } else if (['video/mp4', 'video/webm'].includes(file.type)) {
             if (file.size > 30 * 1024 * 1024) throw new Error('每段视频不能超过 30 MB')
-            const [{ width, height, durationMs }, dataUrl] = await Promise.all([readVideoMetadata(file), readFileDataUrl(file)])
-            await useDesignCanvas.getState().importVideo(sessionId, { ...scopeInput, name: file.name, dataUrl, ...position, width, height, durationMs })
+            const { width, height, durationMs } = await readVideoMetadata(file)
+            await withCanvasMediaFile(sessionId, file, file.type, new AbortController().signal, uploadId => useDesignCanvas.getState().importVideo(sessionId, { ...scopeInput, name: file.name, uploadId, ...position, width, height, durationMs }))
           } else if (canonicalAudioMime(file)) {
             if (file.size > 30 * 1024 * 1024) throw new Error('每段音频不能超过 30 MB')
             const mimeType = canonicalAudioMime(file)!
-            const [durationMs, dataUrl] = await Promise.all([readAudioDuration(file), readFileDataUrl(file)])
-            await useDesignCanvas.getState().importAudio(sessionId, { ...scopeInput, name: file.name, dataUrl: withDataUrlMime(dataUrl, mimeType), ...position, durationMs })
+            const durationMs = await readAudioDuration(file)
+            await withCanvasMediaFile(sessionId, file, mimeType, new AbortController().signal, uploadId => useDesignCanvas.getState().importAudio(sessionId, { ...scopeInput, name: file.name, uploadId, ...position, durationMs }))
           } else throw new Error('仅支持 PNG、JPG、WebP、GIF 图片，MP4、WebM 视频及 MP3、WAV、M4A 音频')
           imported++
         } catch (error) { notifyError(error, `导入 ${file.name} 失败`) }
@@ -2224,24 +2223,15 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
       if (result.audioFile.size > 30 * 1024 * 1024) throw new Error('分离后的音频超过 30 MB')
       if (result.videoFile.size > 30 * 1024 * 1024) throw new Error('分离后的无声视频超过 30 MB')
       const outputX = node.x + node.width + 96
-      await useDesignCanvas.getState().importVideo(sessionId, {
-        ...scopeInput,
-        name: result.videoFile.name,
-        dataUrl: await readFileDataUrl(result.videoFile),
-        x: outputX,
-        y: node.y,
-        width: node.width,
-        height: node.height,
-        durationMs: result.durationMs,
-      })
-      await useDesignCanvas.getState().importAudio(sessionId, {
-        ...scopeInput,
-        name: result.audioFile.name,
-        dataUrl: await readFileDataUrl(result.audioFile),
-        x: outputX,
-        y: node.y + node.height + 96,
-        durationMs: result.durationMs,
-      })
+      const signal = new AbortController().signal
+      await withCanvasMediaFile(sessionId, result.videoFile, result.videoFile.type, signal, videoUploadId =>
+        withCanvasMediaFile(sessionId, result.audioFile, 'audio/wav', signal, audioUploadId =>
+          useDesignCanvas.getState().importExtractedMedia(sessionId, {
+            ...scopeInput,
+            video: { uploadId: videoUploadId, name: result.videoFile.name },
+            audio: { uploadId: audioUploadId, name: result.audioFile.name },
+            x: outputX, y: node.y, width: node.width, height: node.height, durationMs: result.durationMs,
+          })))
       toast.success('已保留原视频，并分离出无声视频和独立音频')
     } catch (error) { notifyError(error, '音频分离失败') }
     finally { setExtractingAudio(current => { const next = { ...current }; delete next[taskKey]; return next }) }
