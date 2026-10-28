@@ -48,7 +48,7 @@
 - `browser-host.test.mjs`：内置浏览器视图按窗口、账号、会话保存；同进程只读恢复已有标签/选中页/导航消费记录，跨宿主持久化重建，坏文件与会话隔离、删除和关闭不复活，背景检索不混入；加载不结束时发现仍能返回；窗口主页面重新加载后要能整体藏起来，再打开时接着用同一个页面。
 - `browser-native-bridge.test.mjs`：验证真实 helper 连接、崩溃恢复、Native Messaging 大结果分块与请求归属；可控时钟覆盖退避冷却、稳定重置、启动失败、主动停用、并发重连及不重放在途操作。
 - `browser-registration.test.mjs`：验证 browser-registration 的行为。
-- `browser-smoke.mjs`：用真实 Chrome、扩展和 Native Host 验证扩展工具及控制界面；宿主内置工具不计入扩展覆盖断言。
+- `browser-smoke.mjs`：用真实 Chrome、扩展和 Native Host 验证扩展工具及控制界面；宿主内置工具不计入扩展覆盖断言；明确完成的脚本异常保持 page_script_failed，不锁页，也不用 browser_recover 解锁。
 - `browser-uploads.test.mjs`：验证文件副本不可变、租约、过期、撤权、路径和手选上传后延迟读取、句柄到期与页面生命周期隔离，以及取消、撤权后的回收。
 - `browser-permissions.test.mjs`：验证网站权限首次询问、账号与来源隔离、选择重置，以及重置和导航后的迟到结果丢弃。
 - `browser-setup.test.mjs`：验证网站权限重置 IPC 的当前账号、账号切换和登录状态边界。
