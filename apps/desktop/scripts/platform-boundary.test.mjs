@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 TypeScript 符号解析、桌面源码与平台安装接口。
- * [OUTPUT]: 验证平台调用边界、安装顺序，以及两版工作台预览的归属、移动和回收；
+ * [OUTPUT]: 验证平台调用边界、安装顺序，以及工作台预览的归属、移动、捕获计数和回收；
  *           被主进程 fork 出来的实例不装配平台直接退出，深链等正常启动不受影响。
  * [POS]: 平台边界门禁；通过真实类型区分 NativeView 与 Electron 原生视图。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -98,7 +98,7 @@ test('现代入口先安装平台，未安装和重复安装均报错', () => {
   assert.throws(() => registry.installDesktopPlatform(platform), /already installed/)
 })
 
-for (const backend of ['modern', 'legacy']) test(`${backend} 工作台按逻辑身份挂载预览，隐藏和移动保留页面，释放回收全部视图`, () => {
+for (const backend of ['modern', 'legacy']) test(`${backend} 工作台按逻辑身份挂载预览，隐藏和移动保留页面，截图作用域释放捕获计数`, async () => {
   const windows = new Map(), pages = []
   class View {
     children = []; visible = true
@@ -111,7 +111,12 @@ for (const backend of ['modern', 'legacy']) test(`${backend} 工作台按逻辑�
   class Page extends View {
     constructor(options) {
       super(); this.preferences = options.webPreferences; pages.push(this)
-      const contents = this.webContents = { dead: false, isDestroyed: () => contents.dead, close: () => { contents.dead = true }, destroy: () => { contents.dead = true } }
+      const contents = this.webContents = {
+        dead: false, captures: 0, isDestroyed: () => contents.dead,
+        close: () => { contents.dead = true }, destroy: () => { contents.dead = true },
+        incrementCapturerCount: () => { assert.equal(contents.dead, false); contents.captures++ },
+        decrementCapturerCount: () => { assert.equal(contents.dead, false); contents.captures-- },
+      }
     }
   }
   const window = id => {
@@ -150,7 +155,17 @@ for (const backend of ['modern', 'legacy']) test(`${backend} 工作台按逻辑�
   assert.equal(visible(pages[1]), true)
   assert.deepEqual(pages[1].bounds, { x: 100, y: 50, width: 200, height: 150 })
   assert.equal(pages.length, 2, 'moving a workbench does not recreate its pages')
-  workbench.dispose()
+  const expectedCount = backend === 'legacy' ? 1 : 0
+  await preview.withFrameCapture(async () => {
+    assert.equal(pages[1].webContents.captures, expectedCount)
+    await assert.rejects(preview.withFrameCapture(async () => {
+      assert.equal(pages[1].webContents.captures, expectedCount * 2)
+      throw new Error('capture failed')
+    }), /capture failed/)
+    assert.equal(pages[1].webContents.captures, expectedCount, 'one capture failure must not release another capture')
+  })
+  assert.equal(pages[1].webContents.captures, 0)
+  await preview.withFrameCapture(async () => { workbench.dispose() })
   workbench.dispose()
   assert.ok(pages.every(page => page.webContents.dead))
   assert.equal(popup.contentView.children.length, 0)

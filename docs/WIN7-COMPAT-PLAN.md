@@ -195,6 +195,8 @@ interface DesktopPlatform {
 
 `protectFrames` 不传谓词时沿用主窗口规则：主 frame 交给业务导航，子 frame 仅允许 about:blank/srcdoc。传入谓词时检查所有 frame：HTML 预览传恒假谓词，Office 预览按来源放行。原 `main/preview-navigation.ts` 已移动为 `platform/frame-navigation.ts`。
 
+HTML 导出使用 `offscreen: true` 的独立隐藏窗口，保持像素尺寸与透明度约定。页面就绪最多等待 20 秒；CDP 截图路径和 capturePage 备用路径各有五秒期限，失败携带具体阶段并回收窗口。平台烟测在切换临时窗口后重新激活宿主，核对导出图像的实际尺寸；本机构建机结果仍需 Windows CI 和 Win7 实机复验。
+
 现代入口 `src/main-entry.ts` 先导入 `platform/install-modern`，再导入 `main/index`。前者在模块求值时安装平台，后者求值时平台已就绪。electron-vite 显式将入口命名为 `index`；`package.json` 的 `./out/main/index.js` 和产物路径均不变。平台读取与重复安装都有显式检查。
 
 preload 的 `bridge.ts` 导出 `exposeHostApi(getPathForFile)`。现代 `preload/index.ts` 注入 `platform/preload-modern.ts` 的实现；沙箱 preload 仍构建成单文件。

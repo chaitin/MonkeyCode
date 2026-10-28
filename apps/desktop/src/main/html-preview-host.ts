@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖工作台宿主、平台隔离视图、HTML 资源协议和快捷键转发。
- * [OUTPUT]: 导出 HtmlPreviewHost，预览跟随界面缩放，离屏截图使用独立分区；保留海报字体核验、全程超时/取消回收、独立浏览器备用截图与关联阶段诊断。
+ * [OUTPUT]: 导出 HtmlPreviewHost，预览跟随界面缩放，仅为可见预览采集缓存画面并在原生截图前复查状态；离屏截图使用独立分区，各截图路径限时回退，保留海报字体核验、全程超时/取消回收、独立浏览器备用截图与关联阶段诊断。
  * [POS]: 主进程 HTML 预览宿主；离屏截图按目标像素尺寸输出，不透明图编码 JPEG，透明图保留 PNG。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -33,29 +33,51 @@ export const MAX_PREVIEWS_PER_OWNER = 4
 const RENDER_DEADLINE_MS = 20_000
 const CAPTURE_ATTEMPTS = 3
 const RENDER_TIMEOUT_MS = 50_000
+/** 每种截图路径共享一个期限，防止原生截图不返回时一直占用窗口；整体期限仍由 RENDER_TIMEOUT_MS 约束。 */
+const CAPTURE_DEADLINE_MS = 5_000
 /**
- * 等两帧让布局与绘制落地。隐藏窗口（show: false + transparent）在部分 Windows 主机上不进合成器，
- * requestAnimationFrame 永不触发，直接 await 会把整次截图无限挂住——实测 Electron 22 在
- * Windows Server 上就卡在这里，外层 30s 看门狗报「timeout: render」。加个上限：等不到就继续截，
- * 拿到空白图会让调用方重试或报错，而不是永远不返回。
+ * 等两帧让布局与绘制落地；合成器没有提交帧时不能一直等 rAF。
+ * 帧等待结束后仍需独立约束截图调用，空白图由调用方重试或拒绝。
  */
 const FRAME_WAIT_MS = 500
 
-async function waitForFrames(contents: WebContents, trace: PreviewTrace, task: PreviewTask): Promise<void> {
+/** 离屏导出传入 trace 与 task 记录诊断并受整体预算约束；展示中的预览截图只有自身期限，两者都不传。 */
+async function waitForFrames(contents: WebContents, trace?: PreviewTrace, task?: PreviewTask): Promise<void> {
   let deadline: ReturnType<typeof setTimeout> | undefined
   try {
-    const result = await task.run(() => Promise.race([
+    const frames = () => Promise.race([
       contents.executeJavaScript('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))').then(() => 'frames'),
       new Promise<string>(resolve => { deadline = setTimeout(() => resolve('deadline'), FRAME_WAIT_MS) }),
-    ]))
-    trace.event('animation-frames', result, { deadline_ms: FRAME_WAIT_MS })
+    ])
+    const result = await (task ? task.run(frames) : frames())
+    trace?.event('animation-frames', result, { deadline_ms: FRAME_WAIT_MS })
   } finally { clearTimeout(deadline) }
+}
+
+async function captureBefore<T>(deadline: number, stage: string, operation: () => Promise<T>): Promise<T> {
+  const remaining = deadline - Date.now()
+  const timeout = () => new Error(ErrorCode.htmlPreviewUnavailable, { cause: new Error(`HTML capture timeout: ${stage}`) })
+  if (remaining <= 0) throw timeout()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([
+      operation(),
+      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(timeout()), remaining) }),
+    ])
+  } finally { clearTimeout(timer) }
 }
 
 async function captureAtTargetSize(contents: WebContents, width: number, height: number, trace: PreviewTrace, task: PreviewTask): Promise<NativeImage> {
   const debug = contents.debugger
   let attached = false
+  const detach = () => {
+    if (!attached || contents.isDestroyed() || !debug.isAttached()) return
+    trace.event('capture-debugger-detach', 'start')
+    debug.detach()
+    trace.event('capture-debugger-detach', 'done')
+  }
   try {
+    const deadline = Date.now() + CAPTURE_DEADLINE_MS
     if (!debug.isAttached()) {
       trace.event('capture-debugger-attach', 'start')
       debug.attach('1.3')
@@ -63,30 +85,34 @@ async function captureAtTargetSize(contents: WebContents, width: number, height:
       attached = true
     }
     // clip.scale 会与设备像素倍率相乘；固定为 1，让目标尺寸就是导出像素尺寸。
-    await trace.step('capture-device-metrics', () => debug.sendCommand('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }))
-    await trace.step('capture-background', () => debug.sendCommand('Emulation.setDefaultBackgroundColorOverride', { color: { r: 0, g: 0, b: 0, a: 0 } }))
+    await trace.step('capture-device-metrics', () => captureBefore(deadline, 'Emulation.setDeviceMetricsOverride', () => debug.sendCommand('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })))
+    await trace.step('capture-background', () => captureBefore(deadline, 'Emulation.setDefaultBackgroundColorOverride', () => debug.sendCommand('Emulation.setDefaultBackgroundColorOverride', { color: { r: 0, g: 0, b: 0, a: 0 } })))
     await trace.step('capture-frames', () => waitForFrames(contents, trace, task))
-    const result = await trace.step('capture-screenshot', () => debug.sendCommand('Page.captureScreenshot', {
+    const result = await trace.step('capture-screenshot', () => captureBefore(deadline, 'Page.captureScreenshot', () => debug.sendCommand('Page.captureScreenshot', {
       format: 'png',
       fromSurface: true,
       captureBeyondViewport: false,
       clip: { x: 0, y: 0, width, height, scale: 1 },
-    })) as { data?: string }
+    }))) as { data?: string }
     if (!result.data) throw new Error(ErrorCode.htmlPreviewUnavailable)
     return nativeImage.createFromBuffer(Buffer.from(result.data, 'base64'))
-  } catch {
+  } catch (error) {
+    // 整体已超时或被取消时直接结束，不再走备用路径
     task.check()
+    // 先终止挂起的调试请求，再走 Electron 自身的截图路径。
+    detach()
     trace.event('capture-fallback', 'selected')
-    const image = await trace.step('capture-page', () => contents.capturePage({ x: 0, y: 0, width, height }))
-    if (image.isEmpty()) return image
-    // capturePage 可能携带 Retina 表示；先解码为像素图，再归一化备用路径的输出尺寸。
-    return nativeImage.createFromBuffer(image.toPNG()).resize({ width, height, quality: 'best' })
-  } finally {
-    if (attached && !contents.isDestroyed() && debug.isAttached()) {
-      trace.event('capture-debugger-detach', 'start')
-      debug.detach()
-      trace.event('capture-debugger-detach', 'done')
+    try {
+      const image = await trace.step('capture-page', () => captureBefore(Date.now() + CAPTURE_DEADLINE_MS, 'capturePage', () => contents.capturePage({ x: 0, y: 0, width, height })))
+      if (image.isEmpty()) return image
+      // capturePage 可能携带 Retina 表示；先解码为像素图，再归一化备用路径的输出尺寸。
+      return nativeImage.createFromBuffer(image.toPNG()).resize({ width, height, quality: 'best' })
+    } catch (fallbackError) {
+      task.check()
+      throw new Error(ErrorCode.htmlPreviewUnavailable, { cause: new AggregateError([error, fallbackError], 'HTML capture paths failed') })
     }
+  } finally {
+    detach()
   }
 }
 
@@ -196,9 +222,25 @@ export class HtmlPreviewHost {
   async capture(owner: WorkspaceOwner, url: string): Promise<string> {
     const preview = this.views.get(url)
     if (!preview || preview.owner !== owner || preview.view.webContents.isDestroyed()) throw new Error(ErrorCode.htmlPreviewUnavailable)
-    const image = await preview.view.webContents.capturePage()
-    if (image.isEmpty()) throw new Error(ErrorCode.htmlPreviewUnavailable)
-    return 'data:image/jpeg;base64,' + image.toJPEG(88).toString('base64')
+    const contents = preview.view.webContents
+    const requireVisible = () => {
+      // capture 为可见预览保存缓存；Electron 22 的 Windows 隐藏窗口会停止合成，不能提交原生截图请求。
+      if (!preview.visible || contents.isDestroyed() || owner.isDestroyed() || !owner.isVisible() || owner.isMinimized()) {
+        throw new Error(ErrorCode.htmlPreviewUnavailable, { cause: new Error('HTML capture requires a visible preview and owner') })
+      }
+    }
+    requireVisible()
+    return preview.view.withFrameCapture(async () => {
+      const deadline = Date.now() + CAPTURE_DEADLINE_MS
+      for (let attempt = 0; attempt < CAPTURE_ATTEMPTS; attempt++) {
+        await captureBefore(deadline, 'preview.frames', () => waitForFrames(contents))
+        // 等待绘制期间可能收到隐藏 IPC 或窗口最小化，原生调用前必须再次校验。
+        requireVisible()
+        const image = await captureBefore(deadline, 'preview.capturePage', () => contents.capturePage())
+        if (!image.isEmpty()) return 'data:image/jpeg;base64,' + image.toJPEG(88).toString('base64')
+      }
+      throw new Error(ErrorCode.htmlPreviewUnavailable, { cause: new Error('HTML capture returned an empty image: preview.capturePage') })
+    })
   }
 
   /** 隐藏窗口里渲染一页 HTML 并截图；ownerId 只用来归属临时文档（窗口 ID，或能力调用方的固定 ID） */
@@ -242,6 +284,7 @@ export class HtmlPreviewHost {
             contextIsolation: true,
             nodeIntegration: false,
             webSecurity: true,
+            offscreen: true,
             backgroundThrottling: false,
           },
         })

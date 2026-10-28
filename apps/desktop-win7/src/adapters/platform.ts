@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 Electron 22 BrowserView、旧协议适配、网络、frame 规则与 ws。
- * [OUTPUT]: 提供 Win7 DesktopPlatform；原生标题栏按钮使用主题实色，工作台按组挂载、隐藏与移动。
+ * [OUTPUT]: 提供 Win7 DesktopPlatform；标题栏使用主题实色，工作台按组挂载，截图期间维持原生捕获计数。
  * [POS]: 共享主进程的旧版原生边界；按钮不依赖透明合成，原生圆角不可用，位置与可见性独立。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -16,7 +16,12 @@ const workbenches = new Map<number, NativeWorkbench>()
 
 function nativeView(owner: () => BrowserWindow, webPreferences: Electron.WebPreferences): NativeView {
   const view = new BrowserView({ webPreferences })
-  const contents = view.webContents as Electron.WebContents & { destroy(): void }
+  // Electron 22 提供捕获计数 API，但公开类型未声明；版本差异只留在此适配器。
+  const contents = view.webContents as Electron.WebContents & {
+    destroy(): void
+    incrementCapturerCount(): void
+    decrementCapturerCount(): void
+  }
   let attached: BrowserWindow | null = null
   let bounds: Electron.Rectangle | undefined
   const setVisible = (visible: boolean) => {
@@ -33,6 +38,12 @@ function nativeView(owner: () => BrowserWindow, webPreferences: Electron.WebPref
   }
   return {
     webContents: contents as unknown as NativeView['webContents'],
+    async withFrameCapture(capture) {
+      // 保持可见窗口内页面的捕获状态；捕获计数不能恢复 Windows 隐藏窗口已停止的合成器。
+      contents.incrementCapturerCount()
+      try { return await capture() }
+      finally { if (!contents.isDestroyed()) contents.decrementCapturerCount() }
+    },
     setBounds: value => { bounds = { ...value }; if (attached) view.setBounds(bounds) },
     setBorderRadius: () => {},
     setVisible,

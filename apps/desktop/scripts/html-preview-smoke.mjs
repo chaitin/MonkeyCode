@@ -1,10 +1,9 @@
 /**
- * [INPUT]: 依赖真实 Electron、现代平台与隔离的临时夹具。
+ * [INPUT]: 依赖真实 Electron、共享 CSP、现代平台源码及 esbuild/Vite 资源适配。
  * [OUTPUT]: 验证原生视图、资源、存储来源、输入与权限隔离。
  * [POS]: 桌面原生烟测；安装现代平台后加载业务源码。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { writeModernPlatform } from './modern-platform-fixture.mjs'
 // Real Electron regression check. An optional snake.html argument also checks the reported game.
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
@@ -12,35 +11,28 @@ import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawn } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+import { designMediaCsp } from '@monkeyai/host-bridge'
 import { electronEnvironment } from './electron-environment.mjs'
+import { viteAssets } from '../../desktop-win7/scripts/vite-assets.mjs'
 
 const require = createRequire(import.meta.url)
-const ts = require('typescript')
+const { build } = createRequire(new URL('../../browser-extension/package.json', import.meta.url))('esbuild')
 const directory = mkdtempSync(join(tmpdir(), 'monkeyai-html-preview-smoke-'))
-writeModernPlatform(directory)
-const modules = ['html-preview', 'html-preview-host', 'preview-page-turn', 'hotkeys', 'ipc']
-for (const name of modules) {
-  const source = readFileSync(new URL(`../src/main/${name}.ts`, import.meta.url), 'utf8')
-  const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
-  let code = compiled.replaceAll('require("../platform")', 'require("./platform.cjs")')
-  for (const dependency of modules) code = code.replaceAll(`require("./${dependency}")`, `require("./${dependency}.cjs")`)
-  for (const dependency of ['@monkeyai/protocol', '@monkeyai/protocol/html-artifact', '@monkeyai/host-bridge']) code = code.replaceAll(`require("${dependency}")`, `require(${JSON.stringify(require.resolve(dependency))})`)
-  writeFileSync(join(directory, `${name}.cjs`), code)
-}
-const shell = readFileSync(new URL('../../web/index.html', import.meta.url), 'utf8')
+const source = name => JSON.stringify(fileURLToPath(new URL(`../src/${name}.ts`, import.meta.url)))
 writeFileSync(join(directory, 'input.json'), JSON.stringify({
-  policy: shell.match(/http-equiv="Content-Security-Policy"\s+content="([^"]+)"/)[1],
+  policy: designMediaCsp([]),
   game: process.argv[2] ? readFileSync(process.argv[2], 'utf8') : null,
 }))
-writeFileSync(join(directory, 'main.cjs'), String.raw`
+writeFileSync(join(directory, 'entry.cjs'), String.raw`
 const assert = require('node:assert/strict');
 const { once } = require('node:events');
 const { app, BrowserWindow, protocol, nativeImage } = require('electron');
 const { createServer } = require('node:http');
 const { join } = require('node:path');
-require('./platform.cjs').installDesktopPlatform(require('./platform-modern.cjs').modernPlatform);
-const { HtmlPreviewHost } = require('./html-preview-host.cjs');
-const { HTML_PREVIEW_SCHEME } = require('./html-preview.cjs');
+require(${source('platform/index')}).installDesktopPlatform(require(${source('platform/modern')}).modernPlatform);
+const { HtmlPreviewHost } = require(${source('main/html-preview-host')});
+const { HTML_PREVIEW_SCHEME } = require(${source('main/html-preview')});
 const input = require('./input.json');
 app.setName('MonkeyAI HTML Preview Test');
 app.setPath('userData', join(__dirname, 'profile'));
@@ -65,10 +57,10 @@ app.on('web-contents-created', (_event, contents) => {
 });
 app.whenReady().then(async () => {
   app.dock?.hide();
-  const document = '<!doctype html><meta http-equiv="Content-Security-Policy" content="' + input.policy + '"><script>window.inlineHostRan=true</script><h1>Host</h1>';
-  protocol.handle('app', () => new Response(document, { headers: { 'Content-Type': 'text/html; charset=utf-8' } }));
+  const document = '<!doctype html><script>window.inlineHostRan=true</script><h1>Host</h1>';
+  protocol.handle('app', () => new Response(document, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': input.policy } }));
   server = createServer((req, res) => {
-    if (req.url === '/') { res.setHeader('Content-Type', 'text/html; charset=utf-8'); return res.end(document); }
+    if (req.url === '/') { res.setHeader('Content-Type', 'text/html; charset=utf-8'); res.setHeader('Content-Security-Policy', input.policy); return res.end(document); }
     if (req.url === '/favicon.ico') { res.writeHead(404); return res.end(); }
     if (req.url === '/files/test-grant/photo.svg') {
       protectedImages++; res.setHeader('Content-Type', 'image/svg+xml');
@@ -224,13 +216,15 @@ app.whenReady().then(async () => {
 });
 setTimeout(() => { console.error('HTML preview check timed out during ' + phase); app.exit(2); }, 25000).unref();
 `)
-const proc = spawn(require('electron'), [join(directory, 'main.cjs')], { env: electronEnvironment(), stdio: ['ignore', 'pipe', 'pipe'] })
-let stdout = '', stderr = ''
-proc.stdout.on('data', data => { stdout += data })
-proc.stderr.on('data', data => { stderr += data })
-const timer = setTimeout(() => proc.kill('SIGKILL'), 30000)
+let timer
 try {
-  const code = await new Promise(resolve => proc.once('exit', resolve))
+  await build({ entryPoints: [join(directory, 'entry.cjs')], outfile: join(directory, 'main.cjs'), bundle: true, platform: 'node', format: 'cjs', external: ['electron'], plugins: [viteAssets()], logLevel: 'warning' })
+  const proc = spawn(require('electron'), [join(directory, 'main.cjs')], { env: electronEnvironment(), stdio: ['ignore', 'pipe', 'pipe'] })
+  let stdout = '', stderr = ''
+  proc.stdout.on('data', data => { stdout += data })
+  proc.stderr.on('data', data => { stderr += data })
+  timer = setTimeout(() => proc.kill('SIGKILL'), 30000)
+  const code = await new Promise((resolve, reject) => { proc.once('error', reject); proc.once('exit', resolve) })
   assert.equal(code, 0, stderr + stdout)
   console.log('Native HTML preview verified:', stdout.trim())
 } finally {
