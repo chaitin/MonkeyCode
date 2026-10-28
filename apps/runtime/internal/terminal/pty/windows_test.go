@@ -151,11 +151,14 @@ func TestWindowsCloseKillsJobChildren(t *testing.T) {
 			if _, err := fmt.Sscanf(text[index:], "CHILD:%d", &pid); err != nil {
 				t.Fatal(err)
 			}
-			child, err := windows.OpenProcess(windows.SYNCHRONIZE, false, pid)
+			child, err := windows.OpenProcess(windows.SYNCHRONIZE|windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer windows.CloseHandle(child)
+			if member, err := processInJob(child, p.(*windowsProcess).job); err != nil || !member {
+				t.Fatalf("child is not in the terminal Job: member=%v error=%v", member, err)
+			}
 			ctx, cancel := context.WithTimeout(context.Background(), CloseTimeout+time.Second)
 			defer cancel()
 			if err := p.Close(ctx); err != nil {

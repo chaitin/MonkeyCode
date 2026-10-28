@@ -1,7 +1,7 @@
 //go:build windows
 
 // [INPUT]: 依赖隔离的测试子进程、Windows Job、真实 PTY 后端和进程句柄。
-// [OUTPUT]: 验证宿主异常退出后的子进程回收，以及既有 Job 中的启动行为。
+// [OUTPUT]: 验证宿主异常退出后的子进程回收，以及既有 Job 中的启动行为；残留时列出进程映像。
 // [POS]: Windows 生命周期探针；Win7 明确拒绝嵌套 Job，不放宽回收要求。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package pty
@@ -11,9 +11,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
+	"strings"
 	"testing"
 	"time"
 
@@ -89,6 +91,28 @@ func TestWindowsTerminalOwnerHelper(t *testing.T) {
 	}
 }
 
+// 残留诊断：列出 Job 内仍存活进程的 PID 与映像路径。
+func describeJob(job windows.Handle) string {
+	ids, err := jobPIDs(job, time.Now().Add(time.Second))
+	if err != nil {
+		return err.Error()
+	}
+	items := make([]string, 0, len(ids))
+	for _, id := range ids {
+		image := "?"
+		if handle, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, id); err == nil {
+			buffer := make([]uint16, windows.MAX_LONG_PATH)
+			size := uint32(len(buffer))
+			if windows.QueryFullProcessImageName(handle, 0, &buffer[0], &size) == nil {
+				image = windows.UTF16ToString(buffer[:size])
+			}
+			_ = windows.CloseHandle(handle)
+		}
+		items = append(items, fmt.Sprintf("%d=%s", id, image))
+	}
+	return "[" + strings.Join(items, " ") + "]"
+}
+
 func TestWindowsOwnerCrashAndExistingJob(t *testing.T) {
 	for _, backend := range windowsBackends(t) {
 		for _, mode := range []string{"crash", "job"} {
@@ -141,22 +165,40 @@ func TestWindowsOwnerCrashAndExistingJob(t *testing.T) {
 				if _, err := input.Write([]byte{1}); err != nil {
 					t.Fatal(err)
 				}
-				line, err := bufio.NewReader(output).ReadBytes('\n')
+				reader := bufio.NewReader(output)
+				line, err := reader.ReadBytes('\n')
 				if err != nil {
-					t.Fatalf("owner did not become ready: %q %v", line, err)
+					rest, _ := io.ReadAll(reader)
+					t.Fatalf("owner did not become ready: %q %v\n%s", line, err, rest)
 				}
 				var result ownerProbeResult
 				if err := json.Unmarshal(line, &result); err != nil {
-					t.Fatalf("owner result: %q %v", line, err)
+					// helper 失败时 testing 先输出 --- FAIL 行，真正的原因在其后。
+					rest, _ := io.ReadAll(reader)
+					t.Fatalf("owner result: %q %v\n%s", line, err, rest)
 				}
 				if mode == "job" {
+					rest, readErr := io.ReadAll(reader)
 					err := command.Wait()
 					waited = true
-					if err != nil {
-						t.Fatal(err)
+					if err != nil || readErr != nil {
+						t.Fatalf("owner exit: %v %v\n%s", err, readErr, rest)
 					}
-					if active, err := jobActive(outer); err != nil || active != 0 {
-						t.Fatalf("parent Job retained children: %d %v", active, err)
+					// agent 的 conhost 在 agent 绑定终端 Job 之前创建，只属于外层 Job，
+					// 客户端全部被终止后才异步退出；有界等待区分「内核还在收尾」与「真的残留」。
+					deadline := time.Now().Add(CloseTimeout)
+					for {
+						active, err := jobActive(outer)
+						if err != nil {
+							t.Fatal(err)
+						}
+						if active == 0 {
+							break
+						}
+						if time.Now().After(deadline) {
+							t.Fatalf("parent Job retained children: %d %s", active, describeJob(outer))
+						}
+						time.Sleep(10 * time.Millisecond)
 					}
 					t.Logf("parent Job: rejected=%v", result.Rejected)
 					return

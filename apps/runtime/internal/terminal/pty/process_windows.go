@@ -1,7 +1,7 @@
 //go:build windows
 
 // [INPUT]: 依赖平台启动阶段登记的进程、Job、输入输出管道和控制回调。
-// [OUTPUT]: 提供 Windows Process，持续排空输出并在关闭时终止整个 Job。
+// [OUTPUT]: 提供 Windows Process，持续排空输出；关闭时按进程句柄确认 Job 成员退出。
 // [POS]: ConPTY 与 WinPTY 共用的进程监督；原生释放与 I/O 取消互不持锁等待。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package pty
@@ -15,7 +15,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -24,6 +23,7 @@ type windowsProcess struct {
 	borrowedProcess bool
 	input, output   *windowsPipe
 	process, job    windows.Handle
+	jobCleanup      jobCleanup
 	resize          func(Size) error
 	release         func()
 	startupCleanup  func(context.Context) error
@@ -107,7 +107,7 @@ func (p *windowsProcess) shutdown() error {
 	drain := time.AfterFunc(time.Second, p.stream.discardUnread)
 	defer drain.Stop()
 	if p.job != 0 {
-		if err := windows.TerminateJobObject(p.job, 1); err != nil {
+		if err := p.jobCleanup.stop(p.job, deadline); err != nil {
 			return errors.Join(ErrCleanup, err)
 		}
 	}
@@ -150,20 +150,6 @@ func (p *windowsProcess) shutdown() error {
 		}
 	})
 	cancelOutput()
-	// 等待 Job 中所有普通关联进程退出，不能只检查 shell。
-	for p.job != 0 {
-		active, err := jobActive(p.job)
-		if err != nil {
-			return errors.Join(ErrCleanup, err)
-		}
-		if active == 0 {
-			break
-		}
-		if time.Now().After(deadline) {
-			return ErrCleanup
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
 	if p.process != 0 && !p.borrowedProcess {
 		_ = windows.CloseHandle(p.process)
 	}
@@ -171,31 +157,6 @@ func (p *windowsProcess) shutdown() error {
 		_ = windows.CloseHandle(p.job)
 	}
 	return nil
-}
-
-func newKillJob() (windows.Handle, error) {
-	job, err := windows.CreateJobObject(nil, nil)
-	if err != nil {
-		return 0, err
-	}
-	info := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{}
-	info.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-	_, err = windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info)))
-	if err != nil {
-		_ = windows.CloseHandle(job)
-		return 0, err
-	}
-	return job, nil
-}
-
-func jobActive(job windows.Handle) (uint32, error) {
-	// JOBOBJECT_BASIC_ACCOUNTING_INFORMATION 的固定 Windows ABI。
-	var info struct {
-		TotalUser, TotalKernel, PeriodUser, PeriodKernel                 int64
-		PageFaults, TotalProcesses, ActiveProcesses, TerminatedProcesses uint32
-	}
-	err := windows.QueryInformationJobObject(job, windows.JobObjectBasicAccountingInformation, uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info)), nil)
-	return info.ActiveProcesses, err
 }
 
 func environmentBlock(env []string) ([]uint16, error) {
