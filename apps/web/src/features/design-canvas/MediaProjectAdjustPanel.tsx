@@ -77,7 +77,7 @@ function MediaAdjust({ clip, tab, disabled, projectSize, sourceSize, onCrop, onC
   const transform = clip.transform ?? DEFAULT_MEDIA_PROJECT_TRANSFORM
   const changeTransform = (patch: Partial<MediaProjectTransform>) => onChange(current => current.kind === 'text' || current.kind === 'audio' ? current : { ...current, transform: { ...DEFAULT_MEDIA_PROJECT_TRANSFORM, ...current.transform, ...patch } })
   if (tab === 'audio') {
-    const keyed = clip.kind !== 'text' && Boolean(clip.volumeKeyframes?.length)
+    const keyed = Boolean(clip.volumeKeyframes?.length)
     return <Section title="音频" onReset={() => onChange(current => { if (current.kind === 'text') return current; const next = { ...current, volume: 1 }; delete next.volumeKeyframes; return next })} disabled={disabled}><RangeField label="音量" value={(clip.volume ?? 1) * 100} min={0} max={100} unit="%" disabled={disabled || keyed} onChange={value => onChange(current => current.kind === 'text' ? current : { ...current, volume: value / 100 })} />{clip.kind === 'audio' && <p className="media-project-adjust-empty">{keyed ? '响度由时间线上的音量线控制。' : '按住 Command 或 Ctrl，在音频条上点击可以加点。'}左右拖改时刻，上下拖改响度。选中点后按 Delete 删除。</p>}</Section>
   }
   if (tab === 'transform') return <><Section title="变换" onReset={() => onChange(current => current.kind === 'text' || current.kind === 'audio' ? current : { ...current, transform: { ...DEFAULT_MEDIA_PROJECT_TRANSFORM } })} disabled={disabled}>
