@@ -10,7 +10,7 @@
 
 - `os-info.ts`：读取并缓存系统名称、系统版本和设备名；鸿蒙版本来自随包 deviceinfo 原生模块，供登记与诊断共用。
 - `runtime-env.ts`：仅鸿蒙启动子进程时补充 shell 环境，普通平台继承现有环境。
-- `runtime-installer.ts`：设备页的安装命令与原生下载入口，核对控制端账号及主 frame，校验完整下载后保存。
+- `runtime-installer.ts`：设备页的安装命令与原生下载入口，核对控制端账号及主 frame，校验完整下载后保存；下载失败、内容不符和发行变化使用共享错误码。
 - `runtime-installer-release.ts`：Ed25519 发行清单、目标能力和产物入口核验，生成固定版本与摘要的 Linux 命令。
 - `ohos-file-access.ts`：鸿蒙 picker 返回后固定目录授权；本机 runtime 就绪后恢复项目与会话目录授权。
 - `titlebar-ohos.ts`：鸿蒙标题栏的拖动、窗口按钮与最大化状态通道；按可信主 frame 查找窗口。

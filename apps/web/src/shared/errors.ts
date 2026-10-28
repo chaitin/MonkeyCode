@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖协议错误码、RPC 错误信封与界面翻译函数。
- * [OUTPUT]: 提供错误解包、已报告错误标记和本地化文案映射。
+ * [OUTPUT]: 提供错误解包、已报告错误标记和本地化文案映射，含运行时安装包下载错误。
  * [POS]: 界面错误展示边界；业务按代码判断，用户看到可理解的恢复提示。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -61,6 +61,9 @@ const CODE_KEYS: Partial<Record<ErrorCode, string>> = {
   [ErrorCode.runtimeNotReady]: 'errors.codes.runtime_not_ready',
   [ErrorCode.runtimeExited]: 'errors.codes.runtime_exited',
   [ErrorCode.runtimeStopped]: 'errors.codes.runtime_stopped',
+  [ErrorCode.runtimeDownloadFailed]: 'errors.codes.runtime_download_failed',
+  [ErrorCode.runtimeDownloadInvalid]: 'errors.codes.runtime_download_invalid',
+  [ErrorCode.runtimeReleaseChanged]: 'errors.codes.runtime_release_changed',
   [ErrorCode.deviceTargetChanged]: 'errors.codes.device_target_changed',
   [ErrorCode.deviceStorageUnavailable]: 'errors.codes.device_storage_unavailable',
   [ErrorCode.operationStorageUnavailable]: 'errors.codes.operation_storage_unavailable',
