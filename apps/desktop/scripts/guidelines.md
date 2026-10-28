@@ -81,6 +81,7 @@
 - `html-preview-smoke.mjs`：真实 Electron 验证相对资源、模块与跨设备存储；打包当前宿主源码及 Vite 资源语法，页面响应头使用共享 CSP；翻页保留完整按键周期，受保护 /files/ 图片可读，其余本机请求仍由 CSP 拒绝。
 - `html-preview.test.mjs`：验证隔离预览地址、存储来源、大小边界及 CSP 本机图片权限仅限 /files/ 路径。
 - `installer-fixtures.test.mjs`：守护 Windows 夹具的编码和退出码；共享品牌宏覆盖 electron-builder 的全部语言，两版安装器分别传入中英文显示名，快捷方式与卸载条目引用同一 LangString，安装标识保持独立；安装扩展挂靠的上游钩子、宏、变量与安装段顺序仍在（customInit 在 initMultiUser 之后，旧版卸载程序由 ExecWait 启动），customCheckAppRunning 不落在安装器专用块里；卸载程序运行失败才中止并照上游弹窗（不带 /SD、带退出码），编译期脚本拿到 exe 文件名；核对通过后、标记已校验之前只追加安装目录的 S-1-15-2-2 可继承读取与执行（不重置、不删除、不加 /T，失败不中止）；两版安装器更新时在 customInit 换临时目录、customInstall 先还原，共享脚本只在安装器里展开，按卷 GUID 比较、守住 MAX_PATH、只收拾 NSIS 命名的条目，烟测开关只跳过同卷判断。
+- `installer-ui-probe.test.mjs`：PowerShell 执行真实按钮确认函数，覆盖实际 ID/完整句柄、歧义和禁用拒绝及发送失败；窗口 API 替身执行完整探针并验证关闭确认。Windows 另跑真实 MessageBox；非 Windows 可通过 MONKEYAI_TEST_POWERSHELL 指定本机 PowerShell 运行逻辑回归，不替代原生 UI 验证。
 - `installer-payload-defines.mjs`：windows-installer.nsh 编译期经 !system 调用；参数按名字严格解析，拼错就失败；按本架构 7z 包所在的输出目录找到应用目录，从本次构建的 exe 读出完整文件版本（带预发布后缀的版本号写进 exe 的不是字面三段），算出 app.asar 的 SHA-256；多架构按版本号推前三段，带后缀时跳过版本比较；单架构找不到应用目录、exe 或版本资源，或应用目录版本不符时失败，打包随之中止；入口判断用 scripts/is-main.mjs，经软链调用也执行；MONKEYAI_INSTALLER_APP_DIR 供烟测指定替身目录。
 - `installer-payload-defines.test.mjs`：等待 asar 写流真正完成再读取夹具，验证版本拆分与上限、应用目录推断、从真实 Windows 二进制读出完整版本（含预发布版本号）、真实 asar 的版本读取与哈希、残留旧目录与缺目录、缺 exe 或版本资源时失败、多架构的回退、命令行（含经软链调用）的输出与退出码，拼错的参数名直接失败。
 - `ipc.test.mjs`：拒绝未知窗口、子视图与子 frame 请求；验证 Electron 22 存活筛选、空 URL、销毁与恢复，以及 frame 对象复用后的编号失效。
