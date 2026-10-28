@@ -493,7 +493,7 @@ func (c *Connection) Resize(generation uint64, size pty.Size) error {
 			m.mu.Unlock()
 			return failure("terminal_exited")
 		}
-		m.protocolFailed(t)
+		m.protocolFailed(t, "vt resize", err)
 		return failure("terminal_protocol_failed")
 	}
 	m.mu.Lock()

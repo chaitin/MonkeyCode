@@ -1,7 +1,7 @@
 //go:build !windows
 
 // [INPUT]: 依赖实际 TCP 连接、每方向总带宽与单程延迟。
-// [OUTPUT]: 提供有界、保序的用户态链路仿真，所有隧道共享同一方向的预算。
+// [OUTPUT]: 提供有界、保序的用户态链路仿真，所有隧道共享同一方向的预算；往返测量返回中位数与 P95。
 // [POS]: 仅用于性能回归；进程内排队不等于真实网络丢包或操作系统 QoS。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package remote_test
@@ -27,7 +27,9 @@ type shapedLink struct {
 	bytesPerSecond   int64
 }
 
-func (l *shapedLink) roundtrip(t *testing.T) time.Duration {
+// roundtrip 返回 20 次实际 TCP 往返的中位数与 P95。宿主调度停顿（如容器的 CPU 配额节流）只会抬高少数样本，
+// 中位数反映链路设定，P95 用于报告。
+func (l *shapedLink) roundtrip(t *testing.T) (median, p95 time.Duration) {
 	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -59,7 +61,8 @@ func (l *shapedLink) roundtrip(t *testing.T) time.Duration {
 		}
 		durations = append(durations, time.Since(start))
 	}
-	return percentile(durations)
+	p95 = percentile(durations)
+	return durations[len(durations)/2], p95
 }
 
 func (l *shapedLink) schedule(direction *shapedDirection, bytes int) time.Time {
