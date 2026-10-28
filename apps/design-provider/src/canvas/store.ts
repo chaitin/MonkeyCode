@@ -1,5 +1,5 @@
 // [INPUT]: 依赖画布协议、版本校验和共享 atomicWrite。
-// [OUTPUT]: 提供 CanvasStore，保存画布、产物及可恢复批次。
+// [OUTPUT]: 提供 CanvasStore，保存画布、产物及可恢复批次；合成导出用可写句柄同步后原子替换。
 // [POS]: 画布文件存储边界；保存前校验节点和版本，失败保留既有内容。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 import { atomicWrite } from '../atomic-file.ts'
@@ -908,7 +908,8 @@ function atomicCopy(source: string, path: string): void {
   try {
     // 写时复制可共享磁盘数据；不支持时 Node 自动普通复制，不能用会互相影响的硬链接。
     copyFileSync(source, tmp, constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE)
-    const fd = openSync(tmp, 'r')
+    // Windows 的 FlushFileBuffers 不接受只读句柄，落盘同步必须用可写描述符，否则合成导出报 EPERM。
+    const fd = openSync(tmp, 'r+')
     try { fsyncSync(fd) } finally { closeSync(fd) }
     renameSync(tmp, path)
     syncDirectory(dirname(path))
