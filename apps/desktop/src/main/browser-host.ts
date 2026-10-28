@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖工作台宿主、平台隔离视图、网站权限、弹窗和下载通知能力。
- * [OUTPUT]: 提供 BrowserHost、全局显示缩放、已有页面只读恢复、包含后台页的会话隔离枚举、导航消费记录、焦点保护及下载文件名去重。
- * [POS]: 主进程按工作台、账号与会话托管浏览器视图；仅可见页面挂入所属容器，后台页面不抢键盘输入；原生弹窗保留 opener，网站权限按账号和来源保存选择。
+ * [OUTPUT]: 提供 BrowserHost、全局显示缩放、跨进程页签恢复、已有页面只读恢复、包含后台页的会话隔离枚举、导航消费记录、焦点保护及下载文件名去重。
+ * [POS]: 主进程按工作台、账号与会话托管浏览器视图；仅可见页面挂入所属容器，后台页面保留非零视口且不抢键盘输入；原生弹窗保留 opener，网站权限按账号和来源保存选择。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { existsSync } from 'node:fs'
@@ -34,6 +34,12 @@ interface Page {
   lastShown: number
   preserveHostFocus: boolean
   pageTurnUrl?: string
+  loaded?: Promise<void>
+}
+
+export interface SavedBrowserWorkspace {
+  tabs: { id: string; url: string; title: string; userOpened: boolean; navigation?: BrowserState['navigation'] }[]
+  activeTabId: string
 }
 
 /** 缺省标签和显式 main 是同一个页面，避免工作区浏览器和设计浏览器第一页各开一份。 */
@@ -51,6 +57,9 @@ export interface BrowserHostOptions {
   notify(title: string, body: string, onClick?: () => void): void
   reveal(path: string): void
   locale(): Locale
+  readWorkspace(scope: WorkspaceScope): SavedBrowserWorkspace | undefined
+  saveWorkspace(scope: WorkspaceScope, state: SavedBrowserWorkspace): void
+  removeWorkspace(scope: WorkspaceScope): void
 }
 
 const DOWNLOAD_LABELS: Record<Locale, { done: string; failed: string }> = {
@@ -59,6 +68,9 @@ const DOWNLOAD_LABELS: Record<Locale, { done: string; failed: string }> = {
 }
 
 const defaultOptions: BrowserHostOptions = {
+  readWorkspace: () => undefined,
+  saveWorkspace: () => {},
+  removeWorkspace: () => {},
   downloadsDir: () => app.getPath('downloads'),
   fileExists: existsSync,
   notify: (title, body, onClick) => {
@@ -84,6 +96,9 @@ export function uniqueDownloadPath(directory: string, filename: string, exists: 
 export class BrowserHost {
   private pages = new Map<string, Page>()
   private shownSequence = 0
+  private hydrated = new Set<string>()
+  private restoring = new Set<string>()
+  private saved = new Map<string, string>()
   private popups = new BrowserPopups()
   private permissionSessions = new WeakSet<Session>()
   private readonly options: BrowserHostOptions
@@ -139,7 +154,52 @@ export class BrowserHost {
     return Boolean(page && !page.view.webContents.isDestroyed())
   }
 
+  private workspaceKey(owner: WorkspaceOwner, scope: WorkspaceScope): string { return `${owner.id}:${scope.accountId}:${scope.sessionId}` }
+
+  private hydrate(owner: WorkspaceOwner, scope: WorkspaceScope): void {
+    const key = this.workspaceKey(owner, scope)
+    if (this.hydrated.has(key)) return
+    this.hydrated.add(key)
+    const saved = this.options.readWorkspace(scope)
+    if (!saved) return
+    this.restoring.add(key)
+    try {
+      for (const tab of saved.tabs) {
+        const target = { ...scope, tabId: tab.id }
+        if (this.has(owner, target)) continue
+        const page = this.ensure(owner, target)
+        page.userOpened = tab.userOpened
+        page.lastShown = tab.id === saved.activeTabId ? ++this.shownSequence : 0
+        page.state.title = tab.title
+        page.state.navigation = tab.navigation && { ...tab.navigation }
+        this.navigate(owner, target, tab.url)
+      }
+    } finally { this.restoring.delete(key) }
+  }
+
+  async ready(owner: WorkspaceOwner, scope: WorkspaceScope): Promise<void> {
+    this.hydrate(owner, scope)
+    const loaded = Promise.all([...this.pages.values()].filter(page => page.owner === owner && page.scope.accountId === scope.accountId && page.scope.sessionId === scope.sessionId).map(page => page.loaded))
+    // 一个网站长时间不结束加载，不能拖住整个会话的发现和新开页；它仍在后台继续加载。
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try { await Promise.race([loaded, new Promise<void>(resolve => { timer = setTimeout(resolve, 5000) })]) }
+    finally { if (timer) clearTimeout(timer) }
+  }
+
+  private persist(owner: WorkspaceOwner, scope: WorkspaceScope): void {
+    const key = this.workspaceKey(owner, scope)
+    if (this.restoring.has(key)) return
+    const pages = [...this.pages.values()].filter(page => page.owner === owner && page.scope.accountId === scope.accountId && page.scope.sessionId === scope.sessionId && !page.view.webContents.isDestroyed())
+    const selected = pages.filter(page => page.userOpened).reduce<Page | undefined>((last, page) => !last || page.lastShown > last.lastShown ? page : last, undefined)
+    const state: SavedBrowserWorkspace = { tabs: pages.map(page => ({ id: page.tabId, url: page.state.url, title: page.state.title, userOpened: page.userOpened, ...(page.state.navigation ? { navigation: page.state.navigation } : {}) })), activeTabId: selected?.tabId ?? 'main' }
+    const value = JSON.stringify(state)
+    if (this.saved.get(key) === value) return
+    try { this.options.saveWorkspace(scope, state); this.saved.set(key, value) }
+    catch (error) { console.warn('[browser] Could not save pages:', error) }
+  }
+
   restore(owner: WorkspaceOwner, scope: WorkspaceScope): BrowserWorkspaceState {
+    this.hydrate(owner, scope)
     const pages = [...this.pages.values()].filter(page => page.owner === owner && page.scope.accountId === scope.accountId && page.scope.sessionId === scope.sessionId && page.userOpened && !page.view.webContents.isDestroyed())
     const selected = pages.reduce<Page | undefined>((last, page) => !last || page.lastShown > last.lastShown ? page : last, undefined)
     return { tabs: pages.map(page => ({ ...page.state, ...(page.state.navigation ? { navigation: { ...page.state.navigation } } : {}) })), activeTabId: selected?.tabId ?? 'main' }
@@ -172,6 +232,9 @@ export class BrowserHost {
     }
     this.installDownloads(isolated, partition)
     const view = desktopPlatform().createView(owner.id, partition, { detachWhenHidden: true })
+    // 后台页不挂载，但必须有可布局的视口；零尺寸会让正常的填写和点击都被判为不可交互。
+    const [width, height] = owner.getContentSize()
+    view.setBounds({ x: 0, y: 0, width: Math.max(1, width), height: Math.max(1, height) })
     const page: Page = { scope, tabId, owner, ownerId: owner.id, view, visible: false, nativeVisible: false, userOpened: false, lastShown: 0, preserveHostFocus: false, state: { accountId: scope.accountId, sessionId: scope.sessionId, tabId, url: 'about:blank', title: '', loading: false, canGoBack: false, canGoForward: false } }
     this.pages.set(key, page)
     const contents = view.webContents
@@ -194,7 +257,8 @@ export class BrowserHost {
         canGoForward: view.canGoForward(),
       })
       this.setPageVisible(page, page.visible && page.state.url !== 'about:blank' && !page.state.error)
-      owner.webContents.send('workspace:browser:state', { ...page.state })
+      this.persist(owner, scope)
+      owner.webContents.send('workspace:browser:state', { ...page.state, userOpened: page.userOpened })
     }
     contents.on('did-start-loading', () => {
       page.state.error = undefined
@@ -253,6 +317,7 @@ export class BrowserHost {
 
   show(owner: WorkspaceOwner, scope: BrowserTarget, bounds: BrowserBounds, pageTurnUrl?: string): BrowserState {
     if (!bounds || ![bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite) || bounds.width < 0 || bounds.height < 0) throw new Error(ErrorCode.invalidBrowserBounds)
+    this.hydrate(owner, scope)
     const page = this.ensure(owner, scope)
     page.pageTurnUrl = pageTurnUrl
     for (const other of this.pages.values())
@@ -276,6 +341,7 @@ export class BrowserHost {
     const visible = page.visible && page.state.url !== 'about:blank' && !page.state.error
     this.setPageVisible(page, visible)
     // 不要把焦点交给原生视图。否则浏览器执行时会打断主界面的输入与画布操作。
+    this.persist(owner, scope)
     return { ...page.state }
   }
 
@@ -301,6 +367,7 @@ export class BrowserHost {
     if (!page) return
     this.pages.delete(key)
     page.view.dispose()
+    this.persist(owner, scope)
   }
 
   async capture(owner: WorkspaceOwner, scope: BrowserTarget): Promise<string> {
@@ -312,11 +379,20 @@ export class BrowserHost {
   }
 
   contents(owner: WorkspaceOwner, scope: BrowserTarget): WebContents {
+    this.hydrate(owner, scope)
     return this.ensure(owner, scope).view.webContents
+  }
+
+  /** 普通新标签加入页签栏，但不挂载视图、切换选中页或抢焦点。 */
+  openTab(owner: WorkspaceOwner, scope: BrowserTarget, url: string): BrowserState {
+    this.hydrate(owner, scope)
+    this.ensure(owner, scope).userOpened = true
+    return this.navigate(owner, scope, url)
   }
 
   navigate(owner: WorkspaceOwner, scope: BrowserTarget, input: string, navigationId?: number): BrowserState {
     const url = browserUrl(input)
+    this.hydrate(owner, scope)
     const page = this.ensure(owner, scope)
     page.state.url = url
     if (navigationId !== undefined) page.state.navigation = { id: navigationId, url }
@@ -325,7 +401,8 @@ export class BrowserHost {
     this.setPageVisible(page, page.visible && url !== 'about:blank')
     // 加载前记录主界面是否持有输入；检索会连续导航，每次都要按需交还。
     page.preserveHostFocus = owner.isFocused() && owner.webContents.isFocused()
-    void page.view.webContents.loadURL(url).then(() => this.restoreHostFocus(page)).catch(() => {}) // did-fail-load 提供页面级错误
+    page.loaded = page.view.webContents.loadURL(url).then(() => this.restoreHostFocus(page)).catch(() => {}) // did-fail-load 提供页面级错误
+    this.persist(owner, scope)
     return { ...page.state }
   }
 
@@ -369,10 +446,17 @@ export class BrowserHost {
     return { imported, skipped: cookies.length - imported }
   }
 
+  forgetSession(accountId: string, sessionId: string): void {
+    this.release(accountId, sessionId)
+    this.options.removeWorkspace({ accountId, sessionId })
+  }
+
   release(accountId?: string, sessionId?: string, ownerId?: number): void {
     this.popups.release(accountId, sessionId, ownerId)
     for (const [key, page] of this.pages) {
       if ((accountId && page.scope.accountId !== accountId) || (sessionId && page.scope.sessionId !== sessionId) || (ownerId && page.ownerId !== ownerId)) continue
+      this.hydrated.delete(this.workspaceKey(page.owner, page.scope))
+      this.saved.delete(this.workspaceKey(page.owner, page.scope))
       this.pages.delete(key)
       page.view.dispose()
     }

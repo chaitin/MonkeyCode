@@ -106,6 +106,24 @@ test('reopening a remounted browser restores the live page without replaying its
   assert.equal(f.navigations.length, 2, 'a genuinely new explicit request must still navigate')
 })
 
+test('agent-opened normal tabs appear without stealing selection; research pages stay out of the tab strip', async t => {
+  const f = await fixture(t)
+  await f.render({ navigation: { id: 1, url: 'https://example.test/form' } })
+  const tabs = () => f.container.querySelectorAll('[data-tab]').length
+  assert.equal(tabs(), 0, 'a single normal tab has no tab strip')
+  await f.emit({ ...f.scope, tabId: 'agent-background' }, 'https://example.test/search')
+  assert.equal(tabs(), 0)
+  const normal: BrowserState = { ...f.scope, tabId: 'tab-agent', url: 'https://example.test/article', title: 'Article', loading: false, canGoBack: false, canGoForward: false, userOpened: true }
+  f.pages.set(JSON.stringify([f.scope.accountId, f.scope.sessionId, normal.tabId]), normal)
+  await f.emit({ ...f.scope, tabId: normal.tabId }, normal.url)
+  assert.equal(tabs(), 2)
+  assert.equal(f.container.querySelector<HTMLButtonElement>('[aria-selected="true"]')!.dataset.tab, 'main')
+  assert.equal(f.address().value, 'https://example.test/form')
+  await React.act(async () => f.container.querySelector<HTMLButtonElement>('[data-tab="tab-agent"]')!.click())
+  assert.equal(f.address().value, normal.url)
+  assert.equal(f.navigations.length, 1, 'selecting the already loaded tab must not reload it')
+})
+
 test('restored navigation matching uses the normalized URL, including the implicit trailing slash', async t => {
   const f = await fixture(t)
   const navigation = { id: 1, url: 'https://example.test' }

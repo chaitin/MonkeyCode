@@ -127,7 +127,7 @@ export function BrowserPane({ scope, active, navigation, variant = 'workspace', 
     if (visibleContent || next.accountId !== scope.accountId || next.sessionId !== scope.sessionId) return
     const tabId = next.tabId || 'main'
     tabStates.current.set(tabId, next)
-    setTabs(current => current.some(tab => tab.id === tabId) ? current.map(tab => tab.id === tabId ? { ...tab, title: next.title || '' } : tab) : current)
+    setTabs(current => current.some(tab => tab.id === tabId) ? current.map(tab => tab.id === tabId ? { ...tab, title: next.title || '' } : tab) : next.userOpened ? [...current, { id: tabId, title: next.title || '' }] : current)
     if (tabId !== activeTabRef.current) return
     setState(next)
     setError(next.error ? 'load' : null)

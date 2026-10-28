@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 protocol/browser 的工具契约；依赖 frames 的文档身份、targets 的控件检查、keys 的键位和 content 的正文分页。
- * [OUTPUT]: 导出 BrowserPageController 与 Cdp，提供快照、分页、键鼠、表单与文件操作；脚本弹窗返回待处理状态。
+ * [OUTPUT]: 导出 BrowserPageController 与 Cdp，提供快照、分页、键鼠、表单与文件操作；脚本弹窗返回待处理状态，明确完成的脚本异常不锁住页面。
  * [POS]: 扩展与桌面内置浏览器共用的单标签页执行器；宿主注入 CDP，各 frame 独立保存快照；元素引用绑定文档，密码可写但快照不回显。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -299,7 +299,11 @@ export class BrowserPageController {
         if (!response && this.dialog) data = { executionPending: true, dialog: this.currentDialog }
         else {
           if (!response) throw new BrowserControlError('page_script_failed')
-          if (response.exceptionDetails) throw new BrowserControlError('page_script_failed', clipped(response.exceptionDetails.exception?.description ?? response.exceptionDetails.text, 2048))
+          if (response.exceptionDetails) {
+            // CDP 已返回脚本执行结果；普通异常不是连接中断，不把后续页面操作锁成未知结果。
+            ctx.mutated = false
+            throw new BrowserControlError('page_script_failed', clipped(response.exceptionDetails.exception?.description ?? response.exceptionDetails.text, 2048) + '\nThe script finished with an exception. Earlier changes were not rolled back; inspect the page before retrying.')
+          }
           data = { value: response.result.value ?? null, type: response.result.type }
         }
       } else if (tool === 'browser_read') {

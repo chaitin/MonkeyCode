@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖内置浏览器宿主和窗口替身；界面缩放控制器在独立测试与真实内核烟测覆盖。
- * [OUTPUT]: 验证页面键盘、焦点隔离、重载与设计页签生命周期。
+ * [OUTPUT]: 验证页面键盘、焦点隔离、重载、持久页签重建与加载卡住后的发现，以及设计页签生命周期。
  * [POS]: 宿主与界面边界的行为回归；依赖由测试替身注入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -8,7 +8,8 @@ import { modernPlatformFixture } from './modern-platform-fixture.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
-import { readFileSync } from 'node:fs'
+import { readFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -33,7 +34,7 @@ const bridge = loadModule(fileURLToPath(new URL('../../../packages/host-bridge/s
   './browser-url.ts': loadModule(fileURLToPath(new URL('../../../packages/host-bridge/src/browser-url.ts', import.meta.url))), './hotkeys.ts': loadModule(fileURLToPath(new URL('../../../packages/host-bridge/src/hotkeys.ts', import.meta.url))),
 })
 
-function fixture() {
+function fixture(options = {}) {
   const views = []
   class WebContentsView {
     constructor(options) {
@@ -116,9 +117,20 @@ function fixture() {
     }
     return platform.registerWindow(window)
   }
-  return { host: new module.BrowserHost(), views, owner }
+  return { host: new module.BrowserHost(options), views, owner }
 }
 const bounds = { x: 600, y: 0, width: 600, height: 800 }
+
+test('one page that never finishes loading cannot indefinitely block workspace discovery', { timeout: 8000 }, async () => {
+  const f = fixture(), owner = f.owner(1), scope = { accountId: 'account-a', sessionId: 'session-a' }
+  f.host.navigate(owner, scope, 'https://example.test/ready')
+  f.views[0].webContents.loadURL = () => new Promise(() => {})
+  f.host.navigate(owner, scope, 'https://example.test/stalled')
+  await f.host.ready(owner, scope)
+  assert.equal(f.host.has(owner, scope), true)
+  assert.equal(owner.focusCalls, 0)
+  f.host.release()
+})
 
 test('automation discovers background and user-opened HTTP pages in the exact account and session, without creating or showing views', () => {
   const f = fixture(), owner = f.owner(1)
@@ -127,6 +139,8 @@ test('automation discovers background and user-opened HTTP pages in the exact ac
   assert.equal(f.views.length, 0)
   f.host.navigate(owner, scope, 'https://example.com/current')
   assert.equal(f.host.automationPages(scope).length, 1, 'background navigation exposes a page without showing it')
+  assert.deepEqual(f.views[0].bounds, { x: 0, y: 0, width: 1200, height: 800 }, 'an unmounted background page still needs a usable viewport')
+  assert.equal(f.views[0].owner, undefined, 'sizing a background page must not attach it')
   f.host.show(owner, scope, bounds)
   assert.equal(f.host.automationPages(scope)[0].contents, f.views[0].webContents)
   assert.equal(f.host.automationPages(scope)[0].active, true)
@@ -172,6 +186,59 @@ test('restoration reads the original pages and selected tab without navigating, 
   assert.deepEqual({ views: f.views.length, focus: owner.focusCalls, shown: f.views.map(view => view.visible) }, before)
   f.host.close(owner, { ...scope, tabId: 'tab-second' })
   assert.equal(f.host.restore(owner, scope).activeTabId, 'main')
+})
+
+test('restart restores persisted tabs, selection and background pages without focusing or replaying form actions', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'monkeyai-pages-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const { BrowserWorkspaceStore } = loadModule(join(desktop, 'browser/workspace-state.ts'), { '@monkeyai/host-bridge': bridge })
+  const store = new BrowserWorkspaceStore(account => join(root, account))
+  const options = { readWorkspace: scope => store.read(scope), saveWorkspace: (scope, state) => store.write(scope, state), removeWorkspace: scope => store.remove(scope) }
+  const scope = { accountId: 'account-a', sessionId: 'session-a' }
+  const f = fixture(options), owner = f.owner(1)
+  f.host.navigate(owner, scope, 'https://example.com/editor', 17)
+  f.host.show(owner, scope, bounds)
+  f.host.navigate(owner, { ...scope, tabId: 'tab-second' }, 'https://example.com/list')
+  f.host.show(owner, { ...scope, tabId: 'tab-second' }, bounds)
+  f.host.navigate(owner, { ...scope, tabId: 'agent-background' }, 'https://example.com/research')
+  f.host.release()
+  const restarted = fixture(options), next = restarted.owner(2)
+  const state = restarted.host.restore(next, scope)
+  assert.deepEqual(state.tabs.map(tab => tab.url), ['https://example.com/editor', 'https://example.com/list'])
+  assert.equal(state.activeTabId, 'tab-second')
+  assert.deepEqual(state.tabs[0].navigation, { id: 17, url: 'https://example.com/editor' })
+  await restarted.host.ready(next, scope)
+  assert.equal(restarted.host.automationPages(scope).length, 3)
+  assert.ok(restarted.views.every(view => view.visible !== true && !view.owner))
+  assert.equal(next.focusCalls, 0)
+  assert.ok(restarted.views.every(view => view.options.webPreferences.partition === 'persist:monkeyai-browser-account-a'))
+  restarted.host.restore(next, scope)
+  assert.equal(restarted.views.length, 3, 'restoring the UI again never recreates or reloads a live form')
+  assert.equal(restarted.host.restore(next, { ...scope, sessionId: 'other' }).tabs.length, 0)
+  assert.equal(restarted.host.restore(next, { ...scope, accountId: 'other' }).tabs.length, 0)
+  restarted.host.close(next, { ...scope, tabId: 'tab-second' })
+  restarted.host.release()
+  const third = fixture(options), thirdOwner = third.owner(3)
+  assert.equal(third.host.restore(thirdOwner, scope).tabs.length, 1, 'closed tabs stay closed after restart')
+  third.host.forgetSession(scope.accountId, scope.sessionId)
+  assert.equal(store.read(scope), undefined, 'deleting the conversation also forgets its saved pages')
+  store.write(scope, { tabs: [{ id: 'late', url: 'https://example.com/late', title: '', userOpened: true }], activeTabId: 'late' })
+  assert.equal(new BrowserWorkspaceStore(account => join(root, account)).read(scope), undefined, 'a late navigation cannot recreate saved pages after deletion')
+  const fourth = fixture(options)
+  assert.deepEqual(fourth.host.restore(fourth.owner(4), scope).tabs, [])
+})
+
+test('damaged page records do not prevent opening the browser', t => {
+  const root = mkdtempSync(join(tmpdir(), 'monkeyai-pages-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const { BrowserWorkspaceStore } = loadModule(join(desktop, 'browser/workspace-state.ts'), { '@monkeyai/host-bridge': bridge })
+  const store = new BrowserWorkspaceStore(account => join(root, account)), scope = { accountId: 'a', sessionId: 's' }
+  store.write(scope, { tabs: [], activeTabId: 'main' })
+  writeFileSync(join(root, 'a/browser/sessions/s/pages.json'), '{unfinished')
+  const f = fixture({ readWorkspace: current => store.read(current) }), owner = f.owner(1)
+  assert.deepEqual(f.host.restore(owner, scope).tabs, [])
+  f.host.navigate(owner, scope, 'https://example.com/')
+  assert.equal(f.host.automationPages(scope).length, 1)
 })
 
 test('a script navigation after the tool returns restores chat focus on native focus events', async () => {

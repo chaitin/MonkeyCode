@@ -53,6 +53,7 @@ function fixture(remote = false, attach = true) {
     '@monkeyai/host-bridge': bridge,
     './accounts': { addAccountChangeListener() {}, currentAccount: () => remote ? { id: 'acct' } : null, isLoggedIn: () => remote, profileDir: () => '', setBeforeAccountRemoval(fn) { removal = fn } },
     './browser-host': { BrowserHost },
+    './browser/workspace-state': loadModule(join(desktop, 'browser/workspace-state.ts'), { '@monkeyai/host-bridge': bridge }),
     './html-preview-host': { HtmlPreviewHost },
     './office-preview-host': { OfficePreviewHost },
     './office-preview-cache': { startCacheSweep() {} },

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖浏览器操作协议、按账号提供的存储根目录和 BrowserUploads。
- * [OUTPUT]: 提供 BrowserOperationStore，保存操作日志、截图、快照和会话删除标记。
+ * [OUTPUT]: 提供 BrowserOperationStore，保存操作日志、截图、快照、会话浏览器选择和删除标记。
  * [POS]: BrowserService 的持久化边界；未完成操作恢复为未知结果，删除标记阻止会话复活。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto'
 import { BROWSER_ID, BrowserControlError, type BrowserArtifact, type BrowserArtifactContent, type BrowserOperation, type BrowserWireResult } from '@monkeyai/protocol/browser'
 import { BrowserUploads } from './uploads.ts'
 
+export type BrowserConnectionPreference = { kind: 'builtin' } | { kind: 'external'; installationId: string }
 export interface BrowserOperationRecord { operation: BrowserOperation; hash: string; epoch: string; generation: number }
 export class BrowserOperationStore {
   readonly uploads: BrowserUploads
@@ -57,6 +58,23 @@ export class BrowserOperationStore {
     if (!BROWSER_ID.test(toolCallId)) throw new BrowserControlError('invalid_tool_call_id')
     const record = this.records(sessionId).get(toolCallId)
     return record && structuredClone(record)
+  }
+  readConnection(sessionId: string): BrowserConnectionPreference | undefined {
+    if (this.retired || this.deleted.has(sessionId)) return undefined
+    try {
+      const value = JSON.parse(readFileSync(join(this.directory(sessionId), 'connection.json'), 'utf8'))
+      if (value?.kind === 'builtin') return { kind: 'builtin' }
+      if (value?.kind === 'external' && typeof value.installationId === 'string' && BROWSER_ID.test(value.installationId)) return { kind: 'external', installationId: value.installationId }
+    } catch { /* A missing preference uses the live conversation, then the built-in browser. */ }
+    return undefined
+  }
+  writeConnection(sessionId: string, preference: BrowserConnectionPreference): void {
+    if (this.retired || this.deleted.has(sessionId)) throw new BrowserControlError('session_deleted')
+    if (JSON.stringify(this.readConnection(sessionId)) === JSON.stringify(preference)) return
+    const directory = this.directory(sessionId), file = join(directory, 'connection.json'), temp = file + '.tmp'
+    mkdirSync(directory, { recursive: true, mode: 0o700 })
+    try { writeFileSync(temp, JSON.stringify(preference), { mode: 0o600 }); renameSync(temp, file) }
+    finally { rmSync(temp, { force: true }) }
   }
   save(record: BrowserOperationRecord): void {
     const { sessionId, toolCallId } = record.operation
