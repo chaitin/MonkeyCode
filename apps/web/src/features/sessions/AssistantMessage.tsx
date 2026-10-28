@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 助手消息分片、工具调用投影、来源会话和文件打开回调。
- * [OUTPUT]: 带已验证文件引用的正文与实时活动流；思考单行刷新、工具在限高视口展示，代码模式的内层调用缩进到发起它的程序下，结束后可展开完整思考。生成图片跟在对应生成步骤后并横排，一排放不下时滚轮翻看，不集中接到回复末尾。
+ * [OUTPUT]: 带已验证文件引用的正文与实时活动流；思考单行刷新、工具在限高视口展示，代码模式的内层调用默认随程序收起，点击程序后缩进展示，结束后可展开完整思考。生成图片跟在对应生成步骤后并横排，一排放不下时滚轮翻看，不集中接到回复末尾。
  * [POS]: 会话消息展示；活动中思考单行预览、工具保持展开，历史记录可手动展开，整轮阶段与耗时仍由回复末尾活动行提供。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -136,6 +136,7 @@ function ExecutionTrace({
   // 思考长出工具时保留同一个组件；后续工具追加复用视口，避免滚动位置重置。
   const pureThought = block.steps.every(({ part }) => part.type === 'thought')
   const [expanded, setExpanded] = useState(false)
+  const [programs, setPrograms] = useState<Record<string, boolean>>({})
   const open = executing ? !pureThought : expanded
   useEffect(() => setExpanded(false), [executing])
   const calls = block.steps.flatMap(({ part }) => (part.type === 'tool_call' && toolCalls[part.toolCallId] ? [toolCalls[part.toolCallId]] : []))
@@ -163,7 +164,10 @@ function ExecutionTrace({
             <ol className="execution-steps">
               {block.steps.map(({ part, index }) => {
                 const call = part.type === 'tool_call' ? toolCalls[part.toolCallId] : undefined
+                const parent = calls.find(parent => parent.id === call?.parentToolCallId && parent.name === 'ExecuteCode')
+                if (parent && !programs[parent.id]) return null
                 const nested = Boolean(call?.parentToolCallId && toolCalls[call.parentToolCallId])
+                const program = call?.name === 'ExecuteCode'
                 return (
                 <li key={index} className="execution-step" data-nested={nested || undefined}>
                   {part.type === 'thought' ? (
@@ -171,7 +175,12 @@ function ExecutionTrace({
                   ) : toolCalls[part.toolCallId]?.name === 'Agent' || continuedAgentId(toolCalls[part.toolCallId]) ? (
                     <SubagentStep call={toolCalls[part.toolCallId]} running={running} cwd={cwd} sessionId={sessionId} />
                   ) : (
-                    <ToolStep call={toolCalls[part.toolCallId]} running={running} cwd={cwd} sessionId={sessionId} />
+                    <ToolStep
+                      call={toolCalls[part.toolCallId]} running={running} cwd={cwd} sessionId={sessionId}
+                      programOpen={program ? Boolean(programs[call.id]) : undefined}
+                      onProgramOpenChange={program ? next => setPrograms({ ...programs, [call.id]: next }) : undefined}
+                      hasChildren={program && calls.some(child => child.parentToolCallId === call.id)}
+                    />
                   )}
                 </li>
                 )
@@ -206,9 +215,11 @@ function ThoughtStep({ text, streaming, live }: { text: string; streaming: boole
   )
 }
 
-function ToolStep({ call, running, cwd, sessionId }: { call: ViewToolCall; running: boolean; cwd: string; sessionId?: string }) {
+function ToolStep({ call, running, cwd, sessionId, programOpen, onProgramOpenChange, hasChildren = false }: { call: ViewToolCall; running: boolean; cwd: string; sessionId?: string; programOpen?: boolean; onProgramOpenChange?: (open: boolean) => void; hasChildren?: boolean }) {
   const { t } = useTranslation()
-  const [open, setOpen] = useState(false)
+  const [expanded, setExpanded] = useState(false)
+  const open = programOpen ?? expanded
+  const setOpen = onProgramOpenChange ?? setExpanded
   const active = running && (call.status === 'in_progress' || call.status === 'pending')
   const labels = useServerLabels()
   const { action, summary, fullSummary, code, isPath } = describeTool(call, cwd, labels)
@@ -230,14 +241,14 @@ function ToolStep({ call, running, cwd, sessionId }: { call: ViewToolCall; runni
           <span className="execution-thought-dot" />
         )}
       </span>
-      <CollapsibleTrigger className="execution-tool-trigger" disabled={!hasDetail} title={[identity?.source, call.name, identity ? '' : fullSummary].filter(Boolean).join(' · ')}>
+      <CollapsibleTrigger className="execution-tool-trigger" disabled={!hasDetail && !hasChildren} title={[identity?.source, call.name, identity ? '' : fullSummary].filter(Boolean).join(' · ')}>
         {identity ? <ToolName name={identity.name} title={[identity.source, call.name].filter(Boolean).join(' · ')} className="execution-tool-identity" /> : <span className="execution-tool-name">{t('tools.actions.' + action)}</span>}
         {identity && parameter ? <span className="execution-tool-summary execution-tool-parameter"><code>{parameter.key}:</code> {parameter.value}</span> : !identity && summary && (
           <span className="execution-tool-summary" data-code={code || undefined}>
             {isPath && summary === '.' ? t('tools.currentFolder') : summary}
           </span>
         )}
-        {hasDetail && <HugeiconsIcon icon={ArrowRight01Icon} size={11} strokeWidth={1.6} className="execution-chevron" data-open={open || undefined} aria-hidden="true" />}
+        {(hasDetail || hasChildren) && <HugeiconsIcon icon={ArrowRight01Icon} size={11} strokeWidth={1.6} className="execution-chevron" data-open={open || undefined} aria-hidden="true" />}
       </CollapsibleTrigger>
       <CollapsibleContent>{open && hasDetail && <ToolDetails call={call} cwd={cwd} running={running} sessionId={sessionId} />}</CollapsibleContent>
     </Collapsible>

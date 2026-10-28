@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖浏览器工具处理器、MCP SDK 和回环 HTTP。
- * [OUTPUT]: 提供引擎与界面的独立 MCP 路由，校验 bearer 并限制请求大小。
+ * [OUTPUT]: 提供引擎与界面的独立 MCP 路由，校验 bearer 并限制请求大小，界面那条路可短暂接受上一代凭据。
  * [POS]: 浏览器能力的传输入口；拒绝页面直连，界面经 runtime 代理。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -13,7 +13,13 @@ import { BROWSER_MESSAGE_LIMIT, BROWSER_TOOLS } from '@monkeyai/protocol/browser
 import type { UiMcpEndpoint } from '@monkeyai/capability-kit'
 
 export interface BrowserMcpHandler {
+  /** 引擎那条路：只认当前凭据 */
   authenticate(token: string): boolean
+  /**
+   * 界面那条路（经 runtime 的 /cap 转发）：引擎重启换凭据后，runtime 要等能力重新注册一次才把清单换过来，
+   * 这段时间转发过来的仍是上一代 bearer。省略时与引擎那条路一致。
+   */
+  authenticateUi?(token: string): boolean
   call(name: string, args: unknown, meta: Record<string, unknown>, signal: AbortSignal): Promise<CallToolResult>
 }
 export function sameBrowserToken(actual: string, expected: string): boolean {
@@ -40,7 +46,9 @@ export class BrowserMcpServer {
         const ui = req.url === '/mcp/browser-ui'
         if (req.headers.host !== host || req.headers.origin !== undefined || (req.url !== '/mcp/browser' && !ui)) { res.writeHead(403).end(); return }
         const auth = req.headers.authorization
-        if (!auth?.startsWith('Bearer ') || auth.length > 1024 || !this.handler.authenticate(auth.slice(7))) { res.writeHead(401).end(); return }
+        // 宽限只给界面：旧引擎还拿着上一代凭据，它那条路必须立刻失效
+        const authenticate = ui ? (this.handler.authenticateUi ?? this.handler.authenticate) : this.handler.authenticate
+        if (!auth?.startsWith('Bearer ') || auth.length > 1024 || !authenticate(auth.slice(7))) { res.writeHead(401).end(); return }
         if (ui && req.method !== 'POST') {
           if (!this.ui) { res.writeHead(404).end(); return }
           if (req.method !== 'GET' && req.method !== 'DELETE') { res.writeHead(405, { Allow: 'GET, POST, DELETE' }).end(); return }

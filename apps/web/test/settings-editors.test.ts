@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖真实设置与 composer 组件、JSDOM，以及设置仓库和宿主替身。
- * [OUTPUT]: 验证资源创建向导、编辑、共享、凭证及导入，含专家 ZIP 预览、依赖映射、一次性提交与部分失败；模型切换保留草稿与弹窗，覆盖媒体接入、原生提交及 Markdown 排版开关。
- * [POS]: 设置界面的集成交互回归；覆盖表单状态和资源操作的作用域。
+ * [OUTPUT]: 验证资源创建向导、编辑、共享、凭证及导入，含专家 ZIP 预览、依赖映射、一次性提交与部分失败；模型切换保留自定义型号、批量选择与编辑草稿、测试结果及弹窗，覆盖媒体接入、原生提交及 Markdown 排版开关。
+ * [POS]: 设置界面的集成交互回归；覆盖表单状态、菜单打开期间的排序稳定性和资源操作的作用域。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { after, test, type TestContext } from 'node:test'
@@ -246,7 +246,7 @@ test('an uncached composer skill keeps its menu item, focus and scroll stable wh
   await React.act(async () => item.focus())
   scroller.scrollTop = 100
   await click(item)
-  assert.equal(scroller.querySelector('[role="menuitemcheckbox"]'), item, 'the selected item moves to the top without remounting')
+  assert.ok([...scroller.querySelectorAll('[role="menuitemcheckbox"]')].at(-1) === item, 'selection keeps the item in its original position without remounting')
   assert.equal(item.getAttribute('aria-checked'), 'true')
   assert.equal(item.getAttribute('aria-busy'), 'true')
   assert.notEqual(item.getAttribute('aria-disabled'), 'true', 'preparation must not remove the pointer/focus target')
@@ -261,7 +261,7 @@ test('an uncached composer skill keeps its menu item, focus and scroll stable wh
     settings.setState({ config: { ...catalog, resourceSkills: [{ ...downloaded, id: downloaded.resourceId, commandName: 'skill7', invokable: true, enabled: true }] } })
     await tick()
   })
-  assert.equal(scroller.querySelector('[role="menuitemcheckbox"]'), item)
+  assert.ok([...scroller.querySelectorAll('[role="menuitemcheckbox"]')].at(-1) === item, 'preparation keeps the item in its original position without remounting')
   assert.equal(document.activeElement, item)
   assert.equal(scroller.scrollTop, 100)
   assert.equal(menu.children.length, children)
@@ -341,17 +341,19 @@ test('composer skills append on scroll and preserve choices while searching the 
   assert.equal(choices().length, 30)
   assert.equal(choices()[0].getAttribute('aria-checked'), 'true')
   assert.match(choices()[0].textContent!, /Skill 0/)
-  assert.match(choices()[1].textContent!, /Skill 94/)
-  assert.equal(choices()[1].getAttribute('aria-checked'), 'true', 'a selected skill moves above unselected skills even when it was on a later batch')
-  assert.match(menu.textContent!, /capabilities.skills.selected/)
+  assert.match(choices()[1].textContent!, /Skill 1/)
+  assert.equal(choices()[1].getAttribute('aria-checked'), 'false', 'searching does not move a later selected skill above the original menu order')
+  assert.doesNotMatch(menu.textContent!, /capabilities.skills.selected/)
   for (const expected of [60, 90, 95, 95]) {
     scroller.scrollTop = 720
     await React.act(async () => { scroller.dispatchEvent(new dom.window.Event('scroll')); await tick() })
     assert.equal(choices().length, expected)
   }
-  await click(choices()[1])
   assert.match(choices().at(-1)!.textContent!, /Skill 94/)
-  assert.equal(choices().at(-1)!.getAttribute('aria-checked'), 'false', 'deselecting returns the skill to its natural position')
+  assert.equal(choices().at(-1)!.getAttribute('aria-checked'), 'true', 'the later selection survives clearing the search and appending every batch')
+  await click(choices().at(-1)!)
+  assert.match(choices().at(-1)!.textContent!, /Skill 94/)
+  assert.equal(choices().at(-1)!.getAttribute('aria-checked'), 'false', 'deselecting keeps the skill in its original position')
   assert.deepEqual(prepared, ['skill0', 'skill94'])
   assert.doesNotMatch(menu.textContent!, /capabilities.selected|settings.skills.showMore/)
   assert.deepEqual(catalog.resourcePreferences.enabled, {})
@@ -1748,6 +1750,10 @@ test('new models require credentials and submit the configured upstream model se
   await submit()
   assert.deepEqual(writes, [])
   await type('model-key', 'test-only-credential')
+  await chooseModelOption('model-kind', 'settings.models.media.video')
+  await chooseModelOption('model-kind', 'settings.models.media.text')
+  assert.equal((document.getElementById('model-upstream') as HTMLInputElement).value, 'upstream-model', 'unsaved chat model must not be replaced by the video preset')
+  assert.deepEqual(writes, [], 'switching types must not save the draft')
   await submit()
   assert.deepEqual(writes, [
     [
@@ -1812,12 +1818,18 @@ test('switching model types preserves the dialog shell, backdrop, picker and per
   await chooseModelOption('media-preset', 'Grok Image')
   assert.equal(document.getElementById('media-preset')!.textContent, 'Grok Image')
   await type('model-name', 'Image draft')
+  await type('model-upstream', 'custom-image-model')
   await type('model-url', 'https://image.invalid/v1')
   await type('model-key', 'image-key')
 
   await switchTo('video')
   assertMediaConnectionFields()
   assert.equal(value('model-key'), '')
+  await switchTo('text')
+  assert.equal(value('model-upstream'), 'chat-model')
+  await switchTo('image')
+  assert.equal(value('model-upstream'), 'custom-image-model')
+  await switchTo('video')
   await chooseModelOption('media-preset', 'MiniMax H3')
   await type('model-name', 'Video draft')
   await type('model-url', 'https://video.invalid/v1')
@@ -1827,7 +1839,7 @@ test('switching model types preserves the dialog shell, backdrop, picker and per
   assert.equal(value('model-name'), 'Image draft')
   assert.equal(value('model-url'), 'https://image.invalid/v1')
   assert.equal(value('model-key'), 'image-key')
-  assert.equal(value('model-upstream'), 'grok-imagine-image-2.0')
+  assert.equal(value('model-upstream'), 'custom-image-model')
   assert.equal(document.getElementById('media-preset')!.textContent, 'Grok Image')
   await switchTo('text')
   assert.equal(value('model-name'), 'Chat draft')
@@ -2114,6 +2126,42 @@ test('adding models can list the provider, prefill capabilities and create sever
   assert.deepEqual(created[1].map((input: any) => input.model_id), ['mystery-1'])
   assert.equal(document.querySelector('[role="dialog"]'), null)
   assert.deepEqual(messages, ['settings.models.addedMany', 'settings.models.addedMany'])
+})
+
+test('switching model types preserves discovered selections and unsaved model row drafts', async t => {
+  const created: any[][] = []
+  let discoveries = 0
+  const view = await mount(t, ModelsSection, {
+    discoverModels: async () => { discoveries++; return [{ id: 'custom-chat-model', supports_vision: true }] },
+    createModels: async (inputs: any[]) => { created.push(inputs); return [{ index: 0, id: 'created-chat' }] },
+    saveModel: async () => assert.fail('type switching must not save or replace the batch draft'),
+    testModel: async () => ({ ok: true, model: 'custom-chat-model' }),
+  })
+  await click(button('settings.resources.categories.mine'))
+  await click(button('settings.models.addTitle', view))
+  await type('model-url', 'https://chat.invalid/v1')
+  await type('model-key', 'chat-test-key')
+  await click(button('settings.models.fetchModels'))
+  await click(document.querySelector<HTMLElement>('[role="checkbox"][aria-label="settings.models.selectModel: custom-chat-model"]')!)
+  await type('model-row-name-custom-chat-model', 'Unsaved chat draft')
+  await type('model-row-context-custom-chat-model', '64000')
+  await type('model-row-output-custom-chat-model', '8192')
+  await click(button('settings.models.testSelected: custom-chat-model'))
+  for (const kind of ['video', 'image', 'text']) await chooseModelOption('model-kind', 'settings.models.media.' + kind)
+  const row = document.querySelector('[data-model-row="custom-chat-model"]')
+  assert.ok(row, 'switching types must preserve the selected upstream model')
+  assert.equal((document.getElementById('model-row-name-custom-chat-model') as HTMLInputElement).value, 'Unsaved chat draft')
+  assert.equal((document.getElementById('model-row-context-custom-chat-model') as HTMLInputElement).value, '64000')
+  assert.equal((document.getElementById('model-row-output-custom-chat-model') as HTMLInputElement).value, '8192')
+  assert.match(row.textContent!, /settings.models.testPassed/)
+  assert.equal(discoveries, 1, 'returning to a draft must not refetch the provider')
+  assert.deepEqual(created, [], 'switching types must not save the draft')
+  await submit()
+  assert.deepEqual(created, [[{
+    display_name: 'Unsaved chat draft', model_id: 'custom-chat-model', protocol: 'openai_chat_completions',
+    base_url: 'https://chat.invalid/v1', api_key: 'chat-test-key',
+    advanced_config: { context_window_tokens: 64000, max_output_tokens: 8192, supports_vision: true },
+  }]])
 })
 
 test('a provider that cannot be listed explains why and still allows manual entry', async (t) => {

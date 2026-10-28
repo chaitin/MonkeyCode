@@ -50,6 +50,20 @@ test('animatic uses only real images with declared durations; video defaults pre
   assert.equal(clip.sourceEndMs, 9_000)
 })
 
+test('composition preserves styled container subtitles without changing original source times', () => {
+  const current = document()
+  const video = current.nodes.find(node => node.id === 'video')!
+  assert.equal(video.type, 'video')
+  if (video.type !== 'video') return
+  video.subtitles = [{ id: 's1', text: '对白', x: .5, y: .15, fontFamily: 'Arial', fontSize: 48, fontWeight: 700, color: '#ffffff', backgroundColor: '#000000', startMs: 500, endMs: 3_000 }]
+  const result = composeMediaProject(current, { title: '带字幕', clips: [{ node_id: 'video', start_ms: 2_000, source_start_ms: 1_000, source_end_ms: 4_000 }] }).node
+  const clip = result.tracks[0]!.clips[0]!
+  assert.ok(clip.kind === 'video')
+  assert.deepEqual(clip.subtitles, video.subtitles)
+  assert.notEqual(clip.subtitles, video.subtitles)
+  assert.doesNotThrow(() => parseCanvasDocument(document([result])))
+})
+
 test('invalid inputs never silently shorten, extend, overlap, skip missing shots or discard container effects', () => {
   const inputs: CompositionInput[] = [
     { title: 'x', clips: [] },
@@ -67,7 +81,7 @@ test('invalid inputs never silently shorten, extend, overlap, skip missing shots
     { title: 'x', clips: [{ node_id: 'audio' }] },
   ]
   for (const input of inputs) assert.throws(() => composeMediaProject(document(), input))
-  for (const patch of [{ empty: true }, { subtitles: [{ id: 's', text: '对白', startMs: 0, endMs: 1000 }] }, { watermark: { text: '标记' } }, { colorGrading: { brightness: 1 } }, { clips: [{ id: 'sequence' }] }]) {
+  for (const patch of [{ empty: true }, { watermark: { text: '标记' } }, { colorGrading: { brightness: 1 } }, { clips: [{ id: 'sequence' }] }]) {
     const changed = document(nodes.map(node => node.id === 'video' ? { ...node, ...patch } as CanvasNode : node))
     assert.throws(() => composeMediaProject(changed, { title: 'x', clips: [{ node_id: 'video' }] }))
   }

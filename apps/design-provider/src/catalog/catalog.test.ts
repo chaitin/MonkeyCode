@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import sharp from 'sharp'
 import type { DesignCatalogItem } from '@monkeyai/protocol'
-import type { DesignResourceClient } from './resource-client.ts'
+import type { DesignResourceClient, ListParams } from './resource-client.ts'
 import { designCatalogSource, loadDesignCatalog, loadDesignCatalogDetail, loadLogoCatalogPool, searchDesignCatalogTemplates } from './catalog.ts'
 import { CANVAS_TOOLS, CanvasTools } from '../canvas/tools.ts'
 import { DesignCanvasService } from '../canvas/service.ts'
@@ -206,4 +206,61 @@ test('getter 返回可用来源时正常查询', async () => {
   const catalog = await loadDesignCatalog(designCatalogSource(resources, async () => 'monkeyai'), [], { designType: 'prototype' })
   assert.equal(catalog.templates[0]?.ref.id, 'landing')
   assert.equal(catalog.error, undefined)
+})
+
+for (const [kind, total] of [['style', 22], ['design-system', 152]] as const) {
+  test(`${kind} 选择目录读完服务端夹为 20 条的分页，保留筛选和顺序`, async () => {
+    const calls: ListParams[] = []
+    const resources: DesignResourceClient = {
+      ...createFixtureResources(),
+      async list(_source, requestedKind, params = {}) {
+        assert.equal(requestedKind, kind)
+        calls.push(params)
+        const start = ((params.page ?? 1) - 1) * 20
+        return Array.from({ length: Math.max(0, Math.min(20, total - start)) }, (_, i) => template(`resource-${start + i}`, { ref: { kind, id: `resource-${start + i}`, version: 'v1', digest: `sha256:${'a'.repeat(64)}` } }))
+      },
+    }
+    const catalog = await loadDesignCatalog(designCatalogSource(resources), [], { resource: kind, query: 'minimal', category: 'product', ...(kind === 'style' ? { context: 'image' } : {}) })
+    const items = kind === 'style' ? catalog.styles! : catalog.designSystems
+    assert.equal(catalog.error, undefined)
+    assert.equal(items.length, total)
+    assert.deepEqual(items.map(item => item.ref.id), Array.from({ length: total }, (_, i) => `resource-${i}`))
+    assert.equal(calls.length, Math.ceil(total / 20) + 1)
+    assert.ok(calls.every(params => params.q === 'minimal' && params.category === 'product' && params.pageSize === 100))
+    if (kind === 'style') assert.ok(calls.every(params => params.context === 'image'))
+  })
+}
+
+test('完整目录遇到重复页去重终止，模板及显式页码仍只请求一页', async () => {
+  const calls: Array<{ kind: string; params: ListParams }> = []
+  const resources: DesignResourceClient = {
+    ...createFixtureResources(),
+    async list(_source, kind, params = {}) {
+      calls.push({ kind, params })
+      return [template('first'), template('second')]
+    },
+  }
+  const catalog = designCatalogSource(resources)
+  assert.equal((await catalog.list('style')).length, 2)
+  assert.equal(calls.length, 2)
+  assert.equal((await catalog.listAllDesignSystems('', '')).length, 2)
+  assert.equal(calls.length, 4)
+  await catalog.list('template', { page: 2, pageSize: 20, mode: 'image' })
+  await catalog.list('style', { page: 3, pageSize: 10, context: 'image' })
+  assert.equal(calls.length, 6)
+  assert.deepEqual(calls[4], { kind: 'template', params: { page: 2, pageSize: 20, mode: 'image' } })
+  assert.deepEqual(calls[5], { kind: 'style', params: { page: 3, pageSize: 10, context: 'image' } })
+})
+
+test('后续页失败时报告错误，不将不完整目录冒充成功', async () => {
+  const resources: DesignResourceClient = {
+    ...createFixtureResources(),
+    async list(_source, _kind, params = {}) {
+      if (params.page === 2) throw new Error('next_page_unavailable')
+      return [template('first')]
+    },
+  }
+  const catalog = await loadDesignCatalog(designCatalogSource(resources), [], { resource: 'style' })
+  assert.equal(catalog.error, 'next_page_unavailable')
+  assert.deepEqual(catalog.styles ?? [], [])
 })

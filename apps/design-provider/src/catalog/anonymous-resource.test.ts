@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖资源客户端与假传输（config/token/remote）。
- * [OUTPUT]: 验证拿不到 hub 凭据时改走匿名公开目录：无鉴权请求、摘要归一、快照身份反推、静图封面、空 taxonomy 与地址信任。
+ * [OUTPUT]: 验证拿不到 hub 凭据时改走匿名公开目录：无鉴权请求、摘要归一、快照身份反推、无后缀风格静图、系统展示数据补全和缓存、空 taxonomy 与地址信任。
  * [POS]: 匿名来源降级链路的回归；只覆盖本客户端行为，不访问真实网络。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -294,4 +294,95 @@ test('账号切换后匿名探测结论一起作废', async () => {
   client.reset?.()
   await client.available()
   assert.equal(anonymousCalls, 2, 'reset 后必须重新探测匿名目录')
+})
+
+test('风格静图接受对象存储的无后缀地址，但不把视频和网页当图片', async () => {
+  const image = 'https://storage.baizhi.cloud/users/1/objects/style/current'
+  const previews = [
+    { preview: { url: image, alt: 'Style' } },
+    { preview_url: image + '?version=2' },
+    { preview: { url: image, type: 'video' } },
+    { preview: { url: image, type: 'html' } },
+    { preview: { url: '/style/preview.mp4' } },
+    { preview: { url: '/style/preview.html' } },
+    { preview: { url: '/style/cover.webp?version=2' } },
+  ]
+  const rec = recorder({ remote: url => {
+    if (url.includes('/catalog/templates')) return jsonResponse({ items: [], asset_snapshot_id: assetSnapshotId })
+    return jsonResponse({ items: previews.map((preview, i) => ({ id: `style-${i}`, content_digest: bareDigest, ...preview })) })
+  } })
+  const items = await createClient(rec.transport).list('ohmyinspire', 'style')
+  assert.equal(items[0]?.previewUrl, image)
+  assert.equal(items[1]?.previewUrl, image + '?version=2')
+  for (const item of items.slice(2, 6)) assert.equal(item.previewUrl, undefined)
+  assert.equal(items[6]?.previewUrl, 'https://design-prompt.example.com/style/cover.webp?version=2')
+})
+
+test('匿名系统列表从详情 metadata 补全色板和分类，同快照复用并在 reset 后重读', async () => {
+  let detailCalls = 0
+  const summary = { id: 'airbnb', name: 'Airbnb', content_digest: bareDigest }
+  const rec = recorder({ remote: url => {
+    if (url.includes('/catalog/templates')) return jsonResponse({ items: [], asset_snapshot_id: assetSnapshotId })
+    if (new URL(url).pathname.endsWith('/airbnb')) {
+      detailCalls += 1
+      return jsonResponse({ ...summary, metadata: { category: 'E-Commerce & Retail', colors: ['#ffffff', '#222222', 123], capabilities: ['components', false] } })
+    }
+    return jsonResponse({ items: [summary] })
+  } })
+  const client = createClient(rec.transport)
+  const [first, concurrent] = await Promise.all([client.list('ohmyinspire', 'design-system'), client.list('ohmyinspire', 'design-system')])
+  assert.equal(first[0]?.category, 'E-Commerce & Retail')
+  assert.deepEqual(first[0]?.colors, ['#ffffff', '#222222'])
+  assert.deepEqual(first[0]?.capabilities, ['components'])
+  assert.deepEqual(first, concurrent)
+  await client.list('ohmyinspire', 'design-system')
+  assert.equal(detailCalls, 1)
+  client.reset?.()
+  await client.list('ohmyinspire', 'design-system')
+  assert.equal(detailCalls, 2)
+})
+
+test('系统已有顶层色板和分类时不额外读详情，详情同样优先采用顶层字段', async () => {
+  const value = { id: 'airbnb', content_digest: bareDigest, category: 'product', colors: ['#ffffff'], capabilities: ['design-tokens'], metadata: { category: 'other', colors: ['#000000'], capabilities: ['components'] } }
+  let detailCalls = 0
+  const rec = recorder({ remote: url => {
+    if (url.includes('/catalog/templates')) return jsonResponse({ items: [], asset_snapshot_id: assetSnapshotId })
+    if (new URL(url).pathname.endsWith('/airbnb')) { detailCalls += 1; return jsonResponse(value) }
+    return jsonResponse({ items: [value] })
+  } })
+  const client = createClient(rec.transport)
+  const items = await client.list('ohmyinspire', 'design-system')
+  assert.equal(detailCalls, 0)
+  const detail = await client.detail('ohmyinspire', 'design-system', 'airbnb')
+  assert.equal(detail.category, 'product')
+  assert.deepEqual(detail.colors, ['#ffffff'])
+  assert.deepEqual(detail.capabilities, ['design-tokens'])
+  assert.deepEqual(items[0]?.colors, detail.colors)
+})
+
+test('系统展示详情限制并发，失败不缓存且不忽略摘要不匹配', async () => {
+  let active = 0
+  let maxActive = 0
+  let mismatch = true
+  const summaries = Array.from({ length: 14 }, (_, i) => ({ id: `system-${i}`, content_digest: bareDigest }))
+  const rec = recorder({ remote: async url => {
+    if (url.includes('/catalog/templates')) return jsonResponse({ items: [], asset_snapshot_id: assetSnapshotId })
+    const id = new URL(url).pathname.split('/').at(-1)!
+    if (id.startsWith('system-')) {
+      active += 1
+      maxActive = Math.max(maxActive, active)
+      await new Promise<void>(resolve => setImmediate(resolve))
+      active -= 1
+      return jsonResponse({ id, content_digest: mismatch ? 'd'.repeat(64) : bareDigest, metadata: { category: 'product', colors: ['#ffffff'] } })
+    }
+    return jsonResponse({ items: summaries })
+  } })
+  const client = createClient(rec.transport)
+  await assert.rejects(client.list('ohmyinspire', 'design-system'), /resource_version_mismatch|设计资源内容已变化/)
+  await new Promise<void>(resolve => setImmediate(resolve))
+  mismatch = false
+  const items = await client.list('ohmyinspire', 'design-system')
+  assert.equal(items.length, 14)
+  assert.ok(items.every(item => item.colors?.length === 1))
+  assert.ok(maxActive <= 6)
 })

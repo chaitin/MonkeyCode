@@ -503,6 +503,7 @@ export default {
     addAttachment: 'Add attachment',
     attachments: 'Attachments to send',
     selectedCanvasNodes: 'Selected canvas containers',
+    removeSelectedCanvasNode: 'Deselect {{name}}',
     removeAttachment: 'Remove {{name}}',
     attachmentHint: 'Add images, documents or other files. Dragging and pasting are also supported.',
     mention: {

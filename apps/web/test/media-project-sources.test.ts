@@ -9,14 +9,49 @@ const { MEDIA_PROJECT_IMAGE_CLIP_MS, MEDIA_PROJECT_MAX_TRACKS, appendProjectSour
 const ids = () => { let index = 0; return () => `generated-${++index}` }
 const base = { title: '' as string | undefined, x: 0, y: 0, width: 100, height: 100, zIndex: 0 }
 
+test('video audio imports intersect original time, retain mute and gain, and never partially append', () => {
+  const audioTracks = [
+    { id: 'music', source: 'assets/audio/music.wav', startMs: 500, sourceStartMs: 1_000, sourceEndMs: 5_000, sourceDurationMs: 6_000, volume: 1.5 },
+    { id: 'voice', source: 'assets/audio/voice.wav', startMs: 3_000, sourceStartMs: 0, sourceEndMs: 3_000, sourceDurationMs: 3_000, volume: .4, muted: true },
+    { id: 'outside', source: 'assets/audio/outside.wav', startMs: 7_000, sourceStartMs: 0, sourceEndMs: 1_000, sourceDurationMs: 1_000, volume: 1 },
+  ]
+  const source = projectSourceFromNode({ ...base, id: 'v', type: 'video', source: 'assets/videos/a.mp4', durationMs: 8_000, trimStartMs: 1_500, trimEndMs: 4_500, audioTracks })
+  const next = appendProjectSource([], source, ids(), { startMs: 2_500 })
+  assert.equal(next.length, 3)
+  assert.deepEqual(next.slice(1).map((track: any) => [track.muted, ...track.clips.map((clip: any) => [clip.startMs, clip.durationMs, clip.sourceStartMs, clip.sourceEndMs, clip.volume])]), [[undefined, [2_500, 3_000, 2_000, 5_000, 1.5]], [true, [4_000, 1_500, 0, 1_500, .4]]])
+  assert.equal(mediaProjectDuration(next), 5_500)
+  assert.notEqual(source.audioTracks, audioTracks)
+  assert.notEqual(next[0].clips[0].audioTracks, source.audioTracks)
+  const full = Array.from({ length: MEDIA_PROJECT_MAX_TRACKS - 1 }, (_, index) => ({ id: `full-${index}`, kind: 'video', name: '画面', clips: [] }))
+  const before = structuredClone(full)
+  assert.equal(appendProjectSource(full, source, ids()), full, '容量不足不能只导入画面丢弃声音')
+  assert.deepEqual(full, before)
+})
+
 test('canvas video containers become clips that honor their trim range', () => {
   const source = projectSourceFromNode({ ...base, id: 'video-1', type: 'video', title: ' 开场 ', source: 'assets/videos/opening.mp4', durationMs: 8_000, trimStartMs: 1_500, trimEndMs: 6_000 })
   assert.deepEqual(source, { id: 'video-1', kind: 'video', source: 'assets/videos/opening.mp4', title: '开场', durationMs: 4_500, sourceStartMs: 1_500, sourceEndMs: 6_000 })
 })
 
+test('video imports keep independent subtitle snapshots in original source time', () => {
+  const subtitles = [{ id: 's1', text: '周一的我', x: .5, y: .12, fontFamily: 'Arial', fontSize: 48, fontWeight: 600, color: '#ffffff', backgroundColor: '#000000', startMs: 500, endMs: 4_000 }]
+  const node = { ...base, id: 'v', type: 'video', source: 'assets/videos/a.mp4', durationMs: 8_000, trimStartMs: 1_500, trimEndMs: 6_000, subtitles }
+  const source = projectSourceFromNode(node)
+  const next = appendProjectSource([], source, ids(), { startMs: 3_000 })
+  const clip = next[0].clips[0]
+  assert.deepEqual(clip.subtitles, subtitles)
+  assert.equal(clip.startMs, 3_000)
+  assert.equal(clip.sourceStartMs, 1_500)
+  assert.notEqual(clip.subtitles, source.subtitles)
+  assert.notEqual(source.subtitles, subtitles)
+  clip.subtitles[0].text = '工程内修改'
+  assert.equal(subtitles[0].text, '周一的我')
+  assert.equal(source.subtitles[0].text, '周一的我')
+})
+
 test('canvas audio containers keep their duration while images become a still frame', () => {
   const audio = projectSourceFromNode({ ...base, id: 'audio-1', type: 'audio', title: '', source: 'assets/audio/music.wav', durationMs: 12_000 })
-  assert.deepEqual(audio, { id: 'audio-1', kind: 'audio', source: 'assets/audio/music.wav', title: '音频', durationMs: 12_000, sourceStartMs: 0, sourceEndMs: 12_000 })
+  assert.deepEqual(audio, { id: 'audio-1', kind: 'audio', source: 'assets/audio/music.wav', title: '音频', durationMs: 12_000, sourceStartMs: 0, sourceEndMs: 12_000, sourceDurationMs: 12_000 })
   const image = projectSourceFromNode({ ...base, id: 'image-1', type: 'image', source: 'assets/images/frame.png' } as any)
   assert.deepEqual(image, { id: 'image-1', kind: 'image', source: 'assets/images/frame.png', title: '图片', durationMs: MEDIA_PROJECT_IMAGE_CLIP_MS })
 })

@@ -7,7 +7,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { closeSync, constants, copyFileSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync } from 'node:fs'
 import { dirname, extname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path'
 import { MAX_HTML_ARTIFACT_BYTES } from '@monkeyai/protocol/html-artifact'
-import { parseProduction } from '@monkeyai/protocol'
+import { VIDEO_AUDIO_MAX_TRACKS, type VideoAudioTrack, parseProduction } from '@monkeyai/protocol'
 import { synchronizeStoryboardEdits } from './storyboard-edits.ts'
 import { VIDEO_SEQUENCE_MAX_EDGE, MAX_IMAGE_MARKUPS, MAX_IMAGE_MARKUP_POINTS, MAX_IMAGE_MARKUP_TEXT, MAX_MEDIA_PROJECT_MASKS, MEDIA_PROJECT_BLEND_MODES, type MediaProjectBlendMode, MEDIA_PROJECT_EFFECT_PARAMETERS, DESIGN_CANVAS_SCHEMA_VERSION, MAX_CANVAS_BATCH_OPERATIONS, MAX_CANVAS_GROUP_MEMBERS, type CanvasDocument, type CanvasNode, type CanvasNodePatch, type CanvasOperation, type CanvasTextStyle, type ImageMarkup, type MediaProjectClip, type MediaProjectTrack, type VideoCanvasVersion, type VideoColorGrading, type VideoGenerationParameters, type VideoTimelineClip, type VideoSequenceCanvas, type VideoSubtitle, type VideoWatermark, type MediaProjectTextStyle } from '@monkeyai/protocol'
 
@@ -173,6 +173,25 @@ function parseVideoWatermark(value: unknown): VideoWatermark {
   return value as unknown as VideoWatermark
 }
 
+function parseVideoAudioTracks(value: unknown): VideoAudioTrack[] {
+  const reason = 'invalid_canvas_video_audio_tracks'
+  if (!Array.isArray(value) || value.length > VIDEO_AUDIO_MAX_TRACKS) fail(reason)
+  const ids = new Set<string>()
+  return value.map(item => {
+    if (!record(item) || Object.keys(item).some(key => !['id', 'source', 'title', 'startMs', 'sourceStartMs', 'sourceEndMs', 'sourceDurationMs', 'volume', 'muted'].includes(key))) fail(reason)
+    validId(item.id, reason)
+    if (ids.has(item.id)) fail(reason)
+    ids.add(item.id)
+    relativePath(item.source, 'assets/audio/', reason)
+    if (item.title !== undefined && (typeof item.title !== 'string' || item.title.length > 255)) fail(reason)
+    for (const key of ['startMs', 'sourceStartMs', 'sourceEndMs', 'sourceDurationMs'] as const) { finite(item[key], reason); if (item[key] < 0 || item[key] > 86_400_000) fail(reason) }
+    if (Number(item.sourceEndMs) <= Number(item.sourceStartMs) || Number(item.sourceEndMs) > Number(item.sourceDurationMs) || Number(item.startMs) + Number(item.sourceEndMs) - Number(item.sourceStartMs) > 86_400_000) fail(reason)
+    finite(item.volume, reason)
+    if (item.volume < 0 || item.volume > 2 || item.muted !== undefined && typeof item.muted !== 'boolean') fail(reason)
+    return { ...item } as unknown as VideoAudioTrack
+  })
+}
+
 function parseVideoSubtitles(value: unknown): VideoSubtitle[] {
   const reason = 'invalid_canvas_video_subtitles'
   if (!Array.isArray(value) || value.length > 50) fail(reason)
@@ -228,7 +247,7 @@ function parseVideoClips(value: unknown): VideoTimelineClip[] {
 function parseVideoVersions(value: unknown): VideoCanvasVersion[] {
   if (!Array.isArray(value) || value.length > 50) fail('invalid_canvas_video_versions')
   return value.map(item => {
-    if (!record(item) || Object.keys(item).some(key => !['id', 'source', 'createdAt', 'action', 'durationMs', 'trimStartMs', 'trimEndMs', 'parameters', 'colorGrading', 'subtitles'].includes(key))) fail('invalid_canvas_video_versions')
+    if (!record(item) || Object.keys(item).some(key => !['id', 'source', 'createdAt', 'action', 'durationMs', 'trimStartMs', 'trimEndMs', 'parameters', 'colorGrading', 'subtitles', 'audioTracks'].includes(key))) fail('invalid_canvas_video_versions')
     validId(item.id, 'invalid_canvas_video_versions')
     relativePath(item.source, 'assets/videos/', 'invalid_canvas_video_versions')
     finite(item.createdAt, 'invalid_canvas_video_versions')
@@ -237,7 +256,7 @@ function parseVideoVersions(value: unknown): VideoCanvasVersion[] {
     if (item.trimStartMs !== undefined) { finite(item.trimStartMs, 'invalid_canvas_video_versions'); if (item.trimStartMs < 0) fail('invalid_canvas_video_versions') }
     if (item.trimEndMs !== undefined) positive(item.trimEndMs, 'invalid_canvas_video_versions')
     if (item.trimStartMs !== undefined && item.trimEndMs !== undefined && item.trimStartMs >= item.trimEndMs) fail('invalid_canvas_video_versions')
-    return { id: item.id, source: item.source, createdAt: item.createdAt, action: item.action, ...(item.durationMs === undefined ? {} : { durationMs: item.durationMs }), ...(item.trimStartMs === undefined ? {} : { trimStartMs: item.trimStartMs }), ...(item.trimEndMs === undefined ? {} : { trimEndMs: item.trimEndMs }), ...(item.parameters === undefined ? {} : { parameters: parseVideoParameters(item.parameters) }), ...(item.colorGrading === undefined ? {} : { colorGrading: parseVideoColorGrading(item.colorGrading) }), ...(item.subtitles === undefined ? {} : { subtitles: parseVideoSubtitles(item.subtitles) }) } as VideoCanvasVersion
+    return { id: item.id, source: item.source, createdAt: item.createdAt, action: item.action, ...(item.durationMs === undefined ? {} : { durationMs: item.durationMs }), ...(item.trimStartMs === undefined ? {} : { trimStartMs: item.trimStartMs }), ...(item.trimEndMs === undefined ? {} : { trimEndMs: item.trimEndMs }), ...(item.parameters === undefined ? {} : { parameters: parseVideoParameters(item.parameters) }), ...(item.colorGrading === undefined ? {} : { colorGrading: parseVideoColorGrading(item.colorGrading) }), ...(item.subtitles === undefined ? {} : { subtitles: parseVideoSubtitles(item.subtitles) }), ...(item.audioTracks === undefined ? {} : { audioTracks: parseVideoAudioTracks(item.audioTracks) }) } as VideoCanvasVersion
   })
 }
 
@@ -336,7 +355,7 @@ function parseProjectTracks(value: unknown, projectKind: unknown): MediaProjectT
       }
       if (clip.kind !== 'video' && clip.kind !== 'audio' && clip.kind !== 'image') fail('invalid_canvas_media_clips')
       if ((candidate.kind === 'video' && clip.kind !== 'video' && clip.kind !== 'image') || (candidate.kind === 'audio' && clip.kind !== 'audio') || (candidate.kind === 'text' || candidate.kind === 'subtitle')) fail('invalid_canvas_media_clips')
-      if (Object.keys(clip).some(key => !['id', 'kind', 'source', 'title', 'startMs', 'durationMs', 'sourceStartMs', 'sourceEndMs', 'volume', 'speed', 'reversed', 'speedRamp', 'effects', 'transform', 'colorGrading', 'transition', 'blendMode', 'blendOpacity', 'chromaKey', 'masks'].includes(key))) fail('invalid_canvas_media_clips')
+      if (Object.keys(clip).some(key => !['id', 'kind', 'source', 'title', 'startMs', 'durationMs', 'sourceStartMs', 'sourceEndMs', 'volume', 'speed', 'reversed', 'speedRamp', 'effects', 'transform', 'colorGrading', 'subtitles', 'audioTracks', 'transition', 'blendMode', 'blendOpacity', 'chromaKey', 'masks'].includes(key))) fail('invalid_canvas_media_clips')
       relativePath(clip.source, clip.kind === 'video' || clip.kind === 'audio' && typeof clip.source === 'string' && clip.source.startsWith('assets/videos/') ? 'assets/videos/' : clip.kind === 'audio' ? 'assets/audio/' : 'assets/images/', 'invalid_canvas_media_clips')
       if (clip.title !== undefined && (typeof clip.title !== 'string' || clip.title.length > 255)) fail('invalid_canvas_media_clips')
       if (clip.sourceStartMs !== undefined) { finite(clip.sourceStartMs, 'invalid_canvas_media_clips'); if (clip.sourceStartMs < 0) fail('invalid_canvas_media_clips') }
@@ -407,6 +426,14 @@ function parseProjectTracks(value: unknown, projectKind: unknown): MediaProjectT
         const key = clip.chromaKey
         if (clip.kind === 'audio' || !record(key) || Object.keys(key).some(name => !['enabled', 'keyColor', 'tolerance', 'edgeSoftness', 'spillSuppression'].includes(name)) || typeof key.enabled !== 'boolean' || !record(key.keyColor) || Object.keys(key.keyColor).some(name => !['r', 'g', 'b'].includes(name))) fail('invalid_canvas_media_clips')
         for (const value of [key.keyColor.r, key.keyColor.g, key.keyColor.b, key.tolerance, key.edgeSoftness, key.spillSuppression]) if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1) fail('invalid_canvas_media_clips')
+      }
+      if (clip.audioTracks !== undefined) {
+        if (clip.kind !== 'video') fail('invalid_canvas_media_clips')
+        parseVideoAudioTracks(clip.audioTracks)
+      }
+      if (clip.subtitles !== undefined) {
+        if (clip.kind !== 'video') fail('invalid_canvas_media_clips')
+        parseVideoSubtitles(clip.subtitles)
       }
       if (clip.colorGrading !== undefined) {
         if (clip.kind === 'audio') fail('invalid_canvas_media_clips')
@@ -523,6 +550,8 @@ function parseNode(value: unknown): CanvasNode {
     if (value.source !== undefined) relativePath(value.source, 'assets/videos/', 'invalid_canvas_video_source')
     if (value.empty !== undefined && typeof value.empty !== 'boolean') fail('invalid_canvas_video_empty')
     const clips = value.clips === undefined ? undefined : parseVideoClips(value.clips)
+    const audioTracks = value.audioTracks === undefined ? undefined : parseVideoAudioTracks(value.audioTracks)
+    if (audioTracks?.length && (!value.source || value.empty || clips?.length)) fail('invalid_canvas_video_audio_tracks')
     if (!value.empty && value.source === undefined && !clips?.length) fail('invalid_canvas_video_source')
     if (value.durationMs !== undefined) positive(value.durationMs, 'invalid_canvas_video_duration')
     if (value.loopCount !== undefined && (typeof value.loopCount !== 'number' || !Number.isSafeInteger(value.loopCount) || value.loopCount < 0 || value.loopCount > 65_535)) fail('invalid_canvas_video_loop')
@@ -543,6 +572,7 @@ function parseNode(value: unknown): CanvasNode {
       ...(value.watermark === undefined ? {} : { watermark: parseVideoWatermark(value.watermark) }),
       ...(value.colorGrading === undefined ? {} : { colorGrading: parseVideoColorGrading(value.colorGrading) }),
       ...(value.subtitles === undefined ? {} : { subtitles: parseVideoSubtitles(value.subtitles) }),
+      ...(audioTracks === undefined ? {} : { audioTracks }),
       ...(clips === undefined ? {} : { clips }),
       ...(value.sequenceCanvas === undefined ? {} : { sequenceCanvas: parseVideoSequenceCanvas(value.sequenceCanvas) }),
       ...(value.loopCount === undefined ? {} : { loopCount: value.loopCount }),
@@ -619,7 +649,7 @@ function parsePatch(value: unknown): CanvasNodePatch {
     allowed.add('draft')
     allowed.add('preview')
     allowed.add('passThrough')
-  } else if (value.type === 'video') for (const key of ['source', 'empty', 'durationMs', 'trimStartMs', 'trimEndMs', 'parameters', 'versions', 'watermark', 'colorGrading', 'subtitles', 'clips', 'sequenceCanvas', 'loopCount']) allowed.add(key)
+  } else if (value.type === 'video') for (const key of ['source', 'empty', 'durationMs', 'trimStartMs', 'trimEndMs', 'parameters', 'versions', 'watermark', 'colorGrading', 'subtitles', 'audioTracks', 'clips', 'sequenceCanvas', 'loopCount']) allowed.add(key)
   else if (value.type === 'audio') for (const key of ['source', 'durationMs', 'trimStartMs', 'trimEndMs']) allowed.add(key)
   else if (value.type === 'text') for (const key of ['production', 'content', 'contentFormat', 'textRole', 'sourceNodeId', 'sourceContent', 'fontFamily', 'fontSize', 'fontWeight', 'color', 'textAlign', 'lineHeight', 'letterSpacing', 'backgroundColor', 'opacity']) allowed.add(key)
   else if (value.type === 'media-project') for (const key of ['projectKind', 'durationMs', 'tracks']) allowed.add(key)
@@ -665,6 +695,7 @@ function parsePatch(value: unknown): CanvasNodePatch {
     if (value.watermark !== undefined && value.watermark !== null) parseVideoWatermark(value.watermark)
     if (value.colorGrading !== undefined && value.colorGrading !== null) parseVideoColorGrading(value.colorGrading)
     if (value.subtitles !== undefined && value.subtitles !== null) parseVideoSubtitles(value.subtitles)
+    if (value.audioTracks !== undefined && value.audioTracks !== null) parseVideoAudioTracks(value.audioTracks)
     if (value.clips !== undefined) parseVideoClips(value.clips)
     if (value.sequenceCanvas !== undefined && value.sequenceCanvas !== null) parseVideoSequenceCanvas(value.sequenceCanvas)
     if (value.loopCount !== undefined && value.loopCount !== null && (typeof value.loopCount !== 'number' || !Number.isSafeInteger(value.loopCount) || value.loopCount < 0 || value.loopCount > 65_535)) fail('invalid_canvas_video_loop')

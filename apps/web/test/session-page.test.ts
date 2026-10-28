@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实 SessionPage，替换会话、工作区与设置投影。
- * [OUTPUT]: 验证交付预览与文件列表导航回调、文稿流程直接发送与草稿隔离、独立工程导航、输入布局及画布选区提示、快照、待响应状态、媒体生成失败提示与会话隔离及浏览器前后台同步。
+ * [OUTPUT]: 验证交付预览与文件列表导航回调、文稿流程直接发送与草稿隔离、独立工程导航、输入布局及画布选区提示、叉掉选中容器只取消选中、快照、待响应状态、媒体生成失败提示与会话隔离及浏览器前后台同步；选区替身按协议类型声明并核对会话身份。
  * [POS]: 页面组合层回归入口，检查传给输入框与风格卡片的状态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -9,6 +9,8 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { Children, isValidElement, type ReactElement, type ReactNode } from 'react'
+import { canvasSelectionWithoutContentNode } from '../src/features/design-canvas/canvas-groups.ts'
+import type { CanvasSelection } from '@monkeyai/protocol'
 
 const require = createRequire(import.meta.url)
 const ts = require('typescript')
@@ -306,7 +308,14 @@ test('approval and question prompts take priority while the send acknowledgement
   const Composer = () => null
   const Transcript = () => null, Canvas = () => null
   let remote = false
-  const canvas = { selected: { s: { nodeIds: ['empty-html'] } }, documents: { s: { nodes: [{ id: 'empty-html', type: 'html', empty: true }, { id: 'note-a', type: 'text', title: '文本容器', content: '故事方案\n猫咪侦探' }, { id: 'note-b', type: 'text', title: '文本容器', content: '镜头拆解\n雨夜追踪' }] } } }
+  const canvas = {
+    selected: { s: { nodeIds: ['empty-html'] } as CanvasSelection },
+    documents: { s: { nodes: [{ id: 'empty-html', type: 'html', empty: true }, { id: 'note-a', type: 'text', title: '文本容器', content: '故事方案\n猫咪侦探' }, { id: 'note-b', type: 'text', title: '文本容器', content: '镜头拆解\n雨夜追踪' }] } },
+    select(sessionId: string, nodeIds: string[] = [], focusedNodeId?: string) {
+      assert.equal(sessionId, 's')
+      canvas.selected.s = { nodeIds, ...(focusedNodeId ? { focusedNodeId } : {}) }
+    },
+  }
   const view = { id: 's', cwd: '/w', title: 'Test', status: 'running', tasks: [], plan: [], messages: [], files: [], mode: 'auto',
     queue: { submittingId: 'q', dispatchingId: 'q', preparing: false, paused: false, messages: [] }, ask: null as object | null, question: null as object | null }
   const dependencies: Record<string, unknown> = {
@@ -324,11 +333,14 @@ test('approval and question prompts take priority while the send acknowledgement
     '@/features/sessions/store': { useSessions: (select: (state: unknown) => unknown) => select({ views: { s: view }, sessions: [], ready: true }) },
     '@/features/settings/store': { useSettings: (select: (state: unknown) => unknown) => select({ config: { models: { all: [] } }, loading: false }) },
     '@/features/sessions/ConversationComposer': { ConversationComposer: Composer },
-    '@/features/design-canvas/canvas-groups': { canvasSelectedContentNodes: (nodes: any[], ids: string[]) => nodes.filter(node => ids.includes(node.id)) },
+    '@/features/design-canvas/canvas-groups': {
+      canvasSelectedContentNodes: (nodes: any[], ids: string[]) => nodes.filter(node => ids.includes(node.id)),
+      canvasSelectionWithoutContentNode,
+    },
     '@/features/sessions/TranscriptView': { TranscriptView: Transcript },
     '@/features/design-canvas/DesignCanvas': { DesignCanvas: Canvas },
     '@/services/host': { host: {}, windowTarget: () => remote ? { transport: 'relay' } : null },
-    '@/entities/design-canvas/store': { useDesignCanvas: (select: (state: unknown) => unknown) => select(canvas) },
+    '@/entities/design-canvas/store': { useDesignCanvas: Object.assign((select: (state: unknown) => unknown) => select(canvas), { getState: () => canvas }) },
     '@/features/sessions/style-card': {
       assistantRequestsStyle: (text: string) => /视觉风格|设计风格|(?:visual|design) style/i.test(text),
       styleQuestionOf: () => undefined,
@@ -347,9 +359,9 @@ test('approval and question prompts take priority while the send acknowledgement
     return Children.toArray(node.props.children).map(findActivity).find(value => value !== undefined)
   }
   const activity = () => findActivity(module.exports.SessionPage!())
-  const findComposer = (node: ReactNode): ReactElement<{ disabled?: boolean; controlsDisabled?: boolean; appearance?: string; selectedCanvasNodes?: { id: string; title: string; preview?: string }[] }> | undefined => {
+  const findComposer = (node: ReactNode): ReactElement<{ disabled?: boolean; controlsDisabled?: boolean; appearance?: string; selectedCanvasNodes?: { id: string; title: string; preview?: string }[]; onDismissCanvasNode?: (id: string) => void }> | undefined => {
     if (!isValidElement<{ children?: ReactNode }>(node)) return
-    if (node.type === Composer) return node as ReactElement<{ disabled?: boolean; controlsDisabled?: boolean; appearance?: string; selectedCanvasNodes?: { id: string; title: string; preview?: string }[] }>
+    if (node.type === Composer) return node as ReactElement<{ disabled?: boolean; controlsDisabled?: boolean; appearance?: string; selectedCanvasNodes?: { id: string; title: string; preview?: string }[]; onDismissCanvasNode?: (id: string) => void }>
     return Children.toArray(node.props.children).map(findComposer).find(Boolean)
   }
   assert.equal(activity(), 'submitting')
@@ -382,6 +394,9 @@ test('approval and question prompts take priority while the send acknowledgement
     { id: 'note-a', title: '文本容器', preview: '故事方案 猫咪侦探' },
     { id: 'note-b', title: '文本容器', preview: '镜头拆解 雨夜追踪' },
   ])
+  findComposer(module.exports.SessionPage!())?.props.onDismissCanvasNode?.('note-a')
+  assert.deepEqual(canvas.selected.s, { nodeIds: ['note-b'], focusedNodeId: 'note-b' })
+  assert.equal(canvas.documents.s.nodes.some(node => node.id === 'note-a'), true)
   canvas.selected.s.nodeIds = ['empty-html']
   const hasStyleCard = (node: ReactNode): boolean => {
     if (!isValidElement<{ className?: string; children?: ReactNode }>(node)) return false

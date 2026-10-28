@@ -11,6 +11,8 @@ import { mkdtempSync, rmSync, appendFileSync, existsSync, writeFileSync, readFil
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import sharp from 'sharp'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { BrowserService } from '../src/main/browser/service.ts'
 import { BrowserOperationStore } from '../src/main/browser/operations.ts'
 import { BROWSER_TOOL_NAMES, BROWSER_LEGACY_TOOLS, BROWSER_PROTOCOL_VERSION, BrowserControlError } from '@monkeyai/protocol/browser'
@@ -455,6 +457,34 @@ test('rotating a runtime invalidates its token and all existing page grants', as
   f.service.activateRuntime('account2')
   assert.equal((await f.call('browser_tabs', {}, 'old')).status, 401)
   assert.equal(f.service.state(f.scope).available, false)
+})
+
+test('an engine restart keeps the UI path alive on the old bearer while the engine path fails at once', async t => {
+  const f = await fixture(t)
+  // 界面走真实 MCP 客户端：握手也要过鉴权，401 在 connect 里抛出
+  const ui = async bearer => {
+    const client = new Client({ name: 'grace', version: '1' })
+    try {
+      await client.connect(new StreamableHTTPClientTransport(new URL(f.service.uiEndpoint), { requestInit: { headers: { Authorization: 'Bearer ' + bearer } } }))
+      await client.callTool({ name: 'browser_state', arguments: { session_id: 'session1' } })
+      return 200
+    } catch (error) { return error.code }
+    finally { await client.close().catch(() => {}) }
+  }
+  const first = f.service.hostDescriptor.bearer
+  assert.equal(await ui(first), 200)
+  f.service.resetEngine()
+  const second = f.service.hostDescriptor.bearer
+  assert.notEqual(second, first)
+  // /cap 那边要等 runtime 收到新清单才换头，这期间转发来的仍是上一代
+  assert.equal(await ui(first), 200, 'the /cap relay may still carry the previous bearer until the runtime pushes the new manifest')
+  assert.equal(await ui(second), 200, 'the page follows the new manifest as soon as runtime has it')
+  // 引擎那条路不宽限：旧引擎拿着上一代凭据必须立刻进不来
+  assert.equal((await f.call('browser_tabs', {}, 'old-engine')).status, 401)
+  Object.assign(f.descriptor, f.service.resetEngine())
+  assert.equal((await f.call('browser_tabs', {}, 'new-engine')).status, undefined, 'the restarted engine gets a working credential')
+  f.service.runtimeClosed()
+  assert.equal(await ui(second), 401, 'closing the runtime drops the grace with the descriptor')
 })
 
 test('legacy extension connections can use base tools but cannot receive unadvertised commands', async t => {

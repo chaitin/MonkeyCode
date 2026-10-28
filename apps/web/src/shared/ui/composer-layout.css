@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖输入框的显式 appearance、展开状态、换算到 fixed 包含块的内容区边界与圆角，以及全局设计变量。
- * [OUTPUT]: 提供顶部内容行、实时画布选区提示、画布外观、展开浮层和缩略图布局，新建任务保留项目选择底栏，工具栏按卡片宽度适配。
+ * [OUTPUT]: 提供顶部内容行、实时画布选区提示、选区叉按钮不收缩、画布外观、展开浮层和缩略图布局，新建任务保留项目选择底栏，工具栏按卡片宽度适配。
  * [POS]: 共享 composer.css 导入的输入区域布局；队列独立于展开和附件按钮的定位区域。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -39,6 +39,9 @@
 .composer-canvas-selection .composer-file {
   min-width: 0;
   max-width: 100%;
+}
+.composer-canvas-selection .composer-file-remove {
+  flex-shrink: 0;
 }
 .composer-header-content {
   width: 100%;

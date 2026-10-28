@@ -590,6 +590,20 @@ func (c *Capabilities) Create(ctx context.Context, scope CapabilityScope, mode s
 	return merged, nil
 }
 
+// Keep persisted service keys and permissions stable when changing model-facing names.
+func builtinToolNamespace(server string) string {
+	switch server {
+	case "monkeyai-canvas":
+		return "monkey_canvas"
+	case "monkeyai_browser":
+		return "monkey_browser"
+	case "monkeyai-media":
+		return "monkey_media"
+	default:
+		return ""
+	}
+}
+
 func copyConfig(config *engine.ResourceConfig) *engine.ResourceConfig {
 	copied := *config
 	copied.Rules = append([]engine.ResourceRef{}, config.Rules...)
@@ -653,7 +667,7 @@ func (c *Capabilities) Decorate(config *engine.ResourceConfig, preferences store
 			for key, value := range states {
 				toolStates[key] = value
 			}
-			out.MCPConfig.Servers = append(out.MCPConfig.Servers, engine.MCPServer{Name: server.Name, Transport: "streamable-http", URL: server.URL, Headers: headers, Enabled: &enabled, ToolFilter: &engine.ToolFilter{Whitelist: whitelist}, ToolStates: toolStates, PreferenceKey: server.Name})
+			out.MCPConfig.Servers = append(out.MCPConfig.Servers, engine.MCPServer{Name: server.Name, ToolNamespace: builtinToolNamespace(server.Name), Transport: "streamable-http", URL: server.URL, Headers: headers, Enabled: &enabled, ToolFilter: &engine.ToolFilter{Whitelist: whitelist}, ToolStates: toolStates, PreferenceKey: server.Name})
 		}
 		for _, rule := range item.profile.Rules {
 			path, ok := interpolate(rule.Path, scope, item.payload)

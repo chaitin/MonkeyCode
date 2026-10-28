@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 视频生成记录、真实 React DOM、限时文件读取与宿主流式保存替身。
- * [OUTPUT]: 验证安全提取、完整长结果播放、对话播放器、历史重开、失败重试、截断全文和会话隔离。
+ * [OUTPUT]: 验证安全提取、比例纠正、同文件结果更新不重挂播放器、完整长结果播放、历史重开和会话隔离。
  * [POS]: 对话视频预览回归，不调用视频生成模型。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -105,6 +105,57 @@ test('conversation video loads on visibility with custom controls and no autopla
   await f.dom.reveal()
   assert.equal(f.requests.length, 2)
   assert.notEqual(f.container.querySelector('video')?.src, video.src, '历史记录保存路径而非过期播放地址')
+})
+
+test('video card width follows supplied and intrinsic aspect ratios without retaining a previous result', async t => {
+  const f = await fixture(t)
+  for (const [index, dimensions] of [{ width: 1920, height: 1080 }, { width: 720, height: 1280 }, { width: 1000, height: 1000 }, {}].entries()) {
+    await f.render('source', { ...call, output: JSON.stringify({ source_path: path.replace('.mp4', `-${index}.mp4`), ...dimensions }) })
+    const card = f.container.querySelector<HTMLElement>('.message-video')!
+    assert.equal(card.style.getPropertyValue('--message-video-aspect'), String('width' in dimensions ? dimensions.width! / dimensions.height! : 16 / 9))
+    await f.dom.reveal()
+    const video = f.container.querySelector('video')!
+    Object.defineProperties(video, { videoWidth: { value: 720 }, videoHeight: { value: 1280 } })
+    await React.act(async () => { video.dispatchEvent(new window.Event('loadedmetadata')) })
+    assert.equal(card.style.getPropertyValue('--message-video-aspect'), '0.5625', '真实尺寸同时纠正卡片外框和画面比例')
+    assert.equal(f.container.querySelector<HTMLElement>('.message-video-picture')!.style.aspectRatio, '0.5625')
+  }
+})
+
+test('updating metadata for the same generated file does not replace or reload the playing video', async t => {
+  const f = await fixture(t)
+  await f.render(); await f.dom.reveal()
+  const video = f.container.querySelector('video')!
+  await React.act(async () => { video.currentTime = 2.5; video.muted = true })
+  const source = video.src
+  await f.render('source', { ...call, output: JSON.stringify({ source_path: path, mime_type: 'video/mp4', width: 720, height: 1280, duration_ms: 10144, usage: { tokens: 100 } }), outputTruncated: false })
+  assert.equal(f.container.querySelector('video'), video, '同一文件的结果补全不能卸载正在播放的视频')
+  assert.equal(video.src, source)
+  assert.equal(video.currentTime, 2.5)
+  assert.equal(video.muted, true)
+  assert.equal(f.requests.length, 1, '元数据变化不重新签发地址')
+  await f.render('source', { ...call, output: JSON.stringify({ source_path: '.monkeyai/media/generated/another.mp4' }) })
+  await f.dom.reveal()
+  assert.notEqual(f.container.querySelector('video'), video, '换成不同文件才重建播放器')
+  assert.equal(f.requests.length, 2)
+})
+
+test('late full-output reads cannot replace a newer result from the same video call', async t => {
+  const f = await fixture(t)
+  let finish!: (value: string) => void
+  f.fullOutput(async () => new Promise(resolve => { finish = resolve }))
+  await f.render('source', { ...call, output: 'old truncated preview', outputTruncated: true })
+  await f.dom.reveal()
+  const currentPath = '.monkeyai/media/generated/current.mp4'
+  f.fullOutput(async () => JSON.stringify({ source_path: currentPath }))
+  await f.render('source', { ...call, output: 'new truncated preview', outputTruncated: true })
+  await f.dom.reveal()
+  const video = f.container.querySelector('video')!
+  assert.ok(video)
+  assert.equal(f.requests[0]!.params.path, currentPath)
+  await React.act(async () => { finish(output) })
+  assert.equal(f.container.querySelector('video'), video)
+  assert.equal(f.requests.length, 1)
 })
 
 test('link failures keep a retryable video card and playback errors renew the link only once automatically', async t => {

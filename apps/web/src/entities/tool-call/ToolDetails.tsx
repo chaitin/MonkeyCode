@@ -220,7 +220,7 @@ export function ToolDetails({ call, cwd = '', running = false, approval = false,
   if (typeof input.timeout === 'number') fields.push({ key: 'timeout', value: t('tools.milliseconds', { count: input.timeout }) })
   if (input.run_in_background === true) fields.push({ key: 'execution', value: t('tools.background') })
 
-  if (!approval && sessionId && call.name?.startsWith('mcp__monkeyai_browser__')) return <BrowserToolDetails key={sessionId + '/' + call.id} call={call} sessionId={sessionId} />
+  if (!approval && sessionId && (call.name?.startsWith('mcp__monkeyai_browser__') || call.name?.startsWith('mcp__monkey_browser__'))) return <BrowserToolDetails key={sessionId + '/' + call.id} call={call} sessionId={sessionId} />
 
   const parameters = <>
     <div className="tool-call-identity">

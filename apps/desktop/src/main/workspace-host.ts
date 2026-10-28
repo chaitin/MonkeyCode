@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖可信工作台 IPC、设备绑定、账号生命周期、本机 runtime、平台能力与各原生宿主。
- * [OUTPUT]: 注册工作区原生接口，PPTX 下载与生成分离；按工作台、会话和账号释放资源，按用户选择清空账号浏览数据。
+ * [OUTPUT]: 注册工作区原生接口并透传截图通道、诊断标识与取消信号，PPTX 下载与生成分离；按工作台、会话和账号释放资源，按用户选择清空账号浏览数据。
  * [POS]: 工作区原生能力的装配层；运行目录由 runtime 确认，远程窗口数据由 device-session 清理。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -82,7 +82,7 @@ export function setupWorkspaceHost(features?: import('@monkeyai/host-bridge').Ho
   const render = renderCapability({
     version: app.getVersion(),
     accountId: () => { const account = currentAccount(); return account && isLoggedIn(account.id) ? account.id : null },
-    render: (ownerId, scope, path, html, width, height) => previews.render(ownerId, scope, path, html, width, height),
+    render: (ownerId, scope, path, html, width, height, requestId, signal, backend) => previews.render(ownerId, scope, path, html, width, height, requestId, signal, backend),
   })
   void render.start().then(() => addCapabilityProvider(render)).catch(error => console.warn('[render] capability unavailable: ' + String(error)))
   const cleanup = () => {

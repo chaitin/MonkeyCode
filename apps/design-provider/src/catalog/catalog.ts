@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖统一设计资源客户端（respub / 匿名公开目录 / 服务端快照）与用户 MCP 摘要。
- * [OUTPUT]: 提供模板、视觉风格、设计系统与方向的目录、详情、搜索与 taxonomy；不再读取内置 JSON。
- * [POS]: design-provider 的目录装配层；所有数据来自远程，失败时返回 error 而不是空目录。
+ * [OUTPUT]: 提供模板、视觉风格、设计系统与方向的目录、详情、搜索与 taxonomy；风格和系统未指定页码时读取完整目录。
+ * [POS]: design-provider 的目录装配层；由来源选择器决定远程或内置资源，失败时返回 error 而不是空目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { DESIGN_TYPES, type DesignCatalog, type DesignCatalogItem, type DesignCatalogOrigin, type DesignCatalogRequest, type DesignResourceKind, type DesignSourceKind, type DesignTaxonomy, type DesignType } from '@monkeyai/protocol'
@@ -21,7 +21,7 @@ export interface DesignCatalogSource {
 
 
 /**
- * 把资源客户端包成目录源；分页按服务端消费，不本地重排。
+ * 把资源客户端包成目录源；风格和系统按服务端顺序读完分页，显式页码和模板请求保持单页。
  * source 可以是按账号解析的 getter；返回 'bundled' 时使用内置客户端，返回 null 且没有内置时直接报错、不发请求。
  */
 export function designCatalogSource(
@@ -39,27 +39,31 @@ export function designCatalogSource(
     if (!chosen) throw new Error(DESIGN_NOT_CONFIGURED)
     return { client, source: chosen }
   }
+  const listAll = async (kind: DesignResourceKind, params: ListParams = {}): Promise<DesignCatalogItem[]> => {
+    const target = await pick()
+    const items: DesignCatalogItem[] = []
+    const seen = new Set<string>()
+    for (let page = 1; ; page++) {
+      const pageItems = await target.client.list(target.source, kind, { ...params, page, pageSize: params.pageSize ?? 100 })
+      const before = items.length
+      for (const item of pageItems) {
+        if (seen.has(item.ref.id)) continue
+        seen.add(item.ref.id)
+        items.push(item)
+      }
+      // 公开目录会把 page_size 夹到 20；只按空页或没有新条目判断结束，不能按不足请求页长截断。
+      if (pageItems.length === 0 || items.length === before) return items
+    }
+  }
   return {
-    async list(kind, params) { const target = await pick(); return target.client.list(target.source, kind, params) },
+    async list(kind, params) {
+      if ((kind === 'style' || kind === 'design-system') && params?.page === undefined) return listAll(kind, params)
+      const target = await pick()
+      return target.client.list(target.source, kind, params)
+    },
     async detail(kind, id) { const target = await pick(); return target.client.detail(target.source, kind, id) },
     async listAllDesignSystems(query, category) {
-      const pageSize = 100
-      const items: DesignCatalogItem[] = []
-      const seen = new Set<string>()
-      for (let page = 1; page <= 20; page++) {
-        const target = await pick()
-        const pageItems = await target.client.list(target.source, 'design-system', { page, pageSize, ...(query ? { q: query } : {}), ...(category ? { category } : {}) })
-        const before = items.length
-        for (const item of pageItems) {
-          if (seen.has(item.ref.id)) continue
-          seen.add(item.ref.id)
-          items.push(item)
-        }
-        // 匿名公开目录会把 page_size 夹到 20，不能再用「本页不足 pageSize」判断末页；
-        // 改为「本页没有新条目」或空页结束，重复页、越界页都能正常收尾。
-        if (pageItems.length === 0 || items.length === before) break
-      }
-      return items
+      return listAll('design-system', { ...(query ? { q: query } : {}), ...(category ? { category } : {}) })
     },
     async taxonomy() { const target = await pick(); return target.client.taxonomy(target.source) },
     async origin() {

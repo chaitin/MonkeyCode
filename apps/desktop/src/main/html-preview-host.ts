@@ -1,9 +1,11 @@
 /**
  * [INPUT]: 依赖工作台宿主、平台隔离视图、HTML 资源协议和快捷键转发。
- * [OUTPUT]: 导出 HtmlPreviewHost，预览跟随界面缩放，离屏截图使用独立分区；保留海报字体核验和视图回收。
+ * [OUTPUT]: 导出 HtmlPreviewHost，预览跟随界面缩放，离屏截图使用独立分区；保留海报字体核验、全程超时/取消回收、独立浏览器备用截图与关联阶段诊断。
  * [POS]: 主进程 HTML 预览宿主；离屏截图按目标像素尺寸输出，不透明图编码 JPEG，透明图保留 PNG。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import { randomUUID } from 'node:crypto'
+import { createPreviewTask, previewError, type PreviewTask, createPreviewTrace, type PreviewTrace } from '@monkeyai/capability-kit'
 import type { WorkspaceOwner } from './workbench-owner'
 import { BrowserWindow, nativeImage, session, type NativeImage, type WebContents } from 'electron'
 import { desktopPlatform, type NativeView } from '../platform'
@@ -15,6 +17,7 @@ import { HTML_PREVIEW_SCHEME, MAX_RENDER_BYTES, HtmlPreviewPages, type HtmlResou
 import { ErrorCode } from '@monkeyai/protocol'
 import { preparePosterFonts } from './poster-fonts'
 import { loadPosterFontCss, POSTER_FONT_FAMILIES } from './poster-font-assets'
+import { visuallyBlank, isTransparent } from './preview-image'
 
 interface Preview extends WorkspaceScope {
   owner: WorkspaceOwner
@@ -29,6 +32,7 @@ export const MAX_PREVIEWS_PER_OWNER = 4
 /** 截图前最多等页面加载、字体和图片就绪这么久 */
 const RENDER_DEADLINE_MS = 20_000
 const CAPTURE_ATTEMPTS = 3
+const RENDER_TIMEOUT_MS = 50_000
 /**
  * 等两帧让布局与绘制落地。隐藏窗口（show: false + transparent）在部分 Windows 主机上不进合成器，
  * requestAnimationFrame 永不触发，直接 await 会把整次截图无限挂住——实测 Electron 22 在
@@ -37,74 +41,69 @@ const CAPTURE_ATTEMPTS = 3
  */
 const FRAME_WAIT_MS = 500
 
-async function waitForFrames(contents: WebContents): Promise<void> {
-  await Promise.race([
-    contents.executeJavaScript('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))'),
-    new Promise(resolve => setTimeout(resolve, FRAME_WAIT_MS)),
-  ])
+async function waitForFrames(contents: WebContents, trace: PreviewTrace, task: PreviewTask): Promise<void> {
+  let deadline: ReturnType<typeof setTimeout> | undefined
+  try {
+    const result = await task.run(() => Promise.race([
+      contents.executeJavaScript('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))').then(() => 'frames'),
+      new Promise<string>(resolve => { deadline = setTimeout(() => resolve('deadline'), FRAME_WAIT_MS) }),
+    ]))
+    trace.event('animation-frames', result, { deadline_ms: FRAME_WAIT_MS })
+  } finally { clearTimeout(deadline) }
 }
 
-async function captureAtTargetSize(contents: WebContents, width: number, height: number): Promise<NativeImage> {
+async function captureAtTargetSize(contents: WebContents, width: number, height: number, trace: PreviewTrace, task: PreviewTask): Promise<NativeImage> {
   const debug = contents.debugger
   let attached = false
   try {
     if (!debug.isAttached()) {
+      trace.event('capture-debugger-attach', 'start')
       debug.attach('1.3')
+      trace.event('capture-debugger-attach', 'done')
       attached = true
     }
     // clip.scale 会与设备像素倍率相乘；固定为 1，让目标尺寸就是导出像素尺寸。
-    await debug.sendCommand('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
-    await debug.sendCommand('Emulation.setDefaultBackgroundColorOverride', { color: { r: 0, g: 0, b: 0, a: 0 } })
-    await waitForFrames(contents)
-    const result = await debug.sendCommand('Page.captureScreenshot', {
+    await trace.step('capture-device-metrics', () => debug.sendCommand('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }))
+    await trace.step('capture-background', () => debug.sendCommand('Emulation.setDefaultBackgroundColorOverride', { color: { r: 0, g: 0, b: 0, a: 0 } }))
+    await trace.step('capture-frames', () => waitForFrames(contents, trace, task))
+    const result = await trace.step('capture-screenshot', () => debug.sendCommand('Page.captureScreenshot', {
       format: 'png',
       fromSurface: true,
       captureBeyondViewport: false,
       clip: { x: 0, y: 0, width, height, scale: 1 },
-    }) as { data?: string }
+    })) as { data?: string }
     if (!result.data) throw new Error(ErrorCode.htmlPreviewUnavailable)
     return nativeImage.createFromBuffer(Buffer.from(result.data, 'base64'))
   } catch {
-    const image = await contents.capturePage({ x: 0, y: 0, width, height })
+    task.check()
+    trace.event('capture-fallback', 'selected')
+    const image = await trace.step('capture-page', () => contents.capturePage({ x: 0, y: 0, width, height }))
     if (image.isEmpty()) return image
     // capturePage 可能携带 Retina 表示；先解码为像素图，再归一化备用路径的输出尺寸。
     return nativeImage.createFromBuffer(image.toPNG()).resize({ width, height, quality: 'best' })
   } finally {
-    if (attached && debug.isAttached()) debug.detach()
+    if (attached && !contents.isDestroyed() && debug.isAttached()) {
+      trace.event('capture-debugger-detach', 'start')
+      debug.detach()
+      trace.event('capture-debugger-detach', 'done')
+    }
   }
-}
-
-function visuallyBlank(image: NativeImage, bitmap: Buffer): boolean {
-  const { width, height } = image.getSize()
-  const pixels = Math.min(width * height, Math.floor(bitmap.length / 4))
-  if (!pixels) return true
-  const step = Math.max(1, Math.floor(pixels / 131_072))
-  const first = [bitmap[0]!, bitmap[1]!, bitmap[2]!]
-  let changed = 0, sampled = 0, visible = 0
-  for (let pixel = 0; pixel < pixels; pixel += step) {
-    const offset = pixel * 4
-    sampled++
-    if (bitmap[offset + 3]! > 8) visible++
-    if (Math.abs(bitmap[offset]! - first[0]) > 12 || Math.abs(bitmap[offset + 1]! - first[1]) > 12 || Math.abs(bitmap[offset + 2]! - first[2]) > 12) changed++
-    if (changed >= 32 && visible) return false
-  }
-  if (!visible) return true
-  return changed < Math.min(32, Math.max(1, Math.ceil(sampled * 0.001)))
 }
 
 function renderedImageDataUrl(image: NativeImage, bitmap: Buffer): string {
   // 必须检查实际透明度，而不是只看有没有 alpha 通道；全不透明的截图也可能有 alpha 通道。
-  for (let offset = 3; offset < bitmap.length; offset += 4) {
-    if (bitmap[offset]! < 255) return 'data:image/png;base64,' + image.toPNG().toString('base64')
-  }
+  if (isTransparent(bitmap)) return 'data:image/png;base64,' + image.toPNG().toString('base64')
   return 'data:image/jpeg;base64,' + image.toJPEG(95).toString('base64')
 }
 
 /** HTML 使用无应用 preload 的原生视图，存储分区与应用及内置浏览器都分开。 */
 export class HtmlPreviewHost {
+  constructor(private readonly log: (line: string) => void = console.info) {}
+
   private documents = new HtmlPreviewPages()
   private views = new Map<string, Preview>()
   private partitions = new Set<string>()
+  private renders = new Set<{ scope: WorkspaceScope; ownerId: number; cancel(): void }>()
 
   private setPreviewVisible(preview: Preview, visible: boolean): void {
     const ownerFocused = preview.owner.isFocused()
@@ -203,88 +202,151 @@ export class HtmlPreviewHost {
   }
 
   /** 隐藏窗口里渲染一页 HTML 并截图；ownerId 只用来归属临时文档（窗口 ID，或能力调用方的固定 ID） */
-  async render(ownerId: number, scope: WorkspaceScope, path: string, content: string, width: number, height: number): Promise<string> {
-    if (![width, height].every(value => Number.isInteger(value) && value > 0 && value <= 16_384)) throw new Error(ErrorCode.invalidPreviewBounds)
-    const url = this.documents.create(ownerId, scope, path, content, MAX_RENDER_BYTES)
-    const renderer = new BrowserWindow({
-      show: false,
-      frame: false,
-      useContentSize: true,
-      transparent: true,
-      backgroundColor: '#00000000',
-      width,
-      height,
-      paintWhenInitiallyHidden: true,
-      webPreferences: {
-        partition: this.isolated(scope.accountId, true),
-        sandbox: true,
-        contextIsolation: true,
-        nodeIntegration: false,
-        webSecurity: true,
-        backgroundThrottling: false,
-      },
-    })
-    renderer.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
-    renderer.webContents.on('will-navigate', event => event.preventDefault())
-    desktopPlatform().protectFrames(renderer.webContents.id, () => false)
-    renderer.webContents.on('will-redirect', event => event.preventDefault())
+  async render(ownerId: number, scope: WorkspaceScope, path: string, content: string, width: number, height: number, requestId: string = randomUUID(), signal?: AbortSignal, backend: 'desktop' | 'browser' = 'desktop'): Promise<string> {
+    const task = createPreviewTask(RENDER_TIMEOUT_MS, signal)
+    const baseTrace = createPreviewTrace(requestId, 'desktop-window', this.log)
+    const trace: PreviewTrace = { ...baseTrace, step: (stage, run) => baseTrace.step(stage, () => task.run(run)) }
+    let dispose = () => {}
+    let disposing = false
+    const abort = () => {
+      try { dispose() } catch { trace.event('window-cleanup', 'error') }
+    }
+    task.signal.addEventListener('abort', abort, { once: true })
+    const running = { scope, ownerId, cancel: () => task.cancel() }
+    this.renders.add(running)
+    trace.event('render', 'received', { backend, width, height, html_bytes: Buffer.byteLength(content) })
     try {
-      // 外链图片一直不到、字体加载不完的页面不能让窗口永远留着：到期就按当时的样子截图
-      const poster = content.includes('<body data-monkeyai-poster-preview')
-      let fontsChecked = !poster
-      const settled = (async () => {
-        await renderer.loadURL(url)
-        if (poster) {
-          await preparePosterFonts(renderer.webContents, POSTER_FONT_FAMILIES, loadPosterFontCss)
-          fontsChecked = true
+      return await trace.step('render', async () => {
+        if (![width, height].every(value => Number.isInteger(value) && value > 0 && value <= 16_384)) throw new Error(ErrorCode.invalidPreviewBounds)
+        if (backend === 'browser') {
+          const { renderBrowserPreview } = await trace.step('browser-dispatch', () => import('./browser-preview'))
+          return trace.step('browser-render', () => renderBrowserPreview({ content, width, height, requestId, signal: task.signal, log: this.log, fontFamilies: POSTER_FONT_FAMILIES, fontCss: loadPosterFontCss }))
         }
-        await renderer.webContents.executeJavaScript(`(async () => {
-          const waitImage = image => image.complete
-            ? image.decode?.().catch(() => {})
-            : new Promise(resolve => { image.addEventListener('load', resolve, { once: true }); image.addEventListener('error', resolve, { once: true }) })
-          const waitDocument = async doc => Promise.all([
-            doc.fonts ? doc.fonts.ready : true,
-            ...[...doc.images].map(waitImage),
-          ])
-          await waitDocument(document)
-          await Promise.all([...document.querySelectorAll('iframe')].map(async frame => {
-            try {
-              if (!frame.contentDocument || frame.contentDocument.readyState !== 'complete') {
-                await new Promise(resolve => { frame.addEventListener('load', resolve, { once: true }); frame.addEventListener('error', resolve, { once: true }) })
+        trace.event('document-create', 'start')
+        const url = this.documents.create(ownerId, scope, path, content, MAX_RENDER_BYTES)
+        dispose = () => this.documents.revoke(ownerId, url)
+        trace.event('document-create', 'done')
+        trace.event('window-create', 'start')
+        const renderer = new BrowserWindow({
+          show: false,
+          frame: false,
+          useContentSize: true,
+          transparent: true,
+          backgroundColor: '#00000000',
+          width,
+          height,
+          paintWhenInitiallyHidden: true,
+          webPreferences: {
+            partition: this.isolated(scope.accountId, true),
+            sandbox: true,
+            contextIsolation: true,
+            nodeIntegration: false,
+            webSecurity: true,
+            backgroundThrottling: false,
+          },
+        })
+        dispose = () => {
+          if (disposing) return
+          disposing = true
+          trace.event('window-cleanup', 'start')
+          try { this.documents.revoke(ownerId, url) }
+          finally { if (!renderer.isDestroyed()) renderer.destroy() }
+          trace.event('window-cleanup', 'done')
+        }
+        const windowId = renderer.id, contents = renderer.webContents
+        const state = () => {
+          try { return { window_id: windowId, web_contents_id: contents.id, destroyed: renderer.isDestroyed(), renderer_pid: contents.isDestroyed() ? 0 : contents.getOSProcessId() } }
+          catch { return { window_id: windowId, state_unavailable: true } }
+        }
+        trace.event('window-create', 'done', state())
+        renderer.on('unresponsive', () => trace.event('window', 'unresponsive', state()))
+        renderer.on('responsive', () => trace.event('window', 'responsive', state()))
+        renderer.on('closed', () => {
+          trace.event('window', 'closed')
+          if (!disposing) task.cancel(previewError(ErrorCode.htmlPreviewUnavailable))
+        })
+        renderer.webContents.on('render-process-gone', (_event, details) => {
+          trace.event('renderer', 'gone', { reason: details.reason, exit_code: details.exitCode })
+          task.cancel(previewError(ErrorCode.htmlPreviewUnavailable))
+        })
+        renderer.webContents.on('did-finish-load', () => trace.event('page-load', 'finished', state()))
+        renderer.webContents.on('did-fail-load', (_event, code, _description, _url, mainFrame) => trace.event('page-load', 'failed', { error_code: code, main_frame: mainFrame }))
+        renderer.webContents.on('destroyed', () => trace.event('web-contents', 'destroyed'))
+        renderer.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+        renderer.webContents.on('will-navigate', event => event.preventDefault())
+        desktopPlatform().protectFrames(renderer.webContents.id, () => false)
+        renderer.webContents.on('will-redirect', event => event.preventDefault())
+        try {
+          // 外链图片一直不到、字体加载不完的页面不能让窗口永远留着：到期就按当时的样子截图
+          const poster = content.includes('<body data-monkeyai-poster-preview')
+          let fontsChecked = !poster
+          const settled = (async () => {
+            await trace.step('page-load', () => renderer.loadURL(url))
+            trace.event('page-load', 'metadata', state())
+            if (poster) {
+              await trace.step('poster-fonts', () => preparePosterFonts(renderer.webContents, POSTER_FONT_FAMILIES, loadPosterFontCss, trace))
+              fontsChecked = true
+            }
+            await trace.step('page-assets', () => renderer.webContents.executeJavaScript(`(async () => {
+              const waitImage = image => image.complete
+                ? image.decode?.().catch(() => {})
+                : new Promise(resolve => { image.addEventListener('load', resolve, { once: true }); image.addEventListener('error', resolve, { once: true }) })
+              const waitDocument = async doc => Promise.all([
+                doc.fonts ? doc.fonts.ready : true,
+                ...[...doc.images].map(waitImage),
+              ])
+              await waitDocument(document)
+              await Promise.all([...document.querySelectorAll('iframe')].map(async frame => {
+                try {
+                  if (!frame.contentDocument || frame.contentDocument.readyState !== 'complete') {
+                    await new Promise(resolve => { frame.addEventListener('load', resolve, { once: true }); frame.addEventListener('error', resolve, { once: true }) })
+                  }
+                  if (frame.contentDocument) await waitDocument(frame.contentDocument)
+                } catch {}
+              }))
+              return true
+            })()`))
+          })()
+          let deadline: ReturnType<typeof setTimeout> | undefined
+          const expired = new Promise<'expired'>(resolve => { deadline = setTimeout(() => resolve('expired'), RENDER_DEADLINE_MS) })
+          try {
+            if (await trace.step('page-settle', () => Promise.race([settled.then(() => 'settled' as const), expired])) === 'expired') {
+              trace.event('page-settle', 'deadline', { deadline_ms: RENDER_DEADLINE_MS, fonts_checked: fontsChecked })
+              if (!fontsChecked) {
+                settled.catch(() => {})
+                throw new Error('海报字体核验超时，不能用默认字体截图冒充已生效，请重试或更换可用字体')
               }
-              if (frame.contentDocument) await waitDocument(frame.contentDocument)
-            } catch {}
-          }))
-          return true
-        })()`)
-      })()
-      let deadline: ReturnType<typeof setTimeout> | undefined
-      const expired = new Promise<'expired'>(resolve => { deadline = setTimeout(() => resolve('expired'), RENDER_DEADLINE_MS) })
-      try {
-        if (await Promise.race([settled.then(() => 'settled' as const), expired]) === 'expired') {
-          if (!fontsChecked) {
-            settled.catch(() => {})
-            throw new Error('海报字体核验超时，不能用默认字体截图冒充已生效，请重试或更换可用字体')
+              console.warn(`[preview] render of ${path} did not settle within ${RENDER_DEADLINE_MS}ms; capturing as is`)
+            }
+          } finally { clearTimeout(deadline) }
+          settled.catch(() => {})
+          if (renderer.isDestroyed()) throw new Error(ErrorCode.htmlPreviewUnavailable)
+          for (let attempt = 0; attempt < CAPTURE_ATTEMPTS; attempt++) {
+            trace.event('capture-attempt', 'start', { attempt: attempt + 1, ...state() })
+            await trace.step('before-capture-frames', () => waitForFrames(renderer.webContents, trace, task))
+            renderer.webContents.invalidate()
+            const image = await trace.step('capture-image', () => captureAtTargetSize(renderer.webContents, width, height, trace, task))
+            trace.event('capture-image', 'metadata', { attempt: attempt + 1, empty: image.isEmpty(), ...image.getSize() })
+            if (!image.isEmpty()) {
+              const bitmap = image.toBitmap()
+              const blank = visuallyBlank(image.getSize().width, image.getSize().height, bitmap)
+              trace.event('blank-check', 'done', { attempt: attempt + 1, blank })
+              if (!blank) return trace.step('encode-image', () => renderedImageDataUrl(image, bitmap))
+            }
+            if (attempt + 1 < CAPTURE_ATTEMPTS) await new Promise(resolve => setTimeout(resolve, 150 * (attempt + 1)))
           }
-          console.warn(`[preview] render of ${path} did not settle within ${RENDER_DEADLINE_MS}ms; capturing as is`)
-        }
-      } finally { clearTimeout(deadline) }
-      settled.catch(() => {})
-      if (renderer.isDestroyed()) throw new Error(ErrorCode.htmlPreviewUnavailable)
-      for (let attempt = 0; attempt < CAPTURE_ATTEMPTS; attempt++) {
-        await waitForFrames(renderer.webContents)
-        renderer.webContents.invalidate()
-        const image = await captureAtTargetSize(renderer.webContents, width, height)
-        if (!image.isEmpty()) {
-          const bitmap = image.toBitmap()
-          if (!visuallyBlank(image, bitmap)) return renderedImageDataUrl(image, bitmap)
-        }
-        if (attempt + 1 < CAPTURE_ATTEMPTS) await new Promise(resolve => setTimeout(resolve, 150 * (attempt + 1)))
-      }
-      throw new Error(ErrorCode.htmlPreviewUnavailable)
+          throw new Error(ErrorCode.htmlPreviewUnavailable)
+        } finally { dispose() }
+      })
     } finally {
-      this.documents.revoke(ownerId, url)
-      if (!renderer.isDestroyed()) renderer.destroy()
+      try { dispose() }
+      finally {
+        task.signal.removeEventListener('abort', abort)
+        this.renders.delete(running)
+        task.cancel()
+        task.close()
+        trace.close()
+      }
     }
   }
 
@@ -297,6 +359,10 @@ export class HtmlPreviewHost {
   }
 
   release(accountId?: string, sessionId?: string, ownerId?: number, localOnly = false): void {
+    for (const render of this.renders) {
+      if (localOnly && render.scope.device) continue
+      if ((accountId === undefined || render.scope.accountId === accountId) && (sessionId === undefined || render.scope.sessionId === sessionId) && (ownerId === undefined || render.ownerId === ownerId)) render.cancel()
+    }
     for (const [url, preview] of this.views) {
       if (localOnly && preview.device) continue
       if ((accountId !== undefined && preview.accountId !== accountId) || (sessionId !== undefined && preview.sessionId !== sessionId) || (ownerId !== undefined && preview.ownerId !== ownerId)) continue
@@ -305,6 +371,7 @@ export class HtmlPreviewHost {
   }
 
   retainAccount(accountId: string | null): void {
+    for (const render of this.renders) if (render.scope.accountId !== accountId) render.cancel()
     for (const [url, preview] of this.views) if (preview.accountId !== accountId) this.revoke(preview.owner, url)
   }
 

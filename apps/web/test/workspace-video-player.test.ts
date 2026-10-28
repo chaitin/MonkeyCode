@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实播放器 DOM、可控可见性/时间/文件通道与媒体事件。
- * [OUTPUT]: 验证离屏释放、互斥播放、续签恢复、超时、解码失败、原文件变化及下载并发/取消。
+ * [OUTPUT]: 验证离屏释放、前台互斥与自动/悬停预览隔离、续签恢复、超时、解码失败、原文件变化及下载并发/取消。
  * [POS]: 对话和文件预览共用生命周期的异常场景回归。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -86,6 +86,28 @@ test('playing a second card pauses the first card', async t => {
   await ready(first!); await ready(second!)
   await React.act(async () => first!.play()); assert.equal(first!.paused, false)
   await React.act(async () => second!.play()); assert.equal(first!.paused, true); assert.equal(second!.paused, false)
+})
+
+test('decorative autoplay videos do not interrupt a foreground video', async t => {
+  const f = await fixture(t); await f.render(); await f.dom.reveal()
+  const video = f.container.querySelector('video')!; await ready(video)
+  await React.act(async () => video.play())
+  const background = document.createElement('video')
+  background.muted = true; background.autoplay = true; background.loop = true
+  document.body.append(background)
+  t.after(() => background.remove())
+  await React.act(async () => background.play())
+  assert.equal(video.paused, false, '动态壁纸或示例缩略视频不能抢占用户正在看的视频')
+  background.autoplay = false
+  for (const marker of ['hoverPreviewStarting', 'hoverPreviewActive']) {
+    background.dataset[marker] = 'true'
+    await React.act(async () => background.play())
+    assert.equal(video.paused, false, '悬停预览不能打断前台播放')
+    delete background.dataset[marker]
+  }
+  background.autoplay = true; background.dataset.hoverPreviewActive = 'true'; background.dataset.userPlayback = 'true'
+  await React.act(async () => background.play())
+  assert.equal(video.paused, true, '用户主动播放另一视频仍触发互斥')
 })
 
 test('renewal restores playback position, speed, volume, mute and the intention to play', async t => {

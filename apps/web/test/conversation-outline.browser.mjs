@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实大纲与消息流、隔离历史夹具、本机 Chromium。
- * [OUTPUT]: 深浅色/窄窗的刻度、完整大纲、跨页跳转及回看稳定性证据。
+ * [OUTPUT]: 深浅色/窄窗的刻度、限高大纲及滚轮滚动、跨页跳转及回看稳定性证据。
  * [POS]: node apps/web/test/conversation-outline.browser.mjs；截图写临时目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -49,6 +49,15 @@ try {
     const body = await page.locator('.chat-body').boundingBox()
     assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= width, '大纲不横向溢出')
     assert.ok(bounds.y >= body.y - 1 && bounds.y + bounds.height <= body.y + body.height + 1, '大纲留在正文上下边界内')
+    assert.ok(bounds.height <= Math.min(360, body.height - 16) + 1, '大纲最高 360px，矮窗口仍保留上下留白')
+    const list = page.locator('.conversation-outline-body')
+    assert.equal(await list.evaluate(node => node.scrollHeight > node.clientHeight), true, '完整大纲超出限高后可滚动')
+    await list.hover()
+    const listScrollTop = await list.evaluate(node => node.scrollTop)
+    const chatScrollTop = await page.locator('.chat-scroll').evaluate(node => node.scrollTop)
+    await page.mouse.wheel(0, 200)
+    await page.waitForFunction(before => document.querySelector('.conversation-outline-body').scrollTop > before, listScrollTop)
+    assert.equal(await page.locator('.chat-scroll').evaluate(node => node.scrollTop), chatScrollTop, '滚轮只滚动大纲，不带动正文')
     await page.screenshot({ path: join(output, `${width}-${height}-${dark ? 'dark' : 'light'}-outline.png`), animations: 'disabled' })
     if (touch) await page.locator('header strong').tap()
     else await page.mouse.move(width - 1, 1)

@@ -1,3 +1,4 @@
+import { videoAudioProjectTracks, type VideoAudioTrack } from '@monkeyai/protocol'
 import type { CanvasNode, MediaProjectCanvasNode, MediaProjectMediaClip, MediaProjectTrack, MediaProjectTrackKind } from '@monkeyai/protocol'
 
 /** 与后端 canvas_append_media_project 一致的单工程轨道上限。 */
@@ -15,6 +16,9 @@ export interface MediaProjectSource {
   durationMs: number
   sourceStartMs?: number
   sourceEndMs?: number
+  sourceDurationMs?: number
+  subtitles?: MediaProjectMediaClip['subtitles']
+  audioTracks?: VideoAudioTrack[]
 }
 
 export const mediaProjectSourceLabel = (kind: MediaProjectMediaClip['kind']) => kind === 'video' ? '视频' : kind === 'audio' ? '音频' : '图片'
@@ -32,14 +36,14 @@ export function projectSourceFromNode(node: CanvasNode): MediaProjectSource | un
     const start = Math.max(0, node.trimStartMs ?? 0)
     const end = node.trimEndMs ?? node.durationMs ?? 0
     if (!(end > start)) return undefined
-    return { id: node.id, kind: 'video', source: node.source, title: node.title?.trim() || '视频', durationMs: Math.round(end - start), sourceStartMs: start, sourceEndMs: end }
+    return { id: node.id, kind: 'video', source: node.source, title: node.title?.trim() || '视频', durationMs: Math.round(end - start), sourceStartMs: start, sourceEndMs: end, ...(node.subtitles?.length ? { subtitles: structuredClone(node.subtitles) } : {}), ...(node.audioTracks?.length ? { audioTracks: structuredClone(node.audioTracks) } : {}) }
   }
   if (node.type === 'audio') {
     if (!node.source) return undefined
     const start = Math.max(0, node.trimStartMs ?? 0)
     const end = node.trimEndMs ?? node.durationMs
     if (!(end > start)) return undefined
-    return { id: node.id, kind: 'audio', source: node.source, title: node.title?.trim() || '音频', durationMs: Math.round(end - start), sourceStartMs: start, sourceEndMs: end }
+    return { id: node.id, kind: 'audio', source: node.source, title: node.title?.trim() || '音频', durationMs: Math.round(end - start), sourceStartMs: start, sourceEndMs: end, sourceDurationMs: node.durationMs }
   }
   if (node.type === 'image') {
     if (!node.source) return undefined
@@ -62,15 +66,15 @@ export function canvasMediaProjectDropTarget(nodes: CanvasNode[], memberIds: str
   if (sources.some(source => !source)) return
   const target = nodes.filter(node => !ids.has(node.id) && node.groupId === groupId && !node.hidden && !(node.type === 'html' && node.draft) && point.x >= node.x && point.x <= node.x + node.width && point.y >= node.y && point.y <= node.y + node.height).sort((a, b) => b.zIndex - a.zIndex || nodes.indexOf(b) - nodes.indexOf(a))[0]
   if (target?.type !== 'media-project' || blocked(target)) return
-  let neededTracks = 0
-  const visualSourceCount = sources.filter(source => Boolean(source && source.kind !== 'audio')).length
-  const emptyVisualTracks = target.tracks.filter(track => track.kind === 'video' && !track.locked && track.clips.length === 0).length
+  let tracks = target.tracks
+  let index = 0
   for (const source of sources) {
     if (!source || !projectSourceAccepted(target.projectKind, source)) return
-    if (projectSourceTrackKind(source) === 'audio' && !target.tracks.some(track => track.kind === 'audio' && !track.locked)) neededTracks = Math.max(neededTracks, 1)
+    const next = appendProjectSource(tracks, source, () => `drop-preview-${++index}`, { separateVideoTrack: true })
+    if (next === tracks) return
+    tracks = next
   }
-  neededTracks += Math.max(0, visualSourceCount - emptyVisualTracks)
-  return target.tracks.length + neededTracks <= MEDIA_PROJECT_MAX_TRACKS ? target : undefined
+  return target
 }
 
 /** 追加到可用的同类轨道末尾；视频素材可按需独立新建轨道，超出轨道上限时原样返回。 */
@@ -92,11 +96,16 @@ export function appendProjectSource(tracks: MediaProjectTrack[], source: MediaPr
   const startMs = options?.startMs === undefined
     ? track.clips.reduce((end, clip) => Math.max(end, clip.startMs + clip.durationMs), 0)
     : Math.max(0, Math.round(options.startMs))
+  const audio = source.kind === 'video' ? videoAudioProjectTracks(source.audioTracks ?? [], source.sourceStartMs ?? 0, source.sourceEndMs ?? (source.sourceStartMs ?? 0) + source.durationMs, startMs, createId) : []
+  if (next.length + audio.length > MEDIA_PROJECT_MAX_TRACKS) return tracks
   const clip: MediaProjectMediaClip = {
     id: createId(), kind: source.kind, source: source.source, title: source.title, startMs, durationMs: source.durationMs,
     ...(source.sourceStartMs === undefined ? {} : { sourceStartMs: source.sourceStartMs, sourceEndMs: source.sourceEndMs ?? source.sourceStartMs + source.durationMs }),
     ...(source.kind === 'audio' ? { volume: 1 } : {}),
+    ...(source.kind === 'video' && source.subtitles?.length ? { subtitles: structuredClone(source.subtitles) } : {}),
+    ...(source.kind === 'video' && source.audioTracks?.length ? { audioTracks: structuredClone(source.audioTracks) } : {}),
   }
   track.clips.push(clip)
+  next.push(...audio)
   return next
 }

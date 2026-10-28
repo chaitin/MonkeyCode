@@ -229,6 +229,20 @@ test('expanding long output preserves content; copying uses the full original va
   assert.equal(renderCopy().props['aria-label'], i18n.t('tools.copied'))
 })
 
+test('new and historical browser namespaces both use browser details', async () => {
+  const { ToolDetails: Details } = load(new URL('../src/entities/tool-call/ToolDetails.tsx', import.meta.url), {
+    ...dependencies,
+    './BrowserToolDetails': { BrowserToolDetails: () => React.createElement('span', { 'data-browser-details': 'true' }) },
+  })
+  const i18n = await locale()
+  for (const namespace of ['monkey_browser', 'monkeyai_browser']) {
+    const html = renderToStaticMarkup(React.createElement(I18nextProvider, { i18n }, React.createElement(Details, {
+      call: call(`mcp__${namespace}__browser_tabs`, {}), sessionId: 'session1',
+    })))
+    assert.ok(html.includes('data-browser-details'), namespace)
+  }
+})
+
 test('browser history renders what an operation recorded, and keeps opaque handles out of it', async () => {
   const { BrowserOperationDetails } = load(new URL('../src/entities/tool-call/BrowserToolDetails.tsx', import.meta.url), {
     ...dependencies,

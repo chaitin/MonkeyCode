@@ -379,6 +379,7 @@ test('video files open as playable previews, preserve their source session, and 
   const rendered = mounted.render()
   const video = elements(rendered).find(node => node.type === 'VideoFilePreview')
   assert.ok(video, '二进制/过大的视频不应继续显示无法预览')
+  assert.ok(elements(rendered).some(node => node.props.className === 'file-panel-body file-panel-video'), '文件视频应使用独立的自适应预览区')
   assert.deepEqual(video.props.scope, { accountId: 'account', sessionId: 'original' })
   assert.equal(video.props.path, path)
   assert.equal(video.props.active, true)
@@ -394,6 +395,7 @@ test('video files open as playable previews, preserve their source session, and 
     await tick()
     const view = missing.render()
     assert.equal(elements(view).some(node => node.type === 'VideoFilePreview'), false)
+    assert.equal(elements(view).some(node => node.props.className?.includes('file-panel-video')), false)
     assert.ok(text(view).includes(f.i18n.t('files.unavailable.' + reason)))
     missing.dispose()
   }

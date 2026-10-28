@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实会话页、生产样式、隔离会话数据与 Chromium。
- * [OUTPUT]: 验证思考单行原位刷新、完整历史展开、完成折叠、工具详情和减少动态效果，截图保存到临时目录。
+ * [OUTPUT]: 验证思考单行原位刷新、完整历史展开、完成折叠、程序内层调用默认收起、工具详情和减少动态效果，截图保存到临时目录。
  * [POS]: 手动界面回归：node apps/web/test/execution-trace.browser.mjs；不连接账号或执行示例命令。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -41,6 +41,11 @@ async function setPhase(page, phase) {
     }
     if (next === 'pure') parts = [{ type: 'thought', text: '先确认游戏状态与渲染边界，再连接键盘事件。' }]
     if (next === 'empty') parts = []
+    if (next === 'program') {
+      toolCalls.program = { ...call('program', 'ExecuteCode', { code: 'text(await tools.Read({ file_path: "notes.md" }))' }), status: 'in_progress' }
+      toolCalls.child = { ...call('child', 'Read', { file_path: '/workspace/notes.md' }), parentToolCallId: 'program' }
+      parts = ['program', 'child'].map(toolCallId => ({ type: 'tool_call', toolCallId }))
+    }
     if (next === 'done' || next === 'replying') parts.push({ type: 'text', text: '已用 React + Canvas 重写完成，工程在 `snake-react/`。\n\n可以开始运行并检查键盘控制。' })
     useSessions.setState(state => ({ views: { ...state.views, [id]: {
       ...state.views[id], status: next === 'done' ? 'idle' : 'running', newerCursor: null, tasks: [], plan: [], ask: null, question: null,
@@ -172,6 +177,19 @@ try {
     assert.match(await page.locator('.execution-thought-text').innerText(), /先确认游戏状态与渲染边界/)
     assert.match(await page.locator('.execution-thought-text').innerText(), /只在原位更新这一行/)
     assert.equal((await page.locator('.execution-summary-label').boundingBox()).x, (await page.locator('.execution-thought-text').boundingBox()).x)
+    await setPhase(page, 'program')
+    const program = page.locator('.execution-tool-trigger').first()
+    await program.waitFor()
+    assert.equal(await program.getAttribute('aria-expanded'), 'false')
+    assert.equal(await page.locator('.execution-step[data-nested]').count(), 0)
+    await program.click()
+    await page.locator('.execution-step[data-nested]').waitFor()
+    assert.equal(await program.getAttribute('aria-expanded'), 'true')
+    assert.match(await page.locator('.execution-step[data-nested]').innerText(), /notes.md/)
+    await program.click()
+    await page.locator('.execution-step[data-nested]').waitFor({ state: 'detached' })
+    assert.equal(await program.getAttribute('aria-expanded'), 'false')
+    await page.screenshot({ path: join(output, `${name}-program-collapsed.png`), animations: 'disabled' })
     await page.close()
   }
   assert.deepEqual(errors, [])

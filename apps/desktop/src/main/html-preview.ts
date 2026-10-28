@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖宿主确认的作用域、HTML 字节与受限资源读取器。
- * [OUTPUT]: 提供产物来源、页面及相对资源响应和取消回收。
+ * [OUTPUT]: 提供产物来源、共享预览 CSP、页面及相对资源响应和取消回收。
  * [POS]: HTML 只在专用 origin 执行，不将预览 URL 映射到控制端文件系统。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -12,7 +12,7 @@ import { MAX_HTML_PREVIEW_BYTES, WORKSPACE_IMAGE_CSP_SOURCES } from '@monkeyai/p
 
 export const HTML_PREVIEW_SCHEME = 'monkeyai-preview'
 export const MAX_RENDER_BYTES = 32 * 1024 * 1024
-const POLICY = `sandbox allow-scripts allow-same-origin; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob: https: ${WORKSPACE_IMAGE_CSP_SOURCES}; font-src data:; media-src data: blob: https:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'`
+export const HTML_PREVIEW_POLICY = `sandbox allow-scripts allow-same-origin; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob: https: ${WORKSPACE_IMAGE_CSP_SOURCES}; font-src data:; media-src data: blob: https:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'`
 const RESOURCE_POLICY = "sandbox allow-scripts allow-same-origin; default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; media-src 'self' data: blob: https:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'"
 
 export type HtmlResourceLoader = (relative: string, request: Request, signal: AbortSignal) => Promise<Response>
@@ -56,7 +56,7 @@ export class HtmlPreviewPages {
     const page = this.pages.get(this.key(request.url))
     const headers = {
       'Content-Type': 'text/html; charset=utf-8',
-      'Content-Security-Policy': page?.resources ? RESOURCE_POLICY : POLICY,
+      'Content-Security-Policy': page?.resources ? RESOURCE_POLICY : HTML_PREVIEW_POLICY,
       'Cache-Control': 'no-store',
       'Referrer-Policy': 'no-referrer',
       'X-Content-Type-Options': 'nosniff',

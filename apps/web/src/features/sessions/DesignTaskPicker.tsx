@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖设计目录、会话查询与页面给出的任务可用性。
- * [OUTPUT]: 提供任务类型、柱面模板轮播与设计资源选择及目录查询，保留详情和模板使用流程。
+ * [OUTPUT]: 提供任务类型、柱面模板轮播与设计资源选择及目录查询，保留详情和模板使用流程。分类一排放不下时，上下滚轮也能左右翻。
  * [POS]: 设计入口展示层；设计不可用时保留普通任务切换并说明原因。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -14,6 +14,7 @@ import { CylinderCarousel } from '@monkeyai/ui/components/cylinder-carousel'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@monkeyai/ui/components/dialog'
 import { useSessions } from '@/features/sessions/store'
 import { useDesignMedia } from './design-resource-media'
+import { categoryRowWheelDelta } from './category-row-wheel'
 import { designResourceFailure, designResourceFailureKey } from './design-resource-error'
 import '@/shared/styles/design-task.css'
 
@@ -71,7 +72,30 @@ export function DesignCategoryPicker({ primary, onPrimaryChange, disabled }: {
   disabled?: boolean
 }) {
   const { t } = useTranslation()
-  if (!primary) return <div className="design-category-row" role="group" aria-label={t('design.primaryCategory')}>
+  const row = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const el = row.current
+    if (!el) return
+    // React 的 onWheel 是 passive 的，拦不住页面跟着滚。
+    const onWheel = (event: WheelEvent) => {
+      const delta = categoryRowWheelDelta({
+        deltaX: event.deltaX,
+        deltaY: event.deltaY,
+        deltaMode: event.deltaMode,
+        ctrlKey: event.ctrlKey,
+        metaKey: event.metaKey,
+        scrollLeft: el.scrollLeft,
+        scrollWidth: el.scrollWidth,
+        clientWidth: el.clientWidth,
+      })
+      if (delta === undefined || !event.cancelable) return
+      event.preventDefault()
+      el.scrollLeft += delta
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [primary])
+  if (!primary) return <div ref={row} className="design-category-row" role="group" aria-label={t('design.primaryCategory')}>
     <button type="button" disabled={disabled} onClick={() => onPrimaryChange('poster', 'poster')}>
       <HugeiconsIcon icon={Image02Icon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.posterDesign')}
     </button>

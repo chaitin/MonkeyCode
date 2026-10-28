@@ -26,6 +26,18 @@ test('tool summaries describe the action and target without changing protocol in
   assert.equal(describeTool({ name: 'Read', title: 'Read', kind: 'read', input: { file_path: '/repo/a.ts', run_in_background: true } }).action, 'read')
 })
 
+test('code mode programs show only received summaries, never source code or legacy titles', () => {
+  const call = { name: 'ExecuteCode', title: 'ExecuteCode const secret = await tools.Read({})', input: { code: 'const secret = await tools.Read({})' } }
+  assert.equal(describeTool(call).summary, '')
+  assert.equal(describeTool({ ...call, summary: '' }).summary, '')
+  assert.equal(describeTool({ ...call, summary: '   ' }).summary, '')
+  const described = describeTool({ ...call, summary: '  已检查工具配置  ' })
+  assert.equal(described.summary, '已检查工具配置')
+  assert.equal(described.fullSummary, '已检查工具配置')
+  assert.equal(described.code, false)
+  assert.equal(described.isPath, false)
+})
+
 test('code mode programs use a readable action label and parse the inner call ledger without hiding the raw result', () => {
   const described = describeTool({ name: 'ExecuteCode', title: 'ExecuteCode', input: { code: 'const a = await tools.Bash({ command: "ls" })' } })
   assert.equal(described.action, 'executeCode')
@@ -92,6 +104,13 @@ test('unknown and partially streamed tools retain their identity and do not inve
   assert.deepEqual(describeTool({ name: 'mcp__monkeyai_browser__browser_builtin_open', kind: 'fetch', title: 'browser_builtin_open', input: { url: 'https://example.com/source' } }), {
     action: 'webFetch', summary: 'https://example.com/source', fullSummary: 'https://example.com/source', code: false, isPath: false,
   })
+})
+
+test('new browser namespace retains web actions alongside historical names', () => {
+  for (const namespace of ['monkey_browser', 'monkeyai_browser']) {
+    assert.equal(describeTool({ name: `mcp__${namespace}__browser_research`, title: 'browser_research', input: { queries: ['品牌'] } }).action, 'webSearch')
+    assert.equal(describeTool({ name: `mcp__${namespace}__browser_builtin_open`, title: 'browser_builtin_open', input: { url: 'https://example.com/' } }).action, 'webFetch')
+  }
 })
 
 test('MCP tool identity is independent of argument values and preserves the entire provider tool name', () => {

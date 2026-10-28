@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖实际自定义主题色契约、CSS 转换器、颜色适配器与隔离 DOM。
- * [OUTPUT]: 验证动态主题色与壁纸透明度、根级联与别名继承、预设恢复及独立浏览器脚本。
+ * [OUTPUT]: 验证动态主题色、深浅色壁纸透明度、悬停及卡片纸色依赖、根级联与别名继承、预设恢复及独立浏览器脚本。
  * [POS]: Win7 颜色兼容回归；读取实际壁纸样式，不读取用户偏好，未知赋值仍拒绝。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -28,12 +28,12 @@ const palette = `
 function wallpaperFixture() {
   const rules = []
   postcss.parse(readFileSync(new URL('../apps/web/src/shared/theme/background.css', import.meta.url), 'utf8')).walkRules(rule => {
-    if (['html[data-custom-background]', 'html:root[data-custom-background]', 'html:root[data-custom-background] .conversation-composer .composer-send:disabled'].includes(rule.selector)) rules.push(rule.toString())
+    if (['html[data-custom-background]', 'html[data-custom-background].dark', 'html:root[data-custom-background]', 'html:root[data-custom-background] .conversation-composer .composer-send:disabled'].includes(rule.selector)) rules.push(rule.toString())
   })
-  assert.equal(rules.length, 3)
+  assert.equal(rules.length, 4)
   return transformWin7Css(`
-    :root{--primary:red;--background:white;--foreground:black;--sidebar:#ccc;--sidebar-foreground:black;--sidebar-accent:#eee;--emboss-paper:#ddd}
-    .dark{--primary:blue;--background:black;--foreground:white;--sidebar:#222;--sidebar-foreground:white;--sidebar-accent:#333}
+    :root{--primary:red;--primary-hover:maroon;--background:white;--foreground:black;--card:white;--muted:#eee;--sidebar:#ccc;--sidebar-foreground:black;--sidebar-accent:#eee;--emboss-paper:#ddd}
+    .dark{--primary:blue;--primary-hover:navy;--background:black;--foreground:white;--card:#111;--muted:#222;--sidebar:#222;--sidebar-foreground:white;--sidebar-accent:#333}
     [data-accent=green]{--primary:lime}
     .dark[data-accent=green],.dark [data-accent=green]{--primary:green}
     :root[data-theme=paper]{--background:#ccc;--sidebar-foreground:#666;--sidebar-accent:white}
@@ -93,11 +93,16 @@ test('实际壁纸表达式跟随透明度，自定义色与预设色均有运�
   const panel = find(expression => expression.startsWith('color-mix(in oklab, var(--background) calc((1 - var(--theme-background-opacity, 0))'))
   const send = find(expression => expression.includes('var(--primary) 22%'))
   const highlight = find(expression => expression.includes('var(--sidebar-accent)'))
+  const control = find(expression => expression.includes('var(--primary) calc(var(--theme-control-alpha)'))
+  const hover = find(expression => expression.includes('var(--primary-hover)'))
+  const surface = find(expression => expression.includes('var(--background) calc(var(--theme-surface-alpha)'))
+  const card = find(expression => expression.includes('var(--card) calc(var(--theme-card-alpha)'))
+  const markdown = find(expression => expression.includes('var(--muted) calc(var(--theme-markdown-alpha)'))
   close(colorAt(result.css, ':root', highlight).alpha, .5)
   for (const theme of ['', '[data-theme=paper]']) {
     for (const dark of ['', '.dark']) {
       const selector = `:root${dark}${theme}[data-custom-background]`
-      close(colorAt(result.css, selector, highlight).alpha, .04, '壁纸覆盖根高亮，不能被命名主题覆盖回实色')
+      close(colorAt(result.css, selector, highlight).alpha, .07, '默认透明度下侧栏高亮是 14% tint 的半透明混色，不能被命名主题覆盖回实色')
     }
   }
   for (const opacity of [0, .25, 1]) {
@@ -107,6 +112,16 @@ test('实际壁纸表达式跟随透明度，自定义色与预设色均有运�
         const selector = `:root[data-win7-colors-active]${accent}${theme}[data-custom-background]`
         close(colorAt(css, selector, panel).alpha, 1 - opacity)
         close(colorAt(css, selector, send).alpha, .22 + .78 * (1 - opacity * .55))
+        close(colorAt(css, selector, highlight).alpha, (.08 + (1 - opacity) * .06) / 2)
+        close(colorAt(css, selector, control).alpha, Math.max(.72, 1 - opacity * .28))
+        close(colorAt(css, selector, hover).alpha, Math.max(.72, 1 - opacity * .28))
+        close(colorAt(css, selector, card).alpha, Math.max(.28, 1 - opacity * 1.8))
+        close(colorAt(css, selector, markdown).alpha, Math.max(.42, 1 - opacity * 1.4))
+        for (const dark of ['', '.dark']) {
+          const actual = colorAt(css, `:root[data-win7-colors-active]${dark}${accent}${theme}[data-custom-background]`, surface)
+          close(actual.alpha, dark ? Math.max(.04, 1 - opacity * 3.68) : Math.max(.06, 1 - opacity * 3.36))
+          close(actual.r, theme ? .8 : dark ? 0 : 1)
+        }
       }
     }
     assert.equal(analyzeStylesheets([{file: 'wallpaper.css', css}]).summary.total, 0)

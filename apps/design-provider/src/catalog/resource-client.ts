@@ -1,9 +1,11 @@
 /**
  * [INPUT]: 依赖协议类型与显式注入的传输（config/token/本机桥接/hub）。
- * [OUTPUT]: 提供三源（respub、monkeyai、ohmyinspire）快照、列表、详情、下载、媒体与 taxonomy；respub 探测失败后按退避自动重试。封面只用静图，预览视频不写入 previewUrl。
+ * [OUTPUT]: 提供三源（respub、monkeyai、ohmyinspire）快照、列表、详情、下载、媒体与 taxonomy；respub 探测失败后按退避自动重试。风格静图支持无扩展名地址；所有来源的系统列表按快照缓存补全详情或资源包 metadata.json 中的色板与分类。
  * [POS]: design-provider 的远程资源客户端；网络与身份全部由调用方注入，不读全局配置。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import { createHash } from 'node:crypto'
+import { readZipAsync } from '../task/zip.ts'
 import { DEFAULT_OHMYINSPIRE_BASE_URL, DEFAULT_RESPUB_BASE_URL } from '../config.ts'
 import { errorDetail } from '../errors.ts'
 import type {
@@ -146,6 +148,7 @@ export function createResourceClient(transport: ResourceTransport, options: Reso
   // config 惰性加载：云端可用时完全不请求它。
   let config: DesignResourcesConfig | null = null
   const snapshots = new Map<DesignSourceKind, DesignResourceSnapshot>()
+  const systemDisplays = new Map<string, Promise<Pick<DesignCatalogItem, 'category' | 'colors' | 'capabilities'>>>()
   const respubBase = options.respubBaseUrl ? normalizeBase(options.respubBaseUrl) : DEFAULT_RESPUB_BASE_URL
   const ohmyinspireBase = options.ohmyinspireBaseUrl ? normalizeBase(options.ohmyinspireBaseUrl) : DEFAULT_OHMYINSPIRE_BASE_URL
   const now = options.now ?? Date.now
@@ -333,6 +336,7 @@ export function createResourceClient(transport: ResourceTransport, options: Reso
     },
 
     async list(source, kind, params = {}) {
+      const started = generation
       const query = await commonQuery(source)
       if (params.page !== undefined) query.set('page', String(params.page))
       if (params.pageSize !== undefined) query.set('page_size', String(params.pageSize))
@@ -343,7 +347,50 @@ export function createResourceClient(transport: ResourceTransport, options: Reso
       const data = await json(source, listPath(kind), query)
       const items = Array.isArray(data.items) ? data.items : []
       const snapshot = await ensureSnapshot(source)
-      return items.map((item) => catalogItem(item, kind, snapshot))
+      const result = items.map((item) => catalogItem(item, kind, snapshot))
+      if (kind !== 'design-system') return result
+      // 任一来源的列表都可能只有摘要；缺少展示字段时按同摘要读取详情，不以来源判断字段是否齐全。
+      for (let offset = 0; offset < result.length; offset += 6) {
+        await Promise.all(result.slice(offset, offset + 6).map(async (item, index) => {
+          if (item.colors?.length && item.category) return
+          const key = JSON.stringify([source, item.ref.publisherId, item.ref.version, item.ref.id, item.ref.digest])
+          let display = systemDisplays.get(key)
+          if (!display) {
+            display = this.detail(source, kind, item.ref.id, item.ref.digest).then(async detail => {
+              let metadata: Record<string, unknown> = {}
+              // 云端导入包的详情可能只有 file_roles，分类和色板仍在包内 metadata.json。
+              if ((!detail.category || !detail.colors?.length) && detail.downloadUrl) {
+                const archive = await this.download(source, item.ref)
+                if (archive.bytes.byteLength > 100 * 1024 * 1024) throw new DesignResourceError('invalid_response', 200, '设计系统资源包过大')
+                const entries = await readZipAsync(Buffer.from(archive.bytes), { maxFiles: 500, maxBytes: 100 * 1024 * 1024 }, AbortSignal.timeout(ZIP_TIMEOUT))
+                const matches = entries.filter(entry => entry.name === 'metadata.json' || entry.name === `design-system-${item.ref.id}/metadata.json`)
+                if (matches.length > 1) throw new DesignResourceError('invalid_response', 200, '设计系统包含重复元数据')
+                const entry = matches[0]
+                if (entry) {
+                  const expected = detail.files?.find(file => file.path === entry.name)
+                  if (expected && (expected.size !== entry.data.length || expected.sha256 !== `sha256:${createHash('sha256').update(entry.data).digest('hex')}`)) throw new DesignResourceError('resource_version_mismatch', 409, '设计系统元数据摘要不一致')
+                  const parsed: unknown = JSON.parse(entry.data.toString('utf8'))
+                  if (!isRecord(parsed)) throw new DesignResourceError('invalid_response', 200, '设计系统元数据格式异常')
+                  metadata = parsed
+                }
+              }
+              return {
+                ...(detail.category ? { category: detail.category } : typeof metadata.category === 'string' ? { category: metadata.category } : {}),
+                ...(detail.colors?.length ? { colors: detail.colors } : Array.isArray(metadata.colors) ? { colors: metadata.colors.filter((color): color is string => typeof color === 'string') } : {}),
+                ...(detail.capabilities?.length ? { capabilities: detail.capabilities } : Array.isArray(metadata.capabilities) ? { capabilities: metadata.capabilities.filter((value): value is string => typeof value === 'string') } : {}),
+              }
+            })
+            if (generation === started) systemDisplays.set(key, display)
+          }
+          try {
+            result[offset + index] = { ...item, ...await display }
+          } catch (error) {
+            if (systemDisplays.get(key) === display) systemDisplays.delete(key)
+            throw error
+          }
+        }))
+      }
+      return result
     },
 
     async detail(source, kind, id, digest) {
@@ -527,6 +574,7 @@ export function createResourceClient(transport: ResourceTransport, options: Reso
       const hadState = config !== null || snapshots.size > 0 || respubProbe !== undefined || anonymousProbe !== undefined
       config = null
       snapshots.clear()
+      systemDisplays.clear()
       respubProbe = undefined
       respubFailures = 0
       respubRetryAt = 0
@@ -653,10 +701,15 @@ function isMotionPreview(value: string | undefined, previewType: string | undefi
 }
 
 /** 卡片封面必须是静图。预览视频和 html 不能塞进 img，否则案例区只剩灰底。 */
-function stillPreviewUrl(rawPreview: string | undefined, poster: string | undefined, nestedUrl: string | undefined, previewType: string | undefined): string | undefined {
-  if (rawPreview && isStillImageUrl(rawPreview) && !isMotionPreview(rawPreview, previewType)) return rawPreview
+function stillPreviewUrl(rawPreview: string | undefined, poster: string | undefined, nestedUrl: string | undefined, previewType: string | undefined, kind: DesignResourceKind): string | undefined {
+  const isImage = (url: string) => {
+    if (isMotionPreview(url, previewType) || previewType === 'html') return false
+    const extensionless = !/\.[^/]+$/.test(previewPath(url))
+    return isStillImageUrl(url) || (extensionless && (kind === 'style' || previewType === 'image'))
+  }
+  if (rawPreview && isImage(rawPreview)) return rawPreview
   if (poster) return poster
-  if (nestedUrl && isStillImageUrl(nestedUrl)) return nestedUrl
+  if (nestedUrl && isImage(nestedUrl)) return nestedUrl
   return undefined
 }
 
@@ -691,6 +744,10 @@ function catalogItem(value: unknown, kind: DesignResourceKind, snapshot: DesignR
   const ref: DesignResourceRef = { kind, id, version: parameter, digest, publisherId: snapshot.source.publisherId }
   const title = localized(value.localizedTitle, 'zh') || localized(value.localized_title, 'zh')
   const description = localized(value.localizedDescription, 'zh') || localized(value.localized_description, 'zh')
+  const metadata = kind === 'design-system' && isRecord(value.metadata) ? value.metadata : {}
+  const category = value.category ?? metadata.category
+  const colors = value.colors ?? metadata.colors
+  const capabilities = value.capabilities ?? metadata.capabilities
   const card = isRecord(value.card_preview) ? value.card_preview : undefined
   // 风格条目在匿名公开目录里用嵌套 preview.url。模板的 preview_url 经常是 mp4 或 html，静图在 card_preview.poster_url。
   const nested = isRecord(value.preview) ? value.preview : undefined
@@ -700,7 +757,7 @@ function catalogItem(value: unknown, kind: DesignResourceKind, snapshot: DesignR
   const poster = typeof card?.poster_url === 'string' ? card.poster_url : undefined
   const nestedUrl = typeof nested?.url === 'string' ? nested.url : undefined
   const previewType = typeof nested?.type === 'string' ? nested.type : undefined
-  const previewUrl = absolute(stillPreviewUrl(rawPreview, poster, nestedUrl, previewType))
+  const previewUrl = absolute(stillPreviewUrl(rawPreview, poster, nestedUrl, previewType, kind))
   const previewVideoUrl = absolute(typeof card?.video_url === 'string' ? card.video_url : isMotionPreview(rawPreview, previewType) ? rawPreview : undefined)
   const download = isRecord(value.download) && typeof value.download.url === 'string' ? value.download.url : undefined
   const downloadUrl = absolute(typeof value.download_url === 'string' ? value.download_url : download)
@@ -714,10 +771,10 @@ function catalogItem(value: unknown, kind: DesignResourceKind, snapshot: DesignR
     ...(typeof card?.width === 'number' ? { previewWidth: card.width } : {}),
     ...(typeof card?.height === 'number' ? { previewHeight: card.height } : {}),
     ...(typeof value.examplePrompt === 'string' ? { examplePrompt: value.examplePrompt } : typeof value.example_prompt === 'string' ? { examplePrompt: value.example_prompt } : {}),
-    ...(typeof value.category === 'string' ? { category: value.category } : {}),
+    ...(typeof category === 'string' ? { category } : {}),
     ...(typeof value.context === 'string' ? { context: value.context } : {}),
-    ...(Array.isArray(value.colors) ? { colors: value.colors.filter((color): color is string => typeof color === 'string') } : {}),
-    ...(Array.isArray(value.capabilities) ? { capabilities: value.capabilities.filter((capability): capability is string => typeof capability === 'string') } : {}),
+    ...(Array.isArray(colors) ? { colors: colors.filter((color): color is string => typeof color === 'string') } : {}),
+    ...(Array.isArray(capabilities) ? { capabilities: capabilities.filter((capability): capability is string => typeof capability === 'string') } : {}),
     ...(typeof value.recommended === 'boolean' ? { recommended: value.recommended } : {}),
     ...(localizedMap(value.localizedTitle ?? value.localized_title) ? { localizedTitle: localizedMap(value.localizedTitle ?? value.localized_title) } : {}),
     ...(localizedMap(value.localizedDescription ?? value.localized_description) ? { localizedDescription: localizedMap(value.localizedDescription ?? value.localized_description) } : {}),

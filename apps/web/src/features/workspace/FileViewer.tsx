@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 ACP 差异、设备文件引用、文件服务与原生预览组件。
- * [OUTPUT]: 按来源切换本机/鉴权远程视频、文档、源码与差异；已有画布导航的PPTX可隐藏重复工具栏。
+ * [OUTPUT]: 按来源切换本机/鉴权远程视频、文档、源码与差异；视频独占可用预览区，已有画布导航的PPTX可隐藏重复工具栏。
  * [POS]: workspace 文件查看入口；按引用的来源会话读取，源码支持行号定位。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -117,7 +117,7 @@ export function FileViewer({ scope, file, cwd, active, hideToolbar = false }: { 
           {t('session.loading')}
         </div>
       ) : (
-        <div className={'file-panel-body' + (mode === 'preview' && (data.kind === 'html' || data.kind === 'markdown' || isOffice) ? ' file-panel-page' : '')} aria-busy={loading}>
+        <div className={'file-panel-body' + (mode === 'preview' && (data.kind === 'html' || data.kind === 'markdown' || isOffice) ? ' file-panel-page' : mode === 'preview' && hasVideoPreview ? ' file-panel-video' : '')} aria-busy={loading}>
           {data.kind === 'unavailable' && !isOffice && !hasVideoPreview && <p className="file-panel-notice">{t('files.unavailable.' + data.reason)}</p>}
           {mode === 'changes' && diff ? (
             <GitDiff diff={diff} content={data.content} />

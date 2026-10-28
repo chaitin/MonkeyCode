@@ -577,8 +577,9 @@ export class DesignCanvasService {
   async importProjectSource(sessionId: string, input: { nodeId: string; kind: 'video' | 'audio' | 'image' } & ({ sourcePath: string; dataUrl?: never; name?: never } | { dataUrl: string; name: string; sourcePath?: never })): Promise<{ source: string }> {
     const location = await this.location(sessionId)
     const checkTarget = () => {
-      const target = this.canvases.get(location).nodes.find((node): node is MediaProjectCanvasNode => node.id === input.nodeId && node.type === 'media-project')
-      if (!target || target.locked || target.projectKind === 'audio' && input.kind !== 'audio') throw new CanvasError('invalid_canvas_media_project_target')
+      const target = this.canvases.get(location).nodes.find(node => node.id === input.nodeId)
+      const accepted = target?.type === 'media-project' ? target.projectKind === 'video' || input.kind === 'audio' : target?.type === 'video' && !target.empty && Boolean(target.source) && !target.clips?.length && input.kind === 'audio'
+      if (!target || target.locked || !accepted) throw new CanvasError('invalid_canvas_media_project_target')
       this.activity.assertIdle(sessionId, [target.id])
     }
     this.wrap(checkTarget)
@@ -1333,6 +1334,7 @@ export class DesignCanvasService {
         ...(target.parameters === undefined ? {} : { parameters: target.parameters }),
         ...(target.colorGrading ? { colorGrading: target.colorGrading } : {}),
         ...(target.subtitles ? { subtitles: target.subtitles } : {}),
+        ...(target.audioTracks ? { audioTracks: target.audioTracks } : {}),
       })
       const parameters = { ...target?.parameters, ...input.parameters, durationSeconds: input.durationMs / 1000 }
       // 成片实际像素比例优先；空容器的1:1只是占位，不能反过来裁切生成结果。

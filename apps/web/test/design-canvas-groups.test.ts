@@ -8,7 +8,7 @@ import * as HugeiconsCore from '@hugeicons/core-free-icons'
 import type { CanvasDocument, CanvasNode, CanvasOperation, GroupCanvasNode, TextCanvasNode } from '@monkeyai/protocol'
 import { MAX_CANVAS_GROUP_MEMBERS } from '@monkeyai/protocol'
 import { applyCanvasOperation } from '../../design-provider/src/canvas/store.ts'
-import { arrangeCanvasGroup, canvasGroupDropTarget, canvasGroupLeaveTarget, canvasScopeNodes, canvasSelectedContentNodes, createCanvasGroup, groupBreadcrumbAvoidance, groupBreadcrumbChromeEdges, moveCanvasNodesToGroup, removeCanvasNodesFromGroup, ungroupCanvasNodes } from '../src/features/design-canvas/canvas-groups.ts'
+import { arrangeCanvasGroup, canvasGroupDropTarget, canvasGroupLeaveTarget, canvasScopeNodes, canvasSelectedContentNodes, canvasSelectionWithoutContentNode, createCanvasGroup, groupBreadcrumbAvoidance, groupBreadcrumbChromeEdges, moveCanvasNodesToGroup, removeCanvasNodesFromGroup, ungroupCanvasNodes } from '../src/features/design-canvas/canvas-groups.ts'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader } from './helpers/load-source.ts'
 
@@ -21,11 +21,33 @@ test('group operations keep original nodes and expose only the current level', (
   assert.equal(canvasScopeNodes(grouped.nodes).length, 1)
   assert.equal(canvasScopeNodes(grouped.nodes, 'group').length, 100)
   assert.deepEqual(canvasSelectedContentNodes(grouped.nodes, ['group', '0']).map(node => node.id), original.nodes.map(node => node.id))
+  const dismissed = canvasSelectionWithoutContentNode(grouped.nodes, { nodeIds: ['group', '0'], focusedNodeId: 'group' }, '0')
+  assert.equal(dismissed.nodeIds.includes('0'), false)
+  assert.equal(dismissed.nodeIds.includes('group'), false)
+  assert.equal(dismissed.nodeIds.includes('1'), true)
+  assert.equal(grouped.nodes.some(node => node.id === '0'), true, '叉掉只取消选中，不删除容器')
   assert.deepEqual(grouped.nodes[0], { ...original.nodes[0], groupId: 'group' })
   const restored = applyCanvasOperation(grouped, ungroupCanvasNodes(grouped.nodes, 'group'))
   assert.deepEqual(restored.nodes, original.nodes)
   assert.throws(() => createCanvasGroup(grouped.nodes, ['group', '0'], 1, 'nested'))
   assert.throws(() => createCanvasGroup(original.nodes, ['missing', '0'], 1, 'invalid'))
+})
+
+test('dismissing one selected container leaves the others selected and does not delete nodes', () => {
+  const nodes = [shot('a'), shot('b'), shot('c')]
+  assert.deepEqual(canvasSelectionWithoutContentNode(nodes, { nodeIds: ['a', 'b', 'c'], focusedNodeId: 'a' }, 'b'), { nodeIds: ['a', 'c'], focusedNodeId: 'a' })
+  assert.deepEqual(canvasSelectionWithoutContentNode(nodes, { nodeIds: ['a', 'b'], focusedNodeId: 'b' }, 'b'), { nodeIds: ['a'], focusedNodeId: 'a' })
+  assert.deepEqual(canvasSelectionWithoutContentNode(nodes, { nodeIds: ['a'], focusedNodeId: 'a' }, 'a'), { nodeIds: [] })
+  assert.deepEqual(canvasSelectionWithoutContentNode(nodes, { nodeIds: ['a', 'mystery'], focusedNodeId: 'a' }, 'a'), { nodeIds: ['mystery'], focusedNodeId: 'mystery' })
+  const grouped = applyCanvasOperation(documentOf(nodes), createCanvasGroup(nodes, ['a', 'b', 'c'], 1, 'group'))
+  const member = canvasSelectionWithoutContentNode(grouped.nodes, { nodeIds: ['group'], focusedNodeId: 'group' }, 'b')
+  assert.deepEqual(new Set(member.nodeIds), new Set(['a', 'c']))
+  assert.equal(member.nodeIds.includes('group'), false)
+  assert.equal(member.nodeIds.includes('b'), false)
+  assert.equal(grouped.nodes.some(node => node.id === 'b'), true)
+  const outside = [...grouped.nodes, shot('d')]
+  assert.deepEqual(canvasSelectionWithoutContentNode(outside, { nodeIds: ['group', 'd'], focusedNodeId: 'd' }, 'd'), { nodeIds: ['group'], focusedNodeId: 'group' })
+  assert.deepEqual(canvasSelectionWithoutContentNode(grouped.nodes, { nodeIds: ['a', 'b'], focusedNodeId: 'a' }, 'a'), { nodeIds: ['b'], focusedNodeId: 'b' })
 })
 
 test('arranging a group sorts names naturally and preserves content, sizes and undo history', async () => {

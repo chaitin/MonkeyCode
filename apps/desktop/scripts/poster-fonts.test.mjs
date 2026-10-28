@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 海报字体声明解析与 unicode-range 覆盖判断模块。
- * [OUTPUT]: 验证带引号/不带引号的字族、资源路径和中文/拉丁字符范围判断。
+ * [OUTPUT]: 验证字族解析、字符范围及字体失败后的关联诊断与清理。
  * [POS]: 字体 CSS 解析回归；不启动 Electron 或浏览器。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -51,4 +51,33 @@ test('poster font unicode ranges decide which slices cover actual copy', () => {
 test('malformed poster font declarations fail instead of silently dropping a family', () => {
   assert.throws(() => parsePosterFontFaces("@font-face{font-family:'Broken';font-display:swap}"), /缺少字族或资源路径/)
   assert.throws(() => parsePosterFontFaces('@font-face{src:url(broken.ttf)}'), /缺少字族或资源路径/)
+})
+
+for (const cleanupHangs of [false, true]) test('font cleanup is bounded without recording target text: ' + cleanupHangs, async () => {
+  const { preparePosterFonts } = loadModule(join(desktop, 'poster-fonts.ts'))
+  const { createPreviewTrace } = loadModule(join(desktop, '../../../../packages/capability-kit/src/preview-trace.ts'))
+  const logs = []
+  const { createPreviewTask } = loadModule(join(desktop, '../../../../packages/capability-kit/src/preview-task.ts'))
+  const task = createPreviewTask(cleanupHangs ? 20 : 50_000)
+  const baseTrace = createPreviewTrace('font-request', 'font-test', line => logs.push(JSON.parse(line.slice('[preview-trace] '.length))))
+  const trace = { ...baseTrace, step: (stage, run) => baseTrace.step(stage, () => task.run(run)) }
+  let scripts = 0, attached = false
+  const error = new Error('private target text')
+  const contents = {
+    executeJavaScript: async () => ++scripts === 1 ? [{ id: '0', parent: '0', family: 'Test', text: 'private-copy', weight: '400', style: 'normal' }] : scripts === 3 && cleanupHangs ? new Promise(() => {}) : undefined,
+    debugger: {
+      isAttached: () => attached,
+      attach: () => { attached = true },
+      detach: () => { attached = false },
+      sendCommand: async name => { if (name === 'DOM.getDocument') throw error; return {} },
+    },
+  }
+  try { await assert.rejects(preparePosterFonts(contents, ['Test'], () => 'private-css', trace), value => cleanupHangs ? value.code === 'canvas_preview_timeout' : value === error) }
+  finally { task.close(); trace.close() }
+  assert.equal(scripts, 3, 'collect, install and cleanup scripts all ran')
+  assert.equal(attached, false)
+  assert.ok(logs.some(event => event.stage === 'fonts-dom-document' && event.status === 'error'))
+  assert.ok(logs.some(event => event.stage === 'fonts-debugger-detach' && event.status === 'done'))
+  assert.ok(logs.some(event => event.stage === 'fonts-cleanup' && event.status === (cleanupHangs ? 'error' : 'done')))
+  assert.ok(!JSON.stringify(logs).includes('private'))
 })

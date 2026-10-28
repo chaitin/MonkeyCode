@@ -1,18 +1,50 @@
 // [INPUT]: 依赖真实存储投影、消息发送入口和可控 JSON-RPC 连接。
-// [OUTPUT]: 验证正文和工具摘要分流、临时进度截断及历史原文保真。
+// [OUTPUT]: 验证正文和工具摘要分流、历史原文保真，以及内层工具事件的参数和父调用字段隔离。
 // [POS]: 实时正文预算回归；普通增量和未协商连接继续使用原通知。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/chaitin/MonkeyAI/runtime/internal/engine"
 	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 )
+
+func TestInnerToolCallPreservesNameInputAndProgramParent(t *testing.T) {
+	for _, outerParent := range []string{"", "agent-call"} {
+		t.Run("outer-parent-"+outerParent, func(t *testing.T) {
+			var ev engine.Event
+			payload := map[string]any{
+				"type": "tool_call", "tool_call_id": "inner-1", "parent_tool_call_id": outerParent,
+				"data": map[string]any{"id": "inner-1", "name": "Read", "input": map[string]any{"file_path": "README.md"}, "parent_tool_call_id": "exec-1"},
+			}
+			encoded, _ := json.Marshal(payload)
+			if err := json.Unmarshal(encoded, &ev); err != nil {
+				t.Fatal(err)
+			}
+			outcome := translateEngineEvent(&ev, &eventSession{}, nil)
+			if len(outcome.Updates) != 1 {
+				t.Fatalf("inner call was hidden: %#v", outcome)
+			}
+			update := outcome.Updates[0]
+			if update["sessionUpdate"] != "tool_call" || update["toolCallId"] != "inner-1" || update["name"] != "Read" {
+				t.Fatalf("wrong tool identity: %#v", update)
+			}
+			if !reflect.DeepEqual(update["rawInput"], map[string]any{"file_path": "README.md"}) {
+				t.Fatalf("lost tool input: %#v", update)
+			}
+			if !reflect.DeepEqual(update["_meta"], map[string]any{"parentToolCallId": "exec-1"}) || ev.ParentToolCallID != outerParent {
+				t.Fatalf("program parent and subagent parent were conflated: %#v", update)
+			}
+		})
+	}
+}
 
 func TestLargeContentUsesHistoryRefreshWithoutLosingText(t *testing.T) {
 	disk, err := store.NewStore(t.TempDir(), nil)

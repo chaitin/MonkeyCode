@@ -1,8 +1,18 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { createElement, act } from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader } from './helpers/load-source.ts'
+
+test('the chat width resize grip is vertically centered on the full panel', () => {
+  const css = readFileSync(new URL('../src/features/design-canvas/design-canvas.css', import.meta.url), 'utf8')
+  const handle = css.match(/\.design-chat-resize-handle\s*\{([^}]+)\}/)![1]!
+  const top = Number(handle.match(/\btop:\s*([\d.]+)px/)![1])
+  const bottom = Number(handle.match(/\bbottom:\s*([\d.]+)px/)![1])
+  assert.equal(top, bottom, 'unequal vertical insets shift the grip away from the panel midpoint')
+  assert.match(css, /\.design-chat-resize-handle::after\s*\{[^}]*top:\s*50%[^}]*transform:\s*translateY\(-50%\)/)
+})
 
 test('clicking the chat dock button reveals a grip that can move the panel', async (t) => {
   const dom = createMarkdownDom()

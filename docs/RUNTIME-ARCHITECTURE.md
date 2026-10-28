@@ -140,6 +140,8 @@ GET  /health
 
 浏览器能力的清单由 main 生成：`provides.mcp = [{ name: 'monkeyai_browser', url: descriptor.endpoint, headers: { Authorization: 'Bearer ' + bearer }, agent: true, tools: BROWSER_TOOL_NAMES }]`，`session.auto: true`，`profiles.default.preload_tools = ['mcp__monkeyai_browser__browser_tabs']`，`lifecycle: true`。渲染能力：`provides.mcp = [{ name: 'monkeyai-render', agent: false, tools: ['render_html'] }]`，没有 `session` 段。
 
+Agent 的工具前缀与服务身份分离：runtime 给画布、浏览器、媒体分别下发 `tool_namespace: monkey_canvas / monkey_browser / monkey_media`。模型清单只显示新前缀，旧 `name`、预加载声明、资源选择键和工作流权限保持稳定；旧完整工具名仍可调用同一工具，不重写历史会话。
+
 ### 4.2 注册
 
 能力进程用本机 token 连 `/acp`，先按普通客户端 `initialize`，然后：

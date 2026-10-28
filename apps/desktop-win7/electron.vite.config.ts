@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖兼容入口、共享主进程、PPTX 禁用适配器、Rollup 语法树与固定 Electron 22。
+ * [INPUT]: 依赖兼容入口、共享主进程、PPTX/独立截图禁用适配器、Rollup 语法树与固定 Electron 22。
  * [OUTPUT]: 构建 Node 16.17 目标的 main/preload，从模块图和产物加载语句拒绝现代图像原生依赖。
  * [POS]: Win7 构建边界；PPTX 实现在解析时替换，避免关闭的能力在启动时加载 sharp。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -42,15 +42,17 @@ function inspectLoads(value: unknown, check: (id: string) => void): void {
 }
 
 function win7Capabilities(): Plugin {
-  const sharedExport = normalizePath(resolve(__dirname, '../desktop/src/main/pptx-export.ts'))
-  const disabledExport = resolve(__dirname, 'src/adapters/pptx-export.ts')
+  const replacements = new Map(['pptx-export', 'browser-preview'].map(name => [
+    normalizePath(resolve(__dirname, '../desktop/src/main/' + name + '.ts')),
+    resolve(__dirname, 'src/adapters/' + name + '.ts'),
+  ]))
   return {
     name: 'win7-capabilities',
     enforce: 'pre',
     async resolveId(source, importer) {
-      if (!/(?:^|\/)pptx-export(?:\.ts)?$/.test(source)) return null
+      if (!/(?:^|\/)(?:pptx-export|browser-preview)(?:\.ts)?$/.test(source)) return null
       const resolved = await this.resolve(source, importer, { skipSelf: true })
-      return resolved && normalizePath(resolved.id) === sharedExport ? disabledExport : null
+      return resolved ? replacements.get(normalizePath(resolved.id)) ?? null : null
     },
     generateBundle(_options, bundle) {
       const check = (id: string, file?: string) => {

@@ -224,6 +224,7 @@ export interface VideoCanvasVersion {
   parameters?: VideoGenerationParameters
   colorGrading?: VideoColorGrading
   subtitles?: VideoSubtitle[]
+  audioTracks?: VideoAudioTrack[]
 }
 
 export interface VideoColorLut {
@@ -293,6 +294,20 @@ export interface VideoTimelineClip {
   durationMs: number
 }
 
+/** 非破坏性附加音轨，音频素材区间与挂载位置分别保存。 */
+export interface VideoAudioTrack {
+  id: string
+  source: string
+  title?: string
+  /** 挂载位置相对原视频，裁剪视频不改动此时间。 */
+  startMs: number
+  sourceStartMs: number
+  sourceEndMs: number
+  sourceDurationMs: number
+  volume: number
+  muted?: boolean
+}
+
 /** 轻量视频字幕；位置是画面中的中心点比例，字号以 1080px 画面高度为基准，时间相对原视频。 */
 export interface VideoSubtitle {
   id: string
@@ -324,6 +339,7 @@ export interface VideoCanvasNode extends CanvasNodeBase {
   watermark?: VideoWatermark
   colorGrading?: VideoColorGrading
   subtitles?: VideoSubtitle[]
+  audioTracks?: VideoAudioTrack[]
   clips?: VideoTimelineClip[]
   /** GIF 输出画幅与裁剪设置，独立于画布上容器的显示尺寸。 */
   sequenceCanvas?: VideoSequenceCanvas
@@ -498,6 +514,10 @@ export interface MediaProjectMediaClip {
   effects?: MediaProjectEffect[]
   transform?: MediaProjectTransform
   colorGrading?: VideoColorGrading
+  /** 随视频片段保留的容器字幕，时间仍相对原视频，跟随片段裁剪与变速。 */
+  subtitles?: VideoSubtitle[]
+  /** 源容器音轨快照，供素材库再次添加；播放使用已拆出的独立音轨。 */
+  audioTracks?: VideoAudioTrack[]
   chromaKey?: MediaProjectChromaKey
   masks?: MediaProjectMask[]
   transition?: MediaProjectTransition
@@ -573,7 +593,7 @@ export interface CanvasNodeCommonPatch {
 export type CanvasNodePatch =
   | (CanvasNodeCommonPatch & { type: 'image'; source?: string; preview?: string | null; rotation?: number; flipX?: boolean; flipY?: boolean; opacity?: number; crop?: CanvasCrop | null; mask?: CanvasPoint[] | null; markups?: ImageMarkup[] | null; layerGroupId?: string | null; layerKind?: ImageCanvasNode['layerKind'] | null; compositeKey?: string; compositeError?: string | null })
   | (CanvasNodeCommonPatch & { type: 'html'; entry?: string; empty?: boolean | null; draft?: boolean; preview?: string | null; passThrough?: boolean })
-  | (CanvasNodeCommonPatch & { type: 'video'; source?: string; empty?: boolean | null; durationMs?: number | null; trimStartMs?: number | null; trimEndMs?: number | null; parameters?: VideoGenerationParameters | null; versions?: VideoCanvasVersion[]; watermark?: VideoWatermark | null; colorGrading?: VideoColorGrading | null; subtitles?: VideoSubtitle[] | null; clips?: VideoTimelineClip[]; sequenceCanvas?: VideoSequenceCanvas | null; loopCount?: number | null })
+  | (CanvasNodeCommonPatch & { type: 'video'; source?: string; empty?: boolean | null; durationMs?: number | null; trimStartMs?: number | null; trimEndMs?: number | null; parameters?: VideoGenerationParameters | null; versions?: VideoCanvasVersion[]; watermark?: VideoWatermark | null; colorGrading?: VideoColorGrading | null; subtitles?: VideoSubtitle[] | null; audioTracks?: VideoAudioTrack[] | null; clips?: VideoTimelineClip[]; sequenceCanvas?: VideoSequenceCanvas | null; loopCount?: number | null })
   | (CanvasNodeCommonPatch & { type: 'audio'; source?: string; durationMs?: number; trimStartMs?: number | null; trimEndMs?: number | null })
   | (CanvasNodeCommonPatch & { type: 'text'; production?: CanvasProduction | null; content?: string; contentFormat?: 'plain' | 'markdown' | null; textRole?: CanvasTextRole | null; sourceNodeId?: string | null; sourceContent?: string | null; fontFamily?: string; fontSize?: number; fontWeight?: number; color?: string; textAlign?: CanvasTextStyle['textAlign']; lineHeight?: number; letterSpacing?: number; backgroundColor?: string | null; opacity?: number })
   | (CanvasNodeCommonPatch & { type: 'media-project'; projectKind?: MediaProjectKind; durationMs?: number; tracks?: MediaProjectTrack[] })

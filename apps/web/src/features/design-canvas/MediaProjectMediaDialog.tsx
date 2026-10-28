@@ -23,12 +23,12 @@ type Filter = typeof filters[number]['id']
 const matchesFilter = (item: MediaCandidate, filter: Filter) => filter === 'all' || (filter === 'svg' ? isSvgFile(item.title) : item.kind === filter)
 const formatDuration = (ms: number) => `${Math.floor(ms / 60_000).toString().padStart(2, '0')}:${Math.floor(ms % 60_000 / 1000).toString().padStart(2, '0')}`
 
-export function MediaProjectMediaDialog({ sessionId, designPath, node, sources, graphicOnly, initialFiles, onImport, onClose }: {
+export function MediaProjectMediaDialog({ sessionId, designPath, node, sources, imageOnly, initialFiles, onImport, onClose }: {
   sessionId: string
   designPath: string
-  node: MediaProjectCanvasNode
+  node: Pick<MediaProjectCanvasNode, 'id' | 'projectKind' | 'tracks' | 'locked'>
   sources: MediaProjectSource[]
-  graphicOnly?: boolean
+  imageOnly?: boolean
   /** 从素材库拖进来的本地文件：打开就暂存成候选项并勾选，等用户确认。 */
   initialFiles?: File[]
   onImport(sources: MediaProjectSource[]): void
@@ -76,7 +76,7 @@ export function MediaProjectMediaDialog({ sessionId, designPath, node, sources, 
   const candidates = [...canvasItems, ...files.filter(item => !knownPaths.has(item.path)), ...localItems]
   const accepted = (item: MediaCandidate) => node.projectKind === 'video' || item.kind === 'audio'
   /** 「仅显示可用」= 只列这个工程真的收得下的素材；关掉时仍列出来，只是不可选。 */
-  const visible = candidates.filter(item => (graphicOnly ? isSvgFile(item.title) : true) && (!onlyAvailable || accepted(item)))
+  const visible = candidates.filter(item => (!imageOnly || item.kind === 'image') && (!onlyAvailable || accepted(item)))
   const folders = entries.filter(entry => entry.kind === 'directory')
   const rememberSize = (id: string, width: number, height: number) => setSizes(previous => { const value = `${width}×${height}`; return previous.get(id) === value ? previous : new Map(previous).set(id, value) })
   /** 副标题拼真实属性：图片给像素尺寸，音视频给时长，本地文件再补文件大小。 */
@@ -97,7 +97,7 @@ export function MediaProjectMediaDialog({ sessionId, designPath, node, sources, 
       try {
         projectLocalFileMime(file)
         const kind = projectFileKind(file.name)!
-        if (graphicOnly && !isSvgFile(file.name)) throw new Error('图形面板只支持 SVG')
+        if (imageOnly && kind !== 'image') throw new Error('图片面板只支持 PNG、JPG、WebP、GIF、SVG')
         if (node.projectKind === 'audio' && kind !== 'audio') throw new Error('音频工程只能添加音频')
         const id = `local:${file.name}:${file.size}:${file.lastModified}`
         if (localItems.some(item => item.id === id) || added.some(item => item.id === id)) continue
@@ -109,7 +109,7 @@ export function MediaProjectMediaDialog({ sessionId, designPath, node, sources, 
     setLocalItems(previous => [...previous, ...added])
     setSelected(previous => new Map([...previous, ...added.map(item => [item.id, item] as const)]))
     setError(errors.join('；'))
-  }, [graphicOnly, localItems, node.projectKind])
+  }, [imageOnly, localItems, node.projectKind])
   const staged = useRef(false)
   useEffect(() => {
     if (staged.current || !initialFiles?.length) return
@@ -176,8 +176,8 @@ export function MediaProjectMediaDialog({ sessionId, designPath, node, sources, 
         </div>
       </div>
       {error && <p className="media-project-media-error" role="alert">{error}</p>}
-      <footer className="media-project-media-footer"><div><strong>已选 {selected.size} 项</strong><small>{filters.slice(1).filter(item => !graphicOnly || item.id === 'svg').map(item => `${item.label} ${[...selected.values()].filter(candidate => matchesFilter(candidate, item.id)).length}`).join(' · ')}</small></div>{progress && <span role="status" className="media-project-media-progress">正在导入 {progress.done + 1}/{progress.total} · {progress.title}</span>}<button type="button" onClick={close}>{progress ? '取消导入' : '取消'}</button><button type="button" className="media-project-media-confirm" disabled={!selected.size || !!progress} onClick={() => void confirm()}>{progress ? '正在导入…' : '确认'}</button></footer>
-      <input ref={upload} hidden type="file" multiple accept={graphicOnly ? '.svg' : node.projectKind === 'audio' ? '.mp3,.wav,.m4a' : '.png,.jpg,.jpeg,.webp,.gif,.svg,.mp4,.webm,.mp3,.wav,.m4a'} aria-label="选择本地媒体文件" onChange={event => { pickLocal(Array.from(event.target.files ?? [])); event.target.value = '' }} />
+      <footer className="media-project-media-footer"><div><strong>已选 {selected.size} 项</strong><small>{filters.slice(1).filter(item => !imageOnly || item.id === 'image' || item.id === 'svg').map(item => `${item.label} ${[...selected.values()].filter(candidate => matchesFilter(candidate, item.id)).length}`).join(' · ')}</small></div>{progress && <span role="status" className="media-project-media-progress">正在导入 {progress.done + 1}/{progress.total} · {progress.title}</span>}<button type="button" onClick={close}>{progress ? '取消导入' : '取消'}</button><button type="button" className="media-project-media-confirm" disabled={!selected.size || !!progress} onClick={() => void confirm()}>{progress ? '正在导入…' : '确认'}</button></footer>
+      <input ref={upload} hidden type="file" multiple accept={imageOnly ? '.png,.jpg,.jpeg,.webp,.gif,.svg' : node.projectKind === 'audio' ? '.mp3,.wav,.m4a' : '.png,.jpg,.jpeg,.webp,.gif,.svg,.mp4,.webm,.mp3,.wav,.m4a'} aria-label="选择本地媒体文件" onChange={event => { pickLocal(Array.from(event.target.files ?? [])); event.target.value = '' }} />
     </section>
   </div>
 }

@@ -592,6 +592,9 @@ func (r *Resources) sent(s *LiveSession, config *engine.ResourceConfig) {
 			key = server.Name
 		}
 		s.serverKeys[server.Name] = key
+		if server.ToolNamespace != "" {
+			s.serverKeys[server.ToolNamespace] = key
+		}
 		// 名字不被模型接受而没下发的工具，按引擎实际收到的配置提示，不按当前状态重算
 		if server.Connector != nil && len(server.DroppedTools) > 0 {
 			s.toolNameIssues = append(s.toolNameIssues, map[string]any{"connector_id": server.Connector.ID, "code": "tool_name_unsupported", "tools": server.DroppedTools, "blocking": false})

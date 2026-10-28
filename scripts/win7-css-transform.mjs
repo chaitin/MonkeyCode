@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 PostCSS、P1 变量来源索引、颜色求值与已审查的回退策略。
- * [OUTPUT]: 转换 Chromium 108 样式，组合根主题与壁纸状态，并为已登记的根变量输出运行时混色规则。
+ * [OUTPUT]: 转换 Chromium 108 样式，组合根主题与深浅色壁纸状态，并为已登记的根变量输出运行时混色规则。
  * [POS]: 构建后转换核心；保留根选择器优先级与变量继承，动态值采用显式默认值，未知级联仍拒绝。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -29,9 +29,9 @@ function themeContexts(root, options, rootOverrides = new Map()) {
     if (!values.size) return
     const selector = rule.selector
     if (globalSelector(selector)) rootRules.push({ specificity: 1, values })
-    else if (selector === '.dark') {
-      for (const [name, value] of values) dark.set(name, value)
-      rootRules.push({ specificity: 1, dark: true, values })
+    else if (selector === '.dark' || selector === ':root.dark') {
+      if (selector === '.dark') for (const [name, value] of values) dark.set(name, value)
+      rootRules.push({ specificity: selector === '.dark' ? 1 : 2, dark: true, values })
     } else if (accentName(selector)) {
       const name = accentName(selector)
       accents.set(name, { selector, values: merge(accents.get(name)?.values ?? new Map(), values) })
@@ -41,8 +41,9 @@ function themeContexts(root, options, rootOverrides = new Map()) {
       themes.add(name)
       rootRules.push({ specificity: 2, theme: name, values })
     }
-    else if (/^html(?::root)?\[data-custom-background\]$/.test(selector)) {
-      rootRules.push({ specificity: selector.includes(':root') ? 2 : 1, types: 1, wallpaper: true, values })
+    else if (/^html(?::root)?\[data-custom-background\](?:\.dark)?$/.test(selector)) {
+      const night = selector.endsWith('.dark')
+      rootRules.push({ specificity: (selector.includes(':root') ? 2 : 1) + Number(night), types: 1, wallpaper: true, dark: night, values })
     }
     else {
       const name = /data-accent=(?:['"])?([\w-]+)/.exec(selector)?.[1]

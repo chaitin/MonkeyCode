@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 搜索框的实际 DOM 结构、生产 CSS 与本机 Chromium，不连接账号或调用模型。
- * [OUTPUT]: 验证冰川蓝和磨砂灰搜索外观统一、内层聚焦后也不重复绘制，以及其他输入和基础主题不变。
+ * [OUTPUT]: 验证冰川蓝和磨砂灰搜索外观统一、内层聚焦后也不重复绘制，四主题壁纸菜单搜索与列表共底，以及其他输入和基础主题不变。
  * [POS]: node apps/web/test/search-fields.browser.mjs；截图写临时目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -35,7 +35,7 @@ const rows = [
   ['浏览器首页', `<form class="design-browser-start-search">${input()}</form>`],
 ]
 const fieldSelectors = ['input', '[data-search-field]', '.composer-model-search', '.capability-search', '.search-dialog-field', '.design-resource-panel input', '.design-canvas-asset-search input', '.media-project-source-search', '.design-browser-start-search']
-const styles = ['app/styles.css', 'shared/ui/composer.css', 'widgets/session-controls/session-controls.css', 'features/workspace/workspace.css', 'features/sessions/design-resource-picker.css', 'features/design-canvas/design-canvas.css', 'app/shell/search-dialog.css']
+const styles = ['app/styles.css', 'shared/ui/composer.css', 'widgets/session-controls/session-controls.css', 'features/workspace/workspace.css', 'features/sessions/design-resource-picker.css', 'features/design-canvas/design-canvas.css', 'app/shell/search-dialog.css', 'shared/theme/background.css']
 const html = `<html><head><meta charset="utf-8">${styles.map(path => `<link rel="stylesheet" href="/src/${path}?direct">`).join('')}</head><body><main style="padding:24px;max-width:640px;margin:auto">${rows.map(([label, markup], i) => `<section data-case="${i}" style="margin:16px 0"><p>${label}</p>${markup}</section>`).join('')}<div data-address-reference>${input('data-slot="input" class="design-browser-address" style="position:static;width:100%"')}</div><div data-unchanged>${sharedInput('type="text"')}<textarea data-slot="textarea">普通多行输入</textarea><button data-slot="select-trigger" class="billing-filter-select">积分下拉</button></div></main></body></html>`
 const server = await createServer({ root: web, configFile: join(web, 'vite.config.ts'), cacheDir: join(output, 'vite-cache'), logLevel: 'error', server: { host: '127.0.0.1', port: 0 } })
 let browser
@@ -107,6 +107,36 @@ try {
     }
     await page.screenshot({ path: join(output, `${value}-${width}-search-fields.png`), fullPage: true })
   }
+  await page.locator('[data-case="3"] .capability-search').evaluate(field => {
+    const menu = document.createElement('div')
+    menu.className = 'composer-menu capability-submenu'
+    menu.dataset.slot = 'dropdown-menu-sub-content'
+    field.replaceWith(menu)
+    menu.append(field)
+  })
+  const menuSearch = page.locator('.composer-menu .capability-search')
+  for (const value of ['light', 'dark', 'century-blue', 'textured-gray']) {
+    await theme(value)
+    const plain = await metrics(menuSearch)
+    await page.evaluate(() => document.documentElement.setAttribute('data-custom-background', ''))
+    for (const focused of [false, true]) {
+      if (focused) await menuSearch.locator('input').focus()
+      const outer = await metrics(menuSearch)
+      const inner = await metrics(menuSearch.locator('input'))
+      assert.equal(outer.background, 'rgba(0, 0, 0, 0)', `${value}：壁纸菜单搜索与列表共底`)
+      assert.equal(outer.shadow, 'none', `${value}：不另叠搜索槽阴影`)
+      assert.equal(inner.background, 'rgba(0, 0, 0, 0)', `${value}：输入层不另铺底`)
+      assert.equal(inner.shadow, 'none', `${value}：输入层不叠阴影`)
+      assert.equal(await menuSearch.evaluate(el => getComputedStyle(el).borderTopWidth), '1px', `${value}：保留搜索边框`)
+    }
+    await menuSearch.locator('input').fill('规则筛选')
+    assert.equal(await menuSearch.locator('input').inputValue(), '规则筛选')
+    await menuSearch.locator('input').blur()
+    await page.screenshot({ path: join(output, `${value}-wallpaper-menu-search.png`), fullPage: true })
+    await page.evaluate(() => document.documentElement.removeAttribute('data-custom-background'))
+    assert.deepEqual(await metrics(menuSearch), plain, `${value}：关闭壁纸恢复原主题外观`)
+  }
+  console.log('通过：四主题的壁纸菜单搜索与列表共底，聚焦和输入正常，关闭壁纸恢复原外观。')
   console.log(`通过：冰川蓝及磨砂灰的9类搜索结构在桌面和窄栏下外观一致，聚焦前后无双层阴影，焦点和编辑正常，其他输入及基础深浅主题不变。截图：${output}`)
 } finally {
   await browser?.close()

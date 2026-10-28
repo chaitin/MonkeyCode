@@ -1,13 +1,13 @@
 /*
  * [INPUT]: 依赖画布节点、工具栏、属性面板与共享主题变量。
- * [OUTPUT]: 提供画布和媒体工程界面样式；界面文字使用主题字重。
+ * [OUTPUT]: 提供画布和媒体工程界面样式；新增结果提示按内容展开并在窄画布换行；界面文字使用主题字重，对话栏宽度抓手沿整栏垂直居中。
  * [POS]: 设计画布样式入口；用户作品的字体由内容数据决定。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-.design-canvas-recent-results { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 60; display: flex; align-items: center; gap: 10px; max-width: calc(100% - 32px); padding: 8px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); color: var(--foreground); box-shadow: 0 4px 16px rgb(0 0 0 / .08); font-size: 12px; }
-.design-canvas-recent-results > span { min-width: 0; }
+.design-canvas-recent-results { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 60; display: flex; align-items: center; flex-wrap: wrap; box-sizing: border-box; gap: 10px; width: max-content; max-width: calc(100% - 32px); padding: 8px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); color: var(--foreground); box-shadow: 0 4px 16px rgb(0 0 0 / .08); font-size: 12px; }
+.design-canvas-recent-results > span { min-width: 0; max-width: 100%; }
 .design-canvas-recent-results > button { flex: none; padding: 4px 8px; border-radius: 6px; background: var(--muted); color: var(--foreground); }
-.design-canvas-recent-results > button:first-of-type { max-width: 16em; overflow: hidden; color: var(--primary-text); text-overflow: ellipsis; white-space: nowrap; }
+.design-canvas-recent-results > button:first-of-type { max-width: min(16em, 100%); overflow: hidden; color: var(--primary-text); text-overflow: ellipsis; white-space: nowrap; }
 .design-canvas-recent-results > button:hover { background: var(--accent); }
 .design-canvas-drop-hint { position: absolute; inset: 12px; z-index: 3000; display: grid; place-items: center; border: 2px dashed var(--primary-text); border-radius: 12px; background: color-mix(in oklab, var(--background) 85%, transparent); color: var(--foreground); pointer-events: none; font-size: var(--text-sm); }
 .design-canvas-node-content.is-processing { contain: paint; }
@@ -763,7 +763,7 @@ body.is-chat-resizing webview {
 .design-chat-resize-handle {
   position: absolute;
   z-index: 9;
-  top: 48px;
+  top: 12px;
   bottom: 12px;
   left: -5px;
   width: 10px;

@@ -8,6 +8,7 @@
 
 - `platform.ts`：BrowserView 工作台分组、跨窗口移动、导航和固定宿主身份；原生标题栏按钮选择主题实色，避免旧图层透明合成为黑块；把 ws 构造器交给 runtime。
 - `install.ts`：在共享业务求值前安装 Win7 平台。
+- `browser-preview.ts`：构建时替换独立截图通道，明确返回当前宿主不支持；保留原截图方式，不打入 Node 20 浏览器驱动与现代图像原生库。
 - `pptx-export.ts`：构建时替换共享 PPTX 导出，保留类型签名并返回现有不可用错误码；阻断未随兼容包提供的设计技能与 sharp 依赖。
 - `fetch.ts`：文件响应与 Electron HTTP 请求；接受 URL 或 Request，保留请求体、MIME、取消、缓存控制和凭据选项。
 - `protocol.ts`：转接旧版请求上传数据与业务响应；HTTP 开发入口使用拦截，响应流关闭时中止信号。

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖画布服务、会话工具上下文与 MCP 取消信号。
- * [OUTPUT]: 提供画布 MCP 工具、可空媒体目标与放置引用，以及参数失败的恢复指引；风格等待检查取消。
+ * [OUTPUT]: 提供画布 MCP 工具、视频附加音轨参数、可空媒体目标与放置引用，以及参数失败的恢复指引；风格等待与截图传递取消信号，截图通道可显式选择。
  * [POS]: 设计能力面向引擎的画布工具入口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,7 +10,7 @@ import type { Tool } from '@modelcontextprotocol/sdk/types.js'
 import type { CanvasCompositeMode, CanvasDocument, CanvasOperation, DesignTaskSelection, ImageCanvasNode, VideoGenerationParameters } from '@monkeyai/protocol'
 import { HTML_ARTIFACT_SIZE_HINT } from '@monkeyai/protocol/html-artifact'
 import { errorDetail } from '../errors.ts'
-import { MAX_CANVAS_GROUP_MEMBERS } from '@monkeyai/protocol'
+import { VIDEO_AUDIO_MAX_TRACKS, MAX_CANVAS_GROUP_MEMBERS } from '@monkeyai/protocol'
 import { DesignCanvasService } from './service.ts'
 import { parseCanvasOperation } from './store.ts'
 import type { CanvasProductionService } from './production.ts'
@@ -19,7 +19,7 @@ import { loadDesignCatalogDetail, loadLogoCatalogPool, searchDesignCatalogTempla
 // 引擎用的画布工具（MCP 服务 monkeyai-canvas）。会话由请求头 X-MonkeyAI-Session-ID 给出；改动经 changed 推给界面。
 
 type Changed = (sessionId: string, operation: CanvasOperation, document: CanvasDocument) => void
-type Capture = (sessionId: string, nodeId: string, includeNodeIds?: string[], compositeMode?: CanvasCompositeMode) => Promise<{ document: CanvasDocument; operation: CanvasOperation; previewPath?: string; outputPath?: string; compositeNode?: ImageCanvasNode; failureReason?: string }>
+type Capture = (sessionId: string, nodeId: string, includeNodeIds?: string[], compositeMode?: CanvasCompositeMode, signal?: AbortSignal, backend?: 'desktop' | 'browser') => Promise<{ document: CanvasDocument; operation: CanvasOperation; previewPath?: string; outputPath?: string; compositeNode?: ImageCanvasNode; failureReason?: string }>
 type JuryChanged = (sessionId: string, result: Record<string, unknown>) => void
 
 /** 画布服务以 ACP invalidParams 抛出的错误把原因码放在 data.reason，工具结果里给原因码而不是信封 */
@@ -67,6 +67,12 @@ const PATCH_TYPE_PROPERTIES: Record<string, Record<string, unknown>> = {
     parameters: { type: ['object', 'null'] }, versions: { type: 'array', items: { type: 'object' } },
     watermark: { type: ['object', 'null'] }, colorGrading: { type: ['object', 'null'] },
     subtitles: { type: ['array', 'null'], items: { type: 'object' }, maxItems: 50 },
+    audioTracks: { type: ['array', 'null'], maxItems: VIDEO_AUDIO_MAX_TRACKS, description: '非破坏性附加音轨，仅用于已有视频文件；startMs 相对原视频，素材入出点相对音频文件，音量 0–2，null 移除全部附加音轨。', items: { type: 'object', properties: {
+      id: { type: 'string', minLength: 1, maxLength: 128 }, source: { type: 'string', description: '已导入的 assets/audio/ 下安全相对路径。' }, title: { type: 'string', maxLength: 255 },
+      startMs: { type: 'number', minimum: 0, maximum: 86400000 }, sourceStartMs: { type: 'number', minimum: 0, maximum: 86400000 },
+      sourceEndMs: { type: 'number', exclusiveMinimum: 0, maximum: 86400000 }, sourceDurationMs: { type: 'number', exclusiveMinimum: 0, maximum: 86400000 },
+      volume: { type: 'number', minimum: 0, maximum: 2 }, muted: { type: 'boolean' },
+    }, required: ['id', 'source', 'startMs', 'sourceStartMs', 'sourceEndMs', 'sourceDurationMs', 'volume'], additionalProperties: false } },
     clips: { type: 'array', items: { type: 'object' } }, loopCount: { type: ['integer', 'null'], minimum: 0, maximum: 65535 },
   },
   audio: {
@@ -142,7 +148,7 @@ export const CANVAS_TOOLS: Tool[] = [
   { name: 'canvas_add_artifact_asset', description: '把工作区内已有图片安全复制到指定 HTML Artifact，并返回可直接写入 HTML/CSS 的相对路径。', inputSchema: { type: 'object', properties: { node_id: { type: 'string' }, source_path: { type: 'string' } }, required: ['node_id', 'source_path'], additionalProperties: false } },
   { name: 'canvas_commit_html', description: '验证 HTML 节点的 index.html 并提交到画布。' + HTML_ARTIFACT_SIZE_HINT, inputSchema: { type: 'object', properties: { node_id: { type: 'string' }, allow_duplicate: { type: 'boolean', description: '仅当用户明确要求完全重复页面时设为 true。' } }, required: ['node_id'], additionalProperties: false } },
   { name: 'canvas_prepare_pptx', description: '依据当前设计画布中按 slide_index 排序的 HTML 页面生成可编辑 PPTX 导出清单，返回 manifest_path 和页数；画布上没有页序页面时拒绝。', inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
-  { name: 'canvas_capture_preview', description: '使用真实隔离 Renderer 截取节点。网页原型和 PPTX 只传 node_id。include_node_ids 只用于海报分层合成，会创建标题为「合成海报」的独立图片节点；prototype 与 slide_deck 会话传入 include_node_ids 会被拒绝。layout_mode=current 保留当前坐标、旋转、翻转、裁剪和透明度；layout_mode=align 以图片容器为基准自动精确重叠。同一组参数失败后最多重试一次；再次失败应报告错误并停止，不得连续盲目重试。', inputSchema: { type: 'object', properties: { node_id: { type: 'string' }, include_node_ids: { type: 'array', maxItems: 31, items: { type: 'string' } }, layout_mode: { type: 'string', enum: ['current', 'align'] } }, required: ['node_id'], additionalProperties: false } },
+  { name: 'canvas_capture_preview', description: '使用真实隔离 Renderer 截取节点。网页原型和 PPTX 不传 include_node_ids。backend=desktop（默认）使用客户端隔离窗口；backend=browser 使用设备上已安装的独立无头 Chrome/Edge（Win7 兼容版不支持），可在默认通道故障时对比截图，不会自动回到默认通道。include_node_ids 只用于海报分层合成，会创建标题为「合成海报」的独立图片节点；prototype 与 slide_deck 会话传入 include_node_ids 会被拒绝。layout_mode=current 保留当前坐标、旋转、翻转、裁剪和透明度；layout_mode=align 以图片容器为基准自动精确重叠。同一组参数失败后最多重试一次；再次失败应报告错误并停止，不得连续盲目重试。', inputSchema: { type: 'object', properties: { backend: { type: 'string', enum: ['desktop', 'browser'] }, node_id: { type: 'string' }, include_node_ids: { type: 'array', maxItems: 31, items: { type: 'string' } }, layout_mode: { type: 'string', enum: ['current', 'align'] } }, required: ['node_id'], additionalProperties: false } },
   {
     name: 'design_jury_submit',
     description: '提交一轮五视角结构化评审。每次新建或精修任务以 round=1 开启新的评审周期，同一周期内 round 连续递增且每轮只能成功提交一次；参数错误时修正后重试原 round，不得跳轮。Host 确定性计算分数、must-fix 阻塞和通过状态。',
@@ -177,7 +183,7 @@ export const CANVAS_TOOLS: Tool[] = [
   { name: 'canvas_create_video', description: '把 media_generate_video 返回的本地视频写入画布。传 anchor_node_id 时原位填充或替换该视频容器，旧内容自动进入历史版本；未提供的生成参数继承原视频。width 和 height 只在未指定比例时用来对齐容器；generation_parameters.aspect_ratio 才决定容器比例，选 1:1 容器就必须是 1:1。', inputSchema: { type: 'object', properties: { source_path: { type: 'string' }, anchor_node_id: { type: ['string', 'null'], minLength: 1, description: '可选的已有真实视频容器 ID。新建视频时省略或传 null，不传空字符串或自拟 ID。' }, placement_node_id: placementNodeSchema, title: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' }, width: { type: 'number', exclusiveMinimum: 0, description: '成片像素宽度。替换容器时只用来对齐比例，不会把容器放大到像素尺寸。' }, height: { type: 'number', exclusiveMinimum: 0, description: '成片像素高度。替换容器时只用来对齐比例，不会把容器放大到像素尺寸。' }, duration_ms: { type: 'number', exclusiveMinimum: 0 }, generation_parameters: { type: 'object', properties: { model: { type: 'string' }, aspect_ratio: { type: 'string' }, resolution: { type: 'string' }, duration_seconds: { type: 'number', exclusiveMinimum: 0 }, generate_audio: { type: 'boolean' }, seed: { type: 'integer' }, fps: { type: 'number', exclusiveMinimum: 0 } }, additionalProperties: false } }, required: ['source_path', 'duration_ms'], additionalProperties: false } },
   {
     name: 'canvas_compose_media_project',
-    description: '按已确认顺序和素材区间，把当前画布里的真实分镜图、视频及音频组装为一个新的可编辑视频工程。只传真实节点ID，不传路径。图片必须给 duration_ms；音视频默认沿用节点裁剪区间，可显式给 source_start_ms/source_end_ms。画面与声音分别按输入顺序追加；start_ms 可指定落点，同轨不能重叠。expected_duration_ms 校验整片预算。保留全部源节点，不自动加速、循环、配乐、转场或修补缺镜，不修改已有工程。容器尚未烘焙的调色、水印、字幕或图片变换需先导出。结果是可播放工程，不是已导出MP4，也不代表连续性质量通过；静帧工程只能称动态分镜预览。',
+    description: '按已确认顺序和素材区间，把当前画布里的真实分镜图、视频及音频组装为一个新的可编辑视频工程。只传真实节点ID，不传路径。图片必须给 duration_ms；音视频默认沿用节点裁剪区间，可显式给 source_start_ms/source_end_ms。画面与声音分别按输入顺序追加；start_ms 可指定落点，同轨不能重叠。expected_duration_ms 校验整片预算。保留全部源节点，不自动加速、循环、配乐、转场或修补缺镜，不修改已有工程。视频字幕直接保留，附加音轨按素材区间拆成独立音频轨并保留音量和静音。容器尚未烘焙的调色、水印或图片变换需先导出。结果是可播放工程，不是已导出MP4，也不代表连续性质量通过；静帧工程只能称动态分镜预览。',
     inputSchema: { type: 'object', properties: {
       title: { type: 'string', minLength: 1, maxLength: 200 }, placement_node_id: placementNodeSchema,
       clips: { type: 'array', minItems: 1, maxItems: 200, items: { type: 'object', properties: {
@@ -449,7 +455,8 @@ export class CanvasTools {
     if (name === 'canvas_capture_preview') {
       if (typeof args.node_id !== 'string' || (args.include_node_ids !== undefined && (!Array.isArray(args.include_node_ids) || args.include_node_ids.some(id => typeof id !== 'string')))) throw new Error('invalid_canvas_node_id')
       if (args.layout_mode !== undefined && args.layout_mode !== 'current' && args.layout_mode !== 'align') throw new Error('invalid_canvas_composite_mode')
-      const result = await this.capture(sessionId, args.node_id, args.include_node_ids as string[] | undefined, args.layout_mode as CanvasCompositeMode | undefined)
+      if (args.backend !== undefined && args.backend !== 'desktop' && args.backend !== 'browser') throw new Error('invalid_render_request')
+      const result = await this.capture(sessionId, args.node_id, args.include_node_ids as string[] | undefined, args.layout_mode as CanvasCompositeMode | undefined, context?.signal, args.backend as 'desktop' | 'browser' | undefined)
       this.changed(sessionId, result.operation, result.document)
       if (result.failureReason) throw new Error(result.failureReason)
       return { node_id: args.node_id, preview_path: result.previewPath, ...(result.outputPath ? { output_path: result.outputPath } : {}), ...(result.compositeNode ? { composite_node: result.compositeNode } : {}), document: result.document }

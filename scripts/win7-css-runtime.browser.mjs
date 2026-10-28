@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 转换前 CSS 路径、兼容构建报告、本机 Chrome 与 Electron 22。
- * [OUTPUT]: 对照原生混色与兼容产物，验证主题、壁纸开关与透明度、预设恢复及输入框高度。
+ * [OUTPUT]: 对照原生混色与兼容产物，验证默认与强调色、壁纸及其透明度别名、预设恢复及输入框高度。
  * [POS]: Win7 颜色适配的真实浏览器验收；只使用临时页面和隔离用户目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -39,7 +39,7 @@ const probes = ['--primary', '--primary-text', '--ring'].map(name => {
   return found
 })
 const properties = ['color', 'background-color', 'border-color']
-const wallpaperProbes = entries.filter(([, expression]) => expression.includes('--theme-background-opacity'))
+const wallpaperProbes = entries.filter(([, expression]) => expression.includes('var(--theme-'))
 assert.ok(wallpaperProbes.length >= 6, '实际壁纸混色必须进入验收')
 const probeCss = legacy => `.win7-color-probe{${probes.map(([id, expression], index) => `${properties[index]}:${legacy ? `var(${id})` : expression}`).join(';')}}\n` +
   wallpaperProbes.map(([id, expression], index) => `.win7-wallpaper-probe-${index}{background-color:${legacy ? `var(${id})` : expression}}`).join('\n') +
@@ -49,7 +49,7 @@ const body = '<div class="win7-color-probe" id="root-probe"></div><section class
 const states = []
 for (const [dark, theme] of [[false, ''], [true, ''], [false, 'century-blue'], [true, 'textured-gray']]) {
   for (const color of ['#ee6633', '#4099dd', '#808080', '#ffffff', '#000000']) states.push({ dark, theme, accent: 'custom', variables: customAccentVars(color, dark) })
-  states.push({ dark, theme, accent: 'blue', variables: {} })
+  for (const accent of ['', 'ink', 'blue']) states.push({ dark, theme, accent, variables: {} })
 }
 // 同一组根颜色保持不变时，主题底色仍须由已生成的作用域规则正确切换。
 for (const [dark, theme] of [[false, ''], [false, 'century-blue'], [true, ''], [true, 'textured-gray']]) {
@@ -93,7 +93,8 @@ try {
         root.classList.toggle('dark', state.dark)
         if (state.theme) root.dataset.theme = state.theme
         else delete root.dataset.theme
-        root.dataset.accent = state.accent
+        if (state.accent) root.dataset.accent = state.accent
+        else delete root.dataset.accent
         root.toggleAttribute('data-custom-background', Boolean(state.wallpaper))
         for (const name of names) root.style.removeProperty(name)
         for (const [name, value] of Object.entries(state.variables)) root.style.setProperty(name, value)

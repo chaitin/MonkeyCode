@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实 runtime、浏览器能力与显式 WebSocket。
- * [OUTPUT]: 验证能力注册、会话协作与浏览器调用链路。
+ * [OUTPUT]: 验证能力注册、会话协作、浏览器调用与截图服务排队诊断。
  * [POS]: 桌面能力集成回归；所有进程使用隔离夹具。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -142,4 +142,43 @@ test('the render capability renders through /cap and refuses bad requests', { ti
   // 直连能力不经 runtime：没有能力自己的凭据就进不去
   const direct = await fetch(render.manifest?.() ? render.manifest().provides.mcp[0].url : 'http://127.0.0.1:1', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).catch(() => ({ status: 0 }))
   assert.ok([401, 0].includes(direct.status))
+})
+
+test('render diagnostics show queued requests, slot release after errors and service lifetime', { timeout: 10_000 }, async t => {
+  const { renderCapability } = await import('../src/main/capabilities/render.ts')
+  const logs = [], slots = []
+  let queued
+  const queueEntered = new Promise(resolve => { queued = resolve })
+  const render = renderCapability({
+    version: 'test', accountId: () => 'account',
+    log: line => { const event = JSON.parse(line.slice('[preview-trace] '.length)); logs.push(event); if (event.stage === 'queue-wait' && event.status === 'start') queued() },
+    render: async (_owner, _scope, _path, _html, _width, _height, requestId) => {
+      if (slots.length >= 2) return 'data:image/png;base64,AA=='
+      return new Promise((resolve, reject) => slots.push({ resolve, reject, requestId }))
+    },
+  })
+  await render.start()
+  t.after(() => render.close())
+  const server = render.manifest().provides.mcp[0]
+  const client = new Client({ name: 'render-log-test', version: '1' })
+  await client.connect(new StreamableHTTPClientTransport(new URL(server.url), { requestInit: { headers: server.headers } }))
+  t.after(() => client.close())
+  const ids = [1, 2, 3].map(n => '00000000-0000-4000-8000-00000000000' + n)
+  const calls = ids.map(request_id => client.callTool({ name: 'render_html', arguments: { request_id, session_id: 'session', path: 'private-path', html: '<p>private-page</p>', width: 320, height: 240 } }))
+  const results = Promise.allSettled(calls)
+  await queueEntered
+  assert.equal(slots.length, 2)
+  assert.ok(logs.some(event => event.stage === 'queue' && event.active === 2))
+  slots[0].reject(new Error('private error content'))
+  slots[1].resolve('data:image/png;base64,AA==')
+  const settled = await results
+  assert.equal(settled.filter(result => result.status === 'rejected').length, 1)
+  assert.equal(logs.filter(event => event.stage === 'slot' && event.status === 'released').length, 3)
+  assert.ok(logs.some(event => event.stage === 'queue-wait' && event.status === 'done'))
+  assert.ok(logs.some(event => event.stage === 'request' && event.status === 'error'))
+  assert.deepEqual(new Set(logs.filter(event => event.stage === 'slot').map(event => event.request_id)), new Set(ids))
+  await render.close()
+  assert.ok(logs.some(event => event.stage === 'service-start' && event.status === 'done'))
+  assert.ok(logs.some(event => event.stage === 'service-close' && event.status === 'done' && event.active === 0))
+  assert.ok(!JSON.stringify(logs).includes('private'))
 })

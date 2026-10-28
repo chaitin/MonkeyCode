@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实消息分组、工具摘要，以及隔离 Hook 状态的 AssistantMessage。
- * [OUTPUT]: 验证实时思考单行刷新、工具活动保持展开、完成后折叠与历史完整思考展开。
+ * [OUTPUT]: 验证实时思考单行刷新、工具活动保持展开、完成后折叠、历史完整思考展开，以及程序步骤收到小结后才显示行内摘要、内层调用默认收起并可手动展开。
  * [POS]: 会话执行过程的组件回归，不连接运行时或执行工具。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -122,6 +122,64 @@ test('tool paths stay workspace-relative and redact external host paths', () => 
   const described = presentation.describeTool({ name: 'Write', kind: 'edit', title: 'Write research.md', input: { file_path: '/Users/alice/Library/Application Support/MonkeyAI/research.md' } }, '/workspace')
   assert.equal(described.summary, 'research.md')
   assert.equal(described.fullSummary, 'research.md')
+})
+
+test('program steps show an inline summary only after it arrives', () => {
+  const f = fixture()
+  const call = { id: 'program', name: 'ExecuteCode', title: 'ExecuteCode const result = search("tools")', status: 'in_progress', input: { code: 'text(search("tools"))' } }
+  function renderProgram(update: { status?: string; summary?: string } = {}) {
+    const tree = f.assistant({ parts: [{ type: 'tool_call', toolCallId: call.id }], toolCalls: { program: { ...call, ...update } }, running: true, streaming: true })
+    const trace = elements(tree).find(node => node.type?.name === 'ExecutionTrace')
+    const step = elements(f.renderer(trace)()).find(node => node.type?.name === 'ToolStep')
+    return elements(f.renderer(step)())
+  }
+  const summary = (nodes: any[]) => nodes.find(node => node.props.className === 'execution-tool-summary')
+  assert.equal(summary(renderProgram()), undefined)
+  assert.equal(summary(renderProgram({ status: 'completed' })), undefined)
+  assert.equal(summary(renderProgram({ status: 'completed', summary: '  ' })), undefined)
+  const nodes = renderProgram({ status: 'completed', summary: '已检查工具配置' })
+  assert.equal(summary(nodes).props.children, '已检查工具配置')
+  assert.equal(summary(nodes).props['data-code'], undefined)
+  assert.equal(nodes.find(node => node.type === 'CollapsibleTrigger').props.title, 'ExecuteCode · 已检查工具配置')
+})
+
+test('program calls keep nested tools collapsed until explicitly opened', () => {
+  const f = fixture()
+  const toolCalls = {
+    program: { id: 'program', name: 'ExecuteCode', status: 'in_progress' },
+    child: { id: 'child', name: 'Read', status: 'completed', parentToolCallId: 'program' },
+    second: { id: 'second', name: 'ExecuteCode', status: 'in_progress' },
+    other: { id: 'other', name: 'Grep', status: 'in_progress', parentToolCallId: 'second' },
+    plain: { id: 'plain', name: 'Bash', status: 'completed' },
+    orphan: { id: 'orphan', name: 'Read', status: 'completed', parentToolCallId: 'missing' },
+  }
+  const parts = Object.keys(toolCalls).map(toolCallId => ({ type: 'tool_call', toolCallId }))
+  const tree = f.assistant({ parts, toolCalls, running: true, streaming: true })
+  const traceElement = elements(tree).find(node => node.type?.name === 'ExecutionTrace')
+  const trace = { type: traceElement.type, props: { ...traceElement.props } }
+  const render = f.renderer(trace)
+  const steps = () => elements(render()).filter(node => node.type?.name === 'ToolStep')
+  const ids = () => steps().map(node => node.props.call.id)
+  const program = () => steps().find(node => node.props.call.id === 'program')
+  assert.deepEqual(ids(), ['program', 'second', 'plain', 'orphan'])
+  const collapsed = f.renderer(program())()
+  assert.equal(collapsed.props.open, false)
+  assert.equal(elements(collapsed).find(node => node.type === 'CollapsibleTrigger').props.disabled, false, '没有详情但有内层调用时仍可展开')
+  collapsed.props.onOpenChange(true)
+  assert.deepEqual(ids(), ['program', 'child', 'second', 'plain', 'orphan'])
+  assert.equal(f.renderer(program())().props.open, true)
+  trace.props.block.steps.push({ index: parts.length, part: { type: 'tool_call', toolCallId: 'late' } })
+  trace.props.toolCalls = { ...toolCalls, late: { id: 'late', name: 'Glob', status: 'in_progress', parentToolCallId: 'second' } }
+  assert.equal(ids().includes('late'), false, '流式追加调用不自动展开另一程序')
+  f.renderer(program())().props.onOpenChange(false)
+  assert.deepEqual(ids(), ['program', 'second', 'plain', 'orphan'])
+  trace.props.running = false
+  trace.props.current = false
+  render()
+  render().props.onOpenChange(true)
+  assert.deepEqual(ids(), ['program', 'second', 'plain', 'orphan'], '展开历史执行过程也不会自动展开程序')
+  f.renderer(program())().props.onOpenChange(true)
+  assert.equal(ids().includes('child'), true, '历史程序仍可手动展开')
 })
 
 test('generated videos stay visible outside the collapsed execution trace and belong only to their source message', () => {
