@@ -12,6 +12,7 @@ import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
 import { updateIndicator } from '../src/features/updates/indicator.ts'
 import * as errors from '../src/shared/errors.ts'
+import { UI_TEST_TIMEOUT } from './helpers/timeouts.ts'
 
 const version = '26.922.1'
 const available = { state: 'available', version, canDownload: true } as any
@@ -36,7 +37,7 @@ test('update badges respect skipped versions and postponed reminders', () => {
   assert.deepEqual(updateIndicator({ ...available, remindAt: now - 1 }), { state: 'available', version }, 'reminder timing never hides a manually viewable update')
 })
 
-test('account menu and Settings share update actions and badges without a duplicate row shortcut', { timeout: 15000 }, async t => {
+test('account menu and Settings share update actions and badges without a duplicate row shortcut', { timeout: UI_TEST_TIMEOUT }, async t => {
   const dom = createMarkdownDom()
   const require = createRequire(import.meta.url)
   const { createRoot } = await import('react-dom/client')

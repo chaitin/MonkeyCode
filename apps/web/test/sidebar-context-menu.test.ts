@@ -11,9 +11,10 @@ import * as React from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
 import * as errors from '../src/shared/errors.ts'
+import { UI_TEST_TIMEOUT } from './helpers/timeouts.ts'
 
 // 侧栏右键：会话行和项目标题弹整栏共用的那份菜单，条目和 ⋯ 一样；别处放行给全局编辑菜单；触屏长按后松手的那次点击不算数。
-test('right-clicking a session or project opens the shared row menu, other spots pass through, and a long press does not also click', { timeout: 15000 }, async t => {
+test('right-clicking a session or project opens the shared row menu, other spots pass through, and a long press does not also click', { timeout: UI_TEST_TIMEOUT }, async t => {
   const dom = createMarkdownDom()
   const require = createRequire(import.meta.url)
   const { createRoot } = await import('react-dom/client')

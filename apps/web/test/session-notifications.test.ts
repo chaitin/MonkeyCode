@@ -13,6 +13,7 @@ import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader } from './helpers/load-source.ts'
 import { hasPendingStyleChoice, sessionBadgeStatus, sessionDisplayStatus } from '../src/features/sessions/session-status.ts'
 import * as errors from '../src/shared/errors.ts'
+import { UI_TEST_TIMEOUT } from './helpers/timeouts.ts'
 
 test('header and sidebar use the same request, execution, completion and error priority', () => {
   assert.equal(sessionDisplayStatus('running', false, false), 'running')
@@ -49,7 +50,7 @@ test('the sidebar dot only reflects pending requests, execution and unread outco
   assert.equal(sessionBadgeStatus('idle', false, false, { kind: 'interrupted' } as any, true), 'interrupted')
 })
 
-test('real notification lifecycle deduplicates toasts, navigates, acknowledges unread status and cleans resolved requests', { timeout: 20_000 }, async t => {
+test('real notification lifecycle deduplicates toasts, navigates, acknowledges unread status and cleans resolved requests', { timeout: UI_TEST_TIMEOUT }, async t => {
   const dom = createMarkdownDom()
   const require = createRequire(import.meta.url)
   const ts = require('typescript')

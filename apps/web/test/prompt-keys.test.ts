@@ -10,8 +10,9 @@ import { createRequire } from 'node:module'
 import * as React from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader } from './helpers/load-source.ts'
+import { UI_TEST_TIMEOUT } from './helpers/timeouts.ts'
 
-test('canvas prompt boxes submit on Enter and take Ctrl+Enter as a newline only on Windows', { timeout: 15000 }, async t => {
+test('canvas prompt boxes submit on Enter and take Ctrl+Enter as a newline only on Windows', { timeout: UI_TEST_TIMEOUT }, async t => {
   const dom = createMarkdownDom()
   const require = createRequire(import.meta.url)
   const { createRoot } = await import('react-dom/client')

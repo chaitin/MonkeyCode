@@ -11,9 +11,10 @@ import * as React from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
 import * as errors from '../src/shared/errors.ts'
+import { UI_TEST_TIMEOUT } from './helpers/timeouts.ts'
 
 // 侧栏多选沿用文件管理器手势：⌘/Ctrl 点击切换、Shift 选段、普通点击照常打开并清空；执行中的不能选；确认后一次批量请求并先离开当前会话。
-test('modifier clicks select sessions without navigating, Shift selects a range, plain clicks open and clear, and deletion is one request', { timeout: 15000 }, async t => {
+test('modifier clicks select sessions without navigating, Shift selects a range, plain clicks open and clear, and deletion is one request', { timeout: UI_TEST_TIMEOUT }, async t => {
   const dom = createMarkdownDom()
   const require = createRequire(import.meta.url)
   const { createRoot } = await import('react-dom/client')

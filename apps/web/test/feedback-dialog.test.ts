@@ -10,6 +10,7 @@ import { createRequire } from 'node:module'
 import * as React from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
+import { UI_TEST_TIMEOUT } from './helpers/timeouts.ts'
 
 // 反馈弹窗的三条约定：草稿里没有截图时打开前先自动截取当前页面、关掉再打开草稿还在且不再截图、缩略图能点开放大。
 
@@ -18,7 +19,7 @@ const until = async (check: () => boolean, label: string) => {
   assert.ok(check(), label)
 }
 
-test('opening captures the page first, closing keeps the draft, reopening with a shot does not capture again, and thumbnails open the viewer', { timeout: 20000 }, async t => {
+test('opening captures the page first, closing keeps the draft, reopening with a shot does not capture again, and thumbnails open the viewer', { timeout: UI_TEST_TIMEOUT }, async t => {
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   // 组件里 new File 与 FileReader 都要落在 jsdom 这一边，不然 FileReader 认不出 Node 的 File

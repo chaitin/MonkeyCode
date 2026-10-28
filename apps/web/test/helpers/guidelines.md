@@ -11,6 +11,7 @@
 - `markdown-dom.ts`：安装隔离 DOM、浮层/动画使用的标准 DOM 构造器与 ResizeObserver 替身、按 observer 分别触发显隐的可见性替身；画布上下文返回空，测试结束时恢复全局对象。
 - `media-project-export-mock.ts`：记录媒体导出的帧、配置和释放顺序，注入解码等待及编码背压。
 - `preview-runtime.ts`：浏览器预览的 ACP 与 MCP 传输替身；提供请求应答、SSE 能力通知，保留其他 Fetch 请求。
+- `timeouts.ts`：源码加载与隔离 DOM 用例共用的挂起保护 `UI_TEST_TIMEOUT`（60 秒）；本机约 1 秒，只兜底死等，不把共享 runner 的 CPU 抢占误报成回归。
 - `terminal-client.integration.ts`：Go 测试启动的真实 Web 客户端，验证跨 yamux 的执行、续接、观察与输入接管。
 - `terminal-backend.integration.ts`：正式服务端测试调用的跨仓入口；启动隔离 runtime 并发布，复用终端客户端探针。
 - `terminal-capacity.integration.ts`：实际中转与 runtime 占满 15 条常规数据流，验证候选超时、拒绝、连续替换、撤销及重新占满。

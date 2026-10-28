@@ -9,11 +9,12 @@ import assert from 'node:assert/strict'
 import * as React from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader } from './helpers/load-source.ts'
+import { UI_TEST_TIMEOUT } from './helpers/timeouts.ts'
 
 const DEFAULT = '/default-user-avatar.webp'
 const PICTURE = 'data:image/png;base64,QUJD'
 
-test('the account avatar comes through the host and falls back to the default picture', { timeout: 15000 }, async t => {
+test('the account avatar comes through the host and falls back to the default picture', { timeout: UI_TEST_TIMEOUT }, async t => {
   const dom = createMarkdownDom()
   const { createRoot } = await import('react-dom/client')
   const calls: string[] = []

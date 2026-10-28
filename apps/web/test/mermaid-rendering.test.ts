@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url'
 import * as React from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { snapshotDiagram } from '../src/shared/markdown/diagram-viewport.ts'
+import { UI_TEST_TIMEOUT } from './helpers/timeouts.ts'
 
 // Keep the real Mermaid, markstream sanitizer and React renderer. JSDOM only
 // needs substitutes for the browser's text measurements and stylesheet API.
@@ -48,7 +49,7 @@ const code = `flowchart TB
 
 const lines = (root: ParentNode, id: string) => [...root.querySelectorAll<SVGElement>(`g.node[id*="-${id}-"] .text-outer-tspan`)].map(row => ({ text: row.textContent!.trim(), x: row.getAttribute('x'), y: row.getAttribute('y'), dy: row.getAttribute('dy') }))
 
-for (const dark of [false, true]) test(`Mermaid preserves explicit and automatic label wrapping through the preview and dialog snapshot (${dark ? 'dark' : 'light'})`, { timeout: 15000 }, async t => {
+for (const dark of [false, true]) test(`Mermaid preserves explicit and automatic label wrapping through the preview and dialog snapshot (${dark ? 'dark' : 'light'})`, { timeout: UI_TEST_TIMEOUT }, async t => {
   const container = document.createElement('div')
   document.body.append(container)
   const root = createRoot(container)
