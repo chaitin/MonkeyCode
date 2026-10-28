@@ -11,10 +11,12 @@
 - `markdown-dom.ts`：安装隔离 DOM、浮层/动画使用的标准 DOM 构造器与 ResizeObserver 替身、按 observer 分别触发显隐的可见性替身；画布上下文返回空，测试结束时恢复全局对象。
 - `media-project-export-mock.ts`：记录媒体导出的帧、配置和释放顺序，注入解码等待及编码背压。
 - `preview-runtime.ts`：浏览器预览的 ACP 与 MCP 传输替身；提供请求应答、SSE 能力通知，保留其他 Fetch 请求。
+- `timeouts.ts`：源码加载与隔离 DOM 用例共用的挂起保护 `UI_TEST_TIMEOUT`（60 秒）；本机约 1 秒，只兜底死等，不把共享 runner 的 CPU 抢占误报成回归。
 - `terminal-client.integration.ts`：Go 测试启动的真实 Web 客户端，验证跨 yamux 的执行、续接、观察与输入接管。
 - `terminal-backend.integration.ts`：正式服务端测试调用的跨仓入口；启动隔离 runtime 并发布，复用终端客户端探针。
 - `terminal-capacity.integration.ts`：实际中转与 runtime 占满 15 条常规数据流，验证候选超时、拒绝、连续替换、撤销及重新占满。
 - `terminal-browser-host.mjs`：独立 Chromium 或 Electron profile；后者加载实际工作台与两版平台适配，验证页面弹出和收回。
 - `terminal-replay.browser.mjs`：在真实浏览器中完整消费小帧回放；使用产品连接与显示器，渲染完成后才确认输出。
+- `vite-server.mjs`：先由系统分配 127.0.0.1 空闲端口，再以中间件模式挂载 Vite 并共用 HMR。Vite 7 把 `port: 0` 当成未设置、从 5173 起尝试，占用时的重试在 Node 24 上会重复 listen 并抛 `ERR_SERVER_ALREADY_LISTEN`。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

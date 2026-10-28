@@ -177,15 +177,6 @@ export function exposeHostApi(getPathForFile: (file: File) => string, features?:
       resolveUnknown: (scope, tabId, operationId, revision) => ipcRenderer.invoke('browser-control:control', scope, tabId, 'resolveUnknown', operationId, revision),
       onState: listener => subscribe('browser-control:state', listener),
     },
-    terminal: {
-      open: (scope, cols, rows, attachmentId) => ipcRenderer.invoke('workspace:terminal:open', scope, cols, rows, attachmentId),
-      write: (sessionId, id, data) => ipcRenderer.invoke('workspace:terminal:write', sessionId, id, data),
-      resize: (sessionId, id, cols, rows) => ipcRenderer.invoke('workspace:terminal:resize', sessionId, id, cols, rows),
-      close: (sessionId, id) => ipcRenderer.invoke('workspace:terminal:close', sessionId, id),
-      detach: (scope, id, attachmentId) => ipcRenderer.invoke('workspace:terminal:detach', scope, id, attachmentId),
-      acknowledge: (sessionId, id, sequence) => ipcRenderer.invoke('workspace:terminal:acknowledge', sessionId, id, sequence),
-      onData: listener => subscribe('workspace:terminal:data', listener),
-    },
     edit: {
       command: command => ipcRenderer.invoke('edit:command', command),
       copyImage: (x, y) => ipcRenderer.invoke('edit:copyImage', x, y),

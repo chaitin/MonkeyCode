@@ -45,7 +45,8 @@ export async function bundleRuntimeColors(plan) {
   return chunks[0].code
 }
 
-export async function buildWin7Css(directory = join(project, 'apps/web/dist-win7'), { reportFile = join(project, '.cache/win7-css-build.json') } = {}) {
+/** pages 为 dist-win7 内需要注入颜色适配脚本的 HTML 入口；测试预览页不叫 index.html。 */
+export async function buildWin7Css(directory = join(project, 'apps/web/dist-win7'), { reportFile = join(project, '.cache/win7-css-build.json'), pages = ['index.html'] } = {}) {
   const output = realpathSync(directory)
   if (basename(output) !== 'dist-win7') throw new Error('Only the dedicated dist-win7 output may be transformed')
   const files = filesIn(output, file => file.endsWith('.css'))
@@ -53,9 +54,15 @@ export async function buildWin7Css(directory = join(project, 'apps/web/dist-win7
   const recipe = win7CssRecipe()
   if (files.some(file => !basename(file).includes(recipe))) throw new Error('CSS recipe changed after Vite emitted asset names; rebuild the Win7 Web output')
   const inputs = files.map(file => ({ file, css: readFileSync(file, 'utf8') }))
-  const index = join(output, 'index.html')
-  const html = readFileSync(index, 'utf8')
-  if (html.includes('data-win7-colors')) throw new Error('Win7 runtime colors are already installed; rebuild the Win7 Web output')
+  if (!pages.length) throw new Error('At least one Win7 HTML entry is required')
+  const documents = pages.map(page => {
+    const file = resolve(output, page)
+    if (!file.startsWith(output + sep)) throw new Error(`Win7 HTML entry must stay inside dist-win7: ${page}`)
+    const html = readFileSync(file, 'utf8')
+    if (html.includes('data-win7-colors')) throw new Error('Win7 runtime colors are already installed; rebuild the Win7 Web output')
+    if (html.split('</head>').length !== 2) throw new Error(`Win7 HTML must have one head before runtime colors can be installed: ${page}`)
+    return { file, html }
+  })
   const before = analyzeStylesheets(inputs)
   const referenced = new Set(before.findings.flatMap(finding => finding.variables ?? []))
   // --success 只有字面量回退，没有 CSS 或应用代码赋值；若后来新增定义，必须重新审查。
@@ -71,14 +78,13 @@ export async function buildWin7Css(directory = join(project, 'apps/web/dist-win7
   if (plan.rules.length) {
     const code = await bundleRuntimeColors(plan)
     const asset = `assets/win7-colors-${recipe}-${hash(code).slice(0, 16)}.js`
-    if (html.split('</head>').length !== 2) throw new Error('Win7 HTML must have one head before runtime colors can be installed')
-    runtimeColors = { asset, code, index, html: html.replace('</head>', `<script data-win7-colors src="/${asset}"></script></head>`) }
+    runtimeColors = { asset, code, documents: documents.map(({ file, html }) => ({ file, html: html.replace('</head>', `<script data-win7-colors src="/${asset}"></script></head>`) })) }
   }
   // 所有文件均成功后才改写，失败不会留下半转换的构建目录。
   for (const entry of converted) writeFileSync(entry.file, entry.css)
   if (runtimeColors) {
     writeFileSync(join(output, runtimeColors.asset), runtimeColors.code)
-    writeFileSync(runtimeColors.index, runtimeColors.html)
+    for (const { file, html } of runtimeColors.documents) writeFileSync(file, html)
   }
   const report = { schemaVersion: 1, recipe, before: before.summary, after: after.summary,
     ...(runtimeColors ? { runtimeColors: { file: runtimeColors.asset, sha256: hash(runtimeColors.code), rules: plan.rules.length, variables: RUNTIME_COLOR_VARIABLES } } : {}),

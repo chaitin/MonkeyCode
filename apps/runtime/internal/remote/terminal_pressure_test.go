@@ -1,7 +1,7 @@
 //go:build !windows
 
 // [INPUT]: 依赖真实 runtime/PTY、中转、受限链路、64 MiB 文件及持续 SSE。
-// [OUTPUT]: 记录控制请求 P95；负载不足时输出终端状态、首个连接错误与最近输出。
+// [OUTPUT]: 按往返中位数校准链路并记录控制请求 P95；校准失败列出每次尝试，负载不足时输出终端状态、首个连接错误、runtime 记下的协议失败原因与最近输出。
 // [POS]: 校准链路下的性能门禁；审批经过实际持久业务，真实网络另行验收。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package remote_test
@@ -164,19 +164,35 @@ func TestTerminalAndBulkDataKeepControlLatencyBounded(t *testing.T) {
 	}
 	t.Setenv("SHELL", "/bin/sh")
 	link := &shapedLink{latency: 25 * time.Millisecond, bytesPerSecond: 100_000_000 / 8}
-	rtt := link.roundtrip(t)
-	// 宿主定时器存在调度开销；按实际 TCP 往返校准，而非把 sleep 参数当成实测值。
-	for attempt := 0; attempt < 3 && (rtt < 45*time.Millisecond || rtt > 55*time.Millisecond); attempt++ {
-		link.latency = max(time.Millisecond, link.latency+(50*time.Millisecond-rtt)/2)
-		rtt = link.roundtrip(t)
+	// 宿主定时器存在调度开销；按实际 TCP 往返的中位数校准，而非把 sleep 参数当成实测值。
+	// 用 P95 校准时，少数被调度停顿抬高的样本会把单程延迟压到远低于设定，之后再也收敛不回来。
+	// 开销只会让往返变长，所以单程延迟不超过初始的 25 ms。
+	nominal := link.latency
+	outside := func(rtt time.Duration) bool { return rtt < 45*time.Millisecond || rtt > 55*time.Millisecond }
+	rtt, rttP95 := link.roundtrip(t)
+	calibration := []string{fmt.Sprintf("latency=%v median=%v p95=%v", link.latency, rtt, rttP95)}
+	for attempt := 0; attempt < 3 && outside(rtt); attempt++ {
+		link.latency = min(nominal, max(time.Millisecond, link.latency+(50*time.Millisecond-rtt)/2))
+		rtt, rttP95 = link.roundtrip(t)
+		calibration = append(calibration, fmt.Sprintf("latency=%v median=%v p95=%v", link.latency, rtt, rttP95))
 	}
-	if rtt < 45*time.Millisecond || rtt > 55*time.Millisecond {
-		t.Fatalf("network RTT calibration outside 50±5 ms: %v", rtt)
+	if outside(rtt) {
+		t.Fatalf("network RTT calibration outside 50±5 ms: %s", strings.Join(calibration, "; "))
 	}
 	var sseBytes atomic.Int64
+	// 终端被判协议失败时，状态里只有 terminal_protocol_failed；runtime 日志记下阶段、原因与解析耗时
+	var terminalLogMu sync.Mutex
+	var terminalLog []string
+	runtimeLog := func(line string) {
+		if strings.HasPrefix(line, "[terminal]") {
+			terminalLogMu.Lock()
+			terminalLog = append(terminalLog, line)
+			terminalLogMu.Unlock()
+		}
+	}
 	approvalProbe := newPressureApprovals(t)
 	bootstrapID := uuid.NewString()
-	f := endpointSetupTuned(t, "http", true, 5000, nil, map[string]bool{"terminal_ws": true}, endpointTuning{client: link.client, engine: approvalProbe.engine, handlers: func(options *httpserver.RemoteOptions) {
+	f := endpointSetupTuned(t, "http", true, 5000, nil, map[string]bool{"terminal_ws": true}, endpointTuning{client: link.client, engine: approvalProbe.engine, log: runtimeLog, handlers: func(options *httpserver.RemoteOptions) {
 		options.Capability = func(w http.ResponseWriter, r *http.Request, _ *access.Context, _ string) {
 			w.Header().Set("Content-Type", "text/event-stream")
 			w.Header().Set("Cache-Control", "no-store")
@@ -401,12 +417,15 @@ func TestTerminalAndBulkDataKeepControlLatencyBounded(t *testing.T) {
 		recent := string(terminal.output[max(0, len(terminal.output)-512):])
 		terminal.mu.Unlock()
 		state = terminalState(t, control, f.sessionID)
-		t.Fatalf("missing concurrent workload: download=%d upload=%d SSE=%d terminal=%d state=%s lastError=%s socketError=%v recentOutput=%q", downloaded.Load(), uploaded.Load(), sseBytes.Load(), terminal.bytes.Load(), state.State, state.LastError, terminalErr, recent)
+		terminalLogMu.Lock()
+		runtimeTerminal := strings.Join(terminalLog, "; ")
+		terminalLogMu.Unlock()
+		t.Fatalf("missing concurrent workload: download=%d upload=%d SSE=%d terminal=%d state=%s lastError=%s socketError=%v runtimeLog=%q recentOutput=%q", downloaded.Load(), uploaded.Load(), sseBytes.Load(), terminal.bytes.Load(), state.State, state.LastError, terminalErr, runtimeTerminal, recent)
 	}
 	queryP95, mutationP95, echoP95 := percentile(loadedQuery), percentile(loadedMutation), percentile(echoes)
 	approvalP95 := percentile(loadedApproval)
 	if queryP95-baseline > 200*time.Millisecond || mutationP95-percentile(baselineMutation) > 200*time.Millisecond || approvalP95-percentile(baselineApproval) > 200*time.Millisecond || echoP95 > 150*time.Millisecond {
 		t.Fatalf("latency budget: base=%v query=%v mutation=%v approval=%v echo=%v", baseline, queryP95, mutationP95, approvalP95, echoP95)
 	}
-	t.Logf("100 Mbps; network RTT P95=%v, baseline query=%v, baseline approval=%v, loaded query=%v, mutation=%v, approval=%v, idle echo=%v; downloaded=%d uploaded=%d SSE=%d PTY=%d", rtt, baseline, percentile(baselineApproval), queryP95, mutationP95, approvalP95, echoP95, downloaded.Load(), uploaded.Load(), sseBytes.Load(), terminal.bytes.Load())
+	t.Logf("100 Mbps; network RTT median=%v P95=%v (one-way %v), baseline query=%v, baseline approval=%v, loaded query=%v, mutation=%v, approval=%v, idle echo=%v; downloaded=%d uploaded=%d SSE=%d PTY=%d", rtt, rttP95, link.latency, baseline, percentile(baselineApproval), queryP95, mutationP95, approvalP95, echoP95, downloaded.Load(), uploaded.Load(), sseBytes.Load(), terminal.bytes.Load())
 }

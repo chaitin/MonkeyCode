@@ -57,7 +57,8 @@ test('共享导出入口在兼容构建中明确拒绝调用，不读取工作�
 })
 
 test('独立截图入口在兼容包中明确拒绝，不加载现代驱动', async () => {
-  const path = fileURLToPath(new URL('../../desktop/src/main/browser-preview.ts', import.meta.url))
+  // 与上面的 PPTX 用例一致统一成正斜杠：Windows 的反斜杠绝对路径匹配不到兼容版的替换规则
+  const path = fileURLToPath(new URL('../../desktop/src/main/browser-preview.ts', import.meta.url)).replaceAll('\\', '/')
   const { output } = await fixtureBundle('export { renderBrowserPreview } from ' + JSON.stringify(path))
   const exports = {}
   new Function('exports', output.find(chunk => chunk.type === 'chunk' && chunk.isEntry).code)(exports)

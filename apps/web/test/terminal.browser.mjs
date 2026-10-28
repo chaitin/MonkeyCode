@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 从 stdin 读取隔离 runtime 端点，依赖 Vite、真实组件与 Chromium。
+ * [INPUT]: 从 stdin 读取隔离 runtime 端点，依赖系统分配端口的 Vite、真实组件与 Chromium。
  * [OUTPUT]: 验证工作台移动、窄窗口、接管、恢复及目标上可用的 Vim/top；保存截图。
  * [POS]: Go 远程测试启动的界面探针；不替换终端服务或 xterm 的布局。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -10,9 +10,10 @@ import { createReadStream, mkdirSync, statSync, writeFileSync } from 'node:fs'
 import { join, extname, resolve, sep } from 'node:path'
 import { createServer as httpServer } from 'node:http'
 import { fileURLToPath } from 'node:url'
-import { build, createServer } from 'vite'
+import { build } from 'vite'
 import { buildWin7Css } from '../../../scripts/build-win7-css.mjs'
 import { terminalBrowserHost } from './helpers/terminal-browser-host.mjs'
+import { listenViteServer } from './helpers/vite-server.mjs'
 
 const reader = createInterface({ input: process.stdin, crlfDelay: Infinity })
 const line = await new Promise((resolve, reject) => { reader.once('line', resolve); reader.once('close', () => reject(new Error('missing probe configuration'))) })
@@ -28,7 +29,7 @@ if (legacy) {
   const directory = join(output, 'dist-win7')
   await build({ root, mode: 'win7', configFile: join(root, 'vite.config.ts'), logLevel: 'error', build: { outDir: directory, emptyOutDir: true, cssCodeSplit: false, rollupOptions: { input: join(root, 'test/terminal-preview.html') } } })
   const savedLog = console.log
-  try { console.log = (...args) => process.stderr.write(args.join(' ') + '\n'); buildWin7Css(directory, { reportFile: join(output, 'css.json') }) }
+  try { console.log = (...args) => process.stderr.write(args.join(' ') + '\n'); await buildWin7Css(directory, { reportFile: join(output, 'css.json'), pages: ['test/terminal-preview.html'] }) }
   finally { console.log = savedLog }
   const native = httpServer((request, response) => {
     const pathname = new URL(request.url, 'http://localhost').pathname
@@ -44,13 +45,12 @@ if (legacy) {
   port = native.address().port
   server = { close: () => new Promise(resolve => native.close(resolve)) }
 } else {
-server = await createServer({ root, configFile: join(root, 'vite.config.ts'), logLevel: 'error', plugins: [{ name: 'terminal-probe-config', configureServer(server) {
+server = await listenViteServer({ root, configFile: join(root, 'vite.config.ts'), logLevel: 'error', plugins: [{ name: 'terminal-probe-config', configureServer(server) {
   server.middlewares.use('/__terminal-probe-config', (_request, response) => {
     response.setHeader('Content-Type', 'application/json'); response.setHeader('Cache-Control', 'no-store'); response.end(JSON.stringify(config))
   })
-} }], server: { host: '127.0.0.1', port: 0 } })
-await server.listen()
-port = server.httpServer.address().port
+} }] })
+port = server.port
 }
 const base = `http://127.0.0.1:${port}/test/terminal-preview.html`
 const browser = await terminalBrowserHost(output, process.env.MONKEYAI_TEST_TERMINAL_ELECTRON, legacy)

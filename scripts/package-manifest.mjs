@@ -20,7 +20,7 @@ export const WIN7_GO_PROGRAMS = ['ohmyagent', 'monkeyai-runtime']
 export const RUNTIME_LICENSE_FILE = 'monkeyai-runtime-LICENSES.txt'
 export const WINPTY_RUNTIME_FILES = ['winpty.dll', 'winpty-agent.exe', 'LICENSE']
 export const WIN7_BIN_FILTER = ['ohmyagent.exe', 'monkeyai-runtime.exe', 'office-preview-server.exe', 'font_subtitution.yaml', RUNTIME_LICENSE_FILE, ...WINPTY_RUNTIME_FILES.map(name => 'winpty/' + name)]
-export const WIN7_BUILD_FILES = ['engine-build.json', 'runtime-build.json', 'office-build.json', 'native-build.json']
+export const WIN7_BUILD_FILES = ['engine-build.json', 'runtime-build.json', 'office-build.json']
 export const BIN_DATA_FILES = ['font_subtitution.yaml', RUNTIME_LICENSE_FILE]
 
 /** 目标平台上程序的文件名 */
@@ -113,7 +113,6 @@ export const OHOS_LIBS = [
   'office-preview-server',
   'rg',
   'font_subtitution.yaml',
-  'node-pty/pty.node',
   'vectorizer/vectorizer.node',
   'deviceinfo.node',
   'fileshare.node',

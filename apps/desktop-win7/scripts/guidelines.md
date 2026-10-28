@@ -18,7 +18,7 @@
 - `ensure-electron.mjs`：独立校验官方摘要后准备本机构建用 Electron 22。
 - `fetch-encoding.test.mjs`：验证 Undici 解压层数补丁与失败后的连接可用性。
 - `frames.test.mjs`：验证同 session 规则合并、默认拒绝、未知身份与销毁回收。
-- `platform-smoke.mjs`：真实 Electron 22 验证更新 IPC、广播和崩溃恢复，以及设备分区、工作台移动、预览、截图与 PTY；不能替代 Win7 验收。主进程源码用 Vite 构建，这里用 esbuild 打包同一份代码，因此需要 `vite-assets.mjs` 补上 `?raw`、`?asset` 与 `import.meta.glob`。内置看门狗 60s（render 自身预算 20s 结算 + 3 次截图重试），外部 SIGKILL 75s 必须晚于它，否则拿不到子进程打印的阶段名。
+- `platform-smoke.mjs`：真实 Electron 22 验证更新、恢复、工作台、分区、预览与离屏截图尺寸（终端由 runtime 持有，不在这里测）；可见及重新显示后的截图核对当前 DOM 黑白像素，隐藏窗口或视图必须拒绝且原生截图调用数不增加；隐藏宿主时独立离屏导出仍须成功。逐阶段记录截图结果，失败记录页面可见性、边界及捕获状态。esbuild 通过 vite-assets 补齐 Vite 资源语法，并与兼容版构建一致把独立浏览器截图换成拒绝适配器，不打包 playwright-core。内置看门狗 60s、外部 SIGKILL 75s；内部截图路径另有限时，不能把现代宿主结果记成 Win7 验收。
 - `preload.test.mjs`：验证原型路径 getter 不接受页面伪造属性。
 - `vite-assets.mjs`：esbuild 插件，让平台烟测能打包桌面主进程里的 Vite 资源语法（`?raw` 内联为字符串、`?asset` 内联为原生绝对路径、`import.meta.glob` 在加载期展开成对象）；`expandGlob` 返回排序后的原生绝对路径。
 - `vite-assets.test.mjs`：验证 glob 展开（`**`、`*`、不存在的目录）与原生路径约定；打包夹具先解析临时目录软链，在含中文、空格和 `#` 的目录打包三种资源写法，并通过文件 URL 动态加载结果。

@@ -56,7 +56,6 @@ export const OHOS_ARTIFACTS = [
   'ohmyagent',
   'office-preview-server',
   'rg',
-  'pty.node',
   'vectorizer.node',
   'deviceinfo.node',
   'fileshare.node',

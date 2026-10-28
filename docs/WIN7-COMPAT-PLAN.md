@@ -18,7 +18,7 @@
 - 数据密钥、凭据的保护强度不因兼容版降低。更新包原要求验签失败必须阻止安装；4.27 起兼容版不再在客户端核对签名，只靠 HTTPS 与更新源的 sha512。
 - 现代版的行为不因兼容工作改变。先合进主线的改动（4.9 节）都要对现代版零行为差异。
 
-终端迁移按[远程终端技术方案](REMOTE-TERMINAL-PLAN.md)实施。当前工作树已接入 runtime 和 Web，但 Desktop 的旧 node-pty 及打包依赖仍待清理，Go WinPTY 尚无目标机通过证据。迁移后由 Go runtime 持有 WinPTY，保留 DLL、agent、许可及签名；兼容构建继续使用补丁 Go 工具链和 CGO_ENABLED=0。完整程序还须验证新加入的 Goja 与 xterm 内核。Win7 作为控制端不依赖本机 ConPTY，作为执行端须完成 Go WinPTY 与目标机回收验收。不能通过移除终端能力来完成迁移，也不能直接删除现有 WinPTY 发行资源。
+终端迁移按[远程终端技术方案](REMOTE-TERMINAL-PLAN.md)实施。当前工作树已接入 runtime 和 Web，Desktop 的旧 node-pty 及打包依赖已删除，Go WinPTY 尚无目标机通过证据。迁移后由 Go runtime 持有 WinPTY，保留 DLL、agent、许可及签名；兼容构建继续使用补丁 Go 工具链和 CGO_ENABLED=0。完整程序还须验证新加入的 Goja 与 xterm 内核。Win7 作为控制端不依赖本机 ConPTY，作为执行端须完成 Go WinPTY 与目标机回收验收。不能通过移除终端能力来完成迁移，也不能直接删除现有 WinPTY 发行资源。
 
 迁移验证同时覆盖 runtime 的 VT 状态及自动应答。WinPTY 必须显式配置原生 agent 超时，不能沿用 30 秒默认值；agent 无响应、尺寸调用阻塞和启动中关闭均须满足终端 3 秒、runtime 9 秒退出预算。Go context 取消不代表原生调用结束，free 必须等待在途调用收尾。创建删除并发、满额重连和活动终端列表按[补充验收](WIN7-ACCEPTANCE.md#终端迁移后的补充验收)执行。
 
@@ -194,6 +194,8 @@ interface DesktopPlatform {
 协议接口接受完整的 Request/Response 处理器。原草案的“路径或状态码解析器”无法直接保留 `247c77cf` 新增的资源重试、请求取消和错误响应释放，所以由 `main/web-protocol.ts` 继续维护这些行为，平台只注册处理器。
 
 `protectFrames` 不传谓词时沿用主窗口规则：主 frame 交给业务导航，子 frame 仅允许 about:blank/srcdoc。传入谓词时检查所有 frame：HTML 预览传恒假谓词，Office 预览按来源放行。原 `main/preview-navigation.ts` 已移动为 `platform/frame-navigation.ts`。
+
+HTML 导出使用 `offscreen: true` 的独立隐藏窗口，保持像素尺寸与透明度约定。页面就绪最多等待 20 秒；CDP 截图路径和 capturePage 备用路径各有五秒期限，失败携带具体阶段并回收窗口。平台烟测在切换临时窗口后重新激活宿主，核对导出图像的实际尺寸；本机构建机结果仍需 Windows CI 和 Win7 实机复验。
 
 现代入口 `src/main-entry.ts` 先导入 `platform/install-modern`，再导入 `main/index`。前者在模块求值时安装平台，后者求值时平台已就绪。electron-vite 显式将入口命名为 `index`；`package.json` 的 `./out/main/index.js` 和产物路径均不变。平台读取与重复安装都有显式检查。
 
@@ -425,7 +427,7 @@ G0 Go 结果：已校验并使用 XTLS patched-1.27.1 的 darwin-arm64 SDK，交
 
 - Go runtime 已在本机真实交叉编译。引擎采用组合 overlay，使用当前 `syncEngineModels`，Root.RemoveAll 检查仅在实际链接时生效；构建记录移到白名单 `build/`，不混入 bin。
 - ripgrep 不复用旧 SDK 归档；Windows 使用原生 MSVC，Mac 从固定微软安装包构建独立 SDK。Office 固定 nightly-2025-08-01，官方清单 SHA256 已核对；使用 rust-src 与 build-std，静态 CRT 和 PE 导入门禁共用。
-- node-pty 从 npm 锁定归档取得，包内只允许 pty.node、winpty.dll、winpty-agent.exe。Go、ripgrep 与 WinPTY 许可随包。
+- WinPTY 的 DLL 与 agent 从锁定的 node-pty npm 归档取出，只随 runtime 放在 `bin/winpty`；应用归档不再含 pty.node 或任何 Node 原生模块。Go、ripgrep 与 WinPTY 许可随包。
 - 组装和最终校验逐个核对 Go/Office/原生负载、源码记录、官方 Electron 执行节、CSS 和 Web 文件摘要；关闭能力的二进制与资源不得混入。
 - Electron 22 的七个 fuse 均设置并读回。没有第八个文件协议 fuse；Windows asar 完整性不能作为有效防篡改保证。验收不得再借发行主程序的 RunAsNode 执行脚本。
 - `version:date` 与发布准备同步两个宿主，tag 校验拒绝版本不一致。Win7 与其他目标共用 `MONKEYAI_UPDATE_BASE_URL`，目录仍固定 `/win7/x64/`，见 4.21。发布者改为复用现代 Windows 的 `win.signtoolOptions.publisherName`；发行与更新均按同一公司名或 DN 配置核对，见 4.20。

@@ -16,7 +16,7 @@
 // 与 runtime-go.mjs 不同，Rust 交叉编译还依赖链接器：
 //   - 非 Windows 主机交叉到 Windows：`cargo xwin build`（msvc 目标，clang-cl / lld-link / llvm-lib 链接，自动下载 Windows SDK）。
 //     前置：cargo install cargo-xwin；brew install llvm lld。这两个包是 keg-only，脚本会自己把它们的 bin 目录放进 PATH。
-//   - 非 Linux 主机交叉到 Linux：`cargo zigbuild`，用 zig 当链接器，glibc 下限固定为 2.31（与 node-pty 的 bullseye 镜像一致）。
+//   - 非 Linux 主机交叉到 Linux：`cargo zigbuild`，用 zig 当链接器，glibc 下限固定为 2.31（Ubuntu 20.04 / Debian bullseye 起可运行，沿用既有兼容基线）。
 //     前置：brew install zig；cargo install cargo-zigbuild。
 //   - Windows 主机：原生 MSVC；Linux 主机，以及 macOS 上的两种 Mac 架构：直接 `cargo build [--target <triple>]`。
 import { execFileSync } from 'node:child_process'
@@ -41,7 +41,7 @@ export const RUST_TARGETS = {
   'ohos-arm64': 'aarch64-unknown-linux-ohos',
 }
 
-/** 交叉到 Linux 时 zig 链接的 glibc 下限：Ubuntu 20.04 起可运行，与 node-pty 的 bullseye 镜像一致 */
+/** 交叉到 Linux 时 zig 链接的 glibc 下限：Ubuntu 20.04 起可运行，沿用既有兼容基线 */
 export const LINUX_GLIBC = '2.31'
 
 const host = {

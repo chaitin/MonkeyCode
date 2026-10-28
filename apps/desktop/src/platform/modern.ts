@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖现代 Electron 的视图、导航、协议与网络 API。
- * [OUTPUT]: 提供 modernPlatform，按逻辑工作台归属组合页面与原生预览。
+ * [OUTPUT]: 提供 modernPlatform，按工作台组合页面与预览；截图状态交给现代 Electron。
  * [POS]: 现代桌面适配器；工作台整体移动且保留主 frame；后台浏览器摘下以保留宿主焦点。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -17,6 +17,7 @@ function nativeView(owner: () => BrowserWindow, container: View, partition: stri
   view.setVisible(false)
   return {
     webContents: view.webContents,
+    withFrameCapture: capture => capture(),
     setBounds: bounds => view.setBounds(bounds),
     setBorderRadius: radius => view.setBorderRadius(radius),
     setVisible: visible => {

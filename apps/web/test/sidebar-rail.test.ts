@@ -11,11 +11,12 @@ import { fileURLToPath } from 'node:url'
 import * as React from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader } from './helpers/load-source.ts'
+import { UI_TEST_TIMEOUT } from './helpers/timeouts.ts'
 
 const require = createRequire(import.meta.url)
 
 // 手柄一直画着调宽光标，用户照着拖却没反应就是 bug：这里把"拖"和"点"两条路都走一遍。
-test('侧栏手柄：拖动调宽并在松手时保存，点击仍只切换折叠，折叠态拖动先钉开', { timeout: 15000 }, async t => {
+test('侧栏手柄：拖动调宽并在松手时保存，点击仍只切换折叠，折叠态拖动先钉开', { timeout: UI_TEST_TIMEOUT }, async t => {
   const dom = createMarkdownDom()
   // jsdom 没有 PointerEvent；React 只按事件名分发，再从原生事件上读 pointerId
   const win = window as any

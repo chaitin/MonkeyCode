@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 接收账号、会话、标签和视图边界；不依赖具体宿主实现。
- * [OUTPUT]: 导出浏览器已有页面恢复/导航消费记录、HTML/Office 预览、终端接口及原生视口诊断类型。
+ * [OUTPUT]: 导出浏览器恢复、预览接口及视口诊断；HTML 缓存截图要求可见预览，后台导出使用独立渲染。
  * [POS]: host-bridge 的工作区协议；前端与 preload 共用，原生资源由桌面宿主持有。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -18,6 +18,7 @@ export interface HtmlPreviewHost {
   /** 仅幻灯片预览开启 pageTurns；普通 HTML 的按键交给页面。 */
   show(url: string, bounds: BrowserBounds, pageTurns?: boolean): Promise<void>
   hide(url: string): Promise<void>
+  /** 采集可见预览的当前画面；视图隐藏、窗口隐藏或最小化时拒绝，调用方保留旧缓存。 */
   capture(url: string): Promise<string>
   /** 在隐藏的固定尺寸 Renderer 中渲染并截图，不依赖已有预览视图。 */
   render(scope: WorkspaceScope, path: string, content: string, width: number, height: number): Promise<string>
@@ -106,28 +107,4 @@ export interface BrowserHost {
   reportBuiltinVisibility?(scope: WorkspaceScope, visible: boolean): Promise<void>
   /** Agent-requested design canvas browser visibility change. */
   onBuiltinVisibility?(listener: (target: WorkspaceScope & { visible: boolean }) => void): () => void
-}
-export interface TerminalState extends WorkspaceScope {
-  id: string
-  cwd: string
-  title: string
-  output: string
-  sequence: number
-  running: boolean
-  exitCode?: number
-}
-export interface TerminalEvent extends WorkspaceScope {
-  id: string
-  sequence: number
-  data?: string
-  exitCode?: number
-}
-export interface TerminalHost {
-  open(scope: WorkspaceScope, cols: number, rows: number, attachmentId: string): Promise<TerminalState>
-  write(scope: WorkspaceScope, terminalId: string, data: string): Promise<void>
-  resize(scope: WorkspaceScope, terminalId: string, cols: number, rows: number): Promise<void>
-  close(scope: WorkspaceScope, terminalId: string): Promise<void>
-  detach(scope: WorkspaceScope, terminalId: string, attachmentId: string): Promise<void>
-  acknowledge(scope: WorkspaceScope, terminalId: string, sequence: number): Promise<void>
-  onData(listener: (event: TerminalEvent) => void): () => void
 }

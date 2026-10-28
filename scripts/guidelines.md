@@ -31,14 +31,14 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `terminal-test.mjs`：终端跨语言、真实浏览器/两版 Electron 的交互和小帧回放门禁；独立执行链路压力，Windows 可强制 WinPTY。
 - `terminal-package.mjs`：启动组包目录中的 runtime 和引擎，验证实际终端协议并记录二进制、许可摘要；Windows 上先核对随包 WinPTY 资源；不加载用户账号。
 - `runtime-licenses.mjs`：从目标依赖图收集模块及嵌套许可，合并实际 Go 工具链与锁定 xterm 许可，随 runtime 分发。
-- `native-win7.mjs`：校验锁定原生归档；分别准备旧 N-API 绑定和仅含 DLL、agent、许可的 runtime 目录。
-- `native-win7.test.mjs`：验证被替换的原生文件无法通过锁定摘要。
+- `native-win7.mjs`：校验锁定的 node-pty npm 归档，从中只取 WinPTY 的 DLL、agent 与许可，准备 runtime 专用目录；不再提供 Node 绑定。
+- `native-win7.test.mjs`：验证 runtime 的 WinPTY 目录混入旧绑定或许可被替换时无法通过，锁文件只覆盖 DLL 与 agent。
 - `package-win7.test.mjs`：验证版本、资源与目标隔离；静态核对 MSVC 激活走 DevShell（真实验证由 win7 job 的 `pnpm package --win7` 完成，它必须实际调到 cl.exe）；约束源码测试的子模块前置条件和 Win7 smoke 的独立 CI 步骤。
 - `verify-win7-package.mjs`：组装和签名后核对文件、执行节、完整 Go SDK 来源和兼容 CSS；最终阶段用 Electron 22 验证同一 ASAR 的隔离启动，失败阻止生成校验和及整理更新目录，另写 win7-startup-verification.json。
 
 - `win7-css-transform.test.mjs`：验证百分比 calc/min/max/clamp 的单位、运算顺序、上下界优先级与拒绝边界，以及预乘 alpha、半透明端点与嵌套混色、命名主题与明暗强调色组合、根级联和子树继承（根级 `:root.dark` 按双重优先级覆盖，不混入普通深色子树）；核对构建生成的静态混色探测、源码顺序与样式层，并拒绝未知探测及外层条件；读取用户 Markdown 样式，核对前景色混色及回退的条件、样式层、声明顺序与优先级。
 
-- `build-win7-css.mjs`：转换独立前端并严格扫描；仅允许登记的主题色与壁纸透明度写入，将默认值与混色规则打包成兼容版脚本并注入入口；全部验证后写入，报告记录 CSS 与脚本摘要。
+- `build-win7-css.mjs`：转换独立前端并严格扫描；仅允许登记的主题色与壁纸透明度写入，将默认值与混色规则打包成兼容版脚本并注入入口（默认 index.html，测试可指定预览页）；全部验证后写入，报告记录 CSS 与脚本摘要。
 - `win7-css-runtime.mjs`：登记八项主题色和壁纸透明度，后者未写入时取零；自定义色或壁纸启用时标记根节点并随根属性重算混色，两者均关闭才清除覆盖，仅进入兼容产物。
 - `win7-css-runtime.test.mjs`：读取实际壁纸表达式，测试主题补全按钮悬停色、卡片与弱化纸色依赖，验证预设与自定义色下的深浅色壁纸透明度、根属性覆盖、默认值与恢复；兼顾父级别名、独立脚本打包、浮雕输入框回退及未知赋值拒绝。
 - `win7-css-runtime.browser.mjs`：传入转换前 CSS，对照 Chrome 原生混色与 Electron 22 实际兼容产物；核验来源摘要、四类主题、默认墨色与预设和自定义色、壁纸开关及透明度（含间接 alpha 别名）、侧栏高亮和输入框高度，使用隔离页面与用户目录。
@@ -53,8 +53,9 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `win7-toolchain.test.mjs`：拒绝损坏归档、被改动的 SDK 源码和旧版或混合来源记录；源码摘要兼容 LF/CRLF，校验过程不改源码。
 - `pe-file.mjs`：只读解析架构、导入、节与签名区域，以及版本资源里的文件版本（按资源目录逐级定位，不搜特征字节）；两者共用一份带边界检查的头部与节表解析；不加载代码。
 - `pe-file.test.mjs`：验证固定摘要、损坏输入与兼容边界；真实 Windows 二进制的文件版本、没有版本资源与版本资源残缺。
+- `pe-fixtures.mjs`：测试用真实 PE 夹具：@electron/windows-sign 的 signtool.exe（带版本资源）与 sharp 的 win32-x64 插件（N-API、无版本资源、导入兼容 Win7）；只读字节。
 - `win7-imports.mjs`：拒绝不兼容静态导入；不代替动态 API 与目标机验收。
-- `win7-imports.test.mjs`：核对锁定子模块的 ripgrep 与 WinPTY 导入；由 test:win7-source 执行。
+- `win7-imports.test.mjs`：拒绝锁定子模块的 ripgrep，放行导入兼容 Win7 的真实插件；由 test:win7-source 执行。
 - `powershell-win7.mjs`：生成 Go overlay 和来源记录，校验链接的编码与剪贴板代码。
 - `powershell-win7.test.mjs`：对锁定子模块验证 PowerShell 2.0 overlay、两类 PowerShell 的共享命令指引保留及 LF/CRLF 一致性，拒绝未经核对的源码；由 test:win7-source 执行。
 - `electron-win7.mjs`：取得经锁定 SHA256 校验的 Windows x64 Electron 归档。
@@ -87,7 +88,7 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `model-brand-icons.mjs`：把用到的品牌图标从 @lobehub/icons-static-svg 抽成内联字符串。
 - `notarization.mjs`：校验 API Key 或邮箱公证配置；准备临时私钥，并在成功或失败后清理。
 - `office-preview-server.mjs`：把 Rust 预览服务按固定工具链编成目标平台二进制并放入 resources/bin；固定版本已安装时本地探测后直接复用，避免每次dev启动联网同步，只有缺失时才安装且安装失败不吞错；交叉到 Windows 走 cargo-xwin，交叉到 Linux 走 cargo-zigbuild，前置缺什么直接报出安装命令。
-- `ohos-native-node-bin.mjs`：用 OHOS clang 编 node-pty、用 Rust 1.96.0 编 vectorizer；两者都没有可用的官方 OHOS 预编译产物。
+- `ohos-native-node-bin.mjs`：用 OHOS clang 编 deviceinfo、fileshare，用 Rust 1.96.0 编 vectorizer；它们都没有可用的官方 OHOS 预编译产物。
 - `ohos-env.mjs`：鸿蒙构建环境与产物预检；构建前核对 DevEco SDK、Electron OHOS 运行时、Go/Rust 工具链及 OHOS target、hvigor/ohpm，并比对当前 uid 与 `GITHUB_WORKSPACE` 属主（容器身份必须与 runner 一致），构建后核对随包二进制均为 aarch64 且 `.node` 不含 TLSDESC。文件存在但当前用户打不开时报「没有访问权限」而不是「缺少」，避免把镜像权限问题误判成没装好。只读检查，不触发编译。
 - `ohos-ripgrep.mjs`：从 ohmyagent 内嵌资产解出 ripgrep，写入前校验 hash（打包会 strip ELF，之后再校验无效）。
 - `ohos-sharp-wasm.mjs`：把 @img/sharp-wasm32 与它的两个依赖装进 apps/desktop/node_modules；鸿蒙的 sharp 走 WebAssembly。
@@ -101,9 +102,7 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `package-icons.mjs`：读取 macOS 产物的 ICNS；检查容器长度与普通屏幕、Retina 小图标帧。
 - `package-manifest.mjs`：按现代/Win7 flavor 区分的安装包唯一清单：Resources/bin 的精确文件（Windows 目标含 runtime 的 winpty/ 子目录）、electron-builder 的 bin 过滤器与各平台 Resources 顶层白名单。
 - `package-manifest.test.mjs`：验证 bin 过滤器与清单一致、真实过滤器只放行清单文件、Resources 与 bin 的核验结果。
-- `package-native-build.cjs`：本目录的配置或资源文件。
-- `package-native-smoke.cjs`：本目录的配置或资源文件。
-- `package-native.mjs`：完整镜像自带 C++/Python/Node headers，编译时无需临时 apt install。
+- `package-native.mjs`：二进制架构判断，sharp/vectorizer 各平台的 files 排除规则与打包后核验；不编译原生模块。
 - `package-ohos.mjs`：鸿蒙打包入口：写版本号、stage、hvigor assembleHap/assembleApp、签名；接 release 门禁。
 - `package.mjs`：安装包构建与产物校验；两版 Windows 共用现代宿主的 publisherName，发行模式先过门禁并定下签名计划，核对磁盘空间，清空构建输入后逐个构建，核对清单、工具链、构建信息、图标、fuses、macOS 签名公证与 Windows 签名者后整理更新目录。
 - `package.test.mjs`：验证打包输入、凭据隔离、构建输入清理、清单与工具链核对、构建信息读回、公证核对、资源完整性与 ICNS 兼容性；覆盖 YAML 的 LF/CRLF 与宿主路径语义。

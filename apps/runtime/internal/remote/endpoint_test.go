@@ -72,6 +72,8 @@ type endpointTuning struct {
 	client   func(*http.Client) *http.Client
 	handlers func(*httpserver.RemoteOptions)
 	engine   string
+	// log 接收 runtime 日志；默认丢弃
+	log func(string)
 }
 
 func endpointSetupTuned(t *testing.T, scheme string, files bool, leaseTTLMS int64, scopes []string, features map[string]bool, tuning endpointTuning, seed ...func(*store.Store, string)) *endpointFixture {
@@ -129,7 +131,11 @@ func endpointSetupTuned(t *testing.T, scheme string, files bool, leaseTTLMS int6
 			t.Fatal(err)
 		}
 	}
-	runtime, err := app.New(app.Options{ProfileDir: f.profile, EngineBin: engine, ServerURL: f.http.URL, UserID: f.id.UserID, MachineID: f.id.MachineID, DataKey: key, DeviceName: "test-device", Log: func(string) {}})
+	logLine := tuning.log
+	if logLine == nil {
+		logLine = func(string) {}
+	}
+	runtime, err := app.New(app.Options{ProfileDir: f.profile, EngineBin: engine, ServerURL: f.http.URL, UserID: f.id.UserID, MachineID: f.id.MachineID, DataKey: key, DeviceName: "test-device", Log: logLine})
 	if err != nil {
 		t.Fatal(err)
 	}

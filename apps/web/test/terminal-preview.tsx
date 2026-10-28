@@ -13,6 +13,8 @@ import type { RuntimeEndpoint } from '@monkeyai/protocol'
 import type { WorkspaceTerminalDisplay } from '../src/features/workspace/terminal-display'
 import '../src/app/legacy'
 import '../src/app/styles.css'
+// 与产品入口一致：命名主题覆盖层在共享样式之后加载；Win7 转换的浮雕回退依赖其中的变量。
+import '../src/app/emboss.css'
 import '../src/features/workspace/workspace.css'
 
 const response = await fetch('/__terminal-probe-config')

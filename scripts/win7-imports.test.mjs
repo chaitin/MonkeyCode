@@ -8,9 +8,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
-import { createRequire } from 'node:module'
-import { dirname, join } from 'node:path'
 import { inspectPe } from './pe-file.mjs'
+import { napiAddon } from './pe-fixtures.mjs'
 import { inspectWin7Imports } from './win7-imports.mjs'
 
 test('the current embedded ripgrep is rejected despite its Win7-compatible PE version fields', () => {
@@ -20,8 +19,6 @@ test('the current embedded ripgrep is rejected despite its Win7-compatible PE ve
   assert.throws(() => inspectWin7Imports(data, 'ripgrep'), /WaitOnAddress.*ProcessPrng/)
 })
 
-test('the Windows WinPTY addon has no imports from the post-Win7 regression list', () => {
-  const require = createRequire(new URL('../apps/desktop-win7/package.json', import.meta.url))
-  const file = join(dirname(require.resolve('node-pty/package.json')), 'prebuilds/win32-x64/pty.node')
-  assert.doesNotThrow(() => inspectWin7Imports(readFileSync(file), 'WinPTY'))
+test('a real Windows binary without imports from the post-Win7 regression list passes', () => {
+  assert.doesNotThrow(() => inspectWin7Imports(readFileSync(napiAddon()), 'N-API addon'))
 })

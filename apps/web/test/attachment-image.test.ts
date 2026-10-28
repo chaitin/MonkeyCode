@@ -9,6 +9,7 @@ import assert from 'node:assert/strict'
 import * as React from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader } from './helpers/load-source.ts'
+import { UI_TEST_TIMEOUT } from './helpers/timeouts.ts'
 
 test('a changed file identity reloads a chip and ignores the previous device response', async t => {
   const dom = createMarkdownDom()
@@ -46,7 +47,7 @@ test('a changed file identity reloads a chip and ignores the previous device res
 })
 
 // 图片附件的两种形态在真实 Dialog 里：缩略图进入视口才读取、点击放大；chip 点击时才读取并直接放大；读不到只提示。
-test('thumbnails load once revealed and open the viewer; chips read on click and open it, or report why they cannot', { timeout: 15000 }, async t => {
+test('thumbnails load once revealed and open the viewer; chips read on click and open it, or report why they cannot', { timeout: UI_TEST_TIMEOUT }, async t => {
   const dom = createMarkdownDom()
   class ResizeObserver { observe() {} unobserve() {} disconnect() {} }
   const previousObserver = Object.getOwnPropertyDescriptor(globalThis, 'ResizeObserver')

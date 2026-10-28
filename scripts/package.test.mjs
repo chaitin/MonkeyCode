@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url'
 import { BUILD_INPUTS, MINIMUM_FREE_BYTES, binaryDirectory, cleanBuildInputs, freeDiskBytes, installerEnvironment, parsePackageArgs, packageCommands, packageEnvironment, resolveUpdateFeed, verifyBinDirectory, verifyBuildInfo, verifyDiskSpace, verifyGoToolchains, verifyMacNotarization, verifyMacSigning, verifyOfficePreviewPayload, verifyPptxPayload, verifyResources, verifyRuntimePayload, verifyWebPayload, verifyWindowsSignatures, webPayloadDir,
 webPayloadProblems,
 windowsPublisherName,
-windowsSignedFiles, verifyRuntimeWinptyPayload,
+windowsSignedFiles, verifyRuntimeWinptyPayload, verifyNativeModules,
 windowsSigningPlan,
 writePackageChecksums } from './package.mjs'
 import { parseDn } from './win-sign.mjs'
@@ -26,7 +26,7 @@ import { pinnedGoToolchain } from './toolchains.mjs'
 import { LINUX_GLIBC, cargoInvocation, crossPreflightProblems, officePreviewBinaryPath, officePreviewFontPath, onPath, stageOfficePreviewFont, toolDirectories, toolEnvironment } from './office-preview-server.mjs'
 import { runtimeBinaryPath } from './runtime-go.mjs'
 import { macIconProblems, verifyMacIcon } from './package-icons.mjs'
-import { binaryMatchesTarget, nativeModulePatterns, nativeModuleProblems, prebuildFilePatterns, prepareNative } from './package-native.mjs'
+import { binaryMatchesTarget, nativeModulePatterns, nativeModuleProblems } from './package-native.mjs'
 
 const mac = { platform: 'darwin', arch: 'arm64' }
 
@@ -493,120 +493,6 @@ test('binary checks reject other operating systems, wrong architectures, missing
   assert.equal(binaryMatchesTarget(file + '.missing', { os: 'linux', arch: 'x64' }), false)
 })
 
-function fixture(t) {
-  const root = temporary(t)
-  const modules = join(root, 'apps/desktop/node_modules')
-  const pty = join(modules, 'node-pty')
-  for (const path of [join(pty, 'src/unix'), join(pty, 'lib'), join(modules, 'node-addon-api'), join(modules, 'electron')]) mkdirSync(path, { recursive: true })
-  writeFileSync(join(root, 'apps/desktop/package.json'), '{}')
-  writeFileSync(join(pty, 'package.json'), JSON.stringify({ name: 'node-pty', version: '1.1.0', main: 'lib/index.js' }))
-  writeFileSync(join(pty, 'binding.gyp'), '{}')
-  writeFileSync(join(pty, 'src/unix/pty.cc'), 'source')
-  writeFileSync(join(pty, 'lib/index.js'), 'module.exports = {}')
-  writeFileSync(join(modules, 'node-addon-api/package.json'), JSON.stringify({ name: 'node-addon-api', version: '7.1.1' }))
-  writeFileSync(join(modules, 'electron/package.json'), JSON.stringify({ name: 'electron', version: '44.1.1' }))
-  const destination = join(pty, 'prebuilds/linux-x64/pty.node')
-  const writeNative = (os = 'linux', arch = 'x64') => { mkdirSync(join(pty, 'prebuilds/linux-x64'), { recursive: true }); writeFileSync(destination, binary(os, arch)) }
-  const options = { root, os: 'linux', arch: 'x64', run: () => { throw new Error('Docker should not be needed') } }
-  return { root, pty, destination, writeNative, options }
-}
-
-test('a verified native module survives dependency reinstallation through the persistent cache', t => {
-  const f = fixture(t)
-  f.writeNative()
-  prepareNative(f.options)
-  const expected = readFileSync(f.destination)
-  rmSync(join(f.pty, 'prebuilds'), { recursive: true })
-  prepareNative(f.options)
-  assert.deepEqual(readFileSync(f.destination), expected)
-})
-
-test('a matching Release build is copied into the target prebuild without modifying the host build', t => {
-  const f = fixture(t)
-  const release = join(f.pty, 'build/Release')
-  mkdirSync(release, { recursive: true })
-  const expected = binary('linux', 'x64')
-  writeFileSync(join(release, 'pty.node'), expected)
-  prepareNative(f.options)
-  assert.deepEqual(readFileSync(f.destination), expected)
-  assert.deepEqual(readFileSync(join(release, 'pty.node')), expected)
-})
-
-test('a damaged cache is rejected even if its executable header still matches', t => {
-  const f = fixture(t)
-  f.writeNative()
-  prepareNative(f.options)
-  const cache = join(f.root, '.cache/package-native/linux-x64')
-  const file = join(cache, readdirSync(cache)[0], 'pty.node')
-  const damaged = readFileSync(file)
-  damaged[100] = 1
-  writeFileSync(file, damaged)
-  rmSync(join(f.pty, 'prebuilds'), { recursive: true })
-  assert.throws(() => prepareNative(f.options), /需要 Docker/)
-  assert.equal(existsSync(f.destination), false)
-})
-
-test('a native source change invalidates both the cache and the previously prepared module', t => {
-  const f = fixture(t)
-  f.writeNative()
-  prepareNative(f.options)
-  writeFileSync(join(f.pty, 'src/unix/pty.cc'), 'updated source')
-  assert.throws(() => prepareNative(f.options), /需要 Docker/)
-  assert.equal(existsSync(f.destination), true, 'failed rebuilds leave the previous file untouched, but stop packaging')
-})
-
-test('a wrong-platform prebuild triggers the requested Linux Docker build and cleans its temporary sources', t => {
-  const f = fixture(t)
-  f.writeNative('mac', 'x64')
-  let work
-  const calls = []
-  const run = (command, args) => {
-    calls.push({ command, args })
-    assert.equal(command, 'docker')
-    if (args[0] === 'info') return 'linux'
-    assert.equal(args[args.indexOf('--platform') + 1], 'linux/amd64')
-    assert.deepEqual(args.slice(-3), ['node', '/work/build.cjs', 'x64'])
-    work = args[args.indexOf('--mount') + 1].slice('type=bind,source='.length).replace(/,target=\/work$/, '')
-    assert.ok(existsSync(join(work, 'node-pty/node_modules/node-addon-api/package.json')))
-    mkdirSync(join(work, 'node-pty/build/Release'), { recursive: true })
-    writeFileSync(join(work, 'node-pty/build/Release/pty.node'), binary('linux', 'x64'))
-  }
-  prepareNative({ ...f.options, run })
-  assert.equal(calls.length, 2)
-  assert.equal(binaryMatchesTarget(f.destination, { os: 'linux', arch: 'x64' }), true)
-  assert.equal(existsSync(work), false)
-  rmSync(join(f.pty, 'prebuilds'), { recursive: true })
-  prepareNative(f.options)
-  assert.equal(binaryMatchesTarget(f.destination, { os: 'linux', arch: 'x64' }), true)
-})
-
-test('failed Docker builds do not leave a valid cache or replace the installed prebuild', t => {
-  const f = fixture(t)
-  let work
-  const run = (_, args) => {
-    if (args[0] === 'info') return 'linux'
-    work = args[args.indexOf('--mount') + 1].slice('type=bind,source='.length).replace(/,target=\/work$/, '')
-    throw new Error('compiler failed')
-  }
-  assert.throws(() => prepareNative({ ...f.options, run }), /compiler failed/)
-  assert.equal(existsSync(f.destination), false)
-  assert.equal(existsSync(work), false)
-})
-
-test('electron-builder keeps only the target platform prebuilds of node-pty and the yml matches the script', () => {
-  const { load } = createRequire(new URL('../apps/desktop/package.json', import.meta.url))('js-yaml')
-  const yml = readFileSync(new URL('../apps/desktop/electron-builder.yml', import.meta.url), 'utf8')
-  assert.deepEqual(prebuildFilePatterns('mac'), ['!node_modules/node-pty/prebuilds/{win32,linux}-*/**/*', '!node_modules/node-pty/prebuilds/darwin-!(${arch})/**/*'])
-  assert.deepEqual(prebuildFilePatterns('win'), ['!node_modules/node-pty/prebuilds/{darwin,linux}-*/**/*', '!node_modules/node-pty/prebuilds/win32-!(${arch})/**/*'])
-  assert.deepEqual(prebuildFilePatterns('linux'), ['!node_modules/node-pty/prebuilds/{darwin,win32}-*/**/*', '!node_modules/node-pty/prebuilds/linux-!(${arch})/**/*'])
-  for (const newline of ['\n', '\r\n']) for (const os of ['mac', 'win', 'linux']) {
-    // 每个平台段落里都要有这两条排除；electron-builder 对 node_modules 只认排除项，所以不能写成先排除再包含
-    const config = load(yml.replace(/\r?\n/g, newline))
-    for (const pattern of prebuildFilePatterns(os)) assert.ok(config[os].files.includes(pattern), `${os} 的 files 缺少 ${pattern}`)
-  }
-  assert.throws(() => prebuildFilePatterns('bsd'), /未知平台/)
-})
-
 test('electron-builder keeps only the target platform sharp / vectorizer binaries and the yml matches the script', () => {
   const { load } = createRequire(new URL('../apps/desktop/package.json', import.meta.url))('js-yaml')
   const yml = readFileSync(new URL('../apps/desktop/electron-builder.yml', import.meta.url), 'utf8')
@@ -927,6 +813,20 @@ test('the Windows package ships the runtime WinPTY resources and checks both cop
   // 构建输入按原始摘要核对，产物里的 DLL 和 agent 可能已签名，按未签名载荷核对
   assert.deepEqual(calls, [[source, undefined], [packed, { allowSigned: true }]])
   assert.throws(() => verifyRuntimeWinptyPayload(root, target, output, { inspect: () => { throw new Error('Win7 native checksum mismatch: winpty.dll') } }), /checksum mismatch/)
+})
+
+test('the Win7 package carries no Node native modules: its terminal belongs to the runtime', t => {
+  const root = temporary(t)
+  mkdirSync(join(root, 'apps/desktop-win7'), { recursive: true })
+  writeFileSync(join(root, 'apps/desktop-win7/package.json'), JSON.stringify({ productName: 'MonkeyAI Legacy' }))
+  const target = { os: 'win', arch: 'x64', flavor: 'win7' }
+  const output = join(root, 'apps/desktop-win7/dist')
+  const modules = join(dirname(webPayloadDir(output, target, 'MonkeyAI Legacy')), 'app.asar.unpacked/node_modules')
+  verifyNativeModules(root, target, output)
+  mkdirSync(modules, { recursive: true })
+  verifyNativeModules(root, target, output)
+  mkdirSync(join(modules, 'node-pty'))
+  assert.throws(() => verifyNativeModules(root, target, output), /不应带 Node 原生模块：node-pty/)
 })
 
 test('NSIS 扩展脚本与它引用的同级文件必须先存在，缺少时列出目录内容', async t => {

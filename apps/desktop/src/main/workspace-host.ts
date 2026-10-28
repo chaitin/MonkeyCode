@@ -11,7 +11,6 @@ import { app, ipcMain, type IpcMainInvokeEvent } from 'electron'
 import { isAccountId, type BrowserBounds, type BrowserAction, type BrowserTarget, type SlideDeckExportRequest, type WorkspaceScope } from '@monkeyai/host-bridge'
 import { addAccountChangeListener, currentAccount, isLoggedIn, setBeforeAccountRemoval } from './accounts'
 import { BrowserHost } from './browser-host'
-import { TerminalHost } from './terminal-host'
 import { HtmlPreviewHost } from './html-preview-host'
 import { OfficePreviewHost } from './office-preview-host'
 import { startCacheSweep } from './office-preview-cache'
@@ -36,7 +35,7 @@ function browserTarget(value: unknown): BrowserTarget {
   return { ...scope, tabId }
 }
 function activeScope(value: unknown): WorkspaceScope {
-  // 终端每个按键都经过这里：账号与登录态只看内存，不读文件
+  // 账号与登录态只看内存，不读文件
   const account = currentAccount()
   if (!account || !isLoggedIn(account.id)) throw new Error(ErrorCode.noActiveAccount)
   const scope = value as WorkspaceScope | null
@@ -60,11 +59,9 @@ const scope = (value: unknown): unknown => value
 const url = (value: unknown) => text(value, ErrorCode.htmlPreviewUnavailable, 2048)
 const officeUrl = (value: unknown) => text(value, ErrorCode.officePreviewUnavailable, 2048)
 const bounds = (value: unknown) => record(value, ErrorCode.invalidPreviewBounds) as unknown as BrowserBounds
-const terminalId = (value: unknown) => text(value, ErrorCode.terminalNotFound, 128)
-const size = (value: unknown) => integer(value, ErrorCode.invalidTerminalSize, 0, 10_000)
 const BROWSER_ACTIONS: BrowserAction[] = ['back', 'forward', 'reload', 'stop', 'download']
 
-export function setupWorkspaceHost(features?: import('@monkeyai/host-bridge').HostFeatures, terminalOptions?: import('../platform').DesktopPlatform['terminalOptions']) {
+export function setupWorkspaceHost(features?: import('@monkeyai/host-bridge').HostFeatures) {
   ipcMain.removeAllListeners('workspace:browser:focus-host')
   ipcMain.on('workspace:browser:focus-host', (event) => {
     const owner = workspaceOwner(event.sender)
@@ -73,7 +70,6 @@ export function setupWorkspaceHost(features?: import('@monkeyai/host-bridge').Ho
     event.returnValue = true
   })
   const browser = new BrowserHost(),
-    terminal = new TerminalHost(undefined, terminalOptions),
     previews = new HtmlPreviewHost(),
     office = new OfficePreviewHost()
   startCacheSweep()
@@ -87,13 +83,11 @@ export function setupWorkspaceHost(features?: import('@monkeyai/host-bridge').Ho
   void render.start().then(() => addCapabilityProvider(render)).catch(error => console.warn('[render] capability unavailable: ' + String(error)))
   const cleanup = () => {
     browser.release()
-    terminal.release()
     previews.release()
     office.release()
   }
   setSessionDeletedListener((accountId, sessionId) => {
     browser.release(accountId, sessionId)
-    terminal.release(accountId, sessionId)
     previews.release(accountId, sessionId, undefined, true)
     office.release(accountId, sessionId, undefined, true)
   })
@@ -101,15 +95,13 @@ export function setupWorkspaceHost(features?: import('@monkeyai/host-bridge').Ho
   addAccountChangeListener(() => {
     const id = currentAccount()?.id ?? null
     browser.retainAccount(id)
-    terminal.retainAccount(id)
     previews.retainAccount(id)
     office.retainAccount(id)
   })
   // ---- 账号移除 ----
-  // 先释放原生视图和终端；勾选删除数据时再清浏览器、预览和远程窗口分区。
+  // 先释放原生视图；勾选删除数据时再清浏览器、预览和远程窗口分区。
   setBeforeAccountRemoval(async (id, deleteData) => {
     removeBrowserAccount(id, deleteData)
-    terminal.release(id)
     if (deleteData) {
       await previews.removeAccount(id)
       await office.removeAccount(id)
@@ -228,49 +220,6 @@ export function setupWorkspaceHost(features?: import('@monkeyai/host-bridge').Ho
     if (features?.chromeImport === false) throw new Error(ErrorCode.chromeImportUnavailable)
     return browser.importChromeCookies(owner, scope, url)
   })
-  handle('workspace:terminal:open', (args): [unknown, number, number, string | undefined] => [scope(args[0]), size(args[1]), size(args[2]), args[3] === undefined ? undefined : text(args[3], ErrorCode.invalidTerminalAttachment, 128)], async (event, id, cols, rows, attachmentId) => {
-    const owner = ownerOf(event),
-      workspace = await sessionWorkspace(id)
-    return terminal.open(
-      workspace,
-      owner.id,
-      workspace.cwd,
-      cols,
-      rows,
-      (value) => {
-        if (!owner.isDestroyed()) owner.webContents.send('workspace:terminal:data', value)
-      },
-      attachmentId,
-    )
-  })
-  handle('workspace:terminal:write', (args): [unknown, string, string] => {
-    if (typeof args[2] !== 'string' || args[2].length > 65536) throw new Error(ErrorCode.invalidTerminalInput)
-    return [scope(args[0]), terminalId(args[1]), args[2]]
-  }, (event, value, id, data) => {
-    const owner = ownerOf(event)
-    terminal.write(activeScope(value), owner.id, id, data)
-  })
-  handle('workspace:terminal:resize', (args): [unknown, string, number, number] => [scope(args[0]), terminalId(args[1]), size(args[2]), size(args[3])], (event, value, id, cols, rows) => {
-    const owner = ownerOf(event)
-    terminal.resize(activeScope(value), owner.id, id, cols, rows)
-  })
-  // 清理操作不再读取已被删除的 meta，但仍绑定当前账号和发起请求的窗口。
-  const cleanupScope = (event: IpcMainInvokeEvent, id: unknown) => {
-    const owner = ownerOf(event)
-    return { owner, scope: activeScope(id) }
-  }
-  handle('workspace:terminal:close', (args): [unknown, string] => [scope(args[0]), terminalId(args[1])], (event, sessionId, id) => {
-    const { owner, scope } = cleanupScope(event, sessionId)
-    terminal.close(scope, owner.id, id)
-  })
-  handle('workspace:terminal:detach', (args): [unknown, string, string] => [scope(args[0]), terminalId(args[1]), text(args[2], ErrorCode.invalidTerminalAttachment, 128)], (event, sessionId, id, attachmentId) => {
-    const { owner, scope } = cleanupScope(event, sessionId)
-    terminal.detach(scope, owner.id, id, attachmentId)
-  })
-  handle('workspace:terminal:acknowledge', (args): [unknown, string, number] => [scope(args[0]), terminalId(args[1]), integer(args[2], ErrorCode.invalidTerminalSequence)], (event, sessionId, id, seq) => {
-    const { owner, scope } = cleanupScope(event, sessionId)
-    terminal.acknowledge(scope, owner.id, id, seq)
-  })
   return {
     attach(owner: WorkspaceOwner) {
       const id = owner.id
@@ -280,7 +229,7 @@ export function setupWorkspaceHost(features?: import('@monkeyai/host-bridge').Ho
         if (turn) owner.webContents.send('workspace:html-preview:turn', turn)
       })
       // 主页面重新加载（Cmd+R、开发时整页刷新）后，新页面不认识之前显示的原生视图，也没人再去藏它们：
-      // 浏览器页面先藏起来等工作区再打开，预览视图的地址已经丢了，直接释放。终端按会话保留，不受影响。
+      // 浏览器页面先藏起来等工作区再打开，预览视图的地址已经丢了，直接释放。
       owner.webContents.on('did-navigate', () => {
         browser.hideAll(id)
         previews.release(undefined, undefined, id)
@@ -288,7 +237,6 @@ export function setupWorkspaceHost(features?: import('@monkeyai/host-bridge').Ho
       })
       owner.on('closed', () => {
         browser.release(undefined, undefined, id)
-        terminal.release(undefined, undefined, id)
         previews.release(undefined, undefined, id)
         office.release(undefined, undefined, id)
       })

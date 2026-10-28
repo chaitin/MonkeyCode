@@ -6,27 +6,25 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
 import { inspectPe, peFileVersion, peUnsignedPayload } from './pe-file.mjs'
+import { napiAddon, versionedExecutable } from './pe-fixtures.mjs'
 
-const require = createRequire(new URL('../apps/desktop-win7/package.json', import.meta.url))
-const pty = join(dirname(require.resolve('node-pty/package.json')), 'prebuilds/win32-x64/pty.node')
-// 现代桌面的 node-pty 带着微软签发的 ConPTY，版本资源齐全
-const conpty = join(dirname(createRequire(new URL('../apps/desktop/package.json', import.meta.url)).resolve('node-pty/package.json')), 'prebuilds/win32-x64/conpty/OpenConsole.exe')
+const addon = napiAddon()
+// 微软签发的 signtool.exe，版本资源齐全
+const versioned = versionedExecutable()
 
 test('PE inspection reads the actual Windows addon without loading it', () => {
-  const result = inspectPe(readFileSync(pty))
+  const result = inspectPe(readFileSync(addon))
   assert.equal(result.machine, 0x8664)
   assert.equal(result.bits, 64)
   assert.ok(Number.isInteger(result.napi) && result.napi > 0)
-  assert.ok(result.imports.some(value => value.library.toLowerCase() === 'winpty.dll'))
+  assert.ok(result.imports.some(value => /^libvips-\d+\.dll$/i.test(value.library)))
   assert.ok(result.exports.napi_register_module_v1)
 })
 
 test('truncated files and invalid RVA tables are rejected rather than treated as compatible', () => {
-  const original = readFileSync(pty)
+  const original = readFileSync(addon)
   assert.throws(() => inspectPe(original.subarray(0, 30)), /Not a PE/)
   const badHeader = Buffer.from(original)
   badHeader.writeUInt32LE(0xffffffff, 60)
@@ -38,7 +36,7 @@ test('truncated files and invalid RVA tables are rejected rather than treated as
 })
 
 test('signing normalization preserves executable data and rejects certificates overlapping code', () => {
-  const data = readFileSync(pty), pe = inspectPe(data)
+  const data = readFileSync(addon), pe = inspectPe(data)
   assert.equal(data.length % 8, 0)
   const signed = Buffer.concat([data, Buffer.alloc(16, 0xa5)])
   signed.writeUInt32LE(1234, pe.checksumOffset)
@@ -53,13 +51,13 @@ test('signing normalization preserves executable data and rejects certificates o
 
 
 test('文件版本按资源目录逐级读出；没有版本资源时返回 null，版本资源残缺时报错', () => {
-  const data = readFileSync(conpty)
+  const data = readFileSync(versioned)
   const version = peFileVersion(data)
   assert.equal(version.parts.length, 4)
   assert.ok(version.parts.every(part => Number.isInteger(part) && part >= 0 && part <= 0xffff))
   assert.equal(version.ms, version.parts[0] * 0x10000 + version.parts[1])
   assert.equal(version.ls, version.parts[2] * 0x10000 + version.parts[3])
-  assert.equal(peFileVersion(readFileSync(pty)), null, 'pty.node 没有版本资源')
+  assert.equal(peFileVersion(readFileSync(addon)), null, 'N-API 插件没有版本资源')
   // 把 VS_FIXEDFILEINFO 的签名改坏：不能把别的字节当成版本
   const broken = Buffer.from(data)
   const signature = Buffer.alloc(4)

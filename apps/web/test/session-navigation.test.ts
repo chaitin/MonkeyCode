@@ -11,10 +11,11 @@ import * as React from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
 import * as errors from '../src/shared/errors.ts'
+import { UI_TEST_TIMEOUT } from './helpers/timeouts.ts'
 
 // 使用实际启动入口、侧栏链接与 sessions store；只替换宿主、外观组件和页面正文。
 // 断言在 click 返回前已经切页，不依赖机器速度或“等流结束”的墙钟阈值。
-test('sidebar navigation commits before the click returns while another session keeps streaming', { timeout: 15000 }, async t => {
+test('sidebar navigation commits before the click returns while another session keeps streaming', { timeout: UI_TEST_TIMEOUT }, async t => {
   const dom = createMarkdownDom()
   const require = createRequire(import.meta.url)
   const { createRoot } = await import('react-dom/client')

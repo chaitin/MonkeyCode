@@ -1,5 +1,5 @@
 // [INPUT]: 依赖引擎事件、会话投影和客户端通知。
-// [OUTPUT]: 投影执行与文件事件，发送有界正文通知；只用发送确认关联准备尝试和执行标识。
+// [OUTPUT]: 投影执行与文件事件，发送有界正文通知；只用发送确认关联准备尝试和执行标识，并随回显释放直接输入的提交位。
 // [POS]: 引擎到会话状态的接缝。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
@@ -292,6 +292,11 @@ func (m *Manager) onEngineMessage(exchange engine.Exchange) {
 			id = s.submission.id
 		}
 		m.notifyUser(s, id)
+		// 直接输入的提交位随回显一起释放：客户端看到回显就会立即插话，不能撞上还没轮到 Prompt 续体释放的占位。
+		// 队列消息仍由 runDispatch 出队后释放，期间 submittingId 对客户端可见
+		if s.submission != nil && s.submission.id == "" && s.submission.submitted {
+			s.submission = nil
+		}
 	}
 }
 

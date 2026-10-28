@@ -22,10 +22,9 @@ process.on('unhandledRejection', (reason) => {
 // 鸿蒙的 musl 链接器有 namespace 隔离：应用资源目录（resfile/...）里的 ELF 无法 dlopen
 // （日志：MUSL-LDSO: check ns accessible failed namespace=moduleNs_default），
 // 只有随包原生库目录 libs/arm64/ 下的才允许加载。所以自编译的 .node 全部放那里，
-// 这里把两个模块的查找路径指过去。必须在加载 main 之前设置（design-provider 会继承 env）。
+// 这里把 vectorizer 的查找路径指过去。必须在加载 main 之前设置（design-provider 会继承 env）。
 const NATIVE_LIB_DIR = '/data/storage/el1/bundle/libs/arm64'
 process.env.NAPI_RS_NATIVE_LIBRARY_PATH = `${NATIVE_LIB_DIR}/vectorizer/vectorizer.node`
-process.env.MONKEYAI_NATIVE_LIB_DIR = `${NATIVE_LIB_DIR}/node-pty`
 // ripgrep：ohmyagent 原本把内嵌的 rg 解压到用户数据目录再执行，鸿蒙不允许，故用随包的那份
 process.env.OHMYAGENT_RIPGREP_BIN = `${NATIVE_LIB_DIR}/rg`
 // sharp 的 WASM 构建在 preRun 里读这个变量决定 libvips 并发

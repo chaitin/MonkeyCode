@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖宿主源码、现代平台与原生视图替身；界面缩放控制器在独立测试与真实内核烟测覆盖。
- * [OUTPUT]: 验证宿主生命周期、隔离、交互与截图分阶段诊断。
+ * [OUTPUT]: 验证宿主生命周期、隔离、交互、截图尺寸与分阶段诊断，隐藏状态拒绝及恢复、空图重试，以及原生截图挂起时各路径限时回退和回收。
  * [POS]: 主进程宿主回归；平台调用经过真实现代适配器。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -27,7 +27,7 @@ function loadModule(path, dependencies = {}) {
   return module.exports
 }
 
-function fixture({ deviceScaleFactor = 1, failCommand, alpha = 255, stallFrames = false, failLoad = false, failFonts = false, stallCommand, stallCapture = false, stallFonts = false, failConstruction = false, onLog } = {}) {
+function fixture({ deviceScaleFactor = 1, failCommand, alpha = 255, stallFrames = false, failLoad = false, failFonts = false, stallCommand, stallCapture = false, stallFonts = false, failConstruction = false, emptyCaptures = 0, onLog } = {}) {
   const logs = []
   const views = []
   const resizes = []
@@ -48,6 +48,7 @@ function fixture({ deviceScaleFactor = 1, failCommand, alpha = 255, stallFrames 
       this.destroyed = false
       this.listeners = {}
       this.focused = 0
+      this.captureCalls = 0
       views.push(this)
       const view = this
       this.webContents = {
@@ -56,13 +57,18 @@ function fixture({ deviceScaleFactor = 1, failCommand, alpha = 255, stallFrames 
         setWindowOpenHandler() {},
         on: (name, listener) => { view.listeners[name] = listener },
         loadURL: async () => {},
+        executeJavaScript: async () => true,
         focus: () => {
           view.focused++
           view.activeFocus = true
           if (view.owner) view.owner.webContents.focused = false
         },
         close: () => { view.destroyed = true },
-        capturePage: async () => ({ isEmpty: () => false, toJPEG: () => Buffer.from('jpeg') }),
+        capturePage: async () => {
+          view.captureCalls++
+          if (stallCapture) return new Promise(() => {})
+          return { isEmpty: () => view.captureCalls <= emptyCaptures, toJPEG: () => Buffer.from('jpeg') }
+        },
       }
     }
     setVisible(value) { this.visible = value }
@@ -151,10 +157,12 @@ function fixture({ deviceScaleFactor = 1, failCommand, alpha = 255, stallFrames 
       focus() { if (window.focused) this.focused = true; window.focusCalls++ },
     }
     const window = {
-      id, added, removed, sent, focused: true, focusCalls: 0, webContents,
+      id, added, removed, sent, focused: true, visible: true, minimized: false, focusCalls: 0, webContents,
       contentView: { addChildView(view) { added.push(view); view.owner = window }, removeChildView: view => removed.push(view) },
       isDestroyed: () => false,
       isFocused() { return this.focused },
+      isVisible() { return this.visible },
+      isMinimized() { return this.minimized },
       on(name, listener) { (listeners[name] ??= []).push(listener) },
       setFocused(value) {
         this.focused = value
@@ -249,6 +257,7 @@ test('offscreen rendering accepts a large inlined image and captures without wai
   })
   assert.match(dataUrl, /^data:image\/jpeg;base64,/)
   assert.equal(f.views[0].destroyed, true)
+  assert.equal(f.views[0].options.webPreferences.offscreen, true)
 })
 
 test('a hidden window whose animation frames never fire still renders instead of hanging', async () => {
@@ -258,6 +267,119 @@ test('a hidden window whose animation frames never fire still renders instead of
   const dataUrl = await f.host.render(1, scope, '/project/stalled.html', '<h1>stalled</h1>', 320, 240)
   assert.match(dataUrl, /^data:image\/jpeg;base64,/)
   assert.deepEqual(JSON.parse(Buffer.from(dataUrl.split(',')[1], 'base64').toString()), { width: 320, height: 240 })
+  assert.equal(f.views[0].destroyed, true)
+})
+
+test('a stalled visible preview capture returns a timed error while retaining the view', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 })
+  const f = fixture({ stallCapture: true }), owner = f.owner(1)
+  const url = await f.host.create(owner, scope, '/preview.html', '<p>preview</p>')
+  f.host.show(owner, url, { x: 0, y: 0, width: 320, height: 240 })
+  const rejected = assert.rejects(f.host.capture(owner, url), error => {
+    assert.equal(error.message, 'html_preview_unavailable')
+    assert.equal(error.cause.message, 'HTML capture timeout: preview.capturePage')
+    return true
+  })
+  await new Promise(setImmediate)
+  t.mock.timers.tick(5_000)
+  await rejected
+  assert.equal(f.views[0].destroyed, false)
+})
+
+test('preview capture retries an empty compositor frame and preserves the current view', async () => {
+  const f = fixture({ emptyCaptures: 1 }), owner = f.owner(1)
+  const url = await f.host.create(owner, scope, '/preview.html', '<p>preview</p>')
+  f.host.show(owner, url, { x: 0, y: 0, width: 320, height: 240 })
+  assert.match(await f.host.capture(owner, url), /^data:image\/jpeg;base64,/)
+  assert.equal(f.views[0].captureCalls, 2)
+  assert.equal(f.views[0].destroyed, false)
+  assert.equal(owner.focusCalls, 0)
+})
+
+test('repeated empty preview frames fail with a concrete cause', async () => {
+  const f = fixture({ emptyCaptures: Infinity }), owner = f.owner(1)
+  const url = await f.host.create(owner, scope, '/preview.html', '<p>preview</p>')
+  f.host.show(owner, url, { x: 0, y: 0, width: 320, height: 240 })
+  await assert.rejects(f.host.capture(owner, url), error => {
+    assert.equal(error.message, 'html_preview_unavailable')
+    assert.equal(error.cause.message, 'HTML capture returned an empty image: preview.capturePage')
+    return true
+  })
+  assert.equal(f.views[0].captureCalls, 3)
+  assert.equal(f.views[0].destroyed, false)
+})
+
+for (const state of ['owner hidden', 'owner minimized', 'preview hidden']) {
+  test(`${state} rejects before native capture and the same page can be captured after showing`, async () => {
+    const f = fixture(), owner = f.owner(1)
+    const url = await f.host.create(owner, scope, '/preview.html', '<p>preview</p>')
+    const bounds = { x: 0, y: 0, width: 320, height: 240 }
+    f.host.show(owner, url, bounds)
+    if (state === 'owner hidden') owner.visible = false
+    else if (state === 'owner minimized') owner.minimized = true
+    else f.host.hide(owner, url)
+    await assert.rejects(f.host.capture(owner, url), error => {
+      assert.equal(error.message, 'html_preview_unavailable')
+      assert.equal(error.cause.message, 'HTML capture requires a visible preview and owner')
+      return true
+    })
+    assert.equal(f.views[0].captureCalls, 0, 'no native callback may remain pending for a hidden page')
+    assert.equal(f.views[0].destroyed, false)
+    owner.visible = true; owner.minimized = false
+    f.host.show(owner, url, bounds)
+    assert.match(await f.host.capture(owner, url), /^data:image\/jpeg;base64,/)
+    assert.equal(f.views.length, 1)
+    assert.equal(f.views[0].captureCalls, 1)
+    assert.equal(owner.focusCalls, 0)
+  })
+}
+
+test('hiding a preview while waiting for paint prevents the subsequent native capture', async () => {
+  const f = fixture(), owner = f.owner(1)
+  const url = await f.host.create(owner, scope, '/preview.html', '<p>preview</p>')
+  f.host.show(owner, url, { x: 0, y: 0, width: 320, height: 240 })
+  f.views[0].webContents.executeJavaScript = async () => { f.host.hide(owner, url) }
+  await assert.rejects(f.host.capture(owner, url), error => {
+    assert.equal(error.cause.message, 'HTML capture requires a visible preview and owner')
+    return true
+  })
+  assert.equal(f.views[0].captureCalls, 0)
+  assert.equal(f.views[0].destroyed, false)
+})
+
+for (const command of ['Emulation.setDeviceMetricsOverride', 'Emulation.setDefaultBackgroundColorOverride', 'Page.captureScreenshot']) {
+  test(`a stalled ${command} detaches and falls back within the capture deadline`, async t => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 })
+    const f = fixture({ stallCommand: command })
+    const rendered = f.host.render(1, scope, '/stalled.html', '<h1>content</h1>', 320, 240)
+    await new Promise(setImmediate)
+    assert.equal(f.views[0].commands.at(-1).name, command)
+    t.mock.timers.tick(5_000)
+    assert.match(await rendered, /^data:image\/jpeg;base64,/)
+    assert.equal(f.views[0].fallbackCaptures, 1)
+    assert.equal(f.views[0].webContents.debugger.isAttached(), false)
+    assert.equal(f.views[0].destroyed, true)
+  })
+}
+
+test('both stalled capture paths reject with their stages and release the renderer', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 })
+  const f = fixture({ stallCommand: 'Page.captureScreenshot', stallCapture: true })
+  const rendered = f.host.render(1, scope, '/stalled.html', '<h1>content</h1>', 320, 240)
+  const rejected = assert.rejects(rendered, error => {
+    assert.equal(error.message, 'html_preview_unavailable')
+    assert.deepEqual(error.cause.errors.map(error => error.cause.message), [
+      'HTML capture timeout: Page.captureScreenshot', 'HTML capture timeout: capturePage',
+    ])
+    return true
+  })
+  await new Promise(setImmediate)
+  t.mock.timers.tick(5_000)
+  await new Promise(setImmediate)
+  assert.equal(f.views[0].fallbackCaptures, 1)
+  assert.equal(f.views[0].webContents.debugger.isAttached(), false)
+  t.mock.timers.tick(5_000)
+  await rejected
   assert.equal(f.views[0].destroyed, true)
 })
 

@@ -13,11 +13,8 @@ directories:
   output: dist
 files:
   - &app_output out/**
-  # package 入口把目标平台的原生模块准备到 prebuilds，避免带入宿主机的 build/Release。
-  - '!node_modules/node-pty/build/**/*'
 asar: true
 asarUnpack:
-  - node_modules/node-pty/**
   # sharp 的 .node 按相对路径 dlopen 旁边 sharp-libvips-* 里的 libvips；electron-builder 只把认得出的原生文件
   # 自动解包，Linux 的 libvips-cpp.so.* 会被留在 app.asar 里，sharp 加载失败、runtime 起不来。
   - node_modules/@img/sharp-*/**
@@ -92,12 +89,10 @@ extraResources:
       - winpty/winpty-agent.exe
       - winpty/LICENSE
 npmRebuild: false
-# node-pty 的 prebuilds 里带着全部平台架构的预编译文件；每个目标只保留自己那一份，
+# sharp（@img/*）、@neplex/vectorizer 的各平台原生模块都装在本机，每个目标只保留自己那一份，
 # 其余的既占体积，macOS 上还会被多签一遍。electron-builder 对 node_modules 只采纳 files 里的排除项，
-# 所以这里只能写排除：去掉其它平台，再去掉本平台的其它架构。目录名是 Node 的 platform-arch（darwin/win32/linux），
-# 与 ${os} 不同，所以分平台写；scripts/package-native.mjs 的 prebuildFilePatterns 与这里保持一致并有测试核对。
-# sharp（@img/*）、@neplex/vectorizer 同理：各平台的原生模块都装在本机，每个目标只留自己那份，
-# 对应 nativeModulePatterns；打包后 nativeModuleProblems 再读产物核对。
+# 所以这里只能写排除；目录名是 Node 的 platform-arch（darwin/win32/linux），与 ${os} 不同，所以分平台写。
+# scripts/package-native.mjs 的 nativeModulePatterns 与这里保持一致并有测试核对，打包后 nativeModuleProblems 再读产物核对。
 # 平台 files 必须带上正向白名单。只有排除项时，builder 会另建 **/* 匹配器，
 # 把 .cache/dev-electron 中的完整开发包、源码和脚本也收进 app.asar。
 mac:
@@ -115,8 +110,6 @@ mac:
       to: zh_TW.lproj/InfoPlist.strings
   files:
     - *app_output
-    - '!node_modules/node-pty/prebuilds/{win32,linux}-*/**/*'
-    - '!node_modules/node-pty/prebuilds/darwin-!(${arch})/**/*'
     - '!node_modules/@img/sharp-!(darwin-${arch}|libvips-darwin-${arch})/**/*'
     - '!node_modules/@neplex/vectorizer-!(darwin-${arch})/**/*'
   target:
@@ -124,7 +117,7 @@ mac:
     - zip
   hardenedRuntime: true
   # osx-sign 会把二进制数据也逐个 codesign；静态资源由外层 app/framework 的签名统一校验。
-  # 使用路径范围，不能忽略整个 Resources：其中仍有 ohmyagent、pty.node 和 Squirrel 的 ShipIt。
+  # 使用路径范围，不能忽略整个 Resources：其中仍有 ohmyagent、原生模块和 Squirrel 的 ShipIt。
   signIgnore:
     # 已公证包的票据由 Apple 签发，重新签名时也应跳过。
     - '/Contents/CodeResources$'
@@ -138,8 +131,6 @@ win:
   icon: resources/icon.png
   files:
     - *app_output
-    - '!node_modules/node-pty/prebuilds/{darwin,linux}-*/**/*'
-    - '!node_modules/node-pty/prebuilds/win32-!(${arch})/**/*'
     - '!node_modules/@img/sharp-!(win32-${arch})/**/*'
     - '!node_modules/@neplex/vectorizer-!(win32-${arch}-msvc)/**/*'
   target:
@@ -172,8 +163,6 @@ linux:
   icon: resources/icon.png
   files:
     - *app_output
-    - '!node_modules/node-pty/prebuilds/{darwin,win32}-*/**/*'
-    - '!node_modules/node-pty/prebuilds/linux-!(${arch})/**/*'
     - '!node_modules/@img/sharp-!(linux-${arch}|libvips-linux-${arch})/**/*'
     - '!node_modules/@neplex/vectorizer-!(linux-${arch}-gnu)/**/*'
   # Linux 默认用 package 名推导可执行文件名，@monkeyai/desktop 会变成非法的 @monkeyaidesktop

@@ -11,9 +11,10 @@ import * as React from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
 import * as errors from '../src/shared/errors.ts'
+import { UI_TEST_TIMEOUT } from './helpers/timeouts.ts'
 
 // 项目名右边的排序入口：换一种排法，任务顺序立刻变，选择也写回本机。
-test('a project sorts its own tasks by created or updated time in either direction, and remembers the choice', { timeout: 15000 }, async t => {
+test('a project sorts its own tasks by created or updated time in either direction, and remembers the choice', { timeout: UI_TEST_TIMEOUT }, async t => {
   const dom = createMarkdownDom()
   const require = createRequire(import.meta.url)
   const { createRoot } = await import('react-dom/client')
@@ -113,7 +114,7 @@ test('a project sorts its own tasks by created or updated time in either directi
 })
 
 // 上面那条用的是菜单替身，装配错误（比如组标签放在 RadioGroup 外面）它看不见，所以这里开一次真的菜单。
-test('the real menu opens with both groups and reports the combination that was picked', { timeout: 15000 }, async t => {
+test('the real menu opens with both groups and reports the combination that was picked', { timeout: UI_TEST_TIMEOUT }, async t => {
   const dom = createMarkdownDom()
   const { createRoot } = await import('react-dom/client')
   const window = document.defaultView as any

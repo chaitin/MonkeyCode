@@ -46,7 +46,7 @@ MonkeyAI 桌面端 = 一个常驻本机的 **Agent 运行时** + 一个 **Electr
 
 切换工作台不取消已受理任务。每次请求、原生操作及恢复记录固定原账号和设备；界面切换不改变它们的目的地。主进程仍校验请求来源与可信目标，不能只接受 renderer 自报的地址或设备。
 
-当前工作树已将终端入口接到执行端 runtime，客户端负责输入和显示。Desktop 的旧 node-pty 代码与打包依赖仍待清理；Windows、Win7 和最终安装包尚未验收。Desktop 托管与独立运行使用相同业务协议，区别在启动、凭据来源和监督方式。
+当前工作树已将终端入口接到执行端 runtime，客户端负责输入和显示。Desktop 的旧 node-pty 代码与打包依赖已删除；Windows、Win7 和最终安装包尚未验收。Desktop 托管与独立运行使用相同业务协议，区别在启动、凭据来源和监督方式。
 
 终端迁移按[远程终端技术方案](REMOTE-TERMINAL-PLAN.md)实施：本机与远程共用 runtime 终端服务，分别适配 Unix PTY、ConPTY 和 Win7 的 WinPTY。runtime 持续维护内存终端状态并回答协议查询，客户端只显示并提交用户输入。ACP 承载生命周期及活动终端查询，数据通道的独立 WebSocket 承载输入输出。客户端只读取目标 runtime 汇总的能力和解析配置；Win7 作为控制端不要求本机 ConPTY。创建与会话删除共用准入状态，重连使用有界候选名额；实现证据及发布前缺口见方案第 13 节。
 
@@ -343,7 +343,7 @@ accountId = user.id，地址变化不重新生成 ID 或更换 profile 目录。
 
 | 层 | 现状 | 目标（未接入） |
 |---|---|---|
-| 壳 | Electron 44，electron-vite，electron-builder，electron-updater（generic provider），node-pty | @electron/fuses，staged rollout |
+| 壳 | Electron 44，electron-vite，electron-builder，electron-updater（generic provider） | @electron/fuses，staged rollout |
 | UI | React 19，Vite，Tailwind 4，shadcn，Zustand，react-router 8，i18next，markstream-react + KaTeX + Mermaid，@xterm/xterm | TanStack Query（团队只读数据） |
 | 运行时 | Go 1.24（`coder/websocket`、`google/uuid`、`gopkg.in/yaml.v3`），自建 JSON-RPC 与 WebSocket 传输；引擎为 Go 写的 OhMyAgent，经 NDJSON JSON-RPC 驱动，命令沙箱、ripgrep、MCP 客户端都在引擎里 | stdio/CLI 入口（S5） |
 | 契约 | `packages/protocol` 里的 TS 类型与手写校验函数，不用 zod | OpenAPI 生成 api-client |
@@ -397,8 +397,7 @@ ui, protocol           → 无
 
 - 国产模型 tool-call 质量参差，Provider 层的修复与降级是持续投入项，必须有评测集。
 - WebContentsView 的布局遮挡是工程上最别扭的点，早封装。
-- node-pty 随 Electron ABI 重编译，交给 electron-builder，不手动管。
-- 原生模块（node-pty、sharp、vectorizer）在用户机器上可能加载失败或崩溃，发版前无法完全保证；隔离方案见 [可靠性架构](RELIABILITY.md)。
+- 原生模块（sharp、vectorizer）在用户机器上可能加载失败或崩溃，发版前无法完全保证；隔离方案见 [可靠性架构](RELIABILITY.md)。
 - Windows 上命令沙箱只有策略引擎，OS 级隔离要等 WSL 或容器方案。
 - 技能包是供应链入口，管理端上传要做静态扫描。
 - 运行时崩溃后的本地和解（未闭合工具补失败、会话落 interrupted）是必做项，否则会话永久卡"执行中"。已实现：重启后重做未提交事件，未完成轮次标为中断。

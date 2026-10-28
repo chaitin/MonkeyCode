@@ -2,6 +2,8 @@
 
 调研目标：MonkeyAI 里哪些原生组件在 OpenHarmony/arm64 上不可用，以及可行的修复路径。
 
+> **2026-10 更新：** 桌面端已删除 node-pty 与 TerminalHost，工作区终端改由 Go runtime 持有。下文 node-pty 的编译、补丁与实测段落保留为移植历史，当前 HAP 不再编译或携带 `pty.node`，也不再设置 `MONKEYAI_NATIVE_LIB_DIR`。
+
 ## 一、清点：三个原生模块，全是 x86-64
 
 | 模块 | 版本 | 随包的原生文件 | 架构 | 用途 |
@@ -16,7 +18,7 @@
 
 - `sharp` → `apps/design-provider/src/media/cutout.ts`（抠图）、`erase.ts`、`media-service.ts`
 - `vectorizer` → `apps/design-provider/src/media/vectorize.ts`（`media_vectorize_image` 工具）
-- `node-pty` → `apps/desktop/src/main/terminal-host.ts`（工作区终端）
+- `node-pty` → 原 `apps/desktop/src/main/terminal-host.ts`（工作区终端，已删除）
 
 > 生图工具报的错「sharp 只提供了 linux-x64 版本」来自我们加的降级替身
 > （`monkeyai/stubs/sharp.cjs`）——它让模块可加载、把失败推迟到调用时，避免

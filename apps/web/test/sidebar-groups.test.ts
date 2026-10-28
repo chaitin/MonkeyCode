@@ -11,9 +11,10 @@ import * as React from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
 import * as errors from '../src/shared/errors.ts'
+import { UI_TEST_TIMEOUT } from './helpers/timeouts.ts'
 
 // 侧栏的置顶组、折叠的归档组、行菜单里的置顶/归档，项目的键盘与菜单排序，以及搜索入口的显隐。
-test('pinned sessions lead, archived ones collapse at the bottom, and projects reorder from the keyboard', { timeout: 15000 }, async t => {
+test('pinned sessions lead, archived ones collapse at the bottom, and projects reorder from the keyboard', { timeout: UI_TEST_TIMEOUT }, async t => {
   const dom = createMarkdownDom()
   const require = createRequire(import.meta.url)
   const { createRoot } = await import('react-dom/client')

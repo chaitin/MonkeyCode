@@ -9,6 +9,9 @@ const { createHash } = require('node:crypto');
 const { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } = require('node:fs');
 const { release } = require('node:os');
 const { join, resolve } = require('node:path');
+// 调度器跑在 Electron 的 Node 模式里：打过 asar 补丁的 fs 把官方包里的 default_app.asar 当成归档根目录，
+// 直接读会报 ENOENT。完整性摘要要的是文件原始字节，改用 original-fs。
+const kitFs = process.versions.electron ? require('original-fs') : require('node:fs');
 
 let reportDirectory
 try {
@@ -18,7 +21,7 @@ try {
   const win7 = process.platform === 'win32' && process.arch === 'x64' && /^6\.1\.7601(?:\.|$)/.test(release());
   if (process.platform !== 'win32' || (!win7 && !flags.includes('--allow-modern'))) throw new Error('Run on Windows 7 SP1 x64; --allow-modern only tests the acceptance program');
   const integrity = JSON.parse(readFileSync(join(__dirname, 'kit-integrity.json'), 'utf8'))
-  for (const [name, sha256] of Object.entries(integrity.files)) if (createHash('sha256').update(readFileSync(join(__dirname, name))).digest('hex') !== sha256) throw new Error('Acceptance kit checksum mismatch: ' + name)
+  for (const [name, sha256] of Object.entries(integrity.files)) if (createHash('sha256').update(kitFs.readFileSync(join(__dirname, name))).digest('hex') !== sha256) throw new Error('Acceptance kit checksum mismatch: ' + name)
   const executable = terminalOnly ? null : join(resolve(appDirectory), 'MonkeyAI Legacy.exe');
   const probe = join(__dirname, 'root-filesystem.exe');
   const fixture = join(__dirname, 'win7-installed-smoke.cjs');

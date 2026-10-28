@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖实际 runtime 的 ACP/终端 WebSocket、隔离会话与 ws 构造器。
  * [OUTPUT]: 验证包内终端的能力、中文文件写入、尺寸、Ctrl+C、断开保活和结束。
- * [POS]: 安装包终端探针；只使用测试会话，不调用 Desktop/node-pty。
+ * [POS]: 安装包终端探针；只使用测试会话，终端只由 runtime 持有。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 const assert = require('node:assert/strict')

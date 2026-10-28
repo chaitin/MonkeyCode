@@ -298,7 +298,7 @@ jobs:
       - name: Build office preview server
         run: node scripts/office-preview-server.mjs --os ohos --arch arm64
 
-      # 四个自编 N-API 模块：deviceinfo、fileshare、node-pty 与 vectorizer；没有可用的官方 OHOS 预编译产物。
+      # 三个自编 N-API 模块：deviceinfo、fileshare 与 vectorizer；没有可用的官方 OHOS 预编译产物。
       - name: Build native modules
         run: node scripts/ohos-native-node-bin.mjs
 

@@ -1,5 +1,5 @@
 // [INPUT]: 依赖平台启动、runtime 生命周期和每会话删除标记。
-// [OUTPUT]: 执行创建、关闭、删除前收尾与全局退出，确认后才释放配额。
+// [OUTPUT]: 执行创建、关闭、删除前收尾与全局退出，确认后才释放配额；协议失败时记下阶段与原因，不记终端内容。
 // [POS]: 终端状态机；迟到的创建结果不能越过关闭或删除。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package terminal
@@ -7,6 +7,7 @@ package terminal
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/terminal/pty"
@@ -282,14 +283,33 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 	return nil
 }
 
-func (m *Manager) protocolFailed(t *instance) {
+// protocolFailed 关闭终端并记下判定依据：只写阶段、错误类别与耗时，不写终端内容。
+func (m *Manager) protocolFailed(t *instance, stage string, err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if !t.released {
+		m.logProtocolFailure(stage, err)
 		t.lastError = "terminal_protocol_failed"
 		t.truncated = true
 		m.closeLocked(t, "closed")
 	}
+}
+
+func (m *Manager) logProtocolFailure(stage string, err error) {
+	if m.options.Log == nil {
+		return
+	}
+	cause := "unknown"
+	switch {
+	case err == nil:
+	case errors.Is(err, context.DeadlineExceeded):
+		cause = "deadline exceeded"
+	default:
+		// errors.Join 的首行是 terminal_protocol_failed，第二行才是具体原因；只取一行，不带解析器调用栈
+		lines := strings.Split(err.Error(), "\n")
+		cause = lines[min(1, len(lines)-1)]
+	}
+	m.options.Log("[terminal] protocol failure: " + stage + ": " + cause)
 }
 
 func (m *Manager) pace(t *instance, bytes int) {

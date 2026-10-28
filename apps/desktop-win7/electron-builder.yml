@@ -14,25 +14,7 @@ directories:
   output: dist
 files:
   - out/**
-  - '!node_modules/node-pty/build/**/*'
-  - '!node_modules/node-pty/prebuilds/**/*'
-  - '!node_modules/node-pty/third_party/**/*'
-  - '!node_modules/node-pty/deps/**/*'
-  - '!node_modules/node-pty/src/**/*'
-  - '!node_modules/node-pty/scripts/**/*'
-  - '!node_modules/node-pty/lib/**/*.test.*'
-  # 使用独立校验后的输入；不改写工作区 node_modules。
-  - from: resources/native/win-x64
-    to: node_modules/node-pty/prebuilds/win32-x64
-    filter:
-      - pty.node
-      - winpty.dll
-      - winpty-agent.exe
 asar: true
-asarUnpack:
-  - node_modules/node-pty/**
-  # FileSet 的解包规则匹配原始输入路径。
-  - resources/native/win-x64/**
 artifactName: MonkeyAI-${version}-win7-x64.${ext}
 extraResources:
   - from: ../web/dist-win7
@@ -46,7 +28,7 @@ extraResources:
     filter: [ohmyagent.exe, monkeyai-runtime.exe, office-preview-server.exe, font_subtitution.yaml, monkeyai-runtime-LICENSES.txt, winpty/winpty.dll, winpty/winpty-agent.exe, winpty/LICENSE]
   - from: resources/build
     to: build
-    filter: [engine-build.json, runtime-build.json, office-build.json, native-build.json]
+    filter: [engine-build.json, runtime-build.json, office-build.json]
   - from: resources/fonts
     to: fonts
     filter: ['*.ttf', '*.otf', '*.ttc']

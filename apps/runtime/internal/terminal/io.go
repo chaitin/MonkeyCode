@@ -1,5 +1,5 @@
 // [INPUT]: 依赖真实 PTY、内存终端、当前输入控制代次和有界队列。
-// [OUTPUT]: 持续读取并应答输出；按权限和代次串行提交用户输入。
+// [OUTPUT]: 持续读取并应答输出；按权限和代次串行提交用户输入；解析失败记下字节数与耗时。
 // [POS]: 网络断线不停止输出解析，协议应答不继承控制端权限。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package terminal
@@ -8,7 +8,9 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"time"
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/terminal/pty"
 )
@@ -23,6 +25,7 @@ func (m *Manager) readOutput(t *instance) {
 			t.render.Lock()
 			var replies [][]byte
 			var err error
+			started := time.Now()
 			if t.virtual != nil {
 				replies, err = t.virtual.Write(data[:n])
 			}
@@ -33,7 +36,7 @@ func (m *Manager) readOutput(t *instance) {
 			}
 			t.render.Unlock()
 			if err != nil {
-				m.protocolFailed(t)
+				m.protocolFailed(t, fmt.Sprintf("vt write %d bytes after %dms", n, time.Since(started).Milliseconds()), err)
 				return
 			}
 			if !m.queueReplies(t, replies) {
@@ -67,6 +70,7 @@ func (m *Manager) queueReplies(t *instance, replies [][]byte) bool {
 	}
 	for _, data := range replies {
 		if len(data) > 4096 || len(t.replies) >= MaxQueueItems || t.replyBytes+len(data) > MaxReplyBytes {
+			m.logProtocolFailure(fmt.Sprintf("reply queue items=%d bytes=%d next=%d", len(t.replies), t.replyBytes, len(data)), nil)
 			t.lastError = "terminal_protocol_failed"
 			m.closeLocked(t, "closed")
 			return false
@@ -152,7 +156,7 @@ func (m *Manager) writeInput(t *instance) {
 			request.complete(n, err)
 		}
 		if err != nil && request.source == "" && t.ctx.Err() == nil {
-			m.protocolFailed(t)
+			m.protocolFailed(t, "pty write", err)
 		}
 	}
 }

@@ -70,8 +70,8 @@
 - `terminal-client.test.ts`：明确创建、恢复及重启隔离；旧解析配置不可协商，接管后的迟到拒绝不能确认新输入。
 - `terminal-display.test.ts`：真实 xterm 的 Unicode 和自动应答隔离；与 Go VT 共用历史淘汰、补屏、列重排及备用屏幕样例。
 - `terminal-preview.html`：真实终端组件的隔离浏览器入口。
-- `terminal-preview.tsx`：连接实际 ACP 与终端服务，提供隐藏、主题和只读断言状态。
-- `terminal.browser.mjs`：真实浏览器和两版 Electron 的工作台移动、输入、窄窗口、接管、恢复与退出；目标提供 Vim/top 时验证交互及 Unicode 落盘，分宿主保存截图。
+- `terminal-preview.tsx`：连接实际 ACP 与终端服务，提供隐藏、主题和只读断言状态；样式与产品入口一致加载 emboss.css，Win7 转换的浮雕回退才有变量可求值。
+- `terminal.browser.mjs`：真实浏览器和两版 Electron 的工作台移动、输入、窄窗口、接管、恢复与退出；目标提供 Vim/top 时验证交互及 Unicode 落盘，分宿主保存截图；Win7 模式等待兼容 CSS 转换完成，并把颜色适配脚本注入实际预览入口。
 
 - `account-routing.test.ts`：账号查询不依赖远程连接；凭据写入不覆盖目标配置，刷新失败不重放保存。
 - `workbench-settings.test.ts`：远程管理入口委托应用设置，保持原会话与草稿，本机关闭设置后恢复原工作台。

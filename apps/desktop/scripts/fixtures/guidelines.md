@@ -7,9 +7,9 @@
 - `browser-focus.ts`：真实可见 Electron 窗口验证点击/输入/按键/截图及立即、延迟导航的聊天焦点，面板收起后不反复聚焦，其他窗口前台时不激活宿主；仅建立测试条件时显式激活临时窗口。
 - `browser-embedded.ts`：真实 Electron 内置浏览器自动化夹具；临时本机网页覆盖后台发现、密码填写、iframe、原生弹窗与 opener、关闭、截图、对话框、会话隔离及撤权后状态还原。
 - `fake-runtime-cli.mjs`：runtime CLI 进程替身；按场景模拟登录、退出、超时与保存握手。
-- `installer-launch-probe.nsi`：安装烟测的原生应用替身；仅向所在目录追加启动参数，用于检查自动启动次数；被当作旧版卸载程序（带 _?=）启动时把继承到的临时目录写进安装目录；按需带文件版本（安装器据此核对装上的 exe），或以指定退出码替身失败的旧版卸载程序。
+- `installer-launch-probe.nsi`：安装烟测的原生应用替身；仅向所在目录追加启动参数，用于检查自动启动次数；被当作旧版卸载程序启动时，从参数末尾的 _?= 取安装目录（exehead 只在卸载程序里解析 _?=，替身是普通安装程序），把继承到的临时目录写进去；按需带文件版本（安装器据此核对装上的 exe），或以指定退出码替身失败的旧版卸载程序。
 - `installer-state-probe.nsi`：原生执行正式扩展，验证安装范围、提权前后的显示模式和日志对错误标志的隔离；不修改注册表或提权。每次 .onInit 追加一行轨迹到 probe-init.log（参数、安装范围、提权与静默状态），进程重启后可看出两个进程的状态差异。
-- `installer-ui-probe.ps1`：通过原子文件握手接收测试进程 PID，支持 wizard（首次安装逐页确认）、update（升级限时查询完成文案、满进度与界面响应）与 error（等到文字对得上的原生错误框后点掉它，静默安装的卸载失败弹窗用它）三种模式；破损产物的失败不校验弹窗，由退出码与 install.log 判定。窗口归属按「可执行文件路径相同」或「祖先链上有握手 PID」判定，不只看握手 PID：安装器在 .onInit 里 SetSilent 改变静默状态时会重启自己，实测重启后 PID 与路径都变了。必须是带 BOM 的 UTF-8：Windows PowerShell 5.1 读无 BOM 脚本时按系统代码页解码，中文末字节会吃掉换行、让注释吞掉下一行代码而整份脚本解析失败。
+- `installer-ui-probe.ps1`：通过原子文件握手接收 PID；wizard 逐页确认，update 检查完成文案、满进度及响应，error 匹配正文后仅点击唯一可见且启用的操作按钮。Confirm-InstallerErrorDialog 使用枚举到的实际 ID 和 HWND，发送成功后仍等待弹窗消失；日志保留控件标识、状态及操作失败原因，输出使用 UTF-8。破损产物由退出码与 install.log 判定。窗口归属按相同可执行路径或握手 PID 的祖先链判定，兼容安装器重启后 PID 与路径变化。文件保留 UTF-8 BOM，供 Windows PowerShell 5.1 正确读取中文。
 - `remote-device-connections.mjs`：真实 Desktop 票据缓存经中转重开窗口与读取旧会话；验证撤销后重新核验并恢复，不打印凭据。
 - `remote-upload.mjs`：真实 Desktop 快照和分块发送器；Go 测试经 stdin 提供隔离文件与已授权 HTTP 入口。
 - `remote-file-read.mjs`：真实 Desktop 文件消费；使用 Go 签发的链接、轮换 ticket 和测试 CA，经设备代理预览并保存；另一连接的 ticket 不能复用原 grant。

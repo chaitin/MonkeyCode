@@ -9,12 +9,13 @@ import assert from 'node:assert/strict'
 import * as React from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
+import { UI_TEST_TIMEOUT } from './helpers/timeouts.ts'
 
 const DEFAULT = '/default-user-avatar.webp'
 const PICTURE = 'data:image/png;base64,QUJD'
 const account = (id: string, name: string, email: string, url: string) => ({ id, user: { id, name, email }, server: { kind: 'private', url }, lastUsedAt: '', loggedIn: true })
 
-test('names keep their first character and emails keep their domain', { timeout: 15000 }, async () => {
+test('names keep their first character and emails keep their domain', { timeout: UI_TEST_TIMEOUT }, async () => {
   const loader = createSourceLoader({ '@/services/host': { host: {} } })
   const { maskName, maskEmail } = loader.load(loader.source('entities/account/identity.ts'))
   assert.equal(maskName('李亚伟'), '李***')
@@ -25,7 +26,7 @@ test('names keep their first character and emails keep their domain', { timeout:
   assert.equal(maskEmail('not-an-email'), 'n***')
 })
 
-test('the sidebar row masks on the preference or while a capture holds it, and the menu toggle writes the preference', { timeout: 15000 }, async t => {
+test('the sidebar row masks on the preference or while a capture holds it, and the menu toggle writes the preference', { timeout: UI_TEST_TIMEOUT }, async t => {
   const dom = createMarkdownDom()
   const { createRoot } = await import('react-dom/client')
   const patches: unknown[] = []

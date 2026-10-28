@@ -36,18 +36,18 @@ PTY 是向 shell 提供真实终端行为的伪终端。macOS/Linux 使用 Unix 
 
 | 迁移前基线 | 当前工作树及剩余变化 |
 | --- | --- |
-| [TerminalHost](../apps/desktop/src/main/terminal-host.ts) 在 Desktop 中调用 node-pty，按 owner/account/session 保存终端 | runtime 已新增终端管理器；旧 TerminalHost 和依赖待清理 |
-| [workspace-host](../apps/desktop/src/main/workspace-host.ts) 注册 terminal IPC；页面重载保留终端，所属工作台 closed 时释放终端 | 新终端按会话删除与 runtime 退出回收；旧 IPC 和工作台级回收调用待删除 |
+| TerminalHost（apps/desktop/src/main/terminal-host.ts，已删除）在 Desktop 中调用 node-pty，按 owner/account/session 保存终端 | runtime 已新增终端管理器；旧 TerminalHost 和依赖已删除 |
+| [workspace-host](../apps/desktop/src/main/workspace-host.ts) 注册 terminal IPC；页面重载保留终端，所属工作台 closed 时释放终端 | 新终端按会话删除与 runtime 退出回收；旧 IPC 和工作台级回收调用已删除 |
 | [TerminalPane](../apps/web/src/features/workspace/TerminalPane.tsx) 通过 HostApi 读写，隐藏时销毁 xterm | 已调用 services/terminal，保留有界显示缓存，并区分连续续接与历史缺失；完整 UI 验收待完成 |
 | 终端查询依赖前端 xterm 应答，runtime 没有终端模拟状态 | 已接入同版本 xterm 无界面内核，runtime 唯一应答；跨平台性能及内存验收待完成 |
 | [会话删除入口](../apps/runtime/internal/app/app.go) 的锁只串行化删除，没有终端创建登记 | 已接入创建与删除准入及回收等待，覆盖迟到启动和失败重试 |
 | [WorkspacePanel](../apps/web/src/features/workspace/WorkspacePanel.tsx) 禁用远程终端 | 已按目标 `_meta.terminal` 开放；不回落到控制端的本机终端 |
-| [HostApi 终端类型](../packages/host-bridge/src/workspace.ts) 携带客户端 accountId | 新业务协议已在 packages/protocol，身份从连接确认；旧 HostApi 接口待删除 |
+| [HostApi 终端类型](../packages/host-bridge/src/workspace.ts) 携带客户端 accountId | 新业务协议已在 packages/protocol，身份从连接确认；旧 HostApi 终端接口已删除 |
 | [RemoteOptions](../apps/runtime/internal/httpserver/remote.go) 没有终端回调 | 本机和远程数据入口已接线，远程复用 AccessContext 与租约取消 |
 | [测试中转](../apps/runtime/internal/relayfixture/proxy.go) 固定使用 monkeyai.v1 | 已增加路径、子协议分派和候选预算；正式服务端草稿另在 MonkeyCode 工作树，尚未证明部署可用 |
-| [兼容平台](../apps/desktop-win7/src/adapters/platform.ts) 固定使用 WinPTY，包中有 DLL、agent 和 N-API 模块 | Go WinPTY 与 bin/winpty 资源已接线；目标机、最终包及 N-API 清理待完成 |
+| [兼容平台](../apps/desktop-win7/src/adapters/platform.ts) 固定使用 WinPTY，包中有 DLL、agent 和 N-API 模块 | Go WinPTY 与 bin/winpty 资源已接线，N-API 模块已清理；目标机与最终包验收待完成 |
 
-当前安装和构建还包含 node-pty 的原生依赖、预编译筛选和 macOS 执行位修正。迁移完成后移除 Node/Electron 绑定；WinPTY 资源、摘要、许可与签名改由 runtime 的发行流程承接，不能一起删除。
+node-pty 的原生依赖、预编译筛选和 macOS 执行位修正已从安装和构建中移除；WinPTY 资源、摘要、许可与签名由 runtime 的发行流程承接，锁文件仍以 node-pty npm 归档为二进制来源。
 
 ## 3. 架构与数据路径
 
@@ -166,7 +166,7 @@ close 也能关闭 starting 实例，并使用同一代次检查回收迟到结�
 
 `scripts/go-win7.mjs` 的 runtime 构建已加入 `monkeyai_win7` 标记，并记录到构建来源。该构建固定选择 WinPTY；普通 Windows 构建按系统 build 号在 ConPTY 与随包 WinPTY 之间选择，`scripts/runtime-go.mjs` 为 Windows 目标准备同一份锁定资源，清单、签名与打包核验由 package-manifest 和 package.mjs 覆盖。标记不改变引擎构建。测试通过内部后端工厂强制选择 WinPTY，不向 renderer 开放后端或 DLL 路径选择。
 
-WinPTY 的 Go 调用路径已通过兼容包在现代 Windows 真机执行，ConPTY 路径经探针在同类机器通过。旧 node-pty 链路的移除按第 12 节迁移清单推进。
+WinPTY 的 Go 调用路径已通过兼容包在现代 Windows 真机执行，ConPTY 路径经探针在同类机器通过。旧 node-pty 链路已按第 12 节迁移清单移除。
 
 ### 5.3 启动与回收
 
@@ -187,6 +187,8 @@ WinPTY 后端分别关闭输入、控制调用、管道、agent 连接和进程�
 WinPTY 的默认 agent 等待时间为 30 秒，不能直接用于本方案的退出预算。适配层必须显式调用 `winpty_config_set_agent_timeout`；该设置同时影响 agent 启动和控制 RPC，不是假定可随每次调用修改的 deadline。[默认配置](https://raw.githubusercontent.com/rprichard/winpty/master/src/libwinpty/WinptyInternal.h)、[超时接口](https://github.com/rprichard/winpty/blob/master/src/include/winpty.h)
 
 关闭使用一个累计期限，涵盖正在执行的原生调用、管道取消、agent 和子进程退出。达到中断点时停止新控制调用，取消管道 I/O；有在途控制 RPC 时，通过已持有的 agent 句柄终止无响应 agent，使调用返回。必须等原生调用实际结束后才能 free，不能在 Go context 超时后并发释放对象。尚未返回 agent 句柄的启动阶段也必须由原生超时在关闭预算内收敛，并回收迟到结果。
+
+Windows Job 的成员计数和 PID 列表可能先于进程退出信号变化。正常关闭先取得并复核成员句柄，再逐个终止、等待退出，并重新枚举补齐并发创建的子进程。整个过程共用原有关闭期限；未确认的句柄保留到下一次回收尝试。`KILL_ON_JOB_CLOSE` 继续承担宿主异常退出时的终止职责，不能把计数归零当作 `Close` 已完成的依据。
 
 锁定版本的 WinPTY 在原生 open 失败时只关闭进程句柄，不保证终止已启动的 agent。当前适配串行保护原生启动，并记录启动前的 agent。失败后按父进程、映像路径和创建时间定位本次新增的 agent，终止并确认退出后才解除保护。已存活的其他终端不纳入回收；失败保留资源所有权和配额，允许继续收尾。模拟 agent 不握手的故障探针已加入，尚待 Windows 执行。
 
@@ -496,7 +498,7 @@ UI 展示执行设备、shell、连接状态和输入控制者。观察模式禁
 
 本机与远程都改用 runtime 终端服务。旧 runtime、旧中转或目标后端不可用时显示相应不可用说明，绝不回落到控制端 node-pty。开发迁移可以分步骤提交；所有支持后端验收通过后，交付版本只保留 runtime 这一套进程所有权。
 
-迁移清单区分删除 Node 绑定与保留 WinPTY 资源：
+迁移清单区分删除 Node 绑定与保留 WinPTY 资源（2026-10-27 已按此清单删除 Desktop 的 node-pty 链路，两版 Windows 整包的运行验收仍未完成）：
 
 | 范围 | 实施动作 |
 | --- | --- |
@@ -551,7 +553,7 @@ UI 展示执行设备、shell、连接状态和输入控制者。观察模式禁
 | 测试中转 | WSS/yamux、真实 Web 客户端及并发传输延迟通过；审批经过独立引擎、真实队列和持久操作，70 次回执均对应已落盘完成状态及一次引擎回答 | 物理双机网络与部署环境代理故障 |
 | Web | 当前 1445 项全量、类型检查及本轮改动的 lint 通过；v2 在 macOS 上的 Chromium 155、Electron 44.1.1 和 Electron 22.3.27 通过小帧回放与完整终端交互；两版 Electron 的实际工作台移动、Vim 中文/emoji 落盘与 top 交互通过 | Windows/Win7 实机、系统输入法和平台终端应用 |
 | 正式服务端 | 基于 `0c2f7d16` 的 `feat/remote-terminal` 工作树已有扩展；真实 PostgreSQL、runtime 和 Web 跨仓测试通过；15 条常规流满额时的候选超时、拒绝、连续替换及权限收缩后重新占满通过 race 回归 | 正式部署及网络/路由故障组合；全量后端测试有已在基线复现的账单统计 404，不能标为全绿 |
-| 兼容构建与发行 | 此前 Mac arm64 目录包及兼容验收工具包已生成；当前 v2 的终端、VT 和远程套件通过现代 Windows 及补丁 Go 1.27.1 交叉编译，本机 runtime 已重建 | v2 整包及验收工具包重新生成；两版 Windows 签名与运行；ConPTY/WinPTY CI、Win7 目标机、旧 Node 绑定清理 |
+| 兼容构建与发行 | 此前 Mac arm64 目录包及兼容验收工具包已生成；当前 v2 的终端、VT 和远程套件通过现代 Windows 及补丁 Go 1.27.1 交叉编译，本机 runtime 已重建 | v2 整包及验收工具包重新生成；两版 Windows 签名与运行；ConPTY/WinPTY CI、Win7 目标机 |
 
 编译结果已经覆盖 VT 与业务程序，但不能代表最终安装包或 Windows 运行结果。本轮没有部署 115。现代 Windows 的 ConPTY 与 WinPTY 已有真机探针证据（见平台 PTY 行），但普通 Windows 整包的桌面端运行、旧系统上的 WinPTY 选用以及 Win7 目标机仍无证据，整个交付仍未完成。
 
@@ -594,7 +596,7 @@ UI 展示执行设备、shell、连接状态和输入控制者。观察模式禁
 | 解析状态与实际资源不一致 | 同源内核仍受解释器性能、临时分配及预算估算影响；旧硬件可能触发解析超时，浏览器钩子漏项会重复答复 | 比较真实两端查询、分块 Unicode 和模式；最大尺寸、八终端及属性洪泛量测堆峰值、CPU 与 ACP 延迟；Win7 记录解析耗时及误超时 |
 | 真实界面的恢复边界 | macOS 两版 Electron 已验证工作台移动、接管、窄窗口、恢复及 Vim/top；尚未覆盖 Windows 输入法及平台终端应用 | 两版 Windows 的中文输入法、剪贴板及全屏应用正常；不得重复创建或重发输入 |
 | 部署环境与链路故障 | 正式中转已通过满额连续替换及权限收缩回收；本机测试未覆盖部署代理、真实丢包和路由重建组合 | 双机经实际部署完成重连、撤销与数据通道重建；配额不泄漏，ACP 与已有任务仍可继续 |
-| Windows 发行链路尚未执行 | Mac 目录包及包内终端已通过；Win7 原生工具包已生成，但两版 Windows 尚无整包运行证据，旧 node-pty 仍保留 | 两版 Windows 包验证资源、签名及功能；所有支持后端验收后再移除旧链路 |
+| Windows 发行链路尚未执行 | Mac 目录包及包内终端已通过；Win7 原生工具包已生成，但两版 Windows 尚无整包运行证据；旧 node-pty 已删除，不再有回退链路 | 两版 Windows 包验证资源、签名及功能 |
 | Windows CI runner 无 ConPTY | 2026-10-20 CI 观测：日常 `[self-hosted, windows, x64]` runner 低于 Windows 10 1809 / Server 2019，kernel32 没有 `CreatePseudoConsole`。`pnpm test:runtime-go` 的 `go test ./...` 不带构建标签，按第 5.1 节必然选择 ConPTY，因此 `internal/terminal/pty` 的两个后端用例与 `internal/remote` 的两个终端能力用例必然失败（`terminal_unavailable`）；owner 探针还会把子进程的 `--- FAIL:` 行当 JSON 解析。同套件在 macOS 通过，属 runner 能力缺口而非行为回归 | 把该 job 换到 1809+/Server 2019+ 的 Windows runner，让 ConPTY 进程用例按 14.1 节门禁必跑；不为缺失后端加跳过条件，也不以 WinPTY 构建替代现代后端验收 |
 
 以上属于同一交付的关闭条件。未完成项保留未验证状态，不能以文档要求、交叉编译或测试跳过代替运行证据。

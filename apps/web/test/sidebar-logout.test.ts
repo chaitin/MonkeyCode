@@ -9,8 +9,9 @@ import assert from 'node:assert/strict'
 import * as React from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
+import { UI_TEST_TIMEOUT } from './helpers/timeouts.ts'
 
-test('signing out from the account menu asks first, and only the confirmation signs out', { timeout: 15000 }, async t => {
+test('signing out from the account menu asks first, and only the confirmation signs out', { timeout: UI_TEST_TIMEOUT }, async t => {
   const dom = createMarkdownDom()
   const { createRoot } = await import('react-dom/client')
   const calls: string[] = []

@@ -7,14 +7,14 @@
 - `os-info.test.mjs`：以纯解析函数和 Electron 桩验证鸿蒙版本串与回退顺序。
 
 - `powershell-environment.mjs`：复制 Windows PowerShell 子进程环境，移除所有大小写的 `PSModulePath`，避免经 Node 中转继承 PowerShell 7 模块路径；安装器的界面观察与 ACL 查询共用。
-- `powershell-environment.test.mjs`：真实子进程验证环境隔离与父环境不变；Windows 上复现模块路径缺失，并确认清理后 `Get-Acl` 重新可用。
+- `powershell-environment.test.mjs`：真实子进程验证模块路径隔离与父环境不变；Windows 必须在清理后的环境中读出目录 ACL，未清理环境的成败仅作诊断。
 - `ui-scale.test.mjs`：默认 100%、六档恢复、跨工作台和预览同步、导航重新应用、重复注册与销毁回收。
 - `ui-scale-smoke.mjs`：真实 Electron 22/现代版在六档缩放和三种模拟 DPI 下核对标题栏占位、原生视图边界和逻辑视口、新页面恢复、导出分区隔离；命令为 `node apps/desktop/scripts/ui-scale-smoke.mjs`，仅写临时目录，本机内核结果不替代 Win7 实机验收。
 
 - `runtime-env.test.mjs`：验证鸿蒙 shell 注入与显式覆盖，其他平台不复制宿主环境。
 
 - `modern-platform-fixture.mjs`：加载真实现代适配器，向宿主测试注入原生替身；向烟测临时目录写入同一平台实现。
-- `platform-boundary.test.mjs`：按 TypeScript 符号禁止业务直用版本敏感 API，含 WebFrameMain.isDestroyed；验证两版工作台的预览归属、移动和回收；被主进程 fork 出来的实例（IPC 通道加 ELECTRON_RUN_AS_NODE）直接退出，以同名结尾的深链不受影响。
+- `platform-boundary.test.mjs`：按 TypeScript 符号禁止业务直用版本敏感 API，含 WebFrameMain.isDestroyed；验证两版工作台的预览归属、移动、捕获计数和回收；嵌套截图失败与销毁仍释放各自状态。被主进程 fork 出来的实例（IPC 通道加 ELECTRON_RUN_AS_NODE）直接退出，以同名结尾的深链不受影响。
 - `platform-smoke.mjs`：真实 Electron 验证协议、网络、分区、导航、frame 规则和异步视图释放。
 
 - `device-workbenches.test.mjs`：工作台切换、页面移动、应用设置返回、通知定位、账号清理及 IPC 来源隔离。
@@ -62,8 +62,8 @@
 - `device-windows.test.mjs`：窗口固定设备、账号代次、旧服务端本机作用域与不可变绑定的回归。
 - `device-connections.test.mjs`：票据串行申请、失败重验、迟到失败隔离、暂时故障保留连接，以及关窗复用、闲置到期与账号隔离。
 - `device-directory.test.mjs`：验证二进制导出与远程下载的独立 IPC 契约；窗口目标、复用与账号关闭；真实 preload 验证图片交互，远程页面只准入视口及读取诊断，本机执行操作仍隔离。
-- `device-session.test.mjs`：短路径适配 Win7，旧分区迁移保留记录，冲突和链接拒绝覆盖；完整设备键隔离存储，账号清理覆盖新旧分区；实际页面响应头覆盖控制面切换、React Refresh preamble 哈希授权、换行兼容、开发 HTML 缓存隔离，以及打包和外部来源隔离。
-- `device-session-smoke.mjs`：真实 Electron 三次启动验证 localStorage、操作和上传 IndexedDB、旧目录迁移及账号清理；--legacy 使用 Electron 22。生产与开发页面实际访问 HTTP/WS；临时 Vite/React 页面验证 preamble、保留状态的热更新及深链接加载，响应头 CSP 继续拦截额外内联脚本。
+- `device-session.test.mjs`：短路径适配 Win7，旧分区迁移保留记录，冲突和链接拒绝覆盖并核对预期日志；完整设备键隔离存储，账号清理覆盖新旧分区；通过文件 URL 加载真实 React 插件，验证 preamble 哈希、换行、缓存隔离、控制面切换，以及打包和外部来源限制。
+- `device-session-smoke.mjs`：真实 Electron 三次启动验证 localStorage、操作和上传 IndexedDB、旧目录迁移及账号清理；--legacy 使用 Electron 22。React 插件经文件 URL 加载，CSP 读取协议源码中的设计来源常量；生产与开发页面实际访问 HTTP/WS，临时 Vite 页面经 web 测试的 vite-server 运行在系统分配端口上，验证 preamble、保留状态的热更新及深链接加载，CSP 继续拦截额外内联脚本。
 - `dev-app.mjs`：macOS 开发启动包缓存；独立目录签名后原子发布并注册 monkeyai-dev，冷启动入口指向当前工程。
 - `dev-app.test.mjs`：验证开发模式、冷启动、失败重试与并发缓存隔离；不修改系统协议。
 - `dev.mjs`：pnpm dev 的桌面启动器；为 electron-vite 提供开发可执行文件，转发参数和退出信号。
@@ -77,10 +77,11 @@
 - `hotkeys.test.mjs`：验证 hotkeys 的行为。
 - `browser-preview.test.mjs`：驱动替身验证浏览器选择、沙箱/临时资料、单次软件重试、清理失败不重试、预取消/启动迟到/执行取消与挂起超时；有本机 Chrome/Edge 时真实核验尺寸、透明/半透明、进程退出、无限循环页面取消后恢复、srcdoc 字体及缺字拒绝，不可用时明确跳过真实内核用例。
 - `render-timeout.test.mjs`：真实 HTTP 验证排队/总超时、排队及执行中断连取消、服务关闭、并发上限和后续恢复。
-- `html-preview-host.test.mjs`：覆盖原生取图/字体挂起后销毁、后续截图恢复、取消、会话释放、账号切换、进程退出及构造失败撤销文档；补充截图阶段关联、回退、加载/字体失败及进程状态诊断验证；覆盖预览视图生命周期与窗口上限；验证 DPR 1/2 下正常截图及各回退路径的目标尺寸，完全不透明结果为 JPEG，透明及半透明结果为 PNG。
-- `html-preview-smoke.mjs`：真实 Electron 验证相对资源、模块与跨设备存储；翻页保留完整按键周期，受保护 /files/ 图片可读，其余本机请求仍由 CSP 拒绝。
+- `html-preview-host.test.mjs`：覆盖原生取图/字体挂起后销毁、后续截图恢复，CDP 各阶段及备用截图挂起时的有界回退、错误阶段与调试器脱离、取消、会话释放、账号切换、进程退出及构造失败撤销文档；补充截图阶段关联、回退、加载/字体失败及进程状态诊断验证；覆盖预览视图生命周期与窗口上限；窗口隐藏、最小化和视图隐藏均拒绝原生截图，等待绘制期间隐藏也须复查，重新显示后复用原页面；预览空图重试有上限且保留失败原因；验证 DPR 1/2 下正常截图及各回退路径的目标尺寸，完全不透明结果为 JPEG，透明及半透明结果为 PNG。
+- `html-preview-smoke.mjs`：真实 Electron 验证相对资源、模块与跨设备存储；打包当前宿主源码及 Vite 资源语法（playwright-core 留在外部，由宿主按需加载），页面响应头使用共享 CSP；翻页保留完整按键周期，受保护 /files/ 图片可读，其余本机请求仍由 CSP 拒绝。
 - `html-preview.test.mjs`：验证隔离预览地址、存储来源、大小边界及 CSP 本机图片权限仅限 /files/ 路径。
 - `installer-fixtures.test.mjs`：守护 Windows 夹具的编码和退出码；共享品牌宏覆盖 electron-builder 的全部语言，两版安装器分别传入中英文显示名，快捷方式与卸载条目引用同一 LangString，安装标识保持独立；安装扩展挂靠的上游钩子、宏、变量与安装段顺序仍在（customInit 在 initMultiUser 之后，旧版卸载程序由 ExecWait 启动），customCheckAppRunning 不落在安装器专用块里；卸载程序运行失败才中止并照上游弹窗（不带 /SD、带退出码），编译期脚本拿到 exe 文件名；核对通过后、标记已校验之前只追加安装目录的 S-1-15-2-2 可继承读取与执行（不重置、不删除、不加 /T，失败不中止）；两版安装器更新时在 customInit 换临时目录、customInstall 先还原，共享脚本只在安装器里展开，按卷 GUID 比较、守住 MAX_PATH、只收拾 NSIS 命名的条目，烟测开关只跳过同卷判断。
+- `installer-ui-probe.test.mjs`：PowerShell 执行真实按钮确认函数，覆盖实际 ID/完整句柄、歧义和禁用拒绝及发送失败；窗口 API 替身执行完整探针并验证关闭确认。Windows 另跑真实 MessageBox；非 Windows 可通过 MONKEYAI_TEST_POWERSHELL 指定本机 PowerShell 运行逻辑回归，不替代原生 UI 验证。
 - `installer-payload-defines.mjs`：windows-installer.nsh 编译期经 !system 调用；参数按名字严格解析，拼错就失败；按本架构 7z 包所在的输出目录找到应用目录，从本次构建的 exe 读出完整文件版本（带预发布后缀的版本号写进 exe 的不是字面三段），算出 app.asar 的 SHA-256；多架构按版本号推前三段，带后缀时跳过版本比较；单架构找不到应用目录、exe 或版本资源，或应用目录版本不符时失败，打包随之中止；入口判断用 scripts/is-main.mjs，经软链调用也执行；MONKEYAI_INSTALLER_APP_DIR 供烟测指定替身目录。
 - `installer-payload-defines.test.mjs`：等待 asar 写流真正完成再读取夹具，验证版本拆分与上限、应用目录推断、从真实 Windows 二进制读出完整版本（含预发布版本号）、真实 asar 的版本读取与哈希、残留旧目录与缺目录、缺 exe 或版本资源时失败、多架构的回退、命令行（含经软链调用）的输出与退出码，拼错的参数名直接失败。
 - `ipc.test.mjs`：拒绝未知窗口、子视图与子 frame 请求；验证 Electron 22 存活筛选、空 URL、销毁与恢复，以及 frame 对象复用后的编号失效。
@@ -93,7 +94,6 @@
 - `pptx-export-smoke.mjs`：真实 Electron 和本机 Office 服务导出/渲染两页，中英文标题正文保留原生文字；未修改及重载后文件/报告复用且不创建离屏窗口，校对后预览及报告缺失/检查不可用时不重导出或重复复检，主动校对恢复报告但不重导出，HTML/CSS/图片修改或输出丢失后重新生成；多页批量修改期间不导出，统一请求只重导出一次；注入检查异常仍返回真实可编辑文件，报告失效且复检提前失败后修改 CSS/图片仍重导出并验证真实文字新色值，恢复检查不重复生成，只用临时工作区和 profile。
 - `prefs.test.mjs`：验证 prefs 的持久化、renderer 白名单与原生主题同步；本地背景保存/重启/广播/移除、不合法位图、非法壁纸引用和越界参数整体拒绝，合法 `wallpaper:` 引用可以保存；预设主题色校验标识形状，自定义色仅接受六位色号并验证重启恢复、广播与非法补丁整体拒绝，不改原生外观；侧栏宽度越界或不是数字的补丁整体拒绝；用户气泡 Markdown 开关只收布尔值，非法值不覆盖已保存的开关。
 - `titlebar-colors.test.mjs`：验证现代透明与 Win7 实色策略、符号色和悬停明暗；使用真实兼容平台与窗口装配源码覆盖启动、主题切换、system 跟随系统明暗、壁纸修改无需原生重绘和关窗退订，并确认 macOS 不受影响；对照页面 CSS 色值，原生合成效果仍需目标系统实测。
-- `prepare-pty.mjs`：node-pty 1.1 的 npm 预构建包未保留 macOS spawn-helper 的执行位。
 - `poster-fonts.test.mjs`：补充字体协议失败、清理挂起总预算、解绑/探针清理阶段与文本隐私诊断验证；验证字体声明解析不把中文显示名当字族，unicode-range 能区分中文与拉丁切片，声明残缺时直接失败。
 - `poster-fonts.browser.mjs`：真实 Chromium 验证海报字体按实际文本注入后在原文本节点生效；缺字回退、字体未加载和普通系统字体不被误判，核验探针清理干净。
 - `preview-navigation.test.mjs`：验证 platform/frame-navigation 的默认 frame 导航例外。
@@ -105,7 +105,6 @@
 - `runtime-supervisor.test.mjs`：覆盖三平台监督、重复退出与启动竞态；真实 NSIS SDK 验证安装等待 runtime 收尾；使用 Electron 22 形状的 frame 验证端点、设备和状态查询，重载或销毁拒绝迟到凭据。
 - `secure-storage-help.test.mjs`：验证安装命令、钱包保护、D-Bus 会话复用和分页动作；覆盖同步剪贴板、异步写入完成前不报成功、延迟失败可手动处理，以及不可达地址、旧控制 socket 与安装后重新检测。
 - `session-notifications.test.mjs`：验证系统通知的窗口归属、跨设备同名隔离、旧点击和页面重载回收。
-- `terminal-host.test.mjs`：验证 terminal-host 的行为。
 - `tray-menu.test.mjs`：托盘菜单文案按 prefs 的 locale 取中英两套；主进程没有 i18n 库，这里核对映射、语言解析与按语言的产品名。
 - `updater-http-smoke.mjs`：真实 Electron 验证发行配置、单段 Range 差分、进度与校验；macOS 加验独立 blockmap 和全量回退，不调用安装器。
 - `updater.test.mjs`：验证更新状态、提醒、偏好与可信 IPC；安装等待宿主调度，覆盖重复点击、取消与调度失败；更新地址保持单段 Range；宿主拒绝安装时保留已下载状态；Windows 会话结束时撤掉排队的主动安装与退出时安装、拒绝新的安装，过了宽限期恢复（迁移重启关掉的不恢复）；迁移排定时拒绝安装且托盘入口弹原生说明。
@@ -120,7 +119,7 @@
 - `windows-update-temp.nsh`：两版安装器共用、只在安装器里展开；更新时安装目录与临时目录不同卷（按卷 GUID 比较，网络位置不换）就把本进程的 TMP、TEMP 换到安装目录真实位置旁边的 _<产品名>-update-temp，旧版卸载程序继承它，挪旧文件是同卷改名；挪过去的路径会超过 MAX_PATH 时不换；换之前与还原之后只收拾 NSIS 命名的条目，目录空了就删；MONKEYAI_UPDATE_TEMP_FORCE_REDIRECT 只给烟测，同卷也换。
 - `windows-installer-smoke.mjs`：真实 NSIS 编译隔离安装包（「旧版」替身不带扩展脚本，连带去掉引用其 LangString 的 shortcutName / uninstallDisplayName）；应用替身按版本编译并带文件版本，MONKEYAI_INSTALLER_APP_DIR 指向替身目录；Windows 验证首次安装向导（按 SID 读出中文空格目录上显式可继承的 S-1-15-2-2 读取与执行，目录里的 exe 继承到它）、旧包升级、可见更新（同卷不换临时目录）、后台更新、阶段日志顺序、破损产物、exe 与本次构建不符（编译期读另一份应用目录，重解后仍拒绝）、旧版卸载程序返回失败（点掉带退出码的错误框）与卸载程序不见了时的退出码与日志状态；用只给烟测的编译开关在同卷上也换临时目录，核对替身卸载程序继承到的目录、真卸载程序在其中挪文件、装完删掉目录，以及深层文件让路径超过 MAX_PATH 时不换；应用目录覆盖只在每次构建期间设置；原子文件握手让探针先就绪再启动安装器，核对可见完成状态、停留时间、中文空格目录和单次启动，结束后卸载唯一测试应用；失败时打印 install.log 与探针轨迹并保留临时目录，成功才清理（退出码本身不说明失败原因）。
 - `workspace-host.test.mjs`：页面重载、关窗和账号移除的资源释放；实际 createWindow 验证多显示器、屏幕边缘、小屏剩余偏移及 HTML/Office 回收接线。
-- `workspace-smoke.mjs`：安装现代平台后验证浏览器与 PTY；临时目录的工作区包解析仍有基线故障。
+- `workspace-smoke.mjs`：安装现代平台后验证内嵌浏览器的视图、历史、账号隔离与缩放边界（终端由 runtime 持有，不在这里测）；临时目录的工作区包解析仍有基线故障。
 
 子模块：
 

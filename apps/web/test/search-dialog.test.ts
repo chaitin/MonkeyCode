@@ -10,8 +10,9 @@ import { createRequire } from 'node:module'
 import * as React from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
+import { UI_TEST_TIMEOUT } from './helpers/timeouts.ts'
 
-test('the search dialog lists recent sessions, finds sessions and projects by name or path, and opens the chosen one from the keyboard', { timeout: 15000 }, async t => {
+test('the search dialog lists recent sessions, finds sessions and projects by name or path, and opens the chosen one from the keyboard', { timeout: UI_TEST_TIMEOUT }, async t => {
   const dom = createMarkdownDom()
   // jsdom 没有布局，也就没有 scrollIntoView；记下滚到了哪一项
   const revealed: string[] = []

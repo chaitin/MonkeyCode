@@ -25,7 +25,6 @@
     "builder-util-runtime": "9.7.0",
     "electron-updater": "6.8.9",
     "js-yaml": "4.3.2",
-    "node-pty": "1.1.0",
     "semver": "7.7.4",
     "undici": "5.29.0",
     "ws": "8.21.3"
