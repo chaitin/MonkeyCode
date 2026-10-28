@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖真实 Electron、Vite/React、对应平台、设备 session、页面协议和临时 profile。
+ * [INPUT]: 依赖真实 Electron、Vite/React 文件 URL、平台与设备 session 源码、协议设计来源常量和临时 profile。
  * [OUTPUT]: 验证存储迁移与清理、响应头 CSP、HTTP/WS，以及 React 开发页面加载与热更新。
  * [POS]: 远程窗口存储的原生冒烟；不读取用户账号，不连接真实控制面。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -12,15 +12,16 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync,
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Script } from 'node:vm'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { ErrorCode } from '@monkeyai/protocol'
 import { electronEnvironment } from './electron-environment.mjs'
-import { createServer as createViteServer } from 'vite'
+import { listenViteServer } from '../../web/test/helpers/vite-server.mjs'
 
 const require = createRequire(import.meta.url), ts = require('typescript')
 const legacy = process.argv.includes('--legacy')
 const electronRequire = legacy ? createRequire(new URL('../../desktop-win7/package.json', import.meta.url)) : require
-const dir = realpathSync(mkdtempSync(join(tmpdir(), 'monkeyai-device-session-')))
+// Windows 临时目录可能是 8.3 短名（ADMINI~1），Vite 会拒绝含 `~` 的路径；native 展开为长名。
+const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'monkeyai-device-session-')))
 if (legacy) {
   await electronRequire('esbuild').build({ stdin: { contents: `import './apps/desktop-win7/src/compat/install.ts'; import './apps/desktop-win7/src/adapters/install.ts'; export { desktopPlatform } from './apps/desktop/src/platform/index.ts';`, resolveDir: fileURLToPath(new URL('../../../', import.meta.url)), loader: 'ts' }, outfile: join(dir, 'platform.cjs'), bundle: true, platform: 'node', format: 'cjs', target: 'node16.17', external: ['electron'], logLevel: 'warning' })
 } else writeModernPlatform(dir)
@@ -31,6 +32,7 @@ writeFileSync(join(web, 'index.html'), html)
 const sources = Object.fromEntries(Object.entries({
   errors: '../../../packages/protocol/src/errors.ts',
   devices: '../../../packages/protocol/src/devices.ts',
+  design: '../../../packages/protocol/src/design.ts',
   security: '../src/main/web-security.ts',
   designCsp: '../src/main/design-csp.ts',
   sharedCsp: '../../../packages/host-bridge/src/design-csp.ts',
@@ -62,23 +64,22 @@ writeFileSync(join(web, 'operations.js'), browserBundle)
 
 // 使用真实 Vite 变换与 React Refresh，避免手写 preamble 掩盖插件注入顺序问题。
 const webRequire = createRequire(new URL('../../web/package.json', import.meta.url))
-const react = (await import(webRequire.resolve('@vitejs/plugin-react'))).default
+const react = (await import(pathToFileURL(webRequire.resolve('@vitejs/plugin-react')).href)).default
 const probeSource = label => `import { useState } from 'react';
 export default function Probe() { const [count, setCount] = useState(0); return <button id="react-probe" onClick={() => setCount(count + 1)}>${label} {count}</button>; }`
 writeFileSync(join(web, 'Probe.tsx'), probeSource('ready'))
 writeFileSync(join(web, 'probe-entry.tsx'), `import { createRoot } from 'react-dom/client'; import Probe from './Probe'; createRoot(document.getElementById('react-root')).render(<Probe />);`)
-const vite = await createViteServer({
+const vite = await listenViteServer({
   configFile: false, root: web, cacheDir: join(dir, 'vite-cache'), logLevel: 'error',
   resolve: { alias: Object.fromEntries(['react', 'react-dom'].map(name => [name, join(webRequire.resolve(`${name}/package.json`), '..')])) },
   plugins: [react(), { name: 'smoke-react-entry', transformIndexHtml: () => [
     { tag: 'div', attrs: { id: 'react-root' }, injectTo: 'body' },
     { tag: 'script', attrs: { type: 'module', src: '/probe-entry.tsx' }, injectTo: 'body' },
   ] }],
-  server: { host: '127.0.0.1', port: 0, fs: { allow: [web, fileURLToPath(new URL('../../../', import.meta.url))] } },
+  server: { fs: { allow: [web, fileURLToPath(new URL('../../../', import.meta.url))] } },
 })
 try {
-  await vite.listen()
-  const viteUrl = vite.resolvedUrls.local[0]
+  const viteUrl = `http://127.0.0.1:${vite.port}/`
 
   writeFileSync(join(dir, 'main.cjs'), `
 const assert = require('node:assert/strict');
@@ -99,7 +100,7 @@ function load(name) {
   new Function('require', 'exports', 'module', sources[name])(id => {
     if(id === '../platform')return platform;
     if (id === './errors.ts') return errors;
-    if (id === '@monkeyai/protocol') return { ...errors, ...load('devices') };
+    if (id === '@monkeyai/protocol') return { ...errors, ...load('devices'), ...load('design') };
     if (id === './web-security') return load('security');
     if (id === './design-csp') return load('designCsp');
     if (id === '@monkeyai/host-bridge') return load('sharedCsp');

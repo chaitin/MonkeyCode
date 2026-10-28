@@ -7,7 +7,7 @@
 - `os-info.test.mjs`：以纯解析函数和 Electron 桩验证鸿蒙版本串与回退顺序。
 
 - `powershell-environment.mjs`：复制 Windows PowerShell 子进程环境，移除所有大小写的 `PSModulePath`，避免经 Node 中转继承 PowerShell 7 模块路径；安装器的界面观察与 ACL 查询共用。
-- `powershell-environment.test.mjs`：真实子进程验证环境隔离与父环境不变；Windows 上复现模块路径缺失，并确认清理后 `Get-Acl` 重新可用。
+- `powershell-environment.test.mjs`：真实子进程验证模块路径隔离与父环境不变；Windows 必须在清理后的环境中读出目录 ACL，未清理环境的成败仅作诊断。
 - `ui-scale.test.mjs`：默认 100%、六档恢复、跨工作台和预览同步、导航重新应用、重复注册与销毁回收。
 - `ui-scale-smoke.mjs`：真实 Electron 22/现代版在六档缩放和三种模拟 DPI 下核对标题栏占位、原生视图边界和逻辑视口、新页面恢复、导出分区隔离；命令为 `node apps/desktop/scripts/ui-scale-smoke.mjs`，仅写临时目录，本机内核结果不替代 Win7 实机验收。
 
@@ -62,8 +62,8 @@
 - `device-windows.test.mjs`：窗口固定设备、账号代次、旧服务端本机作用域与不可变绑定的回归。
 - `device-connections.test.mjs`：票据串行申请、失败重验、迟到失败隔离、暂时故障保留连接，以及关窗复用、闲置到期与账号隔离。
 - `device-directory.test.mjs`：验证二进制导出与远程下载的独立 IPC 契约；窗口目标、复用与账号关闭；真实 preload 验证图片交互，远程页面只准入视口及读取诊断，本机执行操作仍隔离。
-- `device-session.test.mjs`：短路径适配 Win7，旧分区迁移保留记录，冲突和链接拒绝覆盖；完整设备键隔离存储，账号清理覆盖新旧分区；实际页面响应头覆盖控制面切换、React Refresh preamble 哈希授权、换行兼容、开发 HTML 缓存隔离，以及打包和外部来源隔离。
-- `device-session-smoke.mjs`：真实 Electron 三次启动验证 localStorage、操作和上传 IndexedDB、旧目录迁移及账号清理；--legacy 使用 Electron 22。生产与开发页面实际访问 HTTP/WS；临时 Vite/React 页面验证 preamble、保留状态的热更新及深链接加载，响应头 CSP 继续拦截额外内联脚本。
+- `device-session.test.mjs`：短路径适配 Win7，旧分区迁移保留记录，冲突和链接拒绝覆盖并核对预期日志；完整设备键隔离存储，账号清理覆盖新旧分区；通过文件 URL 加载真实 React 插件，验证 preamble 哈希、换行、缓存隔离、控制面切换，以及打包和外部来源限制。
+- `device-session-smoke.mjs`：真实 Electron 三次启动验证 localStorage、操作和上传 IndexedDB、旧目录迁移及账号清理；--legacy 使用 Electron 22。React 插件经文件 URL 加载，CSP 读取协议源码中的设计来源常量；生产与开发页面实际访问 HTTP/WS，临时 Vite 页面经 web 测试的 vite-server 运行在系统分配端口上，验证 preamble、保留状态的热更新及深链接加载，CSP 继续拦截额外内联脚本。
 - `dev-app.mjs`：macOS 开发启动包缓存；独立目录签名后原子发布并注册 monkeyai-dev，冷启动入口指向当前工程。
 - `dev-app.test.mjs`：验证开发模式、冷启动、失败重试与并发缓存隔离；不修改系统协议。
 - `dev.mjs`：pnpm dev 的桌面启动器；为 electron-vite 提供开发可执行文件，转发参数和退出信号。

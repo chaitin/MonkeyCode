@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 接收设计资源来源、目录、快照和任务数据，不依赖宿主实现。
+ * [OUTPUT]: 导出设计资源与任务契约、内置来源地址和 Agent 工具白名单。
+ * [POS]: 设计客户端与宿主共用的协议；内置来源地址同时供 CSP 组装使用。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 export const DESIGN_TYPES = [
   'prototype',
   'web_clone',

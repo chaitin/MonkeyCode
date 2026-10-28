@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖真实分区命名、CSP、现代平台适配、临时存储目录与 Electron 协议替身。
+ * [INPUT]: 依赖真实分区命名、CSP、平台适配、React 插件文件 URL、临时目录与协议替身。
  * [OUTPUT]: 验证分区迁移与清理，以及实际页面响应的开发脚本授权和控制面来源。
  * [POS]: 远程窗口的浏览器存储和网络策略回归。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -13,6 +13,7 @@ import { deviceKey } from '@monkeyai/protocol'
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join, win32 } from 'node:path'
 import { tmpdir } from 'node:os'
+import { pathToFileURL } from 'node:url'
 
 const require = createRequire(import.meta.url), ts = require('typescript')
 function loadSource(path, dependencies = {}) {
@@ -86,6 +87,7 @@ test('opening a device renames the legacy directory before creating its Session 
 })
 
 test('conflicting or linked partitions fail without discarding records or opening an empty Session', t => {
+  const warnings = t.mock.method(console, 'warn', () => {})
   const f = fixture(t)
   const selected = f.deviceSession('account-a', target, 'https://control.test', '/web')
   const next = join(f.root, 'Partitions', selected.key.slice('persist:'.length))
@@ -102,6 +104,9 @@ test('conflicting or linked partitions fail without discarding records or openin
   symlinkSync(next, previous, 'junction')
   assert.throws(() => reopened.deviceSession('account-a', target, 'https://control.test', '/web'), /device_storage_unavailable/)
   assert.equal(readFileSync(join(next, 'pending'), 'utf8'), 'new records')
+  assert.equal(warnings.mock.calls.length, 2)
+  assert.match(warnings.mock.calls[0].arguments[1].message, /Both legacy and current device partitions exist/)
+  assert.match(warnings.mock.calls[1].arguments[1].message, /Device partition is not a regular directory/)
 })
 
 test('account removal includes legacy directories without opening or migrating a target first', async t => {
@@ -137,7 +142,7 @@ test('CSP permits only the selected control origin and keeps script restrictions
 test('development responses authorize the actual React preamble without enabling arbitrary inline scripts', async t => {
   const f = fixture(t)
   const webRequire = createRequire(new URL('../../web/package.json', import.meta.url))
-  const react = (await import(webRequire.resolve('@vitejs/plugin-react'))).default
+  const react = (await import(pathToFileURL(webRequire.resolve('@vitejs/plugin-react')).href)).default
   const preamble = react.preambleCode.replace('__BASE__', '/')
   let html
   f.electron.net.fetch = async (request, init) => {

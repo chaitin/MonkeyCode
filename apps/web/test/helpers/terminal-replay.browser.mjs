@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 从 stdin 读取真实终端入口，依赖 Vite、产品连接与显示器及原生浏览器。
+ * [INPUT]: 从 stdin 读取真实终端入口，依赖系统分配端口的 Vite、产品连接与显示器及原生浏览器。
  * [OUTPUT]: 验证小帧回放完成并逐事件确认；错误或断线均失败。
  * [POS]: Go 回放门禁的显示端；复用 Chromium 和两版 Electron 宿主，不模拟渲染完成。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -9,8 +9,8 @@ import { createInterface } from 'node:readline'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { createServer } from 'vite'
 import { terminalBrowserHost } from './terminal-browser-host.mjs'
+import { listenViteServer } from './vite-server.mjs'
 
 const reader = createInterface({ input: process.stdin, crlfDelay: Infinity })
 const line = await new Promise((resolve, reject) => { reader.once('line', resolve); reader.once('close', () => reject(new Error('missing replay configuration'))) })
@@ -38,16 +38,15 @@ await connection.open();
 </script>`
 let server, browser
 try {
-  server = await createServer({ root, configFile: join(root, 'vite.config.ts'), logLevel: 'error', plugins: [{ name: 'terminal-replay-page', configureServer(server) {
+  server = await listenViteServer({ root, configFile: join(root, 'vite.config.ts'), logLevel: 'error', plugins: [{ name: 'terminal-replay-page', configureServer(server) {
     server.middlewares.use('/terminal-replay.html', (_request, response) => { response.setHeader('Content-Type', 'text/html'); response.end(pageSource) })
-  } }], server: { host: '127.0.0.1', port: 0 } })
-  await server.listen()
+  } }] })
   browser = await terminalBrowserHost(directory, process.env.MONKEYAI_TEST_TERMINAL_ELECTRON, process.env.MONKEYAI_TEST_TERMINAL_LEGACY === '1')
   const context = await browser.newContext({ viewport: { width: 1024, height: 720 } })
   const page = await context.newPage()
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
-  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/terminal-replay.html`)
+  await page.goto(`http://127.0.0.1:${server.port}/terminal-replay.html`)
   await page.waitForFunction(() => window.terminalReplay?.ready || window.terminalReplay?.error, null, { timeout: 20_000 })
   const result = await page.evaluate(() => window.terminalReplay)
   assert.equal(result.error, null)

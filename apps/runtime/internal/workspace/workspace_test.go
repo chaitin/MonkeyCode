@@ -84,7 +84,8 @@ func TestStatRejectsSymlink(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(target, filepath.Join(root, "link.txt")); err != nil {
-		t.Fatal(err)
+		// Windows 非管理员且未开开发者模式时不能建符号链接；与 references_test 一致跳过
+		t.Skipf("symlinks unavailable: %v", err)
 	}
 	info, err := Stat(cwd, root, "link.txt")
 	if err != nil {
@@ -102,7 +103,8 @@ func TestStatRejectsInRootSymlink(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(target, filepath.Join(root, "link.txt")); err != nil {
-		t.Fatal(err)
+		// Windows 非管理员且未开开发者模式时不能建符号链接；与 references_test 一致跳过
+		t.Skipf("symlinks unavailable: %v", err)
 	}
 	info, err := Stat(cwd, root, "link.txt")
 	if err != nil {
