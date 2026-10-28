@@ -26,7 +26,7 @@ for (const [target, module] of [[binary, './cmd/monkeyai-runtime'], [deployment,
 const vector = join(directory, 'release-vector.json')
 const { publicKey, privateKey } = generateKeyPairSync('ed25519')
 const manifest = createRuntimeRelease({ version, runtimeRevision: 'node-fixture-runtime', engineRevision: 'node-fixture-engine', binary: artifact })
-writeFileSync(vector, JSON.stringify({ envelope: signRuntimeRelease(manifest, privateKey.export({ type: 'pkcs8', format: 'pem' }), 'runtime-v1'), publicKey: publicKey.export({ type: 'spki', format: 'pem' }), sha256: manifest.artifacts[0].sha256 }))
+writeFileSync(vector, JSON.stringify({ envelope: signRuntimeRelease(manifest, privateKey.export({ type: 'pkcs8', format: 'pem' })), publicKey: publicKey.export({ type: 'spki', format: 'pem' }), sha256: manifest.artifacts[0].sha256 }))
 const image = 'monkeyai-runtime-systemd:test'
 const docker = args => execFileSync('docker', args, { cwd: project, stdio: 'inherit', timeout: 600_000 })
 docker(['build', '--platform', 'linux/amd64', '-t', image, '-f', 'scripts/fixtures/runtime-systemd.Dockerfile', 'scripts/fixtures'])

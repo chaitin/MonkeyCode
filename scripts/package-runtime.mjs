@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖锁定引擎、runtime 构建与许可脚本、显式发行配置和临时内嵌输入。
- * [OUTPUT]: 生成引擎来源一致的 Linux x64 安装程序、签名清单及许可；拒绝环境覆盖，私钥不进入资源。
+ * [OUTPUT]: 生成引擎来源一致的 Linux x64 安装程序、单公钥签名清单及许可；拒绝引擎环境覆盖，私钥不进入资源。
  * [POS]: Headless 发行入口；先编 OMA 再内嵌，保持 Desktop 的独立构建方式。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -18,7 +18,7 @@ import { resolveEngineSource } from './engine-source.mjs'
 import { goEnvironment } from './toolchains.mjs'
 import { assertReleaseGate } from './release-gate.mjs'
 import { buildEnvironment } from './package-config.mjs'
-import { hash, createRuntimeRelease, signRuntimeRelease, runtimeArtifactPath, runtimeDownloadBase } from './runtime-release.mjs'
+import { hash, createRuntimeRelease, signRuntimeRelease, runtimeArtifactPath, runtimeDownloadBase, runtimeSigningKeyId } from './runtime-release.mjs'
 
 const project = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const { values } = parseArgs({ options: { development: { type: 'boolean' }, out: { type: 'string' } } })
@@ -30,12 +30,11 @@ const { version } = JSON.parse(readFileSync(join(project, 'apps/desktop/package.
 const source = resolveEngineSource(project, {})
 const runtimeRevision = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: project, encoding: 'utf8' }).trim()
 const signingKey = values.development ? undefined : process.env.MONKEYAI_RUNTIME_SIGNING_KEY
-const keyId = process.env.MONKEYAI_RUNTIME_KEY_ID?.trim() || 'runtime-v1'
 const updates = runtimeInstallerConfig()
 if (signingKey) {
   const publicKey = createPublicKey(signingKey)
-  if (publicKey.asymmetricKeyType !== 'ed25519' || !/^[a-zA-Z0-9_-]{1,64}$/.test(keyId)) throw new Error('Invalid runtime signing configuration')
-  updates.keys[keyId] = publicKey.export({ type: 'spki', format: 'pem' })
+  if (publicKey.asymmetricKeyType !== 'ed25519') throw new Error('Invalid runtime signing configuration')
+  updates.keys[runtimeSigningKeyId] = publicKey.export({ type: 'spki', format: 'pem' })
 }
 if (!values.development) {
   if (!signingKey) throw new Error('MONKEYAI_RUNTIME_SIGNING_KEY is required for a published runtime')
@@ -68,7 +67,7 @@ try {
   const manifest = createRuntimeRelease({ version, runtimeRevision, engineRevision: source.revision, binary })
   writeFileSync(join(output, 'release.json'), JSON.stringify(manifest, null, 2) + '\n')
   mkdirSync(join(output, 'channels'), { recursive: true })
-  if (signingKey) writeFileSync(join(output, 'channels/stable.json'), JSON.stringify(signRuntimeRelease(manifest, signingKey, keyId)) + '\n')
+  if (signingKey) writeFileSync(join(output, 'channels/stable.json'), JSON.stringify(signRuntimeRelease(manifest, signingKey)) + '\n')
   else {
     rmSync(join(output, 'channels/stable.json'), { force: true })
     console.log('[runtime-package] development artifact: no signed download channel; do not publish')

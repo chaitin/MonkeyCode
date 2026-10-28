@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖发行产物、Node Ed25519、SHA-256 和显式下载根。
- * [OUTPUT]: 生成固定下载路径与单文件签名清单，校验待发布的本地文件。
+ * [OUTPUT]: 提供固定签名标识、下载路径与单文件签名清单，校验待发布的本地文件。
  * [POS]: 独立 runtime 的发行格式；上传入口复用此清单，不读取业务 OAuth。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,6 +10,7 @@ import { join } from 'node:path'
 
 export const hash = data => createHash('sha256').update(data).digest('hex')
 export const runtimeArtifactPath = version => `${version}/linux/x64/monkeyai-runtime`
+export const runtimeSigningKeyId = 'runtime-v1'
 
 export function runtimeDownloadBase(base) {
   let url
@@ -28,14 +29,13 @@ export function createRuntimeRelease({ version, runtimeRevision, engineRevision,
   return { schema: 1, version, runtimeRevision, engineRevision, createdAt: createdAt.toISOString(), expiresAt: new Date(+createdAt + lifetimeDays * 86400_000).toISOString(), artifacts: [{ os: 'linux', arch: 'x64', path: runtimeArtifactPath(version), size: info.size, sha256: hash(data) }] }
 }
 
-export function signRuntimeRelease(manifest, pem, keyId) {
-  if (!/^[a-zA-Z0-9_-]{1,64}$/.test(keyId)) throw new Error('Invalid runtime release key ID')
+export function signRuntimeRelease(manifest, pem) {
   const key = createPrivateKey(pem)
   if (key.asymmetricKeyType !== 'ed25519') throw new Error('Runtime release key must be Ed25519')
   const payload = Buffer.from(JSON.stringify(manifest))
   const signature = sign(null, payload, key)
   if (!verify(null, payload, createPublicKey(key), signature)) throw new Error('Runtime release signature verification failed')
-  return { keyId, payload: payload.toString('base64'), signature: signature.toString('base64') }
+  return { keyId: runtimeSigningKeyId, payload: payload.toString('base64'), signature: signature.toString('base64') }
 }
 
 export function verifyRuntimeArtifacts(directory, manifest) {

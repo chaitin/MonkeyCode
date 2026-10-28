@@ -1,4 +1,4 @@
-# [INPUT]: 依赖版本 tag、锁定工具链、runtime 发行签名和下载/上传配置。
+# [INPUT]: 依赖版本 tag、锁定工具链、单对 runtime 发行密钥和下载/上传配置。
 # [OUTPUT]: 构建并验收 Linux 单文件，正式发布后验证公开下载路径。
 # [POS]: 独立执行端的发布工作流；Desktop 仍沿用自己的安装包流程。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -47,9 +47,7 @@ jobs:
         env:
           MONKEYAI_UPDATE_BASE_URL: ${{ secrets.MONKEYAI_UPDATE_BASE_URL || vars.MONKEYAI_UPDATE_BASE_URL }}
           MONKEYAI_RUNTIME_SIGNING_KEY: ${{ secrets.MONKEYAI_RUNTIME_SIGNING_KEY }}
-          MONKEYAI_RUNTIME_KEY_ID: ${{ vars.MONKEYAI_RUNTIME_KEY_ID }}
           MONKEYAI_RUNTIME_PUBLIC_KEY: ${{ vars.MONKEYAI_RUNTIME_PUBLIC_KEY }}
-          MONKEYAI_RUNTIME_PUBLIC_KEYS: ${{ vars.MONKEYAI_RUNTIME_PUBLIC_KEYS }}
           RUNTIME_RELEASE: ${{ github.event_name == 'push' || inputs.publish }}
         run: |
           if [ "$RUNTIME_RELEASE" = true ]; then
@@ -64,8 +62,6 @@ jobs:
         env:
           MONKEYAI_UPDATE_BASE_URL: ${{ secrets.MONKEYAI_UPDATE_BASE_URL || vars.MONKEYAI_UPDATE_BASE_URL }}
           MONKEYAI_RUNTIME_PUBLIC_KEY: ${{ vars.MONKEYAI_RUNTIME_PUBLIC_KEY }}
-          MONKEYAI_RUNTIME_PUBLIC_KEYS: ${{ vars.MONKEYAI_RUNTIME_PUBLIC_KEYS }}
-          MONKEYAI_RUNTIME_KEY_ID: ${{ vars.MONKEYAI_RUNTIME_KEY_ID }}
           MONKEYAI_RUNTIME_UPLOAD_URL: ${{ secrets.MONKEYAI_RUNTIME_UPLOAD_URL }}
           ARTIFACTS_WEBDAV: ${{ secrets.ARTIFACTS_WEBDAV || vars.ARTIFACTS_WEBDAV }}
           ARTIFACTS_WEBDAV_INSECURE: ${{ secrets.ARTIFACTS_WEBDAV_INSECURE || vars.ARTIFACTS_WEBDAV_INSECURE }}

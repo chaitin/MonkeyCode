@@ -268,13 +268,11 @@ pnpm test:runtime-install
 | --- | --- |
 | `MONKEYAI_UPDATE_BASE_URL` | 公开下载根；runtime 追加 `/runtime/`，与 Desktop 平台目录分开 |
 | `MONKEYAI_RUNTIME_SIGNING_KEY` | 仅 runtime 构建步骤读取的 Ed25519 PKCS#8 PEM 私钥 |
-| `MONKEYAI_RUNTIME_KEY_ID` | 签名与公钥索引，缺省 `runtime-v1` |
 | `MONKEYAI_RUNTIME_PUBLIC_KEY` | 对应的 SPKI PEM 公钥，随两版 Desktop 构建内嵌 |
-| `MONKEYAI_RUNTIME_PUBLIC_KEYS` | 可选的 keyId → PEM JSON，供公钥轮换重叠期使用 |
 | `MONKEYAI_RUNTIME_UPLOAD_URL` | 可选的 runtime 专用 WebDAV 根，直接对应公开的 `/runtime/` 文件集合 |
 | `ARTIFACTS_WEBDAV` | 未指定专用上传根时，沿用此上传根并追加 `runtime/` |
 
-公钥在 Actions Variables 配置，私钥与上传凭据使用 Secrets。Desktop 工作流只接收公钥；签名私钥和上传凭据从 Go、引擎及前端构建子进程环境中剥离。不要将私钥写入 public key 配置。
+发行只配置一对密钥。公钥在 Actions Variables 配置，私钥与上传凭据使用 Secrets。Desktop 工作流只接收公钥；签名私钥和上传凭据从 Go、引擎及前端构建子进程环境中剥离。不要将私钥写入 public key 配置。
 
 ```sh
 pnpm package:runtime
@@ -288,4 +286,4 @@ pnpm publish:runtime
 
 `.github/workflows/runtime.yml` 支持版本 tag 正式发布和手动开发构建。正式运行还需配置签名与上传凭据；Actions artifact 只用于留存测试产物，不能代替用户下载源。设备页核验频道、文件地址和目标服务端能力后，才开放复制安装命令与下载。
 
-独立包的更新源与公钥编入 bundle-info 的 updates 字段。正式构建从签名私钥导出当前公钥，并合并 MONKEYAI_RUNTIME_PUBLIC_KEYS 中的轮换公钥；只嵌入公钥。已安装命令 `sudo monkeyai-runtime upgrade` 使用该信任根检查频道，下载校验完成后自动停启。未发布频道或开发包缺少可信公钥时，仍可运行新文件的 `sudo ./monkeyai-runtime upgrade`。
+独立包的更新源与公钥编入 bundle-info 的 updates 字段。正式构建从签名私钥导出唯一公钥，签名标识固定为 `runtime-v1`。已安装命令 `sudo monkeyai-runtime upgrade` 使用该信任根检查频道，下载校验完成后自动停启。未发布频道或开发包缺少可信公钥时，仍可运行新文件的 `sudo ./monkeyai-runtime upgrade`。

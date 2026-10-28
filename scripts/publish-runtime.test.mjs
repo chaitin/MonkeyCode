@@ -50,7 +50,7 @@ async function fixture(t, { fallback = false } = {}) {
   mkdirSync(dirname(binary), { recursive: true }); writeFileSync(binary, data); writeFileSync(join(dirname(binary), 'LICENSES.txt'), 'fixture licenses')
   const manifest = createRuntimeRelease({ version, runtimeRevision: 'runtime', engineRevision: 'engine', binary })
   mkdirSync(join(directory, 'channels'))
-  writeFileSync(join(directory, 'channels/stable.json'), JSON.stringify(signRuntimeRelease(manifest, privateKey.export({ type: 'pkcs8', format: 'pem' }), 'runtime-v1')))
+  writeFileSync(join(directory, 'channels/stable.json'), JSON.stringify(signRuntimeRelease(manifest, privateKey.export({ type: 'pkcs8', format: 'pem' }))))
   const environment = { MONKEYAI_UPDATE_BASE_URL: base + '/public', [fallback ? 'ARTIFACTS_WEBDAV' : 'MONKEYAI_RUNTIME_UPLOAD_URL']: base.replace('://', '://user:test-password@') + '/upload/', MONKEYAI_RUNTIME_PUBLIC_KEY: publicKey.export({ type: 'spki', format: 'pem' }) }
   return { directory, files, calls, environment, manifest, corrupt: () => { corrupt = true } }
 }

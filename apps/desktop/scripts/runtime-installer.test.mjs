@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖真实 Ed25519、HTTP 下载替身和隔离 shell 进程。
+ * [INPUT]: 依赖实际单公钥构建配置、Ed25519、HTTP 下载替身和隔离 shell 进程。
  * [OUTPUT]: 验证发行签名、有效期、来源约束与安装命令的摘要检查和参数引用。
  * [POS]: 设备添加的下载边界回归；shell 只执行测试脚本，不安装服务或提权。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -15,6 +15,7 @@ import { createServer } from 'node:http'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { signRuntimeRelease } from '../../../scripts/runtime-release.mjs'
+import { runtimeInstallerConfig } from '../../../scripts/runtime-installer-config.mjs'
 const require = createRequire(import.meta.url)
 const ts = require('typescript'), exports = {}
 const code = ts.transpileModule(readFileSync(new URL('../src/main/runtime-installer-release.ts', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2021 } }).outputText
@@ -23,12 +24,12 @@ const { verifyInstallOffer, loadInstallOffer, validateInstallServer } = exports
 const { privateKey, publicKey } = generateKeyPairSync('ed25519')
 const pem = privateKey.export({ format: 'pem', type: 'pkcs8' })
 const target = { server: 'http://server.test', serverId: '00000000-0000-4000-8000-000000000001', userId: '00000000-0000-4000-8000-000000000002' }
-const config = { base: 'https://download.test/runtime/', keys: { 'runtime-v1': publicKey.export({ type: 'spki', format: 'pem' }) } }
+const config = runtimeInstallerConfig({ MONKEYAI_UPDATE_BASE_URL: 'https://download.test', MONKEYAI_RUNTIME_PUBLIC_KEY: publicKey.export({ type: 'spki', format: 'pem' }) })
 const checksum = data => createHash('sha256').update(data).digest('hex')
 function manifest(data = Buffer.from('artifact')) {
   return { schema: 1, version: '26.1019.7', runtimeRevision: 'runtime', engineRevision: 'engine', createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 86400_000).toISOString(), artifacts: [{ os: 'linux', arch: 'x64', path: '26.1019.7/linux/x64/monkeyai-runtime', size: data.length, sha256: checksum(data) }] }
 }
-const signed = value => signRuntimeRelease(value, pem, 'runtime-v1')
+const signed = value => signRuntimeRelease(value, pem)
 
 test('only trusted, unexpired Linux artifacts generate installation commands', () => {
   const source = manifest(), envelope = signed(source), result = verifyInstallOffer(envelope, config, target)

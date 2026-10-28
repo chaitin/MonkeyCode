@@ -14,7 +14,7 @@ desktop 在两项 Electron 冒烟前先跑 desktop-session.mjs：macOS 无 GUI �
 - `desktop.yml`：现代四目标、Win7 与鸿蒙 tag 构建；Windows 在独立应用标识下执行原生升级烟测，覆盖可见主动更新、后台静默和资源缺失失败；该步骤 `continue-on-error`，因为共享 runner 上原生弹窗的确认会超时（弹窗内容与退出码都对），失败只记 warning 不阻断发行，回归仍由 ci.yml 的 windows job 守，并在真实 Electron 里回归数据位置迁移（设置里只有 Windows 能更改数据位置）；预检与打包复用同一环境映射，不恢复缓存，产物按配置上传 WebDAV 或 GitHub artifact。
 
 所有目标的更新根地址共用 MONKEYAI_UPDATE_BASE_URL，Secret 优先于同名 Variable；Win7 追加 /win7/x64/，现代 Windows 追加 /win/x64/。
-runtime 使用同一公开根下的 /runtime/。签名私钥与上传凭据仅用于 runtime 的对应步骤；两版 Desktop 与独立 runtime 只内嵌公开的发行公钥；runtime 同时内嵌更新下载根。独立工作流验证公开下载后才推广频道，配置见 BUILDING.md。
+runtime 使用同一公开根下的 /runtime/。发行使用一对密钥：MONKEYAI_RUNTIME_SIGNING_KEY 放 Secrets，MONKEYAI_RUNTIME_PUBLIC_KEY 放 Variables。签名私钥与上传凭据仅用于 runtime 的对应步骤；两版 Desktop 与独立 runtime 只内嵌公开的发行公钥；runtime 同时内嵌更新下载根。独立工作流验证公开下载后才推广频道，配置见 BUILDING.md。
 默认 macOS 发行要求正式签名，Windows 要求签名平台；未签名模式只豁免签名公证，不豁免版本与来源门禁。
 签名凭据缺失只降级不失败，因此正式发版前要确认 job 日志里没有降级 warning。
 签名与公证值仅交给签名模式的预检和打包步骤；打包脚本再只把它们交给 electron-builder 子进程。Windows 签名验证步骤只在签名模式运行。
