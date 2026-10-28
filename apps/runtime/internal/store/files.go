@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 atomicfile 的原子替换、JSON 编码和 UTF-8 兼容转换。
+ * [INPUT]: 依赖 atomicfile 的原子替换与配套读取、JSON 编码和 UTF-8 兼容转换。
  * [OUTPUT]: 提供原子文件替换、JSON 读写和可确认落盘写入。
  * [POS]: store 的共享文件工具；上报复用持久化写入保证。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -55,7 +55,8 @@ func encodeLine(value any) ([]byte, error) {
 
 // readJSON 读一个 JSON 文件；不存在时返回 (false, nil)。
 func readJSON(path string, out any) (bool, error) {
-	data, err := os.ReadFile(path)
+	// 这些文件经 atomicfile 原子替换；Windows 上替换瞬间的共享冲突由 ReadFile 重试
+	data, err := atomicfile.ReadFile(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return false, nil

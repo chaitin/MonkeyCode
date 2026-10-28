@@ -175,8 +175,8 @@ func TestCreationStagesShareCallerBudgetAndDestroyLateEngineSession(t *testing.T
 			if !errors.Is(err, context.DeadlineExceeded) {
 				t.Fatalf("blocked creation returned %v", err)
 			}
-			if time.Since(deadline) > time.Second || len(sessions.List()) != 0 || m.oneShots.Has("late-session") {
-				t.Fatal("expired creation must return promptly without publishing a session")
+			if late := time.Since(deadline); late > time.Second || len(sessions.List()) != 0 || m.oneShots.Has("late-session") {
+				t.Fatalf("expired creation must return promptly without publishing a session: returned %v after the deadline, sessions=%d, oneShot=%v", late, len(sessions.List()), m.oneShots.Has("late-session"))
 			}
 			if err := os.WriteFile(gate, nil, 0o600); err != nil {
 				t.Fatal(err)

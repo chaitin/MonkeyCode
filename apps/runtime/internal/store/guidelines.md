@@ -11,7 +11,7 @@
 - `display.go`：引擎事件的展示投影：工具标题与类别、任务通知文案、压缩记录、错误原因码、批次小结。
 - `display_test.go`：验证网关把请求被拒包成 5xx 时仍归为请求被拒，工具名被拒单独成码。
 - `filechanges.go`：投影与统计共同使用的文件变更规则；成功文件改动的统一提取，旧工作目录下的绝对路径换到当前目录。
-- `files.go`：JSON 编码与读写；文件替换委托 atomicfile，WriteDurable 为统计提交提供可确认落盘。
+- `files.go`：JSON 编码与读写；文件替换与 JSON 读取委托 atomicfile（Windows 上替换瞬间的共享冲突会重试），WriteDurable 为统计提交提供可确认落盘。
 - `expertpackage.go`：专家发布 ZIP 的严格 manifest 解析、完整依赖预检、有界内存技能拆包和导入预览，不上传或写入用户目录。预览额外带角色设定正文（超过 100 KiB 按字符边界截断并标记）和头像 data URL，两者都只供界面预览：头像仍列在忽略字段里，导入不提交；头像读不到、非 PNG/JPEG/WebP/GIF 或超过 512 KiB 时按没有处理。
 - `expertpackage_test.go`：验证两种 prompt 路径、可选规则、顺序与完整文件权限保留、字段与依赖拒绝、ZIP 安全及大小预算。
 - `interactions.go`：按持久 JSON 转义计算答案预算；先保存唯一回答，再记录引擎确认或未知结果。

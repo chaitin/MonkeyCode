@@ -1,5 +1,5 @@
-// [INPUT]: 依赖标准库文件操作与 UUID 临时文件名。
-// [OUTPUT]: 提供 Write 原子替换和 WriteDurable 持久替换。
+// [INPUT]: 依赖标准库文件操作、UUID 临时文件名与平台的替换实现。
+// [OUTPUT]: 提供 Write 原子替换、WriteDurable 持久替换和配套的 ReadFile；Windows 上读写互相短暂占用时有界重试。
 // [POS]: runtime 的底层文件写入原语；store 和 engine 共用，不依赖业务类型。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package atomicfile
@@ -44,7 +44,7 @@ func writeFile(path string, data []byte, durable bool) error {
 	} else if err := os.WriteFile(temporary, data, 0600); err != nil {
 		return err
 	}
-	if err := os.Rename(temporary, path); err != nil {
+	if err := replace(temporary, path); err != nil {
 		return err
 	}
 	if !durable || runtime.GOOS == "windows" {

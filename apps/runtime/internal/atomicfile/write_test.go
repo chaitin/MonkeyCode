@@ -58,7 +58,7 @@ func TestConcurrentReadersOnlySeeCompleteReplacements(t *testing.T) {
 		result <- nil
 	}()
 	for {
-		data, err := os.ReadFile(path)
+		data, err := ReadFile(path)
 		if err != nil || (!bytes.Equal(data, first) && !bytes.Equal(data, second)) {
 			t.Errorf("reader observed partial file: size=%d err=%v", len(data), err)
 			break
