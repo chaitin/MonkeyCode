@@ -29,7 +29,7 @@ if (legacy) {
   const directory = join(output, 'dist-win7')
   await build({ root, mode: 'win7', configFile: join(root, 'vite.config.ts'), logLevel: 'error', build: { outDir: directory, emptyOutDir: true, cssCodeSplit: false, rollupOptions: { input: join(root, 'test/terminal-preview.html') } } })
   const savedLog = console.log
-  try { console.log = (...args) => process.stderr.write(args.join(' ') + '\n'); buildWin7Css(directory, { reportFile: join(output, 'css.json') }) }
+  try { console.log = (...args) => process.stderr.write(args.join(' ') + '\n'); await buildWin7Css(directory, { reportFile: join(output, 'css.json'), pages: ['test/terminal-preview.html'] }) }
   finally { console.log = savedLog }
   const native = httpServer((request, response) => {
     const pathname = new URL(request.url, 'http://localhost').pathname

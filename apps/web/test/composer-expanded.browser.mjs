@@ -28,7 +28,7 @@ await build({ ...config, plugins: [{
   name: 'composer-legacy-preview',
   transform(code, id) { if (id === entry) return `import '../src/app/legacy';\n${code}` },
 }], build: { outDir, cssCodeSplit: false, reportCompressedSize: false, rollupOptions: { input: join(root, 'test/session-controls-preview.html') } } })
-buildWin7Css(outDir, { reportFile: join(output, 'win7-css.json') })
+await buildWin7Css(outDir, { reportFile: join(output, 'win7-css.json'), pages: ['test/session-controls-preview.html'] })
 const server = await preview({ ...config, build: { outDir }, preview: { host: '127.0.0.1', port: 0 } })
 const url = server.resolvedUrls.local[0]
 const scenarios = [
