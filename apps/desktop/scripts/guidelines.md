@@ -94,7 +94,6 @@
 - `pptx-export-smoke.mjs`：真实 Electron 和本机 Office 服务导出/渲染两页，中英文标题正文保留原生文字；未修改及重载后文件/报告复用且不创建离屏窗口，校对后预览及报告缺失/检查不可用时不重导出或重复复检，主动校对恢复报告但不重导出，HTML/CSS/图片修改或输出丢失后重新生成；多页批量修改期间不导出，统一请求只重导出一次；注入检查异常仍返回真实可编辑文件，报告失效且复检提前失败后修改 CSS/图片仍重导出并验证真实文字新色值，恢复检查不重复生成，只用临时工作区和 profile。
 - `prefs.test.mjs`：验证 prefs 的持久化、renderer 白名单与原生主题同步；本地背景保存/重启/广播/移除、不合法位图、非法壁纸引用和越界参数整体拒绝，合法 `wallpaper:` 引用可以保存；预设主题色校验标识形状，自定义色仅接受六位色号并验证重启恢复、广播与非法补丁整体拒绝，不改原生外观；侧栏宽度越界或不是数字的补丁整体拒绝；用户气泡 Markdown 开关只收布尔值，非法值不覆盖已保存的开关。
 - `titlebar-colors.test.mjs`：验证现代透明与 Win7 实色策略、符号色和悬停明暗；使用真实兼容平台与窗口装配源码覆盖启动、主题切换、system 跟随系统明暗、壁纸修改无需原生重绘和关窗退订，并确认 macOS 不受影响；对照页面 CSS 色值，原生合成效果仍需目标系统实测。
-- `prepare-pty.mjs`：node-pty 1.1 的 npm 预构建包未保留 macOS spawn-helper 的执行位。
 - `poster-fonts.test.mjs`：补充字体协议失败、清理挂起总预算、解绑/探针清理阶段与文本隐私诊断验证；验证字体声明解析不把中文显示名当字族，unicode-range 能区分中文与拉丁切片，声明残缺时直接失败。
 - `poster-fonts.browser.mjs`：真实 Chromium 验证海报字体按实际文本注入后在原文本节点生效；缺字回退、字体未加载和普通系统字体不被误判，核验探针清理干净。
 - `preview-navigation.test.mjs`：验证 platform/frame-navigation 的默认 frame 导航例外。
@@ -106,7 +105,6 @@
 - `runtime-supervisor.test.mjs`：覆盖三平台监督、重复退出与启动竞态；真实 NSIS SDK 验证安装等待 runtime 收尾；使用 Electron 22 形状的 frame 验证端点、设备和状态查询，重载或销毁拒绝迟到凭据。
 - `secure-storage-help.test.mjs`：验证安装命令、钱包保护、D-Bus 会话复用和分页动作；覆盖同步剪贴板、异步写入完成前不报成功、延迟失败可手动处理，以及不可达地址、旧控制 socket 与安装后重新检测。
 - `session-notifications.test.mjs`：验证系统通知的窗口归属、跨设备同名隔离、旧点击和页面重载回收。
-- `terminal-host.test.mjs`：验证 terminal-host 的行为。
 - `tray-menu.test.mjs`：托盘菜单文案按 prefs 的 locale 取中英两套；主进程没有 i18n 库，这里核对映射、语言解析与按语言的产品名。
 - `updater-http-smoke.mjs`：真实 Electron 验证发行配置、单段 Range 差分、进度与校验；macOS 加验独立 blockmap 和全量回退，不调用安装器。
 - `updater.test.mjs`：验证更新状态、提醒、偏好与可信 IPC；安装等待宿主调度，覆盖重复点击、取消与调度失败；更新地址保持单段 Range；宿主拒绝安装时保留已下载状态；Windows 会话结束时撤掉排队的主动安装与退出时安装、拒绝新的安装，过了宽限期恢复（迁移重启关掉的不恢复）；迁移排定时拒绝安装且托盘入口弹原生说明。
@@ -121,7 +119,7 @@
 - `windows-update-temp.nsh`：两版安装器共用、只在安装器里展开；更新时安装目录与临时目录不同卷（按卷 GUID 比较，网络位置不换）就把本进程的 TMP、TEMP 换到安装目录真实位置旁边的 _<产品名>-update-temp，旧版卸载程序继承它，挪旧文件是同卷改名；挪过去的路径会超过 MAX_PATH 时不换；换之前与还原之后只收拾 NSIS 命名的条目，目录空了就删；MONKEYAI_UPDATE_TEMP_FORCE_REDIRECT 只给烟测，同卷也换。
 - `windows-installer-smoke.mjs`：真实 NSIS 编译隔离安装包（「旧版」替身不带扩展脚本，连带去掉引用其 LangString 的 shortcutName / uninstallDisplayName）；应用替身按版本编译并带文件版本，MONKEYAI_INSTALLER_APP_DIR 指向替身目录；Windows 验证首次安装向导（按 SID 读出中文空格目录上显式可继承的 S-1-15-2-2 读取与执行，目录里的 exe 继承到它）、旧包升级、可见更新（同卷不换临时目录）、后台更新、阶段日志顺序、破损产物、exe 与本次构建不符（编译期读另一份应用目录，重解后仍拒绝）、旧版卸载程序返回失败（点掉带退出码的错误框）与卸载程序不见了时的退出码与日志状态；用只给烟测的编译开关在同卷上也换临时目录，核对替身卸载程序继承到的目录、真卸载程序在其中挪文件、装完删掉目录，以及深层文件让路径超过 MAX_PATH 时不换；应用目录覆盖只在每次构建期间设置；原子文件握手让探针先就绪再启动安装器，核对可见完成状态、停留时间、中文空格目录和单次启动，结束后卸载唯一测试应用；失败时打印 install.log 与探针轨迹并保留临时目录，成功才清理（退出码本身不说明失败原因）。
 - `workspace-host.test.mjs`：页面重载、关窗和账号移除的资源释放；实际 createWindow 验证多显示器、屏幕边缘、小屏剩余偏移及 HTML/Office 回收接线。
-- `workspace-smoke.mjs`：安装现代平台后验证浏览器与 PTY；临时目录的工作区包解析仍有基线故障。
+- `workspace-smoke.mjs`：安装现代平台后验证内嵌浏览器的视图、历史、账号隔离与缩放边界（终端由 runtime 持有，不在这里测）；临时目录的工作区包解析仍有基线故障。
 
 子模块：
 

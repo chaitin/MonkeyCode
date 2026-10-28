@@ -37,7 +37,6 @@ export type TitleBarOverlayBackground = 'transparent' | 'opaque'
 export interface DesktopPlatform {
   /** 默认透出页面背景；旧原生按钮图层无法透底时使用主题实色。 */
   readonly titleBarOverlayBackground?: TitleBarOverlayBackground
-  readonly terminalOptions?: { useConpty?: boolean; useConptyDll?: boolean }
   readonly features: HostFeatures
   readonly appName: string
   readonly appScheme: string

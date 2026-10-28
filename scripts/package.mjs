@@ -12,7 +12,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { buildInfoProblems, collectBuildInfo, readPackagedBuildInfo, writeBuildInfo } from './build-info.mjs'
 import { isMain } from './is-main.mjs'
-import { binaryMatchesTarget, nativeModuleProblems, prepareNative } from './package-native.mjs'
+import { binaryMatchesTarget, nativeModuleProblems } from './package-native.mjs'
 import { officePreviewBinaryPath } from './office-preview-server.mjs'
 import { runtimeBinaryPath } from './runtime-go.mjs'
 import { releaseNotesFile, stageUpdateFeed } from './update-feed.mjs'
@@ -25,7 +25,7 @@ import { assertReleaseGate } from './release-gate.mjs'
 import { goToolchainProblems } from './toolchains.mjs'
 import { inspectSignature, parseDn, signatureProblems, signingPlatform } from './win-sign.mjs'
 
-import { prepareWin7Native, inspectWin7Native, inspectRuntimeWinpty } from './native-win7.mjs'
+import { inspectRuntimeWinpty } from './native-win7.mjs'
 import { verifyWin7Package } from './verify-win7-package.mjs'
 import { inspectWin7Office, officeOutput } from './office-win7.mjs'
 import { inspectWin7Ripgrep, ripgrepOutput } from './ripgrep-win7.mjs'
@@ -159,7 +159,7 @@ export function binaryDirectory(project, target) {
 export const BUILD_INPUTS = ['apps/web/dist', 'apps/browser-extension/dist', 'apps/desktop/out']
 
 export function buildInputDirectories(project, target) {
-  const inputs = target.flavor === 'win7' ? ['apps/web/dist-win7', 'apps/desktop-win7/out', 'apps/desktop-win7/resources/build', 'apps/desktop-win7/resources/native', 'apps/desktop-win7/resources/licenses'] : BUILD_INPUTS
+  const inputs = target.flavor === 'win7' ? ['apps/web/dist-win7', 'apps/desktop-win7/out', 'apps/desktop-win7/resources/build', 'apps/desktop-win7/resources/licenses'] : BUILD_INPUTS
   return [binaryDirectory(project, target), ...inputs.map(path => join(project, path))]
 }
 
@@ -420,7 +420,12 @@ export function verifyInstallerIncludes(project, target) {
 export function verifyNativeModules(project, target, output = join(desktopDirectory(project, target), 'dist')) {
   const { productName } = JSON.parse(readFileSync(join(desktopDirectory(project, target), 'package.json'), 'utf8'))
   const modules = join(dirname(webPayloadDir(output, target, productName ?? 'MonkeyAI')), 'app.asar.unpacked/node_modules')
-  if (target.flavor === 'win7') { inspectWin7Native(join(modules, 'node-pty/prebuilds/win32-x64'), { allowSigned: true }); return }
+  if (target.flavor === 'win7') {
+    // 兼容版不带 Node 原生模块：终端由 runtime 持有，WinPTY 在 bin/winpty 里由 runtime 加载
+    const stray = existsSync(modules) ? readdirSync(modules) : []
+    if (stray.length) throw new Error(`兼容版不应带 Node 原生模块：${stray.join('、')}`)
+    return
+  }
   const problems = nativeModuleProblems(modules, target)
   if (problems.length) throw new Error(`产物里的原生模块与目标平台不符，runtime 会启动失败：\n  ${problems.join('\n  ')}\n请确认 pnpm-workspace.yaml 的 supportedArchitectures 生效后重新 pnpm install。`)
   console.log('[package] 原生模块核对通过')
@@ -492,8 +497,6 @@ async function main() {
   run(agentBuild)
   const agent = join(binaryDirectory(root, target), programFile('ohmyagent', target.os))
   if (!binaryMatchesTarget(agent, target)) throw new Error(`agent 的平台或架构不匹配：${agent}`)
-  if (target.flavor === 'win7') await prepareWin7Native()
-  else prepareNative({ root, ...target })
   for (const command of rest) run(command)
   verifyBinDirectory(root, target)
   verifyGoToolchains(root, target)

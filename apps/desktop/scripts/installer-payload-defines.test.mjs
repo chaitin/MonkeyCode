@@ -16,13 +16,14 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { finished } from 'node:stream/promises'
 import { peFileVersion } from '../../../scripts/pe-file.mjs'
+import { napiAddon, versionedExecutable } from '../../../scripts/pe-fixtures.mjs'
 import { asarPackageVersion, parseVersion, payloadDefines, resolveAppDir } from './installer-payload-defines.mjs'
 
 const require = createRequire(import.meta.url)
 const asar = require('@electron/asar')
 const script = fileURLToPath(new URL('./installer-payload-defines.mjs', import.meta.url))
 // 带版本资源的真实 Windows 可执行文件，替身本次构建的 exe
-const exeFixture = join(dirname(require.resolve('node-pty/package.json')), 'prebuilds/win32-x64/conpty/OpenConsole.exe')
+const exeFixture = versionedExecutable()
 const fixtureVersion = peFileVersion(readFileSync(exeFixture))
 
 async function appDir(t, version) {
@@ -93,7 +94,7 @@ test('单架构却找不到应用目录、exe 或 exe 文件名时失败；不�
   const { dir } = await appDir(t, '1.0.0')
   assert.throws(() => payloadDefines({ version: '1.0.0', exe: 'Missing.exe' }, { MONKEYAI_INSTALLER_APP_DIR: dir }), /executable not found/)
   assert.throws(() => payloadDefines({ version: '1.0.0' }, { MONKEYAI_INSTALLER_APP_DIR: dir }), /--exe is required/)
-  writeFileSync(join(dir, 'NoVersion.exe'), readFileSync(join(dirname(exeFixture), '..', 'pty.node')))
+  writeFileSync(join(dir, 'NoVersion.exe'), readFileSync(napiAddon()))
   assert.throws(() => payloadDefines({ version: '1.0.0', exe: 'NoVersion.exe' }, { MONKEYAI_INSTALLER_APP_DIR: dir }), /no version resource/)
   writeFileSync(join(dir, 'resources', 'app.asar'), 'smoke payload')
   assert.equal(asarPackageVersion(join(dir, 'resources', 'app.asar')), null)

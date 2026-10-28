@@ -50,7 +50,7 @@
 - `design-provider.ts`：设计能力进程的启动与重启；init 消息带 `debug: !app.isPackaged`，打包构建下 provider 不读取 respub 调试 secret。
 - `design-csp.ts`：保存渲染进程上报的设计资源 origin，为 HTML 响应生成唯一的响应头 CSP；页面 meta CSP 已删除，data:/blob: 与远程 origin 只进 img/media/connect。
 - `device-access.ts`：本机远程访问的可信 IPC 与状态通知；休眠前暂停、恢复后重建授权，事件按顺序提交。
-- `edit-commands.ts`：右键菜单画在渲染层（和终端那套菜单同一套样式），但动作留在原生。
+- `edit-commands.ts`：右键菜单画在渲染层（和终端面板的菜单同一套样式），但动作留在原生。
 - `env.d.ts`：实现 env.d 的模块边界。
 - `file-save.ts`：可信主窗口经原生保存对话框保存二进制，写入完成才返回成功。saveSlideDeck 只取得工作区已有 presentation.pptx 快照并原样另存，不读取清单/报告、不生成或校验排版；拒绝越界链接，文件缺失不自动生成。取消不写入，不接收 renderer 指定落盘路径，也不经 Chromium 下载队列。
 - `fonts.ts`：枚举并缓存系统字体；Windows 使用 PowerShell 2.0 语法，输出仍按行解析。
@@ -85,7 +85,6 @@
 - `secure-storage-dialog.ts`：只读探测 Linux 组件和 D-Bus 服务；启动、登录与托盘共用分页指引，安装后重新检测会话；剪贴板兼容同步/异步返回，实际完成后才提示复制成功，异步失败仍保留手动指引。
 - `secure-storage-help.ts`：生成中英文安装和恢复步骤；优先复用已知 D-Bus 会话，未知连接要求排查，KWallet 用户保留原钱包。
 - `session-notifications.ts`：系统通知绑定工作台；同名会话跨设备互不替换，点击显示原工作台，页面关闭或重载回收提醒。
-- `terminal-host.ts`：实现 terminal-host 的模块边界；入口 TerminalHost。
 - `tray-menu.ts`：生成中英文托盘动作；更新入口按更新状态显示，安全存储入口由 Linux 宿主提供。
 - `update-controller.ts`：协调更新状态、提醒与偏好持久化；下载就绪后交给宿主调度安装，宿主给出的前置条件不满足时拒绝并保留已下载状态；沿用旧客户端兼容参数，由 Windows 安装器显示主动更新进度并自动重启。
 - `updater.ts`：装配更新源、可信 IPC、定时检查与系统通知；两版 Windows 都走 electron-updater 的标准下载与安装，兼容版在 Win7 上不核对安装包签名（electron-updater 自己会跳过），只靠 HTTPS 与 sha512；覆盖更新地址时保持单段 Range；Windows 主动更新在 will-quit 阶段启动安装器；迁移排定时拒绝安装，托盘入口用原生对话框说明；迁移数据位置的重启不在退出时安装；Windows 会话结束时撤掉排队的主动安装与退出时安装，新的安装请求以 update_session_ending 拒绝，过了宽限期进程还在就恢复。安装器换临时目录的事由安装器自己做（scripts/windows-update-temp.nsh）。

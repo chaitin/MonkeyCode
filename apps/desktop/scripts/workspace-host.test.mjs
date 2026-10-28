@@ -45,7 +45,6 @@ function fixture(remote = false, attach = true) {
   const target = { serverId: '10000000-0000-4000-8000-000000000001', userId: '10000000-0000-4000-8000-000000000002', machineId: '10000000-0000-4000-8000-000000000003', transport: 'relay', name: 'Win' }
   const record = name => (...args) => { calls.push([name, ...args]) }
   class BrowserHost { hideAll = record('browser.hideAll'); release = record('browser.release'); retainAccount() {}; has() { return false }; removeAccount = record('browser.removeAccount') }
-  class TerminalHost { release = record('terminal.release'); retainAccount() {} }
   class HtmlPreviewHost { release = record('previews.release'); retainAccount() {}; removeAccount = record('previews.removeAccount'); create = async (...args) => { record('previews.create')(...args); return 'monkeyai-preview://fixture/page.html' }; revoke = record('previews.revoke') }
   class OfficePreviewHost { release = record('office.release'); retainAccount() {}; removeAccount = record('office.removeAccount'); create = async (...args) => { record('office.create')(...args); return { id: 'office', url: 'http://127.0.0.1/office' } }; revoke = record('office.revoke') }
   let removal = async () => {}
@@ -54,7 +53,6 @@ function fixture(remote = false, attach = true) {
     '@monkeyai/host-bridge': bridge,
     './accounts': { addAccountChangeListener() {}, currentAccount: () => remote ? { id: 'acct' } : null, isLoggedIn: () => remote, profileDir: () => '', setBeforeAccountRemoval(fn) { removal = fn } },
     './browser-host': { BrowserHost },
-    './terminal-host': { TerminalHost },
     './html-preview-host': { HtmlPreviewHost },
     './office-preview-host': { OfficePreviewHost },
     './office-preview-cache': { startCacheSweep() {} },
@@ -111,7 +109,7 @@ test('a main-frame navigation such as reload hides the browser pages and drops t
     ['browser.hideAll', 7],
     ['previews.release', undefined, undefined, 7],
     ['office.release', undefined, undefined, 7],
-  ], 'terminals stay attached to their sessions')
+  ])
 })
 
 test('closing the window still releases everything it owned', () => {
@@ -119,19 +117,17 @@ test('closing the window still releases everything it owned', () => {
   f.windowListeners.closed()
   assert.deepEqual(f.calls, [
     ['browser.release', undefined, undefined, 7],
-    ['terminal.release', undefined, undefined, 7],
     ['previews.release', undefined, undefined, 7],
     ['office.release', undefined, undefined, 7],
   ])
 })
 
-// 移除账号默认保留本机数据：只收掉原生视图和终端；勾选删数据时才清内嵌浏览器、预览分区的存储和浏览器控制目录。
-test('removing an account releases its views and terminals, and only wipes browser data when the local data goes too', async () => {
+// 移除账号默认保留本机数据：只收掉原生视图；勾选删数据时才清内嵌浏览器、预览分区的存储和浏览器控制目录。
+test('removing an account releases its views, and only wipes browser data when the local data goes too', async () => {
   const f = fixture()
   await f.removal('acct', false)
   assert.deepEqual(f.calls, [
     ['removeBrowserAccount', 'acct', false],
-    ['terminal.release', 'acct'],
     ['previews.release', 'acct'],
     ['office.release', 'acct'],
     ['browser.release', 'acct'],
@@ -140,7 +136,6 @@ test('removing an account releases its views and terminals, and only wipes brows
   await f.removal('acct', true)
   assert.deepEqual(f.calls, [
     ['removeBrowserAccount', 'acct', true],
-    ['terminal.release', 'acct'],
     ['previews.removeAccount', 'acct'],
     ['office.removeAccount', 'acct'],
     ['browser.removeAccount', 'acct'],

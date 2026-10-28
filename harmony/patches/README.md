@@ -1,6 +1,6 @@
 # OHOS 依赖补丁
 
-鸿蒙构建需要对三个第三方包做运行时适配。补丁在 `harmony-hap-dep-seed.mjs` 把
+鸿蒙构建需要对两个第三方包（sharp、vectorizer）做运行时适配。补丁在 `harmony-hap-dep-seed.mjs` 把
 `node_modules` 复制进 `web_engine/src/main/resources/resfile/resources/app/` **之后**应用，
 只作用于这份随 HAP 分发的副本。`apps/desktop/node_modules` 保持原样，其它平台的打包链路不受影响。
 
@@ -34,8 +34,6 @@ git apply -p1 <patch>
 | `sharp-ohos-wasm-loader.patch` | `sharp/dist/sharp.cjs` | `runtimePlatform` switch 增加 `ohos-arm64` → WASM 构建 |
 | `sharp-ohos-format-compat.patch` | `sharp/dist/utility.cjs` | `sharp.format` 函数/对象两种形态兼容，并补齐精简格式集 |
 | `sharp-ohos-jpeg-as-png.patch` | `sharp/dist/output.cjs` | `jpeg()` 在 ohos 上降级为 `png()` |
-| `node-pty-ohos-fd-stream.patch` | `node-pty/lib/unixTerminal.js` | 4 处 `tty.ReadStream` 换成 `openPtyStream()`（`fs.read` 轮询） |
-| `node-pty-ohos-lib-dir.patch` | `node-pty/lib/utils.js` | `loadNativeModule()` 认 `MONKEYAI_NATIVE_LIB_DIR` |
 
 ## 各补丁的原因
 
@@ -86,31 +84,12 @@ jpeg(1024px,3ch, q75)  OK
 PNG / WebP / resize / raw / metadata 全部稳定。应用层已改为统一输出 PNG 且扩展名同步为
 `.png`，这层补丁是第二道防线，防止未预料的 `jpeg()` 调用拖垮进程。
 
-### node-pty：pty fd 读取
-
-鸿蒙的 libuv 对 pty master fd 调 `uv_tty_init` 返回 **EINVAL**，`tty.ReadStream` 抛
-"TTY initialization failed"。`net.Socket` 走 `uv_pipe_open` 同样报
-`Unsupported fd type: UNKNOWN`。
-
-补丁改用 `fs.read` 轮询：`stream.Readable` + `setTimeout` 循环，`EAGAIN` 时 10ms 后重试。
-写入侧本来就直写 fd，不受影响。改动集中在 `openPtyStream()` 内部，用
-`if (process.platform === "ohos")` 门控，非鸿蒙直接走原来的 `new tty.ReadStream(fd)`。
-
-### node-pty：原生模块路径
-
-`loadNativeModule()` 只认包内的相对目录 `prebuilds/<platform>-<arch>/`，到不了
-`libs/arm64-v8a/node-pty/`。补丁在函数开头读 `MONKEYAI_NATIVE_LIB_DIR`。
-
-这里能读环境变量，是因为 node-pty 在 Electron **主进程**里加载，`bootstrap.js` 设置的环境变量
-生效。这与 vectorizer 的情况不同（后者在 `utilityProcess` 里）。
-
 ## 验证
 
-补丁应用后的六个文件与真机验证过的产物逐字节一致：
+补丁应用后的四个文件与真机验证过的产物逐字节一致（终端已由 runtime 持有，node-pty 及其两个补丁随之删除）：
 
 ```sh
 for f in sharp/dist/sharp.cjs sharp/dist/utility.cjs sharp/dist/output.cjs \
-         node-pty/lib/unixTerminal.js node-pty/lib/utils.js \
          @neplex/vectorizer/js-bindings.js; do
   diff -q "<resfile 副本>/$f" "<patch 应用后>/$f"
 done

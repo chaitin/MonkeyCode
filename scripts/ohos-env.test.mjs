@@ -140,8 +140,8 @@ test('产物核对要求清单齐全、架构正确且没有 TLSDESC', () => {
   writeFileSync(join(directory, 'monkeyai-runtime-LICENSES.txt'), '')
   assert.deepEqual(artifactProblems(directory), [])
 
-  writeFileSync(join(directory, 'pty.node'), elfHeader({ machine: 0x3e }))
-  assert.match(artifactProblems(directory)[0], /pty\.node 的机器类型/)
+  writeFileSync(join(directory, 'vectorizer.node'), elfHeader({ machine: 0x3e }))
+  assert.match(artifactProblems(directory)[0], /vectorizer\.node 的机器类型/)
 
   const empty = mkdtempSync(join(tmpdir(), 'monkeyai-ohos-empty-'))
   assert.equal(artifactProblems(empty).length, OHOS_ARTIFACTS.length)

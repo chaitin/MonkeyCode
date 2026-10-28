@@ -1,11 +1,11 @@
 /**
- * [INPUT]: 依赖 node-pty 锁文件、PE 解析与隔离缓存。
- * [OUTPUT]: 准备旧 Node 绑定或 runtime 专用 WinPTY 资源；校验二进制与许可。
- * [POS]: Win7 原生资源边界；runtime 目录只含 DLL、agent 和许可，不含 N-API。
+ * [INPUT]: 依赖 WinPTY 锁文件（二进制取自锁定的 node-pty npm 归档）、PE 解析与隔离缓存。
+ * [OUTPUT]: 准备 runtime 专用 WinPTY 资源；校验二进制摘要、Win7 PE 目标与许可。
+ * [POS]: Win7 原生资源边界；runtime 目录只含 DLL、agent 和许可，不含 Node 绑定。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { createHash, randomUUID } from 'node:crypto'
-import { createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, copyFileSync, writeFileSync, lstatSync } from 'node:fs'
+import { createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, copyFileSync, lstatSync } from 'node:fs'
 import { rename } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -33,13 +33,10 @@ function inspectNative(directory, names, { allowSigned = false } = {}) {
     if (sha256 !== expected && !(allowSigned && digest(peUnsignedPayload(data)) === nativeLock.unsignedPayloadSha256[name])) throw new Error(`Win7 native checksum mismatch: ${name}`)
     const pe = inspectWin7Imports(data, name)
     if (pe.machine !== 0x8664 || [pe.osVersion, pe.subsystemVersion].some(([major, minor]) => major > 6 || major === 6 && minor > 1)) throw new Error(`Invalid Win7 PE target: ${name}`)
-    if (name === 'pty.node' && pe.napi !== 8) throw new Error('Win7 PTY must use N-API 8')
-    result[name] = { sha256, sourceSha256: expected, bytes: data.length, machine: pe.machine, osVersion: pe.osVersion, subsystemVersion: pe.subsystemVersion, napi: pe.napi, imports: pe.imports }
+    result[name] = { sha256, sourceSha256: expected, bytes: data.length, machine: pe.machine, osVersion: pe.osVersion, subsystemVersion: pe.subsystemVersion, imports: pe.imports }
   }
   return result
 }
-
-export function inspectWin7Native(directory, options) { return inspectNative(directory, Object.keys(nativeLock.files), options) }
 
 export function inspectRuntimeWinpty(directory, options) {
   const names = readdirSync(directory).sort()
@@ -67,26 +64,6 @@ async function nativeArchive(cache) {
   return archive
 }
 
-export async function prepareWin7Native({ cache = join(root, '.cache/native-win7'), output = join(root, 'apps/desktop-win7/resources/native/win-x64') } = {}) {
-  const archive = await nativeArchive(cache)
-  const temporary = mkdtempSync(join(cache, 'extract-'))
-  try {
-    extractArchive(archive, temporary, { members: [...Object.keys(nativeLock.files).map(name => 'package/prebuilds/win32-x64/' + name), 'package/deps/winpty/LICENSE'] })
-    const directory = join(temporary, 'package/prebuilds/win32-x64')
-    const files = inspectWin7Native(directory)
-    mkdirSync(output, { recursive: true })
-    for (const name of Object.keys(files)) copyFileSync(join(directory, name), join(output, name))
-    const record = { schema: 1, source: 'npm-prebuild', package: nativeLock.package, version: nativeLock.version, integrity: nativeLock.integrity, target: nativeLock.target, files, runtimeVerification: 'pending on Windows 7 SP1 x64' }
-    const records = join(root, 'apps/desktop-win7/resources/build')
-    mkdirSync(records, { recursive: true })
-    const licenses = join(root, 'apps/desktop-win7/resources/licenses/winpty')
-    mkdirSync(licenses, { recursive: true })
-    copyFileSync(join(temporary, 'package/deps/winpty/LICENSE'), join(licenses, 'LICENSE'))
-    writeFileSync(join(records, 'native-build.json'), JSON.stringify(record, null, 2) + '\n')
-    return record
-  } finally { rmSync(temporary, { recursive: true, force: true }) }
-}
-
 export async function prepareRuntimeWinpty({ cache = join(root, '.cache/native-win7'), output = join(root, '.cache/winpty-runtime') } = {}) {
   const archive = await nativeArchive(cache)
   const temporary = mkdtempSync(join(cache, 'runtime-'))
@@ -112,6 +89,6 @@ export async function prepareRuntimeWinpty({ cache = join(root, '.cache/native-w
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  const result = process.argv.includes('--runtime') ? await prepareRuntimeWinpty() : await prepareWin7Native()
+  const result = await prepareRuntimeWinpty()
   console.log(`Prepared locked WinPTY files: ${Object.keys(result.files).join(', ')}`)
 }

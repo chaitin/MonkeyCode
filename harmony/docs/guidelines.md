@@ -31,7 +31,7 @@ harmony/
 | 内容 | 来源 |
 |---|---|
 | `libelectron.so` `libadapter.so` `libffmpeg.so` `libvk_swiftshader.so`、`resfile/` 下的 Chromium 资源、`web_engine/` 全部源码 | `harmonyos-app-builder` 镜像里的 `$HARMONY_RUNTIME_DIR` |
-| `monkeyai-runtime` `ohmyagent` `office-preview-server` `rg` `deviceinfo.node` `pty.node` `vectorizer.node` | 各 `scripts/*.mjs` 编译产出 |
+| `monkeyai-runtime` `ohmyagent` `office-preview-server` `rg` `deviceinfo.node` `fileshare.node` `vectorizer.node` | 各 `scripts/*.mjs` 编译产出 |
 
 `deviceinfo.node` 是本仓唯一的自有原生模块（源码见 `harmony/native/deviceinfo.c`）：
 Electron 主进程上报给服务端的 `device.platform` / `device.os_version` 需要
@@ -232,8 +232,8 @@ hdc shell hilog | grep MonkeyAI
 
 ## docs/
 
-- `monkeyai-port.md`：移植全记录，含上游改动清单与真机行为差异。
-- `native-modules.md`：sharp / vectorizer / node-pty / ripgrep 的深度调研与踩坑。
+- `monkeyai-port.md`：移植全记录，含上游改动清单与真机行为差异；node-pty 相关段落为历史记录，桌面端已不再带 node-pty。
+- `native-modules.md`：sharp / vectorizer / ripgrep 的深度调研与踩坑；node-pty 部分是已移除方案的历史记录（终端改由 runtime 持有）。
 - `window-titlebar.md`：自绘标题栏的拖动与三键适配。
 - `electron-44-build-plan.md`：自建 Electron 44 runtime 的可行性调研（最终未采用）。
 

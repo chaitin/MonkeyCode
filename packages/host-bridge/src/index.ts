@@ -9,7 +9,7 @@
 // 这里只放"宿主的事"：应用信息、偏好、服务器配置与登录态、外链、窗口、内嵌浏览器矩形、更新。
 // 会话数据走 ACP 与 HTTP；原生浏览器和 PTY 只用账号、会话 ID 关联生命周期与权限。
 
-import type { BrowserHost, HtmlPreviewHost, OfficePreviewHost, TerminalHost, WorkspaceScope, NativeViewportDiagnostic } from './workspace'
+import type { BrowserHost, HtmlPreviewHost, OfficePreviewHost, WorkspaceScope, NativeViewportDiagnostic } from './workspace'
 import type { BrowserControlHost } from './browser-control'
 import { readServerBranding, type Branding } from './branding.ts'
 import type { HostUploads } from './uploads'
@@ -26,7 +26,7 @@ export { comboKeys, comboMatches, normalizeCombo, strokeCombo } from './hotkeys.
 export { UI_SCALES, DEFAULT_UI_SCALE, isUiScale, uiScaleFactor, stepUiScale, type UiScale } from './ui-scale.ts'
 export { BACKGROUND_IMAGE_MAX_LENGTH, DEFAULT_BACKGROUND_OPTIONS, isCustomBackground, parseWallpaperRef, wallpaperRef, type CustomBackground, type WallpaperKind } from './theme-background.ts'
 export type { KeyStroke } from './hotkeys'
-export type { WorkspaceScope, BrowserBounds, BrowserState, BrowserWorkspaceState, BrowserAction, BrowserTarget, BrowserHost, HtmlPreviewHost, OfficePreviewHost, TerminalState, TerminalEvent, TerminalHost } from './workspace'
+export type { WorkspaceScope, BrowserBounds, BrowserState, BrowserWorkspaceState, BrowserAction, BrowserTarget, BrowserHost, HtmlPreviewHost, OfficePreviewHost } from './workspace'
 export type { NativeViewportDiagnostic, NativeViewportSurface, NativeViewportVisibility, NativeViewportObstructionReason } from './workspace'
 import { ErrorCode, type RuntimeEndpoint, type RemoteServiceStatus, type DeviceDirectory, type DeviceTarget, type DeviceFileRef } from '@monkeyai/protocol'
 
@@ -463,7 +463,6 @@ export interface HostApi {
   officePreview: OfficePreviewHost
   browser: BrowserHost
   browserControl: BrowserControlHost
-  terminal: TerminalHost
   edit: EditHost
   /** 数据存储位置（docs/DATA-LOCATION-PLAN.md）；浏览器版不支持 */
   dataLocation: DataLocationHost
@@ -652,7 +651,6 @@ export function createBrowserHost(): HostApi {
     officePreview: { create: unsupported, show: unsupported, hide: async () => {}, capture: unsupported, revoke: async () => {} },
     browser: { restore: unsupported, show: unsupported, hide: async () => {}, close: async () => {}, capture: unsupported, navigate: unsupported, action: unsupported, onState: () => () => {}, onFocusAddress: () => () => {}, onResearch: () => () => {}, reportBuiltinVisibility: async () => {}, onBuiltinVisibility: () => () => {} },
     browserControl: { status: async () => ({ available: false, instance: '', stateVersion: 0, connections: [], extensionId: '', registered: false, reason: 'host_unavailable' }), registerNativeHost: unsupported, unregisterNativeHost: unsupported, openExtension: unsupported, copyExtensionPath: unsupported, resetSitePermissions: unsupported, chooseUploadFiles: unsupported, pause: unsupported, takeOver: unsupported, resume: unsupported, revoke: unsupported, focus: unsupported, resolveUnknown: unsupported, onState: () => () => {} },
-    terminal: { open: unsupported, write: unsupported, resize: unsupported, close: async () => {}, detach: async () => {}, acknowledge: async () => {}, onData: () => () => {} },
     edit: { command: unsupported, copyImage: unsupported },
     dataLocation: { get: unsupported, usage: unsupported, pick: unsupported, apply: unsupported },
     onPrefsChanged: () => () => {},

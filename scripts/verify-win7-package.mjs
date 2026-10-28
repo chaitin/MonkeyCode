@@ -12,7 +12,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { gunzipSync } from 'node:zlib'
 import { electronLock } from './electron-win7.mjs'
 import { inspectPe, peUnsignedPayload } from './pe-file.mjs'
-import { inspectWin7Native, inspectRuntimeWinpty, nativeLock } from './native-win7.mjs'
+import { inspectRuntimeWinpty, nativeLock } from './native-win7.mjs'
 import { verifyWin7GoProvenance, inspectWin7Go } from './win7-toolchain.mjs'
 import { resolveEngineSource } from './engine-source.mjs'
 import { inspectWin7Imports } from './win7-imports.mjs'
@@ -75,12 +75,9 @@ export async function verifyWin7Package(appOutDir, { afterPack = false, director
   for (const file of ['main/index.js', 'main/application.js', 'preload/index.js']) if (!outFiles.includes(file)) throw new Error('Missing compatibility bootstrap: ' + file)
   if (outFiles.some(file => /design-provider/.test(file))) throw new Error('Unexpected disabled design provider')
   for (const file of sourceFiles) equal(digest(asar.extractFile(archive, archivePath(`out/${file}`))), digest(regular(join(desktop, 'out', file))), `compiled ${file}`)
-  const nativeDirectory = join(resources, 'app.asar.unpacked/node_modules/node-pty/prebuilds/win32-x64')
-  const native = inspectWin7Native(nativeDirectory, { allowSigned: true })
-  const packedNative = archiveFiles.filter(file => /node_modules\/node-pty\/.+\.(node|exe|dll)$/.test(file))
-  equal(packedNative.sort(), Object.keys(nativeLock.files).map(name => `node_modules/node-pty/prebuilds/win32-x64/${name}`).sort(), 'only the locked WinPTY backend is packaged')
-  for (const file of packedNative) if (!asar.statFile(archive, archivePath(file)).unpacked) throw new Error(`Native library is not unpacked: ${file}`)
-  regular(join(resources, 'app.asar.unpacked/node_modules/node-pty/lib/windowsPtyAgent.js'))
+  // 终端由 runtime 持有：兼容版的应用归档里不带任何 Node 原生模块或可执行文件
+  equal(archiveFiles.filter(file => /\.(node|exe|dll)$/i.test(file)), [], 'no native binaries in app.asar')
+  if (existsSync(join(resources, 'app.asar.unpacked'))) throw new Error('Unexpected app.asar.unpacked in the Win7 package')
 
   const sourceWeb = join(root, 'apps/web/dist-win7'), packagedWeb = join(resources, 'web')
   const webFiles = files(sourceWeb)
@@ -168,8 +165,6 @@ export async function verifyWin7Package(appOutDir, { afterPack = false, director
   equal(office.crtStatic, true, 'office static CRT')
   equal(office.buildStd, officeLock.buildStd, 'office rebuilt standard library')
   equal(inspectRustBinary(officeData, 'office-preview-server').payloadSha256, office.payloadSha256, 'office payload')
-  const nativeRecord = json(join(resources, 'build/native-build.json'))
-  equal(nativeRecord.integrity, nativeLock.integrity, 'native package source')
   const issues = [...resourcesProblems(resources, 'win', 'win7'), ...appContentsProblems(resources)]
   if (issues.length) throw new Error(issues.join('\n'))
   equal(files(join(resources, 'build')), [...WIN7_BUILD_FILES].sort(), 'build record inventory')
@@ -182,7 +177,7 @@ export async function verifyWin7Package(appOutDir, { afterPack = false, director
       if (!signature.signed || !publisherMatches(publishers, signature.subject)) throw new Error(`Publisher mismatch: ${file}`)
     }
   }
-  const report = { schema: 1, flavor: 'win7', version: pkg.version, buildHost: process.platform, win7Acceptance: 'pending', electron: { version: electronLock.version, archiveSha256: electronLock.sha256, executableCode: code }, runtime, runtimeBuild: runtimeRecord, runtimeWinpty, office, appAsarSha256: digest(regular(archive)), webFiles: webHashes, engine: { revision: source.revision, sha256: digest(engine), toolchain: engineRecord.toolchain, ripgrep: engineRecord.ripgrep, powershell: engineRecord.powershell }, native, updates }
+  const report = { schema: 1, flavor: 'win7', version: pkg.version, buildHost: process.platform, win7Acceptance: 'pending', electron: { version: electronLock.version, archiveSha256: electronLock.sha256, executableCode: code }, runtime, runtimeBuild: runtimeRecord, runtimeWinpty, office, appAsarSha256: digest(regular(archive)), webFiles: webHashes, engine: { revision: source.revision, sha256: digest(engine), toolchain: engineRecord.toolchain, ripgrep: engineRecord.ripgrep, powershell: engineRecord.powershell }, updates }
   if (!afterPack) {
     report.startup = await verifyStartup({ appDirectory: appOutDir, reportFile: join(dirname(appOutDir), 'win7-startup-verification.json') })
     equal(report.startup.appAsarSha256, report.appAsarSha256, 'startup verified the same archive')

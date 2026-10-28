@@ -58,7 +58,6 @@ function nativeView(owner: () => BrowserWindow, webPreferences: Electron.WebPref
 export const platform: DesktopPlatform = {
   features,
   titleBarOverlayBackground: 'opaque',
-  terminalOptions: { useConpty: false, useConptyDll: false },
   appName: 'MonkeyAI Legacy',
   appScheme: 'monkeyai-legacy',
   developmentAppScheme: 'monkeyai-legacy-dev',

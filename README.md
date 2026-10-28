@@ -159,10 +159,7 @@ pnpm package -l --x64 --no-update                 # 不配更新源的本地试�
 默认构建要求子模块干净且与记录的版本一致；高级开发可通过 `MONKEYAI_OHMYAGENT_SRC` 使用独立源码，改动版本标记为 `-dirty`。
 本地准备、子模块升级和私有仓库 CI 权限配置见 [构建与发布](docs/BUILDING.md)。
 
-Linux 终端模块若已存在，会校验架构并缓存到 `.cache/package-native/`；重装 `node_modules` 后可自动恢复。
-首次缺少模块和缓存时，需要启动 Docker Desktop 或 OrbStack，脚本会自动用带编译器的 Node 镜像编译并运行终端测试。
-后续打包无需手工操作 Docker。缓存按目标平台、Electron 版本和原生模块源码生成，依赖更新后会重新准备。
-特殊网络环境可通过 `MONKEYAI_NATIVE_BUILD_IMAGE` 指定包含 Node 24、headers、node-gyp、Python 和 C++ 编译器的 Linux 镜像。
+终端由随包的 Go runtime 持有，桌面宿主不再带需要编译的终端原生模块，打包也不再为它调用 Docker。
 macOS 安装包需在 macOS 上构建。平台参数和原生模块回归测试：`pnpm test:package`。
 
 正式出包走 `.github/workflows/desktop.yml`：推送版本 tag 后，在各自的原生系统构建 macOS arm64、macOS x64、Windows x64 和 Linux x64，产物按平台与架构作为 artifact 上传。

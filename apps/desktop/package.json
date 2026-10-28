@@ -9,7 +9,6 @@
   "desktopName": "monkeyai.desktop",
   "main": "./out/main/index.js",
   "scripts": {
-    "postinstall": "node scripts/prepare-pty.mjs",
     "dev": "node scripts/dev.mjs",
     "build": "electron-vite build",
     "start": "electron .",
@@ -27,7 +26,6 @@
     "@neplex/vectorizer": "0.1.0",
     "electron-updater": "^6.8.9",
     "js-yaml": "^4.3.2",
-    "node-pty": "^1.1.0",
     "playwright-core": "1.63.0",
     "semver": "^7.7.4",
     "sharp": "^0.35.4"

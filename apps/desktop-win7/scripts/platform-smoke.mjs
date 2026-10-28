@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 Electron 22、平台适配、共享 IPC/更新控制器、设备分区和预览宿主。
- * [OUTPUT]: 验证更新广播、崩溃恢复、工作台、设备分区、可见截图、隐藏拒绝与恢复、离屏尺寸及 PTY。
+ * [OUTPUT]: 验证更新广播、崩溃恢复、工作台、设备分区、可见截图、隐藏拒绝与恢复及离屏尺寸。
  * [POS]: G0/P2 原生回归；在现代宿主运行不替代 Win7 目标机验收。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -28,7 +28,6 @@ import ${source('../src/compat/install.ts')};
 import ${source('../src/adapters/install.ts')};
 import { platform } from ${source('../src/adapters/platform.ts')};
 import { HtmlPreviewHost } from ${source('../../desktop/src/main/html-preview-host.ts')};
-import { TerminalHost } from ${source('../../desktop/src/main/terminal-host.ts')};
 import { handle, liveWindows, none, rendererAlive } from ${source('../../desktop/src/main/ipc.ts')};
 import { createUpdateController } from ${source('../../desktop/src/main/update-controller.ts')};
 import { deviceSession } from ${source('../../desktop/src/main/device-session.ts')};
@@ -44,7 +43,7 @@ protocol.registerSchemesAsPrivileged([{scheme:'app',privileges:{standard:true,se
 app.on('window-all-closed',()=>{});
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 async function until(test) { const end=Date.now()+7000; while(!test()) { if(Date.now()>end) throw new Error('Native fixture timeout'); await delay(15); } }
-let owner,server,terminal,previews,phase='startup';
+let owner,server,previews,phase='startup';
 // 页面就绪最多 20s；CDP 与备用截图路径各限 5s，最多重试三次空白图。
 // 外层保留兜底期限，让内部失败先带具体阶段退出。
 setTimeout(()=>{console.error('Legacy platform timeout: '+phase);app.exit(2)},60000).unref();
@@ -176,19 +175,13 @@ app.whenReady().then(async()=>{
   phase='render';
   const rendered=await previews.render(owner.id,{accountId:'a',sessionId:'s'},'/render.html','<body style="background:red"><h1>Render</h1></body>',240,160);assert.match(rendered,/^data:image\\/(jpeg|png)/);
   const renderedImage=nativeImage.createFromDataURL(rendered);assert.equal(renderedImage.isEmpty(),false);assert.deepEqual(renderedImage.getSize(),{width:240,height:160});
-  phase='pty';
-  terminal=new TerminalHost((_shell,_args,options)=>require('node-pty').spawn(process.platform==='win32'?process.env.COMSPEC:'/bin/sh',[],options),platform.terminalOptions);const events=[];const scope={accountId:'a',sessionId:'s'};
-  const tty=terminal.open(scope,owner.id,__dirname,80,24,event=>events.push(event),'fixture');
-  terminal.write(scope,owner.id,tty.id,process.platform==='win32'?'echo LEGACY_READY\\r':"printf 'LEGACY_''READY\\\\n'\\r");
-  await until(()=>events.some(event=>event.data?.includes('LEGACY_READY')));
-  terminal.resize(scope,owner.id,tty.id,90,30);terminal.release();
   phase='dispose';
   const gone=once(view.webContents,'destroyed');view.dispose();await gone;phase='release';second.dispose();previews.release();
-  console.log('WIN7_PLATFORM_OK '+JSON.stringify({host:process.platform,electron:process.versions.electron,updateIpc:true,rendererRecovery:true,fetch:true,protocol:true,views:true,workbenches:true,devicePartition:true,history:true,frames:true,preview:true,screenshot:true,hiddenCaptureRejected:true,captureResumed:true,render:true,pty:true}));
-}).then(()=>{terminal?.release();previews?.release();server?.closeAllConnections();server?.close();app.exit(0)}).catch(error=>{console.error(phase,error);app.exit(1)});
+  console.log('WIN7_PLATFORM_OK '+JSON.stringify({host:process.platform,electron:process.versions.electron,updateIpc:true,rendererRecovery:true,fetch:true,protocol:true,views:true,workbenches:true,devicePartition:true,history:true,frames:true,preview:true,screenshot:true,hiddenCaptureRejected:true,captureResumed:true,render:true}));
+}).then(()=>{previews?.release();server?.closeAllConnections();server?.close();app.exit(0)}).catch(error=>{console.error(phase,error);app.exit(1)});
 `)
 try {
-  await build({ entryPoints:[join(dir,'entry.ts')],outfile:join(dir,'main.cjs'),bundle:true,platform:'node',format:'cjs',target:'node16.17',external:['electron',require.resolve('node-pty')],nodePaths:[resolve(import.meta.dirname,'../node_modules')],plugins:[viteAssets(),{name:'pty',setup(build){build.onResolve({filter:/^node-pty$/},()=>({path:require.resolve('node-pty'),external:true}))}}],logLevel:'warning' })
+  await build({ entryPoints:[join(dir,'entry.ts')],outfile:join(dir,'main.cjs'),bundle:true,platform:'node',format:'cjs',target:'node16.17',external:['electron'],nodePaths:[resolve(import.meta.dirname,'../node_modules')],plugins:[viteAssets()],logLevel:'warning' })
   const child=spawn(require('electron'),[join(dir,'main.cjs')],{env:electronEnvironment(),stdio:['ignore','pipe','pipe']})
   let output=''
   child.stdout.on('data',data=>{output+=data;process.stdout.write(data)})

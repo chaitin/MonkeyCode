@@ -478,7 +478,7 @@ function onReady(): void {
     if (platform.features.design) setDesignRuntime(endpoint)
     if (endpoint) void restoreProjectAccess()
   })
-  workspaceHost = setupWorkspaceHost(platform.features, platform.terminalOptions)
+  workspaceHost = setupWorkspaceHost(platform.features)
   // 系统对话框以发起请求的窗口为父级，保持模态
   handle('dialog:pickFolder', none, async (event) => {
     const r = await dialog.showOpenDialog(trustedWindow(event), { properties: ['openDirectory', 'createDirectory'] })

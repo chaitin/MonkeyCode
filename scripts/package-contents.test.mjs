@@ -64,12 +64,10 @@ test('normalized platform filters reject local build debris while retaining the 
     const native = getNodeModuleFileMatcher(root, join(root, 'payload'), macro, config[target.os], info).createFilter()
     const kept = name => native(join(root, name), fileStat)
     assert.ok(kept('node_modules/sharp/lib/index.js'))
-    assert.equal(kept('node_modules/node-pty/build/Release/pty.node'), false)
     for (const candidate of targets) {
       const platform = { mac: 'darwin', win: 'win32', linux: 'linux' }[candidate.os]
       const id = `${platform}-${candidate.arch}`
       const wanted = candidate.os === target.os && candidate.arch === target.arch
-      assert.equal(kept(`node_modules/node-pty/prebuilds/${id}/pty.node`), wanted, `${target.os}-${target.arch}: pty ${id}`)
       assert.equal(kept(`node_modules/@img/sharp-${id}/lib/sharp.node`), wanted, `${target.os}-${target.arch}: sharp ${id}`)
       const suffix = { mac: '', win: '-msvc', linux: '-gnu' }[candidate.os]
       assert.equal(kept(`node_modules/@neplex/vectorizer-${id}${suffix}/vectorizer.node`), wanted, `${target.os}-${target.arch}: vectorizer ${id}`)

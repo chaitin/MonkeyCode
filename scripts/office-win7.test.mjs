@@ -6,13 +6,13 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createRequire } from 'node:module'
 import { copyFileSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { inspectWin7Office, officeOutput, stageWin7Office } from './office-win7.mjs'
 import { digest, inspectRustBinary, officeLock, treeHash } from './rust-win7.mjs'
 import { cleanBuildInputs } from './package.mjs'
+import { napiAddon } from './pe-fixtures.mjs'
 
 function fixture(t) {
   const project = mkdtempSync(join(tmpdir(), 'win7-office-input-'))
@@ -23,8 +23,7 @@ function fixture(t) {
   writeFileSync(join(source, 'font_subtitution.yaml'), 'fixture font mapping')
   const input = officeOutput(project)
   mkdirSync(input, { recursive: true })
-  const load = createRequire(new URL('../apps/desktop-win7/package.json', import.meta.url))
-  const data = readFileSync(join(dirname(load.resolve('node-pty/package.json')), 'prebuilds/win32-x64/winpty-agent.exe'))
+  const data = readFileSync(napiAddon())
   const record = { schema:1,flavor:'win7',program:'office-preview-server',channel:officeLock.channel,target:officeLock.target,compiler:`rustc ${officeLock.rustVersion} (test fixture)`,msvc:{kind:'windows-msvc'},crtStatic:true,win32Winnt:officeLock.win32Winnt,buildStd:officeLock.buildStd,sourceSha256:treeHash(source),cargoLockSha256:digest(readFileSync(join(source,'office-preview-server/Cargo.lock'))),sha256:digest(data),payloadSha256:inspectRustBinary(data,'test PE fixture').payloadSha256 }
   writeFileSync(join(input, 'office-preview-server.exe'), data)
   writeFileSync(join(input, 'office-build.json'), JSON.stringify(record))

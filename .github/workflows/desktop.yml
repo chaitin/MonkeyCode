@@ -474,7 +474,7 @@ jobs:
       - name: Build office preview server
         run: node scripts/office-preview-server.mjs --os ohos --arch arm64
 
-      # 原生 N-API 模块：deviceinfo / fileshare / node-pty 走 OHOS clang，vectorizer 走 Rust 1.96.0。
+      # 原生 N-API 模块：deviceinfo / fileshare 走 OHOS clang，vectorizer 走 Rust 1.96.0。
       # 四者都没有可用的官方 OHOS 预编译产物，必须在镜像里现编。
       # deviceinfo 读 SystemCapability.Startup.SystemInfo（上报用）；
       # fileshare 重启后重新激活项目目录的持久授权（picker 给的只是临时授权）。

@@ -3,6 +3,8 @@
 把 `monkeyai-desktop`（Electron 44.1.1 桌面应用）移植到 OpenHarmony / HarmonyOS PC 的完整记录：
 移植方法、对上游仓库的每一处改动、踩过的坑、当前状态。
 
+> **2026-10 更新：** 桌面端已删除 node-pty 与 TerminalHost，工作区终端改由 Go runtime 持有。下文 node-pty 的编译、补丁与实测段落保留为移植历史，当前 HAP 不再编译或携带 `pty.node`，也不再设置 `MONKEYAI_NATIVE_LIB_DIR`。
+
 配套文档：
 
 - [native-modules.md](native-modules.md) — 原生模块（sharp / vectorizer / node-pty / ripgrep）的深度调研
@@ -57,7 +59,6 @@ apps/web/dist/                  ──┘
 ```js
 const NATIVE_LIB_DIR = '/data/storage/el1/bundle/libs/arm64'
 process.env.NAPI_RS_NATIVE_LIBRARY_PATH = `${NATIVE_LIB_DIR}/vectorizer/vectorizer.node`
-process.env.MONKEYAI_NATIVE_LIB_DIR = `${NATIVE_LIB_DIR}/node-pty`
 process.env.OHMYAGENT_RIPGREP_BIN = `${NATIVE_LIB_DIR}/rg`
 ```
 
@@ -69,7 +70,6 @@ process.env.OHMYAGENT_RIPGREP_BIN = `${NATIVE_LIB_DIR}/rg`
 | `sharp/dist/sharp.cjs` | 加 `case "ohos-arm64"` → require wasm 包 | 平台判定为 `ohos-arm64`，无原生产物 |
 | `sharp/dist/utility.cjs` | `format` 兼容「函数或对象」+ 补齐缺失格式键 | wasm 把 `format` 暴露为对象；缺 `jp2` 等键会解引用崩溃 |
 | `sharp/dist/output.cjs` | `jpeg()` 在 ohos 上降级为 `png()` | WASM JPEG 编码会 SIGSEGV，兜底防进程崩溃 |
-| `node-pty/lib/utils.js` | `loadNativeModule` 加 `MONKEYAI_NATIVE_LIB_DIR` 分支 | 该函数只认相对目录，到不了 `libs/arm64/` |
 
 `patch_once()` 用「只在 patch 后出现的短字符串」做幂等判断——不能用 `grep -F` 整个多行 `new`，
 它对多行模式是「任一行命中即匹配」的语义。
@@ -187,7 +187,7 @@ func bashCommandPath() (string, error) {
 
 此外桌面宿主在鸿蒙上显式传 `OHMYAGENT_SHELL=/system/bin/sh`
 （`apps/desktop/src/main/runtime-env.ts`），作为第一道保险；
-应用自带终端（node-pty）也改用它兜底（`apps/desktop/src/main/terminal-host.ts`）。
+早期的应用自带终端（node-pty）也用它兜底；该实现已删除，终端改由 runtime 持有。
 
 **ripgrep 预置**：
 
@@ -556,7 +556,7 @@ aarch64"`（行结束符也正确）。
 | 自绘标题栏（拖动 + 三键） | ✅ 代码完成，待真机确认手感 |
 | C++ 原生模块（NAPI） | ✅ 三个对照样本全部加载成功 |
 | `@neplex/vectorizer`（矢量化） | ✅ 实测 64×64 图形 → 292 字节 SVG |
-| `node-pty`（终端 PTY） | ✅ 实测 `echo`/`uname` 执行成功 |
+| `node-pty`（终端 PTY） | ✅ 曾实测 `echo`/`uname` 执行成功；已随桌面端删除，终端改由 runtime 持有 |
 | `sharp`（除 JPEG 外的全部操作） | ✅ PNG/WebP/TIFF/GIF/SVG/HEIF + resize/composite/raw |
 
 ### 部分可用 / 未解决
@@ -575,7 +575,7 @@ aarch64"`（行结束符也正确）。
 | 图像抠图 / 擦除 / 裁剪 | ✅ 可用 |
 | 图片导出为 JPEG | ⚠️ 降级为 PNG，体积变大 |
 | Logo 矢量化（`media_vectorize_image`） | ✅ **可用**（vectorizer 已修复） |
-| 工作区终端 | ✅ **可用**（node-pty 已修复） |
+| 工作区终端 | 由 runtime 持有（原 node-pty 方案已删除） |
 | 代码搜索（Grep / rg） | ✅ 可用 |
 | PPT 导出 / 编辑 | ❌ 缺 node / python3 |
 | git worktree | ❌ 缺 git |

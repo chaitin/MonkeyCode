@@ -275,7 +275,7 @@ composer 也接收粘贴事件中的文件：Finder / Explorer 复制的文件�
 
 计划显示在 composer 顶部：默认一行当前步骤与完成数量，点击展开紧凑列表，完成项不加删除线。每条 assistant 回复末尾显示该轮成功的文件改动，可展开文件列表，HTML 等可预览成果直接提供预览按钮。会话 header 的“工作区”入口依次提供文件变动、文件、终端和浏览器四个页签，默认打开文件变动，入口和文件选择按账号、会话在内存中分别保留。展开时聊天区与工作区按 40% / 60% 分配宽度，可拖动调整；收起后聊天区恢复全部宽度。
 
-浏览器由 main 管理 WebContentsView：支持 HTTP(S) 网页和 localhost 服务，没有应用 preload / Node 权限，使用 `userData/Partitions/` 下独立的账号分区保存网站状态；删除账号时清理该分区。切换页签或收起右栏隐藏页面，保持浏览状态。终端由 main 的 node-pty 管理，工作目录来自已验证的会话 meta；xterm.js 经宿主 IPC 收发输入输出。原生请求显式绑定账号、会话和主窗口，终端重连使用独立 attachmentId，迟到的 detach 不会断开新连接。终端缓存最多约 1 MiB，实时输出通过确认序号控制背压；隐藏显示后进程继续运行，删除会话、切换账号或退出时释放。
+浏览器由 main 管理 WebContentsView：支持 HTTP(S) 网页和 localhost 服务，没有应用 preload / Node 权限，使用 `userData/Partitions/` 下独立的账号分区保存网站状态；删除账号时清理该分区。切换页签或收起右栏隐藏页面，保持浏览状态。终端由执行端 runtime 持有（见 [远程终端技术方案](REMOTE-TERMINAL-PLAN.md)），xterm.js 经 ACP 与独立 WebSocket 收发输入输出，main 不再管理终端进程。
 
 “文件”通过 `_monkeyai/workspace/list` 分页浏览实际工作目录，`_monkeyai/workspace/read` 读取未修改过的文件也不受会话改动清单限制；路径限制在工作区内，不展开目录或文件符号链接。“文件变动”通过 `_monkeyai/workspace/changes` / `diff` 查看 Git 已暂存、未暂存、未跟踪及重命名变化，禁用外部 diff/textconv 和已配置的 clean/process 过滤器，不递归扫描子模块工作区，也不触发缺失对象的自动下载。过滤器配置检查失败时停止查看；Git LFS 等内容按原始文件比较，可能与使用过滤器的终端 Git 输出不同。没有 Git 仓库时展示会话记录。终端中产生的修改也会出现在 Git 工作区变动中。原有会话修改记录继续用于回看每轮的对应操作。
 

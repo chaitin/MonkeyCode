@@ -37,7 +37,7 @@ office 预览服务是 Rust 程序（`vendor/docserver/office-preview-server`）
 
 ## 安装包文件范围
 
-当前两版 Desktop 的组包仍包含待清理的 node-pty，Web 终端入口已转向 runtime。[终端迁移方案](REMOTE-TERMINAL-PLAN.md#12-客户端迁移)已将 WinPTY 资源准备接入 `go-win7.mjs` 和 `runtime-go.mjs`：两版 Windows 包都把 DLL、agent 和许可放在 runtime 旁的 `winpty/`，Win7 包的来源记录写入 runtime-build.json，普通包由 runtime 按系统 build 号在 ConPTY 与 WinPTY 间选择。安装包过滤器、摘要、PE、许可及 agent 签名清单同步校验该目录。尚未完成新包的实际运行及签名验收；旧 Node 绑定须在平台验收后移除。通用签名钩子及 Office 的 Linux 兼容基线保留。
+两版 Desktop 已删除 node-pty 及其组包步骤，终端由 runtime 持有。[终端迁移方案](REMOTE-TERMINAL-PLAN.md#12-客户端迁移)已将 WinPTY 资源准备接入 `go-win7.mjs` 和 `runtime-go.mjs`：两版 Windows 包都把 DLL、agent 和许可放在 runtime 旁的 `winpty/`，Win7 包的来源记录写入 runtime-build.json，普通包由 runtime 按系统 build 号在 ConPTY 与 WinPTY 间选择。安装包过滤器、摘要、PE、许可及 agent 签名清单同步校验该目录。尚未完成新包的实际运行及签名验收。通用签名钩子及 Office 的 Linux 兼容基线保留。
 
 runtime 的 VT 状态使用锁定的 xterm 无界面内核。`node scripts/terminal-vt.mjs --check` 校验嵌入资源、许可与实际 Web 依赖；加 `--source-only` 时只核对源码和精确版本声明，可在 pnpm 安装前执行。来源见 `build/toolchains/terminal-vt.lock.json`。普通构建按 go.mod 的 toolchain 取编译器，模块最低版本为 Go 1.26。包含解释器的完整程序已通过 Win7 补丁工具链编译与 PE 检查，仍须完成最终包和目标机验收。
 
@@ -177,7 +177,7 @@ Windows 安装包由公司的签名平台签名：持 EV 证书的 SafeNet 令�
 | `WIN_SIGN_DESC` | 可选，接口的 desc 字段；默认「产品 版本 文件名」 |
 | `WIN_SIGN_BLOB` | 可选，接口的 blob 字段；默认 `false` |
 
-签名由 electron-builder 的 `win.signtoolOptions.sign` 钩子 `apps/desktop/scripts/win-sign.cjs` 完成。electron-builder 对每个要签的文件调它：复制 extraResources 时签 `Resources/bin` 下的五个随包程序（ohmyagent、monkeyai-runtime、monkeyai-browser-host、monkeyai-dpapi、office-preview-server）、`Resources/bin/winpty` 里 runtime 的 winpty-agent.exe，以及 app.asar.unpacked 里 node-pty 的 winpty-agent.exe，改完主程序的图标和版本信息后签主程序，然后生成并签卸载程序和 elevate.exe，最后把这些签好的文件打进 NSIS 安装包，再签安装包本身。每个文件上传一次、轮询取回、校验是 PE 且带签名表后原地替换；已经带签名的文件直接跳过，所以不要再加 afterPack 之类的补签，重复把已签名文件送给平台会让它卡住。`signingHashAlgorithms` 只留 sha256，钩子对每个文件只调一次。
+签名由 electron-builder 的 `win.signtoolOptions.sign` 钩子 `apps/desktop/scripts/win-sign.cjs` 完成。electron-builder 对每个要签的文件调它：复制 extraResources 时签 `Resources/bin` 下的五个随包程序（ohmyagent、monkeyai-runtime、monkeyai-browser-host、monkeyai-dpapi、office-preview-server）、`Resources/bin/winpty` 里 runtime 的 winpty-agent.exe，改完主程序的图标和版本信息后签主程序，然后生成并签卸载程序和 elevate.exe，最后把这些签好的文件打进 NSIS 安装包，再签安装包本身。每个文件上传一次、轮询取回、校验是 PE 且带签名表后原地替换；已经带签名的文件直接跳过，所以不要再加 afterPack 之类的补签，重复把已签名文件送给平台会让它卡住。`signingHashAlgorithms` 只留 sha256，钩子对每个文件只调一次。
 
 没配平台时钩子跳过，产物不签名，只能 `--no-update` 或 `--dir` 本地试装；配置了更新根地址的发行包在编译任何东西之前就要求平台配置和 `publisherName`，缺一个直接停。tag 流水线的预检同样要求这两个变量，runner 必须能访问平台地址。
 

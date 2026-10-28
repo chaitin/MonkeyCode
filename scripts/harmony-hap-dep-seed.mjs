@@ -28,7 +28,6 @@ const BINARY_LAYOUT = {
   'office-preview-server': 'electron/libs/arm64-v8a/office-preview-server',
   'font_subtitution.yaml': 'electron/libs/arm64-v8a/font_subtitution.yaml',
   rg: 'electron/libs/arm64-v8a/rg',
-  'pty.node': 'electron/libs/arm64-v8a/node-pty/pty.node',
   'vectorizer.node': 'electron/libs/arm64-v8a/vectorizer/vectorizer.node',
   'deviceinfo.node': 'electron/libs/arm64-v8a/deviceinfo.node',
   'fileshare.node': 'electron/libs/arm64-v8a/fileshare.node',

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖已安装应用的 Go/Office/WinPTY 与构建记录；由独立官方 Electron 探针执行。
- * [OUTPUT]: 分别验证 runtime 终端与旧 Node 终端；覆盖中文搜索、服务鉴权及回收。
+ * [OUTPUT]: 验证 runtime 终端、中文搜索、服务鉴权及回收；终端只由 runtime 持有。
  * [POS]: 目标机自动验收子集；不绕过发行主程序 fuse，不代表 GUI 或 Office 文档验收。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -87,11 +87,9 @@ async function main() {
   const record = JSON.parse(readFileSync(join(resources, 'build/engine-build.json'), 'utf8'))
   const engineVersion = execFileSync(join(resources, 'bin/ohmyagent.exe'), ['--version'], { encoding: 'utf8', timeout: 15_000, windowsHide: true }).trim()
   assert.ok(engineVersion.includes(record.engineVersion))
-  const pty = require(join(resources, 'app.asar/node_modules/node-pty'))
   const directory = mkdtempSync(join(tmpdir(), 'monkeyai-win7-installed-'))
   const workspace = join(directory, '中文 workspace')
   mkdirSync(workspace)
-  let terminal, killTimer
   try {
     const binary = readFileSync(join(resources, 'bin/ohmyagent.exe'))
     const { embeddedOffset, compressedBytes, sha256 } = record.ripgrep
@@ -105,43 +103,11 @@ async function main() {
     assert.match(query(['--no-config', '(?i:e.x|ex)', '搜索.txt']), /e-x/)
     assert.match(query(['--no-config', '-P', '(?<=中文)搜索', '搜索.txt']), /中文搜索/)
     assert.match(query(['--no-config', '--files', '-g', '*.txt']), /搜索.txt/)
-    terminal = pty.spawn(join(process.env.SystemRoot || 'C:\\Windows', 'System32/cmd.exe'), ['/D', '/Q'], { name: 'xterm', cols: 80, rows: 24, cwd: workspace, env: { ...process.env }, useConpty: false, useConptyDll: false })
-    let text = '', exit
-    const listeners = new Set()
-    terminal.onData(data => { text += data; for (const notify of listeners) notify() })
-    const exited = new Promise(resolve => terminal.onExit(result => { exit = result; resolve(result); for (const notify of listeners) notify() }))
-    killTimer = setTimeout(() => terminal.kill(), 30_000)
-    const waitForLine = marker => new Promise((resolve, reject) => {
-      const timer = setTimeout(() => { listeners.delete(check); reject(new Error(`Terminal output missing: ${marker}\n${text}`)) }, 10_000)
-      const check = () => {
-        const plain = text.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '').replace(/\r/g, '')
-        if (plain.split('\n').some(line => line.trim() === marker)) { clearTimeout(timer); listeners.delete(check); resolve() }
-        else if (exit) { clearTimeout(timer); listeners.delete(check); reject(new Error('Terminal exited early')) }
-      }
-      listeners.add(check)
-      check()
-    })
-    terminal.write('@echo off\rchcp 65001 >nul\recho 本地功能验证>验证.txt\recho WIN7_PTY_READY\r')
-    await waitForLine('WIN7_PTY_READY')
-    assert.match(readFileSync(join(workspace, '验证.txt'), 'utf8'), /本地功能验证/)
-    terminal.resize(100, 35)
-    assert.equal(terminal.cols, 100)
-    assert.equal(terminal.rows, 35)
-    terminal.write('echo WIN7_PTY_RUNNING\rping -t 127.0.0.1 >nul\r')
-    await waitForLine('WIN7_PTY_RUNNING')
-    await new Promise(resolve => setTimeout(resolve, 300))
-    terminal.write('\x03')
-    terminal.write('echo WIN7_PTY_CANCELLED\r')
-    await waitForLine('WIN7_PTY_CANCELLED')
-    terminal.write('exit /b 0\r')
-    assert.equal((await exited).exitCode, 0)
     const services = await checkServices(resources, directory)
-    const result = { services, ok: true, win7, os: release(), arch: process.arch, probeVersions: process.versions, engine: engineVersion, ripgrep: { version: '14.1.1', pcre2: true, unicode: true, glob: true, matchingRegression: true }, terminal: services.terminal, legacyTerminal: { owner: 'desktop', backend: 'winpty', unicodePath: true, unicodeOutputFile: true, input: true, resize: true, interrupt: true, exit: true } }
+    const result = { services, ok: true, win7, os: release(), arch: process.arch, probeVersions: process.versions, engine: engineVersion, ripgrep: { version: '14.1.1', pcre2: true, unicode: true, glob: true, matchingRegression: true }, terminal: services.terminal }
     writeFileSync(output, JSON.stringify(result, null, 2) + '\n')
     console.log(JSON.stringify(result))
   } finally {
-    clearTimeout(killTimer)
-    try { terminal?.kill() } catch {}
     rmSync(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
   }
 }

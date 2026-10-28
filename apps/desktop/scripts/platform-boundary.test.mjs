@@ -187,7 +187,7 @@ test('被主进程 fork 出来的实例（带 IPC 通道和 ELECTRON_RUN_AS_NODE
   try {
     process.env.ELECTRON_RUN_AS_NODE = '1'
     Object.defineProperty(process, 'send', { value: () => true, configurable: true, writable: true })
-    process.argv = [argv[0], 'C:\\Program Files\\MonkeyAI\\resources\\app.asar.unpacked\\node_modules\\node-pty\\lib\\conpty_console_list_agent', '1234']
+    process.argv = [argv[0], 'C:\\Program Files\\MonkeyAI\\resources\\app.asar\\forked-helper.js', '1234']
     const forked = loadPlatformModule('index')
     assert.throws(() => load(forked), /exited/)
     assert.throws(() => forked.desktopPlatform(), /not been installed/)

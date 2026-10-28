@@ -53,7 +53,7 @@ test('unknown or offline targets cannot create a window and remote native calls 
   assert.equal(f.created.length,0)
   f.bindings.set(event.sender,target)
   assert.doesNotThrow(()=>f.check('runtime:endpoint',event))
-  for(const channel of ['workspace:terminal:open','dialog:pickFolder','workspace:export-pptx','workspace:save-pptx','device:remote:status','device:remote:set','diagnostics:get','diagnostics:openLogs','auth:logout'])assert.throws(()=>f.check(channel,event),/remote_host_unsupported/)
+  for(const channel of ['workspace:browser:show','dialog:pickFolder','workspace:export-pptx','workspace:save-pptx','device:remote:status','device:remote:set','diagnostics:get','diagnostics:openLogs','auth:logout'])assert.throws(()=>f.check(channel,event),/remote_host_unsupported/)
   for(const channel of ['files:preview','files:choose-save','workspace:html-preview:create','diagnostics:native-viewport','diagnostics:session-read','session-notification:show','session-notification:dismiss'])assert.doesNotThrow(()=>f.check(channel,event))
 })
 
@@ -139,5 +139,5 @@ test('default selection uses the main workbench while separate windows require t
   assert.equal(separate.created[0].newWindow, true)
   current.bindings.set(event.sender, target)
   for (const method of ['devices:list', 'settings:open', 'account:request', 'feedback:capture', 'update:download', 'update:install']) assert.doesNotThrow(() => current.check(method, event))
-  assert.throws(() => current.check('workspace:terminal:open', event), /remote_host_unsupported/)
+  assert.throws(() => current.check('workspace:browser:show', event), /remote_host_unsupported/)
 })

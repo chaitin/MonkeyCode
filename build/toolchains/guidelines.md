@@ -7,7 +7,7 @@
 - `LICENSE.go`：锁定 Librazy Go SDK 内的许可原文。
 - `go-win7.lock.json`：Librazy v1.27.3-1 的发布提交、五种宿主归档、解包布局与兼容源码摘要；SDK 自带 Root/Openat/目录枚举回退。
 - `electron-win7.lock.json`：Electron 22.3.27 Windows x64 归档及执行区域摘要。
-- `node-pty-win7.lock.json`：WinPTY 原生模块与辅助程序摘要。
+- `node-pty-win7.lock.json`：runtime 所用 WinPTY 的来源归档（node-pty npm 包）、DLL 与 agent 摘要及许可摘要；不含 Node 绑定。
 - `terminal-vt.lock.json`：内嵌 xterm、Unicode 提供方、解析配置及滚动历史上限；校验两端版本、常量与资源摘要。
 - `powershell-win7.lock.json`：锁定源码与输出摘要的 PowerShell 2.0 编码、工具说明与剪贴板 overlay；保留上游共享命令发现指引。
 - `office-win7.lock.json`：固定 nightly 日期、官方清单摘要和 tier 3 Win7 目标。

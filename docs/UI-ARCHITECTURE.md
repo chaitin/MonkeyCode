@@ -228,7 +228,7 @@ Markdown 统一使用 `apps/web/src/shared/markdown` 的组件。
 | Markdown | markstream-react + stream-diffs（shiki）+ KaTeX + Mermaid | 后两者懒加载 |
 | Diff | 自绘（`FileViewer`） | 【目标】@git-diff-view/react |
 | 内置浏览器 | Electron WebContentsView | 原生页面、地址栏、前进后退、刷新、账号隔离 |
-| 终端 | @xterm/xterm + 目标 runtime 终端服务 | ACP 管生命周期，独立 WebSocket 传字节；旧 node-pty 依赖待清理，跨平台交付尚未完成 |
+| 终端 | @xterm/xterm + 目标 runtime 终端服务 | ACP 管生命周期，独立 WebSocket 传字节；旧 node-pty 依赖已删除，跨平台交付尚未完成 |
 | 虚拟列表 | 无 | 【目标】@tanstack/react-virtual，消息流与会话列表 |
 | 命令面板 | 无 | 【目标】cmdk |
 | i18n | i18next + react-i18next | 命名空间都在 app 内；`@monkeyai/ui` 没有 i18n，公共组件的文案经 props 传入；语言列表与管理端对齐 |
