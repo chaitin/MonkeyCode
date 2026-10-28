@@ -179,7 +179,7 @@ export class BrowserHost {
 
   async ready(owner: WorkspaceOwner, scope: WorkspaceScope): Promise<void> {
     this.hydrate(owner, scope)
-    const loaded = Promise.all([...this.pages.values()].filter(page => page.owner === owner && page.scope.accountId === scope.accountId && page.scope.sessionId === scope.sessionId).map(page => page.loaded))
+    const loaded = Promise.all([...this.pages.values()].filter(page => page.owner === owner && page.scope.accountId === scope.accountId && page.scope.sessionId === scope.sessionId).flatMap(page => page.loaded ? [page.loaded] : []))
     // 一个网站长时间不结束加载，不能拖住整个会话的发现和新开页；它仍在后台继续加载。
     let timer: ReturnType<typeof setTimeout> | undefined
     try { await Promise.race([loaded, new Promise<void>(resolve => { timer = setTimeout(resolve, 5000) })]) }
