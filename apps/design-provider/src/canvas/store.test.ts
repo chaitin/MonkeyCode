@@ -475,8 +475,12 @@ test('媒体工程音量点保存重开不丢失，并拒绝越界、重复和�
   store.apply(location, { type: 'node.create', node })
   assert.deepEqual((new CanvasStore().get(location).nodes[0] as MediaProjectCanvasNode).tracks[0]!.clips[0], node.tracks[0]!.clips[0])
   const clip = node.tracks[0]!.clips[0]!
+  if (clip.kind !== 'audio') throw new Error('fixture must be an audio clip')
+  const points = clip.volumeKeyframes
+  if (!points || points.length === 0) throw new Error('fixture must include a volume point')
+  const point = points[0]!
   const parse = (patch: Record<string, unknown>) => parseCanvasOperation({ type: 'node.update', nodeId: node.id, patch: { type: 'media-project', tracks: [{ ...node.tracks[0], clips: [{ ...clip, ...patch }] }] } })
-  for (const volumeKeyframes of [[{ ...((clip as { volumeKeyframes: Array<Record<string, unknown>> }).volumeKeyframes[0]!), timeMs: -1 }], [{ ...((clip as { volumeKeyframes: Array<Record<string, unknown>> }).volumeKeyframes[0]!), timeMs: 30_001 }], [{ ...((clip as { volumeKeyframes: Array<Record<string, unknown>> }).volumeKeyframes[0]!), volume: 2.1 }], [((clip as { volumeKeyframes: unknown[] }).volumeKeyframes[0]), ((clip as { volumeKeyframes: unknown[] }).volumeKeyframes[0])], { id: 'x' }]) assert.throws(() => parse({ volumeKeyframes }))
+  for (const volumeKeyframes of [[{ ...point, timeMs: -1 }], [{ ...point, timeMs: 30_001 }], [{ ...point, volume: 2.1 }], [point, point], { id: 'x' }]) assert.throws(() => parse({ volumeKeyframes }))
   assert.throws(() => parseCanvasOperation({ type: 'node.create', node: project({ id: 'image-volume', durationMs: 1_000, tracks: [{ id: 'v', kind: 'video', name: '画面', clips: [{ id: 'image', kind: 'image', source: 'assets/images/a.png', startMs: 0, durationMs: 1_000, volumeKeyframes: [{ id: 'pin', timeMs: 0, volume: 1 }] }] }] }) }))
 })
 
