@@ -24,8 +24,8 @@
 - `vite-assets.test.mjs`：验证 glob 展开（`**`、`*`、不存在的目录）与原生路径约定；打包夹具先解析临时目录软链，在含中文、空格和 `#` 的目录打包三种资源写法，并通过文件 URL 动态加载结果。
 - `prepare-resources.mjs`：重建图标和字体镜像，移除过期文件；编码 NSIS 探针到独立资源目录。
 - `package-bootstrap.cjs`：独立探针按包内元数据启动资源副本中的 app.asar；限制模块解析范围，错误直接退出，不注册系统协议或修改发行 fuse。
-- `startup-smoke.mjs`：共用源码与实包启动验证；实包模式复制最终资源并核对 ASAR 摘要，用 Electron 22 加载归档，验证登录、preload IPC 和正常退出；更新请求仅发往回环替身，输出独立报告。
-- `startup-smoke.test.mjs`：用真实 ASAR 和模块解析验证资源副本、环境隔离、间接依赖漏装、包外回退拒绝及失败报告；原生窗口接口用替身，不宣称 GUI 验收。
+- `startup-smoke.mjs`：共用源码与实包启动验证；复制资源并核对 ASAR 摘要，用 Electron 22 验证登录和 preload IPC；回环更新通道返回包内当前版本，不提供安装包；退出预算 20 秒，代码、信号与超时写入报告，异常退出不放行。
+- `startup-smoke.test.mjs`：真实 ASAR 和模块解析验证副本、环境隔离与包外回退拒绝；核对各宿主更新通道、成功退出的计时器清理、超时强杀及异常退出；原生窗口接口用替身，不宣称 GUI 验收。
 - `runtime-ipc-smoke.mjs`：真实 Electron 22 工作台验证端点、设备、状态和广播；崩溃重载使旧来源失效；--modern 验证现代宿主，账号和外部进程使用隔离替身；收尾用 stopRuntime 停掉运行时替身。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖实包启动器、真实 ASAR、Node 模块解析和仅替换 Electron 原生接口的子进程。
- * [OUTPUT]: 验证归档副本、环境隔离、包内依赖加载、越界回退拒绝及失败报告。
+ * [OUTPUT]: 验证归档副本、环境隔离、模块边界、回环更新通道与退出预算；超时、信号和非零退出必须失败。
  * [POS]: 无 GUI 的启动边界回归；真实 Electron 22 登录页由打包后的同一启动器验证。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -12,7 +12,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { finished } from 'node:stream/promises'
-import { copyPackagedResources, startupEnvironment, verifyStartup } from './startup-smoke.mjs'
+import { copyPackagedResources, createStartupUpdateServer, startupEnvironment, verifyStartup, waitForCleanQuit } from './startup-smoke.mjs'
 
 const require = createRequire(import.meta.url)
 const asar = require('@electron/asar')
@@ -23,6 +23,61 @@ const temporary = t => {
   t.after(() => rmSync(directory, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }))
   return directory
 }
+
+test('回环更新替身返回当前版本，兼容宿主通道且不提供安装包', async t => {
+  const server = createStartupUpdateServer(pkg.version)
+  await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve) })
+  t.after(async () => { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)) })
+  const base = `http://127.0.0.1:${server.address().port}`
+  const { parseUpdateInfo } = require('electron-updater/out/providers/Provider')
+  for (const path of ['/latest.yml', '/latest-mac.yml?noCache=fixture', '/latest-linux.yml', '/latest-linux-arm64.yml']) {
+    const response = await fetch(base + path)
+    assert.equal(response.status, 200)
+    const info = parseUpdateInfo(await response.text(), path, new URL(base + path))
+    assert.equal(info.version, pkg.version, '同版本不能触发下载或安装')
+    assert.equal(info.files.length, 1)
+    assert.equal((await fetch(new URL(info.files[0].url, base))).status, 404, '替身只提供元数据')
+  }
+  assert.equal((await fetch(base + '/latest-mac.yml', { method: 'POST' })).status, 404)
+})
+
+test('退出等待允许应用收尾，成功后清理强杀计时器', async () => {
+  let finish
+  const exited = new Promise(resolve => { finish = resolve })
+  const child = { exitCode: null, signalCode: null, kill: () => assert.fail('不应强杀正常退出的应用') }
+  const pending = waitForCleanQuit(child, exited, 100)
+  // 保留替身的字段初值，让残留的强杀计时器一定暴露为失败。
+  setTimeout(() => finish({ code: 0, signal: null }), 20)
+  const result = await pending
+  assert.equal(result.code, 0)
+  assert.equal(result.signal, null)
+  assert.equal(result.timedOut, false)
+  await new Promise(resolve => setTimeout(resolve, 110))
+})
+
+test('退出超时强杀后仍判失败，并保留退出信号', async () => {
+  let finish
+  const exited = new Promise(resolve => { finish = resolve })
+  const child = { exitCode: null, signalCode: null, kill: signal => { child.signalCode = signal; finish({ code: null, signal }); return true } }
+  await assert.rejects(waitForCleanQuit(child, exited, 20), error => {
+    assert.match(error.message, /did not quit within 20ms.*SIGKILL/)
+    assert.deepEqual({ ...error.shutdown, durationMs: 0 }, { code: null, signal: 'SIGKILL', timedOut: true, durationMs: 0 })
+    return true
+  })
+})
+
+test('应用非零退出和崩溃信号不能被记为正常退出', async () => {
+  for (const outcome of [{ code: 1, signal: null }, { code: null, signal: 'SIGSEGV' }]) {
+    const child = { exitCode: outcome.code, signalCode: outcome.signal, kill: () => assert.fail('已退出的应用不再发送信号') }
+    await assert.rejects(waitForCleanQuit(child, Promise.resolve(outcome)), error => {
+      assert.match(error.message, /quit abnormally/)
+      assert.equal(error.shutdown.code, outcome.code)
+      assert.equal(error.shutdown.signal, outcome.signal)
+      assert.equal(error.shutdown.timedOut, false)
+      return true
+    })
+  }
+})
 
 test('探针移除大小写混用的 Node 搜索路径、加载钩子及宿主覆盖值', () => {
   const env = startupEnvironment('/fixture/profile', {
