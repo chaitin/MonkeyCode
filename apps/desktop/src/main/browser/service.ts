@@ -40,6 +40,12 @@ function publicPage(page: BrowserPage): BrowserPage {
   return { url: page.url, title: page.title.slice(0, 1024), documentVersion: id(page.documentVersion) }
 }
 
+/**
+ * 引擎重启换凭据后，界面那条路（经 runtime 的 /cap）要等 runtime 收到新清单才换头；这段时间旧凭据照样认。
+ * 与 design-provider 的同一常量保持一致。
+ */
+const PREVIOUS_BEARER_GRACE_MS = 30_000
+
 export class BrowserService extends EventEmitter {
   private bridge: BrowserBridge
   private storeFor: (accountId: string) => BrowserOperationStore
@@ -51,6 +57,8 @@ export class BrowserService extends EventEmitter {
   private connections = new Map<string, BrowserConnection>()
   private executing = new Map<string, { hash: string; task: Promise<CallToolResult> }>()
   private descriptor: BrowserHostDescriptor | null = null
+  /** 上一代凭据与它的宽限截止时间；只给界面那条路用，引擎那条路立刻失效 */
+  private previousBearer: { value: string; until: number } | null = null
   private accountId: string | null = null
   private revision = 0
   private mcp: BrowserMcpServer
@@ -62,7 +70,11 @@ export class BrowserService extends EventEmitter {
 
   constructor(bridge: BrowserBridge, storeFor: (accountId: string) => BrowserOperationStore, research?: (scope: BrowserScope, queries: string[], signal: AbortSignal, engine?: BrowserSearchEngine) => Promise<BrowserResearchResult[]>, builtinOpen?: (scope: BrowserScope, url: string, signal: AbortSignal) => Promise<BrowserResearchPage>, embedded?: EmbeddedBrowserControl) {
     super(); this.bridge = bridge; this.storeFor = storeFor; this.research = research; this.builtinOpen = builtinOpen; this.embedded = embedded
-    this.mcp = new BrowserMcpServer({ authenticate: token => Boolean(this.descriptor && sameBrowserToken(token, this.descriptor.bearer)), call: (name, args, meta, signal) => this.call(name, args, meta, signal) })
+    this.mcp = new BrowserMcpServer({
+      authenticate: token => Boolean(this.descriptor && sameBrowserToken(token, this.descriptor.bearer)),
+      authenticateUi: token => this.uiTokenMatches(token),
+      call: (name, args, meta, signal) => this.call(name, args, meta, signal),
+    })
     // 界面读控制状态、操作记录与产物：经 runtime 的 /cap 转发到这里，变化时推通知
     this.ui = new UiMcpEndpoint({ name: 'monkeyai-browser-ui', version: '1.0.0', tools: BROWSER_UI_TOOLS, call: async (name, args) => this.uiCall(name, args) })
     this.mcp.attachUi(this.ui)
@@ -96,6 +108,7 @@ export class BrowserService extends EventEmitter {
     id(accountId)
     this.invalidate('runtime_replaced')
     this.accountId = accountId
+    this.previousBearer = null
     this.descriptor = { revision: ++this.revision, runtimeEpoch: randomUUID(), engineGeneration: 1, endpoint: this.mcp.endpoint, bearer: randomBytes(32).toString('base64url') }
     this.changed()
     return { ...this.descriptor }
@@ -104,11 +117,18 @@ export class BrowserService extends EventEmitter {
     const previous = this.descriptor
     if (!previous) throw new BrowserControlError('browser_unavailable')
     this.invalidate('engine_restarted')
+    this.previousBearer = { value: previous.bearer, until: Date.now() + PREVIOUS_BEARER_GRACE_MS }
     this.descriptor = { ...previous, revision: ++this.revision, engineGeneration: previous.engineGeneration + 1, bearer: randomBytes(32).toString('base64url') }
     this.changed()
     return { ...this.descriptor }
   }
-  runtimeClosed(): void { this.invalidate('runtime_stopped'); this.descriptor = null; this.accountId = null; this.changed() }
+  runtimeClosed(): void { this.invalidate('runtime_stopped'); this.previousBearer = null; this.descriptor = null; this.accountId = null; this.changed() }
+  /** 界面那条路：当前凭据，或宽限期内刚被换掉的上一代 */
+  private uiTokenMatches(token: string): boolean {
+    if (!this.descriptor) return false
+    if (sameBrowserToken(token, this.descriptor.bearer)) return true
+    return this.previousBearer !== null && Date.now() < this.previousBearer.until && sameBrowserToken(token, this.previousBearer.value)
+  }
   private invalidate(reason: string): void {
     this.sessions.clear()
     this.discovered.clear()
