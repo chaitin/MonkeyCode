@@ -6,6 +6,8 @@
 
 - `video-audio.test.ts`：视频音轨草稿增删改、非法区间、保存失败、原数据隔离、源时间/跳转/倍速/静音/200% 增益同步与原片尺寸导出；`media-project-sources.test.ts` 覆盖裁剪交集、源快照和容量不足不部分导入；`media-project-adjustment-export.test.ts` 覆盖原声与附加轨只混音一次、源区间、音量和静音。
 
+- `toast-placement.test.ts`：真实 Base UI 弹层挂载与通知位置回归；关闭声明、嵌套、严格模式、重复开关和整个组件树卸载均正确恢复，显式底部位置保持。
+
 - `typography-preview.tsx`：字体验收场景；组合真实 Markdown、资源详情与白板，覆盖嵌套强调、表头和自定义作品字体。
 - `typography.browser.mjs`：四主题及宽窄窗口的浏览器回归；验证全局字重变量联动、表头和嵌套强调不降级、白板空白提示的字体隔离，保留代码、作品保存的字体与字重及原有加粗档位。
 

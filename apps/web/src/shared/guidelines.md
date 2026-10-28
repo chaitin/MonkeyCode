@@ -20,7 +20,7 @@
 - `links.ts`：产品官网、GitHub 仓库与咨询购买地址；websiteUrl 与 consultUrl 共用 UTM 规则：source 为 monkeyai-desktop，medium 为 app，content 由入口传入。桌面 Help 菜单另存官网地址。
 - `model-brand.ts`：按模型信息匹配品牌标识和图标。
 - `model-brand-icons.ts`：由脚本生成的品牌 SVG 数据，不手工改写。
-- `notifications.css`：界面通知的展示样式。对话框打开时，顶部通知改到窗口底部，避开标题。
+- `notifications.css`：界面通知卡片样式；位置与堆叠方向统一由 Toaster 的 position 控制，不以 CSS 单独改容器锚点。
 - `notify-error.ts`：错误提示入口，复用错误文案解析与通知展示。
 - `ui/composer.css` 与 `ui/composer-layout.css`：会话与画布共用的输入框外观、金属发送按钮、附件布局与窄栏适配；调用方提供内容区圆角与换算到 fixed 包含块的展开边界，遮罩压暗背景，不依赖业务 feature。
 - `styles/design-task.css`：首页和设计会话共用的任务入口、分类和示例卡片样式；文字使用主题字重。

@@ -1,7 +1,7 @@
 /*
  * [INPUT]: 依赖全局色彩和字体 token，以及 sonner 通知标记。
- * [OUTPUT]: 提供操作和会话通知的卡片样式；对话框打开时通知改到窗口底部。
- * [POS]: 全局通知展示层，不改变通知产生和点击路由。
+ * [OUTPUT]: 提供操作和会话通知的卡片样式；位置与堆叠方向由 Toaster 的 position 统一控制。
+ * [POS]: 全局通知展示层，不覆盖通知容器锚点，不改变通知产生和点击路由。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 /* All notifications share the same compact card, including operation errors. */
@@ -24,8 +24,3 @@
 .toaster [data-sonner-toast].cn-toast[data-styled='true'][data-type='warning'] [data-icon] { color: var(--color-amber-500); }
 .toaster [data-sonner-toast].cn-toast[data-styled='true'][data-type='error'] [data-icon] { color: var(--destructive); }
 .toaster [data-sonner-toast].cn-toast.session-toast:not([data-type='error']) [data-description] { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-/* 设置弹窗几乎铺满窗口，顶部通知会压住标题。改到窗口底部，标题先保持清楚。 */
-html:has([data-slot='dialog-content']) [data-sonner-toaster][data-y-position='top'] {
-  top: auto !important;
-  bottom: max(1.5rem, env(safe-area-inset-bottom));
-}

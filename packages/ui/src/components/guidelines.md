@@ -16,7 +16,7 @@
 - `color-selector.tsx`：beUI 色块选择器原组件。选中环用 layoutId 共用，切换时按 arc strength -0.2 的小弧度弹簧跳过去；减少动效时不跳、按下不缩放。
 - `context-menu.tsx`：上下文菜单。
 - `cylinder-carousel.tsx`：基于 beUI 原柱面投影和弹簧惯性的模板轮播，支持矩形比例、响应式尺寸、拖动/滚轮/键盘与外部导航；点击和拖动分离，少量条目不在可见区域内循环跳变，减少动态效果时无惯性。
-- `dialog.tsx`：Base UI 模态内容、标题与关闭入口。
+- `dialog.tsx`：Base UI 模态内容、标题与关闭入口；在 Portal 内登记实际弹层挂载，供通知避让标题。
 - `dropdown-menu.tsx`：下拉菜单；自定义挂载容器默认使用视口固定定位，避免原生顶层浮层重复叠加坐标偏移，可显式传 positionMethod。
 - `empty.tsx`：空状态。
 - `field.tsx`：表单字段、说明与错误呈现。
@@ -35,7 +35,7 @@
 - `sheet.tsx`：基于 Dialog 的边缘抽屉。
 - `sidebar.tsx`：响应式侧栏、快捷键与折叠上下文；`SidebarRail` 点击切换折叠，接了 `onResize` 后可拖动调宽（拖动中直接写 `--sidebar-width`，松手回调像素宽度，折叠态拖动先钉开）。
 - `skeleton.tsx`：加载占位。
-- `sonner.tsx`：主题化提示消息出口。
+- `sonner.tsx`：主题化提示消息出口；弹窗存在时把顶部位置映射到底部，Sonner 统一计算锚点、堆叠和动画，最后一层关闭后恢复调用方位置。
 - `spinner.tsx`：加载旋转图标，细弧线样式；只用于真正在等加载的地方，任务进行中不用它。
 - `status.tsx`：复用 Badge 显示状态、脉冲和可翻译标签。
 - `switch.tsx`：开关。

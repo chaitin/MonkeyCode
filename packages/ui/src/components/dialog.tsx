@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 Base UI Dialog、共享按钮、图标、样式合并及弹层挂载登记。
+ * [OUTPUT]: 导出 Dialog 及触发器、遮罩、内容、标题、说明、页头、页脚和关闭组件。
+ * [POS]: 共享 UI 的模态适配层；Base UI 负责焦点与开关状态，Portal 内登记实际挂载供通知定位。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 "use client"
 
 import * as React from "react"
@@ -5,6 +11,7 @@ import { Dialog as DialogPrimitive } from "@base-ui/react/dialog"
 import { cn } from "cn"
 
 import { Button } from "@monkeyai/ui/components/button"
+import { useDialogPresence } from "@monkeyai/ui/hooks/use-dialog-presence"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { Cancel01Icon } from "@hugeicons/core-free-icons"
 
@@ -16,8 +23,17 @@ function DialogTrigger({ ...props }: DialogPrimitive.Trigger.Props) {
   return <DialogPrimitive.Trigger data-slot="dialog-trigger" {...props} />
 }
 
-function DialogPortal({ ...props }: DialogPrimitive.Portal.Props) {
-  return <DialogPrimitive.Portal data-slot="dialog-portal" {...props} />
+function DialogPresence({ children }: { children: React.ReactNode }) {
+  useDialogPresence()
+  return children
+}
+
+function DialogPortal({ children, ...props }: DialogPrimitive.Portal.Props) {
+  return (
+    <DialogPrimitive.Portal data-slot="dialog-portal" {...props}>
+      <DialogPresence>{children}</DialogPresence>
+    </DialogPrimitive.Portal>
+  )
 }
 
 function DialogClose({ ...props }: DialogPrimitive.Close.Props) {
