@@ -99,7 +99,7 @@
 - `preview-navigation.test.mjs`：验证 platform/frame-navigation 的默认 frame 导航例外。
 - `preview-page-turn.test.mjs`：验证 preview-page-turn 的行为。
 - `renderer-recovery.test.mjs`：每隔十分钟 OOM 一次：每次都是新的一轮，永远原地重载，而不是白屏。
-- `resource-runtime-smoke.mjs`：main 与 runtime 之间只有 init 行（stdin）与 ready 状态行（stdout）：main 自己也经 WebSocket 连 /acp（不带 Origin 的本机客户端）。
+- `resource-runtime-smoke.mjs`：真实 Electron 验证资源配置、逐轮规则启停和来源隔离；main 经 stdin 发送 init，从 stdout 读取 ready，再以无 Origin 的本机客户端经 WebSocket 连 /acp。按本轮用户内容定位模型请求，允许追加提醒，历史提问不能替代缺失请求；缺请求明确失败，临时目录清理有限重试。
 - `restart-policy.test.mjs`：验证 restart-policy 的行为。
 - `runtime-cli.test.mjs`：真实子进程模拟 login/logout；验证页面选项、保存握手、取消与超时。
 - `runtime-supervisor.test.mjs`：覆盖三平台监督、重复退出与启动竞态；真实 NSIS SDK 验证安装等待 runtime 收尾；使用 Electron 22 形状的 frame 验证端点、设备和状态查询，重载或销毁拒绝迟到凭据。

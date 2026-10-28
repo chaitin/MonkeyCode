@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖真实 Electron、Go runtime、引擎与回环控制面替身；受限 CI 容器可显式设置 MONKEYAI_TEST_NO_SANDBOX=1。
- * [OUTPUT]: 验证桌面握手、资源配置、工具调用和来源隔离。
- * [POS]: 桌面资源烟测；所有运行数据使用临时 profile。
+ * [OUTPUT]: 验证桌面握手、资源配置、逐轮规则启停和来源隔离。
+ * [POS]: 桌面资源烟测；按本轮用户内容定位模型请求，所有运行数据使用临时 profile。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 // main 与 runtime 之间只有 init 行（stdin）与 ready 状态行（stdout）：main 自己也经 WebSocket 连 /acp（不带 Origin 的本机客户端），
@@ -184,7 +184,17 @@ try {
   assert.equal(result.ok, true)
   assert.ok(requests.some(request => JSON.stringify(request.messages).includes('DESKTOP_EXPERT_MARKER')))
   const rules = request => JSON.stringify(request.messages.filter(message => ['system', 'developer'].includes(message.role)))
-  const requestFor = text => requests.find(request => request.stream && Array.isArray(request.tools) && JSON.stringify(request.messages.filter(message => message.role === 'user').at(-1)?.content).includes(text))
+  // ---- 本轮请求匹配 ----
+  // 引擎会在提问后追加 user 角色的提醒。只查最后一次回复之后的消息，避免历史提问误匹配。
+  const requestFor = text => {
+    const request = requests.find(request => {
+      if (!request.stream || !Array.isArray(request.tools)) return false
+      const turn = request.messages.slice(request.messages.findLastIndex(message => message.role === 'assistant') + 1)
+      return turn.some(message => message.role === 'user' && JSON.stringify(message.content).includes(text))
+    })
+    assert.ok(request, `未捕获测试提问对应的本轮模型请求：${JSON.stringify(text)}（共捕获 ${requests.length} 个请求）`)
+    return request
+  }
   assert.match(rules(requestFor('Verify desktop integration.')), /DESKTOP_TEAM_RULE_MARKER/)
   assert.match(rules(requestFor('Verify enabled personal rule.')), /DESKTOP_PERSONAL_RULE_MARKER/)
   assert.doesNotMatch(rules(requestFor('Verify disabled personal rule.')), /DESKTOP_PERSONAL_RULE_MARKER/)
@@ -203,5 +213,5 @@ try {
   clearTimeout(timer)
   server.closeAllConnections()
   await new Promise(resolve => server.close(resolve))
-  rmSync(directory, { recursive: true, force: true })
+  rmSync(directory, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 })
 }
