@@ -218,7 +218,7 @@ setTimeout(() => { console.error('HTML preview check timed out during ' + phase)
 `)
 let timer
 try {
-  await build({ entryPoints: [join(directory, 'entry.cjs')], outfile: join(directory, 'main.cjs'), bundle: true, platform: 'node', format: 'cjs', external: ['electron'], plugins: [viteAssets()], logLevel: 'warning' })
+  await build({ entryPoints: [join(directory, 'entry.cjs')], outfile: join(directory, 'main.cjs'), bundle: true, platform: 'node', format: 'cjs', external: ['electron', 'playwright-core'], plugins: [viteAssets()], logLevel: 'warning' })
   const proc = spawn(require('electron'), [join(directory, 'main.cjs')], { env: electronEnvironment(), stdio: ['ignore', 'pipe', 'pipe'] })
   let stdout = '', stderr = ''
   proc.stdout.on('data', data => { stdout += data })

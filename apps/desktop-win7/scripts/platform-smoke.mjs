@@ -14,6 +14,12 @@ import { build } from 'esbuild'
 import { electronEnvironment } from '../../desktop/scripts/electron-environment.mjs'
 import { viteAssets } from './vite-assets.mjs'
 
+// 与 electron.vite.config.ts 一致：兼容版把独立浏览器截图换成明确拒绝的适配器，不把 playwright-core 打进 Node 16 宿主
+const legacyAdapters = () => ({ name: 'legacy-adapters', setup(build) {
+  build.onResolve({ filter: /(?:^|\/)browser-preview(?:\.ts)?$/ }, args => /[\\/]desktop[\\/]src[\\/]main$/.test(args.resolveDir)
+    ? { path: resolve(import.meta.dirname, '../src/adapters/browser-preview.ts') } : null)
+} })
+
 const require = createRequire(import.meta.url)
 const dir = mkdtempSync(join(tmpdir(), 'monkeyai-legacy-platform-'))
 const source = name => JSON.stringify(resolve(import.meta.dirname, name))
@@ -181,7 +187,7 @@ app.whenReady().then(async()=>{
 }).then(()=>{previews?.release();server?.closeAllConnections();server?.close();app.exit(0)}).catch(error=>{console.error(phase,error);app.exit(1)});
 `)
 try {
-  await build({ entryPoints:[join(dir,'entry.ts')],outfile:join(dir,'main.cjs'),bundle:true,platform:'node',format:'cjs',target:'node16.17',external:['electron'],nodePaths:[resolve(import.meta.dirname,'../node_modules')],plugins:[viteAssets()],logLevel:'warning' })
+  await build({ entryPoints:[join(dir,'entry.ts')],outfile:join(dir,'main.cjs'),bundle:true,platform:'node',format:'cjs',target:'node16.17',external:['electron'],nodePaths:[resolve(import.meta.dirname,'../node_modules')],plugins:[viteAssets(),legacyAdapters()],logLevel:'warning' })
   const child=spawn(require('electron'),[join(dir,'main.cjs')],{env:electronEnvironment(),stdio:['ignore','pipe','pipe']})
   let output=''
   child.stdout.on('data',data=>{output+=data;process.stdout.write(data)})

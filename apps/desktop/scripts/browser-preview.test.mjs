@@ -78,10 +78,12 @@ function fixture(plans = ['ok'], fontError) {
 }
 
 test('browser discovery requires an existing executable and honors explicit paths', () => {
-  const module = load(entry, { 'node:fs': { existsSync: path => path === '/chosen/browser' || path === '/apps/Microsoft/Edge/Application/msedge.exe' } })
+  // 候选路径用宿主的 path.join 拼接：Windows 主机上是反斜杠，期望值必须同样拼，不能写死正斜杠
+  const edge = join('/apps', 'Microsoft/Edge/Application/msedge.exe')
+  const module = load(entry, { 'node:fs': { existsSync: path => path === '/chosen/browser' || path === edge } })
   assert.equal(module.previewBrowserExecutable('linux', { MONKEYAI_PREVIEW_BROWSER: '/chosen/browser' }), '/chosen/browser')
   assert.throws(() => module.previewBrowserExecutable('linux', { MONKEYAI_PREVIEW_BROWSER: '/missing' }), /browser_not_found/)
-  assert.equal(module.previewBrowserExecutable('win32', { PROGRAMFILES: '/apps' }), '/apps/Microsoft/Edge/Application/msedge.exe')
+  assert.equal(module.previewBrowserExecutable('win32', { PROGRAMFILES: '/apps' }), edge)
   assert.throws(() => module.previewBrowserExecutable('linux', {}), /browser_not_found/)
 })
 test('dedicated browser uses a sandbox, fresh profile, fixed pixels and forceful cleanup', async () => {
