@@ -119,6 +119,8 @@
 
 上述是原上报契约。远程接入后，设备证明把 OAuth 授权族绑定到 owner/machine；服务端从该绑定校验 session:report 和会话宿主，X-MAI-Machine-ID 只做一致性检查。托管关闭远程后仍可用有效绑定上报；新登录通过只认证握手恢复绑定，不恢复远程开关。已验证设备不降级接受旧自报身份，见[服务端设备证明契约](REMOTE-RUNTIME-BACKEND.md#4-设备证明与后续独立授权)。
 
+独立运行补充：会话 `client.type=runtime` 描述执行宿主，Desktop 托管为 desktop；控制端来源继续使用 input.origin。服务端会话枚举、数据库 CHECK、统计筛选和管理端展示均需接受 runtime。2026-10-22 的缺口与验收清单见[独立会话上报补齐](REMOTE-RUNTIME-BACKEND.md#101-独立运行会话上报补齐2026-10-22)。独立客户端在设备证明完成后才发送业务请求，OAuth 已兑换不等于设备已绑定。
+
 ### 2.5 设置与开关
 
 `GET /api/v1/settings` 不是会话上报协议的一部分，它是 runtime 启动后按 ETag 读取并轮询的现有设置接口。本方案在 `settings` 里新增一段：

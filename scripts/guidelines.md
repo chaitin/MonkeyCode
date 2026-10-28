@@ -7,6 +7,15 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 
 成员清单：
 
+- `package-runtime.mjs`：Linux 单文件组包，开发和正式构建均拒绝引擎环境覆盖；二进制、摘要、许可与修订取同一锁定来源，子进程不接收私钥。
+- `runtime-release.mjs`：runtime 发行清单、固定产物路径、固定签名标识、Ed25519 信封和字节校验。
+- `runtime-release.test.mjs`：发行字节绑定、单公钥验签与私钥隔离；真实组包入口在构建前拒绝引擎覆盖配置。
+- `publish-runtime.mjs`：沿共享上传根先创建 runtime 目录，再上传版本文件；核验公开下载后推广频道。
+- `publish-runtime.test.mjs`：真实 HTTP/WebDAV 拒绝缺失父目录，验证首次发布、重复发布、损坏路由与覆盖拒绝。
+- `runtime-installer-config.mjs`：从公开下载根和单个公钥生成两版 Desktop 的安装配置，签名标识固定，拒绝误传私钥。
+- `runtime-installer-config.d.mts`：上述构建配置函数的类型边界。
+- `test-runtime-install.mjs`：bash、tcsh 各用全新 systemd 容器验收完整生命周期；普通容器另验自动手动模式、直接启动和维护互斥；复用测试与发行物，不挂载宿主数据。
+
 - `prepare-win7-acceptance.mjs`：使用同一锁定 SDK 生成 Root、PTY、VT 和生命周期探针；仅 Root 探针强制 Openat 回退，并注入目录查询参数错误，验证真实重试分支；连同锁定 WinPTY、官方 Electron、许可及摘要准备验收工具包。
 - `win7-acceptance.ps1`：PowerShell 2.0 验收入口；支持只执行 Go 终端原生探针，不使用发行主程序的 Node 模式。
 - `win7-acceptance.test.mjs`：缺少套件、失败、异常、空输出、超时或跳过均不得记作原生验收通过。

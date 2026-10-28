@@ -8,7 +8,10 @@
 
 - `ui-scale.ts`：在实际承载工作台、浏览器和 HTML/Office 预览的 WebContents 上恢复并同步界面缩放；仅使用 Electron 22 已有接口，导航重新应用、销毁释放监听。HTML 离屏导出使用独立 session，防止同源缩放影响产物尺寸；菜单缩放与设置共用偏好。
 
+- `os-info.ts`：读取并缓存系统名称、系统版本和设备名；鸿蒙版本来自随包 deviceinfo 原生模块，供登记与诊断共用。
 - `runtime-env.ts`：仅鸿蒙启动子进程时补充 shell 环境，普通平台继承现有环境。
+- `runtime-installer.ts`：设备页的安装命令与原生下载入口，核对控制端账号及主 frame，校验完整下载后保存。
+- `runtime-installer-release.ts`：Ed25519 发行清单、目标能力和产物入口核验，生成固定版本与摘要的 Linux 命令。
 - `ohos-file-access.ts`：鸿蒙 picker 返回后固定目录授权；本机 runtime 就绪后恢复项目与会话目录授权。
 - `titlebar-ohos.ts`：鸿蒙标题栏的拖动、窗口按钮与最大化状态通道；按可信主 frame 查找窗口。
 - `titlebar-colors.ts`：按宿主策略提供透明或主题实色的原生按钮背景；现代宿主透出页面，Win7 对齐普通底色或浮雕颗粒面的平均色，避免黑块并保留正确的悬停明暗；符号色随主题，system 才跟随系统明暗。
@@ -44,7 +47,7 @@
 - `design-provider.ts`：入口路径由宿主注入的设计能力进程（apps/design-provider，docs/RUNTIME-ARCHITECTURE.md 第 6 节）：随应用启动，自己连 runtime 注册设计能力。
 - `dpapi.ts`：与随包 DPAPI 解密程序（monkeyai-dpapi，仅 Windows）的进程边界：密文经 stdin 交出、明文从 stdout 读回，不弹窗口，失败一律带 chrome_import_unavailable。
 - `device-windows.ts`：主进程按工作台页面保存设备与账号代次，拒绝目标替换和迟到连接结果；旧服务端保留明确的本机作用域。
-- `device-connections.ts`：按设备串行申请和续期；握手拒绝当前票据时沿原连接重新核验，迟到失败不覆盖新票据；关窗暂停续期，失效连接经服务端确认后丢弃。
+- `device-connections.ts`：按设备串行申请和续期；按指定票据沿原连接核验端点和文件域名，迟到请求不覆盖新票据；关窗暂停续期，失效连接经服务端确认后丢弃。
 - `device-directory.ts`：可信设备选择、同窗口工作台与独立窗口入口；账号、设置与结构化读取诊断独立准入，本机执行及访问开关仍隔离；列表失败把原因码交给界面。
 - `device-session.ts`：按账号和完整设备键生成短分区目录，首次打开原子迁移旧目录并保留恢复记录；冲突或迁移失败拒绝空分区回退。协议走平台，控制面 HTTP/WS 来源写入响应头 CSP，不改 HTML 正文；仅未打包且同源的开发页面按实际内联脚本哈希授权 React Refresh，HTML 导航去除缓存校验头且响应不缓存，避免 304 丢失 CSP；打包页面保持 script-src 'self'；账号删除覆盖新旧目录。
 - `design-provider.ts`：设计能力进程的启动与重启；init 消息带 `debug: !app.isPackaged`，打包构建下 provider 不读取 respub 调试 secret。

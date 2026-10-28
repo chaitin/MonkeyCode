@@ -8,7 +8,7 @@
 
 2026-10-17 客户端设备工作台调整不新增服务端接口。默认同窗口切换与可选独立窗口复用同一设备、连接和票据协议。账号资源管理复用已有账号 API，目标执行配置与资源准备继续由 runtime 提供。下文既有资源读取与写入代理保留兼容契约，不代表应用资源页面必须经过远程执行设备。
 
-[远程终端方案](REMOTE-TERMINAL-PLAN.md#11-服务端需要修改什么)扩展既有代理：在 `monkeyai_runtime.features` 声明布尔位 `terminal_ws: true`，新增 `/proxy/terminal` 数据 WebSocket 路径，按 session:control 验权并支持 monkeyai.terminal.v1 子协议。执行端 runtime 结合后端可用性和连接权限返回 `_meta.terminal`；Web 校验版本、解析配置及预算，只读取 initialize，不直接读取发现文档。设备、票据、授权与数据库结构沿用。
+服务端团队按[远程终端服务端实施契约](REMOTE-TERMINAL-BACKEND.md)扩展既有代理：在 `monkeyai_runtime.features` 声明布尔位 `terminal_ws: true`，新增 `/proxy/terminal` 数据 WebSocket 路径，按 session:control 验权并支持 monkeyai.terminal.v1 子协议。执行端 runtime 结合后端可用性和连接权限返回 `_meta.terminal`；Web 校验版本、解析配置及预算，只读取 initialize，不直接读取发现文档。设备、票据、授权与数据库结构沿用。
 
 截至 2026-10-18，本仓 runtime 与测试中转已经接线。MonkeyCode 的 `feat/remote-terminal` 工作树在 `0c2f7d16` 上完成代理扩展，真实 PostgreSQL 回归和真实 runtime + Web 客户端跨仓测试通过，覆盖执行、断开保活、续接、接管、尺寸和关闭。本轮未部署 115，不能由这些隔离测试推断线上状态。全量后端测试中的账单统计 404 已在未修改的基线复现，完整套件尚未全绿。
 
@@ -73,7 +73,7 @@ device:bind device:connect device:manage device:publish files:read files:write r
 
 客户端复用同一次 OAuth 发现请求，取上述固定清单与 scopes_supported 的交集；未知权限不申请，重复项只保留一次。旧服务端未声明这些权限时省略 scope，保留已有登录语义。远程服务端应在发现中列出已实现的权限，并为 Desktop 配置相应的可授权范围；支持声明不代表用户已获授权。
 
-scope 只进入用户确认的新授权请求。授权码兑换、刷新和撤销不追加 scope；已有授权不会因升级客户端或刷新 token 获得新权限。升级后需要重新登录，以服务端实际批准的授权为准。
+scope 只进入用户确认的新授权请求。授权码兑换、刷新和撤销不追加 scope；已有授权不会因升级客户端或刷新 token 获得新权限。普通客户端或服务端升级不要求重新登录；只有新增权限超出已有授权，或刷新凭据已失效时，才需要重新授权。以服务端实际批准的授权为准。
 
 ### 编码与错误
 
@@ -97,7 +97,7 @@ OAuth 接口使用表单编码及 OAuth 错误形状。新增 REST 与隧道消�
 
 ### 安装身份与首次发布
 
-machine_id 沿用本地安装 UUID。设备执行私钥按 server/user 保存，由当前数据密钥封装，在证明前落盘。Desktop 和随包 runtime 使用同一个安装标识；一个 owner/machine 只有一套执行绑定。
+machine_id 沿用本地安装 UUID。设备证明状态按 server/user 保存，由当前数据密钥封装，在证明前落盘。托管模式在 profile 生成执行种子；全新独立安装从受限密钥文件提供固定种子，设备授权申请与后续证明使用同一公钥。Desktop 和随包 runtime 使用同一个安装标识；一个 owner/machine 只有一套执行绑定。
 
 客户端将设备种子和登记版本保存在原 profile 的 `device.enc.json`。封装复用数据密钥的 AES-256-GCM，写入复用原子替换与文件同步。明文内容固定 server_id、owner、machine 和已确认 issuer。首次建文件前核对原凭据所属服务器与账号；无法解密、归属冲突或落盘失败时保留原文件并拒绝确认。设备密钥不随 OAuth token 换发。
 
@@ -145,7 +145,15 @@ owner 和 grant_id 来自认证。服务端按 owner/machine 查询设备，验�
 
 成功响应增加 server_id、machine_id、grant_id 和已批准 scope。执行端验证 /api/v1/me 后原子落盘，控制握手证明后才能发布执行服务；待证明授权不能上报为已上线。取消或落盘失败撤销未采用的凭据，--json 不输出秘密。
 
+2026-10-20 客户端已接通设备码 CLI、独立安装身份和 standalone 发布；真实服务端联合验收仍待完成。设备码 token 响应须包含非空 access_token/refresh_token、Bearer token_type、正整数 expires_in、上述三个小写 UUID 和空格分隔的 scope 字符串。client 将调用方请求的 scopes 作为必需权限；批准集合不匹配会拒绝采用并撤销已取得的 token。发现、验证地址和 token/revoke 端点必须与配置的 server 同源；设备码流程不跟随重定向、不猜测未声明的设备授权入口。
+
+interval 省略时使用 5 秒，slow_down 每次增加 5 秒；expires_in 和 interval 使用整数秒，设备码有效期客户端最多接受一小时。尚未兑换时取消只停止轮询，待服务端申请记录到期；已经取得 token 后，用户校验、归属校验、保存失败或取消会撤销该 token。兑换网络失败不自动重新申请设备码，也不把未知结果当成成功。
+
 同设备重授权保留安装身份和公钥，替换专用执行授权。同机托管接管沿用原 machine_id、私钥和会话数据，先停止旧执行进程，再经新独立授权证明切换 deployment_mode；解绑原 host_grant_id，但不撤销 Desktop 自身的用户授权。
+
+独立 CLI 固定申请 `device:bind device:publish session:report`。执行所需的模型、资源读取及本网关密钥仍按专用授权的设备归属校验，不能因此允许申请其他设备的 ticket。发布要求 runtime_relay 与 device_grant，不能额外要求 desktop_managed；hello 使用 standalone，设备上报 client_type 使用 runtime。
+
+首个用户安装面向 Linux Server，见 [Headless 安装设计](RUNTIME-INSTALLATION-PLAN.md)。安装器以最终运行账号完成现有设备码 login，退出后再由 systemd 启动 serve；安装状态复用本机记录和 status，公开设备回执由安装器生成。自有服务器接入不另增安装配对 REST 接口。客户端发行链路负责完整包，服务端团队仍需验证上述执行授权和上线契约。Desktop 原地接管后续单独验收。
 
 凭据中保存实际 client_id，贯穿登录、刷新和撤销。旧凭据按 desktop client 解释，独立 token 不得使用 desktop clientId 刷新。
 
@@ -231,7 +239,11 @@ version 为非空字符串或非负 JavaScript 安全整数，由服务端维护
 
 features 的值均为布尔值。终端扩展实施后可增加 `terminal_ws: true`；缺失或 false 时不开放远程终端，也不影响执行端的本机终端。该扩展不使用数字版本位，终端业务版本由 initialize 中的 `_meta.terminal.version` 表达。
 
-客户端沿用用户配置的 server 协议，无需额外开关。HTTP server 使用 HTTP API、WS 隧道和 HTTP 文件地址；HTTPS server 对应 HTTPS、WSS 和 HTTPS。issuer 必须与 server 一致；发现地址协议不匹配时拒绝，不自动换协议重试。发现文档必须不带凭据就能读到：返回 404、跳转、401、403 或登录页之类的非 JSON 响应时，客户端一律视为服务端未提供扩展，只显示尚未提供远程访问，不报错也不重试，部署在 SSO 网关之后的服务端需要放行这个路径。网络失败和 5xx 等其他状态码按故障重试；声明了 monkeyai_runtime 但内容不合规才按配置错误处理。代理 http_base 固定为 server 基址加目标设备路径；签发的原始文件链接须匹配 files_origin，归一后的文件地址须匹配 http_base。
+在线执行端每分钟重新发现；本机状态页的主动刷新也触发一次合并请求。签名公钥原地更新，未知能力位不触发重连。`terminal_ws`、bridge_url 或 files_origin 变化时，执行端关闭旧访问连接并用原授权重建隧道，控制端沿既有重连流程重新 initialize。该过程不重新登录、不改变远程访问开关，也不结束执行端已有任务或终端。能力撤回后，新连接不再声明该能力。
+
+发现的临时网络故障和 5xx 不主动断开在线隧道，访问租约仍按自己的期限核验。协议不兼容、无效声明或必需能力撤回时先停止访问；若设备已保存开启状态，继续按现有指数退避重新发现，校验通过后用原授权重建隧道。身份改变、凭据失效、权限拒绝或明确撤销仍停止自动恢复。暂停和关闭优先于迟到的发现结果；自动重连不携带新的恢复撤销意图。
+
+客户端沿用用户配置的 server 协议，无需额外开关。HTTP server 使用 HTTP API、WS 隧道和 HTTP 文件地址；HTTPS server 对应 HTTPS、WSS 和 HTTPS。issuer 必须与 server 一致；发现地址协议不匹配时拒绝，不自动换协议重试。发现文档必须不带凭据就能读到：返回 404、跳转、401、403 或登录页之类的非 JSON 响应时，视为服务端未提供扩展。没有保存开启状态时，只显示尚未提供远程访问，不主动重试；已开启的执行端按前段停止访问并退避发现。部署在 SSO 网关之后的服务端需要放行这个路径。网络失败和 5xx 等其他状态码按故障重试；声明了 monkeyai_runtime 但内容不合规才按配置错误处理。代理 http_base 固定为 server 基址加目标设备路径；签发的原始文件链接须匹配 files_origin，归一后的文件地址须匹配 http_base。
 
 公钥直接随该发现响应发布，首期不新增专用公钥端点。只从已确认的 issuer 更新，沿用其 HTTP/HTTPS 协议，不能采纳客户端或资源目录指定的任意地址。新公钥先发布再签发，保留覆盖缓存和有效租约的重叠期。HTTP/WS 不提供传输加密；此选择不改变签名、归属、权限、期限和禁止重定向的校验。
 
@@ -269,6 +281,8 @@ ticket 使用 32 字节随机值，默认有效期 15 分钟，只存 hash。控
 http_base 从受信任的部署配置生成，不采纳客户端的 publicBase 或任意 Host/转发头。票据失效和权限收窄必须传播到已有代理流，不能只检查建立连接的瞬间。
 
 控制端本机 runtime 会把发现结果中的 files_origin 附加到宿主 DeviceTicket/RuntimeEndpoint，供主进程校验签发接口返回的原始文件链接。实际文件请求统一使用 http_base。files_origin 是客户端内部字段，不要求连接接口再增加一次发现请求或重复返回同一配置。
+
+每次建立远程 ACP 连接前，Web 先取得宿主当前票据，再沿原逻辑连接核验该票据，刷新可信文件域名。已有在途续期先完成，再核验其返回的票据；不能只提交旧 ACP 曾用过的 token。核验失败不回退旧端点，成功后才 initialize 并绑定文件读取器。此流程复用现有票据接口，不扩大权限或增加逻辑连接配额。
 
 首版控制客户端要求 http_base 等于当前服务器基址下的 `/api/v1/endpoints/{machine_id}/proxy/`，并拒绝连接接口的重定向。与请求目标不符的 machine_id、续期返回另一 connection_id、无共同协议、无效权限或不合理剩余寿命均拒绝。runtime 从 expires_in 扣除请求耗时，main 再用单调计时安排续期，不向界面提供 OAuth。
 
@@ -608,6 +622,26 @@ sessions.device_id 沿用执行安装含义；owner 与 device_id 从认证的�
 session_index 在服务端目录验收后启用。未启用时按目标 session/list 查询，只展示客户端已有的离线缓存。组织策略禁止会话元数据上传时不启用聚合目录；中转不默认保存正文。
 
 首期模型和 MCP 网关密钥沿用目标 Desktop 语义。独立服务的网关密钥绑定 owner/machine 和专用执行授权，只允许操作本设备的密钥，专用授权撤销时失效。关闭托管远程访问不撤销本机网关密钥。
+
+### 10.1 独立运行会话上报补齐（2026-10-22）
+
+用户在 115 实测发现独立设备的会话 PUT 返回 `400 invalid_state: client.type 无效`。已读取 MonkeyCode 最新 main `8cba98fbb5b0746331d97999ac9c9ad96da258d9` 核对，接口校验和数据库约束均缺少 `runtime`。这是源码核对基线，不把它当作线上部署版本。
+
+`client.type` 描述执行宿主。独立运行填写 `runtime`，Desktop 托管填写 `desktop`；从哪种控制端发起输入由 `input.origin` 表达。接口仍为 `PUT /api/v1/sessions/{sessionId}`，不新增接口，也不扩大独立 OAuth 的权限。
+
+服务端团队需要完成以下修改；路径相对 MonkeyCode 仓库根：
+
+| 位置 | 修改要求 |
+| --- | --- |
+| `monkeyai/backend/internal/session/agent.go` | `validateSessionInput` 的 client.type 枚举加入 runtime；机器、用户、授权族和 session:report 校验继续执行 |
+| `monkeyai/backend/migrations/` | 新增增量迁移，放宽 sessions_client_type_check，保留 desktop/web/extension/mobile/unknown 并加入 runtime；只改 Go 校验仍会被数据库拒绝 |
+| `monkeyai/backend/internal/stats/reporting_filter.go` | client_type 筛选接受 runtime；统计按真实宿主归类 |
+| `monkeyai/backend/api/agent.yaml`、`api/admin.yaml` | 同步请求体与筛选参数枚举，更新生成结果 |
+| `monkeyai/admin/src/components/client-distribution-cards.tsx`、`pages/client-analysis-page.tsx` | 分布和筛选加入 runtime，显示为“独立运行”；汇总包含该类会话 |
+
+验证必须经过真实路由和数据库：有效独立授权完成设备证明后，提交 client.type=runtime 的会话 PUT 成功；相同宿主幂等重放、后续轮次 POST 与 runtime 筛选成功；其他设备或用户不能认领该会话，任意未知 type 仍被拒绝；原 Desktop 上报保持兼容。已有 invalid_state 本地报告保留，后端修复后按退避重试或重启 runtime 补传，不删除历史来规避错误。
+
+同一批日志中的初始 403 是另一问题：OAuth 兑换完成时，授权族的设备私钥证明尚未完成。客户端已修正顺序，在校验并持久化控制 ready 后才放行业务请求；只认证绑定与发布绑定均适用，不等待数据通道附着。后端继续拒绝未绑定授权的 API key 创建与设备写入，不通过放宽鉴权解决时序问题。
 
 ## 11. 数据模型与迁移
 

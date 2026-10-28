@@ -20,7 +20,7 @@ git submodule update --init --recursive
 
 默认构建要求子模块的工作区干净，且 checkout 的 commit 与主仓库记录的指针一致。高级开发仍可通过 `MONKEYAI_OHMYAGENT_SRC=/path/to/OhMyAgent` 使用独立源码，有本地修改时版本标记为 `-dirty`。发行模式（配置了更新根目录）下 `pnpm package` 直接拒绝这种覆盖。
 
-运行时是 Go 内核（`apps/runtime`）：`pnpm runtime:go` 把它编到 `apps/desktop/resources/bin/<os>-<arch>/monkeyai-runtime`（与引擎同目录；`--os`/`--arch` 可交叉编译；Windows 目标还会把锁定的 WinPTY 放进旁边的 `winpty/`，1809 一代系统没有可用的 ConPTY 时 runtime 用它），`pnpm dev` 会先编它，`pnpm package` 按目标编译并校验产物里带着它。`pnpm test:runtime-go` 核对方法表并跑 `go vet` 与 Go 单元测试；`pnpm contract` 先构建再让契约套件对它跑一遍。
+运行时是 Go 内核（`apps/runtime`）：`pnpm runtime:go` 把它编到 `apps/desktop/resources/bin/<os>-<arch>/monkeyai-runtime`（与引擎同目录；`--os`/`--arch` 可交叉编译；Windows 目标还会把锁定的 WinPTY 放进旁边的 `winpty/`，1809 一代系统没有可用的 ConPTY 时 runtime 用它）。`pnpm dev` 先执行 `pnpm engine`，再执行 `pnpm runtime:go`，防止切换分支或 rebase 后复用旧引擎；默认引擎取仓库锁定提交，显式源码覆盖遵循上文规则。`pnpm package` 按目标编译并校验两份产物。`pnpm test:runtime-go` 核对方法表并跑 `go vet` 与 Go 单元测试；`pnpm contract` 先构建再让契约套件对它跑一遍。
 
 Windows 上导入 Chrome 登录状态要解开被 DPAPI 保护的密钥，这一步由 `apps/dpapi` 完成：零依赖的 Go 程序（`pnpm dpapi` 编成 `monkeyai-dpapi.exe`，只有 Windows 目标的包里会带上），主进程只经 stdin/stdout 与它交换 base64 密文，不再调 PowerShell——受限语言模式或安全软件会拦掉那条路。`pnpm test:dpapi` 跑它的 `go vet` 与单元测试，Windows CI 上还会真跑一次 `CryptProtectData`/`CryptUnprotectData` 往返。这条路的边界是 Chromium 自己的两种加密格式：`Local State` 里的密钥和 cookie 值都以 `v10`/`v11` 开头时才由本机用户密钥（DPAPI）保护，Chrome 127 起默认启用的 App-Bound Encryption 写的是 `v20`，密钥由 Chrome 自己的提权服务持有，这个程序解不开——那样的用户会导入到 0 条 cookie（界面显示未导入到登录状态）而不是报错，此时不要当成解密故障排查。
 
@@ -248,3 +248,42 @@ codesign --verify --deep --strict --verbose=2 /path/to/MonkeyAI.app
 xcrun stapler validate /path/to/MonkeyAI.app
 spctl --assess --type execute --verbose=4 /path/to/MonkeyAI.app
 ```
+
+## 独立 runtime 单文件发行
+
+Linux Server 使用一个内嵌 OMA 的可执行文件。当前独立产物支持 Linux x64；控制端可以是 Mac 或 Windows Desktop。安装行为见 [RUNTIME-INSTALLATION-PLAN.md](RUNTIME-INSTALLATION-PLAN.md)。
+
+独立包的开发与正式构建均只使用仓库锁定的引擎。若环境中设置了 MONKEYAI_OHMYAGENT_SRC 或 MONKEYAI_OHMYAGENT_REV，组包在编译前明确拒绝；先取消覆盖配置再重跑。内嵌二进制、许可与 engineRevision 因此来自同一份源码。
+
+```sh
+pnpm package:runtime --development
+pnpm test:runtime-install
+```
+
+产物为 `dist/runtime/<version>/linux/x64/monkeyai-runtime`，内嵌引擎和许可。开发构建在 bundle-info 中标记 development，不签发正式频道。安装测试分别启动隔离的 systemd 容器与普通无 systemd 容器，只复制测试程序及发行文件，不向宿主机安装服务；开发机须有 Docker。测试包含签名互通、授权、真实 OMA、升级、持久会话和卸载重装；systemd 另验重启，manual 另验前台 run 及运行中维护拒绝，后端和模型使用替身。
+
+正式构建使用 `pnpm package:runtime`，继续要求干净工作区、版本 tag 与 main 来源。以下配置分开注入：
+
+| 配置 | 使用位置 |
+| --- | --- |
+| `MONKEYAI_UPDATE_BASE_URL` | 公开下载根；runtime 追加 `/runtime/`，与 Desktop 平台目录分开 |
+| `MONKEYAI_RUNTIME_SIGNING_KEY` | 仅 runtime 构建步骤读取的 Ed25519 PKCS#8 PEM 私钥 |
+| `MONKEYAI_RUNTIME_PUBLIC_KEY` | 对应的 SPKI PEM 公钥，随两版 Desktop 构建内嵌 |
+| `MONKEYAI_RUNTIME_UPLOAD_URL` | 可选的 runtime 专用 WebDAV 根，直接对应公开的 `/runtime/` 文件集合 |
+| `ARTIFACTS_WEBDAV` | 未指定专用上传根时，沿用此上传根并追加 `runtime/` |
+
+发行只配置一对密钥。公钥在 Actions Variables 配置，私钥与上传凭据使用 Secrets。Desktop 工作流只接收公钥；签名私钥和上传凭据从 Go、引擎及前端构建子进程环境中剥离。不要将私钥写入 public key 配置。
+
+```sh
+pnpm package:runtime
+pnpm test:runtime-install
+pnpm publish:runtime
+```
+
+`publish:runtime` 验证本地签名与文件摘要，使用 `If-None-Match: *` 保护版本文件，随后从公开 URL 下载核对字节，最后发布 `channels/stable.json`。该 JSON 同时包含 keyId、base64 payload 和签名。沿用 ARTIFACTS_WEBDAV 时，先在该根创建 runtime/，再逐级创建版本目录，避免首次发布因父目录缺失返回 409。上传入口必须映射到公开下载源；只有内部归档不足以完成发布，公开路径错误时不推广频道。
+
+当前工作区的公开根配置为 `https://release.monkeycode-ai.com/public/monkeyai/desktop`，runtime 频道路径为其下的 `/runtime/channels/stable.json`。2026-10-21 只读检查返回 404；正式频道尚未发布。该地址是配置值，不在业务代码中写死。
+
+`.github/workflows/runtime.yml` 支持版本 tag 正式发布和手动开发构建。正式运行还需配置签名与上传凭据；Actions artifact 只用于留存测试产物，不能代替用户下载源。设备页核验频道、文件地址和目标服务端能力后，才开放复制安装命令与下载。
+
+独立包的更新源与公钥编入 bundle-info 的 updates 字段。正式构建从签名私钥导出唯一公钥，签名标识固定为 `runtime-v1`。已安装命令 `sudo monkeyai-runtime upgrade` 使用该信任根检查频道，下载校验完成后自动停启。未发布频道或开发包缺少可信公钥时，仍可运行新文件的 `sudo ./monkeyai-runtime upgrade`。

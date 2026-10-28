@@ -305,17 +305,17 @@ main 的 ACP 客户端用 ACP SDK 的 `createWebSocketStream`（Electron 主进�
 
 ## 7. 身份
 
-runtime 二进制有三个子命令：`login`、`serve`、`logout`。
+runtime 提供 `login`、`serve`、`logout`、`status` 和 `version`。下表描述既有 Desktop 与 `--profile-dir` 回环登录；无 Desktop 的 `--state-dir` 模式见第 7.2 节。
 
-| | desktop 托管 | 独立运行 |
+| | desktop 托管 | 旧直接 CLI（--profile-dir） |
 |---|---|---|
-| 数据密钥 | main 生成、safeStorage 保管（`accounts.ts` 的 `getDataKey`），启动 `serve`/`logout` 时随 init 行、`login` 时随 save 行经 stdin 一次性给出 | 同样经 stdin 的 init 行给；密钥文件或 systemd 凭据这类来源是 S5 的事 |
+| 数据密钥 | main 生成、safeStorage 保管（`accounts.ts` 的 `getDataKey`），启动 `serve`/`logout` 时随 init 行、`login` 时随 save 行经 stdin 一次性给出 | 同样经 stdin 的 init 行给；不属于 --state-dir 安装模式 |
 | 登录 | main 运行 `monkeyai-runtime login --server <url> --no-browser --lang <zh-CN\|en-US>`，写完 stdin 的 init 行（`{"type":"init"}`，这时还不知道登录的是谁，不给目录和密钥）后一直拿着 stdin（关闭即取消）：runtime 起回环回调，stdout 打出 `{"event":"authorize","url":…}`，main 用系统浏览器打开；授权完成后打出 `{"event":"user","user":…}`，main 据此定下 profile 目录（新账号按用户 ID 建，旧账号复用）与数据密钥，写一行 `{"type":"save","profileDir":…,"dataKey":…}`，runtime 落盘后打出 `{"event":"done","user":…}`；失败打出 `{"event":"error","reason":…}`（退出码 0/1/2，`reason` 只有错误码）。save 行之前取消会撤销已拿到的 token；save 行写出之后只剩本机落盘，不再打断。`--user <id>` 限定登录的必须是这个用户，登成别人就以 `user_mismatch` 失败并撤销新 token（desktop 不传它：登录的是谁就切到谁，账号按用户 ID 对回） | 同一条命令带 `--profile-dir <dir>`：init 行里给 dataKey，授权完直接落盘，不等 save；不带 `--no-browser` 时 runtime 自己打开系统浏览器，或照 stdout 的地址粘贴 |
 | 凭据 | `<profile>/credentials.enc.json`：用数据密钥封装的 refresh token、access token、网关调用密钥；格式沿用 `runtime/crypto.ts` 的 AES-256-GCM 信封 | 同左 |
 | 续期 | `serve` 在 access token 到期前 5 分钟刷新 | 同左 |
 | 退出 | `_monkeyai/auth/logout`：撤销网关密钥（`internal/sync` 的 `RevokeKey`）与 token，删除凭据文件；main 再更新账号索引 | `monkeyai-runtime logout --profile-dir <dir> [--server <url>]`，stdin 的 init 行给密钥 |
 
-OAuth 流程沿用 PKCE 回环回调和已有授权端点，公开客户端仍是 `monkeyai-desktop`。发现响应声明 scopes_supported 时，runtime 在新登录中显式申请本版 Desktop 所需且受支持的权限，清单见[远程访问授权](REMOTE-RUNTIME-BACKEND.md#身份与权限)。旧服务端未声明这些权限时保留默认授权；刷新旧 token 不扩大范围。main 不再持有 token；renderer 仍只拿本机连接 token。
+现有 Desktop 和 `--profile-dir` CLI 沿用 PKCE 回环回调和已有授权端点，公开客户端仍是 `monkeyai-desktop`。二期独立授权模块见第 7.2 节。发现响应声明 scopes_supported 时，runtime 在新登录中显式申请本版 Desktop 所需且受支持的权限，清单见[远程访问授权](REMOTE-RUNTIME-BACKEND.md#身份与权限)。旧服务端未声明这些权限时保留默认授权；刷新旧 token 不扩大范围。main 不再持有 token；renderer 仍只拿本机连接 token。
 
 新登录在打开浏览器前完成权限发现。直接 404 或有效文档未声明权限时保留兼容；同源跳转返回有效文档也可继续。网络、正文传输中断、408、429 和 5xx 最多尝试三次。重试等待可取消，并遵守不超过五秒的 Retry-After；等待超限则直接报错。响应必须是完整且不超过 64 KiB 的单份 JSON。其他错误、跳转后的 404 和无效端点或权限声明均返回 `oauth_discovery_failed`，不发起授权或改写凭据。日志记录状态、原因、申请的已知权限和 token 响应中的已知权限，不记录凭据或服务端任意文本。已有凭据的刷新与撤销继续保留约定端点回退。
 
@@ -333,8 +333,24 @@ macOS 的 `pnpm dev` 先复制 Electron 到工程内的 `.cache/dev-electron/`�
 - **重新登录。** 同一地址重新登录、runtime 就绪时，main 经能力连接调 `_monkeyai/auth/credentials {server}`（只给 `_meta.role = capability` 的连接；`server` 必须是 runtime 正在用的服务器）让它重读凭据文件并入（`Identity.Reload`），立刻刷新目录，不重启、不打断正在跑的任务；runtime 没起来或没就绪就不管它——`serve` 在内存里没有 token 而要用 token 时会自己看一眼文件（login 可能刚写了新的一套），续期前也先重读。带 `tokens`/`gatewayKey` 的交接形式保留给独立运行与迁移。并入时两套 token 都在就留到期晚的那套，同一台服务器上已有的网关密钥保留，换了服务器的丢弃；凭据文件记着属于哪台服务器和哪个用户（`userId`），和 `init` 不一致的一律不用。
 - **续期。** 每次要用 access token 时，离到期不足 5 分钟就先换新，并发的请求只换一次并共享结果与错误。调用方取消或超时只结束自己的等待；共享续期继续完成，发现与 token 请求各自有 15 秒 HTTP 超时，避免取消一个页面影响其他请求或丢掉已轮换的凭据。网络波动、限流或服务端故障时保留凭据：旧 token 未被 401 拒绝且还有 30 秒以上就继续用，否则控制面返回 `Status 0 / token_refresh_failed`，提示检查网络或稍后重试，不误报重新登录。refresh token 被明确拒绝（`invalid_grant`）才丢掉 token，控制面请求以 401 提示重新登录，已有网关密钥保留。网络恢复后的自动续期仍以 refresh token 有效为前提；若服务端已轮换但响应丢失，旧凭据再次被拒时仍需要重新登录。续期期间退出了登录，换来的新 token 也撤销。控制面以 401 拒掉 access token 时（服务端撤销了，或重新登录换了一套而 runtime 还没重读），runtime 把它当作已到期：先看文件、再续期一次，换到了就把那个请求重发一次；换来的一分钟内又被拒就不再换，401 报给客户端提示重新登录。OAuth 端点只缓存服务器明确答复过的发现结果，网络不通时退回的约定路径下次再问。日志只记错误码，不记 token 或服务端的错误描述。
 - **退出。** main 的 `auth:logout` 先经自己的能力连接调 `_monkeyai/auth/logout`（最多等 10 秒）：runtime 用还有效的 access token 撤销网关密钥，删掉凭据文件，再撤销 refresh token 与 access token。runtime 没能确认（没起来、还在启动或退避中、超时）时，main 先停掉它（也取消退避中的重启，免得它起来后把凭据又写回去），再把数据密钥经 stdin 交给 `monkeyai-runtime logout --profile-dir <dir> --server <url>`：access token 快到期先续一次，用它删网关密钥，撤销两个 token，最后删文件（这个 profile 还有 serve 在跑、`runtime.lock` 被占时它报 `runtime_running` 退出，不抢）；main 再兜底删文件、改写 `auth.json`、更新账号索引。runtime 自己退出登录时若发现文件里还有一套 login 写的、它没采用的 token，也一并撤销。移除账号同样撤销 runtime 保管的凭据，再删本地数据。
-- **serve、login、logout 经凭据锁协调。** 三个进程可以同时活着（serve 跑着时 login 写新凭据，退出登录时 logout 子命令替没起来的 serve 收尾），各自都是"读一眼文件、决定、写或删"。改写凭据文件前都拿 profile 里的 `credentials.lock`（`internal/filelock`，操作系统持有，进程没了即释放），锁内只做本机文件读写，网络请求都在锁外：serve 续期在锁外换 token，锁内再看文件，login 写了另一套就以文件为准、撤销续出来的那套；建网关密钥时同样先看文件，密钥加在 login 刚写的 token 上；login 在锁内读旧文件（保留同一用户的网关密钥）再写；logout 子命令先撤销，最后在锁内核对文件还是开头读的那份才删，期间一次新登录写进来的凭据留着。等锁最多 5 秒，等不到记一笔照常往下做。serve 只读不写的路径（启动、内存没 token 时看文件、`Reload`）不拿锁：写入是临时文件加 rename，读到的总是完整的一份。main 这边，会写或删凭据文件的账号操作（登录、切到要重新登录的账号、退出、移除账号）在 `accounts.ts` 里排成一队：退出最后兜底删文件时，不会删掉一次并发登录刚写的凭据；排队中的登录被后来的操作取代就直接作废，不打开浏览器。
+- **serve、login、logout 经凭据锁协调。** 三个进程可以同时活着（serve 跑着时 login 写新凭据，退出登录时 logout 子命令替没起来的 serve 收尾），各自都是"读一眼文件、决定、写或删"。改写凭据文件前都拿 profile 里的 `credentials.lock`（`internal/filelock`，操作系统持有，进程没了即释放），锁内只做本机文件读写，网络请求都在锁外：serve 续期在锁外换 token，锁内再看文件，login 写了另一套就以文件为准、撤销续出来的那套；建网关密钥时同样先看文件，密钥加在 login 刚写的 token 上；login 在锁内读旧文件（保留同一用户的网关密钥）再写；logout 子命令先撤销，最后在锁内核对文件还是开头读的那份才删，期间一次新登录写进来的凭据留着。等锁最多 5 秒，失败即停止凭据事务，不绕过锁写入。serve 的启动、重读和 `Reload` 同样短暂持锁，以免 Windows 上读取文件阻止并发原子替换。main 这边，会写或删凭据文件的账号操作（登录、切到要重新登录的账号、退出、移除账号）在 `accounts.ts` 里排成一队：退出最后兜底删文件时，不会删掉一次并发登录刚写的凭据；排队中的登录被后来的操作取代就直接作废，不打开浏览器。
 - **HostLink 没有了。** 启动是 stdin 的 init 行与 stdout 的 ready 状态行；会话删除由 main 的能力连接收 `_monkeyai/session/deleted` 广播。
+
+### 7.2 二期独立授权与运行
+
+`identity.AuthorizeDevice` 使用 `monkeyai-runtime`，按 [RFC 8628](https://www.rfc-editor.org/rfc/rfc8628#section-3) 申请设备码并轮询。服务端必须声明设备授权入口、设备码 grant、device_grant 和所需 scopes；客户端核对 issuer，所有授权端点和用户验证地址必须与所选服务器同源，不跟随重定向。HTTP/HTTPS 沿用用户配置。
+
+调用方提供安装 machine_id、执行公钥、设备资料和本次必需 scopes。展示回调只包含 userCode、verificationUri、可选完整验证地址、有效期和轮询间隔。兑换码和 token 保留在包内，不输出或持久保存。interval 缺省 5 秒；slow_down 每次增加 5 秒。设备码有效期有一小时上限，拒绝、过期、取消及网络失败结束本次流程，不自动申请新码或重放未知兑换结果。
+
+成功回执须匹配 server_id、machine_id，带合法 grant_id 和全部请求的必需权限，再以 access token 验证 `/api/v1/me`。返回的 Session 尚未落盘；调用方保存成功后才能宣布授权完成，保存失败调用 Discard 撤销新 token。独立授权与 Desktop 凭据记录实际 clientId，旧文件缺省 Desktop；刷新与撤销使用所属 client，不共享凭据文件，授权族改变不继承原网关密钥。
+
+`cmd/monkeyai-runtime` 已接通 `login --device-code --state-dir`、独立 `serve`、`status` 和 `logout`。`internal/installation` 保存机器标识、受限文件密钥来源和账号目录映射。独立模式的 OAuth 凭据放在 auth 目录，执行数据放在 data 目录，App 显式选择 RuntimeClientID 和 standalone 发布。设备授权申请与隧道证明使用同一安装执行公钥。
+
+两种 serve 共用 App、回环 HTTP 与有界收尾。托管入口监听 stdin EOF；独立入口只由信号退出。安装锁阻止同时启动、登录或退出，执行目录另持有数据锁。status 核对进程锁和快照新鲜度，不能用 ready 或遗留快照宣称在线。
+
+Linux 新增 bundledengine 与 deployment：前者校验并释放内嵌 OMA，后者选定已有日常用户，记录 systemd/manual 并串行调用既有授权命令；无 systemd 时由 run 前台启动，不创建系统账号。设备页从签名清单生成命令，下载路径不由 renderer 指定。隔离 Linux 已验证 systemd 安装、真实引擎、服务重启和卸载重装；manual 验证、正式发行与真实后端进度见 [STANDALONE-RUNTIME.md](STANDALONE-RUNTIME.md)。
+
+上述步骤是开发联调。用户安装按 [Linux Server 安装设计](RUNTIME-INSTALLATION-PLAN.md)交付：安装器以选定的日常用户完成 login；systemd 模式随后启动服务，manual 模式返回绝对 run 入口，由操作者前台启动同一账号下的 serve。包级校验在启动前完成，运行与在线状态复用 status；保留 App 现有发布时机，不引入等待授权的服务宿主或本机管理协议。Desktop 原地接管另行交付。
 
 ## 8. 存储与数据归属
 
@@ -352,7 +368,7 @@ macOS 的 `pnpm dev` 先复制 Electron 到工程内的 `.cache/dev-electron/`�
 ## 9. 安全与故障
 
 - 本机 HTTP 面：token、Origin、Host 三道校验；token 只在宿主与 runtime 之间传递，不落盘、不进日志；`/files` 用签名地址；`/cap` 不透传 runtime token；能力注册只接受本机连接。
-- 密钥：数据密钥只经父子进程的 stdin 传递；网关调用密钥只在 runtime 与它信任的本机特权连接之间流动，不进 renderer，不进引擎环境（沿用 `child-env.ts` 的过滤）。
+- 密钥：托管数据密钥只经父子进程的 stdin 传递；独立数据密钥来自服务账号可读的受限文件；网关调用密钥只在 runtime 与它信任的本机特权连接之间流动，不进 renderer，不进引擎环境（沿用 `child-env.ts` 的过滤）。
 - 故障边界：能力崩溃只表现为 `capabilities/changed` 里的状态与会话资源快照里的 `available: false`，对话不受影响；这正是[可靠性架构](RELIABILITY.md)第 4 节要求的"边界即故障边界"。引擎与 runtime 的监督策略不变。
 - 能力依赖：`requires.capabilities` 缺失时该能力标 `degraded`，设计能力在没有 `render` 时截图工具返回不可用，agent 跳过视觉检查。
 
@@ -360,7 +376,7 @@ macOS 的 `pnpm dev` 先复制 Electron 到工程内的 `.cache/dev-electron/`�
 
 远程接入设计见[多设备会话与远程执行方案](REMOTE-RUNTIME-PLAN.md)。用户选择设备，runtime 在该设备上提供执行能力；Desktop 与其随包 runtime 共用安装身份。目标由 server/user/machine 定位，会话和工作区保留在原执行机器。
 
-首期由在线 Desktop 托管 runtime 主动连接中转，同账号另一 Desktop 可查看、创建和继续旧会话。一个设备工作台固定一个执行设备。2026-10-21 起，侧栏选择其他设备默认在独立窗口打开；Desktop 以独立工作台页面绑定设备，同一页面可在不同窗口显示。控制端断线不取消已受理任务；目标 Desktop 真正退出会停止托管执行。后续提供独立运行与 Mobile。
+首期由在线 Desktop 托管 runtime 主动连接中转，同账号另一 Desktop 可查看、创建和继续旧会话。一个设备工作台固定一个执行设备。2026-10-21 起，侧栏选择其他设备默认在独立窗口打开；Desktop 以独立工作台页面绑定设备，同一页面可在不同窗口显示。控制端断线不取消已受理任务；目标 Desktop 真正退出会停止托管执行。独立前台运行与 Linux 安装已接通，安装按固定的 systemd/manual 模式托管或前台运行；其他平台的系统服务与 Mobile 后续交付。
 
 账号资源、授权、分享与积分继续复用控制端本机 runtime 的服务端代理，不随执行设备切换。设备工作台读取目标会话、配置和资源就绪状态。主进程核验工作台来源与设备，端点、票据、文件引用及异步结果保持原作用域。
 
@@ -392,7 +408,7 @@ session/manager.go 只保留组装与会话索引。引擎事件、状态同步�
 
 条件取消通过 `_meta.executionId` 绑定观察到的执行。runtime 使用引擎 cancelExecution 能力，传入 expected_execution_id；引擎在锁内匹配并取消，返回 matched/stopped。开发扩展与真实二进制验证见 [条件取消记录](research/CANCEL-EXECUTION-2026-10-13.md)。锁定引擎尚未更新；没有执行标识时远程界面拒绝降级取消。
 
-会话、上传、文件读取、预览和多端交互已有实现；历史联调与验收边界见 REMOTE-RUNTIME-TESTING.md。新增工作台布局仍需真实 Mac/Win 验收。Headless 另需独立密钥来源与服务监督；设计、浏览器和交互终端按实际部署的能力开放。
+会话、上传、文件读取、预览和多端交互已有实现；历史联调与验收边界见 REMOTE-RUNTIME-TESTING.md。新增工作台布局仍需真实 Mac/Win 验收。Headless 已有受限文件密钥和 Linux 单文件安装，systemd 托管与 manual 前台共用身份及执行协议；各模式验收、正式发布和真实后端进度见安装方案。设计、浏览器和交互终端按实际部署能力开放。
 
 ## 11. 实施顺序
 

@@ -1,4 +1,4 @@
-// [INPUT]: 依赖真实 WS/WSS/yamux、中转签名、runtime App 和原会话目录。
+// [INPUT]: 依赖真实 WS/WSS/yamux、中转签名、runtime App、可选发布服务和原会话目录。
 // [OUTPUT]: 验证真实会话读取和修改、跨租约周期自动续租、数据重建、撤销与故障宽限。
 // [POS]: 客户端发布到 runtime 业务的集成回归；不以回声服务替代会话验证。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -40,6 +40,7 @@ type endpointFixture struct {
 	relay                                      *relayfixture.Server
 	http                                       *httptest.Server
 	endpoint                                   *remote.Endpoint
+	service                                    *remote.Service
 	state                                      *remote.State
 	id                                         device.Identity
 	admin, controller, controlGrant, sessionID string
@@ -71,6 +72,7 @@ func endpointSetupFeatures(t *testing.T, scheme string, files bool, leaseTTLMS i
 type endpointTuning struct {
 	client   func(*http.Client) *http.Client
 	handlers func(*httpserver.RemoteOptions)
+	service  func(remote.ServiceOptions) remote.ServiceOptions
 	engine   string
 	// log 接收 runtime 日志；默认丢弃
 	log func(string)
@@ -172,6 +174,17 @@ func endpointSetupTuned(t *testing.T, scheme string, files bool, leaseTTLMS int6
 		tuning.handlers(&handlers)
 	}
 	metadata := &controlplane.RuntimeMetadata{ServerID: f.id.ServerID, FilesOrigin: f.http.URL, BridgeURL: strings.Replace(f.http.URL, "http", "ws", 1) + "/api/v1/endpoint-bridge", SigningKeys: f.relay.SigningKeys(), Features: features}
+	if tuning.service != nil {
+		options := remote.ServiceOptions{BindingOptions: remote.BindingOptions{
+			ProfileDir: f.profile, ServerURL: f.http.URL, UserID: f.id.UserID, MachineID: f.id.MachineID,
+			DeviceName: "execution-device", DataKey: key, HTTPClient: client, AccessToken: owner.AccessToken,
+			Discover: func(context.Context) (*controlplane.RuntimeMetadata, error) { return metadata, nil },
+		}, Handlers: handlers}
+		f.service = remote.NewService(tuning.service(options))
+		t.Cleanup(f.service.Close)
+		f.service.Start()
+		return f
+	}
 	f.endpoint, err = remote.StartEndpoint(ctx, remote.EndpointOptions{State: f.state, Metadata: metadata, Hello: tunnel.Hello{Type: "hello", Version: 1, Channel: "control", Intent: "publish", BootID: uuid.NewString(), DisplayName: "execution-device", Platform: "windows", Arch: "amd64", DeploymentMode: "desktop_managed"}, AccessToken: owner.AccessToken, HTTPClient: client, Handlers: handlers, RenewInterval: 30 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)

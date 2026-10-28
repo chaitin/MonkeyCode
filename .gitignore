@@ -35,6 +35,7 @@ Thumbs.db
 # 引擎与运行时二进制由 scripts/engine.mjs、scripts/runtime-go.mjs 生成
 apps/desktop/resources/bin/
 apps/desktop-win7/resources/
+apps/runtime/internal/bundledengine/payload/
 
 .monkeyai/
 

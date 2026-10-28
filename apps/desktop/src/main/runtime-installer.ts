@@ -1,0 +1,116 @@
+/**
+ * [INPUT]: 依赖可信 IPC、当前账号、平台 fetch、发行核验及原生保存对话框。
+ * [OUTPUT]: 提供设备页安装命令和经摘要校验的单文件下载。
+ * [POS]: 控制端下载边界；服务端地址取当前账号，下载地址取已签名清单，账号切换使旧结果失效。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { dialog, type IpcMainInvokeEvent } from 'electron'
+import { createHash } from 'node:crypto'
+import { mkdtemp, open, rename, rm } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
+import type { RuntimeInstallAvailability, RuntimeInstallOffer } from '@monkeyai/host-bridge'
+import { ErrorCode } from '@monkeyai/protocol'
+import { currentAccount } from './accounts'
+import { captureMainFrame, handle, mainFrameAlive, none, text, trustedWindow } from './ipc'
+import { runtimeDevices } from './runtime'
+import { desktopPlatform } from '../platform'
+import { loadInstallOffer, readInstallDocument, RuntimeInstallError, validateInstallServer, type RuntimeDistribution } from './runtime-installer-release'
+
+declare const __MONKEYAI_RUNTIME_DISTRIBUTION__: RuntimeDistribution
+
+function distribution(): RuntimeDistribution {
+  return typeof __MONKEYAI_RUNTIME_DISTRIBUTION__ === 'undefined' ? { base: '', keys: {} } : __MONKEYAI_RUNTIME_DISTRIBUTION__
+}
+
+function scope(event: IpcMainInvokeEvent): () => void {
+  const account = currentAccount(), frame = captureMainFrame(event.sender)
+  if (!account) throw new Error(ErrorCode.noActiveAccount)
+  return () => {
+    if (currentAccount() !== account || !mainFrameAlive(event.sender, frame)) throw new Error(ErrorCode.deviceTargetChanged)
+    trustedWindow(event)
+  }
+}
+
+async function offer(event: IpcMainInvokeEvent, assertCurrent: () => void): Promise<RuntimeInstallAvailability> {
+  const account = currentAccount()
+  if (!account) throw new Error(ErrorCode.noActiveAccount)
+  const config = distribution()
+  if (!config.base) return { available: false, reason: 'download_not_configured' }
+  if (!Object.keys(config.keys).length) return { available: false, reason: 'signing_not_configured' }
+  const fetch = (input: string | Request, init?: RequestInit) => desktopPlatform().fetch(input, init)
+  try {
+    const directory = await runtimeDevices(event.sender)
+    assertCurrent()
+    if (!directory.supported || !directory.serverId) return { available: false, reason: 'server_unsupported' }
+    const target = { server: account.server.url.replace(/\/$/, ''), serverId: directory.serverId, userId: account.user.id }
+    try {
+      const discovery = await readInstallDocument(target.server + '/.well-known/oauth-authorization-server', fetch)
+      assertCurrent()
+      validateInstallServer(discovery, target)
+    } catch (error) {
+      if (error instanceof RuntimeInstallError && (error.reason === 'not_published' || error.reason === 'invalid_release')) throw new RuntimeInstallError('server_unsupported')
+      throw error
+    }
+    const result = await loadInstallOffer(config, target, fetch)
+    assertCurrent()
+    return result
+  } catch (error) {
+    assertCurrent()
+    if (error instanceof RuntimeInstallError) return { available: false, reason: error.reason }
+    return { available: false, reason: 'network_error' }
+  }
+}
+
+async function download(offer: RuntimeInstallOffer, destination: string, assertCurrent: () => void): Promise<void> {
+  const temporary = await mkdtemp(join(dirname(destination), '.monkeyai-runtime-'))
+  const path = join(temporary, 'monkeyai-runtime')
+  const controller = new AbortController(), timeout = setTimeout(() => controller.abort(), 300_000)
+  try {
+    assertCurrent()
+    const response = await desktopPlatform().fetch(offer.url, { redirect: 'error', credentials: 'omit', cache: 'no-store', signal: controller.signal })
+    if (!response.ok || !response.body) { await response.body?.cancel(); throw new Error('runtime_download_failed') }
+    const length = response.headers.get('content-length')
+    if (length !== null && Number(length) !== offer.size) { await response.body.cancel(); throw new Error('runtime_download_invalid') }
+    const file = await open(path, 'wx', 0o600)
+    const reader = response.body.getReader(), hash = createHash('sha256')
+    let size = 0
+    try {
+      for (;;) {
+        assertCurrent()
+        const { value, done } = await reader.read()
+        if (done) break
+        size += value.byteLength
+        if (size > offer.size) throw new Error('runtime_download_invalid')
+        hash.update(value)
+        await file.writeFile(value)
+      }
+      if (size !== offer.size || hash.digest('hex') !== offer.sha256) throw new Error('runtime_download_invalid')
+      await file.chmod(0o755)
+      await file.sync()
+    } finally {
+      try { await file.close() }
+      finally { await reader.cancel().catch(() => {}); reader.releaseLock() }
+    }
+    assertCurrent()
+    await rename(path, destination)
+  } finally {
+    clearTimeout(timeout)
+    controller.abort()
+    await rm(temporary, { recursive: true, force: true })
+  }
+}
+
+export function setupRuntimeInstaller(): void {
+  handle('devices:installation', none, event => offer(event, scope(event)))
+  handle('devices:download-installer', args => [text(args[0], ErrorCode.invalidRequest, 80), text(args[1], ErrorCode.invalidRequest, 64)] as [string, string], async (event, version, checksum) => {
+    const assertCurrent = scope(event)
+    const result = await offer(event, assertCurrent)
+    if (!result.available) throw new Error(result.reason)
+    if (result.version !== version || result.sha256 !== checksum) throw new Error('runtime_release_changed')
+    const selected = await dialog.showSaveDialog(trustedWindow(event), { defaultPath: 'monkeyai-runtime', properties: ['showOverwriteConfirmation'] })
+    assertCurrent()
+    if (selected.canceled || !selected.filePath) return { saved: false }
+    await download(result, selected.filePath, assertCurrent)
+    return { saved: true, path: selected.filePath }
+  })
+}

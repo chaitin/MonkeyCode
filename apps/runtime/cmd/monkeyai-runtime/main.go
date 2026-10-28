@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖宿主握手、身份子命令与 App。
- * [OUTPUT]: 提供运行时命令入口和本机 HTTP 服务。
- * [POS]: 将宿主设备信息交给组合根。
+ * [OUTPUT]: 提供托管、独立运行、Linux 安装、前台启动和主动升级命令；独立状态根不读取宿主 init。
+ * [POS]: 命令分派与旧宿主协议边界；HTTP 生命周期由 serve.go 复用。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 // monkeyai-runtime 是 MonkeyAI 的 Go 内核（docs/RUNTIME-ARCHITECTURE.md）。子命令：
@@ -14,7 +14,7 @@
 //	       被占用时 stdout 报 {"event":"error","reason":"profile_locked","pid"} 并以 1 退出
 //	login  --server <url> [--profile-dir <dir>] [--no-browser] [--desktop-return <url>] [--lang zh-CN|en-US] [--user <id>]
 //	       stdin 第一行收 {"type":"init","dataKey"?}；stdout 先报 {"event":"authorize","url"}。
-//	       给了 --profile-dir（独立运行，init 里必须有 dataKey）就直接落盘，之后不看 stdin，取消靠信号；
+//	       给了 --profile-dir（旧直接 CLI，init 里必须有 dataKey）就直接落盘，之后不看 stdin，取消靠信号；
 //	       没给（desktop 托管：登录的是谁决定 profile）则宿主要一直拿着 stdin（关闭即取消），拿到用户后报
 //	       {"event":"user","user"}，等 stdin 的 {"type":"save","profileDir","dataKey"} 再落盘。
 //	       完成后报 {"event":"done","user"}，失败报 {"event":"error","reason"}，reason 只有错误码
@@ -24,8 +24,13 @@
 //	       这个 profile 还有 serve 在跑（runtime.lock 被占）就不替它收尾：报 {"event":"error","reason":"runtime_running","pid"} 以 1 退出
 //	version
 //
+// 独立安装入口（不读取 stdin）：login --device-code --state-dir <dir> --server <url>，
+// serve --state-dir <dir> --engine-bin <path>，status/logout --state-dir <dir>。
+// 系统安装的 run 从安装记录读取运行账号和状态目录，不接受身份或路径覆盖。
+// 安装身份与受限密钥文件由 installation 保管；不支持直接导入 Desktop 数据。
+//
 // --profile-dir 缺省取 MONKEYAI_PROFILE_DIR，--engine-bin 缺省取 MONKEYAI_OHMYAGENT_BIN。
-// 退出码：0 成功，1 失败，2 参数、init 或 save 行不对。密钥与 token 不走环境变量、不落盘、不进日志；日志只写 stderr。
+// 退出码：0 成功，1 失败，2 参数、init 或 save 行不对。秘密不走命令行、普通环境变量或日志；日志只写 stderr。
 package main
 
 import (
@@ -37,17 +42,12 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
-	"strconv"
 	"syscall"
 	"time"
 
-	"github.com/coder/websocket"
-
 	"github.com/chaitin/MonkeyAI/runtime/internal/app"
 	"github.com/chaitin/MonkeyAI/runtime/internal/host"
-	"github.com/chaitin/MonkeyAI/runtime/internal/httpserver"
 	"github.com/chaitin/MonkeyAI/runtime/internal/identity"
-	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
 	"github.com/chaitin/MonkeyAI/runtime/internal/profilelock"
 )
 
@@ -60,16 +60,30 @@ func logf(format string, args ...any) {
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: monkeyai-runtime serve|login|logout [flags]")
+		fmt.Fprintln(os.Stderr, "usage: monkeyai-runtime serve|run|login|logout|status|setup|upgrade|uninstall|bundle-info|licenses|version [flags]")
 		os.Exit(2)
 	}
 	switch os.Args[1] {
 	case "serve":
 		os.Exit(serve(os.Args[2:]))
+	case "run":
+		os.Exit(runInstalledRuntime(os.Args[2:]))
 	case "login":
 		os.Exit(login(os.Args[2:]))
 	case "logout":
 		os.Exit(logout(os.Args[2:]))
+	case "status":
+		os.Exit(standaloneStatus(os.Args[2:]))
+	case "setup":
+		os.Exit(setupRuntime(os.Args[2:], false))
+	case "upgrade":
+		os.Exit(upgradeRuntime(os.Args[2:]))
+	case "uninstall":
+		os.Exit(setupRuntime(os.Args[2:], true))
+	case "bundle-info":
+		os.Exit(bundleInformation(false))
+	case "licenses":
+		os.Exit(bundleInformation(true))
 	case "version", "--version":
 		fmt.Println(app.Version)
 	default:
@@ -120,11 +134,25 @@ func login(args []string) int {
 	desktopReturn := flags.String("desktop-return", "", "desktop return URL: fixed modern or legacy application link")
 	lang := flags.String("lang", "zh-CN", "language of the browser landing page: zh-CN or en-US")
 	expectUser := flags.String("user", "", "the account that must sign in (re-login); any other user fails with user_mismatch")
+	expectServerID := flags.String("server-id", "", "expected standalone control plane identity")
+	stateDir := flags.String("state-dir", "", "standalone installation directory")
+	deviceCode := flags.Bool("device-code", false, "authorize a standalone runtime with a device code")
+	deviceName := flags.String("name", "", "standalone device display name; defaults to hostname")
 	if err := flags.Parse(args); err != nil {
 		return 2
 	}
 	if *server == "" {
 		logf("login needs --server")
+		return 2
+	}
+	if *stateDir != "" || *deviceCode {
+		if *stateDir == "" || !*deviceCode || specified(flags, "profile-dir", "desktop-return") || flags.NArg() != 0 {
+			emit("error", map[string]any{"reason": "invalid_standalone_options"})
+			return 2
+		}
+		return standaloneLogin(*stateDir, *server, *expectUser, *deviceName, *expectServerID)
+	}
+	if *expectServerID != "" {
 		return 2
 	}
 	// init 之后 stdin 还会来 save 行，所有行都经同一个读取器
@@ -157,7 +185,7 @@ func login(args []string) int {
 		}
 	}()
 	// 托管模式下 stdin 关闭说明宿主走了，登录随之取消；宿主写完 init 行后要一直拿着 stdin 直到收到 done，
-	// 之后的行只认 save 指令。独立运行（目录定了）不再看 stdin：管道关了也接着等浏览器，取消靠信号
+	// 之后的行只认 save 指令。旧直接 CLI（目录定了）不再看 stdin：管道关了也接着等浏览器，取消靠信号
 	lines := make(chan []byte, 1)
 	if !direct {
 		go func() {
@@ -235,8 +263,16 @@ func logout(args []string) int {
 	flags := flag.NewFlagSet("logout", flag.ContinueOnError)
 	server := flags.String("server", "", "control plane URL (informational; the credentials file records its own)")
 	profileDir := flags.String("profile-dir", os.Getenv("MONKEYAI_PROFILE_DIR"), "profile directory")
+	stateDir := flags.String("state-dir", "", "standalone installation directory")
 	if err := flags.Parse(args); err != nil {
 		return 2
+	}
+	if *stateDir != "" {
+		if specified(flags, "profile-dir", "server") || flags.NArg() != 0 {
+			emit("error", map[string]any{"reason": "invalid_standalone_options"})
+			return 2
+		}
+		return standaloneLogout(*stateDir)
 	}
 	if *profileDir == "" {
 		logf("logout needs --profile-dir")
@@ -267,126 +303,3 @@ func logout(args []string) int {
 	emit("done", nil)
 	return 0
 }
-
-func serve(args []string) int {
-	flags := flag.NewFlagSet("serve", flag.ContinueOnError)
-	profileDir := flags.String("profile-dir", os.Getenv("MONKEYAI_PROFILE_DIR"), "profile directory")
-	engineBin := flags.String("engine-bin", os.Getenv("MONKEYAI_OHMYAGENT_BIN"), "engine executable")
-	permissionMode := flags.String("permission-mode", "auto", "default permission mode")
-	if err := flags.Parse(args); err != nil {
-		return 2
-	}
-	if *profileDir == "" {
-		logf("missing --profile-dir (or MONKEYAI_PROFILE_DIR)")
-		return 2
-	}
-	boot, err := host.ReadInit(os.Stdin)
-	if err != nil {
-		logf("%v", err)
-		return 2
-	}
-	if _, err := boot.DataKeyBytes(); err != nil {
-		logf("%v", err)
-		return 2
-	}
-	if err := os.MkdirAll(*profileDir, 0o700); err != nil {
-		logf("profile dir: %v", err)
-		return 1
-	}
-	// 同一 profile 同时只能有一个运行时（两个一起改会话、草稿与凭据文件会互相覆盖）：
-	// 被占着（多半是正在退出的旧进程）就报 profile_locked 退出，宿主按退避重试
-	lock, err := profilelock.Acquire(*profileDir)
-	if err != nil {
-		var locked *profilelock.LockedError
-		if errors.As(err, &locked) {
-			emit("error", map[string]any{"reason": "profile_locked", "pid": locked.PID})
-			logf("profile is in use by another runtime (pid %d)", locked.PID)
-			return 1
-		}
-		logf("profile lock: %v", err)
-		return 1
-	}
-	defer lock.Release()
-
-	dataKey, _ := boot.DataKeyBytes()
-	a, err := app.New(app.Options{MachineID: boot.MachineID, Device: boot.Device, ProfileDir: *profileDir, EngineBin: *engineBin, PermissionMode: *permissionMode, ServerURL: boot.ServerURL, UserID: boot.UserID, DeviceName: boot.DeviceName, ClientVersion: boot.ClientVersion, Platform: boot.Platform, DataKey: dataKey, Credentials: boot.Credentials, Log: func(line string) { logf("%s", line) }})
-	if err != nil {
-		logf("start failed: %v", err)
-		return 1
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	var origins []string
-	if boot.WebOrigin != "" {
-		origins = append(origins, boot.WebOrigin)
-	}
-	files := httpserver.NewWorkspaceFiles(a.WorkspaceCwd)
-	var server *httpserver.Server
-	server, err = httpserver.Start(httpserver.Options{
-		Origins: origins,
-		Token:   boot.Token,
-		Log:     func(line string) { logf("%s", line) },
-		ACP: func(ws *websocket.Conn, page bool) {
-			logf("acp connection opened (websocket)")
-			conn := a.Connect(ctx, &httpserver.WebSocketTransport{Conn: ws}, page)
-			go func() {
-				<-conn.Closed()
-				server.Forget(ws)
-				logf("acp connection closed (websocket)")
-			}()
-		},
-		Files:           files.Serve,
-		Terminal:        a.LocalTerminalHTTP,
-		Capability:      a.CapabilityTarget,
-		DesignResources: a.DesignResourceHTTP,
-	})
-	if err != nil {
-		logf("http listen failed: %v", err)
-		return 1
-	}
-	a.AttachHTTP("http://127.0.0.1:"+strconv.Itoa(server.Port), files)
-	a.EnableTerminalHTTP()
-	// token 只在 init 里，不进日志
-	logf("http listening on 127.0.0.1:%d", server.Port)
-	if err := host.WriteReady(os.Stdout, app.Version, server.Port, a.CredentialsHandoff()); err != nil {
-		logf("ready: %v", err)
-		return 1
-	}
-
-	// stdin 关闭说明宿主走了，和 SIGTERM 一样收尾
-	stdinClosed := make(chan struct{})
-	go func() {
-		buffer := make([]byte, 1024)
-		for {
-			if _, err := os.Stdin.Read(buffer); err != nil {
-				close(stdinClosed)
-				return
-			}
-		}
-	}()
-	signals := make(chan os.Signal, 1)
-	signal.Notify(signals, syscall.SIGTERM, syscall.SIGINT)
-	select {
-	case <-signals:
-	case <-stdinClosed:
-	}
-	logf("shutting down")
-	done := make(chan struct{})
-	go func() {
-		// 先停 HTTP 面：不再接受新连接，已连上的立即断开，客户端随即开始重连
-		server.Close()
-		shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), shutdownDeadline-time.Second)
-		defer cancelShutdown()
-		a.Shutdown(shutdownCtx)
-		close(done)
-	}()
-	select {
-	case <-done:
-		return 0
-	case <-time.After(shutdownDeadline):
-		logf("shutdown deadline reached, exiting")
-		return 1
-	}
-}
-
-var _ jsonrpc.Transport = (*httpserver.WebSocketTransport)(nil)

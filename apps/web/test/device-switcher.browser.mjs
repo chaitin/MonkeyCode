@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实工作台预览、Vite、生产样式与 Chromium。
- * [OUTPUT]: 验证侧栏和设置均在新窗口打开设备，菜单无重复窗口操作；保留标题栏、管理入口和折叠布局检查。
+ * [OUTPUT]: 验证设备打开与安装分步流程；缺下载配置时无无效重试，ID 入口独立，保留等待与账号设置。
  * [POS]: 手动界面回归：node apps/web/test/device-switcher.browser.mjs；仅使用合成账号和设备。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -59,8 +59,41 @@ try {
   assert.deepEqual(await page.evaluate(() => JSON.parse(document.documentElement.dataset.deviceAction)), { open: '10000000-0000-4000-8000-000000000004', newWindow: true })
   assert.equal(await page.getByRole('dialog').count(), 1, 'opening a device leaves Settings open')
   await page.screenshot({ animations: 'disabled', path: join(output, 'application-settings.png') })
+  await page.getByRole('button', { name: '添加设备', exact: true }).click()
+  await page.screenshot({ animations: 'disabled', path: join(output, 'add-device-choice.png') })
+  await page.getByRole('button', { name: '独立运行', exact: true }).click()
+  await page.getByText('此版本尚未提供独立运行安装包下载。', { exact: true }).waitFor()
+  assert.equal(await page.getByRole('button', { name: '复制安装命令', exact: true }).count(), 0)
+  assert.equal(await page.getByRole('dialog').last().getByRole('textbox').count(), 0)
+  assert.equal(await page.getByRole('dialog').last().getByRole('button', { name: '重试', exact: true }).count(), 0)
+  await page.screenshot({ animations: 'disabled', path: join(output, 'add-standalone-unavailable.png') })
+  await page.getByRole('dialog').last().getByRole('button', { name: '返回', exact: true }).click()
+  await page.getByRole('button', { name: '通过设备 ID 连接', exact: true }).click()
+  await page.getByLabel('设备 ID', { exact: true }).fill('10000000-0000-4000-8000-000000000005')
+  await page.screenshot({ animations: 'disabled', path: join(output, 'connect-by-id.png') })
+  await page.getByRole('dialog').last().getByRole('button', { name: '打开设备', exact: true }).click()
+  await page.getByText('正在等待该设备上线…', { exact: true }).waitFor()
+  await page.getByRole('button', { name: '取消等待', exact: true }).click()
+  await page.evaluate(() => { document.documentElement.dataset.installedDeviceOnline = 'true' })
+  await page.getByRole('dialog').last().getByRole('button', { name: '打开设备', exact: true }).click()
+  await page.waitForFunction(() => document.querySelectorAll('[role="dialog"]').length === 1)
+  assert.deepEqual(await page.evaluate(() => JSON.parse(document.documentElement.dataset.deviceAction)), { open: '10000000-0000-4000-8000-000000000005', newWindow: true })
   await page.getByRole('dialog').locator('button[aria-label]').first().click()
   await page.getByRole('dialog').waitFor({ state: 'hidden' })
+
+  await page.goto(base + '&sidebar&installer=ready')
+  await page.getByRole('button', { name: '设置', exact: true }).click()
+  await page.getByRole('navigation', { name: '设置', exact: true }).getByRole('button', { name: '设备', exact: true }).click()
+  await page.getByRole('button', { name: '添加设备', exact: true }).click()
+  await page.getByRole('button', { name: '独立运行', exact: true }).click()
+  await page.getByRole('button', { name: '复制安装命令', exact: true }).waitFor()
+  assert.equal(await page.getByRole('dialog').last().getByRole('textbox').count(), 0)
+  await page.screenshot({ animations: 'disabled', path: join(output, 'add-standalone-install.png') })
+  await page.getByRole('button', { name: '下载安装文件', exact: true }).click()
+  await page.getByText('将安装文件传到 Linux x64 设备，命名为 monkeyai-runtime，再执行安装命令。', { exact: true }).waitFor()
+  await page.getByRole('button', { name: '查看已有设备', exact: true }).click()
+  await page.waitForFunction(() => document.querySelectorAll('[role="dialog"]').length === 1)
+  assert.equal(await page.getByRole('dialog').count(), 1, 'finishing installation returns to the device list')
 
   await page.goto(base + '&sidebar&device=win')
   const remote = page.getByRole('button', { name: '切换设备，当前为Windows 工作站' })

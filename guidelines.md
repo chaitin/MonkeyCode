@@ -17,7 +17,7 @@ release-notes/ - 发布说明。
 
 <config>
 .gitattributes - 跨平台文本行尾与锁定 patch 的空白规则。
-package.json - 工作区命令与工具版本。
+package.json - 工作区命令与工具版本；dev 先编译引擎再编译 runtime，避免复用其他版本的二进制。
 pnpm-workspace.yaml - 工作区成员。
 turbo.json - 构建任务依赖。
 eslint.config.mjs - Promise 类型规则；同一项目复用类型缓存，生成目录不参与扫描。
@@ -48,6 +48,9 @@ apps/runtime/go.mod - Go 运行时依赖。
 - [兼容工具链](build/guidelines.md)：锁定下载、补丁与构建来源。
 
 账号资源归服务端，执行状态归目标 runtime。
+runtime 支持 Desktop 托管和独立状态根启动；独立授权与执行数据使用不同目录。
+Linux 独立发行内嵌 OMA，安装后仍使用子进程执行；任务使用选定的日常用户。首次安装按环境记录 systemd 或 manual 模式；无 systemd 时由 run 前台启动，外部托管自行负责常驻。系统级安装路径保持一致。
+设备页按签名清单生成安装命令，下载信任根随包内嵌。upgrade 复用安装记录；systemd 模式保留自动停启，manual 模式须先停止运行进程，维护后不自启动。
 设备工作台固定执行目标，可在同一窗口切换或独立显示。
 客户端保留界面偏好与未确认操作的恢复依据。
 Desktop 远程文件读取复用设备代理，请求携带连接票据与文件凭据。

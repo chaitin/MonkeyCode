@@ -23,6 +23,9 @@ concurrency:
   group: desktop-${{ github.ref }}
   cancel-in-progress: false
 
+env:
+  MONKEYAI_RUNTIME_PUBLIC_KEY: ${{ vars.MONKEYAI_RUNTIME_PUBLIC_KEY }}
+
 jobs:
   build:
     timeout-minutes: 90

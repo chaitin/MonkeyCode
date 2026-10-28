@@ -1,6 +1,6 @@
-// [INPUT]: 依赖严格的 OAuth 登录发现、凭据封装及回环 HTTP 服务。
-// [OUTPUT]: 提供 Authorize、Login、Session 保存与撤销、LogoutStored。
-// [POS]: 身份模块的交互登录入口；发现失败不发起授权，授权结果交给宿主选定 profile，页面由 login_page.go 渲染。
+// [INPUT]: 依赖严格的 OAuth 登录发现、client 归属、凭据封装及回环 HTTP 服务。
+// [OUTPUT]: 提供 PKCE 登录及两种授权共用的 Session 保存与撤销、LogoutStored。
+// [POS]: 回环登录入口与凭据提交边界；发现失败不发起授权，设备授权复用 Session，跨 client 拒绝覆盖。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package identity
 
@@ -121,6 +121,10 @@ func fetchMe(ctx context.Context, serverURL, accessToken string) (*AuthUser, err
 	if err := json.NewDecoder(response.Body).Decode(&body); err != nil {
 		return nil, &OAuthError{Code: "invalid_user", Message: "user response is not JSON"}
 	}
+	return parseAuthUser(body)
+}
+
+func parseAuthUser(body map[string]any) (*AuthUser, error) {
 	id, _ := body["id"].(string)
 	if id == "" {
 		return nil, &OAuthError{Code: "invalid_user", Message: "user response is missing id"}
@@ -160,11 +164,12 @@ type callbackResult struct {
 // Session 是授权完成、还没落盘的登录结果：token 只在内存里，Save 落盘或 Discard 撤销。
 // 宿主在知道登录的是谁之后才能定 profile 目录与数据密钥（新账号的目录按用户 ID 建），所以授权与落盘分开。
 type Session struct {
-	User      *AuthUser
-	server    string
-	tokens    *TokenSet
-	endpoints Endpoints
-	log       func(string)
+	User        *AuthUser
+	deviceGrant *DeviceGrant
+	server      string
+	tokens      *TokenSet
+	endpoints   Endpoints
+	log         func(string)
 }
 
 // Login 跑完整个授权码流程，把 token 封进 <profile>/credentials.enc.json，返回用户。
@@ -332,20 +337,35 @@ func (s *Session) Save(profileDir string, dataKey []byte) error {
 		return &OAuthError{Code: "profile_dir_unavailable", Message: err.Error()}
 	}
 	file := filepath.Join(profileDir, CredentialsFile)
-	next := &Credentials{Server: s.server, UserID: s.User.ID, Tokens: s.tokens}
+	next := &Credentials{Server: s.server, UserID: s.User.ID, Tokens: s.tokens, ClientID: oauthClient(s.endpoints.ClientID), DeviceGrant: copyGrant(s.deviceGrant)}
 	// 读旧文件和写新文件在凭据锁里一起做：读完之后 serve 才建的网关密钥、才续出的 token 不会被这次写盖掉而不自知
-	release := lockCredentials(profileDir, s.log)
+	release, lockErr := lockCredentials(profileDir, s.log)
+	if lockErr != nil {
+		return &OAuthError{Code: "credentials_lock_failed", Message: "cannot lock credentials"}
+	}
 	previous, readErr := ReadCredentials(file, dataKey)
+	if errors.Is(readErr, errCredentialClient) {
+		release()
+		return &OAuthError{Code: "credentials_client_mismatch", Message: "unsupported OAuth client in stored credentials"}
+	}
 	if readErr != nil {
+		if oauthClient(s.endpoints.ClientID) == RuntimeClientID {
+			release()
+			return &OAuthError{Code: "credentials_read_failed", Message: "existing credentials cannot be read safely"}
+		}
 		s.log("previous credentials unreadable; replacing them")
+	}
+	if previous != nil && oauthClient(previous.ClientID) != oauthClient(next.ClientID) {
+		release()
+		return &OAuthError{Code: "credentials_client_mismatch", Message: "credentials belong to another OAuth client"}
 	}
 	var replaced *TokenSet
 	if previous != nil && previous.Server == s.server {
 		// 同一台服务器、同一个用户的网关密钥保留（与 Identity.Adopt 一致）；别的用户留下的密钥不能接着用
-		if previous.UserID == "" || previous.UserID == s.User.ID {
+		if sameCredentialAuthority(previous, next) {
 			next.GatewayKey = previous.GatewayKey
 		} else {
-			s.log("profile holds another user's gateway key; dropping it")
+			s.log("profile holds a gateway key from another authorization; dropping it")
 		}
 		if previous.Tokens != nil && previous.Tokens.RefreshToken != s.tokens.RefreshToken {
 			replaced = previous.Tokens

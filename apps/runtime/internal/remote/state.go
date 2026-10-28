@@ -1,4 +1,4 @@
-// [INPUT]: 依赖已确认设备身份、profile 数据密钥、identity 加密和 store 持久写入。
+// [INPUT]: 依赖已确认设备身份、独立凭据路径、数据密钥及可选安装执行密钥。
 // [OUTPUT]: 提供设备状态、显式开关及持久化确认；ready 落盘后通知调用方，既有版本不得回退。
 // [POS]: 执行设备的本机身份边界；不保存 OAuth、boot 或临时恢复意图。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -44,10 +44,13 @@ var (
 
 // StateOptions 只能来自本机确认的账号和该 issuer 的发现结果。
 type StateOptions struct {
-	ProfileDir string
-	ServerURL  string
-	Identity   device.Identity
-	DataKey    []byte
+	ProfileDir     string
+	CredentialsDir string
+	ClientID       string
+	ServerURL      string
+	Identity       device.Identity
+	DataKey        []byte
+	ExecutionSeed  []byte
 }
 
 // Snapshot 不含私钥或长期凭据；Generation 用于拒绝开关切换前的迟到回应。
@@ -86,6 +89,7 @@ type State struct {
 	server string
 	id     device.Identity
 	key    []byte
+	seed   []byte
 	write  func(string, []byte) error
 }
 
@@ -96,12 +100,29 @@ func OpenState(options StateOptions) (*State, error) {
 	}
 	id, server := s.id, s.server
 	// 原凭据必须明确属于本账号和 issuer；不能凭相同 userId 认领旧目录。
-	credentials, err := identity.ReadCredentials(filepath.Join(options.ProfileDir, identity.CredentialsFile), s.key)
+	credentialsDir := options.CredentialsDir
+	if credentialsDir == "" {
+		credentialsDir = options.ProfileDir
+	}
+	credentials, err := identity.ReadStoredCredentials(credentialsDir, s.key)
 	if err != nil || credentials == nil || credentials.UserID != id.UserID {
 		return nil, ErrCredentials
 	}
 	credentialServer, err := identity.NormalizeServerURL(credentials.Server)
 	if err != nil || credentialServer != server {
+		return nil, ErrCredentials
+	}
+	client := credentials.ClientID
+	if client == "" {
+		client = identity.ClientID
+	}
+	expected := options.ClientID
+	if expected == "" {
+		expected = identity.ClientID
+	}
+	if client != expected || expected == identity.RuntimeClientID &&
+		(credentials.DeviceGrant == nil || credentials.DeviceGrant.ServerID != id.ServerID ||
+			credentials.DeviceGrant.MachineID != id.MachineID || len(s.seed) != ed25519.SeedSize) {
 		return nil, ErrCredentials
 	}
 	lock, err := filelock.Acquire(s.lock, stateLockWait)
@@ -114,9 +135,12 @@ func OpenState(options StateOptions) (*State, error) {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
-	seed := make([]byte, ed25519.SeedSize)
-	if _, err := rand.Read(seed); err != nil {
-		return nil, err
+	seed := bytes.Clone(s.seed)
+	if len(seed) == 0 {
+		seed = make([]byte, ed25519.SeedSize)
+		if _, err := rand.Read(seed); err != nil {
+			return nil, err
+		}
 	}
 	value := storedState{Version: 1, ServerURL: server, Identity: id, Seed: base64.RawURLEncoding.EncodeToString(seed), Generation: 1}
 	if err := s.save(value); err != nil {
@@ -160,10 +184,11 @@ func stateStorage(options StateOptions, storedOnly bool) (*State, error) {
 		return nil, ErrIdentity
 	}
 	server, err := identity.NormalizeServerURL(options.ServerURL)
-	if err != nil || options.ProfileDir == "" || len(options.DataKey) != 32 {
+	if err != nil || options.ProfileDir == "" || len(options.DataKey) != 32 ||
+		len(options.ExecutionSeed) != 0 && len(options.ExecutionSeed) != ed25519.SeedSize {
 		return nil, ErrIdentity
 	}
-	return &State{file: filepath.Join(options.ProfileDir, StateFile), lock: filepath.Join(options.ProfileDir, stateLock), server: server, id: id, key: bytes.Clone(options.DataKey), write: store.WriteDurable}, nil
+	return &State{file: filepath.Join(options.ProfileDir, StateFile), lock: filepath.Join(options.ProfileDir, stateLock), server: server, id: id, key: bytes.Clone(options.DataKey), seed: bytes.Clone(options.ExecutionSeed), write: store.WriteDurable}, nil
 }
 
 func (s *State) Snapshot() (Snapshot, error) {
@@ -334,6 +359,9 @@ func (s *State) read() (storedState, error) {
 	seed, err := base64.RawURLEncoding.Strict().DecodeString(value.Seed)
 	if err != nil || len(seed) != ed25519.SeedSize || base64.RawURLEncoding.EncodeToString(seed) != value.Seed || value.Generation == 0 || value.Generation > tunnel.MaxSafeInteger || value.RegistrationVersion > tunnel.MaxSafeInteger || value.GrantVersion > tunnel.MaxSafeInteger || (value.Enabled && value.PendingRevoke) {
 		return storedState{}, ErrState
+	}
+	if len(s.seed) != 0 && !bytes.Equal(s.seed, seed) {
+		return storedState{}, ErrIdentity
 	}
 	return value, nil
 }

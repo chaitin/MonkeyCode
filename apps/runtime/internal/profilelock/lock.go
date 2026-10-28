@@ -1,3 +1,8 @@
+// [INPUT]: 依赖 filelock 的操作系统互斥和锁文件 PID。
+// [OUTPUT]: 提供立即取得的进程锁及持有者诊断。
+// [POS]: 执行目录与独立安装的长持有锁；不替代 identity 的短事务锁。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+//
 // Package profilelock 让同一个 profile 目录同一时刻只有一个 serve 在跑：两个运行时同时读改写会话、草稿与凭据文件会互相覆盖。
 // 锁由操作系统持有（internal/filelock），进程没了（包括被强杀）就自动释放，不怕 PID 复用。
 // 文件里写着持有者的 PID，只用于日志与报错。

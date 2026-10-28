@@ -1,5 +1,5 @@
-// [INPUT]: 依赖 credentials.go 的凭据封装、oauth.go 的授权传输、profile 文件与 filelock。
-// [OUTPUT]: 提供 Identity、凭据归属校验，以及并发刷新、重新登录和退出协调；续期故障与缺少凭据分开返回，调用方取消只停止自己的等待。
+// [INPUT]: 依赖凭据封装、OAuth client 归属、授权传输和跨进程文件锁。
+// [OUTPUT]: 按服务器、用户和 client 隔离凭据；共享续期结果与错误，调用方取消只结束自己的等待。
 // [POS]: runtime 的账号身份协调层；登录、存储与 OAuth 请求各由同包专门文件实现。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 //
@@ -12,8 +12,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -34,17 +32,18 @@ const CredentialsLockFile = "credentials.lock"
 // credentialsLockWait 是等凭据锁的上限：等这么久还拿不到，说明持有者卡住了
 const credentialsLockWait = 5 * time.Second
 
-// lockCredentials 拿凭据文件的跨进程锁，返回放锁函数。拿不到（持有者卡在锁里、目录不可写）就记一笔照常往下做：
-// 退回没有锁时的行为，也不让续期结果丢掉或退出登录卡死。
-func lockCredentials(profileDir string, log func(string)) func() {
+var errCredentialsLock = errors.New("credentials_lock_failed")
+
+// lockCredentials 拿不到跨进程锁时停止事务，不能绕过锁覆盖并发登录或另一个 client 的凭据。
+func lockCredentials(profileDir string, log func(string)) (func(), error) {
 	lock, err := filelock.Acquire(filepath.Join(profileDir, CredentialsLockFile), credentialsLockWait)
 	if err != nil {
 		if log != nil {
-			log("credentials lock unavailable (" + err.Error() + "); going on without it")
+			log("credentials lock unavailable: " + err.Error())
 		}
-		return func() {}
+		return nil, errCredentialsLock
 	}
-	return lock.Release
+	return lock.Release, nil
 }
 
 // ClientID 是 OAuth 公开客户端。
@@ -74,10 +73,12 @@ type GatewayKey struct {
 
 // Credentials 是凭据文件的内容；也是宿主交来的凭据的形状。UserID 由 login 记下，serve 据此拒绝别的用户留下的文件。
 type Credentials struct {
-	Server     string      `json:"server"`
-	UserID     string      `json:"userId,omitempty"`
-	Tokens     *TokenSet   `json:"tokens,omitempty"`
-	GatewayKey *GatewayKey `json:"gatewayKey,omitempty"`
+	Server      string       `json:"server"`
+	UserID      string       `json:"userId,omitempty"`
+	ClientID    string       `json:"clientId,omitempty"`
+	DeviceGrant *DeviceGrant `json:"deviceGrant,omitempty"`
+	Tokens      *TokenSet    `json:"tokens,omitempty"`
+	GatewayKey  *GatewayKey  `json:"gatewayKey,omitempty"`
 }
 
 // NormalizeServerURL 把控制面地址归一成 scheme://host[:port][/path]：小写 scheme 与主机，去掉末尾斜杠，
@@ -106,17 +107,18 @@ func ParseHandoff(raw json.RawMessage) *Credentials {
 	}
 	var value struct {
 		Server     any             `json:"server"`
+		ClientID   string          `json:"clientId"`
 		Tokens     json.RawMessage `json:"tokens"`
 		GatewayKey json.RawMessage `json:"gatewayKey"`
 	}
-	if err := json.Unmarshal(raw, &value); err != nil {
+	if err := json.Unmarshal(raw, &value); err != nil || !validClient(value.ClientID) {
 		return nil
 	}
 	server, ok := value.Server.(string)
 	if !ok || server == "" {
 		return nil
 	}
-	out := &Credentials{Server: server}
+	out := &Credentials{Server: server, ClientID: value.ClientID}
 	if len(value.Tokens) > 0 && string(value.Tokens) != "null" {
 		tokens := parseTokenSet(value.Tokens)
 		if tokens == nil {
@@ -175,6 +177,8 @@ type Options struct {
 	ProfileDir string
 	DataKey    []byte
 	ServerURL  string
+	// ClientID 缺省为 Desktop；独立授权必须显式选择 RuntimeClientID。
+	ClientID string
 	// UserID 是宿主启动时给的账号；凭据文件记着别的用户就不用
 	UserID string
 	Log    func(line string)
@@ -208,6 +212,9 @@ type refreshing struct {
 
 // New 读取已有凭据。
 func New(options Options) *Identity {
+	if options.Log == nil {
+		options.Log = func(string) {}
+	}
 	identity := &Identity{o: options, file: filepath.Join(options.ProfileDir, CredentialsFile)}
 	if !options.Ephemeral {
 		stored, err := readCredentialsLocked(options.ProfileDir, identity.file, options.DataKey, options.Log)
@@ -220,6 +227,10 @@ func New(options Options) *Identity {
 		}
 		if stored != nil && stored.UserID != "" && options.UserID != "" && stored.UserID != options.UserID {
 			options.Log("stored credentials belong to another user; ignoring them")
+			stored = nil
+		}
+		if stored != nil && oauthClient(stored.ClientID) != oauthClient(options.ClientID) {
+			options.Log("stored credentials belong to another OAuth client; ignoring them")
 			stored = nil
 		}
 		identity.state = stored
@@ -243,17 +254,24 @@ func newer(a, b *TokenSet) *TokenSet {
 	return a
 }
 
-// Adopt 并入宿主交来的凭据；同一台服务器上已有的网关密钥保留，两套 token 都在时留到期晚的那套。
-// 内存里总是换上；写不进凭据文件时返回错误，宿主据此保留自己那份副本。
+// Adopt 并入所属 client 的凭据；同一授权归属下保留网关密钥并选择更新的 token。
+// 归属或取锁失败不采用；落盘失败返回错误，宿主据此保留交接副本。
 func (i *Identity) Adopt(handoff *Credentials) error {
+	if handoff == nil || !validClient(handoff.ClientID) || oauthClient(handoff.ClientID) != oauthClient(i.o.ClientID) {
+		return errCredentialClient
+	}
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	defer i.lockFile()()
+	release, err := i.lockFile()
+	if err != nil {
+		return err
+	}
+	defer release()
 	var previous *Credentials
-	if i.state != nil && i.state.Server == handoff.Server {
+	if sameCredentialAuthority(i.state, handoff) {
 		previous = i.state
 	}
-	next := &Credentials{Server: handoff.Server, UserID: handoff.UserID}
+	next := &Credentials{Server: handoff.Server, UserID: handoff.UserID, ClientID: handoff.ClientID, DeviceGrant: copyGrant(handoff.DeviceGrant)}
 	var previousTokens *TokenSet
 	var previousKey *GatewayKey
 	if previous != nil {
@@ -274,20 +292,24 @@ func (i *Identity) Adopt(handoff *Credentials) error {
 // readCredentialsLocked 在凭据锁里读文件。写入是临时文件加 rename，读到的总是完整的一份；拿锁是为了 Windows：
 // 那里打开着的文件不许别人改名覆盖，锁外的读会让另一个进程此刻的写回失败（login 报 credentials_write_failed、serve 续期结果只留在内存）。
 func readCredentialsLocked(profileDir, file string, dataKey []byte, log func(string)) (*Credentials, error) {
-	defer lockCredentials(profileDir, log)()
+	release, err := lockCredentials(profileDir, log)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	return ReadCredentials(file, dataKey)
 }
 
 // lockFile 拿凭据文件的跨进程锁（只存内存时不用）；调用方已经拿着 i.mu，顺序总是先 i.mu 后文件锁。
-func (i *Identity) lockFile() func() {
+func (i *Identity) lockFile() (func(), error) {
 	if i.o.Ephemeral {
-		return func() {}
+		return func() {}, nil
 	}
 	return lockCredentials(i.o.ProfileDir, i.o.Log)
 }
 
 func (i *Identity) current() *Credentials {
-	if i.state != nil && i.state.Server == i.o.ServerURL {
+	if i.state != nil && i.state.Server == i.o.ServerURL && oauthClient(i.state.ClientID) == oauthClient(i.o.ClientID) {
 		return i.state
 	}
 	return nil
@@ -310,7 +332,11 @@ func (i *Identity) SetKey(key *GatewayKey) {
 	if i.o.ServerURL == "" {
 		return
 	}
-	defer i.lockFile()()
+	release, err := i.lockFile()
+	if err != nil {
+		return
+	}
+	defer release()
 	next := &Credentials{Server: i.o.ServerURL}
 	var known *TokenSet
 	if current := i.current(); current != nil {
@@ -320,7 +346,12 @@ func (i *Identity) SetKey(key *GatewayKey) {
 	// 写之前看一眼文件：login 子命令刚写了另一套 token、这边还没采用，就把密钥加在它上面，不拿内存里的旧 token 盖掉
 	if stored := i.loginWrote(known); stored != nil {
 		i.o.Log("adopting credentials written by a login")
+		if oauthClient(stored.ClientID) == RuntimeClientID && !sameCredentialAuthority(stored, i.current()) {
+			// 旧授权发出的网关请求可能刚返回，不能把它的结果挂到新的执行授权。
+			key = stored.GatewayKey
+		}
 		next.Tokens, next.UserID = stored.Tokens, stored.UserID
+		next.ClientID, next.DeviceGrant = stored.ClientID, copyGrant(stored.DeviceGrant)
 	}
 	next.GatewayKey = key
 	_ = i.saveLocked(next)
@@ -385,6 +416,7 @@ func (i *Identity) endpointsOf(ctx context.Context, server string) Endpoints {
 		return *cached
 	}
 	found := DiscoverEndpoints(ctx, server)
+	found.ClientID = oauthClient(i.o.ClientID)
 	if found.Settled {
 		i.mu.Lock()
 		i.endpoints = &found
@@ -507,7 +539,11 @@ func (i *Identity) fresh(ctx context.Context) (string, error) {
 		// refresh token 已失效，再试也没用：丢掉 token，等用户重新登录；续期在途时 login 写了新一套就换上它，不能把它删掉
 		if code == "invalid_grant" {
 			// 看文件和丢 token 在凭据锁里一起做：看完之后 login 再写的那套不会被这次删掉
-			defer i.lockFile()()
+			release, err := i.lockFile()
+			if err != nil {
+				return "", err
+			}
+			defer release()
 			if stored := i.loginWrote(tokens); stored != nil {
 				i.o.Log("adopting credentials written by a login")
 				i.state = stored
@@ -536,11 +572,16 @@ func (i *Identity) fresh(ctx context.Context) (string, error) {
 		return "", nil
 	}
 	// 续期在途时 login 写了新一套：以文件为准，续出来的这套撤销。看文件和写回在凭据锁里一起做，中间别的进程插不进来
-	defer i.lockFile()()
+	release, lockErr := i.lockFile()
+	if lockErr != nil {
+		go revokeTokens(context.Background(), endpoints, renewed)
+		return "", lockErr
+	}
+	defer release()
 	if stored := i.loginWrote(tokens); stored != nil {
 		go revokeTokens(context.Background(), endpoints, renewed)
 		i.o.Log("adopting credentials written by a login")
-		if stored.GatewayKey == nil {
+		if stored.GatewayKey == nil && sameCredentialAuthority(stored, latest) {
 			stored.GatewayKey = latest.GatewayKey
 		}
 		i.state = stored
@@ -551,7 +592,12 @@ func (i *Identity) fresh(ctx context.Context) (string, error) {
 		// 这次续期是 401 逼出来的：换来的又被拒就不再换
 		i.renewedAfterReject = time.Now()
 	}
-	_ = i.saveLocked(&Credentials{Server: latest.Server, Tokens: renewed, GatewayKey: latest.GatewayKey})
+	next := &Credentials{Server: latest.Server, Tokens: renewed, GatewayKey: latest.GatewayKey}
+	if err := i.saveLocked(next); err != nil && i.state != next {
+		// 文件归属已改变或不能安全读取时没有采用新 token，不能把它交出去后丢失。
+		go revokeTokens(context.Background(), endpoints, renewed)
+		return "", err
+	}
 	return renewed.AccessToken, nil
 }
 
@@ -576,7 +622,7 @@ func (i *Identity) reloadLocked(known *TokenSet) (string, bool) {
 		i.rejected = ""
 		return "", true
 	}
-	if stored.Server != i.o.ServerURL || (stored.UserID != "" && i.o.UserID != "" && stored.UserID != i.o.UserID) || stored.Tokens == nil || stored.Tokens.RefreshToken == known.RefreshToken {
+	if !i.usable(stored) || stored.Tokens.RefreshToken == known.RefreshToken {
 		return "", false
 	}
 	i.state = stored
@@ -587,9 +633,9 @@ func (i *Identity) reloadLocked(known *TokenSet) (string, bool) {
 	return "", false
 }
 
-// usable 判断文件里的凭据是不是这台服务器、这个账号的，而且带着 token。
+// usable 核对服务器、账号和 OAuth client，并要求有 token。
 func (i *Identity) usable(stored *Credentials) bool {
-	if stored == nil || stored.Tokens == nil || stored.Server != i.o.ServerURL {
+	if stored == nil || stored.Tokens == nil || stored.Server != i.o.ServerURL || oauthClient(stored.ClientID) != oauthClient(i.o.ClientID) {
 		return false
 	}
 	return stored.UserID == "" || i.o.UserID == "" || stored.UserID == i.o.UserID
@@ -655,7 +701,7 @@ func (i *Identity) Reload() error {
 		return errors.New("signed out meanwhile")
 	}
 	if stored.GatewayKey == nil {
-		if current := i.current(); current != nil {
+		if current := i.current(); sameCredentialAuthority(stored, current) {
 			stored.GatewayKey = current.GatewayKey
 		}
 	}
@@ -674,15 +720,18 @@ func (i *Identity) Logout(ctx context.Context) {
 		sets = append(sets, current.Tokens)
 	}
 	// 读文件和删文件在凭据锁里一起做：读到的那套会被撤销，读完之后 login 再写的不会被这次删掉
-	release := i.lockFile()
-	if !i.o.Ephemeral {
+	release, lockErr := i.lockFile()
+	if lockErr == nil && !i.o.Ephemeral {
 		if stored, err := ReadCredentials(i.file, i.o.DataKey); err == nil && i.usable(stored) && (len(sets) == 0 || stored.Tokens.RefreshToken != sets[0].RefreshToken) {
 			sets = append(sets, stored.Tokens)
 		}
 	}
 	i.signedOut++
-	_ = i.saveLocked(nil)
-	release()
+	if lockErr == nil {
+		_ = i.saveLocked(nil)
+		release()
+	}
+	i.state = nil
 	server := i.o.ServerURL
 	i.mu.Unlock()
 	if len(sets) == 0 || server == "" {
@@ -694,8 +743,28 @@ func (i *Identity) Logout(ctx context.Context) {
 	}
 }
 
-// saveLocked 换上并落盘；写失败记日志并返回错误（内存里已经换上）。
+// saveLocked 先拒绝跨 client 的文件写入，再采用并落盘；普通写失败保留内存中的凭据。
 func (i *Identity) saveLocked(value *Credentials) error {
+	if !validClient(i.o.ClientID) || value != nil && value.ClientID != "" && oauthClient(value.ClientID) != oauthClient(i.o.ClientID) {
+		return errCredentialClient
+	}
+	if !i.o.Ephemeral {
+		stored, err := ReadCredentials(i.file, i.o.DataKey)
+		if err != nil && oauthClient(i.o.ClientID) == RuntimeClientID {
+			return err
+		}
+		if errors.Is(err, errCredentialClient) || err == nil && stored != nil && oauthClient(stored.ClientID) != oauthClient(i.o.ClientID) {
+			return errCredentialClient
+		}
+	}
+	if value != nil {
+		if value.ClientID == "" {
+			value.ClientID = oauthClient(i.o.ClientID)
+		}
+		if value.DeviceGrant == nil && i.state != nil && i.state.Server == value.Server && oauthClient(i.state.ClientID) == oauthClient(value.ClientID) {
+			value.DeviceGrant = copyGrant(i.state.DeviceGrant)
+		}
+	}
 	// 凭据换了，被拒的那把就不再算数
 	i.rejected = ""
 	if value != nil && value.UserID == "" {
@@ -722,66 +791,4 @@ func (i *Identity) saveLocked(value *Credentials) error {
 		return err
 	}
 	return nil
-}
-
-// RevokeStoredCredentials 由宿主或 logout 子命令调用：access token 快到期就先续一次，用它删这台设备的网关密钥，
-// 再撤销两个 token，最后删文件。撤销失败也删文件——服务端那边到期自会失效，本机不能留着凭据。
-// 撤销走网络、可能要好几秒，凭据锁不拿着它：最后在锁里核对文件还是开头读到的那份再删，这期间一次新登录写进来的凭据留着。
-func RevokeStoredCredentials(ctx context.Context, profileDir string, dataKey []byte, log func(string)) {
-	file := filepath.Join(profileDir, CredentialsFile)
-	stored, err := readCredentialsLocked(profileDir, file, dataKey, log)
-	defer deleteUnlessReplaced(profileDir, dataKey, stored, log)
-	if err != nil {
-		log("stored credentials unreadable; deleting them without revocation")
-		return
-	}
-	if stored == nil {
-		return
-	}
-	if stored.Tokens == nil {
-		if stored.GatewayKey != nil {
-			log("no tokens left to revoke the gateway key with; it expires on its own")
-		}
-		return
-	}
-	endpoints := DiscoverEndpoints(ctx, stored.Server)
-	tokens := stored.Tokens
-	var replaced *TokenSet
-	if time.Until(parseTime(tokens.ExpiresAt)).Milliseconds() <= refreshBeforeMs {
-		if renewed, err := RefreshTokens(ctx, endpoints, tokens.RefreshToken); err == nil {
-			replaced, tokens = stored.Tokens, renewed
-		} else {
-			log("access token refresh before logout failed; trying with the stored token")
-		}
-	}
-	if stored.GatewayKey != nil {
-		request, err := http.NewRequestWithContext(ctx, http.MethodDelete, strings.TrimRight(stored.Server, "/")+"/api/v1/api-keys/"+url.PathEscape(stored.GatewayKey.ID), nil)
-		if err == nil {
-			request.Header.Set("Authorization", "Bearer "+tokens.AccessToken)
-			if response, err := httpClient.Do(request); err != nil {
-				log("gateway key revocation failed; it expires on its own")
-			} else {
-				response.Body.Close()
-				if (response.StatusCode < 200 || response.StatusCode >= 300) && response.StatusCode != http.StatusNotFound {
-					log(fmt.Sprintf("gateway key revocation returned %d; it expires on its own", response.StatusCode))
-				}
-			}
-		}
-	}
-	revokeTokens(ctx, endpoints, tokens)
-	if replaced != nil {
-		revokeTokens(ctx, endpoints, replaced)
-	}
-}
-
-// deleteUnlessReplaced 在凭据锁里删凭据文件，除非它已经换成了另一套 token（开头读的时候没有 token 或读不出来，现在却有了）。
-func deleteUnlessReplaced(profileDir string, dataKey []byte, read *Credentials, log func(string)) {
-	file := filepath.Join(profileDir, CredentialsFile)
-	defer lockCredentials(profileDir, log)()
-	now, err := ReadCredentials(file, dataKey)
-	if err == nil && now != nil && now.Tokens != nil && (read == nil || read.Tokens == nil || now.Tokens.RefreshToken != read.Tokens.RefreshToken) {
-		log("credentials were replaced by a new login during logout; keeping them")
-		return
-	}
-	_ = os.Remove(file)
 }

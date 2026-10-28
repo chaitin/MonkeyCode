@@ -148,6 +148,14 @@ Composer 显示执行中、等待授权、等待回答和应用设置的状态�
 
 OAuth token 与网关调用密钥由 runtime 保存在 credentials.enc.json，用该 profile 的数据密钥做 AES-256-GCM 加密；文件记着凭据属于哪台服务器、哪个用户，与当前账号不一致时不使用。登录由 runtime 的 `login` 子命令完成：main 只打开系统浏览器、在知道登录的是谁之后定下 profile 与数据密钥，token 不经 main 的手。旧版本 main 自己登录时暂存在 auth.json 里的 token 与网关密钥，升级后第一次拉起 runtime 时交接给它；runtime 在 ready 里确认已写进 credentials.enc.json 后才从 auth.json 去掉，没写进去就留到下次拉起再交。access token 由 runtime 在到期前 5 分钟内续期，refresh token 被拒时丢弃 token、提示重新登录。详见 [运行时架构](RUNTIME-ARCHITECTURE.md) 第 7 节。
 
+二期授权模块在同一加密载荷中保存 `clientId`。旧文件缺少该字段时按 `monkeyai-desktop` 解释；独立凭据使用 `monkeyai-runtime`。独立设备授权另保存 `deviceGrant {serverId,machineId,grantId,scope}`，不保存兑换用的 device_code。刷新、密钥更新和退出保留实际 client 归属；身份层拒绝跨 client 采用、覆盖或删除。独立授权族更换时不继承旧网关密钥。AES-GCM 外层信封仍为版本 1。
+
+独立安装使用显式 `--state-dir`：`installation.key` 是受限的文件密钥来源，保存 machine_id、数据密钥和安装执行种子；`accounts.json` 保存当前账号及目录映射。OAuth 位于 `auth/<server_id>/<user_id>/credentials.enc.json`，执行数据位于 `data/<server_id>/<user_id>/`。各账号的 device.enc.json 使用同一安装执行种子，但分别保存服务端归属、版本和开关。启动时核对种子与授权回执，不生成替代密钥。已有 Desktop profile 仍用原布局，不自动导入。权限、备份和命令见 [独立运行说明](STANDALONE-RUNTIME.md#5-存储与权限)。
+
+凭据读取与写入都持有短事务锁；取锁失败停止事务，不退回无锁写入。设备授权返回 Session 后仍需调用方选择独立凭据目录和数据密钥，保存失败须撤销已拿到的新 token；这一步不等于执行服务已上线。
+
+Linux 系统安装使用 sudo 发起者或 --run-as 指定的已有用户，状态根为该用户私有的 `/var/lib/monkeyai-runtime`。HOME 仍为真实用户主目录，用户工具缓存沿用其配置。程序和释放的 OMA 位于 `/opt/monkeyai-runtime/versions/<version>-<摘要前12位>`，由管理员写入。`/etc/monkeyai-runtime/install.json` 记录固定的 serviceMode（systemd/manual）、运行用户名称、UID/GID、主目录、shell、绑定目标、活动版本、待切换版本及 restartAfterUpgrade 重启意图；安装器不创建或删除 Linux 用户。environment.json 提供显式运行环境，service.env 供 systemd 使用，两者不写入 OAuth。manual 的 run 在子进程整个生命周期持有 install.lock，关闭启动检查与维护之间的空窗。卸载默认保留身份、数据及恢复记录；purge 删除固定状态根和安装配置，保留 install.lock 与状态根旁的空文件 `monkeyai-runtime.maintenance.lock`。运行命令与删除过程共用后者，避免状态目录删除后出现另一把锁。用户主目录、用户缓存与外部工作区保留。
+
 服务端声明 device_binding 后，runtime 在原目录创建 device.enc.json，保存 Ed25519 种子及 server/user/machine 和 issuer 归属。首次创建要求原凭据明确属于当前账号与服务器。密钥写入和登记确认使用持久原子替换；损坏、解密失败或身份不匹配时不覆盖原文件。只认证握手不启用远程访问。远程开关与待同步撤销一同保存，迟到 ready 不能越过本机状态代次；boot_id、活动连接和 restore_revoked 不落盘。设备文件保留到显式删除本机数据，不随凭据换发而更换。
 数据密钥由 main 生成并用 safeStorage 加密保存在 auth.json。
 安全存储不可用时阻止登录和新密钥写入，不降级为 Base64 明文；Linux 只接受系统密钥库后端，拒绝 `basic_text` 和未知后端。使用前需启用并解锁系统钥匙串、GNOME Keyring 或 KWallet。后端保护范围见 [Electron safeStorage 文档](https://www.electronjs.org/docs/latest/api/safe-storage)。
@@ -351,7 +359,7 @@ Desktop 使用 OhMyAgent `c9aa7a067806dd91a6a2f11c64f9a03dfbf49198` 的原生 `r
 
 `pnpm test:runtime-go` 跑 Go 内核的单元测试（并发读改写、身份与凭据文件、签名地址、方法表），`pnpm contract` 用假引擎跑协议与存储金样（会话日志与按游标分页、从事件日志重建投影、存储格式冻结），`pnpm contract:engine` 用真引擎跑工具、专家与附件场景。
 `pnpm --filter @monkeyai/web test` 包含历史分页、实时通知与快照衔接、发送时的翻页竞争和账号切换后的失效响应测试。
-资源目录、技能包与连接器的场景在契约套件的 `resources` 组里；桌面端的 `smoke:resources` 起真 Electron、Go 内核与真引擎，核对规则与本机技能、专家到会话的整条链路。托管 Go 内核通过宿主 stdin 的 init 接收数据密钥；独立服务的密钥来源仍待实现，见[独立运行方案](REMOTE-RUNTIME-PLAN.md#12-独立运行与原地接管)。
+资源目录、技能包与连接器的场景在契约套件的 `resources` 组里；桌面端的 `smoke:resources` 起真 Electron、Go 内核与真引擎，核对规则与本机技能、专家到会话的整条链路。托管 Go 内核通过宿主 stdin 的 init 接收数据密钥；独立服务使用受限 installation.key，Linux 运行用户完成授权与读取，见[独立运行方案](REMOTE-RUNTIME-PLAN.md#12-独立运行与原地接管)。
 
 ## 诊断
 

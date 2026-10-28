@@ -1,6 +1,6 @@
 // [INPUT]: 依赖数据密钥、凭据结构、AES-GCM 与 profile 文件系统。
-// [OUTPUT]: 提供 Seal、Open、ReadCredentials 及原子凭据写入。
-// [POS]: identity 的凭据封装层；调用方负责跨进程锁与账号归属校验。
+// [OUTPUT]: 提供凭据加密、事务内读取和带短锁的外部读取；保留 client 和设备授权回执。
+// [POS]: identity 的凭据封装层；包外读取复用短锁，调用方仍核对账号归属。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package identity
 
@@ -61,6 +61,11 @@ type envelope struct {
 	Ciphertext string `json:"ciphertext"`
 }
 
+// ReadStoredCredentials 给安装状态与设备证明使用；短锁避免 Windows 只读句柄阻止并发刷新落盘。
+func ReadStoredCredentials(directory string, dataKey []byte) (*Credentials, error) {
+	return readCredentialsLocked(directory, filepath.Join(directory, CredentialsFile), dataKey, nil)
+}
+
 // ReadCredentials 读凭据文件；没有返回 nil，格式不对或解不开报错。
 func ReadCredentials(file string, dataKey []byte) (*Credentials, error) {
 	data, err := os.ReadFile(file)
@@ -87,19 +92,24 @@ func ReadCredentials(file string, dataKey []byte) (*Credentials, error) {
 		return nil, errors.New("cannot decrypt")
 	}
 	var value struct {
-		Server     any             `json:"server"`
-		UserID     any             `json:"userId"`
-		Tokens     json.RawMessage `json:"tokens"`
-		GatewayKey *GatewayKey     `json:"gatewayKey"`
+		Server      any             `json:"server"`
+		UserID      any             `json:"userId"`
+		ClientID    string          `json:"clientId"`
+		DeviceGrant *DeviceGrant    `json:"deviceGrant"`
+		Tokens      json.RawMessage `json:"tokens"`
+		GatewayKey  *GatewayKey     `json:"gatewayKey"`
 	}
 	if err := json.Unmarshal(plaintext, &value); err != nil {
 		return nil, errors.New("unsupported format")
+	}
+	if !validClient(value.ClientID) {
+		return nil, errCredentialClient
 	}
 	server, ok := value.Server.(string)
 	if !ok {
 		return nil, errors.New("unsupported format")
 	}
-	out := &Credentials{Server: server, GatewayKey: value.GatewayKey}
+	out := &Credentials{Server: server, GatewayKey: value.GatewayKey, ClientID: value.ClientID, DeviceGrant: value.DeviceGrant}
 	// TS 内核写的文件没有 userId；Go 的 login 记下它，serve 据此拒绝别的用户留下的文件
 	if userID, ok := value.UserID.(string); ok {
 		out.UserID = userID

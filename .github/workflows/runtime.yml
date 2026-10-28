@@ -1,0 +1,74 @@
+# [INPUT]: 依赖版本 tag、锁定工具链、单对 runtime 发行密钥和下载/上传配置。
+# [OUTPUT]: 构建并验收 Linux 单文件，正式发布后验证公开下载路径。
+# [POS]: 独立执行端的发布工作流；Desktop 仍沿用自己的安装包流程。
+# [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+name: Runtime
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish a tagged release to the configured download source
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: runtime-release
+  cancel-in-progress: false
+
+jobs:
+  linux:
+    runs-on: [self-hosted, linux, x64]
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: recursive
+          token: ${{ secrets.OHMYAGENT_TOKEN || github.token }}
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: apps/runtime/go.mod
+          cache: false
+      - name: Check installer boundaries
+        run: |
+          node --test scripts/runtime-release.test.mjs scripts/publish-runtime.test.mjs
+          go -C apps/runtime test ./internal/bundledengine ./internal/deployment ./internal/distribution ./internal/identity ./cmd/monkeyai-runtime
+      - name: Build single-file runtime
+        env:
+          MONKEYAI_UPDATE_BASE_URL: ${{ secrets.MONKEYAI_UPDATE_BASE_URL || vars.MONKEYAI_UPDATE_BASE_URL }}
+          MONKEYAI_RUNTIME_SIGNING_KEY: ${{ secrets.MONKEYAI_RUNTIME_SIGNING_KEY }}
+          MONKEYAI_RUNTIME_PUBLIC_KEY: ${{ vars.MONKEYAI_RUNTIME_PUBLIC_KEY }}
+          RUNTIME_RELEASE: ${{ github.event_name == 'push' || inputs.publish }}
+        run: |
+          if [ "$RUNTIME_RELEASE" = true ]; then
+            node scripts/package-runtime.mjs
+          else
+            node scripts/package-runtime.mjs --development
+          fi
+      - name: Verify systemd installation in an isolated container
+        run: node scripts/test-runtime-install.mjs
+      - name: Publish and verify public downloads
+        if: github.event_name == 'push' || inputs.publish
+        env:
+          MONKEYAI_UPDATE_BASE_URL: ${{ secrets.MONKEYAI_UPDATE_BASE_URL || vars.MONKEYAI_UPDATE_BASE_URL }}
+          MONKEYAI_RUNTIME_PUBLIC_KEY: ${{ vars.MONKEYAI_RUNTIME_PUBLIC_KEY }}
+          MONKEYAI_RUNTIME_UPLOAD_URL: ${{ secrets.MONKEYAI_RUNTIME_UPLOAD_URL }}
+          ARTIFACTS_WEBDAV: ${{ secrets.ARTIFACTS_WEBDAV || vars.ARTIFACTS_WEBDAV }}
+          ARTIFACTS_WEBDAV_INSECURE: ${{ secrets.ARTIFACTS_WEBDAV_INSECURE || vars.ARTIFACTS_WEBDAV_INSECURE }}
+        run: node scripts/publish-runtime.mjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: monkeyai-runtime-linux-x64
+          path: dist/runtime/
+          compression-level: 0
+          if-no-files-found: error

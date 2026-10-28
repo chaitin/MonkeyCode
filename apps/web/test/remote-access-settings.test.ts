@@ -44,6 +44,7 @@ async function fixture(t: import('node:test').TestContext, initial = state(false
     onChanged: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } },
   } }
   const loader = createSourceLoader({
+    './AddDeviceDialog': { AddDeviceDialog: () => null },
     'react-i18next': fakeTranslation(),
     '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ close: () => { settingsCloses++ } }) },
     '@monkeyai/host-bridge': { getHost: () => host },

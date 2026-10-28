@@ -1,0 +1,192 @@
+// [INPUT]: 依赖临时 Ed25519 发行密钥、真实 HTTP 服务和隔离目录。
+// [OUTPUT]: 验证签名频道、固定路径、过期及下载字节绑定，不接受重定向或损坏文件。
+// [POS]: 更新链路回归；信封格式与 Node 发布脚本相同，测试不访问正式下载源。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+package distribution
+
+import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"encoding/pem"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func releaseFixture(t *testing.T) (Source, manifest, []byte, func(manifest) []byte) {
+	t.Helper()
+	public, private, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, _ := x509.MarshalPKIXPublicKey(public)
+	source := Source{Base: "https://download.test/runtime/", Keys: map[string]string{"test": string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))}}
+	binary := make([]byte, 128)
+	copy(binary, []byte("\x7fELF"))
+	binary[4], binary[5], binary[18] = 2, 1, 62
+	digest := sha256.Sum256(binary)
+	now := time.Now().UTC()
+	value := manifest{Schema: 1, Version: "26.1019.7", RuntimeRevision: "runtime", EngineRevision: "engine", CreatedAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Hour), Artifacts: []artifact{{OS: "linux", Arch: "x64", Path: "26.1019.7/linux/x64/monkeyai-runtime", Size: int64(len(binary)), SHA256: hex.EncodeToString(digest[:])}}}
+	sign := func(value manifest) []byte {
+		payload, _ := json.Marshal(value)
+		data, _ := json.Marshal(envelope{KeyID: "test", Payload: base64.StdEncoding.EncodeToString(payload), Signature: base64.StdEncoding.EncodeToString(ed25519.Sign(private, payload))})
+		return data
+	}
+	return source, value, binary, sign
+}
+
+func TestReleaseSignatureAndBoundaries(t *testing.T) {
+	source, value, _, sign := releaseFixture(t)
+	if candidate, err := source.Verify(sign(value), time.Now()); err != nil || candidate.Version != value.Version || candidate.URL != source.Base+value.Artifacts[0].Path {
+		t.Fatal(candidate, err)
+	}
+	for _, change := range []string{"unknown-key", "signature", "path", "platform", "expired", "future", "size", "schema"} {
+		t.Run(change, func(t *testing.T) {
+			source, value, _, sign := releaseFixture(t)
+			switch change {
+			case "unknown-key":
+				source.Keys = map[string]string{"other": source.Keys["test"]}
+			case "path":
+				value.Artifacts[0].Path = "../another-program"
+			case "platform":
+				value.Artifacts[0].Arch = "arm64"
+			case "expired":
+				value.CreatedAt = time.Now().Add(-2 * time.Hour)
+				value.ExpiresAt = time.Now().Add(-time.Hour)
+			case "future":
+				value.CreatedAt = time.Now().Add(time.Hour)
+				value.ExpiresAt = time.Now().Add(2 * time.Hour)
+			case "size":
+				value.Artifacts[0].Size = 2 << 30
+			case "schema":
+				value.Schema = 2
+			}
+			data := sign(value)
+			if change == "signature" {
+				data = bytes.Replace(data, []byte(`"signature":"`), []byte(`"signature":"AAAA`), 1)
+			}
+			if _, err := source.Verify(data, time.Now()); err == nil {
+				t.Fatal("accepted invalid release")
+			}
+		})
+	}
+}
+
+func TestDownloadUsesSignedBytesAndNeverForwardsCredentials(t *testing.T) {
+	for _, mode := range []string{"valid", "corrupt", "extra", "redirect", "not-published"} {
+		t.Run(mode, func(t *testing.T) {
+			source, value, binary, sign := releaseFixture(t)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Header.Get("Authorization") != "" || r.Header.Get("Cookie") != "" {
+					t.Error("update leaked credentials")
+				}
+				if r.URL.Path == "/runtime/channels/stable.json" {
+					if mode == "not-published" {
+						w.WriteHeader(404)
+						return
+					}
+					_, _ = w.Write(sign(value))
+					return
+				}
+				if mode == "redirect" {
+					http.Redirect(w, r, "/unexpected", http.StatusFound)
+					return
+				}
+				data := append([]byte(nil), binary...)
+				if mode == "corrupt" {
+					data[len(data)-1] ^= 1
+				}
+				if mode == "extra" {
+					data = append(data, 1)
+				}
+				_, _ = w.Write(data)
+			}))
+			defer server.Close()
+			source.Base = server.URL + "/runtime/"
+			candidate, err := source.Latest(context.Background())
+			if mode == "not-published" {
+				if !errors.Is(err, ErrNotPublished) {
+					t.Fatal(err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			directory := t.TempDir()
+			path, err := candidate.Download(context.Background(), directory)
+			if mode != "valid" {
+				if err == nil {
+					t.Fatal("accepted corrupted or redirected program")
+				}
+				if _, err := os.Stat(filepath.Join(directory, "monkeyai-runtime")); !errors.Is(err, os.ErrNotExist) {
+					t.Fatal("failed download survived", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, _ := os.ReadFile(path)
+			if !bytes.Equal(got, binary) {
+				t.Fatal("download differs from signed file")
+			}
+			if _, err := candidate.Download(context.Background(), directory); err == nil {
+				t.Fatal("overwrote an existing temporary file")
+			}
+		})
+	}
+}
+
+func TestSourceRejectsUnsafeConfiguration(t *testing.T) {
+	source, _, _, _ := releaseFixture(t)
+	for _, base := range []string{"http://user:password@download.test/runtime/", "https://download.test/runtime/?token=secret", "file:///runtime/", "https://download.test/runtime"} {
+		source.Base = base
+		if err := source.Validate(); err == nil {
+			t.Fatal("accepted invalid download source", base)
+		}
+	}
+	source.Base = "https://download.test/runtime/"
+	source.Keys["test"] = "-----BEGIN PRIVATE KEY-----\nsecret\n-----END PRIVATE KEY-----"
+	if err := source.Validate(); err == nil {
+		t.Fatal("accepted embedded private key")
+	}
+	if _, err := (Source{}).Latest(context.Background()); !errors.Is(err, ErrNotConfigured) {
+		t.Fatal(err)
+	}
+}
+
+func TestNodeReleaseEnvelope(t *testing.T) {
+	path := os.Getenv("MONKEYAI_TEST_RELEASE_VECTOR")
+	if path == "" {
+		t.Skip("the installation harness supplies a freshly signed Node envelope")
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var vector struct {
+		Envelope  json.RawMessage `json:"envelope"`
+		PublicKey string          `json:"publicKey"`
+		SHA256    string          `json:"sha256"`
+	}
+	if err := json.Unmarshal(data, &vector); err != nil {
+		t.Fatal(err)
+	}
+	source := Source{Base: "https://download.test/runtime/", Keys: map[string]string{"runtime-v1": vector.PublicKey}}
+	candidate, err := source.Verify(vector.Envelope, time.Now())
+	if err != nil || candidate.SHA256 != vector.SHA256 {
+		t.Fatal("Node publication did not interoperate", candidate, err)
+	}
+}

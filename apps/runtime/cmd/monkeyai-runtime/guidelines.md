@@ -5,7 +5,20 @@
 成员清单：
 
 - `login_test.go`：管道驱动 login/logout；验证保存握手、取消撤销、安装版和开发版回调入口及独立运行隔离。
-- `main.go`：运行时命令入口和本机 HTTP 服务；将设备信息交给组合根，登录接收 --desktop-return 固定地址。
+- `main.go`：命令分派与旧宿主登录协议；run 读取安装记录，--state-dir 显式选择独立运行，不读取 Desktop init。
+- `run.go`：沿安装账号和状态根前台启动，不接受身份或路径覆盖；正常信号收尾与子进程失败分别返回。
+- `serve.go`：两种部署共用的 App、本机 HTTP 和有界收尾；只有托管入口监听 stdin EOF。
+- `setup.go`：安装与维护反馈；手动安装展示前台命令且不称在线，说明运行账号、shell 限制和先停止手动实例的要求。
+- `upgrade.go`：已安装入口验签下载更新，新文件直接升级；校验版本元数据后交接安装器，不重复填写 server 或登录。
+- `setup_systemd_test.go`：先验证 BSD csh 被拒绝且不留安装状态；显式选择 bash 或 tcsh，核对 profile、身份与环境，并验证授权失败清理、维护锁、私有目录维护、换包恢复及重复卸载。
+- `setup_manual_test.go`：普通容器自动选择手动模式，以真实授权和引擎验证直接启动、旧会话、运行中维护拒绝、停止升级及卸载；计数桩禁止调用 systemctl。
+- `standalone.go`：设备码登录、独立发布和退出；安装锁阻止运行中切换授权，凭据与执行数据分开。
+- `standalone_status.go`：从安装锁和进程快照查询实际发布状态；进程退出或快照过期时不报告在线。
+- `system_unix.go`：uname 读取独立设备的内核版本，不执行外部命令。
+- `system_windows.go`：RtlGetVersion 读取独立设备的 Windows 版本和 build。
+- `standalone_test.go`：真实子进程、HTTP 授权和 yamux 验证无 stdin 启动、旧会话读取、重启及退出互斥。
+- `standalone_startup_test.go`：延迟设备证明时拒绝业务请求，验证绑定后自动申请密钥及上报设备，等待期间可退出；无需客户端重连。
+- `standalone_engine_test.go`：可选真实引擎验证远程创建、消息执行和持久回复；模型 HTTP 使用本机替身。
 - `serve_test.go`：同一个 profile 已经有运行时在跑（哪怕是正在退出的旧进程）：serve 报 profile_locked 退出，由宿主退避重试，不会两个进程同时改一份数据。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实输入框、工作台、首页和会话页及活动动效样式，以及隔离的模型与运行时夹具。
- * [OUTPUT]: 提供控件、home、session、design-session 场景；支持主题、语言、侧栏及合成设备，background 启用真实主题与偏好恢复。
+ * [OUTPUT]: 提供控件、home、session、design-session 场景；devices 支持目标在线切换与 installer=ready，保留主题、语言、侧栏和 background 偏好恢复。
  * [POS]: test 的浏览器验收入口；真实页面只替换数据与宿主，背景验收在隔离浏览器中持久化。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -32,17 +32,24 @@ window.monkeyai = { ...createBrowserHost(), kind: 'electron', platform: 'darwin'
   getRuntimeEndpoint: async () => PREVIEW_ENDPOINT,
   pickFiles: async () => [], pickFolder: async () => '/workspace',
 }
+let previewUserId = 'me'
 if (params.has('devices')) {
   const common = { serverId: '10000000-0000-4000-8000-000000000001', userId: '10000000-0000-4000-8000-000000000002' }
+  previewUserId = common.userId
   const local: DeviceTarget = { ...common, machineId: '10000000-0000-4000-8000-000000000003', transport: 'local', name: 'MacBook Pro' }
   const remote: DeviceTarget = { ...common, machineId: '10000000-0000-4000-8000-000000000004', transport: 'relay', name: 'Windows 工作站' }
   const record = (action: unknown) => { document.documentElement.dataset.deviceAction = JSON.stringify(action) }
   window.monkeyai.devices = {
+    ...createBrowserHost().devices,
+    installation: async () => params.get('installer') === 'ready'
+      ? { available: true, version: '26.1023.2', url: 'https://download.test/monkeyai-runtime', sha256: 'a'.repeat(64), size: 100, server: 'http://server.test', serverId: common.serverId, userId: common.userId, command: 'curl --fail https://download.test/monkeyai-runtime -o monkeyai-runtime && chmod +x monkeyai-runtime && sudo ./monkeyai-runtime setup --server http://server.test', localCommand: 'chmod +x monkeyai-runtime && sudo ./monkeyai-runtime setup --server http://server.test' }
+      : { available: false, reason: 'download_not_configured' },
+    downloadInstaller: async () => ({ saved: true }),
     target: async () => params.get('device') === 'win' ? remote : local,
     list: async () => ({ supported: true, serverId: common.serverId, devices: [
       { target: local, platform: 'mac', arch: 'arm64', deploymentMode: 'desktop_managed', status: 'online', accessState: 'enabled', executionSupported: true, compatible: true },
       { target: remote, platform: 'windows', arch: 'amd64', deploymentMode: 'desktop_managed', status: 'online', accessState: 'enabled', executionSupported: true, compatible: true },
-      { target: { ...remote, machineId: '10000000-0000-4000-8000-000000000005', name: 'Linux 开发机' }, platform: 'linux', arch: 'amd64', deploymentMode: 'standalone', status: 'offline', accessState: 'enabled', executionSupported: true, compatible: true },
+      { target: { ...remote, machineId: '10000000-0000-4000-8000-000000000005', name: 'Linux 开发机' }, platform: 'linux', arch: 'amd64', deploymentMode: 'standalone', status: document.documentElement.dataset.installedDeviceOnline === 'true' ? 'online' : 'offline', accessState: 'enabled', executionSupported: true, compatible: true },
     ] }),
     open: async (id, options) => record({ open: id, newWindow: options?.newWindow === true }),
     local: async () => record({ local: true }),
@@ -69,7 +76,7 @@ const accent = ACCENTS.find(id => id === params.get('accent')) ?? 'ink'
 previewPrefs.setState({ accent })
 document.documentElement.dataset.accent = accent
 const { useAuth } = await import('../src/entities/account/store')
-useAuth.setState({ status: 'authenticated', account: { id: 'preview-account', server: { kind: 'official', url: 'https://preview.invalid' }, user: { id: 'me', name: '小马', email: 'me@example.invalid' }, lastUsedAt: new Date().toISOString() } })
+useAuth.setState({ status: 'authenticated', account: { id: 'preview-account', server: { kind: 'official', url: 'https://preview.invalid' }, user: { id: previewUserId, name: '小马', email: 'me@example.invalid' }, lastUsedAt: new Date().toISOString() } })
 
 const base = { protocol: 'openai_responses' as const, ownership_type: 'user' as const, source: 'mine' as const, user: { id: 'me', name: '小马' }, ready: true, context_window_tokens: 128000, max_output_tokens: 32000, supports_vision: true }
 const models: ChatModelListing[] = [

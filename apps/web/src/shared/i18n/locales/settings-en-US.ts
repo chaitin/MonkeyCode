@@ -1,11 +1,25 @@
 /**
  * [INPUT]: 无运行时依赖，文案采用静态资源对象。
- * [OUTPUT]: 提供 settingsEn，包含设置页面、设备、外观与自定义主题色、应用与终端快捷键文案。
+ * [OUTPUT]: 提供 settingsEn；设备按运行方式接入，平台限制仅在安装步骤说明，保留外观、自定义主题色与快捷键文案。
  * [POS]: locales 的设置文案模块，由 en-US.ts 合并到 settings 命名空间。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 export const settingsEn = {
   devices: {
+    add: 'Add device',
+    install: {
+      account: '{{name}} · {{server}}', desktop: 'Desktop app', desktopTitle: 'Connect through the desktop app', standalone: 'Standalone runtime', standaloneTitle: 'Standalone runtime',
+      desktopSteps: 'Install the desktop app on the other device, sign in to the same account, and enable Settings → Devices → Remote access.',
+      checking: 'Getting the installer…', retry: 'Retry', back: 'Back', viewDevices: 'View existing devices',
+      run: 'Run the installation command on your Linux x64 device as your usual user.', transfer: 'Transfer the installer to your Linux x64 device as monkeyai-runtime, then run the installation command.',
+      authorize: 'Follow the terminal instructions to authorize the device in your browser.', finish: 'Start as instructed, then return to the device list. Keep the terminal connected when running in the foreground.',
+      connectInstalled: 'Connect by device ID', machineId: 'Device ID', machineIdPlaceholder: 'Paste the device ID from the installation terminal',
+      invalidMachineId: 'Enter the complete device ID.', waitingDevice: 'Waiting for this device to come online…', cancelWait: 'Cancel waiting', deviceNotOnline: 'The device is not online yet. Check the device ID, authorized account, and server network, then retry.',
+      notStandalone: 'This device does not use standalone mode. Open it from the device list.', authorizationRequired: 'This device needs authorization. Authorize it on the target device, then retry.', deviceUnavailable: 'This device is unavailable. Check its remote access status and version.', connectFailed: 'Could not connect to this device. Please retry.',
+      copy: 'Copy install command', copied: 'Copied', download: 'Download installer', downloading: 'Downloading…', showCommand: 'View install command',
+      failed: 'Could not load installation information. Please retry.', copyFailed: 'Could not copy. Expand the command and copy it manually.', downloadFailed: 'The installer could not be downloaded or verified. Please retry.',
+      reasons: { download_not_configured: 'This version does not offer a standalone installer download yet.', signing_not_configured: 'This version cannot verify installers. Update the app to continue.', not_published: 'The standalone installer has not been published yet.', invalid_release: 'Installer verification failed. Please retry.', release_expired: 'Installer information has expired. Please retrieve it again.', server_unsupported: 'This server does not support standalone runtimes yet.', network_error: 'Could not get the installer. Check your connection and retry.' },
+    },
     switchDevice: 'Switch device, currently {{name}}', chooseDevice: 'Switch device', manage: 'Manage devices…',
     executionDevice: 'Execution device', open: 'Open device', savedOnDevice: 'Conversations and files stay on this device',
     otherDevices: 'Devices on this account', loading: 'Loading devices…', empty: 'No devices are available yet. Sign in on another computer and enable remote access.', failed: 'This device could not be reached. Refresh its status and try again.', failedWithCode: 'This device could not be reached. Refresh its status and try again. Error code {{code}}', opening: 'Opening…',

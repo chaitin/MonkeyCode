@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 Electron IPC、注入的文件路径函数、宿主能力与 HostApi 契约。
- * [OUTPUT]: 暴露 window.monkeyai，包含结构化读取诊断、工作台、账号、偏好、文件及上传订阅。
+ * [OUTPUT]: 暴露 window.monkeyai，包含结构化读取诊断、设备安装与下载、独立 PPTX 另存、工作台、账号、偏好、浏览器权限和上传订阅。
  * [POS]: 隔离渲染进程与主进程；请求参数由主进程校验。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -113,6 +113,8 @@ export function exposeHostApi(getPathForFile: (file: File) => string, features?:
       onChanged: listener => subscribe('device:remote:changed', listener),
     },
     devices: {
+      installation: () => ipcRenderer.invoke('devices:installation'),
+      downloadInstaller: release => ipcRenderer.invoke('devices:download-installer', release.version, release.sha256),
       list: () => ipcRenderer.invoke('devices:list'),
       open: (machineId, options) => ipcRenderer.invoke('devices:open', machineId, options?.newWindow === true),
       local: () => ipcRenderer.invoke('devices:local'),

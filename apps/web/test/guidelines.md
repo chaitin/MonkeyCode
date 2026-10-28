@@ -33,6 +33,7 @@
 
 - `theme-transition.test.ts`：圆形揭开从指针或按钮中心定位，回调里同步提交主题；减弱动效、缺少接口、接口抛错或已有揭开时立即切换并清掉标记。外观按钮点击后，根元素在截取新画面前已经换成目标主题。
 - `background-motion.test.ts`：验证 GIF、动态 WebP、MP4、WebM 与 QuickTime 的文件头判定，以及壁纸引用只接受本机 UUID、拒绝外链和 GIF data URL。
+- `connect-installed-device.test.ts`：按完整设备归属连接，验证等待上线、超时、取消和账号切换后的迟到回应。
 - `theme-background.browser.mjs`：真实工作台与外观设置的无默认图片、本地上传/重新编码/尺寸限制、完整缩略图与大图查看、25%/3px 默认值、取景界面已移除、新旧图片与窗口变化始终居中等比铺满、重开恢复、异常图片与写入失败回退；中英文明确的删除按钮，验证删除清空偏好/缩略图/壳层壁纸参数，重开不恢复图片。覆盖四种主题与跟随系统、首页/普通/设计会话和窄窗；打开设置及关闭嵌套大图后，跨标题栏逐像素对比无色带（每通道至多一级合成舍入），视觉遮罩完整覆盖窗口而交互区域仍让开标题栏，不扩大原生拖动范围。验证配色令牌不变、圆角内画布及工具栏逐像素一致（排除圆角外壳层和 2px 抗锯齿边缘）、处理不访问外部网络，截图保存临时目录，滑杆异常同时保存页面和弹窗诊断。复用 `session-controls-preview.html?background` 启用真实主题层。
 
 - `canvas-wheel.test.ts`：验证画布滚轮的目标归属与嵌入内容隔离。
@@ -67,6 +68,8 @@
 
 - `tool-call-app-preview.html` / `tool-call-app-preview.tsx`：实际会话、详情、目录组件与生产样式的本地验收入口；隔离运行时与示例数据，支持会话记录、长名、目录、复杂参数、后台命令审批、对话视频菜单、视频文件查看区及深浅主题。
 - `tool-call-preview.html` / `tool-call-preview.tsx` / `tool-call-preview.css`：工具调用展示的独立交互 demo；共享字体、主题与折叠组件。工具条目在所有宽度下保持单行，长名中间省略并保留操作尾部，完整原名用于悬停、详情与复制，不生成翻译或调用别名；详情内的原名也保持单行，可横向滚动。展开优先显示命令与结果，输出区提供一个图标复制入口，来源、耗时、说明与原始参数放进次级「调用详情」。授权前直接展示完整命令和工作目录。支持 `?open=test` 定位展开、`?scene=names` 查看截图中的长工具名、复杂参数、模拟重试/授权/停止及深浅主题和窄屏预览；所有数据与操作仅在页面内，不连接真实账号或执行工具。
+
+- `add-device.test.ts`：验证安装与 ID 接入分步、缺配置时无无效重试、暂时性错误恢复、下载状态与迟到回应隔离。
 - `terminal-client.test.ts`：明确创建、恢复及重启隔离；旧解析配置不可协商，接管后的迟到拒绝不能确认新输入。
 - `terminal-display.test.ts`：真实 xterm 的 Unicode 和自动应答隔离；与 Go VT 共用历史淘汰、补屏、列重排及备用屏幕样例。
 - `terminal-preview.html`：真实终端组件的隔离浏览器入口。
@@ -75,7 +78,7 @@
 
 - `account-routing.test.ts`：账号查询不依赖远程连接；凭据写入不覆盖目标配置，刷新失败不重放保存。
 - `workbench-settings.test.ts`：远程管理入口委托应用设置，保持原会话与草稿，本机关闭设置后恢复原工作台。
-- `device-switcher.browser.mjs`：真实工作台、菜单与设置点击；验证侧栏和设置均在新窗口打开设备、菜单无重复弹出和关闭项、设置保留、返回本机、标题栏留白及折叠状态，截图保存到临时目录。
+- `device-switcher.browser.mjs`：真实添加设备流程；缺下载配置时无重试和 ID 表单，安装、离线下载与独立 ID 接入均可返回列表；验证独立窗口、设置保留、无重复菜单、标题栏与侧栏折叠，保存截图。
 - `interface-size.browser.mjs`：真实外观设置的限宽滑块、六档文字、拖动结束提交一次、键盘调整与恢复默认；覆盖中英文、深浅主题和窄窗口，截图保存到临时目录。
 - `text-selection-preview.html` / `text-selection-preview.tsx`：真实 Markdown/代码/表格/文件引用、工具审批与输出、问答、文件源码和终端显示器的隔离夹具；输入验证使用原生编辑控件，终端只有合成输出，不执行命令。
 - `select-scope.test.ts`：点进预览或对话后，全选收回到该区域；区域外点击不改范围，输入框选区不被抢走。
@@ -165,7 +168,7 @@
 
 - `account-avatar.test.ts`：回归场景包括：the account avatar comes through the host and falls back to the default picture（头像经宿主抓成 data URL、同一地址只抓一次，没地址或抓不到时显示默认头像，失败不缓存、下次挂载再试）。
 - `account-section.test.ts`：回归场景包括：退出登录过的账号当场标出来，点它走的是重新登录；退出登录要先确认，取消不退，确认后回到登录页。
-- `acp-connection.test.ts`：实际 SDK 验证连接协商、远程请求大小、通知隔离与 HTTP 资源分流；超限后连接仍可查询。远程握手仅核验换票一次，持续失败不能无限重试。
+- `acp-connection.test.ts`：实际 SDK 与 Desktop 票据缓存验证重连前文件域名刷新、在途旧续期及账号切换隔离；覆盖请求大小和 HTTP 资源分流，握手失败最多额外核验一次。
 - `acp-timeout.test.ts`：回归场景包括：request timeouts follow the method policy。
 - `attachment-image.test.ts`：图片按需读取、缩放保存与文件身份变化回归；迟到响应不替换另一设备的图片。
 - `auth-servers.test.ts`：验证手动地址规范化、空值与历史账号地址回填，不默认选择固定服务器。
@@ -298,7 +301,7 @@
 - `remote-access-settings.test.ts`：本机设置开关、通知和迟到回应隔离；StrictMode 下远程设备页不读取或订阅本机访问状态。远程设备只有新窗口入口，打开时禁用重复请求、失败可重试、设置保持打开，本机行只展示状态；没有远程权限时提供重新登录，设备列表失败按原因码显示文案。
 - `session-controls.test.ts`：验证分组排序、共享所有者与倍率、默认模型图标、键盘选择和思考偏好恢复。
 - `session-controls-preview.html`：模型控件与真实任务页面的浏览器预览入口。
-- `session-controls-preview.ts`：装配控件、首页、普通会话与设计会话；支持 sidebar、accent 和 devices/device=win，设备目录与点击使用合成数据，队列排序更新内存状态，覆盖侧栏、菜单及设置。
+- `session-controls-preview.ts`：装配控件、首页、普通和设计会话；devices/device=win 与 installer=ready 使用合成目录和安装包，另支持 sidebar、accent、队列及设置场景。
 - `search-dialog.test.ts`：验证搜索弹窗的默认最近列表与时间分组、按名字和路径搜会话与项目（归档标记、默认工作区路径不匹配、路径命中显示目录名）、方向键循环与回车/点击打开、输入法回车不打开、无结果与超过 50 个的提示，以及每次打开都是空的搜索框。
 - `session-groups.test.ts`：回归场景包括：pinned sessions lead regardless of project, archived ones trail by archive time, and the rest bucket by recency。
 - `session-navigation.test.ts`：回归场景包括：sidebar navigation commits before the click returns while another session keeps streaming。

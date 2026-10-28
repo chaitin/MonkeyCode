@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖实际 ACP SDK、服务入口和可控 WebSocket。
- * [OUTPUT]: 验证连接、端点更新、通知隔离、账号切换与持久资源写入分流。
+ * [INPUT]: 依赖实际 ACP SDK、服务入口、Desktop 票据缓存和可控 WebSocket。
+ * [OUTPUT]: 验证重连前端点核验、文件域名更新、通知隔离、账号切换与持久资源写入分流。
  * [POS]: ACP 客户端生命周期回归；操作存储保持按需打开。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -9,6 +9,8 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import * as acp from '@agentclientprotocol/sdk'
+import type { HostFiles } from '@monkeyai/host-bridge'
+import { DeviceConnections } from '../../desktop/src/main/device-connections.ts'
 import * as websocketStream from '../src/services/acp/websocket-stream.ts'
 import { installFakeWebSocket, type FakeWebSocket } from './helpers/fake-websocket.ts'
 // 被测模块经共享错误码模块依赖 protocol 包，直接用真实实现；扩展方法表同理
@@ -35,7 +37,15 @@ function fixture(t: TestContext) {
   const records = new Map<string, ClientOperation>()
   const actual = createSourceLoader({})
   const storage = actual.load(actual.source('services/acp/operation-storage.ts'))
-  const host = { getRuntimeEndpoint: (rejectedToken?: string) => endpoint(rejectedToken) }
+  const nativeFiles: HostFiles = {
+    preview: async link => ({ path: link.fileRef.path, kind: 'text', content: 'from execution device' }),
+    chooseSave: async () => null,
+    save: async () => {},
+    cancel: async () => {},
+    media: async () => 'blob:media-preview',
+    releaseMedia: async () => {},
+  }
+  const host = { getRuntimeEndpoint: (rejectedToken?: string) => endpoint(rejectedToken), files: nativeFiles }
   const loader = createSourceLoader({ '@/services/host': { host }, './operation-storage': { ...storage, IndexedOperationStorage: class {
     async list(target: protocol.DeviceIdentity) { return [...records.values()].filter(entry => protocol.deviceKey(entry.target) === protocol.deviceKey(target)).map(entry => structuredClone(entry)) }
     async put(entry: ClientOperation) { records.set(entry.key, structuredClone(entry)) }
@@ -80,6 +90,7 @@ function fixture(t: TestContext) {
     sockets,
     records,
     operations,
+    files,
     sessionReads,
     interactionReads,
     terminals,
@@ -88,12 +99,12 @@ function fixture(t: TestContext) {
 }
 
 /** 让 socket 打开并应答 initialize */
-async function accept(socket: FakeWebSocket, operations?: protocol.OperationSupport, sessionReads = false, interactionReads = false, resourceWrites = false) {
+async function accept(socket: FakeWebSocket, operations?: protocol.OperationSupport, sessionReads = false, interactionReads = false, resourceWrites = false, fileLinks = false) {
   socket.open()
   await settle()
   const initialize = socket.sent.find((message) => message.method === 'initialize')
   assert.ok(initialize)
-  socket.receive(JSON.stringify({ jsonrpc: '2.0', id: initialize.id, result: { protocolVersion: acp.PROTOCOL_VERSION, agentCapabilities: { _meta: { ...(operations ? { operations } : {}), ...(sessionReads ? { sessionReads: { version: 1, maxBytes: 256 * 1024 * 1024 } } : {}), ...(interactionReads ? { interactionReads: { version: 1, maxBytes: 256 * 1024 * 1024 } } : {}), ...(resourceWrites ? { resourceWrites: { version: 1, maxBytes: 64 * 1024 * 1024, kinds: ['rule', 'skill', 'expert'] } } : {}) } } } }))
+  socket.receive(JSON.stringify({ jsonrpc: '2.0', id: initialize.id, result: { protocolVersion: acp.PROTOCOL_VERSION, agentCapabilities: { _meta: { ...(operations ? { operations } : {}), ...(sessionReads ? { sessionReads: { version: 1, maxBytes: 256 * 1024 * 1024 } } : {}), ...(interactionReads ? { interactionReads: { version: 1, maxBytes: 256 * 1024 * 1024 } } : {}), ...(resourceWrites ? { resourceWrites: { version: 1, maxBytes: 64 * 1024 * 1024, kinds: ['rule', 'skill', 'expert'] } } : {}), ...(fileLinks ? { fileLinks: { version: 1, scope: 'file', maxTtlSeconds: 300, purposes: ['resource', 'download'] } } : {}) } } } }))
   return initialize
 }
 
@@ -353,20 +364,20 @@ test('negotiated resource writes use the data endpoint after persistence and lea
 })
 
 
-test('a remote handshake retries once with a revalidated ticket and bounds repeated failures', async t => {
+test('a remote handshake revalidates first and retries a failed handshake at most once', async t => {
   const f = fixture(t)
   t.mock.method(console, 'warn', () => {})
   const target: protocol.DeviceTarget = { serverId: '10000000-0000-4000-8000-000000000001', userId: '10000000-0000-4000-8000-000000000002', machineId: '10000000-0000-4000-8000-000000000003', transport: 'relay', name: 'remote' }
   const requested: (string | undefined)[] = []
   f.setEndpoint(async rejected => {
     requested.push(rejected)
-    return { ...RUNTIME, target, token: requested.length === 1 ? 'old-ticket' : 'new-ticket' }
+    return { ...RUNTIME, target, token: ['old-ticket', 'checked-ticket', 'retry-ticket'][requested.length - 1] ?? 'unexpected-ticket' }
   })
   const connecting = f.service.connect()
   await settle()
   f.sockets[0].fail()
   await settle()
-  assert.deepEqual(requested, [undefined, 'old-ticket'])
+  assert.deepEqual(requested, [undefined, 'old-ticket', 'checked-ticket'])
   await accept(f.sockets[1])
   await connecting
   f.service.disconnect()
@@ -375,5 +386,92 @@ test('a remote handshake retries once with a revalidated ticket and bounds repea
   await settle(); f.sockets[2].fail()
   await settle(); f.sockets[3].fail()
   await failed
-  assert.deepEqual(requested, [undefined, 'old-ticket'], 'a changing ticket cannot create an unbounded handshake loop')
+  assert.deepEqual(requested, [undefined, 'old-ticket', 'checked-ticket'], 'a changing ticket cannot create an unbounded handshake loop')
+})
+
+test('remote reconnect revalidates cached and pending host metadata before accepting file links', async t => {
+  for (const pendingRenewal of [false, true]) await t.test(pendingRenewal ? 'pending older renewal' : 'already rotated ticket', async t => {
+    const f = fixture(t), state = counting(f)
+    const target: protocol.DeviceTarget = { serverId: crypto.randomUUID(), userId: crypto.randomUUID(), machineId: crypto.randomUUID(), transport: 'relay', name: 'Win' }
+    const connectionId = crypto.randomUUID()
+    const oldOrigin = 'https://old-files.test'
+    let origin = oldOrigin, version = 0, hold = false
+    let finishRenewal: (() => void) | undefined
+    const requested: (string | undefined)[] = []
+    const cache = new DeviceConnections(async (_target, previous) => {
+      requested.push(previous)
+      const ticket: protocol.DeviceTicket = { connectionId, machineId: target.machineId, httpBase: `https://control.test/api/v1/endpoints/${target.machineId}/proxy/`, token: String(++version).repeat(43), version, remainingMs: 900_000, scopes: ['session:read', 'files:read'], filesOrigin: origin }
+      if (hold) {
+        hold = false
+        await new Promise<void>(resolve => { finishRenewal = resolve })
+      }
+      return ticket
+    })
+    t.after(() => { finishRenewal?.(); cache.clear() })
+    f.setEndpoint(rejected => cache.get(target, rejected))
+    const first = f.service.connect()
+    await settle()
+    await accept(f.sockets[0], undefined, false, false, false, true)
+    await first
+    // 模拟 ACP 仍在线时宿主已轮换票据；旧连接持有的 token 不能代表当前缓存。
+    const before = await cache.get(target)
+    hold = pendingRenewal
+    const renewal = cache.get(target, before.token)
+    if (!pendingRenewal) await renewal
+    origin = 'https://new-files.test'
+    f.sockets[0].remoteClose()
+    await settle()
+    assert.equal(state.disconnected, 1)
+    const reconnect = f.service.connect()
+    await settle()
+    if (pendingRenewal) {
+      assert.equal(f.sockets.length, 1, 'wait for the pending host response before revalidation')
+      finishRenewal!()
+      await renewal
+      await settle()
+    }
+    await accept(f.sockets[1], undefined, false, false, false, true)
+    const agent = await reconnect
+    assert.equal(version, 4, 'the new ACP connection revalidated the latest cached token')
+    assert.deepEqual(requested, [undefined, connectionId, connectionId, connectionId], 'revalidation must not allocate another logical connection')
+    assert.ok(f.sockets[1].protocols.includes('monkeyai.token.' + '4'.repeat(43)))
+    const fileRef: protocol.DeviceFileRef = { serverId: target.serverId, userId: target.userId, machineId: target.machineId, sessionId: 'session', path: 'report.txt' }
+    const link = (fileOrigin: string): protocol.DeviceFileLink => {
+      const claims = { type: 'monkeyai.file-grant.v1', version: 1, purpose: 'resource', session_id: fileRef.sessionId, path: fileRef.path, authorization: { server_id: target.serverId, owner_user_id: target.userId, machine_id: target.machineId } }
+      const grant = `fg1.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.${'a'.repeat(86)}`
+      return { fileRef, url: `${fileOrigin}/endpoints/${target.machineId}/files/${grant}/${fileRef.path}`, expires_at: new Date(Date.now() + 300_000).toISOString(), expires_in: 300 }
+    }
+    const preview = f.files.clientFiles.preview(agent, { sessionId: fileRef.sessionId, path: fileRef.path, fileRef })
+    await settle()
+    const request = f.sockets[1].sent.find(message => message.method === '_monkeyai/files/link')!
+    assert.ok(request)
+    f.sockets[1].receive(JSON.stringify({ jsonrpc: '2.0', id: request.id, result: link(origin) }))
+    assert.equal((await preview).content, 'from execution device')
+    const stale = f.files.clientFiles.link(agent, { sessionId: fileRef.sessionId, path: fileRef.path, fileRef }, 'resource', true)
+    const rejected = assert.rejects(stale, /invalid_file_link/)
+    await settle()
+    const staleRequest = f.sockets[1].sent.filter(message => message.method === '_monkeyai/files/link').at(-1)!
+    f.sockets[1].receive(JSON.stringify({ jsonrpc: '2.0', id: staleRequest.id, result: link(oldOrigin) }))
+    await rejected
+  })
+})
+
+test('failed or cancelled remote endpoint revalidation cannot fall back to a cached connection', async t => {
+  const f = fixture(t)
+  const target: protocol.DeviceTarget = { serverId: crypto.randomUUID(), userId: crypto.randomUUID(), machineId: crypto.randomUUID(), transport: 'relay', name: 'Win' }
+  f.setEndpoint(async rejected => {
+    if (rejected) throw new Error('discovery_unavailable')
+    return { ...RUNTIME, target }
+  })
+  await assert.rejects(f.service.connect(), /discovery_unavailable/)
+  assert.equal(f.sockets.length, 0)
+  let complete!: (endpoint: protocol.RuntimeEndpoint) => void
+  f.setEndpoint(async rejected => rejected ? new Promise(resolve => { complete = resolve }) : { ...RUNTIME, target })
+  const connecting = f.service.connect()
+  const rejected = assert.rejects(connecting, /ACP connection cancelled/)
+  await settle()
+  f.service.disconnect()
+  complete({ ...RUNTIME, target, token: 'late-ticket' })
+  await rejected
+  assert.equal(f.sockets.length, 0, 'account switch rejects a late endpoint before WebSocket creation')
 })

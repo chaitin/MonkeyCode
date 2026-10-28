@@ -1,5 +1,5 @@
 // [INPUT]: 依赖锁定的 OhMyAgent 源码、Git 来源、目标平台和统一 Go 工具链。
-// [OUTPUT]: 编译目标平台的引擎二进制，并同步前端与 runtime 的模型能力表。
+// [OUTPUT]: 编译目标平台的引擎二进制，支持独立组包的输出目录，并同步两端模型能力表。
 // [POS]: 开发与发行共用的引擎构建入口；构建前后复核来源，不修改引擎源码。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 // 把 ohmyagent 从源码编成当前（或指定）平台的静态二进制，放到 apps/desktop/resources/bin/<os>-<arch>/，
@@ -23,6 +23,7 @@ const { values } = parseArgs({
     os: { type: 'string', default: { darwin: 'mac', win32: 'win', linux: 'linux' }[process.platform] },
     arch: { type: 'string', default: process.arch === 'arm64' ? 'arm64' : 'x64' },
     src: { type: 'string' },
+    'out-dir': { type: 'string' },
   },
 })
 
@@ -33,7 +34,7 @@ if (!GOOS || !GOARCH) throw new Error(`unsupported target ${values.os}-${values.
 const options = { source: values.src ?? process.env.MONKEYAI_OHMYAGENT_SRC, revision: process.env.MONKEYAI_OHMYAGENT_REV }
 const source = resolveEngineSource(root, options)
 
-const outDir = join(root, 'apps/desktop/resources/bin', `${values.os}-${values.arch}`)
+const outDir = values['out-dir'] ? resolve(values['out-dir']) : join(root, 'apps/desktop/resources/bin', `${values.os}-${values.arch}`)
 const out = join(outDir, GOOS === 'windows' ? 'ohmyagent.exe' : 'ohmyagent')
 mkdirSync(outDir, { recursive: true })
 

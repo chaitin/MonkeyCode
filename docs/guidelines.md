@@ -18,7 +18,7 @@
 - `DESIGN-RESOURCES-INTEGRATION.md`：Desktop 设计资源接入的实施说明，含接口契约、目录命名、改造点、测试与验收；第 16 节记匿名公开目录兜底。
 - `DESIGN-RESPUB-LOCAL.md`：通过临时 Node 环境配置本地 JWT 验证设计资源，包含 Desktop/独立 provider 启动、单样本烟测和凭据清除。
 - `DESIGN-RESPUB-PERFORMANCE.md`：Desktop 设计资源代理、目录合并与搜索防抖的修复、fixture 性能证据及取消边界。
-- `DEVICE-RUNTIME-DEFINITIONS.md`：设备目标、设备工作台、窗口、runtime 与访问连接的定义；账号和执行数据归属及旧会话兼容。
+- `DEVICE-RUNTIME-DEFINITIONS.md`：设备目标、工作台、窗口、runtime 与连接的定义；区分设备来源、运行方式和后续云资源生命周期。
 - `FILE-MENTIONS-PLAN.md`：输入框引用工作区文件的实现方案。
 - `LOCAL-STORAGE.md`：本机配置、存储路径和各文件的写入方。
 - `MCP-TOOL-NAME-PLAN.md`：MCP 工具名的完整链路、服务身份拆分、偏好迁移与超长工具处理方案。
@@ -30,15 +30,18 @@
 - `PACKAGING-RELEASE-PLAN.md`：打包与发布流水线的根因分析、封闭发行方案、分阶段实施与验收。
 - `PENDING-MESSAGES-PLAN.md`：待发送列表的行为与职责划分。
 - `RELIABILITY.md`：Go 内核与独立设计进程的现状、剩余降级目标、监督及发布验证。
-- `REMOTE-RUNTIME-PLAN.md`：从跨设备继续任务出发的总体方案；Desktop 互控、独立运行、Mobile、设备身份及数据和能力职责。
-- `REMOTE-RUNTIME-BACKEND.md`：按设备键约定五类入口、带版本的 items 平铺目录、发布与只认证握手、授权族绑定、租约、文件代理及会话宿主；传输协议跟随 server 的 HTTP/HTTPS 配置。
+- `REMOTE-RUNTIME-PLAN.md`：跨设备任务方案；从设备入口接入自有环境及后续云电脑，定义互控、独立运行、Mobile 和状态归属。
+- `REMOTE-RUNTIME-BACKEND.md`：按设备键约定五类入口、带版本的 items 平铺目录、发布与只认证握手、授权族绑定、租约、文件代理及会话宿主；在线能力变化重新协商，传输协议跟随 server 的 HTTP/HTTPS 配置。
 - `REMOTE-RUNTIME-BACKEND-FIXES.md`：PR #1401 的当前联调状态；记录五组关键回归、开发来源及双机会话和文件读取通过，明确真实业务待验收范围。
-- `REMOTE-RUNTIME-MILESTONES.md`：按用户交付结果安排设备上线、互控、独立运行、Mobile 和更新；记录已确认行为、当前进展及发布验收。
+- `REMOTE-RUNTIME-MILESTONES.md`：按用户交付结果安排互控、独立运行、Mobile 和更新；一期收尾区分用户已确认问题、部署缺口、待验收流程与暂缓项。
 - `REMOTE-RUNTIME-SCENARIOS.md`：Mac、Win、Headless、Mobile 的操作与故障验收；覆盖旧会话、数据归属、审批、文件和身份隔离。
-- `REMOTE-RUNTIME-TESTING.md`：设备工作台、两版 Electron 平台回归、双机联调与 115 历史证据；记录首期及 rebase 后修正、真实 Desktop 重开与重验回归及测试包边界；说明会话读取日志的版本要求、请求关联、阶段含义与覆盖边界。
-- `REMOTE-TERMINAL-PLAN.md`：统一终端方案与验收边界；v2 历史重排、小帧回放、输入序号及两版 Electron/并发链路通过；Windows 实机与 v2 重新组包待完成。
+- `REMOTE-RUNTIME-TESTING.md`：设备工作台、两版 Electron、双机联调与 115 历史证据；记录 rebase 后的授权合并、构建和回归，以及能力协商、发现恢复、文件域名刷新和测试包边界；说明会话读取日志的版本要求、请求关联、阶段含义与覆盖边界。
+- `REMOTE-TERMINAL-PLAN.md`：统一终端方案与验收边界；v2 实现已合入且有 Windows 测试包，服务端终端能力和 Windows 原生行为仍待部署验收。
+- `REMOTE-TERMINAL-BACKEND.md`：交给服务端团队的终端实施契约；定义代理、鉴权、子协议、候选预算、生命周期、错误和真实后端验收，不依赖本地后端草稿。
+- `RUNTIME-INSTALLATION-PLAN.md`：Linux 单文件安装与发布；首次选择并记录 systemd/manual，复用系统路径与日常用户；区分服务自动启停、前台 run 及停机维护，测试证据另行记录。
+- `STANDALONE-RUNTIME.md`：独立 runtime 的开发构建与手动联调；区分系统安装的 run 和源码 serve，说明手动托管的环境、生命周期及维护边界。
 - `RESOURCE-CONFIG.md`：规则、技能、MCP 和专家的下发与通知约定；含连接器发现目录、元数据脱敏与热更新边界。
-- `RUNTIME-ARCHITECTURE.md`：内核、能力与宿主的进程协议；包含创建总预算、OAuth、回环登录、桌面返回路径，以及文件根句柄与身份复核。
+- `RUNTIME-ARCHITECTURE.md`：内核、能力与宿主的进程协议；包含创建预算、OAuth 归属、回环登录及独立运行的安装身份、凭据路径与生命周期，以及文件根句柄与身份复核。
 - `SEARCH-PLAN.md`：Go runtime 的 SQLite 搜索选型、存储快照边界、并发与历史检索方案；尚未实现。
 - `SESSION-REPORTING-PLAN.md`：会话上报和使用统计的方案决策。
 - `SESSION-REPORTING-REVIEW.md`：会话上报方案的架构审查意见。
@@ -46,7 +49,7 @@
 - `SESSION-STORAGE-AUDIT.md`：会话存储链路与长会话性能排查。
 - `SESSION-UX-BACKLOG-PLAN.md`：会话和侧栏体验的待办方案与实施状态。
 - `SKILL-LIBRARY-ON-DEMAND-PLAN.md`：技能库展示与按需准备的技术方案。
-- `UI-ARCHITECTURE.md`：应用级页面与设备工作台、侧栏默认独立窗口及宿主同窗口显示能力；记录现状与目标边界。
+- `UI-ARCHITECTURE.md`：应用级页面、设备工作台和添加向导；保留侧栏默认独立窗口及宿主同窗口显示能力，区分现状与后续接入。
 - `WIN7-ACCEPTANCE.md`：兼容版工具包、注入 Openat/目录查询失败的 Root 探针、指定卷和共享目录验收、Go 终端套件、包内 runtime 探针与 W01–W15 人工清单。
 - `WIN7-COMPAT-PLAN.md`：Windows 7 SP1 x64 兼容版的范围、设计与验收；4.5 固定 Librazy Go SDK，4.11 补充壁纸动态混色及实际浏览器对照；保留分阶段实施、试装修复和客户端验签移除的历史记录。
 - `WINDOWS-UPDATE-HARDENING-PLAN.md`：Windows 更新半更新的根因、安装器校验与阶段日志、安装器内的同卷临时目录、关机与迁移互斥、fork 守卫的加固方案；已实现并按两轮代码审查修正（第 10、11 节），Windows 原生验证待执行，实现出入见文末。
