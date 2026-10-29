@@ -1,5 +1,5 @@
 // [INPUT]: 依赖 Windows 当前用户、目录安全描述符和 DACL 继承。
-// [OUTPUT]: 创建仅当前用户及 SYSTEM 可访问的目录，拒绝对其他主体开放的现有 ACL。
+// [OUTPUT]: 创建仅当前用户及 SYSTEM 可访问的目录，重读创建结果，拒绝对其他主体开放的现有 ACL。
 // [POS]: 安装密钥文件的 Windows 访问边界；不把 chmod 当作 ACL。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package installation
@@ -28,8 +28,8 @@ func currentSID() (*windows.SID, error) {
 }
 
 func privateDirectory(path string, create bool) error {
-	info, err := os.Lstat(path)
-	if create && errors.Is(err, os.ErrNotExist) {
+	info, statErr := os.Lstat(path)
+	if create && errors.Is(statErr, os.ErrNotExist) {
 		// 父目录不存秘密；目标目录从创建时即带受保护的继承 ACL。
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			return err
@@ -50,10 +50,10 @@ func privateDirectory(path string, create bool) error {
 		if err := windows.CreateDirectory(name, &attributes); err != nil && !errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
 			return err
 		}
-		info, err = os.Lstat(path)
+		info, statErr = os.Lstat(path)
 	}
-	if err != nil {
-		return err
+	if statErr != nil {
+		return statErr
 	}
 	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 		return ErrPermissions

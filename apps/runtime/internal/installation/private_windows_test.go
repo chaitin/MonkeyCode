@@ -1,16 +1,43 @@
 // [INPUT]: 依赖 Windows 临时目录、安全描述符和真实安装密钥文件。
-// [OUTPUT]: 验证新目录 ACL 可重读，给 Everyone 授权后拒绝读取秘密。
+// [OUTPUT]: 验证缺失目录只读不创建、首次创建与重读成功，给 Everyone 授权后拒绝读取秘密。
 // [POS]: Windows 原生 CI 的受限文件密钥回归；交叉编译不能替代本测试执行。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package installation
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"testing"
 
 	"golang.org/x/sys/windows"
 )
+
+func TestWindowsPrivateDirectoryCreatesAndReopens(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "nested", "独立运行")
+	if err := privateDirectory(root, false); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("read missing directory: %v", err)
+	}
+	if _, err := os.Stat(root); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("read created a directory: %v", err)
+	}
+	if err := privateDirectory(root, true); err != nil {
+		t.Fatalf("create private directory: %v", err)
+	}
+	info, err := os.Stat(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !info.IsDir() {
+		t.Fatal("created path is not a directory")
+	}
+	if err := privateDirectory(root, false); err != nil {
+		t.Fatalf("read created directory: %v", err)
+	}
+	if err := privateDirectory(root, true); err != nil {
+		t.Fatalf("reopen existing directory: %v", err)
+	}
+}
 
 func TestWindowsInstallationRejectsPublicACL(t *testing.T) {
 	i := newInstallation(t)
