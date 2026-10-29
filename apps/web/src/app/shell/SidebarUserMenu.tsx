@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖当前账号与本机账号列表、账号头像组件、登录流程、设置 / 反馈 / 更新弹窗入口、宿主外链能力、共享的官网地址，以及身份打码开关与界面偏好。
- * [OUTPUT]: 提供侧栏底部账号行与账号菜单；设置菜单项仅展示图标与名称；菜单复用统一更新入口，头像与菜单用红点提醒，行尾保留设置；切换与退出都先确认。
+ * [INPUT]: 依赖当前账号与本机账号列表、账号头像、登录流程及退出弹窗开关、设置 / 反馈 / 更新入口、宿主外链、官网地址及身份打码偏好。
+ * [OUTPUT]: 提供侧栏账号行与菜单；切换先确认，退出交给 LogoutDialog 展示等待与失败恢复；更新共用红点提醒，行尾保留设置。
  * [POS]: 侧栏底部唯一的常驻区块，和顶部品牌区对称：上面是产品，下面是人；收起态只剩头像，菜单项照常可用。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -19,6 +19,7 @@ import { AccountAvatar } from '@/entities/account/AccountAvatar'
 import { maskEmail, maskName, useIdentityMasked } from '@/entities/account/identity'
 import { accountLabel, useAuth } from '@/entities/account/store'
 import { useSignIn } from '@/features/auth/useSignIn'
+import { useLogoutDialog } from '@/features/auth/logout-dialog'
 import { useFeedbackDialog } from '@/features/feedback/dialog-store'
 import { useSettingsDialog } from '@/features/settings/useSettingsDialog'
 import { UpdateAction } from '@/features/updates/UpdateAction'
@@ -36,7 +37,6 @@ export function SidebarUserMenu() {
   const navigate = useNavigate()
   const account = useAuth((s) => s.account)
   const accounts = useAuth((s) => s.accounts)
-  const logout = useAuth((s) => s.logout)
   const signIn = useSignIn()
   const { isOpen: settingsOpen, show: openSettings } = useSettingsDialog()
   const showFeedback = useFeedbackDialog((s) => s.show)
@@ -45,7 +45,7 @@ export function SidebarUserMenu() {
   const [menuOpen, setMenuOpen] = useState(false)
   // 切换要先问一句：当前账号正在跑的任务会断、终端会关（见设置页账号分区的同一个确认框）
   const [switching, setSwitching] = useState<AccountSummary | null>(null)
-  const [confirmingLogout, setConfirmingLogout] = useState(false)
+  const setLogoutOpen = useLogoutDialog(s => s.setOpen)
 
   // 打码：偏好里勾了「隐藏名字和邮箱」，或者反馈正在截图；名字留首字、邮箱留首字和域名、头像换成默认头像，切换账号的列表和确认框同样处理
   const masked = useIdentityMasked()
@@ -60,10 +60,6 @@ export function SidebarUserMenu() {
   const others = accounts.filter((a) => a.id !== account?.id)
 
   const openLink = (url: string) => () => void host.openExternal(url).catch((err: unknown) => notifyError(err))
-  // 退出先问一句（设置页的退出按钮同一套文案）：正在跑的任务会断；凭证作废、数据留在本机，回到登录页就能再进来
-  const signOut = () => {
-    logout().then(() => navigate('/login', { replace: true })).catch((err: unknown) => notifyError(err, t('settings.account.actionFailed')))
-  }
   const confirmSwitch = () => {
     const target = switching
     setSwitching(null)
@@ -149,7 +145,7 @@ export function SidebarUserMenu() {
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             {/* 退出不删数据、随时能再登录，不用红色；红色留给设置页里的“移除账号” */}
-            <DropdownMenuItem onClick={() => setConfirmingLogout(true)}>
+            <DropdownMenuItem onClick={() => setLogoutOpen(true)}>
               <HugeiconsIcon icon={Logout01Icon} size={15} strokeWidth={1.6} />
               {t('nav.logout')}
             </DropdownMenuItem>
@@ -179,18 +175,6 @@ export function SidebarUserMenu() {
             <AlertDialogFooter>
               <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
               <AlertDialogAction onClick={confirmSwitch}>{t(switching?.loggedIn === false ? 'settings.account.reLogin' : 'settings.account.switch')}</AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
-        <AlertDialog open={confirmingLogout} onOpenChange={(open) => !open && setConfirmingLogout(false)}>
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>{t('settings.account.logoutTitle')}</AlertDialogTitle>
-              <AlertDialogDescription>{t('settings.account.logoutDesc')}</AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
-              <AlertDialogAction onClick={() => { setConfirmingLogout(false); signOut() }}>{t('nav.logout')}</AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>

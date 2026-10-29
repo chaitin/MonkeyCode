@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 无运行时依赖，文案采用静态资源对象。
- * [OUTPUT]: 提供 settingsZh；设备接入、重命名、接电待命与合盖指引，输入校验、状态恢复及外观和快捷键文案。
+ * [OUTPUT]: 提供 settingsZh；设备接入、重命名、接电待命与合盖指引，退出等待、输入校验、状态恢复及外观和快捷键文案。
  * [POS]: locales 的设置文案模块，由 zh-CN.ts 合并到 settings 命名空间。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -195,6 +195,8 @@ export const settingsZh = {
     removeDesc: '账号会退出登录并从本机移除。会话记录默认留在本机，重新登录后还能继续用；服务器上的数据不受影响。',
     logoutTitle: '退出登录？',
     logoutDesc: '当前账号正在执行的任务会中断，终端会关闭，还没发送的输入会清空。登录凭证作废，会话记录留在本机，重新登录后还能继续用。',
+    loggingOut: '正在退出登录…',
+    logoutPending: '正在结束任务并退出登录，请稍候。',
     removeCurrentDesc: '这是当前账号，移除后会回到登录页。会话记录默认留在本机，重新登录后还能继续用；服务器上的数据不受影响。',
     removeDataOption: '同时删除本机的会话记录、工作区文件、技能包和内嵌浏览器数据',
     serverTaken: '该服务器已有账号「{{name}}」，登录同一个人会直接切换过去。',

@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖账号与品牌状态、登录流程及账号选择组件。
- * [OUTPUT]: 提供账号设置页面；账号值、服务器地址与登录错误保留选择复制。
+ * [INPUT]: 依赖账号与品牌状态、登录流程、退出弹窗开关及账号选择组件。
+ * [OUTPUT]: 提供账号设置页面；退出等待与失败恢复由 LogoutDialog 承担，账号值和登录错误保留选择复制。
  * [POS]: 组合当前身份、团队名称与本机账号操作。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -24,14 +24,14 @@ import { useAuth } from '@/entities/account/store'
 import { useBranding } from '@/entities/branding/useBranding'
 import { AccountPicker } from '@/features/auth/AccountPicker'
 import { useSignIn } from '@/features/auth/useSignIn'
+import { useLogoutDialog } from '@/features/auth/logout-dialog'
 import { notifyError } from '@/shared/notify-error'
 
-type Confirming = { kind: 'switch' | 'remove'; account: AccountSummary } | { kind: 'logout' }
+type Confirming = { kind: 'switch' | 'remove'; account: AccountSummary }
 
-/** 确认框的三段文案：切换分"有凭证"和"要重新登录"，移除分当前账号和其它账号，退出登录只有一套 */
+/** 切换分“有凭证”和“要重新登录”，移除分当前账号和其它账号。 */
 function confirmText(confirming: Confirming | null, currentId: string | undefined) {
   const prefix = 'settings.account.'
-  if (confirming?.kind === 'logout') return { title: `${prefix}logoutTitle`, description: `${prefix}logoutDesc`, action: 'nav.logout' }
   if (confirming?.kind === 'remove') {
     return {
       title: `${prefix}removeTitle`,
@@ -57,16 +57,16 @@ export function AccountSection() {
   const navigate = useNavigate()
   const account = useAuth((s) => s.account)
   const accounts = useAuth((s) => s.accounts)
-  const logout = useAuth((s) => s.logout)
   const removeAccount = useAuth((s) => s.removeAccount)
   const signIn = useSignIn()
   const [pending, setPending] = useState<string | null>(null)
   // 换账号和移除账号都要先问一句：一个会中断当前账号正在跑的东西，一个会把账号从本机摘掉
   const [confirming, setConfirming] = useState<Confirming | null>(null)
+  const setLogoutOpen = useLogoutDialog(s => s.setOpen)
   // 移除默认只删账号和凭证，会话记录等本机数据留给下次登录；勾选才连数据一起删，弹窗一关就回到不勾
   const [deleteData, setDeleteData] = useState(false)
   useEffect(() => { if (!confirming) setDeleteData(false) }, [confirming])
-  // 宿主侧的退出、移除都可能失败（凭据撤销、目录删除），失败要让用户看到，不能静默
+  // 移除账号可能在凭据撤销或目录删除时失败，交给统一错误通知。
   const report = (err: unknown) => notifyError(err, t('settings.account.actionFailed'))
 
   const pick = (target: AccountSummary) => {
@@ -119,7 +119,7 @@ export function AccountSection() {
             variant="outline"
             size="sm"
             disabled={signIn.busy}
-            onClick={() => setConfirming({ kind: 'logout' })}
+            onClick={() => setLogoutOpen(true)}
           >
             {t('nav.logout')}
           </Button>
@@ -168,7 +168,7 @@ export function AccountSection() {
       <AlertDialog open={confirming !== null} onOpenChange={(open) => !open && setConfirming(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>{t(confirmText(confirming, account?.id).title, { name: confirming && confirming.kind !== 'logout' ? confirming.account.user.name : '' })}</AlertDialogTitle>
+            <AlertDialogTitle>{t(confirmText(confirming, account?.id).title, { name: confirming?.account.user.name ?? '' })}</AlertDialogTitle>
             <AlertDialogDescription>{t(confirmText(confirming, account?.id).description)}</AlertDialogDescription>
           </AlertDialogHeader>
           {confirming?.kind === 'remove' && (
@@ -185,7 +185,6 @@ export function AccountSection() {
                 const target = confirming
                 setConfirming(null)
                 if (!target) return
-                if (target.kind === 'logout') { logout().then(() => navigate('/login', { replace: true })).catch(report); return }
                 if (target.kind === 'remove') remove(target.account, { deleteData })
                 else pick(target.account)
               }}

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 无运行时依赖，文案采用静态资源对象。
- * [OUTPUT]: 提供 settingsEn；设备接入、重命名、接电待命与合盖指引，输入校验、状态恢复及外观和快捷键文案。
+ * [OUTPUT]: 提供 settingsEn；设备接入、重命名、接电待命与合盖指引，退出等待、输入校验、状态恢复及外观和快捷键文案。
  * [POS]: locales 的设置文案模块，由 en-US.ts 合并到 settings 命名空间。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -195,6 +195,8 @@ export const settingsEn = {
     removeDesc: 'The account is signed out and removed from this device. Its sessions stay on this device by default and come back when you sign in again. Data on the server is not affected.',
     logoutTitle: 'Sign out?',
     logoutDesc: 'Tasks running under this account are interrupted, its terminals close, and unsent input is discarded. Credentials on this device are revoked; conversations stay here and come back when you sign in again.',
+    loggingOut: 'Signing out…',
+    logoutPending: 'Finishing up and signing out. Please wait.',
     removeCurrentDesc: 'This is the current account, so removing it takes you back to the sign-in page. Its sessions stay on this device by default and come back when you sign in again. Data on the server is not affected.',
     removeDataOption: 'Also delete its sessions, workspace files, skill packages and embedded browser data on this device',
     serverTaken: 'This server already has the account “{{name}}”. Signing in as the same person switches to it.',

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖真实账号设置、退出弹窗、账号投影和 React DOM；宿主登录与退出可控。
+ * [OUTPUT]: 验证账号确认流程、退出等待与焦点、防重复提交、关闭拦截和失败重试。
+ * [POS]: 账号设置交互回归；共享确认框使用真实组件，不调用真实账号服务。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
@@ -7,11 +13,11 @@ import * as protocol from '@monkeyai/protocol'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
 
-// 设置里的账号页：添加账号就地展开，不再跳到登录页。账号真的换了才把路由带回工作台。
+// 设置里的账号页复用真实账号投影；宿主替身决定异步操作何时完成。
 const account = (id: string, name: string, kind: ServerKind, url: string): Account =>
   ({ id, server: { kind, url }, user: { id, name }, lastUsedAt: '2026-01-01T00:00:00.000Z' })
 
-async function fixture(t: any) {
+async function fixture(t: any, options: { logout?: () => Promise<void> } = {}) {
   const dom = createMarkdownDom()
   const window = document.defaultView!
   const globals = ['HTMLInputElement', 'HTMLButtonElement', 'HTMLDivElement', 'HTMLAnchorElement', 'SVGElement', 'Document', 'ShadowRoot']
@@ -71,7 +77,7 @@ async function fixture(t: any) {
       if (currentId === id) currentId = null
       return { accounts: accounts.map(a => ({ ...a, loggedIn: !signedOut.has(a.id) })), currentId }
     },
-    logout: async () => { calls.push('logout'); currentId = null; return status() },
+    logout: async () => { calls.push('logout'); await options.logout?.(); currentId = null; return status() },
     openExternal: async () => {},
   }
   const navigations: { to: unknown; replace: unknown }[] = []
@@ -90,13 +96,17 @@ async function fixture(t: any) {
   const root = createRoot(container)
   const { useAuth } = loader.load(loader.source('entities/account/store.ts'))
   const { AccountSection } = loader.load(loader.source('pages/settings/sections/AccountSection.tsx'))
+  const { LogoutDialog } = loader.load(loader.source('features/auth/LogoutDialog.tsx'))
   t.after(async () => {
     await React.act(async () => root.unmount())
     globals.forEach((name, index) => previous[index] ? Object.defineProperty(globalThis, name, previous[index]!) : Reflect.deleteProperty(globalThis, name))
     dom.close()
   })
   await React.act(async () => { await useAuth.getState().hydrate() })
-  await React.act(async () => root.render(React.createElement(AccountSection)))
+  await React.act(async () => root.render(React.createElement(React.Fragment, null,
+    React.createElement(AccountSection),
+    React.createElement(LogoutDialog),
+  )))
 
   const buttons = () => [...document.querySelectorAll('button')]
   const button = (label: string) => buttons().find(b => b.textContent?.trim() === label)
@@ -222,4 +232,47 @@ test('退出登录要先确认，取消就留在原地；确认后凭证作废�
   await f.click(f.confirm())
   assert.deepEqual(f.calls, ['logout'])
   assert.deepEqual(f.navigations, [{ to: '/login', replace: true }], '退出后回到登录页')
+})
+
+test('退出等待期间保留弹窗与加载状态，重复点击和 Escape 不会打断退出', async t => {
+  let finish!: () => void
+  const pending = new Promise<void>(resolve => { finish = resolve })
+  const f = await fixture(t, { logout: () => pending })
+  await f.click(f.button('nav.logout'))
+  await React.act(async () => { f.confirm()?.focus() })
+  await f.click(f.confirm())
+  assert.match(f.confirmText(), /settings\.account\.loggingOut/)
+  assert.match(f.confirmText(), /settings\.account\.logoutPending/)
+  assert.ok(f.confirm()?.querySelector('[data-slot="spinner"]'))
+  assert.equal(f.confirm()?.getAttribute('aria-busy'), 'true')
+  assert.equal(f.confirm()?.disabled, true)
+  assert.equal(f.dismiss()?.disabled, true)
+  assert.equal(document.activeElement, document.querySelector('[data-slot="alert-dialog-content"]'), '按钮禁用前把焦点移到弹窗，键盘用户仍停留在等待提示上')
+  await f.click(f.confirm())
+  await f.click(f.dismiss())
+  await React.act(async () => { document.dispatchEvent(new document.defaultView!.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+  assert.ok(f.confirm(), '等待期间仍然显示退出进度')
+  assert.deepEqual(f.calls, ['logout'])
+  assert.deepEqual(f.navigations, [], '宿主完成前不离开当前页面')
+  await React.act(async () => { finish() })
+  assert.deepEqual(f.navigations, [{ to: '/login', replace: true }])
+  assert.equal(f.confirm(), null)
+})
+
+test('退出失败保留确认框并恢复操作，显示错误后可以重试', async t => {
+  let attempts = 0, fail!: (error: Error) => void
+  const pending = new Promise<void>((_, reject) => { fail = reject })
+  const f = await fixture(t, { logout: () => ++attempts === 1 ? pending : Promise.resolve() })
+  await f.click(f.button('nav.logout'))
+  await f.click(f.confirm())
+  await React.act(async () => { fail(new Error('offline')) })
+  assert.ok(f.confirm())
+  assert.equal(f.confirm()?.disabled, false)
+  assert.equal(f.dismiss()?.disabled, false)
+  assert.equal(f.confirm()?.querySelector('[data-slot="spinner"]'), null)
+  assert.deepEqual(f.calls, ['logout', 'notify Error: offline'])
+  assert.deepEqual(f.navigations, [])
+  await f.click(f.confirm())
+  assert.deepEqual(f.calls, ['logout', 'notify Error: offline', 'logout'])
+  assert.deepEqual(f.navigations, [{ to: '/login', replace: true }])
 })

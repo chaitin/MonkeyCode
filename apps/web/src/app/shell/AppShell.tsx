@@ -1,12 +1,13 @@
 /**
- * [INPUT]: 依赖宿主能力、会话投影、操作恢复、品牌状态、导航、工作区面板、搜索弹窗与凭证配置弹窗。
+ * [INPUT]: 依赖宿主能力、会话投影、操作恢复、品牌状态、导航、工作区面板、搜索、退出与凭证配置弹窗。
  * [OUTPUT]: 提供工作台布局与窗口标题同步；本机设计工作区由主展示区承载，不再额外展开右栏。
- * [POS]: 已登录页面的组合根；标题生命周期独立于侧栏是否挂载。
+ * [POS]: 已登录页面的组合根；标题与退出等待生命周期独立于侧栏、设置是否挂载。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useCallback, useRef, type CSSProperties } from 'react'
 import { Outlet } from 'react-router'
 import { OperationRecovery } from '@/features/sessions/OperationRecovery'
+import { LogoutDialog } from '@/features/auth/LogoutDialog'
 import { Group, Panel, Separator, useGroupRef, type Layout } from 'react-resizable-panels'
 import { SidebarInset, SidebarProvider } from '@monkeyai/ui/components/sidebar'
 import { SettingsDialog } from '@/pages/settings/SettingsDialog'
@@ -92,6 +93,7 @@ export function AppShell() {
         </div>
       </SidebarInset>
       <SettingsDialog />
+      <LogoutDialog />
       <SearchDialog />
       <ConnectorSetupDialog />
       <SessionNotifications />
