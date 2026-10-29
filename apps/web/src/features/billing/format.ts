@@ -1,12 +1,36 @@
+/**
+ * [INPUT]: 依赖积分协议的十进制字符串、百万分之一整数转换及 Intl 本地化能力。
+ * [OUTPUT]: 提供完整精度及两位小数余额格式化、日期格式化、余额状态和筛选查询转换。
+ * [POS]: 积分模块的纯函数边界；展示和查询共用，不发起请求或修改账户数据。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { creditUnits, type BillingOverview, type CreditAmount, type CreditEntriesQuery } from '@monkeyai/protocol'
+
+const CREDIT_SCALE = 1_000_000n
 
 export function formatCredits(value: CreditAmount, locale: string, signed = false): string {
   const units = creditUnits(value)
   const absolute = units < 0n ? -units : units
-  const fraction = (absolute % 1_000_000n).toString().padStart(6, '0').replace(/0+$/, '')
+  const fraction = (absolute % CREDIT_SCALE).toString().padStart(6, '0').replace(/0+$/, '')
   const formatter = new Intl.NumberFormat(locale)
   const decimal = formatter.formatToParts(1.1).find(part => part.type === 'decimal')?.value ?? '.'
-  return (units < 0n ? '−' : signed && units > 0n ? '+' : '') + formatter.format(absolute / 1_000_000n) + (fraction ? decimal + fraction : '')
+  return (units < 0n ? '−' : signed && units > 0n ? '+' : '') + formatter.format(absolute / CREDIT_SCALE) + (fraction ? decimal + fraction : '')
+}
+
+/** 余额卡片四舍五入到两位；非零微额保留方向，不能显示成零余额。 */
+export function formatCreditBalance(value: CreditAmount, locale: string) {
+  const units = creditUnits(value)
+  const absolute = units < 0n ? -units : units
+  const unitsPerCent = CREDIT_SCALE / 100n
+  const tiny = absolute > 0n && absolute < unitsPerCent
+  const cents = tiny ? 1n : (absolute + unitsPerCent / 2n) / unitsPerCent
+  const formatter = new Intl.NumberFormat(locale)
+  const decimal = formatter.formatToParts(1.1).find(part => part.type === 'decimal')?.value ?? '.'
+  return {
+    comparison: tiny ? (units < 0n ? '>' : '<') : '',
+    integer: (units < 0n ? '−' : '') + formatter.format(cents / 100n),
+    fraction: decimal + (cents % 100n).toString().padStart(2, '0'),
+  }
 }
 
 export type CreditStatus = 'normal' | 'disabled' | 'insufficient' | 'low'

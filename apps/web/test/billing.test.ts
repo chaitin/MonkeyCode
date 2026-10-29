@@ -1,7 +1,13 @@
+/**
+ * [INPUT]: 依赖积分纯函数、真实 store 及查询服务替身。
+ * [OUTPUT]: 验证完整精度、余额舍入与微额、状态、筛选、刷新和响应隔离。
+ * [POS]: 积分模块的逻辑回归；不访问真实计费服务。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createSourceLoader } from './helpers/load-source.ts'
-import { creditEntriesQuery, creditStatus, defaultBillingFilters, formatCredits } from '../src/features/billing/format.ts'
+import { creditEntriesQuery, creditStatus, defaultBillingFilters, formatCreditBalance, formatCredits } from '../src/features/billing/format.ts'
 import { nextBillingRefresh } from '../src/features/billing/refresh.ts'
 import type { BillingState } from '../src/features/billing/store.ts'
 import type { BillingOverview, BillingResult, CreditEntriesPage } from '@monkeyai/protocol'
@@ -20,6 +26,33 @@ test('credit display preserves all six digits, signs, large values, and zero', (
   assert.equal(formatCredits('0.480000', 'en-US', true), '+0.48')
   assert.equal(formatCredits('-0.000000', 'en-US', true), '0')
   assert.equal(formatCredits('12.000000', 'zh-CN'), '12')
+})
+
+test('balance display rounds to two decimals with exact carries and localized grouping', () => {
+  assert.deepEqual(formatCreditBalance('11495.628588', 'zh-CN'), { comparison: '', integer: '11,495', fraction: '.63' })
+  for (const [value, integer, fraction] of [
+    ['1.005', '1', '.01'],
+    ['1.004999', '1', '.00'],
+    ['999.995', '1,000', '.00'],
+    ['-999.995', '−1,000', '.00'],
+    ['999999999999999999.999999', '1,000,000,000,000,000,000', '.00'],
+    ['-999999999999999999.999999', '−1,000,000,000,000,000,000', '.00'],
+    ['12', '12', '.00'],
+    ['0', '0', '.00'],
+    ['-0.000000', '0', '.00'],
+    ['0.01', '0', '.01'],
+    ['-0.01', '−0', '.01'],
+  ] as const) {
+    assert.deepEqual(formatCreditBalance(value, 'en-US'), { comparison: '', integer, fraction }, value)
+  }
+  assert.deepEqual(formatCreditBalance('11495.628588', 'de-DE'), { comparison: '', integer: '11.495', fraction: ',63' })
+})
+
+test('nonzero balances below 0.01 preserve their sign and never appear as zero', () => {
+  for (const value of ['0.000001', '0.004999', '0.005', '0.009999']) {
+    assert.deepEqual(formatCreditBalance(value, 'en-US'), { comparison: '<', integer: '0', fraction: '.01' })
+    assert.deepEqual(formatCreditBalance(`-${value}`, 'en-US'), { comparison: '>', integer: '−0', fraction: '.01' })
+  }
 })
 
 test('status follows the balance as sent; policy unknown or disabled suppresses warnings', () => {

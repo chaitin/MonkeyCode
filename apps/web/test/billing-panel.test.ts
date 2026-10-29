@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖真实积分组件、Base UI、隔离 DOM 与查询和剪贴板替身。
+ * [OUTPUT]: 验证余额详情及精确复制、明细展开、错误恢复与轮询生命周期。
+ * [POS]: 积分页面的交互回归；剪贴板和账号服务均在本地替换。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
@@ -7,6 +13,51 @@ import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import type { BillingState } from '../src/features/billing/store.ts'
 import type { BillingOverview } from '@monkeyai/protocol'
+
+test('balance details expose and copy the original precision, including updates and clipboard failures', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  const copied: string[] = [], messages: string[] = []
+  let failCopy = false
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (value: string) => {
+    if (failCopy) throw new Error('Clipboard denied')
+    copied.push(value)
+  } } })
+  const loader = createSourceLoader({
+    '@hugeicons/core-free-icons': await import('@hugeicons/core-free-icons'),
+    '@hugeicons/react': await import('@hugeicons/react'),
+    'react-i18next': fakeTranslation('en-US'),
+    sonner: { toast: { success: (value: string) => messages.push(value), error: (value: string) => messages.push(value) } },
+  })
+  const { CreditBalance } = loader.load(loader.source('features/billing/CreditBalance.tsx'))
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  await React.act(async () => root.render(React.createElement(CreditBalance, { value: '11495.628588' })))
+  const trigger = container.querySelector<HTMLButtonElement>('button')!
+  assert.equal(trigger.textContent, '11,495.63')
+  assert.equal(trigger.getAttribute('aria-expanded'), 'false')
+  await React.act(async () => trigger.click())
+  await dom.settle()
+  const details = document.querySelector<HTMLElement>('[data-slot="popover-content"][data-open]')!
+  assert.ok(details)
+  assert.match(details.textContent!, /11,495\.628588/)
+  const copy = details.querySelector<HTMLButtonElement>('[aria-label="billing.copyBalance"]')!
+  await React.act(async () => copy.click())
+  assert.deepEqual(copied, ['11495.628588'], 'copy retains all decimals and omits localized grouping')
+  assert.equal(messages.at(-1), 'billing.balanceCopied')
+
+  await React.act(async () => root.render(React.createElement(CreditBalance, { value: '-0.000001' })))
+  assert.equal(trigger.textContent, '>−0.01')
+  assert.match(details.textContent!, /−0\.000001/)
+  await React.act(async () => copy.click())
+  assert.equal(copied.at(-1), '-0.000001', 'refresh uses the latest original value and an ordinary minus sign')
+  failCopy = true
+  await React.act(async () => copy.click())
+  assert.equal(messages.at(-1), 'billing.copyFailed')
+  assert.equal(copied.length, 2)
+})
 
 test('the real billing panel expands precise records, shows stale balances, and offers reauthentication', async t => {
   const dom = createMarkdownDom()

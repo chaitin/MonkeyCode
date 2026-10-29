@@ -56,6 +56,7 @@ Logo 概念板等 Agent 新建且尚未提交的 HTML 产物读取持久 draft �
 - [src/entities/session-task/guidelines.md](src/entities/session-task/guidelines.md)
 - [src/entities/tool-call/guidelines.md](src/entities/tool-call/guidelines.md)
 - [src/features/auth/guidelines.md](src/features/auth/guidelines.md)
+- [src/features/billing/guidelines.md](src/features/billing/guidelines.md)：积分概览、消费记录与页面同步。
 - [src/features/settings/guidelines.md](src/features/settings/guidelines.md)
 - [src/features/feedback/guidelines.md](src/features/feedback/guidelines.md)：反馈草稿、截图、提交与联系侧栏。
 - [src/features/browser-control/guidelines.md](src/features/browser-control/guidelines.md)：浏览器连接、页面控制与网站权限重置。

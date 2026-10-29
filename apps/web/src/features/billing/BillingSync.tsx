@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖积分 store、刷新时机计算及窗口可见性和焦点事件。
+ * [OUTPUT]: 提供 BillingSync，在积分页挂载期间刷新概览。
+ * [POS]: 积分设置页的同步生命周期；隐藏时停计时，卸载时取消订阅和定时器。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect } from 'react'
 import { useBilling } from './store'
 import { nextBillingRefresh } from './refresh'

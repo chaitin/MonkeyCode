@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖积分状态、CreditBalance、格式化函数、共享 UI 和中英文文案。
+ * [OUTPUT]: 提供 BillingPanel 与 BillingError，展示概览、筛选、消费明细和重试入口。
+ * [POS]: 积分设置页的内容组件；通过 store 读取数据，由页面提供重新登录动作。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useId, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -15,6 +21,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components/tooltip'
 import { creditStatus, defaultBillingFilters, formatBillingDate, formatCredits } from './format'
 import { useBilling, type EntriesIssue } from './store'
+import { CreditBalance } from './CreditBalance'
 
 export function BillingError({ issue, retry, onSignIn, disabled, scope = 'overview' }: { issue: EntriesIssue; retry(): void; onSignIn(): void; disabled: boolean; scope?: 'overview' | 'entries' }) {
   const { t } = useTranslation()
@@ -163,7 +170,7 @@ export function BillingPanel({ ready, onSignIn, signingIn = false }: { ready: bo
           <CardHeader className="gap-2 py-5">
             <CardDescription><HintLabel label={t('billing.balance')} hint={t('billing.balanceHint')} /></CardDescription>
             <CardTitle className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-              <span className="break-all text-3xl font-medium tracking-tight tabular-nums select-text">{formatCredits(overview.account.balance, i18n.language)}</span>
+              <CreditBalance value={overview.account.balance} />
               <span className="text-sm font-normal text-muted-foreground">{t('billing.credits')}</span>
               {overviewIssue && <Badge variant="outline" className="ml-1">{t('billing.stale')}</Badge>}
             </CardTitle>

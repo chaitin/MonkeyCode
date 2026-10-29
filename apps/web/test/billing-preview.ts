@@ -1,11 +1,16 @@
-// 本地交互验收夹具：真实组件、ACP 与桌面账号代理共享示例应答；不连接账号、模型或计费服务。
+/**
+ * [INPUT]: 依赖真实设置组件、预览宿主及 scenario、balance、locale、dark 查询参数。
+ * [OUTPUT]: 提供积分页面交互夹具，可指定余额、错误状态、语言和主题。
+ * [POS]: 本地浏览器验收入口；ACP 与桌面账号代理共享合成应答，不连接真实计费服务。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { createMemoryRouter } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
 import { PROTOCOL_VERSION } from '@agentclientprotocol/sdk'
 import { createBrowserHost, type AccountRequestMethod, type AccountResponse } from '@monkeyai/host-bridge'
-import type { BillingOverview, CreditEntry, CreditEntriesQuery } from '@monkeyai/protocol'
+import { isCreditAmount, type BillingOverview, type CreditEntry, type CreditEntriesQuery } from '@monkeyai/protocol'
 import '../src/app/styles.css'
 import { installPreviewRuntime, PREVIEW_ENDPOINT } from './helpers/preview-runtime'
 
@@ -14,7 +19,8 @@ const scenario = params.get('scenario') ?? 'normal'
 const now = new Date()
 const start = new Date(now.getFullYear(), now.getMonth(), 1).toISOString()
 const end = new Date(now.getFullYear(), now.getMonth() + 1, 1).toISOString()
-const balance = scenario === 'negative' ? '-8.4' : '12480.52'
+const requestedBalance = params.get('balance')
+const balance = isCreditAmount(requestedBalance) ? requestedBalance : scenario === 'negative' ? '-8.4' : '12480.52'
 const data: BillingOverview = { account: { id: 'preview-account', user_id: 'preview-user', version: '1', balance, quota: '15000', period_start_at: start, period_end_at: end }, policy: { enabled: scenario !== 'disabled', charging_mode: 'local' }, fetchedAt: now.toISOString() }
 const entries: CreditEntry[] = Array.from({ length: 23 }, (_, index) => ({ id: `entry-${index}`, transaction_id: index % 4 === 0 ? null : `2fd032bc-910b-45ae-8106-${String(index).padStart(12, '0')}`,
   item_name: index === 0 ? '团队通用模型' : index % 2 ? '文档检索' : '团队推理模型', category: index % 2 ? 'tool' : 'model', entry_type: index === 2 ? 'refund' : 'charge',

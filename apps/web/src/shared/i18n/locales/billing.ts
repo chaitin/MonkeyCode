@@ -1,6 +1,13 @@
+/**
+ * [INPUT]: 无运行时依赖；由中英文资源聚合文件读取。
+ * [OUTPUT]: 提供 billingZh 与 billingEn，覆盖积分概览、消费记录及失败提示。
+ * [POS]: 积分界面的双语文案；字段说明与操作反馈共用 billing 命名空间。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 export const billingZh = {
   credits: '积分', balance: '当前余额', quota: '本周期额度', overview: '积分概览',
-  explain: '{{label}}说明', balanceHint: '当前周期账户的积分余额。', details: '详情',
+  explain: '{{label}}说明', balanceHint: '当前周期账户的积分余额。点击数值可查看和复制精确余额。', details: '详情',
+  exactBalance: '精确余额', viewExactBalance: '余额 {{value}} 积分，查看精确值', copyBalance: '复制精确余额', balanceCopied: '精确余额已复制',
   periodEnds: '本周期截止 {{date}}', updatedAt: '更新于 {{date}}', stale: '数据暂未更新',
   refresh: '刷新', retry: '重试', signIn: '重新登录', loading: '正在读取积分信息…', connecting: '正在连接运行时…',
   entries: '消费记录', entriesHint: '包含消费与退款，不含额度发放、周期重置和人工调整。', recordsUpdated: '刷新查看最新记录',
@@ -26,7 +33,8 @@ export const billingZh = {
 
 export const billingEn = {
   credits: 'Credits', balance: 'Balance', quota: 'Period allowance', overview: 'Credit overview',
-  explain: 'About {{label}}', balanceHint: 'Your credit balance for the current period.', details: 'Details',
+  explain: 'About {{label}}', balanceHint: 'Your credit balance for the current period. Click the amount to view and copy the exact balance.', details: 'Details',
+  exactBalance: 'Exact balance', viewExactBalance: 'Balance {{value}} credits, view exact value', copyBalance: 'Copy exact balance', balanceCopied: 'Exact balance copied',
   periodEnds: 'Current period ends {{date}}', updatedAt: 'Updated {{date}}', stale: 'Not up to date',
   refresh: 'Refresh', retry: 'Retry', signIn: 'Sign in again', loading: 'Loading credit information…', connecting: 'Connecting to runtime…',
   entries: 'Consumption history', entriesHint: 'Includes charges and refunds. Allowance grants, resets, and manual adjustments are excluded.', recordsUpdated: 'Refresh for latest records',

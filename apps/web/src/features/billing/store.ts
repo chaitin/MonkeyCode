@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 Zustand、积分查询服务及筛选参数转换。
+ * [OUTPUT]: 提供 useBilling、BillingState 与 EntriesIssue，保存概览、消费记录及查询状态。
+ * [POS]: 积分模块的内存状态；合并在途请求，通过纪元和序号阻止旧账号、旧筛选响应回写。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { create } from 'zustand'
 import type { BillingIssue, BillingOverview, CreditEntriesPage } from '@monkeyai/protocol'
 import { getBillingOverview, getCreditEntries } from '@/services/billing'

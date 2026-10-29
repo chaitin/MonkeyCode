@@ -176,10 +176,10 @@
 - `acp-timeout.test.ts`：回归场景包括：request timeouts follow the method policy。
 - `attachment-image.test.ts`：图片按需读取、缩放保存与文件身份变化回归；迟到响应不替换另一设备的图片。
 - `auth-servers.test.ts`：验证手动地址规范化、空值与历史账号地址回填，不默认选择固定服务器。
-- `billing-panel.test.ts`：回归场景包括：the real billing panel expands precise records, shows stale balances, and offers reauthentication。
+- `billing-panel.test.ts`：余额详情与原值复制、刷新后复制新值、剪贴板失败、精确明细展开、过期余额、重新登录和轮询生命周期。
 - `billing-preview.html`：账单界面浏览器预览的 HTML 入口。
-- `billing-preview.ts`：装配账单界面预览数据与组件，ACP 与桌面账号代理共用合成应答，不连接真实计费服务。
-- `billing.test.ts`：回归场景包括：credit display preserves all six digits, signs, large values, and zero。
+- `billing-preview.ts`：账单界面预览，可用 balance 指定精确余额；ACP 与桌面账号代理共用合成应答，不连接真实计费服务。
+- `billing.test.ts`：完整精度、两位余额舍入进位、正负微额与零值、余额状态、日期筛选和异步请求隔离。
 - `branding.test.ts`：验证品牌请求合并、服务器隔离、防抖、失败立即重试、网络恢复与标题同步。
 - `browser-control-preview.html`：系统浏览器连接界面预览的 HTML 入口。
 - `browser-control-preview.ts`：装配浏览器连接界面预览；经 MCP 提供会话状态和变化通知，ACP 提供资源开关。显式打开个人浏览器面板，不跟随内置浏览器默认值。
