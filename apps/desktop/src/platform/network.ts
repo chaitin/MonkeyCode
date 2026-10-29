@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 Electron net.request、指定网络分区与已安装的 Fetch/Web Streams。
- * [OUTPUT]: 提供原生 HTTP fetch，保留正文、取消、手动跳转和响应流。
+ * [OUTPUT]: 提供原生 HTTP fetch，保留正文、取消、手动跳转与按消费速度暂停的响应流。
  * [POS]: 两代平台共用的网络适配；现代 net.fetch 无法返回手动跳转响应时也使用此入口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -42,6 +42,8 @@ export async function fetchNetwork(input: string | Request, init: RequestInit = 
       native.abort()
     })
     native.on('response', incoming => {
+      // Electron 22 的类型未声明继承自 Readable 的暂停/恢复方法。
+      const readable = incoming as typeof incoming & NodeJS.ReadableStream
       const headers = new Headers()
       for (const [name, values] of Object.entries(incoming.headers)) for (const value of Array.isArray(values) ? values : [values]) headers.append(name, value)
       const empty = request.method === 'HEAD' || [204, 205, 304].includes(incoming.statusCode)
@@ -51,8 +53,13 @@ export async function fetchNetwork(input: string | Request, init: RequestInit = 
           incoming.once('end', () => { if (!finished) { finished = true; cleanup(); controller.close() } })
           incoming.once('error', fail)
           incoming.once('aborted', () => fail(new Error('Response aborted')))
-          incoming.on('data', chunk => { if (!finished) controller.enqueue(new Uint8Array(chunk)) })
+          incoming.on('data', chunk => {
+            if (finished) return
+            controller.enqueue(new Uint8Array(chunk))
+            if ((controller.desiredSize ?? 0) <= 0) readable.pause()
+          })
         },
+        pull() { if (!finished) readable.resume() },
         cancel() { finished = true; cleanup(); native.abort() },
       })
       replied = true

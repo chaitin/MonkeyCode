@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实 Electron、runtime 离线验证器与测试 CA 签发的 HTTPS/HTTP2 服务。
- * [OUTPUT]: 验证本机和设备工作台的私服图片、HTTPS/WSS；同来源刷新保留响应流，切换后撤销旧来源，其他请求保持严格校验。
+ * [OUTPUT]: 验证私服图片、HTTPS/WSS、来源切换与隔离；响应按需读取，图片拒绝和取消及时断开。
  * [POS]: 原生证书夹具；只使用临时 profile 和测试 CA，不读取用户账号。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -9,6 +9,7 @@ import { createServer } from 'node:https'
 import { createSecureServer, type Http2ServerResponse, type ServerHttp2Session } from 'node:http2'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import { app, BrowserWindow, session } from 'electron'
 import { readServerBranding } from '@monkeyai/host-bridge'
 import { ErrorCode } from '@monkeyai/protocol'
@@ -17,6 +18,7 @@ import { readBuiltinCertificates, fetchWithServerCertificate, setupWorkbenchCert
 import { deviceSession } from '../../src/main/device-session'
 import { desktopPlatform, installDesktopPlatform } from '../../src/platform'
 import { modernPlatform } from '../../src/platform/modern'
+import { fetchRemoteImage } from '../../src/main/images'
 
 app.setPath('userData', join(process.argv[2], 'profile'))
 app.setPath('sessionData', join(process.argv[2], 'profile'))
@@ -62,11 +64,73 @@ async function assertRefreshKeepsRequests(window: BrowserWindow, refresh: () => 
   }
 }
 
+async function assertResponseFlow(): Promise<void> {
+  const total = 32 * 1024 * 1024
+  const chunk = Buffer.alloc(64 * 1024, 120)
+  const transfers = new Map<string, { sent: number; closed: Promise<void> }>()
+  const sockets = new Set<import('node:net').Socket>()
+  const server = createServer(caFixture.valid, (req, res) => {
+    const path = req.url!
+    if (path === '/valid') { res.writeHead(200, { 'Content-Type': 'image/png' }).end('fixture'); return }
+    const transfer = { sent: 0, closed: new Promise<void>(resolve => res.once('close', resolve)) }
+    transfers.set(path, transfer)
+    res.writeHead(path === '/error' ? 500 : 200, {
+      'Content-Type': path === '/unsupported' || path === '/stream' || path === '/cancel' ? 'application/octet-stream' : 'image/png',
+      ...(path === '/unknown-size' ? {} : { 'Content-Length': String(total) }),
+    })
+    const send = () => {
+      while (!res.destroyed && transfer.sent < total) {
+        transfer.sent += chunk.length
+        if (!res.write(chunk)) { res.once('drain', send); return }
+      }
+      if (!res.destroyed) res.end()
+    }
+    send()
+  })
+  server.on('connection', socket => { sockets.add(socket); socket.once('close', () => sockets.delete(socket)) })
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+  const origin = `https://127.0.0.1:${(server.address() as import('node:net').AddressInfo).port}`
+  const fetch = (input: string | Request, init?: RequestInit) => fetchWithServerCertificate(input, init, origin)
+  const closed = async (path: string) => {
+    const transfer = transfers.get(path)!
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      await Promise.race([transfer.closed, new Promise<never>((_resolve, reject) => { timer = setTimeout(() => reject(new Error(`response did not close: ${path}`)), 3_000) })])
+      assert.ok(transfer.sent < total, `${path} must close before downloading the whole response`)
+    } finally { clearTimeout(timer) }
+  }
+  try {
+    const response = await fetch(origin + '/stream')
+    await delay(250)
+    assert.ok(transfers.get('/stream')!.sent < total, '停止消费时不能持续缓存整个响应')
+    const bytes = new Uint8Array(await response.arrayBuffer())
+    assert.equal(bytes.length, total, '恢复消费后正文不能丢失或截断')
+    assert.ok(bytes.every(value => value === 120))
+
+    const abort = new AbortController()
+    const pending = await fetch(origin + '/cancel', { signal: abort.signal })
+    abort.abort()
+    await assert.rejects(pending.text())
+    await closed('/cancel')
+
+    for (const [path, reason] of [['/unsupported', 'unsupported'], ['/too-large', 'too_large'], ['/error', 'missing'], ['/unknown-size', 'too_large']] as const) {
+      assert.deepEqual(await fetchRemoteImage(origin + path, fetch), { kind: 'unavailable', reason })
+      await closed(path)
+    }
+    assert.deepEqual(await fetchRemoteImage(origin + '/valid', fetch), { kind: 'image', dataUrl: `data:image/png;base64,${Buffer.from('fixture').toString('base64')}` })
+    process.stdout.write('响应流：暂停消费时有界缓存，恢复后正文完整；取消、图片拒绝及超限立即关闭连接\n')
+  } finally {
+    for (const socket of sockets) socket.destroy()
+    server.close()
+  }
+}
+
 async function run() {
   await app.whenReady()
   app.dock?.hide()
   installDesktopPlatform(modernPlatform)
   assert.equal(await readBuiltinCertificates(), caFixture.ca)
+  await assertResponseFlow()
   let unknownURL = '', unrelatedURL = '', otherPortURL = ''
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aRZsAAAAASUVORK5CYII=', 'base64')
   const sockets = new Set<import('node:stream').Duplex>()

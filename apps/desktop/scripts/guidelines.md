@@ -6,14 +6,14 @@
 
 - `os-info.test.mjs`：以纯解析函数和 Electron 桩验证鸿蒙版本串与回退顺序。
 
-- `server-certificates-smoke.mjs`：真实 Electron HTTPS/WSS 回归；--legacy 使用 Electron 22 适配器；Go overlay 只为临时二进制嵌入测试 CA。验证本机/设备图片、同来源刷新保留 HTTP/2 响应、服务端切换与存储保留；第三方请求、浏览器、更新及跨来源跳转保留系统验证。
+- `server-certificates-smoke.mjs`：真实 Electron HTTPS/WSS 回归；--legacy 使用 Electron 22 适配器；Go overlay 只为临时二进制嵌入测试 CA。验证响应暂停与恢复、图片拒绝/超限/取消断连、本机/设备图片、同来源刷新及切换；第三方请求、浏览器、更新及跨来源跳转保留系统验证。
 
 - `powershell-environment.mjs`：复制 Windows PowerShell 子进程环境，移除所有大小写的 `PSModulePath`，避免经 Node 中转继承 PowerShell 7 模块路径；安装器的界面观察与 ACL 查询共用。
 - `powershell-environment.test.mjs`：真实子进程验证模块路径隔离与父环境不变；Windows 必须在清理后的环境中读出目录 ACL，未清理环境的成败仅作诊断。
 - `ui-scale.test.mjs`：默认 100%、六档恢复、跨工作台和预览同步、导航重新应用、重复注册与销毁回收。
 - `ui-scale-smoke.mjs`：真实 Electron 22/现代版在六档缩放和三种模拟 DPI 下核对标题栏占位、原生视图边界和逻辑视口、新页面恢复、导出分区隔离；命令为 `node apps/desktop/scripts/ui-scale-smoke.mjs`，仅写临时目录，本机内核结果不替代 Win7 实机验收。
 
-- `runtime-installer.test.mjs`：实际单公钥配置的发行验签、下载可达性和目标能力；真实 shell 验证参数引用与校验失败不执行。
+- `runtime-installer.test.mjs`：实际单公钥配置的发行验签、下载可达性与目标能力；发现使用所选服务器 CA，发行请求含同源下载仍保持系统验证；真实 shell 验证参数引用与校验失败不执行。
 - `runtime-env.test.mjs`：验证鸿蒙 shell 注入与显式覆盖，其他平台不复制宿主环境。
 
 - `modern-platform-fixture.mjs`：加载真实现代适配器，向宿主测试注入原生替身；向烟测临时目录写入同一平台实现。

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实 Electron、Go runtime、esbuild 与独立测试 CA。
- * [OUTPUT]: 验证服务器 HTTPS/WSS 的 CA 兼容及默认/浏览器/更新 session 的隔离。
+ * [OUTPUT]: 验证服务器 CA 与 session 隔离、响应背压及图片拒绝后的连接回收。
  * [POS]: 原生网络回归；Go overlay 仅替换测试二进制内的 CA，不改产品证书。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */

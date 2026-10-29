@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 依赖可信 IPC、当前账号、平台 fetch、发行核验及原生保存对话框。
+ * [INPUT]: 依赖可信 IPC、当前账号、服务端 CA 请求、平台 fetch、发行核验及原生保存对话框。
  * [OUTPUT]: 提供设备页安装命令和经摘要校验的单文件下载；失败抛出共享错误码。
- * [POS]: 控制端下载边界；服务端地址取当前账号，下载地址取已签名清单，账号切换使旧结果失效。
+ * [POS]: 控制端下载边界；仅服务器能力发现使用当前账号 CA，发行下载沿用系统验证，账号切换使旧结果失效。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { dialog, type IpcMainInvokeEvent } from 'electron'
@@ -14,6 +14,7 @@ import { currentAccount } from './accounts'
 import { captureMainFrame, handle, mainFrameAlive, none, text, trustedWindow } from './ipc'
 import { runtimeDevices } from './runtime'
 import { desktopPlatform } from '../platform'
+import { fetchWithServerCertificate } from './server-certificates'
 import { loadInstallOffer, readInstallDocument, RuntimeInstallError, validateInstallServer, type RuntimeDistribution } from './runtime-installer-release'
 
 declare const __MONKEYAI_RUNTIME_DISTRIBUTION__: RuntimeDistribution
@@ -44,7 +45,7 @@ async function offer(event: IpcMainInvokeEvent, assertCurrent: () => void): Prom
     if (!directory.supported || !directory.serverId) return { available: false, reason: 'server_unsupported' }
     const target = { server: account.server.url.replace(/\/$/, ''), serverId: directory.serverId, userId: account.user.id }
     try {
-      const discovery = await readInstallDocument(target.server + '/.well-known/oauth-authorization-server', fetch)
+      const discovery = await readInstallDocument(target.server + '/.well-known/oauth-authorization-server', (input, init) => fetchWithServerCertificate(input, init, target.server))
       assertCurrent()
       validateInstallServer(discovery, target)
     } catch (error) {

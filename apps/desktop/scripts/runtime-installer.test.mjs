@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖实际单公钥构建配置、Ed25519、HTTP 下载替身和隔离 shell 进程。
- * [OUTPUT]: 验证发行签名、有效期、来源约束与安装命令的摘要检查和参数引用。
+ * [OUTPUT]: 验证发行签名、安装命令及 CA 接线；服务器能力发现使用限定 CA，发行下载保留系统校验。
  * [POS]: 设备添加的下载边界回归；shell 只执行测试脚本，不安装服务或提权。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -88,6 +88,7 @@ test('native installer IPC discards old-account results and rejects a changed re
     './ipc': { captureMainFrame: () => frame, mainFrameAlive: () => true, trustedWindow: () => ({}), none: () => [], text: value => value, handle: (name, validate, fn) => handlers.set(name, (...args) => fn(window, ...validate(args))) },
     './runtime': { runtimeDevices: async () => ({ supported: true, serverId: target.serverId }) },
     '../platform': { desktopPlatform: () => ({ fetch() { throw Error('unexpected fetch') } }) },
+    './server-certificates': { fetchWithServerCertificate() { throw Error('unexpected discovery fetch') } },
     './runtime-installer-release': { ...exports, readInstallDocument: async () => ({ issuer: target.server, monkeyai_runtime: { server_id: target.serverId, features: { runtime_relay: true, device_grant: true } }, grant_types_supported: ['urn:ietf:params:oauth:grant-type:device_code'], device_authorization_endpoint: target.server + '/device' }), loadInstallOffer: () => release },
   }
   new Function('require', 'exports', '__MONKEYAI_RUNTIME_DISTRIBUTION__', native)(name => dependencies[name] ?? require(name), out, config)
@@ -104,4 +105,47 @@ test('native installer IPC discards old-account results and rejects a changed re
   assert.equal(shown, 0)
   assert.deepEqual(await handlers.get('devices:download-installer')(offer.version, offer.sha256), { saved: false })
   assert.equal(shown, 1)
+})
+
+test('installer discovery uses the selected server CA while release requests stay strict', async () => {
+  const native = ts.transpileModule(readFileSync(new URL('../src/main/runtime-installer.ts', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2021 } }).outputText
+  const selected = { ...target, server: 'https://private.test' }
+  const discoveryUrl = selected.server + '/.well-known/oauth-authorization-server'
+  for (const base of [config.base, selected.server + '/runtime/']) {
+    const releaseConfig = { ...config, base }, envelope = signed(manifest())
+    const expected = verifyInstallOffer(envelope, releaseConfig, selected)
+    const account = { id: 'private', server: { url: selected.server }, user: { id: selected.userId } }
+    const handlers = new Map(), out = {}, scoped = [], strict = []
+    let rejectRelease = false
+    const dependencies = {
+      electron: { dialog: {} },
+      './accounts': { currentAccount: () => account },
+      './ipc': { captureMainFrame: () => ({}), mainFrameAlive: () => true, trustedWindow: () => ({}), none: () => [], text: value => value, handle: (name, _validate, fn) => handlers.set(name, fn) },
+      './runtime': { runtimeDevices: async () => ({ supported: true, serverId: selected.serverId }) },
+      './server-certificates': { fetchWithServerCertificate: async (url, init, server) => {
+        scoped.push({ url, server })
+        assert.equal(url, discoveryUrl)
+        assert.equal(server, selected.server)
+        assert.equal(init.redirect, 'error')
+        return Response.json({ issuer: selected.server, monkeyai_runtime: { server_id: selected.serverId, features: { runtime_relay: true, device_grant: true } }, grant_types_supported: ['urn:ietf:params:oauth:grant-type:device_code'], device_authorization_endpoint: selected.server + '/device' })
+      } },
+      '../platform': { desktopPlatform: () => ({ fetch: async (url, init) => {
+        strict.push(url)
+        assert.notEqual(url, discoveryUrl, '私服发现不能走系统请求')
+        assert.equal(init.redirect, 'error')
+        assert.equal(init.credentials, 'omit')
+        if (rejectRelease) throw Error('net::ERR_CERT_AUTHORITY_INVALID')
+        if (init.method === 'HEAD') { assert.equal(url, expected.url); return new Response(null, { headers: { 'content-length': String(expected.size) } }) }
+        return Response.json(envelope)
+      } }) },
+      './runtime-installer-release': exports,
+    }
+    new Function('require', 'exports', '__MONKEYAI_RUNTIME_DISTRIBUTION__', native)(name => dependencies[name] ?? require(name), out, releaseConfig)
+    out.setupRuntimeInstaller()
+    assert.deepEqual(await handlers.get('devices:installation')({ sender: {} }), expected)
+    assert.equal(scoped.length, 1)
+    assert.equal(strict.length, 2, '发行清单和产物 HEAD 必须使用系统请求，包括与服务器同源时')
+    rejectRelease = true
+    assert.deepEqual(await handlers.get('devices:installation')({ sender: {} }), { available: false, reason: 'network_error' })
+  }
 })
