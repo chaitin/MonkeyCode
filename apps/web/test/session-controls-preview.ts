@@ -50,9 +50,9 @@ if (params.has('devices')) {
   window.monkeyai.devices = {
     ...createBrowserHost().devices,
     installation: async () => params.get('installer') === 'ready'
-      ? { available: true, version: '26.1023.2', url: 'https://download.test/monkeyai-runtime', sha256: 'a'.repeat(64), size: 100, server: 'http://server.test', serverId: common.serverId, userId: common.userId, command: 'curl --fail https://download.test/monkeyai-runtime -o monkeyai-runtime && chmod +x monkeyai-runtime && sudo ./monkeyai-runtime setup --server http://server.test', localCommand: 'chmod +x monkeyai-runtime && sudo ./monkeyai-runtime setup --server http://server.test' }
+      ? { available: true, version: '26.1023.2', url: 'https://download.test/monkeyai-runtime', sha256: 'a'.repeat(64), size: 100, server: 'http://server.test', serverId: common.serverId, userId: common.userId, command: 'curl --fail https://download.test/monkeyai-runtime -o monkeyai-runtime && chmod +x monkeyai-runtime && sudo ./monkeyai-runtime setup --server http://server.test' }
       : { available: false, reason: 'download_not_configured' },
-    downloadInstaller: async () => ({ saved: true }),
+    downloadInstaller: async () => ({ saved: true, localCommand: 'chmod +x monkeyai-runtime && sudo ./monkeyai-runtime setup --server http://server.test' }),
     target: async () => params.get('device') === 'win' ? remote : local,
     list: async () => ({ supported: true, serverId: common.serverId, devices: [
       { target: named(local), platform: 'macos', arch: 'arm64', deploymentMode: 'desktop_managed', status: 'online', accessState: 'enabled', executionSupported: true, compatible: true },

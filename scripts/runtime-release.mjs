@@ -1,15 +1,17 @@
 /**
  * [INPUT]: 依赖发行产物、Node Ed25519、SHA-256 和显式下载根。
- * [OUTPUT]: 提供固定签名标识、下载路径与单文件签名清单，校验待发布的本地文件。
- * [POS]: 独立 runtime 的发行格式；上传入口复用此清单，不读取业务 OAuth。
+ * [OUTPUT]: 提供平台路径、签名索引和字节校验；完整暂存产物通过校验后替换本地待上传目录。
+ * [POS]: 独立 runtime 的发行格式与本地输出边界；不修改远端历史文件，不读取业务 OAuth。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { createHash, createPrivateKey, createPublicKey, sign, verify } from 'node:crypto'
-import { readFileSync, statSync, lstatSync } from 'node:fs'
-import { join } from 'node:path'
+import { readFileSync, statSync, lstatSync, mkdirSync, renameSync, rmSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
 
 export const hash = data => createHash('sha256').update(data).digest('hex')
-export const runtimeArtifactPath = version => `${version}/linux/x64/monkeyai-runtime`
+export const runtimeArtifactPath = version => `linux/x64/monkeyai-runtime-${version}-linux-x64`
+export const runtimeLicensePath = version => `linux/x64/LICENSES-${version}.txt`
+export const runtimeChannelPath = 'linux/x64/latest.json'
 export const runtimeSigningKeyId = 'runtime-v1'
 
 export function runtimeDownloadBase(base) {
@@ -44,6 +46,21 @@ export function verifyRuntimeArtifacts(directory, manifest) {
     const path = join(directory, artifact.path)
     if (!lstatSync(path).isFile() || statSync(path).size !== artifact.size || hash(readFileSync(path)) !== artifact.sha256) throw new Error('Runtime artifact checksum mismatch')
   }
+}
+
+export function stageRuntimeRelease(staged, output, manifest) {
+  if (resolve(staged) === resolve(output)) throw new Error('Runtime staging must be separate from its output')
+  verifyRuntimeArtifacts(staged, manifest)
+  const platform = dirname(runtimeArtifactPath(manifest.version))
+  for (const file of ['release.json', runtimeLicensePath(manifest.version), join(platform, 'SHA256SUMS.txt')]) {
+    const info = lstatSync(join(staged, file))
+    if (!info.isFile() || info.size === 0) throw new Error('Runtime staging is incomplete')
+  }
+  const destination = join(output, platform)
+  mkdirSync(dirname(destination), { recursive: true })
+  rmSync(destination, { recursive: true, force: true })
+  renameSync(join(staged, platform), destination)
+  renameSync(join(staged, 'release.json'), join(output, 'release.json'))
 }
 
 export function verifyRuntimeEnvelope(envelope, keys) {

@@ -1,4 +1,4 @@
-# [INPUT]: 依赖版本 tag、完整 git 历史、锁定引擎、go.mod 与 rust-toolchain.toml 固定的工具链、更新根地址、平台签名与公证配置，以及带 linux/x64 标签的 self-hosted runner。
+# [INPUT]: 依赖版本 tag、完整 git 历史、锁定引擎、go.mod 与 rust-toolchain.toml 固定的工具链、更新根地址、runtime 验签公钥、平台签名与公证配置，以及带 linux/x64 标签的 self-hosted runner。
 # [OUTPUT]: 构建现代、Win7 安装包与鸿蒙 HAP/.app，并校验包内终端，产物传 WebDAV 或 GitHub artifact；现代目标缺凭据时标记 unsigned，Win7 保持严格签名并提供原生验收工具包；无 GUI 会话时 Electron 冒烟失败但不阻断 job。
 # [POS]: tag 发行入口；全部使用 self-hosted，两个 macOS 目标均在 ARM64 runner 构建，x64 smoke 经 Rosetta 执行；鸿蒙单独一个 job 跑在 ohos-hap-builder 镜像里；不恢复缓存。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -417,6 +417,7 @@ jobs:
       # 版本号不在这里设：package-ohos.mjs 从 apps/desktop/package.json 的 version
       # 推导 versionName 与 HarmonyOS 的 versionCode，和桌面端共用同一个来源（scripts/version.mjs）。
       OHOS_BUNDLE_NAME: com.chaitin.monkeyai
+      MONKEYAI_UPDATE_BASE_URL: ${{ secrets.MONKEYAI_UPDATE_BASE_URL || vars.MONKEYAI_UPDATE_BASE_URL }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -450,6 +451,9 @@ jobs:
           OHOS_KEY_PWD: ${{ secrets.OHOS_KEY_PWD }}
           OHOS_STORE_PWD: ${{ secrets.OHOS_STORE_PWD }}
         run: node scripts/signing-mode.mjs ohos false ohos-arm64
+
+      - name: Check runtime installer configuration
+        run: node --input-type=module -e "import { runtimeInstallerConfig } from './scripts/runtime-installer-config.mjs'; runtimeInstallerConfig(process.env, { required:true })"
 
       - name: Install
         run: pnpm install --frozen-lockfile
@@ -490,15 +494,13 @@ jobs:
       - name: Fetch sharp WebAssembly build
         run: node scripts/ohos-sharp-wasm.mjs
 
-      # 前端与桌面壳产物；分发到 resfile/resources 的动作在 package-ohos 的 stage 里。
+      # Web 前置构建；桌面壳由 package-ohos 使用同一发行环境重建后再 stage。
       # 浏览器控制扩展：stage 时整目录复制到 Resources/browser-extension
       - name: Prepare browser extension
         run: pnpm browser:prepare
 
-      - name: Build web and desktop
-        run: |
-          pnpm --filter @monkeyai/web build
-          pnpm --filter @monkeyai/desktop build
+      - name: Build web
+        run: pnpm --filter @monkeyai/web build
 
       # 写版本号、铺运行时、应用依赖补丁、assembleHap + assembleApp、签名。
       # 发行门禁（干净工作区 / v tag / 在 origin/main 上）由脚本内部校验。

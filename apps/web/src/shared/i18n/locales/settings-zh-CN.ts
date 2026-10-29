@@ -22,7 +22,7 @@ export const settingsZh = {
       notStandalone: '此设备未使用独立运行方式，请从设备列表打开。', authorizationRequired: '该设备需要重新授权，请在目标设备上完成授权后重试。', deviceUnavailable: '该设备暂不可访问，请检查远程访问状态和版本。', connectFailed: '暂时无法连接该设备，请稍后重试。',
       copy: '复制安装命令', copied: '已复制', download: '下载安装文件', downloading: '正在下载…', showCommand: '查看安装命令',
       failed: '暂时无法获取安装信息，请重试。', copyFailed: '复制失败，可以展开安装命令后手动复制。', downloadFailed: '安装文件下载或校验失败，请重试。',
-      reasons: { download_not_configured: '此版本尚未提供独立运行安装包下载。', signing_not_configured: '此版本暂不支持校验安装包，请更新客户端。', not_published: '独立运行安装包尚未发布。', invalid_release: '安装包校验失败，请重试。', release_expired: '安装包信息已过期，请重新获取。', server_unsupported: '当前服务端暂不支持独立运行。', network_error: '无法获取安装包，请检查网络后重试。' },
+      reasons: { download_not_configured: '当前客户端未配置安装包下载，请联系管理员。', signing_not_configured: '当前客户端缺少安装包验证配置，请联系管理员。', not_published: '独立运行安装包尚未发布。', invalid_release: '安装包校验失败，请重试。', release_expired: '安装包信息已过期，请重新获取。', server_unsupported: '当前服务端暂不支持独立运行。', network_error: '无法获取安装包，请检查网络后重试。' },
     },
     switchDevice: '切换设备，当前为{{name}}', chooseDevice: '切换设备', manage: '管理设备…',
     executionDevice: '执行设备', open: '打开设备', savedOnDevice: '会话和文件保存在该设备',

@@ -1,13 +1,13 @@
 /**
  * [INPUT]: 依赖可信 IPC、当前账号、服务端 CA 请求、平台 fetch、发行核验及原生保存对话框。
- * [OUTPUT]: 提供设备页安装命令和经摘要校验的单文件下载；失败抛出共享错误码。
+ * [OUTPUT]: 提供安装命令与经摘要校验的下载，默认名称包含版本；保存后按实际名称生成离线命令。
  * [POS]: 控制端下载边界；仅服务器能力发现使用当前账号 CA，发行下载沿用系统验证，账号切换使旧结果失效。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { dialog, type IpcMainInvokeEvent } from 'electron'
 import { createHash } from 'node:crypto'
 import { mkdtemp, open, rename, rm } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import type { RuntimeInstallAvailability, RuntimeInstallOffer } from '@monkeyai/host-bridge'
 import { ErrorCode } from '@monkeyai/protocol'
 import { currentAccount } from './accounts'
@@ -15,7 +15,7 @@ import { captureMainFrame, handle, mainFrameAlive, none, text, trustedWindow } f
 import { runtimeDevices } from './runtime'
 import { desktopPlatform } from '../platform'
 import { fetchWithServerCertificate } from './server-certificates'
-import { loadInstallOffer, readInstallDocument, RuntimeInstallError, validateInstallServer, type RuntimeDistribution } from './runtime-installer-release'
+import { loadInstallOffer, localInstallationCommand, readInstallDocument, RuntimeInstallError, runtimeInstallerFilename, validateInstallServer, type RuntimeDistribution } from './runtime-installer-release'
 
 declare const __MONKEYAI_RUNTIME_DISTRIBUTION__: RuntimeDistribution
 
@@ -108,10 +108,10 @@ export function setupRuntimeInstaller(): void {
     const result = await offer(event, assertCurrent)
     if (!result.available) throw new Error(result.reason)
     if (result.version !== version || result.sha256 !== checksum) throw new Error(ErrorCode.runtimeReleaseChanged)
-    const selected = await dialog.showSaveDialog(trustedWindow(event), { defaultPath: 'monkeyai-runtime', properties: ['showOverwriteConfirmation'] })
+    const selected = await dialog.showSaveDialog(trustedWindow(event), { defaultPath: runtimeInstallerFilename(result.version), properties: ['showOverwriteConfirmation'] })
     assertCurrent()
     if (selected.canceled || !selected.filePath) return { saved: false }
     await download(result, selected.filePath, assertCurrent)
-    return { saved: true, path: selected.filePath }
+    return { saved: true, localCommand: localInstallationCommand(result, basename(selected.filePath)) }
   })
 }

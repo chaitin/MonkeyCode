@@ -1,10 +1,11 @@
 /**
  * [INPUT]: 依赖发行预检、临时版本目录、临时 git 仓库和真实 workflow 配置。
- * [OUTPUT]: 验证发行门禁、凭据隔离、WebDAV/GitHub 归档选择、工具链与缓存，以及 Linux 容器 smoke 的测试 sandbox 开关作用域。
+ * [OUTPUT]: 验证发行门禁、必填 runtime 公钥、凭据隔离、归档选择、工具链与缓存，以及 Linux smoke 的 sandbox 作用域。
  * [POS]: tag 发行的契约回归；配置错误必须早于构建失败。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
+import { generateKeyPairSync } from 'node:crypto'
 import assert from 'node:assert/strict'
 import { copyFileSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { execFileSync, spawnSync } from 'node:child_process'
@@ -17,6 +18,7 @@ import { parseGoToolchain } from './toolchains.mjs'
 
 const version = '26.910.4'
 const updateRoot = 'https://updates.example.test/releases'
+const runtimePublicKey = generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'pem' })
 const require = createRequire(new URL('../apps/desktop/package.json', import.meta.url))
 const { load } = require('js-yaml')
 const git = (cwd, args) => execFileSync('git', ['-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=', '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', '-C', cwd, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
@@ -43,7 +45,7 @@ for (const [os, arch] of [['mac', 'arm64'], ['mac', 'x64'], ['win', 'x64'], ['li
   test(`${os}-${arch} verifies release inputs before building`, async t => {
     const root = fixture(t)
     const target = { os, arch }
-    const environment = { MONKEYAI_UPDATE_BASE_URL: updateRoot, ...(os === 'mac' ? { CSC_LINK: 'fixture-certificate' } : {}), ...(os === 'win' ? { WIN_SIGN_SERVER: 'https://sign.example.test', WIN_SIGN_TOKEN: 'fixture-token' } : {}) }
+    const environment = { MONKEYAI_UPDATE_BASE_URL: updateRoot, MONKEYAI_RUNTIME_PUBLIC_KEY: runtimePublicKey, ...(os === 'mac' ? { CSC_LINK: 'fixture-certificate' } : {}), ...(os === 'win' ? { WIN_SIGN_SERVER: 'https://sign.example.test', WIN_SIGN_TOKEN: 'fixture-token' } : {}) }
     const original = structuredClone(environment)
     assert.equal(validateReleaseEnvironment(environment, target), `${updateRoot}/${os}/${arch}/`)
     assert.deepEqual(await verifyReleasePreflight(root, 'v' + version, ['--' + os, '--' + arch], environment, { git: cleanGit }), { version, os, arch })
@@ -51,13 +53,16 @@ for (const [os, arch] of [['mac', 'arm64'], ['mac', 'x64'], ['win', 'x64'], ['li
     for (const value of [undefined, '', '   ', 'http://updates.example.test', 'https://user:secret@example.test']) {
       await assert.rejects(verifyReleasePreflight(root, 'v' + version, ['--' + os, '--' + arch], { ...environment, MONKEYAI_UPDATE_BASE_URL: value }, { git: cleanGit }), /MONKEYAI_UPDATE_BASE_URL/)
     }
+    for (const value of [undefined, '', '   ', 'invalid-key']) {
+      await assert.rejects(verifyReleasePreflight(root, 'v' + version, ['--' + os, '--' + arch, '--unsigned'], { ...environment, MONKEYAI_RUNTIME_PUBLIC_KEY: value }, { git: cleanGit }), /MONKEYAI_RUNTIME_PUBLIC_KEY/)
+    }
     assert.deepEqual(readdirSync(root).sort(), ['apps', 'release-notes'])
   })
 }
 
 test('formal release preflight rejects missing Mac signing, missing Windows signing platform, and local-only packaging modes', async t => {
   const root = fixture(t)
-  const environment = { MONKEYAI_UPDATE_BASE_URL: updateRoot }
+  const environment = { MONKEYAI_UPDATE_BASE_URL: updateRoot, MONKEYAI_RUNTIME_PUBLIC_KEY: runtimePublicKey }
   await assert.rejects(verifyReleasePreflight(root, 'v' + version, ['--mac', '--arm64'], environment, { git: cleanGit }), /MAC_CSC_LINK/)
   // Windows 发行包必须经签名平台签名；只配一半是配置错误而不是"不签"
   await assert.rejects(verifyReleasePreflight(root, 'v' + version, ['--win', '--x64'], environment, { git: cleanGit }), /WIN_SIGN_SERVER 与 WIN_SIGN_TOKEN/)
@@ -71,7 +76,7 @@ test('formal release preflight rejects missing Mac signing, missing Windows sign
 
 test('the preflight runs the release gate: a tag that is not the highest, or a dirty checkout, stops the build', async t => {
   const root = fixture(t)
-  const environment = { MONKEYAI_UPDATE_BASE_URL: updateRoot }
+  const environment = { MONKEYAI_UPDATE_BASE_URL: updateRoot, MONKEYAI_RUNTIME_PUBLIC_KEY: runtimePublicKey }
   const higher = (_project, args) => (args[0] === 'tag' && args[1] === '--list' ? `v${version}\nv26.911.1` : cleanGit(_project, args))
   await assert.rejects(verifyReleasePreflight(root, 'v' + version, ['--linux', '--x64'], environment, { git: higher }), /更高的版本 tag：v26\.911\.1/)
   const dirty = (_project, args) => (args[0] === 'status' ? '?? apps/desktop/resources/bin/mac-arm64/office-preview-server' : cleanGit(_project, args))
@@ -83,7 +88,7 @@ test('preflight runs without node_modules on a tagged checkout and never prints 
   const root = fixture(t)
   const scripts = join(root, 'scripts')
   mkdirSync(scripts)
-  for (const file of ['release-preflight.mjs', 'verify-release.mjs', 'version-format.mjs', 'package-config.mjs', 'win-sign.mjs', 'notarization.mjs', 'release-gate.mjs', 'is-main.mjs']) {
+  for (const file of ['release-preflight.mjs', 'verify-release.mjs', 'version-format.mjs', 'package-config.mjs', 'win-sign.mjs', 'notarization.mjs', 'release-gate.mjs', 'is-main.mjs', 'runtime-installer-config.mjs', 'runtime-release.mjs']) {
     copyFileSync(new URL('./' + file, import.meta.url), join(scripts, file))
   }
   // tag 流水线 checkout 出来的样子：干净、HEAD 打着 tag、origin/main 包含它
@@ -92,7 +97,7 @@ test('preflight runs without node_modules on a tagged checkout and never prints 
   git(root, ['commit', '-qm', `chore: 准备 ${version} 发布`])
   git(root, ['tag', 'v' + version])
   git(root, ['update-ref', 'refs/remotes/origin/main', 'HEAD'])
-  const env = { ...process.env, MONKEYAI_UPDATE_BASE_URL: updateRoot }
+  const env = { ...process.env, MONKEYAI_UPDATE_BASE_URL: updateRoot, MONKEYAI_RUNTIME_PUBLIC_KEY: runtimePublicKey }
   for (const name of ['CSC_LINK', 'APPLE_API_KEY_P8', 'APPLE_API_KEY_ID', 'APPLE_API_ISSUER', 'APPLE_ID', 'APPLE_APP_SPECIFIC_PASSWORD', 'APPLE_TEAM_ID', 'MONKEYAI_OHMYAGENT_SRC']) env[name] = ''
   const command = [join(scripts, 'release-preflight.mjs'), 'v' + version, '--linux', '--x64']
   const valid = spawnSync(process.execPath, command, { cwd: root, env, encoding: 'utf8' })
@@ -103,6 +108,9 @@ test('preflight runs without node_modules on a tagged checkout and never prints 
   const missing = spawnSync(process.execPath, command, { cwd: root, env: { ...env, MONKEYAI_UPDATE_BASE_URL: '' }, encoding: 'utf8' })
   assert.equal(missing.status, 1)
   assert.match(missing.stderr, /MONKEYAI_UPDATE_BASE_URL/)
+  const missingKey = spawnSync(process.execPath, command, { cwd: root, env: { ...env, MONKEYAI_RUNTIME_PUBLIC_KEY: '' }, encoding: 'utf8' })
+  assert.equal(missingKey.status, 1)
+  assert.match(missingKey.stderr, /MONKEYAI_RUNTIME_PUBLIC_KEY/)
   writeFileSync(join(root, 'stray.bin'), 'left over from another branch')
   const untracked = spawnSync(process.execPath, command, { cwd: root, env, encoding: 'utf8' })
   assert.equal(untracked.status, 1)
@@ -124,6 +132,12 @@ test('tag preflight and packaging share Secret-first configuration before depend
   assert.ok(preflight.run.includes('${{ matrix.target }}'))
   assert.ok(build.run.includes('${{ matrix.target }}'))
   assert.equal(install.env, undefined, 'installation does not receive signing credentials')
+  assert.equal(workflow.env.MONKEYAI_RUNTIME_PUBLIC_KEY, '${{ vars.MONKEYAI_RUNTIME_PUBLIC_KEY }}')
+  const ohos = workflow.jobs.ohos
+  const ohosCheck = ohos.steps.find(step => step.name === 'Check runtime installer configuration')
+  assert.ok(ohosCheck?.run.includes('runtimeInstallerConfig(process.env, { required:true })'))
+  assert.ok(ohos.steps.indexOf(ohosCheck) < ohos.steps.findIndex(step => step.name === 'Install'))
+  assert.equal(ohos.env.MONKEYAI_UPDATE_BASE_URL, '${{ secrets.MONKEYAI_UPDATE_BASE_URL || vars.MONKEYAI_UPDATE_BASE_URL }}')
   const packageJson = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
   for (const file of ['release-preflight.test.mjs', 'package-ci.test.mjs', 'release-gate.test.mjs', 'package-manifest.test.mjs', 'toolchains.test.mjs', 'build-info.test.mjs', 'release.test.mjs']) {
     assert.ok(packageJson.scripts['test:package'].includes('scripts/' + file), `test:package 缺少 ${file}`)
@@ -161,7 +175,7 @@ test('the release workflow fetches history and tags for the gate, pins toolchain
 
 test('未签名预检仅豁免签名公证，保留版本、来源与更新地址门禁', async t => {
   const root = fixture(t)
-  const environment = { MONKEYAI_UPDATE_BASE_URL: updateRoot, APPLE_API_KEY_P8: 'invalid', WIN_SIGN_SERVER: 'invalid' }
+  const environment = { MONKEYAI_UPDATE_BASE_URL: updateRoot, MONKEYAI_RUNTIME_PUBLIC_KEY: runtimePublicKey, APPLE_API_KEY_P8: 'invalid', WIN_SIGN_SERVER: 'invalid' }
   for (const os of ['mac', 'win', 'linux']) {
     const args = ['--' + os, '--x64', '--unsigned']
     assert.deepEqual(await verifyReleasePreflight(root, 'v' + version, args, environment, { git: cleanGit }), { version, os, arch: 'x64' })

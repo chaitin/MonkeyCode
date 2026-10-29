@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖协议类型、工作区宿主契约和公开品牌读取函数。
- * [OUTPUT]: 提供 HostApi、设备别名写入、Linux 安装入口、结构化读取诊断、共享缩放与背景校验及可选宿主能力；PPTX 原样另存与生成校验分离。
+ * [OUTPUT]: 提供 HostApi、设备别名写入、Linux 安装入口与下载命令回执、结构化读取诊断、共享缩放与背景校验及可选宿主能力；PPTX 原样另存与生成校验分离。
  * [POS]: 前端与 Electron preload 的宿主边界；会话数据另走 ACP 与 HTTP。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -15,8 +15,8 @@ import { readServerBranding, type Branding } from './branding.ts'
 import type { HostUploads } from './uploads'
 import type { HostFiles } from './files'
 import type { AccountRequestMethod, AccountResponse } from './account'
-import type { RuntimeInstallAvailability, RuntimeInstallOffer } from './runtime-install'
-export type { RuntimeInstallAvailability, RuntimeInstallOffer, RuntimeInstallReason } from './runtime-install'
+import type { RuntimeInstallAvailability, RuntimeInstallOffer, RuntimeInstallDownloadResult } from './runtime-install'
+export type { RuntimeInstallAvailability, RuntimeInstallOffer, RuntimeInstallReason, RuntimeInstallDownloadResult } from './runtime-install'
 export { ACCOUNT_REQUEST_METHODS, isAccountRequestMethod, type AccountRequestMethod, type AccountResponse } from './account.ts'
 export type { HostFiles, NativeFileLinkRequest, NativeFileLinkReply } from './files'
 export type { HostUploads, UploadPreparedSource, UploadProgress, UploadSendRequest } from './uploads'
@@ -441,7 +441,7 @@ export interface HostApi {
   }
   devices: {
     installation(): Promise<RuntimeInstallAvailability>
-    downloadInstaller(release: Pick<RuntimeInstallOffer, 'version' | 'sha256'>): Promise<{ saved: boolean; path?: string }>
+    downloadInstaller(release: Pick<RuntimeInstallOffer, 'version' | 'sha256'>): Promise<RuntimeInstallDownloadResult>
     list(): Promise<DeviceDirectory>
     /** 修改账号内的设备别名；完整身份防止旧表单改写另一个账号的同机记录。 */
     rename(target: DeviceIdentity, alias: string): Promise<void>

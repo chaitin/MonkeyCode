@@ -140,6 +140,8 @@ macOS 正式安装包必须使用指定团队的 Developer ID 签名，CI 需提
 
 CI 会构建 macOS arm64、macOS x64、Windows x64 和 Linux x64，每个平台与架构各有一个 artifact。只上传 `dist/updates/` 中整理好的文件和 `SHA256SUMS-*.txt`，避免与 `dist/` 根目录的副本重复。macOS 的一个 artifact 同时包含 DMG、自动更新使用的 ZIP、blockmap 和更新索引。下载后保留 `<平台>/<架构>/` 目录层次；此流程不自动上传到更新服务。
 
+正式 Desktop 打包还必须提供 `MONKEYAI_RUNTIME_PUBLIC_KEY`，与 runtime 发行私钥对应。缺失、空白、无效或误传私钥时，预检和本地打包入口均在编译前失败；`--unsigned` 不豁免这项校验。普通开发构建及无更新源的 `--no-update`／`--dir` 试装允许缺省配置。鸿蒙发行在安装依赖前检查同一下载根与公钥，组包入口再用本次环境重新编译共享桌面壳；补配环境后不能继续使用缺少公钥的旧 out。签名文件、证书内容和密码不传入编译子进程。
+
 ### WebDAV 产物上传
 
 配置 Actions Secret `ARTIFACTS_WEBDAV` 即启用 WebDAV，兼容同名 Actions Variable，Secret 优先。例如：
@@ -260,7 +262,7 @@ pnpm package:runtime --development
 pnpm test:runtime-install
 ```
 
-产物为 `dist/runtime/<version>/linux/x64/monkeyai-runtime`，内嵌引擎和许可。开发构建在 bundle-info 中标记 development，不签发正式频道。安装测试分别启动隔离的 systemd 容器与普通无 systemd 容器，只复制测试程序及发行文件，不向宿主机安装服务；开发机须有 Docker。测试包含签名互通、授权、真实 OMA、升级、持久会话和卸载重装；systemd 另验重启，manual 另验前台 run 及运行中维护拒绝，后端和模型使用替身。
+产物为 `dist/runtime/linux/x64/monkeyai-runtime-<version>-linux-x64`，内嵌引擎和许可。同目录生成 `LICENSES-<version>.txt` 和 `SHA256SUMS.txt`；正式构建另生成签名索引 `latest.json`。构建先在独立临时目录完成，字节校验通过后替换 `linux/x64/`；编译或校验失败不清空原输出，成功后待上传目录只包含本次版本。其他平台及 OSS 历史版本保留。开发构建在 bundle-info 中标记 development，不签发正式索引。安装测试分别启动隔离的 systemd 容器与普通无 systemd 容器，只复制测试程序及发行文件，不向宿主机安装服务；开发机须有 Docker。测试包含签名互通、授权、真实 OMA、升级、持久会话和卸载重装；systemd 另验重启，manual 另验前台 run 及运行中维护拒绝，后端和模型使用替身。
 
 正式构建使用 `pnpm package:runtime`，继续要求干净工作区、版本 tag 与 main 来源。以下配置分开注入：
 
@@ -268,11 +270,13 @@ pnpm test:runtime-install
 | --- | --- |
 | `MONKEYAI_UPDATE_BASE_URL` | 公开下载根；runtime 追加 `/runtime/`，与 Desktop 平台目录分开 |
 | `MONKEYAI_RUNTIME_SIGNING_KEY` | 仅 runtime 构建步骤读取的 Ed25519 PKCS#8 PEM 私钥 |
-| `MONKEYAI_RUNTIME_PUBLIC_KEY` | 对应的 SPKI PEM 公钥，随两版 Desktop 构建内嵌 |
+| `MONKEYAI_RUNTIME_PUBLIC_KEY` | 对应的 SPKI PEM 公钥；Desktop 正式打包和发布上传必填，runtime 组包若提供则核验与私钥匹配 |
 | `MONKEYAI_RUNTIME_UPLOAD_URL` | 可选的 runtime 专用 WebDAV 根，直接对应公开的 `/runtime/` 文件集合 |
 | `ARTIFACTS_WEBDAV` | 未指定专用上传根时，沿用此上传根并追加 `runtime/` |
 
 发行只配置一对密钥。公钥在 Actions Variables 配置，私钥与上传凭据使用 Secrets。Desktop 工作流只接收公钥；签名私钥和上传凭据从 Go、引擎及前端构建子进程环境中剥离。不要将私钥写入 public key 配置。
+
+正式 runtime 组包在编译前要求下载根和 Ed25519 私钥。误把公钥作为私钥，或同时配置的公私钥不匹配，都会直接失败。独立 runtime 的公钥从签名私钥导出，不要求本地重复配置公钥。
 
 ```sh
 pnpm package:runtime
@@ -280,10 +284,10 @@ pnpm test:runtime-install
 pnpm publish:runtime
 ```
 
-`publish:runtime` 验证本地签名与文件摘要，使用 `If-None-Match: *` 保护版本文件，随后从公开 URL 下载核对字节，最后发布 `channels/stable.json`。该 JSON 同时包含 keyId、base64 payload 和签名。沿用 ARTIFACTS_WEBDAV 时，先在该根创建 runtime/，再逐级创建版本目录，避免首次发布因父目录缺失返回 409。上传入口必须映射到公开下载源；只有内部归档不足以完成发布，公开路径错误时不推广频道。
+`publish:runtime` 验证本地签名与文件摘要，使用 `If-None-Match: *` 保护带版本号的程序和许可，随后从公开 URL 下载核对字节，最后更新 `linux/x64/latest.json`。该 JSON 同时包含 keyId、base64 payload 和签名。沿用 ARTIFACTS_WEBDAV 时，先在该根创建 runtime/，再创建固定的 linux/x64/ 目录；后续版本共用目录并保留旧文件。上传入口必须映射到公开下载源；只有内部归档不足以完成发布，公开路径错误时不更新索引。
 
-当前工作区的公开根配置为 `https://release.monkeycode-ai.com/public/monkeyai/desktop`，runtime 频道路径为其下的 `/runtime/channels/stable.json`。2026-10-21 只读检查返回 404；正式频道尚未发布。该地址是配置值，不在业务代码中写死。
+例如公开根配置为 `https://release.monkeycode-ai.com/public/monkeyai/desktop`，则把 `dist/runtime/linux/x64/` 的文件上传到对应的 `runtime/linux/x64/` 目录。索引地址是其下的 `latest.json`；先上传程序与许可，再更新索引。公开目录沿用 Desktop 的“平台／架构目录 + 带版本文件名”规则；构建归档的版本目录不参与客户端下载寻址。
 
 `.github/workflows/runtime.yml` 支持版本 tag 正式发布和手动开发构建。正式运行还需配置签名与上传凭据；Actions artifact 只用于留存测试产物，不能代替用户下载源。设备页核验频道、文件地址和目标服务端能力后，才开放复制安装命令与下载。
 
-独立包的更新源与公钥编入 bundle-info 的 updates 字段。正式构建从签名私钥导出唯一公钥，签名标识固定为 `runtime-v1`。已安装命令 `sudo monkeyai-runtime upgrade` 使用该信任根检查频道，下载校验完成后自动停启。未发布频道或开发包缺少可信公钥时，仍可运行新文件的 `sudo ./monkeyai-runtime upgrade`。
+独立包的更新源与公钥编入 bundle-info 的 updates 字段。正式构建从签名私钥导出唯一公钥，签名标识固定为 `runtime-v1`。已安装命令 `sudo monkeyai-runtime upgrade` 使用该信任根检查索引，下载校验完成后按安装模式升级。未发布索引或开发包缺少可信公钥时，可直接运行新文件，例如 `sudo ./monkeyai-runtime-26.1029.2-linux-x64 upgrade`。

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖实际单公钥构建配置、Ed25519、HTTP 下载替身和隔离 shell 进程。
- * [OUTPUT]: 验证发行签名、安装命令及 CA 接线；服务器能力发现使用限定 CA，发行下载保留系统校验。
+ * [OUTPUT]: 验证平台索引、实际保存名称与安装命令；发现使用限定 CA，发行下载保持系统校验，摘要错误不执行。
  * [POS]: 设备添加的下载边界回归；shell 只执行测试脚本，不安装服务或提权。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -27,20 +27,22 @@ const target = { server: 'http://server.test', serverId: '00000000-0000-4000-800
 const config = runtimeInstallerConfig({ MONKEYAI_UPDATE_BASE_URL: 'https://download.test', MONKEYAI_RUNTIME_PUBLIC_KEY: publicKey.export({ type: 'spki', format: 'pem' }) })
 const checksum = data => createHash('sha256').update(data).digest('hex')
 function manifest(data = Buffer.from('artifact')) {
-  return { schema: 1, version: '26.1019.7', runtimeRevision: 'runtime', engineRevision: 'engine', createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 86400_000).toISOString(), artifacts: [{ os: 'linux', arch: 'x64', path: '26.1019.7/linux/x64/monkeyai-runtime', size: data.length, sha256: checksum(data) }] }
+  return { schema: 1, version: '26.1019.7', runtimeRevision: 'runtime', engineRevision: 'engine', createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 86400_000).toISOString(), artifacts: [{ os: 'linux', arch: 'x64', path: 'linux/x64/monkeyai-runtime-26.1019.7-linux-x64', size: data.length, sha256: checksum(data) }] }
 }
 const signed = value => signRuntimeRelease(value, pem)
 
 test('only trusted, unexpired Linux artifacts generate installation commands', () => {
   const source = manifest(), envelope = signed(source), result = verifyInstallOffer(envelope, config, target)
-  assert.equal(result.url, 'https://download.test/runtime/26.1019.7/linux/x64/monkeyai-runtime')
+  assert.equal(result.url, 'https://download.test/runtime/linux/x64/monkeyai-runtime-26.1019.7-linux-x64')
   assert.match(result.command, /sha256sum --check --status/)
   assert.match(result.command, /--server 'http:\/\/server.test'/)
-  assert.match(result.localCommand, /sudo \.\/monkeyai-runtime setup/)
+  assert.equal(Object.hasOwn(result, 'localCommand'), false)
+  assert.equal(exports.runtimeInstallerFilename(result.version), 'monkeyai-runtime-26.1019.7-linux-x64')
   assert.throws(() => verifyInstallOffer({ ...envelope, signature: Buffer.alloc(64).toString('base64') }, config, target), /invalid_release/)
   assert.throws(() => verifyInstallOffer(envelope, { ...config, keys: {} }, target), /invalid_release/)
   assert.throws(() => verifyInstallOffer(signed({ ...source, createdAt: new Date(Date.now()-86400_000).toISOString(), expiresAt: new Date(Date.now()-1000).toISOString() }), config, target), /release_expired/)
   assert.throws(() => verifyInstallOffer(signed({ ...source, artifacts: [{ ...source.artifacts[0], path: '../other' }] }), config, target), /invalid_release/)
+  assert.throws(() => verifyInstallOffer(signed({ ...source, artifacts: [{ ...source.artifacts[0], path: '26.1019.7/linux/x64/monkeyai-runtime' }] }), config, target), /invalid_release/)
   assert.throws(() => verifyInstallOffer(signed({ ...source, artifacts: [{ ...source.artifacts[0], size: 2 ** 40 }] }), config, target), /invalid_release/)
 })
 
@@ -48,6 +50,7 @@ test('unpublished files and unsupported servers never produce an actionable offe
   const envelope = signed(manifest()), calls = []
   const fetch = async (url, init) => { calls.push({ url, init }); return new Response(init.method === 'HEAD' ? null : JSON.stringify(envelope), { status: init.method === 'HEAD' ? 404 : 200 }) }
   await assert.rejects(loadInstallOffer(config, target, fetch), /not_published/)
+  assert.equal(calls[0].url, 'https://download.test/runtime/linux/x64/latest.json')
   assert.ok(calls.every(call => call.init.credentials === 'omit' && call.init.redirect === 'error'))
   assert.throws(() => validateInstallServer({ issuer: target.server, monkeyai_runtime: { server_id: target.serverId, features: { runtime_relay: true, device_grant: false } } }, target), /server_unsupported/)
 })
@@ -62,7 +65,7 @@ test('copied command downloads one file and quotes control plane arguments; chec
   t.after(() => server.close())
   writeFileSync(join(directory, 'uname'), '#!/bin/sh\nif [ "$1" = -s ]; then echo Linux; else echo x86_64; fi\n', { mode: 0o755 })
   writeFileSync(join(directory, 'id'), '#!/bin/sh\necho 0\n', { mode: 0o755 })
-  if (process.platform === 'darwin') writeFileSync(join(directory, 'sha256sum'), '#!/bin/sh\nexec /usr/bin/shasum -a 256 -c\n', { mode: 0o755 })
+  if (process.platform === 'darwin') writeFileSync(join(directory, 'sha256sum'), '#!/bin/sh\nif [ "$#" -eq 0 ]; then exec /usr/bin/shasum -a 256; else exec /usr/bin/shasum -a 256 -c; fi\n', { mode: 0o755 })
   const source = manifest(artifact)
   const malicious = { ...target, server: `http://server.test/a'\";$(touch ${injected})` }
   const local = { ...config, base: `http://127.0.0.1:${server.address().port}/runtime/` }
@@ -71,23 +74,38 @@ test('copied command downloads one file and quotes control plane arguments; chec
   assert.deepEqual(readFileSync(capture, 'utf8').trim().split('\n'), ['setup', '--server', malicious.server, '--server-id', target.serverId, '--user', target.userId])
   assert.equal(existsSync(injected), false)
   rmSync(capture)
+  writeFileSync(join(directory, 'sudo'), '#!/bin/sh\nif [ "$1" = -- ]; then shift; fi\nexec "$@"\n', { mode: 0o755 })
+  for (const filename of [exports.runtimeInstallerFilename(offer.version), '我的 runtime', "runtime 'quoted'\\line\nnext"]) {
+    writeFileSync(join(directory, filename), artifact, { mode: 0o600 })
+    const command = exports.localInstallationCommand(offer, filename)
+    const options = { cwd: directory, env: { ...process.env, PATH: `${directory}:${process.env.PATH}` }, timeout: 15000 }
+    await promisify(execFile)('/bin/sh', ['-c', command], options)
+    assert.deepEqual(readFileSync(capture, 'utf8').trim().split('\n'), ['setup', '--server', malicious.server, '--server-id', target.serverId, '--user', target.userId])
+    assert.equal(existsSync(injected), false)
+    rmSync(capture)
+    writeFileSync(join(directory, filename), 'tampered')
+    await assert.rejects(promisify(execFile)('/bin/sh', ['-c', command], options))
+    assert.equal(existsSync(capture), false)
+  }
   const invalid = verifyInstallOffer(signed({ ...source, artifacts: [{ ...source.artifacts[0], sha256: '0'.repeat(64) }] }), local, target)
   await assert.rejects(promisify(execFile)('/bin/sh', ['-c', invalid.command], { env: { ...process.env, PATH: `${directory}:${process.env.PATH}` }, timeout: 15000 }))
   assert.equal(existsSync(capture), false)
 })
 
-test('native installer IPC discards old-account results and rejects a changed release before saving', async () => {
+test('native installer IPC isolates accounts and returns an offline command for the actual saved name', async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'runtime-native-download-'))
+  t.after(() => rmSync(directory, { recursive: true, force: true }))
   const native = ts.transpileModule(readFileSync(new URL('../src/main/runtime-installer.ts', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2021 } }).outputText
   const handlers = new Map(), out = {}
   const offer = verifyInstallOffer(signed(manifest()), config, target)
-  let current = { id: 'a', server: { url: target.server }, user: { id: target.userId } }, release, shown = 0
+  let current = { id: 'a', server: { url: target.server }, user: { id: target.userId } }, release, shown = 0, savedPath
   const window = { sender: {} }, frame = {}
   const dependencies = {
-    electron: { dialog: { showSaveDialog: async () => { shown++; return { canceled: true } } } },
+    electron: { dialog: { showSaveDialog: async (_window, options) => { assert.equal(options.defaultPath, 'monkeyai-runtime-26.1019.7-linux-x64'); shown++; return savedPath ? { canceled: false, filePath: savedPath } : { canceled: true } } } },
     './accounts': { currentAccount: () => current },
     './ipc': { captureMainFrame: () => frame, mainFrameAlive: () => true, trustedWindow: () => ({}), none: () => [], text: value => value, handle: (name, validate, fn) => handlers.set(name, (...args) => fn(window, ...validate(args))) },
     './runtime': { runtimeDevices: async () => ({ supported: true, serverId: target.serverId }) },
-    '../platform': { desktopPlatform: () => ({ fetch() { throw Error('unexpected fetch') } }) },
+    '../platform': { desktopPlatform: () => ({ fetch(url) { assert.equal(url, offer.url); return Promise.resolve(new Response('artifact')) } }) },
     './server-certificates': { fetchWithServerCertificate() { throw Error('unexpected discovery fetch') } },
     './runtime-installer-release': { ...exports, readInstallDocument: async () => ({ issuer: target.server, monkeyai_runtime: { server_id: target.serverId, features: { runtime_relay: true, device_grant: true } }, grant_types_supported: ['urn:ietf:params:oauth:grant-type:device_code'], device_authorization_endpoint: target.server + '/device' }), loadInstallOffer: () => release },
   }
@@ -105,6 +123,11 @@ test('native installer IPC discards old-account results and rejects a changed re
   assert.equal(shown, 0)
   assert.deepEqual(await handlers.get('devices:download-installer')(offer.version, offer.sha256), { saved: false })
   assert.equal(shown, 1)
+  savedPath = join(directory, 'my renamed runtime')
+  const result = await handlers.get('devices:download-installer')(offer.version, offer.sha256)
+  assert.deepEqual(result, { saved: true, localCommand: exports.localInstallationCommand(offer, 'my renamed runtime') })
+  assert.equal(readFileSync(savedPath, 'utf8'), 'artifact')
+  assert.equal(result.localCommand.includes('./monkeyai-runtime-26.1019.7'), false)
 })
 
 test('installer discovery uses the selected server CA while release requests stay strict', async () => {

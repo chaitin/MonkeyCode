@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 package-config、共享 Windows 发布者配置、产物清单、发行门禁和签名校验器。
+ * [INPUT]: 依赖 package-config、runtime 安装配置、共享 Windows 发布者配置、产物清单、发行门禁和签名校验器。
  * [OUTPUT]: 提供打包与产物验证；--unsigned 禁用签名公证及凭据，发行版本与来源门禁保持严格。
  * [POS]: 安装包构建执行层；先核验显式输入再清理输出，Win7 支持原生或交叉构建。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -22,6 +22,7 @@ import { verifyMacIcon } from './package-icons.mjs'
 import { appContentsProblems } from './package-contents.mjs'
 import { binDirectoryProblems, binFiles, goPrograms, programFile, resourcesProblems, RUNTIME_LICENSE_FILE } from './package-manifest.mjs'
 import { assertReleaseGate } from './release-gate.mjs'
+import { runtimeInstallerConfig } from './runtime-installer-config.mjs'
 import { goToolchainProblems } from './toolchains.mjs'
 import { inspectSignature, parseDn, signatureProblems, signingPlatform } from './win-sign.mjs'
 
@@ -451,10 +452,11 @@ async function main() {
     return
   }
   if (target.os === 'mac' && process.platform !== 'darwin') throw new Error('macOS 安装包需要在 macOS 上构建。')
+  const feed = resolveUpdateFeed(process.env.MONKEYAI_UPDATE_BASE_URL, target)
+  if (feed) runtimeInstallerConfig(process.env, { required: true })
   const win7Inputs = verifyWin7BuildInputs(root, target)
   console.log(`[package] 目标：${target.os}-${target.arch}`)
   verifyDiskSpace(root)
-  const feed = resolveUpdateFeed(process.env.MONKEYAI_UPDATE_BASE_URL, target)
   const release = Boolean(feed)
   const { version } = JSON.parse(readFileSync(join(desktopDirectory(root, target), 'package.json'), 'utf8'))
   if (release) {

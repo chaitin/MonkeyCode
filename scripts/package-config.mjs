@@ -1,12 +1,13 @@
 /**
- * [INPUT]: 依赖 Node 参数解析与构建环境变量，无第三方依赖。
- * [OUTPUT]: 统一目标路径与命名，共用更新根地址，提供凭据隔离和发行环境校验。
+ * [INPUT]: 依赖 Node 参数解析、runtime 安装配置与构建环境变量，无第三方依赖。
+ * [OUTPUT]: 统一目标路径与命名，校验发行下载根和 runtime 公钥，提供凭据隔离及平台签名校验。
  * [POS]: 预检与打包共用的配置规则；可在安装依赖之前执行。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { parseArgs } from 'node:util'
 import { join } from 'node:path'
 import { signingPlatform } from './win-sign.mjs'
+import { runtimeInstallerConfig } from './runtime-installer-config.mjs'
 
 export const desktopDirectory = (project, target = {}) => join(project, target.flavor === 'win7' ? 'apps/desktop-win7' : 'apps/desktop')
 export const artifactPlatform = target => target.flavor === 'win7' ? 'win7' : target.os
@@ -20,8 +21,8 @@ export function packageEnvironment(environment = process.env) {
   return env
 }
 
-/** 签名与公证凭据（含签名平台令牌）只有 electron-builder 需要；go、cargo、vite、esbuild 这些构建子进程拿不到它们 */
-export const SIGNING_ENVIRONMENT = /^(CSC_|WIN_CSC_|APPLE_|WIN_SIGN_|MONKEYAI_RUNTIME_SIGNING_KEY$|MONKEYAI_RUNTIME_UPLOAD_URL$|ARTIFACTS_WEBDAV)/
+/** 签名与公证凭据只交给对应签名入口；go、cargo、vite、esbuild 不接收桌面或鸿蒙的密钥与证书配置。 */
+export const SIGNING_ENVIRONMENT = /^(CSC_|WIN_CSC_|APPLE_|WIN_SIGN_|OHOS_(?:CERT_|PROFILE_|KEYSTORE_|KEY_PWD$|STORE_PWD$)|MONKEYAI_RUNTIME_SIGNING_KEY$|MONKEYAI_RUNTIME_UPLOAD_URL$|ARTIFACTS_WEBDAV)/
 
 export function buildEnvironment(environment = process.env) {
   return Object.fromEntries(Object.entries(packageEnvironment(environment)).filter(([key]) => !SIGNING_ENVIRONMENT.test(key)))
@@ -109,6 +110,7 @@ export function artifactNamePrefixes(productName, version, target) {
 export function validateReleaseEnvironment(environment, target) {
   if (target.dir || target.noUpdate) throw new Error('tag 发行不接受 --dir 或 --no-update；本地试装请使用 pnpm package。')
   const feed = resolveUpdateFeed(environment.MONKEYAI_UPDATE_BASE_URL, target)
+  runtimeInstallerConfig(environment, { required: true })
   if (target.unsigned) return feed
   if (target.os === 'mac' && !environment.CSC_LINK?.trim()) {
     throw new Error('macOS 发行需要配置 MAC_CSC_LINK；证书有密码时同时配置 MAC_CSC_KEY_PASSWORD。安装包必须使用正式 Developer ID 签名。')
