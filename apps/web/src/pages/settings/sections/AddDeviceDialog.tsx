@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖账号 store、宿主发行核验、共享弹窗与按钮，以及 Hugeicons 导航图标。
- * [OUTPUT]: 按桌面客户端与独立运行区分接入方式，另设设备 ID 入口；静态下载缺口不提供无效重试。
+ * [OUTPUT]: 按运行方式接入设备，下载后复制宿主按实际文件名生成的命令；迟到结果不进入新流程。
  * [POS]: 应用级设备添加弹窗；每页只承担一个步骤，返回时作废旧下载与查询结果。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -23,8 +23,9 @@ export function AddDeviceDialog({ onRefresh }: { onRefresh(): void }) {
   const [availability, setAvailability] = useState<RuntimeInstallAvailability | null>(null)
   const [loading, setLoading] = useState(false)
   const [downloading, setDownloading] = useState(false)
-  const [downloadedRelease, setDownloadedRelease] = useState<{ version: string; sha256: string } | null>(null)
+  const [downloadedRelease, setDownloadedRelease] = useState<{ version: string; sha256: string; localCommand: string } | null>(null)
   const downloaded = availability?.available === true && downloadedRelease?.version === availability.version && downloadedRelease.sha256 === availability.sha256
+  const installationCommand = downloaded && downloadedRelease ? downloadedRelease.localCommand : availability?.available ? availability.command : ''
   const [copied, setCopied] = useState(false)
   const [failure, setFailure] = useState('')
   const generation = useRef(0)
@@ -53,7 +54,7 @@ export function AddDeviceDialog({ onRefresh }: { onRefresh(): void }) {
     if (!availability?.available) return
     const current = generation.current
     try {
-      await navigator.clipboard.writeText(downloaded ? availability.localCommand : availability.command)
+      await navigator.clipboard.writeText(installationCommand)
       if (generation.current === current) { setCopied(true); setFailure('') }
     } catch { if (generation.current === current) setFailure(t('settings.devices.install.copyFailed')) }
   }
@@ -63,7 +64,7 @@ export function AddDeviceDialog({ onRefresh }: { onRefresh(): void }) {
     setDownloading(true); setFailure('')
     try {
       const result = await host.devices.downloadInstaller({ version: availability.version, sha256: availability.sha256 })
-      if (generation.current === current && result.saved) { setDownloadedRelease({ version: availability.version, sha256: availability.sha256 }); setCopied(false) }
+      if (generation.current === current && result.saved) { setDownloadedRelease({ version: availability.version, sha256: availability.sha256, localCommand: result.localCommand }); setCopied(false) }
     } catch { if (generation.current === current) setFailure(t('settings.devices.install.downloadFailed')) }
     finally { if (generation.current === current) setDownloading(false) }
   }
@@ -103,7 +104,7 @@ export function AddDeviceDialog({ onRefresh }: { onRefresh(): void }) {
               <Button size="sm" onClick={() => { void copy() }}>{t(copied ? 'settings.devices.install.copied' : 'settings.devices.install.copy')}</Button>
               <Button size="sm" variant="outline" disabled={downloading} onClick={() => { void download() }}>{t(downloading ? 'settings.devices.install.downloading' : 'settings.devices.install.download')}</Button>
             </div>
-            <details className="text-sm text-muted-foreground"><summary className="cursor-pointer">{t('settings.devices.install.showCommand')}</summary><pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-md bg-muted p-3 text-xs">{downloaded ? availability.localCommand : availability.command}</pre></details>
+            <details className="text-sm text-muted-foreground"><summary className="cursor-pointer">{t('settings.devices.install.showCommand')}</summary><pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-md bg-muted p-3 text-xs">{installationCommand}</pre></details>
           </>}
         </div>}
         {kind === 'existing' && <ConnectInstalledDevice onConnected={viewDevices} onBack={() => changeOpen(true)} />}

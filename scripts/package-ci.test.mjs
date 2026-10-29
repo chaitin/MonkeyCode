@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖公证环境、CI 打包入口与临时子进程替身。
- * [OUTPUT]: 验证默认配置校验、未签名凭据隔离与参数透传、密钥生命周期及退出码。
+ * [OUTPUT]: 验证默认配置校验、runtime 公钥透传、未签名凭据隔离与参数透传、密钥生命周期及退出码。
  * [POS]: CI 发行执行边界回归；所有密钥均为测试生成的数据。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -12,6 +12,8 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdir
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { withNotarizationEnvironment } from './notarization.mjs'
+
+const runtimePublicKey = generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'pem' })
 
 const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1', privateKeyEncoding: { type: 'pkcs8', format: 'pem' }, publicKeyEncoding: { type: 'spki', format: 'pem' } })
 const credentials = { APPLE_API_KEY_P8: privateKey, APPLE_API_KEY_ID: 'ABC123DE45', APPLE_API_ISSUER: '11111111-2222-4333-8444-555555555555', CSC_LINK: 'fixture-signing-certificate', CSC_KEY_PASSWORD: '' }
@@ -94,19 +96,20 @@ test('the CI entry forwards build arguments and exit codes while cleaning the ke
   copyFileSync(new URL('./notarization.mjs', import.meta.url), join(scripts, 'notarization.mjs'))
   copyFileSync(new URL('./package-config.mjs', import.meta.url), join(scripts, 'package-config.mjs'))
   // package-config 的 Windows 签名条件来自 win-sign.mjs，它再用 is-main.mjs 判断命令行入口
-  for (const file of ['win-sign.mjs', 'is-main.mjs']) copyFileSync(new URL('./' + file, import.meta.url), join(scripts, file))
+  for (const file of ['win-sign.mjs', 'is-main.mjs', 'runtime-installer-config.mjs', 'runtime-release.mjs']) copyFileSync(new URL('./' + file, import.meta.url), join(scripts, file))
   writeFileSync(join(scripts, 'package.mjs'), `
     import { existsSync, writeFileSync } from 'node:fs';
-    writeFileSync(process.env.MONKEYAI_NOTARIZATION_REPORT, JSON.stringify({ args: process.argv.slice(2), keyFile: process.env.APPLE_API_KEY, keyExists: existsSync(process.env.APPLE_API_KEY), hasRawKey: Object.hasOwn(process.env, 'APPLE_API_KEY_P8'), hasAppleId: Object.hasOwn(process.env, 'APPLE_ID') }));
+    writeFileSync(process.env.MONKEYAI_NOTARIZATION_REPORT, JSON.stringify({ args: process.argv.slice(2), runtimePublicKey: process.env.MONKEYAI_RUNTIME_PUBLIC_KEY, keyFile: process.env.APPLE_API_KEY, keyExists: existsSync(process.env.APPLE_API_KEY), hasRawKey: Object.hasOwn(process.env, 'APPLE_API_KEY_P8'), hasAppleId: Object.hasOwn(process.env, 'APPLE_ID') }));
     process.exit(Number(process.env.MONKEYAI_NOTARIZATION_EXIT));
   `)
   for (const exitCode of [0, 7]) {
     const report = join(root, 'report.json')
-    const child = spawnSync(process.execPath, [join(scripts, 'package-ci.mjs'), '--mac', '--arm64'], { encoding: 'utf8', env: { ...process.env, ...credentials, MONKEYAI_UPDATE_BASE_URL: 'https://updates.example.test', APPLE_ID: 'legacy@example.invalid', RUNNER_TEMP: scratch, MONKEYAI_NOTARIZATION_REPORT: report, MONKEYAI_NOTARIZATION_EXIT: String(exitCode) } })
+    const child = spawnSync(process.execPath, [join(scripts, 'package-ci.mjs'), '--mac', '--arm64'], { encoding: 'utf8', env: { ...process.env, ...credentials, MONKEYAI_UPDATE_BASE_URL: 'https://updates.example.test', MONKEYAI_RUNTIME_PUBLIC_KEY: runtimePublicKey, APPLE_ID: 'legacy@example.invalid', RUNNER_TEMP: scratch, MONKEYAI_NOTARIZATION_REPORT: report, MONKEYAI_NOTARIZATION_EXIT: String(exitCode) } })
     assert.ifError(child.error)
     assert.equal(child.status, exitCode, child.stderr)
     const result = JSON.parse(readFileSync(report, 'utf8'))
     assert.deepEqual(result.args, ['--mac', '--arm64'])
+    assert.equal(result.runtimePublicKey, runtimePublicKey)
     assert.equal(result.keyExists, true)
     assert.equal(result.hasRawKey, false)
     assert.equal(result.hasAppleId, false)
@@ -130,21 +133,21 @@ test('CI 未签名参数透传且子进程不含签名公证凭据，默认模�
   const scratch = join(root, 'runner temp')
   mkdirSync(scripts)
   mkdirSync(scratch)
-  for (const file of ['package-ci.mjs', 'package-config.mjs', 'notarization.mjs', 'win-sign.mjs', 'is-main.mjs']) copyFileSync(new URL('./' + file, import.meta.url), join(scripts, file))
+  for (const file of ['package-ci.mjs', 'package-config.mjs', 'notarization.mjs', 'win-sign.mjs', 'is-main.mjs', 'runtime-installer-config.mjs', 'runtime-release.mjs']) copyFileSync(new URL('./' + file, import.meta.url), join(scripts, file))
   writeFileSync(join(scripts, 'package.mjs'), `
     import { writeFileSync } from 'node:fs';
-    writeFileSync(process.env.REPORT, JSON.stringify({ args: process.argv.slice(2), signing: Object.fromEntries(Object.entries(process.env).filter(([key]) => /^(CSC_|WIN_CSC_|APPLE_|WIN_SIGN_)/.test(key))) }));
+    writeFileSync(process.env.REPORT, JSON.stringify({ args: process.argv.slice(2), runtimePublicKey: process.env.MONKEYAI_RUNTIME_PUBLIC_KEY, signing: Object.fromEntries(Object.entries(process.env).filter(([key]) => /^(CSC_|WIN_CSC_|APPLE_|WIN_SIGN_)/.test(key))) }));
     process.exit(Number(process.env.EXIT_CODE));
   `)
   const report = join(root, 'report.json')
-  const environment = { ...process.env, MONKEYAI_UPDATE_BASE_URL: 'https://updates.example.test', CSC_LINK: '', WIN_CSC_LINK: 'fixture', APPLE_API_KEY_P8: 'invalid', APPLE_ID: 'partial', WIN_SIGN_TOKEN: 'partial', RUNNER_TEMP: scratch, REPORT: report }
+  const environment = { ...process.env, MONKEYAI_UPDATE_BASE_URL: 'https://updates.example.test', MONKEYAI_RUNTIME_PUBLIC_KEY: runtimePublicKey, CSC_LINK: '', WIN_CSC_LINK: 'fixture', APPLE_API_KEY_P8: 'invalid', APPLE_ID: 'partial', WIN_SIGN_TOKEN: 'partial', RUNNER_TEMP: scratch, REPORT: report }
   for (const os of ['mac', 'win', 'linux']) {
     for (const exitCode of [0, 7]) {
       const args = ['--' + os, '--x64', '--unsigned']
       const child = spawnSync(process.execPath, [join(scripts, 'package-ci.mjs'), ...args], { encoding: 'utf8', env: { ...environment, EXIT_CODE: String(exitCode) } })
       assert.ifError(child.error)
       assert.equal(child.status, exitCode, child.stderr)
-      assert.deepEqual(JSON.parse(readFileSync(report, 'utf8')), { args, signing: { CSC_IDENTITY_AUTO_DISCOVERY: 'false' } })
+      assert.deepEqual(JSON.parse(readFileSync(report, 'utf8')), { args, runtimePublicKey, signing: { CSC_IDENTITY_AUTO_DISCOVERY: 'false' } })
       assert.deepEqual(readdirSync(scratch), [])
     }
   }

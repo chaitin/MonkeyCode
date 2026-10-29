@@ -7,13 +7,13 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 
 成员清单：
 
-- `package-runtime.mjs`：Linux 单文件组包，开发和正式构建均拒绝引擎环境覆盖；二进制、摘要、许可与修订取同一锁定来源，子进程不接收私钥。
-- `runtime-release.mjs`：runtime 发行清单、固定产物路径、固定签名标识、Ed25519 信封和字节校验。
-- `runtime-release.test.mjs`：发行字节绑定、单公钥验签与私钥隔离；真实组包入口在构建前拒绝引擎覆盖配置。
-- `publish-runtime.mjs`：沿共享上传根先创建 runtime 目录，再上传版本文件；核验公开下载后推广频道。
-- `publish-runtime.test.mjs`：真实 HTTP/WebDAV 拒绝缺失父目录，验证首次发布、重复发布、损坏路由与覆盖拒绝。
-- `runtime-installer-config.mjs`：从公开下载根和单个公钥生成两版 Desktop 的安装配置，签名标识固定，拒绝误传私钥。
-- `runtime-installer-config.d.mts`：上述构建配置函数的类型边界。
+- `package-runtime.mjs`：Linux 单文件在私有暂存目录编译并校验，再替换目标平台输出；只保留本次版本，构建失败保留原输出，私钥不进入子进程。
+- `runtime-release.mjs`：发行路径、签名索引与字节校验；暂存输出完整后替换本地平台目录，不删除其他平台和远端历史版本。
+- `runtime-release.test.mjs`：验证版本产物、单公钥验签、本地旧包清理与失败保留；真实打包入口拒绝缺失配置、密钥不匹配和引擎覆盖。
+- `publish-runtime.mjs`：沿共享上传根创建 runtime/linux/x64，上传不可覆盖的版本文件；核验公开下载后更新同目录 latest.json。
+- `publish-runtime.test.mjs`：真实 HTTP/WebDAV 验证父目录、平台目录中的连续版本、索引最后更新、损坏路由与覆盖拒绝。
+- `runtime-installer-config.mjs`：从公开下载根和单公钥生成安装配置；required 用于正式打包和发布预检，开发可缺省，错误不泄露密钥。
+- `runtime-installer-config.d.mts`：上述构建配置与正式发行必填选项的类型边界。
 - `test-runtime-install.mjs`：bash、tcsh 各用全新 systemd 容器验收完整生命周期；普通容器另验自动手动模式、直接启动和维护互斥；复用测试与发行物，不挂载宿主数据。
 
 - `prepare-win7-acceptance.mjs`：使用同一锁定 SDK 生成 Root、PTY、VT 和生命周期探针；仅 Root 探针强制 Openat 回退，并注入目录查询参数错误，验证真实重试分支；连同锁定 WinPTY、官方 Electron、许可及摘要准备验收工具包。
@@ -102,8 +102,8 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `ohos-ripgrep.mjs`：从 ohmyagent 内嵌资产解出 ripgrep，写入前校验 hash（打包会 strip ELF，之后再校验无效）。
 - `ohos-sharp-wasm.mjs`：把 @img/sharp-wasm32 与它的两个依赖装进 apps/desktop/node_modules；鸿蒙的 sharp 走 WebAssembly。
 - `package-ci.mjs`：校验正式发行配置，准备公证环境并执行打包；转发原始退出码。
-- `package-ci.test.mjs`：验证默认严格、未签名参数透传与凭据隔离、临时密钥清理和退出码。
-- `package-config.mjs`：纯 Node 打包输入规则；统一宿主路径和产物命名，所有目标共用 MONKEYAI_UPDATE_BASE_URL 并追加各自目录；预检和打包共用参数与签名条件（macOS 证书、Windows 签名平台），构建子进程的环境剥掉签名与公证凭据；artifactNameTemplate 与 artifactNamePrefixes 是未签名产物名（-unsigned）的唯一来源，electron-builder 参数、校验清单和更新索引都从这里取。
+- `package-ci.test.mjs`：验证默认严格、runtime 公钥透传、未签名参数与凭据隔离、临时密钥清理和退出码。
+- `package-config.mjs`：纯 Node 打包输入规则；统一宿主路径和产物命名，所有目标共用 MONKEYAI_UPDATE_BASE_URL 并追加各自目录，正式发行要求 runtime 公钥；预检和打包共用参数与签名条件（macOS 证书、Windows 签名平台），构建子进程的环境剥掉签名与公证凭据；artifactNameTemplate 与 artifactNamePrefixes 是未签名产物名（-unsigned）的唯一来源，electron-builder 参数、校验清单和更新索引都从这里取。
 - `package-contents.mjs`：只读 ASAR 目录，核验应用根白名单和开发缓存；检查原生解包目录范围。
 - `package-contents.test.mjs`：经真实 builder 规范化与过滤器验证六个平台架构组合，并用完成写入的临时 ASAR 验证污染拦截。
 - `package-fuses.mjs`：打包后核对 Electron fuses：electron-builder 按 electron-builder.yml 的 electronFuses 改写二进制。
@@ -112,7 +112,8 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `package-manifest.mjs`：按现代/Win7 flavor 区分的安装包唯一清单：Resources/bin 的精确文件（Windows 目标含 runtime 的 winpty/ 子目录）、electron-builder 的 bin 过滤器与各平台 Resources 顶层白名单。
 - `package-manifest.test.mjs`：验证 bin 过滤器与清单一致、真实过滤器只放行清单文件、Resources 与 bin 的核验结果。
 - `package-native.mjs`：二进制架构判断，sharp/vectorizer 各平台的 files 排除规则与打包后核验；不编译原生模块。
-- `package-ohos.mjs`：鸿蒙打包入口：写版本号、stage、hvigor assembleHap/assembleApp、签名；接 release 门禁。
+- `package-ohos.mjs`：鸿蒙正式入口先校验下载根、公钥和发行门禁，再用本次环境重建桌面壳；编译不接收签名凭据，随后 stage、assemble 和签名。
+- `package-ohos.test.mjs`：真实 Node 构建子进程验证旧壳重建、公钥进入产物、签名凭据隔离及编译失败停止；不执行鸿蒙 SDK。
 - `package.mjs`：安装包构建与产物校验；两版 Windows 共用现代宿主的 publisherName，发行模式先过门禁并定下签名计划，核对磁盘空间，清空构建输入后逐个构建，核对清单、工具链、构建信息、图标、fuses、macOS 签名公证与 Windows 签名者后整理更新目录。
 - `package.test.mjs`：验证打包输入、凭据隔离、构建输入清理、清单与工具链核对、构建信息读回、公证核对、资源完整性与 ICNS 兼容性；覆盖 YAML 的 LF/CRLF 与宿主路径语义。
 - `release-gate.mjs`：发行门禁：工作区干净、HEAD 打着对应版本 tag、tag 最高、提交在 origin/main 上、不接受引擎源码覆盖。
@@ -121,7 +122,7 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `release.test.mjs`：用临时 origin 仓库验证发版准备的流程与拦截。
 - `runtime-go.mjs`：用固定工具链编译当前或指定平台的 runtime，向 Desktop 平台资源目录写入二进制与第三方许可；Windows 目标另准备锁定的 WinPTY 资源目录。
 - `release-preflight.mjs`：在安装依赖前检查 tag、发行门禁、更新地址、签名和公证配置；不构建或发布产物。
-- `release-preflight.test.mjs`：验证四平台前置条件、发行门禁、无依赖启动、签名模式判定步骤、固定工具链与缓存，以及 Linux 容器两项 smoke 的显式 sandbox 开关隔离。
+- `release-preflight.test.mjs`：验证跨平台发行配置和 runtime 公钥必填、无依赖预检、凭据隔离、鸿蒙提前检查，以及工具链、缓存和 sandbox 开关。
 - `sign-ohos.mjs`：本地补签名：拿已有的未签名 HAP 与 .app 模板，用 signature/{debug,release} 下的材料签名，可选 --install 装到设备；不重跑 stage 与 hvigor。
 - `signing-mode.mjs`：按平台签名凭据是否配齐判定本轮发行是否降级为未签名；只影响签名与公证，不改版本、来源与更新地址门禁；附写 GITHUB_OUTPUT 的命令入口。
 - `signing-mode.test.mjs`：验证缺凭据、只配一半、配置齐全、空白凭据、Linux 无需凭据与 matrix 强制未签名，以及命令入口的 output 与告警。

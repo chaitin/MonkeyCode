@@ -4,6 +4,7 @@
 
 鸿蒙（HarmonyOS / OpenHarmony）工程的源码与构建资产。构建入口是
 `scripts/package-ohos.mjs`，与桌面端的 `scripts/package.mjs` 平级；本目录不含可执行脚本。
+正式发行先校验 runtime 下载根与公钥；组包入口用本次环境重建共享桌面壳，再复制输出，签名凭据不交给编译子进程。
 
 ## 目录
 

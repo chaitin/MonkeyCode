@@ -87,7 +87,7 @@ try {
   await page.getByRole('button', { name: '添加设备', exact: true }).click()
   await page.screenshot({ animations: 'disabled', path: join(output, 'add-device-choice.png') })
   await page.getByRole('button', { name: '独立运行', exact: true }).click()
-  await page.getByText('此版本尚未提供独立运行安装包下载。', { exact: true }).waitFor()
+  await page.getByText('当前客户端未配置安装包下载，请联系管理员。', { exact: true }).waitFor()
   assert.equal(await page.getByRole('button', { name: '复制安装命令', exact: true }).count(), 0)
   assert.equal(await page.getByRole('dialog').last().getByRole('textbox').count(), 0)
   assert.equal(await page.getByRole('dialog').last().getByRole('button', { name: '重试', exact: true }).count(), 0)

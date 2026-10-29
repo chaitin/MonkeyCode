@@ -5,6 +5,7 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import test from 'node:test'
+import { generateKeyPairSync } from 'node:crypto'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { copyFileSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, rmSync } from 'node:fs'
@@ -20,6 +21,7 @@ import { writeDesktopVersions } from './version.mjs'
 import { verifyRelease } from './verify-release.mjs'
 import { nativeMsvc, rustEnvironment, officeLock } from './rust-win7.mjs'
 import { targetGoToolchain } from './toolchains.mjs'
+const runtimePublicKey = generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'pem' })
 const load = createRequire(new URL('../apps/desktop/package.json', import.meta.url))
 const yaml = load('js-yaml')
 const root = fileURLToPath(new URL('../', import.meta.url))
@@ -80,7 +82,7 @@ test('Win7 只接受 x64 NSIS，默认现代目标与路径不变', () => {
 })
 
 test('共用更新根地址，预检和 builder 仍隔离现代与 Win7 更新目录', () => {
-  const env = { MONKEYAI_UPDATE_BASE_URL: 'https://updates.test/releases/', WIN_SIGN_SERVER: 'https://sign.test', WIN_SIGN_TOKEN: 'fixture' }
+  const env = { MONKEYAI_UPDATE_BASE_URL: 'https://updates.test/releases/', MONKEYAI_RUNTIME_PUBLIC_KEY: runtimePublicKey, WIN_SIGN_SERVER: 'https://sign.test', WIN_SIGN_TOKEN: 'fixture' }
   for (const [current, platform] of [[target, 'win7'], [{ os: 'win', arch: 'x64' }, 'win']]) {
     const expected = `https://updates.test/releases/${platform}/x64/`
     const feed = validateReleaseEnvironment(env, current)
@@ -97,7 +99,7 @@ test('Win7 签名复用现代 publisherName，仅用已有签名服务配置即�
   t.after(() => rmSync(project, { recursive: true, force: true }))
   mkdirSync(join(project, 'apps/desktop'), { recursive: true })
   const config = join(project, 'apps/desktop/electron-builder.yml')
-  const env = { WIN_SIGN_SERVER: 'https://sign.example.test', WIN_SIGN_TOKEN: 'fixture', MONKEYAI_UPDATE_BASE_URL: 'https://updates.example.test' }
+  const env = { WIN_SIGN_SERVER: 'https://sign.example.test', WIN_SIGN_TOKEN: 'fixture', MONKEYAI_UPDATE_BASE_URL: 'https://updates.example.test', MONKEYAI_RUNTIME_PUBLIC_KEY: runtimePublicKey }
   for (const name of ['共享发布者', 'CN=Publisher, O=Org']) {
     writeFileSync(config, yaml.dump({ win: { signtoolOptions: { publisherName: name } } }))
     const publisherName = windowsPublisherName(project)

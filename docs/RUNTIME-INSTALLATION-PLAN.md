@@ -4,7 +4,7 @@
 
 2026-10-24 本轮扩展：首次 setup 在无 systemd 环境选择 manual 模式，仍完成系统级安装和授权；由安装回执给出的绝对 run 入口前台运行。以下明确两种模式的契约，新增实现与测试结果以[联调记录](REMOTE-RUNTIME-TESTING.md)为准，不将既有 systemd 测试算作 manual 验收。
 
-本地执行 `pnpm package:runtime --development` 生成 `dist/runtime/<version>/linux/x64/monkeyai-runtime`。这是包含 OMA 的测试程序，不能发布到正式频道。正式下载根来自 `MONKEYAI_UPDATE_BASE_URL`，其下追加 `runtime/`；设备页只在签名、服务端能力及文件地址校验通过后提供安装命令。
+本地执行 `pnpm package:runtime --development` 生成 `dist/runtime/linux/x64/monkeyai-runtime-<version>-linux-x64`。这是包含 OMA 的测试程序，不能发布到正式频道。正式下载根来自 `MONKEYAI_UPDATE_BASE_URL`，其下追加 `runtime/`；设备页只在签名、服务端能力及文件地址校验通过后提供安装命令。
 
 Headless 表示执行服务不依赖 Desktop 或图形登录。安装交付聚焦 Linux Server；有 systemd 时托管运行，无 systemd 时前台运行或交给外部监督器。macOS／Windows Desktop 的后台运行和旧会话接管是后续独立工作，不作为这次安装的前置条件。以后有 Windows Server 等需求，再扩展安装目标；不将 runtime 的协议或核心实现限制为 Linux。
 
@@ -59,16 +59,18 @@ systemd 模式安装完成后，断开 SSH、关闭控制端 Desktop 不停止�
 
 复用 `scripts/runtime-go.mjs`、`scripts/engine.mjs` 和许可收集流程，新增 runtime 组包与发布入口。runtime 与引擎必须匹配，不能取开发缓存里碰巧存在的二进制。最低系统与 CPU 要求写入清单，并由目标机执行验证；不套用 Desktop 中 Office 等组件的系统下限。
 
-发行目录使用受信任的更新根，独立于 Desktop 安装包：
+发行目录沿用 Desktop 的固定平台／架构目录和带版本文件名，在受信任的更新根下单独放入 runtime/：
 
 ```text
 <release-base>/runtime/
-  channels/stable.json
-  <version>/linux/x64/monkeyai-runtime
-  <version>/linux/x64/LICENSES.txt
+  linux/x64/latest.json
+  linux/x64/monkeyai-runtime-<version>-linux-x64
+  linux/x64/LICENSES-<version>.txt
 ```
 
 发行清单记录 schema、产品版本、runtime／引擎提交、发布时间、到期时间、目标、相对路径、长度和 SHA-256。频道文件是单个签名信封：keyId 固定为 runtime-v1，另含 base64 payload 和 Ed25519 signature，签名覆盖 payload 的原始字节。发行使用一对密钥，公钥随 Desktop 与独立安装包内嵌；设备私钥不参与发行签名。当前安装器保守拒绝降级，不声明未验证的存储回退范围。
+
+产物 path 以 `<release-base>/runtime/` 为基址。Desktop 默认使用带版本号的保存名称。用户另存为其他名称时，宿主完成下载校验后按实际名称生成离线命令；界面只使用该下载回执。命令从标准输入计算文件摘要，文件名中的空格、引号和换行不会改变校验格式。正式 Desktop 打包缺少下载根或公钥时立即失败；正式 runtime 组包缺少下载根或签名私钥时立即失败，显式开发模式除外。
 
 `package:runtime` 构建正式文件和签名清单；`publish:runtime` 复用 WebDAV 上传，先写不可覆盖的版本文件，再从用户下载 URL 读取并验证摘要，最后推广频道。公开地址不可用或字节不一致时，不更新频道。同一个 JSON 信封避免正文与签名分属两个版本。
 
@@ -198,7 +200,7 @@ HTTP 服务端使用 HTTP/WS，HTTPS 服务端使用 HTTPS/WSS，不额外限制
 | `sudo monkeyai-runtime run` | manual 安装按记录用户和环境前台执行原 serve，不提供后台或开机启动 |
 | 重跑同一 setup | 恢复安装或重新授权；运行中更换包仍拒绝，日常升级使用 upgrade |
 | `sudo monkeyai-runtime upgrade` | 从内嵌信任源检查签名频道、下载并升级；manual 须先停机，沿用安装目标 |
-| `sudo ./monkeyai-runtime upgrade` | 使用新文件内嵌的完整包升级，不要求重复填写服务器；停启规则按记录模式执行 |
+| `sudo ./monkeyai-runtime-<version>-linux-x64 upgrade` | 使用新文件内嵌的完整包升级，不要求重复填写服务器；停启规则按记录模式执行 |
 | `setup --install-only` | 全新离线预装；记录模式并安装文件，systemd 模式另写未启用的 unit，不生成身份或授权 |
 | `setup --server <url> --reauthorize` | 服务停止后重新取得同一设备与账号的执行授权 |
 | `uninstall [--purge --yes]` | systemd 自动停止受管服务；manual 须先停止外部托管，运行中返回 busy；默认保留身份与数据 |
@@ -253,10 +255,10 @@ sudo monkeyai-runtime upgrade
 当前测试阶段可以直接运行传到服务器的新安装文件：
 
 ```sh
-sudo ./monkeyai-runtime upgrade
+sudo ./monkeyai-runtime-26.1029.2-linux-x64 upgrade
 ```
 
-运行 `/opt/monkeyai-runtime` 版本目录内的活动入口时，命令检查更新频道；运行目录外的新安装文件时，命令使用该文件内嵌的版本。待恢复版本优先于联网检查。自动下载要求安装包内嵌下载根及可信公钥，且该根已发布 channels/stable.json；当前正式频道尚未发布，测试包路径可立即使用。
+运行 `/opt/monkeyai-runtime` 版本目录内的活动入口时，命令检查更新索引；运行目录外的新安装文件时，命令使用该文件内嵌的版本。待恢复版本优先于联网检查。自动下载要求安装包内嵌下载根及可信公钥，且该根已发布 `linux/x64/latest.json`；未配置或未发布时使用新安装文件升级。
 
 systemd 升级按以下顺序执行：
 

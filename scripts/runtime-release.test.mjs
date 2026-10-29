@@ -1,18 +1,18 @@
 /**
  * [INPUT]: 依赖发行格式、公开配置、Ed25519、隔离产物与真实组包入口。
- * [OUTPUT]: 验证路径、摘要、单公钥验签和私钥隔离；引擎来源覆盖在组包前拒绝。
+ * [OUTPUT]: 验证完整输出替换、版本文件、单公钥验签及私钥隔离；真实打包入口提前拒绝配置缺失、密钥不匹配和引擎覆盖。
  * [POS]: Headless 发布门禁的离线回归。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { generateKeyPairSync, verify } from 'node:crypto'
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { createRuntimeRelease, signRuntimeRelease, runtimeArtifactPath, verifyRuntimeArtifacts, verifyRuntimeEnvelope } from './runtime-release.mjs'
+import { createRuntimeRelease, signRuntimeRelease, stageRuntimeRelease, runtimeArtifactPath, runtimeLicensePath, runtimeChannelPath, verifyRuntimeArtifacts, verifyRuntimeEnvelope } from './runtime-release.mjs'
 import { runtimeInstallerConfig } from './runtime-installer-config.mjs'
 
 test('release manifest binds the exact ELF and rejects a replaced file', t => {
@@ -33,6 +33,44 @@ test('release manifest binds the exact ELF and rejects a replaced file', t => {
   assert.throws(() => verifyRuntimeArtifacts(directory, manifest), /checksum mismatch/)
 })
 
+test('staging replaces only the completed platform output and removes old development artifacts', t => {
+  const root = mkdtempSync(join(tmpdir(), 'runtime-staging-'))
+  t.after(() => rmSync(root, { force: true, recursive: true }))
+  const output = join(root, 'output'), platform = join(output, 'linux/x64')
+  mkdirSync(platform, { recursive: true })
+  mkdirSync(join(output, 'linux/arm64'))
+  writeFileSync(join(output, 'keep.txt'), 'other output')
+  writeFileSync(join(output, 'linux/arm64/keep.txt'), 'other platform')
+  writeFileSync(join(platform, 'monkeyai-runtime-old-development'), 'old build')
+  const { privateKey } = generateKeyPairSync('ed25519')
+  const prepare = (version, signed) => {
+    const staged = mkdtempSync(join(root, 'prepared-')), binary = join(staged, runtimeArtifactPath(version)), bytes = Buffer.alloc(64)
+    bytes.writeUInt32BE(0x7f454c46); bytes[4] = 2; bytes.writeUInt16LE(62, 18)
+    mkdirSync(dirname(binary), { recursive: true }); writeFileSync(binary, bytes)
+    const manifest = createRuntimeRelease({ version, runtimeRevision: 'runtime', engineRevision: 'engine', binary })
+    writeFileSync(join(staged, 'release.json'), JSON.stringify(manifest))
+    writeFileSync(join(staged, runtimeLicensePath(version)), 'licenses')
+    writeFileSync(join(dirname(binary), 'SHA256SUMS.txt'), `${manifest.artifacts[0].sha256}  ${basename(binary)}\n`)
+    if (signed) writeFileSync(join(staged, runtimeChannelPath), JSON.stringify(signRuntimeRelease(manifest, privateKey.export({ type: 'pkcs8', format: 'pem' }))))
+    return { staged, manifest, binary }
+  }
+  const first = prepare('26.1019.7', true)
+  stageRuntimeRelease(first.staged, output, first.manifest)
+  const expected = ['LICENSES-26.1019.7.txt', 'SHA256SUMS.txt', 'latest.json', 'monkeyai-runtime-26.1019.7-linux-x64']
+  assert.deepEqual(readdirSync(platform).sort(), expected)
+  const failed = prepare('26.1019.8', false)
+  writeFileSync(failed.binary, 'corrupt build')
+  assert.throws(() => stageRuntimeRelease(failed.staged, output, failed.manifest), /checksum mismatch/)
+  assert.deepEqual(readdirSync(platform).sort(), expected)
+  assert.equal(JSON.parse(readFileSync(join(output, 'release.json'))).version, '26.1019.7')
+  const next = prepare('26.1019.8', false)
+  stageRuntimeRelease(next.staged, output, next.manifest)
+  assert.deepEqual(readdirSync(platform).sort(), ['LICENSES-26.1019.8.txt', 'SHA256SUMS.txt', 'monkeyai-runtime-26.1019.8-linux-x64'])
+  assert.equal(JSON.parse(readFileSync(join(output, 'release.json'))).version, '26.1019.8')
+  assert.equal(readFileSync(join(output, 'keep.txt'), 'utf8'), 'other output')
+  assert.equal(readFileSync(join(output, 'linux/arm64/keep.txt'), 'utf8'), 'other platform')
+})
+
 test('client configuration accepts one public key and never inherits the signing key', () => {
   const { publicKey, privateKey } = generateKeyPairSync('ed25519')
   const privatePem = privateKey.export({ type: 'pkcs8', format: 'pem' }), publicPem = publicKey.export({ type: 'spki', format: 'pem' })
@@ -42,6 +80,43 @@ test('client configuration accepts one public key and never inherits the signing
   assert.throws(() => runtimeInstallerConfig({ MONKEYAI_RUNTIME_PUBLIC_KEY: privatePem }), /only Ed25519 public keys/)
   assert.throws(() => runtimeInstallerConfig({ MONKEYAI_RUNTIME_PUBLIC_KEY: publicPem + privatePem }), /only Ed25519 public keys/)
   assert.deepEqual(runtimeInstallerConfig({}), { base: '', keys: {} })
+})
+
+test('required installer configuration rejects missing values before creating a distributable app', () => {
+  const { publicKey } = generateKeyPairSync('ed25519')
+  const environment = { MONKEYAI_UPDATE_BASE_URL: 'https://download.test/', MONKEYAI_RUNTIME_PUBLIC_KEY: publicKey.export({ type: 'spki', format: 'pem' }) }
+  assert.deepEqual(runtimeInstallerConfig(environment, { required: true }), runtimeInstallerConfig(environment))
+  for (const name of Object.keys(environment)) {
+    for (const value of [undefined, '', '   ']) assert.throws(() => runtimeInstallerConfig({ ...environment, [name]: value }, { required: true }), new RegExp(name))
+  }
+  assert.throws(() => runtimeInstallerConfig({ ...environment, MONKEYAI_RUNTIME_PUBLIC_KEY: '-----BEGIN PUBLIC KEY-----\nnot-a-key' }, { required: true }), /MONKEYAI_RUNTIME_PUBLIC_KEY/)
+})
+
+test('packaging entry points reject missing installer trust and invalid signing input before building', () => {
+  const root = fileURLToPath(new URL('..', import.meta.url))
+  const { privateKey, publicKey } = generateKeyPairSync('ed25519')
+  const privatePem = privateKey.export({ type: 'pkcs8', format: 'pem' }), publicPem = publicKey.export({ type: 'spki', format: 'pem' })
+  const otherPublic = generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'pem' })
+  const environment = { ...process.env, MONKEYAI_OHMYAGENT_SRC: '', MONKEYAI_OHMYAGENT_REV: '', MONKEYAI_RUNTIME_SIGNING_KEY: '', MONKEYAI_RUNTIME_PUBLIC_KEY: '', MONKEYAI_UPDATE_BASE_URL: '' }
+  const cases = [
+    ['scripts/package.mjs', ['--linux', '--x64', '--unsigned'], {}, /MONKEYAI_UPDATE_BASE_URL/],
+    ['scripts/package.mjs', ['--linux', '--x64', '--unsigned'], { MONKEYAI_UPDATE_BASE_URL: 'https://download.test' }, /MONKEYAI_RUNTIME_PUBLIC_KEY/],
+    ['scripts/package.mjs', ['--win7', '--unsigned'], { MONKEYAI_UPDATE_BASE_URL: 'https://download.test' }, /MONKEYAI_RUNTIME_PUBLIC_KEY/],
+    ['scripts/package-ohos.mjs', [], { MONKEYAI_UPDATE_BASE_URL: 'https://download.test' }, /MONKEYAI_RUNTIME_PUBLIC_KEY/],
+    ['scripts/package-runtime.mjs', [], {}, /MONKEYAI_RUNTIME_SIGNING_KEY/],
+    ['scripts/package-runtime.mjs', [], { MONKEYAI_RUNTIME_SIGNING_KEY: privatePem }, /MONKEYAI_UPDATE_BASE_URL/],
+    ['scripts/package-runtime.mjs', [], { MONKEYAI_UPDATE_BASE_URL: 'https://download.test', MONKEYAI_RUNTIME_SIGNING_KEY: publicPem }, /MONKEYAI_RUNTIME_SIGNING_KEY/],
+    ['scripts/package-runtime.mjs', [], { MONKEYAI_UPDATE_BASE_URL: 'https://download.test', MONKEYAI_RUNTIME_SIGNING_KEY: privatePem, MONKEYAI_RUNTIME_PUBLIC_KEY: otherPublic }, /does not match/],
+  ]
+  for (const [script, args, changes, expected] of cases) {
+    assert.throws(() => execFileSync(process.execPath, [script, ...args], { cwd: root, env: { ...environment, ...changes }, stdio: 'pipe' }), error => {
+      const output = error.stdout.toString() + error.stderr.toString()
+      assert.match(output, expected)
+      assert.doesNotMatch(output, /building ohmyagent|building monkeyai-runtime|已清空构建输入/)
+      assert.ok(!output.includes(privatePem))
+      return true
+    })
+  }
 })
 
 test('standalone packaging rejects engine overrides before resolving or building sources', () => {

@@ -1,5 +1,5 @@
 // [INPUT]: 依赖临时 Ed25519 发行密钥、真实 HTTP 服务和隔离目录。
-// [OUTPUT]: 验证签名频道、固定路径、过期及下载字节绑定，不接受重定向或损坏文件。
+// [OUTPUT]: 验证平台索引、带版本文件、过期及下载字节绑定，拒绝旧布局、重定向或损坏文件。
 // [POS]: 更新链路回归；信封格式与 Node 发布脚本相同，测试不访问正式下载源。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package distribution
@@ -37,7 +37,7 @@ func releaseFixture(t *testing.T) (Source, manifest, []byte, func(manifest) []by
 	binary[4], binary[5], binary[18] = 2, 1, 62
 	digest := sha256.Sum256(binary)
 	now := time.Now().UTC()
-	value := manifest{Schema: 1, Version: "26.1019.7", RuntimeRevision: "runtime", EngineRevision: "engine", CreatedAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Hour), Artifacts: []artifact{{OS: "linux", Arch: "x64", Path: "26.1019.7/linux/x64/monkeyai-runtime", Size: int64(len(binary)), SHA256: hex.EncodeToString(digest[:])}}}
+	value := manifest{Schema: 1, Version: "26.1019.7", RuntimeRevision: "runtime", EngineRevision: "engine", CreatedAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Hour), Artifacts: []artifact{{OS: "linux", Arch: "x64", Path: "linux/x64/monkeyai-runtime-26.1019.7-linux-x64", Size: int64(len(binary)), SHA256: hex.EncodeToString(digest[:])}}}
 	sign := func(value manifest) []byte {
 		payload, _ := json.Marshal(value)
 		data, _ := json.Marshal(envelope{KeyID: "test", Payload: base64.StdEncoding.EncodeToString(payload), Signature: base64.StdEncoding.EncodeToString(ed25519.Sign(private, payload))})
@@ -51,7 +51,7 @@ func TestReleaseSignatureAndBoundaries(t *testing.T) {
 	if candidate, err := source.Verify(sign(value), time.Now()); err != nil || candidate.Version != value.Version || candidate.URL != source.Base+value.Artifacts[0].Path {
 		t.Fatal(candidate, err)
 	}
-	for _, change := range []string{"unknown-key", "signature", "path", "platform", "expired", "future", "size", "schema"} {
+	for _, change := range []string{"unknown-key", "signature", "path", "old-layout", "wrong-version", "platform", "expired", "future", "size", "schema"} {
 		t.Run(change, func(t *testing.T) {
 			source, value, _, sign := releaseFixture(t)
 			switch change {
@@ -59,6 +59,10 @@ func TestReleaseSignatureAndBoundaries(t *testing.T) {
 				source.Keys = map[string]string{"other": source.Keys["test"]}
 			case "path":
 				value.Artifacts[0].Path = "../another-program"
+			case "old-layout":
+				value.Artifacts[0].Path = "26.1019.7/linux/x64/monkeyai-runtime"
+			case "wrong-version":
+				value.Artifacts[0].Path = "linux/x64/monkeyai-runtime-26.1019.8-linux-x64"
 			case "platform":
 				value.Artifacts[0].Arch = "arm64"
 			case "expired":
@@ -91,12 +95,17 @@ func TestDownloadUsesSignedBytesAndNeverForwardsCredentials(t *testing.T) {
 				if r.Header.Get("Authorization") != "" || r.Header.Get("Cookie") != "" {
 					t.Error("update leaked credentials")
 				}
-				if r.URL.Path == "/runtime/channels/stable.json" {
+				if r.URL.Path == "/runtime/linux/x64/latest.json" {
 					if mode == "not-published" {
 						w.WriteHeader(404)
 						return
 					}
 					_, _ = w.Write(sign(value))
+					return
+				}
+				if r.URL.Path != "/runtime/"+value.Artifacts[0].Path {
+					t.Error("unexpected update path", r.URL.Path)
+					w.WriteHeader(http.StatusNotFound)
 					return
 				}
 				if mode == "redirect" {

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖宿主注入的 fetch、可信发行公钥、公开账号目标和 Node crypto。
- * [OUTPUT]: 验证单文件发行清单与下载入口，生成有固定摘要的 POSIX 安装命令。
+ * [OUTPUT]: 验证平台索引和下载入口；在线命令绑定摘要，离线命令绑定宿主传入的实际文件名。
  * [POS]: 安装入口的纯协议边界；不读取 OAuth，不执行命令，不信任 renderer 提供的 URL。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -13,6 +13,7 @@ export interface InstallTarget { server: string; serverId: string; userId: strin
 type Fetch = DesktopPlatform['fetch']
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/
 const MAX_DOCUMENT = 96 * 1024
+export const runtimeInstallerFilename = (version: string): string => `monkeyai-runtime-${version}-linux-x64`
 
 export class RuntimeInstallError extends Error {
   constructor(readonly reason: RuntimeInstallReason) { super(reason) }
@@ -71,18 +72,18 @@ export function verifyInstallOffer(raw: unknown, config: RuntimeDistribution, ta
   if (expires <= now) throw new RuntimeInstallError('release_expired')
   if (!Array.isArray(manifest.artifacts) || manifest.artifacts.length !== 1) return invalid()
   const artifact = object(manifest.artifacts[0])
-  if (artifact.os !== 'linux' || artifact.arch !== 'x64' || artifact.path !== `${manifest.version}/linux/x64/monkeyai-runtime` || typeof artifact.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(artifact.sha256) || !Number.isSafeInteger(artifact.size) || (artifact.size as number) < 1 || (artifact.size as number) > 1024 ** 3) return invalid()
+  if (artifact.os !== 'linux' || artifact.arch !== 'x64' || artifact.path !== `linux/x64/${runtimeInstallerFilename(manifest.version)}` || typeof artifact.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(artifact.sha256) || !Number.isSafeInteger(artifact.size) || (artifact.size as number) < 1 || (artifact.size as number) > 1024 ** 3) return invalid()
   const base = new URL(config.base), url = new URL(artifact.path as string, base)
   if (!['https:', 'http:'].includes(base.protocol) || base.username || base.password || base.search || base.hash || !base.pathname.endsWith('/') || url.origin !== base.origin || !url.pathname.startsWith(base.pathname)) return invalid()
   const server = new URL(target.server)
   if (!['https:', 'http:'].includes(server.protocol) || server.username || server.password || server.search || server.hash) return invalid()
   const result = { available: true as const, version: manifest.version, url: url.href, sha256: artifact.sha256, size: artifact.size as number, ...target }
-  return { ...result, command: installationCommand(result), localCommand: localInstallationCommand(result) }
+  return { ...result, command: installationCommand(result) }
 }
 
 const quote = (value: string): string => "'" + value.replace(/'/g, "'\\''") + "'"
 
-export function installationCommand(offer: Omit<RuntimeInstallOffer, 'command' | 'localCommand'>): string {
+export function installationCommand(offer: Omit<RuntimeInstallOffer, 'command'>): string {
   const setup = `setup --server ${quote(offer.server)} --server-id ${quote(offer.serverId)} --user ${quote(offer.userId)}`
   return [
     '(', '  set -eu',
@@ -101,14 +102,23 @@ export function installationCommand(offer: Omit<RuntimeInstallOffer, 'command' |
   ].join('\n')
 }
 
-function localInstallationCommand(offer: Omit<RuntimeInstallOffer, 'command' | 'localCommand'>): string {
-  return `printf '%s  %s\\n' ${quote(offer.sha256)} monkeyai-runtime | sha256sum --check --status && chmod 700 ./monkeyai-runtime && sudo ./monkeyai-runtime setup --server ${quote(offer.server)} --server-id ${quote(offer.serverId)} --user ${quote(offer.userId)}`
+export function localInstallationCommand(offer: Pick<RuntimeInstallOffer, 'sha256' | 'server' | 'serverId' | 'userId'>, filename: string): string {
+  if (!filename || filename === '.' || filename === '..' || filename.includes('/') || filename.includes('\0')) return invalid()
+  const executable = quote('./' + filename)
+  return [
+    '(',
+    `  runtime_installer_checksum="$(sha256sum < ${executable})" &&`,
+    `  [ "\${runtime_installer_checksum%% *}" = ${quote(offer.sha256)} ] &&`,
+    `  chmod 700 ${executable} &&`,
+    `  sudo -- ${executable} setup --server ${quote(offer.server)} --server-id ${quote(offer.serverId)} --user ${quote(offer.userId)}`,
+    ')',
+  ].join('\n')
 }
 
 export async function loadInstallOffer(config: RuntimeDistribution, target: InstallTarget, fetch: Fetch): Promise<RuntimeInstallOffer> {
   if (!config.base) throw new RuntimeInstallError('download_not_configured')
   if (!Object.keys(config.keys).length) throw new RuntimeInstallError('signing_not_configured')
-  const raw = await readInstallDocument(new URL('channels/stable.json', config.base).href, fetch)
+  const raw = await readInstallDocument(new URL('linux/x64/latest.json', config.base).href, fetch)
   let offer: RuntimeInstallOffer
   try { offer = verifyInstallOffer(raw, config, target) } catch (error) {
     if (error instanceof RuntimeInstallError) throw error

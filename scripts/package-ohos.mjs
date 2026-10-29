@@ -1,11 +1,10 @@
 /**
  * [INPUT]: 依赖 hvigor/ohpm（来自 harmonyos-app-builder 镜像）、stage 好的 harmony/ 工程、
- *          发布证书凭据（可选）与版本号环境变量。
- * [OUTPUT]: release 模式的未签名 HAP 与 .app；签名模式下是已签名的两者。
+ *          发布证书凭据（可选）、runtime 安装配置与版本号环境变量。
+ * [OUTPUT]: 使用本次环境重新编译桌面壳，再生成 HAP 与 .app；签名配置只交给签名入口。
  * [POS]: 鸿蒙打包的入口，与 scripts/package.mjs 在桌面端的位置对应。
- *        不负责编译随包二进制与应用产物 —— 那些由 engine/runtime-go/office-preview-server/
- *        ohos-native-node-bin/ohos-ripgrep 与 pnpm build 产出，再由 harmony-hap-dep-seed 摆放。
- * [PROTOCOL]: 变更时更新此头部，然后检查 harmony/docs/guidelines.md
+ *        随包二进制与 Web 仍由前置构建提供；桌面壳在本入口重建，再由 harmony-hap-dep-seed 摆放。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -17,6 +16,8 @@ import { isMain } from './is-main.mjs'
 import { seedHarmonyProject } from './harmony-hap-dep-seed.mjs'
 import { signOhosArtifacts } from './harmony-hap-sign.mjs'
 import { assertReleaseGate } from './release-gate.mjs'
+import { runtimeInstallerConfig } from './runtime-installer-config.mjs'
+import { buildEnvironment } from './package-config.mjs'
 import { versionCodeOf } from './version-format.mjs'
 import { resolveSigningMode } from './signing-mode.mjs'
 
@@ -89,6 +90,10 @@ export function packageOhos(project, { unsigned, environment = process.env } = {
   const version = applyVersion(project, environment)
   const basename = `MonkeyAI-${version.versionName}-ohos-arm64`
 
+  console.log('build：使用当前安装配置重新编译桌面壳')
+  rmSync(join(project, 'apps/desktop/out'), { recursive: true, force: true })
+  execFileSync(process.execPath, ['--run', 'build'], { cwd: join(project, 'apps/desktop'), stdio: 'inherit', env: buildEnvironment(environment) })
+
   console.log('stage：摆放运行时与构建产物')
   seedHarmonyProject(project, { environment })
 
@@ -136,6 +141,7 @@ if (isMain(import.meta.url)) {
   // 版本与打包用的是同一个来源（apps/desktop/package.json），不会出现「tag 对但产物版本不对」。
   // 本地试打包用 --skip-gate。
   if (!values['skip-gate']) {
+    runtimeInstallerConfig(process.env, { required: true })
     const { version } = JSON.parse(readFileSync(join(root, 'apps/desktop/package.json'), 'utf8'))
     assertReleaseGate(root, version)
   }
