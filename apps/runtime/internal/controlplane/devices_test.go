@@ -1,5 +1,5 @@
 // [INPUT]: 依赖真实 HTTP/HTTPS 控制面与设备/票据响应。
-// [OUTPUT]: 验证平铺分页、空目录、跨页版本与账号隔离，以及代理地址固定和票据续期身份。
+// [OUTPUT]: 验证目录与票据身份、别名 UTF-8 预算、请求和写入回执；拒绝跳转与错误成功响应。
 // [POS]: 控制端票据发放前的数据边界回归。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package controlplane
@@ -12,10 +12,74 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/google/uuid"
 )
+
+func TestRenameDeviceValidatesAliasAndAcknowledgement(t *testing.T) {
+	machineID := uuid.NewString()
+	var requests atomic.Int32
+	mode := "valid"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		if r.Method != http.MethodPatch || r.URL.Path != "/api/v1/endpoints/"+machineID || r.Header.Get("Authorization") != "Bearer oauth" || r.Header.Get("Content-Type") != "application/json" {
+			t.Errorf("unexpected rename request: %s %s", r.Method, r.URL.Path)
+		}
+		var body map[string]string
+		if json.NewDecoder(r.Body).Decode(&body) != nil || len(body) != 1 || body["alias"] == "" {
+			t.Error("unexpected rename body")
+		}
+		result := map[string]string{"machine_id": machineID, "alias": body["alias"], "display_name": body["alias"]}
+		switch mode {
+		case "redirect":
+			http.Redirect(w, r, "/unexpected", http.StatusTemporaryRedirect)
+			return
+		case "rejected":
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"error":{"code":"permission_denied"}}`))
+			return
+		case "wrong device":
+			result["machine_id"] = uuid.NewString()
+		case "old name":
+			result["display_name"] = "old name"
+		case "login page":
+			_, _ = w.Write([]byte("<html>Sign in</html>"))
+			return
+		}
+		_ = json.NewEncoder(w).Encode(result)
+	}))
+	defer server.Close()
+	api := New(server.URL, func(context.Context) (string, error) { return "oauth", nil })
+	defer api.Stop()
+	for _, alias := range []string{"工作电脑", strings.Repeat("中", 42) + "ab", strings.Repeat("a", 128), strings.Repeat("😀", 32)} {
+		if err := api.RenameDevice(t.Context(), machineID, alias); err != nil {
+			t.Fatal(alias, err)
+		}
+	}
+	before := requests.Load()
+	for _, alias := range []string{"", " \t", strings.Repeat("中", 43), strings.Repeat("a", 129), "a\n", "a\x7f", "a\u0085", "a\xff"} {
+		if err := api.RenameDevice(t.Context(), machineID, alias); !errors.Is(err, ErrDeviceAlias) {
+			t.Fatalf("invalid alias %q accepted: %v", alias, err)
+		}
+	}
+	if err := api.RenameDevice(t.Context(), "../other", "工作电脑"); !errors.Is(err, ErrDeviceDirectory) {
+		t.Fatal("invalid target accepted", err)
+	}
+	if requests.Load() != before {
+		t.Fatal("invalid input reached server")
+	}
+	for _, invalid := range []string{"redirect", "rejected", "wrong device", "old name", "login page"} {
+		mode = invalid
+		if err := api.RenameDevice(t.Context(), machineID, "新名字"); err == nil {
+			t.Fatal("invalid response accepted", mode)
+		}
+	}
+	if requests.Load() != before+5 {
+		t.Fatal("rename followed a redirect or retried a rejected write")
+	}
+}
 
 func TestDeviceDirectoryValidatesPaginationAndOwner(t *testing.T) {
 	owner, serverID := uuid.NewString(), uuid.NewString()

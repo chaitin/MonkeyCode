@@ -10,7 +10,7 @@
 - `client-reconnect.test.ts`：验证 client-reconnect 的行为。
 - `conformance.test.ts`：方法表里每个客户端发起的方法都要有实现：空参数与非对象参数各调一次，记下成功还是以什么原因拒绝。
 - `operations.test.ts`：跨语言校验操作信封和三种附件来源；未确认设备身份时不回落普通写入或本机文件读取。
-- `devices.test.ts`：跨语言共享设备向量、Schema 一致性、文件路径边界和完整设备缓存键隔离。
+- `devices.test.ts`：跨语言共享设备向量、别名 UTF-8 字节边界、Schema 一致性、文件路径边界和完整设备缓存键隔离。
 - `device-tunnel.test.ts`：含能力声明的签名向量、Schema/语义边界、真实 Go 子进程 WSS 握手及平铺目录验证。
 - `contract-files.test.ts`：导出的契约文件不能过期；清单的 JSON Schema 与解析器对同一批样例给出同样的结论（schema 表达不了的跨字段约束除外）。
 - `expert-restore.test.ts`：从磁盘恢复的专家会话（关闭后再打开）在激活之前就知道自己的专家：资源面板列出专家，"/技能" 点名与资源修改的校验按专家来。

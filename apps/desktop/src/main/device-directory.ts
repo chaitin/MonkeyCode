@@ -1,13 +1,14 @@
 /**
- * [INPUT]: 依赖可信设备目录、工作台显示协调器与页面目标绑定。
- * [OUTPUT]: 提供设备选择、应用设置及原生接口白名单；远程页面可上报读取诊断。
+ * [INPUT]: 依赖可信设备目录、控制端账号请求、共享身份与别名校验、工作台协调器及页面目标绑定。
+ * [OUTPUT]: 提供设备选择、别名写入、应用设置及原生接口白名单；远程页面可上报读取诊断。
  * [POS]: 设备选择的主进程边界；renderer 只提交设备标识，不能自报端点或权限。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { WebContents } from 'electron'
-import { ErrorCode, type DeviceTarget } from '@monkeyai/protocol'
+import { ErrorCode, isDeviceAlias, parseDeviceIdentity, type DeviceIdentity, type DeviceTarget } from '@monkeyai/protocol'
+import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { flag, handle, none, setTargetAccessCheck, text, trustedWindow } from './ipc'
-import { runtimeDevices, runtimeReasonError, runtimeTarget, setDeviceScopeChangedListener } from './runtime'
+import { accountRuntimeRequest, runtimeDevices, runtimeReasonError, runtimeTarget, setDeviceScopeChangedListener } from './runtime'
 
 const remoteHostChannels = new Set([
   'runtime:endpoint', 'devices:target', 'devices:list', 'devices:open', 'devices:local', 'devices:close',
@@ -48,6 +49,13 @@ export function setupDeviceDirectory(options: {
   handle('devices:target', none, event => runtimeTarget(event.sender))
   // 列表失败时把原因码交给界面，没权限和没功能要说清楚
   handle('devices:list', none, event => runtimeDevices(event.sender).catch(error => { throw runtimeReasonError(error) }))
+  handle('devices:rename', args => {
+    const target = parseDeviceIdentity(args[0])
+    if (!isDeviceAlias(args[1])) throw new Error(ErrorCode.invalidDeviceAlias)
+    return [target, args[1]] as [DeviceIdentity, string]
+  }, async (event, target, alias) => {
+    await accountRuntimeRequest(event.sender, M.devicesRename.name, { ...target, alias }).catch(error => { throw runtimeReasonError(error) })
+  })
   handle('devices:local', none, () => { selection++; options.local() })
   handle('devices:close', none, event => { selection++; options.close(event.sender) })
   handle('settings:open', args => [text(args[0], ErrorCode.invalidRequest, 32)] as [string], (event, section) => { selection++; options.openSettings(event.sender, section) })

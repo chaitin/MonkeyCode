@@ -48,7 +48,7 @@
 - `dpapi.ts`：与随包 DPAPI 解密程序（monkeyai-dpapi，仅 Windows）的进程边界：密文经 stdin 交出、明文从 stdout 读回，不弹窗口，失败一律带 chrome_import_unavailable。
 - `device-windows.ts`：主进程按工作台页面保存设备与账号代次，拒绝目标替换和迟到连接结果；旧服务端保留明确的本机作用域。
 - `device-connections.ts`：按设备串行申请和续期；按指定票据沿原连接核验端点和文件域名，迟到请求不覆盖新票据；关窗暂停续期，失效连接经服务端确认后丢弃。
-- `device-directory.ts`：可信设备选择、同窗口工作台与独立窗口入口；账号、设置与结构化读取诊断独立准入，本机执行及访问开关仍隔离；列表失败把原因码交给界面。
+- `device-directory.ts`：可信设备选择、别名写入与工作台入口；改名校验完整设备身份和别名字节预算，经控制端账号请求提交，仅应用页面可调用。账号、设置与结构化读取诊断独立准入，本机执行及访问开关仍隔离；失败原因码交给界面。
 - `device-session.ts`：按账号和完整设备键生成短分区目录，首次打开原子迁移旧目录并保留恢复记录；冲突或迁移失败拒绝空分区回退。协议走平台，控制面 HTTP/WS 来源写入响应头 CSP，不改 HTML 正文；仅未打包且同源的开发页面按实际内联脚本哈希授权 React Refresh，HTML 导航去除缓存校验头且响应不缓存，避免 304 丢失 CSP；打包页面保持 script-src 'self'；账号删除覆盖新旧目录。
 - `design-provider.ts`：设计能力进程的启动与重启；init 消息带 `debug: !app.isPackaged`，打包构建下 provider 不读取 respub 调试 secret。
 - `design-csp.ts`：保存渲染进程上报的设计资源 origin，为 HTML 响应生成唯一的响应头 CSP；页面 meta CSP 已删除，data:/blob: 与远程 origin 只进 img/media/connect。

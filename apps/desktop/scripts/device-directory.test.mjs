@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖设备窗口协调器、真实 preload、IPC 与窗口替身。
- * [OUTPUT]: 验证窗口复用、文件 IPC 及视口和读取诊断准入；远程目标不能另存本机工作区。
+ * [OUTPUT]: 验证设备改名身份透传与校验、窗口复用、文件 IPC 及视口和读取诊断准入；远程目标不能另存本机工作区。
  * [POS]: Desktop 设备窗口的身份及生命周期回归。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -129,6 +129,27 @@ test('an explicit local selection supersedes a delayed remote directory response
   resolve(f.directory)
   await opening
   assert.equal(f.created.length, 0)
+})
+
+test('device rename uses the controller account and complete identity, including offline targets', async () => {
+  const f = fixture(), event = { sender: {} }, calls = []
+  const identity = { serverId: target.serverId, userId: target.userId, machineId: target.machineId }
+  f.directory.devices[0].status = 'offline'
+  f.runtime.accountRuntimeRequest = async (...args) => { calls.push(args); return {} }
+  await f.handlers.get('devices:rename')(event, identity, '工作电脑')
+  assert.deepEqual(calls, [[event.sender, '_monkeyai/devices/rename', { ...identity, alias: '工作电脑' }]])
+  for (const alias of ['', '中'.repeat(43), 'a\u0085']) assert.throws(() => f.handlers.get('devices:rename')(event, identity, alias), /invalid_device_alias/)
+  assert.throws(() => f.handlers.get('devices:rename')(event, { ...identity, machineId: '../other' }, '工作电脑'), /invalid_device_target/)
+  assert.equal(calls.length, 1)
+  f.bindings.set(event.sender, target)
+  assert.throws(() => f.check('devices:rename', event), /remote_host_unsupported/)
+})
+
+test('rename errors preserve the runtime reason through IPC', async () => {
+  const f = fixture(), identity = { serverId: target.serverId, userId: target.userId, machineId: target.machineId }
+  f.runtime.accountRuntimeRequest = async () => { throw { data: { reason: 'device_target_changed' } } }
+  f.runtime.runtimeReasonError = error => new Error(error.data.reason)
+  await assert.rejects(f.handlers.get('devices:rename')({ sender: {} }, identity, '新名字'), /device_target_changed/)
 })
 
 test('default selection uses the main workbench while separate windows require the explicit option', async () => {

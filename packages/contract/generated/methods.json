@@ -1077,6 +1077,28 @@
       }
     },
     {
+      "name": "_monkeyai/devices/rename",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "修改设备别名；只给宿主能力连接，核对服务端和账号，不要求目标在线",
+      "params": {
+        "fields": {
+          "serverId": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          },
+          "machineId": {
+            "type": "string"
+          },
+          "alias": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
       "name": "_monkeyai/devices/connect",
       "direction": "client→runtime",
       "kind": "request",

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖共享协议类型与参数校验规则。
- * [OUTPUT]: ACP 方法表和参数校验，包含文件引用批次预算、媒体模型配置版本与独立标题生成。
+ * [OUTPUT]: ACP 方法表和参数校验，包含完整身份绑定的设备别名写入、文件引用批次预算、媒体模型配置版本与独立标题生成。
  * [POS]: 客户端和 runtime 方法契约的唯一来源。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -362,6 +362,7 @@ export const MONKEYAI_METHODS = {
   runtimeRestart: request<Record<string, never>>('_monkeyai/runtime/restart', '重启引擎', shape({})),
   deviceRemoteStatus: request<{ refresh?: boolean }>('_monkeyai/device/remote/status', '本机远程访问状态；refresh 重试未连接的服务，只给宿主能力连接，不含凭据', shape({ refresh: 'boolean?' })),
   devicesList: request<Record<string, never>>('_monkeyai/devices/list', '当前账号的设备目录；只给宿主能力连接，服务端身份来自可信发现', shape({})),
+  devicesRename: request<{ serverId: string; userId: string; machineId: string; alias: string }>('_monkeyai/devices/rename', '修改设备别名；只给宿主能力连接，核对服务端和账号，不要求目标在线', shape({ serverId: 'string', userId: 'string', machineId: 'string', alias: 'string' })),
   devicesConnect: request<{ serverId: string; machineId: string; connectionId?: string }>('_monkeyai/devices/connect', '申请或续期选定设备的访问票据；只给宿主能力连接，不提供 OAuth', shape({ serverId: 'string', machineId: 'string', connectionId: 'string?' })),
   deviceRemoteSet: request<{ enabled: boolean }>('_monkeyai/device/remote/set', '本机用户开启或关闭远程访问；只给宿主能力连接，关闭先断连再同步撤销', shape({ enabled: 'boolean' })),
   deviceRemotePower: request<{ state: 'suspend' | 'resume' }>('_monkeyai/device/remote/power', '宿主休眠前关闭远程连接，恢复后重建授权与隧道；只给能力连接', shape({ state: ['suspend', 'resume'] })),

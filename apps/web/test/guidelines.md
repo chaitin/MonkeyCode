@@ -36,6 +36,7 @@
 
 - `theme-transition.test.ts`：圆形揭开从指针或按钮中心定位，回调里同步提交主题；减弱动效、缺少接口、接口抛错或已有揭开时立即切换并清掉标记。外观按钮点击后，根元素在截取新画面前已经换成目标主题。
 - `background-motion.test.ts`：验证 GIF、动态 WebP、MP4、WebM 与 QuickTime 的文件头判定，以及壁纸引用只接受本机 UUID、拒绝外链和 GIF data URL。
+- `device-rename.test.ts`：真实设备列表和保存弹窗验证离线改名、字节限制、失败重试、迟到列表与账号切换隔离。
 - `connect-installed-device.test.ts`：按完整设备归属连接，验证等待上线、超时、取消和账号切换后的迟到回应。
 - `theme-background.browser.mjs`：真实工作台与外观设置的无默认图片、本地上传/重新编码/尺寸限制、完整缩略图与大图查看、25%/3px 默认值、取景界面已移除、新旧图片与窗口变化始终居中等比铺满、重开恢复、异常图片与写入失败回退；中英文明确的删除按钮，验证删除清空偏好/缩略图/壳层壁纸参数，重开不恢复图片。覆盖四种主题与跟随系统、首页/普通/设计会话和窄窗；打开设置及关闭嵌套大图后，跨标题栏逐像素对比无色带（每通道至多一级合成舍入），视觉遮罩完整覆盖窗口而交互区域仍让开标题栏，不扩大原生拖动范围。验证配色令牌不变、圆角内画布及工具栏逐像素一致（排除圆角外壳层和 2px 抗锯齿边缘）、处理不访问外部网络，截图保存临时目录，滑杆异常同时保存页面和弹窗诊断。复用 `session-controls-preview.html?background` 启用真实主题层。
 
@@ -81,7 +82,7 @@
 
 - `account-routing.test.ts`：账号查询不依赖远程连接；凭据写入不覆盖目标配置，刷新失败不重放保存。
 - `workbench-settings.test.ts`：远程管理入口委托应用设置，保持原会话与草稿，本机关闭设置后恢复原工作台。
-- `device-switcher.browser.mjs`：真实添加设备流程；缺下载配置时无重试和 ID 表单，安装、离线下载与独立 ID 接入均可返回列表；验证独立窗口、设置保留、无重复菜单、标题栏与侧栏折叠，保存截图。
+- `device-switcher.browser.mjs`：真实设备改名、失败重试、菜单名称刷新与添加流程；检查 macOS、Windows、Linux 在列表和菜单中的图标，以及状态列的打开按钮常驻可见且不重复显示在线标签；状态提示验证鼠标、键盘、桌面设置与独立运行恢复方式，在线状态不增加说明；额外验收九台设备的明暗、窄窗布局与键盘菜单操作，禁止横向溢出；缺下载配置时无重试和 ID 表单，安装、离线下载与独立 ID 接入均可返回列表；验证独立窗口、设置保留、无重复菜单、标题栏与侧栏折叠，保存截图。
 - `interface-size.browser.mjs`：真实外观设置的限宽滑块、六档文字、拖动结束提交一次、键盘调整与恢复默认；覆盖中英文、深浅主题和窄窗口，截图保存到临时目录。
 - `text-selection-preview.html` / `text-selection-preview.tsx`：真实 Markdown/代码/表格/文件引用、工具审批与输出、问答、文件源码和终端显示器的隔离夹具；输入验证使用原生编辑控件，终端只有合成输出，不执行命令。
 - `select-scope.test.ts`：点进预览或对话后，全选收回到该区域；区域外点击不改范围，输入框选区不被抢走。
@@ -301,10 +302,10 @@
 - `projects-store.test.ts`：回归场景包括：a project created while the list loads is retained when the older response arrives。
 - `removed-skills.test.ts`：回归场景包括：removed skills are named when every name is known and counted otherwise, never shown by ID。
 - `resources.test.ts`：回归场景包括：ownership separates team, personal and incoming shares without treating recipients as owners。
-- `remote-access-settings.test.ts`：本机设置开关、通知和迟到回应隔离；StrictMode 下远程设备页不读取或订阅本机访问状态。远程设备只有新窗口入口，打开时禁用重复请求、失败可重试、设置保持打开，本机行只展示状态；没有远程权限时提供重新登录，设备列表失败按原因码显示文案。
+- `remote-access-settings.test.ts`：本机设置开关、通知和迟到回应隔离；StrictMode 下远程设备页不读取或订阅本机访问状态。所有设备均有重命名菜单，仅在线设备常驻打开按钮并打开新窗口；打开时禁用重复请求、失败可重试，设置保持打开。没有远程权限时提供重新登录，设备列表失败按原因码显示文案。
 - `session-controls.test.ts`：验证分组排序、共享所有者与倍率、默认模型图标、键盘选择和思考偏好恢复。
 - `session-controls-preview.html`：模型控件与真实任务页面的浏览器预览入口。
-- `session-controls-preview.ts`：装配控件、首页、普通和设计会话；devices/device=win 与 installer=ready 使用合成目录和安装包，另支持 sidebar、accent、队列及设置场景。
+- `session-controls-preview.ts`：装配控件、首页、普通和设计会话；devices/device=win、many-devices 与 installer=ready 使用合成的多系统目录、本机开关、别名保存和安装包，另支持 sidebar、accent、队列及设置场景。
 - `search-dialog.test.ts`：验证搜索弹窗的默认最近列表与时间分组、按名字和路径搜会话与项目（归档标记、默认工作区路径不匹配、路径命中显示目录名）、方向键循环与回车/点击打开、输入法回车不打开、无结果与超过 50 个的提示，以及每次打开都是空的搜索框。
 - `session-groups.test.ts`：回归场景包括：pinned sessions lead regardless of project, archived ones trail by archive time, and the rest bucket by recency。
 - `session-navigation.test.ts`：回归场景包括：sidebar navigation commits before the click returns while another session keeps streaming。

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖共享设备向量、协议解析器、JSON Schema 和独立 Ajv 校验。
- * [OUTPUT]: 验证目标身份、跨设备文件路径及缓存键隔离。
+ * [OUTPUT]: 验证目标身份、别名 UTF-8 字节预算、跨设备文件路径及缓存键隔离。
  * [POS]: 客户端与 Go 使用同一输入样例的设备边界契约测试。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -8,13 +8,18 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import Ajv from 'ajv'
-import { DEVICE_IDENTITY_SCHEMA, DEVICE_TARGET_SCHEMA, DEVICE_FILE_REF_SCHEMA, parseDeviceIdentity, parseDeviceTarget, parseDeviceFileRef, deviceKey, deviceFileKey, sameDevice, runtimeAcpTarget, runtimeCapabilityUrl } from '@monkeyai/protocol'
+import { DEVICE_IDENTITY_SCHEMA, DEVICE_TARGET_SCHEMA, DEVICE_FILE_REF_SCHEMA, parseDeviceIdentity, parseDeviceTarget, parseDeviceFileRef, isDeviceAlias, deviceKey, deviceFileKey, sameDevice, runtimeAcpTarget, runtimeCapabilityUrl } from '@monkeyai/protocol'
 
 interface Sample { name: string; kind: 'identity' | 'target' | 'file'; input: unknown; valid: boolean }
 const samples = JSON.parse(readFileSync(new URL('../vectors/devices.json', import.meta.url), 'utf8')) as Sample[]
 const parsers = { identity: parseDeviceIdentity, target: parseDeviceTarget, file: parseDeviceFileRef }
 const ajv = new Ajv({ allErrors: true, strict: true })
 const schemas = { identity: ajv.compile(DEVICE_IDENTITY_SCHEMA), target: ajv.compile(DEVICE_TARGET_SCHEMA), file: ajv.compile(DEVICE_FILE_REF_SCHEMA) }
+
+test('device aliases use the server UTF-8 byte budget and reject control characters', () => {
+  for (const alias of ['工作电脑', '中'.repeat(42) + 'ab', 'a'.repeat(128), '😀'.repeat(32)]) assert.equal(isDeviceAlias(alias), true)
+  for (const alias of [null, {}, '', ' \t', '中'.repeat(43), 'a'.repeat(129), 'a\n', 'a\x7f', 'a\u0085', 'a\ud800']) assert.equal(isDeviceAlias(alias), false)
+})
 
 test('device parsers and published schemas agree on the shared vectors', () => {
   for (const sample of samples) {

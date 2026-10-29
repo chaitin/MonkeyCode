@@ -1,5 +1,5 @@
-// [INPUT]: 依赖账号 OAuth、已确认服务端身份、平铺设备目录和连接接口。
-// [OUTPUT]: 提供有界设备目录、目标票据申请与续期结果校验。
+// [INPUT]: 依赖账号 OAuth、已确认服务端身份、设备目录、别名与连接接口。
+// [OUTPUT]: 提供有界设备目录、别名写入、目标票据申请与续期结果校验。
 // [POS]: 控制端的设备访问 API；代理基址固定到所选 server 的协议、地址和设备路径。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package controlplane
@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/access"
@@ -27,6 +28,7 @@ var (
 	ErrDeviceDirectory = errors.New("invalid_device_directory")
 	ErrDeviceTicket    = errors.New("invalid_device_ticket")
 	ErrDeviceOffline   = errors.New("device_offline")
+	ErrDeviceAlias     = errors.New("invalid_device_alias")
 )
 
 type RemoteDevice struct {
@@ -152,6 +154,32 @@ type DeviceTicket struct {
 	Version      uint64   `json:"version"`
 	RemainingMS  int64    `json:"remainingMs"`
 	Scopes       []string `json:"scopes"`
+}
+
+// RenameDevice 只写入账号下的设备别名，不依赖目标在线或远程访问开关。
+func (a *API) RenameDevice(ctx context.Context, machineID, alias string) error {
+	if !tunnel.ValidUUID(machineID) {
+		return ErrDeviceDirectory
+	}
+	if len(alias) > 128 || strings.TrimSpace(alias) == "" || !utf8.ValidString(alias) || strings.ContainsFunc(alias, unicode.IsControl) {
+		return ErrDeviceAlias
+	}
+	body, _ := json.Marshal(map[string]string{"alias": alias})
+	response, err := a.Fetch(ctx, "/api/v1/endpoints/"+machineID, RequestOptions{Method: http.MethodPatch, Body: body, NoRedirect: true})
+	if err != nil {
+		return err
+	}
+	defer response.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(response.Body, tunnel.HandshakeLimit+1))
+	var result struct {
+		MachineID   string `json:"machine_id"`
+		Alias       string `json:"alias"`
+		DisplayName string `json:"display_name"`
+	}
+	if err != nil || response.StatusCode != http.StatusOK || len(data) > tunnel.HandshakeLimit || json.Unmarshal(data, &result) != nil || result.MachineID != machineID || result.Alias != alias || result.DisplayName != alias {
+		return ErrDeviceDirectory
+	}
+	return nil
 }
 
 // ConnectDevice 只在已协商设备协议后调用；续期使用原 connection_id，不自动补建第二条连接。

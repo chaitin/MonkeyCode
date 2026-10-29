@@ -18,7 +18,7 @@
 - `design.ts`：实现 design 的模块边界；入口 DESIGN_TYPES、DesignType、DesignTaskPhase、DesignResourceRef。设计资源来源有 respub（带 token 的云端 hub）、monkeyai（服务端快照）与 ohmyinspire（拿不到 hub 凭据时改走的匿名公开目录）；`DEFAULT_DESIGN_RESPUB_BASE_URL` 与 `DEFAULT_DESIGN_OHMYINSPIRE_BASE_URL` 都是内置常量，CSP 与客户端共用；匿名源没有快照端点，`DesignResourceSnapshot.assetSnapshotId` 保存上游 `asset_snapshot_id` 作为 ref.version。
 - `devices.ts`：设备身份、窗口目标和文件引用的类型、校验及 JSON Schema；缓存键包含服务端、账号和安装作用域。
 - `directories.ts`：会话创建前的目录请求与分页校验；目标身份完整，控制端不转换平台路径。
-- `device-directory.ts`：设备目录与目标票据的宿主类型，保留设备状态、协议兼容和相对有效期。
+- `device-directory.ts`：设备目录、别名校验与目标票据的宿主契约；别名最多 128 UTF-8 字节，拒绝空白与控制字符；目录保留设备状态、协议兼容和相对有效期。
 - `device-tunnel.ts`：设备证明消息与 Schema；协议版本数组有界且升序，签名覆盖能力声明并固定用途与字符串转义。
 - `engine-catalog.ts`：内置引擎 internal/provider/models.json 的桌面副本，由 scripts/engine-models.mjs 随引擎一起同步。
 - `engine-models.json`：随锁定引擎生成的模型能力表；源码版本、容量、图像支持与思考档位和 Go runtime 同步。
@@ -29,7 +29,7 @@
 - `index.ts`：各客户端共享的协议入口；协议公共导出。
 - `interactions.ts`：交互正文与投递校验；答案按 Go JSON 转义规则计量，限制提交字节。
 - `mcp.ts`：实现 mcp 的模块边界；入口 MaskedMcpKeys、LocalMcpServer、LocalMcpTestFailure、LocalMcpTestTool。
-- `methods.ts`：客户端和 runtime 方法契约的唯一来源；ACP 方法表及导出描述，包含容器提示词的独立标题生成，contentOnly 可选布尔字段请求返回独立摘要标题。媒体模型设置接受配置观察版本。
+- `methods.ts`：客户端和 runtime 方法契约的唯一来源；ACP 方法表及导出描述，设备别名写入携带完整账号身份；包含容器提示词的独立标题生成，contentOnly 可选布尔字段请求返回独立摘要标题。媒体模型设置接受配置观察版本。
 - `model-capabilities.ts`：实现 model-capabilities 的模块边界；入口 catalogCapabilities。
 - `model-gateway.ts`：网关调用标识。服务端目录的 model 经历过“等于资源 id”“等于上游型号”“上游型号@资源 id”三种取值。
 - `models.ts`：模型目录用于调用，UserModel 用于编辑；个人输入区分对话与图片/视频配置，不向媒体强加 Token 能力，model 和 model_id 的语义不同。

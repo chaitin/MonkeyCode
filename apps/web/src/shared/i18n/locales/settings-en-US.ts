@@ -1,12 +1,16 @@
 /**
  * [INPUT]: 无运行时依赖，文案采用静态资源对象。
- * [OUTPUT]: 提供 settingsEn；设备按运行方式接入，平台限制仅在安装步骤说明，保留外观、自定义主题色与快捷键文案。
+ * [OUTPUT]: 提供 settingsEn；设备按运行方式接入，平台限制仅在安装步骤说明，提供设备重命名、输入校验与必要状态恢复提示，保留外观、自定义主题色与快捷键文案。
  * [POS]: locales 的设置文案模块，由 en-US.ts 合并到 settings 命名空间。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 export const settingsEn = {
   devices: {
     add: 'Add device',
+    rename: 'Rename', name: 'Device name', openAction: 'Open', openNamed: 'Open “{{name}}”',
+    renamed: 'Device name updated',
+    invalidName: 'The name is empty, too long, or contains invalid characters. Please edit it and try again.',
+    renameFailed: 'Could not rename the device. Check your connection and sign-in status, then try again.',
     install: {
       account: '{{name}} · {{server}}', desktop: 'Desktop app', desktopTitle: 'Connect through the desktop app', standalone: 'Standalone runtime', standaloneTitle: 'Standalone runtime',
       desktopSteps: 'Install the desktop app on the other device, sign in to the same account, and enable Settings → Devices → Remote access.',
@@ -22,16 +26,29 @@ export const settingsEn = {
     },
     switchDevice: 'Switch device, currently {{name}}', chooseDevice: 'Switch device', manage: 'Manage devices…',
     executionDevice: 'Execution device', open: 'Open device', savedOnDevice: 'Conversations and files stay on this device',
-    otherDevices: 'Devices on this account', loading: 'Loading devices…', empty: 'No devices are available yet. Sign in on another computer and enable remote access.', failed: 'This device could not be reached. Refresh its status and try again.', failedWithCode: 'This device could not be reached. Refresh its status and try again. Error code {{code}}', opening: 'Opening…',
+    otherDevices: 'Other devices', loading: 'Loading devices…', empty: 'No other devices', failed: 'This device could not be reached. Refresh its status and try again.', failedWithCode: 'This device could not be reached. Refresh its status and try again. Error code {{code}}', opening: 'Opening…',
     connectedTo: 'Execution device: {{name}} · Conversations and files stay on that device', remoteSettingsHint: 'This workbench is connected to “{{name}}”. Manage devices in application settings, and change remote access on the execution device.',
-    states: { online: 'Online', offline: 'Offline', disabled: 'Remote access is off', revoked: 'Access revoked', auth_required: 'Sign in required', draining: 'Shutting down', updating: 'Updating', incompatible: 'App update required' },
+    states: { online: 'Online', offline: 'Offline', disabled: 'Remote access is off', revoked: 'Remote access is off', auth_required: 'Sign in required', draining: 'Shutting down', updating: 'Updating', incompatible: 'App update required' },
+    hints: {
+      desktop: {
+        offline: 'Make sure that device is connected to the internet and the app is running.',
+        accessOff: 'On that device, enable remote access in Settings → Devices.',
+        auth_required: 'Sign in again on that device.',
+        incompatible: 'Update the app on both devices.',
+      },
+      standalone: {
+        offline: 'Make sure that device is connected to the internet and its runtime service is running.',
+        accessOff: 'Authorize and start the service from the terminal on that device.',
+        auth_required: 'Authorize again from the terminal on that device.',
+        incompatible: 'Update this app and the runtime service on that device.',
+      },
+    },
   },
   remoteAccess: {
     thisComputer: 'This computer', allow: 'Allow access from other devices',
-    hint: 'Devices signed in to the same account can access conversations on this computer. Keep the app running and this computer online. Closing the window leaves the app in the tray; quitting stops the local execution service.',
     saving: 'Saving…', refresh: 'Refresh status', relogin: 'Sign out and sign in again', failed: 'Remote access could not be updated. Check your connection or sign in again, then retry.', failedWithCode: 'Remote access could not be updated. Check your connection or sign in again, then retry. Error code {{code}}',
     phases: { idle: 'Not connected', checking: 'Checking remote access', disabled: 'Remote access is off', connecting: 'Connecting', online: 'Connected and available to other devices', revocation_pending: 'Local access is off; syncing with the server', unsupported: 'This server does not support remote access yet', paused: 'Remote access is paused', error: 'Remote access is unavailable' },
-    reasons: { remote_access_unsupported: 'This server does not support remote access yet.', device_process_conflict: 'Another process is using this device identity. Exit that instance first.', device_revoked: 'Remote access was revoked. Enable it again to reconnect.', permission_denied: 'This login does not have remote access permission. Sign out and sign in again; the permission is requested at sign-in.', device_identity_required: 'Sign in again to confirm this computer’s identity.', device_identity_mismatch: 'The device identity does not match the current account or server.', device_state_unavailable: 'The device state could not be saved. Check local storage.', device_revocation_pending: 'The previous disable operation is still syncing. Wait before enabling access again.', authorization_state_unavailable: 'The server cannot verify permissions right now. Try again shortly.' },
+    reasons: { remote_access_unsupported: 'This server does not support remote access yet.', device_process_conflict: 'Another process is using this device identity. Exit that instance first.', device_revoked: 'Remote access is off. Enable remote access again on that device.', permission_denied: 'This login does not have remote access permission. Sign out and sign in again; the permission is requested at sign-in.', device_identity_required: 'Sign in again to confirm this computer’s identity.', device_identity_mismatch: 'The device identity does not match the current account or server.', device_state_unavailable: 'The device state could not be saved. Check local storage.', device_revocation_pending: 'The previous disable operation is still syncing. Wait before enabling access again.', authorization_state_unavailable: 'The server cannot verify permissions right now. Try again shortly.' },
   },
   credentials: {
     enableHint: 'This connector needs credentials. Add or reauthorize a credential, then select Enable connector.',

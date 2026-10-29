@@ -37,12 +37,15 @@ runtime 在 attach 中校验视图代次及旧附着归属，确认替换后拒�
 | 接口功能 | 请求路径 | 用途 |
 | --- | --- | --- |
 | 设备列表 | GET /api/v1/endpoints | 查询本人设备、运行方式、能力和状态 |
+| 设备别名 | PATCH /api/v1/endpoints/{machine_id} | 修改本人设备的 alias，目录通过 display_name 返回别名 |
 | 移除远程执行登记 | DELETE /api/v1/endpoints/{machine_id} | 撤销目标远程访问；独立模式同时撤销专用执行授权 |
 | 身份证明与上线 | GET /api/v1/endpoint-bridge，升级 WS/WSS | 设备证明、首次登记、控制和数据隧道 |
 | 连接授权 | POST /api/v1/endpoints/{machine_id}/connections | 新建或续期控制端到目标设备的连接 |
 | 业务代理 | /api/v1/endpoints/{machine_id}/proxy/* | 白名单 ACP、MCP、上传和文件流 |
 
 客户端现有 `PUT /api/v1/endpoints/{machine_id}` 仍随资料上报工作交付，只更新元数据。上线握手可直接创建设备记录，不以该 PUT 已交付为前提。首期另扩展既有 OAuth 授权族、撤销和发现字段；不增加独立登记、challenge 或 renew REST 路由。
+
+设备设置复用既有 PATCH 接口，提交 `{ "alias": "新名称" }`。别名最多 128 UTF-8 字节，拒绝空白和控制字符；改名不要求目标在线。Desktop 经本机宿主能力连接提交，runtime 先核对 server_id 与用户身份，再使用当前账号 OAuth 写入。成功回执须匹配 machine_id、alias 和 display_name；界面随后更新列表，切换菜单下次打开时重读目录。
 
 独立部署阶段增加 `POST /oauth/device/authorization`、`POST /api/auth/v1/device/decision`，以及 /device 验证页、token 的 device grant、client-requests 展示分支。独立授权与 Desktop 首次握手使用同一设备记录。
 

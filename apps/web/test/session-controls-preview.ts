@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实输入框、工作台、首页和会话页及活动动效样式，以及隔离的模型与运行时夹具。
- * [OUTPUT]: 提供控件、home、session、design-session 场景；devices 支持目标在线切换与 installer=ready，保留主题、语言、侧栏和 background 偏好恢复。
+ * [OUTPUT]: 提供控件、home、session、design-session 场景；devices 支持开关、别名保存、many-devices 密集列表与 installer=ready，保留主题、语言、侧栏和 background 偏好恢复。
  * [POS]: test 的浏览器验收入口；真实页面只替换数据与宿主，背景验收在隔离浏览器中持久化。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,7 +10,7 @@ import { createMemoryRouter } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
 import { createBrowserHost } from '@monkeyai/host-bridge'
 import { PROTOCOL_VERSION } from '@agentclientprotocol/sdk'
-import { DESIGN_CANVAS_SCHEMA_VERSION, DESIGN_CAPABILITY_ID, DESIGN_UI_MCP_NAME, type ChatModelListing, type DeviceTarget, type ModelThinking, type SessionPermissionMode } from '@monkeyai/protocol'
+import { DESIGN_CANVAS_SCHEMA_VERSION, DESIGN_CAPABILITY_ID, DESIGN_UI_MCP_NAME, type ChatModelListing, type DeviceTarget, type RemoteDevice, type RemoteServiceStatus, type ModelThinking, type SessionPermissionMode } from '@monkeyai/protocol'
 import type { SessionView } from '../src/features/sessions/types'
 import { installPreviewCapability, installPreviewRuntime, PREVIEW_ENDPOINT } from './helpers/preview-runtime'
 import '../src/app/styles.css'
@@ -38,6 +38,14 @@ if (params.has('devices')) {
   previewUserId = common.userId
   const local: DeviceTarget = { ...common, machineId: '10000000-0000-4000-8000-000000000003', transport: 'local', name: 'MacBook Pro' }
   const remote: DeviceTarget = { ...common, machineId: '10000000-0000-4000-8000-000000000004', transport: 'relay', name: 'Windows 工作站' }
+  const aliases = new Map<string, string>()
+  const named = (target: DeviceTarget): DeviceTarget => ({ ...target, name: aliases.get(target.machineId) ?? target.name })
+  const extra: RemoteDevice[] = ['m-dev', 'studio-MacBook-Pro.local', 'skylar10-client-production-node', 'DESKTOP-K4OOK11', 'MacBook-Pro-2019', 'm-dev'].map((name, index) => ({
+    target: { ...remote, machineId: `20000000-0000-4000-8000-00000000000${index}`, name }, platform: ['linux', 'macos', 'macos', 'windows', 'macos', 'linux'][index], arch: 'amd64', deploymentMode: index === 0 || index === 5 ? 'standalone' : 'desktop_managed', status: 'offline', accessState: index === 1 || index === 2 ? 'disabled' : index === 4 ? 'revoked' : 'enabled', executionSupported: true, compatible: true,
+  }))
+  let remoteEnabled = false
+  const remoteStatus = (): RemoteServiceStatus => ({ phase: remoteEnabled ? 'online' : 'disabled', supported: true, device: { identity: { ...common, machineId: local.machineId }, publicKey: 'preview', enabled: remoteEnabled, pendingRevoke: false, generation: 1, registrationVersion: 1, grantVersion: 1 } })
+  window.monkeyai.remoteAccess = { status: async () => remoteStatus(), setEnabled: async enabled => { remoteEnabled = enabled; return remoteStatus() }, onChanged: () => () => {} }
   const record = (action: unknown) => { document.documentElement.dataset.deviceAction = JSON.stringify(action) }
   window.monkeyai.devices = {
     ...createBrowserHost().devices,
@@ -47,10 +55,16 @@ if (params.has('devices')) {
     downloadInstaller: async () => ({ saved: true }),
     target: async () => params.get('device') === 'win' ? remote : local,
     list: async () => ({ supported: true, serverId: common.serverId, devices: [
-      { target: local, platform: 'mac', arch: 'arm64', deploymentMode: 'desktop_managed', status: 'online', accessState: 'enabled', executionSupported: true, compatible: true },
-      { target: remote, platform: 'windows', arch: 'amd64', deploymentMode: 'desktop_managed', status: 'online', accessState: 'enabled', executionSupported: true, compatible: true },
-      { target: { ...remote, machineId: '10000000-0000-4000-8000-000000000005', name: 'Linux 开发机' }, platform: 'linux', arch: 'amd64', deploymentMode: 'standalone', status: document.documentElement.dataset.installedDeviceOnline === 'true' ? 'online' : 'offline', accessState: 'enabled', executionSupported: true, compatible: true },
+      { target: named(local), platform: 'macos', arch: 'arm64', deploymentMode: 'desktop_managed', status: 'online', accessState: 'enabled', executionSupported: true, compatible: true },
+      { target: named(remote), platform: 'windows', arch: 'amd64', deploymentMode: 'desktop_managed', status: 'online', accessState: 'enabled', executionSupported: true, compatible: true },
+      { target: named({ ...remote, machineId: '10000000-0000-4000-8000-000000000005', name: 'Linux 开发机' }), platform: 'linux', arch: 'amd64', deploymentMode: 'standalone', status: document.documentElement.dataset.installedDeviceOnline === 'true' ? 'online' : 'offline', accessState: 'enabled', executionSupported: true, compatible: true },
+      ...(params.has('many-devices') ? extra.map(device => ({ ...device, target: named(device.target) })) : []),
     ] }),
+    rename: async (target, alias) => {
+      if (document.documentElement.dataset.renameFailure === 'true') throw new Error('remote_access_unavailable')
+      aliases.set(target.machineId, alias)
+      record({ rename: target.machineId, alias })
+    },
     open: async (id, options) => record({ open: id, newWindow: options?.newWindow === true }),
     local: async () => record({ local: true }),
     close: async () => record({ close: true }),

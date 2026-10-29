@@ -23,6 +23,7 @@ export const ErrorCode = {
   invalidRequest: 'invalid_request',
   invalidSender: 'invalid_sender',
   invalidDeviceTarget: 'invalid_device_target',
+  invalidDeviceAlias: 'invalid_device_alias',
   invalidDeviceFileRef: 'invalid_device_file_ref',
   invalidFileLink: 'invalid_file_link',
   fileGrantExpired: 'file_grant_expired',

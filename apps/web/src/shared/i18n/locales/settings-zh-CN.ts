@@ -1,12 +1,16 @@
 /**
  * [INPUT]: 无运行时依赖，文案采用静态资源对象。
- * [OUTPUT]: 提供 settingsZh；设备按运行方式接入，平台限制仅在安装步骤说明，保留外观、自定义主题色与快捷键文案。
+ * [OUTPUT]: 提供 settingsZh；设备按运行方式接入，平台限制仅在安装步骤说明，提供设备重命名、输入校验与必要状态恢复提示，保留外观、自定义主题色与快捷键文案。
  * [POS]: locales 的设置文案模块，由 zh-CN.ts 合并到 settings 命名空间。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 export const settingsZh = {
   devices: {
     add: '添加设备',
+    rename: '重命名', name: '设备名称', openAction: '打开', openNamed: '打开“{{name}}”',
+    renamed: '设备名称已更新',
+    invalidName: '名称为空、过长或包含无效字符，请修改后重试。',
+    renameFailed: '暂时无法重命名设备，请检查网络和登录状态后重试。',
     install: {
       account: '{{name}} · {{server}}', desktop: '桌面客户端', desktopTitle: '通过桌面客户端接入', standalone: '独立运行', standaloneTitle: '独立运行',
       desktopSteps: '在另一台设备安装桌面客户端，登录同一账号，并开启「设置 → 设备 → 远程访问」。',
@@ -22,16 +26,29 @@ export const settingsZh = {
     },
     switchDevice: '切换设备，当前为{{name}}', chooseDevice: '切换设备', manage: '管理设备…',
     executionDevice: '执行设备', open: '打开设备', savedOnDevice: '会话和文件保存在该设备',
-    otherDevices: '账号下的设备', loading: '正在读取设备…', empty: '还没有可访问的设备。请在另一台电脑登录并开启远程访问。', failed: '暂时无法连接设备，请刷新状态后重试。', failedWithCode: '暂时无法连接设备，请刷新状态后重试。错误代码 {{code}}', opening: '正在打开…',
+    otherDevices: '其他设备', loading: '正在读取设备…', empty: '暂无其他设备', failed: '暂时无法连接设备，请刷新状态后重试。', failedWithCode: '暂时无法连接设备，请刷新状态后重试。错误代码 {{code}}', opening: '正在打开…',
     connectedTo: '执行设备：{{name}} · 会话和文件保存在该设备', remoteSettingsHint: '当前工作台连接到“{{name}}”。请在应用设置中管理设备连接，远程访问开关仍在执行设备上修改。',
-    states: { online: '在线', offline: '离线', disabled: '未开启远程访问', revoked: '访问已撤销', auth_required: '需要重新登录', draining: '正在退出', updating: '正在更新', incompatible: '需要更新应用' },
+    states: { online: '在线', offline: '离线', disabled: '未开启远程访问', revoked: '远程访问已关闭', auth_required: '需要重新登录', draining: '正在退出', updating: '正在更新', incompatible: '需要更新应用' },
+    hints: {
+      desktop: {
+        offline: '请确认那台设备已联网，并保持应用运行。',
+        accessOff: '在那台设备的「设置 → 设备」中开启远程访问。',
+        auth_required: '请在那台设备上重新登录。',
+        incompatible: '请更新本机和那台设备上的应用。',
+      },
+      standalone: {
+        offline: '请确认那台设备已联网，并启动运行服务。',
+        accessOff: '在那台设备的终端完成授权并启动服务。',
+        auth_required: '请在那台设备的终端重新授权。',
+        incompatible: '请更新本机应用和那台设备的运行服务。',
+      },
+    },
   },
   remoteAccess: {
     thisComputer: '这台电脑', allow: '允许其他设备远程访问',
-    hint: '开启后，同一账号的其他设备可以访问这台电脑的会话。请保持应用运行和电脑联网；关闭窗口后应用仍在托盘运行，退出应用会停止本机执行服务。',
     saving: '正在保存…', refresh: '刷新状态', relogin: '退出并重新登录', failed: '暂时无法更新远程访问，请检查网络或重新登录后重试。', failedWithCode: '暂时无法更新远程访问，请检查网络或重新登录后重试。错误代码 {{code}}',
     phases: { idle: '尚未连接', checking: '正在检查远程访问', disabled: '远程访问已关闭', connecting: '正在连接', online: '已连接，可从其他设备访问', revocation_pending: '本机访问已关闭，正在同步服务器', unsupported: '当前服务器尚未提供远程访问', paused: '远程访问已暂停', error: '远程访问暂不可用' },
-    reasons: { remote_access_unsupported: '当前服务器尚未提供远程访问。', device_process_conflict: '这个设备身份已由另一个进程使用，请先退出另一实例。', device_revoked: '远程访问已被撤销，需要重新开启。', permission_denied: '当前登录没有远程访问权限。退出登录后重新登录一次，登录时会申请这项权限。', device_identity_required: '请重新登录以确认这台电脑的身份。', device_identity_mismatch: '设备身份与当前账号或服务器不一致。', device_state_unavailable: '无法保存设备状态，请检查本机存储。', device_revocation_pending: '正在同步之前的关闭操作，完成后可重新开启。', authorization_state_unavailable: '服务器暂时无法核验权限，请稍后重试。' },
+    reasons: { remote_access_unsupported: '当前服务器尚未提供远程访问。', device_process_conflict: '这个设备身份已由另一个进程使用，请先退出另一实例。', device_revoked: '远程访问已关闭，请在该设备上重新开启远程访问。', permission_denied: '当前登录没有远程访问权限。退出登录后重新登录一次，登录时会申请这项权限。', device_identity_required: '请重新登录以确认这台电脑的身份。', device_identity_mismatch: '设备身份与当前账号或服务器不一致。', device_state_unavailable: '无法保存设备状态，请检查本机存储。', device_revocation_pending: '正在同步之前的关闭操作，完成后可重新开启。', authorization_state_unavailable: '服务器暂时无法核验权限，请稍后重试。' },
   },
   credentials: {
     enableHint: '此连接器需要配置凭证。请添加或重新授权凭证，完成后点击“启用连接器”。',

@@ -1,32 +1,46 @@
 /**
- * [INPUT]: 依赖宿主设备目录、当前账号与启动时已确认的固定窗口目标。
- * [OUTPUT]: 提供设备添加、状态列表与打开入口；远程设备在独立窗口打开，本机仅展示状态，设置页保留。
+ * [INPUT]: 依赖宿主设备目录、当前账号、固定窗口目标、共享系统图标与状态提示、别名校验与保存弹窗。
+ * [OUTPUT]: 提供设备工具栏、本机分区和紧凑远程列表；可连接设备以打开按钮替代状态，行菜单修改别名，账号切换重置表单。
  * [POS]: 设备设置的选择界面；远程窗口首帧即隔离本机开关，目标与访问凭据由 main 确认。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { HugeiconsIcon } from '@hugeicons/react'
+import { ArrowUpRight01Icon, RefreshIcon } from '@hugeicons/core-free-icons'
 import { Button } from '@monkeyai/ui/components/button'
-import type { DeviceDirectory } from '@monkeyai/protocol'
+import { Input } from '@monkeyai/ui/components/input'
+import { DropdownMenuItem } from '@monkeyai/ui/components/dropdown-menu'
+import { Spinner } from '@monkeyai/ui/components/spinner'
+import { isDeviceAlias, type DeviceDirectory, type DeviceTarget } from '@monkeyai/protocol'
 import { useAuth } from '@/entities/account/store'
 import { host, windowTarget } from '@/services/host'
 import { RemoteAccessSection } from './RemoteAccessSection'
 import { errorMessage } from '@/shared/errors'
+import { DevicePlatformIcon } from '@/shared/DevicePlatformIcon'
+import { DeviceStatus } from '@/shared/DeviceStatus'
 import { AddDeviceDialog } from './AddDeviceDialog'
+import { ResourceActions, ResourceDialog } from '../ResourceEditor'
 
 
 export function DeviceDirectorySection() {
+  const account = useAuth(state => state.account)
+  return <DeviceDirectoryContent key={JSON.stringify([account?.id, account?.server.url])} />
+}
+
+function DeviceDirectoryContent() {
   const { t } = useTranslation()
   // 列表失败的原因码沿用远程访问的文案，认不出的原因给通用提示并带上代码
   const failureText = (reason: string) => /^[a-z_]{1,80}$/.test(reason) ? t(`settings.remoteAccess.reasons.${reason}`, { defaultValue: t('settings.devices.failedWithCode', { code: reason }) }) : t('settings.devices.failed')
-  const account = useAuth(state => state.account)
-  const scope = JSON.stringify([account?.id, account?.server.url])
   const [directory, setDirectory] = useState<DeviceDirectory | null>(null)
   const target = windowTarget()
   const [loading, setLoading] = useState(false)
   const [opening, setOpening] = useState<string | null>(null)
+  const [editing, setEditing] = useState<DeviceTarget | null>(null)
   const [failure, setFailure] = useState('')
+  const [refreshKey, setRefreshKey] = useState(0)
   const generation = useRef(0)
+  const active = useRef(true)
   const refresh = useCallback(async () => {
     if (target?.transport === 'relay') return
     const current = ++generation.current
@@ -38,36 +52,94 @@ export function DeviceDirectorySection() {
     finally { if (current === generation.current) setLoading(false) }
   }, [target])
   useEffect(() => {
-    setDirectory(null); setOpening(null)
+    active.current = true
     void refresh()
-    return () => { generation.current++ }
-  }, [scope, refresh])
+    return () => { active.current = false; generation.current++ }
+  }, [refresh])
 
   const open = async (machineId: string) => {
-    const current = generation.current
     setOpening(machineId); setFailure('')
     try { await host.devices.open(machineId, { newWindow: true }) }
-    catch (error) { if (current === generation.current) setFailure(errorMessage(error)) }
-    finally { if (current === generation.current) setOpening(null) }
+    catch (error) { if (active.current) setFailure(errorMessage(error)) }
+    finally { if (active.current) setOpening(null) }
   }
+  const rename = async (device: DeviceTarget, alias: string) => {
+    const { serverId, userId, machineId } = device
+    await host.devices.rename({ serverId, userId, machineId }, alias)
+    if (!active.current) return
+    // 写入已获服务端确认；丢弃写入前发出的列表，避免旧名称覆盖新别名。
+    generation.current++
+    setLoading(false); setFailure('')
+    setDirectory(value => value && { ...value, devices: value.devices.map(row => row.target.machineId === machineId ? { ...row, target: { ...row.target, name: alias } } : row) })
+  }
+  const refreshAll = () => { setRefreshKey(value => value + 1); void refresh() }
+  const local = directory?.devices.find(device => device.target.transport === 'local')
+  const devices = directory?.devices.filter(device => device.target.transport === 'relay') ?? []
+  const actions = (device: DeviceTarget) => <ResourceActions name={device.name}>
+    <DropdownMenuItem onClick={() => setEditing(device)}>{t('settings.devices.rename')}</DropdownMenuItem>
+  </ResourceActions>
   if (target?.transport === 'relay') return <p className="text-sm text-muted-foreground">{t('settings.devices.remoteSettingsHint', { name: target.name })}</p>
-  return <div className="flex flex-col gap-8">
-    <RemoteAccessSection />
-    <section className="space-y-3 border-t pt-5">
-      <div className="flex items-center justify-between gap-3">
-        <h3 className="text-sm font-medium">{t('settings.devices.otherDevices')}</h3>
-        <div className="flex gap-2"><AddDeviceDialog key={scope} onRefresh={() => { void refresh() }} /><Button variant="outline" size="sm" disabled={loading} onClick={() => { void refresh() }}>{t('settings.remoteAccess.refresh')}</Button></div>
+  return <div data-device-settings className="flex min-w-0 flex-col gap-7">
+    <header className="flex items-center justify-between gap-3">
+      <h2 className="text-lg font-semibold">{t('settings.sections.devices')}</h2>
+      <div className="flex shrink-0 items-center gap-1.5">
+        <Button variant="ghost" size="icon-sm" disabled={loading} aria-label={t('settings.remoteAccess.refresh')} title={t('settings.remoteAccess.refresh')} onClick={refreshAll}>
+          {loading ? <Spinner className="size-4" /> : <HugeiconsIcon icon={RefreshIcon} size={16} />}
+        </Button>
+        <AddDeviceDialog onRefresh={refreshAll} />
       </div>
-      {failure && <p role="alert" className="text-sm text-destructive">{failureText(failure)}</p>}
-      {loading && <p role="status" className="text-sm text-muted-foreground">{t('settings.devices.loading')}</p>}
-      {!loading && directory?.supported && !directory.devices.length && <p className="text-sm text-muted-foreground">{t('settings.devices.empty')}</p>}
-      {directory?.devices.map(device => <div key={device.target.machineId} className="flex items-center justify-between gap-3 rounded-md border p-3">
-        <div className="min-w-0 space-y-1">
-          <p className="truncate text-sm font-medium">{device.target.name}{device.target.transport === 'local' ? ` · ${t('settings.remoteAccess.thisComputer')}` : ''}</p>
-          <p className="text-xs text-muted-foreground">{device.platform} · {t(`settings.devices.states.${device.accessState === 'enabled' ? device.status : device.accessState}`)}</p>
-        </div>
-        {device.target.transport === 'relay' && <Button size="sm" variant="outline" disabled={opening !== null || !device.executionSupported || !device.compatible || device.status !== 'online' || device.accessState !== 'enabled'} onClick={() => { void open(device.target.machineId) }}>{opening === device.target.machineId ? t('settings.devices.opening') : t('settings.devices.open')}</Button>}
-      </div>)}
+    </header>
+    <section aria-label={t('settings.remoteAccess.thisComputer')} className="space-y-3">
+      <h3 className="text-xs font-medium text-muted-foreground">{t('settings.remoteAccess.thisComputer')}</h3>
+      <div className="rounded-lg bg-muted/35 px-4">
+        {local && <div data-device-row="local" className="flex min-h-14 items-center gap-3 border-b border-border/60">
+          <DevicePlatformIcon platform={local.platform || host.platform} className="text-muted-foreground" />
+          <span className="min-w-0 flex-1 truncate text-sm font-medium" title={local.target.name}>{local.target.name}</span>
+          {actions(local.target)}
+        </div>}
+        <RemoteAccessSection refreshKey={refreshKey} />
+      </div>
     </section>
+    <section aria-label={t('settings.devices.otherDevices')} className="space-y-2">
+      <h3 className="text-xs font-medium text-muted-foreground">{t('settings.devices.otherDevices')}</h3>
+      {failure && <p role="alert" className="py-3 text-sm text-destructive">{failureText(failure)}</p>}
+      {loading && <span role="status" className="sr-only">{t('settings.devices.loading')}</span>}
+      {!loading && directory?.supported && !devices.length && <p className="py-6 text-sm text-muted-foreground">{t('settings.devices.empty')}</p>}
+      <ul className="divide-y divide-border/50">
+        {devices.map(device => {
+          const available = device.executionSupported && device.compatible && device.status === 'online' && device.accessState === 'enabled'
+          const connecting = opening === device.target.machineId
+          return <li key={device.target.machineId} data-device-row="remote" className="grid min-h-12 grid-cols-[20px_minmax(0,1fr)_7.5rem_32px] items-center gap-x-3 px-4 py-2 transition-colors hover:bg-muted/35 motion-reduce:transition-none max-sm:grid-cols-[20px_minmax(0,1fr)_auto_32px]">
+            <DevicePlatformIcon platform={device.platform} className="text-muted-foreground max-sm:row-span-2" />
+            <span className={`min-w-0 truncate text-sm font-medium ${available ? 'max-sm:row-span-2' : 'max-sm:col-span-2'}`} title={device.target.name}>{device.target.name}</span>
+            {available ? <Button variant="secondary" size="sm" disabled={opening !== null} className="col-start-3 row-start-1 min-w-14 justify-self-start max-sm:row-span-2" aria-label={t('settings.devices.openNamed', { name: device.target.name })} onClick={() => { void open(device.target.machineId) }}>
+              {connecting && <Spinner className="size-3" />}
+              {t(connecting ? 'settings.devices.opening' : 'settings.devices.openAction')}
+              {!connecting && <HugeiconsIcon icon={ArrowUpRight01Icon} size={14} className="size-3.5" aria-hidden="true" />}
+            </Button> : <DeviceStatus device={device} indicator className="max-sm:col-start-2 max-sm:col-span-2 max-sm:row-start-2 max-sm:mt-0.5" />}
+            <div className="col-start-4 row-start-1 max-sm:row-span-2">{actions(device.target)}</div>
+          </li>
+        })}
+      </ul>
+    </section>
+    {editing && <DeviceRenameDialog key={editing.machineId} target={editing} onSave={alias => rename(editing, alias)} onClose={() => setEditing(null)} />}
   </div>
+}
+
+function DeviceRenameDialog({ target, onSave, onClose }: { target: DeviceTarget; onSave: (alias: string) => Promise<void>; onClose: () => void }) {
+  const { t } = useTranslation()
+  const id = useId()
+  const [name, setName] = useState(target.name)
+  const alias = name.trim()
+  const valid = isDeviceAlias(alias)
+  return <ResourceDialog title={t('settings.devices.rename')} className="sm:max-w-sm" successText={t('settings.devices.renamed')} onClose={onClose} valid={valid && alias !== target.name} onSave={async () => {
+    try { await onSave(alias) }
+    catch (error) { throw new Error(t(errorMessage(error) === 'invalid_device_alias' ? 'settings.devices.invalidName' : 'settings.devices.renameFailed')) }
+  }}>
+    <div className="space-y-2">
+      <label className="text-sm font-medium" htmlFor={id}>{t('settings.devices.name')}</label>
+      <Input id={id} value={name} autoFocus onFocus={event => event.currentTarget.select()} onChange={event => setName(event.target.value)} aria-invalid={!valid} aria-describedby={!valid ? `${id}-error` : undefined} />
+      {!valid && <p id={`${id}-error`} className="text-sm text-destructive">{t('settings.devices.invalidName')}</p>}
+    </div>
+  </ResourceDialog>
 }

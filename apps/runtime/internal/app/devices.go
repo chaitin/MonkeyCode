@@ -1,5 +1,5 @@
-// [INPUT]: 依赖本机能力连接、设备服务状态和显式开关请求。
-// [OUTPUT]: 注册本机远程状态、开关与休眠恢复方法，并提供独立 CLI 的状态快照。
+// [INPUT]: 依赖本机能力连接、控制面设备 API、设备服务状态和显式开关请求。
+// [OUTPUT]: 注册设备目录、别名写入、本机远程状态、开关与休眠恢复方法，并提供独立 CLI 的状态快照。
 // [POS]: 宿主到执行设备服务的边界；远程普通客户端不能操作发布开关。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -38,6 +38,31 @@ func (a *App) registerDeviceService() {
 			return nil, deviceAPIError(err)
 		}
 		return result, nil
+	})
+	a.withParams("_monkeyai/devices/rename", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
+		if !a.clients.IsCapability(conn) {
+			return nil, jsonrpc.InvalidRequest("capability_only")
+		}
+		if a.api == nil {
+			return nil, jsonrpc.InvalidRequest("remote_access_unsupported")
+		}
+		if p["userId"] != a.opts.UserID {
+			return nil, jsonrpc.InvalidRequest("device_target_changed")
+		}
+		metadata, err := a.api.DiscoverRuntime(ctx)
+		if err != nil {
+			return nil, deviceAPIError(err)
+		}
+		if metadata == nil || !metadata.Features["runtime_relay"] {
+			return nil, jsonrpc.InvalidRequest("remote_access_unsupported")
+		}
+		if p["serverId"] != metadata.ServerID {
+			return nil, jsonrpc.InvalidRequest("device_target_changed")
+		}
+		if err := a.api.RenameDevice(ctx, p["machineId"].(string), p["alias"].(string)); err != nil {
+			return nil, deviceAPIError(err)
+		}
+		return map[string]any{}, nil
 	})
 	a.withParams("_monkeyai/devices/connect", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		if !a.clients.IsCapability(conn) {
@@ -117,7 +142,7 @@ func deviceAPIError(err error) error {
 			return jsonrpc.InvalidRequest(api.Code)
 		}
 	}
-	for _, known := range []error{controlplane.ErrDeviceDirectory, controlplane.ErrDeviceTicket, controlplane.ErrRuntimeMetadata, controlplane.ErrRuntimeUpgrade} {
+	for _, known := range []error{controlplane.ErrDeviceDirectory, controlplane.ErrDeviceTicket, controlplane.ErrDeviceAlias, controlplane.ErrRuntimeMetadata, controlplane.ErrRuntimeUpgrade} {
 		if errors.Is(err, known) {
 			return jsonrpc.InvalidRequest(known.Error())
 		}

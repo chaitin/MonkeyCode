@@ -62,7 +62,7 @@
 - `dropped-files.test.mjs`：验证 dropped-files 的行为。
 - `device-windows.test.mjs`：窗口固定设备、账号代次、旧服务端本机作用域与不可变绑定的回归。
 - `device-connections.test.mjs`：票据串行申请、失败重验、迟到失败隔离、暂时故障保留连接，以及关窗复用、闲置到期与账号隔离。
-- `device-directory.test.mjs`：验证二进制导出与远程下载的独立 IPC 契约；窗口目标、复用与账号关闭；真实 preload 验证图片交互，远程页面只准入视口及读取诊断，本机执行操作仍隔离。
+- `device-directory.test.mjs`：验证设备改名身份透传、字节校验与原因码；验证二进制导出与远程下载的独立 IPC 契约；窗口目标、复用与账号关闭；真实 preload 验证图片交互，远程页面只准入视口及读取诊断，本机执行操作仍隔离。
 - `device-session.test.mjs`：短路径适配 Win7，旧分区迁移保留记录，冲突和链接拒绝覆盖并核对预期日志；完整设备键隔离存储，账号清理覆盖新旧分区；通过文件 URL 加载真实 React 插件，验证 preamble 哈希、换行、缓存隔离、控制面切换，以及打包和外部来源限制。
 - `device-session-smoke.mjs`：真实 Electron 三次启动验证 localStorage、操作和上传 IndexedDB、旧目录迁移及账号清理；--legacy 使用 Electron 22。React 插件经文件 URL 加载，CSP 读取协议源码中的设计来源常量；生产与开发页面实际访问 HTTP/WS，临时 Vite 页面经 web 测试的 vite-server 运行在系统分配端口上，验证 preamble、保留状态的热更新及深链接加载，CSP 继续拦截额外内联脚本。
 - `dev-app.mjs`：macOS 开发启动包缓存；独立目录签名后原子发布并注册 monkeyai-dev，冷启动入口指向当前工程。

@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖宿主确认的工作台目标、账号设备目录、侧栏控件与应用设置入口。
- * [OUTPUT]: 提供侧栏设备菜单，其他设备在独立窗口打开，本机返回主窗口；菜单保留设备选择和管理入口。
+ * [INPUT]: 依赖宿主确认的工作台目标、账号设备目录、共享系统图标与状态提示、侧栏控件与应用设置入口。
+ * [OUTPUT]: 提供侧栏设备菜单，其他设备在独立窗口打开，本机返回主窗口；菜单保留设备选择和管理入口，刷新目录后采用最新别名。
  * [POS]: 会话导航的执行位置入口；常态只显示设备名，不占用对话区域。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -8,7 +8,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { DeviceDirectory } from '@monkeyai/protocol'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { ArrowDown01Icon, ComputerIcon, Settings02Icon } from '@hugeicons/core-free-icons'
+import { ArrowDown01Icon, Settings02Icon } from '@hugeicons/core-free-icons'
 import { host, windowTarget } from '@/services/host'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
 import { SidebarGroup, SidebarMenu, SidebarMenuButton, SidebarMenuItem } from '@monkeyai/ui/components/sidebar'
@@ -16,6 +16,8 @@ import { Spinner } from '@monkeyai/ui/components/spinner'
 import { useSettingsDialog } from '@/features/settings/useSettingsDialog'
 import { notifyError } from '@/shared/notify-error'
 import { errorMessage } from '@/shared/errors'
+import { DevicePlatformIcon } from '@/shared/DevicePlatformIcon'
+import { DeviceStatus } from '@/shared/DeviceStatus'
 
 
 export function DeviceSwitcher() {
@@ -39,12 +41,17 @@ export function DeviceSwitcher() {
     } catch (error) { if (current === generation.current) setFailure(errorMessage(error)) }
     finally { if (current === generation.current) setLoading(false) }
   }, [])
-  useEffect(() => () => { generation.current++ }, [])
+  useEffect(() => {
+    if (target?.transport === 'relay') void refresh()
+    return () => { generation.current++ }
+  }, [target, refresh])
   if (host.kind !== 'electron') return null
   const remote = target?.transport === 'relay'
   const selected = remote ? target.machineId : 'local'
   const devices = directory?.devices.filter(device => device.target.transport === 'relay') ?? []
-  const name = remote ? target.name : t('settings.remoteAccess.thisComputer')
+  const selectedDevice = remote ? devices.find(device => device.target.machineId === target.machineId) : directory?.devices.find(device => device.target.transport === 'local')
+  const localPlatform = directory?.devices.find(device => device.target.transport === 'local')?.platform || host.platform
+  const name = remote ? selectedDevice?.target.name ?? target.name : t('settings.remoteAccess.thisComputer')
   const open = async (id: string) => {
     setMenuOpen(false)
     setBusy(true)
@@ -58,7 +65,7 @@ export function DeviceSwitcher() {
     <SidebarMenu><SidebarMenuItem>
       <DropdownMenu open={menuOpen} onOpenChange={value => { setMenuOpen(value); if (value) void refresh() }}>
         <DropdownMenuTrigger render={<SidebarMenuButton disabled={busy} tooltip={name} aria-label={t('settings.devices.switchDevice', { name })} className="text-muted-foreground hover:text-sidebar-foreground" />}>
-          {busy ? <Spinner className="size-4" /> : <HugeiconsIcon icon={ComputerIcon} size={16} strokeWidth={1.6} />}
+          {busy ? <Spinner className="size-4" /> : <DevicePlatformIcon platform={remote ? selectedDevice?.platform : localPlatform} size={16} />}
           <span className="min-w-0 flex-1 truncate group-data-[collapsible=icon]:hidden">{name}</span>
           <HugeiconsIcon icon={ArrowDown01Icon} size={12} className="ml-auto opacity-60 group-data-[collapsible=icon]:hidden" />
         </DropdownMenuTrigger>
@@ -66,12 +73,12 @@ export function DeviceSwitcher() {
           <DropdownMenuGroup>
             <DropdownMenuLabel>{t('settings.devices.chooseDevice')}</DropdownMenuLabel>
             <DropdownMenuRadioGroup value={selected} onValueChange={value => { if (value !== selected) void open(String(value)) }}>
-              <DropdownMenuRadioItem value="local"><HugeiconsIcon icon={ComputerIcon} size={16} /><span>{t('settings.remoteAccess.thisComputer')}</span></DropdownMenuRadioItem>
-              {remote && !devices.some(device => device.target.machineId === target.machineId) && <DropdownMenuRadioItem value={target.machineId}><HugeiconsIcon icon={ComputerIcon} size={16} /><span className="truncate">{target.name}</span></DropdownMenuRadioItem>}
+              <DropdownMenuRadioItem value="local"><DevicePlatformIcon platform={localPlatform} size={16} /><span>{t('settings.remoteAccess.thisComputer')}</span></DropdownMenuRadioItem>
+              {remote && !selectedDevice && <DropdownMenuRadioItem value={target.machineId}><DevicePlatformIcon size={16} /><span className="truncate">{target.name}</span></DropdownMenuRadioItem>}
               {devices.map(device => <DropdownMenuRadioItem key={device.target.machineId} value={device.target.machineId} disabled={!device.executionSupported || !device.compatible}>
-                <HugeiconsIcon icon={ComputerIcon} size={16} />
+                <DevicePlatformIcon platform={device.platform} size={16} />
                 <span className="min-w-0 flex-1 truncate">{device.target.name}</span>
-                <span className="shrink-0 text-xs text-muted-foreground">{t(`settings.devices.states.${device.accessState === 'enabled' ? device.status : device.accessState}`)}</span>
+                <DeviceStatus device={device} className="shrink-0" />
               </DropdownMenuRadioItem>)}
             </DropdownMenuRadioGroup>
           </DropdownMenuGroup>

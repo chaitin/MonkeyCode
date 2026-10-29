@@ -23,7 +23,8 @@
 - `remote_capabilities.go`：查询可远程读取的界面服务，核对设备和业务会话；能力撤回先于普通状态广播。
 - `remote_capabilities_test.go`：真实 HTTP 验证只读 MCP、字段大小写、跨连接会话拒绝、凭据替换及断流。
 - `mcp_interop_test.go`：显式启用 Node 夹具时验证 MCP SDK 的初始化、工具查询、SSE 与会话终止。
-- `devices.go`：宿主专用设备目录和票据入口；附加已核验文件域名，并向独立 CLI 提供实际发布状态，长期 OAuth 不交给 main 或 renderer。
+- `devices.go`：宿主专用设备目录、别名写入和票据入口；别名写入先核对服务端与账号，不依赖目标在线。票据附加已核验文件域名，并向独立 CLI 提供实际发布状态，长期 OAuth 不交给 main 或 renderer。
+- `devices_test.go`：通过真实 RPC 验证别名写入的宿主角色与完整账号归属，错误身份不会触发控制面修改。
 - `directories.go`：工作目录浏览与能力声明；会话创建前同时核对控制和文件读取权限。
 - `directories_test.go`：真实 ACP 验证目录权限、项目与会话采用目标路径，浏览本身不创建会话。
 - `operations.go`：已验证设备的操作信封、查询与创建入口；普通创建在提交引擎前保存会话映射，查询沿用设备访问权限。

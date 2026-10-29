@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖协议类型、工作区宿主契约和公开品牌读取函数。
- * [OUTPUT]: 提供 HostApi、Linux 安装入口、结构化读取诊断、共享缩放与背景校验及可选宿主能力；PPTX 原样另存与生成校验分离。
+ * [OUTPUT]: 提供 HostApi、设备别名写入、Linux 安装入口、结构化读取诊断、共享缩放与背景校验及可选宿主能力；PPTX 原样另存与生成校验分离。
  * [POS]: 前端与 Electron preload 的宿主边界；会话数据另走 ACP 与 HTTP。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -30,7 +30,7 @@ export { BACKGROUND_IMAGE_MAX_LENGTH, DEFAULT_BACKGROUND_OPTIONS, isCustomBackgr
 export type { KeyStroke } from './hotkeys'
 export type { WorkspaceScope, BrowserBounds, BrowserState, BrowserWorkspaceState, BrowserAction, BrowserTarget, BrowserHost, HtmlPreviewHost, OfficePreviewHost } from './workspace'
 export type { NativeViewportDiagnostic, NativeViewportSurface, NativeViewportVisibility, NativeViewportObstructionReason } from './workspace'
-import { ErrorCode, type RuntimeEndpoint, type RemoteServiceStatus, type DeviceDirectory, type DeviceTarget, type DeviceFileRef } from '@monkeyai/protocol'
+import { ErrorCode, type RuntimeEndpoint, type RemoteServiceStatus, type DeviceDirectory, type DeviceIdentity, type DeviceTarget, type DeviceFileRef } from '@monkeyai/protocol'
 
 /** 原生窗口按钮与页面拖动区域共用的高度；WebContentsView 不提供 titlebar-area-height。 */
 export const DESKTOP_TITLEBAR_HEIGHT = 32
@@ -443,6 +443,8 @@ export interface HostApi {
     installation(): Promise<RuntimeInstallAvailability>
     downloadInstaller(release: Pick<RuntimeInstallOffer, 'version' | 'sha256'>): Promise<{ saved: boolean; path?: string }>
     list(): Promise<DeviceDirectory>
+    /** 修改账号内的设备别名；完整身份防止旧表单改写另一个账号的同机记录。 */
+    rename(target: DeviceIdentity, alias: string): Promise<void>
     open(machineId: string, options?: { newWindow?: boolean }): Promise<void>
     local(): Promise<void>
     close(): Promise<void>
@@ -661,7 +663,7 @@ export function createBrowserHost(): HostApi {
     onPrefsChanged: () => () => {},
     getRuntimeEndpoint: async () => null,
     remoteAccess: { status: async () => ({ phase: 'unsupported', supported: false }), setEnabled: unsupported, onChanged: () => () => {} },
-    devices: { installation: async () => ({ available: false, reason: 'download_not_configured' }), downloadInstaller: unsupported, list: async () => ({ supported: false, devices: [] }), open: unsupported, local: unsupported, close: unsupported, target: async () => null, onActivated: () => () => {} },
+    devices: { installation: async () => ({ available: false, reason: 'download_not_configured' }), downloadInstaller: unsupported, list: async () => ({ supported: false, devices: [] }), rename: unsupported, open: unsupported, local: unsupported, close: unsupported, target: async () => null, onActivated: () => () => {} },
     applicationSettings: { open: unsupported, closed: async () => {}, onOpen: () => () => {} },
     accountRequest: unsupported,
   }

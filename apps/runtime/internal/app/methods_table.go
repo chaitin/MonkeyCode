@@ -251,6 +251,12 @@ var methodFields = map[string][]fieldRule{
 		{Key: "refresh", Type: "boolean", Optional: true},
 	},
 	"_monkeyai/devices/list": {},
+	"_monkeyai/devices/rename": {
+		{Key: "serverId", Type: "string"},
+		{Key: "userId", Type: "string"},
+		{Key: "machineId", Type: "string"},
+		{Key: "alias", Type: "string"},
+	},
 	"_monkeyai/devices/connect": {
 		{Key: "serverId", Type: "string"},
 		{Key: "machineId", Type: "string"},
