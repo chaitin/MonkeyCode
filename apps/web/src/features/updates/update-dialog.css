@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖共享主题令牌与 UpdateDialog 的日志、进度条结构。
- * [OUTPUT]: 定义紧凑日志排版与原生下载进度条样式。
+ * [INPUT]: 依赖共享主题令牌、Markdown 节点与 UpdateDialog 的日志、进度条结构。
+ * [OUTPUT]: 定义紧凑日志排版、版本分隔间距与原生下载进度条样式。
  * [POS]: 更新弹窗的局部样式，不改变聊天 Markdown 的排版。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -36,6 +36,10 @@
 }
 .update-dialog .update-release-notes .list-item .list-node {
   margin-block: 0.3em 0;
+}
+/* 版本分隔线沿用弹窗间距，覆盖 Markdown 长文默认的上下各 3rem。 */
+.update-dialog .update-release-notes .thematic-break {
+  margin: 1em 0;
 }
 .update-dialog .update-progress {
   display: block;
