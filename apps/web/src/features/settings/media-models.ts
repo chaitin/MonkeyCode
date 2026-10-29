@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 已核对后端型号契约及 Agnes Video 2.5 官方默认值。
- * [OUTPUT]: 五类个人媒体模型的创建预设；保存仅提交管理 API 接受的配置。
+ * [INPUT]: 依赖 protocol 媒体类型、已核对的后端型号契约及 Agnes Video 2.5 默认值。
+ * [OUTPUT]: 个人媒体模型创建预设与管理 API 配置投影；Agnes 仅开放服务端接受的四种模式。
  * [POS]: 设置表单的初始能力，不覆盖服务端目录的运行时能力。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -20,6 +20,7 @@ const RATIOS = ['1:1', '4:3', '3:4', '16:9', '9:16', '3:2', '2:3', '21:9']
 const VIDEO_RATIOS = ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16']
 const ALL_MODES: VideoMode[] = ['text_to_video', 'image_to_video', 'last_frame_to_video', 'first_last_to_video', 'reference_image_to_video']
 const FRAME_MODES: VideoMode[] = ['image_to_video', 'last_frame_to_video', 'first_last_to_video']
+const AGNES_MODES: VideoMode[] = ['text_to_video', 'image_to_video', 'first_last_to_video', 'reference_image_to_video']
 const image = (): NonNullable<MediaModelPreset['image']> => ({ qualities: ['1K', '2K', '4K'], aspect_ratios: [...RATIOS], default_quality: '2K', default_aspect_ratio: '1:1' })
 const rule = (modes: VideoMode[], name: string, choices: string[]) => ({ when: { modes }, name, choices })
 function video(modes: VideoMode[], resolutions: string[], ratios: string[], min: number, max: number, rules: NonNullable<VideoModelConfig['param_rules']> = [], audio = false, defaultDuration = 6): NonNullable<MediaModelPreset['video']> {
@@ -46,9 +47,9 @@ export const MEDIA_MODEL_PRESETS: readonly MediaModelPreset[] = [
   { id: 'minimax-video', label: 'MiniMax H3', kind: 'video', provider: 'minimax', modelId: 'MiniMax-H3', fixedModel: true,
     video: video(ALL_MODES, ['768P', '2K'], ['adaptive', ...VIDEO_RATIOS], 4, 15, [rule(['text_to_video'], 'aspect_ratio', VIDEO_RATIOS), rule(FRAME_MODES, 'aspect_ratio', ['adaptive'])]) },
   { id: 'agnes-video', label: 'Agnes Video 2.5', kind: 'video', provider: 'agnes', modelId: 'agnes-video-2.5', fixedModel: true,
-    video: video(ALL_MODES, ['720P', '1080P', '1K', '2K'], ['16:9', ...VIDEO_RATIOS.filter(ratio => ratio !== '16:9')], 4, 12, [], false, 5) },
+    video: video(AGNES_MODES, ['720P', '1080P', '1K', '2K'], ['16:9', ...VIDEO_RATIOS.filter(ratio => ratio !== '16:9')], 4, 12, [], false, 5) },
   { id: 'agnes-video-flash', label: 'Agnes Video 2.5 Flash', kind: 'video', provider: 'agnes', modelId: 'agnes-video-2.5-flash', fixedModel: true,
-    video: video(ALL_MODES, ['720P'], ['16:9', ...VIDEO_RATIOS.filter(ratio => ratio !== '16:9')], 4, 12, [], false, 5) },
+    video: video(AGNES_MODES, ['720P'], ['16:9', ...VIDEO_RATIOS.filter(ratio => ratio !== '16:9')], 4, 12, [], false, 5) },
   { id: 'seedance-2.0', label: 'Seedance 2.0', kind: 'video', provider: 'volcengine', modelId: 'doubao-seedance-2-0-260128', fixedModel: true,
     video: video(ALL_MODES.filter(mode => mode !== 'last_frame_to_video'), ['720p', '480p', '1080p', '4k'], ['adaptive', ...VIDEO_RATIOS], 4, 15, [], true) },
   { id: 'seedance-2.5', label: 'Seedance 2.5', kind: 'video', provider: 'volcengine', modelId: 'doubao-seedance-2-5-260628', fixedModel: true,

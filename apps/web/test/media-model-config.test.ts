@@ -1,5 +1,5 @@
 /** [INPUT]: 真实媒体配置预设、视频输入框与 JSDOM。
- * [OUTPUT]: 验证默认值合法、30 秒、音频、十张参考图和条件式空提示词。
+ * [OUTPUT]: 验证 Agnes 创建模式符合服务端契约、默认值合法、30 秒、音频、十张参考图和条件式空提示词。
  * [POS]: 个人媒体模型从设置能力到画布提交的交互回归。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -27,6 +27,19 @@ test('every media preset has valid mode defaults and only management fields are 
     const input = userVideoConfig(preset.video)
     assert.deepEqual(Object.keys(input), ['modes', 'defaults'])
   }
+})
+
+test('Agnes creation only enables server-supported modes and MiniMax keeps last-frame support', () => {
+  // 依据 MonkeyCode internal/model/video.go 的 VideoCapabilitiesFor，独立核对提交契约。
+  const supportedModes = ['text_to_video', 'image_to_video', 'first_last_to_video', 'reference_image_to_video']
+  for (const id of ['agnes-video', 'agnes-video-flash']) {
+    const preset = MEDIA_MODEL_PRESETS.find(preset => preset.id === id)!
+    const input = userVideoConfig(preset.video!)
+    assert.deepEqual(input.modes, supportedModes, `${id}: 服务端不接受单独尾帧生成`)
+    assert.deepEqual(Object.keys(input.defaults), supportedModes, `${id}: 默认参数不能包含未开放模式`)
+  }
+  const minimax = MEDIA_MODEL_PRESETS.find(preset => preset.id === 'minimax-video')!
+  assert.ok(userVideoConfig(minimax.video!).modes.includes('last_frame_to_video'))
 })
 
 test('video constraints intersect mode rules and preserve zero-based integer steps', () => {

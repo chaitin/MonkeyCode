@@ -1,5 +1,10 @@
+/**
+ * [INPUT]: 依赖 resources 的共享对象与归属类型，以及服务端模型接口契约。
+ * [OUTPUT]: 提供模型目录、个人模型编辑、型号发现、试调用与同步状态的类型及对话模型判定。
+ * [POS]: 客户端与运行时共用的模型契约；目录 model 用于调用，编辑 model_id 表示上游型号。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 // https://github.com/chaitin/MonkeyCode/blob/main/monkeyai/backend/api/agent.yaml
-// 模型目录用于调用，UserModel 用于编辑；model 和 model_id 的语义不同。
 import type { GroupSummary, ResourceOwnership } from './resources'
 /** 对话协议：仅这些协议能送进引擎跑一轮对话；媒体模型通过网关调用。 */
 export type ModelProtocol = 'openai_chat_completions' | 'openai_responses' | 'anthropic'
