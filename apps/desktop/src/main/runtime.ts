@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖账号索引、目标绑定、跨版本 frame 检查、平台环境与系统信息、注入的 WebSocket。
- * [OUTPUT]: 提供运行时生命周期、固定页面端点、账号业务代理与含服务器地址的本机/远程原生传输作用域；握手失败重验票据，账号变化清空凭据。
+ * [OUTPUT]: 提供运行时生命周期、固定页面端点、账号业务代理与含服务器地址的本机/远程原生传输作用域；握手失败重验票据，账号变化清空凭据；本机远程状态按账号和进程隔离，停止时作废。
  * [POS]: Electron 到 Go runtime 的宿主生命周期；停止请求共用收尾，退出期间禁止重新启动。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -18,7 +18,7 @@ import { engineBin, runtimeBin } from './runtime-bin'
 import { runtimeSpawnEnv } from './runtime-env'
 import { initialRestartState, isCircuitOpen, recordReady, recordUnexpectedExit, restartDelayMs, type RestartState } from './restart-policy'
 import type { Account } from '@monkeyai/host-bridge'
-import type { RuntimeEndpoint, DeviceTarget, DeviceDirectory, DeviceTicket } from '@monkeyai/protocol'
+import type { RuntimeEndpoint, DeviceTarget, DeviceDirectory, DeviceTicket, RemoteServiceStatus } from '@monkeyai/protocol'
 import { ErrorCode } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { activateBrowserRuntime, browserService, closeBrowserRuntime, setBrowserCapabilityListener } from './browser/setup'
@@ -30,8 +30,13 @@ export function setSessionDeletedListener(listener: typeof onSessionDeleted): vo
 /** runtime 的本机 HTTP 面变了（就绪给地址、退出或停止给 null）：设计能力进程据此重连 */
 let onEndpoint: (endpoint: RuntimeEndpoint | null) => void = () => {}
 export function setRuntimeEndpointListener(listener: typeof onEndpoint): void { onEndpoint = listener }
-let onDeviceRemoteChanged: () => void = () => {}
-export function setDeviceRemoteChangedListener(listener: () => void): void { onDeviceRemoteChanged = listener }
+/** null 表示宿主状态已作废，仅清理本机资源，不触发页面查询。 */
+let onDeviceRemoteChanged: (status: RemoteServiceStatus | null) => void = () => {}
+let remoteStatusSequence = 0
+export function setDeviceRemoteChangedListener(listener: typeof onDeviceRemoteChanged): void {
+  onDeviceRemoteChanged = listener
+  void refreshDeviceRemoteStatus()
+}
 let onDeviceScopeChanged: () => void = () => {}
 export function setDeviceScopeChangedListener(listener: () => void): void { onDeviceScopeChanged = listener }
 
@@ -83,6 +88,30 @@ let reloadWhenReady: { accountId: string; server: string } | null = null
 
 export function runtimeStatus(): RuntimeStatus {
   return status
+}
+
+// ---- 本机远程状态 ----
+// 无窗口时也读取保存的开关；账号、进程或新通知变化后丢弃旧响应。
+function clearDeviceRemoteStatus(): void {
+  remoteStatusSequence++
+  onDeviceRemoteChanged(null)
+}
+
+async function refreshDeviceRemoteStatus(): Promise<void> {
+  const request = ++remoteStatusSequence
+  const proc = child, selected = endpoint, account = currentAccount()
+  if (quitting || !proc || !selected || status !== 'ready' || !account || activeAccountId !== account.id || activeServerUrl !== account.server.url) {
+    onDeviceRemoteChanged(null)
+    return
+  }
+  const current = () => !quitting && request === remoteStatusSequence && child === proc && endpoint === selected && currentAccount() === account
+  try {
+    const value = await runtimeRequest<RemoteServiceStatus>(M.deviceRemoteStatus.name, {})
+    if (current()) onDeviceRemoteChanged(value)
+  } catch {
+    // 暂时读不到状态不改变同一进程已确认的开关；能力连接恢复后会再次读取。
+    if (current()) writeLog('warn', 'main', 'remote access state refresh failed')
+  }
 }
 
 /** 连续启动失败后的熔断：期间不再拉起运行时，连接请求直接失败 */
@@ -220,6 +249,7 @@ async function start(account: Account): Promise<void> {
     reloadWhenReady = null
     status = 'exited'
     endpoint = null
+    clearDeviceRemoteStatus()
     restart = recordUnexpectedExit(restart, Date.now())
     // 等 ready 的连接请求立刻失败，不必等到超时；页面会按自己的节奏重连
     settleReadyWaiters(new Error(ErrorCode.runtimeExited))
@@ -263,6 +293,7 @@ function waitBackoff(ms: number): Promise<boolean> {
 function stop(): Promise<void> {
   // child 在收尾开始时就置空；重复停止必须等同一进程真正结束。
   if (stopping) return stopping
+  clearDeviceRemoteStatus()
   capabilities?.disconnect()
   if (endpoint) onEndpoint(null)
   closeBrowserRuntime()
@@ -592,11 +623,15 @@ export function setupRuntime(options: { webOrigin: string; WebSocket?: typeof We
     providers: options.browserControl === false ? [] : [browserCapability(browserService, app.getVersion())],
     // runtime 删会话时广播给所有连接：收掉这个会话的终端与预览
     onSessionDeleted: sessionId => { if (activeAccountId) onSessionDeleted(activeAccountId, sessionId) },
-    onDeviceRemoteChanged: () => onDeviceRemoteChanged(),
+    onDeviceRemoteChanged: () => { void refreshDeviceRemoteStatus() },
     log: line => console.warn(line),
   })
   setBrowserCapabilityListener(() => host.refresh('browser'))
-  setAccountChangeListener(() => { deviceWindows.invalidate(); deviceConnections.clear(); serverIdentity = null; onDeviceScopeChanged(); void syncRuntimeToAccount() })
+  setAccountChangeListener(() => {
+    clearDeviceRemoteStatus()
+    deviceWindows.invalidate(); deviceConnections.clear(); serverIdentity = null; onDeviceScopeChanged()
+    void syncRuntimeToAccount().then(refreshDeviceRemoteStatus)
+  })
   setBeforeAccountUpdate(accountId => {
     deviceWindows.invalidate()
     deviceConnections.clear(); serverIdentity = null; onDeviceScopeChanged()

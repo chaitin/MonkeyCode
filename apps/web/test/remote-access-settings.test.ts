@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实远程设置组件、React DOM 和宿主状态替身。
- * [OUTPUT]: 验证开关请求、通知重读和迟到响应隔离；行菜单重命名不受在线状态限制，仅在线设备常驻打开按钮。
+ * [OUTPUT]: 验证开关请求、平台待命说明、通知重读和迟到响应隔离；行菜单重命名不受在线状态限制，仅在线设备常驻打开按钮。
  * [POS]: 设置页的异步身份边界回归；控件原语只替换为原生表单元素。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -16,6 +16,20 @@ const dom = createMarkdownDom()
 const { createRoot } = await import('react-dom/client')
 after(() => dom.close())
 
+test('power guidance follows the actual host platform and is explained before enabling remote access', async t => {
+  for (const platform of ['darwin', 'win32', 'linux', 'ohos']) {
+    const f = await fixture(t, state(false), { platform })
+    const supported = platform === 'darwin' || platform === 'win32'
+    const description = document.getElementById(f.toggle().getAttribute('aria-describedby')!)
+    assert.equal(description?.textContent, supported ? 'settings.remoteAccess.keepAwakeHint' : 'settings.remoteAccess.keepAwakeUnavailableHint')
+    assert.doesNotMatch(f.node.textContent ?? '', /lidWindowsHint|lidMacHint/)
+    await React.act(async () => { f.toggle().click() })
+    assert.deepEqual(f.writes, [true], 'power guidance never adds another remote access write')
+    if (supported) assert.match(f.node.textContent ?? '', new RegExp(platform === 'win32' ? 'lidWindowsHint' : 'lidMacHint'))
+    else assert.doesNotMatch(f.node.textContent ?? '', /keepAwakeHint|lidWindowsHint|lidMacHint/)
+  }
+})
+
 function state(enabled: boolean, phase: RemoteServiceStatus['phase'] = enabled ? 'online' : 'disabled'): RemoteServiceStatus {
   return { phase, supported: true, device: { identity: { serverId: 'server', userId: 'user', machineId: 'machine' }, publicKey: 'public', enabled, pendingRevoke: false, generation: 1, registrationVersion: 1, grantVersion: 1 } }
 }
@@ -25,7 +39,7 @@ function deferred<T>() {
   return { promise, resolve }
 }
 
-async function fixture(t: import('node:test').TestContext, initial = state(false), options: { directory?: boolean; target?: DeviceTarget | null; listError?: string; devices?: DeviceDirectory['devices'] } = {}) {
+async function fixture(t: import('node:test').TestContext, initial = state(false), options: { platform?: string; directory?: boolean; target?: DeviceTarget | null; listError?: string; devices?: DeviceDirectory['devices'] } = {}) {
   let logouts = 0
   const account = create(() => ({ account: { id: 'account-a', server: { url: 'https://server.test' } }, logout: async () => { logouts++ } }))
   const listeners = new Set<() => void>()
@@ -34,7 +48,7 @@ async function fixture(t: import('node:test').TestContext, initial = state(false
   let settingsCloses = 0
   let statusReads = 0, directoryReads = 0
   let value = initial
-  const host = { devices: {
+  const host = { platform: options.platform ?? 'darwin', devices: {
     target: async () => options.target ?? null,
     list: async () => { directoryReads++; if (options.listError) throw new Error(options.listError); return { supported: true, devices: options.devices ?? [] } },
     open: async (machineId: string, options?: { newWindow?: boolean }) => { opens.push({ machineId, options }) },
@@ -56,7 +70,7 @@ async function fixture(t: import('node:test').TestContext, initial = state(false
     '@/shared/errors': { errorMessage: (error: unknown) => error instanceof Error ? error.message : String(error) },
     '@/shared/notify-error': { notifyError: () => {} },
     '@monkeyai/ui/components/button': { Button: ({ children, variant: _variant, size: _size, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: string; size?: string }) => React.createElement('button', props, children) },
-    '@monkeyai/ui/components/switch': { Switch: ({ checked, disabled, onCheckedChange }: { checked: boolean; disabled: boolean; onCheckedChange: (value: boolean) => void }) => React.createElement('button', { role: 'switch', 'aria-checked': checked, disabled, onClick: () => onCheckedChange(!checked) }) },
+    '@monkeyai/ui/components/switch': { Switch: ({ checked, disabled, onCheckedChange, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { checked: boolean; onCheckedChange: (value: boolean) => void }) => React.createElement('button', { ...props, role: 'switch', 'aria-checked': checked, disabled, onClick: () => onCheckedChange(!checked) }) },
     '@monkeyai/ui/components/dropdown-menu': { DropdownMenuItem: (props: React.ButtonHTMLAttributes<HTMLButtonElement>) => React.createElement('button', props) },
   })
   const component = options.directory ? 'DeviceDirectorySection' : 'RemoteAccessSection'

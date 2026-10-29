@@ -62,6 +62,7 @@
 - `data-storage.test.mjs`：后台清理按条件等待，允许全量并行调度且超时明确失败；用 Electron 与账号替身验证存储位置 IPC：计划 token 只用一次、确认前复查目标、重新开始只用于空目标且不删原数据、放不下现有数据时仍可重新开始、位置记录所在文件夹不能选、记录损坏不覆盖、环境变量锁定、Windows 以外不能更改、只在迁移目标上且密钥确认后才删旧数据、确认迁移取消待删、迁移已提交时才去掉残留的未完成标识、启动后的收拾不碰当前数据、失败残留只收一次、回滚没删干净的半截副本按记下的范围接着删；更新正在安装时拒绝选择与确认且不用掉这次选择，确认途中开始安装也拒绝并收掉新建的目标，排定迁移后对更新器可见。
 - `desktop-entry.test.mjs`：临时 XDG 目录验证 Linux + Wayland + AppImage 的入口检测、图标安装和提示开关；覆盖原子替换失败及重试、权限保留、既有 .tmp 文件或链接隔离、悬空与循环链接，以及目录链接和 .. 的组合；缺失父目录、非目录组件和权限错误不能导致无关文件被覆盖。
 - `dropped-files.test.mjs`：验证 dropped-files 的行为。
+- `device-access.test.mjs`：真实主进程模块搭配电源替身，验证无窗口接电待命、断网保持、拔电与退出释放、休眠恢复顺序及不支持的平台；真实 CapabilityHost 验证首次连接、重连和迟到连接的状态重读边界，不改变测试机器电源设置。
 - `device-windows.test.mjs`：窗口固定设备、账号代次、旧服务端本机作用域与不可变绑定的回归。
 - `device-connections.test.mjs`：票据串行申请、失败重验、迟到失败隔离、暂时故障保留连接，以及关窗复用、闲置到期与账号隔离。
 - `device-directory.test.mjs`：验证设备改名身份透传、字节校验与原因码；验证二进制导出与远程下载的独立 IPC 契约；窗口目标、复用与账号关闭；真实 preload 验证图片交互，远程页面只准入视口及读取诊断，本机执行操作仍隔离。
@@ -105,7 +106,7 @@
 - `resource-runtime-smoke.mjs`：真实 Electron 验证资源配置、逐轮规则启停和来源隔离；main 经 stdin 发送 init，从 stdout 读取 ready，再以无 Origin 的本机客户端经 WebSocket 连 /acp。按本轮用户内容定位模型请求，允许追加提醒，历史提问不能替代缺失请求；缺请求明确失败，临时目录清理有限重试。
 - `restart-policy.test.mjs`：验证 restart-policy 的行为。
 - `runtime-cli.test.mjs`：真实子进程模拟 login/logout；验证页面选项、保存握手、取消与超时。
-- `runtime-supervisor.test.mjs`：覆盖三平台监督、重复退出与启动竞态；真实 NSIS SDK 验证安装等待 runtime 收尾；使用 Electron 22 形状的 frame 验证端点、设备和状态查询，重载或销毁拒绝迟到凭据。
+- `runtime-supervisor.test.mjs`：覆盖三平台监督、重复退出与启动竞态；真实 NSIS SDK 验证安装等待 runtime 收尾；使用 Electron 22 形状的 frame 验证端点、设备和状态查询，重载或销毁拒绝迟到凭据。远程状态核对后台读取、失败保留、请求乱序及账号和进程隔离；串联真实监督器、设备访问和 IPC，验证通知触发页面重读时，账号停用仍提前释放防休眠且不重启旧进程。
 - `secure-storage-help.test.mjs`：验证安装命令、钱包保护、D-Bus 会话复用和分页动作；覆盖同步剪贴板、异步写入完成前不报成功、延迟失败可手动处理，以及不可达地址、旧控制 socket 与安装后重新检测。
 - `session-notifications.test.mjs`：验证系统通知的窗口归属、跨设备同名隔离、旧点击和页面重载回收。
 - `tray-menu.test.mjs`：托盘菜单文案按 prefs 的 locale 取中英两套；主进程没有 i18n 库，这里核对映射、语言解析与按语言的产品名。

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖当前账号、宿主远程访问接口、状态通知与页面刷新序号。
- * [OUTPUT]: 提供本机远程访问切换开关；仅显示过渡状态和故障，统一由设备工具栏刷新。
+ * [OUTPUT]: 提供本机远程访问切换开关、接电待命说明和平台合盖指引；状态统一由设备工具栏刷新。
  * [POS]: 设备设置的本机入口；状态归 runtime，账号变化后丢弃旧响应。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -17,6 +17,8 @@ import { notifyError } from '@/shared/notify-error'
 export function RemoteAccessSection({ refreshKey = 0 }: { refreshKey?: number }) {
   const { t } = useTranslation()
   const id = useId()
+  const platform = getHost().platform
+  const powerSupported = platform === 'darwin' || platform === 'win32'
   const account = useAuth(s => s.account)
   const logout = useAuth(s => s.logout)
   const accountKey = JSON.stringify([account?.id, account?.server.url])
@@ -72,9 +74,13 @@ export function RemoteAccessSection({ refreshKey = 0 }: { refreshKey?: number })
   return (
     <div className="min-w-0">
       <div className="flex min-h-14 items-center justify-between gap-4 py-3">
-        <label htmlFor={id} className="text-sm">{t('settings.remoteAccess.allow')}</label>
-        <Switch id={id} checked={enabled} disabled={saving || !status || (!status.supported && !enabled)} onCheckedChange={value => { void change(value) }} />
+        <div className="min-w-0 space-y-1">
+          <label htmlFor={id} className="text-sm">{t('settings.remoteAccess.allow')}</label>
+          <p id={`${id}-hint`} className="text-xs leading-relaxed text-muted-foreground">{t(powerSupported ? 'settings.remoteAccess.keepAwakeHint' : 'settings.remoteAccess.keepAwakeUnavailableHint')}</p>
+        </div>
+        <Switch id={id} aria-describedby={`${id}-hint`} checked={enabled} disabled={saving || !status || (!status.supported && !enabled)} onCheckedChange={value => { void change(value) }} />
       </div>
+      {enabled && powerSupported && <p className="pb-3 text-xs leading-relaxed text-muted-foreground">{t(platform === 'win32' ? 'settings.remoteAccess.lidWindowsHint' : 'settings.remoteAccess.lidMacHint')}</p>}
       {(pending || message) && <div className="space-y-2 pb-4">
         {message ? <p role="alert" className="text-xs leading-relaxed text-destructive">{message}</p>
           : <p role="status" aria-live="polite" className="text-xs text-muted-foreground">{saving ? t('settings.remoteAccess.saving') : t(`settings.remoteAccess.phases.${status?.phase ?? 'checking'}`)}</p>}

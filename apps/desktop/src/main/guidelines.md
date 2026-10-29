@@ -52,7 +52,7 @@
 - `device-directory.ts`：可信设备选择、别名写入与工作台入口；改名校验完整设备身份和别名字节预算，经控制端账号请求提交，仅应用页面可调用。账号、设置与结构化读取诊断独立准入，本机执行及访问开关仍隔离；失败原因码交给界面。
 - `device-session.ts`：按账号和完整设备键生成短分区目录，首次打开原子迁移旧目录并保留恢复记录；冲突或迁移失败拒绝空分区回退。协议走平台，控制面 HTTP/WS 来源写入响应头 CSP，不改 HTML 正文；仅未打包且同源的开发页面按实际内联脚本哈希授权 React Refresh，HTML 导航去除缓存校验头且响应不缓存，避免 304 丢失 CSP；打包页面保持 script-src 'self'；账号删除覆盖新旧目录。开发协议代理的外部请求复用内置 CA 验证与证书错误码。
 - `design-csp.ts`：保存渲染进程上报的设计资源 origin，为 HTML 响应生成唯一的响应头 CSP；页面 meta CSP 已删除，data:/blob: 与远程 origin 只进 img/media/connect。
-- `device-access.ts`：本机远程访问的可信 IPC 与状态通知；休眠前暂停、恢复后重建授权，事件按顺序提交。
+- `device-access.ts`：本机远程访问的可信 IPC 与状态通知；macOS/Windows 按保存的开关在接电时阻止空闲休眠、允许熄屏，断网仍待命；拔电、runtime 作废、休眠和退出释放。状态作废仅清理本机请求，不广播页面重查，避免停用账号时重启旧进程。其他平台不推断供电状态。休眠前暂停、恢复后重建授权，事件按顺序提交。
 - `edit-commands.ts`：右键菜单画在渲染层（和终端面板的菜单同一套样式），但动作留在原生。
 - `env.d.ts`：实现 env.d 的模块边界。
 - `file-save.ts`：可信主窗口经原生保存对话框保存二进制，写入完成才返回成功。saveSlideDeck 只取得工作区已有 presentation.pptx 快照并原样另存，不读取清单/报告、不生成或校验排版；拒绝越界链接，文件缺失不自动生成。取消不写入，不接收 renderer 指定落盘路径，也不经 Chromium 下载队列。
@@ -84,7 +84,7 @@
 - `restart-policy.ts`：运行时监督的重启策略：意外退出后按指数退避重新拉起，连续失败进入熔断。
 - `runtime-bin.ts`：定位 runtime、引擎、Office 预览及 DPAPI 程序；安装版从 Resources/bin/ 读取，鸿蒙使用固定 libs/arm64 目录；开发版从 resources/bin/<os>-<arch>/ 读取且允许环境变量覆盖。
 - `runtime-cli.ts`：驱动 runtime 登录与退出子命令；经 stdin 交数据密钥，按宿主能力传入 --desktop-return 的固定地址。
-- `runtime.ts`：从装配入口取得 WebSocket，按平台准备子进程环境与系统信息；本机 runtime 监督（烟测用 stopRuntime 收尾）、页面端点、控制端账号业务代理与原生传输作用域；runtimeReasonError 把 runtime 信封里的原因码转成 Error 以便跨 IPC；按固定目标换票，握手失败可提交原票据重新核验；异步返回复核账号和 IPC 捕获的 frame 身份，账号变化清理绑定；重复停止共用收尾，退出期间禁止启动。
+- `runtime.ts`：从装配入口取得 WebSocket，按平台准备子进程环境与系统信息；本机 runtime 监督（烟测用 stopRuntime 收尾）、页面端点、控制端账号业务代理与原生传输作用域；runtimeReasonError 把 runtime 信封里的原因码转成 Error 以便跨 IPC；按固定目标换票，握手失败可提交原票据重新核验；异步返回复核账号和 IPC 捕获的 frame 身份，账号变化清理绑定；重复停止共用收尾，退出期间禁止启动。本机远程状态不依赖窗口读取，连接恢复后重读；按请求序号、账号与进程丢弃迟到结果，停止和换账号先用 null 通知主进程清理资源，此信号不要求页面重查。
 - `secure-storage-dialog.ts`：只读探测 Linux 组件和 D-Bus 服务；启动、登录与托盘共用分页指引，安装后重新检测会话；剪贴板兼容同步/异步返回，实际完成后才提示复制成功，异步失败仍保留手动指引。
 - `secure-storage-help.ts`：生成中英文安装和恢复步骤；优先复用已知 D-Bus 会话，未知连接要求排查，KWallet 用户保留原钱包。
 - `session-notifications.ts`：系统通知绑定工作台；同名会话跨设备互不替换，点击显示原工作台，页面关闭或重载回收提醒。

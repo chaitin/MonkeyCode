@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 无运行时依赖，文案采用静态资源对象。
- * [OUTPUT]: 提供 settingsEn；设备按运行方式接入，平台限制仅在安装步骤说明，提供设备重命名、输入校验与必要状态恢复提示，保留外观、自定义主题色与快捷键文案。
+ * [OUTPUT]: 提供 settingsEn；设备接入、重命名、接电待命与合盖指引，输入校验、状态恢复及外观和快捷键文案。
  * [POS]: locales 的设置文案模块，由 en-US.ts 合并到 settings 命名空间。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -46,6 +46,10 @@ export const settingsEn = {
   },
   remoteAccess: {
     thisComputer: 'This computer', allow: 'Allow access from other devices',
+    keepAwakeHint: 'When enabled, keeps this computer awake while plugged in and allows the screen to turn off. On battery, your system sleep settings apply.',
+    keepAwakeUnavailableHint: 'For remote access, keep this computer awake, connected to the internet, and this app running.',
+    lidWindowsHint: 'To use with the lid closed, open Power Options and set “When I close the lid” to “Do nothing” for plugged-in power. Choosing Sleep or quitting the app makes this computer unavailable.',
+    lidMacHint: 'To use with the lid closed, connect power, an external display, and a keyboard and mouse. Choosing Sleep or quitting the app makes this computer unavailable.',
     saving: 'Saving…', refresh: 'Refresh status', relogin: 'Sign out and sign in again', failed: 'Remote access could not be updated. Check your connection or sign in again, then retry.', failedWithCode: 'Remote access could not be updated. Check your connection or sign in again, then retry. Error code {{code}}',
     phases: { idle: 'Not connected', checking: 'Checking remote access', disabled: 'Remote access is off', connecting: 'Connecting', online: 'Connected and available to other devices', revocation_pending: 'Local access is off; syncing with the server', unsupported: 'This server does not support remote access yet', paused: 'Remote access is paused', error: 'Remote access is unavailable' },
     reasons: { remote_access_unsupported: 'This server does not support remote access yet.', device_process_conflict: 'Another process is using this device identity. Exit that instance first.', device_revoked: 'Remote access is off. Enable remote access again on that device.', permission_denied: 'This login does not have remote access permission. Sign out and sign in again; the permission is requested at sign-in.', device_identity_required: 'Sign in again to confirm this computer’s identity.', device_identity_mismatch: 'The device identity does not match the current account or server.', device_state_unavailable: 'The device state could not be saved. Check local storage.', device_revocation_pending: 'The previous disable operation is still syncing. Wait before enabling access again.', authorization_state_unavailable: 'The server cannot verify permissions right now. Try again shortly.' },

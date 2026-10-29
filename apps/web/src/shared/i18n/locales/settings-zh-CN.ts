@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 无运行时依赖，文案采用静态资源对象。
- * [OUTPUT]: 提供 settingsZh；设备按运行方式接入，平台限制仅在安装步骤说明，提供设备重命名、输入校验与必要状态恢复提示，保留外观、自定义主题色与快捷键文案。
+ * [OUTPUT]: 提供 settingsZh；设备接入、重命名、接电待命与合盖指引，输入校验、状态恢复及外观和快捷键文案。
  * [POS]: locales 的设置文案模块，由 zh-CN.ts 合并到 settings 命名空间。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -46,6 +46,10 @@ export const settingsZh = {
   },
   remoteAccess: {
     thisComputer: '这台电脑', allow: '允许其他设备远程访问',
+    keepAwakeHint: '开启后，接通电源时保持电脑唤醒，屏幕可正常关闭。使用电池时遵循系统睡眠设置。',
+    keepAwakeUnavailableHint: '远程访问期间，请保持电脑唤醒、联网并运行本应用。',
+    lidWindowsHint: '合盖使用：请在系统电源选项中，将接通电源时的“关闭盖子的操作”设为“不采取任何操作”。手动睡眠或退出应用后将无法访问。',
+    lidMacHint: '合盖使用需要接通电源、连接外接显示器和键盘鼠标。手动睡眠或退出应用后将无法访问。',
     saving: '正在保存…', refresh: '刷新状态', relogin: '退出并重新登录', failed: '暂时无法更新远程访问，请检查网络或重新登录后重试。', failedWithCode: '暂时无法更新远程访问，请检查网络或重新登录后重试。错误代码 {{code}}',
     phases: { idle: '尚未连接', checking: '正在检查远程访问', disabled: '远程访问已关闭', connecting: '正在连接', online: '已连接，可从其他设备访问', revocation_pending: '本机访问已关闭，正在同步服务器', unsupported: '当前服务器尚未提供远程访问', paused: '远程访问已暂停', error: '远程访问暂不可用' },
     reasons: { remote_access_unsupported: '当前服务器尚未提供远程访问。', device_process_conflict: '这个设备身份已由另一个进程使用，请先退出另一实例。', device_revoked: '远程访问已关闭，请在该设备上重新开启远程访问。', permission_denied: '当前登录没有远程访问权限。退出登录后重新登录一次，登录时会申请这项权限。', device_identity_required: '请重新登录以确认这台电脑的身份。', device_identity_mismatch: '设备身份与当前账号或服务器不一致。', device_state_unavailable: '无法保存设备状态，请检查本机存储。', device_revocation_pending: '正在同步之前的关闭操作，完成后可重新开启。', authorization_state_unavailable: '服务器暂时无法核验权限，请稍后重试。' },

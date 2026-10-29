@@ -1,27 +1,67 @@
 /**
- * [INPUT]: 依赖可信窗口 IPC、本机 runtime 请求和系统休眠事件。
- * [OUTPUT]: 提供本机远程访问状态、开关及状态通知的宿主接缝。
- * [POS]: 设置页只经 main 修改本机发布状态；网络凭据保留在 runtime。
+ * [INPUT]: 依赖可信窗口 IPC、本机 runtime 状态、Electron 电源事件与防休眠接口。
+ * [OUTPUT]: 提供本机远程访问开关和状态通知；macOS/Windows 开启访问且接电时阻止空闲休眠，允许熄屏。
+ * [POS]: 主进程持有防休眠请求；runtime 状态失效仅释放本机请求，不触发页面查询；拔电、休眠与退出也释放。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { powerMonitor } from 'electron'
+import { app, powerMonitor, powerSaveBlocker } from 'electron'
 import type { RemoteServiceStatus } from '@monkeyai/protocol'
 import { ErrorCode } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { flag, handle, liveWindows } from './ipc'
 import { localRuntimeRequest, runtimeReasonError, runtimeRequest, runtimeStatus, setDeviceRemoteChangedListener } from './runtime'
+import { writeLog } from './logging'
 
 export function setupDeviceAccess(): void {
+  // ---- 接电待命 ----
+  // 电源切换事件仅在这两个平台受支持；未知平台不把“读不到电池”当成接电。
+  const powerSupported = process.platform === 'darwin' || process.platform === 'win32'
+  let enabled = false, suspended = false, quitting = false
+  let blockerId: number | undefined
+  const syncPower = () => {
+    let keepAwake = false
+    try {
+      keepAwake = powerSupported && enabled && !suspended && !quitting && powerMonitor.isOnBatteryPower() === false
+    } catch {
+      writeLog('warn', 'main', 'remote access power source unavailable')
+    }
+    try {
+      if (keepAwake && blockerId === undefined) {
+        blockerId = powerSaveBlocker.start('prevent-app-suspension')
+      } else if (!keepAwake && blockerId !== undefined) {
+        powerSaveBlocker.stop(blockerId)
+        blockerId = undefined
+      }
+    } catch {
+      writeLog('warn', 'main', 'remote access sleep prevention update failed')
+    }
+  }
+
+  // ---- 本机访问入口 ----
   handle('device:remote:status', args => [args[0] === undefined ? false : flag(args[0], ErrorCode.invalidRequest)] as [boolean], (event, refresh) => localRuntimeRequest<RemoteServiceStatus>(event.sender, M.deviceRemoteStatus.name, { refresh }))
   handle('device:remote:set', args => [flag(args[0], ErrorCode.invalidRequest)] as [boolean], async (event, enabled) => {
     try { return await localRuntimeRequest<RemoteServiceStatus>(event.sender, M.deviceRemoteSet.name, { enabled }) }
     catch (error) { throw runtimeReasonError(error) }
   })
-  setDeviceRemoteChangedListener(() => {
+  setDeviceRemoteChangedListener(status => {
+    // 隧道暂时断线仍按已保存的开启意图待命。
+    enabled = status?.device?.enabled === true
+    syncPower()
+    // 状态失效只清理主进程；页面重查会自动启动 runtime，可能重启正在停用的旧账号。
+    if (status === null) return
     for (const win of liveWindows()) win.webContents.send('device:remote:changed')
   })
+  if (powerSupported) {
+    powerMonitor.on('on-ac', syncPower)
+    powerMonitor.on('on-battery', syncPower)
+  }
+  app.once('before-quit', () => { quitting = true; syncPower() })
+
+  // ---- 休眠与恢复 ----
   let powerChanges = Promise.resolve()
   const changePower = (state: 'suspend' | 'resume') => {
+    suspended = state === 'suspend'
+    syncPower()
     powerChanges = powerChanges.catch(() => {}).then(async () => {
       if (runtimeStatus() === 'ready') await runtimeRequest(M.deviceRemotePower.name, { state })
     }).catch(() => {})

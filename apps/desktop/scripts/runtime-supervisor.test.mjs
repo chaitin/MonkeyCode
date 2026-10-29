@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖主进程监督器、更新宿主、真实 NSIS 更新器及可注入的平台与进程替身。
- * [OUTPUT]: 验证三平台监督、Electron 22 frame 的端点和设备请求；Windows 安装器等待 runtime 收尾。
+ * [INPUT]: 依赖主进程监督器、设备访问与 IPC 模块、更新宿主、真实 NSIS 更新器及平台与进程替身。
+ * [OUTPUT]: 验证三平台监督、远程状态隔离和停止通知不重启旧账号；Electron 22 frame 查询与 Windows 安装器收尾。
  * [POS]: 宿主监督契约验证；每例限时，断开和拒绝均由测试显式等待。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -19,6 +19,98 @@ const desktop = fileURLToPath(new URL('../src/main/', import.meta.url))
 const userId = '00000000-0000-4000-8000-000000000010'
 const tick = () => new Promise(resolve => setImmediate(resolve))
 const settle = async () => { for (let i = 0; i < 6; i++) await tick() }
+
+test('remote access teardown releases power without a renderer query restarting the old account', async (t, platform) => {
+  const f = fixture(t, { platform, exitOnStop: false }), active = new Set(), received = [], failures = []
+  const power = new EventEmitter()
+  power.isOnBatteryPower = () => false
+  const electron = { ...f.electron, app: { ...f.electron.app, once() {} }, powerMonitor: power, powerSaveBlocker: {
+    start: () => { active.add(0); return 0 }, stop: id => active.delete(id),
+  } }
+  f.capability.answer = async () => ({ phase: 'online', supported: true, device: { enabled: true } })
+  // ---- 模拟设备页收到通知后，经真实 IPC 重读本机状态 ----
+  f.webContents.send = channel => {
+    if (channel === 'device:remote:changed') queueMicrotask(() => {
+      void f.invoke('device:remote:status').then(value => received.push(value), error => failures.push(error))
+    })
+  }
+  try {
+    await f.runtime.syncRuntimeToAccount(); f.children[0].ready()
+    loadModule(join(desktop, 'device-access.ts'), {
+      electron, './runtime': f.runtime, './ipc': loadModule(join(desktop, 'ipc.ts'), { electron }), './logging': { writeLog() {} },
+    }, f.hostProcess).setupDeviceAccess()
+    await settle()
+    assert.equal(received.length, 1, 'confirmed state still reaches the renderer through IPC')
+    assert.equal(active.size, platform === 'linux' ? 0 : 1)
+    const stopping = f.beforeAccountUpdate(userId)
+    await settle()
+    assert.equal(active.size, 0, 'power is released before the old process exits')
+    assert.equal(f.children[0].exitCode, null)
+    f.children[0].crash(0)
+    await stopping; await settle()
+    assert.equal(f.children.length, 1, 'account teardown must not spawn another process')
+    assert.equal(f.runtime.runtimeStatus(), 'stopped')
+    assert.equal(received.length, 1, 'internal invalidation does not ask the renderer to restart the runtime')
+    assert.deepEqual(failures, [])
+  } finally {
+    f.webContents.send = () => {}
+    f.logout()
+    for (const child of f.children) child.crash(0)
+    await f.runtime.stopRuntime()
+  }
+})
+
+test('remote access state is observed without a window and stale notifications cannot overwrite newer intent', async (t, platform) => {
+  const f = fixture(t, { platform }), observed = []
+  f.runtime.setDeviceRemoteChangedListener(value => observed.push(value))
+  assert.deepEqual(observed, [null])
+  await f.runtime.syncRuntimeToAccount()
+  f.children[0].ready()
+  const enabled = { phase: 'online', device: { enabled: true } }
+  f.capability.answer = async () => enabled
+  f.capability.options.onDeviceRemoteChanged()
+  await settle()
+  assert.equal(observed.at(-1), enabled)
+  assert.equal(f.capability.requests.at(-1).method, '_monkeyai/device/remote/status')
+
+  const count = observed.length
+  f.capability.answer = async () => { throw Error('temporarily unavailable') }
+  f.capability.options.onDeviceRemoteChanged(); await settle()
+  assert.equal(observed.length, count, 'a failed read does not invent a disabled switch')
+  const pending = []
+  f.capability.answer = () => new Promise(resolve => pending.push(resolve))
+  f.capability.options.onDeviceRemoteChanged()
+  f.capability.options.onDeviceRemoteChanged()
+  const disabled = { phase: 'disabled', device: { enabled: false } }
+  pending[1](disabled); await settle()
+  pending[0](enabled); await settle()
+  assert.equal(observed.at(-1), disabled, 'an earlier status response cannot reacquire power after disable')
+})
+
+test('remote state invalidation precedes account teardown and discards old process responses after restart', async (t, platform) => {
+  const f = fixture(t, { platform }), observed = []
+  f.runtime.setDeviceRemoteChangedListener(value => observed.push(value))
+  await f.runtime.syncRuntimeToAccount(); f.children[0].ready()
+  const pending = []
+  f.capability.answer = () => new Promise(resolve => pending.push(resolve))
+  f.capability.options.onDeviceRemoteChanged()
+  f.switchAccount({ id: '00000000-0000-4000-8000-000000000020', user: { id: '00000000-0000-4000-8000-000000000020' }, server: { kind: 'private', url: 'https://other.invalid' } })
+  assert.equal(observed.at(-1), null)
+  pending[0]({ device: { enabled: true } }); await settle()
+  assert.equal(observed.at(-1), null)
+  f.children[1].ready()
+  f.capability.options.onDeviceRemoteChanged()
+  await f.runtime.stopRuntime()
+  await f.runtime.syncRuntimeToAccount(); f.children[2].ready()
+  pending[1]({ device: { enabled: true } }); await settle()
+  assert.equal(observed.at(-1), null, 'same account and port cannot reuse the old process response')
+  const enabled = { phase: 'connecting', device: { enabled: true } }
+  f.capability.answer = async () => enabled
+  f.capability.options.onDeviceRemoteChanged(); await settle()
+  assert.equal(observed.at(-1), enabled)
+  f.children[2].crash()
+  assert.equal(observed.at(-1), null, 'an unexpected runtime exit releases the native power request')
+})
 
 test('native upload scope cannot survive account changes or a main-frame reload', async (t, platform) => {
   const f = fixture(t, { platform })
@@ -98,6 +190,7 @@ function fixture(t, { platform, exitOnStop = true, runtimeBin = () => '/bin/monk
   let account = { id: userId, user: { id: userId, name: 'User' }, server: { kind: 'private', url: 'https://server.invalid' }, lastUsedAt: '' }
   const children = [], handlers = new Map(), logged = [], capability = { requests: [], connects: [], answer: async () => ({}) }
   let accountChanged = () => {}
+  let beforeAccountUpdate = async () => {}
   let logoutHook = async () => false
   let reloadHook = async () => false
   let legacy = null
@@ -142,7 +235,7 @@ function fixture(t, { platform, exitOnStop = true, runtimeBin = () => '/bin/monk
   const accounts = {
     currentAccount: () => account, profileDir: id => `/profiles/${id}`, getDataKey: () => 'synthetic-key',
     legacyCredentials: () => legacy, dropLegacyCredentials: id => dropped.push(id),
-    setAccountChangeListener: fn => { accountChanged = fn }, setBeforeAccountUpdate: () => {}, setLogoutHook: fn => { logoutHook = fn }, setReloadCredentialsHook: fn => { reloadHook = fn },
+    setAccountChangeListener: fn => { accountChanged = fn }, setBeforeAccountUpdate: fn => { beforeAccountUpdate = fn }, setLogoutHook: fn => { logoutHook = fn }, setReloadCredentialsHook: fn => { reloadHook = fn },
   }
   // main 的能力连接：记下 runtime 地址、它发的请求，并能替 runtime 推会话删除
   class CapabilityHost {
@@ -157,9 +250,10 @@ function fixture(t, { platform, exitOnStop = true, runtimeBin = () => '/bin/monk
   const runtime = loadModule(join(desktop, 'runtime.ts'), { electron, './os-info': { deviceName: () => 'test-host', osName: () => ({ darwin: 'macos', win32: 'windows', linux: 'linux' })[platform], osVersion: () => '6.0.0' }, './prefs': { machineId: () => '20000000-0000-4000-8000-000000000001', readPrefs: () => ({}) }, 'node:child_process': childProcess, './accounts': accounts, './runtime-bin': { runtimeBin, engineBin: () => '/bin/ohmyagent' }, './runtime-env': loadModule(join(desktop, 'runtime-env.ts')), './browser/setup': { activateBrowserRuntime, closeBrowserRuntime() {}, browserService: () => null, setBrowserCapabilityListener() {} }, './browser/capability': { browserCapability: () => ({ id: 'browser', manifest: () => null }) }, '@monkeyai/capability-kit': { CapabilityHost }, './logging': { runtimeOutputLogger: stream => ({ write(chunk) { logged.push([stream, String(chunk)]) }, flush() {} }), writeLog() {} }, './device-windows': loadModule(join(desktop, 'device-windows.ts')), './device-connections': loadModule(join(desktop, 'device-connections.ts')), './restart-policy': loadModule(join(desktop, 'restart-policy.ts')), './ipc': loadModule(join(desktop, 'ipc.ts'), { electron }) }, hostProcess)
   t.after(() => { for (const child of children) child.crash(0) })
   runtime.setupRuntime({ webOrigin: 'app://monkeyai' })
-  const endpoint = () => handlers.get('runtime:endpoint')({ sender: webContents, senderFrame: webContents.mainFrame })
+  const invoke = (channel, ...args) => handlers.get(channel)({ sender: webContents, senderFrame: webContents.mainFrame }, ...args)
+  const endpoint = () => invoke('runtime:endpoint')
   const beforeQuit = () => { const event = { prevented: false, preventDefault() { this.prevented = true } }; appEvents.get('before-quit')(event); return event }
-  return { runtime, children, endpoint, logged, capability, quits, beforeQuit, dropped, electron, hostProcess, setLegacy: value => { legacy = value }, logoutHook: () => logoutHook(), reloadHook: (...args) => reloadHook(...args), logout: () => { account = null }, setAccount: next => { account = next }, switchAccount: next => { account = next; accountChanged() }, webContents }
+  return { runtime, children, endpoint, invoke, logged, capability, quits, beforeQuit, dropped, electron, hostProcess, beforeAccountUpdate: id => beforeAccountUpdate(id), setLegacy: value => { legacy = value }, logoutHook: () => logoutHook(), reloadHook: (...args) => reloadHook(...args), logout: () => { account = null }, setAccount: next => { account = next }, switchAccount: next => { account = next; accountChanged() }, webContents }
 }
 
 // 执行真实 SDK 的 quitAndInstall、安装参数与退出钩子；Electron 生命周期与进程启动使用替身。
