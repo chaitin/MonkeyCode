@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 MCP 配置、子进程管道、HTTP 与平台进程函数。
+ * [INPUT]: 依赖 MCP 配置、子进程管道、serverhttp 独立 TLS 客户端与平台进程函数。
  * [OUTPUT]: 提供 MCP 连接探测、工具发现与凭据脱敏。
  * [POS]: 运行时的独立探测入口；不依赖引擎会话。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -32,6 +32,7 @@ import (
 	"time"
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/engine"
+	"github.com/chaitin/MonkeyAI/runtime/internal/serverhttp"
 	"github.com/chaitin/MonkeyAI/runtime/internal/text"
 )
 
@@ -802,8 +803,12 @@ type httpTransport struct {
 	next            int64
 }
 
-func newHTTPTransport(server engine.MCPServer, secrets []string) *httpTransport {
-	return &httpTransport{url: server.URL, headers: server.Headers, secrets: secrets, client: &http.Client{}}
+func newHTTPTransport(server engine.MCPServer, secrets []string) (*httpTransport, error) {
+	client, err := serverhttp.NewClient(server.TLSInsecureSkipVerify)
+	if err != nil {
+		return nil, err
+	}
+	return &httpTransport{url: server.URL, headers: server.Headers, secrets: secrets, client: client}, nil
 }
 
 func (t *httpTransport) setProtocolVersion(version string) {
@@ -1020,6 +1025,9 @@ func (t *httpTransport) notify(ctx context.Context, method string, params any) e
 func (t *httpTransport) closedEarly() bool { return false }
 
 func (t *httpTransport) close() {
+	if t.client.Transport != nil {
+		defer t.client.CloseIdleConnections()
+	}
 	t.mu.Lock()
 	session := t.sessionID
 	t.mu.Unlock()
@@ -1216,7 +1224,11 @@ func ProbeMcpServer(ctx context.Context, server engine.MCPServer, opts ProbeOpti
 		stderrOf = stdio.tail.String
 		conn = stdio
 	} else {
-		conn = newHTTPTransport(server, secrets)
+		http, err := newHTTPTransport(server, secrets)
+		if err != nil {
+			return failure(err, server.Transport, false, ""), nil
+		}
+		conn = http
 	}
 	defer conn.close()
 	raw, err := conn.request(bounded, "initialize", map[string]any{"protocolVersion": latestProtocolVersion, "capabilities": map[string]any{}, "clientInfo": info})

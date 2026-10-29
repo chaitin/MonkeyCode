@@ -76,7 +76,7 @@ function fixture(t, { desktopReturn = undefined } = {}) {
     },
     runLogout: async (profileDir, dataKey, server) => { logouts.push({ profileDir, dataKey, server }); rmSync(join(profileDir, 'credentials.enc.json'), { force: true }) },
   }
-  const accounts = loadModule(join(desktop, 'accounts.ts'), { '../platform': modernPlatformFixture(electron), electron, '@monkeyai/host-bridge': bridge, './credentials': credentials, './ipc': ipc, './runtime-cli': cli, './app-links': { desktopReturnURL: () => desktopReturn }, './prefs': { readPrefs: () => ({ locale }) }, './locale': loadModule(join(desktop, 'locale.ts')) })
+  const accounts = loadModule(join(desktop, 'accounts.ts'), { './server-certificates': { fetchWithServerCertificate: (input, init, serverUrl) => { assert.equal(new URL(input).origin, new URL(serverUrl).origin); return modernPlatformFixture(electron).desktopPlatform().fetch(input, init) } }, electron, '@monkeyai/host-bridge': bridge, './credentials': credentials, './ipc': ipc, './runtime-cli': cli, './app-links': { desktopReturnURL: () => desktopReturn }, './prefs': { readPrefs: () => ({ locale }) }, './locale': loadModule(join(desktop, 'locale.ts')) })
   accounts.setupAccounts()
   const authPath = id => join(dir, 'profiles', id, 'auth.json')
   const readAuth = id => JSON.parse(readFileSync(authPath(id), 'utf8'))
@@ -506,4 +506,11 @@ test('old data is deleted after a data move only when every profile key, includi
   mkdirSync(join(f.dir, 'profiles', 'broken'), { recursive: true })
   writeFileSync(join(f.dir, 'profiles', 'broken', 'auth.json'), '{not json')
   assert.equal(f.accounts.dataKeysReadable(), true)
+})
+
+test('runtime 证书错误保留原因码，不创建已登录账号', async t => {
+  const f = fixture(t)
+  f.setLoginFailure(Object.assign(new Error('TLS failed'), { name: 'LoginError', reason: ErrorCode.certificateUntrusted }))
+  await assert.rejects(f.login(oldServer), { code: ErrorCode.certificateUntrusted })
+  assert.equal(f.accounts.currentAccount(), null)
 })

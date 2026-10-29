@@ -22,4 +22,6 @@
 
 专家 ZIP 的 `discoverExpert(path)` 只查询预览，`importExpert(path, sha256, connectors)` 经既有 mutate 返回完整结果（包括部分失败）。两者在 relay 窗口发起前拒绝，不发送本机路径到远端；复用 scoped 账号守卫，写入成功后的配置刷新失败只报告视图错误，不重放导入。
 
+本机 MCP 的 `tls_insecure_skip_verify` 随配置读取、测试和保存透传，界面不自动开启。
+
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

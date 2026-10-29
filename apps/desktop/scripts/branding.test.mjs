@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖公开品牌读取函数、本机 HTTP 服务与可控响应。
- * [OUTPUT]: 验证接口路径、无凭据请求、超时回退及错误响应取消。
+ * [OUTPUT]: 验证接口路径、无凭据请求、证书错误透传、超时回退及错误响应取消。
  * [POS]: 宿主桥的品牌传输回归；不连接真实团队服务器。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -8,7 +8,12 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
+import { CodedError, ErrorCode } from '@monkeyai/protocol'
 import { DEFAULT_BRANDING, defaultBranding, readServerBranding } from '../../../packages/host-bridge/src/branding.ts'
+
+test('宿主识别的证书错误透传给登录页，不折叠为未知品牌', async () => {
+  await assert.rejects(readServerBranding('https://team.invalid', async () => { throw new CodedError(ErrorCode.certificateUntrusted) }), { code: ErrorCode.certificateUntrusted })
+})
 
 test('登录前读取根对象，保留部署前缀且不发送认证信息', async t => {
   const requests = []

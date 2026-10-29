@@ -1,11 +1,12 @@
 // [INPUT]: 依赖 discovery.go 的 OAuth 端点、client 归属、Desktop 权限，以及 HTTP 和 token 类型。
-// [OUTPUT]: 按实际 client 兑换、刷新和撤销 token；登录兑换仅记录已知权限，不记录凭据。
+// [OUTPUT]: 按实际 client 兑换、刷新和撤销 token；登录兑换仅记录已知权限，不记录凭据；证书失败返回 certificate_untrusted。
 // [POS]: identity 的 OAuth 凭据传输层；独立凭据不跨源或跟随重定向，错误只保留已归一化的代码。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package identity
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,6 +25,15 @@ type OAuthError struct {
 }
 
 func (e *OAuthError) Error() string { return e.Message }
+
+// 证书校验失败返回独立原因码，宿主提示检查服务器证书。
+func networkError(err error, message string) *OAuthError {
+	var certificate *tls.CertificateVerificationError
+	if errors.As(err, &certificate) {
+		return &OAuthError{Code: "certificate_untrusted", Message: "server certificate verification failed"}
+	}
+	return &OAuthError{Code: "network_error", Message: message}
+}
 
 // 跨源的跳转不跟：token 端点的表单（授权码、code_verifier、refresh token）不能被 3xx 带到别的主机
 var httpClient = &http.Client{Timeout: httpTimeout, CheckRedirect: sameOriginRedirect}
@@ -91,7 +101,7 @@ func tokenRequest(ctx context.Context, endpoint string, form url.Values, log fun
 	request.Header.Set("Accept", "application/json")
 	response, err := httpClient.Do(request)
 	if err != nil {
-		return nil, &OAuthError{Code: "network_error", Message: "token endpoint unreachable"}
+		return nil, networkError(err, "token endpoint unreachable")
 	}
 	defer response.Body.Close()
 	var body map[string]any

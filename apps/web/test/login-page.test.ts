@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖登录页面、真实账号 store 与可控宿主替身。
- * [OUTPUT]: 验证历史账号等待与取消时的品牌、本机登录及添加账号返回。
+ * [OUTPUT]: 验证登录、品牌、添加账号返回，以及证书错误提示与失败账号的地址回填。
  * [POS]: 登录入口的交互回归；不打开系统浏览器。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -17,7 +17,7 @@ import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
 const account = (id: string, name: string, kind: ServerKind, url: string): Account =>
   ({ id, server: { kind, url }, user: { id, name }, lastUsedAt: '2026-01-01T00:00:00.000Z' })
 
-async function fixture(t: any, options: { signedIn?: string; pendingSwitch?: boolean } = {}) {
+async function fixture(t: any, options: { signedIn?: string; pendingSwitch?: boolean; hostKind?: string; brandingFailure?: Error; loginFailure?: Error; switchFailure?: Error } = {}) {
   const dom = createMarkdownDom()
   const window = document.defaultView!
   const globals = ['HTMLInputElement', 'HTMLButtonElement', 'HTMLDivElement', 'HTMLAnchorElement', 'SVGElement', 'Document', 'ShadowRoot']
@@ -32,21 +32,26 @@ async function fixture(t: any, options: { signedIn?: string; pendingSwitch?: boo
   // signedIn：从设置里点"添加账号"过来的情况，身上还有一个当前账号
   let currentId: string | null = options.signedIn ?? null
   const calls: string[] = []
+  const loginServers: ServerConfig[] = []
   let cancelSwitch: ((error: Error) => void) | undefined
   const status = (): AuthStatus => {
     const current = accounts.find(a => a.id === currentId) ?? null
     return { loggedIn: current !== null, account: current, lastServer: current?.server ?? accounts[0]!.server }
   }
   const host = {
-    kind: 'electron',
+    kind: options.hostKind ?? 'electron',
     getAuthStatus: async () => status(),
-    getBranding: async (server: ServerConfig) => server.url === 'https://other.acme.com'
-      ? { productName: '另一产品', workspaceName: '另一团队' }
-      : server.kind === 'private' ? { productName: '百智办公', workspaceName: '长亭科技' } : null,
+    getBranding: async (server: ServerConfig) => {
+      if (options.brandingFailure) throw options.brandingFailure
+      return server.url === 'https://other.acme.com'
+        ? { productName: '另一产品', workspaceName: '另一团队' }
+        : server.kind === 'private' ? { productName: '百智办公', workspaceName: '长亭科技' } : null
+    },
     listAccounts: async () => ({ accounts: accounts.map(a => ({ ...a, loggedIn: !signedOut.has(a.id) })), currentId }),
-    login: async (server: ServerConfig) => { calls.push(`login ${server.url}`); currentId = 'li'; return status() },
+    login: async (server: ServerConfig) => { loginServers.push(server); calls.push(`login ${server.url}`); if (options.loginFailure) throw options.loginFailure; currentId = 'li'; return status() },
     switchAccount: async (id: string) => {
       calls.push(`switch ${id}`)
+      if (options.switchFailure) throw options.switchFailure
       if (options.pendingSwitch) return new Promise<AuthStatus>((_resolve, reject) => { cancelSwitch = reject })
       currentId = id
       return status()
@@ -78,7 +83,8 @@ async function fixture(t: any, options: { signedIn?: string; pendingSwitch?: boo
   await React.act(async () => root.render(React.createElement(LoginPage)))
 
   return {
-    calls, navigations,
+    calls, navigations, loginServers,
+    trust: () => document.querySelector<HTMLButtonElement>('[role="checkbox"]'),
     refreshBranding: async () => { await React.act(async () => { window.dispatchEvent(new window.Event('focus')) }) },
     text: () => document.body.textContent ?? '',
     button: (label: string) => [...document.querySelectorAll('button')].find(b => b.textContent?.trim() === label),
@@ -99,14 +105,15 @@ async function fixture(t: any, options: { signedIn?: string; pendingSwitch?: boo
   }
 }
 
-test('登录只提供地址输入，品牌随地址变化，清空后不能提交', async t => {
+test('正常证书不显示例外入口，品牌随地址变化', async t => {
   const f = await fixture(t)
   assert.equal(f.button('login.official'), undefined)
   assert.equal(f.button('login.private'), undefined)
-  assert.equal(document.querySelector('input[type="checkbox"], [role="checkbox"]'), null)
+  assert.equal(f.trust(), null)
   assert.equal(f.button('login.terms'), undefined)
   assert.equal(f.button('login.privacy'), undefined)
   await f.refreshBranding()
+  assert.equal(f.trust(), null, '成功连接不能显示跳过验证入口')
   assert.ok(f.text().includes('branding.signIn productName=百智办公'))
   assert.ok(f.text().includes('长亭科技'))
   assert.ok(document.querySelector('img[alt="百智办公"]'))
@@ -157,6 +164,23 @@ test('合法服务器地址可直接发起登录', async t => {
   await f.click(f.submit())
   assert.deepEqual(f.calls, ['login https://ai.acme.com'], '回填上次用过的私有化地址')
   assert.deepEqual(f.navigations, [{ to: '/', replace: true }])
+})
+
+test('证书错误有明确提示，登录页不提供关闭验证的入口', async t => {
+  const f = await fixture(t, { loginFailure: new protocol.CodedError(protocol.ErrorCode.certificateUntrusted) })
+  await f.click(f.submit())
+  assert.equal(f.trust(), null)
+  assert.ok(f.text().includes('login.certificateUntrusted'))
+  assert.deepEqual(f.navigations, [])
+})
+
+test('历史账号登录失败后回填该账号的服务器，可直接重试', async t => {
+  const f = await fixture(t, { pendingSwitch: true, switchFailure: new protocol.CodedError(protocol.ErrorCode.certificateUntrusted) })
+  await f.click(f.row('settings.account.reLoginAs name=王五'))
+  assert.equal(document.querySelector<HTMLInputElement>('input[inputmode="url"]')?.value, 'https://other.acme.com')
+  assert.equal(f.trust(), null)
+  await f.click(f.submit())
+  assert.deepEqual(f.loginServers, [{ kind: 'private', url: 'https://other.acme.com' }])
 })
 
 // 从设置点"添加账号"进来：身上还带着一个账号

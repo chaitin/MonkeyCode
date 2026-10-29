@@ -111,7 +111,7 @@ func fetchMe(ctx context.Context, serverURL, accessToken string) (*AuthUser, err
 	request.Header.Set("Accept", "application/json")
 	response, err := httpClient.Do(request)
 	if err != nil {
-		return nil, &OAuthError{Code: "network_error", Message: "user endpoint unreachable"}
+		return nil, networkError(err, "user endpoint unreachable")
 	}
 	defer response.Body.Close()
 	if response.StatusCode < 200 || response.StatusCode >= 300 {

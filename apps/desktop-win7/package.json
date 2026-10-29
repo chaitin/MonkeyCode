@@ -11,6 +11,7 @@
     "build": "node scripts/ensure-electron.mjs && node scripts/prepare-resources.mjs && electron-vite build",
     "typecheck": "tsc --noEmit",
     "test": "node --test scripts/*.test.mjs",
+    "smoke:certificates": "node scripts/ensure-electron.mjs && node ../desktop/scripts/server-certificates-smoke.mjs --legacy",
     "smoke:compat": "node scripts/ensure-electron.mjs && node scripts/compat-smoke.mjs",
     "smoke:startup": "node scripts/ensure-electron.mjs && node scripts/startup-smoke.mjs",
     "smoke:package": "node scripts/ensure-electron.mjs && node scripts/startup-smoke.mjs --packaged dist/win-unpacked --report dist/win7-startup-verification.json",

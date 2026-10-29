@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖平台网络、文件写入与可信窗口的保存对话框。
- * [OUTPUT]: 提供远程图片读取与用户指定位置的图片保存。
+ * [OUTPUT]: 提供远程图片读取与用户指定位置的图片保存；拒绝或结束读取时取消响应并释放正文。
  * [POS]: 主进程图片边界；限制协议、响应类型、大小与读取时间。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -31,8 +31,9 @@ export async function fetchRemoteImage(url: unknown, fetchImpl: DesktopPlatform[
   if (target.protocol !== 'https:' && target.protocol !== 'http:') throw new Error(ErrorCode.attachmentInvalidPaths)
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS)
+  let response: Response | undefined
   try {
-    const response = await fetchImpl(target.href, { signal: controller.signal, redirect: 'follow' })
+    response = await fetchImpl(target.href, { signal: controller.signal, redirect: 'follow' })
     if (!response.ok || !response.body) return { kind: 'unavailable', reason: 'missing' }
     const type = (response.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase()
     if (!type.startsWith('image/')) return { kind: 'unavailable', reason: 'unsupported' }
@@ -40,21 +41,22 @@ export async function fetchRemoteImage(url: unknown, fetchImpl: DesktopPlatform[
     const reader = response.body.getReader()
     const chunks: Uint8Array[] = []
     let total = 0
-    for (;;) {
-      const { done, value } = await reader.read()
-      if (done) break
-      total += value.byteLength
-      if (total > MAX_BYTES) {
-        await reader.cancel().catch(() => {})
-        return { kind: 'unavailable', reason: 'too_large' }
+    try {
+      for (;;) {
+        const { done, value } = await reader.read()
+        if (done) break
+        total += value.byteLength
+        if (total > MAX_BYTES) return { kind: 'unavailable', reason: 'too_large' }
+        chunks.push(value)
       }
-      chunks.push(value)
-    }
+    } finally { reader.releaseLock() }
     return { kind: 'image', dataUrl: `data:${type};base64,${Buffer.concat(chunks).toString('base64')}` }
   } catch {
     return { kind: 'unavailable', reason: 'missing' }
   } finally {
     clearTimeout(timer)
+    controller.abort()
+    await response?.body?.cancel().catch(() => {})
   }
 }
 

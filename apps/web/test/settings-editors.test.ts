@@ -2353,6 +2353,25 @@ test('local MCP edits retain transport configuration and preserve other servers'
   assert.deepEqual(messages, ['settings.liveResources.saved'])
 })
 
+for (const insecure of [true, false, undefined]) test(`local MCP editing and testing preserve explicit TLS setting ${insecure}`, async t => {
+  const data = config()
+  data.mcp = [{ name: 'Private', transport: 'streamable-http', url: 'https://mcp.invalid', ...(insecure === undefined ? {} : { tls_insecure_skip_verify: insecure }) }]
+  const probes: any[] = [], writes: any[] = []
+  const view = await mount(t, ToolsSection, {
+    config: data,
+    testMcp: async (server: unknown) => { probes.push(server); return { ok: true, tools: [], durationMs: 1 } },
+    saveMcp: async (servers: unknown) => { writes.push(servers) },
+  })
+  await click(button('settings.resources.categories.mine'))
+  await click(button('Private', view))
+  await type('s-name', 'Renamed')
+  await click(button('settings.tools.test', document.querySelector('[role="dialog"]')!))
+  await submit()
+  const expected = { ...data.mcp[0], name: 'Renamed', headers: undefined }
+  assert.deepEqual(probes, [expected])
+  assert.deepEqual(writes, [[expected]])
+})
+
 test('personal media uses media editors while unknown kinds remain read-only', async (t) => {
   const data: any = config()
   const base = { source: 'mine', ownership_type: 'user', user: { id: 'me', name: 'Me' }, supports_vision: false, credit_multiplier: 1, ready: true }

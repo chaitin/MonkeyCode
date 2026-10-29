@@ -89,6 +89,9 @@ importers:
       sharp:
         specifier: ^0.35.4
         version: 0.35.4(@types/node@24.13.3)
+      undici:
+        specifier: 7.29.0
+        version: 7.29.0
     devDependencies:
       '@types/node':
         specifier: ^24

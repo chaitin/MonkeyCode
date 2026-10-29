@@ -14,25 +14,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { artifactFiles, artifactSources, uploadArtifacts, webdavConfiguration, webdavConfigured, webdavDestination, webdavRequest } from './artifact-webdav.mjs'
 
-// 公开的测试私钥和自签名证书，仅供本地 HTTPS 回归，不用于任何真实服务；测试无需安装 OpenSSL。
-const tlsFixture = {
-  key: `-----BEGIN PRIVATE KEY-----
-MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgHza19XOfm+VolWrJ
-EVEGLjKXrAnkKgdsD9WPQLNpJo+hRANCAAS48jqOXU8eUD+LmcezVXLr70Fkimnv
-63u+9JWzbmY+xJK9knwTaMr81ZcarMqBbbyWjNz2L9CVj12BvrtdSEMl
------END PRIVATE KEY-----`,
-  cert: `-----BEGIN CERTIFICATE-----
-MIIBmTCCAT+gAwIBAgIUBxGpmBPsPN+Gf/gSsXpYo5qZ6KEwCgYIKoZIzj0EAwIw
-FDESMBAGA1UEAwwJbG9jYWxob3N0MB4XDTI2MTAxNjA5MTczMloXDTM2MTAxMzA5
-MTczMlowFDESMBAGA1UEAwwJbG9jYWxob3N0MFkwEwYHKoZIzj0CAQYIKoZIzj0D
-AQcDQgAEuPI6jl1PHlA/i5nHs1Vy6+9BZIpp7+t7vvSVs25mPsSSvZJ8E2jK/NWX
-GqzKgW28lozc9i/QlY9dgb67XUhDJaNvMG0wHQYDVR0OBBYEFJVC38Tm6FpGHgWw
-50vtIN5dMN73MB8GA1UdIwQYMBaAFJVC38Tm6FpGHgWw50vtIN5dMN73MA8GA1Ud
-EwEB/wQFMAMBAf8wGgYDVR0RBBMwEYIJbG9jYWxob3N0hwR/AAABMAoGCCqGSM49
-BAMCA0gAMEUCIQD2N0zFTXyVJJ1dBFVPIJIsFTeVS3si0tPUDZ2t9DaxGQIgR8K2
-Vu/JHPtIFA6+K3dT9HpVOLCFp6nfE8Sjfvp0Ctg=
------END CERTIFICATE-----`,
-}
+import { tlsFixture } from './fixtures/tls.mjs'
 
 function fixture(t, target = { os: 'win', arch: 'x64' }) {
   const root = mkdtempSync(join(tmpdir(), 'monkeyai-webdav-'))

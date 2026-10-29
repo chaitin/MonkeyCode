@@ -1,10 +1,10 @@
 /**
  * [INPUT]: 接收服务器根地址与宿主提供的 HTTP 请求函数。
- * [OUTPUT]: 提供 Branding、按语言的默认品牌及公开品牌接口读取函数。
+ * [OUTPUT]: 提供 Branding、按语言的默认品牌及公开品牌接口读取函数；透传宿主识别的证书错误码。
  * [POS]: 宿主桥的无凭据请求边界；禁用 HTTP 缓存，错误响应立即取消；产品名留空原样返回，由界面按语言兜底。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { ErrorCode } from '@monkeyai/protocol'
+import { ErrorCode, errorCode } from '@monkeyai/protocol'
 
 export interface Branding {
   /** 服务器没有定制时为空串，界面按语言换成 defaultBranding 的名字 */
@@ -24,7 +24,7 @@ export function defaultBranding(locale: string): Readonly<Branding> {
 const TIMEOUT_MS = 5_000
 const MAX_BYTES = 64 * 1024
 
-/** 登录前可读取；旧服务器、断网或无效响应返回 null，由调用方保留同服务器的缓存。 */
+/** 登录前可读取；证书错误码交给登录页，旧服务器、断网或无效响应返回 null。 */
 export async function readServerBranding(serverUrl: string, fetchImpl: (url: string, init: RequestInit) => Promise<Response> = fetch): Promise<Branding | null> {
   let url: URL
   try {
@@ -68,7 +68,8 @@ export async function readServerBranding(serverUrl: string, fetchImpl: (url: str
       productName: product_name.trim(),
       workspaceName: workspace_name.trim(),
     }
-  } catch {
+  } catch (error) {
+    if (errorCode(error) === ErrorCode.certificateUntrusted) throw error
     return null
   } finally {
     clearTimeout(timer)

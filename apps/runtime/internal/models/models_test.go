@@ -2,6 +2,7 @@
  * [INPUT]: 依赖同步自 agent 的模型能力表。
  * [OUTPUT]: 验证显式思考档位优先、缺省能力回退客户端五档。
  * [POS]: models 的思考能力契约回归测试。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 package models
 

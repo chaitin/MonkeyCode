@@ -126,7 +126,7 @@ for (const backend of ['modern', 'legacy']) test(`${backend} 工作台按逻辑�
   }
   const electron = { View, WebContentsView: Page, BrowserView: Page, BrowserWindow: { fromId: id => windows.get(id) } }
   let platform
-  if (backend === 'modern') platform = loadPlatformModule('modern', { electron, './frame-navigation': {} }).modernPlatform
+  if (backend === 'modern') platform = loadPlatformModule('modern', { electron, './frame-navigation': {}, './network': loadPlatformModule('network', { electron }) }).modernPlatform
   else {
     const source = readFileSync(new URL('../../desktop-win7/src/adapters/platform.ts', import.meta.url), 'utf8')
     const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText

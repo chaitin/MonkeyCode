@@ -1,10 +1,9 @@
 /**
- * [INPUT]: 依赖账号索引、数据密钥封装、runtime-cli、系统唤起能力与公开品牌读取函数与平台网络。
+ * [INPUT]: 依赖账号索引、数据密钥封装、runtime-cli、系统唤起能力与公开品牌读取函数与内置 CA 验证。
  * [OUTPUT]: 提供账号状态、数据密钥与其可读性检查、账号与品牌 IPC、安全存储故障通知及登录发现失败文案。
  * [POS]: 串行协调宿主账号变更；通过回调通知 runtime，不反向导入运行时监督模块。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { desktopPlatform } from '../platform'
 import { randomBytes } from 'node:crypto'
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, join } from 'node:path'
@@ -18,6 +17,7 @@ import { resolveLocale, type Locale } from './locale'
 import { readPrefs } from './prefs'
 import { LoginError, runLogin, runLogout } from './runtime-cli'
 import { desktopReturnURL } from './app-links'
+import { fetchWithServerCertificate } from './server-certificates'
 
 // 仅用户发起的登录请求恢复指引；runtime 自动重连读取密钥时只返回错误。
 let onLoginStorageUnavailable: () => void = () => {}
@@ -218,7 +218,10 @@ function loginFailure(error: unknown): Error {
   const code = errorCode(error)
   if (code === ErrorCode.loginCancelled || code === ErrorCode.loginTimeout) return error as Error
   // 按 name 而不是 instanceof 识别 LoginError：测试替身与不同模块实例产生的错误也要能认出
-  if (error instanceof Error && error.name === 'LoginError') return new Error(loginFailureText(locale(), (error as LoginError).reason))
+  if (error instanceof Error && error.name === 'LoginError') {
+    const reason = (error as LoginError).reason
+    return reason === ErrorCode.certificateUntrusted ? new CodedError(ErrorCode.certificateUntrusted) : new Error(loginFailureText(locale(), reason))
+  }
   return error instanceof Error ? error : new Error(String(error))
 }
 
@@ -441,7 +444,7 @@ export function setupAccounts(): void {
     if (!isValidServer(args[0])) throw new Error(ErrorCode.invalidServer)
     return [args[0]]
   }
-  handle('auth:branding', serverConfig, (_event, server) => readServerBranding(server.url, (input, init) => desktopPlatform().fetch(input, init)))
+  handle('auth:branding', serverConfig, (_event, server) => readServerBranding(server.url, (input, init) => fetchWithServerCertificate(input, init, server.url)))
   handle('auth:login', serverConfig, async (_event, server) => {
     const r = await accountOperation(superseded => login(server, superseded)).catch((error: unknown) => { throw loginFailure(error) })
     notifyAccountChanged()

@@ -4,15 +4,19 @@
 
 成员清单：
 
+- `certificates.go`：从 stdin 接收主机名与 PEM 证书链，仅按内置 CA 离线验链并兼容名称不匹配，不启动账号与网络。
+
+- `tls_login_test.go`：真实 HTTPS 验证发现阶段拒绝不可信证书；保留已有可信根后的授权、登录保存、续期和退出撤销。
+
 - `login_test.go`：管道驱动 login/logout；验证保存握手、取消撤销、安装版和开发版回调入口及独立运行隔离。
-- `main.go`：命令分派与旧宿主登录协议；run 读取安装记录，--state-dir 显式选择独立运行，不读取 Desktop init。
+- `main.go`：命令分派与旧宿主登录协议；run 读取安装记录，--state-dir 显式选择独立运行，不读取 Desktop init。托管 login、logout 按输入或已有凭据限定 CA 来源；提供公共证书导出与离线验证子命令。
 - `run.go`：沿安装账号和状态根前台启动，不接受身份或路径覆盖；正常信号收尾与子进程失败分别返回。
-- `serve.go`：两种部署共用的 App、本机 HTTP 和有界收尾；只有托管入口监听 stdin EOF。
+- `serve.go`：两种部署共用的 App、本机 HTTP 和有界收尾；只有托管入口监听 stdin EOF。按启动配置绑定服务端 CA 范围。
 - `setup.go`：安装与维护反馈；手动安装展示前台命令且不称在线，说明运行账号、shell 限制和先停止手动实例的要求。
 - `upgrade.go`：已安装入口验签下载更新，新文件直接升级；校验版本元数据后交接安装器，不重复填写 server 或登录。
 - `setup_systemd_test.go`：先验证 BSD csh 被拒绝且不留安装状态；显式选择 bash 或 tcsh，核对 profile、身份与环境，并验证授权失败清理、维护锁、私有目录维护、换包恢复及重复卸载。
 - `setup_manual_test.go`：普通容器自动选择手动模式，以真实授权和引擎验证直接启动、旧会话、运行中维护拒绝、停止升级及卸载；计数桩禁止调用 systemctl。
-- `standalone.go`：设备码登录、独立发布和退出；安装锁阻止运行中切换授权，凭据与执行数据分开。
+- `standalone.go`：设备码登录、独立发布和退出；安装锁阻止运行中切换授权，凭据与执行数据分开。按登录输入或已保存账号限定服务端 CA 范围。
 - `standalone_status.go`：从安装锁和进程快照查询实际发布状态；进程退出或快照过期时不报告在线。
 - `system_unix.go`：uname 读取独立设备的内核版本，不执行外部命令。
 - `system_windows.go`：RtlGetVersion 读取独立设备的 Windows 版本和 build。

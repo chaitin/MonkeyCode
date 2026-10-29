@@ -658,6 +658,7 @@ export default {
   },
   settings: settingsZh,
   login: {
+    certificateUntrusted: '服务器证书验证失败，请联系管理员检查证书。',
     title: '登录百智办公',
     subtitle: '用团队账号登录，开始使用你的桌面 AI 助手。',
     server: '服务器',

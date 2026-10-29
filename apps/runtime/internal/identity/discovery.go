@@ -1,5 +1,5 @@
 // [INPUT]: 依赖所选 server 的 OAuth 元数据、同源 HTTP 客户端与登录取消信号。
-// [OUTPUT]: 提供携带 client 归属的端点类型、有界完整文档解析，以及新登录的传输重试与明确失败。
+// [OUTPUT]: 提供携带 client 归属的端点类型、有界完整文档解析，以及新登录的传输重试与独立证书失败原因。
 // [POS]: identity 的端点与权限发现边界；登录拒绝静默降级，续期与撤销保留约定端点回退。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package identity
@@ -83,7 +83,8 @@ func discoverEndpoints(ctx context.Context, serverURL string) endpointDiscovery 
 	response, err := httpClient.Do(request)
 	if err != nil {
 		out.endpoints.Settled = false
-		out.reason, out.retryable = "network_error", true
+		out.reason = networkError(err, "discovery endpoint unreachable").Code
+		out.retryable = out.reason == "network_error"
 		return out
 	}
 	defer response.Body.Close()
@@ -194,6 +195,9 @@ func discoverLoginEndpoints(ctx context.Context, serverURL string, log func(stri
 		}
 		retry := result.retryable && attempt < loginDiscoveryAttempts && result.retryAfter <= loginDiscoveryMaxDelay
 		log(fmt.Sprintf("oauth login discovery: attempt=%d status=%d reason=%s retry=%t", attempt, result.status, result.reason, retry))
+		if result.reason == "certificate_untrusted" {
+			return Endpoints{}, &OAuthError{Code: result.reason, Message: "server certificate verification failed"}
+		}
 		if !retry {
 			return Endpoints{}, &OAuthError{Code: "oauth_discovery_failed", Message: "cannot discover OAuth authorization settings"}
 		}

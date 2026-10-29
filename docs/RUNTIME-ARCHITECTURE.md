@@ -307,6 +307,24 @@ main 的 ACP 客户端用 ACP SDK 的 `createWebSocketStream`（Electron 主进�
 
 runtime 提供 `login`、`serve`、`logout`、`status` 和 `version`。下表描述既有 Desktop 与 `--profile-dir` 回环登录；无 Desktop 的 `--state-dir` 模式见第 7.2 节。
 
+产品 CA 的公共证书唯一存放于 `apps/runtime/internal/serverhttp/ca.crt`，随 runtime 二进制嵌入。`login` 依据登录输入绑定服务端完整 HTTPS 源；托管 `serve` 读取宿主 init，独立启动读取已保存账号；`logout` 依据已保存凭据或安装账号限定来源。产品 CA 不加入默认根池，仅同源请求启用兼容；其他主机、端口、第三方模型与资源沿用系统验证。服务端证书仍校验链、有效期和用途，仅产品 CA 可兼容名称不匹配。浏览器授权成功只代表授权码回到回环端口；token 兑换和用户查询仍由 runtime 验证，证书失败返回 `certificate_untrusted`。
+
+桌面宿主请求逐跳核对完整来源；同源使用不可变服务器网络分区，其他来源使用系统验证分区。本机和设备工作台在 `certificate-error` 中核对 HTTPS/WSS 完整来源，仅未知根或名称不匹配才调用 `monkeyai-runtime verify-certificate` 离线验链。该子命令仅使用内置 CA，省略名称匹配，远端链不能新增信任根。切换服务端时暂停兼容并关闭旧连接，保留 IndexedDB 和 localStorage；迟到验证不能恢复旧信任。工作台不使用会缓存信任结果的分区级覆盖。浏览器与更新不安装兼容回调。子命令超时或验证失败保留拒绝结果。
+
+模型与 MCP 请求由 OhMyAgent 直接发起。runtime 通过 stdio JSON-RPC 原样发送模型 `base_url`、MCP `url` 和请求头，不再创建出站代理、探测证书或改写 SSE。创建与恢复使用 `session/create`，资源更新使用 `session/resources/update`；MCP 配置位于 `params.resource_config.mcp_config.servers`。
+
+`engine.ModelConfig` 和 `engine.MCPServer` 支持 `tls_insecure_skip_verify`，`false` 时不序列化。`serverhttp` 仅记录选定服务端已完成请求的产品 CA 验证结果。模型目录与服务端连接器只为同源地址自动下发 `true`；证书过期、后续证书验证失败或换成其他 CA 时撤销记录。取消、超时与网络故障不提供新证书，不撤销已有记录。不新增探测请求，不持久化记录。本机 MCP 只使用用户的显式配置；连接测试默认不继承服务端 CA，与 OMA 独立进程一致，编辑保存保留开关。
+
+控制面、模型与 MCP 网关共用 HTTPS 源时，目录同步请求提供上述验证依据。不同主机或端口不继承兼容；尚未被 runtime 验证的独立网关保持标准校验。锁定 OMA 已支持模型与每台 MCP 服务的独立开关。私有 HTTPS 的 HTTP、SSE、回退、工具调用和取消已通过真实引擎集成回归，契约见 [MCP insecure 要求](OHMYAGENT-MCP-INSECURE-REQUIREMENTS.md)。
+
+runtime 的 CA 信任不会传入 agent。引擎 insecure 会跳过后续连接的证书链和名称校验；runtime 的先前验证不能保证引擎连接时服务器没有换证，也不约束引擎的重定向。插件或 stdio MCP 子进程的独立请求使用各自的 TLS 配置。
+
+Go 先走系统 TLS。服务端验证失败且产品 CA 独立验链通过，才用独立连接池重连。每次兼容握手重新验证产品 CA 链；跨来源跳转使用原系统传输。重连只复用尚未读取的正文，已读取的流不重放。HTTPS 代理始终使用系统信任，即使代理证书由产品 CA 签发也不自动放行；CONNECT 仍由 net/http 执行。
+
+`monkeyai-runtime certificates` 导出相同的公共 CA。桌面通过 init 交付 CA，通过 runtime 消息交付当前服务端地址。设计进程只为该完整来源创建带产品 CA 的 Undici 连接池；第三方目录、Logo 预览、媒体和跨来源跳转保留 Node 默认信任。切换服务端或断开时销毁旧池。OpenSSL 验证链、有效期与用途，名称兼容仅限产品 CA 直接签发的叶证书。没有账号级证书开关，也不修改系统信任库。
+
+外部浏览器的授权与证书信任由用户自行处理，不纳入本功能的实现与验收。服务端需要换用该 CA 签发的服务器证书，旧的独立自签名证书不会因此受信。当前内置根的 pathlen 为 0，服务器证书必须由该根直接签发；客户端允许这类证书的 SAN 与实际地址不匹配。多个部署共用证书及私钥时，证书无法区分具体部署。轮换根证书时先发布包含新旧根的客户端，再换服务端证书；当前内置资源只有一份 CA，扩展为多根时需同步桌面与设计进程的 PEM 解析。
+
 | | desktop 托管 | 旧直接 CLI（--profile-dir） |
 |---|---|---|
 | 数据密钥 | main 生成、safeStorage 保管（`accounts.ts` 的 `getDataKey`），启动 `serve`/`logout` 时随 init 行、`login` 时随 save 行经 stdin 一次性给出 | 同样经 stdin 的 init 行给；不属于 --state-dir 安装模式 |
@@ -317,7 +335,7 @@ runtime 提供 `login`、`serve`、`logout`、`status` 和 `version`。下表描
 
 现有 Desktop 和 `--profile-dir` CLI 沿用 PKCE 回环回调和已有授权端点，公开客户端仍是 `monkeyai-desktop`。二期独立授权模块见第 7.2 节。发现响应声明 scopes_supported 时，runtime 在新登录中显式申请本版 Desktop 所需且受支持的权限，清单见[远程访问授权](REMOTE-RUNTIME-BACKEND.md#身份与权限)。旧服务端未声明这些权限时保留默认授权；刷新旧 token 不扩大范围。main 不再持有 token；renderer 仍只拿本机连接 token。
 
-新登录在打开浏览器前完成权限发现。直接 404 或有效文档未声明权限时保留兼容；同源跳转返回有效文档也可继续。网络、正文传输中断、408、429 和 5xx 最多尝试三次。重试等待可取消，并遵守不超过五秒的 Retry-After；等待超限则直接报错。响应必须是完整且不超过 64 KiB 的单份 JSON。其他错误、跳转后的 404 和无效端点或权限声明均返回 `oauth_discovery_failed`，不发起授权或改写凭据。日志记录状态、原因、申请的已知权限和 token 响应中的已知权限，不记录凭据或服务端任意文本。已有凭据的刷新与撤销继续保留约定端点回退。
+新登录在打开浏览器前完成权限发现。直接 404 或有效文档未声明权限时保留兼容；同源跳转返回有效文档也可继续。网络、正文传输中断、408、429 和 5xx 最多尝试三次。重试等待可取消，并遵守不超过五秒的 Retry-After；等待超限则直接报错。响应必须是完整且不超过 64 KiB 的单份 JSON。其他错误、跳转后的 404 和无效端点或权限声明均返回 `oauth_discovery_failed`，不发起授权或改写凭据。证书校验失败返回 `certificate_untrusted`，不进行网络重试。日志记录状态、原因、申请的已知权限和 token 响应中的已知权限，不记录凭据或服务端任意文本。已有凭据的刷新与撤销继续保留约定端点回退。
 
 安装包声明 `monkeyai` 系统协议。macOS/Windows 开发版使用独立的 `monkeyai-dev`。主实例在启动时注册所属协议，并在 ready 前监听 macOS 的 `open-url`；Windows/Linux 复用 `second-instance` 恢复窗口。冷启动由正常启动流程创建窗口。
 

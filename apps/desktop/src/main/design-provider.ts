@@ -1,11 +1,12 @@
 /**
- * [INPUT]: 依赖 Electron utilityProcess、入口注入的设计能力路径及共享重启策略。
- * [OUTPUT]: 提供设计能力进程启动、运行时端点交付和退出回收。
+ * [INPUT]: 依赖 Electron utilityProcess、入口注入的设计能力路径、内置 CA 读取及共享重启策略。
+ * [OUTPUT]: 提供设计能力进程启动、运行时端点与服务端 CA 范围交付、退出回收。
  * [POS]: main 的设计能力监督者；Go runtime 通过协议接入独立进程的能力。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { app, utilityProcess, type UtilityProcess } from 'electron'
 import type { RuntimeEndpoint } from '@monkeyai/protocol'
+import { readBuiltinCertificates } from './server-certificates'
 import { runtimeOutputLogger } from './logging'
 import { initialRestartState, recordReady, recordUnexpectedExit, restartDelayMs, RESTART_COOLDOWN_MS, RESTART_BACKOFF_MAX_MS, type RestartState } from './restart-policy'
 
@@ -19,6 +20,7 @@ const STOP_GRACE_MS = 3_000
 let child: UtilityProcess | null = null
 let options: { entry: string; version: string; expertDir: string } | null = null
 let endpoint: RuntimeEndpoint | null = null
+let serverUrl: string | undefined
 let restart: RestartState = initialRestartState()
 let timer: ReturnType<typeof setTimeout> | null = null
 let stopping = false
@@ -32,8 +34,11 @@ function start(): void {
   proc.stdout?.on('data', (data: Buffer) => stdout.write(data))
   proc.stderr?.on('data', (data: Buffer) => stderr.write(data))
   // 只有未打包的开发构建允许 respub 直连调试；打包后即使环境变量存在也不启用。
-  proc.postMessage({ type: 'init', version: options.version, expertDir: options.expertDir, debug: !app.isPackaged })
-  proc.postMessage({ type: 'runtime', endpoint })
+  const configuration = { type: 'init', version: options.version, expertDir: options.expertDir, debug: !app.isPackaged }
+  void readBuiltinCertificates().then(ca => {
+    if (child === proc) proc.postMessage({ ...configuration, ca })
+  }).catch(() => { stderr.write('bundled CA is unavailable\n'); proc.kill() })
+  proc.postMessage({ type: 'runtime', endpoint, serverUrl })
   // 起来一阵没崩就算稳定，之后的崩溃从第一级退避重新算
   const settled = setTimeout(() => { restart = recordReady() }, RESTART_BACKOFF_MAX_MS)
   proc.on('exit', code => {
@@ -64,9 +69,10 @@ export function setupDesignProvider(next: { entry: string; version: string; expe
 }
 
 /** runtime 就绪（给出地址）或停了（null）：转告设计能力进程 */
-export function setDesignRuntime(next: RuntimeEndpoint | null): void {
+export function setDesignRuntime(next: RuntimeEndpoint | null, server?: string): void {
   endpoint = next
-  child?.postMessage({ type: 'runtime', endpoint })
+  serverUrl = next ? server : undefined
+  child?.postMessage({ type: 'runtime', endpoint, serverUrl })
 }
 
 export function stopDesignProvider(): Promise<void> {

@@ -22,13 +22,13 @@
 - `device-tunnel.ts`：设备证明消息与 Schema；协议版本数组有界且升序，签名覆盖能力声明并固定用途与字符串转义。
 - `engine-catalog.ts`：内置引擎 internal/provider/models.json 的桌面副本，由 scripts/engine-models.mjs 随引擎一起同步。
 - `engine-models.json`：随锁定引擎生成的模型能力表；源码版本、容量、图像支持与思考档位和 Go runtime 同步。
-- `errors.ts`：跨进程边界的错误码，只有一处定义；fileReadTimeout 区分卡住的文件读取；pptxValidationStale 表示保存前产物已不同于校验快照；runtimeDownloadFailed、runtimeDownloadInvalid、runtimeReleaseChanged 分别表示安装包下载失败、内容与签名清单不符、确认时发行已变化。
+- `errors.ts`：跨进程边界的错误码，只有一处定义；fileReadTimeout 区分卡住的文件读取；pptxValidationStale 表示保存前产物已不同于校验快照；runtimeDownloadFailed、runtimeDownloadInvalid、runtimeReleaseChanged 分别表示安装包下载失败、内容与签名清单不符、确认时发行已变化。certificateUntrusted 区分证书校验失败与普通网络错误。
 - `feedback.ts`：用户反馈：取值与上限和服务端 POST /api/v1/feedback 一致。客户端先按同样的规则拦下。
 - `html-artifact.ts`：共享原始 HTML 字节预算（2 MiB 减 16 KiB 预览加工预留）与工具超限指引；界面和截图共用基于 parse5 节点与源码位置的图片引用处理，仅改写真实图片属性、模板内容及 CSS；忽略注释、脚本和 CSS 示例字符串，不重排文档且正确转义属性；缺失资源显式失败，大图可回退受保护本机 /files/ 链接，CSP 图片来源限定该路径（docs/RUNTIME-ARCHITECTURE.md 第 6 节）。
 - `files.ts`：文件链接、用途和消费边界校验；签发链接校验 origin、设备、会话、路径和用途后，统一归一到可信 httpBase 的 files/；保留服务器路径前缀，返回链接不含 ticket。
 - `index.ts`：各客户端共享的协议入口；协议公共导出。
 - `interactions.ts`：交互正文与投递校验；答案按 Go JSON 转义规则计量，限制提交字节。
-- `mcp.ts`：实现 mcp 的模块边界；入口 MaskedMcpKeys、LocalMcpServer、LocalMcpTestFailure、LocalMcpTestTool。
+- `mcp.ts`：实现 mcp 的模块边界；入口 MaskedMcpKeys、LocalMcpServer、LocalMcpTestFailure、LocalMcpTestTool。本机 MCP 配置包含显式 tls_insecure_skip_verify 与凭据遮蔽标记。
 - `methods.ts`：客户端和 runtime 方法契约的唯一来源；ACP 方法表及导出描述，设备别名写入携带完整账号身份；包含容器提示词的独立标题生成，contentOnly 可选布尔字段请求返回独立摘要标题。媒体模型设置接受配置观察版本。
 - `model-capabilities.ts`：实现 model-capabilities 的模块边界；入口 catalogCapabilities。
 - `model-gateway.ts`：网关调用标识。服务端目录的 model 经历过“等于资源 id”“等于上游型号”“上游型号@资源 id”三种取值。

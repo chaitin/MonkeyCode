@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖跨进程错误的字符串和结构化 code 字段。
- * [OUTPUT]: 提供 ErrorCode、CodedError 和错误识别函数，含 PPTX 保存快照失效与运行时安装包下载错误。
+ * [OUTPUT]: 提供 ErrorCode、CodedError 和错误识别函数，含证书校验失败、PPTX 保存快照失效与运行时安装包下载错误。
  * [POS]: 宿主、界面与运行时共享的错误语义；界面按代码选择文案。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -101,6 +101,7 @@ export const ErrorCode = {
   // 账号与登录
   loginCancelled: 'login_cancelled',
   loginTimeout: 'login_timeout',
+  certificateUntrusted: 'certificate_untrusted',
   unknownAccount: 'unknown_account',
   invalidAccountId: 'invalid_account_id',
   invalidServer: 'invalid_server',

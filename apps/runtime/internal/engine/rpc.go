@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 依赖引擎子进程的 NDJSON 管道、context 与 UTF-8 修复。
- * [OUTPUT]: 提供可取消的 RPC 调用、通知及迟到回复分派。
- * [POS]: 引擎适配器的传输层；写锁保护完整帧，等待表确定回复归属。
+ * [INPUT]: 依赖引擎子进程的 NDJSON 管道、context 和 UTF-8 修复。
+ * [OUTPUT]: 提供可取消的 RPC 调用、通知及迟到回复分派，原样传递引擎配置。
+ * [POS]: 引擎适配器的 stdio 传输层；网络请求由引擎按收到的地址和 TLS 参数发起。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 package engine
@@ -97,18 +97,35 @@ func spawn(bin string, args []string, env []string, onExchange func(Exchange), o
 	if err != nil {
 		return nil, err
 	}
+	started := false
+	defer func() {
+		if !started {
+			_ = stdin.Close()
+		}
+	}()
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return nil, err
 	}
+	defer func() {
+		if !started {
+			_ = stdout.Close()
+		}
+	}()
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
 		return nil, err
 	}
+	defer func() {
+		if !started {
+			_ = stderr.Close()
+		}
+	}()
 	r := &rpc{cmd: cmd, stdin: stdin, pending: map[int64]*pending{}, exited: make(chan struct{}), onExchange: onExchange, onNotification: onNotification, onStderr: onStderr, onExit: onExit}
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
+	started = true
 	go r.readStderr(stderr)
 	go r.readStdout(stdout)
 	return r, nil

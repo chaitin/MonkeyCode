@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖设备身份、平台协议、Electron 存储和分区目录的原子重命名。
+ * [INPUT]: 依赖设备身份、平台协议、限定服务器的宿主请求、Electron 存储和分区原子重命名。
  * [OUTPUT]: 提供设备分区、迁移和账号清理；响应头 CSP 放行控制面，可信开发页面按哈希授权初始化脚本。
  * [POS]: 远程窗口的存储与网络边界；会话数据仍由执行设备保存。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -12,6 +12,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { app, session, type Session } from 'electron'
 import { desktopPlatform } from '../platform'
+import { fetchWithServerCertificate } from './server-certificates'
 import { CodedError, deviceKey, ErrorCode, type DeviceTarget } from '@monkeyai/protocol'
 import { resolveWebResource, isTrustedNavigation, WEB_SCHEME } from './web-security'
 
@@ -131,7 +132,7 @@ export function deviceSession(accountId: string, target: DeviceTarget, serverUrl
         init.headers = headers
         init.cache = 'no-store'
       }
-      const response = await desktopPlatform().fetch(request, init)
+      const response = await fetchWithServerCertificate(request, init, configuration.serverUrl)
       return trusted ? responseForWindow(response, true) : response
     })
   }

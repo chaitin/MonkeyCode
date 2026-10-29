@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖账号索引、目标绑定、跨版本 frame 检查、平台环境与系统信息、注入的 WebSocket。
- * [OUTPUT]: 提供运行时生命周期、固定页面端点、账号业务代理与本机/远程原生传输作用域；握手失败重验票据，账号变化清空凭据。
+ * [OUTPUT]: 提供运行时生命周期、固定页面端点、账号业务代理与含服务器地址的本机/远程原生传输作用域；握手失败重验票据，账号变化清空凭据。
  * [POS]: Electron 到 Go runtime 的宿主生命周期；停止请求共用收尾，退出期间禁止重新启动。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -488,7 +488,7 @@ export function captureRemoteRuntime(sender: WebContents) {
     if (!mainFrameAlive(sender, frame)) throw new Error(ErrorCode.invalidSender)
   }
   assertCurrent()
-  return { target: { ...binding.target }, profile: profileDir(account.accountId), assertCurrent, endpoint: async () => {
+  return { target: { ...binding.target }, serverUrl: account.serverUrl, profile: profileDir(account.accountId), assertCurrent, endpoint: async () => {
     assertCurrent()
     const endpoint = await readyRuntime(sender)
     assertCurrent()

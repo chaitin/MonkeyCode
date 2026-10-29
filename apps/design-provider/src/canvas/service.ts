@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖设计会话、CanvasStore、媒体资源、图片工具与宿主注入的 fetch。
+ * [OUTPUT]: 导出 DesignCanvasService，读写画布节点、导入资源并保存可信目录预览。
+ * [POS]: 画布操作服务；持久化交给存储层，远程预览沿用设计进程的网络策略。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { randomUUID } from 'node:crypto'
 import { isAbsolute, join, relative, sep } from 'node:path'
 import { createHash } from 'node:crypto'
@@ -145,11 +151,13 @@ export class DesignCanvasService {
   private readonly exportUploads = new CanvasExportUploads()
 
   private readonly trustedPreview: (url: string) => Promise<boolean>
+  private readonly fetch: typeof globalThis.fetch
 
-  constructor(sessions: DesignSessions, canvases = new CanvasStore(), trustedPreview: (url: string) => Promise<boolean> = async url => new URL(url).hostname === 'storage.baizhi.cloud') {
+  constructor(sessions: DesignSessions, canvases = new CanvasStore(), trustedPreview: (url: string) => Promise<boolean> = async url => new URL(url).hostname === 'storage.baizhi.cloud', fetch = globalThis.fetch) {
     this.sessions = sessions
     this.canvases = canvases
     this.trustedPreview = trustedPreview
+    this.fetch = fetch
   }
 
   /** 会话删除：丢掉它的选区 */
@@ -222,7 +230,7 @@ export class DesignCanvasService {
     await this.location(sessionId)
     const url = new URL(previewUrl)
     if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.username || url.password || !(await this.trustedPreview(url.href))) throw new Error('invalid_catalog_preview_url')
-    const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(15_000) })
+    const response = await this.fetch(url, { redirect: 'error', signal: AbortSignal.timeout(15_000) })
     if (!response.ok || !response.body || Number(response.headers.get('content-length') ?? 0) > 5 * 1024 * 1024) throw new Error('catalog_preview_unavailable')
     const reader = response.body.getReader()
     const chunks: Uint8Array[] = []

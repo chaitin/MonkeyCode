@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖本地 MCP 配置、调用方保存接口、请求头编辑器与连接测试。
  * [OUTPUT]: 导出 LocalToolDialog，编辑本地连接参数，创建成功后通知列表。
- * [POS]: 连接器分区的本地配置表单；保存与测试共用参数，空密钥保留已存值。
+ * [POS]: 连接器分区的本地配置表单；保存与测试共用参数，保留显式 TLS 开关和工具偏好，空密钥保留已存值。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useState } from 'react'
@@ -52,7 +52,7 @@ export function LocalToolDialog({ server, onCreated, onClose, onSave }: { server
     const kept = { ...(server?.tool_filter ? { tool_filter: server.tool_filter } : {}), ...(server?.tool_states ? { tool_states: server.tool_states } : {}), ...(server?.enabled === undefined ? {} : { enabled: server.enabled }) }
     return transport === 'stdio'
       ? { ...kept, name: name.trim(), transport, command: command.trim(), args: args.trim() ? args.trim().split(/\s+/) : undefined, env: textToKv(env, '=') }
-      : { ...kept, name: name.trim(), transport, url: url.trim(), headers: headers.length ? Object.fromEntries(headers.map((row) => [row.key.trim(), row.value.trim()])) : undefined }
+      : { ...kept, ...(server?.tls_insecure_skip_verify === undefined ? {} : { tls_insecure_skip_verify: server.tls_insecure_skip_verify }), name: name.trim(), transport, url: url.trim(), headers: headers.length ? Object.fromEntries(headers.map((row) => [row.key.trim(), row.value.trim()])) : undefined }
   }
   return (
     <ResourceDialog

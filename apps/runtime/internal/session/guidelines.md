@@ -4,14 +4,15 @@
 
 成员清单：
 
-- `capabilities_test.go`：验证可选能力缺失不阻止会话、必需能力仍拒绝，以及发送给能力的载荷移除路由字段且不改写原对象。
+- `tls_test.go`：验证本机 MCP 与远程连接器保留原始地址；本机配置的显式 insecure 透传，其他服务默认省略开关。
 
 - `approvals.go`：向会话控制端扇出审批与提问；持久受理首答，关闭落选提示，未确认答案不再提交；提问 invalidated 独立持久化并原样转发，拒绝混入用户答案或取消，不能把确认失效误报为用户决定。
 - `approvals_test.go`：复现请求失败先于登记移除的窗口，验证断线保留与重连后的唯一应答；等待回答结果落盘后收尾。
 - `approvals_fanout_test.go`：验证完全信任只放行本会话工具审批，不回答问题或影响其他会话；多控制端投递、首答与落选关闭、版本校验、无观察者等待和落盘故障。
 - `interaction_api.go`：受理前校验会话观察资格，已受理答案提交到审批仲裁。
 - `interaction_body.go`：交互引用与正文读取；绑定投递、连接、授权和交互版本，关闭或失效后拒绝读取。
-- `capabilities.go`：按清单把能力装进会话（docs/RUNTIME-ARCHITECTURE.md 4.3、4.4）：给引擎配置添服务、规则与内置工具限制；画布、浏览器、媒体仅通过 tool_namespace 改为 monkey_canvas、monkey_browser、monkey_media，持久服务键和权限标识不变。
+- `capabilities.go`：按清单把能力装进会话（docs/RUNTIME-ARCHITECTURE.md 4.3、4.4）：给引擎配置添服务、规则与内置工具限制；画布、浏览器、媒体仅通过 tool_namespace 改为 monkey_canvas、monkey_browser、monkey_media，持久服务键和权限标识不变。保留 MCP 原始地址与请求头。
+- `capabilities_test.go`：验证可选能力缺失不阻断会话、必需能力缺失仍拒绝；调用载荷移除 required 路由字段且不修改原输入。
 - `capabilityexperts.go`：能力随清单带来的专家包（清单的 provides.experts，docs/RUNTIME-ARCHITECTURE.md 4.1）：从能力给的本机目录读出来。
 - `capabilityexperts_test.go`：验证 capabilityexperts 的行为；入口 writeFile、TestLoadCapabilityExpert。
 - `clients.go`：客户端、交互与历史传输能力的登记；审批只投递给在线会话控制端，排除能力进程和只读观察者。
@@ -22,7 +23,7 @@
 - `inputs.go`：流式复制本机附件和已完成上传；队列副本独立保存，上传流在复制时再次核对大小和摘要。
 - `inputs_test.go`：十进制附件编号、URI 与消息格式；上传流的大小和摘要不符时回收整批副本。
 - `identity_test.go`：检查客户端身份字符串原样发给引擎，覆盖普通/单轮创建、恢复、身份热更新与清空。
-- `library.go`：编目账号资源、生成 resource_config 并维护资源包引用；规则落盘委托 rulefiles；未明确选择的服务端连接器默认关闭，专家必需依赖强制开启；阻塞解析记录连接器 ID、选择范围及专家 ID；使用派生的引擎服务名、按服务键读资源选择，按模型的工具名上限过滤连接器工具。
+- `library.go`：编目账号资源、生成 resource_config 并维护资源包引用；规则落盘委托 rulefiles；未明确选择的服务端连接器默认关闭，专家必需依赖强制开启；阻塞解析记录连接器 ID、选择范围及专家 ID；使用派生的引擎服务名、按服务键读资源选择，按模型的工具名上限过滤连接器工具。保留本机显式 TLS 开关，服务端连接器仅对已验证的产品 CA 源自动下发 insecure。
 - `library_test.go`：连接器选择与解析回归；授权和凭证不自动启用，保留显式开关和专家必需依赖；目录里已删除的连接器或凭证绑定不再送去解析也不写回，目录未就绪时沿用原绑定，403 时按目录点名需重新认证的连接器。
 - `rulefiles.go`：服务端规则正文和回收索引的原子写入；损坏索引按当前规则重建且保留未知文件；本机规则由 LocalConfig 独占写入和删除。
 - `rulefiles_test.go`：损坏规则索引的重建回归；保留未知文件、目录未就绪时的旧规则及未变化的空索引；读取错误不误判为 JSON 损坏，清理失败保留回收依据。
