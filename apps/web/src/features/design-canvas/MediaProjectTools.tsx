@@ -1,11 +1,11 @@
 /**
  * [INPUT]: 媒体工程草稿、预览时钟、共享导出任务和公共菜单。
- * [OUTPUT]: 多轨工程编辑与播放，图片页支持画布图片与 SVG；容器字幕随视频片段预览，音频分离原子静音原片，锁定时保留只读预览和导出。
+ * [OUTPUT]: 多轨工程编辑与播放，图片页支持画布图片与 SVG；容器字幕随视频片段预览，音频分离原子静音原片，音频条可点音量线，锁定时保留只读预览和导出。
  * [POS]: 画布媒体工程内容与独立工程编辑器；修改先进入草稿，保存与导出分离。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
-import type { CanvasNode, MediaProjectTextStyle, MediaProjectCanvasNode, MediaProjectClip, MediaProjectMediaClip, MediaProjectTrack, MediaProjectTrackKind } from '@monkeyai/protocol'
+import { MEDIA_PROJECT_VOLUME_KEYFRAME_LIMIT, type CanvasNode, type MediaProjectTextStyle, type MediaProjectCanvasNode, type MediaProjectClip, type MediaProjectMediaClip, type MediaProjectTrack, type MediaProjectTrackKind, type MediaProjectVolumeKeyframe } from '@monkeyai/protocol'
 import { SelectField } from '@/shared/ui/SelectField'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
 import { AudioClipWaveform } from './AudioNodeContent'
@@ -23,6 +23,7 @@ import { mediaProjectPlaybackRate, updateMediaProjectSpeed } from './media-proje
 import { mediaProjectPreparedSourceTime, needsPreparedSpeed } from './media-project-local-media'
 import { useMediaProjectProcessedSource } from './use-media-project-processed-source'
 import { sliceMediaProjectSpeedClip } from './media-project-speed-slice'
+import { applyMediaProjectVolumeSlice, mediaProjectVolumeAt, mediaProjectVolumeLine, normalizeMediaProjectVolumeKeyframes } from './media-project-volume'
 import { DEFAULT_MEDIA_PROJECT_TRANSFORM, mediaProjectTextAppearance, mediaProjectVisualLayout, mediaProjectVisualTransform } from './media-project-adjustments'
 import { prepareMediaProjectFont } from './media-project-fonts'
 import { MediaProjectCropEditor } from './MediaProjectCropEditor'
@@ -124,8 +125,8 @@ export function splitMediaProjectClip(tracks: MediaProjectTrack[], trackId: stri
       const right = sliceMediaProjectSpeedClip(source, elapsed, source.durationMs, createId())
       return { ...track, clips: track.clips.flatMap(clip => clip.id === clipId ? [left, right] : [clip]) }
     }
-    const left = { ...source, durationMs: elapsed }
-    const right = { ...source, id: createId(), startMs: atMs, durationMs: source.durationMs - elapsed }
+    const left = source.kind === 'text' ? { ...source, durationMs: elapsed } : applyMediaProjectVolumeSlice({ ...source, durationMs: elapsed }, source, 0, elapsed, createId)
+    const right = source.kind === 'text' ? { ...source, id: createId(), startMs: atMs, durationMs: source.durationMs - elapsed } : applyMediaProjectVolumeSlice({ ...source, id: createId(), startMs: atMs, durationMs: source.durationMs - elapsed }, source, elapsed, source.durationMs, createId)
     if (source.kind !== 'text') {
       const sourceStart = source.sourceStartMs ?? 0
       ;(left as MediaProjectMediaClip).sourceEndMs = sourceStart + elapsed
@@ -165,8 +166,8 @@ function ProjectMedia({ sessionId, designPath, clip, currentMs, playing, muted, 
     const element = media.current
     if (!element || !url) return
     // 这一段每帧都会跑（画面要跟着时钟走），所以属性只在真的不同时才写。
-    // 片段音量与预览音量相乘：调预览音量不动片段自身的属性，导出仍用片段音量。
-    const targetVolume = Math.min(1, (clip.volume ?? 1) * volume)
+    // 片段音量与预览音量相乘：调预览音量不动片段自身的属性，导出仍用片段音量线。
+    const targetVolume = Math.min(1, mediaProjectVolumeAt(clip, currentMs - clip.startMs) * volume)
     if (element.volume !== targetVolume) element.volume = targetVolume
     if (element.muted !== muted) element.muted = muted
     element.preservesPitch = clip.speedRamp?.pitchCorrection ?? true
@@ -736,6 +737,7 @@ export function MediaProjectEditor({ sessionId, designPath, node, nodes, onClose
   const currentMs = clock.value
   const [libraryTab, setLibraryTab] = useState<MediaProjectLibraryTab>('media')
   const [selectedClipId, selectClipId] = useState<string>()
+  const [selectedVolumePointId, setSelectedVolumePointId] = useState<string>()
   const [selectedTransition, setSelectedTransition] = useState<{ trackId: string; clipId: string }>()
   const libraryTabBeforeSelection = useRef<MediaProjectLibraryTab | undefined>(undefined)
   // 效果与转场库本身就是按选中片段操作的：选中片段时留在原页签，用户点卡片就能应用到它，
@@ -1204,6 +1206,9 @@ export function MediaProjectEditor({ sessionId, designPath, node, nodes, onClose
   }
   const trimDrag = useRef<{ pointerId: number; x: number; clientX: number; boundaryMs: number; width: number; span: number; scrollLeft: number } | null>(null)
   const trimBase = useRef<MediaProjectTrack[] | null>(null)
+  const volumeGesture = useRef(false)
+  const volumeBase = useRef<MediaProjectTrack[] | null>(null)
+  const volumeDrag = useRef<{ pointerId: number; trackId: string; clipId: string; pointId: string; rect: DOMRect } | null>(null)
   const commitDrag = (base: MediaProjectTrack[] | null) => {
     if (!base) return
     // 一次拖动只留一条历史；没有真正改动时不要污染撤销栈。
@@ -1270,6 +1275,79 @@ export function MediaProjectEditor({ sessionId, designPath, node, nodes, onClose
       onClick={event => event.stopPropagation()}
       onPointerDown={event => beginTrim(event, track, clip, edge, boundaryMs)} onPointerMove={event => moveTrim(event, track, clip, edge)}
       onPointerUp={releaseTrim} onPointerCancel={releaseTrim} onLostPointerCapture={endTrim} onKeyDown={event => keyTrim(event, track, clip, edge, boundaryMs)} />
+  }
+  const updateAudioClip = (trackId: string, clipId: string, update: (clip: MediaProjectMediaClip) => MediaProjectMediaClip, history = true) => {
+    applyTracks(current => current.map(item => item.id === trackId ? { ...item, clips: item.clips.map(clip => clip.id === clipId && clip.kind !== 'text' ? update(clip) : clip) } : item), { history })
+  }
+  const focusVolumePoint = (id: string) => requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-volume-point="' + id + '"]')?.focus())
+  const addVolumePoint = (trackId: string, clip: MediaProjectMediaClip, rect: DOMRect, clientX: number) => {
+    const width = rect.width || 1
+    const offset = clientX - rect.left
+    const timeMs = Math.round(Math.max(0, Math.min(1, offset / width)) * clip.durationMs)
+    const near = clip.volumeKeyframes?.find(point => Math.abs(point.timeMs / Math.max(1, clip.durationMs) * width - offset) < 8)
+    setSelectedClipId(clip.id)
+    if (near) { setSelectedVolumePointId(near.id); focusVolumePoint(near.id); return }
+    if ((clip.volumeKeyframes?.length ?? 0) >= MEDIA_PROJECT_VOLUME_KEYFRAME_LIMIT) return
+    const id = crypto.randomUUID()
+    updateAudioClip(trackId, clip.id, current => ({ ...current, volumeKeyframes: normalizeMediaProjectVolumeKeyframes([...(current.volumeKeyframes ?? []), { id, timeMs, volume: mediaProjectVolumeAt(current, timeMs) }], current.durationMs) }))
+    setSelectedVolumePointId(id)
+    focusVolumePoint(id)
+  }
+  const removeVolumePoint = (trackId: string, clip: MediaProjectMediaClip, pointId: string) => {
+    const removed = clip.volumeKeyframes?.find(point => point.id === pointId)
+    updateAudioClip(trackId, clip.id, current => {
+      const points = (current.volumeKeyframes ?? []).filter(point => point.id !== pointId)
+      const next = { ...current, volume: points.length ? current.volume ?? 1 : removed?.volume ?? current.volume ?? 1 }
+      if (points.length) next.volumeKeyframes = points
+      else delete next.volumeKeyframes
+      return next
+    })
+    setSelectedVolumePointId(current => current === pointId ? undefined : current)
+  }
+  const moveVolumePoint = (trackId: string, clip: MediaProjectMediaClip, pointId: string, timeMs: number, volume: number, history = true) => {
+    updateAudioClip(trackId, clip.id, current => ({ ...current, volumeKeyframes: normalizeMediaProjectVolumeKeyframes((current.volumeKeyframes ?? []).map(point => point.id === pointId ? { ...point, timeMs, volume } : point), current.durationMs) }), history)
+  }
+  const beginVolumeDrag = (event: ReactPointerEvent<HTMLElement>, track: MediaProjectTrack, clip: MediaProjectMediaClip, point: MediaProjectVolumeKeyframe) => {
+    if (node.locked || track.locked || event.button !== 0) return
+    event.preventDefault()
+    event.stopPropagation()
+    const rect = document.querySelector<HTMLElement>('[data-media-clip="' + clip.id + '"]')?.getBoundingClientRect()
+    if (!rect?.width) return
+    volumeBase.current ??= tracks
+    volumeDrag.current = { pointerId: event.pointerId, trackId: track.id, clipId: clip.id, pointId: point.id, rect }
+    setSelectedVolumePointId(point.id)
+    event.currentTarget.setPointerCapture(event.pointerId)
+  }
+  const dragVolumePoint = (event: ReactPointerEvent<HTMLElement>, clip: MediaProjectMediaClip) => {
+    const drag = volumeDrag.current
+    if (!drag || drag.pointerId !== event.pointerId || !event.currentTarget.hasPointerCapture(event.pointerId)) return
+    const timeMs = Math.round(Math.max(0, Math.min(1, (event.clientX - drag.rect.left) / drag.rect.width)) * clip.durationMs)
+    const volume = Math.round(Math.max(0, Math.min(1, 1 - (event.clientY - drag.rect.top) / (drag.rect.height || 1))) * 100) / 100
+    moveVolumePoint(drag.trackId, clip, drag.pointId, timeMs, volume, false)
+  }
+  const endVolumeDrag = () => {
+    const base = volumeBase.current
+    volumeBase.current = null
+    volumeDrag.current = null
+    commitDrag(base)
+  }
+  const releaseVolumeDrag = (event: ReactPointerEvent<HTMLElement>) => {
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId)
+    endVolumeDrag()
+  }
+  const keyVolumePoint = (event: ReactKeyboardEvent<HTMLElement>, track: MediaProjectTrack, clip: MediaProjectMediaClip, point: MediaProjectVolumeKeyframe) => {
+    event.stopPropagation()
+    if (node.locked || track.locked) return
+    if (event.key === 'Delete' || event.key === 'Backspace') { event.preventDefault(); removeVolumePoint(track.id, clip, point.id); return }
+    const timeStep = event.shiftKey ? 10 : 100
+    const volumeStep = event.shiftKey ? .01 : .05
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      event.preventDefault()
+      moveVolumePoint(track.id, clip, point.id, Math.max(0, Math.min(clip.durationMs, point.timeMs + (event.key === 'ArrowLeft' ? -timeStep : timeStep))), point.volume)
+    } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+      event.preventDefault()
+      moveVolumePoint(track.id, clip, point.id, point.timeMs, Math.max(0, Math.min(1, Math.round((point.volume + (event.key === 'ArrowUp' ? volumeStep : -volumeStep)) * 100) / 100)))
+    }
   }
   // 拖动片段本体：只移动当前片段的视觉层，原位置显示占位，邻居在松手前不重排；
   // 吸附预览基于按下时的轨道快照，松手时才把片段落位并让被压住的邻居顺延；
@@ -1489,11 +1567,11 @@ export function MediaProjectEditor({ sessionId, designPath, node, nodes, onClose
             <div className="media-project-track-lane" data-track-id={track.id} onClick={event => { if (event.target === event.currentTarget || (event.target as Element).classList.contains('media-project-empty-track')) setSelectedClipId(undefined); seek(event.clientX, event.currentTarget) }} onDragOver={event => dragOverTrack(event, track)} onDragLeave={event => { if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) { setTransitionDropTarget(undefined); setTransitionDropHalf(undefined); setEffectDropTarget(undefined) } }} onDrop={event => dropOnTrack(event, track)}><MediaProjectPlayhead clock={clock} durationMs={durationMs} timelineEnd={timelineEnd} onPause={() => setPlaying(false)} onAutoScroll={updateTimelineAutoScroll} onStopAutoScroll={stopTimelineAutoScroll} />
               {track.clips.length === 0 ? <span className="media-project-empty-track">{track.kind === 'text' ? '从文字面板添加文本' : track.kind === 'subtitle' ? '导入字幕文件' : '从左侧素材库添加素材'}</span> : track.clips.map(clip => <Fragment key={clip.id}>
                 {draggingClipId === clip.id && <i className="media-project-clip-placeholder" aria-hidden="true" style={{ left: `${clip.startMs / timelineEnd * 100}%`, width: `${clip.durationMs / timelineEnd * 100}%` }} />}
-                <button type="button" className={`media-project-clip${selectedClipId === clip.id ? ' is-selected' : ''}${draggingClipId === clip.id ? ' is-dragging' : ''}${effectDropTarget === clip.id ? ' is-effect-drop-target' : ''}${transitionDropHalf?.clipId === clip.id ? ` is-transition-drop-${transitionDropHalf.side}` : ''}`} aria-label={`选择片段 ${clip.kind === 'text' ? clip.text : clip.title || label(track.kind)}`} aria-pressed={selectedClipId === clip.id} title={`${clip.kind === 'text' ? clip.text : clip.title || label(track.kind)} · ${format(clip.durationMs)}`} style={{ left: `${((dragPreview?.trackId === track.id && dragPreview.clipId === clip.id ? dragPreview.startMs : clip.startMs) / timelineEnd) * 100}%`, width: `${clip.durationMs / timelineEnd * 100}%` }} onDragStart={event => event.preventDefault()} onPointerDown={event => beginClipDrag(event, track, clip)} onPointerMove={event => dragClip(event, track, clip)} onPointerUp={releaseClipDrag} onPointerCancel={releaseClipDrag} onLostPointerCapture={endClipDrag} onContextMenu={(event: ReactMouseEvent<HTMLButtonElement>) => { event.preventDefault(); event.stopPropagation(); setTrackMenu(false); setLayerMenu(false); setSubtitleMenu(false); setSelectedClipId(clip.id); clock.commit(clip.startMs); setClipContextMenu({ left: event.clientX, top: event.clientY, trackId: track.id, clipId: clip.id }) }} onClick={event => { event.stopPropagation(); if (dragged.current) { dragged.current = false; return } setSelectedClipId(clip.id); clock.commit(clip.startMs) }}>
-                {clip.kind === 'audio' ? <LazyAudioWaveform sessionId={sessionId} path={`${designPath}/${clip.source}`} sourceStartMs={clip.sourceStartMs ?? 0} durationMs={clip.durationMs} /> : clip.kind !== 'text' ? <span className="media-project-clip-visual">{clip.kind === 'video' ? <MediaProjectFilmstrip sessionId={sessionId} designPath={designPath} clip={clip} /> : <MediaProjectThumbnail sessionId={sessionId} path={`${designPath}/${clip.source}`} kind={clip.kind} />}</span> : null}
+                <button type="button" className={`media-project-clip${selectedClipId === clip.id ? ' is-selected' : ''}${draggingClipId === clip.id ? ' is-dragging' : ''}${effectDropTarget === clip.id ? ' is-effect-drop-target' : ''}${transitionDropHalf?.clipId === clip.id ? ` is-transition-drop-${transitionDropHalf.side}` : ''}`} aria-label={`选择片段 ${clip.kind === 'text' ? clip.text : clip.title || label(track.kind)}`} aria-pressed={selectedClipId === clip.id} title={`${clip.kind === 'text' ? clip.text : clip.title || label(track.kind)} · ${format(clip.durationMs)}`} style={{ left: `${((dragPreview?.trackId === track.id && dragPreview.clipId === clip.id ? dragPreview.startMs : clip.startMs) / timelineEnd) * 100}%`, width: `${clip.durationMs / timelineEnd * 100}%` }} data-media-clip={clip.id} onDragStart={event => event.preventDefault()} onPointerDown={event => { if (clip.kind === 'audio' && event.button === 0 && (event.metaKey || event.ctrlKey) && !node.locked && !track.locked) { event.preventDefault(); event.stopPropagation(); volumeGesture.current = true; addVolumePoint(track.id, clip, event.currentTarget.getBoundingClientRect(), event.clientX); return } beginClipDrag(event, track, clip) }} onPointerMove={event => dragClip(event, track, clip)} onPointerUp={releaseClipDrag} onPointerCancel={releaseClipDrag} onLostPointerCapture={endClipDrag} onContextMenu={(event: ReactMouseEvent<HTMLButtonElement>) => { event.preventDefault(); event.stopPropagation(); setTrackMenu(false); setLayerMenu(false); setSubtitleMenu(false); setSelectedClipId(clip.id); clock.commit(clip.startMs); setClipContextMenu({ left: event.clientX, top: event.clientY, trackId: track.id, clipId: clip.id }) }} onClick={event => { event.stopPropagation(); if (dragged.current || volumeGesture.current) { dragged.current = false; volumeGesture.current = false; return } setSelectedVolumePointId(undefined); setSelectedClipId(clip.id); clock.commit(clip.startMs) }}>
+                {clip.kind === 'audio' && <svg className="media-project-volume-line" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d={mediaProjectVolumeLine(clip).map((point, index) => (index ? 'L' : 'M') + point.x + ' ' + point.y).join(' ')} /></svg>}{clip.kind === 'audio' ? <LazyAudioWaveform sessionId={sessionId} path={`${designPath}/${clip.source}`} sourceStartMs={clip.sourceStartMs ?? 0} durationMs={clip.durationMs} /> : clip.kind !== 'text' ? <span className="media-project-clip-visual">{clip.kind === 'video' ? <MediaProjectFilmstrip sessionId={sessionId} designPath={designPath} clip={clip} /> : <MediaProjectThumbnail sessionId={sessionId} path={`${designPath}/${clip.source}`} kind={clip.kind} />}</span> : null}
                 <span className="media-project-clip-label"><MediaProjectIcon name={clip.kind === 'text' ? 'text' : clip.kind} size={11} /><strong>{clip.kind === 'text' ? clip.text : clip.title || label(track.kind)}</strong></span>
               </button>
-                {selectedClipId === clip.id && !node.locked && !track.locked && (['start', 'end'] as const).map(edge => trimHandle(track, clip, edge))}
+                {selectedClipId === clip.id && !node.locked && !track.locked && (['start', 'end'] as const).map(edge => trimHandle(track, clip, edge))}{selectedClipId === clip.id && clip.kind === 'audio' && !node.locked && !track.locked && draggingClipId !== clip.id && (clip.volumeKeyframes ?? []).map(point => <span key={point.id} role="slider" tabIndex={0} data-volume-point={point.id} className={selectedVolumePointId === point.id ? 'media-project-volume-point is-selected' : 'media-project-volume-point'} style={{ left: ((dragPreview?.trackId === track.id && dragPreview.clipId === clip.id ? dragPreview.startMs : clip.startMs) + point.timeMs) / timelineEnd * 100 + '%', '--volume': String(Math.min(1, point.volume)) } as CSSProperties} aria-label={'音量点 ' + (point.timeMs / 1000).toFixed(2) + ' 秒 ' + Math.round(point.volume * 100) + '%'} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(point.volume * 100)} aria-valuetext={Math.round(point.volume * 100) + '%'} title="左右拖改时刻，上下拖改响度，Delete 删除" onClick={event => event.stopPropagation()} onPointerDown={event => beginVolumeDrag(event, track, clip, point)} onPointerMove={event => dragVolumePoint(event, clip)} onPointerUp={releaseVolumeDrag} onPointerCancel={releaseVolumeDrag} onLostPointerCapture={endVolumeDrag} onKeyDown={event => keyVolumePoint(event, track, clip, point)} />)}
               </Fragment>)}
               {track.kind === 'video' && track.clips.map(clip => {
                 if (clip.kind === 'text' || !mediaProjectTransitionBoundary(track, clip)) return null

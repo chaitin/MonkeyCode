@@ -5,6 +5,7 @@ import { connect } from '@/services/acp'
 import { designCall } from '@/services/design'
 import { MEDIA_PROJECT_IMAGE_CLIP_MS, MEDIA_PROJECT_MAX_TRACKS, type MediaProjectSource } from './media-project-sources'
 import { projectFileKind, isSvgFile, projectLocalFileMime, readProjectFileDataUrl, readProjectFileDuration } from './media-project-files'
+import { withCanvasMediaFile } from './media-project-canvas-export'
 import { MediaProjectIcon, MediaProjectThumbnail } from './MediaProjectVisuals'
 
 interface MediaCandidate {
@@ -139,9 +140,11 @@ export function MediaProjectMediaDialog({ sessionId, designPath, node, sources, 
               if (!url) { const agent = await connect(); url = (await agent.request<{ url: string }>(M.workspaceLink.name, { sessionId, path: item.path! })).url }
               durationMs = await readProjectFileDuration(url, item.kind, abort.signal)
             }
-            const input = item.file ? { name: item.title, dataUrl: await readProjectFileDataUrl(item.file, abort.signal) } : { sourcePath: item.path }
+            const commit = (input: { name: string; dataUrl: string } | { name: string; uploadId: string } | { sourcePath: string | undefined }) => designCall<{ source: string }>('canvas_import_project_source', { sessionId, nodeId: node.id, kind: item.kind, ...input })
+            const { source } = item.file && item.kind !== 'image'
+              ? await withCanvasMediaFile(sessionId, item.file, projectLocalFileMime(item.file), abort.signal, uploadId => commit({ name: item.title, uploadId }))
+              : await commit(item.file ? { name: item.title, dataUrl: await readProjectFileDataUrl(item.file, abort.signal) } : { sourcePath: item.path })
             if (abort.signal.aborted) return
-            const { source } = await designCall<{ source: string }>('canvas_import_project_source', { sessionId, nodeId: node.id, kind: item.kind, ...input })
             imported.push({ id: item.id, kind: item.kind, source, title: item.title, durationMs, ...(item.kind === 'image' ? {} : { sourceStartMs: 0, sourceEndMs: durationMs }) })
           }
           completed.push(item.id)

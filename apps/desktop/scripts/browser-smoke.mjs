@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实 Chrome、浏览器扩展、Native Host 与已认证的 MCP 服务。
- * [OUTPUT]: 验证扩展工具和桌面控制界面，保存截图与失败诊断。
+ * [OUTPUT]: 验证扩展工具和桌面控制界面，保存截图与失败诊断；明确完成的脚本异常不锁页。
  * [POS]: 浏览器端到端验收；只要求覆盖扩展工具，宿主内置浏览器由桌面测试验证。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -226,13 +226,12 @@ try {
   assert.equal((await tool('browser_fill', { ...reference('Password'), text: 'new-fixture-password' })).structuredContent.data.valueMatches, true)
   assert.ok(!JSON.stringify((await tool('browser_snapshot', { tabId: tab.id })).structuredContent.data).includes('new-fixture-password'))
   assert.match((await tool('browser_read', { tabId: tab.id, offset: 0, limit: 10000 })).structuredContent.data.text, /Order form/)
-  const uncertain = await tool('browser_evaluate', { tabId: tab.id, expression: 'document.body.append(document.createTextNode("Recovery fixture marker")); throw new Error("fixture-after-mutation")' }, 'uncertain-script', 'outcome_unknown')
+  await tool('browser_evaluate', { tabId: tab.id, expression: 'document.body.append(document.createTextNode("Recovery fixture marker")); throw new Error("fixture-after-mutation")' }, 'completed-script-exception', 'page_script_failed')
   const inspected = (await tool('browser_snapshot', { tabId: tab.id })).structuredContent.data
-  assert.ok(inspected.nodes.some(node => node.name === 'Recovery fixture marker'))
-  await tool('browser_recover', { tabId: tab.id, snapshotId: inspected.snapshotId, operationId: uncertain.structuredContent.operationId })
-  const recovered = (await tool('browser_snapshot', { tabId: tab.id })).structuredContent.data
-  assert.notEqual(recovered.snapshotId, inspected.snapshotId)
-  assert.equal(recovered.nodes.filter(node => node.name === 'Recovery fixture marker' && node.role === 'StaticText').length, 1, 'recovery must not replay the script')
+  assert.ok(inspected.nodes.some(node => node.name === 'Recovery fixture marker'), 'changes before a completed script exception stay on the page')
+  await tool('browser_recover', { tabId: tab.id, snapshotId: inspected.snapshotId }, 'recover-completed-script', 'stale_ref')
+  const continued = (await tool('browser_snapshot', { tabId: tab.id })).structuredContent.data
+  assert.equal(continued.nodes.filter(node => node.name === 'Recovery fixture marker' && node.role === 'StaticText').length, 1, 'a completed script exception must not lock the page or replay the script')
   const clickRoot = async label => {
     const snapshot = (await tool('browser_snapshot', { tabId: tab.id })).structuredContent.data
     const button = snapshot.nodes.find(node => node.role === 'button' && node.name === label)

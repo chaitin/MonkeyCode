@@ -68,6 +68,12 @@ async function fixture(t: TestContext) {
         await job.promise
         return { document: structuredClone(persisted), nodeIds: [], frameCount: 10, durationMs: 1000 }
       }
+      if (name === 'canvas_import_extracted_media') {
+        const added = (['video', 'audio'] as const).map(type => ({ ...base, ...input, id: `output-${++outputs}`, type, source: `${outputs}.${type === 'video' ? 'mp4' : 'wav'}` })) as CanvasNode[]
+        persisted = { ...persisted, nodes: [...persisted.nodes, ...added], updatedAt: persisted.updatedAt + 1 }
+        audioImported.resolve()
+        return { document: structuredClone(persisted), nodeIds: added.map(node => node.id) }
+      }
       if (name.startsWith('canvas_import_')) {
         const type = name.slice('canvas_import_'.length) as 'image' | 'video' | 'audio'
         const node = { ...base, ...input, id: `output-${++outputs}`, type, source: `${outputs}.${type === 'image' ? 'png' : type === 'video' ? 'mp4' : 'wav'}` } as CanvasNode
@@ -90,6 +96,7 @@ async function fixture(t: TestContext) {
     './CanvasHelpMenu': { CanvasHelpMenu: () => null },
     './MediaProjectExportStatus': { MediaProjectExportStatus: () => null },
     './HtmlElementEditor': { HtmlElementEditor: () => null, installBundledFonts() {} },
+    './media-project-canvas-export': { withCanvasMediaFile: async (_sessionId: string, _file: File, _mime: string, _signal: AbortSignal, commit: (id: string) => Promise<unknown>) => commit('upload') },
     './audio-extraction': { extractAudioFromVideo: async (_blob: Blob, options: any) => {
       const job = deferred<any>(); audioJobs.set(options.name, job); return job.promise
     } },

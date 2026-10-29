@@ -1,20 +1,21 @@
 /**
  * [INPUT]: 依赖 Electron WebContents.debugger、内置页面枚举与共享 CDP 页面执行器。
  * [OUTPUT]: 提供会话隔离的内置浏览器发现、授权与页面操作适配。
- * [POS]: 复用扩展的快照/输入安全检查，不创建页面、不切换面板或系统焦点。
+ * [POS]: 复用扩展的快照/输入检查，发现时恢复持久页签；支持后台新建页，不切换面板或系统焦点。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { EventEmitter } from 'node:events'
 import { BROWSER_BUILTIN_CONNECTION_ID, BrowserControlError, browserOrigin, type BrowserBridgeRequest, type BrowserExtensionEvent, type BrowserListedTab, type BrowserScope, type BrowserToolName, type BrowserWireResult } from '@monkeyai/protocol/browser'
 import { BrowserPageController, type Cdp } from '../../../../browser-extension/src/page.ts'
-import { embeddedBrowserPages, closeEmbeddedBrowserPage } from './research.ts'
+import { embeddedBrowserPages, closeEmbeddedBrowserPage, restoreEmbeddedBrowserPages, openEmbeddedBrowserPage } from './research.ts'
 
 export const EMBEDDED_CONNECTION = BROWSER_BUILTIN_CONNECTION_ID
 export const EMBEDDED_TOOLS: BrowserToolName[] = ['browser_tabs', 'browser_close_tab', 'browser_snapshot', 'browser_screenshot', 'browser_navigate', 'browser_click', 'browser_hover', 'browser_drag', 'browser_select', 'browser_read', 'browser_evaluate', 'browser_fill', 'browser_press_key', 'browser_scroll', 'browser_wait', 'browser_frames', 'browser_dialogs', 'browser_handle_dialog', 'browser_file_inputs', 'browser_upload', 'browser_upload_files']
 export interface EmbeddedBrowserControl {
   readonly connectionId: string
   readonly tools: BrowserToolName[]
-  list(scope: BrowserScope): BrowserListedTab[]
+  list(scope: BrowserScope): BrowserListedTab[] | Promise<BrowserListedTab[]>
+  open?(scope: BrowserScope, url: string, signal: AbortSignal): Promise<BrowserListedTab>
   request(scope: BrowserScope, request: BrowserBridgeRequest, options?: { signal?: AbortSignal; timeoutMs?: number }): Promise<BrowserWireResult>
   on(event: 'event', listener: (scope: BrowserScope, event: BrowserExtensionEvent) => void): this
 }
@@ -27,9 +28,10 @@ export class EmbeddedBrowser extends EventEmitter implements EmbeddedBrowserCont
   readonly tools = EMBEDDED_TOOLS
   private entries = new Map<string, Entry>()
   private readonly pagesFor: typeof embeddedBrowserPages
-  constructor(pagesFor = embeddedBrowserPages) { super(); this.pagesFor = pagesFor }
+  constructor(pagesFor = embeddedBrowserPages, private readonly restorePages = restoreEmbeddedBrowserPages, readonly open = openEmbeddedBrowserPage) { super(); this.pagesFor = pagesFor }
 
-  list(scope: BrowserScope): BrowserListedTab[] {
+  async list(scope: BrowserScope): Promise<BrowserListedTab[]> {
+    await this.restorePages(scope)
     return this.pagesFor(scope).flatMap(({ owner, contents, active }) => {
       try { browserOrigin(contents.getURL()) } catch { return [] }
       return [{ tabId: contents.id, url: contents.getURL(), title: contents.getTitle(), active, windowId: owner.id }]
@@ -46,7 +48,7 @@ export class EmbeddedBrowser extends EventEmitter implements EmbeddedBrowserCont
 
   async request(scope: BrowserScope, request: BrowserBridgeRequest, options: { signal?: AbortSignal; timeoutMs?: number } = {}): Promise<BrowserWireResult> {
     if (options.signal?.aborted) throw new BrowserControlError('cancelled')
-    if (request.kind === 'list') return { data: this.list(scope) }
+    if (request.kind === 'list') return { data: await this.list(scope) }
     const id = 'grant' in request ? request.grant.id : 'grantId' in request ? request.grantId : ''
     let entry = this.entries.get(id)
     if (entry && !sameScope(entry.scope, scope)) throw new BrowserControlError('tab_not_granted')

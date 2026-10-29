@@ -1,6 +1,7 @@
-import type { MediaProjectClip, MediaProjectTrack } from '@monkeyai/protocol'
+import type { MediaProjectClip, MediaProjectMediaClip, MediaProjectTrack } from '@monkeyai/protocol'
 import { mediaProjectSpeedData } from './media-project-speed'
 import { sliceMediaProjectSpeedClip } from './media-project-speed-slice'
+import { applyMediaProjectVolumeSlice } from './media-project-volume'
 
 /** 片段最短 100ms：比一帧还短既点不中也导不出内容，和剪辑弹窗的下限保持一致。 */
 export const MEDIA_PROJECT_MIN_CLIP_MS = 100
@@ -57,5 +58,6 @@ export function trimMediaProjectClip(tracks: MediaProjectTrack[], options: { tra
   } else trimmed = clip.kind === 'video' || clip.kind === 'audio'
     ? { ...clip, startMs, durationMs, sourceStartMs: sourceIn(clip) + offset, sourceEndMs: sourceIn(clip) + offset + durationMs }
     : { ...clip, startMs, durationMs }
+  if (clip.kind === 'video' || clip.kind === 'audio') trimmed = applyMediaProjectVolumeSlice(trimmed as MediaProjectMediaClip, clip, offset, offset + durationMs)
   return tracks.map(item => item.id === track.id ? { ...item, clips: item.clips.map(candidate => candidate.id === clip.id ? trimmed : candidate) } : item)
 }

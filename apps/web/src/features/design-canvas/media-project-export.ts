@@ -8,6 +8,7 @@ import { mediaProjectClipSourceTime, mediaProjectTransitionRender } from './medi
 import type { CanvasSink, Input, InputAudioTrack } from 'mediabunny'
 import { mediaProjectPreparedSourceTime, resolveMediaProjectPlaybackSource } from './media-project-local-media'
 import { needsMediaProjectAudioRetime, scheduleMediaProjectRetimedAudio } from './media-project-speed-audio'
+import { mediaProjectClipAudible, scheduleMediaProjectVolume } from './media-project-volume'
 import { waitForMediaProjectTask } from './media-project-abort'
 import { mediaProjectSpeedEngine } from './media-project-speed'
 import { mediaProjectFontDescriptor, prepareMediaProjectFont } from './media-project-fonts'
@@ -127,7 +128,7 @@ export async function exportMediaProjectWav(sessionId: string, designPath: strin
       const response = await fetch(prepared.url, { signal: options.signal })
       if (!response.ok) throw new Error(`读取音频片段失败：HTTP ${response.status}`)
       const gain = context.createGain()
-      gain.gain.value = Math.max(0, Math.min(2, clip.volume ?? 1))
+      scheduleMediaProjectVolume(gain.gain, clip, clip.startMs / 1000)
       gain.connect(context.destination)
       await scheduleMediaProjectRetimedAudio(context, gain, await response.blob(), clip, prepared, options.signal)
       emit(options, 'loading', .4 * (index + 1) / clips.length)
@@ -138,7 +139,7 @@ export async function exportMediaProjectWav(sessionId: string, designPath: strin
     const decoded = await waitForMediaProjectTask(context.decodeAudioData(await response.arrayBuffer()), options.signal)
     const source = context.createBufferSource(), gain = context.createGain()
     source.buffer = decoded
-    gain.gain.value = Math.max(0, Math.min(2, clip.volume ?? 1))
+    scheduleMediaProjectVolume(gain.gain, clip, clip.startMs / 1000)
     source.connect(gain).connect(context.destination)
     const offset = (clip.sourceStartMs ?? 0) / 1000
     const duration = Math.min(clip.durationMs / 1000, Math.max(0, decoded.duration - offset))
@@ -281,14 +282,14 @@ interface ExportAsset { input?: Input; image?: HTMLImageElement; audio?: InputAu
 interface ExportClip { track: MediaProjectTrack; clip: MediaProjectMediaClip; asset: ExportAsset; prepared: { trimmed: boolean; reversed: boolean; retimedSpeed?: number }; frames?: ReturnType<CanvasSink['canvasesAtTimestamps']> }
 
 async function mixVideoAudio(clips: ExportClip[], durationMs: number, bunny: typeof import('mediabunny'), signal?: AbortSignal) {
-  const audible = clips.filter(item => item.asset.audio && !item.track.muted && (item.clip.volume ?? 1) > 0)
+  const audible = clips.filter(item => item.asset.audio && !item.track.muted && mediaProjectClipAudible(item.clip))
   if (!audible.length) return undefined
   const context = new OfflineAudioContext(2, Math.ceil(durationMs / 1000 * 48_000), 48_000)
   for (const { clip, asset, prepared } of audible) {
     checkAbort(signal)
     if (needsMediaProjectAudioRetime(clip)) {
       const gain = context.createGain()
-      gain.gain.value = Math.max(0, Math.min(2, clip.volume ?? 1))
+      scheduleMediaProjectVolume(gain.gain, clip, clip.startMs / 1000)
       gain.connect(context.destination)
       await scheduleMediaProjectRetimedAudio(context, gain, asset.blob!, clip, prepared, signal)
       continue
@@ -297,7 +298,7 @@ async function mixVideoAudio(clips: ExportClip[], durationMs: number, bunny: typ
     const end = Math.min(start + clip.durationMs / 1000, asset.origin + (clip.sourceEndMs ?? Infinity) / 1000)
     const sink = new bunny.AudioBufferSink(asset.audio!)
     const gain = context.createGain()
-    gain.gain.value = Math.max(0, Math.min(2, clip.volume ?? 1))
+    scheduleMediaProjectVolume(gain.gain, clip, clip.startMs / 1000)
     gain.connect(context.destination)
     for await (const sample of sink.buffers(start, end)) {
       checkAbort(signal)

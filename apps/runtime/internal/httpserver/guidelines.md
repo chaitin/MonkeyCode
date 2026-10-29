@@ -12,9 +12,10 @@
 - `remote_files.go`：通过工作区根句柄返回获准文件及弱 ETag；支持 Range 与流读取，共享 origin 的活动内容按下载交付。
 - `remote_files_test.go`：文件范围、大小和活动内容响应检查；替换为工作区外链接后拒绝读取。
 - `remote_test.go`：真实 HTTP/WebSocket 验证签名、实时核验、权限、内部头隔离以及撤销和到期断流。
-- `files.go`：受限文件链接、发布 HTML 和能力代理；通过请求上下文记录截图代理的上游响应状态与连接失败，不记录上游 URL/凭据；本机 HMAC，文件身份预检与读取复用同一 Root，避免 Windows 延迟身份查询；保留媒体流、单段/尾部 Range、弱 ETag、下载及打开后的预算复核。
+- `files.go`：受限文件链接、发布 HTML 和能力代理；仅本机设计二进制 POST 放行三个上传头，提供方登记头仍优先；通过请求上下文记录截图代理的上游响应状态与连接失败，不记录上游 URL/凭据；本机 HMAC，文件身份预检与读取复用同一 Root，避免 Windows 延迟身份查询；保留媒体流、单段/尾部 Range、弱 ETag、下载及打开后的预算复核。
 - `large_media_test.go`：大媒体 HEAD/尾部 Range/下载与非媒体预算回归；通过真实根句柄验证文件替换和增长，并在完整本机入口拒绝相同大小和时间的替换；手动环境变量启动浏览器验收服务。
 - `files_test.go`：文件授权、路径越界、内容类型与代理行为回归。
+- `media_upload_test.go`：真实本机入口验证二进制字节不变、上传鉴权及预检；只有 /cap/monkeyai-design/mcp 的二进制 POST 放行会话/上传头，JSON、Agent 和其他能力仍隔离。
 - `close_test.go`：关闭活动连接与 HTTP 服务的退出期限回归。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

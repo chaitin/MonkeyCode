@@ -39,6 +39,7 @@ function fixture(access) {
   }
   const calls = []
   const host = {
+    ready: async () => {},
     hides: 0,
     calls,
     contents: (_owner, scope) => { calls.push(['contents', scope.tabId ?? 'main']); return contents },

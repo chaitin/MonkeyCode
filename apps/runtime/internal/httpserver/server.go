@@ -1,5 +1,5 @@
 // [INPUT]: 依赖宿主 token、Origin 白名单和业务连接回调。
-// [OUTPUT]: 提供回环 HTTP、ACP 与独立终端 WebSocket 的鉴权、路由及截图转发阶段诊断。
+// [OUTPUT]: 提供回环 HTTP、ACP 与独立终端 WebSocket 的鉴权、路由及截图诊断，允许有界设计二进制上传的预检头。
 // [POS]: 本机传输边界；在业务请求前检查 Host、Origin 和凭据。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 // Package httpserver 是 runtime 的本机 HTTP 面（docs/RUNTIME-ARCHITECTURE.md 第 3 节）：
@@ -35,7 +35,7 @@ const (
 	ACPSubprotocol     = "monkeyai.v1"
 	TokenSubprotocol   = "monkeyai.token."
 	defaultMaxFrame    = 256 * 1024 * 1024
-	corsAllowHeaders   = "authorization, content-type, accept, mcp-session-id, mcp-protocol-version, last-event-id"
+	corsAllowHeaders   = "authorization, content-type, accept, mcp-session-id, mcp-protocol-version, last-event-id, x-monkeyai-session-id, x-monkeyai-upload-id, x-monkeyai-upload-offset"
 	corsExposeHeaders  = "mcp-session-id, mcp-protocol-version, www-authenticate"
 	shutdownGraceLimit = 2 * time.Second
 )

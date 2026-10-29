@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖可信 IPC、当前账号、平台 fetch、发行核验及原生保存对话框。
- * [OUTPUT]: 提供设备页安装命令和经摘要校验的单文件下载。
+ * [OUTPUT]: 提供设备页安装命令和经摘要校验的单文件下载；失败抛出共享错误码。
  * [POS]: 控制端下载边界；服务端地址取当前账号，下载地址取已签名清单，账号切换使旧结果失效。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -68,9 +68,9 @@ async function download(offer: RuntimeInstallOffer, destination: string, assertC
   try {
     assertCurrent()
     const response = await desktopPlatform().fetch(offer.url, { redirect: 'error', credentials: 'omit', cache: 'no-store', signal: controller.signal })
-    if (!response.ok || !response.body) { await response.body?.cancel(); throw new Error('runtime_download_failed') }
+    if (!response.ok || !response.body) { await response.body?.cancel(); throw new Error(ErrorCode.runtimeDownloadFailed) }
     const length = response.headers.get('content-length')
-    if (length !== null && Number(length) !== offer.size) { await response.body.cancel(); throw new Error('runtime_download_invalid') }
+    if (length !== null && Number(length) !== offer.size) { await response.body.cancel(); throw new Error(ErrorCode.runtimeDownloadInvalid) }
     const file = await open(path, 'wx', 0o600)
     const reader = response.body.getReader(), hash = createHash('sha256')
     let size = 0
@@ -80,11 +80,11 @@ async function download(offer: RuntimeInstallOffer, destination: string, assertC
         const { value, done } = await reader.read()
         if (done) break
         size += value.byteLength
-        if (size > offer.size) throw new Error('runtime_download_invalid')
+        if (size > offer.size) throw new Error(ErrorCode.runtimeDownloadInvalid)
         hash.update(value)
         await file.writeFile(value)
       }
-      if (size !== offer.size || hash.digest('hex') !== offer.sha256) throw new Error('runtime_download_invalid')
+      if (size !== offer.size || hash.digest('hex') !== offer.sha256) throw new Error(ErrorCode.runtimeDownloadInvalid)
       await file.chmod(0o755)
       await file.sync()
     } finally {
@@ -106,7 +106,7 @@ export function setupRuntimeInstaller(): void {
     const assertCurrent = scope(event)
     const result = await offer(event, assertCurrent)
     if (!result.available) throw new Error(result.reason)
-    if (result.version !== version || result.sha256 !== checksum) throw new Error('runtime_release_changed')
+    if (result.version !== version || result.sha256 !== checksum) throw new Error(ErrorCode.runtimeReleaseChanged)
     const selected = await dialog.showSaveDialog(trustedWindow(event), { defaultPath: 'monkeyai-runtime', properties: ['showOverwriteConfirmation'] })
     assertCurrent()
     if (selected.canceled || !selected.filePath) return { saved: false }

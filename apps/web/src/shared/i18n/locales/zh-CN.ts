@@ -164,6 +164,7 @@ export default {
       directory_path_invalid: '请输入目标设备上的有效绝对路径。', directory_unavailable: '目录不存在或无权访问，请选择其他目录。',
       directory_changed: '目录内容已变化，请刷新后继续。', directory_busy: '目录查询较多，请稍后重试。', directory_timeout: '目录读取超时，请检查目标设备或选择其他目录。',
       runtime_not_ready: '运行时启动超时，请稍后重试。', runtime_exited: '运行时已退出，正在重新启动。', runtime_stopped: '运行时已停止。',
+      runtime_download_failed: '安装包下载失败，请检查网络后重试。', runtime_download_invalid: '下载内容与发行清单不一致，已拒绝保存。', runtime_release_changed: '安装包版本或校验值已经变化，请重新下载。',
       device_target_changed: '账号或连接目标已变化，请重新连接。', invalid_device_target: '设备连接信息无效，请刷新后重试。', invalid_device_file_ref: '文件所属设备或路径无效，请重新打开文件。',
       invalid_device_ticket: '设备连接凭据无效，请重新打开设备窗口。', device_offline: '目标设备暂时不可连接，请检查它是否在线并开启远程访问。', remote_access_unsupported: '当前服务器尚未提供远程访问。', remote_access_unavailable: '远程访问暂不可用，请稍后重试。', remote_host_unsupported: '此操作尚不能在远程窗口执行，请在对应设备上操作。',
       idempotency_conflict: '请求标识已用于其他内容，请先确认原操作的结果。', outcome_unknown: '操作结果尚未确认，请先查看会话状态，避免重复提交。',

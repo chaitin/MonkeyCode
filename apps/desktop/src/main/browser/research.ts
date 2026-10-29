@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖本机浏览器宿主、可信工作台页面与用户可见状态。
- * [OUTPUT]: 提供 BrowserResearch 的搜索、带续读位置的正文读取和可见状态协调。
+ * [OUTPUT]: 提供 BrowserResearch 的搜索、带续读位置的正文读取、页签重建与后台新开页和可见状态协调。
  * [POS]: 执行设备的浏览器能力；浏览器事件返回本机工作台，不借用远程工作台身份。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -44,6 +44,28 @@ export function reportEmbeddedBrowserVisibility(scope: BrowserScope, visible: bo
 
 export function bindEmbeddedBrowser(host: BrowserHost): void {
   embedded = host
+}
+
+function browserOwner(): WorkspaceOwner | undefined {
+  const application = applicationWorkspace()
+  if (application) return application
+  const window = BrowserWindow.getAllWindows().find(owner => !owner.isDestroyed())
+  return window ? workspaceOwner(window.webContents) ?? undefined : undefined
+}
+
+export async function restoreEmbeddedBrowserPages(scope: BrowserScope): Promise<void> {
+  const owner = browserOwner()
+  if (owner && !owner.isDestroyed()) await embedded?.ready(owner, scope)
+}
+
+export async function openEmbeddedBrowserPage(scope: BrowserScope, url: string, signal: AbortSignal) {
+  const owner = browserOwner()
+  if (!embedded || !owner || owner.isDestroyed()) throw new Error('browser_builtin_unavailable')
+  const target = { ...scope, tabId: 'tab-' + crypto.randomUUID() }
+  await embedded.ready(owner, scope)
+  const contents = embedded.contents(owner, target)
+  await waitForLoad(contents, url, signal, () => { embedded!.openTab(owner, target, url) })
+  return { tabId: contents.id, url: contents.getURL(), title: contents.getTitle(), active: false, windowId: owner.id }
 }
 
 export function embeddedBrowserPages(scope: BrowserScope): ReturnType<BrowserHost['automationPages']> {
@@ -132,12 +154,7 @@ async function readArticle(contents: WebContents): Promise<BrowserResearchPage> 
 }
 
 export class BrowserResearch {
-  constructor(private readonly ownerFor: (scope: BrowserScope) => WorkspaceOwner | undefined = () => {
-    const application = applicationWorkspace()
-    if (application) return application
-    const window = BrowserWindow.getAllWindows().find(owner => !owner.isDestroyed())
-    return window ? workspaceOwner(window.webContents) ?? undefined : undefined
-  }, private readonly access: BrowserPageAccess = (_scope, _tabId, _tool, signal, run) => run(signal)) {}
+  constructor(private readonly ownerFor: (scope: BrowserScope) => WorkspaceOwner | undefined = browserOwner, private readonly access: BrowserPageAccess = (_scope, _tabId, _tool, signal, run) => run(signal)) {}
 
   private target(scope: BrowserScope, foreground: boolean): BrowserScope & { tabId: string } {
     return { ...scope, tabId: foreground ? 'main' : BACKGROUND_TAB }
@@ -154,6 +171,7 @@ export class BrowserResearch {
     const owner = this.ownerFor(scope)
     if (!owner || owner.isDestroyed()) throw new Error('browser_unavailable')
     // 可见状态只来自客户端，Agent 不能通过参数或工具改变面板开关。
+    await embedded.ready(owner, scope)
     const foreground = this.visibility(scope).visible
     const target = this.target(scope, foreground)
     const contents = embedded.contents(owner, target)

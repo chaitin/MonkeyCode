@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖跨进程错误的字符串和结构化 code 字段。
- * [OUTPUT]: 提供 ErrorCode、CodedError 和错误识别函数，含 PPTX 保存快照失效错误。
+ * [OUTPUT]: 提供 ErrorCode、CodedError 和错误识别函数，含 PPTX 保存快照失效与运行时安装包下载错误。
  * [POS]: 宿主、界面与运行时共享的错误语义；界面按代码选择文案。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -16,6 +16,9 @@ export const ErrorCode = {
   runtimeStopped: 'runtime_stopped', // 计划内停止：账号切换或退出
   runtimeNotReady: 'runtime_not_ready', // 就绪超时
   runtimeUnavailable: 'runtime_unavailable', // 连接建立时运行时已不在
+  runtimeDownloadFailed: 'runtime_download_failed', // 安装包下载没有成功响应
+  runtimeDownloadInvalid: 'runtime_download_invalid', // 大小或摘要与已签名清单不一致，拒绝保存
+  runtimeReleaseChanged: 'runtime_release_changed', // 用户确认的版本或摘要已经不是当前发行
   noActiveAccount: 'no_active_account',
   invalidRequest: 'invalid_request',
   invalidSender: 'invalid_sender',

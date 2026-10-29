@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖浏览器服务、文件系统与 Node 测试替身。
- * [OUTPUT]: 验证浏览器生命周期、父子授权继承、独立回执与产物、路径上传及操作去重。
+ * [OUTPUT]: 验证浏览器生命周期、父子授权继承、独立回执与产物、浏览器选择续接、错误恢复、路径上传及操作去重。
  * [POS]: 桌面浏览器边界回归；仅使用临时目录和测试页面。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -566,6 +566,89 @@ test('the agent opens a page of its own without asking anyone', async t => {
   assert.equal(result.outcome, 'succeeded')
   assert.equal(result.data.tab.createdByAgent, true)
   assert.ok(f.bridge.requests.some(item => item.kind === 'open' && item.url === 'https://anything.test/page'))
+})
+
+test('new tabs stay built-in across engine restart; explicit external selection still works', async t => {
+  const embedded = new Embedded(), opened = []
+  let rawTabId = 1000
+  embedded.open = async (scope, url) => { const tab = { tabId: ++rawTabId, url, title: 'New built-in page', active: false, windowId: 1 }; opened.push(tab); return tab }
+  const list = embedded.list.bind(embedded)
+  embedded.list = scope => [...list(scope), ...opened]
+  const f = await fixture(t, {}, { control: embedded })
+  const first = await f.call('browser_open_tab', { url: page.url }, 'new-builtin')
+  assert.equal(first.outcome, 'succeeded')
+  assert.equal(first.data.tab.connectionId, 'builtin-browser')
+  assert.equal(first.data.tab.createdByAgent, true)
+  assert.equal((await f.call('browser_open_tab', { url: page.url }, 'new-builtin')).data.tab.id, first.data.tab.id)
+  assert.equal(opened.length, 1)
+  assert.equal(f.bridge.requests.some(request => request.kind === 'open'), false)
+  assert.deepEqual(new BrowserOperationStore(join(f.root, 'account1')).readConnection('session1'), { kind: 'builtin' })
+  Object.assign(f.descriptor, f.service.resetEngine())
+  f.register()
+  const second = await f.call('browser_open_tab', { url: page.url }, 'after-restart')
+  assert.equal(second.data.tab.connectionId, 'builtin-browser')
+  assert.notEqual(first.data.tab.id, second.data.tab.id)
+  assert.equal(opened.length, 2, 'a new tab must not navigate or replace an existing form')
+  const external = await f.call('browser_open_tab', { url: page.url, browser: 'external' }, 'explicit-external')
+  assert.equal(external.data.tab.connectionId, 'connection1')
+  Object.assign(f.descriptor, f.service.resetEngine())
+  f.register()
+  const continued = await f.call('browser_open_tab', { url: page.url }, 'continue-external')
+  assert.equal(continued.data.tab.connectionId, 'connection1', 'an external-browser task must also retain its choice')
+  f.bridge.emit('disconnected', 'connection1')
+  assert.equal((await f.call('browser_open_tab', { url: page.url }, 'external-offline')).error.code, 'browser_disconnected', 'a missing external browser must not silently change the environment')
+  assert.equal((await f.call('browser_open_tab', { url: page.url, browser: 'builtin' }, 'back-to-builtin')).data.tab.connectionId, 'builtin-browser')
+})
+
+test('a late built-in open cannot attach control to a replacement engine', async t => {
+  const embedded = new Embedded(), entered = deferred(), opened = deferred()
+  embedded.open = async () => { entered.resolve(); return opened.promise }
+  const f = await fixture(t, {}, { control: embedded })
+  const pending = f.call('browser_open_tab', { url: page.url }, 'old-engine-open')
+  await entered.promise
+  Object.assign(f.descriptor, f.service.resetEngine())
+  f.register()
+  opened.resolve({ tabId: 99, ...page, active: false, windowId: 1 })
+  assert.equal((await pending).outcome, 'failed')
+  assert.equal(f.live().length, 0)
+  assert.equal(embedded.calls.some(call => call.request.kind === 'grant'), false)
+})
+
+test('built-in navigation records its browser even when no tab has been attached', async t => {
+  const embedded = new Embedded()
+  embedded.open = async () => ({ tabId: 99, ...page, active: false, windowId: 1 })
+  const f = await fixture(t, {}, { control: embedded, open: async () => ({ ...page, text: 'Article' }) })
+  f.bridge.emit('disconnected', 'connection1')
+  assert.equal((await f.call('browser_builtin_open', { url: page.url }, 'open')).outcome, 'succeeded')
+  Object.assign(f.descriptor, f.service.resetEngine())
+  f.register()
+  const result = await f.call('browser_open_tab', { url: page.url }, 'resume')
+  assert.equal(result.outcome, 'succeeded')
+  assert.equal(result.data.tab.connectionId, 'builtin-browser')
+})
+
+test('completed script errors leave the page usable; interrupted actions still carry the exact recovery ID', async t => {
+  const f = await fixture(t), tab = await f.grant()
+  f.bridge.action = async () => { throw new BrowserControlError('page_script_failed', 'ReferenceError: ok is not defined') }
+  const failed = await f.call('browser_evaluate', { tabId: tab.id, expression: 'ok' }, 'bad-query')
+  assert.equal(failed.error.code, 'page_script_failed')
+  assert.equal(f.live()[0].state, 'ready')
+  f.bridge.action = async () => ({ page, data: { inputDispatched: true } })
+  const click = { tabId: tab.id, snapshotId: 's', ref: 'e1' }
+  assert.equal((await f.call('browser_click', click, 'after-query')).outcome, 'succeeded')
+  f.bridge.action = async () => { throw new BrowserControlError('operation_timeout', '', true) }
+  const unknown = await f.call('browser_click', click, 'timeout')
+  const blocked = await f.call('browser_evaluate', { tabId: tab.id, expression: '1+1' }, 'blocked')
+  assert.notEqual(blocked.operationId, unknown.operationId)
+  assert.equal(blocked.unknownOperationId, unknown.operationId)
+  assert.match(blocked.error.recovery, /Omit operationId/)
+  f.bridge.action = async () => ({ page, data: { snapshotId: 'observed', nodes: [] } })
+  const observed = await f.call('browser_snapshot', { tabId: tab.id }, 'observe')
+  assert.equal(observed.data.unknownOperationId, unknown.operationId)
+  const recovered = await f.call('browser_recover', { tabId: tab.id, snapshotId: 'observed' }, 'recover-without-guessing')
+  assert.equal(recovered.outcome, 'succeeded')
+  assert.equal(recovered.data.replayed, false)
+  assert.equal(f.live()[0].state, 'ready')
 })
 
 test('a new tab whose acknowledgement is lost leaves no orphan control behind', async t => {

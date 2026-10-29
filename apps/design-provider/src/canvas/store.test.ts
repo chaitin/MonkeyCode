@@ -1,6 +1,7 @@
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import fs, { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { MEDIA_PROJECT_BLEND_MODES, MEDIA_PROJECT_EFFECT_PARAMETERS, type AudioCanvasNode, type CanvasDocument, type HtmlCanvasNode, type ImageCanvasNode, type MediaProjectCanvasNode, type TextCanvasNode, type VideoCanvasNode } from '@monkeyai/protocol'
@@ -466,6 +467,23 @@ test('媒体工程速度、倒放、曲线和定格保存重开不丢失，并�
   assert.doesNotThrow(() => parseCanvasOperation({ type: 'node.create', node: project({ id: 'audio-project', projectKind: 'audio', durationMs: 4000, tracks: [{ id: 'a', kind: 'audio', name: '分离音频', clips: [{ ...clip, kind: 'audio', source: 'assets/videos/clip.mp4' }] }] }) }), '分离音频可以引用同一视频素材并保留速度数据')
 })
 
+test('媒体工程音量点保存重开不丢失，并拒绝越界、重复和图片上的音量线', t => {
+  const { workspace, store } = fixture(t)
+  const location = { workspace, canvasId: 'canvas-1' }
+  store.create(workspace, { id: 'canvas-1', title: 'Volume' })
+  const node = project({ projectKind: 'audio', durationMs: 30_000, tracks: [{ id: 'a', kind: 'audio', name: '音频', clips: [{ id: 'music', kind: 'audio', source: 'assets/audio/a.wav', startMs: 0, durationMs: 30_000, volume: 1, volumeKeyframes: [{ id: 'pin', timeMs: 8_000, volume: 1 }, { id: 'down', timeMs: 12_000, volume: .2 }] }] }] })
+  store.apply(location, { type: 'node.create', node })
+  assert.deepEqual((new CanvasStore().get(location).nodes[0] as MediaProjectCanvasNode).tracks[0]!.clips[0], node.tracks[0]!.clips[0])
+  const clip = node.tracks[0]!.clips[0]!
+  if (clip.kind !== 'audio') throw new Error('fixture must be an audio clip')
+  const points = clip.volumeKeyframes
+  if (!points || points.length === 0) throw new Error('fixture must include a volume point')
+  const point = points[0]!
+  const parse = (patch: Record<string, unknown>) => parseCanvasOperation({ type: 'node.update', nodeId: node.id, patch: { type: 'media-project', tracks: [{ ...node.tracks[0], clips: [{ ...clip, ...patch }] }] } })
+  for (const volumeKeyframes of [[{ ...point, timeMs: -1 }], [{ ...point, timeMs: 30_001 }], [{ ...point, volume: 2.1 }], [point, point], { id: 'x' }]) assert.throws(() => parse({ volumeKeyframes }))
+  assert.throws(() => parseCanvasOperation({ type: 'node.create', node: project({ id: 'image-volume', durationMs: 1_000, tracks: [{ id: 'v', kind: 'video', name: '画面', clips: [{ id: 'image', kind: 'image', source: 'assets/images/a.png', startMs: 0, durationMs: 1_000, volumeKeyframes: [{ id: 'pin', timeMs: 0, volume: 1 }] }] }] }) }))
+})
+
 test('media project effect parameters persist and validate per effect kind', t => {
   const { workspace, store } = fixture(t)
   const location = { workspace, canvasId: 'canvas-1' }
@@ -509,6 +527,58 @@ test('composite images keep an internal preview, a canvas asset, and a visible p
   assert.deepEqual(readFileSync(preview.absolutePath), data)
   assert.deepEqual(readFileSync(composite.absolutePath), data)
   assert.deepEqual(readFileSync(composite.outputAbsolutePath), data)
+})
+
+test('composite export syncs through a writable handle so Windows does not reject it', t => {
+  const { workspace, store } = fixture(t)
+  store.create(workspace, { id: 'canvas-1', title: 'Poster' })
+  const flags = new Map<number, string>()
+  // Windows 的 FlushFileBuffers 拒绝只读句柄；按真实行为让只读 fd 的 fsync 报 EPERM。
+  const original = fs.openSync
+  const originalSync = fs.fsyncSync
+  const open = t.mock.method(fs, 'openSync', (...args: Parameters<typeof fs.openSync>) => {
+    const fd = original(...args)
+    flags.set(fd, String(args[1]))
+    return fd
+  })
+  const sync = t.mock.method(fs, 'fsyncSync', (fd: number) => {
+    if (!/[+wa]/.test(flags.get(fd) ?? 'r')) throw Object.assign(new Error('EPERM: operation not permitted, fsync'), { code: 'EPERM' })
+    originalSync(fd)
+  })
+  syncBuiltinESMExports()
+  try {
+    const data = Buffer.from([0xff, 0xd8, 0xff, 0x00])
+    const saved = store.saveCompositeImage({ workspace, canvasId: 'canvas-1' }, 'composite-1', 'jpg', data)
+    assert.deepEqual(readFileSync(saved.outputAbsolutePath), data)
+  } finally {
+    open.mock.restore(); sync.mock.restore(); syncBuiltinESMExports()
+  }
+})
+
+test('failed composite export sync preserves the existing output and cleans up its temporary file', t => {
+  const { workspace, store } = fixture(t)
+  const location = { workspace, canvasId: 'canvas-1' }
+  store.create(workspace, { id: 'canvas-1', title: 'Poster' })
+  const original = Buffer.from([0xff, 0xd8, 0xff, 0x00])
+  const saved = store.saveCompositeImage(location, 'composite-1', 'jpg', original)
+  const originalSync = fs.fsyncSync
+  const failure = Object.assign(new Error('EIO: input/output error, fsync'), { code: 'EIO' })
+  let fileSyncs = 0
+  const sync = t.mock.method(fs, 'fsyncSync', (fd: number) => {
+    // 先写画布资源，再同步导出临时文件；只让后者失败。
+    if (fs.fstatSync(fd).isFile() && ++fileSyncs === 2) throw failure
+    originalSync(fd)
+  })
+  syncBuiltinESMExports()
+  try {
+    assert.throws(() => store.saveCompositeImage(location, 'composite-1', 'jpg', Buffer.from([0xff, 0xd8, 0xff, 0x01])), error => error === failure)
+    assert.equal(fileSyncs, 2)
+    assert.deepEqual(readFileSync(saved.outputAbsolutePath), original)
+    assert.deepEqual(readdirSync(join(workspace, 'outputs')), ['poster-composit.jpg'])
+  } finally {
+    sync.mock.restore()
+    syncBuiltinESMExports()
+  }
 })
 
 test('composite exports remain independent and update atomically on recomposition', t => {

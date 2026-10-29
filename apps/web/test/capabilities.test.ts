@@ -1,12 +1,14 @@
 /**
  * [INPUT]: 依赖真实能力客户端与 MCP 传输、宿主票据替身。
- * [OUTPUT]: 验证动态凭据、会话复用、通知恢复与变更请求不重放。
+ * [OUTPUT]: 验证动态凭据、会话复用、通知恢复、原始 HTTP 错误保留与变更请求不重放。
  * [POS]: Web MCP 客户端的连接和凭据生命周期回归。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
 import * as protocol from '@monkeyai/protocol'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { createSourceLoader } from './helpers/load-source.ts'
 
 // 界面的能力客户端：经 /cap 转发，带本机 token；会话失效时换新客户端重试一次；跟着 ACP 连接断开与重连。
@@ -25,6 +27,8 @@ function fixture() {
   let failWith = 'Session not found'
   const calls: string[] = []
   class FakeClient {
+    onerror?: (error: Error) => void
+    onclose?: () => void
     fallbackNotificationHandler?: (notification: { method: string; params?: Record<string, unknown> }) => Promise<void>
     record!: (typeof opened)[number]
     transport!: { url: URL; options: FakeTransportOptions }
@@ -34,12 +38,12 @@ function fixture() {
       this.record = { url: transport.url.href, headers: { Authorization: sentHeaders.get('Authorization')! }, closed: false, client: this }
       opened.push(this.record)
     }
-    async close() { this.record.closed = true }
+    async close() { this.record.closed = true; this.onclose?.() }
     async callTool(request: { name: string; arguments: Record<string, unknown> }, _schema?: unknown, options?: { timeout?: number }) {
       await this.transport.options.fetch(this.transport.url, { method: 'POST' })
       this.record.headers = { Authorization: sentHeaders.get('Authorization')! }
       calls.push(`${request.name}:${options?.timeout}`)
-      if (failNext > 0) { failNext--; throw new Error(failWith) }
+      if (failNext > 0) { failNext--; const error = new Error(failWith); this.onerror?.(error); throw error }
       if (request.name === 'broken') return { isError: true, content: [{ type: 'text', text: 'tool_failed' }] }
       return { structuredContent: { result: { tool: request.name, args: request.arguments } } }
     }
@@ -175,6 +179,77 @@ test('subscribers are told to resync whenever a new client takes over, not for t
   await tick()
   await f.service.callCapability('monkeyai-design', 'canvas_get', {})
   assert.equal(resyncs, 2, 'an unsubscribed listener is not told any more')
+})
+
+test('real SDK preserves HTTP 413 without closing concurrent calls or the shared client', async t => {
+  const previous = globalThis.fetch
+  const endpoint: protocol.RuntimeEndpoint = { httpBase: 'http://127.0.0.1:52011', token: 'test' }
+  const requests: string[] = []
+  let release!: () => void
+  let started!: () => void
+  const pending = new Promise<void>(resolve => { release = resolve })
+  const waiting = new Promise<void>(resolve => { started = resolve })
+  globalThis.fetch = async (_input, init) => {
+    if (init?.method === 'GET') return new Response(null, { status: 405 })
+    const message = JSON.parse(String(init?.body))
+    requests.push(message.method === 'tools/call' ? message.params.name : message.method)
+    const json = (result: unknown) => new Response(JSON.stringify({ jsonrpc: '2.0', id: message.id, result }), { headers: { 'content-type': 'application/json', 'mcp-session-id': 'session' } })
+    if (message.method === 'initialize') return json({ protocolVersion: '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 'test', version: '1' } })
+    if (message.method === 'notifications/initialized') return new Response(null, { status: 202 })
+    if (message.params.name === 'too-large') return new Response('Payload too large', { status: 413 })
+    if (message.params.name === 'long-call') { started(); await pending }
+    return json({ content: [], structuredContent: { result: { ok: true } } })
+  }
+  t.after(() => { release(); globalThis.fetch = previous })
+  const loader = createSourceLoader({
+    '@modelcontextprotocol/sdk/client/index.js': { Client },
+    '@modelcontextprotocol/sdk/client/streamableHttp.js': { StreamableHTTPClientTransport },
+    '@/services/acp': { onConnection: () => () => {} },
+    '@/services/host': { host: { getRuntimeEndpoint: async () => endpoint } },
+  })
+  const service = loader.load(loader.source('services/capabilities/index.ts')) as typeof import('../src/services/capabilities/index.ts')
+  const longCall = service.callCapability('design', 'long-call', {})
+  await waiting
+  await assert.rejects(service.callCapability('design', 'too-large', {}), (error: any) => {
+    assert.equal(error.code, 413)
+    assert.match(error.message, /请求内容过大.*HTTP 413/)
+    assert.doesNotMatch(error.message, /Connection closed/)
+    assert.equal(error.cause.code, 413)
+    return true
+  })
+  release()
+  assert.deepEqual(await longCall, { ok: true })
+  assert.deepEqual(await service.callCapability('design', 'next-call', {}), { ok: true })
+  assert.equal(requests.filter(name => name === 'initialize').length, 1)
+  assert.equal(requests.filter(name => name === 'too-large').length, 1, '超限请求不能自动重放')
+})
+
+test('a closed notification client is replaced and transient SDK errors leave it connected', async () => {
+  const f = fixture()
+  const stop = f.service.onCapabilityNotification('design', () => {})
+  await tick()
+  const client = f.opened[0].client
+  client.onerror?.(new Error('SSE stream disconnected: network error'))
+  await tick()
+  assert.equal(f.opened.length, 1, '瞬断交给 SDK 恢复，不打断其它请求')
+  client.onclose?.()
+  // 连接恢复有退避；一次正常调用也能立即打开新客户端。
+  await f.service.callCapability('design', 'canvas_get', {})
+  assert.equal(f.opened.length, 2)
+  stop(); f.connected(false)
+})
+
+test('an expired notification session or exhausted reconnect replaces the client', async () => {
+  for (const error of [Object.assign(new Error('Streamable HTTP error: Failed to open SSE stream: Not Found'), { code: 404 }), new Error('Maximum reconnection attempts (2) exceeded.')]) {
+    const f = fixture(), stop = f.service.onCapabilityNotification('design', () => {})
+    await tick()
+    f.opened[0].client.onerror?.(error)
+    await tick()
+    assert.equal(f.opened[0].closed, true)
+    await f.service.callCapability('design', 'canvas_get', {})
+    assert.equal(f.opened.length, 2)
+    stop(); f.connected(false)
+  }
 })
 
 test('a call that fails after reaching the capability is not repeated, and long operations get their own deadline', async () => {

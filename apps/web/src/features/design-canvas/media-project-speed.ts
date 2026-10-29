@@ -1,4 +1,5 @@
 import type { MediaProjectMediaClip, MediaProjectSpeedKeyframe, MediaProjectSpeedRamp } from '@monkeyai/protocol'
+import { scaleMediaProjectVolumeKeyframes } from './media-project-volume'
 
 // MiniMax Design 3.0.21：clip-studio 的 t5 速度引擎、O0/f0 预设与 Jl 缓动。
 export const SPEED_PRESETS = [.25, .5, .75, 1, 1.25, 1.5, 2, 3, 5]
@@ -117,5 +118,10 @@ export function updateMediaProjectSpeed(clip: MediaProjectMediaClip, patch: Part
   const next = { ...clip, ...patch, sourceEndMs: clip.sourceEndMs ?? (clip.sourceStartMs ?? 0) + data.originalDuration * 1000, speedRamp: { ...data, ...rampPatch } }
   const engine = new MediaProjectSpeedEngine(next)
   // 定格时长需进入时间轴；否则新增的定格会被旧片段终点截断。
-  return { ...next, durationMs: Math.max(1, Math.round((engine.getEffectiveDuration() + engine.data.freezeFrames.reduce((sum, frame) => sum + frame.duration, 0)) * 1000)) }
+  const durationMs = Math.max(1, Math.round((engine.getEffectiveDuration() + engine.data.freezeFrames.reduce((sum, frame) => sum + frame.duration, 0)) * 1000))
+  const volumeKeyframes = scaleMediaProjectVolumeKeyframes(clip.volumeKeyframes, clip.durationMs, durationMs)
+  const result = { ...next, durationMs }
+  if (volumeKeyframes) result.volumeKeyframes = volumeKeyframes
+  else delete result.volumeKeyframes
+  return result
 }

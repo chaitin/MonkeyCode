@@ -313,7 +313,8 @@ test('拖拽产生按住鼠标的移动，页面脚本支持 Promise、frame 定
   await assert.rejects(f.execute('browser_evaluate', { expression: 'document.body.dataset.changed="yes"; throw new Error("script-fixture-error")' }), error => {
     assert.equal(error.code, 'page_script_failed')
     assert.match(error.recovery, /script-fixture-error/)
-    assert.equal(error.uncertain, true)
+    assert.match(error.recovery, /Earlier changes were not rolled back/)
+    assert.equal(error.uncertain, false)
     return true
   })
   assert.equal(await f.page.locator('body').getAttribute('data-changed'), 'yes')

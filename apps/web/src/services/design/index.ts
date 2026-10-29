@@ -1,12 +1,13 @@
 /**
  * [INPUT]: 依赖窗口设备目标、能力服务和设计通知契约。
- * [OUTPUT]: 提供设计工具调用与画布、评审、会话状态订阅。
+ * [OUTPUT]: 提供设计工具调用、二进制媒体分块上传与画布、评审、会话状态订阅。
  * [POS]: 设计界面到 MCP 的边界；远程窗口尚未支持设计交互，调用前明确拒绝。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { DESIGN_CANVAS_CHANGED, DESIGN_CANVAS_ACTIVITY, DESIGN_JURY_CHANGED, DESIGN_STATE_CHANGED, DESIGN_UI_MCP_NAME, ErrorCode, type CanvasChangedNotification, type CanvasActivityNotification, type CanvasJuryResult, type DesignTaskState } from '@monkeyai/protocol'
+import { CANVAS_UPLOAD_ID_HEADER, CANVAS_UPLOAD_OFFSET_HEADER, CAPABILITY_SESSION_HEADER, runtimeCapabilityUrl, DESIGN_CANVAS_CHANGED, DESIGN_CANVAS_ACTIVITY, DESIGN_JURY_CHANGED, DESIGN_STATE_CHANGED, DESIGN_UI_MCP_NAME, ErrorCode, type CanvasChangedNotification, type CanvasActivityNotification, type CanvasJuryResult, type DesignTaskState } from '@monkeyai/protocol'
 import { callCapability, onCapabilityNotification, type CallOptions } from '@/services/capabilities'
-import { windowTarget } from '@/services/host'
+import { host, windowTarget } from '@/services/host'
+import { runtimeFetch } from '@/services/host/runtime-fetch'
 
 // 设计能力的界面接口（docs/RUNTIME-ARCHITECTURE.md 4.6）：画布、媒体、设计目录与设计状态经 runtime 的 /cap
 // 调设计能力（apps/design-provider）的 MCP 服务 monkeyai-design，参数与原来的 _monkeyai/design/* 方法同形。
@@ -17,6 +18,30 @@ export const DESIGN_MEDIA_TIMEOUT_MS = 10 * 60_000
 export function designCall<T>(tool: string, args: Record<string, unknown>, options?: CallOptions): Promise<T> {
   if (windowTarget()?.transport === 'relay') return Promise.reject(new Error(ErrorCode.remoteHostUnsupported))
   return callCapability<T>(DESIGN_UI_MCP_NAME, tool, args, options)
+}
+
+/** 文件字节不进入 MCP JSON；不重试追加，避免响应丢失后重复写入。 */
+export async function designUploadChunk(sessionId: string, uploadId: string, offset: number, chunk: Blob, signal: AbortSignal): Promise<void> {
+  if (windowTarget()?.transport === 'relay') throw new Error(ErrorCode.remoteHostUnsupported)
+  signal.throwIfAborted()
+  const endpoint = await host.getRuntimeEndpoint()
+  signal.throwIfAborted()
+  if (!endpoint) throw new Error(ErrorCode.runtimeUnavailable)
+  const response = await runtimeFetch(endpoint, runtimeCapabilityUrl(endpoint, DESIGN_UI_MCP_NAME), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/octet-stream', [CAPABILITY_SESSION_HEADER]: sessionId, [CANVAS_UPLOAD_ID_HEADER]: uploadId, [CANVAS_UPLOAD_OFFSET_HEADER]: String(offset) },
+    body: chunk,
+    signal: AbortSignal.any([signal, AbortSignal.timeout(60_000)]),
+  })
+  if (!response.ok) {
+    const message = response.status === 413 ? '上传分块超过大小限制（HTTP 413）'
+      : response.status === 400 ? '上传凭证已失效或分块顺序不正确，请重新上传（HTTP 400）'
+        : '媒体上传失败（HTTP ' + response.status + '）'
+    await response.body?.cancel()
+    throw new Error(message)
+  }
+  const result = await response.json() as { receivedBytes?: unknown }
+  if (result?.receivedBytes !== offset + chunk.size) throw new Error('上传进度确认不一致，请重新上传')
 }
 
 export interface DesignListeners {

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖MCP 客户端、当前设备凭据和 ACP 连接事件。
- * [OUTPUT]: 提供能力调用与可恢复的通知订阅。
+ * [OUTPUT]: 提供能力调用与可恢复的通知订阅，单次请求错误不关闭共享客户端，超限保留 HTTP 413。
  * [POS]: 能力 HTTP 每次请求取得当前票据，续期不重建业务会话。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -65,10 +65,18 @@ async function open(server: string): Promise<Client> {
     value.fallbackNotificationHandler = async notification => {
       for (const listener of listeners.get(server) ?? []) listener(notification.method, (notification.params ?? {}) as Record<string, unknown>)
     }
-    // 通知流断了（能力进程重启，旧会话作废）：换个客户端重新订阅
-    value.onerror = () => {
+    // SDK 在拒绝单次请求前也会触发 onerror；此时关闭客户端会把原始错误盖成 Connection closed。
+    // 通知流的瞬断交给 SDK 重连，仅会话失效或重连耗尽时换客户端。
+    value.onerror = error => {
+      const message = error.message
+      if (!(staleSession(error) && /^(?:Streamable HTTP error: )?Failed to open SSE stream:/.test(message)) && !/^Maximum reconnection attempts/.test(message)) return
       if (clients.get(server)?.client !== client) return
       forget(server, client)
+      retry(server)
+    }
+    value.onclose = () => {
+      if (clients.get(server)?.client !== client) return
+      clients.delete(server)
       retry(server)
     }
     await value.connect(new StreamableHTTPClientTransport(new URL(runtimeCapabilityUrl(endpoint, server)), {
@@ -132,6 +140,7 @@ export async function callCapability<T>(server: string, tool: string, args: Reco
         // 有订阅的服务马上接回通知流
         keep(server)
       }
+      if ((error as { code?: unknown } | null)?.code === 413) return { retry: false, error: Object.assign(new Error('请求内容过大（HTTP 413），请减小文件或使用分块上传'), { code: 413, cause: error }) }
       return { retry: stale, error }
     }
   }

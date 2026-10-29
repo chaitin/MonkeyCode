@@ -1,5 +1,6 @@
 import type { MediaProjectMediaClip, MediaProjectSpeedKeyframe } from '@monkeyai/protocol'
 import { mediaProjectSpeedEngine } from './media-project-speed'
+import { applyMediaProjectVolumeSlice } from './media-project-volume'
 
 /** 分割/裁剪变速片段时同时裁剪素材窗口、曲线和定格，而不是把时间轴毫秒直接加到素材入点。 */
 export function sliceMediaProjectSpeedClip(clip: MediaProjectMediaClip, fromMs: number, toMs: number, id = clip.id): MediaProjectMediaClip {
@@ -18,5 +19,6 @@ export function sliceMediaProjectSpeedClip(clip: MediaProjectMediaClip, fromMs: 
     { id: crypto.randomUUID(), time: windowDuration, speed: engine.getSpeedAtSourceTime(progressEnd), easing: 'linear' },
   ] : []
   const freezeFrames = engine.data.freezeFrames.filter(frame => frame.startTime < to && frame.startTime + frame.duration > from).map(frame => ({ ...frame, sourceTime: Math.max(0, Math.min(windowDuration, frame.sourceTime - low)), startTime: Math.max(0, frame.startTime - from), duration: Math.min(to, frame.startTime + frame.duration) - Math.max(from, frame.startTime) }))
-  return { ...clip, id, startMs: clip.startMs + fromMs, durationMs: toMs - fromMs, sourceStartMs, sourceEndMs: sourceStartMs + windowDuration * 1000, ...(clip.speedRamp ? { speedRamp: { ...engine.data, originalDuration: windowDuration, keyframes: points, freezeFrames } } : {}) }
+  const sliced = { ...clip, id, startMs: clip.startMs + fromMs, durationMs: toMs - fromMs, sourceStartMs, sourceEndMs: sourceStartMs + windowDuration * 1000, ...(clip.speedRamp ? { speedRamp: { ...engine.data, originalDuration: windowDuration, keyframes: points, freezeFrames } } : {}) }
+  return applyMediaProjectVolumeSlice(sliced, clip, fromMs, toMs)
 }

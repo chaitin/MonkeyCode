@@ -4,6 +4,9 @@
 
 成员清单：
 
+- `design-media-upload.test.ts`：设计二进制上传的原始 Blob、动态票据、目标隔离、远程拒绝、取消、HTTP 错误和确认偏移；错误不重试，不触碰 MCP 和通知。
+- `capabilities.test.ts`：真实 MCP SDK 的 HTTP 413 不被 Connection closed 覆盖，不关闭并发请求或重复提交，保留通知恢复。`media-project-canvas-export.test.ts` 覆盖 88 秒 WAV 的分块原字节传输、本地 30 MiB 限额以及两个分离上传的失败回收；`design-canvas-video.test.ts` / `canvas-lock-isolation.test.ts` 验证分离用上传凭证一次提交及独立任务锁。
+
 - `video-audio.test.ts`：视频音轨草稿增删改、非法区间、保存失败、原数据隔离、源时间/跳转/倍速/静音/200% 增益同步与原片尺寸导出；`media-project-sources.test.ts` 覆盖裁剪交集、源快照和容量不足不部分导入；`media-project-adjustment-export.test.ts` 覆盖原声与附加轨只混音一次、源区间、音量和静音。
 
 - `toast-placement.test.ts`：真实 Base UI 弹层挂载与通知位置回归；关闭声明、嵌套、严格模式、重复开关和整个组件树卸载均正确恢复，显式底部位置保持。

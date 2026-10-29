@@ -57,15 +57,20 @@ async function setup(t: test.TestContext, nodes = [project], canvasError = '', o
       designCall: async (tool: string, args: any) => {
         const { sessionId } = args
         if (tool === 'canvas_export_upload') {
-          const chunkBytes = args.data ? Buffer.from(args.data, 'base64').length : undefined
-          uploads.push({ action: args.action, bytes: args.bytes, offset: args.offset, chunkBytes })
-          return args.action === 'begin' ? { uploadId: 'export-upload' } : { receivedBytes: args.offset + (chunkBytes ?? 0) }
+          assert.notEqual(args.action, 'append', '媒体内容不能回退到 Base64 工具调用')
+          uploads.push({ action: args.action, bytes: args.bytes })
+          return args.action === 'begin' ? { uploadId: 'export-upload' } : {}
         }
         assert.equal(tool, 'design_state')
         designRequests.push(sessionId)
         await designGate
         if (options.designError) throw new Error(options.designError)
         return design
+      },
+      designUploadChunk: async (sessionId: string, uploadId: string, offset: number, chunk: Blob, signal: AbortSignal) => {
+        assert.equal(sessionId, 's'); assert.equal(uploadId, 'export-upload')
+        signal.throwIfAborted()
+        uploads.push({ action: 'binary', offset, chunkBytes: chunk.size })
       },
       onDesignNotification: (handlers: any) => { notifications = handlers; return () => { unsubscribed++ } },
     },
@@ -245,7 +250,7 @@ for (const format of ['mp4', 'wav'] as const) test(`超过 30 MiB 的 ${format} 
   assert.equal(ui.imports[0]!.input.uploadId, 'export-upload')
   assert.equal(ui.imports[0]!.input.dataUrl, undefined)
   assert.equal(ui.uploads[0]!.bytes, blob.size)
-  const chunks = ui.uploads.filter(call => call.action === 'append')
+  const chunks = ui.uploads.filter(call => call.action === 'binary')
   assert.ok(chunks.length > 1)
   assert.equal(chunks.reduce((sum, chunk) => sum + chunk.chunkBytes!, 0), blob.size)
   assert.equal(ui.container.querySelector('[role="alert"]'), null)
