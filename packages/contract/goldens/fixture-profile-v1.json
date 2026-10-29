@@ -5,7 +5,7 @@
         "sessionId": "d717e504-59b3-4b10-af52-7d60a7788467",
         "cwd": "/nonexistent/monkeyai-fixture/workspace",
         "title": "echo:第二个会话",
-        "updatedAt": "2026-10-07T10:38:49.619Z",
+        "updatedAt": "2026-10-07T10:38:49.548Z",
         "_meta": {
           "status": "idle",
           "createdAt": "2026-10-07T10:38:49.501Z",
@@ -17,7 +17,7 @@
         "sessionId": "d4d40964-b5b3-434e-80df-859bfe00a2e8",
         "cwd": "/nonexistent/monkeyai-fixture/workspace",
         "title": "旧会话",
-        "updatedAt": "2026-10-07T10:38:49.634Z",
+        "updatedAt": "2026-10-07T10:38:49.475Z",
         "_meta": {
           "status": "idle",
           "createdAt": "2026-10-07T10:38:49.357Z",
@@ -71,7 +71,7 @@
       "mode": "default",
       "status": "idle",
       "createdAt": "2026-10-07T10:38:49.357Z",
-      "updatedAt": "2026-10-07T10:38:49.634Z",
+      "updatedAt": "2026-10-07T10:38:49.475Z",
       "context": {
         "used": 64,
         "window": 2000
@@ -199,7 +199,7 @@
       "mode": "auto",
       "status": "idle",
       "createdAt": "2026-10-07T10:38:49.501Z",
-      "updatedAt": "2026-10-07T10:38:49.619Z",
+      "updatedAt": "2026-10-07T10:38:49.548Z",
       "context": {
         "used": 25,
         "window": 2000

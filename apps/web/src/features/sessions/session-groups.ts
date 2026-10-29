@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖会话摘要和协议定义的项目排序规则。
+ * [OUTPUT]: 提供会话名称、时间分组、项目任务排序及项目文件夹投影。
+ * [POS]: 会话列表的纯投影；侧栏与搜索弹窗共用时间和名称规则。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { DEFAULT_PROJECT_SORT, type ProjectSort } from '@monkeyai/protocol'
 import type { SessionSummary } from './types'
 

@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖本机文件、UTF-8 校验和字节偏移。
- * [OUTPUT]: 向 store 提供 JSONL 顺读、倒读与记录边界校验。
- * [POS]: 会话历史的文件读取层；投影重建、分页和大纲共用字节边界。
+ * [OUTPUT]: 向 store 提供 JSONL 顺读、倒读、尾部完整记录定位与边界校验。
+ * [POS]: 会话文件读取层；投影重建、分页、大纲及活动时间恢复共用字节边界。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 package store
@@ -77,14 +77,35 @@ func readLines(path string, start int64, visit func(line Line) error) (int64, er
 
 var errStop = errors.New("stop")
 
+const reverseChunkBytes = 4096
+
 // reverseOptions 限制倒读的总字节数；第一条可以超限（单条超大消息仍须可读，否则游标永远停在它上面）。
 type reverseOptions struct {
 	maxBytes            int64
 	limited             bool
 	allowOversizedFirst bool
+	// skipPartialTail 仅供原始日志恢复：允许从文件末尾跳过尚未换行的记录；历史游标仍严格校验。
+	skipPartialTail bool
 }
 
-// readLinesReverse 倒读最近记录，内存只占一条记录；before 必须为换行后的字节位置。
+// lastRecordEnd 从指定位置向前找换行，只读取未完成的尾行，不扫描整轮日志。
+func lastRecordEnd(file io.ReaderAt, before int64) (int64, error) {
+	chunk := make([]byte, reverseChunkBytes)
+	for before > 0 {
+		start := max(int64(0), before-int64(len(chunk)))
+		n, err := file.ReadAt(chunk[:before-start], start)
+		if err != nil {
+			return 0, err
+		}
+		if newline := bytes.LastIndexByte(chunk[:n], '\n'); newline >= 0 {
+			return start + int64(newline) + 1, nil
+		}
+		before = start
+	}
+	return 0, nil
+}
+
+// readLinesReverse 倒读最近记录，内存只占一条记录；除显式跳过尾行外，before 必须为换行后的字节位置。
 func readLinesReverse(path string, before int64, options reverseOptions, visit func(line Line) error) error {
 	file, err := os.Open(path)
 	if err != nil {
@@ -98,7 +119,13 @@ func readLinesReverse(path string, before int64, options reverseOptions, visit f
 	if before < 0 || before > info.Size() {
 		return errors.New("Invalid history cursor offset")
 	}
-	chunk := make([]byte, 4096)
+	if options.skipPartialTail {
+		before, err = lastRecordEnd(file, before)
+		if err != nil {
+			return err
+		}
+	}
+	chunk := make([]byte, reverseChunkBytes)
 	one := make([]byte, 1)
 	end := before
 	remaining := options.maxBytes

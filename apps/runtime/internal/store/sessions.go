@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖本机事件日志、投影与原子文件写入。
- * [OUTPUT]: 提供会话存取、历史投影及持久化游标；读取时修正随数据目录搬家的普通对话工作目录。
+ * [INPUT]: 依赖本机事件日志、投影、活动时间恢复与原子文件写入。
+ * [OUTPUT]: 提供会话存取、历史投影及持久化游标；读取时恢复活动时间并修正随数据目录搬家的普通对话工作目录。
  * [POS]: 会话存储入口；上报队列不进入 meta.json。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,12 +10,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/chaitin/MonkeyAI/runtime/internal/text"
 	"github.com/google/uuid"
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -311,8 +309,9 @@ func (s *Store) state(id string) (*state, error) {
 // fromCheckpoint 按 meta 里的检查点恢复状态：会话信息取 meta，事件从检查点之后接着投影。
 func (s *Store) fromCheckpoint(plan *loadPlan) *state {
 	saved := plan.saved
+	restored := s.restoreActivityAt(plan.path, saved)
 	st := s.newState(plan.path, &saved.SessionInfo)
-	st.dirty = false
+	st.dirty = restored
 	st.checkpoint = checkpoint{SchemaVersion: SchemaVersion, ReplayVersion: ReplayVersion, Engine: "ohmyagent", EngineSessionID: plan.id, ReplayGeneration: *saved.ReplayGeneration, LastEventSeq: deref(saved.LastEventSeq), ReplayAppliedSeq: *saved.ReplayAppliedSeq, EventsOffset: *saved.EventsOffset, ReplayBytes: *saved.ReplayBytes, MessageCount: *saved.MessageCount}
 	st.lastSeq = *saved.ReplayAppliedSeq
 	st.eventBytes = *saved.EventsOffset
@@ -329,11 +328,8 @@ func (s *Store) replayEvents(st *state, eventPath, replayPath string) (int64, er
 		if err := json.Unmarshal(line.Raw, &event); err != nil {
 			return fmt.Errorf("Invalid session event sequence at %d", line.Start)
 		}
-		var probe struct {
-			JSONRPC string `json:"jsonrpc"`
-		}
-		_ = json.Unmarshal(event.Message, &probe)
-		if event.Version != 1 || event.Seq != st.lastSeq+1 || event.At == "" || probe.JSONRPC != "2.0" {
+		_, valid := event.validatedMethod()
+		if !valid || event.Seq != st.lastSeq+1 {
 			return fmt.Errorf("Invalid session event sequence at %d", line.Start)
 		}
 		st.lastSeq = event.Seq
@@ -713,69 +709,6 @@ func (s *Store) ToolCall(id, toolCallID string) (*ToolCall, error) {
 		return nil
 	})
 	return found, err
-}
-
-// summary 读一个会话的列表摘要；meta 损坏时尝试从事件日志重建，否则跳过并上报。
-func (s *Store) summary(id string) *Summary {
-	cached, isCached := s.cache[id]
-	var info *SessionInfo
-	if isCached {
-		info = cached.info
-	} else {
-		var saved SessionInfo
-		if data, err := os.ReadFile(filepath.Join(s.dir, id, "meta.json")); err == nil && json.Unmarshal(data, &saved) == nil && saved.ID == id && saved.Cwd != "" && saved.Status != "" && saved.UpdatedAt != "" {
-			saved.normalize()
-			// 列表只换内存里的路径；写回 meta 与重建投影等会话真正被打开时再做
-			relocateDefaultWorkspace(&saved, s.profileDir)
-			info = &saved
-		} else {
-			st, err := s.state(id)
-			if err != nil {
-				s.onError(id, err)
-				return nil
-			}
-			if st != nil {
-				info = st.info
-				isCached = true
-			}
-		}
-	}
-	if info == nil {
-		s.onError(id, errors.New("Session metadata is missing"))
-		return nil
-	}
-	status := info.Status
-	if !isCached && status == "running" {
-		status = "interrupted"
-	}
-	return &Summary{ID: id, Cwd: info.Cwd, IsDefaultWorkspace: info.IsDefaultWorkspace, ProjectID: info.ProjectID, Title: info.Title, TitleSource: info.TitleSource, Status: status, CreatedAt: info.CreatedAt, UpdatedAt: info.UpdatedAt, Pinned: info.Pinned, ArchivedAt: info.ArchivedAt, Parent: info.Parent, Agent: info.Agent, Capabilities: info.Capabilities}
-}
-
-// List 列出全部会话：置顶的在前，其余按最近活动；归档的不过滤，客户端自己分区。
-func (s *Store) List() []*Summary {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	entries, err := os.ReadDir(s.dir)
-	if err != nil {
-		return nil
-	}
-	out := []*Summary{}
-	for _, entry := range entries {
-		if !entry.IsDir() || !sessionID.MatchString(entry.Name()) {
-			continue
-		}
-		if summary := s.summary(entry.Name()); summary != nil {
-			out = append(out, summary)
-		}
-	}
-	sort.SliceStable(out, func(i, j int) bool {
-		a, b := out[i], out[j]
-		if a.Pinned != b.Pinned {
-			return a.Pinned
-		}
-		return text.CompareCodePoints(b.UpdatedAt, a.UpdatedAt) < 0
-	})
-	return out
 }
 
 // FileTool 找出改过这个文件的那次工具调用：先看进行中的一轮，再倒着翻回放缓存。

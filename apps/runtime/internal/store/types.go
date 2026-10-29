@@ -1,11 +1,12 @@
-// [INPUT]: 依赖引擎共享类型、JSON 与 Unicode 兼容转换。
-// [OUTPUT]: 提供会话元信息、投影、资源偏好及克隆规范化类型；工具记录保留代码模式的父调用 id。
+// [INPUT]: 依赖引擎共享类型、JSON、时间校验与 Unicode 兼容转换。
+// [OUTPUT]: 提供会话元信息、投影、资源偏好、事件元信息校验及克隆规范化类型；工具记录保留代码模式的父调用 id。
 // [POS]: store 的持久化数据形状，与共享会话协议对应。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
 
 import (
 	"encoding/json"
+	"time"
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/engine"
 	"github.com/chaitin/MonkeyAI/runtime/internal/wtf8"
@@ -316,6 +317,20 @@ func (e *Event) method(m *EngineMessage) string {
 		return m.Method
 	}
 	return e.RequestMethod
+}
+
+// validatedMethod 校验日志版本、时间和 RPC 方法名；摘要与重放共用，读取元信息不展开正文。
+func (e *Event) validatedMethod() (string, bool) {
+	var header struct {
+		JSONRPC string `json:"jsonrpc"`
+		Method  string `json:"method"`
+	}
+	if err := json.Unmarshal(e.Message, &header); err != nil {
+		return "", false
+	}
+	method := e.method(&EngineMessage{Method: header.Method})
+	_, timeErr := time.Parse(time.RFC3339Nano, e.At)
+	return method, e.Version == 1 && timeErr == nil && header.JSONRPC == "2.0" && method != ""
 }
 
 // HistoryPage 是 _monkeyai/session/messages 的一页。

@@ -272,10 +272,12 @@ composer 也接收粘贴事件中的文件：Finder / Explorer 复制的文件�
 
 桌面提交通过队列接口确认接收，附件在入队时复制一次并持久保存；后续自动发送和 steer 使用已保存的引用。取消当前轮只暂停已保存的队列，不回收这些附件。标准 ACP prompt 仍接受 `resource_link` 并按上述直接发送流程复制附件。
 
-- `meta.json` 是会话身份和选项的持久化文件，保存 ID、工作目录、标题及来源 `titleSource`、模型资源 ID、thinking/effort、模式、`session/new` 时点名给各能力的负载 `capabilities`（设计会话的画布身份等；旧版本的 `design` 字段读取时迁成 `capabilities.design`），以及派生的状态、时间、用量、计划和投影检查点；不保存消息正文或工具输出。会话列表只读取这些摘要。
+- `meta.json` 是会话身份和选项的持久化文件，保存 ID、工作目录、标题及来源 `titleSource`、模型资源 ID、thinking/effort、模式、`session/new` 时点名给各能力的负载 `capabilities`（设计会话的画布身份等；旧版本的 `design` 字段读取时迁成 `capabilities.design`），以及派生的状态、时间、用量、计划和投影检查点；不保存消息正文或工具输出。会话列表读取这些摘要，并按下述规则核对旧活动时间。
 - `queue.json` 保存待发送消息的顺序、正文、已复制的附件引用、暂停标志，以及结果待确认时的提交标记，由 `SessionStore` 原子替换写入。历史分页与会话列表不读取队列正文；队列通过 `_monkeyai/session/queue` 独立读取，变更复用 `session/state` 的队列载荷和视图序号。重启、关闭会话后保留并暂停队列；删除会话时随目录删除。文件损坏会报错，不当作空队列覆盖。
 - `events.jsonl` 每行是 `{version, seq, at, direction, message, requestMethod?, queueMessageId?}`。`message` 保留引擎实际 JSON-RPC 消息的完整字段，包括 `jsonrpc/id/method/params/result/error` 和未知字段；日志信封添加本机顺序、时间、收发方向、响应对应的请求方法，以及可选的队列提交关联。`in` 表示引擎发给 runtime，`out` 表示 runtime 发给引擎。引擎自己的 `seq/timestamp/event_id/source` 原样保留在 message 中。
-- `replay.jsonl` 每行是一条完整 UI 消息及其工具数据，带来源事件区间 `from_seq/to_seq`。消息的 `parts` 按事件序号保留正文、思考、工具调用的交替顺序；仅合并相邻的同类文本块，工具结果按 `toolCallId` 更新原卡片，不改变位置。轮次结束或中断后追加落盘。它可以从事件日志重建，不用于拼装模型上下文。格式版本：`meta.json` 带 `schema_version: 1` 与 `replay_version: 11`，`replay.jsonl` 每行带 `version: 11`；换内核期间这两个号冻结，契约套件（`packages/contract`，`storage` 与 `projector` 场景）核对它们，并要求只有事件日志时重建出同样的历史。要改格式先加新的冻结 fixture，旧的继续要求能读。
+- `replay.jsonl` 每行是一条完整 UI 消息及其工具数据，带来源事件区间 `from_seq/to_seq`。消息的 `parts` 按事件序号保留正文、思考、工具调用的交替顺序；仅合并相邻的同类文本块，工具结果按 `toolCallId` 更新原卡片，不改变位置。轮次结束或中断后追加落盘。它可以从事件日志重建，不用于拼装模型上下文。格式版本：`meta.json` 带 `schema_version: 2` 与 `replay_version: 11`，`replay.jsonl` 每行带 `version: 11`；检查点 v2 重建旧投影以补齐画布节点引用，原始事件与 replay 格式未变。契约套件（`packages/contract`，`storage` 与 `projector` 场景）核对它们，并要求只有事件日志时重建出同样的历史。要改格式先加新的冻结 fixture，旧的继续要求能读。
+
+`updatedAt` 表示最近的会话活动。`session/destroy` 请求及其回执只释放引擎资源，记录到原始日志但不刷新活动时间。列表和会话加载共用旧时间恢复规则：若 `updatedAt` 等于 meta 最后事件对应的销毁时间，倒读日志找到此前的活动；只有销毁记录的空会话回退到 `createdAt`。完整检查点通常只需读取末尾几条；未完成轮次从文件末尾跳过未换行记录，再按 `last_event_seq` 限定范围，不顺扫整轮。恢复时校验事件时间、非空方法名与连续序号，回退的创建时间也须有效。检查点不足时沿用原摘要；日志读取或校验失败时保留原时间并上报。列表只修正内存摘要，会话打开后写回 meta；原始日志、历史正文与用户排序偏好保持不变。
 
 聊天界面把连续的思考和工具调用归入默认收起的“执行过程”，遇到正文就结束当前分组。展开后按原顺序列出步骤，每段思考和工具详情仍默认收起；流式更新保留用户的展开选择。授权请求、提问和正文直接展示。分组只作用于 UI，不改变原始事件或 replay 数据。
 
@@ -308,7 +310,7 @@ MonkeyAI 客户端在 `initialize.clientCapabilities._meta.messageSnapshots` 声
 
 首条输入只生成 `titleSource=prompt` 的临时标题（空白折叠后取前 60 个码点）。引擎的每次 `session_summary` 更新自动标题，标为 `agent`，并通过 ACP `session_info_update` 同步侧边栏和会话 header；摘要事件不会增加聊天消息。手动改名标为 `user`，之后的自动摘要不会覆盖它，重启或重建投影后也保留手动名称。读取历史快照时同时同步侧边栏摘要，快照读取期间到达的新标题按视图修订号重放。
 
-replay 缺失、被截短或投影检查点无效时，从原始消息顺序重建展示投影。meta 的身份和配置不能从消息正文猜测，文件缺失或损坏时会报错并保留日志。崩溃留下的最后一条未换行记录会截去；完整行中的非法 JSON 或不连续序号会报错，不会静默跳过。replay 写入后、meta 提交前中断时，先截去未提交的投影尾部，再重做原始消息，避免重复展示。
+replay 缺失、被截短或投影检查点无效时，从原始消息顺序重建展示投影。meta 的身份和配置不能从消息正文猜测，文件缺失或损坏时会报错并保留日志。崩溃留下的最后一条未换行记录会截去；完整行中的非法 JSON、无效事件元信息或不连续序号会报错，不会静默跳过。事件元信息校验与活动时间恢复共用，涵盖版本、时间、JSON-RPC 标识及非空方法名。replay 写入后、meta 提交前中断时，先截去未提交的投影尾部，再重做原始消息，避免重复展示。
 
 `_monkeyai/session/messages` 接受 `{sessionId, limit?, cursor?}`，返回 `{session, messages, toolCalls, eventSeq, hasMore, nextCursor}`。游标定位 replay 的 UTF-8 字节边界并包含文件代次，后续追加不会移动旧游标；重建后旧游标失效。倒读只读取本页所需记录，不扫描整个文件前缀。limit 为 2–200，默认 50；UI 每页 100 条，翻页替换当前页，可查看更早、较新和最新消息。页面的 `eventSeq` 是视图修订号（meta 中的 `view_seq`），包括原始消息和本机元信息更新；它用于衔接快照与实时通知，不等同于日志中的原始记录序号。
 

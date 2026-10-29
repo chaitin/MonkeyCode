@@ -12,7 +12,7 @@
           "cwd": "/nonexistent/monkeyai-projector/workspace",
           "sessionId": "8f3cad25-4ffc-4411-807b-9a62f7d435ae",
           "title": "投影金样",
-          "updatedAt": "2026-10-07T15:21:33.650Z"
+          "updatedAt": "2026-10-07T15:21:33.615Z"
         }
       ]
     },
@@ -44,7 +44,7 @@
         "mode": "plan",
         "status": "interrupted",
         "createdAt": "2026-10-07T15:21:32.758Z",
-        "updatedAt": "2026-10-07T15:21:33.650Z",
+        "updatedAt": "2026-10-07T15:21:33.615Z",
         "context": {
           "used": 312,
           "window": 2000

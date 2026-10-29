@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实 runtime、引擎替身、原始事件日志和投影金样。
- * [OUTPUT]: 验证缓存投影与日志重建产生相同历史。
+ * [OUTPUT]: 验证缓存投影与日志重建产生相同历史，活动时间排除销毁事件。
  * [POS]: 会话存储契约测试；取消前等待金样要求的原始事件边界。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -147,7 +147,7 @@ test('a frozen event log without a replay cache projects to the same history', {
     assert.ok(!existsSync(join(rt.profileDir, 'runtime', 'sessions', sessionId, 'replay.jsonl')), 'the fixture carries no replay cache')
     read[sessionId] = await projection(wire, sessionId)
   }
-  // 不做 id 与时间的归一化：这些值都来自固定的数据，读出来必须原样。游标的格式由实现决定
+  // 不归一化 id 与时间：updatedAt 排除销毁事件，其余固定值保持原样。游标的格式由实现决定。
   const text = JSON.stringify(read).split(rt.root).join('<root>').replace(/"(cursor|olderCursor|newerCursor)":"[^"]*"/g, '"$1":"<cursor>"')
   expectGolden('projector-v1', JSON.parse(text))
 

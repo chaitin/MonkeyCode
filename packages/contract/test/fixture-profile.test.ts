@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖冻结的旧版 profile、真实 runtime 与协议金样。
+ * [OUTPUT]: 验证旧数据的列表、历史和设置兼容，以及销毁时间恢复。
+ * [POS]: 存储兼容契约；fixture 保持原字节，金样描述当前读取语义。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -25,7 +31,7 @@ test('a profile written by an earlier runtime reads back the same sessions, proj
     read[`messages ${sessionId}`] = await wire.request('_monkeyai/session/messages', { sessionId, limit: 20 })
     read[`outline ${sessionId}`] = await wire.request('_monkeyai/session/outline', { sessionId })
   }
-  // 不做 id 与时间的归一化：这些值都来自固定的数据，读出来必须原样。游标的格式由实现决定
+  // 不归一化 id 与时间：updatedAt 应恢复为日志中最后的实际活动，其余固定值保持原样。游标的格式由实现决定。
   const text = JSON.stringify(read).split(rt.root).join('<root>').replace(/"(cursor|olderCursor|newerCursor)":"[^"]*"/g, '"$1":"<cursor>"')
   expectGolden('fixture-profile-v1', JSON.parse(text))
 

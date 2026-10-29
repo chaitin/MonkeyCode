@@ -1,4 +1,4 @@
-// [INPUT]: 依赖原始引擎事件、会话存储类型及任务和文件变更投影。
+// [INPUT]: 依赖原始引擎事件、会话存储类型、活动时间规则及任务和文件变更投影。
 // [OUTPUT]: 为同包提供消息、完整工具记录和会话状态的投影转换；历史重放同样保留代码模式的父调用 id。
 // [POS]: store 的事件投影层；实时记录与磁盘恢复共用，不依赖 ACP 通知。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -228,9 +228,11 @@ var modelEvents = map[string]bool{"model_start": true, "model_delta": true, "thi
 // projectEvent 处理一条原始事件，返回本次完成的 replay 记录。
 func projectEvent(p *projection, event *Event) []*ReplayRecord {
 	previousAt := p.info.UpdatedAt
-	p.info.UpdatedAt = event.At
 	message := event.parsed()
 	method := event.method(message)
+	if updatesActivity(method) {
+		p.info.UpdatedAt = event.At
+	}
 	params := message.Params
 	if params == nil {
 		params = map[string]any{}
