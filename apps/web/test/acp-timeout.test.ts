@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 ACP 连接封装、可控 WebSocket 和宿主端点。
- * [OUTPUT]: 验证请求期限、取消与断线错误，隔离各类能力的连接生命周期。
+ * [OUTPUT]: 验证请求期限、超时诊断及日志故障隔离、取消与断线错误，隔离各类能力的连接生命周期。
  * [POS]: ACP 等待行为回归；目录与文件能力不改变普通请求期限。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -9,6 +9,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import * as acp from '@agentclientprotocol/sdk'
+import type { AcpTimeoutDiagnostic, HostApi } from '@monkeyai/host-bridge'
 import * as websocketStream from '../src/services/acp/websocket-stream.ts'
 import { installFakeWebSocket } from './helpers/fake-websocket.ts'
 import * as errors from '../src/shared/errors.ts'
@@ -52,7 +53,7 @@ function fakeTimers(t: any, match: (delay: number) => boolean) {
   }
 }
 
-function service() {
+function service(reportAcpTimeout?: HostApi['reportAcpTimeout']) {
   const module = { exports: {} as any }
   const terminals = new TerminalClient(async () => ({ httpBase: 'http://127.0.0.1:52011', token: 'secret' }))
   new Function('require', 'exports', 'module', compile('../src/services/acp/index.ts'))(
@@ -69,7 +70,7 @@ function service() {
       if (id === './interaction-reads') return { clientInteractionReads: { attach() {}, detach() {} } }
       if (id === './resource-writes') return { clientResourceWrites: { attach() {}, detach() {} } }
       if (id === '../terminal/index.ts') return { clientTerminals: terminals }
-      if (id === '@/services/host') return { host: { getRuntimeEndpoint: async () => ({ httpBase: 'http://127.0.0.1:52011', token: 'secret' }) } }
+      if (id === '@/services/host') return { host: { reportAcpTimeout, getRuntimeEndpoint: async () => ({ httpBase: 'http://127.0.0.1:52011', token: 'secret' }) } }
       if (id === '@monkeyai/protocol') return protocol
       if (id === '@monkeyai/protocol/methods') return require(id)
       throw new Error(`Unexpected import: ${id}`)
@@ -110,8 +111,11 @@ test('request timeouts follow the method policy', () => {
   assert.equal(api.requestTimeout(acp.methods.agent.session.list), api.REQUEST_TIMEOUT_MS)
 })
 
-test('a request the runtime never answers rejects with acp_timeout without dropping the connection', async (t) => {
-  const { api, open } = service()
+test('an unanswered request reports timeout metadata once without dropping the connection', async (t) => {
+  const diagnostics: AcpTimeoutDiagnostic[] = []
+  const { api, open } = service(async diagnostic => { diagnostics.push(diagnostic) })
+  let now = 1000
+  t.mock.method(performance, 'now', () => now)
   t.after(() => api.disconnect())
   const timers = fakeTimers(t, (delay) => delay === api.REQUEST_TIMEOUT_MS || delay === api.LONG_REQUEST_TIMEOUT_MS)
   let disconnected = 0
@@ -119,17 +123,20 @@ test('a request the runtime never answers rejects with acp_timeout without dropp
   const { agent, sent, reply } = await open(t)
   assert.equal(await api.connect(), agent, 'the wrapped agent is reused for the same connection')
 
-  const stuck = agent.request('_monkeyai/session/messages', { sessionId: 's' })
+  const stuck = agent.request('_monkeyai/session/queue', { sessionId: 's', action: 'add', text: 'PRIVATE_MESSAGE' })
   const prompt = agent.request(acp.methods.agent.session.prompt, { sessionId: 's', prompt: [] })
   await tick()
   assert.deepEqual(timers.delays(), [api.REQUEST_TIMEOUT_MS], 'session/prompt never arms a timeout')
+  assert.deepEqual(diagnostics, [], 'pending requests do not write timeout logs')
+  now += api.REQUEST_TIMEOUT_MS + 25
   timers.fire()
-  await assert.rejects(stuck, (error: any) => error.message === 'acp_timeout' && error.name === 'AcpTimeoutError' && error.method === '_monkeyai/session/messages')
+  await assert.rejects(stuck, (error: any) => error.message === 'acp_timeout' && error.name === 'AcpTimeoutError' && error.method === '_monkeyai/session/queue')
+  assert.deepEqual(diagnostics, [{ method: '_monkeyai/session/queue', sessionId: 's', transport: 'local', timeoutMs: 30000, elapsedMs: 30025 }])
   assert.equal(disconnected, 0)
   assert.equal(await api.connect(), agent, 'a timeout keeps the connection')
 
   // 迟到的回复只是被忽略，不会再抛错；正常回复的请求会清掉自己的定时器
-  reply('_monkeyai/session/messages', { messages: [] })
+  reply('_monkeyai/session/queue', { queue: { paused: false, messages: [] } })
   const quick = agent.request(acp.methods.agent.session.list, {})
   await tick()
   assert.equal(timers.pending.size, 1)
@@ -139,6 +146,27 @@ test('a request the runtime never answers rejects with acp_timeout without dropp
   reply(acp.methods.agent.session.prompt, { stopReason: 'end_turn' })
   assert.deepEqual(await prompt, { stopReason: 'end_turn' })
   assert.equal(sent.filter((message) => message.method).length, 4)
+  assert.equal(diagnostics.length, 1, 'late and successful replies do not add timeout logs')
+})
+
+test('missing or failing diagnostic hosts preserve the original ACP timeout', async t => {
+  const cases: { name: string; report?: HostApi['reportAcpTimeout'] }[] = [
+    { name: 'older host without diagnostics' },
+    { name: 'synchronous host failure', report: () => { throw new Error('diagnostics unavailable') } },
+    { name: 'rejected IPC call', report: async () => { throw new Error('diagnostics unavailable') } },
+  ]
+  for (const item of cases) await t.test(item.name, async t => {
+    const { api, open } = service(item.report)
+    t.after(() => api.disconnect())
+    const timers = fakeTimers(t, delay => delay === api.REQUEST_TIMEOUT_MS)
+    const { agent } = await open(t)
+    const stuck = agent.request('_monkeyai/session/queue', { sessionId: 's', action: 'add', text: 'message' })
+    const failed = assert.rejects(stuck, { name: 'AcpTimeoutError', message: 'acp_timeout', method: '_monkeyai/session/queue' })
+    timers.fire()
+    await failed
+    await settle()
+    assert.equal(await api.connect(), agent)
+  })
 })
 
 test('history and configuration loading reset their busy flags when a request times out', async () => {

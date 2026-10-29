@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖日志模块、共享协议、隔离控制台与文件目录，以及真实子进程管道。
- * [OUTPUT]: 验证断管后落盘、轮转、读取诊断的 IPC 链路与字段白名单及目录约定。
+ * [OUTPUT]: 验证断管后落盘、轮转、读取和 ACP 超时诊断的 IPC 链路与字段白名单及目录约定。
  * [POS]: 日志边界回归；覆盖同步与异步输出故障，真实文件权限按宿主能力校验。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -310,6 +310,30 @@ test('viewport diagnostics pass through preload into main.log with structural fi
   const restored = JSON.parse(lines(f.file).at(-1).split('[native-viewport] ')[1])
   assert.equal(restored.state, 'visible')
   assert.equal(restored.obstruction, null)
+})
+
+test('ACP timeouts pass through preload to main.log with bounded metadata only', async t => {
+  const f = fixture(t)
+  f.logging.setupLogging(f.dir)
+  f.logging.setupDiagnosticsIpc(() => 'ready', () => ({ osName: 'linux', osVersion: '6.0.0', hostname: 'dev-box' }))
+  const host = preloadHost(f)
+  const diagnostic = { method: '_monkeyai/session/queue', sessionId: 'session-1', transport: 'local', timeoutMs: 30000, elapsedMs: 30025 }
+  await host.reportAcpTimeout({ ...diagnostic, windowId: 99, params: { text: 'PRIVATE_MESSAGE' }, token: 'SECRET', url: 'https://private.test' })
+  const entry = JSON.parse(lines(f.file).at(-1).split('[acp-timeout] ')[1])
+  assert.deepEqual(entry, { windowId: 7, ...diagnostic })
+  assert.match(lines(f.file).at(-1), / warn /)
+  assert.doesNotMatch(readFileSync(f.file, 'utf8'), /PRIVATE_MESSAGE|SECRET|private\.test/)
+
+  const creating = { method: 'session/new', transport: 'relay', timeoutMs: 180000, elapsedMs: 180010 }
+  await host.reportAcpTimeout(creating)
+  assert.deepEqual(JSON.parse(lines(f.file).at(-1).split('[acp-timeout] ')[1]), { windowId: 7, ...creating })
+  const before = readFileSync(f.file, 'utf8')
+  for (const patch of [
+    { method: 'https://private.test' }, { method: 'session/new\nPRIVATE_MESSAGE' }, { method: 'x'.repeat(129) },
+    { sessionId: '/private/path' }, { sessionId: 'x'.repeat(129) }, { transport: 'unknown' },
+    { timeoutMs: 0 }, { timeoutMs: NaN }, { elapsedMs: -1 }, { elapsedMs: Infinity },
+  ]) await assert.rejects(host.reportAcpTimeout({ ...diagnostic, ...patch }), /invalid_request/)
+  assert.equal(readFileSync(f.file, 'utf8'), before)
 })
 
 test('session read diagnostics pass through preload to main.log and reject free text', async t => {

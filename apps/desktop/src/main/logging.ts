@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 Electron 用户数据目录、文件系统、可失效的控制台输出与受校验的 IPC。
- * [OUTPUT]: 提供日志、轮转及白名单读取诊断；控制台管道断开不影响业务回调。
+ * [OUTPUT]: 提供日志、轮转及白名单读取和 ACP 超时诊断；控制台管道断开不影响业务回调。
  * [POS]: 桌面宿主共用的日志边界；隔离同步与异步输出断管，不接管其他未捕获异常。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import { format } from 'node:util'
 import { app, shell } from 'electron'
 import { CodedError, DEVICE_UUID_PATTERN, ErrorCode } from '@monkeyai/protocol'
-import type { BrowserBounds, NativeViewportDiagnostic, SessionReadDiagnostic } from '@monkeyai/host-bridge'
+import type { AcpTimeoutDiagnostic, BrowserBounds, NativeViewportDiagnostic, SessionReadDiagnostic } from '@monkeyai/host-bridge'
 import { flag, handle, integer, none, record, text, trustedWindow } from './ipc'
 
 // 主进程、运行时、引擎和设计能力共用 main.log，按大小轮转。
@@ -27,6 +27,7 @@ const DIAGNOSTIC_LABEL_LIMIT = 128
 const DIAGNOSTIC_PATH_LIMIT = 1024
 const DIAGNOSTIC_COORDINATE_LIMIT = 1_000_000
 const DIAGNOSTIC_UUID = new RegExp(DEVICE_UUID_PATTERN)
+const DIAGNOSTIC_SESSION_ID = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/
 
 interface LogState {
   directory: string
@@ -248,7 +249,7 @@ function sessionReadDiagnostic(args: unknown[]): [SessionReadDiagnostic] {
   // 重建固定字段，拒绝自由文本，避免错误堆栈、地址或票据进入日志。
   return [{
     requestId: id(value.requestId),
-    ...(value.sessionId === undefined ? {} : { sessionId: id(value.sessionId, /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/) }),
+    ...(value.sessionId === undefined ? {} : { sessionId: id(value.sessionId, DIAGNOSTIC_SESSION_ID) }),
     ...(value.machineId === undefined ? {} : { machineId: id(value.machineId) }),
     ...(value.connectionId === undefined ? {} : { connectionId: id(value.connectionId) }),
     method: diagnosticChoice(value.method, ['_monkeyai/session/messages', '_monkeyai/session/tool_output', '_monkeyai/session/queue', '_monkeyai/session/state/get'] as const),
@@ -259,6 +260,20 @@ function sessionReadDiagnostic(args: unknown[]): [SessionReadDiagnostic] {
     bytes: integer(value.bytes, ErrorCode.invalidRequest, 0),
     ...(value.status === undefined ? {} : { status: integer(value.status, ErrorCode.invalidRequest, 100, 599) }),
     ...(value.reason === undefined ? {} : { reason: diagnosticChoice(value.reason, ['timeout', 'cancelled', 'target_changed', 'too_large', 'http_error', 'invalid_response', 'network_error', 'failed'] as const) }),
+  }]
+}
+
+function acpTimeoutDiagnostic(args: unknown[]): [AcpTimeoutDiagnostic] {
+  const value = record(args[0], ErrorCode.invalidRequest)
+  const method = text(value.method, ErrorCode.invalidRequest, DIAGNOSTIC_LABEL_LIMIT)
+  if (!/^[a-zA-Z_][a-zA-Z0-9_/]*$/.test(method)) throw new Error(ErrorCode.invalidRequest)
+  if (value.sessionId !== undefined && (typeof value.sessionId !== 'string' || !DIAGNOSTIC_SESSION_ID.test(value.sessionId))) throw new Error(ErrorCode.invalidRequest)
+  return [{
+    method,
+    ...(value.sessionId === undefined ? {} : { sessionId: value.sessionId as string }),
+    transport: diagnosticChoice(value.transport, ['local', 'relay'] as const),
+    timeoutMs: integer(value.timeoutMs, ErrorCode.invalidRequest, 1),
+    elapsedMs: integer(value.elapsedMs, ErrorCode.invalidRequest, 0),
   }]
 }
 
@@ -305,6 +320,9 @@ function nativeViewportDiagnostic(args: unknown[]): [NativeViewportDiagnostic] {
  * 也让这里能单测。
  */
 export function setupDiagnosticsIpc(runtimeStatus: () => string, platform: () => Pick<DiagnosticsSnapshot, 'osName' | 'osVersion' | 'hostname'>): void {
+  handle('diagnostics:acp-timeout', acpTimeoutDiagnostic, (event, diagnostic) => {
+    writeLog('warn', 'main', `[acp-timeout] ${JSON.stringify({ windowId: trustedWindow(event).id, ...diagnostic })}`)
+  })
   handle('diagnostics:session-read', sessionReadDiagnostic, (event, diagnostic) => {
     const level = diagnostic.event === 'failed' || diagnostic.event === 'slow' ? 'warn' : 'info'
     writeLog(level, 'main', `[session-read] ${JSON.stringify({ windowId: trustedWindow(event).id, ...diagnostic })}`)

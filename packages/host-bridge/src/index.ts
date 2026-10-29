@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖协议类型、工作区宿主契约和公开品牌读取函数。
- * [OUTPUT]: 提供 HostApi、设备别名写入、Linux 安装入口与下载命令回执、结构化读取诊断、共享缩放与背景校验及可选宿主能力；PPTX 原样另存与生成校验分离。
+ * [OUTPUT]: 提供 HostApi、设备别名写入、Linux 安装入口与下载命令回执、读取与 ACP 超时诊断、共享缩放与背景校验及可选宿主能力；PPTX 原样另存与生成校验分离。
  * [POS]: 前端与 Electron preload 的宿主边界；会话数据另走 ACP 与 HTTP。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -331,6 +331,15 @@ export interface SessionReadDiagnostic {
   reason?: 'timeout' | 'cancelled' | 'target_changed' | 'too_large' | 'http_error' | 'invalid_response' | 'network_error' | 'failed'
 }
 
+/** ACP 等待超时的定位字段；不传请求正文、端点或凭据。 */
+export interface AcpTimeoutDiagnostic {
+  method: string
+  sessionId?: string
+  transport: 'local' | 'relay'
+  timeoutMs: number
+  elapsedMs: number
+}
+
 export interface HostApi {
   uploads: HostUploads
   files: HostFiles
@@ -346,6 +355,8 @@ export interface HostApi {
   reportNativeViewport?(diagnostic: NativeViewportDiagnostic): Promise<void>
   /** 会话数据通道的分阶段诊断写入 main.log；旧宿主或浏览器可不提供。 */
   reportSessionRead?(diagnostic: SessionReadDiagnostic): Promise<void>
+  /** ACP 请求超时写入 main.log；旧宿主或浏览器可不提供。 */
+  reportAcpTimeout?(diagnostic: AcpTimeoutDiagnostic): Promise<void>
   /** 在系统文件管理器里打开日志目录；浏览器版 reject */
   openLogsDirectory(): Promise<void>
   getPrefs(): Promise<Prefs>

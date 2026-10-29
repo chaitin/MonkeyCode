@@ -369,6 +369,10 @@ Desktop 使用 OhMyAgent `c9aa7a067806dd91a6a2f11c64f9a03dfbf49198` 的原生 `r
 进入页面和点击刷新时重新读取应用与运行时状态。页面及复制内容不包含 HTTP 请求记录；运行时也不再缓存或通过 ACP 转发这类日志。
 配置 HTTP 请求由 Go runtime 的 HTTP 客户端发出，页面 DevTools 的 Network 不包含它们。请求失败仍报告目标地址和状态码，省略凭据和正文；404 原样上报，不探测或回退到旧配置接口。
 
+ACP 请求超时时，前端通过可选宿主接口写入 `logs/main.log`，标记为 `[acp-timeout]`。
+记录包含可信窗口 ID、请求方法、会话 ID（若有）、本机或远程传输类型、等待上限 `timeoutMs` 和实际耗时 `elapsedMs`。
+主进程校验并重建这些字段，不记录请求正文、地址或凭据；宿主缺失或日志失败不改变原有超时结果，也不重试请求。
+
 ### 调试 runtime 本身
 
 runtime 是 Go 二进制（`apps/runtime`），由 main 以 `monkeyai-runtime serve` 拉起，登录后才会启动。它和引擎的 stderr 按行进 `logs/main.log`（`[runtime]`、`[engine]` 前缀区分来源），控制面请求失败时记目标地址与状态码，不记凭据。

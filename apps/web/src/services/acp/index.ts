@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 ACP SDK、宿主端点、WebSocket 流和操作恢复协调器。
- * [OUTPUT]: 会话连接、请求预算与远程数据能力；绑定和清理文件引用验证，建连前核验票据与文件域名，握手失败最多再核验一次。
+ * [OUTPUT]: 会话连接、请求预算与远程数据能力；超时经可选宿主记录方法、会话、传输类型与耗时；绑定和清理文件引用验证，建连前核验票据与文件域名，握手失败最多再核验一次。
  * [POS]: 当前设备工作台到固定执行目标的 ACP 接缝；显示容器变化不改变连接。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -157,10 +157,23 @@ function withTimeouts(agent: acp.ClientContext, remote = false): acp.ClientConte
       try { assertRemoteAcpRequestSize(method, params) } catch (error) { return Promise.reject(error) }
     }
     const limit = requestTimeout(method)
+    const started = performance.now()
     const pending = agent.request(method, params, options)
     if (limit === null) return pending
+    const sessionId = (params as { sessionId?: unknown } | undefined)?.sessionId
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new AcpTimeoutError(method, limit)), limit)
+      const timer = setTimeout(() => {
+        reject(new AcpTimeoutError(method, limit))
+        try {
+          void host.reportAcpTimeout?.({
+            method,
+            ...(typeof sessionId === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(sessionId) ? { sessionId } : {}),
+            transport: remote ? 'relay' : 'local',
+            timeoutMs: limit,
+            elapsedMs: Math.max(0, Math.round(performance.now() - started)),
+          }).catch(() => {})
+        } catch { /* 旧宿主或日志故障不影响原有超时结果。 */ }
+      }, limit)
       pending.then(
         (value) => {
           clearTimeout(timer)
