@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 个人模型详情、媒体表单状态和设置接口。
  * [OUTPUT]: 对话/图片/视频共用稳定弹窗，切换只替换字段并保留各类型草稿、对话型号选择与测试结果；测试与发现错误可复制。
- * [POS]: 设置模型编辑入口，统一承载保存、加载和类型选择。
+ * [POS]: 设置模型编辑入口，统一承载保存、加载和类型选择；新建有成功项时通知列表。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -84,7 +84,7 @@ function discoveryErrorText(t: ReturnType<typeof useTranslation>['t'], error: un
   return reasonText(t, data?.reason, errorMessage(error), data?.status)
 }
 
-export function ModelDialog({ id, onClose }: { id: string | null; onClose: () => void }) {
+export function ModelDialog({ id, onCreated, onClose }: { id: string | null; onCreated?: () => void; onClose: () => void }) {
   const { t } = useTranslation()
   const get = useSettings((s) => s.getModel),
     save = useSettings((s) => s.saveModel),
@@ -307,7 +307,10 @@ export function ModelDialog({ id, onClose }: { id: string | null; onClose: () =>
       return next
     })
     if (failed) {
-      if (failed < results.length) toast.success(t('settings.models.addedMany', { count: results.length - failed }))
+      if (failed < results.length) {
+        onCreated?.()
+        toast.success(t('settings.models.addedMany', { count: results.length - failed }))
+      }
       throw new Error(t('settings.models.partialFailure', { succeeded: results.length - failed, failed }))
     }
   }
@@ -316,6 +319,7 @@ export function ModelDialog({ id, onClose }: { id: string | null; onClose: () =>
     <ResourceDialog
       title={t(id ? 'settings.models.editTitle' : 'settings.models.addTitle')}
       onClose={onClose}
+      onSaved={id ? undefined : onCreated}
       valid={kind === 'text' ? valid : media.valid}
       resetKey={kind}
       loading={loading}

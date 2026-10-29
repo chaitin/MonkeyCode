@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖本地 MCP 配置、调用方保存接口、请求头编辑器与连接测试。
+ * [OUTPUT]: 导出 LocalToolDialog，编辑本地连接参数，创建成功后通知列表。
+ * [POS]: 连接器分区的本地配置表单；保存与测试共用参数，空密钥保留已存值。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Field, FieldDescription, FieldLabel } from '@monkeyai/ui/components/field'
@@ -28,7 +34,7 @@ const textToKv = (text: string, sep: '=' | ':'): Record<string, string> | undefi
   return Object.keys(out).length ? out : undefined
 }
 
-export function LocalToolDialog({ server, onClose, onSave }: { server: McpServer | null; onClose: () => void; onSave: (server: McpServer) => Promise<void> }) {
+export function LocalToolDialog({ server, onCreated, onClose, onSave }: { server: McpServer | null; onCreated?: () => void; onClose: () => void; onSave: (server: McpServer) => Promise<void> }) {
   const { t } = useTranslation()
   const [name, setName] = useState(server?.name ?? '')
   const [transport, setTransport] = useState<McpServer['transport']>(server?.transport ?? 'stdio')
@@ -53,6 +59,7 @@ export function LocalToolDialog({ server, onClose, onSave }: { server: McpServer
       title={t(server ? 'settings.tools.editTitle' : 'settings.tools.addLocal')}
       successText={t('settings.liveResources.saved')}
       onClose={onClose}
+      onSaved={server ? undefined : onCreated}
       valid={valid}
       onSave={() => onSave(compose())}
     >

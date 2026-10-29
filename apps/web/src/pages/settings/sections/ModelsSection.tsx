@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖设置仓库的模型目录、账号身份、资源分组与模型表单。
  * [OUTPUT]: 导出 ModelsSection，展示模型目录并提供个人模型创建、编辑、共享与删除入口。
- * [POS]: 设置页的模型分区；个人模型创建入口在所有分类可见，团队与收到的模型仅展示详情。
+ * [POS]: 设置页的模型分区；新建成功后显示未筛选的个人目录，团队与收到的模型仅展示详情。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useMemo, useState } from 'react'
@@ -79,7 +79,7 @@ export function ModelsSection() {
       {sharingModel && (
         <ResourceSharingDialog key={sharingModel.id} resource={{ kind: 'model', id: sharingModel.id, name: sharingModel.display_name }} onClose={() => setSharingId(null)} />
       )}
-      {editing && <ModelDialog key={editing.id ?? 'new'} id={editing.id} onClose={() => setEditing(null)} />}
+      {editing && <ModelDialog key={editing.id ?? 'new'} id={editing.id} onCreated={library.showCreated} onClose={() => setEditing(null)} />}
       {viewing && <ModelDetails model={viewing} onClose={() => setViewingId(null)} />}
       {deleting && (
         <ResourceDialog

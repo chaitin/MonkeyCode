@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 React 状态、账号身份与资源目录条目。
- * [OUTPUT]: 导出 useResourceLibrary 及条目类型，提供分类、检索、团队资源的标签筛选与分页。
+ * [OUTPUT]: 导出 useResourceLibrary 及条目类型，提供分类、检索、标签筛选、分页及创建后的个人目录定位。
  * [POS]: 设置列表的展示状态；账号切换时重置筛选条件。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -89,6 +89,7 @@ export function useResourceLibrary<T>(entries: ResourceLibraryEntry<T>[]) {
     changeText(value: string) { setText(value); resetPage() },
     changeDefaultOnly(value: boolean) { setDefaultOnly(value); resetPage() },
     changeTags(value: string[]) { setTags(value); resetPage() },
+    showCreated() { setCategory('mine'); setText(''); setDefaultOnly(false); setTags([]); resetPage() },
     clear() { setText(''); setDefaultOnly(false); setTags([]); resetPage() },
     loadMore() { setLimit(current => Math.min(total, current + BATCH_SIZE)) },
   }

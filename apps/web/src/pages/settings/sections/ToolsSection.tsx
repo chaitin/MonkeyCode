@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖设置仓库的连接器目录、资源偏好（连接器按 connectorServerKey 记）和本地 MCP 配置。
  * [OUTPUT]: 导出 ToolsSection，组合连接器列表，实际命令和地址可复制；服务端连接器未明确选择时默认关闭，启用前引导补齐独立授权凭证。
- * [POS]: 设置页的连接器分区；个人与本地连接器创建入口在所有分类可见，凭证与工具交给 ConnectorAccess。
+ * [POS]: 设置页的连接器分区；个人或本地连接器新建成功后显示未筛选的个人目录，凭证与工具交给 ConnectorAccess。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { availableCredentials } from '@/features/settings/connector-context'
@@ -113,12 +113,12 @@ export function ToolsSection() {
         })}
       </ResourceList>
     </ResourceGroup>
-    {editing && <ConnectorDialog key={editing.id ?? 'new'} id={editing.id} onClose={() => setEditing(null)} />}
+    {editing && <ConnectorDialog key={editing.id ?? 'new'} id={editing.id} onCreated={library.showCreated} onClose={() => setEditing(null)} />}
     {sharing && <ResourceSharingDialog key={sharing.id} resource={{ kind: 'connector', id: sharing.id, name: sharing.name }} onClose={() => setSharingId(null)} />}
     {deleting && <ResourceDeleteDialog key={deleting.id} kind="connector" item={deleting} onClose={() => setDeleting(null)} />}
     {tools && <ConnectorToolsDialog key={tools.connector.id} connector={tools.connector} onClose={() => setTools(null)}
       onEnable={tools.enable ? () => setResourceEnabled('mcp/' + connectorServerKey(tools.connector.id), true) : undefined} />}
-    {localEditing && <LocalToolDialog key={localEditing.server?.name ?? 'new'} server={localEditing.server} onClose={() => setLocalEditing(null)}
+    {localEditing && <LocalToolDialog key={localEditing.server?.name ?? 'new'} server={localEditing.server} onCreated={library.showCreated} onClose={() => setLocalEditing(null)}
       onSave={server => saveMcp(localEditing.server ? config.mcp.map(item => item.name === localEditing.server!.name ? server : item) : [...config.mcp, server])} />}
     {localDeleting && <ResourceDialog title={t('settings.resources.deleteTitle', { name: localDeleting.name })} description={t('settings.tools.deleteLocalHint')} destructive
       onClose={() => setLocalDeleting(null)} onSave={() => saveMcp(config.mcp.filter(item => item.name !== localDeleting.name))} />}

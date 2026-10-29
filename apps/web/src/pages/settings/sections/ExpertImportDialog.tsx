@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 本机 ZIP 路径、专家预检/导入仓库与当前连接器目录。
- * [OUTPUT]: 只读预览、显式连接器映射、一次性确认及部分成功/未知结果展示。
+ * [OUTPUT]: 只读预览、连接器映射、一次性确认及导入结果；专家创建成功后通知列表。
  * [POS]: 专家库导入弹窗；提交后禁止关闭和重提，不伪造进度或回滚已创建资源。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -18,7 +18,7 @@ import { useSettings } from '@/features/settings/store'
 import { Markdown } from '@/shared/markdown/Markdown'
 import { errorMessage } from '@/shared/errors'
 
-export function ExpertImportDialog({ path, onClose }: { path: string; onClose: () => void }) {
+export function ExpertImportDialog({ path, onCreated, onClose }: { path: string; onCreated?: () => void; onClose: () => void }) {
   const { t } = useTranslation()
   const discover = useSettings(s => s.discoverExpert)
   const importExpert = useSettings(s => s.importExpert)
@@ -56,7 +56,10 @@ export function ExpertImportDialog({ path, onClose }: { path: string; onClose: (
     setPhase('importing')
     try {
       const value = await importExpert(path, preview.sha256, Object.fromEntries(slugs.map(slug => [slug, mapping[slug]!])))
-      if (active.current) setResult(value)
+      if (active.current) {
+        setResult(value)
+        if (value.expert) onCreated?.()
+      }
     } catch (err) {
       // 请求失败不能推断服务端未写入，禁止重提，要求先检查个人资源。
       if (active.current) setResult({ skills: [], rules: [], error: errorMessage(err), outcomeUnknown: true })

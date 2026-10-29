@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖设置仓库的专家目录、账号身份、新建向导与宿主文件选择。
  * [OUTPUT]: 导出 ExpertsSection，展示服务端和用户本机专家，提供所有分类可见的个人专家创建入口。
- * [POS]: 设置页的专家分区；应用内置专家不参与列表与计数，向导分流 AI 会话、ZIP 导入与手动创建。
+ * [POS]: 设置页的专家分区；排除应用内置专家，向导分流 AI 会话、ZIP 导入与手动创建，后两者成功后显示未筛选的个人目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { isChatModel } from '@monkeyai/protocol/models'
@@ -139,10 +139,10 @@ export function ExpertsSection() {
         </ResourceList>
       </ResourceGroup>
       {wizard && <ExpertCreateWizard onPick={pickCreate} onClose={() => setWizard(false)} />}
-      {importing?.accountKey === accountKey && <ExpertImportDialog key={accountKey + importing.path} path={importing.path} onClose={() => setImporting(null)} />}
+      {importing?.accountKey === accountKey && <ExpertImportDialog key={accountKey + importing.path} path={importing.path} onCreated={library.showCreated} onClose={() => setImporting(null)} />}
       {viewing && <ExpertDetails key={viewing.id + ':' + viewing.version} expert={viewing} onClose={() => setViewingId(null)} />}
       {sharing && <ResourceSharingDialog key={sharing.id} resource={{ kind: 'expert', id: sharing.id, name: sharing.name }} onClose={() => setSharingId(null)} />}
-      {serverEditing && <ServerExpertDialog key={serverEditing.id ?? 'new'} id={serverEditing.id} onClose={() => setServerEditing(null)} />}
+      {serverEditing && <ServerExpertDialog key={serverEditing.id ?? 'new'} id={serverEditing.id} onCreated={library.showCreated} onClose={() => setServerEditing(null)} />}
       {serverDeleting && <ResourceDeleteDialog key={serverDeleting.id} kind="expert" item={serverDeleting} onClose={() => setServerDeleting(null)} />}
       {editing && (
         <ExpertDialog

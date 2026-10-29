@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖宿主选择的路径、技能发现与导入接口、个人技能目录。
+ * [OUTPUT]: 导出 SkillImportDialog，预览导入项、逐项展示结果，有成功项时通知列表。
+ * [POS]: 技能分区的导入表单；排除重名技能，提交期间阻止关闭，保留部分失败结果。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -24,7 +30,7 @@ const ERROR_KEYS: Record<string, string> = {
   skill_package_rejected: 'importRejected',
 }
 
-export function SkillImportDialog({ paths, onClose }: { paths: string[]; onClose: () => void }) {
+export function SkillImportDialog({ paths, onCreated, onClose }: { paths: string[]; onCreated?: () => void; onClose: () => void }) {
   const { t } = useTranslation()
   const userId = useAuth((s) => s.account?.user.id)
   const skills = useSettings((s) => s.config?.server.skills)
@@ -104,7 +110,10 @@ export function SkillImportDialog({ paths, onClose }: { paths: string[]; onClose
         setProgress(value)
         setResults(value.results)
       })
-      if (active.current) setResults(imported)
+      if (active.current) {
+        setResults(imported)
+        if (imported.some(result => !result.error)) onCreated?.()
+      }
     } catch (err) {
       if (active.current) setError(errorMessage(err))
     } finally {

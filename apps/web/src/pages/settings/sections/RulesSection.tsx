@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖设置仓库的服务端规则目录、账号身份和共享资源组件。
  * [OUTPUT]: 导出 RulesSection，规则正文可复制，提供规则列表、个人规则编辑与新会话默认启用开关。
- * [POS]: 设置页的规则分区；个人规则创建入口在所有分类可见，写入交给设置仓库，必选规则不可关闭。
+ * [POS]: 设置页的规则分区；新建成功后显示未筛选的个人目录，写入交给设置仓库，必选规则不可关闭。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useMemo, useState } from 'react'
@@ -55,7 +55,7 @@ export function RulesSection() {
           />)}
         </ResourceList>
       </ResourceGroup>
-      {editing && <RuleDialog key={editing.id ?? 'new'} id={editing.id} onClose={() => setEditing(null)} />}
+      {editing && <RuleDialog key={editing.id ?? 'new'} id={editing.id} onCreated={library.showCreated} onClose={() => setEditing(null)} />}
       {deleting && <ResourceDeleteDialog key={deleting.id} kind="rule" item={deleting} onClose={() => setDeleting(null)} />}
       {sharing && <ResourceSharingDialog key={sharing.id} resource={{ kind: 'rule', id: sharing.id, name: sharing.name }} onClose={() => setSharing(null)} />}
       {viewing && <ResourceDetailsDialog title={viewing.name} onClose={() => setViewing(null)}>
@@ -64,7 +64,7 @@ export function RulesSection() {
     </ResourcePage>
   )
 }
-function RuleDialog({ id, onClose }: { id: string | null; onClose: () => void }) {
+function RuleDialog({ id, onCreated, onClose }: { id: string | null; onCreated?: () => void; onClose: () => void }) {
   const { t } = useTranslation()
   const state = useResourceDetail('rule', id)
   const save = useSettings((s) => s.saveResource)
@@ -80,6 +80,7 @@ function RuleDialog({ id, onClose }: { id: string | null; onClose: () => void })
     <ResourceDialog
       title={t(id ? 'settings.rules.edit' : 'settings.rules.create')}
       onClose={onClose}
+      onSaved={id ? undefined : onCreated}
       loading={state.loading}
       error={state.error}
       reload={id ? state.reload : undefined}

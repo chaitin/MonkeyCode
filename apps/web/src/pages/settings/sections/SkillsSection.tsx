@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖设置仓库的技能目录与包状态、skill-library 检索、共享创建向导与宿主文件选择。
  * [OUTPUT]: 导出 SkillsSection，提供技能检索、预览、个人技能编辑与导入、新会话默认启用开关。
- * [POS]: 设置页的技能分区；所有分类共用新建入口，向导分流 ZIP、文件夹导入与手动创建。
+ * [POS]: 设置页的技能分区；向导分流 ZIP、文件夹导入与手动创建，有成功项时显示未筛选的个人目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'react'
@@ -77,6 +77,7 @@ export function SkillsSection() {
     const scroller = node?.closest('[data-settings-scroll]') ?? node?.ownerDocument.scrollingElement ?? node?.ownerDocument.documentElement
     if (scroller) scroller.scrollTop = 0
   }
+  const showCreated = () => filter(emptySkillQuery('mine'))
   useEffect(() => { setQuery(emptySkillQuery()); setLimit(SKILL_BATCH_SIZE) }, [accountKey])
   useEffect(() => {
     const bottom = bottomRef.current
@@ -232,8 +233,8 @@ export function SkillsSection() {
         }}
         onClose={() => setCreating(false)}
       />}
-      {importing?.accountKey === accountKey && <SkillImportDialog key={accountKey} paths={importing.paths} onClose={() => setImporting(null)} />}
-      {editing && <SkillDialog key={editing.id ?? 'new'} id={editing.id} onClose={() => setEditing(null)} />}
+      {importing?.accountKey === accountKey && <SkillImportDialog key={accountKey} paths={importing.paths} onCreated={showCreated} onClose={() => setImporting(null)} />}
+      {editing && <SkillDialog key={editing.id ?? 'new'} id={editing.id} onCreated={showCreated} onClose={() => setEditing(null)} />}
       {viewing?.server && <SkillDetails key={viewing.id + ':' + viewing.server.version} skill={viewing.server} command={viewing.command} showTags={viewing.category === 'team'} onClose={() => setViewingId(null)} />}
       {sharing && <ResourceSharingDialog key={sharing.id} resource={{ kind: 'skill', id: sharing.id, name: sharing.name }} onClose={() => setSharing(null)} />}
       {deleting && <ResourceDeleteDialog key={deleting.id} kind="skill" item={deleting} onClose={() => setDeleting(null)} />}
@@ -304,7 +305,7 @@ function SkillDetails({ skill, command, showTags, onClose }: { skill: ServerSkil
   )
 }
 
-function SkillDialog({ id, onClose }: { id: string | null; onClose: () => void }) {
+function SkillDialog({ id, onCreated, onClose }: { id: string | null; onCreated?: () => void; onClose: () => void }) {
   const { t } = useTranslation()
   const state = useResourceDetail('skill', id)
   const getManifest = useSettings((s) => s.getSkillManifest),
@@ -337,6 +338,7 @@ function SkillDialog({ id, onClose }: { id: string | null; onClose: () => void }
     <ResourceDialog
       title={t(id ? 'settings.skills.edit' : 'settings.skills.create')}
       onClose={onClose}
+      onSaved={id ? undefined : onCreated}
       loading={state.loading || Boolean(id && state.detail && !loaded && !manifestError)}
       error={state.error || manifestError}
       reload={id ? state.reload : undefined}

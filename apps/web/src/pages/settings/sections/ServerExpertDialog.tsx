@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖专家详情与保存接口、本地化资源目录及连接器依赖编辑器。
+ * [OUTPUT]: 导出 ServerExpertDialog，创建或编辑个人专家，创建成功后通知列表。
+ * [POS]: 专家分区的服务端表单；按版本保存角色设定和资源依赖，编辑时仅提交变化字段。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { ConnectorDependencies } from './ConnectorDependencies'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -29,7 +35,7 @@ interface ExpertForm {
 type Choice = { id: string; label: string; search: string }
 type ChoiceSource = ResourceOwnership & LocalizedText & { id: string; name: string; description?: string; command_name?: string | null }
 
-export function ServerExpertDialog({ id, onClose }: { id: string | null; onClose: () => void }) {
+export function ServerExpertDialog({ id, onCreated, onClose }: { id: string | null; onCreated?: () => void; onClose: () => void }) {
   const { t } = useTranslation()
   const userId = useAuth((s) => s.account?.user.id)
   const config = useLocalizedConfig()
@@ -75,6 +81,7 @@ export function ServerExpertDialog({ id, onClose }: { id: string | null; onClose
       description={t(id ? 'settings.experts.serverHint' : 'settings.experts.createHint')}
       successText={t('settings.common.savedNextSession')}
       onClose={onClose}
+      onSaved={id ? undefined : onCreated}
       loading={state.loading}
       error={state.error}
       reload={id ? state.reload : undefined}

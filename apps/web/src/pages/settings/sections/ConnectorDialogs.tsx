@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖设置仓库的连接器详情、保存与凭证创建接口，以及 ResourceDialog 表单框架和请求头编辑器。
- * [OUTPUT]: 导出 ConnectorDialog（按字段顺序创建或修改连接器）和 looksLikeSecret（描述里的密钥形态识别）。
+ * [OUTPUT]: 导出 ConnectorDialog（创建或修改连接器，创建及首份凭证保存成功后通知列表）和 looksLikeSecret（描述里的密钥形态识别）。
  * [POS]: 连接器定义编辑器；描述只属于连接器本身，密钥只进凭证。新建请求头认证时一并保存首份个人凭证，已有凭证由 ConnectorAccess 管理。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -24,7 +24,7 @@ export function looksLikeSecret(text: string): boolean {
   return SECRET_PATTERNS.some((pattern) => pattern.test(text))
 }
 
-export function ConnectorDialog({ id, onClose }: { id: string | null; onClose: () => void }) {
+export function ConnectorDialog({ id, onCreated, onClose }: { id: string | null; onCreated?: () => void; onClose: () => void }) {
   const { t } = useTranslation()
   const detail = useResourceDetail('connector', id),
     save = useSettings((s) => s.saveResource),
@@ -65,6 +65,7 @@ export function ConnectorDialog({ id, onClose }: { id: string | null; onClose: (
       title={t(id ? 'settings.tools.editTitle' : 'settings.tools.addTitle')}
       description={id ? t('settings.tools.connectionEditHint') : undefined}
       onClose={onClose}
+      onSaved={id ? undefined : onCreated}
       loading={detail.loading}
       error={detail.error}
       reload={id ? detail.reload : undefined}

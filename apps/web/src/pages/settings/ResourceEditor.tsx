@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖设置仓库的资源详情与写入，以及共享弹窗和错误提示。
  * [OUTPUT]: 资源详情、操作及通用弹窗；详情字段值可复制，切换表单时仅清除旧错误，不重建弹窗。
- * [POS]: 设置资源的通用表单边界；写入期间阻止关闭，失败时保留输入。
+ * [POS]: 设置资源的通用表单边界；写入期间阻止关闭，失败时保留输入，成功且仍挂载时通知调用方。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { Children, useEffect, useRef, useState, type ReactNode } from 'react'
@@ -99,6 +99,7 @@ export function ResourceDialog({
   description,
   children,
   onSave,
+  onSaved,
   onClose,
   valid = true,
   loading = false,
@@ -115,6 +116,7 @@ export function ResourceDialog({
   description?: string
   children?: ReactNode
   onSave: () => Promise<unknown>
+  onSaved?: () => void
   onClose: () => void
   valid?: boolean
   loading?: boolean
@@ -187,6 +189,7 @@ export function ResourceDialog({
               .then(onSave)
               .then(() => {
                 if (!active.current) return
+                onSaved?.()
                 toast.success(successText ?? t(destructive ? 'settings.resources.deleted' : 'settings.resources.saved'))
                 onClose()
               })
