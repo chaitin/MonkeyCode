@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖宿主能力、窗口目标、ACP、会话列表同步、持久操作、有界历史回放、会话投影、发送编排和能力服务。
- * [OUTPUT]: 提供连接、会话视图、输入提交与配置操作；发送编排记录本地提交和贴底请求，媒体选择仅采用确认回执和状态投影；审批返回持久提交状态。
+ * [OUTPUT]: 提供连接、会话视图、输入提交、配置操作与同任务专家切换；未知切换结果只恢复身份，不重发用户输入；发送编排记录本地提交和贴底请求，媒体选择仅采用确认回执和状态投影，审批返回持久提交状态。
  * [POS]: 会话功能的编排层；远程输入先记录，断线保留执行状态，界面消费确认后清理恢复记录；新建请求遵循宿主设计能力开关。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -90,6 +90,8 @@ interface SessionsState {
   answer(id: string, optionId: string): void | Promise<void>
   answerQuestion(id: string, answers: Answer[]): Promise<void>
   dismissQuestion(id: string): void
+  setExpert(id: string, expertId: string): Promise<void>
+  recoverExpert(id: string): Promise<void>
   setMode(id: string, mode: string): Promise<void>
   setModel(id: string, model: string, thinking?: ModelThinking | null): Promise<void>
   setThinking(id: string, thinking: ModelThinking | null): Promise<void>
@@ -684,6 +686,24 @@ export const useSessions = create<SessionsState>((set, get) => {
     answer: interactions.answer,
     answerQuestion: interactions.answerQuestion,
     dismissQuestion: interactions.dismissQuestion,
+
+    recoverExpert: async id => {
+      const current = connection.epoch()
+      patchView(id, view => ({ ...view, configuring: true }))
+      try {
+        const agent = await connect()
+        if (!connection.current(current)) return
+        await agent.request(methods.agent.session.load, { sessionId: id, cwd: get().views[id]?.cwd ?? '', mcpServers: [] })
+        if (connection.current(current)) await loadHistory(id, 'refresh', null)
+      } finally {
+        if (connection.current(current)) patchView(id, view => ({ ...view, configuring: false }))
+      }
+    },
+
+    setExpert: async (id, expertId) => {
+      const result = await configure<{ expertId: string }>(id, '_monkeyai/session/expert/set', { sessionId: id, expertId })
+      if (result) patchView(id, view => ({ ...view, expertId: result.expertId }))
+    },
 
     setMode: async (id, mode) => {
       const result = await configure(id, methods.agent.session.setMode, { sessionId: id, modeId: mode })

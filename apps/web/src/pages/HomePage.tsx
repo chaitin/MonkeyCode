@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖宿主能力、窗口设备目标、路由聚焦请求、会话、项目、目录选择、设计和服务器品牌。
- * [OUTPUT]: 提供普通任务与设计任务的新建会话页面，响应新建操作聚焦输入框，按任务类型展示设计资源，不再展示未开放的灵感模板入口，并同步提交所选项目身份与目录。
+ * [OUTPUT]: 提供统一任务入口，通过专家选择决定初始执行方式；设计资源是任务选择，不另建一类会话。同步提交项目身份与目录。
  * [POS]: 页面组合层；远程设计入口禁用，普通任务按目标目录创建。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -38,7 +38,7 @@ import { thinkingForModel } from '@/features/sessions/thinking'
 import { notifyError } from '@/shared/notify-error'
 import { useProjects } from '@/features/projects/store'
 import { ProjectFolderSelect } from '@/features/projects/ProjectFolderSelect'
-import { DesignCategoryPicker, DesignExamples, DesignSelectionChip, DesignTaskPicker, type DesignCategory, type DesignPrimaryCategory, useDesignCatalog } from '@/features/sessions/DesignTaskPicker'
+import { DesignCategoryPicker, DesignExamples, DesignSelectionChip, type DesignCategory, type DesignPrimaryCategory, useDesignCatalog } from '@/features/sessions/DesignTaskPicker'
 import './home.css'
 
 const genericDesignTask = (): DesignTaskSelection => ({
@@ -75,8 +75,8 @@ export function HomePage() {
   const [expert, setExpert] = useState(requestedExpert)
   const [resourceChanges, setResourceChanges] = useState<ResourcePreferenceChange[]>([])
   const prepareSkillCommand = usePrepareSkillCommand({ onDraftChange: change => setResourceChanges(previous => replaceDraftChange(previous, change)) })
-  const [designMode, setDesignMode] = useState(false)
-  const [design, setDesign] = useState<DesignTaskSelection>()
+  const designMode = expert === 'monkeyai-design'
+  const [design, setDesign] = useState<DesignTaskSelection | undefined>(() => requestedExpert === 'monkeyai-design' ? genericDesignTask() : undefined)
   const [designPrimary, setDesignPrimary] = useState<DesignPrimaryCategory>()
   const [designCategory, setDesignCategory] = useState<DesignCategory>()
   const [selectedTemplate, setSelectedTemplate] = useState<DesignCatalogItem | null>(null)
@@ -84,15 +84,20 @@ export function HomePage() {
   const [selectedSystem, setSelectedSystem] = useState<DesignCatalogItem | null>(null)
   const suggestedPrompt = useRef<string | null>(null)
   const { catalog: designCatalog, loading: designCatalogLoading, retry: retryDesignCatalog } = useDesignCatalog(designPrimary && designCategory ? design?.designType : undefined, designCategory)
-  useEffect(() => { setExpert(requestedExpert); setResourceChanges([]); setDesignMode(false); setDesign(undefined); setDesignPrimary(undefined); setDesignCategory(undefined); setSelectedTemplate(null); setSelectedStyle(null); setSelectedSystem(null); setMediaModels({}); suggestedPrompt.current = null }, [accountId, projectId, requestedExpert])
+  useEffect(() => { setExpert(requestedExpert); setResourceChanges([]); setDesign(requestedExpert === 'monkeyai-design' ? genericDesignTask() : undefined); setDesignPrimary(undefined); setDesignCategory(undefined); setSelectedTemplate(null); setSelectedStyle(null); setSelectedSystem(null); setMediaModels({}); suggestedPrompt.current = null }, [accountId, projectId, requestedExpert])
   const [modelChoice, setModelChoice] = useState<string>()
   const [thinkingChoice, setThinkingChoice] = useState<{ model: string; value: ModelThinking } | null>(null)
   const [mode, setMode] = useState<SessionPermissionMode>('auto')
   // 建会话前选的媒体模型；随 session/new 下发，建完再写进会话的界面状态供输入框回显
   const [mediaModels, setMediaModels] = useState<{ image?: string; video?: string }>({})
   const models = config?.models.all.filter(isChatModel) ?? []
-  // 设计会话总由 runtime 换成设计专家；设计模式下按通用助理算默认值，原选择保留到退出设计模式。
-  const activeExpert = designMode ? '' : expert
+  const selectExpert = (id: string) => {
+    if (id === 'monkeyai-design' && (remote || host.features?.design === false)) { notifyError(new Error(t('design.remoteUnavailable'))); return }
+    setExpert(id)
+    if (id === 'monkeyai-design') setDesign(current => current ?? genericDesignTask())
+    else { setDesign(undefined); setDesignPrimary(undefined); setDesignCategory(undefined); setSelectedStyle(null); setSelectedSystem(null) }
+  }
+  const activeExpert = expert
   const expertModel = experts.find((item) => item.id === activeExpert)?.default_model
   const defaultModel =
     [expertModel, config?.models.default_model_id].find((id) => models.some((model) => model.id === id && model.ready)) ?? models.find((model) => model.ready)?.id
@@ -190,14 +195,9 @@ export function HomePage() {
       {(isMobile || !sidebarOpen) && <SidebarTrigger className="new-session-sidebar-toggle" aria-label={t('nav.showSidebar')} title={t('nav.showSidebar')} />}
       <div className="chat-column new-session-main">
         <div className="new-session-intro">
-          {/* 只显示产品名：服务器可以自定义名称，拼上 Work / Design 常常读不通，任务类型由下面的切换显示 */}
+          {/* 同一个任务入口，专家决定初始执行方式，不创建互斥的任务类型。 */}
           <h1><BrandLogo className="new-session-brand-logo" alt="" draggable={false} /><span className="min-w-0 truncate" title={productName}>{productName}</span></h1>
-          {host.features?.design !== false && <DesignTaskPicker active={designMode} designUnavailable={remote ? t('design.remoteUnavailable') : undefined} onChange={(active) => {
-            if (remote && active) return
-            setDesignMode(active)
-            if (active) setDesign(current => current ?? genericDesignTask())
-            else { setDesign(undefined); setDesignPrimary(undefined); setDesignCategory(undefined); setSelectedStyle(null); setSelectedSystem(null) }
-          }} disabled={!ready || busy} />}
+          <ExpertChip expertId={activeExpert} disabled={!ready || busy} onSelect={selectExpert} onManage={settingsDialog.show} />
           {remote && <p className="text-sm text-muted-foreground">{t('design.remoteUnavailable')}</p>}
         </div>
 
@@ -256,8 +256,8 @@ export function HomePage() {
             onPrepareSkill={prepareSkillCommand}
             skillsLoading={!config}
             capabilityControl={(closeMenu, useSkill) => <ConversationCapabilities expertId={activeExpert} disabled={!ready || busy} onManage={settingsDialog.show} onCloseMenu={closeMenu} onUseSkill={useSkill}
-              draft={{ changes: resourceChanges, onChange: change => setResourceChanges(previous => replaceDraftChange(previous, change)), onExpertChange: designMode ? undefined : setExpert }} />}
-            expertControl={<ExpertChip expertId={activeExpert} disabled={!ready || busy} onClear={() => { setExpert(''); composer.current?.focus() }} />}
+              draft={{ changes: resourceChanges, onChange: change => setResourceChanges(previous => replaceDraftChange(previous, change)), onExpertChange: selectExpert }} />}
+
             mode={mode}
             onModeChange={setMode}
             onSubmit={start}

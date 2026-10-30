@@ -1,5 +1,5 @@
 // [INPUT]: 依赖引擎接口、资源快照和管理器状态锁。
-// [OUTPUT]: 激活会话、按模型工具名上限合并热更新；资源引用保存失败时不下发，退出或关闭时回收资源任务。
+// [OUTPUT]: 激活会话、按模型工具名上限合并热更新；专家切换期间暂停资源下发，资源引用保存失败时不下发，退出或关闭时回收资源任务。
 // [POS]: 资源到引擎的生命周期边界，选择存储由 resource_selection 承担。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
@@ -228,7 +228,7 @@ func (r *Resources) activateInEngine(ctx context.Context, s *LiveSession, config
 // queue 把当前选择同步给引擎；同一会话串行，请求期间的改动会再跑一轮。调用时不持锁；返回时本轮已结束。
 func (r *Resources) queue(ctx context.Context, s *LiveSession) {
 	r.deps.lock()
-	if !isActive(s) || r.deps.closing() {
+	if !isActive(s) || r.deps.closing() || s.expertSwitching || s.stored.PendingExpertSwitch != nil {
 		r.deps.unlock()
 		return
 	}
@@ -254,7 +254,7 @@ func (r *Resources) queue(ctx context.Context, s *LiveSession) {
 	r.notify(s)
 	r.deps.unlock()
 	current := func() bool {
-		return !r.deps.closing() && isActive(s) && s.resourceInstance == instance && r.deps.current(s)
+		return !r.deps.closing() && !s.expertSwitching && s.stored.PendingExpertSwitch == nil && isActive(s) && s.resourceInstance == instance && r.deps.current(s)
 	}
 	syncedCatalogs := false
 	defer func() {

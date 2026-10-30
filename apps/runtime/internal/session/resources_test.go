@@ -440,14 +440,17 @@ func TestResourcesEngineProcess(t *testing.T) {
 		return
 	}
 	encoder := json.NewEncoder(os.Stdout)
-	_ = encoder.Encode(map[string]any{"jsonrpc": "2.0", "method": "system/ready", "params": map[string]any{"capabilities": []string{"sessionResources"}}})
+	_ = encoder.Encode(map[string]any{"jsonrpc": "2.0", "method": "system/ready", "params": map[string]any{"capabilities": []string{"sessionResources", "session/switchExpert", "session/expert/status"}}})
 	decoder := json.NewDecoder(os.Stdin)
+	states := map[string]map[string]any{}
+	statusCalls := 0
 	for {
 		var request struct {
 			ID     json.RawMessage `json:"id"`
 			Method string          `json:"method"`
 			Params struct {
 				SessionID string          `json:"session_id"`
+				ExpertID  string          `json:"expert_id"`
 				Resume    string          `json:"resume"`
 				Config    json.RawMessage `json:"resource_config"`
 			} `json:"params"`
@@ -481,6 +484,35 @@ func TestResourcesEngineProcess(t *testing.T) {
 			}
 			result["session_id"] = id
 			result["resumed"] = request.Params.Resume != ""
+			states[id] = map[string]any{"session_id": id, "expert_id": "", "resource_revision": int64(0)}
+		}
+		mode := os.Getenv("MONKEYAI_TEST_EXPERT_SWITCH")
+		fail := func(message string) {
+			_ = encoder.Encode(map[string]any{"jsonrpc": "2.0", "id": request.ID, "error": map[string]any{"code": -32000, "message": message}})
+		}
+		if request.Method == "session/switchExpert" {
+			if mode == "reject" {
+				fail("switch rejected")
+				continue
+			}
+			var config engine.ResourceConfig
+			if err := json.Unmarshal(request.Params.Config, &config); err != nil {
+				t.Fatal(err)
+			}
+			states[request.Params.SessionID] = map[string]any{"session_id": request.Params.SessionID, "expert_id": request.Params.ExpertID, "resource_revision": config.Revision}
+			result = map[string]any{"session_id": request.Params.SessionID, "expert_id": request.Params.ExpertID, "resources": map[string]any{"revision": config.Revision, "state_version": config.Revision}}
+			if mode == "lost-reply" {
+				fail("receipt lost after commit")
+				continue
+			}
+		}
+		if request.Method == "session/expert/status" {
+			statusCalls++
+			if mode == "unknown" && statusCalls == 1 {
+				fail("state temporarily unavailable")
+				continue
+			}
+			result = states[request.Params.SessionID]
 		}
 		_ = encoder.Encode(map[string]any{"jsonrpc": "2.0", "id": request.ID, "result": result})
 	}

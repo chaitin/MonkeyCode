@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实首页、React 提交阶段与可控的项目、路由及会话创建边界。
- * [OUTPUT]: 验证项目身份与目录在首次渲染、切换、手动选择和项目刷新时一致。
+ * [OUTPUT]: 验证项目身份和目录同步；统一专家入口选中设计后才展示设计参数，宿主能力关闭时不展示。
  * [POS]: 首页创建项目会话的行为回归，覆盖副作用执行前的提交窗口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -54,7 +54,7 @@ async function fixture(t: any, initialProjectId?: string, features?: { design: b
     '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show: () => {} }) },
     '@/widgets/capabilities/ConversationCapabilities': { ConversationCapabilities: empty },
     '@/widgets/capabilities/capability-choices': { draftSkillCommands: () => [], replaceDraftChange: () => [], catalogSkills: (config: any) => config.resourceSkills ?? [] },
-    '@/widgets/capabilities/ExpertChip': { ExpertChip: empty },
+    '@/widgets/capabilities/ExpertChip': { ExpertChip: (props: any) => React.createElement('button', { 'data-expert-picker': true, onClick: () => props.onSelect('monkeyai-design') }) },
     '@/widgets/capabilities/usePrepareSkillCommand': { usePrepareSkillCommand: () => async () => {} },
     '@/features/settings/useLocalized': { useLocalizedConfig: () => settings.config },
     '@/entities/account/store': { useAuth: (select: any) => select({ account: { id: 'account' } }) },
@@ -75,7 +75,7 @@ async function fixture(t: any, initialProjectId?: string, features?: { design: b
     '@/shared/notify-error': { notifyError: (error: unknown) => { throw error } },
     '@/features/projects/store': { useProjects: (select: any) => select({ projects, loaded: true, error: null }) },
     '@/features/projects/ProjectFolderSelect': { ProjectFolderSelect: empty },
-    '@/features/sessions/DesignTaskPicker': { DesignTaskPicker: () => React.createElement('button', { 'data-design-picker': true }), useDesignCatalog: () => ({ loading: false }) },
+    '@/features/sessions/DesignTaskPicker': { DesignCategoryPicker: () => React.createElement('button', { 'data-design-picker': true }), DesignExamples: empty, DesignSelectionChip: empty, useDesignCatalog: () => ({ loading: false }) },
   })
   const { HomePage } = loader.load(loader.source('pages/HomePage.tsx'))
   const container = document.createElement('div')
@@ -199,7 +199,10 @@ for (const design of [undefined, true, false]) {
   test(`宿主设计能力 ${design} 决定首页是否显示入口`, async t => {
     const f = await fixture(t, undefined, design === undefined ? undefined : { design })
     await f.render()
-    assert.equal(Boolean(f.container.querySelector('[data-design-picker]')), design !== false)
+    assert.ok(f.container.querySelector('[data-expert-picker]'), '所有任务共用同一个专家入口')
+    assert.equal(f.container.querySelector('[data-design-picker]'), null, '首页不再并排提供两种建任务入口')
+    if (design !== false) await React.act(async () => (f.container.querySelector('[data-expert-picker]') as HTMLButtonElement).click())
+    assert.equal(Boolean(f.container.querySelector('[data-design-picker]')), design !== false, '选中设计专家后才出现设计类型')
   })
 }
 

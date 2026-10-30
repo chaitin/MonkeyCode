@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖模型思考选项、会话资源偏好与完整设备文件身份。
- * [OUTPUT]: 会话、消息、队列、工作区及 ACP 类型；文件引用验证保留状态、规范路径和设备身份。
+ * [OUTPUT]: 会话、消息、队列及 ACP 类型；携带可恢复的专家切换意图；文件引用验证保留状态、规范路径和设备身份。
  * [POS]: 客户端与 runtime 共用的会话领域契约；执行状态由目标设备提供。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -304,6 +304,8 @@ export interface SessionInfo {
   /** 当前会话的思考设置；null 表示使用模型默认值。 */
   thinking?: ModelThinking | null
   expertId?: string
+  /** 专家切换提交尚未确认；身份以引擎持久记录恢复，不重放用户输入。 */
+  pendingExpertSwitch?: { previousId: string; targetId: string; resourceRevision: number } | null
   resourceRevision?: number
   resourceIds?: string[]
   resourcePreferences?: ResourcePreferences

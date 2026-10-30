@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 窗口设备目标、主/子会话文件打开回调、会话投影与共享活动行可见条件、设计画布、工作区面板和账号设置。
+ * [INPUT]: 同任务专家切换、窗口设备目标、主/子会话文件打开回调、会话投影与共享活动行可见条件、设计画布、工作区面板和账号设置。
  * [OUTPUT]: 提供 SessionPage，注入交付文件预览回调，设计工作区共用主区导航，文件入口返回原目录列表并传入当前文件以区分 PPTX 预览，组合消息流与独立修订确认卡片、任务、队列和输入；普通任务生成的图片留在对话里，不再自动打开文件预览；文稿流程不改聊天草稿，提供媒体工程及 PPT 排版修复入口，同步浏览器可见状态，并在输入框实时展示将随消息发送的画布内容选区。叉掉某一容器时从选区移除；若它因分组被选中，则改为选中同组其余成员，不删除容器。
- * [POS]: 会话页面组合层；画布输入框直连媒体生成，进度由画布容器呈现，只在失败时补原因且不回放到已切走的会话，聊天输入框交给 Agent。设计偏好消息携带原任务说明的绝对位置，切换工作区后仍读取原资源，不按 ID 拼目录。 远程设计仅展示历史、审批与文件，普通会话保留输入；复用附件保留文件身份。
+ * [POS]: 会话页面组合层；执行专家切换不卸载任务画布，设计问答门禁仅约束设计执行器；画布输入框直连媒体生成，进度由画布容器呈现，只在失败时补原因且不回放到已切走的会话，聊天输入框交给 Agent。设计偏好消息携带原任务说明的绝对位置，切换工作区后仍读取原资源，不按 ID 拼目录。 远程设计仅展示历史、审批与文件，普通会话保留输入；复用附件保留文件身份。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { isChatModel } from '@monkeyai/protocol/models'
@@ -11,6 +11,7 @@ import { useTranslation } from 'react-i18next'
 import { useNavigate, useParams } from 'react-router'
 import { queueAttachments } from '@/services/acp/uploads'
 import { toast } from 'sonner'
+import { Button } from '@monkeyai/ui/components/button'
 import { Empty, EmptyDescription, EmptyHeader } from '@monkeyai/ui/components/empty'
 import { useSessions, type ViewMessage } from '@/features/sessions/store'
 import { sendPptxRepairBatch } from '@/features/sessions/pptx-layout-repair'
@@ -96,6 +97,8 @@ export function SessionPage() {
   const dismissQuestion = useSessions((s) => s.dismissQuestion)
   const queue = useSessions((s) => s.queue)
   const cancel = useSessions((s) => s.cancel)
+  const setExpert = useSessions((s) => s.setExpert)
+  const recoverExpert = useSessions((s) => s.recoverExpert)
   const setMode = useSessions((s) => s.setMode)
   const setModel = useSessions((s) => s.setModel)
   const setThinking = useSessions((s) => s.setThinking)
@@ -226,14 +229,15 @@ export function SessionPage() {
   }
 
   const running = view.status === 'running' || Boolean(view.queue?.submittingId)
-  const isPrototype = view.design?.designType === 'prototype'
+  const designExecutor = view.expertId === 'monkeyai-design'
+  const isPrototype = designExecutor && view.design?.designType === 'prototype'
   // 会话类型决定默认形态，画布上真实的页序决定当前是不是一份演示文稿。
   // 通用工作区里按页序建出来的页面需要同一套分页导航、预览与导出。
   const isDeck = view.design?.designType === 'slide_deck' || (canvasDocument?.nodes.some(node => node.type === 'html' && node.slideIndex !== undefined) ?? false)
   // 浏览器是画布产物的统一预览器：已提交 HTML 和非空图片都可打开，不依赖会话类型。
   const browserPreviewArtifacts = previewableArtifacts(canvasDocument?.nodes)
   const showsBrowserPreview = supportsBrowserPreview(view.design?.designType, browserPreviewArtifacts)
-  const usesStyleCard = view.design?.designType === 'prototype' || view.design?.designType === 'slide_deck'
+  const usesStyleCard = designExecutor && (view.design?.designType === 'prototype' || view.design?.designType === 'slide_deck')
   const lastUserMessageIndex = view.messages.reduce((last, message, index) => message.role === 'user' ? index : last, -1)
   const currentTurnMessages = view.messages.slice(lastUserMessageIndex + 1)
   const assistantRequestedStyle = currentTurnMessages.some(message => message.role === 'assistant'
@@ -243,7 +247,7 @@ export function SessionPage() {
     && (canvasSelection?.nodeIds ?? []).some(nodeId => canvasDocument?.nodes.some(node => node.id === nodeId && node.type === 'html' && node.empty))
   const styleGateToolWaiting = hasPendingStyleChoice(view.toolCalls, selectedEmptyHtml)
   const styleQuestion = styleQuestionOf(view)
-  const showStyleCard = styleCardVisible(view, {
+  const showStyleCard = designExecutor && styleCardVisible(view, {
     submitting: Boolean(view.queue?.submittingId),
     styleChosen: Boolean(style),
     styleSkipped,
@@ -253,6 +257,8 @@ export function SessionPage() {
   })
   // 风格卡片是 ask-user-question 的视觉化呈现；出现时当前轮必须等待选择，不能继续发送普通消息。
   const awaitingUserChoice = Boolean(view.ask || view.question || showStyleCard)
+  const expertDisabled = !ready || running || view.configuring || Boolean(view.compacting || view.sending || view.submission || view.pendingExpertSwitch) || Boolean(view.ask || view.question)
+  const switchExpert = (expertId: string) => { void setExpert(view.id, expertId).catch(error => toast.error(errorMessage(error))) }
   // 会话空闲但还有后台命令或子代理在跑：状态行提示数量，点击展开页头的子代理列表
   const backgroundTasks = view.tasks.filter((task) => task.status === 'running').length
   const activity =
@@ -329,6 +335,10 @@ export function SessionPage() {
           : undefined
   const conversation = <>
     <DisconnectedBanner />
+    {view.pendingExpertSwitch && <div className="chat-column flex items-center gap-2 py-2 text-sm" role="status">
+      <span>{t('session.expertSwitchPending')}</span>
+      <Button size="xs" variant="outline" disabled={!ready || view.configuring} onClick={() => void recoverExpert(view.id).catch(error => toast.error(errorMessage(error)))}>{t('session.retry')}</Button>
+    </div>}
     <div ref={transcriptRef} className="chat-body">
       <ConversationOutline sessionId={view.id} transcriptRef={transcriptRef} />
       <div className="chat-main">
@@ -375,8 +385,8 @@ export function SessionPage() {
               running={running}
               activity={activity}
               activitySlot={activitySlot}
-              disabled={!ready || awaitingUserChoice}
-              controlsDisabled={!ready}
+              disabled={!ready || awaitingUserChoice || Boolean(view.pendingExpertSwitch)}
+              controlsDisabled={!ready || Boolean(view.pendingExpertSwitch)}
               configuring={view.configuring}
               mode={view.mode}
               onModeChange={(mode) => setMode(view.id, mode)}
@@ -413,9 +423,9 @@ export function SessionPage() {
               skillCommands={skillCommands}
               onPrepareSkill={prepareSkillCommand}
               skillsLoading={!hasConfig}
-              capabilityControl={(closeMenu, useSkill) => <ConversationCapabilities key={view.id} sessionId={view.id} expertId={view.expertId} disabled={!ready} onCloseMenu={closeMenu} onUseSkill={useSkill}
-                onManage={settingsDialog.show} />}
-              expertControl={view.design ? undefined : <ExpertChip sessionId={view.id} expertId={view.expertId} />}
+              capabilityControl={(closeMenu, useSkill) => <ConversationCapabilities key={view.id} sessionId={view.id} expertId={view.expertId} configurationRevision={view.configurationRevision} disabled={expertDisabled} onCloseMenu={closeMenu} onUseSkill={useSkill}
+                onManage={settingsDialog.show} onExpertChange={switchExpert} expertDisabled={expertDisabled} />}
+              expertControl={<ExpertChip sessionId={view.id} expertId={view.expertId} configurationRevision={view.configurationRevision} disabled={expertDisabled} onSelect={switchExpert} onManage={settingsDialog.show} />}
               modelControl={
                 <SessionControls
                   models={modelList}

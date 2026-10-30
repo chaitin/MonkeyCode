@@ -5,7 +5,7 @@
 成员清单：
 
 - `capability-lifecycle.json`：能力登记与会话生命周期的协议期望，页面协商终端解析配置 v2。
-- `conformance.json`：全部 ACP 方法的参数拒绝期望，包含设备改名、宿主设备、持久操作、终端四项方法及状态查询；设备改名拒绝非对象参数及缺失 serverId。
+- `conformance.json`：全部 ACP 方法的参数拒绝期望，含同任务专家切换对非对象参数和缺失会话 ID 的拒绝；包含设备改名、宿主设备、持久操作、终端四项方法及状态查询；设备改名拒绝非对象参数及缺失 serverId。
 - `engine-restart.json`：引擎重启的协议期望。
 - `files.json`：受限文件接口的协议期望。
 - `fixture-profile-v1.json`：旧 profile 恢复的期望数据，updatedAt 排除退出时的会话销毁事件。

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖协议方法表与运行时子系统。
- * [OUTPUT]: 提供 ACP 初始化、会话变更、配置及能力请求路由，支持容器提示词独立标题。
+ * [OUTPUT]: 提供 ACP 初始化、会话配置和同任务专家切换路由；切换请求核对观察版本，容器提示词支持独立标题。
  * [POS]: 对客户端暴露经过校验的运行时能力。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -419,6 +419,21 @@ func (a *App) registerSessionWrites() {
 			return nil, err
 		}
 		return a.sessions.Task(ctx, id, taskID, action)
+	})
+	a.withParams("_monkeyai/session/expert/set", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
+		id, err := p.requireString("sessionId")
+		if err != nil {
+			return nil, err
+		}
+		expertID, ok := p["expertId"].(string)
+		if !ok {
+			return nil, jsonrpc.InvalidParams("expert_id_required")
+		}
+		revision, err := configurationRevision(ctx, p)
+		if err != nil {
+			return nil, err
+		}
+		return a.sessions.SetExpert(ctx, id, expertID, conn, revision)
 	})
 	a.withParams("_monkeyai/session/model/set", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		id, err := p.requireString("sessionId")

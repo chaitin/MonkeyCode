@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖账号资源目录、引擎、能力与管理器的状态锁。
- * [OUTPUT]: 定义资源协调依赖、目录快照和配置采用标记；快照与配置接收后触发工具身份同步。展示清单原子写入；部署身份纳入热更新指纹，采用凭证记为新会话默认绑定。
+ * [OUTPUT]: 定义资源协调依赖、目录快照和配置采用标记；资源快照先比较配置修订再比较执行器内版本，接收快照与配置后同步工具身份；展示清单原子写入并记录错误，部署身份纳入热更新指纹，采用凭证记为新会话默认绑定。
  * [POS]: 资源协调器的组合边界；准备、激活、选择及状态投影由职责文件承接。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -511,7 +511,7 @@ func (r *Resources) accept(s *LiveSession, snapshot *engine.ResourceSnapshot) {
 	if snapshot == nil {
 		return
 	}
-	if s.resourceSnapshot != nil && s.resourceSnapshot.StateVersion >= snapshot.StateVersion {
+	if previous := s.resourceSnapshot; previous != nil && (previous.Revision > snapshot.Revision || (previous.Revision == snapshot.Revision && previous.StateVersion >= snapshot.StateVersion)) {
 		return
 	}
 	s.resourceSnapshot = snapshot

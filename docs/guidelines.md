@@ -6,6 +6,8 @@
 
 此清单包含项目文档与方案草稿，实施状态以正文为准。
 
+- `TASK-EXPERT-SWITCHING.md`：统一任务内手动执行专家切换的实现与验收证据；列明自动切换未实现、资源生命周期取舍和全量测试未通过项。
+
 - `ARCHITECTURE.md`：项目全景、职责边界与跨进程数据流。
 - `BACKEND-INTEGRATION-REQUIREMENTS.md`：技能库客户端与 MonkeyCode 后端的接口约定。
 - `BROWSER-CONTROL-PLAN.md`：内置与扩展浏览器的现行架构；协议 4、页面引用、密码/文件/脚本、弹窗权限、未知结果恢复与验收入口。

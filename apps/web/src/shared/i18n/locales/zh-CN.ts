@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖浏览器、计费与设置模块的中文文案。
- * [OUTPUT]: 提供中文界面资源；设计系统偏好使用任务内记录的资源路径。
+ * [OUTPUT]: 提供中文界面资源；专家切换保留任务，未知结果提供恢复说明，设计偏好引用任务记录路径。
  * [POS]: 全局中文界面文案，聚合浏览器、计费与设置模块文本。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -361,6 +361,7 @@ export default {
     },
     backgroundHint: '模型正在处理后台任务的状态变化，待发送消息仍按队列顺序等待。',
     compactCommand: '压缩上下文：用摘要替换较早的对话，释放上下文空间',
+    expertSwitchPending: '上次专家切换的结果尚未确认。确认状态前暂停发送。',
     compaction: {
       manual: '上下文已压缩',
       auto: '上下文已自动压缩',
@@ -646,7 +647,7 @@ export default {
     experts: {
       label: '专家', title: '选择处理这次任务的角色', hint: '每个对话选择一位专家，也可以使用通用助手。专家会带上自己的工作要求和技能。',
       existingHint: '当前角色用于整段对话。选择其他角色后会新建对话，聊天记录保留在原对话中。',
-      current: '当前对话的角色', currentRole: '当前角色：{{name}}', useGeneral: '改用通用助理', clearHint: '点击右侧 × 改用通用助理', changeHint: '更换角色会新建对话，原聊天记录保留。', includes: '自带技能：{{names}}', search: '搜索专家名称或擅长领域', newConversation: '以所选角色新建对话', manage: '管理专家',
+      current: '当前对话的角色', currentRole: '当前角色：{{name}}', useGeneral: '改用通用助理', clearHint: '点击右侧 × 改用通用助理', changeHint: '更换专家会保留当前任务、聊天记录和产物。', includes: '自带技能：{{names}}', search: '搜索专家名称或擅长领域', newConversation: '以所选角色新建对话', manage: '管理专家',
       libraryHint: '在这里创建和管理专家。使用时，在新对话的“专家”入口选择一位角色。',
     },
     issues: {

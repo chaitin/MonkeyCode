@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实专家标识组件、共享 Tooltip、JSDOM、设置仓库与翻译替身。
- * [OUTPUT]: 验证通用助理不显示标识，选中专家后名称与说明在悬停浮层里且键盘可达，新对话可改回通用助理，已有会话以资源状态为准且只读。
+ * [OUTPUT]: 验证可切换角色常驻、旧资源不能覆盖新身份和禁用门禁；验证只读通用助理不显示标识，选中专家后名称与说明在悬停浮层里且键盘可达，新对话可改回通用助理，已有会话以资源状态为准且只读。
  * [POS]: composer 专家标识的回归；专家选择面板本身由能力菜单测试覆盖。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -76,4 +76,19 @@ test('the composer marks the chosen expert, clears back to the general assistant
   state.sessionResources = { s: { expert: { ...writer, name: 'Writer (session copy)' } } }
   await render({ sessionId: 's', expertId: 'analyst' })
   assert.equal(chip()!.querySelector('.composer-expert-name')!.textContent, 'Writer (session copy)', 'the session resource state wins over the catalog')
+  await render({ sessionId: 's', expertId: 'analyst', configurationRevision: 2, onSelect() {} })
+  assert.equal(chip()!.querySelector('.composer-expert-name')!.textContent, 'Analyst', 'older resource identity cannot undo a confirmed switch')
+  await render({ sessionId: 's', expertId: '', configurationRevision: 3, onSelect() {} })
+  assert.equal(chip()!.querySelector('.composer-expert-name')!.textContent, 'home.generalExpert', 'returning to general must not retain a stale specialist')
+  await render({ sessionId: 's', expertId: '', configurationRevision: 3, disabled: true, onSelect() {} })
+  assert.equal(chip()!.matches(':disabled'), true, 'unsafe boundaries disable the role menu')
+  const chosen: string[] = []
+  await render({ sessionId: 's', expertId: 'analyst', configurationRevision: 3, onSelect: (id: string) => chosen.push(id) })
+  await act(async () => chip()!.click())
+  await dom.settle()
+  const general = Array.from(document.querySelectorAll<HTMLElement>('[role=menuitemradio]')).find(item => item.textContent?.includes('home.generalExpert'))
+  assert.ok(general, 'the real role menu offers the general assistant')
+  await act(async () => general.click())
+  assert.deepEqual(chosen, [''], 'the menu submits one explicit same-task role change')
+  assert.equal(chip()!.querySelector('.composer-expert-name')!.textContent, 'Analyst', 'selection is not shown as confirmed before the server reply')
 })

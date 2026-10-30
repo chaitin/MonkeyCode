@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖中文资源键结构和模块英文文案。
- * [OUTPUT]: 提供英文界面资源；设计系统偏好使用任务内记录的资源路径。
+ * [OUTPUT]: 提供英文界面资源；专家切换保留任务，未知结果提供恢复说明，设计偏好引用任务记录路径。
  * [POS]: 与中文资源键结构保持一致的英文界面文案。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -382,6 +382,7 @@ export default {
     },
     backgroundHint: 'The model is handling a background task update. Queued messages are still waiting their turn.',
     compactCommand: 'Compact the context: replace earlier conversation with a summary to free up space',
+    expertSwitchPending: 'The last expert switch is not confirmed. Sending is paused until its state is checked.',
     compaction: {
       manual: 'Context compacted',
       auto: 'Context compacted automatically',
@@ -668,7 +669,7 @@ export default {
     experts: {
       label: 'Expert', title: 'Choose a role for this task', hint: 'Choose one expert or use the general assistant. An expert brings its own instructions and skills.',
       existingHint: 'The current role applies to this entire conversation. Choosing another role starts a new conversation; existing messages stay here.',
-      current: 'Current role', currentRole: 'Current role: {{name}}', useGeneral: 'Use the general assistant', clearHint: 'Click × to switch back to the general assistant', changeHint: 'Changing roles starts a new conversation. Your current messages stay here.', includes: 'Included skills: {{names}}', search: 'Search experts or specialties', newConversation: 'Start a conversation with this role', manage: 'Manage experts',
+      current: 'Current role', currentRole: 'Current role: {{name}}', useGeneral: 'Use the general assistant', clearHint: 'Click × to switch back to the general assistant', changeHint: 'Changing experts keeps this task, conversation, and artifacts.', includes: 'Included skills: {{names}}', search: 'Search experts or specialties', newConversation: 'Start a conversation with this role', manage: 'Manage experts',
       libraryHint: 'Create and manage experts here. Choose a role from the Expert control when starting a conversation.',
     },
     issues: {

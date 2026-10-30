@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖会话协议、宿主通知、交互和工具视图类型。
- * [OUTPUT]: 定义含后台运行标记的前端会话摘要、配置与媒体投影、本地提交、消息定位或贴底请求及交互状态，区分回答已保存和回执待完成。
+ * [OUTPUT]: 定义含后台运行标记的前端会话摘要、专家切换未决状态、配置与媒体投影、本地提交、消息定位或贴底请求及交互状态，区分回答已保存和回执待完成。
  * [POS]: 会话功能的共享类型；执行标识来自目标运行时。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -104,6 +104,7 @@ export interface SessionView {
   mediaImageModelId?: string
   mediaVideoModelId?: string
   expertId?: string
+  pendingExpertSwitch?: boolean
   thinking: ModelThinking | null
   configuring: boolean
   /** 正在手动压缩上下文；期间输入框显示进度并暂停发送 */

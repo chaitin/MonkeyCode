@@ -4,6 +4,8 @@
 
 成员清单：
 
+- `task/expert-context.ts` / `task/expert-context.test.ts`：按任务恢复原画布、验证归属并保存幂等标记；编码交接说明只引用原产物和确认选择，不携带设计流程门禁。
+
 - `canvas/grid.test.ts`：画布布局、媒体格式保留与合成预览回归；目录预览使用注入的请求夹具。
 - `catalog/catalog.test.ts`：目录筛选、分页及 MCP 查询回归；通过注入请求验证预览来源限制。
 

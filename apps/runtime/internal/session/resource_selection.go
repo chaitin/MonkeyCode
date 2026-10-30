@@ -1,5 +1,5 @@
 // [INPUT]: 依赖会话资源偏好、目录核验和异步技能准备任务。
-// [OUTPUT]: 保存选择、调度技能准备并移除已失效技能；明确切换的凭证记成新会话默认。
+// [OUTPUT]: 保存选择、调度技能准备并移除已失效技能；专家切换未决时拒绝交叉写入，明确切换的凭证记成新会话默认。
 // [POS]: 用户选择与目录变化的写入边界，持久补丁统一递增配置版本。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
@@ -25,6 +25,10 @@ func (r *Resources) change(ctx context.Context, s *LiveSession, change store.Pre
 	if err := ctx.Err(); err != nil {
 		r.deps.unlock()
 		return nil, err
+	}
+	if s.expertSwitching || s.stored.PendingExpertSwitch != nil {
+		r.deps.unlock()
+		return nil, invalidParams("expert_switch_in_progress")
 	}
 	if err := checkConfigurationRevision(s, expectedRevision); err != nil {
 		r.deps.unlock()

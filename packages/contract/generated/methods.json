@@ -627,6 +627,27 @@
       }
     },
     {
+      "name": "_monkeyai/session/expert/set",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "在同一任务内切换执行专家",
+      "params": {
+        "fields": {
+          "sessionId": {
+            "type": "string"
+          },
+          "expertId": {
+            "type": "string"
+          },
+          "_meta": {
+            "type": "object",
+            "optional": true
+          }
+        },
+        "checks": "_meta.expectedRevision 为非负安全整数；远程配置写入必须提供，旧本机调用可省略；过期返回 configuration_conflict，不自动重放"
+      }
+    },
+    {
       "name": "_monkeyai/session/model/set",
       "direction": "client→runtime",
       "kind": "request",

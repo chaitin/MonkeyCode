@@ -1,28 +1,52 @@
 /**
  * [INPUT]: 依赖设置目录里的专家摘要、会话资源状态、界面语言、资源头像与共享 Tooltip。
- * [OUTPUT]: 导出 ExpertChip，在输入框工具栏标出当前对话选用的专家，悬停浮层给出角色、简介与改回通用助理的提示。
- * [POS]: composer 的专家标识；新对话可改回通用助理，已有会话只读；窄栏只剩头像时靠浮层认角色。
+ * [OUTPUT]: 标出当前执行专家；支持同任务切换菜单，或新建草稿的清除入口。
+ * [POS]: 专家入口；切换只提交用户选择，当前角色始终以会话已确认身份为准。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Cancel01Icon, SparklesIcon } from '@hugeicons/core-free-icons'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components/tooltip'
 import { useSettings } from '@/features/settings/store'
-import { useLocalizedExpert } from '@/features/settings/useLocalized'
+import { Button } from '@monkeyai/ui/components/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
+import { ExpertPanel, type CapabilitySection } from './CapabilityPickers'
+import { useLocalizedConfig, useLocalizedExpert } from '@/features/settings/useLocalized'
 import { ResourceAvatar } from '@/features/settings/ResourceAvatar'
 
-/** 专家藏在「+」菜单的子菜单里，菜单一关就看不出选了谁；选了专家时在工具栏常驻标识，通用助理不显示。 */
-export function ExpertChip({ sessionId, expertId, disabled, onClear }: {
+/** 执行角色在工具栏常驻；可编辑任务提供同任务切换，只读入口保留悬停说明。 */
+export function ExpertChip({ sessionId, expertId, configurationRevision, disabled, onClear, onSelect, onManage }: {
   sessionId?: string
   expertId?: string
+  configurationRevision?: number
   disabled?: boolean
   onClear?(): void
+  onSelect?(id: string): void
+  onManage?(section: CapabilitySection): void
 }) {
   const { t } = useTranslation()
-  // 与能力菜单同一解析顺序：会话资源状态优先，目录兜底。
-  const expert = useLocalizedExpert(useSettings(s => (sessionId ? s.sessionResources[sessionId]?.expert : undefined)
-    ?? (expertId ? s.config?.expertSummaries.find(e => e.id === expertId) : undefined)))
+  const [open, setOpen] = useState(false)
+  const config = useLocalizedConfig()
+  const resources = useSettings(s => sessionId ? s.sessionResources[sessionId] : undefined)
+  const useSnapshot = resources && (resources.configurationRevision ?? 0) >= (configurationRevision ?? 0)
+  const activeId = useSnapshot ? resources.expert?.id ?? '' : expertId ?? ''
+  const expert = useLocalizedExpert((useSnapshot ? resources.expert : undefined) ?? config?.expertSummaries.find(e => e.id === activeId))
+  if (onSelect) {
+    const name = expert?.name ?? (activeId || t('home.generalExpert'))
+    return <DropdownMenu open={open} onOpenChange={setOpen} modal={false}>
+      <DropdownMenuTrigger disabled={disabled || !config} aria-label={t('capabilities.experts.currentRole', { name })} title={t('capabilities.experts.label')}
+        render={<Button type="button" variant="ghost" size="xs" className="composer-expert" />}>
+        <HugeiconsIcon icon={SparklesIcon} size={13} aria-hidden="true" />
+        <span className="composer-expert-name">{name}</span>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent side="top" align="start" sideOffset={8} className="composer-menu capability-submenu">
+        <ExpertPanel experts={config?.expertSummaries ?? []} value={activeId} disabled={disabled}
+          onSelect={id => { setOpen(false); onSelect(id) }} onManage={section => { setOpen(false); onManage?.(section) }} />
+      </DropdownMenuContent>
+    </DropdownMenu>
+  }
   if (!expert) return null
   const label = t('capabilities.experts.currentRole', { name: expert.name })
   // 浮层和工具栏其它入口同款。胶囊本身不是按钮：有清除键时由它的焦点带出浮层，只读会话让胶囊可聚焦，键盘也能看到角色。

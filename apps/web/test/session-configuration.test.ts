@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖配置提交器、状态投影与可控连接。
- * [OUTPUT]: 验证配置版本捕获、模式切换失败重读、恢复期间账号切换隔离、冲突不重放及媒体模型的旧回执、通知和历史隔离。
+ * [OUTPUT]: 验证版本捕获、专家切换失败不重放、画布独立保留，以及专家/媒体旧回执、通知和历史隔离。
  * [POS]: 多端修改会话配置的客户端回归。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -15,6 +15,31 @@ import { applyPage, applyState, applyUpdate, defaultIds, emptyView } from '../sr
 const loader = createSourceLoader({})
 const { createSessionConfigurator } = loader.load(loader.source('features/sessions/configuration.ts')) as typeof import('../src/features/sessions/configuration')
 function gate<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>(yes => { resolve = yes }); return { promise, resolve } }
+
+test('expert changes preserve canvas identity and reject stale identity projections', () => {
+  let view = { ...emptyView('session', '/work'), expertId: 'monkeyai-design', configurationRevision: 5 }
+  view = applyState(view, { sessionId: 'session', eventSeq: 10, finish: false, state: { configurationRevision: 5, capabilities: { design: { canvasId: 'shared-canvas', localDesignPath: '.monkeyai/design/shared-canvas' } } } }) as typeof view
+  const canvas = view.design
+  view = applyState(view, { sessionId: 'session', eventSeq: 12, finish: false, state: { expertId: '', pendingExpertSwitch: null, configurationRevision: 6 } }) as typeof view
+  assert.equal(view.expertId, '')
+  assert.equal(view.design, canvas)
+  view = applyState(view, { sessionId: 'session', eventSeq: 11, finish: false, state: { expertId: 'monkeyai-design', configurationRevision: 5 } }) as typeof view
+  assert.equal(view.expertId, '')
+  const page: SessionHistoryPage = { session: { id: 'session', cwd: '/work', createdAt: '', updatedAt: '', mode: 'auto', status: 'idle', expertId: 'monkeyai-design', configurationRevision: 5 }, messages: [], toolCalls: {}, eventSeq: 10, olderCursor: null, newerCursor: null }
+  view = applyPage(view, page, 'refresh', []) as typeof view
+  assert.equal(view.expertId, '')
+  assert.equal(view.design, canvas)
+})
+
+test('a lost expert-change receipt refreshes durable state without repeating the request', async () => {
+  let view = { ...emptyView('session', '/work'), expertId: '', configurationRevision: 2 }, calls = 0, refreshed = 0
+  const configure = createSessionConfigurator({ connect: async () => ({ request: async (_method: string, params: any) => { calls++; assert.equal(params._meta.expectedRevision, 2); throw new Error('Receipt lost') } }), epoch: () => 1, current: () => true, view: () => view, patch: (_id, change) => { view = change(view) as typeof view }, refresh: async () => { refreshed++; view = { ...view, expertId: 'monkeyai-design', configurationRevision: 3 } } })
+  await assert.rejects(configure('session', '_monkeyai/session/expert/set', { sessionId: 'session', expertId: 'monkeyai-design' }), /Receipt lost/)
+  assert.equal(view.expertId, 'monkeyai-design')
+  assert.equal(view.configuring, false)
+  assert.equal(calls, 1)
+  assert.equal(refreshed, 1)
+})
 
 test('a lost mode-change receipt refreshes the actual mode without replaying the change', async () => {
   let view = { ...emptyView('session', '/work'), mode: 'auto' }, calls = 0, refreshed = 0
@@ -40,6 +65,7 @@ test('switching accounts during mode recovery discards the old failure', async (
 
 test('configuration method contracts reject unsafe revisions while preserving legacy local requests', () => {
   const cases = [
+    [MONKEYAI_METHODS.sessionExpertSet, { sessionId: 'session', expertId: '' }],
     [MONKEYAI_METHODS.sessionModelSet, { sessionId: 'session', model: 'model' }],
     [MONKEYAI_METHODS.sessionMediaModelsSet, { sessionId: 'session', image: null }],
     [MONKEYAI_METHODS.sessionThinkingSet, { sessionId: 'session', thinking: null }],
@@ -106,6 +132,17 @@ test('a failed request from a previous account neither refreshes nor changes the
   assert.equal(await pending, undefined)
   assert.equal(writes, 1)
   assert.equal(refreshed, 0)
+})
+
+test('expert resource snapshots compare the execution revision before their local state counter', () => {
+  const source = createSourceLoader({ '@/services/acp': { connect: async () => ({ request: async () => {} }) }, '@/services/host': { windowTarget: () => null } })
+  const { useSettings } = source.load(source.source('features/settings/store.ts')) as typeof import('../src/features/settings/store')
+  const base: SessionResourceState = { sessionId: 'task', instance: 1, snapshot: { revision: 10, state_version: 100, items: [] }, updating: false, error: null, preferences: { enabled: {}, tool_states: {}, connector_bindings: {}, builtin_tools: {} }, preferencesRevision: 1, configurationRevision: 3 }
+  useSettings.getState().receiveResources(base)
+  useSettings.getState().receiveResources({ ...base, snapshot: { revision: 11, state_version: 1, items: [] } })
+  assert.equal(useSettings.getState().sessionResources.task.snapshot!.revision, 11)
+  useSettings.getState().receiveResources({ ...base, snapshot: { revision: 10, state_version: 200, items: [] } })
+  assert.equal(useSettings.getState().sessionResources.task.snapshot!.revision, 11)
 })
 
 test('a resource conflict refreshes its observed version without replaying the selection', async () => {

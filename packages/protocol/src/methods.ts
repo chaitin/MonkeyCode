@@ -334,6 +334,7 @@ export const MONKEYAI_METHODS = {
   sessionTask: request<SessionTaskRequest>('_monkeyai/session/task', '会话的后台命令：get 读引擎里的实时输出，cancel 停止它；子代理用标准 session/cancel 停止', shape({ ...session, taskId: 'string', action: ['get', 'cancel'] })),
   sessionResources: request<{ sessionId: string }>('_monkeyai/session/resources', '会话的资源状态', shape(session)),
   sessionResourcesSet: request<{ sessionId: string; change: ResourcePreferenceChange } & ConfigurationMeta>('_monkeyai/session/resources/set', '修改本会话的资源选择', configurationParams({ ...session, change: 'object' })),
+  sessionExpertSet: request<{ sessionId: string; expertId: string } & ConfigurationMeta>('_monkeyai/session/expert/set', '在同一任务内切换执行专家', configurationParams({ ...session, expertId: 'string' })),
   sessionModelSet: request<{ sessionId: string; model: string; thinking?: ModelThinking | null } & ConfigurationMeta>('_monkeyai/session/model/set', '给会话换模型', configurationParams({ ...session, model: 'string', thinking: 'thinking?|null' })),
   sessionMediaModelsSet: request<{ sessionId: string; image?: string | null; video?: string | null } & ConfigurationMeta>('_monkeyai/session/media-models/set', '设置本会话选用的生图、生视频模型；给 null 清除该类型的选择，回到目录第一个', configurationParams({ ...session, image: 'string?|null', video: 'string?|null' })),
   sessionThinkingSet: request<{ sessionId: string; thinking: ModelThinking | null } & ConfigurationMeta>('_monkeyai/session/thinking/set', '修改会话的思考深度', configurationParams({ ...session, thinking: 'thinking|null' })),

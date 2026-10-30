@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖能力协议、设计会话、runtime 网关配置与宿主网络策略。
- * [OUTPUT]: 组装共享的制作进度与媒体恢复协调器，提供设计能力及媒体依赖组装、制作计划缺省图片模型的会话绑定、按会话类型隔离的画布工具定义，媒体生成不依赖旧制作状态机，仅校验实际目标类型、锁定与忙碌状态，普通任务开放图片生成、图片编辑、视频能力只读查询与视频生成；已选设计资源准备失败时拒绝创建并透传原因；预览原始错误透传到调用方与日志；截图携带独立取消信号与显式通道选择。
+ * [OUTPUT]: 组装独立于执行专家的任务画布及编码交接 profile，幂等恢复画布而不重建产物；组装共享的制作进度与媒体恢复协调器，提供设计能力及媒体依赖组装、制作计划缺省图片模型的会话绑定、按会话类型隔离的画布工具定义，媒体生成不依赖旧制作状态机，仅校验实际目标类型、锁定与忙碌状态，普通任务开放图片生成、图片编辑、视频能力只读查询与视频生成；已选设计资源准备失败时拒绝创建并透传原因；预览原始错误透传到调用方与日志；截图携带独立取消信号与显式通道选择。
  * [POS]: 设计进程组合根；界面媒体内容走独立有界二进制处理，凭据只在能力进程使用。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -29,6 +29,7 @@ import { createPreviewTask, createPreviewTrace, type PreviewTrace } from '@monke
 import { DesignSessions, type DesignPayload } from './sessions.ts'
 import { designSelection, initializeDesignTask } from './task/task.ts'
 import { prepareDesignTemplate } from './task/template.ts'
+import { existingDesignWorkspace, rememberDesignWorkspace, ensureImplementationContext } from './task/expert-context.ts'
 import { designCatalogSource } from './catalog/catalog.ts'
 import type { DesignResourcesConfig, DesignSourceKind } from '@monkeyai/protocol'
 import { createDesignResourceClient } from './catalog/transport.ts'
@@ -236,6 +237,12 @@ export class DesignCapability implements CapabilityProvider {
             mcp: { [DESIGN_MEDIA_MCP_NAME]: { whitelist: [...ORDINARY_MEDIA_TOOLS] } },
             preload_tools: ORDINARY_MEDIA_TOOLS.map(name => `mcp__${DESIGN_MEDIA_MCP_NAME}__${name}`),
           },
+          // 编码专家继承已有画布和产物上下文，不加载设计专家或设计流程。
+          implementation: {
+            rules: [{ id: 'implementation-context', path: '${cwd}/${capability.localDesignPath}/IMPLEMENTATION_CONTEXT.md' }],
+            mcp: { [DESIGN_CANVAS_MCP_NAME]: { whitelist: ['canvas_get_document'] }, [DESIGN_MEDIA_MCP_NAME]: { whitelist: [...ORDINARY_MEDIA_TOOLS] } },
+            preload_tools: [`mcp__${DESIGN_CANVAS_MCP_NAME}__canvas_get_document`, ...ORDINARY_MEDIA_TOOLS.map(name => `mcp__${DESIGN_MEDIA_MCP_NAME}__${name}`)],
+          },
           // 自动分层的一次性会话：只能看图、分层、写回图层组。消除背景不走一次性会话，由媒体服务色键隔离后直接写回
           'layer-agent': {
             mcp: { [DESIGN_MEDIA_MCP_NAME]: { whitelist: ['media_extract_layers'] }, [DESIGN_CANVAS_MCP_NAME]: { whitelist: ['canvas_create_layer_group'] } },
@@ -250,6 +257,7 @@ export class DesignCapability implements CapabilityProvider {
   async session(request: CapabilitySessionRequest): Promise<CapabilityCreateResponse> {
     if (request.phase === 'creating') return this.create(request)
     this.sessions.remember(request)
+    if (request.phase !== 'released') ensureImplementationContext(request.cwd, (request.payload ?? {}) as DesignPayload)
     if (request.phase === 'released') {
       this.canvas.forget(request.sessionId)
       this.canvasTools.forget(request.sessionId)
@@ -276,6 +284,12 @@ export class DesignCapability implements CapabilityProvider {
   private async create(request: CapabilitySessionRequest): Promise<CapabilityCreateResponse> {
     const payload = (request.payload ?? {}) as DesignPayload
     if (payload.profile && payload.profile !== 'default') return {}
+    const existing = existingDesignWorkspace(request.cwd, request.sessionId, payload)
+    if (existing) {
+      ensureImplementationContext(request.cwd, existing)
+      this.sessions.created(request.sessionId, request.cwd, existing, request.model.supportsImages)
+      return { payload: existing as Record<string, unknown> }
+    }
     const selection = designSelection(stripRouting(payload))
     if (!selection) throw RequestError.invalidParams({ reason: 'invalid_design_type' })
     const origin = await this.preferredSource()
@@ -297,6 +311,7 @@ export class DesignCapability implements CapabilityProvider {
       throw RequestError.invalidParams({ reason: 'design_workspace_init_failed' })
     }
     const added = { canvasId: state.canvasId!, localDesignPath: state.localDesignPath, ...(state.styleDecision ? { styleDecision: state.styleDecision } : {}) }
+    rememberDesignWorkspace(request.cwd, request.sessionId, { ...payload, ...added })
     this.sessions.created(request.sessionId, request.cwd, { ...payload, ...added }, request.model.supportsImages)
     this.options.log(`design session ${request.sessionId} created canvas_id=${added.canvasId} design_type=${selection.designType}`)
     return { payload: added }

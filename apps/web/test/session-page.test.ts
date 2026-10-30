@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实 SessionPage，替换会话、工作区与设置投影。
- * [OUTPUT]: 验证交付预览与文件列表导航回调、文稿流程直接发送与草稿隔离、独立工程导航、输入布局及画布选区提示、叉掉选中容器只取消选中、快照、待响应状态、媒体生成失败提示与会话隔离及浏览器前后台同步；选区替身按协议类型声明并核对会话身份。
+ * [OUTPUT]: 验证设计执行角色与画布归属独立；验证交付预览与文件列表导航回调、文稿流程直接发送与草稿隔离、独立工程导航、输入布局及画布选区提示、叉掉选中容器只取消选中、快照、待响应状态、媒体生成失败提示与会话隔离及浏览器前后台同步；选区替身按协议类型声明并核对会话身份。
  * [POS]: 页面组合层回归入口，检查传给输入框与风格卡片的状态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -97,7 +97,7 @@ test('text workflow, delivery preview and file list navigation preserve the comp
     '@/features/design-canvas/DesignCanvas': { DesignCanvas: Canvas },
     '@/pages/DesignSessionCanvas': { DesignSessionCanvas: Surface },
     '@/features/design-canvas/canvas-groups': { canvasSelectedContentNodes: (nodes: any[], ids: string[]) => nodes.filter(node => ids.includes(node.id)) },
-    '@/features/sessions/initial-design-preferences': { designPreferencesKey: () => 's', withDesignPreferences: (text: string) => text },
+    '@/features/sessions/initial-design-preferences': { designPreferencesKey: () => 's', designTaskFilePath: (cwd: string, path: string) => [cwd, path, 'TASK.md'].join('/'), withDesignPreferences: (text: string) => text },
   }
   const ui = new Proxy({}, { get: () => () => null })
   const module = { exports: {} as { SessionPage?: () => ReactNode } }
@@ -381,6 +381,7 @@ test('approval and question prompts take priority while the send acknowledgement
 
   Object.assign(view, {
     status: 'error',
+    expertId: 'monkeyai-design',
     design: { designType: 'slide_deck', localDesignPath: '.monkeyai/design/s' },
     messages: [{ id: 'a', role: 'assistant', parts: [{ type: 'text', text: '请先选择一个设计风格' }] }],
     queue: { ...view.queue, submittingId: null },
@@ -413,6 +414,12 @@ test('approval and question prompts take priority while the send acknowledgement
     ],
   })
   assert.equal(hasStyleCard(module.exports.SessionPage!()), true, 'a trailing assistant event or interruption must not discard the pending style choice')
+  const designState = (view as any).design
+  Object.assign(view, { expertId: '' })
+  assert.equal(hasStyleCard(module.exports.SessionPage!()), false, 'coding does not inherit design approval gates from old history')
+  assert.equal(findComposer(module.exports.SessionPage!())?.props.appearance, 'canvas', 'coding keeps the task canvas mounted')
+  assert.equal((view as any).design, designState, 'changing executor preserves the original task design identity')
+  Object.assign(view, { expertId: 'monkeyai-design' })
   Object.assign(view, {
     status: 'running',
     messages: [
