@@ -130,7 +130,10 @@ function TranscriptContent({ view, onOpenFile, onOpenWorkspaceFile, onReuseMessa
   // 在等用户授权或回答时，活动行说清楚在等谁，不算在等模型
   const attention = view.ask ? 'awaitingApproval' as const : view.question ? 'awaitingInput' as const : undefined
   // 补充消息先于下一段助手正文到达时，任务仍在运行；不能用最后一条消息的角色判断是否结束。
-  const showActivity = hasReplyActivity(view)
+  const replyActivityVisible = hasReplyActivity(view)
+  // 准备步骤只在还没进入回复时占用活动行；交出去之后的空等仍由回复阶段自己说。
+  const inputStage = atLatest && !replyActivityVisible ? view.queue?.inputStage : undefined
+  const showActivity = replyActivityVisible || Boolean(inputStage)
   const activityMessage = view.messages[last]
 
   // 往前拼接或从前端丢页时，区间的第一条会变：渲染前找一条新旧都有的消息记下它的位置，提交后把位移补回去，视口里的内容不动。
@@ -275,13 +278,13 @@ function TranscriptContent({ view, onOpenFile, onOpenWorkspaceFile, onReuseMessa
           ...submitting.attachments.map(file => ({ type: 'file' as const, name: file.name, uri: file.path, fileRef: file.fileRef })),
         ]}
       >
-        <div className="message-footer" data-role="user" role="status"><Spinner className="size-3" />{t(view.queue?.preparing ? 'composer.activity.preparing' : 'session.queue.submitting')}</div>
+        {!inputStage && <div className="message-footer" data-role="user" role="status"><Spinner className="size-3" />{t(view.queue?.preparing ? 'composer.activity.preparing' : 'session.queue.submitting')}</div>}
       </UserMessage>}
       {atLatest && view.ask && <PermissionCard key={view.ask.id} ask={view.ask} cwd={view.cwd} disabled={!connected} onAnswer={(optionId) => answer(view.id, optionId)} permissions={{ mode: view.mode, onChange: mode => setMode(view.id, mode) }} />}
       {atLatest && questionProps && (!questionShownElsewhere || questionProps.ask.loading || questionProps.ask.error) && <Fragment key={questionProps.ask.version ?? questionProps.ask.requestId}>{renderQuestionCard ? renderQuestionCard(questionProps) : <QuestionCard {...questionProps} />}</Fragment>}
       {/* 这一轮的页脚：在卡片之后，始终是这一轮的最后一样东西。整个视图只挂这一个，卡片出现消失时不重挂，用时不会跳回去；
           紧跟回复时由样式贴回回复下方，和结束后的页脚同一个位置 */}
-      {showActivity && <div className="message-activity-slot"><MessageActivity message={activityMessage} activity={replyActivity(activityMessage?.role === 'assistant' ? activityMessage.parts : [], view.toolCalls)} attention={attention} /></div>}
+      {showActivity && <div className="message-activity-slot"><MessageActivity message={activityMessage} activity={replyActivity(activityMessage?.role === 'assistant' ? activityMessage.parts : [], view.toolCalls)} attention={attention} stage={inputStage} /></div>}
       {atLatest && <PendingSteers view={view} onOpenWorkspaceFile={onOpenWorkspaceFile} />}
       {/* 入队确认前的本地消息排在这一轮和已送达的插入消息之后：空闲时它马上成为提交中的气泡，运行中它会进待发送列表。
           附件还在本机，图片按草稿里的宿主预览显示，文件不可点开 */}
@@ -295,7 +298,7 @@ function TranscriptContent({ view, onOpenFile, onOpenWorkspaceFile, onReuseMessa
           ...local.attachments.map(file => ({ type: 'file' as const, name: file.name, uri: file.uri, ...(file.fileRef ? { fileRef: file.fileRef } : {}) })),
         ]}
       >
-        <div className="message-footer" data-role="user" role="status"><Spinner className="size-3" />{localFooter}</div>
+        {!inputStage && <div className="message-footer" data-role="user" role="status"><Spinner className="size-3" />{localFooter}</div>}
       </UserMessage>}
       {/* 转录里已有这条错误（ErrorPart）就不再重复；横幅只留给发送失败、子代理失败这类看不见的 */}
       {atLatest && view.error && !view.errorInTranscript && (

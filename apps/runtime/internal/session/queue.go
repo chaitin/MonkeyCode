@@ -69,6 +69,9 @@ func (m *Manager) queueSnapshot(s *LiveSession) (map[string]any, error) {
 		if s.submission.preparing {
 			snapshot["preparing"] = true
 		}
+		if s.submission.stage != "" {
+			snapshot["inputStage"] = s.submission.stage
+		}
 		if s.submission.messageID != "" {
 			snapshot["submittingMessageId"] = s.submission.messageID
 		}

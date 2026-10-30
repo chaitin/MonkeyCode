@@ -364,7 +364,8 @@ export default {
     segmentEndedAt: 'This segment ended {{time}}',
     duration: { label: 'Took {{duration}}', hours: '{{count}}h', minutes: '{{count}}m', seconds: '{{count}}s', underSecond: 'under 1s' },
     activity: {
-      working: 'Working…', thinking: 'Thinking…', replying: 'Writing…', tool: '{{action}}…', waiting: 'Waiting for the model…',
+      working: 'Calling the model…', thinking: 'Thinking…', replying: 'Writing…', tool: '{{action}}…', waiting: 'Waiting for the model…',
+      stage: { session: 'Starting the engine and loading skills and rules…', skill: 'Waiting for the skill to be ready…', files: 'Checking attachments…', resources: 'Loading skills and rules…' },
       output_one: '{{formatted}} character', output_other: '{{formatted}} characters', quiet: 'no new output for {{duration}}',
       nudge: 'No new output for two minutes. Complex problems can take the model longer; keep waiting, or stop and rephrase.',
     },

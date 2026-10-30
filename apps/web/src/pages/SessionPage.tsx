@@ -330,7 +330,7 @@ export function SessionPage() {
     ? <BackgroundActivity count={backgroundTasks} onClick={() => showSubagentList(true)} />
     : view.plan.length > 0
       ? <TaskProgress plan={view.plan} running={running} activity={activity} />
-      : activity === 'running' && hasReplyActivity(view)
+      : (activity === 'running' && hasReplyActivity(view)) || (view.newerCursor === null && view.queue?.inputStage)
         ? <></>
         : view.toolProgress
           ? <ToolProgressSummary progress={view.toolProgress} running={running} activity={activity} />

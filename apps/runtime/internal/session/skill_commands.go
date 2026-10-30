@@ -114,17 +114,6 @@ func (m *Manager) requestedSkill(s *LiveSession, text string) (*requestedSkill, 
 	return &requestedSkill{name: selected[0].command, ids: []string{selected[0].id}, version: selected[0].version}, nil
 }
 
-// markPreparing 把提交标成准备中并广播队列：等技能就绪可能要几秒，界面要显示"准备中"而不是已发出
-func (m *Manager) markPreparing(s *LiveSession, sub *submission) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if sub.preparing || s.submission != sub {
-		return
-	}
-	sub.preparing = true
-	m.notifyQueue(s)
-}
-
 // waitForRequestedSkill 等点名的技能真的能用：资源准备是异步的，显式的 "/技能" 不能在技能还没就绪时当普通文字漏过去。
 // 以引擎的 skill/list 与资源快照为准；期间技能的选择或版本变了就报错让用户重选；最多等 20 秒。
 func (m *Manager) waitForRequestedSkill(ctx context.Context, s *LiveSession, text string, version string) error {

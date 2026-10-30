@@ -83,8 +83,10 @@ type submission struct {
 	abort         context.CancelCauseFunc
 	submitted     bool
 	preparing     bool
-	automatic     bool
-	steer         bool
+	// stage 是客户端当前正在做的准备步骤；空表示这段准备结束。交出去之后不再留着。
+	stage     string
+	automatic bool
+	steer     bool
 }
 
 type preparationOutcome struct {

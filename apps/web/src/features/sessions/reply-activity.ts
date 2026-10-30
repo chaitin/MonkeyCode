@@ -27,7 +27,7 @@ const unfinished = (call?: ViewToolCall) => call?.status === 'in_progress' || ca
 
 /**
  * 阶段按最后一段内容判断：最后是思考就在思考，是正文就在回复；有工具在跑时说最后一个在跑的工具。
- * 工具都跑完、模型还没给出下一段（或一段内容都还没有）时是"正在处理"。
+ * 工具都跑完、模型还没给出下一段（或一段内容都还没有）时是"正在调用模型"。
  */
 export function replyActivity(parts: MessagePart[], toolCalls: Record<string, ViewToolCall>): ReplyActivity {
   let chars = 0

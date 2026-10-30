@@ -25,12 +25,12 @@ test('reply activity stays in the latest running turn and yields to a normal sub
 const call = (id: string, name: string, status: string) => ({ id, name, title: name, status, input: name === 'Bash' ? { command: 'npm test' } : { file_path: '/w/a.md' } })
 
 test('the phase follows the latest part, and a running tool takes precedence', () => {
-  assert.deepEqual(replyActivity([], {}), { phase: { kind: 'working' }, busy: false, chars: 0 }, '一段内容都还没有：正在处理')
+  assert.deepEqual(replyActivity([], {}), { phase: { kind: 'working' }, busy: false, chars: 0 }, '一段内容都还没有：正在调用模型')
   assert.deepEqual(replyActivity([{ type: 'thought', text: '先想想' }], {}).phase, { kind: 'thinking' })
   assert.deepEqual(replyActivity([{ type: 'thought', text: '先想想' }, { type: 'text', text: '好的' }], {}).phase, { kind: 'replying' })
   const done = { read: call('read', 'Read', 'completed') }
   const finished = replyActivity([{ type: 'text', text: '先看看' }, { type: 'tool_call', toolCallId: 'read' }], done)
-  assert.deepEqual(finished.phase, { kind: 'working' }, '工具跑完、下一段还没来：正在处理')
+  assert.deepEqual(finished.phase, { kind: 'working' }, '工具跑完、下一段还没来：正在调用模型')
   assert.equal(finished.busy, false)
   // 并行调用：后一个已经完成，前一个还在跑，照样算有工具在跑
   const calls = { bash: call('bash', 'Bash', 'in_progress'), read: call('read', 'Read', 'completed') }

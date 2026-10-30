@@ -72,6 +72,10 @@ test('the activity line remains available before any assistant content arrives',
   await render(React.createElement(MessageActivity, { message, activity }))
   assert.equal(container.querySelector('.message-activity-verb')?.textContent, 'session.activity.working')
   assert.equal(container.querySelector('.message-activity-detail'), null)
+  await render(React.createElement(MessageActivity, { activity, stage: 'skill' }))
+  assert.equal(container.querySelector('.message-activity-verb')?.textContent, 'session.activity.stage.skill', '客户端还在等技能时要说这一步，不能写成正在处理')
+  await React.act(async () => { t.mock.timers.tick(20_000) })
+  assert.equal(container.querySelector('.message-activity-verb')?.textContent, 'session.activity.stage.skill', '准备步骤还在进行，不能改口说在等模型')
 })
 
 test('the activity line counts the whole turn from the runtime start and keeps ticking without double counting new chunks', async (t) => {

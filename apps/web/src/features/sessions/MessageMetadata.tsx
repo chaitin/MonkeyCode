@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖消息时间、会话活动与翻译资源。
- * [OUTPUT]: 展示消息元信息；区分回复分段与最终结束，正文未到时仍能显示运行反馈。
+ * [OUTPUT]: 展示消息元信息；区分回复分段与最终结束，正文未到时仍能显示运行反馈，准备步骤显示在活动行。
  * [POS]: 会话消息页脚与唯一运行活动行。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -64,11 +64,13 @@ export const NUDGE_MS = 120_000
  * 在等用户授权或回答时没有东西在跑：九宫格停下、动词不扫光，只静态说明在等谁。
  * 每秒只重渲染这一行，正文是 memo 过的不跟着重画；回复结束后同一位置换成带用时的页脚。
  */
-export function MessageActivity({ message, activity, attention }: {
+export function MessageActivity({ message, activity, attention, stage }: {
   message?: ViewMessage
   activity: ReplyActivity
   /** 在等用户授权或回答：说清楚在等谁，不算在等模型 */
   attention?: 'awaitingApproval' | 'awaitingInput'
+  /** 客户端还在做的准备步骤。交出去之后不传，不能拿它冒充模型已经开口。 */
+  stage?: 'session' | 'skill' | 'files' | 'resources'
 }) {
   const { t, i18n } = useTranslation()
   // 最后一段内容在本机到达的时刻：at 变了才重新记
@@ -83,9 +85,10 @@ export function MessageActivity({ message, activity, attention }: {
   }, [])
   const now = Date.now()
   const quiet = Math.max(0, now - quietSince)
-  const stalled = !attention && !activity.busy && quiet >= STALL_MS
+  const stalled = !attention && !stage && !activity.busy && quiet >= STALL_MS
   const { phase } = activity
-  const verb = attention ? t('composer.activity.' + attention)
+  const verb = stage ? t('session.activity.stage.' + stage)
+    : attention ? t('composer.activity.' + attention)
     : stalled ? t('session.activity.waiting')
     : phase.kind === 'tool' ? t('session.activity.tool', { action: t('tools.actions.' + phase.action) })
     : t('session.activity.' + phase.kind)
