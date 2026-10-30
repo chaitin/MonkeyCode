@@ -375,7 +375,7 @@
   cursor: pointer;
 }
 .workspace-browser-tabs .design-browser-tab-add:hover { background: var(--muted); }
-/* + 跟在最后一个标签后面，标签列表、⌄ 和收起留在行尾 */
+/* + 跟在最后一个标签后面，关闭留在行尾 */
 .workspace-browser-tabs .design-browser-tab-add { margin-right: auto; }
 .workspace-browser-tabs .design-browser-tab-add svg { pointer-events: none; }
 /* 右栏的标签行只在有多个标签时出现：标签平分宽度、一起缩窄，标题靠左、关闭在右，非当前标签之间一道竖线；

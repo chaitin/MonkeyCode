@@ -1,12 +1,12 @@
 /**
  * [INPUT]: 依赖React、共享 UI、BrowserState 与调用方注入的浏览器动作。
- * [OUTPUT]: 提供 DesignBrowserChrome、BrowserTabs 与 BrowserLoginOffer；页签行接入统一主区导航，PPT 仅显示导航入口。
+ * [OUTPUT]: 提供 DesignBrowserChrome、BrowserTabs 与 BrowserLoginOffer；页签行接入统一主区导航，PPT 仅显示导航入口；加号后不放标签列表下拉，关闭仍在行尾。
  * [POS]: workspace 浏览器工具栏；只展示状态和触发回调，不创建原生视图。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useRef, type ReactNode, type RefObject } from 'react'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { Add01Icon, ArrowDown01Icon, ArrowLeft01Icon, ArrowRight01Icon, Bookmark02Icon, Camera01Icon, Cancel01Icon, Download04Icon, Globe02Icon, LinkSquare01Icon, MoreHorizontalIcon, RefreshIcon, Shield01Icon } from '@hugeicons/core-free-icons'
+import { Add01Icon, ArrowLeft01Icon, ArrowRight01Icon, Bookmark02Icon, Camera01Icon, Cancel01Icon, Download04Icon, Globe02Icon, LinkSquare01Icon, MoreHorizontalIcon, RefreshIcon, Shield01Icon } from '@hugeicons/core-free-icons'
 import { Button } from '@monkeyai/ui/components/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
 import { Input } from '@monkeyai/ui/components/input'
@@ -89,7 +89,7 @@ export function BrowserTabs({ tabs, activeTabId, activeTitle, className, surface
   activeTitle?: string
   className?: string
   surfaceNavigation?: ReactNode
-  /** 只放标签：右栏里浏览器的身份在上面的模式切换里，新建标签在地址栏一行，这里不再放地球图标、新建和标签列表 */
+  /** 只放标签：右栏里浏览器的身份在上面的模式切换里，新建标签在地址栏一行，这里不再放地球图标和新建 */
   bare?: boolean
   onShowCanvas?(): void
   onNewTab(): void
@@ -127,14 +127,6 @@ export function BrowserTabs({ tabs, activeTabId, activeTitle, className, surface
       <button type="button" className="design-browser-tab-add" aria-label="新建标签" title="新建标签" onPointerDown={event => { if (event.button === 0) { event.preventDefault(); onNewTab() } }}>
         <HugeiconsIcon icon={Add01Icon} size={16} />
       </button>
-      <DropdownMenu>
-        <DropdownMenuTrigger render={<Button type="button" variant="ghost" size="icon-xs" aria-label="标签页" title="标签页" />}>
-          <HugeiconsIcon icon={ArrowDown01Icon} size={14} />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="start">
-          {tabs.map(tab => <DropdownMenuItem key={tab.id} onClick={() => onSelectTab(tab.id)}>{label(tab)}</DropdownMenuItem>)}
-        </DropdownMenuContent>
-      </DropdownMenu>
       {onClosePanel && <button type="button" className="design-tool-close" aria-label="关闭" title="关闭" onClick={onClosePanel}><svg width="14" height="14" viewBox="0 0 14 14" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m3.5 3.5 7 7m0-7-7 7" /></svg></button>}
     </>}
   </div>
