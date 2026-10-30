@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖共享主题变量、根节点的 data-theme/data-accent 和工作台组件选择器。
- * [OUTPUT]: 提供冰川蓝与磨砂灰的外壳、控件、阅读面与展开输入框的深色模糊遮罩；冰川蓝用短阴影、明确边线和无颗粒阅读面，并提高辅助小字的字重与不透明度；审批按钮保持平整，完全信任适配右侧按钮与整宽底栏。会话页头子任务入口保持平整，悬停和展开铺实色浅底。回到最新不套用描边按钮的凸起，只留细边和向下淡阴影。设置弹窗打开时内部按钮、输入、下拉、开关和分段改成平面，只留外框浮雕。工作台圆角变量与面板 22px 一致，壁纸裁切不再沿用 14px。
+ * [OUTPUT]: 提供冰川蓝与磨砂灰的外壳、控件、阅读面与展开输入框的深色模糊遮罩；冰川蓝用短阴影、明确边线和无颗粒阅读面，并提高辅助小字的字重与不透明度；审批按钮保持平整，完全信任适配右侧按钮与整宽底栏。会话页头子任务入口保持平整，悬停和展开铺实色浅底。回到最新不套用描边按钮的凸起，只留细边和向下淡阴影。设置弹窗打开时内部按钮、输入、下拉、开关和分段改成平面，只留外框浮雕。侧栏新建会话不再套描边按钮的外扩阴影框，改回平整，悬停才铺浅底。工作台圆角变量与面板 22px 一致，壁纸裁切不再沿用 14px。
  * [POS]: app 的命名主题覆盖层；在共享样式后加载，保留画布节点装饰。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -1440,6 +1440,32 @@
 ) :is(button, a):focus-visible{
   outline: 2px solid var(--ring);
   outline-offset: -2px;
+}
+
+/* 新建会话用的是描边按钮。通用规则用透明边加外扩 1px 阴影当框，线浮在填充外面，还铺一块更浅的底。
+   侧栏导航要平整：去掉这圈框和浅底，悬停才铺浅底。圆角跟会话行一样，不要收成 14px 胶囊。
+   有壁纸时轮廓由 background.css 画在盒子上，这里不覆盖。 */
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']):not([data-custom-background]) .app-sidebar [data-slot='button'].sidebar-compose.border-border,
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']):not([data-custom-background]) .app-sidebar [data-slot='button'].sidebar-compose.border-border:is(:hover, :active, :focus-visible, :disabled),
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']):not([data-custom-background]) .app-sidebar [data-slot='button'].sidebar-compose.border-border:focus-visible:active,
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']):not([data-custom-background]) .app-sidebar [data-slot='button'].sidebar-compose.border-border:active:not(:disabled){
+  border-color: transparent;
+  border-radius: 7px;
+  background: transparent;
+  background-image: none;
+  box-shadow: none;
+  color: var(--emboss-ink);
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']):not([data-custom-background]) .app-sidebar [data-slot='button'].sidebar-compose.border-border:not(:disabled):is(:hover, :focus-visible, [aria-expanded='true']){
+  background: color-mix(in oklab, var(--emboss-ink) 7%, transparent);
+  box-shadow: none;
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']):not([data-custom-background]) .app-sidebar [data-slot='button'].sidebar-compose.border-border:focus-visible{
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+  box-shadow: none;
 }
 
 /* 发送保留原有彩色金属圈，只取消按钮本体的浮雕阴影。 */

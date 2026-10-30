@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖本机背景偏好生成的 CSS 变量、根主题状态与工作台布局。
- * [OUTPUT]: 绘制窗口、标题栏和侧栏的壁纸及遮罩；控件按不同比例跟着界面透明度，会话输入区保留承托底色、轮廓与聚焦环，候选浮层保持绝对定位，并提供背景预览样式。
+ * [OUTPUT]: 绘制窗口、标题栏和侧栏的壁纸及遮罩；控件按不同比例跟着界面透明度，会话输入区保留承托底色、轮廓与聚焦环，候选浮层保持绝对定位，并提供背景预览样式。新建会话在壁纸下的轮廓画在盒子上，选择器压过描边按钮的外扩阴影。
  * [POS]: 共享主题的背景层；只改变外壳，不覆盖画布作品与文件预览。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -609,14 +609,34 @@ html[data-custom-background] .conversation-outline-panel > *:not(canvas) {
   z-index: 1;
 }
 
-/* 新建会话保留轮廓和点击区域，不在壁纸上铺不透明白底。 */
+/* 新建会话保留轮廓和点击区域，不在壁纸上铺不透明白底。
+   冰川蓝的描边按钮用外扩阴影当框，比上面的选择器更具体，浅底和框会盖回来。
+   这里把边画在盒子上，并压过那条规则。 */
 html:root[data-custom-background] .app-sidebar .sidebar-compose {
   background-color: transparent;
   background-image: none;
   box-shadow: none;
 }
 
+html:root[data-custom-background] .app-sidebar [data-slot='button'].sidebar-compose.border-border,
+html:root[data-custom-background] .app-sidebar [data-slot='button'].sidebar-compose.border-border:is(:hover, :active, :focus-visible){
+  background-color: transparent;
+  background-image: none;
+  box-shadow: none;
+}
+
+html:root[data-custom-background]:is([data-theme='century-blue'], [data-theme='textured-gray']) .app-sidebar [data-slot='button'].sidebar-compose.border-border,
+html:root[data-custom-background]:is([data-theme='century-blue'], [data-theme='textured-gray']) .app-sidebar [data-slot='button'].sidebar-compose.border-border:is(:hover, :active, :focus-visible){
+  border-color: var(--border);
+  border-radius: 7px;
+}
+
 html:root[data-custom-background] .app-sidebar :is(.sidebar-compose, .sidebar-search-toggle):not(:disabled):is(:hover, :focus-visible, [aria-expanded='true']) {
+  background-color: var(--sidebar-accent);
+  background-image: none;
+}
+
+html:root[data-custom-background] .app-sidebar [data-slot='button'].sidebar-compose.border-border:not(:disabled):is(:hover, :focus-visible, [aria-expanded='true']){
   background-color: var(--sidebar-accent);
   background-image: none;
 }
