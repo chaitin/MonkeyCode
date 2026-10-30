@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖首页的任务模式、输入框结构与全局设计变量。
- * [OUTPUT]: 提供首页标题、阅读列与输入卡片布局，标题到任务入口保留 40px。设计案例出现在输入框下方，不改变标题和输入框的位置。输入文字和操作入口共用左右留白。浅色输入卡片保留清晰细边，聚焦后加深并显示淡外圈；暗色上沿短光仍随聚焦增强。
+ * [OUTPUT]: 提供首页标题、阅读列与输入卡片布局，标题到任务入口保留 40px。设计案例出现在输入框下方，不改变标题和输入框的位置。输入文字和操作入口共用左右留白。创建任务工具栏的专家、设计风格、设计系统和图片模型只留图标，悬浮说明是什么；当前大模型名称和思考深度完整显示，不被窄栏规则截断或藏起。浅色输入卡片保留清晰细边，聚焦后加深并显示淡外圈；暗色上沿短光仍随聚焦增强。
  * [POS]: pages 的新建任务样式；复用会话阅读列，输入高度由三行文字与实际内容撑开。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -190,6 +190,39 @@
 }
 .new-session-entry .composer-workspace:hover { color: var(--foreground); }
 .new-session-entry .composer-key-hint { flex-shrink: 0; }
+
+/* 创建任务：左边的类别入口只留图标，悬浮提示说明是什么。右边的模型名和思考深度按内容撑开，不截断、不随窄栏隐藏。 */
+.new-session-entry .composer-tools .design-resource-picker[data-compact] .design-resource-trigger,
+.new-session-entry .composer-expert,
+.new-session-entry .media-model-trigger {
+  width: 24px;
+  height: 24px;
+  min-width: 24px;
+  max-width: 24px;
+  justify-content: center;
+  padding: 0;
+}
+.new-session-entry .design-resource-picker[data-compact] .design-resource-summary,
+.new-session-entry .design-resource-picker[data-compact] .design-resource-chevron,
+.new-session-entry .composer-expert-name,
+.new-session-entry .media-model-label {
+  display: none;
+}
+.new-session-entry .design-resource-picker[data-compact] .design-resource-compact-icon {
+  display: block;
+}
+.new-session-entry .composer-model {
+  max-width: none;
+  flex-shrink: 0;
+}
+.new-session-entry .composer-model-name {
+  overflow: visible;
+  text-overflow: clip;
+  min-width: max-content;
+}
+.new-session-entry .composer-model-depth {
+  display: inline-flex;
+}
 
 @media (max-width: 640px) {
   .new-session-main { padding-block: 88px 48px; }

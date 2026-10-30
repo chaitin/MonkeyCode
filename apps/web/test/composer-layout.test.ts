@@ -144,6 +144,15 @@ test('canvas attachment and design metadata share the header above the text inpu
   assert.doesNotMatch(homeCss, /\.new-session-entry \.composer-input\s*\{[^}]*padding:/)
 })
 
+test('创建任务把类别收成图标，模型名和思考深度不被截断', () => {
+  const css = readFileSync(new URL('../src/pages/home.css', import.meta.url), 'utf8')
+  assert.match(css, /\.new-session-entry \.composer-expert-name,\s*\.new-session-entry \.media-model-label \{\s*display:\s*none;/)
+  assert.match(css, /\.new-session-entry \.design-resource-picker\[data-compact\] \.design-resource-compact-icon \{\s*display:\s*block;/)
+  assert.match(css, /\.new-session-entry \.composer-model \{\s*max-width:\s*none;/)
+  assert.match(css, /\.new-session-entry \.composer-model-name \{[^}]*overflow:\s*visible;/s)
+  assert.match(css, /\.new-session-entry \.composer-model-depth \{\s*display:\s*inline-flex;/)
+})
+
 test('出现设计案例时不改标题和输入框的位置', () => {
   const css = readFileSync(new URL('../src/pages/home.css', import.meta.url), 'utf8')
   assert.match(css, /\.new-session-intro h1\s*\{[^}]*margin:\s*0;/s)
