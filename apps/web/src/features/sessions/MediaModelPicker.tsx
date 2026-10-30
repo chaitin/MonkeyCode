@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖宿主能力、模型目录、runtime 确认的会话投影、错误提示与浮层组件。
- * [OUTPUT]: 提供媒体模型选择：普通任务用一个「媒体模型」入口列出已配置类别；设计任务按类型只显示图片或视频模型。提示、无障碍标签与面板只列当前入口的模型；会话内选择直接写进本会话，新建任务时由父组件持有并随会话创建下发。
+ * [OUTPUT]: 提供媒体模型选择：普通任务用一个「媒体模型」入口列出已配置类别；设计任务按类型只显示图片或视频模型。提示、无障碍标签与面板只列当前入口的模型；会话内选择直接写进本会话，新建任务时由父组件持有并随会话创建下发。任务执行中不能改选，悬浮仍列出当前模型。
  * [POS]: 会话媒体模型入口；关闭设计时隐藏，保存期间保留确认值，失败可重试，多端选择随投影同步。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -47,6 +47,9 @@ export function MediaModelPicker({ sessionId, models = [], disabled, kind, value
     inFlight.current = false
     return () => { request.current += 1 }
   }, [sessionId])
+  useEffect(() => {
+    if (disabled) setOpen(false)
+  }, [disabled])
   const controlled = value !== undefined
   const current = controlled ? { mediaImageModelId: value.image, mediaVideoModelId: value.video } : { mediaImageModelId: image, mediaVideoModelId: video }
   const imageModels = useMemo(() => models.filter(model => model.kind === 'image' && model.ready), [models])
@@ -97,10 +100,15 @@ export function MediaModelPicker({ sessionId, models = [], disabled, kind, value
     </div>
   </div>
 
-  return <Popover open={open} onOpenChange={setOpen}>
+  return <Popover open={disabled ? false : open} onOpenChange={next => {
+    // 任务执行中只许看、不许改。保存中也不接受新的打开，避免和在途请求叠在一起。
+    if (next && (disabled || saving || inFlight.current)) return
+    setOpen(next)
+  }}>
     <Tooltip>
-      {/* 和相邻工具一样用 ghost Button：悬浮、展开的高亮与高度都跟着工具栏走 */}
-      <TooltipTrigger render={<PopoverTrigger render={<Button type="button" variant="ghost" size="xs" className="composer-tool media-model-trigger" disabled={disabled || saving} aria-label={entryLabel + "，当前" + summary} />} />}>
+      {/* 和相邻工具一样用 ghost Button：悬浮、展开的高亮与高度都跟着工具栏走。
+          任务执行中不用 disabled：disabled 会丢掉指针事件，悬浮就看不到当前模型。 */}
+      <TooltipTrigger render={<PopoverTrigger render={<Button type="button" variant="ghost" size="xs" className={'composer-tool media-model-trigger' + (disabled ? ' is-locked' : '')} disabled={saving} aria-disabled={disabled || undefined} aria-label={entryLabel + "，当前" + summary} />} />}>
         {MODEL_ICON}
         <span className="media-model-label">{entryLabel}</span>
       </TooltipTrigger>

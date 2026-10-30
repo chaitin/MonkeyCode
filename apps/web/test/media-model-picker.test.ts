@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实选择器、宿主能力、共享浮层和源码加载夹具。
- * [OUTPUT]: 验证设计关闭、确认值回显、保存等待、失败重试及多端更新。
+ * [OUTPUT]: 验证设计关闭、确认值回显、保存等待、失败重试、任务执行中仍可悬浮查看，以及多端更新。
  * [POS]: 会话输入框媒体模型入口的行为回归；样式由 composer.css 承载。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -85,6 +85,20 @@ test('the media model entry keeps a fixed label and the tooltip names the models
   assert.match(f.trigger()!.className, /hover:bg-muted/, '共享 ghost Button，悬浮有和其他工具一样的灰色高亮')
   assert.deepEqual(f.tooltipLines(), ['生图模型Flux 1.1', '生视频模型Grok Video 1.5'], '没选过时按生成时的回落展示目录里第一个可用模型')
   assert.match(f.trigger()!.getAttribute('aria-label')!, /生图模型 Flux 1\.1，生视频模型 Grok Video 1\.5/)
+})
+
+test('a running task still names the selected image and video models and does not open the picker', async (t) => {
+  const f = fixture()
+  t.after(f.close)
+  f.state.setState({ views: { s1: { mediaImageModelId: 'grok-image', mediaVideoModelId: 'minimax' } } })
+  await f.render({ disabled: true })
+  assert.equal(f.trigger()!.disabled, false, '任务执行中不能用 disabled，否则浏览器不派发悬浮，当前模型提示出不来')
+  assert.equal(f.trigger()!.getAttribute('aria-disabled'), 'true')
+  assert.match(f.trigger()!.className, /is-locked/)
+  assert.deepEqual(f.tooltipLines(), ['生图模型Grok Image 2.0', '生视频模型MiniMax H3'])
+  assert.match(f.trigger()!.getAttribute('aria-label')!, /生图模型 Grok Image 2\.0，生视频模型 MiniMax H3/)
+  await f.open()
+  assert.equal(f.panel(), null, '任务执行中点进去也不能改模型')
 })
 
 test('a session that already picked a model shows the picked one instead of the fallback', async (t) => {
