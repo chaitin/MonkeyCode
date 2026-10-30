@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实首页、普通/设计会话及侧栏，生产主题和隔离预览运行时。
- * [OUTPUT]: 验证浅色首页边界、动态壁纸下输入区承托/单层底色/聚焦/展开/草稿、命令与文件候选浮层定位，以及浮雕主题内部平整和控件状态。
+ * [OUTPUT]: 验证浅色首页边界、动态壁纸下输入区承托/单层底色/聚焦/展开/草稿、命令与文件候选浮层定位，以及浮雕主题内部平整和控件状态。冰川蓝创建任务输入框常驻淡实色边，悬浮和输入时加深，不恢复外圈阴影。
  * [POS]: node apps/web/test/composer-surfaces.browser.mjs；不连接账号、模型或真实工作区。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -49,9 +49,35 @@ try {
     const name = `${theme}-${scene}-${width}`
     const frameShadow = await shadow(frame)
     if (theme === 'century-blue' && scene === 'home') {
-      const edge = await frame.evaluate(el => { const s = getComputedStyle(el); return { width: s.borderTopWidth, style: s.borderTopStyle, shadow: s.boxShadow } })
-      assert.equal(edge.width, '0px', '创建任务输入框不要描边')
+      const readEdge = () => frame.evaluate(el => {
+        const probe = document.createElement('span')
+        probe.style.color = 'oklch(0.90 0.004 250)'
+        document.body.append(probe)
+        const rest = getComputedStyle(probe).color
+        probe.style.color = 'oklch(0.86 0.006 250)'
+        const active = getComputedStyle(probe).color
+        probe.remove()
+        const s = getComputedStyle(el)
+        return { width: s.borderTopWidth, style: s.borderTopStyle, shadow: s.boxShadow, color: s.borderTopColor, rest, active }
+      })
+      await input.evaluate(el => el.blur())
+      const edge = await readEdge()
+      assert.equal(edge.width, '1px', '创建任务输入框要有一条细边')
+      assert.equal(edge.style, 'solid', '创建任务输入框的边要是实色')
       assert.equal(edge.shadow, 'none', '创建任务输入框不要再在外面套一圈影')
+      assert.equal(edge.color, edge.rest, '创建任务输入框静止时只要很淡的边')
+      await frame.hover()
+      const hovered = await readEdge()
+      assert.equal(hovered.color, hovered.active, '鼠标放在创建任务输入框上时边要深一档')
+      await page.mouse.move(2, 2)
+      const rested = await readEdge()
+      assert.equal(rested.color, rested.rest, '鼠标离开后创建任务输入框回到淡边')
+      await input.focus()
+      const focused = await readEdge()
+      assert.equal(focused.color, focused.active, '点进创建任务输入框时边要深一档')
+      await input.evaluate(el => el.blur())
+      const blurred = await readEdge()
+      assert.equal(blurred.color, blurred.rest, '点到外面后创建任务输入框回到淡边')
     } else if (theme === 'century-blue') {
       assert.notEqual(frameShadow, 'none', '冰川蓝输入框外框要有实线')
       assert.equal(frameShadow.split(/,(?![^()]*\))/).some(layer => {

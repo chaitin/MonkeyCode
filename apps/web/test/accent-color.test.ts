@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 @monkeyai/ui 的 shadcn.css 与 theme.css、emboss.css、真实偏好仓库、外观设置分区与 ThemeProvider。
- * [OUTPUT]: 验证预设色值、文案、对比度和主题隔离，以及自定义取色、色号、草稿、跨主题切换与根变量清理。浮雕主题下设置弹窗内部控件保持平面，磨砂灰外框浮雕不因此取消。冰川蓝正文是不带色相的中性灰，并关闭液晶亚像素，避免重影；深度不压成近黑，设备名和新建会话比任务标题浅一档，任务标题只比正文浅一点；冰川蓝浮雕变量不再带模糊半径，用户气泡不描边，比阅读面略浅，靠一点向下的阴影分开。创建任务的底角覆盖必须直接挂在根节点上，不能再写一层 html，否则纸色会从左右下角露出来。
+ * [OUTPUT]: 验证预设色值、文案、对比度和主题隔离，以及自定义取色、色号、草稿、跨主题切换与根变量清理。浮雕主题下设置弹窗内部控件保持平面，磨砂灰外框浮雕不因此取消。冰川蓝正文是不带色相的中性灰，并关闭液晶亚像素，避免重影；深度不压成近黑，设备名和新建会话比任务标题浅一档，任务标题只比正文浅一点；冰川蓝浮雕变量不再带模糊半径，用户气泡不描边，比阅读面略浅，靠一点向下的阴影分开。创建任务的底角覆盖必须直接挂在根节点上，不能再写一层 html，否则纸色会从左右下角露出来。冰川蓝创建任务卡片常驻一条很淡的实色边，悬浮和输入时加深，选择器同样直接挂在根节点上。
  * [POS]: 主题色的回归测试；改色值或增删颜色后都要跑。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -216,7 +216,14 @@ test('glacier blue replaces blurry emboss with an opaque hairline', () => {
   assert.ok(blurRadius(bubbleShadow).some(radius => radius > 0 && radius <= 12), `bubble shadow is not a little drop: ${bubbleShadow}`)
   const home = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([, selectors, body]) => selectors!.includes("data-theme='century-blue'") && selectors!.includes('.new-session-entry .composer-frame') && /box-shadow:\s*none/.test(body!))
   assert.ok(home, 'glacier blue create-task frame must own its border')
-  assert.match(home[2]!, /border:\s*0;/)
+  assert.match(home[2]!, /border:\s*1px solid oklch\(0\.90 0\.004 250\);/)
+  assert.doesNotMatch(home[2]!, /border:\s*0;/)
+  const homeHover = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([, selectors, body]) => selectors!.includes("data-theme='century-blue'") && selectors!.includes('.new-session-entry .composer-frame') && selectors!.includes(':hover') && /border-color:\s*oklch\(0\.86 0\.006 250\)/.test(body!))
+  assert.ok(homeHover, 'glacier blue create-task frame deepens its hairline on hover and while typing')
+  assert.match(homeHover[1]!, /:focus-within/)
+  assert.doesNotMatch(homeHover[1]!, /:root\[[^\]]+\] html\b/, 'root is the html element; a descendant html never matches and the hairline stays missing')
+  assert.ok(css.indexOf(home[0]!) < css.indexOf(homeHover[0]!), 'the deeper hairline must come after the resting border')
+  assert.ok(oklch('oklch(0.86 0.006 250)')[0] > oklch(blue['--emboss-edge']!)[0], 'create-task hairline must stay lighter than the control edge')
   assert.match(home[2]!, /overflow:\s*hidden;/)
   assert.match(home[2]!, /background:\s*oklch\(0\.962 0\.006 250\);/)
   assert.doesNotMatch(css, /\.chat-page\.new-session-page\s*\{[^}]*--emboss-surface/, 'the create page must not be painted with the sidebar gray')
