@@ -18,7 +18,7 @@
           "id": "understand",
           "description": "理解目标并仅补齐阻塞信息",
           "skills": ["design-discovery", "greeting-card-design"],
-          "instructions": "整理当前轮次的目标、产物名称、受众、内容、媒介、约束与假设。若当前轮次明确要求贺卡，按 greeting-card-design 处理，不因首轮选择海报而改回海报；只有信息缺失会实质改变结果时才提问；信息足够则直接推进。",
+          "instructions": "整理当前轮次的目标、产物名称、受众、内容、媒介、约束与假设。网页原型选风格前先按页面记录主要任务、成功条件与任务类型（促成决定、完成操作、理解内容、观看作品），不把整个产品固定为一种任务类型。若当前轮次明确要求贺卡，按 greeting-card-design 处理，不因首轮选择海报而改回海报；只有信息缺失会实质改变结果时才提问；信息足够则直接推进。",
           "write_policy": "observe",
           "transitions": {"manual": {"ready": "inspect-canvas", "cancelled": "cancelled"}}
         },
@@ -40,7 +40,7 @@
         {
           "id": "plan-pages",
           "description": "建立页面清单和逐页差异契约",
-          "instructions": "designType=prototype 时，在步骤证据中建立有序 page manifest；每项必须包含唯一 page_key、页面标题、route、用户目标、核心内容、主要交互和 main_content_signature。main_content_signature 只描述该页的业务职责、核心数据与动作，不是要求创造另一套视觉风格或刻意改变版式。先锁定全站共享的 visual foundation：画布尺寸、栅格、导航、字体、颜色、间距、圆角和组件模式；后续页面默认继承并复用。用户要求多页时至少两项，不得把同一份总 Brief 重复成多个页面；页面差异来自真实的信息与功能需求，同类页面允许复用相同布局和组件。结合 canvas_get_document 标记已存在或已完成页面，禁止为同一 page_key 再建节点。非网页原型只建立一个交付项。",
+          "instructions": "designType=prototype 时，在步骤证据中建立有序 page manifest；每项必须包含唯一 page_key、页面标题、route、用户目标、任务类型、成功条件、核心内容、主要交互、适用状态验收用例和 main_content_signature；用例包含触发动作、预期反馈和恢复路径，不适用时写明理由。全站至少记录一条完整用户路径；模拟数据与失败演示明确标注。main_content_signature 只描述该页的业务职责、核心数据与动作，不是要求创造另一套视觉风格或刻意改变版式。先锁定全站共享的 visual foundation：画布尺寸、栅格、导航、字体、颜色、间距、圆角和组件模式；后续页面默认继承并复用。用户要求多页时至少两项，不得把同一份总 Brief 重复成多个页面；页面差异来自真实的信息与功能需求，同类页面允许复用相同布局和组件。结合 canvas_get_document 标记已存在或已完成页面，禁止为同一 page_key 再建节点。非网页原型只建立一个交付项。",
           "write_policy": "observe",
           "transitions": {"manual": {"ready": "create-node", "cancelled": "cancelled"}}
         },
@@ -109,14 +109,22 @@
         {
           "id": "next-page",
           "description": "决定下一页面或进入交付",
-          "instructions": "对照 page manifest 标记当前项的 node.id、提交状态、预览和评审结果，再选择第一个未完成项。仍有页面时进入 create-node，并为新节点从 round=1 开启评审；新页面必须继承已经确认的 visual foundation，不重新发明风格或为追求差异而改变全局布局语言。全部项均已创建并提交后才进入 deliver。不得跳页、把一个节点冒充多个页面，或原样复制已完成页面的专属主体内容。",
+          "instructions": "对照 page manifest 标记当前项的 node.id、提交状态、预览和评审结果，再选择第一个未完成项。仍有页面时进入 create-node，并为新节点从 round=1 开启评审；新页面必须继承已经确认的 visual foundation，不重新发明风格或为追求差异而改变全局布局语言。全部项均已创建并提交后进入 journey-check，完成走查记录后才进入 deliver。不得跳页、把一个节点冒充多个页面，或原样复制已完成页面的专属主体内容。",
           "write_policy": "observe",
-          "transitions": {"manual": {"more": "create-node", "complete": "deliver", "cancelled": "cancelled"}}
+          "transitions": {"manual": {"more": "create-node", "complete": "journey-check", "cancelled": "cancelled"}}
+        },
+        {
+          "id": "journey-check",
+          "description": "实际走通主要用户路径与状态用例",
+          "skills": ["design-review", "craft-state-coverage"],
+          "instructions": "网页原型必须用当前可用浏览器能力连续走通规划的用户路径，记录每步动作、实际反馈与证据；检查跨页跳转、参数/选中状态、返回与输入保留，以及窄手机、常规桌面和矮桌面视口。实际触发适用状态并验证恢复；视觉判断与客观操作证据分开记录。核心路径失败时用 blocked 进入交付并明确未通过，不得宣称完成验收。工具不可用时用 unverified，列出未验证项和原因，不以源码或截图代替。修复时仅修相关页面，重新提交、预览和评审，遵守当前周期最多三轮，不通过重开周期规避上限。非网页产物记录不适用后用 verified。",
+          "write_policy": "canvas-product",
+          "transitions": {"manual": {"verified": "deliver", "blocked": "deliver", "unverified": "deliver", "cancelled": "cancelled"}}
         },
         {
           "id": "deliver",
           "description": "交付实际完成结果和验证状态",
-          "instructions": "按 page manifest 报告每个页面的 page_key、标题、节点、主要职责、实际提交内容、真实预览路径、Jury 轮次、Host composite、通过状态与遗留问题；多页任务缺少任一计划页面时不得声称完成。",
+          "instructions": "按 page manifest 报告每个页面的 page_key、标题、节点、主要职责、实际提交内容、真实预览路径、Jury 轮次、Host composite、通过状态与遗留问题；多页任务缺少任一计划页面时不得声称完成。网页原型同时报告任务走查、状态用例、视口测量和证据；journey-check 为 blocked 或 unverified 时明确未通过或未完成验证，不得以逐页 Jury 通过替代全流程验收。",
           "write_policy": "observe",
           "transitions": {"manual": {"completed": "completed"}}
         }
@@ -593,7 +601,7 @@
         {
           "id": "deliver",
           "description": "交付精修摘要和验证状态",
-          "instructions": "说明目标节点、前后变化、保持不变的范围、真实预览路径、Jury 轮次、Host composite 与遗留风险。",
+          "instructions": "网页原型精修交付前，实际重走受影响的用户路径与状态用例，检查跨页数据、返回、输入保留和三种视口回归；工具不可用时明确未验证，核心路径失败不得宣称通过。说明目标节点、前后变化、允许修改与保持不变的范围、真实预览路径、操作证据、Jury 轮次、Host composite 与遗留风险。",
           "write_policy": "observe",
           "transitions": {"manual": {"completed": "completed"}}
         }
