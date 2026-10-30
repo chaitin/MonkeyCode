@@ -5,6 +5,7 @@
 成员清单：
 
 - `session-list-sync.test.ts`：验证跨窗口创建、摘要更新、后台运行标记与完成提醒；创建回执不得覆盖已确认状态；列表读取期间重放增删改通知，并合并并发读取；覆盖账号切换与失败重试。
+- `ui-precision.browser.mjs`：隔离 Electron 的四主题视觉回归；覆盖六档应用缩放和四档模拟设备缩放，检查画布/对话占比、工具条可达、页头居中、图片输入紧凑与展开、长描述保留及冰川蓝小字样式；报告和截图写临时目录，不能代替反馈设备实机验收。
 
 - `design-media-upload.test.ts`：设计二进制上传的原始 Blob、动态票据、目标隔离、远程拒绝、取消、HTTP 错误和确认偏移；错误不重试，不触碰 MCP 和通知。
 - `capabilities.test.ts`：真实 MCP SDK 的 HTTP 413 不被 Connection closed 覆盖，不关闭并发请求或重复提交，保留通知恢复。`media-project-canvas-export.test.ts` 覆盖 88 秒 WAV 的分块原字节传输、本地 30 MiB 限额以及两个分离上传的失败回收；`design-canvas-video.test.ts` / `canvas-lock-isolation.test.ts` 验证分离用上传凭证一次提交及独立任务锁。

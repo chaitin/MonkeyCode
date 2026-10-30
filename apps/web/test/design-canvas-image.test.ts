@@ -48,6 +48,7 @@ test('image prompt composer opens generation settings and submits selected optio
     }
   }
   assert.equal(textarea.maxLength, 20000)
+  assert.equal(textarea.rows, 3, '默认输入区紧凑，长描述仍可滚动和展开')
   assert.equal(container.querySelector('[role="dialog"]'), null)
   assert.match(container.querySelector('.design-image-settings-trigger')?.textContent ?? '', /1:1.*1k/)
   assert.equal(container.querySelector('.design-image-model')?.textContent, 'Grok Imagine Image 2.0')
@@ -64,6 +65,12 @@ test('image prompt composer opens generation settings and submits selected optio
 
   const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')?.set
   await React.act(async () => { setter?.call(textarea, '给花朵添加手绘花边'); textarea.dispatchEvent(new window.Event('input', { bubbles: true })) })
+  await React.act(async () => (container.querySelector('[aria-label="展开输入框"]') as HTMLButtonElement).click())
+  assert.equal(form.classList.contains('is-expanded'), true)
+  assert.equal(textarea.value, '给花朵添加手绘花边')
+  await React.act(async () => (container.querySelector('[aria-label="收起输入框"]') as HTMLButtonElement).click())
+  assert.equal(form.classList.contains('is-expanded'), false)
+  assert.equal(textarea.value, '给花朵添加手绘花边')
   await React.act(async () => (container.querySelector('[aria-label="开始重新生成图片"]') as HTMLButtonElement).click())
   assert.deepEqual(submissions, [{ prompt: '给花朵添加手绘花边', parameters: { aspectRatio: '16:9', quality: '2K', model: 'image-model' } }])
 })

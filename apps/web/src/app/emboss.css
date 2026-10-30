@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖共享主题变量、根节点的 data-theme/data-accent 和工作台组件选择器。
- * [OUTPUT]: 提供冰川蓝与磨砂灰的外壳、控件、阅读面与展开输入框的深色模糊遮罩；审批按钮保持平整，完全信任适配右侧按钮与整宽底栏。工作台圆角变量与面板 22px 一致，壁纸裁切不再沿用 14px。
+ * [OUTPUT]: 提供冰川蓝与磨砂灰的外壳、控件、阅读面与展开输入框的深色模糊遮罩；冰川蓝用短阴影、明确边线和无颗粒阅读面，并提高辅助小字的字重与不透明度；审批按钮保持平整，完全信任适配右侧按钮与整宽底栏。工作台圆角变量与面板 22px 一致，壁纸裁切不再沿用 14px。
  * [POS]: app 的命名主题覆盖层；在共享样式后加载，保留画布节点装饰。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,9 +10,9 @@
    弹窗关闭钮和设置左侧未选中项悬浮铺实色，不用 oklab 混色，否则 Windows 上过渡会停在透明。 */
 
 :root[data-theme='century-blue'] {
-  --emboss-surface: oklch(0.958 0.005 250);
+  --emboss-surface: oklch(0.94 0.007 250);
   --emboss-paper: oklch(0.984 0.002 250);
-  --emboss-well: oklch(0.94 0.007 250);
+  --emboss-well: oklch(0.925 0.008 250);
   --emboss-control: oklch(0.951 0.006 250);
   --emboss-ink: oklch(0.32 0.012 260);
   --emboss-ink-soft: oklch(0.48 0.01 260);
@@ -21,12 +21,12 @@
   --emboss-highlight: oklch(1 0 0 / 0.9);
   --emboss-shade: oklch(0.52 0.02 250 / 0.2);
   --emboss-rim-light: oklch(1 0 0 / 0.42);
-  --emboss-rim-dark: oklch(0.58 0.016 250 / 0.26);
+  --emboss-rim-dark: oklch(0.58 0.016 250 / 0.38);
   --emboss-menu-border: oklch(0.78 0.012 250 / 0.55);
   --emboss-menu-shadow: 0 4px 12px oklch(0.32 0.012 250 / 0.18);
-  --emboss-raise: inset 1px 1px 0 var(--emboss-rim-light), inset -1px -1px 0 var(--emboss-rim-dark), -4px -4px 7px var(--emboss-highlight), 4px 4px 8px var(--emboss-shade);
-  --emboss-raise-sm: inset 1px 1px 0 var(--emboss-rim-light), inset -1px -1px 0 var(--emboss-rim-dark), -2px -2px 3px var(--emboss-highlight), 2px 2px 4px var(--emboss-shade);
-  --emboss-inset: inset 3px 3px 7px var(--emboss-shade), inset -2px -2px 6px var(--emboss-highlight);
+  --emboss-raise: inset 1px 1px 0 var(--emboss-rim-light), inset -1px -1px 0 var(--emboss-rim-dark), 0 2px 4px var(--emboss-shade);
+  --emboss-raise-sm: inset 1px 1px 0 var(--emboss-rim-light), inset -1px -1px 0 var(--emboss-rim-dark), 0 1px 2px var(--emboss-shade);
+  --emboss-inset: inset 1px 2px 3px var(--emboss-shade), inset -1px -1px 2px var(--emboss-highlight);
   --emboss-inset-sm: inset 1px 2px 3px var(--emboss-shade), inset -1px -1px 3px var(--emboss-highlight);
   --background: var(--emboss-paper);
   --foreground: var(--emboss-ink);
@@ -40,7 +40,7 @@
   --muted-foreground: var(--emboss-ink-soft);
   --accent: var(--emboss-paper);
   --accent-foreground: var(--emboss-ink);
-  --border: oklch(0.91 0.004 250);
+  --border: oklch(0.8 0.008 250);
   --input: transparent;
   --sidebar: var(--emboss-surface);
   --sidebar-foreground: var(--emboss-ink);
@@ -51,8 +51,7 @@
   --workspace-panel-radius: 22px;
   --shadow-floating: var(--emboss-raise);
   --shadow-dialog: var(--emboss-raise);
-  /* 壳层和阅读面铺一层细噪点，像纸的颗粒。卡片不铺，免得字底发脏。 */
-  --emboss-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23g)' opacity='0.16'/%3E%3C/svg%3E");
+  --emboss-grain: none;
 }
 
 :root[data-theme='textured-gray'] {
@@ -241,6 +240,12 @@
 :root[data-theme='textured-gray'] .workspace-stage .chat-page > [data-slot='page-header'],
 :root[data-theme='textured-gray'] .design-session-chat > [data-slot='page-header']{
   border-bottom: 1px solid var(--border);
+}
+
+:root[data-theme='century-blue'] :is(.composer-key-hint, .design-image-composer-meta) {
+  color: var(--muted-foreground);
+  font-weight: var(--weight-medium);
+  opacity: 1;
 }
 
 /* 圆角、底色和阴影由同一层承载，聚焦时不切换卡片轮廓。 */
