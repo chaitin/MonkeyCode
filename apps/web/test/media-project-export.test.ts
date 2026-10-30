@@ -1,7 +1,14 @@
+/**
+ * [INPUT]: 依赖源码加载器、隔离 DOM 与增益替身执行导出、字幕绘制和可取消等待。
+ * [OUTPUT]: 验证原生与浏览器保存、WAV 编码与音轨连接、进度、字幕排版和取消语义。
+ * [POS]: Web 媒体工程的导出边界回归；逐帧合成与混音由 adjustment-export 测试覆盖。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createSourceLoader } from './helpers/load-source.ts'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
+import { createMediaProjectGainMock } from './helpers/media-project-export-mock.ts'
 
 const loader = createSourceLoader({
   '@/services/acp': { connect: async () => ({ request: async () => ({ url: 'https://media.example/asset' }) }) },
@@ -120,12 +127,19 @@ test('subtitle renderer uses project text style and audio export honors cancella
 
 test('audio export reports continuous overall progress across loading, mixing and encoding', async t => {
   const previous = Object.getOwnPropertyDescriptor(globalThis, 'OfflineAudioContext')
+  const volumes: number[][] = []
+  const destination = {}
+  const gainNodes: ReturnType<typeof createMediaProjectGainMock>[] = []
   const rendered = { numberOfChannels: 2, length: 1, sampleRate: 44_100, getChannelData: () => new Float32Array([0]) }
   Object.defineProperty(globalThis, 'OfflineAudioContext', { configurable: true, value: class {
-    destination = {}
+    destination = destination
     async decodeAudioData() { return { duration: 1 } }
-    createBufferSource() { return { connect: () => ({ connect() {} }), start() {} } }
-    createGain() { return { gain: { value: 1 } } }
+    createBufferSource() { return { connect: (gain: ReturnType<typeof createMediaProjectGainMock>) => gain, start() {} } }
+    createGain() {
+      const gain = createMediaProjectGainMock((value, time) => volumes.push([value, time]))
+      gainNodes.push(gain)
+      return gain
+    }
     async startRendering() { return rendered }
   } })
   t.after(() => { if (previous) Object.defineProperty(globalThis, 'OfflineAudioContext', previous); else Reflect.deleteProperty(globalThis, 'OfflineAudioContext') })
@@ -137,6 +151,12 @@ test('audio export reports continuous overall progress across loading, mixing an
   ] }] }
   const blob = await exportMediaProjectWav('s', 'design', node, { onProgress: (value: typeof progress[number]) => progress.push(value) })
   assert.ok(blob.size > 0)
+  assert.deepEqual(volumes, [[1, 0], [1, 1]])
+  assert.equal(gainNodes.length, 2)
+  for (const gain of gainNodes) {
+    assert.equal(gain.connections.length, 1)
+    assert.equal(gain.connections[0], destination)
+  }
   assert.deepEqual([...new Set(progress.map(value => value.phase))], ['loading', 'mixing', 'encoding'])
   assert.equal(progress[0]!.progress, 0)
   assert.equal(progress.at(-1)!.progress, 1)

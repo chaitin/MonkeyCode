@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖工作台壳、真实面板注册、品牌 hook 与 DOM 替身。
  * [OUTPUT]: 验证普通会话稳定圆角容器、工作区开关保留草稿，首页/设计会话不重复套框，标题同步。
- * [POS]: 工作台组合层回归；会话与原生视图由替身隔离。
+ * [POS]: 工作台组合层回归；会话、退出弹窗与原生视图由替身隔离。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { after, test } from 'node:test'
@@ -75,6 +75,7 @@ const dependencies: Record<string, unknown> = {
   // Provider 替身只保留 style：侧栏宽度是以 CSS 变量传下去的
   '@monkeyai/ui/components/sidebar': { SidebarProvider: ({ children, style }: React.PropsWithChildren<{ style?: React.CSSProperties }>) => React.createElement('div', { 'data-shell': true, style }, children), SidebarInset: Wrapper },
   '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show() {} }) },
+  '@/features/auth/LogoutDialog': { LogoutDialog: Empty },
   '@/pages/settings/SettingsDialog': { SettingsDialog: Empty },
   '@/pages/settings/sections/ConnectorSetupDialog': { ConnectorSetupDialog: Empty },
   '@/shared/prefs/store': { usePrefs: (select: any) => select(prefs) },

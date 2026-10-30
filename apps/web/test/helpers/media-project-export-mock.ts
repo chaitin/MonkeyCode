@@ -1,10 +1,25 @@
 /**
- * [INPUT]: 依赖媒体导出的视频配置类型与 DOM canvas。
- * [OUTPUT]: 提供 createMediaProjectExportMock，注入解码和编码等待并记录帧与资源释放。
- * [POS]: 媒体工程导出测试的编码器替身，用于验证背压、时间戳和收尾顺序。
+ * [INPUT]: 依赖媒体导出的视频配置、音量调度契约与 DOM canvas。
+ * [OUTPUT]: 提供 createMediaProjectExportMock 与 createMediaProjectGainMock，记录帧、资源释放、音量调度与增益连接。
+ * [POS]: 媒体工程导出的编解码与增益替身；两个导出测试共用音频参数契约。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { MediaProjectVideoSettings } from '../../src/features/design-canvas/media-project-export.ts'
+import type { MediaProjectVolumeAutomation } from '../../src/features/design-canvas/media-project-volume.ts'
+
+/** 分别记录音量排程和输出连接，供测试核对音量、时刻与目标节点。 */
+export function createMediaProjectGainMock(onSchedule: (value: number, time: number) => void = () => {}) {
+  const connections: unknown[] = []
+  return {
+    connections,
+    gain: {
+      setValueAtTime: onSchedule,
+      linearRampToValueAtTime: onSchedule,
+      cancelScheduledValues() {},
+    } satisfies MediaProjectVolumeAutomation,
+    connect(destination: unknown) { connections.push(destination) },
+  }
+}
 
 /** 逐帧导出替身：记录提交的时间戳，并允许模拟异步解码与编码背压。 */
 export function createMediaProjectExportMock(options: {

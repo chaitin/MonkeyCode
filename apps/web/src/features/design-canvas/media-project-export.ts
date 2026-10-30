@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 ACP 解析素材地址，复用媒体预处理、音量调度、画面效果与字幕绘制。
+ * [OUTPUT]: 提供 FCPXML 序列化、WAV/视频导出、画面绘制、文件保存及导出配置类型。
+ * [POS]: 媒体工程与视频容器的离线导出入口；通过 MediaBunny 和 Web Audio 合成媒体。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import type { MediaProjectClip, MediaProjectTextStyle, MediaProjectCanvasNode, MediaProjectMediaClip, MediaProjectTrack } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { connect } from '@/services/acp'

@@ -9,7 +9,7 @@
 - `fake-websocket.ts`：ACP 与终端共用的可控 WebSocket；同时触发属性回调和事件监听器，记录发送帧与缓冲量。
 - `load-source.ts`：编译并加载 TS/TSX；source 通过 fileURLToPath 与 resolve 提供本机路径，解析源码别名并替换指定依赖；样式导入给空对象，png、webp 素材导入给路径串。load 会去掉 Windows 上 `URL.pathname` 带来的盘符前导斜杠（`/C:/…` → `C:/…`），否则只有 Windows job 会因 `C:\C:\…` 报 ENOENT。
 - `markdown-dom.ts`：安装隔离 DOM、浮层/动画使用的标准 DOM 构造器与 ResizeObserver 替身、按 observer 分别触发显隐的可见性替身；画布上下文返回空，测试结束时恢复全局对象。
-- `media-project-export-mock.ts`：记录媒体导出的帧、配置和释放顺序，注入解码等待及编码背压。
+- `media-project-export-mock.ts`：记录媒体导出的帧、配置和释放顺序，注入解码等待及编码背压；共用增益替身满足音量调度契约，回调记录排程值与时刻，connections 保留每个节点的输出连接目标。
 - `preview-runtime.ts`：浏览器预览的 ACP 与 MCP 传输替身；提供请求应答、SSE 能力通知，保留其他 Fetch 请求。
 - `timeouts.ts`：源码加载与隔离 DOM 用例共用的挂起保护 `UI_TEST_TIMEOUT`（60 秒）；本机约 1 秒，只兜底死等，不把共享 runner 的 CPU 抢占误报成回归。
 - `terminal-client.integration.ts`：Go 测试启动的真实 Web 客户端，验证跨 yamux 的执行、续接、观察与输入接管。

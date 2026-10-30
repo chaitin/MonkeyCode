@@ -1,10 +1,25 @@
+/**
+ * [INPUT]: 依赖源码加载器、隔离 DOM、媒体编解码与增益替身，以及统一超时约定。
+ * [OUTPUT]: 验证逐帧合成、音量排程、音轨连接、混音与取消；准备前失败须直接暴露原始错误。
+ * [POS]: Web 媒体工程的导出集成回归；与 export 测试共守音频输出契约。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import test, { type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import type { MediaProjectCanvasNode } from '@monkeyai/protocol'
 import type { MediaProjectExportProgress, MediaProjectVideoSettings } from '../src/features/design-canvas/media-project-export.ts'
 import { createSourceLoader } from './helpers/load-source.ts'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
-import { createMediaProjectExportMock } from './helpers/media-project-export-mock.ts'
+import { createMediaProjectExportMock, createMediaProjectGainMock } from './helpers/media-project-export-mock.ts'
+import { UI_TEST_TIMEOUT } from './helpers/timeouts.ts'
+
+async function waitForPreparation(preparing: Promise<void>, pending: Promise<unknown>) {
+  // -- 同时观察导出结果，前置失败不能变成永远等不到的开始信号。 --
+  await Promise.race([
+    preparing,
+    pending.then(error => { throw error ?? new Error('导出在进入预处理前已完成') }),
+  ])
+}
 
 function exportHarness(t: TestContext, { failGpu = false, empty = false, video = false, onDecode, onFrame, timeStretch }: {
   failGpu?: boolean; empty?: boolean; video?: boolean
@@ -141,7 +156,7 @@ test('60fps export retains the actual final frame instead of repeating the previ
   assert.notEqual(h.draws.at(-1), h.draws.at(-2))
 })
 
-for (const kind of ['video', 'video-wav', 'audio-wav'] as const) test(`${kind} cancels preparation immediately without canceling another consumer of the shared source`, async t => {
+for (const kind of ['video', 'video-wav', 'audio-wav'] as const) test(`${kind} cancels preparation immediately without canceling another consumer of the shared source`, { timeout: UI_TEST_TIMEOUT }, async t => {
   const h = exportHarness(t, { video: true })
   const clip = h.node.tracks[0]!.clips[0]!
   Object.assign(clip, { reversed: true })
@@ -155,7 +170,7 @@ for (const kind of ['video', 'video-wav', 'audio-wav'] as const) test(`${kind} c
   const controller = new AbortController()
   let settled = false
   const pending = (kind === 'video' ? h.run({ signal: controller.signal }) : h.wav(controller.signal)).then(() => { settled = true; return undefined }, error => { settled = true; return error })
-  await preparing
+  await waitForPreparation(preparing, pending)
   controller.abort()
   for (let index = 0; index < 30; index++) await Promise.resolve()
   assert.ok(settled, '取消不能等待共享预处理任务结束')
@@ -165,7 +180,7 @@ for (const kind of ['video', 'video-wav', 'audio-wav'] as const) test(`${kind} c
   assert.equal((await source).url, 'prepared.mp4', '其他预览消费者仍能取得共享结果')
 })
 
-for (const kind of ['video', 'video-wav', 'audio-wav'] as const) test(`${kind} cancels pitch-corrected audio processing before a late result can schedule audio`, async t => {
+for (const kind of ['video', 'video-wav', 'audio-wav'] as const) test(`${kind} cancels pitch-corrected audio processing before a late result can schedule audio`, { timeout: UI_TEST_TIMEOUT }, async t => {
   let finish!: (blob: Blob) => void, started!: () => void, decodeCalls = 0
   const processing = new Promise<Blob>(resolve => { finish = resolve })
   const preparing = new Promise<void>(resolve => { started = resolve })
@@ -175,14 +190,14 @@ for (const kind of ['video', 'video-wav', 'audio-wav'] as const) test(`${kind} c
   h.mock.bunny.Input.prototype.getPrimaryAudioTrack = async () => ({ getFirstTimestamp: async () => 0 }) as never
   h.install('OfflineAudioContext', class {
     destination = {}
-    createGain() { return { gain: { value: 1 }, connect() {} } }
+    createGain() { return createMediaProjectGainMock() }
     async decodeAudioData() { decodeCalls++; throw new Error('取消后不能解码或调度音频') }
   })
   t.after(() => finish(new Blob(['late audio'])))
   const controller = new AbortController()
   let settled = false
   const pending = (kind === 'video' ? h.run({ signal: controller.signal }) : h.wav(controller.signal)).then(() => { settled = true; return undefined }, error => { settled = true; return error })
-  await preparing
+  await waitForPreparation(preparing, pending)
   controller.abort()
   for (let index = 0; index < 30; index++) await Promise.resolve()
   assert.ok(settled, '音高修正不能阻塞取消')
@@ -213,11 +228,17 @@ for (const audioOnly of [false, true]) test(`${audioOnly ? '仅音频导出' : '
   const clip = h.node.tracks[0]!.clips[0]!
   assert.ok(clip.kind !== 'text')
   Object.assign(clip, { startMs: 250, sourceStartMs: 1000, sourceEndMs: 2000, volume: .6 })
-  const starts: number[][] = [], volumes: number[] = []
+  const starts: number[][] = [], volumes: number[][] = []
+  const destination = {}
+  const gainNodes: ReturnType<typeof createMediaProjectGainMock>[] = []
   const rendered = { numberOfChannels: 2, sampleRate: 48_000, length: 1, getChannelData: () => new Float32Array([0]) }
   h.install('OfflineAudioContext', class {
-    destination = {}
-    createGain() { const gain = { value: 1 }; return { gain, connect() { volumes.push(gain.value) } } }
+    destination = destination
+    createGain() {
+      const gain = createMediaProjectGainMock((value, time) => volumes.push([value, time]))
+      gainNodes.push(gain)
+      return gain
+    }
     createBufferSource() { return { buffer: undefined, connect() {}, start(...args: number[]) { starts.push(args) } } }
     async startRendering() { return rendered }
   })
@@ -229,7 +250,10 @@ for (const audioOnly of [false, true]) test(`${audioOnly ? '仅音频导出' : '
   const result = await (audioOnly ? h.wav() : h.run())
   assert.ok(result.size > 0)
   assert.deepEqual(starts, [[.25, .25, .25], [.5, 0, .5], [1, 0, .25]])
-  assert.deepEqual(volumes, [.6])
+  assert.deepEqual(volumes, [[.6, .25]])
+  assert.equal(gainNodes.length, 1)
+  assert.equal(gainNodes[0]!.connections.length, 1)
+  assert.equal(gainNodes[0]!.connections[0], destination)
   if (audioOnly) { assert.equal(result.type, 'audio/wav'); assert.equal(h.mock.frames.length, 0) }
   else assert.ok(h.events.includes('audio-encode'))
 })
@@ -256,11 +280,17 @@ test('container export mixes original audio and clipped attached tracks once, re
     { id: 'voice', source: 'assets/audio/voice.wav', startMs: 3_000, sourceStartMs: 0, sourceEndMs: 3_000, sourceDurationMs: 3_000, volume: .4, muted: true },
   ] })!
   h.node.tracks = appendProjectSource([], source)
-  const starts: number[][] = [], windows: number[][] = [], gains: number[] = []
+  const starts: number[][] = [], windows: number[][] = [], gains: number[][] = []
+  const destination = {}
+  const gainNodes: ReturnType<typeof createMediaProjectGainMock>[] = []
   const rendered = { numberOfChannels: 2, sampleRate: 48_000, length: 144_000, getChannelData: () => new Float32Array(144_000) }
   h.install('OfflineAudioContext', class {
-    destination = {}
-    createGain() { const gain = { value: 1 }; return { gain, connect() { gains.push(gain.value) } } }
+    destination = destination
+    createGain() {
+      const gain = createMediaProjectGainMock((value, time) => gains.push([value, time]))
+      gainNodes.push(gain)
+      return gain
+    }
     createBufferSource() { return { buffer: undefined, connect() {}, start(...args: number[]) { starts.push(args) } } }
     async startRendering() { return rendered }
   })
@@ -271,7 +301,12 @@ test('container export mixes original audio and clipped attached tracks once, re
   })
   assert.ok((await h.run()).size > 0)
   assert.deepEqual(windows, [[1.5, 4.5], [2, 5]])
-  assert.deepEqual(gains, [1, 1.5])
+  assert.deepEqual(gains, [[1, 0], [1.5, 0]])
+  assert.equal(gainNodes.length, 2)
+  for (const gain of gainNodes) {
+    assert.equal(gain.connections.length, 1)
+    assert.equal(gain.connections[0], destination)
+  }
   assert.deepEqual(starts, [[0, 0, 3], [0, 0, 3]])
   assert.equal(h.events.filter(event => event === 'audio-encode').length, 1)
   assert.equal(h.mock.frames.length, 90)
@@ -283,7 +318,7 @@ test('unsupported audio encoding fails explicitly instead of producing a silent 
   h.mock.bunny.getFirstEncodableAudioCodec = async () => null as never
   h.install('OfflineAudioContext', class {
     destination = {}
-    createGain() { return { gain: { value: 1 }, connect() {} } }
+    createGain() { return createMediaProjectGainMock() }
     async startRendering() { return { numberOfChannels: 2, sampleRate: 48_000 } }
   })
   Object.assign(h.mock.bunny, { AudioBufferSink: class { async *buffers() {} } })
