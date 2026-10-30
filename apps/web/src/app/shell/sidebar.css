@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖共享侧栏组件结构、壳层类名与主题令牌。
- * [OUTPUT]: 定义品牌图标与双行文字等高、侧栏折叠、悬停浮层边界、会话状态、项目操作、菜单与账号行布局。账号头像展开后仍是 28px，左边和底边与收起态对齐。
+ * [OUTPUT]: 定义品牌图标与双行文字等高、侧栏折叠、悬停浮层边界、会话状态、项目操作、菜单与账号行布局。产品名 16px，导航和项目行 15px，会话标题 13px，分组标题 13px，会话行之间留 6px。账号头像展开后仍是 28px，左边和底边与收起态对齐。
  * [POS]: 工作台侧栏样式；业务状态由壳层组件传入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -119,10 +119,21 @@
   width: 36px;
   height: 36px;
 }
+/* 侧栏字号按参考侧栏的笔画对齐，不直接用界面 14/12 档：这套字体同字号更瘦，产品名 16px、列表 15px、分组 13px 才一样大。 */
 .app-sidebar .sidebar-brand > span {
-  font-size: var(--text-sm);
+  font-size: 16px;
   font-weight: var(--weight-demibold);
   letter-spacing: -0.2px;
+}
+.app-sidebar .sidebar-brand > span > span:first-child {
+  font-size: 16px;
+  line-height: 20px;
+}
+.app-sidebar .sidebar-brand > span > span:last-child {
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: var(--weight-regular);
+  letter-spacing: normal;
 }
 .app-sidebar .sidebar-content {
   gap: 10px;
@@ -140,21 +151,25 @@
   padding-top: 4px;
   gap: 3px;
 }
+.app-sidebar .sidebar-compose {
+  font-size: 15px;
+}
 
 .app-sidebar [data-slot='sidebar-group-label'] {
   height: 24px;
+  margin-bottom: 4px;
   padding-inline: 9px 4px;
-  font-size: var(--text-xs);
+  font-size: 13px;
   font-weight: var(--weight-medium);
   color: var(--muted-foreground);
 }
 .app-sidebar [data-slot='sidebar-menu'] {
-  gap: 1px;
+  gap: 6px;
 }
 .app-sidebar [data-sidebar='menu-button'] {
   height: 28px;
   border-radius: 7px;
-  font-size: var(--text-sm);
+  font-size: 15px;
   font-weight: var(--weight-regular);
 }
 /* ⋯ 是 20px 的方块，默认那个 top 是照 32px 行算的，行矮了得重新居中 */
@@ -166,6 +181,7 @@
    槽位只在有状态点时才常驻；没有状态点也没有悬停时，标题一直用到行尾，不给空槽位留一块空白。
    这时悬停浮上来的 ⋯ 会压在标题上，由下面的淡出规则让位。 */
 .app-sidebar .sidebar-session > [data-sidebar='menu-button'] {
+  font-size: 13px;
   color: color-mix(in oklab, var(--sidebar-foreground) 30%, var(--muted-foreground));
 }
 .app-sidebar .sidebar-session:has(> .sidebar-status) > [data-sidebar='menu-button'] {
@@ -382,8 +398,8 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 13px;
-  line-height: 15px;
+  font-size: 15px;
+  line-height: 17px;
 }
 .app-sidebar .sidebar-user-sub {
   overflow: hidden;
@@ -486,7 +502,7 @@
   height: 24px;
   gap: 6px;
   padding-inline: 8px 6px;
-  font-size: var(--text-xs);
+  font-size: 13px;
   font-weight: var(--weight-medium);
   color: var(--muted-foreground);
 }
