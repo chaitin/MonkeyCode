@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖宿主能力、窗口设备目标、路由聚焦请求、会话、项目、目录选择、设计和服务器品牌。
- * [OUTPUT]: 发送时先交接到创建中对话页，再创建会话与提交首条消息；提供统一任务入口并直接展示设计类型；选择类型时切入设计专家，分类按钮留在原位，专家选择留在输入框内。同步提交项目身份与目录。
+ * [OUTPUT]: 发送时先交接到创建中对话页，再创建会话与提交首条消息；提供统一任务入口并直接展示设计类型；选择类型时切入设计专家，分类按钮留在原位并高亮当前项，不在输入框里再放一枚标签；再点已选分类会清除。专家选择留在输入框内。同步提交项目身份与目录。
  * [POS]: 页面组合层；远程设计入口禁用，普通任务按目标目录创建。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -40,7 +40,7 @@ import { thinkingForModel } from '@/features/sessions/thinking'
 import { notifyError } from '@/shared/notify-error'
 import { useProjects } from '@/features/projects/store'
 import { ProjectFolderSelect } from '@/features/projects/ProjectFolderSelect'
-import { DesignCategoryPicker, DesignExamples, DesignSelectionChip, type DesignCategory, type DesignPrimaryCategory, useDesignCatalog } from '@/features/sessions/DesignTaskPicker'
+import { DesignCategoryPicker, DesignExamples, type DesignCategory, type DesignPrimaryCategory, useDesignCatalog } from '@/features/sessions/DesignTaskPicker'
 import './home.css'
 
 const genericDesignTask = (): DesignTaskSelection => ({
@@ -81,12 +81,11 @@ export function HomePage() {
   const [design, setDesign] = useState<DesignTaskSelection | undefined>(() => requestedExpert === 'monkeyai-design' ? genericDesignTask() : undefined)
   const [designPrimary, setDesignPrimary] = useState<DesignPrimaryCategory>()
   const [designCategory, setDesignCategory] = useState<DesignCategory>()
-  const [selectedTemplate, setSelectedTemplate] = useState<DesignCatalogItem | null>(null)
   const [selectedStyle, setSelectedStyle] = useState<DesignCatalogItem | null>(null)
   const [selectedSystem, setSelectedSystem] = useState<DesignCatalogItem | null>(null)
   const suggestedPrompt = useRef<string | null>(null)
   const { catalog: designCatalog, loading: designCatalogLoading, retry: retryDesignCatalog } = useDesignCatalog(designPrimary && designCategory ? design?.designType : undefined, designCategory)
-  useEffect(() => { setExpert(requestedExpert); setResourceChanges([]); setDesign(requestedExpert === 'monkeyai-design' ? genericDesignTask() : undefined); setDesignPrimary(undefined); setDesignCategory(undefined); setSelectedTemplate(null); setSelectedStyle(null); setSelectedSystem(null); setMediaModels({}); suggestedPrompt.current = null }, [accountId, projectId, requestedExpert])
+  useEffect(() => { setExpert(requestedExpert); setResourceChanges([]); setDesign(requestedExpert === 'monkeyai-design' ? genericDesignTask() : undefined); setDesignPrimary(undefined); setDesignCategory(undefined); setSelectedStyle(null); setSelectedSystem(null); setMediaModels({}); suggestedPrompt.current = null }, [accountId, projectId, requestedExpert])
   const [modelChoice, setModelChoice] = useState<string>()
   const [thinkingChoice, setThinkingChoice] = useState<{ model: string; value: ModelThinking } | null>(null)
   const [mode, setMode] = useState<SessionPermissionMode>('auto')
@@ -212,6 +211,14 @@ export function HomePage() {
             primary={designPrimary}
             disabled={!ready || busy}
             onPrimaryChange={(primary, category) => {
+              if (primary === designPrimary) {
+                setDesignPrimary(undefined)
+                setDesignCategory(undefined)
+                setSelectedStyle(null)
+                setSelectedSystem(null)
+                setDesign(genericDesignTask())
+                return
+              }
               selectExpert('monkeyai-design')
               const nextContext = styleContextForPrimary(primary)
               const styleStillFits = Boolean(nextContext && selectedStyle?.ref.id.startsWith(`${nextContext}-`))
@@ -231,12 +238,6 @@ export function HomePage() {
             newSession
             appearance={designMode ? design?.designType === 'video' ? 'video' : 'canvas' : 'default'}
             placeholder={designMode ? t('home.designPlaceholder') : undefined}
-            headerSlot={design && designPrimary ? <DesignSelectionChip
-              primary={designPrimary}
-              template={selectedTemplate && selectedTemplate.ref.id === design.templateRef?.id ? selectedTemplate : undefined}
-              disabled={busy}
-              onRemove={() => { setDesignPrimary(undefined); setDesignCategory(undefined); setSelectedTemplate(null); setSelectedStyle(null); setSelectedSystem(null); setDesign(genericDesignTask()) }}
-            /> : undefined}
             designControls={design && styleContextForPrimary(designPrimary) ? <>
               <DesignResourcePicker resource="style" compact context={styleContextForPrimary(designPrimary)} selected={selectedStyle} disabled={busy} onSelect={item => { setSelectedStyle(item); setDesign(current => current ? { ...current, styleRef: item?.ref ?? null } : current) }} />
               <DesignResourcePicker resource="design-system" compact selected={selectedSystem} disabled={busy} onSelect={item => { setSelectedSystem(item); setDesign(current => current ? { ...current, designSystemRef: item?.ref ?? null } : current) }} />
@@ -305,7 +306,6 @@ export function HomePage() {
           loading={designCatalogLoading}
           onRetry={retryDesignCatalog}
           onUse={(item) => {
-            setSelectedTemplate(item)
             if (design.designType === 'prototype' || design.designType === 'slide_deck') {
               const request = t(design.designType === 'prototype' ? 'design.prototypeTemplateRequest' : 'design.pptxTemplateRequest', { name: item.name })
               const style = (item.examplePrompt || item.description || '').trim()

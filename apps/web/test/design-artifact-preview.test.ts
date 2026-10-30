@@ -196,9 +196,11 @@ test('web prototype, PPTX and video tasks are selectable and respect the disable
   }
 })
 
-test('selected video task is shown in the composer header', () => {
+test('selected design type stays on the category button instead of a composer chip', () => {
   const homeSource = readFileSync(new URL('../src/pages/HomePage.tsx', import.meta.url), 'utf8')
-  assert.match(homeSource, /headerSlot=\{design && designPrimary \? <DesignSelectionChip/)
+  assert.doesNotMatch(homeSource, /DesignSelectionChip/)
+  assert.doesNotMatch(homeSource, /headerSlot=\{design && designPrimary/)
+  assert.match(homeSource, /primary === designPrimary/)
   assert.doesNotMatch(homeSource, /designPrimary !== ['"]video['"]/)
   assert.doesNotMatch(homeSource, /designPrimary !== ['"]logo['"]/)
   assert.doesNotMatch(homeSource, /designPrimary !== ['"]image['"]/)

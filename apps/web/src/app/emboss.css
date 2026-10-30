@@ -1566,7 +1566,20 @@
   background: transparent;
 }
 
-:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .conversation-composer .composer-frame button:not(:where(.composer-send, .bg-primary)):not(.design-selection-chip > button):not(.composer-options):not(:disabled):is(:hover, [aria-expanded='true']),
+/* 添加按钮是实心控件。上面的透明底和悬停浅底都不能把它抹回占位。 */
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .conversation-composer .composer-frame .composer-header .composer-attachment,
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .conversation-composer .composer-frame .composer-header .composer-attachment:is(:hover, :focus-visible, :active){
+  border: 1px solid color-mix(in oklab, var(--foreground) 14%, var(--border));
+  border-radius: 12px;
+  background: color-mix(in oklab, var(--muted) 72%, var(--card));
+  color: var(--foreground);
+  box-shadow: none;
+}
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .conversation-composer .composer-frame .composer-header .composer-attachment:is(:hover, :focus-visible){
+  background: color-mix(in oklab, var(--muted) 100%, var(--card));
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .conversation-composer .composer-frame button:not(:where(.composer-send, .bg-primary)):not(.design-selection-chip > button):not(.composer-header .composer-attachment):not(.composer-options):not(:disabled):is(:hover, [aria-expanded='true']),
 :root:is([data-theme='century-blue'], [data-theme='textured-gray']) .app-sidebar [data-slot='sidebar-inner'] :is(button, a):not(:disabled):is(:hover, [aria-expanded='true']),
 :root:is([data-theme='century-blue'], [data-theme='textured-gray']) .app-sidebar .sidebar-session[data-menu-open] > [data-sidebar='menu-button']{
   background: color-mix(in oklab, var(--emboss-ink) 7%, transparent);
@@ -1656,6 +1669,8 @@
 :root[data-theme='century-blue'] .design-category-row button[aria-pressed='true'],
 :root[data-theme='century-blue'] .design-category-row button[aria-pressed='true']:is(:hover, :focus-visible, :active){
   border-color: oklch(0.68 0.014 250);
+  background: color-mix(in oklab, var(--foreground) 8%, var(--emboss-paper));
+  color: var(--foreground);
   box-shadow: none;
 }
 

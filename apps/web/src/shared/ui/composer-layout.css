@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖输入框的显式 appearance、展开状态、换算到 fixed 包含块的内容区边界与圆角，以及全局设计变量。
- * [OUTPUT]: 提供顶部内容行、实时画布选区提示、选区叉按钮不收缩、画布外观、展开浮层和缩略图布局，新建任务保留项目选择底栏，工具栏按卡片宽度适配。
+ * [OUTPUT]: 提供顶部内容行、实时画布选区提示、选区叉按钮不收缩、画布外观、展开浮层和缩略图布局，新建任务保留项目选择底栏，工具栏按卡片宽度适配。画布添加按钮是实心控件，和类型标签同一行；附件缩略图另起一行并与添加按钮左对齐。
  * [POS]: 共享 composer.css 导入的输入区域布局；队列独立于展开和附件按钮的定位区域。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -81,10 +81,16 @@
 }
 /* -- 顶部内容正常占位，类型和附件不再叠加输入区的顶部留白。 -- */
 .conversation-composer[data-canvas-layout] .composer-header {
-  flex-direction: row;
-  align-items: flex-start;
-  gap: 8px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
   padding: var(--composer-canvas-inset) calc(var(--composer-canvas-inset) + 2.5rem) 8px var(--composer-canvas-inset);
+}
+.conversation-composer[data-canvas-layout] .composer-header-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
 }
 .conversation-composer[data-canvas-layout] .composer-header-content {
   display: flex;
@@ -113,6 +119,17 @@
 .conversation-composer[data-canvas-layout] .composer-attachment:hover {
   border-color: color-mix(in srgb, var(--foreground) 32%, var(--border));
   background: color-mix(in srgb, var(--muted) 48%, transparent);
+}
+/* 会话输入区的加号是已完成的按钮，不再用虚线占位。图片和视频画布里的添加槽仍走上面的虚线。 */
+.conversation-composer[data-canvas-layout] .composer-header .composer-attachment {
+  border: 1px solid color-mix(in srgb, var(--foreground) 14%, var(--border));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--muted) 65%, var(--card));
+  color: var(--foreground);
+}
+.conversation-composer[data-canvas-layout] .composer-header .composer-attachment:hover {
+  border-color: color-mix(in srgb, var(--foreground) 28%, var(--border));
+  background: color-mix(in srgb, var(--muted) 100%, var(--card));
 }
 .conversation-composer[data-canvas-layout] .composer-attachment-icon {
   width: 15px;
@@ -148,11 +165,31 @@
   border: 0;
 }
 .conversation-composer[data-canvas-layout] .design-selection-chip {
+  height: var(--composer-attachment-size);
+  align-self: center;
+  gap: 0;
   max-width: 100%;
   margin: 0;
+  padding: 0 4px 0 12px;
+}
+.conversation-composer[data-canvas-layout] .design-selection-chip button {
+  width: auto;
+  min-width: 28px;
+  height: 28px;
+  margin: 0;
+  padding: 0 8px 0 10px;
+  border-radius: 8px;
+  background: transparent;
 }
 .conversation-composer[data-canvas-layout] .composer-attachments {
   padding: 0;
+  gap: 8px;
+}
+.conversation-composer[data-canvas-layout] .composer-header > .composer-attachments {
+  width: 100%;
+}
+.conversation-composer[data-canvas-layout] .composer-file-image .attachment-image[data-variant='thumb'] {
+  border-radius: 10px;
 }
 /* 展开态：在页面内容区内居中，面板尺寸与遮罩使用同一组边界。
    层级压在菜单/提示浮层（z-index 50）之下，展开时工具条上弹的菜单和提示才不会被面板盖住。 */

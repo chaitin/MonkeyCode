@@ -165,7 +165,7 @@
 .design-category-row button:nth-child(9) { animation-delay: 436ms; }
 .design-category-row button:nth-child(n + 10) { animation-delay: 488ms; }
 .design-category-row button:hover:not(:disabled) { background: var(--muted); color: var(--foreground); }
-.design-category-row button[aria-pressed="true"] { border-color: color-mix(in srgb, var(--foreground) 20%, var(--border)); background: var(--muted); color: var(--foreground); }
+.design-category-row button[aria-pressed="true"] { border-color: color-mix(in srgb, var(--foreground) 42%, var(--border)); background: color-mix(in srgb, var(--foreground) 8%, var(--background)); color: var(--foreground); }
 .design-category-row button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .design-category-row button:disabled { cursor: not-allowed; opacity: .55; }
 .design-selection-chip {
