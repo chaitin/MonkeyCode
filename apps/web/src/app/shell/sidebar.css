@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖共享侧栏组件结构、壳层类名与主题令牌。
- * [OUTPUT]: 定义品牌图标与双行文字等高、侧栏折叠、悬停浮层边界、会话状态、项目操作、菜单与账号行布局。产品名 16px，导航和项目行 15px，会话标题 13px，分组标题 13px，会话行之间留 6px。账号头像展开后仍是 28px，左边和底边与收起态对齐。
+ * [OUTPUT]: 定义品牌图标与双行文字等高、侧栏折叠、悬停浮层边界、会话状态、项目操作、菜单与账号行布局。产品名 16px，导航和项目行 15px，会话标题 13px，分组标题 13px，会话行之间留 6px。归档行右侧常驻时间，宽屏下三个点只在时间被指到时出现。账号头像展开后仍是 28px，左边和底边与收起态对齐。
  * [POS]: 工作台侧栏样式；业务状态由壳层组件传入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -236,8 +236,8 @@
 }
 
 /* 会话与项目的标题：⋯ 是绝对定位浮在行上的，不占位置，所以标题平时就用满整行，末尾做渐变淡出而不是
-   切出一个省略号（两者一起出现很脏，所以显式关掉 text-overflow）。鼠标浮上来或键盘落到这一行时，标题
-   向左滚动露出末尾，同时把淡出区加宽到盖住 ⋯ 那一片，文字从它底下淡掉而不是被硬切。
+   切出一个省略号（两者一起出现很脏，所以显式关掉 text-overflow）。鼠标浮上来或键盘落到这一行时，标题停在原地，
+   只把淡出区加宽到盖住 ⋯ 那一片，文字从它底下淡掉而不是被硬切，也不向左滚动。会话的完整标题在悬停信息卡里看。
    两个长度要注册成自定义属性才动得起来；不支持 @property 的浏览器只是瞬间切换，不影响可读性。 */
 @property --sidebar-title-fade {
   syntax: '<length>';
@@ -254,7 +254,6 @@
      文字必须在够到它之前就透明——半透明的字叠在图标上，字和图标就都看不清了。 */
   --sidebar-title-fade: 26px;
   --sidebar-title-clear: 0px;
-  container-type: inline-size;
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -263,25 +262,11 @@
   mask-image: linear-gradient(to right, #000 calc(100% - var(--sidebar-title-fade)), transparent calc(100% - var(--sidebar-title-clear)));
   transition: --sidebar-title-fade 200ms ease, --sidebar-title-clear 200ms ease;
 }
-.app-sidebar .sidebar-title > span {
-  display: inline-block;
-  transition: transform 180ms ease;
-}
 /* 悬停时 ⋯ 浮上来：没有槽位的行（项目行、没有状态点的会话行）靠淡出躲开它；有槽位的行一并拉宽，只是收尾更柔和 */
 .app-sidebar [data-sidebar='menu-item'] > [data-sidebar='menu-button']:is(:hover, :focus-visible) > .sidebar-title,
 .app-sidebar [data-sidebar='menu-item'] > [data-sidebar='menu-button']:has(~ [data-sidebar='menu-action']:is(:hover, :focus-visible, [aria-expanded='true'])) > .sidebar-title {
   --sidebar-title-fade: 34px;
   --sidebar-title-clear: 18px;
-}
-/* 位移量用容器查询算，不需要量文字：100cqw 是可见宽度，100% 是文字自身宽度，末尾停在淡出区起点（那里还是
-   全不透明，所以最后一个字是清楚的，也离 ⋯ 足够远）；放得下的标题算出来是正数，min() 取 0，不动。
-   时长固定，长标题走得快一些。 */
-@media (prefers-reduced-motion: no-preference) {
-  .app-sidebar [data-sidebar='menu-button']:is(:hover, :focus-visible) > .sidebar-title > span,
-  .app-sidebar [data-sidebar='menu-button']:has(~ [data-sidebar='menu-action']:is(:hover, :focus-visible, [aria-expanded='true'])) > .sidebar-title > span {
-    transform: translateX(min(0px, calc(100cqw - 100% - var(--sidebar-title-fade))));
-    transition: transform 1.6s linear 320ms;
-  }
 }
 
 .app-sidebar .sidebar-project-toggle {
@@ -358,12 +343,14 @@
   position: relative;
 }
 /* 展开后头像不另起尺寸，也不换位置：左边距和底边距与收起态相同，名字只在右侧长出来。
-   行高收成 32px，避免头像在更高的行里被重新居中后上移。 */
+   行高收成 32px，避免头像在更高的行里被重新居中后上移。
+   头像贴着左缘，组件自带的裁切加 8px 圆角会把脸的左边切掉；这里放开裁切，圆角收到和头像一样的 7px。 */
 .app-sidebar .sidebar-user-button {
   height: 32px;
   padding: 0 36px 0 0;
   gap: 9px;
-  border-radius: 8px;
+  overflow: visible;
+  border-radius: 7px;
 }
 .app-sidebar .sidebar-user[data-menu-open] .sidebar-user-button {
   background: var(--sidebar-accent);
@@ -440,6 +427,100 @@
 .sidebar-popup {
   min-width: 156px;
 }
+/* 账户卡片不跟侧栏那一行等宽。名字和邮箱留在行上，这里只放余额和去处。
+   选择器压过菜单默认的锚点宽度，避免窄行把两个数字挤成两行。 */
+.sidebar-account-card[data-slot='dropdown-menu-content'] {
+  width: min(18rem, calc(100vw - 24px));
+  min-width: min(18rem, calc(100vw - 24px));
+  padding: 8px;
+  border-radius: 12px;
+}
+.sidebar-account-card [data-slot='dropdown-menu-item'],
+.sidebar-account-card [data-slot='dropdown-menu-sub-trigger'] {
+  min-height: 36px;
+  border-radius: 8px;
+}
+.sidebar-account-status {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 6px 6px 8px;
+}
+.sidebar-account-card [data-slot='dropdown-menu-item'].sidebar-account-figures {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+  width: auto;
+  height: auto;
+  align-items: start;
+  margin: 0;
+  padding: 4px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.sidebar-account-card [data-slot='dropdown-menu-item'].sidebar-account-figures:is(:hover, :focus, :focus-visible) {
+  background: var(--accent);
+  color: inherit;
+}
+.sidebar-account-figure {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+.sidebar-account-figure-label {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--muted-foreground);
+}
+.sidebar-account-figure-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 18px;
+  line-height: 22px;
+  font-weight: var(--weight-medium);
+  font-variant-numeric: tabular-nums;
+}
+.sidebar-account-note {
+  margin: 0;
+  padding: 4px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--muted-foreground);
+}
+.sidebar-account-card [data-slot='dropdown-menu-item'].sidebar-account-action {
+  justify-content: center;
+  min-height: 32px;
+  margin: 0 6px 2px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--background);
+  font-weight: var(--weight-medium);
+}
+.sidebar-account-card [data-slot='dropdown-menu-item'].sidebar-account-action:is(:hover, :focus, :focus-visible) {
+  background: var(--muted);
+  color: var(--foreground);
+}
+.sidebar-account-card [data-slot='dropdown-menu-item'].sidebar-account-action.is-solid,
+.sidebar-account-card [data-slot='dropdown-menu-item'].sidebar-account-action.is-solid:is(:hover, :focus, :focus-visible) {
+  border-color: transparent;
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+.sidebar-account-chevron,
+.sidebar-account-aside {
+  margin-left: auto;
+  color: var(--muted-foreground);
+}
+.sidebar-account-aside {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
 /* 排序菜单浮在侧栏外面，可用宽度是按锚点算的：选项短，但别让它在窄一点的窗口里把“更新时间”折成两行 */
 .sidebar-sort-popup [data-slot='dropdown-menu-radio-item'] {
   white-space: nowrap;
@@ -515,16 +596,62 @@
   margin: 0 0 2px 12px;
 }
 
-/* 归档组是次要内容：会话行更矮、行距更紧，字号仍与其它会话一致，文件夹行不变 */
+/* 归档组是次要内容：会话行更矮、行距更紧，字号仍与其它会话一致，文件夹行不变。
+   行尾常驻归档时间。三个点不跟整行悬停出现，只在鼠标停到时间上、键盘落到这一行或菜单展开时顶上来，时间让开。 */
 .app-sidebar .sidebar-archived [data-slot='sidebar-menu'] {
   gap: 0;
 }
 .app-sidebar .sidebar-archived [data-sidebar='menu-button']:not(.sidebar-folder-toggle) {
   height: 26px;
 }
+.app-sidebar .sidebar-archived .sidebar-session > [data-sidebar='menu-button'] {
+  padding-right: 76px;
+}
+.app-sidebar .sidebar-archived .sidebar-archived-time {
+  position: absolute;
+  top: 0;
+  right: 8px;
+  z-index: 1;
+  display: flex;
+  height: 100%;
+  align-items: center;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+}
+.app-sidebar .sidebar-archived [data-sidebar='menu-action'] {
+  z-index: 2;
+}
+@media (width >= 48rem) {
+  .app-sidebar .sidebar-archived [data-sidebar='menu-action'] {
+    opacity: 0;
+  }
+}
+.app-sidebar .sidebar-archived .sidebar-session:is(
+  :has(.sidebar-archived-time:hover),
+  :has(> [data-sidebar='menu-button']:focus-visible),
+  :has(> [data-sidebar='menu-action']:is(:hover, :focus-visible, [aria-expanded='true']))
+) > [data-sidebar='menu-action'] {
+  opacity: 1;
+}
+.app-sidebar .sidebar-archived .sidebar-session:is(
+  :has(.sidebar-archived-time:hover),
+  :has(> [data-sidebar='menu-action']:is(:hover, :focus-visible, [aria-expanded='true']))
+) > .sidebar-archived-time {
+  opacity: 0;
+}
 .app-sidebar .sidebar-archived [data-sidebar='menu-action'],
 .app-sidebar .sidebar-archived .sidebar-status {
   top: 3px;
+}
+@media (width < 48rem) {
+  .app-sidebar .sidebar-archived .sidebar-session > [data-sidebar='menu-button'] {
+    padding-right: 100px;
+  }
+  .app-sidebar .sidebar-archived .sidebar-archived-time {
+    right: 28px;
+  }
 }
 
 /* 折叠的项目行和归档文件夹行尾也常驻一个槽位，放其下任务合成的圆点；和会话行一样，悬停或菜单展开时让位给 ⋯ */

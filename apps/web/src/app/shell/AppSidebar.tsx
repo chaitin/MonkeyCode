@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖会话与项目投影、SidebarBrand、DeviceSwitcher、SidebarUserMenu、名称表单、搜索弹窗开关和壳层传入的宽度保存回调。
- * [OUTPUT]: 提供设备切换、搜索与会话导航，未打开任务也展示后台运行标记；新建入口仅展示图标与名称，点击请求聚焦输入框；会话行悬停展示完整标题、设备、分类和更新时间；提供项目操作、批量选择、底部账号卡片与侧栏调宽。
+ * [OUTPUT]: 提供设备切换、搜索与会话导航，未打开任务也展示后台运行标记；新建入口仅展示图标与名称，点击请求聚焦输入框；会话行图标跟随当前执行专家，悬停展示完整标题、设备、分类和更新时间；归档行右侧展示归档时间，鼠标停在时间上才换成三个点；提供项目操作、批量选择、底部账号卡片与侧栏调宽。
  * [POS]: 工作台侧栏组合层；品牌展示、底部账号卡片与项目名称表单由子组件承担，搜索本身在 SearchDialog 弹窗里。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -9,13 +9,11 @@ import { useTranslation } from 'react-i18next'
 import { NavLink, useLocation, useNavigate } from 'react-router'
 import { HugeiconsIcon } from '@hugeicons/react'
 import {
-  AiBeautifyIcon,
   Alert02Icon,
   Archive02Icon,
   ArchiveRestoreIcon,
   ArrowDown01Icon,
   ArrowRight01Icon,
-  BubbleChatIcon,
   Cancel01Icon,
   CheckmarkSquare02Icon,
   Delete02Icon,
@@ -29,6 +27,7 @@ import {
   PinOffIcon,
   Search01Icon,
 } from '@hugeicons/core-free-icons'
+import { SessionExpertIcon } from './SessionExpertIcon'
 import { SessionHoverCard, useSessionHoverCard } from './SessionHoverCard'
 import { SidebarBrand } from './SidebarBrand'
 import { useSearchable, useSearchDialog } from './search-dialog'
@@ -69,6 +68,7 @@ import { badgeOrder, hasPendingStyleChoice, rollupBadgeStatus, sessionBadgeStatu
 import { hasRunningAgents } from '@/features/sessions/attention'
 import { SessionStatusBadge } from '@/features/sessions/SessionStatus'
 import { groupSessions, isArchived, projectTasks, sessionLabel, splitByProject, type ProjectFolder, type TimeGroupKey } from '@/features/sessions/session-groups'
+import { archivedListTimeLabel } from './archived-time'
 import type { Project, SessionDeleteOptions } from '@monkeyai/protocol'
 import { useProjects } from '@/features/projects/store'
 import { CreateProjectDialog } from '@/features/projects/CreateProjectDialog'
@@ -497,7 +497,7 @@ export function AppSidebar({ onResize }: { onResize?: (width: number) => void } 
                       <HugeiconsIcon icon={expanded ? ArrowDown01Icon : ArrowRight01Icon} size={12} strokeWidth={1.6} />
                       {/* 文件夹是在应用之外消失的，侧栏照常可点就只会让人一路点到发消息才失败 */}
                       <HugeiconsIcon icon={project.missing ? Alert02Icon : FolderOpenIcon} size={15} strokeWidth={1.5} />
-                      <span className={cn('sidebar-title', project.missing && 'text-muted-foreground')}><span>{project.name}</span></span>
+                      <span className={cn('sidebar-title', project.missing && 'text-muted-foreground')}>{project.name}</span>
                     </SidebarMenuButton>
                     {/* 折叠时行尾槽位里是其下任务合成的圆点；和会话行一样，悬停时让位给排序和 ⋯ */}
                     {projectBadges[position] && <span className="sidebar-status"><SessionStatusBadge status={projectBadges[position].status} compact pulse /></span>}
@@ -730,6 +730,7 @@ function SessionSidebarItem({ session: s, pathname, selected, selecting, menuOpe
   const to = `/sessions/${s.id}`
   const archived = isArchived(s)
   const label = sessionLabel(s, t('nav.newSession'))
+  const archivedTime = archived ? archivedListTimeLabel(s.archivedAt || s.updatedAt, t) : null
   const designType = s.design ? s.design.initialArtifactType || s.design.designType || 'unspecified-design' : undefined
   return (
     <SidebarMenuItem
@@ -760,13 +761,14 @@ function SessionSidebarItem({ session: s, pathname, selected, selecting, menuOpe
           void navigate(to, { flushSync: true, replace: location.pathname === to && !location.search && !location.hash })
         }} />}>
         <span className="inline-flex size-3.5 shrink-0 items-center justify-center" aria-hidden="true">
-          <HugeiconsIcon icon={s.design ? AiBeautifyIcon : BubbleChatIcon} size={14} strokeWidth={1.6} className="text-muted-foreground" />
+          <SessionExpertIcon session={s} />
         </span>
-        <span className="sidebar-title"><span>{label}</span></span>
+        <span className="sidebar-title">{label}</span>
       </SidebarMenuButton>
       {/* 状态点和 ⋯ 共用行尾同一个槽位：平时是状态点，鼠标浮上来或菜单展开时换成 ⋯。
           槽位由 CSS 常驻留出，所以有没有状态点，标题的右边缘都在同一条线上。 */}
       {status && <span className="sidebar-status"><SessionStatusBadge status={status} compact pulse /></span>}
+      {archivedTime && <span className="sidebar-archived-time">{archivedTime}</span>}
       <DropdownMenu>
         <DropdownMenuTrigger render={<SidebarMenuAction showOnHover aria-label={t('nav.rename')} />}>
           <HugeiconsIcon icon={MoreHorizontalIcon} size={16} />

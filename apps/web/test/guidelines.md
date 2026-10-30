@@ -5,9 +5,8 @@
 成员清单：
 
 - `session-list-sync.test.ts`：验证跨窗口创建、摘要更新、后台运行标记与完成提醒；创建回执不得覆盖已确认状态；列表读取期间重放增删改通知，并合并并发读取；覆盖账号切换与失败重试。
-- `session-creation-page.test.ts`：验证创建前即展示原文附件与状态，创建成功替换真实路由、交接未卸载时不回首页、真实路由落地后回收及返回历史正确、重复清理不影响其他任务，失败返回原稿，离开后不抢导航，刷新不重放请求。
 
-- `ui-precision.browser.mjs`：隔离 Electron 的四主题视觉回归；覆盖六档应用缩放和四档模拟设备缩放，检查画布/对话占比、工具条可达、页头居中、图片输入紧凑与展开、长描述保留及冰川蓝小字样式；报告和截图写临时目录，不能代替反馈设备实机验收。
+- `ui-precision.browser.mjs`：隔离 Electron 的四主题视觉回归；覆盖六档应用缩放和四档模拟设备缩放，检查画布/对话占比、工具条可达、页头居中、图片输入紧凑与展开、长描述保留、冰川蓝画布与外壳分层及小字样式；报告和截图写临时目录，不能代替反馈设备实机验收。
 
 - `design-media-upload.test.ts`：设计二进制上传的原始 Blob、动态票据、目标隔离、远程拒绝、取消、HTTP 错误和确认偏移；错误不重试，不触碰 MCP 和通知。
 - `capabilities.test.ts`：真实 MCP SDK 的 HTTP 413 不被 Connection closed 覆盖，不关闭并发请求或重复提交，保留通知恢复。`media-project-canvas-export.test.ts` 覆盖 88 秒 WAV 的分块原字节传输、本地 30 MiB 限额以及两个分离上传的失败回收；`design-canvas-video.test.ts` / `canvas-lock-isolation.test.ts` 验证分离用上传凭证一次提交及独立任务锁。
@@ -96,7 +95,7 @@
 - `composer-surfaces.browser.mjs`：真实首页、普通/设计会话和侧栏；验证壁纸下四主题、桌面/窄窗的斜杠命令与会话文件候选保持绝对定位，收起态浮在输入框外侧、展开态留在工具栏上方，不撑高输入框、不越界、不被裁切或壁纸遮挡，关闭后保留草稿与焦点；新增双帧浅色 GIF 下四主题、桌面/窄窗、0%/25%/100% 界面透明度的输入区底色下限、单层承托、失焦阴影、聚焦环及布局不跳动、展开态和草稿保持回归；验证浅色首页普通/设计任务在桌面与窄窗失焦后边框仍清晰，聚焦时加深并显示淡外圈，再次聚焦可恢复且布局不变、无内层双环；验证冰川蓝/磨砂灰桌面与窄窗中输入框整块浮雕、内部按钮及侧栏平整，覆盖发送彩色金属圈保留及可用/禁用/按下、键盘焦点、完全信任警示色、模型和设备菜单、多选标记、展开输入与首页任务切换、草稿保持及基础深浅主题隔离；截图写临时目录。
 - `canvas-toolbar-preview.html` / `canvas-toolbar-preview.tsx` / `canvas-toolbars.browser.mjs`：真实 DesignCanvas 和隔离 ACP/MCP；验证两个浮雕主题的桌面/窄栏、图片/HTML 容器工具条只浮起底板、内部按钮平整、悬停/选中/键盘焦点、工具切换/小地图/缩放、危险操作和原有定位；对照基础深浅主题不变，并保存前后截图。
 - `canvas-download.browser.mjs`：复用工具条验收页，覆盖四主题与图片/HTML/视频三类容器的下载入口，保持半透明灰底、白色图标、比例圆角及背景模糊，验证菜单展开/关闭焦点恢复、白色键盘焦点与空容器禁用，不被浮雕下拉规则覆盖。
-- `dropdown-preview.html` / `dropdown-preview.tsx` / `dropdowns.browser.mjs`：真实主题、选择列表、菜单及子菜单、SelectField、自定义图片模型及参数入口与积分页面验收；对照冰川蓝/质感灰的凸起按钮和紧凑列表仅配色不同，验证尺寸/圆角/间距/阴影几何完全一致；图片容器输入框的模型名和比例入口保持平整（透明底、无外阴影、7px 圆角），悬停铺实色浅底且不恢复凸起，弹出的模型列表和参数面板仍用紧凑列表皮肤；覆盖选中/禁用/焦点、按钮外侧锚定、桌面/窄窗、边缘翻转、滚动跟随、长列表、模态和原生顶层容器，并对照其他主题的原有定位及样式。
+- `dropdown-preview.html` / `dropdown-preview.tsx` / `dropdowns.browser.mjs`：真实主题、选择列表、菜单及子菜单、SelectField、自定义图片模型及参数入口与积分页面验收；对照冰川蓝/质感灰的按钮和紧凑列表，验证尺寸/圆角/间距一致；磨砂灰保留凸起阴影，冰川蓝用实色细线且不能有模糊半径；图片容器输入框的模型名和比例入口保持平整（透明底、无外阴影、7px 圆角），悬停铺实色浅底且不恢复凸起，弹出的模型列表和参数面板仍用紧凑列表皮肤；覆盖选中/禁用/焦点、按钮外侧锚定、桌面/窄窗、边缘翻转、滚动跟随、长列表、模态和原生顶层容器，并对照其他主题的原有定位及样式。
 - `search-fields.browser.mjs`：用生产 CSS 验证冰川蓝和磨砂灰的九类搜索结构在桌面及窄栏下统一为地址栏同色的胶囊形内凹槽，组合框聚焦前后均无双层背景和阴影，焦点可见且可编辑；对照基础深浅主题和普通输入不变，截图写临时目录。
 - `ui-consistency.test.ts`：页头面板入口保持可见、展开态与重复点击收起、设计对话入口隔离；目录失败重试与空态区分、不可用入口说明、减少动态效果滚动，以及实心主操作正确配对 primary / primary-foreground，避免深色主题文字失去对比度。
 - `ui-consistency-preview.html` / `ui-consistency-preview.tsx`：包含真实审批卡、授权提示与底栏权限切换的隔离场景；完整普通/设计会话面板、真实页头、基础控件、音频模态、媒体工程及独立调整栏的隔离验收夹具，不连接真实账号或调用模型；调整栏复用真实组件和父级样式，覆盖五种片段类型与长标题；typography 场景交给 typography-preview，复用同一生产样式和隔离运行时。
@@ -158,7 +157,7 @@
 - `file-links.test.ts`：签发链接归一到设备代理、签发合并、单次续签、权限拒绝和保存位置复用；跨设备与跨会话引用在任何读取前拒绝，已归一链接不依赖原文件域名。
 - `operation-recovery.test.ts`：恢复查询与定位，存储失败的重试进度、结果和详情；恢复输入只写草稿，保护已提交消息和已有草稿。
 - `custom-accent.browser.mjs`：真实工作台外观分区的自定义入口、取色/色号同步、非法/短色号、键盘选择、系统明暗切换、重开恢复及四种主题/窄屏中英文截图。
-- `accent-color.test.ts`：覆盖自定义色对比度、输入提交/撤销、跨主题变量更新、切回预设清理；验证主题色清单与 theme.css 色值、中英文名称一一对应，Tailwind 映射与兜底存在，填充、悬停与页面主色在两种模式下的对比度，默认墨色与 preset 一致、浮雕主题的主按钮/发送/开关/侧栏跟随所选主题色且不覆盖焦点色，冰川蓝和磨砂灰的弹窗关闭钮与设置左侧未选中项悬浮使用实色并取消颜色过渡，选中项不套这层灰；设置打开时弹窗、确认框和筛选浮层里的按钮、输入不再凸起或内凹，主操作保留实心主题色，弹窗外的描边按钮仍凸起，以及设置色块在普通和浮雕主题下写入偏好并同步到根元素。
+- `accent-color.test.ts`：覆盖自定义色对比度、输入提交/撤销、跨主题变量更新、切回预设清理；验证主题色清单与 theme.css 色值、中英文名称一一对应，Tailwind 映射与兜底存在，填充、悬停与页面主色在两种模式下的对比度，默认墨色与 preset 一致、浮雕主题的主按钮/发送/开关/侧栏跟随所选主题色且不覆盖焦点色，冰川蓝和磨砂灰的弹窗关闭钮与设置左侧未选中项悬浮使用实色并取消颜色过渡，选中项不套这层灰；冰川蓝正文是中性灰并关闭液晶亚像素，避免重影，深度不压成近黑，会话名比导航浅一档；冰川蓝浮雕变量不再带模糊半径，用户气泡用实线；设置打开时弹窗、确认框和筛选浮层里的按钮、输入不再凸起或内凹，主操作保留实心主题色，弹窗外的描边按钮仍凸起，以及设置色块在普通和浮雕主题下写入偏好并同步到根元素。
 - `canvas-recent-results.browser.mjs`：真实组件与生产 CSS 的浏览器回归；覆盖深浅主题、240–900px 画布、多位计数和长标题，检查说明不挤成竖排、提示居中且不溢出、按钮可见且不重叠。
 - `canvas-recent-results.test.ts`：旧作品、空占位与普通平移不抢镜头；视野外新增结果按出现顺序显式定位，点击前显示目的地，已定位结果不跨容器复活。Agent 只在当前容器内自动呈现非空文本，主画布收纳后跟到可见组卡，不主动切换容器；自动呈现与用户选中用不同回调，手动操作时只保留提示。`design-canvas-groups.test.ts` 验证普通异步组卡不改手动视图、显式定位进入目标容器并完整呈现新结果，且不改节点几何。
 - `text-whiteboard.test.ts`：真实富文本预览/编辑/Markdown 保存、历史草稿恢复（隐藏旧数据开头空容器及纯空白版本、从实际文稿按保存时类型独立编号为「想法 1、故事方案 1、故事方案 2、剧本 1」等，单份也带序号、缺失阶段按想法、跨阶段往返不重置同类计数且保留原顺序时间；仅有空占位时隐藏入口，不删除数据且保留后续主动清空版本）、旧纯文本兼容、恶意标记不执行、并发文稿更新阻止覆盖；来源变化不展示同步或上游状态提示，正常迭代不要求额外操作，仅保留当前文稿并发写入的冲突保护；卡片只展示正文/空白文案、不放操作按钮，工具栏无重复编辑按钮，不显示双击编辑提示，初始化或只读状态切换不误标为未保存；以真实编辑器文档基线验证空稿、非规范 Markdown 与旧纯文本在相同文档替换、撤销回原稿、恢复相同历史时不误报退出确认，也不为无改动保存重写格式；真实画布双击进入独立白板，覆盖指针捕获重定向至视口与最上层遮挡，锁定/处理中不进入，加载卡片真实样式验证正文维持指针穿透；删除、工具/平移/缩放和撤销重做不泄漏到画布，Cmd+S 只提交文稿；编辑器不展示固定制作阶段条，旧阶段记录不改变编辑器职责；普通文本点击「生成分镜」仅提交本次分镜意图，不提前修改制作记录，不再打开第二套面板或自动授予费用；制作忙碌不全局禁止空闲文稿保存。
@@ -320,6 +319,7 @@
 - `session-reconnect.test.ts`：重连退避、手动重试、本机中断投影及远程断线保留状态，含未打开任务的后台运行标记，重新接收执行端状态后更新。
 - `session-results.test.ts`：通过真实文件协调器验证本机预览；覆盖 HTML 文件入口的滚动兜底与源码不变、快照缓存、动画跟踪、取消与卸载清理，以及显隐诊断上报。
 - `session-skill-commands.test.ts`：回归场景包括：skill commands come from the expert first, then enabled library skills with a real command name; case-insensitive name clashes are dropped。
+- `session-creation-page.test.ts`：验证创建前即展示原文附件与状态，创建成功替换真实路由、交接未卸载时不回首页、真实路由落地后回收及返回历史正确、重复清理不影响其他任务，失败返回原稿，离开后不抢导航，刷新不重放请求。
 - `session-create.test.ts`：验证创建回执先于首条提交确认、初始化门禁与失败释放；验证宿主关闭设计能力时普通任务与首条消息可提交；现代版保留媒体、设计 profile 和能力缺失报错。
 - `session-store.test.ts`：验证模式失败后重读已确认值且不重发变更；文件摘要在分页和实时变化期间保留，输入入队前占位持续到运行时确认。
 - `session-tasks-ui.test.ts`：回归场景包括：the task list groups running and finished work, opens sub-agent transcripts, stops commands and shows their live output；页头子任务入口在冰川蓝和磨砂灰不套用弹出按钮凸起，悬停铺实色，键盘焦点保留描边；回到最新不套用描边按钮凸起，只留细边和向下淡阴影。
@@ -328,11 +328,14 @@
 - `settings-editors.test.ts`：专家与技能通过共享创建向导分流，技能手动编辑、ZIP 和文件夹导入沿用预览与确认链路；更多操作里的 Markdown 排版开关默认勾选，点一下关掉且菜单不收起，并把布尔值交给宿主。回归场景包括：capability skills offer only additional skills and omit expert metadata and native supplied skills；共享弹窗分组标签页不输入关键词即按树列出分组（根组置顶且可共享给全部成员、子组嵌套并按名称排序、上级已共享的下级有标记）、切换标签不重复加载、关键词搜索平铺与清空恢复树，以及旧服务端不支持列出时的提示与重试；技能导入结果把 skill_package_rejected 翻成固定提示；专家依赖列表的查找框按标识、命令名、slug、显示名和各语言名称/描述过滤，只影响当前列表，无匹配有提示，收起后保留筛选以便直接勾选结果，重新打开保留检索词，清空才恢复全部行；技能与连接器显示名被翻译时括号里补命令名或服务端 slug，未翻译或缺 slug 时不补；专家信息弹窗按本地化描述显示头部，空规则整块隐藏，技能两列卡片、连接器三列无边框图标墙，角色设定限高 480px 并在卡片内滚动；该版式与导入预览共用（导入预览保留逐 slug 的映射下拉）。
 - `sidebar-context-menu.test.ts`：回归场景包括：right-clicking a session or project opens the shared row menu, other spots pass through, and a long press does not also click。
 - `session-status.test.ts`：回归场景包括：a collapsed project rolls its tasks up to the most urgent dot and counts the rest。
-- `sidebar-groups.test.ts`：回归场景包括：pinned sessions lead, archived ones collapse at the bottom, and projects reorder from the keyboard（含未打开任务的后台运行圆点、折叠项目的圆点合成，以及放大镜打开搜索弹窗、侧栏自身不过滤）。
+- `session-expert-icon.test.ts`：验证当前专家图标、未打开的会话、已有头像与首字回退、切回通用、保留画布不影响身份、旧快照与旧视图不能覆盖新选择。
+- `archived-time.test.ts`：验证归档列表时间的分钟、小时、月日和跨年档位，空时间与无效时间不编造。
+- `sidebar-groups.test.ts`：回归场景包括：pinned sessions lead, archived ones collapse at the bottom, and projects reorder from the keyboard（含通用与设计专家保留各自图标、未打开任务的后台运行圆点、折叠项目的圆点合成，展开后的归档行带时间，以及放大镜打开搜索弹窗、侧栏自身不过滤）。
 - `session-hover-card.test.ts`：验证悬停卡片优先用项目名，否则用设计类型，都没有才写普通任务；时间用本地的年月日时分秒，无效时间不编造；右侧放不下就改到左侧或行外，不压住会话行；卡片同时画出完整标题、设备、分类和更新时间。
 - `sidebar-rail.test.ts`：用真实 `@monkeyai/ui` 侧栏组件验证右缘手柄：拖过阈值才调宽、夹在范围内、松手只保存一次且补上来的 click 不折叠；折叠态拖动先钉开；失焦取消回退；没接 `onResize` 时仍是点击切换。
 - `sidebar-logout.test.ts`：侧栏账号菜单复用退出确认与等待；取消不退出，侧栏重挂不丢失进度，宿主未完成时禁止重复提交和关闭，完成后回到登录页。
 - `sidebar-selection.test.ts`：回归场景包括：modifier clicks select sessions without navigating, Shift selects a range, plain clicks open and clear, and deletion is one request。
+- `sidebar-avatar.test.ts`：验证展开后账号头像仍是 28px，左边距和底边距与收起态相同，两行名字不超出 32px 行高。
 - `sidebar-update.test.ts`：验证账号菜单与设置共用更新操作，文案、红点、检查 / 查看行为及安装中禁用一致；已有版本或检查中直接查看不重复检查，跳过版本保留手动入口；头像提示更新、行尾仅保留设置齿轮，更新操作不导航，卸载清理订阅。
 - `skill-commands.test.ts`：回归场景包括：slash completion targets only a leading command and never treats paths or selected text as one。
 - `skill-import.test.ts`：通过共享加载器验证真实仓库的技能预览、串行导入、失败保留（含服务端拒绝包的 skill_package_rejected 原因码）与账号隔离。

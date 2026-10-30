@@ -1,34 +1,42 @@
 /*
  * [INPUT]: 依赖共享主题变量、根节点的 data-theme/data-accent 和工作台组件选择器。
- * [OUTPUT]: 提供冰川蓝与磨砂灰的外壳、控件、阅读面与展开输入框的深色模糊遮罩；冰川蓝用短阴影、明确边线和无颗粒阅读面，并提高辅助小字的字重与不透明度；审批按钮保持平整，完全信任适配右侧按钮与整宽底栏。会话页头子任务入口保持平整，悬停和展开铺实色浅底。回到最新不套用描边按钮的凸起，只留细边和向下淡阴影。设置弹窗打开时内部按钮、输入、下拉、开关和分段改成平面，只留外框浮雕。侧栏新建会话不再套描边按钮的外扩阴影框，改回平整，悬停才铺浅底。工作台圆角变量与面板 22px 一致，壁纸裁切不再沿用 14px。
+ * [OUTPUT]: 提供冰川蓝与磨砂灰的外壳、控件、阅读面与展开输入框的深色模糊遮罩；冰川蓝不用带模糊的浮雕，气泡、控件和弹窗改用实色细线，阅读面无颗粒，正文用中性灰而不是偏蓝的深灰，避免笔画边缘出重影，也不压成近黑；会话名比导航浅一档；右键和选择列表用阅读面浅底，不用凹槽深灰；并提高辅助小字的字重与不透明度；审批按钮保持平整，完全信任适配右侧按钮与整宽底栏。会话页头子任务入口保持平整，悬停和展开铺实色浅底。回到最新不套用描边按钮的凸起，只留细边和向下淡阴影。设置弹窗打开时内部按钮、输入、下拉、开关和分段改成平面，冰川蓝外框用实色细线，磨砂灰仍留外框浮雕。创建任务页保持浅阅读面，输入区用更浅的白，项目栏和底角用同一档略深冷白，不描边、不画分隔线。侧栏新建会话不再套描边按钮的外扩阴影框，改回平整，悬停才铺浅底。分类胶囊默认浅边，选中后改用输入框同色深边。冰川蓝默认画布使用冷白阅读面，与外壳区分；工作台圆角变量与面板 22px 一致，壁纸裁切不再沿用 14px。
  * [POS]: app 的命名主题覆盖层；在共享样式后加载，保留画布节点装饰。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-/* 外壳是明亮的浅灰黏土，阅读面再亮一档。凸起靠短而软的左上高光和右下阴影，凹槽反过来。
+/* 磨砂灰仍用黏土浮雕：凸起靠左上高光和右下阴影，凹槽反过来。
+   冰川蓝浅底上这种软边怎么收都会糊，改用实色细线，不再加模糊半径。
    大块聊天和画布不做成一排凸起灰卡。不改画布节点的 --canvas-node-ring / --canvas-node-shadow。
    首页创建任务的项目底栏保留上沿分隔线和略深底色，不跟输入区抹成一层。
    弹窗关闭钮和设置左侧未选中项悬浮铺实色，不用 oklab 混色，否则 Windows 上过渡会停在透明。
    设置弹窗只留外框浮雕；里面的按钮、输入槽、开关不再各自凸起或下凹。 */
 
 :root[data-theme='century-blue'] {
+  /* 液晶亚像素会在偏蓝的字边上画出一条色边，看起来像重影。改成灰度抗锯齿。 */
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
   --emboss-surface: oklch(0.94 0.007 250);
   --emboss-paper: oklch(0.984 0.002 250);
   --emboss-well: oklch(0.925 0.008 250);
   --emboss-control: oklch(0.951 0.006 250);
-  --emboss-ink: oklch(0.32 0.012 260);
-  --emboss-ink-soft: oklch(0.48 0.01 260);
+  /* 字色不带蓝。偏蓝的灰叠在浅灰蓝底上，抗锯齿边会分成两层。深度停在中灰，避免看成加粗。 */
+  --emboss-ink: oklch(0.34 0 0);
+  --emboss-ink-soft: oklch(0.46 0 0);
+  --emboss-ink-quiet: oklch(0.40 0 0);
   /* 悬浮用实色。oklab 混色从透明底做过渡时，Windows 经常停在透明，Mac 却能画出浅灰。 */
   --emboss-hover: oklch(0.92 0.008 250);
+  /* 浅底上带模糊半径的高光和投影会发虚。边缘用实色细线，不再靠软阴影分界。 */
+  --emboss-edge: oklch(0.76 0.012 250);
   --emboss-highlight: oklch(1 0 0 / 0.9);
   --emboss-shade: oklch(0.52 0.02 250 / 0.2);
   --emboss-rim-light: oklch(1 0 0 / 0.42);
   --emboss-rim-dark: oklch(0.58 0.016 250 / 0.38);
-  --emboss-menu-border: oklch(0.78 0.012 250 / 0.55);
-  --emboss-menu-shadow: 0 4px 12px oklch(0.32 0.012 250 / 0.18);
-  --emboss-raise: inset 1px 1px 0 var(--emboss-rim-light), inset -1px -1px 0 var(--emboss-rim-dark), 0 2px 4px var(--emboss-shade);
-  --emboss-raise-sm: inset 1px 1px 0 var(--emboss-rim-light), inset -1px -1px 0 var(--emboss-rim-dark), 0 1px 2px var(--emboss-shade);
-  --emboss-inset: inset 1px 2px 3px var(--emboss-shade), inset -1px -1px 2px var(--emboss-highlight);
-  --emboss-inset-sm: inset 1px 2px 3px var(--emboss-shade), inset -1px -1px 3px var(--emboss-highlight);
+  --emboss-menu-border: var(--emboss-edge);
+  --emboss-menu-shadow: none;
+  --emboss-raise: 0 0 0 1px var(--emboss-edge);
+  --emboss-raise-sm: 0 0 0 1px var(--emboss-edge);
+  --emboss-inset: inset 0 0 0 1px var(--emboss-edge);
+  --emboss-inset-sm: inset 0 0 0 1px var(--emboss-edge);
   --background: var(--emboss-paper);
   --foreground: var(--emboss-ink);
   --card: var(--emboss-paper);
@@ -222,8 +230,13 @@
 :root[data-theme='century-blue'] .design-canvas-viewport,
 :root[data-theme='textured-gray'] .design-canvas-viewport{
   --canvas-default-bg: transparent;
-  background-color: var(--canvas-bg, transparent);
+  background-color: var(--canvas-bg, var(--canvas-default-bg));
   box-shadow: none;
+}
+
+/* 冰川蓝的默认工作面比外壳亮一档；自选底色和壁纸覆盖仍优先。 */
+:root[data-theme='century-blue'] .design-canvas-viewport{
+  --canvas-default-bg: var(--emboss-paper);
 }
 
 :root[data-theme='century-blue'] .chat-page > [data-slot='page-header'],
@@ -247,6 +260,11 @@
   color: var(--muted-foreground);
   font-weight: var(--weight-medium);
   opacity: 1;
+}
+
+/* 会话名比导航浅一档，避免整栏都像加粗；也不再掺七成辅助灰，否则 13px 笔画又发虚。悬停和选中仍走各自的字色。 */
+:root[data-theme='century-blue'] .app-sidebar .sidebar-session > [data-sidebar='menu-button'] {
+  color: var(--emboss-ink-quiet);
 }
 
 /* 圆角、底色和阴影由同一层承载，聚焦时不切换卡片轮廓。 */
@@ -287,12 +305,20 @@
   box-shadow: none;
 }
 
-:root[data-theme='century-blue'] .chat-message[data-role='user'] > .bg-primary,
 :root[data-theme='textured-gray'] .chat-message[data-role='user'] > .bg-primary{
   border-radius: 18px;
   background: var(--emboss-paper);
   color: var(--emboss-ink);
   box-shadow: var(--emboss-raise-sm);
+}
+
+/* 气泡和阅读面同色，软阴影就是唯一的边，浅底上一定会糊。改成实线，不再外扩一圈影。 */
+:root[data-theme='century-blue'] .chat-message[data-role='user'] > .bg-primary{
+  border: 1px solid var(--emboss-edge);
+  border-radius: 18px;
+  background: var(--emboss-paper);
+  color: var(--emboss-ink);
+  box-shadow: none;
 }
 
 :root[data-theme='century-blue'] [data-slot='button'].bg-primary,
@@ -343,7 +369,6 @@
 :root[data-theme='textured-gray'] [data-slot='button'].border-border:not(.chat-latest-button):active:not(:disabled){
   box-shadow: var(--emboss-inset-sm);
 }
-
 
 /* 回到最新浮在滚动文字上，不是贴在面板上的控件。左上高光和右下暗边会看成塑料片。
    底色和阅读面几乎一样，留一条细边；两个主题都只留一层往下的淡阴影，按下也不改成内凹。 */
@@ -567,6 +592,12 @@
   background: color-mix(in srgb, var(--emboss-well) 36%, var(--emboss-paper));
 }
 
+:root[data-theme='century-blue']:not([data-custom-background]) html .new-session-entry .composer-footnote{
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
 :root[data-theme='century-blue'] [data-slot='input']:focus-visible,
 :root[data-theme='textured-gray'] [data-slot='input']:focus-visible,
 :root[data-theme='century-blue'] [data-slot='textarea']:focus-visible,
@@ -759,6 +790,26 @@
   overscroll-behavior: contain;
 }
 
+/* 凹槽比侧栏还深。冰川蓝右键菜单铺这层灰，会像一块脏斑。改用阅读面，靠细边和阴影浮起来。 */
+:root[data-theme='century-blue'] :is(
+  [data-slot='select-content'],
+  [data-slot='dropdown-menu-content'],
+  [data-slot='dropdown-menu-sub-content'],
+  .html-element-editor-font-options,
+  .media-project-track-menu,
+  .media-project-popover[role='menu'],
+  .media-model-panel,
+  .design-resource-panel,
+  .design-image-model-picker-popover,
+  .design-video-model-picker-popover,
+  .design-image-settings,
+  .design-video-settings,
+  [data-slot='select-scroll-up-button'],
+  [data-slot='select-scroll-down-button']
+){
+  background: var(--emboss-paper);
+}
+
 :root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
   [data-slot='select-content'],
   [data-slot='dropdown-menu-content'],
@@ -773,6 +824,13 @@
   [data-slot='select-scroll-down-button']
 ){
   background: var(--emboss-well);
+}
+
+:root[data-theme='century-blue'] :is(
+  [data-slot='select-scroll-up-button'],
+  [data-slot='select-scroll-down-button']
+){
+  background: var(--emboss-paper);
 }
 
 :root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
@@ -803,6 +861,22 @@
 ){
   background: var(--emboss-paper);
   color: var(--emboss-ink);
+}
+
+/* 菜单已经是纸色。悬停再铺纸色就看不见。冰川蓝用实色浅灰，不用和纸面同色的 muted。 */
+:root[data-theme='century-blue'] :is(
+  [data-slot='select-item'],
+  [data-slot='dropdown-menu-item'],
+  [data-slot='dropdown-menu-radio-item'],
+  [data-slot='dropdown-menu-checkbox-item'],
+  [data-slot='dropdown-menu-sub-trigger'],
+  .html-element-editor-font-option,
+  .design-image-model-options button,
+  .design-video-model-options button
+):not([data-disabled]):not(:disabled):not([data-variant='destructive']):is(
+  :hover, :focus, [data-highlighted], [data-selected], [data-checked], [data-popup-open], [aria-selected='true'], [aria-pressed='true']
+){
+  background: var(--emboss-hover);
 }
 
 /* 输入区菜单不跟普通列表压成 10px 直角。
@@ -954,6 +1028,11 @@
   box-shadow: 0 20px 50px oklch(0.18 0.012 260 / 0.28);
 }
 
+:root[data-theme='century-blue'] html .conversation-composer[data-expanded] .composer-frame,
+:root[data-theme='century-blue'] html .conversation-composer[data-expanded] .composer-frame:focus-within{
+  box-shadow: var(--emboss-raise);
+}
+
 :root[data-theme='century-blue'] .composer-scrim,
 :root[data-theme='textured-gray'] .composer-scrim{
   background: oklch(0.16 0.012 260 / 0.46);
@@ -1082,7 +1161,6 @@
   --tw-ring-offset-shadow: 0 0 #0000;
 }
 
-
 :root:is([data-theme='century-blue'], [data-theme='textured-gray']) button.chat-latest-button:focus-visible{
   outline: 2px solid var(--ring);
   outline-offset: 2px;
@@ -1093,7 +1171,6 @@
 
 :root[data-theme='century-blue'] html [data-slot='button'].border-border:not(.chat-latest-button):focus-visible,
 :root[data-theme='textured-gray'] html [data-slot='button'].border-border:not(.chat-latest-button):focus-visible,
-
 :root[data-theme='century-blue'] html [data-slot='button'].bg-primary:focus-visible,
 :root[data-theme='textured-gray'] html [data-slot='button'].bg-primary:focus-visible,
 :root[data-theme='century-blue'] html .composer-send:focus-visible,
@@ -1253,6 +1330,14 @@
   box-shadow: 0 3px 10px color-mix(in oklab, var(--emboss-shade) 45%, transparent);
 }
 
+:root[data-theme='century-blue'] :is(
+  .design-canvas-global-toolbar,
+  .design-canvas-image-toolbar,
+  .design-canvas-editing-toolbar
+){
+  box-shadow: var(--emboss-raise);
+}
+
 :root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
   .design-canvas-image-toolbar,
   .design-canvas-editing-toolbar
@@ -1338,6 +1423,11 @@
   box-shadow: var(--emboss-raise), 0 16px 40px var(--emboss-shade);
 }
 
+:root[data-theme='century-blue'] .html-element-editor[role='dialog']{
+  border-color: var(--emboss-edge);
+  box-shadow: var(--emboss-raise);
+}
+
 :root:is([data-theme='century-blue'], [data-theme='textured-gray']) .html-element-editor[role='dialog'] :is(header, footer, fieldset){
   background: transparent;
   box-shadow: none;
@@ -1394,6 +1484,29 @@
 :root:is([data-theme='century-blue'], [data-theme='textured-gray']) .new-session-entry .conversation-composer .composer-frame::before{
   content: none;
   animation: none;
+}
+
+/* 创建任务不要把整页刷成侧栏灰，也不要描边。页面保持浅阅读面。
+   输入区用更浅的白，项目栏和两个底角用同一档略深冷白，不画分隔线。 */
+:root[data-theme='century-blue']:not([data-custom-background]) html .new-session-entry .composer-frame,
+:root[data-theme='century-blue']:not([data-custom-background]) html .new-session-entry .composer-frame:focus-within,
+:root[data-theme='century-blue']:not([data-custom-background]) html .new-session-entry .conversation-composer .composer-frame,
+:root[data-theme='century-blue']:not([data-custom-background]) html .new-session-entry .conversation-composer .composer-frame:focus-within,
+:root[data-theme='century-blue']:not([data-custom-background]) html .new-session-entry .conversation-composer[data-expanded] .composer-frame,
+:root[data-theme='century-blue']:not([data-custom-background]) html .new-session-entry .conversation-composer[data-expanded] .composer-frame:focus-within{
+  border: 0;
+  box-shadow: none;
+  outline: none;
+  overflow: hidden;
+  background: oklch(0.962 0.006 250);
+}
+
+:root[data-theme='century-blue']:not([data-custom-background]) html .new-session-entry .composer-surface,
+:root[data-theme='century-blue']:not([data-custom-background]) html .new-session-entry .composer-surface:focus-within{
+  border: 0;
+  border-radius: 0;
+  background: oklch(0.995 0.001 250);
+  box-shadow: none;
 }
 
 :root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
@@ -1497,6 +1610,19 @@
 :root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(.design-task-modes, .design-category-row) button:focus-visible{
   outline: 2px solid var(--ring);
   outline-offset: -2px;
+}
+
+/* 分类胶囊默认边要浅，选中才加深。不要用输入框那条 0.76 的边，否则每颗都像被选中。 */
+:root[data-theme='century-blue'] html .design-category-row button,
+:root[data-theme='century-blue'] html .design-category-row button:is(:hover, :focus-visible, :active){
+  border: 1px solid oklch(0.88 0.006 250);
+  box-shadow: none;
+}
+
+:root[data-theme='century-blue'] html .design-category-row button[aria-pressed='true'],
+:root[data-theme='century-blue'] html .design-category-row button[aria-pressed='true']:is(:hover, :focus-visible, :active){
+  border-color: var(--emboss-edge);
+  box-shadow: none;
 }
 
 /* 设置页控件太密，不能每颗按钮和每个输入槽再做一层浮雕。

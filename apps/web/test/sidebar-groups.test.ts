@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖侧栏组件、项目投影与 DOM 替身。
- * [OUTPUT]: 验证置顶、归档、未打开任务的后台运行圆点与折叠项目汇总、项目键盘排序，以及搜索弹窗的显隐。
+ * [OUTPUT]: 验证通用与设计专家保留各自图标、置顶、归档、未打开任务的后台运行圆点、折叠项目的状态圆点合成、项目键盘排序，以及放大镜打开搜索弹窗和它的显隐。
  * [POS]: 宿主与界面边界的行为回归；依赖由测试替身注入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -35,13 +35,14 @@ test('pinned sessions lead, archived ones collapse at the bottom, and projects r
     'react-dom/client': { createRoot: (...args: Parameters<typeof createRoot>) => { const root = createRoot(...args); roots.push(root); return root } },
     'react-i18next': fakeTranslation(),
     zustand: { create },
-    '@hugeicons/react': { HugeiconsIcon: () => null },
-    '@hugeicons/core-free-icons': {},
+    '@hugeicons/react': { HugeiconsIcon: ({ icon }: any) => React.createElement('span', { 'data-icon': icon }) },
+    '@hugeicons/core-free-icons': { NoteEditIcon: 'task', AiBeautifyIcon: 'design', BubbleChatIcon: 'chat' },
     '@/services/acp': {
       connect: async () => ({ request: async (method: string, params: any) => { requests.push({ method, params }); return method === '_monkeyai/session/flags' ? { pinned: params.pinned ?? false, archivedAt: params.archived ? '2026-09-16T00:00:00.000Z' : null } : {} } }),
       disconnect() {}, methods, setHandlers() {},
     },
-    '@/services/host': { host: {}, initializeWindowTarget: async () => {} },
+    '@/services/host': { host: { getAppInfo: async () => ({ version: 'test' }) }, initializeWindowTarget: async () => {} },
+    '@/features/settings/store': { useSettings: (select: any) => select({ config: null, sessionResources: {} }) },
     '@/shared/errors': errors,
     '@/shared/hotkeys/Shortcut': { Shortcut: () => null, HotkeyHint: () => null },
     '@/shared/notify-error': { notifyError: (error: unknown) => { throw error } },
@@ -71,7 +72,7 @@ test('pinned sessions lead, archived ones collapse at the bottom, and projects r
   const base = Date.now()
   let order = 0
   const session = (id: string, extra: Record<string, unknown> = {}) => ({ id, cwd: '/w', title: id, status: 'idle', updatedAt: new Date(base - order++ * 60_000).toISOString(), ...extra })
-  useSessions.setState({ ready: true, sessions: [session('a', { pinned: true }), session('b', { projectId: 'p' }), session('c'), session('d', { archivedAt: '2026-09-15T00:00:00.000Z' }), session('e', { projectId: 'q' })], views: {} })
+  useSessions.setState({ ready: true, sessions: [session('a', { pinned: true }), session('b', { projectId: 'p', design: { kind: 'poster' } }), session('c'), session('d', { archivedAt: '2026-09-15T00:00:00.000Z' }), session('e', { projectId: 'q' })], views: {} })
   function Session() {
     const { id } = useParams()
     return React.createElement('main', { 'data-session': id })
@@ -98,6 +99,10 @@ test('pinned sessions lead, archived ones collapse at the bottom, and projects r
     while (!check() && Date.now() < deadline) await React.act(async () => { await new Promise(resolve => setTimeout(resolve, 10)) })
   }
 
+  assert.equal(link('a')!.querySelector('[data-icon]')?.getAttribute('data-icon'), 'chat')
+  assert.equal(link('b')!.querySelector('[data-icon]')?.getAttribute('data-icon'), 'design')
+  assert.equal(link('c')!.querySelector('[data-icon]')?.getAttribute('data-icon'), 'chat')
+
   // 置顶组在最前，归档组折叠且只显示数量
   const pinnedLabel = label('nav.pinned')!
   assert.ok(pinnedLabel)
@@ -111,6 +116,8 @@ test('pinned sessions lead, archived ones collapse at the bottom, and projects r
   await click(archivedLabel)
   assert.equal(archivedLabel.getAttribute('aria-expanded'), 'true')
   assert.equal(link('d')!.getAttribute('data-archived'), 'true')
+  assert.ok(link('d')!.parentElement!.querySelector('.sidebar-archived-time'), 'archived rows show a time')
+  assert.equal(link('a')!.parentElement!.querySelector('.sidebar-archived-time'), null, 'unarchived rows do not show the archive time')
   assert.equal(menuItem('d', 'nav.unarchive').disabled, false)
   assert.equal([...link('d')!.parentElement!.querySelectorAll('button')].some(node => node.textContent === 'nav.pin'), false, 'archived rows offer no pin')
 

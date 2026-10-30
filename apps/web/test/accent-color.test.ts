@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 @monkeyai/ui 的 shadcn.css 与 theme.css、emboss.css、真实偏好仓库、外观设置分区与 ThemeProvider。
- * [OUTPUT]: 验证预设色值、文案、对比度和主题隔离，以及自定义取色、色号、草稿、跨主题切换与根变量清理。浮雕主题下设置弹窗内部控件保持平面，外框浮雕不因此取消。
+ * [OUTPUT]: 验证预设色值、文案、对比度和主题隔离，以及自定义取色、色号、草稿、跨主题切换与根变量清理。浮雕主题下设置弹窗内部控件保持平面，磨砂灰外框浮雕不因此取消。冰川蓝正文是不带色相的中性灰，并关闭液晶亚像素，避免重影；深度不压成近黑，会话名比导航浅一档；冰川蓝浮雕变量不再带模糊半径，用户气泡用实线。
  * [POS]: 主题色的回归测试；改色值或增删颜色后都要跑。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -154,6 +154,61 @@ test('embossed themes use the selected accent for fills, labels, hover and selec
     assert.match(body(".app-sidebar .sidebar-session > [data-sidebar='menu-button'][data-selected]"), /inset 3px 0 0 var\(--primary-text\)/)
   }
   assert.doesNotMatch(css, /--emboss-sage/, 'no separate fixed green palette remains')
+})
+
+test('glacier blue ink stays dark enough that antialiased strokes do not look blurred', () => {
+  const css = readFileSync(new URL('../src/app/emboss.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+  const blue = blocks(css).get(":root[data-theme='century-blue']")
+  assert.ok(blue, 'century-blue theme exists')
+  const ink = blue['--emboss-ink']!, quiet = blue['--emboss-ink-quiet']!, soft = blue['--emboss-ink-soft']!, surface = blue['--emboss-surface']!
+  assert.equal(oklch(ink)[1], 0, 'blue-tinted ink fringes into a ghost edge on the cool shell')
+  assert.equal(oklch(quiet)[1], 0)
+  assert.equal(oklch(soft)[1], 0)
+  assert.ok(oklch(ink)[0] >= 0.32 && oklch(ink)[0] <= 0.36, `body ink ${ink} is either too heavy or washed out`)
+  assert.ok(oklch(quiet)[0] > oklch(ink)[0] && oklch(quiet)[0] < oklch(soft)[0], 'session titles sit between nav text and auxiliary gray')
+  assert.match(css, /:root\[data-theme='century-blue'\][^{]*\{[^}]*-webkit-font-smoothing:\s*antialiased;/)
+  assert.ok(contrast(soft, surface) >= 5.5, `auxiliary ink contrast ${contrast(soft, surface).toFixed(1)} still washes out small text`)
+  const session = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([, selectors, body]) => selectors!.includes("data-theme='century-blue'") && selectors!.includes(".sidebar-session > [data-sidebar='menu-button']") && !selectors!.includes('[data-selected]') && /color\s*:/.test(body!))
+  assert.ok(session, 'century-blue session titles need an explicit color')
+  assert.match(session[2]!, /color:\s*var\(--emboss-ink-quiet\);/)
+  assert.doesNotMatch(session[2]!, /color-mix|sidebar-foreground/, 'session titles must not match nav weight or wash into auxiliary gray')
+  assert.equal(blocks(css).get(":root[data-theme='textured-gray']")?.['--emboss-ink'], 'oklch(0.92 0.006 264)')
+})
+
+test('glacier blue replaces blurry emboss with an opaque hairline', () => {
+  const css = readFileSync(new URL('../src/app/emboss.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+  const blue = blocks(css).get(":root[data-theme='century-blue']")
+  const gray = blocks(css).get(":root[data-theme='textured-gray']")
+  assert.ok(blue && gray)
+  const blurRadius = (value: string) => value.split(/,(?![^()]*\))/).map(layer => {
+    const lengths = [...layer.matchAll(/-?\d+(?:\.\d+)?px/g)].map(match => Number.parseFloat(match[0]))
+    return lengths.length >= 3 ? lengths[2] : 0
+  })
+  for (const name of ['--emboss-raise', '--emboss-raise-sm', '--emboss-inset', '--emboss-inset-sm', '--shadow-floating', '--shadow-dialog']) {
+    const value = blue[name]
+    assert.ok(value, name)
+    assert.ok(blurRadius(value).every(radius => radius === 0), `${name} still blurs: ${value}`)
+  }
+  assert.equal(blue['--emboss-menu-shadow'], 'none')
+  assert.doesNotMatch(blue['--emboss-edge'] ?? '', /\//, 'the hairline must be opaque')
+  assert.ok(blurRadius(gray['--emboss-raise']!).some(radius => radius > 0), 'frosted gray keeps its emboss')
+  const bubble = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([, selectors]) => selectors!.includes("data-theme='century-blue'") && selectors!.includes(".chat-message[data-role='user']"))
+  assert.ok(bubble, 'glacier blue user bubble rule is missing')
+  assert.match(bubble[2]!, /border:\s*1px solid var\(--emboss-edge\);/)
+  assert.match(bubble[2]!, /box-shadow:\s*none;/)
+  const home = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([, selectors, body]) => selectors!.includes("data-theme='century-blue'") && selectors!.includes('.new-session-entry .composer-frame') && /box-shadow:\s*none/.test(body!))
+  assert.ok(home, 'glacier blue create-task frame must own its border')
+  assert.match(home[2]!, /border:\s*0;/)
+  assert.match(home[2]!, /overflow:\s*hidden;/)
+  assert.match(home[2]!, /background:\s*oklch\(0\.962 0\.006 250\);/)
+  assert.doesNotMatch(css, /\.chat-page\.new-session-page\s*\{[^}]*--emboss-surface/, 'the create page must not be painted with the sidebar gray')
+  assert.ok(css.indexOf("box-shadow: var(--emboss-raise);") < css.indexOf(home[0]!), 'the owned border must come after the shared outside ring')
+  const foot = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([, selectors, body]) => selectors!.trim().startsWith(":root[data-theme='century-blue']") && selectors!.includes('.new-session-entry .composer-footnote') && /border-radius:\s*0;/.test(body!))
+  assert.ok(foot, 'glacier blue project bar must not round its own bottom corners')
+  const category = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([, selectors, body]) => selectors!.includes("data-theme='century-blue'") && selectors!.includes('.design-category-row button') && !selectors!.includes('aria-pressed') && /border:\s*1px solid oklch\(0\.88/.test(body!))
+  const selected = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([, selectors, body]) => selectors!.includes('.design-category-row button[aria-pressed=\'true\']') && /border-color:\s*var\(--emboss-edge\)/.test(body!))
+  assert.ok(category, 'resting category pills need a lighter border')
+  assert.ok(selected, 'selected category pills need the darker edge')
 })
 
 test('embossed themes keep a visible hover fill on dialog close buttons', async (t) => {
