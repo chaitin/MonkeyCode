@@ -1,12 +1,13 @@
 /**
  * [INPUT]: 依赖真实设计资源选择器、设计目录替身与隔离 DOM。
- * [OUTPUT]: 验证资源检索、云端详情空字段从 ZIP 元数据经真实资源适配后绘制色板和分类、选中元数据与弹层开关。
+ * [OUTPUT]: 验证资源检索、云端详情空字段从 ZIP 元数据经真实资源适配后绘制色板和分类、选中元数据与弹层开关，以及禁用入口统一变淡且恢复后可打开。
  * [POS]: 设计配置入口的交互回归；图标库作为渲染边界替换。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
+import { readFileSync } from 'node:fs'
 import * as React from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader } from './helpers/load-source.ts'
@@ -45,6 +46,43 @@ test('creation picker opens a compact dropdown and closes on outside click or Es
   await React.act(async () => document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
   assert.equal(trigger.getAttribute('aria-expanded'), 'false')
   outside.remove()
+})
+
+test('disabled design resource triggers use the same faded appearance without hover highlighting', () => {
+  const css = readFileSync(new URL('../src/features/sessions/design-resource-picker.css', import.meta.url), 'utf8')
+  assert.match(css, /\.design-resource-trigger:disabled\s*\{\s*opacity:\s*0\.5;\s*cursor:\s*default;/)
+  assert.doesNotMatch(css, /\.design-resource-trigger:hover/)
+  assert.doesNotMatch(css, /\.design-resource-trigger\[aria-expanded=true\]\{background/)
+})
+
+test('style and system triggers stay disabled in both layouts and reopen when unlocked', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  const load = async () => ({ styles: [], designSystems: [] })
+  const loader = createSourceLoader({ ...iconModules, './store': { useSessions: (select: (store: { designCatalog: typeof load }) => unknown) => select({ designCatalog: load }) }, 'react-i18next': { useTranslation: () => ({ i18n: { language: 'en-US' }, t: (key: string) => key }) } })
+  const { DesignResourcePicker } = loader.load(loader.source('features/sessions/DesignResourcePicker.tsx'))
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); container.remove(); dom.close() })
+
+  for (const resource of ['style', 'design-system'] as const) {
+    for (const compact of [true, false]) {
+      const props = { resource, compact, onSelect: () => {} }
+      await React.act(async () => root.render(React.createElement(DesignResourcePicker, { ...props, disabled: true })))
+      const trigger = container.querySelector<HTMLButtonElement>('.design-resource-trigger')!
+      assert.equal(trigger.disabled, true)
+      await React.act(async () => trigger.click())
+      assert.equal(trigger.getAttribute('aria-expanded'), 'false')
+      assert.equal(document.body.querySelector('.design-resource-panel'), null)
+
+      await React.act(async () => root.render(React.createElement(DesignResourcePicker, { ...props, disabled: false })))
+      assert.equal(trigger.disabled, false)
+      await React.act(async () => trigger.click())
+      assert.equal(trigger.getAttribute('aria-expanded'), 'true')
+      await React.act(async () => document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+    }
+  }
 })
 
 test('style search matches a type label instead of returning nothing', async t => {
