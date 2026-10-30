@@ -169,6 +169,7 @@ test('canvas composers do not clip file and skill suggestions', () => {
 
 test('composer action content stays centered across toolbar widths', () => {
   assert.match(composerCss, /\.composer-options\s*\{[^}]*width:\s*26px[^}]*padding-inline:\s*6px/s)
+  assert.match(composerCss, /\.composer-options:is\(\[aria-expanded='true'\], \[data-popup-open\]\) \.composer-options-icon\s*\{[^}]*transform:\s*rotate\(45deg\)/s)
   assert.doesNotMatch(composerCss, /\.composer-options-label/)
   assert.match(composerCss, /\.composer-footnote\s*\{[^}]*padding:\s*9px 10px 0/)
   assert.match(composerCss, /\[data-canvas-layout\] \.composer-toolbar\s*\{[^}]*padding:\s*0 var\(--composer-toolbar-inset, var\(--composer-canvas-inset\)\) 8px/)

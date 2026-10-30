@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖输入框动作、能力状态和菜单组件。
- * [OUTPUT]: 提供加号入口的操作菜单、Markdown 排版开关及能力子菜单。
+ * [OUTPUT]: 提供加号入口的操作菜单、Markdown 排版开关及能力子菜单。菜单打开时加号转成叉，不靠一块灰底表示展开。
  * [POS]: 菜单只呈现调用方决定的可用状态，不自行调用宿主或运行时。排版开关只写本机展示偏好。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -32,7 +32,7 @@ export function ComposerMenu({ children, onAddFiles, onMention, filesDisabled, f
   return <DropdownMenu open={open} onOpenChange={value => { if (value) focusAfterClose.current = null; setOpen(value) }} modal={false}>
     <Tooltip>
       <TooltipTrigger render={<DropdownMenuTrigger aria-label={t('composer.actions')} render={<Button type="button" size="icon-xs" variant="ghost" className="composer-tool composer-options" />} />}>
-        {picking ? <Spinner className="size-3.5" /> : <HugeiconsIcon icon={PlusSignIcon} size={15} strokeWidth={1.8} />}
+        {picking ? <Spinner className="size-3.5" /> : <HugeiconsIcon icon={PlusSignIcon} size={15} strokeWidth={1.8} className="composer-options-icon" />}
       </TooltipTrigger>
       <TooltipContent side="top" align="start" sideOffset={8} className="composer-tooltip">{t('composer.actions')}</TooltipContent>
     </Tooltip>

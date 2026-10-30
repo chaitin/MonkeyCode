@@ -24,7 +24,7 @@
 - `model-brand-icons.ts`：由脚本生成的品牌 SVG 数据，不手工改写。
 - `notifications.css`：界面通知卡片样式；位置与堆叠方向统一由 Toaster 的 position 控制，不以 CSS 单独改容器锚点。
 - `notify-error.ts`：错误提示入口，复用错误文案解析与通知展示。
-- `ui/composer.css` 与 `ui/composer-layout.css`：会话与画布共用的输入框外观、金属发送按钮、附件布局与窄栏适配；调用方提供内容区圆角与换算到 fixed 包含块的展开边界，遮罩压暗背景，不依赖业务 feature。
+- `ui/composer.css` 与 `ui/composer-layout.css`：会话与画布共用的输入框外观、金属发送按钮、附件布局与窄栏适配；加号菜单打开时转成叉，不铺灰圆；调用方提供内容区圆角与换算到 fixed 包含块的展开边界，遮罩压暗背景，不依赖业务 feature。
 - `styles/design-task.css`：首页和设计会话共用的任务入口、分类和示例卡片样式；文字使用主题字重。设计案例不作为滚动锚点，插入时不把上面的内容顶上去。
 - `ui/VideoPlaybackControls.tsx` 与 `ui/video-playback.css`：画布、对话与文件预览共用的播放、节流进度拖动、静音、全屏和控件自动隐藏；松手、键盘与失焦提交最终位置，播放拒绝通知外层。
 - `ui/GeneratedVideoControls.tsx` 与 `ui/message-video.css`：对话与文件视频共用的播放菜单和展示样式，外框按同一视频比例同时约束 520px 宽和 420px 高，避免竖屏/方形画面缩小后留下宽外框；元数据加载后用真实比例同步纠正。保留下载、音量、倍速与画中画；来源读取和下载由调用方负责。
