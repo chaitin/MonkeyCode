@@ -197,7 +197,7 @@
   color: var(--muted-foreground);
   cursor: pointer;
 }
-.design-selection-chip button:hover { background: color-mix(in srgb, var(--foreground) 9%, transparent); color: var(--foreground); }
+.design-selection-chip button:is(:hover, :focus-visible, :active) { background: transparent; color: var(--foreground); }
 .design-selection-chip button:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 .design-selection-chip button:disabled { cursor: not-allowed; opacity: .5; }
 .design-examples { margin-top: 34px; overflow-anchor: none; }
