@@ -87,6 +87,7 @@ func (s *Service) discardExcluded(ids []string) {
 			continue
 		}
 		delete(s.states, id)
+		delete(s.discoveries, id)
 	}
 }
 

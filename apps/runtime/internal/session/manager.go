@@ -122,6 +122,7 @@ func NewManager(deps Deps) *Manager {
 			return out
 		},
 		writeState:    func(s *LiveSession, patch store.StatePatch) error { return m.writeState(s, patch, false) },
+		reportTools:   m.discoverReportTools,
 		broadcast:     deps.Clients.Broadcast,
 		log:           deps.Log,
 		apiKey:        deps.APIKey,

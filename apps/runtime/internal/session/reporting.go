@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖会话元信息、资源、原始日志游标与上报服务。
- * [OUTPUT]: 提供会话标题、元数据同步及轮次上报的生命周期适配。
+ * [INPUT]: 依赖会话元信息、已生效资源配置与快照、原始日志游标及上报服务。
+ * [OUTPUT]: 适配元数据与轮次上报；复用服务名和命名空间映射，按快照配置版本向父子会话同步工具身份。
  * [POS]: 会话包与统计包的窄接口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -72,4 +72,60 @@ func (m *Manager) finishReport(s *LiveSession, info *engine.TurnStopped) error {
 		return err
 	}
 	return m.deps.Reporting.Finish(s.stored.ID, info)
+}
+
+func (m *Manager) onResourcesChanged(id string, snapshot *engine.ResourceSnapshot) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s := m.sessions[id]
+	if s == nil || s.phase == PhaseClosing || snapshot == nil {
+		return
+	}
+	m.resources.accept(s, snapshot)
+}
+
+// discoverReportTools 在锁内核对快照所属配置，兼容资源通知先于配置应答。
+func (m *Manager) discoverReportTools(s *LiveSession) {
+	snapshot := s.resourceSnapshot
+	if snapshot == nil || s.phase == PhaseClosing {
+		return
+	}
+	servers := s.serverKeys
+	if snapshot.Revision != s.serverKeysRevision {
+		// 引擎快照携带待提交版本，证明该配置已生效；不借用上一版服务归属。
+		if s.resourcePending == nil || s.resourcePending.Revision != snapshot.Revision {
+			return
+		}
+		servers = serverKeysOf(s.resourcePending)
+	}
+	if err := m.deps.Reporting.DiscoverTools(s.stored.ID, snapshot, servers); err != nil {
+		m.log("reporting tool discovery: " + err.Error())
+	}
+	// 子代理共享父会话的 MCP 目录；已开轮的子代理也要保存之后发现的工具。
+	for childID, child := range m.sessions {
+		if child.stored.Parent != nil && child.stored.Parent.SessionID == s.stored.ID {
+			if err := m.deps.Reporting.DiscoverTools(childID, snapshot, servers); err != nil {
+				m.log("reporting child tool discovery: " + err.Error())
+			}
+		}
+	}
+}
+
+// serverKeysOf 保留稳定服务名和模型命名空间，普通会话与临时会话共用。
+func serverKeysOf(config *engine.ResourceConfig) map[string]string {
+	servers := map[string]string{}
+	if config == nil {
+		return servers
+	}
+	for _, server := range config.MCPConfig.Servers {
+		key := server.PreferenceKey
+		if key == "" {
+			key = server.Name
+		}
+		servers[server.Name] = key
+		if server.ToolNamespace != "" {
+			servers[server.ToolNamespace] = key
+		}
+	}
+	return servers
 }

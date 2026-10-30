@@ -1,5 +1,5 @@
-// [INPUT]: 依赖引擎事件、会话投影和客户端通知。
-// [OUTPUT]: 投影执行与文件事件，发送有界正文通知；标题变化与子会话创建同步到其他界面的列表摘要；发送确认关联执行标识并释放提交位。
+// [INPUT]: 依赖引擎事件、资源发现、会话投影和客户端通知。
+// [OUTPUT]: 订阅资源发现并交给统计适配层；投影执行与文件事件，发送有界正文通知；标题变化与子会话创建同步列表摘要；发送确认关联执行标识并释放提交位。
 // [POS]: 引擎到会话状态的接缝。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
@@ -20,6 +20,7 @@ import (
 
 func (m *Manager) bindEngine() {
 	handlers := m.deps.Engine.Handlers()
+	handlers.ResourcesChanged = append(handlers.ResourcesChanged, m.onResourcesChanged)
 	handlers.Message = append(handlers.Message, m.onEngineMessage)
 	handlers.Event = append(handlers.Event, m.onEngineEvent)
 	handlers.Permission = append(handlers.Permission, m.onPermission)

@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖原始引擎事件与冻结资源身份。
+ * [INPUT]: 依赖原始引擎事件、开轮服务归属与封存前确认的工具身份。
  * [OUTPUT]: 提供确定性的轮次统计聚合；从开启本轮的输入事件提取去掉 NUL 与附件行并截断的正文。
  * [POS]: 事件日志到统计报告的转换器；正文只在本机解析。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -120,7 +120,7 @@ func classify(name string, resources map[string]Resource) Tool {
 	if strings.HasPrefix(name, "mcp__") {
 		parts := strings.SplitN(strings.TrimPrefix(name, "mcp__"), "__", 2)
 		tool.Category = "local_mcp"
-		// 资源身份只能来自冻结快照，不能采用模型临时拼出的资源名。
+		// 服务归属在开轮时固定，工具名还可由本轮发现补充；不能采用模型临时拼出的资源名。
 		tool.Name = "mcp"
 		if len(parts) == 2 {
 			if r, ok := resources["mcp/"+parts[0]]; ok {

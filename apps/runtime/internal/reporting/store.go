@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖本机文件系统与上报协议类型。
- * [OUTPUT]: 提供原子落盘、错误作用域迁移、固定会话标题的轮次封存与本地文件定位。
+ * [OUTPUT]: 提供原子落盘与轮次封存；冻结前合并待保存工具身份，固定标题和日志区间。
  * [POS]: 上报持久化边界；先封存日志范围，再允许后台生成。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -197,6 +197,9 @@ func (s *Service) sealLocked(id string, end *terminal, recovered bool) error {
 		}
 	}
 	if st.Terminal == nil || st.Terminal.EndOffset == nil {
+		if err := s.mergeDiscoveryLocked(id, st.Pending); err != nil {
+			return err
+		}
 		if end == nil {
 			end = &terminal{Reason: "interrupted"}
 		}
@@ -211,6 +214,7 @@ func (s *Service) sealLocked(id string, end *terminal, recovered bool) error {
 		if err = s.save(id, st); err != nil {
 			return err
 		}
+		s.clearDiscoveryLocked(id)
 		st = cloneState(st)
 	}
 	path := s.sealedPath(id, st.Pending.Turn.Index)

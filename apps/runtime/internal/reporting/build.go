@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖已封存的轮次上下文、固定日志区间和统计聚合器。
- * [OUTPUT]: 在后台生成不可变报告，支持崩溃后的幂等续建。
+ * [OUTPUT]: 后台重试工具身份保存并生成不可变报告，支持崩溃后的幂等续建。
  * [POS]: 独立生成轮次报告；构建故障不暂停元数据上传，本机删除仍等待生成完成。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -48,6 +48,7 @@ func (s *Service) buildLoop() {
 		case <-s.buildWake:
 		}
 		s.mu.Lock()
+		s.retryDiscoveriesLocked()
 		ids := s.sessionIDs()
 		s.mu.Unlock()
 		for _, id := range ids {

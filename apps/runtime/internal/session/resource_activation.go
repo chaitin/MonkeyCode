@@ -492,6 +492,7 @@ func (r *Resources) onEngineExit(s *LiveSession) {
 	s.resourceSnapshot = nil
 	s.resourceSignature = ""
 	s.serverKeys = nil
+	s.serverKeysRevision = 0
 	s.toolNameIssues = nil
 	s.resourceAttempt = 0
 	r.clearPending(s, false)

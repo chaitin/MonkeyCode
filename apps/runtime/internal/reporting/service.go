@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖上报存储、引擎类型与控制面客户端。
- * [OUTPUT]: 提供登记、开启、轮次封存、删除与同步状态接口。
+ * [OUTPUT]: 提供登记、开启、轮次封存、删除与同步状态接口；保留开轮版本并隔离各轮的工具身份重试。
  * [POS]: 会话生命周期与后台上传之间的协调层；分别保留元数据与轮次的退避。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -33,6 +33,7 @@ type Service struct {
 	root             string
 	mu               sync.Mutex
 	states           map[string]*diskState
+	discoveries      map[string]*toolDiscovery
 	enabled          bool
 	known            bool
 	paused           bool
@@ -73,6 +74,7 @@ func New(opts Options) (*Service, error) {
 	transport, cancelTransport := context.WithCancel(ctx)
 	s := &Service{transport: transport, cancelTransport: cancelTransport, opts: opts, root: filepath.Join(opts.ProfileDir, "runtime", "reporting"), states: map[string]*diskState{}, retry: map[uploadKey]time.Time{}, attempts: map[uploadKey]int{}, ctx: ctx, cancel: cancel, done: make(chan struct{}), wake: make(chan struct{}, 1), buildWake: make(chan struct{}, 1), buildGate: make(chan struct{}, 1), buildRetry: map[string]time.Time{}}
 	s.buildGate <- struct{}{}
+	s.discoveries = map[string]*toolDiscovery{}
 	if !validID(opts.Device.MachineID) {
 		cancel()
 		return nil, errors.New("reporting_invalid_machine_id")
@@ -259,6 +261,7 @@ func (s *Service) Begin(in Begin) error {
 	}
 	st.Cwd = in.Info.Cwd
 	p := &pending{Turn: Turn{Index: st.NextTurn, InputSeq: in.Seq + 1, StartedAt: stamp(), ModelID: serverID(in.Info.Model), Thinking: in.Info.Thinking, SnapshotID: snapshot.ID, ClientVersion: c.Version, EngineVersion: c.EngineVersion, Input: in.Input}, Offset: in.Offset, Resources: resources}
+	p.ResourceRevision = snapshot.Revision
 	if in.CommandName != "" {
 		skill := skillFor(resources, in.CommandName, "user", true)
 		p.Command = &skill
@@ -270,7 +273,11 @@ func (s *Service) Begin(in Begin) error {
 	}
 	st.NextTurn++
 	st.Pending = p
-	return s.save(in.Info.ID, st)
+	if err := s.save(in.Info.ID, st); err != nil {
+		return err
+	}
+	s.clearDiscoveryLocked(in.Info.ID)
+	return nil
 }
 func (s *Service) HasPending(id string) bool {
 	if s == nil {
@@ -306,7 +313,11 @@ func (s *Service) Rejected(id string) error {
 	st.NextTurn = st.Pending.Turn.Index
 	st.Pending = nil
 	st.Terminal = nil
-	return s.save(id, st)
+	if err := s.save(id, st); err != nil {
+		return err
+	}
+	s.clearDiscoveryLocked(id)
+	return nil
 }
 func (s *Service) Finish(id string, info *engine.TurnStopped) error {
 	if s == nil {

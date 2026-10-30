@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖引擎资源快照与会话元信息。
- * [OUTPUT]: 提供含标题及来源的会话快照、带输入正文与标题快照的轮次类型，以及资源身份归一（MCP 服务按服务键认连接器与本机服务）。
+ * [OUTPUT]: 提供会话与轮次协议、开轮资源身份及配置版本；MCP 服务和模型命名空间按服务键归一。
  * [POS]: 上报协议边界；字段白名单与服务端摘要算法一致。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -13,7 +13,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"net/url"
 	"sort"
 	"strings"
 	"time"
@@ -159,8 +158,9 @@ type pending struct {
 	Turn   Turn  `json:"turn"`
 	Offset int64 `json:"offset"`
 	// 身份表只用于本机恢复，不能作为任意扩展字段上传。
-	Resources map[string]Resource `json:"resources"`
-	Command   *Skill              `json:"command,omitempty"`
+	Resources        map[string]Resource `json:"resources"`
+	ResourceRevision int64               `json:"resource_revision,omitempty"`
+	Command          *Skill              `json:"command,omitempty"`
 }
 
 func validID(id string) bool { _, err := uuid.Parse(id); return len(id) == 36 && err == nil }
@@ -201,6 +201,10 @@ func machineReason(s string) *string {
 	return ptr(s)
 }
 
+func resourceItem(item engine.ResourceItem) Resource {
+	return Resource{ID: item.ID, Kind: item.Kind, Name: ptr(item.Name), Source: ptr(item.Source), Version: ptr(item.Version), Digest: ptr(item.Digest), Enabled: item.Enabled, Available: item.Available, Status: machineReason(item.Status), Reason: machineReason(item.Reason)}
+}
+
 // NormalizeSnapshot 统一资源开启状态和使用记录的身份。
 // servers 是引擎服务名 → 服务键：服务端连接器（server/<id>）使用目录 UUID，其余归为 local_mcp 并用服务键（用户填写的名字）。
 func NormalizeSnapshot(raw *engine.ResourceSnapshot, servers map[string]string, expertID string) (Snapshot, map[string]Resource, error) {
@@ -209,29 +213,13 @@ func NormalizeSnapshot(raw *engine.ResourceSnapshot, servers map[string]string, 
 	if raw != nil {
 		snap.Revision, snap.StateVersion = raw.Revision, raw.StateVersion
 		for _, item := range raw.Items {
-			r := Resource{ID: item.ID, Kind: item.Kind, Name: ptr(item.Name), Source: ptr(item.Source), Version: ptr(item.Version), Digest: ptr(item.Digest), Enabled: item.Enabled, Available: item.Available, Status: machineReason(item.Status), Reason: machineReason(item.Reason)}
+			r := resourceItem(item)
 			switch {
 			case strings.HasPrefix(item.ID, "mcp-tool/"):
-				parts := strings.SplitN(strings.TrimPrefix(item.ID, "mcp-tool/"), "/", 2)
-				if len(parts) == 2 {
-					server, _ := url.PathUnescape(parts[0])
-					identities["mcp-tool/"+server+"/"+item.Name] = r
-				}
 				continue // 按服务统计开启状态，不把每个工具重复算作连接器。
 			case strings.HasPrefix(item.ID, "mcp-server/"):
-				name, _ := url.PathUnescape(strings.TrimPrefix(item.ID, "mcp-server/"))
-				key := servers[name]
-				if key == "" {
-					key = name
-				}
-				r.Kind = "local_mcp"
-				r.ID = "connector:local:" + key
-				r.Source = ptr("local")
-				if id, ok := store.ConnectorIDOfKey(key); ok && validID(id) {
-					r.ID = strings.ToLower(id)
-					r.Kind = "connector"
-					r.Source = ptr("server")
-				}
+				var name string
+				name, r = mcpServerIdentity(item, servers)
 				identities["mcp/"+name] = r
 			case strings.HasPrefix(item.ID, "builtin-tool/"):
 				// Skill 与 SkillSearch 是调度工具，不是可开启的技能包。
@@ -259,6 +247,10 @@ func NormalizeSnapshot(raw *engine.ResourceSnapshot, servers map[string]string, 
 			identities[item.ID] = r
 			snap.Items = append(snap.Items, r)
 		}
+	}
+	mcpAliases(identities, servers)
+	for key, resource := range mcpToolIdentities(raw, identities) {
+		identities[key] = resource
 	}
 	if len(snap.Items) > maxSnapshotItems {
 		return snap, nil, fmt.Errorf("reporting_snapshot_too_large")

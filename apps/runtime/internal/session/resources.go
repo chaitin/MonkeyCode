@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖账号资源目录、引擎、能力与管理器的状态锁。
- * [OUTPUT]: 定义资源协调依赖、目录快照和配置采用标记；展示清单原子写入并记录错误；独立传递部署身份并纳入热更新指纹，会话用上的凭证记成新会话默认绑定。
+ * [OUTPUT]: 定义资源协调依赖、目录快照和配置采用标记；快照与配置接收后触发工具身份同步。展示清单原子写入；部署身份纳入热更新指纹，采用凭证记为新会话默认绑定。
  * [POS]: 资源协调器的组合边界；准备、激活、选择及状态投影由职责文件承接。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -60,19 +60,20 @@ type Configuration struct {
 
 // resourcesDeps 是协调器从管理器拿的依赖。
 type resourcesDeps struct {
-	engine     *engine.OhMyAgent
-	library    *Library
-	local      *store.LocalConfig
-	profileDir string
-	closing    func() bool
-	current    func(s *LiveSession) bool
-	find       func(sessionID string) *LiveSession
-	active     func() []*LiveSession
-	writeState func(s *LiveSession, patch store.StatePatch) error
-	broadcast  func(method string, params any)
-	log        func(line string)
-	apiKey     func() string
-	identity   func() string
+	engine      *engine.OhMyAgent
+	library     *Library
+	local       *store.LocalConfig
+	profileDir  string
+	closing     func() bool
+	current     func(s *LiveSession) bool
+	find        func(sessionID string) *LiveSession
+	active      func() []*LiveSession
+	writeState  func(s *LiveSession, patch store.StatePatch) error
+	reportTools func(s *LiveSession)
+	broadcast   func(method string, params any)
+	log         func(line string)
+	apiKey      func() string
+	identity    func() string
 	// capabilities 把在线能力装进配置；supportsImages 是会话当前模型能否看图（锁内调用）
 	capabilities   *Capabilities
 	supportsImages func(s *LiveSession) bool
@@ -514,6 +515,9 @@ func (r *Resources) accept(s *LiveSession, snapshot *engine.ResourceSnapshot) {
 		return
 	}
 	s.resourceSnapshot = snapshot
+	if r.deps.reportTools != nil {
+		r.deps.reportTools(s)
+	}
 	r.library().Settled(s.stored.ID, snapshot)
 	r.notify(s)
 }
@@ -584,21 +588,17 @@ func (r *Resources) resolutionKey(preferences store.ResourcePreferences, expert 
 // 没下发的工具给界面提示（锁内）。
 func (r *Resources) sent(s *LiveSession, config *engine.ResourceConfig) {
 	s.resourceSignature = fingerprint(config)
-	s.serverKeys = map[string]string{}
+	s.serverKeys = serverKeysOf(config)
+	s.serverKeysRevision = config.Revision
 	s.toolNameIssues = nil
 	for _, server := range config.MCPConfig.Servers {
-		key := server.PreferenceKey
-		if key == "" {
-			key = server.Name
-		}
-		s.serverKeys[server.Name] = key
-		if server.ToolNamespace != "" {
-			s.serverKeys[server.ToolNamespace] = key
-		}
 		// 名字不被模型接受而没下发的工具，按引擎实际收到的配置提示，不按当前状态重算
 		if server.Connector != nil && len(server.DroppedTools) > 0 {
 			s.toolNameIssues = append(s.toolNameIssues, map[string]any{"connector_id": server.Connector.ID, "code": "tool_name_unsupported", "tools": server.DroppedTools, "blocking": false})
 		}
+	}
+	if r.deps.reportTools != nil {
+		r.deps.reportTools(s)
 	}
 }
 

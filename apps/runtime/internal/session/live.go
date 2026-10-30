@@ -1,5 +1,5 @@
 // [INPUT]: 依赖引擎实例、持久会话信息与取消同步原语。
-// [OUTPUT]: 定义会话、提交尝试和准备到执行的确认映射，以及取消屏障。
+// [OUTPUT]: 定义会话、提交尝试、确认映射与取消屏障；资源快照和服务键分别记录所属配置版本。
 // [POS]: session 的内存状态；状态转换由管理器持锁执行。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
@@ -147,8 +147,9 @@ type LiveSession struct {
 	hasConnectors     bool
 	connectorError    string
 	resourceSignature string
-	// serverKeys 是引擎已接受的配置里服务名 → 服务键，用量上报靠它认出连接器与本机服务
-	serverKeys map[string]string
+	// serverKeys 保存已接受配置的服务名及模型命名空间 → 服务键；Revision 用于核对发现快照的归属
+	serverKeys         map[string]string
+	serverKeysRevision int64
 	// toolNameIssues 是引擎已接受的配置里因名字不被模型接受而没下发的连接器工具，给界面提示
 	toolNameIssues []map[string]any
 	// toolNameLimit 是交给引擎的模型配置对应的工具名长度上限（engine.ModelConfig.ToolNameLimit）；还没交给引擎时为 nil

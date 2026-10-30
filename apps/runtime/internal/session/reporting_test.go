@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖真实会话投影、管理器与本机上报存储。
- * [OUTPUT]: 验证输入标题、Agent 摘要、手动改名及恢复后的标题同步。
- * [POS]: 覆盖标题从事件和状态补丁进入上报队列的两条路径。
+ * [OUTPUT]: 验证标题同步、父子及临时会话的工具发现，并覆盖资源通知与配置应答的不同顺序和服务归属隔离。
+ * [POS]: 覆盖标题与工具身份从引擎事件进入上报上下文的路径。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 package session
@@ -102,6 +102,171 @@ func TestReportingTracksProjectedAndManualTitles(t *testing.T) {
 				t.Fatal(err)
 			}
 			expect("待同步标题", "user", 6)
+		})
+	}
+}
+
+func TestResourceNotificationsPersistToolsForParentChildAndOneShot(t *testing.T) {
+	m, _ := resourcesManager(t, &connectorSource{ready: true})
+	const parentID = "10000000-0000-4000-8000-000000000001"
+	const childID = "10000000-0000-4000-8000-000000000002"
+	const otherID = "10000000-0000-4000-8000-000000000003"
+	const transientID = "10000000-0000-4000-8000-000000000004"
+	const laterChildID = "10000000-0000-4000-8000-000000000005"
+	opening := &engine.ResourceSnapshot{Revision: 7, StateVersion: 1, Items: []engine.ResourceItem{{ID: "mcp-server/c1", Kind: "mcp_server", Name: "c1", Enabled: true}}}
+	create := func(id string, child, transient bool) *LiveSession {
+		t.Helper()
+		info := &store.SessionInfo{ID: id, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano), Cwd: t.TempDir(), Mode: "auto", Status: "idle"}
+		if child {
+			info.Parent = &store.Parent{SessionID: parentID, ToolCallID: "agent-call"}
+		}
+		if !transient {
+			if _, err := m.deps.Store.Create(info); err != nil {
+				t.Fatal(err)
+			}
+			var err error
+			info, err = m.deps.Store.Live(id)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := m.deps.Reporting.Register(info, transient); err != nil {
+			t.Fatal(err)
+		}
+		s := newLiveSession(info, PhaseReady)
+		s.resourceSnapshot = opening
+		s.serverKeys = map[string]string{"c1": store.ConnectorServerKey(connectorKept)}
+		s.serverKeysRevision = opening.Revision
+		if transient {
+			m.oneShots.mu.Lock()
+			m.oneShots.sessions[id] = &oneShot{info: info, resources: opening, servers: s.serverKeys}
+			m.oneShots.mu.Unlock()
+			if err := m.deps.Reporting.Begin(reporting.Begin{Info: info, Resources: opening, Servers: s.serverKeys}); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			m.mu.Lock()
+			m.sessions[id] = s
+			err := m.beginReport(s, reporting.Input{Kind: "prompt"}, "")
+			m.mu.Unlock()
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		return s
+	}
+	parent := create(parentID, false, false)
+	create(childID, true, false)
+	create(otherID, false, false)
+	create(transientID, false, true)
+	discovered := &engine.ResourceSnapshot{Revision: 7, StateVersion: 2, Items: append(append([]engine.ResourceItem{}, opening.Items...), engine.ResourceItem{ID: "mcp-tool/c1/lookup", Kind: "tool", Name: "lookup", Enabled: true, Available: true})}
+	notify := func(id string, snapshot *engine.ResourceSnapshot) {
+		for _, handler := range m.deps.Engine.Handlers().ResourcesChanged {
+			handler(id, snapshot)
+		}
+	}
+	expect := func(id string, known bool) {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join(m.deps.ProfileDir, "runtime", "reporting", id, "state.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var state struct {
+			Pending struct {
+				Resources map[string]reporting.Resource `json:"resources"`
+			} `json:"pending"`
+		}
+		if err := json.Unmarshal(data, &state); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := state.Pending.Resources["mcp-tool/c1/lookup"]; ok != known {
+			t.Fatalf("session %s persisted tool = %t, want %t", id, ok, known)
+		}
+	}
+	notify(parentID, discovered)
+	expect(parentID, true)
+	expect(childID, true)
+	expect(otherID, false)
+	expect(transientID, false)
+	if parent.resourceSnapshot != discovered {
+		t.Fatal("resource notification did not refresh the next turn's snapshot")
+	}
+	notify(parentID, opening)
+	if parent.resourceSnapshot != discovered {
+		t.Fatal("stale resource notification replaced the current snapshot")
+	}
+	create(laterChildID, true, false)
+	expect(laterChildID, true)
+	notify(transientID, discovered)
+	expect(transientID, true)
+	if m.oneShots.sessions[transientID].resources != discovered {
+		t.Fatal("transient session did not accept resource discovery")
+	}
+}
+
+func TestToolDiscoveryUsesSnapshotConfiguration(t *testing.T) {
+	for _, order := range []string{"pending", "notification-first", "configuration-first", "different-owner"} {
+		t.Run(order, func(t *testing.T) {
+			m, _ := resourcesManager(t, &connectorSource{ready: true})
+			id := "10000000-0000-4000-8000-000000000001"
+			info := &store.SessionInfo{ID: id, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano), Cwd: t.TempDir(), Mode: "auto", Status: "idle"}
+			if _, err := m.deps.Store.Create(info); err != nil {
+				t.Fatal(err)
+			}
+			info, err := m.deps.Store.Live(id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := m.deps.Reporting.Register(info, false); err != nil {
+				t.Fatal(err)
+			}
+			s := newLiveSession(info, PhaseReady)
+			s.resourceSnapshot = &engine.ResourceSnapshot{Revision: 7, StateVersion: 1, Items: []engine.ResourceItem{{ID: "mcp-server/c1", Kind: "mcp_server", Name: "c1", Enabled: true}}}
+			s.serverKeys = map[string]string{"c1": store.ConnectorServerKey(connectorKept)}
+			s.serverKeysRevision = 7
+			m.sessions[id] = s
+			if err := m.beginReport(s, reporting.Input{Kind: "prompt"}, ""); err != nil {
+				t.Fatal(err)
+			}
+			config := &engine.ResourceConfig{Revision: 9, MCPConfig: engine.MCPConfig{Servers: []engine.MCPServer{{Name: "c1", PreferenceKey: store.ConnectorServerKey(connectorKept)}}}}
+			if order == "different-owner" {
+				config.MCPConfig.Servers[0].PreferenceKey = "server/22222222-2222-4222-8222-222222222222"
+			}
+			discovered := &engine.ResourceSnapshot{Revision: 9, StateVersion: 2, Items: append(append([]engine.ResourceItem{}, s.resourceSnapshot.Items...), engine.ResourceItem{ID: "mcp-tool/c1/lookup", Kind: "tool", Name: "lookup", Enabled: true, Available: true})}
+			expect := func(want bool) {
+				t.Helper()
+				data, err := os.ReadFile(filepath.Join(m.deps.ProfileDir, "runtime", "reporting", id, "state.json"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				var state struct {
+					Pending struct {
+						Resources map[string]reporting.Resource `json:"resources"`
+					} `json:"pending"`
+				}
+				if err := json.Unmarshal(data, &state); err != nil {
+					t.Fatal(err)
+				}
+				if _, known := state.Pending.Resources["mcp-tool/c1/lookup"]; known != want {
+					t.Fatalf("tool known = %t, want %t", known, want)
+				}
+			}
+			switch order {
+			case "pending", "different-owner":
+				s.resourcePending = config
+				m.onResourcesChanged(id, discovered)
+				expect(order == "pending")
+			case "notification-first":
+				m.onResourcesChanged(id, discovered)
+				expect(false)
+				m.resources.sent(s, config)
+				expect(true)
+			case "configuration-first":
+				m.resources.sent(s, config)
+				expect(false)
+				m.onResourcesChanged(id, discovered)
+				expect(true)
+			}
 		})
 	}
 }

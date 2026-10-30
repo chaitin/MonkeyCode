@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖引擎、能力连接与上报服务。
- * [OUTPUT]: 提供单轮临时会话执行与释放。
+ * [OUTPUT]: 提供单轮临时会话执行与释放；保留配置中的服务名及模型命名空间，供开轮与工具发现使用。
  * [POS]: 设计任务的隐式子会话；不进入普通会话列表。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -26,6 +26,7 @@ const oneShotTurnTimeout = 10 * time.Minute
 type oneShot struct {
 	info      *store.SessionInfo
 	resources *engine.ResourceSnapshot
+	servers   map[string]string
 	client    Client
 	streamed  string
 	started   bool
@@ -44,6 +45,7 @@ type OneShots struct {
 func newOneShots(e *engine.OhMyAgent, log func(string)) *OneShots {
 	o := &OneShots{engine: e, log: log, sessions: map[string]*oneShot{}}
 	handlers := e.Handlers()
+	handlers.ResourcesChanged = append(handlers.ResourcesChanged, o.onResourcesChanged)
 	handlers.Event = append(handlers.Event, o.onEvent)
 	handlers.TurnStopped = append(handlers.TurnStopped, func(info *engine.TurnStopped) {
 		o.mu.Lock()
@@ -76,6 +78,21 @@ func newOneShots(e *engine.OhMyAgent, log func(string)) *OneShots {
 	return o
 }
 
+func (o *OneShots) onResourcesChanged(id string, snapshot *engine.ResourceSnapshot) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	session := o.sessions[id]
+	if session == nil || snapshot == nil {
+		return
+	}
+	if session.resources == nil || session.resources.StateVersion < snapshot.StateVersion {
+		session.resources = snapshot
+	}
+	if err := o.reporting.DiscoverTools(id, session.resources, session.servers); err != nil {
+		o.log("run-once tool discovery: " + err.Error())
+	}
+}
+
 // Has 判断 id 是不是一次性会话。
 func (o *OneShots) Has(id string) bool {
 	o.mu.Lock()
@@ -91,7 +108,7 @@ func (o *OneShots) create(ctx context.Context, params engine.CreateSessionParams
 		return "", err
 	}
 	o.mu.Lock()
-	o.sessions[created.SessionID] = &oneShot{client: client, resources: created.Resources}
+	o.sessions[created.SessionID] = &oneShot{client: client, resources: created.Resources, servers: serverKeysOf(params.ResourceConfig)}
 	o.mu.Unlock()
 	return created.SessionID, nil
 }
@@ -109,7 +126,7 @@ func (o *OneShots) prompt(ctx context.Context, id, message string, client Client
 		return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidRequest, Message: "Invalid request", Data: map[string]any{"reason": "run_once_session_used"}}
 	}
 	if session.info != nil {
-		if err := o.reporting.Begin(reporting.Begin{Info: session.info, Resources: session.resources, Input: reporting.Input{Kind: "agent"}}); err != nil {
+		if err := o.reporting.Begin(reporting.Begin{Info: session.info, Resources: session.resources, Servers: session.servers, Input: reporting.Input{Kind: "agent"}}); err != nil {
 			o.mu.Unlock()
 			return nil, err
 		}

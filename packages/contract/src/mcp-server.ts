@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 Node HTTP 服务与测试指定的 MCP 工具名。
+ * [OUTPUT]: 提供隔离的 MCP 服务、请求记录与关闭入口。
+ * [POS]: 契约测试的 MCP 替身；初始化和发现不执行工具，调用回显参数。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 
 // 能力进程那一侧的 MCP 服务替身：回环地址上的无状态 Streamable HTTP，应答一律是 JSON。
