@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖悬停卡片计算、当前窗口目标和会话行传入的标题、项目与设计类型。
  * [OUTPUT]: 在会话行外侧浮出信息卡，展示完整标题、设备、分类和更新时间；移入卡片保持显示。
- * [POS]: 侧栏会话行的悬停说明；不替代行菜单，菜单打开时收起。
+ * [POS]: 侧栏会话行的悬停说明；不替代行菜单，调用方标记菜单打开后在绘制前收起。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -62,7 +62,8 @@ export function useSessionHoverCard(disabled: boolean) {
     forget()
   }
 
-  useEffect(() => {
+  // 菜单打开和卡片收起要赶在同一次绘制前完成，否则标题卡会在菜单后面闪出来。
+  useLayoutEffect(() => {
     if (disabled) close()
   }, [disabled])
 

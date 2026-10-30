@@ -28,13 +28,14 @@
   --emboss-ink-nav: oklch(0.40 0 0);
   /* 悬浮用实色。oklab 混色从透明底做过渡时，Windows 经常停在透明，Mac 却能画出浅灰。 */
   --emboss-hover: oklch(0.92 0.008 250);
-  /* 浅底上带模糊半径的高光和投影会发虚。边缘用实色细线，不再靠软阴影分界。 */
+  /* 浅底上带模糊半径的高光和投影会发虚。边缘用实色细线，不再靠软阴影分界。
+     菜单和悬停卡不要用控件那条 0.76：白底上太实，改浅一档。 */
   --emboss-edge: oklch(0.76 0.012 250);
   --emboss-highlight: oklch(1 0 0 / 0.9);
   --emboss-shade: oklch(0.52 0.02 250 / 0.2);
   --emboss-rim-light: oklch(1 0 0 / 0.42);
   --emboss-rim-dark: oklch(0.58 0.016 250 / 0.38);
-  --emboss-menu-border: var(--emboss-edge);
+  --emboss-menu-border: oklch(0.88 0.006 250);
   --emboss-menu-shadow: none;
   --emboss-raise: 0 0 0 1px var(--emboss-edge);
   --emboss-raise-sm: 0 0 0 1px var(--emboss-edge);
@@ -813,6 +814,11 @@
   color: var(--emboss-ink);
   box-shadow: var(--emboss-menu-shadow);
   overscroll-behavior: contain;
+}
+
+/* 会话悬停卡和菜单是同一类浮层，边也用这一档浅线，不要退回控件边。 */
+:root[data-theme='century-blue'] .sidebar-session-card {
+  border-color: var(--emboss-menu-border);
 }
 
 /* 凹槽比侧栏还深。冰川蓝右键菜单铺这层灰，会像一块脏斑。改用阅读面，靠细边和阴影浮起来。 */

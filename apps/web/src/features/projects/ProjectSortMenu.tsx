@@ -12,8 +12,9 @@ import { SidebarMenuAction } from '@monkeyai/ui/components/sidebar'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
 
 /** 项目名右边的任务排序入口：和同一行的 ⋯ 一样，鼠标浮上来才露出，选完就收回去。
- *  菜单只有两条——按哪个时间排；选中的那条再点一次翻方向，箭头就是当前方向。 */
-export function ProjectSortMenu({ project, onChange }: { project: Project; onChange(sort: ProjectSort): void }) {
+ *  菜单只有两条——按哪个时间排；选中的那条再点一次翻方向，箭头就是当前方向。
+ *  调用方可以接管开关，鼠标移到别的对话上时由侧栏收起。 */
+export function ProjectSortMenu({ project, open, onOpenChange, onChange }: { project: Project; open?: boolean; onOpenChange?(open: boolean): void; onChange(sort: ProjectSort): void }) {
   const { t } = useTranslation()
   const current = project.sort ?? DEFAULT_PROJECT_SORT
   const [field, direction] = current.split('-')
@@ -24,7 +25,7 @@ export function ProjectSortMenu({ project, onChange }: { project: Project; onCha
     if (isProjectSort(sort) && sort !== current) onChange(sort)
   }
   return (
-    <DropdownMenu>
+    <DropdownMenu open={open} onOpenChange={onOpenChange}>
       <DropdownMenuTrigger
         render={
           <SidebarMenuAction
