@@ -29,7 +29,7 @@
 - `ui/VideoPlaybackControls.tsx` 与 `ui/video-playback.css`：画布、对话与文件预览共用的播放、节流进度拖动、静音、全屏和控件自动隐藏；松手、键盘与失焦提交最终位置，播放拒绝通知外层。
 - `ui/GeneratedVideoControls.tsx` 与 `ui/message-video.css`：对话与文件视频共用的播放菜单和展示样式，外框按同一视频比例同时约束 520px 宽和 420px 高，避免竖屏/方形画面缩小后留下宽外框；元数据加载后用真实比例同步纠正。保留下载、音量、倍速与画中画；来源读取和下载由调用方负责。
 - `ui/prompt-keys.ts`：画布里图片、视频生成输入框和图片处理提示框共用的回车规则：Enter 提交所在表单，Shift+Enter 换行，Windows（含浏览器）上 Ctrl+Enter 也换行，和对话输入框一致；输入法候选中的回车不算。
-- `ui/activity.css`：运行指示样式——进行中节点 running-node、活动行的四点阵 activity-glyph（2×2 方块顺时针依次亮起）与文字扫光 activity-shine（色调可用变量换）；关闭动效时都退回静态。由 app/providers 全局引入。
+- `ui/activity.css`：运行指示样式——进行中节点 running-node、活动行的九宫格 activity-glyph（3×3 圆点外圈绕亮，正中心不参与）与文字扫光 activity-shine（色调可用变量换）；关闭动效时都退回静态。由 app/providers 全局引入。
 - `session-ui-state.ts`：按会话保存本机布局，含设计对话栏四边停靠、宽度和高度；媒体模型等执行配置由 runtime 的会话投影提供，不再从布局缓存回显。
 - `workspace-image-drag.ts`：工作区图片拖动到消息输入区的元数据约定。
 - `workspace-path.ts`：跨平台工作区路径和 file URI 的显示与解析。

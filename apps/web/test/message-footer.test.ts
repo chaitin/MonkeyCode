@@ -84,9 +84,11 @@ test('the activity line counts the whole turn from the runtime start and keeps t
   const show = (message: ViewMessage) => render(React.createElement(MessageActivity, { message, activity }))
   const time = () => container.querySelector('.message-activity-time')?.textContent ?? null
   await show(streaming)
-  // 活动行：依次亮起的四点阵 + 阶段动词，不用转圈
+  // 活动行：外圈绕亮的九宫格 + 阶段动词，不用转圈；正中心不参与
   const line = container.querySelector('[role="status"].message-activity')!
-  assert.equal(line.querySelector('.activity-glyph[aria-hidden="true"]')?.children.length, 4)
+  const glyph = line.querySelector('.activity-glyph[aria-hidden="true"]')
+  assert.equal(glyph?.children.length, 9)
+  assert.equal(glyph?.children[4]?.hasAttribute('data-hole'), true)
   assert.equal(line.querySelector('.message-activity-verb')?.textContent, 'session.activity.replying')
   assert.equal(container.querySelector('[data-spinner]'), null)
   assert.equal(time(), 'session.duration.minutes count=1 session.duration.seconds count=20')

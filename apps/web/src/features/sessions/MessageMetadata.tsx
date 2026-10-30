@@ -57,11 +57,11 @@ export const STALL_MS = 20_000
 export const NUDGE_MS = 120_000
 
 /**
- * 运行中的回复末尾：活动行。依次亮起的四点阵 + 跟着阶段走的动词 + 整轮用时 + 已输出字数。
+ * 运行中的回复末尾：活动行。外圈绕亮的九宫格 + 跟着阶段走的动词 + 整轮用时 + 已输出字数。
  * 字数在涨就说明模型在出内容；停了就是在等，超过 STALL_MS 改说"等待模型响应"并给出多久没有新内容，超过 NUDGE_MS 补一句可以停。
  * 整轮用时 = runtime 记录的（最后一段内容时间 − 起点）+ 最后一段内容到达后本机经过的时间：两段各在自己的时钟里算，
  * 远程运行时与本机的时钟偏差进不来。"多久没有新内容"另外从工具跑完、用户回应完重新起算，长命令跑完不会立刻被说成卡住。
- * 在等用户授权或回答时没有东西在跑：四点阵停下、动词不扫光，只静态说明在等谁。
+ * 在等用户授权或回答时没有东西在跑：九宫格停下、动词不扫光，只静态说明在等谁。
  * 每秒只重渲染这一行，正文是 memo 过的不跟着重画；回复结束后同一位置换成带用时的页脚。
  */
 export function MessageActivity({ message, activity, attention }: {
@@ -94,7 +94,7 @@ export function MessageActivity({ message, activity, attention }: {
   return (
     <>
       <div className="message-footer message-activity" data-role="assistant" data-stalled={stalled || undefined} data-paused={attention ? '' : undefined} role="status">
-        <span className="activity-glyph" aria-hidden="true"><i /><i /><i /><i /></span>
+        <span className="activity-glyph" aria-hidden="true"><i /><i /><i /><i /><i data-hole="" /><i /><i /><i /><i /></span>
         <span className={'message-activity-verb' + (attention ? '' : ' activity-shine')}>{verb}</span>
         {elapsed !== undefined && <span className="message-activity-time">{formatDuration(elapsed, t)}</span>}
         {stalled ? <span className="message-activity-detail">{t('session.activity.quiet', { duration: formatDuration(quiet, t) })}</span>
