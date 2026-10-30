@@ -26,9 +26,11 @@ test('question cards separate headings, preserve line breaks and show only meani
   assert.ok(body.classList.contains('break-words'), '窄栏允许长题干换行')
   assert.ok(body.parentElement!.classList.contains('flex-col'), '标题和题干不能挤在同一行')
   const labels = [...container.querySelectorAll('label')]
-  assert.ok(labels.every(label => label.classList.contains('rounded-md') && label.classList.contains('border')), '单选与多选均有独立的选项点击区域')
+  assert.ok(labels.every(label => label.classList.contains('question-option') && !label.classList.contains('border')), '选项使用整行点击区域，不再逐行套边框')
   assert.equal(container.querySelectorAll('label .text-muted-foreground').length, 1, '空白说明不占行，只展示真正有用的差异说明')
+  assert.equal(container.querySelector('[role="checkbox"]'), null, '一次只展示当前问题')
   await React.act(async () => (container.querySelectorAll('[role="radio"]')[0] as HTMLButtonElement).click())
+  await React.act(async () => container.querySelector<HTMLButtonElement>('[aria-label="question.next"]')!.click())
   await React.act(async () => (container.querySelectorAll('[role="checkbox"]')[0] as HTMLButtonElement).click())
   const submit = [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'question.submit')!
   await React.act(async () => submit.click())

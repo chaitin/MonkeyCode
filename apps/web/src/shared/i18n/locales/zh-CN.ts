@@ -448,6 +448,9 @@ export default {
     otherPlaceholder: '输入你的回答…',
     submit: '确认选择',
     skip: '稍后回答',
+    previous: '上一题',
+    next: '下一题',
+    progress: '第 {{current}} 题，共 {{total}} 题',
   },
   mode: { auto: '按需确认', default: '逐项确认', plan: '仅规划', bypassPermissions: '完全信任' },
   composer: {

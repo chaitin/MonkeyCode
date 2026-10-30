@@ -470,6 +470,9 @@ export default {
     otherPlaceholder: 'Type your answer…',
     submit: 'Confirm choice',
     skip: 'Answer later',
+    previous: 'Previous question',
+    next: 'Next question',
+    progress: 'Question {{current}} of {{total}}',
   },
   mode: { auto: 'Ask when needed', default: 'Ask each time', plan: 'Plan only', bypassPermissions: 'Full trust' },
   composer: {

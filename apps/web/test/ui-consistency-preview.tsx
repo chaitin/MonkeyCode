@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实 UI 组件、生产 CSS 与隔离的预览运行时。
- * [OUTPUT]: 提供审批与权限切换、普通/设计会话面板、主区导航、字体、基础控件和媒体工程的隔离浏览器验收入口。
+ * [OUTPUT]: 提供逐题问答、审批与权限切换、普通/设计会话面板、主区导航、字体、基础控件和媒体工程的隔离浏览器验收入口。
  * [POS]: 仅测试夹具；不登录账号，不调用模型，不写真实工作区。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -47,6 +47,30 @@ const { useContextPanel } = await import('../src/features/workspace/useContextPa
 const { PermissionCard, QuestionCard } = await import('../src/features/sessions/InteractionCards')
 const { PermissionControl } = await import('../src/features/sessions/ComposerControls')
 const { TypographyPreview } = await import('./typography-preview')
+
+function QuestionPreview() {
+  const [result, setResult] = useState('')
+  const questions = [
+    { header: '场合', question: params.has('long') ? '最终交付以哪个为准？应用已修好并实测通过，但两个画布节点仍是旧版：旧字号层级、没有搜索筛选、390px 下勾选框偏大。' : '这份「花豹」演示主要用在什么场合？', multiSelect: false, options: [
+      { label: '课堂/科普讲解', description: '面向学生或普通听众，讲清花豹是什么、怎么生活、为何特别' },
+      { label: '自然保护主题分享', description: '面向公众或机构，侧重濒危现状、人兽冲突与保护行动' },
+      { label: '内容创作素材', description: '为视频、文章或社交媒体准备，偏视觉冲击与知识点提炼' },
+    ] },
+    { header: '内容', question: '希望重点介绍哪些内容？', multiSelect: true, options: [
+      { label: '栖息地与生活习性', description: '用具体场景讲清它如何适应环境' },
+      { label: '自然保护与行动', description: '用真实案例说明威胁与保护方式' },
+    ] },
+    { header: '详略', question: '希望讲多深、多长？', multiSelect: false, options: [
+      { label: '约 8 页的概览', description: '封面、6 页内容与收尾，每页一个核心知识点' },
+      { label: '约 15 页的完整讲解', description: '加入案例、对比图和互动问题' },
+    ] },
+  ]
+  return <main style={{ maxWidth: 680, margin: '0 auto', padding: '32px 16px' }}>
+    <p className="mb-5 text-sm" data-question-surrounding>内容已经整理好了，继续前需要你确认下面的问题。</p>
+    {result ? <pre data-question-result className="whitespace-pre-wrap break-words">{result}</pre> : <QuestionCard ask={{ requestId: 'question-preview', questions: params.has('single') ? questions.slice(0, 1) : questions, resolve() {} }} onSubmit={answers => setResult(JSON.stringify(answers))} onSkip={() => setResult('稍后回答')} />}
+    <p className="mt-5 text-xs text-muted-foreground" data-question-surrounding>等待你的回答</p>
+  </main>
+}
 
 function PermissionPreview() {
   const [mode, setMode] = useState('auto')
@@ -137,6 +161,7 @@ function Preview() {
   const [open, setOpen] = useState(false)
   const [ratio, setRatio] = useState('16:9')
   const [model, setModel] = useState({})
+  if (params.get('scene') === 'question') return <QuestionPreview />
   if (params.get('scene') === 'permission') return <PermissionPreview />
   if (params.get('scene') === 'typography') return <TypographyPreview />
   if (params.get('scene') === 'design-navigation') return <MemoryRouter initialEntries={['/sessions/navigation-preview']}><DesignNavigationPreview /></MemoryRouter>
