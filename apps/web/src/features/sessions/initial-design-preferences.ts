@@ -4,12 +4,17 @@ export function withDesignPreferences(
   header: string,
   style: string,
   designSystem: string,
+  location = '',
 ) {
   if (!designType || (!style && !designSystem)) return text
-  return `${text}\n\n${header}${style}${designSystem}`
+  return `${text}\n\n${header}${style}${designSystem}${location ? `\n${location}` : ''}`
 }
 
 export const withInitialDesignPreferences = withDesignPreferences
+
+export function designTaskFilePath(cwd: string, localDesignPath: string) {
+  return `${cwd.replaceAll('\\', '/').replace(/\/+$/, '')}/${localDesignPath}/DESIGN_TASK.md`
+}
 
 export function designPreferencesKey(accountId: string | undefined, sessionId: string) {
   return `design-preferences:${accountId ?? ''}:${sessionId}`

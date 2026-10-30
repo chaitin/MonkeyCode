@@ -1,11 +1,12 @@
 // [INPUT]: 依赖任务选择、设计资源、CanvasStore 和共享 atomicWrite。
-// [OUTPUT]: 创建任务说明与上下文，保存风格和设计系统选择。
+// [OUTPUT]: 已选资源准备成功后创建任务说明与上下文；资源说明绑定绝对位置以支持工作区切换，失败不清空选择。
 // [POS]: 设计任务文件入口；已有上下文须先成功读取，更新使用原子替换。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { atomicWrite } from '../atomic-file.ts'
-import { join } from 'node:path'
+import { errorDetail } from '../errors.ts'
+import { join, resolve } from 'node:path'
 import { DESIGN_AGENT_TOOL_ALLOWLIST, DESIGN_CANVAS_TOOLS, DESIGN_TYPES, type DesignResourceRef, type DesignSourceKind, type DesignTaskSelection, type DesignTaskState } from '@monkeyai/protocol'
 import { RequestError } from '@agentclientprotocol/sdk'
 import { CanvasStore } from '../canvas/store.ts'
@@ -18,7 +19,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 
 /** 风格卡片选择发生在任务文件写完之后，必须回写上下文，后续轮次才能读到所选风格。 */
 export async function persistDesignStyleDecision(cwd: string, design: DesignTaskState, decision: 'selected' | 'skipped', styleRef: DesignResourceRef | null, resources: DesignResourceClient, source: DesignSourceKind = 'respub') {
-  const dir = join(cwd, design.localDesignPath)
+  const dir = resolve(cwd, design.localDesignPath)
   const resource = styleRef ? await materializeVisualStyle(dir, styleRef, resources, source) : null
   const contextPath = join(dir, 'design-context.json')
   const context = JSON.parse(readFileSync(contextPath, 'utf8'))
@@ -30,13 +31,13 @@ export async function persistDesignStyleDecision(cwd: string, design: DesignTask
   }
   const taskPath = join(dir, 'DESIGN_TASK.md')
   const reference = styleRef && resource
-    ? visualStyleInstruction(design.localDesignPath, styleRef, resource)
+    ? visualStyleInstruction(dir, styleRef, resource)
     : '- Visual style reference: none.'
   atomicWrite(taskPath, readFileSync(taskPath, 'utf8').replace(/^- Visual style reference:.*$/m, reference))
 }
 
 export async function persistDesignSystemSelection(cwd: string, design: DesignTaskState, designSystemRef: DesignResourceRef | null, resources: DesignResourceClient, source: DesignSourceKind = 'respub') {
-  const dir = join(cwd, design.localDesignPath)
+  const dir = resolve(cwd, design.localDesignPath)
   const resource = designSystemRef ? await materializeDesignSystem(dir, designSystemRef, resources, source) : null
   const contextPath = join(dir, 'design-context.json')
   const context = JSON.parse(readFileSync(contextPath, 'utf8'))
@@ -47,7 +48,7 @@ export async function persistDesignSystemSelection(cwd: string, design: DesignTa
   }
   const taskPath = join(dir, 'DESIGN_TASK.md')
   const reference = designSystemRef && resource
-    ? designSystemInstruction(design.localDesignPath, designSystemRef, resource)
+    ? designSystemInstruction(dir, designSystemRef, resource)
     : '- Design System reference: none.'
   atomicWrite(taskPath, readFileSync(taskPath, 'utf8').replace(/^- Design System reference:.*$/m, reference))
 }
@@ -119,16 +120,10 @@ export function designState(context: DesignContext): DesignTaskState {
   }
 }
 
-export interface DesignTaskInitOptions {
-  /** 资源不可用时降级：记录原因并跳过该资源，任务照常创建 */
-  onResourceUnavailable?(kind: 'template' | 'style' | 'design-system', reason: string): void
-}
-
-export async function initializeDesignTask(cwd: string, sessionId: string, selection: DesignTaskSelection, canvasStore = new CanvasStore(), template?: PreparedDesignTemplate, resources?: DesignResourceClient, source: DesignSourceKind = 'respub', options: DesignTaskInitOptions = {}): Promise<DesignTaskState> {
+export async function initializeDesignTask(cwd: string, sessionId: string, selection: DesignTaskSelection, canvasStore = new CanvasStore(), template?: PreparedDesignTemplate, resources?: DesignResourceClient, source: DesignSourceKind = 'respub'): Promise<DesignTaskState> {
   const canvasId = randomUUID()
   const localDesignPath = `.monkeyai/design/${canvasId}`
-  const target = join(cwd, '.monkeyai', 'design', canvasId)
-  canvasStore.create(cwd, { id: canvasId, title: 'Untitled design' })
+  const target = resolve(cwd, '.monkeyai', 'design', canvasId)
   const state: DesignTaskState = {
     ...selection,
     ...(selection.styleRef ? { styleDecision: 'selected' as const } : {}),
@@ -139,32 +134,23 @@ export async function initializeDesignTask(cwd: string, sessionId: string, selec
     snapshot: { localVersion: 0, remoteVersion: 0, status: 'local' },
     provider: PROVIDER_UNAVAILABLE,
   }
-  // 设计资源不可用只影响"能不能选资源"，不能阻断任务创建：失败就跳过该资源并记录原因。
-  const degrade = (kind: 'style' | 'design-system', error: unknown): null => {
-    options.onResourceUnavailable?.(kind, error instanceof Error ? error.message : String(error))
-    if (kind === 'style') state.styleRef = null
-    else state.designSystemRef = null
-    return null
-  }
-  let styleResources: PreparedDesignResource | null = null
-  let designSystemResources: PreparedDesignResource | null = null
-  if (resources) {
-    if (state.styleRef) {
-      try { styleResources = await materializeVisualStyle(target, state.styleRef, resources, source) }
-      catch (error) { degrade('style', error) }
+  const prepare = async (ref: DesignResourceRef | null | undefined, materialize: typeof materializeVisualStyle) => {
+    if (!ref) return null
+    try {
+      if (!resources) throw new Error('design_resource_client_required')
+      return await materialize(target, ref, resources, source)
+    } catch (error) {
+      const label = ref.kind === 'style' ? '设计风格' : '设计系统'
+      throw RequestError.invalidParams({ reason: `所选${label}「${ref.id}」准备失败，请重试或重新选择：${errorDetail(error)}`, resourceKind: ref.kind, resourceId: ref.id })
     }
-    if (state.designSystemRef) {
-      try { designSystemResources = await materializeDesignSystem(target, state.designSystemRef, resources, source) }
-      catch (error) { degrade('design-system', error) }
-    }
-  } else if (state.styleRef || state.designSystemRef) {
-    options.onResourceUnavailable?.('style', 'design_resource_client_required')
-    state.styleRef = null
-    state.designSystemRef = null
   }
+  const styleResources = await prepare(state.styleRef, materializeVisualStyle)
+  const designSystemResources = await prepare(state.designSystemRef, materializeDesignSystem)
+  canvasStore.create(cwd, { id: canvasId, title: 'Untitled design' })
   atomicWrite(join(target, 'design-context.json'), JSON.stringify({
     schemaVersion: 1,
     designSessionId: state.designSessionId,
+    workspacePath: resolve(cwd),
     canvasId: state.canvasId,
     ...(state.designType ? { designType: state.designType, designTypeSource: state.designTypeSource } : {}),
     ...(state.initialArtifactType ? { initialArtifactType: state.initialArtifactType } : {}),
@@ -186,9 +172,10 @@ export async function initializeDesignTask(cwd: string, sessionId: string, selec
 - For an initial \`poster\` task, before calling any media or Canvas write tool, load the \`canvas-workflow\` skill with Skill, select its \`poster\` route with Workflow, and advance that route. This is mandatory even when the user supplied a complete prompt or selected a template. Do not use the generic \`create\` route. In \`resolve-subject\`, disambiguation means that only one plausible entity remains: if research finds two or more entities matching an unexplained abbreviation or name and the user's context does not uniquely select one, immediately use \`AskUserQuestion\` to list the candidates and wait. Multiple sources supporting one candidate, search rank, recency, or popularity do not permit choosing it for the user. Do not call media tools, create nodes, or write poster copy before the entity is uniquely identified. After browser research is complete and before any media generation or Canvas creation, preserve the user's browser visibility choice; agents cannot expand or collapse the client browser panel. Every poster must have an independent image background plus a same-position, same-size transparent HTML text overlay created with \`pass_through=true\`; never embed or copy the background into the HTML artifact or bake text into the image. Text-only posters are not allowed. If the user references an existing HTML container, reuse its node and artifact path, align it with the background using \`canvas_update_node\`, and set \`passThrough=true\` rather than creating another HTML node. Before delivery, call \`canvas_capture_preview\` with the text node as \`node_id\` and all participating image nodes in \`include_node_ids\` so Host creates the separate \`合成海报\` image node. Do not claim completion without all three nodes. Before text layout, read the poster-design skill reference \`references/builtin-fonts.md\`. Select the title's exact built-in font family according to the theme, brand, language and actual copy; prioritize readable supporting information. A conventional font is valid: do not force an artistic font onto every poster or use a Latin-only face for Chinese text. Record title and supporting font choices in the layout plan and apply their exact CSS font-family values. The composite renderer loads selected built-in faces and verifies actual text glyph sources; a font loading, missing-glyph, fallback or verification error is not successful evidence. Read the actual screenshot and check hierarchy, line breaks and supporting-copy readability after changing fonts. Selectively apply text-layer rotation, scale contrast, local emphasis, supporting color blocks or frame lines only when they improve the layout; none is mandatory, and they must not replace the background or force a new image composition. If no image background is available and media generation is unavailable, explain the blocker and stop rather than deliver a text-only substitute.
 - On later turns, keep the current artifact when the user is only editing it. If the user clearly requests a new artifact type, dynamically switch the active route for that request; do not force the old route.
 - If the requested artifact has no dedicated workflow, preserve its name and use the closest supported create workflow only after telling the user that it is a fallback.
+- Resource location anchor: original workspace ${JSON.stringify(resolve(cwd))}; task directory ${JSON.stringify(target)}. These locations do not change when you enter a worktree. Re-read ${JSON.stringify(join(target, 'design-context.json'))} for current selections. Style and design-system paths in that manifest are relative to this task directory; template paths are relative to the original workspace. Never rebase these references onto the new working directory. Reuse the original resources as references; do not copy or regenerate the package just to switch worktrees.
 - Template reference: ${state.templateRef ? `\`${state.templateRef.id}\` at \`${state.templateRef.version}\`` : 'none; this does not prevent the logo workflow from searching the catalog when the user has not specified a direction; do not require a manual template selection'}.
-${state.styleRef && styleResources ? visualStyleInstruction(state.localDesignPath, state.styleRef, styleResources) : '- Visual style reference: none.'}
-${state.designSystemRef && designSystemResources ? designSystemInstruction(state.localDesignPath, state.designSystemRef, designSystemResources) : '- Design System reference: none.'}
+${state.styleRef && styleResources ? visualStyleInstruction(target, state.styleRef, styleResources) : '- Visual style reference: none.'}
+${state.designSystemRef && designSystemResources ? designSystemInstruction(target, state.designSystemRef, designSystemResources) : '- Design System reference: none.'}
 - For a web prototype, first gather the essential requirements (purpose, audience, core pages and interactions). Ask only questions whose answers would materially affect the result. If no style was selected in task creation, call \`design_await_style_choice\` and wait for it to return in the same turn before creating HTML or generating images. The Host rejects both the first HTML node and the first fill of a user-created empty HTML container until the user selects or skips. For every distinct requested page without an existing selected container, call \`canvas_create_html\` before you start implementing that page, then write and commit that page in its own returned artifact. If the current user message references a selected HTML canvas node and asks to place, generate, or edit the prototype in that container, call \`canvas_get_selection\`; when that selected container is empty, the call waits for the style decision before returning. Then write the page directly into that node's returned \`artifact_path\`, and commit the same node ID whether the HTML container is empty or already contains content; do not copy it, call \`canvas_create_html\`, or create an adjacent node. One canvas HTML node represents exactly one page: never implement multiple pages or client-side routes inside one artifact, and never postpone creating a page node until after its code is written. The Host lays prototype pages out horizontally. Implement all navigation between prototype pages in the delivered page code using normal anchors, forms, or JavaScript navigation. Link to the target page with a real relative artifact path computed from the current \`artifact_path\` to the target \`artifact_path/index.html\` (sibling artifacts are typically \`../TARGET_NODE_ID/index.html\`). Navigation must work as a standalone website in a normal browser; never depend on canvas selection, preview-only attributes, host click interception, or chat state. Honor any visual direction already present in the user request. A design system is optional and never blocks creation; when selected, read and apply its complete local package. Never suggest a template unless explicitly requested.
 - Browser panel visibility is controlled exclusively by the user in the client. Agents have no visibility parameter or panel-control tool. Search and page reading cannot expand or collapse the panel, even when asked to open a website. When the user closes the browser, continue all remaining research in the background without reopening it or asking to reopen it. If the user wants to see the page, tell them they can manually open the browser panel.
 - To read or interact with a built-in webpage the user already opened, first call \`mcp__monkey_browser__browser_tabs\`, select this conversation's \`connectionId=builtin-browser\` tab (\`active=true\` identifies the displayed page), and use its supported \`browser_snapshot\` and interaction tools. Load those tools with ToolSearch as needed. Do not reopen the URL or require an extension connection. A closed panel does not revoke an existing page; never change panel visibility or steal focus. Follow user authorization for submissions, purchases, sends or deletions; never enter passwords or verification codes.
@@ -204,6 +191,6 @@ ${state.designSystemRef && designSystemResources ? designSystemInstruction(state
 - Move, resize, update, reorder, or delete nodes only through Canvas tools. Never delete a canvas container unless the user explicitly asks for deletion; replacement and editing are not deletion requests: ${DESIGN_CANVAS_TOOLS.map(name => `\`${name}\``).join(', ')}.
 - The Host owns previews, reviews, history, snapshots, checkpoints, and releases.
 - After the task enters \`APPLICATION\`, stop editing design files and modify only the generated application workspace.
-${template && state.designType ? templateInstructions(template, state.designType) : ''}`)
+${template && state.designType ? templateInstructions({ ...template, path: resolve(cwd, template.path) }, state.designType) : ''}`)
   return state
 }

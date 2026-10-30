@@ -1,10 +1,11 @@
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, existsSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, isAbsolute } from 'node:path'
 import { materializeDesignSystem, materializeVisualStyle } from './design-resources.ts'
-import { initializeDesignTask } from '../task/task.ts'
+import { initializeDesignTask, persistDesignSystemSelection, persistDesignStyleDecision } from '../task/task.ts'
 import { createFixtureResources, designSystemRef, storedZip, styleRef as fixtureStyleRef } from '../../test/resource-fixtures.ts'
 
 const resources = createFixtureResources()
@@ -173,4 +174,74 @@ test('design task binds materialized style and system files into agent instructi
   assert.match(task, /real relative artifact path/)
   assert.equal(context.styleResources.files[0], 'STYLE.md')
   assert.deepEqual(context.designSystemResources.files, ['DESIGN.md', 'tokens.css', 'components.html'])
+  for (const file of context.designSystemResources.files) {
+    assert.ok(readFileSync(join(root, context.designSystemResources.path, file)).length)
+  }
+})
+
+test('任务中切换设计系统后引用真实目录，失败保留上一次可用资源', async t => {
+  const cwd = temporary(t)
+  const state = await initializeDesignTask(cwd, 'switch-system', {
+    designType: 'prototype', designTypeSource: 'user', templateRef: null,
+    designSystemRef: designSystemRef('apple'), mediaModelId: null,
+  }, undefined, undefined, resources)
+  const root = join(cwd, state.localDesignPath)
+  const contextPath = join(root, 'design-context.json')
+  const taskPath = join(root, 'DESIGN_TASK.md')
+  await persistDesignSystemSelection(cwd, state, designSystemRef('linear-app'), resources)
+  const context = JSON.parse(readFileSync(contextPath, 'utf8'))
+  assert.equal(context.designSystemRef.id, 'linear-app')
+  const path = `${root}/${context.designSystemResources.path}/`
+  assert.match(path, /linear-app_[a-f0-9]{24}\/$/)
+  assert.ok(readFileSync(taskPath, 'utf8').includes(path))
+  for (const file of context.designSystemResources.files) assert.ok(readFileSync(join(path, file)).length)
+  const before = [readFileSync(contextPath, 'utf8'), readFileSync(taskPath, 'utf8')]
+  await assert.rejects(persistDesignSystemSelection(cwd, state, designSystemRef('apple'), {
+    ...resources, download: async () => { throw new Error('download_failed') },
+  }), /download_failed/)
+  assert.deepEqual([readFileSync(contextPath, 'utf8'), readFileSync(taskPath, 'utf8')], before)
+  await persistDesignSystemSelection(cwd, state, null, resources)
+  assert.equal(JSON.parse(readFileSync(contextPath, 'utf8')).designSystemResources, null)
+  assert.match(readFileSync(taskPath, 'utf8'), /Design System reference: none/)
+})
+
+test('从另一工作目录仍能按任务说明读取风格和设计系统', async t => {
+  const cwd = temporary(t)
+  const otherWorktree = temporary(t)
+  const state = await initializeDesignTask(cwd, 'worktree-resources', {
+    designType: 'prototype', designTypeSource: 'user', templateRef: null,
+    styleRef: fixtureStyleRef('prototype-quiet-saas'), designSystemRef: designSystemRef('apple'), mediaModelId: null,
+  }, undefined, undefined, resources)
+  const root = join(cwd, state.localDesignPath)
+  const verify = () => {
+    const task = readFileSync(join(root, 'DESIGN_TASK.md'), 'utf8')
+    const stylePath = task.match(/Visual style reference:.*?Read `([^`]+)`/)?.[1]
+    const systemPath = task.match(/Design System reference:.*?package in `([^`]+)`/)?.[1]
+    assert.ok(stylePath && isAbsolute(stylePath))
+    assert.ok(systemPath && isAbsolute(systemPath))
+    for (const path of [stylePath, join(systemPath, 'DESIGN.md'), join(systemPath, 'tokens.css'), join(systemPath, 'components.html')]) {
+      const output = execFileSync(process.execPath, ['-e', 'process.stdout.write(require("node:fs").readFileSync(process.argv[1]))', path], { cwd: otherWorktree, encoding: 'utf8' })
+      assert.ok(output.length)
+    }
+    assert.ok(task.includes(join(root, 'design-context.json')))
+    assert.equal(existsSync(join(otherWorktree, state.localDesignPath)), false)
+  }
+  verify()
+  await persistDesignStyleDecision(cwd, state, 'selected', fixtureStyleRef('prototype-swiss-minimal'), resources)
+  await persistDesignSystemSelection(cwd, state, designSystemRef('linear-app'), resources)
+  verify()
+})
+
+test('任务中切换风格失败不覆盖已有选择', async t => {
+  const cwd = temporary(t)
+  const state = await initializeDesignTask(cwd, 'switch-style', {
+    designType: 'prototype', designTypeSource: 'user', templateRef: null,
+    designSystemRef: null, styleRef: fixtureStyleRef('prototype-quiet-saas'), mediaModelId: null,
+  }, undefined, undefined, resources)
+  const root = join(cwd, state.localDesignPath)
+  const before = readFileSync(join(root, 'design-context.json'), 'utf8')
+  await assert.rejects(persistDesignStyleDecision(cwd, state, 'selected', fixtureStyleRef('prototype-swiss-minimal'), {
+    ...resources, detail: async () => { throw new Error('detail_failed') },
+  }), /detail_failed/)
+  assert.equal(readFileSync(join(root, 'design-context.json'), 'utf8'), before)
 })

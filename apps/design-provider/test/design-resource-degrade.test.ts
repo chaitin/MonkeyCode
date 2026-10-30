@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test, { type TestContext } from 'node:test'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, readdirSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { CapabilitySessionRequest } from '@monkeyai/protocol'
@@ -27,29 +27,43 @@ const selection = {
   mediaModelId: null,
 }
 
-test('资源不可用时跳过风格与系统，任务仍然创建并记录原因', async t => {
+for (const kind of ['style', 'design-system'] as const) test(`已选 ${kind} 准备失败时拒绝创建，不清空选择`, async t => {
   const cwd = workspace(t)
-  const unavailable = createFixtureResources()
-  const failing = { ...unavailable, detail: async () => { throw new Error('design_unavailable') } }
-  const reasons: string[] = []
-  const state = await initializeDesignTask(cwd, 'degrade', selection, undefined, undefined, failing, 'respub', {
-    onResourceUnavailable: (kind, reason) => reasons.push(`${kind}:${reason}`),
+  const resources = createFixtureResources()
+  const failing = { ...resources, detail: async (...args: Parameters<typeof resources.detail>) => {
+    if (args[1] === kind) throw new Error('design_unavailable')
+    return resources.detail(...args)
+  } }
+  const before = structuredClone(selection)
+  await assert.rejects(initializeDesignTask(cwd, 'strict', selection, undefined, undefined, failing), (error: { data?: { reason?: string; resourceKind?: string } }) => {
+    assert.equal(error.data?.resourceKind, kind)
+    assert.match(error.data?.reason ?? '', /准备失败.*design_unavailable/)
+    return true
   })
-  assert.equal(state.styleRef, null)
-  assert.equal(state.designSystemRef, null)
-  assert.deepEqual(reasons.sort(), ['design-system:design_unavailable', 'style:design_unavailable'])
-  const context = JSON.parse(readFileSync(join(cwd, state.localDesignPath, 'design-context.json'), 'utf8'))
-  assert.equal(context.styleRef, null)
-  assert.equal(context.designSystemRef, null)
-  assert.equal(context.styleResources, null)
-  assert.equal(context.designSystemResources, null)
-  // 任务说明里不能留下指向不存在资源的引用
-  const task = readFileSync(join(cwd, state.localDesignPath, 'DESIGN_TASK.md'), 'utf8')
-  assert.match(task, /Visual style reference: none/)
-  assert.match(task, /Design System reference: none/)
+  assert.deepEqual(selection, before)
+  const root = join(cwd, '.monkeyai/design')
+  if (existsSync(root)) for (const entry of readdirSync(root)) {
+    assert.equal(existsSync(join(root, entry, 'canvas.json')), false)
+    assert.equal(existsSync(join(root, entry, 'DESIGN_TASK.md')), false)
+  }
 })
 
-test('资源可用时仍正常物化，不受降级逻辑影响', async t => {
+test('没有资源客户端时拒绝已选资源，无选择时照常创建', async t => {
+  const cwd = workspace(t)
+  await assert.rejects(initializeDesignTask(cwd, 'missing-client', selection), (error: { data?: { reason?: string } }) => /design_resource_client_required/.test(error.data?.reason ?? ''))
+  const state = await initializeDesignTask(cwd, 'no-selection', { ...selection, styleRef: null, designSystemRef: null })
+  assert.ok(state.canvasId)
+})
+
+test('资源准备错误保留桥接返回的实际原因', async t => {
+  const cwd = workspace(t)
+  const failing = { ...createFixtureResources(), detail: async () => {
+    throw Object.assign(new Error('Invalid request'), { data: { reason: 'design_unauthorized' } })
+  } }
+  await assert.rejects(initializeDesignTask(cwd, 'auth-failed', { ...selection, styleRef: null }, undefined, undefined, failing), (error: { data?: { reason?: string } }) => /设计系统.*design_unauthorized/.test(error.data?.reason ?? ''))
+})
+
+test('资源可用时正常物化并保留选择', async t => {
   const cwd = workspace(t)
   const state = await initializeDesignTask(cwd, 'normal', selection, undefined, undefined, createFixtureResources())
   assert.equal(state.styleRef?.id, 'prototype-quiet-saas')
@@ -84,26 +98,21 @@ function request(cwd: string, payload: Record<string, unknown>): CapabilitySessi
   return { sessionId: 'degrade-session', phase: 'creating', cwd, payload, model: { supportsImages: true } } as unknown as CapabilitySessionRequest
 }
 
-test('config 不可用时创建会话不报错，也不写资源引用', async t => {
+test('已选资源不可用时会话创建返回明确原因', async t => {
   const cwd = workspace(t)
-  const { cap, logs } = capability(cwd, { configError: 'design_unsupported', resourceError: 'design_unsupported' })
+  const { cap } = capability(cwd, { configError: 'design_unsupported', resourceError: 'design_unsupported' })
   await cap.start()
   t.after(() => cap.close())
-  const result = await cap.session(request(cwd, selection))
-  assert.ok(result.payload?.canvasId, 'session must still be created')
-  assert.ok(logs.some(line => line.includes('starts without style')), logs.join('\n'))
-  assert.ok(logs.some(line => line.includes('starts without design-system')), logs.join('\n'))
+  await assert.rejects(cap.session(request(cwd, selection)), (error: { data?: { reason?: string } }) => /设计风格.*准备失败.*design_unsupported/.test(error.data?.reason ?? ''))
 })
 
-test('模板资源不可用时降级为无模板继续创建，资源内容变化仍报错', async t => {
+test('已选模板不可用或版本变化时都拒绝创建', async t => {
   const cwd = workspace(t)
   const withTemplate = { ...selection, templateRef: { kind: 'template' as const, id: 'landing', version: 'current:' + 'b'.repeat(64), digest } }
   const unavailable = capability(cwd, { resourceError: 'design_unavailable' })
   await unavailable.cap.start()
   t.after(() => unavailable.cap.close())
-  const created = await unavailable.cap.session(request(cwd, withTemplate))
-  assert.ok(created.payload?.canvasId)
-  assert.ok(unavailable.logs.some(line => line.includes('starts without a template')))
+  await assert.rejects(unavailable.cap.session(request(cwd, withTemplate)), (error: { data?: { reason?: string } }) => /所选模板.*准备失败.*design_unavailable/.test(error.data?.reason ?? ''))
 
   const stale = capability(cwd, { resourceError: 'resource_version_mismatch' })
   await stale.cap.start()
@@ -133,7 +142,7 @@ test('调试配置不合法时降级为未启用，能力进程照常启动', as
   assert.equal(cap.manifest()?.id, 'design')
 })
 
-test('两个远程来源都不可用时自动切到内置资源，风格与系统可直接物化', async t => {
+test('远程不可用时不能用内置资源静默替换已选远程资源', async t => {
   const cwd = workspace(t)
   const logs: string[] = []
   const cap = new DesignCapability({
@@ -150,13 +159,9 @@ test('两个远程来源都不可用时自动切到内置资源，风格与系�
   })
   await cap.start()
   t.after(() => cap.close())
-  const result = await cap.session(request(cwd, { ...selection, templateRef: null }))
-  assert.ok(result.payload?.canvasId, 'session still created')
-  const context = JSON.parse(readFileSync(join(cwd, String(result.payload!.localDesignPath), 'design-context.json'), 'utf8'))
-  // fixture 的 ref 不在内置目录里：降级为无资源但任务仍然创建
-  assert.equal(context.styleRef, null)
-  assert.equal(context.designSystemRef, null)
-  assert.ok(logs.some(line => line.includes('uses bundled design resources')), logs.join('\n'))
+  await assert.rejects(cap.session(request(cwd, selection)), (error: { data?: { reason?: string } }) => /准备失败/.test(error.data?.reason ?? ''))
+  const result = await cap.session(request(cwd, { ...selection, styleRef: null, designSystemRef: null }))
+  assert.ok(result.payload?.canvasId, '没有选择资源时仍可离线创建')
 })
 
 test('内置资源客户端可直接物化内置风格与系统', async t => {

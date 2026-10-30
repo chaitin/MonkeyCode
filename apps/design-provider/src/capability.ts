@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖能力协议、设计会话、runtime 网关配置与宿主网络策略。
- * [OUTPUT]: 组装共享的制作进度与媒体恢复协调器，提供设计能力及媒体依赖组装、制作计划缺省图片模型的会话绑定、按会话类型隔离的画布工具定义，媒体生成不依赖旧制作状态机，仅校验实际目标类型、锁定与忙碌状态，普通任务开放图片生成、图片编辑、视频能力只读查询与视频生成；预览原始错误透传到调用方与日志；截图携带独立取消信号与显式通道选择。
+ * [OUTPUT]: 组装共享的制作进度与媒体恢复协调器，提供设计能力及媒体依赖组装、制作计划缺省图片模型的会话绑定、按会话类型隔离的画布工具定义，媒体生成不依赖旧制作状态机，仅校验实际目标类型、锁定与忙碌状态，普通任务开放图片生成、图片编辑、视频能力只读查询与视频生成；已选设计资源准备失败时拒绝创建并透传原因；预览原始错误透传到调用方与日志；截图携带独立取消信号与显式通道选择。
  * [POS]: 设计进程组合根；界面媒体内容走独立有界二进制处理，凭据只在能力进程使用。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -35,7 +35,6 @@ import { createDesignResourceClient } from './catalog/transport.ts'
 import { createBundledResources } from './catalog/bundled-resources.ts'
 import type { DesignResourceClient } from './catalog/resource-client.ts'
 import { readDesignDebugConfig, type DesignDebugConfig } from './config.ts'
-import { DESIGN_NOT_CONFIGURED } from './catalog/resource-client.ts'
 import { uiTools, UI_TOOLS } from './ui.ts'
 import { errorDetail } from './errors.ts'
 
@@ -283,25 +282,16 @@ export class DesignCapability implements CapabilityProvider {
     const activeResources = origin === 'bundled' ? this.bundled : this.resources
     const source: DesignSourceKind = origin === 'bundled' ? 'monkeyai' : origin
     let template: Awaited<ReturnType<typeof prepareDesignTemplate>>
-    if (origin === 'bundled') {
-      // 内置资源没有模板：直接跳过，任务照常创建。
-      this.options.log(`design session ${request.sessionId} uses bundled design resources: ${DESIGN_NOT_CONFIGURED}`)
-      template = undefined
-    } else {
-      try { template = await prepareDesignTemplate(request.cwd, selection, activeResources, source) }
-      catch (error) {
-        // 资源服务不可用时降级为无模板继续建会话；用户选的资源内容变了才让用户重新选择。
-        if (!isResourceUnavailable(error)) throw RequestError.invalidParams({ reason: error instanceof Error ? error.message : String(error) })
-        this.options.log(`design session ${request.sessionId} starts without a template: ${reasonOf(error)}`)
-        template = undefined
-      }
+    try {
+      template = await prepareDesignTemplate(request.cwd, selection, activeResources, source)
+    } catch (error) {
+      throw RequestError.invalidParams({ reason: `所选模板「${selection.templateRef?.id}」准备失败，请重试或重新选择：${reasonOf(error)}` })
     }
     let state: Awaited<ReturnType<typeof initializeDesignTask>>
     try {
-      state = await initializeDesignTask(request.cwd, request.sessionId, selection, undefined, template, activeResources, source, {
-        onResourceUnavailable: (kind, reason) => this.options.log(`design session ${request.sessionId} starts without ${kind}: ${reason}`),
-      })
+      state = await initializeDesignTask(request.cwd, request.sessionId, selection, undefined, template, activeResources, source)
     } catch (error) {
+      if (error instanceof RequestError) throw error
       // 工作区写不进去（权限、磁盘满）：是这个会话的问题，不是设计能力不在
       this.options.log(`design session ${request.sessionId} could not initialize its workspace: ${error instanceof Error ? error.message : String(error)}`)
       throw RequestError.invalidParams({ reason: 'design_workspace_init_failed' })
@@ -430,13 +420,6 @@ function sessionHeader(headers: Record<string, unknown>): string {
 function stripRouting(payload: DesignPayload): Record<string, unknown> {
   const { profile: _profile, canvasId: _canvasId, localDesignPath: _path, styleDecision: _decision, ...selection } = payload as Record<string, unknown>
   return selection
-}
-
-/** 资源服务本身不可用（网络、未登录、没接接口）：可以降级继续；资源内容变化不算。 */
-function isResourceUnavailable(error: unknown): boolean {
-  const reason = reasonOf(error)
-  return reason.includes('design_unavailable') || reason.includes('design_unsupported') || reason.includes('design_unauthorized') || reason.includes('design_not_configured')
-    || reason.includes('failed to fetch') || reason.includes('fetch failed') || reason.includes('ECONN') || reason.includes('timeout')
 }
 
 function reasonOf(error: unknown): string {

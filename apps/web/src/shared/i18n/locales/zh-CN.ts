@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖浏览器、计费与设置模块的中文文案。
- * [OUTPUT]: 提供中文界面资源。
+ * [OUTPUT]: 提供中文界面资源；设计系统偏好使用任务内记录的资源路径。
  * [POS]: 全局中文界面文案，聚合浏览器、计费与设置模块文本。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -278,7 +278,7 @@ export default {
     providerUnavailable: 'Design Provider 未连接，暂不能选择模板或设计系统；当前将从空白设计开始。', blankStart: '从空白设计开始', moreTemplates: '更多', providerNotConnected: '模板与设计系统暂不可用', loading: '正在加载设计系统…', templateDetailLoading: '正在加载模板详情…', templateDetailError: '模板详情加载失败', empty: '未找到模板或设计系统', designSystemsEmpty: '未找到设计系统', templatesEmpty: '该分类下暂时没有模板', useTemplate: '使用这个模板',
     style: '设计风格', workspace: '设计工作区', localSource: '本地设计文件是设计阶段唯一写入源', openPreview: '打开设计预览', syncSnapshot: '同步快照', workflow: '工作流', snapshot: '快照',
     resource: { style: '设计风格', system: '设计系统', choose: '选择{{label}}', search: '搜索{{label}}', close: '关闭', loading: '加载中…', noMatches: '没有找到匹配的{{label}}', clear: '清除{{label}}' },
-    preference: { header: '设计偏好：', style: '视觉风格「{{name}}」：{{description}}。', system: '设计系统「{{name}}」：{{description}}。完整规范包位于 `{{path}}`，必须读取其中的 DESIGN.md、tokens.css 和 components.html；参考色板：{{colors}}；能力：{{capabilities}}。', selected: '已选择设计风格「{{name}}」：{{description}}。请根据已经确认的需求继续设计。', selectedDeck: '已选择设计风格「{{name}}」：{{description}}。后续每一页的色彩、字体、留白和装饰都必须沿用这个风格，不要另起视觉方向。', skipped: '暂不选择目录中的设计风格，请根据已经确认的需求和我在文字中描述的风格自行确定视觉方向并继续设计。' },
+    preference: { header: '设计偏好：', style: '视觉风格「{{name}}」：{{description}}。', system: '设计系统「{{name}}」：{{description}}。请重新读取当前任务的 DESIGN_TASK.md 和同目录的 design-context.json，按其中记录的真实资源路径读取规范包及其文件，不要用设计系统名称或 ID 猜目录；参考色板：{{colors}}；能力：{{capabilities}}。', location: '原任务说明的绝对路径：`{{path}}`。原项目目录：`{{workspace}}`。切换工作区后仍从这里读取资源位置；旧说明中的项目相对路径以原项目目录为起点，不要在新目录下重找同名包。', selected: '已选择设计风格「{{name}}」：{{description}}。请根据已经确认的需求继续设计。', selectedDeck: '已选择设计风格「{{name}}」：{{description}}。后续每一页的色彩、字体、留白和装饰都必须沿用这个风格，不要另起视觉方向。', skipped: '暂不选择目录中的设计风格，请根据已经确认的需求和我在文字中描述的风格自行确定视觉方向并继续设计。' },
     styleCard: { ariaLabel: '选择设计风格', title: '选择网页的视觉风格', hint: '需求确认后，选一个风格；也可以交给设计专家决定。', deckTitle: '选择演示文稿的视觉风格', deckHint: '做页之前选一个风格；也可以交给设计专家决定。', skip: '跳过，由设计专家决定', nextBatch: '换一批' },
     nextStep: {
       ariaLabel: '网页原型下一步建议', kicker: '下一步', dismiss: '关闭下一步建议', more: '更多', moreAria: '更多网页原型后续动作', followupSection: '后续动作', groups: { visual: '素材与视觉', motion: '动效与场景', refine: '结构与打磨' },
