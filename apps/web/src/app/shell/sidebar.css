@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖共享侧栏组件结构、壳层类名与主题令牌。
- * [OUTPUT]: 定义侧栏折叠、悬停浮层边界、会话状态、项目操作、菜单与账号行布局。
+ * [OUTPUT]: 定义品牌图标与双行文字等高、侧栏折叠、悬停浮层边界、会话状态、项目操作、菜单与账号行布局。
  * [POS]: 工作台侧栏样式；业务状态由壳层组件传入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -115,8 +115,8 @@
   gap: 9px;
 }
 .app-sidebar .sidebar-brand > img {
-  width: 20px;
-  height: 20px;
+  width: 36px;
+  height: 36px;
 }
 .app-sidebar .sidebar-brand > span {
   font-size: var(--text-sm);
