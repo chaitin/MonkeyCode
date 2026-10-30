@@ -35,12 +35,16 @@ export function ExpertChip({ sessionId, expertId, configurationRevision, disable
   const expert = useLocalizedExpert((useSnapshot ? resources.expert : undefined) ?? config?.expertSummaries.find(e => e.id === activeId))
   if (onSelect) {
     const name = expert?.name ?? (activeId || t('home.generalExpert'))
+    const roleLabel = t('capabilities.experts.currentRole', { name })
     return <DropdownMenu open={open} onOpenChange={setOpen} modal={false}>
-      <DropdownMenuTrigger disabled={disabled || !config} aria-label={t('capabilities.experts.currentRole', { name })} title={t('capabilities.experts.label')}
-        render={<Button type="button" variant="ghost" size="xs" className="composer-expert" />}>
-        <HugeiconsIcon icon={SparklesIcon} size={13} aria-hidden="true" />
-        <span className="composer-expert-name">{name}</span>
-      </DropdownMenuTrigger>
+      <Tooltip>
+        <TooltipTrigger render={<DropdownMenuTrigger disabled={disabled || !config} aria-label={roleLabel}
+          render={<Button type="button" variant="ghost" size="xs" className="composer-expert" />} />}>
+          <HugeiconsIcon icon={SparklesIcon} size={13} aria-hidden="true" />
+          <span className="composer-expert-name">{name}</span>
+        </TooltipTrigger>
+        <TooltipContent side="top" align="start" sideOffset={8} className="composer-tooltip">{roleLabel}</TooltipContent>
+      </Tooltip>
       <DropdownMenuContent side="top" align="start" sideOffset={8} className="composer-menu capability-submenu">
         <ExpertPanel experts={config?.expertSummaries ?? []} value={activeId} disabled={disabled}
           onSelect={id => { setOpen(false); onSelect(id) }} onManage={section => { setOpen(false); onManage?.(section) }} />

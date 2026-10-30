@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖输入行数变量、composer-layout.css 的区域布局与全局设计变量。
- * [OUTPUT]: 提供输入框、能力菜单、专家标识与附件样式，操作栏统一靠左，发送按钮统一靠右并带一圈克制的金属高光；窄栏按信息价值分档收缩，授权文字晚于思考深度和专家名让位。
+ * [OUTPUT]: 提供输入框、能力菜单、专家标识与附件样式，操作栏统一靠左，发送按钮统一靠右并带一圈克制的金属高光；更多操作和权限模式固定为图标，窄栏再按信息价值收缩专家名和媒体模型文字。
  * [POS]: 会话与画布共用的输入区域样式入口，不依赖业务 feature。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -25,24 +25,8 @@
 }
 
 .composer-options {
-  width: 80px;
-  padding-inline: 0;
-}
-.composer-options-content {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  width: 100%;
-  line-height: 1;
-  transform: translateX(1px);
-}
-.composer-options-chevron,
-.composer-options-status {
-  position: static;
-}
-.composer-options-icon {
-  display: none;
+  width: 26px;
+  padding-inline: 6px;
 }
 .composer-menu.composer-options-menu {
   width: 188px;
@@ -456,15 +440,15 @@
   align-items: center;
   gap: 0;
   min-width: 0;
-  flex-shrink: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
 }
 .composer-actions {
   display: flex;
   align-items: center;
   justify-content: flex-end;
   gap: 4px;
-  min-width: 0;
-  flex: 1;
+  flex: 0 0 auto;
 }
 
 .composer-model-context {
@@ -645,25 +629,33 @@
   align-items: center;
   gap: 4px;
   min-width: 0;
-  max-width: 12em;
+  max-width: 8em;
   height: 24px;
   margin-left: 4px;
   padding: 0 8px 0 7px;
-  border-radius: 999px;
-  background: color-mix(in oklab, var(--primary) 10%, transparent);
-  color: var(--foreground);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted-foreground);
   font-size: var(--text-xs);
   font-weight: var(--weight-regular);
   line-height: 1;
   white-space: nowrap;
-  cursor: default;
+}
+button.composer-expert {
+  cursor: pointer;
+}
+.composer-toolbar .composer-expert:hover,
+.composer-toolbar .composer-expert[aria-expanded="true"],
+.composer-toolbar .composer-expert[data-popup-open] {
+  background: var(--accent);
+  color: var(--foreground);
 }
 .composer-expert:has(.composer-expert-clear) {
   padding-right: 3px;
 }
 .composer-expert-icon {
   flex-shrink: 0;
-  color: var(--primary);
+  color: currentColor;
 }
 .composer-expert-avatar {
   flex-shrink: 0;
@@ -941,37 +933,15 @@
 
 /*
  * 窄栏收缩阶梯：按信息价值决定谁先让位。发送、「+」、授权图标和上下文圆环永不收；
- * 左组从不收缩，断点之间的零碎溢出一律由模型名省略吸收，所以各档要保证收完后模型名有地方；
- * 授权文字是安全状态，留到 400 才收；专家头像比名字重要；思考深度和各菜单入口的说明文字价值最低，580 就收。
- * 思考深度和模型按钮内边距的档位写在 session-controls.css，设计资源选择器的 580 档在 design-resource-picker.css。
+ * 模型名不再为左边的文字让位；放不下时先缩短专家名，再把设计入口收成图标；
+ * 更多操作和权限模式始终只留图标；专家头像比名字重要；对话栏放不下整排文字时，760 起把设计风格、设计系统和图片模型收成图标，模型名不再被挤成一个字。
  */
-@container composer (max-width: 580px) {
+@container composer (max-width: 760px) {
   .media-model-label {
     display: none;
   }
   .media-model-trigger {
     padding-inline: 6px;
-  }
-  /* 普通与设计任务共用窄栏图标入口，把空间留给模型名。 */
-  .composer-options-icon {
-    display: block;
-  }
-  .composer-options-label,
-  .composer-options-chevron {
-    display: none;
-  }
-  .composer-options {
-    width: 26px;
-    padding-inline: 6px;
-  }
-  .composer-options-content {
-    transform: none;
-  }
-  .composer-options-icon {
-    position: static;
-  }
-  .composer-expert {
-    max-width: 9em;
   }
 }
 @container composer (max-width: 480px) {
@@ -990,14 +960,7 @@
     display: none;
   }
 }
-@container composer (max-width: 400px) {
-  .composer-permission-label {
-    display: none;
-  }
-  .composer-permission {
-    padding-inline: 6px;
-  }
-}
+
 @media (prefers-reduced-motion: reduce) {
   .conversation-composer * {
     transition: none;

@@ -24,7 +24,7 @@ import { usePrepareSkillCommand } from '@/widgets/capabilities/usePrepareSkillCo
 import { useSettingsDialog } from '@/features/settings/useSettingsDialog'
 import { useFeedbackDialog } from '@/features/feedback/dialog-store'
 import { ConversationComposer, type ComposerHandle } from '@/features/sessions/ConversationComposer'
-import { MediaModelPicker } from '@/features/sessions/MediaModelPicker'
+import { MediaModelPicker, composerMediaKind } from '@/features/sessions/MediaModelPicker'
 import { DesignResourcePicker, DesignStyleSuggestions, styleContextForPrimary } from '@/features/sessions/DesignResourcePicker'
 import { DesignNextStep } from '@/features/sessions/DesignNextStep'
 import type { DesignCatalogItem } from '@monkeyai/protocol'
@@ -378,7 +378,7 @@ export function SessionPage() {
                 <DesignResourcePicker resource="style" compact context={styleContextForPrimary(view.design.designType)} selected={styleExplicit ? style : style ?? (view.design.styleRef ? { ref: view.design.styleRef, name: view.design.styleRef.id, description: '' } : null)} disabled={!ready || running || awaitingUserChoice} onSelect={item => { void (async () => { await recordStyleDecision(item ? 'selected' : 'skipped', item?.ref); savePreferences(item, designSystem, !item, 'style') })().catch(error => toast.error(errorMessage(error))) }} />
                 <DesignResourcePicker resource="design-system" compact selected={systemExplicit ? designSystem : designSystem ?? (view.design.designSystemRef ? { ref: view.design.designSystemRef, name: view.design.designSystemRef.id, description: '' } : null)} disabled={!ready || running || awaitingUserChoice} onSelect={item => { void (async () => { await designSystemSet(view.id, item?.ref); savePreferences(style, item, styleSkipped, 'system') })().catch(error => toast.error(errorMessage(error))) }} />
               </> : undefined}
-              mediaControls={<MediaModelPicker key={view.id} sessionId={view.id} models={allModels} disabled={!ready || running} />}
+              mediaControls={<MediaModelPicker key={view.id} sessionId={view.id} kind={composerMediaKind(view.design?.designType)} models={allModels} disabled={!ready || running} />}
               pendingSlot={<PendingMessages key={view.id} sessionId={view.id} queue={view.queue} error={view.queueError} disabled={!ready} running={running} onAction={queue} onEdit={message => composerRef.current?.editQueuedMessage(message)} />}
               draftKey={sessionDraftKey(accountId, view.id)}
               sessionId={view.id}

@@ -15,7 +15,7 @@
 .design-resource-compact-icon {
   display: none;
 }
-@container composer (max-width: 580px) {
+@container composer (max-width: 760px) {
   .composer-tools .design-resource-picker[data-compact] .design-resource-trigger {
     width: 24px;
     height: 24px;

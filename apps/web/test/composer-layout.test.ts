@@ -150,9 +150,8 @@ test('canvas composers do not clip file and skill suggestions', () => {
 })
 
 test('composer action content stays centered across toolbar widths', () => {
-  assert.match(composerCss, /\.composer-options\s*\{[^}]*width:\s*80px[^}]*padding-inline:\s*0/s)
-  assert.match(composerCss, /\.composer-options-content\s*\{[^}]*justify-content:\s*center[^}]*width:\s*100%[^}]*transform:\s*translateX\(1px\)/s)
-  assert.match(composerCss, /\.composer-options-chevron,[^}]*position:\s*static/s)
+  assert.match(composerCss, /\.composer-options\s*\{[^}]*width:\s*26px[^}]*padding-inline:\s*6px/s)
+  assert.doesNotMatch(composerCss, /\.composer-options-label/)
   assert.match(composerCss, /\.composer-footnote\s*\{[^}]*padding:\s*9px 10px 0/)
   assert.match(composerCss, /\[data-canvas-layout\] \.composer-toolbar\s*\{[^}]*padding:\s*0 var\(--composer-toolbar-inset, var\(--composer-canvas-inset\)\) 8px/)
 })
@@ -169,7 +168,7 @@ test('expand control stays in the top-right of every composer', () => {
 test('ordinary and canvas composers share a single toolbar row and compact action triggers', () => {
   assert.match(composerCss, /\.composer-toolbar\s*\{[^}]*flex-wrap:\s*nowrap/)
   assert.doesNotMatch(composerCss, /\[data-canvas-layout\] \.composer-toolbar\s*\{[^}]*flex-wrap:\s*wrap/)
-  assert.match(composerCss, /\.composer-options-label,\s*\.composer-options-chevron\s*\{\s*display:\s*none/)
+  assert.match(composerCss, /\.composer-options\s*\{[^}]*width:\s*26px/)
 })
 
 test('model, context, and permission controls stay beside the send button', () => {

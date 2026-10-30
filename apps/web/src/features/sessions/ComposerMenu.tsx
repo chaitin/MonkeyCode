@@ -1,14 +1,15 @@
 /**
  * [INPUT]: 依赖输入框动作、能力状态和菜单组件。
- * [OUTPUT]: 提供输入区操作菜单、Markdown 排版开关及能力子菜单。
+ * [OUTPUT]: 提供加号入口的操作菜单、Markdown 排版开关及能力子菜单。
  * [POS]: 菜单只呈现调用方决定的可用状态，不自行调用宿主或运行时。排版开关只写本机展示偏好。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { ArrowDown01Icon, ArrowLeft01Icon, AtIcon, Attachment01Icon, CodeIcon, PlusSignIcon } from '@hugeicons/core-free-icons'
+import { ArrowLeft01Icon, AtIcon, Attachment01Icon, CodeIcon, PlusSignIcon } from '@hugeicons/core-free-icons'
 import { Button } from '@monkeyai/ui/components/button'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components/tooltip'
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
 import { useIsMobile } from '@monkeyai/ui/hooks/use-mobile'
@@ -29,14 +30,12 @@ export function ComposerMenu({ children, onAddFiles, onMention, filesDisabled, f
   const focusAfterClose = useRef<HTMLElement | null>(null)
   const close = (target?: HTMLElement | null) => { focusAfterClose.current = target ?? null; setOpen(false) }
   return <DropdownMenu open={open} onOpenChange={value => { if (value) focusAfterClose.current = null; setOpen(value) }} modal={false}>
-    <DropdownMenuTrigger aria-label={t('composer.actions')} title={t('composer.actions')} render={<Button type="button" size="xs" variant="ghost" className="composer-tool composer-options" />}>
-      {/* 窄宽度下只留 + 图标，把空间让给右侧的模型名；aria-label / title 在 trigger 上，收起后仍可读 */}
-      <span className="composer-options-content">
-        <HugeiconsIcon icon={PlusSignIcon} size={14} strokeWidth={1.8} className="composer-options-icon size-3.5" />
-        <span className="composer-options-label">{t('composer.actions')}</span>
-        {picking ? <Spinner className="composer-options-status size-3" /> : <HugeiconsIcon icon={ArrowDown01Icon} size={11} strokeWidth={1.6} className="composer-model-chevron composer-options-chevron" data-open={open || undefined} />}
-      </span>
-    </DropdownMenuTrigger>
+    <Tooltip>
+      <TooltipTrigger render={<DropdownMenuTrigger aria-label={t('composer.actions')} render={<Button type="button" size="icon-xs" variant="ghost" className="composer-tool composer-options" />} />}>
+        {picking ? <Spinner className="size-3.5" /> : <HugeiconsIcon icon={PlusSignIcon} size={15} strokeWidth={1.8} />}
+      </TooltipTrigger>
+      <TooltipContent side="top" align="start" sideOffset={8} className="composer-tooltip">{t('composer.actions')}</TooltipContent>
+    </Tooltip>
     <DropdownMenuContent side={side} align="start" sideOffset={8} className="composer-menu composer-options-menu" finalFocus={() => focusAfterClose.current ?? true}>
       {onAddFiles && <DropdownMenuItem disabled={filesDisabled} onClick={() => { close(); onAddFiles() }} title={filesDisabled ? filesDisabledHint ?? t('composer.attachmentDesktop') : t('composer.attachmentHint')}>
         <HugeiconsIcon icon={Attachment01Icon} size={16} /><span>{t('composer.addAttachment')}</span>

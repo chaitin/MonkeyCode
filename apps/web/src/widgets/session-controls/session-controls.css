@@ -7,7 +7,8 @@
 
 /* -- 工具栏：名称按可用宽度截断，当前思考深度作为弱提示。 -- */
 .composer-model {
-  flex-shrink: 1;
+  flex-shrink: 0;
+  max-width: 16em;
 }
 .composer-model-name,
 .composer-menu-model-name,
@@ -170,7 +171,7 @@
 }
 
 /* -- 窄栏：档位与 composer.css 的收缩阶梯对齐。思考深度在菜单顶部仍可见，先于授权文字让位；基础规则在本文件靠前，这里才能盖住。 -- */
-@container composer (max-width: 580px) {
+@container composer (max-width: 760px) {
   .composer-model-depth {
     display: none;
   }

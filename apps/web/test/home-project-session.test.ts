@@ -1,13 +1,13 @@
 /**
  * [INPUT]: 依赖真实首页、React 提交阶段与可控的项目、路由及会话创建边界。
- * [OUTPUT]: 验证项目身份和目录同步；统一专家入口选中设计后才展示设计参数，宿主能力关闭时不展示。
+ * [OUTPUT]: 验证项目身份和目录同步；首页直接展示设计类型、选择类型提交真实设计角色及参数、专家入口位于输入框内，普通任务不被强制转成设计任务；宿主关闭能力时不展示类型。
  * [POS]: 首页创建项目会话的行为回归，覆盖副作用执行前的提交窗口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import * as React from 'react'
-import type { Project } from '@monkeyai/protocol'
+import type { Project, DesignTaskSelection } from '@monkeyai/protocol'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader } from './helpers/load-source.ts'
 
@@ -24,7 +24,7 @@ async function fixture(t: any, initialProjectId?: string, features?: { design: b
   let pickedFolder: string | null = null
   let locationState: unknown = null
   const texts: string[] = []
-  const requests: { cwd: string; options: { projectId?: string; resourceChanges?: unknown[] } }[] = []
+  const requests: { cwd: string; options: { projectId?: string; resourceChanges?: unknown[]; profile?: string; design?: DesignTaskSelection } }[] = []
   const sessions = {
     ready: true,
     connectError: null,
@@ -54,7 +54,7 @@ async function fixture(t: any, initialProjectId?: string, features?: { design: b
     '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show: () => {} }) },
     '@/widgets/capabilities/ConversationCapabilities': { ConversationCapabilities: empty },
     '@/widgets/capabilities/capability-choices': { draftSkillCommands: () => [], replaceDraftChange: () => [], catalogSkills: (config: any) => config.resourceSkills ?? [] },
-    '@/widgets/capabilities/ExpertChip': { ExpertChip: (props: any) => React.createElement('button', { 'data-expert-picker': true, onClick: () => props.onSelect('monkeyai-design') }) },
+    '@/widgets/capabilities/ExpertChip': { ExpertChip: (props: any) => React.createElement('button', { 'data-expert-picker': true, 'data-expert-id': props.expertId, onClick: () => props.onSelect(props.expertId ? '' : 'monkeyai-design') }) },
     '@/widgets/capabilities/usePrepareSkillCommand': { usePrepareSkillCommand: () => async () => {} },
     '@/features/settings/useLocalized': { useLocalizedConfig: () => settings.config },
     '@/entities/account/store': { useAuth: (select: any) => select({ account: { id: 'account' } }) },
@@ -66,7 +66,7 @@ async function fixture(t: any, initialProjectId?: string, features?: { design: b
     '@/features/sessions/ConversationComposer': { ConversationComposer: React.forwardRef((props: any, ref) => {
       React.useImperativeHandle(ref, () => ({ setText: () => {}, setTextIfEmpty: () => {}, setTextIfEmptyOrMatching: (text: string) => texts.push(text), focus() {}, insertMessage() {}, editQueuedMessage: async () => {} }))
       React.useLayoutEffect(() => { composer = props; onCommit?.(props) })
-      return null
+      return React.createElement('div', { 'data-composer': true }, props.headerSlot, props.expertControl)
     }) },
     '@/features/sessions/DesignResourcePicker': { DesignResourcePicker: empty, styleContextForPrimary: () => undefined },
     '@/features/sessions/initial-design-preferences': { withInitialDesignPreferences: (text: string) => text },
@@ -75,7 +75,10 @@ async function fixture(t: any, initialProjectId?: string, features?: { design: b
     '@/shared/notify-error': { notifyError: (error: unknown) => { throw error } },
     '@/features/projects/store': { useProjects: (select: any) => select({ projects, loaded: true, error: null }) },
     '@/features/projects/ProjectFolderSelect': { ProjectFolderSelect: empty },
-    '@/features/sessions/DesignTaskPicker': { DesignCategoryPicker: () => React.createElement('button', { 'data-design-picker': true }), DesignExamples: empty, DesignSelectionChip: empty, useDesignCatalog: () => ({ loading: false }) },
+    '@/features/sessions/DesignTaskPicker': {
+      DesignCategoryPicker: (props: any) => React.createElement('div', { 'data-design-picker': true }, ...['poster', 'logo', 'image', 'prototype', 'pptx', 'video'].map(primary => React.createElement('button', { key: primary, 'data-design-primary': primary, disabled: props.disabled, onClick: () => props.onPrimaryChange(primary, primary) }, primary))),
+      DesignExamples: empty, DesignSelectionChip: (props: any) => React.createElement('button', { 'data-clear-design': true, onClick: props.onRemove }), useDesignCatalog: () => ({ loading: false }),
+    },
   })
   const { HomePage } = loader.load(loader.source('pages/HomePage.tsx'))
   const container = document.createElement('div')
@@ -199,12 +202,43 @@ for (const design of [undefined, true, false]) {
   test(`宿主设计能力 ${design} 决定首页是否显示入口`, async t => {
     const f = await fixture(t, undefined, design === undefined ? undefined : { design })
     await f.render()
-    assert.ok(f.container.querySelector('[data-expert-picker]'), '所有任务共用同一个专家入口')
-    assert.equal(f.container.querySelector('[data-design-picker]'), null, '首页不再并排提供两种建任务入口')
-    if (design !== false) await React.act(async () => (f.container.querySelector('[data-expert-picker]') as HTMLButtonElement).click())
-    assert.equal(Boolean(f.container.querySelector('[data-design-picker]')), design !== false, '选中设计专家后才出现设计类型')
+    assert.equal(f.container.querySelector('.new-session-intro [data-expert-picker]'), null, '标题下面不再孤立放通用助理按钮')
+    assert.ok(f.container.querySelector('.new-session-entry [data-expert-picker]'), '专家入口留在输入框内')
+    assert.equal(Boolean(f.container.querySelector('[data-design-picker]')), design !== false, '首页直接展示设计类型，不必先打开专家菜单')
+    await f.submit()
+    assert.equal(f.requests[0]?.options.design, undefined, '仅展示设计类型不强制改变普通任务')
+    assert.equal(f.requests[0]?.options.profile, undefined)
   })
 }
+
+for (const [primary, designType] of [['poster', 'image'], ['logo', 'image'], ['image', 'image'], ['prototype', 'prototype'], ['pptx', 'slide_deck'], ['video', 'video']] as const) {
+  test(`直接选择 ${primary} 时提交对应设计类型与设计专家`, async t => {
+    const f = await fixture(t, first.id)
+    await f.render()
+    const button = f.container.querySelector<HTMLButtonElement>(`[data-design-primary="${primary}"]`)!
+    await React.act(async () => button.click())
+    assert.equal(f.composer().appearance, primary === 'video' ? 'video' : 'canvas')
+    assert.equal(f.container.querySelector('[data-expert-picker]')?.getAttribute('data-expert-id'), 'monkeyai-design')
+    await f.submit()
+    assert.equal(f.requests[0]?.options.profile, 'monkeyai-design')
+    assert.equal(f.requests[0]?.options.design?.designType, designType)
+    assert.equal(f.requests[0]?.options.design?.initialArtifactType, primary)
+    assert.equal(f.requests[0]?.options.projectId, first.id)
+  })
+}
+
+test('从输入框切回通用助理后保留设计类型入口，但不携带旧设计参数', async t => {
+  const f = await fixture(t)
+  await f.render()
+  await React.act(async () => f.container.querySelector<HTMLButtonElement>('[data-design-primary="prototype"]')!.click())
+  await React.act(async () => f.container.querySelector<HTMLButtonElement>('[data-expert-picker]')!.click())
+  assert.ok(f.container.querySelector('[data-design-picker]'))
+  assert.equal(f.composer().appearance, 'default')
+  assert.equal(f.container.querySelector('[data-clear-design]'), null)
+  await f.submit()
+  assert.equal(f.requests[0]?.options.profile, undefined)
+  assert.equal(f.requests[0]?.options.design, undefined)
+})
 
 test('宿主关闭浏览器控制后设置目录不提供该入口，旧宿主仍保留', () => {
   for (const browserControl of [undefined, true, false]) {

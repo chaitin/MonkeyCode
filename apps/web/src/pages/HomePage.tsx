@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖宿主能力、窗口设备目标、路由聚焦请求、会话、项目、目录选择、设计和服务器品牌。
- * [OUTPUT]: 提供统一任务入口，通过专家选择决定初始执行方式；设计资源是任务选择，不另建一类会话。同步提交项目身份与目录。
+ * [OUTPUT]: 提供统一任务入口并直接展示设计类型；选择类型时切入设计专家，专家选择留在输入框内。同步提交项目身份与目录。
  * [POS]: 页面组合层；远程设计入口禁用，普通任务按目标目录创建。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -30,7 +30,7 @@ import type { FileAttachment } from '@monkeyai/host-bridge'
 import { SessionControls } from '@/widgets/session-controls/SessionControls'
 import { ConversationComposer, type ComposerHandle } from '@/features/sessions/ConversationComposer'
 import { DesignResourcePicker, styleContextForPrimary } from '@/features/sessions/DesignResourcePicker'
-import { MediaModelPicker } from '@/features/sessions/MediaModelPicker'
+import { MediaModelPicker, composerMediaKind } from '@/features/sessions/MediaModelPicker'
 import { saveDesignPreferences, withInitialDesignPreferences } from '@/features/sessions/initial-design-preferences'
 import { newSessionDraftKey } from '@/features/sessions/drafts'
 import { EXPERT_BUILDER_COMMAND, expertBuilderChanges } from '@/features/sessions/expert-builder'
@@ -195,17 +195,17 @@ export function HomePage() {
       {(isMobile || !sidebarOpen) && <SidebarTrigger className="new-session-sidebar-toggle" aria-label={t('nav.showSidebar')} title={t('nav.showSidebar')} />}
       <div className="chat-column new-session-main">
         <div className="new-session-intro">
-          {/* 同一个任务入口，专家决定初始执行方式，不创建互斥的任务类型。 */}
+          {/* 设计类型直接展示，专家标识留在输入框内。 */}
           <h1><BrandLogo className="new-session-brand-logo" alt="" draggable={false} /><span className="min-w-0 truncate" title={productName}>{productName}</span></h1>
-          <ExpertChip expertId={activeExpert} disabled={!ready || busy} onSelect={selectExpert} onManage={settingsDialog.show} />
           {remote && <p className="text-sm text-muted-foreground">{t('design.remoteUnavailable')}</p>}
         </div>
 
-        {designMode && designPrimary !== 'logo' && designPrimary !== 'image' && <div className="new-session-resource">
+        {!remote && host.features?.design !== false && designPrimary !== 'logo' && designPrimary !== 'image' && <div className="new-session-resource">
           <DesignCategoryPicker
             primary={designPrimary}
             disabled={!ready || busy}
             onPrimaryChange={(primary, category) => {
+              selectExpert('monkeyai-design')
               const nextContext = styleContextForPrimary(primary)
               const styleStillFits = Boolean(nextContext && selectedStyle?.ref.id.startsWith(`${nextContext}-`))
               setDesignPrimary(primary)
@@ -234,7 +234,7 @@ export function HomePage() {
               <DesignResourcePicker resource="style" compact context={styleContextForPrimary(designPrimary)} selected={selectedStyle} disabled={busy} onSelect={item => { setSelectedStyle(item); setDesign(current => current ? { ...current, styleRef: item?.ref ?? null } : current) }} />
               <DesignResourcePicker resource="design-system" compact selected={selectedSystem} disabled={busy} onSelect={item => { setSelectedSystem(item); setDesign(current => current ? { ...current, designSystemRef: item?.ref ?? null } : current) }} />
             </> : undefined}
-            mediaControls={<MediaModelPicker models={config?.models.all ?? []} value={mediaModels} onChange={setMediaModels} disabled={busy} />}
+            mediaControls={<MediaModelPicker kind={composerMediaKind(design?.designType)} models={config?.models.all ?? []} value={mediaModels} onChange={setMediaModels} disabled={busy} />}
             disabled={!ready || busy || pickingFolder || missingProject || folderMissing || !selectedModel?.ready}
             controlsDisabled={!ready || busy}
             configuring={busy}
@@ -257,7 +257,7 @@ export function HomePage() {
             skillsLoading={!config}
             capabilityControl={(closeMenu, useSkill) => <ConversationCapabilities expertId={activeExpert} disabled={!ready || busy} onManage={settingsDialog.show} onCloseMenu={closeMenu} onUseSkill={useSkill}
               draft={{ changes: resourceChanges, onChange: change => setResourceChanges(previous => replaceDraftChange(previous, change)), onExpertChange: selectExpert }} />}
-
+            expertControl={<ExpertChip expertId={activeExpert} disabled={!ready || busy} onSelect={selectExpert} onManage={settingsDialog.show} />}
             mode={mode}
             onModeChange={setMode}
             onSubmit={start}
