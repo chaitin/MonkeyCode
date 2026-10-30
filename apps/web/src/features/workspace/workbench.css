@@ -30,7 +30,7 @@
 .workbench-pane[hidden] { display: none; }
 .workbench-pane.is-drop-target { outline: 2px solid var(--ring); outline-offset: -2px; }
 .workbench-pane-header { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 4px; height: 36px; padding: 0 4px 0 8px; border-bottom: 1px solid var(--border); }
-.workbench-pane[data-tool='canvas'] > .workbench-pane-header { display: none; }
+.design-session-canvas.is-workbench .workbench-pane-header { display: none; }
 .workbench-pane-drag { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; height: 28px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--muted-foreground); font-size: var(--text-sm); text-align: left; cursor: grab; }
 .workbench-pane-drag > span { display: none; }
 .workbench-grip { margin-left: auto; font-size: 16px; opacity: .5; }

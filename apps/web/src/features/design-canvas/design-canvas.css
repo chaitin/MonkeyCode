@@ -346,6 +346,9 @@
 .design-session-canvas:has(.design-surface-pane.is-workspace:not([hidden])) .design-surface-switch {
   display: none;
 }
+.design-session-canvas.is-workbench .workbench-pane .design-surface-switch {
+  display: flex;
+}
 
 .design-artifact-preview {
   display: flex;
@@ -446,8 +449,40 @@
 }
 .design-browser-tabs {
   height: 48px;
-  padding: 0 12px;
+  padding: 0 8px 0 12px;
 }
+.design-browser-tabs .design-surface-switch,
+.design-tool-row .design-surface-switch {
+  position: static;
+  z-index: auto;
+  display: flex;
+  flex: none;
+}
+.design-tool-row {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 48px;
+  padding: 0 8px 0 12px;
+}
+.design-tool-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+.design-tool-close:hover { color: var(--foreground); background: var(--muted); }
 .design-browser-tab-list {
   display: flex;
   flex: 1;

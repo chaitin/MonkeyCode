@@ -44,375 +44,118 @@ test('PPT navigation exposes preview and expands all auxiliary entries for keybo
   assert.equal(nav.querySelector<HTMLButtonElement>('[aria-label="终端"]')!.disabled, true, '终端仍按真实能力禁用')
 })
 
-function toggleButton(container: HTMLElement): HTMLButtonElement {
-  const browser = container.querySelector('.design-surface-pane.is-browser:not([hidden]), .design-surface-pane.is-preview:not([hidden])')
-  return container.querySelector(`${browser ? '.design-surface-pane:not([hidden])' : '.design-surface-switch'} [aria-label="${browser ? '画布' : '浏览器'}"]`) as HTMLButtonElement
-}
 
-test('canvas and browser switch keeps a single embedded browser lease', async (t) => {
+async function surfaceFixture(t: { after(fn: () => Promise<void>): void }, options: { deck?: boolean; preview?: boolean; panels?: string[] } = {}) {
   const dom = createMarkdownDom()
   const { createRoot } = await import('react-dom/client')
-  const loader = navigationLoader({
-    '@/features/workspace/BrowserPane': { BrowserPane: ({ active, surfaceNavigation }: { active: boolean; surfaceNavigation?: ReactNode }) => createElement('div', { 'data-browser-active': String(active) }, surfaceNavigation) },
-    '@/features/workspace/workspace.css': {},
-    './DesignArtifactPreview': { DesignArtifactPreview: () => null },
-  })
-  const { DesignSessionCanvas } = loader.load(loader.source('pages/DesignSessionCanvas.tsx'))
-  const { embeddedBrowserHolder, releaseEmbeddedBrowser } = loader.load(loader.source('features/workspace/embedded-browser-lease.ts'))
-  releaseEmbeddedBrowser(embeddedBrowserHolder() ?? '')
-  const container = document.createElement('div')
-  document.body.append(container)
-  const root = createRoot(container)
-  t.after(async () => {
-    await act(async () => root.unmount())
-    releaseEmbeddedBrowser('canvas:s')
-    dom.close()
-  })
-  await act(async () => root.render(createElement(DesignSessionCanvas, {
-    sessionId: 's',
-    scope: { accountId: 'a', sessionId: 's' },
-    navigation: null,
-    children: createElement('div', { className: 'canvas-child' }, 'canvas'),
-  })))
-  const toggle = () => toggleButton(container)
-  assert.equal(toggle().textContent, '浏览器')
-  assert.equal(container.querySelector('.canvas-child')?.textContent, 'canvas')
-  assert.equal(container.querySelector('[data-browser-active]')?.getAttribute('data-browser-active'), 'false')
-  assert.equal(embeddedBrowserHolder(), null)
-
-  await act(async () => { toggle().click() })
-  assert.equal(toggle().textContent, '画布')
-  assert.equal(container.querySelector('.design-surface-pane.is-browser')?.hasAttribute('hidden'), false)
-  assert.equal(container.querySelector('.canvas-child')?.closest('[hidden]')?.className, 'design-surface-pane')
-  assert.equal(container.querySelector('[data-browser-active]')?.getAttribute('data-browser-active'), 'true')
-  assert.equal(embeddedBrowserHolder(), 'canvas:s')
-
-  await act(async () => { toggle().click() })
-  assert.equal(embeddedBrowserHolder(), null)
-  assert.equal(container.querySelector('[data-browser-active]')?.getAttribute('data-browser-active'), 'false')
-})
-
-test('agent visibility commands switch the built-in browser and renderer reports manual state', async (t) => {
-  const dom = createMarkdownDom()
-  const { createRoot } = await import('react-dom/client')
-  let visibility: ((target: { accountId: string; sessionId: string; visible: boolean }) => void) | undefined
+  let visibility: ((target: any) => void) | undefined, research: ((target: any) => void) | undefined
   const reports: boolean[] = []
-  const loader = navigationLoader({
-    '@/services/host': { host: { browser: {
-      onResearch: () => () => {},
-      onBuiltinVisibility: (listener: typeof visibility) => { visibility = listener; return () => { visibility = undefined } },
-      reportBuiltinVisibility: async (_scope: unknown, visible: boolean) => { reports.push(visible) },
-    } } },
-    '@/features/workspace/BrowserPane': { BrowserPane: ({ active, surfaceNavigation }: { active: boolean; surfaceNavigation?: ReactNode }) => createElement('div', { 'data-browser-active': String(active) }, surfaceNavigation) },
-    '@/features/workspace/workspace.css': {},
-    './DesignBrowserSurface': { DesignBrowserSurface: () => null },
-  })
-  const { DesignSessionCanvas } = loader.load(loader.source('pages/DesignSessionCanvas.tsx'))
-  const { releaseEmbeddedBrowser } = loader.load(loader.source('features/workspace/embedded-browser-lease.ts'))
-  const container = document.createElement('div')
-  document.body.append(container)
-  const root = createRoot(container)
-  t.after(async () => {
-    await act(async () => root.unmount())
-    releaseEmbeddedBrowser('canvas:s')
-    dom.close()
-  })
-  await act(async () => root.render(createElement(DesignSessionCanvas, {
-    sessionId: 's', scope: { accountId: 'a', sessionId: 's' }, navigation: null, children: createElement('div', null, 'canvas'),
-  })))
-  assert.equal(reports.at(-1), false)
-  const toggle = () => toggleButton(container)
-
-  await act(async () => { visibility?.({ accountId: 'a', sessionId: 's', visible: true }) })
-  assert.equal(toggle().textContent, '画布')
-  assert.equal(reports.at(-1), true)
-
-  await act(async () => { visibility?.({ accountId: 'a', sessionId: 's', visible: false }) })
-  assert.equal(toggle().textContent, '浏览器')
-  assert.equal(reports.at(-1), false)
-})
-
-test('canvas updates preserve the foreground browser chosen by the user', async (t) => {
-  const dom = createMarkdownDom()
-  const { createRoot } = await import('react-dom/client')
-  let research: ((target: { accountId: string; sessionId: string; url: string; phase?: 'show' | 'done' }) => void) | undefined
-  const loader = navigationLoader({
-    '@/services/host': { host: { browser: { onResearch: (listener: typeof research) => { research = listener; return () => { research = undefined } } } } },
-    '@/features/workspace/BrowserPane': { BrowserPane: ({ surfaceNavigation }: { surfaceNavigation?: ReactNode }) => createElement('div', { 'data-web-page': 'true' }, surfaceNavigation) },
-    '@/features/workspace/workspace.css': {},
-    './DesignBrowserSurface': { DesignBrowserSurface: ({ surfaceNavigation }: { surfaceNavigation?: ReactNode }) => createElement('div', { 'data-design-preview': 'true' }, surfaceNavigation) },
-  })
-  const { DesignSessionCanvas } = loader.load(loader.source('pages/DesignSessionCanvas.tsx'))
-  const { releaseEmbeddedBrowser } = loader.load(loader.source('features/workspace/embedded-browser-lease.ts'))
-  const container = document.createElement('div')
-  document.body.append(container)
-  const root = createRoot(container)
-  t.after(async () => {
-    await act(async () => root.unmount())
-    releaseEmbeddedBrowser('canvas:s')
-    dom.close()
-  })
-  const render = (revision: number) => root.render(createElement(DesignSessionCanvas, {
-    sessionId: 's',
-    scope: { accountId: 'a', sessionId: 's' },
-    navigation: null,
-    preview: { designPath: '.monkeyai/design', nodes: [], revision, deck: false },
-    children: createElement('div', { className: 'canvas-child' }, 'canvas'),
-  }))
-  await act(async () => render(1))
-  const toggle = () => toggleButton(container)
-
-  await act(async () => { toggle().click() })
-  await act(async () => { research?.({ accountId: 'a', sessionId: 's', url: 'https://example.com/source', phase: 'show' }) })
-  assert.equal(toggle().textContent, '画布')
-
-  await act(async () => render(2))
-  assert.equal(toggle().textContent, '画布')
-  assert.ok(container.querySelector('[data-web-page]'))
-  assert.ok(container.querySelector('.canvas-child')?.closest('[hidden]'))
-  await act(async () => { toggle().click() })
-  await act(async () => render(3))
-  assert.equal(toggle().textContent, '浏览器')
-  assert.equal(container.querySelector('.canvas-child')?.closest('[hidden]'), null)
-  await act(async () => { research?.({ accountId: 'a', sessionId: 's', url: 'https://example.com/next', phase: 'show' }) })
-  assert.equal(toggle().textContent, '浏览器', 'late research notifications cannot reopen the manually closed browser')
-  assert.equal(container.querySelector('.canvas-child')?.closest('[hidden]'), null)
-})
-
-test('ppt research keeps the foreground page when search finishes until the user closes it', async (t) => {
-  const dom = createMarkdownDom()
-  const { createRoot } = await import('react-dom/client')
-  let research: ((target: { accountId: string; sessionId: string; url: string; phase?: 'show' | 'done' }) => void) | undefined
-  let visibility: ((target: { accountId: string; sessionId: string; visible: boolean }) => void) | undefined
+  let panels = options.panels ?? ['canvas'], revision = 1, mounts = 0, previewed = 0
   const loader = navigationLoader({
     '@/services/host': { host: { browser: {
       onResearch: (listener: typeof research) => { research = listener; return () => { research = undefined } },
       onBuiltinVisibility: (listener: typeof visibility) => { visibility = listener; return () => { visibility = undefined } },
-    } } },
-    '@/features/workspace/BrowserPane': { BrowserPane: ({ active, surfaceNavigation }: { active: boolean; surfaceNavigation?: ReactNode }) => createElement('div', { 'data-browser-active': String(active), 'data-web-page': 'true' }, surfaceNavigation) },
-    '@/features/workspace/workspace.css': {},
-    './DesignBrowserSurface': { DesignBrowserSurface: ({ surfaceNavigation }: { surfaceNavigation?: ReactNode }) => createElement('div', { 'data-design-preview': 'true' }, surfaceNavigation) },
-  })
-  const { DesignSessionCanvas } = loader.load(loader.source('pages/DesignSessionCanvas.tsx'))
-  const { releaseEmbeddedBrowser } = loader.load(loader.source('features/workspace/embedded-browser-lease.ts'))
-  const container = document.createElement('div')
-  document.body.append(container)
-  const root = createRoot(container)
-  t.after(async () => {
-    await act(async () => root.unmount())
-    releaseEmbeddedBrowser('canvas:s')
-    dom.close()
-  })
-  await act(async () => root.render(createElement(DesignSessionCanvas, {
-    sessionId: 's',
-    scope: { accountId: 'a', sessionId: 's' },
-    navigation: null,
-    preview: { designPath: '.monkeyai/design', nodes: [], deck: true },
-    children: createElement('div', { className: 'canvas-child' }, 'canvas'),
-  })))
-  const toggle = () => [...container.querySelectorAll<HTMLButtonElement>('.design-surface-navigation [aria-label="画布"]')].find(button => !button.closest('[hidden]'))!
-  assert.equal(toggle(), undefined, 'PPT 画布不显示冗余画布导航，由画布组件提供左上角预览')
-  await act(async () => { research?.({ accountId: 'a', sessionId: 's', url: 'https://example.com/source', phase: 'show' }) })
-  assert.equal(toggle(), undefined)
-  assert.equal(container.querySelector('.canvas-child')?.closest('[hidden]'), null, 'research does not open the browser without a user action')
-
-  await act(async () => { visibility?.({ accountId: 'a', sessionId: 's', visible: true }) })
-  await act(async () => { research?.({ accountId: 'a', sessionId: 's', url: 'https://www.pinterest.com/', phase: 'show' }) })
-  assert.equal(toggle().textContent, '画布')
-  assert.ok(container.querySelector('[data-web-page]'))
-  assert.equal(container.querySelector('[data-design-preview]'), null)
-
-  await act(async () => { toggle().click() })
-  await act(async () => { visibility?.({ accountId: 'a', sessionId: 's', visible: true }) })
-  assert.ok(container.querySelector('[data-web-page]'), 'returning from the canvas keeps the website instead of switching to the PPTX preview')
-  assert.equal(container.querySelector('[data-design-preview]'), null)
-
-  await act(async () => { research?.({ accountId: 'a', sessionId: 'other', url: 'https://www.baidu.com/s?wd=other', phase: 'done' }) })
-  assert.equal(toggle().textContent, '画布', 'another session finishing search does not leave this browser')
-
-  await act(async () => { research?.({ accountId: 'a', sessionId: 's', url: 'https://example.com/source', phase: 'done' }) })
-  assert.equal(toggle().textContent, '画布')
-  assert.ok(container.querySelector('[data-web-page]'), 'search completion must not collapse the user’s browser or replace the source')
-  await act(async () => { toggle().click() })
-  assert.equal(toggle(), undefined, '返回 PPT 画布后不再显示画布导航')
-  assert.equal(container.querySelector('.canvas-child')?.closest('[hidden]'), null)
-})
-
-test('opening a file replaces the main surface without remounting the canvas or retaining its native browser', async t => {
-  const dom = createMarkdownDom()
-  const { createRoot } = await import('react-dom/client')
-  const reports: boolean[] = []
-  let canvasMounts = 0
-  const loader = navigationLoader({
-    '@/services/host': { host: { browser: {
       reportBuiltinVisibility: async (_scope: unknown, visible: boolean) => { reports.push(visible) },
     } } },
-    '@/features/workspace/BrowserPane': { BrowserPane: ({ active, surfaceNavigation }: { active: boolean; surfaceNavigation?: ReactNode }) => createElement('div', { 'data-browser-active': String(active) }, surfaceNavigation) },
-    '@/features/workspace/workspace.css': {},
-    './DesignBrowserSurface': { DesignBrowserSurface: () => null },
+    '@/services/design': { onDesignNotification: () => () => {} },
+    '@/features/sessions/store': { useSessions: { getState: () => ({}) } },
+    '@/entities/design-canvas/store': { useDesignCanvas: { getState: () => ({}) } },
+    '@/features/workspace/useContextPanel': {},
+    '@/services/terminal/index.ts': {},
+    '@/features/workspace/BrowserPane': { BrowserPane: ({ active }: { active: boolean }) => createElement('div', { 'data-browser-active': String(active), 'data-research-browser': true }) },
+    './DesignBrowserSurface': { DesignBrowserSurface: ({ active }: { active: boolean }) => createElement('div', { 'data-browser-active': String(active), 'data-design-preview': true }) },
   })
   const { DesignSessionCanvas } = loader.load(loader.source('pages/DesignSessionCanvas.tsx'))
-  const { embeddedBrowserHolder } = loader.load(loader.source('features/workspace/embedded-browser-lease.ts'))
-  const { useEffect } = await import('react')
-  function Canvas() {
-    useEffect(() => { canvasMounts++ }, [])
-    return createElement('textarea', { className: 'canvas-draft', defaultValue: 'Original' })
-  }
-  const container = document.body.appendChild(document.createElement('div'))
-  const root = createRoot(container)
-  t.after(async () => { await act(async () => root.unmount()); dom.close() })
-  const scope = { accountId: 'a', sessionId: 's' }
-  let workspaceOpen = false
-  const render = () => root.render(createElement(DesignSessionCanvas, {
-    sessionId: 's', scope, navigation: null, children: createElement(Canvas),
-    workspace: workspaceOpen ? (navigation: ReactNode) => createElement('div', { 'data-file-preview': true }, navigation, 'presentation.pptx') : undefined,
-    onCloseWorkspace: () => { workspaceOpen = false; render() },
-  }))
-  await act(async () => render())
-  const draft = container.querySelector<HTMLTextAreaElement>('.canvas-draft')!
-  draft.value = 'Keep this unsaved design'
-  await act(async () => { (toggleButton(container)).click() })
-  assert.equal(embeddedBrowserHolder(), 'canvas:s')
-  workspaceOpen = true
-  await act(async () => render())
-  assert.ok(container.querySelector('.design-session-canvas > .is-workspace [data-file-preview]'))
-  assert.ok(draft.closest('[hidden]'), '文件查看器替换画布位置，不与画布并排')
-  assert.equal(embeddedBrowserHolder(), null)
-  assert.equal(container.querySelector('[data-browser-active]')?.getAttribute('data-browser-active'), 'false')
-  assert.equal(canvasMounts, 1)
-  await act(async () => { (container.querySelector('[data-file-preview] [aria-label="画布"]') as HTMLButtonElement).click() })
-  assert.equal(container.querySelector('[data-file-preview]'), null)
-  assert.equal(container.querySelector('.canvas-draft'), draft)
-  assert.equal(draft.value, 'Keep this unsaved design')
-  assert.equal(draft.closest('[hidden]'), null)
-  assert.equal(reports.at(-1), false)
-  assert.equal(canvasMounts, 1)
-})
-
-test('PPT delivery and canvas share preview and expandable workspace navigation without losing drafts', async t => {
-  const dom = createMarkdownDom()
-  const { createRoot } = await import('react-dom/client')
-  let opened = 0, previewed = 0
-  const loader = navigationLoader({
-    '@/services/host': { host: { browser: {} } },
-    '@/services/terminal/index.ts': { clientTerminals: {
-      subscribe: () => () => {}, snapshot: () => true,
-      session: () => ({ firstOpen: async () => { opened++ }, report: () => {} }),
-    } },
-    '@/features/workspace/BrowserPane': { BrowserPane: ({ surfaceNavigation }: { surfaceNavigation: ReactNode }) => createElement('div', { 'data-ppt-browser': true }, surfaceNavigation) },
-    './DesignBrowserSurface': { DesignBrowserSurface: () => null },
-  })
-  const { DesignSessionCanvas } = loader.load(loader.source('pages/DesignSessionCanvas.tsx'))
-  const container = document.body.appendChild(document.createElement('div'))
-  const root = createRoot(container)
-  t.after(async () => { await act(async () => root.unmount()); dom.close() })
-  let workspaceOpen = true
-  let workspaceTab: 'files' | 'changes' | 'terminal' = 'files'
-  const selected: string[] = []
+  const lease = loader.load(loader.source('features/workspace/embedded-browser-lease.ts'))
   function Canvas({ renderSurfaceNavigation }: { renderSurfaceNavigation?: (action: DeliveryPreviewAction) => ReactNode }) {
+    const React = requireReact
+    React.useEffect(() => { mounts++ }, [])
     return createElement('div', null,
-      createElement('div', { className: 'design-surface-switch' }, renderSurfaceNavigation?.({ onClick: () => { previewed++ }, disabled: false, label: '预览' })),
-      createElement('textarea', { className: 'canvas-draft', defaultValue: '保留画布草稿' }))
+      renderSurfaceNavigation?.({ onClick: () => { previewed++ }, disabled: false, label: '预览' }),
+      createElement('textarea', { className: 'canvas-draft', defaultValue: '画布草稿' }))
   }
+  const requireReact = await import('react')
+  const container = document.body.appendChild(document.createElement('div')), root = createRoot(container)
+  t.after(async () => { await act(async () => root.unmount()); lease.releaseEmbeddedBrowser('canvas:s'); dom.close() })
+  const scope = { accountId: 'a', sessionId: 's' }
+  const open = (tool: string) => { if (!panels.includes(tool)) panels = [...panels, tool]; render() }
+  const close = (tool: string) => { panels = panels.filter(id => id !== tool); render() }
+  const reorder = (next: string[]) => { panels = next; render() }
   const render = () => root.render(createElement(DesignSessionCanvas, {
-    sessionId: 's', scope: { accountId: 'a', sessionId: 's' }, navigation: null, deck: true,
-    workspaceTab, workspaceFile: workspaceTab === 'files' && selected.length === 0 ? { source: 'workspace', path: 'presentation.pptx', mode: 'preview' } : null,
-    onShowWorkspace: (tab: 'files' | 'changes' | 'terminal') => { selected.push(tab); workspaceTab = tab; workspaceOpen = true; render() },
-    workspace: workspaceOpen ? (navigation: ReactNode) => createElement('div', { 'data-delivery-preview': true }, navigation, 'presentation.pptx') : undefined,
-    onCloseWorkspace: () => { workspaceOpen = false; render() },
+    sessionId: 's', scope, navigation: null, deck: options.deck ?? false, panels, onOpenPanel: open, onClosePanel: close, onReorder: reorder,
+    ...(options.preview ? { preview: { designPath: '.monkeyai/design/s', nodes: [], revision, deck: Boolean(options.deck) } } : {}),
+    workspace: (tool: string, active: boolean) => createElement('div', { 'data-workspace-tool': tool, 'data-active': String(active) }, tool),
     children: createElement(Canvas),
   }))
   await act(async () => render())
-  const navigation = container.querySelector('[data-delivery-preview] .design-surface-navigation')!
-  assert.deepEqual([...navigation.querySelectorAll(':scope > button')].map(button => button.textContent?.trim()), ['画布', '预览'])
-  assert.deepEqual([...navigation.querySelectorAll('.design-surface-secondary button')].map(button => button.textContent?.trim()), ['浏览器', '变更', '文件', '终端'])
-  assert.equal(opened, 0, '展示完整导航不创建终端')
-  assert.equal(navigation.querySelector('[aria-label="画布"]')?.getAttribute('aria-pressed'), 'false')
-  assert.equal(navigation.querySelector('[aria-label="预览"]')?.getAttribute('aria-pressed'), 'true')
-  const draft = container.querySelector<HTMLTextAreaElement>('.canvas-draft')!
-  draft.value = '未保存的编辑内容'
-  await act(async () => { (navigation.querySelector('[aria-label="预览"]') as HTMLButtonElement).click() })
-  assert.ok(container.querySelector('[data-delivery-preview]'), '当前预览按钮不切走文件页面')
-  await act(async () => { (navigation.querySelector('[aria-label="画布"]') as HTMLButtonElement).click() })
-  assert.equal(container.querySelector('[data-delivery-preview]'), null)
-  assert.equal(container.querySelector('.canvas-draft'), draft)
+  return { container, reports, lease, open: async (tool: string) => { await act(async () => open(tool)) }, close: async (tool: string) => { await act(async () => close(tool)) },
+    update: async () => { revision++; await act(async () => render()) },
+    visibility: async (visible: boolean, sessionId = 's') => { await act(async () => visibility?.({ accountId: 'a', sessionId, visible })) },
+    research: async (phase: string, sessionId = 's') => { await act(async () => research?.({ accountId: 'a', sessionId, url: 'https://example.com/source', phase })) },
+    panels: () => panels, mounts: () => mounts, previewed: () => previewed }
+}
+
+test('canvas, browser and files coexist; closing files never releases the visible browser or loses canvas drafts', async t => {
+  const f = await surfaceFixture(t)
+  const draft = f.container.querySelector<HTMLTextAreaElement>('.canvas-draft')!
+  draft.value = '未保存的画布内容'
+  await f.open('browser')
+  await f.open('files')
   assert.equal(draft.closest('[hidden]'), null)
-  assert.equal(draft.value, '未保存的编辑内容')
-  const canvasNavigation = () => container.querySelector('.design-surface-pane:not([hidden]) .design-surface-navigation')!
-  assert.equal(canvasNavigation().querySelector('[aria-label="画布"]')?.getAttribute('aria-pressed'), 'true')
-  assert.equal(canvasNavigation().querySelector('[aria-label="预览"]')?.getAttribute('aria-pressed'), 'false')
-  await act(async () => { (canvasNavigation().querySelector('[aria-label="预览"]') as HTMLButtonElement).click() })
-  assert.equal(previewed, 1, '画布预览按钮使用真实预览操作回调')
-  await act(async () => { (canvasNavigation().querySelector('[aria-label="浏览器"]') as HTMLButtonElement).click() })
-  assert.ok(container.querySelector('.design-surface-pane:not([hidden]) [data-ppt-browser]'))
-  assert.equal(canvasNavigation().querySelector('[aria-label="浏览器"]')?.getAttribute('aria-pressed'), 'true')
-  await act(async () => { (canvasNavigation().querySelector('[aria-label="画布"]') as HTMLButtonElement).click() })
-  for (const [label, tab] of [['变更', 'changes'], ['文件', 'files'], ['终端', 'terminal']] as const) {
-    await act(async () => { (canvasNavigation().querySelector(`[aria-label="${label}"]`) as HTMLButtonElement).click() })
-    assert.equal(selected.at(-1), tab)
-    const workspaceNavigation = container.querySelector('[data-delivery-preview] .design-surface-navigation')!
-    assert.deepEqual([...workspaceNavigation.querySelectorAll(':scope > button')].map(button => button.textContent?.trim()), ['画布', label], '当前页面常驻第二位，不会随悬浮收起')
-    assert.ok(workspaceNavigation.querySelector('.design-surface-secondary [aria-label="预览"]'), '预览移入展开组')
-    assert.equal(workspaceNavigation.querySelector(`[aria-label="${label}"]`)?.getAttribute('aria-pressed'), 'true')
-    assert.equal(workspaceNavigation.querySelector('[aria-label="预览"]')?.getAttribute('aria-pressed'), 'false')
-    await act(async () => { (workspaceNavigation.querySelector('[aria-label="画布"]') as HTMLButtonElement).click() })
-  }
-  assert.equal(opened, 1, '仅主动选择终端时创建一次')
-  assert.equal(draft.value, '未保存的编辑内容')
+  assert.ok(f.container.querySelector('[data-workspace-tool="files"]'))
+  assert.equal(f.lease.embeddedBrowserHolder(), 'canvas:s')
+  await f.close('files')
+  assert.equal(f.lease.embeddedBrowserHolder(), 'canvas:s')
+  assert.ok(f.container.querySelector('[data-workspace-tool="files"]')?.closest('[hidden]'))
+  await f.close('canvas')
+  assert.ok(draft.closest('[hidden]'))
+  await f.open('canvas')
+  assert.equal(f.container.querySelector('.canvas-draft'), draft)
+  assert.equal(draft.value, '未保存的画布内容')
+  assert.equal(f.mounts(), 1)
+  await f.close('browser')
+  assert.equal(f.lease.embeddedBrowserHolder(), null)
+  assert.equal(f.container.querySelector('[data-browser-active]')?.getAttribute('data-browser-active'), 'false')
 })
 
-test('shared navigation restores a terminal without creating one until the user explicitly selects it', async t => {
-  const dom = createMarkdownDom()
-  const { createRoot } = await import('react-dom/client')
-  let opened = 0
-  const loader = navigationLoader({
-    '@/services/host': { host: { browser: {} } },
-    '@/services/terminal/index.ts': { clientTerminals: {
-      subscribe: () => () => {}, snapshot: () => true,
-      session: () => ({ firstOpen: async () => { opened++ }, report: () => {} }),
-    } },
-    '@/features/workspace/BrowserPane': { BrowserPane: () => null },
-    './DesignBrowserSurface': { DesignBrowserSurface: () => null },
-  })
-  const { DesignSessionCanvas } = loader.load(loader.source('pages/DesignSessionCanvas.tsx'))
-  const container = document.body.appendChild(document.createElement('div'))
-  const root = createRoot(container)
-  t.after(async () => { await act(async () => root.unmount()); dom.close() })
-  let workspaceOpen = true
-  const render = () => root.render(createElement(DesignSessionCanvas, {
-    sessionId: 's', scope: { accountId: 'a', sessionId: 's' }, navigation: null, workspaceTab: 'terminal',
-    onShowWorkspace: (tab: string) => { assert.equal(tab, 'terminal'); workspaceOpen = true; render() },
-    onCloseWorkspace: () => { workspaceOpen = false; render() },
-    workspace: workspaceOpen ? (navigation: ReactNode) => createElement('div', { className: 'terminal-view' }, navigation) : undefined,
-    children: createElement('textarea', { defaultValue: '保留画布草稿' }),
-  }))
-  await act(async () => render())
-  assert.equal(opened, 0, '恢复已打开的终端不创建新进程')
-  assert.equal(container.querySelector('.terminal-view [aria-label="终端"]')?.getAttribute('aria-pressed'), 'true')
-  await act(async () => { (container.querySelector('.terminal-view [aria-label="画布"]') as HTMLButtonElement).click() })
-  assert.equal(opened, 0)
-  await act(async () => { (container.querySelector('.design-surface-switch [aria-label="终端"]') as HTMLButtonElement).click() })
-  assert.equal(opened, 1)
-  assert.ok(container.querySelector('.terminal-view'))
-  assert.equal(container.querySelector('textarea')?.value, '保留画布草稿')
+test('visibility commands change only the browser and report manual state', async t => {
+  const f = await surfaceFixture(t, { panels: ['canvas', 'files'] })
+  assert.equal(f.reports.at(-1), false)
+  await f.visibility(true, 'other')
+  assert.equal(f.reports.at(-1), false)
+  await f.visibility(true)
+  assert.deepEqual(f.panels(), ['canvas', 'files', 'browser'])
+  assert.equal(f.reports.at(-1), true)
+  await f.visibility(false)
+  assert.deepEqual(f.panels(), ['canvas', 'files'])
+  assert.equal(f.reports.at(-1), false)
 })
 
-test('PPT without generated pages also leaves the top-left entry to the canvas preview action', async t => {
-  const dom = createMarkdownDom()
-  const { createRoot } = await import('react-dom/client')
-  const loader = navigationLoader({
-    '@/services/host': { host: { browser: {} } },
-    '@/features/workspace/BrowserPane': { BrowserPane: () => null },
-    './DesignBrowserSurface': { DesignBrowserSurface: () => null },
-  })
-  const { DesignSessionCanvas } = loader.load(loader.source('pages/DesignSessionCanvas.tsx'))
-  const container = document.body.appendChild(document.createElement('div'))
-  const root = createRoot(container)
-  t.after(async () => { await act(async () => root.unmount()); dom.close() })
-  await act(async () => root.render(createElement(DesignSessionCanvas, {
-    sessionId: 's', scope: { accountId: 'a', sessionId: 's' }, navigation: null, deck: true,
-    onShowWorkspace: () => { throw new Error('PPT 不应出现通用工作区入口') }, children: createElement('div'),
-  })))
-  assert.equal(container.querySelector('.design-surface-switch'), null, 'PPT 不生成会遮挡左上角预览的画布导航')
-  assert.equal(container.querySelector('.design-surface-pane:not([hidden]) [aria-label="浏览器"]'), null)
+test('late research and canvas updates never reopen a closed panel or replace the chosen website', async t => {
+  const f = await surfaceFixture(t, { deck: true, preview: true })
+  await f.research('show')
+  assert.deepEqual(f.panels(), ['canvas'])
+  await f.visibility(true)
+  assert.ok(f.container.querySelector('[data-research-browser]'))
+  await f.research('done', 'other')
+  await f.research('done')
+  await f.update()
+  assert.deepEqual(f.panels(), ['canvas', 'browser'])
+  assert.ok(f.container.querySelector('[data-research-browser]'))
+  assert.equal(f.container.querySelector('[data-design-preview]'), null)
+  await f.close('browser')
+  await f.research('show')
+  assert.deepEqual(f.panels(), ['canvas'])
+  await f.update()
+  assert.deepEqual(f.panels(), ['canvas'])
+})
+
+test('PPT preview keeps its actual action and delivery files can remain beside the canvas', async t => {
+  const f = await surfaceFixture(t, { deck: true, panels: ['canvas', 'files'] })
+  const preview = [...f.container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === '预览')!
+  await act(async () => preview.click())
+  assert.equal(f.previewed(), 1)
+  assert.ok(f.container.querySelector('[data-workspace-tool="files"]'))
+  assert.equal(f.container.querySelector('.canvas-draft')?.closest('[hidden]'), null)
+  assert.equal(f.container.querySelector('.design-surface-navigation'), null, '工具由固定入口管理，不再生成互斥导航')
 })

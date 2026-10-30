@@ -1,12 +1,13 @@
 /**
  * [INPUT]: 真实 UI 组件、生产 CSS 与隔离的预览运行时。
- * [OUTPUT]: 提供逐题问答、审批与权限切换、普通/设计会话面板、主区导航、字体、基础控件和媒体工程的隔离浏览器验收入口。
+ * [OUTPUT]: 提供逐题问答、审批、普通/设计会话面板和媒体工程的隔离验收；workbench-session 直接挂载真实 SessionPage、消息流与输入框，使用隔离状态且不连接真实账号。
  * [POS]: 仅测试夹具；不登录账号，不调用模型，不写真实工作区。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useState, type ReactNode } from 'react'
 import type { DeliveryPreviewAction } from '../src/features/workspace/DesignSurfaceNavigation'
-import { MemoryRouter } from 'react-router'
+import { MemoryRouter, Route, Routes } from 'react-router'
+import type { SessionView } from '../src/features/sessions/types'
 import { createRoot } from 'react-dom/client'
 import { createBrowserHost } from '@monkeyai/host-bridge'
 import { PROTOCOL_VERSION } from '@agentclientprotocol/sdk'
@@ -43,10 +44,31 @@ const { SelectField } = await import('../src/shared/ui/SelectField')
 const { SessionHeader } = await import('../src/features/sessions/SessionHeader')
 const { DesignSessionCanvas } = await import('../src/pages/DesignSessionCanvas')
 const { WorkspacePanel } = await import('../src/features/workspace/WorkspacePanel')
+const { WorkbenchPanels, WorkbenchToolButtons } = await import('../src/features/workspace/WorkbenchPanels')
 const { useContextPanel } = await import('../src/features/workspace/useContextPanel')
 const { PermissionCard, QuestionCard } = await import('../src/features/sessions/InteractionCards')
 const { PermissionControl } = await import('../src/features/sessions/ComposerControls')
 const { TypographyPreview } = await import('./typography-preview')
+const FullSessionPage = params.get('scene') === 'workbench-session' ? (await import('../src/pages/SessionPage')).SessionPage : null
+if (FullSessionPage) {
+  const { useSessions } = await import('../src/features/sessions/store')
+  const { useSettings } = await import('../src/features/settings/store')
+  const { writeSessionUiState, readSessionUiState } = await import('../src/shared/session-ui-state')
+  const previewAt = Date.UTC(2026, 9, 30, 10, 25)
+  const session: SessionView = {
+    id: 'workbench-full', title: '介绍花豹', cwd: '/preview', isDefaultWorkspace: true,
+    thinking: null, configuring: false, mode: 'auto', status: 'interrupted', tasks: [], plan: [], files: [], toolCalls: {},
+    ask: null, question: null, olderCursor: null, newerCursor: null, pages: [], loading: null, newMessages: false, sending: false,
+    design: { designType: 'video', phase: 'APPLICATION', designSessionId: 'workbench-full', localDesignPath: '.monkeyai/design/workbench-full', templateRef: null, designSystemRef: null, mediaModelId: null, snapshot: { localVersion: 1, remoteVersion: 1, status: 'local' }, provider: { status: 'ready' } },
+    messages: [
+      { id: 'request', role: 'user', at: previewAt, parts: [{ type: 'text', text: '做一份介绍花豹的演示文稿，突出它的斑纹、栖息地和生活习性。' }] },
+      { id: 'response', role: 'assistant', at: previewAt + 60000, startedAt: previewAt, endedAt: previewAt + 60000, parts: [{ type: 'text', text: '## 花豹：森林中的独行猎手\n\n封面以花豹为主角。环状斑块使用断裂的深色轮廓，更接近真实毛皮的纹理。\n\n### 内容安排\n\n- 外形与识别：环状斑纹、修长体型与有力的四肢。\n- 栖息地：森林、草原以及山地边缘。\n- 生活习性：独居、善于攀爬，主要在黄昏与夜间活动。\n\n你可以继续修改内容，也可以从对话框上方打开需要的工具。' }] },
+    ],
+  }
+  useSessions.setState({ ready: true, views: { [session.id]: session }, open: async () => {}, queue: async () => {} })
+  useSettings.setState({ load: async () => {} })
+  if (!readSessionUiState(':' + session.id).workbenchPanels) writeSessionUiState(':' + session.id, { workbenchPanels: [] })
+}
 
 function QuestionPreview() {
   const [result, setResult] = useState('')
@@ -64,7 +86,7 @@ function QuestionPreview() {
       { label: '约 8 页的概览', description: '封面、6 页内容与收尾，每页一个核心知识点' },
       { label: '约 15 页的完整讲解', description: '加入案例、对比图和互动问题' },
     ] },
-  ]
+  ].map((question, i) => params.get('input') === 'only' || (params.get('input') === 'mixed' && i !== 1) ? { ...question, multiSelect: false, options: [] } : question)
   return <main style={{ maxWidth: 680, margin: '0 auto', padding: '32px 16px' }}>
     <p className="mb-5 text-sm" data-question-surrounding>内容已经整理好了，继续前需要你确认下面的问题。</p>
     {result ? <pre data-question-result className="whitespace-pre-wrap break-words">{result}</pre> : <QuestionCard ask={{ requestId: 'question-preview', questions: params.has('single') ? questions.slice(0, 1) : questions, resolve() {} }} onSubmit={answers => setResult(JSON.stringify(answers))} onSkip={() => setResult('稍后回答')} />}
@@ -108,14 +130,40 @@ function DesignNavigationCanvas({ renderSurfaceNavigation }: { renderSurfaceNavi
 function DesignNavigationPreview() {
   const workspace = useContextPanel()
   const deck = params.get('deck') === 'true'
-  useEffect(() => { if (params.get('surface') === 'files') workspace.show('files') }, [workspace.show])
+  useEffect(() => { workspace.restore(true); if (params.get('surface') === 'files') workspace.show('files') }, [workspace.restore, workspace.show])
   return <div style={{ height: '100svh', padding: 12 }}><div style={{ height: '100%', display: 'flex', flexDirection: 'column', border: '1px solid var(--border)', borderRadius: 14, overflow: 'hidden' }}>
     <DesignSessionCanvas sessionId={workspace.scope.sessionId} scope={workspace.scope} navigation={null} deck={deck}
-      workspaceTab={workspace.view.tab} workspaceFile={workspace.view.files} onShowWorkspace={workspace.show} onCloseWorkspace={workspace.hide}
-      workspace={workspace.visible ? navigation => <WorkspacePanel cwd="/preview" files={[]} navigation={navigation} navigationOnly={deck} /> : undefined}>
+      panels={workspace.panels} onOpenPanel={workspace.showTool} onClosePanel={workspace.closeTool} onReorder={workspace.reorder}
+      workspace={(tab, active) => <WorkspacePanel cwd="/preview" files={[]} fixedTab={tab} active={active} navigationOnly={deck} />}>
       <DesignNavigationCanvas />
     </DesignSessionCanvas>
   </div></div>
+}
+
+function WorkbenchPreview() {
+  const workspace = useContextPanel()
+  useEffect(() => {
+    workspace.restore(true)
+    if (params.get('all') === 'true') for (const tool of ['browser', 'files', 'changes', 'terminal'] as const) workspace.showTool(tool)
+  }, [workspace.restore, workspace.showTool])
+  const session = { id: workspace.scope.sessionId, title: '我的工作台', cwd: '/preview', isDefaultWorkspace: true, status: 'interrupted' as const, ask: null, question: null, files: [], tasks: [] }
+  return <div className="flex" style={{ height: '100svh' }}>
+    <aside className="sidebar-tools" style={{ width: 220, flex: 'none', borderRight: '1px solid var(--border)', background: 'var(--sidebar)' }}><WorkbenchToolButtons /></aside>
+    <div className="chat-page design-chat-page flex h-full min-w-0 flex-1 flex-col" data-workbench-state={workspace.panels.length ? 'tools' : 'conversation'}>
+    <div className={'design-session-body' + (workspace.panels.length ? '' : ' is-workbench-empty')}>
+    <div className="design-session-canvas is-workbench" hidden={!workspace.panels.length}>
+      <WorkbenchPanels scope={workspace.scope} panels={workspace.panels} onClose={workspace.closeTool} onReorder={workspace.reorder} renderPanel={(tool, active) => tool === 'canvas'
+        ? <div style={{ flex: 1, padding: 24, background: 'var(--muted)' }}><h2 style={{ marginBottom: 16 }}>自由安排你的创作空间</h2><textarea aria-label="画布草稿" defaultValue="保留未保存的画布内容" style={{ width: '100%', minHeight: 100, padding: 12, border: '1px solid var(--border)', borderRadius: 8, background: 'var(--background)' }} /></div>
+        : <WorkspacePanel cwd="/preview" files={[]} fixedTab={tool} active={active} />} />
+    </div>
+    <div className="design-session-chat" style={workspace.panels.length ? { width: 420, minWidth: 300 } : undefined}>
+      <SessionHeader session={session} sidebarTrigger={false} />
+      <div className="chat-body"><div className="chat-main chat-column" style={{ padding: 24 }}><p>你可以在这里继续对话。</p><p>从上方打开需要的工具。</p></div></div>
+      <div style={{ padding: 16 }}><textarea aria-label="对话草稿" defaultValue="对话始终保留" style={{ width: '100%', padding: 12, border: '1px solid var(--border)', borderRadius: 8 }} /></div>
+    </div>
+    </div>
+    </div>
+  </div>
 }
 
 function HeaderPreview() {
@@ -124,7 +172,7 @@ function HeaderPreview() {
   const header = <SessionHeader session={session} sidebarTrigger={false}
     browser={{ visible: panel === 'browser', toggle: () => setPanel(value => value === 'browser' ? null : 'browser') }}
     workspace={{ visible: panel === 'workspace', toggle: () => setPanel(value => value === 'workspace' ? null : 'workspace') }}
-    designChat={params.get('dock') === 'design' ? { visible: true, toggle() {} } : undefined} />
+ />
   const content = <>
     <div className="chat-scroll min-h-0 flex-1 overflow-y-auto" data-preview-scroll><div className="chat-column py-6">
       {Array.from({ length: 32 }, (_, index) => <p key={index} className="mb-4 text-sm">滚动验收 {index + 1}：内容在面板内部滚动，页头与草稿区域保持可达。</p>)}
@@ -165,6 +213,8 @@ function Preview() {
   if (params.get('scene') === 'permission') return <PermissionPreview />
   if (params.get('scene') === 'typography') return <TypographyPreview />
   if (params.get('scene') === 'design-navigation') return <MemoryRouter initialEntries={['/sessions/navigation-preview']}><DesignNavigationPreview /></MemoryRouter>
+  if (FullSessionPage) return <div className="flex" style={{ height: '100svh' }}><MemoryRouter initialEntries={['/sessions/workbench-full']}><aside className="sidebar-tools" style={{ width: 220, flex: 'none', borderRight: '1px solid var(--border)', background: 'var(--sidebar)' }}><WorkbenchToolButtons /></aside><div className="min-w-0 flex-1"><Routes><Route path="/sessions/:id" element={<FullSessionPage />} /></Routes></div></MemoryRouter></div>
+  if (params.get('scene') === 'workbench') return <MemoryRouter initialEntries={['/sessions/workbench-preview']}><WorkbenchPreview /></MemoryRouter>
   if (params.get('scene') === 'header') return <HeaderPreview />
   if (params.get('scene') === 'adjust') return <AdjustPreview />
   if (params.get('scene') === 'media') return <div className="media-project-page"><MediaProjectEditor sessionId="preview" designPath="preview" node={project} nodes={[]} onClose={() => {}} onConfirm={async () => {}} onExportToCanvas={async () => {}} /></div>

@@ -452,9 +452,10 @@ interface DesignCanvasProps extends CanvasHelpMenuProps {
   productionRequestDisabled?: boolean
   onOpenProduction?(): void
   textWorkflowDisabled?: boolean
+  onClose?(): void
 }
 
-export function DesignCanvas({ sessionId, cwd, designPath, models = [], designType, agentRunning = false, allowComposition = true, onComposeSelection, onRegenerateImage, onRegenerateVideo, onPreview, onOpenDeliveryPreview, renderSurfaceNavigation, onOpenMediaProject, onSendTextPrompt, onPptxRepairBatch, onSendProductionRequest, productionRequestDisabled = false, onOpenProduction, textWorkflowDisabled = false, onOpenSettings, onOpenFeedback }: DesignCanvasProps) {
+export function DesignCanvas({ sessionId, cwd, designPath, models = [], designType, agentRunning = false, allowComposition = true, onComposeSelection, onRegenerateImage, onRegenerateVideo, onPreview, onOpenDeliveryPreview, renderSurfaceNavigation, onOpenMediaProject, onSendTextPrompt, onPptxRepairBatch, onSendProductionRequest, productionRequestDisabled = false, onOpenProduction, textWorkflowDisabled = false, onOpenSettings, onOpenFeedback, onClose }: DesignCanvasProps) {
   const viewport = useRef<HTMLDivElement>(null)
   const breadcrumb = useRef<HTMLElement>(null)
   const composerElement = useRef<HTMLElement>(null)
@@ -1072,7 +1073,10 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
   useEffect(() => {
     const onKey = (event: globalThis.KeyboardEvent) => {
       if (viewport.current?.closest('[hidden]')) return
+      const activeTool = viewport.current?.closest<HTMLElement>('.workbench-grid')?.dataset.activeTool
+      if (activeTool && activeTool !== 'canvas') return
       const target = event.target as HTMLElement | null
+      if (event.defaultPrevented || target?.closest('.workbench-pane-header, .workbench-layout-toolbar, .workbench-resize, .workbench-tool-buttons')) return
       if (groupMove) { if (event.key === 'Escape') { event.preventDefault(); if (!groupMoveBusy) setGroupMove(undefined) } return }
       if (event.key === 'Escape' && interactionRef.current?.kind === 'move') { event.preventDefault(); releaseGesture(interactionRef.current.pointerId); return }
       if (groupDelete) { if (event.key === 'Escape') { event.preventDefault(); setGroupDelete(undefined) } return }
@@ -2859,7 +2863,7 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
           <CanvasHelpMenu onOpenSettings={onOpenSettings} onOpenFeedback={onOpenFeedback} shortcutContext={{ tool, nodeTypes: scopeNodes.map(node => node.type), selectedTypes: scopeNodes.filter(node => selection.nodeIds.includes(node.id)).map(node => node.type), textEditing: Boolean(editingText), composition: compositionMode, inGroup: Boolean(activeGroupId) }} />
         </div>
         <CanvasRecentResults key={`recent:${sessionId}`} document={document} activeGroupId={activeGroupId} offset={offset} scale={scale} size={viewportSize} onLocate={nodeId => locateCanvasResult(nodeId, true)} followTextResults={agentRunning && !interaction && !editingText && !previewText} onReveal={nodeId => locateCanvasResult(nodeId, true, false)} />
-        <CanvasNavigation key={sessionId} viewport={viewport} nodes={navigationNodes} offset={offset} scale={scale} fitMode={zoomMode === 'fit'} fitRevision={fitRevision} followNodeChanges={agentRunning} fitWebPages={designType === 'prototype'} fitInsets={fitInsets} focusedNodeId={selected} activeNodeIds={minimapActiveNodeIds} completedNodeIds={minimapCompletedNodeIds} appearance={appearance} onAppearance={next => { setAppearance(next); writeCanvasAppearance(sessionId, next) }} onView={updateView} onFocusNode={nodeId => { const node = document?.nodes.find(item => item.id === nodeId && !item.hidden); if (node) focusFromMinimap(node) }} />
+        <CanvasNavigation key={sessionId} viewport={viewport} nodes={navigationNodes} offset={offset} scale={scale} fitMode={zoomMode === 'fit'} fitRevision={fitRevision} followNodeChanges={agentRunning} fitWebPages={designType === 'prototype'} fitInsets={fitInsets} focusedNodeId={selected} activeNodeIds={minimapActiveNodeIds} completedNodeIds={minimapCompletedNodeIds} appearance={appearance} onAppearance={next => { setAppearance(next); writeCanvasAppearance(sessionId, next) }} onView={updateView} onFocusNode={nodeId => { const node = document?.nodes.find(item => item.id === nodeId && !item.hidden); if (node) focusFromMinimap(node) }} onClose={onClose} />
         {interaction?.kind === 'crop' && pointer && interaction.node && <div className="design-canvas-crop-hint">拖动框选保留区域</div>}
         {tool === 'erase' && selectedCanvasImage && !interaction && <div className="design-canvas-crop-hint">在图片上涂抹要消除的区域</div>}
         {toolbarNode && layerPanelStyle && <div className={'design-canvas-layer-panel' + (layerPanelOpen ? ' is-open' : '')} style={layerPanelStyle} onPointerDown={event => event.stopPropagation()} onMouseEnter={() => setLayerPanelOpen(true)} onMouseLeave={() => setLayerPanelOpen(false)}>

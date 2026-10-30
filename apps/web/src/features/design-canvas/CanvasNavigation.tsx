@@ -12,7 +12,7 @@ const MINIMAP_WIDTH = 176
 const MINIMAP_HEIGHT = 132
 const MINIMAP_PADDING = 26
 
-export function CanvasNavigation({ viewport, nodes, offset, scale, fitMode, fitRevision = 0, followNodeChanges = false, fitWebPages = false, fitInsets = {}, focusedNodeId, activeNodeIds, completedNodeIds, appearance, onAppearance, onView, onFocusNode }: {
+export function CanvasNavigation({ viewport, nodes, offset, scale, fitMode, fitRevision = 0, followNodeChanges = false, fitWebPages = false, fitInsets = {}, focusedNodeId, activeNodeIds, completedNodeIds, appearance, onAppearance, onView, onFocusNode, onClose }: {
   viewport: RefObject<HTMLDivElement | null>
   nodes: CanvasNode[]
   offset: Point
@@ -29,6 +29,7 @@ export function CanvasNavigation({ viewport, nodes, offset, scale, fitMode, fitR
   onAppearance(next: CanvasAppearance): void
   onView(offset: Point, scale: number, mode?: 'fit' | 'custom'): void
   onFocusNode?(nodeId: string): void
+  onClose?(): void
 }) {
   const [open, setOpen] = useState(false)
   const [settings, setSettings] = useState(false)
@@ -146,6 +147,7 @@ export function CanvasNavigation({ viewport, nodes, offset, scale, fitMode, fitR
           {[0.5, 1, 2].map(value => <DropdownMenuItem key={value} onClick={() => zoomTo(value)}>缩放至 {value * 100}%</DropdownMenuItem>)}
         </DropdownMenuContent>
       </DropdownMenu>
+      {onClose && <button type="button" aria-label="关闭画布" title="关闭画布" onClick={onClose}><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m3.5 3.5 7 7m0-7-7 7" /></svg></button>}
     </div>
     {settings && <CanvasSettingsPanel appearance={appearance} onChange={onAppearance} onClose={() => setSettings(false)} />}
     {open && <div id={mapId} className={'design-canvas-minimap' + (dragProjection ? ' is-dragging' : '') + (hoverNodeId && !dragProjection ? ' is-node-target' : '')}>

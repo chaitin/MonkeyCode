@@ -28,7 +28,7 @@ test('conversation subscriptions keep snapshots stable while configuration loads
     'react-router': { useNavigate: () => () => {}, useParams: () => ({ id: 's' }) },
     '@/widgets/capabilities/useSessionSkillCommands': { useSessionSkillCommands: () => [] },
     '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show: () => {} }) },
-    '@/features/workspace/useContextPanel': { useContextPanel: () => ({ visible: false, show() {}, showBrowser() {}, openFile() {}, restore() {}, scope: { accountId: '', sessionId: 's' }, view: { navigation: null } }) },
+    '@/features/workspace/useContextPanel': { useContextPanel: () => ({ visible: false, panels: ['canvas'], show() {}, showBrowser() {}, openFile() {}, restore() {}, scope: { accountId: '', sessionId: 's' }, view: { navigation: null } }) },
     '@/shared/session-ui-state': { readSessionUiState: () => ({}), writeSessionUiState() {} },
     '@/shared/prefs/store': { usePrefs: (select: (state: any) => unknown) => select({ designChatSide: 'right', designChatWidth: 420, update() {} }) },
     '@/entities/account/store': { useAuth: (select: (state: unknown) => unknown) => select({ account: null }) },
@@ -59,10 +59,12 @@ test('conversation subscriptions keep snapshots stable while configuration loads
 test('text workflow, delivery preview and file list navigation preserve the composer draft', async () => {
   const Canvas = () => null
   const Surface = () => null
+  const Header = () => null
+  const Tools = () => null
   const opened: unknown[][] = []
   const tabs: string[] = []
   const workspace = {
-    restore() {}, scope: {},
+    restore() {}, scope: {}, panels: ['canvas'], showTool: (tab: string) => tabs.push(tab), replaceTool() {}, closeTool() {}, reorder() {},
     view: { directory: 'exports', directoryOrigin: { sessionId: 'source-session' } as { sessionId: string } | undefined },
     openWorkspaceFile: (...args: unknown[]) => opened.push(args),
     show: (tab: string) => tabs.push(tab),
@@ -87,7 +89,7 @@ test('text workflow, delivery preview and file list navigation preserve the comp
     '@/widgets/capabilities/useSessionSkillCommands': { useSessionSkillCommands: () => [] },
     '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show() {} }) },
     '@/features/workspace/useContextPanel': { useContextPanel: () => workspace },
-    '@/shared/session-ui-state': { readSessionUiState: () => ({}), writeSessionUiState() {} },
+    '@/shared/session-ui-state': { readSessionUiState: () => ({ designChatCollapsed: true, designChatWidth: 420, designChatHeight: 220, designChatSide: 'left' }), writeSessionUiState() {} },
     '@/shared/prefs/store': { usePrefs: (select: (state: unknown) => unknown) => select({ designChatSide: 'right', update() {} }) },
     '@/entities/account/store': { useAuth: (select: (state: unknown) => unknown) => select({ account: null }) },
     '@/features/projects/store': { useProjects: (select: (state: unknown) => unknown) => select({ projects: [] }) },
@@ -96,6 +98,8 @@ test('text workflow, delivery preview and file list navigation preserve the comp
     '@/entities/design-canvas/store': { useDesignCanvas },
     '@/features/design-canvas/DesignCanvas': { DesignCanvas: Canvas },
     '@/pages/DesignSessionCanvas': { DesignSessionCanvas: Surface },
+    '@/features/sessions/SessionHeader': { SessionHeader: Header },
+    '@/features/workspace/WorkbenchPanels': { WorkbenchToolButtons: Tools },
     '@/features/design-canvas/canvas-groups': { canvasSelectedContentNodes: (nodes: any[], ids: string[]) => nodes.filter(node => ids.includes(node.id)) },
     '@/features/sessions/initial-design-preferences': { designPreferencesKey: () => 's', designTaskFilePath: (cwd: string, path: string) => [cwd, path, 'TASK.md'].join('/'), withDesignPreferences: (text: string) => text },
   }
@@ -109,20 +113,46 @@ test('text workflow, delivery preview and file list navigation preserve the comp
   }
   const render = () => findElement(module.exports.SessionPage!(), Canvas)!.props
   const props = render()
+  const page = module.exports.SessionPage!()
+  const chat = (() => {
+    const findChat = (node: ReactNode): ReactElement<any> | undefined => {
+      if (!isValidElement<{ className?: string; children?: ReactNode }>(node)) return
+      if (node.props.className === 'design-session-chat') return node
+      return Children.toArray(node.props.children).map(findChat).find(Boolean)
+    }
+    return findChat(page)!
+  })()
+  assert.ok(chat, '对话框始终存在')
+  assert.equal(chat.props.hidden, undefined, '不提供关闭或隐藏对话框的状态')
+  const header = findElement(chat, Header)!
+  assert.ok(header, '对话框顶栏仍然展示子任务')
+  assert.equal(header.props.tools, undefined, '五个工具入口在侧栏，不放在对话框顶栏')
+  assert.equal(header.props.designChat, undefined, '不渲染关闭对话按钮')
+  workspace.panels = []
+  const onlyChat = module.exports.SessionPage!()
+  assert.ok(isValidElement<{ 'data-workbench-state': string; children: ReactNode }>(onlyChat))
+  assert.equal(onlyChat.props['data-workbench-state'], 'conversation')
+  const findOnlyChat = (node: ReactNode): ReactElement<{ className?: string; style?: unknown; children?: ReactNode }> | undefined => {
+    if (!isValidElement<{ className?: string; style?: unknown; children?: ReactNode }>(node)) return
+    if (node.props.className === 'design-session-chat') return node
+    return Children.toArray(node.props.children).map(findOnlyChat).find(Boolean)
+  }
+  assert.equal(findOnlyChat(onlyChat)!.props.style, undefined, '只剩对话时忽略历史保存的窄栏尺寸')
+  workspace.panels = ['canvas']
   props.onOpenDeliveryPreview('presentation.pptx')
   assert.deepEqual(opened, [['presentation.pptx', { mode: 'preview', label: '交付预览' }]])
   assert.deepEqual(sent, [], '预览文件不发送 Agent 请求')
-  const showWorkspace = () => findElement(module.exports.SessionPage!(), Surface)!.props.onShowWorkspace
+  const showWorkspace = () => findElement(module.exports.SessionPage!(), Surface)!.props.onOpenPanel
   showWorkspace()('files')
-  assert.deepEqual(opened.at(-1), ['exports', { kind: 'directory', origin: { sessionId: 'source-session' } }], '文件入口返回列表，保留目录和来源，不恢复 PPTX 预览')
-  assert.deepEqual(tabs, [], '文件入口不能只切页签，否则仍显示缓存的预览')
+  assert.deepEqual(tabs, ['files'], '打开文件面板不再替换其他面板，保留已经选择的文件')
+  assert.deepEqual(opened.at(-1), ['presentation.pptx', { mode: 'preview', label: '交付预览' }])
   workspace.view.directory = ''
   workspace.view.directoryOrigin = undefined
   showWorkspace()('files')
-  assert.deepEqual(opened.at(-1), ['', { kind: 'directory', origin: undefined }], '根目录同样打开文件列表')
+  assert.deepEqual(tabs, ['files', 'files'])
   showWorkspace()('changes')
   showWorkspace()('terminal')
-  assert.deepEqual(tabs, ['changes', 'terminal'], '其他入口仍使用原有页签切换')
+  assert.deepEqual(tabs, ['files', 'files', 'changes', 'terminal'], '工具只改变自己的开关')
   assert.deepEqual(sent, [], '切换文件列表不发送 Agent 请求')
   for (const action of ['故事方案', '故事剧本', '视觉设定', '角色图/场景图', '分镜']) await props.onSendTextPrompt(`请求生成${action}`)
   assert.equal(sent.length, 5)
@@ -187,7 +217,7 @@ test('canvas media generation keeps progress on the canvas and only reports fail
       } },
       '@/widgets/capabilities/useSessionSkillCommands': { useSessionSkillCommands: () => [] },
       '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show() {} }) },
-      '@/features/workspace/useContextPanel': { useContextPanel: () => ({ restore() {}, scope: { sessionId: id }, view: { navigation: null } }) },
+      '@/features/workspace/useContextPanel': { useContextPanel: () => ({ restore() {}, panels: ['canvas'], scope: { sessionId: id }, view: { navigation: null } }) },
       '@/shared/session-ui-state': { readSessionUiState: () => ({}), writeSessionUiState() {} },
       '@/shared/prefs/store': { usePrefs: (select: (state: unknown) => unknown) => select({ designChatSide: 'right', update() {} }) },
       '@/entities/account/store': { useAuth: (select: (state: unknown) => unknown) => select({ account: null }) },
@@ -248,10 +278,12 @@ test('ordinary sessions report visibility and honor explicit commands without op
   let visibility: ((target: { accountId: string; sessionId: string; visible: boolean }) => void) | undefined
   const workspace = {
     visible: false,
+    panels: [] as string[],
     scope: { accountId: 'a', sessionId: 's' },
     view: { tab: 'browser', browserBackend: 'embedded', navigation: null },
-    showBrowser() { workspace.visible = true },
-    hide() { workspace.visible = false },
+    showBrowser() { workspace.visible = true; workspace.panels = ['browser'] },
+    closeTool(tool: string) { workspace.panels = workspace.panels.filter(id => id !== tool); workspace.visible = workspace.panels.length > 0 },
+    hide() { workspace.visible = false; workspace.panels = [] },
     show() {}, openFile() {}, restore() {},
   }
   const dependencies: Record<string, unknown> = {
@@ -284,6 +316,7 @@ test('ordinary sessions report visibility and honor explicit commands without op
   const render = () => module.exports.SessionPage!()
   render()
   workspace.visible = true
+  workspace.panels = ['browser']
   render()
   workspace.view.browserBackend = 'personal'
   render()
@@ -325,7 +358,7 @@ test('approval and question prompts take priority while the send acknowledgement
     'react-router': { useNavigate: () => () => {}, useParams: () => ({ id: 's' }) },
     '@/widgets/capabilities/useSessionSkillCommands': { useSessionSkillCommands: () => [] },
     '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show() {} }) },
-    '@/features/workspace/useContextPanel': { useContextPanel: () => ({ visible: false, show() {}, showBrowser() {}, openFile() {}, restore() {}, scope: { accountId: '', sessionId: 's' }, view: { navigation: null } }) },
+    '@/features/workspace/useContextPanel': { useContextPanel: () => ({ visible: false, panels: ['canvas'], show() {}, showBrowser() {}, openFile() {}, restore() {}, scope: { accountId: '', sessionId: 's' }, view: { navigation: null } }) },
     '@/shared/session-ui-state': { readSessionUiState: () => ({}), writeSessionUiState() {} },
     '@/shared/prefs/store': { usePrefs: (select: (state: any) => unknown) => select({ designChatSide: 'right', designChatWidth: 420, update() {} }) },
     '@/entities/account/store': { useAuth: (select: (state: unknown) => unknown) => select({ account: null }) },

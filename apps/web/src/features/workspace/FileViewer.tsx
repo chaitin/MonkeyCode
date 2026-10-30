@@ -42,7 +42,7 @@ export function FileViewer({ scope, file, cwd, active, hideToolbar = false }: { 
   const remote = windowTarget()?.transport === 'relay'
   const loaded = useRef('')
   const requestKey = JSON.stringify([sourceScope.accountId, sourceScope.sessionId, file.path, file.fileRef, file.source, file.toolCallId, file.messageId, revision])
-  const changeMode = (mode: FileMode) => useWorkspacePanel.getState().fileMode(scope, mode)
+  const changeMode = (mode: FileMode) => useWorkspacePanel.getState().fileMode(scope, mode, file.source === 'workspace' ? 'files' : 'changes')
   useEffect(() => {
     if (!active || loaded.current === requestKey) return
     let current = true
@@ -89,7 +89,7 @@ export function FileViewer({ scope, file, cwd, active, hideToolbar = false }: { 
   const relative = workspaceRelativePath(file.path, cwd)
   const back = () => file.source === 'workspace' && relative !== null
     ? useWorkspacePanel.getState().openDirectory(scope, parentDirectory(relative), file.origin)
-    : useWorkspacePanel.getState().fileList(scope)
+    : useWorkspacePanel.getState().fileList(scope, file.source === 'workspace' ? 'files' : 'changes')
   const download = async () => {
     if (saving) return
     setSaving(true)

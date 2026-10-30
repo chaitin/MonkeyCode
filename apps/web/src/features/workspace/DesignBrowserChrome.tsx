@@ -12,7 +12,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Input } from '@monkeyai/ui/components/input'
 import type { BrowserState } from '@monkeyai/host-bridge'
 
-export function DesignBrowserChrome({ state, url, addressRef, tabs, activeTabId, onUrl, onNavigate, onAction, onShowCanvas, surfaceNavigation, navigationOnly = false, onNewTab, onFocusHost, onSelectTab, onCloseTab, onCapture, onOpenExternal, onCopy, bookmarked, chromeOffer, importing, onImportChrome, onDismissChrome }: {
+export function DesignBrowserChrome({ state, url, addressRef, tabs, activeTabId, onUrl, onNavigate, onAction, onShowCanvas, surfaceNavigation, navigationOnly = false, onNewTab, onFocusHost, onSelectTab, onCloseTab, onClosePanel, onCapture, onOpenExternal, onCopy, bookmarked, chromeOffer, importing, onImportChrome, onDismissChrome }: {
   state: BrowserState | null
   url: string
   addressRef: RefObject<HTMLInputElement | null>
@@ -28,6 +28,7 @@ export function DesignBrowserChrome({ state, url, addressRef, tabs, activeTabId,
   onFocusHost?(): void
   onSelectTab(id: string): void
   onCloseTab(id: string): void
+  onClosePanel?(): void
   onCapture(): void
   onOpenExternal(): void
   onCopy(): void
@@ -39,7 +40,7 @@ export function DesignBrowserChrome({ state, url, addressRef, tabs, activeTabId,
 }) {
   const canLeave = Boolean(state?.url && state.url !== 'about:blank')
   return <div className="design-browser-chrome" onPointerEnter={onFocusHost}>
-    {navigationOnly ? <div className="design-browser-tabs">{surfaceNavigation}</div> : <BrowserTabs tabs={tabs} activeTabId={activeTabId} activeTitle={state?.title} onShowCanvas={onShowCanvas} onNewTab={onNewTab} onSelectTab={onSelectTab} onCloseTab={onCloseTab} surfaceNavigation={surfaceNavigation} />}
+    {navigationOnly ? <div className="design-browser-tabs">{surfaceNavigation}</div> : <BrowserTabs tabs={tabs} activeTabId={activeTabId} activeTitle={state?.title} onShowCanvas={onShowCanvas} onNewTab={onNewTab} onSelectTab={onSelectTab} onCloseTab={onCloseTab} onClosePanel={onClosePanel} surfaceNavigation={surfaceNavigation} />}
     <form className="design-browser-nav" onSubmit={event => { event.preventDefault(); onNavigate() }}>
       <span className="design-browser-nav-group">
         <IconButton label="后退" disabled={!state?.canGoBack} onClick={() => onAction('back')} icon={ArrowLeft01Icon} />
@@ -82,7 +83,7 @@ export function DesignBrowserChrome({ state, url, addressRef, tabs, activeTabId,
   </div>
 }
 
-export function BrowserTabs({ tabs, activeTabId, activeTitle, className, surfaceNavigation, bare = false, onShowCanvas, onNewTab, onSelectTab, onCloseTab }: {
+export function BrowserTabs({ tabs, activeTabId, activeTitle, className, surfaceNavigation, bare = false, onShowCanvas, onNewTab, onSelectTab, onCloseTab, onClosePanel }: {
   tabs: { id: string; title: string }[]
   activeTabId: string
   activeTitle?: string
@@ -94,6 +95,7 @@ export function BrowserTabs({ tabs, activeTabId, activeTitle, className, surface
   onNewTab(): void
   onSelectTab(id: string): void
   onCloseTab(id: string): void
+  onClosePanel?(): void
 }) {
   const label = (tab: { id: string; title: string }) => tab.id === activeTabId ? (activeTitle || tab.title || '新标签页') : (tab.title || '新标签页')
   const list = useRef<HTMLDivElement>(null)
@@ -133,6 +135,7 @@ export function BrowserTabs({ tabs, activeTabId, activeTitle, className, surface
           {tabs.map(tab => <DropdownMenuItem key={tab.id} onClick={() => onSelectTab(tab.id)}>{label(tab)}</DropdownMenuItem>)}
         </DropdownMenuContent>
       </DropdownMenu>
+      {onClosePanel && <button type="button" className="design-tool-close" aria-label="关闭" title="关闭" onClick={onClosePanel}><svg width="14" height="14" viewBox="0 0 14 14" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m3.5 3.5 7 7m0-7-7 7" /></svg></button>}
     </>}
   </div>
 }

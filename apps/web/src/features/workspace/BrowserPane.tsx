@@ -18,7 +18,7 @@ import { inspirationLogo, inspirationLogoBackground, inspirationRegion, inspirat
 import { BrowserLoginOffer, BrowserTabs, DesignBrowserChrome } from './DesignBrowserChrome'
 import { NativeViewport } from './NativeViewport'
 
-export function BrowserPane({ scope, active, navigation, variant = 'workspace', onShowCanvas, sidebar, letterbox = false, pageTurnUrl, content, contentTitle, onReloadContent, toolbarStart, toolbarEnd, surfaceNavigation, navigationOnly = false }: {
+export function BrowserPane({ scope, active, navigation, variant = 'workspace', onShowCanvas, sidebar, letterbox = false, pageTurnUrl, content, contentTitle, onReloadContent, toolbarStart, toolbarEnd, surfaceNavigation, navigationOnly = false, onClosePanel }: {
   scope: WorkspaceScope
   active: boolean
   navigation: { id: number; url: string } | null
@@ -36,6 +36,7 @@ export function BrowserPane({ scope, active, navigation, variant = 'workspace', 
   toolbarEnd?: ReactNode
   surfaceNavigation?: ReactNode
   navigationOnly?: boolean
+  onClosePanel?(): void
 }) {
   const { t } = useTranslation()
   const address = useRef<HTMLInputElement>(null)
@@ -320,8 +321,8 @@ export function BrowserPane({ scope, active, navigation, variant = 'workspace', 
   if (!hydrated) return <div className="workspace-browser">{surfaceNavigation && <div className="design-browser-tabs">{surfaceNavigation}</div>}<div className="workspace-placeholder" role="status">{t('session.loading')}</div></div>
   return (
     <div className="workspace-browser">
-      {variant === 'design' ? <DesignBrowserChrome state={visibleContent ? null : state} url={url} addressRef={address} tabs={displayTabs} activeTabId={activeTab} onUrl={setUrl} onNavigate={() => void navigate(url)} onAction={action} onShowCanvas={() => onShowCanvas?.()} surfaceNavigation={surfaceNavigation} navigationOnly={navigationOnly} onNewTab={newTab} onFocusHost={() => host.browser.focusHost?.()} onSelectTab={showTab} onCloseTab={closeTab} onCapture={capture} onOpenExternal={openExternal} onCopy={copyUrl} bookmarked={bookmarked} chromeOffer={chromeOffer} importing={importing} onImportChrome={importChrome} onDismissChrome={() => setChromeOffer(undefined)} /> : <>
-        {navigationOnly ? <div className="design-browser-tabs">{surfaceNavigation}</div> : (!plainTabs || displayTabs.length > 1) && <BrowserTabs className={'workspace-browser-tabs' + (plainTabs ? ' workspace-browser-tab-strip' : '')} tabs={displayTabs} activeTabId={activeTab} activeTitle={state?.title} onNewTab={newTab} onSelectTab={showTab} onCloseTab={closeTab} surfaceNavigation={surfaceNavigation} bare={plainTabs} />}
+      {variant === 'design' ? <DesignBrowserChrome state={visibleContent ? null : state} url={url} addressRef={address} tabs={displayTabs} activeTabId={activeTab} onUrl={setUrl} onNavigate={() => void navigate(url)} onAction={action} onShowCanvas={() => onShowCanvas?.()} surfaceNavigation={surfaceNavigation} navigationOnly={navigationOnly} onNewTab={newTab} onFocusHost={() => host.browser.focusHost?.()} onSelectTab={showTab} onCloseTab={closeTab} onClosePanel={onClosePanel} onCapture={capture} onOpenExternal={openExternal} onCopy={copyUrl} bookmarked={bookmarked} chromeOffer={chromeOffer} importing={importing} onImportChrome={importChrome} onDismissChrome={() => setChromeOffer(undefined)} /> : <>
+        {navigationOnly ? <div className="design-browser-tabs">{surfaceNavigation}</div> : (!plainTabs || displayTabs.length > 1) && <BrowserTabs className={'workspace-browser-tabs' + (plainTabs ? ' workspace-browser-tab-strip' : '')} tabs={displayTabs} activeTabId={activeTab} activeTitle={state?.title} onNewTab={newTab} onSelectTab={showTab} onCloseTab={closeTab} onClosePanel={onClosePanel} surfaceNavigation={surfaceNavigation} bare={plainTabs} />}
         <form
         className="workspace-browser-toolbar"
         onSubmit={(event) => {
