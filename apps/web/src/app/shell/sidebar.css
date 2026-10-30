@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖共享侧栏组件结构、壳层类名与主题令牌。
- * [OUTPUT]: 定义品牌图标与双行文字等高、侧栏折叠、悬停浮层边界、会话状态、项目操作、菜单与账号行布局。
+ * [OUTPUT]: 定义品牌图标与双行文字等高、侧栏折叠、悬停浮层边界、会话状态、项目操作、菜单与账号行布局。账号头像展开后仍是 28px，左边和底边与收起态对齐。
  * [POS]: 工作台侧栏样式；业务状态由壳层组件传入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -98,10 +98,11 @@
   .group[data-collapsible='icon'] .sidebar-user-tail {
     display: none;
   }
-  /* 收起态只剩头像：32px 的按钮位里居中放 28px 的圆角方块 */
+  /* 收起态只剩头像：32px 的按钮位里居中放 28px 的圆角方块。内边距必须压过组件的 !important，否则 28px 头像会被裁成更小的一块。 */
   .group[data-collapsible='icon'] .sidebar-user-button {
+    align-items: center;
     justify-content: center;
-    padding: 0;
+    padding: 0 !important;
   }
   /* 收起态按钮是 32px。侧栏 3rem（48px）时左右各留 8px，紧凑但不贴边。 */
   .group[data-collapsible='icon'] [data-slot='sidebar-footer'] {
@@ -340,9 +341,11 @@
 .app-sidebar .sidebar-user {
   position: relative;
 }
+/* 展开后头像不另起尺寸，也不换位置：左边距和底边距与收起态相同，名字只在右侧长出来。
+   行高收成 32px，避免头像在更高的行里被重新居中后上移。 */
 .app-sidebar .sidebar-user-button {
-  height: 44px;
-  padding: 0 36px 0 6px;
+  height: 32px;
+  padding: 0 36px 0 0;
   gap: 9px;
   border-radius: 8px;
 }
@@ -356,6 +359,8 @@
   display: block;
   width: 28px;
   height: 28px;
+  min-width: 28px;
+  min-height: 28px;
   flex-shrink: 0;
   border-radius: 7px;
   object-fit: cover;
@@ -370,20 +375,22 @@
   min-width: 0;
   flex: 1;
   flex-direction: column;
-  gap: 1px;
-  line-height: 1.25;
+  gap: 0;
+  line-height: 1;
 }
 .app-sidebar .sidebar-user-name {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 13px;
+  line-height: 15px;
 }
 .app-sidebar .sidebar-user-sub {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 11px;
+  line-height: 13px;
   color: var(--muted-foreground);
 }
 .app-sidebar .sidebar-user-tail {
