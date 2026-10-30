@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖共享主题变量、根节点的 data-theme/data-accent 和工作台组件选择器。
- * [OUTPUT]: 提供冰川蓝与磨砂灰的外壳、控件、阅读面与展开输入框的深色模糊遮罩；冰川蓝不用带模糊的浮雕，控件改用实色细线，用户气泡不描边，比阅读面略浅，靠一点向下的阴影分开，弹窗外框改用比遮罩更深的实色边并压暗遮罩，不再靠会被滚动裁掉的外扩细线，阅读面无颗粒，正文用中性灰而不是偏蓝的深灰，避免笔画边缘出重影，也不压成近黑；设备名和新建会话比任务标题浅一档，任务标题只比正文浅一点；右键和选择列表用阅读面浅底，不用凹槽深灰；并提高辅助小字的字重与不透明度；审批按钮保持平整，完全信任适配右侧按钮与整宽底栏。会话页头子任务入口保持平整，悬停和展开铺实色浅底。回到最新不套用描边按钮的凸起，只留细边和向下淡阴影。设置弹窗打开时内部按钮、输入、下拉、开关和分段改成平面，冰川蓝外框用实色细线，磨砂灰仍留外框浮雕。创建任务页保持浅阅读面，输入区用更浅的白，项目栏和底角用同一档略深冷白，不描边、不画分隔线。这组覆盖直接写在根节点上，不能再写一层 html，否则匹配不到，底角会露出纸色。侧栏新建会话不再套描边按钮的外扩阴影框，改回平整，悬停才铺浅底。分类胶囊默认浅边，选中后改用输入框同色深边。浅边直接写在根节点上，不能再写一层 html，否则仍是输入框那档灰边。冰川蓝默认画布使用冷白阅读面，与外壳区分；工作台圆角变量与面板 22px 一致，壁纸裁切不再沿用 14px。
+ * [OUTPUT]: 提供冰川蓝与磨砂灰的外壳、控件、阅读面与展开输入框的深色模糊遮罩；冰川蓝不用带模糊的浮雕，控件改用实色细线，用户气泡不描边，比阅读面略浅，靠一点向下的阴影分开，弹窗外框改用比遮罩更深的实色边并压暗遮罩，不再靠会被滚动裁掉的外扩细线，阅读面无颗粒，正文用中性灰而不是偏蓝的深灰，避免笔画边缘出重影，也不压成近黑；设备名和新建会话比任务标题浅一档，任务标题只比正文浅一点；右键和选择列表用阅读面浅底，不用凹槽深灰；并提高辅助小字的字重与不透明度；审批按钮保持平整，完全信任适配右侧按钮与整宽底栏。会话页头子任务入口保持平整，悬停和展开铺实色浅底。回到最新不套用描边按钮的凸起，只留细边和向下淡阴影。设置弹窗打开时内部按钮、输入、下拉、开关和分段改成平面，冰川蓝外框用实色细线，磨砂灰仍留外框浮雕。创建任务页保持浅阅读面，输入区用更浅的白，项目栏和底角用同一档略深冷白，不描边、不画分隔线。这组覆盖直接写在根节点上，不能再写一层 html，否则匹配不到，底角会露出纸色。侧栏新建会话不再套描边按钮的外扩阴影框，改回平整，悬停才铺浅底。分类胶囊默认浅边，选中后改用输入框同色深边。会话回形针与展开入口一样只显示图标，不画边框或常驻底色。浅边直接写在根节点上，不能再写一层 html，否则仍是输入框那档灰边。冰川蓝默认画布使用冷白阅读面，与外壳区分；工作台圆角变量与面板 22px 一致，壁纸裁切不再沿用 14px。
  * [POS]: app 的命名主题覆盖层；在共享样式后加载，保留画布节点装饰。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -1569,20 +1569,7 @@
   background: transparent;
 }
 
-/* 添加按钮是实心控件。上面的透明底和悬停浅底都不能把它抹回占位。 */
-:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .conversation-composer .composer-frame .composer-header .composer-attachment,
-:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .conversation-composer .composer-frame .composer-header .composer-attachment:is(:hover, :focus-visible, :active){
-  border: 1px solid color-mix(in oklab, var(--foreground) 14%, var(--border));
-  border-radius: 12px;
-  background: color-mix(in oklab, var(--muted) 72%, var(--card));
-  color: var(--foreground);
-  box-shadow: none;
-}
-:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .conversation-composer .composer-frame .composer-header .composer-attachment:is(:hover, :focus-visible){
-  background: color-mix(in oklab, var(--muted) 100%, var(--card));
-}
-
-:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .conversation-composer .composer-frame button:not(:where(.composer-send, .bg-primary)):not(.design-selection-chip > button):not(.composer-header .composer-attachment):not(.composer-options):not(:disabled):is(:hover, [aria-expanded='true']),
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .conversation-composer .composer-frame button:not(:where(.composer-send, .bg-primary)):not(.design-selection-chip > button):not(.composer-options):not(:disabled):is(:hover, [aria-expanded='true']),
 :root:is([data-theme='century-blue'], [data-theme='textured-gray']) .app-sidebar [data-slot='sidebar-inner'] :is(button, a):not(:disabled):is(:hover, [aria-expanded='true']),
 :root:is([data-theme='century-blue'], [data-theme='textured-gray']) .app-sidebar .sidebar-session[data-menu-open] > [data-sidebar='menu-button']{
   background: color-mix(in oklab, var(--emboss-ink) 7%, transparent);

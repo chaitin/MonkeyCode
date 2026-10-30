@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖输入框的显式 appearance、展开状态、换算到 fixed 包含块的内容区边界与圆角，以及全局设计变量。
- * [OUTPUT]: 提供顶部内容行、实时画布选区提示、选区叉按钮不收缩、画布外观、展开浮层和缩略图布局，新建任务保留项目选择底栏，工具栏按卡片宽度适配。画布添加按钮是实心控件，和类型标签同一行；附件缩略图另起一行并与添加按钮左对齐。
+ * [OUTPUT]: 提供顶部内容行、实时画布选区提示、选区叉按钮不收缩、画布外观、展开浮层和缩略图布局，新建任务保留项目选择底栏，工具栏按卡片宽度适配。创建任务与画布的回形针只显示 14px 图标，与右侧展开按钮共用 32px 点击区域，和类型标签同一行；附件缩略图另起一行并与添加按钮左对齐。
  * [POS]: 共享 composer.css 导入的输入区域布局；队列独立于展开和附件按钮的定位区域。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -98,7 +98,7 @@
   flex-direction: column;
   justify-content: center;
   gap: 8px;
-  min-height: var(--composer-attachment-size);
+  min-height: 32px;
 }
 .conversation-composer[data-canvas-layout] .composer-toolbar {
   margin-top: auto;
@@ -120,16 +120,22 @@
   border-color: color-mix(in srgb, var(--foreground) 32%, var(--border));
   background: color-mix(in srgb, var(--muted) 48%, transparent);
 }
-/* 会话输入区的加号是已完成的按钮，不再用虚线占位。图片和视频画布里的添加槽仍走上面的虚线。 */
+/* 回形针与展开入口只留图标；画布节点里的素材槽仍保留虚线框。 */
 .conversation-composer[data-canvas-layout] .composer-header .composer-attachment {
-  border: 1px solid color-mix(in srgb, var(--foreground) 14%, var(--border));
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--muted) 65%, var(--card));
-  color: var(--foreground);
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted-foreground);
 }
 .conversation-composer[data-canvas-layout] .composer-header .composer-attachment:hover {
-  border-color: color-mix(in srgb, var(--foreground) 28%, var(--border));
-  background: color-mix(in srgb, var(--muted) 100%, var(--card));
+  background: var(--muted);
+  color: var(--foreground);
+}
+.conversation-composer[data-canvas-layout] .composer-header .composer-attachment-icon {
+  width: 14px;
+  height: 14px;
 }
 .conversation-composer[data-canvas-layout] .composer-attachment-icon {
   width: 15px;

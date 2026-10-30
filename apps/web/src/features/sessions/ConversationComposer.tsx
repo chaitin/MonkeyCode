@@ -1,13 +1,13 @@
 /**
  * [INPUT]: 依赖草稿、宿主附件、队列文件身份、引用补全、useComposerLayout 与页面任务动作。
- * [OUTPUT]: 提供 ConversationComposer、ComposerHandle 与活动类型；Windows Ctrl+Enter 换行，Escape 按界面层级退出；等待用户选择而禁用输入时仍可停止当前轮；选中容器标签可叉掉，只把该容器 id 交给页面取消选中。画布外观里添加按钮和类型标签同一行，附件缩略图另起一行并与添加按钮左对齐。
+ * [OUTPUT]: 提供 ConversationComposer、ComposerHandle 与活动类型；Windows Ctrl+Enter 换行，Escape 按界面层级退出；等待用户选择而禁用输入时仍可停止当前轮；选中容器标签可叉掉，只把该容器 id 交给页面取消选中。创建任务首屏和画布外观共用无边框回形针入口，与右侧展开按钮同规格，并与类型标签同一行；附件缩略图另起一行并与入口左对齐。
  * [POS]: 会话输入区入口；首页三行、会话两行，类型、画布选区与附件共用顶部内容区，编辑排队消息时隐藏实时选区，叉掉不改草稿，页面标记展开区域。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useId, useImperativeHandle, useRef, useState, useSyncExternalStore, type ClipboardEvent, type CSSProperties, type DragEvent, type KeyboardEvent, type ReactNode, type Ref } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { ArrowUp02Icon, Attachment01Icon, Cancel01Icon, File01Icon, Image01Icon, Maximize01Icon, Minimize01Icon, PlusSignIcon, StopIcon, Tick02Icon } from '@hugeicons/core-free-icons'
+import { ArrowUp02Icon, Attachment01Icon, Cancel01Icon, File01Icon, Image01Icon, Maximize01Icon, Minimize01Icon, StopIcon, Tick02Icon } from '@hugeicons/core-free-icons'
 import type { FileAttachment } from '@monkeyai/host-bridge'
 import { isImageFile, type DeviceFileRef, type QueuedMessage, type SessionPermissionMode, type SkillCommand, type WorkspaceSearchEntry, type WorkspaceSearchResult } from '@monkeyai/protocol'
 import { Spinner } from '@monkeyai/ui/components/spinner'
@@ -496,7 +496,7 @@ function ComposerBody({
     ...draft.files,
   ]
   const canSend = !disabled && !configuring && !submitting && !picking && (!draft.editing || editReady && editingHeld) && Boolean(draft.text.trim() || visibleFiles.length)
-  const canvasLayout = appearance !== 'default'
+  const canvasLayout = newSession || appearance !== 'default'
   const inputRows = newSession ? 3 : 2
   const submit = async () => {
     if (!canSend || inFlight.current || pickingRef.current) return
@@ -710,7 +710,7 @@ function ComposerBody({
           {pendingSlot && <div className="composer-pending">{pendingSlot}</div>}
           <div className="composer-editor">
             <Button type="button" variant="ghost" size="icon-sm" className="composer-expand" aria-label={t(expanded ? 'composer.collapseInput' : 'composer.expandInput')} title={t(expanded ? 'composer.collapseInput' : 'composer.expandInput')} onClick={() => setExpanded(value => !value)}>
-              <HugeiconsIcon icon={expanded ? Minimize01Icon : Maximize01Icon} size={14} strokeWidth={1.6} aria-hidden="true" />
+              <HugeiconsIcon icon={expanded ? Minimize01Icon : Maximize01Icon} size={14} strokeWidth={1.6} className="size-3.5" aria-hidden="true" />
             </Button>
             <InputGroupTextarea
               ref={input}
@@ -749,7 +749,7 @@ function ComposerBody({
                 {canvasLayout ? <div className="composer-header-row">
                   <Button
                     type="button"
-                    size="icon-xs"
+                    size="icon-sm"
                     variant="ghost"
                     className="composer-tool composer-attachment"
                     aria-label={t('composer.addAttachment')}
@@ -757,7 +757,7 @@ function ComposerBody({
                     disabled={picking || beginningEdit.current || Boolean(draft.editing && submitting) || host.kind !== 'electron' || !uploadsAvailable}
                     onClick={() => void pickFiles()}
                   >
-                    {picking ? <Spinner className="size-3.5" /> : <HugeiconsIcon icon={PlusSignIcon} size={14} strokeWidth={1.8} className="composer-attachment-icon" />}
+                    {picking ? <Spinner className="size-3.5" /> : <HugeiconsIcon icon={Attachment01Icon} size={14} strokeWidth={1.6} className="composer-attachment-icon size-3.5" aria-hidden="true" />}
                   </Button>
                   <div className="composer-header-content">
                     {headerSlot}

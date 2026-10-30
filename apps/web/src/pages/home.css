@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖首页的任务模式、输入框结构与全局设计变量。
- * [OUTPUT]: 提供首页标题、阅读列与输入卡片布局，标题到任务入口保留 40px。设计案例出现在输入框下方，不改变标题和输入框的位置。输入文字和操作入口共用左右留白。创建任务工具栏的专家、设计风格、设计系统和图片模型只留图标，悬浮说明是什么；当前大模型名称和思考深度完整显示，不被窄栏规则截断或藏起。浅色输入卡片保留清晰细边，聚焦后加深并显示淡外圈；暗色上沿短光仍随聚焦增强。
+ * [OUTPUT]: 提供首页标题、阅读列与输入卡片布局，标题到任务入口保留 40px。设计案例出现在输入框下方，不改变标题和输入框的位置。输入文字和操作入口共用左右留白。仅创建任务页的回形针与展开按钮顶距为 8px，不跟随左右 20px 留白。创建任务工具栏的专家、设计风格、设计系统和图片模型只留图标，悬浮说明是什么；当前大模型名称和思考深度完整显示，不被窄栏规则截断或藏起。浅色输入卡片保留清晰细边，聚焦后加深并显示淡外圈；暗色上沿短光仍随聚焦增强。
  * [POS]: pages 的新建任务样式；复用会话阅读列，输入高度由三行文字与实际内容撑开。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -82,6 +82,13 @@
 }
 .new-session-entry .conversation-composer[data-canvas-layout] {
   --composer-canvas-inset: var(--composer-home-inset);
+}
+/* 顶距不复用左右留白；展开态也保持两侧图标同高。 */
+.new-session-entry .conversation-composer[data-canvas-layout] .composer-header {
+  padding-top: 8px;
+}
+.new-session-entry .conversation-composer[data-canvas-layout] .composer-frame .composer-editor > .composer-expand {
+  top: 8px;
 }
 .new-session-entry .composer-frame {
   display: flex;
