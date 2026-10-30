@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 共享主题、活动动效与消息页脚的 DOM 结构。
- * [OUTPUT]: 消息时间、复制入口、运行活动行和等待反馈的样式。
+ * [OUTPUT]: 消息时间、复制入口、运行活动行和等待反馈的样式；细点九宫格保留步骤节点与文字对齐。
  * [POS]: MessageMetadata 的样式入口；活动行与执行步骤节点对齐。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -48,9 +48,10 @@
   --activity-warning: #deb57b;
   --activity-warning-glint: #8a6a3e;
 }
-/* 九宫格宽 22px，中心仍对齐执行过程步骤节点那一列（距左 11px） */
+/* 九宫格收至 14px，两侧各留 4px：中心仍距左 11px，后面的文字也不挪位。 */
 .message-activity .activity-glyph {
-  margin-left: 0;
+  margin-left: 4px;
+  margin-right: 4px;
 }
 .message-activity-verb {
   font-weight: var(--weight-medium);

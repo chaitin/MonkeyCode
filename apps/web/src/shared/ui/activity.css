@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖全局设计变量；蓝色取页头"执行中"状态点同一个色值。
- * [OUTPUT]: 提供 running-node（正在进行的那一项）、activity-glyph（活动行的九宫格）与 activity-shine（文字扫光）三种运行指示。
+ * [OUTPUT]: 提供 running-node（正在进行的那一项）、activity-glyph（14px 细点九宫格）与 activity-shine（文字扫光）三种运行指示。
  * [POS]: 会话界面的运行指示约定：执行过程里正在跑的那一步用静态节点标出；运行中在动的是回复末尾的活动行（九宫格绕圈 + 扫光动词），
  *        没有活动行的状态（后台任务、创建会话等）由输入框上方的状态行扫光。转圈（Spinner）只留给真正在等加载的地方。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -16,13 +16,13 @@
   border-radius: 50%;
 }
 
-/* 活动行的九宫格：3×3 圆点，外圈按顺时针绕一圈亮，正中心不参与。列数写死，不把次数放进变量。每格 6px、间隔 2px、一圈 864ms，相邻格错开 108ms。只改透明度，不用模糊。纯 CSS 画，不依赖系统字体，各平台长得一样；
+/* 活动行的九宫格：3×3 圆点，外圈按顺时针绕一圈亮，正中心不参与。列数写死，不把次数放进变量。每格 4px、间隔 1px、整组 14px、一圈 864ms，相邻格错开 108ms。只改透明度，不用模糊。纯 CSS 画，不依赖系统字体，各平台长得一样；
    颜色用页面主色，跟着设置里的主题色变。卡住和等待由活动行单独改色。DOM 按行排，顺时针延时是 1、2、3、6、9、8、7、4，第 5 格是空心。 */
 .activity-glyph {
   display: inline-grid;
-  grid-template-columns: repeat(3, 6px);
-  grid-auto-rows: 6px;
-  gap: 2px;
+  grid-template-columns: repeat(3, 4px);
+  grid-auto-rows: 4px;
+  gap: 1px;
   flex-shrink: 0;
   color: var(--primary-text);
 }
