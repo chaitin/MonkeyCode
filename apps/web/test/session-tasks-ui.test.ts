@@ -326,3 +326,36 @@ test('header subtask trigger stays flat in glacier and frosted themes', t => {
   assert.match(hover[2], /box-shadow:\s*none/)
   assert.match(hover[2], /transition-duration:\s*0s/)
 })
+
+test('back to latest stays a flat pill in glacier and frosted themes', t => {
+  const dom = createMarkdownDom()
+  t.after(() => dom.close())
+  const css = readFileSync(new URL('../src/app/emboss.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+  const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+  const raised = rules.filter(match => match[1].includes(".border-border") && match[2].includes('var(--emboss-raise-sm)'))
+  assert.ok(raised.length > 0)
+  const selector = (rule: RegExpMatchArray) => rule[1].trim().replaceAll(':focus-visible', ':focus')
+  const latest = document.createElement('button')
+  latest.className = 'chat-latest-button border-border'
+  latest.dataset.slot = 'button'
+  const regular = latest.cloneNode() as HTMLButtonElement
+  regular.className = 'border-border'
+  document.body.append(latest, regular)
+  for (const theme of ['century-blue', 'textured-gray']) {
+    document.documentElement.dataset.theme = theme
+    latest.focus()
+    assert.ok(raised.every(match => !latest.matches(selector(match))), `${theme}: back to latest must not use the raised outline button`)
+    regular.focus()
+    assert.ok(raised.some(match => regular.matches(selector(match))), `${theme}: other outline buttons keep the raised treatment`)
+  }
+  const flat = rules.find(match => match[1].includes('button.chat-latest-button,') || match[1].trim().endsWith('button.chat-latest-button'))
+  assert.ok(flat, 'back to latest needs an explicit flat rule')
+  assert.match(flat[2], /border-color:\s*var\(--border\)/)
+  assert.match(flat[2], /border-radius:\s*999px/)
+  assert.match(flat[2], /box-shadow:\s*0 6px 18px -8px/)
+  assert.doesNotMatch(flat[2], /emboss-raise|emboss-inset|inset/)
+  const pressed = rules.find(match => match[1].includes('button.chat-latest-button:not(:disabled):is(:hover, :active)'))
+  assert.ok(pressed)
+  assert.match(pressed[2], /background-color:\s*var\(--emboss-hover\)/)
+  assert.doesNotMatch(pressed[2], /emboss-inset|inset/)
+})

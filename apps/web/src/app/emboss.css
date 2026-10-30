@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖共享主题变量、根节点的 data-theme/data-accent 和工作台组件选择器。
- * [OUTPUT]: 提供冰川蓝与磨砂灰的外壳、控件、阅读面与展开输入框的深色模糊遮罩；冰川蓝用短阴影、明确边线和无颗粒阅读面，并提高辅助小字的字重与不透明度；审批按钮保持平整，完全信任适配右侧按钮与整宽底栏。会话页头子任务入口保持平整，悬停和展开铺实色浅底。工作台圆角变量与面板 22px 一致，壁纸裁切不再沿用 14px。
+ * [OUTPUT]: 提供冰川蓝与磨砂灰的外壳、控件、阅读面与展开输入框的深色模糊遮罩；冰川蓝用短阴影、明确边线和无颗粒阅读面，并提高辅助小字的字重与不透明度；审批按钮保持平整，完全信任适配右侧按钮与整宽底栏。会话页头子任务入口保持平整，悬停和展开铺实色浅底。回到最新不套用描边按钮的凸起，只留细边和向下淡阴影。工作台圆角变量与面板 22px 一致，壁纸裁切不再沿用 14px。
  * [POS]: app 的命名主题覆盖层；在共享样式后加载，保留画布节点装饰。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -329,8 +329,8 @@
   box-shadow: var(--emboss-inset-sm);
 }
 
-:root[data-theme='century-blue'] [data-slot='button'].border-border,
-:root[data-theme='textured-gray'] [data-slot='button'].border-border{
+:root[data-theme='century-blue'] [data-slot='button'].border-border:not(.chat-latest-button),
+:root[data-theme='textured-gray'] [data-slot='button'].border-border:not(.chat-latest-button){
   border-color: transparent;
   border-radius: 14px;
   background: var(--emboss-control);
@@ -338,9 +338,27 @@
   box-shadow: var(--emboss-raise-sm);
 }
 
-:root[data-theme='century-blue'] [data-slot='button'].border-border:active:not(:disabled),
-:root[data-theme='textured-gray'] [data-slot='button'].border-border:active:not(:disabled){
+:root[data-theme='century-blue'] [data-slot='button'].border-border:not(.chat-latest-button):active:not(:disabled),
+:root[data-theme='textured-gray'] [data-slot='button'].border-border:not(.chat-latest-button):active:not(:disabled){
   box-shadow: var(--emboss-inset-sm);
+}
+
+
+/* 回到最新浮在滚动文字上，不是贴在面板上的控件。左上高光和右下暗边会看成塑料片。
+   底色和阅读面几乎一样，留一条细边；两个主题都只留一层往下的淡阴影，按下也不改成内凹。 */
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) button.chat-latest-button,
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) button.chat-latest-button:is(:hover, :active, :focus-visible){
+  border-color: var(--border);
+  border-radius: 999px;
+  background: var(--emboss-paper);
+  color: var(--emboss-ink);
+  box-shadow: 0 6px 18px -8px rgb(0 0 0 / 0.3);
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) button.chat-latest-button:not(:disabled):is(:hover, :active){
+  background-color: var(--emboss-hover);
+  box-shadow: 0 6px 18px -8px rgb(0 0 0 / 0.3);
+  transition-duration: 0s;
 }
 
 /* 审批操作并排呈现，不继承主按钮胶囊和描边按钮各自的凸起造型。 */
@@ -1063,8 +1081,18 @@
   --tw-ring-offset-shadow: 0 0 #0000;
 }
 
-:root[data-theme='century-blue'] html [data-slot='button'].border-border:focus-visible,
-:root[data-theme='textured-gray'] html [data-slot='button'].border-border:focus-visible,
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) button.chat-latest-button:focus-visible{
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  box-shadow: 0 6px 18px -8px rgb(0 0 0 / 0.3);
+  --tw-ring-shadow: 0 0 #0000;
+  --tw-ring-offset-shadow: 0 0 #0000;
+}
+
+:root[data-theme='century-blue'] html [data-slot='button'].border-border:not(.chat-latest-button):focus-visible,
+:root[data-theme='textured-gray'] html [data-slot='button'].border-border:not(.chat-latest-button):focus-visible,
+
 :root[data-theme='century-blue'] html [data-slot='button'].bg-primary:focus-visible,
 :root[data-theme='textured-gray'] html [data-slot='button'].bg-primary:focus-visible,
 :root[data-theme='century-blue'] html .composer-send:focus-visible,
@@ -1082,8 +1110,8 @@
   box-shadow: var(--emboss-raise-sm);
 }
 
-:root[data-theme='century-blue'] html [data-slot='button'].border-border:focus-visible:active,
-:root[data-theme='textured-gray'] html [data-slot='button'].border-border:focus-visible:active,
+:root[data-theme='century-blue'] html [data-slot='button'].border-border:not(.chat-latest-button):focus-visible:active,
+:root[data-theme='textured-gray'] html [data-slot='button'].border-border:not(.chat-latest-button):focus-visible:active,
 :root[data-theme='century-blue'] html [data-slot='button'].bg-primary:focus-visible:active,
 :root[data-theme='textured-gray'] html [data-slot='button'].bg-primary:focus-visible:active,
 :root[data-theme='century-blue'] html .composer-send:focus-visible:active,
