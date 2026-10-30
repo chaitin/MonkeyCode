@@ -1,0 +1,67 @@
+/**
+ * [INPUT]: 多面板工作台类名与现有主题变量。
+ * [OUTPUT]: 侧栏展开时竖排显示 16px 图标和名称，图标槽固定，名称不再被提示字挤开；收起时只留图标；面板标题不写画布、浏览器等文字。只使用 Chromium 108 支持的布局。
+ * [POS]: WorkbenchPanels 的共享样式。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+.workbench-tool-buttons { display: flex; flex-direction: column; align-items: stretch; flex: none; gap: 2px; min-width: 0; }
+.workbench-tool-button { display: flex; align-items: center; justify-content: flex-start; gap: 8px; width: 100%; height: 28px; padding: 0 8px; border: 0; border-radius: 7px; background: transparent; color: var(--muted-foreground); font-size: 15px; white-space: nowrap; cursor: pointer; }
+.workbench-tool-button > svg { width: 16px; height: 16px; flex: 0 0 16px; }
+.workbench-tool-button .session-header-action-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.workbench-tool-button[aria-pressed='true'] { color: var(--primary-text); background: var(--muted); }
+.workbench-tool-button:hover:not(:disabled) { color: var(--foreground); background: var(--muted); }
+.workbench-tool-button:disabled { opacity: .5; cursor: not-allowed; }
+.workbench { display: flex; flex-direction: column; height: 100%; width: 100%; min-width: 0; min-height: 0; overflow: hidden; }
+.workbench-layout-trigger { margin-top: 2px; }
+.workbench-pane-actions button { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted-foreground); cursor: pointer; }
+.workbench-pane-actions button:hover:not(:disabled) { color: var(--foreground); background: var(--muted); }
+.workbench button:focus-visible, .workbench-tool-button:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.workbench-layout-trigger,
+.workbench-layout-trigger:hover,
+.workbench-layout-trigger:focus,
+.workbench-layout-trigger:focus-visible,
+.workbench-layout-trigger[aria-expanded='true'] { outline: none; border: 0; box-shadow: none; }
+.workbench-layout-trigger:hover,
+.workbench-layout-trigger:focus-visible,
+.workbench-layout-trigger[aria-expanded='true'] { color: var(--foreground); background: var(--muted); }
+.workbench-grid-scroll { display: flex; flex: 1; min-width: 0; min-height: 0; overflow: auto; }
+.workbench-grid { position: relative; display: grid; flex: 1; min-width: 0; min-height: 0; gap: 8px; }
+.workbench-pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; border: 0; border-radius: 12px; background: var(--background); box-shadow: none; }
+.workbench-pane[hidden] { display: none; }
+.workbench-pane.is-drop-target { outline: 2px solid var(--ring); outline-offset: -2px; }
+.workbench-pane-header { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 4px; height: 36px; padding: 0 4px 0 8px; border-bottom: 1px solid var(--border); }
+.workbench-pane[data-tool='canvas'] > .workbench-pane-header { display: none; }
+.workbench-pane-drag { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; height: 28px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--muted-foreground); font-size: var(--text-sm); text-align: left; cursor: grab; }
+.workbench-pane-drag > span { display: none; }
+.workbench-grip { margin-left: auto; font-size: 16px; opacity: .5; }
+.workbench-pane-actions { display: flex; flex: none; gap: 0; }
+.workbench-pane-actions button { width: 24px; }
+.workbench-pane-actions button:disabled { opacity: .3; cursor: default; }
+.workbench-pane-content { position: relative; display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; overflow: auto; }
+.workbench-pane-content > .workspace-panel, .workbench-pane-content > .design-surface-pane { flex: 1; min-height: 0; }
+.workbench-pane-content > .workspace-panel { border: 0; border-radius: 0; }
+.workbench-pane-content .design-surface-pane > .design-canvas { height: 100%; }
+.workbench-resize { position: absolute; z-index: 5; touch-action: none; outline: none; }
+.workbench-resize.is-columns { top: 0; bottom: 0; width: 8px; transform: translateX(-50%); cursor: col-resize; }
+.workbench-resize.is-rows { left: 0; right: 0; height: 8px; transform: translateY(-50%); cursor: row-resize; }
+.workbench-resize:hover, .workbench-resize:focus-visible { background: var(--border); border-radius: 4px; }
+.workbench-empty { display: flex; align-items: center; justify-content: center; grid-area: 1 / 1 / -1 / -1; padding: 24px; text-align: center; color: var(--muted-foreground); font-size: var(--text-sm); }
+.workbench-canvas-entry { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 24px; text-align: center; font-size: var(--text-sm); color: var(--muted-foreground); }
+.workbench-canvas-entry p { max-width: 28em; }
+.design-session-canvas > .workbench { flex: 1; }
+:root .design-session-body > .design-session-canvas.is-workbench { border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+:root .design-session-body > .design-session-canvas[hidden] { display: none; }
+.workbench-pane-actions > button[hidden] { display: none; }
+.workbench-move-button, .workbench-grip { opacity: 0; }
+.workbench-pane-header:hover .workbench-move-button,
+.workbench-pane-header:focus-within .workbench-move-button,
+.workbench-pane-header:hover .workbench-grip,
+.workbench-pane-header:focus-within .workbench-grip { opacity: 1; }
+:root .design-chat-page[data-workbench-state='conversation'] > .design-session-body > .design-session-chat { flex: 1; width: 100%; height: 100%; min-width: 0; max-width: none; max-height: none; }
+:root .design-chat-page[data-workbench-state='conversation'] .design-session-chat > .session-page-header { padding-left: 20px; }
+:root .design-session-chat .design-chat-dock-handle { border: 0; background: transparent; box-shadow: none; }
+:root .workspace-stage .workbench-pane .workbench-pane-content > .workspace-panel { border: 0; border-radius: 0; box-shadow: none; }
+.design-chat-page > .design-session-body.is-workbench-empty > .design-session-canvas { display: none; }
+.design-chat-page > .design-session-body.is-workbench-empty > .design-session-chat { flex: 1; width: 100% !important; height: 100% !important; min-width: 0; max-width: none; max-height: none; }
+.design-chat-page > .design-session-body.is-workbench-empty .design-chat-dock,
+.design-chat-page > .design-session-body.is-workbench-empty .design-chat-resize-handle { display: none; }

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖共享侧栏组件结构、壳层类名与主题令牌。
- * [OUTPUT]: 定义品牌图标与双行文字等高、侧栏折叠、悬停浮层边界、会话状态、项目操作、菜单与账号行布局。产品名 16px，导航和项目行 15px，会话标题 13px，分组标题 13px，会话行之间留 6px。归档行右侧常驻时间，宽屏下三个点只在时间被指到时出现。账号头像展开后仍是 28px，左边和底边与收起态对齐。
+ * [OUTPUT]: 定义品牌图标与双行文字等高、侧栏折叠、悬停浮层边界、会话状态、项目操作、菜单与账号行布局。产品名 16px，导航和项目行 15px，会话标题 13px，分组标题 13px，会话行之间留 6px。设备、新建会话和工具入口展开后图标与文字各成一列。归档行右侧常驻时间，宽屏下三个点只在时间被指到时出现。账号头像展开后仍是 28px，左边和底边与收起态对齐。
  * [POS]: 工作台侧栏样式；业务状态由壳层组件传入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -108,6 +108,19 @@
   .group[data-collapsible='icon'] [data-slot='sidebar-footer'] {
     padding-inline: 8px;
   }
+  .group[data-collapsible='icon'] .app-sidebar .sidebar-tools {
+    align-items: center;
+    padding-inline: 8px;
+  }
+  .group[data-collapsible='icon'] .app-sidebar .sidebar-tools .workbench-tool-button {
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+  }
+  .group[data-collapsible='icon'] .app-sidebar .sidebar-tools .session-header-action-label {
+    display: none;
+  }
 }
 
 .app-sidebar .sidebar-brand {
@@ -153,6 +166,37 @@
 }
 .app-sidebar .sidebar-compose {
   font-size: 15px;
+}
+/* 设备行、新建会话、工具入口必须落在同一列：组左右 10px，行内 8px，图标固定 16px，文字从同一起点起。
+   新建会话不再用描边按钮，否则内边距和 1px 边会把图标挤偏。 */
+.app-sidebar .sidebar-navigation [data-sidebar='menu-button'],
+.app-sidebar .sidebar-device [data-sidebar='menu-button'],
+.app-sidebar .sidebar-tools .workbench-tool-button {
+  gap: 8px;
+  padding-inline: 8px;
+}
+.app-sidebar .sidebar-navigation [data-sidebar='menu-button'] > svg,
+.app-sidebar .sidebar-device [data-sidebar='menu-button'] > span:first-child,
+.app-sidebar .sidebar-device [data-sidebar='menu-button'] > span:first-child > svg,
+.app-sidebar .sidebar-tools .workbench-tool-button > svg {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+}
+.app-sidebar .sidebar-tools {
+  padding-top: 2px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--sidebar-border);
+}
+.app-sidebar .sidebar-tools .workbench-tool-button {
+  height: 28px;
+  font-size: 15px;
+  font-weight: var(--weight-regular);
+}
+.app-sidebar .sidebar-tools .session-header-action-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .app-sidebar [data-slot='sidebar-group-label'] {

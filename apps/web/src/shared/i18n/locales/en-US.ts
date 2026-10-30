@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖中文资源键结构和模块英文文案。
- * [OUTPUT]: 提供英文界面资源；专家切换保留任务，未知结果提供恢复说明，设计偏好引用任务记录路径。
+ * [OUTPUT]: 提供英文界面资源；专家切换保留任务，未知结果提供恢复说明，提供自由组合工作台的工具与布局操作。
  * [POS]: 与中文资源键结构保持一致的英文界面文案。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -12,6 +12,14 @@ import { settingsEn } from './settings-en-US.ts'
 type Resource = { [K in keyof typeof zhCN]: Record<string, unknown> }
 
 export default {
+  workbench: {
+    title: 'Workbench', browser: 'Browser', files: 'Workspace', canvas: 'Canvas', changes: 'Changes', terminal: 'Terminal',
+    open: 'Open {{name}}', close: 'Close {{name}}', layout: 'Panel layout', grid: 'Grid', columns: 'Side by side', rows: 'Stacked',
+    move: 'Drag to reorder, or use the arrow keys', previous: 'Move {{name}} earlier', next: 'Move {{name}} later', resize: 'Resize panels',
+    empty: 'Choose tools at the top right to build your workbench', enableCanvas: 'Enable design canvas', enablingCanvas: 'Enabling…',
+    canvasDescription: 'This task has no canvas yet. Enabling it switches to the design expert and keeps this conversation.',
+    canvasWait: 'Wait for the current task to finish and answer any pending questions first.',
+  },
   colorPicker: { area: 'Saturation and brightness', hue: 'Hue', opacity: 'Opacity', eyeDropper: 'Pick a color from the screen', hex: 'Hex color', format: 'Switch color format', presets: 'Preset colors', red: 'Red channel', green: 'Green channel', blue: 'Blue channel', saturation: 'Saturation', lightness: 'Lightness' },
   operationRecovery: {
     storageTitle: 'Local submission records unavailable', retryStorage: 'Retry reading', checking: 'Checking…',
