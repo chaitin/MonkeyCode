@@ -1,5 +1,5 @@
 // [INPUT]: 依赖引擎共享类型、JSON、时间校验与 Unicode 兼容转换。
-// [OUTPUT]: 提供会话元信息、投影、资源偏好、事件元信息校验及克隆规范化类型；工具记录保留代码模式的父调用 id。
+// [OUTPUT]: 提供会话元信息、含后台运行标记的摘要、资源偏好、事件元信息校验及克隆规范化类型；工具记录保留代码模式的父调用 id。
 // [POS]: store 的持久化数据形状，与共享会话协议对应。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
@@ -365,6 +365,7 @@ type Summary struct {
 	Title              *string
 	TitleSource        string
 	Status             string
+	AgentsRunning      bool
 	CreatedAt          string
 	UpdatedAt          string
 	Pinned             bool

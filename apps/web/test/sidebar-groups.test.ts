@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖侧栏组件、项目投影与 DOM 替身。
- * [OUTPUT]: 验证置顶、归档、折叠项目的状态圆点合成、项目键盘排序，以及放大镜打开搜索弹窗和它的显隐。
+ * [OUTPUT]: 验证置顶、归档、未打开任务的后台运行圆点与折叠项目汇总、项目键盘排序，以及搜索弹窗的显隐。
  * [POS]: 宿主与界面边界的行为回归；依赖由测试替身注入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -48,7 +48,7 @@ test('pinned sessions lead, archived ones collapse at the bottom, and projects r
     '@/features/projects/store': { useProjects: (select: any) => select(projects) },
     '@/features/projects/CreateProjectDialog': { CreateProjectDialog: () => null },
     '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ isOpen: false, show() {} }) },
-    '@/features/sessions/SessionStatus': { SessionStatusBadge: () => null },
+    '@/features/sessions/SessionStatus': { SessionStatusBadge: ({ status }: any) => status ? React.createElement('span', { 'data-session-status': status }) : null },
     '@/entities/account/store': { useAuth: Object.assign((select: (state: unknown) => unknown) => select({ account: null, accounts: [] }), { getState: () => ({ hydrate: async () => {} }) }) },
     '@/shared/prefs/store': { usePrefs: Object.assign((select: any) => select({ hideIdentity: false, update() {} }), { getState: () => ({ hydrate: async () => {}, locale: 'en' }) }) },
     '@/shared/i18n': { initI18n: async () => {} },
@@ -144,6 +144,15 @@ test('pinned sessions lead, archived ones collapse at the bottom, and projects r
   assert.equal(projectRow('p').querySelector(':scope > .sidebar-status'), null, 'an expanded project leaves the dot to its task row')
   await React.act(async () => useSessions.setState({ sessions: useSessions.getState().sessions.map((item: any) => ['b', 'e'].includes(item.id) ? { ...item, status: 'idle' } : item) }))
   assert.equal(projectRow('q').querySelector(':scope > .sidebar-status'), null, 'the dot leaves with the task state')
+
+  // 未打开的任务没有 view，仍须从摘要展示后台子代理的运行状态。
+  await React.act(async () => useSessions.setState({ sessions: useSessions.getState().sessions.map((item: any) => ['b', 'e'].includes(item.id) ? { ...item, agentsRunning: true } : item) }))
+  assert.ok(link('b')!.parentElement!.querySelector('[data-session-status="running"]'), 'an unopened task keeps its background running dot')
+  assert.ok(projectRow('q').querySelector(':scope > .sidebar-status'), 'a collapsed project includes background agents')
+  assert.equal(projectRow('q').querySelector('button')!.title, '/q\nprojects.statusCount count=1 label=status.running')
+  await React.act(async () => useSessions.setState({ sessions: useSessions.getState().sessions.map((item: any) => ({ ...item, agentsRunning: false })) }))
+  assert.equal(link('b')!.parentElement!.querySelector('[data-session-status="running"]'), null)
+  assert.equal(projectRow('q').querySelector(':scope > .sidebar-status'), null)
 
   // 项目排序：Alt + 方向键发 move，末尾用 null
   await React.act(async () => { projectButton('p').dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, bubbles: true })) })

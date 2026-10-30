@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖会话与项目投影、SidebarBrand、DeviceSwitcher、SidebarUserMenu、名称表单、搜索弹窗开关和壳层传入的宽度保存回调。
- * [OUTPUT]: 提供设备切换、搜索与会话导航；新建入口仅展示图标与名称，点击请求聚焦输入框；提供项目操作、批量选择、底部账号卡片与侧栏调宽。
+ * [OUTPUT]: 提供设备切换、搜索与会话导航，未打开任务也展示后台运行标记；新建入口仅展示图标与名称，点击请求聚焦输入框；提供项目操作、批量选择、底部账号卡片与侧栏调宽。
  * [POS]: 工作台侧栏组合层；品牌展示、底部账号卡片与项目名称表单由子组件承担，搜索本身在 SearchDialog 弹窗里。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -674,7 +674,7 @@ type SessionsSnapshot = ReturnType<typeof useSessions.getState>
 /** 会话行圆点的来源：持久化状态、挂着的审批或提问、还没看过的结果 */
 const badgeOf = (s: SessionSummary, state: SessionsSnapshot) => {
   const view = state.views[s.id]
-  return sessionBadgeStatus(s.status, !!view?.ask, !!view?.question || hasPendingStyleChoice(view?.toolCalls), state.attention[s.id], hasRunningAgents(view))
+  return sessionBadgeStatus(s.status, !!view?.ask, !!view?.question || hasPendingStyleChoice(view?.toolCalls), state.attention[s.id], s.agentsRunning ?? hasRunningAgents(view))
 }
 
 interface BadgeRollup {

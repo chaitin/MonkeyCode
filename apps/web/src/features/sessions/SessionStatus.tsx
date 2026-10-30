@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖会话展示状态、共享 Status 组件与翻译。
+ * [OUTPUT]: 提供 SessionStatusBadge，按调用方选项展示文字和运行脉冲。
+ * [POS]: 会话状态标记的渲染层；优先级由 session-status 决定。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useTranslation } from 'react-i18next'
 import { Status, StatusIndicator, StatusLabel, type StatusProps } from '@monkeyai/ui/components/status'
 import type { DisplayStatus } from './session-status'

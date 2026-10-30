@@ -1,3 +1,7 @@
+// [INPUT]: 依赖会话元信息、工具调用、工具结果与任务通知。
+// [OUTPUT]: 投影后台命令和子代理任务，提供列表与通知共用的任务运行摘要。
+// [POS]: store 的任务投影规则；实时记录和历史恢复共用。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
 
 import "encoding/json"
@@ -6,6 +10,17 @@ import "encoding/json"
 // 子代理的过程在它的子会话里；这里只记它是谁、跑没跑完、子会话是哪个。实时路径和恢复重放共用。
 
 var shellTools = map[string]bool{"Bash": true, "Cmd": true, "PowerShell": true}
+
+// TaskSummary 不携带任务正文；后台命令不阻止会话完成提醒。
+func (info *SessionInfo) TaskSummary() (agentsRunning, settled bool) {
+	if info.Tasks != nil {
+		for _, task := range *info.Tasks {
+			agentsRunning = agentsRunning || task.Type == "agent" && task.Status == "running"
+			settled = settled || task.Status != "running"
+		}
+	}
+	return
+}
 
 func parseOutput(output *string) map[string]any {
 	if output == nil || *output == "" {

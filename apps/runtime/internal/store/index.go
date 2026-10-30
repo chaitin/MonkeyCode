@@ -1,5 +1,5 @@
 // [INPUT]: 依赖会话摘要、活动时间恢复、工作目录迁移与既有会话加载入口。
-// [OUTPUT]: 提供会话列表，置顶优先，其余按最近活动排序。
+// [OUTPUT]: 提供含后台子代理运行标记的会话列表，置顶优先，其余按最近活动排序。
 // [POS]: store 的轻量列表投影；读取时修正旧摘要，打开会话时才持久化。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
@@ -53,7 +53,8 @@ func (s *Store) summary(id string) *Summary {
 	if !isCached && status == "running" {
 		status = "interrupted"
 	}
-	return &Summary{ID: id, Cwd: info.Cwd, IsDefaultWorkspace: info.IsDefaultWorkspace, ProjectID: info.ProjectID, Title: info.Title, TitleSource: info.TitleSource, Status: status, CreatedAt: info.CreatedAt, UpdatedAt: info.UpdatedAt, Pinned: info.Pinned, ArchivedAt: info.ArchivedAt, Parent: info.Parent, Agent: info.Agent, Capabilities: info.Capabilities}
+	agentsRunning, _ := info.TaskSummary()
+	return &Summary{ID: id, Cwd: info.Cwd, IsDefaultWorkspace: info.IsDefaultWorkspace, ProjectID: info.ProjectID, Title: info.Title, TitleSource: info.TitleSource, Status: status, AgentsRunning: isCached && agentsRunning, CreatedAt: info.CreatedAt, UpdatedAt: info.UpdatedAt, Pinned: info.Pinned, ArchivedAt: info.ArchivedAt, Parent: info.Parent, Agent: info.Agent, Capabilities: info.Capabilities}
 }
 
 // List 列出全部会话：置顶的在前，其余按最近活动；归档的不过滤，客户端自己分区。

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 Zustand、画布协议、设计服务与操作节点映射。
+ * [OUTPUT]: 提供 useDesignCanvas，保存文档、选区、撤销记录、媒体任务与制作问答状态。
+ * [POS]: 画布实体的客户端状态；写入经设计服务，通知和重连读取同步外部变更。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { create } from 'zustand'
 import { type CanvasProduction, productionQuestionMatches, DESIGN_MEDIA_STAGES, type CanvasApplyResponse, type CanvasChangedNotification, type CanvasActivityNotification, type CanvasDocument, type CanvasGenerationInput, type CanvasGenerationTask, type CanvasGetResponse, type CanvasJuryResult, type CanvasMediaImportSource, type CanvasExtractedMediaImport, type CanvasMediaProgressNotification, type CanvasMediaRequest, type CanvasMediaResponse, type CanvasNode, type CanvasOperation, type CanvasSelection, type ImageCanvasNode, type MediaProjectCanvasNode, type MediaProjectKind } from '@monkeyai/protocol'
 import { designCall, DESIGN_MEDIA_TIMEOUT_MS } from '@/services/design'

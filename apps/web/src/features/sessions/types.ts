@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖会话协议、宿主通知、交互和工具视图类型。
- * [OUTPUT]: 定义前端会话摘要、配置与媒体投影、本地提交、消息定位或贴底请求及交互状态，区分回答已保存和回执待完成。
+ * [OUTPUT]: 定义含后台运行标记的前端会话摘要、配置与媒体投影、本地提交、消息定位或贴底请求及交互状态，区分回答已保存和回执待完成。
  * [POS]: 会话功能的共享类型；执行标识来自目标运行时。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -34,6 +34,8 @@ export interface SessionSummary {
   /** 标题来源；user 表示手动命名过，可恢复为自动标题 */
   titleSource?: SessionInfo['titleSource']
   status: SessionStatus
+  /** 主轮次结束后仍在运行的后台子代理；未打开任务时也能展示运行标记。 */
+  agentsRunning?: boolean
   /** 建立时间；项目可以按它排任务。旧运行时不带这个字段，排序时按 0 处理 */
   createdAt?: string
   updatedAt: string

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖会话投影、宿主通知作用域和注入的状态读写。
- * [OUTPUT]: 跟踪执行结束及待响应交互，维护侧栏标记与提醒队列。
+ * [OUTPUT]: 提供后台子代理运行判定，跟踪执行结束及待响应交互，维护侧栏标记与提醒队列。
  * [POS]: 会话提醒协调器；执行状态判定由调用方提供。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -11,7 +11,7 @@ import type { SessionNotice, SessionStatus, SessionView } from './types'
  * 后台子代理还在跑：主轮次结束了，但它派出去的活没干完，这时候报"任务已完成"是假的。
  * 后台进程不算——它们常常是有意长期运行的服务（比如起个 dev server），等它们就永远不会通知了。
  */
-export const hasRunningAgents = (view: SessionView | undefined): boolean =>
+export const hasRunningAgents = (view: Partial<Pick<SessionView, 'tasks'>> | undefined): boolean =>
   Boolean(view?.tasks?.some((task) => task.type === 'agent' && task.status === 'running'))
 
 // 会话的"需要注意"状态：一个会话最多一条 attention，等待用户处理的审批/提问优先；

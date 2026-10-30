@@ -1,5 +1,5 @@
 // [INPUT]: 依赖真实 ACP 路由、访问租约、App 引擎启动入口和会话管理器。
-// [OUTPUT]: 提供可注入引擎与模型目录的 App，验证创建断线重连、原会话恢复与参数冲突。
+// [OUTPUT]: 提供可注入引擎与模型目录的 App；引擎替身支持预分配及本机直接创建，验证断线重连与参数冲突。
 // [POS]: 受理链路的共用测试装配；默认使用引擎替身，真实引擎场景显式注入本地模型服务。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -262,6 +262,9 @@ func TestOperationEngineProcess(t *testing.T) {
 		case "session/generate_id":
 			result["session_id"] = uuid.NewString()
 		case "session/create":
+			if request.Params.SessionID == "" {
+				request.Params.SessionID = uuid.NewString()
+			}
 			file, err := os.OpenFile(gate+".creates", os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 			if err != nil {
 				os.Exit(2)

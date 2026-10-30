@@ -52,6 +52,7 @@ Logo 概念板等 Agent 新建且尚未提交的 HTML 产物读取持久 draft �
 - [src/services/guidelines.md](src/services/guidelines.md)
 - [src/entities/account/guidelines.md](src/entities/account/guidelines.md)
 - [src/entities/branding/guidelines.md](src/entities/branding/guidelines.md)
+- [src/entities/design-canvas/guidelines.md](src/entities/design-canvas/guidelines.md)：画布实体、设计负载与 HTML 展示。
 - [src/entities/image-preview/guidelines.md](src/entities/image-preview/guidelines.md)
 - [src/entities/session-task/guidelines.md](src/entities/session-task/guidelines.md)
 - [src/entities/tool-call/guidelines.md](src/entities/tool-call/guidelines.md)

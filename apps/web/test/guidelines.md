@@ -4,6 +4,8 @@
 
 成员清单：
 
+- `session-list-sync.test.ts`：验证跨窗口创建、摘要更新、后台运行标记与完成提醒；创建回执不得覆盖已确认状态；列表读取期间重放增删改通知，并合并并发读取；覆盖账号切换与失败重试。
+
 - `design-media-upload.test.ts`：设计二进制上传的原始 Blob、动态票据、目标隔离、远程拒绝、取消、HTTP 错误和确认偏移；错误不重试，不触碰 MCP 和通知。
 - `capabilities.test.ts`：真实 MCP SDK 的 HTTP 413 不被 Connection closed 覆盖，不关闭并发请求或重复提交，保留通知恢复。`media-project-canvas-export.test.ts` 覆盖 88 秒 WAV 的分块原字节传输、本地 30 MiB 限额以及两个分离上传的失败回收；`design-canvas-video.test.ts` / `canvas-lock-isolation.test.ts` 验证分离用上传凭证一次提交及独立任务锁。
 
@@ -312,7 +314,7 @@
 - `session-navigation.test.ts`：回归场景包括：sidebar navigation commits before the click returns while another session keeps streaming。
 - `session-notifications.test.ts`：回归场景包括：header and sidebar use the same request, execution, completion and error priority。
 - `session-page.test.ts`：回归设计主区文件入口返回文件列表并保留目录/来源、根目录导航与其他页签不变、交付预览不发送 Agent 请求，以及文稿流程按钮直接复用会话发送及选区同步、保留聊天草稿/附件、忙碌断线与待审批答题保护、失败传播与重试，独立媒体工程导航和路径编码、会话订阅快照稳定性、审批/问答优先级、输入框叉掉选中容器只取消选中且不删除节点（选区替身声明协议类型与选择方法，并校验目标会话）、普通会话浏览器可见状态同步、远程窗口隔离本机浏览器及不监听检索通知主动展开，以及图片/视频直连生成不弹页面级生成提示、失败仍报一次原因、离开会话后迟到的成功或失败都不再弹出。
-- `session-reconnect.test.ts`：重连退避、手动重试、本机中断投影及远程断线保留状态，重新接收执行端状态后更新。
+- `session-reconnect.test.ts`：重连退避、手动重试、本机中断投影及远程断线保留状态，含未打开任务的后台运行标记，重新接收执行端状态后更新。
 - `session-results.test.ts`：通过真实文件协调器验证本机预览；覆盖 HTML 文件入口的滚动兜底与源码不变、快照缓存、动画跟踪、取消与卸载清理，以及显隐诊断上报。
 - `session-skill-commands.test.ts`：回归场景包括：skill commands come from the expert first, then enabled library skills with a real command name; case-insensitive name clashes are dropped。
 - `session-create.test.ts`：验证宿主关闭设计能力时普通任务与首条消息可提交；现代版保留媒体、设计 profile 和能力缺失报错。
@@ -323,7 +325,7 @@
 - `settings-editors.test.ts`：专家与技能通过共享创建向导分流，技能手动编辑、ZIP 和文件夹导入沿用预览与确认链路；更多操作里的 Markdown 排版开关默认勾选，点一下关掉且菜单不收起，并把布尔值交给宿主。回归场景包括：capability skills offer only additional skills and omit expert metadata and native supplied skills；共享弹窗分组标签页不输入关键词即按树列出分组（根组置顶且可共享给全部成员、子组嵌套并按名称排序、上级已共享的下级有标记）、切换标签不重复加载、关键词搜索平铺与清空恢复树，以及旧服务端不支持列出时的提示与重试；技能导入结果把 skill_package_rejected 翻成固定提示；专家依赖列表的查找框按标识、命令名、slug、显示名和各语言名称/描述过滤，只影响当前列表，无匹配有提示，收起后保留筛选以便直接勾选结果，重新打开保留检索词，清空才恢复全部行；技能与连接器显示名被翻译时括号里补命令名或服务端 slug，未翻译或缺 slug 时不补；专家信息弹窗按本地化描述显示头部，空规则整块隐藏，技能两列卡片、连接器三列无边框图标墙，角色设定限高 480px 并在卡片内滚动；该版式与导入预览共用（导入预览保留逐 slug 的映射下拉）。
 - `sidebar-context-menu.test.ts`：回归场景包括：right-clicking a session or project opens the shared row menu, other spots pass through, and a long press does not also click。
 - `session-status.test.ts`：回归场景包括：a collapsed project rolls its tasks up to the most urgent dot and counts the rest。
-- `sidebar-groups.test.ts`：回归场景包括：pinned sessions lead, archived ones collapse at the bottom, and projects reorder from the keyboard（含折叠项目的圆点合成，以及放大镜打开搜索弹窗、侧栏自身不过滤）。
+- `sidebar-groups.test.ts`：回归场景包括：pinned sessions lead, archived ones collapse at the bottom, and projects reorder from the keyboard（含未打开任务的后台运行圆点、折叠项目的圆点合成，以及放大镜打开搜索弹窗、侧栏自身不过滤）。
 - `sidebar-rail.test.ts`：用真实 `@monkeyai/ui` 侧栏组件验证右缘手柄：拖过阈值才调宽、夹在范围内、松手只保存一次且补上来的 click 不折叠；折叠态拖动先钉开；失焦取消回退；没接 `onResize` 时仍是点击切换。
 - `sidebar-logout.test.ts`：侧栏账号菜单复用退出确认与等待；取消不退出，侧栏重挂不丢失进度，宿主未完成时禁止重复提交和关闭，完成后回到登录页。
 - `sidebar-selection.test.ts`：回归场景包括：modifier clicks select sessions without navigating, Shift selects a range, plain clicks open and clear, and deletion is one request。

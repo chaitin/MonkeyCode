@@ -19,7 +19,7 @@
 - `expertpackage_test.go`：验证两种 prompt 路径、可选规则、顺序与完整文件权限保留、字段与依赖拒绝、ZIP 安全及大小预算。
 - `interactions.go`：按持久 JSON 转义计算答案预算；先保存唯一回答，再记录引擎确认或未知结果。
 - `interactions_test.go`：唯一答案、版本隔离、重复回答和持久化失败回归。
-- `index.go`：会话摘要读取与列表排序；读取时修正旧活动时间及搬家路径，打开会话时才落盘，不加载全部历史。
+- `index.go`：会话摘要读取与列表排序；读取时修正旧活动时间及搬家路径，打开会话时才落盘，不加载全部历史。列表附后台子代理运行标记，未载入的磁盘会话不算运行。
 - `jsonl.go`：JSONL 顺读、倒读与边界校验；原始日志可显式跳过未完成尾行，历史游标保持严格校验。Line 的 [Start, End) 含换行，Raw 不含换行。
 - `jsonl_test.go`：验证完整与未完成尾行、UTF-8 截断、历史游标拒绝及尾部定位不扫描历史前缀。
 - `localconfig.go`：本机偏好（prefs.json）、本机规则、本机 MCP（加密）与草稿；会话用过的凭证记成新会话默认绑定。模型定义由服务端管理，不在这里保存。
@@ -40,7 +40,7 @@
 - `skillpackage_test.go`：验证 YAML 元信息、UTF-8 解码和文件 URL 转换。
 - `skillzip_test.go`：验证技能 ZIP 的 Windows 路径兼容、内容保真和不安全路径拒绝。
 - `skillzip_validation_test.go`：验证目录负载、原始校验和、文件计数和重写大小限制；本机不镜像服务端的 500 文件策略。
-- `tasks.go`：会话任务的投影：后台命令和子代理的身份与状态，从父会话自己的工具调用、结果和任务通知里得出。
+- `tasks.go`：会话任务的投影：后台命令和子代理的身份与状态，从父会话自己的工具调用、结果和任务通知里得出；列表和状态通知共用 TaskSummary，后台命令不阻止完成提醒。
 - `types.go`：与 packages/protocol/src/sessions.ts 对应的存储类型；摘要恢复和日志重放共用事件元信息校验。可省略的键用指针或 omitempty 表达"没有这个键"；工具记录带 `parentToolCallId`，标识代码模式里发起它的程序。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

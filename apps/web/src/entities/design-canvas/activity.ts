@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖画布操作、节点、工具调用与工作区路径转换。
+ * [OUTPUT]: 提供操作涉及的节点 ID，以及正在写入的 HTML 节点 ID。
+ * [POS]: 画布活动的纯映射；只依据实际操作和文件路径，不推断选区。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import type { CanvasNode, CanvasOperation } from '@monkeyai/protocol'
 import { workspaceRelativePath } from '@/shared/workspace-path'
 

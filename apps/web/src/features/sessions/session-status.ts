@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖会话状态、待响应交互与提醒类型。
+ * [OUTPUT]: 提供侧栏标记优先级、项目状态汇总与页头状态展示。
+ * [POS]: 会话状态的展示规则；组件负责渲染，调用方提供执行状态。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import type { SessionNotice, SessionStatus } from './store'
 
 export type DisplayStatus = 'running' | 'success' | 'error' | 'interrupted' | 'awaitingApproval' | 'awaitingInput'

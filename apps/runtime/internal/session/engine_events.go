@@ -1,5 +1,5 @@
 // [INPUT]: 依赖引擎事件、会话投影和客户端通知。
-// [OUTPUT]: 投影执行与文件事件，发送有界正文通知；只用发送确认关联准备尝试和执行标识，并随回显释放直接输入的提交位。
+// [OUTPUT]: 投影执行与文件事件，发送有界正文通知；标题变化与子会话创建同步到其他界面的列表摘要；发送确认关联执行标识并释放提交位。
 // [POS]: 引擎到会话状态的接缝。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
@@ -261,6 +261,7 @@ func (m *Manager) onEngineMessage(exchange engine.Exchange) {
 	s.lastEvent = recorded
 	if s.stored.Title != title || s.stored.TitleSource != titleSource {
 		m.updateReportMetadata(s.stored)
+		m.notifySummary(s, nil)
 	}
 	method := message.Method
 	if method == "" {
@@ -380,17 +381,7 @@ func (m *Manager) adoptChild(id, parentID string, params map[string]any) *LiveSe
 			}
 		}
 	}
-	state := map[string]any{"cwd": stored.Cwd, "status": stored.Status, "updatedAt": stored.UpdatedAt, "parent": stored.Parent, "agent": stored.Agent}
-	if stored.ProjectID != "" {
-		state["projectId"] = stored.ProjectID
-	}
-	if stored.IsDefaultWorkspace != nil {
-		state["isDefaultWorkspace"] = *stored.IsDefaultWorkspace
-	}
-	if stored.Title != nil {
-		state["title"] = *stored.Title
-	}
-	m.deps.Clients.Broadcast("_monkeyai/session/state", map[string]any{"sessionId": id, "state": state, "finish": false, "eventSeq": m.deps.Store.Sequence(id)})
+	m.notifySummary(live, nil)
 	return live
 }
 

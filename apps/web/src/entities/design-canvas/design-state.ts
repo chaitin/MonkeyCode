@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖协议的设计任务选择与状态类型。
+ * [OUTPUT]: 提供 designFromPayload，将会话能力负载转换为设计状态。
+ * [POS]: 会话摘要与画布状态之间的纯转换；不读取设计服务。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import type { DesignTaskSelection, DesignTaskState } from '@monkeyai/protocol'
 
 /**

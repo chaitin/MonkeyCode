@@ -1,3 +1,7 @@
+// [INPUT]: 依赖真实会话目录、事件投影与历史读取接口。
+// [OUTPUT]: 验证持久历史、恢复重放、列表和工具输出读取。
+// [POS]: store 的会话读写回归；通过磁盘文件与公开读取结果核对数据。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
 
 import (

@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖宿主能力、窗口目标、ACP、持久操作、有界历史回放、会话投影、发送编排和能力服务。
+ * [INPUT]: 依赖宿主能力、窗口目标、ACP、会话列表同步、持久操作、有界历史回放、会话投影、发送编排和能力服务。
  * [OUTPUT]: 提供连接、会话视图、输入提交与配置操作；发送编排记录本地提交和贴底请求，媒体选择仅采用确认回执和状态投影；审批返回持久提交状态。
  * [POS]: 会话功能的编排层；远程输入先记录，断线保留执行状态，界面消费确认后清理恢复记录；新建请求遵循宿主设计能力开关。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -7,7 +7,7 @@
 import { create } from 'zustand'
 import i18next from 'i18next'
 import { toast } from 'sonner'
-import type { DraftBook, SessionAgent, SessionCompactResult, SessionHistoryPage, SessionMessageNotification, SessionOutline, SessionParent, SessionStateNotification, SessionDeleteOptions, SessionsDeleteResult, SessionTaskResponse, SessionInfo, ModelThinking, NewSessionOptions, SessionQueueRequest, SessionQueueResponse, DesignTaskSelection, DesignTaskState, DesignCatalog, DesignCatalogItem, DesignCatalogRequest, DesignResourceRef } from '@monkeyai/protocol'
+import type { DraftBook, SessionCompactResult, SessionHistoryPage, SessionMessageNotification, SessionOutline, SessionStateNotification, SessionDeleteOptions, SessionsDeleteResult, SessionTaskResponse, SessionInfo, ModelThinking, NewSessionOptions, SessionQueueRequest, SessionQueueResponse, DesignTaskSelection, DesignTaskState, DesignCatalog, DesignCatalogItem, DesignCatalogRequest, DesignResourceRef } from '@monkeyai/protocol'
 import type { FileAttachment, SessionNotificationScope } from '@monkeyai/host-bridge'
 import type { SessionNotification, NewSessionResponse } from '@agentclientprotocol/sdk'
 import { connect, methods, setHandlers, type Answer } from '@/services/acp'
@@ -21,6 +21,7 @@ import { createStreamingUpdates } from './streaming-updates'
 import { createHistoryRefresh } from './history-refresh'
 import { createStateReader } from './state-reader'
 import { createStateEvents } from './state-events'
+import { createSessionList } from './session-list'
 import type { SessionStateDetails } from '@monkeyai/protocol'
 import { HistoryBuffers, HISTORY_READ_ATTEMPTS } from './history-buffer'
 import { ErrorCode } from '@monkeyai/protocol'
@@ -154,9 +155,9 @@ export const useSessions = create<SessionsState>((set, get) => {
       return next === v ? s : { views: { ...s.views, [id]: next } }
     })
   }
-  const patchSummary = (id: string, patch: Partial<SessionSummary>) => set((s) => ({ sessions: s.sessions.map((x) => (x.id === id ? { ...x, ...patch } : x)) }))
-
   const connection = createConnection({ setReconnectAt: (at) => set({ reconnectAt: at }), retry: () => void get().init() })
+  const list = createSessionList({ get: () => get().sessions, set: sessions => set({ sessions }), connection })
+  const patchSummary = list.patch
   const historyRefresh = createHistoryRefresh({
     visible: id => Boolean(get().views[id]), latest: id => get().views[id]?.newerCursor === null,
     revision: id => get().views[id]?.historySeq,
@@ -263,7 +264,7 @@ export const useSessions = create<SessionsState>((set, get) => {
 
   const stateEvents = createStateEvents({
     view: id => get().views[id], summary: id => get().sessions.find(item => item.id === id),
-    add: summary => set(value => ({ sessions: [...value.sessions, summary] })), patchView, patchSummary, attention,
+    add: list.ensure, patchView, patchSummary, attention,
     buffer: value => historyBuffers.get(value.sessionId)?.push({ type: 'state', value, seq: value.eventSeq }),
     queue: (id, seq) => { void queueReader.read(id, seq).catch(() => {}) },
     refresh: id => { void loadHistory(id, 'refresh', null) },
@@ -300,7 +301,8 @@ export const useSessions = create<SessionsState>((set, get) => {
       historyLoads.delete(id)
       streaming.forget(id)
     }
-    set((st) => ({ views: Object.fromEntries(Object.entries(st.views).filter(([id]) => !gone.has(id))), sessions: st.sessions.filter((s) => !gone.has(s.id)), ...(st.subagent && gone.has(st.subagent) ? { subagent: null } : {}) }))
+    list.remove(gone)
+    set((st) => ({ views: Object.fromEntries(Object.entries(st.views).filter(([id]) => !gone.has(id))), ...(st.subagent && gone.has(st.subagent) ? { subagent: null } : {}) }))
   }
 
   const onDisconnect = () => {
@@ -309,6 +311,7 @@ export const useSessions = create<SessionsState>((set, get) => {
     streaming.flushAll()
     clearStreaming()
     connection.lost()
+    list.clear()
     queueReader.clear()
     historyRefresh.clear()
     stateReader.clear()
@@ -330,7 +333,7 @@ export const useSessions = create<SessionsState>((set, get) => {
           return [id, { ...v, loading: null, sending: false, submission: undefined, configuring: false, ask: null, question: null, queueSeq: undefined, historySeq: undefined, toolProgress: undefined, status: !remote && v.status === 'running' ? 'interrupted' : v.status, tasks: !remote && v.tasks?.some(task => task.status === 'running') ? v.tasks.map(task => task.status === 'running' ? { ...task, status: 'stopped' as const } : task) : v.tasks }]
         }),
       ),
-      sessions: remote ? st.sessions : st.sessions.map((x) => (x.status === 'running' ? { ...x, status: 'interrupted' } : x)),
+      sessions: remote ? st.sessions : st.sessions.map(x => x.status === 'running' || x.agentsRunning ? { ...x, status: x.status === 'running' ? 'interrupted' : x.status, agentsRunning: false } : x),
     }))
   }
 
@@ -509,6 +512,7 @@ export const useSessions = create<SessionsState>((set, get) => {
       // 断开之前先把没写完的草稿送出去：请求已经进了端口就会送达，之后再关不影响
       flushDrafts()
       connection.dispose()
+      list.clear()
       queueReader.clear()
       historyRefresh.clear()
       stateReader.clear()
@@ -533,34 +537,8 @@ export const useSessions = create<SessionsState>((set, get) => {
       ),
 
     refresh: async () => {
-      const current = connection.epoch()
-      const agent = await connect()
-      if (!connection.current(current)) return
-      const r = await agent.request(methods.agent.session.list, {})
-      if (!connection.current(current)) return
-      set({
-        sessions: r.sessions.map((s) => {
-          const meta = s._meta as typeof s._meta & { capabilities?: Record<string, Record<string, unknown>> }
-          const design = designFromPayload(meta?.capabilities?.design, s.sessionId)
-          return {
-            id: s.sessionId,
-            projectId: typeof meta?.projectId === 'string' ? meta.projectId : undefined,
-            cwd: s.cwd,
-            isDefaultWorkspace: meta?.isDefaultWorkspace === true,
-            title: s.title ?? '',
-            ...(meta?.titleSource === 'user' || meta?.titleSource === 'agent' || meta?.titleSource === 'prompt' ? { titleSource: meta.titleSource } : {}),
-            status: ((meta as { status?: SessionStatus } | null)?.status ?? 'idle') as SessionStatus,
-            ...(typeof meta?.createdAt === 'string' ? { createdAt: meta.createdAt } : {}),
-            updatedAt: s.updatedAt ?? '',
-            ...(meta?.pinned === true ? { pinned: true } : {}),
-            ...(typeof meta?.archivedAt === 'string' ? { archivedAt: meta.archivedAt } : {}),
-            ...(meta?.parent ? { parent: meta.parent as SessionParent } : {}),
-            ...(meta?.agent ? { agent: meta.agent as SessionAgent } : {}),
-            ...(design ? { design } : {}),
-          }
-        }),
-      })
-      for (const session of get().sessions) if (session.status === 'running' && !session.parent) attention.running.add(session.id)
+      await list.refresh()
+      for (const session of get().sessions) if ((session.status === 'running' || session.agentsRunning) && !session.parent) attention.running.add(session.id)
     },
 
     open: async (id) => {
@@ -632,7 +610,7 @@ export const useSessions = create<SessionsState>((set, get) => {
       set((st) => ({
         views: {
           ...st.views,
-          [id]: {
+          [id]: st.views[id] ?? {
             ...emptyView(id, workspace),
             isDefaultWorkspace: meta.isDefaultWorkspace,
             projectId: meta.projectId,
@@ -644,22 +622,14 @@ export const useSessions = create<SessionsState>((set, get) => {
             mode: r.modes?.currentModeId ?? 'auto',
           },
         },
-        sessions: [
-          {
-            id,
-            cwd: workspace,
-            isDefaultWorkspace: meta.isDefaultWorkspace,
-            projectId: meta.projectId,
-            title: (text || attachments[0]?.name || '').slice(0, 60),
-            status: 'created',
-            // 运行时刚刚按同一时刻建好它；这里先填上，按创建时间排的项目才不会把新任务甩到最后
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString(),
-            ...(design ? { design } : {}),
-          },
-          ...st.sessions,
-        ],
       }))
+      list.ensure({
+        id, cwd: workspace, isDefaultWorkspace: meta.isDefaultWorkspace, projectId: meta.projectId,
+        title: (text || attachments[0]?.name || '').slice(0, 60), status: 'created',
+        // 先填建立时间，按创建时间排序的项目才不会把新任务放到最后。
+        createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+        ...(design ? { design } : {}),
+      })
       pruneViews(id)
       try {
         await get().send(id, text, attachments, [], recovery.messageId)

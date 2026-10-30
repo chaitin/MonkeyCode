@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖历史页、会话事件与工具视图转换。
- * [OUTPUT]: 合并消息、队列、执行标识和版本化媒体选择，保留设备文件引用；给出队列尚未记录的本地提交。
+ * [INPUT]: 依赖历史页、会话事件、后台任务判定与工具视图转换。
+ * [OUTPUT]: 合并消息、队列、执行标识和版本化媒体选择，保留设备文件引用；投影含设计类型和后台运行标记的跨窗口任务摘要，给出队列尚未记录的本地提交。
  * [POS]: 会话状态的纯转换层；不发出请求或修改持久数据。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,6 +10,7 @@ import type { CanvasNodeReference, DeviceFileRef } from '@monkeyai/protocol'
 import { codePointLength } from '@monkeyai/protocol'
 import { designFromPayload } from '../../entities/design-canvas/design-state.ts'
 import type { HistoryLoad, LoadedPage, LocalSubmission, SessionSummary, SessionView, ViewMessage, ViewToolCall } from './types'
+import { hasRunningAgents } from './attention.ts'
 
 // 会话投影的纯函数 reducer：输入旧 view 和一条通知，输出新 view，不碰 store，也不发请求。
 // 正文、思考、工具按事件顺序追加为 parts，只合并相邻的同类文本块；工具后续更新只改工具数据，不改块的位置。
@@ -342,9 +343,17 @@ export function applyState(view: SessionView, notification: SessionStateNotifica
 
 export function summaryFromState(notification: SessionStateNotification): Partial<SessionSummary> | null {
   const { state } = notification
-  if (!state.status && state.title === undefined && state.updatedAt === undefined && state.pinned === undefined && state.archivedAt === undefined && !state.parent) return null
+  const agentsRunning = notification.taskSummary?.agentsRunning ?? (state.tasks ? hasRunningAgents(state) : undefined)
+  if (!state.status && state.cwd === undefined && state.title === undefined && state.updatedAt === undefined && state.pinned === undefined && state.archivedAt === undefined && !state.parent && agentsRunning === undefined) return null
+  const design = designFromPayload(state.capabilities?.design, notification.sessionId)
   return {
+    ...(state.cwd === undefined ? {} : { cwd: state.cwd }),
+    ...(state.projectId === undefined ? {} : { projectId: state.projectId || undefined }),
+    ...(state.isDefaultWorkspace === undefined ? {} : { isDefaultWorkspace: state.isDefaultWorkspace }),
+    ...(state.createdAt === undefined ? {} : { createdAt: state.createdAt }),
+    ...(design ? { design } : {}),
     ...(state.status ? { status: state.status } : {}),
+    ...(agentsRunning === undefined ? {} : { agentsRunning }),
     ...(state.parent ? { parent: state.parent } : {}),
     ...(state.agent ? { agent: state.agent } : {}),
     ...(state.title === undefined ? {} : { title: state.title, titleSource: state.titleSource }),
@@ -487,5 +496,5 @@ export function applyPage(view: SessionView, page: SessionHistoryPage, mode: His
 export function summaryFromPage(page: SessionHistoryPage): Partial<SessionSummary> {
   const info = page.session
   const design = designFromPayload(info.capabilities?.design, info.id)
-  return { title: info.title ?? '', status: info.status, updatedAt: info.updatedAt, ...(info.parent ? { parent: info.parent } : {}), ...(info.agent ? { agent: info.agent } : {}), ...(design ? { design } : {}) }
+  return { title: info.title ?? '', status: info.status, agentsRunning: hasRunningAgents(info), updatedAt: info.updatedAt, ...(info.parent ? { parent: info.parent } : {}), ...(info.agent ? { agent: info.agent } : {}), ...(design ? { design } : {}) }
 }

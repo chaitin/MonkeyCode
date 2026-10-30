@@ -1,5 +1,5 @@
 // [INPUT]: 依赖会话存储、客户端订阅、项目书签与工作区预览。
-// [OUTPUT]: 注册会话与草稿查询；远程历史通过会话出站投影补齐文件身份。
+// [OUTPUT]: 注册含后台运行标记的会话列表与草稿查询；远程历史通过会话出站投影补齐文件身份。
 // [POS]: App 的会话数据入口；会话订阅由 Registry 跟踪，文件预览先核对历史记录。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -47,7 +47,7 @@ func (a *App) registerSessionReads() {
 	a.router.Handle("session/list", func(ctx context.Context, conn *jsonrpc.Conn, raw json.RawMessage) (any, error) {
 		sessions := []any{}
 		for _, s := range a.store.List() {
-			meta := map[string]any{"status": s.Status, "createdAt": s.CreatedAt}
+			meta := map[string]any{"status": s.Status, "createdAt": s.CreatedAt, "agentsRunning": s.AgentsRunning}
 			if s.ProjectID != "" {
 				meta["projectId"] = s.ProjectID
 			}

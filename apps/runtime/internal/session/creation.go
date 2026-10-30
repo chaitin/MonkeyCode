@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖引擎、资源协调器、能力生命周期与会话存储。
- * [OUTPUT]: 提供普通和单轮会话创建；操作请求先持久登记预分配 ID，各阶段共享截止时间；建成前保存资源引用，失败回收实例；建成后记住所用模型与凭证。
+ * [OUTPUT]: 提供普通和单轮会话创建；操作请求先持久登记预分配 ID，各阶段共享截止时间；建成前保存资源引用，失败回收实例；持久会话建成后通知其他界面，并记住所用模型与凭证。
  * [POS]: session 的创建边界；Manager 继续承担已建会话的调度与恢复。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -461,6 +461,7 @@ func (m *Manager) newSession(ctx context.Context, cwd string, meta map[string]an
 	m.sessions[stored.ID] = live
 	m.deps.Clients.Watch(stored.ID, client)
 	m.resources.adopt(live, prepared, resourceConfig, created.Resources)
+	m.notifySummary(live, nil)
 	m.mu.Unlock()
 	m.resources.queue(ctx, live)
 	m.rememberModel(modelID)

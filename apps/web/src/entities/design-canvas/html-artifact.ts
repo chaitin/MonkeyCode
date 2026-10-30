@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖协议的 HTML 资源转换与工作区图片 CSP 来源。
+ * [OUTPUT]: 转出资源转换函数，提供 canvasFrameDocument 注入画布展示策略。
+ * [POS]: HTML 产物的画布展示边界；透明文字层禁用脚本，完整网页支持内联展示。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { hydrateHtmlAssets, presentPrototypeMedia, WORKSPACE_IMAGE_CSP_SOURCES } from '@monkeyai/protocol/html-artifact'
 
 export { hydrateHtmlAssets, presentPrototypeMedia }

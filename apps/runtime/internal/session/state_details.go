@@ -50,17 +50,7 @@ func (m *Manager) notifyState(s *LiveSession, client Client, params map[string]a
 	value := maps.Clone(params)
 	state, _ := value["state"].(map[string]any)
 	if _, changed := state["tasks"]; changed {
-		running, settled := false, false
-		if s.stored.Tasks != nil {
-			for _, task := range *s.stored.Tasks {
-				if task.Status != "running" {
-					settled = true
-				}
-				if task.Type == "agent" && task.Status == "running" {
-					running = true
-				}
-			}
-		}
+		running, settled := s.stored.TaskSummary()
 		value["taskSummary"] = map[string]any{"agentsRunning": running, "settled": settled}
 	}
 	if client.NotifyWithin("_monkeyai/session/state", clientFilePayload(client.Context(), s.stored.ID, s.stored.Cwd, value), inlineContentBytes) {
