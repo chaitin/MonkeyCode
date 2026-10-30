@@ -298,8 +298,8 @@ test('header subtask trigger stays flat in glacier and frosted themes', t => {
   t.after(() => dom.close())
   const css = readFileSync(new URL('../src/app/emboss.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
   const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
-  const raised = rules.filter(match => match[1].includes('button:is(') && match[1].includes("[data-slot='popover-trigger']"))
-  assert.equal(raised.length, 2)
+  const raised = rules.filter(match => match[1].includes('button:is(') && match[1].includes("[data-slot='popover-trigger']") && !match[1].includes('[data-settings-open]'))
+  assert.equal(raised.length, 2, 'settings flattens its own popover triggers and must not change the general raised count')
   const selector = (rule: RegExpMatchArray) => rule[1].trim().replaceAll(':focus-visible', ':focus')
   const trigger = document.createElement('button')
   trigger.className = 'subagent-menu-trigger'

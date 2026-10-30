@@ -1,13 +1,14 @@
 /*
  * [INPUT]: 依赖共享主题变量、根节点的 data-theme/data-accent 和工作台组件选择器。
- * [OUTPUT]: 提供冰川蓝与磨砂灰的外壳、控件、阅读面与展开输入框的深色模糊遮罩；冰川蓝用短阴影、明确边线和无颗粒阅读面，并提高辅助小字的字重与不透明度；审批按钮保持平整，完全信任适配右侧按钮与整宽底栏。会话页头子任务入口保持平整，悬停和展开铺实色浅底。回到最新不套用描边按钮的凸起，只留细边和向下淡阴影。工作台圆角变量与面板 22px 一致，壁纸裁切不再沿用 14px。
+ * [OUTPUT]: 提供冰川蓝与磨砂灰的外壳、控件、阅读面与展开输入框的深色模糊遮罩；冰川蓝用短阴影、明确边线和无颗粒阅读面，并提高辅助小字的字重与不透明度；审批按钮保持平整，完全信任适配右侧按钮与整宽底栏。会话页头子任务入口保持平整，悬停和展开铺实色浅底。回到最新不套用描边按钮的凸起，只留细边和向下淡阴影。设置弹窗打开时内部按钮、输入、下拉、开关和分段改成平面，只留外框浮雕。工作台圆角变量与面板 22px 一致，壁纸裁切不再沿用 14px。
  * [POS]: app 的命名主题覆盖层；在共享样式后加载，保留画布节点装饰。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 /* 外壳是明亮的浅灰黏土，阅读面再亮一档。凸起靠短而软的左上高光和右下阴影，凹槽反过来。
    大块聊天和画布不做成一排凸起灰卡。不改画布节点的 --canvas-node-ring / --canvas-node-shadow。
    首页创建任务的项目底栏保留上沿分隔线和略深底色，不跟输入区抹成一层。
-   弹窗关闭钮和设置左侧未选中项悬浮铺实色，不用 oklab 混色，否则 Windows 上过渡会停在透明。 */
+   弹窗关闭钮和设置左侧未选中项悬浮铺实色，不用 oklab 混色，否则 Windows 上过渡会停在透明。
+   设置弹窗只留外框浮雕；里面的按钮、输入槽、开关不再各自凸起或下凹。 */
 
 :root[data-theme='century-blue'] {
   --emboss-surface: oklch(0.94 0.007 250);
@@ -999,15 +1000,15 @@
   --tw-ring-offset-shadow: 0 0 #0000;
 }
 
-:root[data-theme='century-blue'] html [data-slot='input']:is(:focus,
+:root[data-theme='century-blue']:not([data-settings-open]) html [data-slot='input']:is(:focus,
 :root[data-theme='textured-gray'] html [data-slot='input']:is(:focus,
 :root[data-theme='century-blue'] :focus-visible),
 :root[data-theme='textured-gray'] :focus-visible),
-:root[data-theme='century-blue'] html [data-slot='textarea']:is(:focus,
+:root[data-theme='century-blue']:not([data-settings-open]) html [data-slot='textarea']:is(:focus,
 :root[data-theme='textured-gray'] html [data-slot='textarea']:is(:focus,
 :root[data-theme='century-blue'] :focus-visible),
 :root[data-theme='textured-gray'] :focus-visible),
-:root[data-theme='century-blue'] html [data-slot='select-trigger']:is(:focus,
+:root[data-theme='century-blue']:not([data-settings-open]) html [data-slot='select-trigger']:is(:focus,
 :root[data-theme='textured-gray'] html [data-slot='select-trigger']:is(:focus,
 :root[data-theme='century-blue'] :focus-visible),
 :root[data-theme='textured-gray'] :focus-visible){
@@ -1470,4 +1471,225 @@
 :root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(.design-task-modes, .design-category-row) button:focus-visible{
   outline: 2px solid var(--ring);
   outline-offset: -2px;
+}
+
+/* 设置页控件太密，不能每颗按钮和每个输入槽再做一层浮雕。
+   外框仍用弹窗浮雕。打开设置时根节点带 data-settings-open，门户到 body 的编辑弹窗、确认框和筛选浮层也去掉内部浮雕。
+   悬停铺实色，不用 muted，也不用 oklab 混色，否则 Windows 上从透明过渡会停住。
+   左侧选中项保持主题色浅底。主操作保留实心主题色，不再收成胶囊。 */
+:root:is([data-theme='century-blue'], [data-theme='textured-gray'])[data-settings-open] :is(
+  [data-slot='dialog-content'],
+  [data-slot='alert-dialog-content'],
+  [data-slot='popover-content']
+) :is(
+  [data-slot='button'],
+  [data-slot='input'],
+  [data-slot='textarea'],
+  [data-slot='select-trigger'],
+  [data-slot='switch'],
+  [data-slot='switch-thumb'],
+  [data-slot='tabs-list'],
+  [data-slot='tabs-trigger'],
+  [data-search-field],
+  input[type='search']
+),
+:root:is([data-theme='century-blue'], [data-theme='textured-gray'])[data-settings-open] :is(
+  [data-slot='dialog-content'],
+  [data-slot='alert-dialog-content'],
+  [data-slot='popover-content']
+) :is(
+  [data-slot='button'],
+  [data-slot='input'],
+  [data-slot='textarea'],
+  [data-slot='select-trigger'],
+  [data-slot='switch'],
+  [data-slot='switch-thumb'],
+  [data-slot='tabs-trigger'],
+  [data-search-field],
+  input[type='search']
+):is(:hover, :active, :focus, :focus-visible, :disabled, [aria-expanded='true'], [aria-pressed='true'], [data-checked], [data-active]){
+  box-shadow: none;
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray'])[data-settings-open] :is(
+  [data-slot='dialog-content'],
+  [data-slot='alert-dialog-content'],
+  [data-slot='popover-content']
+) [data-slot='button']{
+  border-radius: min(var(--radius-md), 10px);
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray'])[data-settings-open] :is(
+  [data-slot='dialog-content'],
+  [data-slot='alert-dialog-content'],
+  [data-slot='popover-content']
+) [data-slot='button'].border-border{
+  border-color: var(--border);
+  background: transparent;
+  color: var(--emboss-ink);
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray'])[data-settings-open] :is(
+  [data-slot='dialog-content'],
+  [data-slot='alert-dialog-content'],
+  [data-slot='popover-content']
+) [data-slot='button']:not(.bg-primary):not([aria-current='page']):not(.underline-offset-4):not([class*='bg-destructive']):not(:disabled):is(:hover, [aria-expanded='true']){
+  background-color: var(--emboss-hover);
+  color: var(--emboss-ink);
+  box-shadow: none;
+  transition-duration: 0s;
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray'])[data-settings-open] :is(
+  [data-slot='dialog-content'],
+  [data-slot='alert-dialog-content'],
+  [data-slot='popover-content']
+) button:is(
+  [data-slot='dropdown-menu-trigger'],
+  [data-slot='popover-trigger'],
+  [aria-haspopup='menu'],
+  [aria-haspopup='listbox']
+):not(.border-border):not(.bg-primary):not([data-slot='select-trigger']):not([class*='bg-destructive']):not(.chat-latest-button){
+  border-color: transparent;
+  background: transparent;
+  color: var(--emboss-ink);
+  box-shadow: none;
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray'])[data-settings-open] :is(
+  [data-slot='dialog-content'],
+  [data-slot='alert-dialog-content'],
+  [data-slot='popover-content']
+) [data-slot='button'].bg-primary,
+:root:is([data-theme='century-blue'], [data-theme='textured-gray'])[data-settings-open] :is(
+  [data-slot='dialog-content'],
+  [data-slot='alert-dialog-content'],
+  [data-slot='popover-content']
+) [data-slot='button'].bg-primary:is(:hover, :active, :focus-visible, [aria-pressed='true']){
+  border-color: transparent;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  box-shadow: none;
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray'])[data-settings-open] :is(
+  [data-slot='dialog-content'],
+  [data-slot='alert-dialog-content'],
+  [data-slot='popover-content']
+) [data-slot='button'].bg-primary:hover:not(:disabled){
+  background: var(--primary-hover);
+  color: var(--primary-foreground);
+  box-shadow: none;
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray'])[data-settings-open] :is(
+  [data-slot='dialog-content'],
+  [data-slot='alert-dialog-content'],
+  [data-slot='popover-content']
+) [data-slot='button'].bg-primary:disabled{
+  background: var(--primary);
+  color: var(--primary-foreground);
+  box-shadow: none;
+  opacity: 0.5;
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray'])[data-settings-open] :is(
+  [data-slot='dialog-content'],
+  [data-slot='alert-dialog-content'],
+  [data-slot='popover-content']
+) :is([data-slot='input'], [data-slot='textarea'], [data-slot='select-trigger'], [data-search-field], input[type='search']){
+  border-color: var(--border);
+  border-radius: min(var(--radius-md), 10px);
+  background: transparent;
+  color: var(--emboss-ink);
+  box-shadow: none;
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray'])[data-settings-open] :is(
+  [data-slot='dialog-content'],
+  [data-slot='alert-dialog-content'],
+  [data-slot='popover-content']
+) [data-search-field] :is(input, [data-slot='input'], [data-slot='input-group-control']){
+  border: 0;
+  border-radius: 0;
+  padding-inline: 0;
+  background: transparent;
+  box-shadow: none;
+  outline: none;
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray'])[data-settings-open] :is(
+  [data-slot='dialog-content'],
+  [data-slot='alert-dialog-content'],
+  [data-slot='popover-content']
+) :is([data-slot='input'], [data-slot='textarea'], [data-slot='select-trigger'], input[type='search']):not([data-search-field] *):is(:focus, :focus-visible),
+:root:is([data-theme='century-blue'], [data-theme='textured-gray'])[data-settings-open] :is(
+  [data-slot='dialog-content'],
+  [data-slot='alert-dialog-content'],
+  [data-slot='popover-content']
+) [data-search-field]:is(:focus-within, :focus-visible){
+  border-color: var(--ring);
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray'])[data-settings-open] :is(
+  [data-slot='dialog-content'],
+  [data-slot='alert-dialog-content'],
+  [data-slot='popover-content']
+) [data-slot='switch']{
+  background: var(--emboss-well);
+  box-shadow: none;
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray'])[data-settings-open] :is(
+  [data-slot='dialog-content'],
+  [data-slot='alert-dialog-content'],
+  [data-slot='popover-content']
+) [data-slot='switch'][data-checked]{
+  background: var(--primary);
+  box-shadow: none;
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray'])[data-settings-open] :is(
+  [data-slot='dialog-content'],
+  [data-slot='alert-dialog-content'],
+  [data-slot='popover-content']
+) [data-slot='switch-thumb']{
+  background: var(--emboss-control);
+  box-shadow: none;
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray'])[data-settings-open] :is(
+  [data-slot='dialog-content'],
+  [data-slot='alert-dialog-content'],
+  [data-slot='popover-content']
+) [data-slot='tabs-list']:not([data-variant='line']){
+  border: 1px solid var(--border);
+  border-radius: min(var(--radius-md), 10px);
+  background: transparent;
+  box-shadow: none;
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray'])[data-settings-open] :is(
+  [data-slot='dialog-content'],
+  [data-slot='alert-dialog-content'],
+  [data-slot='popover-content']
+) [data-slot='tabs-list']:not([data-variant='line']) [data-slot='tabs-trigger'][data-active]{
+  background: var(--emboss-hover);
+  color: var(--emboss-ink);
+  box-shadow: none;
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray'])[data-settings-open] :is(
+  [data-slot='dialog-content'],
+  [data-slot='alert-dialog-content'],
+  [data-slot='popover-content']
+) :is([data-slot='button'], [data-slot='switch'], [data-slot='checkbox'], [data-slot='radio-group-item'], [data-slot='tabs-trigger']):focus-visible{
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  box-shadow: none;
+  --tw-ring-shadow: 0 0 #0000;
+  --tw-ring-offset-shadow: 0 0 #0000;
 }

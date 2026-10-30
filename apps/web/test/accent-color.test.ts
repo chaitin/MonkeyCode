@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 @monkeyai/ui 的 shadcn.css 与 theme.css、emboss.css、真实偏好仓库、外观设置分区与 ThemeProvider。
- * [OUTPUT]: 验证预设色值、文案、对比度和主题隔离，以及自定义取色、色号、草稿、跨主题切换与根变量清理。
+ * [OUTPUT]: 验证预设色值、文案、对比度和主题隔离，以及自定义取色、色号、草稿、跨主题切换与根变量清理。浮雕主题下设置弹窗内部控件保持平面，外框浮雕不因此取消。
  * [POS]: 主题色的回归测试；改色值或增删颜色后都要跑。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -199,6 +199,91 @@ test('embossed themes keep a visible hover fill on dialog close buttons', async 
   const builtin = [...document.querySelectorAll('button')].find(button => button.getAttribute('aria-label') !== 'settings-close' && button.querySelector('.sr-only'))
   assert.equal(custom?.getAttribute('data-slot'), 'dialog-close', 'settings close button must keep the dialog-close slot so the hover rule applies')
   assert.equal(builtin?.getAttribute('data-slot'), 'dialog-close', 'default dialog close button must keep the dialog-close slot')
+})
+
+function splitSelectors(selector: string) {
+  const parts: string[] = []
+  let depth = 0
+  let start = 0
+  for (let i = 0; i < selector.length; i++) {
+    const char = selector[i]
+    if (char === '(') depth++
+    else if (char === ')') depth--
+    else if (char === ',' && depth === 0) {
+      parts.push(selector.slice(start, i).trim())
+      start = i + 1
+    }
+  }
+  parts.push(selector.slice(start).trim())
+  return parts.filter(Boolean)
+}
+
+test('open settings flattens interior controls without removing emboss outside the dialog', async (t) => {
+  const css = readFileSync(new URL('../src/app/emboss.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+  const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+  const flat = rules.find(([, selectors, body]) => selectors!.includes('[data-settings-open]') && selectors!.includes("[data-slot='button'].bg-primary") && /background:\s*var\(--primary\)/.test(body!) && /box-shadow:\s*none/.test(body!))
+  assert.ok(flat, 'settings primary buttons keep a solid fill and drop the raised shadow')
+  assert.doesNotMatch(flat[2]!, /999px|var\(--emboss-raise/)
+  const hover = rules.find(([, selectors, body]) => selectors!.includes('[data-settings-open]') && selectors!.includes(":not([aria-current='page'])") && /background-color:\s*var\(--emboss-hover\)/.test(body!))
+  assert.ok(hover, 'settings hover needs a solid fill')
+  assert.match(hover[2]!, /transition-duration:\s*0s/)
+  assert.doesNotMatch(hover[2]!, /color-mix|var\(--muted\)/)
+  const shell = rules.find(([, selectors, body]) => selectors!.includes("[data-slot='dialog-content']") && !selectors!.includes('[data-settings-open]') && /box-shadow:\s*var\(--emboss-raise\)/.test(body!))
+  assert.ok(shell, 'the dialog frame keeps its emboss')
+
+  const dom = createMarkdownDom()
+  t.after(() => {
+    document.documentElement.removeAttribute('data-settings-open')
+    dom.close()
+  })
+  document.documentElement.dataset.theme = 'century-blue'
+  document.documentElement.setAttribute('data-settings-open', '')
+  const dialog = document.createElement('div')
+  dialog.dataset.slot = 'dialog-content'
+  const inside = document.createElement('button')
+  inside.dataset.slot = 'button'
+  inside.className = 'bg-primary border-border'
+  const outside = inside.cloneNode() as HTMLButtonElement
+  const input = document.createElement('input')
+  input.dataset.slot = 'input'
+  dialog.append(inside, input)
+  document.body.append(dialog, outside)
+  const flatSelector = splitSelectors(flat[1]!).find(selector => selector.includes("[data-slot='button'].bg-primary") && !selector.includes(':hover') && !selector.includes(':disabled'))
+  assert.ok(flatSelector, 'a resting primary selector exists')
+  assert.equal(inside.matches(flatSelector!), true, 'a settings button uses the flat rule')
+  assert.equal(outside.matches(flatSelector!), false, 'a button outside settings does not use the flat rule')
+  const raised = splitSelectors(rules.find(([, selectors]) => selectors!.includes("[data-slot='button'].border-border:not(.chat-latest-button)") && !selectors!.includes(':active') && !selectors!.includes(':focus'))![1]!).find(selector => selector.includes("data-theme='century-blue'"))
+  assert.equal(outside.matches(raised!), true, 'outline buttons outside settings stay raised')
+
+  const flatInput = rules.find(([, selectors, body]) => selectors!.includes('[data-settings-open]') && selectors!.includes("[data-slot='input']") && !selectors!.includes(':focus') && /box-shadow:\s*none/.test(body!) && /border-color:\s*var\(--border\)/.test(body!))
+  assert.ok(flatInput, 'settings inputs use a border instead of a recessed well')
+  assert.equal(input.matches(splitSelectors(flatInput[1]!).find(selector => selector.includes("[data-slot='input']") && !selector.includes(':focus'))!), true)
+  assert.equal(outside.matches(splitSelectors(flatInput[1]!).find(selector => selector.includes("[data-slot='input']")) ?? 'button'), false)
+
+  let open = true
+  const loader = createSourceLoader({
+    'react-i18next': fakeTranslation(),
+    '@hugeicons/react': { HugeiconsIcon: () => null },
+    '@hugeicons/core-free-icons': {},
+    '@/services/host': { host: { kind: 'web' }, windowTarget: () => ({ transport: 'local' }) },
+    '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ isOpen: open, section: 'account', sections: [], show() {}, close() { open = false } }) },
+    '@/features/updates/useUpdateStatus': { useUpdateStatus: () => ({ status: null }) },
+    '@/features/updates/UpdateBadge': { UpdateBadge: () => null },
+    '@/pages/settings/SettingsSection': { SettingsSection: () => null },
+    './SettingsSection': { SettingsSection: () => null },
+    '@/features/settings/sections': { SETTINGS_SECTION_GROUPS: [], SETTINGS_SECTIONS: [] },
+  })
+  const { SettingsDialog } = loader.load(loader.source('pages/settings/SettingsDialog.tsx'))
+  const { createRoot } = await import('react-dom/client')
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  await act(async () => { root.render(createElement(SettingsDialog)) })
+  assert.equal(document.documentElement.hasAttribute('data-settings-open'), true, 'opening settings marks the root so portaled editors flatten too')
+  open = false
+  await act(async () => { root.render(createElement(SettingsDialog)) })
+  assert.equal(document.documentElement.hasAttribute('data-settings-open'), false, 'closing settings restores emboss outside the dialog')
+  await act(async () => root.unmount())
 })
 
 test('picking a swatch in appearance settings saves the accent and the whole page follows it', async (t) => {
