@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖输入框夹具、真实样式与隔离 DOM，覆盖普通、设计及展开状态。
- * [OUTPUT]: 验证输入行数、新建任务项目入口可见性、附件样式隔离、展开控制、等待问答时仍可停止与 Escape 按层退出。
+ * [OUTPUT]: 验证首页标题间距在案例出现后保持不变、输入行数、新建任务项目入口可见性、附件样式隔离、展开控制、等待问答时仍可停止与 Escape 按层退出。
  * [POS]: 输入框布局回归入口；首页三行、会话两行，画布外观由 appearance 显式选择。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -142,6 +142,15 @@ test('canvas attachment and design metadata share the header above the text inpu
   assert.doesNotMatch(composerCss, /\[data-canvas-layout\] \.composer-attachment\s*\{[^}]*position:\s*absolute/s)
   const homeCss = readFileSync(new URL('../src/pages/home.css', import.meta.url), 'utf8')
   assert.doesNotMatch(homeCss, /\.new-session-entry \.composer-input\s*\{[^}]*padding:/)
+})
+
+test('出现设计案例时不改标题和输入框的位置', () => {
+  const css = readFileSync(new URL('../src/pages/home.css', import.meta.url), 'utf8')
+  assert.match(css, /\.new-session-intro h1\s*\{[^}]*margin:\s*0;/s)
+  assert.match(css, /\.new-session-entry\s*\{[^}]*margin-top:\s*40px;/s)
+  assert.match(css, /\.new-session-resource\s*\{[^}]*margin:\s*40px 0 12px;/s)
+  assert.doesNotMatch(css, /\.new-session-page:has\(\.design-examples\)/)
+  assert.doesNotMatch(css, /margin-(?:top|bottom):\s*(?:16|18|28|38|52)px/)
 })
 
 test('canvas composers do not clip file and skill suggestions', () => {

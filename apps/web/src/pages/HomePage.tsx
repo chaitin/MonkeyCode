@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖宿主能力、窗口设备目标、路由聚焦请求、会话、项目、目录选择、设计和服务器品牌。
- * [OUTPUT]: 发送时先交接到创建中对话页，再创建会话与提交首条消息；提供统一任务入口并直接展示设计类型；选择类型时切入设计专家，专家选择留在输入框内。同步提交项目身份与目录。
+ * [OUTPUT]: 发送时先交接到创建中对话页，再创建会话与提交首条消息；提供统一任务入口并直接展示设计类型；选择类型时切入设计专家，分类按钮留在原位，专家选择留在输入框内。同步提交项目身份与目录。
  * [POS]: 页面组合层；远程设计入口禁用，普通任务按目标目录创建。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -207,7 +207,7 @@ export function HomePage() {
           {remote && <p className="text-sm text-muted-foreground">{t('design.remoteUnavailable')}</p>}
         </div>
 
-        {!remote && host.features?.design !== false && designPrimary !== 'logo' && designPrimary !== 'image' && <div className="new-session-resource">
+        {!remote && host.features?.design !== false && <div className="new-session-resource">
           <DesignCategoryPicker
             primary={designPrimary}
             disabled={!ready || busy}

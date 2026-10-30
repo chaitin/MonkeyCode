@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖首页的任务模式、输入框结构与全局设计变量。
- * [OUTPUT]: 提供首页标题、阅读列与输入卡片布局，输入文字和操作入口共用左右留白。浅色输入卡片保留清晰细边，聚焦后加深并显示淡外圈；暗色上沿短光仍随聚焦增强。
+ * [OUTPUT]: 提供首页标题、阅读列与输入卡片布局，标题到任务入口保留 40px。设计案例出现在输入框下方，不改变标题和输入框的位置。输入文字和操作入口共用左右留白。浅色输入卡片保留清晰细边，聚焦后加深并显示淡外圈；暗色上沿短光仍随聚焦增强。
  * [POS]: pages 的新建任务样式；复用会话阅读列，输入高度由三行文字与实际内容撑开。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -33,7 +33,7 @@
   align-items: center;
   justify-content: center;
   gap: 12px;
-  margin: 0 0 18px;
+  margin: 0;
   font-size: clamp(28px, 3.5vw, 38px);
   line-height: 1.25;
   font-weight: var(--weight-strong);
@@ -53,7 +53,7 @@
   color: var(--muted-foreground);
 }
 .new-session-resource {
-  margin: 52px 0 12px;
+  margin: 40px 0 12px;
 }
 .new-session-suggestions {
   display: flex;
@@ -78,7 +78,7 @@
 }
 .new-session-entry {
   --composer-home-inset: 20px;
-  margin-top: 52px;
+  margin-top: 40px;
 }
 .new-session-entry .conversation-composer[data-canvas-layout] {
   --composer-canvas-inset: var(--composer-home-inset);
@@ -193,34 +193,12 @@
 
 @media (max-width: 640px) {
   .new-session-main { padding-block: 88px 48px; }
-  .new-session-intro h1 { margin-bottom: 16px; font-size: 28px; }
-  .new-session-resource { margin-top: 38px; }
+  .new-session-intro h1 { font-size: 28px; }
   .new-session-suggestions { gap: 8px; margin-top: 20px; }
   .new-session-suggestions > button { height: 32px; padding-inline: 12px; font-size: 12px; }
-  .new-session-entry { --composer-home-inset: 15px; margin-top: 38px; }
+  .new-session-entry { --composer-home-inset: 15px; }
   .new-session-resource + .new-session-entry { margin-top: 0; }
   .new-session-entry .conversation-composer .composer-input { --composer-input-padding: 14px; font-size: 14px; }
-}
-/* 模板轮播和输入框是一组。贴顶会显得头重，居中后上下都留白，卡片再按剩余高度缩小。 */
-.new-session-page:has(.design-examples) .new-session-main {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  flex: 1;
-  height: 100%;
-  min-height: 0;
-  box-sizing: border-box;
-  padding-block: 40px 32px;
-}
-.new-session-page:has(.design-examples) .new-session-intro h1 {
-  margin-bottom: 16px;
-}
-.new-session-page:has(.design-examples) .new-session-resource,
-.new-session-page:has(.design-examples) .new-session-entry {
-  margin-top: 28px;
-}
-.new-session-page:has(.design-examples) .design-examples {
-  margin-top: 20px;
 }
 @media (prefers-reduced-motion: reduce) {
   .new-session-suggestions > button { transition: none; }

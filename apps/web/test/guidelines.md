@@ -208,7 +208,7 @@
 - `capability-menu-order.test.ts`：通过真实级联菜单验证规则、技能、连接器、工具和专家本次打开期间不重排；开关实时更新，搜索与详情往返保留顺序，重开按最新状态排序，兼顾异步目录和权限更新。`settings-editors.test.ts` 同时验证技能准备期间沿用打开时的位置、节点、焦点与滚动。
 - `capabilities.test.ts`：回归场景包括：tool calls go through the runtime proxy with the local token and return structured results。
 - `composer.test.ts`：验证底栏单击切换权限并等待确认，不打开选择菜单；验证草稿、附件、提交、权限、补全与队列编辑；实时画布选区不展示额外标题，同名文本容器展示正文摘要和悬停提示，随单选、多选及取消更新且不改草稿，排队编辑时隐藏并在取消编辑后恢复；叉掉只回报被点的容器且不改草稿，输入禁用时仍可叉掉，没有取消回调时不画死按钮；Windows 桌面端与浏览器 Ctrl+Enter 按光标/选区换行、绕过候选确认并尊重 IME，其他平台保持发送；普通与设计会话等待审批或回答时仍可通过按钮和 Escape 停止，消息提交受限且草稿保留，断线时停止不可用；复用共享输入框夹具。
-- `composer-layout.test.ts`：验证输入行数、附件样式隔离和展开布局；普通、画布及视频外观的新建任务在收起和展开时均保留项目入口，已有设计会话仍隐藏底栏；Escape 按菜单、展开态、编辑、停止顺序退出，长按不连续触发；等待问答时发送受限但停止按钮和 Esc 仍可用，连接不可用仍禁止取消。
+- `composer-layout.test.ts`：验证出现设计案例后标题和输入框仍留在原位、输入行数、附件样式隔离和展开布局；普通、画布及视频外观的新建任务在收起和展开时均保留项目入口，已有设计会话仍隐藏底栏；Escape 按菜单、展开态、编辑、停止顺序退出，长按不连续触发；等待问答时发送受限但停止按钮和 Esc 仍可用，连接不可用仍禁止取消。
 - `connector-context.test.ts`：验证连接器默认关闭、显式选择和专家必需依赖；凭证只决定工具目录，失效绑定不回退；连接按连接器 ID 的服务键归并，快照按引擎服务名对齐，超长工具名标出原因。
 - `connector-enablement.test.ts`：验证设置与 composer 的凭证引导和目录同步；未明确开启的连接器保持关闭，配置凭证不写全局开关；用真实仓库检查取消、重试和默认选择隔离，切换账号或页面时取消。
 - `conversation-outline.test.ts` / `conversation-outline-preview.html` / `conversation-outline-preview.tsx` / `conversation-outline.browser.mjs`：真实对话刻度轨与消息流的悬停邻近缩放、完整大纲列表、键盘与触屏、跨历史换页跳转和回看时追加输出；覆盖深浅色、窄窗和矮窗，夹具只替换历史数据，截图写临时目录。
@@ -216,7 +216,7 @@
 - `crop-geometry.test.ts`：回归场景包括：crop presets preserve their visual ratio on portrait images。
 - `prepare-skill-command.test.ts`：验证 `/` 选中未启用、未下载技能时的启用目标、按需下载、命令名读取与失败提示。
 - `pen-geometry.test.ts`：回归场景包括：钢笔锚点、控制柄与贝塞尔闭合路径。
-- `design-artifact-preview.test.ts`：回归场景包括：HTML preview defaults to page keyboard input and enables slide keys only explicitly；网页原型发布保留相对图片/CSS 资源与跨页链接，不因图片内联超过 2 MiB 发布上限而停留空白页，幻灯片 srcDoc 与侧栏对超限图片使用受保护文件链接；同页修改和手动刷新在异步发布完成后显示实际新版本；读取/发布失败显示原因、仅显式重试、刷新失败不冒充旧成功、跨会话和迟到错误隔离；网页原型、PPTX 与视频任务入口可选，视频入口正确切换分类并遵循整体禁用状态。
+- `design-artifact-preview.test.ts`：回归场景包括：HTML preview defaults to page keyboard input and enables slide keys only explicitly；网页原型发布保留相对图片/CSS 资源与跨页链接，不因图片内联超过 2 MiB 发布上限而停留空白页，幻灯片 srcDoc 与侧栏对超限图片使用受保护文件链接；同页修改和手动刷新在异步发布完成后显示实际新版本；读取/发布失败显示原因、仅显式重试、刷新失败不冒充旧成功、跨会话和迟到错误隔离；网页原型、PPTX 与视频任务入口可选，视频入口正确切换分类并遵循整体禁用状态；选中类型后分类按钮留在原位并标出当前项，首页不再因 Logo 或图片收起这排按钮，案例高度按栏目真实留白缩小且不低于 96px。
 - `design-canvas-groups.test.ts`：百镜分组、平级范围过滤与成员引用、输入框叉掉一个分组成员后不再整组选中且不删除容器、撤销/重做、整组移动/复制/删除；真实画布右键分组、卡片进入、组内编辑与新建、框选隔离、父镜头恢复、右键菜单与点卡片标题两种重命名（回车/失焦保存、Escape 放弃、忙碌时标题不可点）、删除确认、取消分组，以及另一端取消分组时安全返回；已有组接收单选/多选拖入与右键移入、缩放平移下落点高亮、保留相对排布/追加位置、数量更新而不自动进入、一次撤销/重做、目标组途中变忙保护、Escape/pointercancel 不入组，以及来源/目标组忙碌时阻止提交和撤销；组内拖到面包屑高亮并提示「松手移出分组」后移出、右键「移出分组」、落到卡片右侧并保留相对排布、连续移出顺延而不叠在一起、移出后清空选中、一次撤销还原归属与位置，以及来源组忙碌时不高亮也不提交、全部移出后保留空分组卡片。
 - `design-canvas-layers.test.ts`：失败提示的屏幕固定字号/控件高度、放大与缩小时的精确逆缩放、窄容器图标模式、重试复用主体描述、关闭保留图片及锁定重试禁用；回归场景包括：asset sidebar uses design-aware labels and hides internal workspace files；双击容器正文或被指针捕获重定向到视口的节点坐标不打开创建菜单，空白处仍可打开菜单；图片、视频、视频工程、音频工程、文本与网页原型容器（HTML）入口全部可用，点击触发对应创建并关闭菜单；空画布在 Agent 运行期间不显示生成占位、只显示创建提示，无论是否已选设计类型。
 - `design-canvas-audio.test.ts`：验证音频波形与非破坏性剪辑、公共模态自动聚焦与 Escape 关闭后焦点恢复；播放测试等待 Blob 地址创建完成后检查 MIME、媒体地址与播放操作，不依赖单次定时器。

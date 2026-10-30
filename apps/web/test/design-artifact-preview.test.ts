@@ -200,6 +200,33 @@ test('selected video task is shown in the composer header', () => {
   const homeSource = readFileSync(new URL('../src/pages/HomePage.tsx', import.meta.url), 'utf8')
   assert.match(homeSource, /headerSlot=\{design && designPrimary \? <DesignSelectionChip/)
   assert.doesNotMatch(homeSource, /designPrimary !== ['"]video['"]/)
+  assert.doesNotMatch(homeSource, /designPrimary !== ['"]logo['"]/)
+  assert.doesNotMatch(homeSource, /designPrimary !== ['"]image['"]/)
+})
+
+test('选中设计类型后分类按钮留在原位，案例高度按真实留白缩小', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  const loader = createSourceLoader({
+    'react-i18next': { useTranslation: () => ({ t: (key) => key }) },
+    '@hugeicons/react': { HugeiconsIcon: () => null },
+    '@hugeicons/core-free-icons': {},
+    '@/features/sessions/store': { useSessions: () => null },
+  })
+  const { DesignCategoryPicker, designExampleStageLimit } = loader.load(loader.source('features/sessions/DesignTaskPicker.tsx'))
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  await React.act(async () => root.render(React.createElement(DesignCategoryPicker, { primary: 'logo', onPrimaryChange() {} })))
+  const buttons = [...container.querySelectorAll('button')]
+  const logo = buttons.find(item => item.textContent === 'design.logoDesign')
+  const poster = buttons.find(item => item.textContent === 'design.posterDesign')
+  assert.equal(logo.getAttribute('aria-pressed'), 'true')
+  assert.equal(poster.getAttribute('aria-pressed'), 'false')
+  assert.ok(buttons.some(item => item.textContent === 'design.imageGeneration'))
+  assert.equal(designExampleStageLimit({ pageHeight: 900, taken: 280, header: 40, below: 36, gaps: 34, padding: 208, resourceMargin: 52 }), 250)
+  assert.equal(designExampleStageLimit({ pageHeight: 640, taken: 280, header: 40, below: 36, gaps: 34, padding: 152, resourceMargin: 52 }), 96)
 })
 
 test('video task loads video templates from the catalog', async t => {

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖设计目录、会话查询与页面给出的任务可用性。
- * [OUTPUT]: 提供任务类型、柱面模板轮播与设计资源选择及目录查询，保留详情和模板使用流程。分类一排放不下时，上下滚轮也能左右翻。
+ * [OUTPUT]: 提供任务类型、柱面模板轮播与设计资源选择及目录查询，保留详情和模板使用流程。选中类型后分类按钮留在原位并标出当前项。分类一排放不下时，上下滚轮也能左右翻；爆款复刻仅展示未开放入口。案例卡片按栏目真实留白缩进输入框下方，不把标题重新居中。
  * [POS]: 设计入口展示层；设计不可用时保留普通任务切换并说明原因。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -95,24 +95,27 @@ export function DesignCategoryPicker({ primary, onPrimaryChange, disabled }: {
     el.addEventListener('wheel', onWheel, { passive: false })
     return () => el.removeEventListener('wheel', onWheel)
   }, [primary])
-  if (!primary) return <div ref={row} className="design-category-row" role="group" aria-label={t('design.primaryCategory')}>
-    <button type="button" disabled={disabled} onClick={() => onPrimaryChange('poster', 'poster')}>
+  return <div ref={row} className="design-category-row" role="group" aria-label={t('design.primaryCategory')}>
+    <button type="button" aria-pressed={primary === 'poster'} disabled={disabled} onClick={() => onPrimaryChange('poster', 'poster')}>
       <HugeiconsIcon icon={Image02Icon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.posterDesign')}
     </button>
-    <button type="button" disabled={disabled} onClick={() => onPrimaryChange('logo', 'logo')}>
+    <button type="button" aria-pressed={primary === 'logo'} disabled={disabled} onClick={() => onPrimaryChange('logo', 'logo')}>
       <HugeiconsIcon icon={PaintBoardIcon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.logoDesign')}
     </button>
-    <button type="button" disabled={disabled} onClick={() => onPrimaryChange('image', 'image')}>
+    <button type="button" aria-pressed={primary === 'image'} disabled={disabled} onClick={() => onPrimaryChange('image', 'image')}>
       <HugeiconsIcon icon={Image02Icon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.imageGeneration')}
     </button>
-    <button type="button" disabled={disabled} onClick={() => onPrimaryChange('prototype', 'prototype')}>
+    <button type="button" aria-pressed={primary === 'prototype'} disabled={disabled} onClick={() => onPrimaryChange('prototype', 'prototype')}>
       <HugeiconsIcon icon={Globe02Icon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.prototypeDesign')}
     </button>
-    <button type="button" disabled={disabled} onClick={() => onPrimaryChange('pptx', 'pptx')}>
+    <button type="button" aria-pressed={primary === 'pptx'} disabled={disabled} onClick={() => onPrimaryChange('pptx', 'pptx')}>
       <HugeiconsIcon icon={File01Icon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.pptxDesign')}
     </button>
-    <button type="button" disabled={disabled} onClick={() => onPrimaryChange('video', 'video')}>
+    <button type="button" aria-pressed={primary === 'video'} disabled={disabled} onClick={() => onPrimaryChange('video', 'video')}>
       <HugeiconsIcon icon={VideoAiIcon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.videoGeneration')}
+    </button>
+    <button type="button" disabled title={t('design.comingSoon')}>
+      <HugeiconsIcon icon={SparklesIcon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.viralRecreation')}<span className="design-unavailable-label">{t('design.comingSoon')}</span>
     </button>
     <button type="button" disabled title={t('design.comingSoon')}>
       <HugeiconsIcon icon={PaintBoardIcon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.brandDesign')}<span className="design-unavailable-label">{t('design.comingSoon')}</span>
@@ -127,7 +130,6 @@ export function DesignCategoryPicker({ primary, onPrimaryChange, disabled }: {
       <HugeiconsIcon icon={MusicNote01Icon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.audioDesign')}<span className="design-unavailable-label">{t('design.comingSoon')}</span>
     </button>
   </div>
-  return null
 }
 
 const categoryQueries: Record<DesignCategory, { mode: string; category?: string; query: string }> = {
@@ -169,6 +171,19 @@ export function useDesignCatalog(designType: DesignType | undefined, category: D
   return { catalog, loading, retry: () => setRevision(value => value + 1) }
 }
 
+export function designExampleStageLimit(parts: {
+  pageHeight: number
+  taken: number
+  header: number
+  below: number
+  gaps: number
+  padding: number
+  resourceMargin: number
+}) {
+  const limit = Math.floor(parts.pageHeight - parts.taken - parts.header - parts.below - parts.gaps - parts.padding - parts.resourceMargin)
+  return limit > 96 ? limit : 96
+}
+
 export function DesignExamples({ value, onChange, catalog, loading, onUse, onRetry }: {
   value: DesignTaskSelection
   onChange(value: DesignTaskSelection): void
@@ -200,14 +215,25 @@ export function DesignExamples({ value, onChange, catalog, loading, onUse, onRet
       const pageHeight = page?.clientHeight || window.innerHeight
       const taken = ['.new-session-intro', '.new-session-resource', '.new-session-entry']
         .reduce((sum, selector) => sum + (column?.querySelector(selector)?.getBoundingClientRect().height ?? 0), 0)
-      const header = section.querySelector('header')?.getBoundingClientRect().height ?? 0
+      const headerNode = section.querySelector('header')
+      const header = headerNode
+        ? headerNode.getBoundingClientRect().height + parseFloat(getComputedStyle(headerNode).marginBottom)
+        : 0
       const below = [...section.querySelectorAll('.design-example-caption, .design-example-carousel-hint')]
-        .reduce((sum, node) => sum + node.getBoundingClientRect().height, 0)
+        .reduce((sum, node) => {
+          const style = getComputedStyle(node)
+          return sum + node.getBoundingClientRect().height + parseFloat(style.marginTop) + parseFloat(style.marginBottom)
+        }, 0)
+      const entry = column?.querySelector('.new-session-entry')
+      const resource = column?.querySelector('.new-session-resource')
+      const columnStyle = column ? getComputedStyle(column) : null
+      const resourceStyle = resource ? getComputedStyle(resource) : null
       const gaps = (column ? parseFloat(getComputedStyle(section).marginTop) : 0)
-        + (column?.querySelector('.new-session-entry') ? parseFloat(getComputedStyle(column.querySelector('.new-session-entry')!).marginTop) : 0)
-      // 上下留白要算进预算，否则卡片会把标题重新顶到窗口边上。
-      const limit = Math.floor(pageHeight - taken - header - below - gaps - 104)
-      setStageLimit(limit > 96 ? limit : 96)
+        + (entry ? parseFloat(getComputedStyle(entry).marginTop) : 0)
+      const padding = columnStyle ? parseFloat(columnStyle.paddingTop) + parseFloat(columnStyle.paddingBottom) : 0
+      const resourceMargin = resourceStyle ? parseFloat(resourceStyle.marginTop) + parseFloat(resourceStyle.marginBottom) : 0
+      // 按栏目真实留白缩小卡片，案例出现在输入框下面，不再把标题重新居中。
+      setStageLimit(designExampleStageLimit({ pageHeight, taken, header, below, gaps, padding, resourceMargin }))
     }
     fit()
     const observer = new ResizeObserver(fit)
