@@ -1,10 +1,12 @@
 /**
  * [INPUT]: 依赖宿主能力、窗口设备目标、路由聚焦请求、会话、项目、目录选择、设计和服务器品牌。
- * [OUTPUT]: 提供统一任务入口并直接展示设计类型；选择类型时切入设计专家，专家选择留在输入框内。同步提交项目身份与目录。
+ * [OUTPUT]: 发送时先交接到创建中对话页，再创建会话与提交首条消息；提供统一任务入口并直接展示设计类型；选择类型时切入设计专家，专家选择留在输入框内。同步提交项目身份与目录。
  * [POS]: 页面组合层；远程设计入口禁用，普通任务按目标目录创建。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useRef, useState } from 'react'
+import { beginSessionCreation, updateSessionCreation } from '@/features/sessions/creation'
+import { errorMessage } from '@/shared/errors'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate, useParams } from 'react-router'
 import { Button } from '@monkeyai/ui/components/button'
@@ -163,27 +165,32 @@ export function HomePage() {
     if (missingProject) throw new Error(projectsError || t('projects.notFound'))
     if (!selectedModel) throw new Error(t('session.selectModel'))
     setBusy(true)
+    const creationId = beginSessionCreation({ text, attachments, returnTo: location.pathname + location.search })
     try {
+      void navigate(`/sessions/creating/${creationId}`, { flushSync: true })
       const dir = cwd
       const stylePreference = selectedStyle ? t('design.preference.style', { name: selectedStyle.name, description: selectedStyle.description }) : ''
       const systemPreference = selectedSystem ? t('design.preference.system', { name: selectedSystem.name, description: selectedSystem.description, colors: selectedSystem.colors?.join(i18n.language === 'zh-CN' ? '、' : ', ') ?? t('design.notSelected'), capabilities: selectedSystem.capabilities?.join(i18n.language === 'zh-CN' ? '、' : ', ') ?? t('design.notSelected') }) : ''
-      const id = await createSession(
+      await createSession(
         dir,
         withInitialDesignPreferences(text, design?.designType, t('design.preference.header'), stylePreference, systemPreference),
         { projectId: selectedProject?.id, profile: activeExpert || undefined, model: selectedModel.id, thinking: selectedThinking, mode, resourceChanges, design, ...(mediaModels.image || mediaModels.video ? { mediaModels } : {}) },
         attachments,
+        id => {
+          if (selectedStyle || selectedSystem) {
+            try {
+              saveDesignPreferences(localStorage, accountId, id, {
+                ...(selectedStyle ? { style: selectedStyle } : {}),
+                ...(selectedSystem ? { designSystem: selectedSystem } : {}),
+                skipped: false,
+              })
+            } catch { /* Storage may be unavailable. */ }
+          }
+          updateSessionCreation(creationId, { sessionId: id })
+        },
       )
-      if (selectedStyle || selectedSystem) {
-        try {
-          saveDesignPreferences(localStorage, accountId, id, {
-            ...(selectedStyle ? { style: selectedStyle } : {}),
-            ...(selectedSystem ? { designSystem: selectedSystem } : {}),
-            skipped: false,
-          })
-        } catch { /* Storage may be unavailable. */ }
-      }
-      void navigate(`/sessions/${id}`, { flushSync: true })
     } catch (err) {
+      updateSessionCreation(creationId, { error: errorMessage(err) })
       setBusy(false)
       throw err
     }

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实首页、React 提交阶段与可控的项目、路由及会话创建边界。
- * [OUTPUT]: 验证项目身份和目录同步；首页直接展示设计类型、选择类型提交真实设计角色及参数、专家入口位于输入框内，普通任务不被强制转成设计任务；宿主关闭能力时不展示类型。
+ * [OUTPUT]: 验证发送先跳转、失败保留与迟到结果不抢导航；验证项目身份和目录同步；首页直接展示设计类型、选择类型提交真实设计角色及参数、专家入口位于输入框内，普通任务不被强制转成设计任务；宿主关闭能力时不展示类型。
  * [POS]: 首页创建项目会话的行为回归，覆盖副作用执行前的提交窗口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -24,13 +24,18 @@ async function fixture(t: any, initialProjectId?: string, features?: { design: b
   let pickedFolder: string | null = null
   let locationState: unknown = null
   const texts: string[] = []
+  const navigations: { path: string; options: any }[] = []
+  let creationWait: Promise<void> | undefined
   const requests: { cwd: string; options: { projectId?: string; resourceChanges?: unknown[]; profile?: string; design?: DesignTaskSelection } }[] = []
   const sessions = {
     ready: true,
     connectError: null,
     init: async () => {},
-    create: async (cwd: string, _text: string, options: { projectId?: string }) => {
+    create: async (cwd: string, _text: string, options: { projectId?: string }, _attachments: unknown[], onCreated: (id: string) => void) => {
+      assert.match(navigations.at(-1)!.path, /^\/sessions\/creating\//)
       requests.push({ cwd, options })
+      await creationWait
+      onCreated('created')
       return 'created'
     },
   }
@@ -43,7 +48,7 @@ async function fixture(t: any, initialProjectId?: string, features?: { design: b
   }, load: async () => {}, error: null }
   const empty = () => null
   const loader = createSourceLoader({
-    'react-router': { useLocation: () => ({ search: '', state: locationState }), useNavigate: () => () => {}, useParams: () => ({ projectId }) },
+    'react-router': { useLocation: () => ({ pathname: projectId ? `/projects/${projectId}` : '/', search: '', state: locationState }), useNavigate: () => (path: string, options: any) => { navigations.push({ path, options }) }, useParams: () => ({ projectId }) },
     'react-i18next': { useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'zh-CN' } }) },
     '@monkeyai/ui/components/button': { Button: empty },
     '@monkeyai/ui/components/sidebar': { SidebarTrigger: empty, useSidebar: () => ({ open: true, isMobile: false }) },
@@ -86,7 +91,9 @@ async function fixture(t: any, initialProjectId?: string, features?: { design: b
   const render = () => React.act(async () => root.render(React.createElement(HomePage)))
   t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
   return {
-    render, requests, container, texts,
+    render, requests, container, texts, navigations,
+    waitForCreation: (promise: Promise<void>) => { creationWait = promise },
+    creations: loader.load(loader.source('features/sessions/creation.ts')),
     settings: () => settings.config,
     builder: (token: string) => { locationState = { expertBuilder: token } },
     composer: () => composer,
@@ -98,6 +105,44 @@ async function fixture(t: any, initialProjectId?: string, features?: { design: b
     submit: () => React.act(async () => composer.onSubmit('Task', [])),
   }
 }
+
+test('创建尚未完成就先进入对话页，完成后首页不再抢回导航', async t => {
+  const f = await fixture(t, first.id)
+  let resolve!: () => void
+  const pending = new Promise<void>(done => { resolve = done })
+  f.waitForCreation(pending)
+  await f.render()
+  let submission!: Promise<void>
+  await React.act(async () => { submission = f.composer().onSubmit('Task', [{ name: '图.png', uri: 'file:///图.png' }]) })
+  assert.equal(f.navigations.length, 1)
+  assert.equal(f.navigations[0].options.flushSync, true)
+  const token = f.navigations[0].path.split('/').at(-1)!
+  const entry = f.creations.useSessionCreations.getState().entries[token]
+  assert.equal(entry.text, 'Task')
+  assert.equal(entry.attachments[0].name, '图.png')
+  assert.equal(entry.returnTo, '/projects/first')
+  assert.equal(entry.sessionId, undefined)
+  await React.act(async () => { resolve(); await submission })
+  assert.equal(f.creations.useSessionCreations.getState().entries[token].sessionId, 'created')
+  assert.equal(f.navigations.length, 1, '真实路由的切换只由仍停留在创建页的组件负责')
+})
+
+test('创建失败保留交接内容和返回地址，不自动重试', async t => {
+  const f = await fixture(t)
+  let reject!: (error: Error) => void
+  f.waitForCreation(new Promise<void>((_done, fail) => { reject = fail }))
+  await f.render()
+  let submission!: Promise<void>
+  await React.act(async () => { submission = f.composer().onSubmit('Task', []) })
+  const rejected = assert.rejects(submission, /creation failed/)
+  await React.act(async () => { reject(new Error('creation failed')); await rejected })
+  const token = f.navigations[0].path.split('/').at(-1)!
+  const entry = f.creations.useSessionCreations.getState().entries[token]
+  assert.equal(entry.text, 'Task')
+  assert.equal(entry.error, 'creation failed')
+  assert.equal(entry.returnTo, '/')
+  assert.equal(f.requests.length, 1)
+})
 
 test('project route submits its project and directory before passive effects run', async t => {
   const f = await fixture(t, first.id)

@@ -397,6 +397,8 @@ export default {
     renderFailed: '这条消息渲染失败：{{message}}',
     renderRetry: '重试渲染',
     renderEmpty: '（没有可显示的正文）',
+    creationFailedHint: '输入和附件已保留。提交结果不确定时，请先查询上方待确认提交，避免重复发送。',
+    returnToDraft: '返回原稿',
     retry: '重试',
     delete: '删除会话',
     thought: '思考过程',

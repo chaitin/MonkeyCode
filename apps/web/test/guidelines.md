@@ -5,6 +5,8 @@
 成员清单：
 
 - `session-list-sync.test.ts`：验证跨窗口创建、摘要更新、后台运行标记与完成提醒；创建回执不得覆盖已确认状态；列表读取期间重放增删改通知，并合并并发读取；覆盖账号切换与失败重试。
+- `session-creation-page.test.ts`：验证创建前即展示原文附件与状态，创建成功替换真实路由、交接未卸载时不回首页、真实路由落地后回收及返回历史正确、重复清理不影响其他任务，失败返回原稿，离开后不抢导航，刷新不重放请求。
+
 - `ui-precision.browser.mjs`：隔离 Electron 的四主题视觉回归；覆盖六档应用缩放和四档模拟设备缩放，检查画布/对话占比、工具条可达、页头居中、图片输入紧凑与展开、长描述保留及冰川蓝小字样式；报告和截图写临时目录，不能代替反馈设备实机验收。
 
 - `design-media-upload.test.ts`：设计二进制上传的原始 Blob、动态票据、目标隔离、远程拒绝、取消、HTTP 错误和确认偏移；错误不重试，不触碰 MCP 和通知。
@@ -273,7 +275,7 @@
 - `file-preview.test.ts`：验证普通 HTML 文件双向滚动兜底、原始尺寸与内部裁切保留，以及动态新增顶层容器的解锁。
 - `file-preview.browser.mjs`：真实 Chromium 检查固定尺寸页面、顶层裁切与原生滚动容器的双向滚轮、末端内容可达及点击交互；覆盖窄矮窗口、独立页面与受限 iframe，不读取用户文件。
 - `guard-web-preview.test.ts`：验证 HTML 预览宽度适配、纵向滚动与已有 viewport 保留，以及最大允许源文件经网页/幻灯片/媒体预览加工后不超过发布预算。
-- `home-project-session.test.ts`：验证设计类型在首页直接展示，六种类型提交对应设计角色与参数，专家入口位于输入框内，切回通用助理清除旧设计参数；验证宿主能力控制设计与浏览器入口；验证项目路由在副作用前的提交参数、项目切换、手动选择后的目录迁移、缺失项目阻断及独立文件夹选择。
+- `home-project-session.test.ts`：验证先导航再创建、失败保留交接内容与项目返回地址，首页不抢回导航；验证设计类型在首页直接展示，六种类型提交对应设计角色与参数，专家入口位于输入框内，切回通用助理清除旧设计参数；验证宿主能力控制设计与浏览器入口；验证项目路由在副作用前的提交参数、项目切换、手动选择后的目录迁移、缺失项目阻断及独立文件夹选择。
 - `hotkeys.test.ts`：验证点击按键录制与行尾图标恢复；回归场景包括：shortcuts are matched by physical key, so Caps Lock and non-latin layouts keep working；新加的默认键撞上用户自己设的键时空着、设置页显示未设置；⌘K 不进宿主转发清单，只在有东西可搜时打开搜索弹窗；设置页的终端固定快捷键只在 macOS 列出 ⌘K 清屏。
 - `html-artifact.test.ts`：验证真实 HTML 属性/CSS 图片引用处理，忽略注释/脚本/纯文本/数据属性与 CSS 示例字符串；真实模板图片保留，CSS 属性引号正确转义，大图受保护链接及 CSP 文件路径限制；缺图、读取/链接失败和非法资源链接显式失败，不静默留下失效相对地址。
 - `html-element-editor.test.ts`：验证所有 HTML 层的文字/字体、图片/背景填充、几何/边框/间距/容器布局参数在保存前即时预览且不写入；标题栏拖动可移动面板、限制在视口内、关闭前跨层沿用且不触发持久化；取消/关闭/切换层恢复基线、祖先回滚后正确选择子节点、重复点击保留草稿、保存失败可撤回、提交中禁止修改、锁定/内容冲突禁止覆盖、原始图片路径不被预览链接替换、增删嵌套节点后索引仍正确；保存携带原始正文 `expectedContent`，自己保存后重新选层不误报冲突；正文滚轮转发默认关闭，启用后换算外层坐标并保留 delta/修饰键，阻止内层重复滚动并清理监听，面板及输入控件隔离滚动。
@@ -318,7 +320,7 @@
 - `session-reconnect.test.ts`：重连退避、手动重试、本机中断投影及远程断线保留状态，含未打开任务的后台运行标记，重新接收执行端状态后更新。
 - `session-results.test.ts`：通过真实文件协调器验证本机预览；覆盖 HTML 文件入口的滚动兜底与源码不变、快照缓存、动画跟踪、取消与卸载清理，以及显隐诊断上报。
 - `session-skill-commands.test.ts`：回归场景包括：skill commands come from the expert first, then enabled library skills with a real command name; case-insensitive name clashes are dropped。
-- `session-create.test.ts`：验证宿主关闭设计能力时普通任务与首条消息可提交；现代版保留媒体、设计 profile 和能力缺失报错。
+- `session-create.test.ts`：验证创建回执先于首条提交确认、初始化门禁与失败释放；验证宿主关闭设计能力时普通任务与首条消息可提交；现代版保留媒体、设计 profile 和能力缺失报错。
 - `session-store.test.ts`：验证模式失败后重读已确认值且不重发变更；文件摘要在分页和实时变化期间保留，输入入队前占位持续到运行时确认。
 - `session-tasks-ui.test.ts`：回归场景包括：the task list groups running and finished work, opens sub-agent transcripts, stops commands and shows their live output。
 - `session-ui-state.test.ts`：验证会话独立保存聊天、画布与工作区视图状态。

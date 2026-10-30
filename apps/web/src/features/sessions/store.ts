@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖宿主能力、窗口目标、ACP、会话列表同步、持久操作、有界历史回放、会话投影、发送编排和能力服务。
- * [OUTPUT]: 提供连接、会话视图、输入提交、配置操作与同任务专家切换；未知切换结果只恢复身份，不重发用户输入；发送编排记录本地提交和贴底请求，媒体选择仅采用确认回执和状态投影，审批返回持久提交状态。
+ * [OUTPUT]: 创建回执先交给页面，首条消息确认前保留初始化门禁；提供连接、会话视图、输入提交、配置操作与同任务专家切换；未知切换结果只恢复身份，不重发用户输入；发送编排记录本地提交和贴底请求，媒体选择仅采用确认回执和状态投影，审批返回持久提交状态。
  * [POS]: 会话功能的编排层；远程输入先记录，断线保留执行状态，界面消费确认后清理恢复记录；新建请求遵循宿主设计能力开关。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -30,6 +30,7 @@ import { errorMessage } from '@/shared/errors'
 import { notifyError } from '@/shared/notify-error'
 import { createSessionConfigurator } from './configuration'
 import { createSessionSender } from './submission'
+import { useSessionCreations } from './creation'
 import { createAttention, hasRunningAgents } from './attention'
 import { createConnection, RECONNECT_BASE_MS, RECONNECT_MAX_MS, reconnectDelay } from './connection'
 import { sessionsHooks } from './hooks'
@@ -83,7 +84,7 @@ interface SessionsState {
   /** 加载整个会话的用户轮次；失败保留上一次的列表 */
   loadOutline(id: string): Promise<void>
   /** 宿主启用设计时，设计选择使用完整 profile，普通任务使用媒体 profile。 */
-  create(cwd: string, text: string, options?: NewSessionOptions & { design?: DesignTaskSelection }, attachments?: FileAttachment[]): Promise<string>
+  create(cwd: string, text: string, options?: NewSessionOptions & { design?: DesignTaskSelection }, attachments?: FileAttachment[], onCreated?: (id: string) => void): Promise<string>
   send: ReturnType<typeof createSessionSender>
   queue(request: SessionQueueRequest, options?: { onUpload?: (progress: AttachmentUploadProgress) => void }): Promise<void>
   cancel(id: string): Promise<void>
@@ -332,7 +333,7 @@ export const useSessions = create<SessionsState>((set, get) => {
       notifications: [],
       views: Object.fromEntries(
         Object.entries(st.views).map(([id, v]) => {
-          return [id, { ...v, loading: null, sending: false, submission: undefined, configuring: false, ask: null, question: null, queueSeq: undefined, historySeq: undefined, toolProgress: undefined, status: !remote && v.status === 'running' ? 'interrupted' : v.status, tasks: !remote && v.tasks?.some(task => task.status === 'running') ? v.tasks.map(task => task.status === 'running' ? { ...task, status: 'stopped' as const } : task) : v.tasks }]
+          return [id, { ...v, loading: null, sending: false, submission: undefined, configuring: false, initializing: false, ask: null, question: null, queueSeq: undefined, historySeq: undefined, toolProgress: undefined, status: !remote && v.status === 'running' ? 'interrupted' : v.status, tasks: !remote && v.tasks?.some(task => task.status === 'running') ? v.tasks.map(task => task.status === 'running' ? { ...task, status: 'stopped' as const } : task) : v.tasks }]
         }),
       ),
       sessions: remote ? st.sessions : st.sessions.map(x => x.status === 'running' || x.agentsRunning ? { ...x, status: x.status === 'running' ? 'interrupted' : x.status, agentsRunning: false } : x),
@@ -522,6 +523,7 @@ export const useSessions = create<SessionsState>((set, get) => {
       revealQueued.clear()
       // 账号切换或删除：上一个账号的文字不能留在内存里。盘上的不动，切回来会重新读出来
       clearDrafts()
+      useSessionCreations.setState({ entries: {} })
       historyBuffers.clear()
       historyLoads.clear()
       recentViews.length = 0
@@ -590,7 +592,7 @@ export const useSessions = create<SessionsState>((set, get) => {
     designCatalog: (params = {}) => designCall<DesignCatalog>('design_catalog', { ...params }),
     designCatalogDetail: id => designCall<DesignCatalogItem>('design_catalog_detail', { id }),
 
-    create: async (cwd, text, options = {}, attachments = []) => {
+    create: async (cwd, text, options = {}, attachments = [], onCreated) => {
       if (options.design && windowTarget()?.transport === 'relay') throw new Error(ErrorCode.remoteHostUnsupported)
       const current = connection.epoch()
       const agent = await connect()
@@ -614,6 +616,7 @@ export const useSessions = create<SessionsState>((set, get) => {
           ...st.views,
           [id]: st.views[id] ?? {
             ...emptyView(id, workspace),
+            initializing: true,
             isDefaultWorkspace: meta.isDefaultWorkspace,
             projectId: meta.projectId,
             model: meta.model,
@@ -634,11 +637,14 @@ export const useSessions = create<SessionsState>((set, get) => {
       })
       pruneViews(id)
       try {
-        await get().send(id, text, attachments, [], recovery.messageId)
+        const submission = get().send(id, text, attachments, [], recovery.messageId)
+        onCreated?.(id)
+        await submission
         if (!connection.current(current)) throw new Error('Account changed')
+        await acknowledgeOperation(r)
+        return id
       } catch (error) { await recoverOperation(r); throw error }
-      await acknowledgeOperation(r)
-      return id
+      finally { if (connection.current(current)) patchView(id, view => ({ ...view, initializing: false })) }
     },
 
     send: createSessionSender({

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实 SessionPage，替换会话、工作区与设置投影。
- * [OUTPUT]: 验证设计执行角色与画布归属独立；验证交付预览与文件列表导航回调、文稿流程直接发送与草稿隔离、独立工程导航、输入布局及画布选区提示、叉掉选中容器只取消选中、快照、待响应状态、媒体生成失败提示与会话隔离及浏览器前后台同步；选区替身按协议类型声明并核对会话身份。
+ * [OUTPUT]: 验证首条提交门禁仍保留进度；验证设计执行角色与画布归属独立；验证交付预览与文件列表导航回调、文稿流程直接发送与草稿隔离、独立工程导航、输入布局及画布选区提示、叉掉选中容器只取消选中、快照、待响应状态、媒体生成失败提示与会话隔离及浏览器前后台同步；选区替身按协议类型声明并核对会话身份。
  * [POS]: 页面组合层回归入口，检查传给输入框与风格卡片的状态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -364,6 +364,11 @@ test('approval and question prompts take priority while the send acknowledgement
     if (node.type === Composer) return node as ReactElement<{ disabled?: boolean; controlsDisabled?: boolean; appearance?: string; selectedCanvasNodes?: { id: string; title: string; preview?: string }[]; onDismissCanvasNode?: (id: string) => void }>
     return Children.toArray(node.props.children).map(findComposer).find(Boolean)
   }
+  Object.assign(view, { initializing: true })
+  assert.equal(findComposer(module.exports.SessionPage!())?.props.disabled, true, '首条消息未确认前不允许第二次发送')
+  assert.equal(findComposer(module.exports.SessionPage!())?.props.controlsDisabled, true, '首条消息未确认前不允许配置竞态')
+  assert.equal(activity(), 'submitting', '初始化期间继续显示提交进度')
+  Object.assign(view, { initializing: false })
   assert.equal(activity(), 'submitting')
   assert.equal(findComposer(module.exports.SessionPage!())?.props.appearance, 'default', '普通会话保留紧凑输入框')
   view.ask = {}

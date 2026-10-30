@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖会话投影、分页状态、共享活动行可见条件、交互卡片、连接与会话模式、文件打开回调与本机 Markdown 展示偏好。
- * [OUTPUT]: 展示消息、本地提交与上传进度、交互和运行提示；消费消息定位或主动发送的贴底请求；用户气泡按偏好排版标题、加粗和代码；保留历史和状态读取重试入口。
+ * [OUTPUT]: 导出复用的本机用户气泡供创建页显示；展示消息、本地提交与上传进度、交互和运行提示；消费消息定位或主动发送的贴底请求；用户气泡按偏好排版标题、加粗和代码；保留历史和状态读取重试入口。
  * [POS]: 会话转录视图；审批不等待无关配置，仅断线禁用；正文可选择复制，操作与元信息禁选；每行独立订阅消息，正文保留文件验证与打开入口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -382,7 +382,7 @@ function TemplateChipPreview({ previewUrl }: { previewUrl?: string }) {
 }
 
 /** local：parts 来自本机草稿，没有设备引用的图片走宿主附件预览（和输入框缩略图同一份缓存），不向执行设备要文件 */
-function UserMessage({ sessionId, id, parts, template, pending, local, onOpenWorkspaceFile, children }: { sessionId: string; id: string; parts: ViewMessage['parts']; template?: { name: string; previewUrl?: string }; pending?: boolean; local?: boolean; onOpenWorkspaceFile?: OpenWorkspaceFile; children: ReactNode }) {
+export function UserMessage({ sessionId, id, parts, template, pending, local, onOpenWorkspaceFile, children }: { sessionId: string; id: string; parts: ViewMessage['parts']; template?: { name: string; previewUrl?: string }; pending?: boolean; local?: boolean; onOpenWorkspaceFile?: OpenWorkspaceFile; children: ReactNode }) {
   const { t } = useTranslation()
   const renderMarkdown = usePrefs(s => s.renderUserMarkdown)
   const visible = visibleUserParts(parts)

@@ -418,6 +418,8 @@ export default {
     renderFailed: 'This message could not be rendered: {{message}}',
     renderRetry: 'Retry rendering',
     renderEmpty: '(no text to show)',
+    creationFailedHint: 'Your text and attachments are preserved. If delivery is uncertain, check pending submissions above before resending.',
+    returnToDraft: 'Return to draft',
     retry: 'Retry',
     delete: 'Delete session',
     thought: 'Reasoning',

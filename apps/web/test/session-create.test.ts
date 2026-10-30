@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实会话 store、宿主能力开关与 ACP 请求替身。
- * [OUTPUT]: 验证关闭设计能力时可创建普通任务，现代版保留媒体与设计 profile。
+ * [OUTPUT]: 验证创建回执提前交接、首条提交门禁及失败释放；验证关闭设计能力时可创建普通任务，现代版保留媒体与设计 profile。
  * [POS]: 会话创建边界回归；覆盖首条消息与能力不可用时的失败行为。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -11,7 +11,7 @@ import type { HostFeatures } from '@monkeyai/host-bridge'
 import { methods } from '@agentclientprotocol/sdk'
 import { createSourceLoader } from './helpers/load-source.ts'
 
-function fixture(features?: Pick<HostFeatures, 'design'>, designAvailable = true) {
+function fixture(features?: Pick<HostFeatures, 'design'>, designAvailable = true, queueWait?: Promise<unknown>) {
   const requests: { method: string; params: any }[] = []
   const unavailable = Object.assign(new Error('Invalid params'), { code: -32602, data: { capability: 'design', reason: 'capability_unavailable' } })
   const agent = { request: async (method: string, params: any) => {
@@ -22,6 +22,7 @@ function fixture(features?: Pick<HostFeatures, 'design'>, designAvailable = true
       if (params._meta.capabilities?.design && !designAvailable) throw unavailable
       return { sessionId: 'created', _meta: { ...params._meta, cwd: params.cwd || '/profile/workspaces/chat' } }
     }
+    if (method === '_monkeyai/session/queue' && params.action === 'add' && queueWait) return await queueWait
     return {}
   } }
   const loader = createSourceLoader({
@@ -48,6 +49,44 @@ test('Win7 未注册设计能力时，默认目录和项目目录均能新建任
     assert.equal(message.params.text, '检查这个文件')
     assert.deepEqual(message.params.attachments, [attachment])
   }
+})
+
+test('创建回执先交给页面，首条消息仍提交中且保留本地占位，确认后才解除初始化', async t => {
+  let resolve!: (value: unknown) => void
+  let created!: (id: string) => void
+  const ready = new Promise<string>(done => { created = done })
+  const f = fixture({ design: false }, true, new Promise(done => { resolve = done }))
+  t.after(() => f.store.getState().reset())
+  let finished = false
+  const result = f.store.getState().create('', 'Task', {}, [{ name: 'a.txt', uri: 'file:///a.txt' }], created).then((id: string) => { finished = true; return id })
+  const id = await ready
+  const view = f.store.getState().views[id]
+  assert.equal(finished, false)
+  assert.equal(view.initializing, true)
+  assert.equal(view.sending, true)
+  assert.equal(view.submission.text, 'Task')
+  assert.equal(view.submission.attachments[0].name, 'a.txt')
+  resolve({})
+  assert.equal(await result, id)
+  assert.equal(f.store.getState().views[id].initializing, false)
+  assert.equal(f.store.getState().views[id].sending, false)
+})
+
+test('首条消息失败后解除初始化，创建回执不重复发布', async t => {
+  let reject!: (error: Error) => void
+  let created!: (id: string) => void
+  const ready = new Promise<string>(done => { created = done })
+  const f = fixture({ design: false }, true, new Promise((_done, fail) => { reject = fail }))
+  t.after(() => f.store.getState().reset())
+  const seen: string[] = []
+  const result = f.store.getState().create('', 'Task', {}, [], (id: string) => { seen.push(id); created(id) })
+  const failed = assert.rejects(result, /submission failed/)
+  const id = await ready
+  reject(new Error('submission failed'))
+  await failed
+  assert.deepEqual(seen, [id])
+  assert.equal(f.store.getState().views[id].initializing, false)
+  assert.equal(f.store.getState().views[id].sending, false)
 })
 
 test('现代宿主和未声明能力开关的旧宿主仍给普通任务启用媒体 profile', async t => {
