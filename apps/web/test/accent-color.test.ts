@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 @monkeyai/ui 的 shadcn.css 与 theme.css、emboss.css、真实偏好仓库、外观设置分区与 ThemeProvider。
- * [OUTPUT]: 验证预设色值、文案、对比度和主题隔离，以及自定义取色、色号、草稿、跨主题切换与根变量清理。浮雕主题下设置弹窗内部控件保持平面，磨砂灰外框浮雕不因此取消。冰川蓝正文是不带色相的中性灰，并关闭液晶亚像素，避免重影；深度不压成近黑，会话名比导航浅一档；冰川蓝浮雕变量不再带模糊半径，用户气泡用实线。
+ * [OUTPUT]: 验证预设色值、文案、对比度和主题隔离，以及自定义取色、色号、草稿、跨主题切换与根变量清理。浮雕主题下设置弹窗内部控件保持平面，磨砂灰外框浮雕不因此取消。冰川蓝正文是不带色相的中性灰，并关闭液晶亚像素，避免重影；深度不压成近黑，设备名和新建会话比任务标题浅一档，任务标题只比正文浅一点；冰川蓝浮雕变量不再带模糊半径，用户气泡用实线。
  * [POS]: 主题色的回归测试；改色值或增删颜色后都要跑。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -160,18 +160,23 @@ test('glacier blue ink stays dark enough that antialiased strokes do not look bl
   const css = readFileSync(new URL('../src/app/emboss.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
   const blue = blocks(css).get(":root[data-theme='century-blue']")
   assert.ok(blue, 'century-blue theme exists')
-  const ink = blue['--emboss-ink']!, quiet = blue['--emboss-ink-quiet']!, soft = blue['--emboss-ink-soft']!, surface = blue['--emboss-surface']!
+  const ink = blue['--emboss-ink']!, quiet = blue['--emboss-ink-quiet']!, nav = blue['--emboss-ink-nav']!, soft = blue['--emboss-ink-soft']!, surface = blue['--emboss-surface']!
   assert.equal(oklch(ink)[1], 0, 'blue-tinted ink fringes into a ghost edge on the cool shell')
   assert.equal(oklch(quiet)[1], 0)
+  assert.equal(oklch(nav)[1], 0)
   assert.equal(oklch(soft)[1], 0)
   assert.ok(oklch(ink)[0] >= 0.32 && oklch(ink)[0] <= 0.36, `body ink ${ink} is either too heavy or washed out`)
-  assert.ok(oklch(quiet)[0] > oklch(ink)[0] && oklch(quiet)[0] < oklch(soft)[0], 'session titles sit between nav text and auxiliary gray')
+  assert.ok(oklch(quiet)[0] > oklch(ink)[0] && oklch(quiet)[0] < oklch(nav)[0], 'task titles are darker than device and new-session labels, but lighter than body ink')
+  assert.ok(oklch(nav)[0] < oklch(soft)[0], 'device and new-session labels stay darker than section labels')
   assert.match(css, /:root\[data-theme='century-blue'\][^{]*\{[^}]*-webkit-font-smoothing:\s*antialiased;/)
   assert.ok(contrast(soft, surface) >= 5.5, `auxiliary ink contrast ${contrast(soft, surface).toFixed(1)} still washes out small text`)
   const session = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([, selectors, body]) => selectors!.includes("data-theme='century-blue'") && selectors!.includes(".sidebar-session > [data-sidebar='menu-button']") && !selectors!.includes('[data-selected]') && /color\s*:/.test(body!))
   assert.ok(session, 'century-blue session titles need an explicit color')
   assert.match(session[2]!, /color:\s*var\(--emboss-ink-quiet\);/)
-  assert.doesNotMatch(session[2]!, /color-mix|sidebar-foreground/, 'session titles must not match nav weight or wash into auxiliary gray')
+  assert.doesNotMatch(session[2]!, /color-mix|sidebar-foreground/, 'session titles must not match body ink or wash into auxiliary gray')
+  const navLabel = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([, selectors, body]) => selectors!.includes("data-theme='century-blue'") && selectors!.includes('.sidebar-device') && selectors!.includes('.sidebar-compose') && /color\s*:/.test(body!))
+  assert.ok(navLabel, 'century-blue device and new-session labels need an explicit color')
+  assert.match(navLabel[2]!, /color:\s*var\(--emboss-ink-nav\);/)
   assert.equal(blocks(css).get(":root[data-theme='textured-gray']")?.['--emboss-ink'], 'oklch(0.92 0.006 264)')
 })
 
@@ -205,8 +210,8 @@ test('glacier blue replaces blurry emboss with an opaque hairline', () => {
   assert.ok(css.indexOf("box-shadow: var(--emboss-raise);") < css.indexOf(home[0]!), 'the owned border must come after the shared outside ring')
   const foot = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([, selectors, body]) => selectors!.trim().startsWith(":root[data-theme='century-blue']") && selectors!.includes('.new-session-entry .composer-footnote') && /border-radius:\s*0;/.test(body!))
   assert.ok(foot, 'glacier blue project bar must not round its own bottom corners')
-  const category = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([, selectors, body]) => selectors!.includes("data-theme='century-blue'") && selectors!.includes('.design-category-row button') && !selectors!.includes('aria-pressed') && /border:\s*1px solid oklch\(0\.88/.test(body!))
-  const selected = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([, selectors, body]) => selectors!.includes('.design-category-row button[aria-pressed=\'true\']') && /border-color:\s*var\(--emboss-edge\)/.test(body!))
+  const category = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([, selectors, body]) => selectors!.includes("data-theme='century-blue'") && selectors!.includes('.design-category-row button') && !selectors!.includes('aria-pressed') && /border:\s*1px solid oklch\(0\.93/.test(body!))
+  const selected = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([, selectors, body]) => selectors!.includes('.design-category-row button[aria-pressed=\'true\']') && /border-color:\s*oklch\(0\.68/.test(body!))
   assert.ok(category, 'resting category pills need a lighter border')
   assert.ok(selected, 'selected category pills need the darker edge')
 })

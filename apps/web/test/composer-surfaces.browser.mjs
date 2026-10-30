@@ -47,7 +47,18 @@ try {
     await page.waitForFunction(theme => document.documentElement.dataset.theme === theme, theme)
     await settle()
     const name = `${theme}-${scene}-${width}`
-    assert.ok((await shadow(frame)).includes('inset'), '输入框只由整体外框承载浮雕')
+    const frameShadow = await shadow(frame)
+    if (theme === 'century-blue' && scene === 'home') {
+      const edge = await frame.evaluate(el => { const s = getComputedStyle(el); return { width: s.borderTopWidth, style: s.borderTopStyle, shadow: s.boxShadow } })
+      assert.equal(edge.width, '0px', '创建任务输入框不要描边')
+      assert.equal(edge.shadow, 'none', '创建任务输入框不要再在外面套一圈影')
+    } else if (theme === 'century-blue') {
+      assert.notEqual(frameShadow, 'none', '冰川蓝输入框外框要有实线')
+      assert.equal(frameShadow.split(/,(?![^()]*\))/).some(layer => {
+        const lengths = [...layer.matchAll(/-?\d+(?:\.\d+)?px/g)].map(match => Number.parseFloat(match[0]))
+        return lengths.length >= 3 && lengths[2] > 0
+      }), false, '冰川蓝输入框不能用模糊浮雕')
+    } else assert.ok(frameShadow.includes('inset'), '输入框只由整体外框承载浮雕')
     assert.equal(await shadow(page.locator('.composer-surface')), 'none')
     await flat(frame.locator('button'))
     for (const pseudo of ['::before', '::after']) {

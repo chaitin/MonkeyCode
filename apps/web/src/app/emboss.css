@@ -1,11 +1,12 @@
 /*
  * [INPUT]: 依赖共享主题变量、根节点的 data-theme/data-accent 和工作台组件选择器。
- * [OUTPUT]: 提供冰川蓝与磨砂灰的外壳、控件、阅读面与展开输入框的深色模糊遮罩；冰川蓝不用带模糊的浮雕，气泡、控件和弹窗改用实色细线，阅读面无颗粒，正文用中性灰而不是偏蓝的深灰，避免笔画边缘出重影，也不压成近黑；会话名比导航浅一档；右键和选择列表用阅读面浅底，不用凹槽深灰；并提高辅助小字的字重与不透明度；审批按钮保持平整，完全信任适配右侧按钮与整宽底栏。会话页头子任务入口保持平整，悬停和展开铺实色浅底。回到最新不套用描边按钮的凸起，只留细边和向下淡阴影。设置弹窗打开时内部按钮、输入、下拉、开关和分段改成平面，冰川蓝外框用实色细线，磨砂灰仍留外框浮雕。创建任务页保持浅阅读面，输入区用更浅的白，项目栏和底角用同一档略深冷白，不描边、不画分隔线。侧栏新建会话不再套描边按钮的外扩阴影框，改回平整，悬停才铺浅底。分类胶囊默认浅边，选中后改用输入框同色深边。冰川蓝默认画布使用冷白阅读面，与外壳区分；工作台圆角变量与面板 22px 一致，壁纸裁切不再沿用 14px。
+ * [OUTPUT]: 提供冰川蓝与磨砂灰的外壳、控件、阅读面与展开输入框的深色模糊遮罩；冰川蓝不用带模糊的浮雕，气泡和控件改用实色细线，弹窗外框改用比遮罩更深的实色边并压暗遮罩，不再靠会被滚动裁掉的外扩细线，阅读面无颗粒，正文用中性灰而不是偏蓝的深灰，避免笔画边缘出重影，也不压成近黑；设备名和新建会话比任务标题浅一档，任务标题只比正文浅一点；右键和选择列表用阅读面浅底，不用凹槽深灰；并提高辅助小字的字重与不透明度；审批按钮保持平整，完全信任适配右侧按钮与整宽底栏。会话页头子任务入口保持平整，悬停和展开铺实色浅底。回到最新不套用描边按钮的凸起，只留细边和向下淡阴影。设置弹窗打开时内部按钮、输入、下拉、开关和分段改成平面，冰川蓝外框用实色细线，磨砂灰仍留外框浮雕。创建任务页保持浅阅读面，输入区用更浅的白，项目栏和底角用同一档略深冷白，不描边、不画分隔线。侧栏新建会话不再套描边按钮的外扩阴影框，改回平整，悬停才铺浅底。分类胶囊默认浅边，选中后改用输入框同色深边。冰川蓝默认画布使用冷白阅读面，与外壳区分；工作台圆角变量与面板 22px 一致，壁纸裁切不再沿用 14px。
  * [POS]: app 的命名主题覆盖层；在共享样式后加载，保留画布节点装饰。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 /* 磨砂灰仍用黏土浮雕：凸起靠左上高光和右下阴影，凹槽反过来。
    冰川蓝浅底上这种软边怎么收都会糊，改用实色细线，不再加模糊半径。
+   弹窗外框不用控件那条 0.76 细线：它和 20% 黑遮罩同色，又画在会被滚动裁掉的外扩阴影上。
    大块聊天和画布不做成一排凸起灰卡。不改画布节点的 --canvas-node-ring / --canvas-node-shadow。
    首页创建任务的项目底栏保留上沿分隔线和略深底色，不跟输入区抹成一层。
    弹窗关闭钮和设置左侧未选中项悬浮铺实色，不用 oklab 混色，否则 Windows 上过渡会停在透明。
@@ -19,10 +20,12 @@
   --emboss-paper: oklch(0.984 0.002 250);
   --emboss-well: oklch(0.925 0.008 250);
   --emboss-control: oklch(0.951 0.006 250);
-  /* 字色不带蓝。偏蓝的灰叠在浅灰蓝底上，抗锯齿边会分成两层。深度停在中灰，避免看成加粗。 */
+  /* 字色不带蓝。偏蓝的灰叠在浅灰蓝底上，抗锯齿边会分成两层。深度停在中灰，避免看成加粗。
+     任务标题用 quiet，只比正文浅一点；设备名和新建会话用 nav，再浅一档。分组标签仍用 soft。 */
   --emboss-ink: oklch(0.34 0 0);
   --emboss-ink-soft: oklch(0.46 0 0);
-  --emboss-ink-quiet: oklch(0.40 0 0);
+  --emboss-ink-quiet: oklch(0.36 0 0);
+  --emboss-ink-nav: oklch(0.40 0 0);
   /* 悬浮用实色。oklab 混色从透明底做过渡时，Windows 经常停在透明，Mac 却能画出浅灰。 */
   --emboss-hover: oklch(0.92 0.008 250);
   /* 浅底上带模糊半径的高光和投影会发虚。边缘用实色细线，不再靠软阴影分界。 */
@@ -262,9 +265,17 @@
   opacity: 1;
 }
 
-/* 会话名比导航浅一档，避免整栏都像加粗；也不再掺七成辅助灰，否则 13px 笔画又发虚。悬停和选中仍走各自的字色。 */
+/* 任务标题比正文浅一点，但比「这台电脑 / 新建会话」深，避免整栏都像加粗。
+   不再掺七成辅助灰，否则 13px 笔画又发虚。悬停和选中不另换字色。 */
 :root[data-theme='century-blue'] .app-sidebar .sidebar-session > [data-sidebar='menu-button'] {
   color: var(--emboss-ink-quiet);
+}
+
+/* 设备名和新建会话是导航，比任务标题浅一档。磨砂灰不跟随。壁纸下也保持这一档，避免字色跳回正文。 */
+:root[data-theme='century-blue'] .app-sidebar .sidebar-compose,
+:root[data-theme='century-blue'] .app-sidebar .sidebar-device [data-sidebar='menu-button'],
+:root[data-theme='century-blue'] .app-sidebar .sidebar-device [data-sidebar='menu-button']:is(:hover, :focus-visible, [aria-expanded='true']) {
+  color: var(--emboss-ink-nav);
 }
 
 /* 圆角、底色和阴影由同一层承载，聚焦时不切换卡片轮廓。 */
@@ -650,6 +661,20 @@
 :root[data-theme='textured-gray'] [data-slot='alert-dialog-content']{
   border: 1px solid oklch(0.62 0.012 264 / 0.55);
   box-shadow: var(--emboss-raise), 0 20px 48px oklch(0.02 0.008 264 / 0.5);
+}
+
+/* 冰川蓝纸面是近白。20% 黑遮罩落在浅壳上正好和 0.76 细线同色，
+   弹窗又开了纵向滚动，外扩 box-shadow 会被圆角裁掉，四边融进窗口。
+   细线改画在 border 上，颜色压过遮罩；遮罩再压暗，圆角外侧才分开。不加模糊投影。 */
+:root[data-theme='century-blue'] [data-slot='dialog-overlay'],
+:root[data-theme='century-blue'] [data-slot='alert-dialog-overlay']{
+  background-color: oklch(0.16 0.01 250 / 0.42);
+}
+
+:root[data-theme='century-blue'] [data-slot='dialog-content'],
+:root[data-theme='century-blue'] [data-slot='alert-dialog-content']{
+  border: 1px solid oklch(0.52 0.016 250);
+  box-shadow: none;
 }
 
 /* 关闭钮和设置左侧条目都是 ghost，悬浮底色走 --muted，和纸面同色。
@@ -1533,7 +1558,7 @@
   background: transparent;
 }
 
-:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .conversation-composer .composer-frame button:not(:where(.composer-send, .bg-primary)):not(:disabled):is(:hover, [aria-expanded='true']),
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .conversation-composer .composer-frame button:not(:where(.composer-send, .bg-primary)):not(.design-selection-chip > button):not(:disabled):is(:hover, [aria-expanded='true']),
 :root:is([data-theme='century-blue'], [data-theme='textured-gray']) .app-sidebar [data-slot='sidebar-inner'] :is(button, a):not(:disabled):is(:hover, [aria-expanded='true']),
 :root:is([data-theme='century-blue'], [data-theme='textured-gray']) .app-sidebar .sidebar-session[data-menu-open] > [data-sidebar='menu-button']{
   background: color-mix(in oklab, var(--emboss-ink) 7%, transparent);
@@ -1567,7 +1592,7 @@
   background: transparent;
   background-image: none;
   box-shadow: none;
-  color: var(--emboss-ink);
+  color: var(--emboss-ink-nav, var(--emboss-ink));
 }
 
 :root:is([data-theme='century-blue'], [data-theme='textured-gray']):not([data-custom-background]) .app-sidebar [data-slot='button'].sidebar-compose.border-border:not(:disabled):is(:hover, :focus-visible, [aria-expanded='true']){
@@ -1615,13 +1640,13 @@
 /* 分类胶囊默认边要浅，选中才加深。不要用输入框那条 0.76 的边，否则每颗都像被选中。 */
 :root[data-theme='century-blue'] html .design-category-row button,
 :root[data-theme='century-blue'] html .design-category-row button:is(:hover, :focus-visible, :active){
-  border: 1px solid oklch(0.88 0.006 250);
+  border: 1px solid oklch(0.93 0.004 250);
   box-shadow: none;
 }
 
 :root[data-theme='century-blue'] html .design-category-row button[aria-pressed='true'],
 :root[data-theme='century-blue'] html .design-category-row button[aria-pressed='true']:is(:hover, :focus-visible, :active){
-  border-color: var(--emboss-edge);
+  border-color: oklch(0.68 0.014 250);
   box-shadow: none;
 }
 

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实下拉验收页、生产样式及本机 Chromium。
- * [OUTPUT]: 验证冰川蓝/质感灰仅配色不同，按钮、列表、选中/禁用/焦点及真实定位一致；图片容器输入框的模型名和比例入口保持平整。
+ * [OUTPUT]: 验证冰川蓝/质感灰的按钮、列表、选中/禁用/焦点及真实定位在尺寸上一致；磨砂灰保留凸起阴影，冰川蓝用实色细线且不能有模糊半径。图片容器输入框的模型名和比例入口保持平整。
  * [POS]: node apps/web/test/dropdowns.browser.mjs；截图保存到临时目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -44,22 +44,29 @@ try {
     await page.locator('[data-slot="select-content"][data-open], [data-slot="dropdown-menu-content"][data-open]').waitFor({ state: 'hidden' })
   }
   const shapes = new Map()
+  const blurry = shadow => shadow !== 'none' && shadow.split(/,(?![^()]*\))/).some(layer => {
+    const lengths = [...layer.matchAll(/-?\d+(?:\.\d+)?px/g)].map(match => Number.parseFloat(match[0]))
+    return lengths.length >= 3 && lengths[2] > 0
+  })
+  let activeTheme
   const sameShape = async (locator, label, width) => {
     const current = await locator.evaluate(el => {
       const s = getComputedStyle(el)
       return {
-        geometry: { width: s.width, height: s.height, radius: s.borderRadius, border: s.borderWidth, padding: s.padding, fontSize: s.fontSize, fontWeight: s.fontWeight, lineHeight: s.lineHeight, opacity: s.opacity, shadow: s.boxShadow.replace(/(?:oklch|rgba?|color)\([^)]*\)/g, '<color>') },
+        geometry: { width: s.width, height: s.height, radius: s.borderRadius, border: s.borderWidth, padding: s.padding, fontSize: s.fontSize, fontWeight: s.fontWeight, lineHeight: s.lineHeight, opacity: s.opacity },
+        shadow: s.boxShadow,
         background: s.backgroundColor,
       }
     })
     const key = `${width}:${label}`
     const reference = shapes.get(key)
     if (reference) {
-      assert.deepEqual(current.geometry, reference.geometry, `${label} 两主题的尺寸、圆角、间距及阴影几何应完全一致`)
+      assert.deepEqual(current.geometry, reference.geometry, `${label} 两主题的尺寸、圆角和间距应完全一致`)
+      if (activeTheme === 'century-blue') assert.equal(blurry(current.shadow), false, `${label} 冰川蓝不能再用模糊阴影`)
       assert.notEqual(current.background, reference.background, `${label} 应保留各自主题底色`)
     } else shapes.set(key, current)
   }
-  for (const width of [1000, 360]) for (const activeTheme of ['textured-gray', 'century-blue']) {
+  for (const width of [1000, 360]) for (activeTheme of ['textured-gray', 'century-blue']) {
     await page.setViewportSize({ width, height: 760 })
     await page.goto(new URL(`/test/dropdown-preview.html?theme=${activeTheme}`, server.resolvedUrls.local[0]).href)
     const trigger = page.getByRole('combobox', { name: '默认选择框', exact: true })
@@ -68,7 +75,10 @@ try {
     const raised = await style(trigger)
     await sameShape(trigger, '下拉按钮', width)
     assert.equal(raised.radius, '14px')
-    assert.equal(raised.shadow.split(/,(?![^()]*\))/).filter(s => !s.includes('inset')).length, 2, '下拉入口必须有外阴影')
+    if (activeTheme === 'century-blue') {
+      assert.equal(blurry(raised.shadow), false, '冰川蓝下拉入口不能用模糊阴影')
+      assert.notEqual(raised.shadow, 'none', '冰川蓝下拉入口仍要有实线边')
+    } else assert.equal(raised.shadow.split(/,(?![^()]*\))/).filter(s => !s.includes('inset')).length, 2, '下拉入口必须有外阴影')
     await trigger.focus()
     assert.equal((await style(trigger)).outlineWidth, '2px', '键盘聚焦可见')
     await trigger.click()
@@ -216,7 +226,7 @@ try {
     }
   }
   assert.deepEqual(errors, [], '验收页不能出现运行时错误')
-  console.log(`通过：冰川蓝/质感灰仅配色不同，按钮与列表尺寸、圆角、间距和阴影几何一致；真实表单/媒体/自定义模型、菜单及子菜单、桌面/窄窗口、边缘翻转、滚动、长列表、模态、顶层与焦点正常，基础主题保持不变。截图：${output}`)
+  console.log(`通过：冰川蓝/质感灰尺寸、圆角和间距一致，冰川蓝不再使用模糊阴影；真实表单/媒体/自定义模型、菜单及子菜单、桌面/窄窗口、边缘翻转、滚动、长列表、模态、顶层与焦点正常，基础主题保持不变。截图：${output}`)
 } finally {
   await browser?.close()
   await server.close()

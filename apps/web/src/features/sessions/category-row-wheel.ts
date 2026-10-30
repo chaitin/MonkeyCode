@@ -1,11 +1,12 @@
 /**
  * [INPUT]: 滚轮的横纵位移、缩放修饰键，以及分类横排当前的滚动范围。
- * [OUTPUT]: 这一格应该增加的横向滚动；放得下、已经到这一端、左右滚或缩放时不返回，调用方不要拦住页面。
+ * [OUTPUT]: 这一格应该增加的横向滚动；上下滚轮按三倍像素翻，避免一格只挪几个像素。放得下、已经到这一端、左右滚或缩放时不返回，调用方不要拦住页面。
  * [POS]: 设计分类横排的滚轮换算，不读 DOM、不渲染。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 
-const LINE_PX = 16
+const LINE_PX = 48
+const PIXEL_GAIN = 3
 
 export type CategoryRowWheel = {
   deltaX: number
@@ -18,7 +19,7 @@ export type CategoryRowWheel = {
   clientWidth: number
 }
 
-/** 上下滚轮换成左右翻。向下滚看到右边，向上滚回到左边。已经到这一端时不翻，把滚动交回页面。 */
+/** 上下滚轮换成左右翻，像素滚轮按三倍走。向下滚看到右边，向上滚回到左边。已经到这一端时不翻，把滚动交回页面。 */
 export function categoryRowWheelDelta(input: CategoryRowWheel): number | undefined {
   if (input.ctrlKey || input.metaKey) return undefined
   const max = input.scrollWidth - input.clientWidth
@@ -28,7 +29,7 @@ export function categoryRowWheelDelta(input: CategoryRowWheel): number | undefin
   if (!Number.isFinite(x) || !Number.isFinite(y)) return undefined
   // 左右滚轮和触控板横滑交给浏览器，避免和原生横向滚动叠成两倍。
   if (Math.abs(x) > Math.abs(y)) return undefined
-  const delta = x + y
+  const delta = x + (input.deltaMode === 0 ? y * PIXEL_GAIN : y)
   if (delta === 0) return undefined
   const next = Math.min(max, Math.max(0, input.scrollLeft + delta))
   if (!Number.isFinite(next) || Math.abs(next - input.scrollLeft) <= 1) return undefined
