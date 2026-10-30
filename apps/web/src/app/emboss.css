@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖共享主题变量、根节点的 data-theme/data-accent 和工作台组件选择器。
- * [OUTPUT]: 提供冰川蓝与磨砂灰的外壳、控件、阅读面与展开输入框的深色模糊遮罩；冰川蓝用短阴影、明确边线和无颗粒阅读面，并提高辅助小字的字重与不透明度；审批按钮保持平整，完全信任适配右侧按钮与整宽底栏。工作台圆角变量与面板 22px 一致，壁纸裁切不再沿用 14px。
+ * [OUTPUT]: 提供冰川蓝与磨砂灰的外壳、控件、阅读面与展开输入框的深色模糊遮罩；冰川蓝用短阴影、明确边线和无颗粒阅读面，并提高辅助小字的字重与不透明度；审批按钮保持平整，完全信任适配右侧按钮与整宽底栏。冰川蓝默认画布使用冷白阅读面，与外壳区分；工作台圆角变量与面板 22px 一致，壁纸裁切不再沿用 14px。
  * [POS]: app 的命名主题覆盖层；在共享样式后加载，保留画布节点装饰。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -221,8 +221,13 @@
 :root[data-theme='century-blue'] .design-canvas-viewport,
 :root[data-theme='textured-gray'] .design-canvas-viewport{
   --canvas-default-bg: transparent;
-  background-color: var(--canvas-bg, transparent);
+  background-color: var(--canvas-bg, var(--canvas-default-bg));
   box-shadow: none;
+}
+
+/* 冰川蓝的默认工作面比外壳亮一档；自选底色和壁纸覆盖仍优先。 */
+:root[data-theme='century-blue'] .design-canvas-viewport{
+  --canvas-default-bg: var(--emboss-paper);
 }
 
 :root[data-theme='century-blue'] .chat-page > [data-slot='page-header'],

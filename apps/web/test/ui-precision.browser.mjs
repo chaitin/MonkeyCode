@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实页面与生产样式、本机 Electron、隔离数据及 Vite 预览。
- * [OUTPUT]: 复核四主题、六档应用缩放及四档模拟设备缩放下的比例、工具可达、页头对齐和输入框展开；截图及报告写临时目录。
+ * [OUTPUT]: 复核四主题、六档应用缩放及四档模拟设备缩放下的比例、工具可达、页头对齐、冰川蓝画布与外壳分层和输入框展开；截图及报告写临时目录。
  * [POS]: node apps/web/test/ui-precision.browser.mjs；本机模拟不代替反馈设备实机验收，不连接真实账号或模型。
  */
 import assert from 'node:assert/strict'
@@ -64,6 +64,15 @@ app.whenReady().then(() => { app.dock?.hide(); const win = new BrowserWindow({ s
           for (const button of layout.buttons) {
             assert.ok(button.x >= layout.canvas.x - 1 && button.right <= layout.canvas.right + 1, name + ': 工具横向不被裁切')
             assert.ok(button.y >= layout.toolbar.y - 1 && button.bottom <= layout.toolbar.bottom + 1, name + ': 工具保持在底板内')
+          }
+          if (theme === 'century-blue') {
+            const surfaces = await page.evaluate(() => ({
+              shell: getComputedStyle(document.querySelector('.design-chat-page')).backgroundColor,
+              canvas: getComputedStyle(document.querySelector('.design-canvas-viewport')).backgroundColor,
+              paper: getComputedStyle(document.querySelector('.design-session-chat')).backgroundColor,
+            }))
+            assert.notEqual(surfaces.canvas, surfaces.shell, name + ': 画布与外壳不能同色')
+            assert.equal(surfaces.canvas, surfaces.paper, name + ': 默认画布使用更亮的冷白阅读面')
           }
           await page.getByRole('button', { name: '帮助指南', exact: true }).click()
           await page.getByRole('menu').waitFor()

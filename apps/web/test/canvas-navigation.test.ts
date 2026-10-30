@@ -28,6 +28,20 @@ test('canvas navigation keeps separate compact buttons without an embossed toolb
   assert.doesNotMatch(emboss, /\.design-canvas-navigation-bar\b/, 'themes must not replace the standalone buttons with a shared plate')
 })
 
+test('glacier canvas default surface stays lighter than the shell without replacing custom colors or wallpaper', () => {
+  const css = readFileSync(new URL('../src/app/emboss.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+  const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+  const viewport = rules.filter(match => match[1].includes(".design-canvas-viewport"))
+  assert.match(viewport[0][2], /background-color:\s*var\(--canvas-bg, var\(--canvas-default-bg\)\);/)
+  assert.match(viewport[0][2], /--canvas-default-bg:\s*transparent;/, 'other embossed themes retain their default')
+  const blue = viewport.find(match => match[1].trim() === ":root[data-theme='century-blue'] .design-canvas-viewport")
+  assert.ok(blue)
+  assert.match(blue[2], /--canvas-default-bg:\s*var\(--emboss-paper\);/)
+  assert.doesNotMatch(blue[2], /--canvas-bg:/, 'saved custom canvas colors must not be overwritten')
+  const wallpaper = readFileSync(new URL('../src/shared/theme/background.css', import.meta.url), 'utf8')
+  assert.match(wallpaper, /html:root\[data-custom-background\] \.app-shell \.design-canvas-viewport\s*\{\s*background-color: var\(--canvas-bg, var\(--theme-surface-veil\)\);/)
+})
+
 test('zoom dropdown does not inherit the generic embossed menu trigger or its outer focus ring', t => {
   const dom = createMarkdownDom()
   t.after(() => dom.close())
