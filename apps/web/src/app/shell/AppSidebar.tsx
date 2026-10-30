@@ -1,10 +1,10 @@
 /**
  * [INPUT]: 依赖会话与项目投影、SidebarBrand、DeviceSwitcher、SidebarUserMenu、名称表单、搜索弹窗开关和壳层传入的宽度保存回调。
- * [OUTPUT]: 提供设备切换、搜索与会话导航，未打开任务也展示后台运行标记；新建入口仅展示图标与名称，点击请求聚焦输入框；提供项目操作、批量选择、底部账号卡片与侧栏调宽。
+ * [OUTPUT]: 提供设备切换、搜索与会话导航，未打开任务也展示后台运行标记；新建入口仅展示图标与名称，点击请求聚焦输入框；会话行悬停展示完整标题、设备、分类和更新时间；提供项目操作、批量选择、底部账号卡片与侧栏调宽。
  * [POS]: 工作台侧栏组合层；品牌展示、底部账号卡片与项目名称表单由子组件承担，搜索本身在 SearchDialog 弹窗里。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { NavLink, useLocation, useNavigate } from 'react-router'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -29,6 +29,7 @@ import {
   PinOffIcon,
   Search01Icon,
 } from '@hugeicons/core-free-icons'
+import { SessionHoverCard, useSessionHoverCard } from './SessionHoverCard'
 import { SidebarBrand } from './SidebarBrand'
 import { useSearchable, useSearchDialog } from './search-dialog'
 import { DeviceSwitcher } from './DeviceSwitcher'
@@ -337,6 +338,7 @@ export function AppSidebar({ onResize }: { onResize?: (width: number) => void } 
       selecting={selected.size > 0}
       menuOpen={menuOpenFor('session', session.id)}
       menu={sessionMenu(session)}
+      projectName={session.projectId ? projects.find(project => project.id === session.projectId)?.name : undefined}
       onSelect={(range) => toggle(session, range)}
     />
   )
@@ -705,7 +707,7 @@ function useBadgeRollups(groups: SessionSummary[][]): (BadgeRollup | null)[] {
   }), [encoded, t])
 }
 
-function SessionSidebarItem({ session: s, pathname, selected, selecting, menuOpen, menu, onSelect }: {
+function SessionSidebarItem({ session: s, pathname, selected, selecting, menuOpen, menu, projectName, onSelect }: {
   session: SessionSummary
   pathname: string
   selected: boolean
@@ -715,19 +717,36 @@ function SessionSidebarItem({ session: s, pathname, selected, selecting, menuOpe
   menuOpen: boolean
   /** ⋯ 里的条目，和右键菜单是同一份 */
   menu: ReactNode
+  /** 会话所属项目；没有项目时卡片改用任务类型 */
+  projectName?: string
   onSelect(range: boolean): void
 }) {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const location = useLocation()
   const status = useSessions(state => badgeOf(s, state))
+  const hover = useSessionHoverCard(menuOpen)
+  const cardId = useId()
   const to = `/sessions/${s.id}`
   const archived = isArchived(s)
   const label = sessionLabel(s, t('nav.newSession'))
+  const designType = s.design ? s.design.initialArtifactType || s.design.designType || 'unspecified-design' : undefined
   return (
-    <SidebarMenuItem className="sidebar-session" data-context-session={s.id} data-menu-open={menuOpen || undefined}>
+    <SidebarMenuItem
+      className="sidebar-session"
+      data-context-session={s.id}
+      data-menu-open={menuOpen || undefined}
+      onMouseEnter={event => hover.onRowEnter(event.currentTarget)}
+      onMouseLeave={hover.onRowLeave}
+      onFocus={event => {
+        const target = event.target
+        if (target instanceof Element && target.matches(':focus-visible')) hover.onRowFocus(event.currentTarget)
+      }}
+      onBlur={hover.onRowBlur}
+    >
       <SidebarMenuButton isActive={pathname === to} data-selected={selected || undefined} data-archived={archived || undefined} render={<NavLink to={to}
-        // Shift 点击时不让浏览器选中文字
+        aria-describedby={hover.anchor ? cardId : undefined}
+        // Shift 点击时不让浏览器选中文字。不放原生 title，否则浏览器提示会盖住悬停卡片。
         onMouseDown={event => { if (event.shiftKey) event.preventDefault() }}
         onClick={event => {
           if (event.defaultPrevented || event.button !== 0 || event.altKey) return
@@ -739,7 +758,7 @@ function SessionSidebarItem({ session: s, pathname, selected, selecting, menuOpe
             return
           }
           void navigate(to, { flushSync: true, replace: location.pathname === to && !location.search && !location.hash })
-        }} />} title={s.cwd}>
+        }} />}>
         <span className="inline-flex size-3.5 shrink-0 items-center justify-center" aria-hidden="true">
           <HugeiconsIcon icon={s.design ? AiBeautifyIcon : BubbleChatIcon} size={14} strokeWidth={1.6} className="text-muted-foreground" />
         </span>
@@ -756,6 +775,18 @@ function SessionSidebarItem({ session: s, pathname, selected, selecting, menuOpe
           {menu}
         </DropdownMenuContent>
       </DropdownMenu>
+      {hover.anchor && (
+        <SessionHoverCard
+          id={cardId}
+          anchor={hover.anchor}
+          title={label}
+          projectName={projectName}
+          designType={designType}
+          updatedAt={s.updatedAt}
+          onPointerEnter={hover.onCardEnter}
+          onPointerLeave={hover.onCardLeave}
+        />
+      )}
     </SidebarMenuItem>
   )
 }

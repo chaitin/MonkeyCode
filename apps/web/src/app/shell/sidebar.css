@@ -535,3 +535,93 @@
     right: 50px;
   }
 }
+
+/* 会话悬停信息卡：挂在行外，用弹出层底色，不跟侧栏底混在一起。左侧或右侧的透明桥盖住间隙，鼠标移进卡片时不会中途收起。 */
+.sidebar-session-card {
+  position: fixed;
+  z-index: 30;
+  box-sizing: border-box;
+  width: max-content;
+  min-width: 220px;
+  max-width: min(280px, calc(100vw - 24px));
+  margin: 0;
+  padding: 12px 14px 11px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow:
+    0 1px 2px color-mix(in oklab, var(--foreground) 6%, transparent),
+    0 8px 24px color-mix(in oklab, var(--foreground) 10%, transparent);
+  pointer-events: auto;
+}
+.sidebar-session-card::before {
+  content: '';
+  position: absolute;
+}
+.sidebar-session-card[data-side='right']::before {
+  top: 0;
+  bottom: 0;
+  left: -16px;
+  width: 16px;
+}
+.sidebar-session-card[data-side='left']::before {
+  top: 0;
+  bottom: 0;
+  right: -16px;
+  width: 16px;
+}
+.sidebar-session-card[data-side='below']::before {
+  top: -16px;
+  right: 0;
+  left: 0;
+  height: 16px;
+}
+.sidebar-session-card[data-side='above']::before {
+  right: 0;
+  bottom: -16px;
+  left: 0;
+  height: 16px;
+}
+.sidebar-session-card-title {
+  margin: 0 0 10px;
+  font-size: 14px;
+  font-weight: var(--weight-medium);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.sidebar-session-card-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-width: 0;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 18px;
+}
+.sidebar-session-card-row + .sidebar-session-card-row {
+  margin-top: 6px;
+}
+.sidebar-session-card-location {
+  min-width: 0;
+}
+.sidebar-session-card-tag {
+  max-width: 100%;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--muted);
+  color: var(--foreground);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sidebar-session-card[data-placed] {
+    animation: sidebar-session-card-in 140ms ease;
+  }
+}
+@keyframes sidebar-session-card-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}

@@ -92,6 +92,7 @@ export default {
     pinFailed: 'Could not pin the session',
     archiveFailed: 'Could not archive the session',
     flagsPartialFailed: '{{failed}} of {{total}} sessions failed and were restored',
+    sessionUpdated: 'Updated {{time}}',
   },
   common: { cancel: 'Cancel', confirm: 'Confirm', save: 'Save' },
   support: {

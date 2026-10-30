@@ -89,6 +89,7 @@ export default {
     pinFailed: '置顶失败',
     archiveFailed: '归档失败',
     flagsPartialFailed: '{{total}} 个会话中有 {{failed}} 个失败，已恢复原状',
+    sessionUpdated: '更新于 {{time}}',
   },
   common: { cancel: '取消', confirm: '确定', save: '保存' },
   support: {
