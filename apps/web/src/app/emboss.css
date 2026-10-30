@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖共享主题变量、根节点的 data-theme/data-accent 和工作台组件选择器。
- * [OUTPUT]: 提供冰川蓝与磨砂灰的外壳、控件、阅读面与展开输入框的深色模糊遮罩；冰川蓝用短阴影、明确边线和无颗粒阅读面，并提高辅助小字的字重与不透明度；审批按钮保持平整，完全信任适配右侧按钮与整宽底栏。冰川蓝默认画布使用冷白阅读面，与外壳区分；工作台圆角变量与面板 22px 一致，壁纸裁切不再沿用 14px。
+ * [OUTPUT]: 提供冰川蓝与磨砂灰的外壳、控件、阅读面与展开输入框的深色模糊遮罩；冰川蓝用短阴影、明确边线和无颗粒阅读面，并提高辅助小字的字重与不透明度；审批按钮保持平整，完全信任适配右侧按钮与整宽底栏。会话页头子任务入口保持平整，悬停和展开铺实色浅底。工作台圆角变量与面板 22px 一致，壁纸裁切不再沿用 14px。
  * [POS]: app 的命名主题覆盖层；在共享样式后加载，保留画布节点装饰。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -221,13 +221,8 @@
 :root[data-theme='century-blue'] .design-canvas-viewport,
 :root[data-theme='textured-gray'] .design-canvas-viewport{
   --canvas-default-bg: transparent;
-  background-color: var(--canvas-bg, var(--canvas-default-bg));
+  background-color: var(--canvas-bg, transparent);
   box-shadow: none;
-}
-
-/* 冰川蓝的默认工作面比外壳亮一档；自选底色和壁纸覆盖仍优先。 */
-:root[data-theme='century-blue'] .design-canvas-viewport{
-  --canvas-default-bg: var(--emboss-paper);
 }
 
 :root[data-theme='century-blue'] .chat-page > [data-slot='page-header'],
@@ -627,7 +622,7 @@
   box-shadow: var(--emboss-raise-sm);
 }
 
-/* 两种浮雕主题共用凸起下拉按钮与列表结构；权限入口保留状态色，画布下载保留半透明底，缩放、附件和容器模型/比例入口保留平整按钮，不覆盖锚点或展开方向。 */
+/* 两种浮雕主题共用凸起下拉按钮与列表结构；权限入口保留状态色，画布下载保留半透明底，缩放、附件、容器模型/比例入口和页头子任务入口保留平整按钮，不覆盖锚点或展开方向。 */
 :root:is([data-theme='century-blue'], [data-theme='textured-gray']) button:is(
   [data-slot='select-trigger'],
   [data-slot='dropdown-menu-trigger'],
@@ -637,7 +632,7 @@
   .design-resource-trigger,
   .media-model-trigger,
   .design-grid-picker-trigger
-):not(.design-navigation-zoom, .composer-attachment, .composer-permission, .design-canvas-node-download){
+):not(.design-navigation-zoom, .composer-attachment, .composer-permission, .design-canvas-node-download, .subagent-menu-trigger){
   border-color: transparent;
   border-radius: 14px;
   background: var(--emboss-control);
@@ -654,9 +649,25 @@
   .design-resource-trigger,
   .media-model-trigger,
   .design-grid-picker-trigger
-):not(.design-navigation-zoom, .design-canvas-node-download):focus-visible{
+):not(.design-navigation-zoom, .design-canvas-node-download, .subagent-menu-trigger):focus-visible{
   outline: 2px solid var(--ring);
   outline-offset: 2px;
+}
+
+/* 页头子任务和旁边的浏览器、工作区一样是扁平文字按钮。它同时是弹出触发器，否则会套上凸起底。
+   悬停和展开铺实色，不用 muted：它和纸面同色，从透明过渡时 Windows 会停在透明。
+   全局按钮焦点规则会清掉描边，这里按扁平按钮把描边加回来，不恢复凸起阴影。 */
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .subagent-menu-trigger,
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .subagent-menu-trigger:is(:hover, :active, :focus-visible, [aria-expanded='true']){
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .subagent-menu-trigger:not(:disabled):is(:hover, [aria-expanded='true']){
+  background-color: var(--emboss-hover);
+  box-shadow: none;
+  transition-duration: 0s;
 }
 
 /* 图片、视频容器输入框已经整块浮起。模型和比例再做成凸起胶囊，会在纸面上叠出两颗肥皂。
@@ -1039,6 +1050,15 @@
 :root[data-theme='textured-gray'] html .app-sidebar [data-sidebar='menu-button']:focus-visible{
   border-color: transparent;
   outline: none;
+  --tw-ring-shadow: 0 0 #0000;
+  --tw-ring-offset-shadow: 0 0 #0000;
+}
+
+/* 上面的通用规则会清掉按钮描边。子任务入口已经退出凸起焦点，这里补回扁平描边，不恢复阴影。 */
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) button.subagent-menu-trigger:focus-visible{
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  box-shadow: none;
   --tw-ring-shadow: 0 0 #0000;
   --tw-ring-offset-shadow: 0 0 #0000;
 }

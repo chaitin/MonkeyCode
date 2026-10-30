@@ -7,7 +7,7 @@
 - `session-list-sync.test.ts`：验证跨窗口创建、摘要更新、后台运行标记与完成提醒；创建回执不得覆盖已确认状态；列表读取期间重放增删改通知，并合并并发读取；覆盖账号切换与失败重试。
 - `session-creation-page.test.ts`：验证创建前即展示原文附件与状态，创建成功替换真实路由、交接未卸载时不回首页、真实路由落地后回收及返回历史正确、重复清理不影响其他任务，失败返回原稿，离开后不抢导航，刷新不重放请求。
 
-- `ui-precision.browser.mjs`：隔离 Electron 的四主题视觉回归；覆盖六档应用缩放和四档模拟设备缩放，检查画布/对话占比、工具条可达、页头居中、图片输入紧凑与展开、长描述保留、冰川蓝画布与外壳分层及小字样式；报告和截图写临时目录，不能代替反馈设备实机验收。
+- `ui-precision.browser.mjs`：隔离 Electron 的四主题视觉回归；覆盖六档应用缩放和四档模拟设备缩放，检查画布/对话占比、工具条可达、页头居中、图片输入紧凑与展开、长描述保留及冰川蓝小字样式；报告和截图写临时目录，不能代替反馈设备实机验收。
 
 - `design-media-upload.test.ts`：设计二进制上传的原始 Blob、动态票据、目标隔离、远程拒绝、取消、HTTP 错误和确认偏移；错误不重试，不触碰 MCP 和通知。
 - `capabilities.test.ts`：真实 MCP SDK 的 HTTP 413 不被 Connection closed 覆盖，不关闭并发请求或重复提交，保留通知恢复。`media-project-canvas-export.test.ts` 覆盖 88 秒 WAV 的分块原字节传输、本地 30 MiB 限额以及两个分离上传的失败回收；`design-canvas-video.test.ts` / `canvas-lock-isolation.test.ts` 验证分离用上传凭证一次提交及独立任务锁。
@@ -322,7 +322,7 @@
 - `session-skill-commands.test.ts`：回归场景包括：skill commands come from the expert first, then enabled library skills with a real command name; case-insensitive name clashes are dropped。
 - `session-create.test.ts`：验证创建回执先于首条提交确认、初始化门禁与失败释放；验证宿主关闭设计能力时普通任务与首条消息可提交；现代版保留媒体、设计 profile 和能力缺失报错。
 - `session-store.test.ts`：验证模式失败后重读已确认值且不重发变更；文件摘要在分页和实时变化期间保留，输入入队前占位持续到运行时确认。
-- `session-tasks-ui.test.ts`：回归场景包括：the task list groups running and finished work, opens sub-agent transcripts, stops commands and shows their live output。
+- `session-tasks-ui.test.ts`：回归场景包括：the task list groups running and finished work, opens sub-agent transcripts, stops commands and shows their live output；页头子任务入口在冰川蓝和磨砂灰不套用弹出按钮凸起，悬停铺实色，键盘焦点保留描边。
 - `session-ui-state.test.ts`：验证会话独立保存聊天、画布与工作区视图状态。
 - `session-views-lru.test.ts`：回归场景包括：opening many sessions keeps the current one plus the most recent few and reloads evicted ones on return。
 - `settings-editors.test.ts`：专家与技能通过共享创建向导分流，技能手动编辑、ZIP 和文件夹导入沿用预览与确认链路；更多操作里的 Markdown 排版开关默认勾选，点一下关掉且菜单不收起，并把布尔值交给宿主。回归场景包括：capability skills offer only additional skills and omit expert metadata and native supplied skills；共享弹窗分组标签页不输入关键词即按树列出分组（根组置顶且可共享给全部成员、子组嵌套并按名称排序、上级已共享的下级有标记）、切换标签不重复加载、关键词搜索平铺与清空恢复树，以及旧服务端不支持列出时的提示与重试；技能导入结果把 skill_package_rejected 翻成固定提示；专家依赖列表的查找框按标识、命令名、slug、显示名和各语言名称/描述过滤，只影响当前列表，无匹配有提示，收起后保留筛选以便直接勾选结果，重新打开保留检索词，清空才恢复全部行；技能与连接器显示名被翻译时括号里补命令名或服务端 slug，未翻译或缺 slug 时不补；专家信息弹窗按本地化描述显示头部，空规则整块隐藏，技能两列卡片、连接器三列无边框图标墙，角色设定限高 480px 并在卡片内滚动；该版式与导入预览共用（导入预览保留逐 slug 的映射下拉）。

@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { createElement, act } from 'react'
 import type { SessionTask } from '@monkeyai/protocol'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
@@ -290,4 +291,38 @@ test('reading a command output survives the re-render that reading itself causes
   assert.equal(reads.length, 1, 'an unrelated re-render must not restart the poll')
   await act(async () => { deliver('vite ready in 312 ms') })
   assert.equal(container.querySelector('.task-list-output')?.textContent, 'vite ready in 312 ms', 'the in-flight read must land, not be discarded')
+})
+
+test('header subtask trigger stays flat in glacier and frosted themes', t => {
+  const dom = createMarkdownDom()
+  t.after(() => dom.close())
+  const css = readFileSync(new URL('../src/app/emboss.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+  const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+  const raised = rules.filter(match => match[1].includes('button:is(') && match[1].includes("[data-slot='popover-trigger']"))
+  assert.equal(raised.length, 2)
+  const selector = (rule: RegExpMatchArray) => rule[1].trim().replaceAll(':focus-visible', ':focus')
+  const trigger = document.createElement('button')
+  trigger.className = 'subagent-menu-trigger'
+  trigger.dataset.slot = 'popover-trigger'
+  const regular = trigger.cloneNode() as HTMLButtonElement
+  regular.className = ''
+  document.body.append(trigger, regular)
+  for (const theme of ['century-blue', 'textured-gray']) {
+    document.documentElement.dataset.theme = theme
+    trigger.focus()
+    assert.ok(raised.every(match => !trigger.matches(selector(match))), `${theme}: subtask entry must not use the raised popover trigger`)
+    regular.focus()
+    assert.ok(raised.every(match => regular.matches(selector(match))), `${theme}: other popover triggers keep the raised treatment`)
+    const focusRule = rules.find(match => match[1].includes('button.subagent-menu-trigger:focus-visible'))
+    assert.ok(focusRule, `${theme}: keyboard focus must keep an outline`)
+    assert.match(focusRule[2], /outline:\s*2px solid var\(--ring\)/)
+    assert.match(focusRule[2], /box-shadow:\s*none/)
+    trigger.focus()
+    assert.ok(trigger.matches(selector(focusRule)), `${theme}: focused subtask entry must use the flat outline`)
+  }
+  const hover = rules.find(match => match[1].includes('.subagent-menu-trigger:not(:disabled):is(:hover, [aria-expanded=\'true\'])'))
+  assert.ok(hover, 'hover and open states need a solid fill')
+  assert.match(hover[2], /background-color:\s*var\(--emboss-hover\)/)
+  assert.match(hover[2], /box-shadow:\s*none/)
+  assert.match(hover[2], /transition-duration:\s*0s/)
 })
