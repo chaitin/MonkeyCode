@@ -1,5 +1,5 @@
 {
-  "revision": "f713de21e9a2167c744408bbd909e0a9f37faf4a",
+  "revision": "157b0fb01de438a09f1de0c48cc899ca869ac3c7",
   "models": {
     "gpt-4o": {
       "context_window": 128000,
@@ -55,7 +55,8 @@
         "max"
       ],
       "protocols": {
-        "anthropic": {}
+        "anthropic": {},
+        "openai-responses": {}
       }
     },
     "model:*gpt-6-luna*": {
