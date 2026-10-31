@@ -532,3 +532,20 @@ test('custom colors remain readable for pale, saturated and neutral input colors
     }
   }
 })
+
+test('glacier blue account card does not inherit the compact list skin', () => {
+  const css = readFileSync(new URL('../src/app/emboss.css', import.meta.url), 'utf8')
+  const card = ":root[data-theme='century-blue'] .sidebar-account-card[data-slot='dropdown-menu-content']{"
+  const compact = 'padding: 3px;'
+  assert.ok(css.includes(card), 'account card must keep its own padding')
+  const cardBody = css.slice(css.indexOf(card), css.indexOf('}', css.indexOf(card)))
+  assert.ok(cardBody.includes('padding: 8px;'))
+  assert.ok(cardBody.includes('border-radius: 12px;'))
+  assert.ok(cardBody.includes('background: var(--emboss-paper);'))
+  assert.ok(cardBody.includes('border-color: var(--emboss-menu-border);'))
+  assert.ok(css.indexOf(compact) < css.indexOf(card), 'card padding must come after the compact list skin')
+  const action = ":root[data-theme='century-blue'] .sidebar-account-card [data-slot='dropdown-menu-item'].sidebar-account-action:not(.is-solid){"
+  const actionBody = css.slice(css.indexOf(action), css.indexOf('}', css.indexOf(action)))
+  assert.ok(actionBody.includes('border-color: var(--emboss-menu-border);'))
+  assert.equal(actionBody.includes('var(--border)'), false)
+})
