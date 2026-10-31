@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 多面板工作台类名与现有主题变量。
- * [OUTPUT]: 侧栏展开时竖排显示 16px 图标和名称，图标槽固定，名称不再被提示字挤开；收起时只留图标；面板标题不写画布、浏览器等文字。只使用 Chromium 108 支持的布局。深色主题下设计画布面板用和对话相同的圆角和细边，收成一张看得见的圆角矩形。磨砂灰里打开的工具不用主题色，字、图标和底都是不带色相的灰，这条必须写在按钮自己的样式里，不能只写在主题覆盖层，否则后加载的主题色会盖回去。
+ * [OUTPUT]: 侧栏展开时竖排显示 16px 图标和名称，图标槽固定，名称不再被提示字挤开；收起时只留图标；面板标题不写画布、浏览器等文字。只使用 Chromium 108 支持的布局。深色主题下设计画布面板用和对话相同的圆角和细边，收成一张看得见的圆角矩形。磨砂灰和深色里打开的工具不用主题色，字、图标和底都是不带色相的灰，也不画主题色焦点框。这条必须写在按钮自己的样式里，不能只写在主题覆盖层，否则后加载的主题色会盖回去。
  * [POS]: WorkbenchPanels 的共享样式。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -12,13 +12,30 @@
 .workbench-tool-button:hover:not(:disabled) { color: var(--foreground); background: var(--muted); }
 /* 这条必须跟在上面两行后面。主题文件里的覆盖比这里先加载，压不住字和图标上的主题色。 */
 :root[data-theme='textured-gray'] .workbench-tool-button[aria-pressed='true'],
-:root[data-theme='textured-gray'] .workbench-tool-button[aria-pressed='true']:is(:hover, :focus-visible, :active) {
+:root[data-theme='textured-gray'] .workbench-tool-button[aria-pressed='true']:is(:hover, :focus, :focus-visible, :active) {
   color: oklch(0.92 0 0);
   background: oklch(0.36 0 0);
+  outline: none;
 }
 :root[data-theme='textured-gray'] .workbench-tool-button[aria-pressed='true'] :is(svg, .session-header-action-label) {
   color: oklch(0.92 0 0);
   background: transparent;
+}
+:root[data-theme='textured-gray'] .app-sidebar [data-slot='sidebar-inner'] button.workbench-tool-button[aria-pressed='true']:is(:focus, :focus-visible) {
+  outline: none;
+}
+html.dark:not([data-theme='textured-gray']) .workbench-tool-button[aria-pressed='true'],
+html.dark:not([data-theme='textured-gray']) .workbench-tool-button[aria-pressed='true']:is(:hover, :focus, :focus-visible, :active) {
+  color: oklch(0.92 0 0);
+  background: oklch(0.28 0 0);
+  outline: none;
+}
+html.dark:not([data-theme='textured-gray']) .workbench-tool-button[aria-pressed='true'] :is(svg, .session-header-action-label) {
+  color: oklch(0.92 0 0);
+  background: transparent;
+}
+html.dark:not([data-theme='textured-gray']) .workbench-tool-button:focus-visible {
+  outline-color: oklch(0.62 0 0);
 }
 .workbench-tool-button:disabled { opacity: .5; cursor: not-allowed; }
 .workbench { display: flex; flex-direction: column; height: 100%; width: 100%; min-width: 0; min-height: 0; overflow: hidden; }

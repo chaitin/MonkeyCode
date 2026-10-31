@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 @monkeyai/ui 的 shadcn.css 与 theme.css、emboss.css、真实偏好仓库、外观设置分区与 ThemeProvider。
- * [OUTPUT]: 验证预设色值、文案、对比度和主题隔离，以及自定义取色、色号、草稿、跨主题切换与根变量清理。浮雕主题下设置弹窗内部控件保持平面，磨砂灰外框浮雕不因此取消。冰川蓝正文是不带色相的中性灰，并关闭液晶亚像素，避免重影；深度不压成近黑，设置弹窗打开时正文和说明比外壳更深，仍不带色相，侧栏不跟随；设备名和新建会话比任务标题浅一档，任务标题只比正文浅一点；带选择按钮的组合框聚焦时仍保留和普通输入槽同一档凹槽；冰川蓝账户卡片不套紧凑列表的 3px 内边距，查看积分用菜单浅边；冰川蓝浮雕变量不再带模糊半径，用户气泡不描边，比阅读面略浅，靠一点向下的阴影分开。创建任务的底角覆盖必须直接挂在根节点上，不能再写一层 html，否则纸色会从左右下角露出来。冰川蓝创建任务卡片常驻一条很淡的实色边，悬浮和输入时加深，选择器同样直接挂在根节点上。磨砂灰侧栏打开的工具选中不用主题色，底和字都是不带色相的灰。
+ * [OUTPUT]: 验证预设色值、文案、对比度和主题隔离，以及自定义取色、色号、草稿、跨主题切换与根变量清理。浮雕主题下设置弹窗内部控件保持平面，磨砂灰外框浮雕不因此取消。冰川蓝正文是不带色相的中性灰，并关闭液晶亚像素，避免重影；深度不压成近黑，设置弹窗打开时正文和说明比外壳更深，仍不带色相，侧栏不跟随；设备名和新建会话比任务标题浅一档，任务标题只比正文浅一点；带选择按钮的组合框聚焦时仍保留和普通输入槽同一档凹槽；冰川蓝账户卡片不套紧凑列表的 3px 内边距，查看积分用菜单浅边；冰川蓝浮雕变量不再带模糊半径，用户气泡不描边，比阅读面略浅，靠一点向下的阴影分开。创建任务的底角覆盖必须直接挂在根节点上，不能再写一层 html，否则纸色会从左右下角露出来。冰川蓝创建任务卡片常驻一条很淡的实色边，悬浮和输入时加深，选择器同样直接挂在根节点上。磨砂灰和深色侧栏打开的工具选中不用主题色，底和字都是不带色相的灰，也不画主题色焦点框；按钮自己的样式在主题覆盖之后仍保持这一档，图标和名称不再单独留主题色。
  * [POS]: 主题色的回归测试；改色值或增删颜色后都要跑。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -194,6 +194,24 @@ test('frosted gray sidebar tool selection stays neutral gray instead of the acce
   const wash = css.indexOf(".app-sidebar [data-slot='sidebar-inner'] :is(button, a):not(:disabled):is(:hover, [aria-expanded='true'])")
   const selected = css.indexOf("button.workbench-tool-button[aria-pressed='true']")
   assert.ok(wash >= 0 && selected > wash, 'the neutral selection must come after the shared sidebar wash so equal specificity still wins')
+  const buttonCss = readFileSync(new URL('../src/features/workspace/workbench.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+  const accent = buttonCss.indexOf(".workbench-tool-button[aria-pressed='true'] { color: var(--primary-text)")
+  const neutral = buttonCss.indexOf(":root[data-theme='textured-gray'] .workbench-tool-button[aria-pressed='true']")
+  assert.ok(accent >= 0 && neutral > accent, 'the button stylesheet loads after the theme file, so the neutral color has to live there and come after the accent color')
+  const glyph = [...buttonCss.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([, selectors, body]) => selectors!.includes("data-theme='textured-gray'") && selectors!.includes('.session-header-action-label') && /color\s*:/.test(body!))
+  assert.ok(glyph, 'icon and label need their own neutral color, or they keep the accent')
+  assert.match(glyph[2]!, /color:\s*oklch\(0\.92 0 0\);/)
+  assert.match(glyph[2]!, /background:\s*transparent;/)
+  assert.doesNotMatch(glyph[1]!, /century-blue/)
+  const dark = [...buttonCss.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([, selectors, body]) => selectors!.includes('html.dark:not([data-theme=\'textured-gray\'])') && selectors!.includes(".workbench-tool-button[aria-pressed='true']") && /background\s*:/.test(body!) && !selectors!.includes('.session-header-action-label'))
+  assert.ok(dark, 'plain dark theme needs its own neutral tool selection')
+  assert.match(dark[2]!, /background:\s*oklch\(0\.28 0 0\);/)
+  assert.match(dark[2]!, /color:\s*oklch\(0\.92 0 0\);/)
+  assert.match(dark[2]!, /outline:\s*none;/)
+  assert.doesNotMatch(dark[2]!, /primary|ring/)
+  const darkGlyph = [...buttonCss.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([, selectors, body]) => selectors!.includes('html.dark:not([data-theme=\'textured-gray\'])') && selectors!.includes('.session-header-action-label') && /color\s*:/.test(body!))
+  assert.ok(darkGlyph, 'dark theme icon and label must not keep the accent')
+  assert.match(darkGlyph[2]!, /color:\s*oklch\(0\.92 0 0\);/)
 })
 
 test('glacier blue settings text is darker neutral gray so the antialiased edge stays a hairline', () => {
