@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖登录地址的纯函数解析模块。
- * [OUTPUT]: 验证手动地址校验、空值与历史账号地址回填。
+ * [OUTPUT]: 验证地址校验、清空输入、首次默认地址与历史地址优先。
  * [POS]: 登录地址契约回归；不发送请求或读取账号文件。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -19,7 +19,7 @@ const module: any = {}
 new Function('require', 'exports', code)(() => { throw new Error('servers.ts 不该有运行时依赖') }, module)
 const { draftFrom, resolveServer } = module
 
-test('服务器仅按输入地址规范化，不使用固定服务器', () => {
+test('服务器按当前输入地址规范化', () => {
   assert.deepEqual(resolveServer('ai.acme.com'), {
     server: { kind: 'private', url: 'https://ai.acme.com' }, invalid: false, insecure: false,
   })
@@ -35,8 +35,9 @@ test('没填不算错，填错才标红；http 地址提示明文风险但仍可
   assert.equal(insecure.invalid, false)
 })
 
-test('首次打开留空，历史账号无论类型都回填地址', () => {
-  assert.equal(draftFrom(null), '')
+test('无历史记录时预填默认地址，历史账号无论类型都优先回填', () => {
+  assert.equal(draftFrom(null), 'https://demo.work.baizhi.cloud')
+  assert.equal(draftFrom(undefined), 'https://demo.work.baizhi.cloud')
   assert.equal(draftFrom({ kind: 'official', url: 'https://monkeyai.chaitin.cn' }), 'https://monkeyai.chaitin.cn')
   assert.equal(draftFrom({ kind: 'private', url: 'https://ai.acme.com' }), 'https://ai.acme.com')
 })

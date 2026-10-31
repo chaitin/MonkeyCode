@@ -178,7 +178,7 @@
 - `acp-connection.test.ts`：实际 SDK 与 Desktop 票据缓存验证重连前文件域名刷新、在途旧续期及账号切换隔离；覆盖请求大小和 HTTP 资源分流，握手失败最多额外核验一次。
 - `acp-timeout.test.ts`：验证请求期限、超时定位字段与单次上报；宿主缺失、同步异常及 IPC 拒绝均保留原超时结果，迟到和正常回复不追加日志。
 - `attachment-image.test.ts`：图片按需读取、缩放保存与文件身份变化回归；迟到响应不替换另一设备的图片。
-- `auth-servers.test.ts`：验证手动地址规范化、空值与历史账号地址回填，不默认选择固定服务器。
+- `auth-servers.test.ts`：验证首次默认地址、历史地址优先和当前输入校验；清空输入不回退默认地址。
 - `billing-panel.test.ts`：余额详情与原值复制、刷新后复制新值、剪贴板失败、精确明细展开、过期余额、重新登录和轮询生命周期。
 - `billing-preview.html`：账单界面浏览器预览的 HTML 入口。
 - `billing-preview.ts`：账单界面预览，可用 balance 指定精确余额；ACP 与桌面账号代理共用合成应答，不连接真实计费服务。

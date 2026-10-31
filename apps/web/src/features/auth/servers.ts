@@ -1,17 +1,19 @@
 /**
  * [INPUT]: 接收用户填写的地址或历史服务器配置。
- * [OUTPUT]: 提供地址草稿回填、服务器解析与地址规范化。
- * [POS]: 登录地址的唯一校验边界；新连接统一按手动地址生成配置。
+ * [OUTPUT]: 提供初始地址选择、服务器解析与地址规范化。
+ * [POS]: 登录地址的唯一校验边界；历史地址优先，无历史记录时预填默认地址。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { ServerConfig } from '@monkeyai/host-bridge'
 
+const DEFAULT_SERVER_URL = 'https://demo.work.baizhi.cloud'
+
 // 允许 localhost、域名和 IP 地址；普通单标签主机名不在允许范围内。
 const HOSTNAME_RE = /^(?:localhost|(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?|\d{1,3}(?:\.\d{1,3}){3}|\[[0-9a-f:]+\])$/i
 
-/** 历史账号只回填地址；首次打开留空，placeholder 不作为实际登录地址。 */
+/** 优先回填历史地址；无历史记录时预填默认地址，之后由用户编辑。 */
 export function draftFrom(server: ServerConfig | null | undefined): string {
-  return server?.url ?? ''
+  return server?.url ?? DEFAULT_SERVER_URL
 }
 
 export interface ResolvedServer {
