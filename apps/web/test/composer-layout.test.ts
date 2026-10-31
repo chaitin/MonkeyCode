@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖输入框夹具、真实样式与隔离 DOM，覆盖普通、设计及展开状态。
- * [OUTPUT]: 验证创建任务页两侧图标顶距为 8px 且不影响其他输入框、首页标题间距在案例出现后保持不变、输入行数、新建任务项目入口可见性、附件样式隔离、创建任务首屏和画布共用与展开按钮同规格的无边框回形针且缩略图保持原尺寸并另起一行、展开控制、等待问答时仍可停止与 Escape 按层退出。
+ * [OUTPUT]: 验证创建任务页两侧图标顶距为 8px 且不影响其他输入框、首页标题间距在案例出现后保持不变、输入行数、新建任务项目入口可见性、附件样式隔离、创建任务、普通会话和画布都有与展开按钮同规格的无边框回形针，普通会话与展开按钮同一行，缩略图保持原尺寸并另起一行、展开控制、等待问答时仍可停止与 Escape 按层退出。
  * [POS]: 输入框布局回归入口；首页三行、会话两行，创建任务首屏和显式画布外观共用顶部附件布局。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -139,7 +139,7 @@ test('canvas attachment and design metadata share the header above the text inpu
   assert.match(composerCss, /--composer-attachment-size:\s*36px/)
   assert.match(composerCss, /\[data-canvas-layout\] \.composer-input\s*\{[^}]*padding-top:\s*0/s)
   assert.match(composerCss, /\[data-canvas-layout\] \.composer-header\s*\{[^}]*padding:\s*var\(--composer-canvas-inset\) calc\(var\(--composer-canvas-inset\) \+ 2\.5rem\) 8px var\(--composer-canvas-inset\)/s)
-  assert.match(composerCss, /\[data-canvas-layout\] \.composer-header \.composer-attachment\s*\{[^}]*width:\s*32px[^}]*height:\s*32px[^}]*border:\s*0[^}]*background:\s*transparent/s)
+  assert.match(composerCss, /\.conversation-composer \.composer-header \.composer-attachment\s*\{[^}]*width:\s*32px[^}]*height:\s*32px[^}]*border:\s*0[^}]*background:\s*transparent/s)
   assert.match(composerCss, /\.composer-header \.composer-attachment-icon\s*\{[^}]*width:\s*14px[^}]*height:\s*14px/s)
   const attachment = composer.button('composer.addAttachment')
   const expand = composer.button('composer.expandInput')
@@ -151,7 +151,7 @@ test('canvas attachment and design metadata share the header above the text inpu
   assert.equal(attachmentIcon.props.strokeWidth, expandIcon.props.strokeWidth)
   assert.match(attachmentIcon.props.className, /\bsize-3\.5\b/)
   assert.equal(expandIcon.props.className, 'size-3.5')
-  assert.match(composerCss, /\[data-canvas-layout\] \.composer-header-content\s*\{[^}]*min-height:\s*32px/s)
+  assert.match(composerCss, /\.conversation-composer \.composer-header-content\s*\{[^}]*min-height:\s*32px/s)
   const embossCss = readFileSync(new URL('../src/app/emboss.css', import.meta.url), 'utf8')
   assert.doesNotMatch(embossCss, /\.composer-header \.composer-attachment[^{}]*\{[^}]*(?:border:\s*1px|background:\s*color-mix)/s)
   assert.doesNotMatch(composerCss, /\[data-canvas-layout\] \.composer-attachment\s*\{[^}]*position:\s*absolute/s)
@@ -289,7 +289,10 @@ test('new-session project controls remain visible in every appearance, including
   } finally { dom.window.close() }
 })
 
-test('new tasks and canvas appearances share attachment layout while ordinary sessions retain their menu', () => {
+test('ordinary sessions keep paperclip in the header above the text, and the plus menu does not repeat it', () => {
+  assert.match(composerCss, /:not\(\[data-canvas-layout\]\) \.composer-header\s*\{[^}]*padding:\s*8px 48px 8px 8px/s)
+  assert.match(composerCss, /:not\(\[data-canvas-layout\]\) \.composer-input\s*\{[^}]*padding-top:\s*0/s)
+  assert.doesNotMatch(composerCss, /\.composer-editor > \.composer-attachment/)
   const f = fixture()
   const searchFiles = async () => ({ entries: [], indexed: 0, truncated: false })
   for (const newSession of [true, false]) {
@@ -297,13 +300,16 @@ test('new tasks and canvas appearances share attachment layout while ordinary se
       const composer = f.mount(`${appearance}-${newSession}`, { appearance, newSession, searchFiles })
       const menu = composer.find('ComposerMenu')[0]
       const standaloneAttachments = composer.find('button').filter((node: any) => node.props['aria-label'] === 'composer.addAttachment')
-      const promotesAttachments = newSession || appearance !== 'default'
       assert.equal(menu.props.side, 'top', `${appearance} menus open above the bottom toolbar`)
       assert.equal(typeof menu.props.onMention, 'function', `${appearance} keeps file references`)
-      assert.equal(typeof menu.props.onAddFiles, promotesAttachments ? 'undefined' : 'function', `${appearance} attachment menu placement`)
-      assert.equal(standaloneAttachments.length, promotesAttachments ? 1 : 0, `${appearance} standalone attachment placement`)
+      assert.equal(menu.props.onAddFiles, undefined, `${appearance} plus menu does not repeat the paperclip`)
+      assert.equal(standaloneAttachments.length, 1, `${appearance} newSession=${newSession} shows one paperclip`)
+      const header = composer.find('div').find((node: any) => node.props.className?.startsWith('composer-header '))
+      assert.equal(elements(header).filter(node => node.props['aria-label'] === 'composer.addAttachment').length, 1, '回形针必须在正常占位的顶部内容行内')
+      assert.ok(!elements(header).some(node => node.type === 'textarea'), '正文不能放进图标行')
+      assert.equal(composer.button('composer.addAttachment').props.size, composer.button('composer.expandInput').props.size)
       const root = composer.find('div').find((node: any) => node.props.className === 'conversation-composer')
-      assert.equal(Boolean(root.props['data-canvas-layout']), promotesAttachments)
+      assert.equal(Boolean(root.props['data-canvas-layout']), newSession || appearance !== 'default')
       assert.equal(composer.inputs().length, 1)
       assert.equal(composer.input().props.rows, newSession ? 3 : 2)
       assert.equal(composer.mainButtons().length, 1)

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖草稿、宿主附件、队列文件身份、引用补全、useComposerLayout 与页面任务动作。
- * [OUTPUT]: 提供 ConversationComposer、ComposerHandle 与活动类型；Windows Ctrl+Enter 换行，Escape 按界面层级退出；等待用户选择而禁用输入时仍可停止当前轮；选中容器标签可叉掉，只把该容器 id 交给页面取消选中。创建任务首屏和画布外观共用无边框回形针入口，与右侧展开按钮同规格，并与类型标签同一行；附件缩略图另起一行并与入口左对齐。
+ * [OUTPUT]: 提供 ConversationComposer、ComposerHandle 与活动类型；Windows Ctrl+Enter 换行，Escape 按界面层级退出；等待用户选择而禁用输入时仍可停止当前轮；选中容器标签可叉掉，只把该容器 id 交给页面取消选中。创建任务、普通会话和画布外观都有无边框回形针入口，与右侧展开按钮同规格。普通会话的回形针与展开按钮占据顶部独立一行，光标和正文从下一行开始；创建任务和画布与类型标签同一行。附件缩略图另起一行并与入口左对齐。加号菜单不重复放添加附件。
  * [POS]: 会话输入区入口；首页三行、会话两行，类型、画布选区与附件共用顶部内容区，编辑排队消息时隐藏实时选区，叉掉不改草稿，页面标记展开区域。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -679,6 +679,21 @@ function ComposerBody({
     </ul>
   ) : null
 
+  const attachmentButton = (
+    <Button
+      type="button"
+      size="icon-sm"
+      variant="ghost"
+      className="composer-tool composer-attachment"
+      aria-label={t('composer.addAttachment')}
+      title={host.kind !== 'electron' ? t('composer.attachmentDesktop') : t('composer.addAttachment')}
+      disabled={picking || beginningEdit.current || Boolean(draft.editing && submitting) || host.kind !== 'electron' || !uploadsAvailable}
+      onClick={() => void pickFiles()}
+    >
+      {picking ? <Spinner className="size-3.5" /> : <HugeiconsIcon icon={Attachment01Icon} size={14} strokeWidth={1.6} className="composer-attachment-icon size-3.5" aria-hidden="true" />}
+    </Button>
+  )
+
   return (
     <div className="conversation-composer" data-new-session={newSession || undefined} data-appearance={appearance} data-canvas-layout={canvasLayout || undefined} data-expanded={expanded || undefined} data-activity={currentActivity} data-dragging-files={draggingFiles || undefined} onDragEnter={onDragEnter} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
       {(activitySlot || currentActivity) && <div className="composer-status">
@@ -744,43 +759,22 @@ function ComposerBody({
               onPaste={onPaste}
               autoFocus
             />
-            {(canvasLayout || headerSlot || (!draft.editing && selectedCanvasNodes.length > 0) || draft.editing || visibleFiles.length > 0) && (
-              <InputGroupAddon align="block-start" className="composer-header flex-col items-stretch gap-0 p-0">
-                {canvasLayout ? <div className="composer-header-row">
-                  <Button
-                    type="button"
-                    size="icon-sm"
-                    variant="ghost"
-                    className="composer-tool composer-attachment"
-                    aria-label={t('composer.addAttachment')}
-                    title={host.kind !== 'electron' ? t('composer.attachmentDesktop') : t('composer.addAttachment')}
-                    disabled={picking || beginningEdit.current || Boolean(draft.editing && submitting) || host.kind !== 'electron' || !uploadsAvailable}
-                    onClick={() => void pickFiles()}
-                  >
-                    {picking ? <Spinner className="size-3.5" /> : <HugeiconsIcon icon={Attachment01Icon} size={14} strokeWidth={1.6} className="composer-attachment-icon size-3.5" aria-hidden="true" />}
-                  </Button>
-                  <div className="composer-header-content">
-                    {headerSlot}
-                    {canvasSelection}
-                    {editingNotice}
-                  </div>
-                </div> : <div className="composer-header-content">
+            <InputGroupAddon align="block-start" className="composer-header flex-col items-stretch gap-0 p-0">
+              <div className="composer-header-row">
+                {attachmentButton}
+                <div className="composer-header-content">
                   {headerSlot}
                   {canvasSelection}
                   {editingNotice}
-                  {fileAttachments}
-                </div>}
-                {canvasLayout && fileAttachments}
-              </InputGroupAddon>
-            )}
+                </div>
+              </div>
+              {fileAttachments}
+            </InputGroupAddon>
             <InputGroupAddon align="block-end" className="composer-toolbar">
               <div className="composer-tools">
                 <ComposerMenu
                   side="top"
-                  onAddFiles={canvasLayout ? undefined : () => void pickFiles()}
-                  filesDisabled={picking || beginningEdit.current || Boolean(draft.editing && submitting) || host.kind !== 'electron' || !uploadsAvailable}
                   filesDisabledHint={!uploadsAvailable ? t('errors.codes.uploads_unavailable') : undefined}
-                  picking={canvasLayout ? undefined : picking}
                   onMention={searchFiles ? closeMenu => { closeMenu(input.current); useMention() } : undefined}>
                   {closeMenu => capabilityControl?.(closeMenu, () => { closeMenu(input.current); useSkill() })}
                 </ComposerMenu>
