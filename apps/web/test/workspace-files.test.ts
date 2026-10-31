@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖实际工作区组件、文件协议、设备目标与可控宿主边界。
- * [OUTPUT]: 验证文件导航、PPTX交付预览去除重复工具栏而保留画布入口、目标终端能力与远程浏览器隔离。
+ * [OUTPUT]: 验证变更范围菜单、单一数量角标、普通目录直出文件，以及文件导航、PPTX交付预览去除重复工具栏而保留画布入口、目标终端能力与远程浏览器隔离。
  * [POS]: 工作区界面回归；保留目标文件访问，显式隔离不支持的原生交互。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -37,7 +37,7 @@ test('workspace paths produce clickable ancestors and retain workspace boundarie
   for (const path of ['/outside/a.md', '/project-copy/a.md', '../private.txt', '/']) assert.equal(workspaceRelativePath(path, '/project'), null)
 })
 
-async function fixture(t: TestContext, options: { content?: string; paginated?: boolean; office?: boolean; remote?: boolean; terminal?: boolean; design?: boolean; deck?: boolean; previewActive?: boolean; onShowCanvas?(): void } = {}) {
+async function fixture(t: TestContext, options: { git?: boolean; gitCount?: number; emptySession?: boolean; content?: string; paginated?: boolean; office?: boolean; remote?: boolean; terminal?: boolean; design?: boolean; deck?: boolean; previewActive?: boolean; onShowCanvas?(): void } = {}) {
   const dom = createMarkdownDom()
   const window = document.defaultView!
   const keys = ['HTMLInputElement', 'HTMLButtonElement', 'HTMLDivElement', 'HTMLAnchorElement', 'SVGElement', 'Document', 'ShadowRoot']
@@ -52,9 +52,9 @@ async function fixture(t: TestContext, options: { content?: string; paginated?: 
   const requests: { method: string; params: any }[] = []
   const errors: unknown[] = []
   const nativeMounts: string[] = []
-  let failList = false, failRead = false, holdPath: string | null = null
+  let failList = false, failRead = false, failChanges = false, holdPath: string | null = null
   let release: (() => void) | undefined
-  const sessionFiles = [{ path: '/project/docs/session.md', operation: 'updated', toolCallId: 'write', messageId: 'm' }]
+  const sessionFiles = options.emptySession ? [] : [{ path: '/project/docs/session.md', operation: 'updated', toolCallId: 'write', messageId: 'm' }]
   const listing = (path: string, offset: number) => {
     const entries = offset ? [{ name: 'tail.md', kind: 'file' }]
       : path ? [{ name: 'Architecture.md', kind: 'file' }, { name: 'nested', kind: 'directory' }]
@@ -77,7 +77,10 @@ async function fixture(t: TestContext, options: { content?: string; paginated?: 
       if (holdPath === params.path) { holdPath = null; await new Promise<void>(resolve => { release = resolve }) }
       return listing(params.path, params.offset)
     }
-    if (method === '_monkeyai/workspace/changes') return { git: true, files: [{ path: '/project/docs/git.md', operation: 'updated', staged: false }] }
+    if (method === '_monkeyai/workspace/changes') {
+      if (failChanges) { failChanges = false; throw new Error('Changes failed') }
+      return { git: options.git !== false, files: options.git === false ? [] : Array.from({ length: options.gitCount ?? 1 }, (_, index) => ({ path: index ? '/project/other.md' : '/project/docs/git.md', operation: 'updated', staged: false })) }
+    }
     if (method === '_monkeyai/workspace/diff') return { path: params.path, diff: '@@ change @@\n-old\n+new', truncated: false, untracked: false }
     if (method === '_monkeyai/workspace/read' || method === '_monkeyai/session/files/preview') {
       if (failRead) { failRead = false; throw new Error('Refresh failed') }
@@ -160,7 +163,7 @@ async function fixture(t: TestContext, options: { content?: string; paginated?: 
   const show = async (tab: string) => { await React.act(async () => useWorkspacePanel.getState().show(scope, tab)); await dom.settle() }
   return { container, dom, current, requests, errors, nativeMounts, scope, store: useWorkspacePanel, button, click, show, refresh,
     active: (selector: string) => visible([...container.querySelectorAll<HTMLElement>(selector)])[0],
-    failList: () => { failList = true }, failRead: () => { failRead = true }, hold: (path: string) => { holdPath = path }, release: async () => { await React.act(async () => release?.()); await dom.settle() },
+    failList: () => { failList = true }, failRead: () => { failRead = true }, failChanges: () => { failChanges = true }, hold: (path: string) => { holdPath = path }, release: async () => { await React.act(async () => release?.()); await dom.settle() },
   }
 }
 
@@ -334,7 +337,8 @@ test('changes return to the selected source, while path navigation opens the con
   assert.equal(f.current().changesSource, 'git')
   assert.equal(f.active('.workspace-pane-scroll').scrollTop, 80)
   assert.equal(f.requests.filter(request => request.method.endsWith('/changes')).length, before)
-  const source = [...f.container.querySelectorAll<HTMLButtonElement>('.workspace-view-modes button')].find(button => button.textContent?.includes(zhCN.workspace.changes.session))!
+  await f.click(zhCN.workspace.changes.source)
+  const source = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find(item => item.textContent?.includes(zhCN.workspace.changes.session))!
   assert.ok(source)
   await React.act(async () => source.click())
   await f.dom.settle()
@@ -354,6 +358,60 @@ test('changes return to the selected source, while path navigation opens the con
   assert.equal(f.current().directory, 'docs')
   await f.show('changes')
   assert.equal(f.current().changes.path, '/project/docs/session.md')
+})
+
+test('Git changes use an inline scope menu and keep the file count only on navigation', async t => {
+  const f = await fixture(t, { gitCount: 2 })
+  await f.show('changes')
+  assert.equal(f.active('.workspace-view-modes, .workspace-view-caption'), undefined)
+  assert.equal(f.active('.workspace-toolbar')?.nextElementSibling?.className, 'workspace-pane-scroll')
+  assert.equal(f.active('.workspace-tab-count')?.textContent, '2')
+  assert.equal(f.current().changeCount, 2)
+  assert.ok(f.active('.workspace-toolbar-actions .workspace-changes-scope'))
+  await f.click(zhCN.workspace.changes.source)
+  const choices = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')]
+  assert.deepEqual(choices.map(item => item.textContent), [zhCN.workspace.changes.workingTree, zhCN.workspace.changes.session])
+  assert.equal(choices[0].getAttribute('aria-checked'), 'true')
+  await React.act(async () => choices[1].click())
+  await f.dom.settle()
+  assert.equal(f.button(zhCN.workspace.changes.source).getAttribute('aria-expanded'), 'false')
+  assert.equal(f.button(zhCN.workspace.changes.source).textContent, zhCN.workspace.changes.conversationChanges)
+  assert.equal(f.current().changesSource, 'session')
+  assert.equal(f.active('.workspace-tab-count')?.textContent, '1')
+  assert.equal(f.current().changeCount, 1)
+  assert.equal(f.active('.changed-file-list')?.textContent?.includes('session.md'), true)
+  await f.click(zhCN.workspace.changes.source)
+  const all = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find(item => item.textContent === zhCN.workspace.changes.workingTree)!
+  await React.act(async () => all.click())
+  await f.dom.settle()
+  assert.equal(f.current().changeCount, 2)
+  assert.equal(f.active('.workspace-tab-count')?.textContent, '2')
+})
+
+test('ordinary folders show conversation files without a scope row, menu or Git notice', async t => {
+  const f = await fixture(t, { git: false })
+  await f.show('changes')
+  assert.equal(f.active('.workspace-view-modes, .workspace-view-caption, .workspace-changes-scope, .workspace-pane-notice'), undefined)
+  assert.equal(f.active('.workspace-toolbar')?.nextElementSibling?.className, 'workspace-pane-scroll')
+  assert.equal(f.active('.changed-file-list')?.textContent?.includes('session.md'), true)
+  assert.equal(f.active('.workspace-tab-count')?.textContent, '1')
+  assert.equal(f.current().changeCount, 1)
+})
+
+test('empty ordinary folders omit the count and Git lookup errors retain a working refresh', async t => {
+  const f = await fixture(t, { git: false, emptySession: true })
+  f.failChanges()
+  await f.show('changes')
+  assert.equal(f.active('[role="alert"]')?.textContent?.trim(), zhCN.workspace.changes.error)
+  assert.equal(f.active('.workspace-changes-scope, .workspace-tab-count'), undefined)
+  await f.click('刷新')
+  assert.equal(f.active('[role="alert"], .workspace-changes-scope, .workspace-tab-count'), undefined)
+  assert.equal(f.current().changeCount, 0)
+  assert.equal(f.active('.file-panel-empty')?.textContent, zhCN.files.empty)
+  const scope = f.store.getState().scope
+  f.store.getState().setChangeCount({ accountId: 'other', sessionId: 's' }, 7)
+  assert.equal(f.current().changeCount, 0, '数量按账号与对话隔离')
+  assert.deepEqual(f.store.getState().scope, scope, '后台数量更新不抢当前工作区')
 })
 
 test('paginated folders retain loaded entries after viewing a file and refresh from the first page', async t => {

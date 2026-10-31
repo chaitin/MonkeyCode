@@ -642,7 +642,7 @@ export default {
     files: { empty: 'Empty folder', retry: 'Could not read folder. Retry', more: 'Load more', symlink: 'Symbolic links are not expanded', needsServer: 'This page needs the project server. Start it in the terminal, then click its URL to open the built-in browser.', location: 'File path', openDirectory: 'Open folder {{name}}', ancestors: 'Show parent folders', up: 'Parent folder', backToDirectory: 'Back to containing folder', loadError: 'Could not read this folder.', refreshError: 'Refresh failed. Showing the previously loaded content.' },
     changes: {
       backToList: 'Back to changes', noGit: 'This folder is not a Git repository. Showing changes made in this conversation.',
-      workingTree: 'Working tree', session: 'This session', source: 'Change source', clean: 'No uncommitted changes', error: 'Could not read Git changes. Refresh to try again.',
+      workingTree: 'Uncommitted project changes', session: 'Changes from this conversation', source: 'View scope', allChanges: 'All changes', conversationChanges: 'Conversation', clean: 'No uncommitted changes', error: 'Could not read Git changes. Refresh to try again.',
       staged: 'Staged', newFile: 'New file', noText: 'No text diff available', truncated: 'This diff is large. Only the beginning is shown; switch to Content to view the file.',
       operation: { created: 'Added', updated: 'Modified', deleted: 'Deleted', renamed: 'Renamed', conflict: 'Conflict' },
     },

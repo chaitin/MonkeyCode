@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实工具状态、工作台面板与隔离 DOM。
- * [OUTPUT]: 验证多工具共存、独立关闭、账号隔离、刷新恢复、对话框内排列菜单的共享状态、拖动/键盘排序、缩放与终端显式创建。
+ * [OUTPUT]: 验证侧栏不显示文件数量及数量不落盘、多工具共存、独立关闭、账号隔离、刷新恢复、对话框内排列菜单的共享状态、拖动/键盘排序、缩放与终端显式创建。
  * [POS]: 可组合工作台交互回归。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -68,6 +68,12 @@ test('tools coexist, close independently, and restore by account without startin
   store.getState().restore(scope, true)
   assert.deepEqual(store.getState().views['a:s'].panels, [], '关闭所有面板后刷新不能重新打开默认画布')
   assert.equal(store.getState().views['a:s'].layout, 'rows', '排列方式从对话框菜单修改后可以恢复，且不主动打开工具')
+  const saved = JSON.stringify(localStorage.getItem('monkeyai.session-ui.a:s'))
+  store.getState().setChangeCount(scope, 4)
+  assert.equal(JSON.stringify(localStorage.getItem('monkeyai.session-ui.a:s')), saved, '查询数量不落盘')
+  store.setState({ views: {} })
+  store.getState().restore(scope, true)
+  assert.equal(store.getState().views['a:s'].changeCount, undefined, '刷新后不恢复过期数量')
 })
 
 test('layout preferences sanitize unsupported tools and invalid split sizes', t => {
@@ -78,7 +84,7 @@ test('layout preferences sanitize unsupported tools and invalid split sizes', t 
   assert.deepEqual(state.readSessionUiState('a:s'), { workbenchPanels: ['canvas', 'browser'], workbenchRowSizes: [30, 70] })
 })
 
-test('five tool buttons reflect independent state and only an explicit terminal open creates intent', async t => {
+test('five tool buttons omit file counts, reflect independent state and only an explicit terminal open creates intent', async t => {
   const dom = createMarkdownDom()
   storage(t)
   const { createRoot } = await import('react-dom/client')
@@ -90,7 +96,7 @@ test('five tool buttons reflect independent state and only an explicit terminal 
     '@/services/terminal/index.ts': { clientTerminals: { subscribe: () => () => {}, snapshot: () => terminalAvailable, session: () => ({ firstOpen: async () => { intents++ }, report() {} }) } },
     '@/features/workspace/useContextPanel': { useContextPanel: () => {
       const view = store((s: any) => s.views['a:s'])
-      return { scope, layout: view?.layout ?? 'grid', setLayout: (layout: 'grid' | 'columns' | 'rows') => store.getState().setLayout(scope, layout), panels: view?.panels ?? [], showTool: (tool: WorkbenchTool) => store.getState().showTool(scope, tool), closeTool: (tool: WorkbenchTool) => store.getState().closeTool(scope, tool) }
+      return { scope, view, layout: view?.layout ?? 'grid', setLayout: (layout: 'grid' | 'columns' | 'rows') => store.getState().setLayout(scope, layout), panels: view?.panels ?? [], showTool: (tool: WorkbenchTool) => store.getState().showTool(scope, tool), closeTool: (tool: WorkbenchTool) => store.getState().closeTool(scope, tool) }
     } },
   })
   const { useWorkspacePanel: store } = loader.load(loader.source('features/workspace/store.ts'))
@@ -102,6 +108,13 @@ test('five tool buttons reflect independent state and only an explicit terminal 
   await React.act(async () => root.render(React.createElement(WorkbenchToolButtons)))
   assert.equal(container.querySelectorAll('button[aria-controls^="workbench-"]').length, 5)
   assert.equal(intents, 0)
+  await React.act(async () => store.getState().setChangeCount(scope, 3))
+  assert.equal(container.querySelector('.workspace-change-badge'), null, '文件数量不显示在侧栏入口')
+  const changes = container.querySelector<HTMLButtonElement>('[aria-controls$="-changes"]')!
+  assert.equal(changes.textContent, 'workbench.changes')
+  assert.equal(changes.getAttribute('aria-label')?.includes('files.changed'), false)
+  await React.act(async () => store.getState().setChangeCount(scope, 0))
+  assert.equal(container.querySelector('.workspace-change-badge'), null)
   const button = (tool: string) => container.querySelector<HTMLButtonElement>(`[aria-controls$="-${tool}"]`)!
   await React.act(async () => button('browser').click())
   assert.equal(button('browser').getAttribute('aria-pressed'), 'true')

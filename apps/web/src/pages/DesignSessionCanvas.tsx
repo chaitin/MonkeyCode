@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖设计画布、浏览器、独立工作区面板及显式工具开关。
- * [OUTPUT]: 侧栏可并存多个工具；画布左上角切换替换当前面板，不追加窗口。全部关闭时隐藏工具区且保留已挂载内容，检索不抢开关。
+ * [OUTPUT]: 侧栏可并存多个工具，变更数量合并进导航；画布左上角切换替换当前面板，不追加窗口。全部关闭时隐藏工具区且保留已挂载内容，检索不抢开关。
  * [POS]: 设计会话主展示区；只在浏览器面板可见时持有原生浏览器，保留设计通知与重同步。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -17,7 +17,7 @@ import { DesignSurfaceNavigation } from '@/features/workspace/DesignSurfaceNavig
 import { clientTerminals } from '@/services/terminal/index.ts'
 import { WorkbenchPanels } from '@/features/workspace/WorkbenchPanels'
 import type { DeliveryPreviewAction } from '@/shared/delivery-preview'
-import type { WorkspaceTab } from '@/features/workspace/store'
+import { useWorkspacePanel, type WorkspaceTab } from '@/features/workspace/store'
 import { claimEmbeddedBrowser, releaseEmbeddedBrowser } from '@/features/workspace/embedded-browser-lease'
 import { requestDeliveryPreview } from '@/features/design-canvas/delivery-preview'
 import { DesignBrowserSurface } from './DesignBrowserSurface'
@@ -38,6 +38,7 @@ export function DesignSessionCanvas({ sessionId, scope, navigation, preview, dec
   children: ReactNode
 }) {
   const [researchHold, setResearchHold] = useState(false)
+  const changeCount = useWorkspacePanel(state => state.views[`${scope.accountId}:${sessionId}`]?.changeCount)
   const [previewNodeId, setPreviewNodeId] = useState<string>()
   const leaseId = `canvas:${sessionId}`
   const browserActive = panels.includes('browser')
@@ -82,10 +83,10 @@ export function DesignSessionCanvas({ sessionId, scope, navigation, preview, dec
     replaceSurface('canvas', 'browser')
   }
   const showCanvas = () => onOpenPanel('canvas')
-  const surfaceNavigation = (current: WorkbenchTool) => <DesignSurfaceNavigation active={current === 'canvas' ? 'canvas' : current} deck={deck} terminalAvailable={Boolean(terminalAvailable)}
+  const surfaceNavigation = (current: WorkbenchTool) => <DesignSurfaceNavigation active={current === 'canvas' ? 'canvas' : current} deck={deck} changeCount={changeCount} terminalAvailable={Boolean(terminalAvailable)}
     onCanvas={() => replaceSurface(current, 'canvas')} onBrowser={() => replaceSurface(current, 'browser')} onPreview={() => replaceSurface(current, 'browser')}
     onWorkspace={tab => replaceSurface(current, tab)} />
-  const renderSurfaceNavigation = (action: DeliveryPreviewAction) => <DesignSurfaceNavigation active="canvas" deck={deck} previewAction={action} terminalAvailable={Boolean(terminalAvailable)}
+  const renderSurfaceNavigation = (action: DeliveryPreviewAction) => <DesignSurfaceNavigation active="canvas" deck={deck} changeCount={changeCount} previewAction={action} terminalAvailable={Boolean(terminalAvailable)}
     onCanvas={() => replaceSurface('canvas', 'canvas')} onBrowser={() => replaceSurface('canvas', 'browser')} onPreview={() => { action.onClick(); replaceSurface('canvas', 'browser') }}
     onWorkspace={tab => replaceSurface('canvas', tab)} />
   const canvas = isValidElement(children) ? cloneElement(children, { onPreview: openPreview, onClose: () => onClosePanel('canvas'), ...(deck ? { renderSurfaceNavigation } : {}) } as Record<string, unknown>) : children

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实 UI 组件、生产 CSS 与隔离的预览运行时。
- * [OUTPUT]: 提供逐题问答、审批、普通/设计会话面板和媒体工程的隔离验收；workbench-session 直接挂载真实 SessionPage、消息流与输入框，使用隔离状态且不连接真实账号。
+ * [OUTPUT]: 提供变更范围菜单、普通目录文件列表、逐题问答、审批、普通/设计会话面板和媒体工程的隔离验收；workbench-session 直接挂载真实 SessionPage、消息流与输入框，使用隔离状态且不连接真实账号。
  * [POS]: 仅测试夹具；不登录账号，不调用模型，不写真实工作区。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -30,7 +30,7 @@ for (const [offset, value] of [[0, 'RIFF'], [8, 'WAVE'], [12, 'fmt '], [36, 'dat
 header.setUint32(4, wav.length - 8, true); header.setUint32(16, 16, true); header.setUint16(20, 1, true); header.setUint16(22, 1, true)
 header.setUint32(24, 44_100, true); header.setUint32(28, 88_200, true); header.setUint16(32, 2, true); header.setUint16(34, 16, true); header.setUint32(40, wav.length - 44, true)
 const audioUrl = URL.createObjectURL(new Blob([wav], { type: 'audio/wav' }))
-installPreviewRuntime(request => request.method === 'initialize' ? { protocolVersion: PROTOCOL_VERSION, agentCapabilities: {} } : request.method.includes('workspace/link') ? { url: audioUrl } : request.method.includes('workspace/list') ? { path: '/preview', entries: [], nextOffset: null } : request.method.includes('workspace/changes') ? { git: true, files: [] } : {})
+installPreviewRuntime(request => request.method === 'initialize' ? { protocolVersion: PROTOCOL_VERSION, agentCapabilities: {} } : request.method.includes('workspace/link') ? { url: audioUrl } : request.method.includes('workspace/list') ? { path: '/preview', entries: [], nextOffset: null } : request.method.includes('workspace/changes') ? { git: params.get('git') !== 'false', files: params.get('scene') === 'changes' && params.get('git') !== 'false' ? [{ path: '/preview/index.html', operation: 'created', staged: false }, { path: '/preview/styles.css', operation: 'updated', staged: false }] : [] } : {})
 window.monkeyai = { ...createBrowserHost(), kind: 'electron', platform: 'darwin', getRuntimeEndpoint: async () => PREVIEW_ENDPOINT }
 const { initI18n } = await import('../src/shared/i18n')
 await initI18n(params.get('lang') === 'en' ? 'en-US' : 'zh-CN')
@@ -166,6 +166,19 @@ function WorkbenchPreview() {
   </div>
 }
 
+function ChangesPreview() {
+  const workspace = useContextPanel()
+  useEffect(() => workspace.showTool('changes'), [workspace.showTool])
+  const files = params.get('empty') === 'true' ? [] : [{ path: '/preview/index.html', operation: 'created' as const, toolCallId: 'write', messageId: 'm' }]
+  return <main style={{ height: '100svh', padding: 12 }}>
+    {params.get('layout') === 'design' ? <DesignSessionCanvas sessionId={workspace.scope.sessionId} scope={workspace.scope} navigation={null}
+      panels={workspace.panels} onOpenPanel={workspace.showTool} onReplacePanel={workspace.replaceTool} onClosePanel={workspace.closeTool} onReorder={workspace.reorder}
+      workspace={(tab, active) => <WorkspacePanel cwd="/preview" files={files} fixedTab={tab} active={active} />}>
+      <div />
+    </DesignSessionCanvas> : <WorkspacePanel cwd="/preview" files={files} />}
+  </main>
+}
+
 function HeaderPreview() {
   const [panel, setPanel] = useState<'browser' | 'workspace' | null>(null)
   const session = { id: 'preview', title: '生成一段四秒视频并检查会话页头在长标题下的显示效果', cwd: '/preview', isDefaultWorkspace: true, status: 'interrupted' as const, ask: null, question: null, files: [], tasks: [] }
@@ -215,6 +228,7 @@ function Preview() {
   if (params.get('scene') === 'design-navigation') return <MemoryRouter initialEntries={['/sessions/navigation-preview']}><DesignNavigationPreview /></MemoryRouter>
   if (FullSessionPage) return <div className="flex" style={{ height: '100svh' }}><MemoryRouter initialEntries={['/sessions/workbench-full']}><aside className="sidebar-tools" style={{ width: 220, flex: 'none', borderRight: '1px solid var(--border)', background: 'var(--sidebar)' }}><WorkbenchToolButtons /></aside><div className="min-w-0 flex-1"><Routes><Route path="/sessions/:id" element={<FullSessionPage />} /></Routes></div></MemoryRouter></div>
   if (params.get('scene') === 'workbench') return <MemoryRouter initialEntries={['/sessions/workbench-preview']}><WorkbenchPreview /></MemoryRouter>
+  if (params.get('scene') === 'changes') return <MemoryRouter initialEntries={['/sessions/changes-preview']}><ChangesPreview /></MemoryRouter>
   if (params.get('scene') === 'header') return <HeaderPreview />
   if (params.get('scene') === 'adjust') return <AdjustPreview />
   if (params.get('scene') === 'media') return <div className="media-project-page"><MediaProjectEditor sessionId="preview" designPath="preview" node={project} nodes={[]} onClose={() => {}} onConfirm={async () => {}} onExportToCanvas={async () => {}} /></div>

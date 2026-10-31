@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 Zustand、WorkspaceScope、设备文件引用及会话界面偏好。
- * [OUTPUT]: 工作区状态与导航；只有显式打开工具才追加面板，画布内切换替换当前面板。打开目录和选择文件只改当前面板里的位置，不新开组件。排列方式按账号与会话保存，文件和目录保留来源。
+ * [OUTPUT]: 工作区状态、导航与不落盘的改动数量；只有显式打开工具才追加面板，画布内切换替换当前面板。打开目录和选择文件只改当前面板里的位置，不新开组件。排列方式按账号与会话保存，文件和目录保留来源。
  * [POS]: workspace 页签、文件选择和导航状态；按账号与会话隔离内存视图。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -36,6 +36,7 @@ export interface WorkspaceView {
   directory: string
   directoryOrigin?: FileOrigin
   changesSource: ChangesSource
+  changeCount?: number | null
   browserBackend: BrowserBackend
   navigation: { id: number; url: string } | null
 }
@@ -61,6 +62,7 @@ export const useWorkspacePanel = create<{
   fileList(scope: WorkspaceScope, tab?: 'files' | 'changes'): void
   openDirectory(scope: WorkspaceScope, path: string, origin?: FileOrigin): void
   changeSource(scope: WorkspaceScope, source: ChangesSource): void
+  setChangeCount(scope: WorkspaceScope, count: number | null): void
   selectBrowser(scope: WorkspaceScope, backend: BrowserBackend): void
   browse(scope: WorkspaceScope, url: string): void
 }>((set, get) => {
@@ -134,6 +136,10 @@ export const useWorkspacePanel = create<{
     },
     openDirectory: (scope, path, origin) => patch(scope, { tab: 'files', directory: path, directoryOrigin: origin, files: null }),
     changeSource: (scope, source) => patch(scope, { tab: 'changes', changesSource: source, changes: null }),
+    setChangeCount: (scope, changeCount) => set(state => {
+      const view = state.views[key(scope)]
+      return view?.changeCount === changeCount ? state : { views: { ...state.views, [key(scope)]: { ...EMPTY_WORKSPACE, ...view, changeCount } } }
+    }),
     selectBrowser: (scope, browserBackend) => patch(scope, { tab: 'browser', browserBackend }),
     browse: (scope, url) => patch(scope, { tab: 'browser', browserBackend: 'embedded', navigation: { id: (get().views[key(scope)]?.navigation?.id ?? 0) + 1, url } }),
   }

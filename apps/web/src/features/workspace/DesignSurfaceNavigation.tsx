@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖当前展示区、设计类型、预览操作、目标终端能力与切换回调。
- * [OUTPUT]: 提供共用左上角导航；画布固定第一位，当前页面常驻第二位，画布页默认 PPT 预览/普通浏览器，其他入口悬浮或键盘展开。鼠标或键盘停在哪个按钮，哪个按钮向右展开自己的文字，不再在上方另弹工具名。
+ * [OUTPUT]: 提供共用左上角导航与变更数量角标；画布固定第一位，当前页面常驻第二位，画布页默认 PPT 预览/普通浏览器，其他入口悬浮或键盘展开。鼠标或键盘停在哪个按钮，哪个按钮向右展开自己的文字，不再在上方另弹工具名。
  * [POS]: 设计主展示区导航；不持有文件选择、不创建终端或原生视图。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -15,20 +15,23 @@ import type { DeliveryPreviewAction } from '@/shared/delivery-preview'
 
 export type { DeliveryPreviewAction } from '@/shared/delivery-preview'
 
-function SurfaceButton({ label, reason, disabled, pressed, onClick, children }: {
+function SurfaceButton({ label, reason, disabled, pressed, count, onClick, children }: {
   label: string
   reason?: string
   disabled?: boolean
   pressed?: boolean
+  count?: number | null
   onClick?: () => void
   children: ReactNode
 }) {
-  return <ExpandableIconButton className="design-surface-button" label={label} reason={reason} aria-label={label} aria-pressed={pressed} disabled={disabled} onClick={onClick}>{children}</ExpandableIconButton>
+  const { t } = useTranslation()
+  return <ExpandableIconButton className="design-surface-button" label={label} reason={reason} aria-label={label + (count ? ', ' + t('files.changed', { count }) : '')} aria-pressed={pressed} disabled={disabled} onClick={onClick}>{children}{count != null && count > 0 && <span className="workspace-change-badge" aria-label={t('files.changed', { count })}>{count > 999 ? '999+' : count}</span>}</ExpandableIconButton>
 }
 
-export function DesignSurfaceNavigation({ active, deck, previewActive = false, previewAction, terminalAvailable, onCanvas, onBrowser, onPreview, onWorkspace }: {
+export function DesignSurfaceNavigation({ active, deck, changeCount, previewActive = false, previewAction, terminalAvailable, onCanvas, onBrowser, onPreview, onWorkspace }: {
   active: 'canvas' | WorkspaceTab
   deck: boolean
+  changeCount?: number | null
   previewActive?: boolean
   previewAction?: DeliveryPreviewAction
   terminalAvailable: boolean
@@ -54,7 +57,7 @@ export function DesignSurfaceNavigation({ active, deck, previewActive = false, p
       const name = t(`workspace.tabs.${tab.id}`)
       return {
         id: tab.id,
-        button: <SurfaceButton key={tab.id} label={name} reason={unavailable ? t('errors.codes.terminal_unavailable') : undefined} pressed={current === tab.id} disabled={unavailable} onClick={() => onWorkspace(tab.id)}>
+        button: <SurfaceButton key={tab.id} label={name} count={tab.id === 'changes' ? changeCount : undefined} reason={unavailable ? t('errors.codes.terminal_unavailable') : undefined} pressed={current === tab.id} disabled={unavailable} onClick={() => onWorkspace(tab.id)}>
           <HugeiconsIcon icon={tab.icon} size={15} />
         </SurfaceButton>,
       }
