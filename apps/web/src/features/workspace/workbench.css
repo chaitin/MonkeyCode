@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 多面板工作台类名与现有主题变量。
- * [OUTPUT]: 侧栏展开时竖排显示 16px 图标和名称，图标槽固定，名称不再被提示字挤开；收起时只留图标；面板标题不写画布、浏览器等文字。只使用 Chromium 108 支持的布局。
+ * [OUTPUT]: 侧栏展开时竖排显示 16px 图标和名称，图标槽固定，名称不再被提示字挤开；收起时只留图标；面板标题不写画布、浏览器等文字。只使用 Chromium 108 支持的布局。深色主题下设计画布面板用和对话相同的圆角和细边，收成一张看得见的圆角矩形。磨砂灰里打开的工具不用主题色，字、图标和底都是不带色相的灰，这条必须写在按钮自己的样式里，不能只写在主题覆盖层，否则后加载的主题色会盖回去。
  * [POS]: WorkbenchPanels 的共享样式。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,6 +10,16 @@
 .workbench-tool-button .session-header-action-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .workbench-tool-button[aria-pressed='true'] { color: var(--primary-text); background: var(--muted); }
 .workbench-tool-button:hover:not(:disabled) { color: var(--foreground); background: var(--muted); }
+/* 这条必须跟在上面两行后面。主题文件里的覆盖比这里先加载，压不住字和图标上的主题色。 */
+:root[data-theme='textured-gray'] .workbench-tool-button[aria-pressed='true'],
+:root[data-theme='textured-gray'] .workbench-tool-button[aria-pressed='true']:is(:hover, :focus-visible, :active) {
+  color: oklch(0.92 0 0);
+  background: oklch(0.36 0 0);
+}
+:root[data-theme='textured-gray'] .workbench-tool-button[aria-pressed='true'] :is(svg, .session-header-action-label) {
+  color: oklch(0.92 0 0);
+  background: transparent;
+}
 .workbench-tool-button:disabled { opacity: .5; cursor: not-allowed; }
 .workbench { display: flex; flex-direction: column; height: 100%; width: 100%; min-width: 0; min-height: 0; overflow: hidden; }
 .workbench-layout-trigger { margin-top: 2px; }
@@ -27,10 +37,20 @@
 .workbench-grid-scroll { display: flex; flex: 1; min-width: 0; min-height: 0; overflow: auto; }
 .workbench-grid { position: relative; display: grid; flex: 1; min-width: 0; min-height: 0; gap: 8px; }
 .workbench-pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; border: 0; border-radius: 12px; background: var(--background); box-shadow: none; }
+/* 深色里外壳和画布几乎同色，12px 圆角没有边就看不出卡片。跟对话用同一档圆角和细边。 */
+html.dark:not([data-theme='textured-gray']) .design-session-canvas.is-workbench .workbench-pane:not([hidden]) {
+  overflow: hidden;
+  border: 1px solid oklch(1 0 0 / 0.16);
+  border-radius: 16px;
+  background: var(--background);
+}
+html.dark:not([data-theme='textured-gray']) .design-session-canvas.is-workbench .workspace-terminal[data-dark] {
+  background: var(--background);
+}
 .workbench-pane[hidden] { display: none; }
 .workbench-pane.is-drop-target { outline: 2px solid var(--ring); outline-offset: -2px; }
 .workbench-pane-header { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 4px; height: 36px; padding: 0 4px 0 8px; border-bottom: 1px solid var(--border); }
-.design-session-canvas.is-workbench .workbench-pane-header { display: none; }
+.design-session-canvas.is-workbench .workbench-pane > .workbench-pane-header { display: none; }
 .workbench-pane-drag { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; height: 28px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--muted-foreground); font-size: var(--text-sm); text-align: left; cursor: grab; }
 .workbench-pane-drag > span { display: none; }
 .workbench-grip { margin-left: auto; font-size: 16px; opacity: .5; }

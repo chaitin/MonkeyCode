@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖画布节点、工具栏、属性面板与共享主题变量。
- * [OUTPUT]: 提供画布和媒体工程界面样式；新增结果提示按内容展开并在窄画布换行；界面文字使用主题字重，对话栏宽度抓手沿整栏垂直居中，页头手柄与操作居中对齐；窄工作区限制对话占比并上下排布，底部工具条按组换行，图片输入区默认紧凑并保留展开。
+ * [OUTPUT]: 提供画布和媒体工程界面样式；新增结果提示按内容展开并在窄画布换行；界面文字使用主题字重，对话栏宽度抓手沿整栏垂直居中，页头手柄与操作居中对齐；窄工作区限制对话占比并上下排布，底部工具条按组换行，图片输入区默认紧凑并保留展开。浏览器标签行与地址行同一底色，中间和底边不再各画一条细线；地址栏不描边，底色比纸面略灰。当前画布左上角入口不被后面挂着的浏览器或文件页关掉。
  * [POS]: 设计画布样式入口；用户作品的字体由内容数据决定。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -346,7 +346,8 @@
 .design-session-canvas:has(.design-surface-pane.is-workspace:not([hidden])) .design-surface-switch {
   display: none;
 }
-.design-session-canvas.is-workbench .workbench-pane .design-surface-switch {
+/* 浏览器/文件页即使藏在后面，自身也没有 hidden。不能因此把当前画布左上角的入口关掉。 */
+.design-session-canvas.is-workbench .workbench-pane:not([hidden]) > .workbench-pane-content .design-surface-switch {
   display: flex;
 }
 
@@ -438,8 +439,7 @@
   color: var(--foreground);
 }
 .design-browser-tabs,
-.design-browser-nav,
-.design-browser-login {
+.design-browser-nav {
   display: flex;
   flex: none;
   align-items: center;
@@ -458,6 +458,18 @@
   display: flex;
   flex: none;
 }
+.design-session-canvas.is-workbench .design-surface-pane {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.design-session-canvas.is-workbench .design-surface-pane > .workspace-panel {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+}
 .design-tool-row {
   display: flex;
   flex: none;
@@ -466,6 +478,12 @@
   gap: 8px;
   height: 48px;
   padding: 0 8px 0 12px;
+  background: var(--background);
+}
+.design-tool-row > .design-surface-navigation {
+  display: flex;
+  flex: none;
+  min-width: 0;
 }
 .design-tool-close {
   display: inline-flex;
@@ -588,8 +606,7 @@
   position: relative;
   height: 40px;
   padding: 0 8px;
-  border-top: 1px solid var(--border);
-  border-bottom: 1px solid var(--border);
+  background: var(--background);
 }
 .design-browser-nav-group {
   display: inline-flex;
@@ -597,22 +614,28 @@
   gap: 2px;
 }
 .design-browser-nav-group.is-end { margin-left: auto; }
+.design-browser-address,
+.design-browser-address:focus,
+.design-browser-address:focus-visible {
+  border: 0;
+  outline: none;
+  background: color-mix(in oklab, var(--foreground) 6%, var(--background));
+  box-shadow: none;
+  --tw-ring-shadow: 0 0 #0000;
+  --tw-ring-offset-shadow: 0 0 #0000;
+}
 .design-browser-address {
   position: absolute;
   left: 132px;
   right: 196px;
   width: auto;
   height: 28px;
-  border: 0;
-  background: transparent;
-  box-shadow: none;
   text-align: center;
   color: var(--muted-foreground);
   font-size: var(--text-sm);
 }
 .design-browser-address:focus {
   color: var(--foreground);
-  background: color-mix(in oklab, var(--muted) 55%, white);
 }
 .design-browser-address:focus::placeholder { color: transparent; }
 .design-browser-more {

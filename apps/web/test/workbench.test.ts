@@ -43,7 +43,10 @@ test('tools coexist, close independently, and restore by account without startin
   store.setState({ views: {}, visible: false, scope: null })
   store.getState().restore(scope, true)
   assert.deepEqual(store.getState().views['a:s'].panels, ['canvas', 'browser', 'changes', 'terminal'])
+  const beforeFolder = store.getState().views['a:s'].panels
+  store.getState().openDirectory(scope, 'docs')
   store.getState().selectFile(scope, { source: 'workspace', path: 'a.md', mode: 'preview' })
+  assert.deepEqual(store.getState().views['a:s'].panels, beforeFolder, '打开文件夹或文件不追加面板')
   store.getState().selectFile(scope, { source: 'git', path: 'b.md', mode: 'changes' })
   store.getState().fileMode(scope, 'content', 'files')
   assert.equal(store.getState().views['a:s'].files.mode, 'content')

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 Zustand、WorkspaceScope、设备文件引用及会话界面偏好。
- * [OUTPUT]: 工作区状态与导航；侧栏可追加多个工具；画布内切换替换当前面板。排列方式按账号与会话保存，文件和目录保留来源。
+ * [OUTPUT]: 工作区状态与导航；只有显式打开工具才追加面板，画布内切换替换当前面板。打开目录和选择文件只改当前面板里的位置，不新开组件。排列方式按账号与会话保存，文件和目录保留来源。
  * [POS]: workspace 页签、文件选择和导航状态；按账号与会话隔离内存视图。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -70,10 +70,12 @@ export const useWorkspacePanel = create<{
     const state = { workspaceOpen: visible, workspaceTab: next.tab, browserBackend: next.browserBackend, ...(next.navigation?.url ? { browserUrl: next.navigation.url } : {}) }
     writeSessionUiState(key(scope), { ...state, workbenchPanels: next.panels ?? [], ...(next.layout ? { workbenchLayout: next.layout } : {}) })
   }
-  const update = (scope: WorkspaceScope, change: Partial<WorkspaceView>) => {
-    const next = { ...EMPTY_WORKSPACE, ...get().views[key(scope)], ...change }
-    const tool = change.tab ?? next.tab
-    save(scope, { ...next, panels: next.panels?.includes(tool) ? next.panels : [...(next.panels ?? []), tool] })
+  const patch = (scope: WorkspaceScope, change: Partial<WorkspaceView>) =>
+    save(scope, { ...EMPTY_WORKSPACE, ...get().views[key(scope)], ...change })
+  const openTool = (scope: WorkspaceScope, tool: WorkbenchTool, change: Partial<WorkspaceView> = {}) => {
+    const view = get().views[key(scope)]
+    const panels = view?.panels ?? []
+    save(scope, { ...EMPTY_WORKSPACE, ...view, ...change, panels: panels.includes(tool) ? panels : [...panels, tool] })
   }
   const setPanels = (scope: WorkspaceScope, panels: WorkbenchTool[]) =>
     save(scope, { ...EMPTY_WORKSPACE, ...get().views[key(scope)], panels })
@@ -81,17 +83,13 @@ export const useWorkspacePanel = create<{
     visible: false,
     scope: null,
     views: {},
-    show: (scope, tab) => update(scope, tab ? { tab } : {}),
+    show: (scope, tab) => { if (tab) openTool(scope, tab, { tab }); else patch(scope, {}) },
     close: () => {
       const scope = get().scope
       if (scope) setPanels(scope, [])
       else set({ visible: false })
     },
-    showTool: (scope, tool) => {
-      if (tool !== 'canvas') { update(scope, { tab: tool }); return }
-      const panels = get().views[key(scope)]?.panels ?? []
-      if (!panels.includes(tool)) setPanels(scope, [...panels, tool])
-    },
+    showTool: (scope, tool) => { if (tool === 'canvas') openTool(scope, tool); else openTool(scope, tool, { tab: tool }) },
     closeTool: (scope, tool) => setPanels(scope, (get().views[key(scope)]?.panels ?? []).filter(id => id !== tool)),
     replaceTool: (scope, from, to) => {
       if (from === to) return
@@ -121,22 +119,22 @@ export const useWorkspacePanel = create<{
     },
     selectFile: (scope, file) => {
       const tab = file.source === 'workspace' ? 'files' : 'changes'
-      update(scope, { tab, [tab]: file, ...(file.source === 'workspace' ? {} : { changesSource: file.source }) })
+      patch(scope, { tab, [tab]: file, ...(file.source === 'workspace' ? {} : { changesSource: file.source }) })
     },
     fileMode: (scope, mode, target) => {
       const view = get().views[key(scope)]
       const tab = target ?? view?.tab
       if (tab !== 'files' && tab !== 'changes') return
       const file = view?.[tab]
-      if (file) update(scope, { tab, [tab]: { ...file, mode } })
+      if (file) patch(scope, { tab, [tab]: { ...file, mode } })
     },
     fileList: (scope, target) => {
       const tab = target ?? get().views[key(scope)]?.tab
-      if (tab === 'files' || tab === 'changes') update(scope, { tab, [tab]: null })
+      if (tab === 'files' || tab === 'changes') patch(scope, { tab, [tab]: null })
     },
-    openDirectory: (scope, path, origin) => update(scope, { tab: 'files', directory: path, directoryOrigin: origin, files: null }),
-    changeSource: (scope, source) => update(scope, { tab: 'changes', changesSource: source, changes: null }),
-    selectBrowser: (scope, browserBackend) => update(scope, { tab: 'browser', browserBackend }),
-    browse: (scope, url) => update(scope, { tab: 'browser', browserBackend: 'embedded', navigation: { id: (get().views[key(scope)]?.navigation?.id ?? 0) + 1, url } }),
+    openDirectory: (scope, path, origin) => patch(scope, { tab: 'files', directory: path, directoryOrigin: origin, files: null }),
+    changeSource: (scope, source) => patch(scope, { tab: 'changes', changesSource: source, changes: null }),
+    selectBrowser: (scope, browserBackend) => patch(scope, { tab: 'browser', browserBackend }),
+    browse: (scope, url) => patch(scope, { tab: 'browser', browserBackend: 'embedded', navigation: { id: (get().views[key(scope)]?.navigation?.id ?? 0) + 1, url } }),
   }
 })

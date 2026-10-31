@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖React、共享 UI、BrowserState 与调用方注入的浏览器动作。
- * [OUTPUT]: 提供 DesignBrowserChrome、BrowserTabs 与 BrowserLoginOffer；页签行接入统一主区导航，PPT 仅显示导航入口；加号后不放标签列表下拉，关闭仍在行尾。
+ * [OUTPUT]: 提供 DesignBrowserChrome、BrowserTabs 与 BrowserLoginOffer；页签行接入统一主区导航，PPT 仅显示导航入口；加号后不放标签列表下拉，关闭仍在行尾。登录导入气泡由浏览器面板挂到右下角，不放进工具栏。
  * [POS]: workspace 浏览器工具栏；只展示状态和触发回调，不创建原生视图。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -12,7 +12,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Input } from '@monkeyai/ui/components/input'
 import type { BrowserState } from '@monkeyai/host-bridge'
 
-export function DesignBrowserChrome({ state, url, addressRef, tabs, activeTabId, onUrl, onNavigate, onAction, onShowCanvas, surfaceNavigation, navigationOnly = false, onNewTab, onFocusHost, onSelectTab, onCloseTab, onClosePanel, onCapture, onOpenExternal, onCopy, bookmarked, chromeOffer, importing, onImportChrome, onDismissChrome }: {
+export function DesignBrowserChrome({ state, url, addressRef, tabs, activeTabId, onUrl, onNavigate, onAction, onShowCanvas, surfaceNavigation, navigationOnly = false, onNewTab, onFocusHost, onSelectTab, onCloseTab, onClosePanel, onCapture, onOpenExternal, onCopy, bookmarked }: {
   state: BrowserState | null
   url: string
   addressRef: RefObject<HTMLInputElement | null>
@@ -33,10 +33,6 @@ export function DesignBrowserChrome({ state, url, addressRef, tabs, activeTabId,
   onOpenExternal(): void
   onCopy(): void
   bookmarked: boolean
-  chromeOffer?: string
-  importing: boolean
-  onImportChrome(): void
-  onDismissChrome(): void
 }) {
   const canLeave = Boolean(state?.url && state.url !== 'about:blank')
   return <div className="design-browser-chrome" onPointerEnter={onFocusHost}>
@@ -79,7 +75,6 @@ export function DesignBrowserChrome({ state, url, addressRef, tabs, activeTabId,
         </DropdownMenu>
       </span>
     </form>
-    {chromeOffer && <BrowserLoginOffer canImport={canLeave} importing={importing} onImport={onImportChrome} onDismiss={onDismissChrome} />}
   </div>
 }
 

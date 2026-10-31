@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖宿主 browser 接口与能力范围、React 状态和 NativeViewport。
- * [OUTPUT]: 提供 BrowserPane，恢复标签且不重放旧导航；设计浏览器注入统一左上角导航，PPT 隐藏浏览器页签。
+ * [OUTPUT]: 提供 BrowserPane，恢复标签且不重放旧导航；设计浏览器注入统一左上角导航，PPT 隐藏浏览器页签。登录导入气泡挂在面板右下角，点进浏览器时从右侧滑入。
  * [POS]: workspace 浏览器入口；展示动作交给宿主，工具栏交给 DesignBrowserChrome，空白页以紧凑目录展示 browser-inspiration 站点。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -321,7 +321,7 @@ export function BrowserPane({ scope, active, navigation, variant = 'workspace', 
   if (!hydrated) return <div className="workspace-browser">{surfaceNavigation && <div className="design-browser-tabs">{surfaceNavigation}</div>}<div className="workspace-placeholder" role="status">{t('session.loading')}</div></div>
   return (
     <div className="workspace-browser">
-      {variant === 'design' ? <DesignBrowserChrome state={visibleContent ? null : state} url={url} addressRef={address} tabs={displayTabs} activeTabId={activeTab} onUrl={setUrl} onNavigate={() => void navigate(url)} onAction={action} onShowCanvas={() => onShowCanvas?.()} surfaceNavigation={surfaceNavigation} navigationOnly={navigationOnly} onNewTab={newTab} onFocusHost={() => host.browser.focusHost?.()} onSelectTab={showTab} onCloseTab={closeTab} onClosePanel={onClosePanel} onCapture={capture} onOpenExternal={openExternal} onCopy={copyUrl} bookmarked={bookmarked} chromeOffer={chromeOffer} importing={importing} onImportChrome={importChrome} onDismissChrome={() => setChromeOffer(undefined)} /> : <>
+      {variant === 'design' ? <DesignBrowserChrome state={visibleContent ? null : state} url={url} addressRef={address} tabs={displayTabs} activeTabId={activeTab} onUrl={setUrl} onNavigate={() => void navigate(url)} onAction={action} onShowCanvas={() => onShowCanvas?.()} surfaceNavigation={surfaceNavigation} navigationOnly={navigationOnly} onNewTab={newTab} onFocusHost={() => host.browser.focusHost?.()} onSelectTab={showTab} onCloseTab={closeTab} onClosePanel={onClosePanel} onCapture={capture} onOpenExternal={openExternal} onCopy={copyUrl} bookmarked={bookmarked} /> : <>
         {navigationOnly ? <div className="design-browser-tabs">{surfaceNavigation}</div> : (!plainTabs || displayTabs.length > 1) && <BrowserTabs className={'workspace-browser-tabs' + (plainTabs ? ' workspace-browser-tab-strip' : '')} tabs={displayTabs} activeTabId={activeTab} activeTitle={state?.title} onNewTab={newTab} onSelectTab={showTab} onCloseTab={closeTab} onClosePanel={onClosePanel} surfaceNavigation={surfaceNavigation} bare={plainTabs} />}
         <form
         className="workspace-browser-toolbar"
@@ -376,7 +376,7 @@ export function BrowserPane({ scope, active, navigation, variant = 'workspace', 
         </Button>}
         {toolbarEnd}
       </form></>}
-      {variant === 'workspace' && chromeOffer && <BrowserLoginOffer
+      {chromeOffer && active && <BrowserLoginOffer
         canImport={Boolean(state?.url && state.url !== 'about:blank')}
         importing={importing}
         onImport={importChrome}

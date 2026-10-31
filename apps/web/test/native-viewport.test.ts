@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 node:test、JSDOM 与 native-viewport 的遮挡和边界判断。
- * [OUTPUT]: 验证弹窗和 Toast 遮挡来源、动画目标筛选、透明节点过滤和嵌套面板圆角裁切。
+ * [OUTPUT]: 验证弹窗、Toast 和登录导入气泡的遮挡来源、动画目标筛选、透明节点过滤和嵌套面板圆角裁切。
  * [POS]: web/test 中的原生预览几何回归；组件生命周期由 session-results.test.ts 验证。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -132,6 +132,24 @@ test('Sonner toast without a dialog role yields the native preview only while vi
   toaster.style.opacity = '1'
   toast.remove()
   assert.equal(nativeViewportObscured(viewport), false, '提示移除后允许恢复原生预览')
+})
+
+test('login offer bubble yields the native preview only while it overlaps the page', t => {
+  const dom = new JSDOM('<!doctype html><body><div id="viewport"></div><div class="design-browser-login"><button type="button">导入</button></div></body>')
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'getComputedStyle')
+  Object.defineProperty(globalThis, 'getComputedStyle', { configurable: true, value: dom.window.getComputedStyle.bind(dom.window) })
+  t.after(() => { if (previous) Object.defineProperty(globalThis, 'getComputedStyle', previous); else Reflect.deleteProperty(globalThis, 'getComputedStyle'); dom.window.close() })
+  const document = dom.window.document
+  const viewport = document.querySelector('#viewport') as HTMLElement
+  const bubble = document.querySelector('.design-browser-login') as HTMLElement
+  viewport.getBoundingClientRect = () => new dom.window.DOMRect(200, 40, 800, 600)
+  let rect = new dom.window.DOMRect(980, 520, 280, 72)
+  bubble.getClientRects = () => [rect] as unknown as DOMRectList
+  document.elementsFromPoint = () => [bubble.firstElementChild!, bubble, viewport]
+  assert.equal(nativeViewportObstruction(viewport)?.element, bubble)
+  assert.equal(nativeViewportMotionTarget(bubble, viewport), true)
+  rect = new dom.window.DOMRect(1020, 520, 280, 72)
+  assert.equal(nativeViewportObscured(viewport), false, '气泡还在页面右边外面时不暂停预览')
 })
 
 test('motion tracking covers overlays and their ancestors but skips unrelated and decorative elements', t => {
