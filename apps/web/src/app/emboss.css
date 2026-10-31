@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖共享主题变量、根节点的 data-theme/data-accent 和工作台组件选择器。
- * [OUTPUT]: 提供冰川蓝与磨砂灰的外壳、控件、阅读面与展开输入框的深色模糊遮罩；冰川蓝不用带模糊的浮雕，控件改用实色细线，用户气泡不描边，比阅读面略浅，靠一点向下的阴影分开，弹窗外框改用比遮罩更深的实色边并压暗遮罩，不再靠会被滚动裁掉的外扩细线，阅读面无颗粒，正文用中性灰而不是偏蓝的深灰，避免笔画边缘出重影，也不压成近黑；设备名和新建会话比任务标题浅一档，任务标题只比正文浅一点；右键和选择列表用阅读面浅底，不用凹槽深灰；并提高辅助小字的字重与不透明度；审批按钮保持平整，完全信任适配右侧按钮与整宽底栏。会话页头子任务入口保持平整，悬停和展开铺实色浅底。回到最新不套用描边按钮的凸起，只留细边和向下淡阴影。设置弹窗打开时内部按钮、输入、下拉、开关和分段改成平面，冰川蓝外框用实色细线，磨砂灰仍留外框浮雕。创建任务页保持浅阅读面，输入区用更浅的白，项目栏和底角用同一档略深冷白，整张卡片常驻一条很淡的实色边，悬浮和输入时再深一档，仍不画分隔线。这组覆盖直接写在根节点上，不能再写一层 html，否则匹配不到，底角会露出纸色。侧栏新建会话不再套描边按钮的外扩阴影框，改回平整，悬停才铺浅底。分类胶囊默认浅边，选中后改用输入框同色深边。会话回形针与展开入口一样只显示图标，不画边框或常驻底色。浅边直接写在根节点上，不能再写一层 html，否则仍是输入框那档灰边。冰川蓝默认画布使用冷白阅读面，与外壳区分；工作台圆角变量与面板 22px 一致，壁纸裁切不再沿用 14px。
+ * [OUTPUT]: 提供冰川蓝与磨砂灰的外壳、控件、阅读面与展开输入框的深色模糊遮罩；冰川蓝不用带模糊的浮雕，控件改用实色细线，用户气泡不描边，比阅读面略浅，靠一点向下的阴影分开，弹窗外框改用比遮罩更深的实色边并压暗遮罩，不再靠会被滚动裁掉的外扩细线，阅读面无颗粒，正文用中性灰而不是偏蓝的深灰，避免笔画边缘出重影，也不压成近黑；设置弹窗打开时，弹窗和菜单里的正文、说明改用更深的中性灰，浅灰边收成细线，不调回偏蓝，侧栏不跟随；设备名和新建会话比任务标题浅一档，任务标题只比正文浅一点；带选择按钮的组合框外层用和普通输入槽同一档凹槽，聚焦也不抹掉边缘；右键和选择列表用阅读面浅底和比控件更浅的细边，不用凹槽深灰；账户卡片不套紧凑列表的 3px 内边距和 10px 圆角，高亮收成圆角条，查看积分改用菜单浅边，不用控件那条重线；并提高辅助小字的字重与不透明度；审批按钮保持平整，完全信任适配右侧按钮与整宽底栏。会话页头子任务入口保持平整，悬停和展开铺实色浅底。回到最新不套用描边按钮的凸起，只留细边和向下淡阴影。设置弹窗打开时内部按钮、输入、下拉、开关和分段改成平面，冰川蓝外框用实色细线，磨砂灰仍留外框浮雕。磨砂灰设置页按钮在悬停、按下、焦点和打开的下拉里也不再凸起，打开时不做阴影过渡，焦点圈和边分开，不贴成一圈凸起。创建任务页保持浅阅读面，输入区用更浅的白，项目栏和底角用同一档略深冷白，整张卡片常驻一条很淡的实色边，悬浮和输入时再深一档，仍不画分隔线。这组覆盖直接写在根节点上，不能再写一层 html，否则匹配不到，底角会露出纸色。侧栏新建会话不再套描边按钮的外扩阴影框，改回平整，悬停才铺浅底。分类胶囊默认浅边，选中后改用输入框同色深边。会话回形针与展开入口一样只显示图标，不画边框或常驻底色。浅边直接写在根节点上，不能再写一层 html，否则仍是输入框那档灰边。冰川蓝默认画布使用冷白阅读面，与外壳区分；工作台圆角变量与面板 22px 一致，壁纸裁切不再沿用 14px。浏览器地址栏用比阅读面略深的中性灰，不偏蓝，不画内凹细线；改动来源行用同一档中性灰和路径、列表分开，不靠上下两条细线，也不把文件区刷成外壳蓝；导入登录提示是小悬浮卡片，不描边，靠略浅底色和向下阴影分开，不再铺成上下带线的整行。磨砂灰侧栏打开的工具不用主题色，选中底和字都是不带色相的灰，只比侧栏底亮一档。
  * [POS]: app 的命名主题覆盖层；在共享样式后加载，保留画布节点装饰。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,7 +10,8 @@
    大块聊天和画布不做成一排凸起灰卡。不改画布节点的 --canvas-node-ring / --canvas-node-shadow。
    首页创建任务的项目底栏保留上沿分隔线和略深底色，不跟输入区抹成一层。
    弹窗关闭钮和设置左侧未选中项悬浮铺实色，不用 oklab 混色，否则 Windows 上过渡会停在透明。
-   设置弹窗只留外框浮雕；里面的按钮、输入槽、开关不再各自凸起或下凹。 */
+   设置弹窗只留外框浮雕；里面的按钮、输入槽、开关不再各自凸起或下凹。
+   磨砂灰按钮还要取消阴影过渡，否则打开设置的 150ms 里仍看见黏土边。 */
 
 :root[data-theme='century-blue'] {
   /* 液晶亚像素会在偏蓝的字边上画出一条色边，看起来像重影。改成灰度抗锯齿。 */
@@ -190,6 +191,38 @@
   border-radius: 22px;
   background: var(--emboss-surface);
   box-shadow: none;
+}
+
+/* 来源行用中性灰，不借外壳的蓝。文件和改动的正文跟工具栏同一张纸，不要透出外壳。 */
+:root[data-theme='century-blue'] .workspace-view-modes,
+:root[data-theme='century-blue'] .workspace-view-caption {
+  background: oklch(0.965 0 0);
+}
+:root[data-theme='textured-gray'] .workspace-view-modes,
+:root[data-theme='textured-gray'] .workspace-view-caption {
+  background: oklch(0.33 0 0);
+}
+:root[data-theme='century-blue'] .browser-workspace-toolbar-start .workspace-view-modes,
+:root[data-theme='textured-gray'] .browser-workspace-toolbar-start .workspace-view-modes {
+  background: transparent;
+}
+:root[data-theme='century-blue'] .workspace-files,
+:root[data-theme='textured-gray'] .workspace-files,
+:root[data-theme='century-blue'] .workspace-pane-page,
+:root[data-theme='textured-gray'] .workspace-pane-page,
+:root[data-theme='century-blue'] .workspace-pane-scroll,
+:root[data-theme='textured-gray'] .workspace-pane-scroll,
+:root[data-theme='century-blue'] .workspace-tab-body,
+:root[data-theme='textured-gray'] .workspace-tab-body {
+  background: var(--emboss-paper);
+}
+:root[data-theme='century-blue'] .design-session-canvas.is-workbench .workbench-pane,
+:root[data-theme='textured-gray'] .design-session-canvas.is-workbench .workbench-pane,
+:root[data-theme='century-blue'] .design-session-canvas.is-workbench .design-surface-pane,
+:root[data-theme='textured-gray'] .design-session-canvas.is-workbench .design-surface-pane,
+:root[data-theme='century-blue'] .workspace-stage .workspace-panel .workspace-tab-body,
+:root[data-theme='textured-gray'] .workspace-stage .workspace-panel .workspace-tab-body {
+  background: var(--emboss-paper);
 }
 
 /* 只由面板承载底色和圆角，内部画布铺满，不再嵌套一张卡片。 */
@@ -434,9 +467,11 @@
   border-radius: 8px;
 }
 
-/* 输入槽和下拉框用比阅读面深一档的灰，凹槽才看得出来，不然只剩一圈糊影。 */
-:root[data-theme='century-blue'] [data-slot='input'],
-:root[data-theme='textured-gray'] [data-slot='input'],
+/* 输入槽和下拉框用比阅读面深一档的灰，凹槽才看得出来，不然只剩一圈糊影。
+   带选择按钮的组合框只在外层画这一档。内层是透明的，外层再透明，边就贴进弹窗底色。
+   会话输入框和搜索框已经自己画外层，不要再套一层。 */
+:root[data-theme='century-blue'] [data-slot='input']:not(.design-browser-address):not(.workspace-address),
+:root[data-theme='textured-gray'] [data-slot='input']:not(.design-browser-address):not(.workspace-address),
 :root[data-theme='century-blue'] [data-slot='textarea'],
 :root[data-theme='textured-gray'] [data-slot='textarea'],
 :root[data-theme='century-blue'] [data-slot='select-trigger'],
@@ -446,6 +481,20 @@
   padding-inline: 14px;
   background: var(--emboss-well);
   box-shadow: var(--emboss-inset-sm);
+}
+
+/* 组合框的内边距在输入和按钮上，外层再垫 14px 会把「选择」挤偏。
+   创建项目这栏会自动聚焦，聚焦时也要留住凹槽，不能把边抹回弹窗底色。 */
+:root[data-theme='century-blue'] [data-slot='input-group']:not(.composer-surface):not([data-search-field]),
+:root[data-theme='textured-gray'] [data-slot='input-group']:not(.composer-surface):not([data-search-field]),
+:root[data-theme='century-blue']:not([data-settings-open]) [data-slot='input-group']:not(.composer-surface):not([data-search-field]):focus-within,
+:root[data-theme='textured-gray']:not([data-settings-open]) [data-slot='input-group']:not(.composer-surface):not([data-search-field]):focus-within{
+  border-color: transparent;
+  border-radius: 14px;
+  background: var(--emboss-well);
+  box-shadow: var(--emboss-inset-sm);
+  --tw-ring-shadow: 0 0 #0000;
+  --tw-ring-offset-shadow: 0 0 #0000;
 }
 
 :root[data-theme='century-blue'] [data-slot='select-trigger'],
@@ -613,8 +662,8 @@
   background: transparent;
 }
 
-:root[data-theme='century-blue'] [data-slot='input']:focus-visible,
-:root[data-theme='textured-gray'] [data-slot='input']:focus-visible,
+:root[data-theme='century-blue'] [data-slot='input']:not(.design-browser-address):not(.workspace-address):focus-visible,
+:root[data-theme='textured-gray'] [data-slot='input']:not(.design-browser-address):not(.workspace-address):focus-visible,
 :root[data-theme='century-blue'] [data-slot='textarea']:focus-visible,
 :root[data-theme='textured-gray'] [data-slot='textarea']:focus-visible{
   border-color: transparent;
@@ -681,6 +730,19 @@
   box-shadow: none;
 }
 
+/* 设置页是近白阅读面。外壳那档中灰在细笔画旁会铺出一圈差不多宽的浅灰，看起来像重影。
+   正文和说明压深，仍不带蓝，浅灰边才收成细线。侧栏不跟随，避免任务标题看成加粗。 */
+:root[data-theme='century-blue'][data-settings-open] :is([data-slot='dialog-content'], [data-slot='alert-dialog-content'], [data-slot='dropdown-menu-content'], [data-slot='dropdown-menu-sub-content'], [data-slot='popover-content'], [data-slot='select-content']) {
+  --emboss-ink: oklch(0.22 0 0);
+  --emboss-ink-soft: oklch(0.32 0 0);
+  --foreground: oklch(0.22 0 0);
+  --card-foreground: oklch(0.22 0 0);
+  --popover-foreground: oklch(0.22 0 0);
+  --secondary-foreground: oklch(0.22 0 0);
+  --accent-foreground: oklch(0.22 0 0);
+  --muted-foreground: oklch(0.32 0 0);
+}
+
 /* 关闭钮和设置左侧条目都是 ghost，悬浮底色走 --muted，和纸面同色。
    不用 oklab 混色：按钮从透明底做颜色过渡时，Windows 会停在透明，Mac 仍能看见。直接铺实色。
    选中条目保持主题色浅底，不盖成这块灰。 */
@@ -711,7 +773,7 @@
   .design-resource-trigger,
   .media-model-trigger,
   .design-grid-picker-trigger
-):not(.design-navigation-zoom, .composer-attachment, .composer-permission, .design-canvas-node-download, .subagent-menu-trigger){
+):not(.design-navigation-zoom, .composer-attachment, .composer-permission, .design-canvas-node-download, .subagent-menu-trigger, .workbench-layout-trigger){
   border-color: transparent;
   border-radius: 14px;
   background: var(--emboss-control);
@@ -728,7 +790,7 @@
   .design-resource-trigger,
   .media-model-trigger,
   .design-grid-picker-trigger
-):not(.design-navigation-zoom, .design-canvas-node-download, .subagent-menu-trigger):focus-visible{
+):not(.design-navigation-zoom, .design-canvas-node-download, .subagent-menu-trigger, .workbench-layout-trigger):focus-visible{
   outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
@@ -1144,8 +1206,8 @@
 :root[data-theme='textured-gray'] html .conversation-composer .composer-surface:focus-within,
 :root[data-theme='century-blue'] html .new-session-entry .composer-surface:focus-within,
 :root[data-theme='textured-gray'] html .new-session-entry .composer-surface:focus-within,
-:root[data-theme='century-blue'] html [data-slot='input-group']:focus-within,
-:root[data-theme='textured-gray'] html [data-slot='input-group']:focus-within{
+:root[data-theme='century-blue'] html [data-slot='input-group']:is(.composer-surface, [data-search-field]):focus-within,
+:root[data-theme='textured-gray'] html [data-slot='input-group']:is(.composer-surface, [data-search-field]):focus-within{
   border-color: transparent;
   background: transparent;
   box-shadow: none;
@@ -1153,8 +1215,8 @@
   --tw-ring-offset-shadow: 0 0 #0000;
 }
 
-:root[data-theme='century-blue']:not([data-settings-open]) html [data-slot='input']:is(:focus,
-:root[data-theme='textured-gray'] html [data-slot='input']:is(:focus,
+:root[data-theme='century-blue']:not([data-settings-open]) html [data-slot='input']:not(.design-browser-address):not(.workspace-address):is(:focus,
+:root[data-theme='textured-gray'] html [data-slot='input']:not(.design-browser-address):not(.workspace-address):is(:focus,
 :root[data-theme='century-blue'] :focus-visible),
 :root[data-theme='textured-gray'] :focus-visible),
 :root[data-theme='century-blue']:not([data-settings-open]) html [data-slot='textarea']:is(:focus,
@@ -1170,6 +1232,62 @@
   box-shadow: var(--emboss-inset);
   --tw-ring-shadow: 0 0 #0000;
   --tw-ring-offset-shadow: 0 0 #0000;
+}
+
+/* 地址栏不要内凹细线，也不要白胶囊。比阅读面略灰就够，聚焦不要再抹白。 */
+:root[data-theme='century-blue'] html input.design-browser-address,
+:root[data-theme='century-blue'] html input.design-browser-address:is(:focus, :focus-visible),
+:root[data-theme='century-blue'] html input.workspace-address,
+:root[data-theme='century-blue'] html input.workspace-address:is(:focus, :focus-visible),
+:root[data-theme='textured-gray'] html input.design-browser-address,
+:root[data-theme='textured-gray'] html input.design-browser-address:is(:focus, :focus-visible),
+:root[data-theme='textured-gray'] html input.workspace-address,
+:root[data-theme='textured-gray'] html input.workspace-address:is(:focus, :focus-visible){
+  border: 0;
+  border-radius: 999px;
+  outline: none;
+  box-shadow: none;
+  --tw-ring-shadow: 0 0 #0000;
+  --tw-ring-offset-shadow: 0 0 #0000;
+}
+:root[data-theme='century-blue'] html input.design-browser-address,
+:root[data-theme='century-blue'] html input.design-browser-address:is(:focus, :focus-visible),
+:root[data-theme='century-blue'] html input.workspace-address,
+:root[data-theme='century-blue'] html input.workspace-address:is(:focus, :focus-visible){
+  background: oklch(0.955 0 0);
+}
+:root[data-theme='textured-gray'] html input.design-browser-address,
+:root[data-theme='textured-gray'] html input.design-browser-address:is(:focus, :focus-visible),
+:root[data-theme='textured-gray'] html input.workspace-address,
+:root[data-theme='textured-gray'] html input.workspace-address:is(:focus, :focus-visible){
+  background: oklch(0.325 0 0);
+}
+
+/* 导入提示浮在工具栏下，不跟阅读面靠细线切开。导入钮也不套控件那圈实线。 */
+:root[data-theme='century-blue'] .design-browser-login{
+  border: 0;
+  background: var(--emboss-bubble);
+  box-shadow: var(--emboss-bubble-shadow);
+}
+:root[data-theme='textured-gray'] .design-browser-login{
+  border: 0;
+  background: var(--emboss-control);
+  box-shadow: 0 8px 18px oklch(0.02 0.008 264 / 0.4);
+}
+:root[data-theme='century-blue'] .design-browser-login-icon,
+:root[data-theme='textured-gray'] .design-browser-login-icon{
+  background: var(--emboss-hover);
+  box-shadow: none;
+}
+:root[data-theme='century-blue'] .design-browser-login [data-slot='button'].border-border.design-browser-login-import,
+:root[data-theme='textured-gray'] .design-browser-login [data-slot='button'].border-border.design-browser-login-import,
+:root[data-theme='century-blue'] .design-browser-login [data-slot='button'].border-border.design-browser-login-import:is(:hover, :focus-visible),
+:root[data-theme='textured-gray'] .design-browser-login [data-slot='button'].border-border.design-browser-login-import:is(:hover, :focus-visible),
+:root[data-theme='century-blue'] .design-browser-login [data-slot='button'].border-border.design-browser-login-import:active:not(:disabled),
+:root[data-theme='textured-gray'] .design-browser-login [data-slot='button'].border-border.design-browser-login-import:active:not(:disabled){
+  border-color: transparent;
+  background: var(--emboss-hover);
+  box-shadow: none;
 }
 
 :root[data-theme='century-blue'] html textarea.composer-input:is(:focus,
@@ -1623,6 +1741,14 @@
   background: color-mix(in oklab, var(--emboss-ink) 7%, transparent);
 }
 
+/* 磨砂灰里打开的工具不要跟主题色。字一走主题色就是蓝的，底又带着蓝灰色相，整条看起来像蓝高亮。
+   选中只比侧栏底亮一档，字和底都不带色相。悬停也不改回主题色。 */
+:root[data-theme='textured-gray'] .app-sidebar [data-slot='sidebar-inner'] button.workbench-tool-button[aria-pressed='true'],
+:root[data-theme='textured-gray'] .app-sidebar [data-slot='sidebar-inner'] button.workbench-tool-button[aria-pressed='true']:is(:hover, :focus-visible, :active){
+  background: oklch(0.36 0 0);
+  color: oklch(0.92 0 0);
+}
+
 /* 多选条是平面的状态标记，不再叠加明暗浮雕边；不改变行宽和文字位置。 */
 :root[data-theme='century-blue'] .app-sidebar .sidebar-session > [data-sidebar='menu-button'][data-selected],
 :root[data-theme='textured-gray'] .app-sidebar .sidebar-session > [data-sidebar='menu-button'][data-selected],
@@ -1637,6 +1763,13 @@
 ) :is(button, a):focus-visible{
   outline: 2px solid var(--ring);
   outline-offset: -2px;
+}
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .app-sidebar [data-slot='sidebar-inner'] .workbench-layout-trigger:is(:hover, :focus, :focus-visible, [aria-expanded='true']) {
+  outline: none;
+  border: 0;
+  box-shadow: none;
+  background: var(--muted);
+  color: var(--foreground);
 }
 
 /* 新建会话用的是描边按钮。通用规则用透明边加外扩 1px 阴影当框，线浮在填充外面，还铺一块更浅的底。
@@ -1705,7 +1838,9 @@
 }
 
 :root[data-theme='century-blue'] .design-category-row button[aria-pressed='true'],
-:root[data-theme='century-blue'] .design-category-row button[aria-pressed='true']:is(:hover, :focus-visible, :active){
+:root[data-theme='century-blue'] .design-category-row button[aria-pressed='true']:is(:hover, :focus-visible, :active),
+:root[data-theme='textured-gray'] .design-category-row button[aria-pressed='true'],
+:root[data-theme='textured-gray'] .design-category-row button[aria-pressed='true']:is(:hover, :focus-visible, :active){
   border-color: oklch(0.68 0.014 250);
   background: color-mix(in oklab, var(--foreground) 8%, var(--emboss-paper));
   color: var(--foreground);
@@ -1723,6 +1858,7 @@
 ) :is(
   [data-slot='button'],
   [data-slot='input'],
+  [data-slot='input-group'],
   [data-slot='textarea'],
   [data-slot='select-trigger'],
   [data-slot='switch'],
@@ -1739,6 +1875,7 @@
 ) :is(
   [data-slot='button'],
   [data-slot='input'],
+  [data-slot='input-group'],
   [data-slot='textarea'],
   [data-slot='select-trigger'],
   [data-slot='switch'],
@@ -1746,7 +1883,7 @@
   [data-slot='tabs-trigger'],
   [data-search-field],
   input[type='search']
-):is(:hover, :active, :focus, :focus-visible, :disabled, [aria-expanded='true'], [aria-pressed='true'], [data-checked], [data-active]){
+):is(:hover, :active, :focus, :focus-visible, :focus-within, :disabled, [aria-expanded='true'], [aria-pressed='true'], [data-checked], [data-active]){
   box-shadow: none;
 }
 
@@ -1836,7 +1973,12 @@
   [data-slot='dialog-content'],
   [data-slot='alert-dialog-content'],
   [data-slot='popover-content']
-) :is([data-slot='input'], [data-slot='textarea'], [data-slot='select-trigger'], [data-search-field], input[type='search']){
+) :is([data-slot='input'], [data-slot='textarea'], [data-slot='select-trigger'], [data-search-field], input[type='search']),
+:root:is([data-theme='century-blue'], [data-theme='textured-gray'])[data-settings-open] :is(
+  [data-slot='dialog-content'],
+  [data-slot='alert-dialog-content'],
+  [data-slot='popover-content']
+) [data-slot='input-group']:not([data-search-field]){
   border-color: var(--border);
   border-radius: min(var(--radius-md), 10px);
   background: transparent;
@@ -1862,6 +2004,11 @@
   [data-slot='alert-dialog-content'],
   [data-slot='popover-content']
 ) :is([data-slot='input'], [data-slot='textarea'], [data-slot='select-trigger'], input[type='search']):not([data-search-field] *):is(:focus, :focus-visible),
+:root:is([data-theme='century-blue'], [data-theme='textured-gray'])[data-settings-open] :is(
+  [data-slot='dialog-content'],
+  [data-slot='alert-dialog-content'],
+  [data-slot='popover-content']
+) [data-slot='input-group']:not([data-search-field]):focus-within,
 :root:is([data-theme='century-blue'], [data-theme='textured-gray'])[data-settings-open] :is(
   [data-slot='dialog-content'],
   [data-slot='alert-dialog-content'],
@@ -1931,4 +2078,75 @@
   box-shadow: none;
   --tw-ring-shadow: 0 0 #0000;
   --tw-ring-offset-shadow: 0 0 #0000;
+}
+
+/* 磨砂灰设置页按钮不再做黏土浮雕。
+   下拉触发器那条规则特异性很高，按钮自己还有 150ms 的阴影过渡，打开设置时会先看见凸起边。
+   鼠标点中的下拉若把 2px 外圈贴在 1px 边上，也会看成一圈浮雕。键盘焦点把圈移开。
+   选择器不能再写一层 html，否则匹配不到。外框浮雕不动。弹窗外的按钮仍凸起。
+   左侧选中项不在这里改底色。 */
+:root[data-theme='textured-gray'][data-settings-open] :is(
+  [data-slot='dialog-content'],
+  [data-slot='alert-dialog-content'],
+  [data-slot='popover-content'],
+  [data-slot='dropdown-menu-content'],
+  [data-slot='dropdown-menu-sub-content'],
+  [data-slot='select-content']
+) :is(
+  button,
+  [data-slot='button'],
+  [data-slot='select-trigger'],
+  [data-slot='dropdown-menu-trigger'],
+  [data-slot='popover-trigger'],
+  [data-slot='dialog-close']
+),
+:root[data-theme='textured-gray'][data-settings-open] :is(
+  [data-slot='dialog-content'],
+  [data-slot='alert-dialog-content'],
+  [data-slot='popover-content'],
+  [data-slot='dropdown-menu-content'],
+  [data-slot='dropdown-menu-sub-content'],
+  [data-slot='select-content']
+) :is(
+  button,
+  [data-slot='button'],
+  [data-slot='select-trigger'],
+  [data-slot='dropdown-menu-trigger'],
+  [data-slot='popover-trigger'],
+  [data-slot='dialog-close']
+):is(:hover, :active, :focus, :focus-visible, :disabled, [aria-expanded='true'], [aria-pressed='true'], [data-popup-open]){
+  box-shadow: none;
+  transition-duration: 0s;
+}
+
+:root[data-theme='textured-gray'][data-settings-open] :is(
+  [data-slot='dialog-content'],
+  [data-slot='alert-dialog-content'],
+  [data-slot='popover-content']
+) :is(
+  [data-slot='button'].border-border,
+  [data-slot='select-trigger'],
+  button:is([data-slot='dropdown-menu-trigger'], [data-slot='popover-trigger'], [aria-haspopup='menu'], [aria-haspopup='listbox'])
+):not(.bg-primary):not([aria-current='page']):not([class*='bg-destructive']){
+  border-color: var(--border);
+  background: transparent;
+  box-shadow: none;
+}
+
+:root[data-theme='textured-gray'][data-settings-open] :is(
+  [data-slot='dialog-content'],
+  [data-slot='alert-dialog-content'],
+  [data-slot='popover-content']
+) :is(button, [data-slot='button'], [data-slot='select-trigger'], [data-slot='dropdown-menu-trigger'], [data-slot='popover-trigger']):focus{
+  outline: none;
+}
+
+:root[data-theme='textured-gray'][data-settings-open] :is(
+  [data-slot='dialog-content'],
+  [data-slot='alert-dialog-content'],
+  [data-slot='popover-content']
+) :is(button, [data-slot='button'], [data-slot='select-trigger'], [data-slot='dropdown-menu-trigger'], [data-slot='popover-trigger']):focus-visible{
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  box-shadow: none;
 }

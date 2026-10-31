@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 @monkeyai/ui 的 shadcn.css 与 theme.css、emboss.css、真实偏好仓库、外观设置分区与 ThemeProvider。
- * [OUTPUT]: 验证预设色值、文案、对比度和主题隔离，以及自定义取色、色号、草稿、跨主题切换与根变量清理。浮雕主题下设置弹窗内部控件保持平面，磨砂灰外框浮雕不因此取消。冰川蓝正文是不带色相的中性灰，并关闭液晶亚像素，避免重影；深度不压成近黑，设备名和新建会话比任务标题浅一档，任务标题只比正文浅一点；冰川蓝浮雕变量不再带模糊半径，用户气泡不描边，比阅读面略浅，靠一点向下的阴影分开。创建任务的底角覆盖必须直接挂在根节点上，不能再写一层 html，否则纸色会从左右下角露出来。冰川蓝创建任务卡片常驻一条很淡的实色边，悬浮和输入时加深，选择器同样直接挂在根节点上。
+ * [OUTPUT]: 验证预设色值、文案、对比度和主题隔离，以及自定义取色、色号、草稿、跨主题切换与根变量清理。浮雕主题下设置弹窗内部控件保持平面，磨砂灰外框浮雕不因此取消。冰川蓝正文是不带色相的中性灰，并关闭液晶亚像素，避免重影；深度不压成近黑，设置弹窗打开时正文和说明比外壳更深，仍不带色相，侧栏不跟随；设备名和新建会话比任务标题浅一档，任务标题只比正文浅一点；带选择按钮的组合框聚焦时仍保留和普通输入槽同一档凹槽；冰川蓝账户卡片不套紧凑列表的 3px 内边距，查看积分用菜单浅边；冰川蓝浮雕变量不再带模糊半径，用户气泡不描边，比阅读面略浅，靠一点向下的阴影分开。创建任务的底角覆盖必须直接挂在根节点上，不能再写一层 html，否则纸色会从左右下角露出来。冰川蓝创建任务卡片常驻一条很淡的实色边，悬浮和输入时加深，选择器同样直接挂在根节点上。磨砂灰侧栏打开的工具选中不用主题色，底和字都是不带色相的灰。
  * [POS]: 主题色的回归测试；改色值或增删颜色后都要跑。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -180,6 +180,53 @@ test('glacier blue ink stays dark enough that antialiased strokes do not look bl
   assert.equal(blocks(css).get(":root[data-theme='textured-gray']")?.['--emboss-ink'], 'oklch(0.92 0.006 264)')
 })
 
+test('frosted gray sidebar tool selection stays neutral gray instead of the accent', () => {
+  const css = readFileSync(new URL('../src/app/emboss.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+  const rule = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([, selectors, body]) => selectors!.includes("data-theme='textured-gray'") && selectors!.includes("button.workbench-tool-button[aria-pressed='true']") && /background\s*:/.test(body!))
+  assert.ok(rule, 'frosted gray needs an explicit selected tool color')
+  assert.doesNotMatch(rule[1]!, /century-blue/, 'glacier blue does not share this neutral tool selection')
+  assert.match(rule[1]!, /:is\(:hover, :focus-visible, :active\)/, 'hover must not fall back to the accent')
+  assert.match(rule[2]!, /background:\s*oklch\(0\.36 0 0\);/)
+  assert.match(rule[2]!, /color:\s*oklch\(0\.92 0 0\);/)
+  assert.doesNotMatch(rule[2]!, /primary|264/, 'selected tool must not use the accent or the blue-gray hue')
+  assert.equal(oklch('oklch(0.36 0 0)')[1], 0)
+  assert.equal(oklch('oklch(0.92 0 0)')[1], 0)
+  const wash = css.indexOf(".app-sidebar [data-slot='sidebar-inner'] :is(button, a):not(:disabled):is(:hover, [aria-expanded='true'])")
+  const selected = css.indexOf("button.workbench-tool-button[aria-pressed='true']")
+  assert.ok(wash >= 0 && selected > wash, 'the neutral selection must come after the shared sidebar wash so equal specificity still wins')
+})
+
+test('glacier blue settings text is darker neutral gray so the antialiased edge stays a hairline', () => {
+  const css = readFileSync(new URL('../src/app/emboss.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+  const blue = blocks(css).get(":root[data-theme='century-blue']")
+  assert.ok(blue, 'century-blue theme exists')
+  const paper = blue['--emboss-paper']!, shell = oklch(blue['--emboss-ink']!)
+  const rule = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([, selectors, body]) => selectors!.includes("data-theme='century-blue'") && selectors!.includes('[data-settings-open]') && selectors!.includes("[data-slot='dialog-content']") && selectors!.includes("[data-slot='select-content']") && /--foreground\s*:/.test(body!))
+  assert.ok(rule, 'settings dialog needs its own ink')
+  assert.doesNotMatch(rule[1]!, /textured-gray/, 'frosted gray does not follow the settings ink')
+  const declared = blocks(css).get(rule[1]!.trim().replace(/\s+/g, ' '))
+  assert.ok(declared, 'settings ink declarations are missing')
+  const ink = declared['--foreground']!, soft = declared['--muted-foreground']!
+  assert.equal(oklch(ink)[1], 0, 'settings ink must stay neutral or the edge splits into a second color')
+  assert.equal(oklch(soft)[1], 0)
+  assert.ok(oklch(ink)[0] <= 0.24 && oklch(ink)[0] >= 0.18, `settings body ${ink} is still light enough to halo, or crushed to black`)
+  assert.ok(oklch(ink)[0] < shell[0], 'settings body must be darker than the shell ink')
+  assert.ok(oklch(soft)[0] > oklch(ink)[0] && oklch(soft)[0] <= shell[0], 'settings descriptions stay lighter than body, but not lighter than shell body')
+  assert.equal(declared['--emboss-ink'], ink)
+  assert.equal(declared['--popover-foreground'], ink)
+  assert.equal(declared['--muted-foreground'], declared['--emboss-ink-soft'])
+  assert.ok(contrast(soft, paper) >= 7, `settings description contrast ${contrast(soft, paper).toFixed(1)} still washes out`)
+})
+
+test('glacier blue folder field keeps the same well as a plain input, including while focused', () => {
+  const css = readFileSync(new URL('../src/app/emboss.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+  const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+  const well = rules.find(([, selectors, body]) => selectors!.includes("[data-slot='input-group']:not(.composer-surface):not([data-search-field])") && selectors!.includes(':focus-within') && /background:\s*var\(--emboss-well\)/.test(body!) && /box-shadow:\s*var\(--emboss-inset-sm\)/.test(body!))
+  assert.ok(well, 'focused folder input group must keep the recessed well')
+  const wipe = rules.find(([, selectors, body]) => /\[data-slot='input-group'\]:focus-within/.test(selectors!) && !selectors!.includes('.composer-surface') && !selectors!.includes('[data-search-field]') && /background:\s*transparent/.test(body!))
+  assert.equal(wipe, undefined, 'a bare input-group focus rule must not erase the folder field edge')
+})
+
 test('glacier blue replaces blurry emboss with an opaque hairline', () => {
   const css = readFileSync(new URL('../src/app/emboss.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
   const blue = blocks(css).get(":root[data-theme='century-blue']")
@@ -318,6 +365,11 @@ test('open settings flattens interior controls without removing emboss outside t
   assert.doesNotMatch(hover[2]!, /color-mix|var\(--muted\)/)
   const shell = rules.find(([, selectors, body]) => selectors!.includes("[data-slot='dialog-content']") && !selectors!.includes('[data-settings-open]') && /box-shadow:\s*var\(--emboss-raise\)/.test(body!))
   assert.ok(shell, 'the dialog frame keeps its emboss')
+  const gray = rules.find(([, selectors, body]) => selectors!.includes("data-theme='textured-gray'") && selectors!.includes('[data-settings-open]') && selectors!.includes('button') && /box-shadow:\s*none/.test(body!) && /transition-duration:\s*0s/.test(body!))
+  assert.ok(gray, 'textured-gray settings buttons drop emboss without a shadow transition')
+  assert.doesNotMatch(gray![1]!, /\bhtml\b/)
+  const mouseFocus = rules.find(([, selectors, body]) => selectors!.includes("data-theme='textured-gray'") && selectors!.includes('[data-settings-open]') && selectors!.includes(':focus') && !selectors!.includes(':focus-visible') && /outline:\s*none/.test(body!))
+  assert.ok(mouseFocus, 'a clicked textured-gray settings button does not stack an outline on its border')
 
   const dom = createMarkdownDom()
   t.after(() => {

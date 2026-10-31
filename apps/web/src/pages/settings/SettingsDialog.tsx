@@ -1,11 +1,11 @@
 /**
  * [INPUT]: 依赖应用设置事件、分区目录、路由 hook、宿主更新状态、共享更新红点和 SettingsSection。
- * [OUTPUT]: 导出 SettingsDialog，组合设置导航与当前分区，更新项复用 UpdateBadge 显示提醒。左侧导航带 settings-nav，供浮雕主题铺未选中项悬浮。打开期间给根节点加上 data-settings-open，让设置页和门户出去的内层弹窗去掉控件浮雕。
+ * [OUTPUT]: 导出 SettingsDialog，组合设置导航与当前分区，更新项复用 UpdateBadge 显示提醒。左侧导航带 settings-nav，供浮雕主题铺未选中项悬浮。打开期间在绘制前给根节点加上 data-settings-open，让设置页和门户出去的内层弹窗去掉控件浮雕，避免磨砂灰按钮先画出黏土边。
  * [POS]: 应用页面的设置入口；资源作用范围由各分区说明。
  *        接收远程工作台跳转，关闭或后退返回原工作台。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Cancel01Icon } from '@hugeicons/core-free-icons'
@@ -37,7 +37,7 @@ export function SettingsDialog() {
     if (!remote && wasOpen.current && !isOpen) void host.applicationSettings?.closed().catch(() => {})
     wasOpen.current = isOpen
   }, [isOpen, remote])
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!isOpen || (remote && host.applicationSettings)) return
     document.documentElement.setAttribute('data-settings-open', '')
     return () => { document.documentElement.removeAttribute('data-settings-open') }
