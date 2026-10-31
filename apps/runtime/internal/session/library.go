@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖账号资源目录、本机偏好、能力专家清单、rulefiles 的规则落盘和 serverhttp 已验证的产品 CA 源。
  * [OUTPUT]: 提供技能、规则、专家及连接器的引擎资源配置与引擎服务名；服务端连接器未明确选择时默认关闭，专家必需依赖强制开启；连接器携带工具发现用的展示名称和用途；产品 CA 源自动携带 insecure，本机 MCP 保留显式配置。
- * [POS]: session 的资源编目与身份来源；规则落盘委托 rulefiles，租约和回收委托 library_lifetime；阻塞解析只记录连接器身份与选择范围。
+ * [POS]: session 的资源编目与身份来源；选择捕获与校验委托 library_preferences，规则落盘委托 rulefiles，租约和回收委托 library_lifetime；阻塞解析只记录连接器身份与选择范围。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 package session
@@ -1132,69 +1132,6 @@ func ruleDefault(rule *ConversationRule, expert *CompiledExpert) bool {
 	return false
 }
 
-// CapturePreferences：新会话拿一份默认选择的副本，包括当前可见的资源。
-func (l *Library) CapturePreferences(expert *CompiledExpert) store.ResourcePreferences {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	result := l.local.ResourcePreferences().Clone()
-	// 先用目录和专家依赖的 ID 迁移旧选择，再补默认值；
-	// 目录尚未同步时，也能保留按旧服务名保存的显式开关。
-	ids := l.ConnectorIDs()
-	if expert != nil {
-		for _, dependency := range expert.Definition.Connectors {
-			ids = append(ids, dependency.ConnectorID)
-		}
-	}
-	result, _ = store.MigratePreferences(result, ids)
-	for i := range l.Rules {
-		rule := &l.Rules[i]
-		if rule.Required {
-			continue
-		}
-		if _, set := result.Enabled[rule.ID]; !set {
-			result.Enabled[rule.ID] = ruleDefault(rule, expert)
-		}
-	}
-	for _, server := range l.local.McpConfig() {
-		key := "mcp/" + server.Name
-		if _, set := result.Enabled[key]; !set {
-			result.Enabled[key] = server.Enabled == nil || *server.Enabled
-		}
-		merged := map[string]bool{}
-		for name, enabled := range server.ToolStates {
-			merged[name] = enabled
-		}
-		for name, enabled := range result.ToolStates[server.Name] {
-			merged[name] = enabled
-		}
-		result.ToolStates[server.Name] = merged
-	}
-	if l.source != nil {
-		for _, connector := range l.source.Connectors() {
-			id, _ := connector["id"].(string)
-			key := store.ConnectorEnabledKey(id)
-			if _, set := result.Enabled[key]; !set {
-				result.Enabled[key] = false
-			}
-		}
-	}
-	if expert != nil {
-		for _, dependency := range expert.Definition.Connectors {
-			key := store.ConnectorEnabledKey(dependency.ConnectorID)
-			if dependency.Required {
-				result.Enabled[key] = true
-			} else if _, set := result.Enabled[key]; !set {
-				result.Enabled[key] = false
-			}
-		}
-	}
-	clean, err := store.ValidateResourcePreferences(result)
-	if err != nil {
-		return result
-	}
-	return clean
-}
-
 // SelectedRules 是会话里生效的规则。
 func (l *Library) SelectedRules(preferences store.ResourcePreferences, expert *CompiledExpert) []ConversationRule {
 	l.mu.Lock()
@@ -1283,57 +1220,6 @@ func (l *Library) ValidateRuleChange(change store.PreferenceChange) error {
 		}
 	}
 	return errors.New("规则不存在或已不可用")
-}
-
-// ValidateChange 校验一次会话内的资源选择变化。
-func (l *Library) ValidateChange(change store.PreferenceChange, expert *CompiledExpert) error {
-	var selectedSkills []string
-	if change.Kind == "skill_selection" {
-		selectedSkills = change.IDs
-	} else if change.Kind == "resource" && change.Enabled != nil && *change.Enabled {
-		selectedSkills = []string{change.ID}
-	}
-	if l.source != nil && l.source.Ready("skills") {
-		visible := map[string]bool{}
-		for _, skill := range l.source.ServerSkills() {
-			visible["skill/server/"+skill.ID] = true
-		}
-		for _, id := range selectedSkills {
-			if strings.HasPrefix(id, "skill/server/") && !visible[id] {
-				return errors.New("所选技能已不可用，请刷新技能列表后重新选择")
-			}
-		}
-	}
-	if err := l.ValidateRuleChange(change); err != nil {
-		return err
-	}
-	if change.Kind == "resource" && change.Enabled != nil && !*change.Enabled && expert != nil {
-		for _, c := range expert.Definition.Connectors {
-			if c.Required && store.ConnectorEnabledKey(c.ConnectorID) == change.ID {
-				return errors.New("专家必需的工具不能关闭")
-			}
-		}
-	}
-	if change.Kind == "connector_credential" {
-		valid := false
-		if l.source != nil {
-			for _, connector := range l.source.Connectors() {
-				if connector["id"] != change.ConnectorID || connector["authorization_mode"] != "independent" {
-					continue
-				}
-				for _, item := range listAny(connector["credentials"]) {
-					credential, _ := item.(map[string]any)
-					if credential != nil && credential["id"] == change.CredentialID && credential["authorization_status"] == "authorized" && credential["mcp_gateway"] != nil {
-						valid = true
-					}
-				}
-			}
-		}
-		if !valid {
-			return errors.New("凭证不存在或需要重新认证")
-		}
-	}
-	return nil
 }
 
 // ResolveConnectors 解析会话的连接器；没有账号目录时只报缺失的必需依赖。

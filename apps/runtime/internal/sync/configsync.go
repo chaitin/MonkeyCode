@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖控制面模型目录、identity 网关密钥和资源同步接口。
- * [OUTPUT]: 提供配置同步、模型视图、网关密钥、品牌身份和同步状态。
+ * [OUTPUT]: 提供配置同步、模型视图、网关密钥、品牌身份和同步状态；调用方可取消等待，共享刷新独立完成。
  * [POS]: sync 的配置生命周期入口，与 resources.go 协作刷新账号配置。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -280,24 +280,33 @@ func (c *ConfigSync) Stop() {
 	c.o.API.Stop()
 }
 
-// Refresh 刷新模型目录与资源目录；并发的调用共享同一次。
+// Refresh 刷新模型目录与资源目录；并发调用共享同一次，取消只结束本次等待。
 func (c *ConfigSync) Refresh(ctx context.Context) error {
-	// 刷新是所有连接共用的：发起的那条断开了，别人等的结果不能跟着失败
-	ctx = context.WithoutCancel(ctx)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	c.mu.Lock()
 	if c.stopped {
 		c.mu.Unlock()
 		return nil
 	}
-	if c.running != nil {
-		done := c.running
-		c.mu.Unlock()
-		<-done
-		return nil
+	done := c.running
+	if done == nil {
+		done = make(chan struct{})
+		c.running = done
+		// 共享任务不继承发起方的取消；每个调用方用自己的 context 等待。
+		go c.runRefresh(context.WithoutCancel(ctx), done)
 	}
-	done := make(chan struct{})
-	c.running = done
 	c.mu.Unlock()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-done:
+		return ctx.Err()
+	}
+}
+
+func (c *ConfigSync) runRefresh(ctx context.Context, done chan struct{}) {
 	defer func() {
 		c.mu.Lock()
 		c.running = nil
@@ -323,7 +332,6 @@ func (c *ConfigSync) Refresh(ctx context.Context) error {
 		}()
 	}
 	wg.Wait()
-	return nil
 }
 
 // RefreshModels 只刷新模型目录。

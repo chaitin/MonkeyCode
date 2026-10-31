@@ -1,5 +1,5 @@
-// [INPUT]: 依赖资源目录、Library 解析、技能包和会话准备期限。
-// [OUTPUT]: 按模型工具名上限准备专家、技能与资源配置，并维护会话采用结果。
+// [INPUT]: 依赖资源目录、Library 解析、共享的目录重试与错误提示规则、技能包和会话准备期限。
+// [OUTPUT]: 按模型工具名上限准备专家、技能与资源配置；新建重试固定默认选择并按最新目录校验，目录过期或凭证失效时同步一次，持续失效时点名连接器；维护会话采用结果。
 // [POS]: 创建与输入准备的资源阶段，为后续引擎激活提供配置。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/chaitin/MonkeyAI/runtime/internal/controlplane"
 	"github.com/chaitin/MonkeyAI/runtime/internal/engine"
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 	resourcesync "github.com/chaitin/MonkeyAI/runtime/internal/sync"
@@ -18,41 +19,42 @@ import (
 )
 
 // prepareNew 在管理器锁外调用：确定专家、初始选择并解析连接，登记一份准备期引用（成功后由调用方释放）。
-// 解析被服务端 404 拒绝说明目录过期：立即同步一次、按新目录重新准备再试一次；仍失败给可读提示。失败时这里自己释放引用。
+// 目录过期或凭证失效时同步一次，保留本次默认选择并按新目录重新准备；仍失败给可读提示。每次失败都释放本次准备引用。
 // limit 是新会话模型的工具名上限。
 func (r *Resources) prepareNew(ctx context.Context, expertID string, changes []store.PreferenceChange, hasChanges bool, deadline time.Time, limit int) (*Prepared, error) {
 	if r.deps.capabilities != nil {
 		r.deps.capabilities.Ready(ctx)
 	}
-	prepared, err := r.bounded(ctx, deadline, func(ctx context.Context) (*Prepared, error) { return r.prepare(ctx, expertID, changes, hasChanges) })
-	if err != nil {
+	defaults := r.deps.local.ResourcePreferences()
+	syncedCatalogs := false
+	for {
+		prepared, err := r.bounded(ctx, deadline, func(ctx context.Context) (*Prepared, error) {
+			return r.prepare(ctx, expertID, changes, hasChanges, defaults)
+		})
+		if err != nil {
+			return nil, err
+		}
+		resolved, err := r.resolvePrepared(ctx, prepared, limit)
+		if err == nil {
+			return resolved, nil
+		}
+		r.library().Release(prepared.PreparationID)
+		if ctx.Err() != nil {
+			return nil, context.Cause(ctx)
+		}
+		if needsCatalogSync(err) && !syncedCatalogs && r.deps.syncCatalogs != nil {
+			syncedCatalogs = true
+			r.deps.syncCatalogs(ctx)
+			continue
+		}
+		if status, stale := staleCatalog(err); stale {
+			return nil, fmt.Errorf("所选资源已在服务端删除或变更（HTTP %d），请重新选择专家、技能、规则或工具凭证后再试", status)
+		}
+		if controlplane.IsStatus(err, 403) {
+			return nil, errors.New(connectorResolutionMessage(err, r.library().UnauthorizedBindings(prepared.Preferences)))
+		}
 		return nil, err
 	}
-	resolved, err := r.resolvePrepared(ctx, prepared, limit)
-	if err == nil {
-		return resolved, nil
-	}
-	r.library().Release(prepared.PreparationID)
-	if _, stale := staleCatalog(err); !stale {
-		return nil, err
-	}
-	if r.deps.syncCatalogs != nil {
-		r.deps.syncCatalogs(ctx)
-	}
-	prepared, err = r.bounded(ctx, deadline, func(ctx context.Context) (*Prepared, error) { return r.prepare(ctx, expertID, changes, hasChanges) })
-	if err != nil {
-		return nil, err
-	}
-	resolved, err = r.resolvePrepared(ctx, prepared, limit)
-	if err == nil {
-		return resolved, nil
-	}
-	r.library().Release(prepared.PreparationID)
-	status, stale := staleCatalog(err)
-	if !stale {
-		return nil, err
-	}
-	return nil, fmt.Errorf("所选资源已在服务端删除或变更（HTTP %d），请重新选择专家、技能、规则或工具凭证后再试", status)
 }
 
 // bounded：新建会话的准备没有调用方可取消，下载进度续期空闲计时，另有总截止时间，超时即中止下载等待。
@@ -122,10 +124,10 @@ func (r *Resources) isServerExpert(expertID string) bool {
 
 func hasRemoteSkill(id string) bool { return strings.HasPrefix(id, "skill/server/") }
 
-func (r *Resources) prepare(ctx context.Context, expertID string, changes []store.PreferenceChange, hasChanges bool) (*Prepared, error) {
+func (r *Resources) prepare(ctx context.Context, expertID string, changes []store.PreferenceChange, hasChanges bool, defaults store.ResourcePreferences) (*Prepared, error) {
 	source := r.deps.resources
 	needsSkills := false
-	for id, enabled := range r.deps.local.ResourcePreferences().Enabled {
+	for id, enabled := range defaults.Enabled {
 		if enabled && hasRemoteSkill(id) {
 			needsSkills = true
 		}
@@ -148,9 +150,9 @@ func (r *Resources) prepare(ctx context.Context, expertID string, changes []stor
 	if ctx.Err() != nil {
 		return nil, context.Cause(ctx)
 	}
-	defaults := r.library().CapturePreferences(nil)
-	defaults.Enabled = map[string]bool{}
-	if changed, err := r.prepareSelected(ctx, defaults, expertID, nil); err != nil {
+	expertDefaults := r.library().capturePreferences(nil, defaults)
+	expertDefaults.Enabled = map[string]bool{}
+	if changed, err := r.prepareSelected(ctx, expertDefaults, expertID, nil); err != nil {
 		return nil, err
 	} else if changed {
 		r.RefreshCatalogs()
@@ -159,7 +161,7 @@ func (r *Resources) prepare(ctx context.Context, expertID string, changes []stor
 	if err != nil {
 		return nil, err
 	}
-	preferences := r.library().CapturePreferences(expert)
+	preferences := r.library().capturePreferences(expert, defaults)
 	// 新对话默认启用的技能可能已被删除或取消分享；设置页已看不到它，无法再关掉，这里跳过而不是让新建失败
 	if source != nil && source.Ready("skills") {
 		visible := map[string]bool{}

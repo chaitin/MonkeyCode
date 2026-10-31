@@ -146,7 +146,7 @@ func connectorResolutionMessage(err error, unauthorized []string) string {
 			}
 			return "所选凭证需要重新认证，请在工具菜单中重新授权或更换凭证"
 		case apiErr.Status == 403:
-			return "无权使用所选连接器或凭证（服务端返回 HTTP 403），请在工具菜单中重新选择或刷新配置"
+			return "无权使用所选资源或凭证（服务端返回 HTTP 403），请检查资源权限或重新选择"
 		case apiErr.Status == 0:
 			return "连接器解析失败：网络请求未完成，请检查网络后重试"
 		default:
