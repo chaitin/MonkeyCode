@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖账号与品牌状态、登录流程、退出弹窗开关及账号选择组件。
- * [OUTPUT]: 提供账号设置页面；退出等待与失败恢复由 LogoutDialog 承担，账号值和登录错误保留选择复制。
+ * [INPUT]: 依赖账号与品牌状态、登录流程、退出弹窗开关、身份打码偏好及账号选择组件。
+ * [OUTPUT]: 提供账号设置页面；退出等待与失败恢复由 LogoutDialog 承担，账号值和登录错误保留选择复制；打码开关写入偏好。
  * [POS]: 组合当前身份、团队名称与本机账号操作。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -26,6 +26,7 @@ import { AccountPicker } from '@/features/auth/AccountPicker'
 import { useSignIn } from '@/features/auth/useSignIn'
 import { useLogoutDialog } from '@/features/auth/logout-dialog'
 import { notifyError } from '@/shared/notify-error'
+import { usePrefs } from '@/shared/prefs/store'
 
 type Confirming = { kind: 'switch' | 'remove'; account: AccountSummary }
 
@@ -63,6 +64,8 @@ export function AccountSection() {
   // 换账号和移除账号都要先问一句：一个会中断当前账号正在跑的东西，一个会把账号从本机摘掉
   const [confirming, setConfirming] = useState<Confirming | null>(null)
   const setLogoutOpen = useLogoutDialog(s => s.setOpen)
+  const hideIdentity = usePrefs(s => s.hideIdentity)
+  const updatePrefs = usePrefs(s => s.update)
   // 移除默认只删账号和凭证，会话记录等本机数据留给下次登录；勾选才连数据一起删，弹窗一关就回到不勾
   const [deleteData, setDeleteData] = useState(false)
   useEffect(() => { if (!confirming) setDeleteData(false) }, [confirming])
@@ -114,6 +117,13 @@ export function AccountSection() {
             )}
           </dd>
         </dl>
+        <label className="flex cursor-pointer items-start gap-2 text-sm select-none">
+          <Checkbox className="mt-0.5" checked={hideIdentity} onCheckedChange={(checked) => updatePrefs({ hideIdentity: checked === true })} />
+          <span>
+            <span className="block">{t('nav.hideIdentity')}</span>
+            <span className="mt-1 block text-xs text-muted-foreground">{t('settings.account.hideIdentityHint')}</span>
+          </span>
+        </label>
         <div>
           <Button
             variant="outline"

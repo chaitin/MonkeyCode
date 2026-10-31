@@ -254,7 +254,10 @@
         "sessions": [
           {
             "_meta": {
+              "agentsRunning": false,
+              "configurationRevision": 0,
               "createdAt": "<time>",
+              "expertId": "",
               "status": "idle",
               "titleSource": "prompt"
             },
@@ -468,6 +471,82 @@
     }
   ],
   "firstWhileSecondWorks": [
+    {
+      "recv": "_monkeyai/session/state",
+      "params": {
+        "eventSeq": 21,
+        "finish": false,
+        "sessionId": "<id:1>",
+        "state": {
+          "archivedAt": null,
+          "configurationRevision": 1,
+          "createdAt": "<time>",
+          "cwd": "<root>/workspace",
+          "expertId": "",
+          "pinned": true,
+          "projectId": "",
+          "status": "running",
+          "title": "改个名字 🎉",
+          "titleSource": "user",
+          "updatedAt": "<time>"
+        },
+        "taskSummary": {
+          "agentsRunning": false,
+          "settled": false
+        }
+      }
+    },
+    {
+      "recv": "_monkeyai/session/state",
+      "params": {
+        "eventSeq": 23,
+        "finish": false,
+        "sessionId": "<id:1>",
+        "state": {
+          "archivedAt": null,
+          "configurationRevision": 1,
+          "createdAt": "<time>",
+          "cwd": "<root>/workspace",
+          "expertId": "",
+          "pinned": true,
+          "projectId": "",
+          "status": "running",
+          "title": "改个名字 🎉",
+          "titleSource": "user",
+          "updatedAt": "<time>"
+        },
+        "taskSummary": {
+          "agentsRunning": false,
+          "settled": false
+        }
+      }
+    },
+    {
+      "recv": "_monkeyai/session/state",
+      "params": {
+        "eventSeq": 30,
+        "finish": true,
+        "queueContinues": false,
+        "sessionId": "<id:1>",
+        "state": {
+          "archivedAt": null,
+          "configurationRevision": 1,
+          "createdAt": "<time>",
+          "cwd": "<root>/workspace",
+          "expertId": "",
+          "pinned": true,
+          "projectId": "",
+          "status": "idle",
+          "title": "改个名字 🎉",
+          "titleSource": "user",
+          "updatedAt": "<time>"
+        },
+        "taskSummary": {
+          "agentsRunning": false,
+          "settled": false
+        }
+      }
+    },
     {
       "recv": "_monkeyai/session/deleted",
       "params": {
@@ -696,7 +775,10 @@
         "sessions": [
           {
             "_meta": {
+              "agentsRunning": false,
+              "configurationRevision": 1,
               "createdAt": "<time>",
+              "expertId": "",
               "pinned": true,
               "status": "idle",
               "titleSource": "user"

@@ -17,7 +17,7 @@
 - `methods_test.go`：验证队列接受全部画布节点类型，仍拒绝未知类型、缺失标识、空/超长标题、重复标识和超量引用。
 - `configuration_revision.go`：解析配置写入的 expectedRevision；远程请求必须携带观察版本，比较由会话锁内执行。
 - `media_models_test.go`：真实远程 ACP 验证媒体选择的版本、权限、观察端广播、清除与持久恢复。
-- `configuration_revision_test.go`：实际 ACP 验证旧版本拒绝、模式同步到其他控制端及配置版本重启保留。
+- `configuration_revision_test.go`：实际 ACP 验证旧版本拒绝、模式同步到其他控制端、会话列表的专家身份与配置版本及配置版本重启保留。
 - `auth.go`：账号退出与凭据重读；退出前限时撤销远程访问，新登录保持关闭；两条路径都清空按账号派生的缓存并广播 `_monkeyai/auth/changed`，让设计能力进程换用新身份重新签发 respub token；能力进程取得获准的模型调用凭据。
 - `remote.go`：装配远程 ACP、历史正文、上传与签名文件入口；按权限限制方法，本机宿主和能力凭据入口不可代理。
 - `remote_test.go`：经真实签名和 JSON-RPC 验证只读限制、能力角色拒绝、目标校验与撤销断连。
@@ -61,7 +61,7 @@
 - `expert_import.go`：仅本机的专家 ZIP 预检与导入；确认摘要、关联个人资源并刷新依赖目录，返回部分成功结果。
 - `design_resources.go`：注册设计资源 config/token 方法，并提供只代理 catalog JSON/ZIP 的本机桥接；路径按白名单校验，token 与媒体不经过桥接。
 - `design_resources_test.go`：桥接路径白名单、base 前缀保留与错误码不外泄的回归。
-- `sessions.go`：会话列表含后台子代理运行标记；提供历史分页、大纲、工具输出、项目与草稿；远程历史经 session 补齐文件身份。
+- `sessions.go`：会话列表附带后台子代理运行标记、当前专家身份和配置版本（通用专家显式为空串），历史分页、大纲、工具输出、项目与草稿；远程历史经 session 补齐文件身份。
 - `resource_writes.go`：文本资源的有界 HTTP 写入和持久小回执；保留 ETag，断线不释放执行预算，连接器凭据不进入此入口。
 - `resource_writes_test.go`：实际控制面验证大正文、重启去重、ETag 冲突、确认丢失、查询权限及断线后的预算归属。
 - `config_view.go`：设置视图与资源投影；合并模型、能力、本机和服务端资源快照，不承担写入。

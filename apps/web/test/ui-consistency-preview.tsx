@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实 UI 组件、生产 CSS 与隔离的预览运行时。
- * [OUTPUT]: 提供变更范围菜单、普通目录文件列表、逐题问答、审批、普通/设计会话面板和媒体工程的隔离验收；workbench-session 直接挂载真实 SessionPage、消息流与输入框，使用隔离状态且不连接真实账号。
+ * [OUTPUT]: 提供变更范围菜单、普通目录文件列表、逐题问答、审批、普通/设计会话面板及原位切换和媒体工程的隔离验收；workbench-session 直接挂载真实 SessionPage、消息流与输入框，使用隔离状态且不连接真实账号。
  * [POS]: 仅测试夹具；不登录账号，不调用模型，不写真实工作区。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -133,7 +133,7 @@ function DesignNavigationPreview() {
   useEffect(() => { workspace.restore(true); if (params.get('surface') === 'files') workspace.show('files') }, [workspace.restore, workspace.show])
   return <div style={{ height: '100svh', padding: 12 }}><div style={{ height: '100%', display: 'flex', flexDirection: 'column', border: '1px solid var(--border)', borderRadius: 14, overflow: 'hidden' }}>
     <DesignSessionCanvas sessionId={workspace.scope.sessionId} scope={workspace.scope} navigation={null} deck={deck}
-      panels={workspace.panels} onOpenPanel={workspace.showTool} onClosePanel={workspace.closeTool} onReorder={workspace.reorder}
+      panels={workspace.panels} onOpenPanel={workspace.showTool} onReplacePanel={workspace.replaceTool} onClosePanel={workspace.closeTool} onReorder={workspace.reorder}
       workspace={(tab, active) => <WorkspacePanel cwd="/preview" files={[]} fixedTab={tab} active={active} navigationOnly={deck} />}>
       <DesignNavigationCanvas />
     </DesignSessionCanvas>

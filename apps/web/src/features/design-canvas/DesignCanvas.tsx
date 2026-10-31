@@ -1075,7 +1075,7 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
       if (viewport.current?.closest('[hidden]')) return
       const activeTool = viewport.current?.closest<HTMLElement>('.workbench-grid')?.dataset.activeTool
       if (activeTool && activeTool !== 'canvas') return
-      const target = event.target as HTMLElement | null
+      const target = event.target instanceof Element ? event.target : null
       if (event.defaultPrevented || target?.closest('.workbench-pane-header, .workbench-layout-toolbar, .workbench-resize, .workbench-tool-buttons')) return
       if (groupMove) { if (event.key === 'Escape') { event.preventDefault(); if (!groupMoveBusy) setGroupMove(undefined) } return }
       if (event.key === 'Escape' && interactionRef.current?.kind === 'move') { event.preventDefault(); releaseGesture(interactionRef.current.pointerId); return }

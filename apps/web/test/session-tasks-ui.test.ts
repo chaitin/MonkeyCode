@@ -94,7 +94,7 @@ test('a resumed background agent is visible in the composer even when an old pla
     '@/features/projects/store': { useProjects: (select: (state: unknown) => unknown) => select({ projects: [] }) },
     '@/entities/account/store': { useAuth: (select: (state: unknown) => unknown) => select({ account: { id: 'account' } }) },
     '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show() {} }) },
-    '@/features/workspace/useContextPanel': { useContextPanel: () => ({ visible: true, openFile() {}, show() {}, showBrowser() {}, restore() {}, scope: { accountId: '', sessionId: 's' }, view: { navigation: null } }) },
+    '@/features/workspace/useContextPanel': { useContextPanel: () => ({ visible: true, panels: ['files'], openFile() {}, show() {}, showBrowser() {}, restore() {}, scope: { accountId: '', sessionId: 's' }, view: { navigation: null } }) },
     '@/shared/session-ui-state': { readSessionUiState: () => ({}), writeSessionUiState() {} },
     '@/shared/prefs/store': { usePrefs: (select: (state: any) => unknown) => select({ designChatSide: 'right', designChatWidth: 420, update() {} }) },
     '@/widgets/capabilities/useSessionSkillCommands': { useSessionSkillCommands: () => [] },

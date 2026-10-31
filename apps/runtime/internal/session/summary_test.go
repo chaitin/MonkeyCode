@@ -1,5 +1,5 @@
 // [INPUT]: 依赖真实状态写入、会话存储和观察端、侧栏、能力进程连接。
-// [OUTPUT]: 验证侧栏执行、后台任务及活动时间同步；正文只给观察端，重启不恢复运行标记。
+// [OUTPUT]: 验证侧栏专家身份与配置版本、执行、后台任务及活动时间同步；正文只给观察端，重启不恢复运行标记。
 // [POS]: 列表通知的边界回归；覆盖大任务正文与队列连续执行。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
@@ -21,7 +21,7 @@ func TestSidebarStateKeepsTaskAndQueueSummaryWithoutDetails(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(disk.FlushAll)
-	if _, err := disk.Create(&store.SessionInfo{ID: "s", Cwd: t.TempDir(), Mode: "auto", Status: "running"}); err != nil {
+	if _, err := disk.Create(&store.SessionInfo{ID: "s", Cwd: t.TempDir(), ExpertID: "expert-first", ConfigurationRevision: 3, Mode: "auto", Status: "running"}); err != nil {
 		t.Fatal(err)
 	}
 	info, _ := disk.Live("s")
@@ -62,6 +62,9 @@ func TestSidebarStateKeepsTaskAndQueueSummaryWithoutDetails(t *testing.T) {
 	large := strings.Repeat("任务正文", 20_000)
 	notice := write(store.StatePatch{"status": "idle", "tasks": []store.Task{{ID: "agent", Type: "agent", Status: "running", Subject: large}}, "files": []store.FileChange{{Path: "result.txt", Operation: "created"}}}, true)
 	state := notice["state"].(map[string]any)
+	if state["expertId"] != "expert-first" || state["configurationRevision"] != float64(3) {
+		t.Fatalf("lost expert identity: %+v", state)
+	}
 	if state["status"] != "idle" || notice["finish"] != true || notice["taskSummary"].(map[string]any)["agentsRunning"] != true {
 		t.Fatalf("lost task state: %+v", notice)
 	}
@@ -79,6 +82,16 @@ func TestSidebarStateKeepsTaskAndQueueSummaryWithoutDetails(t *testing.T) {
 	notice = write(store.StatePatch{"tasks": []store.Task{{ID: "agent", Type: "agent", Status: "completed", Subject: large}}}, false)
 	if summary := notice["taskSummary"].(map[string]any); summary["agentsRunning"] != false || summary["settled"] != true {
 		t.Fatalf("lost task completion: %+v", notice)
+	}
+	notice = write(store.StatePatch{"expertId": "expert-next"}, false)
+	state = notice["state"].(map[string]any)
+	if state["expertId"] != "expert-next" || state["configurationRevision"] != float64(info.ConfigurationRevision) || info.ConfigurationRevision <= 3 {
+		t.Fatalf("lost expert switch: %+v", state)
+	}
+	notice = write(store.StatePatch{"expertId": ""}, false)
+	state = notice["state"].(map[string]any)
+	if state["expertId"] != "" || state["configurationRevision"] != float64(info.ConfigurationRevision) {
+		t.Fatalf("lost general expert reset: %+v", state)
 	}
 	queue, err := disk.Queue("s")
 	if err != nil {

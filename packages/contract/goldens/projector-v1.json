@@ -4,7 +4,10 @@
       "sessions": [
         {
           "_meta": {
+            "agentsRunning": false,
+            "configurationRevision": 0,
             "createdAt": "2026-10-07T15:21:32.758Z",
+            "expertId": "",
             "pinned": true,
             "status": "interrupted",
             "titleSource": "user"

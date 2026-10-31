@@ -9,8 +9,11 @@
         "_meta": {
           "status": "idle",
           "createdAt": "2026-10-07T10:38:49.501Z",
+          "expertId": "",
+          "configurationRevision": 0,
           "titleSource": "prompt",
-          "pinned": true
+          "pinned": true,
+          "agentsRunning": false
         }
       },
       {
@@ -21,7 +24,10 @@
         "_meta": {
           "status": "idle",
           "createdAt": "2026-10-07T10:38:49.357Z",
-          "titleSource": "user"
+          "expertId": "",
+          "configurationRevision": 0,
+          "titleSource": "user",
+          "agentsRunning": false
         }
       }
     ]

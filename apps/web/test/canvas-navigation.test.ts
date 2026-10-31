@@ -46,7 +46,7 @@ test('zoom dropdown does not inherit the generic embossed menu trigger or its ou
   const dom = createMarkdownDom()
   t.after(() => dom.close())
   const css = readFileSync(new URL('../src/app/emboss.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
-  const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(match => match[1].includes('button:is(') && match[1].includes("[data-slot='dropdown-menu-trigger']"))
+  const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(match => match[1].trim().startsWith(":root:is([data-theme='century-blue'], [data-theme='textured-gray']) button:is(") && match[1].includes("[data-slot='dropdown-menu-trigger']"))
   assert.equal(rules.length, 2)
   // JSDOM does not emulate keyboard modality; use focus to exercise focus-visible selectors.
   const selector = (rule: RegExpMatchArray) => rule[1].trim().replaceAll(':focus-visible', ':focus')

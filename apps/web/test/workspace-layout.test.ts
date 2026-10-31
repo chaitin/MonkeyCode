@@ -79,7 +79,6 @@ const dependencies: Record<string, unknown> = {
   '@/features/workspace/WorkbenchPanels': { WorkbenchPanels: ({ renderPanel }: { renderPanel: (tool: string, active: boolean) => React.ReactNode }) => React.createElement('div', null, renderPanel('browser', true)) },
   '@/features/workspace/WorkspaceCanvasEntry': { WorkspaceCanvasEntry: Empty },
   '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show() {} }) },
-  '@/features/auth/LogoutDialog': { LogoutDialog: Empty },
   '@/pages/settings/SettingsDialog': { SettingsDialog: Empty },
   '@/pages/settings/sections/ConnectorSetupDialog': { ConnectorSetupDialog: Empty },
   '@/shared/prefs/store': { usePrefs: (select: any) => select(prefs) },

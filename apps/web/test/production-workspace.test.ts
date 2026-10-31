@@ -61,12 +61,15 @@ async function setup(t: { after(fn: () => Promise<void>): void }, options: { pro
   const root = createRoot(container)
   t.after(async () => { await React.act(async () => root.unmount()); await new Promise(resolve => setTimeout(resolve, 10)); container.remove(); dom.close() })
   const props = { sessionId: 's', cwd: '/workspace', designPath: '.monkeyai/design/s', agentRunning: Boolean(options.running), textWorkflowDisabled: Boolean(options.disabled), onOpenProduction: () => { opened.push(true) }, onSendProductionRequest: async (prompt: string) => { requests.push(prompt) }, onSendTextPrompt: async (prompt: string) => { if (options.fail) throw new Error('发送失败'); prompts.push(prompt) } }
+  let panels = ['canvas']
+  const openPanel = (tool: string) => { if (!panels.includes(tool)) panels = [...panels, tool]; render() }
+  const closePanel = (tool: string) => { panels = panels.filter(id => id !== tool); render() }
   const render = () => root.render(React.createElement('div', { className: 'design-session-body' },
-    React.createElement(DesignSessionCanvas, { sessionId: 's', scope: { accountId: 'a', sessionId: 's' }, navigation: null }, React.createElement(DesignCanvas, props)),
+    React.createElement(DesignSessionCanvas, { sessionId: 's', scope: { accountId: 'a', sessionId: 's' }, navigation: null, panels, onOpenPanel: openPanel, onClosePanel: closePanel, onReorder: (next: string[]) => { panels = next; render() } }, React.createElement(DesignCanvas, props)),
     React.createElement('div', { className: 'design-session-chat' }, React.createElement(TaskProgress, { plan: [{ content: '核对用户要求', status: 'completed' }, { content: '整理本次交付', status: 'in_progress' }], running: props.agentRunning }), React.createElement('textarea', { 'aria-label': '聊天输入框', defaultValue: '保留我的草稿' }))))
   await React.act(async () => render())
   await dom.settle()
-  return { container, prompts, requests, opened, mutations, productionCalls, note, state, render, props }
+  return { container, prompts, requests, opened, mutations, productionCalls, note, state, render, props, openPanel, closePanel }
 }
 
 function addSegmentCards(f: Awaited<ReturnType<typeof setup>>, accepted = false, final = false) {
@@ -324,12 +327,11 @@ test('generic user task tracking remains visible across canvas/browser switching
   await React.act(async () => (f.container.querySelector('.task-progress-trigger') as HTMLButtonElement).click())
   assert.equal(f.container.querySelectorAll('.task-progress-steps > li').length, 2)
   const input = f.container.querySelector('textarea')!
-  const toggle = f.container.querySelector('.design-surface-switch button:nth-child(2)') as HTMLButtonElement
-  await React.act(async () => toggle.click())
+  await React.act(async () => f.openPanel('browser'))
   assert.equal(f.container.querySelector('.task-progress')?.closest('[hidden]'), null)
   assert.equal(input.value, '保留我的草稿')
-  assert.ok(f.container.querySelector('.design-surface-pane:not([hidden]) .design-surface-navigation'))
-  await React.act(async () => (f.container.querySelector('.design-surface-pane:not([hidden]) .design-surface-navigation button') as HTMLButtonElement).click())
+  assert.ok(f.container.querySelector('[data-browser]'))
+  await React.act(async () => f.closePanel('browser'))
   const resume = [...f.container.querySelectorAll('button')].find(item => item.textContent === '生成剧本与分镜')!
   await React.act(async () => resume.click())
   assert.equal(f.prompts.length, 1)

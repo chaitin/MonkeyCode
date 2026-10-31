@@ -61,7 +61,7 @@ async function surfaceFixture(t: { after(fn: () => Promise<void>): void }, optio
     '@/features/sessions/store': { useSessions: { getState: () => ({}) } },
     '@/entities/design-canvas/store': { useDesignCanvas: { getState: () => ({}) } },
     '@/features/workspace/useContextPanel': {},
-    '@/services/terminal/index.ts': {},
+    '@/services/terminal/index.ts': { clientTerminals: { subscribe: () => () => {}, snapshot: () => null } },
     '@/features/workspace/BrowserPane': { BrowserPane: ({ active }: { active: boolean }) => createElement('div', { 'data-browser-active': String(active), 'data-research-browser': true }) },
     './DesignBrowserSurface': { DesignBrowserSurface: ({ active }: { active: boolean }) => createElement('div', { 'data-browser-active': String(active), 'data-design-preview': true }) },
   })
@@ -80,9 +80,10 @@ async function surfaceFixture(t: { after(fn: () => Promise<void>): void }, optio
   const scope = { accountId: 'a', sessionId: 's' }
   const open = (tool: string) => { if (!panels.includes(tool)) panels = [...panels, tool]; render() }
   const close = (tool: string) => { panels = panels.filter(id => id !== tool); render() }
+  const replace = (from: string, to: string) => { panels = panels.includes(to) ? panels.filter(tool => tool !== from || tool === to) : panels.map(tool => tool === from ? to : tool); render() }
   const reorder = (next: string[]) => { panels = next; render() }
   const render = () => root.render(createElement(DesignSessionCanvas, {
-    sessionId: 's', scope, navigation: null, deck: options.deck ?? false, panels, onOpenPanel: open, onClosePanel: close, onReorder: reorder,
+    sessionId: 's', scope, navigation: null, deck: options.deck ?? false, panels, onOpenPanel: open, onReplacePanel: replace, onClosePanel: close, onReorder: reorder,
     ...(options.preview ? { preview: { designPath: '.monkeyai/design/s', nodes: [], revision, deck: Boolean(options.deck) } } : {}),
     workspace: (tool: string, active: boolean) => createElement('div', { 'data-workspace-tool': tool, 'data-active': String(active) }, tool),
     children: createElement(Canvas),
@@ -157,5 +158,6 @@ test('PPT preview keeps its actual action and delivery files can remain beside t
   assert.equal(f.previewed(), 1)
   assert.ok(f.container.querySelector('[data-workspace-tool="files"]'))
   assert.equal(f.container.querySelector('.canvas-draft')?.closest('[hidden]'), null)
-  assert.equal(f.container.querySelector('.design-surface-navigation'), null, '工具由固定入口管理，不再生成互斥导航')
+  assert.ok(f.container.querySelector('.design-surface-navigation'), 'PPT 画布保留实际预览操作与共用导航')
+  assert.deepEqual(f.panels(), ['canvas', 'files'], '预览动作不关闭交付文件面板')
 })

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 PostCSS、P1 变量来源索引、颜色求值与已审查的回退策略。
- * [OUTPUT]: 转换 Chromium 108 样式，组合根主题与深浅色壁纸状态，并为已登记的根变量输出运行时混色规则。
+ * [OUTPUT]: 转换 Chromium 108 样式，组合根主题与深浅色壁纸状态，并保留命名主题内局部变量的静态与运行时混色。
  * [POS]: 构建后转换核心；保留根选择器优先级与变量继承，动态值采用显式默认值，未知级联仍拒绝。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -104,18 +104,20 @@ function themeContexts(root, options, rootOverrides = new Map()) {
       rootVariants.push({ selector: variant.selector + attribute, scope: variant.scope + attribute, state: { ...variant.state, theme } })
     }
   }
+  const localContexts = rootVariants.map(variant => ({ ...variant, values: rootValues(variant.state) }))
   if (rootRules.some(rule => rule.wallpaper)) {
     for (const variant of rootVariants) {
       const attribute = '[data-custom-background]'
       const resolved = rootValues({ ...variant.state, wallpaper: true })
       contexts.push({ selector: variant.selector + attribute, values: resolved })
       roots.push({ selector: variant.scope + attribute, values: resolved })
+      localContexts.push({ ...variant, scope: variant.scope + attribute, values: resolved })
     }
   }
   // 子树 .dark 同时使用本地底色和继承的强调色；只补充与默认规则不同的混色。
   // :where 不提高优先级，子树自己的 data-accent 仍按原选择器覆盖。
   for (const parent of roots) contexts.push({ selector: `:where(${parent.selector}) .dark`, values: values(dark, parent.values), changed: dark, reference: parent.reference })
-  return { contexts, locals }
+  return { contexts, locals, localContexts }
 }
 
 /** knownMissing 仅允许经源码审查确认不存在定义的变量使用字面量回退。 */
@@ -127,13 +129,14 @@ export function transformWin7Css(css, { file = 'input.css', legacyCss = '', know
   for (const name of Object.keys(runtimeDefaults)) {
     if (!runtimeVariables.includes(name) || definitions.has(name)) throw new Error(`Runtime default requires an undefined registered variable: ${name}`)
   }
-  const { contexts, locals } = themeContexts(root, { knownMissing }, new Map(Object.entries(runtimeDefaults)))
+  const { contexts, locals, localContexts } = themeContexts(root, { knownMissing }, new Map(Object.entries(runtimeDefaults)))
   // 独立命名占位保留根元素的已求值别名，子树覆盖同名变量时不能改变继承值。
   const runtimeNames = new Map(runtimeVariables.map(name => [`--w7-runtime-${name.slice(2)}`, name]))
   for (const name of runtimeNames.keys()) if (definitions.has(name)) throw new Error(`Reserved runtime color variable: ${name}`)
   const preserve = new Set(runtimeNames.keys())
-  const runtimeContexts = runtimeVariables.length ? themeContexts(root, { knownMissing, preserve },
-    new Map([...runtimeNames].map(([symbol, name]) => [name, `var(${symbol})`]))).contexts : []
+  const runtimeThemes = runtimeVariables.length ? themeContexts(root, { knownMissing, preserve },
+    new Map([...runtimeNames].map(([symbol, name]) => [name, `var(${symbol})`]))) : { contexts: [], localContexts: [] }
+  const runtimeContexts = runtimeThemes.contexts
   const expressions = new Map(), identifiers = new Map(), invalidContexts = [], invalidKeys = new Set()
   let staticColors = 0
   function transformValue(value, condition = false) {
@@ -196,26 +199,51 @@ export function transformWin7Css(css, { file = 'input.css', legacyCss = '', know
     }
     if (rule.nodes.length) generated.push(rule)
   }
+  const localRuntimeRules = []
   for (const { rule, values } of locals) {
+    // 只展开明确限定命名主题的根后代；任意子树级联仍须显式适配。
+    const scoped = postcss.list.comma(rule.selector).length === 1
+      ? /^(:root\[data-theme=(?:['"])?([\w-]+)(?:['"])?\](?:\[[^\]]+\])*)\s+([\s\S]+)$/.exec(rule.selector)
+      : null
+    const selectorFor = (context, runtime = false) => `${scoped[1]}:where(${runtime ? context.scope.replace(':not([data-accent])', '') : context.scope}) ${scoped[3]}`
+    const overrides = new Map()
+    const candidates = scoped ? localContexts.filter(context => context.state.theme === scoped[2]) : contexts
     for (const [expression, { id, variables }] of expressions) {
       if (![...variables].some(name => values.has(name))) continue
-      const resolved = new Set()
-      for (const context of contexts) {
-        try { resolved.add(evaluateColor(expression, name => values.get(name) ?? context.values.get(name), { knownMissing })) }
+      if (scoped && !candidates.length) throw new Error(`Local theme has no root definition: ${rule.selector}`)
+      const resolved = new Map()
+      for (const context of candidates) {
+        try { resolved.set(context, evaluateColor(expression, name => values.get(name) ?? context.values.get(name), { knownMissing })) }
         catch (error) {
           if (error.code === 'UNKNOWN_VARIABLE' && definitions.has(error.value)) continue
           // Markdown 的 HSL 三元组不是独立颜色。原表达式在该作用域无效，保留相同的无效值语义。
           if (error.code === 'INVALID_COLOR' && (tuple(error.value) || tuple(error.stop))) {
-            resolved.add('initial')
+            resolved.set(context, 'initial')
             const detail = { selector: rule.selector, expression, value: error.stop ?? error.value }
             const key = JSON.stringify(detail)
             if (!invalidKeys.has(key)) { invalidKeys.add(key); invalidContexts.push(detail) }
           } else throw new Error(`${file}: ${rule.selector}: ${expression}: ${error.message}`, { cause: error })
         }
       }
-      if (resolved.size > 1) throw new Error(`Local color requires explicit theme rules: ${rule.selector}: ${expression}`)
-      if (resolved.size) rule.append({ prop: id, value: [...resolved][0] })
+      const colors = new Set(resolved.values())
+      if (colors.size > 1) {
+        if (!scoped) throw new Error(`Local color requires explicit theme rules: ${rule.selector}: ${expression}`)
+        for (const [context, value] of resolved) {
+          const selector = selectorFor(context)
+          if (!overrides.has(selector)) overrides.set(selector, postcss.rule({ selector }))
+          overrides.get(selector).append({ prop: id, value })
+        }
+      } else if (colors.size) rule.append({ prop: id, value: [...colors][0] })
+      if (scoped) {
+        for (const context of runtimeThemes.localContexts.filter(context => context.state.theme === scoped[2])) {
+          const expanded = expandVariables(expression, name => values.get(name) ?? context.values.get(name), { knownMissing, preserve })
+          if ([...directVariables(expanded)].some(name => preserve.has(name))) {
+            localRuntimeRules.push({ selector: runtimeSelector(selectorFor(context, true)), declarations: { [id]: expanded } })
+          }
+        }
+      }
     }
+    if (overrides.size) rule.after([...overrides.values()])
   }
   root.append(generated)
   const runtimeRules = []
@@ -235,6 +263,7 @@ export function transformWin7Css(css, { file = 'input.css', legacyCss = '', know
     }
     if (Object.keys(declarations).length) runtimeRules.push({ selector, declarations })
   }
+  runtimeRules.push(...localRuntimeRules)
   return { css: root.toString(), runtime: { variables: Object.fromEntries(runtimeNames), defaults: runtimeDefaults, rules: runtimeRules }, report: { file, staticColors, mixes: Object.fromEntries([...expressions].map(([value, { id }]) => [id, value])), contexts: contexts.map(context => context.selector), fallbackChanges, invalidContexts } }
 }
 

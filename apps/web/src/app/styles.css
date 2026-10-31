@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖共享 UI 变量、工作台结构与 Markdown 渲染样式。
- * [OUTPUT]: 提供工作台布局、面板宽度响应与文字选择边界；所有 Markdown 共用阅读字重，第三方控件映射到主题字重。用户 Markdown 继承气泡字色。界面默认禁选，显式正文保留选择，全选不跨区。
+ * [OUTPUT]: 提供工作台布局、面板宽度响应与文字选择边界；所有 Markdown 共用阅读字重，第三方控件映射到主题字重。用户 Markdown 继承气泡字色。界面默认禁选，显式正文保留选择，全选不跨区；问答多行输入复用旧内核增高回退。
  * [POS]: app 的样式入口；首页与会话按完整内容区计算同一阅读宽度，普通会话内容区沿用外层面板圆角供展开遮罩读取。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -343,7 +343,10 @@ html [data-interaction='question'].question-card .question-option :is([data-slot
   outline-offset: 1px;
 }
 html [data-interaction='question'].question-card .question-custom {
-  height: 40px;
+  height: var(--legacy-field-height, auto);
+  min-height: 40px;
+  max-height: 180px;
+  overflow-y: auto;
   border: 1px solid transparent;
   border-radius: 12px;
   background: var(--background);

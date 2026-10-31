@@ -1,5 +1,5 @@
 // [INPUT]: 依赖真实 ACP、两个控制端、会话存储与隔离引擎进程。
-// [OUTPUT]: 验证旧版本在引擎调用前拒绝、模式广播与配置版本重启保留。
+// [OUTPUT]: 验证旧版本在引擎调用前拒绝、模式广播、列表专家身份与配置版本重启保留。
 // [POS]: 多端配置写入的应用集成回归。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -27,6 +27,7 @@ func TestConfigurationRevisionRejectsInvalidMetadata(t *testing.T) {
 
 func TestConfigurationRevisionRejectsStaleControllersAndBroadcastsMode(t *testing.T) {
 	a, auth, gate, id, first, _ := queueOperationFixture(t)
+	a.registerSessionReads()
 	info, err := a.store.Get(id)
 	if err != nil {
 		t.Fatal(err)
@@ -82,6 +83,28 @@ func TestConfigurationRevisionRejectsStaleControllersAndBroadcastsMode(t *testin
 	data, err := os.ReadFile(gate + ".modes")
 	if err != nil || string(data) != "plan\n" {
 		t.Fatalf("stale write reached engine: %q %v", data, err)
+	}
+	listed := call(second, "session/list", map[string]any{})
+	var list struct {
+		Sessions []struct {
+			ID   string         `json:"sessionId"`
+			Meta map[string]any `json:"_meta"`
+		} `json:"sessions"`
+	}
+	if listed.Error != nil || json.Unmarshal(listed.Result, &list) != nil {
+		t.Fatalf("session list failed: %+v", listed)
+	}
+	found := false
+	for _, item := range list.Sessions {
+		if item.ID == id {
+			found = true
+			if item.Meta["expertId"] != info.ExpertID || item.Meta["configurationRevision"] != float64(revision+1) {
+				t.Fatalf("list lost expert identity or revision: %+v", item.Meta)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("session missing from list")
 	}
 	a.store.Flush(id)
 	reopened, err := store.NewStore(a.opts.ProfileDir, nil)

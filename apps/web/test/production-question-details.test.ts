@@ -51,7 +51,8 @@ test('video ratio question renders every model option and submits a choice beyon
   await React.act(async () => mount.render(React.createElement(QuestionCard, { ask: { requestId: 'video-ratios', questions: [question], resolve() {} }, onSubmit: (answers: unknown) => { submitted = answers }, onSkip() {} })))
   const radios = [...container.querySelectorAll<HTMLButtonElement>('[role="radio"]')]
   assert.deepEqual(radios.slice(0, ratios.length).map(radio => radio.closest('label')!.textContent!.trim()), ratios)
-  assert.equal(radios.length, ratios.length + 1, '全部模型选项之外才是自由输入')
+  assert.equal(radios.length, ratios.length, '只展示真实选项，输入框不再伪装成选项')
+  assert.ok(container.querySelector('textarea.question-custom'), '自定义输入始终可用')
   await React.act(async () => radios[5]!.click())
   const submit = [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'question.submit')!
   await React.act(async () => submit.click())

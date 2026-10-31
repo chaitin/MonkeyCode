@@ -4,7 +4,7 @@ import { HugeiconsIcon } from '@hugeicons/react'
 import { ArrowLeft01Icon, ArrowRight01Icon, HelpCircleIcon } from '@hugeicons/core-free-icons'
 import { Button } from '@monkeyai/ui/components/button'
 import { Checkbox } from '@monkeyai/ui/components/checkbox'
-import { Input } from '@monkeyai/ui/components/input'
+import { Textarea } from '@monkeyai/ui/components/textarea'
 import { Label } from '@monkeyai/ui/components/label'
 import { RadioGroup, RadioGroupItem } from '@monkeyai/ui/components/radio-group'
 import { Spinner } from '@monkeyai/ui/components/spinner'
@@ -41,18 +41,22 @@ export function questionOptionClass(selected: boolean, described: boolean) {
   return `question-option flex min-w-0 cursor-pointer gap-3 rounded-lg px-2 py-2 font-normal ${described ? 'items-start' : 'items-center'} ${selected ? 'question-option-selected' : ''}`
 }
 
-/** 引擎的提问：逐题展示，单选、多选和“其他”均保留原始提交值。 */
+/** 引擎的提问：逐题展示选择或纯输入，直接输入保留为自定义回答。 */
 export function QuestionCard({ ask, renderQuestionDetails, renderOptions, onSubmit, onSkip }: QuestionCardProps) {
   const { t } = useTranslation()
   const [step, setStep] = useState(0)
   const titleId = useId()
   const titleRef = useRef<HTMLParagraphElement>(null)
+  const inputRef = useRef<HTMLTextAreaElement>(null)
   const lastStep = useRef(step)
   const submitLock = useRef(false)
   useEffect(() => {
-    if (lastStep.current !== step) titleRef.current?.focus()
+    if (lastStep.current !== step) {
+      const target = ask.questions[step]?.options.length === 0 ? inputRef.current : titleRef.current
+      target?.focus()
+    }
     lastStep.current = step
-  }, [step])
+  }, [step, ask.questions])
   const [picked, setPicked] = useState<Record<number, string[]>>({})
   const [custom, setCustom] = useState<Record<number, string>>({})
   const [submitting, setSubmitting] = useState(false)
@@ -62,14 +66,23 @@ export function QuestionCard({ ask, renderQuestionDetails, renderOptions, onSubm
   if (ask.loading || ask.error) return <div data-interaction="question" className={questionShell}><div className="question-card-content"><div className="text-sm font-medium">{t('question.title')}</div><InteractionReadStatus ask={ask} />{ask.error && !ask.loading && <Button size="sm" variant="outline" onClick={onSkip}>{t('question.skip')}</Button>}</div></div>
 
   const selectedOf = (i: number) => picked[i] ?? []
-  const toggle = (i: number, q: Question, label: string) =>
-    setPicked((p) => {
+  const toggle = (i: number, q: Question, label: string) => {
+    if (!q.multiSelect) setCustom(c => ({ ...c, [i]: '' }))
+    setPicked(p => {
       const cur = p[i] ?? []
       if (!q.multiSelect) return { ...p, [i]: [label] }
-      return { ...p, [i]: cur.includes(label) ? cur.filter((x) => x !== label) : [...cur, label] }
+      return { ...p, [i]: cur.includes(label) ? cur.filter(x => x !== label) : [...cur, label] }
     })
+  }
+  const typeAnswer = (i: number, q: Question, value: string) => {
+    setCustom(c => ({ ...c, [i]: value }))
+    setPicked(p => {
+      const choices = (p[i] ?? []).filter(label => label !== OTHER)
+      return { ...p, [i]: value ? [...(q.multiSelect ? choices : []), OTHER] : choices }
+    })
+  }
 
-  const approvingImage = Boolean(renderQuestionDetails) && ask.questions.some((q, index) => ['剧本采用', '角色图确认', '画面确认', '片段修订'].includes(q.header) && selectedOf(index).some(label => label === q.options[0]!.label || label === '只采用，暂不生成'))
+  const approvingImage = Boolean(renderQuestionDetails) && ask.questions.some((q, index) => ['剧本采用', '角色图确认', '画面确认', '片段修订'].includes(q.header) && selectedOf(index).some(label => label === q.options[0]?.label || label === '只采用，暂不生成'))
   const answered = (i: number) => {
     const sel = selectedOf(i)
     if (sel.includes(OTHER)) return (custom[i] ?? '').trim() !== ''
@@ -104,11 +117,8 @@ export function QuestionCard({ ask, renderQuestionDetails, renderOptions, onSubm
           const sel = selectedOf(i)
           const presented = questionPresentation(q.question)
           const context = [q.header, presented.subject].filter(Boolean).join(' · ')
-          const options = [
-            ...q.options.map((o) => ({ value: o.label, label: o.label, description: o.description })),
-            { value: OTHER, label: t('question.other'), description: undefined },
-          ]
-          const customOptions = renderOptions?.({ questionIndex: i, question: q, options, selected: sel, disabled, onSelect: value => toggle(i, q, value) })
+          const options = q.options.map(o => ({ value: o.label, label: o.label, description: o.description }))
+          const customOptions = options.length > 0 && renderOptions?.({ questionIndex: i, question: q, options, selected: sel, disabled, onSelect: value => toggle(i, q, value) })
           return (
             <div key={i} className="question-step flex min-w-0 flex-col gap-2.5">
               <div className="question-heading">
@@ -118,7 +128,7 @@ export function QuestionCard({ ask, renderQuestionDetails, renderOptions, onSubm
                 </div>
                 {ask.questions.length > 1 && <span className="question-counter" aria-hidden="true">{i + 1}/{ask.questions.length}</span>}
               </div>
-              {customOptions ?? (q.multiSelect ? (
+              {options.length > 0 && (customOptions ?? (q.multiSelect ? (
                 <div role="group" aria-labelledby={titleId} className="grid gap-0.5">
                   {options.map((o) => (
                     <Label key={o.value} className={questionOptionClass(sel.includes(o.value), Boolean(o.description?.trim()))}>
@@ -136,24 +146,24 @@ export function QuestionCard({ ask, renderQuestionDetails, renderOptions, onSubm
                     </Label>
                   ))}
                 </RadioGroup>
-              ))}
-              {sel.includes(OTHER) && (
-                <Input
-                  autoFocus
-                  disabled={disabled}
-                  className="question-custom"
-                  aria-label={t('question.otherPlaceholder')}
-                  placeholder={t('question.otherPlaceholder')}
-                  value={custom[i] ?? ''}
-                  onChange={(e) => setCustom((c) => ({ ...c, [i]: e.target.value }))}
-                  onKeyDown={(e) => {
-                    if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
-                    e.preventDefault()
-                    if (lastQuestion && complete) void submit()
-                    else if (!lastQuestion && answered(i)) setStep(i + 1)
-                  }}
-                />
-              )}
+              )))}
+              <Textarea
+                ref={inputRef}
+                rows={1}
+                autoFocus={options.length === 0}
+                disabled={disabled}
+                className="question-custom"
+                aria-label={t('question.otherPlaceholder')}
+                placeholder={t('question.otherPlaceholder')}
+                value={custom[i] ?? ''}
+                onChange={e => typeAnswer(i, q, e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return
+                  e.preventDefault()
+                  if (lastQuestion && complete) void submit()
+                  else if (!lastQuestion && answered(i)) setStep(i + 1)
+                }}
+              />
             </div>
           )
         })}

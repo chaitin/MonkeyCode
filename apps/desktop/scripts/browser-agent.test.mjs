@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实 runtime、浏览器能力与显式 WebSocket。
- * [OUTPUT]: 验证父子代理共享浏览器授权、独立回执与图片产物，以及宿主凭据不落盘。
+ * [OUTPUT]: 兼容代码结果的 JSON 与分段文本，验证父子代理共享浏览器授权、独立回执与图片产物，以及宿主凭据不落盘。
  * [POS]: 桌面能力集成回归；所有进程使用隔离夹具。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -18,6 +18,7 @@ import { BrowserOperationStore } from '../src/main/browser/operations.ts'
 import { browserCapability } from '../src/main/browser/capability.ts'
 import { ACCESS_TOKEN, MODEL_ID, REFRESH_TOKEN, startControlPlane } from '../../../packages/contract/src/control-plane.ts'
 import { ENGINE_BIN, launchRuntime } from '../../../packages/contract/src/launch.ts'
+import { lastCodeResult } from '../../../packages/contract/engine/harness.ts'
 
 // 真引擎 + Go 运行时 + main 的浏览器能力，整条链路：默认代码模式里 search 发现截图工具，再在程序里调用，复用父会话的页面，
 // 调用带的是引擎定的工具调用 id（不是模型说的那个），截图作为图片回到模型，操作与产物记在浏览器服务里，宿主凭据不落盘。
@@ -84,7 +85,7 @@ test('the real parent and child agents reach the same browser with separate rece
         const toolMessage = [...body.messages].reverse().find(message => message.role === 'tool' && typeof message.content === 'string')
         let codeResult = null
         if (toolMessage) {
-          try { codeResult = JSON.parse(toolMessage.content) } catch { codeResult = { output: toolMessage.content, error: 'unparsed tool result' } }
+          try { codeResult = lastCodeResult(body) } catch { codeResult = { output: toolMessage.content, error: 'unparsed tool result' } }
         }
         let schemas = null
         if (codeResult && !codeResult.error && typeof codeResult.output === 'string') {

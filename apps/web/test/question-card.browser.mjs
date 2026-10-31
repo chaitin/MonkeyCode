@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实问答卡、生产主题样式、隔离预览与本机 Chromium。
- * [OUTPUT]: 检查浅色卡片近白底与轻边缘、深色卡片色差、选中行不铺大色块，以及单题/逐题、多选/自定义、键盘、主题与窄栏边界，截图写临时目录。
+ * [OUTPUT]: 检查浅色卡片近白底与轻边缘、深色卡片色差、选中行不铺大色块，以及单题/逐题、纯输入/直接输入、多行/多选、键盘、主题与窄栏边界，截图写临时目录。
  * [POS]: node apps/web/test/question-card.browser.mjs；不连接真实会话或调用模型。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -86,7 +86,6 @@ try {
     assert.equal(await page.locator('.question-title').evaluate(node => node === document.activeElement), true)
     await page.getByText('栖息地与生活习性', { exact: true }).click()
     await page.getByText('自然保护与行动', { exact: true }).click()
-    await page.getByText('其他', { exact: true }).click()
     const custom = page.getByRole('textbox', { name: '输入你的回答…' })
     await custom.fill('   ')
     assert.equal(await next.isDisabled(), true)
@@ -94,7 +93,7 @@ try {
     await page.getByRole('button', { name: '上一题', exact: true }).click()
     assert.equal(await page.getByRole('radio').first().getAttribute('aria-checked'), 'true')
     await next.click()
-    assert.equal(await page.getByRole('checkbox', { checked: true }).count(), 3)
+    assert.equal(await page.getByRole('checkbox', { checked: true }).count(), 2)
     assert.equal(await custom.inputValue(), '  斑纹与伪装  ')
     await custom.press('Enter')
     assert.equal(await page.locator('.question-counter').textContent(), '3/3')
@@ -119,6 +118,60 @@ try {
     assert.deepEqual(answers.map(answer => answer.selected), [['课堂/科普讲解'], ['栖息地与生活习性', '自然保护与行动', '斑纹与伪装'], ['约 8 页的概览']])
     assert.equal(answers[1].custom, true)
   }
+  for (const theme of ['light', 'dark', 'century-blue', 'textured-gray']) for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 900 })
+    const mixed = new URL(url(theme))
+    mixed.searchParams.set('input', 'mixed')
+    await page.goto(mixed.href)
+    const field = page.getByRole('textbox', { name: '输入你的回答…' })
+    const next = page.getByRole('button', { name: '下一题', exact: true })
+    assert.equal(await page.getByRole('radio').count(), 0, '纯输入题没有假选项')
+    assert.equal(await field.evaluate(node => node === document.activeElement), true)
+    await field.fill('   ')
+    assert.equal(await next.isDisabled(), true)
+    await field.fill('  https://example.com  ')
+    await next.click()
+    await page.getByRole('checkbox').first().click()
+    await field.fill('补充内容')
+    await next.click()
+    assert.equal(await field.evaluate(node => node === document.activeElement), true)
+    await field.fill('第一行')
+    await field.press('Shift+Enter')
+    await field.pressSequentially('second line')
+    assert.equal(await page.locator('[data-question-result]').count(), 0)
+    assert.equal(await field.inputValue(), '第一行\nsecond line')
+    await page.getByRole('button', { name: '上一题', exact: true }).click()
+    assert.equal(await field.inputValue(), '补充内容')
+    await next.click()
+    assert.equal(await field.inputValue(), '第一行\nsecond line')
+    assert.equal(await field.evaluate(node => node.scrollWidth > node.clientWidth), false, '长文字在窄栏自动换行')
+    await page.screenshot({ animations: 'disabled', path: join(output, `question-input-${theme}-${width}.png`) })
+    await field.press('Enter')
+    const answers = JSON.parse(await page.locator('[data-question-result]').textContent())
+    assert.deepEqual(answers.map(answer => answer.selected), [['https://example.com'], ['栖息地与生活习性', '补充内容'], ['第一行\nsecond line']])
+    assert.ok(answers.every(answer => answer.custom))
+  }
+  const only = new URL(url('light', true))
+  only.searchParams.set('input', 'only')
+  await page.goto(only.href)
+  await page.getByRole('textbox').fill('直接填写')
+  await page.getByRole('textbox').press('Enter')
+  assert.deepEqual(JSON.parse(await page.locator('[data-question-result]').textContent())[0].selected, ['直接填写'])
+  await page.addInitScript(() => {
+    const supports = CSS.supports.bind(CSS)
+    CSS.supports = (...args) => args[0].includes('field-sizing') ? false : supports(...args)
+  })
+  await page.goto(only.href)
+  await page.addStyleTag({ content: '.question-custom { field-sizing: fixed !important; }' })
+  const legacyInput = page.getByRole('textbox')
+  await legacyInput.fill(Array.from({ length: 30 }, (_, i) => `第 ${i + 1} 行的补充说明`).join('\n'))
+  await page.waitForFunction(() => parseFloat(document.querySelector('.question-custom').style.getPropertyValue('--legacy-field-height')) > 180)
+  const legacyMetrics = await legacyInput.evaluate(node => {
+    node.scrollTop = node.scrollHeight
+    return { height: node.getBoundingClientRect().height, scrollable: node.scrollHeight > node.clientHeight, scrolled: node.scrollTop > 0 }
+  })
+  assert.ok(legacyMetrics.height <= 180 && legacyMetrics.scrollable && legacyMetrics.scrolled, '旧内核的增高回退和内部滚动均可用')
+  await page.screenshot({ animations: 'disabled', path: join(output, 'question-input-legacy-390.png') })
   const longQuestion = new URL(url('light'))
   longQuestion.searchParams.set('long', '1')
   await page.setViewportSize({ width: 684, height: 900 })
@@ -148,7 +201,7 @@ try {
   await page.getByRole('button', { name: 'Confirm choice', exact: true }).click()
   assert.equal(JSON.parse(await page.locator('[data-question-result]').textContent()).length, 1)
   assert.deepEqual(errors, [])
-  console.log(JSON.stringify({ output, scenarios: 8, checks: ['single', 'steps', 'back', 'multi', 'custom', 'keyboard', 'reduced-motion', 'skip', 'themes', 'narrow', 'english', 'visible-card-surface', 'long-question'] }))
+  console.log(JSON.stringify({ output, scenarios: 18, checks: ['free-text-only', 'direct-input', 'multiline', 'legacy-input-autosize-scroll', 'single', 'steps', 'back', 'multi', 'custom', 'keyboard', 'reduced-motion', 'skip', 'themes', 'narrow', 'english', 'visible-card-surface', 'long-question'] }))
 } catch (error) {
   console.error(JSON.stringify({ output, text: await page?.locator('main').textContent() }))
   await page?.screenshot({ path: join(output, 'failure.png') })

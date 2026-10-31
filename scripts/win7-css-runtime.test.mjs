@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖实际自定义主题色契约、CSS 转换器、颜色适配器与隔离 DOM。
- * [OUTPUT]: 验证动态主题色、深浅色壁纸透明度、悬停及卡片纸色依赖、根级联与别名继承、预设恢复及独立浏览器脚本。
+ * [OUTPUT]: 验证动态主题色、深浅色壁纸透明度、悬停及卡片纸色依赖、根级联与别名继承、预设恢复、独立浏览器脚本及共享输入框行高回退。
  * [POS]: Win7 颜色兼容回归；读取实际壁纸样式，不读取用户偏好，未知赋值仍拒绝。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -198,11 +198,12 @@ test('兼容颜色脚本可独立打包，并在没有 Node 模块的页面中�
   } finally { dom.window.close() }
 })
 
-test('浮雕普通输入框的实际最小高度使用已审查的行高回退', () => {
-  const source = readFileSync(new URL('../apps/web/src/app/emboss.css', import.meta.url), 'utf8')
+test('普通输入框共享的实际最小高度使用已审查的行高回退', () => {
+  const source = ['../apps/web/src/shared/ui/composer.css', '../apps/web/src/app/emboss.css']
+    .map(path => readFileSync(new URL(path, import.meta.url), 'utf8')).join('\n')
   const rules = []
   postcss.parse(source).walkRules(rule => {
-    if (!rule.selector.includes('.conversation-composer:not([data-canvas-layout]) .composer-input')) return
+    if (rule.selector !== '.composer-input' && !rule.selector.includes('.conversation-composer:not([data-canvas-layout]) .composer-input')) return
     if (rule.nodes.some(node => node.type === 'decl' && /\blh\b|\dlh\b/.test(node.value))) rules.push(rule.toString())
   })
   assert.ok(rules.length)

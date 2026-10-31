@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖宿主能力、窗口目标、ACP、会话列表同步、持久操作、有界历史回放、会话投影、发送编排和能力服务。
- * [OUTPUT]: 创建回执先交给页面，首条消息确认前保留初始化门禁；提供连接、会话视图、输入提交、配置操作与同任务专家切换；未知切换结果只恢复身份，不重发用户输入；发送编排记录本地提交和贴底请求，媒体选择仅采用确认回执和状态投影，审批返回持久提交状态。
+ * [OUTPUT]: 创建回执先交给页面，首条消息确认前保留初始化门禁；提供连接、会话视图、输入提交、配置操作与同任务专家切换，列表摘要保留已确认专家；未知切换结果只恢复身份，不重发用户输入；发送编排记录本地提交和贴底请求，媒体选择仅采用确认回执和状态投影，审批返回持久提交状态。
  * [POS]: 会话功能的编排层；远程输入先记录，断线保留执行状态，界面消费确认后清理恢复记录；新建请求遵循宿主设计能力开关。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -629,7 +629,7 @@ export const useSessions = create<SessionsState>((set, get) => {
         },
       }))
       list.ensure({
-        id, cwd: workspace, isDefaultWorkspace: meta.isDefaultWorkspace, projectId: meta.projectId,
+        id, cwd: workspace, isDefaultWorkspace: meta.isDefaultWorkspace, projectId: meta.projectId, expertId: meta.expertId,
         title: (text || attachments[0]?.name || '').slice(0, 60), status: 'created',
         // 先填建立时间，按创建时间排序的项目才不会把新任务放到最后。
         createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
@@ -708,7 +708,10 @@ export const useSessions = create<SessionsState>((set, get) => {
 
     setExpert: async (id, expertId) => {
       const result = await configure<{ expertId: string }>(id, '_monkeyai/session/expert/set', { sessionId: id, expertId })
-      if (result) patchView(id, view => ({ ...view, expertId: result.expertId }))
+      if (result) {
+        patchView(id, view => ({ ...view, expertId: result.expertId }))
+        patchSummary(id, { expertId: result.expertId, configurationRevision: get().views[id]?.configurationRevision })
+      }
     },
 
     setMode: async (id, mode) => {

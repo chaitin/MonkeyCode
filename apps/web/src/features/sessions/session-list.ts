@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 ACP 列表查询、连接代次、设计负载转换与摘要读写入口。
- * [OUTPUT]: 提供会话摘要增删改与合并读取，重放读取期间的变更；创建回执仅补缺项。
+ * [OUTPUT]: 提供含专家身份与后台运行标记的会话摘要增删改与合并读取，重放读取期间的变更并按配置版本保护专家身份；创建回执仅补缺项。
  * [POS]: 侧栏列表同步边界；并发读取共用请求，断线与账号切换丢弃旧快照。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -16,6 +16,8 @@ function fromList(s: SessionInfo): SessionSummary {
   const design = designFromPayload(meta?.capabilities?.design, s.sessionId)
   return {
     id: s.sessionId,
+    expertId: typeof meta?.expertId === 'string' ? meta.expertId : undefined,
+    configurationRevision: typeof meta?.configurationRevision === 'number' ? meta.configurationRevision : undefined,
     projectId: typeof meta?.projectId === 'string' ? meta.projectId : undefined,
     cwd: s.cwd,
     isDefaultWorkspace: meta?.isDefaultWorkspace === true,
@@ -43,7 +45,11 @@ export function createSessionList({ get, set, connection }: Options) {
     set(update(get()))
   }
   return {
-    patch: (id: string, patch: Partial<SessionSummary>) => change(sessions => sessions.map(s => s.id === id ? { ...s, ...patch } : s)),
+    patch: (id: string, patch: Partial<SessionSummary>) => change(sessions => sessions.map(s => {
+      if (s.id !== id) return s
+      const { expertId, configurationRevision, ...rest } = patch
+      return { ...s, ...rest, ...((configurationRevision ?? 0) >= (s.configurationRevision ?? 0) && Object.hasOwn(patch, 'expertId') ? { expertId, configurationRevision } : {}) }
+    })),
     ensure: (summary: SessionSummary) => change(sessions => sessions.some(s => s.id === summary.id) ? sessions : [summary, ...sessions]),
     remove: (ids: Set<string>) => change(sessions => sessions.filter(s => !ids.has(s.id))),
     clear: () => { loading = null },

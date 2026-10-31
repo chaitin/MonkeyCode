@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实 Electron、内置浏览器宿主与页面自动化适配器，所有网页来自临时本机服务器。
- * [OUTPUT]: 验证后台发现、密码填写、跨 frame 引用、原生登录弹窗与关闭、截图及暂停撤权。
+ * [OUTPUT]: 验证后台发现、密码填写、跨 frame 引用、原生登录弹窗与关闭、截图、脚本异常后继续操作及暂停撤权。
  * [POS]: 内置浏览器端到端夹具；不连接用户账号或外部网站。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -31,6 +31,8 @@ app.whenReady().then(async () => {
       <button onclick="confirm('Confirm test action')">Dialog action</button>
       <button onclick="window.open('/popup','login','width=400,height=300')">Open login</button>
       <output>Not applied</output><div style="cursor:pointer" onclick="this.textContent='Custom done'">Custom action</div>
+      <button aria-label="Insert image" onclick="document.body.dataset.inserted=(Number(document.body.dataset.inserted||0)+1)"><svg width="14" height="14"><circle cx="7" cy="7" r="6"/></svg></button>
+      <div style="position:relative;display:inline-block"><button aria-label="Covered action" onclick="document.body.dataset.covered='yes'">Covered</button><div style="position:absolute;inset:-6px;background:#fff8;z-index:5"></div></div>
       <iframe src="/frame"></iframe><a href="/next">Next</a>
       <div style="height:2500px">Scroll space</div><p>Bottom text</p>`)
   })
@@ -47,13 +49,15 @@ app.whenReady().then(async () => {
     host.navigate(owner, scope, url, 1)
     const contents = host.contents(owner, scope)
     if (contents.isLoading()) await once(contents, 'did-finish-load')
-    assert.equal(embedded.list(scope).length, 1)
-    assert.equal(embedded.list(scope)[0].active, false)
+    assert.equal((await embedded.list(scope)).length, 1)
+    assert.equal((await embedded.list(scope))[0].active, false)
+    const viewport = await contents.executeJavaScript('[innerWidth, innerHeight]') as number[]
+    assert.ok(viewport.every(size => size > 0), 'background pages need a usable viewport before the user ever opens the panel')
     host.show(owner, scope, { x: 0, y: 0, width: 900, height: 700 })
-    const [tab] = embedded.list(scope)
+    const [tab] = await embedded.list(scope)
     assert.ok(tab)
     assert.equal(tab.active, true)
-    assert.deepEqual(embedded.list({ ...scope, sessionId: 'other-session' }), [])
+    assert.deepEqual(await embedded.list({ ...scope, sessionId: 'other-session' }), [])
     let phase = 'grant'
     const focusEvents: string[] = []
     owner.on('focus', () => focusEvents.push(phase + ':visible=' + owner.isVisible()))
@@ -77,6 +81,24 @@ app.whenReady().then(async () => {
     let snap = await snapshot()
     assert.ok(snap.nodes.some(node => node.name === 'Current user page'))
     assert.ok(!JSON.stringify(snap).includes('secret-not-for-agent'))
+    await assert.rejects(call('browser_evaluate', { expression: 'document.body.dataset.beforeError = \"kept\"; notDefined' }), error => (error as { code?: string; uncertain?: boolean }).code === 'page_script_failed' && !(error as { uncertain?: boolean }).uncertain)
+    assert.equal(await contents.executeJavaScript('document.body.dataset.beforeError'), 'kept')
+    // 真实头条会话里的原表达式：SVG 的 className 是 SVGAnimatedString，必抛 TypeError。
+    await assert.rejects(call('browser_evaluate', { expression: '(() => { const b=document.querySelector(\'[aria-label="Insert image"]\'); const el=b.querySelector("svg"); return el.className.slice(0,30); })()' }), error => (error as { code?: string }).code === 'page_script_failed')
+    await assert.rejects(call('browser_evaluate', { expression: '(() => { const p=null; const r=document.createRange(); r.selectNodeContents(p); return 1; })()' }), error => (error as { code?: string }).code === 'page_script_failed')
+    snap = await snapshot()
+    const insert = snap.nodes.find(node => node.name === 'Insert image' && node.ref)!
+    assert.ok(insert?.ref, 'a toolbar button whose visible child is an SVG still needs a usable reference')
+    await call('browser_click', { snapshotId: snap.snapshotId, ref: insert.ref })
+    assert.equal(await contents.executeJavaScript('document.body.dataset.inserted'), '1', 'clicks must still work after two script failures')
+    snap = await snapshot()
+    const covered = snap.nodes.find(node => node.name === 'Covered action' && node.ref)!
+    await assert.rejects(call('browser_click', { snapshotId: snap.snapshotId, ref: covered.ref }), error => (error as { code?: string }).code === 'target_not_interactable')
+    assert.equal(await contents.executeJavaScript('document.body.dataset.covered'), undefined, 'an occluded button must not receive the click')
+    snap = await snapshot()
+    await call('browser_click', { snapshotId: snap.snapshotId, ref: snap.nodes.find(node => node.name === 'Insert image' && node.ref)!.ref })
+    assert.equal(await contents.executeJavaScript('document.body.dataset.inserted'), '2', 'a refused occluded click must not wedge the page')
+    snap = await snapshot()
     const password = snap.nodes.find(node => node.name === 'Password' && node.ref)!
     assert.ok(password?.ref)
     assert.equal(((await call('browser_fill', { snapshotId: snap.snapshotId, ref: password.ref, text: 'new-password' })).data as { valueMatches: boolean }).valueMatches, true)
@@ -114,7 +136,7 @@ app.whenReady().then(async () => {
     await call('browser_press_key', { snapshotId: snap.snapshotId, key: 'Home' })
     // 收起只隐藏视图；后续输入仍落在同一 WebContents，不新开网页或重置登录态。
     host.hide(owner, scope)
-    assert.equal(embedded.list(scope)[0].active, false)
+    assert.equal((await embedded.list(scope))[0].active, false)
     // 后台登录弹窗保留 opener；操作结束仅关闭子窗口。
     snap = await snapshot()
     const login = snap.nodes.find(node => node.name === 'Open login' && node.ref)!
@@ -122,7 +144,7 @@ app.whenReady().then(async () => {
     await call('browser_click', { snapshotId: snap.snapshotId, ref: login.ref })
     const [popup] = await created as [BrowserWindow, unknown]
     if (popup.webContents.isLoading()) await once(popup.webContents, 'did-finish-load')
-    const popupTab = embedded.list(scope).find(item => item.tabId === popup.webContents.id)!
+    const popupTab = (await embedded.list(scope)).find(item => item.tabId === popup.webContents.id)!
     assert.ok(popupTab, 'native login popup must be discoverable')
     assert.equal(popup.isVisible(), false)
     assert.equal(contents.getURL(), url + '/')
@@ -135,7 +157,7 @@ app.whenReady().then(async () => {
     await popupCall('browser_click', { snapshotId: popupSnap.snapshotId, ref: popupSnap.nodes.find(node => node.name === 'Complete login' && node.ref)!.ref })
     assert.equal(await contents.executeJavaScript('document.body.dataset.login'), 'done')
     await popupCall('browser_close_tab')
-    assert.equal(embedded.list(scope).length, 1)
+    assert.equal((await embedded.list(scope)).length, 1)
     assert.equal(popup.isDestroyed(), true)
     phase = 'restore'
     const nativeFocusBeforeRestore = contents.isFocused()
@@ -161,7 +183,7 @@ app.whenReady().then(async () => {
     await call('browser_wait', { condition: 'text', value: '后台继续' })
     assert.equal(await contents.executeJavaScript('document.querySelector("output").textContent'), '后台继续')
     assert.equal((await call('browser_screenshot')).image?.mimeType, 'image/jpeg')
-    assert.equal(embedded.list(scope)[0].active, false)
+    assert.equal((await embedded.list(scope))[0].active, false)
     snap = await snapshot()
     await call('browser_press_key', { snapshotId: snap.snapshotId, key: 'ArrowLeft' })
     snap = await snapshot()
@@ -184,8 +206,17 @@ app.whenReady().then(async () => {
     // 焦点断言放在恢复步骤之后、原生 confirm 测试之前，避免把后续对话框的系统激活归因于恢复。
     assert.equal(host.has(owner, scope), true, 'revoking automation never closes the user page')
     host.close(owner, scope)
-    assert.deepEqual(embedded.list(scope), [])
-    console.log('内置浏览器自动化冒烟通过：后台发现、密码填写、弹窗 opener、弹窗关闭、表单、iframe、截图、导航、后台继续、会话隔离及撤权')
+    assert.deepEqual(await embedded.list(scope), [])
+    const focusBeforeOpen = owner.isFocused()
+    const opened = await embedded.open(scope, url, new AbortController().signal)
+    assert.equal((await embedded.list(scope))[0].tabId, opened.tabId)
+    assert.equal((await embedded.list(scope))[0].active, false)
+    assert.equal(host.restore(owner, scope).tabs.length, 1, 'a normal new tab is accessible from the client tab strip')
+    assert.equal(host.has(owner, scope), false, 'new tabs must not recreate or replace the main page')
+    assert.equal(owner.isFocused(), focusBeforeOpen, 'a new background tab must not change the current window focus')
+    assert.equal(host.closeAutomation(scope, opened.tabId), true)
+    assert.deepEqual(await embedded.list(scope), [])
+    console.log('内置浏览器自动化冒烟通过：后台发现、密码填写、弹窗 opener、弹窗关闭、表单、iframe、截图、导航、后台继续、会话隔离、脚本异常后原生点击及遮挡目标拒绝')
   } finally {
     host.release()
     owner.destroy()

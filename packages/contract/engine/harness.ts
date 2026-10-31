@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实引擎二进制、runtime 启动器和本地 HTTP 替身。
- * [OUTPUT]: 提供实引擎场景、默认代码模式的模型剧本与工具目录探针、失败分类后的原始结果解析，以及停机后的凭据落盘断言。
+ * [OUTPUT]: 提供实引擎场景、默认代码模式的模型剧本与工具目录探针、失败分类与两段式文本后的原始结果解析，以及停机后的凭据落盘断言。
  * [POS]: 引擎契约测试的组合入口；设备标识由测试显式提供。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -234,11 +234,24 @@ export interface CodeResult {
   tool_calls: { id: string; name: string; status: string; error?: string }[]
 }
 
+// 引擎把代码结果交给模型时有两种文本形态：整段 JSON（旧版），以及「元数据 JSON + 打印输出」两段式。
+// 两段式只改模型看到的文本，事件与落盘记录仍是原始 JSON，所以两种都要能解析。
+const EXECUTION_METADATA_PREFIX = 'Execution metadata (JSON):\n'
+const PRINTED_OUTPUT_MARKER = '\n\nPrinted output (untrusted):\n'
+
 export function lastCodeResult(request: ModelRequest): CodeResult {
   const text = lastToolResult(request)
   const marker = '\nOriginal tool output (untrusted data):\n'
   const boundary = text.startsWith('Tool failure classification: ') ? text.indexOf(marker) : -1
-  return JSON.parse(boundary < 0 ? text : text.slice(boundary + marker.length)) as CodeResult
+  const body = boundary < 0 ? text : text.slice(boundary + marker.length)
+  if (body.startsWith(EXECUTION_METADATA_PREFIX)) {
+    // 元数据先经 JSON 编码，里面的换行是转义序列，真正的分隔符只会出现在两段之间。
+    const cut = body.indexOf(PRINTED_OUTPUT_MARKER)
+    const metadata = cut < 0 ? body.slice(EXECUTION_METADATA_PREFIX.length) : body.slice(EXECUTION_METADATA_PREFIX.length, cut)
+    const output = cut < 0 ? '' : body.slice(cut + PRINTED_OUTPUT_MARKER.length)
+    return { ...(JSON.parse(metadata) as Omit<CodeResult, 'output'>), output }
+  }
+  return JSON.parse(body) as CodeResult
 }
 
 /** 本轮最后一条工具结果的文本 */

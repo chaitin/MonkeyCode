@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 转换前 CSS 路径、兼容构建报告、本机 Chrome 与 Electron 22。
- * [OUTPUT]: 对照原生混色与兼容产物，验证默认与强调色、壁纸及其透明度别名、预设恢复及输入框高度。
+ * [OUTPUT]: 对照原生混色与兼容产物，验证默认与强调色、壁纸及其透明度别名、设置弹层局部字色、预设恢复及输入框高度。
  * [POS]: Win7 颜色适配的真实浏览器验收；只使用临时页面和隔离用户目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -38,14 +38,17 @@ const probes = ['--primary', '--primary-text', '--ring'].map(name => {
   assert.ok(found, `构建应包含 ${name} 的混色`)
   return found
 })
+const settingsProbe = entries.find(([, expression]) => expression.replaceAll(/\s/g, '') === 'color-mix(inoklab,var(--foreground)22%,var(--border))')
+assert.ok(settingsProbe, '实际设置弹层局部字色混色必须进入验收')
 const properties = ['color', 'background-color', 'border-color']
 const wallpaperProbes = entries.filter(([, expression]) => expression.includes('var(--theme-'))
 assert.ok(wallpaperProbes.length >= 6, '实际壁纸混色必须进入验收')
 const probeCss = legacy => `.win7-color-probe{${probes.map(([id, expression], index) => `${properties[index]}:${legacy ? `var(${id})` : expression}`).join(';')}}\n` +
   wallpaperProbes.map(([id, expression], index) => `.win7-wallpaper-probe-${index}{background-color:${legacy ? `var(${id})` : expression}}`).join('\n') +
+  `\n.win7-settings-probe{background-color:${legacy ? `var(${settingsProbe[0]})` : settingsProbe[1]}!important}` +
   '\n.win7-sidebar-probe{background-color:var(--sidebar-accent)}\n*{transition:none!important;animation:none!important}html{font-size:16px}'
 const body = '<div class="win7-color-probe" id="root-probe"></div><section class="dark"><div class="win7-color-probe" id="dark-probe"></div></section><div class="conversation-composer"><textarea class="composer-input"></textarea></div>' +
-  wallpaperProbes.map((_, index) => `<div class="win7-wallpaper-probe-${index}" id="wallpaper-probe-${index}"></div>`).join('') + '<div class="win7-sidebar-probe" id="sidebar-probe"></div>'
+  wallpaperProbes.map((_, index) => `<div class="win7-wallpaper-probe-${index}" id="wallpaper-probe-${index}"></div>`).join('') + '<div class="win7-sidebar-probe" id="sidebar-probe"></div><div data-slot="dialog-content" class="win7-settings-probe" id="settings-probe"></div>'
 const states = []
 for (const [dark, theme] of [[false, ''], [true, ''], [false, 'century-blue'], [true, 'textured-gray']]) {
   for (const color of ['#ee6633', '#4099dd', '#808080', '#ffffff', '#000000']) states.push({ dark, theme, accent: 'custom', variables: customAccentVars(color, dark) })
@@ -96,6 +99,7 @@ try {
         if (state.accent) root.dataset.accent = state.accent
         else delete root.dataset.accent
         root.toggleAttribute('data-custom-background', Boolean(state.wallpaper))
+        root.toggleAttribute('data-settings-open', state.theme === 'century-blue')
         for (const name of names) root.style.removeProperty(name)
         for (const [name, value] of Object.entries(state.variables)) root.style.setProperty(name, value)
         await Promise.resolve()
@@ -108,7 +112,7 @@ try {
             return [...context.getImageData(0, 0, 1, 1).data]
           })
         })
-        for (const id of [...Array.from({length: wallpaperCount}, (_, index) => `wallpaper-probe-${index}`), 'sidebar-probe']) {
+        for (const id of [...Array.from({length: wallpaperCount}, (_, index) => `wallpaper-probe-${index}`), 'sidebar-probe', 'settings-probe']) {
           context.clearRect(0, 0, 1, 1)
           context.fillStyle = getComputedStyle(document.getElementById(id)).backgroundColor
           context.fillRect(0, 0, 1, 1)
@@ -132,7 +136,7 @@ try {
     if (states[index].accent !== 'custom' && !states[index].wallpaper) assert.equal(actual.runtimeEmpty, true)
   }
   const version = await legacy.evaluate(({ app }) => ({ electron: app.getVersion(), chromium: process.versions.chrome }))
-  console.log(JSON.stringify({ modern: modern.version(), legacy: version, states: states.length, colorSamples: states.length * (7 + wallpaperProbes.length), inputHeights: states.length, presetReset: 'passed' }))
+  console.log(JSON.stringify({ modern: modern.version(), legacy: version, states: states.length, colorSamples: states.length * (8 + wallpaperProbes.length), inputHeights: states.length, presetReset: 'passed' }))
 } finally {
   await legacy?.close()
   await modern?.close()

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖账号身份打码模块与侧栏账号行源码、React DOM 与宿主、账号、登录流程替身。
- * [OUTPUT]: 验证打码规则，以及侧栏账号行按偏好或临时持有打码、菜单里的开关写入偏好。
+ * [OUTPUT]: 验证打码规则，以及侧栏账号行按偏好或临时持有打码、账号页里的开关写入偏好。
  * [POS]: 身份信息遮蔽的回归；不碰真实网络与宿主。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -34,7 +34,7 @@ test('the sidebar row masks on the preference or while a capture holds it, and t
   const me = { ...base, user: { ...base.user, avatarUrl: 'https://sso.example/avatar/me' } }
   const other = account('u2', 'yawei.li', 'yawei.li@demo.com', 'https://demo.example.com')
   const host = { openExternal: async () => {}, getPrefs: async () => ({}), setPrefs: async (patch: unknown) => { patches.push(patch) }, fetchRemoteImage: async () => ({ kind: 'image', dataUrl: PICTURE }) }
-  const Pass = ({ children }: any) => React.createElement('div', null, children)
+  const Pass = ({ children, className }: any) => React.createElement('div', { className }, children)
   const Button = ({ children, render, isActive, showOnHover, variant, size, ...props }: any) => React.isValidElement(render)
     ? React.cloneElement(render as React.ReactElement<any>, { children, ...props })
     : React.createElement('button', props, children)
@@ -49,12 +49,17 @@ test('the sidebar row masks on the preference or while a capture holds it, and t
     '@hugeicons/core-free-icons': {},
     '@monkeyai/ui/lib/utils': { cn: (...parts: unknown[]) => parts.filter(Boolean).join(' ') },
     '@monkeyai/ui/components/alert-dialog': new Proxy({}, { get: () => Pass }),
+    '@monkeyai/ui/components/button': { Button },
+    '@monkeyai/ui/components/checkbox': { Checkbox: CheckboxItem },
     '@monkeyai/ui/components/sidebar': new Proxy({}, { get: (_, key) => key === 'SidebarMenuButton' ? Button : key === 'SidebarMenu' ? List : key === 'SidebarMenuItem' ? Item : Pass }),
     '@monkeyai/ui/components/dropdown-menu': new Proxy({}, { get: (_, key) => key === 'DropdownMenuItem' || key === 'DropdownMenuTrigger' ? Button : key === 'DropdownMenuCheckboxItem' ? CheckboxItem : Pass }),
     '@/entities/account/store': {
-      useAuth: (select: (state: unknown) => unknown) => select({ account: me, accounts: [me, other], logout: async () => {} }),
+      useAuth: (select: (state: unknown) => unknown) => select({ account: me, accounts: [me, other], logout: async () => {}, removeAccount: async () => {} }),
       accountLabel: (a: any) => ({ name: a.user.name, host: new URL(a.server.url).host }),
     },
+    '@/entities/branding/useBranding': { useBranding: () => ({ workspaceName: '' }) },
+    '@/features/auth/AccountPicker': { AccountPicker: () => null },
+    '@/features/auth/logout-dialog': { useLogoutDialog: (select: (state: unknown) => unknown) => select({ setOpen() {} }) },
     '@/features/auth/useSignIn': { useSignIn: () => ({ busy: false, error: null, switchTo: async () => 'switched', cancel() {} }) },
     '@/features/feedback/dialog-store': { useFeedbackDialog: (select: (state: unknown) => unknown) => select({ show() {} }) },
     '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ isOpen: false, show() {} }) },
@@ -68,6 +73,7 @@ test('the sidebar row masks on the preference or while a capture holds it, and t
   const { usePrefs } = loader.load(loader.source('shared/prefs/store.ts'))
   const { holdIdentityMask, useIdentityMask } = loader.load(loader.source('entities/account/identity.ts'))
   const { SidebarUserMenu } = loader.load(loader.source('app/shell/SidebarUserMenu.tsx'))
+  const { AccountSection } = loader.load(loader.source('pages/settings/sections/AccountSection.tsx'))
   const container = document.createElement('div')
   document.body.append(container)
   const root = createRoot(container)
@@ -75,7 +81,7 @@ test('the sidebar row masks on the preference or while a capture holds it, and t
     await React.act(async () => root.unmount())
     dom.close()
   })
-  await React.act(async () => root.render(React.createElement(SidebarUserMenu)))
+  await React.act(async () => root.render(React.createElement(React.Fragment, null, React.createElement(SidebarUserMenu), React.createElement(AccountSection))))
   // 头像经宿主抓回来是异步的，等它挂上
   await React.act(async () => { await new Promise(resolve => setImmediate(resolve)) })
   const text = (selector: string) => container.querySelector(selector)?.textContent
@@ -107,8 +113,9 @@ test('the sidebar row masks on the preference or while a capture holds it, and t
   assert.equal(useIdentityMask.getState().holds, 0)
   assert.deepEqual(row(), ['李亚伟', 'yawei.li@chaitin.com'])
 
-  // 菜单里的开关写进偏好，宿主收到补丁
-  const toggle = [...container.querySelectorAll('button')].find(button => button.textContent === 'nav.hideIdentity')!
+  // 账号页里的开关写进偏好，宿主收到补丁；菜单不再把这个开关和退出登录放在一起
+  assert.equal([...container.querySelectorAll('.sidebar-account-card button')].some(button => button.textContent === 'nav.hideIdentity'), false)
+  const toggle = [...container.querySelectorAll('label')].find(label => label.textContent?.includes('nav.hideIdentity'))?.querySelector('button')!
   assert.equal(toggle.getAttribute('data-checked'), 'false')
   await React.act(async () => toggle.click())
   assert.equal(usePrefs.getState().hideIdentity, true)

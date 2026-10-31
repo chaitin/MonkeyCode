@@ -402,14 +402,21 @@
 .app-sidebar .sidebar-user-button::before {
   content: "";
   position: absolute;
+  z-index: 0;
   inset: -4px;
   border-radius: 11px;
   background: transparent;
   pointer-events: none;
 }
+.app-sidebar .sidebar-user-button > * {
+  position: relative;
+  z-index: 1;
+}
 .app-sidebar .sidebar-user .sidebar-user-button:is(:hover, :focus-visible, :active, [data-open]),
 .app-sidebar .sidebar-user[data-menu-open] .sidebar-user-button {
   background-color: transparent;
+}
+.app-sidebar .sidebar-user[data-menu-open] .sidebar-user-button {
   color: var(--sidebar-accent-foreground);
 }
 .app-sidebar .sidebar-user .sidebar-user-button:is(:hover, :focus-visible, :active, [data-open])::before,

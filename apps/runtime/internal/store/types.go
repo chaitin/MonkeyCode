@@ -1,5 +1,5 @@
 // [INPUT]: 依赖引擎共享类型、JSON、时间校验与 Unicode 兼容转换。
-// [OUTPUT]: 提供会话元信息、含后台运行标记的摘要、专家切换恢复意图、资源偏好、事件元信息校验及克隆规范化类型；工具记录保留代码模式的父调用 id。
+// [OUTPUT]: 提供会话元信息、含后台运行标记及当前专家的列表摘要、专家切换恢复意图、资源偏好、事件元信息校验及克隆规范化类型；工具记录保留代码模式的父调用 id。
 // [POS]: store 的持久化数据形状，与共享会话协议对应。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
@@ -369,21 +369,23 @@ type Outline struct {
 
 // Summary 是会话列表里的一条。
 type Summary struct {
-	ID                 string
-	ProjectID          string
-	Cwd                string
-	IsDefaultWorkspace *bool
-	Title              *string
-	TitleSource        string
-	Status             string
-	AgentsRunning      bool
-	CreatedAt          string
-	UpdatedAt          string
-	Pinned             bool
-	ArchivedAt         string
-	Parent             *Parent
-	Agent              *Agent
-	Capabilities       *map[string]map[string]any
+	ExpertID              string
+	ConfigurationRevision uint64
+	ID                    string
+	ProjectID             string
+	Cwd                   string
+	IsDefaultWorkspace    *bool
+	Title                 *string
+	TitleSource           string
+	Status                string
+	AgentsRunning         bool
+	CreatedAt             string
+	UpdatedAt             string
+	Pinned                bool
+	ArchivedAt            string
+	Parent                *Parent
+	Agent                 *Agent
+	Capabilities          *map[string]map[string]any
 }
 
 // IsInfrastructureTool 判断是不是引擎的基础设施工具（不能出现在内置工具过滤里）。
