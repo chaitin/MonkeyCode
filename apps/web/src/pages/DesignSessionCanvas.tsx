@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖设计画布、浏览器、独立工作区面板及显式工具开关。
- * [OUTPUT]: 侧栏可并存多个工具，变更数量合并进导航；画布左上角切换替换当前面板，不追加窗口。全部关闭时隐藏工具区且保留已挂载内容，检索不抢开关。
+ * [OUTPUT]: 侧栏可并存多个工具，变更数量合并进导航；所有面板保留左上角切换，PPT 仅画布内接管预览导航；切换替换当前面板，不追加窗口。全部关闭时隐藏工具区且保留已挂载内容，检索不抢开关。
  * [POS]: 设计会话主展示区；只在浏览器面板可见时持有原生浏览器，保留设计通知与重同步。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -94,11 +94,11 @@ export function DesignSessionCanvas({ sessionId, scope, navigation, preview, dec
     <WorkbenchPanels key={JSON.stringify(scope)} scope={scope} panels={panels} onClose={onClosePanel} onReorder={onReorder} renderPanel={(tool, active) => {
       const close = <button type="button" className="design-tool-close" aria-label="关闭" title="关闭" onClick={() => onClosePanel(tool)}><svg width="14" height="14" viewBox="0 0 14 14" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m3.5 3.5 7 7m0-7-7 7" /></svg></button>
       if (tool === 'canvas') return <div className="design-surface-pane">{!deck && <div className="design-surface-switch">{surfaceNavigation('canvas')}</div>}{canvas}</div>
-      if (tool !== 'browser') return <div className="design-surface-pane"><div className="design-tool-row">{!deck && surfaceNavigation(tool)}{close}</div>{workspace?.(tool, active)}</div>
+      if (tool !== 'browser') return <div className="design-surface-pane"><div className="design-tool-row">{surfaceNavigation(tool)}{close}</div>{workspace?.(tool, active)}</div>
       return <div className={`design-surface-pane ${preview ? 'is-preview' : 'is-browser'}`}>
-        {researchHold ? <BrowserPane scope={scope} active={active} navigation={null} variant="design" onShowCanvas={showCanvas} navigationOnly={deck} surfaceNavigation={!deck && surfaceNavigation('browser')} onClosePanel={() => onClosePanel('browser')} />
-          : preview ? <DesignBrowserSurface scope={scope} {...preview} focusedNodeId={previewNodeId} active={active} navigation={navigation} onShowCanvas={showCanvas} navigationOnly={deck} surfaceNavigation={!deck && surfaceNavigation('browser')} onClosePanel={() => onClosePanel('browser')} />
-          : <BrowserPane scope={scope} active={active} navigation={navigation} variant="design" onShowCanvas={showCanvas} navigationOnly={deck} surfaceNavigation={!deck && surfaceNavigation('browser')} onClosePanel={() => onClosePanel('browser')} />}
+        {researchHold ? <BrowserPane scope={scope} active={active} navigation={null} variant="design" onShowCanvas={showCanvas} navigationOnly={deck} surfaceNavigation={surfaceNavigation('browser')} onClosePanel={() => onClosePanel('browser')} />
+          : preview ? <DesignBrowserSurface scope={scope} {...preview} focusedNodeId={previewNodeId} active={active} navigation={navigation} onShowCanvas={showCanvas} navigationOnly={deck} surfaceNavigation={surfaceNavigation('browser')} onClosePanel={() => onClosePanel('browser')} />
+          : <BrowserPane scope={scope} active={active} navigation={navigation} variant="design" onShowCanvas={showCanvas} navigationOnly={deck} surfaceNavigation={surfaceNavigation('browser')} onClosePanel={() => onClosePanel('browser')} />}
       </div>
     }} />
   </div>

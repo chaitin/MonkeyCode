@@ -130,7 +130,7 @@ function DesignNavigationCanvas({ renderSurfaceNavigation }: { renderSurfaceNavi
 function DesignNavigationPreview() {
   const workspace = useContextPanel()
   const deck = params.get('deck') === 'true'
-  useEffect(() => { workspace.restore(true); if (params.get('surface') === 'files') workspace.show('files') }, [workspace.restore, workspace.show])
+  useEffect(() => { workspace.restore(true); if (params.get('surface') === 'files') workspace.replaceTool('canvas', 'files') }, [workspace.restore, workspace.replaceTool])
   return <div style={{ height: '100svh', padding: 12 }}><div style={{ height: '100%', display: 'flex', flexDirection: 'column', border: '1px solid var(--border)', borderRadius: 14, overflow: 'hidden' }}>
     <DesignSessionCanvas sessionId={workspace.scope.sessionId} scope={workspace.scope} navigation={null} deck={deck}
       panels={workspace.panels} onOpenPanel={workspace.showTool} onReplacePanel={workspace.replaceTool} onClosePanel={workspace.closeTool} onReorder={workspace.reorder}

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖React、共享 UI、BrowserState 与调用方注入的浏览器动作。
- * [OUTPUT]: 提供 DesignBrowserChrome、BrowserTabs 与 BrowserLoginOffer；页签行接入统一主区导航，PPT 仅显示导航入口；加号后不放标签列表下拉，关闭仍在行尾。登录导入气泡由浏览器面板挂到右下角，不放进工具栏。
+ * [OUTPUT]: 提供 DesignBrowserChrome、BrowserTabs 与 BrowserLoginOffer；页签行接入统一主区导航，PPT 精简模式保留导航入口和面板关闭按钮；加号后不放标签列表下拉，关闭仍在行尾。登录导入气泡由浏览器面板挂到右下角，不放进工具栏。
  * [POS]: workspace 浏览器工具栏；只展示状态和触发回调，不创建原生视图。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -36,7 +36,7 @@ export function DesignBrowserChrome({ state, url, addressRef, tabs, activeTabId,
 }) {
   const canLeave = Boolean(state?.url && state.url !== 'about:blank')
   return <div className="design-browser-chrome" onPointerEnter={onFocusHost}>
-    {navigationOnly ? <div className="design-browser-tabs">{surfaceNavigation}</div> : <BrowserTabs tabs={tabs} activeTabId={activeTabId} activeTitle={state?.title} onShowCanvas={onShowCanvas} onNewTab={onNewTab} onSelectTab={onSelectTab} onCloseTab={onCloseTab} onClosePanel={onClosePanel} surfaceNavigation={surfaceNavigation} />}
+    {navigationOnly ? <div className="design-browser-tabs">{surfaceNavigation}{onClosePanel && <button type="button" className="design-tool-close" aria-label="关闭" title="关闭" onClick={onClosePanel}><svg width="14" height="14" viewBox="0 0 14 14" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m3.5 3.5 7 7m0-7-7 7" /></svg></button>}</div> : <BrowserTabs tabs={tabs} activeTabId={activeTabId} activeTitle={state?.title} onShowCanvas={onShowCanvas} onNewTab={onNewTab} onSelectTab={onSelectTab} onCloseTab={onCloseTab} onClosePanel={onClosePanel} surfaceNavigation={surfaceNavigation} />}
     <form className="design-browser-nav" onSubmit={event => { event.preventDefault(); onNavigate() }}>
       <span className="design-browser-nav-group">
         <IconButton label="后退" disabled={!state?.canGoBack} onClick={() => onAction('back')} icon={ArrowLeft01Icon} />
