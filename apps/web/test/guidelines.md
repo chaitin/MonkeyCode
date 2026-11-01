@@ -208,7 +208,7 @@
 - `canvas-selection.browser.mjs`：独立运行 `node apps/web/test/canvas-selection.browser.mjs`，使用 Playwright Chromium 或系统 Chrome，验证 10%–800%、DPR 1/2、正反样式顺序下的真实 CSS；截图逐像素检查全部容器的 1px 选框与钢笔 2px 路径，真实进入全屏验证字幕线宽重置，不依赖仅检查 CSS 字符串。
 - `canvas-activity.test.ts`：验证节点活动快照恢复和乱序保护，运行节点拒绝修改且空闲节点的撤销/重做可用，Agent HTML 写入按实际路径关联，不锁只读工具或当前选区；并发创建与异步生成保留无关节点改动和用户新选区；迟到旧响应不撤回编辑期间用户已保存的内容；`changed` 通知重建选区对象不算用户切换选区，生成完成仍选中新结果。
 - `canvas-navigation.test.ts`：验证网页原型长页面按宽度/首屏适配、生成变长不缩小、手动滚动及视口变化不抢镜头、「合适」恢复首屏且幻灯片/混合海报不受影响；验证 Agent 修改已有节点位置/尺寸后自动适配、不停留在占位阶段的 100%、启停/内容/点选不缩放、本地拖拽与手动视图保留，以及小地图的运行中节点波纹与已完成节点标记；验证尺寸差异不丢失任何未隐藏节点、全部节点共用真实等比例投影、生成的大视频仍可点击聚焦且不修改视频引用、总范围随实际节点变化，以及单个大容器仍正常显示。
-- `capability-menu-order.test.ts`：通过真实级联菜单验证规则、技能、连接器、工具和专家本次打开期间不重排；开关实时更新，搜索与详情往返保留顺序，重开按最新状态排序，兼顾异步目录和权限更新。`settings-editors.test.ts` 同时验证技能准备期间沿用打开时的位置、节点、焦点与滚动。
+- `capability-menu-order.test.ts`：远程设计专家保持可见但禁用，其他专家仍可选择；通过真实级联菜单验证规则、技能、连接器、工具和专家本次打开期间不重排；开关实时更新，搜索与详情往返保留顺序，重开按最新状态排序，兼顾异步目录和权限更新。`settings-editors.test.ts` 同时验证技能准备期间沿用打开时的位置、节点、焦点与滚动。
 - `capabilities.test.ts`：回归场景包括：tool calls go through the runtime proxy with the local token and return structured results。
 - `composer.test.ts`：验证底栏单击切换权限并等待确认，不打开选择菜单；验证草稿、附件、提交、权限、补全与队列编辑；实时画布选区不展示额外标题，同名文本容器展示正文摘要和悬停提示，随单选、多选及取消更新且不改草稿，排队编辑时隐藏并在取消编辑后恢复；叉掉只回报被点的容器且不改草稿，输入禁用时仍可叉掉，没有取消回调时不画死按钮；Windows 桌面端与浏览器 Ctrl+Enter 按光标/选区换行、绕过候选确认并尊重 IME，其他平台保持发送；普通与设计会话等待审批或回答时仍可通过按钮和 Escape 停止，消息提交受限且草稿保留，断线时停止不可用；复用共享输入框夹具。
 - `composer-layout.test.ts`：验证出现设计案例后标题和输入框仍留在原位、输入行数、附件样式隔离和展开布局；创建任务未选类型的首屏和未选设计分类的普通会话都显示回形针入口，普通会话与展开按钮同一行，展开后可选文件且保留草稿，上传不可用或浏览器宿主仍禁用，更多操作不重复添加附件；入口与右侧展开按钮同为 14px 图标、32px 点击区域，不画边框或常驻底色，命名主题不恢复实心底；仅创建任务页收起和展开时的两侧图标顶距收为 8px，其他输入框不受覆盖；缩略图仍为 36px；普通、画布及视频外观的新建任务在收起和展开时均保留项目入口，已有设计会话仍隐藏底栏；Escape 按菜单、展开态、编辑、停止顺序退出，长按不连续触发；等待问答时发送受限但停止按钮和 Esc 仍可用，连接不可用仍禁止取消。
@@ -258,7 +258,7 @@
 - `design-state.test.ts`：验证未指定设计类型时保留画布，缺少画布时不创建设计状态。
 - `design-surface-navigation.browser.mjs`：真实主区与工作区组件验证画布固定第一位、当前页面常驻第二位、悬浮和键盘展开、点击离开收起、跨表面同位切换、草稿保留及 PPT 预览，覆盖明暗主题和1006/733/390px宽度、正常/减少动效；同时验证交付预览 PDF 工具栏含上下留白总高48px且翻页/缩放按钮仍为28px。
 - `design-surface-switch.test.ts`：验证画布、浏览器与文件共存，关闭重开不重挂编辑器或丢草稿，文件开关不影响浏览器占用；可见命令只改变浏览器，检索及画布更新不覆盖用户关闭；PPT 保留真实预览动作；同时保留旧独立导航的交互覆盖。
-- `remote-design.test.ts`：远程设计创建与 MCP 调用在提交前拒绝，旧设计历史保留原身份且不查询画布；本机设计调用兼容。
+- `remote-design.test.ts`：远程设计创建、隐式设计专家创建与切换、设计发送及 MCP 调用在提交前拒绝；旧设计历史保留原身份且不查询画布，保留画布的普通任务发送不触发本机设计服务；本机设计调用兼容。
 - `diagnostics-section.test.ts`：回归场景包括：diagnostics keeps data paths in the expandable environment section。
 - `disconnected-banner.test.ts`：本机与远程窗口的断线原因、倒计时和重试；远程提示执行状态等待同步。
 - `drafts.test.ts`：回归场景包括：草稿按键留在缓存里，清空的不留条目。
@@ -319,7 +319,7 @@
 - `session-groups.test.ts`：回归场景包括：pinned sessions lead regardless of project, archived ones trail by archive time, and the rest bucket by recency。
 - `session-navigation.test.ts`：回归场景包括：sidebar navigation commits before the click returns while another session keeps streaming。
 - `session-notifications.test.ts`：回归场景包括：header and sidebar use the same request, execution, completion and error priority。
-- `session-page.test.ts`：回归对话始终常驻且工具条位于对话框内部，文件面板独立开关并保留文件/目录及来源，其他工具不被替换、交付预览不发送 Agent 请求，以及文稿流程按钮直接复用会话发送及选区同步、保留聊天草稿/附件、忙碌断线与待审批答题保护、失败传播与重试，独立媒体工程导航和路径编码、会话订阅快照稳定性、审批/问答优先级、输入框叉掉选中容器只取消选中且不删除节点（选区替身声明协议类型与选择方法，并校验目标会话）、普通会话浏览器可见状态同步、远程窗口隔离本机浏览器及不监听检索通知主动展开，以及图片/视频直连生成不弹页面级生成提示、失败仍报一次原因、离开会话后迟到的成功或失败都不再弹出。
+- `session-page.test.ts`：回归对话始终常驻且工具条位于对话框内部，文件面板独立开关并保留文件/目录及来源，其他工具不被替换、交付预览不发送 Agent 请求，以及文稿流程按钮直接复用会话发送及选区同步、保留聊天草稿/附件、忙碌断线与待审批答题保护、失败传播与重试，独立媒体工程导航和路径编码、会话订阅快照稳定性、审批/问答优先级、输入框叉掉选中容器只取消选中且不删除节点（选区替身声明协议类型与选择方法，并校验目标会话）、普通会话浏览器可见状态同步、远程窗口隔离本机浏览器及不监听检索通知主动展开、远程设计只读切回通用和未知结果仅状态读回、保留画布的远程普通任务直接发送且不关联本机选区，以及图片/视频直连生成不弹页面级生成提示、失败仍报一次原因、离开会话后迟到的成功或失败都不再弹出。
 - `session-reconnect.test.ts`：重连退避、手动重试、本机中断投影及远程断线保留状态，含未打开任务的后台运行标记，重新接收执行端状态后更新。
 - `session-results.test.ts`：通过真实文件协调器验证本机预览；覆盖 HTML 文件入口的滚动兜底与源码不变、快照缓存、动画跟踪、取消与卸载清理，以及显隐诊断上报。
 - `session-skill-commands.test.ts`：回归场景包括：skill commands come from the expert first, then enabled library skills with a real command name; case-insensitive name clashes are dropped。
@@ -331,14 +331,14 @@
 - `session-views-lru.test.ts`：回归场景包括：opening many sessions keeps the current one plus the most recent few and reloads evicted ones on return。
 - `settings-editors.test.ts`：专家与技能通过共享创建向导分流，技能手动编辑、ZIP 和文件夹导入沿用预览与确认链路；更多操作里的 Markdown 排版开关默认勾选，点一下关掉且菜单不收起，并把布尔值交给宿主。回归场景包括：capability skills offer only additional skills and omit expert metadata and native supplied skills；共享弹窗分组标签页不输入关键词即按树列出分组（根组置顶且可共享给全部成员、子组嵌套并按名称排序、上级已共享的下级有标记）、切换标签不重复加载、关键词搜索平铺与清空恢复树，以及旧服务端不支持列出时的提示与重试；技能导入结果把 skill_package_rejected 翻成固定提示；专家依赖列表的查找框按标识、命令名、slug、显示名和各语言名称/描述过滤，只影响当前列表，无匹配有提示，收起后保留筛选以便直接勾选结果，重新打开保留检索词，清空才恢复全部行；技能与连接器显示名被翻译时括号里补命令名或服务端 slug，未翻译或缺 slug 时不补；专家信息弹窗按本地化描述显示头部，空规则整块隐藏，技能两列卡片、连接器三列无边框图标墙，角色设定限高 480px 并在卡片内滚动；该版式与导入预览共用（导入预览保留逐 slug 的映射下拉）。
 - `sidebar-context-menu.test.ts`：回归场景包括：right-clicking a session or project opens the shared row menu, other spots pass through, and a long press does not also click；鼠标移到另一条对话时，已打开的三个点或右键菜单收起。
-- `session-status.test.ts`：回归场景包括：a collapsed project rolls its tasks up to the most urgent dot and counts the rest。
+- `session-status.test.ts`：验证明确专家与配置版本优先于保留画布，旧设计记录保守只读；回归场景包括：a collapsed project rolls its tasks up to the most urgent dot and counts the rest。
 - `session-expert-icon.test.ts`：验证当前专家图标、未打开的会话、已有头像与首字回退、切回通用、保留画布不影响身份、旧快照与旧视图不能覆盖新选择。
 - `archived-time.test.ts`：验证归档列表时间的分钟、小时、月日和跨年档位，空时间与无效时间不编造。
 - `sidebar-groups.test.ts`：回归场景包括：pinned sessions lead, archived ones collapse at the bottom, and projects reorder from the keyboard（含通用与设计专家保留各自图标、未打开任务的后台运行圆点、折叠项目的圆点合成，展开后的归档行带时间，以及放大镜打开搜索弹窗、侧栏自身不过滤）。
 - `session-hover-card.test.ts`：验证悬停卡片优先用项目名，否则用设计类型，都没有才写普通任务；时间用本地的年月日时分秒，无效时间不编造；右侧放不下就改到左侧或行外，不压住会话行；卡片同时画出完整标题、设备、分类和更新时间；菜单打开时卡片立刻收起，开着期间不再弹出。
 - `sidebar-rail.test.ts`：用真实 `@monkeyai/ui` 侧栏组件验证右缘手柄：拖过阈值才调宽、夹在范围内、松手只保存一次且补上来的 click 不折叠；折叠态拖动先钉开；失焦取消回退；没接 `onResize` 时仍是点击切换。
 - `sidebar-logout.test.ts`：侧栏账号菜单复用退出确认与等待；取消不退出，侧栏重挂不丢失进度，宿主未完成时禁止重复提交和关闭，完成后回到登录页。
-- `sidebar-selection.test.ts`：回归场景包括：modifier clicks select sessions without navigating, Shift selects a range, plain clicks open and clear, and deletion is one request。
+- `sidebar-selection.test.ts`：远程设计任务置灰但允许打开历史，确认切回通用后不受旧摘要和保留画布影响；回归场景包括：modifier clicks select sessions without navigating, Shift selects a range, plain clicks open and clear, and deletion is one request。
 - `sidebar-avatar.test.ts`：验证展开后账号头像仍是 28px，左边距和底边距与收起态相同，两行名字不超出 32px 行高。
 - `sidebar-update.test.ts`：验证账号菜单与设置共用更新操作，文案、红点、检查 / 查看行为及安装中禁用一致；已有版本或检查中直接查看不重复检查，跳过版本保留手动入口；头像提示更新、行尾仅保留设置齿轮，更新操作不导航，卸载清理订阅。
 - `skill-commands.test.ts`：回归场景包括：slash completion targets only a leading command and never treats paths or selected text as one。
@@ -362,7 +362,7 @@
 - `websocket-stream.test.ts`：回归场景包括：opening resolves once the runtime selects the ACP subprotocol。
 - `workspace-chat-dock.test.ts`：验证工作区聊天卡片通过拖柄切换停靠侧。
 - `workspace-files.test.ts`：验证变更范围只在 Git 项目显示为工具栏内菜单，普通目录不显示来源行或 Git 提示；切换范围更新单一导航数量，空列表、读取失败与刷新、账号隔离仍可用；跨平台文件导航与读取恢复，设计主区统一左侧导航保留文件选择，移除独立返回动作；PPTX交付预览去掉重复文件工具栏但保留真实预览与画布返回，普通工作区PPTX和其他Office文件仍有目录/刷新操作；目标终端按协商开放，恢复不创建，缺能力时不挂载，远程浏览器仍隔离。
-- `workspace-layout.test.ts`：验证本机设计工作区不展开第三栏、远程设计历史保留右栏；验证关闭宿主控制能力时不挂载控制面板；验证普通会话始终保留同一圆角容器、面板切换不重挂草稿、抓手只在双栏出现，侧栏未挂载时窗口标题仍跟随账号服务器；侧栏宽度偏好以 `--sidebar-width` 传给 Provider，手柄拖完的宽度存回偏好；退出弹窗用空组件隔离。
+- `workspace-layout.test.ts`：远程画布启用入口可见但禁用，并保留本机启用；验证本机设计工作区不展开第三栏、远程设计历史保留右栏；验证关闭宿主控制能力时不挂载控制面板；验证普通会话始终保留同一圆角容器、面板切换不重挂草稿、抓手只在双栏出现，侧栏未挂载时窗口标题仍跟随账号服务器；侧栏宽度偏好以 `--sidebar-width` 传给 Provider，手柄拖完的宽度存回偏好；退出弹窗用空组件隔离。
 
 [helpers/guidelines.md](helpers/guidelines.md) 提供源码加载、DOM 和 ACP/MCP 运行时替身。
 

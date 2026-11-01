@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖侧栏、路由和流式会话替身。
+ * [INPUT]: 依赖侧栏、路由、本机窗口目标和流式会话替身。
  * [OUTPUT]: 补全侧栏品牌所需的宿主版本，验证持续流式更新时导航能同步提交。
  * [POS]: 宿主与界面边界的行为回归；依赖由测试替身注入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -37,7 +37,7 @@ test('sidebar navigation commits before the click returns while another session 
     '@hugeicons/react': { HugeiconsIcon: () => null },
     '@hugeicons/core-free-icons': {},
     '@/services/acp': { connect: async () => ({ request: async () => ({}) }), disconnect() {}, methods, setHandlers(value: any) { handlers = value } },
-    '@/services/host': { host: { getAppInfo: async () => ({ version: '1.0.0' }) }, initializeWindowTarget: async () => {} },
+    '@/services/host': { host: { getAppInfo: async () => ({ version: '1.0.0' }) }, windowTarget: () => null, initializeWindowTarget: async () => {} },
     '@/shared/errors': errors,
     '@/shared/hotkeys/Shortcut': { Shortcut: () => null, HotkeyHint: () => null },
     '@/features/projects/store': { useProjects: (select: any) => select(projects) },

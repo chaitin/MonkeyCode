@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖协议方法表与运行时子系统。
- * [OUTPUT]: 提供 ACP 初始化、会话配置和同任务专家切换路由；切换请求核对观察版本，容器提示词支持独立标题。
+ * [OUTPUT]: 提供 ACP 初始化、会话配置和同任务专家切换路由；切换请求核对观察版本并拒绝远程进入设计执行，容器提示词支持独立标题。
  * [POS]: 对客户端暴露经过校验的运行时能力。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -432,6 +432,9 @@ func (a *App) registerSessionWrites() {
 		revision, err := configurationRevision(ctx, p)
 		if err != nil {
 			return nil, err
+		}
+		if access.FromContext(ctx) != nil && expertID == "monkeyai-design" {
+			return nil, jsonrpc.InvalidParams("remote_host_unsupported")
 		}
 		return a.sessions.SetExpert(ctx, id, expertID, conn, revision)
 	})

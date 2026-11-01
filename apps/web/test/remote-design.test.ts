@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实会话 store、设计服务、宿主目标和可控 ACP 边界。
- * [OUTPUT]: 验证远程设计在提交前拒绝，原历史可读且不查询画布。
+ * [OUTPUT]: 验证远程设计创建与切换在提交前拒绝，原历史可读，保留画布的普通任务发送不查询本机设计服务。
  * [POS]: 首期远程设计边界回归；普通任务的媒体执行配置仍归执行端。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -22,6 +22,8 @@ test('remote design creation and tool calls fail before any mutation, while loca
   const { designCall } = loader.load(loader.source('services/design/index.ts')) as typeof import('../src/services/design')
   await assert.rejects(useSessions.getState().create('/workspace', 'Design task', { design: { templateRef: null, designSystemRef: null, mediaModelId: null } }), /remote_host_unsupported/)
   await assert.rejects(designCall('canvas_update_node', { sessionId: 's' }), /remote_host_unsupported/)
+  await assert.rejects(useSessions.getState().create('/workspace', 'Design expert', { profile: 'monkeyai-design' }), /remote_host_unsupported/)
+  await assert.rejects(useSessions.getState().setExpert('s', 'monkeyai-design'), /remote_host_unsupported/)
   assert.equal(connections, 0)
   assert.deepEqual(calls, [])
   assert.equal(useSessions.getState().sessions.length, 0)
@@ -53,4 +55,34 @@ test('opening a remote design session preserves its identity and history without
   assert.equal(view.designPending, false)
   assert.ok(requests.includes('_monkeyai/session/messages'))
   assert.deepEqual(designCalls, [])
+})
+
+test('remote ordinary sends preserve the canvas without calling local design services; design execution remains read-only', async () => {
+  let designCalls = 0
+  const queued: any[] = []
+  const loader = createSourceLoader({
+    '@/services/host': { windowTarget: () => ({ transport: 'relay' }) },
+    '@/services/design': { designCall: async () => { designCalls++; return [] } },
+    '@/services/acp/operations': { clientOperations: { acknowledgeCreation: async () => {} } },
+    '@/services/acp/uploads': { queueAttachments: (files: unknown[]) => files },
+  })
+  const { createSessionSender } = loader.load(loader.source('features/sessions/submission.ts'))
+  const { emptyView } = loader.load(loader.source('features/sessions/transcript.ts'))
+  let view = { ...emptyView('s', '/work'), expertId: '', configurationRevision: 3, design: { canvasId: 'canvas', localDesignPath: '.monkeyai/design/canvas', templateRef: null } }
+  const design = view.design
+  const send = createSessionSender({
+    epoch: () => 1, current: () => true, view: () => view,
+    patch: (_id: string, change: (current: typeof view) => typeof view) => { view = change(view) },
+    latest: async () => {}, queue: async (request: unknown) => { queued.push(request) },
+  })
+  await send('s', '继续普通任务')
+  assert.equal(designCalls, 0)
+  assert.equal(queued.length, 1)
+  assert.equal(queued[0].text, '继续普通任务')
+  assert.deepEqual(queued[0].attachments, [])
+  assert.equal(view.design, design)
+  view.expertId = 'monkeyai-design'
+  await assert.rejects(send('s', '不能继续设计'), /remote_host_unsupported/)
+  assert.equal(queued.length, 1, '只读设计不入队也不改变任务')
+  assert.equal(view.sending, false)
 })

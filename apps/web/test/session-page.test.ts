@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实 SessionPage，替换会话、工作区与设置投影。
- * [OUTPUT]: 验证首条提交门禁仍保留进度；验证设计执行角色与画布归属独立；验证交付预览与文件列表导航回调、文稿流程直接发送与草稿隔离、独立工程导航、输入布局及画布选区提示、叉掉选中容器只取消选中、快照、待响应状态、媒体生成失败提示与会话隔离及浏览器前后台同步；选区替身按协议类型声明并核对会话身份。
+ * [OUTPUT]: 验证远程设计只读恢复与未知状态读回、普通任务保留画布不查询本机设计；验证首条提交门禁仍保留进度；验证设计执行角色与画布归属独立；验证交付预览与文件列表导航回调、文稿流程直接发送与草稿隔离、独立工程导航、输入布局及画布选区提示、叉掉选中容器只取消选中、快照、待响应状态、媒体生成失败提示与会话隔离及浏览器前后台同步；选区替身按协议类型声明并核对会话身份。
  * [POS]: 页面组合层回归入口，检查传给输入框与风格卡片的状态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,6 +10,7 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { Children, isValidElement, type ReactElement, type ReactNode } from 'react'
 import { canvasSelectionWithoutContentNode } from '../src/features/design-canvas/canvas-groups.ts'
+import { isDesignExecutor } from '../src/features/sessions/session-status.ts'
 import type { CanvasSelection } from '@monkeyai/protocol'
 
 const require = createRequire(import.meta.url)
@@ -337,11 +338,14 @@ test('ordinary sessions report visibility and honor explicit commands without op
   assert.equal(visibility, undefined, 'remote windows do not subscribe to the local browser')
 })
 
-test('approval and question prompts take priority while the send acknowledgement is pending', () => {
+test('approval and question prompts take priority while the send acknowledgement is pending', async () => {
   const Composer = () => null
+  const sent: unknown[][] = [], expertChanges: string[] = []
+  let selectionSyncs = 0, recoveries = 0
   const Transcript = () => null, Canvas = () => null
   let remote = false
   const canvas = {
+    syncSelection: async () => { selectionSyncs++ },
     selected: { s: { nodeIds: ['empty-html'] } as CanvasSelection },
     documents: { s: { nodes: [{ id: 'empty-html', type: 'html', empty: true }, { id: 'note-a', type: 'text', title: '文本容器', content: '故事方案\n猫咪侦探' }, { id: 'note-b', type: 'text', title: '文本容器', content: '镜头拆解\n雨夜追踪' }] } },
     select(sessionId: string, nodeIds: string[] = [], focusedNodeId?: string) {
@@ -363,7 +367,7 @@ test('approval and question prompts take priority while the send acknowledgement
     '@/shared/prefs/store': { usePrefs: (select: (state: any) => unknown) => select({ designChatSide: 'right', designChatWidth: 420, update() {} }) },
     '@/entities/account/store': { useAuth: (select: (state: unknown) => unknown) => select({ account: null }) },
     '@/features/projects/store': { useProjects: (select: (state: unknown) => unknown) => select({ projects: [] }) },
-    '@/features/sessions/store': { useSessions: (select: (state: unknown) => unknown) => select({ views: { s: view }, sessions: [], ready: true }) },
+    '@/features/sessions/store': { useSessions: (select: (state: unknown) => unknown) => select({ views: { s: view }, sessions: [], ready: true, send: async (...args: unknown[]) => { sent.push(args) }, setExpert: async (_id: string, id: string) => { expertChanges.push(id); Object.assign(view, { expertId: id }) }, recoverExpert: async () => { recoveries++; Object.assign(view, { expertId: '', pendingExpertSwitch: false }) } }) },
     '@/features/settings/store': { useSettings: (select: (state: unknown) => unknown) => select({ config: { models: { all: [] } }, loading: false }) },
     '@/features/sessions/ConversationComposer': { ConversationComposer: Composer },
     '@/features/design-canvas/canvas-groups': {
@@ -379,7 +383,9 @@ test('approval and question prompts take priority while the send acknowledgement
       styleQuestionOf: () => undefined,
       styleCardVisible: (_view: unknown, input: { submitting: boolean; assistantRequestedStyle: boolean; styleGateWaiting: boolean }) => input.styleGateWaiting || (!input.submitting && input.assistantRequestedStyle),
     },
+    '@/features/sessions/initial-design-preferences': { withDesignPreferences: (text: string) => text, designPreferencesKey: () => '' },
     '@/features/sessions/session-status': {
+      isDesignExecutor,
       hasPendingStyleChoice: (calls?: Record<string, { name?: string; status?: string }>, selectedEmptyHtml = false) => Object.values(calls ?? {}).some(call => ['pending', 'in_progress'].includes(call.status ?? '') && (/design_await_style_choice|canvas_create_html/.test(call.name ?? '') || (selectedEmptyHtml && /canvas_get_selection/.test(call.name ?? '')))),
     },
   }
@@ -496,4 +502,37 @@ test('approval and question prompts take priority while the send acknowledgement
   assert.equal(typeof history.props.onOpenFile, 'function')
   assert.equal(history.props.onReuseMessage, undefined)
   assert.ok('design' in view && view.design, 'the original session keeps its design metadata')
+  const findRecovery = (node: ReactNode, label = 'capabilities.experts.useGeneral'): ReactElement<Record<string, any>> | undefined => {
+    if (!isValidElement<{ children?: ReactNode }>(node)) return
+    if (node.props.children === label) return node as ReactElement<Record<string, any>>
+    return Children.toArray(node.props.children).map(child => findRecovery(child, label)).find(Boolean)
+  }
+  assert.equal(findRecovery(rendered)?.props.disabled, true, '待响应交互期间不能切换专家')
+  Object.assign(view, { status: 'idle', ask: null, queue: { ...view.queue, submittingId: null } })
+  const recovery = findRecovery(module.exports.SessionPage!())!
+  assert.equal(recovery.props.disabled, false)
+  recovery.props.onClick()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(expertChanges, [''])
+  const ordinary = module.exports.SessionPage!()
+  const composer = find(ordinary, Composer)!
+  assert.ok(composer, '切回通用后保留画布也能远程聊天')
+  assert.equal(composer.props.appearance, 'default')
+  assert.equal(composer.props.selectedCanvasNodes, undefined)
+  assert.equal(find(ordinary, Canvas), undefined)
+  assert.equal(find(ordinary, Transcript)?.props.view.design, undefined)
+  await composer.props.onSubmit('继续普通任务', [])
+  assert.equal(selectionSyncs, 0)
+  assert.equal(sent[0]?.[1], '继续普通任务')
+  assert.equal(sent[0]?.[3], undefined)
+  assert.equal((view as any).design, designState, '界面副本不能删除原画布')
+  Object.assign(view, { expertId: 'monkeyai-design', pendingExpertSwitch: true })
+  const retry = findRecovery(module.exports.SessionPage!(), 'session.retry')!
+  assert.equal(retry.props.disabled, false)
+  retry.props.onClick()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(recoveries, 1, '未知结果只做状态读回')
+  assert.deepEqual(expertChanges, [''], '恢复不能重发专家切换请求')
+  assert.ok(find(module.exports.SessionPage!(), Composer))
+  assert.equal((view as any).design, designState)
 })

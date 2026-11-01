@@ -283,7 +283,8 @@ export default {
     expertSource: { builtin: '引擎内置', server: '团队下发', user: '我创建的' },
   },
   design: {
-    remoteUnavailable: '远程窗口暂不支持创建设计任务，普通任务可正常使用。',
+    remoteUnavailable: '远程窗口暂不支持设计交互，普通任务可正常使用。',
+    remoteReadOnly: '远程只读',
     remoteHistoryOnly: '可查看此设计会话的历史、审批和文件。画布操作与继续设计请在执行设备上完成。',
     comingSoon: '尚未开放', resourceMode: { online: '正在使用云端资源', public: '正在使用 OhMyInspire 的公开设计资源', snapshot: '正在使用服务端快照资源', bundled: '正在使用离线缓存资源', unknown: '设计资源来源未知' }, templatesLoadFailed: '模板加载失败，可重试；也可以直接描述需求开始创作。', resourcesUnavailable: '无法获取设计资源（{{reason}}）', resourceUnavailableHint: '可重试，也可选择内置的设计风格或设计系统开始创作。', resourceFailure: { unconfigured: '未配置可用的设计资源服务器', unsupported: '当前服务端未提供设计资源接口', unauthorized: '登录状态已失效，请重新登录', unavailable: '设计资源服务暂时不可用', offline: '设计能力未连接', unknown: '未知原因' },
     taskMode: '任务模式', primaryCategory: '一级设计分类', secondaryCategory: '二级设计分类', clearPrimaryCategory: '清除一级分类', selectType: '请先选择设计类型', posterDesign: '海报设计', logoDesign: 'Logo 设计', brandDesign: '品牌设计', viralRecreation: '爆款复刻', memeDesign: '表情包设计', imageGeneration: '图片生成', prototypeDesign: '网页原型设计', pptxDesign: 'PPTX 设计', videoGeneration: '视频生成', gameDesign: '游戏设计', audioDesign: '音频设计', webPrototype: '网页原型', standardTask: '普通任务', designTask: '设计任务', type: '设计类型', category: '设计分类', unavailable: '暂不可用', previousExamples: '查看上一组案例', nextExamples: '查看下一组案例',

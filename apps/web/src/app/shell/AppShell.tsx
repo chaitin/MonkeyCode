@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖宿主能力、会话投影、操作恢复、品牌状态、导航、工作区面板、搜索、退出与凭证配置弹窗。
- * [OUTPUT]: 提供工作台布局与窗口标题同步；普通任务右侧组合独立工具，设计任务在主区复用同一布局。
+ * [OUTPUT]: 提供工作台布局与窗口标题同步，远程画布启用入口置灰；普通任务右侧组合独立工具，设计任务在主区复用同一布局。
  * [POS]: 已登录页面的组合根；标题与退出等待生命周期独立于侧栏、设置是否挂载。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -90,7 +90,7 @@ export function AppShell() {
                 <Separator className={cardWorkspace ? 'workspace-stage-gap' : 'w-px bg-border/50 transition-colors hover:bg-border data-[resize-handle-active]:bg-border'} />
                 <Panel id="workspace" defaultSize="60%" minSize="35%" maxSize="75%" className="min-w-0">
                   <WorkbenchPanels key={JSON.stringify(context.scope)} scope={context.scope} panels={context.panels} onClose={context.closeTool} onReorder={context.reorder}
-                    renderPanel={(tool, active) => tool === 'canvas' ? <WorkspaceCanvasEntry disabled={canvasDisabled} onEnable={async () => { try { await useSessions.getState().setExpert(sessionId, 'monkeyai-design') } catch (error) { throw new Error(errorMessage(error)) } }} /> : <WorkspacePanel cwd={cwd} files={files} fixedTab={tool} active={active}
+                    renderPanel={(tool, active) => tool === 'canvas' ? <WorkspaceCanvasEntry unavailable={windowTarget()?.transport === 'relay'} disabled={canvasDisabled} onEnable={async () => { try { await useSessions.getState().setExpert(sessionId, 'monkeyai-design') } catch (error) { throw new Error(errorMessage(error)) } }} /> : <WorkspacePanel cwd={cwd} files={files} fixedTab={tool} active={active}
                       browserControl={host.features?.browserControl !== false && <BrowserControlPanel key={JSON.stringify(context.scope)} scope={context.scope} active={active && tool === 'browser'} />} />} />
                 </Panel>
               </>

@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖侧栏组件、会话 store 与 DOM 替身。
+ * [INPUT]: 依赖侧栏组件、会话 store 、本机窗口目标与 DOM 替身。
  * [OUTPUT]: 验证会话和项目右键菜单、长按及点击隔离，以及鼠标移到另一条对话时收起已打开的菜单。
  * [POS]: 宿主与界面边界的行为回归；依赖由测试替身注入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -51,7 +51,7 @@ test('right-clicking a session or project opens the shared row menu, other spots
       connect: async () => ({ request: async (method: string, params: any) => { requests.push({ method, params }); return method === '_monkeyai/session/flags' ? { pinned: params.pinned ?? false, archivedAt: null } : {} } }),
       disconnect() {}, methods, setHandlers() {},
     },
-    '@/services/host': { host: { getAppInfo: async () => ({ version: 'test' }) }, initializeWindowTarget: async () => {} },
+    '@/services/host': { host: { getAppInfo: async () => ({ version: 'test' }) }, windowTarget: () => null, initializeWindowTarget: async () => {} },
     '@/shared/errors': errors,
     '@/shared/hotkeys/Shortcut': { Shortcut: () => null, HotkeyHint: () => null },
     '@/shared/notify-error': { notifyError: (error: unknown) => { throw error } },

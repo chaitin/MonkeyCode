@@ -1,5 +1,5 @@
 // [INPUT]: 依赖已验证设备身份、持久操作服务和会话创建入口。
-// [OUTPUT]: 提供操作信封校验、创建受理与 operations/get 查询。
+// [OUTPUT]: 提供操作信封校验、创建受理与 operations/get 查询；远程设计创建在登记持久操作前拒绝，普通媒体能力保留。
 // [POS]: ACP 请求到持久任务的边界；目标由 runtime 确认，任务不继承连接租约。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -118,6 +118,14 @@ func (a *App) operationRequest(ctx context.Context, method string, p params) (*o
 }
 
 func (a *App) newSessionOperation(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
+	if access.FromContext(ctx) != nil {
+		meta, _ := p["_meta"].(map[string]any)
+		capabilities, _ := meta["capabilities"].(map[string]any)
+		design, _ := capabilities["design"].(map[string]any)
+		if meta["profile"] == "monkeyai-design" || (design != nil && design["profile"] != "media") {
+			return nil, jsonrpc.InvalidParams("remote_host_unsupported")
+		}
+	}
 	request, payload, err := a.operationRequest(ctx, "session/new", p)
 	if err != nil {
 		return nil, err

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖会话与项目投影、SidebarBrand、DeviceSwitcher、SidebarUserMenu、名称表单、搜索弹窗开关和壳层传入的宽度保存回调。
- * [OUTPUT]: 提供设备切换、搜索、当前会话的五个竖排工具入口与会话导航，未打开任务也展示后台运行标记；设备、新建会话和工具入口展开后共用一列图标、一列文字；新建入口仅展示图标与名称，点击请求聚焦输入框；会话行图标跟随当前执行专家，悬停展示完整标题、设备、分类和更新时间，三个点或右键菜单打开时收起，鼠标移到另一条对话上时之前打开的菜单收起；归档行右侧展示归档时间，鼠标停在时间上才换成三个点；提供项目操作、批量选择、底部账号卡片与侧栏调宽。
+ * [OUTPUT]: 提供设备切换、搜索、当前会话的五个竖排工具入口与会话导航，未打开任务也展示后台运行标记，远程设计执行置灰但允许只读查看；设备、新建会话和工具入口展开后共用一列图标、一列文字；新建入口仅展示图标与名称，点击请求聚焦输入框；会话行图标跟随当前执行专家，悬停展示完整标题、设备、分类和更新时间，三个点或右键菜单打开时收起，鼠标移到另一条对话上时之前打开的菜单收起；归档行右侧展示归档时间，鼠标停在时间上才换成三个点；提供项目操作、批量选择、底部账号卡片与侧栏调宽。
  * [POS]: 工作台侧栏组合层；品牌展示、底部账号卡片与项目名称表单由子组件承担，搜索本身在 SearchDialog 弹窗里。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -65,7 +65,7 @@ import {
 } from '@monkeyai/ui/components/sidebar'
 import { cn } from '@monkeyai/ui/lib/utils'
 import { useSessions, type SessionSummary } from '@/features/sessions/store'
-import { badgeOrder, hasPendingStyleChoice, rollupBadgeStatus, sessionBadgeStatus, type DisplayStatus } from '@/features/sessions/session-status'
+import { badgeOrder, hasPendingStyleChoice, isDesignExecutor, rollupBadgeStatus, sessionBadgeStatus, type DisplayStatus } from '@/features/sessions/session-status'
 import { hasRunningAgents } from '@/features/sessions/attention'
 import { SessionStatusBadge } from '@/features/sessions/SessionStatus'
 import { groupSessions, isArchived, projectTasks, sessionLabel, splitByProject, type ProjectFolder, type TimeGroupKey } from '@/features/sessions/session-groups'
@@ -75,7 +75,7 @@ import { useProjects } from '@/features/projects/store'
 import { CreateProjectDialog } from '@/features/projects/CreateProjectDialog'
 import { ProjectSortMenu } from '@/features/projects/ProjectSortMenu'
 import { RelocateProjectDialog } from '@/features/projects/RelocateProjectDialog'
-import { host } from '@/services/host'
+import { host, windowTarget } from '@/services/host'
 import { isMac, shortcutKeys, useHotkeyBinding } from '@/shared/hotkeys/useHotkey'
 import { notifyError } from '@/shared/notify-error'
 import { SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN } from '@/shared/prefs/store'
@@ -754,6 +754,11 @@ function SessionSidebarItem({ session: s, pathname, selected, selecting, menuOpe
   const navigate = useNavigate()
   const location = useLocation()
   const status = useSessions(state => badgeOf(s, state))
+  const designExecutor = useSessions(state => {
+    const view = state.views[s.id]
+    return isDesignExecutor(view && (view.configurationRevision ?? 0) >= (s.configurationRevision ?? 0) ? view : s)
+  })
+  const remoteReadOnly = windowTarget()?.transport === 'relay' && designExecutor
   // ⋯ 和右键是两套菜单。任何一套开着，悬停卡都收起，行也保持打开时的样子。
   const rowMenuOpen = menuOpen || actionOpen
   const hover = useSessionHoverCard(rowMenuOpen)
@@ -780,7 +785,7 @@ function SessionSidebarItem({ session: s, pathname, selected, selecting, menuOpe
       }}
       onBlur={hover.onRowBlur}
     >
-      <SidebarMenuButton isActive={pathname === to} data-selected={selected || undefined} data-archived={archived || undefined} render={<NavLink to={to}
+      <SidebarMenuButton isActive={pathname === to} className={remoteReadOnly ? 'opacity-50' : undefined} data-remote-readonly={remoteReadOnly || undefined} data-selected={selected || undefined} data-archived={archived || undefined} render={<NavLink to={to}
         aria-describedby={hover.anchor ? cardId : undefined}
         // Shift 点击时不让浏览器选中文字。不放原生 title，否则浏览器提示会盖住悬停卡片。
         onMouseDown={event => { if (event.shiftKey) event.preventDefault() }}
@@ -799,6 +804,7 @@ function SessionSidebarItem({ session: s, pathname, selected, selecting, menuOpe
           <SessionExpertIcon session={s} />
         </span>
         <span className="sidebar-title">{label}</span>
+        {remoteReadOnly && <span className="shrink-0 text-xs">{t('design.remoteReadOnly')}</span>}
       </SidebarMenuButton>
       {/* 状态点和 ⋯ 共用行尾同一个槽位：平时是状态点，鼠标浮上来或菜单展开时换成 ⋯。
           槽位由 CSS 常驻留出，所以有没有状态点，标题的右边缘都在同一条线上。 */}
