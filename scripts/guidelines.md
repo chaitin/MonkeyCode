@@ -7,9 +7,9 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 
 成员清单：
 
-- `package-runtime.mjs`：Linux 单文件在私有暂存目录编译并校验，再替换目标平台输出；只保留本次版本，构建失败保留原输出，私钥不进入子进程。
+- `package-runtime.mjs`：Linux 单文件在私有暂存目录编译并校验，再替换目标平台输出；正式构建先校验下载根和签名密钥，再检查锁定引擎与发行门禁；只保留本次版本，构建失败保留原输出，私钥不进入子进程。
 - `runtime-release.mjs`：发行路径、签名索引与字节校验；暂存输出完整后替换本地平台目录，不删除其他平台和远端历史版本。
-- `runtime-release.test.mjs`：验证版本产物、单公钥验签、本地旧包清理与失败保留；真实打包入口拒绝缺失配置、密钥不匹配和引擎覆盖。
+- `runtime-release.test.mjs`：验证版本产物、单公钥验签、本地旧包清理与失败保留；隔离目录未检出引擎时优先拒绝缺失配置和密钥不匹配，配置通过仍拒绝缺失引擎且不创建构建输入；真实打包入口拒绝引擎覆盖。
 - `publish-runtime.mjs`：沿共享上传根创建 runtime/linux/x64，上传不可覆盖的版本文件；核验公开下载后更新同目录 latest.json。
 - `publish-runtime.test.mjs`：真实 HTTP/WebDAV 验证父目录、平台目录中的连续版本、索引最后更新、损坏路由与覆盖拒绝。
 - `runtime-installer-config.mjs`：从公开下载根和单公钥生成安装配置；required 用于正式打包和发布预检，开发可缺省，错误不泄露密钥。

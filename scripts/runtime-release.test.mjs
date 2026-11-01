@@ -1,13 +1,13 @@
 /**
  * [INPUT]: 依赖发行格式、公开配置、Ed25519、隔离产物与真实组包入口。
- * [OUTPUT]: 验证完整输出替换、版本文件、单公钥验签及私钥隔离；真实打包入口提前拒绝配置缺失、密钥不匹配和引擎覆盖。
+ * [OUTPUT]: 验证完整输出替换、版本文件、单公钥验签及私钥隔离；未检出引擎时配置检查仍先执行，配置通过后保留来源门禁。
  * [POS]: Headless 发布门禁的离线回归。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { generateKeyPairSync, verify } from 'node:crypto'
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { execFileSync } from 'node:child_process'
@@ -92,8 +92,24 @@ test('required installer configuration rejects missing values before creating a 
   assert.throws(() => runtimeInstallerConfig({ ...environment, MONKEYAI_RUNTIME_PUBLIC_KEY: '-----BEGIN PUBLIC KEY-----\nnot-a-key' }, { required: true }), /MONKEYAI_RUNTIME_PUBLIC_KEY/)
 })
 
-test('packaging entry points reject missing installer trust and invalid signing input before building', () => {
+function standaloneFixture(t) {
+  const root = mkdtempSync(join(tmpdir(), 'runtime-package-preflight-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  mkdirSync(join(root, 'scripts'))
+  for (const entry of readdirSync(new URL('.', import.meta.url), { withFileTypes: true })) {
+    if (entry.isFile() && entry.name.endsWith('.mjs') && !entry.name.endsWith('.test.mjs')) {
+      copyFileSync(new URL(entry.name, import.meta.url), join(root, 'scripts', entry.name))
+    }
+  }
+  cpSync(new URL('../build/toolchains', import.meta.url), join(root, 'build/toolchains'), { recursive: true })
+  mkdirSync(join(root, 'apps/desktop'), { recursive: true })
+  writeFileSync(join(root, 'apps/desktop/package.json'), JSON.stringify({ version: '26.1019.7' }))
+  return root
+}
+
+test('packaging entry points reject missing installer trust and invalid signing input before building', t => {
   const root = fileURLToPath(new URL('..', import.meta.url))
+  const standalone = standaloneFixture(t)
   const { privateKey, publicKey } = generateKeyPairSync('ed25519')
   const privatePem = privateKey.export({ type: 'pkcs8', format: 'pem' }), publicPem = publicKey.export({ type: 'spki', format: 'pem' })
   const otherPublic = generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'pem' })
@@ -109,14 +125,34 @@ test('packaging entry points reject missing installer trust and invalid signing 
     ['scripts/package-runtime.mjs', [], { MONKEYAI_UPDATE_BASE_URL: 'https://download.test', MONKEYAI_RUNTIME_SIGNING_KEY: privatePem, MONKEYAI_RUNTIME_PUBLIC_KEY: otherPublic }, /does not match/],
   ]
   for (const [script, args, changes, expected] of cases) {
-    assert.throws(() => execFileSync(process.execPath, [script, ...args], { cwd: root, env: { ...environment, ...changes }, stdio: 'pipe' }), error => {
+    const directory = script === 'scripts/package-runtime.mjs' ? standalone : root
+    assert.throws(() => execFileSync(process.execPath, [script, ...args], { cwd: directory, env: { ...environment, ...changes }, stdio: 'pipe' }), error => {
       const output = error.stdout.toString() + error.stderr.toString()
       assert.match(output, expected)
       assert.doesNotMatch(output, /building ohmyagent|building monkeyai-runtime|已清空构建输入/)
       assert.ok(!output.includes(privatePem))
       return true
     })
+    if (directory === standalone) {
+      assert.equal(existsSync(join(standalone, 'dist')), false)
+      assert.equal(existsSync(join(standalone, 'apps/runtime/internal/bundledengine/payload')), false)
+    }
   }
+})
+
+test('valid standalone signing configuration still requires the pinned engine before creating build inputs', t => {
+  const root = standaloneFixture(t)
+  const { privateKey, publicKey } = generateKeyPairSync('ed25519')
+  const environment = { ...process.env, MONKEYAI_OHMYAGENT_SRC: '', MONKEYAI_OHMYAGENT_REV: '',
+    MONKEYAI_RUNTIME_SIGNING_KEY: privateKey.export({ type: 'pkcs8', format: 'pem' }),
+    MONKEYAI_RUNTIME_PUBLIC_KEY: publicKey.export({ type: 'spki', format: 'pem' }), MONKEYAI_UPDATE_BASE_URL: 'https://download.test' }
+  assert.throws(() => execFileSync(process.execPath, ['scripts/package-runtime.mjs'], { cwd: root, env: environment, stdio: 'pipe' }), error => {
+    assert.match(error.stderr.toString(), /OhMyAgent submodule is not initialized/)
+    assert.doesNotMatch(error.stdout.toString(), /building ohmyagent|building monkeyai-runtime/)
+    return true
+  })
+  assert.equal(existsSync(join(root, 'dist')), false)
+  assert.equal(existsSync(join(root, 'apps/runtime/internal/bundledengine/payload')), false)
 })
 
 test('standalone packaging rejects engine overrides before resolving or building sources', () => {
