@@ -57,7 +57,7 @@ export default {
     home: 'Home',
     search: 'Search',
     showSidebar: 'Show sidebar',
-    sidebarRail: 'Click to toggle the sidebar, drag to resize',
+    sidebarRail: 'Drag to resize the sidebar',
     account: 'Account',
     logout: 'Sign out',
     language: 'Language',

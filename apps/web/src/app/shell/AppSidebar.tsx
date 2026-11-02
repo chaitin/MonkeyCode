@@ -593,7 +593,7 @@ export function AppSidebar({ onResize }: { onResize?: (width: number) => void } 
         {/* 积分入口不再放在侧栏；积分页仍在设置对话框里 */}
         <SidebarUserMenu />
       </SidebarFooter>
-      {/* 右缘手柄：点击折叠或展开，拖动调宽；宽度范围和偏好校验用同一对常量 */}
+      {/* 右缘手柄：仅拖动调宽，折叠交给专门的按钮；宽度范围和偏好校验用同一对常量 */}
       <SidebarRail onResize={onResize} minWidth={SIDEBAR_WIDTH_MIN} maxWidth={SIDEBAR_WIDTH_MAX} aria-label={t('nav.sidebarRail')} title={t('nav.sidebarRail')} />
       <DropdownMenu open={rowMenuOpen && Boolean(menuSession || menuProject)} onOpenChange={(open) => setRowMenuOpen(open)}>
         <DropdownMenuContent anchor={rowMenu ? pointAnchor(rowMenu.x, rowMenu.y) : undefined} side="bottom" align="start" sideOffset={2} className="sidebar-popup">
