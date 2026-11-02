@@ -17,8 +17,8 @@
 - `interaction_body.go`：交互引用与正文读取；绑定投递、连接、授权和交互版本，关闭或失效后拒绝读取。
 - `capabilities.go`：按清单把能力装进会话（docs/RUNTIME-ARCHITECTURE.md 4.3、4.4）：给引擎配置添服务、规则与内置工具限制；画布、浏览器、媒体仅通过 tool_namespace 改为 monkey_canvas、monkey_browser、monkey_media，持久服务键和权限标识不变。保留 MCP 原始地址与请求头。
 - `capabilities_test.go`：验证可选能力缺失不阻断会话、必需能力缺失仍拒绝；调用载荷移除 required 路由字段且不修改原输入。
-- `capabilityexperts.go`：能力随清单带来的专家包（清单的 provides.experts，docs/RUNTIME-ARCHITECTURE.md 4.1）：从能力给的本机目录读出来。
-- `capabilityexperts_test.go`：验证 capabilityexperts 的行为；入口 writeFile、TestLoadCapabilityExpert。
+- `capabilityexperts.go`：能力随清单带来的专家包（清单的 provides.experts，docs/RUNTIME-ARCHITECTURE.md 4.1）：从能力给的本机目录读出来，保留名称与简介的翻译。
+- `capabilityexperts_test.go`：验证专家包加载、双语名称与简介透传、能力依赖约束；入口 writeFile、TestLoadCapabilityExpert。
 - `clients.go`：客户端、交互与历史传输能力的登记；审批只投递给在线会话控制端，排除能力进程和只读观察者。
 - `clients_test.go`：控制断线与登记移除的间隔，验证失效连接不会继续接收交互或通知。
 - `creation.go`：普通与单轮会话创建；持久操作先登记预分配 ID，资源、能力、引擎共享 150 秒截止；保留媒体模型，创建失败记日志；普通会话发布前保存资源引用，失败回收实例；建成后向其他界面发送摘要，记住所用模型与凭证。
@@ -27,7 +27,7 @@
 - `inputs.go`：流式复制本机附件和已完成上传；队列副本独立保存，上传流在复制时再次核对大小和摘要。
 - `inputs_test.go`：十进制附件编号、URI 与消息格式；上传流的大小和摘要不符时回收整批副本。
 - `identity_test.go`：检查客户端身份字符串原样发给引擎，覆盖普通/单轮创建、恢复、身份热更新与清空。
-- `library.go`：编目账号资源、生成 resource_config 并维护资源包引用；规则落盘委托 rulefiles；未明确选择的服务端连接器默认关闭，专家必需依赖强制开启；阻塞解析记录连接器 ID、选择范围及专家 ID；使用派生的引擎服务名、按服务键读资源选择，按模型的工具名上限过滤连接器工具。保留本机显式 TLS 开关，服务端连接器仅对已验证的产品 CA 源自动下发 insecure。
+- `library.go`：编目账号资源、生成 resource_config 并维护资源包引用，专家定义保留可选名称与简介翻译；规则落盘委托 rulefiles；未明确选择的服务端连接器默认关闭，专家必需依赖强制开启；阻塞解析记录连接器 ID、选择范围及专家 ID；使用派生的引擎服务名、按服务键读资源选择，按模型的工具名上限过滤连接器工具。保留本机显式 TLS 开关，服务端连接器仅对已验证的产品 CA 源自动下发 insecure。
 - `library_test.go`：连接器选择与解析回归；授权和凭证不自动启用，保留显式开关和专家必需依赖；目录里已删除的连接器或凭证绑定不再送去解析也不写回，目录未就绪时沿用原绑定，403 时按目录点名需重新认证的连接器。
 - `library_preferences.go`：按指定默认值与当前目录、专家依赖捕获资源选择；新建重试不读入并发变化的默认值；新建与会话内变更共用校验，凭证拒绝带连接器名称。
 - `rulefiles.go`：服务端规则正文和回收索引的原子写入；损坏索引按当前规则重建且保留未知文件；本机规则由 LocalConfig 独占写入和删除。
@@ -68,6 +68,6 @@
 - `resource_preparation_test.go`：验证新建凭证失效时至多同步并重试一次；默认值并发变化不替换本次凭证，手动选择按刷新目录校验并点名失败；普通 403 不推断资源类型；其他权限错误、登录失败、服务端故障和取消不触发目录重试，失败保留默认值并释放准备引用。
 - `resource_activation.go`：激活引擎会话、合并资源热更新；引用保存失败不下发资源；引擎退出和会话关闭回收资源任务。
 - `resource_selection.go`：写入资源选择、调度技能准备与移除失效技能；状态补丁递增配置版本；明确切换的凭证记成新会话默认。
-- `resource_state.go`：会话锁内构造资源快照和配置版本；补齐服务名、工具名问题和专家展示信息，查询、回执与通知共用投影。
+- `resource_state.go`：会话锁内构造资源快照和配置版本；补齐服务名、工具名问题和专家展示信息（含本机名称与简介翻译），查询、回执与通知共用投影。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

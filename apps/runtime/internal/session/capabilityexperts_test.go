@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖能力专家加载器与临时资源包。
- * [OUTPUT]: 验证专家清单、技能文件及能力依赖约束。
+ * [OUTPUT]: 验证专家清单、双语名称与简介、技能文件及能力依赖约束。
  * [POS]: 能力专家包入口回归；无效依赖必须在发布到资源库前被拒绝。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -25,7 +25,7 @@ func writeFile(t *testing.T, path, content string) {
 func TestLoadCapabilityExpert(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, "bundle.json"), `{"schema_version":1,"kind":"expert","id":"design","version":"1.2.3","entry":"expert.json","requires":{"host_tools":["canvas_read"],"agent_mcp_servers":["design-tools"]}}`)
-	writeFile(t, filepath.Join(dir, "expert.json"), `{"schema_version":1,"id":"design","name":"设计专家","description":"画布","prompt_file":"agents/expert.md","builtin_tools":{"blacklist":["Bash"]},"rules":[{"name":"rule/task","path":"rules/task.md"}],"skills":[{"path":"skills/layout"}]}`)
+	writeFile(t, filepath.Join(dir, "expert.json"), `{"schema_version":1,"id":"design","name":"设计专家","description":"画布","name_i18n":{"zh-CN":"设计专家","en-US":"Design Expert"},"description_i18n":{"zh-CN":"画布","en-US":"Canvas"},"prompt_file":"agents/expert.md","builtin_tools":{"blacklist":["Bash"]},"rules":[{"name":"rule/task","path":"rules/task.md"}],"skills":[{"path":"skills/layout"}]}`)
 	writeFile(t, filepath.Join(dir, "agents/expert.md"), "你是设计专家。")
 	writeFile(t, filepath.Join(dir, "rules/task.md"), "# 任务")
 	writeFile(t, filepath.Join(dir, "skills/layout/SKILL.md"), "---\nname: layout\ndescription: 排版\n---\n\n# 排版\n")
@@ -36,6 +36,9 @@ func TestLoadCapabilityExpert(t *testing.T) {
 	}
 	if loaded.definition.Prompt != "你是设计专家。" || loaded.definition.Description != "画布" || len(loaded.skills) != 1 || loaded.skills[0].ID != "builtin/layout" {
 		t.Fatalf("unexpected definition: %+v skills %+v", loaded.definition, loaded.skills)
+	}
+	if loaded.definition.NameI18n["zh-CN"] != "设计专家" || loaded.definition.NameI18n["en-US"] != "Design Expert" || loaded.definition.DescriptionI18n["zh-CN"] != "画布" || loaded.definition.DescriptionI18n["en-US"] != "Canvas" {
+		t.Fatalf("translations lost: %+v", loaded.definition)
 	}
 	if len(loaded.definition.BuiltinTools.Blacklist) != 1 || len(loaded.files) != 5 {
 		t.Fatalf("unexpected files or tools: %d files", len(loaded.files))

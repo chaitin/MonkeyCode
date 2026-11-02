@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖能力清单声明、本机专家目录与资源包发布函数。
- * [OUTPUT]: 将校验后的能力专家加入资源目录，保留读取或发布失败原因。
+ * [OUTPUT]: 将校验后的能力专家加入资源目录，保留名称与简介翻译以及读取或发布失败原因。
  * [POS]: Library.Refresh 的专家编译步骤；能力专家不能覆盖同 ID 的账号专家。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/chaitin/MonkeyAI/runtime/internal/controlplane"
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 )
 
@@ -39,15 +40,17 @@ type expertBundle struct {
 }
 
 type expertBundleManifest struct {
-	SchemaVersion int               `json:"schema_version"`
-	ID            string            `json:"id"`
-	Name          string            `json:"name"`
-	Description   *string           `json:"description"`
-	Category      string            `json:"category"`
-	Tags          []string          `json:"tags"`
-	PromptFile    string            `json:"prompt_file"`
-	BuiltinTools  *store.ToolFilter `json:"builtin_tools"`
-	Rules         []struct {
+	SchemaVersion   int                    `json:"schema_version"`
+	ID              string                 `json:"id"`
+	Name            string                 `json:"name"`
+	Description     *string                `json:"description"`
+	NameI18n        controlplane.Localized `json:"name_i18n,omitempty"`
+	DescriptionI18n controlplane.Localized `json:"description_i18n,omitempty"`
+	Category        string                 `json:"category"`
+	Tags            []string               `json:"tags"`
+	PromptFile      string                 `json:"prompt_file"`
+	BuiltinTools    *store.ToolFilter      `json:"builtin_tools"`
+	Rules           []struct {
 		Name string `json:"name"`
 		Path string `json:"path"`
 	} `json:"rules"`
@@ -203,7 +206,7 @@ func loadCapabilityExpert(source CapabilityExpert) (*loadedExpert, error) {
 	if err != nil {
 		return nil, err
 	}
-	definition := ExpertDefinition{ID: manifest.ID, Name: manifest.Name, Category: manifest.Category, Tags: manifest.Tags, Prompt: prompt, DefaultModel: "", SkillIDs: skillIDs, RuleIDs: []string{}, Connectors: []ConnectorDependency{}}
+	definition := ExpertDefinition{ID: manifest.ID, Name: manifest.Name, NameI18n: manifest.NameI18n, DescriptionI18n: manifest.DescriptionI18n, Category: manifest.Category, Tags: manifest.Tags, Prompt: prompt, DefaultModel: "", SkillIDs: skillIDs, RuleIDs: []string{}, Connectors: []ConnectorDependency{}}
 	if manifest.Description != nil {
 		definition.Description = *manifest.Description
 	}

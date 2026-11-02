@@ -2,7 +2,15 @@
   "schema_version": 1,
   "id": "monkeyai-design",
   "name": "MonkeyAI Design Expert",
+  "name_i18n": {
+    "zh-CN": "设计专家",
+    "en-US": "Design Expert"
+  },
   "description": "面向本地无限画布的数字产品设计专家，创建和精修 HTML、图片与分层海报设计产物。",
+  "description_i18n": {
+    "zh-CN": "面向本地无限画布的数字产品设计专家，创建和精修 HTML、图片与分层海报设计产物。",
+    "en-US": "A digital product design expert for the local infinite canvas, creating and refining HTML, images, and layered poster designs."
+  },
   "category": "design",
   "tags": ["design", "canvas", "html", "image"],
   "prompt_file": "prompt.md",

@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { DESIGN_CANVAS_TOOLS } from '@monkeyai/protocol'
+import { DESIGN_CANVAS_TOOLS, type ExpertSummary } from '@monkeyai/protocol'
 import { BUILTIN_DESIGN_EXPERT_ID } from '../src/capability.ts'
 import { EXPERT_DIR, startDesign } from './harness.ts'
 
@@ -273,6 +273,24 @@ test('duration contracts defer confirmation until a complete script and distingu
     assert.match(entry, /Host.*原子同步/)
     assert.match(entry, /不使估时或.*快照失效|不使估时或已确认剧本失效/)
   }
+})
+
+test('bundled design expert translations reach both the picker and the active session', async t => {
+  const f = await startDesign(t)
+  const client = f.client('localized-expert')
+  await client.init()
+  const manifest = JSON.parse(readFileSync(join(EXPERT_DIR, 'expert.json'), 'utf8'))
+  const view = await client.agent.request<{ expertSummaries: ExpertSummary[] }>('_monkeyai/config/get', {})
+  const expert = view.expertSummaries.find(item => item.id === BUILTIN_DESIGN_EXPERT_ID)
+  assert.ok(expert)
+  assert.equal(expert.name, manifest.name)
+  assert.deepEqual(expert.name_i18n, { 'zh-CN': '设计专家', 'en-US': 'Design Expert' })
+  assert.deepEqual(expert.description_i18n, manifest.description_i18n)
+  const sessionId = await client.newSession({ capabilities: { design: { templateRef: null, designSystemRef: null, mediaModelId: null } } })
+  const state = await client.agent.request<{ expert: ExpertSummary }>('_monkeyai/session/resources', { sessionId })
+  assert.equal(state.expert.id, expert.id)
+  assert.deepEqual(state.expert.name_i18n, expert.name_i18n)
+  assert.deepEqual(state.expert.description_i18n, expert.description_i18n)
 })
 
 // 内置设计专家（packages/design-expert）：设计能力在清单的 provides.experts 里交给 runtime，runtime 校验后发布进专家目录。

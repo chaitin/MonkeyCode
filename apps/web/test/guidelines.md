@@ -296,7 +296,7 @@
 - `file-references.test.ts`：文件候选语法、PATH 列表/星号问号/变量前缀排除，路由文件中的方括号/美元符号、时间戳冒号及 file URI 百分号编码兼容，Windows 盘符/UNC/扩展路径和行列号兼容、纯路径块与命令/代码区分、路径预算、元数据批次、缓存、失效/点击刷新时重查在途结果、断线与远程设备身份隔离。
 - `message-file-references.test.ts`：消息文件引用绑定来源会话，会话产物路径归一化、去重及越界过滤；断线时新挂载的历史消息也不发起连接，重连后恢复验证。
 - `media-preview.test.ts`：验证生成图片路径、失败及无效输出过滤与订阅取消。
-- `localized-resources.test.ts`：验证服务端多语言文本的回退顺序、配置投影不改原文且容忍缺失列表、检索覆盖所有语言。
+- `localized-resources.test.ts`：验证服务端多语言文本的回退顺序、内置设计专家的双语展示与检索、配置投影不改原文且容忍缺失列表、检索覆盖所有语言。
 - `mention-query.test.ts`：回归场景包括：an @ token is only recognized at the start or after whitespace, with the caret at its end and no selection。
 - `mention-search.test.ts`：回归场景包括：mention search debounces keystrokes, serves repeats from cache, and drops stale responses。
 - `mermaid-rendering.test.ts`：测试入口；与同名源码能力共同验证。
