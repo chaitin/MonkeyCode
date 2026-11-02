@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 node:test、组件加载器、真实文件协调器及工作区预览组件。
- * [OUTPUT]: 验证产物选择、文件 HTML 滚动兜底、资源释放、动画期间的原生视图恢复与诊断事件。
+ * [OUTPUT]: 验证聊天文件入口真正展开面板且保留来源、产物选择、文件 HTML 滚动兜底、资源释放、动画期间的原生视图恢复与诊断事件。
  * [POS]: web/test 的工作区交互回归；宿主与绘制调度由测试替身控制。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -14,6 +14,7 @@ import * as preview from '../src/shared/file-preview.ts'
 import * as nativeViewport from '../src/features/workspace/native-viewport.ts'
 import * as nativeViewportDiagnostics from '../src/features/workspace/native-viewport-diagnostics.ts'
 import type { NativeViewportDiagnostic } from '@monkeyai/host-bridge'
+import type { DeviceFileRef } from '@monkeyai/protocol'
 import * as htmlArtifact from '../src/entities/design-canvas/html-artifact.ts'
 import * as workspacePath from '../src/features/workspace/workspace-path.ts'
 import zhCN from '../src/shared/i18n/locales/zh-CN.ts'
@@ -264,13 +265,19 @@ test('the composer plan starts compact, shows the current step, and expands with
 
 test('reply file summaries remain visible with the side panel closed and open the selected result directly', async () => {
   const f = await fixture()
-  // 文件列表是实体组件，成果摘要经 onOpenFile 回调把打开动作交给页面；这里用面板替身接住
+  f.dependencies.zustand = require('zustand')
+  const { useWorkspacePanel, EMPTY_WORKSPACE } = f.load('features/workspace/store.ts')
+  const store = Object.assign((select: any) => select(useWorkspacePanel.getState()), { getState: useWorkspacePanel.getState })
+  f.dependencies['react-router'] = { useMatch: () => ({ params: { id: 's' } }) }
+  f.dependencies['@/entities/account/store'] = { useAuth: (select: any) => select({ account: { id: 'account' } }) }
+  f.dependencies['@/features/workspace/store'] = { useWorkspacePanel: store, EMPTY_WORKSPACE }
+  const { useContextPanel } = f.load('features/workspace/useContextPanel.ts')
   const changedFiles = f.load('entities/session-file/ChangedFileList.tsx')
   f.dependencies['@/entities/session-file/ChangedFileList'] = changedFiles
   const { ChangedFileList } = changedFiles
   const { ReplyFiles } = f.load('features/sessions/ReplyFiles.tsx')
-  f.panel.target = null
-  const onOpenFile = (item: unknown, mode: unknown) => f.panel.openFile(item, mode)
+  const onOpenFile = useContextPanel().openFile
+  assert.equal(useContextPanel().visible, false)
   const summary = f.mount(ReplyFiles, { files: [file, { ...file, path: '/project/src/index.ts', operation: 'updated' }], cwd: '/project', onOpenFile })
   const closed = summary.render()
   assert.equal(closed.props.open, false)
@@ -278,7 +285,16 @@ test('reply file summaries remain visible with the side panel closed and open th
   const quick = elements(closed).find((node) => node.props.className?.includes('reply-file-preview '))
   assert.ok(text(quick).includes('snake.html'))
   quick.props.onClick()
-  assert.deepEqual(f.opened[0], [file, 'preview'])
+  assert.equal(useContextPanel().visible, true, '预览按钮必须打开面板，不能只更新隐藏的文件选择')
+  assert.deepEqual(useContextPanel().panels, ['changes'])
+  assert.deepEqual(useContextPanel().view.changes, { source: 'session', path: file.path, fileRef: undefined, toolCallId: 'write', messageId: 'reply', mode: 'preview' })
+  useContextPanel().hide()
+  useContextPanel().showTool('canvas')
+  useContextPanel().showTool('browser')
+  quick.props.onClick()
+  quick.props.onClick()
+  assert.deepEqual(useContextPanel().panels, ['canvas', 'browser', 'changes'], '重新打开与重复点击不替换已有工具，也不重复追加面板')
+  useContextPanel().hide()
   closed.props.onOpenChange(true)
   assert.equal(
     elements(summary.render()).some((node) => node.type === ChangedFileList),
@@ -288,7 +304,10 @@ test('reply file summaries remain visible with the side panel closed and open th
   const rows = elements(list).filter((node) => node.props.className?.includes('changed-file-row '))
   assert.ok(text(rows[0]).includes('snake.html') && text(rows[0]).includes('games'))
   rows[1].props.onClick()
-  assert.equal(f.opened.at(-1)[1], 'changes')
+  assert.equal(useContextPanel().visible, true, '展开列表里的文件也能打开已关闭的面板')
+  assert.deepEqual(useContextPanel().panels, ['changes'])
+  assert.equal(useContextPanel().view.changes.path, '/project/removed.html')
+  assert.equal(useContextPanel().view.changes.mode, 'changes')
 })
 
 test('workspace selection preserves all four tabs and is scoped to the current account and conversation', async () => {
@@ -310,6 +329,7 @@ test('workspace selection preserves all four tabs and is scoped to the current a
     assert.equal(useContextPanel().view.tab, tab)
   }
   useContextPanel().openFile(file, 'preview')
+  assert.equal(useContextPanel().visible, true)
   assert.equal(useContextPanel().view.changes.path, file.path)
   useContextPanel().show('terminal')
   useContextPanel().hide()
@@ -330,6 +350,56 @@ test('workspace selection preserves all four tabs and is scoped to the current a
   useContextPanel().show()
   assert.equal(useContextPanel().view.tab, 'changes')
   assert.equal(useContextPanel().view.changes, null)
+})
+
+test('workspace file and directory entry points open their panel while preserving reference metadata and scope', async () => {
+  const f = await fixture()
+  f.dependencies.zustand = require('zustand')
+  const { useWorkspacePanel, EMPTY_WORKSPACE } = f.load('features/workspace/store.ts')
+  const store = Object.assign((select: any) => select(useWorkspacePanel.getState()), { getState: useWorkspacePanel.getState })
+  let session: string | undefined = 's', account = 'account'
+  f.dependencies['react-router'] = { useMatch: () => session ? { params: { id: session } } : null }
+  f.dependencies['@/entities/account/store'] = { useAuth: (select: any) => select({ account: { id: account } }) }
+  f.dependencies['@/features/workspace/store'] = { useWorkspacePanel: store, EMPTY_WORKSPACE }
+  const { useContextPanel } = f.load('features/workspace/useContextPanel.ts')
+  const origin = { sessionId: 'original', cwd: '/original' }
+  const fileRef: DeviceFileRef = { serverId: '10000000-0000-4000-8000-000000000001', userId: '10000000-0000-4000-8000-000000000002', machineId: '10000000-0000-4000-8000-000000000003', sessionId: 'original', path: 'docs/readme.md' }
+  const position = { line: 12, column: 3 }
+  useContextPanel().openWorkspaceFile('docs/readme.md', { mode: 'content', label: '说明文档', origin, fileRef, position })
+  assert.equal(useContextPanel().visible, true)
+  assert.deepEqual(useContextPanel().panels, ['files'])
+  assert.deepEqual(useContextPanel().view.files, { source: 'workspace', path: 'docs/readme.md', mode: 'content', label: '说明文档', origin, fileRef, position })
+  useContextPanel().openWorkspaceFile('game.html')
+  assert.equal(useContextPanel().view.files.mode, 'preview')
+  assert.deepEqual(useContextPanel().panels, ['files'])
+  useContextPanel().hide()
+  useContextPanel().showTool('canvas')
+  useContextPanel().openWorkspaceFile('docs', { kind: 'directory', origin })
+  assert.equal(useContextPanel().visible, true)
+  assert.deepEqual(useContextPanel().panels, ['canvas', 'files'])
+  assert.equal(useContextPanel().view.directory, 'docs')
+  assert.deepEqual(useContextPanel().view.directoryOrigin, origin)
+  assert.equal(useContextPanel().view.files, null)
+  useContextPanel().openWorkspaceFile('.', { kind: 'directory', origin })
+  assert.equal(useContextPanel().view.directory, '')
+  assert.deepEqual(useContextPanel().panels, ['canvas', 'files'])
+
+  session = 'other'
+  assert.equal(useContextPanel().visible, false)
+  useContextPanel().openFile(file)
+  assert.deepEqual(useContextPanel().panels, ['changes'])
+  assert.equal(useWorkspacePanel.getState().views['account:s'].files, null)
+  account = 'two'
+  assert.equal(useContextPanel().visible, false)
+  useContextPanel().openWorkspaceFile('two.md')
+  assert.deepEqual(useContextPanel().panels, ['files'])
+  assert.equal(useWorkspacePanel.getState().views['account:other'].changes.path, file.path)
+  session = undefined
+  const before = useWorkspacePanel.getState()
+  useContextPanel().openFile(file)
+  useContextPanel().openWorkspaceFile('ignored.md')
+  useContextPanel().openWorkspaceFile('ignored', { kind: 'directory' })
+  assert.equal(useWorkspacePanel.getState(), before, '没有会话时不改动其他会话的面板')
 })
 
 test('file previews load through ACP, delegate HTML rendering, and reuse content when switching to changes', async () => {

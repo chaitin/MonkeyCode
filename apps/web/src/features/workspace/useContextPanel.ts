@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖路由会话标识、账号实体与 workspace/store。
- * [OUTPUT]: 提供独立工具开关、共享排列方式、工作区状态和稳定回调，按引用类型打开文件或目录，保留设备、来源会话与行号。
+ * [OUTPUT]: 提供独立工具开关、共享排列方式、工作区状态和稳定回调；外部文件或目录入口显式展开对应面板，保留设备、来源会话与行号。
  * [POS]: workspace 路由适配层；调用方无需自行拼接账号与会话作用域。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -33,12 +33,16 @@ export function useContextPanel() {
   }, [sessionId, scope, open])
   const toggle = useCallback(() => (visible ? close() : show()), [visible, close, show])
   const openFile = useCallback((file: SessionFileChange, mode: FileMode = 'content') => {
-    if (sessionId) useWorkspacePanel.getState().selectFile(scope, { source: 'session', path: file.path, fileRef: file.fileRef, toolCallId: file.toolCallId, messageId: file.messageId, mode })
+    if (!sessionId) return
+    const workspace = useWorkspacePanel.getState()
+    workspace.selectFile(scope, { source: 'session', path: file.path, fileRef: file.fileRef, toolCallId: file.toolCallId, messageId: file.messageId, mode })
+    workspace.showTool(scope, 'changes')
   }, [sessionId, scope])
   const openWorkspaceFile = useCallback((path: string, options?: WorkspaceFileOptions) => {
     if (!sessionId) return
     if (options?.kind === 'directory') useWorkspacePanel.getState().openDirectory(scope, path === '.' ? '' : path, options.origin)
     else useWorkspacePanel.getState().selectFile(scope, { source: 'workspace', path, fileRef: options?.fileRef, mode: options?.mode ?? 'preview', ...(options?.label ? { label: options.label } : {}), ...(options?.origin ? { origin: options.origin } : {}), ...(options?.position ? { position: options.position } : {}) })
+    useWorkspacePanel.getState().showTool(scope, 'files')
   }, [sessionId, scope])
   const showBrowser = useCallback((backend: BrowserBackend = 'personal') => {
     if (sessionId) useWorkspacePanel.getState().selectBrowser(scope, backend)
