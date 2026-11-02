@@ -1,5 +1,5 @@
 // [INPUT]: 依赖显式专家选择、同会话引擎切换、资源目录和持久切换意图。
-// [OUTPUT]: 原位双向切换专家，保持画布身份，串行输入和资源更新，并恢复跨进程中断提交。
+// [OUTPUT]: 按客户端展示语言原位双向切换专家，保持画布身份，串行输入和资源更新，并恢复跨进程中断提交。
 // [POS]: 专家切换事务边界；画布属于任务，专家仅决定当前执行规则。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
@@ -118,6 +118,7 @@ func (m *Manager) SetExpert(ctx context.Context, id, target string, client Clien
 		if s.stored.ExpertID == target {
 			result = map[string]any{"expertId": target, "_meta": map[string]any{"configurationRevision": s.stored.ConfigurationRevision}}
 			m.mu.Unlock()
+			m.watch(s, client)
 			return nil
 		}
 		s.expertSwitching = true
@@ -183,7 +184,7 @@ func (m *Manager) SetExpert(ctx context.Context, id, target string, client Clien
 		}
 		view := viewOf(s)
 		view.Capabilities = capabilities
-		cfg := m.resources.decorate(m.resources.library().Configuration(m.resources.nextRevision(s), m.resources.deps.apiKey(), expert, &preferences, resolved.Connectors, model.ModelConfig.ToolNameLimit()), preferences, view.scope())
+		cfg := m.resources.decorate(m.resources.library().Configuration(m.resources.nextRevision(s), m.resources.deps.apiKey(), expert, &preferences, resolved.Connectors, model.ModelConfig.ToolNameLimit()), preferences, view.scope(), expert, m.deps.Clients.Language(client))
 		if problem := m.resources.nameProblem(cfg, expert); problem != "" {
 			m.mu.Unlock()
 			return errors.New(problem)

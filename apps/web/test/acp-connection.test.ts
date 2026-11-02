@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖实际 ACP SDK、服务入口、Desktop 票据缓存和可控 WebSocket。
- * [OUTPUT]: 验证重连前端点核验、文件域名更新、通知隔离、账号切换与持久资源写入分流。
+ * [OUTPUT]: 验证重连前端点核验、文件域名更新、通知隔离、账号切换、界面语言透传与持久资源写入分流。
  * [POS]: ACP 客户端生命周期回归；操作存储保持按需打开。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -64,6 +64,7 @@ function fixture(t: TestContext) {
   new Function('require', 'exports', 'module', code)(
     (id: string) => {
       if (id === '@agentclientprotocol/sdk') return acp
+      if (id === 'i18next') return require('i18next')
       if (id === './websocket-stream') return websocketStream
       if (id === './operations') return operations
       if (id === './uploads') return uploads
@@ -97,6 +98,35 @@ function fixture(t: TestContext) {
     setEndpoint: (fn: typeof endpoint) => { endpoint = fn },
   }
 }
+
+test('session requests carry the current UI language without mutating recovery payloads', async t => {
+  const i18next = require('i18next') as { language: string }
+  const previous = i18next.language
+  t.after(() => { i18next.language = previous })
+  const f = fixture(t)
+  const connecting = f.service.connect()
+  await settle()
+  await accept(f.sockets[0])
+  const agent = await connecting
+  for (const language of ['zh-CN', 'en-US']) {
+    i18next.language = language
+    for (const method of ['session/new', 'session/load', 'session/prompt', '_monkeyai/session/queue', '_monkeyai/session/expert/set']) {
+      const payload = { sessionId: 'session', _meta: { operationId: 'same-operation', expectedRevision: 2 } }
+      const original = structuredClone(payload)
+      const pending = agent.request(method, payload)
+      await settle()
+      const request = f.sockets[0].sent.filter(message => message.method === method).at(-1)
+      assert.equal(request?.params._meta.clientLanguage, language)
+      assert.equal(request?.params._meta.operationId, 'same-operation')
+      assert.equal(request?.params._meta.expectedRevision, 2)
+      assert.deepEqual(payload, original)
+      f.sockets[0].receive(JSON.stringify({ jsonrpc: '2.0', id: request!.id, result: {} }))
+      await pending
+    }
+  }
+  const input = { value: 1 }
+  assert.equal(f.service.withClientLanguage('_monkeyai/config/get', input, 'zh-CN'), input)
+})
 
 /** 让 socket 打开并应答 initialize */
 async function accept(socket: FakeWebSocket, operations?: protocol.OperationSupport, sessionReads = false, interactionReads = false, resourceWrites = false, fileLinks = false) {

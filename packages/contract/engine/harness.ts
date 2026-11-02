@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实引擎二进制、runtime 启动器和本地 HTTP 替身。
- * [OUTPUT]: 提供实引擎场景、默认代码模式的模型剧本与工具目录探针、失败分类与两段式文本后的原始结果解析，以及停机后的凭据落盘断言。
+ * [OUTPUT]: 提供实引擎场景、跨网络分块保持 UTF-8 原文的模型接收探针、默认代码模式的模型剧本与工具目录探针、失败分类与两段式文本后的原始结果解析，以及停机后的凭据落盘断言。
  * [POS]: 引擎契约测试的组合入口；设备标识由测试显式提供。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -96,6 +96,7 @@ export async function startModel(turn: Turn, protocol: ModelProtocol = 'openai_c
   let step = 0
   const server = createServer((request, response) => {
     void (async () => {
+      request.setEncoding('utf8')
       let text = ''
       for await (const chunk of request) text += chunk
       const responses = protocol === 'openai_responses'

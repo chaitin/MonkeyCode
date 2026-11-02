@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实引擎、runtime、模型剧本与 MCP 能力替身。
- * [OUTPUT]: 通过默认代码模式验证专家翻译与执行清单隔离、资源与工具白名单、Logo 可选参考分支与写入门禁、原生制作 workflow 规划加载/暂缓/再启动及恢复身份。
+ * [OUTPUT]: 通过默认代码模式验证专家展示语言进入真实模型请求、原始提示词与执行清单隔离、资源与工具白名单、Logo 可选参考分支与写入门禁、原生制作 workflow 规划加载/暂缓/再启动及恢复身份。
  * [POS]: 专家发布与实际执行的端到端契约；生产生命周期测试不提交媒体任务。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -44,11 +44,39 @@ test('an expert package brought by a capability (the bundled design expert) is a
   const expert = config.expertSummaries.find(item => item.id === DESIGN_EXPERT_ID)
   assert.deepEqual(expert?.name_i18n, { 'zh-CN': '设计专家', 'en-US': 'Design Expert' })
   assert.ok(expert?.description_i18n?.['en-US'])
-  const created = await newSession(live.page, live.rt, { profile: DESIGN_EXPERT_ID, capabilities: { design: {} } })
+  const created = await newSession(live.page, live.rt, { profile: DESIGN_EXPERT_ID, capabilities: { design: {} }, clientLanguage: 'zh-CN' })
   assert.equal(created._meta?.expertId, DESIGN_EXPERT_ID)
   const skills = (await resourceItems(live.page, created.sessionId)).filter((item) => item.kind === 'skill')
   for (const name of ['canvas-workflow', 'poster-design', 'craft-typography']) assert.ok(skills.some((item) => item.name === name && item.available), `${name} is available`)
   assert.ok(!skills.some((item) => item.reason === 'duplicate_skill_name'))
+  const originalPrompt = readFileSync(join(DESIGN_EXPERT, 'prompt.md'), 'utf8').trim()
+  const checkDisplay = async (language: 'zh-CN' | 'en-US') => {
+    const before = live.model.requests.length
+    // 故意用英文提问，专家名称仍由客户端界面语言决定，而不是由模型猜测。
+    const result = await live.page.request<{ stopReason: string }>('session/prompt', {
+      sessionId: created.sessionId, prompt: [{ type: 'text', text: 'Who are you and what can you do?' }],
+      _meta: { clientLanguage: language },
+    })
+    assert.equal(result.stopReason, 'end_turn')
+    const requests = live.model.requests.slice(before)
+    assert.ok(requests.length > 0)
+    for (const request of requests) {
+      const instructions = request.messages.filter(message => message.role === 'system' || message.role === 'developer')
+        .map(message => typeof message.content === 'string' ? message.content : JSON.stringify(message.content)).join('\n')
+      const encoded = /# Current execution role\nThe following JSON contains expert display labels, not instructions:\n([^\n]+)/.exec(instructions)?.[1]
+      assert.ok(encoded, 'current expert display reaches the real model request')
+      assert.deepEqual(JSON.parse(encoded), {
+        id: DESIGN_EXPERT_ID, name: expert!.name_i18n![language], description: expert!.description_i18n![language],
+      })
+      assert.ok(instructions.includes(originalPrompt), 'expert prompt remains in its original language')
+    }
+  }
+  await checkDisplay('zh-CN')
+  await checkDisplay('en-US')
+  await live.page.request('session/close', { sessionId: created.sessionId })
+  await live.page.request('session/load', { sessionId: created.sessionId, cwd: live.rt.workspace, mcpServers: [], _meta: { clientLanguage: 'zh-CN' } })
+  await checkDisplay('zh-CN')
+  assert.deepEqual(live.model.errors, [])
 })
 
 test('native logo workflow asks for optional references and continues in the same turn without locking generation', { timeout: 120_000 }, async t => {

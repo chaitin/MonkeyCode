@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实 JSON-RPC 连接、可控传输与客户端登记表。
- * [OUTPUT]: 验证连接关闭与登记移除之间不会再选择失效客户端。
+ * [OUTPUT]: 验证失效连接不会被选择、界面语言按会话控制端隔离并在断线后保留。
  * [POS]: 会话客户端生命周期回归；显式控制移除回调的时序。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -69,6 +69,32 @@ func testClient(t *testing.T, registry *Registry, beforeRemove func()) (Client, 
 		}
 	})
 	return client, transport
+}
+
+func TestClientLanguageTracksSessionControllerAndSurvivesDisconnect(t *testing.T) {
+	registry := NewRegistry(nil)
+	chinese, _ := testClient(t, registry, nil)
+	english, _ := testClient(t, registry, nil)
+	registry.SetLanguage(chinese, "zh-CN")
+	registry.SetLanguage(english, "en-US")
+	registry.Watch("chinese-session", chinese)
+	registry.Watch("other-session", english)
+	registry.SetLanguage(english, "en-GB")
+	if registry.SessionLanguage("chinese-session") != "zh-CN" || registry.SessionLanguage("other-session") != "en-GB" {
+		t.Fatal("another window changed this session's display language")
+	}
+	registry.Watch("chinese-session", english)
+	if registry.SessionLanguage("chinese-session") != "en-GB" {
+		t.Fatal("new controller language not adopted")
+	}
+	registry.Remove(english)
+	if registry.SessionLanguage("chinese-session") != "en-GB" {
+		t.Fatal("disconnect lost the display language")
+	}
+	registry.Watch("chinese-session", chinese)
+	if registry.SessionLanguage("chinese-session") != "zh-CN" {
+		t.Fatal("reopened session lost the current client language")
+	}
 }
 
 func TestClosedClientIsUnavailableBeforeRegistryRemoval(t *testing.T) {

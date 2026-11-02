@@ -1,5 +1,5 @@
 // [INPUT]: 依赖引擎、会话存储、资源与上报依赖。
-// [OUTPUT]: 组装 Manager，维护会话与客户端的生命周期索引，输入前刷新部署身份。
+// [OUTPUT]: 组装 Manager，维护会话与客户端的生命周期索引，输入前刷新部署身份与专家展示语言。
 // [POS]: session 的组合层，业务实现按职责分布在同包文件。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
@@ -127,6 +127,7 @@ func NewManager(deps Deps) *Manager {
 		log:           deps.Log,
 		apiKey:        deps.APIKey,
 		identity:      deps.Identity,
+		language:      deps.Clients.SessionLanguage,
 		capabilities:  deps.Capabilities,
 		resources:     deps.Resources,
 		syncCatalogs:  deps.SyncCatalogs,

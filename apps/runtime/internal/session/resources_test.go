@@ -484,7 +484,12 @@ func TestResourcesEngineProcess(t *testing.T) {
 			}
 			result["session_id"] = id
 			result["resumed"] = request.Params.Resume != ""
-			states[id] = map[string]any{"session_id": id, "expert_id": "", "resource_revision": int64(0)}
+			result["expert_id"] = request.Params.ExpertID
+			var config engine.ResourceConfig
+			if err := json.Unmarshal(request.Params.Config, &config); err != nil {
+				t.Fatal(err)
+			}
+			states[id] = map[string]any{"session_id": id, "expert_id": request.Params.ExpertID, "resource_revision": config.Revision}
 		}
 		mode := os.Getenv("MONKEYAI_TEST_EXPERT_SWITCH")
 		fail := func(message string) {
