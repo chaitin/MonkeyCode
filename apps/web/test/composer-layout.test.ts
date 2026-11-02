@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖输入框夹具、真实样式与隔离 DOM，覆盖普通、设计及展开状态。
- * [OUTPUT]: 验证创建任务页两侧图标顶距为 8px 且不影响其他输入框、首页标题间距在案例出现后保持不变、输入行数、新建任务项目入口可见性、附件样式隔离、创建任务、普通会话和画布都有与展开按钮同规格的无边框回形针，普通会话与展开按钮同一行，缩略图保持原尺寸并另起一行、展开控制、等待问答时仍可停止与 Escape 按层退出。
+ * [OUTPUT]: 验证已有对话把回形针和展开图标收到输入框边缘且不带动创建任务或画布节点输入框、创建任务页两侧图标顶距为 8px 且不影响其他输入框、首页标题间距在案例出现后保持不变、输入行数、新建任务项目入口可见性、附件样式隔离、创建任务、普通会话和画布都有与展开按钮同规格的无边框回形针，普通会话与展开按钮同一行，缩略图保持原尺寸并另起一行、展开控制、等待问答时仍可停止与 Escape 按层退出。
  * [POS]: 输入框布局回归入口；首页三行、会话两行，创建任务首屏和显式画布外观共用顶部附件布局。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -180,6 +180,37 @@ test('创建任务未选类型时显示回形针附件入口，展开后仍可�
   assert.equal(composer.button('composer.addAttachment').props.disabled, true)
   f.hostKind('browser')
   assert.equal(composer.button('composer.addAttachment').props.title, 'composer.attachmentDesktop')
+})
+
+test('已有对话把回形针和展开图标收到输入框边缘，创建任务和画布节点输入框不跟着收', () => {
+  const added = composerCss.slice(composerCss.indexOf('/* 已有对话把图标收到边缘'), composerCss.indexOf('/* 顶部工具行正常占位'))
+  const rules = [
+    composerCss.match(/\.conversation-composer\[data-canvas-layout\] \{[^}]*--composer-canvas-inset:[^}]*\}/)?.[0],
+    composerCss.match(/\.conversation-composer\[data-canvas-layout\] \.composer-header \{[^}]*padding:[^}]*\}/)?.[0],
+    composerCss.match(/\.composer-expand \{[^}]*top: 8px;[^}]*\}/)?.[0],
+    composerCss.match(/\.conversation-composer\[data-canvas-layout\] \.composer-expand \{[^}]*\}/)?.[0],
+    added,
+  ]
+  assert.ok(rules.every(Boolean))
+  const { JSDOM } = createRequire(import.meta.url)('jsdom')
+  const dom = new JSDOM('<style>' + rules.join('\n') + '</style><div class="chat-column"><div class="conversation-composer" data-canvas-layout><div class="composer-header"><span class="composer-attachment"></span></div><button class="composer-expand"></button></div></div><div class="conversation-composer" data-canvas-layout data-node-composer><button class="composer-expand"></button><span class="composer-attachment"></span></div><div class="chat-column"><div class="conversation-composer" data-new-session data-canvas-layout><button class="composer-expand"></button><span class="composer-attachment"></span></div></div>')
+  try {
+    const conversation = dom.window.document.querySelector('.chat-column > .conversation-composer:not([data-new-session])')!
+    const expand = conversation.querySelector('.composer-expand')!
+    const paperclip = conversation.querySelector('.composer-attachment')!
+    const header = conversation.querySelector('.composer-header')!
+    assert.equal(dom.window.getComputedStyle(expand).top, '4px')
+    assert.equal(dom.window.getComputedStyle(expand).right, '4px')
+    assert.equal(dom.window.getComputedStyle(header).paddingTop, '4px', '收掉图标上移后留下的空位，光标跟着上移')
+    assert.equal(dom.window.getComputedStyle(header).paddingBottom, '4px')
+    assert.equal(dom.window.getComputedStyle(paperclip).top, '', '图标不再单独上移，空位留给光标')
+    assert.equal(dom.window.getComputedStyle(paperclip).left, '-12px')
+    const nodeComposer = dom.window.document.querySelector('[data-node-composer] .composer-expand')!
+    assert.notEqual(dom.window.getComputedStyle(nodeComposer).top, '4px', '画布节点输入框不跟着收边')
+    const created = dom.window.document.querySelector('[data-new-session] .composer-expand')!
+    assert.notEqual(dom.window.getComputedStyle(created).top, '4px', '创建任务页不套用对话收边')
+    assert.equal(dom.window.getComputedStyle(dom.window.document.querySelector('[data-new-session] .composer-attachment')).top, '')
+  } finally { dom.window.close() }
 })
 
 test('只有创建任务页的回形针和展开图标使用紧凑顶距', () => {

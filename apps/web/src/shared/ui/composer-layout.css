@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖输入框的显式 appearance、展开状态、换算到 fixed 包含块的内容区边界与圆角，以及全局设计变量。
- * [OUTPUT]: 提供顶部内容行、实时画布选区提示、选区叉按钮不收缩、画布外观、展开浮层和缩略图布局，新建任务保留项目选择底栏，工具栏按卡片宽度适配。创建任务、普通会话与画布的回形针只显示 14px 图标，与右侧展开按钮共用 32px 点击区域。普通会话的回形针与展开按钮共用顶部独立一行，光标与正文从下一行开始；创建任务和画布与类型标签同一行。附件缩略图另起一行并与添加按钮左对齐。
+ * [OUTPUT]: 提供顶部内容行、实时画布选区提示、选区叉按钮不收缩、画布外观、展开浮层和缩略图布局，新建任务保留项目选择底栏，工具栏按卡片宽度适配。创建任务、普通会话与画布的回形针只显示 14px 图标，与右侧展开按钮共用 32px 点击区域。普通会话的回形针与展开按钮共用顶部独立一行，光标与正文从下一行开始；创建任务和画布与类型标签同一行。已有对话里这两个图标贴近输入框边缘，光标跟着上移，底栏不动。附件缩略图另起一行并与添加按钮左对齐。
  * [POS]: 共享 composer.css 导入的输入区域布局；队列独立于展开和附件按钮的定位区域。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -157,6 +157,22 @@
 .conversation-composer[data-canvas-layout] .composer-expand {
   top: var(--composer-canvas-inset);
   right: var(--composer-canvas-inset);
+}
+/* 已有对话把图标收到边缘，并收掉腾出的上边距，光标跟着上移，底栏不动。 */
+.chat-column > .conversation-composer:not([data-new-session]) .composer-header {
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+.chat-column > .conversation-composer:not([data-new-session]) .composer-header .composer-attachment {
+  position: relative;
+  left: -4px;
+}
+.chat-column > .conversation-composer[data-canvas-layout]:not([data-new-session]) .composer-header .composer-attachment {
+  left: -12px;
+}
+.chat-column > .conversation-composer:not([data-new-session]) .composer-expand {
+  top: 4px;
+  right: 4px;
 }
 /* 顶部工具行正常占位，光标和正文不能与两侧图标挤在同一行。 */
 .conversation-composer:not([data-canvas-layout]) .composer-header {
