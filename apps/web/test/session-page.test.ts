@@ -92,8 +92,8 @@ test('text workflow, delivery preview and file list navigation preserve the comp
     '@/widgets/capabilities/useSessionSkillCommands': { useSessionSkillCommands: () => [] },
     '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show() {} }) },
     '@/features/workspace/useContextPanel': { useContextPanel: () => workspace },
-    '@/shared/session-ui-state': { readSessionUiState: () => savedUi, writeSessionUiState() {} },
-    '@/shared/prefs/store': { usePrefs: (select: (state: unknown) => unknown) => select({ designChatSide: 'right', update() {} }) },
+    '@/shared/session-ui-state': { readSessionUiState: () => savedUi, writeSessionUiState: (_id: string, patch: Partial<typeof savedUi>) => Object.assign(savedUi, patch) },
+    '@/shared/prefs/store': { usePrefs: (select: (state: unknown) => unknown) => select({ designChatSide: 'right', update(patch: { designChatSide?: string }) { if (patch.designChatSide) savedUi.designChatSide = patch.designChatSide } }) },
     '@/entities/account/store': { useAuth: (select: (state: unknown) => unknown) => select({ account: null }) },
     '@/features/projects/store': { useProjects: (select: (state: unknown) => unknown) => select({ projects: [] }) },
     '@/features/sessions/store': { useSessions },
@@ -131,7 +131,7 @@ test('text workflow, delivery preview and file list navigation preserve the comp
   assert.ok(header, '对话框顶栏仍然展示子任务')
   assert.equal(header.props.tools.type, Tools, '会话标题旁展示工具菜单')
   assert.equal(header.props.tools.props.scope, workspace.scope, '工具入口显式绑定当前会话')
-  assert.equal(header.props.tools.props.onOpen, workspace.showTool)
+  assert.equal(typeof header.props.tools.props.onOpen, 'function', '会话标题旁的工具菜单可以打开工具')
   assert.equal(header.props.designChat, undefined, '不渲染关闭对话按钮')
   workspace.panels = []
   const onlyChat = module.exports.SessionPage!()
@@ -145,22 +145,23 @@ test('text workflow, delivery preview and file list navigation preserve the comp
   assert.equal(findOnlyChat(onlyChat)!.props.style, undefined, '只剩对话时忽略历史保存的窄栏尺寸')
   for (const side of ['top', 'bottom', 'left', 'right']) {
     savedUi.designChatSide = side
+    const beside = side === 'left' ? 'left' : 'right'
     for (const panels of [['browser'], ['files'], ['changes'], ['terminal'], ['browser', 'files'], ['canvas', 'changes']]) {
       workspace.panels = panels
       const filePage = module.exports.SessionPage!() as ReactElement<any>
       const body = Children.toArray(filePage.props.children)[0] as ReactElement<any>
       for (const position of ['top', 'bottom', 'left']) {
-        assert.equal(body.props.className.includes('is-chat-' + position), side === position, '切换组件不改变对话与工具区的位置')
+        assert.equal(body.props.className.includes('is-chat-' + position), beside === position, '打开工具后上下改为右侧，左右保持原侧')
       }
       const style = findOnlyChat(filePage)!.props.style as { height?: unknown; width?: unknown }
-      assert.equal(style.height, side === 'top' || side === 'bottom' ? 220 : undefined, '上下停靠保留原高度')
-      assert.equal(style.width, side === 'top' || side === 'bottom' ? '100%' : 420, '左右停靠保留原宽度')
-      assert.equal(savedUi.designChatSide, side, '不改写停靠偏好')
+      assert.equal(style.height, undefined, '打开工具后不把对话压成上下一条')
+      assert.equal(style.width, 420, '左右停靠保留原宽度')
+      assert.equal(savedUi.designChatSide, side, '渲染不改写停靠偏好')
     }
     workspace.panels = ['canvas']
     const canvasPage = module.exports.SessionPage!() as ReactElement<any>
     const canvasBody = Children.toArray(canvasPage.props.children)[0] as ReactElement<any>
-    assert.equal(canvasBody.props.className.includes('is-chat-' + side), side !== 'right', '画布仍按原偏好停靠')
+    assert.equal(canvasBody.props.className.includes('is-chat-left'), beside === 'left', '画布打开后上下改为右侧，左侧保持左侧')
   }
   savedUi.designChatSide = 'left'
   workspace.panels = ['canvas']
@@ -178,6 +179,13 @@ test('text workflow, delivery preview and file list navigation preserve the comp
   showWorkspace()('changes')
   showWorkspace()('terminal')
   assert.deepEqual(tabs, ['files', 'files', 'changes', 'terminal'], '工具只改变自己的开关')
+  savedUi.designChatSide = 'top'
+  header.props.tools.props.onOpen('browser')
+  assert.equal(savedUi.designChatSide, 'right', '从工具菜单打开时把上下停靠记到右侧')
+  assert.equal(tabs.at(-1), 'browser', '记到右侧后仍然打开所选工具')
+  savedUi.designChatSide = 'left'
+  header.props.tools.props.onOpen('files')
+  assert.equal(savedUi.designChatSide, 'left', '已经在左侧时不改写')
   assert.deepEqual(sent, [], '切换文件列表不发送 Agent 请求')
   for (const action of ['故事方案', '故事剧本', '视觉设定', '角色图/场景图', '分镜']) await props.onSendTextPrompt(`请求生成${action}`)
   assert.equal(sent.length, 5)

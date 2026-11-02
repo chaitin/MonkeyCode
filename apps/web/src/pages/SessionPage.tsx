@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 同任务专家切换、窗口设备目标、主/子会话文件打开回调、会话投影与共享活动行可见条件、设计画布、工作区面板和账号设置。
- * [OUTPUT]: 提供 SessionPage，会话标题旁提供带明确归属的工具菜单，对话始终常驻且无收起操作，设计区使用可组合面板，挂载后回收创建交接以免旧页误回首页；首条消息提交完成前禁用新发送与配置，继续展示上传进度；注入交付文件预览回调，设计工作区共用多面板状态，文件入口恢复原文件或目录视图，文件面板固定在右侧、对话在左侧以保留完整阅读高度，组合消息流与独立修订确认卡片、任务、队列和输入；普通任务生成的图片留在对话里，不再自动打开文件预览；文稿流程不改聊天草稿，提供媒体工程及 PPT 排版修复入口，同步浏览器可见状态，并在输入框实时展示将随消息发送的画布内容选区。叉掉某一容器时从选区移除；若它因分组被选中，则改为选中同组其余成员，不删除容器。
+ * [OUTPUT]: 提供 SessionPage，会话标题旁提供带明确归属的工具菜单，对话始终常驻且无收起操作，设计区使用可组合面板，挂载后回收创建交接以免旧页误回首页；首条消息提交完成前禁用新发送与配置，继续展示上传进度；注入交付文件预览回调，设计工作区共用多面板状态，文件入口恢复原文件或目录视图，文件面板固定在右侧、对话在左侧以保留完整阅读高度；设计会话从标题工具打开时，上下停靠改为右侧并排，左或右保持，拖回上下后再次从工具菜单打开会回到右侧，组合消息流与独立修订确认卡片、任务、队列和输入；普通任务生成的图片留在对话里，不再自动打开文件预览；文稿流程不改聊天草稿，提供媒体工程及 PPT 排版修复入口，同步浏览器可见状态，并在输入框实时展示将随消息发送的画布内容选区。叉掉某一容器时从选区移除；若它因分组被选中，则改为选中同组其余成员，不删除容器。
  * [POS]: 会话页面组合层；执行专家切换不卸载任务画布，设计专家实际写画布时每轮只自动展开一次，设计问答门禁仅约束设计执行器；画布输入框直连媒体生成，进度由画布容器呈现，只在失败时补原因且不回放到已切走的会话，聊天输入框交给 Agent。设计偏好消息携带原任务说明的绝对位置，切换工作区后仍读取原资源，不按 ID 拼目录。 远程设计执行仅展示历史、审批与文件并可切回通用；普通执行保留输入，即使任务有画布也不查询本机设计服务；复用附件保留文件身份。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -31,7 +31,7 @@ import { DesignNextStep } from '@/features/sessions/DesignNextStep'
 import type { DesignCatalogItem } from '@monkeyai/protocol'
 import { sessionDraftKey } from '@/features/sessions/drafts'
 import { finishSessionCreation } from '@/features/sessions/creation'
-import { readSessionUiState, writeSessionUiState } from '@/shared/session-ui-state'
+import { readSessionUiState, writeSessionUiState, type WorkbenchTool } from '@/shared/session-ui-state'
 import { ConversationOutline } from '@/features/sessions/ConversationOutline'
 import { PendingMessages } from '@/features/sessions/PendingMessages'
 import { useSessionSkillCommands } from '@/widgets/capabilities/useSessionSkillCommands'
@@ -152,11 +152,33 @@ export function SessionPage() {
   const prefChatWidth = usePrefs(s => s.designChatWidth)
   const prefChatHeight = usePrefs(s => s.designChatHeight)
   const savedUi = readSessionUiState(id)
-  const designChatSide = savedUi.designChatSide ?? prefChatSide
+  const savedChatSide = savedUi.designChatSide ?? prefChatSide
+  const keepBand = useRef(false)
+  // 工具打开时不要把对话压成上下一条。用户刚拖到上下则保留，直到再次从工具菜单打开。
+  const designChatSide = workspace.panels.length > 0 && (savedChatSide === 'top' || savedChatSide === 'bottom') && !keepBand.current ? 'right' : savedChatSide
   const designChatWidth = savedUi.designChatWidth ?? prefChatWidth
   const designChatHeight = savedUi.designChatHeight ?? prefChatHeight
   const designChatBand = designChatSide === 'top' || designChatSide === 'bottom'
   const updatePrefs = usePrefs(s => s.update)
+  const placeChatBesideTools = useCallback(() => {
+    keepBand.current = false
+    const side = readSessionUiState(id).designChatSide ?? prefChatSide
+    if (side !== 'top' && side !== 'bottom') return
+    writeSessionUiState(id, { designChatSide: 'right' })
+    updatePrefs({ designChatSide: 'right' })
+  }, [id, prefChatSide, updatePrefs])
+  const openSessionTool = useCallback((tool: WorkbenchTool) => {
+    placeChatBesideTools()
+    workspace.showTool(tool)
+  }, [placeChatBesideTools, workspace.showTool])
+  useEffect(() => {
+    if (!workspace.panels.length) {
+      keepBand.current = false
+      return
+    }
+    if (keepBand.current) return
+    placeChatBesideTools()
+  }, [workspace.panels.length, placeChatBesideTools])
   useLayoutEffect(() => {
     if (view) workspace.restore(Boolean(view.design))
   }, [id, workspace.restore, Boolean(view), Boolean(view?.design)])
@@ -240,7 +262,7 @@ export function SessionPage() {
 
   const sessionTitle = view.title || (view.isDefaultWorkspace ? '' : view.cwd.split(/[\\/]/).filter(Boolean).pop()) || t('nav.newSession')
   const tools = <WorkbenchToolButtons key={JSON.stringify(workspace.scope)} scope={workspace.scope} sessionTitle={sessionTitle}
-    panels={workspace.panels} layout={workspace.layout} onOpen={workspace.showTool} onClose={workspace.closeTool} onLayoutChange={workspace.setLayout} />
+    panels={workspace.panels} layout={workspace.layout} onOpen={openSessionTool} onClose={workspace.closeTool} onLayoutChange={workspace.setLayout} />
   const running = view.status === 'running' || Boolean(view.queue?.submittingId)
   const expertDisabled = !ready || running || view.configuring || Boolean(view.compacting || view.sending || view.submission || view.pendingExpertSwitch) || Boolean(view.ask || view.question)
   if (remote && isDesignExecutor(view)) {
@@ -527,7 +549,7 @@ export function SessionPage() {
           }} />
         </DesignSessionCanvas>
         <div id="design-session-chat" className="design-session-chat" style={workspace.panels.length ? (designChatBand ? { width: '100%', ...(designChatHeight ? { height: designChatHeight } : {}) } : (designChatWidth ? { width: designChatWidth } : undefined)) : undefined}>
-          {workspace.panels.length > 0 && <DesignChatDock side={designChatSide} width={designChatWidth} height={designChatHeight} onSideChange={side => { writeSessionUiState(id, { designChatSide: side }); updatePrefs({ designChatSide: side }) }} onWidthChange={width => { writeSessionUiState(id, { designChatWidth: width }); updatePrefs({ designChatWidth: width }) }} onHeightChange={height => { writeSessionUiState(id, { designChatHeight: height }); updatePrefs({ designChatHeight: height }) }} />}{sessionHeader}{conversation}
+          {workspace.panels.length > 0 && <DesignChatDock side={designChatSide} width={designChatWidth} height={designChatHeight} onSideChange={side => { keepBand.current = side === 'top' || side === 'bottom'; writeSessionUiState(id, { designChatSide: side }); updatePrefs({ designChatSide: side }) }} onWidthChange={width => { writeSessionUiState(id, { designChatWidth: width }); updatePrefs({ designChatWidth: width }) }} onHeightChange={height => { writeSessionUiState(id, { designChatHeight: height }); updatePrefs({ designChatHeight: height }) }} />}{sessionHeader}{conversation}
         </div>
       </div> : conversation}
     </div>
