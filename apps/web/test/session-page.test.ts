@@ -145,15 +145,17 @@ test('text workflow, delivery preview and file list navigation preserve the comp
   assert.equal(findOnlyChat(onlyChat)!.props.style, undefined, '只剩对话时忽略历史保存的窄栏尺寸')
   for (const side of ['top', 'bottom', 'left', 'right']) {
     savedUi.designChatSide = side
-    for (const tool of ['files', 'changes']) {
-      workspace.panels = [tool]
+    for (const panels of [['browser'], ['files'], ['changes'], ['terminal'], ['browser', 'files'], ['canvas', 'changes']]) {
+      workspace.panels = panels
       const filePage = module.exports.SessionPage!() as ReactElement<any>
       const body = Children.toArray(filePage.props.children)[0] as ReactElement<any>
-      assert.equal(body.props.className.includes('is-chat-top'), false)
-      assert.equal(body.props.className.includes('is-chat-bottom'), false)
-      assert.equal(body.props.className.includes('is-chat-left'), true, '对话固定在左、文件预览在右')
-      assert.equal(findOnlyChat(filePage)!.props.style && (findOnlyChat(filePage)!.props.style as { height?: unknown }).height, undefined, '文件预览不沿用半屏高度')
-      assert.equal(savedUi.designChatSide, side, '不改写画布停靠偏好')
+      for (const position of ['top', 'bottom', 'left']) {
+        assert.equal(body.props.className.includes('is-chat-' + position), side === position, '切换组件不改变对话与工具区的位置')
+      }
+      const style = findOnlyChat(filePage)!.props.style as { height?: unknown; width?: unknown }
+      assert.equal(style.height, side === 'top' || side === 'bottom' ? 220 : undefined, '上下停靠保留原高度')
+      assert.equal(style.width, side === 'top' || side === 'bottom' ? '100%' : 420, '左右停靠保留原宽度')
+      assert.equal(savedUi.designChatSide, side, '不改写停靠偏好')
     }
     workspace.panels = ['canvas']
     const canvasPage = module.exports.SessionPage!() as ReactElement<any>

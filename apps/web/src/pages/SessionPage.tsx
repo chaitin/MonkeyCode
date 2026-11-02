@@ -152,9 +152,7 @@ export function SessionPage() {
   const prefChatWidth = usePrefs(s => s.designChatWidth)
   const prefChatHeight = usePrefs(s => s.designChatHeight)
   const savedUi = readSessionUiState(id)
-  const savedChatSide = savedUi.designChatSide ?? prefChatSide
-  const readingFile = workspace.panels.some(tool => tool === 'files' || tool === 'changes')
-  const designChatSide = readingFile ? 'left' : savedChatSide
+  const designChatSide = savedUi.designChatSide ?? prefChatSide
   const designChatWidth = savedUi.designChatWidth ?? prefChatWidth
   const designChatHeight = savedUi.designChatHeight ?? prefChatHeight
   const designChatBand = designChatSide === 'top' || designChatSide === 'bottom'
