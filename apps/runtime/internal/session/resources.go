@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖账号资源目录、引擎、能力与管理器的状态锁。
- * [OUTPUT]: 定义资源协调依赖、目录快照和配置采用标记；资源快照先比较配置修订再比较执行器内版本，接收快照与配置后同步工具身份；展示清单原子写入并记录错误，部署身份与客户端专家展示语言纳入热更新指纹，采用凭证记为新会话默认绑定。
+ * [OUTPUT]: 定义资源协调依赖、目录快照和配置采用标记；资源快照先比较配置修订再比较执行器内版本，接收快照与配置后同步工具身份；展示清单原子写入并记录错误，部署身份与客户端展示及输出语言纳入热更新指纹，采用凭证记为新会话默认绑定。
  * [POS]: 资源协调器的组合边界；准备、激活、选择及状态投影由职责文件承接。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -172,6 +172,7 @@ func (r *Resources) library() *Library { return r.deps.library }
 // decorate 按会话把部署身份与在线能力装进配置；普通与单轮会话共用。
 func (r *Resources) decorate(config *engine.ResourceConfig, preferences store.ResourcePreferences, scope CapabilityScope, expert *CompiledExpert, language string) *engine.ResourceConfig {
 	config.Identity = r.identity()
+	config.ResponseLanguage = language
 	config.ExpertDisplay = expertDisplay(expert, language)
 	if r.deps.capabilities == nil {
 		return config
