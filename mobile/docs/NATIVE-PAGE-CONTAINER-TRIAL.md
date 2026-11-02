@@ -55,3 +55,11 @@
 Android 另在 `MainActivity.onCreate` 显式把 `navigationBarColor` 写成透明并关闭 `isNavigationBarContrastEnforced`（系统对比蒙层会给浅色内容垫一层灰），不依赖 RN 的默认开关。
 
 真机（魅族、小米）截图确认：任务列表与对话内容现在一直铺到屏幕底，手势条直接压在内容上，没有断开的色带。
+
+## 鸿蒙键盘双层让位
+
+鸿蒙真机截图：键盘弹起后输入卡片被抬到离键盘很远的位置，中间空出一大块。
+
+原因：`RNApp` 的根节点声明了 `expandSafeArea([KEYBOARD])`，铺到键盘下方；而 `NativeNavigation` 是它的兄弟节点，没有这个声明，键盘弹起时被 ArkUI 压扁。JS 的 `NativePage` 又按键盘高度补了一次 padding —— 原生缩一次、JS 再让一次，两层叠加。
+
+改法：`NativeNavigation` 根节点同样声明 `.expandSafeArea([SafeAreaType.KEYBOARD])`，原生层始终铺满，由 JS 的 padding 统一让位，两边只让一次。
