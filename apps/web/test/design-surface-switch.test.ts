@@ -27,8 +27,8 @@ test('PPT navigation exposes preview and expands all auxiliary entries for keybo
     active: 'canvas', deck: true, terminalAvailable: false, onCanvas() {}, onBrowser() {}, onPreview() {}, onWorkspace() {},
   })))
   const nav = container.querySelector('nav')!
-  assert.deepEqual([...nav.querySelectorAll(':scope > button')].map(button => button.textContent?.trim()), ['画布', '预览'])
-  assert.deepEqual([...nav.querySelectorAll('.design-surface-secondary button')].map(button => button.textContent?.trim()), ['浏览器', '变更', '文件', '终端'])
+  assert.deepEqual([...nav.querySelectorAll(':scope > button')].map(button => button.textContent?.trim()), ['画布'])
+  assert.deepEqual([...nav.querySelectorAll('.design-surface-secondary button')].map(button => button.textContent?.trim()), ['预览', '浏览器', '文件', '变更', '终端'])
   assert.ok(nav.classList.contains('is-deck'), 'PPT 展开组获得额外浏览器入口所需的宽度')
   assert.equal(nav.classList.contains('is-keyboard-expanded'), false)
   const preview = nav.querySelector<HTMLButtonElement>('[aria-label="预览"]')!
@@ -172,7 +172,9 @@ for (const deck of [false, true]) for (const mode of ['plain', 'preview', 'resea
     for (const [tool, label] of Object.entries(labels)) {
       const nav = pane(tool).querySelector('nav')!
       assert.ok(nav, `${label}不能因 PPT 精简模式丢掉导航`)
-      assert.deepEqual([...nav.querySelectorAll(':scope > button')].map(button => button.textContent?.trim()), ['画布', label])
+      const base = ['画布', ...(deck ? ['预览'] : []), '浏览器', '文件', '变更', '终端']
+      assert.deepEqual([...nav.querySelectorAll('button')].map(button => button.textContent?.trim()), [label, ...base.filter(item => item !== label)], '当前项在最前，其余保持相对顺序')
+      assert.deepEqual([...nav.querySelectorAll(':scope > button')].map(button => button.textContent?.trim()), [label])
       assert.equal(nav.querySelector(`button[aria-label="${label}"]`)?.getAttribute('aria-pressed'), 'true')
       assert.equal(pane(tool).querySelectorAll('.design-tool-close').length, 1, `${label}只保留一个面板关闭按钮`)
     }

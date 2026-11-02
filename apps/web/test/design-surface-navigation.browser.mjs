@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实主区组件、生产 CSS、隔离预览运行时与 Playwright。
- * [OUTPUT]: 验证普通/PPT 的文件、变更及浏览器导航、唯一关闭入口、原位切换与草稿保留，覆盖四主题及宽窄窗口；保留 PDF 工具栏紧凑高度检查。
+ * [OUTPUT]: 验证普通/PPT 的当前项置首、其余入口相对顺序、唯一关闭入口、原位切换与草稿保留，覆盖四主题及宽窄窗口；保留 PDF 工具栏紧凑高度检查。
  * [POS]: 浏览器验收；node apps/web/test/design-surface-navigation.browser.mjs，不连接真实账号或生成任务。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -68,9 +68,9 @@ try {
     for (const deck of [false, true]) {
       await visit(deck)
       await checkPosition()
-      assert.deepEqual(await nav.getByRole('button').allTextContents(), ['画布', '文件'])
+      assert.deepEqual(await nav.getByRole('button').allTextContents(), ['文件'])
       await nav.hover()
-      assert.deepEqual(await nav.getByRole('button').allTextContents(), ['画布', '文件', ...(deck ? ['预览'] : []), '浏览器', '变更', '终端'])
+      assert.deepEqual(await nav.getByRole('button').allTextContents(), ['文件', '画布', ...(deck ? ['预览'] : []), '浏览器', '变更', '终端'])
       assert.equal(await nav.getByRole('button', { name: '终端', exact: true }).isDisabled(), true)
       await collapse()
       await page.keyboard.press('Tab')
@@ -78,16 +78,16 @@ try {
       await switchTo('画布')
       await page.getByRole('textbox', { name: '画布草稿' }).fill('跨视图保留的草稿')
       await switchTo('变更')
-      assert.deepEqual(await nav.getByRole('button').allTextContents(), ['画布', '变更'])
+      assert.deepEqual(await nav.getByRole('button').allTextContents(), ['变更'])
       assert.equal(await page.locator('section[data-tool="changes"] .design-tool-close:visible').count(), 1)
       await switchTo('画布')
-      assert.deepEqual(await nav.getByRole('button').allTextContents(), ['画布', deck ? '预览' : '浏览器'])
+      assert.deepEqual(await nav.getByRole('button').allTextContents(), ['画布'])
       await switchTo('浏览器')
       await page.locator('.design-browser-nav:visible').waitFor({ timeout: 5000 }).catch(async error => {
         console.error(JSON.stringify({ theme, width, deck, failures, panels: await page.locator('.workbench-pane:visible').evaluateAll(nodes => nodes.map(node => ({ tool: node.dataset.tool, text: node.textContent?.slice(0, 600) }))) }))
         throw error
       })
-      assert.deepEqual(await nav.getByRole('button').allTextContents(), ['画布', '浏览器'])
+      assert.deepEqual(await nav.getByRole('button').allTextContents(), ['浏览器'])
       assert.equal(await page.locator('.design-browser-tabs .design-browser-globe').count(), 0, '不能重复显示旧浏览器入口')
       assert.equal(await page.locator('.design-browser-tab-add:visible').count(), deck ? 0 : 1, 'PPT 仍保留精简模式')
       const close = page.locator('section[data-tool="browser"] .design-tool-close:visible')
@@ -97,7 +97,7 @@ try {
       assert.ok(bounds.x >= pane.x && bounds.x + bounds.width <= pane.x + pane.width && bounds.y >= pane.y && bounds.y + bounds.height <= pane.y + 48, '关闭按钮位于面板右上角且不被裁切')
       await page.screenshot({ path: resolve(output, `navigation-${deck ? 'ppt' : 'ordinary'}-${theme}-${width}.png`), fullPage: true })
       await switchTo('文件')
-      assert.deepEqual(await nav.getByRole('button').allTextContents(), ['画布', '文件'])
+      assert.deepEqual(await nav.getByRole('button').allTextContents(), ['文件'])
       assert.equal(await nav.getByRole('button', { name: '文件', exact: true }).getAttribute('aria-pressed'), 'true')
       await switchTo('画布')
       assert.equal(await page.getByRole('textbox', { name: '画布草稿' }).inputValue(), '跨视图保留的草稿')
