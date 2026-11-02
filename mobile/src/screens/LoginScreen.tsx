@@ -19,6 +19,7 @@ import {
 } from 'react-native';
 import { HapticPressable } from '../ui/HapticPressable';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useBottomBarInset } from '../ui/keyboard';
 
 import { AuthWaitCard } from '../components/AuthWaitCard';
 import { BottomSheet } from '../components/BottomSheet';
@@ -414,6 +415,8 @@ export function LoginScreen({
 
   // 全屏出血：自己算安全区，顶部标题贴着状态栏下沿。
   const insets = useSafeAreaInsets();
+  // 根容器只让键盘；账号页底部的「添加服务器」自己让出系统导航区。
+  const barInset = useBottomBarInset();
 
   /**
    * 场景切换：list ↔ add。
@@ -808,8 +811,8 @@ export function LoginScreen({
         <View
           style={[
             styles.footer,
-            // 根容器已让出导航栏，这里只留按钮与底边之间的呼吸
-            { paddingBottom: theme.space.gap },
+            // 系统导航区由这一层让出，根容器只让键盘
+            { paddingBottom: theme.space.gap + barInset },
           ]}>
           <HapticPressable
             accessibilityRole="button"

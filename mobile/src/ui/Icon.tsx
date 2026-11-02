@@ -184,8 +184,24 @@ export function Icon({
         );
       }
       case 'close': {
+        /*
+          两条斜线必须绕**同一个中心**交叉。
+
+          它们原来作为兄弟节点排在纵向容器里：先上下错开 stroke 的高度，
+          再各自绕自身中点旋转，于是画出来是一个错位的「X」——
+          在弹层右上角的小按钮里看起来像只画了一半（真机截图确认）。
+          改成绝对定位居中，两条线的中点重合，旋转后才是完整对角。
+        */
         const length = size * 0.62;
-        const line = { width: length, height: stroke, borderRadius: stroke / 2, backgroundColor: color };
+        const line = {
+          position: 'absolute' as const,
+          width: length,
+          height: stroke,
+          top: (size - stroke) / 2,
+          left: (size - length) / 2,
+          borderRadius: stroke / 2,
+          backgroundColor: color,
+        };
         return (
           <>
             <View style={[line, { transform: [{ rotate: '45deg' }] }]} />

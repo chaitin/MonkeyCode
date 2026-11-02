@@ -681,11 +681,11 @@ describe('ChatScreen', () => {
     expect(all.join('')).toContain('启动任务');
   });
 
-  it('最后一条助手消息显示复制 / 编辑 / 重试操作行', async () => {
+  it('最后一条助手消息只显示复制操作', async () => {
     const rendered = await renderChat();
-    expect(texts(rendered)).toEqual(
-      expect.arrayContaining(['复制', '编辑', '重试']),
-    );
+    const all = texts(rendered);
+    expect(all).toEqual(expect.arrayContaining(['复制']));
+    expect(all).not.toEqual(expect.arrayContaining(['编辑', '重试']));
   });
 
   it('副标题用助手消息的 endedAt 说「已完成于 X 分钟前」', async () => {
@@ -727,6 +727,69 @@ describe('标题栏状态回查', () => {
 });
 
 /* ---------------- T23 运行中排队 ---------------- */
+
+describe('停止本轮', () => {
+  /** 取出真正发出去的 session/cancel 调用参数。 */
+  const cancelCalls = (): Record<string, unknown>[] =>
+    (fake.client.request as jest.Mock).mock.calls
+      .filter(([method]) => method === 'session/cancel')
+      .map(([, params]) => params as Record<string, unknown>);
+
+  it('状态通知把执行标识放在 state 子对象里，停止时也要带上去', async () => {
+    const rendered = await renderChat();
+
+    /*
+      runtime 的 writeState 把增量放在 `state` 里：
+      {"sessionId": "...", "state": {"executionId": "..."}}。
+      只读顶层会永远拿不到标识，取消就被服务端回 Invalid params。
+    */
+    await ReactTestRenderer.act(async () => {
+      emit(fake, '_monkeyai/session/state', {
+        sessionId: SESSION,
+        state: { executionId: 'exec-nested', status: 'running' },
+      });
+      await flush();
+    });
+
+    const stop = rendered.root.find(
+      node => node.props.testID === 'chat-stop' && typeof node.props.onPress === 'function',
+    );
+    await ReactTestRenderer.act(async () => {
+      stop.props.onPress();
+      await flush();
+    });
+
+    const calls = cancelCalls();
+    expect(calls).toHaveLength(1);
+    const meta = calls[0]._meta as { operationId: string; executionId: string };
+    expect(meta.executionId).toBe('exec-nested');
+    expect(meta.operationId).toBeTruthy();
+  });
+
+  it('没有执行标识时不发请求，把原因说给用户', async () => {
+    const rendered = await renderChat();
+
+    await ReactTestRenderer.act(async () => {
+      emit(fake, '_monkeyai/session/state', {
+        sessionId: SESSION,
+        state: { status: 'running' },
+      });
+      await flush();
+    });
+
+    const stop = rendered.root.find(
+      node => node.props.testID === 'chat-stop' && typeof node.props.onPress === 'function',
+    );
+    await ReactTestRenderer.act(async () => {
+      stop.props.onPress();
+      await flush();
+    });
+
+    // 发了也只会拿到 missing_execution_id，不如本地直接说清原因
+    expect(cancelCalls()).toHaveLength(0);
+    expect(texts(rendered).join('')).toContain('执行标识');
+  });
+});
 
 describe('T23 本轮执行中继续输入会排队', () => {
   it('运行中发送走 session/queue，不在界面上假装已经发出', async () => {

@@ -42,6 +42,7 @@ describe('IconGlyph 字形表', () => {
     // 直接读字体文件的 cmap 太依赖 Node 侧解析，这里锁住与脚本输出的对照值：
     // scripts/generate-icon-font.py 每次运行都会打印同一张表
     expect(ICON_GLYPHS).toEqual({
+      'arrow-up': 0xf114,
       check: 0xf12b,
       'chevron-down': 0xf12e,
       'chevron-up': 0xf131,

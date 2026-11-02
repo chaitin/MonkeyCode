@@ -148,6 +148,25 @@ describe('SessionWriter.cancel', () => {
     expect(meta.executionId).toBe('exec-9');
     expect(meta.operationId).toBeTruthy();
   });
+
+  /*
+    执行标识只能从状态通知里拿到：通知晚到或对端是旧引擎时它是空的。
+    这时必须仍然发一次取消——静默不发就是「点了停止没反应」。
+  */
+  it('没有执行标识时也发取消，只是不带 executionId', async () => {
+    const { client, calls } = fakeClient({});
+    const writer = new SessionWriter({ client });
+    await writer.cancel('s1', null);
+
+    expect(calls[0].method).toBe('session/cancel');
+    expect(calls[0].params.sessionId).toBe('s1');
+    const meta = calls[0].params._meta as {
+      operationId: string;
+      executionId?: string;
+    };
+    expect(meta.executionId).toBeUndefined();
+    expect(meta.operationId).toBeTruthy();
+  });
 });
 
 describe('SessionWriter.answerPermission', () => {

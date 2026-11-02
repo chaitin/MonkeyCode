@@ -26,6 +26,7 @@ import {
 } from 'react-native';
 import { HapticPressable } from '../ui/HapticPressable';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useBottomBarInset } from '../ui/keyboard';
 
 import { createLogger, describeError } from '../lib/log';
 import { errorTextOf } from '../lib/error-text';
@@ -143,6 +144,8 @@ export function NewTaskScreen({
   const theme = useTheme();
   const styles = useStyles(makeStyles);
   const insets = useSafeAreaInsets();
+  // 根容器只让键盘；贴底的操作区自己让出系统导航区。
+  const barInset = useBottomBarInset();
   const scrollY = useRef(new Animated.Value(0)).current;
 
   // 列表页与新建页共用同一条 ACP 连接：hook 负责把「当前活动运行时」挂上，
@@ -616,8 +619,8 @@ export function NewTaskScreen({
         </View>
       </Animated.ScrollView>
 
-      {/* 底部固定区：导航栏让位由 App 根容器统一处理 */}
-      <View style={styles.footer}>
+      {/* 底部固定区：导航栏让位由这一层自己做，根容器只让键盘 */}
+      <View style={[styles.footer, { paddingBottom: theme.space.lg + barInset }]}>
         <Text style={styles.hint}>{PERMISSION_HINT}</Text>
         <View style={styles.sendRow}>
           <HapticPressable

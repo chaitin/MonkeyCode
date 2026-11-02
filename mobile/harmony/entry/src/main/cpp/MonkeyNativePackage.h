@@ -101,9 +101,20 @@ class MonkeySystemBarsTurboModule : public ArkTSTurboModule {
  * 新增模块时在这里加一条分支即可；ArkTS 侧对应位置见
  * harmony/entry/src/main/ets/PackageProvider.ets。
  */
+class MonkeyNativeNavigationTurboModule : public ArkTSTurboModule {
+ public:
+  MonkeyNativeNavigationTurboModule(const ArkTSTurboModule::Context ctx, const std::string name)
+      : ArkTSTurboModule(ctx, name) {
+    methodMap_ = { ARK_ASYNC_METHOD_METADATA(navigate, 1), ARK_ASYNC_METHOD_METADATA(isPageReady, 1) };
+  }
+};
+
 class MonkeyTurboModuleFactoryDelegate : public TurboModuleFactoryDelegate {
  public:
   SharedTurboModule createTurboModule(Context ctx, const std::string& name) const override {
+    if (name == "MonkeyNativeNavigation") {
+      return std::make_shared<MonkeyNativeNavigationTurboModule>(ctx, name);
+    }
     if (name == "MonkeyKeychain") {
       return std::make_shared<MonkeyKeychainTurboModule>(ctx, name);
     }

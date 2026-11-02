@@ -183,13 +183,18 @@ export class SessionWriter {
   /**
    * 取消当前这一轮。
    *
-   * 远程必须带 operationId 与 executionId（或 preparationId），
-   * 服务端用它定位具体执行，避免误停下一轮。
+   * 新引擎带 executionId（或 preparationId）做条件取消，避免误停下一轮；
+   * 但执行标识只能从状态通知里拿到，通知晚到或对端是旧引擎时它就是空的。
+   * 那种情况下仍然发一次不带标识的取消——旧引擎只认这一种，
+   * 新引擎也会按「当前这一轮」处理，比什么都不发好。
    */
-  async cancel(sessionId: string, executionId: string): Promise<void> {
+  async cancel(sessionId: string, executionId?: string | null): Promise<void> {
     await this.client.request('session/cancel', {
       sessionId,
-      _meta: { operationId: uuidV4(), executionId },
+      _meta: {
+        operationId: uuidV4(),
+        ...(executionId ? { executionId } : {}),
+      },
     });
   }
 

@@ -1,6 +1,6 @@
 /** 共用导航 API；鸿蒙由 Metro harmony.alias 切到适配包。 */
 import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
-import { Platform, StyleSheet, View } from 'react-native';
+import { NativeModules, Platform, StyleSheet, View } from 'react-native';
 import {
   NavigationContainer,
   StackActions,
@@ -15,6 +15,9 @@ import { navigationOperation, routeIdentity } from './native-navigation';
 import { useTheme } from './ThemeProvider';
 import { useIsFocused } from '@react-navigation/native';
 import { HeaderEffectsContext } from './header-effects';
+import { AndroidPageNavigator } from './AndroidPageNavigator';
+import { HarmonyPageNavigator } from './HarmonyPageNavigator';
+import { harmonyNativeNavigation } from './harmony-native-navigation';
 
 const Stack = createNativeStackNavigator<ParamListBase>();
 const names = Object.keys(ROUTE_DEPTH);
@@ -37,7 +40,7 @@ function SceneEffects({ transitioning, children }: { transitioning: boolean; chi
  */
 const HARMONY_SIMPLE_STACK = (Platform.OS as string) === 'harmony';
 
-export function RouteNavigator({
+function LegacyRouteNavigator({
   route,
   onRouteChange,
   renderScene,
@@ -201,3 +204,10 @@ const styles = StyleSheet.create({
   /** 简化栈的容器：占满父级，底色跟主题走（否则露出窗口黑底） */
   simple: { flex: 1 },
 });
+
+export function RouteNavigator(props: React.ComponentProps<typeof LegacyRouteNavigator>) {
+  if (harmonyNativeNavigation) return <HarmonyPageNavigator {...props} />;
+  return Platform.OS === 'android' && NativeModules.NativePageTrial?.enabled === true
+    ? <AndroidPageNavigator {...props} />
+    : <LegacyRouteNavigator {...props} />;
+}

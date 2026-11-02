@@ -116,3 +116,19 @@ export function useBottomInset(): number {
   const insets = useContext(SafeAreaInsetsContext);
   return insets?.bottom ?? 0;
 }
+
+/**
+ * 贴底控件 / 滚动内容要额外让出的系统导航区。
+ *
+ * 根容器只让键盘，不再统一让导航栏——否则页面底部会留出一条与内容断开、
+ * 只涂页面底色的色带，看起来像多了一条不透明的导航栏（内容不能滚到它下面）。
+ * 现在内容一直铺到屏幕底（导航栏本身透明），由每个贴底元素自己让出这一截。
+ *
+ * 键盘弹起时根容器已经按「屏幕底到键盘顶」让位（那一段含导航栏），
+ * 这里必须归零，否则输入框与键盘之间会多出一条空白。
+ */
+export function useBottomBarInset(): number {
+  const insets = useContext(SafeAreaInsetsContext);
+  const keyboard = useKeyboardHeight();
+  return keyboard > 0 ? 0 : insets?.bottom ?? 0;
+}

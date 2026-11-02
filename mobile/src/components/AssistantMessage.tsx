@@ -364,21 +364,15 @@ function formatClock(at: number): string {
 interface ActionRowProps {
   /** 本条消息的正文，复制时写进剪贴板 */
   text: string;
-  modelLabel?: string;
-  totalTokens?: number;
 }
 
 /**
  * 消息底部操作。
  *
- * 复制已接系统剪贴板；编辑与重试本阶段只提示「待接入」，
- * 不伪造协议调用——协议入口在 session/writer，尚未开放。
+ * 只保留复制：编辑与重试当时只是「待接入」占位，模型名与 token 用量
+ * 也一起撤掉——这三样都在分走正文的注意力，而正文才是要读的东西。
  */
-function ActionRow({
-  text,
-  modelLabel,
-  totalTokens,
-}: ActionRowProps): React.JSX.Element {
+function ActionRow({ text }: ActionRowProps): React.JSX.Element {
   const styles = useStyles(makeStyles);
   const theme = useTheme();
   const [copied, setCopied] = useState(false);
@@ -417,15 +411,6 @@ function ActionRow({
     timer.current = setTimeout(() => setCopied(false), 1600);
   }, [text]);
 
-  const meta = [
-    modelLabel ? modelLabel : '',
-    typeof totalTokens === 'number' && totalTokens > 0
-      ? `${totalTokens.toLocaleString()} tok`
-      : '',
-  ]
-    .filter(Boolean)
-    .join(' · ');
-
   return (
     <View style={styles.acts} testID="assistant-actions">
       <HapticPressable
@@ -433,44 +418,17 @@ function ActionRow({
         accessibilityLabel="复制回答"
         testID="assistant-copy"
         onPress={copy}
+        hitSlop={6}
         style={({ pressed }) => [styles.act, pressed && styles.pressed]}>
-        <View style={styles.actGlyph}>
-          <IconGlyph
-            name="copy"
-            size={13}
-            color={copied ? theme.color.success : theme.color.textMuted}
-          />
-        </View>
+        <IconGlyph
+          name="copy"
+          size={13}
+          color={copied ? theme.color.success : theme.color.textMuted}
+        />
         <Text style={[styles.actText, copied && styles.actDone]}>
           {copied ? '已复制' : '复制'}
         </Text>
       </HapticPressable>
-
-      <HapticPressable
-        accessibilityRole="button"
-        accessibilityLabel="编辑并重发这条消息"
-        testID="assistant-edit"
-        onPress={() => showToast('编辑功能待接入')}
-        style={({ pressed }) => [styles.act, pressed && styles.pressed]}>
-        <View style={styles.actGlyph}>
-          <IconGlyph name="edit" size={13} color={theme.color.textMuted} />
-        </View>
-        <Text style={styles.actText}>编辑</Text>
-      </HapticPressable>
-
-      <HapticPressable
-        accessibilityRole="button"
-        accessibilityLabel="重新生成回答"
-        testID="assistant-retry"
-        onPress={() => showToast('重试功能待接入')}
-        style={({ pressed }) => [styles.act, pressed && styles.pressed]}>
-        <View style={styles.actGlyph}>
-          <IconGlyph name="retry" size={13} color={theme.color.textMuted} />
-        </View>
-        <Text style={styles.actText}>重试</Text>
-      </HapticPressable>
-
-      {meta ? <Text style={styles.actMeta}>{meta}</Text> : null}
     </View>
   );
 }
@@ -482,9 +440,11 @@ export interface AssistantMessageProps {
   toolCalls: Record<string, ToolCallDetail>;
   /** 是否最后一条助手消息：只有它显示底部操作行 */
   isLast?: boolean;
-  /** 模型短名，例如 Sonnet 4.5；未传则不显示 */
+  /*
+    模型短名与 token 用量已不再展示，但调用方仍在传：保留这两个可选字段
+    只为不在本次改动里牵动 ChatScreen 的入参，界面不再读取它们。
+  */
   modelLabel?: string;
-  /** 本轮 token 用量；未传则不显示 */
   totalTokens?: number;
   /** 助手角色（昵称 + 头像）；未传则显示默认名与品牌块 */
   role?: AssistantRole | null;
@@ -497,8 +457,6 @@ export function AssistantMessage({
   message,
   toolCalls,
   isLast = false,
-  modelLabel,
-  totalTokens,
   role,
   resolveLink,
 }: AssistantMessageProps): React.JSX.Element {
@@ -538,11 +496,7 @@ export function AssistantMessage({
       {message.streaming ? <Text style={styles.streaming}>…</Text> : null}
 
       {isLast ? (
-        <ActionRow
-          text={plainText}
-          modelLabel={modelLabel}
-          totalTokens={totalTokens}
-        />
+        <ActionRow text={plainText} />
       ) : null}
     </View>
   );
@@ -660,32 +614,26 @@ const makeStyles = (theme: Theme) =>
     pressed: { opacity: 0.7 },
 
     /* 操作行 */
+    /*
+      只留一个复制按钮：不再有顶部分割线、编辑 / 重试、模型名。
+      这三个都在抢正文的注意力，而且编辑与重试当时只是占位提示（点了只弹「待接入」）。
+    */
     acts: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: theme.space.xxs,
-      marginTop: theme.space.gap,
-      paddingTop: theme.space.sm + 1,
-      borderTopWidth: theme.hairline,
-      borderTopColor: theme.color.border,
+      marginTop: theme.space.sm,
     },
     act: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: theme.space.xs + 1,
       height: 28,
-      paddingHorizontal: theme.space.sm + 1,
+      // 左对齐到正文边缘，去掉内距避免图标比正文往右缩进
+      paddingRight: theme.space.sm,
       borderRadius: 8,
     },
-    actGlyph: { width: 13, height: 13, justifyContent: 'center' },
     actText: { fontSize: theme.font.meta, color: theme.color.textMuted },
     actDone: { color: theme.color.success },
-    actMeta: {
-      marginLeft: 'auto',
-      fontFamily: monoFont,
-      fontSize: theme.font.micro,
-      color: theme.color.textFaint,
-    },
   });
 
 export default AssistantMessage;

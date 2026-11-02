@@ -35,6 +35,8 @@ FAMILY = "MonkeyIcon"
 
 # 需要打包的字形。键名即 IconGlyph 的 name，值必须存在于 Feather glyphmap。
 GLYPHS = [
+    # 发送键的箭头：字体字形比 View 几何画的细线更沉，圆角方块里更稳
+    "arrow-up",
     "check",
     "chevron-down",
     "chevron-up",

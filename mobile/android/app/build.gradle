@@ -84,6 +84,8 @@ android {
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 26103101
         versionName "26.1031.1"
+        // 原生页面容器试点仅显式构建启用，不影响常规产物。
+        buildConfigField "boolean", "NATIVE_PAGE_TRIAL", System.getenv("NATIVE_PAGE_TRIAL") == "1" ? "true" : "false"
     }
     signingConfigs {
         debug {

@@ -21,13 +21,15 @@ export interface ModePickerProps {
   /**
    * chip：文字胶囊（旧布局，输入框上方的控件行）。
    * icon：只有盾牌图标（原型 07 的输入框工具条），模式名放在无障碍标签里。
+   * trust：发送键左侧的信任等级，展开仍是同一个模式弹层。
+   * toggle：发送键左侧的开关，点一下就在「自动」与「完全信任」之间切换，不弹层。
    */
-  variant?: 'chip' | 'icon';
+  variant?: 'chip' | 'icon' | 'trust' | 'toggle';
 }
 
 /** 已知模式的中文名。服务端给的 name 优先，这里只兜底没给名字的情况。 */
 const MODE_TEXT: Record<string, { label: string; hint: string }> = {
-  auto: { label: '自动', hint: '由执行设备判断是否需要确认' },
+  auto: { label: '自动审批', hint: '由执行设备判断是否需要确认' },
   default: { label: '默认', hint: '改动文件、执行命令前先询问' },
   plan: { label: '计划', hint: '只读分析，不修改任何文件' },
   bypassPermissions: { label: '免审批', hint: '所有操作直接执行，不再询问' },
@@ -40,6 +42,19 @@ function modeLabel(id: string, fallback: string): string {
 /** 免审批是最危险的一档，需要独立的视觉提示，不能和普通模式长得一样。 */
 export function isDangerousMode(id: string): boolean {
   return id === 'bypassPermissions';
+}
+
+/**
+ * 信任等级：把多个执行模式压成用户能一眼分清的两种态度。
+ *
+ * 服务端给的是 auto / default / plan / bypassPermissions 四档，但它们对用户
+ * 只有一件事要判断——「会不会先问我」。免审批之外全部算部分信任：会问、
+ * 或者干脆只读。显示层用两档，弹层里仍保留每个模式的完整说明。
+ */
+export function trustLabel(id: string): { label: string; dangerous: boolean } {
+  return isDangerousMode(id)
+    ? { label: '完全信任', dangerous: true }
+    : { label: '部分信任', dangerous: false };
 }
 
 export function ModePicker({
@@ -70,19 +85,60 @@ export function ModePicker({
     current?.name ?? modes.currentModeId,
   );
   const dangerous = isDangerousMode(modes.currentModeId);
+  const trust = trustLabel(modes.currentModeId);
+
+  /*
+    toggle：发送键左侧的两档开关。
+
+    用户只需要回答一件事——「会不会先问我」。所以面板只留两个落点：
+    当前危险就切回安全档，否则切到完全信任。安全档优先回到「自动」，
+    服务端没给 auto 时退到第一个非免审批的模式，避免切出一个不存在的档。
+  */
+  if (variant === 'toggle') {
+    const safeMode =
+      modes.availableModes.find(mode => mode.id === 'auto') ??
+      modes.availableModes.find(mode => !isDangerousMode(mode.id));
+    // 服务端根本没有免审批档时这个开关无事可做，整块不渲染
+    if (!safeMode) return null;
+
+    return (
+      <HapticPressable
+        accessibilityRole="switch"
+        accessibilityLabel="完全信任"
+        accessibilityHint={dangerous ? '当前所有操作直接执行，点按改回自动审批' : '点按后所有操作直接执行，不再询问'}
+        accessibilityState={{ checked: dangerous }}
+        testID="mode-picker-trigger"
+        onPress={() => onSelect(dangerous ? safeMode.id : 'bypassPermissions')}
+        hitSlop={6}
+        style={({ pressed }) => [
+          styles.toggle,
+          dangerous && styles.toggleDanger,
+          pressed && styles.pressed,
+        ]}>
+        <Text style={[styles.toggleText, dangerous && styles.toggleTextDanger]}>
+          {dangerous ? '完全信任' : '自动审批'}
+        </Text>
+      </HapticPressable>
+    );
+  }
 
   return (
     <>
       <HapticPressable
         accessibilityRole="button"
-        accessibilityLabel={`当前模式 ${currentLabel}，点按切换`}
-        accessibilityHint={dangerous ? '免审批模式下所有操作直接执行' : undefined}
+        accessibilityLabel={`当前权限 ${trust.label}，点按切换`}
+        accessibilityHint={dangerous ? '完全信任下所有操作直接执行' : undefined}
         testID="mode-picker-trigger"
         onPress={() => setOpen(true)}
         hitSlop={6}
         style={({ pressed }) => [
-          variant === 'icon' ? styles.icon : styles.chip,
+          variant === 'icon'
+            ? styles.icon
+            : variant === 'trust'
+              ? styles.trust
+              : styles.chip,
           variant === 'chip' && dangerous && styles.chipDanger,
+          variant === 'trust' && dangerous && styles.trustDanger,
           pressed && styles.pressed,
         ]}>
         {variant === 'icon' ? (
@@ -93,6 +149,23 @@ export function ModePicker({
             color={dangerous ? theme.color.danger : theme.color.textSecondary}
             strokeWidth={1.6}
           />
+        ) : variant === 'trust' ? (
+          <>
+            <Icon
+              name="shield"
+              size={13}
+              color={dangerous ? theme.color.danger : theme.color.textMuted}
+              strokeWidth={1.6}
+            />
+            <Text style={[styles.trustText, dangerous && styles.chipTextDanger]}>
+              {trust.label}
+            </Text>
+            <Icon
+              name="chevron-down"
+              size={10}
+              color={dangerous ? theme.color.danger : theme.color.textMuted}
+            />
+          </>
         ) : (
           <>
             <Text style={[styles.chipText, dangerous && styles.chipTextDanger]}>
@@ -129,6 +202,7 @@ export function ModePicker({
                 const hint =
                   mode.description ?? MODE_TEXT[mode.id]?.hint ?? '';
                 const warn = isDangerousMode(mode.id);
+                const tag = trustLabel(mode.id);
                 return (
                   <HapticPressable
                     key={mode.id}
@@ -142,9 +216,14 @@ export function ModePicker({
                       pressed && styles.pressed,
                     ]}>
                     <View style={styles.rowBody}>
-                      <Text style={[styles.rowTitle, warn && styles.rowTitleDanger]}>
-                        {label}
-                      </Text>
+                      <View style={styles.rowHead}>
+                        <Text style={[styles.rowTitle, warn && styles.rowTitleDanger]}>
+                          {label}
+                        </Text>
+                        <Text style={[styles.rowTag, warn && styles.rowTagDanger]}>
+                          {tag.label}
+                        </Text>
+                      </View>
                       {hint ? <Text style={styles.rowHint}>{hint}</Text> : null}
                     </View>
                     {active ? (
@@ -179,6 +258,43 @@ const makeStyles = (theme: Theme) => StyleSheet.create({
     backgroundColor: theme.color.bgSubtle,
   },
   chipDanger: { backgroundColor: theme.color.dangerBg },
+  /*
+    trust：发送键左侧的信任等级。
+    没有底色，只靠文字与一个盾牌——它挨着主色发送键，再铺一层胶囊会抢掉发送的注意力。
+  */
+  trust: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    height: 30,
+    paddingHorizontal: theme.space.xs + 1,
+    borderRadius: theme.radius.pill,
+  },
+  trustDanger: { backgroundColor: theme.color.dangerBg },
+  /*
+    toggle：两档开关。
+    没有图标，只留一行字——盾牌和箭头在小屏上与发送键抢位置，
+    而「自动 / 完全信任」两个词本身已经说清了状态。
+  */
+  toggle: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    height: 30,
+    paddingHorizontal: theme.space.sm,
+    borderRadius: theme.radius.pill,
+  },
+  toggleDanger: { backgroundColor: theme.color.dangerBg },
+  toggleText: {
+    fontSize: theme.font.tiny,
+    fontWeight: theme.weight.medium,
+    color: theme.color.textMuted,
+  },
+  toggleTextDanger: { color: theme.color.danger },
+  trustText: {
+    fontSize: theme.font.tiny,
+    fontWeight: theme.weight.medium,
+    color: theme.color.textMuted,
+  },
   chipText: {
     fontSize: theme.font.tiny,
     fontWeight: theme.weight.medium,
@@ -218,6 +334,25 @@ const makeStyles = (theme: Theme) => StyleSheet.create({
   },
   rowActive: { backgroundColor: theme.color.bgSubtle },
   rowBody: { flex: 1, paddingVertical: theme.space.gap },
+  rowHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.space.sm,
+  },
+  /** 每行的信任等级：说明这一档属于「会问你」还是「直接做」 */
+  rowTag: {
+    fontSize: theme.font.micro,
+    color: theme.color.textFaint,
+    borderWidth: theme.hairline,
+    borderColor: theme.color.border,
+    borderRadius: theme.radius.pill,
+    paddingHorizontal: theme.space.sm - 2,
+    paddingVertical: 1,
+  },
+  rowTagDanger: {
+    color: theme.color.danger,
+    borderColor: theme.color.danger,
+  },
   rowTitle: { fontSize: theme.font.body, color: theme.color.text },
   rowTitleDanger: { color: theme.color.danger },
   rowHint: {

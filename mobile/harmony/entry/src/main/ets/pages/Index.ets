@@ -4,14 +4,18 @@ import {
   RNApp,
   RNOHErrorDialog,
   ResourceJSBundleProvider,
-  RNOHCoreContext
+  RNOHCoreContext,
+  RNOHContext,
+  RNInstance
 } from '@rnoh/react-native-openharmony';
 import { getRNOHPackages } from '../PackageProvider';
+import { NativeNavigation } from '../navigation/NativeNavigation';
 
 @Entry
 @Component
 struct Index {
   @StorageLink('RNOHCoreContext') private rnohCoreContext: RNOHCoreContext | undefined = undefined
+  @State private nativeNavigationContext: RNOHContext | undefined = undefined
 
   /**
    * 拦截系统返回键（手势侧滑 / 三键导航的返回）。
@@ -35,7 +39,7 @@ struct Index {
   }
 
   build() {
-    Column() {
+    Stack() {
       if (this.rnohCoreContext) {
         if (this.rnohCoreContext?.isDebugModeEnabled) {
           RNOHErrorDialog({ ctx: this.rnohCoreContext })
@@ -52,6 +56,9 @@ struct Index {
             enableDebugger: this.rnohCoreContext?.isDebugModeEnabled,
           },
           appKey: "MonkeyAiChat",
+          onSetUp: (instance: RNInstance): void => {
+            this.nativeNavigationContext = RNOHContext.fromCoreContext(this.rnohCoreContext, instance);
+          },
           jsBundleProvider: this.rnohCoreContext?.isDebugModeEnabled ?
             new AnyJSBundleProvider([
               new MetroJSBundleProvider(),
@@ -62,6 +69,9 @@ struct Index {
              */
             new ResourceJSBundleProvider(this.rnohCoreContext.uiAbilityContext.resourceManager, 'hermes_bundle.hbc'),
         })
+        if (this.nativeNavigationContext) {
+          NativeNavigation({ ctx: this.nativeNavigationContext })
+        }
       }
     }
     .height('100%')

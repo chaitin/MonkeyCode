@@ -1451,13 +1451,20 @@ function subscribe(runtime: SessionRuntime, sessionId: string): () => void {
       '_monkeyai/session/state',
       scoped(params => {
         log.info('通知 session/state');
-        const execId = params.executionId;
+        // 通知只带增量字段，且可能把状态塞在 session / state 子对象里，两处都认
+        const nested = asRecord(params.session) ?? asRecord(params.state) ?? {};
+        /*
+          executionId 在 `state.executionId` 里（runtime 侧 writeState 把增量放进
+          state 子对象）。只读顶层 `params.executionId` 会永远是 undefined，
+          于是取消时带不出标识——远程访问要求「operationId + executionId」，
+          服务端直接回 Invalid params（missing_execution_id），
+          用户看到的就是「点停止没反应」。
+        */
+        const execId = params.executionId ?? nested.executionId;
         setExecutionId(
           sessionId,
           typeof execId === 'string' && execId ? execId : null,
         );
-        // 通知只带增量字段，且可能把状态塞在 session / state 子对象里，两处都认
-        const nested = asRecord(params.session) ?? asRecord(params.state) ?? {};
         const status = params.status ?? nested.status;
         if (typeof status === 'string') {
           const next = normalizeChatStatus(status);
@@ -1862,14 +1869,33 @@ export function useChat(
     [sessionId],
   );
 
-  /** 取消本轮。executionId 来自状态通知，缺失时不可取消。 */
+  /**
+   * 取消本轮。
+   *
+   * 远程访问下服务端要求「operationId + executionId（或 preparationId）」，
+   * 缺标识直接回 Invalid params。所以没有标识时**不发**这一枪：
+   * 发了也只会把一条 JSON-RPC 错误糊到界面上。
+   * 但也不能静默——给一条明确提示，说明是标识还没到、可以稍后重试。
+   */
   const cancel = useCallback(async (): Promise<void> => {
     const runtime = active;
+    if (!runtime) return;
     const executionId = scratchOf(sessionId).executionId;
-    if (!runtime || !executionId) return;
+    if (!executionId) {
+      // 状态通知还没到（刚发出第一轮时最常见），本轮标识就还没确定
+      if (bindingMatches(runtime.machineId, sessionId)) {
+        state.error = toError(
+          new Error(
+            '拿不到本轮的执行标识，无法停止：稍后重试；若一直如此，请把执行设备更新到最新版本',
+          ),
+        );
+        emit();
+      }
+      return;
+    }
     try {
       await runtime.writer.cancel(sessionId, executionId);
-      log.info('已请求取消', { executionId });
+      log.info('已请求取消', { executionId: executionId ?? 'unscoped' });
       // 取消成功后立即把状态改成「已中断」：服务端的最终状态可能晚到，
       // 标题栏不该在用户已经点了停止之后还写着「运行中」
       if (bindingMatches(runtime.machineId, sessionId)) {
@@ -1879,6 +1905,11 @@ export function useChat(
       }
     } catch (error) {
       log.error('取消失败', describeError(error));
+      if (bindingMatches(runtime.machineId, sessionId)) {
+        // 让用户看到为什么没停下来，而不是以为按钮坏了
+        state.error = toError(error);
+        emit();
+      }
     }
   }, [sessionId]);
 

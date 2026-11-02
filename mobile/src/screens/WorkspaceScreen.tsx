@@ -79,6 +79,7 @@ import { Icon } from '../ui/Icon';
 import { dockInset, monoFont, type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useBottomBarInset } from '../ui/keyboard';
 import { showToast } from '../ui/toast';
 
 export interface WorkspaceScreenProps {
@@ -211,6 +212,8 @@ function TerminalPane({
 }: TerminalPaneProps): React.JSX.Element {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
+  // 终端输入栏钉在屏幕底：系统导航区由它自己让出。
+  const barInset = useBottomBarInset();
 
   const [loading, setLoading] = useState(true);
   const [unsupported, setUnsupported] = useState(false);
@@ -621,7 +624,7 @@ function TerminalPane({
           styles.terminalInputBar,
           {
             // 让出导航区；绝对定位与 bottom:0 写在 style 里，见 terminalInputBar
-            paddingBottom: theme.space.sm,
+            paddingBottom: theme.space.sm + barInset,
           },
         ]}>
         {controlling ? (

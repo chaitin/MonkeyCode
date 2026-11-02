@@ -17,6 +17,7 @@ import {
 } from 'react-native';
 import { HapticPressable } from '../ui/HapticPressable';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useBottomBarInset } from '../ui/keyboard';
 
 import { Icon } from '../ui/Icon';
 import { monoFont, type Theme } from '../ui/theme';
@@ -91,6 +92,8 @@ export function NoDeviceScreen({
   const theme = useTheme();
   const styles = useStyles(makeStyles);
   const insets = useSafeAreaInsets();
+  // 根容器只让键盘；这一条贴底说明自己让出系统导航区。
+  const barInset = useBottomBarInset();
 
   /*
     定期检测设备是否出现。
@@ -244,8 +247,8 @@ export function NoDeviceScreen({
       <View
         style={[
           styles.footer,
-          // 根容器已让出系统导航栏，这里只留内容与底部的呼吸
-          { paddingBottom: theme.space.gap + 6 },
+          // 系统导航区由这一层让出，根容器只让键盘
+          { paddingBottom: theme.space.gap + 6 + barInset },
         ]}>
         <Text style={styles.footerHint}>
           安装完成后会自动检测，无需手动刷新

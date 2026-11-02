@@ -32,6 +32,8 @@ export const ICON_FONT_FAMILY = 'MonkeyIcon';
  * 这里的数值必须与生成的 MonkeyIcon.ttf 的 cmap 一致，改了会显示成豆腐块。
  */
 export const ICON_GLYPHS = {
+  // 发送键：Feather 的 arrow-up，比自绘细线箭头更实、在圆角方块里更稳
+  'arrow-up': 0xf114,
   check: 0xf12b,
   'chevron-down': 0xf12e,
   'chevron-up': 0xf131,

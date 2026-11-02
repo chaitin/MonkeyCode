@@ -171,14 +171,12 @@ describe('Composer', () => {
     expect(byTestId(tree, 'mode-stub').props.children).toBe('自动');
   });
 
-  it('附件与引用文件按钮各自回调', async () => {
+  it('附件按钮回调；引用文件入口已移除', async () => {
     const onOpenActions = jest.fn();
-    const onReferenceFile = jest.fn();
     const tree = await render(
       <Composer
         sending={false}
         onOpenActions={onOpenActions}
-        onReferenceFile={onReferenceFile}
         onSend={jest.fn()}
         onCancel={jest.fn()}
       />,
@@ -186,11 +184,9 @@ describe('Composer', () => {
     await ReactTestRenderer.act(async () => {
       tappable(tree, 'chat-actions').props.onPress();
     });
-    await ReactTestRenderer.act(async () => {
-      tappable(tree, 'chat-reference').props.onPress();
-    });
     expect(onOpenActions).toHaveBeenCalled();
-    expect(onReferenceFile).toHaveBeenCalled();
+    // 左下角此前有两个按钮（附件 + 引用），引用那一个已按设计撤掉
+    expect(tree.root.findAll(node => node.props.testID === 'chat-reference')).toHaveLength(0);
   });
 
   it('未传回调时不渲染对应的工具条按钮', async () => {

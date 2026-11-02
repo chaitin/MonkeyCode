@@ -23,6 +23,7 @@ class MainApplication : Application(), ReactApplication {
           // 设备信息：客户端上报要真实 ABI 与机型，RN 的 Platform 常量里都没有
           add(DeviceInfoPackage())
           add(HeaderBlurPackage())
+          add(NativePagePackage())
         },
     )
   }

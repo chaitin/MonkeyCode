@@ -51,6 +51,7 @@ import FileTransferPackage from './filetransfer/FileTransferPackage';
   避免覆盖此模块的设置。
 */
 import MonkeySystemBarsPackage from './systembars/MonkeySystemBarsPackage';
+import NativeNavigationPackage from './navigation/NativeNavigationPackage';
 
 export function getRNOHPackages(ctx: RNPackageContext): RNOHPackage[] {
   return [
@@ -63,5 +64,6 @@ export function getRNOHPackages(ctx: RNPackageContext): RNOHPackage[] {
     new KeychainPackage(ctx),
     new FileTransferPackage(ctx),
     new MonkeySystemBarsPackage(ctx),
+    new NativeNavigationPackage(ctx),
   ];
 }

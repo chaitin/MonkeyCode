@@ -1311,16 +1311,21 @@ function AppShell({
   const keyboardPad = keyboardInset(keyboard);
 
   /*
-    根容器统一让出底部空间：键盘弹起时让给键盘，否则让给系统导航栏。
+    根容器只让键盘，不再统一让出系统导航栏。
 
-    为什么放在根上而不是各页自己加：
-    1. 页面全部按 edge-to-edge 绘制，内容会一直铺到屏幕最底部；
-       逐页处理时只要漏一处，那一页的按钮就被三大金刚键盖住
-       （实测：任务列表的行、对话页的工具条、新建任务的「开始任务」三处都踩过）。
-    2. 高度必须来自机器的真实测量，不能写死：手势导航约 16–24dp，
-       三键导航约 48dp，厂商还会再改。useSafeAreaInsets 给的就是当前机器的值。
-    */
-  const bottomPad = Math.max(insets.bottom, keyboardPad);
+    以前这里用 max(insets.bottom, keyboardPad) 保底：页面底部因此留出
+    一条只涂页面底色的色带，列表滚到那里就被硬切，看起来像导航栏不透明。
+    导航栏本身是透明的（edge-to-edge），正确做法是内容一直铺到屏幕底，
+    由贴底元素各自用 useBottomBarInset() 让出一截。
+  */
+
+  /*
+    根容器只让键盘：键盘必须整体让位，否则输入框被盖住。
+
+    系统导航栏（手势条 / 三键）不再在这里统一让：那是页面内部的事，
+    由贴底元素各自用 useBottomBarInset() 处理；否则页面底部会多出一条
+    只涂底色的色带，列表滚到那里被硬切，像导航栏不透明。
+  */
 
   /** 深色底的页面：状态栏用浅色字。 */
   const darkStatusBar = theme.mode === 'dark';
@@ -1329,7 +1334,7 @@ function AppShell({
     <View
       style={[
         styles.root,
-        { backgroundColor: theme.color.bg, paddingBottom: bottomPad },
+        { backgroundColor: theme.color.bg, paddingBottom: keyboardPad },
       ]}
     >
       <StatusBar {...systemStatusBarProps(darkStatusBar, theme.color.bg)} />

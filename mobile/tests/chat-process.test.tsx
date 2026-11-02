@@ -6,7 +6,7 @@
  */
 
 import React from 'react';
-import { Clipboard } from 'react-native';
+import { Clipboard, StyleSheet } from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
 
 import AssistantMessage, {
@@ -325,7 +325,7 @@ describe('消息操作行', () => {
     expect(found(rendered, 'assistant-actions')).toBeUndefined();
   });
 
-  it('显示复制 / 编辑 / 重试与模型用量注脚', () => {
+  it('操作行只留复制，不再有编辑、重试与模型用量注脚', () => {
     const rendered = render(
       <AssistantMessage
         message={message}
@@ -335,18 +335,22 @@ describe('消息操作行', () => {
         totalTokens={1240}
       />,
     );
-    expect(texts(rendered)).toEqual(
-      expect.arrayContaining(['复制', '编辑', '重试', 'Sonnet 4.5 · 1,240 tok']),
-    );
-  });
-
-  it('没有模型也没有用量时不显示注脚', () => {
-    const rendered = render(
-      <AssistantMessage message={message} toolCalls={{}} isLast />,
-    );
     const all = texts(rendered);
     expect(all).toEqual(expect.arrayContaining(['复制']));
+    // 编辑/重试当时只是占位提示，模型名与用量单独出现会抢正文注意力
+    expect(all).not.toEqual(expect.arrayContaining(['编辑', '重试']));
     expect(all.filter(text => text.includes('tok'))).toHaveLength(0);
+    expect(all).not.toEqual(expect.arrayContaining(['Sonnet 4.5']));
+  });
+
+  it('操作行上方不再画分割线', () => {
+    const rendered = render(<AssistantMessage message={message} toolCalls={{}} isLast />);
+    const style = StyleSheet.flatten(found(rendered, 'assistant-actions')!.props.style) as {
+      borderTopWidth?: number;
+      borderTopColor?: string;
+    };
+    expect(style.borderTopWidth).toBeUndefined();
+    expect(style.borderTopColor).toBeUndefined();
   });
 
   it('复制写进剪贴板并给出提示', () => {
@@ -362,16 +366,12 @@ describe('消息操作行', () => {
     expect(toast).toHaveBeenCalledWith('已复制');
   });
 
-  it('编辑与重试只提示待接入，不发协议请求', () => {
+  it('操作行里已经没有编辑与重试入口', () => {
     const rendered = render(
       <AssistantMessage message={message} toolCalls={{}} isLast />,
     );
-
-    press(rendered, 'assistant-edit');
-    press(rendered, 'assistant-retry');
-
-    expect(toast).toHaveBeenCalledWith('编辑功能待接入');
-    expect(toast).toHaveBeenCalledWith('重试功能待接入');
+    expect(found(rendered, 'assistant-edit')).toBeUndefined();
+    expect(found(rendered, 'assistant-retry')).toBeUndefined();
   });
 });
 

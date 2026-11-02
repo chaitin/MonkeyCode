@@ -70,6 +70,7 @@ import {
   type PendingAttachment,
 } from '../upload/attachments';
 import { Icon } from '../ui/Icon';
+import { useBottomBarInset } from '../ui/keyboard';
 import { monoFont, type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 import { showToast } from '../ui/toast';
@@ -308,6 +309,8 @@ export function ChatScreen({
   // useSafeAreaInsets 在 Provider 外会抛错（测试直接渲染本页），这里按上下文取值并退回 0
   const insets = useContext(SafeAreaInsetsContext);
   const topInset = insets?.top ?? 0;
+  // 根容器只让键盘；输入卡片自己让出系统导航区，内容才能铺到屏幕底。
+  const barInset = useBottomBarInset();
   const headerScrollY = useRef(new Animated.Value(0)).current;
   useEffect(() => { headerScrollY.setValue(0); }, [headerScrollY, sessionId]);
 
@@ -1061,6 +1064,7 @@ export function ChatScreen({
         </View>
       ) : null}
 
+      <View style={{ paddingBottom: barInset }}>
       <Composer
         // 运行中也算「忙」：按钮是停止，输入框仍可用（内容会排队，T23）
         sending={sending || status === 'running'}
@@ -1099,7 +1103,7 @@ export function ChatScreen({
         }
         modeControl={
           <ModePicker
-            variant="icon"
+            variant="toggle"
             modes={modes}
             onSelect={next => {
               selectMode(next).catch(() => undefined);
@@ -1109,7 +1113,6 @@ export function ChatScreen({
         onOpenActions={() => {
           addAttachment().catch(() => undefined);
         }}
-        onReferenceFile={() => showToast('引用文件待接入')}
         attachments={
           <>
             <QueuedBar items={queued} onRemove={removeQueued} />
@@ -1130,6 +1133,7 @@ export function ChatScreen({
           cancel().catch(() => undefined);
         }}
       />
+      </View>
 
       </View>
     </View>

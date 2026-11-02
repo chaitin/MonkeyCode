@@ -164,17 +164,18 @@ const makeStyles = (theme: Theme) => StyleSheet.create({
     flexShrink: 1,
   },
   /*
-    工具条里的模型项，对照原型 07 的 .ct.grow：
-    高 30、圆角 9、内容左对齐、横向占满剩余宽度，文字 11.5 号。
-    之前是 maxWidth 130 + 居中，模型名一长就被截成「Sonnet…」，
-    而右侧的权限模式与发送按钮又各占一块，中间留出一条空白。
+    工具条里的模型项，对照原型 07 的 .ct：
+    高 30、圆角 9、内容左对齐、文字 11.5 号。
+
+    **宽度跟着内容（fit-content）**：之前用 flex: 1 撑满整行，热区一路铺到
+    权限模式旁边——点在模型名右边的空白处也会打开模型列表，看着像误触。
+    现在只包住「圆点 + 名字 + 箭头」，右侧空白交给 Composer 的 spacer。
   */
   bar: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    flex: 1,
-    minWidth: 0,
+    flexShrink: 1,
     height: 30,
     paddingHorizontal: 7,
     borderRadius: 9,
@@ -192,10 +193,11 @@ const makeStyles = (theme: Theme) => StyleSheet.create({
     color: theme.color.textMuted,
   },
   /**
-   * 工具条形态下文字占满中间，箭头因此永远贴右边。
-   * 不加这条时箭头紧跟在文字后面，模型名一换位置就跳。
+   * 工具条形态下文字允许收缩（名字过长时省略），但不主动撑宽。
+   * 用 flex: 1 会把箭头推到单元格右缘，热区也跟着变宽；
+   * 现在箭头紧跟在文字后面，热区与可见内容一致。
    */
-  barTextGrow: { flex: 1 },
+  barTextGrow: { flexShrink: 1 },
   chip: {
     flexDirection: 'row',
     alignItems: 'center',
