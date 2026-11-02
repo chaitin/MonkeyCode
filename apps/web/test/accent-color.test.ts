@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 @monkeyai/ui 的 shadcn.css 与 theme.css、emboss.css、真实偏好仓库、外观设置分区与 ThemeProvider。
- * [OUTPUT]: 验证预设色值、文案、对比度和主题隔离，以及自定义取色、色号、草稿、跨主题切换与根变量清理。浅色和深色的自定义用户气泡保留所选原色并翻转字色，不描边、不加阴影，切回预设时清除气泡变量。浮雕主题下设置弹窗内部控件保持平面，磨砂灰外框浮雕不因此取消。冰川蓝正文是不带色相的中性灰，并关闭液晶亚像素，避免重影；深度不压成近黑，设置弹窗打开时正文和说明比外壳更深，仍不带色相，侧栏不跟随；设备名和新建会话比任务标题浅一档，任务标题只比正文浅一点；带选择按钮的组合框聚焦时仍保留和普通输入槽同一档凹槽；冰川蓝账户卡片不套紧凑列表的 3px 内边距，查看积分用菜单浅边；冰川蓝和磨砂灰账户卡片按窗口可用高度展开，不套紧凑列表的 320px 高度上限；冰川蓝浮雕变量不再带模糊半径，用户气泡不描边，比阅读面略浅，靠一点向下的阴影分开。创建任务的底角覆盖必须直接挂在根节点上，不能再写一层 html，否则纸色会从左右下角露出来。冰川蓝创建任务卡片常驻一条很淡的实色边，悬浮和输入时加深，选择器同样直接挂在根节点上。磨砂灰和深色侧栏打开的工具选中不用主题色，底和字都是不带色相的灰，也不画主题色焦点框；按钮自己的样式在主题覆盖之后仍保持这一档，图标和名称不再单独留主题色。
+ * [OUTPUT]: 验证预设色值、文案、对比度和主题隔离，以及自定义取色、色号、草稿、跨主题切换与根变量清理。浅色和深色的自定义用户气泡保留所选原色并翻转字色，不描边、不加阴影，切回预设时清除气泡变量。浮雕主题下设置弹窗内部控件保持平面，磨砂灰外框浮雕不因此取消。冰川蓝设置里未勾选的勾选框和单选框改用实色中性细线并去掉浅阴影，勾选后仍填主题色。冰川蓝正文是不带色相的中性灰，并关闭液晶亚像素，避免重影；深度不压成近黑，设置弹窗打开时正文和说明比外壳更深，仍不带色相，侧栏不跟随；设备名和新建会话比任务标题浅一档，任务标题只比正文浅一点；带选择按钮的组合框聚焦时仍保留和普通输入槽同一档凹槽；冰川蓝账户卡片不套紧凑列表的 3px 内边距，查看积分用菜单浅边；冰川蓝和磨砂灰账户卡片按窗口可用高度展开，不套紧凑列表的 320px 高度上限；冰川蓝浮雕变量不再带模糊半径，用户气泡不描边，比阅读面略浅，靠一点向下的阴影分开。创建任务的底角覆盖必须直接挂在根节点上，不能再写一层 html，否则纸色会从左右下角露出来。冰川蓝创建任务卡片常驻一条很淡的实色边，悬浮和输入时加深，选择器同样直接挂在根节点上。磨砂灰和深色侧栏打开的工具选中不用主题色，底和字都是不带色相的灰，也不画主题色焦点框；按钮自己的样式在主题覆盖之后仍保持这一档，图标和名称不再单独留主题色。
  * [POS]: 主题色与冰川蓝画布外框细边的回归测试；改色值或增删颜色后都要跑。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -453,6 +453,40 @@ test('open settings flattens interior controls without removing emboss outside t
   await act(async () => { root.render(createElement(SettingsDialog)) })
   assert.equal(document.documentElement.hasAttribute('data-settings-open'), false, 'closing settings restores emboss outside the dialog')
   await act(async () => root.unmount())
+})
+
+test('glacier blue settings checkboxes use a solid neutral edge instead of a blurred input border', (t) => {
+  const css = readFileSync(new URL('../src/app/emboss.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+  const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+  const edge = rules.find(([, selectors, body]) => selectors!.includes("data-theme='century-blue'") && selectors!.includes('[data-settings-open]') && selectors!.includes("[data-slot='popover-content']") && selectors!.includes("[data-slot='checkbox']") && selectors!.includes(':not([data-checked])') && /border-color:\s*oklch\(0\.55 0 0\)/.test(body!) && /background:\s*var\(--emboss-paper\)/.test(body!))
+  assert.ok(edge, 'an unchecked settings checkbox needs a solid neutral edge on the paper')
+  assert.doesNotMatch(edge![1]!, /\bhtml\b/)
+  assert.equal(oklch('oklch(0.55 0 0)')[1], 0, 'a blue-tinted edge ghosts on the cool paper')
+  assert.ok(contrast('oklch(0.55 0 0)', 'oklch(0.984 0.002 250)') >= 3, 'the empty checkbox edge must stay readable on glacier-blue paper')
+  const shadow = rules.find(([, selectors, body]) => selectors!.includes("data-theme='century-blue'") && selectors!.includes('[data-settings-open]') && selectors!.includes("[data-slot='checkbox']") && !selectors!.includes(':not([data-checked])') && /box-shadow:\s*none/.test(body!))
+  assert.ok(shadow, 'the checkbox shadow is the blur; both empty and checked boxes drop it')
+  assert.doesNotMatch(shadow![2]!, /border-color/)
+
+  const dom = createMarkdownDom()
+  t.after(() => {
+    document.documentElement.removeAttribute('data-settings-open')
+    dom.close()
+  })
+  document.documentElement.dataset.theme = 'century-blue'
+  document.documentElement.setAttribute('data-settings-open', '')
+  const popover = document.createElement('div')
+  popover.dataset.slot = 'popover-content'
+  const box = document.createElement('button')
+  box.dataset.slot = 'checkbox'
+  const outside = box.cloneNode() as HTMLButtonElement
+  popover.append(box)
+  document.body.append(popover, outside)
+  const empty = splitSelectors(edge![1]!).find(selector => selector.includes("[data-slot='popover-content']") && selector.includes("[data-slot='checkbox']"))
+  assert.ok(empty)
+  assert.equal(box.matches(empty!), true, 'the tag-filter checkbox in a settings popover uses the solid edge')
+  assert.equal(outside.matches(empty!), false, 'a checkbox outside the settings popover keeps its own edge')
+  box.dataset.checked = ''
+  assert.equal(box.matches(empty!), false, 'a checked box keeps the theme fill instead of the gray edge')
 })
 
 test('picking a swatch in appearance settings saves the accent and the whole page follows it', async (t) => {
