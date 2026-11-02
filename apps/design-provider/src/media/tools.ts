@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖媒体服务、会话身份和 MCP 调用的取消及进度上下文。
- * [OUTPUT]: 提供引擎媒体工具定义与逐调用执行入口，明确可空输出目标及提交前拒绝的恢复指引。
+ * [OUTPUT]: 提供引擎媒体工具定义与逐调用执行入口；普通生图追加当前视觉风格，逐字 Logo 生图保持原文。
  * [POS]: 引擎 MCP 到媒体业务的边界；取消信号随调用传递，不复用其他调用的状态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -80,6 +80,8 @@ export interface MediaToolOptions {
   session(headers: Record<string, unknown>): string
   /** 当前轮用户消息的原文（media_generate_user_prompt 逐字生图用） */
   userPrompt?(sessionId: string): Promise<string>
+  /** 普通生图的请求尾部上下文；不得改写基础 prompt 或逐字 Logo 路径。 */
+  imagePrompt?(sessionId: string, prompt: string): Promise<string>
   /** 分层 Agent 的会话：进度交给发起分层的界面调用 */
   progress?(sessionId: string): LayerProgress | undefined
   log?(line: string): void
@@ -93,7 +95,11 @@ export function mediaTools(options: MediaToolOptions): ToolHandler {
     const sessionId = options.session(context.headers)
     const media = options.media.withSignal(context.signal)
     const handlers: Record<string, () => Promise<unknown>> = {
-      media_generate_image: () => media.generate(sessionId, args),
+      media_generate_image: async () => {
+        const prompt = typeof args.prompt === 'string' && args.prompt.trim() && options.imagePrompt
+          ? await options.imagePrompt(sessionId, args.prompt) : args.prompt
+        return media.generate(sessionId, { ...args, prompt })
+      },
       media_generate_video: () => media.generateVideo(sessionId, args, (status, elapsedMs) => { void context.progress(elapsedMs, undefined, status) }),
       media_get_video_model: () => media.getVideoModel(sessionId, args),
       media_generate_user_prompt: async () => {

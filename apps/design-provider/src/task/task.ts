@@ -1,5 +1,5 @@
 // [INPUT]: 依赖任务选择、设计资源、CanvasStore 和共享 atomicWrite。
-// [OUTPUT]: 已选资源准备成功后创建任务说明与上下文；资源说明绑定绝对位置以支持工作区切换，失败不清空选择。
+// [OUTPUT]: 已选资源准备成功后创建任务说明与上下文，失败不清空选择；资源说明绑定原工作区绝对位置，当前风格只追加到生图请求尾部。
 // [POS]: 设计任务文件入口；已有上下文须先成功读取，更新使用原子替换。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 import { randomUUID } from 'node:crypto'
@@ -55,6 +55,22 @@ export async function persistDesignSystemSelection(cwd: string, design: DesignTa
 
 function visualStyleInstruction(localDesignPath: string, ref: DesignResourceRef, resource: PreparedDesignResource): string {
   return `- Visual style reference: \`${ref.id}\` at \`${ref.version}\`. Read \`${localDesignPath}/${resource.path}/STYLE.md\` before designing and turn it into concrete project rules in \`DESIGN.md\`. This is a binding local visual constraint, not a template reference.`
+}
+
+/** 只追加视觉数据，不把 STYLE.md 的文件操作约定发给图片模型，也不改写提示词前缀。 */
+export function withImageVisualStyle(context: DesignContext, prompt: string): string {
+  if (!context.payload.localDesignPath) return prompt
+  const root = resolve(context.cwd, context.payload.localDesignPath)
+  const saved = JSON.parse(readFileSync(join(root, 'design-context.json'), 'utf8'))
+  if (!saved.styleRef) return prompt
+  const resource = saved.styleResources
+  if (!resource || resource.id !== saved.styleRef.id || typeof resource.path !== 'string'
+    || !/^resources\/styles\/[a-z0-9-]+_[a-f0-9]{24}$/.test(resource.path)) throw new Error('invalid_image_style_resource')
+  const style = readFileSync(join(root, resource.path, 'STYLE.md'), 'utf8')
+  const name = style.match(/^# Selected Visual Style: (.+)$/m)?.[1]
+  const direction = style.match(/^- Direction: ([\s\S]*?)\n\n## Usage contract/m)?.[1].trim()
+  if (!name || direction === undefined) throw new Error('invalid_image_style_description')
+  return `${prompt}\n\nSelected visual style: ${name}\n${direction}\nApply this visual treatment to the requested subject. Preserve the requested content and exact text; do not render the style name or these instructions as image text.`
 }
 
 function designSystemInstruction(localDesignPath: string, ref: DesignResourceRef, resource: PreparedDesignResource): string {

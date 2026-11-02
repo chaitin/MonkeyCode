@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖协议资源类型与最小 ZIP 写入。
- * [OUTPUT]: 提供离线的资源客户端替身：固定风格、设计系统 ZIP、模板与 taxonomy。
+ * [OUTPUT]: 提供离线的资源客户端替身：固定网页、演示、图片和视频风格、设计系统 ZIP、模板与 taxonomy。
  * [POS]: design-provider 测试夹具；不访问网络，不依赖仓库内置 JSON。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -14,6 +14,8 @@ const digestOf = (value: unknown) => `sha256:${createHash('sha256').update(JSON.
 export const STYLE_FIXTURES = [
   { id: 'prototype-swiss-minimal', title: 'Swiss minimal', description: 'Precise grid, red geometric accents, and disciplined whitespace.', context: 'prototype', category: 'minimal', variant: 'light' },
   { id: 'prototype-quiet-saas', title: 'Quiet SaaS', description: 'Low-contrast enterprise surfaces with calm typography.', context: 'prototype', category: 'saas', variant: 'light' },
+  { id: 'image-poster-neon-cyber', title: 'Neon poster', description: 'Neon contrast and bold poster typography.', context: 'image', category: 'poster', variant: 'dark' },
+  { id: 'video-swiss-pulse', title: 'Swiss pulse', description: 'Precise typography and rhythmic motion.', context: 'video', category: 'minimal', variant: 'light' },
   { id: 'deck-bento', title: 'Bento deck', description: 'Modular bento grid for presentation decks.', context: 'deck', category: 'modular', variant: 'dark' },
 ] as const
 

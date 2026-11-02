@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖设计目录、媒体 token、界面文案与共享图标。
- * [OUTPUT]: 提供设计资源选择器、风格建议与任务类别到风格范围的映射。
- * [POS]: sessions 的设计配置入口；窄输入栏收起按钮文字，完整名称保留在提示和可访问名称中。
+ * [OUTPUT]: 提供设计资源选择器、风格建议与任务类别到风格范围的映射，未定类型时展示全部风格。
+ * [POS]: sessions 的设计配置入口；窄输入栏未选择时使用图标，已选资源保留预览，完整名称保留在提示和可访问名称中。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
@@ -34,6 +34,7 @@ export function styleContextForPrimary(primary?: string): StyleContext | undefin
   if (primary === 'pptx' || primary === 'slide_deck') return 'deck'
   if (primary === 'poster' || primary === 'image' || primary === 'logo') return 'image'
   if (primary === 'prototype') return 'prototype'
+  if (primary === 'video') return 'video'
   return undefined
 }
 
@@ -225,7 +226,7 @@ export function DesignResourcePicker({ resource, selected, disabled, compact = f
     return () => { active = false; clearTimeout(timer) }
   }, [open, resource, load])
   const hint = selectedDisplay ? `${label}：${selectedDisplay.name}` : label
-  return <div className="design-resource-picker" ref={pickerRef} data-compact={compact || undefined}>
+  return <div className="design-resource-picker" ref={pickerRef} data-compact={compact || undefined} data-selected={Boolean(effectiveSelected) || undefined}>
     <Tooltip>
     <TooltipTrigger render={<button type="button" className="design-resource-trigger" disabled={disabled} aria-expanded={open} aria-label={hint} onClick={() => setOpen(value => !value)} />}>
       {compact && <HugeiconsIcon icon={resource === 'style' ? PaintBoardIcon : Layers01Icon} size={14} strokeWidth={1.6} className="design-resource-compact-icon" aria-hidden="true" />}

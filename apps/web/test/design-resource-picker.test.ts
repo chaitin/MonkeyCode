@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实设计资源选择器、设计目录替身与隔离 DOM。
- * [OUTPUT]: 验证资源检索、云端详情空字段从 ZIP 元数据经真实资源适配后绘制色板和分类、选中元数据与弹层开关，以及禁用入口统一变淡且恢复后可打开。
+ * [OUTPUT]: 验证资源检索、云端详情空字段从 ZIP 元数据经真实资源适配后绘制色板和分类、选中元数据与弹层开关、窄栏已选预览保持可见且两侧各留 5px，以及禁用入口统一变淡且恢复后可打开；未定类型不过滤风格，视频映射到视频风格。
  * [POS]: 设计配置入口的交互回归；图标库作为渲染边界替换。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -25,7 +25,10 @@ test('creation picker opens a compact dropdown and closes on outside click or Es
   const loader = createSourceLoader({ ...iconModules, './store': { useSessions: (select: (store: { designCatalog: typeof load }) => unknown) => select({ designCatalog: load }) }, 'react-i18next': { useTranslation: () => ({ i18n: { language: 'en-US' }, t: (key: string, values: Record<string, unknown> = {}) => key.replace('design.resource.style', 'Design style').replace('design.resource.system', 'Design system').replace(/\{\{(\w+)\}\}/g, (_, name) => String(values[name] ?? '') ) }) } })
   const { DesignResourcePicker, styleContextForPrimary } = loader.load(loader.source('features/sessions/DesignResourcePicker.tsx'))
   assert.equal(styleContextForPrimary('prototype'), 'prototype')
-  assert.equal(styleContextForPrimary('video'), undefined, 'video tasks do not expose design style or design system controls')
+  assert.equal(styleContextForPrimary(undefined), undefined, 'untyped design tasks show all styles')
+  assert.equal(styleContextForPrimary('poster'), 'image')
+  assert.equal(styleContextForPrimary('pptx'), 'deck')
+  assert.equal(styleContextForPrimary('video'), 'video')
   const container = document.createElement('div')
   document.body.append(container)
   const root = createRoot(container)
@@ -53,6 +56,32 @@ test('disabled design resource triggers use the same faded appearance without ho
   assert.match(css, /\.design-resource-trigger:disabled\s*\{\s*opacity:\s*0\.5;\s*cursor:\s*default;/)
   assert.doesNotMatch(css, /\.design-resource-trigger:hover/)
   assert.doesNotMatch(css, /\.design-resource-trigger\[aria-expanded=true\]\{background/)
+})
+
+test('narrow resource triggers keep selected thumbnails and palettes instead of replacing them with icons', () => {
+  const require = createRequire(import.meta.url)
+  const { JSDOM } = require('jsdom')
+  const postcss = require('postcss')
+  const css = postcss.parse(readFileSync(new URL('../src/features/sessions/design-resource-picker.css', import.meta.url), 'utf8'))
+  // jsdom 没有容器布局；将窄栏条件中的真实规则展开，验证命中后的可见性。
+  css.walkAtRules('container', (rule: any) => {
+    assert.equal(rule.params, 'composer (max-width: 760px)')
+    rule.replaceWith(...rule.nodes)
+  })
+  for (const preview of ['<img class="design-resource-selected-preview" />', '<span class="design-resource-selected-colors"><i></i><i></i></span>']) {
+    for (const selected of [false, true]) {
+      const dom = new JSDOM(`<style>${css.toString()}</style><div class="composer-tools"><div class="design-resource-picker" data-compact ${selected ? 'data-selected' : ''}><button class="design-resource-trigger"><span class="design-resource-compact-icon"></span><span class="design-resource-summary">${selected ? preview : 'Design resource'}</span><span class="design-resource-chevron"></span></button></div></div>`)
+      try {
+        const computed = (selector: string) => dom.window.getComputedStyle(dom.window.document.querySelector(selector))
+        assert.equal(computed('.design-resource-summary').display, selected ? 'inline-flex' : 'none')
+        assert.equal(computed('.design-resource-compact-icon').display, selected ? 'none' : 'block')
+        assert.equal(computed('.design-resource-chevron').display, 'none')
+        assert.equal(computed('.design-resource-trigger').paddingLeft, selected ? '5px' : '0px')
+        assert.equal(computed('.design-resource-trigger').paddingRight, selected ? '5px' : '0px')
+        if (selected) assert.notEqual(computed('.design-resource-trigger').width, '24px', '已选色板不能被固定图标宽度裁切')
+      } finally { dom.window.close() }
+    }
+  }
 })
 
 test('style and system triggers stay disabled in both layouts and reopen when unlocked', async t => {
