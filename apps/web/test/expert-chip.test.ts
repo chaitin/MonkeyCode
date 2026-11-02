@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实专家标识组件、共享 Tooltip、JSDOM、设置仓库与翻译替身。
- * [OUTPUT]: 验证名称溢出时只留头像、空间恢复及切换角色后重新测量；验证当前专家头像、通用助理与设计专家内置头像、加载与解码失败回退、旧头像隔离，以及可切换角色常驻、旧资源不能覆盖新身份和禁用门禁；验证只读通用助理不显示标识，选中专家后名称与说明在悬停浮层里且键盘可达，新对话可改回通用助理，已有会话以资源状态为准且只读。
+ * [OUTPUT]: 验证名称溢出时只留头像、空间恢复及切换角色后重新测量；验证当前专家头像、通用助理与设计专家内置头像、加载与解码失败回退、旧头像隔离、缺失资源不清空已确认专家，以及可切换角色常驻、旧资源不能覆盖新身份和禁用门禁；验证只读通用助理不显示标识，选中专家后名称与说明在悬停浮层里且键盘可达，新对话可改回通用助理，已有会话以资源状态为准且只读。
  * [POS]: composer 专家标识的回归；专家选择面板本身由能力菜单测试覆盖。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -91,6 +91,14 @@ test('专家入口展示内置助理头像，无头像专家显示首字，失�
   state.sessionResources.s = { configurationRevision: 3, expert: state.config.expertSummaries[0] }
   await render('', { sessionId: 's', configurationRevision: 2 })
   assert.equal(avatar()?.src, image, '较新的已确认专家使用资源头像')
+  state.sessionResources.s = { configurationRevision: 3 }
+  await render('monkeyai-design', { sessionId: 's', configurationRevision: 3 })
+  assert.equal(avatar()?.getAttribute('src'), '/monkeyai-design.webp', '资源详情缺失不等于已切回通用助理')
+  state.sessionResources.s = { configurationRevision: 4, error: 'expert_unavailable' }
+  await render('writer', { sessionId: 's', configurationRevision: 3 })
+  assert.equal(avatar()?.src, image, '较新的资源错误也不能清空已确认专家')
+  await render('', { sessionId: 's', configurationRevision: 4 })
+  assert.equal(avatar()?.getAttribute('src'), '/general-assistant.webp', '明确切回通用助理仍然生效')
 })
 
 test('专家名称放不下时只留头像，空间恢复及切换名称后重新测量', async t => {

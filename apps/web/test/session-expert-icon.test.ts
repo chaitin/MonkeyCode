@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖会话图标、会话与专家资源替身和 JSDOM。
- * [OUTPUT]: 验证内置头像、专家头像与首字、悬停本地化名称、确认切换、旧快照隔离和未打开的会话。
+ * [OUTPUT]: 验证内置头像、专家头像与首字、悬停本地化名称、确认切换、旧快照隔离、历史打开与刷新一致性，以及资源缺失不清空专家。
  * [POS]: 侧栏专家标识回归。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -37,8 +37,28 @@ test('session icons follow confirmed experts and reuse existing avatars', async 
   assert.equal(icon(), '')
   assert.equal(name(), 'General assistant')
   await render({ design: {} })
-  assert.equal(icon(), 'monkeyai-design', 'legacy design history keeps its icon')
+  assert.equal(icon(), '', 'retained design history is not a confirmed design expert')
+  assert.equal(name(), 'General assistant')
+  state.views.s = { configurationRevision: 0 }
+  await render({ design: {} })
+  assert.equal(icon(), '', 'opening history does not change the listed expert')
+  settings.sessionResources.s = { configurationRevision: 0 }
+  await render({ design: {} })
+  assert.equal(icon(), '', 'loading general-expert resources does not change the listed expert')
+  delete state.views.s
+  delete settings.sessionResources.s
+  await render({ design: {} })
+  assert.equal(icon(), '', 'refreshing does not restore an inferred design expert')
+  state.views.s = { expertId: 'monkeyai-design', configurationRevision: 0 }
+  settings.sessionResources.s = { configurationRevision: 0 }
+  await render({ expertId: 'monkeyai-design', configurationRevision: 0, design: {} })
+  assert.equal(icon(), 'monkeyai-design', 'missing resource details cannot clear the confirmed design expert')
   assert.equal(name(), 'Design expert')
+  settings.sessionResources.s = { configurationRevision: 1, error: 'expert_unavailable' }
+  await render({ expertId: 'monkeyai-design', configurationRevision: 0 })
+  assert.equal(icon(), 'monkeyai-design', 'unavailable expert resources do not confirm a switch to general')
+  delete state.views.s
+  delete settings.sessionResources.s
   await render({ expertId: '', design: {} })
   assert.equal(icon(), '', 'the retained canvas cannot override a confirmed general expert')
   assert.equal(name(), 'General assistant', 'the tooltip follows the confirmed expert, not retained design history')
@@ -78,5 +98,7 @@ test('session icons follow confirmed experts and reuse existing avatars', async 
   await render()
   assert.equal(name(), '通用助理')
   await render({ design: {} })
+  assert.equal(name(), '通用助理')
+  await render({ expertId: 'monkeyai-design', design: {} })
   assert.equal(name(), '设计专家')
 })

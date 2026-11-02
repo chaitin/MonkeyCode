@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖设置目录里的专家摘要、会话资源状态、界面语言、资源头像与共享 Tooltip。
  * [OUTPUT]: 名称放不下时只展示头像，空间恢复后显示全名；用头像标出当前执行专家；通用助理与设计专家使用内置头像，其余无头像专家显示名称首字，支持同任务切换菜单，或新建草稿的清除入口。
- * [POS]: 专家入口；切换只提交用户选择，当前角色始终以会话已确认身份为准。
+ * [POS]: 专家入口；切换只提交用户选择，当前角色始终以会话已确认身份为准，缺失的资源详情不清空身份。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useLayoutEffect, useRef, useState } from 'react'
@@ -31,7 +31,7 @@ export function ExpertChip({ sessionId, expertId, configurationRevision, disable
   const config = useLocalizedConfig()
   const resources = useSettings(s => sessionId ? s.sessionResources[sessionId] : undefined)
   const useSnapshot = resources && (resources.configurationRevision ?? 0) >= (configurationRevision ?? 0)
-  const activeId = useSnapshot ? resources.expert?.id ?? '' : expertId ?? ''
+  const activeId = (useSnapshot ? resources.expert?.id : undefined) ?? expertId ?? ''
   const expert = useLocalizedExpert((useSnapshot ? resources.expert : undefined) ?? config?.expertSummaries.find(e => e.id === activeId))
   const name = expert?.name ?? (activeId || t('home.generalExpert'))
   const nameRef = useRef<HTMLSpanElement>(null)
