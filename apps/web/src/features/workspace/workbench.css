@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 多面板工作台类名与现有主题变量。
- * [OUTPUT]: 会话页头只显示一个工具图标，无文字、下拉箭头或胶囊外框，菜单不额外展示会话标题，预览区不额外加标题，所有宽度保持同一图标入口；仅使用 Chromium 108 支持的布局。深色画布面板保留圆角细边，工具打开态使用中性灰，不随主题色染色。
+ * [OUTPUT]: 会话页头只显示一个工具图标，无文字、下拉箭头或胶囊外框，菜单不额外展示会话标题，预览区不额外加标题，所有宽度保持同一图标入口；仅使用 Chromium 108 支持的布局。浅色画布面板使用白底、22px 圆角与浅灰细边，深色画布面板保留圆角细边，工具打开态使用中性灰，不随主题色染色。
  * [POS]: WorkbenchPanels 的共享样式。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -42,6 +42,12 @@ html.dark:not([data-theme='textured-gray']) .workbench-tool-button:focus-visible
 .workbench-grid-scroll { display: flex; flex: 1; min-width: 0; min-height: 0; overflow: auto; }
 .workbench-grid { position: relative; display: grid; flex: 1; min-width: 0; min-height: 0; gap: 8px; }
 .workbench-pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; border: 0; border-radius: 12px; background: var(--background); box-shadow: none; }
+html:root:not(.dark) .design-session-canvas.is-workbench .workbench-pane:not([hidden]) {
+  overflow: hidden;
+  border: 1px solid rgb(0 0 0 / 0.12);
+  border-radius: 22px;
+  background: #fff;
+}
 /* 深色里外壳和画布几乎同色，12px 圆角没有边就看不出卡片。跟对话用同一档圆角和细边。 */
 html.dark:not([data-theme='textured-gray']) .design-session-canvas.is-workbench .workbench-pane:not([hidden]) {
   overflow: hidden;

@@ -72,7 +72,8 @@ app.whenReady().then(() => { app.dock?.hide(); const win = new BrowserWindow({ s
               paper: getComputedStyle(document.querySelector('.design-session-chat')).backgroundColor,
             }))
             assert.notEqual(surfaces.canvas, surfaces.shell, name + ': 画布与外壳不能同色')
-            assert.equal(surfaces.canvas, surfaces.paper, name + ': 默认画布使用更亮的冷白阅读面')
+            assert.notEqual(surfaces.canvas, surfaces.paper, name + ': 默认画布比对话阅读面更白')
+            assert.equal(surfaces.canvas, 'rgb(255, 255, 255)', name + ': 默认画布为白色')
           }
           await page.getByRole('button', { name: '帮助指南', exact: true }).click()
           await page.getByRole('menu').waitFor()

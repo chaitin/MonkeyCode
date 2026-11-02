@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 @monkeyai/ui 的 shadcn.css 与 theme.css、emboss.css、真实偏好仓库、外观设置分区与 ThemeProvider。
  * [OUTPUT]: 验证预设色值、文案、对比度和主题隔离，以及自定义取色、色号、草稿、跨主题切换与根变量清理。浮雕主题下设置弹窗内部控件保持平面，磨砂灰外框浮雕不因此取消。冰川蓝正文是不带色相的中性灰，并关闭液晶亚像素，避免重影；深度不压成近黑，设置弹窗打开时正文和说明比外壳更深，仍不带色相，侧栏不跟随；设备名和新建会话比任务标题浅一档，任务标题只比正文浅一点；带选择按钮的组合框聚焦时仍保留和普通输入槽同一档凹槽；冰川蓝账户卡片不套紧凑列表的 3px 内边距，查看积分用菜单浅边；冰川蓝和磨砂灰账户卡片按窗口可用高度展开，不套紧凑列表的 320px 高度上限；冰川蓝浮雕变量不再带模糊半径，用户气泡不描边，比阅读面略浅，靠一点向下的阴影分开。创建任务的底角覆盖必须直接挂在根节点上，不能再写一层 html，否则纸色会从左右下角露出来。冰川蓝创建任务卡片常驻一条很淡的实色边，悬浮和输入时加深，选择器同样直接挂在根节点上。磨砂灰和深色侧栏打开的工具选中不用主题色，底和字都是不带色相的灰，也不画主题色焦点框；按钮自己的样式在主题覆盖之后仍保持这一档，图标和名称不再单独留主题色。
- * [POS]: 主题色的回归测试；改色值或增删颜色后都要跑。
+ * [POS]: 主题色与冰川蓝画布外框细边的回归测试；改色值或增删颜色后都要跑。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
@@ -15,6 +15,17 @@ import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
 import { customAccentVars } from '../src/shared/theme/custom-accent.ts'
 
 const styles = (name: string) => readFileSync(new URL(`../../../packages/ui/src/styles/${name}`, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+test('light canvas keeps a rounded white panel on the actual workbench surface', () => {
+  const css = readFileSync(new URL('../src/features/workspace/workbench.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+  const boundary = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([, selectors]) =>
+    selectors!.trim() === 'html:root:not(.dark) .design-session-canvas.is-workbench .workbench-pane:not([hidden])')
+  assert.ok(boundary)
+  assert.match(boundary[2]!, /border:\s*1px solid rgb\(0 0 0 \/ 0.12\);/)
+  assert.match(boundary[2]!, /border-radius:\s*22px;/)
+  assert.match(boundary[2]!, /overflow:\s*hidden;/)
+  assert.match(boundary[2]!, /background:\s*#fff;/)
+})
+
 const ACCENT_VARS = ['--primary', '--primary-foreground', '--primary-hover', '--primary-text', '--ring', '--sidebar-primary', '--sidebar-primary-foreground', '--sidebar-ring']
 
 /** 按选择器原文收集声明块；同一选择器出现多次时后面的覆盖前面的，和浏览器一致 */
