@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实专家标识组件、共享 Tooltip、JSDOM、设置仓库与翻译替身。
- * [OUTPUT]: 验证名称溢出时只留头像、空间恢复及切换角色后重新测量；验证当前专家头像、通用助理与设计专家内置头像、加载与解码失败回退、旧头像隔离、缺失资源不清空已确认专家，以及可切换角色常驻、旧资源不能覆盖新身份和禁用门禁；验证只读通用助理不显示标识，选中专家后名称与说明在悬停浮层里且键盘可达，新对话可改回通用助理，已有会话以资源状态为准且只读。
+ * [OUTPUT]: 验证名称溢出时只留头像、空间恢复及切换角色后重新测量；验证 24px 图片与首字头像、图片完整适配、当前专家头像、通用助理与设计专家内置头像、加载与解码失败回退、旧头像隔离、缺失资源不清空已确认专家，以及可切换角色常驻、旧资源不能覆盖新身份和禁用门禁；验证只读通用助理不显示标识，选中专家后名称与说明在悬停浮层里且键盘可达，新对话可改回通用助理，已有会话以资源状态为准且只读。
  * [POS]: composer 专家标识的回归；专家选择面板本身由能力菜单测试覆盖。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -59,11 +59,11 @@ test('专家入口展示内置助理头像，无头像专家显示首字，失�
   const avatar = () => container.querySelector<HTMLImageElement>('img.composer-expert-avatar')
   const initial = () => container.querySelector('.composer-expert-initial')?.textContent
   await render('')
-  assert.equal(avatar()?.getAttribute('src'), '/general-assistant.webp')
+  assert.equal(avatar()?.getAttribute('src'), '/general-assistant.png')
   assert.equal(container.querySelector('[data-generic-icon]'), null, '不再统一显示星形图标')
   assert.deepEqual(loads, [], '内置头像不发取图请求')
   await render('monkeyai-design')
-  assert.equal(avatar()?.getAttribute('src'), '/monkeyai-design.webp')
+  assert.equal(avatar()?.getAttribute('src'), '/monkeyai-design.png')
   assert.deepEqual(loads, [], '设计专家的内置头像不被目录旧图覆盖')
   await render('writer')
   assert.equal(avatar()?.src, image)
@@ -82,23 +82,23 @@ test('专家入口展示内置助理头像，无头像专家显示首字，失�
   assert.equal(initial(), 'S', '加载期间不显示上一位专家的头像')
   await render('')
   await act(async () => resolveSlow(image))
-  assert.equal(avatar()?.getAttribute('src'), '/general-assistant.webp', '切回通用助理后丢弃迟到的头像')
+  assert.equal(avatar()?.getAttribute('src'), '/general-assistant.png', '切回通用助理后丢弃迟到的头像')
   await render('writer', { onSelect: undefined })
   assert.equal(avatar()?.src, image, '只读标识复用同一头像')
   state.sessionResources.s = { configurationRevision: 1, expert: state.config.expertSummaries[0] }
   await render('', { sessionId: 's', configurationRevision: 2 })
-  assert.equal(avatar()?.getAttribute('src'), '/general-assistant.webp', '旧资源快照不能把已切回通用助理的头像换回去')
+  assert.equal(avatar()?.getAttribute('src'), '/general-assistant.png', '旧资源快照不能把已切回通用助理的头像换回去')
   state.sessionResources.s = { configurationRevision: 3, expert: state.config.expertSummaries[0] }
   await render('', { sessionId: 's', configurationRevision: 2 })
   assert.equal(avatar()?.src, image, '较新的已确认专家使用资源头像')
   state.sessionResources.s = { configurationRevision: 3 }
   await render('monkeyai-design', { sessionId: 's', configurationRevision: 3 })
-  assert.equal(avatar()?.getAttribute('src'), '/monkeyai-design.webp', '资源详情缺失不等于已切回通用助理')
+  assert.equal(avatar()?.getAttribute('src'), '/monkeyai-design.png', '资源详情缺失不等于已切回通用助理')
   state.sessionResources.s = { configurationRevision: 4, error: 'expert_unavailable' }
   await render('writer', { sessionId: 's', configurationRevision: 3 })
   assert.equal(avatar()?.src, image, '较新的资源错误也不能清空已确认专家')
   await render('', { sessionId: 's', configurationRevision: 4 })
-  assert.equal(avatar()?.getAttribute('src'), '/general-assistant.webp', '明确切回通用助理仍然生效')
+  assert.equal(avatar()?.getAttribute('src'), '/general-assistant.png', '明确切回通用助理仍然生效')
 })
 
 test('专家名称放不下时只留头像，空间恢复及切换名称后重新测量', async t => {
@@ -156,7 +156,7 @@ test('专家名称放不下时只留头像，空间恢复及切换名称后重�
   assert.match(chip().textContent!, /Writer/, '完整角色仍保留在读屏文本中')
 })
 
-test('可切换按钮中的图片和首字头像尺寸一致且不向左偏移', () => {
+test('输入框图片和首字头像为 24px，可切换按钮中不向左偏移且图片不裁轮廓', () => {
   const css = readFileSync(new URL('../src/shared/ui/composer.css', import.meta.url), 'utf8')
   const rules = css.match(/(?:button\.composer-expert > \.composer-expert-avatar|\.composer-expert-avatar|\.composer-expert-initial)\s*\{[^}]*\}/g)
   assert.equal(rules?.length, 3)
@@ -165,10 +165,12 @@ test('可切换按钮中的图片和首字头像尺寸一致且不向左偏移',
   try {
     for (const avatar of dom.window.document.querySelectorAll('.composer-expert-avatar')) {
       const style = dom.window.getComputedStyle(avatar)
-      assert.equal(style.width, '16px')
-      assert.equal(style.height, '16px')
+      assert.equal(style.width, '24px')
+      assert.equal(style.height, '24px')
       assert.equal(style.marginLeft, '0px')
-      assert.equal(style.borderRadius, '999px')
+      assert.equal(style.flexShrink, '0')
+      assert.equal(style.objectFit, 'contain')
+      assert.equal(style.borderRadius, avatar.tagName === 'IMG' ? '4px' : '999px')
     }
     assert.equal(dom.window.getComputedStyle(dom.window.document.querySelector('span')).display, 'inline-grid')
   } finally { dom.window.close() }
@@ -247,10 +249,10 @@ test('the composer marks the chosen expert, clears back to the general assistant
   await act(async () => chip()!.click())
   await dom.settle()
   const design = Array.from(document.querySelectorAll<HTMLElement>('[role=menuitemradio]')).find(item => item.textContent?.includes('MonkeyAI Design Expert'))
-  assert.equal(design?.querySelector('img')?.getAttribute('src'), '/monkeyai-design.webp', '切换菜单展示设计专家头像')
+  assert.equal(design?.querySelector('img')?.getAttribute('src'), '/monkeyai-design.png', '切换菜单展示设计专家头像')
   const general = Array.from(document.querySelectorAll<HTMLElement>('[role=menuitemradio]')).find(item => item.textContent?.includes('home.generalExpert'))
   assert.ok(general, 'the real role menu offers the general assistant')
-  assert.equal(general.querySelector('img')?.getAttribute('src'), '/general-assistant.webp', '切换菜单也展示通用助理头像')
+  assert.equal(general.querySelector('img')?.getAttribute('src'), '/general-assistant.png', '切换菜单也展示通用助理头像')
   await act(async () => general.click())
   assert.deepEqual(chosen, [''], 'the menu submits one explicit same-task role change')
   assert.equal(chip()!.querySelector('.composer-expert-name')!.textContent, 'Analyst', 'selection is not shown as confirmed before the server reply')

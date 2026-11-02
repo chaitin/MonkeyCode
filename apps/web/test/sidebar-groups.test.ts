@@ -99,9 +99,12 @@ test('pinned sessions lead, archived ones collapse at the bottom, and projects r
     while (!check() && Date.now() < deadline) await React.act(async () => { await new Promise(resolve => setTimeout(resolve, 10)) })
   }
 
-  assert.equal(link('a')!.querySelector('img')?.getAttribute('src'), '/general-assistant.webp')
-  assert.equal(link('b')!.querySelector('img')?.getAttribute('src'), '/monkeyai-design.webp')
-  assert.equal(link('c')!.querySelector('img')?.getAttribute('src'), '/general-assistant.webp')
+  assert.equal(link('a')!.querySelector('img')?.getAttribute('src'), '/general-assistant.png')
+  assert.equal(link('b')!.querySelector('img')?.getAttribute('src'), '/monkeyai-design.png')
+  assert.equal(link('c')!.querySelector('img')?.getAttribute('src'), '/general-assistant.png')
+  for (const id of ['a', 'b', 'c']) {
+    assert.ok(link(id)!.querySelector('img')!.parentElement!.parentElement!.classList.contains('size-7'), '会话行给头像保留 28px，不被旧的 20px 槽位限制')
+  }
 
   // 置顶组在最前，归档组折叠且只显示数量
   const pinnedLabel = label('nav.pinned')!

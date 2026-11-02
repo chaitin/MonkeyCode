@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖会话图标、会话与专家资源替身和 JSDOM。
- * [OUTPUT]: 验证内置头像、专家头像与首字、悬停本地化名称、确认切换、旧快照隔离、历史打开与刷新一致性，以及资源缺失不清空专家。
+ * [OUTPUT]: 验证 28px 头像槽位与完整图片、内置头像、专家头像与首字、悬停本地化名称、确认切换、旧快照隔离、历史打开与刷新一致性，以及资源缺失不清空专家。
  * [POS]: 侧栏专家标识回归。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -24,7 +24,7 @@ test('session icons follow confirmed experts and reuse existing avatars', async 
     '@/features/sessions/store': { useSessions: (select: any) => select(state) },
     '@/features/settings/store': { useSettings: (select: any) => select(settings) },
     '@/features/settings/useLocalized': { useLocalizedConfig: () => ({ expertSummaries: experts }), useLocalizedExpert: (expert: any) => expert && language === 'zh-CN' ? { ...expert, name: expert.id === 'writer' ? '写作专家' : '分析专家' } : expert },
-    '@/features/settings/ResourceAvatar': { ResourceAvatar: ({ id, path, fallback }: any) => path || id === '' || id === 'monkeyai-design' ? createElement('img', { 'data-expert': id, src: path || (id === '' ? '/general-assistant.webp' : '/monkeyai-design.webp') }) : fallback },
+    '@/features/settings/ResourceAvatar': { ResourceAvatar: ({ id, path, fallback, className }: any) => path || id === '' || id === 'monkeyai-design' ? createElement('img', { className, 'data-expert': id, src: path || (id === '' ? '/general-assistant.png' : '/monkeyai-design.png') }) : fallback },
   })
   const { SessionExpertIcon } = loader.load(loader.source('app/shell/SessionExpertIcon.tsx'))
   const container = document.createElement('div')
@@ -36,6 +36,10 @@ test('session icons follow confirmed experts and reuse existing avatars', async 
   await render()
   assert.equal(icon(), '')
   assert.equal(name(), 'General assistant')
+  assert.ok(container.querySelector('[title]')?.classList.contains('size-7'), '头像槽位为 28px')
+  assert.ok(container.querySelector('[title]')?.classList.contains('shrink-0'), '长标题不能挤小头像')
+  assert.ok(container.querySelector('img')?.classList.contains('size-7'), '头像随槽位放大到 28px')
+  assert.ok(container.querySelector('img')?.classList.contains('object-contain'), '保留原始 PNG 的完整轮廓')
   await render({ design: {} })
   assert.equal(icon(), '', 'retained design history is not a confirmed design expert')
   assert.equal(name(), 'General assistant')

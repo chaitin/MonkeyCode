@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖输入行数变量、composer-layout.css 的区域布局与全局设计变量。
- * [OUTPUT]: 提供输入框、能力菜单、专家头像与首字回退标识及附件样式，操作栏统一靠左，发送按钮统一靠右并带一圈克制的金属高光；更多操作和权限模式固定为图标，加号在菜单打开时转 45 度变成叉，不铺灰圆；窄栏再按信息价值收缩专家名和媒体模型文字。
+ * [OUTPUT]: 提供输入框、能力菜单、24px 专家头像与首字回退标识及附件样式，操作栏统一靠左，发送按钮统一靠右并带一圈克制的金属高光；更多操作和权限模式固定为图标，加号在菜单打开时转 45 度变成叉，不铺灰圆；窄栏再按信息价值收缩专家名和媒体模型文字。
  * [POS]: 会话与画布共用的输入区域样式入口，不依赖业务 feature。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -670,11 +670,11 @@ button.composer-expert {
 }
 .composer-expert-avatar {
   flex-shrink: 0;
-  width: 16px;
-  height: 16px;
+  width: 24px;
+  height: 24px;
   margin-left: -3px;
-  border-radius: 999px;
-  object-fit: cover;
+  border-radius: 4px;
+  object-fit: contain;
 }
 button.composer-expert > .composer-expert-avatar {
   margin-left: 0;
@@ -682,6 +682,7 @@ button.composer-expert > .composer-expert-avatar {
 .composer-expert-initial {
   display: inline-grid;
   place-items: center;
+  border-radius: 999px;
   background: var(--muted);
   font-size: 10px;
   font-weight: var(--weight-demibold);

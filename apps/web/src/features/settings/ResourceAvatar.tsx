@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖内置助理头像、设置仓库的资源取图入口与当前账号。
+ * [INPUT]: 依赖原始透明 PNG 内置助理头像、设置仓库的资源取图入口与当前账号。
  * [OUTPUT]: 导出 ResourceAvatar，显示专家头像或连接器图标；通用助理与设计专家使用内置头像，取不到时显示占位。
  * [POS]: 服务端资源图片的展示组件；按账号和路径缓存 data URL，路径变化（?v= 摘要）就重新读取。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -8,8 +8,8 @@ import { useEffect, useState, type ReactNode } from 'react'
 import type { ResourceImageKind } from '@monkeyai/protocol'
 import { useAuth } from '@/entities/account/store'
 import { useSettings } from '@/features/settings/store'
-import generalAssistantAvatar from './assets/general-assistant.webp'
-import designExpertAvatar from './assets/monkeyai-design.webp'
+import generalAssistantAvatar from './assets/general-assistant.png'
+import designExpertAvatar from './assets/monkeyai-design.png'
 
 // 设置列表一屏约 30 行；data URL 不小，界面只留最近用到的一批，runtime 那边还有一层缓存
 const MAX_CACHED = 64

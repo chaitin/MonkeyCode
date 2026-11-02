@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 Node 文件与路径 API、TypeScript 编译器，以及调用方提供的依赖替身。
- * [OUTPUT]: 提供 createSourceLoader 与 fakeTranslation，供测试加载源码和替换翻译。
+ * [OUTPUT]: 提供 createSourceLoader 与 fakeTranslation，供测试加载源码和替换翻译，PNG 与 WebP 资源保留文件名。
  * [POS]: test/helpers 的源码加载入口；source 将源码相对路径转换为本机文件路径。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -38,8 +38,7 @@ export function createSourceLoader(dependencies: Record<string, unknown>) {
       (name: string) => {
         if (name in dependencies) return dependencies[name]
         if (name.endsWith('.css')) return {}
-        if (name.endsWith('.png')) return '/logo.png'
-        if (name.endsWith('.webp')) return '/' + name.split('/').at(-1)
+        if (name.endsWith('.png') || name.endsWith('.webp')) return '/' + name.split('/').at(-1)
         let target = name.startsWith('@/') ? resolve(root, name.slice(2)) : name.startsWith('@monkeyai/ui/components/') ? resolve(ui, name.split('/').at(-1)!) : name.startsWith('@monkeyai/ui/assets/') ? resolve(uiAssets, name.slice('@monkeyai/ui/assets/'.length)) : name.startsWith('.') ? resolve(dirname(file), name) : undefined
         if (target) {
           // 目录导入落到 index 文件（如 @/services/acp）
