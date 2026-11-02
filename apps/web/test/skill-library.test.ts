@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖技能目录纯查询函数、默认启用状态与可选排序快照。
+ * [OUTPUT]: 验证分类、自然排序、搜索、标签及实时默认筛选与固定排序的分离。
+ * [POS]: 技能索引与查询的单元回归；真实列表交互由资源浏览器回归覆盖。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createSourceLoader } from './helpers/load-source.ts'
@@ -76,4 +82,17 @@ test('only-default filtering combines with category, search and tags and require
   assert.deepEqual(querySkills(entries, { ...query, source: 'shared' }, defaults).entries.map(skill => skill.id), ['skill/server/3'])
   assert.deepEqual(querySkills(entries, { ...query, source: 'mine' }, defaults).entries.map(skill => skill.id), ['skill/local/local'])
   assert.deepEqual(querySkills(entries, query).entries, [])
+})
+
+test('a visit can keep its default order while default-only filtering uses newly saved choices', () => {
+  const entries = fixture(50)
+  const team = querySkills(entries, emptySkillQuery()).entries
+  const first = team[0]!, last = team.at(-1)!
+  const before = { [last.id]: true }
+  const order = new Map(entries.map(entry => [entry.id, before[entry.id] === true]))
+  const changed = { [first.id]: true, [last.id]: false }
+  assert.deepEqual(querySkills(entries, emptySkillQuery(), changed, order).entries,
+    querySkills(entries, emptySkillQuery(), before).entries)
+  assert.deepEqual(querySkills(entries, { ...emptySkillQuery(), defaultOnly: true }, changed, order).entries, [first])
+  assert.equal(querySkills(entries, emptySkillQuery(), changed).entries[0], first, '重开使用新默认值排序')
 })

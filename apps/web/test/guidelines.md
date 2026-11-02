@@ -4,6 +4,11 @@
 
 成员清单：
 
+- `resource-defaults.test.ts`：验证默认开关保存确认后在原位更新；StrictMode 下固定本次排序，搜索、来源切换和实时默认筛选不改变快照；覆盖重开、异步目录、账号与目录同时切换，以及先切账号、后清空旧配置、再载入新目录的实际时序；失败和凭证检查阻断不误报成功。
+- `resource-defaults.browser.mjs`：真实 Chromium 验证技能、规则和连接器的默认开关在原位更新；鼠标与键盘连续选择不改变顺序、滚动和批次，关闭重开后才按最新默认值排序。
+- `resource-defaults-preview.html`：资源默认启用浏览器夹具的 HTML 入口。
+- `resource-defaults-preview.tsx`：在可关闭重开的真实弹窗内挂载资源分区与生产样式；模拟目录和内存偏好写入，重开保留已保存状态，不改真实配置。
+
 图片模型选择回归见 `design-canvas-image.test.ts`：使用真实画布 store 验证切换图片、输入框卸载重开、跨画布隔离、目录刷新及模型下线后的显式重新选择；提交模型与显示一致，账号重置清空选择。`dropdown-preview.tsx` 的图片输入框提供独立预览画布标识。
 
 - `session-list-sync.test.ts`：验证跨窗口创建、摘要更新、后台运行标记与完成提醒；创建回执不得覆盖已确认状态；列表读取保留专家身份与配置版本，读取期间重放增删改通知时旧版本不覆盖新专家，切回通用可清空身份，并合并并发读取；覆盖账号切换与失败重试。
@@ -347,7 +352,7 @@
 - `sidebar-update.test.ts`：验证账号菜单与设置共用更新操作，文案、红点、检查 / 查看行为及安装中禁用一致；已有版本或检查中直接查看不重复检查，跳过版本保留手动入口；头像提示更新、行尾仅保留设置齿轮，更新操作不导航，卸载清理订阅。
 - `skill-commands.test.ts`：回归场景包括：slash completion targets only a leading command and never treats paths or selected text as one。
 - `skill-import.test.ts`：通过共享加载器验证真实仓库的技能预览、串行导入、失败保留（含服务端拒绝包的 skill_package_rejected 原因码）与账号隔离。
-- `skill-library.test.ts`：回归场景包括：large skill libraries use stable natural ordering within their categories。
+- `skill-library.test.ts`：验证技能自然排序、搜索与标签筛选，以及固定默认排序快照与实时默认启用筛选的分离。
 - `storage-section.test.ts`：验证平台、能力与窗口目标共同筛选分区；回归场景包括：存储分区只在 Windows 上列出，展示位置、占用与上次迁移结果，Windows 上的凭据提示不提钥匙串，确认只回传计划 token，默认迁移并保留旧数据、勾选后才删除，选重新开始时不删且说明数据留在哪里，放不下现有数据时只能重新开始，直接使用已有数据时不提供删除，环境变量锁定与浏览器版无入口。远程窗口隐藏存储入口，深链接回到账户，直接渲染也不调用本机接口。
 - `style-card.test.ts`：回归场景包括：a style question from the engine always shows the card, even while the design state is still being fetched。
 - `terminal-clipboard.test.ts`：回归场景包括：macOS copies and pastes with Cmd and leaves everything else to xterm；macOS 的 ⌘K 清屏，其他平台的 Ctrl+K 留给 shell，清屏的菜单标签只在 macOS 有。

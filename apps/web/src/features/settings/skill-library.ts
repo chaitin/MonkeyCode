@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 依赖设置中的技能目录和协议中的归属分类。
+ * [INPUT]: 依赖技能目录、归属分类、实时默认启用状态和可选的排序快照。
  * [OUTPUT]: 导出技能索引、检索、标签筛选与排序函数。
- * [POS]: 技能列表的纯查询层；远程技能和本地技能共用索引。
+ * [POS]: 技能列表的纯查询层；筛选使用实时状态，排序可沿用本次进入分区时的默认值。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { resourceCategory } from '@monkeyai/protocol/resource-ownership'
@@ -44,8 +44,9 @@ export function indexSkills(config: Pick<ConfigView, 'server' | 'skills'>, userI
   ].map(({ text, ...skill }) => ({ ...skill, search: { name: normalize(skill.name), names: normalize(text.name), tags: normalize(skill.tags.map(t => t.name).join(' ')), description: normalize(text.description) } })).sort(compareSkillNames)
 }
 
-export function querySkills(entries: SkillEntry[], query: SkillQuery, defaults: Record<string, boolean> = {}) {
+export function querySkills(entries: SkillEntry[], query: SkillQuery, defaults: Record<string, boolean> = {}, defaultOrder?: ReadonlyMap<string, boolean>) {
   const needle = normalize(query.text), words = needle.split(/\s+/u).filter(Boolean)
+  const selectedForOrder = (skill: SkillEntry) => defaultOrder?.get(skill.id) ?? defaults[skill.id] === true
   // 完全匹配、前缀匹配按显示的名称排；其他语言的名称命中排在其后
   const rank = (s: SkillEntry) => !needle || s.search.name === needle ? 0 : s.search.name.startsWith(needle) ? 1 : s.search.names.includes(needle) ? 2 : s.search.tags.includes(needle) ? 3 : 4
   const tagCounts = new Map<string, { id: string; name: string; count: number }>()
@@ -65,7 +66,7 @@ export function querySkills(entries: SkillEntry[], query: SkillQuery, defaults: 
   })
   // Keep selected tags reachable even when other filters have no matching skills.
   if (query.source === 'team') for (const skill of entries) if (skill.category === 'team') for (const tag of skill.tags) if (query.tags.includes(tag.id) && !tagCounts.has(tag.id)) tagCounts.set(tag.id, { ...tag, count: 0 })
-  if (needle || filtered.some(skill => defaults[skill.id] === true)) filtered.sort((a, b) =>
-    rank(a) - rank(b) || Number(defaults[b.id] === true) - Number(defaults[a.id] === true) || compareSkillNames(a, b))
+  if (needle || filtered.some(selectedForOrder)) filtered.sort((a, b) =>
+    rank(a) - rank(b) || Number(selectedForOrder(b)) - Number(selectedForOrder(a)) || compareSkillNames(a, b))
   return { entries: filtered, tags: [...tagCounts.values()].sort(compareSkillNames), untagged }
 }

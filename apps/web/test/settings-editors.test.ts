@@ -2741,7 +2741,7 @@ test('settings skill defaults are visible at the top of each category and can be
   await click(first.querySelector<HTMLElement>('[role="switch"]')!)
   assert.deepEqual(saved, [['skill/server/skill44', false]])
   first = view.querySelector('[data-skill-row]')!
-  assert.ok(button('/Skill 0', first))
+  assert.ok(button('/Skill 44', first), '关闭默认值后保留本次打开时的位置')
   assert.equal(first.querySelector('[role="switch"]')!.getAttribute('aria-checked'), 'false')
   for (const category of ['mine', 'shared']) {
     await click(button('settings.skills.categories.' + category, view))

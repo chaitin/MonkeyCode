@@ -1,7 +1,8 @@
 /**
- * [INPUT]: 依赖设置仓库的技能目录与包状态、skill-library 检索、共享创建向导与宿主文件选择。
+ * [INPUT]: 依赖设置仓库的技能目录与包状态、skill-library 检索、默认启用排序快照、共享创建向导与宿主文件选择。
  * [OUTPUT]: 导出 SkillsSection，提供技能检索、预览、个人技能编辑与导入、新会话默认启用开关。
  * [POS]: 设置页的技能分区；向导分流 ZIP、文件夹导入与手动创建，有成功项时显示未筛选的个人目录。
+ *        本次停留期间开关留在原位，重进分区按最新默认值排序；筛选始终读取实时状态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'react'
@@ -26,6 +27,7 @@ import { useSettings, type ServerSkill } from '@/features/settings/store'
 import { ResourceToggle } from '@/features/settings/ResourceToggle'
 import { resourceSharingSummary, RESOURCE_CATEGORIES } from '@/features/settings/resources'
 import { emptySkillQuery, indexSkills, querySkills, SKILL_BATCH_SIZE, type SkillQuery } from '@/features/settings/skill-library'
+import { useResourceDefaultOrder } from '@/features/settings/useResourceDefaultOrder'
 import { host } from '@/services/host'
 import { Markdown } from '@/shared/markdown/Markdown'
 import { ResourceActions, ResourceDeleteDialog, ResourceDetailsDialog, ResourceDialog, useResourceDetail } from '../ResourceEditor'
@@ -62,8 +64,9 @@ export function SkillsSection() {
   const bottomRef = useRef<HTMLDivElement>(null)
   const deferredText = useDeferredValue(query.text)
   const entries = useMemo(() => config ? indexSkills(config, userId) : [], [config?.server.skills, config?.skills, userId])
+  const defaultOrder = useResourceDefaultOrder(accountKey, entries, entry => config?.resourcePreferences.enabled[entry.id] === true)
   const counts = useMemo(() => { const counts = { team: 0, mine: 0, shared: 0 }; for (const entry of entries) counts[entry.category]++; return counts }, [entries])
-  const result = useMemo(() => querySkills(entries, { ...query, text: deferredText }, config?.resourcePreferences.enabled), [entries, query, deferredText, config?.resourcePreferences.enabled])
+  const result = useMemo(() => querySkills(entries, { ...query, text: deferredText }, config?.resourcePreferences.enabled, defaultOrder), [entries, query, deferredText, config?.resourcePreferences.enabled, defaultOrder])
   const teamTags = useMemo(() => new Set(entries.filter(entry => entry.category === 'team').flatMap(entry => entry.tags.map(tag => tag.id))), [entries])
   const tagCounts = useMemo(() => new Map(result.tags.map(tag => [tag.id, tag.count])), [result.tags])
   const filtered = Boolean(query.text || query.tags.length || query.defaultOnly)

@@ -1,13 +1,14 @@
 /**
- * [INPUT]: 依赖 React 状态、账号身份与资源目录条目。
+ * [INPUT]: 依赖 React 状态、账号身份、资源目录与默认启用排序快照。
  * [OUTPUT]: 导出 useResourceLibrary 及条目类型，提供分类、检索、标签筛选、分页及创建后的个人目录定位。
- * [POS]: 设置列表的展示状态；账号切换时重置筛选条件。
+ * [POS]: 设置列表的展示状态；本次停留期间开关不触发重排，重进分区按最新默认值排序；账号切换重置视图。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import type { ResourceCategory, ResourceTag } from '@monkeyai/protocol'
 import { useAuth } from '@/entities/account/store'
 import { UNTAGGED } from './skill-library'
+import { useResourceDefaultOrder } from './useResourceDefaultOrder'
 
 export interface ResourceLibraryEntry<T> {
   id: string
@@ -26,6 +27,7 @@ const collator = new Intl.Collator('zh-CN-u-co-pinyin', { numeric: true, sensiti
 
 export function useResourceLibrary<T>(entries: ResourceLibraryEntry<T>[]) {
   const accountKey = useAuth(s => [s.account?.user.id, s.account?.server?.url].join('\n'))
+  const defaultOrder = useResourceDefaultOrder(accountKey, entries, entry => Boolean(entry.defaultUse))
   const [category, setCategory] = useState<ResourceCategory>('team')
   const [text, setText] = useState('')
   const [defaultOnly, setDefaultOnly] = useState(false)
@@ -55,10 +57,10 @@ export function useResourceLibrary<T>(entries: ResourceLibraryEntry<T>[]) {
     const matches = searched
       .filter(({ item }) => category !== 'team' || !tags.length || item.tags?.some(tag => tags.includes(tag.id)) || !item.tags?.length && tags.includes(UNTAGGED))
       .map(({ item, name }) => ({ item, rank: !needle || name === needle ? 0 : name.startsWith(needle) ? 1 : name.includes(needle) ? 2 : 3 }))
-      .sort((a, b) => a.rank - b.rank || Number(Boolean(b.item.defaultUse)) - Number(Boolean(a.item.defaultUse)) || collator.compare(a.item.name, b.item.name) || a.item.id.localeCompare(b.item.id))
+      .sort((a, b) => a.rank - b.rank || Number(defaultOrder.get(b.item.id)) - Number(defaultOrder.get(a.item.id)) || collator.compare(a.item.name, b.item.name) || a.item.id.localeCompare(b.item.id))
       .map(({ item }) => item)
     return { matches, tagCounts, untagged }
-  }, [entries, category, deferredText, defaultOnly, tags])
+  }, [entries, category, deferredText, defaultOnly, tags, defaultOrder])
   const visible = matches.slice(0, limit), total = matches.length, shown = visible.length
   const hasMore = shown < total, canObserve = typeof IntersectionObserver === 'function'
   function resetPage() {
