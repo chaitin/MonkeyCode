@@ -1,12 +1,12 @@
 /**
- * [INPUT]: 依赖React、共享 UI、BrowserState 与调用方注入的浏览器动作。
+ * [INPUT]: 依赖 React、共享 UI、Hugeicons 图标、BrowserState 与调用方注入的浏览器动作。
  * [OUTPUT]: 提供 DesignBrowserChrome、BrowserTabs 与 BrowserLoginOffer；页签行接入统一主区导航，PPT 精简模式保留导航入口和面板关闭按钮；加号后不放标签列表下拉，关闭仍在行尾。登录导入气泡由浏览器面板挂到右下角，不放进工具栏。
  * [POS]: workspace 浏览器工具栏；只展示状态和触发回调，不创建原生视图。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useRef, type ReactNode, type RefObject } from 'react'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { Add01Icon, ArrowLeft01Icon, ArrowRight01Icon, Bookmark02Icon, Camera01Icon, Cancel01Icon, Download04Icon, Globe02Icon, LinkSquare01Icon, MoreHorizontalIcon, RefreshIcon, Shield01Icon } from '@hugeicons/core-free-icons'
+import { Add01Icon, AiDrawingIcon, ArrowLeft01Icon, ArrowRight01Icon, Bookmark02Icon, Camera01Icon, Cancel01Icon, Download04Icon, Globe02Icon, LinkSquare01Icon, MoreHorizontalIcon, RefreshIcon, Shield01Icon } from '@hugeicons/core-free-icons'
 import { Button } from '@monkeyai/ui/components/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
 import { Input } from '@monkeyai/ui/components/input'
@@ -98,7 +98,7 @@ export function BrowserTabs({ tabs, activeTabId, activeTitle, className, surface
   useEffect(() => { list.current?.querySelector<HTMLElement>('.is-active')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }) }, [activeTabId, tabs.length])
   return <div className={'design-browser-tabs' + (className ? ` ${className}` : '')}>
     {surfaceNavigation ?? (onShowCanvas && <button type="button" className="design-browser-canvas" onClick={onShowCanvas}>
-      <CanvasIcon />
+      <HugeiconsIcon icon={AiDrawingIcon} size={15} aria-hidden="true" />
       画布
     </button>)}
     {!surfaceNavigation && !bare && <button type="button" className="design-browser-globe" aria-pressed="true" aria-label="浏览器" title="浏览器">
@@ -145,8 +145,4 @@ function IconButton({ label, icon, disabled, pressed, onClick }: { label: string
   return <Button type="button" variant="ghost" size="icon-xs" aria-label={label} title={label} aria-pressed={pressed} disabled={disabled} onClick={onClick}>
     <HugeiconsIcon icon={icon} size={15} />
   </Button>
-}
-
-function CanvasIcon() {
-  return <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.75" y="2.75" width="10.5" height="10.5" rx="2" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg>
 }

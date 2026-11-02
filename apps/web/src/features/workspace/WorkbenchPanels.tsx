@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖显式会话归属、独立工具开关、真实面板渲染回调、终端能力与按账号/会话保存的布局。
+ * [INPUT]: 依赖显式会话归属、独立工具开关、真实面板渲染回调、终端能力、按账号/会话保存的布局与 Hugeicons 图标。
  * [OUTPUT]: 会话标题旁 28px 按钮与 16px 图标的工具菜单入口及可排序、双向缩放的多面板工作台；菜单直接从工具选项开始，不额外展示标题，五个工具独立勾选，排列选项仅在多面板时出现；预览区不额外显示会话名或工具标题，关闭不销毁内容。
  * [POS]: 工作台布局层；恢复布局不创建终端，不持有画布业务，显式点击终端入口才产生创建意图。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -8,7 +8,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, typ
 import { useTranslation } from 'react-i18next'
 import type { WorkspaceScope } from '@monkeyai/host-bridge'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { ComputerTerminal01Icon, Folder01Icon, GitCompareIcon, Globe02Icon, ToolsIcon } from '@hugeicons/core-free-icons'
+import { AiDrawingIcon, ComputerTerminal01Icon, Folder01Icon, GitCompareIcon, Globe02Icon, ToolsIcon } from '@hugeicons/core-free-icons'
 import { clientTerminals } from '@/services/terminal/index.ts'
 import { readSessionUiState, writeSessionUiState, type WorkbenchLayout, type WorkbenchTool } from '@/shared/session-ui-state'
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuGroup, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
@@ -16,11 +16,11 @@ import { useWorkspacePanel } from './store'
 import './workbench.css'
 
 export const WORKBENCH_TOOLS: WorkbenchTool[] = ['browser', 'files', 'canvas', 'changes', 'terminal']
-const icons = { browser: Globe02Icon, files: Folder01Icon, changes: GitCompareIcon, terminal: ComputerTerminal01Icon }
+const icons = { browser: Globe02Icon, files: Folder01Icon, canvas: AiDrawingIcon, changes: GitCompareIcon, terminal: ComputerTerminal01Icon }
 export const workbenchPanelId = (scope: WorkspaceScope, tool: WorkbenchTool) => `workbench-${encodeURIComponent(scope.accountId)}-${encodeURIComponent(scope.sessionId)}-${tool}`
 
 export function WorkbenchIcon({ tool }: { tool: WorkbenchTool }) {
-  return tool === 'canvas' ? <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden="true"><rect x="2.5" y="2.5" width="11" height="11" rx="2" /><path d="M2.5 6h11M6 6v7.5" /></svg> : <HugeiconsIcon icon={icons[tool]} size={16} aria-hidden="true" />
+  return <HugeiconsIcon icon={icons[tool]} size={16} aria-hidden="true" />
 }
 
 export function WorkbenchToolButtons({ scope, sessionTitle, panels, layout, onOpen, onClose, onLayoutChange }: {

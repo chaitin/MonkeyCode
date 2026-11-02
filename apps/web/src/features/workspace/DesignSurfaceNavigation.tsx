@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖当前展示区、设计类型、预览操作、目标终端能力与切换回调。
+ * [INPUT]: 依赖当前展示区、设计类型、预览操作、目标终端能力、切换回调与 Hugeicons 图标。
  * [OUTPUT]: 提供共用左上角导航与变更数量角标；固定顺序为画布、预览、浏览器、文件、变更、终端，当前项提到最前，其余保持相对顺序，悬浮或键盘展开。鼠标或键盘停在哪个按钮，哪个按钮向右展开自己的文字，不再在上方另弹工具名。
  * [POS]: 设计主展示区导航；不持有文件选择、不创建终端或原生视图。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -7,7 +7,7 @@
 import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { ComputerTerminal01Icon, Folder01Icon, GitCompareIcon, Globe02Icon } from '@hugeicons/core-free-icons'
+import { AiDrawingIcon, ComputerTerminal01Icon, Folder01Icon, GitCompareIcon, Globe02Icon } from '@hugeicons/core-free-icons'
 import { ExpandableIconButton } from '@/shared/ui/ExpandableIconButton'
 import type { WorkspaceTab } from './store'
 
@@ -47,7 +47,7 @@ export function DesignSurfaceNavigation({ active, deck, changeCount, previewActi
   const icons = { files: Folder01Icon, changes: GitCompareIcon, terminal: ComputerTerminal01Icon }
   const entries = [
     { id: 'canvas', button: <SurfaceButton key="canvas" label={t('workspace.canvas')} pressed={current === 'canvas'} onClick={onCanvas}>
-      <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.75" y="2.75" width="10.5" height="10.5" rx="2" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg>
+      <HugeiconsIcon icon={AiDrawingIcon} size={15} aria-hidden="true" />
     </SurfaceButton> },
     ...(deck ? [{ id: 'preview', button: <ExpandableIconButton key="preview" className="design-surface-button" label={previewAction?.label ?? '预览'} aria-label="预览" aria-pressed={current === 'preview'} disabled={previewAction?.disabled} onClick={current === 'preview' ? undefined : previewAction?.onClick ?? onPreview}>
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></svg>

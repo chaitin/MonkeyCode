@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖品牌实体、侧栏品牌组件、可控宿主与 DOM 替身。
- * [OUTPUT]: 验证服务器隔离、请求合并、防抖、失败重试、网络恢复及侧栏版本展示。
+ * [OUTPUT]: 验证服务器隔离、请求合并、防抖、失败重试、网络恢复及侧栏团队名展示与空值隐藏。
  * [POS]: 桌面品牌前端回归；用迟到响应覆盖切换账号的竞态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -17,12 +17,12 @@ const serverB: ServerConfig = { kind: 'private', url: 'https://b.invalid' }
 const brandA: Branding = { productName: '百智办公', workspaceName: '长亭科技' }
 const brandB: Branding = { productName: '另一产品', workspaceName: '另一团队' }
 
-function fixture(t: TestContext, language = 'zh-CN', appInfo = async () => ({ version: '1.2.3' })) {
+function fixture(t: TestContext, language = 'zh-CN') {
   const dom = createMarkdownDom()
   const requests: { server: ServerConfig; resolve: (value: Branding | null) => void; reject: (error: Error) => void }[] = []
   const loader = createSourceLoader({
     'react-i18next': fakeTranslation(language),
-    '@/services/host': { host: { getAppInfo: appInfo, getBranding: (server: ServerConfig) => new Promise<Branding | null>((resolve, reject) => requests.push({ server, resolve, reject })) } },
+    '@/services/host': { host: { getBranding: (server: ServerConfig) => new Promise<Branding | null>((resolve, reject) => requests.push({ server, resolve, reject })) } },
     '@monkeyai/ui/components/sidebar': {
       SidebarHeader: ({ children, ...props }: React.HTMLAttributes<HTMLElement>) => React.createElement('header', props, children),
       SidebarTrigger: () => React.createElement('button', null, 'sidebar'),
@@ -57,24 +57,27 @@ function fixture(t: TestContext, language = 'zh-CN', appInfo = async () => ({ ve
   }
 }
 
-test('侧栏显示宿主版本而非团队，图标与双行文字使用一致高度', async t => {
+test('侧栏显示当前团队，图标与双行文字使用一致高度', async t => {
   const f = fixture(t)
   await f.select(serverA)
   await f.renderSidebar()
   await React.act(async () => f.requests[0]!.resolve(brandA))
-  assert.ok(f.header().textContent?.includes('v1.2.3'))
-  assert.ok(!f.header().textContent?.includes('长亭科技'))
+  assert.ok(f.header().textContent?.includes('百智办公'))
+  assert.ok(f.header().textContent?.includes('长亭科技'))
   assert.match(f.header().querySelector('img')!.className, /size-9/)
   const lines = f.header().querySelectorAll('header > span > span')
   assert.match(lines[0]!.className, /leading-5/)
   assert.match(lines[1]!.className, /leading-4/)
 })
 
-test('读取宿主版本失败仍保留第二行，不编造版本号', async t => {
-  const f = fixture(t, 'zh-CN', async () => { throw new Error('unavailable') })
+test('服务器未提供团队名时只显示产品名', async t => {
+  const f = fixture(t)
+  await f.select(serverA)
   await f.renderSidebar()
-  assert.ok(f.header().textContent?.includes('—'))
-  assert.ok(!f.header().textContent?.includes('v1.2.3'))
+  await React.act(async () => f.requests[0]!.resolve({ productName: '百智办公', workspaceName: '' }))
+  const lines = f.header().querySelectorAll('header > span > span')
+  assert.equal(lines.length, 1)
+  assert.equal(lines[0]!.textContent, '百智办公')
 })
 
 test('侧栏产品与团队同步窗口标题；多个组件合并一次读取', async t => {
@@ -84,8 +87,8 @@ test('侧栏产品与团队同步窗口标题；多个组件合并一次读取',
   assert.equal(f.requests.length, 1)
   assert.equal(document.title, '百智办公', '中文界面没拿到服务器品牌时显示中文名')
   await React.act(async () => f.requests[0]!.resolve(brandA))
-  assert.ok(f.text().includes('百智办公'))
-  assert.ok(f.text().includes('长亭科技'))
+  assert.ok(f.header().textContent?.includes('百智办公'))
+  assert.ok(f.header().textContent?.includes('长亭科技'))
   assert.equal(document.title, '百智办公 · 长亭科技')
 })
 
@@ -99,13 +102,14 @@ test('切换服务器立即回退；旧请求晚到不覆盖新团队，退出�
   await React.act(async () => f.requests[1]!.resolve(brandB))
   await React.act(async () => f.requests[0]!.resolve(brandA))
   assert.equal(document.title, '另一产品 · 另一团队')
-  assert.ok(!f.text().includes('长亭科技'))
+  assert.ok(f.header().textContent?.includes('另一团队'))
+  assert.ok(!f.header().textContent?.includes('长亭科技'))
   await f.select(serverA)
   assert.equal(document.title, '百智办公 · 长亭科技')
   assert.equal(f.requests.length, 2, '同服务器缓存仍可复用')
   await f.select(null)
   assert.equal(document.title, '百智办公')
-  assert.ok(!f.text().includes('长亭科技'))
+  assert.ok(!f.header().textContent?.includes('长亭科技'))
 })
 
 test('登录地址输入防抖，清空地址不沿用已有账号的品牌', async t => {
