@@ -57,6 +57,20 @@ test('Win7 上传只读取独立宿主，并落在版本下的 win7/x64 目录',
   assert.throws(() => webdavDestination('26.1016.5', { ...target, arch: 'arm64' }, remote.base), /Windows x64/)
 })
 
+test('Android 从 mobile/dist 上传，PR/main 前缀隔离且不改变正式发行目录', async t => {
+  const { root, target, sources } = fixture(t, { os: 'android', arch: 'arm64' })
+  assert.equal(sources.updates, join(root, 'mobile/dist/updates/android/arm64'))
+  const remote = await server(t)
+  const environment = { ARTIFACTS_WEBDAV: remote.base + '/dav/', ARTIFACTS_WEBDAV_PREFIX: 'builds/pr-42/123-1' }
+  const result = await uploadArtifacts(root, target, { environment, log: () => {} })
+  assert.equal(result.destination, remote.base + '/dav/builds/pr-42/123-1/26.1016.5/android/arm64/')
+  assert.ok(remote.requests.filter(r => r.method === 'PUT').every(r => r.path.startsWith('/dav/builds/pr-42/123-1/')))
+  assert.equal(webdavDestination('26.1016.5', { os: 'ohos', arch: 'arm64' }, remote.base + '/dav/'), remote.base + '/dav/26.1016.5/ohos/arm64/')
+  for (const prefix of ['../escape', '/absolute', 'a//b', 'a/%2e%2e', 'a?b', 'a#b']) {
+    assert.throws(() => webdavDestination('26.1016.5', target, remote.base, prefix), /前缀无效/)
+  }
+})
+
 test('ARTIFACTS_WEBDAV 是唯一开关，支持带编码凭据和端口的 HTTP/HTTPS URL', () => {
   for (const value of [undefined, '', '  ']) assert.equal(webdavConfigured({ ARTIFACTS_WEBDAV: value }), false)
   assert.equal(webdavConfigured({ ARTIFACT_OSS_ENDPOINT: 'old.example' }), false)

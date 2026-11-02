@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 package-config 的宿主路径与目标、产物版本、WebDAV 环境变量及 Node HTTP/HTTPS、文件流。
- * [OUTPUT]: 校验 WebDAV URL，递归创建目录并流式上传产物；输出 configured 供 CI 选择 GitHub artifact。
- * [POS]: 两版 desktop 的 WebDAV 上传入口；Win7 目录独立，凭据仅用于 Basic Auth 且不写日志。
+ * [OUTPUT]: 校验 WebDAV URL 和可选构建前缀，递归创建目录并流式上传产物；输出 configured 供发行 CI 选择 GitHub artifact。
+ * [POS]: 桌面、鸿蒙与 Android 的 WebDAV 上传入口；Win7/mobile 来源独立，凭据仅用于 Basic Auth 且不写日志。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { appendFileSync, createReadStream, existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
@@ -47,16 +47,17 @@ export function webdavConfiguration(environment = process.env) {
   }
 }
 
-export function webdavDestination(version, target, base) {
-  if (!/^\d+\.\d+\.\d+$/.test(version) || !['mac', 'win', 'linux', 'ohos'].includes(target.os) || !['x64', 'arm64'].includes(target.arch)) {
+export function webdavDestination(version, target, base, prefix = '') {
+  if (!/^\d+\.\d+\.\d+$/.test(version) || !['mac', 'win', 'linux', 'ohos', 'android'].includes(target.os) || !['x64', 'arm64'].includes(target.arch)) {
     throw new Error('WebDAV 目标版本、平台或架构无效')
   }
   if (target.flavor && (target.flavor !== 'win7' || target.os !== 'win' || target.arch !== 'x64')) throw new Error('Win7 WebDAV 产物只支持 Windows x64')
-  return new URL(`${version}/${artifactPlatform(target)}/${target.arch}/`, base).href
+  if (prefix && prefix.split('/').some(segment => !/^[a-zA-Z0-9_-]+$/.test(segment))) throw new Error('WebDAV 目录前缀无效')
+  return new URL(`${prefix ? prefix + '/' : ''}${version}/${artifactPlatform(target)}/${target.arch}/`, base).href
 }
 
 export function artifactSources(project, target) {
-  const output = join(desktopDirectory(project, target), 'dist')
+  const output = join(target.os === 'android' ? join(project, 'mobile') : desktopDirectory(project, target), 'dist')
   return { updates: join(output, 'updates', artifactPlatform(target), target.arch), checksums: join(output, `SHA256SUMS-${artifactPlatform(target)}-${target.arch}.txt`) }
 }
 
@@ -107,7 +108,7 @@ export function webdavRequest(url, { method, authorization, file, headers = {}, 
 export async function uploadArtifacts(project, target, { environment = process.env, request = webdavRequest, sleep = wait, attempts = 3, log = console.log } = {}) {
   const config = webdavConfiguration(environment)
   const version = JSON.parse(readFileSync(join(desktopDirectory(project, target), 'package.json'), 'utf8')).version
-  const destination = webdavDestination(version, target, config.base)
+  const destination = webdavDestination(version, target, config.base, environment.ARTIFACTS_WEBDAV_PREFIX?.trim() ?? '')
   const files = artifactFiles(artifactSources(project, target))
   const send = async (url, method, file) => {
     for (let attempt = 1; ; attempt++) {
@@ -149,7 +150,7 @@ export async function uploadArtifacts(project, target, { environment = process.e
 if (isMain(import.meta.url)) {
   try {
     const { values } = parseArgs({ args: process.argv.slice(2), options: { os: { type: 'string' }, arch: { type: 'string' }, win7: { type: 'boolean' } } })
-    if (!values.os || !values.arch) throw new Error('用法：node scripts/artifact-webdav.mjs --os <mac|win|linux|ohos> --arch <x64|arm64>')
+    if (!values.os || !values.arch) throw new Error('用法：node scripts/artifact-webdav.mjs --os <mac|win|linux|ohos|android> --arch <x64|arm64>')
     const configured = webdavConfigured()
     if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `configured=${configured}\n`)
     if (!configured) console.log('[artifact-webdav] 未配置 ARTIFACTS_WEBDAV，使用 GitHub artifact')

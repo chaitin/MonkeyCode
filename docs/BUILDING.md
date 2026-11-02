@@ -2,6 +2,18 @@
 
 OhMyAgent 源码位于 `vendor/ohmyagent` Git submodule，主仓库记录经过验证的 commit。所有平台从同一指针构建，版本不会随引擎仓库的 `main` 自动漂移。
 
+## PR/main 自动测试包
+
+`.github/workflows/build.yml` 在同仓 PR 和 main 推送时运行，Android 与鸿蒙两个 job 均使用 `[self-hosted, linux, x64]`；出于持久 runner 与凭据安全，fork PR 不自动执行。
+
+1. 配置 `ARTIFACTS_WEBDAV`（建议仓库 Secret，支持 URL 编码后的用户名/密码），缺失即失败，不回退 GitHub artifact。`ARTIFACTS_WEBDAV_INSECURE` 沿用 desktop.yml 默认 `1`；受信任证书应显式设为 `0`。
+2. Android runner 需可下载 Java 21、Android SDK 36、NDK 27.1.12297006 与 CMake 3.22.1；鸿蒙 runner 需 Docker，且已登录现有 `ohos-hap-builder` 私有镜像仓库。私有子模块使用 `OHMYAGENT_TOKEN`（未配置则尝试 `github.token`）。
+3. 桌面 runtime 下载能力沿用 `MONKEYAI_UPDATE_BASE_URL` 与 `MONKEYAI_RUNTIME_PUBLIC_KEY`；正式可用的下载配置应预先提供。工作流不注入正式 Android/鸿蒙签名材料。
+
+产物包含 ARM64 Android prod/release APK、鸿蒙桌面/手机 release HAP、双端 unsigned `.app` 和 SHA256 清单。Android 每次临时生成调试签名并在结束时清理，因此不同构建及已有安装之间可能无法直接覆盖安装；鸿蒙需另行签名才能安装。
+
+WebDAV 路径：`builds/pr-<number>/<run_id>-<attempt>/<version>/<android|ohos>/arm64/`，main 使用 `builds/main/`。不改变 desktop.yml 原有 tag 发行目录。执行 `pnpm test:build` 验证归档、工作流结构与本地模拟 WebDAV 上传。
+
 ## 本地准备
 
 ```sh

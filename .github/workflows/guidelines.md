@@ -7,7 +7,9 @@ desktop 在两项 Electron 冒烟前先跑 desktop-session.mjs：macOS 无 GUI �
 
 成员清单：
 
-- `runtime.yml`：Linux 单文件的 tag 发行与手动测试构建，隔离 systemd 验收后发布，并验证用户下载地址。 安装锁定的工作区依赖后执行打包入口测试，不运行依赖安装脚本。
+- `build.yml`：PR 与 main 推送的 self-hosted Linux x64 测试包构建；fork PR 跳过。Android 生成临时调试签名的 ARM64 prod/release APK，鸿蒙镜像构建桌面/手机 HAP 与双端 unsigned .app。WebDAV 必须配置，凭据只给上传步骤；目录按 `builds/pr-<number>|main/<run_id>-<attempt>/<version>/<platform>/<arch>/` 隔离，不覆盖 tag 发行。
+
+- `runtime.yml`：Linux 单文件的 tag 发行与手动测试构建，隔离 systemd 验收后发布，并验证用户下载地址。
 
 - `ci-image.yml`：仅 main 分支上镜像相关文件变更时触发，在 Linux x64 self-hosted runner 上构建 CI 镜像，以 GITHUB_TOKEN 推送 GHCR 的 latest 与提交 SHA 标签；使用临时 Docker 凭据目录并在结束后清理。
 - `ci.yml`：PR 与 main 的日常校验；quality、integration、ohos、windows、win7 并行，quality 额外输出不阻断的 Win7 CSS 报告，Windows 原生执行隔离安装夹具与 Electron 文件网络回归；打包脚本与 Web 测试覆盖 Linux 与 Windows，integration 扫依赖漏洞，ohos 预检鸿蒙工具链并编译原生组件，check 汇总全部结果。

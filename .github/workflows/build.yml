@@ -1,0 +1,183 @@
+# [INPUT]: PR/main 源码、self-hosted Linux x64 runner、Android SDK、鸿蒙构建镜像与 WebDAV 配置。
+# [OUTPUT]: ARM64 prod/release APK、桌面和手机 release HAP、双端未签名 .app 及 SHA256 清单。
+# [POS]: 日常可下载测试包构建，不使用正式签名，不覆盖 desktop.yml 的 tag 发行目录。
+# [PROTOCOL]: 变更时检查 .github/workflows/guidelines.md。
+name: build
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GOPROXY: https://goproxy.cn,direct
+  GOSUMDB: sum.golang.google.cn
+  PNPM_CONFIG_REGISTRY: https://registry.npmmirror.com
+  NPM_CONFIG_REGISTRY: https://registry.npmmirror.com
+
+jobs:
+  android:
+    # 不在持久 self-hosted runner 上自动执行来自 fork 的代码或暴露上传凭据。
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: [self-hosted, linux, x64]
+    timeout-minutes: 90
+    env:
+      ANDROID_CI_KEYSTORE: monkeyai-android-${{ github.run_id }}-${{ github.run_attempt }}.keystore
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          log-accepted-android-sdk-licenses: false
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0 ndk;27.1.12297006 cmake;3.22.1'
+
+      - name: 安装并检查手机依赖
+        run: |
+          npx --yes pnpm@10.32.1 --dir mobile install --frozen-lockfile
+          npx --yes pnpm@10.32.1 --dir mobile typecheck
+          npx --yes pnpm@10.32.1 --dir mobile lint
+          npx --yes pnpm@10.32.1 --dir mobile test --runInBand --forceExit
+
+      - name: 同步统一版本
+        id: version
+        run: |
+          node --input-type=module <<'NODE'
+          import { appendFileSync, readFileSync } from 'node:fs';
+          import { writeDesktopVersions } from './scripts/version.mjs';
+          const { version } = JSON.parse(readFileSync('apps/desktop/package.json', 'utf8'));
+          writeDesktopVersions(process.cwd(), version);
+          appendFileSync(process.env.GITHUB_OUTPUT, `version=${version}\n`);
+          NODE
+
+      - name: 创建仅供 CI 的临时调试签名
+        run: |
+          umask 077
+          keytool -genkeypair -noprompt -keystore "$RUNNER_TEMP/$ANDROID_CI_KEYSTORE" \
+            -storepass android -keypass android -alias androiddebugkey \
+            -keyalg RSA -keysize 2048 -validity 30 \
+            -dname 'CN=Android CI Debug,O=MonkeyAI,C=CN'
+
+      - name: 构建 ARM64 prod release APK
+        working-directory: mobile/android
+        env:
+          APP_BUILD_MODE: prod
+          APP_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a \
+            "-Pandroid.injected.signing.store.file=$RUNNER_TEMP/$ANDROID_CI_KEYSTORE" \
+            -Pandroid.injected.signing.store.password=android \
+            -Pandroid.injected.signing.key.alias=androiddebugkey \
+            -Pandroid.injected.signing.key.password=android
+
+      - name: 归档 APK 并生成校验和
+        run: node scripts/mobile-artifacts.mjs
+
+      - name: 上传 Android 产物到 WebDAV
+        env:
+          ARTIFACTS_WEBDAV: ${{ secrets.ARTIFACTS_WEBDAV || vars.ARTIFACTS_WEBDAV }}
+          ARTIFACTS_WEBDAV_INSECURE: ${{ secrets.ARTIFACTS_WEBDAV_INSECURE || vars.ARTIFACTS_WEBDAV_INSECURE || '1' }}
+          ARTIFACTS_WEBDAV_PREFIX: builds/${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || 'main' }}/${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          node --input-type=module -e "import { webdavConfiguration } from './scripts/artifact-webdav.mjs'; webdavConfiguration();"
+          node scripts/artifact-webdav.mjs --os android --arch arm64
+
+      - name: 清理临时签名
+        if: ${{ always() }}
+        run: rm -f -- "$RUNNER_TEMP/$ANDROID_CI_KEYSTORE"
+
+  ohos:
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: [self-hosted, linux, x64]
+    timeout-minutes: 90
+    container:
+      # 与 desktop.yml 的 SDK/API/Electron 运行时版本保持一致；runner 需预先 docker login。
+      image: chaitin-registry.cn-hangzhou.cr.aliyuncs.com/monkeyai/ohos-hap-builder:latest
+      options: --init
+    env:
+      OHOS_BUNDLE_NAME: com.chaitin.monkeyai
+      MONKEYAI_UPDATE_BASE_URL: ${{ secrets.MONKEYAI_UPDATE_BASE_URL || vars.MONKEYAI_UPDATE_BASE_URL }}
+      MONKEYAI_RUNTIME_PUBLIC_KEY: ${{ vars.MONKEYAI_RUNTIME_PUBLIC_KEY }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: recursive
+          token: ${{ secrets.OHMYAGENT_TOKEN || github.token }}
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: 信任工作区
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
+        with:
+          cache: false
+
+      - name: 安装依赖
+        run: |
+          pnpm install --frozen-lockfile
+          npx --yes pnpm@10.32.1 --dir mobile install --frozen-lockfile
+
+      - name: 检查鸿蒙环境与构建脚本
+        run: |
+          node scripts/ohos-env.mjs
+          pnpm test:ohos
+          pnpm test:build
+
+      - name: 构建 Go 引擎与 runtime
+        run: |
+          node scripts/engine.mjs --os ohos --arch arm64
+          node scripts/runtime-go.mjs --os ohos --arch arm64
+
+      - name: 构建 Office 服务及原生模块
+        run: |
+          node scripts/office-preview-server.mjs --os ohos --arch arm64
+          node scripts/ohos-native-node-bin.mjs
+          node scripts/ohos-ripgrep.mjs
+          node scripts/ohos-sharp-wasm.mjs
+          node scripts/ohos-env.mjs --artifacts
+
+      - name: 构建浏览器扩展及 Web
+        run: |
+          pnpm browser:prepare
+          pnpm --filter @monkeyai/web build
+
+      - name: 构建桌面和手机 HAP 及双端 APP
+        # PR/main 是测试构建，不冒充 v tag 发行；不注入任何鸿蒙签名材料。
+        run: node scripts/package-ohos.mjs --skip-gate --unsigned
+
+      - name: 上传鸿蒙产物到 WebDAV
+        env:
+          ARTIFACTS_WEBDAV: ${{ secrets.ARTIFACTS_WEBDAV || vars.ARTIFACTS_WEBDAV }}
+          ARTIFACTS_WEBDAV_INSECURE: ${{ secrets.ARTIFACTS_WEBDAV_INSECURE || vars.ARTIFACTS_WEBDAV_INSECURE || '1' }}
+          ARTIFACTS_WEBDAV_PREFIX: builds/${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || 'main' }}/${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          node --input-type=module -e "import { webdavConfiguration } from './scripts/artifact-webdav.mjs'; webdavConfiguration();"
+          node scripts/artifact-webdav.mjs --os ohos --arch arm64
