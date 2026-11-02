@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实工作台、账户菜单、主题 Provider、积分夹具和隔离 Chromium。
- * [OUTPUT]: 验证四种主题账户卡片完整展开，冰川蓝与磨砂灰相互切换无多余滚动条，窄矮窗口可滚动到底，五项主题菜单保留；有积分数据也不展示积分区，打开菜单不读取积分。
+ * [OUTPUT]: 验证冰川蓝账号行悬停、键盘聚焦与展开高亮可见，四种主题账户卡片完整展开，冰川蓝与磨砂灰相互切换无多余滚动条，窄矮窗口可滚动到底，五项主题菜单保留；有积分数据也不展示积分区，打开菜单不读取积分。
  * [POS]: node apps/web/test/sidebar-account-menu.browser.mjs；只访问本机夹具，截图保存临时目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -52,6 +52,29 @@ try {
     })
     const trigger = page.locator('.sidebar-user-button')
     const menu = page.locator('.sidebar-account-card[role="menu"]')
+    const checkAccountHighlight = async (state) => {
+      if (theme !== 'century-blue' || withWallpaper) return
+      const colors = await trigger.evaluate(node => ({
+        highlight: getComputedStyle(node, '::before').backgroundColor,
+        button: getComputedStyle(node).backgroundColor,
+        surface: getComputedStyle(node.closest('[data-slot="sidebar-inner"]')).backgroundColor,
+      }))
+      assert.notEqual(colors.highlight, 'rgba(0, 0, 0, 0)', `${name}：${state}高亮不透明`)
+      assert.notEqual(colors.highlight, colors.surface, `${name}：${state}高亮与侧栏底色不同`)
+      assert.equal(colors.button, 'rgba(0, 0, 0, 0)', `${name}：${state}只画外扩高亮，不叠加贴头像的内层底色`)
+    }
+    if (theme === 'century-blue' && !withWallpaper) {
+      await trigger.hover()
+      await checkAccountHighlight('悬停')
+      await page.screenshot({ path: join(output, `${name}-account-hover.png`), animations: 'disabled' })
+      await page.mouse.move(600, 400)
+      await trigger.focus()
+      await page.keyboard.press('Tab')
+      await page.keyboard.press('Shift+Tab')
+      assert.equal(await trigger.evaluate(node => node.matches(':focus-visible')), true, '使用键盘回到账号行')
+      await checkAccountHighlight('键盘聚焦')
+      await trigger.evaluate(node => node.blur())
+    }
     const checkExpanded = async () => {
       await menu.waitFor()
       const size = await menu.evaluate(node => ({ height: node.clientHeight, content: node.scrollHeight, overflowX: getComputedStyle(node).overflowX }))
@@ -62,6 +85,8 @@ try {
       assert.equal(size.overflowX, 'hidden', `${name}：不出现横向滚动条`)
     }
     await trigger.click()
+    await page.mouse.move(600, 400)
+    await checkAccountHighlight('菜单打开后移开鼠标')
     await checkExpanded()
     await menu.getByRole('menuitem', { name: '主题', exact: true }).hover()
     const themes = page.locator('[data-slot="dropdown-menu-sub-content"]')
