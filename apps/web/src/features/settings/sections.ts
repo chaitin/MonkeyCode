@@ -34,5 +34,9 @@ export type SettingsSectionId = (typeof SETTINGS_SECTIONS)[number]['id']
  * macOS/Linux 的数据目录在「诊断」里能看到，要换位置用 MONKEYAI_USER_DATA。主进程同样只在 Windows 上接受更改。
  */
 export function settingsSections(platform: HostPlatform, features?: Pick<HostFeatures, 'browserControl'>, remote = false) {
-  return SETTINGS_SECTIONS.filter(section => (section.id !== 'storage' || (platform === 'win32' && !remote)) && (section.id !== 'browser' || features?.browserControl !== false))
+  return SETTINGS_SECTIONS.filter(section =>
+    (section.id !== 'storage' || (platform === 'win32' && !remote))
+    && (section.id !== 'browser' || features?.browserControl !== false)
+    // 配对是宿主能力：远程工作台的 IPC 白名单里没有它，显示出来只会点出错误。
+    && (section.id !== 'pairing' || !remote))
 }
