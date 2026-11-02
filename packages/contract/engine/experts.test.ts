@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实引擎、runtime、模型剧本与 MCP 能力替身。
- * [OUTPUT]: 通过默认代码模式验证专家资源与工具白名单、Logo 可选参考分支与写入门禁、原生制作 workflow 规划加载/暂缓/再启动及恢复身份。
+ * [OUTPUT]: 通过默认代码模式验证专家翻译与执行清单隔离、资源与工具白名单、Logo 可选参考分支与写入门禁、原生制作 workflow 规划加载/暂缓/再启动及恢复身份。
  * [POS]: 专家发布与实际执行的端到端契约；生产生命周期测试不提交媒体任务。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -40,6 +40,10 @@ test('an expert package brought by a capability (the bundled design expert) is a
     session: { profiles: { default: {} } },
   })
   await live.page.request('_monkeyai/config/sync', {})
+  const config = await live.page.request<{ expertSummaries: Array<{ id: string; name_i18n?: Record<string, string>; description_i18n?: Record<string, string> }> }>('_monkeyai/config/get', {})
+  const expert = config.expertSummaries.find(item => item.id === DESIGN_EXPERT_ID)
+  assert.deepEqual(expert?.name_i18n, { 'zh-CN': '设计专家', 'en-US': 'Design Expert' })
+  assert.ok(expert?.description_i18n?.['en-US'])
   const created = await newSession(live.page, live.rt, { profile: DESIGN_EXPERT_ID, capabilities: { design: {} } })
   assert.equal(created._meta?.expertId, DESIGN_EXPERT_ID)
   const skills = (await resourceItems(live.page, created.sessionId)).filter((item) => item.kind === 'skill')

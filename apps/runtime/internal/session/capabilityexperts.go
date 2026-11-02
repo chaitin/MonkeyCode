@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖能力清单声明、本机专家目录与资源包发布函数。
- * [OUTPUT]: 将校验后的能力专家加入资源目录，保留名称与简介翻译以及读取或发布失败原因。
+ * [OUTPUT]: 将校验后的能力专家加入资源目录，保留界面名称与简介翻译，发布给引擎的清单不含展示翻译，并保留读取或发布失败原因。
  * [POS]: Library.Refresh 的专家编译步骤；能力专家不能覆盖同 ID 的账号专家。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -212,6 +212,26 @@ func loadCapabilityExpert(source CapabilityExpert) (*loadedExpert, error) {
 	}
 	if manifest.BuiltinTools != nil {
 		definition.BuiltinTools = *manifest.BuiltinTools
+	}
+	// 翻译由 runtime 向界面投影；引擎严格校验执行清单，不接受展示元数据。
+	var execution map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(manifestText), &execution); err != nil {
+		return nil, err
+	}
+	_, hasName := execution["name_i18n"]
+	_, hasDescription := execution["description_i18n"]
+	if hasName || hasDescription {
+		delete(execution, "name_i18n")
+		delete(execution, "description_i18n")
+		data, err := json.Marshal(execution)
+		if err != nil {
+			return nil, err
+		}
+		for i := range files {
+			if files[i].name == bundle.Entry {
+				files[i].data = append(data, '\n')
+			}
+		}
 	}
 	return &loadedExpert{files: files, definition: definition, skills: skills, digest: bundleDigest(files)}, nil
 }

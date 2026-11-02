@@ -17,8 +17,8 @@
 - `interaction_body.go`：交互引用与正文读取；绑定投递、连接、授权和交互版本，关闭或失效后拒绝读取。
 - `capabilities.go`：按清单把能力装进会话（docs/RUNTIME-ARCHITECTURE.md 4.3、4.4）：给引擎配置添服务、规则与内置工具限制；画布、浏览器、媒体仅通过 tool_namespace 改为 monkey_canvas、monkey_browser、monkey_media，持久服务键和权限标识不变。保留 MCP 原始地址与请求头。
 - `capabilities_test.go`：验证可选能力缺失不阻断会话、必需能力缺失仍拒绝；调用载荷移除 required 路由字段且不修改原输入。
-- `capabilityexperts.go`：能力随清单带来的专家包（清单的 provides.experts，docs/RUNTIME-ARCHITECTURE.md 4.1）：从能力给的本机目录读出来，保留名称与简介的翻译。
-- `capabilityexperts_test.go`：验证专家包加载、双语名称与简介透传、能力依赖约束；入口 writeFile、TestLoadCapabilityExpert。
+- `capabilityexperts.go`：能力随清单带来的专家包（清单的 provides.experts，docs/RUNTIME-ARCHITECTURE.md 4.1）：从能力给的本机目录读出来，保留名称与简介的翻译供界面使用；发布给引擎的执行清单只移除这两个展示字段，保留其他内容与严格校验。
+- `capabilityexperts_test.go`：验证专家包加载、双语名称与简介透传、执行清单仅剥离展示翻译且源文件不变、能力依赖约束；入口 writeFile、TestLoadCapabilityExpert。
 - `clients.go`：客户端、交互与历史传输能力的登记；审批只投递给在线会话控制端，排除能力进程和只读观察者。
 - `clients_test.go`：控制断线与登记移除的间隔，验证失效连接不会继续接收交互或通知。
 - `creation.go`：普通与单轮会话创建；持久操作先登记预分配 ID，资源、能力、引擎共享 150 秒截止；保留媒体模型，创建失败记日志；普通会话发布前保存资源引用，失败回收实例；建成后向其他界面发送摘要，记住所用模型与凭证。

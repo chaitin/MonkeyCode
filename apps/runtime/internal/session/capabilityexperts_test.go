@@ -1,14 +1,16 @@
 /**
  * [INPUT]: 依赖能力专家加载器与临时资源包。
- * [OUTPUT]: 验证专家清单、双语名称与简介、技能文件及能力依赖约束。
+ * [OUTPUT]: 验证专家清单、双语名称与简介、引擎清单隔离展示翻译、技能文件及能力依赖约束。
  * [POS]: 能力专家包入口回归；无效依赖必须在发布到资源库前被拒绝。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 package session
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 )
 
@@ -42,6 +44,33 @@ func TestLoadCapabilityExpert(t *testing.T) {
 	}
 	if len(loaded.definition.BuiltinTools.Blacklist) != 1 || len(loaded.files) != 5 {
 		t.Fatalf("unexpected files or tools: %d files", len(loaded.files))
+	}
+	manifestPath := filepath.Join(dir, "expert.json")
+	sourceManifest, err := os.ReadFile(manifestPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var expected map[string]any
+	if err := json.Unmarshal(sourceManifest, &expected); err != nil {
+		t.Fatal(err)
+	}
+	delete(expected, "name_i18n")
+	delete(expected, "description_i18n")
+	for _, file := range loaded.files {
+		if file.name != "expert.json" {
+			continue
+		}
+		var execution map[string]any
+		if err := json.Unmarshal(file.data, &execution); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(execution, expected) {
+			t.Fatalf("engine manifest must omit only display translations: %+v", execution)
+		}
+	}
+	unchanged, err := os.ReadFile(manifestPath)
+	if err != nil || string(unchanged) != string(sourceManifest) {
+		t.Fatalf("source manifest changed: %v", err)
 	}
 	// 包里声明的服务这项能力不提供：拒绝
 	source.Servers = []string{"other"}

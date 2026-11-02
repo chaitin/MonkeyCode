@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实设置与 composer 组件、JSDOM，以及设置仓库和宿主替身。
- * [OUTPUT]: 验证资源创建向导、编辑、共享、凭证及导入，含专家 ZIP 预览、依赖映射、一次性提交与部分失败；模型切换保留自定义型号、批量选择与编辑草稿、测试结果及弹窗，覆盖媒体接入、原生提交及 Markdown 排版开关。
+ * [OUTPUT]: 验证资源创建向导、编辑、共享、凭证及导入，含专家 ZIP 预览、依赖映射、一次性提交与部分失败；模型切换保留自定义型号、批量选择与编辑草稿、测试结果及弹窗，覆盖媒体接入、原生提交及 Markdown 排版开关；内置头像资源按图片地址加载。
  * [POS]: 设置界面的集成交互回归；覆盖表单状态、菜单打开期间的排序稳定性和资源操作的作用域。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -97,6 +97,7 @@ function load(file: string): any {
       if (name in dependencies) return dependencies[name]
       // 样式表在测试里没有意义，和共享的源码加载器一样跳过
       if (name.endsWith('.css')) return {}
+      if (name.endsWith('.webp')) return '/' + name.split('/').at(-1)
       if (name.startsWith('@monkeyai/ui/')) return load(localRequire.resolve(name))
       if (name.startsWith('.') || name.startsWith('@/')) {
         const base = name.startsWith('@/') ? resolve(source, name.slice(2)) : resolve(dirname(file), name)
@@ -512,7 +513,7 @@ test('a draft without expert choice (design tasks) omits the expert entry but ke
   for (const section of ['rules', 'skills', 'tools']) assert.ok(button('capabilities.' + section + '.label', menu))
 })
 
-test('composer experts and connectors place selections first without ownership groups', async t => {
+test('composer pins the general expert before selected experts and keeps selected connectors first without ownership groups', async t => {
   const catalog = config()
   catalog.expertSummaries = [
     { id: 'team', name: 'Alpha expert', description: 'Team expert', skills: [], scope: 'team' },
@@ -524,8 +525,10 @@ test('composer experts and connectors place selections first without ownership g
   const view = await mount(t, ConversationCapabilities, { config: catalog }, { expertId: 'mine', draft: { changes: [], onChange: () => {}, onExpertChange: () => {} }, onManage: () => {} })
   await openCapabilities(view, 'experts')
   let menu = activeSubmenu()!
-  assert.match(menu.querySelector('[role="menuitemradio"]')!.textContent!, /Zulu expert/)
-  assert.equal(menu.querySelector('[role="menuitemradio"]')!.getAttribute('aria-checked'), 'true')
+  const experts = [...menu.querySelectorAll('[role="menuitemradio"]')]
+  assert.deepEqual(experts.map(item => item.querySelector('.capability-name')?.textContent), ['home.generalExpert', 'Zulu expert', 'Alpha expert', 'Middle expert'])
+  assert.equal(experts[0]!.getAttribute('aria-checked'), 'false')
+  assert.equal(experts[1]!.getAttribute('aria-checked'), 'true')
   assert.doesNotMatch(menu.textContent!, /settings.resources.categories/)
   await click(button('capabilities.tools.label', document.querySelector('.composer-options-menu')!))
   menu = activeSubmenu()!
