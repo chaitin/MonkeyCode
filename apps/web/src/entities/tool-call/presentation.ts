@@ -1,10 +1,11 @@
 /**
  * [INPUT]: 依赖 ToolCallView 与工具的原始输入、输出。
- * [OUTPUT]: 提供真实工具身份、单行参数摘要、路径展示和结构化输出解析；代码模式程序仅展示收到的批次小结，不回显源码或旧标题，结果按 output/error 拆分。
+ * [OUTPUT]: 提供真实工具身份、单行参数摘要、路径展示、安全导航目标和结构化输出解析；代码模式程序仅展示收到的批次小结，不回显源码或旧标题，结果按 output/error 拆分。
  * [POS]: 工具展示的纯转换层，不翻译或修改引擎原始数据。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { ToolCallView } from './types'
+import { workspaceRelativePath } from '../../shared/workspace-path.ts'
 
 // 翻译只发生在展示层；工具名、参数与输出始终保留引擎原值。
 const ACTIONS: Record<string, string> = {
@@ -209,6 +210,9 @@ export function describeTool(call: Pick<ToolCallView, 'name' | 'kind' | 'title' 
     case 'skillLoad':
       summary = capabilityTargets(input, labels).join(', ')
       break
+    case 'webFetch':
+      summary = inputText(input, 'url')
+      break
     case 'webSearch':
       summary = inputText(input, 'query') || (Array.isArray(input.queries) ? input.queries.filter((item): item is string => typeof item === 'string' && item.length > 0).join('；') : '')
       break
@@ -219,6 +223,7 @@ export function describeTool(call: Pick<ToolCallView, 'name' | 'kind' | 'title' 
     default:
       summary = inputText(input, 'description', 'summary', 'query', 'url', 'skill', 'name', 'operation', 'task_id', 'to', 'path', 'command')
   }
+  const rawSummary = summary
   if (base !== 'executeCode' && !summary && call.title && call.title !== name) {
     summary = name && call.title.startsWith(name + ' ') ? call.title.slice(name.length + 1) : call.title
   }
@@ -226,7 +231,17 @@ export function describeTool(call: Pick<ToolCallView, 'name' | 'kind' | 'title' 
     summary = toolIdentity(name, labels).name
     code = true
   }
-  return { action, summary: path ? displayPath(summary, cwd) : summary, fullSummary: path ? displayPath(summary, cwd) : summary, code, isPath: path }
+  let target: { kind: 'url'; url: string } | { kind: 'file'; path: string; directory: boolean } | undefined
+  if (path && rawSummary && cwd) {
+    const relative = workspaceRelativePath(rawSummary, cwd)
+    if (relative !== null) target = { kind: 'file', path: relative, directory: base === 'glob' || base === 'grep' }
+  } else if (base === 'webFetch' && rawSummary) {
+    try {
+      const url = new URL(rawSummary)
+      if (url.protocol === 'http:' || url.protocol === 'https:') target = { kind: 'url', url: url.href }
+    } catch { /* 流式未完成或非网页地址保持普通文字。 */ }
+  }
+  return { action, summary: path ? displayPath(summary, cwd) : summary, fullSummary: path ? displayPath(summary, cwd) : summary, code, isPath: path, ...(target ? { target } : {}) }
 }
 
 export interface FileLine {

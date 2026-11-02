@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实会话页、生产样式、隔离会话数据与 Chromium。
- * [OUTPUT]: 验证思考单行原位刷新、完整历史展开、完成折叠、程序内层调用默认收起、工具详情和减少动态效果，截图保存到临时目录。
+ * [OUTPUT]: 验证思考单行原位刷新、完整历史展开、完成折叠、程序内层调用默认收起、工具详情、文件/网址点击与键盘导航和减少动态效果，截图保存到临时目录。
  * [POS]: 手动界面回归：node apps/web/test/execution-trace.browser.mjs；不连接账号或执行示例命令。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -45,6 +45,11 @@ async function setPhase(page, phase) {
       toolCalls.program = { ...call('program', 'ExecuteCode', { code: 'text(await tools.Read({ file_path: "notes.md" }))' }), status: 'in_progress' }
       toolCalls.child = { ...call('child', 'Read', { file_path: '/workspace/notes.md' }), parentToolCallId: 'program' }
       parts = ['program', 'child'].map(toolCallId => ({ type: 'tool_call', toolCallId }))
+    }
+    if (next === 'navigation') {
+      toolCalls.file = call('file', 'Read', { file_path: '/workspace/banner-assets/flag-cat.png' })
+      toolCalls.web = call('web', 'mcp__monkey_browser__browser_builtin_open', { url: 'https://example.test/source' })
+      parts = ['file', 'web'].map(toolCallId => ({ type: 'tool_call', toolCallId }))
     }
     if (next === 'done' || next === 'replying') parts.push({ type: 'text', text: '已用 React + Canvas 重写完成，工程在 `snake-react/`。\n\n可以开始运行并检查键盘控制。' })
     useSessions.setState(state => ({ views: { ...state.views, [id]: {
@@ -190,6 +195,43 @@ try {
     await page.locator('.execution-step[data-nested]').waitFor({ state: 'detached' })
     assert.equal(await program.getAttribute('aria-expanded'), 'false')
     await page.screenshot({ path: join(output, `${name}-program-collapsed.png`), animations: 'disabled' })
+    await setPhase(page, 'navigation')
+    const fileLink = page.getByRole('button', { name: 'banner-assets/flag-cat.png', exact: true })
+    const webLink = page.getByRole('button', { name: 'https://example.test/source', exact: true })
+    await fileLink.waitFor()
+    assert.equal(await page.locator('button button').count(), 0, '导航与详情按钮不能互相嵌套')
+    assert.equal(await page.locator('.execution-tool-details').count(), 0)
+    await fileLink.click()
+    const workspaceState = () => page.evaluate(async () => {
+      const { useWorkspacePanel } = await import('/src/features/workspace/store.ts')
+      const state = useWorkspacePanel.getState()
+      return { visible: state.visible, view: state.views['preview-account:preview-session'] }
+    })
+    let workspace = await workspaceState()
+    assert.equal(workspace.visible, true)
+    assert.ok(workspace.view.panels.includes('files'))
+    assert.deepEqual(workspace.view.files, { source: 'workspace', path: 'banner-assets/flag-cat.png', fileRef: undefined, mode: 'preview', origin: { sessionId: 'preview-session', cwd: '/workspace' } })
+    assert.equal(await page.locator('.execution-tool-details').count(), 0)
+    await webLink.focus()
+    await page.keyboard.press('Enter')
+    workspace = await workspaceState()
+    assert.ok(workspace.view.panels.includes('browser'))
+    assert.equal(workspace.view.browserBackend, 'embedded')
+    assert.equal(workspace.view.navigation.url, 'https://example.test/source')
+    const navigationId = workspace.view.navigation.id
+    assert.ok((await webLink.boundingBox()).width >= 16, '窄栏打开面板后仍保留网址点击区域')
+    await webLink.click()
+    assert.ok((await workspaceState()).view.navigation.id > navigationId)
+    await fileLink.focus()
+    await page.keyboard.press('Space')
+    assert.equal((await workspaceState()).view.files.path, 'banner-assets/flag-cat.png')
+    const fileRow = page.locator('.execution-tool-navigation').filter({ has: fileLink })
+    await fileRow.locator('.execution-tool-expand').click()
+    await page.locator('.execution-tool-details').waitFor()
+    assert.match(await page.locator('.execution-tool-details').innerText(), /完成/)
+    assert.equal(await fileRow.locator('.execution-tool-expand').getAttribute('aria-expanded'), 'true')
+    assert.equal((await workspaceState()).view.navigation.id, navigationId + 1, '展开详情不导航')
+    await page.screenshot({ path: join(output, name + '-navigation.png'), animations: 'disabled' })
     await page.close()
   }
   assert.deepEqual(errors, [])

@@ -103,7 +103,26 @@ test('unknown and partially streamed tools retain their identity and do not inve
   assert.equal(describeTool({ name: 'mcp__monkeyai_browser__browser_research', kind: 'fetch', title: 'browser_research', input: { queries: ['食品溯源 定义', '食品溯源 案例'] } }).summary, '食品溯源 定义；食品溯源 案例')
   assert.deepEqual(describeTool({ name: 'mcp__monkeyai_browser__browser_builtin_open', kind: 'fetch', title: 'browser_builtin_open', input: { url: 'https://example.com/source' } }), {
     action: 'webFetch', summary: 'https://example.com/source', fullSummary: 'https://example.com/source', code: false, isPath: false,
+    target: { kind: 'url', url: 'https://example.com/source' },
   })
+})
+
+test('navigation targets come only from real inputs and stay within web or workspace boundaries', () => {
+  const file = (path: string, cwd = '/repo') => describeTool({ name: 'Read', title: 'Read', input: { file_path: path } }, cwd).target
+  assert.deepEqual(file('/repo/banner-assets/flag-cat.png'), { kind: 'file', path: 'banner-assets/flag-cat.png', directory: false })
+  assert.deepEqual(file('banner-assets/flag-cat.png'), file('/repo/banner-assets/flag-cat.png'))
+  assert.deepEqual(file('C:\\Repo\\assets\\cat.png', 'c:\\repo'), { kind: 'file', path: 'assets/cat.png', directory: false })
+  for (const path of ['/outside/private.png', '../private.png', '/repo/../private.png']) assert.equal(file(path), undefined)
+  assert.equal(file('cat.png', ''), undefined)
+  assert.equal(describeTool({ name: 'Read', title: 'Read cat.png' }, '/repo').target, undefined)
+  assert.equal(describeTool({ name: 'Grep', title: 'Grep', input: { pattern: 'cat.png', path: '/repo' } }, '/repo').target, undefined)
+  assert.deepEqual(describeTool({ name: 'Glob', title: 'Glob', input: { path: '/repo/assets' } }, '/repo').target, { kind: 'file', path: 'assets', directory: true })
+  for (const name of ['WebFetch', 'browser_builtin_open', 'mcp__monkey_browser__browser_builtin_open', 'mcp__monkeyai_browser__browser_builtin_open']) {
+    assert.deepEqual(describeTool({ name, title: name, input: { description: '网页', url: 'https://example.com/source' } }).target, { kind: 'url', url: 'https://example.com/source' })
+    for (const url of ['javascript:alert(1)', 'file:///private.txt', 'data:text/html,test', 'https://']) assert.equal(describeTool({ name, title: name, input: { url } }).target, undefined)
+    assert.equal(describeTool({ name, title: name + ' https://example.com/source' }).target, undefined)
+  }
+  assert.equal(describeTool({ name: 'Bash', title: 'Bash', input: { command: 'cat banner-assets/flag-cat.png' } }, '/repo').target, undefined)
 })
 
 test('new browser namespace retains web actions alongside historical names', () => {

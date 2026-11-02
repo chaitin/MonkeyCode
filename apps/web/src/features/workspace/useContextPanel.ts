@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖路由会话标识、账号实体与 workspace/store。
- * [OUTPUT]: 提供独立工具开关、共享排列方式、工作区状态和稳定回调；外部文件或目录入口显式展开对应面板，保留设备、来源会话与行号。
+ * [OUTPUT]: 提供独立工具开关、共享排列方式、工作区状态和稳定回调；外部文件、目录或网址入口显式展开对应面板，保留设备、来源会话与行号。
  * [POS]: workspace 路由适配层；调用方无需自行拼接账号与会话作用域。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -47,7 +47,12 @@ export function useContextPanel() {
   const showBrowser = useCallback((backend: BrowserBackend = 'personal') => {
     if (sessionId) useWorkspacePanel.getState().selectBrowser(scope, backend)
   }, [sessionId, scope])
-  const openBrowser = useCallback((url: string) => { if (sessionId) useWorkspacePanel.getState().browse(scope, url) }, [sessionId, scope])
+  const openBrowser = useCallback((url: string) => {
+    if (!sessionId) return
+    const workspace = useWorkspacePanel.getState()
+    workspace.browse(scope, url)
+    workspace.showTool(scope, 'browser')
+  }, [sessionId, scope])
   const restore = useCallback((design = false) => { if (sessionId) useWorkspacePanel.getState().restore(scope, design) }, [sessionId, scope])
   const showTool = useCallback((tool: WorkbenchTool) => { if (sessionId) useWorkspacePanel.getState().showTool(scope, tool) }, [sessionId, scope])
   const closeTool = useCallback((tool: WorkbenchTool) => { if (sessionId) useWorkspacePanel.getState().closeTool(scope, tool) }, [sessionId, scope])

@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖会话投影、分页状态、共享活动行可见条件、交互卡片、连接与会话模式、文件打开回调与本机 Markdown 展示偏好。
+ * [INPUT]: 依赖会话投影、分页状态、共享活动行可见条件、交互卡片、连接与会话模式、文件和浏览器打开回调与本机 Markdown 展示偏好。
  * [OUTPUT]: 导出复用的本机用户气泡供创建页显示；展示消息、本地提交与上传进度、交互和运行提示；消费消息定位或主动发送的贴底请求；用户气泡按偏好排版标题、加粗和代码；文件引用边框跟随气泡字色；保留历史和状态读取重试入口。
  * [POS]: 会话转录视图；审批不等待无关配置，仅断线禁用；正文可选择复制，操作与元信息禁选；每行独立订阅消息，正文保留文件验证与打开入口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -75,20 +75,20 @@ export type { OpenWorkspaceFile } from '@/shared/workspace-reference'
 
 type QuestionCardRenderer = (props: QuestionCardProps) => ReactNode
 
-export function TranscriptView({ view, onOpenFile, onOpenWorkspaceFile, onReuseMessage, questionShownElsewhere = false, renderQuestionDetails, renderQuestionCard }: { renderQuestionDetails?: QuestionDetailsRenderer; renderQuestionCard?: QuestionCardRenderer; view: SessionView; onOpenFile: (file: SessionFileChange, mode: FileOpenMode) => void; onOpenWorkspaceFile?: OpenWorkspaceFile; onReuseMessage?: ReuseMessage; /** 页面正以别的形式（设计会话的风格卡片）显示这个提问，这里就不再出问题卡 */ questionShownElsewhere?: boolean }) {
+export function TranscriptView({ view, onOpenFile, onOpenWorkspaceFile, onOpenBrowser, onReuseMessage, questionShownElsewhere = false, renderQuestionDetails, renderQuestionCard }: { renderQuestionDetails?: QuestionDetailsRenderer; renderQuestionCard?: QuestionCardRenderer; view: SessionView; onOpenFile: (file: SessionFileChange, mode: FileOpenMode) => void; onOpenWorkspaceFile?: OpenWorkspaceFile; onOpenBrowser?: (url: string) => void; onReuseMessage?: ReuseMessage; /** 页面正以别的形式（设计会话的风格卡片）显示这个提问，这里就不再出问题卡 */ questionShownElsewhere?: boolean }) {
   // 按会话重挂滚动容器：库里 initial 只对容器第一次长高生效，复用容器会让之后每次打开都走 resize 的弹簧动画，从顶部滑到底。
   // 历史内容挂载后不应再变高（代码块高亮前后同高），只有流式输出才持续增长：流式用 smooth 滑着跟，其它情况 instant，
   // 这样挂载后若还有什么在长高会直接以跳动暴露出来，而不是被动画盖住。
   const streaming = view.newerCursor === null && view.status === 'running'
   return (
     <StickToBottom key={view.id} className="relative min-h-0 flex-1" resize={streaming ? 'smooth' : 'instant'} initial="instant">
-      <TranscriptContent view={view} onOpenFile={onOpenFile} onOpenWorkspaceFile={onOpenWorkspaceFile} onReuseMessage={onReuseMessage} questionShownElsewhere={questionShownElsewhere} renderQuestionDetails={renderQuestionDetails} renderQuestionCard={renderQuestionCard} />
+      <TranscriptContent view={view} onOpenFile={onOpenFile} onOpenWorkspaceFile={onOpenWorkspaceFile} onOpenBrowser={onOpenBrowser} onReuseMessage={onReuseMessage} questionShownElsewhere={questionShownElsewhere} renderQuestionDetails={renderQuestionDetails} renderQuestionCard={renderQuestionCard} />
       <LatestPill view={view} />
     </StickToBottom>
   )
 }
 
-function TranscriptContent({ view, onOpenFile, onOpenWorkspaceFile, onReuseMessage, questionShownElsewhere, renderQuestionDetails, renderQuestionCard }: { renderQuestionDetails?: QuestionDetailsRenderer; renderQuestionCard?: QuestionCardRenderer; view: SessionView; onOpenFile: (file: SessionFileChange, mode: FileOpenMode) => void; onOpenWorkspaceFile?: OpenWorkspaceFile; onReuseMessage?: ReuseMessage; questionShownElsewhere: boolean }) {
+function TranscriptContent({ view, onOpenFile, onOpenWorkspaceFile, onOpenBrowser, onReuseMessage, questionShownElsewhere, renderQuestionDetails, renderQuestionCard }: { renderQuestionDetails?: QuestionDetailsRenderer; renderQuestionCard?: QuestionCardRenderer; view: SessionView; onOpenFile: (file: SessionFileChange, mode: FileOpenMode) => void; onOpenWorkspaceFile?: OpenWorkspaceFile; onOpenBrowser?: (url: string) => void; onReuseMessage?: ReuseMessage; questionShownElsewhere: boolean }) {
   const { t } = useTranslation()
   const { scrollRef, escapedFromLock, stopScroll, scrollToBottom } = useStickToBottomContext()
   const answer = useSessions((s) => s.answer)
@@ -264,6 +264,7 @@ function TranscriptContent({ view, onOpenFile, onOpenWorkspaceFile, onReuseMessa
           cwd={view.cwd}
           onOpenFile={onOpenFile}
           onOpenWorkspaceFile={onOpenWorkspaceFile}
+          onOpenBrowser={onOpenBrowser}
           inlineGeneratedImages={!view.design}
           onReuseMessage={onReuseMessage}
         />
@@ -357,6 +358,7 @@ interface MessageRowProps {
   cwd: string
   onOpenFile: (file: SessionFileChange, mode: FileOpenMode) => void
   onOpenWorkspaceFile?: OpenWorkspaceFile
+  onOpenBrowser?: (url: string) => void
   /** 设计任务的图只出现在画布，不在对话里再贴一张。 */
   inlineGeneratedImages?: boolean
   /** 稳定引用：行是 memo 的，每次渲染换一个函数会让所有行重画 */
@@ -514,7 +516,7 @@ function PendingSteers({ view, onOpenWorkspaceFile }: { view: SessionView; onOpe
   </UserMessage>)
 }
 
-const MessageRow = memo(function MessageRow({ sessionId, index, messageId, template, previousAt, continued, streaming, submitting, running, cwd, onOpenFile, onOpenWorkspaceFile, inlineGeneratedImages, onReuseMessage }: MessageRowProps) {
+const MessageRow = memo(function MessageRow({ sessionId, index, messageId, template, previousAt, continued, streaming, submitting, running, cwd, onOpenFile, onOpenWorkspaceFile, onOpenBrowser, inlineGeneratedImages, onReuseMessage }: MessageRowProps) {
   const { t } = useTranslation()
   // 按位置取消息并核对 id：分页替换整页时位置会变，但那时行本身也会被重建
   const message = useSessions((s) => {
@@ -553,7 +555,7 @@ const MessageRow = memo(function MessageRow({ sessionId, index, messageId, templ
           {message.origin?.type === 'notification' && <ContinuationNotice tasks={message.origin.tasks} />}
           <div className="flex min-w-0 flex-col gap-2">
             <AssistantMessageBoundary messageId={message.id} parts={message.parts} streaming={streaming}>
-              <AssistantMessage sessionId={sessionId} parts={message.parts} toolCalls={toolCalls} streaming={streaming} running={running} cwd={cwd} files={sessionFiles?.length ? sessionFiles : message.files} onOpenWorkspaceFile={onOpenWorkspaceFile} inlineGeneratedImages={inlineGeneratedImages} />
+              <AssistantMessage sessionId={sessionId} parts={message.parts} toolCalls={toolCalls} streaming={streaming} running={running} cwd={cwd} files={sessionFiles?.length ? sessionFiles : message.files} onOpenWorkspaceFile={onOpenWorkspaceFile} onOpenBrowser={onOpenBrowser} inlineGeneratedImages={inlineGeneratedImages} />
               {!streaming && message.files?.length ? <ReplyFiles files={message.files} cwd={cwd} onOpenFile={onOpenFile} /> : null}
             </AssistantMessageBoundary>
           </div>

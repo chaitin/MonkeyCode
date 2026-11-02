@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实消息分组、工具摘要，以及隔离 Hook 状态的 AssistantMessage。
- * [OUTPUT]: 验证实时思考单行刷新、工具活动保持展开、完成后折叠、历史完整思考展开，以及程序步骤收到小结后才显示行内摘要、内层调用默认收起并可手动展开。
+ * [OUTPUT]: 验证实时思考单行刷新、工具活动保持展开、完成后折叠、历史完整思考展开，以及程序步骤收到小结后才显示行内摘要、内层调用默认收起并可手动展开；文件与网址独立导航并保留来源和详情。
  * [POS]: 会话执行过程的组件回归，不连接运行时或执行工具。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -141,6 +141,49 @@ test('program steps show an inline summary only after it arrives', () => {
   assert.equal(summary(nodes).props.children, '已检查工具配置')
   assert.equal(summary(nodes).props['data-code'], undefined)
   assert.equal(nodes.find(node => node.type === 'CollapsibleTrigger').props.title, 'ExecuteCode · 已检查工具配置')
+})
+
+test('file and web summaries navigate independently of tool details and retain the source session', () => {
+  const opened: unknown[] = []
+  const f = fixture()
+  function renderStep(call: Record<string, unknown>, callbacks = true) {
+    const tree = f.assistant({
+      sessionId: 'child-session', cwd: '/workspace',
+      parts: [{ type: 'tool_call', toolCallId: 'step' }], toolCalls: { step: { id: 'step', status: 'completed', ...call } },
+      running: true, streaming: true,
+      ...(callbacks ? { onOpenWorkspaceFile: (...args: unknown[]) => opened.push(args), onOpenBrowser: (url: string) => opened.push(url) } : {}),
+    })
+    const trace = elements(tree).find(node => node.type?.name === 'ExecutionTrace')
+    const step = elements(f.renderer(trace)()).find(node => node.type?.name === 'ToolStep')
+    return f.renderer(step)
+  }
+  const file = renderStep({ name: 'Read', input: { file_path: '/workspace/banner-assets/flag-cat.png' } })
+  let nodes = elements(file())
+  const link = nodes.find(node => node.props.className?.includes('execution-tool-link'))
+  assert.equal(link.type, 'button')
+  assert.equal(link.props.type, 'button')
+  assert.equal(link.props.children, 'banner-assets/flag-cat.png')
+  assert.equal(nodes.find(node => node.type === 'Collapsible').props.open, false)
+  assert.equal(elements(nodes.find(node => node.type === 'CollapsibleTrigger')).includes(link), false, '导航按钮不能嵌套在详情按钮中')
+  link.props.onClick()
+  assert.deepEqual(opened.pop(), ['banner-assets/flag-cat.png', { origin: { sessionId: 'child-session', cwd: '/workspace' }, mode: 'preview' }])
+  assert.equal(elements(file()).find(node => node.type === 'Collapsible').props.open, false, '打开预览不能顺带展开详情')
+  nodes.find(node => node.type === 'Collapsible').props.onOpenChange(true)
+  assert.ok(elements(file()).some(node => node.type === 'ToolDetails'))
+  assert.equal(opened.length, 0, '展开详情不能触发导航')
+
+  for (const name of ['WebFetch', 'browser_builtin_open', 'mcp__monkey_browser__browser_builtin_open', 'mcp__monkeyai_browser__browser_builtin_open']) {
+    const web = renderStep({ name, input: { url: 'https://example.com/source' } })
+    elements(web()).find(node => node.props.className?.includes('execution-tool-link')).props.onClick()
+    assert.equal(opened.pop(), 'https://example.com/source')
+  }
+  for (const call of [
+    { name: 'Read', input: { file_path: '/outside/private.png' } },
+    { name: 'Read', input: { file_path: '../private.png' } },
+    { name: 'WebFetch', input: { url: 'javascript:alert(1)' } },
+    { name: 'Grep', input: { pattern: 'cat.png' } },
+  ]) assert.equal(elements(renderStep(call)()).some(node => node.props.className?.includes('execution-tool-link')), false)
+  assert.equal(elements(renderStep({ name: 'Read', input: { file_path: 'cat.png' } }, false)()).some(node => node.props.className?.includes('execution-tool-link')), false)
 })
 
 test('program calls keep nested tools collapsed until explicitly opened', () => {

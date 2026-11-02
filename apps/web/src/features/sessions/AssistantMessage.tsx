@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 助手消息分片、工具调用投影、来源会话和文件打开回调。
+ * [INPUT]: 助手消息分片、工具调用投影、来源会话和文件、浏览器打开回调。
  * [OUTPUT]: 带已验证文件引用的正文与实时活动流；思考单行刷新、工具在限高视口展示，代码模式的内层调用默认随程序收起，点击程序后缩进展示，结束后可展开完整思考。生成图片跟在对应生成步骤后并横排，一排放不下时滚轮翻看，不集中接到回复末尾。
  * [POS]: 会话消息展示；活动中思考单行预览、工具保持展开，历史记录可手动展开，整轮阶段与耗时仍由回复末尾活动行提供。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -43,6 +43,7 @@ export const AssistantMessage = memo(function AssistantMessage({
   cwd = '',
   files,
   onOpenWorkspaceFile,
+  onOpenBrowser,
   inlineGeneratedImages = true,
 }: {
   sessionId?: string
@@ -53,6 +54,7 @@ export const AssistantMessage = memo(function AssistantMessage({
   cwd?: string
   files?: readonly SessionFileChange[]
   onOpenWorkspaceFile?: OpenWorkspaceFile
+  onOpenBrowser?: (url: string) => void
   /** 设计任务的图落在画布上，不再在对话里重复贴一张。 */
   inlineGeneratedImages?: boolean
 }) {
@@ -91,6 +93,8 @@ export const AssistantMessage = memo(function AssistantMessage({
             lastPartIndex={parts.length - 1}
             cwd={cwd}
             sessionId={sessionId}
+            onOpenWorkspaceFile={onOpenWorkspaceFile}
+            onOpenBrowser={onOpenBrowser}
           />,
           pictures.length ? <GeneratedImageRow key={`${block.index}-images`} label={copy('row', 'imageGeneration.row')}>{pictures.map(call => <GeneratedImage key={call.id} sessionId={sessionId!} call={call} />)}</GeneratedImageRow> : null,
         ]
@@ -122,6 +126,8 @@ function ExecutionTrace({
   lastPartIndex,
   cwd,
   sessionId,
+  onOpenWorkspaceFile,
+  onOpenBrowser,
 }: {
   block: ProcessBlock
   toolCalls: Record<string, ViewToolCall>
@@ -130,6 +136,8 @@ function ExecutionTrace({
   lastPartIndex: number
   cwd: string
   sessionId?: string
+  onOpenWorkspaceFile?: OpenWorkspaceFile
+  onOpenBrowser?: (url: string) => void
 }) {
   const { t } = useTranslation()
   const executing = running && current
@@ -177,6 +185,7 @@ function ExecutionTrace({
                   ) : (
                     <ToolStep
                       call={toolCalls[part.toolCallId]} running={running} cwd={cwd} sessionId={sessionId}
+                      onOpenWorkspaceFile={onOpenWorkspaceFile} onOpenBrowser={onOpenBrowser}
                       programOpen={program ? Boolean(programs[call.id]) : undefined}
                       onProgramOpenChange={program ? next => setPrograms({ ...programs, [call.id]: next }) : undefined}
                       hasChildren={program && calls.some(child => child.parentToolCallId === call.id)}
@@ -215,17 +224,20 @@ function ThoughtStep({ text, streaming, live }: { text: string; streaming: boole
   )
 }
 
-function ToolStep({ call, running, cwd, sessionId, programOpen, onProgramOpenChange, hasChildren = false }: { call: ViewToolCall; running: boolean; cwd: string; sessionId?: string; programOpen?: boolean; onProgramOpenChange?: (open: boolean) => void; hasChildren?: boolean }) {
+function ToolStep({ call, running, cwd, sessionId, onOpenWorkspaceFile, onOpenBrowser, programOpen, onProgramOpenChange, hasChildren = false }: { call: ViewToolCall; running: boolean; cwd: string; sessionId?: string; onOpenWorkspaceFile?: OpenWorkspaceFile; onOpenBrowser?: (url: string) => void; programOpen?: boolean; onProgramOpenChange?: (open: boolean) => void; hasChildren?: boolean }) {
   const { t } = useTranslation()
   const [expanded, setExpanded] = useState(false)
   const open = programOpen ?? expanded
   const setOpen = onProgramOpenChange ?? setExpanded
   const active = running && (call.status === 'in_progress' || call.status === 'pending')
   const labels = useServerLabels()
-  const { action, summary, fullSummary, code, isPath } = describeTool(call, cwd, labels)
+  const { action, summary, fullSummary, code, isPath, target } = describeTool(call, cwd, labels)
   const identity = action === 'other' && call.name ? toolIdentity(call.name, labels) : null
   const parameter = identity ? toolInputPreview(call.input) : undefined
   const hasDetail = call.input !== undefined || call.output !== undefined
+  const openTarget = target?.kind === 'url' && onOpenBrowser ? () => onOpenBrowser(target.url)
+    : target?.kind === 'file' && onOpenWorkspaceFile && sessionId ? () => onOpenWorkspaceFile(target.path, { origin: { sessionId, cwd }, mode: 'preview', ...(target.directory ? { kind: 'directory' } : {}) })
+    : undefined
   const status = call.status === 'failed' ? 'failed' : call.status === 'completed' ? 'completed' : active ? 'running' : 'unfinished'
 
   return (
@@ -241,7 +253,15 @@ function ToolStep({ call, running, cwd, sessionId, programOpen, onProgramOpenCha
           <span className="execution-thought-dot" />
         )}
       </span>
-      <CollapsibleTrigger className="execution-tool-trigger" disabled={!hasDetail && !hasChildren} title={[identity?.source, call.name, identity ? '' : fullSummary].filter(Boolean).join(' · ')}>
+      {openTarget ? <div className="execution-tool-trigger execution-tool-navigation">
+        <CollapsibleTrigger className="execution-tool-name" disabled={!hasDetail && !hasChildren} title={call.name}>{t('tools.actions.' + action)}</CollapsibleTrigger>
+        <button type="button" className="execution-tool-summary execution-tool-link" data-code={code || undefined} title={fullSummary} onClick={openTarget}>
+          {isPath && summary === '.' ? t('tools.currentFolder') : summary}
+        </button>
+        {(hasDetail || hasChildren) && <CollapsibleTrigger className="execution-tool-expand" aria-label={t('tools.actions.' + action)} title={call.name}>
+          <HugeiconsIcon icon={ArrowRight01Icon} size={11} strokeWidth={1.6} className="execution-chevron" data-open={open || undefined} aria-hidden="true" />
+        </CollapsibleTrigger>}
+      </div> : <CollapsibleTrigger className="execution-tool-trigger" disabled={!hasDetail && !hasChildren} title={[identity?.source, call.name, identity ? '' : fullSummary].filter(Boolean).join(' · ')}>
         {identity ? <ToolName name={identity.name} title={[identity.source, call.name].filter(Boolean).join(' · ')} className="execution-tool-identity" /> : <span className="execution-tool-name">{t('tools.actions.' + action)}</span>}
         {identity && parameter ? <span className="execution-tool-summary execution-tool-parameter"><code>{parameter.key}:</code> {parameter.value}</span> : !identity && summary && (
           <span className="execution-tool-summary" data-code={code || undefined}>
@@ -249,7 +269,7 @@ function ToolStep({ call, running, cwd, sessionId, programOpen, onProgramOpenCha
           </span>
         )}
         {(hasDetail || hasChildren) && <HugeiconsIcon icon={ArrowRight01Icon} size={11} strokeWidth={1.6} className="execution-chevron" data-open={open || undefined} aria-hidden="true" />}
-      </CollapsibleTrigger>
+      </CollapsibleTrigger>}
       <CollapsibleContent>{open && hasDetail && <ToolDetails call={call} cwd={cwd} running={running} sessionId={sessionId} />}</CollapsibleContent>
     </Collapsible>
   )
