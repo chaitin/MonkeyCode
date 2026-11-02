@@ -459,6 +459,14 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       # 打包 job 也跑静态检查：鸿蒙的适配改动会同时落在 apps/desktop 与 apps/web 上，
+      - name: 安装并验证手机端独立依赖
+        run: |
+          npx --yes pnpm@10.32.1 --dir mobile install --frozen-lockfile
+          npx --yes pnpm@10.32.1 --dir mobile typecheck
+          npx --yes pnpm@10.32.1 --dir mobile lint
+          npx --yes pnpm@10.32.1 --dir mobile test --runInBand --forceExit
+          pnpm test:ohos
+
       # 类型或 lint 出错时应该在出包前失败，而不是等装到设备上才发现。
       - name: Typecheck
         run: pnpm typecheck

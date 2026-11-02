@@ -3,6 +3,7 @@
 > L2 | 父级: [guidelines.md](../guidelines.md)
 
 成员清单：
+- `MOBILE.md`：手机端结构、共享类型、统一版本与鸿蒙双 HAP 合包边界。
 
 - `CLOUD-COMPUTERS.md`：云电脑客户端的接口基线、账号权限、生命周期、未知请求恢复与联调边界。
 

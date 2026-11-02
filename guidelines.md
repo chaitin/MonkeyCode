@@ -14,6 +14,7 @@ Go 1.26 + TypeScript 6.0 + React 19 + Electron + pnpm 11
 <directory>
 .github/ - 日常 CI 与多平台 tag 发行工作流。
 apps/ - 可执行应用；runtime、desktop、web、design-provider 和浏览器桥接。
+mobile/ - 独立 React Native 手机控制端，Android/iOS/HarmonyOS；不承载 runtime。
 harmony/ - 鸿蒙（HarmonyOS）工程源码与依赖补丁；构建入口是 scripts/package-ohos.mjs。
 packages/ - 共享协议、宿主桥接、能力工具包、UI 与契约测试。
 docs/ - 架构、存储和功能规格。
@@ -38,6 +39,7 @@ apps/runtime/go.mod - Go 运行时依赖。
 存储布局以 [LOCAL-STORAGE.md](docs/LOCAL-STORAGE.md) 为准。
 
 模块地图：
+- [手机端](mobile/guidelines.md)：原生适配、共享协议与 prod/release 打包；使用入口见 [README](mobile/README.md)。
 - [GitHub Actions](.github/guidelines.md)：校验入口、发行预检与安装包构建。
 - [架构与方案](docs/guidelines.md)：职责边界、存储协议和实施规格。
 - [Go runtime](apps/runtime/guidelines.md)：会话、持久操作、设备身份、控制面和可靠上报。

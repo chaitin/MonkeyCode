@@ -291,3 +291,10 @@ pnpm publish:runtime --arch arm64
 `.github/workflows/runtime.yml` 仍默认构建 x64，支持版本 tag 正式发布和手动开发构建；ARM64 当前通过上述命令单独构建、验收和发布。正式运行还需配置签名与上传凭据；Actions artifact 只用于留存测试产物，不能代替用户下载源。设备页显式选择目标设备的 x64 或 ARM64；核验对应频道、文件地址和目标服务端能力后，才开放复制安装命令与下载。
 
 独立包的更新源与公钥编入 bundle-info 的 updates 字段。正式构建从签名私钥导出唯一公钥，签名标识固定为 `runtime-v1`。已安装命令 `sudo monkeyai-runtime upgrade` 使用该信任根检查当前运行架构的索引，下载校验完成后按安装模式升级。未发布索引或开发包缺少可信公钥时，可直接运行新文件，例如 `sudo ./monkeyai-runtime-26.1029.2-linux-x64 upgrade`。
+
+# 手机端与鸿蒙双端包
+
+手机端安装、三端开发与 prod + release 命令见 [mobile/README.md](../mobile/README.md)，
+分层说明见 [MOBILE.md](MOBILE.md)。`pnpm build:ohos:desktop` 与 `pnpm build:ohos:mobile`
+分别生成未签名 HAP；`pnpm sign:ohos --mode release` 默认收集找到的全部端并签名合成 `.app`。
+`pnpm package:ohos` 保留完整发行入口与既有门禁；CI 需额外安装 mobile 的独立依赖。

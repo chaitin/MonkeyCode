@@ -13,6 +13,10 @@ desktop 在两项 Electron 冒烟前先跑 desktop-session.mjs：macOS 无 GUI �
 - `ci.yml`：PR 与 main 的日常校验；quality、integration、ohos、windows、win7 并行，quality 额外输出不阻断的 Win7 CSS 报告，Windows 原生执行隔离安装夹具与 Electron 文件网络回归；打包脚本与 Web 测试覆盖 Linux 与 Windows，integration 扫依赖漏洞，ohos 预检鸿蒙工具链并编译原生组件，check 汇总全部结果。
 - `desktop.yml`：现代四目标、Win7 与鸿蒙 tag 构建；Windows 在独立应用标识下执行原生升级烟测，覆盖可见主动更新、后台静默和资源缺失失败；该步骤 `continue-on-error`，因为共享 runner 上原生弹窗的确认会超时（弹窗内容与退出码都对），失败只记 warning 不阻断发行，回归仍由 ci.yml 的 windows job 守，并在真实 Electron 里回归数据位置迁移（设置里只有 Windows 能更改数据位置）；预检与打包复用同一环境映射，不恢复缓存，产物按配置上传 WebDAV 或 GitHub artifact。
 
+手机端补充：两个 ohos job 额外使用 pnpm 10.32.1 安装 mobile 独立依赖，运行手机类型检查、Jest 与双端脚本测试。
+日常 CI 还构建手机 prod/release HAP；下文「不组装 HAP」仅指桌面 HAP。tag 的 package-ohos 同时构建两端并合成 .app；
+unsigned 模式也输出双端未签名 .app，不再只输出单 HAP。版本同步同时覆盖 mobile 的包信息与 AppScope。
+
 所有目标的更新根地址共用 MONKEYAI_UPDATE_BASE_URL，Secret 优先于同名 Variable；Win7 追加 /win7/x64/，现代 Windows 追加 /win/x64/。
 runtime 使用同一公开根下的 /runtime/。发行使用一对密钥：MONKEYAI_RUNTIME_SIGNING_KEY 放 Secrets，MONKEYAI_RUNTIME_PUBLIC_KEY 放 Variables。签名私钥与上传凭据仅用于 runtime 的对应步骤；两版 Desktop 与独立 runtime 只内嵌公开的发行公钥；runtime 同时内嵌更新下载根。独立工作流验证公开下载后才更新 runtime/linux/x64/latest.json，配置见 BUILDING.md。Desktop 正式预检要求下载根与公钥，未签名模式也不豁免；鸿蒙在安装依赖前检查；组包入口使用同一环境重建共享桌面壳，编译子进程不接收鸿蒙签名凭据。
 默认 macOS 发行要求正式签名，Windows 要求签名平台；未签名模式只豁免签名公证，不豁免版本与来源门禁。

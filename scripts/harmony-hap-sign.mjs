@@ -6,8 +6,9 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 harmony/docs/guidelines.md
  */
 import { execFileSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { basename as fileBasename, dirname, join } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import { isMain } from './is-main.mjs'
 import { ohosNativeDir } from './toolchains.mjs'
 
@@ -200,6 +201,93 @@ export function signOhosArtifacts(options) {
     rmSync(workDir, { recursive: true, force: true })
   }
 }
+
+/** 校验实际包内契约，拒绝旧版本混用、debug 包和不同 API 的 HAP。 */
+export function inspectHaps(haps) {
+  if (!haps.length) throw new Error('至少提供一个 HAP')
+  const rows = haps.map(hap => JSON.parse(execFileSync('unzip', ['-p', hap, 'module.json'], { encoding: 'utf8', maxBuffer: 1 << 20 })))
+  const names = new Set()
+  for (const row of rows) {
+    if (names.has(row.module.name)) throw new Error('HAP 模块名重复')
+    names.add(row.module.name)
+    for (const key of ['bundleName', 'bundleType', 'versionCode', 'versionName', 'debug', 'minAPIVersion', 'targetAPIVersion', 'buildVersion', 'multiAppMode']) {
+      if (!isDeepStrictEqual(row.app[key], rows[0].app[key])) throw new Error(`HAP 的 ${key} 不一致`)
+    }
+    if (row.app.debug !== false || row.app.buildMode !== 'release') throw new Error('只允许合入 release HAP')
+    if (row.app.minAPIVersion !== 60000020 || row.app.targetAPIVersion !== 260000026) throw new Error('双端 HAP 必须使用 minAPI 20 / targetAPI 26')
+  }
+  return rows
+}
+
+/** 官方多工程组包会重建 pack.info，不手工修改已签 HAP。 */
+export function packMultiApp({ haps, output, environment = process.env }) {
+  inspectHaps(haps)
+  const tool = join(dirname(signToolPath(environment)), 'app_packing_tool.jar')
+  execFileSync('java', ['-jar', tool, '--mode', 'multiApp', '--hap-list', haps.join(','), '--out-path', output, '--force', 'true'], { stdio: 'inherit' })
+  if (!existsSync(output)) throw new Error('官方工具未产出 App Pack')
+}
+
+/** 先由官方工具统一 pack.info，再签内层 HAP 并原样装回模板，最后签外层。 */
+export function signOhosBundle({ haps, outDir, basename, unsigned = false, workDir, environment = process.env }) {
+  if (haps.length < 1 || haps.length > 2) throw new Error('提供一到两个 HAP；默认收集当前已构建端')
+  const rows = inspectHaps(haps)
+  mkdirSync(outDir, { recursive: true })
+  const staging = workDir ?? join(outDir, '.bundle-staging')
+  mkdirSync(staging, { recursive: true })
+  try {
+    const inputs = haps.map((input, i) => {
+      // App Pack 的条目名必须匹配 pack.info 的 packages.name，不能用对外下载文件名。
+      const info = JSON.parse(execFileSync('unzip', ['-p', input, 'pack.info'], { encoding: 'utf8', maxBuffer: 1 << 20 }))
+      const packages = info.packages.filter(p => p.deviceType?.some(type => rows[i].module.deviceTypes.includes(type)))
+      if (packages.length !== 1 || !/^[\w.-]+$/.test(packages[0].name)) throw new Error('无法唯一确定 HAP 的 pack.info 包名')
+      const output = join(staging, `${packages[0].name}.hap`)
+      copyFileSync(input, output)
+      return output
+    })
+    if (new Set(inputs).size !== inputs.length) throw new Error('HAP 的 pack.info 包名重复')
+    const template = join(staging, 'template.app')
+    packMultiApp({ haps: inputs, output: template, environment })
+    // multiApp 会重写 HAP 的 pack.info，不能对已经签名的 HAP 再执行该步骤。
+    execFileSync('python3', ['-c', 'import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); [open(p,"wb").write(z.read(p.rsplit("/",1)[-1])) for p in sys.argv[2:]]', template, ...inputs])
+    const tool = unsigned ? undefined : signToolPath(environment)
+    const material = unsigned ? undefined : materialize(staging, environment)
+    const signed = inputs.map((input, i) => {
+      const output = join(outDir, `${basename}-${rows[i].module.name}${unsigned ? '-unsigned' : ''}.hap`)
+      if (unsigned) copyFileSync(input, output)
+      else {
+        signApp({ tool, material, input, output, alias: environment.OHOS_KEY_ALIAS || 'monkeyai', isHap: true })
+        verifyApp({ tool, input: output, outDir: staging, prefix: rows[i].module.name })
+      }
+      return output
+    })
+    const app = join(outDir, `${basename}${unsigned ? '-unsigned' : ''}.app`)
+    const staged = unsigned ? app : join(staging, 'bundle.app')
+    const replacements = Object.fromEntries(inputs.map((input, i) => [fileBasename(input), signed[i]]))
+    execFileSync('python3', ['-c', MULTI_PACK_SCRIPT, template, staged, JSON.stringify(replacements)], { stdio: 'inherit' })
+    if (!unsigned) {
+      signApp({ tool, material, input: staged, output: app, alias: environment.OHOS_KEY_ALIAS || 'monkeyai', isHap: false })
+      verifyApp({ tool, input: app, outDir: staging, prefix: 'bundle' })
+    }
+    return { hap: signed[0], haps: signed, app }
+  } finally {
+    rmSync(staging, { recursive: true, force: true })
+  }
+}
+
+const MULTI_PACK_SCRIPT = String.raw`
+import json, sys, zipfile
+template, output, mapping = sys.argv[1:]
+replacements = json.loads(mapping)
+with zipfile.ZipFile(template) as source, zipfile.ZipFile(output, 'w', zipfile.ZIP_DEFLATED) as target:
+    expected = {n for n in source.namelist() if n.endswith('.hap')}
+    if expected != set(replacements):
+        sys.exit('HAP 与官方模板条目不一致')
+    for name in source.namelist():
+        if name in replacements:
+            target.write(replacements[name], arcname=name)
+        else:
+            target.writestr(name, source.read(name))
+`
 
 if (isMain(import.meta.url)) {
   console.error('这个模块只由 package-ohos.mjs 调用，不单独运行')

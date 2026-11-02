@@ -25,6 +25,7 @@ const rules = {
 }
 
 export default [
+  { ignores: ['mobile/**'] },
   {
     // harmony/ 只排除官方 Electron 适配层（ArkTS + 华为的 ArkTS 工程配置，交给 hvigor 自己校验）
     // 和构建产物；harmony/launcher/ 是我们手写的 CommonJS，要照常 lint。

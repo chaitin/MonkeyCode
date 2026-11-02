@@ -286,6 +286,15 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       # SDK 组件、Electron OHOS 运行时、两套 Rust 工具链与 OHOS target、Go 固定版本、hvigor/ohpm 一次核对完。
+      - name: 安装并验证手机端
+        run: |
+          npx --yes pnpm@10.32.1 --dir mobile install --frozen-lockfile
+          npx --yes pnpm@10.32.1 --dir mobile typecheck
+          npx --yes pnpm@10.32.1 --dir mobile lint
+          npx --yes pnpm@10.32.1 --dir mobile test --runInBand --forceExit
+          pnpm test:ohos
+          pnpm build:ohos:mobile
+
       - name: Verify the HarmonyOS build environment
         run: node scripts/ohos-env.mjs
 

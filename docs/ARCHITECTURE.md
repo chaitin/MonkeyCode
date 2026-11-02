@@ -64,7 +64,7 @@ flowchart TB
       WinRun["Windows runtime 与工作区"]
       WinUI -->|本机执行| WinRun
     end
-    Mobile["Mobile 控制端（后续）"]
+    Mobile["mobile/ 手机控制端（React Native）"]
     Headless["系统服务启动的 runtime（后续）"]
     MacUI -->|账号业务| Account
     WinUI -->|账号业务| Account
