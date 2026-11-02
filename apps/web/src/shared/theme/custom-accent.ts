@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖六位十六进制色号和解析后的明暗状态。
- * [OUTPUT]: 生成自定义主题色的填充、悬停、文字和焦点变量，保证文字对比度。
+ * [OUTPUT]: 生成自定义主题色的填充、悬停、文字和焦点变量，保证文字对比度。用户气泡另用所选原色，字色按对比度翻转，只有黑字和白字都不够时才微调亮度。
  * [POS]: 外观自定义颜色与全局主题之间的纯函数接缝。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -55,5 +55,37 @@ export function customAccentVars(value: string, dark: boolean): Record<string, s
     '--sidebar-primary': primary,
     '--sidebar-primary-foreground': '#FFFFFF',
     '--sidebar-ring': ring,
+  }
+}
+
+const WHITE: RGB = [255, 255, 255]
+const INK: RGB = [26, 26, 26]
+const BLACK: RGB = [0, 0, 0]
+
+function contrast(color: RGB, other: RGB): number {
+  const left = luminance(color)
+  const right = luminance(other)
+  return (Math.max(left, right) + 0.05) / (Math.min(left, right) + 0.05)
+}
+
+// 气泡要看得出所选颜色，并且不描边。字色能读就保留原色；只有黑字白字都不够时才挪亮度。
+export function userBubbleVars(value: string, dark: boolean): Record<string, string> {
+  const picked = rgb(value)
+  const onWhite = contrast(picked, WHITE)
+  const onInk = contrast(picked, INK)
+  let fill = picked
+  let foreground = INK
+  if (onWhite >= 4.5 && onWhite >= onInk) foreground = WHITE
+  else if (onInk >= 4.5) foreground = INK
+  else if (onWhite >= onInk) {
+    foreground = WHITE
+    fill = readable(picked, BLACK, WHITE, 4.5)
+  } else {
+    foreground = INK
+    fill = readable(picked, WHITE, INK, 4.5)
+  }
+  return {
+    '--user-bubble': hex(fill),
+    '--user-bubble-foreground': hex(foreground),
   }
 }

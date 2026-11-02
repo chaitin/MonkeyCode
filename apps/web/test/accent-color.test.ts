@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 @monkeyai/ui 的 shadcn.css 与 theme.css、emboss.css、真实偏好仓库、外观设置分区与 ThemeProvider。
- * [OUTPUT]: 验证预设色值、文案、对比度和主题隔离，以及自定义取色、色号、草稿、跨主题切换与根变量清理。浮雕主题下设置弹窗内部控件保持平面，磨砂灰外框浮雕不因此取消。冰川蓝正文是不带色相的中性灰，并关闭液晶亚像素，避免重影；深度不压成近黑，设置弹窗打开时正文和说明比外壳更深，仍不带色相，侧栏不跟随；设备名和新建会话比任务标题浅一档，任务标题只比正文浅一点；带选择按钮的组合框聚焦时仍保留和普通输入槽同一档凹槽；冰川蓝账户卡片不套紧凑列表的 3px 内边距，查看积分用菜单浅边；冰川蓝和磨砂灰账户卡片按窗口可用高度展开，不套紧凑列表的 320px 高度上限；冰川蓝浮雕变量不再带模糊半径，用户气泡不描边，比阅读面略浅，靠一点向下的阴影分开。创建任务的底角覆盖必须直接挂在根节点上，不能再写一层 html，否则纸色会从左右下角露出来。冰川蓝创建任务卡片常驻一条很淡的实色边，悬浮和输入时加深，选择器同样直接挂在根节点上。磨砂灰和深色侧栏打开的工具选中不用主题色，底和字都是不带色相的灰，也不画主题色焦点框；按钮自己的样式在主题覆盖之后仍保持这一档，图标和名称不再单独留主题色。
+ * [OUTPUT]: 验证预设色值、文案、对比度和主题隔离，以及自定义取色、色号、草稿、跨主题切换与根变量清理。浅色和深色的自定义用户气泡保留所选原色并翻转字色，不描边、不加阴影，切回预设时清除气泡变量。浮雕主题下设置弹窗内部控件保持平面，磨砂灰外框浮雕不因此取消。冰川蓝正文是不带色相的中性灰，并关闭液晶亚像素，避免重影；深度不压成近黑，设置弹窗打开时正文和说明比外壳更深，仍不带色相，侧栏不跟随；设备名和新建会话比任务标题浅一档，任务标题只比正文浅一点；带选择按钮的组合框聚焦时仍保留和普通输入槽同一档凹槽；冰川蓝账户卡片不套紧凑列表的 3px 内边距，查看积分用菜单浅边；冰川蓝和磨砂灰账户卡片按窗口可用高度展开，不套紧凑列表的 320px 高度上限；冰川蓝浮雕变量不再带模糊半径，用户气泡不描边，比阅读面略浅，靠一点向下的阴影分开。创建任务的底角覆盖必须直接挂在根节点上，不能再写一层 html，否则纸色会从左右下角露出来。冰川蓝创建任务卡片常驻一条很淡的实色边，悬浮和输入时加深，选择器同样直接挂在根节点上。磨砂灰和深色侧栏打开的工具选中不用主题色，底和字都是不带色相的灰，也不画主题色焦点框；按钮自己的样式在主题覆盖之后仍保持这一档，图标和名称不再单独留主题色。
  * [POS]: 主题色与冰川蓝画布外框细边的回归测试；改色值或增删颜色后都要跑。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -12,7 +12,7 @@ import { createElement, act } from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { openColorField } from './helpers/color-field.ts'
 import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
-import { customAccentVars } from '../src/shared/theme/custom-accent.ts'
+import { customAccentVars, userBubbleVars } from '../src/shared/theme/custom-accent.ts'
 
 const styles = (name: string) => readFileSync(new URL(`../../../packages/ui/src/styles/${name}`, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
 test('light canvas keeps a rounded white panel on the actual workbench surface', () => {
@@ -581,12 +581,13 @@ test('picking a swatch in appearance settings saves the accent and the whole pag
   assert.equal(input.value, 'DE2456', '共享调色盘与主题色保持同步')
   for (const theme of ['light', 'dark', 'century-blue', 'textured-gray', 'system']) {
     await act(async () => usePrefs.getState().update({ theme }))
-    const expected = customAccentVars('#DE2456', theme === 'dark' || theme === 'textured-gray')
+    const dark = theme === 'dark' || theme === 'textured-gray'
+    const expected = { ...customAccentVars('#DE2456', dark), ...userBubbleVars('#DE2456', dark) }
     for (const [key, value] of Object.entries(expected)) assert.equal(document.documentElement.style.getPropertyValue(key), value, `${theme}: ${key}`)
   }
   await act(async () => blue.click())
   assert.equal(container.querySelector('[data-color-picker-trigger]'), null, 'preset selection collapses the editor')
-  for (const key of ACCENT_VARS) assert.equal(document.documentElement.style.getPropertyValue(key), '', 'no inline custom variables leak into presets')
+  for (const key of [...ACCENT_VARS, '--user-bubble', '--user-bubble-foreground', '--user-bubble-edge']) assert.equal(document.documentElement.style.getPropertyValue(key), '', 'no inline custom variables leak into presets')
   assert.equal(usePrefs.getState().customAccent, '#DE2456', 'switching to a preset remembers the custom color')
   await act(async () => custom.click())
   assert.equal((await openColorField(container, 'settings.appearance.pickAccent')).value, 'DE2456')
@@ -610,6 +611,44 @@ test('custom colors remain readable for pale, saturated and neutral input colors
       for (const bg of dark ? ['#171717', '#262626', '#404044'] : ['#FFFFFF', '#E8EAEE']) {
         assert.ok(ratio(vars['--primary-text']!, bg) >= 4.5, `${color}: text is readable on ${bg}`)
       }
+    }
+  }
+})
+
+test('custom user bubbles keep the picked color and flip the text instead of crushing pale fills', () => {
+  const luma = (hex: string) => {
+    const linear = [1, 3, 5].map(start => {
+      const value = parseInt(hex.slice(start, start + 2), 16) / 255
+      return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
+    })
+    return linear[0]! * 0.2126 + linear[1]! * 0.7152 + linear[2]! * 0.0722
+  }
+  const ratio = (a: string, b: string) => (Math.max(luma(a), luma(b)) + 0.05) / (Math.min(luma(a), luma(b)) + 0.05)
+  const css = readFileSync(new URL('../src/app/styles.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+  const marker = "html:root:not([data-theme='century-blue']):not([data-theme='textured-gray']) .chat-message[data-role='user'] > .bg-primary"
+  const start = css.indexOf(marker)
+  assert.ok(start >= 0, 'light and dark user bubbles must be able to use the picked color')
+  const body = css.slice(start, css.indexOf('}', start))
+  assert.match(body, /border:\s*0;/)
+  assert.match(body, /background:\s*var\(--user-bubble/)
+  assert.match(body, /color:\s*var\(--user-bubble-foreground/)
+  assert.match(body, /box-shadow:\s*none;/)
+  assert.doesNotMatch(body, /user-bubble-edge/)
+
+  const pale = userBubbleVars('#C6DBFE', false)
+  assert.equal(pale['--user-bubble'], '#c6dbfe', 'a pale custom color stays on the bubble')
+  assert.equal(pale['--user-bubble-foreground'], '#1a1a1a')
+  assert.equal(pale['--user-bubble-edge'], undefined)
+  assert.notEqual(pale['--user-bubble'], customAccentVars('#C6DBFE', false)['--primary'], 'the button fill may darken, the bubble must not')
+
+  assert.equal(userBubbleVars('#FFFFFF', false)['--user-bubble'], '#ffffff')
+  assert.equal(userBubbleVars('#000000', true)['--user-bubble'], '#000000')
+
+  for (const color of ['#FFFFFF', '#000000', '#FFFF00', '#C6DBFE', '#2563EB', '#3B82F6', '#888888', '#FBE8FA']) {
+    for (const dark of [false, true]) {
+      const vars = userBubbleVars(color, dark)
+      assert.deepEqual(Object.keys(vars).sort(), ['--user-bubble', '--user-bubble-foreground'])
+      assert.ok(ratio(vars['--user-bubble']!, vars['--user-bubble-foreground']!) >= 4.5, `${color} ${dark}: bubble text`)
     }
   }
 })
