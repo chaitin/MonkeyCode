@@ -26,7 +26,8 @@ description: 在 MonkeyAI 本地画布中执行新建设计、样例图仿制、
 ## 长对话中的产物路由
 
 - 首轮先读取 `DESIGN_TASK.md` 或 `design-context.json`：`designType=slide_deck` 不得进入本工作流，交回 `ppt-designer`。`designType=image` 是能力范围。`initialArtifactType=image` 是直接图片生成，不得进入本工作流的任何 route，交回 `image-generation` 技能。`initialArtifactType=logo` 才是用户选定的 Logo 产物。选择 Logo 必须走 `logo` route，用户指定风格或样例图时优先直接设计，否则优先走四模版一批流程，目录实际不可用时退回六方向；即使提示词描述的是标牌、图标或插画，也不能静默走单图 `create`。首轮粘贴的插画或标牌描述只作为 Logo 视觉线索，不能覆盖分类选择；缺少品牌名等会改变 Logo 构形的资料时先问。用户未指定方向时不用一张栅格图代替四模版或六方向探索；要求按参考图设计时直接遵循参考而不搜索模版，route 仍为 logo。
-- 后续每轮重新判断：仅修改当前产物时保持原 route；明确出现新的产物名称或交付目标时切换 route，并以当前轮意图为准。
+- 后续每轮重新判断：仅修改当前产物时保持原 route；明确出现新的产物名称或交付目标时切换 route，并以当前轮意图为准。切换时先用 `Workflow action=cancel` 退出旧流程，成功后用 `Skill` 重新加载 `canvas-workflow`，再调用 `Workflow action=select_route`，不能在已选 route 上直接再次选择。
+- 当前处于 refine route 时，仅当用户明确要求新方向或全面重做时，先调用 Workflow 的 action=cancel，并在 evidence 记录用户原话；确认成功后用 Skill 重新加载 canvas-workflow，再调用 Workflow 的 action=select_route，海报选择 poster，其他设计选择 create，在同一轮继续。不得用 complete_step 的 cancelled outcome 切换 route；不得因工具失败或评审未通过自行退出来绕过门禁。退出不删除已有产物，不要求新建会话。
 - `poster` 只服务海报、宣传图、活动主视觉等明确的单幅传播产物；网页原型、PPTX、贺卡、邀请函、菜单都不能套用 poster。`designType` 为 `prototype` 或 `slide_deck` 时即使文案像海报，也不得选择 `poster`。
 - `logo` 服务 Logo、品牌标志、字标、Monogram 和品牌符号任务；用户指定风格或提供样例图要求照其设计时，直接按用户方向生成并审看一张位图，不搜索 OhMyInspire、不强制四案。否则调用 `design_catalog_logo_batch` 从 Logo 二级分类免费池随机取四个未使用模版与完整提示词，生成四张位图供选择或换批；接口实际失败或可用完整提示词不足四份时，自动按品牌简报探索六个无模版位图方向供选案/换批，不虚构模版。直接路径在位图质量成立后、探索路径在用户选中且位图成立后，才用 `media_vectorize_image` 转为真实 SVG 路径并重建字标；位图不得作为最终矢量交付。
 - 没有专用 route 时保留用户的产物称呼，采用 `create` 作为最近似流程，并在交付说明中明确这是 fallback；不得悄悄改成另一种产物。

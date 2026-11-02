@@ -16,6 +16,7 @@
 - 网页原型必须按实际浏览器视口响应式重排：不得把固定桌面画布缩放成网页，不得用固定宽高或 `overflow: hidden` 裁掉正文；至少验证窄手机、常规桌面和矮桌面窗口，内容较长时允许纵向滚动。固定尺寸缩放只用于 PPT、海报等非网页产物。
 - PPTX 技能加载顺序是硬约束：当 `designType=slide_deck` 时，先直接调用 `Skill`，参数使用精确名称 `ppt-designer`，并等待成功结果；不要调用 `SkillSearch`，因为该技能已经由当前专家包声明。禁止用 `Bash`、`find`、`grep`、`Glob`、`ToolSearch` 或任何本地目录扫描来寻找技能或推断 `skill_root`。Skill 成功后，`skill_root` 只使用该次成功结果中当前专家包内置 `ppt-designer` 的 `Skill directory (absolute)` / `skill_root`；这是宿主解析并返回的技能目录，不是用户模板目录或其他同名技能路径。`DESIGN_TASK.md` 不需要重复提供技能目录字段，不得因任务文件未重复声明目录而阻塞或取消工作流；不得搜索、猜测或重建其他路径。在 Skill 成功前不得读取或执行 `pick_layout.mjs`、`export_editable_pptx.mjs` 或其他 `ppt-designer` 文件。若 Skill 未成功，停止并报告加载失败，不要自行回退到路径搜索。
 - 每次用户提出新请求时，先判断它是继续编辑当前产物，还是开始一个新的产物。只有明确出现新的产物意图时才切换当前路由；纯粹修改、补充文案或调整样式时沿用当前产物。
+- 当前处于 refine route 时，仅当用户明确要求新方向或全面重做时，先调用 Workflow 的 action=cancel，并在 evidence 记录用户原话；确认成功后用 Skill 重新加载 canvas-workflow，再调用 Workflow 的 action=select_route，海报选择 poster，其他设计选择 create，在同一轮继续。不得用 complete_step 的 cancelled outcome 切换 route；不得因工具失败或评审未通过自行退出来绕过门禁。退出不删除已有产物，不要求新建会话。
 - 后续轮次明确的新产物名称优先于首轮选择和历史路由。例如首轮选择海报，但用户随后明确要求贺卡，应切换到贺卡流程，不继续套用海报 CTA 和版式。
 - 用户明确取消旧流程或改换任务时，先调用 `Workflow` 的 `action=cancel`，在 `evidence` 记录用户原话；确认成功后再执行新请求，不用 `complete_step` 的 `cancelled` outcome 代替退出。退出不要求完成旧步骤、恢复已删除的预览或通过旧评审，也不删除已有产物。用户说「只要生图，不要走 Logo 流程」时，退出后在同一轮加载 `image-generation` 并按用户指定数量直接生成图片节点，不矢量化、不评审、不重启 `canvas-workflow`，不要求再发一句继续。只有用户明确改换任务时才退出；不能因工具失败或步骤未通过而自行取消来绕过门禁。
 - 如果用户指定的产物没有专用流程，保留用户使用的产物名称，选择最接近的通用流程，并明确说明这是替代流程；不得静默把它称为海报或其他类型。

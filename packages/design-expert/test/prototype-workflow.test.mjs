@@ -59,6 +59,27 @@ test('精修保持范围并回归验证，不把未测或失败写成通过', as
   assert.match(deliver.instructions, /工具不可用时明确未验证，核心路径失败不得宣称通过/)
 })
 
+test('全面重做通过显式退出并重新加载流程，不把取消步骤当作路由切换', async () => {
+  const route = workflow.routes.find(route => route.id === 'refine')
+  const scope = route.steps.find(step => step.id === 'scope')
+  const canvas = await readFile(new URL('skills/canvas-workflow/SKILL.md', root), 'utf8')
+  const refine = await readFile(new URL('skills/design-refine/SKILL.md', root), 'utf8')
+  const prompt = await readFile(new URL('prompt.md', root), 'utf8')
+  for (const text of [scope.instructions, canvas, refine, prompt]) {
+    assert.match(text, /当前处于 refine route.*用户明确.*新方向或全面重做/)
+    assert.match(text, /action=cancel.*evidence.*用户原话/)
+    assert.match(text, /成功后.*Skill.*canvas-workflow.*select_route/)
+    assert.match(text, /海报.*poster.*其他设计.*create/)
+    assert.match(text, /不得.*complete_step.*cancelled/)
+    assert.match(text, /不得.*工具失败.*评审未通过/)
+    assert.match(text, /不删除已有产物.*不要求新建会话/)
+  }
+  for (const text of [scope.instructions, refine]) {
+    assert.match(text, /仅评价不好看或没有科技感不等于要求全面重做/)
+  }
+  assert.doesNotMatch(scope.instructions, /应取消本 route/)
+})
+
 test('评审区分截图、操作与主观判断，不虚构独立验证', async () => {
   const review = await readFile(new URL('skills/design-review/SKILL.md', root), 'utf8')
   assert.match(review, /五视角不等于五次独立验证/)
