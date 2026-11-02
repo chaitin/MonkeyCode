@@ -1,0 +1,183 @@
+/**
+ * [INPUT]: 依赖原生的 MonkeyFileTransfer 模块，三端各一份：
+ *          Android android/app/.../FileTransferModule.kt，
+ *          鸿蒙 harmony/entry/src/main/ets/filetransfer/MonkeyFileTransferTurboModule.ets，
+ *          iOS ios/MonkeyFileTransfer/MonkeyFileTransfer.swift（本地 pod）。
+ * [OUTPUT]: 提供系统文件选择、SHA-256 与分块 PUT 三个能力，以及上传进度事件。
+ * [POS]: 上传链路的平台边界；上层的 uploads 编排只调这里，不碰 NativeModules。
+ * [PROTOCOL]: 字节走 HTTP PUT {httpBase}uploads/{uploadId}，header 为
+ *             Authorization / Upload-Session-ID / Upload-Offset；见调研文档 §8.8.2。
+ */
+
+import { DeviceEventEmitter, NativeModules, Platform } from 'react-native';
+
+/** 与 runtime upload.MaxFileBytes 一致；超出时本地就拦，别等传完才报错。 */
+export const MAX_UPLOAD_FILE_BYTES = 64 * 1024 * 1024;
+/** 与 runtime upload.MaxChunkBytes 一致；单块上限 1 MiB。 */
+export const MAX_UPLOAD_CHUNK_BYTES = 1024 * 1024;
+/** 手机网络下 512 KiB 一块：进度足够细，又不至于把请求数拉得太高。 */
+export const DEFAULT_UPLOAD_CHUNK_BYTES = 512 * 1024;
+
+export interface PickedFile {
+  /** 系统文档选择器给出的 content:// 地址 */
+  uri: string;
+  name: string;
+  size: number;
+}
+
+export interface UploadProgress {
+  uploadId: string;
+  sent: number;
+  total: number;
+}
+
+export interface UploadChunkOptions {
+  uri: string;
+  /** 完整的上传数据面地址：{httpBase}uploads/{uploadId} */
+  url: string;
+  ticket: string;
+  sessionId: string;
+  uploadId: string;
+  size: number;
+  /** 服务端已接收的字节数；断点续传从这里继续 */
+  offset: number;
+  chunkBytes?: number;
+}
+
+/** 原生上传失败。code 与 error-text 的 upload_* 码表对应。 */
+export class FileTransferError extends Error {
+  constructor(readonly code: string, message?: string) {
+    super(message ?? code);
+    this.name = 'FileTransferError';
+  }
+}
+
+interface NativeFileTransfer {
+  pick(): Promise<PickedFile | null>;
+  /** 相册选图；返回的是已复制到应用私有目录的 file:// 路径。 */
+  pickImage(): Promise<PickedFile | null>;
+  digest(uri: string): Promise<string>;
+  upload(options: NativeUploadOptions): Promise<{ offset: number; total: number }>;
+}
+
+/**
+ * 原生侧认的字段名。
+ *
+ * 原生模块（FileTransferModule.kt）里读的是 `token`，而 JS 这边这份参数叫
+ * `ticket`。之前直接把 UploadChunkOptions 原样丢过去，原生拿到的 `token`
+ * 是 null，一路 reject "invalid_upload_request / 缺少上传参数"——
+ * 上层又把非 ApiError 的错误码统一压成 upload_transfer_failed，
+ * 于是所有附件上传都只显示「上传中断」。
+ *
+ * 名字对齐在边界这一层做：调用方继续用 `ticket`（它确实是票据），
+ * 原生侧继续保持 `token`（它确实是 Bearer token），映射只此一处。
+ */
+type NativeUploadOptions = UploadChunkOptions & { token: string };
+
+function native(): NativeFileTransfer | null {
+  const module = NativeModules.MonkeyFileTransfer as
+    | NativeFileTransfer
+    | undefined;
+  return module && typeof module.pick === 'function' ? module : null;
+}
+
+/**
+ * 哪些平台有原生实现。
+ *
+ * 判据是「平台 + 模块存在」两者都满足：模块没注册上时（比如鸿蒙侧
+ * Package 漏配、iOS 忘了 pod install）也要如实报告不支持，
+ * 界面据此把附件入口藏起来并给一句说明，而不是让用户点了按钮才看到报错。
+ *
+ * `Platform.OS` 的类型是联合类型，没有 'harmony'，所以取成字符串比较。
+ */
+export function fileTransferSupported(): boolean {
+  return isSupportedPlatform() && native() !== null;
+}
+
+/** 三端都有实现；新增平台时改这里一处即可。 */
+function isSupportedPlatform(): boolean {
+  const os = String(Platform.OS);
+  return os === 'android' || os === 'ios' || os === 'harmony';
+}
+
+function required(): NativeFileTransfer {
+  const module = native();
+  if (!isSupportedPlatform() || !module) {
+    throw new FileTransferError('uploads_unavailable', '当前平台还不支持附件上传');
+  }
+  return module;
+}
+
+/** 打开系统文件选择器；用户取消时返回 null。 */
+export async function pickFile(): Promise<PickedFile | null> {
+  return normalizePick(await required().pick(), 'file');
+}
+
+/**
+ * 打开相册选一张图片；用户取消时返回 null。
+ *
+ * 与 pickFile 的区别只在选择器：一个是文档（Files / 文件管理），
+ * 一个是相册。返回的 uri 已经**复制进应用私有目录**——相册授权是临时的、
+ * 也可能原图被用户删掉，头像这类需要长期显示的场景不能直接存相册路径。
+ *
+ * 用它在哪：角色配置的头像。附件仍用 pickFile（要上传原文件，不能复制）。
+ */
+export async function pickImage(): Promise<PickedFile | null> {
+  return normalizePick(await required().pickImage(), 'image');
+}
+
+/** 两个选择器的返回形状相同，校验与兜底只写一次。 */
+function normalizePick(
+  picked: PickedFile | null,
+  fallbackName: string,
+): PickedFile | null {
+  if (!picked) return null;
+  if (!picked.uri || !Number.isFinite(picked.size) || picked.size < 0) {
+    throw new FileTransferError('upload_source_unavailable', '读不到这个文件');
+  }
+  return {
+    uri: picked.uri,
+    name: picked.name || fallbackName,
+    size: picked.size,
+  };
+}
+
+/** 流式摘要；create 上传槽位前必须拿到。 */
+export async function digestFile(uri: string): Promise<string> {
+  const value = await required().digest(uri);
+  if (typeof value !== 'string' || !/^[0-9a-f]{64}$/.test(value)) {
+    throw new FileTransferError('upload_source_unavailable', '文件摘要计算失败');
+  }
+  return value;
+}
+
+/**
+ * 从 offset 开始分块上传到 size。
+ *
+ * 原生一次传完整个文件，进度通过 MonkeyFileUploadProgress 事件回报；
+ * 事件里带 uploadId，多个附件排队时也能对上号。
+ */
+export async function uploadFile(
+  options: UploadChunkOptions,
+  onProgress?: (event: UploadProgress) => void,
+): Promise<{ offset: number; total: number }> {
+  const module = required();
+  const uploadId = options.uploadId;
+  const subscription = onProgress
+    ? DeviceEventEmitter.addListener(
+        'MonkeyFileUploadProgress',
+        (event: UploadProgress) => {
+          if (event?.uploadId === uploadId) onProgress(event);
+        },
+      )
+    : null;
+  try {
+    return await module.upload({
+      ...options,
+      token: options.ticket,
+      chunkBytes: options.chunkBytes ?? DEFAULT_UPLOAD_CHUNK_BYTES,
+    });
+  } finally {
+    subscription?.remove();
+  }
+}

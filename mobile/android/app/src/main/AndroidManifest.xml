@@ -1,0 +1,55 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!--
+      引用 networkSecurityConfig 之后 usesCleartextTraffic 不再生效，
+      明文与自签 CA 的判定都移到 @xml/network_security_config，
+      该文件里同样允许明文，并额外信任用户安装的 CA（团队自签证书）。
+    -->
+    <application
+      android:name=".MainApplication"
+      android:label="@string/app_name"
+      android:icon="@mipmap/ic_launcher"
+      android:roundIcon="@mipmap/ic_launcher_round"
+      android:allowBackup="false"
+      android:theme="@style/AppTheme"
+      android:usesCleartextTraffic="${usesCleartextTraffic}"
+      android:networkSecurityConfig="@xml/network_security_config"
+      android:supportsRtl="true">
+      <!--
+        强制竖屏：整套界面都是按竖屏窄屏排的（底部胶囊、对话 composer、
+        26 号大标题），横屏后每行只剩很窄的高度，列表与输入框都会挤。
+        声明在 manifest 而不是运行时调 setRequestedOrientation：系统在创建
+        窗口前就按竖屏布局，不会先转一次再锁回。
+      -->
+      <activity
+        android:name=".MainActivity"
+        android:label="@string/app_name"
+        android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"
+        android:screenOrientation="portrait"
+        android:launchMode="singleTask"
+        android:windowSoftInputMode="adjustResize"
+        android:exported="true">
+        <intent-filter>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent-filter>
+        <!--
+          OAuth 回调深链。服务端登记的回调是 monkeyai-mobile://oauth/callback，
+          解析后 host=oauth、path=/callback，所以这里必须按 host + pathPrefix 匹配。
+          缺这段时浏览器授权完成后无法唤起 App，界面会一直停在「正在登录」。
+          launchMode 已是 singleTask，回调会复用现有实例而不是新建 Activity。
+        -->
+        <intent-filter android:autoVerify="false">
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.DEFAULT" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data
+                android:scheme="monkeyai-mobile"
+                android:host="oauth"
+                android:pathPrefix="/callback" />
+        </intent-filter>
+      </activity>
+    </application>
+</manifest>

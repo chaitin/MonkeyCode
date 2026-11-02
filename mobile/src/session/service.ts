@@ -1,0 +1,277 @@
+/**
+ * [INPUT]: 依赖注入的 AcpClient、取票函数与 src/api/session-reads、src/session/normalize。
+ * [OUTPUT]: 实现 SessionService：会话列表、session/load 取模式、HTTP 历史与上翻页。
+ * [POS]: 会话数据的唯一编排层；store 只调这四个方法，不感知 ACP 帧与 HTTP 的解包细节。
+ * [PROTOCOL]: 历史一律走 POST read/session；session/load 在 historyHTTP 下不回放消息（实测）。
+ */
+
+import {
+  readInteraction,
+  readSessionMessages,
+  type InteractionReference,
+} from '../api/session-reads';
+import type { SessionReadTransport } from '../api/session-reads';
+import type { TicketView } from '../lib/contract';
+import { uuidV4 } from '../lib/id';
+import type { AcpClient, SessionService } from '../services';
+import type {
+  ChatMessage,
+  DeviceFileRef,
+  SessionModes,
+  SessionSummary,
+  ToolCallDetail,
+} from '../types';
+import { normalizeHistory, normalizeModes, normalizeSessionList } from './normalize';
+
+/** 默认一页消息条数。太少看不出上下文，太多一次拉几 MB。 */
+export const DEFAULT_HISTORY_LIMIT = 30;
+
+export interface SessionServiceOptions {
+  client: AcpClient;
+  /** 取该设备的票据；内部串行与续期由 TicketManager 负责 */
+  getTicket: () => Promise<TicketView>;
+  /** 单页默认条数，测试可覆盖 */
+  defaultLimit?: number;
+}
+
+export interface OlderPage {
+  messages: ChatMessage[];
+  toolCalls: Record<string, ToolCallDetail>;
+  olderCursor: string | null;
+}
+
+/**
+ * 会话当前生效的配置。
+ *
+ * 界面需要「这条会话现在用的是哪个模型」，但 `_monkeyai/session/state` 通知
+ * 只在配置变化时才推，冷启动或重新打开老会话往往一条都不来 —— 于是输入框
+ * 左边一直写着「选择模型」。
+ *
+ * 两个字段来自两个只读方法：
+ * - `model`：`_monkeyai/session/workspace`（FilesRead）里带会话当前模型；
+ * - `configurationRevision`：`_monkeyai/session/resources`（SessionRead）里带版本，
+ *   补上它之后第一次切模型就不用先撞一次 configuration_conflict 再重试。
+ *
+ * 两项都独立容错：读不到就是 null，不影响会话打开（工作区目录被删时
+ * workspace 会回 invalid_workspace，那时只能等状态通知）。
+ */
+export interface SessionActivity {
+  modelId: string | null;
+  configurationRevision: number | null;
+}
+
+function textOf(value: unknown): string | null {
+  return typeof value === 'string' && value ? value : null;
+}
+
+function revisionOf(value: unknown): number | null {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+    ? value
+    : null;
+}
+
+/**
+ * SessionService 的默认实现。
+ *
+ * 两层传输分工：
+ * - `session/list` / `session/load` 走 ACP（需要 ACP 能力协商后的会话上下文）；
+ * - 消息历史走 HTTP，因为协商 historyHTTP 后 ACP 不再回放历史。
+ */
+export class AcpSessionService implements SessionService {
+  private readonly client: AcpClient;
+  private readonly getTicket: () => Promise<TicketView>;
+  private readonly defaultLimit: number;
+
+  constructor(options: SessionServiceOptions) {
+    this.client = options.client;
+    this.getTicket = options.getTicket;
+    this.defaultLimit = options.defaultLimit ?? DEFAULT_HISTORY_LIMIT;
+  }
+
+  /** 会话列表。实测顶层是 `{ sessions: [...] }`，状态与标题来源都在 `_meta`。 */
+  async list(): Promise<SessionSummary[]> {
+    const result = await this.client.request<unknown>('session/list', {});
+    return normalizeSessionList(result);
+  }
+
+  /**
+   * 载入会话，拿权限模式。
+   * `mcpServers` 必须显式传空数组，服务端按这个字段重建 MCP 连接。
+   */
+  async load(sessionId: string, cwd: string): Promise<SessionModes> {
+    const result = await this.client.request<unknown>('session/load', {
+      sessionId,
+      cwd,
+      mcpServers: [],
+    });
+    return normalizeModes(result);
+  }
+
+  /**
+   * 切换权限模式（auto / default / plan / bypassPermissions）。
+   * 返回服务端确认后的当前模式；服务端可能拒绝升级（例如缺少审批能力），以返回值为准。
+   *
+   * 远程必须带 `_meta.expectedRevision`：缺了会被拒为 `configuration_version_required`，
+   * 与切换模型是同一条版本链，见 configuration_revision.go。
+   */
+  async setMode(
+    sessionId: string,
+    modeId: string,
+    expectedRevision?: number,
+  ): Promise<string | null> {
+    const result = await this.client.request<unknown>('session/set_mode', {
+      sessionId,
+      modeId,
+      ...(expectedRevision === undefined
+        ? {}
+        : { _meta: { expectedRevision } }),
+    });
+    const record = result as { currentModeId?: unknown; modeId?: unknown } | null;
+    const current = record?.currentModeId ?? record?.modeId;
+    return typeof current === 'string' && current ? current : null;
+  }
+
+  /**
+   * 读会话当前生效的模型与配置版本。
+   *
+   * 只读、可失败：任一子请求失败就当那一项未知，绝不让会话打不开。
+   * 见 `SessionActivity` 的注释。
+   */
+  async activity(sessionId: string): Promise<SessionActivity> {
+    const [workspace, resources] = await Promise.all([
+      this.client
+        .request<unknown>('_monkeyai/session/workspace', { sessionId })
+        .catch(() => null),
+      this.client
+        .request<unknown>('_monkeyai/session/resources', { sessionId })
+        .catch(() => null),
+    ]);
+    const workspaceRow = workspace as { model?: unknown } | null;
+    const resourcesRow = resources as { configurationRevision?: unknown } | null;
+    return {
+      modelId: textOf(workspaceRow?.model),
+      configurationRevision: revisionOf(resourcesRow?.configurationRevision),
+    };
+  }
+
+  /** 最新一页历史；limit 缺省用 defaultLimit。 */
+  async history(
+    sessionId: string,
+    limit?: number,
+  ): Promise<{
+    messages: ChatMessage[];
+    toolCalls: Record<string, ToolCallDetail>;
+    olderCursor: string | null;
+    newerCursor: string | null;
+    eventSeq: number;
+  }> {
+    const page = normalizeHistory(
+      await readSessionMessages(await this.transport(), {
+        sessionId,
+        limit: Math.max(1, Math.floor(limit ?? this.defaultLimit)),
+      }),
+    );
+    return {
+      messages: page.messages,
+      toolCalls: page.toolCalls,
+      olderCursor: page.olderCursor,
+      newerCursor: page.newerCursor,
+      eventSeq: page.eventSeq,
+    };
+  }
+
+  /**
+   * 增量：游标之后的消息。
+   *
+   * 服务端游标里带 replay 的 generation，服务端压缩过 checkpoint 后旧游标会被拒
+   * （`Invalid or expired history cursor`），调用方要能退回整页。
+   */
+  async newer(
+    sessionId: string,
+    cursor: string,
+  ): Promise<{
+    messages: ChatMessage[];
+    toolCalls: Record<string, ToolCallDetail>;
+    newerCursor: string | null;
+  }> {
+    const page = normalizeHistory(
+      await readSessionMessages(await this.transport(), {
+        sessionId,
+        limit: this.defaultLimit,
+        cursor,
+        direction: 'newer',
+      }),
+    );
+    return {
+      messages: page.messages,
+      toolCalls: page.toolCalls,
+      newerCursor: page.newerCursor,
+    };
+  }
+
+  /** 上拉加载更早：cursor 来自上一页的 olderCursor。 */
+  async older(sessionId: string, cursor: string): Promise<OlderPage> {
+    const page = normalizeHistory(
+      await readSessionMessages(await this.transport(), {
+        sessionId,
+        limit: this.defaultLimit,
+        cursor,
+      }),
+    );
+    return {
+      messages: page.messages,
+      toolCalls: page.toolCalls,
+      olderCursor: page.olderCursor,
+    };
+  }
+
+  /**
+   * 读一条交互请求的正文。
+   *
+   * 服务端的 `_monkeyai/session/interaction/request` 只带引用，
+   * 问题与选项在这里取。审批的标准方法自带正文，不需要走这里。
+   */
+  async interaction(
+    reference: InteractionReference,
+  ): Promise<Record<string, unknown>> {
+    return readInteraction(await this.transport(), reference);
+  }
+
+  /**
+   * 把设备上的文件引用换成有时效的下载链接。
+   *
+   * 远端消息的附件在手机上没有实体，只能拿 fileRef 去让设备签发一个
+   * URL（`_monkeyai/files/link`，需 `files:read`）。链接默认 5 分钟过期，
+   * 所以**不要缓存**：每次要展示都重新签一次。
+   *
+   * 返回的 url 是设备数据面的完整地址，可以直接交给 <Image source> 或下载。
+   */
+  async fileLink(ref: DeviceFileRef): Promise<string> {
+    const result = await this.client.request<unknown>('_monkeyai/files/link', {
+      fileRef: ref,
+      // 投递方式：附件是给人看的，走 download 而不是内部 resource
+      purpose: 'download',
+      _meta: { operationId: uuidV4() },
+    });
+    const record =
+      result && typeof result === 'object' && !Array.isArray(result)
+        ? (result as Record<string, unknown>)
+        : {};
+    const url = typeof record.url === 'string' ? record.url : '';
+    if (!url) {
+      throw new Error('files/link 没有返回下载地址');
+    }
+    return url;
+  }
+
+  /** 每次读取都重新取票：票据 15 分钟一换，缓存会在长会话里过期。 */
+  private async transport(): Promise<SessionReadTransport> {
+    const ticket = await this.getTicket();
+    return { httpBase: ticket.httpBase, ticket: ticket.ticket };
+  }
+}
+
+/** 工厂：store 里直接 new 也可，这里给个语义明确的入口。 */
+export function createSessionService(options: SessionServiceOptions): SessionService {
+  return new AcpSessionService(options);
+}

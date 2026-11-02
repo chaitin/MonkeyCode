@@ -1,0 +1,35 @@
+# Copyright (c) 2025 Huawei Technologies Co., Ltd.
+#
+# This source code is licensed under the MIT license found in the
+# LICENSE file in the root directory of this source tree.
+
+
+# ---
+
+/local.properties
+/.idea
+**/build
+/.hvigor
+.cxx
+/.clangd
+/.clang-format
+/.clang-tidy
+/oh_modules
+hvigorw
+hvigorw.bat
+hvigor/hvigor-wrapper.js
+/build-profile.json5
+
+# ---
+
+/local.properties
+/.idea
+**/build
+/.hvigor
+.cxx
+.clangd
+.clang-format
+.clang-tidy
+
+# 本仓保存不含签名材料的构建配置，确保新 worktree 可直接构建。
+!/build-profile.json5

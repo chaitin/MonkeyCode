@@ -1,0 +1,1379 @@
+/**
+ * [INPUT]: 依赖登录态、设备目录、偏好 store 与各屏组件。
+ * [OUTPUT]: 装配 ThemeProvider、登录态注入、11 条路由的状态机与 tab 页外壳。
+ * [POS]: 应用根组件；只负责「在哪一页」与 tab 页的头部/底栏，页面自身的头部由页面渲染。
+ * [PROTOCOL]: 路由与返回路径见 docs/UI-REFACTOR-PLAN.md §P1；视觉基座见 §P0。
+ */
+
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import {
+  Alert,
+  AppState,
+  BackHandler,
+  StatusBar,
+  StyleSheet,
+  View,
+} from 'react-native';
+import {
+  SafeAreaProvider,
+  useSafeAreaInsets,
+} from 'react-native-safe-area-context';
+
+import { auth } from './src/auth/session';
+import { IS_PROD_BUILD } from './src/build';
+import { createLogger, describeError } from './src/lib/log';
+import { haptic, setHapticsEnabled } from './src/lib/haptics';
+import {
+  closeSheet,
+  handleSheetBack,
+  openSheet,
+  sheetRequest,
+  useSheetRequest,
+} from './src/store/sheets';
+import { ChatScreen } from './src/screens/ChatScreen';
+import { SessionsScreen } from './src/screens/SessionsScreen';
+import { SettingsScreen } from './src/screens/SettingsScreen';
+import { LoginScreen } from './src/screens/LoginScreen';
+import { IntroScreen } from './src/screens/IntroScreen';
+import { NoDeviceScreen } from './src/screens/NoDeviceScreen';
+import { NewTaskScreen } from './src/screens/NewTaskScreen';
+import { ProjectScreen, type ProjectChoice } from './src/screens/ProjectScreen';
+import { ProjectsScreen } from './src/screens/ProjectsScreen';
+import { ProjectsManageScreen } from './src/screens/ProjectsManageScreen';
+import { DirectoryScreen } from './src/screens/DirectoryScreen';
+import { WorkspaceScreen } from './src/screens/WorkspaceScreen';
+import { AppearanceScreen } from './src/screens/AppearanceScreen';
+import { RoleConfigScreen } from './src/screens/RoleConfigScreen';
+import { ModelScreen } from './src/screens/ModelScreen';
+import { ModelFormScreen } from './src/screens/ModelFormScreen';
+import { SplashScreen, SPLASH_MIN_MS } from './src/screens/SplashScreen';
+import { EXIT_HINT, createBackExitGuard } from './src/lib/back-exit';
+import { OFFLINE_READ_ONLY_TEXT } from './src/lib/link-failure';
+import { isConnectable } from './src/lib/contract';
+import {
+  deviceEntryState,
+  pickOfflineMachine,
+  type DeviceEntryState,
+} from './src/lib/device-entry';
+import { AccountMenu } from './src/components/AccountMenu';
+import { setModelSource } from './src/store/models';
+import { tabScrollY, resetHomeScrollY, scrollTabToTop } from './src/ui/home-scroll';
+import { createNewProject } from './src/store/projects';
+import {
+  projectsErrorCode,
+  projectsErrorText,
+  type Project,
+} from './src/api/projects';
+import { projectName } from './src/lib/session-groups';
+import { projectDisplayName } from './src/lib/project-tasks';
+import { bindAccountKey, accountKeyOf } from './src/store/ui';
+import { bindRoleConfig, roleKey } from './src/store/role';
+import { configureClientReporting } from './src/report/reporter';
+import { AppNav, AppTitle } from './src/components/AppNav';
+import { BottomTabs } from './src/components/BottomTabs';
+import { SelectionBar } from './src/components/SelectionBar';
+import { DeviceSheet } from './src/components/DeviceSheet';
+import { ModelSheet } from './src/components/ModelSheet';
+import { WebAuthSheet } from './src/components/WebAuthSheet';
+import { InAppToast } from './src/components/InAppToast';
+import { setDeviceSource, useDevices } from './src/store/devices';
+import {
+  archiveSessions,
+  deleteSessions,
+  useSessionCreating,
+} from './src/store/sessions';
+import {
+  exitSelection,
+  toggleSelectAll,
+  useSessionSelection,
+} from './src/store/selection';import { loadUI, useUI } from './src/store/ui';
+import type { PendingAttachment } from './src/upload/attachments';
+import { ThemeProvider, useTheme } from './src/ui/ThemeProvider';
+import { keyboardInset, useKeyboardHeight } from './src/ui/keyboard';
+import { applySystemBarTheme, systemStatusBarProps } from './src/ui/system-bars';
+import { showToast } from './src/ui/toast';
+import { RouteNavigator } from './src/ui/RouteNavigator';
+import type { AuthSession } from './src/types';
+
+const log = createLogger('app');
+
+/** 设备不可用时新建按钮的说明，与横幅用的是同一句。 */
+const OFFLINE_READ_ONLY_HINT = OFFLINE_READ_ONLY_TEXT;
+
+/** 启动页淡出时长，与 SplashScreen 内的动画时长一致。 */
+const SPLASH_FADE_MS = 240;
+
+/** 等到启动页显示满最短时长；恢复很快时不至于闪一下就消失。 */
+async function holdSplash(startedAt: number): Promise<void> {
+  const remaining = SPLASH_MIN_MS - (Date.now() - startedAt);
+  if (remaining <= 0) return;
+  await new Promise<void>(resolve => setTimeout(resolve, remaining));
+}
+
+/**
+ * 页面路由。
+ *
+ * 设备不再进路由：它是全局选中态（store/ui 的 activeMachineId），
+ * 因为原型里任务页、新建任务页、对话页都共用同一台设备。
+ */
+export type Route =
+  | { name: 'boot' }
+  | { name: 'intro' }
+  | { name: 'accounts' }
+  | { name: 'noDevice' }
+  | { name: 'tasks' }
+  | { name: 'projects' }
+  | { name: 'projectsManage' }
+  /** from 决定返回键回哪个 tab：从项目页进来的要回项目页 */
+  | { name: 'newTask'; from?: 'tasks' | 'projects' }
+  | { name: 'project'; from?: 'tasks' | 'projects' }
+  | {
+      name: 'directory';
+      target?: 'newTask' | 'newProject';
+      from?: 'tasks' | 'projects';
+    }
+  | { name: 'chat'; sessionId: string; cwd?: string; title?: string }
+  | { name: 'workspace'; sessionId: string; cwd: string; title?: string }
+  | { name: 'settings' }
+  | { name: 'models' }
+  | { name: 'modelForm'; modelId?: string }
+  | { name: 'appearance' }
+  | { name: 'roleConfig' }
+  /**
+   * 底部弹层路由（T27）。
+   *
+   * 模型选择与设备切换不再是自绘 Modal，而是原生栈里的 formSheet：
+   * 进出场交给系统，页面在弹层下面保持挂载。弹什么由 store/sheets 决定，
+   * 路由本身不带参数——页面里的回调（onSelect）没法序列化进 params。
+   */
+  | { name: 'sheet' };
+
+/** 返回上一层的映射；顶层返回 null 表示交回系统。 */
+export function backRoute(route: Route): Route | null {
+  switch (route.name) {
+    case 'chat':
+      return { name: 'tasks' };
+    case 'workspace':
+      return {
+        name: 'chat',
+        sessionId: route.sessionId,
+        cwd: route.cwd,
+        title: route.title,
+      };
+    case 'newTask':
+      // 从项目页点「＋」进来的，返回要回项目页，否则用户会觉得跳错了 tab
+      return route.from === 'projects'
+        ? { name: 'projects' }
+        : { name: 'tasks' };
+    // 项目页与任务页是同级 Tab：返回交系统
+    case 'projects':
+      return null;
+    case 'projectsManage':
+      return { name: 'projects' };
+    // 选择页返回它来的地方而不是固定回新建任务页：
+    // 用户已经填了描述，不该整页丢掉；从项目管理来的要回管理页
+    case 'project':
+      return { name: 'newTask', from: route.from };
+    case 'directory':
+      return route.target === 'newProject'
+        ? { name: 'projectsManage' }
+        : { name: 'newTask', from: route.from };
+    case 'models':
+    case 'appearance':
+    case 'roleConfig':
+      return { name: 'settings' };
+    case 'modelForm':
+      return { name: 'models' };
+    case 'settings':
+      return { name: 'tasks' };
+    case 'accounts':
+      return { name: 'settings' };
+    case 'noDevice':
+      return { name: 'accounts' };
+    // 弹层回到打开它的那一页；具体的上一页记在 App 的 sheetOrigin 里
+    case 'sheet':
+      return { name: 'tasks' };
+    default:
+      return null;
+  }
+}
+
+/**
+ * 把登录态注入设备服务。
+ *
+ * 设备服务不 import 认证模块（那会让两者无法独立测试和并行开发），
+ * 而是接收一个「取 token」的函数。刷新由 auth 自己负责，这里只转发。
+ */
+function wireDeviceSource(session: AuthSession | null): void {
+  if (!session) {
+    setDeviceSource(null);
+    return;
+  }
+  setDeviceSource({
+    serverUrl: session.serverUrl,
+    // 缓存按「服务器 + 用户 + 设备」隔离，userId 必须一起注入
+    userId: session.userId,
+    getToken: () => auth.accessToken(),
+  });
+}
+
+/**
+ * 把登录态注入模型服务。
+ *
+ * 模型目录直接读控制面（/api/v1/models），与设备无关；
+ * 同样按「服务器 + 用户」隔离缓存。
+ */
+function wireModelSource(session: AuthSession | null): void {
+  if (!session) {
+    setModelSource(null);
+    return;
+  }
+  setModelSource({
+    serverUrl: session.serverUrl,
+    userId: session.userId,
+    getToken: () => auth.accessToken(),
+  });
+}
+
+/**
+ * 登录态变化时同时刷新两条目录来源、助手角色与「记住的设备」。
+ *
+ * 设备是账号下的资源：换账号必须先把 activeMachineId 清掉，
+ * 否则新账号会拿旧账号的 machineId 去取票，服务端回 device_not_found
+ * （表现就是「添加新账号后还是之前那个账号」）。
+ * 清空后 App 会在新账号的设备目录到达后自动选中第一台可连的。
+ */
+function wireSources(session: AuthSession | null): void {
+  wireDeviceSource(session);
+  wireModelSource(session);
+  bindRoleConfig(session ? roleKey(session.serverUrl, session.userId) : null);
+  bindAccountKey(
+    session ? accountKeyOf(session.serverUrl, session.userId) : null,
+  );
+  // 客户端信息上报：登录后注册本机设备，退出时停掉队列
+  configureClientReporting(
+    session
+      ? {
+          key: accountKeyOf(session.serverUrl, session.userId),
+          serverUrl: session.serverUrl,
+          // 每次取票都走 auth：token 过期时由它刷新，上报不自己管续期
+          getToken: () => auth.accessToken(),
+        }
+      : null,
+  );
+}
+
+function App(): React.JSX.Element {
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    loadUI()
+      .catch(() => undefined)
+      .finally(() => setReady(true));
+  }, []);
+
+  const ui = useUI();
+
+  /*
+    把「震动反馈」开关同步给 haptics：它是纯函数模块，不订阅 store，
+    否则 lib 反向依赖 store 会绕成环。放在根组件上一次同步覆盖全应用。
+  */
+  useEffect(() => {
+    setHapticsEnabled(ui.haptics);
+  }, [ui.haptics]);
+
+  if (!ready) {
+    return (
+      <SafeAreaProvider>
+        <View style={styles.boot}>
+          <StatusBar barStyle="light-content" />
+          <SplashScreen visible />
+        </View>
+      </SafeAreaProvider>
+    );
+  }
+
+  return (
+    <SafeAreaProvider>
+      <ThemeProvider
+        mode={ui.themeMode}
+        accent={ui.accent}
+        displayScale={ui.displayScale}
+        motionReduced={ui.motionReduced}
+      >
+        <AppShell motionReduced={ui.motionReduced} />
+      </ThemeProvider>
+    </SafeAreaProvider>
+  );
+}
+
+/** 路由状态机与页面外壳。拆出来是为了在 ThemeProvider 之内用 useTheme。 */
+function AppShell({
+  motionReduced,
+}: {
+  motionReduced: boolean;
+}): React.JSX.Element {
+  const theme = useTheme();
+  const insets = useSafeAreaInsets();
+  const [route, setRouteState] = useState<Route>({ name: 'boot' });
+  /**
+   * 启动时是否已经定过首屏。
+   *
+   * 定之前，restore() 内部触发的「无登录态」不能改路由，否则会先挂一屏
+   * 登录页再切走（新安装能看到它退场）。
+   */
+  const startupRouted = useRef(false);
+  const [session, setSession] = useState<AuthSession | null>(null);
+  const [splash, setSplash] = useState<'on' | 'leaving' | 'off'>('on');
+  const [accountMenu, setAccountMenu] = useState(false);
+  const { activeMachineId, introSeen, setIntroSeen, setActiveMachineId } =
+    useUI();
+
+  /** 新建任务页的选择结果与描述草稿，页面之间传递用 */
+  const [picked, setPicked] = useState<{
+    project?: ProjectChoice;
+    directory?: string;
+    draft?: string;
+    attachments?: PendingAttachment[];
+  }>({});
+
+  /**
+   * 项目页当前选中的项目。
+   *
+   * 放在 App 而不是项目页：任务页那颗「＋」也要知道用户正在看哪个项目，
+   * 才能把 projectId 一起带进新建任务（否则新任务不归入项目视图）。
+   */
+  const [activeProject, setActiveProject] = useState<Project | null>(null);
+  /** 选完目录、正在创建项目：期间底栏与按钮不响应重复提交 */
+  const [creatingProject, setCreatingProject] = useState(false);
+
+  const booted = useRef(false);
+
+  /* ---------------- 任务列表多选 ---------------- */
+
+  /*
+    多选状态由 store/selection 持有：标题与底栏在这一层，选择圈在列表页，
+    两者不是同一棵子树。这里只负责「把动作接到写操作上」。
+  */
+  const selection = useSessionSelection();
+  /** 批量操作进行中：编辑条上的按钮全部禁用，避免连点重复提交 */
+  const [bulkBusy, setBulkBusy] = useState(false);
+
+  const exitSelectionMode = useCallback(() => {
+    if (bulkBusy) return;
+    exitSelection();
+  }, [bulkBusy]);
+
+  const archiveSelected = useCallback(async () => {
+    if (bulkBusy || selection.count === 0) return;
+    // 归档是「可撤回但确实动了东西」：给一档中等力度
+    haptic('medium');
+    setBulkBusy(true);
+    try {
+      const result = await archiveSessions(selection.ids);
+      exitSelection();
+      if (result.failed.length === 0) {
+        showToast(`已归档 ${result.done.length} 个任务`);
+      } else if (result.done.length === 0) {
+        showToast(`归档失败：${result.failed[0]?.reason ?? '未知原因'}`);
+      } else {
+        showToast(`已归档 ${result.done.length} 个，${result.failed.length} 个失败`);
+      }
+    } finally {
+      setBulkBusy(false);
+    }
+  }, [bulkBusy, selection.ids, selection.count]);
+
+  /**
+   * 删除所选。
+   *
+   * 归档可以反悔（任务还在归档区），删掉就没了，所以这里弹一次系统确认：
+   * 原型 05L 没画这一步，但多选最容易误触，一条确认比一条道歉便宜。
+   */
+  const deleteSelected = useCallback(() => {
+    if (bulkBusy || selection.count === 0) return;
+    const count = selection.count;
+    Alert.alert('删除任务', `确定删除所选的 ${count} 个任务？删除后无法恢复。`, [
+      { text: '取消', style: 'cancel' },
+      {
+        text: '删除',
+        style: 'destructive',
+        onPress: () => {
+          // 不可撤销的动作先给一记警告级别的触觉，让手指知道「这下是真的」
+          haptic('warning');
+          void (async () => {
+            setBulkBusy(true);
+            try {
+              const result = await deleteSessions(selection.ids);
+              exitSelection();
+              if (result.failed.length === 0) {
+                showToast(`已删除 ${result.done.length} 个任务`);
+              } else if (result.done.length === 0) {
+                showToast(
+                  `删除失败：${result.failed[0]?.reason ?? '未知原因'}`,
+                );
+              } else {
+                showToast(
+                  `已删除 ${result.done.length} 个，${result.failed.length} 个失败`,
+                );
+              }
+            } finally {
+              setBulkBusy(false);
+            }
+          })();
+        },
+      },
+    ]);
+  }, [bulkBusy, selection.count, selection.ids]);
+
+  /* ---------------- 原生页面栈 ---------------- */
+  const routeRef = useRef(route);
+  routeRef.current = route;
+
+  const setRoute = useCallback((next: Route) => {
+    const current = routeRef.current;
+    const same =
+      current.name === next.name &&
+      JSON.stringify(current) === JSON.stringify(next);
+    if (same) return;
+
+    // 回到任务列表才算离开新建流程，清掉草稿与选择；
+    // 在 newTask ↔ project/directory 之间往返时保留，否则用户刚写的需求会丢
+    if (next.name === 'tasks' && current.name !== 'boot') setPicked({});
+    routeRef.current = next;
+    setRouteState(next);
+  }, []);
+
+  /*
+    弹层路由（T27）。
+
+    sheets store 里出现请求 → push `sheet`；关闭时回到打开它的那一页，
+    等路由真的离开 `sheet` 之后再清请求——提前清会让退场动画里变空白。
+  */
+  const sheet = useSheetRequest();
+  /**
+   * 上一份弹层请求。
+   *
+   * 关闭时路由会先变回原页面、再播 pop 动画；如果这时立刻让 pageFor 读到 null，
+   * 退场动画里就是一块空白。留一份副本，让弹层内容撑到真正卸载为止。
+   */
+  const lastSheet = useRef<ReturnType<typeof sheetRequest>>(null);
+  if (sheet) lastSheet.current = sheet;
+  const shownSheet = sheet ?? lastSheet.current;
+  const sheetOrigin = useRef<Route | null>(null);
+  const dismissSheet = useCallback(() => {
+    setRoute(sheetOrigin.current ?? { name: 'tasks' });
+  }, [setRoute]);
+
+  useEffect(() => {
+    if (sheet && routeRef.current.name !== 'sheet') {
+      sheetOrigin.current = routeRef.current;
+      setRoute({ name: 'sheet' });
+      return;
+    }
+    if (!sheet && routeRef.current.name !== 'sheet') {
+      // 路由已经回到页面：这时候清掉请求，弹层组件才会卸载
+      return;
+    }
+    if (!sheet && routeRef.current.name === 'sheet') {
+      // 请求被外部清掉（例如页面卸载）：直接退回上一页，避免空弹层
+      dismissSheet();
+    }
+  }, [dismissSheet, setRoute, sheet]);
+
+  useEffect(() => {
+    if (route.name === 'sheet') return;
+    /*
+      路由离开弹层有两种原因：
+        1. 程序关的（点 X、转系统浏览器）——请求里已经处理过；
+        2. 用户下拉手势关的（原生 formSheet）——没有任何按钮回调。
+      第 2 种必须补一次 onDismiss，否则授权页关了但 signIn 还挂着，
+      按钮要禁用三分钟。是否算「放弃」由请求自己判断（已回调 / 已转浏览器都不算）。
+    */
+    const leaving = sheetRequest();
+    closeSheet();
+    if (leaving?.kind === 'webauth') leaving.onDismiss();
+  }, [route.name]);
+
+  // 启动：恢复登录态 → 决定首屏
+  useEffect(() => {
+    if (booted.current) return;
+    booted.current = true;
+    const startedAt = Date.now();
+    let cancelled = false;
+    (async () => {
+      const done = log.timed('启动恢复登录态');
+      const restored = await auth.restore().catch(error => {
+        log.warn('restore 抛错', describeError(error));
+        return null;
+      });
+      done();
+      if (cancelled) return;
+      log.info('启动路由', {
+        signedIn: Boolean(restored),
+        userId: restored?.userId,
+      });
+      setSession(restored);
+      wireSources(restored);
+
+      await holdSplash(startedAt);
+      if (cancelled) return;
+      /*
+        首屏定了以后才允许 onChange 改路由。
+
+        定这个标记要早于 setRouteState：restore() 内部会把会话置空，
+        那一下会触发 onChange，如果那时就让它跳 accounts，栈里会先挂一个
+        登录页，等这首屏真正落地时用户能看到它退场——表现就是
+        「新安装先进【登录服务器】，再跳到欢迎页」。
+      */
+      startupRouted.current = true;
+      setRouteState(
+        restored
+          ? { name: 'tasks' }
+          : introSeen
+          ? { name: 'accounts' }
+          : { name: 'intro' },
+      );
+      setSplash('leaving');
+      setTimeout(() => {
+        if (!cancelled) setSplash('off');
+      }, SPLASH_FADE_MS);
+    })().catch(error => log.warn('启动流程异常', describeError(error)));
+    return () => {
+      cancelled = true;
+    };
+  }, [introSeen]);
+
+  // 登录态变化（自动刷新失败、退出）时同步设备服务与路由
+  useEffect(() => {
+    return auth.onChange(next => {
+      log.info('登录态变化', { signedIn: Boolean(next), userId: next?.userId });
+      setSession(next);
+      wireSources(next);
+      /*
+        启动阶段不跳路由。
+
+        restore() 在「本机没有登录态」时会 setSession(null)，这里跟着跳
+        accounts 就会让首屏先是一个登录页，等真正的首屏（新安装是欢迎页）
+        落地时它才退场——用户看到的是「先进登录服务器，再跳到欢迎页」。
+        会话本身照样同步：上面两行已经做完了。
+      */
+      if (!startupRouted.current) return;
+      if (!next) setRouteState({ name: 'accounts' });
+    });
+  }, []);
+
+  /* ---------------- 返回键 ---------------- */
+
+  const exitGuard = useRef(
+    createBackExitGuard({ onHint: () => showToast(EXIT_HINT) }),
+  );
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', next => {
+      if (next === 'active') exitGuard.current.reset();
+    });
+    return () => subscription.remove();
+  }, []);
+
+  useEffect(() => {
+    const subscription = BackHandler.addEventListener(
+      'hardwareBackPress',
+      () => {
+        // 多选优先于一切导航：返回键先退出多选，再按一次才走正常的返回
+        if (selection.active) {
+          haptic('light');
+          exitSelection();
+          return true;
+        }
+        // 弹层优先于页面返回：先收起它，再按一次才离开当前页
+        if (route.name === 'sheet') {
+          /*
+            弹层内容可能自带历史（授权页 WebView）。它先有机会消费这次返回：
+            点进授权页的子页面之后按返回，应该后退一页而不是整个弹层消失。
+          */
+          haptic('light');
+          if (handleSheetBack()) return true;
+          dismissSheet();
+          return true;
+        }
+        /*
+          还没登录时，返回键不该把人送进主界面。
+
+          `backRoute('accounts')` 返回的是 settings，而设置页在未登录时渲染 null，
+          于是底栏还在、内容全空——用户看到的是「一个空的任务列表」，
+          而且退不回去，只能杀进程重来。这条路上唯一正确的行为是：
+          没有登录态时，返回就是「是否退出应用」。
+        */
+        if (!session) {
+          return exitGuard.current.handle();
+        }
+        const previous = backRoute(route);
+        if (previous) {
+          haptic('light');
+          setRoute(previous);
+          return true;
+        }
+        return exitGuard.current.handle();
+      },
+    );
+    return () => subscription.remove();
+  }, [dismissSheet, route, session, setRoute, selection.active]);
+
+  /* ---------------- 设备 ---------------- */
+
+  const {
+    devices,
+    loading: devicesLoading,
+    refreshSilently: refreshDevicesSilently,
+    updatedAt: devicesUpdatedAt,
+  } = useDevices();
+
+  /**
+   * 静默刷新设备目录。
+   *
+   * 给「安装桌面端」页的轮询用：必须稳定引用，否则每次渲染都会重置定时器。
+   * silent=true 不切 loading，轮询期间页面不会闪骨架。
+   */
+  const pollDevices = useCallback(() => {
+    refreshDevicesSilently().catch(() => undefined);
+  }, [refreshDevicesSilently]);
+
+  const connectable = useMemo(() => devices.filter(isConnectable), [devices]);
+
+  /**
+   * 当前设备。
+   *
+   * 优先用用户选过的；选过的那台不在了（被撤销、换了账号）就回落到第一台可连的，
+   * 并把回落结果写回偏好——否则每次启动都要重新算一遍。
+   */
+  const currentMachineId = useMemo(() => {
+    if (
+      activeMachineId &&
+      connectable.some(d => d.machineId === activeMachineId)
+    ) {
+      return activeMachineId;
+    }
+    if (connectable.length > 0) return connectable[0].machineId;
+
+    /*
+      一台可连的都没有时按下面两步兜底，顺序不能反：
+
+      1. 目录里有「装了且开了远程访问、只是离线」的设备 → 用它。
+         它的任务列表可以离线查看，下拉刷新即可恢复。
+      2. 目录本身没拉到（断网、服务端不可达）→ 沿用上次记住的那台。
+         这时手上唯一的信息就是「用户上次在用哪台」，
+         而缓存正是按 machineId 存的，选它才能把任务列表显示出来。
+         不兜这一步，断网时用户会被丢进「没有可用的设备」，
+         明明本机存着上次的任务。
+    */
+    return (
+      pickOfflineMachine(devices, activeMachineId) ??
+      activeMachineId ??
+      undefined
+    );
+  }, [activeMachineId, connectable, devices]);
+
+  useEffect(() => {
+    if (currentMachineId && currentMachineId !== activeMachineId) {
+      setActiveMachineId(currentMachineId);
+    }
+  }, [currentMachineId, activeMachineId, setActiveMachineId]);
+
+  // 换设备等于换一份项目列表：旧设备选中的项目 id 在新设备上没有意义
+  useEffect(() => {
+    setActiveProject(null);
+  }, [currentMachineId]);
+
+  const currentDevice = useMemo(
+    () => devices.find(d => d.machineId === currentMachineId),
+    [devices, currentMachineId],
+  );
+
+  /* ---------------- 回调 ---------------- */
+
+  const onSignedIn = useCallback(
+    (next: AuthSession) => {
+      log.info('登录成功，进入任务列表', { userId: next.userId });
+      setSession(next);
+      wireSources(next);
+      setIntroSeen(true);
+      setRoute({ name: 'tasks' });
+    },
+    [setRoute, setIntroSeen],
+  );
+
+  const onAccountSwitched = useCallback((next: AuthSession) => {
+    log.info('账号菜单切换成功', { userId: next.userId });
+    setSession(next);
+    wireSources(next);
+  }, []);
+
+  const signOut = useCallback(async () => {
+    log.info('退出登录');
+    await auth
+      .signOut()
+      .catch(error => log.warn('signOut 抛错', describeError(error)));
+    setSession(null);
+    wireSources(null);
+    setActiveMachineId(null);
+    setRoute({ name: 'accounts' });
+  }, [setRoute, setActiveMachineId]);
+
+  const openCreatedSession = useCallback(
+    (sessionId: string, cwd: string) => {
+      setRoute({ name: 'chat', sessionId, cwd });
+    },
+    [setRoute],
+  );
+
+  const creating = useSessionCreating();
+
+  /** tab 栏的「＋」：进新建任务页，不再直接建空会话 */
+  const onPressCreate = useCallback(() => {
+    if (!currentMachineId) return;
+    /*
+      项目页上点「＋」时预填当前项目：用户正在看某个项目，
+      下一个任务默认属于它；从任务页点则不带项目（全部任务视角）。
+
+      cwd 必须用项目的**首目录**：服务端 session/new 会校验
+      `project.cwd === cwd`，传其它目录会被 project_folder_mismatch 拒绝。
+      首目录缺失时不预填——多目录项目等协议支持「按目录建任务」再放开。
+    */
+    const fromProjects = route.name === 'projects';
+    const primary = activeProject?.directories[0];
+    const project =
+      fromProjects && activeProject && primary && !primary.missing
+        ? {
+            id: activeProject.id,
+            name: projectDisplayName(activeProject),
+            cwd: primary.path,
+            missing: activeProject.missing,
+          }
+        : undefined;
+    setPicked(project ? { project } : {});
+    // 带上来源，新建任务页的返回键才知道回哪个 tab
+    setRoute({ name: 'newTask', from: fromProjects ? 'projects' : 'tasks' });
+  }, [currentMachineId, route.name, activeProject, setRoute]);
+
+  /**
+   * 用选好的目录创建项目。
+   *
+   * 名称取目录末段（`projectName` 会过滤 chat-<uuid> 这类运行时目录）；
+   * 取不到时用整段路径的末段兜底，保证服务端不会因为空名拒绝。
+   * 成功与否都回到项目管理页：失败时用户在列表里能直接重试。
+   */
+  const createProjectFromDirectory = useCallback(
+    async (path: string) => {
+      if (!currentMachineId || creatingProject) return;
+      const tail = path.trim().replace(/[\\/]+$/, '').split(/[\\/]/).pop();
+      const name = projectName(path) || tail || '未命名项目';
+      setCreatingProject(true);
+      try {
+        const created = await createNewProject(currentMachineId, name, path);
+        setActiveProject(created);
+        showToast('项目已创建');
+      } catch (error) {
+        const code = projectsErrorCode(error);
+        log.warn('创建项目失败', { code, path });
+        showToast(projectsErrorText(code));
+      } finally {
+        setCreatingProject(false);
+        setRoute({ name: 'projectsManage' });
+      }
+    },
+    [currentMachineId, creatingProject, setRoute],
+  );
+
+  /* ---------------- 页面 ---------------- */
+
+  /*
+    设备目录决定的入口状态。
+
+    必须等目录真正拉过一次（devicesUpdatedAt）：冷启动第一帧 devices 是空数组，
+    直接判定会先把引导页顶上来，一秒后才换成真正的列表。
+
+    只看「有没有成功拉过一次」，不看 devicesError：
+    失败时 store 保留着上一次的列表，用那份判定比「什么都不判定」更准。
+    之前把 error 也当成 null，轮询（安装引导页每 3 秒一次）碰到一次网络抖动
+    就会把已经算好的 enable 打回 null，页面文案从「开启远程访问 + 前两步打勾」
+    退回「安装桌面端 + 全无勾」——用户正看着页面，勾会自己消失。
+  */
+  const entryState: DeviceEntryState | null =
+    devicesUpdatedAt === null ? null : deviceEntryState(devices);
+
+  /**
+   * 当前设备不可用（离线 / 都不可连）。
+   *
+   * 「仅能查看历史对话」意味着新建任务也不该能点：建会话要向那台电脑发请求，
+   * 注定失败。让它可点会把人带进新建页填一堆东西再失败，比按钮灰着更糟。
+   */
+  const deviceUnavailable = connectable.length === 0;
+
+  /*
+    设备上线状态与路由保持一致。
+
+    这一页是独立的全屏引导（原型 03 有自己的返回键、没有底部 dock），
+    不是任务页的内容区——嵌进去会出现「任务」大标题压着「安装桌面端」。
+    所以用路由切换而不是条件渲染，两个布局永不同时存在。
+  */
+  useEffect(() => {
+    if (!session || route.name === 'boot' || entryState === null) return;
+
+    /*
+      只有「一台设备都没有」才进引导页。
+      offline 是可读状态，必须留在任务页（与在线唯一的差别是顶部提示）。
+
+      「装了但没开远程访问」**不主动跳转**，两种落地方式：
+      - 已经停在安装引导页：页面自身的文案与打勾随设备目录更新，
+        从「安装桌面端」变成「开启桌面端远程访问」，无需换页。
+      - 已经在任务页：顶部提示「本设备已关闭远程访问」，列表读缓存、
+        新建与发送禁用。把整页顶走会让用户连缓存都看不到，
+        而他其实只是刚才在电脑上把开关关了。
+
+      两者分派在各自的页面里做，路由只负责「一台设备都没有」这一种硬情况。
+    */
+    if (entryState === 'setup' && route.name === 'tasks') {
+      setRoute({ name: 'noDevice' });
+    } else if (
+      route.name === 'noDevice' &&
+      (entryState === 'online' || entryState === 'offline')
+    ) {
+      // 设备真的可用了：从引导页回列表
+      setRoute({ name: 'tasks' });
+    }
+  }, [entryState, session, route.name, setRoute]);
+
+  const pageFor = (r: Route): React.ReactNode => {
+    switch (r.name) {
+      case 'intro':
+        return (
+          <IntroScreen
+            /*
+              欢迎页自己走完登录：确认服务器 → 弹授权页 → 换票。
+              成功后这里只负责标记首启完成并进主界面，不再中转去账号页——
+              那会让用户在两屏各填一次地址。
+            */
+            onSignedIn={signedIn => {
+              setIntroSeen(true);
+              setSession(signedIn);
+              setRoute({ name: 'tasks' });
+            }}
+          />
+        );
+
+      case 'accounts':
+        return (
+          <LoginScreen
+            managing={Boolean(session)}
+            onBack={session ? () => setRoute({ name: 'settings' }) : undefined}
+            onSignedIn={onSignedIn}
+          />
+        );
+
+      case 'noDevice':
+        return (
+          <NoDeviceScreen
+            serverUrl={session?.serverUrl ?? ''}
+            deviceCount={devices.length}
+            /*
+              判据直接用「目录里有没有设备」，与页面上的「已发现 N 台」同一个来源。
+              走 deviceEntryState 会多一层 executionSupported / compatible 过滤，
+              结果可能出现「已发现 1 台」却仍写着「安装桌面端」——
+              用户明明在电脑上装好了、也登录了同一账号，页面却让他重装一遍。
+
+              只要目录里有条目，就说明桌面端已经装上并登录（否则不会出现在
+              这个账号的目录里），剩下的一步必然是「打开远程访问」。
+            */
+            state={devices.length > 0 ? 'enable' : 'setup'}
+            onRefresh={pollDevices}
+            onBack={() => setRoute({ name: 'accounts' })}
+          />
+        );
+
+      case 'tasks':
+        return (
+          <SessionsScreen
+            /*
+              设备目录还在拉的时候不要把空 machineId 传下去：
+              换账号后 activeMachineId 刚被清空，列表还没回来，
+              传空会让页面闪一下「没有可用的设备」。
+            */
+            machineId={currentMachineId ?? ''}
+            deviceLoading={devicesLoading && devices.length === 0}
+            remoteAccessDisabled={entryState === 'enable'}
+            onOpenSession={(sessionId, cwd, title) =>
+              setRoute({ name: 'chat', sessionId, cwd, title })
+            }
+          />
+        );
+
+      case 'projects':
+        return (
+          <ProjectsScreen
+            machineId={currentMachineId ?? ''}
+            selectedProjectId={activeProject?.id ?? null}
+            onSelectProject={setActiveProject}
+            onOpenSession={(sessionId, cwd, title) =>
+              setRoute({ name: 'chat', sessionId, cwd, title })
+            }
+            onOpenManage={() => setRoute({ name: 'projectsManage' })}
+          />
+        );
+
+      case 'projectsManage':
+        return (
+          <ProjectsManageScreen
+            machineId={currentMachineId ?? ''}
+            onBack={() => setRoute({ name: 'projects' })}
+            onAddProject={() =>
+              setRoute({ name: 'directory', target: 'newProject' })
+            }
+            onOpenProject={project => {
+              setActiveProject(project);
+              setRoute({ name: 'projects' });
+            }}
+          />
+        );
+
+      case 'newTask':
+        return (
+          <NewTaskScreen
+            machineId={currentMachineId ?? ''}
+            project={picked.project}
+            directory={picked.directory}
+            draft={picked.draft ?? ''}
+            onDraftChange={draft => setPicked(prev => ({ ...prev, draft }))}
+            attachments={picked.attachments ?? []}
+            onAttachmentsChange={attachments =>
+              setPicked(prev => ({ ...prev, attachments }))
+            }
+            onBack={() =>
+              setRoute(
+                r.from === 'projects'
+                  ? { name: 'projects' }
+                  : { name: 'tasks' },
+              )
+            }
+            onPickProject={() => setRoute({ name: 'project', from: r.from })}
+            onPickDirectory={() =>
+              setRoute({ name: 'directory', from: r.from })
+            }
+            onClearPick={() =>
+              setPicked(prev => ({
+                project: undefined,
+                directory: undefined,
+                draft: prev.draft,
+                attachments: prev.attachments,
+              }))
+            }
+            onCreated={openCreatedSession}
+          />
+        );
+
+      case 'project':
+        return (
+          <ProjectScreen
+            machineId={currentMachineId ?? ''}
+            onBack={() => setRoute({ name: 'newTask', from: r.from })}
+            onPick={project => {
+              setPicked(prev => ({ ...prev, project, directory: undefined }));
+              setRoute({ name: 'newTask', from: r.from });
+            }}
+          />
+        );
+
+      case 'directory':
+        return (
+          <DirectoryScreen
+            machineId={currentMachineId ?? ''}
+            title={
+              r.target === 'newProject' ? '选择项目文件夹' : '选择工作目录'
+            }
+            backLabel={
+              r.target === 'newProject' ? '返回项目管理' : '返回新建任务'
+            }
+            onBack={() =>
+              setRoute(
+                r.target === 'newProject'
+                  ? { name: 'projectsManage' }
+                  : { name: 'newTask', from: r.from },
+              )
+            }
+            onPick={path => {
+              // 从项目管理进来：选完目录直接建项目，再回管理页
+              if (r.target === 'newProject') {
+                createProjectFromDirectory(path).catch(() => undefined);
+                return;
+              }
+              setPicked(prev => ({
+                ...prev,
+                directory: path,
+                project: undefined,
+              }));
+              setRoute({ name: 'newTask', from: r.from });
+            }}
+          />
+        );
+
+      case 'chat':
+        return (
+          <ChatScreen
+            machineId={currentMachineId ?? ''}
+            sessionId={r.sessionId}
+            cwd={r.cwd}
+            initialTitle={r.title}
+            onBack={() => setRoute({ name: 'tasks' })}
+            onOpenWorkspace={cwd =>
+              setRoute({
+                name: 'workspace',
+                sessionId: r.sessionId,
+                cwd,
+                title: r.title,
+              })
+            }
+          />
+        );
+
+      case 'workspace':
+        return (
+          <WorkspaceScreen
+            machineId={currentMachineId ?? ''}
+            sessionId={r.sessionId}
+            cwd={r.cwd}
+            onBack={() =>
+              setRoute({
+                name: 'chat',
+                sessionId: r.sessionId,
+                cwd: r.cwd,
+                title: r.title,
+              })
+            }
+          />
+        );
+
+      case 'settings':
+        if (!session) return null;
+        return (
+          <SettingsScreen
+            session={session}
+            onSignOut={signOut}
+            onManageAccounts={() => setRoute({ name: 'accounts' })}
+            onOpenAppearance={() => setRoute({ name: 'appearance' })}
+            onOpenModels={() => setRoute({ name: 'models' })}
+            onOpenRoleConfig={() => setRoute({ name: 'roleConfig' })}
+          />
+        );
+
+      case 'models':
+        return (
+          <ModelScreen
+            onBack={() => setRoute({ name: 'settings' })}
+            onAdd={() => setRoute({ name: 'modelForm' })}
+            onEdit={modelId => setRoute({ name: 'modelForm', modelId })}
+          />
+        );
+
+      case 'modelForm':
+        return (
+          <ModelFormScreen
+            modelId={r.modelId}
+            onBack={() => setRoute({ name: 'models' })}
+            onDone={() => setRoute({ name: 'models' })}
+          />
+        );
+
+      case 'appearance':
+        return (
+          <AppearanceScreen onBack={() => setRoute({ name: 'settings' })} />
+        );
+
+      case 'roleConfig':
+        return (
+          <RoleConfigScreen
+            onBack={() => setRoute({ name: 'settings' })}
+            onDone={() => setRoute({ name: 'settings' })}
+          />
+        );
+
+      case 'sheet':
+        /*
+          弹层内容。请求在关闭动画期间必须保留，所以这里读 store 而不是读路由参数；
+          请求为空时返回 null（此时路由正在被 pop 掉）。
+        */
+        return shownSheet?.kind === 'webauth' ? (
+          <WebAuthSheet
+            url={shownSheet.url}
+            serverUrl={shownSheet.serverUrl}
+            teamName={shownSheet.teamName}
+            onCallback={shownSheet.onCallback}
+            onSystemBrowser={() => {
+              shownSheet.onSystemBrowser();
+              dismissSheet();
+            }}
+            onCancel={() => {
+              shownSheet.onCancel();
+              dismissSheet();
+            }}
+          />
+        ) : shownSheet?.kind === 'model' ? (
+          <ModelSheet
+            current={shownSheet.current}
+            models={shownSheet.models}
+            loading={shownSheet.loading}
+            onSelect={shownSheet.onSelect}
+            onClose={dismissSheet}
+          />
+        ) : shownSheet?.kind === 'device' ? (
+          <DeviceSheet
+            machineId={shownSheet.machineId}
+            onSelect={machineId => {
+              shownSheet.onSelect(machineId);
+              dismissSheet();
+            }}
+            onClose={dismissSheet}
+          />
+        ) : null;
+
+      case 'boot':
+        return null;
+
+      default:
+        return (
+          <SessionsScreen
+            machineId={currentMachineId ?? ''}
+            onOpenSession={(sessionId, cwd, title) =>
+              setRoute({ name: 'chat', sessionId, cwd, title })
+            }
+          />
+        );
+    }
+  };
+
+  /** tab 页：任务、项目与设置。这几页的头部与底栏由 App 渲染。 */
+  /*
+    底栏只在已登录的 tab 页出现。
+
+    未登录时路由可能是 accounts / intro / boot，本来就不该出底栏；
+    但曾经出现过「返回键把未登录的人送到 settings」的情况——
+    那时底栏还在、内容全空，看起来像一个空的应用，而且退不回去。
+    这里多一道闸：没有登录态就永不渲染底栏。
+  */
+  const dockFor = (r: Route) => session && ['tasks', 'projects', 'settings'].includes(r.name) ? (
+    <View style={styles.dockLayer} pointerEvents="box-none">
+      {r.name === 'tasks' && selection.active ? (
+        <SelectionBar count={selection.count} busy={bulkBusy}
+          onArchive={() => void archiveSelected()} onDelete={deleteSelected} onExit={exitSelectionMode} />
+      ) : (
+        <BottomTabs active={r.name === 'settings' ? 'settings' : r.name === 'projects' ? 'projects' : 'tasks'}
+          showProjects={!IS_PROD_BUILD}
+          onSelect={tab => {
+            /*
+              点当前 tab = 回到顶部。
+
+              这里**不能**只 resetHomeScrollY()：那会把共享滚动量归零，
+              标题按 0 回到展开位，但列表还停在中间——标题于是浮在内容中间、
+              导航底色也一起消失（真机截图复现）。必须让列表自己滚回去，
+              onScroll 再把共享滚动量推回 0。
+            */
+            if (r.name === tab) {
+              scrollTabToTop(tab);
+              return;
+            }
+            resetHomeScrollY(tab);
+            setRoute({ name: tab === 'tasks' ? 'tasks' : tab === 'projects' ? 'projects' : 'settings' });
+          }}
+          onCreate={onPressCreate} creating={creating} createDisabled={deviceUnavailable}
+          createDisabledHint={OFFLINE_READ_ONLY_HINT} />
+      )}
+    </View>
+  ) : null;
+
+  /**
+   * 一整页 = 顶部标题栏 + 页面内容。
+   *
+   * 标题栏跟着页面一起滑：它属于这一页（「任务」「项目」「设置」标题不同），
+   * 留在滑动层外面的话，pop 时会先冒出新页的标题压在还没退场的旧页上，
+   * 屏幕顶部出现两个标题。底部胶囊是全局控件，留在层外不动。
+   */
+  const screenFor = (r: Route): React.ReactNode => {
+    const tabbed =
+      r.name === 'tasks' || r.name === 'projects' || r.name === 'settings';
+    /*
+      多选只属于任务页：项目页与设置页不该显示「已选择 2 项」。
+      退场动画期间旧页也会走这里，用 r 而不是 route 判断，退场页才保持自己的样子。
+    */
+    const selecting = r.name === 'tasks' && selection.active;
+    const title = selecting
+      ? selection.count > 0
+        ? `已选择 ${selection.count} 项`
+        : '选择任务'
+      : r.name === 'settings'
+        ? '设置'
+        : r.name === 'projects'
+          ? '项目'
+          : '任务';
+    return (
+      <View style={styles.fill}>
+        {tabbed && session ? (
+          /*
+            标题栏只留一条固定的导航行：大标题「任务」「项目」「设置」已经下放到
+            各自页面的滚动内容里，跟着列表一起走（见 components/AppNav 的说明）。
+          */
+          <>
+            <AppNav
+              scrollY={tabScrollY(r.name === 'settings' ? 'settings' : r.name === 'projects' ? 'projects' : 'tasks')}
+              chip={
+                r.name === 'tasks' && currentDevice && !selecting
+                  ? {
+                      label: currentDevice.displayName,
+                      online: isConnectable(currentDevice),
+                      onPress: () => {
+                        if (!currentMachineId) return;
+                        openSheet({
+                          kind: 'device',
+                          machineId: currentMachineId,
+                          onSelect: machineId => setActiveMachineId(machineId),
+                        });
+                      },
+                    }
+                  : undefined
+              }
+              /*
+                项目页右上角是「管理」：与原型 16L 一致。
+                多选态的「全选」只在任务页出现，两者互斥。
+              */
+              action={
+                selecting
+                  ? {
+                      label: selection.allSelected ? '全不选' : '全选',
+                      selected: selection.allSelected,
+                      testID: 'selection-all',
+                      onPress: () => {
+                        haptic('light');
+                        toggleSelectAll();
+                      },
+                    }
+                  : r.name === 'projects'
+                    ? {
+                        label: '管理',
+                        testID: 'projects-manage',
+                        // 原型 16L 的管理按钮是三条横线，不是对勾
+                        icon: 'list' as const,
+                        onPress: () => setRoute({ name: 'projectsManage' }),
+                      }
+                    : undefined
+              }
+            />
+            {/*
+              标题与导航行必须同级：标题折叠后要压在导航行的底色之上。
+              放进页面里的话它们分属两棵子树，zIndex 互不生效，
+              标题一缩上去就被导航条整条盖住（实测过）。
+            */}
+            <AppTitle title={title} scrollY={tabScrollY(r.name === 'settings' ? 'settings' : r.name === 'projects' ? 'projects' : 'tasks')} />
+          </>
+        ) : null}
+        <View nativeID="header-blur-source" collapsable={false} style={styles.fill}>{pageFor(r)}</View>
+        {/* 底栏属于这一页，随原生转场一起离开/进入，不能跟业务路由提前显隐。 */}
+        {dockFor(r)}
+      </View>
+    );
+  };
+
+  /*
+    系统栏图标跟着主题走。
+
+    开了 edge-to-edge 后导航栏是透明的，页面的深色会透上去；但系统仍按
+    「应用是亮色还是暗色」画那条对比底色——深色主题下不声明浅色图标，
+    导航栏背后会出现一条白底（真机实测：深色页底部多出一条白色圆角横条）。
+    状态栏由 <StatusBar> 的 barStyle 负责；鸿蒙适配版同样生效，
+    backgroundColor 必须保持透明，不能把原生窗口的透明底重新涂成页面实色。
+  */
+  useEffect(() => {
+    applySystemBarTheme(theme.mode === 'dark');
+  }, [theme.mode]);
+
+  /**
+   * 键盘弹起时给根容器补的底部空间。
+   *
+   * edge-to-edge 下 `adjustResize` 不生效，必须自己消费 IME insets，
+   * 否则输入框会被键盘盖住（真机实测：点输入框后一个字都看不见）。
+   * 补在根容器上而不是各个输入框上：登录、新建任务、终端、对话四处的
+   * 输入框位置各不相同，逐页处理漏一个就是一整页不可用。
+   */
+  const keyboard = useKeyboardHeight();
+  // 已经是「从屏幕底到键盘顶」的整段距离（含导航栏），不再减安全区
+  const keyboardPad = keyboardInset(keyboard);
+
+  /*
+    根容器统一让出底部空间：键盘弹起时让给键盘，否则让给系统导航栏。
+
+    为什么放在根上而不是各页自己加：
+    1. 页面全部按 edge-to-edge 绘制，内容会一直铺到屏幕最底部；
+       逐页处理时只要漏一处，那一页的按钮就被三大金刚键盖住
+       （实测：任务列表的行、对话页的工具条、新建任务的「开始任务」三处都踩过）。
+    2. 高度必须来自机器的真实测量，不能写死：手势导航约 16–24dp，
+       三键导航约 48dp，厂商还会再改。useSafeAreaInsets 给的就是当前机器的值。
+    */
+  const bottomPad = Math.max(insets.bottom, keyboardPad);
+
+  /** 深色底的页面：状态栏用浅色字。 */
+  const darkStatusBar = theme.mode === 'dark';
+
+  return (
+    <View
+      style={[
+        styles.root,
+        { backgroundColor: theme.color.bg, paddingBottom: bottomPad },
+      ]}
+    >
+      <StatusBar {...systemStatusBarProps(darkStatusBar, theme.color.bg)} />
+
+      <View style={styles.fill} pointerEvents="box-none">
+        <RouteNavigator
+          key={session ? accountKeyOf(session.serverUrl, session.userId) : 'signed-out'}
+          route={route}
+          onRouteChange={setRoute}
+          renderScene={screenFor}
+          motionReduced={motionReduced}
+          gesturesEnabled={!selection.active}
+        />
+      </View>
+
+      {/* 绝对定位以父级的内容盒为基准，根容器已经让出底部空间，这里贴 0 即可 */}
+
+      {session ? (
+        <AccountMenu
+          visible={accountMenu}
+          onClose={() => setAccountMenu(false)}
+          onSwitched={onAccountSwitched}
+          onManageAccounts={() => setRoute({ name: 'accounts' })}
+        />
+      ) : null}
+
+      <InAppToast />
+
+      {splash !== 'off' ? (
+        <View style={styles.overlay} pointerEvents="none">
+          <SplashScreen visible={splash === 'on'} />
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  // 偏好还没读出来时的最小启动壳；用深色兜底，与 SplashScreen 同色
+  boot: { flex: 1, backgroundColor: '#0a0a0a' },
+  root: { flex: 1 },
+  fill: { flex: 1 },
+  dockLayer: { position: 'absolute', left: 0, right: 0, bottom: 0 },
+  overlay: { ...StyleSheet.absoluteFillObject },
+});
+
+export default App;

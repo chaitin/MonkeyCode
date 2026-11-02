@@ -1,0 +1,195 @@
+/**
+ * [INPUT]: 依赖 src/types 的 ChatMessage、src/store/role 的用户角色与主题 token。
+ * [OUTPUT]: 把用户消息渲染成右侧气泡（主题色底、反白字、右下角收窄）；
+ *           配置了用户角色时，气泡上方多一行右对齐的头像 + 昵称。
+ * [POS]: 聊天页里用户侧的唯一样式来源；不含任何发送逻辑。
+ * [PROTOCOL]: 气泡规格对照 .monkeyai 原型 07 的 .bubble：
+ *             background: var(--primary) / color: var(--on-primary)、
+ *             border-radius: 16px 16px 5px 16px（右下角收窄）、max-width 86%。
+ */
+
+import React, { useEffect, useState } from 'react';
+import { Image, StyleSheet, Text, View } from 'react-native';
+
+import { useUserRole, userDisplayName } from '../store/role';
+import { AttachmentView } from './AttachmentView';
+import { type Theme } from '../ui/theme';
+import { useStyles } from '../ui/ThemeProvider';
+import type { ChatMessage, DeviceFileRef } from '../types';
+
+export interface UserMessageProps {
+  message: ChatMessage;
+  /** 换取远端附件链接；没有这个通道时附件只显示文件名 */
+  resolveLink?: (ref: DeviceFileRef) => Promise<string | null>;
+}
+
+/**
+ * 用户头像。
+ *
+ * 没上传图片时用昵称首字；连昵称都没有就不渲染这一行——
+ * 「我」配一个灰块没有信息量，反而让每条消息多一行。
+ */
+function UserAvatar({
+  uri,
+  initial,
+  size,
+}: {
+  uri?: string;
+  initial: string;
+  size: number;
+}): React.JSX.Element {
+  const styles = useStyles(makeStyles);
+  const [failed, setFailed] = useState(false);
+
+  // 换图后要清失败标记，否则新图会被上一张的失败状态挡住
+  useEffect(() => {
+    setFailed(false);
+  }, [uri]);
+
+  const box = { width: size, height: size, borderRadius: size / 6 };
+  if (uri && !failed) {
+    return (
+      <Image
+        testID="user-avatar-image"
+        source={{ uri }}
+        style={[styles.avatarBox, box]}
+        onError={() => setFailed(true)}
+      />
+    );
+  }
+  return (
+    <View testID="user-avatar-initial" style={[styles.avatarBox, box]}>
+      <Text style={styles.avatarInitial}>{initial}</Text>
+    </View>
+  );
+}
+
+/**
+ * 用户消息：气泡内渲染 text 与 file 两类 part。
+ *
+ * file 曾经被整个丢掉，于是「用户发出的图片不显示」（T26）——
+ * 附件确实发出去了，只是这一层没画。工具类 part 在用户侧不会出现，
+ * 仍然忽略。
+ */
+export function UserMessage({ message, resolveLink }: UserMessageProps): React.JSX.Element {
+  const styles = useStyles(makeStyles);
+  const role = useUserRole();
+  const text = message.parts
+    .filter(part => part.type === 'text')
+    .map(part => (part.type === 'text' ? part.text : ''))
+    .join('\n');
+  const files = message.parts.filter(
+    (part): part is { type: 'file'; name: string; uri: string; fileRef?: DeviceFileRef } =>
+      part.type === 'file',
+  );
+
+  const name = role?.nickname?.trim() ?? '';
+  const avatarUri = role?.avatarUri;
+  // 两者都没配就整行不出现：默认的「我」+ 灰块没有信息量
+  const showIdentity = Boolean(name || avatarUri);
+
+  return (
+    <View style={styles.row} testID={`user-message-${message.id}`}>
+      <View style={styles.stack}>
+        {showIdentity ? (
+          <View style={styles.who} testID="user-message-identity">
+            <Text numberOfLines={1} style={styles.whoName}>
+              {userDisplayName(role)}
+            </Text>
+            <UserAvatar
+              uri={avatarUri}
+              initial={name.slice(0, 1) || '我'}
+              size={22}
+            />
+          </View>
+        ) : null}
+
+        <View style={styles.bubble}>
+          {text ? (
+            <Text style={styles.text} selectable>
+              {text}
+            </Text>
+          ) : null}
+          {files.map((part, index) => (
+            <AttachmentView
+              key={`file-${index}`}
+              source={{ name: part.name, uri: part.uri || undefined, fileRef: part.fileRef }}
+              resolveLink={resolveLink}
+              // 气泡底色是主色，附件行要用反白配色
+              onPrimary
+            />
+          ))}
+        </View>
+      </View>
+    </View>
+  );
+}
+
+const makeStyles = (theme: Theme) =>
+  StyleSheet.create({
+    /*
+      左右留白由列表的 contentContainerStyle 统一给（ChatScreen 的 listContent），
+      这里再加一层会让用户气泡比助手正文多缩进一倍。
+    */
+    row: {
+      flexDirection: 'row',
+      justifyContent: 'flex-end',
+      marginBottom: theme.space.md,
+    },
+    /*
+      宽度上限必须放在这一层，不能放在气泡上。
+
+      上一个版本 maxWidth 写在气泡上，而气泡的宽度又由内容决定：
+      「内容 → 气泡宽 → 内容换行宽」互相制约，长句子会被算得很窄，
+      出现「一行只能放五六个字」的挤压。把 86% 交给外层、
+      气泡自己 alignSelf 贴右，宽度就由内容自然撑开，
+      超过 86% 时再换行。
+    */
+    stack: { maxWidth: '86%', alignItems: 'flex-end' },
+    who: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: theme.space.sm - 1,
+      marginBottom: theme.space.sm - 2,
+    },
+    whoName: {
+      flexShrink: 1,
+      fontSize: theme.font.meta,
+      color: theme.color.textSecondary,
+    },
+    avatarBox: {
+      alignItems: 'center',
+      justifyContent: 'center',
+      overflow: 'hidden',
+      backgroundColor: theme.color.bgPressed,
+    },
+    avatarInitial: {
+      fontSize: 11,
+      color: theme.color.textFaint,
+    },
+    /*
+      主题色气泡：与底部「新建任务」用同一个 primary，
+      读起来就是「我说的」与「应用的主行动」同源。
+
+      右下角收窄到 5：气泡贴右边缘，收一个角才不会和屏幕边界糊成一片。
+    */
+    bubble: {
+      alignSelf: 'flex-end',
+      backgroundColor: theme.color.primary,
+      borderTopLeftRadius: 16,
+      borderTopRightRadius: 16,
+      borderBottomRightRadius: 5,
+      borderBottomLeftRadius: 16,
+      paddingHorizontal: 13,
+      paddingVertical: 10,
+    },
+    text: {
+      fontSize: theme.font.rowTitle,
+      lineHeight: theme.lineHeight.body,
+      letterSpacing: -0.07,
+      // 主色底上的字必须走 primaryForeground：深色主题下主色是近白，写死白字会看不见
+      color: theme.color.primaryForeground,
+    },
+  });
+
+export default UserMessage;

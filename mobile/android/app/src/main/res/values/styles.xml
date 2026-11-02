@@ -1,0 +1,24 @@
+<resources>
+
+    <!--
+      应用主题的公共部分。
+
+      配色完全由 JS 决定（src/ui/palettes.ts），原生侧只负责三件事：
+      1. windowBackground：点图标到 JS 首帧之间露出的兜底色
+      2. 系统栏对比底色：关掉，否则深色页底部会多出一条浅色横条
+      3. 输入框下划线：RN 的 TextInput 在旧 API 上要用这个 drawable
+
+      values / values-night / values-v29 三份文件都只继承这个基础样式，
+      不要各自复制一遍 item —— 之前三份各自维护，改了一处另两处不生效，
+      排查了很久才发现 API 29+ 的机器读的是 values-v29。
+    -->
+    <style name="AppThemeBase" parent="Theme.AppCompat.Light.NoActionBar">
+        <item name="android:editTextBackground">@drawable/rn_edit_text_material</item>
+        <item name="android:windowBackground">@drawable/splash_background</item>
+        <item name="android:enforceNavigationBarContrast">false</item>
+        <item name="android:enforceStatusBarContrast">false</item>
+    </style>
+
+    <style name="AppTheme" parent="AppThemeBase" />
+
+</resources>

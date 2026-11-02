@@ -1,0 +1,88 @@
+/**
+ * [INPUT]: 依赖 src/types 的 DeviceEntry 与 DeviceAvailability。
+ * [OUTPUT]: 把设备按可用性切成三组，并给出组标题与组内排序。
+ * [POS]: 设备切换 sheet 的分组规则；页面只负责渲染，不做分类。
+ * [PROTOCOL]: 组顺序固定为 在线 → 离线 → 未开启远程访问；新增 availability 值必须归到某一组。
+ */
+
+import type { DeviceAvailability, DeviceEntry } from '../types';
+
+/** 分组类型，顺序即展示顺序。 */
+export type DeviceGroupKind = 'available' | 'offline' | 'remote_disabled';
+
+export interface DeviceGroup {
+  kind: DeviceGroupKind;
+  title: string;
+  /** 右侧计数，例如「3 台」 */
+  caption: string;
+  devices: DeviceEntry[];
+}
+
+/** 分组标题。用「在线 / 离线」而不是「可用 / 不可用」：说的是设备当下状态，不是能力评价。 */
+export const DEVICE_GROUP_TITLE: Record<DeviceGroupKind, string> = {
+  available: '在线',
+  offline: '离线',
+  remote_disabled: '未开启远程访问',
+};
+
+/**
+ * availability → 分组。
+ *
+ * 分组按「用户要做什么」切，而不是按「能不能连上」切：
+ * - 未开启远程访问 / 已撤销 / 不支持远程执行 / 版本不兼容：远程访问这条路本身没通。
+ *   前三个要人去电脑上改设置，最后一个要人去升级客户端——动作都在电脑那一侧。
+ * - 离线：远程访问是好的，设备只是当下不在（关机、断网、休眠）。
+ *
+ * 真正的差异留在行的副标题里（已撤销 / 不支持远程执行 / 版本不兼容）。
+ *
+ * 写成完整的 Record 而不是 Object.fromEntries 之类的松散结构：
+ * DeviceAvailability 新增值时这里会直接编译失败，不会静默落到某个兜底组。
+ */
+const GROUP_OF: Record<DeviceAvailability, DeviceGroupKind> = {
+  available: 'available',
+  offline: 'offline',
+  revoked: 'remote_disabled',
+  remote_disabled: 'remote_disabled',
+  no_execution: 'remote_disabled',
+  incompatible: 'remote_disabled',
+};
+
+/** 组内排序：先按名字，再按 machineId 兜底，保证顺序稳定不随刷新跳动。 */
+function byName(a: DeviceEntry, b: DeviceEntry): number {
+  const nameA = a.displayName || a.machineId;
+  const nameB = b.displayName || b.machineId;
+  return nameA.localeCompare(nameB, 'zh-Hans-CN') || a.machineId.localeCompare(b.machineId);
+}
+
+/**
+ * 把设备分成三组。
+ *
+ * 空组不返回：一个「离线（0 台）」的分组只占位置、不提供信息。
+ * 组内按名字排——设备列表会定时刷新，按到达顺序排会让同一条
+ * 在列表里上下游走，用户刚记住的位置就变了。
+ */
+export function groupDevices(devices: DeviceEntry[]): DeviceGroup[] {
+  const buckets: Record<DeviceGroupKind, DeviceEntry[]> = {
+    available: [],
+    offline: [],
+    remote_disabled: [],
+  };
+
+  for (const device of devices) {
+    buckets[GROUP_OF[device.availability]].push(device);
+  }
+
+  const order: DeviceGroupKind[] = ['available', 'offline', 'remote_disabled'];
+  const groups: DeviceGroup[] = [];
+  for (const kind of order) {
+    const list = buckets[kind];
+    if (list.length === 0) continue;
+    groups.push({
+      kind,
+      title: DEVICE_GROUP_TITLE[kind],
+      caption: `${list.length} 台`,
+      devices: [...list].sort(byName),
+    });
+  }
+  return groups;
+}

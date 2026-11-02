@@ -1,0 +1,237 @@
+/**
+ * [INPUT]: 依赖主题 token、ui/Icon、safe-area 与页面传入的滚动量。
+ * [OUTPUT]: 下钻页的三块页头：`ScreenNav`（吸顶的返回钮与底色）、`ScreenTitle`（随滚动缩上去的大标题）、
+ *           `ScreenDescription`（跟着内容滚走的说明文字）。
+ * [POS]: 设置子页（模型配置、外观与主题、角色配置、模型表单）共用的页头。
+ * [PROTOCOL]: 可折叠大标题模式按以下规则布局：
+ *             1. `ScreenNav` 与 `ScreenTitle` 都渲染在页面层（ScrollView **外面**），
+ *                标题要盖在导航条底色之上，放进 ScrollView 就会被底色挡掉；
+ *             2. `ScreenDescription` 放在 ScrollView 内容最上面；
+ *             3. 内容的 `paddingTop` 取 `insets.top + SCREEN_NAV_HEIGHT + TITLE_BLOCK_HEIGHT`。
+ *                首项为卡片时再加 theme.space.gap，避免内容贴住标题。
+ *             固定标题模式：给 ScreenNav 传 title，可选 subtitle 作为第二行；
+ *             不再渲染 ScreenTitle，内容只需让出 insets.top + SCREEN_NAV_HEIGHT。
+ */
+
+import React, { useContext } from 'react';
+import { Animated, StyleSheet, Text, View } from 'react-native';
+import { HapticPressable } from '../ui/HapticPressable';
+import { SafeAreaInsetsContext, useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { collapsingTitleTransform } from './CollapsingTitle';
+import { HeaderBackdrop, HEADER_FADE_HEIGHT, headerFadeTopOffset } from './HeaderBackdrop';
+import { Icon } from '../ui/Icon';
+import type { Theme } from '../ui/theme';
+import { useStyles, useTheme } from '../ui/ThemeProvider';
+
+/** 吸顶导航行的高度（不含状态栏）。 */
+export const SCREEN_NAV_HEIGHT = 56;
+
+/** 大标题块占的高度（不含说明文字）：页面给内容留白要用它。 */
+export const TITLE_BLOCK_HEIGHT = 46;
+
+export interface ScreenNavProps {
+  onBack(): void;
+  /** 返回钮的无障碍标签，默认「返回」 */
+  backLabel?: string;
+  /** 返回钮的 testID，各页测试靠它定位 */
+  backTestID?: string;
+  /** 页面滚动量；不传则导航条保持透明 */
+  scrollY?: Animated.Value;
+  /** 导航行右侧内容，例如新建任务的执行设备。 */
+  right?: React.ReactNode;
+  /** 固定标题模式：标题常驻返回键右侧，不再另画 ScreenTitle。 */
+  title?: string;
+  /** 固定标题下的第二行，例如主机状态与名称。 */
+  subtitle?: React.ReactNode;
+  /** 背景模糊只采样指定内容节点，不包含标题自身。 */
+  blurSourceNativeID?: string;
+}
+
+/** 吸顶导航行：返回钮常在，底色在标题缩上来之前淡入。 */
+export function ScreenNav({
+  onBack,
+  backLabel = '返回',
+  backTestID,
+  scrollY,
+  right,
+  title,
+  subtitle,
+  blurSourceNativeID,
+}: ScreenNavProps): React.JSX.Element {
+  const theme = useTheme();
+  const styles = useStyles(makeStyles);
+  const insets = useContext(SafeAreaInsetsContext) ?? { top: 0, right: 0, bottom: 0, left: 0 };
+  // 导航行高度随显示比例缩放；模块常量只是 100% 基准值
+  const navHeight = theme.navHeight;
+  /*
+    渐隐带终点：
+
+    - 固定标题（双行）模式：只留一小条渐隐，终点贴在导航行底下方 8dp，
+      即副标题（状态行）下面再留 16dp。原来用满 64dp，状态行下方会拖出一条
+      半透明灰雾，正文从那一段淡出。
+    - 折叠大标题模式：仍与 AppNav 同一口径，终点落在大标题文字 3/4 处。
+  */
+  const fadeHeight = title
+    ? Math.max(16, Math.round(24 * theme.scale))
+    : HEADER_FADE_HEIGHT;
+  const fadeOffset = title
+    ? -fadeHeight + 16
+    : headerFadeTopOffset(theme.space.gap, theme.lineHeight.h1);
+
+  /*
+    底色只负责「挡住从标题下面穿过的列表」，所以它的出现时机跟标题吸附同步：
+    滚到 28 时铺满，46 时标题正好落进这一行。
+  */
+
+  return (
+    <View
+      testID="screen-nav"
+      pointerEvents="box-none"
+      style={[
+        styles.navRow,
+        {
+          // 渐隐尾部也要留在容器内；box-none 保证下方列表仍可点击。
+          height: navHeight + insets.top + (title && !scrollY ? 0 : fadeOffset + fadeHeight),
+          paddingTop: insets.top,
+        },
+      ]}>
+      <HeaderBackdrop
+        scrollY={scrollY}
+        topInset={insets.top}
+        navHeight={navHeight}
+        fadeTopOffset={fadeOffset}
+        fadeHeight={fadeHeight}
+        sourceNativeID={blurSourceNativeID}
+      />
+      <View style={styles.navInner}>
+        <HapticPressable
+          testID={backTestID}
+          accessibilityRole="button"
+          accessibilityLabel={backLabel}
+          onPress={onBack}
+          hitSlop={8}
+          style={({ pressed }) => [styles.back, pressed && styles.backPressed]}>
+          <Icon
+            name="chevron-left"
+            size={17}
+            strokeWidth={1.6}
+            color={theme.color.textSecondary}
+          />
+        </HapticPressable>
+        {title ? (
+          <View testID="screen-nav-heading" style={styles.navHeading}>
+            <Text numberOfLines={1} style={styles.navTitle}>{title}</Text>
+            {subtitle ? <View testID="screen-nav-subtitle" style={styles.navSubtitle}>{subtitle}</View> : null}
+          </View>
+        ) : null}
+        {right ? <View style={[styles.navRight, title && styles.navRightCompact]}>{right}</View> : null}
+      </View>
+    </View>
+  );
+}
+
+export interface ScreenTitleProps {
+  title: string;
+  /** 页面滚动量；不传则标题停在展开位置 */
+  scrollY?: Animated.Value;
+}
+
+/**
+ * 大标题。
+ *
+ * 它就是标题本身，不是「折叠后才出现的小标题」：随内容上移，滚到 46 时停在
+ * 导航行里并缩小到 16 号，同时右移到返回钮右边（返回钮 36 + 间距 6）。
+ */
+export function ScreenTitle({ title, scrollY }: ScreenTitleProps): React.JSX.Element {
+  const styles = useStyles(makeStyles);
+  const theme = useTheme();
+  const insets = useSafeAreaInsets();
+  const collapsed = collapsingTitleTransform(scrollY, {
+    hasBack: true,
+    titlePaddingTop: theme.space.gap,
+    titleLineHeight: theme.lineHeight.h1,
+    navHeight: theme.navHeight,
+  });
+
+  return (
+    <View
+      pointerEvents="none"
+      style={[styles.titleLayer, { top: insets.top + theme.navHeight }]}>
+      <Animated.Text numberOfLines={1} style={[styles.title, collapsed]}>
+        {title}
+      </Animated.Text>
+    </View>
+  );
+}
+
+/** 大标题下方的说明：跟着内容滚走，不参与折叠。 */
+export function ScreenDescription({ text }: { text: string }): React.JSX.Element {
+  const styles = useStyles(makeStyles);
+  return <Text style={styles.description}>{text}</Text>;
+}
+
+const makeStyles = (theme: Theme) =>
+  StyleSheet.create({
+    navRow: {
+      position: 'absolute',
+      left: 0,
+      right: 0,
+      top: 0,
+      // 在标题之下、内容之上：挡住穿过去的内容，但不盖住标题
+      zIndex: 1,
+    },
+    navInner: {
+      // 只占导航行高度；下面的标题块由标题自己占
+      height: theme.navHeight,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: theme.space.sm,
+      // 与 AppHeader、列表内容同一口径：整页只有一条左边界
+      paddingHorizontal: theme.gutter,
+    },
+    back: {
+      width: theme.backButton,
+      height: theme.backButton,
+      borderRadius: theme.radius.md,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: theme.color.bgSubtle,
+      borderWidth: theme.hairline,
+      borderColor: theme.color.border,
+    },
+    navRight: { flex: 1, minWidth: 0, alignItems: 'flex-end' },
+    navRightCompact: { flex: 0, flexShrink: 1 },
+    navHeading: { flex: 1, minWidth: 0 },
+    navTitle: {
+      fontSize: theme.font.title - 3,
+      fontWeight: theme.weight.semibold,
+      letterSpacing: -0.3,
+      color: theme.color.text,
+    },
+    navSubtitle: { marginTop: 2 },
+    backPressed: { backgroundColor: theme.color.bgPressed },
+    titleLayer: {
+      position: 'absolute',
+      left: 0,
+      right: 0,
+      // 最高层：标题缩上去之后要压在导航条底色上
+      zIndex: 2,
+      paddingHorizontal: theme.gutter,
+      paddingTop: theme.space.gap,
+      paddingBottom: theme.space.gap,
+    },
+    title: {
+      fontSize: theme.font.h1,
+      lineHeight: theme.lineHeight.h1,
+      fontWeight: theme.weight.semibold,
+      letterSpacing: -0.7,
+      color: theme.color.text,
+    },
+    description: {
+      paddingHorizontal: theme.gutter,
+      fontSize: theme.font.tiny,
+      lineHeight: theme.lineHeight.caption,
+      color: theme.color.textMuted,
+    },
+  });

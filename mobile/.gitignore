@@ -1,0 +1,149 @@
+# ==============================================================================
+# MonkeyAI Chat（RN 跨端控制端）
+#
+# 结构：Android(Gradle) / iOS(Xcode+CocoaPods) / HarmonyOS(hvigor+ohpm) / RN(JS)
+# 包管理统一用 pnpm，不要用 npm 或 yarn。
+# ==============================================================================
+
+# ---------------------------------- 操作系统 ----------------------------------
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+desktop.ini
+
+# ---------------------------------- 编辑器/IDE --------------------------------
+.idea/
+.vscode/
+!.vscode/settings.json
+!.vscode/extensions.json
+*.iml
+*.swp
+*.swo
+*~
+.cache/
+.clangd
+.clang-format
+.clang-tidy
+
+# ---------------------------------- 依赖与包管理 ------------------------------
+node_modules/
+# pnpm：不要提交 npm/yarn 的锁文件，避免出现两套解析结果
+package-lock.json
+yarn.lock
+.npmrc.local
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+.pnpm-store/
+
+# ---------------------------------- 构建产物（通用） ---------------------------
+build/
+dist/
+out/
+coverage/
+*.log
+
+# ---------------------------------- Android ----------------------------------
+# Gradle 缓存与构建目录（每层 build/ 都要覆盖）
+.gradle/
+local.properties
+android/app/build/
+android/build/
+# NDK 中间产物
+.cxx/
+*.hprof
+.kotlin/
+
+# 签名文件：默认不提交
+*.keystore
+*.jks
+!android/app/debug.keystore
+key.properties
+
+# APK / AAB
+*.apk
+*.aab
+
+# ---------------------------------- iOS --------------------------------------
+**/Pods/
+**/DerivedData/
+**/build/
+xcuserdata/
+*.xcworkspace/
+!*.xcworkspace/contents.xcworkspacedata
+*.pbxuser
+!default.pbxuser
+*.mode1v3
+!default.mode1v3
+*.mode2v3
+!default.mode2v3
+*.perspectivev3
+!default.perspectivev3
+*.xccheckout
+*.moved-aside
+*.hmap
+*.ipa
+*.dSYM.zip
+*.xcuserstate
+**/.xcode.env.local
+# CocoaPods 的 bundler 目录（.bundle/config 记录本机路径，不通用）
+vendor/bundle/
+.bundle/
+
+# ---------------------------------- HarmonyOS --------------------------------
+# ohpm 依赖；由 `ohpm install` 依据 oh-package.json5 恢复
+oh_modules/
+**/oh_modules/
+# hvigor 构建缓存与日志
+.hvigor/
+**/.hvigor/
+# 本机构建配置（含 SDK 版本与签名，因人而异；模板见 build-profile.template.json5）
+harmony/build-profile.json5
+harmony/local.properties
+# 原生编译中间产物
+**/.cxx/
+**/build/
+# 签名与打包产物
+# signature 是指向签名仓库的软链（含私钥与 Profile），永不入库。
+# 不写尾斜杠：它是 symlink 而不是目录，`signature/` 匹配不到它。
+signature
+*.hap
+*.hsp
+*.har
+*.p7b
+*.p12
+*.cer
+
+# 由 `npm run dev` / `npm run bundle:harmony` 生成的 JS 与字节码。
+# 两者都是构建产物（一份 5.3 MB、一份 2.9 MB），提交上去会随每次 JS 改动膨胀，
+# 且 hvigor 打包时会自己再生成一份。
+harmony/entry/src/main/resources/rawfile/bundle.harmony.js
+harmony/entry/src/main/resources/rawfile/hermes_bundle.hbc
+harmony/entry/src/main/resources/rawfile/assets/
+harmony/entry/src/main/resources/rawfile/*.map
+
+# ---------------------------------- Metro / RN -------------------------------
+*.jsbundle
+.metro-health-check*
+.expo/
+
+# ---------------------------------- 测试 -------------------------------------
+/tests/manual/token.json
+/tests/manual/ticket.json
+/tests/manual/*.session
+
+# ---------------------------------- 本机调试工具残留 -------------------------
+# Playwright MCP 的会话快照与截图
+.playwright-mcp/
+
+# ---------------------------------- 文档 -------------------------------------
+# 文档目录整体入库；这里只排除个人草稿
+docs/**/*.local.md
+docs/**/~$*
+
+.monkeyai

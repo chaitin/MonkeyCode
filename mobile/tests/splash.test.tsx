@@ -1,0 +1,81 @@
+/**
+ * [INPUT]: 依赖 src/lib/app-name 的纯函数与 src/screens/SplashScreen。
+ * [OUTPUT]: 覆盖语言到应用名的映射、启动页渲染与最小停留时长常量。
+ * [POS]: 启动页的回归；不涉及真实计时器与原生窗口。
+ * [PROTOCOL]: 改名规则见 src/lib/app-name.ts 头部。
+ */
+
+import React from 'react';
+import ReactTestRenderer from 'react-test-renderer';
+
+import {
+  appNameForLocale,
+  NAME_DEFAULT,
+  NAME_ZH,
+} from '../src/lib/app-name';
+import { SPLASH_VERSION, SplashScreen } from '../src/screens/SplashScreen';
+
+describe('appNameForLocale', () => {
+  it('简繁港都用中文名', () => {
+    expect(appNameForLocale('zh-CN')).toBe(NAME_ZH);
+    expect(appNameForLocale('zh-TW')).toBe(NAME_ZH);
+    expect(appNameForLocale('zh-HK')).toBe(NAME_ZH);
+  });
+
+  it('Android 的下划线写法同样识别', () => {
+    expect(appNameForLocale('zh_CN')).toBe(NAME_ZH);
+    expect(appNameForLocale('zh_Hant_TW')).toBe(NAME_ZH);
+  });
+
+  it('裸 zh 也算中文', () => {
+    expect(appNameForLocale('zh')).toBe(NAME_ZH);
+  });
+
+  it('其他语言用英文名', () => {
+    expect(appNameForLocale('en-US')).toBe(NAME_DEFAULT);
+    expect(appNameForLocale('ja-JP')).toBe(NAME_DEFAULT);
+    expect(appNameForLocale('de')).toBe(NAME_DEFAULT);
+  });
+
+  it('取不到 locale 时退回英文名，不抛错', () => {
+    expect(appNameForLocale(null)).toBe(NAME_DEFAULT);
+    expect(appNameForLocale(undefined)).toBe(NAME_DEFAULT);
+    expect(appNameForLocale('')).toBe(NAME_DEFAULT);
+  });
+
+  it('大小写不敏感', () => {
+    expect(appNameForLocale('ZH-cn')).toBe(NAME_ZH);
+  });
+});
+
+describe('SplashScreen', () => {
+  it('渲染图标、应用名与版本号', () => {
+    let tree: ReactTestRenderer.ReactTestRenderer | null = null;
+    ReactTestRenderer.act(() => {
+      tree = ReactTestRenderer.create(<SplashScreen />);
+    });
+    const root = (tree as unknown as ReactTestRenderer.ReactTestRenderer).root;
+
+    expect(root.findAll(node => node.props.testID === 'splash').length).toBeGreaterThan(0);
+    expect(
+      root.findAll(node => node.props.testID === 'splash-name').length,
+    ).toBeGreaterThan(0);
+
+    // 原型里只有一张品牌图；背景是纯色，不再有渐变海报
+    const images = root.findAll(node => node.type === ('Image' as never));
+    expect(images.length).toBeGreaterThanOrEqual(1);
+    expect(SPLASH_VERSION).toMatch(/^v\d+\.\d+\.\d+$/);
+  });
+
+  it('品牌图不进无障碍树，读屏不会停在装饰上', () => {
+    let tree: ReactTestRenderer.ReactTestRenderer | null = null;
+    ReactTestRenderer.act(() => {
+      tree = ReactTestRenderer.create(<SplashScreen />);
+    });
+    const root = (tree as unknown as ReactTestRenderer.ReactTestRenderer).root;
+    const images = root.findAll(node => node.type === ('Image' as never));
+    for (const image of images) {
+      expect(image.props.accessible).toBe(false);
+    }
+  });
+});

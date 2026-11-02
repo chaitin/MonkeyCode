@@ -1,0 +1,26 @@
+diff --git a/lib/module/index.js b/lib/module/index.js
+index 88890f627715966030258cb75580ec359b1ae94e..5f9bc688dfa6fe7a7b7dcf96523987e229d1a0db 100644
+--- a/lib/module/index.js
++++ b/lib/module/index.js
+@@ -35,7 +35,6 @@ export { compatibilityFlags, featureFlags } from 'react-native-screens/src/flags
+  * Hooks
+  */
+ export { default as useTransitionProgress } from "react-native-screens/src/useTransitionProgress";
+-export { default as GestureDetectorProvider } from './gesture-handler/GestureDetectorProvider';
+ 
+ /**
+  * EXPERIMENTAL API BELOW. MIGHT CHANGE W/O ANY NOTICE
+diff --git a/src/index.ts b/src/index.ts
+index 9a3f97063fc7eae450c1b124822b0a340c0eda5d..3731b146e6ddb3f4bb5269e17b411d7452efd54a 100644
+--- a/src/index.ts
++++ b/src/index.ts
+@@ -59,7 +59,8 @@ export { compatibilityFlags, featureFlags } from 'react-native-screens/src/flags
+  */
+ export { default as useTransitionProgress } from "react-native-screens/src/useTransitionProgress";
+ 
+-export { default as GestureDetectorProvider } from './gesture-handler/GestureDetectorProvider';
++// 原生栈不使用实验性 JS 手势转场；避免入口强制加载 RNGH/Reanimated。
++// 如需实验 API，可显式从 gesture-handler 子目录引入。
+ 
+ /**
+  * EXPERIMENTAL API BELOW. MIGHT CHANGE W/O ANY NOTICE

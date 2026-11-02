@@ -1,0 +1,121 @@
+diff --git a/android/src/fabric/java/com/swmansion/rnscreens/NativeProxy.kt b/android/src/fabric/java/com/swmansion/rnscreens/NativeProxy.kt
+index 55b0c34e261637ca19066bc4a6bf87f191ddf9eb..bed5883b30352924a7467694eabc2f873ca78650 100644
+--- a/android/src/fabric/java/com/swmansion/rnscreens/NativeProxy.kt
++++ b/android/src/fabric/java/com/swmansion/rnscreens/NativeProxy.kt
+@@ -1,13 +1,44 @@
+ package com.swmansion.rnscreens
+ 
+-import android.util.Log
+ import com.facebook.jni.HybridData
+ import com.facebook.proguard.annotations.DoNotStrip
+ import com.facebook.react.fabric.FabricUIManager
++import com.facebook.react.bridge.UIManager
++import com.facebook.react.bridge.UIManagerListener
++import com.facebook.react.bridge.UiThreadUtil
++import com.facebook.react.common.annotations.UnstableReactNativeAPI
+ import java.lang.ref.WeakReference
+ import java.util.concurrent.ConcurrentHashMap
+ 
+-class NativeProxy {
++@OptIn(UnstableReactNativeAPI::class)
++class NativeProxy : UIManagerListener {
++    private var mountingUIManager: FabricUIManager? = null
++    private val pendingRemovals = RemovalTransitionQueue<WeakReference<Screen>>()
++
++    fun installMountingListener(uiManager: FabricUIManager) {
++        if (mountingUIManager === uiManager) return
++        removeMountingListener()
++        mountingUIManager = uiManager
++        uiManager.addUIManagerEventListener(this)
++    }
++
++    fun removeMountingListener() {
++        mountingUIManager?.removeUIManagerEventListener(this)
++        mountingUIManager = null
++        pendingRemovals.clear()
++    }
++
++    override fun willMountItems(uiManager: UIManager) {
++        UiThreadUtil.assertOnUiThread()
++        // Choreographer 的挂载批次可能抢在 View.post 前执行。
++        // 此钩子在批次卸载任何子视图前执行，保证整棵退场视图已被保留。
++        pendingRemovals.flush { reference -> reference.get()?.startRemovalTransition() }
++    }
++
++    override fun willDispatchViewUpdates(uiManager: UIManager) = Unit
++    override fun didMountItems(uiManager: UIManager) = Unit
++    override fun didDispatchMountItems(uiManager: UIManager) = Unit
++    override fun didScheduleMountItems(uiManager: UIManager) = Unit
+     @DoNotStrip
+     @Suppress("unused")
+     private val mHybridData: HybridData
+@@ -61,17 +92,8 @@ class NativeProxy {
+             return
+         }
+ 
+-        val screen = weakScreeRef.get()
+-        if (screen is Screen) {
+-            val isScheduled =
+-                screen.post {
+-                    screen.startRemovalTransition()
+-                }
+-            if (!isScheduled) {
+-                Log.w("[RNScreens]", "Failed to schedule removal transition start for screen with tag $screenTag")
+-            }
+-        } else {
+-            Log.w("[RNScreens]", "Reference stored in NativeProxy for tag $screenTag no longer points to valid object.")
+-        }
++        // 这里只传递弱引用；不能从 mounting coordinator 线程操作 Android View。
++        // 通知发生在批次入队前，因此其对应批次的 willMountItems 必然能取到它。
++        pendingRemovals.enqueue(weakScreeRef)
+     }
+ }
+diff --git a/android/src/main/java/com/swmansion/rnscreens/RemovalTransitionQueue.kt b/android/src/main/java/com/swmansion/rnscreens/RemovalTransitionQueue.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..9d643386dda6fe10457207fd9d057d4c82bdc437
+--- /dev/null
++++ b/android/src/main/java/com/swmansion/rnscreens/RemovalTransitionQueue.kt
+@@ -0,0 +1,23 @@
++package com.swmansion.rnscreens
++
++import java.util.concurrent.ConcurrentLinkedQueue
++
++/** 挂载协调线程只入队，UI 线程在执行卸载批次前统一消费。 */
++class RemovalTransitionQueue<T : Any> {
++    private val queue = ConcurrentLinkedQueue<T>()
++
++    fun enqueue(value: T) {
++        queue.add(value)
++    }
++
++    fun flush(prepare: (T) -> Unit) {
++        while (true) {
++            val value = queue.poll() ?: return
++            prepare(value)
++        }
++    }
++
++    fun clear() {
++        queue.clear()
++    }
++}
+diff --git a/android/src/main/java/com/swmansion/rnscreens/ScreensModule.kt b/android/src/main/java/com/swmansion/rnscreens/ScreensModule.kt
+index eaf2f67c2df22e717928bf25f80a4dcf6ba97894..a2a5a8d2ccff901f3b15915bacfa3c944e4c0c2d 100644
+--- a/android/src/main/java/com/swmansion/rnscreens/ScreensModule.kt
++++ b/android/src/main/java/com/swmansion/rnscreens/ScreensModule.kt
+@@ -42,6 +42,7 @@ class ScreensModule(
+     override fun invalidate() {
+         super.invalidate()
+         if (BuildConfig.IS_NEW_ARCHITECTURE_ENABLED) {
++            proxy?.removeMountingListener()
+             proxy?.invalidateNative()
+             proxy = null
+ 
+@@ -66,6 +67,7 @@ class ScreensModule(
+             val fabricUIManager =
+                 UIManagerHelper.getUIManager(reactContext, UIManagerType.FABRIC) as FabricUIManager
+             proxy?.apply {
++                installMountingListener(fabricUIManager)
+                 nativeAddMutationsListener(fabricUIManager)
+             }
+         }

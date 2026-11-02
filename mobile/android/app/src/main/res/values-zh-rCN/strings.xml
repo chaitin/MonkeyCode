@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 中文系统显示「百智办公」；与桌面端 InfoPlist.strings / desktop entry 的写法一致。 -->
+<resources>
+    <string name="app_name">百智办公</string>
+</resources>

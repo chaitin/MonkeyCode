@@ -1,0 +1,3 @@
+# 迁入的原生源码统一存储为 LF；Windows wrapper 检出时保留 CRLF。
+* text=auto eol=lf
+*.bat text eol=crlf

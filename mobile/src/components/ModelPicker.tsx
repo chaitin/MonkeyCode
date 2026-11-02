@@ -1,0 +1,216 @@
+/**
+ * [INPUT]: 依赖可选模型列表、当前模型与主题 token。
+ * [OUTPUT]: 模型选择器：标题旁显示当前模型，点开列出全部可选模型。
+ * [POS]: 会话级模型切换入口；与会话绑定，不影响账号默认模型。
+ * [PROTOCOL]: 目录来自 _monkeyai/config/get，切换走 _monkeyai/session/model/set。
+ */
+
+import React, { useCallback, useEffect, useRef } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+import { HapticPressable } from '../ui/HapticPressable';
+
+import type { ModelOption } from '../session/models';
+import { openSheet } from '../store/sheets';
+import { Icon } from '../ui/Icon';
+import { type Theme } from '../ui/theme';
+import { useStyles, useTheme } from '../ui/ThemeProvider';
+
+export interface ModelPickerProps {
+  /** 当前会话的模型 id */
+  current: string | null;
+  models: ModelOption[];
+  loading: boolean;
+  /** 打开时拉目录 */
+  onLoad(): void;
+  onSelect(modelId: string): void;
+  /**
+   * inline：标题旁的一行小字（旧布局）。
+   * chip：输入框上方的可选控件，带底色，与思考深度、模式并排。
+   * bar：输入框工具条里的一项（原型 07）：状态点 + 短名 + 箭头，无底色。
+   */
+  variant?: 'inline' | 'chip' | 'bar';
+}
+
+/**
+ * 工具条里可以省掉的厂商前缀。
+ *
+ * 只认白名单：`Qwen3-Coder 480B` 不能被砍成 `480B`，
+ * 那既不是模型名也认不出是谁。白名单之外一律原样显示。
+ */
+const VENDOR_PREFIXES = new Set([
+  'claude',
+  'anthropic',
+  'gpt',
+  'openai',
+  'gemini',
+  'google',
+  'llama',
+  'meta',
+  'qwen',
+  'alibaba',
+  'deepseek',
+  'kimi',
+  'moonshot',
+  'glm',
+  'zhipu',
+  'mistral',
+  'doubao',
+]);
+
+/**
+ * 工具条里的短名。
+ *
+ * 原型显示 `Sonnet 4.5`：工具条只有 30dp 高，完整名（`Claude Sonnet 4.5`）
+ * 会把发送按钮挤到第二行。只在首词是已知厂商且后面还有内容时才砍。
+ */
+export function shortModelName(name: string): string {
+  const parts = name.trim().split(/\s+/);
+  if (parts.length < 2) return name.trim();
+  return VENDOR_PREFIXES.has(parts[0].toLowerCase()) ? parts.slice(1).join(' ') : name.trim();
+}
+
+export function ModelPicker({
+  current,
+  models,
+  loading,
+  onLoad,
+  onSelect,
+  variant = 'inline',
+}: ModelPickerProps): React.JSX.Element {
+  const theme = useTheme();
+  const styles = useStyles(makeStyles);
+
+  /**
+   * 首次挂载拉一次目录。
+   *
+   * 用 ref 记「已经拉过」而不是看 models.length：
+   * 拉取失败时 models 仍为空，只看长度会在 loading 变化时无限重拉
+   * （实测会让整个聊天页一直转不出来）。
+   */
+  const requested = useRef(false);
+  useEffect(() => {
+    if (requested.current) return;
+    requested.current = true;
+    onLoad();
+  }, [onLoad]);
+
+  const shown = models.find(model => model.id === current);
+
+  /*
+    打开的是原生栈里的 `sheet` 路由（T27）。
+
+    这里只把「当前值 / 目录 / 选中回调」交给 store：路由由 App 渲染，
+    页面自己的闭包传不进路由参数，而 onSelect 必须回到这里的会话。
+    每次打开都刷新一次目录：账号可能刚加过模型。
+  */
+  const toggle = useCallback(() => {
+    onLoad();
+    openSheet({ kind: 'model', current, models, loading, onLoad, onSelect });
+  }, [current, loading, models, onLoad, onSelect]);
+
+  const display = shown
+    ? variant === 'bar'
+      ? shortModelName(shown.displayName)
+      : shown.displayName
+    : loading
+      ? '加载模型…'
+      : '选择模型';
+
+  return (
+    <>
+      <HapticPressable
+        accessibilityRole="button"
+        accessibilityLabel={`当前模型 ${shown?.displayName ?? '未知'}，点按切换`}
+        testID="model-picker-trigger"
+        onPress={toggle}
+        hitSlop={6}
+        style={({ pressed }) => [
+          variant === 'chip' ? styles.chip : variant === 'bar' ? styles.bar : styles.trigger,
+          pressed && styles.pressed,
+        ]}>
+        {variant === 'bar' ? <View style={styles.barDot} /> : null}
+        <Text
+          numberOfLines={1}
+          style={[
+            variant === 'chip'
+              ? styles.chipText
+              : variant === 'bar'
+                ? styles.barText
+                : styles.triggerText,
+            variant === 'bar' ? styles.barTextGrow : null,
+          ]}>
+          {display}
+        </Text>
+        <Icon
+          name="chevron-down"
+          size={variant === 'bar' ? 8 : 12}
+          color={variant === 'chip' ? theme.color.textSecondary : theme.color.textMuted}
+        />
+      </HapticPressable>
+    </>
+  );
+}
+
+const makeStyles = (theme: Theme) => StyleSheet.create({
+  trigger: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'center',
+    maxWidth: '100%',
+  },
+  triggerText: {
+    fontSize: theme.font.caption,
+    color: theme.color.textMuted,
+    flexShrink: 1,
+  },
+  /*
+    工具条里的模型项，对照原型 07 的 .ct.grow：
+    高 30、圆角 9、内容左对齐、横向占满剩余宽度，文字 11.5 号。
+    之前是 maxWidth 130 + 居中，模型名一长就被截成「Sonnet…」，
+    而右侧的权限模式与发送按钮又各占一块，中间留出一条空白。
+  */
+  bar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    flex: 1,
+    minWidth: 0,
+    height: 30,
+    paddingHorizontal: 7,
+    borderRadius: 9,
+  },
+  barDot: {
+    width: 4,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: theme.color.success,
+  },
+  barText: {
+    flexShrink: 1,
+    fontSize: theme.font.meta,
+    fontWeight: theme.weight.medium,
+    color: theme.color.textMuted,
+  },
+  /**
+   * 工具条形态下文字占满中间，箭头因此永远贴右边。
+   * 不加这条时箭头紧跟在文字后面，模型名一换位置就跳。
+   */
+  barTextGrow: { flex: 1 },
+  chip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.space.xs,
+    maxWidth: 190,
+    height: 30,
+    paddingHorizontal: theme.space.gap,
+    borderRadius: theme.radius.pill,
+    backgroundColor: theme.color.bgSubtle,
+  },
+  chipText: {
+    flexShrink: 1,
+    fontSize: theme.font.tiny,
+    fontWeight: theme.weight.medium,
+    color: theme.color.textSecondary,
+  },
+  pressed: { opacity: 0.7 },
+});

@@ -1,0 +1,1278 @@
+/**
+ * [INPUT]: 依赖 store/chat 的会话状态、UserMessage / AssistantMessage、ModelPicker / ModePicker 与 theme token。
+ * [OUTPUT]: 渲染聊天页：页头（标题 + 状态副标题 + 工作区入口）、启动信息条、可滚动消息流、
+ *           底部 Composer；附件选中即上传，发送只引用已完成的槽位。
+ * [POS]: M5 的会话详情页；上拉加载更早，断线/离线/连接中三种 banner 优先于请求错误。
+ * [PROTOCOL]: 布局见 docs/IMPLEMENTATION-PLAN.md 13.3 ChatScreen 与原型 07 的 .phead / .sysbar；
+ *             头部高度与 AppHeader 的 NAV_HEADER_HEIGHT（56 + 安全区）保持一致。
+ */
+
+import React, {
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import {
+  ActivityIndicator,
+  Animated,
+  FlatList,
+  NativeSyntheticEvent,
+  Keyboard,
+  NativeScrollEvent,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { HapticPressable } from '../ui/HapticPressable';
+import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
+
+import { ApiError } from '../api/http';
+import AssistantMessage from '../components/AssistantMessage';
+import { AttachmentBar } from '../components/AttachmentBar';
+import { QueuedBar } from '../components/QueuedBar';
+import { ModelPicker, shortModelName } from '../components/ModelPicker';
+import { ModePicker } from '../components/ModePicker';
+import { CompactionNotice, PlanCard } from '../components/PlanCard';
+import { Composer } from '../components/Composer';
+import { ScreenNav } from '../components/ScreenHeader';
+import {
+  AnsweredCard,
+  PermissionCard,
+  QuestionCard,
+  type AnsweredInteraction,
+} from '../components/InteractionSheet';
+import UserMessage from '../components/UserMessage';
+import {
+  OFFLINE_READ_ONLY_TEXT,
+  REMOTE_DISABLED_READ_ONLY_TEXT,
+  classifyLinkFailure,
+  linkFailureText,
+  type LinkFailure,
+} from '../lib/link-failure';
+import { errorTextOf } from '../lib/error-text';
+import { projectName } from '../lib/session-groups';
+import { relativeFromMs } from '../lib/time';
+import { haptic } from '../lib/haptics';
+import { fileTransferSupported } from '../native/file-transfer';
+import { toModelOption } from '../api/models';
+import { useChat } from '../store/chat';
+import { deviceOnlineState, deviceRemoteDisabled, useDevices } from '../store/devices';
+import { useModelCatalog } from '../store/models';
+import type { ModelOption } from '../session/models';
+import { useAssistantRole } from '../store/role';
+import {
+  MAX_ATTACHMENTS_PER_MESSAGE,
+  chooseAttachment,
+  type PendingAttachment,
+} from '../upload/attachments';
+import { Icon } from '../ui/Icon';
+import { monoFont, type Theme } from '../ui/theme';
+import { useStyles, useTheme } from '../ui/ThemeProvider';
+import { showToast } from '../ui/toast';
+import type { ChatMessage, SessionStatus } from '../types';
+
+/** 距顶部多少像素内触发加载更早，避免用户必须精确拉到顶。 */
+export const OLDER_TRIGGER_PX = 48;
+
+/** 详情页页头高度（不含安全区）；随显示比例缩放，读 theme.navHeight。 */
+
+export interface ChatScreenProps {
+  machineId: string;
+  sessionId: string;
+  /** 会话工作目录（来自列表页）；不传则 store 自己问列表 */
+  cwd?: string;
+  onBack(): void;
+  /** 打开工作区（原型 07 头部右侧按钮）；工作目录未知时传空串 */
+  onOpenWorkspace?(cwd: string): void;
+  /**
+   * 列表页带过来的标题。
+   *
+   * 首屏先用它，避免「点进去标题变成『会话』、几百毫秒后才出现真名」
+   * 那种闪烁；session/load 回来之后以 store 里的值为准。
+   */
+  initialTitle?: string;
+}
+
+/** 断网错误码：与 ApiError 的 network/timeout 对应。 */
+const OFFLINE_CODES = new Set(['network_error', 'request_timeout']);
+
+/* ---------------- 头部文案 ---------------- */
+
+type Tone = 'running' | 'idle' | 'error';
+
+/** 状态副标题的输入；全部是绝对时间点，不含任何「估算」。 */
+export interface StatusSubtitleInput {
+  status: SessionStatus;
+  /** 本轮请求还在等回包：通知里的 status 可能滞后一步 */
+  sending: boolean;
+  /** 当前时间（毫秒），由页面按 30 秒节拍刷新 */
+  now: number;
+  /** 最后一条助手消息的 endedAt：服务端落盘的「停止接收内容」时刻 */
+  lastAssistantEndedAt?: number;
+  /** store 记录的完成时刻；endedAt 缺失时的兜底 */
+  completedAt?: number | null;
+  /** 本轮起点：最后一条用户消息的 at（或助手 startedAt，取更晚的） */
+  turnStartedAt?: number;
+  /** 会话更新时间；前两者都缺失时的最后兜底 */
+  updatedAt?: number;
+}
+
+export interface StatusSubtitle {
+  text: string;
+  tone: Tone;
+}
+
+/**
+ * 起跑后多久才把「本轮已耗时」写出来。
+ *
+ * 刚开始几秒显示「0 分钟」没有任何信息量，反而让人以为卡住不动。
+ * 1 分钟以内只说「进行中」，过了门槛再报耗时。
+ */
+export const ELAPSED_SHOW_AFTER_MS = 60_000;
+
+/** 毫秒 → 「8 分钟」/「2 小时 5 分钟」；不足 1 分钟单独说。 */
+export function formatElapsed(ms: number): string {
+  const minutes = Math.floor(Math.max(0, ms) / 60_000);
+  if (minutes < 1) return '不到 1 分钟';
+  if (minutes < 60) return `${minutes} 分钟`;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return rest === 0 ? `${hours} 小时` : `${hours} 小时 ${rest} 分钟`;
+}
+
+/**
+ * 标题下方的状态文案。
+ *
+ * 不再用「首条消息到末条消息的跨度」估算——那不是耗时，而且缓存与网络
+ * 消息合并后集合一变，数字就跟着变（TODOS 里的「时间漂移」）。
+ * 改成引用两个绝对时间点：
+ * - 已完成：最后一条助手消息的 endedAt（服务端落盘，重进不变）
+ * - 进行中：最后一条用户消息的 at 到现在
+ */
+export function statusSubtitle(input: StatusSubtitleInput): StatusSubtitle {
+  const running = input.sending || input.status === 'running';
+  if (running) {
+    if (!input.turnStartedAt) return { text: '进行中', tone: 'running' };
+    const elapsed = input.now - input.turnStartedAt;
+    // 不足 1 分钟不报耗时：一开始就写「0 分钟」只是噪音
+    if (elapsed < ELAPSED_SHOW_AFTER_MS) return { text: '进行中', tone: 'running' };
+    return {
+      text: `进行中，本轮已耗时 ${formatElapsed(elapsed)}`,
+      tone: 'running',
+    };
+  }
+
+  if (input.status === 'interrupted' || input.status === 'error') {
+    const at = input.lastAssistantEndedAt ?? input.completedAt ?? input.updatedAt;
+    const ago = typeof at === 'number' ? relativeFromMs(at, input.now) : '';
+    return { text: ago ? `已中断 · ${ago}` : '已中断', tone: 'error' };
+  }
+
+  if (input.status === 'created') return { text: '还没开始', tone: 'idle' };
+
+  const at = input.lastAssistantEndedAt ?? input.completedAt ?? input.updatedAt;
+  const ago = typeof at === 'number' ? relativeFromMs(at, input.now) : '';
+  return { text: ago ? `已完成于 ${ago}` : '已完成', tone: 'idle' };
+}
+
+function statusTone(subtitle: StatusSubtitle): Tone {
+  return subtitle.tone;
+}
+
+/** 工作目录末段：兼容 Windows 反斜杠与 POSIX 斜杠。 */
+/**
+ * 工作目录的显示名。
+ *
+ * 与任务列表用同一条规则（projectName）：会话目录常落在
+ * `~/.monkeyai/chats/chat-<uuid>` 这类程序生成的路径里，
+ * 直接取末段会在系统条上露出一个 uuid，既读不懂又占满一行。
+ */
+function cwdTail(cwd: string | undefined): string {
+  if (!cwd) return '';
+  return projectName(cwd);
+}
+
+/* 模型短名与工具条共用一套规则，见 ModelPicker.shortModelName */
+
+
+/* ---------------- 启动信息条 ---------------- */
+
+/** 首条消息上方一行：工作区、权限模式、模型；缺哪段就省哪段。 */
+function SystemBar({
+  cwd,
+  modeName,
+  modelName,
+}: {
+  cwd?: string;
+  modeName?: string;
+  modelName?: string;
+}): React.JSX.Element | null {
+  const theme = useTheme();
+  const styles = useStyles(makeStyles);
+  const tail = cwdTail(cwd);
+  if (!tail && !modeName && !modelName) return null;
+
+  return (
+    <View style={styles.sysbar} testID="chat-system-bar">
+      <Icon name="dot" size={10} color={theme.color.textMuted} />
+      <Text style={styles.sysbarText}>
+        {'已在 '}
+        <Text style={styles.sysbarMono}>{tail || '工作区'}</Text>
+        {' 启动任务'}
+        {modeName ? ` · 权限模式 ${modeName}` : ''}
+        {modelName ? ` · 模型 ${modelName}` : ''}
+      </Text>
+    </View>
+  );
+}
+
+/* ---------------- 页头 ---------------- */
+
+interface ChatHeaderProps {
+  scrollY: Animated.Value;
+  title: string;
+  subtitle: string;
+  tone: Tone;
+  onBack(): void;
+  onOpenWorkspace?: (cwd: string) => void;
+  cwd?: string;
+}
+
+function ChatHeader({
+  scrollY,
+  title,
+  subtitle,
+  tone,
+  onBack,
+  onOpenWorkspace,
+  cwd,
+}: ChatHeaderProps): React.JSX.Element {
+  const theme = useTheme();
+  const styles = useStyles(makeStyles);
+  const toneColor =
+    tone === 'running'
+      ? theme.color.warning
+      : tone === 'error'
+        ? theme.color.danger
+        : theme.color.success;
+
+  return (
+    <ScreenNav
+      onBack={onBack}
+      backTestID="chat-back"
+      title={title}
+      scrollY={scrollY}
+      blurSourceNativeID="chat-blur-source"
+      subtitle={
+        <View style={styles.headSubRow}>
+          <View style={[styles.headDot, { backgroundColor: toneColor }]} />
+          <Text numberOfLines={1} style={styles.headSub}>
+            {subtitle}
+          </Text>
+        </View>
+      }
+      right={onOpenWorkspace ? (
+        <HapticPressable
+          testID="chat-workspace"
+          accessibilityRole="button"
+          accessibilityLabel="打开工作区"
+          onPress={() => onOpenWorkspace(cwd ?? '')}
+          style={({ pressed }) => [
+            styles.workspaceButton,
+            pressed && styles.workspacePressed,
+          ]}>
+          <Icon name="folder" size={12} color={theme.color.textSecondary} />
+          <Text style={styles.workspaceText}>工作区</Text>
+        </HapticPressable>
+      ) : null}
+    />
+  );
+}
+
+/* ---------------- 页面 ---------------- */
+
+export function ChatScreen({
+  machineId,
+  sessionId,
+  cwd,
+  onBack,
+  onOpenWorkspace,
+  initialTitle,
+}: ChatScreenProps): React.JSX.Element {
+  const theme = useTheme();
+  const styles = useStyles(makeStyles);
+  // useSafeAreaInsets 在 Provider 外会抛错（测试直接渲染本页），这里按上下文取值并退回 0
+  const insets = useContext(SafeAreaInsetsContext);
+  const topInset = insets?.top ?? 0;
+  const headerScrollY = useRef(new Animated.Value(0)).current;
+  useEffect(() => { headerScrollY.setValue(0); }, [headerScrollY, sessionId]);
+
+  const {
+    phase,
+    modelId,
+    messages,
+    toolCalls,
+    title,
+    status,
+    loading,
+    loadingOlder,
+    hasOlder,
+    error,
+    sending,
+    queued,
+    pendingInteraction,
+    plan,
+    compaction,
+    completedAt,
+    updatedAt,
+    usage,
+    fromCache,
+    linkReason,
+    retry,
+    loadOlder,
+    send,
+    removeQueued,
+    resolveFileLink,
+    uploadAttachment,
+    cancel,
+    answerPermission,
+    answerQuestion,
+    dismissInteraction,
+    models,
+    loadingModels,
+    loadModels,
+    selectModel,
+    modes,
+    selectMode,
+  } = useChat(machineId, sessionId, cwd);
+
+  // 助手角色：设置的昵称与头像，所有助手消息名行共用
+  const role = useAssistantRole();
+
+  // ACP 阶段优先于请求错误：连接断了时「请求失败」只是表象
+  const disconnected = phase === 'reconnecting' || phase === 'failed';
+  const connecting = phase === 'connecting';
+
+  /*
+    附件：选中即上传。
+
+    不在按下发送时才传，是因为上传可能几十秒；把进度留在附件条上，
+    发送只需要引用已完成的槽位，失败也不会把用户刚写好的文字一起清掉。
+  */
+  const [attachments, setAttachments] = useState<PendingAttachment[]>([]);
+
+  const startUpload = useCallback(
+    async (item: PendingAttachment): Promise<void> => {
+      setAttachments(prev =>
+        prev.map(entry =>
+          entry.key === item.key
+            ? { ...entry, state: 'uploading', progress: 0, error: undefined }
+            : entry,
+        ),
+      );
+      try {
+        const uploaded = await uploadAttachment(
+          { uri: item.uri, name: item.name, size: item.size },
+          progress => {
+            setAttachments(prev =>
+              prev.map(entry =>
+                entry.key === item.key ? { ...entry, progress } : entry,
+              ),
+            );
+          },
+        );
+        setAttachments(prev =>
+          prev.map(entry =>
+            entry.key === item.key
+              ? { ...entry, state: 'done', progress: 1, uploadId: uploaded.uploadId }
+              : entry,
+          ),
+        );
+        // 上传是后台动作，没有即时画面变化；靠一记轻的成功反馈告诉用户「传完了」
+        haptic('success');
+      } catch (cause) {
+        const code = cause instanceof ApiError ? cause.code : 'upload_transfer_failed';
+        setAttachments(prev =>
+          prev.map(entry =>
+            entry.key === item.key ? { ...entry, state: 'failed', error: code } : entry,
+          ),
+        );
+        haptic('error');
+        showToast(errorTextOf(code, '附件上传失败'));
+      }
+    },
+    [uploadAttachment],
+  );
+
+  const addAttachment = useCallback(async (): Promise<void> => {
+    if (!fileTransferSupported()) {
+      showToast('当前平台还不支持附件上传');
+      return;
+    }
+    if (attachments.length >= MAX_ATTACHMENTS_PER_MESSAGE) {
+      showToast(`一次最多 ${MAX_ATTACHMENTS_PER_MESSAGE} 个附件`);
+      return;
+    }
+    try {
+      const picked = await chooseAttachment();
+      if (!picked) return;
+      setAttachments(prev => [...prev, picked]);
+      await startUpload(picked);
+    } catch (cause) {
+      const code = cause instanceof ApiError ? cause.code : 'upload_source_unavailable';
+      showToast(errorTextOf(code, '添加附件失败'));
+    }
+  }, [attachments.length, startUpload]);
+
+  const removeAttachment = useCallback((key: string): void => {
+    setAttachments(prev => prev.filter(entry => entry.key !== key));
+  }, []);
+
+  /** 有附件就等全部传完再发；失败项必须先删掉，否则用户以为发走了。 */
+  const uploading = attachments.some(entry => entry.state === 'uploading');
+  const attachFailed = attachments.some(entry => entry.state === 'failed');
+
+  const sendMessage = useCallback(
+    async (text: string): Promise<void> => {
+      const ready = attachments.filter(entry => entry.state === 'done' && entry.uploadId);
+      if (attachments.length > 0 && ready.length !== attachments.length) return;
+      // 发送是一档中等力度：与长按同一档，区别于切页的轻反馈
+      haptic('medium');
+      await send(
+        text,
+        ready.map(entry => ({ uploadId: entry.uploadId as string, name: entry.name })),
+      );
+      setAttachments([]);
+      // 用户开始下一轮，上一轮的回执该收起来了
+      setAnswered(null);
+      /*
+        发完就收起键盘。
+
+        不收起的话输入框会一直顶着交互卡片，剩下的选项要滚才能看全；
+        而且这一轮的回复马上开始流式输出，用户此刻想看的是内容不是键盘。
+      */
+      Keyboard.dismiss();
+    },
+    [attachments, send],
+  );
+
+  /*
+    已回答的回执。
+
+    pendingInteraction 一答完就清空，卡片会立刻消失。留一份回执渲染在
+    对话流末尾，用户才看得到「我刚才选的是哪个」；下一次提问到来或用户
+    发新消息时清掉，不会越积越多。
+  */
+  const [answered, setAnswered] = useState<AnsweredInteraction | null>(null);
+  /*
+    回执不需要「新一轮提问时清空」：footer 渲染时 pending 优先于 answered，
+    有新的提问自然盖住旧的；答案回来后再覆盖成新的一条。
+    之前按 pending 变化清空，会被服务端重发的同一请求误触（答完立刻消失）。
+  */
+
+  const answerPermissionInline = useCallback(
+    (optionId: string): void => {
+      if (pendingInteraction?.kind !== 'permission') return;
+      const option = pendingInteraction.request.options.find(
+        item => item.optionId === optionId,
+      );
+      setAnswered({
+        kind: 'permission',
+        title:
+          pendingInteraction.request.toolCall.title?.trim() ||
+          pendingInteraction.request.toolCall.toolCallId ||
+          '未命名操作',
+        choice: option?.name ?? optionId,
+        rejected: option ? option.kind.startsWith('reject') : false,
+      });
+      answerPermission(optionId).catch(() => undefined);
+    },
+    [answerPermission, pendingInteraction],
+  );
+
+  const answerQuestionInline = useCallback(
+    (answers: { header: string; question: string; selected: string[] }[]): void => {
+      setAnswered({
+        kind: 'question',
+        answers: answers.map(item => ({
+          header: item.header,
+          selected: item.selected,
+        })),
+      });
+      answerQuestion(answers).catch(() => undefined);
+    },
+    [answerQuestion],
+  );
+
+  const dismissInline = useCallback((): void => {
+    setAnswered({ kind: 'dismissed' });
+    dismissInteraction().catch(() => undefined);
+  }, [dismissInteraction]);
+
+  /*
+    故障归属：连不上服务器，还是设备不在线。
+
+    两类要让用户做的事完全不同（查网络 vs 去看那台电脑），
+    所以文案与配色都分开，而不是统一说「连接已断开」。
+
+    只订阅设备目录还不够：断线瞬间目录里可能还写着在线，
+    等 30 秒轮询回来才更新，所以把目录结论一起传进去，
+    让「目录已经知道离线」这件事能压过 socket_closed_* 的未知。
+  */
+  // 订阅设备目录：目录刷新（30 秒轮询）会触发重渲染，下面的判定随之纠正
+  useDevices();
+  const knownOnline = machineId ? deviceOnlineState(machineId) : undefined;
+  const knownRemoteDisabled = machineId
+    ? deviceRemoteDisabled(machineId)
+    : undefined;
+  /*
+    不用 useMemo：这里只读几个字段做一次纯判断，缓存的收益远小于
+    「目录变了但依赖没跟着变」的风险（T22 正是这么漏掉的）。
+  */
+  const failure: LinkFailure | null = classifyLinkFailure({
+    phase,
+    errorCode: error?.code ?? null,
+    reason: linkReason ?? null,
+    deviceOnline: knownOnline,
+    deviceRemoteDisabled: knownRemoteDisabled,
+  });
+  const reconnecting = phase === 'reconnecting';
+  /*
+    关了远程访问：设备在，只是不认这台手机。
+    错误码与原因码都认——取票被拒时服务端回 remote_access_disabled，
+    而 ACP 建连失败时原因码走的是同一条字段。
+  */
+  const remoteDisabled =
+    error?.code === 'remote_access_disabled' ||
+    linkReason === 'remote_access_disabled' ||
+    knownRemoteDisabled === true;
+  /** 横幅文案；没有故障时为 null */
+  const failureText = failure
+    ? linkFailureText(failure, {
+        hasCache: fromCache && messages.length > 0,
+        reconnecting,
+        remoteDisabled,
+      })
+    : null;
+
+  // 拉过一次就锁住，避免下拉过程中反复触发
+  const olderRequested = useRef(false);
+
+  /*
+    自动滚到底部。
+
+    两个时机必滚：
+    1. 首次进入、以及历史加载完（messages 从 0 变有）
+    2. 新内容到达（流式追加、工具状态更新、整条消息替换）
+
+    第三个时机只在「用户本来就在底部」时滚：用户往上翻看历史时，
+    新内容把视图拽回底部会让人没法读——这是聊天应用的通病。
+  */
+  const listRef = useRef<FlatList<ChatMessage>>(null);
+  /** 用户是否停在底部附近；离开底部就停止跟随 */
+  const stickToBottom = useRef(true);
+  /** 上一次的消息数量，用来判断「有新内容」 */
+  const lastCount = useRef(0);
+
+  /** 待执行的滚动帧；卸载时取消，否则测试会被 teardown 后的回调报错 */
+  const scrollFrame = useRef<number | null>(null);
+
+  const scrollToBottom = useCallback((animated: boolean) => {
+    if (scrollFrame.current !== null) cancelAnimationFrame(scrollFrame.current);
+    // 等一帧：FlatList 的高度要等这一批内容量完才准
+    scrollFrame.current = requestAnimationFrame(() => {
+      scrollFrame.current = null;
+      listRef.current?.scrollToEnd({ animated });
+    });
+  }, []);
+
+  useEffect(
+    () => () => {
+      if (scrollFrame.current !== null) cancelAnimationFrame(scrollFrame.current);
+    },
+    [],
+  );
+
+  const onScrollTracking = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+      const distance = contentSize.height - contentOffset.y - layoutMeasurement.height;
+      // 40 的容差：贴底时的像素抖动不该被判成「用户离开了底部」
+      stickToBottom.current = distance < 40;
+    },
+    [],
+  );
+
+  useEffect(() => {
+    const count = messages.length;
+    const grew = count > lastCount.current;
+    lastCount.current = count;
+    if (count === 0) return;
+    // 首次出现或用户就待在底部 → 跟随；用户已经翻上去 → 不动
+    if (grew || stickToBottom.current) {
+      scrollToBottom(lastCount.current > 0);
+    }
+  }, [messages, scrollToBottom]);
+
+  /**
+   * 流式内容不会改变消息条数，只会让最后一条变长。
+   *
+   * 所以除了条数，还要在「正在发送」时按批跟随一次：
+   * 用最后一条消息的长度当指纹，长度变化就滚。
+   */
+  const tailLength = useMemo(() => {
+    const tail = messages[messages.length - 1];
+    if (!tail) return 0;
+    return tail.parts.reduce((sum, part) => {
+      if (part.type === 'text') return sum + part.text.length;
+      return sum + 1;
+    }, 0);
+  }, [messages]);
+
+  useEffect(() => {
+    if (!sending || !stickToBottom.current) return;
+    scrollToBottom(false);
+  }, [tailLength, sending, scrollToBottom]);
+
+  /*
+    交互出现时把最新内容带进来。
+
+    卡片本身固定可见，但「它问的是哪一段」得让用户看到，
+    所以这一下滚到底，避免提问和它引用的内容分处两屏。
+  */
+  useEffect(() => {
+    if (!pendingInteraction) return;
+    stickToBottom.current = true;
+    scrollToBottom(true);
+  }, [pendingInteraction, scrollToBottom]);
+
+
+  const offline = error !== null && OFFLINE_CODES.has(error.code);
+  const showLoading = loading && messages.length === 0;
+  const showEmpty = !showLoading && messages.length === 0 && !error;
+
+  /*
+    进页就先拉一次模型目录：工具条要显示当前模型的短名（原型 07 的 `Sonnet 4.5`）。
+    只在打开下拉框时拉，会让工具条一直停在「选择模型」上。
+    失败不影响任何功能，下拉框打开时还会再试。
+  */
+  /*
+    设备侧目录拉一次失败后要能重试。
+
+    原来用 ref 一次性锁死：首次失败（设备没连上、或账号没有 resources:manage）
+    就再也不问，下拉框永远空着。改成「最多试 3 次、每次间隔 1.5 秒」，
+    仍然不会因为模型列表变化而无限重拉。
+  */
+  const modelAttempts = useRef(0);
+  useEffect(() => {
+    if (modelAttempts.current >= 3) return undefined;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const attempt = (): void => {
+      modelAttempts.current += 1;
+      loadModels()
+        .then(ok => {
+          // 成功就没必要再试；失败且还有额度就等一会儿再来一次
+          if (ok || cancelled || modelAttempts.current >= 3) return;
+          timer = setTimeout(attempt, 1_500);
+        })
+        .catch(() => undefined);
+    };
+    attempt();
+
+    return () => {
+      cancelled = true;
+      if (timer !== null) clearTimeout(timer);
+    };
+  }, [loadModels]);
+
+  const headerTitle = title?.trim() || initialTitle?.trim() || '会话';
+
+  /*
+    时间文案每 30 秒重算一次。
+
+    文案刻度是分钟，1 秒一次会让整个页头每秒重排；30 秒足够让「X 分钟前」
+    在用户盯着看的时候也往前走，又不会让列表跟着抖。
+  */
+  /*
+    本次发送的起点。
+
+    用户刚按下发送时，最后一条 user 消息可能还没进 messages（本地追加要等
+    通知回来），直接用消息时间会把上一轮的起点算成这一轮，耗时从几百分钟起跳。
+    sending 翻成 true 的那一刻记下时间，比任何估算都准。
+  */
+  const [sendStartedAt, setSendStartedAt] = useState<number | undefined>(undefined);
+  useEffect(() => {
+    setSendStartedAt(sending ? Date.now() : undefined);
+  }, [sending]);
+
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
+
+  /** 最后一条助手消息的 endedAt：服务端落盘的完成时刻 */
+  const lastAssistantEndedAt = useMemo(() => {
+    for (let index = messages.length - 1; index >= 0; index -= 1) {
+      const message = messages[index];
+      if (message.role !== 'assistant') continue;
+      const at = message.endedAt;
+      if (typeof at === 'number' && at > 0) return at;
+      return undefined;
+    }
+    return undefined;
+  }, [messages]);
+
+  /** 本轮起点：最后一条用户消息的 at，与最后一条助手消息的 startedAt 取更晚的 */
+  const turnStartedAt = useMemo(() => {
+    let userAt: number | undefined;
+    for (let index = messages.length - 1; index >= 0; index -= 1) {
+      const message = messages[index];
+      if (message.role !== 'user') continue;
+      userAt = message.at > 0 ? message.at : undefined;
+      break;
+    }
+    const assistantStartedAt = messages[messages.length - 1]?.startedAt;
+    if (userAt === undefined) return assistantStartedAt;
+    if (assistantStartedAt === undefined) return userAt;
+    return Math.max(userAt, assistantStartedAt);
+  }, [messages]);
+
+  const statusInfo = useMemo(
+    () =>
+      statusSubtitle({
+        status,
+        sending,
+        now,
+        lastAssistantEndedAt,
+        completedAt,
+        turnStartedAt: sendStartedAt ?? turnStartedAt,
+        updatedAt: updatedAt ?? undefined,
+      }),
+    [
+      completedAt,
+      lastAssistantEndedAt,
+      now,
+      sendStartedAt,
+      sending,
+      status,
+      turnStartedAt,
+      updatedAt,
+    ],
+  );
+  const subtitle = statusInfo.text;
+
+  /*
+    可选的模型列表 = 设备目录 ∪ 服务端目录。
+
+    设备目录（_monkeyai/config/get）是「这台电脑认可的模型」，切换时必须用它；
+    但它依赖 resources:manage，账号授权没批时会 permission_denied —— 于是下拉框
+    有数据也用不了、干脆空着（T12）。
+
+    服务端目录（/api/v1/models）不需要设备，且与设置页展示的是同一份；
+    两者按 id 合并，设备优先（它带有当前会话真正接受的 id 语义）。
+  */
+  const catalog = useModelCatalog();
+  const modelOptions = useMemo(() => {
+    const byId = new Map<string, ModelOption>();
+    for (const model of catalog.models) {
+      byId.set(model.id, toModelOption(model));
+    }
+    // 设备目录覆盖同 id 的服务端条目
+    for (const model of models) byId.set(model.id, model);
+    return [...byId.values()];
+  }, [catalog.models, models]);
+
+  const currentModel = modelOptions.find(model => model.id === modelId);
+  const modelName = currentModel?.displayName ?? modelId ?? undefined;
+  const currentMode = modes?.availableModes.find(
+    mode => mode.id === modes.currentModeId,
+  );
+  const modeName = currentMode?.name ?? undefined;
+  const modelLabel = modelName ? shortModelName(modelName) : undefined;
+
+  // 只有最后一条助手消息带底部操作行与模型/用量注脚
+  const lastAssistantId = useMemo(() => {
+    for (let index = messages.length - 1; index >= 0; index -= 1) {
+      if (messages[index].role === 'assistant') return messages[index].id;
+    }
+    return null;
+  }, [messages]);
+
+  const onScroll = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      if (!hasOlder || loadingOlder || olderRequested.current) return;
+      if (event.nativeEvent.contentOffset.y > OLDER_TRIGGER_PX) return;
+      olderRequested.current = true;
+      loadOlder()
+        .catch(() => undefined)
+        .finally(() => {
+          olderRequested.current = false;
+        });
+    },
+    [hasOlder, loadOlder, loadingOlder],
+  );
+
+  const renderItem = useCallback(
+    ({ item }: { item: ChatMessage }) =>
+      item.role === 'user' ? (
+        <UserMessage message={item} resolveLink={resolveFileLink} />
+      ) : (
+        <AssistantMessage
+          message={item}
+          toolCalls={toolCalls}
+          isLast={item.id === lastAssistantId}
+          modelLabel={modelLabel}
+          totalTokens={usage?.totalTokens}
+          role={role}
+          resolveLink={resolveFileLink}
+        />
+      ),
+    [
+      lastAssistantId,
+      modelLabel,
+      resolveFileLink,
+      role,
+      toolCalls,
+      usage?.totalTokens,
+    ],
+  );
+
+  // 更早的消息插在列表头部，加载指示器与启动信息条也放头部
+  const listHeader = useMemo(
+    () => (
+      <View>
+        {loadingOlder ? (
+          <View style={styles.olderLoading} testID="chat-older-loading">
+            <ActivityIndicator color={theme.color.textMuted} size="small" />
+          </View>
+        ) : null}
+        <SystemBar cwd={cwd} modeName={modeName} modelName={modelName} />
+      </View>
+    ),
+    [
+      cwd,
+      loadingOlder,
+      modeName,
+      modelName,
+      styles.olderLoading,
+      theme.color.textMuted,
+    ],
+  );
+
+  /*
+    交互卡片长在对话区域里：消息流之下、输入框之上，不弹窗。
+
+    为什么不做成列表的 ListFooter：列表在流式输出时每一帧都在重排，
+    卡片的位置跟着跳，手指按下去经常落空（真机试过，点了没反应）。
+    固定在这一层，位置稳定、始终可见，也不用滚到底才看得见。
+
+    它仍然属于对话：问题由 Agent 在这条消息里提出，答案回到同一轮，
+    没有遮罩、没有全屏层，上面的上下文随时能看。
+  */
+  const interactionBar = useMemo(() => {
+    if (pendingInteraction?.kind === 'permission') {
+      return (
+        <PermissionCard
+          request={pendingInteraction.request}
+          onAnswer={answerPermissionInline}
+          onCancel={dismissInline}
+        />
+      );
+    }
+    if (pendingInteraction?.kind === 'question') {
+      return (
+        <QuestionCard
+          request={pendingInteraction.request}
+          onAnswer={answerQuestionInline}
+          onCancel={dismissInline}
+        />
+      );
+    }
+    if (answered) return <AnsweredCard answered={answered} />;
+    return null;
+  }, [
+    answered,
+    answerPermissionInline,
+    answerQuestionInline,
+    dismissInline,
+    pendingInteraction,
+  ]);
+
+  const hasTopPanels = Boolean(
+    (failure && failureText) || offline || connecting || (error && !offline) || plan.length || compaction,
+  );
+  return (
+    <View style={styles.screen}>
+      <ChatHeader
+        title={headerTitle}
+        subtitle={subtitle}
+        tone={statusTone(statusInfo)}
+        scrollY={headerScrollY}
+        onBack={onBack}
+        onOpenWorkspace={onOpenWorkspace}
+        cwd={cwd}
+      />
+
+      <View nativeID="chat-blur-source" collapsable={false} style={styles.messageSurface}>
+      {hasTopPanels || messages.length === 0 ? (
+        <View style={{ height: topInset + theme.navHeight }} />
+      ) : null}
+      {/*
+        横幅分两类，颜色也不同：
+        - server：连不上服务器/中继 → 警示色（warning），用户要查网络或地址
+        - device：设备不在线 → 中性灰，用户要去看那台电脑
+        同类问题用同一种颜色，用户不必读完整句就知道该关心哪一侧。
+      */}
+      {failure && failureText ? (
+        <View
+          testID={
+            failure === 'server'
+              ? 'chat-server-banner'
+              : failure === 'device'
+                ? 'chat-device-banner'
+                : 'chat-disconnected-banner'
+          }
+          style={[
+            styles.banner,
+            failure === 'server' || remoteDisabled
+              ? styles.bannerServer
+              : styles.bannerDevice,
+          ]}>
+          <Text
+            style={[
+              styles.bannerText,
+              failure === 'server' || remoteDisabled
+                ? styles.bannerTextServer
+                : failure === 'device'
+                  ? styles.bannerTextDevice
+                  : styles.bannerTextUnknown,
+            ]}>
+            {failureText}
+          </Text>
+        </View>
+      ) : offline ? (
+        <View testID="chat-offline-banner" style={styles.banner}>
+          <Text style={styles.bannerText}>网络不可用，正在重试…</Text>
+        </View>
+      ) : connecting ? (
+        <View testID="chat-connecting-banner" style={styles.banner}>
+          <Text style={styles.bannerText}>正在连接设备…</Text>
+        </View>
+      ) : null}
+
+      {error && !offline ? (
+        <View style={styles.errorBox}>
+          <Text style={styles.errorText}>{error.message}</Text>
+          <HapticPressable
+            accessibilityRole="button"
+            testID="chat-retry"
+            onPress={retry}
+            style={styles.retry}>
+            <Text style={styles.retryText}>重试</Text>
+          </HapticPressable>
+        </View>
+      ) : null}
+
+      {/*
+        没有消息可渲染时，必须有一块 flex:1 的区域顶住，
+        否则 Composer 会直接钻到横幅下面（真机实测：输入框悬在半空）。
+        三种「空」的原因不同，文案也不同：
+        - 加载中
+        - 会话确实是空的
+        - 离线且本机没有这个会话的缓存（最容易被误解成「没有消息」）
+      */}
+      {showLoading ? (
+        <View style={styles.loading} testID="chat-loading">
+          <ActivityIndicator color={theme.color.textMuted} />
+          <Text style={styles.mutedText}>加载中…</Text>
+        </View>
+      ) : null}
+
+      {showEmpty ? (
+        <View style={styles.empty} testID="chat-empty">
+          <Text style={styles.emptyTitle}>这个会话还没有消息</Text>
+          <Text style={styles.mutedText}>在电脑上发一条，这里就能看到。</Text>
+        </View>
+      ) : null}
+
+      {!showLoading && !showEmpty && messages.length === 0 ? (
+        <View style={styles.empty} testID="chat-empty-offline">
+          <Text style={styles.emptyTitle}>
+            {failure === 'server' ? '连不上服务器' : '这个会话没有本机缓存'}
+          </Text>
+          <Text style={styles.mutedText}>
+            {failure === 'server'
+              ? '检查网络，或确认服务器地址是否可用。'
+              : '消息只缓存在打开过的会话里。等设备恢复在线后再打开一次即可。'}
+          </Text>
+          <HapticPressable
+            accessibilityRole="button"
+            testID="chat-empty-retry"
+            onPress={retry}
+            style={({ pressed }) => [styles.emptyRetry, pressed && styles.retryPressed]}>
+            <Text style={styles.emptyRetryText}>重试</Text>
+          </HapticPressable>
+        </View>
+      ) : null}
+
+      <PlanCard entries={plan} />
+      {compaction ? <CompactionNotice compaction={compaction} /> : null}
+
+      {!showLoading && messages.length > 0 ? (
+        <FlatList
+          ref={listRef}
+          testID="chat-messages"
+          data={messages}
+          keyExtractor={item => item.id}
+          renderItem={renderItem}
+          style={styles.list}
+          contentContainerStyle={[styles.listContent, {
+            paddingTop: hasTopPanels ? theme.space.gap : topInset + theme.navHeight + theme.space.gap,
+          }]}
+          onScroll={event => {
+            headerScrollY.setValue(Math.max(0, event.nativeEvent.contentOffset.y));
+            onScrollTracking(event);
+            onScroll(event);
+          }}
+          scrollEventThrottle={16}
+          ListHeaderComponent={listHeader}
+          // 内容没铺满一屏时也要能滚：配合 listContent 的 flexGrow
+          onContentSizeChange={() => {
+            if (stickToBottom.current) scrollToBottom(false);
+          }}
+        />
+      ) : null}
+
+      {interactionBar ? (
+        <View style={styles.interactionBar} testID="chat-interaction-bar">
+          <ScrollView
+            style={styles.interactionScroll}
+            contentContainerStyle={styles.interactionScrollBody}
+            keyboardShouldPersistTaps="handled">
+            {interactionBar}
+          </ScrollView>
+        </View>
+      ) : null}
+
+      <Composer
+        // 运行中也算「忙」：按钮是停止，输入框仍可用（内容会排队，T23）
+        sending={sending || status === 'running'}
+        disabled={disconnected || connecting}
+        disabledHint={
+          // 与横幅同一句：设备离线时只能看历史，不能发
+          remoteDisabled
+            ? REMOTE_DISABLED_READ_ONLY_TEXT
+            : disconnected
+              ? OFFLINE_READ_ONLY_TEXT
+              : connecting
+                ? '正在连接…'
+                : '当前不可发送'
+        }
+        modelControl={
+          <ModelPicker
+            variant="bar"
+            current={modelId}
+            models={modelOptions}
+            loading={loadingModels || catalog.loading}
+            onLoad={() => {
+              loadModels().catch(() => undefined);
+            }}
+            onSelect={next => {
+              /*
+                切换失败必须说出来。设备端没有这份模型目录时
+                session/model/set 会回 Invalid params，静默失败等于白点。
+              */
+              selectModel(next).catch(cause => {
+                const code = cause instanceof ApiError ? cause.code : null;
+                showToast(errorTextOf(code, '切换模型失败，请在电脑端确认模型目录'));
+              });
+            }}
+
+          />
+        }
+        modeControl={
+          <ModePicker
+            variant="icon"
+            modes={modes}
+            onSelect={next => {
+              selectMode(next).catch(() => undefined);
+            }}
+          />
+        }
+        onOpenActions={() => {
+          addAttachment().catch(() => undefined);
+        }}
+        onReferenceFile={() => showToast('引用文件待接入')}
+        attachments={
+          <>
+            <QueuedBar items={queued} onRemove={removeQueued} />
+            <AttachmentBar
+              items={attachments}
+              onRemove={removeAttachment}
+              disabled={sending}
+            />
+          </>
+        }
+        blocked={uploading || attachFailed}
+        blockedHint={
+          attachFailed ? '有附件上传失败，先移除再发送' : '附件还在上传…'
+        }
+        onSend={sendMessage}
+        onCancel={() => {
+          haptic('light');
+          cancel().catch(() => undefined);
+        }}
+      />
+
+      </View>
+    </View>
+  );
+}
+
+const makeStyles = (theme: Theme) =>
+  StyleSheet.create({
+    screen: { flex: 1, backgroundColor: theme.color.bg },
+    messageSurface: { flex: 1, backgroundColor: theme.color.bg },
+    /*
+      交互条：消息流与输入框之间的一条固定区域。
+
+      限高一半屏：多题提问可能很长，超出时在条内滚动，
+      而不是把输入框挤出屏幕。
+    */
+    interactionBar: { maxHeight: '52%' },
+    interactionScroll: { flexGrow: 0 },
+    interactionScrollBody: { paddingBottom: theme.space.sm },
+
+    headSubRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+    },
+    headDot: { width: 4, height: 4, borderRadius: 2 },
+    headSub: { fontSize: theme.font.meta, color: theme.color.textMuted },
+    workspaceButton: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      height: 28,
+      paddingHorizontal: theme.space.gap - 1,
+      borderRadius: theme.radius.pill,
+      backgroundColor: theme.color.bgSubtle,
+      borderWidth: theme.hairline,
+      borderColor: theme.color.border,
+    },
+    workspacePressed: { backgroundColor: theme.color.bgPressed },
+    workspaceText: { fontSize: theme.font.tiny, color: theme.color.textSecondary },
+
+    /* 启动信息条 */
+    sysbar: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: theme.space.sm,
+      marginBottom: theme.space.md,
+      paddingHorizontal: theme.space.gap - 1,
+      paddingVertical: theme.space.sm,
+      borderRadius: 11,
+      backgroundColor: theme.color.bgSubtle,
+    },
+    sysbarText: {
+      flex: 1,
+      fontSize: theme.font.meta,
+      lineHeight: theme.font.meta + 6,
+      color: theme.color.textMuted,
+    },
+    sysbarMono: {
+      fontFamily: monoFont,
+      fontSize: theme.font.micro,
+      letterSpacing: -0.1,
+      color: theme.color.textSecondary,
+    },
+
+    /* 通用状态条 */
+    banner: {
+      paddingHorizontal: theme.space.md,
+      paddingVertical: theme.space.sm,
+      backgroundColor: theme.color.bgSubtle,
+      borderBottomWidth: theme.hairline,
+      borderBottomColor: theme.color.border,
+    },
+    bannerText: { fontSize: theme.font.caption, color: theme.color.warning },
+    /** 连不上服务器：真要用户动手，用警示色 */
+    bannerServer: { backgroundColor: theme.color.warningBg },
+    bannerTextServer: { fontSize: theme.font.caption, color: theme.color.warning },
+    /** 设备不在线：机器那头的事，安静一点，别和服务器故障抢同样的注意力 */
+    bannerDevice: { backgroundColor: theme.color.bgSubtle },
+    bannerTextDevice: { fontSize: theme.font.caption, color: theme.color.textSecondary },
+    /** 归属未知：中性色，不下结论也不抢注意力 */
+    bannerTextUnknown: { fontSize: theme.font.caption, color: theme.color.textMuted },
+    errorBox: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      paddingHorizontal: theme.space.md,
+      paddingVertical: theme.space.sm,
+    },
+    errorText: { flex: 1, fontSize: theme.font.caption, color: theme.color.danger },
+    retry: { paddingHorizontal: theme.space.sm, paddingVertical: theme.space.xs },
+    retryText: { fontSize: theme.font.body, color: theme.color.primary },
+    loading: {
+      // 占满列表区域并把内容居中：只给 paddingTop 时它只占一行高度，
+      // 加载态会贴在顶栏下面（实测如此），看起来像卡在半空。
+      flex: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    mutedText: {
+      marginTop: theme.space.sm,
+      fontSize: theme.font.caption,
+      color: theme.color.textMuted,
+      textAlign: 'center',
+    },
+    empty: {
+      flex: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingHorizontal: theme.space.lg,
+    },
+    emptyTitle: { fontSize: theme.font.body, color: theme.color.text },
+    list: { flex: 1 },
+    listContent: {
+      // 消息不足一屏时贴底：像聊天软件而不是像文档，新消息也从底部冒出来
+      flexGrow: 1,
+      justifyContent: 'flex-end',
+      paddingTop: theme.space.sm + 6,
+      paddingBottom: theme.space.sm,
+      /*
+        左右留白：正文贴到屏幕边缘时，长段落会顶在圆角与手势条上，
+        读起来也累，而且汉字在贴边换行时右侧看着像被裁掉。
+
+        16 在 480dp 宽的屏上仍然太窄（正文两侧各只剩半个字宽的空），
+        统一提到 24：用户气泡、助手正文、代码块、表格都跟着内缩，
+        不会出现「气泡缩进 16、正文缩进 32」这种两套口径。
+      */
+      paddingHorizontal: theme.space.lg,
+    },
+    emptyRetry: {
+      marginTop: theme.space.md,
+      paddingHorizontal: theme.space.lg,
+      paddingVertical: theme.space.sm + 2,
+      borderRadius: theme.radius.md,
+      backgroundColor: theme.color.bgSubtle,
+      borderWidth: theme.hairline,
+      borderColor: theme.color.border,
+    },
+    emptyRetryText: { fontSize: theme.font.caption, color: theme.color.text },
+    retryPressed: { opacity: 0.7 },
+    olderLoading: {
+      alignItems: 'center',
+      paddingVertical: theme.space.sm,
+    },
+  });
+
+export default ChatScreen;

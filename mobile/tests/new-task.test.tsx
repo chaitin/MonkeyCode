@@ -1,0 +1,585 @@
+/**
+ * [INPUT]: 依赖 NewTaskScreen、store/sessions 的注入点、假的 ACP 客户端与设备/ toast 桩。
+ * [OUTPUT]: 覆盖互斥选择、描述禁用态、开始任务的 cwd 与首条消息、能力/附件提示、模型行。
+ * [POS]: 新建任务页（原型 06）的回归；不连真实设备。
+ * [PROTOCOL]: 项目优先于目录；cwd 落到 session/new，描述落到 session/prompt。
+ */
+
+import React from 'react';
+
+// 顶部与底部都用安全区排版；测试里没有 SafeAreaProvider，用官方 mock
+jest.mock(
+  'react-native-safe-area-context',
+  () => require('react-native-safe-area-context/jest/mock').default,
+);
+
+jest.mock('../src/ui/toast', () => ({ showToast: jest.fn() }));
+
+// 模型目录直接来自服务端；本页测试不建 HTTP，给一份固定的账号目录
+jest.mock('../src/store/models', () => ({
+  useModelCatalog: () => ({
+    models: [
+      {
+        id: 'm-1',
+        modelId: 'claude-sonnet-4-5',
+        displayName: 'Claude Sonnet 4.5',
+        protocol: 'anthropic',
+        baseUrl: 'https://example.invalid/v1',
+        baseUrlKnown: true,
+        apiKeyConfigured: true,
+        contextWindow: 200_000,
+        maxOutputTokens: 8192,
+        supportsVision: false,
+        supportsReasoning: false,
+        ownership: 'system',
+        ownerUserId: null,
+        mine: false,
+      },
+    ],
+    loading: false,
+    ready: true,
+    error: null,
+    reload: async () => undefined,
+  }),
+}));
+
+// 设备名来自设备目录；测试里直接给一台固定的机器，避免走网络
+jest.mock('../src/store/devices', () => {
+  const actual = jest.requireActual('../src/store/devices');
+  return {
+    ...actual,
+    useDevices: () => ({
+      devices: [
+        {
+          machineId: '82bd4951-1fee-4689-aed4-6e57de26567a',
+          displayName: '工作机 MacBook Pro',
+          platform: 'darwin',
+          arch: 'arm64',
+          deploymentMode: '',
+          status: 'online',
+          accessState: 'enabled',
+          executionSupported: true,
+          compatible: true,
+          lastSeenAt: null,
+          availability: 'available',
+        },
+      ],
+      loading: false,
+      error: null,
+      stale: false,
+      updatedAt: 1,
+      refresh: async () => undefined,
+    }),
+  };
+});
+
+import ReactTestRenderer from 'react-test-renderer';
+import { Animated, StyleSheet } from 'react-native';
+import { makeTheme } from '../src/ui/theme';
+import { DeviceChip } from '../src/components/DeviceChip';
+import { Icon } from '../src/ui/Icon';
+import { ScreenNav, ScreenTitle } from '../src/components/ScreenHeader';
+
+import { ModelService } from '../src/session/models';
+import { SessionWriter } from '../src/session/writer';
+import NewTaskScreen, {
+  DESCRIPTION_PLACEHOLDER,
+  PERMISSION_HINT,
+  modelSubtitle,
+  resolveCwd,
+  type NewTaskScreenProps,
+} from '../src/screens/NewTaskScreen';
+import { formatContextWindow } from '../src/lib/model-text';
+import {
+  resetSessionsForTests,
+  setSessionRuntimeDeps,
+} from '../src/store/sessions';
+import type { PendingAttachment } from '../src/upload/attachments';
+import { showToast } from '../src/ui/toast';
+import type { AcpClient, SessionService } from '../src/services';
+
+const MACHINE = '82bd4951-1fee-4689-aed4-6e57de26567a';
+const PROJECT = {
+  id: 'p-1',
+  name: 'monkeyai-app',
+  cwd: '/data/dev/projects/ct/inno/monkeyai-app',
+};
+const DIRECTORY = '/data/dev/projects/ct/inno';
+
+interface Call {
+  method: string;
+  params: Record<string, unknown>;
+}
+
+let calls: Call[] = [];
+let tree: ReactTestRenderer.ReactTestRenderer | null = null;
+
+/** 造一个只应答本页用到的方法的客户端。 */
+function installClient(failing = false): AcpClient {
+  calls = [];
+  let sessionSeq = 0;
+  const client = {
+    connect: jest.fn(async () => undefined),
+    disconnect: jest.fn(async () => undefined),
+    phase: () => 'ready' as const,
+    reason: () => undefined,
+    state: () => ({ machineId: MACHINE, phase: 'ready' as const }),
+    capabilities: () => ({}),
+    request: jest.fn(async (method: string, params?: unknown) => {
+      const recorded = {
+        method,
+        params: (params ?? {}) as Record<string, unknown>,
+      };
+      calls.push(recorded);
+      if (method === '_monkeyai/config/get') {
+        return {
+          models: {
+            default_model_id: 'm-1',
+            all: [
+              {
+                id: 'm-1',
+                display_name: 'Claude Sonnet 4.5',
+                context_window_tokens: 200_000,
+                kind: 'text',
+              },
+            ],
+            thinking: {},
+          },
+        };
+      }
+      if (method === 'session/new') {
+        if (failing) throw new Error('session is busy');
+        sessionSeq += 1;
+        return {
+          sessionId: `new-${sessionSeq}`,
+          _meta: { cwd: recorded.params.cwd },
+        };
+      }
+      if (method === 'session/prompt') {
+        return { stopReason: 'end_turn' };
+      }
+      return {};
+    }) as unknown as AcpClient['request'],
+    on: () => () => undefined,
+    onServerRequest: () => () => undefined,
+    respond: () => undefined,
+    cancelServerRequest: () => undefined,
+  };
+  return client;
+}
+
+function install(failing = false): AcpClient {
+  const client = installClient(failing);
+  const service: SessionService = {
+    list: jest.fn(async () => []),
+    load: jest.fn(async () => ({ currentModeId: 'auto', availableModes: [] })),
+    setMode: jest.fn(async () => 'auto'),
+    history: jest.fn(async () => ({
+      messages: [],
+      toolCalls: {},
+      olderCursor: null,
+      newerCursor: null,
+      eventSeq: 0,
+    })),
+    older: jest.fn(async () => ({
+      messages: [],
+      toolCalls: {},
+      olderCursor: null,
+    })),
+    newer: jest.fn(async () => ({
+      messages: [],
+      toolCalls: {},
+      newerCursor: null,
+    })),
+  };
+  setSessionRuntimeDeps({
+    createClient: () => client,
+    createService: () => service,
+    createWriter: (_machineId, next) => new SessionWriter({ client: next }),
+    createModels: (_machineId, next) => new ModelService({ client: next }),
+  });
+  return client;
+}
+
+async function flush(): Promise<void> {
+  await ReactTestRenderer.act(async () => {
+    await new Promise<void>(resolve => setTimeout(resolve, 0));
+  });
+  await ReactTestRenderer.act(async () => {
+    await new Promise<void>(resolve => setTimeout(resolve, 0));
+  });
+}
+
+function byTestId(testID: string): ReactTestRenderer.ReactTestInstance[] {
+  if (!tree) throw new Error('尚未渲染');
+  return tree.root.findAll(node => node.props.testID === testID);
+}
+
+function pressable(testID: string): ReactTestRenderer.ReactTestInstance {
+  const found = byTestId(testID).find(
+    node => typeof node.props.onPress === 'function',
+  );
+  if (!found) throw new Error(`找不到可点击节点 ${testID}`);
+  return found;
+}
+
+function disabled(testID: string): boolean {
+  return byTestId(testID).some(
+    node => node.props.accessibilityState?.disabled === true,
+  );
+}
+
+function texts(): string[] {
+  if (!tree) return [];
+  const out: string[] = [];
+  const walk = (value: unknown): void => {
+    if (typeof value === 'string') {
+      out.push(value);
+      return;
+    }
+    if (Array.isArray(value)) {
+      value.forEach(walk);
+    }
+  };
+  for (const node of tree.root.findAllByType('Text' as never)) {
+    walk(node.props.children);
+  }
+  return out;
+}
+
+type Handlers = {
+  onBack: jest.Mock;
+  onPickProject: jest.Mock;
+  onPickDirectory: jest.Mock;
+  onClearPick: jest.Mock;
+  onCreated: jest.Mock;
+  onDraftChange: jest.Mock;
+  onAttachmentsChange: jest.Mock;
+};
+
+async function render(
+  props: Partial<NewTaskScreenProps> = {},
+): Promise<Handlers> {
+  const handlers: Handlers = {
+    onBack: jest.fn(),
+    onPickProject: jest.fn(),
+    onPickDirectory: jest.fn(),
+    onClearPick: jest.fn(),
+    onCreated: jest.fn(),
+    onDraftChange: jest.fn(),
+    onAttachmentsChange: jest.fn(),
+  };
+  /*
+    描述是受控输入：草稿由 App 持有。测试里用一个薄壳模拟那份状态，
+    否则 onChangeText 之后 TextInput 的 value 不会变，按钮永远是禁用的。
+  */
+  function Harness(): React.JSX.Element {
+    const [draft, setDraft] = React.useState('');
+    const [attachments, setAttachments] = React.useState<PendingAttachment[]>(
+      [],
+    );
+    return (
+      <NewTaskScreen
+        machineId={MACHINE}
+        draft={draft}
+        attachments={attachments}
+        {...handlers}
+        onAttachmentsChange={next => {
+          handlers.onAttachmentsChange(next);
+          setAttachments(next);
+        }}
+        onDraftChange={next => {
+          handlers.onDraftChange(next);
+          setDraft(next);
+        }}
+        {...props}
+      />
+    );
+  }
+
+  await ReactTestRenderer.act(async () => {
+    tree = ReactTestRenderer.create(<Harness />);
+  });
+  await flush();
+  return handlers;
+}
+
+beforeEach(() => {
+  resetSessionsForTests();
+  (showToast as jest.Mock).mockClear();
+});
+
+afterEach(() => {
+  if (tree) {
+    ReactTestRenderer.act(() => tree?.unmount());
+    tree = null;
+  }
+  resetSessionsForTests();
+  setSessionRuntimeDeps(null);
+  jest.restoreAllMocks();
+});
+
+describe('纯函数', () => {
+  it('上下文窗口按 K 取整', () => {
+    expect(formatContextWindow(200_000)).toBe('200K');
+    // 1M tokens 的真实值是 1048576，不能显示成「1049K」或「1.0M」
+    expect(formatContextWindow(1_048_576)).toBe('1M');
+    expect(formatContextWindow(1_300_000)).toBe('1.3M');
+    expect(formatContextWindow(512)).toBe('512');
+    expect(formatContextWindow(0)).toBe('');
+    expect(formatContextWindow(undefined)).toBe('');
+  });
+
+  it('没有窗口信息时副标题只留「工具调用」', () => {
+    expect(modelSubtitle(null)).toBe('工具调用');
+    expect(
+      modelSubtitle({
+        id: 'm',
+        displayName: 'M',
+        contextWindow: 200_000,
+        supportsVision: false,
+        ownership: 'system',
+        source: 'system',
+      }),
+    ).toBe('200K 上下文 · 工具调用');
+  });
+
+  it('项目优先于目录，都没有时为空串（服务端默认工作区）', () => {
+    expect(resolveCwd(PROJECT, DIRECTORY)).toBe(PROJECT.cwd);
+    expect(resolveCwd(undefined, DIRECTORY)).toBe(DIRECTORY);
+    expect(resolveCwd(undefined, undefined)).toBe('');
+  });
+});
+
+describe('NewTaskScreen 基础渲染', () => {
+  it('执行设备使用共用状态胶囊，不提供点击或下拉箭头', async () => {
+    await render();
+    const chip = tree!.root.findByType(DeviceChip);
+    expect(chip.props.testID).toBe('new-task-device');
+    expect(chip.props.online).toBe(true);
+    expect(chip.props.onPress).toBeUndefined();
+    expect(chip.findAllByType(Icon)).toHaveLength(0);
+    expect(chip.findAll(node => typeof node.props.onPress === 'function')).toHaveLength(0);
+    expect(chip.findAllByProps({ testID: 'new-task-device-status' }).length).toBeGreaterThan(0);
+  });
+  it('复用子页标题栏，标题和背景使用同一滚动量，设备与返回入口保留', async () => {
+    const handlers = await render();
+    const nav = tree!.root.findByType(ScreenNav);
+    const title = tree!.root.findByType(ScreenTitle);
+    const scroll = tree!.root.findByType(Animated.ScrollView);
+    expect(title.props.title).toBe('新建任务');
+    expect(nav.props.scrollY).toBe(title.props.scrollY);
+    expect(StyleSheet.flatten(scroll.props.contentContainerStyle).paddingTop)
+      .toBe(makeTheme('dark').navHeight + makeTheme('dark').titleBlock + makeTheme('dark').space.gap);
+    expect(scroll.props.onScroll).toBeTruthy();
+    expect(tree!.root.findAllByProps({ testID: 'new-task-device' }).length).toBeGreaterThan(0);
+    nav.props.onBack();
+    expect(handlers.onBack).toHaveBeenCalledTimes(1);
+  });
+  it('标题、设备名、描述占位与底部权限提示', async () => {
+    install();
+    await render();
+
+    expect(texts()).toEqual(
+      expect.arrayContaining([
+        '新建任务',
+        '工作机 MacBook Pro',
+        PERMISSION_HINT,
+        '开始任务',
+      ]),
+    );
+
+    const placeholder = byTestId('new-task-description').some(
+      node => node.props.placeholder === DESCRIPTION_PLACEHOLDER,
+    );
+    expect(placeholder).toBe(true);
+  });
+
+  it('模型目录可用时提供选择器，未选时不冒充已选', async () => {
+    install();
+    await render();
+
+    expect(texts()).toEqual(
+      expect.arrayContaining([
+        '使用默认模型',
+        '不选则用执行设备的默认模型',
+        '选择模型',
+      ]),
+    );
+  });
+
+  it('未选项目/目录时两行并排，撤销按钮不出现', async () => {
+    install();
+    await render();
+
+    expect(byTestId('new-task-pick-project').length).toBeGreaterThan(0);
+    expect(byTestId('new-task-pick-directory').length).toBeGreaterThan(0);
+    expect(byTestId('new-task-clear-pick')).toHaveLength(0);
+  });
+
+  it('选了项目后目录行隐藏、撤销可点', async () => {
+    install();
+    const handlers = await render({ project: PROJECT });
+
+    expect(byTestId('new-task-pick-project').length).toBeGreaterThan(0);
+    expect(byTestId('new-task-pick-directory')).toHaveLength(0);
+    expect(texts()).toEqual(expect.arrayContaining(['monkeyai-app']));
+
+    await ReactTestRenderer.act(async () => {
+      pressable('new-task-clear-pick').props.onPress();
+    });
+    expect(handlers.onClearPick).toHaveBeenCalledTimes(1);
+  });
+
+  it('选了工作目录后项目行隐藏，路径按 monospace 展示', async () => {
+    install();
+    await render({ directory: DIRECTORY });
+
+    expect(byTestId('new-task-pick-project')).toHaveLength(0);
+    expect(byTestId('new-task-pick-directory').length).toBeGreaterThan(0);
+    expect(texts()).toEqual(expect.arrayContaining([DIRECTORY]));
+  });
+
+  it('两个选择入口分别回调', async () => {
+    install();
+    const handlers = await render();
+
+    await ReactTestRenderer.act(async () => {
+      pressable('new-task-pick-project').props.onPress();
+      pressable('new-task-pick-directory').props.onPress();
+    });
+    expect(handlers.onPickProject).toHaveBeenCalledTimes(1);
+    expect(handlers.onPickDirectory).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('NewTaskScreen 提交', () => {
+  it('描述为空时按钮禁用', async () => {
+    install();
+    await render();
+
+    expect(disabled('new-task-submit')).toBe(true);
+  });
+
+  it('填了描述后按钮可用，提交把 cwd 带进 session/new', async () => {
+    install();
+    const handlers = await render({ project: PROJECT });
+
+    const input = byTestId('new-task-description').find(
+      node => typeof node.props.onChangeText === 'function',
+    );
+    await ReactTestRenderer.act(async () => {
+      input?.props.onChangeText('  修复登录报错  ');
+    });
+    expect(disabled('new-task-submit')).toBe(false);
+
+    await ReactTestRenderer.act(async () => {
+      pressable('new-task-submit').props.onPress();
+    });
+    await flush();
+
+    const created = calls.find(call => call.method === 'session/new');
+    expect(created?.params.cwd).toBe(PROJECT.cwd);
+    expect(handlers.onCreated).toHaveBeenCalledWith('new-1', PROJECT.cwd);
+  });
+
+  it('描述作为首条消息经 session/prompt 发出，文本已去首尾空白', async () => {
+    install();
+    await render({ directory: DIRECTORY });
+
+    const input = byTestId('new-task-description').find(
+      node => typeof node.props.onChangeText === 'function',
+    );
+    await ReactTestRenderer.act(async () => {
+      input?.props.onChangeText('  跑一下 lint  ');
+    });
+    await ReactTestRenderer.act(async () => {
+      pressable('new-task-submit').props.onPress();
+    });
+    await flush();
+
+    const prompt = calls.find(call => call.method === 'session/prompt');
+    expect(prompt?.params.sessionId).toBe('new-1');
+    expect(prompt?.params.prompt).toEqual([
+      { type: 'text', text: '跑一下 lint' },
+    ]);
+  });
+
+  it('都没有选时 cwd 为空串，交给执行设备建默认工作区', async () => {
+    install();
+    await render();
+
+    const input = byTestId('new-task-description').find(
+      node => typeof node.props.onChangeText === 'function',
+    );
+    await ReactTestRenderer.act(async () => {
+      input?.props.onChangeText('看看仓库结构');
+    });
+    await ReactTestRenderer.act(async () => {
+      pressable('new-task-submit').props.onPress();
+    });
+    await flush();
+
+    const created = calls.find(call => call.method === 'session/new');
+    expect(created?.params.cwd).toBe('');
+  });
+
+  it('创建失败时提示并恢复按钮', async () => {
+    install(true);
+    await render({ project: PROJECT });
+
+    const input = byTestId('new-task-description').find(
+      node => typeof node.props.onChangeText === 'function',
+    );
+    await ReactTestRenderer.act(async () => {
+      input?.props.onChangeText('会失败的创建');
+    });
+    await ReactTestRenderer.act(async () => {
+      pressable('new-task-submit').props.onPress();
+    });
+    await flush();
+
+    expect(showToast).toHaveBeenCalledWith('新建任务失败，请重试');
+    expect(disabled('new-task-submit')).toBe(false);
+    expect(calls.some(call => call.method === 'session/prompt')).toBe(false);
+  });
+});
+
+describe('NewTaskScreen 未接入的能力', () => {
+  it('能力 chips 提示「能力选择待接入」，不伪造数量', async () => {
+    install();
+    await render();
+
+    await ReactTestRenderer.act(async () => {
+      pressable('new-task-chip-专家').props.onPress();
+      pressable('new-task-chip-技能').props.onPress();
+      pressable('new-task-chip-更多').props.onPress();
+    });
+    expect(showToast).toHaveBeenCalledWith('能力选择待接入');
+    expect((showToast as jest.Mock).mock.calls).toHaveLength(3);
+    // 没有真实数据时不显示「技能 0」「规则 0」这类假计数
+    expect(texts()).not.toEqual(expect.arrayContaining(['技能 0', '规则 0']));
+  });
+
+  it('附件按钮在没有原生选择器时提示平台不支持', async () => {
+    install();
+    await render();
+
+    await ReactTestRenderer.act(async () => {
+      pressable('new-task-attach').props.onPress();
+    });
+    // jest 里 Platform.OS 是 ios，原生模块不存在：应当明确说平台不支持，
+    // 而不是弹一个「待接入」把功能缺失伪装成未完成
+    expect(showToast).toHaveBeenCalledWith('当前平台还不支持附件上传');
+  });
+
+  it('返回按钮回调 onBack', async () => {
+    install();
+    const handlers = await render();
+
+    await ReactTestRenderer.act(async () => {
+      pressable('new-task-back').props.onPress();
+    });
+    expect(handlers.onBack).toHaveBeenCalledTimes(1);
+  });
+});

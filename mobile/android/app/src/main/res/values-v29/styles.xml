@@ -1,0 +1,12 @@
+<resources>
+
+    <!--
+      API 29 起系统提供「强制深色」：即使应用主题是浅色，系统也会把浅色反相。
+      我们的配色由 JS 决定，被反相后就成了白字黑底，必须显式关掉。
+      29 以下没有这个属性，所以只在本目录加这一条，其余继承 AppThemeBase。
+    -->
+    <style name="AppTheme" parent="AppThemeBase">
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+
+</resources>

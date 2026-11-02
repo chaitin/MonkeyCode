@@ -1,0 +1,16 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "MonkeyAI 移动控制端"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "连接其他设备并发起任务"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "MonkeyAI"
+    }
+  ]
+}

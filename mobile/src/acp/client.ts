@@ -1,0 +1,607 @@
+/**
+ * [INPUT]: 依赖注入的 ticketProvider、src/acp/transport 的 WebSocket 传输与 src/acp/frame 的预算检查。
+ * [OUTPUT]: 提供实现 AcpClient 的连接管理器：JSON-RPC 2.0 配对、通知分发、服务端请求应答、重连状态机。
+ * [POS]: M4 的对外入口；M5 会话层只拿 request/on/onServerRequest，不感知 WebSocket。
+ * [PROTOCOL]: 帧形状见 docs/IMPLEMENTATION-NOTES.md 4.3/4.7/4.8；历史走 HTTP，本层不做回放。
+ */
+
+import { createLogger, describeError } from '../lib/log';
+import { shouldRetryConnection } from '../lib/link-failure';
+import type { TicketView } from '../lib/contract';
+import type { AcpClient } from '../services';
+import type { ConnectionPhase, DeviceConnectionState } from '../types';
+import { assertFrameSize, assertPayloadSize, REMOTE_REQUEST_TOO_LARGE } from './frame';
+import {
+  openTransport,
+  TransportError,
+  TransportErrorCode,
+  type Transport,
+  type TransportCloseInfo,
+} from './transport';
+
+/* ---------------- 常量 ---------------- */
+
+/** 普通请求超时。session/prompt 这类长请求单独放宽。 */
+export const DEFAULT_REQUEST_TIMEOUT_MS = 60_000;
+
+/** 发消息一轮可能几分钟，实测 10 秒级，按 30 分钟兜底。 */
+export const LONG_REQUEST_TIMEOUT_MS = 30 * 60_000;
+
+/** 批量操作：逐个收尾可能很慢，桌面端也给了 3 分钟。 */
+export const SLOW_REQUEST_TIMEOUT_MS = 3 * 60_000;
+
+/** 长请求方法名：只有它们用 30 分钟超时。 */
+const log = createLogger('acp');
+
+const LONG_METHODS = new Set(['session/prompt']);
+
+/** 慢请求：默认 60 秒不够，但远不到一轮对话的 30 分钟。 */
+const SLOW_METHODS = new Set(['_monkeyai/sessions/delete']);
+
+/** 重连退避：起始 1 秒，每次翻倍，上限 30 秒。 */
+export const RECONNECT_BASE_MS = 1_000;
+export const RECONNECT_MAX_MS = 30_000;
+
+/** 连续失败到这个次数就停下来，等手动 connect。 */
+export const MAX_CONSECUTIVE_FAILURES = 5;
+
+/** initialize 必须声明的客户端能力；少一项服务端就不回对应子能力。 */
+export const INITIALIZE_PARAMS = {
+  protocolVersion: 1,
+  clientCapabilities: {
+    _meta: {
+      messageSnapshots: true,
+      interactionReplies: true,
+      historyHTTP: true,
+      queueHTTP: true,
+      historyRefresh: true,
+      configHTTP: true,
+      stateHTTP: true,
+      interactionHTTP: true,
+    },
+  },
+} as const;
+
+/* ---------------- 错误 ---------------- */
+
+/** 本层错误码（服务端 code 会放在 AcpError.code 里透传）。 */
+export const AcpClientErrorCode = {
+  notConnected: 'acp_not_connected',
+  closed: 'acp_connection_closed',
+  timeout: 'acp_request_timeout',
+  protocol: 'acp_protocol_error',
+  noTicket: 'acp_no_ticket',
+} as const;
+
+export class AcpError extends Error {
+  constructor(
+    readonly code: string,
+    message?: string,
+    readonly data?: unknown,
+  ) {
+    super(message ?? code);
+    this.name = 'AcpError';
+  }
+}
+
+/* ---------------- 注入与选项 ---------------- */
+
+export interface AcpClientOptions {
+  /** 取票函数；内部串行与续期由 src/api/tickets 负责，本层不 import 它 */
+  ticketProvider: (machineId: string) => Promise<TicketView>;
+  /** 测试可缩短退避；生产不传 */
+  reconnectBaseMs?: number;
+  reconnectMaxMs?: number;
+  maxFailures?: number;
+  /** 抖动源，测试可注入固定值 */
+  random?: () => number;
+}
+
+interface PendingCall {
+  method: string;
+  resolve: (value: unknown) => void;
+  reject: (error: Error) => void;
+  timer: ReturnType<typeof setTimeout> | undefined;
+}
+
+interface PendingServerRequest {
+  method: string;
+  params: unknown;
+}
+
+/* ---------------- 实现 ---------------- */
+
+export class WebSocketAcpClient implements AcpClient {
+  private readonly ticketProvider: (machineId: string) => Promise<TicketView>;
+  private readonly baseDelay: number;
+  private readonly maxDelay: number;
+  private readonly maxFailures: number;
+  private readonly random: () => number;
+
+  private machineId: string | null = null;
+  private currentPhase: ConnectionPhase = 'idle';
+  private currentReason: string | undefined;
+  private agentCapabilities: Record<string, unknown> = {};
+
+  private transport: Transport | null = null;
+  private nextId = 1;
+  private readonly pending = new Map<number, PendingCall>();
+  private readonly notifications = new Map<string, Set<(method: string, params: unknown) => void>>();
+  private readonly serverHandlers = new Set<
+    (method: string, params: unknown, rpcId: number | string) => void
+  >();
+  private readonly serverRequests = new Map<number | string, PendingServerRequest>();
+
+  private failures = 0;
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  /** 每次 connect / disconnect 递增，旧异步任务据此丢弃结果 */
+  private generation = 0;
+
+  constructor(options: AcpClientOptions) {
+    this.ticketProvider = options.ticketProvider;
+    this.baseDelay = options.reconnectBaseMs ?? RECONNECT_BASE_MS;
+    this.maxDelay = options.reconnectMaxMs ?? RECONNECT_MAX_MS;
+    this.maxFailures = options.maxFailures ?? MAX_CONSECUTIVE_FAILURES;
+    this.random = options.random ?? Math.random;
+  }
+
+  /* ---------- 只读状态 ---------- */
+
+  phase(): ConnectionPhase {
+    return this.currentPhase;
+  }
+
+  /** 最近一次失败的原因码；界面按码映射文案。 */
+  reason(): string | undefined {
+    return this.currentReason;
+  }
+
+  /** 当前状态快照，可直接喂给 store。 */
+  state(): DeviceConnectionState {
+    return {
+      machineId: this.machineId ?? '',
+      phase: this.currentPhase,
+      reason: this.currentReason,
+      capabilities: this.agentCapabilities,
+    };
+  }
+
+  capabilities(): Record<string, unknown> {
+    return this.agentCapabilities;
+  }
+
+  /* ---------- 连接 ---------- */
+
+  /**
+   * 连接指定设备并完成 initialize。
+   *
+   * 首次失败会 reject，同时在后台按退避继续重试；连续 maxFailures 次失败后
+   * 转 failed 并停止，只有再次 connect 才会重新开始。
+   */
+  async connect(machineId: string): Promise<void> {
+    const switching = this.machineId !== null && this.machineId !== machineId;
+    // 已有连接或排队中的重连必须先清掉，否则旧 socket 会继续送通知、新起一条也无从归属
+    if (switching || this.transport !== null || this.reconnectTimer !== null) {
+      this.teardown('idle');
+    }
+    this.machineId = machineId;
+    this.generation++;
+    const generation = this.generation;
+    this.failures = 0;
+    this.currentPhase = 'connecting';
+    this.currentReason = undefined;
+    this.agentCapabilities = {};
+
+    log.info('connect 开始', { machineId, generation });
+    const done = log.timed('ACP 建连 + initialize');
+    try {
+      await this.attempt(generation);
+      done();
+    } catch (error) {
+      done(error);
+      throw error;
+    }
+  }
+
+  async disconnect(): Promise<void> {
+    this.machineId = null;
+    this.failures = 0;
+    // teardown 会递增 generation 并清掉重连定时器，之后迟到的异步结果全部作废
+    this.teardown('idle');
+  }
+
+  /* ---------- 请求 ---------- */
+
+  request<T = unknown>(method: string, params?: unknown): Promise<T> {
+    const timeoutMs = LONG_METHODS.has(method)
+      ? LONG_REQUEST_TIMEOUT_MS
+      : SLOW_METHODS.has(method)
+        ? SLOW_REQUEST_TIMEOUT_MS
+        : DEFAULT_REQUEST_TIMEOUT_MS;
+    return this.call<T>(method, params, timeoutMs);
+  }
+
+  /* ---------- 订阅 ---------- */
+
+  on(method: string, handler: (method: string, params: unknown) => void): () => void {
+    const set = this.notifications.get(method) ?? new Set();
+    set.add(handler);
+    this.notifications.set(method, set);
+    return () => {
+      set.delete(handler);
+      if (set.size === 0) this.notifications.delete(method);
+    };
+  }
+
+  onServerRequest(
+    handler: (method: string, params: unknown, rpcId: number | string) => void,
+  ): () => void {
+    this.serverHandlers.add(handler);
+    return () => {
+      this.serverHandlers.delete(handler);
+    };
+  }
+
+  /* ---------- 应答服务端请求 ---------- */
+
+  respond(rpcId: number | string, result: unknown): void {
+    if (!this.serverRequests.has(rpcId)) return; // 已应答或不属于本次连接
+    this.sendFrame({ jsonrpc: '2.0', id: rpcId, result });
+    // 发送成功才删除：写失败时条目还在，调用方可以用 cancelServerRequest 兜底
+    this.serverRequests.delete(rpcId);
+  }
+
+  /** 兜底应答：服务端等不到结果会让整轮挂死，只能用 cancelled 先收场。 */
+  cancelServerRequest(rpcId: number | string): void {
+    this.respond(rpcId, { outcome: { outcome: 'cancelled' } });
+  }
+
+  /* ---------- 内部：建连 ---------- */
+
+  private async attempt(generation: number): Promise<void> {
+    const machineId = this.machineId;
+    if (machineId === null) throw new AcpError(AcpClientErrorCode.notConnected);
+
+    let transport: Transport | null = null;
+    try {
+      // 每次都重新取票：旧票可能已过期，续期在新连接上也不可能复用到旧 socket
+      const ticket = await this.ticketProvider(machineId);
+      if (generation !== this.generation) throw new AcpError(AcpClientErrorCode.closed);
+
+      transport = openTransport({
+        httpBase: ticket.httpBase,
+        ticket: ticket.ticket,
+        // 回调用身份守卫：旧连接迟到的帧或 close 不能污染新连接
+        onMessage: text => {
+          if (this.transport !== transport) return;
+          this.handleFrame(text);
+        },
+        onClose: info => {
+          if (this.transport !== transport) return;
+          this.handleClose(info);
+        },
+        onError: error => {
+          if (this.transport !== transport) return;
+          this.handleTransportError(error);
+        },
+      });
+      // 握手期间也可能收到服务端推送，先挂上再等 open
+      this.transport = transport;
+      await transport.opened;
+      if (generation !== this.generation) {
+        transport.close();
+        throw new AcpError(AcpClientErrorCode.closed);
+      }
+
+      const result = await this.call<{ agentCapabilities?: { _meta?: unknown } }>(
+        'initialize',
+        INITIALIZE_PARAMS,
+        DEFAULT_REQUEST_TIMEOUT_MS,
+      );
+      if (generation !== this.generation) throw new AcpError(AcpClientErrorCode.closed);
+
+      const meta = result?.agentCapabilities?._meta;
+      this.agentCapabilities =
+        meta !== null && typeof meta === 'object' ? (meta as Record<string, unknown>) : {};
+
+      this.failures = 0;
+      this.currentPhase = 'ready';
+      this.currentReason = undefined;
+      log.info('ACP 就绪', {
+        generation,
+        capabilities: Object.keys(this.agentCapabilities),
+      });
+    } catch (error) {
+      if (generation !== this.generation) throw error;
+      log.error('ACP 建连失败', { generation, ...describeError(error) });
+      transport?.close();
+      this.transport = null;
+      this.failNow(error);
+      throw error;
+    }
+  }
+
+  /**
+   * 记为一次失败。
+   *
+   * 有些失败重试毫无意义，直接转 failed 并停表：
+   * - 设备离线 / 已撤销 / 版本不兼容：服务端每次都回同一个答案，
+   *   反复重连只是让界面一直显示「正在重连」，暗示再等一会就好
+   * - 登录态失效、请求本身不合法：同样不会自己变好
+   *
+   * 只有「本机到服务端这一段」的故障才按退避重连（网络抖动、超时、中继暂不可用）。
+   * 判定见 src/lib/link-failure.ts 的 shouldRetryConnection。
+   */
+  private failNow(error: unknown): void {
+    this.failures++;
+    const code = reasonOf(error);
+    this.currentReason = code;
+
+    if (!shouldRetryConnection(code)) {
+      log.warn('这类失败重试没有意义，停止重连', { code, failures: this.failures });
+      this.currentPhase = 'failed';
+      this.clearReconnectTimer();
+      return;
+    }
+
+    if (this.failures >= this.maxFailures) {
+      this.currentPhase = 'failed';
+      this.clearReconnectTimer();
+      return;
+    }
+    this.currentPhase = 'reconnecting';
+    log.warn('ACP 断线，准备重连', { failures: this.failures });
+    this.scheduleReconnect();
+  }
+
+  private scheduleReconnect(): void {
+    this.clearReconnectTimer();
+    const delay = this.backoff(this.failures);
+    const generation = this.generation;
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      if (generation !== this.generation) return;
+      // reconnect 内部已吞掉失败（记账与排期都在 attempt 里），不会产生未处理拒绝
+      this.reconnect(generation);
+    }, delay);
+  }
+
+  /** 第 n 次重连：1s、2s、4s… 封顶 30s，再乘 0.7–1.3 的抖动。 */
+  private backoff(failures: number): number {
+    const exponent = Math.max(0, failures - 1);
+    const raw = Math.min(this.maxDelay, this.baseDelay * 2 ** exponent);
+    const jittered = raw * (0.7 + this.random() * 0.6);
+    return Math.max(1, Math.round(Math.min(this.maxDelay, jittered)));
+  }
+
+  private async reconnect(generation: number): Promise<void> {
+    if (generation !== this.generation) return;
+    if (this.machineId === null) return;
+    if (this.reconnectTimer !== null) return; // 已有排队的重连
+    try {
+      await this.attempt(generation);
+    } catch {
+      // 失败已在 failNow 里记账并排下一次；这里只吞掉 Promise
+    }
+  }
+
+  /* ---------- 内部：断线与清理 ---------- */
+
+  private handleClose(info: TransportCloseInfo): void {
+    this.transport = null;
+    this.rejectAllPending(new AcpError(AcpClientErrorCode.closed, info.reason || 'socket closed'));
+    this.serverRequests.clear();
+    if (this.machineId === null) {
+      this.currentPhase = 'idle';
+      return;
+    }
+    // 不清本地状态（capabilities、订阅都保留），只标重连
+    this.currentPhase = 'reconnecting';
+    this.currentReason = info.code ? `socket_closed_${info.code}` : 'socket_closed';
+    this.scheduleReconnect();
+  }
+
+  private handleTransportError(error: Error): void {
+    // 传输层错误只记原因，是否重连由 close 事件决定，避免同一个故障记两次
+    this.currentReason = reasonOf(error);
+  }
+
+  /** 关闭连接并清理所有在途请求，不触发重连。 */
+  private teardown(finalPhase: ConnectionPhase): void {
+    this.clearReconnectTimer();
+    this.generation++;
+    this.transport?.close();
+    this.transport = null;
+    this.rejectAllPending(new AcpError(AcpClientErrorCode.closed));
+    this.serverRequests.clear();
+    this.currentPhase = finalPhase;
+    if (finalPhase === 'idle') this.currentReason = undefined;
+  }
+
+  private clearReconnectTimer(): void {
+    if (this.reconnectTimer !== null) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+  }
+
+  /* ---------- 内部：帧收发 ---------- */
+
+  private handleFrame(text: string): void {
+    let message: unknown;
+    try {
+      message = JSON.parse(text);
+    } catch {
+      this.currentReason = AcpClientErrorCode.protocol;
+      return;
+    }
+    if (message === null || typeof message !== 'object') return;
+    const frame = message as {
+      id?: unknown;
+      method?: unknown;
+      result?: unknown;
+      error?: unknown;
+      params?: unknown;
+    };
+    const hasId = typeof frame.id === 'number' || typeof frame.id === 'string';
+    const hasMethod = typeof frame.method === 'string';
+
+    // 服务端发来的请求：必须应答，否则那一轮永远挂着
+    if (hasId && hasMethod) {
+      this.acceptServerRequest(frame.id as number | string, frame.method as string, frame.params);
+      return;
+    }
+    // 自己发出去请求的响应
+    if (hasId && typeof frame.id === 'number') {
+      this.settle(frame.id, frame);
+      return;
+    }
+    // 通知：无 id 带 method
+    if (!hasId && hasMethod) {
+      this.dispatch(frame.method as string, frame.params);
+    }
+  }
+
+  private acceptServerRequest(rpcId: number | string, method: string, params: unknown): void {
+    this.serverRequests.set(rpcId, { method, params });
+    if (this.serverHandlers.size === 0) {
+      // 没人接就立刻取消，宁可这轮被跳过，也不能让它挂到超时
+      this.cancelServerRequest(rpcId);
+      return;
+    }
+    for (const handler of this.serverHandlers) {
+      handler(method, params, rpcId);
+    }
+  }
+
+  private settle(id: number, frame: { result?: unknown; error?: unknown }): void {
+    const entry = this.pending.get(id);
+    if (!entry) return;
+    this.pending.delete(id);
+    if (entry.timer !== undefined) clearTimeout(entry.timer);
+    const error = frame.error;
+    if (error !== undefined && error !== null) {
+      entry.reject(toRpcError(error));
+      return;
+    }
+    entry.resolve(frame.result);
+  }
+
+  private dispatch(method: string, params: unknown): void {
+    const set = this.notifications.get(method);
+    if (!set || set.size === 0) return;
+    for (const handler of [...set]) {
+      try {
+        handler(method, params);
+      } catch {
+        // 单个订阅者抛错不能拖垮其余订阅者
+      }
+    }
+  }
+
+  /** 发一次请求；超时与断线都 reject。 */
+  private call<T>(method: string, params: unknown, timeoutMs: number): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      const transport = this.transport;
+      if (!transport) {
+        reject(new AcpError(AcpClientErrorCode.notConnected, method));
+        return;
+      }
+      // initialize 自身发在 connecting 阶段，其余请求只在 ready 后允许
+      if (method !== 'initialize' && this.currentPhase !== 'ready') {
+        reject(new AcpError(AcpClientErrorCode.notConnected, method));
+        return;
+      }
+      // 预算先算：超限的帧根本不应该写进 socket
+      try {
+        assertFrameSize(method, params);
+      } catch (error) {
+        reject(error instanceof Error ? error : new AcpError(REMOTE_REQUEST_TOO_LARGE));
+        return;
+      }
+
+      const id = this.nextId++;
+      const entry: PendingCall = {
+        method,
+        resolve: value => resolve(value as T),
+        reject,
+        timer: undefined,
+      };
+      entry.timer = setTimeout(() => {
+        if (!this.pending.has(id)) return;
+        this.pending.delete(id);
+        reject(new AcpError(AcpClientErrorCode.timeout, method));
+      }, timeoutMs);
+      this.pending.set(id, entry);
+
+      try {
+        this.sendFrame({ jsonrpc: '2.0', id, method, params });
+      } catch (error) {
+        this.pending.delete(id);
+        if (entry.timer !== undefined) clearTimeout(entry.timer);
+        reject(error instanceof Error ? error : new AcpError(AcpClientErrorCode.closed));
+      }
+    });
+  }
+
+  /** 直接写 socket；预算检查对所有出站帧生效。 */
+  private sendFrame(payload: Record<string, unknown>): void {
+    const transport = this.transport;
+    if (!transport) throw new AcpError(AcpClientErrorCode.notConnected);
+    assertPayloadSize(payload);
+    try {
+      transport.send(payload);
+    } catch (error) {
+      if (error instanceof TransportError) {
+        throw new AcpError(error.code, error.message);
+      }
+      throw error instanceof Error ? error : new AcpError(AcpClientErrorCode.closed);
+    }
+  }
+
+  private rejectAllPending(error: Error): void {
+    for (const [id, entry] of this.pending) {
+      if (entry.timer !== undefined) clearTimeout(entry.timer);
+      this.pending.delete(id);
+      entry.reject(error);
+    }
+  }
+}
+
+/* ---------------- 工具函数 ---------------- */
+
+/** 把任意错误归一成可读的 code。 */
+function reasonOf(error: unknown): string {
+  if (error instanceof AcpError) return error.code;
+  if (error instanceof TransportError) return error.code;
+  const code = (error as { code?: unknown })?.code;
+  if (typeof code === 'string') return code;
+  // 票据层会直接抛带降级码的 Error（如 invalid_device_ticket），直接透传
+  const message = (error as { message?: unknown })?.message;
+  if (typeof message === 'string' && /^[a-z][a-z0-9_]*$/.test(message)) return message;
+  return 'unknown_error';
+}
+
+/** JSON-RPC error 对象转成本地错误，保留 code/data 供上层映射文案。 */
+function toRpcError(error: unknown): AcpError {
+  if (error !== null && typeof error === 'object') {
+    const { code, message, data } = error as {
+      code?: unknown;
+      message?: unknown;
+      data?: unknown;
+    };
+    const value =
+      typeof code === 'number' ? code : typeof code === 'string' ? code : 'acp_error';
+    return new AcpError(String(value), typeof message === 'string' ? message : undefined, data);
+  }
+  return new AcpError('acp_error');
+}
+
+/** 创建客户端；生产代码只传 ticketProvider，其余为测试开关。 */
+export function createAcpClient(options: AcpClientOptions): WebSocketAcpClient {
+  return new WebSocketAcpClient(options);
+}
+
+/** 导出错误码常量，避免上层硬编码字符串。 */
+export { TransportErrorCode };
+export type { TransportCloseInfo };
