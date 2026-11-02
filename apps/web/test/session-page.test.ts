@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实 SessionPage，替换会话、工作区与设置投影。
- * [OUTPUT]: 验证远程设计只读恢复与未知状态读回、普通任务保留画布不查询本机设计；验证首条提交门禁仍保留进度；验证设计执行角色与画布归属独立；验证文件预览固定在右侧且不改写画布停靠偏好，验证交付预览与文件列表导航回调、文稿流程直接发送与草稿隔离、独立工程导航、输入布局及画布选区提示、叉掉选中容器只取消选中、快照、待响应状态、媒体生成失败提示与会话隔离及浏览器前后台同步；选区替身按协议类型声明并核对会话身份。
+ * [OUTPUT]: 验证远程设计只读恢复与未知状态读回、普通任务保留画布不查询本机设计；验证首条提交门禁仍保留进度；验证设计执行角色与画布归属独立及实际写入时每轮只展开画布一次；验证文件预览固定在右侧且不改写画布停靠偏好，验证交付预览与文件列表导航回调、文稿流程直接发送与草稿隔离、独立工程导航、输入布局及画布选区提示、叉掉选中容器只取消选中、快照、待响应状态、媒体生成失败提示与会话隔离及浏览器前后台同步；选区替身按协议类型声明并核对会话身份。
  * [POS]: 页面组合层回归入口，检查传给输入框与风格卡片的状态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -9,6 +9,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { Children, isValidElement, type ReactElement, type ReactNode } from 'react'
+import { createSourceLoader } from './helpers/load-source.ts'
 import { canvasSelectionWithoutContentNode } from '../src/features/design-canvas/canvas-groups.ts'
 import { isDesignExecutor } from '../src/features/sessions/session-status.ts'
 import type { CanvasSelection } from '@monkeyai/protocol'
@@ -359,6 +360,150 @@ test('ordinary sessions report visibility and honor explicit commands without op
   assert.equal(visibility, undefined, 'remote windows do not subscribe to the local browser')
 })
 
+test('design writes reveal the canvas once per turn without replacing panels or replaying history', () => {
+  const loader = createSourceLoader({})
+  const activity = loader.load(loader.source('entities/design-canvas/activity.ts'))
+  let remote = false, accountId = 'a', id = 's'
+  const opened: string[] = []
+  const workspace = {
+    scope: { accountId, sessionId: id }, panels: ['browser', 'files'],
+    view: { navigation: null }, restore() {}, openFile() {},
+    showTool(tool: string) { opened.push(tool); workspace.panels = [...workspace.panels, tool] },
+  }
+  const view: any = {
+    id, cwd: '/w', status: 'running', newerCursor: null, tasks: [], plan: [], files: [],
+    messages: [{ id: 'u1', role: 'user', parts: [] }], toolCalls: {},
+    expertId: 'monkeyai-design', design: { localDesignPath: '.monkeyai/design/s', designType: 'poster' },
+  }
+  const canvas = {
+    documents: { s: { nodes: [{ id: 'page', type: 'html', entry: 'artifacts/page/index.html' }] } },
+    selected: {}, setAgentBusyNodes() {},
+  }
+  const useDesignCanvas = Object.assign((select: (state: any) => unknown) => select(canvas), { getState: () => canvas })
+  const refs: Array<{ current: any }> = []
+  let cursor = 0
+  const effects: Array<() => unknown> = []
+  const dependencies: Record<string, unknown> = {
+    react: {
+      useCallback: (callback: unknown) => callback, useMemo: (factory: () => unknown) => factory(),
+      useRef: (initial: unknown) => refs[cursor++] ??= { current: initial },
+      useState: (initial: unknown) => [typeof initial === 'function' ? initial() : initial, () => {}],
+      useLayoutEffect() {},
+      useEffect: (effect: () => unknown, deps?: unknown[]) => { if (deps?.includes(workspace.panels)) effects.push(effect) },
+    },
+    'react/jsx-runtime': require('react/jsx-runtime'),
+    'react-i18next': { useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'zh-CN' } }) },
+    'react-router': { useNavigate: () => () => {}, useParams: () => ({ id }) },
+    '@/widgets/capabilities/useSessionSkillCommands': { useSessionSkillCommands: () => [] },
+    '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show() {} }) },
+    '@/features/workspace/useContextPanel': { useContextPanel: () => workspace },
+    '@/shared/session-ui-state': { readSessionUiState: () => ({}), writeSessionUiState() {} },
+    '@/shared/prefs/store': { usePrefs: (select: (state: any) => unknown) => select({ designChatSide: 'left', update() {} }) },
+    '@/entities/account/store': { useAuth: (select: (state: any) => unknown) => select({ account: { id: accountId } }) },
+    '@/features/projects/store': { useProjects: (select: (state: any) => unknown) => select({ projects: [] }) },
+    '@/features/sessions/store': { useSessions: (select: (state: any) => unknown) => select({ views: { [id]: view }, sessions: [], ready: true }) },
+    '@/features/settings/store': { useSettings: (select: (state: any) => unknown) => select({ config: { models: { all: [] } } }) },
+    '@/entities/design-canvas/store': { useDesignCanvas },
+    '@/entities/design-canvas/activity': activity,
+    '@/features/sessions/session-status': { isDesignExecutor, hasPendingStyleChoice: () => false },
+    '@/services/host': { windowTarget: () => remote ? { transport: 'relay' } : undefined },
+  }
+  const ui = new Proxy({}, { get: () => () => null })
+  const module = { exports: {} as { SessionPage?: () => unknown } }
+  new Function('require', 'exports', 'module', code)((name: string) => dependencies[name] ?? ui, module.exports, module)
+  const render = () => { cursor = 0; module.exports.SessionPage!(); effects.splice(0).forEach(effect => effect()) }
+  const call = (name: string, status = 'in_progress', input: unknown = {}) => {
+    const callId = 'call-' + Object.keys(view.toolCalls).length
+    view.toolCalls = { ...view.toolCalls, [callId]: { id: callId, name, status, input } }
+    view.messages = [...view.messages, { id: callId, role: 'assistant', parts: [{ type: 'tool_call', toolCallId: callId }] }]
+    render()
+  }
+  const nextTurn = () => {
+    workspace.panels = ['browser', 'files']
+    view.messages = [...view.messages, { id: 'u' + view.messages.length, role: 'user', parts: [] }]
+    view.status = 'running'
+    render()
+  }
+  render()
+  assert.deepEqual(opened, [], '切换到设计专家本身不展开')
+  call('canvas_get_document')
+  call('canvas_get_selection')
+  call('design_await_style_choice')
+  call('canvas_production', 'completed', { action: 'read' })
+  assert.deepEqual(opened, [], '讨论、读取和风格等待不展开')
+  call('mcp__monkeyai-canvas__canvas_create_image', 'pending')
+  assert.deepEqual(opened, [], '等待授权不算开始操作')
+  call('mcp__monkeyai-canvas__canvas_create_image', 'completed')
+  assert.deepEqual(opened, ['canvas'])
+  assert.deepEqual(workspace.panels, ['browser', 'files', 'canvas'], '保留其他面板')
+  workspace.panels = ['files']
+  call('canvas_update_node')
+  view.status = 'idle'
+  render()
+  view.status = 'running'
+  render()
+  assert.equal(opened.length, 1, '关闭后同一轮不因工具更新或暂停恢复重开')
+  nextTurn()
+  assert.equal(opened.length, 1, '上一轮的工具调用不触发新轮次')
+  call('Edit', 'in_progress', { file_path: '/w/.monkeyai/design/s/artifacts/page/index.html' })
+  assert.equal(opened.length, 2, '下一轮编辑实际页面可再次展开')
+  nextTurn()
+  workspace.panels.push('canvas')
+  call('canvas_create_text')
+  workspace.panels = []
+  call('canvas_update_node')
+  assert.equal(opened.length, 2, '首次写入时画布已打开也消耗本轮机会')
+  nextTurn()
+  view.status = 'idle'
+  call('canvas_create_text', 'completed')
+  assert.equal(opened.length, 3, '观察到运行中的轮次即使快速结束也不丢写入')
+  nextTurn()
+  view.expertId = ''
+  call('canvas_create_text')
+  assert.equal(opened.length, 3, '保留设计画布的普通专家不自动展开')
+  nextTurn()
+  view.expertId = 'monkeyai-design'
+  remote = true
+  call('canvas_create_text')
+  assert.equal(opened.length, 3, '远程设计不展开本机画布')
+  nextTurn()
+  remote = false
+  view.newerCursor = 'later'
+  call('canvas_create_text')
+  assert.equal(opened.length, 3, '浏览历史不展开')
+  view.newerCursor = null
+  nextTurn()
+  id = 'other'
+  workspace.scope = { accountId, sessionId: id }
+  render()
+  assert.equal(opened.length, 3, '其他会话不受已有工具影响')
+  call('canvas_create_text')
+  assert.equal(opened.length, 4)
+  accountId = 'b'
+  workspace.scope = { accountId, sessionId: id }
+  workspace.panels = []
+  render()
+  assert.equal(opened.length, 5, '不同账号分别记录展开机会')
+
+  nextTurn()
+  call('ExecuteCode')
+  assert.equal(opened.length, 5, '代码执行本身不算画布操作')
+  const parentToolCallId = view.messages.at(-1).parts[0].toolCallId
+  view.toolCalls = { ...view.toolCalls, nested: { id: 'nested', parentToolCallId, name: 'mcp__monkey_canvas__canvas_create_text', status: 'in_progress' } }
+  render()
+  assert.equal(opened.length, 6, '代码模式的实际内层画布写入也会触发')
+  workspace.panels = []
+  view.toolCalls = { ...view.toolCalls, nested: { ...view.toolCalls.nested, status: 'completed' } }
+  render()
+  assert.equal(opened.length, 6, '同一工具的完成更新不重开')
+
+  refs.length = 0
+  workspace.panels = []
+  view.status = 'idle'
+  render()
+  assert.equal(opened.length, 6, '重新进入已结束的历史不会自动展开')
+})
+
 test('approval and question prompts take priority while the send acknowledgement is pending', async () => {
   const Composer = () => null
   const sent: unknown[][] = [], expertChanges: string[] = []
@@ -374,7 +519,7 @@ test('approval and question prompts take priority while the send acknowledgement
       canvas.selected.s = { nodeIds, ...(focusedNodeId ? { focusedNodeId } : {}) }
     },
   }
-  const view = { id: 's', cwd: '/w', title: 'Test', status: 'running', tasks: [], plan: [], messages: [], files: [], mode: 'auto',
+  const view = { id: 's', cwd: '/w', title: 'Test', status: 'running', tasks: [], plan: [], messages: [], toolCalls: {}, files: [], mode: 'auto',
     queue: { submittingId: 'q', dispatchingId: 'q', preparing: false, paused: false, messages: [] }, ask: null as object | null, question: null as object | null }
   const dependencies: Record<string, unknown> = {
     react: { useCallback: (callback: unknown) => callback, useEffect() {}, useLayoutEffect() {}, useMemo: (factory: () => unknown) => factory(), useRef: () => ({ current: null }), useState: () => [null, () => {}] },
