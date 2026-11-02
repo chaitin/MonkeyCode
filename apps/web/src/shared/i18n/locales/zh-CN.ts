@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖浏览器、计费与设置模块的中文文案。
- * [OUTPUT]: 提供中文界面资源；专家切换保留任务，未知结果提供恢复说明，提供自由组合工作台的工具与布局操作。
+ * [OUTPUT]: 提供中文界面资源；专家切换保留任务，未知结果提供恢复说明，提供带会话归属的工具菜单与工作台布局操作。
  * [POS]: 全局中文界面文案，聚合浏览器、计费与设置模块文本。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,7 +10,7 @@ import { settingsZh } from './settings-zh-CN.ts'
 
 export default {
   workbench: {
-    title: '工作台', browser: '浏览器', files: '工作区', canvas: '画布', changes: '变更', terminal: '终端',
+    title: '工作台', tools: '工具', forSession: '{{title}}的工具', browser: '浏览器', files: '文件', canvas: '画布', changes: '变更', terminal: '终端',
     open: '打开{{name}}', close: '关闭{{name}}', layout: '面板布局', grid: '网格排列', columns: '左右排列', rows: '上下排列',
     move: '拖动调整位置，或使用方向键移动', previous: '前移{{name}}', next: '后移{{name}}', resize: '调整面板大小',
     empty: '从右上角选择工具，组合你的工作台', enableCanvas: '启用设计画布', enablingCanvas: '正在启用…',

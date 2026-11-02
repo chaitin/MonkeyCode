@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实 UI 组件、生产 CSS 与隔离的预览运行时。
- * [OUTPUT]: 提供变更范围菜单、普通目录文件列表、逐题问答、审批、普通/设计会话面板及原位切换和媒体工程的隔离验收；workbench-session 直接挂载真实 SessionPage、消息流与输入框，使用隔离状态且不连接真实账号。
+ * [OUTPUT]: 提供变更范围菜单、普通目录文件列表、逐题问答、审批、普通/设计会话面板及原位切换和媒体工程的隔离验收；工作台工具菜单位于会话标题旁；workbench-session 直接挂载真实 SessionPage、消息流与输入框，使用隔离状态且不连接真实账号。
  * [POS]: 仅测试夹具；不登录账号，不调用模型，不写真实工作区。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -148,16 +148,16 @@ function WorkbenchPreview() {
   }, [workspace.restore, workspace.showTool])
   const session = { id: workspace.scope.sessionId, title: '我的工作台', cwd: '/preview', isDefaultWorkspace: true, status: 'interrupted' as const, ask: null, question: null, files: [], tasks: [] }
   return <div className="flex" style={{ height: '100svh' }}>
-    <aside className="sidebar-tools" style={{ width: 220, flex: 'none', borderRight: '1px solid var(--border)', background: 'var(--sidebar)' }}><WorkbenchToolButtons /></aside>
+    <aside className="preview-session-sidebar" style={{ width: 'min(180px, 16vw)', flex: 'none', padding: 'min(16px, 2vw)', background: 'var(--sidebar)' }}><p className="mb-5 text-sm">我的会话</p><p className="text-sm text-muted-foreground">我的工作台</p></aside>
     <div className="chat-page design-chat-page flex h-full min-w-0 flex-1 flex-col" data-workbench-state={workspace.panels.length ? 'tools' : 'conversation'}>
     <div className={'design-session-body' + (workspace.panels.length ? '' : ' is-workbench-empty')}>
-    <div className="design-session-canvas is-workbench" hidden={!workspace.panels.length}>
+    <div className="design-session-canvas" hidden={!workspace.panels.length}>
       <WorkbenchPanels scope={workspace.scope} panels={workspace.panels} onClose={workspace.closeTool} onReorder={workspace.reorder} renderPanel={(tool, active) => tool === 'canvas'
         ? <div style={{ flex: 1, padding: 24, background: 'var(--muted)' }}><h2 style={{ marginBottom: 16 }}>自由安排你的创作空间</h2><textarea aria-label="画布草稿" defaultValue="保留未保存的画布内容" style={{ width: '100%', minHeight: 100, padding: 12, border: '1px solid var(--border)', borderRadius: 8, background: 'var(--background)' }} /></div>
         : <WorkspacePanel cwd="/preview" files={[]} fixedTab={tool} active={active} />} />
     </div>
     <div className="design-session-chat" style={workspace.panels.length ? { width: 420, minWidth: 300 } : undefined}>
-      <SessionHeader session={session} sidebarTrigger={false} />
+      <SessionHeader session={session} sidebarTrigger={false} tools={<WorkbenchToolButtons scope={workspace.scope} sessionTitle={session.title} panels={workspace.panels} layout={workspace.layout} onOpen={workspace.showTool} onClose={workspace.closeTool} onLayoutChange={workspace.setLayout} />} />
       <div className="chat-body"><div className="chat-main chat-column" style={{ padding: 24 }}><p>你可以在这里继续对话。</p><p>从上方打开需要的工具。</p></div></div>
       <div style={{ padding: 16 }}><textarea aria-label="对话草稿" defaultValue="对话始终保留" style={{ width: '100%', padding: 12, border: '1px solid var(--border)', borderRadius: 8 }} /></div>
     </div>
@@ -226,7 +226,7 @@ function Preview() {
   if (params.get('scene') === 'permission') return <PermissionPreview />
   if (params.get('scene') === 'typography') return <TypographyPreview />
   if (params.get('scene') === 'design-navigation') return <MemoryRouter initialEntries={['/sessions/navigation-preview']}><DesignNavigationPreview /></MemoryRouter>
-  if (FullSessionPage) return <div className="flex" style={{ height: '100svh' }}><MemoryRouter initialEntries={['/sessions/workbench-full']}><aside className="sidebar-tools" style={{ width: 220, flex: 'none', borderRight: '1px solid var(--border)', background: 'var(--sidebar)' }}><WorkbenchToolButtons /></aside><div className="min-w-0 flex-1"><Routes><Route path="/sessions/:id" element={<FullSessionPage />} /></Routes></div></MemoryRouter></div>
+  if (FullSessionPage) return <div className="flex" style={{ height: '100svh' }}><MemoryRouter initialEntries={['/sessions/workbench-full']}><aside className="preview-session-sidebar" style={{ width: 'min(180px, 16vw)', flex: 'none', padding: 'min(16px, 2vw)', background: 'var(--sidebar)' }}><p className="mb-5 text-sm">我的会话</p><p className="text-sm text-muted-foreground">我的工作台</p></aside><div className="min-w-0 flex-1"><Routes><Route path="/sessions/:id" element={<FullSessionPage />} /></Routes></div></MemoryRouter></div>
   if (params.get('scene') === 'workbench') return <MemoryRouter initialEntries={['/sessions/workbench-preview']}><WorkbenchPreview /></MemoryRouter>
   if (params.get('scene') === 'changes') return <MemoryRouter initialEntries={['/sessions/changes-preview']}><ChangesPreview /></MemoryRouter>
   if (params.get('scene') === 'header') return <HeaderPreview />

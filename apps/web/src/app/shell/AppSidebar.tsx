@@ -1,12 +1,12 @@
 /**
  * [INPUT]: 依赖会话与项目投影、SidebarBrand、DeviceSwitcher、SidebarUserMenu、名称表单、搜索弹窗开关和壳层传入的宽度保存回调。
- * [OUTPUT]: 提供设备切换、搜索、当前会话的五个竖排工具入口与会话导航，未打开任务也展示后台运行标记，远程设计执行置灰但允许只读查看；设备、新建会话和工具入口展开后共用一列图标、一列文字；新建入口仅展示图标与名称，点击请求聚焦输入框；会话行图标跟随当前执行专家，悬停时长标题在行内向左滚动，不展示悬浮信息卡，鼠标移到另一条对话上时之前打开的菜单收起；归档行右侧展示归档时间，鼠标停在时间上才换成三个点；提供项目操作、批量选择、底部账号卡片与侧栏调宽。
+ * [OUTPUT]: 提供设备切换、搜索与会话导航，未打开任务也展示后台运行标记，远程设计执行置灰但允许只读查看；设备与新建会话展开后共用一列图标、一列文字；会话工具由各自页头承载；新建入口仅展示图标与名称，点击请求聚焦输入框；会话行图标跟随当前执行专家，悬停时长标题在行内向左滚动，不展示悬浮信息卡，鼠标移到另一条对话上时之前打开的菜单收起；归档行右侧展示归档时间，鼠标停在时间上才换成三个点；提供项目操作、批量选择、底部账号卡片与侧栏调宽。
  * [POS]: 工作台侧栏组合层；品牌展示、底部账号卡片与项目名称表单由子组件承担，搜索本身在 SearchDialog 弹窗里。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { NavLink, useLocation, useMatch, useNavigate } from 'react-router'
+import { NavLink, useLocation, useNavigate } from 'react-router'
 import { HugeiconsIcon } from '@hugeicons/react'
 import {
   Alert02Icon,
@@ -31,7 +31,6 @@ import { SessionExpertIcon } from './SessionExpertIcon'
 import { SidebarBrand } from './SidebarBrand'
 import { useSearchable, useSearchDialog } from './search-dialog'
 import { DeviceSwitcher } from './DeviceSwitcher'
-import { WorkbenchToolButtons } from '@/features/workspace/WorkbenchPanels'
 import { NameDialog } from './NameDialog'
 import { SidebarUserMenu } from './SidebarUserMenu'
 import {
@@ -93,7 +92,6 @@ export function AppSidebar({ onResize }: { onResize?: (width: number) => void } 
   const { t } = useTranslation()
   const navigate = useNavigate()
   const { pathname } = useLocation()
-  const sessionRoute = useMatch('/sessions/:id')
   const sessions = useSessions((s) => s.sessions)
   const ready = useSessions((s) => s.ready)
   const projects = useProjects((s) => s.projects)
@@ -438,12 +436,6 @@ export function AppSidebar({ onResize }: { onResize?: (width: number) => void } 
           </SidebarMenu>
         </SidebarGroupContent>
       </SidebarGroup>
-
-      {sessionRoute && <SidebarGroup className="sidebar-section sidebar-tools shrink-0">
-        <SidebarGroupContent>
-          <WorkbenchToolButtons />
-        </SidebarGroupContent>
-      </SidebarGroup>}
 
       <SidebarContent
         className="sidebar-content"

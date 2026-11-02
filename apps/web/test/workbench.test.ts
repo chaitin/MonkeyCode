@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实工具状态、工作台面板与隔离 DOM。
- * [OUTPUT]: 验证侧栏不显示文件数量及数量不落盘、多工具共存、独立关闭、账号隔离、刷新恢复、对话框内排列菜单的共享状态、拖动/键盘排序、缩放与终端显式创建。
+ * [OUTPUT]: 验证纯图标工具入口、无会话标题的菜单与显式会话归属、独立勾选、不显示文件数量及数量不落盘、多工具共存、独立关闭、账号隔离、刷新恢复、对话框内排列菜单的共享状态、拖动/键盘排序、缩放与终端显式创建；预览工具上方不增加会话名或工具标题。
  * [POS]: 可组合工作台交互回归。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -84,50 +84,76 @@ test('layout preferences sanitize unsupported tools and invalid split sizes', t 
   assert.deepEqual(state.readSessionUiState('a:s'), { workbenchPanels: ['canvas', 'browser'], workbenchRowSizes: [30, 70] })
 })
 
-test('five tool buttons omit file counts, reflect independent state and only an explicit terminal open creates intent', async t => {
+test('session tool menu keeps independent state and only an explicit terminal open creates intent', async t => {
   const dom = createMarkdownDom()
   storage(t)
   const { createRoot } = await import('react-dom/client')
-  const scope = { accountId: 'a', sessionId: 's' }
-  let intents = 0, terminalAvailable = true
+  const scope = { accountId: 'a', sessionId: 's' }, other = { accountId: 'a', sessionId: 'other' }
+  let currentScope = scope, intents = 0, terminalAvailable = true
+  const terminalScopes: unknown[] = []
   const loader = createSourceLoader({
     '@hugeicons/core-free-icons': icons,
     'react-i18next': fakeTranslation(),
-    '@/services/terminal/index.ts': { clientTerminals: { subscribe: () => () => {}, snapshot: () => terminalAvailable, session: () => ({ firstOpen: async () => { intents++ }, report() {} }) } },
-    '@/features/workspace/useContextPanel': { useContextPanel: () => {
-      const view = store((s: any) => s.views['a:s'])
-      return { scope, view, layout: view?.layout ?? 'grid', setLayout: (layout: 'grid' | 'columns' | 'rows') => store.getState().setLayout(scope, layout), panels: view?.panels ?? [], showTool: (tool: WorkbenchTool) => store.getState().showTool(scope, tool), closeTool: (tool: WorkbenchTool) => store.getState().closeTool(scope, tool) }
-    } },
+    '@/services/terminal/index.ts': { clientTerminals: { subscribe: () => () => {}, snapshot: () => terminalAvailable, session: (target: unknown) => { terminalScopes.push(target); return { firstOpen: async () => { intents++ }, report() {} } } } },
   })
   const { useWorkspacePanel: store } = loader.load(loader.source('features/workspace/store.ts'))
   store.getState().restore(scope, true)
   store.getState().showTool(scope, 'terminal')
   const { WorkbenchToolButtons } = loader.load(loader.source('features/workspace/WorkbenchPanels.tsx'))
+  function Tools() {
+    const view = store((state: any) => state.views[currentScope.accountId + ':' + currentScope.sessionId])
+    return React.createElement(WorkbenchToolButtons, {
+      key: currentScope.sessionId, scope: currentScope, sessionTitle: currentScope.sessionId,
+      panels: view?.panels ?? [], layout: view?.layout ?? 'grid',
+      onOpen: (tool: WorkbenchTool) => store.getState().showTool(currentScope, tool),
+      onClose: (tool: WorkbenchTool) => store.getState().closeTool(currentScope, tool),
+      onLayoutChange: (layout: 'grid' | 'columns' | 'rows') => store.getState().setLayout(currentScope, layout),
+    })
+  }
   const container = document.body.appendChild(document.createElement('div')), root = createRoot(container)
   t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
-  await React.act(async () => root.render(React.createElement(WorkbenchToolButtons)))
-  assert.equal(container.querySelectorAll('button[aria-controls^="workbench-"]').length, 5)
+  await React.act(async () => root.render(React.createElement(Tools)))
+  const trigger = () => container.querySelector<HTMLButtonElement>('button')!
+  const openMenu = async () => { await React.act(async () => trigger().click()) }
+  const item = (tool: string) => document.querySelector<HTMLElement>('[role="menuitemcheckbox"][aria-controls$="-' + tool + '"]')!
+  await openMenu()
+  assert.equal(document.querySelectorAll('[role="menuitemcheckbox"][aria-controls^="workbench-"]').length, 5)
+  assert.ok(document.querySelector('.workbench-tools-menu')?.textContent?.trim().startsWith('workbench.browser'), '工具菜单直接从浏览器开始，不重复显示会话标题')
   assert.equal(intents, 0)
+  assert.equal(trigger().getAttribute('aria-label'), 'workbench.forSession title=s')
+  assert.equal(trigger().textContent?.trim(), '', '工具入口不展示文字')
+  assert.equal(trigger().querySelectorAll('svg').length, 1, '只显示一个工具图标，不带下拉箭头')
   await React.act(async () => store.getState().setChangeCount(scope, 3))
-  assert.equal(container.querySelector('.workspace-change-badge'), null, '文件数量不显示在侧栏入口')
-  const changes = container.querySelector<HTMLButtonElement>('[aria-controls$="-changes"]')!
-  assert.equal(changes.textContent, 'workbench.changes')
-  assert.equal(changes.getAttribute('aria-label')?.includes('files.changed'), false)
-  await React.act(async () => store.getState().setChangeCount(scope, 0))
-  assert.equal(container.querySelector('.workspace-change-badge'), null)
-  const button = (tool: string) => container.querySelector<HTMLButtonElement>(`[aria-controls$="-${tool}"]`)!
-  await React.act(async () => button('browser').click())
-  assert.equal(button('browser').getAttribute('aria-pressed'), 'true')
-  assert.equal(button('canvas').getAttribute('aria-pressed'), 'true')
-  await React.act(async () => button('terminal').click())
+  assert.equal(document.querySelector('.workspace-change-badge'), null, '工具菜单不显示文件数量')
+  assert.equal(item('changes').textContent, 'workbench.changes')
+  await React.act(async () => store.getState().restore(other))
+  await React.act(async () => item('browser').click())
+  assert.deepEqual(store.getState().views['a:s'].panels, ['canvas', 'terminal', 'browser'])
+  assert.deepEqual(store.getState().views['a:other'].panels, [], '工具操作使用标题所属会话，不跟随全局选中项')
+  await openMenu()
+  assert.equal(item('browser').getAttribute('aria-checked'), 'true')
+  assert.equal(item('canvas').getAttribute('aria-checked'), 'true')
+  await React.act(async () => item('terminal').click())
   assert.equal(intents, 0, '收起终端不创建进程')
-  await React.act(async () => button('terminal').click())
+  await openMenu()
+  await React.act(async () => item('terminal').click())
   assert.equal(intents, 1)
+  assert.deepEqual(terminalScopes, [scope])
   terminalAvailable = false
-  await React.act(async () => root.render(React.createElement(WorkbenchToolButtons)))
-  assert.equal(button('terminal').disabled, false, '能力消失后仍可以关闭已打开的终端')
-  await React.act(async () => button('terminal').click())
-  assert.equal(button('terminal').disabled, true)
+  await React.act(async () => root.render(React.createElement(Tools)))
+  await openMenu()
+  assert.notEqual(item('terminal').getAttribute('aria-disabled'), 'true', '能力消失后仍可以关闭已打开的终端')
+  await React.act(async () => item('terminal').click())
+  await openMenu()
+  assert.equal(item('terminal').getAttribute('aria-disabled'), 'true')
+  currentScope = other
+  await React.act(async () => root.render(React.createElement(Tools)))
+  assert.equal(trigger().getAttribute('aria-expanded'), 'false', '切换会话关闭旧菜单')
+  assert.equal(trigger().getAttribute('aria-label'), 'workbench.forSession title=other')
+  await openMenu()
+  assert.equal(item('browser').getAttribute('aria-checked'), 'false')
+  await React.act(async () => item('files').click())
+  assert.deepEqual(store.getState().views['a:other'].panels, ['files'])
 })
 
 test('pane close/reopen, reorder, layout changes and keyboard resizing preserve mounted content', async t => {
@@ -151,6 +177,7 @@ test('pane close/reopen, reorder, layout changes and keyboard resizing preserve 
     renderPanel: (tool: string, active: boolean) => React.createElement(Content, { tool, active }),
   }))
   await React.act(async () => render())
+  assert.equal(container.querySelector('.workbench')?.firstElementChild?.className, 'workbench-grid-scroll', '预览区不增加会话名或工具标题行')
   const draft = container.querySelector<HTMLTextAreaElement>('[data-tool="canvas"]')!
   draft.value = '未保存的编辑'
   await React.act(async () => container.querySelector<HTMLButtonElement>('[aria-label="workbench.close name=workbench.canvas"]')!.click())

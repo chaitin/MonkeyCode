@@ -1,56 +1,44 @@
 /**
  * [INPUT]: 多面板工作台类名与现有主题变量。
- * [OUTPUT]: 侧栏展开时竖排显示 16px 图标和名称，图标槽固定，名称不再被提示字挤开；收起时只留图标；面板标题不写画布、浏览器等文字。只使用 Chromium 108 支持的布局。深色主题下设计画布面板用和对话相同的圆角和细边，收成一张看得见的圆角矩形。磨砂灰和深色里打开的工具不用主题色，字、图标和底都是不带色相的灰，也不画主题色焦点框。这条必须写在按钮自己的样式里，不能只写在主题覆盖层，否则后加载的主题色会盖回去。
+ * [OUTPUT]: 会话页头只显示一个工具图标，无文字、下拉箭头或胶囊外框，菜单不额外展示会话标题，预览区不额外加标题，所有宽度保持同一图标入口；仅使用 Chromium 108 支持的布局。深色画布面板保留圆角细边，工具打开态使用中性灰，不随主题色染色。
  * [POS]: WorkbenchPanels 的共享样式。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-.workbench-tool-buttons { display: flex; flex-direction: column; align-items: stretch; flex: none; gap: 2px; min-width: 0; }
-.workbench-tool-button { display: flex; align-items: center; justify-content: flex-start; gap: 8px; width: 100%; height: 28px; padding: 0 8px; border: 0; border-radius: 7px; background: transparent; color: var(--muted-foreground); font-size: 15px; white-space: nowrap; cursor: pointer; }
-.workbench-tool-button > svg { width: 16px; height: 16px; flex: 0 0 16px; }
-.workbench-tool-button .session-header-action-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.workbench-tool-button[aria-pressed='true'] { color: var(--primary-text); background: var(--muted); }
+.workbench-tool-buttons { display: flex; align-items: center; flex: none; min-width: 0; }
+.workbench-tool-button { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--muted-foreground); box-shadow: none; cursor: pointer; }
+.workbench-tool-button > svg { width: 18px; height: 18px; flex: 0 0 18px; }
+.workbench-tool-button[data-active='true'] { color: var(--primary-text); background: var(--muted); }
 .workbench-tool-button:hover:not(:disabled) { color: var(--foreground); background: var(--muted); }
-/* 这条必须跟在上面两行后面。主题文件里的覆盖比这里先加载，压不住字和图标上的主题色。 */
-:root[data-theme='textured-gray'] .workbench-tool-button[aria-pressed='true'],
-:root[data-theme='textured-gray'] .workbench-tool-button[aria-pressed='true']:is(:hover, :focus, :focus-visible, :active) {
+/* 按钮样式晚于主题文件加载，打开态的中性灰必须在这里覆盖主题色。 */
+:root[data-theme='textured-gray'] .workbench-tool-button[data-active='true'],
+:root[data-theme='textured-gray'] .workbench-tool-button[data-active='true']:is(:hover, :focus, :focus-visible, :active) {
   color: oklch(0.92 0 0);
   background: oklch(0.36 0 0);
   outline: none;
 }
-:root[data-theme='textured-gray'] .workbench-tool-button[aria-pressed='true'] :is(svg, .session-header-action-label) {
+:root[data-theme='textured-gray'] .workbench-tool-button[data-active='true'] svg {
   color: oklch(0.92 0 0);
   background: transparent;
 }
-:root[data-theme='textured-gray'] .app-sidebar [data-slot='sidebar-inner'] button.workbench-tool-button[aria-pressed='true']:is(:focus, :focus-visible) {
-  outline: none;
-}
-html.dark:not([data-theme='textured-gray']) .workbench-tool-button[aria-pressed='true'],
-html.dark:not([data-theme='textured-gray']) .workbench-tool-button[aria-pressed='true']:is(:hover, :focus, :focus-visible, :active) {
+html.dark:not([data-theme='textured-gray']) .workbench-tool-button[data-active='true'],
+html.dark:not([data-theme='textured-gray']) .workbench-tool-button[data-active='true']:is(:hover, :focus, :focus-visible, :active) {
   color: oklch(0.92 0 0);
   background: oklch(0.28 0 0);
   outline: none;
 }
-html.dark:not([data-theme='textured-gray']) .workbench-tool-button[aria-pressed='true'] :is(svg, .session-header-action-label) {
+html.dark:not([data-theme='textured-gray']) .workbench-tool-button[data-active='true'] svg {
   color: oklch(0.92 0 0);
   background: transparent;
 }
-html.dark:not([data-theme='textured-gray']) .workbench-tool-button:focus-visible {
-  outline-color: oklch(0.62 0 0);
-}
+html.dark:not([data-theme='textured-gray']) .workbench-tool-button:focus-visible { outline-color: oklch(0.62 0 0); }
 .workbench-tool-button:disabled { opacity: .5; cursor: not-allowed; }
 .workbench { display: flex; flex-direction: column; height: 100%; width: 100%; min-width: 0; min-height: 0; overflow: hidden; }
-.workbench-layout-trigger { margin-top: 2px; }
 .workbench-pane-actions button { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted-foreground); cursor: pointer; }
 .workbench-pane-actions button:hover:not(:disabled) { color: var(--foreground); background: var(--muted); }
 .workbench button:focus-visible, .workbench-tool-button:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
-.workbench-layout-trigger,
-.workbench-layout-trigger:hover,
-.workbench-layout-trigger:focus,
-.workbench-layout-trigger:focus-visible,
-.workbench-layout-trigger[aria-expanded='true'] { outline: none; border: 0; box-shadow: none; }
-.workbench-layout-trigger:hover,
-.workbench-layout-trigger:focus-visible,
-.workbench-layout-trigger[aria-expanded='true'] { color: var(--foreground); background: var(--muted); }
+.workbench-tools-menu { width: 240px; max-width: calc(100vw - 24px); }
+.workbench-tool-copy { display: flex; flex-direction: column; min-width: 0; }
+.workbench-tool-unavailable { font-size: var(--text-xs); white-space: normal; color: var(--muted-foreground); }
 .workbench-grid-scroll { display: flex; flex: 1; min-width: 0; min-height: 0; overflow: auto; }
 .workbench-grid { position: relative; display: grid; flex: 1; min-width: 0; min-height: 0; gap: 8px; }
 .workbench-pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; border: 0; border-radius: 12px; background: var(--background); box-shadow: none; }

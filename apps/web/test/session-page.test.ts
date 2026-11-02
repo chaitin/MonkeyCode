@@ -128,7 +128,9 @@ test('text workflow, delivery preview and file list navigation preserve the comp
   assert.equal(chat.props.hidden, undefined, '不提供关闭或隐藏对话框的状态')
   const header = findElement(chat, Header)!
   assert.ok(header, '对话框顶栏仍然展示子任务')
-  assert.equal(header.props.tools, undefined, '五个工具入口在侧栏，不放在对话框顶栏')
+  assert.equal(header.props.tools.type, Tools, '会话标题旁展示工具菜单')
+  assert.equal(header.props.tools.props.scope, workspace.scope, '工具入口显式绑定当前会话')
+  assert.equal(header.props.tools.props.onOpen, workspace.showTool)
   assert.equal(header.props.designChat, undefined, '不渲染关闭对话按钮')
   workspace.panels = []
   const onlyChat = module.exports.SessionPage!()
