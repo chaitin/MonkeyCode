@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 @monkeyai/ui 的 shadcn.css 与 theme.css、emboss.css、真实偏好仓库、外观设置分区与 ThemeProvider。
- * [OUTPUT]: 验证预设色值、文案、对比度和主题隔离，以及自定义取色、色号、草稿、跨主题切换与根变量清理。浮雕主题下设置弹窗内部控件保持平面，磨砂灰外框浮雕不因此取消。冰川蓝正文是不带色相的中性灰，并关闭液晶亚像素，避免重影；深度不压成近黑，设置弹窗打开时正文和说明比外壳更深，仍不带色相，侧栏不跟随；设备名和新建会话比任务标题浅一档，任务标题只比正文浅一点；带选择按钮的组合框聚焦时仍保留和普通输入槽同一档凹槽；冰川蓝账户卡片不套紧凑列表的 3px 内边距，查看积分用菜单浅边；冰川蓝浮雕变量不再带模糊半径，用户气泡不描边，比阅读面略浅，靠一点向下的阴影分开。创建任务的底角覆盖必须直接挂在根节点上，不能再写一层 html，否则纸色会从左右下角露出来。冰川蓝创建任务卡片常驻一条很淡的实色边，悬浮和输入时加深，选择器同样直接挂在根节点上。磨砂灰和深色侧栏打开的工具选中不用主题色，底和字都是不带色相的灰，也不画主题色焦点框；按钮自己的样式在主题覆盖之后仍保持这一档，图标和名称不再单独留主题色。
+ * [OUTPUT]: 验证预设色值、文案、对比度和主题隔离，以及自定义取色、色号、草稿、跨主题切换与根变量清理。浮雕主题下设置弹窗内部控件保持平面，磨砂灰外框浮雕不因此取消。冰川蓝正文是不带色相的中性灰，并关闭液晶亚像素，避免重影；深度不压成近黑，设置弹窗打开时正文和说明比外壳更深，仍不带色相，侧栏不跟随；设备名和新建会话比任务标题浅一档，任务标题只比正文浅一点；带选择按钮的组合框聚焦时仍保留和普通输入槽同一档凹槽；冰川蓝账户卡片不套紧凑列表的 3px 内边距，查看积分用菜单浅边；冰川蓝和磨砂灰账户卡片按窗口可用高度展开，不套紧凑列表的 320px 高度上限；冰川蓝浮雕变量不再带模糊半径，用户气泡不描边，比阅读面略浅，靠一点向下的阴影分开。创建任务的底角覆盖必须直接挂在根节点上，不能再写一层 html，否则纸色会从左右下角露出来。冰川蓝创建任务卡片常驻一条很淡的实色边，悬浮和输入时加深，选择器同样直接挂在根节点上。磨砂灰和深色侧栏打开的工具选中不用主题色，底和字都是不带色相的灰，也不画主题色焦点框；按钮自己的样式在主题覆盖之后仍保持这一档，图标和名称不再单独留主题色。
  * [POS]: 主题色的回归测试；改色值或增删颜色后都要跑。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -601,6 +601,26 @@ test('custom colors remain readable for pale, saturated and neutral input colors
       }
     }
   }
+})
+
+test('embossed account cards use the available height without disabling overflow', () => {
+  const css = readFileSync(new URL('../src/app/emboss.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+  const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+  const card = rules.find(([, selector, body]) =>
+    selector!.includes(".sidebar-account-card[data-slot='dropdown-menu-content']") &&
+    /max-height:\s*var\(--available-height\);/.test(body!))
+  assert.ok(card, 'account cards are capped by the viewport, not the compact list height')
+  for (const theme of ['century-blue', 'textured-gray']) {
+    assert.ok(card[1]!.includes(`[data-theme='${theme}']`), `${theme} uses the same account card height`)
+  }
+  const compact = rules.find(([, selector, body]) =>
+    selector!.includes("[data-slot='dropdown-menu-sub-content']") &&
+    /max-height:\s*min\(320px, var\(--available-height, 320px\)\);/.test(body!))
+  assert.ok(compact, 'compact menus retain their existing height limit')
+  assert.ok(compact.index! < card.index!, 'account card height overrides the compact menu limit')
+  assert.doesNotMatch(card[2]!, /overflow(?:-y)?:\s*(?:hidden|clip);/, 'small windows must still be able to scroll')
+  const dropdown = readFileSync(new URL('../../../packages/ui/src/components/dropdown-menu.tsx', import.meta.url), 'utf8')
+  assert.match(dropdown, /overflow-y-auto/, 'the shared menu keeps scrolling when the viewport is too short')
 })
 
 test('glacier blue account card does not inherit the compact list skin', () => {

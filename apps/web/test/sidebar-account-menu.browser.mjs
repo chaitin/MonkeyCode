@@ -1,0 +1,108 @@
+/**
+ * [INPUT]: 真实工作台、账户菜单、主题 Provider、积分夹具和隔离 Chromium。
+ * [OUTPUT]: 验证四种主题账户卡片完整展开，冰川蓝与磨砂灰相互切换无多余滚动条，窄矮窗口可滚动到底，五项主题菜单保留。
+ * [POS]: node apps/web/test/sidebar-account-menu.browser.mjs；只访问本机夹具，截图保存临时目录。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import assert from 'node:assert/strict'
+import { existsSync, mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { chromium } from 'playwright'
+import { createServer } from 'vite'
+
+const root = fileURLToPath(new URL('..', import.meta.url))
+const output = mkdtempSync(join(tmpdir(), 'monkeyai-account-menu-'))
+const server = await createServer({ root, configFile: join(root, 'vite.config.ts'), logLevel: 'error', server: { host: '127.0.0.1', port: 0, watch: null } })
+const background = { image: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="900"><rect width="1200" height="900" fill="#6aa6cb"/></svg>'), opacity: 30, blur: 4 }
+const errors = [], external = []
+let browser
+try {
+  await server.listen()
+  const executablePath = [process.env.CHROME_PATH, chromium.executablePath(), '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find(path => path && existsSync(path))
+  assert.ok(executablePath, '需要本机 Chromium，可用 CHROME_PATH 指定')
+  browser = await chromium.launch({ executablePath, headless: true })
+  console.log(`账户菜单验收截图：${output}`)
+  for (const theme of ['light', 'dark', 'century-blue', 'textured-gray']) for (const withWallpaper of [false, true]) {
+    const name = `${theme}-${withWallpaper ? 'wallpaper' : 'plain'}`
+    const context = await browser.newContext({ viewport: { width: 1200, height: 900 }, reducedMotion: 'reduce' })
+    await context.addInitScript(value => localStorage.setItem('monkeyai.prefs', JSON.stringify({ customBackground: value })), withWallpaper ? background : null)
+    await context.route('**/*', route => {
+      const url = route.request().url()
+      if (/^https?:/.test(url) && !url.startsWith(server.resolvedUrls.local[0])) { external.push(url); return route.abort() }
+      return route.continue()
+    })
+    const page = await context.newPage()
+    page.on('pageerror', error => errors.push(error.message))
+    await page.goto(`${server.resolvedUrls.local[0]}test/session-controls-preview.html?background&scene=session&sidebar&theme=${theme}`)
+    await page.locator('.conversation-composer').waitFor()
+    await page.waitForFunction(expected => {
+      const root = document.documentElement
+      const named = expected === 'century-blue' || expected === 'textured-gray' ? expected : ''
+      return (root.dataset.theme ?? '') === named && root.classList.contains('dark') === (expected === 'dark' || expected === 'textured-gray')
+    }, theme)
+    await page.evaluate(async () => {
+      const { useBilling } = await import('/src/features/billing/store.ts')
+      useBilling.setState({
+        overview: { account: { id: 'preview-credit', user_id: 'me', balance: '10000', quota: '10000', period_start_at: '2026-11-01T00:00:00Z', period_end_at: '2026-12-01T00:00:00Z' }, policy: { enabled: true }, fetchedAt: '2026-11-02T00:00:00Z' },
+        overviewIssue: null,
+        refreshOverview: async () => {},
+      })
+    })
+    const trigger = page.locator('.sidebar-user-button')
+    const menu = page.locator('.sidebar-account-card[role="menu"]')
+    const checkExpanded = async () => {
+      await menu.waitFor()
+      const size = await menu.evaluate(node => ({ height: node.clientHeight, content: node.scrollHeight, overflowX: getComputedStyle(node).overflowX }))
+      assert.ok(size.height > 320, `${name}：带余额的账户卡片不受紧凑菜单高度限制`)
+      assert.equal(size.content, size.height, `${name}：窗口放得下时没有纵向滚动条`)
+      assert.equal(size.overflowX, 'hidden', `${name}：不出现横向滚动条`)
+    }
+    await trigger.click()
+    await checkExpanded()
+    await menu.getByRole('menuitem', { name: '主题', exact: true }).hover()
+    const themes = page.locator('[data-slot="dropdown-menu-sub-content"]')
+    await themes.waitFor()
+    assert.equal(await themes.getByRole('menuitemradio').count(), 5, '主题子菜单保留全部五个选项')
+    if (theme === 'century-blue' || theme === 'textured-gray') {
+      const next = theme === 'century-blue' ? 'textured-gray' : 'century-blue'
+      await themes.getByRole('menuitemradio', { name: next === 'textured-gray' ? '磨砂灰' : '冰川蓝', exact: true }).click()
+      await page.waitForFunction(expected => document.documentElement.dataset.theme === expected, next)
+      await checkExpanded()
+      await page.keyboard.press('Escape')
+      await themes.waitFor({ state: 'hidden' })
+    } else {
+      await page.keyboard.press('Escape')
+      await themes.waitFor({ state: 'hidden' })
+    }
+    await page.screenshot({ path: join(output, `${name}-expanded.png`), animations: 'disabled' })
+    await page.setViewportSize({ width: 800, height: 360 })
+    await page.waitForFunction(() => {
+      const node = document.querySelector('.sidebar-account-card')
+      if (!node) return false
+      const bounds = node.getBoundingClientRect()
+      return node.scrollHeight > node.clientHeight && bounds.top >= 0 && bounds.bottom <= innerHeight && bounds.left >= 0 && bounds.right <= innerWidth
+    })
+    await menu.hover()
+    await page.mouse.wheel(0, 10000)
+    await page.waitForFunction(() => {
+      const node = document.querySelector('.sidebar-account-card')
+      return node.scrollTop + node.clientHeight >= node.scrollHeight - 1
+    })
+    const logout = await menu.getByRole('menuitem', { name: '退出登录', exact: true }).boundingBox()
+    const bounds = await menu.boundingBox()
+    assert.ok(logout.y >= bounds.y && logout.y + logout.height <= bounds.y + bounds.height, '滚动后退出登录完整可见')
+    await page.screenshot({ path: join(output, `${name}-small.png`), animations: 'disabled' })
+    await page.keyboard.press('Escape')
+    await menu.waitFor({ state: 'hidden' })
+    await context.close()
+    console.log(`通过 ${name}`)
+  }
+  assert.deepEqual(errors, [], '无页面错误')
+  assert.deepEqual(external, [], '不访问外部网络')
+  console.log(`账户菜单浏览器验收通过，截图：${output}`)
+} finally {
+  await browser?.close()
+  await server.close()
+}
