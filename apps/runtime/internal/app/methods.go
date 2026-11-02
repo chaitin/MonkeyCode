@@ -97,6 +97,7 @@ func (a *App) registerMethods() {
 	a.registerResources()
 	a.registerDesignResources()
 	a.registerDeviceService()
+	a.registerPairing()
 	a.registerOperations()
 	a.registerInteractionOperations()
 	a.registerUploads()

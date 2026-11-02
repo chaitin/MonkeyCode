@@ -277,6 +277,17 @@ var methodFields = map[string][]fieldRule{
 	"_monkeyai/device/remote/power": {
 		{Key: "state", Enum: []string{"suspend", "resume"}},
 	},
+	"_monkeyai/pairing/create": {},
+	"_monkeyai/pairing/status": {
+		{Key: "pairingId", Type: "string"},
+	},
+	"_monkeyai/pairing/approve": {
+		{Key: "pairingId", Type: "string"},
+		{Key: "userCode", Type: "string"},
+	},
+	"_monkeyai/pairing/cancel": {
+		{Key: "pairingId", Type: "string"},
+	},
 	"_monkeyai/gateway/image-model": {
 		{Key: "sessionId", Type: "string", Optional: true},
 		{Key: "modelId", Type: "string", Optional: true},

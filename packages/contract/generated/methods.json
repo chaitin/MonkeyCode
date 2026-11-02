@@ -1185,6 +1185,57 @@
       }
     },
     {
+      "name": "_monkeyai/pairing/create",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "创建一次性手机配对，返回二维码内容与 60 秒有效期；只给宿主能力连接，secret 不落日志",
+      "params": {
+        "fields": {}
+      }
+    },
+    {
+      "name": "_monkeyai/pairing/status",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "读取配对状态与已加入的设备摘要；只返回脱敏字段，不含任何凭据",
+      "params": {
+        "fields": {
+          "pairingId": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/pairing/approve",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "提交用户在手机上看到的 8 位配对码；错 5 次整条配对作废",
+      "params": {
+        "fields": {
+          "pairingId": {
+            "type": "string"
+          },
+          "userCode": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/pairing/cancel",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "丢弃本地配对会话；服务端记录随 TTL 过期",
+      "params": {
+        "fields": {
+          "pairingId": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
       "name": "_monkeyai/gateway/image-model",
       "direction": "client→runtime",
       "kind": "request",
