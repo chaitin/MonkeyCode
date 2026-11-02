@@ -1,10 +1,10 @@
 /**
  * [INPUT]: 依赖设置目录里的专家摘要、会话资源状态、界面语言、资源头像与共享 Tooltip。
- * [OUTPUT]: 用头像标出当前执行专家；通用助理与设计专家使用内置头像，其余无头像专家显示名称首字，支持同任务切换菜单，或新建草稿的清除入口。
+ * [OUTPUT]: 名称放不下时只展示头像，空间恢复后显示全名；用头像标出当前执行专家；通用助理与设计专家使用内置头像，其余无头像专家显示名称首字，支持同任务切换菜单，或新建草稿的清除入口。
  * [POS]: 专家入口；切换只提交用户选择，当前角色始终以会话已确认身份为准。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Cancel01Icon } from '@hugeicons/core-free-icons'
@@ -34,6 +34,33 @@ export function ExpertChip({ sessionId, expertId, configurationRevision, disable
   const activeId = useSnapshot ? resources.expert?.id ?? '' : expertId ?? ''
   const expert = useLocalizedExpert((useSnapshot ? resources.expert : undefined) ?? config?.expertSummaries.find(e => e.id === activeId))
   const name = expert?.name ?? (activeId || t('home.generalExpert'))
+  const nameRef = useRef<HTMLSpanElement>(null)
+  useLayoutEffect(() => {
+    const label = nameRef.current
+    const chip = label?.parentElement
+    if (!label || !chip) return
+    const measure = () => {
+      // 先恢复名称的正常布局，避免收起后的宽度让名称永久无法恢复。
+      chip.removeAttribute('data-avatar-only')
+      if (label.clientWidth > 0 && label.scrollWidth > label.clientWidth) {
+        chip.setAttribute('data-avatar-only', '')
+      }
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    const toolbar = chip.closest('.composer-toolbar')
+    if (toolbar) {
+      observer.observe(toolbar)
+      toolbar.querySelectorAll('.composer-actions, .composer-tools > *').forEach(element => {
+        if (element !== chip && !element.contains(chip)) observer.observe(element)
+      })
+    }
+    document.fonts?.addEventListener('loadingdone', measure)
+    return () => {
+      observer.disconnect()
+      document.fonts?.removeEventListener('loadingdone', measure)
+    }
+  }, [name, onSelect, onClear, Boolean(expert)])
   const avatar = <ResourceAvatar kind="expert" id={activeId} path={expert?.avatar_path} className="composer-expert-avatar"
     fallback={<span className="composer-expert-avatar composer-expert-initial" aria-hidden="true">{name.slice(0, 1).toLocaleUpperCase()}</span>} />
   if (onSelect) {
@@ -43,7 +70,7 @@ export function ExpertChip({ sessionId, expertId, configurationRevision, disable
         <TooltipTrigger render={<DropdownMenuTrigger disabled={disabled || !config} aria-label={roleLabel}
           render={<Button type="button" variant="ghost" size="xs" className="composer-expert" />} />}>
           {avatar}
-          <span className="composer-expert-name">{name}</span>
+          <span ref={nameRef} className="composer-expert-name">{name}</span>
         </TooltipTrigger>
         <TooltipContent side="top" align="start" sideOffset={8} className="composer-tooltip">{roleLabel}</TooltipContent>
       </Tooltip>
@@ -59,7 +86,7 @@ export function ExpertChip({ sessionId, expertId, configurationRevision, disable
   return <Tooltip>
     <TooltipTrigger render={<span className="composer-expert" tabIndex={onClear ? undefined : 0} />}>
       {avatar}
-      <span className="composer-expert-name" aria-hidden="true">{expert.name}</span>
+      <span ref={nameRef} className="composer-expert-name" aria-hidden="true">{expert.name}</span>
       <span className="sr-only">{label}</span>
       {onClear && <button type="button" className="composer-expert-clear" disabled={disabled}
         aria-label={t('capabilities.experts.useGeneral')} onClick={onClear}>

@@ -634,7 +634,7 @@ button.composer-options:is(:hover, [aria-expanded='true'], [data-popup-open]) {
   --composer-tool-fg: var(--foreground);
 }
 
-/* 专家标识：选中态用主题色底和次级按钮区分开；名称过长截断，完整说明在 title 里。 */
+/* 专家标识：选中态用主题色底和次级按钮区分开；名称放不下时只显示头像，完整名称在悬停提示里。 */
 .composer-expert {
   display: inline-flex;
   align-items: center;
@@ -690,6 +690,9 @@ button.composer-expert > .composer-expert-avatar {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.composer-expert[data-avatar-only] .composer-expert-name {
+  display: none;
 }
 .composer-expert-clear {
   display: grid;
