@@ -288,6 +288,7 @@ accountId = user.id，地址变化不重新生成 ID 或更换 profile 目录。
 
 ```
 登录     壳运行 monkeyai-runtime login：运行时在 127.0.0.1 起临时端口接收回调 → 壳用系统浏览器打开它报出的 {server}/oauth/authorize（PKCE S256）
+         → 临时授权链接按请求交给发起页面，等待期间可复制到本机浏览器；取消也核对请求与主 frame，旧页面不会取消新登录；取消、结束或页面卸载即清除链接
          → 回调带 code → 运行时换 token、报出用户 → 壳定下 profile 与数据密钥 → 运行时把 token 封进 credentials.enc.json
          → serve 到期前主动刷新，被 401 拒掉时先看文件再续期一次；壳从头到尾不经手 token
 配置     运行时分别轮询 GET /api/v1/models、rules、skills、experts、connectors（启动后一次，之后约 5 分钟一次，支持手动刷新）

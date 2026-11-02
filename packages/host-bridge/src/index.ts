@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖协议类型、工作区宿主契约和公开品牌读取函数。
- * [OUTPUT]: 提供 HostApi、设备别名写入、Linux 安装入口与下载命令回执、读取与 ACP 超时诊断、共享缩放与背景校验及可选宿主能力；PPTX 原样另存与生成校验分离。
+ * [OUTPUT]: 提供 HostApi、LoginRequest 的临时授权链接与取消归属、设备别名写入、Linux 安装入口与下载命令回执、读取与 ACP 超时诊断、共享缩放与背景校验及可选宿主能力；PPTX 原样另存与生成校验分离。
  * [POS]: 前端与 Electron preload 的宿主边界；会话数据另走 ACP 与 HTTP。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -276,6 +276,12 @@ export interface Account {
   lastUsedAt: string
 }
 
+/** 本次登录的关联标识与链接回调；取消操作必须携带同一个 requestId。 */
+export interface LoginRequest {
+  requestId: string
+  onAuthorize(url: string): void
+}
+
 export interface AuthStatus {
   loggedIn: boolean
   /** 当前账号；未登录时为 null */
@@ -373,17 +379,18 @@ export interface HostApi {
   getBranding(server: ServerConfig): Promise<Branding | null>
   /**
    * 登录到指定服务器。宿主负责整个流程：在 127.0.0.1 上临时监听回调、用系统浏览器打开授权页、
-   * PKCE 换 token、拉用户信息、凭证加密落盘。前端只拿到结果；登录成功即创建或激活对应账号的 profile。
+   * PKCE 换 token、拉用户信息、凭证加密落盘。request.onAuthorize 只接收本次临时授权链接，供手动复制；不含 token。
+   * 登录成功即创建或激活对应账号的 profile；链接只保留到本次登录结束。
    * 用户在浏览器里没完成时会一直等，直到 cancelLogin 或超时（5 分钟）。
    */
-  login(server: ServerConfig): Promise<AuthStatus>
-  /** 取消正在等待浏览器回调的登录；没有进行中的登录时无事发生 */
-  cancelLogin(): Promise<void>
+  login(server: ServerConfig, request?: LoginRequest): Promise<AuthStatus>
+  /** 取消指定请求；旧请求和其他页面的请求不影响当前登录。省略标识兼容旧调用方的全局取消。 */
+  cancelLogin(requestId?: string): Promise<void>
   /** 退出当前账号：解绑当前指针，凭证作废，本地数据保留 */
   logout(): Promise<AuthStatus>
   listAccounts(): Promise<AccountList>
-  /** 切换到本机已登录过的账号，不需要重新走登录 */
-  switchAccount(id: string): Promise<AuthStatus>
+  /** 切换本机账号；凭据已退出时重新登录，request.onAuthorize 接收本次临时授权链接。 */
+  switchAccount(id: string, request?: LoginRequest): Promise<AuthStatus>
   /** 把账号从本机账号列表移除并作废凭证；`deleteData` 为真时连它的全部本地数据一起删，否则数据保留给下次登录 */
   removeAccount(id: string, options?: RemoveAccountOptions): Promise<AccountList>
   /** 用系统浏览器打开外部链接 */

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖登录页面、真实账号 store 与可控宿主替身。
- * [OUTPUT]: 验证登录、品牌、添加账号返回，以及证书错误提示与失败账号的地址回填。
+ * [OUTPUT]: 验证登录、复制反馈的异步顺序与手动回退、按请求取消和旧链接隔离、品牌及失败账号的地址回填。
  * [POS]: 登录入口的交互回归；不打开系统浏览器。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -8,7 +8,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import * as React from 'react'
-import type { Account, AuthStatus, ServerConfig, ServerKind } from '@monkeyai/host-bridge'
+import type { Account, AuthStatus, LoginRequest, ServerConfig, ServerKind } from '@monkeyai/host-bridge'
 import * as protocol from '@monkeyai/protocol'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
@@ -17,7 +17,7 @@ import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
 const account = (id: string, name: string, kind: ServerKind, url: string): Account =>
   ({ id, server: { kind, url }, user: { id, name }, lastUsedAt: '2026-01-01T00:00:00.000Z' })
 
-async function fixture(t: any, options: { signedIn?: string; pendingSwitch?: boolean; hostKind?: string; brandingFailure?: Error; loginFailure?: Error; switchFailure?: Error } = {}) {
+async function fixture(t: any, options: { signedIn?: string; pendingSwitch?: boolean; pendingLogin?: boolean; clipboardFailure?: boolean; writeClipboard?: (url: string) => Promise<void>; hostKind?: string; brandingFailure?: Error; loginFailure?: Error; switchFailure?: Error } = {}) {
   const dom = createMarkdownDom()
   const window = document.defaultView!
   const globals = ['HTMLInputElement', 'HTMLButtonElement', 'HTMLDivElement', 'HTMLAnchorElement', 'SVGElement', 'Document', 'ShadowRoot']
@@ -33,11 +33,26 @@ async function fixture(t: any, options: { signedIn?: string; pendingSwitch?: boo
   let currentId: string | null = options.signedIn ?? null
   const calls: string[] = []
   const loginServers: ServerConfig[] = []
+  const authorizationCallbacks: Array<(url: string) => void> = []
+  const loginRequestIds: string[] = []
+  const cancelledRequestIds: Array<string | undefined> = []
+  const copiedLinks: string[] = []
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (url: string) => {
+    if (options.clipboardFailure) throw new Error('clipboard unavailable')
+    await options.writeClipboard?.(url)
+    copiedLinks.push(url)
+  } } })
   let cancelSwitch: ((error: Error) => void) | undefined
+  let finishLogin: (() => void) | undefined
   const status = (): AuthStatus => {
     const current = accounts.find(a => a.id === currentId) ?? null
     return { loggedIn: current !== null, account: current, lastServer: current?.server ?? accounts[0]!.server }
   }
+  const waitForAuthorization = (request?: LoginRequest) => new Promise<AuthStatus>((resolve, reject) => {
+    if (request) { authorizationCallbacks.push(request.onAuthorize); loginRequestIds.push(request.requestId) }
+    cancelSwitch = reject
+    finishLogin = () => { currentId = 'li'; resolve(status()) }
+  })
   const host = {
     kind: options.hostKind ?? 'electron',
     getAuthStatus: async () => status(),
@@ -48,15 +63,15 @@ async function fixture(t: any, options: { signedIn?: string; pendingSwitch?: boo
         : server.kind === 'private' ? { productName: '百智办公', workspaceName: '长亭科技' } : null
     },
     listAccounts: async () => ({ accounts: accounts.map(a => ({ ...a, loggedIn: !signedOut.has(a.id) })), currentId }),
-    login: async (server: ServerConfig) => { loginServers.push(server); calls.push(`login ${server.url}`); if (options.loginFailure) throw options.loginFailure; currentId = 'li'; return status() },
-    switchAccount: async (id: string) => {
+    login: async (server: ServerConfig, request?: LoginRequest) => { loginServers.push(server); calls.push(`login ${server.url}`); if (options.loginFailure) throw options.loginFailure; if (options.pendingLogin) return waitForAuthorization(request); currentId = 'li'; return status() },
+    switchAccount: async (id: string, request?: LoginRequest) => {
       calls.push(`switch ${id}`)
       if (options.switchFailure) throw options.switchFailure
-      if (options.pendingSwitch) return new Promise<AuthStatus>((_resolve, reject) => { cancelSwitch = reject })
+      if (options.pendingSwitch) return waitForAuthorization(request)
       currentId = id
       return status()
     },
-    cancelLogin: async () => { calls.push('cancelLogin'); cancelSwitch?.(new protocol.CodedError(protocol.ErrorCode.loginCancelled)) },
+    cancelLogin: async (requestId?: string) => { calls.push('cancelLogin'); cancelledRequestIds.push(requestId); cancelSwitch?.(new protocol.CodedError(protocol.ErrorCode.loginCancelled)) },
     openExternal: async () => {},
   }
   const navigations: { to: unknown; replace: unknown }[] = []
@@ -74,8 +89,9 @@ async function fixture(t: any, options: { signedIn?: string; pendingSwitch?: boo
   const root = createRoot(container)
   const { useAuth } = loader.load(loader.source('entities/account/store.ts'))
   const { LoginPage } = loader.load(loader.source('pages/LoginPage.tsx'))
+  const unmount = async () => { await React.act(async () => root.unmount()) }
   t.after(async () => {
-    await React.act(async () => root.unmount())
+    await unmount()
     globals.forEach((name, index) => previous[index] ? Object.defineProperty(globalThis, name, previous[index]!) : Reflect.deleteProperty(globalThis, name))
     dom.close()
   })
@@ -83,7 +99,9 @@ async function fixture(t: any, options: { signedIn?: string; pendingSwitch?: boo
   await React.act(async () => root.render(React.createElement(LoginPage)))
 
   return {
-    calls, navigations, loginServers,
+    calls, navigations, loginServers, loginRequestIds, cancelledRequestIds, copiedLinks, unmount,
+    authorize: async (url: string, index = authorizationCallbacks.length - 1) => { await React.act(async () => { authorizationCallbacks[index]?.(url) }) },
+    finish: async (error?: Error) => { await React.act(async () => { if (error) cancelSwitch?.(error); else finishLogin?.() }) },
     trust: () => document.querySelector<HTMLButtonElement>('[role="checkbox"]'),
     refreshBranding: async () => { await React.act(async () => { window.dispatchEvent(new window.Event('focus')) }) },
     text: () => document.body.textContent ?? '',
@@ -104,6 +122,82 @@ async function fixture(t: any, options: { signedIn?: string; pendingSwitch?: boo
     },
   }
 }
+
+test('授权链接就绪后可复制，取消与新登录隔离旧回调和复制反馈', async t => {
+  const f = await fixture(t, { pendingLogin: true })
+  await f.click(f.submit())
+  assert.equal(f.button('login.copyLink'), undefined, '发现期间没有可复制的链接')
+  assert.ok(f.text().includes('login.preparing'))
+  const first = 'https://ai.acme.com/oauth/authorize?state=first&code_challenge=pkce'
+  await f.authorize(first)
+  await f.click(f.button('login.copyLink'))
+  assert.deepEqual(f.copiedLinks, [first])
+  assert.ok(f.button('login.linkCopied'))
+  await f.click(f.button('login.cancel'))
+  assert.deepEqual(f.cancelledRequestIds, [f.loginRequestIds[0]], '显式取消绑定原登录')
+  await f.authorize(first)
+  assert.equal(f.button('login.linkCopied'), undefined)
+  assert.equal(f.button('login.copyLink'), undefined)
+  await f.click(f.submit())
+  assert.notEqual(f.loginRequestIds[0], f.loginRequestIds[1])
+  await f.authorize(first, 0)
+  assert.equal(f.button('login.copyLink'), undefined, '旧登录不能向新等待状态写入链接')
+  const second = 'https://ai.acme.com/oauth/authorize?state=second&code_challenge=pkce'
+  await f.authorize(second)
+  await f.click(f.button('login.copyLink'))
+  assert.deepEqual(f.copiedLinks, [first, second])
+  await f.finish()
+  await f.authorize(second)
+  assert.equal(f.button('login.linkCopied'), undefined)
+  assert.equal(f.submit().disabled, false)
+  assert.deepEqual(f.navigations, [{ to: '/', replace: true }])
+})
+
+test('剪贴板失败提供可选中的完整链接，超时后清除复制入口', async t => {
+  const f = await fixture(t, { pendingLogin: true, clipboardFailure: true })
+  await f.click(f.submit())
+  const link = 'https://ai.acme.com/oauth/authorize?state=manual&code_challenge=pkce'
+  await f.authorize(link)
+  await f.click(f.button('login.copyLink'))
+  assert.ok(f.text().includes('login.copyFailed'))
+  assert.equal(f.button('login.linkCopied'), undefined)
+  const input = document.querySelector<HTMLInputElement>('input[aria-label="login.link"]')!
+  assert.equal(input.readOnly, true)
+  assert.equal(input.value, link)
+  await React.act(async () => input.focus())
+  assert.equal(input.selectionStart, 0)
+  assert.equal(input.selectionEnd, link.length)
+  await f.finish(new protocol.CodedError(protocol.ErrorCode.loginTimeout))
+  await f.authorize(link)
+  assert.equal(document.querySelector('input[aria-label="login.link"]'), null)
+  assert.equal(f.button('login.copyLink'), undefined)
+  assert.ok(f.text().includes('errors.codes.login_timeout'))
+})
+
+test('连续复制时旧失败不能覆盖最近一次复制成功的反馈', async t => {
+  const writes: Array<{ resolve: () => void; reject: (error: Error) => void }> = []
+  const f = await fixture(t, { pendingLogin: true, writeClipboard: () => new Promise<void>((resolve, reject) => { writes.push({ resolve, reject }) }) })
+  await f.click(f.submit())
+  await f.authorize('https://ai.acme.com/oauth/authorize?state=copy-race')
+  await f.click(f.button('login.copyLink'))
+  await f.click(f.button('login.copyLink'))
+  await React.act(async () => { writes[1]!.resolve() })
+  assert.ok(f.button('login.linkCopied'))
+  await React.act(async () => { writes[0]!.reject(new Error('earlier copy failed')) })
+  assert.ok(f.button('login.linkCopied'), '最近一次成功不能被早先失败改写')
+  assert.equal(f.text().includes('login.copyFailed'), false)
+})
+
+test('离开登录页中止等待，迟到链接不再更新界面', async t => {
+  const f = await fixture(t, { pendingLogin: true })
+  await f.click(f.submit())
+  await f.authorize('https://ai.acme.com/oauth/authorize?state=unmount')
+  await f.unmount()
+  await f.authorize('https://ai.acme.com/oauth/authorize?state=late')
+  assert.deepEqual(f.calls, ['login https://ai.acme.com', 'cancelLogin'])
+  assert.deepEqual(f.cancelledRequestIds, f.loginRequestIds, '页面卸载只取消自己的请求')
+  assert.equal(f.text(), '')
+})
 
 test('正常证书不显示例外入口，品牌随地址变化', async t => {
   const f = await fixture(t)

@@ -1,17 +1,31 @@
 /**
  * [INPUT]: 依赖 Electron IPC、注入的文件路径函数、宿主能力与 HostApi 契约。
- * [OUTPUT]: 暴露 window.monkeyai，包含读取与 ACP 超时诊断、设备安装、下载与别名写入、独立 PPTX 另存、工作台、账号、偏好、浏览器权限和上传订阅。
+ * [OUTPUT]: 暴露 window.monkeyai，包含按请求隔离的临时登录链接与取消、读取与 ACP 超时诊断、设备安装、下载与别名写入、独立 PPTX 另存、工作台、账号、偏好、浏览器权限和上传订阅。
  * [POS]: 隔离渲染进程与主进程；请求参数由主进程校验。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { contextBridge, ipcRenderer } from 'electron'
-import { type HostApi, type HostFeatures, type HostPlatform, type Prefs, type RemoveAccountOptions, type ServerConfig, type NativeFileLinkRequest } from '@monkeyai/host-bridge'
+import { type AuthStatus, type HostApi, type HostFeatures, type HostPlatform, type LoginRequest, type Prefs, type RemoveAccountOptions, type ServerConfig, type NativeFileLinkRequest } from '@monkeyai/host-bridge'
 import { ErrorCode, UPLOAD_FILE_BYTES_MAX, type DeviceTarget } from '@monkeyai/protocol'
 
 function subscribe<T>(channel: string, listener: (value: T) => void): () => void {
   const handler = (_event: Electron.IpcRendererEvent, value: T) => listener(value)
   ipcRenderer.on(channel, handler)
   return () => ipcRenderer.removeListener(channel, handler)
+}
+
+/** 先订阅再提交；请求结束即退订，其他登录的链接不能进入本次回调。 */
+async function invokeLogin(channel: 'auth:login' | 'accounts:switch', value: ServerConfig | string, request?: LoginRequest): Promise<AuthStatus> {
+  if (!request) return ipcRenderer.invoke(channel, value)
+  const { requestId, onAuthorize } = request
+  const unsubscribe = subscribe<{ requestId: string; url: string }>('auth:authorize', event => {
+    if (event.requestId === requestId) onAuthorize(event.url)
+  })
+  try {
+    return await ipcRenderer.invoke(channel, value, requestId)
+  } finally {
+    unsubscribe()
+  }
 }
 
 // preload 实现 @monkeyai/host-bridge 的 HostApi 并挂到 window.monkeyai。
@@ -35,11 +49,11 @@ export function exposeHostApi(getPathForFile: (file: File) => string, features?:
     createLinuxDesktopEntry: () => ipcRenderer.invoke('linux:desktopEntry:create'),
     getAuthStatus: () => ipcRenderer.invoke('auth:status'),
     getBranding: (server: ServerConfig) => ipcRenderer.invoke('auth:branding', server),
-    login: (server: ServerConfig) => ipcRenderer.invoke('auth:login', server),
-    cancelLogin: () => ipcRenderer.invoke('auth:cancelLogin'),
+    login: (server, request) => invokeLogin('auth:login', server, request),
+    cancelLogin: requestId => ipcRenderer.invoke('auth:cancelLogin', requestId),
     logout: () => ipcRenderer.invoke('auth:logout'),
     listAccounts: () => ipcRenderer.invoke('accounts:list'),
-    switchAccount: (id: string) => ipcRenderer.invoke('accounts:switch', id),
+    switchAccount: (id, request) => invokeLogin('accounts:switch', id, request),
     removeAccount: (id: string, options?: RemoveAccountOptions) => ipcRenderer.invoke('accounts:remove', id, options?.deleteData === true),
     openExternal: (url: string) => ipcRenderer.invoke('shell:openExternal', url),
     revealInFolder: (path: string) => ipcRenderer.invoke('shell:revealInFolder', path),

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实账号设置、退出弹窗、账号投影和 React DOM；宿主登录与退出可控。
- * [OUTPUT]: 验证账号确认流程、退出等待与焦点、防重复提交、关闭拦截和失败重试。
+ * [OUTPUT]: 验证账号确认流程、重新登录链接复制与取消、退出等待与焦点、防重复提交和失败重试。
  * [POS]: 账号设置交互回归；共享确认框使用真实组件，不调用真实账号服务。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -8,7 +8,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import * as React from 'react'
-import type { Account, AuthStatus, ServerConfig, ServerKind } from '@monkeyai/host-bridge'
+import type { Account, AuthStatus, LoginRequest, ServerConfig, ServerKind } from '@monkeyai/host-bridge'
 import * as protocol from '@monkeyai/protocol'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
@@ -35,6 +35,8 @@ async function fixture(t: any, options: { logout?: () => Promise<void> } = {}) {
   let lastServer: ServerConfig | null = accounts[0]!.server
   let pending: { resolve: (account: Account) => void; reject: (error: unknown) => void } | null = null
   const calls: string[] = []
+  const copiedLinks: string[] = []
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (url: string) => { copiedLinks.push(url) } } })
   const status = (): AuthStatus => {
     const current = accounts.find(a => a.id === currentId) ?? null
     return { loggedIn: current !== null, account: current, lastServer: current?.server ?? lastServer }
@@ -44,9 +46,10 @@ async function fixture(t: any, options: { logout?: () => Promise<void> } = {}) {
     getAuthStatus: async () => status(),
     listAccounts: async () => ({ accounts: accounts.map(a => ({ ...a, loggedIn: !signedOut.has(a.id) })), currentId }),
     // 宿主开系统浏览器后一直等，测试里由 finish / cancelLogin 决定结局
-    login: (server: ServerConfig) => new Promise<AuthStatus>((resolve, reject) => {
+    login: (server: ServerConfig, request?: LoginRequest) => new Promise<AuthStatus>((resolve, reject) => {
       calls.push(`login ${server.url}`)
       lastServer = server
+      request?.onAuthorize(server.url + '/oauth/authorize?state=relogin')
       pending = {
         resolve: next => {
           pending = null
@@ -64,10 +67,10 @@ async function fixture(t: any, options: { logout?: () => Promise<void> } = {}) {
       calls.push('cancelLogin')
       pending?.reject(new protocol.CodedError(protocol.ErrorCode.loginCancelled))
     },
-    switchAccount: (id: string) => {
+    switchAccount: (id: string, request?: LoginRequest) => {
       calls.push(`switch ${id}`)
       // 宿主行为：退出登录过的账号没有凭证，切回去要重新走一遍浏览器登录
-      if (signedOut.has(id)) return host.login(accounts.find(a => a.id === id)!.server)
+      if (signedOut.has(id)) return host.login(accounts.find(a => a.id === id)!.server, request)
       currentId = id
       return Promise.resolve(status())
     },
@@ -116,7 +119,7 @@ async function fixture(t: any, options: { logout?: () => Promise<void> } = {}) {
     await React.act(async () => { element!.dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
   }
   return {
-    calls, navigations, click, button, row, buttons,
+    calls, navigations, click, button, row, buttons, copiedLinks,
     rows: () => [...document.querySelectorAll('li')].map(li => li.querySelector('button')!),
     text: () => document.body.textContent ?? '',
     confirm: () => document.querySelector<HTMLButtonElement>('[data-slot="alert-dialog-action"]'),
@@ -129,6 +132,19 @@ async function fixture(t: any, options: { logout?: () => Promise<void> } = {}) {
     waiting: () => pending !== null,
   }
 }
+
+test('账号设置的重新登录可复制链接，取消后不再显示', async t => {
+  const f = await fixture(t)
+  await f.click(f.row('settings.account.reLoginAs name=王五'))
+  await f.click(f.confirm())
+  await f.click(f.button('login.copyLink'))
+  assert.deepEqual(f.copiedLinks, ['https://ai.acme.com/oauth/authorize?state=relogin'])
+  assert.ok(f.button('login.linkCopied'))
+  assert.equal(f.waiting(), true, '复制链接不结束登录等待')
+  await f.click(f.button('login.cancel'))
+  assert.equal(f.waiting(), false)
+  assert.equal(f.button('login.linkCopied'), undefined)
+})
 
 test('退出登录过的账号当场标出来，点它走的是重新登录', async t => {
   const f = await fixture(t)

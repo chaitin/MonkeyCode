@@ -22,6 +22,12 @@
 
 `getRuntimeEndpoint` 允许在远程建连前核验当前票据及文件域名，核验失败不回退缓存端点。
 
+`index.ts` 的 login 与 switchAccount 可接收 LoginRequest。
+requestId 将授权链接回调与取消绑定到同一次请求。
+回调只交付本次临时授权链接，供本机浏览器手动登录。
+链接不含 token；调用方在登录结束后清除链接。
+cancelLogin 省略 requestId 时保留旧调用方的全局取消语义。
+
 公开品牌使用 `GET /api/auth/v1/branding`。
 响应字段为 `product_name` 和 `workspace_name`，后者是团队名称而不是文件系统工作区。
 Electron 由主进程请求，渲染进程只经 HostApi 查询。

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖账号投影、服务器地址输入、品牌查询与浏览器登录流程。
- * [OUTPUT]: 提供首次登录、添加账号与本机账号继续登录的页面；登录错误保留选择复制。
+ * [OUTPUT]: 提供首次登录、添加账号与本机账号继续登录的页面；等待时可复制授权链接，登录错误保留选择复制。
  * [POS]: 登录入口；品牌跟随待登录账号或输入草稿，查询不阻塞登录；历史账号登录失败后回填其服务器，便于调整后重试。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -16,6 +16,7 @@ import { AccountPicker } from '@/features/auth/AccountPicker'
 import { ServerPicker } from '@/features/auth/ServerPicker'
 import { draftFrom, resolveServer } from '@/features/auth/servers'
 import { useSignIn, type SignInResult } from '@/features/auth/useSignIn'
+import { LoginProgress } from '@/features/auth/LoginProgress'
 import { useAuth } from '@/entities/account/store'
 import { useBranding, useBrandingTitle } from '@/entities/branding/useBranding'
 import { LanguageSwitch } from '@/shared/i18n/LanguageSwitch'
@@ -128,16 +129,9 @@ export function LoginPage() {
 
         <div className="flex flex-col gap-2">
           <Button type="submit" className="w-full" disabled={!canLogin}>
-            {signIn.busy ? t('login.busy') : t('login.button')}
+            {signIn.busy ? t(signIn.authorizeUrl ? 'login.busy' : 'login.preparing') : t('login.button')}
           </Button>
-          {signIn.busy && (
-            <div className="flex flex-col items-center gap-1">
-              <p className="text-center text-xs text-muted-foreground">{t('login.browserHint')}</p>
-              <Button type="button" variant="link" size="sm" className="h-auto p-0 text-xs" onClick={signIn.cancel}>
-                {t('login.cancel')}
-              </Button>
-            </div>
-          )}
+          {signIn.busy && <LoginProgress url={signIn.authorizeUrl} onCancel={signIn.cancel} centered />}
           {signIn.error && <p className="text-center text-xs break-all text-destructive select-text">{signIn.error}</p>}
         </div>
       </form>

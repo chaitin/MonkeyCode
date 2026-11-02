@@ -1,10 +1,10 @@
 /**
  * [INPUT]: 依赖账号与品牌状态、登录流程、退出弹窗开关、身份打码偏好及账号选择组件。
- * [OUTPUT]: 提供账号设置页面；退出等待与失败恢复由 LogoutDialog 承担，账号值和登录错误保留选择复制；打码开关写入偏好。
+ * [OUTPUT]: 提供账号设置页面；重新登录可复制授权链接，退出等待与失败恢复由 LogoutDialog 承担，账号值和登录错误保留选择复制；打码开关写入偏好。
  * [POS]: 组合当前身份、团队名称与本机账号操作。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import type { AccountSummary, RemoveAccountOptions } from '@monkeyai/host-bridge'
@@ -24,6 +24,7 @@ import { useAuth } from '@/entities/account/store'
 import { useBranding } from '@/entities/branding/useBranding'
 import { AccountPicker } from '@/features/auth/AccountPicker'
 import { useSignIn } from '@/features/auth/useSignIn'
+import { LoginProgress } from '@/features/auth/LoginProgress'
 import { useLogoutDialog } from '@/features/auth/logout-dialog'
 import { notifyError } from '@/shared/notify-error'
 import { usePrefs } from '@/shared/prefs/store'
@@ -89,12 +90,6 @@ export function AccountSection() {
       .catch(report)
   }
 
-  // 关掉设置时不留下一个还在等浏览器回调的登录：用户以为自己放弃了，几分钟后账号却被换掉，比取消更意外。
-  // 登录成功导致的卸载（整棵树按新账号重建）时宿主那边已经没有待处理的登录，这里是空操作。
-  const busyRef = useRef(false)
-  useEffect(() => { busyRef.current = signIn.busy }, [signIn.busy])
-  useEffect(() => () => { if (busyRef.current) signIn.cancel() }, [signIn.cancel])
-
   return (
     <div className="flex min-w-0 flex-col gap-8">
       <section className="flex flex-col gap-3">
@@ -154,11 +149,8 @@ export function AccountSection() {
         {signIn.busy ? (
           // 切到没有凭证的账号也会开浏览器，要能看到在等什么、能取消
           <div className="flex flex-col gap-1">
-            <p className="text-sm">{t('login.busy')}</p>
-            <p className="text-xs text-muted-foreground">{t('login.browserHint')}</p>
-            <Button type="button" variant="link" size="sm" className="h-auto self-start p-0 text-xs" onClick={signIn.cancel}>
-              {t('login.cancel')}
-            </Button>
+            <p className="text-sm">{t(signIn.authorizeUrl ? 'login.busy' : 'login.preparing')}</p>
+            <LoginProgress url={signIn.authorizeUrl} onCancel={signIn.cancel} />
           </div>
         ) : (
           <div>

@@ -1,18 +1,18 @@
 /**
  * [INPUT]: 依赖账号索引、数据密钥封装、runtime-cli、系统唤起能力与公开品牌读取函数与内置 CA 验证。
- * [OUTPUT]: 提供账号状态、数据密钥与其可读性检查、账号与品牌 IPC、安全存储故障通知及登录发现失败文案。
+ * [OUTPUT]: 提供账号状态、数据密钥与其可读性检查、账号与品牌 IPC、按请求及页面隔离的登录链接与取消、安全存储故障通知及登录发现失败文案。
  * [POS]: 串行协调宿主账号变更；通过回调通知 runtime，不反向导入运行时监督模块。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { randomBytes } from 'node:crypto'
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, join } from 'node:path'
-import { app, BrowserWindow, shell } from 'electron'
+import { app, BrowserWindow, shell, type IpcMainInvokeEvent, type WebContents } from 'electron'
 import type { Account, AccountList, AuthStatus, AuthUser, ServerConfig } from '@monkeyai/host-bridge'
 import { isAccountId, readServerBranding, resolveAccountId } from '@monkeyai/host-bridge'
 import { CodedError, ErrorCode, errorCode } from '@monkeyai/protocol'
 import { openString, readAuthFile, requireSecureStorage, sealString, type AuthFile, dropLegacyCredentials as dropLegacyCredentialsFile, readLegacyCredentials, type LegacyCredentials } from './credentials'
-import { flag, handle, none, text } from './ipc'
+import { captureMainFrame, flag, handle, mainFrameAlive, none, text, type MainFrameIdentity } from './ipc'
 import { resolveLocale, type Locale } from './locale'
 import { readPrefs } from './prefs'
 import { LoginError, runLogin, runLogout } from './runtime-cli'
@@ -235,12 +235,16 @@ function bringAppToFront(): void {
   app.focus({ steal: true })
 }
 
-function openAuthorizeUrl(url: string): void {
+async function openAuthorizeUrl(url: string): Promise<void> {
   if (process.env.MONKEYAI_OAUTH_NO_BROWSER) {
     console.log(`[auth] authorize url: ${url}`)
     return
   }
-  shell.openExternal(url).catch((error: Error) => console.warn(`[auth] cannot open the browser: ${error.message}`))
+  try {
+    await shell.openExternal(url)
+  } catch (error) {
+    console.warn(`[auth] cannot open the browser: ${(error as Error).message}`)
+  }
 }
 
 let pendingLogin: AbortController | null = null
@@ -272,7 +276,7 @@ function accountOperation<T>(run: (superseded: () => boolean) => Promise<T>): Pr
   return next
 }
 
-async function login(server: ServerConfig, superseded: () => boolean = () => false): Promise<AuthStatus> {
+async function login(server: ServerConfig, superseded: () => boolean = () => false, onAuthorize?: (url: string) => void): Promise<AuthStatus> {
   cancelAccountLogin()
   if (superseded()) throw new CodedError(ErrorCode.loginCancelled)
   try {
@@ -284,13 +288,13 @@ async function login(server: ServerConfig, superseded: () => boolean = () => fal
   const attempt = new AbortController()
   pendingLogin = attempt
   try {
-    return await completeLogin(server, attempt.signal)
+    return await completeLogin(server, attempt.signal, onAuthorize)
   } finally {
     if (pendingLogin === attempt) pendingLogin = null
   }
 }
 
-async function completeLogin(server: ServerConfig, signal: AbortSignal): Promise<AuthStatus> {
+async function completeLogin(server: ServerConfig, signal: AbortSignal, onAuthorize?: (url: string) => void): Promise<AuthStatus> {
   const normalized: ServerConfig = { kind: server.kind, url: server.url.replace(/\/+$/, '') }
   const chosen: { id?: string } = {}
   const desktopReturn = desktopReturnURL()
@@ -299,7 +303,11 @@ async function completeLogin(server: ServerConfig, signal: AbortSignal): Promise
     lang: locale(),
     desktopReturn,
     signal,
-    authorize: openAuthorizeUrl,
+    authorize: url => {
+      if (signal.aborted) return
+      onAuthorize?.(url)
+      void openAuthorizeUrl(url)
+    },
     // 登录的是谁定了：新账号的 profile 按用户 ID 建，已有账号复用原 ID；换了地址就先停掉它的运行时（它连着旧地址）。
     // 同一地址重新登录（token 过期是最常见的情况）不停：凭据文件写好后让它重读，正在跑的任务不受影响
     async target(signedIn) {
@@ -397,12 +405,12 @@ export function dataKeysReadable(): boolean {
   })
 }
 
-async function switchAccount(id: string, superseded: () => boolean = () => false): Promise<AuthStatus> {
+async function switchAccount(id: string, superseded: () => boolean = () => false, onAuthorize?: (url: string) => void): Promise<AuthStatus> {
   const f = accountsState()
   const account = f.accounts.find((a) => a.id === id)
   if (!account) throw new Error(ErrorCode.unknownAccount)
   // 退出过登录的账号切回去要重新登录（登录的是谁就切到谁）
-  if (!isLoggedIn(id)) return login(account.server, superseded)
+  if (!isLoggedIn(id)) return login(account.server, superseded, onAuthorize)
   const lastUsedAt = new Date().toISOString()
   return statusOf(writeAccounts({ ...f, accounts: f.accounts.map((a) => (a.id === id ? { ...a, lastUsedAt } : a)), currentId: id, lastServer: account.server }))
 }
@@ -428,6 +436,22 @@ async function removeAccount(id: string, deleteData: boolean): Promise<AccountLi
   return accountList(next)
 }
 
+let pendingLoginRequest: { requestId: string | undefined; sender: WebContents; frame: MainFrameIdentity | undefined } | null = null
+
+/** 排队前登记请求归属；链接回传与显式取消共用同一请求及主 frame 身份。 */
+async function runAccountLogin(event: IpcMainInvokeEvent, requestId: string | undefined, run: (superseded: () => boolean, onAuthorize?: (url: string) => void) => Promise<AuthStatus>): Promise<AuthStatus> {
+  const owner = { requestId, sender: event.sender, frame: requestId ? captureMainFrame(event.sender) : undefined }
+  pendingLoginRequest = owner
+  const onAuthorize = requestId ? (url: string) => {
+    if (mainFrameAlive(owner.sender, owner.frame)) owner.sender.send('auth:authorize', { requestId, url })
+  } : undefined
+  try {
+    return await accountOperation(superseded => run(superseded, onAuthorize))
+  } finally {
+    if (pendingLoginRequest === owner) pendingLoginRequest = null
+  }
+}
+
 export function setupAccounts(): void {
   // 启动：读一次索引；当前账号的登录态顺带把旧格式升级，升级失败不阻止启动
   reloadAccounts()
@@ -445,12 +469,16 @@ export function setupAccounts(): void {
     return [args[0]]
   }
   handle('auth:branding', serverConfig, (_event, server) => readServerBranding(server.url, (input, init) => fetchWithServerCertificate(input, init, server.url)))
-  handle('auth:login', serverConfig, async (_event, server) => {
-    const r = await accountOperation(superseded => login(server, superseded)).catch((error: unknown) => { throw loginFailure(error) })
+  const requestId = (args: unknown[]): string | undefined => args[1] === undefined ? undefined : text(args[1], ErrorCode.invalidRequest, 64)
+  handle('auth:login', (args): [ServerConfig, string | undefined] => [serverConfig(args)[0], requestId(args)], async (event, server, id) => {
+    const r = await runAccountLogin(event, id, (superseded, onAuthorize) => login(server, superseded, onAuthorize)).catch((error: unknown) => { throw loginFailure(error) })
     notifyAccountChanged()
     return r
   })
-  handle('auth:cancelLogin', none, () => cancelLogin())
+  handle('auth:cancelLogin', (args): [string | undefined] => [args[0] === undefined ? undefined : text(args[0], ErrorCode.invalidRequest, 64)], (event, id) => {
+    if (id !== undefined && (!pendingLoginRequest || pendingLoginRequest.requestId !== id || pendingLoginRequest.sender !== event.sender || !mainFrameAlive(event.sender, pendingLoginRequest.frame))) return
+    cancelLogin()
+  })
   handle('auth:logout', none, async () => {
     const r = await accountOperation(logout)
     notifyAccountChanged()
@@ -462,9 +490,9 @@ export function setupAccounts(): void {
     if (!isAccountId(args[0])) throw new Error(ErrorCode.invalidAccountId)
     return [args[0]]
   }
-  handle('accounts:switch', accountId, async (_event, id) => {
+  handle('accounts:switch', (args): [string, string | undefined] => [accountId(args)[0], requestId(args)], async (event, id, request) => {
     // 切回没有 token 的账号会重新走浏览器登录，失败形态与 auth:login 相同
-    const r = await (isLoggedIn(id) ? switchAccount(id) : accountOperation(superseded => switchAccount(id, superseded))).catch((error: unknown) => { throw loginFailure(error) })
+    const r = await (isLoggedIn(id) ? switchAccount(id) : runAccountLogin(event, request, (superseded, onAuthorize) => switchAccount(id, superseded, onAuthorize))).catch((error: unknown) => { throw loginFailure(error) })
     notifyAccountChanged()
     return r
   })

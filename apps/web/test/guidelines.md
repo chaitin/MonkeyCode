@@ -183,7 +183,7 @@
 - `text-whiteboard-preview.html` / `text-whiteboard-preview.tsx`：真实白板组件的独立浏览器预览，样例文稿不调用模型。
 
 - `account-avatar.test.ts`：回归场景包括：the account avatar comes through the host and falls back to the default picture（头像经宿主抓成 data URL、同一地址只抓一次，没地址或抓不到时显示默认头像，失败不缓存、下次挂载再试）。
-- `account-section.test.ts`：真实账号设置与共享确认框验证切换、移除和退出；退出等待保留加载状态与弹窗焦点，禁用重复提交和取消，拦截 Escape，失败显示错误并允许重试，宿主完成后才返回登录页。
+- `account-section.test.ts`：真实账号设置与共享确认框验证切换、移除和退出；重新登录可复制临时链接，取消后清除；退出等待保留加载状态与弹窗焦点，禁用重复提交和取消，拦截 Escape，失败显示错误并允许重试，宿主完成后才返回登录页。
 - `acp-connection.test.ts`：实际 SDK 与 Desktop 票据缓存验证重连前文件域名刷新、在途旧续期及账号切换隔离；覆盖请求大小和 HTTP 资源分流，握手失败最多额外核验一次。
 - `acp-timeout.test.ts`：验证请求期限、超时定位字段与单次上报；宿主缺失、同步异常及 IPC 拒绝均保留原超时结果，迟到和正常回复不追加日志。
 - `attachment-image.test.ts`：图片按需读取、缩放保存与文件身份变化回归；迟到响应不替换另一设备的图片。
@@ -291,7 +291,7 @@
 - `list-reorder.test.ts`：回归场景包括：shared reorder resolves list gaps and isolates independent lists even when IDs match。
 - `linux-desktop-entry.test.ts`：回归场景包括：外观分区只在 AppImage 缺 .desktop 或入口指向旧 AppImage 时给出创建/更新入口，完成后自己消失。
 - `links.test.ts`：官网链接带 utm_source / utm_medium / utm_content 并记下入口，仓库地址不带追踪参数。
-- `login-page.test.ts`：验证账号登录、所选品牌与取消时的品牌恢复；覆盖证书失败提示且无关闭验证入口；历史账号失败后回填其服务器并重试。
+- `login-page.test.ts`：验证账号登录、临时链接复制与剪贴板失败后的手动选择，连续复制只采用最近一次结果；取消、完成、超时和卸载清除链接，迟到回调不覆盖新登录，卸载只取消本次请求；覆盖品牌恢复、证书失败提示及历史账号失败后回填服务器并重试。
 - `identity-mask.test.ts`：回归场景包括：names keep their first character and emails keep their domain；the sidebar row masks on the preference or while a capture holds it, and the menu toggle writes the preference。
 - `markdown-preview.test.ts`：回归场景包括：frontmatter handles multiline YAML, BOM, CRLF and end-of-document delimiters。
 - `markdown.test.ts`：Markdown 的延迟展示、流式正文、公式和 HTML 隔离；文件引用验证、点击刷新、流式等待及切换会话后的迟到响应；PATH 说明中未验证的路径保持普通代码，已验证文件临时故障可重试但不按旧结果打开，换路径/来源不沿用信任；追问中的纯路径块显示紧凑目录入口，表格裸文件名可验证，根目录文件优先于唯一记录回退，未验证的块保留原文，刷新时保持已验证布局且暂停点击，同名文件保留相对目录，复制路径跟随实际目标。

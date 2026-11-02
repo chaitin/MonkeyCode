@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖账号索引、主进程监督器与宿主替身。
- * [OUTPUT]: 验证账号切换、凭据生命周期、登录发现失败文案、浏览器确认返回、登录前品牌查询，以及迁移后的密钥确认。
+ * [OUTPUT]: 验证账号切换、凭据生命周期、登录链接与取消的请求及主 frame 隔离、浏览器打开失败回退、登录失败文案及迁移后的密钥确认。
  * [POS]: 桌面账号边界测试；提供设备偏好替身。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -12,6 +12,7 @@ import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, rmSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { EventEmitter } from 'node:events'
 import { CodedError, ErrorCode } from '@monkeyai/protocol'
 
 const require = createRequire(import.meta.url)
@@ -35,14 +36,15 @@ const bridge = loadModule(bridgePath, {
 })
 
 // 登录与退出登录由运行时的子命令完成（runtime-cli.ts）：这里用替身记下 main 交给它的目录、密钥与地址，并像真的那样写、删凭据文件
-function fixture(t, { desktopReturn = undefined } = {}) {
+function fixture(t, { desktopReturn = undefined, browserFailure = false, beforeAuthorize } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'monkeyai-accounts-test-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const handlers = new Map()
   let storageAvailable = true
   let locale = 'zh-CN'
   // IPC 只接受主窗口主 frame；测试里的 handler 调用统一注入这个可信事件
-  const webContents = { mainFrame: {}, isDestroyed: () => false, postMessage: () => {} }
+  const authorizations = []
+  const webContents = { mainFrame: { processId: 1, routingId: 2, url: 'monkeyai://app/login' }, isDestroyed: () => false, postMessage: () => {}, send: (channel, value) => { authorizations.push({ channel, ...value }) } }
   const focusCalls = [], desktopReturns = []
   const window = { webContents, isMinimized: () => false, show() { focusCalls.push('show') }, focus() { focusCalls.push('focus') } }
   const event = { sender: webContents, senderFrame: webContents.mainFrame }
@@ -52,7 +54,11 @@ function fixture(t, { desktopReturn = undefined } = {}) {
     app: { getPath: () => dir, on: () => {}, getLocale: () => 'en-US', focus: () => {} },
     ipcMain: { handle: (name, handler) => handlers.set(name, (...args) => handler(event, ...args.slice(1))) },
     BrowserWindow: { fromWebContents: contents => (contents === webContents ? window : null), getAllWindows: () => [window] },
-    shell: { openExternal: async url => { opened.push(url) } },
+    shell: { openExternal: url => {
+      opened.push(url)
+      if (browserFailure === 'sync') throw new Error('browser unavailable')
+      return browserFailure ? Promise.reject(new Error('browser unavailable')) : Promise.resolve()
+    } },
     net: { fetch: async (url, init) => { brandingRequests.push({ url, init }); return Response.json({ product_name: '百智办公', workspace_name: '长亭科技' }) } },
     safeStorage: { isEncryptionAvailable: () => storageAvailable, getSelectedStorageBackend: () => 'gnome_libsecret', encryptString: value => Buffer.from(value), decryptString: bytes => bytes.toString('utf8') },
   }
@@ -67,6 +73,7 @@ function fixture(t, { desktopReturn = undefined } = {}) {
     runLogin: async ({ server, lang, signal, authorize, target, desktopReturn }) => {
       desktopReturns.push(desktopReturn)
       if (loginFailure) throw loginFailure
+      await beforeAuthorize?.({ server, signal })
       authorize(server + '/oauth/authorize?state=fixture')
       const chosen = await target(user)
       if (signal.aborted) throw new CodedError(ErrorCode.loginCancelled)
@@ -92,8 +99,115 @@ function fixture(t, { desktopReturn = undefined } = {}) {
     // 账号状态常驻内存，绕过模块直接写盘后要显式重载
     accounts.reloadAccounts()
   }
-  return { dir, accounts, handlers, credentials, ipc, event, seed, readAuth, readIndex, logins, logouts, opened, brandingRequests, runtimeCredentials, focusCalls, desktopReturns, login: server => handlers.get('auth:login')({}, server), setUser: value => { user = value }, setLoginFailure: value => { loginFailure = value }, setStorageAvailable: value => { storageAvailable = value }, setLocale: value => { locale = value } }
+  return { dir, accounts, handlers, credentials, ipc, event, seed, readAuth, readIndex, logins, logouts, opened, authorizations, brandingRequests, runtimeCredentials, focusCalls, desktopReturns, login: (server, requestId) => handlers.get('auth:login')({}, server, requestId), setUser: value => { user = value }, setLoginFailure: value => { loginFailure = value }, setStorageAvailable: value => { storageAvailable = value }, setLocale: value => { locale = value } }
 }
+
+test('浏览器打开失败仍向发起页面交付可复制的本次授权链接，重新登录沿用相同通道', async t => {
+  const warnings = []
+  t.mock.method(console, 'warn', (...args) => { warnings.push(args.join(' ')) })
+  for (const browserFailure of [true, 'sync']) {
+    const f = fixture(t, { browserFailure })
+    assert.equal((await f.login(oldServer, 'new-login')).loggedIn, true)
+    f.seed(userId, oldServer, { loggedIn: false })
+    assert.equal((await f.handlers.get('accounts:switch')({}, userId, 'relogin')).loggedIn, true)
+    assert.deepEqual(f.authorizations, ['new-login', 'relogin'].map(requestId => ({ channel: 'auth:authorize', requestId, url: oldServer.url + '/oauth/authorize?state=fixture' })))
+    assert.equal(JSON.stringify(f.readIndex()).includes('state=fixture'), false, '临时链接不写入账号索引')
+    assert.equal(JSON.stringify(f.readAuth(userId)).includes('state=fixture'), false, '临时链接不写入账号文件')
+  }
+  assert.equal(warnings.length, 4)
+})
+
+test('取消或主 frame 导航后的授权链接不再发送', async t => {
+  for (const phase of ['cancel', 'navigate']) {
+    let release
+    const paused = new Promise(resolve => { release = resolve })
+    const f = fixture(t, { beforeAuthorize: () => paused })
+    const pending = f.login(oldServer, phase)
+    await new Promise(resolve => setImmediate(resolve))
+    if (phase === 'cancel') await f.handlers.get('auth:cancelLogin')({})
+    else f.event.sender.mainFrame = { ...f.event.sender.mainFrame, routingId: 3 }
+    release()
+    if (phase === 'cancel') await assert.rejects(pending, /login_cancelled/)
+    else await pending
+    assert.deepEqual(f.authorizations, [])
+    if (phase === 'cancel') assert.deepEqual(f.opened, [])
+  }
+})
+
+test('旧登录的迟到取消不能中止已经开始的新登录', async t => {
+  const waiting = []
+  const f = fixture(t, { beforeAuthorize: ({ signal }) => new Promise((resolve, reject) => {
+    waiting.push(resolve)
+    signal.addEventListener('abort', () => reject(new CodedError(ErrorCode.loginCancelled)), { once: true })
+  }) })
+  const first = assert.rejects(f.login(oldServer, 'first'), /login_cancelled/)
+  await new Promise(resolve => setImmediate(resolve))
+  const second = f.login(newServer, 'second').then(value => ({ value }), error => ({ error }))
+  await first
+  await new Promise(resolve => setImmediate(resolve))
+  await f.handlers.get('auth:cancelLogin')({}, 'first')
+  waiting[1]()
+  const outcome = await second
+  assert.equal(outcome.error, undefined, '旧请求的清理不能取消新请求')
+  assert.equal(outcome.value.loggedIn, true)
+})
+
+test('preload 在提交前订阅授权链接，按请求隔离并在成功或失败后退订', async () => {
+  const ipcRenderer = new EventEmitter()
+  const requests = []
+  ipcRenderer.invoke = (channel, value, requestId) => new Promise((resolve, reject) => {
+    requests.push({ channel, value, requestId, resolve, reject })
+    ipcRenderer.emit('auth:authorize', {}, { requestId, url: 'https://server.invalid/oauth/authorize?state=' + requestId })
+  })
+  let host
+  loadModule(fileURLToPath(new URL('../src/preload/bridge.ts', import.meta.url)), {
+    electron: { ipcRenderer, contextBridge: { exposeInMainWorld: (_name, value) => { host = value } } },
+  }).exposeHostApi(() => '')
+  const firstLinks = [], secondLinks = []
+  const first = host.login(oldServer, { requestId: 'first', onAuthorize: url => firstLinks.push(url) })
+  const second = host.switchAccount(userId, { requestId: 'second', onAuthorize: url => secondLinks.push(url) })
+  assert.equal(firstLinks.length, 1)
+  assert.equal(secondLinks.length, 1)
+  assert.notEqual(requests[0].requestId, requests[1].requestId)
+  assert.equal(ipcRenderer.listenerCount('auth:authorize'), 2)
+  requests[0].resolve({ loggedIn: true })
+  await first
+  ipcRenderer.emit('auth:authorize', {}, { requestId: requests[0].requestId, url: 'stale' })
+  assert.equal(firstLinks.length, 1)
+  assert.equal(secondLinks.length, 1)
+  const rejected = assert.rejects(second, /login_timeout/)
+  requests[1].reject(new Error('login_timeout'))
+  await rejected
+  assert.equal(ipcRenderer.listenerCount('auth:authorize'), 0)
+  assert.deepEqual(requests.map(({ channel, value }) => ({ channel, value })), [{ channel: 'auth:login', value: oldServer }, { channel: 'accounts:switch', value: userId }])
+  const cancel = host.cancelLogin('second')
+  assert.equal(requests[2].channel, 'auth:cancelLogin')
+  assert.equal(requests[2].value, 'second')
+  requests[2].resolve()
+  await cancel
+})
+
+test('按请求取消同时覆盖排队与等待授权，导航后的页面不能取消旧 frame 的登录', async t => {
+  for (const phase of ['queued', 'waiting', 'navigated']) {
+    let release
+    const f = fixture(t, { beforeAuthorize: ({ signal }) => new Promise((resolve, reject) => {
+      release = resolve
+      signal.addEventListener('abort', () => reject(new CodedError(ErrorCode.loginCancelled)), { once: true })
+    }) })
+    const pending = f.login(oldServer, phase).then(value => ({ value }), error => ({ error }))
+    if (phase !== 'queued') await new Promise(resolve => setImmediate(resolve))
+    if (phase === 'navigated') {
+      f.event.sender.mainFrame = { ...f.event.sender.mainFrame, routingId: 3 }
+      f.event.senderFrame = f.event.sender.mainFrame
+    }
+    await f.handlers.get('auth:cancelLogin')({}, phase)
+    release?.()
+    const outcome = await pending
+    if (phase === 'navigated') assert.equal(outcome.value.loggedIn, true)
+    else assert.equal(outcome.error.message, 'login_cancelled')
+    assert.deepEqual(f.authorizations, [])
+  }
+})
 
 test('系统链接可用时由浏览器提示用户打开应用，缺失时恢复原有窗口唤起', async t => {
   for (const desktopReturn of ['monkeyai://open', 'monkeyai-dev://open', undefined]) {
