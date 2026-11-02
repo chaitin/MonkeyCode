@@ -16,7 +16,9 @@ import type { HostUploads } from './uploads'
 import type { HostFiles } from './files'
 import type { AccountRequestMethod, AccountResponse } from './account'
 import type { RuntimeInstallAvailability, RuntimeInstallOffer, RuntimeInstallDownloadResult } from './runtime-install'
+import type { PairingHost } from './pairing'
 export type { RuntimeInstallAvailability, RuntimeInstallOffer, RuntimeInstallReason, RuntimeInstallDownloadResult } from './runtime-install'
+export type { PairingSession, PairingDevice, PairingPhase, PairingStatus, PairingHost } from './pairing.ts'
 export { ACCOUNT_REQUEST_METHODS, isAccountRequestMethod, type AccountRequestMethod, type AccountResponse } from './account.ts'
 export type { HostFiles, NativeFileLinkRequest, NativeFileLinkReply } from './files'
 export type { HostUploads, UploadPreparedSource, UploadProgress, UploadSendRequest } from './uploads'
@@ -475,6 +477,8 @@ export interface HostApi {
     closed(): Promise<void>
     onOpen(listener: (section: string) => void): () => void
   }
+  /** 手机扫码配对；只有桌面宿主提供，浏览器版不实现。 */
+  pairing?: PairingHost
   /** 仅代理白名单账号业务；会话与执行配置仍使用工作台的 ACP 连接。 */
   accountRequest<T>(method: AccountRequestMethod, params: unknown): Promise<AccountResponse<T>>
   /**

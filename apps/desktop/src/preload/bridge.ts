@@ -143,6 +143,12 @@ export function exposeHostApi(getPathForFile: (file: File) => string, features?:
       closed: () => ipcRenderer.invoke('settings:closed'),
       onOpen: listener => subscribe('settings:open', listener),
     },
+    pairing: {
+      create: () => ipcRenderer.invoke('pairing:create'),
+      status: pairingId => ipcRenderer.invoke('pairing:status', pairingId),
+      approve: (pairingId, userCode) => ipcRenderer.invoke('pairing:approve', pairingId, userCode),
+      cancel: pairingId => ipcRenderer.invoke('pairing:cancel', pairingId),
+    },
     accountRequest: (method, params) => ipcRenderer.invoke('account:request', method, params),
     setHotkeys: (combos: string[]) => ipcRenderer.invoke('hotkeys:set', combos),
     onHotkey: listener => subscribe('app:hotkey', listener),
