@@ -495,7 +495,7 @@ test('the composer expert picker shows localized names and server avatars, and s
   assert.doesNotMatch(option.textContent!, /Review checklist|capabilities\.experts\.includes/, '自带技能不堆叠进选择项')
   const plain = [...menu.querySelectorAll('[role="menuitemradio"]')].find(item => item.textContent?.includes('Report writer'))!
   assert.equal(plain.querySelector('img'), null, '无图专家使用共用默认头像')
-  assert.ok(plain.querySelector('.expert-avatar-fallback[data-accent]'))
+  assert.ok(plain.querySelector('.expert-avatar-fallback'))
   const search = menu.querySelector<HTMLInputElement>('input')!
   await React.act(async () => {
     Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value')!.set!.call(search, 'Code reviewer')

@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 依赖实际自定义主题色契约、CSS 转换器、颜色适配器与隔离 DOM。
- * [OUTPUT]: 验证动态主题色、深浅色壁纸透明度、悬停及卡片纸色依赖、根级联与别名继承、预设恢复、独立浏览器脚本及共享输入框行高回退。
- * [POS]: Win7 颜色兼容回归；读取实际壁纸样式，不读取用户偏好，未知赋值仍拒绝。
+ * [INPUT]: 依赖实际自定义主题色契约、专家头像源码、CSS 转换器、颜色适配器与隔离 DOM。
+ * [OUTPUT]: 验证动态主题色、深浅色壁纸透明度、悬停及卡片纸色依赖、根级联与别名继承、预设恢复、独立浏览器脚本、专家头像兼容与共享输入框行高回退。
+ * [POS]: Win7 颜色兼容回归；读取实际壁纸与专家头像样式，不读取用户偏好，未知赋值仍拒绝。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import test from 'node:test'
@@ -14,7 +14,7 @@ import { customAccentVars } from '../apps/web/src/shared/theme/custom-accent.ts'
 import { transformWin7Css } from './win7-css-transform.mjs'
 import { analyzeStylesheets } from './win7-css.mjs'
 import { bundleRuntimeColors } from './build-win7-css.mjs'
-import { assertRuntimeColorAssignments, CUSTOM_ACCENT_VARIABLES, RUNTIME_COLOR_DEFAULTS, installRuntimeColors, renderRuntimeColors } from './win7-css-runtime.mjs'
+import { assertRuntimeColorAssignments, CUSTOM_ACCENT_VARIABLES, RUNTIME_COLOR_DEFAULTS, RUNTIME_COLOR_VARIABLES, installRuntimeColors, renderRuntimeColors } from './win7-css-runtime.mjs'
 
 const { JSDOM } = createRequire(new URL('../apps/web/package.json', import.meta.url))('jsdom')
 const rgb = converter('rgb')
@@ -59,6 +59,21 @@ test('自定义主题色适配白名单与实际写入契约一致，其余动�
   assert.throws(() => assertRuntimeColorAssignments([{file: 'other.ts', source: "style.setProperty('--primary', 'red')"}], referenced), /must be adapted explicitly/)
   assert.throws(() => assertRuntimeColorAssignments([{file, source: "({'--background': 'red'})"}], referenced), /must be adapted explicitly/)
   assert.throws(() => transformWin7Css(':root{--w7-runtime-primary:red}', {runtimeVariables: ['--primary']}), /Reserved runtime color variable/)
+})
+
+test('默认专家头像的实际局部配色通过兼容构建校验与转换', () => {
+  const component = 'apps/web/src/features/settings/ExpertAvatarFallback.tsx'
+  const file = 'apps/web/src/features/settings/expert-avatar-fallback.css'
+  const source = readFileSync(new URL('../' + component, import.meta.url), 'utf8')
+  const css = ':root{--background:white;--muted:#eee}.dark{--background:#111;--muted:#222}\n'
+    + readFileSync(new URL('../' + file, import.meta.url), 'utf8')
+  const scan = analyzeStylesheets([{ file, css }])
+  const referenced = new Set(scan.findings.flatMap(finding => finding.variables ?? []))
+  assert.doesNotThrow(() => assertRuntimeColorAssignments([{ file: component, source }], referenced))
+  const result = transformWin7Css(css, { file, runtimeVariables: RUNTIME_COLOR_VARIABLES, runtimeDefaults: RUNTIME_COLOR_DEFAULTS })
+  const after = analyzeStylesheets([{ file, css: result.css }])
+  assert.deepEqual(after.errors, [])
+  assert.equal(after.summary.total, 0)
 })
 
 test('动态颜色覆盖根上的命名主题，继承的别名不被深色子树重新解释', () => {

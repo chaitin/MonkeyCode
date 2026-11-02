@@ -79,7 +79,7 @@ test('session icons follow confirmed experts and reuse existing avatars', async 
   assert.equal(name(), 'Writer')
   assert.ok(container.querySelector('img')?.classList.contains('size-6'), '其他专家仍保持 24px')
   await render({ expertId: 'analyst' })
-  assert.equal(container.querySelector('.expert-avatar-fallback')?.getAttribute('data-accent'), 'purple', '无图专家按稳定 ID 使用固定配色')
+  assert.equal(container.querySelector<HTMLElement>('.expert-avatar-fallback')?.style.getPropertyValue('--expert-avatar-light'), '#b12fa7', '无图专家按稳定 ID 使用固定配色')
   assert.equal(name(), 'Analyst', '默认头像仍可悬停查看完整专家名称')
   await render({ expertId: 'unlisted-expert' })
   assert.equal(name(), 'unlisted-expert', 'unknown experts retain their identifier instead of showing a different role')
@@ -96,7 +96,7 @@ test('session icons follow confirmed experts and reuse existing avatars', async 
   assert.equal(icon(), '', 'an authoritative general-expert page may omit the empty expert id')
   state.views.s = { expertId: 'writer', configurationRevision: 1 }
   await render({ expertId: 'analyst', configurationRevision: 4 })
-  assert.equal(container.querySelector('.expert-avatar-fallback')?.getAttribute('data-accent'), 'purple', '较新的会话身份决定默认头像配色')
+  assert.equal(container.querySelector<HTMLElement>('.expert-avatar-fallback')?.style.getPropertyValue('--expert-avatar-light'), '#b12fa7', '较新的会话身份决定默认头像配色')
   settings.sessionResources.s = { configurationRevision: 5, expert: experts[0] }
   await render({ expertId: 'analyst', configurationRevision: 4 })
   assert.equal(container.querySelector('img')?.getAttribute('data-expert'), 'writer', 'newer confirmed resources update the icon')
@@ -114,5 +114,5 @@ test('session icons follow confirmed experts and reuse existing avatars', async 
   assert.equal(name(), '设计专家')
   await render({ expertId: 'analyst' })
   assert.equal(name(), '分析专家')
-  assert.equal(container.querySelector('.expert-avatar-fallback')?.getAttribute('data-accent'), 'purple', '名称本地化不改变侧栏颜色')
+  assert.equal(container.querySelector<HTMLElement>('.expert-avatar-fallback')?.style.getPropertyValue('--expert-avatar-light'), '#b12fa7', '名称本地化不改变侧栏颜色')
 })
