@@ -491,8 +491,8 @@ html[data-custom-background] :is(
   background-image: none !important;
 }
 
-/* 能力搜索只留边框，和列表共用菜单的壁纸底，避免再叠一块实白或浮雕纸色。 */
-html:root[data-custom-background] .composer-menu .capability-search {
+/* 能力与设计资源搜索只留边框，和列表共用面板底色，避免再叠一块实白或浮雕纸色。 */
+html:root[data-custom-background] :is(.composer-menu, .design-resource-panel) .capability-search {
   background: transparent;
   box-shadow: none;
 }

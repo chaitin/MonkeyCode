@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 搜索框的实际 DOM 结构、生产 CSS 与本机 Chromium，不连接账号或调用模型。
- * [OUTPUT]: 验证冰川蓝和磨砂灰搜索外观统一、内层聚焦后也不重复绘制，四主题壁纸菜单搜索与列表共底，以及其他输入和基础主题不变。
+ * [OUTPUT]: 验证通用搜索外观、设计资源与能力菜单的紧凑搜索一致、内层聚焦后不重复绘制，以及四主题壁纸搜索与列表共底。
  * [POS]: node apps/web/test/search-fields.browser.mjs；截图写临时目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -29,13 +29,13 @@ const rows = [
   ['模型菜单', `<div class="composer-model-search">${icon}${sharedInput('')}</div>`],
   ['专家、技能和连接器菜单', `<div class="capability-search">${sharedInput('')}</div>`],
   ['全局搜索', `<div class="search-dialog-field">${icon}${input()}</div>`],
-  ['设计资源', `<div class="design-resource-panel" style="position:static;width:100%">${input()}</div>`],
+  ['设计资源', `<div class="design-resource-panel" style="position:static;width:100%"><div class="capability-search">${sharedInput('')}</div></div>`],
   ['画布素材', `<label class="design-canvas-asset-search">${input()}</label>`],
   ['媒体素材、效果和转场', `<label class="media-project-source-search">${icon}${input()}</label>`],
   ['浏览器首页', `<form class="design-browser-start-search">${input()}</form>`],
 ]
-const fieldSelectors = ['input', '[data-search-field]', '.composer-model-search', '.capability-search', '.search-dialog-field', '.design-resource-panel input', '.design-canvas-asset-search input', '.media-project-source-search', '.design-browser-start-search']
-const styles = ['app/styles.css', 'shared/ui/composer.css', 'widgets/session-controls/session-controls.css', 'features/workspace/workspace.css', 'features/sessions/design-resource-picker.css', 'features/design-canvas/design-canvas.css', 'app/shell/search-dialog.css', 'shared/theme/background.css']
+const fieldSelectors = ['input', '[data-search-field]', '.composer-model-search', '.capability-search', '.search-dialog-field', '.capability-search', '.design-canvas-asset-search input', '.media-project-source-search', '.design-browser-start-search']
+const styles = ['app/styles.css', 'shared/ui/composer.css', 'shared/ui/picker-search-input.css', 'widgets/session-controls/session-controls.css', 'features/workspace/workspace.css', 'features/sessions/design-resource-picker.css', 'features/design-canvas/design-canvas.css', 'app/shell/search-dialog.css', 'shared/theme/background.css']
 const html = `<html><head><meta charset="utf-8">${styles.map(path => `<link rel="stylesheet" href="/src/${path}?direct">`).join('')}</head><body><main style="padding:24px;max-width:640px;margin:auto">${rows.map(([label, markup], i) => `<section data-case="${i}" style="margin:16px 0"><p>${label}</p>${markup}</section>`).join('')}<div data-address-reference>${input('data-slot="input" class="design-browser-address" style="position:static;width:100%"')}</div><div data-unchanged>${sharedInput('type="text"')}<textarea data-slot="textarea">普通多行输入</textarea><button data-slot="select-trigger" class="billing-filter-select">积分下拉</button></div></main></body></html>`
 const server = await createServer({ root: web, configFile: join(web, 'vite.config.ts'), cacheDir: join(output, 'vite-cache'), logLevel: 'error', server: { host: '127.0.0.1', port: 0 } })
 let browser
@@ -72,14 +72,19 @@ try {
       const field = row.locator(fieldSelectors[i])
       const normal = await metrics(field)
       const visual = { background: normal.background, shadow: normal.shadow, radius: normal.radius }
-      reference ??= visual
-      assert.deepEqual(visual, reference, `${value} ${width}px ${rows[i][0]} 外观应一致`)
-      assert.equal(normal.background, address.background, '搜索底色应与参考地址栏一致')
-      assert.equal(normal.shadow, address.shadow, '搜索内阴影应与参考地址栏一致')
-      assert.equal(normal.radius, '999px')
+      if (i === 5) {
+        assert.equal(normal.radius, '8px', '设计资源复用菜单的紧凑圆角')
+        assert.equal(normal.shadow, 'none', '菜单搜索保持平面')
+      } else {
+        reference ??= visual
+        assert.deepEqual(visual, reference, `${value} ${width}px ${rows[i][0]} 外观应一致`)
+        assert.equal(normal.background, address.background, '搜索底色应与参考地址栏一致')
+        assert.equal(normal.shadow, address.shadow, '搜索内阴影应与参考地址栏一致')
+        assert.equal(normal.radius, '999px')
+        assert.ok(normal.shadow.includes('inset'), '搜索槽应为内凹')
+      }
       const bounds = await field.boundingBox()
       assert.ok(bounds && bounds.height >= 24 && bounds.height <= 56, `${rows[i][0]} 应保留正常的搜索框高度`)
-      assert.ok(normal.shadow.includes('inset'), '搜索槽应为内凹')
       const control = row.locator('input')
       if (fieldSelectors[i] !== 'input' && !fieldSelectors[i].endsWith(' input')) {
         const inner = await metrics(control)
@@ -115,29 +120,35 @@ try {
     menu.append(field)
   })
   const menuSearch = page.locator('.composer-menu .capability-search')
+  const designSearch = page.locator('[data-case="5"] .capability-search')
   for (const value of ['light', 'dark', 'century-blue', 'textured-gray']) {
     await theme(value)
     const plain = await metrics(menuSearch)
+    assert.deepEqual(await metrics(designSearch), plain, `${value}：设计资源与能力菜单搜索外观一致`)
+    for (const field of [menuSearch, designSearch]) assert.equal((await field.boundingBox()).height, 28)
     await page.evaluate(() => document.documentElement.setAttribute('data-custom-background', ''))
-    for (const focused of [false, true]) {
-      if (focused) await menuSearch.locator('input').focus()
-      const outer = await metrics(menuSearch)
-      const inner = await metrics(menuSearch.locator('input'))
+    for (const field of [menuSearch, designSearch]) for (const focused of [false, true]) {
+      if (focused) await field.locator('input').focus()
+      const outer = await metrics(field)
+      const inner = await metrics(field.locator('input'))
       assert.equal(outer.background, 'rgba(0, 0, 0, 0)', `${value}：壁纸菜单搜索与列表共底`)
       assert.equal(outer.shadow, 'none', `${value}：不另叠搜索槽阴影`)
       assert.equal(inner.background, 'rgba(0, 0, 0, 0)', `${value}：输入层不另铺底`)
       assert.equal(inner.shadow, 'none', `${value}：输入层不叠阴影`)
-      assert.equal(await menuSearch.evaluate(el => getComputedStyle(el).borderTopWidth), '1px', `${value}：保留搜索边框`)
+      assert.equal(await field.evaluate(el => getComputedStyle(el).borderTopWidth), '1px', `${value}：保留搜索边框`)
     }
-    await menuSearch.locator('input').fill('规则筛选')
-    assert.equal(await menuSearch.locator('input').inputValue(), '规则筛选')
-    await menuSearch.locator('input').blur()
+    for (const field of [menuSearch, designSearch]) {
+      await field.locator('input').fill('筛选内容')
+      assert.equal(await field.locator('input').inputValue(), '筛选内容')
+      await field.locator('input').blur()
+    }
     await page.screenshot({ path: join(output, `${value}-wallpaper-menu-search.png`), fullPage: true })
     await page.evaluate(() => document.documentElement.removeAttribute('data-custom-background'))
     assert.deepEqual(await metrics(menuSearch), plain, `${value}：关闭壁纸恢复原主题外观`)
+    assert.deepEqual(await metrics(designSearch), plain, `${value}：设计资源搜索恢复同一外观`)
   }
   console.log('通过：四主题的壁纸菜单搜索与列表共底，聚焦和输入正常，关闭壁纸恢复原外观。')
-  console.log(`通过：冰川蓝及磨砂灰的9类搜索结构在桌面和窄栏下外观一致，聚焦前后无双层阴影，焦点和编辑正常，其他输入及基础深浅主题不变。截图：${output}`)
+  console.log(`通过：通用搜索保留主题外观，设计资源与能力菜单在四主题下共用 28px 紧凑搜索框，桌面与窄栏聚焦无双层阴影，输入正常。截图：${output}`)
 } finally {
   await browser?.close()
   await server.close()

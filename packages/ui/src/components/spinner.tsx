@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 cn 合并样式类，接收 SVG 属性与描边宽度。
+ * [OUTPUT]: 导出 Spinner，提供带可访问状态名称的细弧线加载图标。
+ * [POS]: 共享 UI 的加载指示器；用于等待数据或提交结果，任务执行状态由业务组件表达。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { cn } from "cn"
 
 /**

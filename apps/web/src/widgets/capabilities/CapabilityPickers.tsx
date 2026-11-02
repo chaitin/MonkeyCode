@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖能力选择投影、当前对话的写入回调、凭证配置入口与固定配色专家默认头像。
+ * [INPUT]: 依赖能力选择投影、当前对话的写入回调、凭证配置入口、共用搜索框与固定配色专家默认头像。
  * [OUTPUT]: 导出规则、技能、连接器和专家选择面板；专家项固定名称与单行简介，省略来源与技能清单；技能显示成「显示名 /命令名」，远程设计专家保留可见并置灰；通用助理和设计专家固定在专家列表上方，不随选中重排，并使用内置头像，设计专家与侧栏、输入框共用小图，无头像专家使用固定配色默认头像，连接器保留首字占位，检索覆盖所有语言；连接器开启前检查凭证选择，有凭证可选却没定的在详情里列出来就地选。
  * [POS]: composer 能力菜单的交互视图；每次打开固定排序依据，状态实时更新，重开才重排；内置专家不参与这次重排；详情返回沿用本次顺序；派生专家保留原文与多语言检索来源。内置连接器共用本地化名称，没有可用凭证时才交回协调器打开配置。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -11,7 +11,6 @@ import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 're
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { ArrowLeft01Icon, ArrowRight01Icon } from '@hugeicons/core-free-icons'
-import { Input } from '@monkeyai/ui/components/input'
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import { Field, FieldLabel } from '@monkeyai/ui/components/field'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@monkeyai/ui/components/select'
@@ -23,6 +22,7 @@ import { ResourceAvatar } from '@/features/settings/ResourceAvatar'
 import { ExpertAvatarFallback } from '@/features/settings/ExpertAvatarFallback'
 import { windowTarget } from '@/services/host'
 import { SkillName } from '@/shared/ui/SkillName'
+import { PickerSearchInput } from '@/shared/ui/PickerSearchInput'
 import { describeTool } from '@/entities/tool-call/presentation'
 import type { CapabilityChoice, ToolConnection } from './capability-choices'
 
@@ -50,18 +50,16 @@ function Panel({ section, onManage, children, actions, manageLabel }: Pick<Panel
 
 function Search({ section, query, onChange, label }: { section: CapabilitySection; query: string; onChange(value: string): void; label?: string }) {
   const { t } = useTranslation()
-  return <div className="capability-search">
-    <Input className="h-full min-h-0 min-w-0 border-0 bg-transparent px-0 py-0 text-xs shadow-none focus-visible:border-transparent focus-visible:ring-0" value={query} onChange={event => { onChange(event.target.value); const list = event.currentTarget.closest('[role="menu"]')?.querySelector('.capability-list'); if (list) list.scrollTop = 0 }} placeholder={label ?? t('capabilities.' + section + '.search')} aria-label={label ?? t('capabilities.' + section + '.search')} onKeyDown={event => {
-      if (event.key === 'ArrowDown') {
-        event.preventDefault()
-        const menu = event.currentTarget.closest('[role="menu"]')
-        const next = menu?.querySelector('.capability-list')?.querySelector<HTMLElement>('[role="menuitemcheckbox"]:not([aria-disabled="true"]), [role="menuitemradio"]:not([aria-disabled="true"]), [role="menuitem"]:not([aria-disabled="true"])')
-          ?? menu?.querySelector<HTMLElement>('.capability-panel-footer [role="menuitem"]:not([aria-disabled="true"])')
-        next?.focus()
-      }
-      if (event.key !== 'Escape' && event.key !== 'Tab') event.stopPropagation()
-    }} />
-  </div>
+  return <PickerSearchInput value={query} onChange={event => { onChange(event.target.value); const list = event.currentTarget.closest('[role="menu"]')?.querySelector('.capability-list'); if (list) list.scrollTop = 0 }} placeholder={label ?? t('capabilities.' + section + '.search')} aria-label={label ?? t('capabilities.' + section + '.search')} onKeyDown={event => {
+    if (event.key === 'ArrowDown') {
+      event.preventDefault()
+      const menu = event.currentTarget.closest('[role="menu"]')
+      const next = menu?.querySelector('.capability-list')?.querySelector<HTMLElement>('[role="menuitemcheckbox"]:not([aria-disabled="true"]), [role="menuitemradio"]:not([aria-disabled="true"]), [role="menuitem"]:not([aria-disabled="true"])')
+        ?? menu?.querySelector<HTMLElement>('.capability-panel-footer [role="menuitem"]:not([aria-disabled="true"])')
+      next?.focus()
+    }
+    if (event.key !== 'Escape' && event.key !== 'Tab') event.stopPropagation()
+  }} />
 }
 
 function Issue({ value }: { value?: string }) {

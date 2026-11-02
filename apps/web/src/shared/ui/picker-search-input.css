@@ -1,0 +1,25 @@
+/*
+ * [INPUT]: 依赖 PickerSearchInput 的外壳、Input 插槽与共享主题变量。
+ * [OUTPUT]: 定义 28px 高、8px 圆角的搜索框，内层输入只承担文字与交互。
+ * [POS]: 资源选择菜单的共用搜索样式；命名主题与壁纸由主题层覆盖外壳。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+.capability-search {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  height: 28px;
+  padding-inline: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--background);
+}
+.capability-search [data-slot='input'] {
+  height: 100%;
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+}

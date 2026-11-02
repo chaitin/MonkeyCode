@@ -532,13 +532,6 @@
   box-shadow: none;
 }
 
-:root[data-theme='century-blue'] .design-resource-panel input,
-:root[data-theme='textured-gray'] .design-resource-panel input{
-  padding-inline: 14px;
-  background: var(--emboss-paper);
-  box-shadow: var(--emboss-inset-sm);
-}
-
 /* 两种浮雕主题的搜索框共用地址栏外观；带图标的组合框只在外层绘制一次。 */
 :root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
   input[type='search'],
@@ -546,7 +539,6 @@
   .composer-model-search,
   .capability-search,
   .search-dialog-field,
-  .design-resource-panel input,
   .design-canvas-asset-search input,
   .media-project-source-search,
   .design-browser-start-search
@@ -593,7 +585,6 @@
   .composer-model-search,
   .capability-search,
   .search-dialog-field,
-  .design-resource-panel input,
   .design-canvas-asset-search input,
   .media-project-source-search,
   .design-browser-start-search
@@ -1089,7 +1080,7 @@
   box-shadow: none;
 }
 
-:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .composer-menu .capability-search{
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(.composer-menu, .design-resource-panel) .capability-search{
   height: 28px;
   border: 1px solid var(--emboss-menu-border);
   border-radius: 8px;
@@ -1344,15 +1335,6 @@
   padding-inline: 0;
   background: transparent;
   box-shadow: none;
-}
-
-:root[data-theme='century-blue'] html .design-resource-panel input:is(:focus,
-:root[data-theme='textured-gray'] html .design-resource-panel input:is(:focus,
-:root[data-theme='century-blue'] :focus-visible),
-:root[data-theme='textured-gray'] :focus-visible){
-  border-color: transparent;
-  padding-inline: 14px;
-  box-shadow: var(--emboss-inset);
 }
 
 :root[data-theme='century-blue'] html [data-slot='button']:focus-visible,

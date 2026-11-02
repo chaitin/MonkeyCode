@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖设计目录、媒体 token、界面文案与共享图标。
- * [OUTPUT]: 提供设计资源选择器、风格建议与任务类别到风格范围的映射，未定类型时展示全部风格。
+ * [INPUT]: 依赖设计目录、媒体 token、界面文案、共享图标、共用搜索框与 Spinner。
+ * [OUTPUT]: 提供设计资源选择器、风格建议与任务类别到风格范围的映射；面板从共用搜索框开始，未定类型时展示全部风格。
  * [POS]: sessions 的设计配置入口；窄输入栏未选择时使用图标，已选资源保留预览，完整名称保留在提示和可访问名称中。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -9,7 +9,9 @@ import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components/tooltip'
+import { Spinner } from '@monkeyai/ui/components/spinner'
 import { Layers01Icon, PaintBoardIcon } from '@hugeicons/core-free-icons'
+import { PickerSearchInput } from '@/shared/ui/PickerSearchInput'
 import type { DesignCatalog, DesignCatalogItem, DesignCatalogRequest } from '@monkeyai/protocol'
 import { SYSTEM_CATEGORY_ZH, SYSTEM_NAME_ZH } from './design-system-zh'
 import { useSessions } from './store'
@@ -236,14 +238,13 @@ export function DesignResourcePicker({ resource, selected, disabled, compact = f
     <TooltipContent side="top" align="start" sideOffset={8} className="composer-tooltip">{hint}</TooltipContent>
     </Tooltip>
     {open && createPortal(<div ref={panelRef} className="design-resource-panel" data-resource={resource} style={panelStyle} role="dialog" aria-label={t('design.resource.choose', { label })}>
-      <div className="design-resource-heading"><strong>{label}{!loading && !error ? ` · ${visible.length}` : ''}</strong><button type="button" onClick={() => setOpen(false)} aria-label={t('design.resource.close')}>×</button></div>
-      <input aria-label={t('design.resource.search', { label })} placeholder={t('design.resource.search', { label })} value={query} onChange={event => setQuery(event.target.value)} />
+      <PickerSearchInput aria-label={t('design.resource.search', { label })} placeholder={t('design.resource.search', { label })} value={query} onChange={event => setQuery(event.target.value)} />
       {resource === 'style' && <div className="design-resource-types" role="group" aria-label={label}>
         <button type="button" aria-pressed={!queryType && !typeFilter} onClick={() => { setTypeFilter(''); setQuery('') }}>全部</button>
         {STYLE_CONTEXTS.map(item => <button type="button" key={item} aria-pressed={activeType === item} onClick={() => { setTypeFilter(item); setQuery('') }}>{i18n.language.startsWith('zh') ? STYLE_TYPE_LABELS[item].zh : STYLE_TYPE_LABELS[item].en}</button>)}
       </div>}
       <div className="design-resource-list" data-columns="2" data-kind={resource}>
-        {loading ? <p>{t('design.resource.loading')}</p> : error ? <><p role="alert">{t('design.resourcesUnavailable', { reason: t(designResourceFailureKey(designResourceFailure(error))) })}</p>{designResourceFailure(error).detail && <p className="text-xs opacity-60">{designResourceFailure(error).detail}</p>}</> : visible.length === 0 ? <p>{t('design.resource.noMatches', { label })}</p> : visible.map(item => {
+        {loading ? <div className="col-span-full flex justify-center py-4 text-muted-foreground"><Spinner aria-label={t('design.resource.loading')} /></div> : error ? <><p role="alert">{t('design.resourcesUnavailable', { reason: t(designResourceFailureKey(designResourceFailure(error))) })}</p>{designResourceFailure(error).detail && <p className="text-xs opacity-60">{designResourceFailure(error).detail}</p>}</> : visible.length === 0 ? <p>{t('design.resource.noMatches', { label })}</p> : visible.map(item => {
           const display = displayItem(item)
           return <button type="button" key={item.ref.id} className="design-resource-item" aria-pressed={selected?.ref.id === item.ref.id} onClick={() => { onSelect(item); setOpen(false) }}>
             {resource === 'style' ? <StyleThumb item={item} /> : <div className="design-resource-palette" aria-hidden="true">{(item.colors ?? []).slice(0, 6).map(color => <i key={color} style={{ backgroundColor: color }} />)}</div>}
