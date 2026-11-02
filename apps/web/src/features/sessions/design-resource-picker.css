@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖设计资源选择器结构、输入卡片容器查询与全局设计变量。
- * [OUTPUT]: 提供资源面板、预览与窄栏图标入口的样式；禁用入口与相邻控件统一半透明，不响应悬停高亮。
+ * [OUTPUT]: 提供资源面板与预览样式；窄栏未选时显示图标，已选时保留风格缩略图或系统色板并在两侧各留 5px；禁用入口与相邻控件统一半透明，不响应悬停高亮。
  * [POS]: sessions 的设计资源样式；窄栏保持单行，宽栏保留名称与选中预览。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -11,7 +11,7 @@
   cursor: default;
 }
 
-/* -- 窄输入栏沿用更多操作的图标模式，不额外增加工具栏行数。 -- */
+/* -- 窄输入栏只收起未选择时的文字，不能把已选资源的预览一起隐藏。 -- */
 .design-resource-summary {
   display: inline-flex;
   align-items: center;
@@ -22,17 +22,19 @@
 }
 @container composer (max-width: 760px) {
   .composer-tools .design-resource-picker[data-compact] .design-resource-trigger {
-    width: 24px;
     height: 24px;
     min-width: 24px;
     justify-content: center;
     padding: 0;
   }
-  .design-resource-picker[data-compact] .design-resource-summary,
+  .composer-tools .design-resource-picker[data-compact][data-selected] .design-resource-trigger {
+    padding: 0 5px;
+  }
+  .design-resource-picker[data-compact]:not([data-selected]) .design-resource-summary,
   .design-resource-picker[data-compact] .design-resource-chevron {
     display: none;
   }
-  .design-resource-picker[data-compact] .design-resource-compact-icon {
+  .design-resource-picker[data-compact]:not([data-selected]) .design-resource-compact-icon {
     display: block;
   }
 }

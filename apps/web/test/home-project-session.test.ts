@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实首页、React 提交阶段与可控的项目、路由及会话创建边界。
- * [OUTPUT]: 验证发送先跳转、失败保留与迟到结果不抢导航；验证项目身份和目录同步；首页直接展示设计类型、选择类型提交真实设计角色及参数、取消类型恢复原专家与任务参数、专家入口位于输入框内，普通任务不被强制转成设计任务；宿主关闭能力时不展示类型。
+ * [OUTPUT]: 验证发送先跳转、失败保留与迟到结果不抢导航；验证项目身份和目录同步；首页直接展示设计类型、选择类型提交真实设计角色及参数、取消类型恢复原专家与任务参数、专家入口位于输入框内，切入设计专家立即显示风格与设计系统且切出隐藏，普通任务不被强制转成设计任务；宿主关闭能力时不展示类型。
  * [POS]: 首页创建项目会话的行为回归，覆盖副作用执行前的提交窗口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -71,9 +71,9 @@ async function fixture(t: any, initialProjectId?: string, features?: { design: b
     '@/features/sessions/ConversationComposer': { ConversationComposer: React.forwardRef((props: any, ref) => {
       React.useImperativeHandle(ref, () => ({ setText: () => {}, setTextIfEmpty: () => {}, setTextIfEmptyOrMatching: (text: string) => texts.push(text), focus() {}, insertMessage() {}, editQueuedMessage: async () => {} }))
       React.useLayoutEffect(() => { composer = props; onCommit?.(props) })
-      return React.createElement('div', { 'data-composer': true }, props.headerSlot, props.expertControl)
+      return React.createElement('div', { 'data-composer': true }, props.headerSlot, props.expertControl, props.designControls)
     }) },
-    '@/features/sessions/DesignResourcePicker': { DesignResourcePicker: empty, styleContextForPrimary: () => undefined },
+    '@/features/sessions/DesignResourcePicker': { DesignResourcePicker: (props: any) => React.createElement('button', { 'data-design-resource': props.resource }), styleContextForPrimary: (primary?: string) => primary },
     '@/features/sessions/initial-design-preferences': { withInitialDesignPreferences: (text: string) => text },
     '@/features/sessions/drafts': { newSessionDraftKey: () => 'draft' },
     '@/features/sessions/thinking': { thinkingForModel: () => null },
@@ -108,6 +108,22 @@ async function fixture(t: any, initialProjectId?: string, features?: { design: b
     pick: (path: string) => React.act(async () => { pickedFolder = path; composer.workspaceControl.props.onPickFolder(); await Promise.resolve() }),
     submit: () => React.act(async () => composer.onSubmit('Task', [])),
   }
+}
+
+for (const source of ['chip', 'capabilities'] as const) {
+  test(`通过 ${source} 切入设计专家即显示设计偏好入口，不必先选类型`, async t => {
+    const f = await fixture(t)
+    await f.render()
+    const resources = () => [...f.container.querySelectorAll('[data-design-resource]')].map(node => node.getAttribute('data-design-resource'))
+    assert.deepEqual(resources(), [])
+    await f.selectExpert('monkeyai-design', source)
+    assert.deepEqual(resources(), ['style', 'design-system'])
+    assert.equal(f.container.querySelector('[aria-pressed="true"]'), null)
+    await f.selectExpert('writer', source)
+    assert.deepEqual(resources(), [])
+    await f.selectExpert('monkeyai-design', source)
+    assert.deepEqual(resources(), ['style', 'design-system'])
+  })
 }
 
 test('创建尚未完成就先进入对话页，完成后首页不再抢回导航', async t => {
@@ -280,6 +296,7 @@ for (const [primary, designType] of [['poster', 'image'], ['logo', 'image'], ['i
     const button = f.container.querySelector<HTMLButtonElement>(`[data-design-primary="${primary}"]`)!
     await React.act(async () => button.click())
     assert.equal(f.composer().appearance, primary === 'video' ? 'video' : 'canvas')
+    assert.deepEqual([...f.container.querySelectorAll('[data-design-resource]')].map(node => node.getAttribute('data-design-resource')), ['style', 'design-system'])
     assert.equal(f.container.querySelector('[data-expert-picker]')?.getAttribute('data-expert-id'), 'monkeyai-design')
     await f.submit()
     assert.equal(f.requests[0]?.options.profile, 'monkeyai-design')

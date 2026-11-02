@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖能力协议、设计会话、runtime 网关配置与宿主网络策略。
  * [OUTPUT]: 组装独立于执行专家的任务画布及编码交接 profile，幂等恢复画布而不重建产物；组装共享的制作进度与媒体恢复协调器，提供设计能力及媒体依赖组装、制作计划缺省图片模型的会话绑定、按会话类型隔离的画布工具定义，媒体生成不依赖旧制作状态机，仅校验实际目标类型、锁定与忙碌状态，普通任务开放图片生成、图片编辑、视频能力只读查询与视频生成；已选设计资源准备失败时拒绝创建并透传原因；预览原始错误透传到调用方与日志；截图携带独立取消信号与显式通道选择。
- * [POS]: 设计进程组合根；界面媒体内容走独立有界二进制处理，凭据只在能力进程使用。
+ * [POS]: 设计进程组合根；Agent 生图按会话追加当前视觉风格，界面媒体内容走独立有界二进制处理，凭据只在能力进程使用。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { randomBytes, timingSafeEqual } from 'node:crypto'
@@ -27,7 +27,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { capturePreview, type RenderHtml } from './preview/render.ts'
 import { createPreviewTask, createPreviewTrace, type PreviewTrace } from '@monkeyai/capability-kit'
 import { DesignSessions, type DesignPayload } from './sessions.ts'
-import { designSelection, initializeDesignTask } from './task/task.ts'
+import { designSelection, initializeDesignTask, withImageVisualStyle } from './task/task.ts'
 import { prepareDesignTemplate } from './task/template.ts'
 import { existingDesignWorkspace, rememberDesignWorkspace, ensureImplementationContext } from './task/expert-context.ts'
 import { designCatalogSource } from './catalog/catalog.ts'
@@ -181,6 +181,14 @@ export class DesignCapability implements CapabilityProvider {
           version: this.options.version,
           tools: MEDIA_TOOLS,
           call: mediaTools({ media: this.media, session: sessionHeader, userPrompt: sessionId => this.userPrompt(sessionId), progress: sessionId => this.sessions.progress(sessionId), log: this.options.log,
+            imagePrompt: async (sessionId, prompt) => {
+              let context
+              try { context = await this.sessions.context(sessionId) } catch (error) {
+                if (error instanceof RequestError && (error.data as { reason?: string } | undefined)?.reason === 'not_a_design_session') return prompt
+                throw error
+              }
+              return withImageVisualStyle(context, prompt)
+            },
             canvasTarget: async (sessionId, nodeId, kind, work) => {
               const owner = this.sessions.owner(sessionId)
               const { document } = await this.canvas.get(owner)

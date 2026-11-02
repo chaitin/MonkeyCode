@@ -38,6 +38,56 @@ function backendMediaFetch(render: (body: Record<string, any>) => Buffer | Promi
 
 const design = (extra: Record<string, unknown> = {}) => ({ capabilities: { design: { ...selection, ...extra } } })
 
+test('Agent image requests append live style without changing engine configuration or the base prompt', async t => {
+  const requests: Record<string, any>[] = []
+  const png = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#eeeeee' } }).png().toBuffer()
+  const f = await startDesign(t, { fetch: backendMediaFetch(() => png, body => requests.push(body)) })
+  const client = f.client('image-style-ui')
+  await client.init()
+  const sessionId = await client.newSession(design({ designType: 'image', initialArtifactType: 'image' }))
+  const config = JSON.stringify(f.currentConfig(sessionId))
+  const prompt = '窗边的猫'
+  const generate = async () => {
+    const result = await f.agentTool(sessionId, 'monkeyai-media', 'media_generate_image', { prompt })
+    assert.notEqual(result.isError, true, result.text)
+    return requests.at(-1)!.prompt as string
+  }
+  assert.equal(await generate(), prompt)
+  await f.ui('design_style_decision', { sessionId, decision: 'selected', styleRef: fixtureStyleRef('image-poster-neon-cyber') })
+  const neon = await generate()
+  assert.ok(neon.startsWith(prompt + '\n\nSelected visual style:'))
+  assert.match(neon, /Neon contrast and bold poster typography/)
+  assert.equal(await generate(), neon)
+  assert.equal(JSON.stringify(f.currentConfig(sessionId)), config, '风格不写入引擎配置或固定工具前缀')
+  await f.ui('design_style_decision', { sessionId, decision: 'selected', styleRef: fixtureStyleRef('prototype-swiss-minimal') })
+  const swiss = await generate()
+  assert.ok(swiss.startsWith(prompt))
+  assert.match(swiss, /Precise grid, red geometric accents/)
+  assert.doesNotMatch(swiss, /Neon contrast/)
+  const mediaEntry = (id: string) => f.currentConfig(id)?.mcp_config.servers.find(server => server.name === 'monkeyai-media')
+  const beforeRestart = mediaEntry(sessionId)!.headers!.Authorization
+  await f.restartDesign()
+  await eventually(() => mediaEntry(sessionId)?.headers?.Authorization !== beforeRestart, 'image style session receives new media credentials')
+  assert.equal(await generate(), swiss, '重启后沿用已保存的风格')
+  const other = await client.newSession(design({ designType: 'image', initialArtifactType: 'image' }))
+  const unstyled = await f.agentTool(other, 'monkeyai-media', 'media_generate_image', { prompt })
+  assert.notEqual(unstyled.isError, true, unstyled.text)
+  assert.equal(requests.at(-1)!.prompt, prompt, '不串会话')
+  const ordinaryId = await client.newSession({ capabilities: { design: { profile: 'media' } } })
+  const ordinaryBefore = mediaEntry(ordinaryId)!.headers!.Authorization
+  await f.restartDesign()
+  await eventually(() => [sessionId, ordinaryId].every(id => {
+    const current = mediaEntry(id)?.headers?.Authorization
+    return Boolean(current && current !== ordinaryBefore)
+  }), 'design and ordinary sessions receive new media credentials')
+  const ordinary = await f.agentTool(ordinaryId, 'monkeyai-media', 'media_generate_image', { prompt })
+  assert.notEqual(ordinary.isError, true, ordinary.text)
+  assert.equal(requests.at(-1)!.prompt, prompt, '普通媒体会话重启后也保持原文')
+  const ui = await f.freshUi()
+  await ui('design_style_decision', { sessionId, decision: 'skipped' })
+  assert.equal(await generate(), prompt)
+})
+
 test('an initial poster reuses a UI text container and retains separate background, text and composite nodes', async t => {
   const f = await startDesign(t, { imageModel: false })
   const client = f.client('layered-poster-ui')
@@ -299,6 +349,40 @@ test('prototype style decision is recorded before generation and announced to ev
   const state = await f.ui<DesignTaskState>('design_state', { sessionId })
   assert.equal(state.styleDecision, 'skipped', 'the decision survives as the design state')
 })
+
+for (const [designType, styleId] of [
+  [undefined, 'image-poster-neon-cyber'],
+  ['image', 'image-poster-neon-cyber'],
+  ['video', 'video-swiss-pulse'],
+] as const) {
+  test(`design style selection and clearing persist for ${designType ?? 'untyped'} tasks`, async t => {
+    const f = await startDesign(t)
+    const client = f.client('style-decision-' + (designType ?? 'untyped'))
+    await client.init()
+    const sessionId = await client.newSession(design({ designType, designTypeSource: designType ? 'user' : undefined, ...(designType === 'image' ? { initialArtifactType: 'poster' } : {}) }))
+    const ref = fixtureStyleRef(styleId)
+    await assert.rejects(f.ui('design_style_decision', { sessionId, decision: 'selected' }), /style_ref_required/)
+    await assert.rejects(f.ui('design_style_decision', { sessionId, decision: 'invalid' }), /invalid_decision/)
+    const selected = await f.ui<DesignTaskState>('design_style_decision', { sessionId, decision: 'selected', styleRef: ref })
+    assert.equal(selected.designType, designType)
+    assert.equal(selected.styleDecision, 'selected')
+    assert.equal(selected.styleRef?.id, styleId)
+    const root = join(f.workspace, selected.localDesignPath)
+    const context = () => JSON.parse(readFileSync(join(root, 'design-context.json'), 'utf8'))
+    assert.equal(context().styleRef.id, styleId)
+    assert.match(readFileSync(join(root, 'DESIGN_TASK.md'), 'utf8'), new RegExp('Visual style reference: `' + styleId + '`'))
+    await eventually(() => f.notifications.some(item => item.method === DESIGN_STATE_CHANGED && item.params.sessionId === sessionId && (item.params.design as DesignTaskState).styleRef?.id === styleId), 'style selection notification')
+    const reloaded = await f.ui<DesignTaskState>('design_state', { sessionId })
+    assert.equal(reloaded.styleRef?.id, styleId)
+    const skipped = await f.ui<DesignTaskState>('design_style_decision', { sessionId, decision: 'skipped' })
+    assert.equal(skipped.designType, designType)
+    assert.equal(skipped.styleDecision, 'skipped')
+    assert.equal(skipped.styleRef, null)
+    assert.equal(context().styleRef, null)
+    assert.equal(context().styleDecision, 'skipped')
+    assert.match(readFileSync(join(root, 'DESIGN_TASK.md'), 'utf8'), /Visual style reference: none\./)
+  })
+}
 
 test('slide deck style decision is recorded and bound into the task file', async t => {
   const f = await startDesign(t)

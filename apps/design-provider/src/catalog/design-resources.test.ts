@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join, isAbsolute } from 'node:path'
 import { materializeDesignSystem, materializeVisualStyle } from './design-resources.ts'
-import { initializeDesignTask, persistDesignSystemSelection, persistDesignStyleDecision } from '../task/task.ts'
+import { initializeDesignTask, persistDesignSystemSelection, persistDesignStyleDecision, withImageVisualStyle } from '../task/task.ts'
 import { createFixtureResources, designSystemRef, storedZip, styleRef as fixtureStyleRef } from '../../test/resource-fixtures.ts'
 
 const resources = createFixtureResources()
@@ -29,6 +29,42 @@ test('selected visual style is materialized as a binding workspace contract', as
   assert.equal(manifest.catalog_id, ref.id)
   assert.equal(manifest.content_digest, ref.digest)
   await assert.rejects(materializeVisualStyle(root, { ...ref, digest: `sha256:${'0'.repeat(64)}` }, resources), /catalog_or_has_changed/)
+})
+
+test('image style is appended without changing the prompt prefix and follows current selections', async t => {
+  const cwd = temporary(t)
+  const state = await initializeDesignTask(cwd, 'image-style', {
+    designType: 'image', designTypeSource: 'user', initialArtifactType: 'image',
+    templateRef: null, designSystemRef: null, mediaModelId: null,
+  }, undefined, undefined, resources)
+  const context = { sessionId: 'image-style', cwd, payload: state }
+  const prompt = '窗边的猫，招牌文字为「HELLO」。'
+  assert.equal(withImageVisualStyle({ ...context, payload: {} }, prompt), prompt)
+  assert.equal(withImageVisualStyle(context, prompt), prompt)
+  await persistDesignStyleDecision(cwd, state, 'selected', fixtureStyleRef('prototype-swiss-minimal'), resources)
+  const styled = withImageVisualStyle(context, prompt)
+  assert.ok(styled.startsWith(prompt + '\n\nSelected visual style: Swiss minimal\n'))
+  assert.match(styled, /Precise grid, red geometric accents, and disciplined whitespace/)
+  assert.doesNotMatch(styled, /STYLE\.md|DESIGN\.md|Usage contract|resources\//)
+  assert.equal(withImageVisualStyle(context, prompt), styled, '相同选择产生完全相同的请求，不加时间戳或随机值')
+  await persistDesignStyleDecision(cwd, state, 'selected', fixtureStyleRef('prototype-quiet-saas'), resources)
+  const switched = withImageVisualStyle(context, prompt)
+  assert.ok(switched.startsWith(prompt))
+  assert.match(switched, /Quiet SaaS/)
+  assert.doesNotMatch(switched, /Swiss minimal|red geometric/)
+  await persistDesignStyleDecision(cwd, state, 'skipped', null, resources)
+  assert.equal(withImageVisualStyle(context, prompt), prompt)
+  const initial = await initializeDesignTask(cwd, 'initial-style', {
+    designType: 'image', designTypeSource: 'user', initialArtifactType: 'image',
+    templateRef: null, designSystemRef: null, mediaModelId: null,
+    styleRef: fixtureStyleRef('prototype-swiss-minimal'),
+  }, undefined, undefined, resources)
+  assert.equal(withImageVisualStyle({ ...context, payload: initial }, prompt), styled, '首页创建时的风格也生效')
+  await persistDesignStyleDecision(cwd, initial, 'selected', fixtureStyleRef('prototype-swiss-minimal'), {
+    ...resources,
+    detail: async (...args) => ({ ...await resources.detail(...args), description: '' }),
+  })
+  assert.match(withImageVisualStyle({ ...context, payload: initial }, prompt), /Selected visual style: Swiss minimal/, '描述为空仍保留所选风格名称')
 })
 
 test('selected design system materializes the remote package', async t => {

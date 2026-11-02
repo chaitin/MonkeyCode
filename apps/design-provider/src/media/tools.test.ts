@@ -173,7 +173,7 @@ test('verbatim user-prompt tool sends session-owned text to the image provider',
   const f = await fixture()
   const original = '极简猴子头像 Logo，纯黑背景；白色圆环大眼，黑色圆瞳。'
   const logs: string[] = []
-  const handle = mediaTools({ media: f.server, session: headers => String(headers['x-monkeyai-session-id']), userPrompt: async sessionId => sessionId === 'session-1' ? original : '另一会话原文', log: line => logs.push(line) })
+  const handle = mediaTools({ media: f.server, session: headers => String(headers['x-monkeyai-session-id']), userPrompt: async sessionId => sessionId === 'session-1' ? original : '另一会话原文', imagePrompt: async () => { throw new Error('逐字 Logo 不追加风格') }, log: line => logs.push(line) })
   const call = async (args: Record<string, unknown>) => ({ result: await handle('media_generate_user_prompt', args, { headers: { 'x-monkeyai-session-id': 'session-1' }, signal: new AbortController().signal, progress: async () => {} }) })
   const generated = await call({ parameters: { aspect_ratio: '1:1' } })
   assert.equal(generated.result.isError, undefined)
@@ -187,6 +187,31 @@ test('verbatim user-prompt tool sends session-owned text to the image provider',
   assert.match(logs[2] ?? '', /media tool start session_id=session-1 tool=media_generate_user_prompt/)
   assert.match(logs[3] ?? '', /media tool failed session_id=session-1 tool=media_generate_user_prompt.*invalid_user_prompt_generation/)
   assert.doesNotMatch(logs.join('\n'), /极简猴子头像|Agent 擅自改写/)
+})
+
+test('ordinary image generation appends session style to the actual provider request only', async () => {
+  const f = await fixture()
+  const handle = mediaTools({ media: f.server, session: () => 'session-1',
+    imagePrompt: async (sessionId, prompt) => {
+      assert.equal(sessionId, 'session-1')
+      return prompt + '\n\nSelected visual style: Black and white film\nVisible film grain.'
+    },
+  })
+  const args = { prompt: '窗边的猫', parameters: { aspect_ratio: '1:1' } }
+  const context = { headers: {}, signal: new AbortController().signal, progress: async () => {} }
+  assert.notEqual((await handle('media_generate_image', args, context)).isError, true)
+  assert.equal(f.requestBody().prompt, args.prompt + '\n\nSelected visual style: Black and white film\nVisible film grain.')
+  assert.equal(args.prompt, '窗边的猫', '不得回写聊天记录或修改基础提示词')
+  const calls = f.calls.length
+  for (const prompt of ['', '   ', 42]) {
+    assert.equal((await handle('media_generate_image', { prompt }, context)).isError, true)
+  }
+  assert.equal(f.calls.length, calls, '风格不能把空白或无效主体变成可付费生成的请求')
+  assert.equal((await handle('media_generate_image', { prompt: 'a'.repeat(20_000) }, context)).isError, true)
+  assert.equal(f.calls.length, calls, '追加后超长在本地拒绝，不截断或提交')
+  assert.equal(f.requestBody().aspect_ratio, '1:1')
+  assert.notEqual((await handle('media_edit_image', { source_path: 'source.png', prompt: '保留原画风' }, context)).isError, true)
+  assert.equal(f.requestBody().prompt, '保留原画风', '图片编辑不自动叠加全局风格')
 })
 
 test('Agent media tasks bind only their explicit canvas anchor without leaking it to gateway parameters', async () => {

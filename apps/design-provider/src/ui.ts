@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖画布、媒体、设计会话与 runtime 请求接口。
  * [OUTPUT]: 提供三阶段制作、片段卡片验收/下一段启动/整片预览与片段版本修订的可信确认入口，修订帧只接受原生UI提交并绑定实际入点，共享媒体恢复协调器，并提供 UI_TOOLS、uiTools 和不经 Agent 的可恢复画布媒体生成入口；视频容器异步复用 AI 标题流程，失败回退截取标题，保留手动名称并防止旧请求覆盖。媒体写回优先实际像素比例，无实际尺寸才用选定比例，不强制沿用1:1占位；工程可从工作区导入媒体资源而不创建画布容器或提前保存草稿；界面新建/导入接受收纳组归属，分组操作检查成员的实际活动状态。
- * [POS]: 设计界面的 MCP 工具入口；经 runtime 转发请求，由设计能力执行画布和媒体操作；音视频按块落盘后用会话绑定凭证导入，分离结果用单个批操作同时入画布。
+ * [POS]: 设计界面的 MCP 工具入口；所有设计任务均可保存/清除风格，不以首次生成的风格门禁类型限制偏好；经 runtime 转发请求，由设计能力执行画布和媒体操作；音视频按块落盘后用会话绑定凭证导入，分离结果用单个批操作同时入画布。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { pathToFileURL } from 'node:url'
@@ -35,7 +35,7 @@ export const UI_TOOLS: Tool[] = [
   { name: 'design_catalog', description: '模板、视觉风格与设计系统目录', inputSchema: object({ designType: { type: 'string' }, query: { type: 'string' }, mode: { type: 'string' }, category: { type: 'string' }, resource: { type: 'string' }, context: { type: 'string' } }, []) },
   { name: 'design_catalog_detail', description: '模板详情（完整提示词）', inputSchema: object({ id: { type: 'string' } }, ['id']) },
   { name: 'design_state', description: '设计会话的状态：创建时的选择与之后的风格选择', inputSchema: object(session, ['sessionId']) },
-  { name: 'design_style_decision', description: '首次生成网页原型或 PPTX 前记录用户的风格选择或明确跳过', inputSchema: object({ ...session, decision: { type: 'string', enum: ['selected', 'skipped'] }, styleRef: { type: 'object' } }, ['sessionId', 'decision']) },
+  { name: 'design_style_decision', description: '记录所有设计任务的风格选择或清除；网页原型与 PPTX 首次生成前也用作风格门禁', inputSchema: object({ ...session, decision: { type: 'string', enum: ['selected', 'skipped'] }, styleRef: { type: 'object' } }, ['sessionId', 'decision']) },
   { name: 'design_system_set', description: '选择或清除当前设计系统并物化完整规范包', inputSchema: object({ ...session, designSystemRef: { type: 'object' } }, ['sessionId']) },
   { name: 'canvas_production', description: '创建分镜方案、保存分镜组的视频制作方案请求，或可信保存分镜采用与片长回答；不提供媒体生成编排。', inputSchema: object({ ...session, root_id: { type: 'string' }, group_id: { type: 'string' }, operation_id: { type: 'string' }, project_id: { type: 'string' }, node_ids: { type: 'array', minItems: 1, maxItems: 200, uniqueItems: true, items: { type: 'string' } }, title: { type: 'string', maxLength: 200 }, expected_source_content: { type: 'string', maxLength: 20000 }, action: { enum: ['create_storyboards', 'prepare_video_plan', 'create_project', 'set_duration', 'prepare_confirmation', 'answer_confirmation'] }, confirmation_kind: { enum: ['duration', 'script_review'] }, job_id: { type: 'string' }, confirmation_id: { type: 'string' }, answers: { type: 'array', items: { type: 'object' }, maxItems: 4 }, target_duration_ms: { type: 'integer', minimum: 1, maximum: 86400000 }, expected_revision: { type: 'integer' } }, ['sessionId', 'root_id', 'action']) },
   { name: 'canvas_get', description: '读取会话的画布', inputSchema: object(session, ['sessionId']) },
@@ -204,7 +204,6 @@ export function uiTools(options: UiToolOptions): ToolHandler {
       const sessionId = text(args.sessionId, 'invalid_session_id')
       const context = await sessions.context(sessionId)
       const current = designState(context)
-      if (current.designType !== undefined && current.designType !== 'prototype' && current.designType !== 'slide_deck') throw RequestError.invalidParams({ reason: 'not_a_prototype_session' })
       if (args.decision !== 'selected' && args.decision !== 'skipped') throw RequestError.invalidParams({ reason: 'invalid_decision' })
       if (args.decision === 'selected' && (args.styleRef === undefined || args.styleRef === null)) throw RequestError.invalidParams({ reason: 'style_ref_required' })
       const styleRef = args.decision === 'selected' ? resourceRef(args.styleRef, 'style') : null
