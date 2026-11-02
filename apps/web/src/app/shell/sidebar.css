@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖共享侧栏组件结构、壳层类名与主题令牌。
- * [OUTPUT]: 定义品牌图标与双行文字等高、侧栏折叠、悬停浮层边界、会话状态、项目操作、菜单与账号行布局。产品名 16px，导航和项目行 15px，会话标题 13px，分组标题 13px，会话行之间不留空隙，长标题悬停时在行内滚动。设备、新建会话和工具入口展开后图标与文字各成一列。归档行右侧常驻时间，宽屏下三个点只在时间被指到时出现。账号头像展开后仍是 28px，左边和底边与收起态对齐。账号行悬停和打开时的高亮是圆角矩形，四边都比这一行多 4px，文字和头像外面都有一圈。
+ * [OUTPUT]: 定义右缘居中、仅悬停和拖动时显示的短圆角调宽手柄、品牌图标与双行文字等高、侧栏折叠、悬停浮层边界、会话状态、项目操作、菜单与账号行布局。产品名 16px，导航和项目行 15px，会话标题 13px，分组标题 13px，会话行之间不留空隙，长标题悬停时在行内滚动。设备、新建会话和工具入口展开后图标与文字各成一列。归档行右侧常驻时间，宽屏下三个点只在时间被指到时出现。账号头像展开后仍是 28px，左边和底边与收起态对齐。账号行悬停和打开时的高亮是圆角矩形，四边都比这一行多 4px，文字和头像外面都有一圈。
  * [POS]: 工作台侧栏样式；业务状态由壳层组件传入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -29,15 +29,35 @@
   box-shadow: 6px 0 18px -16px rgb(0 0 0 / 0.3);
 }
 
-/* 右缘手柄一半压在容器外，被上面的 overflow: hidden 切掉，露在侧栏里的是靠内的 8px。组件默认把那道 2px 的线画在
-   手柄正中，正好落在切掉的那一侧，悬停时只有光标变了、线看不见。把线挪到内侧那半，悬停和拖动中都亮着：
-   光标说"能拖"，线说"从这里拖"。 */
-.app-sidebar [data-slot='sidebar-rail']::after {
-  inset-inline-start: auto;
-  inset-inline-end: 50%;
+/* 整条右缘都能拖动，只有居中的短竖条负责提示；拖动区域留在容器内，避免被 overflow 裁掉。 */
+.app-sidebar [data-slot='sidebar-rail'] {
+  top: 0;
+  bottom: 0;
+  right: 0;
+  left: auto;
+  width: 12px;
+  height: auto;
+  transform: none;
+  translate: none;
+  cursor: col-resize;
+  transition: none;
 }
+.app-sidebar [data-slot='sidebar-rail']::after {
+  top: 50%;
+  bottom: auto;
+  height: 32px;
+  transform: translateY(-50%);
+  inset-inline-start: auto;
+  inset-inline-end: 3px;
+  width: 4px;
+  border-radius: 999px;
+  background: var(--muted-foreground);
+  opacity: 0;
+  transition: opacity 150ms;
+}
+.app-sidebar [data-slot='sidebar-rail']:hover::after,
 .group[data-resizing] .app-sidebar [data-slot='sidebar-rail']::after {
-  background: var(--sidebar-border);
+  opacity: 1;
 }
 
 /* 收起态是贴边的窄图标栏，不带阴影。 */
