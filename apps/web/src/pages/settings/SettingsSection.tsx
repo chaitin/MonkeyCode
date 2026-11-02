@@ -22,6 +22,7 @@ import { BackgroundControl } from './BackgroundControl'
 import { AccentControl } from './AccentControl'
 import { AccountSection } from './sections/AccountSection'
 import { DeviceDirectorySection } from './sections/DeviceDirectorySection'
+import { PairingSection } from './sections/PairingSection'
 import { BillingRefresh, BillingSection } from './sections/BillingSection'
 import { DiagnosticsSection } from './sections/DiagnosticsSection'
 import { ExpertsSection } from './sections/ExpertsSection'
@@ -114,6 +115,7 @@ export function SettingsSection({ section }: { section: SettingsSectionId }) {
   const SECTIONS: Record<SettingsSectionId, () => React.JSX.Element> = {
     account: AccountSection,
     devices: DeviceDirectorySection,
+    pairing: PairingSection,
     billing: BillingSection,
     models: ModelsSection,
     skills: SkillsSection,

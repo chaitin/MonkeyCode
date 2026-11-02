@@ -5,6 +5,24 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 export const settingsEn = {
+  pairing: {
+    hint: 'Open MonkeyAI on your phone, scan the QR code below, then enter the pairing code. No browser needed.',
+    unavailable: 'This host does not support phone pairing. Please sign in with a browser instead.',
+    start: 'Generate pairing QR code',
+    scan: 'Scan this QR code with your phone. It expires in 60 seconds.',
+    remaining: 'Expires in {{seconds}}s',
+    copyLink: 'Copy pairing link',
+    copied: 'Pairing link copied. Send it to your phone and open it there.',
+    refresh: 'New QR code',
+    joined: '{{device}} joined. Enter the 8-digit code shown on the phone.',
+    codeLabel: 'Pairing code',
+    confirm: 'Confirm pairing',
+    waitingPhone: 'Confirmed. Waiting for the phone to finish signing in…',
+    done: 'Paired. The phone can be used right away without signing in again.',
+    another: 'Pair another phone',
+    expired: 'The QR code expired. Please generate a new one.',
+    denied: 'This pairing was denied or has expired. Please generate a new QR code.',
+  },
   devices: {
     add: 'Add device',
     rename: 'Rename', name: 'Device name', openAction: 'Open', openNamed: 'Open “{{name}}”',
@@ -158,6 +176,7 @@ export const settingsEn = {
   groups: { general: 'General', workspace: 'Assistant configuration' },
   sections: {
     devices: 'Devices',
+    pairing: 'Phone pairing',
     billing: 'Credits',
     browser: 'Browser',
     account: 'Account',

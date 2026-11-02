@@ -37,6 +37,7 @@
     "markstream-react": "2.0.8",
     "mediabunny": "^1.61.3",
     "mermaid": "^11.17.2",
+    "qrcode-generator": "^2.0.4",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "react-i18next": "^17.0.13",
