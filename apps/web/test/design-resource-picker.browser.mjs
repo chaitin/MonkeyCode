@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 真实资源客户端、目录适配、MCP 界面边界、选择器、生产 CSS 与 Playwright。
- * [OUTPUT]: 验证云端空字段补齐、缩略图及选中预览；图片设计的真实选择与发送携带两项标签，清空不回填历史；可选实测公开或云端目录。
+ * [INPUT]: 真实资源客户端、目录适配、MCP 界面边界、选择器、基础与主题 CSS、Playwright。
+ * [OUTPUT]: 验证四主题搜索框聚焦前后不重复绘制、云端空字段补齐、缩略图及选中预览；图片设计的真实选择与发送携带两项标签，清空不回填历史；可选实测公开或云端目录。
  * [POS]: node apps/web/test/design-resource-picker.browser.mjs；默认离线，MONKEYAI_RESOURCE_LIVE=1 使用公开目录；MONKEYAI_RESOURCE_CLOUD_TOKEN_URL 仅从本机取得内存凭据做云端只读验收，不记录凭据。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -55,6 +55,8 @@ import { createRoot } from 'react-dom/client';
 import { createBrowserHost } from '@monkeyai/host-bridge';
 import { installPreviewRuntime, installPreviewCapability, PREVIEW_ENDPOINT } from '/test/helpers/preview-runtime.ts';
 import '/src/app/styles.css';
+import '/src/app/emboss.css';
+import '/src/shared/theme/background.css';
 installPreviewRuntime(() => ({}));
 window.monkeyai = { ...createBrowserHost(), kind: 'electron', platform: 'darwin', getRuntimeEndpoint: async () => PREVIEW_ENDPOINT };
 installPreviewCapability('monkeyai-design', async (name, args) => {
@@ -64,7 +66,7 @@ installPreviewCapability('monkeyai-design', async (name, args) => {
 });
 const params = new URLSearchParams(location.search);
 document.documentElement.dataset.theme = params.get('theme');
-document.documentElement.classList.toggle('dark', params.get('theme') === 'dark');
+document.documentElement.classList.toggle('dark', ['dark', 'textured-gray'].includes(params.get('theme')));
 const { initI18n } = await import('/src/shared/i18n/index.ts');
 await initI18n('zh-CN');
 const { DesignResourcePicker } = await import('/src/features/sessions/DesignResourcePicker.tsx');
@@ -107,7 +109,7 @@ try {
   assert.ok(executable, '未找到 Chromium，可设置 CHROME_PATH')
   browser = await chromium.launch({ executablePath: executable, headless: true })
   const failures = []
-  for (const theme of ['light', 'dark']) for (const width of [1006, 390]) for (const resource of ['design-system', 'style']) {
+  for (const theme of ['light', 'dark', 'century-blue', 'textured-gray']) for (const width of [1006, 390]) for (const resource of ['design-system', 'style']) {
     const page = await browser.newPage({ viewport: { width, height: 700 } })
     page.on('pageerror', error => failures.push(error.message))
     if (!live) await page.route('https://hub.example.test/**', route => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#e5ded4"/><rect x="20" y="20" width="80" height="80" fill="#c33"/></svg>' }))
@@ -115,6 +117,30 @@ try {
     await page.locator('.design-resource-trigger').click()
     const cards = page.locator('.design-resource-item')
     await cards.first().waitFor({ timeout: 120_000 })
+    const search = page.locator('.design-resource-panel .capability-search')
+    const input = search.locator('input')
+    const namedTheme = theme === 'century-blue' || theme === 'textured-gray'
+    if (namedTheme) {
+      assert.ok(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--emboss-well').trim()), '验收必须加载实际主题样式')
+    }
+    assert.equal((await search.boundingBox()).height, 28, '搜索框高度保持紧凑')
+    assert.equal(await search.evaluate(el => getComputedStyle(el).borderRadius), '8px')
+    for (const focused of [false, true]) {
+      if (focused) await input.focus()
+      await input.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished.catch(() => {}))))
+      const inner = await input.evaluate(el => {
+        const css = getComputedStyle(el)
+        return { background: css.backgroundColor, shadow: css.boxShadow, border: css.borderTopWidth, radius: css.borderRadius, padding: css.paddingInline }
+      })
+      assert.deepEqual(inner, { background: 'rgba(0, 0, 0, 0)', shadow: 'none', border: '0px', radius: '0px', padding: '0px' }, `${theme} ${resource}：${focused ? '聚焦' : '未聚焦'}时内层输入不能叠加底色、阴影、边框或内边距`)
+      assert.equal(await search.evaluate(el => getComputedStyle(el).boxShadow), 'none', '菜单搜索外壳不叠凹槽阴影')
+      if (namedTheme && focused) assert.equal(await search.evaluate(el => getComputedStyle(el).outlineWidth), '2px', '键盘焦点绘制在外壳')
+    }
+    await input.fill('__no_matching_resource__')
+    assert.equal(await cards.count(), 0, '输入搜索词后筛选资源')
+    await input.fill('')
+    await cards.first().waitFor()
+    await input.blur()
     if (theme === 'light' && width === 1006) console.log(resource + ': ' + await cards.count())
     if (resource === 'design-system') {
       assert.ok(await cards.count() >= 2, '短分页仍应读到完整目录')
@@ -203,7 +229,7 @@ try {
     await page.close()
   }
   assert.deepEqual(failures, [])
-  console.log('资源展示浏览器验收通过：' + source + '，明暗主题 × 1006/390px，分类、色块、缩略图、选中预览和图片设计发送标签/清空/历史隔离；截图 ' + output)
+  console.log('资源展示浏览器验收通过：' + source + '，四主题资源选择与搜索、明暗主题发送 × 1006/390px，分类、色块、缩略图、选中预览和图片设计发送标签/清空/历史隔离；截图 ' + output)
 } finally {
   await browser?.close()
   await server.close()

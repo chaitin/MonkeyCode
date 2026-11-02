@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 React 输入属性、Base UI Input 与 cn 样式合并。
+ * [OUTPUT]: 导出 Input，提供统一插槽、基础输入样式与原生输入属性透传。
+ * [POS]: 共享 UI 的单行输入；业务组件负责输入值和组合外壳。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import * as React from "react"
 import { Input as InputPrimitive } from "@base-ui/react/input"
 import { cn } from "cn"

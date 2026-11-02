@@ -477,9 +477,10 @@
 
 /* 输入槽和下拉框用比阅读面深一档的灰，凹槽才看得出来，不然只剩一圈糊影。
    带选择按钮的组合框只在外层画这一档。内层是透明的，外层再透明，边就贴进弹窗底色。
-   会话输入框和搜索框已经自己画外层，不要再套一层。 */
-:root[data-theme='century-blue'] [data-slot='input']:not(.design-browser-address):not(.workspace-address),
-:root[data-theme='textured-gray'] [data-slot='input']:not(.design-browser-address):not(.workspace-address),
+   会话输入框和搜索框已经自己画外层，不要再套一层。
+   资源选择搜索的内层输入显式排除，边框、底色与焦点由搜索外壳绘制。 */
+:root[data-theme='century-blue'] [data-slot='input']:not(.design-browser-address):not(.workspace-address):not(:where(.capability-search *)),
+:root[data-theme='textured-gray'] [data-slot='input']:not(.design-browser-address):not(.workspace-address):not(:where(.capability-search *)),
 :root[data-theme='century-blue'] [data-slot='textarea'],
 :root[data-theme='textured-gray'] [data-slot='textarea'],
 :root[data-theme='century-blue'] [data-slot='select-trigger'],
@@ -669,8 +670,8 @@
   background: transparent;
 }
 
-:root[data-theme='century-blue'] [data-slot='input']:not(.design-browser-address):not(.workspace-address):focus-visible,
-:root[data-theme='textured-gray'] [data-slot='input']:not(.design-browser-address):not(.workspace-address):focus-visible,
+:root[data-theme='century-blue'] [data-slot='input']:not(.design-browser-address):not(.workspace-address):not(:where(.capability-search *)):focus-visible,
+:root[data-theme='textured-gray'] [data-slot='input']:not(.design-browser-address):not(.workspace-address):not(:where(.capability-search *)):focus-visible,
 :root[data-theme='century-blue'] [data-slot='textarea']:focus-visible,
 :root[data-theme='textured-gray'] [data-slot='textarea']:focus-visible{
   border-color: transparent;
