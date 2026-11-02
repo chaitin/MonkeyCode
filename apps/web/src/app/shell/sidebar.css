@@ -208,7 +208,7 @@
   color: var(--muted-foreground);
 }
 .app-sidebar [data-slot='sidebar-menu'] {
-  gap: 6px;
+  gap: 0;
 }
 .app-sidebar [data-sidebar='menu-button'] {
   height: 28px;
