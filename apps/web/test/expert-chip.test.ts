@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实专家标识组件、共享 Tooltip、JSDOM、设置仓库与翻译替身。
- * [OUTPUT]: 验证名称溢出时只留头像、空间恢复及切换角色后重新测量；验证 24px 图片与首字头像、图片完整适配、当前专家头像、通用助理与设计专家内置头像、加载与解码失败回退、旧头像隔离、缺失资源不清空已确认专家，以及可切换角色常驻、旧资源不能覆盖新身份和禁用门禁；验证只读通用助理不显示标识，选中专家后名称与说明在悬停浮层里且键盘可达，新对话可改回通用助理，已有会话以资源状态为准且只读。
+ * [OUTPUT]: 验证名称溢出时只留头像、空间恢复及切换角色后重新测量；验证 20px 设计头像与 24px 其他图片及首字头像、图片完整适配、当前专家头像、通用助理与设计专家内置头像、共用小图与默认图隔离及失败回退、加载与解码失败回退、旧头像隔离、缺失资源不清空已确认专家，以及可切换角色常驻、旧资源不能覆盖新身份和禁用门禁；验证只读通用助理不显示标识，选中专家后名称与说明在悬停浮层里且键盘可达，新对话可改回通用助理，已有会话以资源状态为准且只读。
  * [POS]: composer 专家标识的回归；专家选择面板本身由能力菜单测试覆盖。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -63,10 +63,28 @@ test('专家入口展示内置助理头像，无头像专家显示首字，失�
   assert.equal(container.querySelector('[data-generic-icon]'), null, '不再统一显示星形图标')
   assert.deepEqual(loads, [], '内置头像不发取图请求')
   await render('monkeyai-design')
-  assert.equal(avatar()?.getAttribute('src'), '/monkeyai-design.png')
+  assert.equal(avatar()?.getAttribute('src'), '/monkeyai-design-small.png')
+  assert.ok(avatar()?.classList.contains('composer-expert-avatar-design'), '输入框设计头像单独缩为 20px')
   assert.deepEqual(loads, [], '设计专家的内置头像不被目录旧图覆盖')
+  const { ResourceAvatar } = loader.load(loader.source('features/settings/ResourceAvatar.tsx'))
+  const renderDesignAvatar = (variant?: 'compact') => act(async () => {
+    root.render(createElement(ResourceAvatar, { kind: 'expert', id: 'monkeyai-design', variant, className: 'composer-expert-avatar', fallback: 'D' }))
+  })
+  await renderDesignAvatar('compact')
+  assert.equal(avatar()?.getAttribute('src'), '/monkeyai-design-small.png', '侧栏设计专家使用独立小图')
+  assert.deepEqual(loads, [], '侧栏小图也不请求远端')
+  await act(async () => avatar()!.dispatchEvent(new window.Event('error')))
+  assert.equal(container.textContent, 'D', '侧栏小图解码失败时仍显示占位')
+  await renderDesignAvatar()
+  assert.equal(avatar()?.getAttribute('src'), '/monkeyai-design.png', '侧栏失败状态不会影响默认头像')
+  await render('monkeyai-design')
+  assert.equal(avatar()?.getAttribute('src'), '/monkeyai-design-small.png', '输入框与侧栏共用设计专家小图')
+  await render('monkeyai-design', { onSelect: undefined })
+  assert.equal(avatar()?.getAttribute('src'), '/monkeyai-design-small.png', '只读输入框也使用设计专家小图')
+  assert.ok(avatar()?.classList.contains('composer-expert-avatar-design'), '只读设计头像也为 20px')
   await render('writer')
   assert.equal(avatar()?.src, image)
+  assert.equal(avatar()?.classList.contains('composer-expert-avatar-design'), false, '其他专家保持原尺寸')
   assert.equal(avatar()?.alt, '')
   assert.equal(avatar()?.draggable, false)
   assert.deepEqual(loads, ['writer'])
@@ -93,7 +111,7 @@ test('专家入口展示内置助理头像，无头像专家显示首字，失�
   assert.equal(avatar()?.src, image, '较新的已确认专家使用资源头像')
   state.sessionResources.s = { configurationRevision: 3 }
   await render('monkeyai-design', { sessionId: 's', configurationRevision: 3 })
-  assert.equal(avatar()?.getAttribute('src'), '/monkeyai-design.png', '资源详情缺失不等于已切回通用助理')
+  assert.equal(avatar()?.getAttribute('src'), '/monkeyai-design-small.png', '资源详情缺失不等于已切回通用助理')
   state.sessionResources.s = { configurationRevision: 4, error: 'expert_unavailable' }
   await render('writer', { sessionId: 's', configurationRevision: 3 })
   assert.equal(avatar()?.src, image, '较新的资源错误也不能清空已确认专家')
@@ -156,17 +174,18 @@ test('专家名称放不下时只留头像，空间恢复及切换名称后重�
   assert.match(chip().textContent!, /Writer/, '完整角色仍保留在读屏文本中')
 })
 
-test('输入框图片和首字头像为 24px，可切换按钮中不向左偏移且图片不裁轮廓', () => {
+test('输入框设计头像为 20px，其余图片和首字为 24px，按钮内对齐且不裁轮廓', () => {
   const css = readFileSync(new URL('../src/shared/ui/composer.css', import.meta.url), 'utf8')
-  const rules = css.match(/(?:button\.composer-expert > \.composer-expert-avatar|\.composer-expert-avatar|\.composer-expert-initial)\s*\{[^}]*\}/g)
-  assert.equal(rules?.length, 3)
+  const rules = css.match(/(?:button\.composer-expert > \.composer-expert-avatar|\.composer-expert-avatar(?:-design)?|\.composer-expert-initial)\s*\{[^}]*\}/g)
+  assert.equal(rules?.length, 4)
   const { JSDOM } = createRequire(import.meta.url)('jsdom')
-  const dom = new JSDOM(`<style>${rules!.join('\n')}</style><button class="composer-expert"><span class="composer-expert-avatar composer-expert-initial">通</span><img class="composer-expert-avatar" alt=""></button>`)
+  const dom = new JSDOM(`<style>${rules!.join('\n')}</style><button class="composer-expert"><span class="composer-expert-avatar composer-expert-initial">通</span><img class="composer-expert-avatar" alt=""><img class="composer-expert-avatar composer-expert-avatar-design" alt=""><span class="composer-expert-avatar composer-expert-avatar-design composer-expert-initial">设</span></button>`)
   try {
     for (const avatar of dom.window.document.querySelectorAll('.composer-expert-avatar')) {
       const style = dom.window.getComputedStyle(avatar)
-      assert.equal(style.width, '24px')
-      assert.equal(style.height, '24px')
+      const size = avatar.classList.contains('composer-expert-avatar-design') ? '20px' : '24px'
+      assert.equal(style.width, size)
+      assert.equal(style.height, size)
       assert.equal(style.marginLeft, '0px')
       assert.equal(style.flexShrink, '0')
       assert.equal(style.objectFit, 'contain')

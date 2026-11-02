@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖会话摘要与视图、专家目录和资源头像。
- * [OUTPUT]: 按已确认身份展示当前专家标识，不用历史画布猜角色，资源详情缺失不清空专家；悬停显示本地化名称，28px 头像复用已有资源。
+ * [OUTPUT]: 按已确认身份展示当前专家标识，不用历史画布猜角色，资源详情缺失不清空专家；悬停显示本地化名称，头像在 28px 槽位内居中，设计专家使用 20px 小图，其余头像 24px 并复用已有资源。
  * [POS]: 侧栏会话行标识；只消费已确认身份，不按任务画布推断当前专家。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -23,6 +23,6 @@ export function SessionExpertIcon({ session }: { session: SessionSummary }) {
   const name = expert?.name ?? (avatarId === 'monkeyai-design' ? t('home.designExpert') : avatarId || t('home.generalExpert'))
   const initial = <span className="text-[10px] font-medium text-muted-foreground">{(expert?.name ?? avatarId).slice(0, 1).toLocaleUpperCase()}</span>
   return <span className="inline-flex size-7 shrink-0 items-center justify-center" title={name}>
-    <ResourceAvatar kind="expert" id={avatarId} path={expert?.avatar_path} className="size-7 rounded-sm object-contain" fallback={initial} />
+    <ResourceAvatar kind="expert" variant="compact" id={avatarId} path={expert?.avatar_path} className={`${avatarId === 'monkeyai-design' ? 'size-5' : 'size-6'} rounded-sm object-contain`} fallback={initial} />
   </span>
 }

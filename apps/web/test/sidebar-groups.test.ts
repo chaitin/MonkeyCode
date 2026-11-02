@@ -100,7 +100,7 @@ test('pinned sessions lead, archived ones collapse at the bottom, and projects r
   }
 
   assert.equal(link('a')!.querySelector('img')?.getAttribute('src'), '/general-assistant.png')
-  assert.equal(link('b')!.querySelector('img')?.getAttribute('src'), '/monkeyai-design.png')
+  assert.equal(link('b')!.querySelector('img')?.getAttribute('src'), '/monkeyai-design-small.png')
   assert.equal(link('c')!.querySelector('img')?.getAttribute('src'), '/general-assistant.png')
   for (const id of ['a', 'b', 'c']) {
     assert.ok(link(id)!.querySelector('img')!.parentElement!.parentElement!.classList.contains('size-7'), '会话行给头像保留 28px，不被旧的 20px 槽位限制')

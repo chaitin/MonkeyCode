@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖原始透明 PNG 内置助理头像、设置仓库的资源取图入口与当前账号。
- * [OUTPUT]: 导出 ResourceAvatar，显示专家头像或连接器图标；通用助理与设计专家使用内置头像，取不到时显示占位。
+ * [OUTPUT]: 导出 ResourceAvatar，显示专家头像或连接器图标；通用助理与设计专家使用内置头像，设计专家侧栏与输入框使用小图，取不到时显示占位。
  * [POS]: 服务端资源图片的展示组件；按账号和路径缓存 data URL，路径变化（?v= 摘要）就重新读取。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,6 +10,7 @@ import { useAuth } from '@/entities/account/store'
 import { useSettings } from '@/features/settings/store'
 import generalAssistantAvatar from './assets/general-assistant.png'
 import designExpertAvatar from './assets/monkeyai-design.png'
+import smallDesignExpertAvatar from './assets/monkeyai-design-small.png'
 
 // 设置列表一屏约 30 行；data URL 不小，界面只留最近用到的一批，runtime 那边还有一层缓存
 const MAX_CACHED = 64
@@ -27,7 +28,7 @@ function cachedImage(key: string, load: () => Promise<string>): Promise<string> 
 }
 
 /** 内置专家直接使用随包头像；其余图片由 runtime 带账号凭证读取，失败时显示 fallback。 */
-export function ResourceAvatar({ kind, id, path, fallback, className }: {
+export function ResourceAvatar({ kind, id, path, fallback, className, variant }: {
   kind: ResourceImageKind
   /** 服务端目录里的资源 id */
   id: string
@@ -35,11 +36,14 @@ export function ResourceAvatar({ kind, id, path, fallback, className }: {
   path?: string
   fallback: ReactNode
   className?: string
+  /** 侧栏与输入框设计专家使用小图，其余入口保持默认头像。 */
+  variant?: 'compact'
 }) {
   const accountKey = useAuth(s => [s.account?.user.id, s.account?.server?.url].join('\n'))
   const load = useSettings(s => s.getResourceImage)
   const [image, setImage] = useState<{ key: string; src: string } | null>(null)
-  const builtin = kind === 'expert' ? (id === '' ? generalAssistantAvatar : id === 'monkeyai-design' ? designExpertAvatar : undefined) : undefined
+  const designAvatar = variant === 'compact' ? smallDesignExpertAvatar : designExpertAvatar
+  const builtin = kind === 'expert' ? (id === '' ? generalAssistantAvatar : id === 'monkeyai-design' ? designAvatar : undefined) : undefined
   const [failedBuiltin, setFailedBuiltin] = useState<string>()
   const key = !builtin && path ? accountKey + '\n' + path : ''
   useEffect(() => {

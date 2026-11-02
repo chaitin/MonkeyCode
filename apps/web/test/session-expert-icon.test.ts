@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖会话图标、会话与专家资源替身和 JSDOM。
- * [OUTPUT]: 验证 28px 头像槽位与完整图片、内置头像、专家头像与首字、悬停本地化名称、确认切换、旧快照隔离、历史打开与刷新一致性，以及资源缺失不清空专家。
+ * [OUTPUT]: 验证 28px 头像槽位与居中的完整图片，设计头像 20px、其余头像 24px、设计专家共用小图、内置头像、专家头像与首字、悬停本地化名称、确认切换、旧快照隔离、历史打开与刷新一致性，以及资源缺失不清空专家。
  * [POS]: 侧栏专家标识回归。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -24,7 +24,7 @@ test('session icons follow confirmed experts and reuse existing avatars', async 
     '@/features/sessions/store': { useSessions: (select: any) => select(state) },
     '@/features/settings/store': { useSettings: (select: any) => select(settings) },
     '@/features/settings/useLocalized': { useLocalizedConfig: () => ({ expertSummaries: experts }), useLocalizedExpert: (expert: any) => expert && language === 'zh-CN' ? { ...expert, name: expert.id === 'writer' ? '写作专家' : '分析专家' } : expert },
-    '@/features/settings/ResourceAvatar': { ResourceAvatar: ({ id, path, fallback, className }: any) => path || id === '' || id === 'monkeyai-design' ? createElement('img', { className, 'data-expert': id, src: path || (id === '' ? '/general-assistant.png' : '/monkeyai-design.png') }) : fallback },
+    '@/features/settings/ResourceAvatar': { ResourceAvatar: ({ id, path, fallback, className, variant }: any) => path || id === '' || id === 'monkeyai-design' ? createElement('img', { className, 'data-expert': id, src: path || (id === '' ? '/general-assistant.png' : variant === 'compact' ? '/monkeyai-design-small.png' : '/monkeyai-design.png') }) : fallback },
   })
   const { SessionExpertIcon } = loader.load(loader.source('app/shell/SessionExpertIcon.tsx'))
   const container = document.createElement('div')
@@ -38,7 +38,9 @@ test('session icons follow confirmed experts and reuse existing avatars', async 
   assert.equal(name(), 'General assistant')
   assert.ok(container.querySelector('[title]')?.classList.contains('size-7'), '头像槽位为 28px')
   assert.ok(container.querySelector('[title]')?.classList.contains('shrink-0'), '长标题不能挤小头像')
-  assert.ok(container.querySelector('img')?.classList.contains('size-7'), '头像随槽位放大到 28px')
+  assert.ok(container.querySelector('img')?.classList.contains('size-6'), '头像收为 24px，在 28px 槽位内留出呼吸空间')
+  assert.ok(container.querySelector('[title]')?.classList.contains('items-center'), '头像垂直居中')
+  assert.ok(container.querySelector('[title]')?.classList.contains('justify-center'), '头像水平居中，不移动标题位置')
   assert.ok(container.querySelector('img')?.classList.contains('object-contain'), '保留原始 PNG 的完整轮廓')
   await render({ design: {} })
   assert.equal(icon(), '', 'retained design history is not a confirmed design expert')
@@ -58,6 +60,9 @@ test('session icons follow confirmed experts and reuse existing avatars', async 
   await render({ expertId: 'monkeyai-design', configurationRevision: 0, design: {} })
   assert.equal(icon(), 'monkeyai-design', 'missing resource details cannot clear the confirmed design expert')
   assert.equal(name(), 'Design expert')
+  assert.equal(container.querySelector('img')?.getAttribute('src'), '/monkeyai-design-small.png', '侧栏只使用设计专家共用小图')
+  assert.ok(container.querySelector('img')?.classList.contains('size-5'), '只将设计头像缩至 20px')
+  assert.ok(container.querySelector('[title]')?.classList.contains('size-7'), '缩小图片不改变头像槽位与标题位置')
   settings.sessionResources.s = { configurationRevision: 1, error: 'expert_unavailable' }
   await render({ expertId: 'monkeyai-design', configurationRevision: 0 })
   assert.equal(icon(), 'monkeyai-design', 'unavailable expert resources do not confirm a switch to general')
@@ -66,11 +71,13 @@ test('session icons follow confirmed experts and reuse existing avatars', async 
   await render({ expertId: '', design: {} })
   assert.equal(icon(), '', 'the retained canvas cannot override a confirmed general expert')
   assert.equal(name(), 'General assistant', 'the tooltip follows the confirmed expert, not retained design history')
+  assert.ok(container.querySelector('img')?.classList.contains('size-6'), '通用助理仍保持 24px')
   await render({ expertId: 'monkeyai-design' })
   assert.equal(icon(), 'monkeyai-design')
   await render({ expertId: 'writer' })
   assert.equal(container.querySelector('img')?.getAttribute('data-expert'), 'writer', 'unopened sessions use their listed expert')
   assert.equal(name(), 'Writer')
+  assert.ok(container.querySelector('img')?.classList.contains('size-6'), '其他专家仍保持 24px')
   await render({ expertId: 'analyst' })
   assert.equal(container.textContent, 'A', 'the existing name-initial fallback is reused')
   assert.equal(name(), 'Analyst', 'the initial fallback also has the full expert name')

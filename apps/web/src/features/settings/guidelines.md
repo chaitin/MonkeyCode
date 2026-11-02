@@ -6,7 +6,7 @@
 
 - `store.ts` 的会话资源快照先比较引擎配置修订，再比较同一执行器的状态计数；专家切换后不让旧角色的大计数覆盖新角色。
 
-- `ResourceAvatar.tsx`：专家头像、连接器图标；通用助理和 `monkeyai-design` 使用 assets 内随包的原始透明 PNG 头像，不裁剪或重新编码，不请求远端；其余经 runtime 取 data URL 并按账号和路径缓存，取不到时显示占位。
+- `ResourceAvatar.tsx`：专家头像、连接器图标；通用助理和 `monkeyai-design` 使用 assets 内随包的原始透明 PNG 头像，不裁剪或重新编码，不请求远端；`variant="compact"` 将侧栏和输入框的设计专家换为共用小图，默认入口保持原头像；其余经 runtime 取 data URL 并按账号和路径缓存，取不到时显示占位。
 - `ResourceToggle.tsx`：资源和工具开关；可注入启用前检查，保存期间禁用并统一报错。
 - `connector-context.ts`：筛选可用凭证并解析绑定；记住的绑定或唯一可用凭证只决定使用哪份凭证，不启用连接器；显式绑定失效不回退。
 - `connector-setup.ts`：保存一次凭证配置请求及启用回调；菜单卸载后交给页面弹窗继续。
