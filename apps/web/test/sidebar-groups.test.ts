@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖侧栏组件、项目投影、本机窗口目标与 DOM 替身。
- * [OUTPUT]: 验证通用与设计专家保留各自内置头像、置顶、归档、未打开任务的后台运行圆点、折叠项目的状态圆点合成、项目键盘排序，以及放大镜打开搜索弹窗和它的显隐。
+ * [OUTPUT]: 验证已确认的通用与设计专家保留各自内置头像、置顶、归档、未打开任务的后台运行圆点、折叠项目的状态圆点合成、项目键盘排序，以及放大镜打开搜索弹窗和它的显隐。保留画布不单独换成设计头像。
  * [POS]: 宿主与界面边界的行为回归；依赖由测试替身注入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -72,7 +72,7 @@ test('pinned sessions lead, archived ones collapse at the bottom, and projects r
   const base = Date.now()
   let order = 0
   const session = (id: string, extra: Record<string, unknown> = {}) => ({ id, cwd: '/w', title: id, status: 'idle', updatedAt: new Date(base - order++ * 60_000).toISOString(), ...extra })
-  useSessions.setState({ ready: true, sessions: [session('a', { pinned: true }), session('b', { projectId: 'p', design: { kind: 'poster' } }), session('c'), session('d', { archivedAt: '2026-09-15T00:00:00.000Z' }), session('e', { projectId: 'q' })], views: {} })
+  useSessions.setState({ ready: true, sessions: [session('a', { pinned: true }), session('b', { projectId: 'p', expertId: 'monkeyai-design', design: { kind: 'poster' } }), session('c'), session('d', { archivedAt: '2026-09-15T00:00:00.000Z' }), session('e', { projectId: 'q' })], views: {} })
   function Session() {
     const { id } = useParams()
     return React.createElement('main', { 'data-session': id })
