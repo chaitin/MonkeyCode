@@ -1,10 +1,10 @@
 /**
  * [INPUT]: 依赖会话与项目投影、SidebarBrand、DeviceSwitcher、SidebarUserMenu、名称表单、搜索弹窗开关和壳层传入的宽度保存回调。
- * [OUTPUT]: 提供设备切换、搜索、当前会话的五个竖排工具入口与会话导航，未打开任务也展示后台运行标记，远程设计执行置灰但允许只读查看；设备、新建会话和工具入口展开后共用一列图标、一列文字；新建入口仅展示图标与名称，点击请求聚焦输入框；会话行图标跟随当前执行专家，悬停展示完整标题、设备、分类和更新时间，三个点或右键菜单打开时收起，鼠标移到另一条对话上时之前打开的菜单收起；归档行右侧展示归档时间，鼠标停在时间上才换成三个点；提供项目操作、批量选择、底部账号卡片与侧栏调宽。
+ * [OUTPUT]: 提供设备切换、搜索、当前会话的五个竖排工具入口与会话导航，未打开任务也展示后台运行标记，远程设计执行置灰但允许只读查看；设备、新建会话和工具入口展开后共用一列图标、一列文字；新建入口仅展示图标与名称，点击请求聚焦输入框；会话行图标跟随当前执行专家，悬停时长标题在行内向左滚动，不展示悬浮信息卡，鼠标移到另一条对话上时之前打开的菜单收起；归档行右侧展示归档时间，鼠标停在时间上才换成三个点；提供项目操作、批量选择、底部账号卡片与侧栏调宽。
  * [POS]: 工作台侧栏组合层；品牌展示、底部账号卡片与项目名称表单由子组件承担，搜索本身在 SearchDialog 弹窗里。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useEffect, useId, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { NavLink, useLocation, useMatch, useNavigate } from 'react-router'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -28,7 +28,6 @@ import {
   Search01Icon,
 } from '@hugeicons/core-free-icons'
 import { SessionExpertIcon } from './SessionExpertIcon'
-import { SessionHoverCard, useSessionHoverCard } from './SessionHoverCard'
 import { SidebarBrand } from './SidebarBrand'
 import { useSearchable, useSearchDialog } from './search-dialog'
 import { DeviceSwitcher } from './DeviceSwitcher'
@@ -352,7 +351,6 @@ export function AppSidebar({ onResize }: { onResize?: (width: number) => void } 
       onActionOpenChange={toggleFloating('session', session.id)}
       onRowHover={() => hoverSession(session.id)}
       menu={sessionMenu(session)}
-      projectName={session.projectId ? projects.find(project => project.id === session.projectId)?.name : undefined}
       onSelect={(range) => toggle(session, range)}
     />
   )
@@ -521,7 +519,7 @@ export function AppSidebar({ onResize }: { onResize?: (width: number) => void } 
                       <HugeiconsIcon icon={expanded ? ArrowDown01Icon : ArrowRight01Icon} size={12} strokeWidth={1.6} />
                       {/* 文件夹是在应用之外消失的，侧栏照常可点就只会让人一路点到发消息才失败 */}
                       <HugeiconsIcon icon={project.missing ? Alert02Icon : FolderOpenIcon} size={15} strokeWidth={1.5} />
-                      <span className={cn('sidebar-title', project.missing && 'text-muted-foreground')}>{project.name}</span>
+                      <span className={cn('sidebar-title', project.missing && 'text-muted-foreground')}><span>{project.name}</span></span>
                     </SidebarMenuButton>
                     {/* 折叠时行尾槽位里是其下任务合成的圆点；和会话行一样，悬停时让位给排序和 ⋯ */}
                     {projectBadges[position] && <span className="sidebar-status"><SessionStatusBadge status={projectBadges[position].status} compact pulse /></span>}
@@ -731,7 +729,7 @@ function useBadgeRollups(groups: SessionSummary[][]): (BadgeRollup | null)[] {
   }), [encoded, t])
 }
 
-function SessionSidebarItem({ session: s, pathname, selected, selecting, menuOpen, actionOpen, onActionOpenChange, onRowHover, menu, projectName, onSelect }: {
+function SessionSidebarItem({ session: s, pathname, selected, selecting, menuOpen, actionOpen, onActionOpenChange, onRowHover, menu, onSelect }: {
   session: SessionSummary
   pathname: string
   selected: boolean
@@ -746,8 +744,6 @@ function SessionSidebarItem({ session: s, pathname, selected, selecting, menuOpe
   onRowHover(): void
   /** ⋯ 里的条目，和右键菜单是同一份 */
   menu: ReactNode
-  /** 会话所属项目；没有项目时卡片改用任务类型 */
-  projectName?: string
   onSelect(range: boolean): void
 }) {
   const { t } = useTranslation()
@@ -759,35 +755,22 @@ function SessionSidebarItem({ session: s, pathname, selected, selecting, menuOpe
     return isDesignExecutor(view && (view.configurationRevision ?? 0) >= (s.configurationRevision ?? 0) ? view : s)
   })
   const remoteReadOnly = windowTarget()?.transport === 'relay' && designExecutor
-  // ⋯ 和右键是两套菜单。任何一套开着，悬停卡都收起，行也保持打开时的样子。
+  // ⋯ 和右键是两套菜单。任何一套开着，行都保持打开时的样子。
   const rowMenuOpen = menuOpen || actionOpen
-  const hover = useSessionHoverCard(rowMenuOpen)
-  const cardId = useId()
   const to = `/sessions/${s.id}`
   const archived = isArchived(s)
   const label = sessionLabel(s, t('nav.newSession'))
   const archivedTime = archived ? archivedListTimeLabel(s.archivedAt || s.updatedAt, t) : null
-  const designType = s.design ? s.design.initialArtifactType || s.design.designType || 'unspecified-design' : undefined
   return (
     <SidebarMenuItem
       className="sidebar-session"
       data-context-session={s.id}
       data-menu-open={rowMenuOpen || undefined}
-      onMouseEnter={event => {
-        onRowHover()
-        hover.onRowEnter(event.currentTarget)
-      }}
+      onMouseEnter={onRowHover}
       onMouseOver={onRowHover}
-      onMouseLeave={hover.onRowLeave}
-      onFocus={event => {
-        const target = event.target
-        if (target instanceof Element && target.matches(':focus-visible')) hover.onRowFocus(event.currentTarget)
-      }}
-      onBlur={hover.onRowBlur}
     >
       <SidebarMenuButton isActive={pathname === to} className={remoteReadOnly ? 'opacity-50' : undefined} data-remote-readonly={remoteReadOnly || undefined} data-selected={selected || undefined} data-archived={archived || undefined} render={<NavLink to={to}
-        aria-describedby={hover.anchor ? cardId : undefined}
-        // Shift 点击时不让浏览器选中文字。不放原生 title，否则浏览器提示会盖住悬停卡片。
+        // Shift 点击时不让浏览器选中文字。
         onMouseDown={event => { if (event.shiftKey) event.preventDefault() }}
         onClick={event => {
           if (event.defaultPrevented || event.button !== 0 || event.altKey) return
@@ -803,7 +786,7 @@ function SessionSidebarItem({ session: s, pathname, selected, selecting, menuOpe
         <span className="inline-flex size-3.5 shrink-0 items-center justify-center" aria-hidden="true">
           <SessionExpertIcon session={s} />
         </span>
-        <span className="sidebar-title">{label}</span>
+        <span className="sidebar-title"><span>{label}</span></span>
         {remoteReadOnly && <span className="shrink-0 text-xs">{t('design.remoteReadOnly')}</span>}
       </SidebarMenuButton>
       {/* 状态点和 ⋯ 共用行尾同一个槽位：平时是状态点，鼠标浮上来或菜单展开时换成 ⋯。
@@ -818,18 +801,6 @@ function SessionSidebarItem({ session: s, pathname, selected, selecting, menuOpe
           {menu}
         </DropdownMenuContent>
       </DropdownMenu>
-      {hover.anchor && (
-        <SessionHoverCard
-          id={cardId}
-          anchor={hover.anchor}
-          title={label}
-          projectName={projectName}
-          designType={designType}
-          updatedAt={s.updatedAt}
-          onPointerEnter={hover.onCardEnter}
-          onPointerLeave={hover.onCardLeave}
-        />
-      )}
     </SidebarMenuItem>
   )
 }

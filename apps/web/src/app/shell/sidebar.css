@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖共享侧栏组件结构、壳层类名与主题令牌。
- * [OUTPUT]: 定义品牌图标与双行文字等高、侧栏折叠、悬停浮层边界、会话状态、项目操作、菜单与账号行布局。产品名 16px，导航和项目行 15px，会话标题 13px，分组标题 13px，会话行之间留 6px。设备、新建会话和工具入口展开后图标与文字各成一列。归档行右侧常驻时间，宽屏下三个点只在时间被指到时出现。账号头像展开后仍是 28px，左边和底边与收起态对齐。账号行悬停和打开时的高亮是圆角矩形，四边都比这一行多 4px，文字和头像外面都有一圈。
+ * [OUTPUT]: 定义品牌图标与双行文字等高、侧栏折叠、悬停浮层边界、会话状态、项目操作、菜单与账号行布局。产品名 16px，导航和项目行 15px，会话标题 13px，分组标题 13px，会话行之间不留空隙，长标题悬停时在行内滚动。设备、新建会话和工具入口展开后图标与文字各成一列。归档行右侧常驻时间，宽屏下三个点只在时间被指到时出现。账号头像展开后仍是 28px，左边和底边与收起态对齐。账号行悬停和打开时的高亮是圆角矩形，四边都比这一行多 4px，文字和头像外面都有一圈。
  * [POS]: 工作台侧栏样式；业务状态由壳层组件传入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -280,8 +280,8 @@
 }
 
 /* 会话与项目的标题：⋯ 是绝对定位浮在行上的，不占位置，所以标题平时就用满整行，末尾做渐变淡出而不是
-   切出一个省略号（两者一起出现很脏，所以显式关掉 text-overflow）。鼠标浮上来或键盘落到这一行时，标题停在原地，
-   只把淡出区加宽到盖住 ⋯ 那一片，文字从它底下淡掉而不是被硬切，也不向左滚动。会话的完整标题在悬停信息卡里看。
+   切出一个省略号（两者一起出现很脏，所以显式关掉 text-overflow）。鼠标浮上来或键盘落到这一行时，标题向左滚动露出末尾，
+   同时把淡出区加宽到盖住 ⋯ 那一片，文字从它底下淡掉而不是被硬切。
    两个长度要注册成自定义属性才动得起来；不支持 @property 的浏览器只是瞬间切换，不影响可读性。 */
 @property --sidebar-title-fade {
   syntax: '<length>';
@@ -298,6 +298,7 @@
      文字必须在够到它之前就透明——半透明的字叠在图标上，字和图标就都看不清了。 */
   --sidebar-title-fade: 26px;
   --sidebar-title-clear: 0px;
+  container-type: inline-size;
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -306,11 +307,24 @@
   mask-image: linear-gradient(to right, #000 calc(100% - var(--sidebar-title-fade)), transparent calc(100% - var(--sidebar-title-clear)));
   transition: --sidebar-title-fade 200ms ease, --sidebar-title-clear 200ms ease;
 }
+.app-sidebar .sidebar-title > span {
+  display: inline-block;
+  transition: transform 180ms ease;
+}
 /* 悬停时 ⋯ 浮上来：没有槽位的行（项目行、没有状态点的会话行）靠淡出躲开它；有槽位的行一并拉宽，只是收尾更柔和 */
 .app-sidebar [data-sidebar='menu-item'] > [data-sidebar='menu-button']:is(:hover, :focus-visible) > .sidebar-title,
 .app-sidebar [data-sidebar='menu-item'] > [data-sidebar='menu-button']:has(~ [data-sidebar='menu-action']:is(:hover, :focus-visible, [aria-expanded='true'])) > .sidebar-title {
   --sidebar-title-fade: 34px;
   --sidebar-title-clear: 18px;
+}
+
+/* 末尾停在淡出区起点；能放下的标题不位移。 */
+@media (prefers-reduced-motion: no-preference) {
+  .app-sidebar [data-sidebar='menu-button']:is(:hover, :focus-visible) > .sidebar-title > span,
+  .app-sidebar [data-sidebar='menu-button']:has(~ [data-sidebar='menu-action']:is(:hover, :focus-visible, [aria-expanded='true'])) > .sidebar-title > span {
+    transform: translateX(min(0px, calc(100cqw - 100% - var(--sidebar-title-fade))));
+    transition: transform 1.6s linear 320ms;
+  }
 }
 
 .app-sidebar .sidebar-project-toggle {

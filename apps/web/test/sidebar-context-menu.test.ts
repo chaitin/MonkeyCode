@@ -1,17 +1,28 @@
 /**
  * [INPUT]: 依赖侧栏组件、会话 store 、本机窗口目标与 DOM 替身。
- * [OUTPUT]: 验证会话和项目右键菜单、长按及点击隔离，以及鼠标移到另一条对话时收起已打开的菜单。
+ * [OUTPUT]: 验证会话和项目右键菜单、长按及点击隔离，以及鼠标移到另一条对话时收起已打开的菜单；长标题使用行内滚动，不挂载悬停卡。
  * [POS]: 宿主与界面边界的行为回归；依赖由测试替身注入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import * as React from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
 import * as errors from '../src/shared/errors.ts'
 import { UI_TEST_TIMEOUT } from './helpers/timeouts.ts'
+
+test('sidebar titles restore inline scrolling without mounting hover cards', () => {
+  const sidebar = readFileSync(new URL('../src/app/shell/AppSidebar.tsx', import.meta.url), 'utf8')
+  const css = readFileSync(new URL('../src/app/shell/sidebar.css', import.meta.url), 'utf8')
+  assert.doesNotMatch(sidebar, /SessionHoverCard|useSessionHoverCard|aria-describedby/)
+  assert.match(css, /container-type: inline-size/)
+  assert.match(css, /@media \(prefers-reduced-motion: no-preference\)/)
+  assert.ok(css.includes('translateX(min(0px, calc(100cqw - 100% - var(--sidebar-title-fade))))'))
+  assert.ok(css.includes('transition: transform 1.6s linear 320ms'))
+})
 
 // 侧栏右键：会话行和项目标题弹整栏共用的那份菜单，条目和 ⋯ 一样；别处放行给全局编辑菜单；触屏长按后松手的那次点击不算数。
 test('right-clicking a session or project opens the shared row menu, other spots pass through, and a long press does not also click', { timeout: UI_TEST_TIMEOUT }, async t => {
@@ -95,6 +106,8 @@ test('right-clicking a session or project opens the shared row menu, other spots
   await React.act(async () => { loader.load(loader.source('app/main.tsx')); await new Promise(resolve => setImmediate(resolve)) })
   const page = () => container.querySelector('main')?.getAttribute('data-page')
   const link = (id: string) => container.querySelector<HTMLAnchorElement>(`a[href="/sessions/${id}"]`)!
+  assert.equal(link('a').querySelector('.sidebar-title > span')?.textContent, 'a')
+  assert.equal(link('a').hasAttribute('aria-describedby'), false)
   const projectButton = () => container.querySelector<HTMLButtonElement>('button[title="/p"]')!
   const menu = () => container.querySelector<HTMLElement>('[role="menu"]')
   const menuItem = (text: string) => [...menu()!.querySelectorAll('button')].find(node => node.textContent === text)!
