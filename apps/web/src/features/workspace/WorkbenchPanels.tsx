@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖显式会话归属、独立工具开关、真实面板渲染回调、终端能力与按账号/会话保存的布局。
- * [OUTPUT]: 会话标题旁仅图标的工具菜单入口及可排序、双向缩放的多面板工作台；菜单直接从工具选项开始，不额外展示标题，五个工具独立勾选，排列选项仅在多面板时出现；预览区不额外显示会话名或工具标题，关闭不销毁内容。
+ * [OUTPUT]: 会话标题旁 28px 按钮与 16px 图标的工具菜单入口及可排序、双向缩放的多面板工作台；菜单直接从工具选项开始，不额外展示标题，五个工具独立勾选，排列选项仅在多面板时出现；预览区不额外显示会话名或工具标题，关闭不销毁内容。
  * [POS]: 工作台布局层；恢复布局不创建终端，不持有画布业务，显式点击终端入口才产生创建意图。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -40,7 +40,7 @@ export function WorkbenchToolButtons({ scope, sessionTitle, panels, layout, onOp
   return <div className="workbench-tool-buttons">
     <DropdownMenu>
       <DropdownMenuTrigger render={<button type="button" className="workbench-tool-button session-header-action" data-active={panels.length > 0} aria-label={label} title={label} />}>
-        <HugeiconsIcon icon={ToolsIcon} size={18} strokeWidth={1.6} aria-hidden="true" />
+        <HugeiconsIcon icon={ToolsIcon} size={16} strokeWidth={1.6} aria-hidden="true" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="workbench-tools-menu" aria-label={label}>
         <DropdownMenuGroup>

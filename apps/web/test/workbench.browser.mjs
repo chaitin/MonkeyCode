@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实工作台组件、生产样式管线与本机 Chromium。
- * [OUTPUT]: 验证四主题、窄屏、独立开关、排序缩放和刷新恢复；额外使用真实 SessionPage 核对无工具铺满主区、顶边对齐、会话标题纯图标工具入口、无会话标题的菜单与预览区及真实输入草稿保留；截图存临时目录。
+ * [OUTPUT]: 验证四主题、窄屏、独立开关、排序缩放和刷新恢复；额外使用真实 SessionPage 核对无工具铺满主区、顶边对齐、会话标题 28px 按钮与 16px 图标的工具入口、无会话标题的菜单与预览区及真实输入草稿保留；截图存临时目录。
  * [POS]: 手动浏览器回归：node apps/web/test/workbench.browser.mjs。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -50,7 +50,7 @@ try {
     assert.equal(await tools.locator('button').count(), 1)
     assert.ok(await tools.locator('button').evaluate(button => {
       const style = getComputedStyle(button)
-      return button.textContent.trim() === '' && button.querySelectorAll('svg').length === 1 && style.width === '32px' && style.height === '32px' && style.boxShadow === 'none'
+      return button.textContent.trim() === '' && button.querySelectorAll('svg').length === 1 && style.width === '28px' && style.height === '28px' && style.boxShadow === 'none' && getComputedStyle(button.querySelector('svg')).width === '16px' && getComputedStyle(button.querySelector('svg')).height === '16px'
     }), theme + ': 工具入口只保留一个无文字、无箭头、无浮雕外框的图标')
     for (const name of ['浏览器', '文件', '变更']) await toggleTool(name)
     assert.equal(await page.locator('.workbench-pane:not([hidden])').count(), 4)
@@ -91,7 +91,7 @@ try {
       assert.equal(await chatDraft.inputValue(), '对话始终保留')
       const metrics = await tools.evaluate(node => {
         const bounds = node.getBoundingClientRect()
-        return [...node.querySelectorAll('button')].every(button => { const rect = button.getBoundingClientRect(); return rect.width >= 28 && rect.left >= 0 && rect.right <= innerWidth && rect.top >= bounds.top })
+        return [...node.querySelectorAll('button')].every(button => { const rect = button.getBoundingClientRect(); return rect.width === 28 && rect.height === 28 && rect.left >= 0 && rect.right <= innerWidth && rect.top >= bounds.top })
       })
       assert.ok(metrics, theme + ': 窄屏工具入口可达')
       const scroller = page.locator('.workbench-grid-scroll')
@@ -154,7 +154,7 @@ try {
       assert.ok(narrowChat.x + narrowChat.width > width - 24, '窄窗口的对话铺满侧栏右侧')
       const header = chat.locator('[data-slot="page-header"]')
       assert.ok((await header.boundingBox()).y >= 0)
-      assert.ok(await tools.evaluate(node => [...node.querySelectorAll('button')].every(button => { const rect = button.getBoundingClientRect(); return rect.width >= 28 && rect.left >= 0 && rect.right <= innerWidth })), '真实对话工具入口不能挤出窄窗口')
+      assert.ok(await tools.evaluate(node => [...node.querySelectorAll('button')].every(button => { const rect = button.getBoundingClientRect(); return rect.width === 28 && rect.height === 28 && rect.left >= 0 && rect.right <= innerWidth })), '真实对话工具入口不能挤出窄窗口')
       await page.screenshot({ path: join(output, 'session-' + theme + '-' + width + '.png'), fullPage: true, animations: 'disabled' })
     }
     await page.evaluate(() => localStorage.clear())
