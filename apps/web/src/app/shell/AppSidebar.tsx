@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖会话与项目投影、SidebarBrand、DeviceSwitcher、SidebarUserMenu、名称表单、搜索弹窗开关和壳层传入的宽度保存回调。
- * [OUTPUT]: 提供设备切换、搜索与会话导航，未打开任务也展示后台运行标记，远程设计执行置灰但允许只读查看；设备与新建会话展开后共用一列图标、一列文字；会话工具由各自页头承载；新建入口仅展示图标与名称，点击请求聚焦输入框；会话行图标跟随当前执行专家，悬停时长标题在行内向左滚动，不展示悬浮信息卡，鼠标移到另一条对话上时之前打开的菜单收起；归档行右侧展示归档时间，鼠标停在时间上才换成三个点；提供项目操作、批量选择、底部账号卡片与侧栏调宽。
+ * [OUTPUT]: 提供设备切换、搜索与会话导航，未打开任务也展示后台运行标记，远程设计执行置灰但允许只读查看；设备与新建会话展开后共用一列图标、一列文字；会话工具由各自页头承载；新建入口仅展示图标与名称，点击请求聚焦输入框；会话行图标跟随当前执行专家，悬停时长标题在行内向左滚动，不展示悬浮信息卡，鼠标移到另一条对话上时之前打开的菜单收起；归档行右侧展示归档时间，鼠标停在时间上才换成三个点；提供项目操作、批量选择、底部账号卡片与侧栏调宽。调宽手柄只留无障碍名称，不挂 title，避免系统提示盖住主题。
  * [POS]: 工作台侧栏组合层；品牌展示、底部账号卡片与项目名称表单由子组件承担，搜索本身在 SearchDialog 弹窗里。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -593,8 +593,8 @@ export function AppSidebar({ onResize }: { onResize?: (width: number) => void } 
         {/* 积分入口不再放在侧栏；积分页仍在设置对话框里 */}
         <SidebarUserMenu />
       </SidebarFooter>
-      {/* 右缘手柄：仅拖动调宽，折叠交给专门的按钮；宽度范围和偏好校验用同一对常量 */}
-      <SidebarRail onResize={onResize} minWidth={SIDEBAR_WIDTH_MIN} maxWidth={SIDEBAR_WIDTH_MAX} aria-label={t('nav.sidebarRail')} title={t('nav.sidebarRail')} />
+      {/* 右缘手柄：仅拖动调宽，折叠交给专门的按钮；宽度范围和偏好校验用同一对常量。不传 title，避免系统提示。 */}
+      <SidebarRail onResize={onResize} minWidth={SIDEBAR_WIDTH_MIN} maxWidth={SIDEBAR_WIDTH_MAX} aria-label={t('nav.sidebarRail')} />
       <DropdownMenu open={rowMenuOpen && Boolean(menuSession || menuProject)} onOpenChange={(open) => setRowMenuOpen(open)}>
         <DropdownMenuContent anchor={rowMenu ? pointAnchor(rowMenu.x, rowMenu.y) : undefined} side="bottom" align="start" sideOffset={2} className="sidebar-popup">
           {menuSession ? sessionMenu(menuSession) : menuProject ? projectMenu(menuProject) : null}

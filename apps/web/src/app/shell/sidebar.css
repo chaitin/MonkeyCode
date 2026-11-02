@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖共享侧栏组件结构、壳层类名与主题令牌。
- * [OUTPUT]: 定义右缘居中、仅悬停和拖动时显示的短圆角调宽手柄、品牌图标与双行文字等高、侧栏折叠、悬停浮层边界、会话状态、项目操作、菜单与账号行布局。产品名 16px，导航和项目行 15px，会话标题 13px，分组标题 13px，会话行之间不留空隙，长标题悬停时在行内滚动。设备、新建会话和工具入口展开后图标与文字各成一列。归档行右侧常驻时间，宽屏下三个点只在时间被指到时出现。账号头像展开后仍是 28px，左边和底边与收起态对齐。账号行悬停和打开时的高亮是圆角矩形，四边都比这一行多 4px，文字和头像外面都有一圈。
+ * [OUTPUT]: 定义右缘居中、仅悬停和拖动时显示的短圆角调宽手柄、品牌图标与双行文字等高、侧栏折叠、悬停浮层边界、会话状态、项目操作、菜单与账号行布局。浅色手柄用辅助字色；冰川蓝用同一档中灰。深色和磨砂灰不用浅字色，避免在深底上铺一层灰白，改用比侧栏底亮一截的中灰。不弹系统提示。产品名 16px，导航和项目行 15px，会话标题 13px，分组标题 13px，会话行之间不留空隙，长标题悬停时在行内滚动。设备、新建会话和工具入口展开后图标与文字各成一列。归档行右侧常驻时间，宽屏下三个点只在时间被指到时出现。账号头像展开后仍是 28px，左边和底边与收起态对齐。账号行悬停和打开时的高亮是圆角矩形，四边都比这一行多 4px，文字和头像外面都有一圈。
  * [POS]: 工作台侧栏样式；业务状态由壳层组件传入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -12,11 +12,23 @@
 
 .app-sidebar[data-slot='sidebar-container'] {
   overflow: hidden;
+  /* 组件用 border-r。新工具类写逻辑边，只清 border-right 时，磨砂灰和冰川蓝会留一条通高浅边。物理边和逻辑边一起清。 */
+  border-style: none;
+  border-width: 0;
   border-right-width: 0;
+  border-inline-end-width: 0;
+  border-inline-end-style: none;
   border-radius: 0;
   /* 侧栏覆盖整个窗口，标题栏区域留在侧栏内部，和画布一样从窗口顶端开始。 */
   top: 0;
   height: 100svh;
+}
+:root:is([data-theme='century-blue'], [data-theme='textured-gray'], .dark) .app-sidebar[data-slot='sidebar-container'] {
+  border-style: none;
+  border-width: 0;
+  border-right-width: 0;
+  border-inline-end-width: 0;
+  border-inline-end-style: none;
 }
 /* 固定侧栏靠底色区分；悬停浮层另加边界和阴影，不改变画布占位。 */
 .app-sidebar [data-slot='sidebar-inner'] {
@@ -29,7 +41,18 @@
   box-shadow: 6px 0 18px -16px rgb(0 0 0 / 0.3);
 }
 
-/* 整条右缘都能拖动，只有居中的短竖条负责提示；拖动区域留在容器内，避免被 overflow 裁掉。 */
+/* 整条右缘都能拖动，只有居中的短竖条负责提示；拖动区域留在容器内，避免被 overflow 裁掉。
+   浅色竖条是中灰。深色和磨砂灰如果借用浅字色，会在深底上铺一层灰白。
+   这两档改用比侧栏底亮一截的中灰，不跟白字。冰川蓝的辅助字更暗，单独写成和浅色一样的中灰。 */
+html.dark:not([data-theme]) {
+  --sidebar-rail-grip: oklch(0.42 0 0);
+}
+:root[data-theme='century-blue'] {
+  --sidebar-rail-grip: oklch(0.55 0 0);
+}
+:root[data-theme='textured-gray'] {
+  --sidebar-rail-grip: oklch(0.5 0 0);
+}
 .app-sidebar [data-slot='sidebar-rail'] {
   top: 0;
   bottom: 0;
@@ -39,25 +62,39 @@
   height: auto;
   transform: none;
   translate: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  appearance: none;
   cursor: col-resize;
   transition: none;
 }
 .app-sidebar [data-slot='sidebar-rail']::after {
+  inset: auto;
+  inset-block: auto;
   top: 50%;
   bottom: auto;
   height: 32px;
+  max-height: 32px;
   transform: translateY(-50%);
   inset-inline-start: auto;
   inset-inline-end: 3px;
   width: 4px;
   border-radius: 999px;
-  background: var(--muted-foreground);
+  background: var(--sidebar-rail-grip, var(--muted-foreground));
   opacity: 0;
   transition: opacity 150ms;
 }
 .app-sidebar [data-slot='sidebar-rail']:hover::after,
 .group[data-resizing] .app-sidebar [data-slot='sidebar-rail']::after {
+  background: var(--sidebar-rail-grip, var(--muted-foreground));
   opacity: 1;
+}
+/* 冰川蓝和磨砂灰会给侧栏里每个按钮的悬停铺一层浅底。手柄是通高按钮，不排除就会变成一长条。 */
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .app-sidebar [data-slot='sidebar-inner'] button[data-slot='sidebar-rail']:is(:hover, :active, :focus, :focus-visible, [aria-expanded='true']) {
+  background: transparent;
+  box-shadow: none;
 }
 
 /* 收起态是贴边的窄图标栏，不带阴影。 */

@@ -338,6 +338,7 @@
 - `sidebar-groups.test.ts`：回归场景包括：pinned sessions lead, archived ones collapse at the bottom, and projects reorder from the keyboard（含通用与设计专家保留各自内置头像、未打开任务的后台运行圆点、折叠项目的圆点合成，展开后的归档行带时间，以及放大镜打开搜索弹窗、侧栏自身不过滤）。
 - `session-hover-card.test.ts`：验证悬停卡片优先用项目名，否则用设计类型，都没有才写普通任务；时间用本地的年月日时分秒，无效时间不编造；右侧放不下就改到左侧或行外，不压住会话行；卡片同时画出完整标题、设备、分类和更新时间；菜单打开时卡片立刻收起，开着期间不再弹出。
 - `sidebar-rail.test.ts`：用真实 `@monkeyai/ui` 侧栏组件验证右缘手柄：拖过阈值才调宽、夹在范围内、松手只保存一次且补上来的 click 不折叠；折叠态拖动先钉开；失焦取消回退；单击和轻微抖动不切换折叠，专门按钮仍可收起和展开。
+- `sidebar-rail-style.test.ts`：验证调宽竖条在深色、冰川蓝、磨砂灰使用和浅色同一档明度差的实色，浅色仍回退辅助字色，且壳层与组件都不挂系统提示。
 - `sidebar-logout.test.ts`：侧栏账号菜单复用退出确认与等待；取消不退出，侧栏重挂不丢失进度，宿主未完成时禁止重复提交和关闭，完成后回到登录页。
 - `sidebar-selection.test.ts`：远程设计任务置灰但允许打开历史，确认切回通用后不受旧摘要和保留画布影响；回归场景包括：modifier clicks select sessions without navigating, Shift selects a range, plain clicks open and clear, and deletion is one request。
 - `sidebar-avatar.test.ts`：验证展开后账号头像仍是 28px，左边距和底边距与收起态相同，两行名字不超出 32px 行高。
