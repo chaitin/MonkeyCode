@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实 JSON-RPC 连接、审批队列和可控关闭回调。
- * [OUTPUT]: 验证断线期间交互仍保留，重连后只有实际答案到达引擎。
+ * [OUTPUT]: 验证断线保留与唯一应答，答案受理期间的并发补发不会重复投递。
  * [POS]: 审批和提问的断线回归；复现请求失败先于登记移除的窗口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -9,12 +9,99 @@ package session
 import (
 	"context"
 	"encoding/json"
+	"runtime"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 )
+
+func TestConcurrentDeliveryDoesNotRepeatAnAnswerBeingAccepted(t *testing.T) {
+	for _, kind := range []string{"permission", "question"} {
+		t.Run(kind, func(t *testing.T) {
+			registry, queue, entry, calls := approvalFixture(t)
+			entry.Kind = kind
+			if kind == "question" {
+				entry.Method = "_monkeyai/session/question"
+			}
+			client, wire := testClient(t, registry, nil)
+			registry.Watch("session", client)
+			queue.Enqueue("session", entry)
+			request := readInteraction(t, wire)
+
+			// 较长但未超预算的答案放大解析窗口；重投可以与答案受理交错。
+			response := map[string]any{"padding": strings.Repeat("x", 60_000)}
+			if kind == "permission" {
+				response["outcome"] = map[string]any{"outcome": "selected", "optionId": "allow"}
+			} else {
+				response["answers"] = []any{map[string]any{"selected": []string{"yes"}}}
+			}
+			result, err := json.Marshal(response)
+			if err != nil {
+				t.Fatal(err)
+			}
+			frame, err := json.Marshal(jsonrpc.Message{JSONRPC: "2.0", ID: request.ID, Result: result})
+			if err != nil {
+				t.Fatal(err)
+			}
+			stop := make(chan struct{})
+			var wg sync.WaitGroup
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for {
+					select {
+					case <-stop:
+						return
+					default:
+						queue.Deliver("session")
+						runtime.Gosched()
+					}
+				}
+			}()
+			defer func() { close(stop); wg.Wait() }()
+			wire.incoming <- frame
+			deadline := time.NewTimer(time.Second)
+			defer deadline.Stop()
+			tick := time.NewTicker(time.Millisecond)
+			defer tick.Stop()
+			for {
+				record, err := queue.deps.Journal.Get("session", entry.Version)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if record != nil && record.State == "resolved" {
+					break
+				}
+				select {
+				case <-deadline.C:
+					t.Fatal("answer was not resolved")
+				case <-tick.C:
+				}
+			}
+			if calls.Load() != 1 {
+				t.Fatalf("answer reached the engine %d times", calls.Load())
+			}
+			for {
+				select {
+				case raw := <-wire.outgoing:
+					var extra jsonrpc.Message
+					if err := json.Unmarshal(raw, &extra); err != nil {
+						t.Fatal(err)
+					}
+					if extra.Method == entry.Method {
+						t.Fatal("an answer being accepted was delivered again")
+					}
+				default:
+					return
+				}
+			}
+		})
+	}
+}
 
 func TestDisconnectedInteractionsWaitForAnAnswerAfterReconnect(t *testing.T) {
 	for _, kind := range []string{"permission", "question"} {

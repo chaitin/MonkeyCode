@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 ACP、控制端账号代理、持久操作、资源数据通道和视图回执。
- * [OUTPUT]: 导出 useSettings 及配置视图类型，专家来源区分用户、服务端与应用内置；封装设置查询、写入与本机专家 ZIP 预检导入。
+ * [OUTPUT]: 导出 useSettings 与配置类型；专家切换后按配置修订优先采用资源快照；封装设置查询、写入与本机专家 ZIP 预检导入。
  * [POS]: 设置数据入口；账号授权与执行配置分别路由，变更确认与视图读取分开，偏好计算先刷新基线，丢弃跨账号响应。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -377,7 +377,7 @@ export const useSettings = create<SettingsState>((set, get) => {
     receiveResources: (value) => set(state => {
       const previous = state.sessionResources[value.sessionId]
       if (previous && (previous.instance > value.instance || (previous.configurationRevision ?? 0) > (value.configurationRevision ?? 0))) return {}
-      const snapshot = previous?.instance === value.instance && previous.snapshot && value.snapshot && previous.snapshot.state_version > value.snapshot.state_version ? previous.snapshot : value.snapshot
+      const snapshot = previous?.instance === value.instance && previous.snapshot && value.snapshot && (previous.snapshot.revision > value.snapshot.revision || (previous.snapshot.revision === value.snapshot.revision && previous.snapshot.state_version > value.snapshot.state_version)) ? previous.snapshot : value.snapshot
       const newerPreferences = previous && previous.preferencesRevision > value.preferencesRevision
       return { sessionResources: { ...state.sessionResources, [value.sessionId]: { ...value, snapshot,
         preferences: newerPreferences ? previous.preferences : value.preferences,

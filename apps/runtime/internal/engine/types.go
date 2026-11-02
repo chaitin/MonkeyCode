@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖引擎 JSON-RPC 数据契约。
- * [OUTPUT]: 提供模型与 MCP 的直连地址、显式 TLS 开关、客户端身份说明、资源、轮次与事件类型。
+ * [OUTPUT]: 提供模型与 MCP 的直连地址、显式 TLS 开关、客户端身份与本地化专家展示信息、资源、轮次与事件类型。
  * [POS]: 引擎适配层的共享数据边界。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -132,15 +132,23 @@ type ResourceRef struct {
 	Enabled bool   `json:"enabled"`
 }
 
+// ExpertDisplay 是客户端当前展示的专家名称和简介，不改变专家标识与提示词。
+type ExpertDisplay struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+}
+
 // ResourceConfig 是会话的完整资源配置。
 type ResourceConfig struct {
-	Identity     string        `json:"identity,omitempty"`
-	Revision     int64         `json:"revision"`
-	Rules        []ResourceRef `json:"rules"`
-	Skills       []ResourceRef `json:"skills"`
-	Experts      []ResourceRef `json:"experts"`
-	BuiltinTools ToolFilter    `json:"builtin_tools"`
-	MCPConfig    MCPConfig     `json:"mcp_config"`
+	Identity      string         `json:"identity,omitempty"`
+	ExpertDisplay *ExpertDisplay `json:"expert_display,omitempty"`
+	Revision      int64          `json:"revision"`
+	Rules         []ResourceRef  `json:"rules"`
+	Skills        []ResourceRef  `json:"skills"`
+	Experts       []ResourceRef  `json:"experts"`
+	BuiltinTools  ToolFilter     `json:"builtin_tools"`
+	MCPConfig     MCPConfig      `json:"mcp_config"`
 }
 
 type MCPConfig struct {

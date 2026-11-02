@@ -1,7 +1,7 @@
 /*
  * [INPUT]: 依赖全局设计变量；蓝色取页头"执行中"状态点同一个色值。
- * [OUTPUT]: 提供 running-node（正在进行的那一项）、activity-glyph（活动行的四点阵）与 activity-shine（文字扫光）三种运行指示。
- * [POS]: 会话界面的运行指示约定：执行过程里正在跑的那一步用静态节点标出；运行中在动的是回复末尾的活动行（四点阵 + 扫光动词），
+ * [OUTPUT]: 提供 running-node（正在进行的那一项）、activity-glyph（14px 细点九宫格）与 activity-shine（文字扫光）三种运行指示。
+ * [POS]: 会话界面的运行指示约定：执行过程里正在跑的那一步用静态节点标出；运行中在动的是回复末尾的活动行（九宫格绕圈 + 扫光动词），
  *        没有活动行的状态（后台任务、创建会话等）由输入框上方的状态行扫光。转圈（Spinner）只留给真正在等加载的地方。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -16,28 +16,36 @@
   border-radius: 50%;
 }
 
-/* 活动行的四点阵：2×2 四个小方块按顺时针依次亮起。纯 CSS 画，不依赖系统字体，各平台长得一样；
-   跟随所在行的文字颜色（默认"执行中"的蓝）。DOM 里四个格按行排，顺时针是 1、2、4、3，延时按这个顺序给。 */
+/* 活动行的九宫格：3×3 圆点，外圈按顺时针绕一圈亮，正中心不参与。列数写死，不把次数放进变量。每格 4px、间隔 1px、整组 14px、一圈 864ms，相邻格错开 108ms。只改透明度，不用模糊。纯 CSS 画，不依赖系统字体，各平台长得一样；
+   颜色用页面主色，跟着设置里的主题色变。卡住和等待由活动行单独改色。DOM 按行排，顺时针延时是 1、2、3、6、9、8、7、4，第 5 格是空心。 */
 .activity-glyph {
   display: inline-grid;
-  grid-template-columns: repeat(2, 5px);
-  grid-auto-rows: 5px;
-  gap: 2px;
+  grid-template-columns: repeat(3, 4px);
+  grid-auto-rows: 4px;
+  gap: 1px;
   flex-shrink: 0;
-  color: var(--color-blue-500, #2b7fff);
+  color: var(--primary-text);
 }
 .activity-glyph > i {
-  border-radius: 1.5px;
+  border-radius: 50%;
   background: currentColor;
-  opacity: 0.2;
-  animation: activity-glyph 1.2s ease-in-out infinite;
+  opacity: 0.15;
+  animation: activity-glyph 864ms cubic-bezier(0.77, 0, 0.175, 1) infinite;
 }
-.activity-glyph > i:nth-child(2) { animation-delay: 0.3s; }
-.activity-glyph > i:nth-child(4) { animation-delay: 0.6s; }
-.activity-glyph > i:nth-child(3) { animation-delay: 0.9s; }
+.activity-glyph > i:nth-child(2) { animation-delay: 108ms; }
+.activity-glyph > i:nth-child(3) { animation-delay: 216ms; }
+.activity-glyph > i:nth-child(6) { animation-delay: 324ms; }
+.activity-glyph > i:nth-child(9) { animation-delay: 432ms; }
+.activity-glyph > i:nth-child(8) { animation-delay: 540ms; }
+.activity-glyph > i:nth-child(7) { animation-delay: 648ms; }
+.activity-glyph > i:nth-child(4) { animation-delay: 756ms; }
+.activity-glyph > i[data-hole] {
+  animation: none;
+  opacity: 0.07;
+}
 @keyframes activity-glyph {
-  0%, 60%, 100% { opacity: 0.2; }
-  25% { opacity: 1; }
+  0%, 62%, 100% { opacity: 0.15; }
+  18%, 42% { opacity: 1; }
 }
 
 /* 文字扫光：底色默认前景色，扫过的一段退到次要灰，明暗主题都成立；所在位置可用两个变量换成别的色调。

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖模型思考选项、会话资源偏好与完整设备文件身份。
- * [OUTPUT]: 会话、消息、队列、工作区及 ACP 类型；文件引用验证保留状态、规范路径和设备身份。
+ * [OUTPUT]: 会话、消息、队列及 ACP 类型；携带可恢复的专家切换意图；文件引用验证保留状态、规范路径和设备身份。
  * [POS]: 客户端与 runtime 共用的会话领域契约；执行状态由目标设备提供。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -54,6 +54,8 @@ export interface SessionQueueSnapshot extends SessionQueue {
   preparationId?: string
   /** 本次提交确实需要恢复会话或准备资源；普通续聊不显示准备状态，不落盘。 */
   preparing?: boolean
+  /** 客户端正在做的准备步骤，不落盘。交出去之后不再填写。 */
+  inputStage?: 'session' | 'skill' | 'files' | 'resources'
   /** 本次普通发送已记录的用户消息 ID；准备阶段为空，重试不复用上次的消息。 */
   submittingMessageId?: string
   /** 正在编辑的条目；到达队首后等待保存或取消，不写入队列文件。 */
@@ -304,6 +306,8 @@ export interface SessionInfo {
   /** 当前会话的思考设置；null 表示使用模型默认值。 */
   thinking?: ModelThinking | null
   expertId?: string
+  /** 专家切换提交尚未确认；身份以引擎持久记录恢复，不重放用户输入。 */
+  pendingExpertSwitch?: { previousId: string; targetId: string; resourceRevision: number } | null
   resourceRevision?: number
   resourceIds?: string[]
   resourcePreferences?: ResourcePreferences

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实能力面板、级联菜单、React DOM 与隔离 DOM，替换图标、翻译和偏好存储。
- * [OUTPUT]: 验证本次打开固定排序、实时开关、搜索、技能分组、详情往返及重开重排。
+ * [OUTPUT]: 验证远程设计专家可见但禁用且不影响普通专家，验证通用助理和设计专家固定在列表上方；验证本次打开固定排序、实时开关、搜索、技能分组、详情往返及重开重排。
  * [POS]: 输入框能力菜单的排序交互回归。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -17,7 +17,7 @@ const choice = (id: string, name: string, selected = false): CapabilityChoice =>
 })
 const pair = (prefix: string) => [choice(prefix + 'a', 'Alpha'), choice(prefix + 'b', 'Beta', true)]
 
-async function fixture(t: TestContext, empty = false) {
+async function fixture(t: TestContext, empty = false, remote = false) {
   const dom = createMarkdownDom()
   const window = document.defaultView! as Window & typeof globalThis
   window.PointerEvent ??= window.MouseEvent as typeof PointerEvent
@@ -25,6 +25,7 @@ async function fixture(t: TestContext, empty = false) {
   Object.defineProperty(globalThis, 'PointerEvent', { configurable: true, value: window.PointerEvent })
   const loader = createSourceLoader({
     'react-i18next': fakeTranslation(),
+    '@/services/host': { windowTarget: () => remote ? { transport: 'relay' } : null },
     '@hugeicons/react': { HugeiconsIcon: () => null },
     '@hugeicons/core-free-icons': {},
     '@/features/settings/store': { useSettings: () => undefined },
@@ -49,6 +50,7 @@ async function fixture(t: TestContext, empty = false) {
     { id: 'a', name: 'Alpha', description: '', skills: [] },
     { id: 'b', name: 'Beta', description: '', skills: [] },
   ]
+  if (remote) experts.push({ id: 'monkeyai-design', name: 'Design', description: '', skills: [] })
   let expert = 'b'
   const onManage = () => {}
   const onChange = async (change: ResourcePreferenceChange) => {
@@ -108,11 +110,26 @@ async function fixture(t: TestContext, empty = false) {
       input.dispatchEvent(new window.Event('input', { bubbles: true }))
     })
   }
-  return { open, close, click, find, rows, check, connectionNames, search,
+  return { open, close, click, find, rows, check, connectionNames, search, expert: () => expert,
     load: async () => { rules = pair('rule/'); skills = pair('skill/'); await act(async () => render()) },
     updateSkills: async (items: CapabilityChoice[]) => { skills = items; await act(async () => render()) },
   }
 }
+
+test('remote expert choices keep design visible but disabled while other experts remain usable', async t => {
+  const f = await fixture(t, false, true)
+  await f.open('Experts')
+  assert.deepEqual(f.rows().slice(0, 2), ['home.generalExpert', 'Design'], 'built-in experts stay above the selected expert')
+  assert.equal(document.querySelector('.capability-section-label')?.textContent, 'capabilities.experts.pinned')
+  const design = f.find('[role="menuitemradio"]', 'Design')
+  assert.equal(design.getAttribute('aria-disabled'), 'true')
+  assert.equal(design.getAttribute('title'), 'design.remoteUnavailable')
+  assert.match(design.textContent!, /design.remoteUnavailable/, '禁用原因直接可见，不依赖禁用元素的悬停提示')
+  await f.click(design)
+  assert.equal(f.expert(), 'b')
+  await f.click(f.find('[role="menuitemradio"]', 'Alpha'))
+  assert.equal(f.expert(), 'a')
+})
 
 test('rules keep their positions and required-first order until the menu reopens', async t => {
   const f = await fixture(t)
@@ -190,13 +207,19 @@ test('expert selection updates without moving the newly selected row', async t =
   const f = await fixture(t)
   await f.open('Experts')
   const before = f.rows()
-  assert.equal(before[0], 'Beta')
+  assert.deepEqual(before, ['home.generalExpert', 'Beta', 'Alpha'])
+  assert.equal(document.querySelector('.capability-section-label')?.textContent, 'capabilities.experts.pinned')
   await f.click(f.find('[role="menuitemradio"]', 'Alpha'))
   assert.equal(f.find('[role="menuitemradio"]', 'Alpha').getAttribute('aria-checked'), 'true')
   assert.deepEqual(f.rows(), before)
+  await f.search('Alpha')
+  assert.deepEqual(f.rows(), ['Alpha'], 'a search that misses the pinned experts does not keep an empty pinned heading')
+  assert.equal(document.querySelector('.capability-section-label'), null)
+  await f.search('')
+  assert.deepEqual(f.rows(), before)
   await f.close()
   await f.open('Experts')
-  assert.equal(f.rows()[0], 'Alpha')
+  assert.deepEqual(f.rows(), ['home.generalExpert', 'Alpha', 'Beta'], 'reopening moves only the non-pinned experts')
 })
 
 test('late-loaded catalogs are sorted and new or removed items retain live data', async t => {

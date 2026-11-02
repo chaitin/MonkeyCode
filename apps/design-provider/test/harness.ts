@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖契约运行时、显式 WebSocket、设计能力与控制面、渲染和媒体替身。
- * [OUTPUT]: 提供已注册能力且专家目录就绪的设计会话测试夹具。
+ * [OUTPUT]: 提供已注册能力且专家目录就绪的夹具；可显式注入真实引擎验证专家切换。
  * [POS]: 设计能力跨进程测试的组合入口；显式等待专家发布，不依赖请求时序。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -39,6 +39,8 @@ export interface DesignOptions {
   render?(input: RenderInput): string
   /** 沿用另一个夹具的根目录（profile 与工作区都在里面；模拟重启） */
   root?: string
+  /** 显式验证真实引擎；普通用例仍使用协议替身。 */
+  engineBin?: string
   /** 假引擎的环境变量 */
   env?: Record<string, string>
   /** 设计资源替身；缺省使用离线夹具 */
@@ -64,6 +66,7 @@ export async function startDesign(t: TestContext, options: DesignOptions = {}) {
     serverUrl: cp.url,
     credentials: { server: cp.url, tokens: { accessToken: ACCESS_TOKEN, refreshToken: REFRESH_TOKEN, expiresAt: new Date(Date.now() + 3600_000).toISOString() } },
     ...(options.root ? { root: options.root } : {}),
+    ...(options.engineBin ? { engineBin: options.engineBin } : {}),
     ...(options.env ? { env: options.env } : {}),
   })
   t.after(() => rt.dispose())

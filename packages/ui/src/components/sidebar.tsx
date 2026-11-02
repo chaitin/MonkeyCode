@@ -277,7 +277,7 @@ function SidebarTrigger({
 }
 
 // 手柄一直画着调宽光标，所以给了 onResize 就真的能拖：拖动中直接改 wrapper 上的 --sidebar-width，松手把最终像素宽度
-// 交给调用方保存；没拖出距离的按下仍是一次点击，照旧切换折叠。折叠态里拖动先把侧栏钉开，再跟着指针走。
+// 交给调用方保存；单击边缘不切换折叠，折叠态里拖动先把侧栏钉开，再跟着指针走。
 const RESIZE_DRAG_THRESHOLD = 3
 
 function SidebarRail({
@@ -294,8 +294,8 @@ function SidebarRail({
   minWidth?: number
   maxWidth?: number
 }) {
-  const { toggleSidebar, open, setOpen, isMobile } = useSidebar()
-  // 松手后浏览器还会补一次 click，刚拖完不能顺手把侧栏折叠了
+  const { open, setOpen, isMobile } = useSidebar()
+  // 松手后浏览器还会补一次 click，拖动结束不触发调用方的点击处理
   const dragged = React.useRef(false)
   const stopRef = React.useRef<(() => void) | null>(null)
   React.useEffect(() => () => stopRef.current?.(), [])
@@ -368,7 +368,7 @@ function SidebarRail({
     <button
       data-sidebar="rail"
       data-slot="sidebar-rail"
-      aria-label="Toggle Sidebar"
+      aria-label="Resize Sidebar"
       tabIndex={-1}
       onPointerDown={startResize}
       onClick={(event) => {
@@ -377,9 +377,7 @@ function SidebarRail({
           return
         }
         onClick?.(event)
-        if (!event.defaultPrevented) toggleSidebar()
       }}
-      title="Toggle Sidebar"
       className={cn(
         "absolute inset-y-0 z-20 hidden w-4 transition-all ease-linear group-data-[side=left]:-right-4 group-data-[side=right]:left-0 after:absolute after:inset-y-0 after:start-1/2 after:w-[2px] hover:after:bg-sidebar-border sm:flex ltr:-translate-x-1/2 rtl:-translate-x-1/2",
         "in-data-[side=left]:cursor-w-resize in-data-[side=right]:cursor-e-resize",

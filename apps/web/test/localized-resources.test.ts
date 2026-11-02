@@ -1,11 +1,12 @@
 /**
  * [INPUT]: 依赖真实的多语言挑选规则与设置配置的展示投影。
- * [OUTPUT]: 验证按界面语言挑选服务端文本的回退顺序、配置投影不改原文且容忍缺失列表、搜索覆盖所有语言。
+ * [OUTPUT]: 验证多语言回退、内置设计专家的双语展示与搜索、配置投影不改原文且容忍缺失列表。
  * [POS]: 服务端资源多语言的单元回归；界面展示由 settings-editors.test.ts 覆盖。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import type { ExpertSummary } from '@monkeyai/protocol'
 import { createSourceLoader } from './helpers/load-source.ts'
 
@@ -49,6 +50,26 @@ test('the config projection localizes display text, keeps the source config unto
   const details = localizeExpertDetails({ expert_id: 'e1', name: 'Reviewer', name_i18n: { 'zh-CN': '审查专家' }, prompt: '', version: '1', available: true, issues: [],
     rules: [{ ...rule, required: false }], skills: [], connectors: [{ id: 'c', name: 'Docs', name_i18n: { 'zh-CN': '文档' }, required: true, tool_allowlist: [], tool_denylist: [] }] }, 'zh-CN')
   assert.deepEqual([details.name, details.rules[0].name, details.connectors[0].name], ['审查专家', '安全', '文档'])
+})
+
+test('the bundled design expert follows the UI language without changing its identity or source text', () => {
+  const manifest = JSON.parse(readFileSync(new URL('../../../packages/design-expert/expert.json', import.meta.url), 'utf8'))
+  const expert: ExpertSummary = { ...manifest, skills: [] }
+  const source = JSON.stringify(expert)
+  const zh = localizeExpert(expert, 'zh-CN')
+  const en = localizeExpert(expert, 'en-US')
+  assert.equal(zh.name, '设计专家')
+  assert.equal(en.name, 'Design Expert')
+  assert.equal(zh.description, manifest.description)
+  assert.equal(en.description, 'A digital product design expert for the local infinite canvas, creating and refining HTML, images, and layered poster designs.')
+  assert.equal(zh.id, 'monkeyai-design')
+  assert.equal(en.id, zh.id)
+  assert.equal(localizeExpert(zh, 'en-US').name, en.name, 'switching languages updates an already localized expert')
+  assert.equal(localizeExpert(en, 'zh-CN').description, zh.description)
+  for (const localized of [zh, en]) {
+    for (const name of ['设计专家', 'Design Expert', manifest.name]) assert.ok(resourceNameVariants(localized).includes(name), name)
+  }
+  assert.equal(JSON.stringify(expert), source, 'display localization leaves the bundled metadata untouched')
 })
 
 test('search covers every language of a localized resource', () => {

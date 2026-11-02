@@ -8,6 +8,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components/tooltip'
 import { Layers01Icon, PaintBoardIcon } from '@hugeicons/core-free-icons'
 import type { DesignCatalog, DesignCatalogItem, DesignCatalogRequest } from '@monkeyai/protocol'
 import { SYSTEM_CATEGORY_ZH, SYSTEM_NAME_ZH } from './design-system-zh'
@@ -223,12 +224,16 @@ export function DesignResourcePicker({ resource, selected, disabled, compact = f
     }, 0)
     return () => { active = false; clearTimeout(timer) }
   }, [open, resource, load])
+  const hint = selectedDisplay ? `${label}：${selectedDisplay.name}` : label
   return <div className="design-resource-picker" ref={pickerRef} data-compact={compact || undefined}>
-    <button type="button" className="design-resource-trigger" disabled={disabled} aria-expanded={open} aria-label={selectedDisplay ? `${label}：${selectedDisplay.name}` : label} title={selectedDisplay ? `${label}：${selectedDisplay.name}` : label} onClick={() => setOpen(value => !value)}>
+    <Tooltip>
+    <TooltipTrigger render={<button type="button" className="design-resource-trigger" disabled={disabled} aria-expanded={open} aria-label={hint} onClick={() => setOpen(value => !value)} />}>
       {compact && <HugeiconsIcon icon={resource === 'style' ? PaintBoardIcon : Layers01Icon} size={14} strokeWidth={1.6} className="design-resource-compact-icon" aria-hidden="true" />}
       <span className="design-resource-summary">{effectiveSelected ? resource === 'design-system' && effectiveSelected.colors?.length ? <span className="design-resource-selected-colors" aria-hidden="true">{effectiveSelected.colors.slice(0, 4).map(color => <i key={color} style={{ backgroundColor: color }} />)}</span> : resource === 'style' ? <SelectedStylePreview item={effectiveSelected} /> : <span className="design-resource-selected-label">{selectedDisplay?.name && selectedDisplay.name !== effectiveSelected.ref.id ? selectedDisplay.name : label}</span> : label}</span>
       {compact && <span className="design-resource-chevron" aria-hidden="true" />}
-    </button>
+    </TooltipTrigger>
+    <TooltipContent side="top" align="start" sideOffset={8} className="composer-tooltip">{hint}</TooltipContent>
+    </Tooltip>
     {open && createPortal(<div ref={panelRef} className="design-resource-panel" data-resource={resource} style={panelStyle} role="dialog" aria-label={t('design.resource.choose', { label })}>
       <div className="design-resource-heading"><strong>{label}{!loading && !error ? ` · ${visible.length}` : ''}</strong><button type="button" onClick={() => setOpen(false)} aria-label={t('design.resource.close')}>×</button></div>
       <input aria-label={t('design.resource.search', { label })} placeholder={t('design.resource.search', { label })} value={query} onChange={event => setQuery(event.target.value)} />

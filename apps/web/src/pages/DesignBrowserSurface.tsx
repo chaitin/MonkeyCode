@@ -10,7 +10,7 @@ import { SlidePageThumb } from './SlidePageThumb'
 import { assignSlidePages, deckSlideOrder, slideMarker } from './deck-slide-order'
 
 /** 幻灯片列表在左，顶部仍是浏览器。没有幻灯片时不显示左侧列表。 */
-export function DesignBrowserSurface({ scope, designPath, nodes, focusedNodeId, revision, deck, active, navigation, onShowCanvas, surfaceNavigation, navigationOnly }: {
+export function DesignBrowserSurface({ scope, designPath, nodes, focusedNodeId, revision, deck, active, navigation, onShowCanvas, surfaceNavigation, navigationOnly, onClosePanel }: {
   scope: WorkspaceScope
   designPath: string
   nodes: CanvasNode[]
@@ -22,6 +22,7 @@ export function DesignBrowserSurface({ scope, designPath, nodes, focusedNodeId, 
   onShowCanvas?(): void
   surfaceNavigation?: ReactNode
   navigationOnly?: boolean
+  onClosePanel?(): void
 }) {
   const [footerPages, setFooterPages] = useState<Record<string, number>>({})
   const [contentRefresh, setContentRefresh] = useState(0)
@@ -104,7 +105,7 @@ export function DesignBrowserSurface({ scope, designPath, nodes, focusedNodeId, 
       </button>
     </li>)}
   </ol> : undefined
-  return <BrowserPane key={node ? 'artifact-preview' : 'default-browser'} scope={scope} active={active} navigation={node && !error ? displayed?.published.navigation ?? published?.navigation ?? navigation : null} variant="design" onShowCanvas={onShowCanvas} surfaceNavigation={surfaceNavigation} navigationOnly={navigationOnly} sidebar={node ? pages : undefined} letterbox={Boolean(node && deck && pages)} pageTurnUrl={node && deck && pages && !error ? displayed?.published.navigation.url : undefined} content={content} contentTitle={node?.title || (node?.type === 'image' ? '图片预览' : deck ? '演示文稿预览' : '设计预览')} onReloadContent={() => setContentRefresh(value => value + 1)} />
+  return <BrowserPane key={node ? 'artifact-preview' : 'default-browser'} scope={scope} active={active} navigation={node && !error ? displayed?.published.navigation ?? published?.navigation ?? navigation : null} variant="design" onShowCanvas={onShowCanvas} surfaceNavigation={surfaceNavigation} navigationOnly={navigationOnly} onClosePanel={onClosePanel} sidebar={node ? pages : undefined} letterbox={Boolean(node && deck && pages)} pageTurnUrl={node && deck && pages && !error ? displayed?.published.navigation.url : undefined} content={content} contentTitle={node?.title || (node?.type === 'image' ? '图片预览' : deck ? '演示文稿预览' : '设计预览')} onReloadContent={() => setContentRefresh(value => value + 1)} />
 }
 
 function ArtifactImagePreview({ scope, designPath, node, revision }: { scope: WorkspaceScope; designPath: string; node: ImageCanvasNode; revision: string }) {

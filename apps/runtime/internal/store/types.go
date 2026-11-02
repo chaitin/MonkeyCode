@@ -1,5 +1,5 @@
 // [INPUT]: 依赖引擎共享类型、JSON、时间校验与 Unicode 兼容转换。
-// [OUTPUT]: 提供会话元信息、含后台运行标记的摘要、资源偏好、事件元信息校验及克隆规范化类型；工具记录保留代码模式的父调用 id。
+// [OUTPUT]: 提供会话元信息、含后台运行标记及当前专家的列表摘要、专家切换恢复意图、资源偏好、事件元信息校验及克隆规范化类型；工具记录保留代码模式的父调用 id。
 // [POS]: store 的持久化数据形状，与共享会话协议对应。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
@@ -89,6 +89,16 @@ type Relocation struct {
 	Until *int64 `json:"until,omitempty"`
 }
 
+// ExpertSwitchIntent 在调用引擎前持久保存，不把未知结果当作失败重放。
+type ExpertSwitchIntent struct {
+	PreviousID       string                    `json:"previousId"`
+	TargetID         string                    `json:"targetId"`
+	ResourceRevision int64                     `json:"resourceRevision"`
+	ResourceIDs      []string                  `json:"resourceIds"`
+	Capabilities     map[string]map[string]any `json:"capabilities"`
+	Preferences      ResourcePreferences       `json:"preferences"`
+}
+
 // SessionInfo 是会话 meta 里的会话身份、选项与派生状态。
 type SessionInfo struct {
 	ID                          string                     `json:"id"`
@@ -101,6 +111,7 @@ type SessionInfo struct {
 	ArchivedAt                  string                     `json:"archivedAt,omitempty"`
 	Model                       string                     `json:"model,omitempty"`
 	Thinking                    *Thinking                  `json:"thinking"`
+	PendingExpertSwitch         *ExpertSwitchIntent        `json:"pendingExpertSwitch,omitempty"`
 	ExpertID                    string                     `json:"expertId,omitempty"`
 	ResourceRevision            *int64                     `json:"resourceRevision,omitempty"`
 	ResourceIDs                 *[]string                  `json:"resourceIds,omitempty"`
@@ -358,21 +369,23 @@ type Outline struct {
 
 // Summary 是会话列表里的一条。
 type Summary struct {
-	ID                 string
-	ProjectID          string
-	Cwd                string
-	IsDefaultWorkspace *bool
-	Title              *string
-	TitleSource        string
-	Status             string
-	AgentsRunning      bool
-	CreatedAt          string
-	UpdatedAt          string
-	Pinned             bool
-	ArchivedAt         string
-	Parent             *Parent
-	Agent              *Agent
-	Capabilities       *map[string]map[string]any
+	ExpertID              string
+	ConfigurationRevision uint64
+	ID                    string
+	ProjectID             string
+	Cwd                   string
+	IsDefaultWorkspace    *bool
+	Title                 *string
+	TitleSource           string
+	Status                string
+	AgentsRunning         bool
+	CreatedAt             string
+	UpdatedAt             string
+	Pinned                bool
+	ArchivedAt            string
+	Parent                *Parent
+	Agent                 *Agent
+	Capabilities          *map[string]map[string]any
 }
 
 // IsInfrastructureTool 判断是不是引擎的基础设施工具（不能出现在内置工具过滤里）。

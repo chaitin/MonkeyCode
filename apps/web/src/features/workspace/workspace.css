@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖WorkspacePanel 及各工作区子面板的类名和主题变量。
- * [OUTPUT]: 提供工作区页签、工具栏、目录、改动列表与浏览器布局样式，站点 Logo 使用固定对比衬底；导航按钮名在按钮内展开。
+ * [OUTPUT]: 提供工作区页签、工具栏、目录、改动列表与浏览器布局样式，站点 Logo 使用固定对比衬底；导航按钮名在按钮内展开。登录导入提示是右下角气泡，点进浏览器时从右侧滑入，不铺满一行，不画边。改动范围合并进目录工具栏，数量显示在变更入口旁，不单独占一行。终端状态栏用浅灰和纯白正文分开，不画实线；浅色正文与面板白底一致，避免底部圆角融进外壳。
  * [POS]: workspace 样式入口，由 WorkspacePanel 引入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -180,6 +180,10 @@
   min-height: 0;
   min-width: 0;
 }
+.workspace-files {
+  background: var(--background);
+}
+.workspace-browser { position: relative; }
 .workspace-pane-toolbar {
   display: flex;
   align-items: center;
@@ -375,7 +379,7 @@
   cursor: pointer;
 }
 .workspace-browser-tabs .design-browser-tab-add:hover { background: var(--muted); }
-/* + 跟在最后一个标签后面，标签列表、⌄ 和收起留在行尾 */
+/* + 跟在最后一个标签后面，关闭留在行尾 */
 .workspace-browser-tabs .design-browser-tab-add { margin-right: auto; }
 .workspace-browser-tabs .design-browser-tab-add svg { pointer-events: none; }
 /* 右栏的标签行只在有多个标签时出现：标签平分宽度、一起缩窄，标题靠左、关闭在右，非当前标签之间一道竖线；
@@ -416,6 +420,7 @@
   min-height: 0;
   padding: 0;
   border: 0;
+  background: transparent;
   gap: 2px;
 }
 .browser-workspace-toolbar-start .workspace-view-modes > button {
@@ -430,15 +435,19 @@
   margin: 0 4px;
   padding: 3px 8px;
   border: 0;
-  background: transparent;
+  background: color-mix(in oklab, var(--foreground) 6%, var(--background));
   box-shadow: none;
   text-align: center;
   color: var(--muted-foreground);
   font-size: 13px;
 }
-.workspace-address:focus {
+.workspace-address:focus,
+.workspace-address:focus-visible {
   color: var(--foreground);
-  background: color-mix(in oklab, var(--muted) 55%, white);
+  border: 0;
+  outline: none;
+  background: color-mix(in oklab, var(--foreground) 6%, var(--background));
+  box-shadow: none;
 }
 .workspace-address:focus::placeholder {
   color: transparent;
@@ -455,15 +464,31 @@
   flex-shrink: 0;
 }
 .design-browser-login {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  z-index: 4;
   display: flex;
-  flex: none;
   align-items: center;
-  gap: 12px;
-  width: 100%;
+  gap: 10px;
+  width: max-content;
+  max-width: min(440px, calc(100% - 32px));
   min-width: 0;
-  min-height: 58px;
-  padding: 8px 14px;
-  border-bottom: 1px solid var(--border);
+  margin: 0;
+  padding: 8px 8px 8px 12px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--popover);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.06), 0 6px 16px rgb(0 0 0 / 0.08);
+  /* 入场不要从全透明开始。透明度为 0 时网页层不让位，气泡会从网页底下钻出来。 */
+  animation: design-browser-login-in 0.42s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+@keyframes design-browser-login-in {
+  from { transform: translateX(calc(100% + 20px)); }
+  to { transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .design-browser-login { animation: none; }
 }
 .design-browser-login-icon {
   display: grid;
@@ -478,13 +503,20 @@
 .design-browser-login > span:nth-child(2) {
   display: flex;
   min-width: 0;
-  flex: 1;
   flex-direction: column;
   gap: 2px;
 }
 .design-browser-login strong { font-size: 13px; font-weight: var(--weight-demibold); }
 .design-browser-login small { color: var(--muted-foreground); font-size: 12px; }
-.design-browser-login-import { border-radius: 999px; }
+.design-browser-login-import,
+.design-browser-login-import:hover,
+.design-browser-login-import:focus-visible {
+  border: 0;
+  border-radius: 999px;
+  background: var(--muted);
+  box-shadow: none;
+  outline: none;
+}
 .workspace-placeholder {
   display: flex;
   flex-direction: column;
@@ -685,12 +717,20 @@
   .design-browser-inspiration-grid { grid-template-columns: 1fr; }
 }
 .workspace-terminal {
-  background: #fcfcfc;
+  background: #ffffff;
 }
 .workspace-terminal[data-dark] {
   background: #151515;
 }
+.workspace-terminal .workspace-pane-toolbar {
+  border: 0;
+  background: #f2f2f2;
+}
+.workspace-terminal[data-dark] .workspace-pane-toolbar {
+  background: #1c1c1c;
+}
 .workspace-terminal-screen {
+  border: 0;
   flex: 1;
   min-height: 0;
   overflow: auto;
@@ -743,6 +783,11 @@
   flex-shrink: 0;
   border-bottom: 1px solid color-mix(in oklab, var(--border) 50%, transparent);
 }
+/* 来源行自己用底色分开。路径下再留一条线，会和来源行下沿叠成两条缝。 */
+.workspace-toolbar:has(+ .workspace-view-modes),
+.workspace-toolbar:has(+ .workspace-view-caption) {
+  border-bottom: 0;
+}
 .workspace-toolbar-actions {
   display: flex;
   flex-shrink: 0;
@@ -753,6 +798,21 @@
 .workspace-toolbar-action {
   flex-shrink: 0;
   color: var(--muted-foreground);
+}
+.workspace-changes-scope {
+  height: 28px;
+  gap: 4px;
+  padding: 3px 7px;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-regular);
+}
+.workspace-change-badge {
+  flex: none;
+  margin-left: 5px;
+  color: var(--muted-foreground);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-regular);
+  font-variant-numeric: tabular-nums;
 }
 .workspace-breadcrumb {
   flex: 1;
@@ -823,7 +883,8 @@
   gap: 4px;
   min-height: 37px;
   padding: 4px 10px;
-  border-bottom: 1px solid color-mix(in oklab, var(--border) 50%, transparent);
+  border-bottom: 0;
+  background: color-mix(in oklab, var(--foreground) 4%, var(--background));
   flex-shrink: 0;
   font-size: var(--text-xs);
   color: var(--muted-foreground);

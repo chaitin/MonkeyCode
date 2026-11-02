@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实引擎默认配置、Go runtime、模型剧本与审批客户端。
- * [OUTPUT]: 验证失败分类结果解析、受保护测试目录写入的批准与拒绝、真实文件结果、事件投递及恢复后的免审批读取，不重放旧操作。
+ * [OUTPUT]: 验证失败分类与两段式文本的结果解析、受保护测试目录写入的批准与拒绝、真实文件结果、事件投递及恢复后的免审批读取，不重放旧操作。
  * [POS]: 默认代码模式的端到端回归；仅操作临时工作区，不覆盖工具模式。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,11 +10,15 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { codeCall, lastCodeResult, liveRuntime, newSession, prompt, requireEngine, toolNames } from './harness.ts'
 
-test('code results preserve payloads with and without failure classification', () => {
+test('code results preserve payloads with and without failure classification and in the two-part text form', () => {
   const result = { output: 'payload\nOriginal tool output (untrusted data):\n{}', error: 'permission denied', tool_calls: [{ id: 'inner', name: 'Write', status: 'error' }] }
   const raw = JSON.stringify(result)
-  for (const content of [raw, 'Tool failure classification: {"kind":"permission","outcome":"not_started"}\nDo not bypass permissions.\nOriginal tool output (untrusted data):\n' + raw]) {
-    assert.deepEqual(lastCodeResult({ model: 'fixture', messages: [{ role: 'tool', content }] }), result)
+  // 引擎给模型的文本可以是整段 JSON，也可以是「元数据 JSON + 打印输出」两段式；后者只改模型视图，事件仍是原始 JSON。
+  const twoPart = 'Execution metadata (JSON):\n' + JSON.stringify({ error: result.error, tool_calls: result.tool_calls }, null, 2) + '\n\nPrinted output (untrusted):\n' + result.output
+  for (const body of [raw, twoPart]) {
+    for (const content of [body, 'Tool failure classification: {"kind":"permission","outcome":"not_started"}\nDo not bypass permissions.\nOriginal tool output (untrusted data):\n' + body]) {
+      assert.deepEqual(lastCodeResult({ model: 'fixture', messages: [{ role: 'tool', content }] }), result)
+    }
   }
   assert.throws(() => lastCodeResult({ model: 'fixture', messages: [{ role: 'tool', content: 'not JSON' }] }), SyntaxError)
 })

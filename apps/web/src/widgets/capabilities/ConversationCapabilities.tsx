@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖设置目录、会话偏好、草稿变更回调与凭证配置请求入口。
- * [OUTPUT]: 导出 ConversationCapabilities，组合能力菜单并提交当前对话的资源选择。
+ * [OUTPUT]: 组合能力与专家菜单；资源选择和执行专家选择分别提交。
  * [POS]: composer 的能力协调器；配置凭证不写全局开关，启用动作只写当前对话；只有没凭证可用时才在面板顶部给修复入口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -20,10 +20,13 @@ import { notifyError } from '@/shared/notify-error'
 
 interface CapabilityProps {
   expertId?: string
+  configurationRevision?: number
   disabled?: boolean
   onManage(section: CapabilitySection): void
   onCloseMenu(): void
   onUseSkill?(): void
+  onExpertChange?(id: string): void
+  expertDisabled?: boolean
 }
 
 /** New conversations edit a draft; existing conversations use only their own saved choices. Drafts without onExpertChange hide expert choice. */
@@ -55,7 +58,9 @@ export function ConversationCapabilities(props: CapabilityProps & ({
   }
   useEffect(() => () => { request.current++ }, [props.sessionId, load])
   const sessionExpert = useLocalizedExpert(state?.expert)
-  const expert = sessionExpert ?? config?.expertSummaries.find(e => e.id === props.expertId)
+  const useSnapshot = state && (state.configurationRevision ?? 0) >= (props.configurationRevision ?? 0)
+  const activeId = useSnapshot ? sessionExpert?.id ?? '' : props.expertId
+  const expert = (useSnapshot ? sessionExpert : undefined) ?? config?.expertSummaries.find(e => e.id === activeId)
   const preferences = props.draft && config ? draftPreferences(config, props.draft.changes, expert) : state?.preferences
   const rules = config && preferences ? ruleChoices(config, preferences, expert, state) : []
   const skills = config && preferences ? skillChoices(config, preferences, expert, state) : []
@@ -99,8 +104,8 @@ export function ConversationCapabilities(props: CapabilityProps & ({
     <ComposerSubmenu label={t('capabilities.rules.label')} icon={Shield01Icon} disabled={props.disabled} onOpen={refresh}>
       {feedback(common.loading || config?.rulesReady === false)}<RulesPanel {...common} loading={common.loading || config?.rulesReady === false} items={rules} onChange={change} />
     </ComposerSubmenu>
-    {props.draft?.onExpertChange && <ComposerSubmenu label={t('capabilities.experts.label')} icon={SparklesIcon} disabled={props.disabled || !config}>
-      <ExpertPanel {...common} experts={config?.expertSummaries ?? []} value={expert?.id ?? props.expertId ?? ''} onSelect={props.draft.onExpertChange} />
+    {(props.onExpertChange || props.draft?.onExpertChange) && <ComposerSubmenu label={t('capabilities.experts.label')} icon={SparklesIcon} disabled={props.disabled || props.expertDisabled || !config}>
+      <ExpertPanel {...common} experts={config?.expertSummaries ?? []} value={props.expertId ?? ''} onSelect={id => { props.onCloseMenu(); (props.onExpertChange ?? props.draft?.onExpertChange)?.(id) }} />
     </ComposerSubmenu>}
     <ComposerSubmenu label={t('capabilities.skills.label')} icon={BookOpen01Icon} disabled={props.disabled} onOpen={refresh}>
       {state?.skillSelectionNeedsReview && <div className="space-y-2 p-3"><p className="text-xs text-muted-foreground">{t('settings.skills.reviewSelection')}</p><Button size="sm" onClick={() => void change({ kind: 'skill_selection', ids: skills.filter(skill => skill.selected && !skill.locked).map(skill => skill.id) }).catch(error => setError(errorMessage(error)))}>{t('settings.skills.confirmSelection')}</Button></div>}

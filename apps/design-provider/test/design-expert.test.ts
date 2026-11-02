@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { DESIGN_CANVAS_TOOLS } from '@monkeyai/protocol'
+import { DESIGN_CANVAS_TOOLS, type ExpertSummary } from '@monkeyai/protocol'
 import { BUILTIN_DESIGN_EXPERT_ID } from '../src/capability.ts'
 import { EXPERT_DIR, startDesign } from './harness.ts'
 
@@ -275,6 +275,24 @@ test('duration contracts defer confirmation until a complete script and distingu
   }
 })
 
+test('bundled design expert translations reach both the picker and the active session', async t => {
+  const f = await startDesign(t)
+  const client = f.client('localized-expert')
+  await client.init()
+  const manifest = JSON.parse(readFileSync(join(EXPERT_DIR, 'expert.json'), 'utf8'))
+  const view = await client.agent.request<{ expertSummaries: ExpertSummary[] }>('_monkeyai/config/get', {})
+  const expert = view.expertSummaries.find(item => item.id === BUILTIN_DESIGN_EXPERT_ID)
+  assert.ok(expert)
+  assert.equal(expert.name, manifest.name)
+  assert.deepEqual(expert.name_i18n, { 'zh-CN': '设计专家', 'en-US': 'Design Expert' })
+  assert.deepEqual(expert.description_i18n, manifest.description_i18n)
+  const sessionId = await client.newSession({ capabilities: { design: { templateRef: null, designSystemRef: null, mediaModelId: null } } })
+  const state = await client.agent.request<{ expert: ExpertSummary }>('_monkeyai/session/resources', { sessionId })
+  assert.equal(state.expert.id, expert.id)
+  assert.deepEqual(state.expert.name_i18n, expert.name_i18n)
+  assert.deepEqual(state.expert.description_i18n, expert.description_i18n)
+})
+
 // 内置设计专家（packages/design-expert）：设计能力在清单的 provides.experts 里交给 runtime，runtime 校验后发布进专家目录。
 // 这里起真 runtime 让它发布，核对设置视图里的专家摘要与发布出来的包。
 
@@ -474,6 +492,12 @@ test('bundled design expert compiles with reference, logo, poster, and greeting-
   assert.match(shotCraft, /一句台词不必对应一个镜头/)
   assert.doesNotMatch(shotCraft, /默认一句一镜|\*\*一句台词一个镜头\*\*/)
   const prompt = readFileSync(join(expertPath, 'prompt.md'), 'utf8')
+  assert.match(prompt, /用户明确取消旧流程或改换任务时.*`action=cancel`.*`evidence`.*不用 `complete_step` 的 `cancelled` outcome.*不要求完成旧步骤.*同一轮加载 `image-generation`.*不矢量化、不评审、不重启/s)
+  assert.match(prompt, /不能因工具失败或步骤未通过而自行取消来绕过门禁/)
+  const imageGeneration = readFileSync(join(expertPath, 'skills/image-generation/SKILL.md'), 'utf8')
+  assert.match(imageGeneration, /默认一张，用户明确数量时按其要求/)
+  assert.match(imageGeneration, /用户已明确退出 Logo.*只生图/)
+  assert.match(imageGeneration, /每张生成结果交付为独立的 `canvas_create_image` 图片节点/)
   assert.match(prompt, /需要用户选择或批准且没有专用确认工具时.*同一轮调用 `AskUserQuestion` 并等待返回.*不能仅在正文末尾.*用户选择与确认交互/, '主提示词明确关键选择必须通过工具询问')
   assert.match(prompt, /已有专用确认工具.*视觉风格选择.*`design_await_style_choice`/, '通用确认不取代专用风格选择工具')
   assert.match(prompt, /未解释的缩写、专有名词.*先完成实体消歧.*一次检索失败.*不能证明它是什么.*候选是否唯一.*两个或以上.*AskUserQuestion.*来源更多.*不得先创建节点.*生成图片/s)

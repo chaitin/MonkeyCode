@@ -1,11 +1,11 @@
 /**
- * [INPUT]: 依赖设计画布、浏览器、工作区展示入口及会话界面状态。
- * [OUTPUT]: 各表面共用左上角导航；画布固定第一位、当前页面常驻第二位，其他入口悬浮展开，按实际文件设置预览选中态，切换保留编辑状态。
- * [POS]: 设计会话主展示区；文件展示期间停用画布浏览器并释放原生视图占用。
+ * [INPUT]: 依赖设计画布、浏览器、独立工作区面板及显式工具开关。
+ * [OUTPUT]: 会话工具菜单可打开多个工具，工具区不额外显示会话名或标题，变更数量合并进导航；所有面板保留左上角切换，PPT 仅画布内接管预览导航；切换替换当前面板，不追加窗口。全部关闭时隐藏工具区且保留已挂载内容，检索不抢开关。
+ * [POS]: 设计会话主展示区；只在浏览器面板可见时持有原生浏览器，保留设计通知与重同步。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { cloneElement, isValidElement, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { readSessionUiState, writeSessionUiState, type SessionSurface } from '@/shared/session-ui-state'
+import type { WorkbenchTool } from '@/shared/session-ui-state'
 import type { WorkspaceScope } from '@monkeyai/host-bridge'
 import type { CanvasNode } from '@monkeyai/protocol'
 import { host } from '@/services/host'
@@ -13,41 +13,37 @@ import { onDesignNotification } from '@/services/design'
 import { useDesignCanvas } from '@/entities/design-canvas/store'
 import { useSessions } from '@/features/sessions/store'
 import { BrowserPane } from '@/features/workspace/BrowserPane'
-import { DesignSurfaceNavigation, type DeliveryPreviewAction } from '@/features/workspace/DesignSurfaceNavigation'
-import type { FileSelection, WorkspaceTab } from '@/features/workspace/store'
+import { DesignSurfaceNavigation } from '@/features/workspace/DesignSurfaceNavigation'
 import { clientTerminals } from '@/services/terminal/index.ts'
+import { WorkbenchPanels } from '@/features/workspace/WorkbenchPanels'
+import type { DeliveryPreviewAction } from '@/shared/delivery-preview'
+import { useWorkspacePanel, type WorkspaceTab } from '@/features/workspace/store'
 import { claimEmbeddedBrowser, releaseEmbeddedBrowser } from '@/features/workspace/embedded-browser-lease'
 import { requestDeliveryPreview } from '@/features/design-canvas/delivery-preview'
 import { DesignBrowserSurface } from './DesignBrowserSurface'
 import '@/features/workspace/workspace.css'
 
-export type DesignSurface = 'canvas' | 'browser'
-
-export function DesignSessionCanvas({ sessionId, scope, navigation, preview, deck = Boolean(preview?.deck), workspace, workspaceTab = 'files', workspaceFile, onShowWorkspace, onCloseWorkspace, chatCollapsed = false, onExpandChat, children }: {
+export function DesignSessionCanvas({ sessionId, scope, navigation, preview, deck = Boolean(preview?.deck), panels, onOpenPanel, onReplacePanel, onClosePanel, onReorder, workspace, children }: {
   sessionId: string
   scope: WorkspaceScope
   navigation: { id: number; url: string } | null
   preview?: { designPath: string; nodes: CanvasNode[]; focusedNodeId?: string; revision?: number; deck: boolean }
   deck?: boolean
-  workspace?: (navigation: ReactNode) => ReactNode
-  workspaceTab?: WorkspaceTab
-  workspaceFile?: FileSelection | null
-  onShowWorkspace?(tab: WorkspaceTab): void
-  onCloseWorkspace?(): void
-  chatCollapsed?: boolean
-  onExpandChat?(): void
+  panels: WorkbenchTool[]
+  onOpenPanel(tool: WorkbenchTool): void
+  onReplacePanel(from: WorkbenchTool, to: WorkbenchTool): void
+  onClosePanel(tool: WorkbenchTool): void
+  onReorder(panels: WorkbenchTool[]): void
+  workspace?(tab: WorkspaceTab, active: boolean): ReactNode
   children: ReactNode
 }) {
-  const [surface, setSurface] = useState<DesignSurface>(() => readSessionUiState(sessionId).designSurface ?? 'canvas')
   const [researchHold, setResearchHold] = useState(false)
+  const changeCount = useWorkspacePanel(state => state.views[`${scope.accountId}:${sessionId}`]?.changeCount)
   const [previewNodeId, setPreviewNodeId] = useState<string>()
   const leaseId = `canvas:${sessionId}`
-  const showsCanvas = Boolean(preview)
-  const workspaceOpen = Boolean(workspace)
-  const browserActive = surface === 'browser' && !workspaceOpen
+  const browserActive = panels.includes('browser')
   const terminalAvailable = useSyncExternalStore(clientTerminals.subscribe, clientTerminals.snapshot)
-  // 设计能力推来的画布改动（Agent 或别的窗口）、评审结果与设计状态。
-  // 通知流断开又接上（runtime 或设计能力重启、连接闪断）时，断开期间的改动没推过来：补读这个会话的画布与设计状态，把选区交回去
+  // 通知恢复后补读断线期间的画布与设计状态，不改变用户的面板开关。
   useEffect(() => onDesignNotification({
     canvasChanged: value => useDesignCanvas.getState().changed(value),
     canvasActivity: value => useDesignCanvas.getState().activityChanged(value),
@@ -58,72 +54,52 @@ export function DesignSessionCanvas({ sessionId, scope, navigation, preview, dec
       useSessions.getState().reloadDesign(sessionId)
     },
   }), [sessionId])
-  useEffect(() => {
-    const saved = readSessionUiState(sessionId).designSurface === 'browser' ? 'browser' : 'canvas'
-    setSurface(saved)
-    setResearchHold(false)
-    setPreviewNodeId(undefined)
-  }, [leaseId, sessionId])
+  useEffect(() => { setResearchHold(false); setPreviewNodeId(undefined) }, [scope.accountId, sessionId])
   useEffect(() => {
     if (browserActive) claimEmbeddedBrowser(leaseId)
     else releaseEmbeddedBrowser(leaseId)
     return () => releaseEmbeddedBrowser(leaseId)
   }, [browserActive, leaseId])
-  const show = (next: DesignSurface, nodeId?: string) => {
-    if (next === 'browser') setPreviewNodeId(nodeId)
-    setSurface(next)
-    writeSessionUiState(sessionId, { designSurface: next satisfies SessionSurface })
-  }
   useEffect(() => host.browser.onResearch?.(target => {
-    if (target.accountId !== scope.accountId || target.sessionId !== sessionId) return
-    if (target.phase === 'done') return
-    if (!/^https?:/i.test(target.url)) return
-    // 检索通知可能晚于用户关闭到达，只更新内容模式，不改变面板开关。
+    if (target.accountId !== scope.accountId || target.sessionId !== sessionId || target.phase === 'done' || !/^https?:/i.test(target.url)) return
     setResearchHold(true)
   }), [scope.accountId, sessionId])
   useEffect(() => host.browser.onBuiltinVisibility?.(target => {
     if (target.accountId !== scope.accountId || target.sessionId !== sessionId) return
-    if (target.visible) setResearchHold(true)
-    show(target.visible ? 'browser' : 'canvas')
-  }), [scope.accountId, sessionId])
+    if (target.visible) { setResearchHold(true); onOpenPanel('browser') }
+    else onClosePanel('browser')
+  }), [scope.accountId, sessionId, onOpenPanel, onClosePanel])
   useEffect(() => {
-    if (workspaceOpen) return
     void host.browser.reportBuiltinVisibility?.(scope, browserActive).catch(() => {})
-  }, [scope, browserActive, workspaceOpen])
+  }, [scope, browserActive])
+  const replaceSurface = (from: WorkbenchTool, to: WorkbenchTool) => {
+    onReplacePanel(from, to)
+    if (to === 'terminal' && from !== 'terminal') { const entry = clientTerminals.session(scope); void entry.firstOpen().catch(error => entry.report(error)) }
+  }
   const openPreview = (nodeId?: string) => {
     if (deck && requestDeliveryPreview()) return
+    setPreviewNodeId(nodeId)
     setResearchHold(false)
-    show('browser', nodeId)
+    replaceSurface('canvas', 'browser')
   }
-  const showCanvas = () => { show('canvas'); onCloseWorkspace?.() }
-  const renderSurfaceNavigation = (previewAction?: DeliveryPreviewAction) => <DesignSurfaceNavigation active={workspaceOpen ? workspaceTab : surface} deck={deck}
-    previewActive={deck && workspaceOpen && workspaceTab === 'files' && workspaceFile?.mode === 'preview' && /\.pptx$/i.test(workspaceFile.path)} previewAction={previewAction} onPreview={openPreview} terminalAvailable={Boolean(terminalAvailable)}
-    onCanvas={showCanvas} onBrowser={() => { onCloseWorkspace?.(); show('browser') }}
-    onWorkspace={onShowWorkspace ? tab => {
-      onShowWorkspace(tab)
-      if (tab === 'terminal') { const entry = clientTerminals.session(scope); void entry.firstOpen().catch(error => entry.report(error)) }
-    } : undefined} />
-  const surfaceNavigation = renderSurfaceNavigation()
-  const canvas = isValidElement(children) ? cloneElement(children, { onPreview: openPreview, ...(deck ? { renderSurfaceNavigation } : {}) } as Record<string, unknown>) : children
-  return (
-    <div className="design-session-canvas">
-      {!deck && <div className="design-surface-switch" hidden={workspaceOpen || browserActive}>{surfaceNavigation}</div>}
-      <div className="design-surface-pane" hidden={surface !== 'canvas' || workspaceOpen}>{canvas}</div>
-      <div className={`design-surface-pane ${showsCanvas ? 'is-preview' : 'is-browser'}`} hidden={!browserActive}>
-        {surface === 'browser' && researchHold ? <BrowserPane scope={scope} active={browserActive} navigation={null} variant="design" onShowCanvas={showCanvas} surfaceNavigation={surfaceNavigation} navigationOnly={deck} /> : showsCanvas && preview ? <DesignBrowserSurface scope={scope} {...preview} focusedNodeId={previewNodeId} active={browserActive} navigation={navigation} onShowCanvas={showCanvas} surfaceNavigation={surfaceNavigation} navigationOnly={deck} /> : <BrowserPane scope={scope} active={browserActive} navigation={navigation} variant="design" onShowCanvas={showCanvas} surfaceNavigation={surfaceNavigation} navigationOnly={deck} />}
+  const showCanvas = () => onOpenPanel('canvas')
+  const surfaceNavigation = (current: WorkbenchTool) => <DesignSurfaceNavigation active={current === 'canvas' ? 'canvas' : current} deck={deck} changeCount={changeCount} terminalAvailable={Boolean(terminalAvailable)}
+    onCanvas={() => replaceSurface(current, 'canvas')} onBrowser={() => replaceSurface(current, 'browser')} onPreview={() => replaceSurface(current, 'browser')}
+    onWorkspace={tab => replaceSurface(current, tab)} />
+  const renderSurfaceNavigation = (action: DeliveryPreviewAction) => <DesignSurfaceNavigation active="canvas" deck={deck} changeCount={changeCount} previewAction={action} terminalAvailable={Boolean(terminalAvailable)}
+    onCanvas={() => replaceSurface('canvas', 'canvas')} onBrowser={() => replaceSurface('canvas', 'browser')} onPreview={() => { action.onClick(); replaceSurface('canvas', 'browser') }}
+    onWorkspace={tab => replaceSurface('canvas', tab)} />
+  const canvas = isValidElement(children) ? cloneElement(children, { onPreview: openPreview, onClose: () => onClosePanel('canvas'), ...(deck ? { renderSurfaceNavigation } : {}) } as Record<string, unknown>) : children
+  return <div className="design-session-canvas is-workbench" hidden={!panels.length}>
+    <WorkbenchPanels key={JSON.stringify(scope)} scope={scope} panels={panels} onClose={onClosePanel} onReorder={onReorder} renderPanel={(tool, active) => {
+      const close = <button type="button" className="design-tool-close" aria-label="关闭" title="关闭" onClick={() => onClosePanel(tool)}><svg width="14" height="14" viewBox="0 0 14 14" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m3.5 3.5 7 7m0-7-7 7" /></svg></button>
+      if (tool === 'canvas') return <div className="design-surface-pane">{!deck && <div className="design-surface-switch">{surfaceNavigation('canvas')}</div>}{canvas}</div>
+      if (tool !== 'browser') return <div className="design-surface-pane"><div className="design-tool-row">{surfaceNavigation(tool)}{close}</div>{workspace?.(tool, active)}</div>
+      return <div className={`design-surface-pane ${preview ? 'is-preview' : 'is-browser'}`}>
+        {researchHold ? <BrowserPane scope={scope} active={active} navigation={null} variant="design" onShowCanvas={showCanvas} navigationOnly={deck} surfaceNavigation={surfaceNavigation('browser')} onClosePanel={() => onClosePanel('browser')} />
+          : preview ? <DesignBrowserSurface scope={scope} {...preview} focusedNodeId={previewNodeId} active={active} navigation={navigation} onShowCanvas={showCanvas} navigationOnly={deck} surfaceNavigation={surfaceNavigation('browser')} onClosePanel={() => onClosePanel('browser')} />
+          : <BrowserPane scope={scope} active={active} navigation={navigation} variant="design" onShowCanvas={showCanvas} navigationOnly={deck} surfaceNavigation={surfaceNavigation('browser')} onClosePanel={() => onClosePanel('browser')} />}
       </div>
-      {workspace && <div className="design-surface-pane is-workspace">{workspace(surfaceNavigation)}</div>}
-      {chatCollapsed && <button type="button" className="design-chat-reveal" aria-expanded={false} aria-controls="design-session-chat" title="展开对话" aria-label="展开对话" onClick={onExpandChat}>
-        <ChatIcon />
-      </button>}
-    </div>
-  )
-}
-
-function ChatIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-      <path d="M3.2 3.4h9.6a1.4 1.4 0 0 1 1.4 1.4v5.1a1.4 1.4 0 0 1-1.4 1.4H7.2L4.4 13.4v-2.1H3.2a1.4 1.4 0 0 1-1.4-1.4V4.8a1.4 1.4 0 0 1 1.4-1.4Z" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
-    </svg>
-  )
+    }} />
+  </div>
 }

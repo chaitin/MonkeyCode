@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖浏览器存储、会话标识和视图尺寸。
- * [OUTPUT]: 提供会话界面状态读写与画布视图偏移换算。
+ * [OUTPUT]: 提供会话界面、多面板布局状态读写与画布视图偏移换算。
  * [POS]: 本机界面布局的缓存；会话执行数据由 runtime 保存。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -9,6 +9,8 @@ export type SessionChatSide = SessionWorkspaceChatSide | 'top' | 'bottom'
 export type SessionSurface = 'canvas' | 'browser'
 export type SessionWorkspaceTab = 'browser' | 'terminal' | 'files' | 'changes'
 export type SessionBrowserBackend = 'personal' | 'embedded'
+export type WorkbenchTool = SessionWorkspaceTab | 'canvas'
+export type WorkbenchLayout = 'grid' | 'columns' | 'rows'
 
 export interface SessionCanvasView {
   mode: 'fit' | 'custom'
@@ -30,6 +32,10 @@ export interface SessionUiState {
   workspaceTab?: SessionWorkspaceTab
   browserBackend?: SessionBrowserBackend
   browserUrl?: string
+  workbenchPanels?: WorkbenchTool[]
+  workbenchLayout?: WorkbenchLayout
+  workbenchColumnSizes?: number[]
+  workbenchRowSizes?: number[]
 }
 
 const TABS = new Set<SessionWorkspaceTab>(['browser', 'terminal', 'files', 'changes'])
@@ -66,6 +72,10 @@ export function readSessionUiState(sessionId: string): SessionUiState {
       ...(typeof value.workspaceOpen === 'boolean' ? { workspaceOpen: value.workspaceOpen } : {}),
       ...(TABS.has(value.workspaceTab as SessionWorkspaceTab) ? { workspaceTab: value.workspaceTab } : {}),
       ...(value.browserBackend === 'personal' || value.browserBackend === 'embedded' ? { browserBackend: value.browserBackend } : {}),
+      ...(Array.isArray(value.workbenchPanels) ? { workbenchPanels: [...new Set(value.workbenchPanels.filter(tool => tool === 'canvas' || TABS.has(tool)))] } : {}),
+      ...(['grid', 'columns', 'rows'].includes(value.workbenchLayout ?? '') ? { workbenchLayout: value.workbenchLayout } : {}),
+      ...(Array.isArray(value.workbenchColumnSizes) && value.workbenchColumnSizes.length <= 5 && value.workbenchColumnSizes.every(size => typeof size === 'number' && Number.isFinite(size) && size >= 10 && size <= 90) ? { workbenchColumnSizes: value.workbenchColumnSizes } : {}),
+      ...(Array.isArray(value.workbenchRowSizes) && value.workbenchRowSizes.length <= 5 && value.workbenchRowSizes.every(size => typeof size === 'number' && Number.isFinite(size) && size >= 10 && size <= 90) ? { workbenchRowSizes: value.workbenchRowSizes } : {}),
       ...(typeof value.browserUrl === 'string' && /^https?:/i.test(value.browserUrl) ? { browserUrl: value.browserUrl } : {}),
     }
   } catch {

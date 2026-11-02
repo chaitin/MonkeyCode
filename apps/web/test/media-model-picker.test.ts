@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实选择器、宿主能力、共享浮层和源码加载夹具。
- * [OUTPUT]: 验证设计关闭、确认值回显、保存等待、失败重试及多端更新。
+ * [OUTPUT]: 验证设计关闭、确认值回显、保存等待、失败重试、任务执行中仍可悬浮查看，以及多端更新。
  * [POS]: 会话输入框媒体模型入口的行为回归；样式由 composer.css 承载。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -44,7 +44,8 @@ function fixture(save?: () => Promise<void>, features?: { design: boolean }) {
       TooltipContent: ({ children, className }: any) => React.createElement('div', { className: 'stub-tooltip ' + (className ?? '') }, children),
     },
   })
-  const { MediaModelPicker } = loader.load(loader.source('features/sessions/MediaModelPicker.tsx'))
+  const loaded = loader.load(loader.source('features/sessions/MediaModelPicker.tsx'))
+  const { MediaModelPicker, composerMediaKind } = loaded
   const container = document.createElement('div')
   document.body.append(container)
   const root = createRoot(container)
@@ -60,6 +61,7 @@ function fixture(save?: () => Promise<void>, features?: { design: boolean }) {
     labels: () => [...document.querySelectorAll('.media-model-group-label')].map(node => node.textContent),
     open: async () => React.act(async () => container.querySelector<HTMLButtonElement>('.media-model-trigger')!.click()),
     close: async () => { await React.act(async () => root.unmount()); container.remove(); dom.close() },
+    composerMediaKind,
   }
 }
 
@@ -83,6 +85,20 @@ test('the media model entry keeps a fixed label and the tooltip names the models
   assert.match(f.trigger()!.className, /hover:bg-muted/, '共享 ghost Button，悬浮有和其他工具一样的灰色高亮')
   assert.deepEqual(f.tooltipLines(), ['生图模型Flux 1.1', '生视频模型Grok Video 1.5'], '没选过时按生成时的回落展示目录里第一个可用模型')
   assert.match(f.trigger()!.getAttribute('aria-label')!, /生图模型 Flux 1\.1，生视频模型 Grok Video 1\.5/)
+})
+
+test('a running task still names the selected image and video models and does not open the picker', async (t) => {
+  const f = fixture()
+  t.after(f.close)
+  f.state.setState({ views: { s1: { mediaImageModelId: 'grok-image', mediaVideoModelId: 'minimax' } } })
+  await f.render({ disabled: true })
+  assert.equal(f.trigger()!.disabled, false, '任务执行中不能用 disabled，否则浏览器不派发悬浮，当前模型提示出不来')
+  assert.equal(f.trigger()!.getAttribute('aria-disabled'), 'true')
+  assert.match(f.trigger()!.className, /is-locked/)
+  assert.deepEqual(f.tooltipLines(), ['生图模型Grok Image 2.0', '生视频模型MiniMax H3'])
+  assert.match(f.trigger()!.getAttribute('aria-label')!, /生图模型 Grok Image 2\.0，生视频模型 MiniMax H3/)
+  await f.open()
+  assert.equal(f.panel(), null, '任务执行中点进去也不能改模型')
 })
 
 test('a session that already picked a model shows the picked one instead of the fallback', async (t) => {
@@ -182,6 +198,27 @@ test('a task without a session reports the choice upward instead of touching ses
   assert.deepEqual(f.selections, [], '会话还没建立时不写会话元数据')
   await f.render({ sessionId: undefined, value: { image: 'grok-image', video: 'minimax' }, onChange: () => {} })
   assert.deepEqual(f.tooltipLines(), ['生图模型Grok Image 2.0', '生视频模型MiniMax H3'], '新建任务时按父组件持有的选择回显')
+})
+
+test('a design task shows only the media kind that task uses', async (t) => {
+  const f = fixture(undefined, { design: true })
+  assert.equal(f.composerMediaKind('prototype'), 'image')
+  assert.equal(f.composerMediaKind('poster'), 'image')
+  assert.equal(f.composerMediaKind('slide_deck'), 'image')
+  assert.equal(f.composerMediaKind('video'), 'video')
+  assert.equal(f.composerMediaKind(), undefined)
+  t.after(f.close)
+  await f.render({ kind: 'image' })
+  assert.equal(f.trigger()!.textContent, '图片模型')
+  assert.deepEqual(f.tooltipLines(), ['生图模型Flux 1.1'])
+  await f.open()
+  assert.deepEqual(f.labels(), ['生图模型'])
+  await f.open()
+  await f.render({ kind: 'video' })
+  assert.equal(f.trigger()!.textContent, '视频模型')
+  await f.open()
+  assert.deepEqual(f.labels(), ['生视频模型'])
+  assert.deepEqual([...f.rows(0)].map(button => button.textContent), ['Grok Video 1.5', 'MiniMax H3'])
 })
 
 test('a catalog with only one kind names only that kind', async (t) => {

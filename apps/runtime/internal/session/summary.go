@@ -1,5 +1,5 @@
 // [INPUT]: 依赖已持久化的会话元信息、任务状态与客户端订阅关系。
-// [OUTPUT]: 向未打开会话的界面连接发送列表摘要，保留后台任务与连续执行语义。
+// [OUTPUT]: 向未打开会话的界面连接发送含专家身份和配置版本的列表摘要，保留后台任务与连续执行语义。
 // [POS]: 侧栏通知边界；不订阅正文，不发送文件、队列或资源详情。调用方持有 Manager 锁。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
@@ -10,6 +10,7 @@ func (m *Manager) notifySummary(s *LiveSession, source map[string]any) {
 		"cwd": info.Cwd, "projectId": info.ProjectID, "title": "",
 		"status": info.Status, "createdAt": info.CreatedAt, "updatedAt": info.UpdatedAt,
 		"pinned": info.Pinned, "archivedAt": nil,
+		"expertId": info.ExpertID, "configurationRevision": info.ConfigurationRevision,
 	}
 	if info.Title != nil {
 		state["title"] = *info.Title

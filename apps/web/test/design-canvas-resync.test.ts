@@ -85,7 +85,7 @@ test('after the notification stream comes back the page reads the canvas the age
   const connected = async (value: boolean) => { for (const listener of connection) listener(value); await settle() }
   const nodes = () => useDesignCanvas.getState().documents.s?.nodes.map((item: CanvasNode) => item.id)
 
-  await act(async () => root.render(createElement(DesignSessionCanvas, { sessionId: 's', scope: { accountId: 'a', sessionId: 's' }, navigation: null, children: createElement('div', null, 'canvas') })))
+  await act(async () => root.render(createElement(DesignSessionCanvas, { sessionId: 's', scope: { accountId: 'a', sessionId: 's' }, navigation: null, panels: ['canvas'], onOpenPanel() {}, onClosePanel() {}, onReorder() {}, children: createElement('div', null, 'canvas') })))
   await settle()
   await useDesignCanvas.getState().load('s')
   useDesignCanvas.getState().select('s', ['a'], 'a')

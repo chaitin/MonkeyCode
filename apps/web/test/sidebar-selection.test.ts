@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖侧栏组件、会话 store 与 DOM 替身。
- * [OUTPUT]: 验证组合键选择、范围选择与批量删除。
+ * [OUTPUT]: 补全侧栏品牌所需的宿主版本，验证组合键选择、范围选择与批量删除；验证远程设计任务置灰仍可打开历史，保留画布的普通任务不置灰。
  * [POS]: 宿主与界面边界的行为回归；依赖由测试替身注入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -22,6 +22,7 @@ test('modifier clicks select sessions without navigating, Shift selects a range,
   const { methods } = require('@agentclientprotocol/sdk')
   const { createMemoryRouter, Outlet, useParams } = require('react-router')
   let router: any
+  let remote = false
   const roots: ReturnType<typeof createRoot>[] = []
   const requests: { method: string; params: any }[] = []
   const Pass = ({ children }: any) => React.createElement('div', null, children)
@@ -41,7 +42,7 @@ test('modifier clicks select sessions without navigating, Shift selects a range,
       connect: async () => ({ request: async (method: string, params: any) => { requests.push({ method, params }); return method === '_monkeyai/sessions/delete' ? { deleted: params.sessionIds, failed: [] } : {} } }),
       disconnect() {}, methods, setHandlers() {},
     },
-    '@/services/host': { host: {}, initializeWindowTarget: async () => {} },
+    '@/services/host': { windowTarget: () => remote ? { transport: 'relay' } : null, host: { getAppInfo: async () => ({ version: '1.0.0' }) }, initializeWindowTarget: async () => {} },
     '@/shared/errors': errors,
     '@/shared/hotkeys/Shortcut': { Shortcut: () => null, HotkeyHint: () => null },
     '@/shared/notify-error': { notifyError: (error: unknown) => { throw error } },
@@ -178,4 +179,20 @@ test('modifier clicks select sessions without navigating, Shift selects a range,
   await click([...mixed.querySelectorAll('button')].find(node => node.textContent === 'nav.delete')!)
   await until(() => useSessions.getState().sessions.length === 1)
   assert.deepEqual(requests.filter(r => r.method === '_monkeyai/sessions/delete').map(r => r.params).at(-1), { sessionIds: ['e', 'g'] }, 'unchecked means the request carries no workspace switch at all')
+  remote = true
+  const design = { canvasId: 'canvas', localDesignPath: '.monkeyai/design/canvas', templateRef: null }
+  await React.act(async () => useSessions.setState({ sessions: [
+    { ...session('design'), expertId: 'monkeyai-design', configurationRevision: 1, design },
+    { ...session('coding'), expertId: '', configurationRevision: 2, design },
+  ], views: {} }))
+  assert.equal(link('design').getAttribute('data-remote-readonly'), 'true')
+  assert.equal(link('coding').hasAttribute('data-remote-readonly'), false)
+  assert.match(link('design').textContent!, /design.remoteReadOnly/)
+  await click(link('design'))
+  assert.equal(active(), 'design', '置灰设计任务仍能打开历史')
+  await React.act(async () => useSessions.setState({ views: { design: { ...emptyView('design', '/w'), expertId: '', configurationRevision: 3, design } } }))
+  assert.equal(link('design').hasAttribute('data-remote-readonly'), false, '已确认切回通用后不被旧摘要误置灰')
+  remote = false
+  await React.act(async () => useSessions.setState({ views: {}, sessions: [...useSessions.getState().sessions] }))
+  assert.equal(link('design').hasAttribute('data-remote-readonly'), false, '本机设计任务不置灰')
 })

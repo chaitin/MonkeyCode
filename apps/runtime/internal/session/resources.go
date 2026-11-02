@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖账号资源目录、引擎、能力与管理器的状态锁。
- * [OUTPUT]: 定义资源协调依赖、目录快照和配置采用标记；快照与配置接收后触发工具身份同步。展示清单原子写入；部署身份纳入热更新指纹，采用凭证记为新会话默认绑定。
+ * [OUTPUT]: 定义资源协调依赖、目录快照和配置采用标记；资源快照先比较配置修订再比较执行器内版本，接收快照与配置后同步工具身份；展示清单原子写入并记录错误，部署身份与客户端专家展示语言纳入热更新指纹，采用凭证记为新会话默认绑定。
  * [POS]: 资源协调器的组合边界；准备、激活、选择及状态投影由职责文件承接。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -35,6 +35,7 @@ const NewSessionPreparationMs = 120_000
 
 type pendingStamp struct {
 	identity     string
+	language     string
 	preferences  int64
 	catalog      int64
 	capabilities int64
@@ -74,6 +75,7 @@ type resourcesDeps struct {
 	log         func(line string)
 	apiKey      func() string
 	identity    func() string
+	language    func(string) string
 	// capabilities 把在线能力装进配置；supportsImages 是会话当前模型能否看图（锁内调用）
 	capabilities   *Capabilities
 	supportsImages func(s *LiveSession) bool
@@ -168,12 +170,20 @@ func newResources(deps resourcesDeps) *Resources {
 func (r *Resources) library() *Library { return r.deps.library }
 
 // decorate 按会话把部署身份与在线能力装进配置；普通与单轮会话共用。
-func (r *Resources) decorate(config *engine.ResourceConfig, preferences store.ResourcePreferences, scope CapabilityScope) *engine.ResourceConfig {
+func (r *Resources) decorate(config *engine.ResourceConfig, preferences store.ResourcePreferences, scope CapabilityScope, expert *CompiledExpert, language string) *engine.ResourceConfig {
 	config.Identity = r.identity()
+	config.ExpertDisplay = expertDisplay(expert, language)
 	if r.deps.capabilities == nil {
 		return config
 	}
 	return r.deps.capabilities.Decorate(config, preferences, scope)
+}
+
+func (r *Resources) language(id string) string {
+	if r.deps.language == nil {
+		return ""
+	}
+	return r.deps.language(id)
 }
 
 func (r *Resources) identity() string {
@@ -511,7 +521,7 @@ func (r *Resources) accept(s *LiveSession, snapshot *engine.ResourceSnapshot) {
 	if snapshot == nil {
 		return
 	}
-	if s.resourceSnapshot != nil && s.resourceSnapshot.StateVersion >= snapshot.StateVersion {
+	if previous := s.resourceSnapshot; previous != nil && (previous.Revision > snapshot.Revision || (previous.Revision == snapshot.Revision && previous.StateVersion >= snapshot.StateVersion)) {
 		return
 	}
 	s.resourceSnapshot = snapshot
@@ -617,7 +627,7 @@ func (r *Resources) configurationStamp(s *LiveSession) string {
 		summary = r.deps.capabilities.Summary()
 	}
 	// 工具名上限随模型协议变，换模型后要按新上限重算连接器白名单
-	data, _ := json.Marshal([]any{[]any{stamp.preferences, stamp.catalog, stamp.capabilities}, r.deps.apiKey(), summary, stamp.toolNameLimit, stamp.identity})
+	data, _ := json.Marshal([]any{[]any{stamp.preferences, stamp.catalog, stamp.capabilities}, r.deps.apiKey(), summary, stamp.toolNameLimit, stamp.identity, stamp.language})
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
 }
@@ -625,6 +635,7 @@ func (r *Resources) configurationStamp(s *LiveSession) string {
 func (r *Resources) pendingStamp(s *LiveSession) pendingStamp {
 	stamp := pendingStamp{preferences: preferencesRevision(s), catalog: r.library().CurrentRevision()}
 	stamp.identity = r.identity()
+	stamp.language = r.language(s.stored.ID)
 	if r.deps.capabilities != nil {
 		stamp.capabilities = r.deps.capabilities.Revision()
 	}

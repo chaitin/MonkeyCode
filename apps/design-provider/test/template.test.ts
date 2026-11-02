@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, isAbsolute } from 'node:path'
+import { execFileSync } from 'node:child_process'
 import type { DesignCatalogItem, DesignResourceRef, DesignTaskSelection } from '@monkeyai/protocol'
 import { prepareDesignTemplate } from '../src/task/template.ts'
 import { initializeDesignTask } from '../src/task/task.ts'
@@ -98,6 +99,19 @@ for (const skillName of ['SKILL.md', 'skill.md', undefined]) {
     assert.deepEqual(f.calls, ['detail', 'download'])
   })
 }
+
+test('模板说明引用原工作区绝对路径，切换目录后仍可读取', async t => {
+  const f = fixture(t, { 'index.html': '<h1>Original template</h1>' })
+  const template = await prepareDesignTemplate(f.cwd, selection, f.client)
+  assert.ok(template)
+  const state = await initializeDesignTask(f.cwd, 'template-worktree', selection, undefined, template, f.client)
+  const task = readFileSync(join(f.cwd, state.localDesignPath, 'DESIGN_TASK.md'), 'utf8')
+  const source = JSON.parse(task.match(/Source directory: ("[^\n]+")./)![1]!) as string
+  assert.ok(isAbsolute(source))
+  const output = execFileSync(process.execPath, ['-e', 'process.stdout.write(require("node:fs").readFileSync(process.argv[1]))', join(source, 'index.html')], { cwd: tempCwd(t), encoding: 'utf8' })
+  assert.equal(output, '<h1>Original template</h1>')
+  assert.deepEqual(f.calls, ['detail', 'download'])
+})
 
 test('image generation task skips the design workflow', async t => {
   const cwd = tempCwd(t)

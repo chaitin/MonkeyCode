@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖调用方的更新状态与检查动作、共享菜单 / 按钮、更新弹窗和翻译。
- * [OUTPUT]: 统一检查 / 查看更新的刷新图标、文案、红点和点击行为；检查时旋转，已有结果直接打开弹窗。
+ * [OUTPUT]: 统一检查 / 查看更新的刷新图标、文案、红点和点击行为；检查时旋转，已有结果直接打开弹窗。菜单项在有新版本时于行尾写出版本号。
  * [POS]: 账号菜单与设置页共用的更新入口，调用方只选择菜单项或普通按钮。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -25,7 +25,8 @@ export function UpdateAction({ status, check, variant = 'button' }: UpdateAction
   const show = useUpdateDialog(state => state.show)
   const checking = status.state === 'checking'
   const installing = status.state === 'installing'
-  const view = Boolean(updateIndicator(status)) || ['downloading', 'downloaded'].includes(status.state)
+  const available = updateIndicator(status)
+  const view = Boolean(available) || ['downloading', 'downloaded'].includes(status.state)
   const label = t(installing ? 'settings.updates.installing' : checking ? 'settings.updates.checking' : view ? 'settings.updates.view' : 'settings.updates.check')
   const props = {
     'aria-haspopup': 'dialog' as const,
@@ -41,7 +42,8 @@ export function UpdateAction({ status, check, variant = 'button' }: UpdateAction
     <>
       <HugeiconsIcon icon={RefreshIcon} size={16} strokeWidth={1.6} aria-hidden="true" className={checking ? 'animate-spin motion-reduce:animate-none' : undefined} />
       {label}
-      <UpdateBadge status={status} className={variant === 'menu' ? 'ml-auto' : 'ml-1'} />
+      {variant === 'menu' && available?.version && <span className="sidebar-account-aside" aria-hidden="true">{available.version}</span>}
+      <UpdateBadge status={status} className={variant === 'menu' ? (available?.version ? undefined : 'ml-auto') : 'ml-1'} />
     </>
   )
   return variant === 'menu'

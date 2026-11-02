@@ -196,10 +196,40 @@ test('web prototype, PPTX and video tasks are selectable and respect the disable
   }
 })
 
-test('selected video task is shown in the composer header', () => {
+test('selected design type stays on the category button instead of a composer chip', () => {
   const homeSource = readFileSync(new URL('../src/pages/HomePage.tsx', import.meta.url), 'utf8')
-  assert.match(homeSource, /headerSlot=\{design && designPrimary \? <DesignSelectionChip/)
+  assert.doesNotMatch(homeSource, /DesignSelectionChip/)
+  assert.doesNotMatch(homeSource, /headerSlot=\{design && designPrimary/)
+  assert.match(homeSource, /primary === designPrimary/)
   assert.doesNotMatch(homeSource, /designPrimary !== ['"]video['"]/)
+  assert.doesNotMatch(homeSource, /designPrimary !== ['"]logo['"]/)
+  assert.doesNotMatch(homeSource, /designPrimary !== ['"]image['"]/)
+})
+
+test('选中设计类型后分类按钮留在原位，案例高度按真实留白缩小', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  const loader = createSourceLoader({
+    'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
+    '@hugeicons/react': { HugeiconsIcon: () => null },
+    '@hugeicons/core-free-icons': {},
+    '@/features/sessions/store': { useSessions: () => null },
+  })
+  const { DesignCategoryPicker, designExampleStageLimit } = loader.load(loader.source('features/sessions/DesignTaskPicker.tsx'))
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  await React.act(async () => root.render(React.createElement(DesignCategoryPicker, { primary: 'logo', onPrimaryChange() {} })))
+  const buttons = [...container.querySelectorAll('button')]
+  const logo = buttons.find(item => item.textContent === 'design.logoDesign')
+  const poster = buttons.find(item => item.textContent === 'design.posterDesign')
+  assert.ok(logo); assert.ok(poster)
+  assert.equal(logo.getAttribute('aria-pressed'), 'true')
+  assert.equal(poster.getAttribute('aria-pressed'), 'false')
+  assert.ok(buttons.some(item => item.textContent === 'design.imageGeneration'))
+  assert.equal(designExampleStageLimit({ pageHeight: 900, taken: 280, header: 40, below: 36, gaps: 34, padding: 208, resourceMargin: 52 }), 250)
+  assert.equal(designExampleStageLimit({ pageHeight: 640, taken: 280, header: 40, below: 36, gaps: 34, padding: 152, resourceMargin: 52 }), 96)
 })
 
 test('video task loads video templates from the catalog', async t => {
@@ -277,48 +307,41 @@ test('prototype, PPTX, and video templates play preview video on hover and autop
   await React.act(async () => detailVideo.dispatchEvent(new window.Event('error')))
   assert.ok(container.querySelector('.design-example-detail-media img'), 'broken video falls back to poster')
 })
-
-test('design preview pauses without remounting so browser tabs survive canvas switches', async t => {
+test('design preview pauses without remounting so browser tabs survive panel close and reopen', async t => {
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   let mounts = 0
   const focusedTargets: Array<string | undefined> = []
   const loader = createSourceLoader({
-    '@/services/design': { designCall: async (name: string, args: { url: string }) => name === 'design_resource_media' ? { url: `${args.url}?token=t`, expiresAt: '' } : ({}), onDesignNotification: () => () => {} },
+    '@/services/design': { onDesignNotification: () => () => {} },
+    '@/services/host': { host: { browser: {} } },
     '@hugeicons/core-free-icons': await import('@hugeicons/core-free-icons'),
-    'react-i18next': { useTranslation: () => ({ t: (key: string) => key === 'workspace.canvas' ? '画布' : key === 'workspace.tabs.browser' ? '浏览器' : key }) },
-    '@/features/workspace/BrowserPane': { BrowserPane: ({ active, surfaceNavigation }: { active: boolean; surfaceNavigation?: React.ReactNode }) => React.createElement('div', { 'data-testid': 'embedded-browser', 'data-active': String(active) }, surfaceNavigation) },
-    './DesignBrowserSurface': { DesignBrowserSurface: ({ active, focusedNodeId, surfaceNavigation }: { active: boolean; focusedNodeId?: string; surfaceNavigation?: React.ReactNode }) => {
+    'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
+    '@/features/workspace/useContextPanel': {},
+    '@/services/terminal/index.ts': { clientTerminals: { subscribe: () => () => {}, snapshot: () => null } },
+    '@/features/workspace/BrowserPane': { BrowserPane: () => null },
+    './DesignBrowserSurface': { DesignBrowserSurface: ({ active, focusedNodeId }: { active: boolean; focusedNodeId?: string }) => {
       focusedTargets.push(focusedNodeId)
       const [mount] = React.useState(() => ++mounts)
-      return React.createElement('div', { 'data-testid': 'embedded-browser', 'data-active': String(active), 'data-mount': String(mount) }, surfaceNavigation)
+      return React.createElement('div', { 'data-testid': 'embedded-browser', 'data-active': String(active), 'data-mount': String(mount) })
     } },
     '@/features/workspace/embedded-browser-lease': { claimEmbeddedBrowser: () => {}, releaseEmbeddedBrowser: () => {} },
-    './DesignArtifactPreview': { DesignArtifactPreview: () => React.createElement('div', { 'data-testid': 'preview-renderer' }) },
   })
   const { DesignSessionCanvas } = loader.load(loader.source('pages/DesignSessionCanvas.tsx'))
-  const container = document.createElement('div')
-  document.body.append(container)
-  const root = createRoot(container)
+  const container = document.body.appendChild(document.createElement('div')), root = createRoot(container)
   t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
-  await React.act(async () => root.render(React.createElement(DesignSessionCanvas, {
-    sessionId: 'session', scope, navigation: null, preview: { designPath: '.monkeyai/design/1', nodes: [...nodes, { id: 'detail', type: 'html', title: '详情', entry: 'artifacts/detail/index.html' }], focusedNodeId: 'page', deck: false },
-  }, React.createElement('div', { 'data-testid': 'canvas' }))))
-  assert.equal(container.querySelector('[data-testid="preview-renderer"]'), null)
-  assert.equal([...container.querySelectorAll('[role="tab"]')].some(tab => tab.textContent?.includes('原型预览') || tab.textContent?.includes('幻灯片预览')), false)
-  const toggle = container.querySelector('.design-surface-switch button:nth-child(2)') as HTMLButtonElement
+  const render = (panels: string[]) => root.render(React.createElement(DesignSessionCanvas, {
+    sessionId: 'session', scope, navigation: null, panels, onOpenPanel() {}, onReplacePanel() {}, onClosePanel() {}, onReorder() {},
+    preview: { designPath: '.monkeyai/design/1', nodes, focusedNodeId: 'page', deck: false },
+  }, React.createElement('div', { 'data-testid': 'canvas' })))
+  await React.act(async () => render(['canvas', 'browser']))
   const browser = () => container.querySelector('[data-testid="embedded-browser"]')
-  assert.equal(toggle.textContent, '浏览器')
-  assert.equal(browser()?.getAttribute('data-active'), 'false')
-  assert.equal(browser()?.getAttribute('data-mount'), '1')
-  await React.act(async () => toggle.click())
   assert.equal(browser()?.getAttribute('data-active'), 'true')
-  assert.equal(focusedTargets.at(-1), undefined, 'the generic browser toggle must not guess from the canvas selection')
-  assert.equal(browser()?.getAttribute('data-mount'), '1')
-  const canvasButton = container.querySelector('.design-surface-pane:not([hidden]) .design-surface-navigation button') as HTMLButtonElement
-  assert.equal(canvasButton.textContent, '画布')
-  await React.act(async () => canvasButton.click())
+  assert.equal(focusedTargets.at(-1), undefined, '通用浏览器入口不猜测画布选区')
+  await React.act(async () => render(['canvas']))
   assert.equal(browser()?.getAttribute('data-active'), 'false')
+  await React.act(async () => render(['canvas', 'browser']))
+  assert.equal(browser()?.getAttribute('data-active'), 'true')
   assert.equal(browser()?.getAttribute('data-mount'), '1')
   assert.equal(mounts, 1)
 })

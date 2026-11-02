@@ -1,5 +1,5 @@
 // [INPUT]: 依赖模型目录、会话资源与引擎配置。
-// [OUTPUT]: 串行校验观察版本后修改会话配置；模式和媒体模型同步到所有观察端。
+// [OUTPUT]: 先恢复未知专家提交，再串行校验观察版本和修改配置；模式与媒体选择同步到所有观察端。
 // [POS]: 会话配置事务，复用 Manager 的串行状态保护。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
@@ -82,7 +82,11 @@ func (m *Manager) ensureActive(ctx context.Context, s *LiveSession) error {
 		return err
 	}
 	s.configuring.Lock()
+	recoverErr := m.recoverExpertSwitch(ctx, s)
 	s.configuring.Unlock()
+	if recoverErr != nil {
+		return recoverErr
+	}
 	m.mu.Lock()
 	active := isActive(s)
 	m.mu.Unlock()
@@ -174,6 +178,17 @@ func checkConfigurationRevision(s *LiveSession, expected *uint64) error {
 func (m *Manager) configureSession(ctx context.Context, s *LiveSession, whileRunning bool, expectedRevision *uint64, operation func() error) error {
 	s.configuring.Lock()
 	defer s.configuring.Unlock()
+	m.mu.Lock()
+	hasPendingExpert := s.stored.PendingExpertSwitch != nil
+	m.mu.Unlock()
+	if hasPendingExpert {
+		if err := m.deps.EnsureEngine(ctx); err != nil {
+			return err
+		}
+		if err := m.recoverExpertSwitch(ctx, s); err != nil {
+			return err
+		}
+	}
 	m.mu.Lock()
 	pending := s.activating
 	m.mu.Unlock()

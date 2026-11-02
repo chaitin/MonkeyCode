@@ -16,6 +16,7 @@ test('image prompt composer opens generation settings and submits selected optio
   }] } }, load: async () => {} }
   const useSettings = (selector: (state: any) => unknown) => React.useSyncExternalStore(() => () => {}, () => selector(settings), () => selector(settings))
   const loader = createSourceLoader({
+    '@/services/design': {},
     '@/features/settings/store': { useSettings },
     '@hugeicons/react': { HugeiconsIcon: ({ icon: _icon, ...props }: any) => React.createElement('svg', props) },
     '@hugeicons/core-free-icons': { Maximize01Icon: {}, Minimize01Icon: {} },
@@ -30,7 +31,7 @@ test('image prompt composer opens generation settings and submits selected optio
   t.after(async () => { await React.act(async () => root.unmount()); container.remove(); dom.close() })
   let canvasWheels = 0
   await React.act(async () => root.render(React.createElement('div', { onWheel: (event: React.WheelEvent) => { canvasWheels++; event.preventDefault() } },
-    React.createElement(ImagePromptComposer, { node, models: settings.config.models.all, onAspectRatioChange: (value: string) => ratios.push(value), onSubmit: async (prompt: string, parameters: unknown) => submissions.push({ prompt, parameters }) }),
+    React.createElement(ImagePromptComposer, { sessionId: 's', node, models: settings.config.models.all, onAspectRatioChange: (value: string) => ratios.push(value), onSubmit: async (prompt: string, parameters: unknown) => submissions.push({ prompt, parameters }) }),
   )))
 
   const form = container.querySelector('.design-image-composer') as HTMLFormElement
@@ -48,6 +49,7 @@ test('image prompt composer opens generation settings and submits selected optio
     }
   }
   assert.equal(textarea.maxLength, 20000)
+  assert.equal(textarea.rows, 3, '默认输入区紧凑，长描述仍可滚动和展开')
   assert.equal(container.querySelector('[role="dialog"]'), null)
   assert.match(container.querySelector('.design-image-settings-trigger')?.textContent ?? '', /1:1.*1k/)
   assert.equal(container.querySelector('.design-image-model')?.textContent, 'Grok Imagine Image 2.0')
@@ -64,6 +66,12 @@ test('image prompt composer opens generation settings and submits selected optio
 
   const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')?.set
   await React.act(async () => { setter?.call(textarea, '给花朵添加手绘花边'); textarea.dispatchEvent(new window.Event('input', { bubbles: true })) })
+  await React.act(async () => (container.querySelector('[aria-label="展开输入框"]') as HTMLButtonElement).click())
+  assert.equal(form.classList.contains('is-expanded'), true)
+  assert.equal(textarea.value, '给花朵添加手绘花边')
+  await React.act(async () => (container.querySelector('[aria-label="收起输入框"]') as HTMLButtonElement).click())
+  assert.equal(form.classList.contains('is-expanded'), false)
+  assert.equal(textarea.value, '给花朵添加手绘花边')
   await React.act(async () => (container.querySelector('[aria-label="开始重新生成图片"]') as HTMLButtonElement).click())
   assert.deepEqual(submissions, [{ prompt: '给花朵添加手绘花边', parameters: { aspectRatio: '16:9', quality: '2K', model: 'image-model' } }])
 })
@@ -72,6 +80,7 @@ test('image prompt composer follows container dimensions instead of the model de
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   const loader = createSourceLoader({
+    '@/services/design': {},
     '@hugeicons/react': { HugeiconsIcon: ({ icon: _icon, ...props }: any) => React.createElement('svg', props) },
     '@hugeicons/core-free-icons': { Maximize01Icon: {}, Minimize01Icon: {} },
     '@monkeyai/ui/components/button': { Button: ({ children, ...props }: any) => React.createElement('button', props, children) },
@@ -89,7 +98,7 @@ test('image prompt composer follows container dimensions instead of the model de
   const root = createRoot(container)
   t.after(async () => { await React.act(async () => root.unmount()); container.remove(); dom.close() })
   const render = async (models: any[] = [model]) => React.act(async () => root.render(React.createElement(ImagePromptComposer, {
-    node, models, onAspectRatioChange: (value: string) => changes.push(value),
+    sessionId: 's', node, models, onAspectRatioChange: (value: string) => changes.push(value),
     onSubmit: (prompt: string, parameters: unknown) => submissions.push({ prompt, parameters }),
   })))
   const summary = () => container.querySelector('.design-image-settings-trigger')?.textContent ?? ''
@@ -139,6 +148,7 @@ test('image prompt composer switches image model and resubmits with it', async (
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   const loader = createSourceLoader({
+    '@/services/design': {},
     '@hugeicons/react': { HugeiconsIcon: ({ icon: _icon, ...props }: any) => React.createElement('svg', props) },
     '@hugeicons/core-free-icons': { Maximize01Icon: {}, Minimize01Icon: {} },
     '@monkeyai/ui/components/button': { Button: ({ children, ...props }: any) => React.createElement('button', props, children) },
@@ -154,7 +164,7 @@ test('image prompt composer switches image model and resubmits with it', async (
   document.body.append(container)
   const root = createRoot(container)
   t.after(async () => { await React.act(async () => root.unmount()); container.remove(); dom.close() })
-  await React.act(async () => root.render(React.createElement(ImagePromptComposer, { node, models, onSubmit: (prompt: string, parameters: unknown) => submissions.push({ prompt, parameters }) })))
+  await React.act(async () => root.render(React.createElement(ImagePromptComposer, { sessionId: 's', node, models, onSubmit: (prompt: string, parameters: unknown) => submissions.push({ prompt, parameters }) })))
 
   // 目录里不止一个生图模型时才能切换；只有一个时保持原来的静态文案
   const trigger = container.querySelector('.design-image-model') as HTMLButtonElement
@@ -175,4 +185,85 @@ test('image prompt composer switches image model and resubmits with it', async (
   await React.act(async () => { setter?.call(textarea, '换成横版'); textarea.dispatchEvent(new window.Event('input', { bubbles: true })) })
   await React.act(async () => (container.querySelector('[aria-label="开始重新生成图片"]') as HTMLButtonElement).click())
   assert.deepEqual(submissions, [{ prompt: '换成横版', parameters: { aspectRatio: '16:9', quality: '2K', model: 'model-b' } }])
+})
+
+test('canvas image model survives node switches and composer remounts without leaking to other canvases', async (t) => {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  const loader = createSourceLoader({
+    '@/services/design': {},
+    '@hugeicons/react': { HugeiconsIcon: ({ icon: _icon, ...props }: any) => React.createElement('svg', props) },
+    '@hugeicons/core-free-icons': {},
+    '@monkeyai/ui/components/button': { Button: ({ children, ...props }: any) => React.createElement('button', props, children) },
+  })
+  const { ImagePromptComposer } = loader.load(loader.source('features/design-canvas/ImageTools.tsx'))
+  const { useDesignCanvas } = loader.load(loader.source('entities/design-canvas/store.ts'))
+  const models = [
+    { id: 'agnes', display_name: 'Agnes', kind: 'image', ready: true, image_config: { qualities: ['1K'], aspect_ratios: ['1:1'], default_quality: '1K' } },
+    { id: 'gpt', display_name: 'GPT', kind: 'image', ready: true, image_config: { qualities: ['2K'], aspect_ratios: ['1:1', '16:9'], default_quality: '2K' } },
+  ]
+  const node = { id: 'image-1', type: 'image', source: 'a.png', x: 0, y: 0, width: 1024, height: 1024, zIndex: 0 }
+  const submissions: any[] = []
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); container.remove(); dom.close() })
+  const render = async (sessionId = 'canvas-a', nodeId = node.id, available = models) => React.act(async () => root.render(React.createElement(ImagePromptComposer, {
+    key: sessionId + ':' + nodeId, sessionId, node: { ...node, id: nodeId }, models: available,
+    onSubmit: async (prompt: string, parameters: unknown) => submissions.push({ prompt, parameters }),
+  })))
+  const modelName = () => container.querySelector('.design-image-model')?.textContent
+  const chooseModel = async (name: string) => {
+    await React.act(async () => (container.querySelector('.design-image-model') as HTMLButtonElement).click())
+    await React.act(async () => ([...container.querySelectorAll<HTMLButtonElement>('.design-image-model-options button')].find(button => button.textContent === name)!).click())
+  }
+  const submit = async () => {
+    const textarea = container.querySelector('textarea') as HTMLTextAreaElement
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')!.set!
+    await React.act(async () => { setter.call(textarea, '保留主体'); textarea.dispatchEvent(new window.Event('input', { bubbles: true })) })
+    await React.act(async () => (container.querySelector('[type="submit"]') as HTMLButtonElement).click())
+  }
+
+  await render()
+  assert.equal(modelName(), 'Agnes')
+  await chooseModel('GPT')
+  assert.equal(modelName(), 'GPT')
+  await render('canvas-a', 'image-2')
+  assert.equal(modelName(), 'GPT', '同一画布的另一个图片容器沿用最近选择')
+  await render()
+  assert.equal(modelName(), 'GPT', '切回原容器不应回退到目录第一项')
+  await React.act(async () => root.render(null))
+  await render()
+  assert.equal(modelName(), 'GPT', '点击空白处关闭输入框后重开仍保留选择')
+  await submit()
+  assert.deepEqual(submissions, [{ prompt: '保留主体', parameters: { aspectRatio: '1:1', quality: '2K', model: 'gpt' } }])
+
+  await render('canvas-b')
+  assert.equal(modelName(), 'Agnes', '另一个画布不继承当前画布的选择')
+  await render()
+  assert.equal(modelName(), 'GPT', '切换画布回来后仍保留 GPT')
+  await render('canvas-a', node.id, [...models].reverse())
+  assert.equal(modelName(), 'GPT', '目录刷新和重排不改变显式选择')
+  await render('canvas-a', node.id, [])
+  assert.equal(modelName(), undefined)
+  await render()
+  assert.equal(modelName(), 'GPT', '目录短暂未就绪不清除已选模型')
+
+  await render('canvas-a', node.id, [models[0]!])
+  assert.equal(modelName(), '选择图片模型', '所选模型下线不能假显示为 Agnes')
+  assert.equal((container.querySelector('[type="submit"]') as HTMLButtonElement).disabled, true)
+  await submit()
+  assert.equal(submissions.length, 1, '所选模型不可用时不能静默改用另一模型生成')
+  await render('canvas-a', node.id, [models[0]!, { ...models[1]!, ready: false }])
+  assert.equal(modelName(), '选择图片模型')
+  await render()
+  assert.equal(modelName(), 'GPT', '所选模型恢复就绪后恢复原选择')
+  await render('canvas-a', node.id, [models[0]!])
+  await chooseModel('Agnes')
+  await submit()
+  assert.equal(submissions.at(-1)?.parameters.model, 'agnes', '模型下线后可显式选择另一个可用模型')
+  await React.act(async () => useDesignCanvas.getState().reset())
+  assert.deepEqual(useDesignCanvas.getState().imageGenerationModels, {}, '账号重置应清理所有画布的模型选择')
+  await render()
+  assert.equal(modelName(), 'Agnes')
 })

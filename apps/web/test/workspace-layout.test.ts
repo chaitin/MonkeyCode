@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖工作台壳、真实面板注册、品牌 hook 与 DOM 替身。
- * [OUTPUT]: 验证普通会话稳定圆角容器、工作区开关保留草稿，首页/设计会话不重复套框，标题同步。
+ * [OUTPUT]: 验证远程画布启用可见但禁用且不影响本机，验证普通会话稳定圆角容器、工作区开关保留草稿，首页/设计会话不重复套框，标题同步。
  * [POS]: 工作台组合层回归；会话、退出弹窗与原生视图由替身隔离。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -53,6 +53,14 @@ let visible = false
 let sessionId = 's'
 let designSession = false
 let remote = false
+let workspaceTool = 'browser'
+const enabledCanvases: string[] = []
+const canvasEntryLoader = createSourceLoader({
+  'react-i18next': fakeTranslation(),
+  '@monkeyai/ui/components/button': { Button: (props: React.ComponentProps<'button'>) => React.createElement('button', props) },
+  './WorkbenchPanels': { WorkbenchIcon: () => null },
+})
+const { WorkspaceCanvasEntry } = canvasEntryLoader.load(canvasEntryLoader.source('features/workspace/WorkspaceCanvasEntry.tsx'))
 const Wrapper = ({ children }: React.PropsWithChildren) => React.createElement('div', null, children)
 const Empty = () => null
 const brandingAuth = create(() => ({ account: { server: { kind: 'private' as const, url: 'https://a.invalid' } } }))
@@ -74,8 +82,11 @@ const dependencies: Record<string, unknown> = {
   'react-router': { useNavigate: () => () => {}, Outlet: () => React.createElement('textarea', { defaultValue: 'Draft' }) },
   // Provider 替身只保留 style：侧栏宽度是以 CSS 变量传下去的
   '@monkeyai/ui/components/sidebar': { SidebarProvider: ({ children, style }: React.PropsWithChildren<{ style?: React.CSSProperties }>) => React.createElement('div', { 'data-shell': true, style }, children), SidebarInset: Wrapper },
-  '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show() {} }) },
   '@/features/auth/LogoutDialog': { LogoutDialog: Empty },
+  '@/shared/errors': { errorMessage: (error: Error) => error.message },
+  '@/features/workspace/WorkbenchPanels': { WorkbenchPanels: ({ renderPanel }: { renderPanel: (tool: string, active: boolean) => React.ReactNode }) => React.createElement('div', null, renderPanel(workspaceTool, true)) },
+  '@/features/workspace/WorkspaceCanvasEntry': { WorkspaceCanvasEntry },
+  '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show() {} }) },
   '@/pages/settings/SettingsDialog': { SettingsDialog: Empty },
   '@/pages/settings/sections/ConnectorSetupDialog': { ConnectorSetupDialog: Empty },
   '@/shared/prefs/store': { usePrefs: (select: any) => select(prefs) },
@@ -84,9 +95,9 @@ const dependencies: Record<string, unknown> = {
   './GlobalHotkeys': { GlobalHotkeys: Empty },
   './SearchDialog': { SearchDialog: Empty },
   '@/features/sessions/OperationRecovery': { OperationRecovery: Empty },
-  '@/features/workspace/useContextPanel': { useContextPanel: () => ({ visible, available: true, toggle() {}, scope: { accountId: 'account', sessionId }, view: { tab: 'files' } }) },
+  '@/features/workspace/useContextPanel': { useContextPanel: () => ({ visible, available: true, toggle() {}, scope: { accountId: 'account', sessionId }, panels: ['browser'], closeTool() {}, reorder() {}, view: { tab: 'files' } }) },
   '@/features/browser-control/BrowserControl': { BrowserControlPanel: () => React.createElement('div', { 'data-browser-control': true }) },
-  '@/features/sessions/store': { useSessions: (select: any) => select({ ready: true, sessions: [], views: { s: { cwd: '/project', files: [], design: designSession ? { designType: 'image' } : undefined } } }) },
+  '@/features/sessions/store': { useSessions: Object.assign((select: any) => select({ ready: true, sessions: [], views: { s: { cwd: '/project', files: [], design: designSession ? { designType: 'image' } : undefined } } }), { getState: () => ({ setExpert: async (_id: string, expert: string) => { enabledCanvases.push(expert) } }) }) },
   './AppSidebar': { AppSidebar: (props: typeof sidebarProps) => { sidebarProps = props; return null } },
   './WorkspaceChatDock': { WorkspaceChatDock: () => React.createElement('div', { className: 'workspace-chat-dock' }) },
   '@/features/workspace/WorkspacePanel': { WorkspacePanel: ({ browserControl }: { browserControl?: React.ReactNode }) => React.createElement('div', null, 'Workspace', browserControl) },
@@ -107,6 +118,24 @@ new Function('require', 'exports', 'module', code)(
   module.exports,
   module,
 )
+
+test('remote canvas activation stays visible but disabled without blocking local activation', async t => {
+  const container = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(container)
+  visible = true; sessionId = 's'; designSession = false; remote = true; workspaceTool = 'canvas'
+  t.after(async () => { remote = false; workspaceTool = 'browser'; enabledCanvases.length = 0; await React.act(async () => root.unmount()); container.remove() })
+  await React.act(async () => root.render(React.createElement(module.exports.AppShell)))
+  const button = container.querySelector<HTMLButtonElement>('.workbench-canvas-entry button')!
+  assert.equal(button.disabled, true)
+  assert.match(container.textContent!, /design.remoteUnavailable/)
+  await React.act(async () => button.click())
+  assert.deepEqual(enabledCanvases, [])
+  remote = false
+  await React.act(async () => root.render(React.createElement(module.exports.AppShell)))
+  assert.equal(button.disabled, false)
+  await React.act(async () => button.click())
+  assert.deepEqual(enabledCanvases, ['monkeyai-design'])
+})
 
 test('application content stays below an expanded sidebar', () => {
   const styles = readFileSync(new URL('../src/app/styles.css', import.meta.url), 'utf8')

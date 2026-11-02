@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实设置组件与默认偏好仓库、JSDOM、可控的 ACP 和宿主替身。
- * [OUTPUT]: 验证凭证引导、目录同步、取消和重试；未明确开启的连接器保持关闭，配置凭证不写全局开关。
+ * [OUTPUT]: 按可访问名称操作真实菜单，验证凭证引导、目录同步、取消和重试；未明确开启的连接器保持关闭，配置凭证不写全局开关。
  * [POS]: 连接器的交互回归；通过真实菜单与弹窗验证默认、草稿和会话偏好的边界。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -139,7 +139,7 @@ async function fixture(t: TestContext, item = connector(), enabled?: boolean, sc
   })
   await act(async () => { root.render(createElement(Screen)); await tick() })
   function button(label: string, parent: ParentNode = document): HTMLButtonElement {
-    const result = [...parent.querySelectorAll<HTMLButtonElement>('button, [role="menuitem"]')].find(node => node.textContent === label)
+    const result = [...parent.querySelectorAll<HTMLButtonElement>('button, [role="menuitem"]')].find(node => node.getAttribute('aria-label') === label || node.textContent === label)
     assert.ok(result, `Missing button: ${label}`)
     return result
   }

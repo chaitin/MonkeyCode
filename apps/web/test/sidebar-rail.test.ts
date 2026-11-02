@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 @monkeyai/ui 的侧栏组件、React DOM 与隔离 DOM。
- * [OUTPUT]: 验证侧栏右缘手柄拖动调宽并在松手时保存、点击仍只切换折叠、折叠态拖动先钉开、取消时回退。
+ * [OUTPUT]: 验证侧栏右缘手柄拖动调宽并在松手时保存、单击不切换折叠、折叠态拖动先钉开、取消时回退。
  * [POS]: 侧栏手柄交互回归；布局几何由替身给定，样式不参与。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -16,7 +16,7 @@ import { UI_TEST_TIMEOUT } from './helpers/timeouts.ts'
 const require = createRequire(import.meta.url)
 
 // 手柄一直画着调宽光标，用户照着拖却没反应就是 bug：这里把"拖"和"点"两条路都走一遍。
-test('侧栏手柄：拖动调宽并在松手时保存，点击仍只切换折叠，折叠态拖动先钉开', { timeout: UI_TEST_TIMEOUT }, async t => {
+test('侧栏手柄：拖动调宽并在松手时保存，单击不切换折叠，折叠态拖动先钉开', { timeout: UI_TEST_TIMEOUT }, async t => {
   const dom = createMarkdownDom()
   // jsdom 没有 PointerEvent；React 只按事件名分发，再从原生事件上读 pointerId
   const win = window as any
@@ -43,8 +43,9 @@ test('侧栏手柄：拖动调宽并在松手时保存，点击仍只切换折�
     '@hugeicons/core-free-icons': {},
   }
   for (const name of ['button', 'input', 'separator', 'sheet', 'skeleton', 'tooltip']) dependencies['@monkeyai/ui/components/' + name] = new Proxy({}, { get: () => Pass })
+  dependencies['@monkeyai/ui/components/button'] = { Button: ({ variant, size, ...props }: any) => React.createElement('button', props) }
   const loader = createSourceLoader(dependencies)
-  const { SidebarProvider, Sidebar, SidebarRail } = loader.load(fileURLToPath(new URL('../../../packages/ui/src/components/sidebar.tsx', import.meta.url)))
+  const { SidebarProvider, Sidebar, SidebarRail, SidebarTrigger } = loader.load(fileURLToPath(new URL('../../../packages/ui/src/components/sidebar.tsx', import.meta.url)))
 
   const widths: number[] = []
   const opens: boolean[] = []
@@ -53,7 +54,7 @@ test('侧栏手柄：拖动调宽并在松手时保存，点击仍只切换折�
     return React.createElement(
       SidebarProvider,
       { open, onOpenChange: (next: boolean) => { opens.push(next); setOpen(next) } },
-      React.createElement(Sidebar, { collapsible: 'icon' }, React.createElement(SidebarRail, resizable ? { onResize: (width: number) => widths.push(width), minWidth: 200, maxWidth: 480 } : {})),
+      React.createElement(Sidebar, { collapsible: 'icon' }, React.createElement(SidebarTrigger), React.createElement(SidebarRail, resizable ? { onResize: (width: number) => widths.push(width), minWidth: 200, maxWidth: 480 } : {})),
     )
   }
   const container = document.body.appendChild(document.createElement('div'))
@@ -104,7 +105,19 @@ test('侧栏手柄：拖动调宽并在松手时保存，点击仍只切换折�
   await click(rail)
   assert.deepEqual(opens, [], '拖完补上来的 click 不切换折叠')
   await click(rail)
-  assert.deepEqual(opens, [false], '普通点击照旧折叠')
+  assert.deepEqual(opens, [], '普通点击不折叠')
+  await pointer(rail, 'pointerdown', 350)
+  await pointer(window, 'pointermove', 352)
+  await pointer(window, 'pointerup', 352)
+  await click(rail)
+  assert.deepEqual(opens, [], '轻微抖动后松手不折叠')
+  const trigger = container.querySelector<HTMLElement>('[data-slot="sidebar-trigger"]')!
+  await click(trigger)
+  assert.equal(sidebar.dataset.state, 'collapsed', '专门按钮仍可收起')
+  await click(rail)
+  assert.equal(sidebar.dataset.state, 'collapsed', '折叠态单击边缘也不展开')
+  await click(trigger)
+  assert.equal(sidebar.dataset.state, 'expanded', '专门按钮仍可展开')
   assert.deepEqual(widths, [350], '点击不碰宽度')
 
   // 折叠态：拖动先把侧栏钉开再调宽；窗口失焦取消拖动，宽度退回按下前的值，不保存
@@ -121,7 +134,7 @@ test('侧栏手柄：拖动调宽并在松手时保存，点击仍只切换折�
   assert.equal(sidebar.hasAttribute('data-resizing'), false)
   assert.equal(shield(), undefined)
 
-  // 不接 onResize 的手柄保持原样：按下移动松手只是一次点击
+  // 不接 onResize 时既不调宽，也不因单击切换折叠
   opens.length = 0
   ;({ wrapper, sidebar, rail } = await mount({ initialOpen: true, resizable: false }))
   await pointer(rail, 'pointerdown', 256)
@@ -130,5 +143,5 @@ test('侧栏手柄：拖动调宽并在松手时保存，点击仍只切换折�
   assert.equal(width(wrapper), '16rem')
   assert.equal(sidebar.hasAttribute('data-resizing'), false)
   await click(rail)
-  assert.deepEqual(opens, [false], '没有 onResize 时点击照旧切换')
+  assert.deepEqual(opens, [], '没有 onResize 时点击也不切换')
 })

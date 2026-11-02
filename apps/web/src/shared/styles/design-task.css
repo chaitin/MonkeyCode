@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖设计任务选择器、示例卡片与共享主题变量。
- * [OUTPUT]: 提供任务入口、分类、示例卡片与输入框的样式。
+ * [OUTPUT]: 提供任务入口、分类、示例卡片与输入框的样式。设计案例不作为滚动锚点。
  * [POS]: 首页和设计会话共用的任务入口外观。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -165,7 +165,7 @@
 .design-category-row button:nth-child(9) { animation-delay: 436ms; }
 .design-category-row button:nth-child(n + 10) { animation-delay: 488ms; }
 .design-category-row button:hover:not(:disabled) { background: var(--muted); color: var(--foreground); }
-.design-category-row button[aria-pressed="true"] { border-color: color-mix(in srgb, var(--foreground) 20%, var(--border)); background: var(--muted); color: var(--foreground); }
+.design-category-row button[aria-pressed="true"] { border-color: color-mix(in srgb, var(--foreground) 42%, var(--border)); background: color-mix(in srgb, var(--foreground) 8%, var(--background)); color: var(--foreground); }
 .design-category-row button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .design-category-row button:disabled { cursor: not-allowed; opacity: .55; }
 .design-selection-chip {
@@ -197,10 +197,10 @@
   color: var(--muted-foreground);
   cursor: pointer;
 }
-.design-selection-chip button:hover { background: color-mix(in srgb, var(--foreground) 9%, transparent); color: var(--foreground); }
+.design-selection-chip button:is(:hover, :focus-visible, :active) { background: transparent; color: var(--foreground); }
 .design-selection-chip button:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 .design-selection-chip button:disabled { cursor: not-allowed; opacity: .5; }
-.design-examples { margin-top: 34px; }
+.design-examples { margin-top: 34px; overflow-anchor: none; }
 .design-examples > header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
 .design-examples h2 { margin: 0; color: var(--foreground); font-size: 15px; font-weight: var(--weight-demibold); line-height: 28px; letter-spacing: -0.01em; }
 .design-unavailable-label { padding: 2px 5px; border-radius: 4px; background: var(--muted); font-size: var(--text-xs); font-weight: var(--weight-regular); }

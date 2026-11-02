@@ -1,17 +1,28 @@
 /**
- * [INPUT]: 依赖侧栏组件、会话 store 与 DOM 替身。
- * [OUTPUT]: 验证会话和项目右键菜单、长按及点击隔离。
+ * [INPUT]: 依赖侧栏组件、会话 store 、本机窗口目标与 DOM 替身。
+ * [OUTPUT]: 验证会话和项目右键菜单、长按及点击隔离，以及鼠标移到另一条对话时收起已打开的菜单；长标题使用行内滚动，不挂载悬停卡。
  * [POS]: 宿主与界面边界的行为回归；依赖由测试替身注入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import * as React from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
 import * as errors from '../src/shared/errors.ts'
 import { UI_TEST_TIMEOUT } from './helpers/timeouts.ts'
+
+test('sidebar titles restore inline scrolling without mounting hover cards', () => {
+  const sidebar = readFileSync(new URL('../src/app/shell/AppSidebar.tsx', import.meta.url), 'utf8')
+  const css = readFileSync(new URL('../src/app/shell/sidebar.css', import.meta.url), 'utf8')
+  assert.doesNotMatch(sidebar, /SessionHoverCard|useSessionHoverCard|aria-describedby/)
+  assert.match(css, /container-type: inline-size/)
+  assert.match(css, /@media \(prefers-reduced-motion: no-preference\)/)
+  assert.ok(css.includes('translateX(min(0px, calc(100cqw - 100% - var(--sidebar-title-fade))))'))
+  assert.ok(css.includes('transition: transform 1.6s linear 320ms'))
+})
 
 // 侧栏右键：会话行和项目标题弹整栏共用的那份菜单，条目和 ⋯ 一样；别处放行给全局编辑菜单；触屏长按后松手的那次点击不算数。
 test('right-clicking a session or project opens the shared row menu, other spots pass through, and a long press does not also click', { timeout: UI_TEST_TIMEOUT }, async t => {
@@ -32,8 +43,13 @@ test('right-clicking a session or project opens the shared row menu, other spots
     : React.createElement('button', props, children)
   const List = ({ children, ...props }: any) => React.createElement('ul', props, children)
   const Item = ({ children, ...props }: any) => React.createElement('li', props, children)
-  // 行上的 ⋯ 不受控，照常渲染条目；共用的右键菜单受控，只在打开时渲染成 role=menu
-  const Menu = ({ children, open }: any) => (open === undefined ? Pass({ children }) : open ? React.createElement('div', { role: 'menu' }, children) : null)
+  // 行上的 ⋯ 和右键菜单都受控。关掉时仍留一个开关，测试才能把 ⋯ 打开；打开后才渲染 role=menu。
+  const Menu = ({ children, open, onOpenChange }: any) => open === undefined
+    ? Pass({ children })
+    : React.createElement(React.Fragment, null,
+      React.createElement('button', { type: 'button', 'data-floating-toggle': '', onClick: () => onOpenChange?.(!open) }),
+      open ? React.createElement('div', { role: 'menu' }, children) : null,
+    )
   const project = { id: 'p', name: 'p', cwd: '/p', createdAt: '', expanded: true }
   const projects = { projects: [project], loaded: true, error: null, load() {}, setExpanded: async () => {}, move: async () => {} }
   const dependencies: Record<string, any> = {
@@ -46,7 +62,7 @@ test('right-clicking a session or project opens the shared row menu, other spots
       connect: async () => ({ request: async (method: string, params: any) => { requests.push({ method, params }); return method === '_monkeyai/session/flags' ? { pinned: params.pinned ?? false, archivedAt: null } : {} } }),
       disconnect() {}, methods, setHandlers() {},
     },
-    '@/services/host': { host: {}, initializeWindowTarget: async () => {} },
+    '@/services/host': { host: { getAppInfo: async () => ({ version: 'test' }) }, windowTarget: () => null, initializeWindowTarget: async () => {} },
     '@/shared/errors': errors,
     '@/shared/hotkeys/Shortcut': { Shortcut: () => null, HotkeyHint: () => null },
     '@/shared/notify-error': { notifyError: (error: unknown) => { throw error } },
@@ -90,6 +106,8 @@ test('right-clicking a session or project opens the shared row menu, other spots
   await React.act(async () => { loader.load(loader.source('app/main.tsx')); await new Promise(resolve => setImmediate(resolve)) })
   const page = () => container.querySelector('main')?.getAttribute('data-page')
   const link = (id: string) => container.querySelector<HTMLAnchorElement>(`a[href="/sessions/${id}"]`)!
+  assert.equal(link('a').querySelector('.sidebar-title > span')?.textContent, 'a')
+  assert.equal(link('a').hasAttribute('aria-describedby'), false)
   const projectButton = () => container.querySelector<HTMLButtonElement>('button[title="/p"]')!
   const menu = () => container.querySelector<HTMLElement>('[role="menu"]')
   const menuItem = (text: string) => [...menu()!.querySelectorAll('button')].find(node => node.textContent === text)!
@@ -163,4 +181,18 @@ test('right-clicking a session or project opens the shared row menu, other spots
   await React.act(async () => { link('c').dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
   await click(link('c'))
   assert.equal(page(), 'c', 'a keyboard activation is never taken for the long-press release')
+
+  // 三个点或右键菜单开着时，鼠标移到另一条对话上，之前那张菜单收起。移回自己这一行不收。
+  const row = (id: string) => link(id).closest('[data-context-session]')!
+  const enterRow = async (id: string) => React.act(async () => { row(id).dispatchEvent(new window.MouseEvent('mouseover', { bubbles: true })) })
+  await React.act(async () => { row('a').querySelector<HTMLButtonElement>('[data-floating-toggle]')!.click() })
+  assert.ok(menuItem('nav.rename'), 'the session ⋯ menu opens')
+  await enterRow('a')
+  assert.ok(menu(), 'hovering the same row keeps its menu')
+  await enterRow('c')
+  assert.equal(menu(), null, 'hovering another conversation closes the open menu')
+  assert.equal(await rightClick(link('a')), true)
+  assert.ok(menu())
+  await enterRow('c')
+  assert.equal(menu(), null, 'hovering another conversation also closes the right-click menu')
 })

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖锁定引擎、runtime 构建与许可脚本、显式发行配置和临时内嵌输入。
- * [OUTPUT]: 暂存构建与校验后替换平台输出，只保留本次产物；正式构建先校验下载根与密钥，私钥不进入资源。
+ * [OUTPUT]: 暂存构建与校验后替换平台输出，只保留本次产物；正式构建先校验下载根与密钥，再检查引擎来源，私钥不进入资源。
  * [POS]: Headless 发行入口；先编 OMA 再内嵌，保持 Desktop 的独立构建方式。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -27,8 +27,6 @@ if (process.env.MONKEYAI_OHMYAGENT_SRC || process.env.MONKEYAI_OHMYAGENT_REV) {
 }
 const output = resolve(values.out ?? join(project, 'dist/runtime'))
 const { version } = JSON.parse(readFileSync(join(project, 'apps/desktop/package.json'), 'utf8'))
-const source = resolveEngineSource(project, {})
-const runtimeRevision = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: project, encoding: 'utf8' }).trim()
 const signingKey = values.development ? undefined : process.env.MONKEYAI_RUNTIME_SIGNING_KEY
 if (!values.development) {
   if (!signingKey?.trim()) throw new Error('MONKEYAI_RUNTIME_SIGNING_KEY is required for a published runtime')
@@ -43,6 +41,8 @@ if (signingKey) {
   if (updates.keys[runtimeSigningKeyId] && updates.keys[runtimeSigningKeyId] !== pem) throw new Error('MONKEYAI_RUNTIME_PUBLIC_KEY does not match MONKEYAI_RUNTIME_SIGNING_KEY')
   updates.keys[runtimeSigningKeyId] = pem
 }
+const source = resolveEngineSource(project, {})
+const runtimeRevision = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: project, encoding: 'utf8' }).trim()
 if (!values.development) {
   runtimeDownloadBase(process.env.MONKEYAI_UPDATE_BASE_URL)
   assertReleaseGate(project, version)

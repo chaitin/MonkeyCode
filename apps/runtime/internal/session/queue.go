@@ -61,6 +61,9 @@ func (m *Manager) queueSnapshot(s *LiveSession) (map[string]any, error) {
 	if queue.DispatchingID != "" {
 		snapshot["dispatchingId"] = queue.DispatchingID
 	}
+	if s.submission != nil && s.submission.stage != "" {
+		snapshot["inputStage"] = s.submission.stage
+	}
 	if s.submission != nil && s.submission.id != "" {
 		snapshot["submittingId"] = s.submission.id
 		if s.submission.preparationID != "" {

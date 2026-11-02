@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖浏览器、计费与设置模块的中文文案。
- * [OUTPUT]: 提供中文界面资源。
+ * [OUTPUT]: 提供中文界面资源与内置专家悬停名称；专家切换保留任务，未知结果提供恢复说明，提供带会话归属的工具菜单与工作台布局操作。
  * [POS]: 全局中文界面文案，聚合浏览器、计费与设置模块文本。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -9,6 +9,14 @@ import { billingZh } from './billing.ts'
 import { settingsZh } from './settings-zh-CN.ts'
 
 export default {
+  workbench: {
+    title: '工作台', tools: '工具', forSession: '{{title}}的工具', browser: '浏览器', files: '文件', canvas: '画布', changes: '变更', terminal: '终端',
+    open: '打开{{name}}', close: '关闭{{name}}', layout: '面板布局', grid: '网格排列', columns: '左右排列', rows: '上下排列',
+    move: '拖动调整位置，或使用方向键移动', previous: '前移{{name}}', next: '后移{{name}}', resize: '调整面板大小',
+    empty: '从右上角选择工具，组合你的工作台', enableCanvas: '启用设计画布', enablingCanvas: '正在启用…',
+    canvasDescription: '此任务尚未启用画布。启用后将切换到设计专家，并保留当前对话。',
+    canvasWait: '请先等待当前任务结束并处理待回答的问题。',
+  },
   colorPicker: { area: '饱和度与明度', hue: '色相', opacity: '不透明度', eyeDropper: '从屏幕取色', hex: '十六进制色号', format: '切换颜色格式', presets: '常用颜色', red: '红色通道', green: '绿色通道', blue: '蓝色通道', saturation: '饱和度', lightness: '亮度' },
   operationRecovery: {
     storageTitle: '本机提交记录暂不可用', retryStorage: '重试读取', checking: '正在查看…',
@@ -39,13 +47,14 @@ export default {
     website: '官网',
     hideIdentity: '隐藏名字和邮箱',
     accountMenu: '账号菜单',
+    viewCredits: '查看积分',
     newSession: '新建会话',
     recent: '最近',
     settings: '设置',
     home: '首页',
     search: '搜索会话和项目',
     showSidebar: '展开侧边栏',
-    sidebarRail: '点击折叠或展开侧边栏，拖动调整宽度',
+    sidebarRail: '拖动调整侧边栏宽度',
     account: '账号',
     logout: '退出登录',
     language: '语言',
@@ -85,10 +94,16 @@ export default {
     unarchive: '取消归档',
     archived: '已归档',
     archivedHint: '归档的会话收在这里，收到新消息会自动回到列表',
+    archivedJustNow: '刚刚',
+    archivedMinutes: '{{count}}分钟前',
+    archivedHours: '{{count}}小时前',
+    archivedDate: '{{month}}月{{day}}日',
+    archivedYearDate: '{{year}}年{{month}}月{{day}}日',
     archiveRunning: '执行中的会话不能归档，请先停止',
     pinFailed: '置顶失败',
     archiveFailed: '归档失败',
     flagsPartialFailed: '{{total}} 个会话中有 {{failed}} 个失败，已恢复原状',
+    sessionUpdated: '更新于 {{time}}',
   },
   common: { cancel: '取消', confirm: '确定', save: '保存' },
   support: {
@@ -264,21 +279,23 @@ export default {
     quickPrompts: { notes: '整理本周会议纪要', report: '把 Excel 数据做成周报', todos: '汇总邮件里的待办', compare: '比较两份合同的差异', prototype: '帮我设计一个网页原型', page: '设计一个产品落地页', refresh: '帮我重新设计现有网站的页面', brand: '设计一个品牌展示页面' },
     starting: '正在创建…',
     generalExpert: '通用助理',
+    designExpert: '设计专家',
     generalExpertHint: '适合通用任务，可按需搭配技能和工具。',
     expertSource: { builtin: '引擎内置', server: '团队下发', user: '我创建的' },
   },
   design: {
-    remoteUnavailable: '远程窗口暂不支持创建设计任务，普通任务可正常使用。',
+    remoteUnavailable: '远程窗口暂不支持设计交互，普通任务可正常使用。',
+    remoteReadOnly: '远程只读',
     remoteHistoryOnly: '可查看此设计会话的历史、审批和文件。画布操作与继续设计请在执行设备上完成。',
     comingSoon: '尚未开放', resourceMode: { online: '正在使用云端资源', public: '正在使用 OhMyInspire 的公开设计资源', snapshot: '正在使用服务端快照资源', bundled: '正在使用离线缓存资源', unknown: '设计资源来源未知' }, templatesLoadFailed: '模板加载失败，可重试；也可以直接描述需求开始创作。', resourcesUnavailable: '无法获取设计资源（{{reason}}）', resourceUnavailableHint: '可重试，也可选择内置的设计风格或设计系统开始创作。', resourceFailure: { unconfigured: '未配置可用的设计资源服务器', unsupported: '当前服务端未提供设计资源接口', unauthorized: '登录状态已失效，请重新登录', unavailable: '设计资源服务暂时不可用', offline: '设计能力未连接', unknown: '未知原因' },
-    taskMode: '任务模式', primaryCategory: '一级设计分类', secondaryCategory: '二级设计分类', clearPrimaryCategory: '清除一级分类', selectType: '请先选择设计类型', posterDesign: '海报设计', logoDesign: 'Logo 设计', brandDesign: '品牌设计', memeDesign: '表情包设计', imageGeneration: '图片生成', prototypeDesign: '网页原型设计', pptxDesign: 'PPTX 设计', videoGeneration: '视频生成', gameDesign: '游戏设计', audioDesign: '音频设计', webPrototype: '网页原型', standardTask: '普通任务', designTask: '设计任务', type: '设计类型', category: '设计分类', unavailable: '暂不可用', previousExamples: '查看上一组案例', nextExamples: '查看下一组案例',
+    taskMode: '任务模式', primaryCategory: '一级设计分类', secondaryCategory: '二级设计分类', clearPrimaryCategory: '清除一级分类', selectType: '请先选择设计类型', posterDesign: '海报设计', logoDesign: 'Logo 设计', brandDesign: '品牌设计', viralRecreation: '爆款复刻', memeDesign: '表情包设计', imageGeneration: '图片生成', prototypeDesign: '网页原型设计', pptxDesign: 'PPTX 设计', videoGeneration: '视频生成', gameDesign: '游戏设计', audioDesign: '音频设计', webPrototype: '网页原型', standardTask: '普通任务', designTask: '设计任务', type: '设计类型', category: '设计分类', unavailable: '暂不可用', previousExamples: '查看上一组案例', nextExamples: '查看下一组案例',
     carouselHint: '拖动、滚动或按左右方向键浏览，点击查看模板',
     prototypeTemplateRequest: '请基于已选「{{name}}」模板包中的文件和素材，制作网页原型。', pptxTemplateRequest: '请基于已选「{{name}}」模板包中的文件和素材，制作 PPTX 演示文稿。', templateStyle: '模板样式与要求：',
     template: '模板', optional: '可跳过', chooseTemplate: '选择模板', designSystem: '设计系统', whenNoTemplate: '未选模板时', chooseDesignSystem: '选择设计系统', resources: '设计资源', notSelected: '未选择', notConnected: '未连接',
     providerUnavailable: 'Design Provider 未连接，暂不能选择模板或设计系统；当前将从空白设计开始。', blankStart: '从空白设计开始', moreTemplates: '更多', providerNotConnected: '模板与设计系统暂不可用', loading: '正在加载设计系统…', templateDetailLoading: '正在加载模板详情…', templateDetailError: '模板详情加载失败', empty: '未找到模板或设计系统', designSystemsEmpty: '未找到设计系统', templatesEmpty: '该分类下暂时没有模板', useTemplate: '使用这个模板',
     style: '设计风格', workspace: '设计工作区', localSource: '本地设计文件是设计阶段唯一写入源', openPreview: '打开设计预览', syncSnapshot: '同步快照', workflow: '工作流', snapshot: '快照',
     resource: { style: '设计风格', system: '设计系统', choose: '选择{{label}}', search: '搜索{{label}}', close: '关闭', loading: '加载中…', noMatches: '没有找到匹配的{{label}}', clear: '清除{{label}}' },
-    preference: { header: '设计偏好：', style: '视觉风格「{{name}}」：{{description}}。', system: '设计系统「{{name}}」：{{description}}。完整规范包位于 `{{path}}`，必须读取其中的 DESIGN.md、tokens.css 和 components.html；参考色板：{{colors}}；能力：{{capabilities}}。', selected: '已选择设计风格「{{name}}」：{{description}}。请根据已经确认的需求继续设计。', selectedDeck: '已选择设计风格「{{name}}」：{{description}}。后续每一页的色彩、字体、留白和装饰都必须沿用这个风格，不要另起视觉方向。', skipped: '暂不选择目录中的设计风格，请根据已经确认的需求和我在文字中描述的风格自行确定视觉方向并继续设计。' },
+    preference: { header: '设计偏好：', style: '视觉风格「{{name}}」：{{description}}。', system: '设计系统「{{name}}」：{{description}}。请重新读取当前任务的 DESIGN_TASK.md 和同目录的 design-context.json，按其中记录的真实资源路径读取规范包及其文件，不要用设计系统名称或 ID 猜目录；参考色板：{{colors}}；能力：{{capabilities}}。', location: '原任务说明的绝对路径：`{{path}}`。原项目目录：`{{workspace}}`。切换工作区后仍从这里读取资源位置；旧说明中的项目相对路径以原项目目录为起点，不要在新目录下重找同名包。', selected: '已选择设计风格「{{name}}」：{{description}}。请根据已经确认的需求继续设计。', selectedDeck: '已选择设计风格「{{name}}」：{{description}}。后续每一页的色彩、字体、留白和装饰都必须沿用这个风格，不要另起视觉方向。', skipped: '暂不选择目录中的设计风格，请根据已经确认的需求和我在文字中描述的风格自行确定视觉方向并继续设计。' },
     styleCard: { ariaLabel: '选择设计风格', title: '选择网页的视觉风格', hint: '需求确认后，选一个风格；也可以交给设计专家决定。', deckTitle: '选择演示文稿的视觉风格', deckHint: '做页之前选一个风格；也可以交给设计专家决定。', skip: '跳过，由设计专家决定', nextBatch: '换一批' },
     nextStep: {
       ariaLabel: '网页原型下一步建议', kicker: '下一步', dismiss: '关闭下一步建议', more: '更多', moreAria: '更多网页原型后续动作', followupSection: '后续动作', groups: { visual: '素材与视觉', motion: '动效与场景', refine: '结构与打磨' },
@@ -336,7 +353,8 @@ export default {
     segmentEndedAt: '本段结束于 {{time}}',
     duration: { label: '用时 {{duration}}', hours: '{{count}}小时', minutes: '{{count}}分钟', seconds: '{{count}}秒', underSecond: '不到 1 秒' },
     activity: {
-      working: '正在处理…', thinking: '正在思考…', replying: '正在回复…', tool: '正在{{action}}…', waiting: '等待模型响应…',
+      working: '正在调用模型…', thinking: '正在思考…', replying: '正在回复…', tool: '正在{{action}}…', waiting: '等待模型响应…',
+      stage: { session: '正在启动引擎，并装入技能和规则…', skill: '正在等待技能就绪…', files: '正在核对附件…', resources: '正在装入技能和规则…' },
       output: '已输出 {{formatted}} 字', quiet: '已 {{duration}}没有新内容',
       nudge: '已经两分钟没有新内容。复杂问题模型可能要想更久，可以继续等，也可以停止后换个说法。',
     },
@@ -361,6 +379,7 @@ export default {
     },
     backgroundHint: '模型正在处理后台任务的状态变化，待发送消息仍按队列顺序等待。',
     compactCommand: '压缩上下文：用摘要替换较早的对话，释放上下文空间',
+    expertSwitchPending: '上次专家切换的结果尚未确认。确认状态前暂停发送。',
     compaction: {
       manual: '上下文已压缩',
       auto: '上下文已自动压缩',
@@ -396,6 +415,8 @@ export default {
     renderFailed: '这条消息渲染失败：{{message}}',
     renderRetry: '重试渲染',
     renderEmpty: '（没有可显示的正文）',
+    creationFailedHint: '输入和附件已保留。提交结果不确定时，请先查询上方待确认提交，避免重复发送。',
+    returnToDraft: '返回原稿',
     retry: '重试',
     delete: '删除会话',
     thought: '思考过程',
@@ -437,6 +458,9 @@ export default {
     otherPlaceholder: '输入你的回答…',
     submit: '确认选择',
     skip: '稍后回答',
+    previous: '上一题',
+    next: '下一题',
+    progress: '第 {{current}} 题，共 {{total}} 题',
   },
   mode: { auto: '按需确认', default: '逐项确认', plan: '仅规划', bypassPermissions: '完全信任' },
   composer: {
@@ -598,7 +622,7 @@ export default {
     files: { empty: '空文件夹', retry: '读取失败，点击重试', more: '加载更多', symlink: '符号链接不在文件列表中展开', needsServer: '这个页面依赖项目服务。在终端启动项目后，点击服务地址即可在内置浏览器中预览。', location: '文件路径', openDirectory: '打开目录 {{name}}', ancestors: '查看上级目录', up: '上一级目录', backToDirectory: '返回所在目录', loadError: '无法读取这个目录。', refreshError: '刷新失败，当前显示上次读取的内容。' },
     changes: {
       backToList: '返回变更列表', noGit: '当前目录不是 Git 仓库，显示此会话产生的改动。',
-      workingTree: '工作区变动', session: '本会话', source: '变动来源', clean: '工作区没有未提交的变动', error: '无法读取 Git 变动，请刷新重试。',
+      workingTree: '项目未提交的改动', session: '这次对话的改动', source: '查看范围', allChanges: '全部改动', conversationChanges: '对话改动', clean: '工作区没有未提交的变动', error: '无法读取 Git 变动，请刷新重试。',
       staged: '已暂存', newFile: '新增文件', noText: '没有可显示的文本差异', truncated: '差异较大，已显示前面一部分。可切换到内容查看文件。',
       operation: { created: '新增', updated: '修改', deleted: '删除', renamed: '重命名', conflict: '冲突' },
     },
@@ -646,7 +670,7 @@ export default {
     experts: {
       label: '专家', title: '选择处理这次任务的角色', hint: '每个对话选择一位专家，也可以使用通用助手。专家会带上自己的工作要求和技能。',
       existingHint: '当前角色用于整段对话。选择其他角色后会新建对话，聊天记录保留在原对话中。',
-      current: '当前对话的角色', currentRole: '当前角色：{{name}}', useGeneral: '改用通用助理', clearHint: '点击右侧 × 改用通用助理', changeHint: '更换角色会新建对话，原聊天记录保留。', includes: '自带技能：{{names}}', search: '搜索专家名称或擅长领域', newConversation: '以所选角色新建对话', manage: '管理专家',
+      current: '当前对话的角色', currentRole: '当前角色：{{name}}', useGeneral: '改用通用助理', clearHint: '点击右侧 × 改用通用助理', changeHint: '更换专家会保留当前任务、聊天记录和产物。', includes: '自带技能：{{names}}', search: '搜索专家名称或擅长领域', pinned: '置顶', newConversation: '以所选角色新建对话', manage: '管理专家',
       libraryHint: '在这里创建和管理专家。使用时，在新对话的“专家”入口选择一位角色。',
     },
     issues: {

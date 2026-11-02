@@ -1,0 +1,115 @@
+/**
+ * [INPUT]: 真实创建中页面、交接状态与受控路由。
+ * [OUTPUT]: 验证立即展示原文附件、成功替换路由且交接期间不误回首页、真实路由落地回收、失败原位保留和离开后不抢导航。
+ * [POS]: 创建中对话页行为回归；页面自身不发请求，重挂不会重复创建。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import * as React from 'react'
+import { createMarkdownDom } from './helpers/markdown-dom.ts'
+import { createSourceLoader } from './helpers/load-source.ts'
+
+async function fixture(t: any, realRouting = false) {
+  const dom = createMarkdownDom()
+  const { createRoot } = await import('react-dom/client')
+  const navigations: { path: string; options: any }[] = []
+  let token = ''
+  const navigate = (path: string, options: any) => { navigations.push({ path, options }) }
+  const routing = await import('react-router')
+  const loader = createSourceLoader({
+    'react-router': realRouting ? routing : { useParams: () => ({ id: token }), useNavigate: () => navigate, Navigate: ({ to }: any) => React.createElement('div', { 'data-redirect': to }) },
+    'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
+    '@monkeyai/ui/components/button': { Button: ({ variant, size, ...props }: any) => React.createElement('button', props) },
+    '@/shared/layout/PageHeader': { PageHeader: ({ title }: any) => React.createElement('header', null, title) },
+    '@/shared/errors': { friendlyError: (error: string) => error },
+    '@/features/sessions/TranscriptView': { UserMessage: ({ parts, local, children }: any) => React.createElement('div', { 'data-local': local }, ...parts.map((part: any, index: number) => React.createElement('span', { key: index }, part.text ?? part.name)), children) },
+  })
+  const creations = loader.load(loader.source('features/sessions/creation.ts'))
+  token = creations.beginSessionCreation({ text: 'Task', attachments: [{ name: '图.png', uri: 'file:///图.png' }], returnTo: '/projects/p' })
+  const { SessionCreationPage } = loader.load(loader.source('pages/SessionCreationPage.tsx'))
+  const container = document.createElement('div')
+  const root = createRoot(container)
+  function Landing() {
+    const { id = '' } = routing.useParams()
+    React.useEffect(() => { creations.finishSessionCreation(id) }, [id])
+    return React.createElement('div', { 'data-session': id }, '对话页')
+  }
+  const router = realRouting ? routing.createMemoryRouter([
+    { path: '/', element: React.createElement('div', { 'data-home': true }, '创建任务') },
+    { path: '/sessions/creating/:id', element: React.createElement(SessionCreationPage) },
+    { path: '/sessions/:id', element: React.createElement(Landing) },
+  ], { initialEntries: ['/', `/sessions/creating/${token}`] }) : undefined
+  const render = () => React.act(async () => root.render(React.createElement(React.StrictMode, null, router ? React.createElement(routing.RouterProvider, { router }) : React.createElement(SessionCreationPage))))
+  t.after(async () => { await React.act(async () => root.unmount()); router?.dispose(); dom.close() })
+  return { container, navigations, router, render, creations, token, unmount: () => React.act(async () => root.render(null)), update: (value: any) => React.act(async () => creations.updateSessionCreation(token, value)) }
+}
+
+test('请求尚未返回时已展示原文和附件，并显示创建状态', async t => {
+  const f = await fixture(t)
+  await f.render()
+  assert.match(f.container.textContent!, /Task/)
+  assert.match(f.container.textContent!, /图.png/)
+  assert.equal(f.container.querySelector('[role="status"]')?.textContent, 'composer.activity.creating')
+  assert.equal(f.navigations.length, 0)
+  assert.ok(f.container.querySelector('[data-local="true"]'))
+})
+
+test('创建成功替换真实路由，不新增一次返回历史', async t => {
+  const f = await fixture(t)
+  await f.render()
+  await f.update({ sessionId: 'actual' })
+  assert.deepEqual(f.navigations, [{ path: '/sessions/actual', options: { replace: true } }])
+  assert.equal(f.container.querySelector('[data-redirect="/"]'), null, '导航已发起但旧页面还未卸载时，不能再触发回首页')
+  assert.equal(f.creations.useSessionCreations.getState().entries[f.token].sessionId, 'actual', '交接由真实会话页接管后清理')
+})
+
+test('真实路由先落到对话页再回收交接，返回键不会停在创建中页面', async t => {
+  const f = await fixture(t, true)
+  await f.render()
+  await f.update({ sessionId: 'actual' })
+  assert.equal(f.router!.state.location.pathname, '/sessions/actual')
+  assert.equal(f.container.querySelector('[data-session]')?.getAttribute('data-session'), 'actual')
+  assert.equal(f.container.querySelector('[data-home]'), null)
+  assert.equal(f.creations.useSessionCreations.getState().entries[f.token], undefined)
+  await React.act(async () => { await f.router!.navigate(-1) })
+  assert.equal(f.router!.state.location.pathname, '/')
+})
+
+test('回收只移除已经落地的会话交接，重复挂载不影响其他任务', async t => {
+  const f = await fixture(t)
+  const other = f.creations.beginSessionCreation({ text: 'Other', attachments: [], returnTo: '/' })
+  f.creations.updateSessionCreation(f.token, { sessionId: 'actual' })
+  f.creations.finishSessionCreation('actual')
+  f.creations.finishSessionCreation('actual')
+  assert.equal(f.creations.useSessionCreations.getState().entries[f.token], undefined)
+  assert.equal(f.creations.useSessionCreations.getState().entries[other].text, 'Other')
+})
+
+test('失败保留原文附件，返回原来的项目输入，不自动发送', async t => {
+  const f = await fixture(t)
+  await f.render()
+  await f.update({ error: 'creation failed' })
+  assert.match(f.container.querySelector('[role="alert"]')!.textContent!, /creation failed/)
+  assert.match(f.container.textContent!, /Task/)
+  assert.match(f.container.textContent!, /图.png/)
+  assert.equal(f.container.querySelector('[role="status"]'), null)
+  await React.act(async () => f.container.querySelector<HTMLButtonElement>('button')!.click())
+  assert.equal(f.navigations[0].path, '/projects/p')
+  assert.equal(f.creations.useSessionCreations.getState().entries[f.token], undefined)
+})
+
+test('用户离开后迟到的创建结果不抢回当前页面', async t => {
+  const f = await fixture(t)
+  await f.render()
+  await f.unmount()
+  await f.update({ sessionId: 'actual' })
+  assert.equal(f.navigations.length, 0)
+})
+
+test('刷新后交接不存在则返回首页，不重放创建请求', async t => {
+  const f = await fixture(t)
+  f.creations.useSessionCreations.setState({ entries: {} })
+  await f.render()
+  assert.equal(f.container.querySelector('[data-redirect]')?.getAttribute('data-redirect'), '/')
+})

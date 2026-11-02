@@ -2,5 +2,8 @@
   "name": "@monkeyai/design-expert",
   "version": "1.12.4",
   "private": true,
+  "scripts": {
+    "test": "node --test test/prototype-workflow.test.mjs"
+  },
   "description": "Versioned MonkeyAI Design Expert bundle for local and remote agent runtimes"
 }

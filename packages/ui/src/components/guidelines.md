@@ -33,7 +33,7 @@
 - `select.tsx`：选择列表；应用可通过 SelectContentDefaultsProvider 指定默认对齐方式，调用方显式参数优先；支持 portalContainer，让原生顶层 popover 内的菜单留在同一顶层子树，未指定时保持 body 挂载；自定义挂载容器默认使用 fixed 定位，避免顶层浮层重复叠加坐标偏移，可显式传 positionMethod。
 - `separator.tsx`：分隔线。
 - `sheet.tsx`：基于 Dialog 的边缘抽屉。
-- `sidebar.tsx`：响应式侧栏、快捷键与折叠上下文；`SidebarRail` 点击切换折叠，接了 `onResize` 后可拖动调宽（拖动中直接写 `--sidebar-width`，松手回调像素宽度，折叠态拖动先钉开）。
+- `sidebar.tsx`：响应式侧栏、快捷键与折叠上下文；`SidebarRail` 单击不切换折叠，接了 `onResize` 后可拖动调宽（拖动中直接写 `--sidebar-width`，松手回调像素宽度，折叠态拖动先钉开）。默认不带 title，避免系统提示盖住主题；说明由调用方放在 aria-label。
 - `skeleton.tsx`：加载占位。
 - `sonner.tsx`：主题化提示消息出口；弹窗存在时把顶部位置映射到底部，Sonner 统一计算锚点、堆叠和动画，最后一层关闭后恢复调用方位置。
 - `spinner.tsx`：加载旋转图标，细弧线样式；只用于真正在等加载的地方，任务进行中不用它。

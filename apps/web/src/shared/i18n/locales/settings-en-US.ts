@@ -175,6 +175,7 @@ export const settingsEn = {
   account: {
     hint: 'View account and server details, and manage signed-in accounts on this device.',
     user: 'Signed in as',
+    hideIdentityHint: 'Masks the name and email in the sidebar and the account switcher. This page still shows the full identity so you can check it.',
     server: 'Server',
     notLoggedIn: 'Not signed in',
     accounts: 'Accounts on this device',

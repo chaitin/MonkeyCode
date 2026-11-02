@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖历史页、会话事件、后台任务判定与工具视图转换。
- * [OUTPUT]: 合并消息、队列、执行标识和版本化媒体选择，保留设备文件引用；投影含设计类型和后台运行标记的跨窗口任务摘要，给出队列尚未记录的本地提交。
+ * [OUTPUT]: 合并消息、队列、执行标识和版本化专家/媒体选择，独立保留任务画布与设备文件引用；投影含专家身份、配置版本、设计类型和后台运行标记的跨窗口任务摘要，给出队列尚未记录的本地提交。
  * [POS]: 会话状态的纯转换层；不发出请求或修改持久数据。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -326,7 +326,9 @@ export function applyState(view: SessionView, notification: SessionStateNotifica
     ...(currentConfig && state.model ? { model: state.model } : {}),
     ...(currentConfig && Object.hasOwn(state, 'mediaImageModelId') ? { mediaImageModelId: state.mediaImageModelId } : {}),
     ...(currentConfig && Object.hasOwn(state, 'mediaVideoModelId') ? { mediaVideoModelId: state.mediaVideoModelId } : {}),
-    ...(Object.hasOwn(state, 'expertId') ? { expertId: state.expertId } : {}),
+    ...(currentConfig && Object.hasOwn(state, 'expertId') ? { expertId: state.expertId } : {}),
+    ...(currentConfig && Object.hasOwn(state, 'pendingExpertSwitch') ? { pendingExpertSwitch: Boolean(state.pendingExpertSwitch) } : {}),
+    ...(currentConfig && state.capabilities ? { design: designFromPayload(state.capabilities.design, view.id) ?? view.design } : {}),
     ...(currentConfig && Object.hasOwn(state, 'thinking') ? { thinking: state.thinking ?? null } : {}),
     ...(currentConfig && state.mode ? { mode: state.mode } : {}),
     ...(currentConfig && state.configurationRevision !== undefined ? { configurationRevision: state.configurationRevision } : {}),
@@ -344,9 +346,10 @@ export function applyState(view: SessionView, notification: SessionStateNotifica
 export function summaryFromState(notification: SessionStateNotification): Partial<SessionSummary> | null {
   const { state } = notification
   const agentsRunning = notification.taskSummary?.agentsRunning ?? (state.tasks ? hasRunningAgents(state) : undefined)
-  if (!state.status && state.cwd === undefined && state.title === undefined && state.updatedAt === undefined && state.pinned === undefined && state.archivedAt === undefined && !state.parent && agentsRunning === undefined) return null
+  if (!state.status && state.cwd === undefined && state.title === undefined && state.updatedAt === undefined && state.pinned === undefined && state.archivedAt === undefined && !state.parent && agentsRunning === undefined && !Object.hasOwn(state, 'expertId')) return null
   const design = designFromPayload(state.capabilities?.design, notification.sessionId)
   return {
+    ...(Object.hasOwn(state, 'expertId') ? { expertId: state.expertId, configurationRevision: state.configurationRevision } : {}),
     ...(state.cwd === undefined ? {} : { cwd: state.cwd }),
     ...(state.projectId === undefined ? {} : { projectId: state.projectId || undefined }),
     ...(state.isDefaultWorkspace === undefined ? {} : { isDefaultWorkspace: state.isDefaultWorkspace }),
@@ -455,7 +458,8 @@ export function applyPage(view: SessionView, page: SessionHistoryPage, mode: His
     model: currentConfig ? info.model : view.model,
     mediaImageModelId: currentConfig ? info.mediaImageModelId : view.mediaImageModelId,
     mediaVideoModelId: currentConfig ? info.mediaVideoModelId : view.mediaVideoModelId,
-    expertId: info.expertId,
+    expertId: currentConfig ? info.expertId : view.expertId,
+    pendingExpertSwitch: currentConfig ? Boolean(info.pendingExpertSwitch) : view.pendingExpertSwitch,
     thinking: currentConfig ? info.thinking ?? null : view.thinking,
     configurationRevision: Math.max(view.configurationRevision ?? 0, info.configurationRevision ?? 0),
     mode: currentConfig ? info.mode : view.mode,
@@ -496,5 +500,5 @@ export function applyPage(view: SessionView, page: SessionHistoryPage, mode: His
 export function summaryFromPage(page: SessionHistoryPage): Partial<SessionSummary> {
   const info = page.session
   const design = designFromPayload(info.capabilities?.design, info.id)
-  return { title: info.title ?? '', status: info.status, agentsRunning: hasRunningAgents(info), updatedAt: info.updatedAt, ...(info.parent ? { parent: info.parent } : {}), ...(info.agent ? { agent: info.agent } : {}), ...(design ? { design } : {}) }
+  return { expertId: info.expertId, configurationRevision: info.configurationRevision, title: info.title ?? '', status: info.status, agentsRunning: hasRunningAgents(info), updatedAt: info.updatedAt, ...(info.parent ? { parent: info.parent } : {}), ...(info.agent ? { agent: info.agent } : {}), ...(design ? { design } : {}) }
 }

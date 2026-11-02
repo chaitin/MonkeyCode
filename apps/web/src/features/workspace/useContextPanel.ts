@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖路由会话标识、账号实体与 workspace/store。
- * [OUTPUT]: 提供工作区状态和稳定回调，按引用类型打开文件或目录，保留设备、来源会话与行号。
+ * [OUTPUT]: 提供独立工具开关、共享排列方式、工作区状态和稳定回调；外部文件或目录入口显式展开对应面板，保留设备、来源会话与行号。
  * [POS]: workspace 路由适配层；调用方无需自行拼接账号与会话作用域。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -8,10 +8,13 @@ import { useCallback, useMemo } from 'react'
 import { useMatch } from 'react-router'
 import type { SessionFileChange } from '@monkeyai/protocol'
 import type { WorkspaceFileOptions } from '@/shared/workspace-reference'
+import type { WorkbenchLayout, WorkbenchTool } from '@/shared/session-ui-state'
 import { useAuth } from '@/entities/account/store'
 import { EMPTY_WORKSPACE, useWorkspacePanel, type BrowserBackend, type FileMode, type WorkspaceTab } from '@/features/workspace/store'
 
-// 四个工作区入口按账号与会话隔离；对话中的摘要不依赖右栏是否打开。
+const EMPTY_PANELS: WorkbenchTool[] = []
+
+// 工作区入口按账号与会话隔离；对话中的摘要不依赖右栏是否打开。
 // 返回的回调按账号和会话记忆，页面把它们传给 memo 过的消息行时不会引起无谓重渲染。
 export function useContextPanel() {
   const match = useMatch('/sessions/:id')
@@ -30,17 +33,26 @@ export function useContextPanel() {
   }, [sessionId, scope, open])
   const toggle = useCallback(() => (visible ? close() : show()), [visible, close, show])
   const openFile = useCallback((file: SessionFileChange, mode: FileMode = 'content') => {
-    if (sessionId) useWorkspacePanel.getState().selectFile(scope, { source: 'session', path: file.path, fileRef: file.fileRef, toolCallId: file.toolCallId, messageId: file.messageId, mode })
+    if (!sessionId) return
+    const workspace = useWorkspacePanel.getState()
+    workspace.selectFile(scope, { source: 'session', path: file.path, fileRef: file.fileRef, toolCallId: file.toolCallId, messageId: file.messageId, mode })
+    workspace.showTool(scope, 'changes')
   }, [sessionId, scope])
   const openWorkspaceFile = useCallback((path: string, options?: WorkspaceFileOptions) => {
     if (!sessionId) return
     if (options?.kind === 'directory') useWorkspacePanel.getState().openDirectory(scope, path === '.' ? '' : path, options.origin)
     else useWorkspacePanel.getState().selectFile(scope, { source: 'workspace', path, fileRef: options?.fileRef, mode: options?.mode ?? 'preview', ...(options?.label ? { label: options.label } : {}), ...(options?.origin ? { origin: options.origin } : {}), ...(options?.position ? { position: options.position } : {}) })
+    useWorkspacePanel.getState().showTool(scope, 'files')
   }, [sessionId, scope])
   const showBrowser = useCallback((backend: BrowserBackend = 'personal') => {
     if (sessionId) useWorkspacePanel.getState().selectBrowser(scope, backend)
   }, [sessionId, scope])
   const openBrowser = useCallback((url: string) => { if (sessionId) useWorkspacePanel.getState().browse(scope, url) }, [sessionId, scope])
-  const restore = useCallback(() => { if (sessionId) useWorkspacePanel.getState().restore(scope) }, [sessionId, scope])
-  return { available, visible, scope, view, toggle, show, showBrowser, openFile, openWorkspaceFile, openBrowser, restore, hide: close }
+  const restore = useCallback((design = false) => { if (sessionId) useWorkspacePanel.getState().restore(scope, design) }, [sessionId, scope])
+  const showTool = useCallback((tool: WorkbenchTool) => { if (sessionId) useWorkspacePanel.getState().showTool(scope, tool) }, [sessionId, scope])
+  const closeTool = useCallback((tool: WorkbenchTool) => { if (sessionId) useWorkspacePanel.getState().closeTool(scope, tool) }, [sessionId, scope])
+  const replaceTool = useCallback((from: WorkbenchTool, to: WorkbenchTool) => { if (sessionId) useWorkspacePanel.getState().replaceTool(scope, from, to) }, [sessionId, scope])
+  const reorder = useCallback((panels: WorkbenchTool[]) => { if (sessionId) useWorkspacePanel.getState().reorder(scope, panels) }, [sessionId, scope])
+  const setLayout = useCallback((layout: WorkbenchLayout) => { if (sessionId) useWorkspacePanel.getState().setLayout(scope, layout) }, [sessionId, scope])
+  return { layout: view.layout ?? 'grid', setLayout, panels: view.panels ?? EMPTY_PANELS, showTool, closeTool, replaceTool, reorder, available, visible, scope, view, toggle, show, showBrowser, openFile, openWorkspaceFile, openBrowser, restore, hide: close }
 }

@@ -1840,6 +1840,11 @@
       {
         "expert_id": "<expert>",
         "resource_config": {
+          "expert_display": {
+            "id": "<expert>",
+            "name": "审查专家",
+            "description": "带规则、技能和连接器"
+          },
           "revision": 1,
           "rules": [
             {

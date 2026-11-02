@@ -1,5 +1,5 @@
 // [INPUT]: 依赖模型、资源和能力快照，以及本机配置。
-// [OUTPUT]: 构造设置视图、模型目录与专家依赖缺失信息。
+// [OUTPUT]: 构造设置视图、模型目录与专家依赖缺失信息，保留本机及能力专家的名称和简介翻译。
 // [POS]: App 的资源视图投影；资源写入由 resources.go 承担。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -159,6 +159,12 @@ func (a *App) configView() map[string]any {
 			skills = list
 		}
 		summary := map[string]any{"id": e.ID, "name": e.Definition.Name, "description": e.Definition.Description, "skills": skills, "ruleIds": e.Definition.RuleIDs, "connectors": e.Definition.Connectors, "scope": e.Scope, "origin": e.Origin}
+		if e.Definition.NameI18n != nil {
+			summary["name_i18n"] = e.Definition.NameI18n
+		}
+		if e.Definition.DescriptionI18n != nil {
+			summary["description_i18n"] = e.Definition.DescriptionI18n
+		}
 		if e.User != nil {
 			summary["user"] = e.User
 		}

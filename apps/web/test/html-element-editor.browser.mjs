@@ -212,7 +212,14 @@ try {
     await setCss(css)
     assert.deepEqual(await panel.boundingBox(), before, '不能改变面板的位置和尺寸')
     await assertContained(panel)
-    assert.ok((await appearance(panel)).shadow.includes('inset'), '整窗应保留主题浮雕边缘')
+    const panelShadow = (await appearance(panel)).shadow
+    if (theme === 'century-blue') {
+      assert.notEqual(panelShadow, 'none', '冰川蓝属性面板要有实线')
+      assert.equal(panelShadow.split(/,(?![^()]*\))/).some(layer => {
+        const lengths = [...layer.matchAll(/-?\d+(?:\.\d+)?px/g)].map(match => Number.parseFloat(match[0]))
+        return lengths.length >= 3 && lengths[2] > 0
+      }), false, '冰川蓝属性面板不能用模糊浮雕')
+    } else assert.ok(panelShadow.includes('inset'), '整窗应保留主题浮雕边缘')
     for (const button of await panel.locator('button').all()) assert.equal((await appearance(button)).shadow, 'none', '内部按钮和下拉入口不能单独凸起')
     for (const part of await panel.locator('header,footer,fieldset').all()) assert.equal((await appearance(part)).shadow, 'none', '内部区域不叠加浮雕')
     const cancel = panel.getByRole('button', { name: '取消', exact: true })

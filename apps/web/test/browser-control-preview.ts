@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖真实浏览器控制界面、ACP/MCP 预览传输与宿主替身。
  * [OUTPUT]: 渲染个人浏览器连接和会话操作的可视化验收页面。
- * [POS]: 浏览器烟测的界面夹具；显式打开个人浏览器面板，状态经 MCP 读取和推送，不连接真实账号。
+ * [POS]: 浏览器烟测的界面夹具；先打开浏览器工具再选择个人浏览器，状态经 MCP 读取和推送，不连接真实账号。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { createElement, Fragment } from 'react'
@@ -70,7 +70,8 @@ const { BrowserControlPanel, BrowserConnectionSettings } = await import('../src/
 const { WorkspacePanel } = await import('../src/features/workspace/WorkspacePanel')
 const { useWorkspacePanel } = await import('../src/features/workspace/store')
 const scope = { accountId: '', sessionId: 'preview-session' }
-// 产品默认是内置浏览器。烟测要看到「允许此对话使用浏览器」，必须打开个人浏览器面板。
+// 工具开关与浏览器类型是独立状态；只切换类型不会打开面板。
+useWorkspacePanel.getState().showTool(scope, 'browser')
 useWorkspacePanel.getState().selectBrowser(scope, 'personal')
 createRoot(document.getElementById('root')!).render(createElement(Fragment, null,
   createElement(Toaster, { theme: preview.get('theme') === 'dark' ? 'dark' : 'light', position: 'top-center', offset: 64, closeButton: true }),

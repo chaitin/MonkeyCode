@@ -14,6 +14,42 @@ function fixture(call: (tool: string, input: any) => Promise<any>) {
 const image = (id: string) => ({ id, type: 'image', source: `${id}.png`, x: 0, y: 0, width: 100, height: 100, zIndex: 0 })
 const initial = () => ({ id: 'canvas', nodes: [image('a'), image('b')], updatedAt: 1 })
 
+test('canvas reveal recognizes writes but excludes reads, pending calls and unrelated media', () => {
+  const { loader } = fixture(async () => ({}))
+  const { agentWritesCanvas } = loader.load(loader.source('entities/design-canvas/activity.ts'))
+  const nodes = [{ ...image('page'), type: 'html', entry: 'artifacts/page/index.html' }, image('image')]
+  const writes = (name: string, input: unknown = {}, status = 'in_progress') =>
+    agentWritesCanvas(nodes, { call: { name, input, status } }, '/workspace', '.monkeyai/design/c')
+  for (const name of ['canvas_create_html', 'canvas_create_text', 'canvas_create_image', 'canvas_create_video',
+    'canvas_add_artifact_asset', 'canvas_commit_html', 'canvas_compose_media_project',
+    'canvas_create_layer_group', 'canvas_group_story_assets', 'canvas_update_node', 'canvas_delete_node']) {
+    assert.equal(writes('mcp__monkeyai-canvas__' + name), true, name)
+    assert.equal(writes(name, {}, 'completed'), true, '快速完成的写入也会触发')
+    assert.equal(writes(name, {}, 'pending'), false, '审批前不触发')
+    assert.equal(writes(name, {}, 'failed'), false)
+  }
+  for (const name of ['canvas_get_document', 'canvas_get_selection', 'design_await_style_choice',
+    'design_catalog_search', 'canvas_prepare_pptx', 'canvas_capture_preview', 'Read', 'Bash', 'ExecuteCode']) {
+    assert.equal(writes(name), false, name)
+  }
+  assert.equal(writes('canvas_production', { action: 'read' }), false)
+  assert.equal(writes('canvas_production'), false)
+  assert.equal(writes('canvas_production', { action: 'write' }), true)
+  assert.equal(writes('canvas_capture_preview', { include_node_ids: [] }), false)
+  assert.equal(writes('canvas_capture_preview', { include_node_ids: ['image'] }), true)
+  for (const name of ['media_generate_image', 'media_edit_image', 'media_generate_video']) {
+    assert.equal(writes(name), false, '仅生成工作区文件不展开画布')
+    assert.equal(writes(name, { anchor_node_id: 'missing' }), false)
+    assert.equal(writes(name, { anchor_node_id: 'image' }), true)
+  }
+  for (const name of ['Write', 'Edit']) {
+    assert.equal(writes(name, { file_path: '/workspace/.monkeyai/design/c/artifacts/page/style.css' }), true)
+    assert.equal(writes(name, { file_path: '/workspace/unrelated.ts' }), false)
+    assert.equal(writes(name, { file_path: '/other/.monkeyai/design/c/artifacts/page/index.html' }), false)
+  }
+  assert.equal(writes('apply_patch', { patch: '*** Begin Patch\n*** Update File: .monkeyai/design/c/artifacts/page/index.html\n*** End Patch' }), true)
+})
+
 test('only actual targets block mutations and history, and stale activity snapshots cannot relock nodes', async () => {
   let document = initial(), requests = 0
   const { store } = fixture(async (tool, input) => {

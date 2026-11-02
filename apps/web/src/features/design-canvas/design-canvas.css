@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖画布节点、工具栏、属性面板与共享主题变量。
- * [OUTPUT]: 提供画布和媒体工程界面样式；新增结果提示按内容展开并在窄画布换行；界面文字使用主题字重，对话栏宽度抓手沿整栏垂直居中。
+ * [OUTPUT]: 提供画布和媒体工程界面样式；新增结果提示按内容展开并在窄画布换行；界面文字使用主题字重，对话栏宽度抓手沿整栏垂直居中，页头手柄与操作居中对齐；窄工作区限制对话占比并上下排布，底部工具条按组换行，图片输入区默认紧凑并保留展开。浏览器标签行与地址行同一底色，中间和底边不再各画一条细线；地址栏不描边，底色比纸面略灰。当前画布左上角入口不被后面挂着的浏览器或文件页关掉。
  * [POS]: 设计画布样式入口；用户作品的字体由内容数据决定。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -136,6 +136,8 @@
 .design-layer-plan button { padding: 8px 12px; border: 1px solid var(--border); border-radius: 6px; margin-right: 8px; }
 .design-layer-plan button:disabled { opacity: 0.5; }
 
+.design-chat-page { container-name: design-session; }
+
 .design-session-body {
   --design-panel-radius: 14px;
   position: relative;
@@ -145,6 +147,10 @@
   gap: 8px;
   padding: 8px;
   background: color-mix(in oklab, var(--sidebar) 82%, var(--background));
+}
+
+.design-session-body:not(.is-chat-top):not(.is-chat-bottom) .design-session-chat {
+  max-width: max(320px, calc(50% - 5px));
 }
 
 .design-session-body.is-chat-left .design-session-chat {
@@ -340,6 +346,10 @@
 .design-session-canvas:has(.design-surface-pane.is-workspace:not([hidden])) .design-surface-switch {
   display: none;
 }
+/* 浏览器/文件页即使藏在后面，自身也没有 hidden。不能因此把当前画布左上角的入口关掉。 */
+.design-session-canvas.is-workbench .workbench-pane:not([hidden]) > .workbench-pane-content .design-surface-switch {
+  display: flex;
+}
 
 .design-artifact-preview {
   display: flex;
@@ -429,8 +439,7 @@
   color: var(--foreground);
 }
 .design-browser-tabs,
-.design-browser-nav,
-.design-browser-login {
+.design-browser-nav {
   display: flex;
   flex: none;
   align-items: center;
@@ -440,8 +449,58 @@
 }
 .design-browser-tabs {
   height: 48px;
-  padding: 0 12px;
+  padding: 0 8px 0 12px;
 }
+.design-browser-tabs .design-surface-switch,
+.design-tool-row .design-surface-switch {
+  position: static;
+  z-index: auto;
+  display: flex;
+  flex: none;
+}
+.design-session-canvas.is-workbench .design-surface-pane {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.design-session-canvas.is-workbench .design-surface-pane > .workspace-panel {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+}
+.design-tool-row {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 48px;
+  padding: 0 8px 0 12px;
+  background: var(--background);
+}
+.design-tool-row > .design-surface-navigation {
+  display: flex;
+  flex: none;
+  min-width: 0;
+}
+.design-tool-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+.design-tool-close:hover { color: var(--foreground); background: var(--muted); }
 .design-browser-tab-list {
   display: flex;
   flex: 1;
@@ -547,8 +606,7 @@
   position: relative;
   height: 40px;
   padding: 0 8px;
-  border-top: 1px solid var(--border);
-  border-bottom: 1px solid var(--border);
+  background: var(--background);
 }
 .design-browser-nav-group {
   display: inline-flex;
@@ -556,22 +614,28 @@
   gap: 2px;
 }
 .design-browser-nav-group.is-end { margin-left: auto; }
+.design-browser-address,
+.design-browser-address:focus,
+.design-browser-address:focus-visible {
+  border: 0;
+  outline: none;
+  background: color-mix(in oklab, var(--foreground) 6%, var(--background));
+  box-shadow: none;
+  --tw-ring-shadow: 0 0 #0000;
+  --tw-ring-offset-shadow: 0 0 #0000;
+}
 .design-browser-address {
   position: absolute;
   left: 132px;
   right: 196px;
   width: auto;
   height: 28px;
-  border: 0;
-  background: transparent;
-  box-shadow: none;
   text-align: center;
   color: var(--muted-foreground);
   font-size: var(--text-sm);
 }
 .design-browser-address:focus {
   color: var(--foreground);
-  background: color-mix(in oklab, var(--muted) 55%, white);
 }
 .design-browser-address:focus::placeholder { color: transparent; }
 .design-browser-more {
@@ -829,7 +893,8 @@ body.is-chat-resizing .design-chat-resize-handle::after {
 .design-chat-dock {
   position: absolute;
   z-index: 8;
-  top: 10px;
+  /* 页头下沿 1px 分隔线不参与内容居中。 */
+  top: calc((var(--panel-header-height) - 33px) / 2);
   left: 10px;
   width: 32px;
   height: 32px;
@@ -1162,9 +1227,13 @@ body.is-chat-resizing .design-chat-resize-handle::after {
   left: 50%;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
   min-height: 44px;
-  padding: 4px 6px;
+  width: max-content;
+  max-width: calc(100% - 16px);
+  flex-wrap: wrap;
+  justify-content: center;
+  padding: 4px 5px;
   border: 0;
   border-radius: 22px;
   background: color-mix(in oklab, var(--background) 96%, transparent);
@@ -1176,7 +1245,11 @@ body.is-chat-resizing .design-chat-resize-handle::after {
 
 .design-global-toolbar-group {
   display: flex;
+  min-width: 0;
+  max-width: 100%;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: center;
   gap: 2px;
 }
 
@@ -3225,8 +3298,8 @@ body.is-chat-resizing .design-chat-resize-handle::after {
 .design-canvas-erase-draft .design-canvas-erase-cursor { fill: rgb(255 122 22 / 0.12); stroke: rgb(255 122 22 / 0.9); stroke-width: calc(var(--selection-outline-width, 1px) * 1.5); vector-effect: non-scaling-stroke; }
 .design-canvas-crop-hint { position: absolute; bottom: 16px; left: 50%; padding: 6px 10px; transform: translateX(-50%); border-radius: 7px; color: var(--foreground); background: var(--background); box-shadow: 0 8px 24px rgb(0 0 0 / 0.2); font-size: var(--text-xs); pointer-events: none; }
 
-@media (max-width: 900px) {
-  /* 窄窗左右并排放不下时仍上下堆叠，但抓手留着，方便改贴顶或贴底。已经选了上下的，按所选边排，不被这里改回去。 */
+@container design-session (max-width: 680px) {
+  /* 工作区左右并排放不下时仍上下堆叠，但抓手留着，方便改贴顶或贴底。已经选了上下的，按所选边排，不被这里改回去。 */
   .design-session-body:not(.is-chat-top):not(.is-chat-bottom) {
     flex-direction: column;
     overflow: auto;
@@ -3235,6 +3308,9 @@ body.is-chat-resizing .design-chat-resize-handle::after {
   .design-session-body:not(.is-chat-top):not(.is-chat-bottom) .design-session-chat {
     order: 0;
     width: 100%;
+    min-width: 100%;
+    max-width: 100%;
+    flex-shrink: 0;
     min-height: 45vh;
   }
 
@@ -3367,7 +3443,7 @@ body.is-chat-resizing .design-chat-resize-handle::after {
 .design-image-composer { position:relative; display:flex; flex-direction:column; max-height:var(--canvas-composer-max-height); overflow:visible; border:1px solid var(--border); border-radius:16px; background:var(--card); box-shadow:0 12px 32px -26px color-mix(in srgb,var(--foreground) 32%,transparent); transition:width .18s ease,transform .18s ease }
 .design-image-composer.is-expanded { position:relative; left:50%; width:min(760px,var(--canvas-composer-max-width,calc(100vw - 64px))); transform:translateX(-50%) }
 .design-image-composer-body { position:relative; min-height:0; max-height:calc(var(--canvas-composer-max-height,100vh) - 46px); overflow:hidden }
-.design-image-composer textarea { display:block; box-sizing:border-box; width:100%; min-height:min(218px,calc(var(--canvas-composer-max-height,100vh) - 46px)); resize:none; overflow-y:auto; overscroll-behavior:contain; scroll-padding-block:14px 42px; border:0; outline:0; padding:66px 16px 42px; color:var(--foreground); background:transparent; font:inherit; font-size:var(--text-base); line-height:1.6 }
+.design-image-composer textarea { display:block; box-sizing:border-box; width:100%; min-height:min(164px,calc(var(--canvas-composer-max-height,100vh) - 46px)); resize:none; overflow-y:auto; overscroll-behavior:contain; scroll-padding-block:14px 32px; border:0; outline:0; padding:60px 16px 32px; color:var(--foreground); background:transparent; font:inherit; font-size:var(--text-base); line-height:1.6 }
 .design-image-composer textarea::placeholder { color:var(--muted-foreground) }
 .design-image-composer.is-expanded textarea { min-height:min(420px,calc(var(--canvas-composer-max-height,100vh) - 46px)) }
 .design-image-add { position:absolute; z-index:2; top:16px; left:16px }

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖实际单公钥构建配置、Ed25519、HTTP 下载替身和隔离 shell 进程。
- * [OUTPUT]: 验证平台索引、实际保存名称与安装命令；发现使用限定 CA，发行下载保持系统校验，摘要错误不执行。
+ * [OUTPUT]: 隔离回环下载的代理环境，验证平台索引、实际保存名称与安装命令；发现使用限定 CA，发行下载保持系统校验，摘要错误不执行。
  * [POS]: 设备添加的下载边界回归；shell 只执行测试脚本，不安装服务或提权。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -66,11 +66,12 @@ test('copied command downloads one file and quotes control plane arguments; chec
   writeFileSync(join(directory, 'uname'), '#!/bin/sh\nif [ "$1" = -s ]; then echo Linux; else echo x86_64; fi\n', { mode: 0o755 })
   writeFileSync(join(directory, 'id'), '#!/bin/sh\necho 0\n', { mode: 0o755 })
   if (process.platform === 'darwin') writeFileSync(join(directory, 'sha256sum'), '#!/bin/sh\nif [ "$#" -eq 0 ]; then exec /usr/bin/shasum -a 256; else exec /usr/bin/shasum -a 256 -c; fi\n', { mode: 0o755 })
+  const env = { ...process.env, PATH: `${directory}:${process.env.PATH}`, NO_PROXY: '127.0.0.1', no_proxy: '127.0.0.1' }
   const source = manifest(artifact)
   const malicious = { ...target, server: `http://server.test/a'\";$(touch ${injected})` }
   const local = { ...config, base: `http://127.0.0.1:${server.address().port}/runtime/` }
   const offer = verifyInstallOffer(signed(source), local, malicious)
-  await promisify(execFile)('/bin/sh', ['-c', offer.command], { env: { ...process.env, PATH: `${directory}:${process.env.PATH}` }, timeout: 15000 })
+  await promisify(execFile)('/bin/sh', ['-c', offer.command], { env, timeout: 15000 })
   assert.deepEqual(readFileSync(capture, 'utf8').trim().split('\n'), ['setup', '--server', malicious.server, '--server-id', target.serverId, '--user', target.userId])
   assert.equal(existsSync(injected), false)
   rmSync(capture)
@@ -78,7 +79,7 @@ test('copied command downloads one file and quotes control plane arguments; chec
   for (const filename of [exports.runtimeInstallerFilename(offer.version), '我的 runtime', "runtime 'quoted'\\line\nnext"]) {
     writeFileSync(join(directory, filename), artifact, { mode: 0o600 })
     const command = exports.localInstallationCommand(offer, filename)
-    const options = { cwd: directory, env: { ...process.env, PATH: `${directory}:${process.env.PATH}` }, timeout: 15000 }
+    const options = { cwd: directory, env, timeout: 15000 }
     await promisify(execFile)('/bin/sh', ['-c', command], options)
     assert.deepEqual(readFileSync(capture, 'utf8').trim().split('\n'), ['setup', '--server', malicious.server, '--server-id', target.serverId, '--user', target.userId])
     assert.equal(existsSync(injected), false)
@@ -88,7 +89,7 @@ test('copied command downloads one file and quotes control plane arguments; chec
     assert.equal(existsSync(capture), false)
   }
   const invalid = verifyInstallOffer(signed({ ...source, artifacts: [{ ...source.artifacts[0], sha256: '0'.repeat(64) }] }), local, target)
-  await assert.rejects(promisify(execFile)('/bin/sh', ['-c', invalid.command], { env: { ...process.env, PATH: `${directory}:${process.env.PATH}` }, timeout: 15000 }))
+  await assert.rejects(promisify(execFile)('/bin/sh', ['-c', invalid.command], { env, timeout: 15000 }))
   assert.equal(existsSync(capture), false)
 })
 

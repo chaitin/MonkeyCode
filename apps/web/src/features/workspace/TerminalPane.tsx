@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖终端服务、xterm 显示器、主题、剪贴板和独立的宿主错误提示。
- * [OUTPUT]: 提供本机与远程终端界面、输入接管、明确新建/结束及恢复提示。
+ * [OUTPUT]: 提供本机与远程终端界面、输入接管、明确新建/结束及恢复提示；浅色字符层使用白底，与面板一致。
  * [POS]: workspace 终端显示入口；隐藏只解除附着，进程由目标 runtime 持有。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -25,7 +25,7 @@ import '@xterm/xterm/css/xterm.css'
 
 // 选区颜色跟随主题：xterm 默认是 30% 的白色，叠在浅色背景上看不出选中了什么
 function terminalTheme(dark: boolean, wallpaper: boolean): ITheme {
-  const background = wallpaper ? 'transparent' : dark ? '#151515' : '#fcfcfc'
+  const background = wallpaper ? 'transparent' : dark ? '#151515' : '#ffffff'
   return dark
     ? { background, foreground: '#ddd', cursor: '#ddd', selectionBackground: 'rgba(221, 221, 221, 0.28)', selectionInactiveBackground: 'rgba(221, 221, 221, 0.16)' }
     : { background, foreground: '#252525', cursor: '#252525', selectionBackground: 'rgba(37, 37, 37, 0.18)', selectionInactiveBackground: 'rgba(37, 37, 37, 0.1)' }

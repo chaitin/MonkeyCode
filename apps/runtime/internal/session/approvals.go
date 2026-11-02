@@ -1,5 +1,5 @@
 // [INPUT]: 依赖会话控制端、持久交互记录和引擎应答回调。
-// [OUTPUT]: 向观察者扇出交互，持久受理首答后提交引擎；确认失效独立于用户取消和答案。
+// [OUTPUT]: 向观察者扇出交互，答案受理前保留投递占位，持久受理首答后提交引擎；确认失效独立于用户取消和答案。
 // [POS]: 会话审批与提问的仲裁层；断线或无观察者时不自动回答。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
@@ -305,14 +305,22 @@ func (q *ApprovalQueue) dispatch(ctx context.Context, sessionID string, entry *I
 	result, err := delivery.client.Request(ctx, method, params)
 	q.mu.Lock()
 	current := q.pending[sessionID][entry.RequestID] == entry && entry.deliveries[delivery.client] == delivery
-	if current {
+	if current && err != nil {
 		delete(entry.deliveries, delivery.client)
 	}
 	if current && err != nil && q.deps.Alive(delivery.client) {
 		entry.blocked[delivery.client] = true
 	}
 	q.mu.Unlock()
-	defer delivery.cancel()
+	// 答案解析和持久受理期间仍占住投递，避免重连补发与首答交错时再次弹出同一请求。
+	defer func() {
+		delivery.cancel()
+		q.mu.Lock()
+		if entry.deliveries[delivery.client] == delivery {
+			delete(entry.deliveries, delivery.client)
+		}
+		q.mu.Unlock()
+	}()
 	if !current {
 		return
 	}

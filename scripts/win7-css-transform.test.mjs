@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖纯颜色求值、主题转换、P1 扫描器与应用中的用户 Markdown 样式。
- * [OUTPUT]: 验证百分比运算、alpha、主题级联与继承，以及构建生成的混色能力探测和未知条件的拒绝。
+ * [OUTPUT]: 验证百分比运算、alpha、主题级联、局部覆盖与继承，以及构建生成的混色能力探测和未知条件的拒绝。用户气泡代码和文件引用（含关闭排版后的引用与悬停）按前景色保留透明度。
  * [POS]: Win7 CSS 转换回归；比较颜色数值与作用域，不只匹配源码字符串。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -110,7 +110,7 @@ test('用户 Markdown 实际样式可转换，代码与文件引用按气泡前�
   const source = readFileSync(new URL('../apps/web/src/app/styles.css', import.meta.url), 'utf8')
   const rules = []
   postcss.parse(source).walkRules(rule => {
-    if (rule.selector.includes('[data-user-markdown]')) rules.push(rule.toString())
+    if (rule.selector.includes('[data-user-markdown]') || rule.selector.includes('[data-mention]')) rules.push(rule.toString())
   })
   const themes = new Map([
     [':root', 'white'], ['.dark', 'black'],
@@ -128,15 +128,15 @@ test('用户 Markdown 实际样式可转换，代码与文件引用按气泡前�
       contexts.push({ selector: `${scope}[data-theme=${theme}]`, foreground, theme })
     }
   }
-  for (const [suffix, property, alpha] of [
-    ['.user-markdown-inline-code', 'background', .14],
-    ['.user-markdown-code', 'background', .14],
-    ['[data-mention]', 'border-color', .28],
-    ['[data-mention]', 'background', .1],
+  for (const [target, property, alpha] of [
+    [".chat-message[data-role='user'] [data-user-markdown] .user-markdown-inline-code", 'background', .14],
+    [".chat-message[data-role='user'] [data-user-markdown] .user-markdown-code", 'background', .14],
+    [".chat-message[data-role='user'] [data-mention]", 'border-color', .28],
+    [".chat-message[data-role='user'] [data-mention]", 'background', .1],
+    [".chat-message[data-role='user'] button[data-mention]:hover", 'background', .18],
   ]) {
     for (const { selector, foreground, theme } of contexts) {
       let value
-      const target = `.chat-message[data-role='user'] [data-user-markdown] ${suffix}`
       output.walkRules(rule => {
         const matches = rule.selectors.some(part => theme ? part.includes(`[data-theme=${theme}]`) && part.endsWith(` ${target}`) : part === target)
         if (matches) rule.walkDecls(property, decl => { value = decl.value })
@@ -279,7 +279,47 @@ test('命名主题下的深色子树保留父级别名，并覆盖普通强调�
   close(named.r, .5); close(named.g, 0); close(named.b, 0)
 })
 
+test('命名主题的局部颜色按根明暗与强调色展开，不使用其他主题的值', () => {
+  const local = ':root[data-theme=ice][data-settings-open] :is(.dialog,.menu)'
+  const expression = 'color-mix(in srgb,var(--foreground) 25%,var(--border))'
+  const result = transformWin7Css(':root{--foreground:red;--border:white}.dark{--border:black}'
+    + '[data-accent=green]{--border:green}.dark[data-accent=green]{--border:lime}'
+    + ':root[data-theme=ice]{--foreground:blue}:root[data-theme=other]{--border:yellow}'
+    + local + '{--foreground:#404040}.sample{color:' + expression + '}')
+  const id = Object.keys(result.report.mixes)[0]
+  for (const [root, border] of [
+    [':root:not(.dark):not([data-accent])[data-theme=ice]', 'white'],
+    [':root.dark:not([data-accent])[data-theme=ice]', 'black'],
+    [':root:not(.dark)[data-accent=green][data-theme=ice]', 'green'],
+    [':root.dark[data-accent=green][data-theme=ice]', 'lime'],
+  ]) {
+    assert.equal(valuesAt(result.css, `${local.split(' :is')[0]}:where(${root}) :is(.dialog,.menu)`)[id],
+      evaluateColor(expression, name => name === '--foreground' ? '#404040' : border))
+  }
+  assert.equal(valuesAt(result.css, ':root[data-theme=ice]')[id],
+    evaluateColor(expression, name => name === '--foreground' ? 'blue' : 'white'))
+  assert.equal(analyzeStylesheets([{ file: 'fixture.css', css: result.css }]).summary.total, 0)
+})
+
+test('命名主题局部混色的运行时规则保留本地字色和动态根边框', () => {
+  const local = ':root[data-theme=ice][data-settings-open] .dialog'
+  const result = transformWin7Css(':root{--foreground:red;--border:white}.dark{--border:black}'
+    + ':root[data-theme=ice]{--foreground:blue}' + local + '{--foreground:#404040}'
+    + '.sample{color:color-mix(in srgb,var(--foreground) 25%,var(--border))}',
+  { runtimeVariables: ['--foreground', '--border'] })
+  const id = Object.keys(result.report.mixes)[0]
+  const selector = ':root[data-win7-colors-active][data-theme=ice][data-settings-open]:where(:root:not(.dark)[data-theme=ice]) .dialog'
+  const rule = result.runtime.rules.find(rule => rule.selector === selector)
+  assert.ok(rule)
+  assert.match(rule.declarations[id], /#404040/)
+  assert.match(rule.declarations[id], /var\(--w7-runtime-border\)/)
+  assert.doesNotMatch(rule.declarations[id], /--w7-runtime-foreground/)
+  assert.equal(evaluateColor(rule.declarations[id], () => 'green'),
+    evaluateColor('color-mix(in srgb,#404040 25%,green)'))
+})
+
 test('普通局部颜色依赖主题时仍拒绝猜测', () => {
+  assert.throws(() => transformWin7Css(':root{--foreground:red;--border:white}.dark{--border:black}:root[data-theme=missing] .dialog{--foreground:blue}.sample{color:color-mix(in srgb,var(--foreground),var(--border))}'), /Local theme has no root definition/)
   assert.throws(() => transformWin7Css(':root{--primary:red;--background:white}.dark{--primary:blue}.local{--background:gray}.sample{color:color-mix(in srgb,var(--primary),var(--background))}'), /Local color requires explicit theme rules/)
 })
 

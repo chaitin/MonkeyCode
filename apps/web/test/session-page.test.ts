@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实 SessionPage，替换会话、工作区与设置投影。
- * [OUTPUT]: 验证交付预览与文件列表导航回调、文稿流程直接发送与草稿隔离、独立工程导航、输入布局及画布选区提示、叉掉选中容器只取消选中、快照、待响应状态、媒体生成失败提示与会话隔离及浏览器前后台同步；选区替身按协议类型声明并核对会话身份。
+ * [OUTPUT]: 验证远程设计只读恢复与未知状态读回、普通任务保留画布不查询本机设计；验证首条提交门禁仍保留进度；验证设计执行角色与画布归属独立及实际写入时每轮只展开画布一次；验证文件预览固定在右侧且不改写画布停靠偏好，验证交付预览与文件列表导航回调、文稿流程直接发送与草稿隔离、独立工程导航、输入布局及画布选区提示、叉掉选中容器只取消选中、快照、待响应状态、媒体生成失败提示与会话隔离及浏览器前后台同步；选区替身按协议类型声明并核对会话身份。
  * [POS]: 页面组合层回归入口，检查传给输入框与风格卡片的状态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -9,7 +9,9 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { Children, isValidElement, type ReactElement, type ReactNode } from 'react'
+import { createSourceLoader } from './helpers/load-source.ts'
 import { canvasSelectionWithoutContentNode } from '../src/features/design-canvas/canvas-groups.ts'
+import { isDesignExecutor } from '../src/features/sessions/session-status.ts'
 import type { CanvasSelection } from '@monkeyai/protocol'
 
 const require = createRequire(import.meta.url)
@@ -28,7 +30,7 @@ test('conversation subscriptions keep snapshots stable while configuration loads
     'react-router': { useNavigate: () => () => {}, useParams: () => ({ id: 's' }) },
     '@/widgets/capabilities/useSessionSkillCommands': { useSessionSkillCommands: () => [] },
     '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show: () => {} }) },
-    '@/features/workspace/useContextPanel': { useContextPanel: () => ({ visible: false, show() {}, showBrowser() {}, openFile() {}, restore() {}, scope: { accountId: '', sessionId: 's' }, view: { navigation: null } }) },
+    '@/features/workspace/useContextPanel': { useContextPanel: () => ({ visible: false, panels: ['canvas'], show() {}, showBrowser() {}, openFile() {}, restore() {}, scope: { accountId: '', sessionId: 's' }, view: { navigation: null } }) },
     '@/shared/session-ui-state': { readSessionUiState: () => ({}), writeSessionUiState() {} },
     '@/shared/prefs/store': { usePrefs: (select: (state: any) => unknown) => select({ designChatSide: 'right', designChatWidth: 420, update() {} }) },
     '@/entities/account/store': { useAuth: (select: (state: unknown) => unknown) => select({ account: null }) },
@@ -59,10 +61,12 @@ test('conversation subscriptions keep snapshots stable while configuration loads
 test('text workflow, delivery preview and file list navigation preserve the composer draft', async () => {
   const Canvas = () => null
   const Surface = () => null
+  const Header = () => null
+  const Tools = () => null
   const opened: unknown[][] = []
   const tabs: string[] = []
   const workspace = {
-    restore() {}, scope: {},
+    restore() {}, scope: {}, panels: ['canvas'], showTool: (tab: string) => tabs.push(tab), replaceTool() {}, closeTool() {}, reorder() {},
     view: { directory: 'exports', directoryOrigin: { sessionId: 'source-session' } as { sessionId: string } | undefined },
     openWorkspaceFile: (...args: unknown[]) => opened.push(args),
     show: (tab: string) => tabs.push(tab),
@@ -74,6 +78,7 @@ test('text workflow, delivery preview and file list navigation preserve the comp
   const useSessions = Object.assign((select: (state: any) => unknown) => select(sessions), { getState: () => sessions })
   const canvas = { documents: { s: { nodes: [{ id: 'note', type: 'text', title: '故事想法', content: '猫咪侦探' }] } }, selected: { s: { nodeIds: ['note'], focusedNodeId: 'note' } }, syncSelection: async () => { steps.push('sync') } }
   const useDesignCanvas = Object.assign((select: (state: any) => unknown) => select(canvas), { getState: () => canvas })
+  const savedUi = { designChatCollapsed: true, designChatWidth: 420, designChatHeight: 220, designChatSide: 'left' }
   const draft = { text: '还没写完的消息', files: [{ name: 'draft.txt', uri: 'file:///draft.txt' }] }
   const dependencies: Record<string, unknown> = {
     react: {
@@ -87,8 +92,8 @@ test('text workflow, delivery preview and file list navigation preserve the comp
     '@/widgets/capabilities/useSessionSkillCommands': { useSessionSkillCommands: () => [] },
     '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show() {} }) },
     '@/features/workspace/useContextPanel': { useContextPanel: () => workspace },
-    '@/shared/session-ui-state': { readSessionUiState: () => ({}), writeSessionUiState() {} },
-    '@/shared/prefs/store': { usePrefs: (select: (state: unknown) => unknown) => select({ designChatSide: 'right', update() {} }) },
+    '@/shared/session-ui-state': { readSessionUiState: () => savedUi, writeSessionUiState: (_id: string, patch: Partial<typeof savedUi>) => Object.assign(savedUi, patch) },
+    '@/shared/prefs/store': { usePrefs: (select: (state: unknown) => unknown) => select({ designChatSide: 'right', update(patch: { designChatSide?: string }) { if (patch.designChatSide) savedUi.designChatSide = patch.designChatSide } }) },
     '@/entities/account/store': { useAuth: (select: (state: unknown) => unknown) => select({ account: null }) },
     '@/features/projects/store': { useProjects: (select: (state: unknown) => unknown) => select({ projects: [] }) },
     '@/features/sessions/store': { useSessions },
@@ -96,8 +101,10 @@ test('text workflow, delivery preview and file list navigation preserve the comp
     '@/entities/design-canvas/store': { useDesignCanvas },
     '@/features/design-canvas/DesignCanvas': { DesignCanvas: Canvas },
     '@/pages/DesignSessionCanvas': { DesignSessionCanvas: Surface },
+    '@/features/sessions/SessionHeader': { SessionHeader: Header },
+    '@/features/workspace/WorkbenchPanels': { WorkbenchToolButtons: Tools },
     '@/features/design-canvas/canvas-groups': { canvasSelectedContentNodes: (nodes: any[], ids: string[]) => nodes.filter(node => ids.includes(node.id)) },
-    '@/features/sessions/initial-design-preferences': { designPreferencesKey: () => 's', withDesignPreferences: (text: string) => text },
+    '@/features/sessions/initial-design-preferences': { designPreferencesKey: () => 's', designTaskFilePath: (cwd: string, path: string) => [cwd, path, 'TASK.md'].join('/'), withDesignPreferences: (text: string) => text },
   }
   const ui = new Proxy({}, { get: () => () => null })
   const module = { exports: {} as { SessionPage?: () => ReactNode } }
@@ -109,20 +116,76 @@ test('text workflow, delivery preview and file list navigation preserve the comp
   }
   const render = () => findElement(module.exports.SessionPage!(), Canvas)!.props
   const props = render()
+  const page = module.exports.SessionPage!()
+  const chat = (() => {
+    const findChat = (node: ReactNode): ReactElement<any> | undefined => {
+      if (!isValidElement<{ className?: string; children?: ReactNode }>(node)) return
+      if (node.props.className === 'design-session-chat') return node
+      return Children.toArray(node.props.children).map(findChat).find(Boolean)
+    }
+    return findChat(page)!
+  })()
+  assert.ok(chat, '对话框始终存在')
+  assert.equal(chat.props.hidden, undefined, '不提供关闭或隐藏对话框的状态')
+  const header = findElement(chat, Header)!
+  assert.ok(header, '对话框顶栏仍然展示子任务')
+  assert.equal(header.props.tools.type, Tools, '会话标题旁展示工具菜单')
+  assert.equal(header.props.tools.props.scope, workspace.scope, '工具入口显式绑定当前会话')
+  assert.equal(typeof header.props.tools.props.onOpen, 'function', '会话标题旁的工具菜单可以打开工具')
+  assert.equal(header.props.designChat, undefined, '不渲染关闭对话按钮')
+  workspace.panels = []
+  const onlyChat = module.exports.SessionPage!()
+  assert.ok(isValidElement<{ 'data-workbench-state': string; children: ReactNode }>(onlyChat))
+  assert.equal(onlyChat.props['data-workbench-state'], 'conversation')
+  const findOnlyChat = (node: ReactNode): ReactElement<{ className?: string; style?: unknown; children?: ReactNode }> | undefined => {
+    if (!isValidElement<{ className?: string; style?: unknown; children?: ReactNode }>(node)) return
+    if (node.props.className === 'design-session-chat') return node
+    return Children.toArray(node.props.children).map(findOnlyChat).find(Boolean)
+  }
+  assert.equal(findOnlyChat(onlyChat)!.props.style, undefined, '只剩对话时忽略历史保存的窄栏尺寸')
+  for (const side of ['top', 'bottom', 'left', 'right']) {
+    savedUi.designChatSide = side
+    const beside = side === 'left' ? 'left' : 'right'
+    for (const panels of [['browser'], ['files'], ['changes'], ['terminal'], ['browser', 'files'], ['canvas', 'changes']]) {
+      workspace.panels = panels
+      const filePage = module.exports.SessionPage!() as ReactElement<any>
+      const body = Children.toArray(filePage.props.children)[0] as ReactElement<any>
+      for (const position of ['top', 'bottom', 'left']) {
+        assert.equal(body.props.className.includes('is-chat-' + position), beside === position, '打开工具后上下改为右侧，左右保持原侧')
+      }
+      const style = findOnlyChat(filePage)!.props.style as { height?: unknown; width?: unknown }
+      assert.equal(style.height, undefined, '打开工具后不把对话压成上下一条')
+      assert.equal(style.width, 420, '左右停靠保留原宽度')
+      assert.equal(savedUi.designChatSide, side, '渲染不改写停靠偏好')
+    }
+    workspace.panels = ['canvas']
+    const canvasPage = module.exports.SessionPage!() as ReactElement<any>
+    const canvasBody = Children.toArray(canvasPage.props.children)[0] as ReactElement<any>
+    assert.equal(canvasBody.props.className.includes('is-chat-left'), beside === 'left', '画布打开后上下改为右侧，左侧保持左侧')
+  }
+  savedUi.designChatSide = 'left'
+  workspace.panels = ['canvas']
   props.onOpenDeliveryPreview('presentation.pptx')
   assert.deepEqual(opened, [['presentation.pptx', { mode: 'preview', label: '交付预览' }]])
   assert.deepEqual(sent, [], '预览文件不发送 Agent 请求')
-  const showWorkspace = () => findElement(module.exports.SessionPage!(), Surface)!.props.onShowWorkspace
+  const showWorkspace = () => findElement(module.exports.SessionPage!(), Surface)!.props.onOpenPanel
   showWorkspace()('files')
-  assert.deepEqual(opened.at(-1), ['exports', { kind: 'directory', origin: { sessionId: 'source-session' } }], '文件入口返回列表，保留目录和来源，不恢复 PPTX 预览')
-  assert.deepEqual(tabs, [], '文件入口不能只切页签，否则仍显示缓存的预览')
+  assert.deepEqual(tabs, ['files'], '打开文件面板不再替换其他面板，保留已经选择的文件')
+  assert.deepEqual(opened.at(-1), ['presentation.pptx', { mode: 'preview', label: '交付预览' }])
   workspace.view.directory = ''
   workspace.view.directoryOrigin = undefined
   showWorkspace()('files')
-  assert.deepEqual(opened.at(-1), ['', { kind: 'directory', origin: undefined }], '根目录同样打开文件列表')
+  assert.deepEqual(tabs, ['files', 'files'])
   showWorkspace()('changes')
   showWorkspace()('terminal')
-  assert.deepEqual(tabs, ['changes', 'terminal'], '其他入口仍使用原有页签切换')
+  assert.deepEqual(tabs, ['files', 'files', 'changes', 'terminal'], '工具只改变自己的开关')
+  savedUi.designChatSide = 'top'
+  header.props.tools.props.onOpen('browser')
+  assert.equal(savedUi.designChatSide, 'right', '从工具菜单打开时把上下停靠记到右侧')
+  assert.equal(tabs.at(-1), 'browser', '记到右侧后仍然打开所选工具')
+  savedUi.designChatSide = 'left'
+  header.props.tools.props.onOpen('files')
+  assert.equal(savedUi.designChatSide, 'left', '已经在左侧时不改写')
   assert.deepEqual(sent, [], '切换文件列表不发送 Agent 请求')
   for (const action of ['故事方案', '故事剧本', '视觉设定', '角色图/场景图', '分镜']) await props.onSendTextPrompt(`请求生成${action}`)
   assert.equal(sent.length, 5)
@@ -187,7 +250,7 @@ test('canvas media generation keeps progress on the canvas and only reports fail
       } },
       '@/widgets/capabilities/useSessionSkillCommands': { useSessionSkillCommands: () => [] },
       '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show() {} }) },
-      '@/features/workspace/useContextPanel': { useContextPanel: () => ({ restore() {}, scope: { sessionId: id }, view: { navigation: null } }) },
+      '@/features/workspace/useContextPanel': { useContextPanel: () => ({ restore() {}, panels: ['canvas'], scope: { sessionId: id }, view: { navigation: null } }) },
       '@/shared/session-ui-state': { readSessionUiState: () => ({}), writeSessionUiState() {} },
       '@/shared/prefs/store': { usePrefs: (select: (state: unknown) => unknown) => select({ designChatSide: 'right', update() {} }) },
       '@/entities/account/store': { useAuth: (select: (state: unknown) => unknown) => select({ account: null }) },
@@ -248,10 +311,12 @@ test('ordinary sessions report visibility and honor explicit commands without op
   let visibility: ((target: { accountId: string; sessionId: string; visible: boolean }) => void) | undefined
   const workspace = {
     visible: false,
+    panels: [] as string[],
     scope: { accountId: 'a', sessionId: 's' },
     view: { tab: 'browser', browserBackend: 'embedded', navigation: null },
-    showBrowser() { workspace.visible = true },
-    hide() { workspace.visible = false },
+    showBrowser() { workspace.visible = true; workspace.panels = ['browser'] },
+    closeTool(tool: string) { workspace.panels = workspace.panels.filter(id => id !== tool); workspace.visible = workspace.panels.length > 0 },
+    hide() { workspace.visible = false; workspace.panels = [] },
     show() {}, openFile() {}, restore() {},
   }
   const dependencies: Record<string, unknown> = {
@@ -284,6 +349,7 @@ test('ordinary sessions report visibility and honor explicit commands without op
   const render = () => module.exports.SessionPage!()
   render()
   workspace.visible = true
+  workspace.panels = ['browser']
   render()
   workspace.view.browserBackend = 'personal'
   render()
@@ -304,11 +370,158 @@ test('ordinary sessions report visibility and honor explicit commands without op
   assert.equal(visibility, undefined, 'remote windows do not subscribe to the local browser')
 })
 
-test('approval and question prompts take priority while the send acknowledgement is pending', () => {
+test('design writes reveal the canvas once per turn without replacing panels or replaying history', () => {
+  const loader = createSourceLoader({})
+  const activity = loader.load(loader.source('entities/design-canvas/activity.ts'))
+  let remote = false, accountId = 'a', id = 's'
+  const opened: string[] = []
+  const workspace = {
+    scope: { accountId, sessionId: id }, panels: ['browser', 'files'],
+    view: { navigation: null }, restore() {}, openFile() {},
+    showTool(tool: string) { opened.push(tool); workspace.panels = [...workspace.panels, tool] },
+  }
+  const view: any = {
+    id, cwd: '/w', status: 'running', newerCursor: null, tasks: [], plan: [], files: [],
+    messages: [{ id: 'u1', role: 'user', parts: [] }], toolCalls: {},
+    expertId: 'monkeyai-design', design: { localDesignPath: '.monkeyai/design/s', designType: 'poster' },
+  }
+  const canvas = {
+    documents: { s: { nodes: [{ id: 'page', type: 'html', entry: 'artifacts/page/index.html' }] } },
+    selected: {}, setAgentBusyNodes() {},
+  }
+  const useDesignCanvas = Object.assign((select: (state: any) => unknown) => select(canvas), { getState: () => canvas })
+  const refs: Array<{ current: any }> = []
+  let cursor = 0
+  const effects: Array<() => unknown> = []
+  const dependencies: Record<string, unknown> = {
+    react: {
+      useCallback: (callback: unknown) => callback, useMemo: (factory: () => unknown) => factory(),
+      useRef: (initial: unknown) => refs[cursor++] ??= { current: initial },
+      useState: (initial: unknown) => [typeof initial === 'function' ? initial() : initial, () => {}],
+      useLayoutEffect() {},
+      useEffect: (effect: () => unknown, deps?: unknown[]) => { if (deps?.includes(workspace.panels)) effects.push(effect) },
+    },
+    'react/jsx-runtime': require('react/jsx-runtime'),
+    'react-i18next': { useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'zh-CN' } }) },
+    'react-router': { useNavigate: () => () => {}, useParams: () => ({ id }) },
+    '@/widgets/capabilities/useSessionSkillCommands': { useSessionSkillCommands: () => [] },
+    '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show() {} }) },
+    '@/features/workspace/useContextPanel': { useContextPanel: () => workspace },
+    '@/shared/session-ui-state': { readSessionUiState: () => ({}), writeSessionUiState() {} },
+    '@/shared/prefs/store': { usePrefs: (select: (state: any) => unknown) => select({ designChatSide: 'left', update() {} }) },
+    '@/entities/account/store': { useAuth: (select: (state: any) => unknown) => select({ account: { id: accountId } }) },
+    '@/features/projects/store': { useProjects: (select: (state: any) => unknown) => select({ projects: [] }) },
+    '@/features/sessions/store': { useSessions: (select: (state: any) => unknown) => select({ views: { [id]: view }, sessions: [], ready: true }) },
+    '@/features/settings/store': { useSettings: (select: (state: any) => unknown) => select({ config: { models: { all: [] } } }) },
+    '@/entities/design-canvas/store': { useDesignCanvas },
+    '@/entities/design-canvas/activity': activity,
+    '@/features/sessions/session-status': { isDesignExecutor, hasPendingStyleChoice: () => false },
+    '@/services/host': { windowTarget: () => remote ? { transport: 'relay' } : undefined },
+  }
+  const ui = new Proxy({}, { get: () => () => null })
+  const module = { exports: {} as { SessionPage?: () => unknown } }
+  new Function('require', 'exports', 'module', code)((name: string) => dependencies[name] ?? ui, module.exports, module)
+  const render = () => { cursor = 0; module.exports.SessionPage!(); effects.splice(0).forEach(effect => effect()) }
+  const call = (name: string, status = 'in_progress', input: unknown = {}) => {
+    const callId = 'call-' + Object.keys(view.toolCalls).length
+    view.toolCalls = { ...view.toolCalls, [callId]: { id: callId, name, status, input } }
+    view.messages = [...view.messages, { id: callId, role: 'assistant', parts: [{ type: 'tool_call', toolCallId: callId }] }]
+    render()
+  }
+  const nextTurn = () => {
+    workspace.panels = ['browser', 'files']
+    view.messages = [...view.messages, { id: 'u' + view.messages.length, role: 'user', parts: [] }]
+    view.status = 'running'
+    render()
+  }
+  render()
+  assert.deepEqual(opened, [], '切换到设计专家本身不展开')
+  call('canvas_get_document')
+  call('canvas_get_selection')
+  call('design_await_style_choice')
+  call('canvas_production', 'completed', { action: 'read' })
+  assert.deepEqual(opened, [], '讨论、读取和风格等待不展开')
+  call('mcp__monkeyai-canvas__canvas_create_image', 'pending')
+  assert.deepEqual(opened, [], '等待授权不算开始操作')
+  call('mcp__monkeyai-canvas__canvas_create_image', 'completed')
+  assert.deepEqual(opened, ['canvas'])
+  assert.deepEqual(workspace.panels, ['browser', 'files', 'canvas'], '保留其他面板')
+  workspace.panels = ['files']
+  call('canvas_update_node')
+  view.status = 'idle'
+  render()
+  view.status = 'running'
+  render()
+  assert.equal(opened.length, 1, '关闭后同一轮不因工具更新或暂停恢复重开')
+  nextTurn()
+  assert.equal(opened.length, 1, '上一轮的工具调用不触发新轮次')
+  call('Edit', 'in_progress', { file_path: '/w/.monkeyai/design/s/artifacts/page/index.html' })
+  assert.equal(opened.length, 2, '下一轮编辑实际页面可再次展开')
+  nextTurn()
+  workspace.panels.push('canvas')
+  call('canvas_create_text')
+  workspace.panels = []
+  call('canvas_update_node')
+  assert.equal(opened.length, 2, '首次写入时画布已打开也消耗本轮机会')
+  nextTurn()
+  view.status = 'idle'
+  call('canvas_create_text', 'completed')
+  assert.equal(opened.length, 3, '观察到运行中的轮次即使快速结束也不丢写入')
+  nextTurn()
+  view.expertId = ''
+  call('canvas_create_text')
+  assert.equal(opened.length, 3, '保留设计画布的普通专家不自动展开')
+  nextTurn()
+  view.expertId = 'monkeyai-design'
+  remote = true
+  call('canvas_create_text')
+  assert.equal(opened.length, 3, '远程设计不展开本机画布')
+  nextTurn()
+  remote = false
+  view.newerCursor = 'later'
+  call('canvas_create_text')
+  assert.equal(opened.length, 3, '浏览历史不展开')
+  view.newerCursor = null
+  nextTurn()
+  id = 'other'
+  workspace.scope = { accountId, sessionId: id }
+  render()
+  assert.equal(opened.length, 3, '其他会话不受已有工具影响')
+  call('canvas_create_text')
+  assert.equal(opened.length, 4)
+  accountId = 'b'
+  workspace.scope = { accountId, sessionId: id }
+  workspace.panels = []
+  render()
+  assert.equal(opened.length, 5, '不同账号分别记录展开机会')
+
+  nextTurn()
+  call('ExecuteCode')
+  assert.equal(opened.length, 5, '代码执行本身不算画布操作')
+  const parentToolCallId = view.messages.at(-1).parts[0].toolCallId
+  view.toolCalls = { ...view.toolCalls, nested: { id: 'nested', parentToolCallId, name: 'mcp__monkey_canvas__canvas_create_text', status: 'in_progress' } }
+  render()
+  assert.equal(opened.length, 6, '代码模式的实际内层画布写入也会触发')
+  workspace.panels = []
+  view.toolCalls = { ...view.toolCalls, nested: { ...view.toolCalls.nested, status: 'completed' } }
+  render()
+  assert.equal(opened.length, 6, '同一工具的完成更新不重开')
+
+  refs.length = 0
+  workspace.panels = []
+  view.status = 'idle'
+  render()
+  assert.equal(opened.length, 6, '重新进入已结束的历史不会自动展开')
+})
+
+test('approval and question prompts take priority while the send acknowledgement is pending', async () => {
   const Composer = () => null
+  const sent: unknown[][] = [], expertChanges: string[] = []
+  let selectionSyncs = 0, recoveries = 0
   const Transcript = () => null, Canvas = () => null
   let remote = false
   const canvas = {
+    syncSelection: async () => { selectionSyncs++ },
     selected: { s: { nodeIds: ['empty-html'] } as CanvasSelection },
     documents: { s: { nodes: [{ id: 'empty-html', type: 'html', empty: true }, { id: 'note-a', type: 'text', title: '文本容器', content: '故事方案\n猫咪侦探' }, { id: 'note-b', type: 'text', title: '文本容器', content: '镜头拆解\n雨夜追踪' }] } },
     select(sessionId: string, nodeIds: string[] = [], focusedNodeId?: string) {
@@ -316,7 +529,7 @@ test('approval and question prompts take priority while the send acknowledgement
       canvas.selected.s = { nodeIds, ...(focusedNodeId ? { focusedNodeId } : {}) }
     },
   }
-  const view = { id: 's', cwd: '/w', title: 'Test', status: 'running', tasks: [], plan: [], messages: [], files: [], mode: 'auto',
+  const view = { id: 's', cwd: '/w', title: 'Test', status: 'running', tasks: [], plan: [], messages: [], toolCalls: {}, files: [], mode: 'auto',
     queue: { submittingId: 'q', dispatchingId: 'q', preparing: false, paused: false, messages: [] }, ask: null as object | null, question: null as object | null }
   const dependencies: Record<string, unknown> = {
     react: { useCallback: (callback: unknown) => callback, useEffect() {}, useLayoutEffect() {}, useMemo: (factory: () => unknown) => factory(), useRef: () => ({ current: null }), useState: () => [null, () => {}] },
@@ -325,12 +538,12 @@ test('approval and question prompts take priority while the send acknowledgement
     'react-router': { useNavigate: () => () => {}, useParams: () => ({ id: 's' }) },
     '@/widgets/capabilities/useSessionSkillCommands': { useSessionSkillCommands: () => [] },
     '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show() {} }) },
-    '@/features/workspace/useContextPanel': { useContextPanel: () => ({ visible: false, show() {}, showBrowser() {}, openFile() {}, restore() {}, scope: { accountId: '', sessionId: 's' }, view: { navigation: null } }) },
+    '@/features/workspace/useContextPanel': { useContextPanel: () => ({ visible: false, panels: ['canvas'], show() {}, showBrowser() {}, openFile() {}, restore() {}, scope: { accountId: '', sessionId: 's' }, view: { navigation: null } }) },
     '@/shared/session-ui-state': { readSessionUiState: () => ({}), writeSessionUiState() {} },
     '@/shared/prefs/store': { usePrefs: (select: (state: any) => unknown) => select({ designChatSide: 'right', designChatWidth: 420, update() {} }) },
     '@/entities/account/store': { useAuth: (select: (state: unknown) => unknown) => select({ account: null }) },
     '@/features/projects/store': { useProjects: (select: (state: unknown) => unknown) => select({ projects: [] }) },
-    '@/features/sessions/store': { useSessions: (select: (state: unknown) => unknown) => select({ views: { s: view }, sessions: [], ready: true }) },
+    '@/features/sessions/store': { useSessions: (select: (state: unknown) => unknown) => select({ views: { s: view }, sessions: [], ready: true, send: async (...args: unknown[]) => { sent.push(args) }, setExpert: async (_id: string, id: string) => { expertChanges.push(id); Object.assign(view, { expertId: id }) }, recoverExpert: async () => { recoveries++; Object.assign(view, { expertId: '', pendingExpertSwitch: false }) } }) },
     '@/features/settings/store': { useSettings: (select: (state: unknown) => unknown) => select({ config: { models: { all: [] } }, loading: false }) },
     '@/features/sessions/ConversationComposer': { ConversationComposer: Composer },
     '@/features/design-canvas/canvas-groups': {
@@ -346,7 +559,9 @@ test('approval and question prompts take priority while the send acknowledgement
       styleQuestionOf: () => undefined,
       styleCardVisible: (_view: unknown, input: { submitting: boolean; assistantRequestedStyle: boolean; styleGateWaiting: boolean }) => input.styleGateWaiting || (!input.submitting && input.assistantRequestedStyle),
     },
+    '@/features/sessions/initial-design-preferences': { withDesignPreferences: (text: string) => text, designPreferencesKey: () => '' },
     '@/features/sessions/session-status': {
+      isDesignExecutor,
       hasPendingStyleChoice: (calls?: Record<string, { name?: string; status?: string }>, selectedEmptyHtml = false) => Object.values(calls ?? {}).some(call => ['pending', 'in_progress'].includes(call.status ?? '') && (/design_await_style_choice|canvas_create_html/.test(call.name ?? '') || (selectedEmptyHtml && /canvas_get_selection/.test(call.name ?? '')))),
     },
   }
@@ -364,6 +579,11 @@ test('approval and question prompts take priority while the send acknowledgement
     if (node.type === Composer) return node as ReactElement<{ disabled?: boolean; controlsDisabled?: boolean; appearance?: string; selectedCanvasNodes?: { id: string; title: string; preview?: string }[]; onDismissCanvasNode?: (id: string) => void }>
     return Children.toArray(node.props.children).map(findComposer).find(Boolean)
   }
+  Object.assign(view, { initializing: true })
+  assert.equal(findComposer(module.exports.SessionPage!())?.props.disabled, true, '首条消息未确认前不允许第二次发送')
+  assert.equal(findComposer(module.exports.SessionPage!())?.props.controlsDisabled, true, '首条消息未确认前不允许配置竞态')
+  assert.equal(activity(), 'submitting', '初始化期间继续显示提交进度')
+  Object.assign(view, { initializing: false })
   assert.equal(activity(), 'submitting')
   assert.equal(findComposer(module.exports.SessionPage!())?.props.appearance, 'default', '普通会话保留紧凑输入框')
   view.ask = {}
@@ -381,6 +601,7 @@ test('approval and question prompts take priority while the send acknowledgement
 
   Object.assign(view, {
     status: 'error',
+    expertId: 'monkeyai-design',
     design: { designType: 'slide_deck', localDesignPath: '.monkeyai/design/s' },
     messages: [{ id: 'a', role: 'assistant', parts: [{ type: 'text', text: '请先选择一个设计风格' }] }],
     queue: { ...view.queue, submittingId: null },
@@ -413,6 +634,12 @@ test('approval and question prompts take priority while the send acknowledgement
     ],
   })
   assert.equal(hasStyleCard(module.exports.SessionPage!()), true, 'a trailing assistant event or interruption must not discard the pending style choice')
+  const designState = (view as any).design
+  Object.assign(view, { expertId: '' })
+  assert.equal(hasStyleCard(module.exports.SessionPage!()), false, 'coding does not inherit design approval gates from old history')
+  assert.equal(findComposer(module.exports.SessionPage!())?.props.appearance, 'canvas', 'coding keeps the task canvas mounted')
+  assert.equal((view as any).design, designState, 'changing executor preserves the original task design identity')
+  Object.assign(view, { expertId: 'monkeyai-design' })
   Object.assign(view, {
     status: 'running',
     messages: [
@@ -451,4 +678,37 @@ test('approval and question prompts take priority while the send acknowledgement
   assert.equal(typeof history.props.onOpenFile, 'function')
   assert.equal(history.props.onReuseMessage, undefined)
   assert.ok('design' in view && view.design, 'the original session keeps its design metadata')
+  const findRecovery = (node: ReactNode, label = 'capabilities.experts.useGeneral'): ReactElement<Record<string, any>> | undefined => {
+    if (!isValidElement<{ children?: ReactNode }>(node)) return
+    if (node.props.children === label) return node as ReactElement<Record<string, any>>
+    return Children.toArray(node.props.children).map(child => findRecovery(child, label)).find(Boolean)
+  }
+  assert.equal(findRecovery(rendered)?.props.disabled, true, '待响应交互期间不能切换专家')
+  Object.assign(view, { status: 'idle', ask: null, queue: { ...view.queue, submittingId: null } })
+  const recovery = findRecovery(module.exports.SessionPage!())!
+  assert.equal(recovery.props.disabled, false)
+  recovery.props.onClick()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(expertChanges, [''])
+  const ordinary = module.exports.SessionPage!()
+  const composer = find(ordinary, Composer)!
+  assert.ok(composer, '切回通用后保留画布也能远程聊天')
+  assert.equal(composer.props.appearance, 'default')
+  assert.equal(composer.props.selectedCanvasNodes, undefined)
+  assert.equal(find(ordinary, Canvas), undefined)
+  assert.equal(find(ordinary, Transcript)?.props.view.design, undefined)
+  await composer.props.onSubmit('继续普通任务', [])
+  assert.equal(selectionSyncs, 0)
+  assert.equal(sent[0]?.[1], '继续普通任务')
+  assert.equal(sent[0]?.[3], undefined)
+  assert.equal((view as any).design, designState, '界面副本不能删除原画布')
+  Object.assign(view, { expertId: 'monkeyai-design', pendingExpertSwitch: true })
+  const retry = findRecovery(module.exports.SessionPage!(), 'session.retry')!
+  assert.equal(retry.props.disabled, false)
+  retry.props.onClick()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(recoveries, 1, '未知结果只做状态读回')
+  assert.deepEqual(expertChanges, [''], '恢复不能重发专家切换请求')
+  assert.ok(find(module.exports.SessionPage!(), Composer))
+  assert.equal((view as any).design, designState)
 })

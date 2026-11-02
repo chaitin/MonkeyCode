@@ -1,10 +1,11 @@
 /**
  * [INPUT]: 依赖 ACP SDK、宿主端点、WebSocket 流和操作恢复协调器。
- * [OUTPUT]: 会话连接、请求预算与远程数据能力；超时经可选宿主记录方法、会话、传输类型与耗时；绑定和清理文件引用验证，建连前核验票据与文件域名，握手失败最多再核验一次。
+ * [OUTPUT]: 会话连接、当前界面语言透传、请求预算与远程数据能力；超时经可选宿主记录方法、会话、传输类型与耗时；绑定和清理文件引用验证，建连前核验票据与文件域名，握手失败最多再核验一次。
  * [POS]: 当前设备工作台到固定执行目标的 ACP 接缝；显示容器变化不改变连接。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import * as acp from '@agentclientprotocol/sdk'
+import i18next from 'i18next'
 import type { SessionMessageNotification, SessionStateNotification, SessionResourceState, SessionToolProgressNotification, SessionToolSummaryNotification, SkillPackagesChanged } from '@monkeyai/protocol'
 import { host } from '@/services/host'
 import { openWebSocket, webSocketStream } from './websocket-stream'
@@ -149,10 +150,20 @@ export function requestTimeout(method: string): number | null {
 
 type RequestOptions = Parameters<acp.ClientContext['request']>[2]
 
+/** 界面展示语言随请求发送，不改写持久恢复中的业务负载。 */
+export function withClientLanguage(method: string, params: unknown, language: string): unknown {
+  if (!language || !(method.startsWith('session/') || method.startsWith('_monkeyai/session/'))) return params
+  if (!params || typeof params !== 'object' || Array.isArray(params)) return params
+  const input = params as Record<string, unknown>
+  if (input._meta !== undefined && (!input._meta || typeof input._meta !== 'object' || Array.isArray(input._meta))) return params
+  return { ...input, _meta: { ...input._meta as Record<string, unknown>, clientLanguage: language } }
+}
+
 // 运行时活着但卡住时连接不会关闭，请求会永远挂起。这里给每个请求加上限时：
 // 超时只在本端拒绝，不触发断线重连（运行时可能只是忙），由调用方复位 loading 状态并提供重试。
 function withTimeouts(agent: acp.ClientContext, remote = false): acp.ClientContext {
   const request = (method: string, params?: unknown, options?: RequestOptions): Promise<unknown> => {
+    params = withClientLanguage(method, params, i18next.language)
     if (remote) {
       try { assertRemoteAcpRequestSize(method, params) } catch (error) { return Promise.reject(error) }
     }

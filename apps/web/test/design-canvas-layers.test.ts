@@ -57,6 +57,17 @@ test('image failure feedback compensates zoom and preserves retry and dismiss se
   t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
   const render = () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s' }))
   await React.act(async () => render())
+  await t.test('keyboard events targeting window or document do not throw', async () => {
+    const errors: unknown[] = []
+    const onError = (event: ErrorEvent) => { errors.push(event.error) }
+    window.addEventListener('error', onError)
+    try {
+      await React.act(async () => {
+        for (const target of [window, document]) target.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Shift', bubbles: true }))
+      })
+      assert.deepEqual(errors, [])
+    } finally { window.removeEventListener('error', onError) }
+  })
   for (const zoom of [4, 0.5]) {
     await React.act(async () => navigationProps.onView({ x: 0, y: 0 }, zoom, 'custom'))
     const failure = container.querySelector('.design-image-failure') as HTMLElement

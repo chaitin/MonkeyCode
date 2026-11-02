@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖注入的会话读写、历史加载与入队入口，以及附件、画布选区和持久操作服务。
- * [OUTPUT]: 提供 createSessionSender；发送前确保区间已到最新，记录本地提交、上传进度和一次贴底请求。
+ * [OUTPUT]: 提供 createSessionSender；发送前确保区间已到最新，远程设计执行只读，远程普通任务不查询本机画布；记录本地提交、上传进度和一次贴底请求。
  * [POS]: 会话发送编排；store 注入状态边界。贴底请求由转录消费，不随入队完成清除。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -9,6 +9,9 @@ import type { CanvasNodeReference, QueueInputAttachment, SessionQueueRequest } f
 import { clientOperations } from '@/services/acp/operations'
 import { queueAttachments, type AttachmentUploadProgress } from '@/services/acp/uploads'
 import { designCall } from '@/services/design'
+import { windowTarget } from '@/services/host'
+import { ErrorCode } from '@monkeyai/protocol'
+import { isDesignExecutor } from './session-status'
 import type { LocalSubmission, SessionView } from './types'
 
 interface Options {
@@ -28,6 +31,8 @@ export function createSessionSender(options: Options) {
     if (!options.current(current)) throw new Error('Account changed')
     const latest = options.view(id)
     if (!latest) throw new Error('Session not found')
+    const remote = windowTarget()?.transport === 'relay'
+    if (remote && isDesignExecutor(latest)) throw new Error(ErrorCode.remoteHostUnsupported)
     if (latest.historyError) throw new Error(latest.historyError)
     const queueId = messageId ?? crypto.randomUUID()
     // 上传和入队前先占位；贴底请求单独保留，不能依赖 React 可能合并掉的 sending 中间状态。
@@ -36,7 +41,7 @@ export function createSessionSender(options: Options) {
     const onUpload = (upload: AttachmentUploadProgress) => { if (options.current(current)) options.patch(id, v => v.submission?.id === queueId ? { ...v, submission: { ...v.submission, upload } } : v) }
     try {
       // 画布图片沿用设计能力的文件引用，节点 ID 让消息里的画布节点对上附件。
-      const selected = options.view(id)?.design ? await designCall<QueueInputAttachment[]>('canvas_selected_sources', { sessionId: id }).catch(() => []) : []
+      const selected = !remote && options.view(id)?.design ? await designCall<QueueInputAttachment[]>('canvas_selected_sources', { sessionId: id }).catch(() => []) : []
       await options.queue({ sessionId: id, action: 'add', id: queueId, text, attachments: [...queueAttachments(attachments), ...selected], ...(canvasNodes.length ? { canvasNodes } : {}), sendIfIdle: true }, { onUpload })
       if (options.current(current)) await clientOperations.acknowledgeCreation(id)
     } finally {

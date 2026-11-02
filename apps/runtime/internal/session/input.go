@@ -41,7 +41,23 @@ func (m *Manager) currentSubmission(s *LiveSession, sub *submission) error {
 	return nil
 }
 
+// setInputStage 广播客户端正在做的准备步骤。空步骤表示这段准备结束。交出去之后不再留着。
+func (m *Manager) setInputStage(s *LiveSession, sub *submission, stage string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if s.submission != sub || sub.stage == stage {
+		return
+	}
+	sub.stage = stage
+	if stage != "" {
+		sub.preparing = true
+	}
+	m.notifyQueue(s)
+}
+
 func (m *Manager) prepareInput(ctx context.Context, s *LiveSession, text string, files []store.QueuedAttachment, sub *submission) error {
+	// 准备结束或失败都收掉步骤，避免交出去之后还显示客户端自己的动作。
+	defer func() { m.setInputStage(s, sub, "") }()
 	// 用户点名的技能（"/名字"）：先确认它启用且只有一个，资源准备完再核对没变，发送前等它在引擎里就绪
 	requested, err := m.requestedSkill(s, text)
 	if err != nil {
@@ -58,6 +74,12 @@ func (m *Manager) prepareInput(ctx context.Context, s *LiveSession, text string,
 		if !requested.same(prepared) {
 			return errors.New("技能已变化，请重新选择")
 		}
+	}
+	m.mu.Lock()
+	inactive := !isActive(s)
+	m.mu.Unlock()
+	if inactive {
+		m.setInputStage(s, sub, "session")
 	}
 	if err := m.ensureActive(sub.ctx, s); err != nil {
 		return err
@@ -76,6 +98,9 @@ func (m *Manager) prepareInput(ctx context.Context, s *LiveSession, text string,
 	if problem != "" {
 		return errors.New(problem)
 	}
+	if len(files) > 0 {
+		m.setInputStage(s, sub, "files")
+	}
 	for _, file := range files {
 		info, err := os.Stat(filepath.Join(cwd, filepath.FromSlash(file.Path)))
 		if err != nil || !info.Mode().IsRegular() {
@@ -83,7 +108,7 @@ func (m *Manager) prepareInput(ctx context.Context, s *LiveSession, text string,
 		}
 	}
 	if requested != nil {
-		m.markPreparing(s, sub)
+		m.setInputStage(s, sub, "skill")
 		if err := m.waitForRequestedSkill(sub.ctx, s, text, requested.version); err != nil {
 			return err
 		}
@@ -92,6 +117,7 @@ func (m *Manager) prepareInput(ctx context.Context, s *LiveSession, text string,
 	task := s.resourceTask
 	m.mu.Unlock()
 	if task != nil {
+		m.setInputStage(s, sub, "resources")
 		select {
 		case <-task:
 		case <-sub.ctx.Done():

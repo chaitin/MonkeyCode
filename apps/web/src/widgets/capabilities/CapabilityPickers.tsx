@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖能力选择投影、当前对话的写入回调和凭证配置入口。
- * [OUTPUT]: 导出规则、技能、连接器和专家选择面板；技能显示成「显示名 /命令名」，专家和连接器有头像或图标时替换首字母，检索覆盖所有语言；连接器开启前检查凭证选择，有凭证可选却没定的在详情里列出来就地选。
- * [POS]: composer 能力菜单的交互视图；每次打开固定排序依据，状态实时更新，重开才重排；详情返回沿用本次顺序；派生专家保留原文与多语言检索来源。内置连接器共用本地化名称，没有可用凭证时才交回协调器打开配置。
+ * [OUTPUT]: 导出规则、技能、连接器和专家选择面板；技能显示成「显示名 /命令名」，远程设计专家保留可见并置灰；通用助理和设计专家固定在专家列表上方，不随选中重排，并使用内置头像，设计专家与侧栏、输入框共用小图，其他专家和连接器有头像或图标时替换首字母，检索覆盖所有语言；连接器开启前检查凭证选择，有凭证可选却没定的在详情里列出来就地选。
+ * [POS]: composer 能力菜单的交互视图；每次打开固定排序依据，状态实时更新，重开才重排；内置专家不参与这次重排；详情返回沿用本次顺序；派生专家保留原文与多语言检索来源。内置连接器共用本地化名称，没有可用凭证时才交回协调器打开配置。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { compareSkillNames, SKILL_BATCH_SIZE } from '@/features/settings/skill-library'
@@ -20,6 +20,7 @@ import { notifyError } from '@/shared/notify-error'
 import type { ExpertSummary, LocalizedText, ResourceOwnership, ResourcePreferenceChange } from '@monkeyai/protocol'
 import { ResourceSwitch } from '@/features/settings/ResourceToggle'
 import { ResourceAvatar } from '@/features/settings/ResourceAvatar'
+import { windowTarget } from '@/services/host'
 import { SkillName } from '@/shared/ui/SkillName'
 import { describeTool } from '@/entities/tool-call/presentation'
 import type { CapabilityChoice, ToolConnection } from './capability-choices'
@@ -96,9 +97,10 @@ function Choice({ item, disabled, onChange }: { item: CapabilityChoice; disabled
 }
 
 /** 资源的首字母占位；服务端给了头像或图标就换成图片 */
-function Initial({ name, image }: { name: string; image?: { kind: 'expert' | 'connector'; id: string; path: string } }) {
+function Initial({ name, image }: { name: string; image?: { kind: 'expert' | 'connector'; id: string; path?: string } }) {
   const letter = <span className="capability-initial" aria-hidden="true">{name.slice(0, 1).toLocaleUpperCase()}</span>
-  return image ? <ResourceAvatar {...image} className="capability-initial capability-avatar" fallback={letter} /> : letter
+  const design = image?.kind === 'expert' && image.id === 'monkeyai-design'
+  return image ? <ResourceAvatar {...image} variant="compact" className={`capability-initial capability-avatar${design ? ' capability-avatar-design' : ''}`} fallback={letter} /> : letter
 }
 
 const matches = (item: Pick<CapabilityChoice, 'name' | 'description' | 'search'> & LocalizedText, query: string) => (item.search ?? resourceSearchText(item)).toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())
@@ -326,13 +328,19 @@ export function ExpertPanel({ experts, value, onSelect, ...props }: PanelProps &
 }) {
   const { t } = useTranslation()
   const [query, setQuery] = useState('')
+  const remote = windowTarget()?.transport === 'relay'
   const general: ExpertSummary = { id: '', name: t('home.generalExpert'), description: t('home.generalExpertHint'), skills: [] }
-  const { ordered } = useMenuOrder([general, ...experts].map(expert => inheritLocalization({ ...expert, selected: expert.id === value }, expert)), selectedFirst)
-  const visible = ordered.filter(e => matches(e, query))
-  const option = (expert: ExpertSummary) => <DropdownMenuRadioItem key={expert.id} value={expert.id} disabled={props.disabled} closeOnClick={false} label={expert.name} className="capability-choice" title={expert.description}>
-    <Initial name={expert.name} image={expert.avatar_path ? { kind: 'expert', id: expert.id, path: expert.avatar_path } : undefined} />
+  const mark = (expert: ExpertSummary) => inheritLocalization({ ...expert, selected: expert.id === value }, expert)
+  // 内置两位固定在列表上方。选中别的专家、重开菜单，都不能把他们挤下去。
+  const design = experts.find(expert => expert.id === 'monkeyai-design')
+  const pinned = [general, ...(design ? [design] : [])].map(mark)
+  const { ordered } = useMenuOrder(experts.filter(expert => expert.id !== 'monkeyai-design').map(mark), selectedFirst)
+  const pinnedVisible = pinned.filter(e => matches(e, query))
+  const others = ordered.filter(e => matches(e, query))
+  const option = (expert: ExpertSummary) => <DropdownMenuRadioItem key={expert.id || 'general'} value={expert.id} disabled={props.disabled || (remote && expert.id === 'monkeyai-design')} closeOnClick={false} label={expert.name} className="capability-choice" title={remote && expert.id === 'monkeyai-design' ? t('design.remoteUnavailable') : expert.description}>
+    <Initial name={expert.name} image={{ kind: 'expert', id: expert.id, path: expert.avatar_path }} />
     <span className="min-w-0 flex-1"><span className="capability-name">{expert.name}</span>
-      <span className="capability-description">{expert.description}</span><OriginLabel resource={expert} />
+      <span className="capability-description">{remote && expert.id === 'monkeyai-design' ? t('design.remoteUnavailable') : expert.description}</span><OriginLabel resource={expert} />
       {expert.skills.length > 0 && <span className="capability-description" title={expert.skills.map(s => s.name).join('、')}>{t('capabilities.experts.includes', { names: expert.skills.map(s => s.name).join('、') })}</span>}
     </span>
   </DropdownMenuRadioItem>
@@ -340,10 +348,12 @@ export function ExpertPanel({ experts, value, onSelect, ...props }: PanelProps &
   return <Panel section="experts" onManage={props.onManage}>
     <Search section="experts" query={query} onChange={setQuery} />
     <div className="capability-list">
-      <DropdownMenuRadioGroup value={value} aria-label={t('capabilities.experts.title')} onValueChange={id => onSelect(String(id))}>
-        {visible.map(option)}
+      {pinnedVisible.length > 0 && others.length > 0 && <p className="capability-section-label">{t('capabilities.experts.pinned')}</p>}
+      <DropdownMenuRadioGroup value={value} aria-label={t('capabilities.experts.title')} onValueChange={id => { if (!remote || id !== 'monkeyai-design') onSelect(String(id)) }}>
+        {pinnedVisible.map(option)}
+        {others.map(option)}
       </DropdownMenuRadioGroup>
-      {!visible.length && <p className="capability-empty">{t('capabilities.noMatches')}</p>}
+      {!pinnedVisible.length && !others.length && <p className="capability-empty">{t('capabilities.noMatches')}</p>}
     </div>
   </Panel>
 }

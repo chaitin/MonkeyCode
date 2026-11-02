@@ -1,5 +1,5 @@
 // [INPUT]: 依赖会话存储、队列与客户端订阅。
-// [OUTPUT]: 保存状态和配置版本，返回落盘错误；输入确认、状态和任务变化同步列表摘要，大正文通过修订补读。
+// [OUTPUT]: 保存状态和配置版本，返回落盘错误；输入确认、状态、任务和专家变化同步列表摘要，大正文通过修订补读。
 // [POS]: 内存会话与持久投影的同步边界。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
@@ -131,7 +131,8 @@ func (m *Manager) writeState(s *LiveSession, patch store.StatePatch, finish bool
 	}
 	_, statusChanged := patch["status"]
 	_, tasksChanged := patch["tasks"]
-	if finish || statusChanged || tasksChanged {
+	_, expertChanged := patch["expertId"]
+	if finish || statusChanged || tasksChanged || expertChanged {
 		m.notifySummary(s, params)
 	}
 	return nil

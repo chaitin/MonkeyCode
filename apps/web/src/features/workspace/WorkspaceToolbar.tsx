@@ -1,10 +1,10 @@
 /**
  * [INPUT]: 依赖共享 UI、工作区路径函数与宿主文件定位接口。
- * [OUTPUT]: 提供WorkspaceToolbar 和 WorkspaceViewModes，提供路径导航与展示模式切换。
+ * [OUTPUT]: 提供路径导航、同一行的扩展操作与展示模式切换。
  * [POS]: workspace 文件及改动页共用工具栏；读取和刷新动作由调用方注入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import type { ComponentProps } from 'react'
+import type { ComponentProps, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { ArrowLeft01Icon, ArrowRight01Icon, Download04Icon, Folder01Icon, FolderOpenIcon, MoreHorizontalIcon, RefreshIcon } from '@hugeicons/core-free-icons'
@@ -24,8 +24,9 @@ function IconAction({ label, icon, onClick, disabled, busy }: { label: string; i
   </Tooltip>
 }
 
-export function WorkspaceToolbar({ cwd, path = '', current = true, currentLabel, onNavigate, onBack, backLabel, backDisabled, onRefresh, loading = false, revealPath, onDownload, downloading }: {
+export function WorkspaceToolbar({ cwd, path = '', current = true, currentLabel, onNavigate, onBack, backLabel, backDisabled, onRefresh, loading = false, revealPath, onDownload, downloading, actions }: {
   cwd: string
+  actions?: ReactNode
   onDownload?(): void
   downloading?: boolean
   path?: string
@@ -70,6 +71,7 @@ export function WorkspaceToolbar({ cwd, path = '', current = true, currentLabel,
     <div className="workspace-toolbar-actions">
       {onDownload && <IconAction icon={Download04Icon} label={t('files.download')} disabled={downloading} onClick={onDownload} />}
       {host.kind === 'electron' && revealPath !== undefined && <IconAction icon={FolderOpenIcon} label={t('files.reveal')} onClick={() => void host.revealInFolder(workspaceAbsolutePath(revealPath, cwd)).catch(error => notifyError(error))} />}
+      {actions}
       <IconAction icon={RefreshIcon} label={t('files.refresh')} busy={loading} disabled={loading} onClick={onRefresh} />
     </div>
   </div>

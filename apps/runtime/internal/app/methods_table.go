@@ -147,6 +147,11 @@ var methodFields = map[string][]fieldRule{
 		{Key: "change", Type: "object"},
 		{Key: "_meta", Type: "object", Optional: true},
 	},
+	"_monkeyai/session/expert/set": {
+		{Key: "sessionId", Type: "string"},
+		{Key: "expertId", Type: "string"},
+		{Key: "_meta", Type: "object", Optional: true},
+	},
 	"_monkeyai/session/model/set": {
 		{Key: "sessionId", Type: "string"},
 		{Key: "model", Type: "string"},

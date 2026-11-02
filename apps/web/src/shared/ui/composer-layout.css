@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖输入框的显式 appearance、展开状态、换算到 fixed 包含块的内容区边界与圆角，以及全局设计变量。
- * [OUTPUT]: 提供顶部内容行、实时画布选区提示、选区叉按钮不收缩、画布外观、展开浮层和缩略图布局，新建任务保留项目选择底栏，工具栏按卡片宽度适配。
+ * [OUTPUT]: 提供顶部内容行、实时画布选区提示、选区叉按钮不收缩、画布外观、展开浮层和缩略图布局，新建任务保留项目选择底栏，工具栏按卡片宽度适配。创建任务、普通会话与画布的回形针只显示 14px 图标，与右侧展开按钮共用 32px 点击区域。普通会话的回形针与展开按钮共用顶部独立一行，光标与正文从下一行开始；创建任务和画布与类型标签同一行。已有对话里这两个图标贴近输入框边缘，光标跟着上移，底栏不动。附件缩略图另起一行并与添加按钮左对齐。
  * [POS]: 共享 composer.css 导入的输入区域布局；队列独立于展开和附件按钮的定位区域。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -81,18 +81,24 @@
 }
 /* -- 顶部内容正常占位，类型和附件不再叠加输入区的顶部留白。 -- */
 .conversation-composer[data-canvas-layout] .composer-header {
-  flex-direction: row;
-  align-items: flex-start;
-  gap: 8px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
   padding: var(--composer-canvas-inset) calc(var(--composer-canvas-inset) + 2.5rem) 8px var(--composer-canvas-inset);
 }
-.conversation-composer[data-canvas-layout] .composer-header-content {
+.conversation-composer .composer-header-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.conversation-composer .composer-header-content {
   display: flex;
   flex: 1;
   flex-direction: column;
   justify-content: center;
   gap: 8px;
-  min-height: var(--composer-attachment-size);
+  min-height: 32px;
 }
 .conversation-composer[data-canvas-layout] .composer-toolbar {
   margin-top: auto;
@@ -113,6 +119,23 @@
 .conversation-composer[data-canvas-layout] .composer-attachment:hover {
   border-color: color-mix(in srgb, var(--foreground) 32%, var(--border));
   background: color-mix(in srgb, var(--muted) 48%, transparent);
+}
+/* 回形针与展开入口只留图标；画布节点里的素材槽仍保留虚线框。 */
+.conversation-composer .composer-header .composer-attachment {
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted-foreground);
+}
+.conversation-composer .composer-header .composer-attachment:hover {
+  background: var(--muted);
+  color: var(--foreground);
+}
+.conversation-composer .composer-header .composer-attachment-icon {
+  width: 14px;
+  height: 14px;
 }
 .conversation-composer[data-canvas-layout] .composer-attachment-icon {
   width: 15px;
@@ -135,10 +158,34 @@
   top: var(--composer-canvas-inset);
   right: var(--composer-canvas-inset);
 }
-.conversation-composer:not([data-canvas-layout]) .composer-input,
-.conversation-composer:not([data-canvas-layout]) .composer-attachments,
-.conversation-composer:not([data-canvas-layout]) .composer-editing {
-  padding-right: 44px;
+/* 已有对话把图标收到边缘，并收掉腾出的上边距，光标跟着上移，底栏不动。 */
+.chat-column > .conversation-composer:not([data-new-session]) .composer-header {
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+.chat-column > .conversation-composer:not([data-new-session]) .composer-header .composer-attachment {
+  position: relative;
+  left: -4px;
+}
+.chat-column > .conversation-composer[data-canvas-layout]:not([data-new-session]) .composer-header .composer-attachment {
+  left: -12px;
+}
+.chat-column > .conversation-composer:not([data-new-session]) .composer-expand {
+  top: 4px;
+  right: 4px;
+}
+/* 顶部工具行正常占位，光标和正文不能与两侧图标挤在同一行。 */
+.conversation-composer:not([data-canvas-layout]) .composer-header {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  padding: 8px 48px 8px 8px;
+}
+.conversation-composer:not([data-canvas-layout]) .composer-input {
+  padding-top: 0;
+}
+.conversation-composer:not([data-canvas-layout]) .composer-header > .composer-attachments {
+  padding: 0;
 }
 .conversation-composer[data-canvas-layout]:not([data-new-session]) .composer-footnote {
   display: none;
@@ -148,11 +195,31 @@
   border: 0;
 }
 .conversation-composer[data-canvas-layout] .design-selection-chip {
+  height: var(--composer-attachment-size);
+  align-self: center;
+  gap: 0;
   max-width: 100%;
   margin: 0;
+  padding: 0 4px 0 12px;
+}
+.conversation-composer[data-canvas-layout] .design-selection-chip button {
+  width: auto;
+  min-width: 28px;
+  height: 28px;
+  margin: 0;
+  padding: 0 8px 0 10px;
+  border-radius: 8px;
+  background: transparent;
 }
 .conversation-composer[data-canvas-layout] .composer-attachments {
   padding: 0;
+  gap: 8px;
+}
+.conversation-composer[data-canvas-layout] .composer-header > .composer-attachments {
+  width: 100%;
+}
+.conversation-composer[data-canvas-layout] .composer-file-image .attachment-image[data-variant='thumb'] {
+  border-radius: 10px;
 }
 /* 展开态：在页面内容区内居中，面板尺寸与遮罩使用同一组边界。
    层级压在菜单/提示浮层（z-index 50）之下，展开时工具条上弹的菜单和提示才不会被面板盖住。 */

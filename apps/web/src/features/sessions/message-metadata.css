@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 共享主题、活动动效与消息页脚的 DOM 结构。
- * [OUTPUT]: 消息时间、复制入口、运行活动行和等待反馈的样式。
+ * [OUTPUT]: 消息时间、复制入口、运行活动行和等待反馈的样式；细点九宫格保留步骤节点与文字对齐。
  * [POS]: MessageMetadata 的样式入口；活动行与执行步骤节点对齐。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -33,8 +33,8 @@
   opacity: 0.7;
   transition: opacity 120ms ease;
 }
-/* 运行中的活动行：四点阵 + 动词 + 整轮用时 + 已输出字数（或多久没有新内容），各段之间用间隔点连起来。
-   太久没有新内容时四点阵和动词换成琥珀色，和输入框状态行的等待色一致。 */
+/* 运行中的活动行：九宫格 + 动词 + 整轮用时 + 已输出字数（或多久没有新内容），各段之间用间隔点连起来。
+   太久没有新内容时九宫格和动词换成琥珀色，和输入框状态行的等待色一致。 */
 .message-activity {
   --activity-warning: #98601a;
   --activity-warning-glint: #d6b27e;
@@ -48,9 +48,10 @@
   --activity-warning: #deb57b;
   --activity-warning-glint: #8a6a3e;
 }
-/* 四点阵的中心对齐执行过程步骤节点那一列（距左 11px） */
+/* 九宫格收至 14px，两侧各留 4px：中心仍距左 11px，后面的文字也不挪位。 */
 .message-activity .activity-glyph {
-  margin-left: 5px;
+  margin-left: 4px;
+  margin-right: 4px;
 }
 .message-activity-verb {
   font-weight: var(--weight-medium);
@@ -60,7 +61,7 @@
   margin-right: 7px;
   opacity: 0.6;
 }
-/* 在等用户：没有东西在跑，四点阵停下并退成灰色 */
+/* 在等用户：没有东西在跑，九宫格停下并退成灰色 */
 .message-activity[data-paused] .activity-glyph {
   color: var(--muted-foreground);
 }

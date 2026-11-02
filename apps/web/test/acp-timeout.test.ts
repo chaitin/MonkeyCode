@@ -59,6 +59,7 @@ function service(reportAcpTimeout?: HostApi['reportAcpTimeout']) {
   new Function('require', 'exports', 'module', compile('../src/services/acp/index.ts'))(
     (id: string) => {
       if (id === '@agentclientprotocol/sdk') return acp
+      if (id === 'i18next') return require('i18next')
       if (id === './websocket-stream') return websocketStream
       if (id === './operations') return { attachOperations() {}, clientOperations: { detach() {} } }
       if (id === './uploads') return { clientUploads: { attach() {}, detach() {} } }

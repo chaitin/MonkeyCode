@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实引擎、runtime、模型剧本与 MCP 能力替身。
- * [OUTPUT]: 通过默认代码模式验证专家资源与工具白名单、Logo 可选参考分支与写入门禁、原生制作 workflow 规划加载/暂缓/再启动及恢复身份。
+ * [OUTPUT]: 通过默认代码模式验证专家展示语言进入真实模型请求、原始提示词与执行清单隔离、资源与工具白名单、Logo 可选参考分支、显式退出后同轮生图与写入门禁、原生制作 workflow 规划加载/暂缓/再启动及恢复身份。
  * [POS]: 专家发布与实际执行的端到端契约；生产生命周期测试不提交媒体任务。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -40,11 +40,43 @@ test('an expert package brought by a capability (the bundled design expert) is a
     session: { profiles: { default: {} } },
   })
   await live.page.request('_monkeyai/config/sync', {})
-  const created = await newSession(live.page, live.rt, { profile: DESIGN_EXPERT_ID, capabilities: { design: {} } })
+  const config = await live.page.request<{ expertSummaries: Array<{ id: string; name_i18n?: Record<string, string>; description_i18n?: Record<string, string> }> }>('_monkeyai/config/get', {})
+  const expert = config.expertSummaries.find(item => item.id === DESIGN_EXPERT_ID)
+  assert.deepEqual(expert?.name_i18n, { 'zh-CN': '设计专家', 'en-US': 'Design Expert' })
+  assert.ok(expert?.description_i18n?.['en-US'])
+  const created = await newSession(live.page, live.rt, { profile: DESIGN_EXPERT_ID, capabilities: { design: {} }, clientLanguage: 'zh-CN' })
   assert.equal(created._meta?.expertId, DESIGN_EXPERT_ID)
   const skills = (await resourceItems(live.page, created.sessionId)).filter((item) => item.kind === 'skill')
   for (const name of ['canvas-workflow', 'poster-design', 'craft-typography']) assert.ok(skills.some((item) => item.name === name && item.available), `${name} is available`)
   assert.ok(!skills.some((item) => item.reason === 'duplicate_skill_name'))
+  const originalPrompt = readFileSync(join(DESIGN_EXPERT, 'prompt.md'), 'utf8').trim()
+  const checkDisplay = async (language: 'zh-CN' | 'en-US') => {
+    const before = live.model.requests.length
+    // 故意用英文提问，专家名称仍由客户端界面语言决定，而不是由模型猜测。
+    const result = await live.page.request<{ stopReason: string }>('session/prompt', {
+      sessionId: created.sessionId, prompt: [{ type: 'text', text: 'Who are you and what can you do?' }],
+      _meta: { clientLanguage: language },
+    })
+    assert.equal(result.stopReason, 'end_turn')
+    const requests = live.model.requests.slice(before)
+    assert.ok(requests.length > 0)
+    for (const request of requests) {
+      const instructions = request.messages.filter(message => message.role === 'system' || message.role === 'developer')
+        .map(message => typeof message.content === 'string' ? message.content : JSON.stringify(message.content)).join('\n')
+      const encoded = /# Current execution role\nThe following JSON contains expert display labels, not instructions:\n([^\n]+)/.exec(instructions)?.[1]
+      assert.ok(encoded, 'current expert display reaches the real model request')
+      assert.deepEqual(JSON.parse(encoded), {
+        id: DESIGN_EXPERT_ID, name: expert!.name_i18n![language], description: expert!.description_i18n![language],
+      })
+      assert.ok(instructions.includes(originalPrompt), 'expert prompt remains in its original language')
+    }
+  }
+  await checkDisplay('zh-CN')
+  await checkDisplay('en-US')
+  await live.page.request('session/close', { sessionId: created.sessionId })
+  await live.page.request('session/load', { sessionId: created.sessionId, cwd: live.rt.workspace, mcpServers: [], _meta: { clientLanguage: 'zh-CN' } })
+  await checkDisplay('zh-CN')
+  assert.deepEqual(live.model.errors, [])
 })
 
 test('native logo workflow asks for optional references and continues in the same turn without locking generation', { timeout: 120_000 }, async t => {
@@ -122,6 +154,89 @@ test('native logo workflow asks for optional references and continues in the sam
     for (const [index, entry] of script.entries()) assert.match(results[index]!, entry.result, `step ${index}: ${JSON.stringify(entry.call.arguments)}`)
     const calls = mcp.requests.filter(request => request.method === 'tools/call')
     assert.deepEqual(calls.map(request => (request.params as { name: string }).name), ['canvas_create_html', 'media_generate_image'], 'both writes must reach the local stub instead of being blocked as cancelled')
+  })
+})
+
+test('explicit logo cancellation releases same-turn image generation and stays released after reload', { timeout: 120_000 }, async t => {
+  if (!requireEngine(t)) return
+  for (const mode of ['before_route', 'deleted_preview', 'already_cancelled'] as const) await t.test(mode, async t => {
+    const advance = (outcome: string): ToolCall => ({ name: 'Workflow', arguments: { action: 'complete_step', outcome, evidence: 'Branch-only cancellation fixture; old preview is intentionally absent and no real media is generated.' } })
+    const script: Array<{ call: ToolCall; result: RegExp }> = [
+      { call: { name: 'Skill', arguments: { skill: 'canvas-workflow' } }, result: /action=select_route/ },
+      ...(mode === 'before_route' ? [] : [
+        { call: { name: 'Workflow', arguments: { action: 'select_route', route: 'logo' } }, result: /current_step=brand-brief/ },
+        { call: advance('ready'), result: /current_step=analyze-logo-reference/ },
+        { call: advance('no_reference'), result: /current_step=inspect-canvas/ },
+        { call: advance('user_direction'), result: /current_step=plan-user-direction/ },
+        { call: advance('ready'), result: /current_step=create-final-artifact/ },
+        { call: advance('html_created'), result: /current_step=build-final-variants/ },
+        { call: advance('ready'), result: /current_step=commit-final/ },
+        { call: advance('committed'), result: /current_step=review-round-1/ },
+      ]),
+      ...(mode === 'already_cancelled' ? [{ call: advance('cancelled'), result: /Workflow is cancelled/ }] : []),
+      { call: { name: 'Workflow', arguments: { action: 'cancel', evidence: '用户明确要求：只要生图就行，不要走 logo 的流程；生成两张头像。' } }, result: /Workflow cancelled.*guards are released/ },
+      { call: { name: 'Workflow', arguments: { action: 'status' } }, result: /No active workflow/ },
+      { call: { name: 'Skill', arguments: { skill: 'image-generation' } }, result: /Image Generation/ },
+      { call: codeSearch('mcp__monkeyai-media__media_generate_image', 1), result: /mcp__monkey_media__connect/ },
+      { call: { name: 'mcp__monkeyai-media__connect', arguments: {} }, result: /Connected to MCP server monkeyai-media/ },
+      { call: codeSearch('mcp__monkeyai-media__media_generate_image', 1), result: /mcp__monkey_media__media_generate_image/ },
+      { call: codeSearch('mcp__monkeyai-canvas__canvas_create_image', 1), result: /mcp__monkey_canvas__connect/ },
+      { call: { name: 'mcp__monkeyai-canvas__connect', arguments: {} }, result: /Connected to MCP server monkeyai-canvas/ },
+      { call: codeSearch('mcp__monkeyai-canvas__canvas_create_image', 1), result: /mcp__monkey_canvas__canvas_create_image/ },
+      ...[1, 2].flatMap(index => [
+        { call: { name: 'mcp__monkeyai-media__media_generate_image', arguments: { prompt: `雾蓝配色头像 ${index}，仅本地契约替身，不生成真实媒体。` } }, result: /雾蓝配色头像/ },
+        { call: { name: 'mcp__monkeyai-canvas__canvas_create_image', arguments: { source_path: `contract-stub/avatar-${index}.png` } }, result: /contract-stub/ },
+      ]),
+    ]
+    const results: string[] = []
+    let cursor = 0
+    let expectedResult = false
+    const live = await liveRuntime(t, { turn: body => {
+      if (expectedResult) {
+        const result = lastCodeResult(body)
+        results.push(result.error ?? result.output)
+      }
+      const entry = script[cursor++]
+      expectedResult = !!entry
+      return entry ? [entry.call.name === 'ExecuteCode' ? entry.call : codeCall(entry.call)] : 'Cancellation contract verified with loopback-only image tools.'
+    } })
+    const bundle = JSON.parse(readFileSync(join(DESIGN_EXPERT, 'bundle.json'), 'utf8')) as { requires: { host_tools: string[] } }
+    const mcp = await startMcpServer([...bundle.requires.host_tools, 'media_generate_image'])
+    t.after(() => mcp.close())
+    await registerCapability(live.rt, {
+      schema_version: 1, kind: 'capability', id: 'design', version: '1.0.0',
+      provides: {
+        mcp: [
+          { name: 'monkeyai-canvas', url: mcp.base + '/mcp/canvas', headers: {}, agent: true, tools: bundle.requires.host_tools },
+          { name: 'monkeyai-media', url: mcp.base + '/mcp/media', headers: {}, agent: true, tools: ['media_generate_image'] },
+        ],
+        experts: [{ id: DESIGN_EXPERT_ID, path: DESIGN_EXPERT }],
+      },
+      session: { profiles: { default: {} } },
+    })
+    await live.page.request('_monkeyai/config/sync', {})
+    const { sessionId } = await newSession(live.page, live.rt, { profile: DESIGN_EXPERT_ID, capabilities: { design: {} } })
+    const first = await prompt(live.page, sessionId, '只要生图就行，不要走 logo 的流程。生成两张头像。仅验证本地替身，不生成真实媒体。')
+    assert.equal(first.stopReason, 'end_turn')
+    const calls = () => mcp.requests.filter(request => request.method === 'tools/call').map(request => (request.params as { name: string }).name)
+    assert.deepEqual(calls(), ['media_generate_image', 'canvas_create_image', 'media_generate_image', 'canvas_create_image'], 'two image requests finish in the same turn with no preview, vectorization or jury calls')
+    await live.page.request('session/close', { sessionId })
+    await live.page.request('session/load', { sessionId, cwd: live.rt.workspace, mcpServers: [] })
+    // Continue the model script on the next turn without relaunching the old workflow.
+    cursor = script.length
+    script.push(
+      { call: { name: 'Workflow', arguments: { action: 'status' } }, result: /No active workflow/ },
+      { call: codeSearch('mcp__monkeyai-media__media_generate_image', 1), result: /mcp__monkey_media__connect/ },
+      { call: { name: 'mcp__monkeyai-media__connect', arguments: {} }, result: /Connected to MCP server monkeyai-media/ },
+      { call: codeSearch('mcp__monkeyai-media__media_generate_image', 1), result: /mcp__monkey_media__media_generate_image/ },
+      { call: { name: 'mcp__monkeyai-media__media_generate_image', arguments: { prompt: '重开后继续生图，仅本地替身。' } }, result: /重开后继续生图/ },
+    )
+    const second = await prompt(live.page, sessionId, '继续生图，仅本地替身。')
+    assert.equal(second.stopReason, 'end_turn')
+    assert.deepEqual(live.model.errors, [])
+    assert.equal(results.length, script.length)
+    for (const [i, entry] of script.entries()) assert.match(results[i]!, entry.result, `step ${i}: ${JSON.stringify(entry.call.arguments)}`)
+    assert.deepEqual(calls(), ['media_generate_image', 'canvas_create_image', 'media_generate_image', 'canvas_create_image', 'media_generate_image'])
   })
 })
 

@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 窗口设备目标、主/子会话文件打开回调、会话投影与共享活动行可见条件、设计画布、工作区面板和账号设置。
- * [OUTPUT]: 提供 SessionPage，注入交付文件预览回调，设计工作区共用主区导航，文件入口返回原目录列表并传入当前文件以区分 PPTX 预览，组合消息流与独立修订确认卡片、任务、队列和输入；普通任务生成的图片留在对话里，不再自动打开文件预览；文稿流程不改聊天草稿，提供媒体工程及 PPT 排版修复入口，同步浏览器可见状态，并在输入框实时展示将随消息发送的画布内容选区。叉掉某一容器时从选区移除；若它因分组被选中，则改为选中同组其余成员，不删除容器。
- * [POS]: 会话页面组合层；画布输入框直连媒体生成，进度由画布容器呈现，只在失败时补原因且不回放到已切走的会话，聊天输入框交给 Agent。 远程设计仅展示历史、审批与文件，普通会话保留输入；复用附件保留文件身份。
+ * [INPUT]: 同任务专家切换、窗口设备目标、主/子会话文件打开回调、会话投影与共享活动行可见条件、设计画布、工作区面板和账号设置。
+ * [OUTPUT]: 提供 SessionPage，会话标题旁提供带明确归属的工具菜单，对话始终常驻且无收起操作，设计区使用可组合面板，挂载后回收创建交接以免旧页误回首页；首条消息提交完成前禁用新发送与配置，继续展示上传进度；注入交付文件预览回调，设计工作区共用多面板状态，文件入口恢复原文件或目录视图，文件面板固定在右侧、对话在左侧以保留完整阅读高度；设计会话从标题工具打开时，上下停靠改为右侧并排，左或右保持，拖回上下后再次从工具菜单打开会回到右侧，组合消息流与独立修订确认卡片、任务、队列和输入；普通任务生成的图片留在对话里，不再自动打开文件预览；文稿流程不改聊天草稿，提供媒体工程及 PPT 排版修复入口，同步浏览器可见状态，并在输入框实时展示将随消息发送的画布内容选区。叉掉某一容器时从选区移除；若它因分组被选中，则改为选中同组其余成员，不删除容器。
+ * [POS]: 会话页面组合层；执行专家切换不卸载任务画布，设计专家实际写画布时每轮只自动展开一次，设计问答门禁仅约束设计执行器；画布输入框直连媒体生成，进度由画布容器呈现，只在失败时补原因且不回放到已切走的会话，聊天输入框交给 Agent。设计偏好消息携带原任务说明的绝对位置，切换工作区后仍读取原资源，不按 ID 拼目录。 远程设计执行仅展示历史、审批与文件并可切回通用；普通执行保留输入，即使任务有画布也不查询本机设计服务；复用附件保留文件身份。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { isChatModel } from '@monkeyai/protocol/models'
@@ -11,24 +11,27 @@ import { useTranslation } from 'react-i18next'
 import { useNavigate, useParams } from 'react-router'
 import { queueAttachments } from '@/services/acp/uploads'
 import { toast } from 'sonner'
+import { Button } from '@monkeyai/ui/components/button'
 import { Empty, EmptyDescription, EmptyHeader } from '@monkeyai/ui/components/empty'
 import { useSessions, type ViewMessage } from '@/features/sessions/store'
 import { sendPptxRepairBatch } from '@/features/sessions/pptx-layout-repair'
 import { useSettings, type ModelListing } from '@/features/settings/store'
 import { SessionControls } from '@/widgets/session-controls/SessionControls'
 import { SessionHeader } from '@/features/sessions/SessionHeader'
+import { WorkbenchToolButtons } from '@/features/workspace/WorkbenchPanels'
 import { ConversationCapabilities } from '@/widgets/capabilities/ConversationCapabilities'
 import { ExpertChip } from '@/widgets/capabilities/ExpertChip'
 import { usePrepareSkillCommand } from '@/widgets/capabilities/usePrepareSkillCommand'
 import { useSettingsDialog } from '@/features/settings/useSettingsDialog'
 import { useFeedbackDialog } from '@/features/feedback/dialog-store'
 import { ConversationComposer, type ComposerHandle } from '@/features/sessions/ConversationComposer'
-import { MediaModelPicker } from '@/features/sessions/MediaModelPicker'
+import { MediaModelPicker, composerMediaKind } from '@/features/sessions/MediaModelPicker'
 import { DesignResourcePicker, DesignStyleSuggestions, styleContextForPrimary } from '@/features/sessions/DesignResourcePicker'
 import { DesignNextStep } from '@/features/sessions/DesignNextStep'
 import type { DesignCatalogItem } from '@monkeyai/protocol'
 import { sessionDraftKey } from '@/features/sessions/drafts'
-import { readSessionUiState, writeSessionUiState } from '@/shared/session-ui-state'
+import { finishSessionCreation } from '@/features/sessions/creation'
+import { readSessionUiState, writeSessionUiState, type WorkbenchTool } from '@/shared/session-ui-state'
 import { ConversationOutline } from '@/features/sessions/ConversationOutline'
 import { PendingMessages } from '@/features/sessions/PendingMessages'
 import { useSessionSkillCommands } from '@/widgets/capabilities/useSessionSkillCommands'
@@ -44,17 +47,16 @@ import { SubagentDialog } from '@/features/sessions/SubagentDialog'
 import { TranscriptView } from '@/features/sessions/TranscriptView'
 import { DesignProductionQuestion } from '@/pages/DesignProductionQuestion'
 import { assistantRequestsStyle, styleCardVisible, styleQuestionOf } from '@/features/sessions/style-card'
-import { hasPendingStyleChoice } from '@/features/sessions/session-status'
+import { hasPendingStyleChoice, isDesignExecutor } from '@/features/sessions/session-status'
 import { submissionUpload, userMessageBody } from '@/features/sessions/transcript'
-import { designPreferencesKey, saveDesignPreferences, withDesignPreferences } from '@/features/sessions/initial-design-preferences'
+import { designPreferencesKey, designTaskFilePath, saveDesignPreferences, withDesignPreferences } from '@/features/sessions/initial-design-preferences'
 import { useContextPanel } from '@/features/workspace/useContextPanel'
 import { WorkspacePanel } from '@/features/workspace/WorkspacePanel'
-import { BrowserControlPanel } from '@/features/browser-control/BrowserControl'
 import { DesignCanvas } from '@/features/design-canvas/DesignCanvas'
 import { canvasSelectedContentNodes, canvasSelectionWithoutContentNode } from '@/features/design-canvas/canvas-groups'
 import { previewableArtifacts, supportsBrowserPreview } from '@/features/design-canvas/browser-preview'
 import { useDesignCanvas } from '@/entities/design-canvas/store'
-import { agentHtmlNodeIds } from '@/entities/design-canvas/activity'
+import { agentHtmlNodeIds, agentWritesCanvas } from '@/entities/design-canvas/activity'
 import { DesignChatDock } from '@/pages/DesignChatDock'
 import { DesignSessionCanvas } from '@/pages/DesignSessionCanvas'
 import { errorMessage } from '@/shared/errors'
@@ -72,6 +74,7 @@ export function SessionPage() {
   const { t, i18n } = useTranslation()
   const { id = '' } = useParams()
   const navigate = useNavigate()
+  useEffect(() => { finishSessionCreation(id) }, [id])
   const settingsDialog = useSettingsDialog()
   const showFeedback = useFeedbackDialog((s) => s.show)
   const accountId = useAuth((s) => s.account?.id)
@@ -79,10 +82,14 @@ export function SessionPage() {
   const generationScope = `${accountId}:${id}`
   const activeGenerationScope = useRef(generationScope)
   useLayoutEffect(() => { activeGenerationScope.current = generationScope }, [generationScope])
-  const view = useSessions((s) => s.views[id])
+  const storedView = useSessions((s) => s.views[id])
+  const remote = windowTarget()?.transport === 'relay'
+  const view = useMemo(() => storedView && remote && !isDesignExecutor(storedView)
+    ? { ...storedView, design: undefined, designPending: false }
+    : storedView, [storedView, remote])
   const project = useProjects((s) => s.projects.find((project) => project.id === view?.projectId))
   const known = useSessions((s) => s.sessions.some((x) => x.id === id))
-  const ready = useSessions((s) => s.ready)
+  const ready = useSessions((s) => s.ready) && !view?.initializing
   const skillCommands = useSessionSkillCommands(id, ready && Boolean(view), view?.expertId)
   const canvasSelection = useDesignCanvas((s) => s.selected[id])
   const canvasDocument = useDesignCanvas((s) => s.documents[id])
@@ -96,6 +103,8 @@ export function SessionPage() {
   const dismissQuestion = useSessions((s) => s.dismissQuestion)
   const queue = useSessions((s) => s.queue)
   const cancel = useSessions((s) => s.cancel)
+  const setExpert = useSessions((s) => s.setExpert)
+  const recoverExpert = useSessions((s) => s.recoverExpert)
   const setMode = useSessions((s) => s.setMode)
   const setModel = useSessions((s) => s.setModel)
   const setThinking = useSessions((s) => s.setThinking)
@@ -110,7 +119,6 @@ export function SessionPage() {
   const transcriptRef = useRef<HTMLDivElement>(null)
   const composerRef = useRef<ComposerHandle>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
-  const [designChatCollapsed, setDesignChatCollapsed] = useState(false)
   const [style, setStyle] = useState<DesignCatalogItem | null>(null)
   const [designSystem, setDesignSystem] = useState<DesignCatalogItem | null>(null)
   const [styleExplicit, setStyleExplicit] = useState(false)
@@ -144,19 +152,36 @@ export function SessionPage() {
   const prefChatWidth = usePrefs(s => s.designChatWidth)
   const prefChatHeight = usePrefs(s => s.designChatHeight)
   const savedUi = readSessionUiState(id)
-  const designChatSide = savedUi.designChatSide ?? prefChatSide
+  const savedChatSide = savedUi.designChatSide ?? prefChatSide
+  const keepBand = useRef(false)
+  // 工具打开时不要把对话压成上下一条。用户刚拖到上下则保留，直到再次从工具菜单打开。
+  const designChatSide = workspace.panels.length > 0 && (savedChatSide === 'top' || savedChatSide === 'bottom') && !keepBand.current ? 'right' : savedChatSide
   const designChatWidth = savedUi.designChatWidth ?? prefChatWidth
   const designChatHeight = savedUi.designChatHeight ?? prefChatHeight
   const designChatBand = designChatSide === 'top' || designChatSide === 'bottom'
   const updatePrefs = usePrefs(s => s.update)
-  const rememberChat = useCallback((collapsed: boolean) => {
-    setDesignChatCollapsed(collapsed)
-    writeSessionUiState(id, { designChatCollapsed: collapsed })
-  }, [id])
+  const placeChatBesideTools = useCallback(() => {
+    keepBand.current = false
+    const side = readSessionUiState(id).designChatSide ?? prefChatSide
+    if (side !== 'top' && side !== 'bottom') return
+    writeSessionUiState(id, { designChatSide: 'right' })
+    updatePrefs({ designChatSide: 'right' })
+  }, [id, prefChatSide, updatePrefs])
+  const openSessionTool = useCallback((tool: WorkbenchTool) => {
+    placeChatBesideTools()
+    workspace.showTool(tool)
+  }, [placeChatBesideTools, workspace.showTool])
+  useEffect(() => {
+    if (!workspace.panels.length) {
+      keepBand.current = false
+      return
+    }
+    if (keepBand.current) return
+    placeChatBesideTools()
+  }, [workspace.panels.length, placeChatBesideTools])
   useLayoutEffect(() => {
-    setDesignChatCollapsed(Boolean(readSessionUiState(id).designChatCollapsed))
-    workspace.restore()
-  }, [id, workspace.restore])
+    if (view) workspace.restore(Boolean(view.design))
+  }, [id, workspace.restore, Boolean(view), Boolean(view?.design)])
   // 复用保留执行设备文件身份，发送时由原 runtime 复制；画布附件仍跟随画布对象。
   const reuseMessage = useCallback((message: ViewMessage) => {
     const text = message.parts.flatMap((part) => part.type === 'text' ? [userMessageBody(part.text)] : []).join('\n\n')
@@ -178,17 +203,17 @@ export function SessionPage() {
 
   useEffect(() => {
     if (windowTarget()?.transport === 'relay' || view?.design || !workspace.scope.accountId || !workspace.scope.sessionId) return
-    const visible = workspace.visible && workspace.view.tab === 'browser' && workspace.view.browserBackend === 'embedded'
+    const visible = workspace.panels.includes('browser') && workspace.view.browserBackend === 'embedded'
     void host.browser.reportBuiltinVisibility?.(workspace.scope, visible).catch(() => {})
-  }, [view?.design, workspace.scope, workspace.visible, workspace.view.tab, workspace.view.browserBackend])
+  }, [view?.design, workspace.scope, workspace.panels, workspace.view.browserBackend])
   useEffect(() => {
     if (windowTarget()?.transport === 'relay' || view?.design) return
     return host.browser.onBuiltinVisibility?.(target => {
       if (target.accountId !== workspace.scope.accountId || target.sessionId !== workspace.scope.sessionId) return
       if (target.visible) workspace.showBrowser('embedded')
-      else if (workspace.visible && workspace.view.tab === 'browser' && workspace.view.browserBackend === 'embedded') workspace.hide()
+      else if (workspace.panels.includes('browser') && workspace.view.browserBackend === 'embedded') workspace.closeTool('browser')
     })
-  }, [view?.design, workspace.scope, workspace.visible, workspace.view.tab, workspace.view.browserBackend, workspace.showBrowser, workspace.hide])
+  }, [view?.design, workspace.scope, workspace.panels, workspace.view.browserBackend, workspace.showBrowser, workspace.closeTool])
 
   const agentBusyNodes = useMemo(() => view?.status === 'running' && view.design
     ? agentHtmlNodeIds(canvasDocument?.nodes ?? [], view.toolCalls, view.cwd, view.design.localDesignPath)
@@ -197,6 +222,30 @@ export function SessionPage() {
     useDesignCanvas.getState().setAgentBusyNodes(id, agentBusyNodes)
     return () => useDesignCanvas.getState().setAgentBusyNodes(id, [])
   }, [id, agentBusyNodes])
+
+  const canvasRevealTurns = useRef(new Map<string, { turn: string; revealed: boolean }>())
+  const lastUserMessageIndex = view?.messages.reduce((last, message, index) => message.role === 'user' ? index : last, -1) ?? -1
+  const canvasTurn = view?.messages[lastUserMessageIndex]?.id ?? view?.executionId
+  const writesCanvas = useMemo(() => {
+    if (!view?.design || !isDesignExecutor(view) || remote) return false
+    const ids = new Set(view.messages.slice(lastUserMessageIndex + 1).flatMap(message =>
+      message.parts.flatMap(part => part.type === 'tool_call' ? [part.toolCallId] : [])))
+    const calls = Object.fromEntries(Object.entries(view.toolCalls).filter(([id, call]) => ids.has(id) || Boolean(call.parentToolCallId && ids.has(call.parentToolCallId))))
+    return agentWritesCanvas(canvasDocument?.nodes ?? [], calls, view.cwd, view.design.localDesignPath)
+  }, [view, remote, lastUserMessageIndex, canvasDocument])
+  useEffect(() => {
+    if (!view?.design || !isDesignExecutor(view) || remote || view.newerCursor !== null || !canvasTurn) return
+    let tracked = canvasRevealTurns.current.get(generationScope)
+    if (!tracked || tracked.turn !== canvasTurn) {
+      if (view.status !== 'running') return
+      tracked = { turn: canvasTurn, revealed: false }
+      canvasRevealTurns.current.set(generationScope, tracked)
+    }
+    if (tracked.revealed || !writesCanvas) return
+    // 即使画布已打开也消耗本轮机会，之后用户关闭或切换表面时不抢回来。
+    tracked.revealed = true
+    if (!workspace.panels.includes('canvas')) workspace.showTool('canvas')
+  }, [view, remote, canvasTurn, generationScope, writesCanvas, workspace.panels, workspace.showTool])
 
   if (!view) {
     return (
@@ -211,13 +260,21 @@ export function SessionPage() {
     )
   }
 
-  if (view.design && windowTarget()?.transport === 'relay') {
+  const sessionTitle = view.title || (view.isDefaultWorkspace ? '' : view.cwd.split(/[\\/]/).filter(Boolean).pop()) || t('nav.newSession')
+  const tools = <WorkbenchToolButtons key={JSON.stringify(workspace.scope)} scope={workspace.scope} sessionTitle={sessionTitle}
+    panels={workspace.panels} layout={workspace.layout} onOpen={openSessionTool} onClose={workspace.closeTool} onLayoutChange={workspace.setLayout} />
+  const running = view.status === 'running' || Boolean(view.queue?.submittingId)
+  const expertDisabled = !ready || running || view.configuring || Boolean(view.compacting || view.sending || view.submission || view.pendingExpertSwitch) || Boolean(view.ask || view.question)
+  if (remote && isDesignExecutor(view)) {
     // 显示副本省略设计目录信息，避免历史组件触发模板或画布能力查询。
     const historyView = { ...view, design: undefined }
     return <div className="chat-page flex h-full flex-col">
-      <SessionHeader session={view} projectName={project?.name} workspace={{ visible: workspace.visible, toggle: () => workspace.visible ? workspace.toggle() : workspace.show('files') }} sidebarTrigger={false} />
+      <SessionHeader session={view} projectName={project?.name} tools={tools} sidebarTrigger={false} />
       <DisconnectedBanner />
-      <p role="status" className="chat-column px-4 py-3 text-sm text-muted-foreground">{t('design.remoteHistoryOnly')}</p>
+      <div className="chat-column flex items-center gap-2 px-4 py-3">
+        <p role="status" className="text-sm text-muted-foreground">{t(view.pendingExpertSwitch ? 'session.expertSwitchPending' : 'design.remoteHistoryOnly')}</p>
+        <Button size="xs" variant="outline" disabled={view.pendingExpertSwitch ? !ready || Boolean(view.configuring) : expertDisabled} onClick={() => void (view.pendingExpertSwitch ? recoverExpert(view.id) : setExpert(view.id, '')).catch(error => toast.error(errorMessage(error)))}>{t(view.pendingExpertSwitch ? 'session.retry' : 'capabilities.experts.useGeneral')}</Button>
+      </div>
       <div ref={transcriptRef} className="chat-body"><div className="chat-main">
         <TranscriptView view={historyView} onOpenFile={workspace.openFile} onOpenWorkspaceFile={workspace.openWorkspaceFile} />
       </div></div>
@@ -225,16 +282,15 @@ export function SessionPage() {
     </div>
   }
 
-  const running = view.status === 'running' || Boolean(view.queue?.submittingId)
-  const isPrototype = view.design?.designType === 'prototype'
+  const designExecutor = view.expertId === 'monkeyai-design'
+  const isPrototype = designExecutor && view.design?.designType === 'prototype'
   // 会话类型决定默认形态，画布上真实的页序决定当前是不是一份演示文稿。
   // 通用工作区里按页序建出来的页面需要同一套分页导航、预览与导出。
   const isDeck = view.design?.designType === 'slide_deck' || (canvasDocument?.nodes.some(node => node.type === 'html' && node.slideIndex !== undefined) ?? false)
   // 浏览器是画布产物的统一预览器：已提交 HTML 和非空图片都可打开，不依赖会话类型。
   const browserPreviewArtifacts = previewableArtifacts(canvasDocument?.nodes)
   const showsBrowserPreview = supportsBrowserPreview(view.design?.designType, browserPreviewArtifacts)
-  const usesStyleCard = view.design?.designType === 'prototype' || view.design?.designType === 'slide_deck'
-  const lastUserMessageIndex = view.messages.reduce((last, message, index) => message.role === 'user' ? index : last, -1)
+  const usesStyleCard = designExecutor && (view.design?.designType === 'prototype' || view.design?.designType === 'slide_deck')
   const currentTurnMessages = view.messages.slice(lastUserMessageIndex + 1)
   const assistantRequestedStyle = currentTurnMessages.some(message => message.role === 'assistant'
     && message.parts.some(part => part.type === 'text' && assistantRequestsStyle(part.text)))
@@ -243,7 +299,7 @@ export function SessionPage() {
     && (canvasSelection?.nodeIds ?? []).some(nodeId => canvasDocument?.nodes.some(node => node.id === nodeId && node.type === 'html' && node.empty))
   const styleGateToolWaiting = hasPendingStyleChoice(view.toolCalls, selectedEmptyHtml)
   const styleQuestion = styleQuestionOf(view)
-  const showStyleCard = styleCardVisible(view, {
+  const showStyleCard = designExecutor && styleCardVisible(view, {
     submitting: Boolean(view.queue?.submittingId),
     styleChosen: Boolean(style),
     styleSkipped,
@@ -253,6 +309,7 @@ export function SessionPage() {
   })
   // 风格卡片是 ask-user-question 的视觉化呈现；出现时当前轮必须等待选择，不能继续发送普通消息。
   const awaitingUserChoice = Boolean(view.ask || view.question || showStyleCard)
+  const switchExpert = (expertId: string) => { void setExpert(view.id, expertId).catch(error => toast.error(errorMessage(error))) }
   // 会话空闲但还有后台命令或子代理在跑：状态行提示数量，点击展开页头的子代理列表
   const backgroundTasks = view.tasks.filter((task) => task.status === 'running').length
   const activity =
@@ -304,7 +361,7 @@ export function SessionPage() {
     })().catch(error => toast.error(errorMessage(error)))
   }
   const stylePreference = (chosenStyle: DesignCatalogItem | null) => chosenStyle ? t('design.preference.style', { name: chosenStyle.name, description: chosenStyle.description }) : ''
-  const systemPreference = (chosenSystem: DesignCatalogItem | null) => chosenSystem ? t('design.preference.system', { name: chosenSystem.name, description: chosenSystem.description, colors: chosenSystem.colors?.join(i18n.language === 'zh-CN' ? '、' : ', ') ?? t('design.notSelected'), capabilities: chosenSystem.capabilities?.join(i18n.language === 'zh-CN' ? '、' : ', ') ?? t('design.notSelected'), path: `${view.design?.localDesignPath}/resources/design-systems/${chosenSystem.ref.id}` }) : ''
+  const systemPreference = (chosenSystem: DesignCatalogItem | null) => chosenSystem ? t('design.preference.system', { name: chosenSystem.name, description: chosenSystem.description, colors: chosenSystem.colors?.join(i18n.language === 'zh-CN' ? '、' : ', ') ?? t('design.notSelected'), capabilities: chosenSystem.capabilities?.join(i18n.language === 'zh-CN' ? '、' : ', ') ?? t('design.notSelected') }) : ''
   const submitMessage = async (text: string, files: FileAttachment[]) => {
     if (view.design) await useDesignCanvas.getState().syncSelection(view.id)
     const canvas = useDesignCanvas.getState()
@@ -315,20 +372,24 @@ export function SessionPage() {
     else if (usesStyleCard && styleExplicit && !style && view.design?.styleRef) await designStyleDecision(view.id, 'skipped')
     else if (isPrototype && styleSkipped && !view.design?.styleDecision) await designStyleDecision(view.id, 'skipped')
     if (systemExplicit && view.design?.designSystemRef?.id !== designSystem?.ref.id) await designSystemSet(view.id, designSystem?.ref)
-    await send(view.id, withDesignPreferences(text, view.design?.designType, t('design.preference.header'), stylePreference(style), systemPreference(designSystem)), files, view.design ? selected : undefined)
+    await send(view.id, withDesignPreferences(text, view.design?.designType, t('design.preference.header'), stylePreference(style), systemPreference(designSystem), view.design ? t('design.preference.location', { path: designTaskFilePath(view.cwd, view.design.localDesignPath), workspace: view.cwd }) : ''), files, view.design ? selected : undefined)
   }
   // 普通运行状态交给回复末尾；空槽抑制输入框重复文案，停止按钮独立保留，计划与等待提示优先。
   const activitySlot = !running && backgroundTasks > 0
     ? <BackgroundActivity count={backgroundTasks} onClick={() => showSubagentList(true)} />
     : view.plan.length > 0
       ? <TaskProgress plan={view.plan} running={running} activity={activity} />
-      : activity === 'running' && hasReplyActivity(view)
+      : (activity === 'running' && hasReplyActivity(view)) || (view.newerCursor === null && view.queue?.inputStage)
         ? <></>
         : view.toolProgress
           ? <ToolProgressSummary progress={view.toolProgress} running={running} activity={activity} />
           : undefined
   const conversation = <>
     <DisconnectedBanner />
+    {view.pendingExpertSwitch && <div className="chat-column flex items-center gap-2 py-2 text-sm" role="status">
+      <span>{t('session.expertSwitchPending')}</span>
+      <Button size="xs" variant="outline" disabled={!ready || view.configuring} onClick={() => void recoverExpert(view.id).catch(error => toast.error(errorMessage(error)))}>{t('session.retry')}</Button>
+    </div>}
     <div ref={transcriptRef} className="chat-body">
       <ConversationOutline sessionId={view.id} transcriptRef={transcriptRef} />
       <div className="chat-main">
@@ -368,15 +429,15 @@ export function SessionPage() {
                 <DesignResourcePicker resource="style" compact context={styleContextForPrimary(view.design.designType)} selected={styleExplicit ? style : style ?? (view.design.styleRef ? { ref: view.design.styleRef, name: view.design.styleRef.id, description: '' } : null)} disabled={!ready || running || awaitingUserChoice} onSelect={item => { void (async () => { await recordStyleDecision(item ? 'selected' : 'skipped', item?.ref); savePreferences(item, designSystem, !item, 'style') })().catch(error => toast.error(errorMessage(error))) }} />
                 <DesignResourcePicker resource="design-system" compact selected={systemExplicit ? designSystem : designSystem ?? (view.design.designSystemRef ? { ref: view.design.designSystemRef, name: view.design.designSystemRef.id, description: '' } : null)} disabled={!ready || running || awaitingUserChoice} onSelect={item => { void (async () => { await designSystemSet(view.id, item?.ref); savePreferences(style, item, styleSkipped, 'system') })().catch(error => toast.error(errorMessage(error))) }} />
               </> : undefined}
-              mediaControls={<MediaModelPicker key={view.id} sessionId={view.id} models={allModels} disabled={!ready || running} />}
+              mediaControls={<MediaModelPicker key={view.id} sessionId={view.id} kind={composerMediaKind(view.design?.designType)} models={allModels} disabled={!ready || running} />}
               pendingSlot={<PendingMessages key={view.id} sessionId={view.id} queue={view.queue} error={view.queueError} disabled={!ready} running={running} onAction={queue} onEdit={message => composerRef.current?.editQueuedMessage(message)} />}
               draftKey={sessionDraftKey(accountId, view.id)}
               sessionId={view.id}
               running={running}
               activity={activity}
               activitySlot={activitySlot}
-              disabled={!ready || awaitingUserChoice}
-              controlsDisabled={!ready}
+              disabled={!ready || awaitingUserChoice || Boolean(view.pendingExpertSwitch)}
+              controlsDisabled={!ready || Boolean(view.pendingExpertSwitch)}
               configuring={view.configuring}
               mode={view.mode}
               onModeChange={(mode) => setMode(view.id, mode)}
@@ -413,9 +474,9 @@ export function SessionPage() {
               skillCommands={skillCommands}
               onPrepareSkill={prepareSkillCommand}
               skillsLoading={!hasConfig}
-              capabilityControl={(closeMenu, useSkill) => <ConversationCapabilities key={view.id} sessionId={view.id} expertId={view.expertId} disabled={!ready} onCloseMenu={closeMenu} onUseSkill={useSkill}
-                onManage={settingsDialog.show} />}
-              expertControl={view.design ? undefined : <ExpertChip sessionId={view.id} expertId={view.expertId} />}
+              capabilityControl={(closeMenu, useSkill) => <ConversationCapabilities key={view.id} sessionId={view.id} expertId={view.expertId} configurationRevision={view.configurationRevision} disabled={expertDisabled} onCloseMenu={closeMenu} onUseSkill={useSkill}
+                onManage={settingsDialog.show} onExpertChange={switchExpert} expertDisabled={expertDisabled} />}
+              expertControl={<ExpertChip sessionId={view.id} expertId={view.expertId} configurationRevision={view.configurationRevision} disabled={expertDisabled} onSelect={switchExpert} onManage={settingsDialog.show} />}
               modelControl={
                 <SessionControls
                   models={modelList}
@@ -433,25 +494,16 @@ export function SessionPage() {
     </div>
   </>
 
-  const browserVisible = workspace.visible && workspace.view.tab === 'browser'
-  const workspaceVisible = workspace.visible && workspace.view.tab !== 'browser'
   const sessionHeader = <SessionHeader session={view} awaitingInput={showStyleCard} projectName={project?.name ?? (view.projectId ? t('projects.title') : undefined)}
-    browser={!view.design ? { visible: browserVisible, toggle: () => browserVisible ? workspace.hide() : workspace.show('browser') } : undefined}
-    workspace={{ visible: workspaceVisible, toggle: () => workspaceVisible ? workspace.hide() : workspace.show(workspace.view.tab === 'browser' ? 'changes' : workspace.view.tab) }}
-    designChat={view.design ? { visible: !designChatCollapsed, toggle: () => rememberChat(!designChatCollapsed) } : undefined} sidebarTrigger={false} />
+    tools={tools} sidebarTrigger={false} />
 
   return (
-    <div className={`chat-page flex h-full flex-col${view.design ? ' design-chat-page' : ''}`} data-composer-region>
+    <div className={`chat-page flex h-full flex-col${view.design ? ' design-chat-page' : ''}`} data-composer-region data-workbench-state={workspace.panels.length ? 'tools' : 'conversation'}>
       {!view.design && sessionHeader}
-      {view.design ? <div className={`design-session-body${designChatSide === 'right' ? '' : ` is-chat-${designChatSide}`}${designChatCollapsed ? ' is-chat-collapsed' : ''}`}>
-        <DesignSessionCanvas key={view.id} sessionId={view.id} scope={workspace.scope} navigation={workspace.view.navigation} chatCollapsed={designChatCollapsed} onExpandChat={() => rememberChat(false)}
-          deck={isDeck} workspaceTab={workspace.view.tab} workspaceFile={workspace.view.files} onShowWorkspace={tab => tab === 'files'
-            ? workspace.openWorkspaceFile(workspace.view.directory, { kind: 'directory', origin: workspace.view.directoryOrigin })
-            : workspace.show(tab)} onCloseWorkspace={workspace.hide}
-          workspace={workspace.visible ? navigation => <WorkspacePanel
-            cwd={view.cwd} files={view.files} navigation={navigation} navigationOnly={isDeck}
-            browserControl={host.features?.browserControl !== false && <BrowserControlPanel key={JSON.stringify(workspace.scope)} scope={workspace.scope} active={workspace.view.tab === 'browser'} />}
-          /> : undefined}
+      {view.design ? <div className={`design-session-body${designChatSide === 'right' ? '' : ` is-chat-${designChatSide}`}${workspace.panels.length ? '' : ' is-workbench-empty'}`}>
+        <DesignSessionCanvas key={view.id} sessionId={view.id} scope={workspace.scope} navigation={workspace.view.navigation}
+          deck={isDeck} panels={workspace.panels} onOpenPanel={workspace.showTool} onReplacePanel={workspace.replaceTool} onClosePanel={workspace.closeTool} onReorder={workspace.reorder}
+          workspace={(tab, active) => <WorkspacePanel cwd={view.cwd} files={view.files} fixedTab={tab} active={active} navigationOnly={isDeck} />}
           preview={showsBrowserPreview ? {
             designPath: view.design.localDesignPath,
             nodes: browserPreviewArtifacts,
@@ -459,10 +511,9 @@ export function SessionPage() {
             revision: canvasDocument?.updatedAt,
             deck: isDeck,
           } : undefined}>
-          <DesignCanvas sessionId={view.id} onOpenDeliveryPreview={path => workspace.openWorkspaceFile(path, { mode: 'preview', label: '交付预览' })} onOpenProduction={() => rememberChat(false)} onOpenMediaProject={nodeId => { void navigate(`/sessions/${encodeURIComponent(view.id)}/media-projects/${encodeURIComponent(nodeId)}`) }} cwd={view.cwd} designPath={view.design.localDesignPath} models={allModels} designType={view.design.designType} agentRunning={running} onOpenSettings={settingsDialog.show} onOpenFeedback={showFeedback} textWorkflowDisabled={!ready || awaitingUserChoice || running || Boolean(view.sending)} productionRequestDisabled={!ready || Boolean(view.sending) || Boolean(view.queue?.submittingId)} onSendProductionRequest={async prompt => {
+          <DesignCanvas sessionId={view.id} onOpenDeliveryPreview={path => workspace.openWorkspaceFile(path, { mode: 'preview', label: '交付预览' })} onOpenMediaProject={nodeId => { void navigate(`/sessions/${encodeURIComponent(view.id)}/media-projects/${encodeURIComponent(nodeId)}`) }} cwd={view.cwd} designPath={view.design.localDesignPath} models={allModels} designType={view.design.designType} agentRunning={running} onOpenSettings={settingsDialog.show} onOpenFeedback={showFeedback} textWorkflowDisabled={!ready || awaitingUserChoice || running || Boolean(view.sending)} productionRequestDisabled={!ready || Boolean(view.sending) || Boolean(view.queue?.submittingId)} onSendProductionRequest={async prompt => {
             const current = useSessions.getState(), session = current.views[view.id]
             if (!current.ready || !session || session.sending || session.queue?.submittingId) throw new Error('会话尚未就绪，请稍后重试')
-            rememberChat(false)
             if (session.queue?.messages.some(message => message.text === prompt)) return
             const id = crypto.randomUUID()
             await current.queue({ sessionId: view.id, action: 'add', id, text: prompt })
@@ -472,10 +523,8 @@ export function SessionPage() {
             const current = useSessions.getState()
             const session = current.views[view.id]
             if (!current.ready || !session || session.status === 'running' || session.sending || session.queue?.submittingId || session.ask || session.question || awaitingUserChoice) throw new Error('当前会话尚未就绪或正在处理请求，请稍后重试')
-            rememberChat(false)
             await submitMessage(prompt, [])
           }} allowComposition={view.design.designType !== 'prototype' && view.design.designType !== 'slide_deck'} onComposeSelection={view.design.designType === 'prototype' || view.design.designType === 'slide_deck' ? undefined : async ({ nodeIds, primaryNodeId, compositeMode }) => {
-            rememberChat(false)
             const includeNodeIds = nodeIds.filter(nodeId => nodeId !== primaryNodeId)
             await send(view.id, `请直接把以下画布节点合成为一张可下载的最终图片，不要修改或重新生成原节点，也不要改写文字。只调用 canvas_capture_preview：node_id 使用 ${JSON.stringify(primaryNodeId)}，include_node_ids 使用 ${JSON.stringify(includeNodeIds)}，layout_mode 使用 ${JSON.stringify(compositeMode)}。本次固定选择共 ${nodeIds.length} 个节点：${JSON.stringify(nodeIds)}。不要调用 canvas_update_node。`, [])
           }} onRegenerateImage={async (node, prompt, parameters) => {
@@ -499,8 +548,8 @@ export function SessionPage() {
             }
           }} />
         </DesignSessionCanvas>
-        <div id="design-session-chat" className="design-session-chat" style={designChatBand ? { width: '100%', ...(designChatHeight ? { height: designChatHeight } : {}) } : (designChatWidth ? { width: designChatWidth } : undefined)} hidden={designChatCollapsed}>
-          <DesignChatDock side={designChatSide} width={designChatWidth} height={designChatHeight} onSideChange={side => { writeSessionUiState(id, { designChatSide: side }); updatePrefs({ designChatSide: side }) }} onWidthChange={width => { writeSessionUiState(id, { designChatWidth: width }); updatePrefs({ designChatWidth: width }) }} onHeightChange={height => { writeSessionUiState(id, { designChatHeight: height }); updatePrefs({ designChatHeight: height }) }} />{sessionHeader}{conversation}
+        <div id="design-session-chat" className="design-session-chat" style={workspace.panels.length ? (designChatBand ? { width: '100%', ...(designChatHeight ? { height: designChatHeight } : {}) } : (designChatWidth ? { width: designChatWidth } : undefined)) : undefined}>
+          {workspace.panels.length > 0 && <DesignChatDock side={designChatSide} width={designChatWidth} height={designChatHeight} onSideChange={side => { keepBand.current = side === 'top' || side === 'bottom'; writeSessionUiState(id, { designChatSide: side }); updatePrefs({ designChatSide: side }) }} onWidthChange={width => { writeSessionUiState(id, { designChatWidth: width }); updatePrefs({ designChatWidth: width }) }} onHeightChange={height => { writeSessionUiState(id, { designChatHeight: height }); updatePrefs({ designChatHeight: height }) }} />}{sessionHeader}{conversation}
         </div>
       </div> : conversation}
     </div>

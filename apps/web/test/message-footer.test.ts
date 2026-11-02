@@ -1,11 +1,12 @@
 /**
  * [INPUT]: 依赖消息页脚组件、翻译替身与浏览器 DOM。
- * [OUTPUT]: 验证分段与结束页脚的语义，以及正文未到时仍可用的活动行计时、阶段与等待判定。
+ * [OUTPUT]: 验证分段与结束页脚的语义，以及活动行细点尺寸与对齐、正文未到时的计时、阶段与等待判定。
  * [POS]: 助手消息用时回归；用 Node 的假时钟推进秒数。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import * as React from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
@@ -58,6 +59,29 @@ test('the finished footer shows the duration only for assistant messages that ca
   assert.equal(container.querySelector('.message-time')?.textContent, ended, '用户消息是发送时刻，只放时间')
 })
 
+test('活动行的圆点收至 4px，整组 14px，节点中心和文字位置保持不变', async t => {
+  const { MessageActivity } = load()
+  const { container, render } = await mount(t)
+  const sheet = document.createElement('style')
+  sheet.textContent = [
+    readFileSync(new URL('../src/shared/ui/activity.css', import.meta.url), 'utf8'),
+    readFileSync(new URL('../src/features/sessions/message-metadata.css', import.meta.url), 'utf8'),
+  ].join('\n')
+  document.head.append(sheet)
+  t.after(() => sheet.remove())
+  await render(React.createElement(MessageActivity, { activity: { phase: { kind: 'working' }, busy: false, chars: 0 } }))
+  const glyph = container.querySelector<HTMLElement>('.activity-glyph')!
+  const style = window.getComputedStyle(glyph)
+  assert.equal(style.gridTemplateColumns, 'repeat(3, 4px)')
+  assert.equal(style.gridAutoRows, '4px')
+  assert.equal(style.gap, '1px')
+  const size = 3 * parseFloat(style.gridAutoRows) + 2 * parseFloat(style.gap)
+  assert.equal(size, 14)
+  assert.equal(parseFloat(style.marginLeft) + size / 2, 11, '仍对齐距左 11px 的步骤节点中心')
+  assert.equal(parseFloat(style.marginLeft) + size + parseFloat(style.marginRight), 22, '文字前面的占位宽度不变')
+  assert.equal(window.getComputedStyle(glyph.firstElementChild!).borderRadius, '50%')
+})
+
 test('the activity line remains available before any assistant content arrives', async t => {
   t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: 50_000 })
   const { MessageActivity } = load()
@@ -72,6 +96,10 @@ test('the activity line remains available before any assistant content arrives',
   await render(React.createElement(MessageActivity, { message, activity }))
   assert.equal(container.querySelector('.message-activity-verb')?.textContent, 'session.activity.working')
   assert.equal(container.querySelector('.message-activity-detail'), null)
+  await render(React.createElement(MessageActivity, { activity, stage: 'skill' }))
+  assert.equal(container.querySelector('.message-activity-verb')?.textContent, 'session.activity.stage.skill', '客户端还在等技能时要说这一步，不能写成正在处理')
+  await React.act(async () => { t.mock.timers.tick(20_000) })
+  assert.equal(container.querySelector('.message-activity-verb')?.textContent, 'session.activity.stage.skill', '准备步骤还在进行，不能改口说在等模型')
 })
 
 test('the activity line counts the whole turn from the runtime start and keeps ticking without double counting new chunks', async (t) => {
@@ -84,9 +112,11 @@ test('the activity line counts the whole turn from the runtime start and keeps t
   const show = (message: ViewMessage) => render(React.createElement(MessageActivity, { message, activity }))
   const time = () => container.querySelector('.message-activity-time')?.textContent ?? null
   await show(streaming)
-  // 活动行：依次亮起的四点阵 + 阶段动词，不用转圈
+  // 活动行：外圈绕亮的九宫格 + 阶段动词，不用转圈；正中心不参与
   const line = container.querySelector('[role="status"].message-activity')!
-  assert.equal(line.querySelector('.activity-glyph[aria-hidden="true"]')?.children.length, 4)
+  const glyph = line.querySelector('.activity-glyph[aria-hidden="true"]')
+  assert.equal(glyph?.children.length, 9)
+  assert.equal(glyph?.children[4]?.hasAttribute('data-hole'), true)
   assert.equal(line.querySelector('.message-activity-verb')?.textContent, 'session.activity.replying')
   assert.equal(container.querySelector('[data-spinner]'), null)
   assert.equal(time(), 'session.duration.minutes count=1 session.duration.seconds count=20')

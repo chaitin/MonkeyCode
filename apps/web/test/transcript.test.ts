@@ -222,6 +222,8 @@ test('state notifications patch view metadata and the sidebar summary separately
   assert.equal(summaryFromState({ sessionId: 's', state: { model: 'm' }, finish: false, eventSeq: 5 }), null)
   assert.deepEqual(summaryFromUpdate(update({ sessionUpdate: 'session_info_update', title: 'New', updatedAt: '2026-02-02' })), { title: 'New', updatedAt: '2026-02-02' })
   assert.equal(summaryFromUpdate(text('x')), null)
+  assert.deepEqual(summaryFromState({ sessionId: 's', state: { expertId: 'writer', configurationRevision: 2 }, finish: false, eventSeq: 6 }), { expertId: 'writer', configurationRevision: 2 })
+  assert.deepEqual(summaryFromState({ sessionId: 's', state: { expertId: '', configurationRevision: 3 }, finish: false, eventSeq: 7 }), { expertId: '', configurationRevision: 3 })
 })
 
 test('buffered live events replay only past the page watermark, in arrival order, without deduplicating shared sequence numbers', () => {

@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖输入框夹具、真实样式与隔离 DOM，覆盖普通、设计及展开状态。
- * [OUTPUT]: 验证输入行数、新建任务项目入口可见性、附件样式隔离、展开控制、等待问答时仍可停止与 Escape 按层退出。
- * [POS]: 输入框布局回归入口；首页三行、会话两行，画布外观由 appearance 显式选择。
+ * [OUTPUT]: 验证已有对话把回形针和展开图标收到输入框边缘且不带动创建任务或画布节点输入框、创建任务页两侧图标顶距为 8px 且不影响其他输入框、首页标题间距在案例出现后保持不变、输入行数、新建任务项目入口可见性、附件样式隔离、创建任务、普通会话和画布都有与展开按钮同规格的无边框回形针，普通会话与展开按钮同一行，缩略图保持原尺寸并另起一行、展开控制、等待问答时仍可停止与 Escape 按层退出。
+ * [POS]: 输入框布局回归入口；首页三行、会话两行，创建任务首屏和显式画布外观共用顶部附件布局。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
@@ -139,9 +139,118 @@ test('canvas attachment and design metadata share the header above the text inpu
   assert.match(composerCss, /--composer-attachment-size:\s*36px/)
   assert.match(composerCss, /\[data-canvas-layout\] \.composer-input\s*\{[^}]*padding-top:\s*0/s)
   assert.match(composerCss, /\[data-canvas-layout\] \.composer-header\s*\{[^}]*padding:\s*var\(--composer-canvas-inset\) calc\(var\(--composer-canvas-inset\) \+ 2\.5rem\) 8px var\(--composer-canvas-inset\)/s)
+  assert.match(composerCss, /\.conversation-composer \.composer-header \.composer-attachment\s*\{[^}]*width:\s*32px[^}]*height:\s*32px[^}]*border:\s*0[^}]*background:\s*transparent/s)
+  assert.match(composerCss, /\.composer-header \.composer-attachment-icon\s*\{[^}]*width:\s*14px[^}]*height:\s*14px/s)
+  const attachment = composer.button('composer.addAttachment')
+  const expand = composer.button('composer.expandInput')
+  assert.equal(attachment.props.size, expand.props.size)
+  assert.equal(attachment.props.variant, expand.props.variant)
+  const attachmentIcon = elements(attachment).find(node => node.type === 'Icon')
+  const expandIcon = elements(expand).find(node => node.type === 'Icon')
+  assert.equal(attachmentIcon.props.size, expandIcon.props.size)
+  assert.equal(attachmentIcon.props.strokeWidth, expandIcon.props.strokeWidth)
+  assert.match(attachmentIcon.props.className, /\bsize-3\.5\b/)
+  assert.equal(expandIcon.props.className, 'size-3.5')
+  assert.match(composerCss, /\.conversation-composer \.composer-header-content\s*\{[^}]*min-height:\s*32px/s)
+  const embossCss = readFileSync(new URL('../src/app/emboss.css', import.meta.url), 'utf8')
+  assert.doesNotMatch(embossCss, /\.composer-header \.composer-attachment[^{}]*\{[^}]*(?:border:\s*1px|background:\s*color-mix)/s)
   assert.doesNotMatch(composerCss, /\[data-canvas-layout\] \.composer-attachment\s*\{[^}]*position:\s*absolute/s)
   const homeCss = readFileSync(new URL('../src/pages/home.css', import.meta.url), 'utf8')
   assert.doesNotMatch(homeCss, /\.new-session-entry \.composer-input\s*\{[^}]*padding:/)
+})
+
+test('创建任务未选类型时显示回形针附件入口，展开后仍可添加文件', async () => {
+  const source = readFileSync(new URL('../src/features/sessions/ConversationComposer.tsx', import.meta.url), 'utf8')
+  assert.match(source, /icon=\{Attachment01Icon\} size=\{14\}[^>]*className="composer-attachment-icon size-3.5"/)
+  assert.doesNotMatch(source, /PlusSignIcon/)
+  const f = fixture()
+  const composer = f.mount('initial-task-attachment', { newSession: true })
+  const header = () => composer.find('div').find((node: any) => node.props.className?.startsWith('composer-header '))
+  assert.equal(elements(header()).filter(node => node.props['aria-label'] === 'composer.addAttachment').length, 1)
+  assert.equal(composer.find('ComposerMenu')[0].props.onAddFiles, undefined)
+  composer.text('保留任务描述')
+  composer.button('composer.expandInput').props.onClick()
+  assert.ok(elements(header()).some(node => node.props['aria-label'] === 'composer.addAttachment'))
+  f.files([{ name: 'reference.png', uri: 'file:///reference.png', size: 10 }])
+  composer.button('composer.addAttachment').props.onClick()
+  await tick()
+  assert.deepEqual(composer.filenames(), ['reference.png'])
+  assert.equal(composer.input().props.value, '保留任务描述')
+  f.uploads(false)
+  assert.equal(composer.button('composer.addAttachment').props.disabled, true)
+  f.hostKind('browser')
+  assert.equal(composer.button('composer.addAttachment').props.title, 'composer.attachmentDesktop')
+})
+
+test('已有对话把回形针和展开图标收到输入框边缘，创建任务和画布节点输入框不跟着收', () => {
+  const added = composerCss.slice(composerCss.indexOf('/* 已有对话把图标收到边缘'), composerCss.indexOf('/* 顶部工具行正常占位'))
+  const rules = [
+    composerCss.match(/\.conversation-composer\[data-canvas-layout\] \{[^}]*--composer-canvas-inset:[^}]*\}/)?.[0],
+    composerCss.match(/\.conversation-composer\[data-canvas-layout\] \.composer-header \{[^}]*padding:[^}]*\}/)?.[0],
+    composerCss.match(/\.composer-expand \{[^}]*top: 8px;[^}]*\}/)?.[0],
+    composerCss.match(/\.conversation-composer\[data-canvas-layout\] \.composer-expand \{[^}]*\}/)?.[0],
+    added,
+  ]
+  assert.ok(rules.every(Boolean))
+  const { JSDOM } = createRequire(import.meta.url)('jsdom')
+  const dom = new JSDOM('<style>' + rules.join('\n') + '</style><div class="chat-column"><div class="conversation-composer" data-canvas-layout><div class="composer-header"><span class="composer-attachment"></span></div><button class="composer-expand"></button></div></div><div class="conversation-composer" data-canvas-layout data-node-composer><button class="composer-expand"></button><span class="composer-attachment"></span></div><div class="chat-column"><div class="conversation-composer" data-new-session data-canvas-layout><button class="composer-expand"></button><span class="composer-attachment"></span></div></div>')
+  try {
+    const conversation = dom.window.document.querySelector('.chat-column > .conversation-composer:not([data-new-session])')!
+    const expand = conversation.querySelector('.composer-expand')!
+    const paperclip = conversation.querySelector('.composer-attachment')!
+    const header = conversation.querySelector('.composer-header')!
+    assert.equal(dom.window.getComputedStyle(expand).top, '4px')
+    assert.equal(dom.window.getComputedStyle(expand).right, '4px')
+    assert.equal(dom.window.getComputedStyle(header).paddingTop, '4px', '收掉图标上移后留下的空位，光标跟着上移')
+    assert.equal(dom.window.getComputedStyle(header).paddingBottom, '4px')
+    assert.equal(dom.window.getComputedStyle(paperclip).top, '', '图标不再单独上移，空位留给光标')
+    assert.equal(dom.window.getComputedStyle(paperclip).left, '-12px')
+    const nodeComposer = dom.window.document.querySelector('[data-node-composer] .composer-expand')!
+    assert.notEqual(dom.window.getComputedStyle(nodeComposer).top, '4px', '画布节点输入框不跟着收边')
+    const created = dom.window.document.querySelector('[data-new-session] .composer-expand')!
+    assert.notEqual(dom.window.getComputedStyle(created).top, '4px', '创建任务页不套用对话收边')
+    assert.equal(dom.window.getComputedStyle(dom.window.document.querySelector('[data-new-session] .composer-attachment')).top, '')
+  } finally { dom.window.close() }
+})
+
+test('只有创建任务页的回形针和展开图标使用紧凑顶距', () => {
+  const css = readFileSync(new URL('../src/pages/home.css', import.meta.url), 'utf8')
+  const rules = css.match(/\.new-session-entry [^{}]+\{\s*(?:padding-top|top):\s*8px;\s*\}/g)
+  assert.equal(rules?.length, 2)
+  const { JSDOM } = createRequire(import.meta.url)('jsdom')
+  const dom = new JSDOM('<style>.composer-header { padding-top: 16px; } .composer-expand { top: 16px; }' + rules!.join('\n') + '</style><section><div class="conversation-composer" data-canvas-layout><div class="composer-frame"><div class="composer-editor"><div class="composer-header"></div><button class="composer-expand"></button></div></div></div></section>')
+  try {
+    const section = dom.window.document.querySelector('section')!
+    const composer = dom.window.document.querySelector('.conversation-composer')!
+    const header = dom.window.document.querySelector('.composer-header')!
+    const expand = dom.window.document.querySelector('.composer-expand')!
+    for (const newSession of [true, false]) {
+      section.className = newSession ? 'new-session-entry' : 'session-conversation'
+      for (const expanded of [true, false]) {
+        composer.toggleAttribute('data-expanded', expanded)
+        assert.equal(dom.window.getComputedStyle(header).paddingTop, newSession ? '8px' : '16px')
+        assert.equal(dom.window.getComputedStyle(expand).top, newSession ? '8px' : '16px')
+      }
+    }
+  } finally { dom.window.close() }
+})
+
+test('创建任务把类别收成图标，模型名和思考深度不被截断', () => {
+  const css = readFileSync(new URL('../src/pages/home.css', import.meta.url), 'utf8')
+  assert.match(css, /\.new-session-entry \.composer-expert-name,\s*\.new-session-entry \.media-model-label \{\s*display:\s*none;/)
+  assert.match(css, /\.new-session-entry \.design-resource-picker\[data-compact\] \.design-resource-compact-icon \{\s*display:\s*block;/)
+  assert.match(css, /\.new-session-entry \.composer-model \{\s*max-width:\s*none;/)
+  assert.match(css, /\.new-session-entry \.composer-model-name \{[^}]*overflow:\s*visible;/s)
+  assert.match(css, /\.new-session-entry \.composer-model-depth \{\s*display:\s*inline-flex;/)
+})
+
+test('出现设计案例时不改标题和输入框的位置', () => {
+  const css = readFileSync(new URL('../src/pages/home.css', import.meta.url), 'utf8')
+  assert.match(css, /\.new-session-intro h1\s*\{[^}]*margin:\s*0;/s)
+  assert.match(css, /\.new-session-entry\s*\{[^}]*margin-top:\s*40px;/s)
+  assert.match(css, /\.new-session-resource\s*\{[^}]*margin:\s*40px 0 12px;/s)
+  assert.doesNotMatch(css, /\.new-session-page:has\(\.design-examples\)/)
+  assert.doesNotMatch(css, /margin-(?:top|bottom):\s*(?:16|18|28|38|52)px/)
 })
 
 test('canvas composers do not clip file and skill suggestions', () => {
@@ -150,9 +259,9 @@ test('canvas composers do not clip file and skill suggestions', () => {
 })
 
 test('composer action content stays centered across toolbar widths', () => {
-  assert.match(composerCss, /\.composer-options\s*\{[^}]*width:\s*80px[^}]*padding-inline:\s*0/s)
-  assert.match(composerCss, /\.composer-options-content\s*\{[^}]*justify-content:\s*center[^}]*width:\s*100%[^}]*transform:\s*translateX\(1px\)/s)
-  assert.match(composerCss, /\.composer-options-chevron,[^}]*position:\s*static/s)
+  assert.match(composerCss, /\.composer-options\s*\{[^}]*width:\s*26px[^}]*padding-inline:\s*6px/s)
+  assert.match(composerCss, /\.composer-options:is\(\[aria-expanded='true'\], \[data-popup-open\]\) \.composer-options-icon\s*\{[^}]*transform:\s*rotate\(45deg\)/s)
+  assert.doesNotMatch(composerCss, /\.composer-options-label/)
   assert.match(composerCss, /\.composer-footnote\s*\{[^}]*padding:\s*9px 10px 0/)
   assert.match(composerCss, /\[data-canvas-layout\] \.composer-toolbar\s*\{[^}]*padding:\s*0 var\(--composer-toolbar-inset, var\(--composer-canvas-inset\)\) 8px/)
 })
@@ -169,7 +278,7 @@ test('expand control stays in the top-right of every composer', () => {
 test('ordinary and canvas composers share a single toolbar row and compact action triggers', () => {
   assert.match(composerCss, /\.composer-toolbar\s*\{[^}]*flex-wrap:\s*nowrap/)
   assert.doesNotMatch(composerCss, /\[data-canvas-layout\] \.composer-toolbar\s*\{[^}]*flex-wrap:\s*wrap/)
-  assert.match(composerCss, /\.composer-options-label,\s*\.composer-options-chevron\s*\{\s*display:\s*none/)
+  assert.match(composerCss, /\.composer-options\s*\{[^}]*width:\s*26px/)
 })
 
 test('model, context, and permission controls stay beside the send button', () => {
@@ -211,7 +320,10 @@ test('new-session project controls remain visible in every appearance, including
   } finally { dom.window.close() }
 })
 
-test('composer appearance selects layout while new-session behavior stays independent', () => {
+test('ordinary sessions keep paperclip in the header above the text, and the plus menu does not repeat it', () => {
+  assert.match(composerCss, /:not\(\[data-canvas-layout\]\) \.composer-header\s*\{[^}]*padding:\s*8px 48px 8px 8px/s)
+  assert.match(composerCss, /:not\(\[data-canvas-layout\]\) \.composer-input\s*\{[^}]*padding-top:\s*0/s)
+  assert.doesNotMatch(composerCss, /\.composer-editor > \.composer-attachment/)
   const f = fixture()
   const searchFiles = async () => ({ entries: [], indexed: 0, truncated: false })
   for (const newSession of [true, false]) {
@@ -219,13 +331,16 @@ test('composer appearance selects layout while new-session behavior stays indepe
       const composer = f.mount(`${appearance}-${newSession}`, { appearance, newSession, searchFiles })
       const menu = composer.find('ComposerMenu')[0]
       const standaloneAttachments = composer.find('button').filter((node: any) => node.props['aria-label'] === 'composer.addAttachment')
-      const promotesAttachments = appearance !== 'default'
       assert.equal(menu.props.side, 'top', `${appearance} menus open above the bottom toolbar`)
       assert.equal(typeof menu.props.onMention, 'function', `${appearance} keeps file references`)
-      assert.equal(typeof menu.props.onAddFiles, promotesAttachments ? 'undefined' : 'function', `${appearance} attachment menu placement`)
-      assert.equal(standaloneAttachments.length, promotesAttachments ? 1 : 0, `${appearance} standalone attachment placement`)
+      assert.equal(menu.props.onAddFiles, undefined, `${appearance} plus menu does not repeat the paperclip`)
+      assert.equal(standaloneAttachments.length, 1, `${appearance} newSession=${newSession} shows one paperclip`)
+      const header = composer.find('div').find((node: any) => node.props.className?.startsWith('composer-header '))
+      assert.equal(elements(header).filter(node => node.props['aria-label'] === 'composer.addAttachment').length, 1, '回形针必须在正常占位的顶部内容行内')
+      assert.ok(!elements(header).some(node => node.type === 'textarea'), '正文不能放进图标行')
+      assert.equal(composer.button('composer.addAttachment').props.size, composer.button('composer.expandInput').props.size)
       const root = composer.find('div').find((node: any) => node.props.className === 'conversation-composer')
-      assert.equal(Boolean(root.props['data-canvas-layout']), promotesAttachments)
+      assert.equal(Boolean(root.props['data-canvas-layout']), newSession || appearance !== 'default')
       assert.equal(composer.inputs().length, 1)
       assert.equal(composer.input().props.rows, newSession ? 3 : 2)
       assert.equal(composer.mainButtons().length, 1)

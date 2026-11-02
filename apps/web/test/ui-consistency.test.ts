@@ -99,7 +99,8 @@ test('unreleased design categories explain why they cannot be used', async t => 
   t.after(f.close)
   await f.render(React.createElement(f.DesignCategoryPicker, { onPrimaryChange() {} }))
   const unavailable = [...f.container.querySelectorAll<HTMLButtonElement>('button:disabled')]
-  assert.equal(unavailable.length, 4)
+  assert.equal(unavailable.length, 5)
+  assert.ok(unavailable.some(button => button.textContent!.includes('design.viralRecreation')))
   assert.ok(unavailable.every(button => button.title === 'design.comingSoon' && button.textContent!.includes('design.comingSoon')))
 })
 
@@ -132,14 +133,13 @@ test('session header actions remain visible and reflect switching and collapsing
   await React.act(async () => workspace.click())
   assert.equal(workspace.getAttribute('aria-expanded'), 'false')
   assert.equal(f.container.querySelector('[role="status"]')?.textContent, 'status.interrupted')
-  let collapsed = 0
   await f.render(React.createElement(f.SessionHeader, { session, sidebarTrigger: false,
-    designChat: { visible: true, toggle: () => { collapsed++ } },
+    tools: React.createElement('div', { 'data-workbench-tools': true }, React.createElement('button', { 'aria-label': '画布' }, '画布')),
     browser: { visible: false, toggle() {} }, workspace: { visible: false, toggle() {} },
   }))
+  assert.ok(f.container.querySelector('[data-workbench-tools]'))
   assert.equal(f.container.querySelector('[aria-label="workspace.browser.open"]'), null)
-  await React.act(async () => f.container.querySelector<HTMLButtonElement>('[aria-label="收起对话"]')!.click())
-  assert.equal(collapsed, 1)
+  assert.equal(f.container.querySelector('[aria-label="收起对话"]'), null, '对话常驻，没有关闭对话的按钮')
 })
 
 test('filled actions pair the accent fill with its readable foreground, not the on-page text color', () => {

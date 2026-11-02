@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖协议方法表与运行时子系统。
- * [OUTPUT]: 提供 ACP 初始化、会话变更、配置及能力请求路由，支持容器提示词独立标题。
+ * [OUTPUT]: 提供 ACP 初始化、当前界面语言提取、会话配置和同任务专家切换路由；切换请求核对观察版本并拒绝远程进入设计执行，容器提示词支持独立标题。
  * [POS]: 对客户端暴露经过校验的运行时能力。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -35,8 +35,33 @@ func (a *App) withParams(method string, run func(ctx context.Context, conn *json
 		if err != nil {
 			return nil, err
 		}
+		language, err := takeClientLanguage(p)
+		if err != nil {
+			return nil, err
+		}
+		if language != "" {
+			a.clients.SetLanguage(conn, language)
+		}
 		return run(ctx, conn, p)
 	})
+}
+
+// 界面语言是连接展示状态，不属于持久操作负载；重试时切换语言不应造成摘要冲突。
+func takeClientLanguage(p params) (string, error) {
+	meta, ok := p["_meta"].(map[string]any)
+	if !ok {
+		return "", nil
+	}
+	value, exists := meta["clientLanguage"]
+	if !exists {
+		return "", nil
+	}
+	language, ok := value.(string)
+	if !ok || len(language) == 0 || len(language) > 64 {
+		return "", jsonrpc.InvalidParams("invalid_client_language")
+	}
+	delete(meta, "clientLanguage")
+	return language, nil
 }
 
 func checkedParams(method string, raw json.RawMessage) (params, error) {
@@ -419,6 +444,24 @@ func (a *App) registerSessionWrites() {
 			return nil, err
 		}
 		return a.sessions.Task(ctx, id, taskID, action)
+	})
+	a.withParams("_monkeyai/session/expert/set", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
+		id, err := p.requireString("sessionId")
+		if err != nil {
+			return nil, err
+		}
+		expertID, ok := p["expertId"].(string)
+		if !ok {
+			return nil, jsonrpc.InvalidParams("expert_id_required")
+		}
+		revision, err := configurationRevision(ctx, p)
+		if err != nil {
+			return nil, err
+		}
+		if access.FromContext(ctx) != nil && expertID == "monkeyai-design" {
+			return nil, jsonrpc.InvalidParams("remote_host_unsupported")
+		}
+		return a.sessions.SetExpert(ctx, id, expertID, conn, revision)
 	})
 	a.withParams("_monkeyai/session/model/set", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		id, err := p.requireString("sessionId")

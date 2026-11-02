@@ -1,5 +1,5 @@
 // [INPUT]: 依赖会话元信息、JSON 字段合并及既有落盘接口。
-// [OUTPUT]: 应用补丁并递增配置版本，落盘失败返回错误且保留诊断。
+// [OUTPUT]: 应用补丁并递增配置版本；专家身份及能力负载纳入版本，落盘失败保留诊断。
 // [POS]: Store 的状态写入边界，与事件回放、历史读取分开。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
@@ -19,7 +19,7 @@ var Delete = &struct{ deleted bool }{true}
 type StatePatch map[string]any
 
 func ConfigurationChanged(patch StatePatch) bool {
-	for _, key := range []string{"mode", "model", "thinking", "mediaImageModelId", "mediaVideoModelId", "resourcePreferences"} {
+	for _, key := range []string{"mode", "expertId", "capabilities", "model", "thinking", "mediaImageModelId", "mediaVideoModelId", "resourcePreferences"} {
 		if _, changed := patch[key]; changed {
 			return true
 		}

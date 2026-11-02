@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖共享侧栏组件结构、壳层类名与主题令牌。
- * [OUTPUT]: 定义侧栏折叠、悬停浮层边界、会话状态、项目操作、菜单与账号行布局。
+ * [OUTPUT]: 定义右缘居中、仅悬停和拖动时显示的短圆角调宽手柄、品牌图标与双行文字等高、侧栏折叠、悬停浮层边界、会话状态、项目操作、菜单与账号行布局。浅色手柄用辅助字色；冰川蓝用同一档中灰。深色和磨砂灰不用浅字色，避免在深底上铺一层灰白，改用比侧栏底亮一截的中灰。不弹系统提示。产品名 16px，导航和项目行 15px，会话标题 13px，分组标题 13px，会话行之间不留空隙，长标题悬停时在行内滚动。设备、新建会话和工具入口展开后图标与文字各成一列。归档行右侧常驻时间，宽屏下三个点只在时间被指到时出现。账号头像展开后仍是 28px，左边和底边与收起态对齐。账号行悬停和打开时的高亮是圆角矩形，四边都比这一行多 4px，文字和头像外面都有一圈。
  * [POS]: 工作台侧栏样式；业务状态由壳层组件传入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -12,11 +12,23 @@
 
 .app-sidebar[data-slot='sidebar-container'] {
   overflow: hidden;
+  /* 组件用 border-r。新工具类写逻辑边，只清 border-right 时，磨砂灰和冰川蓝会留一条通高浅边。物理边和逻辑边一起清。 */
+  border-style: none;
+  border-width: 0;
   border-right-width: 0;
+  border-inline-end-width: 0;
+  border-inline-end-style: none;
   border-radius: 0;
   /* 侧栏覆盖整个窗口，标题栏区域留在侧栏内部，和画布一样从窗口顶端开始。 */
   top: 0;
   height: 100svh;
+}
+:root:is([data-theme='century-blue'], [data-theme='textured-gray'], .dark) .app-sidebar[data-slot='sidebar-container'] {
+  border-style: none;
+  border-width: 0;
+  border-right-width: 0;
+  border-inline-end-width: 0;
+  border-inline-end-style: none;
 }
 /* 固定侧栏靠底色区分；悬停浮层另加边界和阴影，不改变画布占位。 */
 .app-sidebar [data-slot='sidebar-inner'] {
@@ -29,15 +41,60 @@
   box-shadow: 6px 0 18px -16px rgb(0 0 0 / 0.3);
 }
 
-/* 右缘手柄一半压在容器外，被上面的 overflow: hidden 切掉，露在侧栏里的是靠内的 8px。组件默认把那道 2px 的线画在
-   手柄正中，正好落在切掉的那一侧，悬停时只有光标变了、线看不见。把线挪到内侧那半，悬停和拖动中都亮着：
-   光标说"能拖"，线说"从这里拖"。 */
-.app-sidebar [data-slot='sidebar-rail']::after {
-  inset-inline-start: auto;
-  inset-inline-end: 50%;
+/* 整条右缘都能拖动，只有居中的短竖条负责提示；拖动区域留在容器内，避免被 overflow 裁掉。
+   浅色竖条是中灰。深色和磨砂灰如果借用浅字色，会在深底上铺一层灰白。
+   这两档改用比侧栏底亮一截的中灰，不跟白字。冰川蓝的辅助字更暗，单独写成和浅色一样的中灰。 */
+html.dark:not([data-theme]) {
+  --sidebar-rail-grip: oklch(0.42 0 0);
 }
+:root[data-theme='century-blue'] {
+  --sidebar-rail-grip: oklch(0.55 0 0);
+}
+:root[data-theme='textured-gray'] {
+  --sidebar-rail-grip: oklch(0.5 0 0);
+}
+.app-sidebar [data-slot='sidebar-rail'] {
+  top: 0;
+  bottom: 0;
+  right: 0;
+  left: auto;
+  width: 12px;
+  height: auto;
+  transform: none;
+  translate: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  appearance: none;
+  cursor: col-resize;
+  transition: none;
+}
+.app-sidebar [data-slot='sidebar-rail']::after {
+  inset: auto;
+  inset-block: auto;
+  top: 50%;
+  bottom: auto;
+  height: 32px;
+  max-height: 32px;
+  transform: translateY(-50%);
+  inset-inline-start: auto;
+  inset-inline-end: 3px;
+  width: 4px;
+  border-radius: 999px;
+  background: var(--sidebar-rail-grip, var(--muted-foreground));
+  opacity: 0;
+  transition: opacity 150ms;
+}
+.app-sidebar [data-slot='sidebar-rail']:hover::after,
 .group[data-resizing] .app-sidebar [data-slot='sidebar-rail']::after {
-  background: var(--sidebar-border);
+  background: var(--sidebar-rail-grip, var(--muted-foreground));
+  opacity: 1;
+}
+/* 冰川蓝和磨砂灰会给侧栏里每个按钮的悬停铺一层浅底。手柄是通高按钮，不排除就会变成一长条。 */
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .app-sidebar [data-slot='sidebar-inner'] button[data-slot='sidebar-rail']:is(:hover, :active, :focus, :focus-visible, [aria-expanded='true']) {
+  background: transparent;
+  box-shadow: none;
 }
 
 /* 收起态是贴边的窄图标栏，不带阴影。 */
@@ -98,14 +155,28 @@
   .group[data-collapsible='icon'] .sidebar-user-tail {
     display: none;
   }
-  /* 收起态只剩头像：32px 的按钮位里居中放 28px 的圆角方块 */
+  /* 收起态只剩头像：32px 的按钮位里居中放 28px 的圆角方块。内边距必须压过组件的 !important，否则 28px 头像会被裁成更小的一块。 */
   .group[data-collapsible='icon'] .sidebar-user-button {
+    align-items: center;
     justify-content: center;
-    padding: 0;
+    padding: 0 !important;
   }
   /* 收起态按钮是 32px。侧栏 3rem（48px）时左右各留 8px，紧凑但不贴边。 */
   .group[data-collapsible='icon'] [data-slot='sidebar-footer'] {
     padding-inline: 8px;
+  }
+  .group[data-collapsible='icon'] .app-sidebar .sidebar-tools {
+    align-items: center;
+    padding-inline: 8px;
+  }
+  .group[data-collapsible='icon'] .app-sidebar .sidebar-tools .workbench-tool-button {
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+  }
+  .group[data-collapsible='icon'] .app-sidebar .sidebar-tools .session-header-action-label {
+    display: none;
   }
 }
 
@@ -115,13 +186,24 @@
   gap: 9px;
 }
 .app-sidebar .sidebar-brand > img {
-  width: 20px;
-  height: 20px;
+  width: 36px;
+  height: 36px;
 }
+/* 侧栏字号按参考侧栏的笔画对齐，不直接用界面 14/12 档：这套字体同字号更瘦，产品名 16px、列表 15px、分组 13px 才一样大。 */
 .app-sidebar .sidebar-brand > span {
-  font-size: var(--text-sm);
+  font-size: 16px;
   font-weight: var(--weight-demibold);
   letter-spacing: -0.2px;
+}
+.app-sidebar .sidebar-brand > span > span:first-child {
+  font-size: 16px;
+  line-height: 20px;
+}
+.app-sidebar .sidebar-brand > span > span:last-child {
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: var(--weight-regular);
+  letter-spacing: normal;
 }
 .app-sidebar .sidebar-content {
   gap: 10px;
@@ -139,21 +221,56 @@
   padding-top: 4px;
   gap: 3px;
 }
+.app-sidebar .sidebar-compose {
+  font-size: 15px;
+}
+/* 设备行、新建会话、工具入口必须落在同一列：组左右 10px，行内 8px，图标固定 16px，文字从同一起点起。
+   新建会话不再用描边按钮，否则内边距和 1px 边会把图标挤偏。 */
+.app-sidebar .sidebar-navigation [data-sidebar='menu-button'],
+.app-sidebar .sidebar-device [data-sidebar='menu-button'],
+.app-sidebar .sidebar-tools .workbench-tool-button {
+  gap: 8px;
+  padding-inline: 8px;
+}
+.app-sidebar .sidebar-navigation [data-sidebar='menu-button'] > svg,
+.app-sidebar .sidebar-device [data-sidebar='menu-button'] > span:first-child,
+.app-sidebar .sidebar-device [data-sidebar='menu-button'] > span:first-child > svg,
+.app-sidebar .sidebar-tools .workbench-tool-button > svg {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+}
+.app-sidebar .sidebar-tools {
+  padding-top: 2px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--sidebar-border);
+}
+.app-sidebar .sidebar-tools .workbench-tool-button {
+  height: 28px;
+  font-size: 15px;
+  font-weight: var(--weight-regular);
+}
+.app-sidebar .sidebar-tools .session-header-action-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 
 .app-sidebar [data-slot='sidebar-group-label'] {
   height: 24px;
+  margin-bottom: 4px;
   padding-inline: 9px 4px;
-  font-size: var(--text-xs);
+  font-size: 13px;
   font-weight: var(--weight-medium);
   color: var(--muted-foreground);
 }
 .app-sidebar [data-slot='sidebar-menu'] {
-  gap: 1px;
+  gap: 0;
 }
 .app-sidebar [data-sidebar='menu-button'] {
   height: 28px;
   border-radius: 7px;
-  font-size: var(--text-sm);
+  font-size: 15px;
   font-weight: var(--weight-regular);
 }
 /* ⋯ 是 20px 的方块，默认那个 top 是照 32px 行算的，行矮了得重新居中 */
@@ -165,6 +282,7 @@
    槽位只在有状态点时才常驻；没有状态点也没有悬停时，标题一直用到行尾，不给空槽位留一块空白。
    这时悬停浮上来的 ⋯ 会压在标题上，由下面的淡出规则让位。 */
 .app-sidebar .sidebar-session > [data-sidebar='menu-button'] {
+  font-size: 13px;
   color: color-mix(in oklab, var(--sidebar-foreground) 30%, var(--muted-foreground));
 }
 .app-sidebar .sidebar-session:has(> .sidebar-status) > [data-sidebar='menu-button'] {
@@ -174,7 +292,7 @@
 .app-sidebar .sidebar-session > [data-sidebar='menu-button']:has(~ [data-sidebar='menu-action']:is(:hover, :focus-visible, [aria-expanded='true'])) {
   color: var(--sidebar-accent-foreground);
 }
-/* 右键菜单开着时，这一行保持悬停的样子，看得出菜单是对哪条会话或哪个项目的 */
+/* 三个点或右键菜单开着时，这一行保持悬停的样子，看得出菜单是对哪条会话或哪个项目的 */
 .app-sidebar .sidebar-session[data-menu-open] > [data-sidebar='menu-button'],
 .app-sidebar .sidebar-project-toggle[data-menu-open] {
   background: var(--sidebar-accent);
@@ -219,8 +337,8 @@
 }
 
 /* 会话与项目的标题：⋯ 是绝对定位浮在行上的，不占位置，所以标题平时就用满整行，末尾做渐变淡出而不是
-   切出一个省略号（两者一起出现很脏，所以显式关掉 text-overflow）。鼠标浮上来或键盘落到这一行时，标题
-   向左滚动露出末尾，同时把淡出区加宽到盖住 ⋯ 那一片，文字从它底下淡掉而不是被硬切。
+   切出一个省略号（两者一起出现很脏，所以显式关掉 text-overflow）。鼠标浮上来或键盘落到这一行时，标题向左滚动露出末尾，
+   同时把淡出区加宽到盖住 ⋯ 那一片，文字从它底下淡掉而不是被硬切。
    两个长度要注册成自定义属性才动得起来；不支持 @property 的浏览器只是瞬间切换，不影响可读性。 */
 @property --sidebar-title-fade {
   syntax: '<length>';
@@ -256,9 +374,8 @@
   --sidebar-title-fade: 34px;
   --sidebar-title-clear: 18px;
 }
-/* 位移量用容器查询算，不需要量文字：100cqw 是可见宽度，100% 是文字自身宽度，末尾停在淡出区起点（那里还是
-   全不透明，所以最后一个字是清楚的，也离 ⋯ 足够远）；放得下的标题算出来是正数，min() 取 0，不动。
-   时长固定，长标题走得快一些。 */
+
+/* 末尾停在淡出区起点；能放下的标题不位移。 */
 @media (prefers-reduced-motion: no-preference) {
   .app-sidebar [data-sidebar='menu-button']:is(:hover, :focus-visible) > .sidebar-title > span,
   .app-sidebar [data-sidebar='menu-button']:has(~ [data-sidebar='menu-action']:is(:hover, :focus-visible, [aria-expanded='true'])) > .sidebar-title > span {
@@ -340,15 +457,42 @@
 .app-sidebar .sidebar-user {
   position: relative;
 }
+/* 展开后头像不另起尺寸，也不换位置：左边距和底边距与收起态相同，名字只在右侧长出来。
+   行高收成 32px，避免头像在更高的行里被重新居中后上移。
+   头像贴着左缘，组件自带的裁切加 8px 圆角会把脸的左边切掉；这里放开裁切。
+   悬停和打开的高亮不画在按钮自己的 7px 圆角上：那一块会跟头像贴死，上下也只剩 1px，看起来像选中了邮箱。
+   另画一块圆角矩形，四边都多 4px。头像圆角 7px 加这一圈，高亮圆角是 11px，左上角才分得开。 */
 .app-sidebar .sidebar-user-button {
-  height: 44px;
-  padding: 0 36px 0 6px;
+  position: relative;
+  height: 32px;
+  padding: 0 36px 0 0;
   gap: 9px;
-  border-radius: 8px;
+  overflow: visible;
+  border-radius: 7px;
+}
+.app-sidebar .sidebar-user-button::before {
+  content: "";
+  position: absolute;
+  z-index: 0;
+  inset: -4px;
+  border-radius: 11px;
+  background: transparent;
+  pointer-events: none;
+}
+.app-sidebar .sidebar-user-button > * {
+  position: relative;
+  z-index: 1;
+}
+.app-sidebar .sidebar-user .sidebar-user-button:is(:hover, :focus-visible, :active, [data-open]),
+.app-sidebar .sidebar-user[data-menu-open] .sidebar-user-button {
+  background-color: transparent;
 }
 .app-sidebar .sidebar-user[data-menu-open] .sidebar-user-button {
-  background: var(--sidebar-accent);
   color: var(--sidebar-accent-foreground);
+}
+.app-sidebar .sidebar-user .sidebar-user-button:is(:hover, :focus-visible, :active, [data-open])::before,
+.app-sidebar .sidebar-user[data-menu-open] .sidebar-user-button::before {
+  background: var(--sidebar-accent);
 }
 /* 头像：有图用图，没图是产品 logo；都是和顶部品牌 logo 一样的圆角方块。
    子菜单是独立挂到 body 上的，所以这几条不限定祖先，侧栏行和切换账号子菜单共用。 */
@@ -356,6 +500,8 @@
   display: block;
   width: 28px;
   height: 28px;
+  min-width: 28px;
+  min-height: 28px;
   flex-shrink: 0;
   border-radius: 7px;
   object-fit: cover;
@@ -370,20 +516,22 @@
   min-width: 0;
   flex: 1;
   flex-direction: column;
-  gap: 1px;
-  line-height: 1.25;
+  gap: 0;
+  line-height: 1;
 }
 .app-sidebar .sidebar-user-name {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 13px;
+  font-size: 15px;
+  line-height: 17px;
 }
 .app-sidebar .sidebar-user-sub {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 11px;
+  line-height: 13px;
   color: var(--muted-foreground);
 }
 .app-sidebar .sidebar-user-tail {
@@ -416,6 +564,100 @@
 }
 .sidebar-popup {
   min-width: 156px;
+}
+/* 账户卡片不跟侧栏那一行等宽。名字和邮箱留在行上，这里只放余额和去处。
+   选择器压过菜单默认的锚点宽度，避免窄行把两个数字挤成两行。 */
+.sidebar-account-card[data-slot='dropdown-menu-content'] {
+  width: min(18rem, calc(100vw - 24px));
+  min-width: min(18rem, calc(100vw - 24px));
+  padding: 8px;
+  border-radius: 12px;
+}
+.sidebar-account-card [data-slot='dropdown-menu-item'],
+.sidebar-account-card [data-slot='dropdown-menu-sub-trigger'] {
+  min-height: 36px;
+  border-radius: 8px;
+}
+.sidebar-account-status {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 6px 6px 8px;
+}
+.sidebar-account-card [data-slot='dropdown-menu-item'].sidebar-account-figures {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+  width: auto;
+  height: auto;
+  align-items: start;
+  margin: 0;
+  padding: 4px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.sidebar-account-card [data-slot='dropdown-menu-item'].sidebar-account-figures:is(:hover, :focus, :focus-visible) {
+  background: var(--accent);
+  color: inherit;
+}
+.sidebar-account-figure {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+.sidebar-account-figure-label {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--muted-foreground);
+}
+.sidebar-account-figure-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 18px;
+  line-height: 22px;
+  font-weight: var(--weight-medium);
+  font-variant-numeric: tabular-nums;
+}
+.sidebar-account-note {
+  margin: 0;
+  padding: 4px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--muted-foreground);
+}
+.sidebar-account-card [data-slot='dropdown-menu-item'].sidebar-account-action {
+  justify-content: center;
+  min-height: 32px;
+  margin: 0 6px 2px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--background);
+  font-weight: var(--weight-medium);
+}
+.sidebar-account-card [data-slot='dropdown-menu-item'].sidebar-account-action:is(:hover, :focus, :focus-visible) {
+  background: var(--muted);
+  color: var(--foreground);
+}
+.sidebar-account-card [data-slot='dropdown-menu-item'].sidebar-account-action.is-solid,
+.sidebar-account-card [data-slot='dropdown-menu-item'].sidebar-account-action.is-solid:is(:hover, :focus, :focus-visible) {
+  border-color: transparent;
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+.sidebar-account-chevron,
+.sidebar-account-aside {
+  margin-left: auto;
+  color: var(--muted-foreground);
+}
+.sidebar-account-aside {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 /* 排序菜单浮在侧栏外面，可用宽度是按锚点算的：选项短，但别让它在窄一点的窗口里把“更新时间”折成两行 */
 .sidebar-sort-popup [data-slot='dropdown-menu-radio-item'] {
@@ -479,7 +721,7 @@
   height: 24px;
   gap: 6px;
   padding-inline: 8px 6px;
-  font-size: var(--text-xs);
+  font-size: 13px;
   font-weight: var(--weight-medium);
   color: var(--muted-foreground);
 }
@@ -492,16 +734,62 @@
   margin: 0 0 2px 12px;
 }
 
-/* 归档组是次要内容：会话行更矮、行距更紧，字号仍与其它会话一致，文件夹行不变 */
+/* 归档组是次要内容：会话行更矮、行距更紧，字号仍与其它会话一致，文件夹行不变。
+   行尾常驻归档时间。三个点不跟整行悬停出现，只在鼠标停到时间上、键盘落到这一行或菜单展开时顶上来，时间让开。 */
 .app-sidebar .sidebar-archived [data-slot='sidebar-menu'] {
   gap: 0;
 }
 .app-sidebar .sidebar-archived [data-sidebar='menu-button']:not(.sidebar-folder-toggle) {
   height: 26px;
 }
+.app-sidebar .sidebar-archived .sidebar-session > [data-sidebar='menu-button'] {
+  padding-right: 76px;
+}
+.app-sidebar .sidebar-archived .sidebar-archived-time {
+  position: absolute;
+  top: 0;
+  right: 8px;
+  z-index: 1;
+  display: flex;
+  height: 100%;
+  align-items: center;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+}
+.app-sidebar .sidebar-archived [data-sidebar='menu-action'] {
+  z-index: 2;
+}
+@media (width >= 48rem) {
+  .app-sidebar .sidebar-archived [data-sidebar='menu-action'] {
+    opacity: 0;
+  }
+}
+.app-sidebar .sidebar-archived .sidebar-session:is(
+  :has(.sidebar-archived-time:hover),
+  :has(> [data-sidebar='menu-button']:focus-visible),
+  :has(> [data-sidebar='menu-action']:is(:hover, :focus-visible, [aria-expanded='true']))
+) > [data-sidebar='menu-action'] {
+  opacity: 1;
+}
+.app-sidebar .sidebar-archived .sidebar-session:is(
+  :has(.sidebar-archived-time:hover),
+  :has(> [data-sidebar='menu-action']:is(:hover, :focus-visible, [aria-expanded='true']))
+) > .sidebar-archived-time {
+  opacity: 0;
+}
 .app-sidebar .sidebar-archived [data-sidebar='menu-action'],
 .app-sidebar .sidebar-archived .sidebar-status {
   top: 3px;
+}
+@media (width < 48rem) {
+  .app-sidebar .sidebar-archived .sidebar-session > [data-sidebar='menu-button'] {
+    padding-right: 100px;
+  }
+  .app-sidebar .sidebar-archived .sidebar-archived-time {
+    right: 28px;
+  }
 }
 
 /* 折叠的项目行和归档文件夹行尾也常驻一个槽位，放其下任务合成的圆点；和会话行一样，悬停或菜单展开时让位给 ⋯ */
@@ -527,4 +815,94 @@
   .app-sidebar .sidebar-project > .sidebar-status {
     right: 50px;
   }
+}
+
+/* 会话悬停信息卡：挂在行外，用弹出层底色，不跟侧栏底混在一起。左侧或右侧的透明桥盖住间隙，鼠标移进卡片时不会中途收起。 */
+.sidebar-session-card {
+  position: fixed;
+  z-index: 30;
+  box-sizing: border-box;
+  width: max-content;
+  min-width: 220px;
+  max-width: min(280px, calc(100vw - 24px));
+  margin: 0;
+  padding: 12px 14px 11px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow:
+    0 1px 2px color-mix(in oklab, var(--foreground) 6%, transparent),
+    0 8px 24px color-mix(in oklab, var(--foreground) 10%, transparent);
+  pointer-events: auto;
+}
+.sidebar-session-card::before {
+  content: '';
+  position: absolute;
+}
+.sidebar-session-card[data-side='right']::before {
+  top: 0;
+  bottom: 0;
+  left: -16px;
+  width: 16px;
+}
+.sidebar-session-card[data-side='left']::before {
+  top: 0;
+  bottom: 0;
+  right: -16px;
+  width: 16px;
+}
+.sidebar-session-card[data-side='below']::before {
+  top: -16px;
+  right: 0;
+  left: 0;
+  height: 16px;
+}
+.sidebar-session-card[data-side='above']::before {
+  right: 0;
+  bottom: -16px;
+  left: 0;
+  height: 16px;
+}
+.sidebar-session-card-title {
+  margin: 0 0 10px;
+  font-size: 14px;
+  font-weight: var(--weight-medium);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.sidebar-session-card-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-width: 0;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 18px;
+}
+.sidebar-session-card-row + .sidebar-session-card-row {
+  margin-top: 6px;
+}
+.sidebar-session-card-location {
+  min-width: 0;
+}
+.sidebar-session-card-tag {
+  max-width: 100%;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--muted);
+  color: var(--foreground);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sidebar-session-card[data-placed] {
+    animation: sidebar-session-card-in 140ms ease;
+  }
+}
+@keyframes sidebar-session-card-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }

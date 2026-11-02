@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实会话 store、可控 ACP 通知与延迟列表响应。
- * [OUTPUT]: 验证跨窗口新任务、后台执行标记、创建回执保序及读取期间的增删同步与账号隔离。
+ * [OUTPUT]: 验证跨窗口新任务、后台执行标记、专家身份与版本保序、创建回执保序及读取期间的增删同步与账号隔离。
  * [POS]: 侧栏数据同步回归；不加载任务正文，不依赖页面刷新。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -42,6 +42,41 @@ test('另一个窗口创建任务后，侧栏直接接收摘要并跟随标题�
   assert.equal(f.store.getState().sessions[0].status, 'idle')
   assert.deepEqual(f.store.getState().views, {})
   assert.deepEqual(f.requests, [])
+})
+
+test('列表读取同时保留当前专家、配置版本和后台运行标记', async t => {
+  const f = fixture()
+  t.after(() => f.store.getState().reset())
+  f.respond(() => ({ sessions: [{ sessionId: 'remote', cwd: '/target/workspace', _meta: { status: 'idle', expertId: 'expert-current', configurationRevision: 7, agentsRunning: true } }] }))
+  await f.store.getState().refresh()
+  const summary = f.store.getState().sessions[0]
+  assert.equal(summary.expertId, 'expert-current')
+  assert.equal(summary.configurationRevision, 7)
+  assert.equal(summary.agentsRunning, true)
+  assert.deepEqual(f.store.getState().views, {})
+})
+
+test('列表读取重放旧通知时保留新专家，其他摘要字段仍同步，切回通用专家可清空身份', async t => {
+  const f = fixture()
+  t.after(() => f.store.getState().reset())
+  f.handlers.onSessionState({ ...created(), state: { ...created().state, expertId: 'expert-first', configurationRevision: 4 } })
+  let finish!: (value: unknown) => void
+  f.respond(() => new Promise(resolve => { finish = resolve }))
+  const reading = f.store.getState().refresh()
+  await new Promise(resolve => setImmediate(resolve))
+  f.handlers.onSessionState({ ...created(), eventSeq: 2, taskSummary: { agentsRunning: true }, state: { expertId: 'expert-old', configurationRevision: 2, title: '新标题' } })
+  finish({ sessions: [{ sessionId: 'remote', cwd: '/target/workspace', _meta: { status: 'idle', expertId: 'expert-current', configurationRevision: 5 } }] })
+  await reading
+  const summary = f.store.getState().sessions[0]
+  assert.equal(summary.expertId, 'expert-current')
+  assert.equal(summary.configurationRevision, 5)
+  assert.equal(summary.title, '新标题')
+  assert.equal(summary.agentsRunning, true)
+  f.handlers.onSessionState({ ...created(), eventSeq: 3, taskSummary: { agentsRunning: false }, state: { expertId: '', configurationRevision: 6 } })
+  assert.equal(f.store.getState().sessions[0].expertId, '')
+  assert.equal(f.store.getState().sessions[0].configurationRevision, 6)
+  assert.equal(f.store.getState().sessions[0].agentsRunning, false)
+  assert.deepEqual(f.requests, [methods.agent.session.list])
 })
 
 test('新任务通知保留设计类型、归档和子会话归属，重复通知只保留一行', t => {

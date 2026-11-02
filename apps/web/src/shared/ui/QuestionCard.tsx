@@ -1,8 +1,10 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { HugeiconsIcon } from '@hugeicons/react'
+import { ArrowLeft01Icon, ArrowRight01Icon, HelpCircleIcon } from '@hugeicons/core-free-icons'
 import { Button } from '@monkeyai/ui/components/button'
 import { Checkbox } from '@monkeyai/ui/components/checkbox'
-import { Input } from '@monkeyai/ui/components/input'
+import { Textarea } from '@monkeyai/ui/components/textarea'
 import { Label } from '@monkeyai/ui/components/label'
 import { RadioGroup, RadioGroupItem } from '@monkeyai/ui/components/radio-group'
 import { Spinner } from '@monkeyai/ui/components/spinner'
@@ -27,7 +29,7 @@ export type QuestionOptionsRenderer = (input: { questionIndex: number; question:
 export type QuestionCardProps = { ask: QuestionCardAsk; renderQuestionDetails?: QuestionDetailsRenderer; renderOptions?: QuestionOptionsRenderer; onSubmit: (answers: Answer[]) => void | Promise<void>; onSkip: () => void }
 
 const OTHER = '__other__'
-const questionShell = 'question-card mr-12 flex flex-col gap-3 rounded-[14px] border border-border bg-background p-4'
+const questionShell = 'question-card'
 
 /** 只拆展示层级，不改写实际提交的题干。行内引用仍属于问题本身。 */
 function questionPresentation(question: string) {
@@ -36,39 +38,64 @@ function questionPresentation(question: string) {
 }
 
 export function questionOptionClass(selected: boolean, described: boolean) {
-  return `flex min-w-0 cursor-pointer gap-3 rounded-md border px-3 font-normal transition-colors ${described ? 'items-start py-2.5' : 'items-center py-2'} ${
-    selected ? 'border-primary-text/40 bg-primary-text/[0.08]' : 'border-border bg-muted/40 hover:bg-muted/60'
-  }`
+  return `question-option flex min-w-0 cursor-pointer gap-3 rounded-lg px-2 py-2 font-normal ${described ? 'items-start' : 'items-center'} ${selected ? 'question-option-selected' : ''}`
 }
 
-/** 引擎的提问：单选用 RadioGroup，多选用 Checkbox，都带一个"其他"自由输入 */
+/** 引擎的提问：逐题展示选择或纯输入，直接输入保留为自定义回答。 */
 export function QuestionCard({ ask, renderQuestionDetails, renderOptions, onSubmit, onSkip }: QuestionCardProps) {
   const { t } = useTranslation()
+  const [step, setStep] = useState(0)
+  const titleId = useId()
+  const titleRef = useRef<HTMLParagraphElement>(null)
+  const inputRef = useRef<HTMLTextAreaElement>(null)
+  const lastStep = useRef(step)
+  const submitLock = useRef(false)
+  useEffect(() => {
+    if (lastStep.current !== step) {
+      const target = ask.questions[step]?.options.length === 0 ? inputRef.current : titleRef.current
+      target?.focus()
+    }
+    lastStep.current = step
+  }, [step, ask.questions])
   const [picked, setPicked] = useState<Record<number, string[]>>({})
   const [custom, setCustom] = useState<Record<number, string>>({})
   const [submitting, setSubmitting] = useState(false)
   const [saveError, setSaveError] = useState('')
   const [invalidated, setInvalidated] = useState(false)
   const [reviewReady, setReviewReady] = useState(true)
-  if (ask.loading || ask.error) return <div data-interaction="question" className={questionShell}><div className="text-sm font-medium">{t('question.title')}</div><InteractionReadStatus ask={ask} />{ask.error && !ask.loading && <Button size="sm" variant="outline" onClick={onSkip}>{t('question.skip')}</Button>}</div>
+  if (ask.loading || ask.error) return <div data-interaction="question" className={questionShell}><div className="question-card-content"><div className="text-sm font-medium">{t('question.title')}</div><InteractionReadStatus ask={ask} />{ask.error && !ask.loading && <Button size="sm" variant="outline" onClick={onSkip}>{t('question.skip')}</Button>}</div></div>
 
   const selectedOf = (i: number) => picked[i] ?? []
-  const toggle = (i: number, q: Question, label: string) =>
-    setPicked((p) => {
+  const toggle = (i: number, q: Question, label: string) => {
+    if (!q.multiSelect) setCustom(c => ({ ...c, [i]: '' }))
+    setPicked(p => {
       const cur = p[i] ?? []
       if (!q.multiSelect) return { ...p, [i]: [label] }
-      return { ...p, [i]: cur.includes(label) ? cur.filter((x) => x !== label) : [...cur, label] }
+      return { ...p, [i]: cur.includes(label) ? cur.filter(x => x !== label) : [...cur, label] }
     })
+  }
+  const typeAnswer = (i: number, q: Question, value: string) => {
+    setCustom(c => ({ ...c, [i]: value }))
+    setPicked(p => {
+      const choices = (p[i] ?? []).filter(label => label !== OTHER)
+      return { ...p, [i]: value ? [...(q.multiSelect ? choices : []), OTHER] : choices }
+    })
+  }
 
-  const approvingImage = Boolean(renderQuestionDetails) && ask.questions.some((q, index) => ['剧本采用', '角色图确认', '画面确认', '片段修订'].includes(q.header) && selectedOf(index).some(label => label === q.options[0]!.label || label === '只采用，暂不生成'))
-  const complete = !invalidated && (!approvingImage || reviewReady) && ask.questions.every((_, i) => {
+  const approvingImage = Boolean(renderQuestionDetails) && ask.questions.some((q, index) => ['剧本采用', '角色图确认', '画面确认', '片段修订'].includes(q.header) && selectedOf(index).some(label => label === q.options[0]?.label || label === '只采用，暂不生成'))
+  const answered = (i: number) => {
     const sel = selectedOf(i)
     if (sel.includes(OTHER)) return (custom[i] ?? '').trim() !== ''
     return sel.length > 0
-  })
+  }
+  const complete = !invalidated && (!approvingImage || reviewReady) && ask.questions.length > 0 && ask.questions.every((_, i) => answered(i))
+  const currentStep = Math.min(step, Math.max(0, ask.questions.length - 1))
+  const lastQuestion = currentStep === ask.questions.length - 1
+  const disabled = submitting || invalidated
 
   const submit = async () => {
-    if (submitting || !complete) return
+    if (submitLock.current || !complete) return
+    submitLock.current = true
     setSubmitting(true); setSaveError('')
     try {
       await onSubmit(ask.questions.map((q, i) => {
@@ -78,69 +105,89 @@ export function QuestionCard({ ask, renderQuestionDetails, renderOptions, onSubm
         return { header: q.header, question: q.question, selected, ...(isCustom ? { custom: true } : {}) }
       }))
     } catch (error) { setSaveError(error instanceof Error ? error.message : String(error)); setInvalidated(error instanceof Error && 'code' in error && error.code === 'production_confirmation_changed') }
-    finally { setSubmitting(false) }
+    finally { submitLock.current = false; setSubmitting(false) }
   }
 
   return (
-    <div className={questionShell} data-interaction="question" aria-label={t('question.title')}>
-      {ask.questions.map((q, i) => {
-        const sel = selectedOf(i)
-        const presented = questionPresentation(q.question)
-        const context = [q.header, presented.subject].filter(Boolean).join(' · ')
-        const options = [
-          ...q.options.map((o) => ({ value: o.label, label: o.label, description: o.description })),
-          { value: OTHER, label: t('question.other'), description: undefined },
-        ]
-        const customOptions = renderOptions?.({ questionIndex: i, question: q, options, selected: sel, disabled: submitting || invalidated, onSelect: value => toggle(i, q, value) })
-        return (
-          <div key={i} className="flex min-w-0 flex-col gap-2.5">
-            <div className="flex min-w-0 flex-col items-start gap-1">
-              {context && <p className="m-0 text-xs text-muted-foreground">{context}</p>}
-              <p className="m-0 whitespace-pre-wrap break-words text-sm font-medium leading-6 select-text">{presented.body}</p>
-            </div>
-            {customOptions ?? (q.multiSelect ? (
-              <div className="grid gap-2">
-                {options.map((o) => (
-                  <Label key={o.value} className={questionOptionClass(sel.includes(o.value), Boolean(o.description?.trim()))}>
-                    <Checkbox disabled={submitting || invalidated} checked={sel.includes(o.value)} onCheckedChange={() => toggle(i, q, o.value)} className={o.description?.trim() ? 'mt-0.5' : ''} />
-                    <OptionText label={o.label} description={o.description} />
-                  </Label>
-                ))}
+    <div className={questionShell} data-interaction="question" aria-label={t('question.title')} aria-busy={submitting}>
+      <HugeiconsIcon icon={HelpCircleIcon} size={18} strokeWidth={1.5} className="question-card-icon" aria-hidden="true" />
+      <div className="question-card-content">
+        {ask.questions.slice(currentStep, currentStep + 1).map((q) => {
+          const i = currentStep
+          const sel = selectedOf(i)
+          const presented = questionPresentation(q.question)
+          const context = [q.header, presented.subject].filter(Boolean).join(' · ')
+          const options = q.options.map(o => ({ value: o.label, label: o.label, description: o.description }))
+          const customOptions = options.length > 0 && renderOptions?.({ questionIndex: i, question: q, options, selected: sel, disabled, onSelect: value => toggle(i, q, value) })
+          return (
+            <div key={i} className="question-step flex min-w-0 flex-col gap-2.5">
+              <div className="question-heading">
+                <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
+                  {context && <p className="question-context m-0 text-xs text-muted-foreground">{context}</p>}
+                  <p ref={titleRef} id={titleId} tabIndex={-1} className="question-title m-0 whitespace-pre-wrap break-words text-sm font-medium leading-6 select-text">{presented.body}</p>
+                </div>
+                {ask.questions.length > 1 && <span className="question-counter" aria-hidden="true">{i + 1}/{ask.questions.length}</span>}
               </div>
-            ) : (
-              <RadioGroup disabled={submitting || invalidated} className="gap-1.5" value={sel[0] ?? null} onValueChange={(v) => toggle(i, q, String(v))}>
-                {options.map((o) => (
-                  <Label key={o.value} className={questionOptionClass(sel.includes(o.value), Boolean(o.description?.trim()))}>
-                    <RadioGroupItem value={o.value} className={o.description?.trim() ? 'mt-0.5' : ''} />
-                    <OptionText label={o.label} description={o.description} />
-                  </Label>
-                ))}
-              </RadioGroup>
-            ))}
-            {sel.includes(OTHER) && (
-              <Input
-                autoFocus
-                disabled={submitting || invalidated}
+              {options.length > 0 && (customOptions ?? (q.multiSelect ? (
+                <div role="group" aria-labelledby={titleId} className="grid gap-0.5">
+                  {options.map((o) => (
+                    <Label key={o.value} className={questionOptionClass(sel.includes(o.value), Boolean(o.description?.trim()))}>
+                      <Checkbox disabled={disabled} checked={sel.includes(o.value)} onCheckedChange={() => toggle(i, q, o.value)} className={o.description?.trim() ? 'mt-0.5' : ''} />
+                      <OptionText label={o.label} description={o.description} />
+                    </Label>
+                  ))}
+                </div>
+              ) : (
+                <RadioGroup aria-labelledby={titleId} disabled={disabled} className="gap-0.5" value={sel[0] ?? null} onValueChange={(v) => toggle(i, q, String(v))}>
+                  {options.map((o) => (
+                    <Label key={o.value} className={questionOptionClass(sel.includes(o.value), Boolean(o.description?.trim()))}>
+                      <RadioGroupItem value={o.value} className={o.description?.trim() ? 'mt-0.5' : ''} />
+                      <OptionText label={o.label} description={o.description} />
+                    </Label>
+                  ))}
+                </RadioGroup>
+              )))}
+              <Textarea
+                ref={inputRef}
+                rows={1}
+                autoFocus={options.length === 0}
+                disabled={disabled}
+                className="question-custom"
+                aria-label={t('question.otherPlaceholder')}
                 placeholder={t('question.otherPlaceholder')}
                 value={custom[i] ?? ''}
-                onChange={(e) => setCustom((c) => ({ ...c, [i]: e.target.value }))}
+                onChange={e => typeAnswer(i, q, e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter' && complete) void submit()
+                  if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return
+                  e.preventDefault()
+                  if (lastQuestion && complete) void submit()
+                  else if (!lastQuestion && answered(i)) setStep(i + 1)
                 }}
               />
-            )}
-          </div>
-        )
-      })}
-      {renderQuestionDetails?.(setReviewReady)}
-      {saveError && <p role="alert" className="text-sm text-destructive">{saveError}</p>}
-      <div className="flex items-center justify-end gap-1 border-t border-border/70 pt-3">
-        <Button size="sm" className="question-submit" disabled={!complete || submitting} onClick={() => void submit()}>
-          {submitting && <Spinner className="size-3" />}{t('question.submit')}
-        </Button>
-        <Button size="sm" variant="ghost" className="-order-1 mr-auto" disabled={submitting} onClick={onSkip}>
-          {t('question.skip')}
-        </Button>
+            </div>
+          )
+        })}
+        {renderQuestionDetails?.(setReviewReady)}
+        {saveError && <p role="alert" className="text-sm text-destructive">{saveError}</p>}
+        <div className="question-actions">
+          {ask.questions.length > 1 && <>
+            <Button size="icon-sm" variant="ghost" className="question-nav" aria-label={t('question.previous')} disabled={submitting || currentStep === 0} onClick={() => setStep(currentStep - 1)}>
+              <HugeiconsIcon icon={ArrowLeft01Icon} size={16} aria-hidden="true" />
+            </Button>
+            <span className="question-progress" role="status">
+              <span className="sr-only">{t('question.progress', { current: currentStep + 1, total: ask.questions.length })}</span>
+              {ask.questions.map((_, i) => <span key={i} aria-hidden="true" className={i === currentStep ? 'question-dot question-dot-current' : 'question-dot'} />)}
+            </span>
+          </>}
+          <Button size="sm" variant="ghost" className="question-skip" disabled={submitting} onClick={onSkip}>
+            {t('question.skip')}
+          </Button>
+          {lastQuestion ? <Button size="sm" className="question-submit" disabled={!complete || submitting} onClick={() => void submit()}>
+            {submitting && <Spinner className="size-3" />}{t('question.submit')}
+          </Button> : <Button size="icon-sm" className="question-submit question-nav" aria-label={t('question.next')} disabled={!answered(currentStep) || disabled} onClick={() => setStep(currentStep + 1)}>
+            <HugeiconsIcon icon={ArrowRight01Icon} size={16} aria-hidden="true" />
+          </Button>}
+        </div>
       </div>
     </div>
   )
@@ -155,8 +202,8 @@ export function InteractionReadStatus({ ask }: { ask: { loading?: boolean; error
 
 function OptionText({ label, description }: { label: string; description?: string }) {
   return (
-    <span className="flex min-w-0 flex-col gap-1 break-words">
-      <span className="text-sm font-medium leading-snug">{label}</span>
+    <span className="flex min-w-0 flex-col gap-0.5 break-words">
+      <span className="text-sm leading-snug">{label}</span>
       {description?.trim() && <span className="whitespace-pre-wrap text-xs leading-relaxed text-muted-foreground">{description}</span>}
     </span>
   )

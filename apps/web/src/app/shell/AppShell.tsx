@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖宿主能力、会话投影、操作恢复、品牌状态、导航、工作区面板、搜索、退出与凭证配置弹窗。
- * [OUTPUT]: 提供工作台布局与窗口标题同步；本机设计工作区由主展示区承载，不再额外展开右栏。
+ * [OUTPUT]: 提供无额外工具标题的工作台布局与窗口标题同步，远程画布启用入口置灰；普通任务右侧组合独立工具，设计任务在主区复用同一布局。
  * [POS]: 已登录页面的组合根；标题与退出等待生命周期独立于侧栏、设置是否挂载。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -18,10 +18,13 @@ import { useContextPanel } from '@/features/workspace/useContextPanel'
 import { AppSidebar } from './AppSidebar'
 import { GlobalHotkeys } from './GlobalHotkeys'
 import { SearchDialog } from './SearchDialog'
+import { WorkbenchPanels } from '@/features/workspace/WorkbenchPanels'
+import { WorkspaceCanvasEntry } from '@/features/workspace/WorkspaceCanvasEntry'
 import { WorkspacePanel } from '@/features/workspace/WorkspacePanel'
 import { WorkspaceChatDock } from './WorkspaceChatDock'
 import { readSessionUiState, writeSessionUiState } from '@/shared/session-ui-state'
 import { SessionNotifications } from '@/features/sessions/SessionNotifications'
+import { errorMessage } from '@/shared/errors'
 import { useSessions } from '@/features/sessions/store'
 import { BrowserControlPanel } from '@/features/browser-control/BrowserControl'
 import { useBranding, useBrandingTitle } from '@/entities/branding/useBranding'
@@ -43,6 +46,7 @@ export function AppShell() {
   const workspaceChatSide = (sessionId && readSessionUiState(sessionId).workspaceChatSide) || prefWorkspaceChatSide
   const cwd = useSessions((s) => (sessionId ? s.views[sessionId]?.cwd : undefined))
   const files = useSessions((s) => (sessionId ? s.views[sessionId]?.files : undefined))
+  const canvasDisabled = useSessions(s => { const view = s.views[sessionId]; return !s.ready || !view || view.status === 'running' || Boolean(view.sending || view.configuring || view.pendingExpertSwitch || view.ask || view.question || view.queue?.submittingId) })
   // 设计会话自己有圆角分块；普通对话的外层卡片不随工作区开关出现或消失。
   const designSession = useSessions((s) => Boolean(sessionId && s.views[sessionId]?.design))
   const sideWorkspaceVisible = context.visible && !(designSession && windowTarget()?.transport !== 'relay')
@@ -85,7 +89,9 @@ export function AppShell() {
               <>
                 <Separator className={cardWorkspace ? 'workspace-stage-gap' : 'w-px bg-border/50 transition-colors hover:bg-border data-[resize-handle-active]:bg-border'} />
                 <Panel id="workspace" defaultSize="60%" minSize="35%" maxSize="75%" className="min-w-0">
-                  <WorkspacePanel cwd={cwd} files={files} browserControl={host.features?.browserControl !== false && <BrowserControlPanel key={JSON.stringify(context.scope)} scope={context.scope} active={context.view.tab === 'browser'} />} />
+                  <WorkbenchPanels key={JSON.stringify(context.scope)} scope={context.scope} panels={context.panels} onClose={context.closeTool} onReorder={context.reorder}
+                    renderPanel={(tool, active) => tool === 'canvas' ? <WorkspaceCanvasEntry unavailable={windowTarget()?.transport === 'relay'} disabled={canvasDisabled} onEnable={async () => { try { await useSessions.getState().setExpert(sessionId, 'monkeyai-design') } catch (error) { throw new Error(errorMessage(error)) } }} /> : <WorkspacePanel cwd={cwd} files={files} fixedTab={tool} active={active}
+                      browserControl={host.features?.browserControl !== false && <BrowserControlPanel key={JSON.stringify(context.scope)} scope={context.scope} active={active && tool === 'browser'} />} />} />
                 </Panel>
               </>
             )}

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖中文资源键结构和模块英文文案。
- * [OUTPUT]: 提供英文界面资源。
+ * [OUTPUT]: 提供英文界面资源与内置专家悬停名称；专家切换保留任务，未知结果提供恢复说明，提供带会话归属的工具菜单与工作台布局操作。
  * [POS]: 与中文资源键结构保持一致的英文界面文案。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -12,6 +12,14 @@ import { settingsEn } from './settings-en-US.ts'
 type Resource = { [K in keyof typeof zhCN]: Record<string, unknown> }
 
 export default {
+  workbench: {
+    title: 'Workbench', tools: 'Tools', forSession: 'Tools for {{title}}', browser: 'Browser', files: 'Files', canvas: 'Canvas', changes: 'Changes', terminal: 'Terminal',
+    open: 'Open {{name}}', close: 'Close {{name}}', layout: 'Panel layout', grid: 'Grid', columns: 'Side by side', rows: 'Stacked',
+    move: 'Drag to reorder, or use the arrow keys', previous: 'Move {{name}} earlier', next: 'Move {{name}} later', resize: 'Resize panels',
+    empty: 'Choose tools at the top right to build your workbench', enableCanvas: 'Enable design canvas', enablingCanvas: 'Enabling…',
+    canvasDescription: 'This task has no canvas yet. Enabling it switches to the design expert and keeps this conversation.',
+    canvasWait: 'Wait for the current task to finish and answer any pending questions first.',
+  },
   colorPicker: { area: 'Saturation and brightness', hue: 'Hue', opacity: 'Opacity', eyeDropper: 'Pick a color from the screen', hex: 'Hex color', format: 'Switch color format', presets: 'Preset colors', red: 'Red channel', green: 'Green channel', blue: 'Blue channel', saturation: 'Saturation', lightness: 'Lightness' },
   operationRecovery: {
     storageTitle: 'Local submission records unavailable', retryStorage: 'Retry reading', checking: 'Checking…',
@@ -42,13 +50,14 @@ export default {
     website: 'Website',
     hideIdentity: 'Hide name and email',
     accountMenu: 'Account menu',
+    viewCredits: 'View credits',
     newSession: 'New session',
     recent: 'Recent',
     settings: 'Settings',
     home: 'Home',
     search: 'Search',
     showSidebar: 'Show sidebar',
-    sidebarRail: 'Click to toggle the sidebar, drag to resize',
+    sidebarRail: 'Drag to resize the sidebar',
     account: 'Account',
     logout: 'Sign out',
     language: 'Language',
@@ -88,10 +97,16 @@ export default {
     unarchive: 'Unarchive',
     archived: 'Archived',
     archivedHint: 'Archived sessions live here and return to the list when they receive a new message',
+    archivedJustNow: 'Just now',
+    archivedMinutes: '{{count}}m ago',
+    archivedHours: '{{count}}h ago',
+    archivedDate: '{{month}}/{{day}}',
+    archivedYearDate: '{{year}}/{{month}}/{{day}}',
     archiveRunning: 'Running sessions cannot be archived. Stop them first.',
     pinFailed: 'Could not pin the session',
     archiveFailed: 'Could not archive the session',
     flagsPartialFailed: '{{failed}} of {{total}} sessions failed and were restored',
+    sessionUpdated: 'Updated {{time}}',
   },
   common: { cancel: 'Cancel', confirm: 'Confirm', save: 'Save' },
   support: {
@@ -285,21 +300,23 @@ export default {
     },
     starting: 'Creating…',
     generalExpert: 'General assistant',
+    designExpert: 'Design expert',
     generalExpertHint: 'A general assistant you can equip with skills and tools for your task.',
     expertSource: { builtin: 'Built into the engine', server: 'Provided by the team', user: 'Created by me' },
   },
   design: {
-    remoteUnavailable: 'Remote windows do not support creating design tasks yet. Standard tasks remain available.',
+    remoteUnavailable: 'Remote windows do not support design interactions yet. Standard tasks remain available.',
+    remoteReadOnly: 'Read-only remotely',
     remoteHistoryOnly: 'You can view this design session’s history, approvals and files. Use the execution device to edit the canvas or continue designing.',
     comingSoon: 'Not available yet', resourceMode: { online: 'Using cloud resources', public: 'Using OhMyInspire public design resources', snapshot: 'Using server snapshot resources', bundled: 'Using offline cached resources', unknown: 'Design resource source unknown' }, templatesLoadFailed: 'Templates could not be loaded. Retry, or describe your task to start without one.', resourcesUnavailable: 'Design resources unavailable ({{reason}})', resourceUnavailableHint: 'Retry, or pick a bundled design style or design system to start.', resourceFailure: { unconfigured: 'no design resources server is configured', unsupported: 'this server does not provide the design resources API', unauthorized: 'your session expired, please sign in again', unavailable: 'the design resources service is temporarily unavailable', offline: 'the design provider is not connected', unknown: 'unknown reason' },
-    taskMode: 'Task mode', primaryCategory: 'Primary design category', secondaryCategory: 'Secondary design category', clearPrimaryCategory: 'Clear primary category', selectType: 'Select a design type first', posterDesign: 'Poster design', logoDesign: 'Logo design', brandDesign: 'Brand design', memeDesign: 'Meme design', imageGeneration: 'Image generation', prototypeDesign: 'Web prototype design', pptxDesign: 'PPTX design', videoGeneration: 'Video generation', gameDesign: 'Game design', audioDesign: 'Audio design', webPrototype: 'Web prototype', standardTask: 'Standard task', designTask: 'Design task', type: 'Design type', category: 'Design category', unavailable: 'Unavailable', previousExamples: 'View previous examples', nextExamples: 'View next examples',
+    taskMode: 'Task mode', primaryCategory: 'Primary design category', secondaryCategory: 'Secondary design category', clearPrimaryCategory: 'Clear primary category', selectType: 'Select a design type first', posterDesign: 'Poster design', logoDesign: 'Logo design', brandDesign: 'Brand design', viralRecreation: 'Viral recreation', memeDesign: 'Meme design', imageGeneration: 'Image generation', prototypeDesign: 'Web prototype design', pptxDesign: 'PPTX design', videoGeneration: 'Video generation', gameDesign: 'Game design', audioDesign: 'Audio design', webPrototype: 'Web prototype', standardTask: 'Standard task', designTask: 'Design task', type: 'Design type', category: 'Design category', unavailable: 'Unavailable', previousExamples: 'View previous examples', nextExamples: 'View next examples',
     carouselHint: 'Drag, scroll or use arrow keys to browse. Click to preview a template.',
     prototypeTemplateRequest: 'Create a web prototype using the files and assets in the selected “{{name}}” template bundle.', pptxTemplateRequest: 'Create a PPTX presentation using the files and assets in the selected “{{name}}” template bundle.', templateStyle: 'Template style and requirements: ',
     template: 'Template', optional: 'Optional', chooseTemplate: 'Choose template', designSystem: 'Design system', whenNoTemplate: 'Without a template', chooseDesignSystem: 'Choose design system', resources: 'Design resources', notSelected: 'Not selected', notConnected: 'Not connected',
     providerUnavailable: 'The Design Provider is not connected, so templates and design systems are unavailable. This task will start from a blank design.', blankStart: 'Start from a blank design', moreTemplates: 'More', providerNotConnected: 'Templates and design systems unavailable', loading: 'Loading design systems…', templateDetailLoading: 'Loading template details…', templateDetailError: 'Failed to load template details', empty: 'No templates or design systems found', designSystemsEmpty: 'No design systems found', templatesEmpty: 'No templates in this category yet', useTemplate: 'Use this template',
     style: 'Design style', workspace: 'Design workspace', localSource: 'Local design files are the only writable design source', openPreview: 'Open design preview', syncSnapshot: 'Sync snapshot', workflow: 'Workflow', snapshot: 'Snapshot',
     resource: { style: 'Design style', system: 'Design system', choose: 'Choose {{label}}', search: 'Search {{label}}', close: 'Close', loading: 'Loading…', noMatches: 'No matching {{label}} found', clear: 'Clear {{label}}' },
-    preference: { header: 'Design preferences: ', style: 'Visual style “{{name}}”: {{description}}.', system: 'Design system “{{name}}”: {{description}}. The complete package is at `{{path}}`; read DESIGN.md, tokens.css, and components.html before designing. Palette: {{colors}}; capabilities: {{capabilities}}.', selected: 'Selected design style “{{name}}”: {{description}}. Continue designing based on the confirmed requirements.', selectedDeck: 'Selected design style “{{name}}”: {{description}}. Every later slide must follow this style for color, type, spacing, and decoration. Do not invent a different visual direction.', skipped: 'Do not select a catalog design style for now. Determine the visual direction from the confirmed requirements and the style described in my message, then continue designing.' },
+    preference: { header: 'Design preferences: ', style: 'Visual style “{{name}}”: {{description}}.', system: 'Design system “{{name}}”: {{description}}. Re-read the current task’s DESIGN_TASK.md and its sibling design-context.json, then read the package and files at the recorded resource path. Do not guess a directory from the system name or ID. Palette: {{colors}}; capabilities: {{capabilities}}.', location: 'Absolute path to the original task instructions: `{{path}}`. Original workspace: `{{workspace}}`. After switching worktrees, keep reading resource locations from this file. Resolve project-relative paths in older instructions against the original workspace, not the new directory.', selected: 'Selected design style “{{name}}”: {{description}}. Continue designing based on the confirmed requirements.', selectedDeck: 'Selected design style “{{name}}”: {{description}}. Every later slide must follow this style for color, type, spacing, and decoration. Do not invent a different visual direction.', skipped: 'Do not select a catalog design style for now. Determine the visual direction from the confirmed requirements and the style described in my message, then continue designing.' },
     styleCard: { ariaLabel: 'Choose a design style', title: 'Choose a visual style for the website', hint: 'After confirming the requirements, choose a style—or let the design expert decide.', deckTitle: 'Choose a visual style for the deck', deckHint: 'Choose a style before any slide—or let the design expert decide.', skip: 'Skip; let the design expert decide', nextBatch: 'More' },
     nextStep: {
       ariaLabel: 'Recommended next step for the web prototype', kicker: 'Next', dismiss: 'Dismiss next step', more: 'More', moreAria: 'More web prototype follow-up actions', followupSection: 'Follow-up', groups: { visual: 'Assets & visuals', motion: 'Motion & scenes', refine: 'Structure & polish' },
@@ -357,7 +374,8 @@ export default {
     segmentEndedAt: 'This segment ended {{time}}',
     duration: { label: 'Took {{duration}}', hours: '{{count}}h', minutes: '{{count}}m', seconds: '{{count}}s', underSecond: 'under 1s' },
     activity: {
-      working: 'Working…', thinking: 'Thinking…', replying: 'Writing…', tool: '{{action}}…', waiting: 'Waiting for the model…',
+      working: 'Calling the model…', thinking: 'Thinking…', replying: 'Writing…', tool: '{{action}}…', waiting: 'Waiting for the model…',
+      stage: { session: 'Starting the engine and loading skills and rules…', skill: 'Waiting for the skill to be ready…', files: 'Checking attachments…', resources: 'Loading skills and rules…' },
       output_one: '{{formatted}} character', output_other: '{{formatted}} characters', quiet: 'no new output for {{duration}}',
       nudge: 'No new output for two minutes. Complex problems can take the model longer; keep waiting, or stop and rephrase.',
     },
@@ -382,6 +400,7 @@ export default {
     },
     backgroundHint: 'The model is handling a background task update. Queued messages are still waiting their turn.',
     compactCommand: 'Compact the context: replace earlier conversation with a summary to free up space',
+    expertSwitchPending: 'The last expert switch is not confirmed. Sending is paused until its state is checked.',
     compaction: {
       manual: 'Context compacted',
       auto: 'Context compacted automatically',
@@ -417,6 +436,8 @@ export default {
     renderFailed: 'This message could not be rendered: {{message}}',
     renderRetry: 'Retry rendering',
     renderEmpty: '(no text to show)',
+    creationFailedHint: 'Your text and attachments are preserved. If delivery is uncertain, check pending submissions above before resending.',
+    returnToDraft: 'Return to draft',
     retry: 'Retry',
     delete: 'Delete session',
     thought: 'Reasoning',
@@ -459,6 +480,9 @@ export default {
     otherPlaceholder: 'Type your answer…',
     submit: 'Confirm choice',
     skip: 'Answer later',
+    previous: 'Previous question',
+    next: 'Next question',
+    progress: 'Question {{current}} of {{total}}',
   },
   mode: { auto: 'Ask when needed', default: 'Ask each time', plan: 'Plan only', bypassPermissions: 'Full trust' },
   composer: {
@@ -620,7 +644,7 @@ export default {
     files: { empty: 'Empty folder', retry: 'Could not read folder. Retry', more: 'Load more', symlink: 'Symbolic links are not expanded', needsServer: 'This page needs the project server. Start it in the terminal, then click its URL to open the built-in browser.', location: 'File path', openDirectory: 'Open folder {{name}}', ancestors: 'Show parent folders', up: 'Parent folder', backToDirectory: 'Back to containing folder', loadError: 'Could not read this folder.', refreshError: 'Refresh failed. Showing the previously loaded content.' },
     changes: {
       backToList: 'Back to changes', noGit: 'This folder is not a Git repository. Showing changes made in this conversation.',
-      workingTree: 'Working tree', session: 'This session', source: 'Change source', clean: 'No uncommitted changes', error: 'Could not read Git changes. Refresh to try again.',
+      workingTree: 'Uncommitted project changes', session: 'Changes from this conversation', source: 'View scope', allChanges: 'All changes', conversationChanges: 'Conversation', clean: 'No uncommitted changes', error: 'Could not read Git changes. Refresh to try again.',
       staged: 'Staged', newFile: 'New file', noText: 'No text diff available', truncated: 'This diff is large. Only the beginning is shown; switch to Content to view the file.',
       operation: { created: 'Added', updated: 'Modified', deleted: 'Deleted', renamed: 'Renamed', conflict: 'Conflict' },
     },
@@ -668,7 +692,7 @@ export default {
     experts: {
       label: 'Expert', title: 'Choose a role for this task', hint: 'Choose one expert or use the general assistant. An expert brings its own instructions and skills.',
       existingHint: 'The current role applies to this entire conversation. Choosing another role starts a new conversation; existing messages stay here.',
-      current: 'Current role', currentRole: 'Current role: {{name}}', useGeneral: 'Use the general assistant', clearHint: 'Click × to switch back to the general assistant', changeHint: 'Changing roles starts a new conversation. Your current messages stay here.', includes: 'Included skills: {{names}}', search: 'Search experts or specialties', newConversation: 'Start a conversation with this role', manage: 'Manage experts',
+      current: 'Current role', currentRole: 'Current role: {{name}}', useGeneral: 'Use the general assistant', clearHint: 'Click × to switch back to the general assistant', changeHint: 'Changing experts keeps this task, conversation, and artifacts.', includes: 'Included skills: {{names}}', search: 'Search experts or specialties', pinned: 'Pinned', newConversation: 'Start a conversation with this role', manage: 'Manage experts',
       libraryHint: 'Create and manage experts here. Choose a role from the Expert control when starting a conversation.',
     },
     issues: {

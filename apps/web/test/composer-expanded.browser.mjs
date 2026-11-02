@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实首页/会话预览、Win7 生产构建、宿主能力范围与本机 Electron 22/现代版。
- * [OUTPUT]: 验证四种主题的遮罩压暗像素、圆角和边界，以及缩放/改窗后定位、输入节点保留与收起交互，截图写临时目录。
+ * [OUTPUT]: 验证四种主题的遮罩压暗像素、圆角和边界，以及缩放/改窗后定位、输入节点保留与收起交互；普通会话收起、展开后回形针与展开按钮同高，正文从图标行下方开始，截图写临时目录。
  * [POS]: node apps/web/test/composer-expanded.browser.mjs；隔离账号与网络，本机旧内核回归不代替 Win7 系统验收。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -47,6 +47,19 @@ async function screenshot(app, file) {
   return buffer
 }
 
+async function ordinaryComposerRows(page) {
+  const layout = await page.evaluate(() => {
+    const composer = document.querySelector('.conversation-composer:not([data-canvas-layout])')
+    if (!composer) return null
+    const rect = selector => composer.querySelector(selector).getBoundingClientRect().toJSON()
+    return { clip: rect('.composer-attachment'), expand: rect('.composer-expand'), header: rect('.composer-header'), input: rect('textarea.composer-input') }
+  })
+  if (!layout) return
+  assert.ok(Math.abs(layout.clip.top - layout.expand.top) < 1, '回形针和展开按钮应在同一行')
+  assert.ok(layout.input.top >= Math.max(layout.clip.bottom, layout.expand.bottom) + 7, '正文和光标必须从图标行下方开始')
+  assert.ok(layout.input.top >= layout.header.bottom - 1, '顶部工具行必须正常占位，不能盖住正文')
+}
+
 async function geometry(page) {
   // 等待 ResizeObserver 和 React 布局副作用，不用固定延时猜渲染完成。
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
@@ -66,6 +79,7 @@ async function geometry(page) {
       inputReachable: frame.contains(document.elementFromPoint(input.left + input.width / 2, input.top + input.height / 2)),
     }
   })
+  await ordinaryComposerRows(page)
   const { bounds, frame, scrim } = result
   const near = (actual, expected, message) => assert.ok(Math.abs(actual - expected) < 2, `${message}: ${actual} ≠ ${expected}; ${JSON.stringify(result)}`)
   for (const side of ['left', 'top', 'width', 'height']) near(scrim[side], bounds[side], `遮罩 ${side}`)
@@ -150,7 +164,8 @@ app.whenReady().then(() => {
         await input.fill(`保留草稿：${name}`)
         const node = await input.elementHandle()
         const expand = page.locator('.composer-expand')
-        const before = await screenshot(app)
+        await ordinaryComposerRows(page)
+        const before = await screenshot(app, scene === 'session' ? join(output, `${name}-collapsed.png`) : undefined)
         await expand.click()
         const original = await geometry(page)
         assert.ok(await node.evaluate(node => node === document.querySelector('textarea.composer-input') && document.activeElement === node), '展开保留输入节点并聚焦')

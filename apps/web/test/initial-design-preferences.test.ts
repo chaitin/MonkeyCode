@@ -1,7 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { DESIGN_TYPES } from '@monkeyai/protocol'
-import { designPreferencesKey, saveDesignPreferences, withDesignPreferences, withInitialDesignPreferences } from '../src/features/sessions/initial-design-preferences.ts'
+import { createInstance } from 'i18next'
+import zh from '../src/shared/i18n/locales/zh-CN.ts'
+import en from '../src/shared/i18n/locales/en-US.ts'
+import { designPreferencesKey, designTaskFilePath, saveDesignPreferences, withDesignPreferences, withInitialDesignPreferences } from '../src/features/sessions/initial-design-preferences.ts'
 
 test('initial prototype and slide-deck messages carry selected design resources', () => {
   const style = '视觉风格「温暖工坊」。'
@@ -48,6 +51,34 @@ test('creation selections are saved for every follow-up message in the session',
     designSystem: { ref: { id: 'arc' }, name: 'Arc Browser' },
     skipped: false,
   })
+})
+
+for (const [language, locale] of [['zh', zh], ['en', en]] as const) test(`${language} 设计系统首条与后续消息不生成虚假资源路径`, async () => {
+  const i18n = createInstance()
+  await i18n.init({ lng: language, resources: { [language]: { translation: locale } }, interpolation: { escapeValue: false } })
+  const system = i18n.t('design.preference.system', { name: 'Linear', description: 'Product UI', colors: '#fff', capabilities: 'tokens' })
+  for (const build of [withInitialDesignPreferences, withDesignPreferences]) {
+    const message = build('Make a website', 'prototype', i18n.t('design.preference.header'), '', system)
+    assert.ok(message.includes('Linear'))
+    assert.ok(message.includes('DESIGN_TASK.md'))
+    assert.ok(message.includes('design-context.json'))
+    assert.doesNotMatch(message, /\{\{|resources\/design-systems\//)
+  }
+  const workspace = '/project/original workspace'
+  const path = designTaskFilePath(workspace, '.monkeyai/design/canvas-1')
+  const location = i18n.t('design.preference.location', { path, workspace })
+  const followup = withDesignPreferences('Continue in another worktree', 'prototype', '', '', system, location)
+  assert.ok(followup.includes(path))
+  assert.ok(followup.includes(workspace))
+  assert.doesNotMatch(followup, /\{\{/)
+})
+
+test('资源入口绑定会话原目录，支持空格和 Windows 路径', () => {
+  const local = '.monkeyai/design/canvas-1'
+  assert.equal(designTaskFilePath('/project/original with spaces/', local), '/project/original with spaces/.monkeyai/design/canvas-1/DESIGN_TASK.md')
+  assert.equal(designTaskFilePath('C:\\project\\original', local), 'C:/project/original/.monkeyai/design/canvas-1/DESIGN_TASK.md')
+  assert.equal(withDesignPreferences('继续', 'prototype', '偏好：', '风格', '', '原任务入口'), '继续\n\n偏好：风格\n原任务入口')
+  assert.equal(withDesignPreferences('继续', 'prototype', '偏好：', '', '', '原任务入口'), '继续')
 })
 
 test('initial messages stay unchanged without applicable design resources', () => {

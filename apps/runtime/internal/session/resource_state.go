@@ -1,5 +1,5 @@
 // [INPUT]: 依赖会话配置版本、资源选择、服务名称映射和目录展示信息。
-// [OUTPUT]: 在会话锁内构造配置版本与资源快照，补齐专家多语言、头像、标签和工具名问题。
+// [OUTPUT]: 在锁内投影配置与资源；专家切换和未知提交计入更新状态，补齐含本机翻译的专家展示和工具名问题。
 // [POS]: 资源协调器的只读投影；供查询、写入回执和通知共用。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
@@ -15,7 +15,7 @@ func (r *Resources) state(s *LiveSession) map[string]any {
 	r.mu.Lock()
 	_, preparing := r.skillTasks[s.stored.ID]
 	r.mu.Unlock()
-	out := map[string]any{"sessionId": s.stored.ID, "instance": s.resourceInstance, "snapshot": nil, "updating": s.resourceTask != nil || preparing, "preferences": prefs, "preferencesRevision": preferencesRevision(s), "configurationRevision": s.stored.ConfigurationRevision}
+	out := map[string]any{"sessionId": s.stored.ID, "instance": s.resourceInstance, "snapshot": nil, "updating": s.resourceTask != nil || preparing || s.expertSwitching || s.stored.PendingExpertSwitch != nil, "preferences": prefs, "preferencesRevision": preferencesRevision(s), "configurationRevision": s.stored.ConfigurationRevision}
 	if r.deps.resources != nil {
 		ids := []string{}
 		for _, id := range sortedKeys(prefs.Enabled) {
@@ -71,6 +71,12 @@ func (r *Resources) state(s *LiveSession) map[string]any {
 	}
 	if expert := s.resourceExpert; expert != nil {
 		summary := map[string]any{"id": expert.ID, "name": expert.Definition.Name, "description": expert.Definition.Description, "skills": expert.Skills, "ruleIds": expert.Definition.RuleIDs, "connectors": expert.Definition.Connectors, "scope": expert.Scope, "origin": expert.Origin}
+		if expert.Definition.NameI18n != nil {
+			summary["name_i18n"] = expert.Definition.NameI18n
+		}
+		if expert.Definition.DescriptionI18n != nil {
+			summary["description_i18n"] = expert.Definition.DescriptionI18n
+		}
 		// 服务端专家的翻译、头像与标签取目录当前值：只用于展示，会话里的专家快照不变
 		if expert.Server && r.deps.resources != nil {
 			if current, ok := r.deps.resources.ServerExpert(expert.ID); ok {

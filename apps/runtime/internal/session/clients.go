@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 JSON-RPC 连接、远程访问租约与会话订阅关系。
- * [OUTPUT]: 提供 Client、Registry 与客户端注册、订阅和通知路由；关闭中的连接不再参与选择。
+ * [OUTPUT]: 提供 Client、Registry 与客户端注册、界面语言、订阅和通知路由；关闭中的连接不再参与选择。
  * [POS]: session 的连接登记边界；创建与调度入口通过登记表选择通知接收者。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -20,6 +20,7 @@ type Client = *jsonrpc.Conn
 
 type clientState struct {
 	capability bool
+	language   string
 	// page：握手带了 Origin 的页面连接；它不能自称能力进程（网关密钥、凭据操作只给能力进程）
 	page               bool
 	snapshots          bool
@@ -35,6 +36,7 @@ type clientState struct {
 type links struct {
 	// last 是最近在本会话上活跃的连接；断开后为空
 	last     Client
+	language string
 	watchers map[Client]bool
 }
 
@@ -81,6 +83,38 @@ func (r *Registry) Remove(client Client) {
 	}
 	r.mu.Unlock()
 	r.onClosed(client)
+}
+
+// SetLanguage 记录客户端当前界面语言，已打开的会话保留最后使用的展示语言。
+func (r *Registry) SetLanguage(client Client, language string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if state := r.clients[client]; state != nil {
+		state.language = language
+		for _, l := range r.sessions {
+			if l.last == client {
+				l.language = language
+			}
+		}
+	}
+}
+
+func (r *Registry) Language(client Client) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if state := r.clients[client]; state != nil {
+		return state.language
+	}
+	return ""
+}
+
+func (r *Registry) SessionLanguage(id string) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if l := r.sessions[id]; l != nil {
+		return l.language
+	}
+	return ""
 }
 
 // SetSnapshots 记录连接是否声明了 messageSnapshots。
@@ -294,6 +328,9 @@ func (r *Registry) Watch(sessionID string, client Client) {
 	defer r.mu.Unlock()
 	l := r.links(sessionID)
 	l.last = client
+	if state := r.clients[client]; state != nil && state.language != "" {
+		l.language = state.language
+	}
 	l.watchers[client] = true
 }
 

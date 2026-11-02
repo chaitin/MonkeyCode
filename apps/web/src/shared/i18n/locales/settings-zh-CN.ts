@@ -175,6 +175,7 @@ export const settingsZh = {
   account: {
     hint: '查看当前账号及服务器信息，管理此设备上的登录账号。',
     user: '当前账号',
+    hideIdentityHint: '侧栏和切换账号列表里的名字、邮箱会打码。这一页仍显示完整身份，方便核对。',
     server: '服务器',
     notLoggedIn: '未登录',
     accounts: '此设备上的账号',
