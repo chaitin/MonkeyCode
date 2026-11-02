@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实工作台、账户菜单、主题 Provider、积分夹具和隔离 Chromium。
- * [OUTPUT]: 验证四种主题账户卡片完整展开，冰川蓝与磨砂灰相互切换无多余滚动条，窄矮窗口可滚动到底，五项主题菜单保留。
+ * [OUTPUT]: 验证四种主题账户卡片完整展开，冰川蓝与磨砂灰相互切换无多余滚动条，窄矮窗口可滚动到底，五项主题菜单保留；有积分数据也不展示积分区，打开菜单不读取积分。
  * [POS]: node apps/web/test/sidebar-account-menu.browser.mjs；只访问本机夹具，截图保存临时目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -47,7 +47,7 @@ try {
       useBilling.setState({
         overview: { account: { id: 'preview-credit', user_id: 'me', balance: '10000', quota: '10000', period_start_at: '2026-11-01T00:00:00Z', period_end_at: '2026-12-01T00:00:00Z' }, policy: { enabled: true }, fetchedAt: '2026-11-02T00:00:00Z' },
         overviewIssue: null,
-        refreshOverview: async () => {},
+        refreshOverview: async () => { throw new Error('账户菜单不应读取积分') },
       })
     })
     const trigger = page.locator('.sidebar-user-button')
@@ -55,7 +55,9 @@ try {
     const checkExpanded = async () => {
       await menu.waitFor()
       const size = await menu.evaluate(node => ({ height: node.clientHeight, content: node.scrollHeight, overflowX: getComputedStyle(node).overflowX }))
-      assert.ok(size.height > 320, `${name}：带余额的账户卡片不受紧凑菜单高度限制`)
+      assert.equal(await menu.locator('.sidebar-account-status, .sidebar-account-figures, .sidebar-account-action').count(), 0, `${name}：不展示积分区`)
+      assert.equal(await menu.getByText('查看积分', { exact: true }).count(), 0)
+      assert.equal(await menu.getByRole('menuitem').first().textContent(), '账号', `${name}：菜单从账号项开始`)
       assert.equal(size.content, size.height, `${name}：窗口放得下时没有纵向滚动条`)
       assert.equal(size.overflowX, 'hidden', `${name}：不出现横向滚动条`)
     }
@@ -77,7 +79,7 @@ try {
       await themes.waitFor({ state: 'hidden' })
     }
     await page.screenshot({ path: join(output, `${name}-expanded.png`), animations: 'disabled' })
-    await page.setViewportSize({ width: 800, height: 360 })
+    await page.setViewportSize({ width: 800, height: 240 })
     await page.waitForFunction(() => {
       const node = document.querySelector('.sidebar-account-card')
       if (!node) return false
