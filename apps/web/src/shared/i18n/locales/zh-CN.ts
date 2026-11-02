@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖浏览器、计费与设置模块的中文文案。
- * [OUTPUT]: 提供中文界面资源；专家切换保留任务，未知结果提供恢复说明，提供带会话归属的工具菜单与工作台布局操作。
+ * [OUTPUT]: 提供中文界面资源与内置专家悬停名称；专家切换保留任务，未知结果提供恢复说明，提供带会话归属的工具菜单与工作台布局操作。
  * [POS]: 全局中文界面文案，聚合浏览器、计费与设置模块文本。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -279,6 +279,7 @@ export default {
     quickPrompts: { notes: '整理本周会议纪要', report: '把 Excel 数据做成周报', todos: '汇总邮件里的待办', compare: '比较两份合同的差异', prototype: '帮我设计一个网页原型', page: '设计一个产品落地页', refresh: '帮我重新设计现有网站的页面', brand: '设计一个品牌展示页面' },
     starting: '正在创建…',
     generalExpert: '通用助理',
+    designExpert: '设计专家',
     generalExpertHint: '适合通用任务，可按需搭配技能和工具。',
     expertSource: { builtin: '引擎内置', server: '团队下发', user: '我创建的' },
   },

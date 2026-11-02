@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖会话图标、会话与专家资源替身和 JSDOM。
- * [OUTPUT]: 验证内置头像、专家头像与首字、确认切换、旧快照隔离和未打开的会话。
+ * [OUTPUT]: 验证内置头像、专家头像与首字、悬停本地化名称、确认切换、旧快照隔离和未打开的会话。
  * [POS]: 侧栏专家标识回归。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -16,12 +16,14 @@ test('session icons follow confirmed experts and reuse existing avatars', async 
   const state: any = { views: {} }
   const settings: any = { sessionResources: {} }
   const experts = [{ id: 'writer', name: 'Writer', avatar_path: '/writer.png' }, { id: 'analyst', name: 'Analyst' }]
+  let language = 'en-US'
   const loader = createSourceLoader({
+    'react-i18next': { useTranslation: () => ({ t: (key: string) => key === 'home.generalExpert' ? (language === 'zh-CN' ? '通用助理' : 'General assistant') : (language === 'zh-CN' ? '设计专家' : 'Design expert') }) },
     '@hugeicons/react': { HugeiconsIcon: ({ icon }: any) => createElement('span', { 'data-icon': icon }) },
     '@hugeicons/core-free-icons': { AiBeautifyIcon: 'design', BubbleChatIcon: 'coding' },
     '@/features/sessions/store': { useSessions: (select: any) => select(state) },
     '@/features/settings/store': { useSettings: (select: any) => select(settings) },
-    '@/features/settings/useLocalized': { useLocalizedConfig: () => ({ expertSummaries: experts }), useLocalizedExpert: (expert: any) => expert },
+    '@/features/settings/useLocalized': { useLocalizedConfig: () => ({ expertSummaries: experts }), useLocalizedExpert: (expert: any) => expert && language === 'zh-CN' ? { ...expert, name: expert.id === 'writer' ? '写作专家' : '分析专家' } : expert },
     '@/features/settings/ResourceAvatar': { ResourceAvatar: ({ id, path, fallback }: any) => path || id === '' || id === 'monkeyai-design' ? createElement('img', { 'data-expert': id, src: path || (id === '' ? '/general-assistant.webp' : '/monkeyai-design.webp') }) : fallback },
   })
   const { SessionExpertIcon } = loader.load(loader.source('app/shell/SessionExpertIcon.tsx'))
@@ -29,23 +31,32 @@ test('session icons follow confirmed experts and reuse existing avatars', async 
   const root = createRoot(container)
   t.after(async () => { await act(async () => root.unmount()); dom.close() })
   const render = (extra: any = {}) => act(async () => root.render(createElement(SessionExpertIcon, { session: { id: 's', ...extra } })))
+  const name = () => container.querySelector('[title]')?.getAttribute('title')
   const icon = () => container.querySelector('img')?.getAttribute('data-expert')
   await render()
   assert.equal(icon(), '')
+  assert.equal(name(), 'General assistant')
   await render({ design: {} })
   assert.equal(icon(), 'monkeyai-design', 'legacy design history keeps its icon')
+  assert.equal(name(), 'Design expert')
   await render({ expertId: '', design: {} })
   assert.equal(icon(), '', 'the retained canvas cannot override a confirmed general expert')
+  assert.equal(name(), 'General assistant', 'the tooltip follows the confirmed expert, not retained design history')
   await render({ expertId: 'monkeyai-design' })
   assert.equal(icon(), 'monkeyai-design')
   await render({ expertId: 'writer' })
   assert.equal(container.querySelector('img')?.getAttribute('data-expert'), 'writer', 'unopened sessions use their listed expert')
+  assert.equal(name(), 'Writer')
   await render({ expertId: 'analyst' })
   assert.equal(container.textContent, 'A', 'the existing name-initial fallback is reused')
+  assert.equal(name(), 'Analyst', 'the initial fallback also has the full expert name')
+  await render({ expertId: 'unlisted-expert' })
+  assert.equal(name(), 'unlisted-expert', 'unknown experts retain their identifier instead of showing a different role')
   settings.sessionResources.s = { configurationRevision: 1, expert: experts[0] }
   state.views.s = { expertId: 'monkeyai-design', configurationRevision: 2 }
   await render({ expertId: 'writer', configurationRevision: 1 })
   assert.equal(icon(), 'monkeyai-design', 'a confirmed switch beats the old resource snapshot')
+  assert.equal(name(), 'Design expert', 'the stale snapshot cannot supply the tooltip name')
   state.views.s = { expertId: '', configurationRevision: 3 }
   await render({ design: {} })
   assert.equal(icon(), '')
@@ -58,4 +69,14 @@ test('session icons follow confirmed experts and reuse existing avatars', async 
   settings.sessionResources.s = { configurationRevision: 5, expert: experts[0] }
   await render({ expertId: 'analyst', configurationRevision: 4 })
   assert.equal(container.querySelector('img')?.getAttribute('data-expert'), 'writer', 'newer confirmed resources update the icon')
+  assert.equal(name(), 'Writer')
+  language = 'zh-CN'
+  await render({ expertId: 'analyst', configurationRevision: 4 })
+  assert.equal(name(), '写作专家', 'the confirmed resource name follows the UI language')
+  delete settings.sessionResources.s
+  delete state.views.s
+  await render()
+  assert.equal(name(), '通用助理')
+  await render({ design: {} })
+  assert.equal(name(), '设计专家')
 })

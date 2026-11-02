@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖中文资源键结构和模块英文文案。
- * [OUTPUT]: 提供英文界面资源；专家切换保留任务，未知结果提供恢复说明，提供带会话归属的工具菜单与工作台布局操作。
+ * [OUTPUT]: 提供英文界面资源与内置专家悬停名称；专家切换保留任务，未知结果提供恢复说明，提供带会话归属的工具菜单与工作台布局操作。
  * [POS]: 与中文资源键结构保持一致的英文界面文案。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -300,6 +300,7 @@ export default {
     },
     starting: 'Creating…',
     generalExpert: 'General assistant',
+    designExpert: 'Design expert',
     generalExpertHint: 'A general assistant you can equip with skills and tools for your task.',
     expertSource: { builtin: 'Built into the engine', server: 'Provided by the team', user: 'Created by me' },
   },
