@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 ACP 目录分页及创建能力、执行设备名称与选择回调。
  * [OUTPUT]: 浏览或新建目标设备文件夹，返回服务端确认的绝对路径。
- * [POS]: 项目和新会话共用的远程目录选择器；创建后进入新目录，失败保留名称，不转换目标路径。
+ * [POS]: 项目和新会话共用的远程目录选择器；读取失败仍重试当前目标，创建失败保留名称，组合输入不触发取消。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
@@ -109,11 +109,15 @@ export function DirectoryPickerDialog({ deviceName, initialPath, onSelect }: Pro
         <Button variant="outline" size="sm" disabled={busy} onClick={() => browse()}>{t('projects.directoryPicker.home')}</Button>
         {page?.roots.filter(root => !root.home).map(root => <Button key={root.path} variant="outline" size="sm" disabled={busy} onClick={() => browse(root.path)}>{root.name}</Button>)}
         <Button variant="outline" size="sm" disabled={busy || !page?.parent} onClick={() => { if (page?.parent) browse(page.parent) }}>{t('projects.directoryPicker.parent')}</Button>
-        <Button variant="outline" size="sm" disabled={busy} onClick={() => browse(page?.path ?? query.path)}>{t('projects.directoryPicker.refresh')}</Button>
+        <Button variant="outline" size="sm" disabled={busy} onClick={() => browse(query.path)}>{t('projects.directoryPicker.refresh')}</Button>
         {canCreate && <Button ref={createButton} variant="outline" size="sm" disabled={busy || adding || !currentDirectory} onClick={() => setAdding(true)}>{t('projects.directoryPicker.newFolder')}</Button>}
       </nav>
       {adding && <form className="flex flex-col gap-2" aria-busy={creating} onSubmit={event => { event.preventDefault(); void create() }} onKeyDown={event => {
-        if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); cancelCreate() }
+        if (event.key !== 'Escape') return
+        event.stopPropagation()
+        if (event.nativeEvent.isComposing || event.keyCode === 229) return
+        event.preventDefault()
+        cancelCreate()
       }}>
         <div className="flex flex-wrap gap-2">
           <Input className="min-w-0 flex-1" aria-label={t('projects.directoryPicker.folderName')} placeholder={t('projects.directoryPicker.folderName')} value={name} onChange={event => { setName(event.target.value); setCreateError(null) }} autoFocus autoComplete="off" spellCheck={false} disabled={creating} />

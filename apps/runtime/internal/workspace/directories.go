@@ -1,6 +1,6 @@
 // [INPUT]: 依赖执行机器的目录、用户主目录和平台卷入口。
 // [OUTPUT]: 提供创建会话前的目录分页和单层创建，共用并发及等待预算。
-// [POS]: 目录选择的数据边界；路径在执行设备解析，不要求已有会话。
+// [POS]: 目录选择的数据边界；创建与浏览使用相同的执行端路径简化规则，不要求已有会话。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package workspace
 
@@ -134,14 +134,15 @@ func (b *DirectoryBrowser) Create(ctx context.Context, request DirectoryCreateRe
 		if runtime.GOOS == "windows" && (strings.ContainsAny(name, `<>:"|?*`) || strings.TrimRight(name, ". ") != name || strings.ContainsFunc(name, func(r rune) bool { return r < 32 })) {
 			return nil, ErrDirectoryName
 		}
-		path := filepath.Join(request.Path, name)
+		parentPath := filepath.Clean(request.Path)
+		path := filepath.Join(parentPath, name)
 		if !directoryPath(path) {
 			return nil, ErrDirectoryPath
 		}
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		parent, err := os.OpenRoot(request.Path)
+		parent, err := os.OpenRoot(parentPath)
 		if err != nil {
 			if errors.Is(err, os.ErrPermission) {
 				return nil, ErrDirectoryPermission

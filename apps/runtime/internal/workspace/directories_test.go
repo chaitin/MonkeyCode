@@ -1,5 +1,5 @@
 // [INPUT]: 依赖真实目录、分页游标与可控慢文件系统调用。
-// [OUTPUT]: 验证目录分页、单层创建、冲突及权限拒绝、取消和共享并发上限。
+// [OUTPUT]: 验证目录分页、创建路径一致性、冲突及权限拒绝、取消和共享并发上限。
 // [POS]: 会话创建前的目录浏览回归，不依赖控制端平台。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package workspace
@@ -167,6 +167,59 @@ func TestDirectoryCreateRejectsInvalidPathsAndNames(t *testing.T) {
 	entries, err := os.ReadDir(root)
 	if err != nil || len(entries) != 0 {
 		t.Fatalf("rejected request wrote directories: %v %v", entries, err)
+	}
+}
+
+func TestDirectoryCreateUsesTheSameParentPathAsBrowsing(t *testing.T) {
+	root := t.TempDir()
+	actualParent := filepath.Join(root, "actual")
+	target := filepath.Join(actualParent, "nested")
+	if err := os.MkdirAll(target, 0700); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(root, "alias")
+	if err := os.Symlink(target, alias); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("directory symlinks unavailable: %v", err)
+		}
+		t.Fatal(err)
+	}
+	for _, scenario := range []struct {
+		name   string
+		path   string
+		actual string
+	}{
+		{"alias", alias, target},
+		{"parent", alias + string(os.PathSeparator) + "..", root},
+		{"dot", alias + string(os.PathSeparator) + ".", target},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			browser := NewDirectoryBrowser()
+			page, err := browser.Browse(context.Background(), DirectoryRequest{Path: scenario.path})
+			if err != nil {
+				t.Fatal(err)
+			}
+			created, err := browser.Create(context.Background(), DirectoryCreateRequest{Path: scenario.path, Name: scenario.name})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if created.Path != filepath.Join(page.Path, scenario.name) {
+				t.Fatalf("browse and create disagree: %+v %+v", page, created)
+			}
+			info, err := os.Stat(created.Path)
+			if err != nil || !info.IsDir() {
+				t.Fatalf("created path is not a directory: %q %v", created.Path, err)
+			}
+			actual, err := os.Stat(filepath.Join(scenario.actual, scenario.name))
+			if err != nil || !os.SameFile(info, actual) {
+				t.Fatalf("created in a different parent: %q %v", scenario.actual, err)
+			}
+			if scenario.name == "parent" {
+				if _, err := os.Stat(filepath.Join(actualParent, scenario.name)); !os.IsNotExist(err) {
+					t.Fatalf("raw parent path created an unexpected folder: %v", err)
+				}
+			}
+		})
 	}
 }
 

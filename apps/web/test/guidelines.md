@@ -146,7 +146,7 @@
 - `state-reader.test.ts`：状态字段合并、版本覆盖、增量衔接和迟到读取隔离。
 - `state-details-store.test.ts`：实际 store 验证后台任务完成语义、执行标识、重试和账号隔离。
 - `directories.test.ts`：目录浏览与创建能力、目标、分页修订和连接代次校验；Windows 路径保留原值，创建失败不重放。
-- `directory-picker.test.ts`：实际弹窗完成远程分页、新建和选择；创建成功进入新目录，失败保留名称，重复提交与账号切换受保护，不调用本机选择器。
+- `directory-picker.test.ts`：实际弹窗完成远程分页、新建和选择；新目录或用户目录读取失败后刷新仍重试该目标，不重放创建。覆盖组合输入的 Escape 保留名称、普通 Escape 取消表单、失败保留名称、重复提交与账号切换保护，不调用本机选择器。
 - `content-security-policy.test.ts`：检查应用 CSP 允许拖入媒体和工作区文件来源。
 - `audio-extraction.test.ts`：音频分离后的文件命名与 MP4/WebM 容器识别。
 - `container-placement.test.ts`：画布容器的视口适配、缩放平移和标签布局。

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实目录弹窗和选择 hook、React DOM、账号及 ACP 替身。
- * [OUTPUT]: 验证 Windows 目录分页与创建、失败保留输入、重复提交及账号变化隔离。
+ * [OUTPUT]: 验证目录创建、读取失败重试、输入法取消保护、重复提交及账号变化隔离。
  * [POS]: 远程目录选择界面回归；选择结果直接交给调用方。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -31,6 +31,7 @@ async function fixture(t: TestContext, canCreate = false) {
     entries: request.path === 'C:\\work\\project' ? [] : [{ name: request.offset ? 'project' : 'first', path: request.offset ? 'C:\\work\\project' : 'C:\\work\\first' }],
     nextOffset: request.path === 'C:\\work\\project' || request.offset ? null : 10,
   })
+  const reads = { list: async (request: DirectoryRequest): Promise<DirectoryPage> => page(request) }
   const agent = { request: async (method: string, request: DirectoryRequest | DirectoryCreateRequest) => {
     if (method === '_monkeyai/directories/create') {
       creations.push(request as DirectoryCreateRequest)
@@ -38,7 +39,7 @@ async function fixture(t: TestContext, canCreate = false) {
     }
     assert.equal(method, '_monkeyai/directories/list')
     calls.push(request)
-    return waiting ? new Promise<DirectoryPage>(resolve => { deliver = resolve }) : page(request)
+    return waiting ? new Promise<DirectoryPage>(resolve => { deliver = resolve }) : reads.list(request)
   } }
   const loader = createSourceLoader({
     'react-i18next': fakeTranslation(),
@@ -87,7 +88,7 @@ async function fixture(t: TestContext, canCreate = false) {
     })
   }
   await render()
-  return { calls, selected, creations, writes, page, identity, input, fill, button, click, nativeCalls: () => nativeCalls,
+  return { calls, selected, creations, writes, reads, page, identity, input, fill, button, click, nativeCalls: () => nativeCalls,
     wait: () => { waiting = true }, deliver: (page: DirectoryPage) => deliver(page),
     changeAccount: async () => { accountId = 'new-account'; await render() },
   }
@@ -185,4 +186,58 @@ test('account change discards a pending folder creation without browsing its res
   await React.act(async () => deliver({ target: f.identity, path: 'C:\\work\\old-account' }))
   assert.equal(f.calls.length, 1)
   assert.equal(document.querySelector('[role="dialog"]'), null)
+})
+
+test('refresh retries the newly created directory after its first read fails without creating it again', { timeout: UI_TEST_TIMEOUT }, async t => {
+  const f = await fixture(t, true)
+  const created = 'C:\\work\\new-folder'
+  await f.click('open-picker')
+  f.reads.list = async () => { throw new Error('directory_timeout') }
+  await f.click('projects.directoryPicker.newFolder')
+  await f.fill('projects.directoryPicker.folderName', 'new-folder')
+  await f.click('projects.directoryPicker.create')
+  assert.equal(f.input('projects.folderPlaceholder').value, created)
+  assert.match(document.querySelector('[role="alert"]')?.textContent ?? '', /directory_timeout/)
+  assert.equal(f.button('projects.directoryPicker.select').disabled, true)
+  f.reads.list = async request => f.page(request)
+  await f.click('projects.directoryPicker.refresh')
+  assert.deepEqual(f.calls.at(-1), { path: created })
+  assert.equal(f.input('projects.folderPlaceholder').value, created)
+  assert.equal(document.querySelector('[role="alert"]'), null)
+  assert.deepEqual(f.creations, [{ path: 'C:\\work', name: 'new-folder' }])
+  await f.click('projects.directoryPicker.select')
+  assert.deepEqual(f.selected, [created])
+})
+
+test('refresh retries Home after a failed navigation without using the previous directory', { timeout: UI_TEST_TIMEOUT }, async t => {
+  const f = await fixture(t)
+  await f.click('open-picker')
+  await f.click('first')
+  f.reads.list = async () => { throw new Error('directory_timeout') }
+  await f.click('projects.directoryPicker.home')
+  assert.ok(document.querySelector('[role="alert"]'))
+  f.reads.list = async request => f.page(request)
+  await f.click('projects.directoryPicker.refresh')
+  assert.deepEqual(f.calls.at(-1), { path: undefined })
+  assert.equal(f.input('projects.folderPlaceholder').value, 'C:\\work')
+})
+
+test('IME Escape keeps the folder draft while a normal Escape cancels only the creation form', { timeout: UI_TEST_TIMEOUT }, async t => {
+  const f = await fixture(t, true)
+  await f.click('open-picker')
+  await f.click('projects.directoryPicker.newFolder')
+  await f.fill('projects.directoryPicker.folderName', '保留的名称')
+  for (const composition of [{ isComposing: true }, { keyCode: 229 }]) {
+    const event = new window.KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true, ...composition })
+    await React.act(async () => f.input('projects.directoryPicker.folderName').dispatchEvent(event))
+    assert.equal(f.input('projects.directoryPicker.folderName').value, '保留的名称')
+    assert.equal(event.defaultPrevented, false, 'IME keeps its native cancellation behavior')
+    assert.deepEqual(f.selected, [])
+  }
+  await React.act(async () => f.input('projects.directoryPicker.folderName').dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })))
+  assert.equal(document.querySelector('input[aria-label="projects.directoryPicker.folderName"]'), null)
+  assert.ok(document.querySelector('[role="dialog"]'))
+  assert.equal(document.activeElement, f.button('projects.directoryPicker.newFolder'))
+  assert.deepEqual(f.selected, [])
+  assert.deepEqual(f.creations, [])
 })
