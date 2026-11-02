@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实 SessionPage，替换会话、工作区与设置投影。
- * [OUTPUT]: 验证远程设计只读恢复与未知状态读回、普通任务保留画布不查询本机设计；验证首条提交门禁仍保留进度；验证设计执行角色与画布归属独立；验证交付预览与文件列表导航回调、文稿流程直接发送与草稿隔离、独立工程导航、输入布局及画布选区提示、叉掉选中容器只取消选中、快照、待响应状态、媒体生成失败提示与会话隔离及浏览器前后台同步；选区替身按协议类型声明并核对会话身份。
+ * [OUTPUT]: 验证远程设计只读恢复与未知状态读回、普通任务保留画布不查询本机设计；验证首条提交门禁仍保留进度；验证设计执行角色与画布归属独立；验证文件预览固定在右侧且不改写画布停靠偏好，验证交付预览与文件列表导航回调、文稿流程直接发送与草稿隔离、独立工程导航、输入布局及画布选区提示、叉掉选中容器只取消选中、快照、待响应状态、媒体生成失败提示与会话隔离及浏览器前后台同步；选区替身按协议类型声明并核对会话身份。
  * [POS]: 页面组合层回归入口，检查传给输入框与风格卡片的状态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -77,6 +77,7 @@ test('text workflow, delivery preview and file list navigation preserve the comp
   const useSessions = Object.assign((select: (state: any) => unknown) => select(sessions), { getState: () => sessions })
   const canvas = { documents: { s: { nodes: [{ id: 'note', type: 'text', title: '故事想法', content: '猫咪侦探' }] } }, selected: { s: { nodeIds: ['note'], focusedNodeId: 'note' } }, syncSelection: async () => { steps.push('sync') } }
   const useDesignCanvas = Object.assign((select: (state: any) => unknown) => select(canvas), { getState: () => canvas })
+  const savedUi = { designChatCollapsed: true, designChatWidth: 420, designChatHeight: 220, designChatSide: 'left' }
   const draft = { text: '还没写完的消息', files: [{ name: 'draft.txt', uri: 'file:///draft.txt' }] }
   const dependencies: Record<string, unknown> = {
     react: {
@@ -90,7 +91,7 @@ test('text workflow, delivery preview and file list navigation preserve the comp
     '@/widgets/capabilities/useSessionSkillCommands': { useSessionSkillCommands: () => [] },
     '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show() {} }) },
     '@/features/workspace/useContextPanel': { useContextPanel: () => workspace },
-    '@/shared/session-ui-state': { readSessionUiState: () => ({ designChatCollapsed: true, designChatWidth: 420, designChatHeight: 220, designChatSide: 'left' }), writeSessionUiState() {} },
+    '@/shared/session-ui-state': { readSessionUiState: () => savedUi, writeSessionUiState() {} },
     '@/shared/prefs/store': { usePrefs: (select: (state: unknown) => unknown) => select({ designChatSide: 'right', update() {} }) },
     '@/entities/account/store': { useAuth: (select: (state: unknown) => unknown) => select({ account: null }) },
     '@/features/projects/store': { useProjects: (select: (state: unknown) => unknown) => select({ projects: [] }) },
@@ -139,6 +140,24 @@ test('text workflow, delivery preview and file list navigation preserve the comp
     return Children.toArray(node.props.children).map(findOnlyChat).find(Boolean)
   }
   assert.equal(findOnlyChat(onlyChat)!.props.style, undefined, '只剩对话时忽略历史保存的窄栏尺寸')
+  for (const side of ['top', 'bottom', 'left', 'right']) {
+    savedUi.designChatSide = side
+    for (const tool of ['files', 'changes']) {
+      workspace.panels = [tool]
+      const filePage = module.exports.SessionPage!() as ReactElement<any>
+      const body = Children.toArray(filePage.props.children)[0] as ReactElement<any>
+      assert.equal(body.props.className.includes('is-chat-top'), false)
+      assert.equal(body.props.className.includes('is-chat-bottom'), false)
+      assert.equal(body.props.className.includes('is-chat-left'), true, '对话固定在左、文件预览在右')
+      assert.equal(findOnlyChat(filePage)!.props.style && (findOnlyChat(filePage)!.props.style as { height?: unknown }).height, undefined, '文件预览不沿用半屏高度')
+      assert.equal(savedUi.designChatSide, side, '不改写画布停靠偏好')
+    }
+    workspace.panels = ['canvas']
+    const canvasPage = module.exports.SessionPage!() as ReactElement<any>
+    const canvasBody = Children.toArray(canvasPage.props.children)[0] as ReactElement<any>
+    assert.equal(canvasBody.props.className.includes('is-chat-' + side), side !== 'right', '画布仍按原偏好停靠')
+  }
+  savedUi.designChatSide = 'left'
   workspace.panels = ['canvas']
   props.onOpenDeliveryPreview('presentation.pptx')
   assert.deepEqual(opened, [['presentation.pptx', { mode: 'preview', label: '交付预览' }]])
