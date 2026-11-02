@@ -1,13 +1,13 @@
 /**
  * [INPUT]: 依赖设置目录里的专家摘要、会话资源状态、界面语言、资源头像与共享 Tooltip。
- * [OUTPUT]: 标出当前执行专家；支持同任务切换菜单，或新建草稿的清除入口。
+ * [OUTPUT]: 用头像标出当前执行专家；通用助理与设计专家使用内置头像，其余无头像专家显示名称首字，支持同任务切换菜单，或新建草稿的清除入口。
  * [POS]: 专家入口；切换只提交用户选择，当前角色始终以会话已确认身份为准。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { Cancel01Icon, SparklesIcon } from '@hugeicons/core-free-icons'
+import { Cancel01Icon } from '@hugeicons/core-free-icons'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components/tooltip'
 import { useSettings } from '@/features/settings/store'
 import { Button } from '@monkeyai/ui/components/button'
@@ -33,14 +33,16 @@ export function ExpertChip({ sessionId, expertId, configurationRevision, disable
   const useSnapshot = resources && (resources.configurationRevision ?? 0) >= (configurationRevision ?? 0)
   const activeId = useSnapshot ? resources.expert?.id ?? '' : expertId ?? ''
   const expert = useLocalizedExpert((useSnapshot ? resources.expert : undefined) ?? config?.expertSummaries.find(e => e.id === activeId))
+  const name = expert?.name ?? (activeId || t('home.generalExpert'))
+  const avatar = <ResourceAvatar kind="expert" id={activeId} path={expert?.avatar_path} className="composer-expert-avatar"
+    fallback={<span className="composer-expert-avatar composer-expert-initial" aria-hidden="true">{name.slice(0, 1).toLocaleUpperCase()}</span>} />
   if (onSelect) {
-    const name = expert?.name ?? (activeId || t('home.generalExpert'))
     const roleLabel = t('capabilities.experts.currentRole', { name })
     return <DropdownMenu open={open} onOpenChange={setOpen} modal={false}>
       <Tooltip>
         <TooltipTrigger render={<DropdownMenuTrigger disabled={disabled || !config} aria-label={roleLabel}
           render={<Button type="button" variant="ghost" size="xs" className="composer-expert" />} />}>
-          <HugeiconsIcon icon={SparklesIcon} size={13} aria-hidden="true" />
+          {avatar}
           <span className="composer-expert-name">{name}</span>
         </TooltipTrigger>
         <TooltipContent side="top" align="start" sideOffset={8} className="composer-tooltip">{roleLabel}</TooltipContent>
@@ -56,8 +58,7 @@ export function ExpertChip({ sessionId, expertId, configurationRevision, disable
   // 浮层和工具栏其它入口同款。胶囊本身不是按钮：有清除键时由它的焦点带出浮层，只读会话让胶囊可聚焦，键盘也能看到角色。
   return <Tooltip>
     <TooltipTrigger render={<span className="composer-expert" tabIndex={onClear ? undefined : 0} />}>
-      <ResourceAvatar kind="expert" id={expert.id} path={expert.avatar_path} className="composer-expert-avatar"
-        fallback={<HugeiconsIcon icon={SparklesIcon} size={13} strokeWidth={1.7} className="composer-expert-icon" aria-hidden="true" />} />
+      {avatar}
       <span className="composer-expert-name" aria-hidden="true">{expert.name}</span>
       <span className="sr-only">{label}</span>
       {onClear && <button type="button" className="composer-expert-clear" disabled={disabled}

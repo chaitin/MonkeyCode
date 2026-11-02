@@ -1,12 +1,13 @@
 /**
  * [INPUT]: 依赖真实专家标识组件、共享 Tooltip、JSDOM、设置仓库与翻译替身。
- * [OUTPUT]: 验证可切换角色常驻、旧资源不能覆盖新身份和禁用门禁；验证只读通用助理不显示标识，选中专家后名称与说明在悬停浮层里且键盘可达，新对话可改回通用助理，已有会话以资源状态为准且只读。
+ * [OUTPUT]: 验证当前专家头像、通用助理与设计专家内置头像、加载与解码失败回退、旧头像隔离，以及可切换角色常驻、旧资源不能覆盖新身份和禁用门禁；验证只读通用助理不显示标识，选中专家后名称与说明在悬停浮层里且键盘可达，新对话可改回通用助理，已有会话以资源状态为准且只读。
  * [POS]: composer 专家标识的回归；专家选择面板本身由能力菜单测试覆盖。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
+import { readFileSync } from 'node:fs'
 import { act, createElement } from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
@@ -14,10 +15,106 @@ import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
 const writer = { id: 'writer', name: 'Writer', description: 'Drafts long-form copy', skills: [] }
 const analyst = { id: 'analyst', name: 'Analyst', description: '', skills: [] }
 
+test('专家入口展示内置助理头像，无头像专家显示首字，失败及切换不残留旧头像', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = await import('react-dom/client')
+  const loads: string[] = []
+  const image = 'data:image/png;base64,AAAA'
+  let resolveSlow!: (value: string) => void
+  const slow = new Promise<string>(resolve => { resolveSlow = resolve })
+  const state = {
+    config: { expertSummaries: [
+      { ...writer, avatar_path: '/writer.png' },
+      analyst,
+      { id: 'monkeyai-design', name: 'MonkeyAI Design Expert', description: '', skills: [], avatar_path: '/old-design.png' },
+      { id: 'broken', name: 'Broken', description: '', skills: [], avatar_path: '/broken.png' },
+      { id: 'slow', name: 'Slow', description: '', skills: [], avatar_path: '/slow.png' },
+    ] },
+    sessionResources: {} as Record<string, any>,
+    getResourceImage: async (_kind: string, id: string) => {
+      loads.push(id)
+      if (id === 'broken') throw new Error('resource_image_unavailable')
+      if (id === 'slow') return slow
+      return image
+    },
+  }
+  const loader = createSourceLoader({
+    'react-i18next': { useTranslation: () => ({
+      t: (key: string, values?: Record<string, unknown>) => key === 'home.generalExpert' ? '通用助理' : key + (values?.name ? ' ' + values.name : ''),
+      i18n: { language: 'zh-CN' },
+    }) },
+    '@hugeicons/react': { HugeiconsIcon: () => createElement('span', { 'data-generic-icon': true }) },
+    '@hugeicons/core-free-icons': {},
+    '@/entities/account/store': { useAuth: (select: any) => select({ account: { user: { id: 'avatar-test' }, server: { url: 'test-server' } } }) },
+    '@/features/settings/store': { useSettings: (select: any) => select(state) },
+  })
+  const { ExpertChip } = loader.load(loader.source('widgets/capabilities/ExpertChip.tsx'))
+  const { TooltipProvider } = loader.load(createRequire(import.meta.url).resolve('@monkeyai/ui/components/tooltip'))
+  const container = document.createElement('div')
+  const root = createRoot(container)
+  t.after(async () => { await act(async () => root.unmount()); dom.close() })
+  const render = (expertId: string, props: Record<string, unknown> = {}) => act(async () => {
+    root.render(createElement(TooltipProvider, null, createElement(ExpertChip, { expertId, onSelect() {}, ...props })))
+  })
+  const avatar = () => container.querySelector<HTMLImageElement>('img.composer-expert-avatar')
+  const initial = () => container.querySelector('.composer-expert-initial')?.textContent
+  await render('')
+  assert.equal(avatar()?.getAttribute('src'), '/general-assistant.webp')
+  assert.equal(container.querySelector('[data-generic-icon]'), null, '不再统一显示星形图标')
+  assert.deepEqual(loads, [], '内置头像不发取图请求')
+  await render('monkeyai-design')
+  assert.equal(avatar()?.getAttribute('src'), '/monkeyai-design.webp')
+  assert.deepEqual(loads, [], '设计专家的内置头像不被目录旧图覆盖')
+  await render('writer')
+  assert.equal(avatar()?.src, image)
+  assert.equal(avatar()?.alt, '')
+  assert.equal(avatar()?.draggable, false)
+  assert.deepEqual(loads, ['writer'])
+  await render('analyst')
+  assert.equal(avatar(), null)
+  assert.equal(initial(), 'A', '没有图片时沿用专家名称首字')
+  await render('broken')
+  assert.equal(initial(), 'B', '请求失败时仍能识别当前专家')
+  await render('writer')
+  await act(async () => avatar()!.dispatchEvent(new window.Event('error')))
+  assert.equal(initial(), 'W', '图片解码失败时显示名称首字')
+  await render('slow')
+  assert.equal(initial(), 'S', '加载期间不显示上一位专家的头像')
+  await render('')
+  await act(async () => resolveSlow(image))
+  assert.equal(avatar()?.getAttribute('src'), '/general-assistant.webp', '切回通用助理后丢弃迟到的头像')
+  await render('writer', { onSelect: undefined })
+  assert.equal(avatar()?.src, image, '只读标识复用同一头像')
+  state.sessionResources.s = { configurationRevision: 1, expert: state.config.expertSummaries[0] }
+  await render('', { sessionId: 's', configurationRevision: 2 })
+  assert.equal(avatar()?.getAttribute('src'), '/general-assistant.webp', '旧资源快照不能把已切回通用助理的头像换回去')
+  state.sessionResources.s = { configurationRevision: 3, expert: state.config.expertSummaries[0] }
+  await render('', { sessionId: 's', configurationRevision: 2 })
+  assert.equal(avatar()?.src, image, '较新的已确认专家使用资源头像')
+})
+
+test('可切换按钮中的图片和首字头像尺寸一致且不向左偏移', () => {
+  const css = readFileSync(new URL('../src/shared/ui/composer.css', import.meta.url), 'utf8')
+  const rules = css.match(/(?:button\.composer-expert > \.composer-expert-avatar|\.composer-expert-avatar|\.composer-expert-initial)\s*\{[^}]*\}/g)
+  assert.equal(rules?.length, 3)
+  const { JSDOM } = createRequire(import.meta.url)('jsdom')
+  const dom = new JSDOM(`<style>${rules!.join('\n')}</style><button class="composer-expert"><span class="composer-expert-avatar composer-expert-initial">通</span><img class="composer-expert-avatar" alt=""></button>`)
+  try {
+    for (const avatar of dom.window.document.querySelectorAll('.composer-expert-avatar')) {
+      const style = dom.window.getComputedStyle(avatar)
+      assert.equal(style.width, '16px')
+      assert.equal(style.height, '16px')
+      assert.equal(style.marginLeft, '0px')
+      assert.equal(style.borderRadius, '999px')
+    }
+    assert.equal(dom.window.getComputedStyle(dom.window.document.querySelector('span')).display, 'inline-grid')
+  } finally { dom.window.close() }
+})
+
 test('the composer marks the chosen expert, clears back to the general assistant, and stays read-only in a session', async t => {
   const dom = createMarkdownDom()
   const { createRoot } = await import('react-dom/client')
-  const state = { config: { expertSummaries: [writer, analyst] }, sessionResources: {} as Record<string, unknown> }
+  const state = { config: { expertSummaries: [writer, analyst, { id: 'monkeyai-design', name: 'MonkeyAI Design Expert', description: '', skills: [] }] }, sessionResources: {} as Record<string, unknown> }
   const loader = createSourceLoader({
     'react-i18next': fakeTranslation(),
     '@hugeicons/react': { HugeiconsIcon: () => null },
@@ -86,8 +183,11 @@ test('the composer marks the chosen expert, clears back to the general assistant
   await render({ sessionId: 's', expertId: 'analyst', configurationRevision: 3, onSelect: (id: string) => chosen.push(id) })
   await act(async () => chip()!.click())
   await dom.settle()
+  const design = Array.from(document.querySelectorAll<HTMLElement>('[role=menuitemradio]')).find(item => item.textContent?.includes('MonkeyAI Design Expert'))
+  assert.equal(design?.querySelector('img')?.getAttribute('src'), '/monkeyai-design.webp', '切换菜单展示设计专家头像')
   const general = Array.from(document.querySelectorAll<HTMLElement>('[role=menuitemradio]')).find(item => item.textContent?.includes('home.generalExpert'))
   assert.ok(general, 'the real role menu offers the general assistant')
+  assert.equal(general.querySelector('img')?.getAttribute('src'), '/general-assistant.webp', '切换菜单也展示通用助理头像')
   await act(async () => general.click())
   assert.deepEqual(chosen, [''], 'the menu submits one explicit same-task role change')
   assert.equal(chip()!.querySelector('.composer-expert-name')!.textContent, 'Analyst', 'selection is not shown as confirmed before the server reply')
