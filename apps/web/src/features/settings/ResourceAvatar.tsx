@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖原始透明 PNG 内置助理头像、设置仓库的资源取图入口与当前账号。
- * [OUTPUT]: 导出 ResourceAvatar，显示专家头像或连接器图标；通用助理与设计专家使用内置头像，设计专家侧栏与输入框使用小图，取不到时显示占位。
+ * [OUTPUT]: 导出 ResourceAvatar，显示专家头像或连接器图标；通用助理与设计专家使用内置头像，设计专家侧栏、输入框和选择列表使用小图，取不到时显示占位。
  * [POS]: 服务端资源图片的展示组件；按账号和路径缓存 data URL，路径变化（?v= 摘要）就重新读取。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -36,7 +36,7 @@ export function ResourceAvatar({ kind, id, path, fallback, className, variant }:
   path?: string
   fallback: ReactNode
   className?: string
-  /** 侧栏与输入框设计专家使用小图，其余入口保持默认头像。 */
+  /** 侧栏、输入框和选择列表的设计专家使用小图，其余入口保持默认头像。 */
   variant?: 'compact'
 }) {
   const accountKey = useAuth(s => [s.account?.user.id, s.account?.server?.url].join('\n'))

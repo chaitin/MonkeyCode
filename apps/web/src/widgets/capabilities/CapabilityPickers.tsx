@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖能力选择投影、当前对话的写入回调和凭证配置入口。
- * [OUTPUT]: 导出规则、技能、连接器和专家选择面板；技能显示成「显示名 /命令名」，远程设计专家保留可见并置灰；通用助理和设计专家固定在专家列表上方，不随选中重排，并使用内置头像，其他专家和连接器有头像或图标时替换首字母，检索覆盖所有语言；连接器开启前检查凭证选择，有凭证可选却没定的在详情里列出来就地选。
+ * [OUTPUT]: 导出规则、技能、连接器和专家选择面板；技能显示成「显示名 /命令名」，远程设计专家保留可见并置灰；通用助理和设计专家固定在专家列表上方，不随选中重排，并使用内置头像，设计专家与侧栏、输入框共用小图，其他专家和连接器有头像或图标时替换首字母，检索覆盖所有语言；连接器开启前检查凭证选择，有凭证可选却没定的在详情里列出来就地选。
  * [POS]: composer 能力菜单的交互视图；每次打开固定排序依据，状态实时更新，重开才重排；内置专家不参与这次重排；详情返回沿用本次顺序；派生专家保留原文与多语言检索来源。内置连接器共用本地化名称，没有可用凭证时才交回协调器打开配置。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -99,7 +99,8 @@ function Choice({ item, disabled, onChange }: { item: CapabilityChoice; disabled
 /** 资源的首字母占位；服务端给了头像或图标就换成图片 */
 function Initial({ name, image }: { name: string; image?: { kind: 'expert' | 'connector'; id: string; path?: string } }) {
   const letter = <span className="capability-initial" aria-hidden="true">{name.slice(0, 1).toLocaleUpperCase()}</span>
-  return image ? <ResourceAvatar {...image} className="capability-initial capability-avatar" fallback={letter} /> : letter
+  const design = image?.kind === 'expert' && image.id === 'monkeyai-design'
+  return image ? <ResourceAvatar {...image} variant="compact" className={`capability-initial capability-avatar${design ? ' capability-avatar-design' : ''}`} fallback={letter} /> : letter
 }
 
 const matches = (item: Pick<CapabilityChoice, 'name' | 'description' | 'search'> & LocalizedText, query: string) => (item.search ?? resourceSearchText(item)).toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实专家标识组件、共享 Tooltip、JSDOM、设置仓库与翻译替身。
- * [OUTPUT]: 验证名称溢出时只留头像、空间恢复及切换角色后重新测量；验证 20px 设计头像与 24px 其他图片及首字头像、图片完整适配、当前专家头像、通用助理与设计专家内置头像、共用小图与默认图隔离及失败回退、加载与解码失败回退、旧头像隔离、缺失资源不清空已确认专家，以及可切换角色常驻、旧资源不能覆盖新身份和禁用门禁；验证只读通用助理不显示标识，选中专家后名称与说明在悬停浮层里且键盘可达，新对话可改回通用助理，已有会话以资源状态为准且只读。
+ * [OUTPUT]: 验证名称溢出时只留头像、空间恢复及切换角色后重新测量；验证 20px 设计头像与 24px 其他图片及首字头像、图片完整适配、当前专家头像、通用助理与设计专家内置头像、专家列表共用小图及居中留白、共用小图与默认图隔离及失败回退、加载与解码失败回退、旧头像隔离、缺失资源不清空已确认专家，以及可切换角色常驻、旧资源不能覆盖新身份和禁用门禁；验证只读通用助理不显示标识，选中专家后名称与说明在悬停浮层里且键盘可达，新对话可改回通用助理，已有会话以资源状态为准且只读。
  * [POS]: composer 专家标识的回归；专家选择面板本身由能力菜单测试覆盖。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -195,6 +195,27 @@ test('输入框设计头像为 20px，其余图片和首字为 24px，按钮内�
   } finally { dom.window.close() }
 })
 
+test('专家列表设计小图在 24px 槽位内留白，实际图案为 20px', () => {
+  const css = readFileSync(new URL('../src/shared/ui/composer.css', import.meta.url), 'utf8')
+  const rules = css.match(/\.capability-(?:initial|avatar|avatar-design)\s*\{[^}]*\}/g)
+  assert.equal(rules?.length, 3)
+  const { JSDOM } = createRequire(import.meta.url)('jsdom')
+  const dom = new JSDOM(`<style>${rules!.join('\n')}</style><img class="capability-initial capability-avatar capability-avatar-design" alt=""><img class="capability-initial capability-avatar" alt="">`)
+  try {
+    const images = dom.window.document.querySelectorAll('img')
+    const design = dom.window.getComputedStyle(images[0])
+    const other = dom.window.getComputedStyle(images[1])
+    assert.equal(design.width, '24px')
+    assert.equal(design.height, '24px')
+    assert.equal(design.boxSizing, 'border-box')
+    for (const padding of [design.paddingLeft, design.paddingRight, design.paddingTop, design.paddingBottom]) assert.equal(padding, '2px')
+    assert.equal(parseFloat(design.width) - parseFloat(design.paddingLeft) - parseFloat(design.paddingRight), 20)
+    assert.equal(design.objectFit, 'contain')
+    assert.equal(other.width, '24px')
+    assert.equal(other.objectFit, 'cover')
+  } finally { dom.window.close() }
+})
+
 test('the composer marks the chosen expert, clears back to the general assistant, and stays read-only in a session', async t => {
   const dom = createMarkdownDom()
   const { createRoot } = await import('react-dom/client')
@@ -268,10 +289,12 @@ test('the composer marks the chosen expert, clears back to the general assistant
   await act(async () => chip()!.click())
   await dom.settle()
   const design = Array.from(document.querySelectorAll<HTMLElement>('[role=menuitemradio]')).find(item => item.textContent?.includes('MonkeyAI Design Expert'))
-  assert.equal(design?.querySelector('img')?.getAttribute('src'), '/monkeyai-design.png', '切换菜单展示设计专家头像')
+  assert.equal(design?.querySelector('img')?.getAttribute('src'), '/monkeyai-design-small.png', '专家列表与输入框、侧栏共用设计小图')
+  assert.ok(design?.querySelector('img')?.classList.contains('capability-avatar-design'), '设计小图在专家列表里单独留白')
   const general = Array.from(document.querySelectorAll<HTMLElement>('[role=menuitemradio]')).find(item => item.textContent?.includes('home.generalExpert'))
   assert.ok(general, 'the real role menu offers the general assistant')
   assert.equal(general.querySelector('img')?.getAttribute('src'), '/general-assistant.png', '切换菜单也展示通用助理头像')
+  assert.equal(general.querySelector('img')?.classList.contains('capability-avatar-design'), false, '通用助理尺寸与留白保持不变')
   await act(async () => general.click())
   assert.deepEqual(chosen, [''], 'the menu submits one explicit same-task role change')
   assert.equal(chip()!.querySelector('.composer-expert-name')!.textContent, 'Analyst', 'selection is not shown as confirmed before the server reply')
