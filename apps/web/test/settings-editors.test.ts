@@ -2584,6 +2584,9 @@ test('the team tag picker uses API labels and automatically appends on scroll wi
   await click(trigger)
   const popup = document.querySelector('[data-slot="popover-content"]')!
   const scroller = popup.querySelector<HTMLElement>('[data-tag-filter-scroll]')!
+  assert.match(scroller.className, /scrollbar-gutter:stable/, 'a classic scrollbar keeps its gutter so counts do not slide under it')
+  assert.match(scroller.className, /(^|\s)-me-3(\s|$)/, 'the list scrollbar uses the popover end padding')
+  assert.match(scroller.className, /(^|\s)pe-3(\s|$)/, 'an overlay scrollbar stays off the tag counts')
   assert.equal(reads, 1)
   assert.equal(popup.querySelectorAll('[role="checkbox"]').length, 30)
   assert.match(popup.textContent!, /API tag 0/)

@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖标签目录读取入口、团队资源上的标签与当前结果的计数。
  * [OUTPUT]: 导出 TagFilter 与 TagBadges：按标签筛选的弹层（打开时读取目录、检索、分批展示与重试）和行内标签。
- * [POS]: 设置资源列表的标签筛选；技能、专家、连接器共用，文案按分区前缀取。
+ * [POS]: 设置资源列表的标签筛选；技能、专家、连接器共用，文案按分区前缀取。滚动条槽与计数分开。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -23,6 +23,7 @@ const TAG_BATCH = 30
 /**
  * 标签名以标签接口为准，只列团队资源上真的出现过的标签；"未标记"排第一。
  * 目录在每次打开时读取，账号切换后作废；超过一批时滚到底部再追加。
+ * 列表右缘留出滚动条槽，计数不和滑块重合。
  */
 export function TagFilter({ textKey, loadTags, available, counts, untagged, selected, onChange }: {
   /** 文案前缀，如 settings.skills、settings.resources */
@@ -70,7 +71,7 @@ export function TagFilter({ textKey, loadTags, available, counts, untagged, sele
     <PopoverTrigger render={<Button variant="outline" />}>{t(textKey + '.filterTags')}{selected.length > 0 && ` (${selected.length})`}<HugeiconsIcon icon={ArrowDown01Icon} size={14} /></PopoverTrigger>
     <PopoverContent align="end" className="w-72 space-y-3 p-3">
       <Input data-search-field aria-label={t(textKey + '.searchTags')} placeholder={t(textKey + '.searchTags')} value={query} onChange={event => { setQuery(event.target.value); setLimit(TAG_BATCH); if (listRef.current) listRef.current.scrollTop = 0 }} />
-      <div ref={listRef} data-tag-filter-scroll className="max-h-64 space-y-1 overflow-y-auto overscroll-contain" onScroll={event => {
+      <div ref={listRef} data-tag-filter-scroll className="-me-3 max-h-64 space-y-1 overflow-y-auto overscroll-contain pe-3 [scrollbar-gutter:stable]" onScroll={event => {
         const node = event.currentTarget
         if (node.scrollHeight - node.scrollTop - node.clientHeight <= 48 && limit < options.length) setLimit(Math.min(options.length, limit + TAG_BATCH))
       }}>
