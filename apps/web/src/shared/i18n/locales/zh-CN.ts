@@ -282,7 +282,7 @@ export default {
     starting: '正在创建…',
     generalExpert: '通用助理',
     designExpert: '设计专家',
-    generalExpertHint: '适合通用任务，可按需搭配技能和工具。',
+    generalExpertHint: '解答问题、撰写内容、分析资料和编写代码。',
     expertSource: { builtin: '引擎内置', server: '团队下发', user: '我创建的' },
   },
   design: {

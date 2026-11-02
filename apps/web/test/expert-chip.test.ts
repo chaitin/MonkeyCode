@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实专家标识组件、共享 Tooltip、JSDOM、设置仓库与翻译替身。
- * [OUTPUT]: 验证名称溢出时只留头像、空间恢复及切换角色后重新测量；验证 20px 设计头像与 24px 其他图片及首字头像、图片完整适配、当前专家头像、通用助理与设计专家内置头像、专家列表共用小图及居中留白、共用小图与默认图隔离及失败回退、加载与解码失败回退、旧头像隔离、缺失资源不清空已确认专家，以及可切换角色常驻、旧资源不能覆盖新身份和禁用门禁；验证只读通用助理不显示标识，选中专家后名称与说明在悬停浮层里且键盘可达，新对话可改回通用助理，已有会话以资源状态为准且只读。
+ * [OUTPUT]: 验证名称溢出时只留头像、空间恢复及切换角色后重新测量；验证 20px 设计头像与 24px 其他图片及固定配色默认头像、图片完整适配、当前专家头像、通用助理与设计专家内置头像、专家列表共用小图及居中留白、共用小图与默认图隔离及失败回退、加载与解码失败回退、旧头像隔离、缺失资源不清空已确认专家，以及可切换角色常驻、旧资源不能覆盖新身份和禁用门禁；验证只读通用助理不显示标识，选中专家后名称与说明在悬停浮层里且键盘可达，新对话可改回通用助理，已有会话以资源状态为准且只读。
  * [POS]: composer 专家标识的回归；专家选择面板本身由能力菜单测试覆盖。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -15,7 +15,7 @@ import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
 const writer = { id: 'writer', name: 'Writer', description: 'Drafts long-form copy', skills: [] }
 const analyst = { id: 'analyst', name: 'Analyst', description: '', skills: [] }
 
-test('专家入口展示内置助理头像，无头像专家显示首字，失败及切换不残留旧头像', async t => {
+test('专家入口展示内置助理头像，无图专家固定配色，失败及切换不残留旧头像', async t => {
   const dom = createMarkdownDom()
   const { createRoot } = await import('react-dom/client')
   const loads: string[] = []
@@ -57,7 +57,7 @@ test('专家入口展示内置助理头像，无头像专家显示首字，失�
     root.render(createElement(TooltipProvider, null, createElement(ExpertChip, { expertId, onSelect() {}, ...props })))
   })
   const avatar = () => container.querySelector<HTMLImageElement>('img.composer-expert-avatar')
-  const initial = () => container.querySelector('.composer-expert-initial')?.textContent
+  const accent = () => container.querySelector('.expert-avatar-fallback')?.getAttribute('data-accent')
   await render('')
   assert.equal(avatar()?.getAttribute('src'), '/general-assistant.png')
   assert.equal(container.querySelector('[data-generic-icon]'), null, '不再统一显示星形图标')
@@ -90,14 +90,18 @@ test('专家入口展示内置助理头像，无头像专家显示首字，失�
   assert.deepEqual(loads, ['writer'])
   await render('analyst')
   assert.equal(avatar(), null)
-  assert.equal(initial(), 'A', '没有图片时沿用专家名称首字')
+  assert.equal(accent(), 'purple', '没有图片时使用按专家 ID 固定的配色')
+  state.config.expertSummaries = state.config.expertSummaries.map(expert => expert.id === 'analyst' ? { ...expert, name: '分析专家' } : expert).reverse()
+  await render('analyst', { onSelect: undefined })
+  assert.equal(accent(), 'purple', '改名、目录重排与只读入口都不改变配色')
+  state.config.expertSummaries.reverse()
   await render('broken')
-  assert.equal(initial(), 'B', '请求失败时仍能识别当前专家')
+  assert.ok(accent(), '请求失败时使用同一套默认专家头像')
   await render('writer')
   await act(async () => avatar()!.dispatchEvent(new window.Event('error')))
-  assert.equal(initial(), 'W', '图片解码失败时显示名称首字')
+  assert.equal(accent(), 'blue', '图片解码失败时恢复当前专家的固定配色')
   await render('slow')
-  assert.equal(initial(), 'S', '加载期间不显示上一位专家的头像')
+  assert.ok(accent(), '加载期间使用当前专家的默认头像')
   await render('')
   await act(async () => resolveSlow(image))
   assert.equal(avatar()?.getAttribute('src'), '/general-assistant.png', '切回通用助理后丢弃迟到的头像')
@@ -174,12 +178,13 @@ test('专家名称放不下时只留头像，空间恢复及切换名称后重�
   assert.match(chip().textContent!, /Writer/, '完整角色仍保留在读屏文本中')
 })
 
-test('输入框设计头像为 20px，其余图片和首字为 24px，按钮内对齐且不裁轮廓', () => {
+test('输入框设计头像为 20px，其余图片和默认头像为 24px，按钮内对齐且不裁轮廓', () => {
   const css = readFileSync(new URL('../src/shared/ui/composer.css', import.meta.url), 'utf8')
-  const rules = css.match(/(?:button\.composer-expert > \.composer-expert-avatar|\.composer-expert-avatar(?:-design)?|\.composer-expert-initial)\s*\{[^}]*\}/g)
-  assert.equal(rules?.length, 4)
+  const fallbackCss = readFileSync(new URL('../src/features/settings/expert-avatar-fallback.css', import.meta.url), 'utf8')
+  const rules = css.match(/(?:button\.composer-expert > \.composer-expert-avatar|\.composer-expert-avatar(?:-design)?)\s*\{[^}]*\}/g)
+  assert.equal(rules?.length, 3)
   const { JSDOM } = createRequire(import.meta.url)('jsdom')
-  const dom = new JSDOM(`<style>${rules!.join('\n')}</style><button class="composer-expert"><span class="composer-expert-avatar composer-expert-initial">通</span><img class="composer-expert-avatar" alt=""><img class="composer-expert-avatar composer-expert-avatar-design" alt=""><span class="composer-expert-avatar composer-expert-avatar-design composer-expert-initial">设</span></button>`)
+  const dom = new JSDOM(`<style>${rules!.join('\n')}\n${fallbackCss}</style><button class="composer-expert"><span class="composer-expert-avatar expert-avatar-fallback" data-accent="blue"></span><img class="composer-expert-avatar" alt=""><img class="composer-expert-avatar composer-expert-avatar-design" alt=""><span class="composer-expert-avatar composer-expert-avatar-design expert-avatar-fallback" data-accent="purple"></span></button>`)
   try {
     for (const avatar of dom.window.document.querySelectorAll('.composer-expert-avatar')) {
       const style = dom.window.getComputedStyle(avatar)
@@ -189,7 +194,7 @@ test('输入框设计头像为 20px，其余图片和首字为 24px，按钮内�
       assert.equal(style.marginLeft, '0px')
       assert.equal(style.flexShrink, '0')
       assert.equal(style.objectFit, 'contain')
-      assert.equal(style.borderRadius, avatar.tagName === 'IMG' ? '4px' : '999px')
+      assert.equal(style.borderRadius, avatar.tagName === 'IMG' ? '4px' : '25%')
     }
     assert.equal(dom.window.getComputedStyle(dom.window.document.querySelector('span')).display, 'inline-grid')
   } finally { dom.window.close() }

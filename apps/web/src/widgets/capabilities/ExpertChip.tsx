@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖设置目录里的专家摘要、会话资源状态、界面语言、资源头像与共享 Tooltip。
- * [OUTPUT]: 名称放不下时只展示头像，空间恢复后显示全名；用头像标出当前执行专家；通用助理使用内置头像，设计专家使用与侧栏一致的 20px 小图，其余无头像专家显示名称首字，支持同任务切换菜单，或新建草稿的清除入口。
+ * [INPUT]: 依赖设置目录里的专家摘要、会话资源状态、界面语言、资源头像、固定配色默认头像与共享 Tooltip。
+ * [OUTPUT]: 名称放不下时只展示头像，空间恢复后显示全名；用头像标出当前执行专家；通用助理使用内置头像，设计专家使用与侧栏一致的 20px 小图，其余无头像专家使用按稳定 ID 配色的默认头像，支持同任务切换菜单，或新建草稿的清除入口。
  * [POS]: 专家入口；切换只提交用户选择，当前角色始终以会话已确认身份为准，缺失的资源详情不清空身份。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -15,6 +15,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@monkeya
 import { ExpertPanel, type CapabilitySection } from './CapabilityPickers'
 import { useLocalizedConfig, useLocalizedExpert } from '@/features/settings/useLocalized'
 import { ResourceAvatar } from '@/features/settings/ResourceAvatar'
+import { ExpertAvatarFallback } from '@/features/settings/ExpertAvatarFallback'
 
 /** 执行角色在工具栏常驻；可编辑任务提供同任务切换，只读入口保留悬停说明。 */
 export function ExpertChip({ sessionId, expertId, configurationRevision, disabled, onClear, onSelect, onManage }: {
@@ -63,7 +64,7 @@ export function ExpertChip({ sessionId, expertId, configurationRevision, disable
   }, [name, onSelect, onClear, Boolean(expert)])
   const avatarClassName = `composer-expert-avatar${activeId === 'monkeyai-design' ? ' composer-expert-avatar-design' : ''}`
   const avatar = <ResourceAvatar kind="expert" variant="compact" id={activeId} path={expert?.avatar_path} className={avatarClassName}
-    fallback={<span className={`${avatarClassName} composer-expert-initial`} aria-hidden="true">{name.slice(0, 1).toLocaleUpperCase()}</span>} />
+    fallback={<ExpertAvatarFallback id={activeId} className={avatarClassName} />} />
   if (onSelect) {
     const roleLabel = t('capabilities.experts.currentRole', { name })
     return <DropdownMenu open={open} onOpenChange={setOpen} modal={false}>

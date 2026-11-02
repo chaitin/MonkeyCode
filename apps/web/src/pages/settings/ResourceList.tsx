@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖共享表格、资源归属摘要和国际化文案。
+ * [INPUT]: 依赖共享表格、资源头像与固定配色兜底、资源归属摘要和国际化文案。
  * [OUTPUT]: 导出资源列表、列表行、创建者与创建按钮组件。
  * [POS]: 设置资源列表的展示层；操作由分区组件注入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -16,6 +16,7 @@ import { cn } from '@monkeyai/ui/lib/utils'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components/tooltip'
 import { resourceOwnerSummary } from '@/features/settings/resources'
 import { ResourceAvatar } from '@/features/settings/ResourceAvatar'
+import { ExpertAvatarFallback } from '@/features/settings/ExpertAvatarFallback'
 
 export function ResourcePage({ children }: { children: ReactNode }) {
   return <div className="flex min-w-0 flex-col gap-4">{children}</div>
@@ -56,7 +57,7 @@ export function ResourceRow({ icon, image, name, description, metadata, user, ba
     <TableCell className="px-3 py-3 whitespace-normal">
       <div className="flex min-w-0 items-start gap-3">
         <ItemMedia variant="icon" className="size-9 overflow-hidden rounded-lg bg-muted/60 text-muted-foreground">
-          {image ? <ResourceAvatar {...image} className="size-full object-cover" fallback={<HugeiconsIcon icon={icon} className="size-4" />} /> : <HugeiconsIcon icon={icon} className="size-4" />}
+          {image ? <ResourceAvatar {...image} className="size-full object-cover" fallback={image.kind === 'expert' ? <ExpertAvatarFallback id={image.id} className="size-full" /> : <HugeiconsIcon icon={icon} className="size-4" />} /> : <HugeiconsIcon icon={icon} className="size-4" />}
         </ItemMedia>
         <div className="min-w-0 flex-1 space-y-1">
           {onOpen

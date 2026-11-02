@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实设置与 composer 组件、JSDOM，以及设置仓库和宿主替身。
- * [OUTPUT]: 验证资源创建向导、编辑、共享、凭证及导入，含专家 ZIP 预览、依赖映射、一次性提交与部分失败；模型切换保留自定义型号、批量选择与编辑草稿、测试结果及弹窗，覆盖媒体接入、原生提交及 Markdown 排版开关；内置头像资源按图片地址加载。
+ * [OUTPUT]: 验证资源创建向导、编辑、共享、凭证及导入，含专家 ZIP 预览、依赖映射、一次性提交与部分失败；模型切换保留自定义型号、批量选择与编辑草稿、测试结果及弹窗，覆盖媒体接入、原生提交及 Markdown 排版开关；内置头像资源按图片地址加载，专家选择项只展示名称与一行简介。
  * [POS]: 设置界面的集成交互回归；覆盖表单状态、菜单打开期间的排序稳定性和资源操作的作用域。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -491,8 +491,11 @@ test('the composer expert picker shows localized names and server avatars, and s
   const option = [...menu.querySelectorAll('[role="menuitemradio"]')].find(item => item.textContent?.includes('代码审查'))
   assert.ok(option, 'the translated name replaces the base name')
   assert.equal(option.querySelector('img')?.getAttribute('src'), 'data:image/png;base64,BBBB')
+  assert.equal(option.querySelectorAll('.capability-description').length, 1, '专家选择项只显示一行简介')
+  assert.doesNotMatch(option.textContent!, /Review checklist|capabilities\.experts\.includes/, '自带技能不堆叠进选择项')
   const plain = [...menu.querySelectorAll('[role="menuitemradio"]')].find(item => item.textContent?.includes('Report writer'))!
-  assert.equal(plain.querySelector('img'), null, 'experts without an avatar keep the initial')
+  assert.equal(plain.querySelector('img'), null, '无图专家使用共用默认头像')
+  assert.ok(plain.querySelector('.expert-avatar-fallback[data-accent]'))
   const search = menu.querySelector<HTMLInputElement>('input')!
   await React.act(async () => {
     Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value')!.set!.call(search, 'Code reviewer')

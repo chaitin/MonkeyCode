@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖设置仓库的专家详情、资源取图、Markdown 展示与只读资源弹窗。
+ * [INPUT]: 依赖设置仓库的专家详情、资源头像与固定配色兜底、Markdown 展示和只读资源弹窗。
  * [OUTPUT]: 导出 ExpertDetails：头像与大号名称的头部，规则、技能（两列卡片）、连接器（三列图标墙），以及限高 480px 的角色设定卡片；正文均可选中复制。
  * [POS]: 设置专家的只读预览；数据来自可见资源接口，名称与描述按界面语言显示。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -8,7 +8,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ExpertDetailsView } from '@monkeyai/protocol'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { BookOpen01Icon, McpServerIcon, SparklesIcon } from '@hugeicons/core-free-icons'
+import { BookOpen01Icon, McpServerIcon } from '@hugeicons/core-free-icons'
 import { Badge } from '@monkeyai/ui/components/badge'
 import { Button } from '@monkeyai/ui/components/button'
 import { useAuth } from '@/entities/account/store'
@@ -16,6 +16,7 @@ import { useSettings, type ServerExpert } from '@/features/settings/store'
 import { localizeExpertDetails } from '@/features/settings/localized'
 import { resourceOwnerSummary } from '@/features/settings/resources'
 import { ResourceAvatar } from '@/features/settings/ResourceAvatar'
+import { ExpertAvatarFallback } from '@/features/settings/ExpertAvatarFallback'
 import { Markdown } from '@/shared/markdown/Markdown'
 import { ResourceDetailsDialog } from './ResourceEditor'
 import { SectionLoading } from './shared'
@@ -54,7 +55,7 @@ export function ExpertDetails({ expert, onClose }: { expert: ServerExpert; onClo
   if (details && !details.available && !issues.length) issues.push(t('settings.experts.dependenciesUnavailable'))
   return <ResourceDetailsDialog
     media={<span className="grid size-12 shrink-0 place-items-center overflow-hidden rounded-xl bg-muted/60 text-muted-foreground">
-      <ResourceAvatar kind="expert" id={expert.id} path={expert.avatar_path} className="size-full object-cover" fallback={<HugeiconsIcon icon={SparklesIcon} className="size-5" />} />
+      <ResourceAvatar kind="expert" id={expert.id} path={expert.avatar_path} className="size-full object-cover" fallback={<ExpertAvatarFallback id={expert.id} className="size-full" />} />
     </span>}
     title={details?.name || expert.name}
     description={expert.description || undefined}

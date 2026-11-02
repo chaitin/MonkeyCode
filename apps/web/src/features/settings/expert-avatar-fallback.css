@@ -1,0 +1,20 @@
+/*
+ * [INPUT]: 依赖共享主题的 data-accent、--primary-text、--background 和 --muted。
+ * [OUTPUT]: 提供淡彩专家头像的底色、图形颜色与相对尺寸；明暗模式沿用共享色板。
+ * [POS]: ExpertAvatarFallback 的局部样式；尺寸由调用方指定，配色不受全局强调色影响。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+.expert-avatar-fallback[data-accent] {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  border-radius: 25%;
+  color: var(--primary-text);
+  background: var(--muted);
+  background: color-mix(in oklab, var(--primary-text) 10%, var(--background));
+}
+
+.expert-avatar-fallback > svg {
+  width: 75%;
+  height: 75%;
+}

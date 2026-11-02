@@ -4,6 +4,8 @@
 
 成员清单：
 
+- `ExpertAvatarFallback.tsx`：所有专家入口共用的淡彩默认头像；仅按稳定 ID 固定映射到六种已有主题色，不读取名称、排序或账号偏好。映射算法与色板顺序保持稳定。
+- `expert-avatar-fallback.css`：默认头像的局部尺寸与淡彩样式；复用共享 data-accent 色板，明暗模式保留相同色相，独立于全局强调色。
 - `store.ts` 的会话资源快照先比较引擎配置修订，再比较同一执行器的状态计数；专家切换后不让旧角色的大计数覆盖新角色。
 
 - `ResourceAvatar.tsx`：专家头像、连接器图标；通用助理和 `monkeyai-design` 使用 assets 内随包的原始透明 PNG 头像，不裁剪或重新编码，不请求远端；`variant="compact"` 将侧栏、输入框和专家选择列表的设计专家换为共用小图，默认入口保持原头像；其余经 runtime 取 data URL 并按账号和路径缓存，取不到时显示占位。

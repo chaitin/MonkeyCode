@@ -303,7 +303,7 @@ export default {
     starting: 'Creating…',
     generalExpert: 'General assistant',
     designExpert: 'Design expert',
-    generalExpertHint: 'A general assistant you can equip with skills and tools for your task.',
+    generalExpertHint: 'Answer questions, draft content, analyze information, and write code.',
     expertSource: { builtin: 'Built into the engine', server: 'Provided by the team', user: 'Created by me' },
   },
   design: {

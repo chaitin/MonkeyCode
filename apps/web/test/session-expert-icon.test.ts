@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖会话图标、会话与专家资源替身和 JSDOM。
- * [OUTPUT]: 验证 28px 头像槽位与居中的完整图片，设计头像 20px、其余头像 24px、设计专家共用小图、内置头像、专家头像与首字、悬停本地化名称、确认切换、旧快照隔离、历史打开与刷新一致性，以及资源缺失不清空专家。
+ * [OUTPUT]: 验证 28px 头像槽位与居中的完整图片，设计头像 20px、其余头像 24px、设计专家共用小图、内置头像、专家头像与固定配色兜底、悬停本地化名称、确认切换、旧快照隔离、历史打开与刷新一致性，以及资源缺失不清空专家。
  * [POS]: 侧栏专家标识回归。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -79,8 +79,8 @@ test('session icons follow confirmed experts and reuse existing avatars', async 
   assert.equal(name(), 'Writer')
   assert.ok(container.querySelector('img')?.classList.contains('size-6'), '其他专家仍保持 24px')
   await render({ expertId: 'analyst' })
-  assert.equal(container.textContent, 'A', 'the existing name-initial fallback is reused')
-  assert.equal(name(), 'Analyst', 'the initial fallback also has the full expert name')
+  assert.equal(container.querySelector('.expert-avatar-fallback')?.getAttribute('data-accent'), 'purple', '无图专家按稳定 ID 使用固定配色')
+  assert.equal(name(), 'Analyst', '默认头像仍可悬停查看完整专家名称')
   await render({ expertId: 'unlisted-expert' })
   assert.equal(name(), 'unlisted-expert', 'unknown experts retain their identifier instead of showing a different role')
   settings.sessionResources.s = { configurationRevision: 1, expert: experts[0] }
@@ -96,7 +96,7 @@ test('session icons follow confirmed experts and reuse existing avatars', async 
   assert.equal(icon(), '', 'an authoritative general-expert page may omit the empty expert id')
   state.views.s = { expertId: 'writer', configurationRevision: 1 }
   await render({ expertId: 'analyst', configurationRevision: 4 })
-  assert.equal(container.textContent, 'A', 'newer list identity beats a stale cached view')
+  assert.equal(container.querySelector('.expert-avatar-fallback')?.getAttribute('data-accent'), 'purple', '较新的会话身份决定默认头像配色')
   settings.sessionResources.s = { configurationRevision: 5, expert: experts[0] }
   await render({ expertId: 'analyst', configurationRevision: 4 })
   assert.equal(container.querySelector('img')?.getAttribute('data-expert'), 'writer', 'newer confirmed resources update the icon')
@@ -112,4 +112,7 @@ test('session icons follow confirmed experts and reuse existing avatars', async 
   assert.equal(name(), '通用助理')
   await render({ expertId: 'monkeyai-design', design: {} })
   assert.equal(name(), '设计专家')
+  await render({ expertId: 'analyst' })
+  assert.equal(name(), '分析专家')
+  assert.equal(container.querySelector('.expert-avatar-fallback')?.getAttribute('data-accent'), 'purple', '名称本地化不改变侧栏颜色')
 })
