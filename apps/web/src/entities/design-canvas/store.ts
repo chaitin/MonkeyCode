@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 Zustand、画布协议、设计服务与操作节点映射。
- * [OUTPUT]: 提供 useDesignCanvas，保存文档、选区、撤销记录、媒体任务与制作问答状态。
+ * [OUTPUT]: 提供 useDesignCanvas，保存文档、选区、画布图片模型选择、撤销记录、媒体任务与制作问答状态。
  * [POS]: 画布实体的客户端状态；写入经设计服务，通知和重连读取同步外部变更。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -64,6 +64,8 @@ interface CanvasViewState {
   erase(sessionId: string, nodeId: string, strokes: Array<{ points: Array<{ x: number; y: number }>; radius: number }>): Promise<void>
   errors: Record<string, string | undefined>
   selected: Record<string, CanvasSelection | undefined>
+  imageGenerationModels: Record<string, string | undefined>
+  selectImageGenerationModel(sessionId: string, modelId: string): void
   jury: Record<string, CanvasJuryResult | undefined>
   past: Record<string, HistoryEntry[] | undefined>
   future: Record<string, HistoryEntry[] | undefined>
@@ -196,7 +198,8 @@ function mergeMediaDocument(sessionId: string, current: CanvasDocument | undefin
 }
 
 export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
-  documents: {}, loading: {}, processing: {}, generating: {}, activity: {}, agentProcessing: {}, videoGenerationTasks: {}, splitting: {}, errors: {}, selected: {}, jury: {}, past: {}, future: {},
+  documents: {}, loading: {}, processing: {}, generating: {}, activity: {}, agentProcessing: {}, videoGenerationTasks: {}, splitting: {}, errors: {}, selected: {}, imageGenerationModels: {}, jury: {}, past: {}, future: {},
+  selectImageGenerationModel: (sessionId, modelId) => set(state => ({ imageGenerationModels: { ...state.imageGenerationModels, [sessionId]: modelId } })),
   activityChanged: value => set(state => (state.activity[value.sessionId]?.revision ?? -1) > value.revision ? state : { activity: { ...state.activity, [value.sessionId]: value } }),
   setAgentBusyNodes: (sessionId, nodeIds) => set(state => ({ agentProcessing: { ...state.agentProcessing, [sessionId]: Object.fromEntries(nodeIds.map(id => [id, true as const])) } })),
   isNodeBusy: (sessionId, nodeId) => {
@@ -765,7 +768,7 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
     applyQueues.clear()
     nodeRevisions.clear()
     selectionRevisions.clear()
-    set({ documents: {}, loading: {}, processing: {}, generating: {}, activity: {}, agentProcessing: {}, videoGenerationTasks: {}, splitting: {}, errors: {}, selected: {}, jury: {}, past: {}, future: {} })
+    set({ documents: {}, loading: {}, processing: {}, generating: {}, activity: {}, agentProcessing: {}, videoGenerationTasks: {}, splitting: {}, errors: {}, selected: {}, imageGenerationModels: {}, jury: {}, past: {}, future: {} })
   },
 }))
 
