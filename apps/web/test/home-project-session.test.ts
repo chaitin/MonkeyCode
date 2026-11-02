@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实首页、React 提交阶段与可控的项目、路由及会话创建边界。
- * [OUTPUT]: 验证发送先跳转、失败保留与迟到结果不抢导航；验证项目身份和目录同步；首页直接展示设计类型、选择类型提交真实设计角色及参数、专家入口位于输入框内，普通任务不被强制转成设计任务；宿主关闭能力时不展示类型。
+ * [OUTPUT]: 验证发送先跳转、失败保留与迟到结果不抢导航；验证项目身份和目录同步；首页直接展示设计类型、选择类型提交真实设计角色及参数、取消类型恢复原专家与任务参数、专家入口位于输入框内，普通任务不被强制转成设计任务；宿主关闭能力时不展示类型。
  * [POS]: 首页创建项目会话的行为回归，覆盖副作用执行前的提交窗口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -81,7 +81,7 @@ async function fixture(t: any, initialProjectId?: string, features?: { design: b
     '@/features/projects/store': { useProjects: (select: any) => select({ projects, loaded: true, error: null }) },
     '@/features/projects/ProjectFolderSelect': { ProjectFolderSelect: empty },
     '@/features/sessions/DesignTaskPicker': {
-      DesignCategoryPicker: (props: any) => React.createElement('div', { 'data-design-picker': true }, ...['poster', 'logo', 'image', 'prototype', 'pptx', 'video'].map(primary => React.createElement('button', { key: primary, 'data-design-primary': primary, disabled: props.disabled, onClick: () => props.onPrimaryChange(primary, primary) }, primary))),
+      DesignCategoryPicker: (props: any) => React.createElement('div', { 'data-design-picker': true }, ...['poster', 'logo', 'image', 'prototype', 'pptx', 'video'].map(primary => React.createElement('button', { key: primary, 'data-design-primary': primary, 'aria-pressed': props.primary === primary, disabled: props.disabled, onClick: () => props.onPrimaryChange(primary, primary) }, primary))),
       DesignExamples: empty, DesignSelectionChip: (props: any) => React.createElement('button', { 'data-clear-design': true, onClick: props.onRemove }), useDesignCatalog: () => ({ loading: false }),
     },
   })
@@ -97,6 +97,10 @@ async function fixture(t: any, initialProjectId?: string, features?: { design: b
     settings: () => settings.config,
     builder: (token: string) => { locationState = { expertBuilder: token } },
     composer: () => composer,
+    selectExpert: (id: string, source: 'chip' | 'capabilities' = 'chip') => React.act(async () => {
+      if (source === 'capabilities') composer.capabilityControl(() => {}, () => {}).props.draft.onExpertChange(id)
+      else composer.expertControl.props.onSelect(id)
+    }),
     project: (id?: string) => { projectId = id },
     projects: (values: Project[]) => { projects = values },
     onCommit: (callback?: typeof onCommit) => { onCommit = callback },
@@ -243,6 +247,19 @@ test('AI 创建专家预填需求，只关联可用技能并关掉规则与连�
   ])
 })
 
+test('分类自动切换后打开 AI 创建专家，仍切回普通任务', async t => {
+  const f = await fixture(t)
+  await f.render()
+  await React.act(async () => f.container.querySelector<HTMLButtonElement>('[data-design-primary="poster"]')!.click())
+  f.builder('token-after-design')
+  await f.render()
+  assert.equal(f.composer().appearance, 'default')
+  assert.equal(f.container.querySelector('[aria-pressed="true"]'), null)
+  await f.submit()
+  assert.equal(f.requests[0]?.options.profile, undefined)
+  assert.equal(f.requests[0]?.options.design, undefined)
+})
+
 for (const design of [undefined, true, false]) {
   test(`宿主设计能力 ${design} 决定首页是否显示入口`, async t => {
     const f = await fixture(t, undefined, design === undefined ? undefined : { design })
@@ -271,6 +288,88 @@ for (const [primary, designType] of [['poster', 'image'], ['logo', 'image'], ['i
     assert.equal(f.requests[0]?.options.projectId, first.id)
   })
 }
+
+for (const expert of ['', 'writer', 'monkeyai-design']) {
+  for (const primary of ['poster', 'logo', 'image', 'prototype', 'pptx', 'video']) {
+    test(`取消 ${primary} 后恢复原专家 ${expert || '通用助理'}，提交不残留分类参数`, async t => {
+      const f = await fixture(t)
+      await f.render()
+      await f.selectExpert(expert)
+      const button = f.container.querySelector<HTMLButtonElement>(`[data-design-primary="${primary}"]`)!
+      await React.act(async () => button.click())
+      assert.equal(f.container.querySelector('[data-expert-picker]')?.getAttribute('data-expert-id'), 'monkeyai-design')
+      assert.equal(button.getAttribute('aria-pressed'), 'true')
+      await React.act(async () => button.click())
+      assert.equal(button.getAttribute('aria-pressed'), 'false')
+      assert.equal(f.container.querySelector('[data-expert-picker]')?.getAttribute('data-expert-id'), expert)
+      assert.equal(f.composer().appearance, expert === 'monkeyai-design' ? 'canvas' : 'default')
+      await f.submit()
+      assert.equal(f.requests[0]?.options.profile, expert || undefined)
+      assert.deepEqual(f.requests[0]?.options.design, expert === 'monkeyai-design'
+        ? { templateRef: null, designSystemRef: null, styleRef: null, mediaModelId: null }
+        : undefined)
+    })
+  }
+}
+
+test('连续切换设计分类后取消，仍恢复最初手动选择的专家', async t => {
+  const f = await fixture(t)
+  await f.render()
+  await f.selectExpert('writer')
+  for (const primary of ['poster', 'logo', 'image', 'prototype', 'pptx', 'video']) {
+    await React.act(async () => f.container.querySelector<HTMLButtonElement>(`[data-design-primary="${primary}"]`)!.click())
+    assert.equal(f.container.querySelector('[data-expert-picker]')?.getAttribute('data-expert-id'), 'monkeyai-design')
+  }
+  await React.act(async () => f.container.querySelector<HTMLButtonElement>('[data-design-primary="video"]')!.click())
+  assert.equal(f.container.querySelector('[data-expert-picker]')?.getAttribute('data-expert-id'), 'writer')
+  await f.submit()
+  assert.equal(f.requests[0]?.options.profile, 'writer')
+  assert.equal(f.requests[0]?.options.design, undefined)
+})
+
+for (const source of ['chip', 'capabilities'] as const) {
+  test(`通过 ${source} 手动改选专家后，取消分类不恢复过期专家`, async t => {
+    const f = await fixture(t)
+    await f.render()
+    await f.selectExpert('writer')
+    await React.act(async () => f.container.querySelector<HTMLButtonElement>('[data-design-primary="poster"]')!.click())
+    await f.selectExpert('researcher', source)
+    assert.equal(f.composer().appearance, 'default')
+    assert.equal(f.container.querySelector('[aria-pressed="true"]'), null)
+    await React.act(async () => f.container.querySelector<HTMLButtonElement>('[data-design-primary="logo"]')!.click())
+    await React.act(async () => f.container.querySelector<HTMLButtonElement>('[data-design-primary="logo"]')!.click())
+    await f.submit()
+    assert.equal(f.requests[0]?.options.profile, 'researcher')
+    assert.equal(f.requests[0]?.options.design, undefined)
+  })
+}
+
+test('分类自动切换后手动确认设计专家，取消分类仍保留设计专家', async t => {
+  const f = await fixture(t)
+  await f.render()
+  await f.selectExpert('writer')
+  await React.act(async () => f.container.querySelector<HTMLButtonElement>('[data-design-primary="prototype"]')!.click())
+  await f.selectExpert('monkeyai-design')
+  await React.act(async () => f.container.querySelector<HTMLButtonElement>('[data-design-primary="prototype"]')!.click())
+  await f.submit()
+  assert.equal(f.requests[0]?.options.profile, 'monkeyai-design')
+  assert.equal(f.requests[0]?.options.design?.designType, undefined)
+})
+
+test('切换项目后取消设计分类，不恢复上一项目的专家', async t => {
+  const f = await fixture(t, first.id)
+  await f.render()
+  await f.selectExpert('writer')
+  await React.act(async () => f.container.querySelector<HTMLButtonElement>('[data-design-primary="poster"]')!.click())
+  f.project(second.id)
+  await f.render()
+  await React.act(async () => f.container.querySelector<HTMLButtonElement>('[data-design-primary="poster"]')!.click())
+  await React.act(async () => f.container.querySelector<HTMLButtonElement>('[data-design-primary="poster"]')!.click())
+  await f.submit()
+  assert.equal(f.requests[0]?.options.profile, undefined)
+  assert.equal(f.requests[0]?.options.design, undefined)
+  assert.equal(f.requests[0]?.options.projectId, second.id)
+})
 
 test('从输入框切回通用助理后保留设计类型入口，但不携带旧设计参数', async t => {
   const f = await fixture(t)
