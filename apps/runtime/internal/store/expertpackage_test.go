@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 专家发布 ZIP 入口、技能导入预检及标准库 ZIP 夹具。
- * [OUTPUT]: 验证严格 manifest、完整技能拆包、顺序、预览及 ZIP 安全预算。
+ * [OUTPUT]: 验证严格 manifest、技能拆包与附属入口、依赖名称和错误原因、顺序、预览及 ZIP 安全预算。
  * [POS]: store 专家发布包的回归测试，不依赖桌面样例文件。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -232,8 +232,9 @@ func TestExpertPackageRejectsInvalidDependenciesAndPaths(t *testing.T) {
 			f[3].content += strings.Repeat("a", skillMaxMarkdown)
 			return f
 		},
-		"multiple skill manifests": func(f []importZipFile) []importZipFile {
-			return append(f, importZipFile{"skills/alpha/nested/SKILL.md", f[3].content, 0644})
+		"independent skill roots": func(f []importZipFile) []importZipFile {
+			f[3].name = "skills/alpha/first/SKILL.md"
+			return append(f, importZipFile{"skills/alpha/second/SKILL.md", f[3].content, 0644})
 		},
 		"traversal":      func(f []importZipFile) []importZipFile { return append(f, importZipFile{"../outside", "x", 0644}) },
 		"dot path":       func(f []importZipFile) []importZipFile { return append(f, importZipFile{".", "x", 0644}) },
@@ -272,6 +273,40 @@ func TestExpertPackageRejectsInvalidDependenciesAndPaths(t *testing.T) {
 			t.Fatal("non UTF8 rule accepted")
 		}
 	})
+}
+
+func TestExpertPackagePreservesNestedSkillManifest(t *testing.T) {
+	files := append(expertTestFiles("agents/expert.md", false), importZipFile{"skills/alpha/references/SKILL.md", "example without frontmatter", 0644})
+	pkg, err := ReadExpertPackage(importZipPath(t, importZip(t, files)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries, manifest, err := ReadSkillArchive(pkg.Skills[1].Package)
+	if err != nil || manifest.Name != "alpha" {
+		t.Fatalf("standalone skill: %#v %v", manifest, err)
+	}
+	for _, entry := range entries {
+		if entry.Name == "references/SKILL.md" && string(entry.Data) == "example without frontmatter" {
+			return
+		}
+	}
+	t.Fatal("nested example was changed or removed")
+}
+
+func TestExpertPackageSkillValidationRetainsDependencyAndCause(t *testing.T) {
+	for _, tc := range []struct{ manifest, reason string }{
+		{"---\nname: alpha\ndescription: ''\n---\n", "skill_import_missing_description"},
+		{"---\nname: [\n---\n", "skill_manifest_yaml_invalid"},
+	} {
+		t.Run(tc.reason, func(t *testing.T) {
+			files := expertTestFiles("agents/expert.md", false)
+			files[3].content = tc.manifest
+			_, err := ReadExpertPackage(importZipPath(t, importZip(t, files)))
+			if err == nil || err.Error() != `技能 "alpha" 预检失败: `+tc.reason {
+				t.Fatalf("dependency context or cause missing: %v", err)
+			}
+		})
+	}
 }
 
 func TestExpertPackageRejectsCorruptZIP(t *testing.T) {

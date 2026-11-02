@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖协议错误码、RPC 错误信封与界面翻译函数。
- * [OUTPUT]: 提供错误解包、已报告错误标记和本地化文案映射，含运行时安装包下载错误。
+ * [OUTPUT]: 提供错误解包、已报告标记与本地化；技能校验保留专家依赖名称及服务端拒绝摘要。
  * [POS]: 界面错误展示边界；业务按代码判断，用户看到可理解的恢复提示。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -203,9 +203,68 @@ const REASON_KEYS: Record<string, string> = {
   media_cutout_quality_failed: 'errors.codes.media_cutout_quality_failed',
 }
 
+const SKILL_ERROR_KEYS: Record<string, string> = {
+  skill_import_no_skills: 'noImportableSkills',
+  skill_import_invalid_manifest: 'invalidImportManifest',
+  skill_import_multiple_manifests: 'multipleImportManifests',
+  skill_import_invalid_name: 'invalidImportName',
+  skill_import_missing_description: 'missingImportDescription',
+  skill_manifest_missing: 'missingManifest',
+  skill_manifest_encoding: 'invalidManifestEncoding',
+  skill_manifest_bom: 'manifestBOM',
+  skill_manifest_frontmatter_missing: 'missingFrontmatter',
+  skill_manifest_frontmatter_unclosed: 'unclosedFrontmatter',
+  skill_manifest_yaml_invalid: 'invalidManifestYAML',
+  skill_content_too_large: 'manifestTooLarge',
+  skill_upload_too_large: 'uploadTooLarge',
+  skill_package_rejected: 'importRejected',
+  skill_package_too_many_entries: 'tooManyEntries',
+  skill_package_truncated: 'truncatedPackage',
+  skill_package_corrupt: 'corruptPackage',
+  'Skill ZIP has no SKILL.md': 'missingManifest',
+  'Select a folder containing SKILL.md': 'missingManifest',
+  'SKILL.md exceeds 512 KiB': 'manifestTooLarge',
+  'Skill ZIP exceeds 20 MiB': 'packageTooLarge',
+  'ZIP exceeds compressed size limit': 'packageTooLarge',
+  'ZIP contents exceed the size limit': 'expandedTooLarge',
+  'Too many files in ZIP': 'tooManyFiles',
+  'Encrypted ZIP packages are not supported': 'encryptedPackage',
+  'Skill packages cannot include symbolic links': 'packageSymlink',
+  'Skill packages can only include regular files': 'packageSpecialFile',
+  'Skill packages cannot include unsafe paths': 'unsafePackagePaths',
+  'Skill packages cannot include duplicate paths': 'duplicatePackagePaths',
+  'ZIP contains conflicting file and parent paths': 'conflictingPackagePaths',
+  'Skill packages cannot include non-empty directories': 'invalidPackageDirectory',
+  'ZIP paths cannot exceed 4096 bytes': 'packagePathTooLong',
+  'ZIP paths cannot exceed 128 components': 'packagePathTooDeep',
+  'zip: not a valid zip file': 'invalidPackageZIP',
+  'not a zip file': 'invalidPackageZIP',
+  'zip: checksum error': 'corruptPackage',
+  'zip: unsupported compression algorithm': 'unsupportedPackageCompression',
+}
+
+function skillErrorMessage(message: string, t: (key: string, options?: Record<string, unknown>) => string): string | undefined {
+  const rejected = message.match(/^skill_package_rejected:\s*(.+)$/s)
+  if (rejected) return t('settings.skills.importRejectedReason', { reason: rejected[1] })
+  const outside = message.match(/^skill_package_outside_root:\s*(.+)$/s)
+  if (outside) return t('settings.skills.outsidePackageRoot', { path: outside[1] })
+  if (/^unsupported zip method \d+ for /.test(message)) return t('settings.skills.unsupportedPackageCompression')
+  if (message === 'Skill packages allow at most 5000 files and 50 MiB of contents') return t('settings.skills.folderTooLarge')
+  const key = SKILL_ERROR_KEYS[message]
+  return key ? t('settings.skills.' + key) : undefined
+}
+
 export function friendlyError(error: unknown, t: (key: string, options?: Record<string, unknown>) => string): string {
-  // 跨 IPC 与前端自己的错误都以错误码为准，取到就翻译，不再匹配人类可读文案
+  // 跨 IPC 与前端异常共用原因码映射；旧运行时的固定错误文本保留兼容入口。
   const message = errorMessage(error)
+  // 专家包在原因码外补充固定的依赖上下文；只识别合法技能名，并复用技能校验文案。
+  const dependency = message.match(/^技能 "([a-zA-Z0-9][a-zA-Z0-9_-]{0,63})" 预检失败: (.+)$/s)
+  if (dependency) {
+    const reason = skillErrorMessage(dependency[2], t)
+    if (reason) return t('settings.skills.dependencyInvalid', { name: dependency[1], reason })
+  }
+  const skillMessage = skillErrorMessage(message, t)
+  if (skillMessage) return skillMessage
   const code = errorCode(error) ?? errorCode(message)
   const key = code && CODE_KEYS[code]
   if (key) return t(key)

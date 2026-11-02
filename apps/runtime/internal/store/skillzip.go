@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 archive/zip、CRC 校验、本机文件读取和技能包限额。
- * [OUTPUT]: 提供技能与专家包共用的有界原包校验、线性路径冲突检查、规范化文件读取和 ZIP 重写。
- * [POS]: 本机导入按普通文件计数；上传按全部条目套同一本机上限，不镜像服务端策略限额；标准包不重写。
+ * [OUTPUT]: 提供有界原包校验、路径冲突检查、规范化文件读取、ZIP 重写与 ReadSkillArchive。
+ * [POS]: 技能导入和下载在完整性校验后移除 macOS 元数据；专家包复用原始校验；标准技能包不重写。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 package store
@@ -9,6 +9,7 @@ package store
 import (
 	"archive/zip"
 	"bytes"
+	"compress/flate"
 	"errors"
 	"fmt"
 	"hash/crc32"
@@ -47,14 +48,57 @@ func readSkillZip(file string) (*skillZip, error) {
 	if len(data) > skillMaxPackage {
 		return nil, errors.New("Skill ZIP exceeds 20 MiB")
 	}
+	return readSkillZipBytes(data)
+}
+
+func readSkillZipBytes(data []byte) (*skillZip, error) {
 	result, err := readBoundedZip(data, skillMaxPackage, skillMaxContent, skillMaxFiles, 0)
 	if err != nil {
+		if errors.Is(err, io.ErrUnexpectedEOF) {
+			return nil, errors.New("skill_package_truncated")
+		}
+		var corrupt flate.CorruptInputError
+		if errors.As(err, &corrupt) {
+			return nil, errors.New("skill_package_corrupt")
+		}
 		return nil, err
 	}
+	// 先校验原包的路径、大小和 CRC，再去除系统元数据，不能借忽略文件绕过校验。
+	for i, name := range result.names {
+		if skillMetadata(name) {
+			result.names[i], result.changed = "", true
+		}
+	}
+	kept := result.entries[:0]
+	for _, entry := range result.entries {
+		if !skillMetadata(entry.Name) {
+			kept = append(kept, entry)
+		}
+	}
+	result.entries = kept
 	if !hasManifestEntry(result.entries) {
-		return nil, errors.New("Skill ZIP has no SKILL.md")
+		return nil, errors.New("skill_manifest_missing")
 	}
 	return result, nil
+}
+
+// ReadSkillArchive 校验内存中的 ZIP，预检和下载与上传共用解析、元数据清理和入口规则。
+func ReadSkillArchive(data []byte) ([]ZipEntry, SkillManifest, error) {
+	archive, err := readSkillZipBytes(data)
+	if err != nil {
+		return nil, SkillManifest{}, err
+	}
+	manifest, err := InspectSkillEntries(archive.entries)
+	return archive.entries, manifest, err
+}
+
+func skillMetadata(name string) bool {
+	for _, component := range strings.Split(strings.TrimSuffix(name, "/"), "/") {
+		if component == "__MACOSX" || component == ".DS_Store" {
+			return true
+		}
+	}
+	return false
 }
 
 // readBoundedZip 校验所有原始负载；maxEntries 为 0 时保留本机技能仅计普通文件的语义。
@@ -205,7 +249,7 @@ func (z *skillZip) readEntries() error {
 func (z *skillZip) packageBytes() ([]byte, error) {
 	// 上传按全部条目（含目录）套本机上限；本机读取仅在 validateHeaders 中计算普通文件。服务端策略限额由服务端判定。
 	if len(z.archive.File) > skillMaxFiles {
-		return nil, errors.New("Too many files in ZIP")
+		return nil, errors.New("skill_package_too_many_entries")
 	}
 	if !z.changed {
 		return z.data, nil
@@ -223,6 +267,9 @@ func (z *skillZip) writeTo(out io.Writer) error {
 		return err
 	}
 	for i, file := range z.archive.File {
+		if z.names[i] == "" {
+			continue
+		}
 		if strings.HasSuffix(z.names[i], "/") {
 			// 目录负载已验证为空；允许空 deflate 流转换为标准目录条目。
 			header := file.FileHeader

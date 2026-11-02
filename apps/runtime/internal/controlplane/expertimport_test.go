@@ -1,5 +1,5 @@
 // [INPUT]: 依赖专家包类型、httptest 和真实 API 鉴权请求。
-// [OUTPUT]: 验证个人专家导入顺序、二进制保真、依赖绑定与失败边界，包括各阶段 408 回执未知。
+// [OUTPUT]: 验证导入顺序、文件保真、依赖绑定、拒绝原因摘要与各阶段 408 回执未知。
 // [POS]: 专家导入编排的 HTTP mock 回归测试。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package controlplane
@@ -241,6 +241,10 @@ func TestImportExpertPartialFailures(t *testing.T) {
 						status = http.StatusInternalServerError
 					}
 					w.WriteHeader(status)
+					if name == "skill_rejected" {
+						_, _ = io.WriteString(w, `{"error":{"code":"invalid_request","message":"技能包包含根目录外文件","references":{"private":"SECRET server body"}},"stack":"SECRET stack"}`)
+						return
+					}
 					_, _ = io.WriteString(w, `{"error":{"code":"conflict","message":"SECRET server body"}}`)
 					return
 				}
@@ -303,7 +307,7 @@ func TestImportExpertPartialFailures(t *testing.T) {
 			if result.OutcomeUnknown != unknown || (unknown && !strings.Contains(result.Error, "do not automatically retry")) {
 				t.Fatalf("unknown outcome: %#v", result)
 			}
-			if name == "skill_rejected" && result.Error != "skill_package_rejected" {
+			if name == "skill_rejected" && result.Error != "skill_package_rejected: 技能包包含根目录外文件" {
 				t.Fatalf("rejection: %#v", result)
 			}
 		})

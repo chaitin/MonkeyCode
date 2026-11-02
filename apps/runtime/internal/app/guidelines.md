@@ -59,7 +59,8 @@
 - `operation_creation_test.go`：操作测试共用的 App 装配，可注入真实引擎与本地模型目录；复用 App 启动入口，避免每次输入重启引擎；默认替身支持预分配 ID 与本机直接创建，验证创建断线与去重，退出走真实 App 收尾。
 - `methods_table.go`：生成全部客户端方法的参数校验，含终端四项方法；先导出协议 JSON，再运行 Go 生成器。
 - `params.go`：校验 ACP 参数类型，保留字段是否提供的区别。
-- `resources.go`：资源写入及热更新；标签与头像查询经协商数据通道读取，分组与技能上传错误保留原因码，正文不透传。
+- `resources.go`：资源写入及热更新；标签与头像查询经协商数据通道读取，技能拒绝保留原因码和有界摘要，响应正文不透传。
+- `resources_errors_test.go`：验证技能拒绝原因经 RPC 保真，本机校验错误沿用原有错误边界。
 - `expert_import.go`：仅本机的专家 ZIP 预检与导入；确认摘要、关联个人资源并刷新依赖目录，返回部分成功结果。
 - `design_resources.go`：注册设计资源 config/token 方法，并提供只代理 catalog JSON/ZIP 的本机桥接；路径按白名单校验，token 与媒体不经过桥接。
 - `design_resources_test.go`：桥接路径白名单、base 前缀保留与错误码不外泄的回归。

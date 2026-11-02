@@ -16,7 +16,7 @@
 - `filechanges.go`：投影与统计共同使用的文件变更规则；成功文件改动的统一提取，旧工作目录下的绝对路径换到当前目录。
 - `files.go`：JSON 编码与读写；文件替换与 JSON 读取委托 atomicfile（Windows 上替换瞬间的共享冲突会重试），WriteDurable 为统计提交提供可确认落盘。
 - `expertpackage.go`：专家发布 ZIP 的严格 manifest 解析、完整依赖预检、有界内存技能拆包和导入预览，不上传或写入用户目录。预览额外带角色设定正文（超过 100 KiB 按字符边界截断并标记）和头像 data URL，两者都只供界面预览：头像仍列在忽略字段里，导入不提交；头像读不到、非 PNG/JPEG/WebP/GIF 或超过 512 KiB 时按没有处理。
-- `expertpackage_test.go`：验证两种 prompt 路径、可选规则、顺序与完整文件权限保留、字段与依赖拒绝、ZIP 安全及大小预算。
+- `expertpackage_test.go`：验证两种 prompt 路径、可选规则、顺序、完整文件权限及附属 SKILL.md 保留、依赖名称与校验原因、独立技能根拒绝、ZIP 安全及大小预算。
 - `interactions.go`：按持久 JSON 转义计算答案预算；先保存唯一回答，再记录引擎确认或未知结果。
 - `interactions_test.go`：唯一答案、版本隔离、重复回答和持久化失败回归。
 - `index.go`：含当前专家身份与配置版本的会话摘要读取与列表排序；读取时修正旧活动时间及搬家路径，打开会话时才落盘，不加载全部历史。列表附后台子代理运行标记，未载入的磁盘会话不算运行。
@@ -35,8 +35,10 @@
 - `configuration_revision_test.go`：配置版本与状态版本独立，组合变更只递增一次；重启保留，列表同步专家身份与配置版本，落盘失败不能报成功。
 - `sessions_race_test.go`：改状态只写真正变了的字段：会话记录与管理器里的实例共享同一个对象，会话 id、cwd 这类不变的字段不被重写。
 - `sessions_test.go`：验证 sessions 的行为；入口 newHistoryFixture、open、create、path。
-- `skillpackage.go`：技能包读写、发现和元信息预检；ZIP 入口共用 skillzip 的路径规则。
-- `skillzip.go`：技能与专家包共用有界 ZIP 校验，拒绝父文件冲突和 UTF-8 规范化碰撞，校验原包 CRC、描述符与目录负载；本机技能按普通文件计数，上传按全部条目套同一 5000 本机上限，不镜像服务端策略限额，有界重写路径并保留压缩内容和权限。
+- `skillpackage.go`：技能包读写、发现和预检；预检复用 ReadSkillArchive，与上传和下载使用同一 ZIP/ZIP64 解析器。上传前校验入口，目录导入忽略 macOS 元数据，错误区分文件数和内容大小。
+- `skillmanifest.go`：导入、上传和下载共用入口契约；选取唯一技能根目录，允许根内附属 SKILL.md，分别报告结构、UTF-8、YAML、必填字段和 512 KiB 指令上限。
+- `skillmanifest_test.go`：三条入口的一致性回归；覆盖小型 ZIP64、附属入口、独立技能冲突、具体校验原因、macOS 元数据清理、普通文件保真及压缩流损坏与截断。
+- `skillzip.go`：技能与专家包共用有界原包校验，拒绝路径冲突并核对 CRC、描述符与目录负载；技能在完整性校验后移除 __MACOSX 和 .DS_Store，必要时保留压缩内容与权限重写。ReadSkillArchive 供预检和下载复用校验；本机普通文件和上传全部条目分别受 5000 上限保护，不镜像服务端策略。
 - `skillpackage_test.go`：验证 YAML 元信息、UTF-8 解码和文件 URL 转换。
 - `skillzip_test.go`：验证技能 ZIP 的 Windows 路径兼容、内容保真和不安全路径拒绝。
 - `skillzip_validation_test.go`：验证目录负载、原始校验和、文件计数和重写大小限制；本机不镜像服务端的 500 文件策略。

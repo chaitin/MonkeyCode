@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 本机发布 ZIP、严格 JSON manifest、共用 ZIP 校验与技能元信息预检。
+ * [INPUT]: 本机发布 ZIP、严格 JSON manifest、共用 ZIP 校验与 InspectSkillEntries 入口契约。
  * [OUTPUT]: ReadExpertPackage 与不含上传字节的 ExpertImportPreview。
  * [POS]: store 的专家发布包纯读取边界；全量预检成功后才返回，不写磁盘或调用上传。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -297,14 +297,14 @@ func ReadExpertPackage(source string) (*ExpertPackage, error) {
 		if err := writer.Close(); err != nil {
 			return nil, fmt.Errorf("技能 %q 打包失败: %w", name, err)
 		}
-		inspected := SkillImportSource{}
-		if err := inspectSkillEntries(&inspected, entries); err != nil {
+		manifest, err := InspectSkillEntries(entries)
+		if err != nil {
 			return nil, fmt.Errorf("技能 %q 预检失败: %w", name, err)
 		}
-		if inspected.SkillName != name {
+		if manifest.Name != name {
 			return nil, fmt.Errorf("技能 %q 与 SKILL.md name 不一致", name)
 		}
-		p.Skills = append(p.Skills, ExpertPackageSkill{Name: name, Description: inspected.Description, Package: buffer.Bytes(), FileCount: inspected.FileCount})
+		p.Skills = append(p.Skills, ExpertPackageSkill{Name: name, Description: manifest.Description, Package: buffer.Bytes(), FileCount: len(entries)})
 	}
 	for _, slug := range rules {
 		content, exists := files["rules/"+slug+".md"]

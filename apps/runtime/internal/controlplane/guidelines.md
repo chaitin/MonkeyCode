@@ -14,10 +14,11 @@
 - `api_test.go`：控制面传输契约验证；令牌刷新、错误字段及分页目录回归测试；失败日志带服务端原因摘要且不含 token。
 - `auth_test.go`：真实登录、凭据落盘与设备票据集成，验证发现暂时失败后首次登录即可连接设备；身份续期遇到断连、限流、服务端故障和异常响应不会误报重新登录，网络恢复后直接重试；验证 401 后续期失败、取消、错误脱敏、有效旧 token 兜底和 invalid_grant 保留网关密钥。
 - `readiness_test.go`：验证业务等待、调用方取消及原握手不受阻；共享 Stop 同时取消等待和证明后的认证。
-- `resourceclient.go`：资源读写（与 server/resource-client.ts 对应）；只读预览走公开接口并带上多语言文本，编辑器持有的 ETag 原样提交，冲突时不自动覆盖。技能上传被服务端以 400/413 拒绝时返回 ErrSkillPackageRejected，不带服务端正文。
-- `skillupload_test.go`：验证新建与替换技能的 multipart 上传；Windows 路径在请求前规范化，文件内容保持一致；服务端拒绝包时只回哨兵，不泄露正文。
+- `resourceclient.go`：资源读写、共享与凭证接口；只读预览走公开接口并带多语言文本，编辑器的 ETag 原样提交，冲突时不自动覆盖。
+- `skillupload.go`：技能创建、导入与替换；上传前复用 store 预检与规范化。400/413 拒绝保留至多 200 字的服务端 message 摘要，不透传 JSON 正文；无摘要的 413 单独报告上传大小限制。
+- `skillupload_test.go`：验证 multipart、Windows 路径和文件保真、无效替换零 HTTP 请求，以及具体拒绝原因、未知拒绝和 413 的区别。
 - `expertimport.go`：已预检专家包的个人资源顺序导入；写入前校验连接映射和全部输入，保留部分成功结果，408 或回执未知时禁止自动重试。
-- `expertimport_test.go`：HTTP mock 验证完整 ZIP、依赖 UUID、个人所有权、零写入校验、部分失败、取消和技能/规则/专家三阶段 408。
+- `expertimport_test.go`：HTTP mock 验证完整 ZIP、依赖 UUID、个人所有权、零写入校验、部分失败、技能拒绝摘要、取消和技能/规则/专家三阶段 408。
 - `api_lifecycle_test.go`：可控屏障验证 Stop 取消阻塞 token、401 恢复前后取消、正常续期重试及响应体关闭/Stop/超时生命周期。
 - `sharing.go`：实现 sharing 的模块边界；入口 ValidateShareTargets、Body、GroupRecipients、SearchGroups。SearchGroups 关键词为空时不带 q 列出分组，保留虚拟根组作为树根并容忍 parent_id 为 null；ValidateShareTargets 允许根组作为共享对象，服务端把它存为 all_users 授权；旧服务端回 400 时返回 ErrGroupListUnsupported，由 app 转成 group_list_unsupported 原因码。
 - `write_attempt.go`：记录变更请求是否已尝试发出；供持久操作区分本机校验失败与控制面结果未知。

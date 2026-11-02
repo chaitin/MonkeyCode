@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 ResourceClient、Windows 路径 ZIP 和 HTTP 替身。
- * [OUTPUT]: 验证新建与替换技能都上传规范化后的完整 ZIP；服务端拒绝包时只回哨兵，不带服务端正文。
+ * [OUTPUT]: 验证新建与替换技能上传规范化 ZIP；本机预检失败零请求，服务端拒绝保留有界原因且不带正文。
  * [POS]: 技能文件读取到控制面 multipart 请求的集成回归测试。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -138,7 +138,7 @@ func TestImportSkillNormalizesWindowsZipForCreateAndReplace(t *testing.T) {
 	}
 }
 
-func TestSkillUploadMapsServerRejectionToSentinelWithoutBody(t *testing.T) {
+func TestSkillUploadPreservesServerReasonWithoutResponseBody(t *testing.T) {
 	const manifest = "---\nname: tiny\ndescription: Tiny skill\n---\n# Tiny\n"
 	var buffer bytes.Buffer
 	archive := zip.NewWriter(&buffer)
@@ -160,7 +160,7 @@ func TestSkillUploadMapsServerRejectionToSentinelWithoutBody(t *testing.T) {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(status)
-			_, _ = io.WriteString(w, `{"error":{"code":"invalid_request","message":"技能包超过 500 个文件"}}`)
+			_, _ = io.WriteString(w, `{"error":{"code":"invalid_request","message":"技能包超过 500 个文件","references":{"private":"DO NOT EXPOSE"}},"stack":"DO NOT EXPOSE"}`)
 		}))
 		api := New(server.URL, func(context.Context) (string, error) { return "token", nil })
 		client := NewResourceClient(api, "owner")
@@ -176,11 +176,71 @@ func TestSkillUploadMapsServerRejectionToSentinelWithoutBody(t *testing.T) {
 			if !errors.Is(err, ErrSkillPackageRejected) {
 				t.Fatalf("%s with HTTP %d: want ErrSkillPackageRejected, got %v", name, status, err)
 			}
-			if strings.Contains(err.Error(), "技能包") || strings.Contains(err.Error(), "500") {
-				t.Fatalf("%s with HTTP %d leaked the server message: %v", name, status, err)
+			if err.Error() != "skill_package_rejected: 技能包超过 500 个文件" || strings.Contains(err.Error(), "DO NOT EXPOSE") {
+				t.Fatalf("%s with HTTP %d lost the reason or exposed response fields: %v", name, status, err)
 			}
 		}
 		api.Stop()
 		server.Close()
+	}
+}
+
+func TestSkillUploadDistinguishesUnknownRejectionAndRequestSize(t *testing.T) {
+	for _, tc := range []struct {
+		status     int
+		body, want string
+	}{
+		{400, "<html>bad request</html>", "skill_package_rejected"},
+		{413, "<html>too large</html>", "skill_upload_too_large"},
+		{400, `{"error":{"message":"` + strings.Repeat("明", 220) + `\n细节"}}`, "skill_package_rejected: " + strings.Repeat("明", 200) + "…"},
+	} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(tc.status)
+			_, _ = io.WriteString(w, tc.body)
+		}))
+		api := New(server.URL, func(context.Context) (string, error) { return "token", nil })
+		_, err := NewResourceClient(api, "owner").CreateSkill(context.Background(), "tiny", "Description", "Instructions")
+		api.Stop()
+		server.Close()
+		if !errors.Is(err, ErrSkillPackageRejected) || err.Error() != tc.want {
+			t.Fatalf("HTTP %d: %v", tc.status, err)
+		}
+	}
+}
+
+func TestSkillReplacementRejectsInvalidEntryBeforeAnyHTTPRequest(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { requests.Add(1); w.WriteHeader(500) }))
+	defer server.Close()
+	api := New(server.URL, func(context.Context) (string, error) { return "token", nil })
+	defer api.Stop()
+	client := NewResourceClient(api, "owner")
+	for _, tc := range []struct{ manifest, want string }{
+		{"---\nname: tiny\ndescription: Description\n---\n" + strings.Repeat("x", 600<<10), "skill_content_too_large"},
+		{"---\nname: tiny\n---\n", "skill_import_missing_description"},
+	} {
+		var buffer bytes.Buffer
+		archive := zip.NewWriter(&buffer)
+		file, err := archive.Create("SKILL.md")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.WriteString(file, tc.manifest); err != nil {
+			t.Fatal(err)
+		}
+		if err := archive.Close(); err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(t.TempDir(), "skill.zip")
+		if err := os.WriteFile(path, buffer.Bytes(), 0600); err != nil {
+			t.Fatal(err)
+		}
+		_, err = client.ImportSkill(context.Background(), path, "33333333-3333-4333-8333-333333333333", `"1"`)
+		if err == nil || err.Error() != tc.want {
+			t.Fatalf("preflight: %v", err)
+		}
+	}
+	if requests.Load() != 0 {
+		t.Fatalf("invalid replacement made %d requests", requests.Load())
 	}
 }

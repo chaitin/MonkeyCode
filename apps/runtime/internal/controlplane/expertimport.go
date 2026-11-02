@@ -1,5 +1,5 @@
 // [INPUT]: 依赖 store 已整体预检的专家包、ResourceClient 和 API 生命周期。
-// [OUTPUT]: 顺序创建个人技能、规则和专家，返回已确认资源及安全的部分失败结果；408 创建回执按结果未知处理。
+// [OUTPUT]: 顺序创建个人技能、规则和专家，保留已确认资源及技能拒绝原因摘要；408 创建回执按结果未知处理。
 // [POS]: 专家导入编排；不覆盖、回滚或重试整个包。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package controlplane
@@ -105,7 +105,7 @@ func (c *ResourceClient) ImportExpert(ctx context.Context, pkg *store.ExpertPack
 			var apiErr *Error
 			switch {
 			case errors.Is(err, ErrSkillPackageRejected):
-				result.Error = "skill_package_rejected"
+				result.Error = err.Error()
 			case errors.As(err, &apiErr) && apiErr.Status != 0:
 				result.Error = apiErr.Message
 				result.OutcomeUnknown = attempt.Sent() && (apiErr.Status == http.StatusRequestTimeout || apiErr.Status >= http.StatusInternalServerError)

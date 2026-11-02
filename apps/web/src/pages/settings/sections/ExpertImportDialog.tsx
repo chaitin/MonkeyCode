@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 本机 ZIP 路径、专家预检/导入仓库与当前连接器目录。
- * [OUTPUT]: 只读预览、连接器映射、一次性确认及导入结果；专家创建成功后通知列表。
+ * [INPUT]: 本机 ZIP 路径、专家预检/导入仓库、当前连接器目录与共享错误文案。
+ * [OUTPUT]: 只读预览、连接器映射、一次性确认及结果；预检错误保留依赖名称并翻译原因，创建成功后通知列表。
  * [POS]: 专家库导入弹窗；提交后禁止关闭和重提，不伪造进度或回滚已创建资源。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -16,7 +16,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import { useSettings } from '@/features/settings/store'
 import { Markdown } from '@/shared/markdown/Markdown'
-import { errorMessage } from '@/shared/errors'
+import { errorMessage, friendlyError } from '@/shared/errors'
 
 export function ExpertImportDialog({ path, onCreated, onClose }: { path: string; onCreated?: () => void; onClose: () => void }) {
   const { t } = useTranslation()
@@ -94,7 +94,7 @@ export function ExpertImportDialog({ path, onCreated, onClose }: { path: string;
       </DialogClose>
       <div className="min-h-0 space-y-4 overflow-y-auto overscroll-contain px-6 pb-6">
         {phase === 'parsing' && <p role="status" className="flex items-center justify-center gap-3 py-8 text-muted-foreground"><Spinner />{t('settings.skills.parsingImport')}</p>}
-        {error && <p role="alert" className="break-words text-sm text-destructive">{error === 'expert_import_local_only' ? t('settings.experts.importLocalOnly') : error}</p>}
+        {error && <p role="alert" className="break-words text-sm text-destructive">{error === 'expert_import_local_only' ? t('settings.experts.importLocalOnly') : friendlyError(error, t)}</p>}
         {preview && phase !== 'done' && <>
           {/* 没有规则就整块不出现，别用空状态占地方 */}
           {preview.rules.length > 0 && <section className="space-y-2">
@@ -143,7 +143,7 @@ export function ExpertImportDialog({ path, onCreated, onClose }: { path: string;
         {busy && <p role="status" className="flex items-center gap-3 text-sm"><Spinner />{t('settings.experts.importing')}</p>}
         {result && <section aria-label={t('settings.experts.importResults')} className="space-y-3 border-t pt-4 text-sm">
           {result.expert && <p role="status">{t('settings.experts.importCreated', { name: result.expert.resource.name })}</p>}
-          {result.error && <p role="alert" className="break-words text-destructive">{result.error === 'skill_package_rejected' ? t('settings.skills.importRejected') : result.error}</p>}
+          {result.error && <p role="alert" className="break-words text-destructive">{friendlyError(result.error, t)}</p>}
           {result.failedResource && <p className="break-words text-destructive">{t('settings.experts.importFailedResource', { resource: result.failedResource })}</p>}
           {(result.outcomeUnknown || (!result.expert && !result.error)) && <p role="alert" className="text-destructive">{t('settings.experts.importUnknown')}</p>}
           <h3 className="font-medium">{t('settings.experts.importCreatedResources')}</h3>

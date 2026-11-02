@@ -1,18 +1,16 @@
 /**
  * [INPUT]: 依赖 API 的认证请求、store 的资源标识和技能打包。
- * [OUTPUT]: 提供资源读写、技能上传、共享和连接器凭证接口；专家只读预览带多语言文本；服务端拒绝技能包时返回 ErrSkillPackageRejected 哨兵，不带正文。
+ * [OUTPUT]: 提供资源读写、共享和连接器凭证接口；专家只读预览带多语言文本，技能上传由 skillupload.go 实现。
  * [POS]: 控制面资源客户端，写入前核对所有权并提交调用方的 ETag。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 package controlplane
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
-	"mime/multipart"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -631,79 +629,6 @@ func withLocalized(out map[string]any, raw map[string]any) map[string]any {
 		}
 	}
 	return out
-}
-
-func (c *ResourceClient) upload(ctx context.Context, data []byte, id, etag string) (*ResourceDetail, error) {
-	var headers http.Header
-	resourceID := ""
-	if id != "" {
-		var err error
-		if headers, err = revisionHeader(etag, ""); err != nil {
-			return nil, err
-		}
-		if _, err := c.Get(ctx, "skill", id); err != nil {
-			return nil, err
-		}
-		if resourceID, err = store.ResourceID(id); err != nil {
-			return nil, err
-		}
-	}
-	path, err := endpoint("skill", id)
-	if err != nil {
-		return nil, err
-	}
-	method := http.MethodPost
-	if id != "" {
-		path += "/package"
-		method = http.MethodPut
-	}
-	var body bytes.Buffer
-	form := multipart.NewWriter(&body)
-	part, err := form.CreatePart(map[string][]string{"Content-Disposition": {`form-data; name="package"; filename="skill.zip"`}, "Content-Type": {"application/zip"}})
-	if err != nil {
-		return nil, err
-	}
-	if _, err := part.Write(data); err != nil {
-		return nil, err
-	}
-	if err := form.Close(); err != nil {
-		return nil, err
-	}
-	if headers == nil {
-		headers = http.Header{}
-	}
-	headers.Set("Content-Type", form.FormDataContentType())
-	response, err := c.fetchDetail(ctx, path, RequestOptions{Method: method, Headers: headers, Body: body.Bytes()})
-	if err != nil {
-		// 服务端按自己的限额和结构规则拒绝包（400，经代理时可能是 413）：本机不镜像这些策略，
-		// 只回哨兵让界面给出可读提示；服务端正文按控制面约定不透传。
-		if IsStatus(err, http.StatusBadRequest) || IsStatus(err, http.StatusRequestEntityTooLarge) {
-			return nil, ErrSkillPackageRejected
-		}
-		return nil, err
-	}
-	return c.detail(response, resourceID)
-}
-
-// ErrSkillPackageRejected 表示服务端拒绝了上传的技能包：超出服务端限额或包结构不合规。
-var ErrSkillPackageRejected = errors.New("Server rejected the skill package")
-
-// ImportSkill 上传本机的技能 ZIP 或目录；id 非空时替换已有技能的包。
-func (c *ResourceClient) ImportSkill(ctx context.Context, path, id, etag string) (*ResourceDetail, error) {
-	data, err := store.ReadSkillPackage(path)
-	if err != nil {
-		return nil, err
-	}
-	return c.upload(ctx, data, id, etag)
-}
-
-// CreateSkill 按名称、说明与正文新建一个技能。
-func (c *ResourceClient) CreateSkill(ctx context.Context, name, description, content string) (*ResourceDetail, error) {
-	data, err := store.CreateSkillPackage(name, description, content)
-	if err != nil {
-		return nil, err
-	}
-	return c.upload(ctx, data, "", "")
 }
 
 // sharingResource：共享按用户或分组追加或撤销，不使用编辑资源时的 If-Match 版本锁。

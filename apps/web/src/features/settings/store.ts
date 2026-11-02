@@ -432,7 +432,7 @@ export const useSettings = create<SettingsState>((set, get) => {
             await get().uploadSkill(source.path)
           } catch (err) {
             if (current !== generation || isStale(err)) throw new Error(STALE)
-            // 服务端拒绝包时运行时只给 data.reason=skill_package_rejected，信封里是 "Invalid request"：取原因码交给弹窗翻译
+            // 原因码可附带服务端已净化的拒绝摘要，保留完整原因交给共享文案映射。
             const reason = (err as { data?: { reason?: unknown } } | null)?.data?.reason
             error = typeof reason === 'string' ? reason : err instanceof Error ? err.message : String(err)
           }

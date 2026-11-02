@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖本机文件系统、skillzip 路径规范化和 YAML 元信息。
+ * [INPUT]: 依赖本机文件系统、skillzip 有界 ZIP 解析、skillmanifest 共用校验和 YAML 元信息。
  * [OUTPUT]: 提供技能包读取、创建、发现、预检和指纹，内存预检供专家拆包复用。
  * [POS]: store 的技能导入边界，供资源上传和本机技能配置共用。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -14,7 +14,6 @@ import (
 	"errors"
 	"fmt"
 	"hash/crc32"
-	"io"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -30,7 +29,7 @@ import (
 )
 
 // 技能包：读取本机 ZIP 或目录、打包上传、发现来源并校验元信息。
-// 本机 ZIP 由 skillzip.go 规范化路径；ReadZip 支持 stored / deflate，不处理 zip64 和加密。
+// ZIP 预检、上传和下载统一使用 skillzip.go 的有界读取与路径规范化。
 
 // 体积类限额保护本机内存并防 zip bomb；文件数只是本机资源上限，不镜像服务端的策略限额。
 // 服务端拒绝时由控制面以 ErrSkillPackageRejected 回报，界面按原因码提示，正文不透传。
@@ -45,114 +44,6 @@ const (
 type ZipEntry struct {
 	Name string
 	Data []byte
-}
-
-// ReadZip 解出 ZIP 里的全部文件；maxFiles <= 0 或 maxBytes <= 0 表示不限。
-func ReadZip(data []byte, maxFiles int, maxBytes int64) ([]ZipEntry, error) {
-	// 找 End of Central Directory
-	eocd := -1
-	lower := len(data) - 65557
-	if lower < 0 {
-		lower = 0
-	}
-	for i := len(data) - 22; i >= lower; i-- {
-		if binary.LittleEndian.Uint32(data[i:]) == 0x06054b50 {
-			eocd = i
-			break
-		}
-	}
-	if eocd < 0 {
-		return nil, errors.New("not a zip file")
-	}
-	count := int(binary.LittleEndian.Uint16(data[eocd+10:]))
-	p := int(binary.LittleEndian.Uint32(data[eocd+16:]))
-	out := []ZipEntry{}
-	files := 0
-	var total int64
-	for n := 0; n < count; n++ {
-		if p+46 > len(data) || binary.LittleEndian.Uint32(data[p:]) != 0x02014b50 {
-			return nil, errors.New("bad central directory")
-		}
-		method := binary.LittleEndian.Uint16(data[p+10:])
-		compSize := int(binary.LittleEndian.Uint32(data[p+20:]))
-		nameLen := int(binary.LittleEndian.Uint16(data[p+28:]))
-		extraLen := int(binary.LittleEndian.Uint16(data[p+30:]))
-		commentLen := int(binary.LittleEndian.Uint16(data[p+32:]))
-		localOffset := int(binary.LittleEndian.Uint32(data[p+42:]))
-		if p+46+nameLen > len(data) {
-			return nil, errors.New("bad central directory")
-		}
-		name := string(data[p+46 : p+46+nameLen])
-		p += 46 + nameLen + extraLen + commentLen
-		if strings.HasSuffix(name, "/") {
-			continue
-		}
-		files++
-		if maxFiles > 0 && files > maxFiles {
-			return nil, errors.New("Too many files in ZIP")
-		}
-		if localOffset+30 > len(data) {
-			return nil, errors.New("bad local header")
-		}
-		if binary.LittleEndian.Uint16(data[localOffset+6:])&1 != 0 {
-			return nil, errors.New("Encrypted ZIP packages are not supported")
-		}
-		if binary.LittleEndian.Uint32(data[localOffset:]) != 0x04034b50 {
-			return nil, errors.New("bad local header")
-		}
-		lNameLen := int(binary.LittleEndian.Uint16(data[localOffset+26:]))
-		lExtraLen := int(binary.LittleEndian.Uint16(data[localOffset+28:]))
-		start := localOffset + 30 + lNameLen + lExtraLen
-		if start+compSize > len(data) || start < 0 {
-			return nil, errors.New("Truncated ZIP")
-		}
-		raw := data[start : start+compSize]
-		remaining := int64(-1)
-		if maxBytes > 0 {
-			remaining = maxBytes - total
-			if remaining < 0 || (method == 0 && int64(len(raw)) > remaining) {
-				return nil, errors.New("ZIP contents exceed the size limit")
-			}
-		}
-		var content []byte
-		switch method {
-		case 0:
-			content = append([]byte{}, raw...)
-		case 8:
-			reader := flate.NewReader(bytes.NewReader(raw))
-			limit := int64(-1)
-			if remaining >= 0 {
-				limit = remaining
-				if limit < 1 {
-					limit = 1
-				}
-			}
-			var inflated []byte
-			var err error
-			if limit >= 0 {
-				inflated, err = io.ReadAll(io.LimitReader(reader, limit+1))
-			} else {
-				inflated, err = io.ReadAll(reader)
-			}
-			reader.Close()
-			if err != nil {
-				return nil, fmt.Errorf("invalid deflate stream for %s", name)
-			}
-			if limit >= 0 && int64(len(inflated)) > limit {
-				return nil, errors.New("ZIP contents exceed the size limit")
-			}
-			content = inflated
-		default:
-			return nil, fmt.Errorf("unsupported zip method %d for %s", method, name)
-		}
-		if remaining >= 0 && int64(len(content)) > remaining {
-			return nil, errors.New("ZIP contents exceed the size limit")
-		}
-		total += int64(len(content))
-		// 文件名按 WHATWG 的 UTF-8 解码：坏字节换成 U+FFFD，与 Buffer#toString('utf8') 一致
-		out = append(out, ZipEntry{Name: utf8Lossy([]byte(name)), Data: content})
-	}
-	return out, nil
 }
 
 // writeZip 与 TS 的 zip() 一致：deflate、UTF-8 文件名标志、固定属性。
@@ -220,12 +111,15 @@ var skillPackageName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$`)
 // CreateSkillPackage 把名称、说明与正文装成只含 SKILL.md 的 ZIP。
 func CreateSkillPackage(name, description, content string) ([]byte, error) {
 	trimmed := text.Trim(name)
-	if !skillPackageName.MatchString(trimmed) || text.Trim(description) == "" {
-		return nil, errors.New("Invalid skill name or description")
+	if !skillPackageName.MatchString(trimmed) {
+		return nil, errors.New("skill_import_invalid_name")
+	}
+	if text.Trim(description) == "" {
+		return nil, errors.New("skill_import_missing_description")
 	}
 	data := []byte(fmt.Sprintf("---\nname: %s\ndescription: %s\n---\n\n%s\n", jsonString(trimmed), jsonString(description), content))
 	if len(data) > skillMaxMarkdown {
-		return nil, errors.New("SKILL.md exceeds 512 KiB")
+		return nil, errors.New("skill_content_too_large")
 	}
 	return writeZip([]ZipEntry{{Name: "SKILL.md", Data: data}})
 }
@@ -372,6 +266,9 @@ func readSkillFolder(root string) ([]ZipEntry, error) {
 			if info.Mode()&os.ModeSymlink != 0 {
 				return errors.New("Skill packages cannot include symbolic links")
 			}
+			if skillMetadata(child.Name()) {
+				continue
+			}
 			if info.IsDir() {
 				if err := visit(file); err != nil {
 					return err
@@ -382,8 +279,11 @@ func readSkillFolder(root string) ([]ZipEntry, error) {
 				return errors.New("Skill packages can only include regular files")
 			}
 			total += info.Size()
-			if total > skillMaxContent || len(entries) >= skillMaxFiles {
-				return errors.New("Skill packages allow at most 5000 files and 50 MiB of contents")
+			if total > skillMaxContent {
+				return errors.New("ZIP contents exceed the size limit")
+			}
+			if len(entries) >= skillMaxFiles {
+				return errors.New("Too many files in ZIP")
 			}
 			data, err := os.ReadFile(file)
 			if err != nil {
@@ -449,6 +349,9 @@ func ReadSkillPackage(value string) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
+		if _, err := InspectSkillEntries(archive.entries); err != nil {
+			return nil, err
+		}
 		return archive.packageBytes()
 	}
 	if !info.IsDir() {
@@ -456,6 +359,9 @@ func ReadSkillPackage(value string) ([]byte, error) {
 	}
 	entries, err := readSkillFolder(resolved)
 	if err != nil {
+		return nil, err
+	}
+	if _, err := InspectSkillEntries(entries); err != nil {
 		return nil, err
 	}
 	return writeZip(entries)
@@ -727,59 +633,11 @@ func inspectSkillImport(source *SkillImportSource) error {
 	if err != nil {
 		return err
 	}
-	entries, err := ReadZip(data, skillMaxFiles, skillMaxContent)
+	entries, manifest, err := ReadSkillArchive(data)
 	if err != nil {
 		return err
 	}
-	return inspectSkillEntries(source, entries)
-}
-
-func inspectSkillEntries(source *SkillImportSource, entries []ZipEntry) error {
-	var manifests []ZipEntry
-	for _, entry := range entries {
-		if entry.Name == "SKILL.md" || strings.HasSuffix(entry.Name, "/SKILL.md") {
-			manifests = append(manifests, entry)
-		}
-	}
-	if len(manifests) == 0 {
-		return errors.New("skill_import_invalid_manifest")
-	}
-	if len(manifests) != 1 {
-		return errors.New("skill_import_multiple_manifests")
-	}
-	manifest := manifests[0]
-	if len(manifest.Data) > skillMaxMarkdown {
-		return errors.New("SKILL.md exceeds 512 KiB")
-	}
-	if !utf8.Valid(manifest.Data) {
-		return errors.New("skill_import_invalid_manifest")
-	}
-	markdown := string(manifest.Data)
-	// 与 TS 的 ignoreBOM 一致：BOM 保留在正文里，所以带 BOM 的文件匹配不上 frontmatter
-	block := skillImportFrontmatter.FindStringSubmatch(markdown)
-	if block == nil {
-		return errors.New("skill_import_invalid_manifest")
-	}
-	fields, err := parseFrontmatter(block[1])
-	if err != nil {
-		return errors.New("skill_import_invalid_manifest")
-	}
-	name, hasName := fields["name"].(string)
-	if !hasName || !skillPackageName.MatchString(name) {
-		return errors.New("skill_import_invalid_name")
-	}
-	description, hasDescription := fields["description"].(string)
-	if !hasDescription || text.Trim(description) == "" {
-		return errors.New("skill_import_missing_description")
-	}
-	root := strings.TrimSuffix(manifest.Name, "SKILL.md")
-	for _, entry := range entries {
-		if !strings.HasPrefix(entry.Name, root) {
-			return errors.New("skill_import_invalid_manifest")
-		}
-	}
-	source.SkillName = name
-	source.Description = text.Trim(description)
+	source.SkillName, source.Description = manifest.Name, manifest.Description
 	source.FileCount = len(entries)
 	return nil
 }

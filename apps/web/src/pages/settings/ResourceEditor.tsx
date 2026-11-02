@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖设置仓库的资源详情与写入，以及共享弹窗和错误提示。
- * [OUTPUT]: 资源详情、操作及通用弹窗；详情字段值可复制，切换表单时仅清除旧错误，不重建弹窗。
+ * [OUTPUT]: 资源详情、操作及通用弹窗；resetKey 清除旧错误，reloadOnFailure 指定提交失败的重读条件，错误按原因本地化。
  * [POS]: 设置资源的通用表单边界；写入期间阻止关闭，失败时保留输入，成功且仍挂载时通知调用方。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -15,7 +15,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import { useSettings } from '@/features/settings/store'
-import { errorMessage } from '@/shared/errors'
+import { errorMessage, friendlyError } from '@/shared/errors'
 
 export function useResourceDetail<K extends ManagedResourceType>(kind: K, id: string | null) {
   const get = useSettings((s) => s.getResource)
@@ -105,6 +105,7 @@ export function ResourceDialog({
   loading = false,
   error,
   reload,
+  reloadOnFailure,
   destructive = false,
   submitLabel,
   successText,
@@ -122,6 +123,8 @@ export function ResourceDialog({
   loading?: boolean
   error?: unknown
   reload?: () => void
+  /** 指定提交失败后哪些错误需要重读资源；加载错误仍可直接重试。 */
+  reloadOnFailure?: (error: unknown) => boolean
   destructive?: boolean
   submitLabel?: string
   successText?: string
@@ -151,16 +154,13 @@ export function ResourceDialog({
     ? t('settings.resources.versionUnavailable')
     : /\bresource_revision_required\b/.test(text)
     ? t('settings.resources.versionRequired')
-    // 替换技能包被服务端拒绝：运行时只给原因码，不透传服务端的限额数字
-    : /\bskill_package_rejected\b/.test(text)
-    ? t('settings.skills.importRejected')
     : failure && /HTTP 412\b/.test(text)
     ? t('settings.resources.changed')
     : /HTTP 409/.test(text)
       ? t('settings.resources.conflict')
       : /HTTP 404/.test(text)
         ? t('settings.resources.notFound')
-        : text
+        : friendlyError(text, t)
   return (
     <Dialog
       open
@@ -215,7 +215,7 @@ export function ResourceDialog({
             {Boolean(message) && (
               <div role="alert" className="space-y-2 text-sm text-destructive">
                 <p className="break-words">{friendly}</p>
-                {reload && (
+                {reload && (!failure || !reloadOnFailure || reloadOnFailure(failure)) && (
                   <Button
                     type="button"
                     size="sm"

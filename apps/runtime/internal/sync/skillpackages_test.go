@@ -470,7 +470,7 @@ func TestSkillPackagesRejectBadChecksumsAndUnsafeArchivesWithoutPublishing(t *te
 			case "traversal":
 				files["../escaped.txt"] = "escape"
 			case "two-manifests":
-				files["nested/SKILL.md"] = reviewManifest
+				files = map[string]string{"first/SKILL.md": reviewManifest, "second/SKILL.md": reviewManifest}
 			case "outside-root":
 				files = map[string]string{"nested/SKILL.md": reviewManifest, "outside.txt": "outside"}
 			}

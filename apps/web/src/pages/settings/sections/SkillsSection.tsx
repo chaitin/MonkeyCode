@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖设置仓库的技能目录与包状态、skill-library 检索、默认启用排序快照、共享创建向导与宿主文件选择。
+ * [INPUT]: 依赖设置仓库、skill-library 检索、默认排序快照、创建向导、导入与替换弹窗及宿主文件选择。
  * [OUTPUT]: 导出 SkillsSection，提供技能检索、预览、个人技能编辑与导入、新会话默认启用开关。
  * [POS]: 设置页的技能分区；向导分流 ZIP、文件夹导入与手动创建，有成功项时显示未筛选的个人目录。
  *        本次停留期间开关留在原位，重进分区按最新默认值排序；筛选始终读取实时状态。
@@ -38,14 +38,9 @@ import { SkillName, skillLabel } from '@/shared/ui/SkillName'
 import { SectionHint, SectionLoading, useSettingsData } from '../shared'
 import { ResourceSharingDialog } from './ResourceSharingDialog'
 import { SkillImportDialog } from './SkillImportDialog'
+import { ReplaceSkillDialog } from './SkillReplaceDialog'
 import { errorMessage } from '@/shared/errors'
 import { ErrorCode } from '@monkeyai/protocol'
-
-async function selectArchive(message: string) {
-  const files = await host.pickFiles()
-  if (files.length > 1) throw new Error(message)
-  return files[0]
-}
 
 export function SkillsSection() {
   const { t } = useTranslation()
@@ -361,37 +356,6 @@ function SkillDialog({ id, onCreated, onClose }: { id: string | null; onCreated?
         <FieldLabel htmlFor="skill-content">{t('settings.skills.content')}</FieldLabel>
         <Textarea id="skill-content" value={form.content} rows={10} className="font-mono text-xs" onChange={(event) => setForm({ ...form, content: event.target.value })} />
       </Field>
-    </ResourceDialog>
-  )
-}
-function ReplaceSkillDialog({ skill, onClose }: { skill: ServerSkill; onClose: () => void }) {
-  const { t } = useTranslation()
-  const state = useResourceDetail('skill', skill.id),
-    upload = useSettings((s) => s.uploadSkill)
-  const [file, setFile] = useState<{ name: string; uri: string } | null>(null)
-  return (
-    <ResourceDialog
-      title={t('settings.skills.replacePackage')}
-      description={t('settings.skills.replaceHint', { name: skill.name })}
-      onClose={onClose}
-      loading={state.loading}
-      error={state.error}
-      reload={state.reload}
-      valid={Boolean(file && state.detail)}
-      onSave={() => upload(file!.uri, skill.id, state.detail!.etag)}
-    >
-      <Button
-        type="button"
-        variant="outline"
-        onClick={() =>
-          void selectArchive(t('settings.skills.onePackage'))
-            .then((file) => setFile(file ?? null))
-            .catch((err) => toast.error(errorMessage(err)))
-        }
-      >
-        {t('settings.skills.chooseZip')}
-      </Button>
-      {file && <p className="break-all text-sm text-muted-foreground">{file.name}</p>}
     </ResourceDialog>
   )
 }

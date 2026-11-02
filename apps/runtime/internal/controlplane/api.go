@@ -27,7 +27,7 @@ import (
 )
 
 // Error 是控制面请求的失败：Status 0 表示网络层失败。
-// Detail 是服务端 message 的净化摘要，只写日志，不进界面文案。
+// Detail 是服务端 message 的净化摘要；默认用于日志，技能上传也用作明确拒绝的界面原因。
 // Body 只有在请求显式要求时才有值：净化并截断后的响应正文，同样只写日志。
 type Error struct {
 	Status     int

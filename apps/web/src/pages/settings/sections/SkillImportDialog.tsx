@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖宿主选择的路径、技能发现与导入接口、个人技能目录。
+ * [INPUT]: 依赖宿主选择的路径、技能发现与导入接口、个人技能目录和共享错误文案。
  * [OUTPUT]: 导出 SkillImportDialog，预览导入项、逐项展示结果，有成功项时通知列表。
  * [POS]: 技能分区的导入表单；排除重名技能，提交期间阻止关闭，保留部分失败结果。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -16,19 +16,10 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, Di
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import { useAuth } from '@/entities/account/store'
 import { useSettings, type SkillImportProgress, type SkillImportResult } from '@/features/settings/store'
-import { errorMessage } from '@/shared/errors'
+import { errorMessage, friendlyError } from '@/shared/errors'
 
 const skillName = (source: SkillImportSource) => source.skillName ?? source.name
 const nameKey = (name: string) => name.trim().toLowerCase()
-const ERROR_KEYS: Record<string, string> = {
-  skill_import_no_skills: 'noImportableSkills',
-  skill_import_invalid_manifest: 'invalidImportManifest',
-  skill_import_multiple_manifests: 'multipleImportManifests',
-  skill_import_invalid_name: 'invalidImportName',
-  skill_import_missing_description: 'missingImportDescription',
-  // 服务端按自己的限额和结构规则拒绝了包；本机不再镜像那些数字，提示里也不写死
-  skill_package_rejected: 'importRejected',
-}
 
 export function SkillImportDialog({ paths, onCreated, onClose }: { paths: string[]; onCreated?: () => void; onClose: () => void }) {
   const { t } = useTranslation()
@@ -58,9 +49,8 @@ export function SkillImportDialog({ paths, onCreated, onClose }: { paths: string
   const failures = results.filter((result) => result.error).length
 
   function errorText(message: string) {
-    if (ERROR_KEYS[message]) return t('settings.skills.' + ERROR_KEYS[message])
     if (message.includes('HTTP 409')) return t('settings.skills.importConflict')
-    return message
+    return friendlyError(message, t)
   }
 
   useEffect(() => {

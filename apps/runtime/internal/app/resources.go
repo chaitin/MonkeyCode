@@ -1,5 +1,5 @@
 // [INPUT]: 依赖控制面资源客户端、本机配置、资源目录与会话热更新。
-// [OUTPUT]: 注册资源读写、专家包导入与热更新；配置视图回执按连接协商返回正文或修订。
+// [OUTPUT]: 注册资源读写、专家包导入与热更新；配置视图按连接返回正文或修订，技能拒绝保留有界原因摘要。
 // [POS]: App 的资源入口；本机资源与服务端资源分别交给各自写入方。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -63,11 +63,10 @@ func (a *App) afterResourceMutation(ctx context.Context, kind string) {
 	go a.sessions.Resources().Apply(context.Background())
 }
 
-// skillUploadError 把服务端拒绝技能包转成 skill_package_rejected 原因码：本机不再镜像服务端的文件数等策略限额，
-// 界面按码给出可读提示；服务端正文按控制面约定不透传。
+// skillUploadError 保留拒绝分类和服务端的有界原因摘要，不透传响应正文。
 func skillUploadError(err error) error {
 	if errors.Is(err, controlplane.ErrSkillPackageRejected) {
-		return &jsonrpc.Error{Code: jsonrpc.CodeInvalidRequest, Message: "Invalid request", Data: map[string]any{"reason": "skill_package_rejected"}}
+		return &jsonrpc.Error{Code: jsonrpc.CodeInvalidRequest, Message: "Invalid request", Data: map[string]any{"reason": err.Error()}}
 	}
 	return err
 }

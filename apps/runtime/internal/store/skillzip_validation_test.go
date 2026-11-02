@@ -49,7 +49,7 @@ func TestSkillZipPreservesLocalFileCountLimit(t *testing.T) {
 				t.Fatalf("2501 files and 2500 directories must remain importable locally: %d, %v", len(entries), err)
 			}
 			// 上传按全部条目（含目录）套本机上限：5001 个条目超出 5000，本机只计算普通文件。
-			if _, err := ReadSkillPackage(file); err == nil || err.Error() != "Too many files in ZIP" {
+			if _, err := ReadSkillPackage(file); err == nil || err.Error() != "skill_package_too_many_entries" {
 				t.Fatalf("upload entry limit: %v", err)
 			}
 		})

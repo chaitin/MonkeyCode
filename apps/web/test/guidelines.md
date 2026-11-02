@@ -274,7 +274,7 @@
 - `edit-menu-preview.ts`：装配编辑菜单预览组件。
 - `edit-menu.test.ts`：回归场景包括：an editable field gets the full edit menu with platform shortcuts。
 - `error-boundary.test.ts`：经共享加载器验证异常隔离、重试、重置键恢复与助手消息纯文本回退。
-- `errors.test.ts`：抠图隔离与质量失败翻译为可操作提示、隐藏内部 reason；回归场景包括：ACP and Electron error envelopes retain their actual reason without stacks；引擎没在预算内回复时界面说"运行时长时间没有响应"，不显示引擎原文。
+- `errors.test.ts`：错误信封保留具体原因，不显示堆栈；技能校验区分入口、编码、完整性及限额，专家预检保留依赖名称并翻译原因，服务端拒绝不猜测原因；通用 EOF 不误报 ZIP 损坏。抠图失败提示恢复动作，引擎超时显示运行时长时间没有响应。
 - `execution-trace.browser.mjs`：真实会话页验证 208px 活动视口、流式跟随与上翻暂停、正文开始后收起、完成后键盘展开与工具详情、程序内层调用默认收起及点击展开/收起；没有事件只显示等待状态；覆盖中英文、明暗主题、窄屏、减少动效和停止入口，截图仅写临时目录。
 - `reply-activity.test.ts`：验证活动行仅在最新运行区间可见，普通提交让位、补充消息保留；覆盖阶段选择、工具忙闲与输出字数。
 - `execution-trace.test.ts`：验证工作区路径隔离、工具状态与摘要；程序步骤在收到小结后才展示行内摘要，没有小结时不回显旧标题或源码；内层调用默认收起，支持独立展开与再次收起，流式追加不自动展开，历史保持同样默认值，无父步骤的调用不隐藏；思考和混合活动生成中保持展开，真实文本交给限高视口，正文开始或停止后收起；纯思考只用一层标题，历史记录可手动展开，媒体播放器保留在折叠区域之外。生成图片跟在对应生成步骤后、后续正文前，同一批横排，不沉到整段回复末尾；重复调用只出现一次，设计任务不重复贴已完成的图。横排翻页一次一张，首尾不再翻。
@@ -337,7 +337,7 @@
 - `session-tasks-ui.test.ts`：回归场景包括：the task list groups running and finished work, opens sub-agent transcripts, stops commands and shows their live output；页头子任务入口在冰川蓝和磨砂灰不套用弹出按钮凸起，悬停铺实色，键盘焦点保留描边；回到最新不套用描边按钮凸起，只留细边和向下淡阴影。
 - `session-ui-state.test.ts`：验证会话独立保存聊天、画布与工作区视图状态。
 - `session-views-lru.test.ts`：回归场景包括：opening many sessions keeps the current one plus the most recent few and reloads evicted ones on return。
-- `settings-editors.test.ts`：源码加载器将内置 WebP 头像作为图片地址处理，不将二进制编译为代码；专家菜单固定通用助理在前，再把其余已选专家置前，连接器仍按已选置前；专家与技能通过共享创建向导分流，技能手动编辑、ZIP 和文件夹导入沿用预览与确认链路；更多操作里的 Markdown 排版开关默认勾选，点一下关掉且菜单不收起，并把布尔值交给宿主。回归场景包括：capability skills offer only additional skills and omit expert metadata and native supplied skills；共享弹窗分组标签页不输入关键词即按树列出分组（根组置顶且可共享给全部成员、子组嵌套并按名称排序、上级已共享的下级有标记）、切换标签不重复加载、关键词搜索平铺与清空恢复树，以及旧服务端不支持列出时的提示与重试；技能导入结果把 skill_package_rejected 翻成固定提示；专家依赖列表的查找框按标识、命令名、slug、显示名和各语言名称/描述过滤，只影响当前列表，无匹配有提示，收起后保留筛选以便直接勾选结果，重新打开保留检索词，清空才恢复全部行；技能与连接器显示名被翻译时括号里补命令名或服务端 slug，未翻译或缺 slug 时不补；专家信息弹窗按本地化描述显示头部，空规则整块隐藏，技能两列卡片、连接器三列无边框图标墙，角色设定限高 480px 并在卡片内滚动；该版式与导入预览共用（导入预览保留逐 slug 的映射下拉）。
+- `settings-editors.test.ts`：源码加载器将内置 WebP 头像作为图片地址处理，不将二进制编译为代码；专家菜单固定通用助理在前，再把其余已选专家置前，连接器仍按已选置前；专家与技能通过共享创建向导分流，技能手动编辑、ZIP 和文件夹导入沿用预览与确认链路；更多操作里的 Markdown 排版开关默认勾选，点一下关掉且菜单不收起，并把布尔值交给宿主。回归场景包括：capability skills offer only additional skills and omit expert metadata and native supplied skills；共享弹窗分组标签页不输入关键词即按树列出分组（根组置顶且可共享给全部成员、子组嵌套并按名称排序、上级已共享的下级有标记）、切换标签不重复加载、关键词搜索平铺与清空恢复树，以及旧服务端不支持列出时的提示与重试；技能导入结果将无摘要的 skill_package_rejected 明确提示为未取得具体原因；专家依赖列表的查找框按标识、命令名、slug、显示名和各语言名称/描述过滤，只影响当前列表，无匹配有提示，收起后保留筛选以便直接勾选结果，重新打开保留检索词，清空才恢复全部行；技能与连接器显示名被翻译时括号里补命令名或服务端 slug，未翻译或缺 slug 时不补；专家信息弹窗按本地化描述显示头部，空规则整块隐藏，技能两列卡片、连接器三列无边框图标墙，角色设定限高 480px 并在卡片内滚动；该版式与导入预览共用（导入预览保留逐 slug 的映射下拉）。
 - `sidebar-context-menu.test.ts`：回归场景包括：right-clicking a session or project opens the shared row menu, other spots pass through, and a long press does not also click；鼠标移到另一条对话时，已打开的三个点或右键菜单收起；长标题保留行内滚动结构和减少动态效果约束，不挂载悬停卡。
 - `session-status.test.ts`：验证明确专家与配置版本优先于保留画布，旧设计记录保守只读；回归场景包括：a collapsed project rolls its tasks up to the most urgent dot and counts the rest。
 - `session-expert-icon.test.ts`：验证 28px 槽位不被压缩、设计头像 20px、其余头像 24px，居中留白且标题位置不变、设计专家使用与输入框共用的小图、图片完整适配、当前专家头像、内置助理头像、未打开的会话、已有头像与首字回退、切回通用、保留画布不影响身份、旧快照与旧视图不能覆盖新选择；缺少专家身份时不按历史画布猜角色，点开历史和刷新保持一致，缺失或失败的资源详情不清空专家；悬停名称覆盖中英文内置名称、资源本地化、首字与未知专家回退，并随确认切换更新。
@@ -351,7 +351,9 @@
 - `sidebar-avatar.test.ts`：验证展开后账号头像仍是 28px，左边距和底边距与收起态相同，两行名字不超出 32px 行高。
 - `sidebar-update.test.ts`：验证账号菜单与设置共用更新操作，文案、红点、检查 / 查看行为及安装中禁用一致；已有版本或检查中直接查看不重复检查，跳过版本保留手动入口；头像提示更新、行尾仅保留设置齿轮，更新操作不导航，卸载清理订阅。
 - `skill-commands.test.ts`：回归场景包括：slash completion targets only a leading command and never treats paths or selected text as one。
-- `skill-import.test.ts`：通过共享加载器验证真实仓库的技能预览、串行导入、失败保留（含服务端拒绝包的 skill_package_rejected 原因码）与账号隔离。
+- `skill-import.test.ts`：验证真实仓库的技能预览、串行导入、失败原因保留与账号隔离。
+- `skill-replace.test.ts`：真实组件验证预检等待与失败禁用提交、换选及重选清除旧错误、取消保留选择、服务端原因保真、版本冲突重读和卸载隔离。
+- `expert-import-errors.test.ts`：真实专家导入弹窗与中英文词表验证预检失败的依赖名称、具体原因、禁用提交和关闭操作。
 - `skill-library.test.ts`：验证技能自然排序、搜索与标签筛选，以及固定默认排序快照与实时默认启用筛选的分离。
 - `storage-section.test.ts`：验证平台、能力与窗口目标共同筛选分区；回归场景包括：存储分区只在 Windows 上列出，展示位置、占用与上次迁移结果，Windows 上的凭据提示不提钥匙串，确认只回传计划 token，默认迁移并保留旧数据、勾选后才删除，选重新开始时不删且说明数据留在哪里，放不下现有数据时只能重新开始，直接使用已有数据时不提供删除，环境变量锁定与浏览器版无入口。远程窗口隐藏存储入口，深链接回到账户，直接渲染也不调用本机接口。
 - `style-card.test.ts`：回归场景包括：a style question from the engine always shows the card, even while the design state is still being fetched。

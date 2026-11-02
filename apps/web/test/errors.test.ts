@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖共享错误解包、中文文案和 RPC 错误信封。
- * [OUTPUT]: 验证业务错误展示为可操作提示，保留具体原因且不泄漏堆栈。
+ * [OUTPUT]: 验证业务错误展示为可操作提示，保留依赖名称和具体原因且不泄漏堆栈。
  * [POS]: 界面错误文案的集成回归。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -43,6 +43,56 @@ test('ACP and Electron error envelopes retain their actual reason without stacks
   const cyclic: any = { message: 'Internal error' }; cyclic.data = cyclic
   assert.equal(errors.errorMessage(cyclic), 'Internal error')
   assert.equal(errors.errorMessage(null), 'Unknown error')
+})
+
+test('skill failures distinguish exact validation causes from server rejection', () => {
+  const cause = '技能包包含根目录外文件'
+  assert.equal(errors.friendlyError({ message: 'Invalid request', data: { reason: `skill_package_rejected: ${cause}` } }, t), `服务端拒绝上传：${cause}`)
+  assert.equal(errors.friendlyError('skill_package_outside_root: notes.txt', t), '文件“notes.txt”位于技能根目录之外。请只打包包含 SKILL.md 的技能目录。')
+  for (const [code, text] of [
+    ['skill_manifest_missing', '缺少 SKILL.md'],
+    ['skill_manifest_frontmatter_missing', '必须以独占一行'],
+    ['skill_manifest_frontmatter_unclosed', '缺少结束分隔行'],
+    ['skill_manifest_yaml_invalid', 'YAML 头部格式错误'],
+    ['skill_manifest_encoding', '不是有效的 UTF-8'],
+    ['skill_manifest_bom', '含有 BOM'],
+    ['skill_content_too_large', '512 KiB'],
+    ['Skill ZIP exceeds 20 MiB', '20 MiB'],
+    ['ZIP contents exceed the size limit', '50 MiB'],
+    ['skill_upload_too_large', 'HTTP 413'],
+    ['zip: checksum error', '完整性校验失败'],
+    ['skill_package_corrupt', '完整性校验失败'],
+    ['skill_package_truncated', '内容不完整'],
+    ['skill_package_too_many_entries', '目录也计入'],
+    ['Too many files in ZIP', '文件数超过'],
+    ['Encrypted ZIP packages are not supported', '不支持加密 ZIP'],
+    ['skill_import_multiple_manifests', '多个独立技能目录'],
+  ]) {
+    const displayed = errors.friendlyError(code, t)
+    assert.ok(displayed.includes(text), `${code}: ${displayed}`)
+    assert.doesNotMatch(displayed, /可能|或许/)
+  }
+  assert.match(errors.friendlyError('skill_package_rejected', t), /未取得具体原因/)
+  assert.doesNotMatch(errors.friendlyError('skill_package_rejected', t), /体积|文件数|SKILL.md/)
+  assert.equal(errors.friendlyError('unexpected EOF', t), 'unexpected EOF')
+})
+
+test('expert dependency validation retains the skill name and translates each known cause', () => {
+  for (const [code, detail] of [
+    ['skill_import_missing_description', 'description 必须填写非空文本'],
+    ['skill_manifest_yaml_invalid', 'YAML 头部格式错误'],
+    ['skill_manifest_encoding', '不是有效的 UTF-8'],
+    ['skill_content_too_large', '512 KiB'],
+    ['skill_package_outside_root: notes.txt', '文件“notes.txt”位于技能根目录之外'],
+  ]) {
+    const error = { message: 'Internal error', data: { details: `技能 "Alpha_2" 预检失败: ${code}` } }
+    const displayed = errors.friendlyError(error, t)
+    assert.ok(displayed.startsWith('技能“Alpha_2”预检失败：'))
+    assert.ok(displayed.includes(detail), displayed)
+    assert.doesNotMatch(displayed, /skill_(?:import|manifest|content|package)_/)
+  }
+  const unknown = '技能 "alpha" 预检失败: custom runtime detail'
+  assert.equal(errors.friendlyError(unknown, t), unknown)
 })
 
 test('unsupported thinking and running-session errors explain the available action in Chinese', () => {
