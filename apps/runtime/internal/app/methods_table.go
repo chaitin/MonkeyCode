@@ -14,6 +14,10 @@ var methodFields = map[string][]fieldRule{
 		{Key: "offset", Type: "number", Optional: true},
 		{Key: "revision", Type: "string", Optional: true},
 	},
+	"_monkeyai/directories/create": {
+		{Key: "path", Type: "string"},
+		{Key: "name", Type: "string"},
+	},
 	"_monkeyai/capabilities/register": {
 		{Key: "manifest", Type: "object"},
 	},

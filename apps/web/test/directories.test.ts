@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖目录协调器、可信设备端点与可控 ACP 响应。
- * [OUTPUT]: 验证能力协商、跨设备拒绝、分页修订及迟到响应。
+ * [OUTPUT]: 验证浏览和创建能力协商、跨设备拒绝、分页修订、迟到响应及失败不重放。
  * [POS]: 控制端目录协议回归；Windows 路径始终保留原值。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -8,7 +8,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import type { ClientContext } from '@agentclientprotocol/sdk'
-import type { DirectoryPage, DeviceTarget } from '@monkeyai/protocol'
+import type { DirectoryCreated, DirectoryPage, DeviceTarget } from '@monkeyai/protocol'
 import { createSourceLoader } from './helpers/load-source.ts'
 
 const target: DeviceTarget = { serverId: randomUUID(), userId: randomUUID(), machineId: randomUUID(), transport: 'relay', name: 'Win' }
@@ -52,4 +52,57 @@ test('directory browsing requires negotiation and a disconnected response cannot
   deliver(page)
   await rejected
   assert.equal(service.getSnapshot(), false)
+})
+
+test('folder creation requires explicit support and preserves target paths without retrying failures', async () => {
+  const loader = createSourceLoader({})
+  const { ClientDirectories } = loader.load(loader.source('services/acp/directories.ts')) as typeof import('../src/services/acp/directories')
+  const service = new ClientDirectories(), calls: unknown[] = []
+  const request = { path: 'C:\\work', name: '新项目' }
+  const created: DirectoryCreated = { target: identity, path: 'C:\\work\\新项目' }
+  let response: unknown = created
+  let failure: Error | undefined
+  const agent = { request: async (method: string, params: unknown) => {
+    calls.push([method, params])
+    if (failure) throw failure
+    return response
+  } } as unknown as ClientContext
+  const endpoint = { httpBase: 'https://relay.test', token: 'test', target }
+  for (const support of [undefined, { version: 1, maxPageEntries: 100 }, { version: 1, maxPageEntries: 100, canCreate: 'true' }, { version: 2, maxPageEntries: 100, canCreate: true }]) {
+    service.attach(agent, endpoint, support)
+    assert.equal(service.getCreateSnapshot(), false)
+    await assert.rejects(service.create(agent, request), /directories_unavailable/)
+  }
+  assert.equal(calls.length, 0)
+  service.attach(agent, endpoint, { version: 1, maxPageEntries: 100, canCreate: true })
+  assert.equal(service.getCreateSnapshot(), true)
+  assert.deepEqual(await service.create(agent, request), created)
+  assert.deepEqual(calls, [['_monkeyai/directories/create', request]])
+  await assert.rejects(service.create({} as ClientContext, request), /device_target_changed/)
+  response = { ...created, target: { ...identity, machineId: randomUUID() } }
+  await assert.rejects(service.create(agent, request), /device_target_changed/)
+  for (const path of ['relative', '', 'C:\\bad\npath']) {
+    response = { ...created, path }
+    await assert.rejects(service.create(agent, request), /invalid_directory_response/)
+  }
+  failure = new Error('directory_exists')
+  const count = calls.length
+  await assert.rejects(service.create(agent, request), /directory_exists/)
+  assert.equal(calls.length, count + 1)
+})
+
+test('creation discards a late response after reconnecting even to the same device', async () => {
+  const loader = createSourceLoader({})
+  const { ClientDirectories } = loader.load(loader.source('services/acp/directories.ts')) as typeof import('../src/services/acp/directories')
+  const service = new ClientDirectories()
+  let deliver!: (value: DirectoryCreated) => void
+  const agent = { request: async () => new Promise<DirectoryCreated>(resolve => { deliver = resolve }) } as unknown as ClientContext
+  const endpoint = { httpBase: 'https://relay.test', token: 'test', target }
+  const support = { version: 1, maxPageEntries: 100, canCreate: true }
+  service.attach(agent, endpoint, support)
+  const pending = service.create(agent, { path: page.path, name: 'new' })
+  const rejected = assert.rejects(pending, /device_target_changed/)
+  service.attach(agent, endpoint, support)
+  deliver({ target: identity, path: 'C:\\work\\new' })
+  await rejected
 })

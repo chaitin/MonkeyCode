@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖完整设备身份与跨平台绝对路径约定。
- * [OUTPUT]: 定义目录选择请求、分页结果和响应校验。
+ * [OUTPUT]: 定义目录浏览、单层创建请求、能力协商和响应校验。
  * [POS]: 创建会话前的目录协议；控制端保留执行设备返回的路径，不解析为本机路径。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,8 +10,10 @@ import { ErrorCode } from './errors.ts'
 export const DIRECTORY_PAGE_ENTRIES = 100
 export const DIRECTORY_PATH_BYTES = 16 * 1024
 export interface DirectoryRequest { path?: string; offset?: number; revision?: string }
+export interface DirectoryCreateRequest { path: string; name: string }
+export interface DirectoryCreated { target: DeviceIdentity; path: string }
 export interface DirectoryChoice { name: string; path: string; home?: boolean }
-export interface DirectorySupport { version: 1; maxPageEntries: number }
+export interface DirectorySupport { version: 1; maxPageEntries: number; canCreate?: boolean }
 export interface DirectoryPage {
   target: DeviceIdentity
   path: string
@@ -29,6 +31,12 @@ function absolute(value: unknown): value is string {
 function choice(value: unknown): DirectoryChoice {
   if (!object(value) || typeof value.name !== 'string' || !value.name || value.name.length > 1024 || !absolute(value.path) || (value.home !== undefined && typeof value.home !== 'boolean')) throw new Error(ErrorCode.invalidDirectoryResponse)
   return { name: value.name, path: value.path, ...(value.home ? { home: true } : {}) }
+}
+export function checkedDirectoryCreated(value: unknown, expected: DeviceIdentity): DirectoryCreated {
+  if (!object(value) || !absolute(value.path)) throw new Error(ErrorCode.invalidDirectoryResponse)
+  const target = parseDeviceIdentity(value.target)
+  if (deviceKey(target) !== deviceKey(expected)) throw new Error(ErrorCode.deviceTargetChanged)
+  return { target, path: value.path }
 }
 export function checkedDirectoryPage(value: unknown, expected: DeviceIdentity, offset = 0): DirectoryPage {
   if (!object(value) || !absolute(value.path) || (value.parent !== null && !absolute(value.parent)) || typeof value.revision !== 'string' || !value.revision || value.revision.length > 128 || !Array.isArray(value.roots) || value.roots.length > 32 || !Array.isArray(value.entries) || value.entries.length > DIRECTORY_PAGE_ENTRIES || (value.nextOffset !== null && (!Number.isSafeInteger(value.nextOffset) || Number(value.nextOffset) <= offset))) throw new Error(ErrorCode.invalidDirectoryResponse)

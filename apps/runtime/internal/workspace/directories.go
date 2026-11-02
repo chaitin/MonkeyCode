@@ -1,5 +1,5 @@
 // [INPUT]: 依赖执行机器的目录、用户主目录和平台卷入口。
-// [OUTPUT]: 提供创建会话前的目录分页，限制并发、响应大小和等待时间。
+// [OUTPUT]: 提供创建会话前的目录分页和单层创建，共用并发及等待预算。
 // [POS]: 目录选择的数据边界；路径在执行设备解析，不要求已有会话。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package workspace
@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -30,6 +31,10 @@ var (
 	ErrDirectoryChanged     = errors.New("directory_changed")
 	ErrDirectoryBusy        = errors.New("directory_busy")
 	ErrDirectoryTimeout     = errors.New("directory_timeout")
+	ErrDirectoryName        = errors.New("directory_name_invalid")
+	ErrDirectoryExists      = errors.New("directory_exists")
+	ErrDirectoryPermission  = errors.New("directory_permission_denied")
+	ErrDirectoryCreate      = errors.New("directory_create_failed")
 )
 
 type DirectoryChoice struct {
@@ -50,6 +55,13 @@ type DirectoryRequest struct {
 	Offset   int64
 	Revision string
 }
+type DirectoryCreateRequest struct {
+	Path string
+	Name string
+}
+type DirectoryCreated struct {
+	Path string `json:"path"`
+}
 type DirectoryBrowser struct {
 	workers chan struct{}
 	home    func() (string, error)
@@ -65,6 +77,10 @@ func NewDirectoryBrowser() *DirectoryBrowser {
 
 // 系统文件调用可能等待网络卷。调用超时后仍占工作槽，直到实际调用结束。
 func (b *DirectoryBrowser) Browse(ctx context.Context, request DirectoryRequest) (*DirectoryPage, error) {
+	return directoryCall(ctx, b.workers, func(ctx context.Context) (*DirectoryPage, error) { return b.read(ctx, request) })
+}
+
+func directoryCall[T any](ctx context.Context, workers chan struct{}, call func(context.Context) (*T, error)) (*T, error) {
 	ctx, cancel := context.WithTimeout(ctx, directoryWait)
 	defer cancel()
 	if ctx.Err() != nil {
@@ -74,35 +90,80 @@ func (b *DirectoryBrowser) Browse(ctx context.Context, request DirectoryRequest)
 		return nil, ctx.Err()
 	}
 	select {
-	case b.workers <- struct{}{}:
+	case workers <- struct{}{}:
 	default:
 		return nil, ErrDirectoryBusy
 	}
 	type result struct {
-		page *DirectoryPage
-		err  error
+		value *T
+		err   error
 	}
 	done := make(chan result, 1)
 	go func() {
-		defer func() { <-b.workers }()
-		page, err := b.read(ctx, request)
-		done <- result{page, err}
+		defer func() { <-workers }()
+		value, err := call(ctx)
+		done <- result{value, err}
 	}()
 	select {
 	case result := <-done:
 		if err := ctx.Err(); err != nil {
-			result.page, result.err = nil, err
+			result.value, result.err = nil, err
 		}
 		if errors.Is(result.err, context.DeadlineExceeded) {
 			return nil, ErrDirectoryTimeout
 		}
-		return result.page, result.err
+		return result.value, result.err
 	case <-ctx.Done():
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			return nil, ErrDirectoryTimeout
 		}
 		return nil, ctx.Err()
 	}
+}
+
+// 仅创建父目录下的一个名称；已有文件、目录和符号链接均不覆盖。
+func (b *DirectoryBrowser) Create(ctx context.Context, request DirectoryCreateRequest) (*DirectoryCreated, error) {
+	return directoryCall(ctx, b.workers, func(ctx context.Context) (*DirectoryCreated, error) {
+		if !directoryPath(request.Path) {
+			return nil, ErrDirectoryPath
+		}
+		name := request.Name
+		if strings.TrimSpace(name) == "" || name == "." || name == ".." || !utf8.ValidString(name) || strings.ContainsAny(name, "/\\\x00\r\n") || !filepath.IsLocal(name) {
+			return nil, ErrDirectoryName
+		}
+		if runtime.GOOS == "windows" && (strings.ContainsAny(name, `<>:"|?*`) || strings.TrimRight(name, ". ") != name || strings.ContainsFunc(name, func(r rune) bool { return r < 32 })) {
+			return nil, ErrDirectoryName
+		}
+		path := filepath.Join(request.Path, name)
+		if !directoryPath(path) {
+			return nil, ErrDirectoryPath
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		parent, err := os.OpenRoot(request.Path)
+		if err != nil {
+			if errors.Is(err, os.ErrPermission) {
+				return nil, ErrDirectoryPermission
+			}
+			return nil, ErrDirectoryUnavailable
+		}
+		defer parent.Close()
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if err := parent.Mkdir(name, 0755); err != nil {
+			switch {
+			case errors.Is(err, os.ErrExist):
+				return nil, ErrDirectoryExists
+			case errors.Is(err, os.ErrPermission):
+				return nil, ErrDirectoryPermission
+			default:
+				return nil, ErrDirectoryCreate
+			}
+		}
+		return &DirectoryCreated{Path: path}, nil
+	})
 }
 
 func directoryPath(path string) bool {

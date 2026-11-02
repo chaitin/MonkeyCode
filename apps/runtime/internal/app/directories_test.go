@@ -1,5 +1,5 @@
 // [INPUT]: 依赖真实访问上下文、ACP 路由、目录与项目存储。
-// [OUTPUT]: 验证目录权限，以及所选路径用于真实项目和会话创建。
+// [OUTPUT]: 验证目录浏览及创建权限、能力声明，以及新路径用于真实项目和会话创建。
 // [POS]: 远程目录入口的应用回归；目录枚举不创建会话。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -22,11 +22,13 @@ func TestRemoteDirectorySelectionAndProjectCreation(t *testing.T) {
 	for _, scenario := range []struct {
 		name    string
 		allowed bool
+		create  bool
 		scopes  []string
 	}{
-		{"control", true, []string{access.SessionRead, access.SessionControl, access.FilesRead}},
-		{"observer", false, []string{access.SessionRead, access.FilesRead}},
-		{"no-files", false, []string{access.SessionRead, access.SessionControl}},
+		{"write", true, true, []string{access.SessionRead, access.SessionControl, access.FilesRead, access.FilesWrite}},
+		{"control", true, false, []string{access.SessionRead, access.SessionControl, access.FilesRead}},
+		{"observer", false, false, []string{access.SessionRead, access.FilesRead, access.FilesWrite}},
+		{"no-files", false, false, []string{access.SessionRead, access.SessionControl, access.FilesWrite}},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			a, auth, gate := operationAppWithScopes(t, false, scenario.scopes...)
@@ -50,10 +52,42 @@ func TestRemoteDirectorySelectionAndProjectCreation(t *testing.T) {
 			if _, present := capabilities.AgentCapabilities.Meta["directories"]; present != scenario.allowed {
 				t.Fatalf("wrong directory capability: %s", initialized.Result)
 			}
+			if scenario.allowed {
+				var support struct {
+					CanCreate bool `json:"canCreate"`
+				}
+				if err := json.Unmarshal(capabilities.AgentCapabilities.Meta["directories"], &support); err != nil || support.CanCreate != scenario.create {
+					t.Fatalf("wrong creation capability: %s %v", initialized.Result, err)
+				}
+			}
 			root := t.TempDir()
 			child := filepath.Join(root, "target-project")
-			if err := os.Mkdir(child, 0700); err != nil {
-				t.Fatal(err)
+			created := wire.call(t, "_monkeyai/directories/create", map[string]any{"path": root, "name": "target-project"})
+			if scenario.create {
+				var result struct {
+					workspace.DirectoryCreated
+					Target device.Identity `json:"target"`
+				}
+				if created.Error != nil {
+					t.Fatalf("create: %#v", created.Error)
+				}
+				if err := json.Unmarshal(created.Result, &result); err != nil || result.Path != child || result.Target != auth.Authority().Identity() {
+					t.Fatalf("wrong created directory: %s %v", created.Result, err)
+				}
+				duplicate := wire.call(t, "_monkeyai/directories/create", map[string]any{"path": root, "name": "target-project"})
+				if duplicate.Error == nil {
+					t.Fatal("duplicate create succeeded")
+				}
+			} else {
+				if created.Error == nil {
+					t.Fatal("created a directory without all required permissions")
+				}
+				if _, err := os.Stat(child); !os.IsNotExist(err) {
+					t.Fatalf("denied create wrote a directory: %v", err)
+				}
+				if err := os.Mkdir(child, 0700); err != nil {
+					t.Fatal(err)
+				}
 			}
 			reply := wire.call(t, "_monkeyai/directories/list", map[string]any{"path": root})
 			if !scenario.allowed {
@@ -90,7 +124,7 @@ func TestRemoteDirectorySelectionAndProjectCreation(t *testing.T) {
 			if err := os.WriteFile(gate, nil, 0600); err != nil {
 				t.Fatal(err)
 			}
-			created := uploadRPC(t, wire, "session/new", map[string]any{"cwd": page.Entries[0].Path, "_meta": map[string]any{"operationId": uuid.NewString(), "model": "fixture"}})
+			created = uploadRPC(t, wire, "session/new", map[string]any{"cwd": page.Entries[0].Path, "_meta": map[string]any{"operationId": uuid.NewString(), "model": "fixture"}})
 			if created.Error != nil {
 				t.Fatalf("session: %#v", created.Error)
 			}

@@ -1,5 +1,5 @@
 // [INPUT]: 依赖真实目录、分页游标与可控慢文件系统调用。
-// [OUTPUT]: 验证全部目录可分页访问、修订冲突、路径拒绝和超时后的并发上限。
+// [OUTPUT]: 验证目录分页、单层创建、冲突及权限拒绝、取消和共享并发上限。
 // [POS]: 会话创建前的目录浏览回归，不依赖控制端平台。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package workspace
@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -90,6 +91,9 @@ func TestDirectoryTimeoutDoesNotReleaseAnActiveSystemCall(t *testing.T) {
 	if _, err := b.Browse(context.Background(), DirectoryRequest{}); !errors.Is(err, ErrDirectoryBusy) {
 		t.Fatalf("leaked worker budget: %v", err)
 	}
+	if _, err := b.Create(context.Background(), DirectoryCreateRequest{Path: t.TempDir(), Name: "new"}); !errors.Is(err, ErrDirectoryBusy) {
+		t.Fatalf("create bypassed worker budget: %v", err)
+	}
 	close(gate)
 	deadline := time.Now().Add(time.Second)
 	for len(b.workers) != 0 && time.Now().Before(deadline) {
@@ -97,6 +101,86 @@ func TestDirectoryTimeoutDoesNotReleaseAnActiveSystemCall(t *testing.T) {
 	}
 	if _, err := b.Browse(context.Background(), DirectoryRequest{}); err != nil {
 		t.Fatalf("budget did not recover: %v", err)
+	}
+}
+
+func TestDirectoryCreateOnlyAddsOneNewChild(t *testing.T) {
+	b := NewDirectoryBrowser()
+	root := t.TempDir()
+	name := "项目 with spaces"
+	created, err := b.Create(context.Background(), DirectoryCreateRequest{Path: root, Name: name})
+	if err != nil || created.Path != filepath.Join(root, name) {
+		t.Fatalf("create: %+v %v", created, err)
+	}
+	page, err := b.Browse(context.Background(), DirectoryRequest{Path: created.Path})
+	if err != nil || len(page.Entries) != 0 {
+		t.Fatalf("created folder cannot be browsed: %+v %v", page, err)
+	}
+	if err := os.WriteFile(filepath.Join(created.Path, "keep.txt"), []byte("keep"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "file"), []byte("keep"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, existing := range []string{name, "file"} {
+		if _, err := b.Create(context.Background(), DirectoryCreateRequest{Path: root, Name: existing}); !errors.Is(err, ErrDirectoryExists) {
+			t.Fatalf("existing path accepted: %q %v", existing, err)
+		}
+	}
+	for _, path := range []string{filepath.Join(created.Path, "keep.txt"), filepath.Join(root, "file")} {
+		if data, err := os.ReadFile(path); err != nil || string(data) != "keep" {
+			t.Fatalf("existing content changed: %s %v", path, err)
+		}
+	}
+	if err := os.Symlink(created.Path, filepath.Join(root, "link")); err == nil {
+		if _, err := b.Create(context.Background(), DirectoryCreateRequest{Path: root, Name: "link"}); !errors.Is(err, ErrDirectoryExists) {
+			t.Fatalf("existing symlink accepted: %v", err)
+		}
+	}
+}
+
+func TestDirectoryCreateRejectsInvalidPathsAndNames(t *testing.T) {
+	b := NewDirectoryBrowser()
+	root := t.TempDir()
+	names := []string{"", " ", ".", "..", "../escape", "nested/child", `nested\child`, "/absolute", "bad\x00name", "bad\nname", "bad\rname", string([]byte{0xff})}
+	if runtime.GOOS == "windows" {
+		names = append(names, "CON", "NUL.txt", "child.", "child ", "child:stream", "child*", "child?", "bad\x01name")
+	}
+	for _, name := range names {
+		if _, err := b.Create(context.Background(), DirectoryCreateRequest{Path: root, Name: name}); !errors.Is(err, ErrDirectoryName) {
+			t.Fatalf("invalid name accepted: %q %v", name, err)
+		}
+	}
+	for _, path := range []string{"", "relative", root + "\x00", strings.Repeat("/", DirectoryPathBytes+1)} {
+		if _, err := b.Create(context.Background(), DirectoryCreateRequest{Path: path, Name: "child"}); !errors.Is(err, ErrDirectoryPath) {
+			t.Fatalf("invalid parent accepted: %q %v", path, err)
+		}
+	}
+	if _, err := b.Create(context.Background(), DirectoryCreateRequest{Path: filepath.Join(root, "missing"), Name: "child"}); !errors.Is(err, ErrDirectoryUnavailable) {
+		t.Fatalf("created a missing parent: %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := b.Create(ctx, DirectoryCreateRequest{Path: root, Name: "cancelled"}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled create: %v", err)
+	}
+	entries, err := os.ReadDir(root)
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("rejected request wrote directories: %v %v", entries, err)
+	}
+}
+
+func TestDirectoryCreateReportsFilesystemPermission(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Getuid() == 0 {
+		t.Skip("requires Unix permission enforcement")
+	}
+	root := t.TempDir()
+	if err := os.Chmod(root, 0500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(root, 0700) })
+	if _, err := NewDirectoryBrowser().Create(context.Background(), DirectoryCreateRequest{Path: root, Name: "child"}); !errors.Is(err, ErrDirectoryPermission) {
+		t.Fatalf("wrong permission error: %v", err)
 	}
 }
 

@@ -91,7 +91,7 @@ _monkeyai/preferences/model-thinking/set _monkeyai/session/interaction/answer`,
 		access.FilesRead: `_monkeyai/workspace/list _monkeyai/workspace/read _monkeyai/workspace/stat _monkeyai/workspace/resolve
 _monkeyai/workspace/changes _monkeyai/workspace/diff _monkeyai/workspace/search
 _monkeyai/session/workspace _monkeyai/session/files/preview _monkeyai/workspace/link _monkeyai/files/link`,
-		access.FilesWrite: `_monkeyai/uploads/create _monkeyai/uploads/status _monkeyai/uploads/complete _monkeyai/uploads/cancel`,
+		access.FilesWrite: `_monkeyai/directories/create _monkeyai/uploads/create _monkeyai/uploads/status _monkeyai/uploads/complete _monkeyai/uploads/cancel`,
 		access.ResourcesManage: `_monkeyai/config/get _monkeyai/config/sync _monkeyai/resources/preferences/set
 _monkeyai/resources/get _monkeyai/resources/experts/details _monkeyai/resources/skills/content
 _monkeyai/resources/skills/tags _monkeyai/resources/experts/tags _monkeyai/resources/connectors/tags _monkeyai/resources/image _monkeyai/resources/skills/packages _monkeyai/resources/skills/manifest

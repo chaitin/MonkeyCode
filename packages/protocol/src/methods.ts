@@ -19,7 +19,7 @@ import { codePointLength } from './text.ts'
 import { DEVICE_UUID_PATTERN, parseDeviceFileRef } from './devices.ts'
 import type { UploadRequest, UploadIdentity, UploadCompleteRequest } from './uploads'
 import type { FileLinkRequest } from './files'
-import type { DirectoryRequest } from './directories'
+import type { DirectoryCreateRequest, DirectoryRequest } from './directories'
 import type { SessionHistoryChangedNotification } from './sessions'
 import type { InteractionReference } from './interactions'
 import { isTerminalOpen, type TerminalIdentity, type TerminalOpen } from './terminal.ts'
@@ -301,6 +301,7 @@ const capabilityRegisterParams = described({ manifest: 'object' }, 'manifest 按
 
 export const MONKEYAI_METHODS = {
   directories: { name: '_monkeyai/directories/list', direction: 'client→runtime', kind: 'request', summary: '浏览执行设备目录，供新会话或项目选择工作区', params: shape<DirectoryRequest>({ path: 'string?', offset: 'number?', revision: 'string?' }) },
+  directoryCreate: request<DirectoryCreateRequest>('_monkeyai/directories/create', '在执行设备的已有目录下新建一个文件夹，不覆盖已有路径', shape({ path: 'string', name: 'string' })),
   // ---------- 能力 ----------
   capabilitiesRegister: request<{ manifest: CapabilityManifest }>('_monkeyai/capabilities/register', '注册或更新一项能力：同 id 再注册即更新，注册它的连接断开即注销', capabilityRegisterParams),
   capabilitiesUnregister: request<{ id: string }>('_monkeyai/capabilities/unregister', '注销本连接注册的一项能力', shape(byId)),

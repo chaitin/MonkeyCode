@@ -13,6 +13,20 @@
       }
     }
   },
+  "_monkeyai/directories/create": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "missing_path"
+      }
+    }
+  },
   "_monkeyai/capabilities/register": {
     "notObject": {
       "code": -32602,

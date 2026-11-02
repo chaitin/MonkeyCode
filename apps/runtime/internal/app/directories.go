@@ -1,6 +1,6 @@
-// [INPUT]: 依赖设备访问身份与执行端目录分页。
-// [OUTPUT]: 注册目录选择接口及其能力声明。
-// [POS]: 会话创建前的目录访问边界；远程同时要求会话控制和文件读取权限。
+// [INPUT]: 依赖设备访问身份与执行端目录浏览、创建。
+// [OUTPUT]: 注册目录浏览、单层创建接口及其能力声明。
+// [POS]: 会话创建前的目录访问边界；浏览要求控制与读取权限，创建额外要求写入权限。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
 
@@ -27,10 +27,28 @@ func (a *App) directoryCapabilities(ctx context.Context) map[string]any {
 	if _, err := a.directoryTarget(ctx); err != nil {
 		return nil
 	}
-	return map[string]any{"version": 1, "maxPageEntries": workspace.DirectoryPageEntries}
+	auth := access.FromContext(ctx)
+	return map[string]any{"version": 1, "maxPageEntries": workspace.DirectoryPageEntries, "canCreate": auth == nil || auth.Allows(access.FilesWrite)}
 }
 func (a *App) registerDirectories() {
 	a.directories = workspace.NewDirectoryBrowser()
+	a.withParams("_monkeyai/directories/create", func(ctx context.Context, _ *jsonrpc.Conn, p params) (any, error) {
+		target, err := a.directoryTarget(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if auth := access.FromContext(ctx); auth != nil && !auth.Allows(access.FilesWrite) {
+			return nil, denied()
+		}
+		created, err := a.directories.Create(ctx, workspace.DirectoryCreateRequest{Path: p["path"].(string), Name: p["name"].(string)})
+		if err != nil {
+			return nil, jsonrpc.InvalidParams(err.Error())
+		}
+		return struct {
+			*workspace.DirectoryCreated
+			Target device.Identity `json:"target"`
+		}{created, target}, nil
+	})
 	a.withParams("_monkeyai/directories/list", func(ctx context.Context, _ *jsonrpc.Conn, p params) (any, error) {
 		target, err := a.directoryTarget(ctx)
 		if err != nil {

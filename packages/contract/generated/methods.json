@@ -41,6 +41,22 @@
       }
     },
     {
+      "name": "_monkeyai/directories/create",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "在执行设备的已有目录下新建一个文件夹，不覆盖已有路径",
+      "params": {
+        "fields": {
+          "path": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
       "name": "_monkeyai/capabilities/register",
       "direction": "client→runtime",
       "kind": "request",

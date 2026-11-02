@@ -5,8 +5,8 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 // 客户端 ↔ 运行时（ACP 扩展）、main ↔ renderer（IPC contracts）的类型与 schema 放这里。
-export { DIRECTORY_PAGE_ENTRIES, DIRECTORY_PATH_BYTES, checkedDirectoryPage } from './directories.ts'
-export type { DirectoryRequest, DirectoryChoice, DirectorySupport, DirectoryPage } from './directories'
+export { DIRECTORY_PAGE_ENTRIES, DIRECTORY_PATH_BYTES, checkedDirectoryPage, checkedDirectoryCreated } from './directories.ts'
+export type { DirectoryRequest, DirectoryCreateRequest, DirectoryCreated, DirectoryChoice, DirectorySupport, DirectoryPage } from './directories'
 export { configReadRevision, CONFIG_RESOURCE_READ_METHODS, isConfigResourceRead } from './config-reads.ts'
 export { SESSION_STATE_DETAIL_FIELDS } from './sessions.ts'
 export { parseInteractionReference, checkedInteractionBody, INTERACTION_ANSWER_MAX_BYTES, assertInteractionAnswerSize } from './interactions.ts'
