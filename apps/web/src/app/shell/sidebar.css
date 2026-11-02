@@ -282,6 +282,7 @@ html.dark:not([data-theme]) {
    槽位只在有状态点时才常驻；没有状态点也没有悬停时，标题一直用到行尾，不给空槽位留一块空白。
    这时悬停浮上来的 ⋯ 会压在标题上，由下面的淡出规则让位。 */
 .app-sidebar .sidebar-session > [data-sidebar='menu-button'] {
+  gap: 4px;
   font-size: 13px;
   color: color-mix(in oklab, var(--sidebar-foreground) 30%, var(--muted-foreground));
 }
