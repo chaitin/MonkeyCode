@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖WorkspacePanel 及各工作区子面板的类名和主题变量。
- * [OUTPUT]: 提供工作区页签、工具栏、目录、改动列表与浏览器布局样式，站点 Logo 使用固定对比衬底；导航按钮名在按钮内展开。登录导入提示是右下角气泡，点进浏览器时从右侧滑入，不铺满一行，不画边。改动范围合并进目录工具栏，数量显示在变更入口旁，不单独占一行。终端状态栏用浅灰和白底正文分开，不画实线。
+ * [OUTPUT]: 提供工作区页签、工具栏、目录、改动列表与浏览器布局样式，站点 Logo 使用固定对比衬底；导航按钮名在按钮内展开。登录导入提示是右下角气泡，点进浏览器时从右侧滑入，不铺满一行，不画边。改动范围合并进目录工具栏，数量显示在变更入口旁，不单独占一行。终端状态栏用浅灰和纯白正文分开，不画实线；浅色正文与面板白底一致，避免底部圆角融进外壳。
  * [POS]: workspace 样式入口，由 WorkspacePanel 引入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -717,7 +717,7 @@
   .design-browser-inspiration-grid { grid-template-columns: 1fr; }
 }
 .workspace-terminal {
-  background: #fcfcfc;
+  background: #ffffff;
 }
 .workspace-terminal[data-dark] {
   background: #151515;

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实终端服务、传输、xterm 解析器及 JSDOM 的 DOM 与 MutationObserver。
- * [OUTPUT]: 验证恢复、显示缓存、剪贴板和退出；打开外部链接失败不改变终端连接。
+ * [OUTPUT]: 验证浅色字符层与终端容器白底一致及壁纸透明恢复，验证恢复、显示缓存、剪贴板和退出；打开外部链接失败不改变终端连接。
  * [POS]: 终端界面迁移回归；只替换网络、字体布局与菜单外壳。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -177,6 +177,28 @@ function setup(t: TestContext, platform: string, failure?: string, remote = fals
   const exit = () => emit({ type: 'exit', seq: state.lastSeq + 1, reason: 'exited', exitCode: 0 })
   return { entry, terminals, counters, written, container, sockets, render, send, exit, external, notifications }
 }
+
+test('light terminal background matches the white panel and wallpaper stays transparent', async t => {
+  const f = setup(t, 'darwin')
+  await f.render(true)
+  const term = f.terminals[0]!
+  assert.equal(term.options.theme.background, '#ffffff')
+  const css = readFileSync(new URL('../src/features/workspace/workspace.css', import.meta.url), 'utf8')
+  assert.match(css, /\.workspace-terminal\s*\{\s*background:\s*#ffffff;/)
+  try {
+    await React.act(async () => {
+      document.documentElement.setAttribute('data-custom-background', '')
+      await tick()
+    })
+    assert.equal(term.options.theme.background, 'transparent')
+  } finally {
+    await React.act(async () => {
+      document.documentElement.removeAttribute('data-custom-background')
+      await tick()
+    })
+  }
+  assert.equal(term.options.theme.background, '#ffffff')
+})
 
 test('titles survive hiding and continuous replay without creating another shell or display', async t => {
   const f = setup(t, 'darwin')
