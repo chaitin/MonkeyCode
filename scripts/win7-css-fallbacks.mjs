@@ -1,14 +1,19 @@
 /**
  * [INPUT]: 依赖已知应用选择器、P1 分类器和 PostCSS 样式树。
  * [OUTPUT]: 展开构建生成的静态混色能力探测，并安装继承色、滚动条及布局回退；保留外层作用域、顺序与优先级。
- * [POS]: 兼容策略边界；用户气泡按普通或浮雕主题取前景色，placeholder 按百分比换算透明度；其余未审查的 currentColor、subgrid 或 lh 使用直接拒绝。
+ * [POS]: 兼容策略边界；用户气泡代码和文件引用按普通或浮雕主题取前景色，文件引用不要求 data-user-markdown，悬停也走同一回退；placeholder 按百分比换算透明度；其余未审查的 currentColor、subgrid 或 lh 使用直接拒绝。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import postcss from 'postcss'
 import valueParser from 'postcss-value-parser'
 
-const userMarkdownSelectors = new Set(['.user-markdown-inline-code', '.user-markdown-code', '[data-mention]']
-  .map(suffix => `.chat-message[data-role=user] [data-user-markdown] ${suffix}`))
+const userMarkdownSelectors = new Set([
+  ...['.user-markdown-inline-code', '.user-markdown-code', '[data-mention]']
+    .map(suffix => `.chat-message[data-role=user] [data-user-markdown] ${suffix}`),
+  // 关闭 Markdown 排版时气泡没有 data-user-markdown，文件引用仍在气泡里。
+  '.chat-message[data-role=user] [data-mention]',
+  '.chat-message[data-role=user] button[data-mention]:hover',
+])
 const isUserMarkdownSelector = selector => Boolean(selector) && postcss.list.comma(selector).every(part => userMarkdownSelectors.has(part.replace(/['"]/g, '')))
 const isUserMarkdownMix = decl => ['background', 'border-color'].includes(decl.prop) && /color-mix\([^;]*currentcolor/i.test(decl.value)
 const embossedComposerSelectors = new Set(['century-blue', 'textured-gray'].map(theme =>

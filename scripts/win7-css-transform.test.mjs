@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖纯颜色求值、主题转换、P1 扫描器与应用中的用户 Markdown 样式。
- * [OUTPUT]: 验证百分比运算、alpha、主题级联、局部覆盖与继承，以及构建生成的混色能力探测和未知条件的拒绝。
+ * [OUTPUT]: 验证百分比运算、alpha、主题级联、局部覆盖与继承，以及构建生成的混色能力探测和未知条件的拒绝。用户气泡代码和文件引用（含关闭排版后的引用与悬停）按前景色保留透明度。
  * [POS]: Win7 CSS 转换回归；比较颜色数值与作用域，不只匹配源码字符串。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -110,7 +110,7 @@ test('用户 Markdown 实际样式可转换，代码与文件引用按气泡前�
   const source = readFileSync(new URL('../apps/web/src/app/styles.css', import.meta.url), 'utf8')
   const rules = []
   postcss.parse(source).walkRules(rule => {
-    if (rule.selector.includes('[data-user-markdown]')) rules.push(rule.toString())
+    if (rule.selector.includes('[data-user-markdown]') || rule.selector.includes('[data-mention]')) rules.push(rule.toString())
   })
   const themes = new Map([
     [':root', 'white'], ['.dark', 'black'],
@@ -128,15 +128,15 @@ test('用户 Markdown 实际样式可转换，代码与文件引用按气泡前�
       contexts.push({ selector: `${scope}[data-theme=${theme}]`, foreground, theme })
     }
   }
-  for (const [suffix, property, alpha] of [
-    ['.user-markdown-inline-code', 'background', .14],
-    ['.user-markdown-code', 'background', .14],
-    ['[data-mention]', 'border-color', .28],
-    ['[data-mention]', 'background', .1],
+  for (const [target, property, alpha] of [
+    [".chat-message[data-role='user'] [data-user-markdown] .user-markdown-inline-code", 'background', .14],
+    [".chat-message[data-role='user'] [data-user-markdown] .user-markdown-code", 'background', .14],
+    [".chat-message[data-role='user'] [data-mention]", 'border-color', .28],
+    [".chat-message[data-role='user'] [data-mention]", 'background', .1],
+    [".chat-message[data-role='user'] button[data-mention]:hover", 'background', .18],
   ]) {
     for (const { selector, foreground, theme } of contexts) {
       let value
-      const target = `.chat-message[data-role='user'] [data-user-markdown] ${suffix}`
       output.walkRules(rule => {
         const matches = rule.selectors.some(part => theme ? part.includes(`[data-theme=${theme}]`) && part.endsWith(` ${target}`) : part === target)
         if (matches) rule.walkDecls(property, decl => { value = decl.value })
