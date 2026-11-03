@@ -1,13 +1,13 @@
 /**
  * [INPUT]: 依赖浏览器操作与产物服务、工具投影和界面组件。
- * [OUTPUT]: 提供浏览器工具详情；结果、地址、参数、快照和错误保留文字选择。
+ * [OUTPUT]: 浏览器操作结果默认收起，复用通用结果的后置悬浮箭头和键盘折叠样式，更新保留展开选择；结果、地址、参数、快照和错误保留文字选择。
  * [POS]: 浏览器工具专用渲染器；快照与截图按需读取，保留服务端产物身份。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { Globe02Icon, LinkSquare01Icon, Search01Icon, Tick02Icon } from '@hugeicons/core-free-icons'
+import { ArrowRight01Icon, Globe02Icon, LinkSquare01Icon, Search01Icon, Tick02Icon } from '@hugeicons/core-free-icons'
 import { Button } from '@monkeyai/ui/components/button'
 import type { BrowserArtifactContent, BrowserOperation, BrowserTab } from '@monkeyai/protocol/browser'
 import { browserArtifact, browserOperation } from '@/services/browser'
@@ -159,8 +159,17 @@ export function BrowserOperationDetails({ call, operation, artifact = null, load
     ? readPage(operation.data) ?? readPageOutput(call.output)
     : call.name?.endsWith('browser_builtin_open') ? readPageOutput(call.output) : null
   const data = operation && !tabs && !research && !openedPage && operation.data !== undefined && operation.data !== null && !ARTIFACT_TOOLS.has(operation.tool) ? JSON.stringify(operation.data, null, 2) : ''
-  return <div className="execution-tool-details">
-    {!research && !openedPage && <div className="tool-details-heading"><span>{t('browserControl.history')}</span><code>{call.name}</code></div>}
+  const heading = t(research || openedPage ? 'tools.result' : 'browserControl.history')
+  return <div className="execution-tool-details tool-details-compact">
+    <details className="tool-section tool-result-details">
+      <summary className="tool-section-heading">
+        <span className="tool-result-title">
+          <span className="tool-call-label whitespace-nowrap" title={heading}>{heading}</span>
+          <HugeiconsIcon icon={ArrowRight01Icon} size={12} className="tool-result-chevron tool-disclosure-chevron" aria-hidden="true" />
+        </span>
+      </summary>
+      <div className="tool-call-body">
+        {!research && !openedPage && <code className="tool-full-name select-text" tabIndex={0} title={call.name}>{call.name}</code>}
     {operation ? <>
       {!!fields.length && !research && !openedPage && <dl className="tool-fields [&_dd]:select-text">{fields.map(([key, value]) => <div key={key}><dt>{t('browserControl.fields.' + key, { defaultValue: key })}</dt><dd title={describe(value)}>{describe(value)}</dd></div>)}</dl>}
       {operation.page && <dl className="tool-fields [&_dd]:select-text"><div><dt>URL</dt><dd>{operation.page.url}</dd></div><div><dt>{t('tools.fields.name')}</dt><dd>{operation.page.title}</dd></div></dl>}
@@ -179,5 +188,7 @@ export function BrowserOperationDetails({ call, operation, artifact = null, load
       {error && <p className="text-xs text-muted-foreground">{t('browserControl.expired')}</p>}
       {loading && <p className="text-xs text-muted-foreground" role="status">{t('browserControl.loading')}</p>}
     </> : research ? <BrowserResearchDetails results={research} /> : openedPage ? <BrowserReadDetails page={openedPage} /> : call.output ? <pre className="whitespace-pre-wrap break-words text-xs select-text">{call.output}</pre> : null}
+      </div>
+    </details>
   </div>
 }

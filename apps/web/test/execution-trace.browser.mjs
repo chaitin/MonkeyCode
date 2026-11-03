@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 真实会话页、生产样式、隔离会话数据与 Chromium。
- * [OUTPUT]: 验证思考默认隐藏、运行中点击与键盘展开、全文流式更新、完整历史展开、完成折叠、程序内层调用默认收起、工具详情、文件/网址点击与键盘导航和减少动态效果，截图保存到临时目录。
+ * [INPUT]: 真实会话页、生产样式、隔离会话数据、独立构建缓存且关闭热更新的 Chromium 夹具。
+ * [OUTPUT]: 验证思考灯泡与18px 图标及图标间固定两段淡虚线且两端各留 2px 空隙、磨砂灰虚线可见度与2px 步骤留白、思考默认隐藏、运行中点击与键盘展开、全文流式更新、完整历史展开、完成折叠、单操作对象直接可见、批次子步骤仅点击后展开、思考与执行标题对齐、操作说明优先、路径先省略、后置展开箭头与长标题省略、总览、步骤、执行结果与技术详情的文字后置箭头悬浮渐显及键盘/触屏提示、无状态文字与标题右下角仍在同一行内的小下标数量和紧跟文件/网址的箭头、操作类型图标及失败标记、单操作无重复标题、唯一技术入口和三组记录、多操作分步详情与同名的批次技术详情、执行结果与浏览器操作记录默认收起、点击/键盘展开及更新保留选择、复制不展开且更新保留选择、工具详情、文件/网址点击与键盘导航和减少动态效果，截图保存到临时目录。
  * [POS]: 手动界面回归：node apps/web/test/execution-trace.browser.mjs；不连接账号或执行示例命令。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -15,7 +15,8 @@ import { createServer } from 'vite'
 const require = createRequire(import.meta.url), { chromium } = require('playwright')
 const root = fileURLToPath(new URL('..', import.meta.url))
 const output = mkdtempSync(join(tmpdir(), 'monkeyai-execution-trace-'))
-const server = await createServer({ root, configFile: join(root, 'vite.config.ts'), logLevel: 'error', server: { host: '127.0.0.1', port: 0 } })
+// 回归期间不能因开发热更新或共享依赖缓存而重载并清空会话夹具。
+const server = await createServer({ root, configFile: join(root, 'vite.config.ts'), cacheDir: join(output, 'vite-cache'), logLevel: 'error', server: { host: '127.0.0.1', port: 0, hmr: false } })
 
 async function setPhase(page, phase) {
   await page.evaluate(async next => {
@@ -41,15 +42,80 @@ async function setPhase(page, phase) {
     }
     if (next === 'pure') parts = [{ type: 'thought', text: '先确认游戏状态与渲染边界，再连接键盘事件。' }]
     if (next === 'empty') parts = []
-    if (next === 'program') {
-      toolCalls.program = { ...call('program', 'ExecuteCode', { code: 'text(await tools.Read({ file_path: "notes.md" }))' }), status: 'in_progress' }
+    if (next === 'program' || next === 'program-long') {
+      toolCalls.program = call('program', 'ExecuteCode', { code: 'text(await tools.Read({ file_path: "notes.md" }))' },
+        next === 'program-long' ? '查询百智办公的功能支持情况'.repeat(20) : '查询百智办公的功能支持情况')
       toolCalls.child = { ...call('child', 'Read', { file_path: '/workspace/notes.md' }), parentToolCallId: 'program' }
-      parts = ['program', 'child'].map(toolCallId => ({ type: 'tool_call', toolCallId }))
+      toolCalls.child2 = { ...call('child2', 'Grep', { pattern: 'feature' }), parentToolCallId: 'program' }
+      parts = [
+        { type: 'thought', text: '先核对功能资料，再确认支持范围。' },
+        ...['program', 'child', 'child2'].map(toolCallId => ({ type: 'tool_call', toolCallId })),
+      ]
     }
-    if (next === 'navigation') {
-      toolCalls.file = call('file', 'Read', { file_path: '/workspace/banner-assets/flag-cat.png' })
-      toolCalls.web = call('web', 'mcp__monkey_browser__browser_builtin_open', { url: 'https://example.test/source' })
+    if (next === 'icons') {
+      const groups = [
+        ['search', 'WebSearch', { query: '百智办公 功能支持' }, '查询百智办公的功能支持情况'],
+        ['file', 'Read', { file_path: '/workspace/notes.md' }, '读取功能说明文件'],
+        ['browser', 'browser_builtin_open', { url: 'https://example.test/source' }, '打开功能说明页面'],
+        ['command', 'Bash', { command: 'npm test', description: '检查项目测试结果' }, '检查项目测试结果'],
+      ]
+      const ids = []
+      for (const [id, name, input, summary] of groups) {
+        toolCalls[id] = { ...call(id, 'ExecuteCode', { code: '/* synthetic preview */' }, summary), ...(id === 'command' ? { status: 'in_progress' } : {}) }
+        toolCalls[id + '-child'] = { ...call(id + '-child', name, input), parentToolCallId: id }
+        ids.push(id, id + '-child')
+      }
+      toolCalls.mixed = call('mixed', 'ExecuteCode', { code: '/* synthetic preview */' }, '读取资料并检索相关内容')
+      toolCalls['mixed-read'] = { ...call('mixed-read', 'Read', { file_path: '/workspace/notes.md' }), parentToolCallId: 'mixed' }
+      toolCalls['mixed-search'] = { ...call('mixed-search', 'Grep', { pattern: 'feature' }), parentToolCallId: 'mixed' }
+      toolCalls.failed = { ...call('failed', 'Read', { file_path: '/workspace/missing.md' }, '读取资料失败'), status: 'failed' }
+      ids.push('mixed', 'mixed-read', 'mixed-search', 'failed')
+      parts = [{ type: 'thought', text: '先查询，再核对文件和页面中的功能说明。' }, ...ids.map(toolCallId => ({ type: 'tool_call', toolCallId }))]
+    }
+    if (next === 'file-objects') {
+      const groups = [
+        ['read-object', 'Read', { file_path: '/workspace/SKILL.md' }, '核对项目规范'],
+        ['edit-object', 'Edit', { file_path: '/workspace/src/App.tsx', old_string: 'before', new_string: 'after' }],
+        ['write-object', 'Write', { file_path: '/workspace/docs/说明.md', content: '示例说明' }, '保存说明文档'],
+      ]
+      const ids = []
+      for (const [id, name, input, summary] of groups) {
+        toolCalls[id] = call(id, 'ExecuteCode', { code: '/* synthetic object preview */' }, summary)
+        toolCalls[id + '-child'] = { ...call(id + '-child', name, input), parentToolCallId: id }
+        ids.push(id, id + '-child')
+      }
+      parts = ids.map(toolCallId => ({ type: 'tool_call', toolCallId }))
+    }
+    if (next === 'single-write') {
+      toolCalls.single = call('single', 'ExecuteCode', { code: '/* synthetic write preview */' }, '写入文件 · 吐槽.txt')
+      toolCalls.written = { ...call('written', 'Write', { file_path: '/workspace/吐槽.txt', content: '这是一段用于展示写入效果的示例内容。' }), parentToolCallId: 'single', output: 'Created 吐槽.txt (19 bytes)' }
+      toolCalls.single.output = JSON.stringify({ output: toolCalls.written.output, tool_calls: [] })
+      parts = ['single', 'written'].map(toolCallId => ({ type: 'tool_call', toolCallId }))
+    }
+    if (next === 'single-command' || next === 'single-command-updated') {
+      toolCalls.singleCommand = call('singleCommand', 'ExecuteCode', { code: 'const command_record = await tools.Bash({command:"pwd"})' }, '检查目录')
+      toolCalls.commandChild = { ...call('commandChild', 'Bash', { command: 'pwd', timeout: 5000, run_in_background: false }), parentToolCallId: 'singleCommand', output: next === 'single-command-updated' ? '/workspace/new-result' : '/workspace' }
+      toolCalls.singleCommand.output = JSON.stringify({ output: toolCalls.commandChild.output, tool_calls: [{ id: 'commandChild' }] })
+      parts = ['singleCommand', 'commandChild'].map(toolCallId => ({ type: 'tool_call', toolCallId }))
+    }
+    if (next === 'browser-history' || next === 'browser-history-updated') {
+      toolCalls.browserBatch = call('browserBatch', 'ExecuteCode', { code: '/* synthetic browser operation */' }, '检查页面元素')
+      toolCalls.browserOperation = { ...call('browserOperation', 'mcp__monkey_browser__browser_evaluate', { expression: 'document.title' }), parentToolCallId: 'browserBatch',
+        output: JSON.stringify({ value: [{ alt: '页面标志', w: 2149, h: 580 }], ...(next.endsWith('updated') ? { updated: '最新浏览器返回' } : {}) }, null, 2) }
+      toolCalls.browserBatch.output = JSON.stringify({ output: toolCalls.browserOperation.output, tool_calls: [] })
+      parts = ['browserBatch', 'browserOperation'].map(toolCallId => ({ type: 'tool_call', toolCallId }))
+    }
+    if (next === 'navigation' || next === 'navigation-long') {
+      const long = next === 'navigation-long'
+      toolCalls.file = call('file', 'Read', { file_path: '/workspace/banner-assets/' + (long ? 'nested/'.repeat(80) : '') + 'flag-cat.png' })
+      toolCalls.web = call('web', 'mcp__monkey_browser__browser_builtin_open', { url: 'https://example.test/' + (long ? 'segment/'.repeat(80) : '') + 'source' })
       parts = ['file', 'web'].map(toolCallId => ({ type: 'tool_call', toolCallId }))
+    }
+    if (next === 'navigation-caption' || next === 'navigation-caption-long') {
+      const caption = '读取生成的图像'
+      toolCalls.caption = call('caption', 'ExecuteCode', { code: '/* synthetic file preview */' }, next === 'navigation-caption-long' ? caption.repeat(40) : caption)
+      toolCalls['caption-child'] = { ...call('caption-child', 'Read', { file_path: '/workspace/.monkeyai/media/generated/' + 'nested/'.repeat(12) + '7d82939a-4f1d-4f5c-85d4-1540c34eb847.png' }), parentToolCallId: 'caption' }
+      parts = ['caption', 'caption-child'].map(toolCallId => ({ type: 'tool_call', toolCallId }))
     }
     if (next === 'done' || next === 'replying') parts.push({ type: 'text', text: '已用 React + Canvas 重写完成，工程在 `snake-react/`。\n\n可以开始运行并检查键盘控制。' })
     useSessions.setState(state => ({ views: { ...state.views, [id]: {
@@ -70,26 +136,81 @@ try {
   assert.ok(executablePath, '需要本机 Chromium，可用 CHROME_PATH 指定')
   browser = await chromium.launch({ executablePath, headless: true })
   const errors = []
-  for (const [width, dark, touch, lang] of [[1280, false, false, 'zh'], [1280, true, false, 'zh'], [390, false, true, 'zh'], [960, true, false, 'en']]) {
-    const name = `${width}-${dark ? 'dark' : 'light'}-${lang}`
+  for (const [width, dark, touch, lang, theme] of [[1280, false, false, 'zh'], [1280, true, false, 'zh'], [390, false, true, 'zh'], [960, true, false, 'en'], [1280, true, false, 'zh', 'textured-gray'], [390, true, true, 'zh', 'textured-gray']]) {
+    const name = `${width}-${theme || (dark ? 'dark' : 'light')}-${lang}`
     const page = await browser.newPage({ viewport: { width, height: 900 }, deviceScaleFactor: 2, hasTouch: touch, isMobile: touch, reducedMotion: lang === 'en' ? 'reduce' : 'no-preference' })
     page.setDefaultTimeout(15_000)
+    const assertArrowHover = async (row, arrowSelector = '.execution-chevron', titleSelector = '.execution-tool-name, .execution-thought-label, .execution-tool-identity, .execution-summary-label') => {
+      const arrow = row.locator(arrowSelector).first()
+      const waitOpacity = async value => {
+        const node = await arrow.elementHandle()
+        await page.waitForFunction(({ node, value }) => Math.abs(Number(getComputedStyle(node).opacity) - value) < 0.01, { node, value })
+      }
+      if (arrowSelector === '.tool-disclosure-chevron') {
+        const gap = await row.evaluate(node => {
+          const arrow = node.querySelector('.tool-disclosure-chevron')
+          const label = node.querySelector('.tool-call-label, .tool-result-title')
+          const range = document.createRange()
+          range.selectNodeContents(label)
+          if (label.contains(arrow)) range.setEndBefore(arrow)
+          // Range 包含滚动区外的长命令，只用可见部分判断间距。
+          const content = label.querySelector('.tool-full-name, .tool-call-label') || label
+          const visibleRight = Math.min(range.getBoundingClientRect().right, content.getBoundingClientRect().right)
+          return arrow.getBoundingClientRect().x - visibleRight
+        })
+        assert.ok(gap >= 0 && gap <= 9, '详情箭头紧跟可见文字，不在文字前或最右侧：' + gap)
+      }
+      await page.mouse.move(0, 0)
+      await page.evaluate(() => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur() })
+      await waitOpacity(touch ? 0.65 : 0)
+      const motion = await arrow.evaluate(node => ({ property: getComputedStyle(node).transitionProperty, duration: getComputedStyle(node).transitionDuration }))
+      if (lang === 'en') assert.equal(motion.duration, '0s', '减少动态效果时不做淡入淡出')
+      else {
+        assert.ok(motion.property.includes('opacity'), '箭头使用透明度渐变')
+        assert.ok(motion.duration.split(',').some(value => parseFloat(value) > 0))
+      }
+      if (touch) return
+      const geometry = () => row.evaluate((node, titleSelector) => {
+        const row = node.getBoundingClientRect()
+        const title = node.querySelector(titleSelector).getBoundingClientRect()
+        return { width: row.width, height: row.height, titleX: title.x - row.x, titleWidth: title.width }
+      }, titleSelector)
+      const before = await geometry()
+      await row.hover()
+      await waitOpacity(0.65)
+      assert.deepEqual(await geometry(), before, '渐显不改变行尺寸或标题相对位置')
+      assert.equal(await page.locator(arrowSelector).evaluateAll(nodes => nodes.filter(node => Number(getComputedStyle(node).opacity) > 0.01).length), 1, '只显示当前悬浮标题的箭头')
+      await page.mouse.move(0, 0)
+      await waitOpacity(0)
+      await page.keyboard.press('Tab')
+      const focusTarget = await row.evaluate(node => node.tagName === 'BUTTON' || node.tagName === 'SUMMARY') ? row : row.locator('button').first()
+      await focusTarget.focus()
+      await waitOpacity(0.65)
+      await page.evaluate(() => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur() })
+      await waitOpacity(0)
+    }
+    let loads = 0
+    page.on('load', () => { loads += 1 })
     page.on('pageerror', error => errors.push(error.message))
-    await page.goto(`${server.resolvedUrls.local[0]}test/session-controls-preview.html?scene=session&lang=${lang}${dark ? '&dark' : ''}`)
+    await page.goto(`${server.resolvedUrls.local[0]}test/session-controls-preview.html?scene=session&lang=${lang}${dark ? '&dark' : ''}${theme ? '&background&theme=' + theme : ''}`)
     await page.locator('.conversation-composer').waitFor()
+    if (theme) await page.waitForFunction(value => document.documentElement.dataset.theme === value, theme)
     await setPhase(page, 'thinking')
     await page.locator('.execution-thought-trigger').waitFor()
     await page.evaluate(() => document.fonts.ready)
     await page.mouse.move(0, 0)
     assert.equal(await page.locator('.message-activity').count(), 1)
     assert.ok((await page.locator('.message-activity .activity-glyph').boundingBox()).width > 0, '预览必须加载真实活动动效样式')
-    assert.ok((await page.locator('.execution-thought .running-node').boundingBox()).width > 0)
+    assert.ok((await page.locator('.execution-thought .execution-thought-icon').boundingBox()).width > 0)
+    const thoughtShape = await page.locator('.execution-thought .execution-thought-icon').evaluate(node => node.innerHTML)
+    assert.equal(await page.locator('.execution-thought .running-node').count(), 0)
     assert.equal(await page.locator('.composer-activity, .tool-progress, .execution-running').count(), 0)
     assert.equal(await page.locator('.composer-stop').isEnabled(), true)
     assert.equal(await page.locator('.execution-thought-label').innerText(), lang === 'en' ? 'Reasoning' : '思考过程')
     const thoughtTrigger = page.locator('button.execution-thought-trigger')
     assert.equal(await thoughtTrigger.evaluate(node => getComputedStyle(node).cursor), 'pointer')
     assert.equal(await thoughtTrigger.getAttribute('aria-expanded'), 'false')
+    await assertArrowHover(thoughtTrigger)
     assert.equal(await page.locator('.execution-thought-preview, .execution-thought-text').count(), 0, '思考默认不展示预览或全文')
     assert.equal(await thoughtTrigger.innerText(), lang === 'en' ? 'Reasoning' : '思考过程')
     await thoughtTrigger.click()
@@ -103,9 +224,11 @@ try {
     await page.keyboard.press('Enter')
     await page.locator('.execution-thought-text').waitFor({ state: 'detached' })
     const liveHeading = page.locator('.execution-trace[data-working] > .execution-summary')
-    assert.equal(await liveHeading.evaluate(node => node.tagName), 'DIV')
-    assert.equal(await liveHeading.getAttribute('role'), 'status')
-    assert.equal(await liveHeading.locator('.execution-toggle-hint').count(), 0)
+    assert.equal(await liveHeading.evaluate(node => node.tagName), 'BUTTON')
+    assert.equal(await liveHeading.getAttribute('aria-expanded'), 'true')
+    assert.ok(await liveHeading.evaluate(node => [...node.children].findIndex(child => child.classList.contains('execution-chevron')) > [...node.children].findIndex(child => child.classList.contains('execution-summary-label'))), '总览箭头也在文字后')
+    await assertArrowHover(liveHeading)
+    assert.equal(await liveHeading.locator('.execution-toggle-hint').count(), 1)
     assert.equal(await page.locator('.execution-trace[data-working]').getAttribute('aria-busy'), 'true')
     const styles = await page.evaluate(() => {
       const row = document.querySelector('.execution-tool-summary[data-code]')
@@ -115,14 +238,74 @@ try {
     assert.equal(styles.code, styles.trace)
     assert.notEqual(styles.code, styles.prose)
     assert.ok(styles.heights.every(height => height === 26))
+    const spacing = await page.locator('.execution-steps').last().evaluate(list => {
+      const steps = Array.from(list.children)
+      return steps.map((step, index) => {
+        const current = step.querySelector('.execution-marker').getBoundingClientRect()
+        const line = getComputedStyle(step, '::before')
+        const next = steps[index + 1]?.querySelector('.execution-marker').getBoundingClientRect()
+        const title = step.querySelector('.execution-tool-name, .execution-thought-label').getBoundingClientRect()
+        const row = step.getBoundingClientRect()
+        return { iconSize: current.width, iconCenter: current.x + current.width / 2 - row.x, textOffset: title.x - row.x,
+          padding: getComputedStyle(step).paddingBottom, gradient: line.backgroundImage, width: line.width, content: line.content,
+          lineOpacity: Number(line.opacity), markerOpacity: Number(getComputedStyle(step.querySelector('.execution-marker')).opacity),
+          centerGap: next ? next.y - current.y : null, top: parseFloat(line.top), bottom: parseFloat(line.bottom), rowHeight: step.getBoundingClientRect().height }
+      })
+    })
+    for (const step of spacing) {
+      assert.equal(step.iconSize, 18, '图标放大到 18px')
+      assert.equal(step.iconCenter, -19, '图标中心仍与原虚线对齐')
+      assert.equal(step.textOffset, 0, '文字起点不变')
+    }
+    for (const step of spacing.slice(0, -1)) {
+      assert.equal(step.padding, '2px', '步骤之间收紧为 2px 留白')
+      assert.match(step.gradient, /^repeating-linear-gradient\(/, '固定短线长度，不使用浏览器自动分段的虚线边框')
+      assert.ok(step.gradient.includes(' 2px') && step.gradient.includes(' 4px'), '每段长 2px，间隔 2px')
+      assert.equal(step.width, '1px')
+      assert.equal(step.centerGap, 28, '26px 行高加 2px 留白')
+      assert.equal(step.top, 24, '第一段距当前图标下沿 2px')
+      assert.equal(step.rowHeight - step.bottom - step.top, 6, '6px 内固定为两段 2px 短线及中间 2px 空隙')
+      assert.equal(step.lineOpacity, theme === 'textured-gray' ? 0.7 : 0.4, '磨砂灰提高线条可见度，普通主题保持原透明度')
+      assert.ok(step.lineOpacity < step.markerOpacity, '虚线比图标更淡')
+      assert.equal(step.rowHeight - step.bottom, step.centerGap + 2, '最后一段距下一图标上沿 2px')
+    }
+    assert.equal(spacing.at(-1).content, 'none', '最后一个图标不向下拖尾')
+    assert.equal(spacing.at(-1).padding, '0px', '最后一行不额外增加留白')
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
     await page.screenshot({ path: join(output, `${name}-thinking.png`), animations: 'disabled' })
+    const stepBounds = await page.locator('.execution-steps').last().boundingBox()
+    await page.screenshot({ path: join(output, `${name}-connectors.png`), clip: { x: stepBounds.x - 30, y: stepBounds.y, width: 160, height: Math.min(stepBounds.height, 160) }, animations: 'disabled' })
     const command = page.locator('.execution-tool-trigger').first()
     await command.click()
     await page.locator('.execution-tool-details').first().waitFor()
     assert.match(await page.locator('.execution-tool-details').first().innerText(), /mkdir -p snake-react/)
+    const resultCard = page.locator('.execution-tool-details').first().locator('.tool-result-details').first()
+    assert.equal(await resultCard.getAttribute('open'), null, '执行结果默认收起')
+    assert.equal(await resultCard.locator('.tool-text').isVisible(), false)
+    await assertArrowHover(resultCard.locator(':scope > summary'), '.tool-disclosure-chevron', '.tool-result-title')
+    const technicalCard = page.locator('.execution-tool-details').first().locator('.tool-call-details')
+    await assertArrowHover(technicalCard.locator(':scope > summary'), '.tool-disclosure-chevron', '.tool-call-label')
+    await technicalCard.locator(':scope > summary').focus()
+    await page.keyboard.press('Space')
+    assert.notEqual(await technicalCard.getAttribute('open'), null)
+    await assertArrowHover(technicalCard.locator(':scope > summary'), '.tool-disclosure-chevron', '.tool-call-label')
+    await technicalCard.locator(':scope > summary').focus()
+    await page.keyboard.press('Enter')
+    assert.equal(await technicalCard.getAttribute('open'), null)
+    await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => {} } }))
+    await resultCard.locator('summary button').click()
+    assert.equal(await resultCard.getAttribute('open'), null, '复制不会顺带展开结果')
+    await resultCard.locator('summary').focus()
+    await page.keyboard.press('Space')
+    assert.notEqual(await resultCard.getAttribute('open'), null)
+    assert.equal(await resultCard.locator('.tool-text').isVisible(), true)
+    await assertArrowHover(resultCard.locator(':scope > summary'), '.tool-disclosure-chevron', '.tool-result-title')
 
     await setPhase(page, 'command')
+    assert.notEqual(await resultCard.getAttribute('open'), null, '流式更新保留已展开结果')
+    await resultCard.locator('summary').focus()
+    await page.keyboard.press('Enter')
+    assert.equal(await resultCard.getAttribute('open'), null, '键盘再次收起结果')
     await page.locator('.execution-tool[data-active]').waitFor()
     assert.equal(await page.locator('.message-activity').count(), 1)
     assert.equal(await page.locator('.composer-activity, .tool-progress, .execution-running').count(), 0)
@@ -157,6 +340,9 @@ try {
     await setPhase(page, 'pure')
     const thinkingRow = page.locator('button.execution-summary')
     await thinkingRow.waitFor()
+    assert.equal(await thinkingRow.locator('.execution-thought-icon').count(), 1, '纯思考也使用灯泡')
+    assert.equal(await thinkingRow.locator('.execution-thought-icon').evaluate(node => node.innerHTML), thoughtShape, '两种思考入口保持同一灯泡图形')
+    assert.equal(await thinkingRow.locator('.execution-chevron').count(), 1, '仍保留展开箭头')
     assert.equal(await thinkingRow.getAttribute('aria-expanded'), 'false')
     assert.equal(await page.locator('.execution-thought-text, .execution-viewport').count(), 0)
     const initialRow = await thinkingRow.boundingBox()
@@ -205,23 +391,221 @@ try {
     await page.locator('.execution-thought-text').waitFor()
     assert.match(await page.locator('.execution-thought-text').innerText(), /先确认游戏状态与渲染边界/)
     assert.match(await page.locator('.execution-thought-text').innerText(), /收起后不自动展示新增内容/)
-    assert.equal((await page.locator('.execution-summary-label').boundingBox()).x, (await page.locator('.execution-thought-text').boundingBox()).x)
+    assert.equal((await page.locator('button.execution-summary').boundingBox()).x, (await page.locator('.execution-thought-text').boundingBox()).x, '纯思考展开内容与标题行左缘对齐')
     await setPhase(page, 'program')
-    const program = page.locator('.execution-tool-trigger').first()
+    const program = page.locator('.execution-tool[data-program] > .execution-tool-trigger').first()
     await program.waitFor()
     assert.equal(await program.getAttribute('aria-expanded'), 'false')
-    assert.equal(await page.locator('.execution-step[data-nested]').count(), 0)
+    const assertPeerStep = async () => {
+      const title = await program.locator('.execution-tool-name').boundingBox()
+      const thought = await page.locator('.execution-thought-label').boundingBox()
+      const arrow = await program.locator('.execution-chevron').boundingBox()
+      assert.equal(await program.locator('.execution-step-status').count(), 0)
+      const count = await program.locator('.execution-operation-count').boundingBox()
+      assert.ok(Math.abs(title.x - thought.x) < 1, '执行标题与思考标题的文字起点对齐')
+      assert.ok(count.x >= title.x + title.width && count.x - title.x - title.width <= 5, '数量紧跟标题而非放在最右侧')
+      const drop = count.y + count.height / 2 - title.y - title.height / 2
+      const row = await program.boundingBox()
+      assert.ok(drop >= 2 && drop <= 4, '小下标只轻微下沉，不居中也不贴整行底部')
+      assert.ok(count.y >= row.y && count.y + count.height < row.y + row.height - 2, '小下标完整留在原行内')
+      assert.ok(arrow.x >= count.x + count.width && arrow.x - count.x - count.width <= 9, '展开箭头位于数量之后')
+      assert.ok(arrow.width > 0 && count.width > 0, '长标题不得挤掉箭头或数量')
+      assert.equal(await program.locator('.execution-operation-count').evaluate(node => node.tagName), 'SPAN')
+      assert.equal(await program.locator('.execution-operation-count > [aria-hidden="true"]').innerText(), '2')
+      assert.ok(await program.locator('.execution-operation-count').evaluate(node => parseFloat(getComputedStyle(node).fontSize) < parseFloat(getComputedStyle(node.previousElementSibling).fontSize)), '数量字号小于标题')
+      assert.equal(await program.evaluate(row => row.children[0].classList.contains('execution-tool-name')), true, '标题之前没有额外展开箭头')
+    }
+    await assertPeerStep()
+    await assertArrowHover(program)
+    assert.equal(await page.locator('.execution-program-steps > .execution-step').count(), 0, '批次默认不展示子操作')
+    const processHeading = page.locator('button.execution-summary')
+    await processHeading.click()
+    await program.waitFor({ state: 'hidden' })
+    await processHeading.click()
+    await program.waitFor()
+    assert.equal(await page.locator('.execution-program-steps > .execution-step').count(), 0, '重新展开执行过程不展开批次')
+    assert.equal(await page.locator('.execution-tool-details').count(), 0)
     await program.click()
-    await page.locator('.execution-step[data-nested]').waitFor()
+    await page.locator('.execution-program-steps > .execution-step').first().waitFor()
+    assert.equal(await page.locator('.tool-call-details[data-batch] > summary .tool-call-label').innerText(), lang === 'en' ? 'View technical details' : '查看技术详情')
+    const firstChild = page.locator('.execution-program-steps > .execution-step').first()
+    await firstChild.locator('.execution-tool-expand').click()
+    assert.equal(await firstChild.locator('.tool-call-details > summary .tool-call-label').innerText(), lang === 'en' ? 'View technical details' : '查看技术详情')
+    assert.equal(await firstChild.locator('.tool-call-details .tool-call-details').count(), 0)
     assert.equal(await program.getAttribute('aria-expanded'), 'true')
-    assert.match(await page.locator('.execution-step[data-nested]').innerText(), /notes.md/)
+    await assertArrowHover(program)
+    assert.match(await page.locator('.execution-program-steps > .execution-step').first().innerText(), /notes.md/)
     await program.click()
-    await page.locator('.execution-step[data-nested]').waitFor({ state: 'detached' })
+    assert.equal(await page.locator('.execution-program-steps > .execution-step').count(), 0, '收起批次时隐藏子操作')
     assert.equal(await program.getAttribute('aria-expanded'), 'false')
     await page.screenshot({ path: join(output, `${name}-program-collapsed.png`), animations: 'disabled' })
+    await program.focus()
+    await page.keyboard.press('Enter')
+    assert.equal(await program.getAttribute('aria-expanded'), 'true')
+    assert.equal(await page.locator('.execution-program-steps > .execution-step').count(), 2, '键盘可以展开批次子操作')
+    await page.keyboard.press('Space')
+    assert.equal(await program.getAttribute('aria-expanded'), 'false')
+    assert.equal(await page.locator('.execution-program-steps > .execution-step').count(), 0)
+    await setPhase(page, 'program-long')
+    await assertPeerStep()
+    assert.equal(await program.locator('.execution-tool-name').evaluate(title => title.scrollWidth > title.clientWidth), true, '长标题省略而不是撑开步骤行')
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+    await page.screenshot({ path: join(output, `${name}-program-long.png`), animations: 'disabled' })
+    await setPhase(page, 'icons')
+    const icons = page.locator('.execution-steps:not(.execution-program-steps) > .execution-step > .execution-tool > .execution-marker > svg')
+    assert.equal(await icons.count(), 6, '每个顶层执行步骤只有一个操作图标')
+    const shapes = await icons.evaluateAll(nodes => nodes.map(node => node.innerHTML))
+    assert.equal(new Set(shapes).size, 6, '搜索、文件、浏览器、命令、混合与失败图标可区分')
+    const marker = page.locator('.execution-tool[data-active] > .execution-marker')
+    assert.equal(await marker.getAttribute('data-status'), 'running')
+    assert.equal(await marker.locator('.running-node').count(), 0, '操作图标不叠加旧的状态节点')
+    assert.equal(await page.locator('.execution-step-status').count(), 0, '所有操作行都不展示状态文字')
+    assert.equal(await page.locator('.execution-operation-count').count(), 1, '只有混合的多项操作显示数量')
+    assert.match(await page.locator('.execution-operation-count').innerText(), /2/)
+    const stateColors = await page.locator('.execution-tool > .execution-marker').evaluateAll(nodes => Object.fromEntries(
+      nodes.map(node => [node.getAttribute('data-status'), getComputedStyle(node).color])))
+    assert.equal(new Set([stateColors.running, stateColors.completed, stateColors.failed]).size, 3, '运行、完成和失败状态仍能通过图标颜色区分')
+    assert.equal(await page.locator('.execution-tool > .execution-marker[data-status="failed"]').count(), 1)
+    await page.evaluate(() => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur() })
+    await page.screenshot({ path: join(output, `${name}-tool-icons.png`), animations: 'disabled' })
+    await setPhase(page, 'file-objects')
+    const objectRows = page.locator('.execution-tool[data-program]')
+    assert.equal(await objectRows.count(), 3)
+    for (const [index, path] of ['SKILL.md', 'src/App.tsx', 'docs/说明.md'].entries()) {
+      const row = objectRows.nth(index)
+      assert.match(await row.locator('.execution-tool-trigger').innerText(), new RegExp(path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
+      assert.equal(await row.locator('.execution-tool-summary').innerText(), path)
+      assert.equal(await row.locator('.execution-tool-expand').getAttribute('aria-expanded'), 'false')
+      assert.ok((await row.locator('.execution-tool-summary').boundingBox()).width >= 16)
+    }
+    assert.equal(await page.locator('.execution-tool-details').count(), 0, '看操作对象不需要先打开结果')
+    assert.ok((await objectRows.first().innerText()).includes('核对项目规范'), '保留已有小结')
+    await page.screenshot({ path: join(output, name + '-file-objects.png'), animations: 'disabled' })
+    await setPhase(page, 'single-write')
+    const single = page.locator('.execution-tool[data-program]')
+    const expandSingle = single.locator('.execution-tool-expand')
+    assert.equal(await single.count(), 1)
+    assert.equal(await expandSingle.getAttribute('aria-expanded'), 'false')
+    await assertArrowHover(single.locator('.execution-tool-trigger').first())
+    await expandSingle.click()
+    assert.equal(await expandSingle.getAttribute('aria-expanded'), 'true')
+    await assertArrowHover(single.locator('.execution-tool-trigger').first())
+    assert.equal(await page.locator('.execution-tool').count(), 1, '单次写入展开后没有第二个同名步骤')
+    assert.equal(await page.locator('.execution-program-steps').count(), 0)
+    assert.match(await single.locator('.execution-tool-details').first().innerText(), /这是一段用于展示写入效果的示例内容/)
+    const singleTitle = await single.locator('.execution-tool-link').boundingBox()
+    const singleArrow = await expandSingle.boundingBox()
+    assert.equal(await single.locator('.execution-step-status').count(), 0)
+    assert.equal(await single.locator('.execution-operation-count').count(), 0, '单项操作不展示数量')
+    assert.ok(singleArrow.x >= singleTitle.x + singleTitle.width && singleArrow.x - singleTitle.x - singleTitle.width <= 9, '单操作的导航不改变后置箭头位置')
+    await page.evaluate(() => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur() })
+    await page.screenshot({ path: join(output, `${name}-single-write.png`), animations: 'disabled' })
+    await single.locator('.execution-tool-link').click()
+    assert.equal(await expandSingle.getAttribute('aria-expanded'), 'true', '文件导航不改变详情展开选择')
+    assert.equal(await single.locator('.tool-call-details').count(), 1, '单次写入也只有一个技术入口')
+    await setPhase(page, 'single-command')
+    const singleCommand = page.locator('.execution-tool[data-program]')
+    await singleCommand.locator(':scope > .execution-tool-trigger').click()
+    const mergedDetails = singleCommand.locator('.tool-call-details')
+    assert.equal(await mergedDetails.count(), 1, '单条命令只保留一个技术详情入口')
+    assert.equal(await mergedDetails.getAttribute('open'), null)
+    await assertArrowHover(mergedDetails.locator(':scope > summary'), '.tool-disclosure-chevron', '.tool-call-label')
+    await mergedDetails.locator(':scope > summary').focus()
+    await page.keyboard.press('Space')
+    const expectedSections = lang === 'en' ? ['Command parameters', 'Raw result', 'Complete call record'] : ['命令参数', '原始返回', '完整调用记录']
+    assert.deepEqual(await mergedDetails.locator('.tool-section-heading > span').allTextContents(), expectedSections)
+    assert.equal(await mergedDetails.locator('details').count(), 0, '展开后直接显示三组内容，不再套入口')
+    assert.match(await mergedDetails.innerText(), /pwd/)
+    assert.match(await mergedDetails.innerText(), /command_record/)
+    await page.evaluate(() => {
+      window.__copiedToolText = []
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async text => window.__copiedToolText.push(text) } })
+    })
+    await mergedDetails.locator('.tool-section').first().locator('.tool-copy').click()
+    assert.deepEqual(await page.evaluate(() => JSON.parse(window.__copiedToolText.at(-1))), { command: 'pwd', timeout: 5000, run_in_background: false })
+    assert.notEqual(await mergedDetails.getAttribute('open'), null)
+    await setPhase(page, 'single-command-updated')
+    assert.notEqual(await mergedDetails.getAttribute('open'), null, '流式补全保留合并详情已展开选择')
+    assert.match(await mergedDetails.locator('.tool-section').nth(1).innerText(), /new-result/)
+    await page.screenshot({ path: join(output, name + '-merged-command.png'), animations: 'disabled' })
+    await mergedDetails.locator(':scope > summary').focus()
+    await page.keyboard.press('Enter')
+    await setPhase(page, 'single-command')
+    assert.equal(await mergedDetails.getAttribute('open'), null, '用户收起后更新不重开')
+    await setPhase(page, 'browser-history')
+    const browserStep = page.locator('.execution-tool[data-program]')
+    await browserStep.locator(':scope > .execution-tool-trigger').click()
+    const browserResult = browserStep.locator('.tool-result-details')
+    const browserSummary = browserResult.locator(':scope > summary')
+    assert.equal(await browserResult.count(), 1, '浏览器记录只有一层结果折叠')
+    assert.equal(await browserResult.getAttribute('open'), null, '浏览器操作记录默认收起')
+    assert.equal(await browserResult.locator('pre').isVisible(), false, '原始 JSON 默认不可见')
+    assert.equal(await browserResult.evaluate(node => getComputedStyle(node).borderRadius), '6px', '复用通用结果圆角')
+    assert.equal(await browserResult.evaluate(node => getComputedStyle(node).padding), '10px 12px', '复用通用结果留白')
+    await assertArrowHover(browserSummary, '.tool-disclosure-chevron', '.tool-result-title')
+    await browserSummary.click()
+    assert.equal(await browserResult.locator('pre').isVisible(), true)
+    assert.match(await browserResult.locator('pre').innerText(), /页面标志/)
+    await setPhase(page, 'browser-history-updated')
+    assert.notEqual(await browserResult.getAttribute('open'), null, '记录更新保留已展开选择')
+    assert.match(await browserResult.locator('pre').innerText(), /最新浏览器返回/)
+    await browserSummary.focus()
+    await page.keyboard.press('Enter')
+    assert.equal(await browserResult.getAttribute('open'), null)
+    await setPhase(page, 'browser-history')
+    assert.equal(await browserResult.getAttribute('open'), null, '更新不能重开用户收起的记录')
+    await page.screenshot({ path: join(output, name + '-browser-history-collapsed.png'), animations: 'disabled' })
+    await browserSummary.focus()
+    await page.keyboard.press('Space')
+    assert.notEqual(await browserResult.getAttribute('open'), null, '键盘可以展开浏览器记录')
+    await page.screenshot({ path: join(output, name + '-browser-history-expanded.png'), animations: 'disabled' })
     await setPhase(page, 'navigation')
     const fileLink = page.getByRole('button', { name: 'banner-assets/flag-cat.png', exact: true })
     const webLink = page.getByRole('button', { name: 'https://example.test/source', exact: true })
+    await fileLink.waitFor()
+    const assertNavigationArrow = async link => {
+      const geometry = await link.evaluate(node => {
+        const label = node.getBoundingClientRect()
+        const text = document.createRange()
+        text.selectNodeContents(node)
+        const visibleTextRight = Math.min(label.right, text.getBoundingClientRect().right)
+        const row = node.parentElement
+        const arrow = row.querySelector('.execution-tool-expand').getBoundingClientRect()
+        return { gap: arrow.x - visibleTextRight, width: arrow.width, overflow: row.scrollWidth > row.clientWidth }
+      })
+      assert.ok(geometry.gap >= 0 && geometry.gap <= 9, '展开箭头紧跟可见文件名或网址')
+      assert.ok(geometry.width > 0)
+      assert.equal(geometry.overflow, false, '窄窗口中仍为展开箭头保留位置')
+    }
+    await assertNavigationArrow(fileLink)
+    await assertNavigationArrow(webLink)
+    await setPhase(page, 'navigation-long')
+    const longLinks = page.locator('.execution-tool-navigation > .execution-tool-link')
+    await longLinks.first().waitFor()
+    for (const link of await longLinks.all()) {
+      assert.equal(await link.evaluate(node => node.scrollWidth > node.clientWidth), true, '长文件名或网址会省略而不是挤走箭头')
+      await assertNavigationArrow(link)
+    }
+    for (const phase of ['navigation-caption', 'navigation-caption-long']) {
+      await setPhase(page, phase)
+      const caption = page.locator('.execution-tool-navigation > .execution-tool-name')
+      const path = page.locator('.execution-tool-navigation > .execution-tool-summary.execution-tool-link')
+      await caption.waitFor()
+      const priority = await caption.evaluate(node => {
+        const text = document.createRange()
+        text.selectNodeContents(node)
+        const row = node.parentElement
+        const style = getComputedStyle(row)
+        const available = row.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - 48
+        return { actual: node.getBoundingClientRect().width, expected: Math.min(text.getBoundingClientRect().width, Math.max(0, available)) }
+      })
+      assert.ok(Math.abs(priority.actual - priority.expected) <= 1, '优先把可用空间给说明，不能因为长路径而提前压缩：' + JSON.stringify(priority))
+      assert.equal(await path.evaluate(node => node.scrollWidth > node.clientWidth), true, '长路径先省略')
+      assert.ok((await path.boundingBox()).width >= 16, '说明超长也保留路径导航')
+      await assertNavigationArrow(path)
+      if (phase === 'navigation-caption') await page.screenshot({ path: join(output, name + '-caption-priority.png'), animations: 'disabled' })
+    }
+    await setPhase(page, 'navigation')
     await fileLink.waitFor()
     assert.equal(await page.locator('button button').count(), 0, '导航与详情按钮不能互相嵌套')
     assert.equal(await page.locator('.execution-tool-details').count(), 0)
@@ -252,10 +636,16 @@ try {
     const fileRow = page.locator('.execution-tool-navigation').filter({ has: fileLink })
     await fileRow.locator('.execution-tool-expand').click()
     await page.locator('.execution-tool-details').waitFor()
+    const fileResult = page.locator('.execution-tool-details .tool-result-details')
+    assert.equal(await fileResult.getAttribute('open'), null, '文件结果也默认收起')
+    // 标题行含独立复制按钮，点击展开箭头而非标题行几何中心。
+    await fileResult.locator('.tool-result-chevron').click()
+    assert.notEqual(await fileResult.getAttribute('open'), null)
     assert.match(await page.locator('.execution-tool-details').innerText(), /完成/)
     assert.equal(await fileRow.locator('.execution-tool-expand').getAttribute('aria-expanded'), 'true')
     assert.equal((await workspaceState()).view.navigation.id, navigationId + 1, '展开详情不导航')
     await page.screenshot({ path: join(output, name + '-navigation.png'), animations: 'disabled' })
+    assert.equal(loads, 1, '回归期间不得重载页面并丢失隔离会话状态')
     await page.close()
   }
   assert.deepEqual(errors, [])

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖浏览器、计费与设置模块的中文文案。
- * [OUTPUT]: 提供中文界面资源与内置专家悬停名称；专家切换保留任务，未知结果提供恢复说明，提供带会话归属的工具菜单与工作台布局操作。
+ * [OUTPUT]: 提供中文界面资源、单操作技术详情分组与批次记录名称、内置专家悬停名称；专家切换保留任务，未知结果提供恢复说明，提供带会话归属的工具菜单与工作台布局操作。
  * [POS]: 全局中文界面文案，聚合浏览器、计费与设置模块文本。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -451,7 +451,7 @@ export default {
     fileCount: '{{count}} 个文件', matchCount: '{{count}} 处匹配', bytes: '{{count}} 字节', milliseconds: '{{count}} 毫秒',
     background: '后台执行', noMatches: '没有找到匹配项', error: '错误详情', waitingOutput: '正在执行，等待结果…', noResult: '未返回结果',
     showAll: '显示完整内容', emptyContent: '空内容', copy: '复制', copied: '已复制', copyFailed: '复制失败，请重试',
-    callDetails: '调用详情', parameters: '参数', noParameters: '无参数', copyName: '复制工具名',
+    callDetails: '查看技术详情', commandParameters: '命令参数', fullCallRecord: '完整调用记录', batchRecord: '批次记录', preparing: '准备执行', runScript: '运行脚本', operationCount: '{{count}} 项操作', parameters: '参数', noParameters: '无参数', copyName: '复制工具名',
     outputTruncated: '输出已截断，共 {{count}} 字符', loadFullOutput: '加载全文', loadFullOutputFailed: '加载全文失败，请重试',
   },
   question: {

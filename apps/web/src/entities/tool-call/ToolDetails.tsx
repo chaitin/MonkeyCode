@@ -1,10 +1,10 @@
 /**
  * [INPUT]: 依赖工具投影、展示转换、全文读取和浏览器工具详情。
- * [OUTPUT]: 结果优先的工具详情，正文、命令、名称与参数可复制；审批直接展示输入；代码模式分开显示程序、输出和错误，原始 JSON 收在可折叠区排错。
+ * [OUTPUT]: 执行结果默认收起且折叠箭头紧跟文字、悬浮或键盘聚焦才显示的工具详情，点击或键盘展开，更新保留选择，正文、命令、名称与参数可复制；审批直接展示输入；单操作合并唯一技术详情，按参数、原始返回和完整调用记录分组；代码批次仅在有额外记录时提供同名的“查看技术详情”入口，独有输出和错误保留。
  * [POS]: 通用工具详情入口；全文按需读取，浏览器工具交给专用组件。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useEffect, useState, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Button } from '@monkeyai/ui/components/button'
@@ -29,25 +29,30 @@ function MoreButton({ onClick }: { onClick: () => void }) {
   )
 }
 
-function Section({ title, copy, children, className = '' }: { title: ReactNode; copy?: string; children: ReactNode; className?: string }) {
+function Section({ title, copy, children, className = '', collapsible = false }: { title: ReactNode; copy?: string; children: ReactNode; className?: string; collapsible?: boolean }) {
+  const Container = collapsible ? 'details' : 'section'
+  const Heading = collapsible ? 'summary' : 'div'
   return (
-    <section className={'tool-section ' + className}>
-      <div className="tool-section-heading">
-        <span>{title}</span>
+    <Container className={'tool-section ' + className + (collapsible ? ' tool-result-details' : '')}>
+      <Heading className="tool-section-heading">
+        <span className={collapsible ? 'tool-result-title' : undefined}>
+          {title}
+          {collapsible && <HugeiconsIcon icon={ArrowRight01Icon} size={12} className="tool-result-chevron tool-disclosure-chevron" aria-hidden="true" />}
+        </span>
         {copy !== undefined && <CopyButton text={copy} />}
-      </div>
+      </Heading>
       {children}
-    </section>
+    </Container>
   )
 }
 
 /** 未知工具的契约来自服务端，不能靠本机字段白名单删掉 false、数组或嵌套参数。 */
-function ToolParameters({ input }: { input: unknown }) {
+function ToolParameters({ input, title }: { input: unknown; title?: ReactNode }) {
   const { t } = useTranslation()
   if (input === undefined) return <p className="tool-empty">{t('tools.noParameters')}</p>
   const entries = Object.entries(inputRecord(input))
   return (
-    <Section title={t('tools.parameters')} copy={JSON.stringify(input, null, 2)}>
+    <Section title={title ?? t('tools.parameters')} copy={JSON.stringify(input, null, 2)}>
       {entries.length ? <dl className="tool-input-fields select-text">
         {entries.map(([key, value]) => <div key={key}>
           <dt title={key}><code>{key}</code></dt>
@@ -77,13 +82,13 @@ function FileContent({ output }: { output: string }) {
   const lines = readFileLines(output)
   if (!lines)
     return (
-      <Section title={t('tools.fileContent')} copy={output}>
+      <Section title={t('tools.fileContent')} copy={output} collapsible>
         <ToolText text={output} />
       </Section>
     )
   const shown = expanded ? lines : lines.slice(0, PREVIEW_LINES)
   return (
-    <Section title={t('tools.fileContent')} copy={lines.map((line) => line.text).join('\n')}>
+    <Section title={t('tools.fileContent')} copy={lines.map((line) => line.text).join('\n')} collapsible>
       <div className="tool-code-lines select-text" tabIndex={0} aria-label={t('tools.fileContent')}>
         {shown.map((line) => (
           <div className="tool-code-line" key={line.number}>
@@ -106,13 +111,13 @@ function SearchOutput({ output, files, cwd }: { output: string; files: boolean; 
   if (output.trim() === 'No files matched the pattern.' || output.trim() === 'No matches found.') return <p className="tool-empty">{t('tools.noMatches')}</p>
   if (!matches)
     return (
-      <Section title={t('tools.results')} copy={output}>
+      <Section title={t('tools.results')} copy={output} collapsible>
         <ToolText text={output} />
       </Section>
     )
   const shown = expanded ? matches : matches.slice(0, PREVIEW_LINES)
   return (
-    <Section title={t(files ? 'tools.fileCount' : 'tools.matchCount', { count: matches.length })} copy={output}>
+    <Section title={t(files ? 'tools.fileCount' : 'tools.matchCount', { count: matches.length })} copy={output} collapsible>
       <ul className="tool-match-list select-text">
         {shown.map((match, index) => (
           <li key={index} className={'tool-match' + (files ? '' : ' tool-search-match')}>
@@ -136,7 +141,7 @@ function CapabilityOutput({ output, loading }: { output: string; loading: boolea
   const loaded = loading ? loadedCapabilities(output, labels) : null
   const candidates = loading ? null : capabilityResults(output)
   return (
-    <Section title={t(loading ? 'tools.result' : 'tools.results')} copy={output}>
+    <Section title={t(loading ? 'tools.result' : 'tools.results')} copy={output} collapsible>
       {loaded ? (
         <dl className="tool-fields [&_dd]:select-text">
           {loaded.loaded.length > 0 && <div><dt>{t('tools.loaded')}</dt><dd>{loaded.loaded.join(', ')}</dd></div>}
@@ -157,41 +162,83 @@ function CapabilityOutput({ output, loading }: { output: string; loading: boolea
 }
 
 /** 截断的输出只在展开的卡片里按需补全，全文留在组件状态里，不写回 store */
-function useFullOutput(call: ToolCallView, sessionId?: string) {
-  const [full, setFull] = useState<string | null>(null)
-  const [state, setState] = useState<'idle' | 'loading' | 'failed'>('idle')
-  useEffect(() => {
-    setFull(null)
-    setState('idle')
-  }, [call.id, sessionId])
+function useFullOutput(call: ToolCallView | undefined, sessionId?: string) {
+  const source = useMemo(() => ({}), [call?.id, sessionId, call?.output, call?.outputTruncated, call?.outputLength])
+  const [loaded, setLoaded] = useState<{ source: object; output?: string; state: 'idle' | 'loading' | 'failed' }>({ source, state: 'idle' })
+  const current = loaded.source === source ? loaded : undefined
+  const state = current?.state ?? 'idle'
   const load = () => {
-    if (!sessionId || state === 'loading') return
-    setState('loading')
+    if (!call || !sessionId || state === 'loading') return
+    setLoaded({ source, state: 'loading' })
     fetchToolOutput(sessionId, call.id).then(
-      (text) => {
-        setFull(text)
-        setState('idle')
-      },
-      () => setState('failed'),
+      output => setLoaded(previous => previous.source === source ? { source, output, state: 'idle' } : previous),
+      () => setLoaded(previous => previous.source === source ? { source, state: 'failed' } : previous),
     )
   }
-  return { output: full ?? call.output, truncated: Boolean(call.outputTruncated) && full === null, loadable: Boolean(sessionId), state, load }
+  return { output: current?.output ?? call?.output, truncated: Boolean(call?.outputTruncated) && current?.output === undefined, loadable: Boolean(sessionId), state, load }
 }
 
-export function ToolDetails({ call, cwd = '', running = false, approval = false, sessionId, actions }: { call: ToolCallView; cwd?: string; running?: boolean; approval?: boolean; sessionId?: string; actions?: ReactNode }) {
+function OutputNotice({ call, full }: { call: ToolCallView; full: ReturnType<typeof useFullOutput> }) {
+  const { t } = useTranslation()
+  return full.truncated ? <p className="tool-truncated" role="status">
+    <span>{t('tools.outputTruncated', { count: call.outputLength ?? 0 })}</span>
+    {full.loadable && <Button type="button" variant="link" size="xs" className="tool-show-more" disabled={full.state === 'loading'} onClick={full.load}>{t('tools.loadFullOutput')}</Button>}
+    {full.state === 'failed' && <span className="text-destructive">{t('tools.loadFullOutputFailed')}</span>}
+  </p> : null
+}
+
+function CallRecord({ call, full, recordCall, recordFull }: { call: ToolCallView; full: ReturnType<typeof useFullOutput>; recordCall?: ToolCallView; recordFull: ReturnType<typeof useFullOutput> }) {
+  const { t } = useTranslation()
+  const snapshot = (source: ToolCallView, result: ReturnType<typeof useFullOutput>) => ({
+    ...source, output: result.output,
+    ...(source.outputTruncated !== undefined ? { outputTruncated: result.truncated } : {}),
+  })
+  const operation = snapshot(call, full)
+  const record = JSON.stringify(recordCall ? { call: snapshot(recordCall, recordFull), operation } : operation, null, 2)
+  return <Section title={t('tools.fullCallRecord')} copy={record}>
+    <ToolText text={record} />
+    {recordCall && <OutputNotice call={recordCall} full={recordFull} />}
+  </Section>
+}
+
+export function ToolDetails({ call, cwd = '', running = false, approval = false, sessionId, actions, nestedCalls = [], recordCall, resultsOnly = false }: { call: ToolCallView; cwd?: string; running?: boolean; approval?: boolean; sessionId?: string; actions?: ReactNode; nestedCalls?: ToolCallView[]; recordCall?: ToolCallView; resultsOnly?: boolean }) {
   const { t } = useTranslation()
   const full = useFullOutput(call, sessionId)
+  const recordFull = useFullOutput(recordCall, sessionId)
   const output = full.output
   const input = inputRecord(call.input)
   const labels = useServerLabels()
   const { action } = describeTool(call, cwd, labels)
-  // 代码模式的输出是 {output,error,tool_calls}；程序正文和内层调用已经分开显示，原始 JSON 只留在可折叠区里排错。
+  // 只去掉与完整子步骤输出完全相同的回显；额外整理的结果和截断内容不能误删。
   const program = action === 'executeCode'
   const programResult = program && output !== undefined ? codeModeResult(output) : null
-  const rawResult = program ? (() => {
-    if (output === undefined) return ''
+  const nestedOutputs = nestedCalls.filter(child => !child.outputTruncated && child.output !== undefined).map(child => child.output!.trim()).filter(Boolean)
+  const repeatedOutput = (() => {
+    const printed = programResult?.output.trim()
+    if (!printed) return false
+    if (nestedOutputs.includes(printed)) return true
+    let combined = ''
+    for (const childOutput of nestedOutputs) {
+      combined += (combined ? '\n' : '') + childOutput
+      if (combined === printed) return true
+      if (combined.length >= printed.length) break
+    }
+    return false
+  })()
+  const programParameters = Object.fromEntries(Object.entries(input).filter(([key]) => key !== 'code'))
+  const rawResult = output === undefined ? undefined : (() => {
     try { return JSON.stringify(JSON.parse(output), null, 2) } catch { return output }
-  })() : ''
+  })()
+  const batch = program && nestedCalls.length > 0
+  const extraToolRecords = programResult?.tool_calls?.some(record => {
+    const row = inputRecord(record)
+    const child = nestedCalls.find(child => child.id === row.id)
+    return !child || Object.entries(row).some(([key, value]) => !['id', 'name', 'status'].includes(key) || value !== child[key as 'id' | 'name' | 'status'])
+  })
+  const extraBatchRecord = extraToolRecords || typeof input.code === 'string' && Boolean(input.code.trim())
+    || Object.keys(programParameters).length > 0 || full.truncated
+    || Boolean(programResult?.error || programResult?.output && !repeatedOutput || output && !programResult)
+    || Boolean(programResult && Object.keys(inputRecord(JSON.parse(output!))).some(key => !['output', 'error', 'tool_calls'].includes(key)))
   const identity = toolIdentity(call.name ?? '', labels)
   const generic = action === 'other'
   const isCommand = action === 'command' || action === 'commandBackground'
@@ -220,7 +267,7 @@ export function ToolDetails({ call, cwd = '', running = false, approval = false,
   if (typeof input.timeout === 'number') fields.push({ key: 'timeout', value: t('tools.milliseconds', { count: input.timeout }) })
   if (input.run_in_background === true) fields.push({ key: 'execution', value: t('tools.background') })
 
-  if (!approval && sessionId && (call.name?.startsWith('mcp__monkeyai_browser__') || call.name?.startsWith('mcp__monkey_browser__'))) return <BrowserToolDetails key={sessionId + '/' + call.id} call={call} sessionId={sessionId} />
+  const browser = !approval && sessionId && (call.name?.startsWith('mcp__monkeyai_browser__') || call.name?.startsWith('mcp__monkey_browser__'))
 
   const parameters = <>
     <div className="tool-call-identity">
@@ -228,7 +275,10 @@ export function ToolDetails({ call, cwd = '', running = false, approval = false,
       {call.name && <CopyButton text={call.name} label={t('tools.copyName')} />}
     </div>
     {!generic && inputText(input, 'description') && <p className="tool-call-description select-text">{inputText(input, 'description')}</p>}
-    {generic ? <ToolParameters input={call.input} /> : <>
+    {generic || isCommand && !approval ? <>
+      {isCommand && cwd && <dl className="tool-fields"><div><dt>{t('tools.fields.cwd')}</dt><dd><span>{cwd}</span><CopyButton text={cwd} /></dd></div></dl>}
+      <ToolParameters input={call.input} title={isCommand ? t('tools.commandParameters') : undefined} />
+    </> : <>
       {fields.length > 0 && <dl className="tool-fields [&_dd]:select-text">
         {fields.map(field => <div key={field.key}>
           <dt>{t('tools.fields.' + field.key)}</dt>
@@ -244,19 +294,21 @@ export function ToolDetails({ call, cwd = '', running = false, approval = false,
 
   return (
     <div className="execution-tool-details tool-details-compact" data-status={status}>
+      {recordCall && <ToolDetails call={{ ...recordCall, output: recordFull.output, outputTruncated: recordFull.truncated }} cwd={cwd} running={running} sessionId={sessionId} nestedCalls={[call]} resultsOnly />}
+      {browser ? <BrowserToolDetails key={sessionId + '/' + call.id} call={call} sessionId={sessionId!} /> : <>
       {(approval || actions) && <div className="tool-details-heading">
         <ToolName name={identity.name || t('session.executionTool')} />
         <span>{t(approval ? 'status.awaitingApproval' : 'session.executionStatus.' + status)}</span>
         {actions}
       </div>}
       {approval && <div className="tool-call-body">{parameters}</div>}
-      {program && typeof input.code === 'string' && (
+      {program && approval && typeof input.code === 'string' && (
         <Section title={t('tools.program')} copy={input.code}>
           <ToolText text={input.code} />
         </Section>
       )}
       {isCommand && command && (
-        <Section title={approval ? t('tools.command') : <code className="tool-full-name select-text" tabIndex={0} title={command} aria-label={t('tools.command')}>{'$ ' + command}</code>} copy={output ? command + '\n\n' + output : command} className={'tool-command-result' + (call.status === 'failed' ? ' tool-error' : '')}>
+        <Section title={approval ? t('tools.command') : <code className="tool-full-name select-text" tabIndex={0} title={command} aria-label={t('tools.command')}>{'$ ' + command}</code>} copy={output ? command + '\n\n' + output : command} className={'tool-command-result' + (call.status === 'failed' ? ' tool-error' : '')} collapsible={!approval}>
           {approval && <ToolText text={command} />}
           {output !== undefined ? output ? <ToolText text={output} /> : <p className="tool-empty">{t('session.executionNoOutput')}</p> : !approval && <p className="tool-empty">{t(active ? 'tools.waitingOutput' : 'tools.noResult')}</p>}
         </Section>
@@ -295,24 +347,24 @@ export function ToolDetails({ call, cwd = '', running = false, approval = false,
       {!(isCommand && command) && (program ? (
         programResult ? (
           <>
-            {programResult.output && <Section title={t('tools.result')} copy={programResult.output}><ToolText text={programResult.output} /></Section>}
-            {programResult.error && <Section title={t('tools.error')} copy={programResult.error} className="tool-error"><ToolText text={programResult.error} /></Section>}
-            {!programResult.output && !programResult.error && <p className="tool-empty">{t('session.executionNoOutput')}</p>}
+            {programResult.output && !repeatedOutput && <Section title={t('tools.result')} copy={programResult.output} collapsible={!approval}><ToolText text={programResult.output} /></Section>}
+            {programResult.error && <Section title={t('tools.error')} copy={programResult.error} className="tool-error" collapsible={!approval}><ToolText text={programResult.error} /></Section>}
+            {!programResult.output && !programResult.error && !nestedCalls.length && <p className="tool-empty">{t('session.executionNoOutput')}</p>}
           </>
         ) : output !== undefined ? (
           !output ? <p className="tool-empty">{t('session.executionNoOutput')}</p> : (
-            <Section title={t('tools.rawResult')} copy={output} className={call.status === 'failed' ? 'tool-error' : ''}>
+            <Section title={t('tools.result')} copy={output} className={call.status === 'failed' ? 'tool-error' : ''} collapsible={!approval}>
               <ToolText text={output} />
             </Section>
           )
         ) : (
-          !approval && <p className="tool-empty">{t(active ? 'tools.waitingOutput' : 'tools.noResult')}</p>
+          !approval && !nestedCalls.length && <p className="tool-empty">{t(active ? 'tools.waitingOutput' : 'tools.noResult')}</p>
         )
       ) : output !== undefined ? (
         !output ? (
           <p className="tool-empty">{t('session.executionNoOutput')}</p>
         ) : call.status === 'failed' ? (
-          <Section title={t('tools.error')} copy={output} className="tool-error">
+          <Section title={t('tools.error')} copy={output} className="tool-error" collapsible={!approval}>
             <ToolText text={output} />
           </Section>
         ) : action === 'read' ? (
@@ -322,40 +374,29 @@ export function ToolDetails({ call, cwd = '', running = false, approval = false,
         ) : action === 'capabilitySearch' || action === 'toolSearch' || action === 'skillSearch' || action === 'toolLoad' ? (
           <CapabilityOutput output={output} loading={action === 'toolLoad'} />
         ) : (
-          <Section title={t(isAgent ? 'tools.agentResult' : action === 'skillLoad' || action === 'skill' ? 'tools.instructions' : 'tools.result')} copy={isAgent ? agentResult(output) : output}>
+          <Section title={t(isAgent ? 'tools.agentResult' : action === 'skillLoad' || action === 'skill' ? 'tools.instructions' : 'tools.result')} copy={isAgent ? agentResult(output) : output} collapsible={!approval}>
             <ToolText text={isAgent ? agentResult(output) : output} prose={isAgent || action === 'skillLoad' || action === 'skill'} />
           </Section>
         )
       ) : (
         !approval && <p className="tool-empty">{t(active ? 'tools.waitingOutput' : 'tools.noResult')}</p>
       ))}
-      {full.truncated && (
-        <p className="tool-truncated" role="status">
-          <span>{t('tools.outputTruncated', { count: call.outputLength ?? 0 })}</span>
-          {full.loadable && (
-            <Button type="button" variant="link" size="xs" className="tool-show-more" disabled={full.state === 'loading'} onClick={full.load}>
-              {t('tools.loadFullOutput')}
-            </Button>
-          )}
-          {full.state === 'failed' && <span className="text-destructive">{t('tools.loadFullOutputFailed')}</span>}
-        </p>
-      )}
-      {program && rawResult && (
-        <details className="tool-call-details">
-          <summary>
-            <HugeiconsIcon icon={ArrowRight01Icon} size={12} aria-hidden="true" />
-            <span>{t('tools.rawResult')}</span>
-          </summary>
-          <div className="tool-call-body"><pre className="tool-text select-text">{rawResult}</pre></div>
-        </details>
-      )}
-      {!approval && <details className="tool-call-details">
+      {!resultsOnly && <OutputNotice call={call} full={full} />}
+      </>}
+      {!approval && !resultsOnly && (!batch || extraBatchRecord) && <details className="tool-call-details" data-batch={batch || undefined}>
         <summary>
-          <HugeiconsIcon icon={ArrowRight01Icon} size={12} aria-hidden="true" />
-          <span>{t('tools.callDetails')}</span>
+          <span className="tool-call-label">{t('tools.callDetails')}</span>
+          <HugeiconsIcon icon={ArrowRight01Icon} size={12} className="tool-disclosure-chevron" aria-hidden="true" />
           {identity.source && <span className="tool-call-source" title={identity.source}>{identity.source}</span>}
         </summary>
-        <div className="tool-call-body">{parameters}{program && <ToolParameters input={call.input} />}</div>
+        <div className="tool-call-body">
+          {parameters}
+          {program && Object.keys(programParameters).length > 0 && <ToolParameters input={programParameters} />}
+          <Section title={t('tools.rawResult')} copy={output}>
+            {rawResult !== undefined ? <ToolText text={rawResult} /> : <p className="tool-empty">{t(active ? 'tools.waitingOutput' : 'tools.noResult')}</p>}
+          </Section>
+          <CallRecord call={call} full={full} recordCall={recordCall} recordFull={recordFull} />
+        </div>
       </details>}
     </div>
   )

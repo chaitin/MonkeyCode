@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实消息分组、工具摘要，以及隔离 Hook 状态的 AssistantMessage。
- * [OUTPUT]: 验证思考默认不展示内容、运行中与历史均可点击展开全文、工具活动保持展开、完成后折叠，以及程序步骤收到小结后才显示行内摘要、内层调用默认收起并可手动展开；文件与网址独立导航并保留来源和详情。
+ * [OUTPUT]: 验证纯思考与混合思考均使用 18px 细线灯泡、思考默认不展示内容、运行中与历史均可点击展开全文、工具活动可随时收起且更新不重开，以及程序批次优先操作说明、单操作直接显示对象、多操作批次默认收起且点击后才显示子步骤；执行箭头位于完整标题后，不展示冗余状态文字，超过一项时在标题后在同一行的文字右下角以小号数字显示数量；操作图标区分真实工具类型与批次子操作，失败保留警告；单操作批次不重复标题、合并唯一技术详情并保留完整调用记录和导航；有无导航回调均优先保留说明，文件与网址独立导航并保留来源和详情。
  * [POS]: 会话执行过程的组件回归，不连接运行时或执行工具。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -56,7 +56,7 @@ function fixture(extra: Record<string, unknown> = {}) {
     'react/jsx-runtime': require('react/jsx-runtime'),
     'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
     '@hugeicons/react': { HugeiconsIcon: 'Icon' },
-    '@hugeicons/core-free-icons': {},
+    '@hugeicons/core-free-icons': new Proxy({}, { get: (_, name) => String(name) }),
     '@monkeyai/ui/components/collapsible': new Proxy({}, { get: (_, name) => String(name) }),
     '@monkeyai/ui/components/spinner': { Spinner: 'Spinner' },
     '@/shared/markdown/Markdown': { Markdown: 'Markdown' },
@@ -122,7 +122,7 @@ test('tool paths stay workspace-relative and redact external host paths', () => 
   assert.equal(described.fullSummary, 'research.md')
 })
 
-test('program steps show an inline summary only after it arrives', () => {
+test('program labels prefer received summaries and never expose source or legacy titles', () => {
   const f = fixture()
   const call = { id: 'program', name: 'ExecuteCode', title: 'ExecuteCode const result = search("tools")', status: 'in_progress', input: { code: 'text(search("tools"))' } }
   function renderProgram(update: { status?: string; summary?: string } = {}) {
@@ -131,14 +131,119 @@ test('program steps show an inline summary only after it arrives', () => {
     const step = elements(f.renderer(trace)()).find(node => node.type?.name === 'ToolStep')
     return elements(f.renderer(step)())
   }
-  const summary = (nodes: any[]) => nodes.find(node => node.props.className === 'execution-tool-summary')
-  assert.equal(summary(renderProgram()), undefined)
-  assert.equal(summary(renderProgram({ status: 'completed' })), undefined)
-  assert.equal(summary(renderProgram({ status: 'completed', summary: '  ' })), undefined)
+  const label = (nodes: any[]) => nodes.find(node => node.props.className === 'execution-tool-name').props.children
+  assert.equal(label(renderProgram()), 'tools.preparing')
+  assert.equal(label(renderProgram({ status: 'completed' })), 'tools.runScript')
+  assert.equal(label(renderProgram({ status: 'completed', summary: '  ' })), 'tools.runScript')
   const nodes = renderProgram({ status: 'completed', summary: '已检查工具配置' })
-  assert.equal(summary(nodes).props.children, '已检查工具配置')
-  assert.equal(summary(nodes).props['data-code'], undefined)
+  assert.equal(label(nodes), '已检查工具配置')
+  assert.equal(nodes.some(node => node.props.className === 'execution-tool-summary'), false)
   assert.equal(nodes.find(node => node.type === 'CollapsibleTrigger').props.title, 'ExecuteCode · 已检查工具配置')
+})
+
+test('tool expansion arrows follow the visible title without redundant status text', () => {
+  for (const call of [
+    { name: 'ExecuteCode', summary: '查询功能支持情况', input: { code: 'text("fixture")' } },
+    { name: 'Bash', input: { command: 'pwd', description: '检查工作目录' } },
+    { name: 'Grep', input: { pattern: 'fixture' } },
+    { name: 'mcp__catalog__search', input: { query: 'fixture' } },
+  ]) {
+    const f = fixture()
+    const tree = f.assistant({
+      parts: [{ type: 'tool_call', toolCallId: 'step' }],
+      toolCalls: { step: { id: 'step', status: 'completed', ...call } },
+      running: true, streaming: true,
+    })
+    const trace = elements(tree).find(node => node.type?.name === 'ExecutionTrace')
+    const step = elements(f.renderer(trace)()).find(node => node.type?.name === 'ToolStep')
+    const trigger = elements(f.renderer(step)()).find(node => node.type === 'CollapsibleTrigger')
+    const nodes = elements(trigger)
+    const label = nodes.findIndex(node => ['execution-tool-name', 'execution-tool-identity'].includes(node.props.className))
+    const arrow = nodes.findIndex(node => node.props.className === 'execution-chevron')
+    assert.equal(nodes.some(node => node.props.className === 'execution-step-status'), false)
+    assert.ok(label >= 0 && label < arrow, call.name)
+    const summary = nodes.findIndex(node => node.props.className?.startsWith('execution-tool-summary'))
+    if (summary >= 0) assert.ok(summary < arrow, '完整可见说明之后才是展开箭头')
+  }
+})
+
+test('operation rows omit status text and show counts only for multiple operations', () => {
+  for (const navigation of [false, true]) {
+    for (const count of [0, 1, 2, 3, 10]) {
+      const f = fixture()
+      const toolCalls = {
+        program: { id: 'program', name: 'ExecuteCode', status: 'completed', input: { code: '/* fixture */' } },
+        ...Object.fromEntries(Array.from({ length: count }, (_, index) => ['child' + index, {
+          id: 'child' + index, name: 'Read', status: 'completed', parentToolCallId: 'program', input: { file_path: '/workspace/' + index + '.txt' },
+        }])),
+      }
+      const tree = f.assistant({
+        cwd: '/workspace', sessionId: 'source-session', running: true, streaming: true,
+        parts: Object.keys(toolCalls).map(toolCallId => ({ type: 'tool_call', toolCallId })), toolCalls,
+        ...(navigation ? { onOpenWorkspaceFile: () => {} } : {}),
+      })
+      const trace = elements(tree).find(node => node.type?.name === 'ExecutionTrace')
+      const renderedTrace = f.renderer(trace)()
+      assert.equal(elements(renderedTrace).filter(node => node.props.className === 'execution-summary-count').length, count > 1 ? 1 : 0, '执行过程总览同样不展示单项数量')
+      const step = elements(renderedTrace).find(node => node.type?.name === 'ToolStep')
+      const nodes = elements(f.renderer(step)())
+      assert.equal(nodes.some(node => node.props.className === 'execution-step-status'), false)
+      const countNode = nodes.find(node => node.props.className === 'execution-operation-count')
+      assert.equal(Boolean(countNode), count > 1)
+      if (countNode) {
+        assert.equal(countNode.type, 'span')
+        assert.equal(elements(countNode).find(node => String(node.props['aria-hidden']) === 'true').props.children, count)
+        assert.equal(elements(countNode).find(node => node.props.className === 'sr-only').props.children, 'tools.operationCount')
+        assert.equal(countNode.props.title, 'tools.operationCount')
+        assert.ok(nodes.indexOf(countNode) < nodes.findIndex(node => node.props.className === 'execution-chevron'), '数量跟随标题并位于展开箭头前')
+      }
+      const marker = nodes.find(node => node.props.className === 'execution-marker')
+      assert.equal(marker.props['data-status'], 'completed')
+      assert.equal(marker.props.role, 'img')
+      assert.equal(marker.props['aria-label'], 'session.executionStatus.completed', '图标仍向辅助技术提供状态')
+    }
+  }
+})
+
+test('object summaries retain caption priority without a navigation callback', () => {
+  const f = fixture()
+  const toolCalls = {
+    program: { id: 'program', name: 'ExecuteCode', status: 'completed', summary: '读取生成的图像' },
+    child: { id: 'child', name: 'Read', status: 'completed', parentToolCallId: 'program', input: { file_path: '/workspace/.monkeyai/media/generated/image.png' } },
+  }
+  const tree = f.assistant({ cwd: '/workspace', parts: Object.keys(toolCalls).map(toolCallId => ({ type: 'tool_call', toolCallId })), toolCalls, running: true, streaming: true })
+  const trace = elements(tree).find(node => node.type?.name === 'ExecutionTrace')
+  const step = elements(f.renderer(trace)()).find(node => node.type?.name === 'ToolStep')
+  const trigger = elements(f.renderer(step)()).find(node => node.type === 'CollapsibleTrigger' && node.props.className === 'execution-tool-trigger')
+  assert.equal(trigger.props['data-object'], true)
+  assert.equal(elements(trigger).find(node => node.props.className === 'execution-tool-name').props.children, '读取生成的图像')
+})
+
+test('tool icons reflect real operations and homogeneous or mixed program batches', () => {
+  const icon = (name: string, children: string[] = []) => {
+    const f = fixture()
+    const toolCalls = {
+      main: { id: 'main', name, status: 'completed', summary: '不根据这段文案猜图标', input: {} },
+      ...Object.fromEntries(children.map((name, index) => ['child' + index, { id: 'child' + index, name, status: 'completed', parentToolCallId: 'main', input: {} }])),
+    }
+    const tree = f.assistant({ parts: Object.keys(toolCalls).map(toolCallId => ({ type: 'tool_call', toolCallId })), toolCalls, running: true, streaming: true })
+    const trace = elements(tree).find(node => node.type?.name === 'ExecutionTrace')
+    const step = elements(f.renderer(trace)()).find(node => node.type?.name === 'ToolStep')
+    const marker = elements(f.renderer(step)()).find(node => node.props.className === 'execution-marker')
+    return elements(marker).find(node => node.type === 'Icon').props.icon
+  }
+  for (const [name, expected] of [
+    ['WebSearch', 'Search01Icon'], ['Grep', 'Search01Icon'], ['Glob', 'Search01Icon'],
+    ['Read', 'File01Icon'], ['Write', 'FileEditIcon'], ['Edit', 'FileEditIcon'],
+    ['Bash', 'ComputerTerminal01Icon'], ['PowerShell', 'ComputerTerminal01Icon'],
+    ['browser_builtin_open', 'Globe02Icon'], ['WebFetch', 'Globe02Icon'],
+    ['unknown_tool', 'Settings02Icon'],
+  ]) assert.equal(icon(name), expected, name)
+  assert.equal(icon('ExecuteCode', ['WebSearch']), 'Search01Icon')
+  assert.equal(icon('ExecuteCode', ['Read', 'Read']), 'File01Icon')
+  assert.equal(icon('ExecuteCode', ['Grep', 'Glob']), 'Search01Icon')
+  assert.equal(icon('ExecuteCode', ['Read', 'Bash']), 'Settings02Icon')
+  assert.equal(icon('ExecuteCode'), 'Settings02Icon')
 })
 
 test('file and web summaries navigate independently of tool details and retain the source session', () => {
@@ -184,11 +289,12 @@ test('file and web summaries navigate independently of tool details and retain t
   assert.equal(elements(renderStep({ name: 'Read', input: { file_path: 'cat.png' } }, false)()).some(node => node.props.className?.includes('execution-tool-link')), false)
 })
 
-test('program calls keep nested tools collapsed until explicitly opened', () => {
+test('program batches hide children until clicked and retain choices through updates and outer toggles', () => {
   const f = fixture()
   const toolCalls = {
     program: { id: 'program', name: 'ExecuteCode', status: 'in_progress' },
-    child: { id: 'child', name: 'Read', status: 'completed', parentToolCallId: 'program' },
+    child: { id: 'child', name: 'Read', status: 'completed', parentToolCallId: 'program', input: { file_path: '/repo/a.md' } },
+    child2: { id: 'child2', name: 'Edit', status: 'completed', parentToolCallId: 'program', input: { file_path: '/repo/b.tsx', old_string: 'before', new_string: 'after' } },
     second: { id: 'second', name: 'ExecuteCode', status: 'in_progress' },
     other: { id: 'other', name: 'Grep', status: 'in_progress', parentToolCallId: 'second' },
     plain: { id: 'plain', name: 'Bash', status: 'completed' },
@@ -200,27 +306,150 @@ test('program calls keep nested tools collapsed until explicitly opened', () => 
   const trace = { type: traceElement.type, props: { ...traceElement.props } }
   const render = f.renderer(trace)
   const steps = () => elements(render()).filter(node => node.type?.name === 'ToolStep')
-  const ids = () => steps().map(node => node.props.call.id)
+  const ids = () => steps().flatMap(node => [node.props.call.id, ...elements(f.renderer(node)()).filter(child => child.type?.name === 'ToolStep').map(child => child.props.call.id)])
   const program = () => steps().find(node => node.props.call.id === 'program')
-  assert.deepEqual(ids(), ['program', 'second', 'plain', 'orphan'])
+  const topLevel = ['program', 'second', 'plain', 'orphan']
+  assert.deepEqual(ids(), topLevel, '展开执行过程不自动展开批次')
   const collapsed = f.renderer(program())()
   assert.equal(collapsed.props.open, false)
+  assert.equal(elements(collapsed).some(node => node.type?.name === 'ToolStep'), false)
   assert.equal(elements(collapsed).find(node => node.type === 'CollapsibleTrigger').props.disabled, false, '没有详情但有内层调用时仍可展开')
   collapsed.props.onOpenChange(true)
-  assert.deepEqual(ids(), ['program', 'child', 'second', 'plain', 'orphan'])
+  assert.deepEqual(ids(), ['program', 'child', 'child2', 'second', 'plain', 'orphan'])
   assert.equal(f.renderer(program())().props.open, true)
+  const children = elements(f.renderer(program())()).filter(node => node.type?.name === 'ToolStep').map(node => f.renderer(node)())
+  assert.deepEqual(children.map(node => elements(node).find(row => row.props.className === 'execution-tool-summary').props.children), ['a.md', 'b.tsx'], '点击批次后显示真实子操作')
+  assert.ok(children.every(node => !node.props.open && !elements(node).some(row => row.type === 'ToolDetails')), '子操作详情仍各自默认收起')
   trace.props.block.steps.push({ index: parts.length, part: { type: 'tool_call', toolCallId: 'late' } })
   trace.props.toolCalls = { ...toolCalls, late: { id: 'late', name: 'Glob', status: 'in_progress', parentToolCallId: 'second' } }
-  assert.equal(ids().includes('late'), false, '流式追加调用不自动展开另一程序')
+  assert.equal(ids().includes('late'), false, '追加第二项操作也不自动展开未点击的批次')
+  assert.equal(f.renderer(steps().find(node => node.props.call.id === 'second'))().props.open, false, '新增工具行不展开批次详情')
   f.renderer(program())().props.onOpenChange(false)
-  assert.deepEqual(ids(), ['program', 'second', 'plain', 'orphan'])
+  assert.deepEqual(ids(), topLevel, '收起批次后移除其子操作')
   trace.props.running = false
   trace.props.current = false
   render()
   render().props.onOpenChange(true)
-  assert.deepEqual(ids(), ['program', 'second', 'plain', 'orphan'], '展开历史执行过程也不会自动展开程序')
+  assert.deepEqual(ids(), topLevel, '展开历史执行过程也不自动展开批次')
   f.renderer(program())().props.onOpenChange(true)
-  assert.equal(ids().includes('child'), true, '历史程序仍可手动展开')
+  assert.equal(ids().includes('child'), true, '用户点击后才能查看子操作')
+  render().props.onOpenChange(false)
+  assert.deepEqual(ids(), [])
+  render().props.onOpenChange(true)
+  assert.equal(ids().includes('child'), true, '外层收起再展开保留用户已打开的批次')
+  assert.equal(ids().includes('late'), false, '其他未点击批次仍收起')
+})
+
+test('single file operations expose their targets before expansion with or without an engine summary', () => {
+  for (const name of ['Read', 'Write', 'Edit']) for (const summary of [undefined, '已核对项目文件']) for (const navigation of [false, true]) {
+    const f = fixture()
+    const toolCalls = {
+      parent: { id: 'parent', name: 'ExecuteCode', status: 'in_progress', summary, input: { code: 'fixture source' } },
+      child: { id: 'child', name, status: 'completed', parentToolCallId: 'parent', input: { file_path: '/repo/src/App.tsx' }, output: 'done' },
+    }
+    const tree = f.assistant({
+      sessionId: 'source', cwd: '/repo', running: true, streaming: true,
+      parts: Object.keys(toolCalls).map(toolCallId => ({ type: 'tool_call', toolCallId })), toolCalls,
+      ...(navigation ? { onOpenWorkspaceFile: () => {} } : {}),
+    })
+    const trace = elements(tree).find(node => node.type?.name === 'ExecutionTrace')
+    const step = elements(f.renderer(trace)()).find(node => node.type?.name === 'ToolStep')
+    const rendered = f.renderer(step)()
+    const rows = elements(rendered)
+    assert.equal(rendered.props.open, false)
+    assert.equal(rows.some(node => node.type === 'ToolDetails'), false)
+    const target = rows.find(node => node.props.className?.includes('execution-tool-summary'))
+    assert.equal(target.props.children, 'src/App.tsx', name + ' 的对象不被小结替代')
+    const label = rows.find(node => node.props.className?.includes('execution-tool-name'))
+    assert.equal(label.props.children, summary || 'tools.actions.' + name.toLowerCase())
+    if (navigation) assert.equal(target.type, 'button')
+  }
+})
+
+test('program groups use real child descriptions, retain nested navigation and keep user choices across updates', () => {
+  const f = fixture()
+  const toolCalls = {
+    program: { id: 'program', name: 'ExecuteCode', title: 'ExecuteCode secret source', status: 'in_progress', input: { code: 'text("source")' } },
+    child: { id: 'child', name: 'Bash', status: 'in_progress', parentToolCallId: 'program', input: { command: 'pwd && ls', description: '查看工作目录' } },
+  }
+  const parts = Object.keys(toolCalls).map(toolCallId => ({ type: 'tool_call', toolCallId }))
+  const traceElement = elements(f.assistant({ parts, toolCalls, running: true, streaming: true })).find(node => node.type?.name === 'ExecutionTrace')
+  const trace = { ...traceElement, props: { ...traceElement.props } }
+  const renderTrace = f.renderer(trace)
+  const program = () => elements(renderTrace()).find(node => node.type?.name === 'ToolStep')
+  const label = (node: any) => elements(node).find(child => child.props.className === 'execution-tool-name').props.children
+  assert.equal(label(f.renderer(program())()), '查看工作目录')
+  assert.equal(JSON.stringify(f.renderer(program())()).includes('secret source'), false)
+  f.renderer(program())().props.onOpenChange(true)
+  const open = f.renderer(program())()
+  const nodes = elements(open)
+  assert.equal(nodes.some(node => node.type?.name === 'ToolStep'), false, '单操作不再重复子步骤标题')
+  const details = nodes.filter(node => node.type === 'ToolDetails')
+  assert.equal(details[0].props.call.input.command, 'pwd && ls')
+  assert.equal(details.length, 1, '单操作只挂一个技术详情入口')
+  assert.equal(details[0].props.recordCall.id, 'program', '原始批次技术信息合并到完整调用记录')
+  open.props.onOpenChange(false)
+  trace.props.toolCalls = { ...toolCalls, program: { ...toolCalls.program, summary: '检查目录', status: 'completed' } }
+  assert.equal(f.renderer(program())().props.open, false, '小结和状态更新不重开批次')
+  assert.equal(label(f.renderer(program())()), '检查目录')
+  renderTrace().props.onOpenChange(false)
+  trace.props.toolCalls = { ...trace.props.toolCalls, child: { ...toolCalls.child, output: 'new output' } }
+  assert.equal(renderTrace().props.open, false, '子步骤输出更新不重开外层过程')
+})
+
+test('a single write has one heading and expands directly to its original details', () => {
+  const f = fixture()
+  const toolCalls = {
+    parent: { id: 'parent', name: 'ExecuteCode', status: 'completed', summary: '写入文件 · 吐槽.txt', input: { code: 'write fixture' }, output: '{"output":"Created fixture","tool_calls":[]}' },
+    child: { id: 'child', name: 'Write', status: 'completed', parentToolCallId: 'parent', input: { file_path: '/repo/吐槽.txt', content: '保留完整写入内容' }, output: 'Created fixture' },
+  }
+  const traceNode = elements(f.assistant({ parts: Object.keys(toolCalls).map(toolCallId => ({ type: 'tool_call', toolCallId })), toolCalls, running: true, streaming: true })).find(node => node.type?.name === 'ExecutionTrace')
+  const trace = { ...traceNode, props: { ...traceNode.props } }
+  const renderTrace = f.renderer(trace)
+  const parent = () => elements(renderTrace()).find(node => node.type?.name === 'ToolStep')
+  f.renderer(parent())().props.onOpenChange(true)
+  const rendered = f.renderer(parent())()
+  assert.equal(elements(rendered).filter(node => node.props.className === 'execution-tool-name').length, 1)
+  assert.equal(elements(rendered).some(node => node.type?.name === 'ToolStep'), false)
+  const details = elements(rendered).filter(node => node.type === 'ToolDetails')
+  assert.equal(details[0].props.call, toolCalls.child)
+  assert.equal(details.length, 1)
+  assert.equal(details[0].props.recordCall, toolCalls.parent)
+  trace.props.toolCalls = { ...toolCalls, child: { ...toolCalls.child, status: 'failed' } }
+  assert.equal(elements(f.renderer(parent())()).find(node => node.props.className === 'execution-marker').props['data-status'], 'failed', '精简后仍展示子操作失败')
+  trace.props.toolCalls = { ...toolCalls, child: { ...toolCalls.child, name: 'Agent' } }
+  assert.equal(elements(f.renderer(parent())()).some(node => node.type === 'SubagentStep'), true, '子代理保留独立入口')
+  trace.props.toolCalls = toolCalls
+  const late = { id: 'late', name: 'Grep', status: 'completed', parentToolCallId: 'parent' }
+  trace.props.toolCalls = { ...toolCalls, late }
+  trace.props.block.steps = [...trace.props.block.steps, { index: 2, part: { type: 'tool_call', toolCallId: 'late' } }]
+  assert.equal(f.renderer(parent())().props.open, true, '新增第二项操作不丢失用户详情展开选择')
+  assert.equal(elements(f.renderer(parent())()).filter(node => node.type?.name === 'ToolStep').length, 2)
+})
+
+test('nested file steps retain workspace navigation with the original source session', () => {
+  const opened: unknown[] = []
+  const f = fixture()
+  const toolCalls = {
+    program: { id: 'program', name: 'ExecuteCode', status: 'in_progress', input: { code: 'await tools.Read({file_path:"/repo/a.md"})' } },
+    child: { id: 'child', name: 'Read', status: 'completed', parentToolCallId: 'program', input: { file_path: '/repo/a.md' }, output: 'file content' },
+  }
+  const tree = f.assistant({
+    sessionId: 'source-session', cwd: '/repo', running: true, streaming: true,
+    parts: Object.keys(toolCalls).map(toolCallId => ({ type: 'tool_call', toolCallId })), toolCalls,
+    onOpenWorkspaceFile: (...args: unknown[]) => opened.push(args),
+  })
+  const renderTrace = f.renderer(elements(tree).find(node => node.type?.name === 'ExecutionTrace'))
+  const parent = () => elements(renderTrace()).find(node => node.type?.name === 'ToolStep')
+  const renderParent = () => f.renderer(parent())()
+  elements(renderParent()).find(node => node.props.className?.includes('execution-tool-link')).props.onClick()
+  assert.deepEqual(opened, [['a.md', { origin: { sessionId: 'source-session', cwd: '/repo' }, mode: 'preview' }]])
+  assert.equal(renderParent().props.open, false, '点击文件仍不展开详情')
+  renderParent().props.onOpenChange(true)
+  assert.equal(elements(renderParent()).some(node => node.type?.name === 'ToolStep'), false)
+  const detail = elements(renderParent()).find(node => node.type === 'ToolDetails')
+  assert.equal(detail.props.call.id, 'child')
+  assert.equal(detail.props.sessionId, 'source-session')
 })
 
 test('generated videos stay visible outside the collapsed execution trace and belong only to their source message', () => {
@@ -287,7 +516,7 @@ test('generated images stay with the generation step and do not sink below later
   assert.deepEqual(waitingOrder, ['等待', 'image', '还没好'])
 })
 
-test('live tools stay open while thoughts require explicit expansion, and the trace collapses when activity ends', () => {
+test('live tools can stay manually collapsed across updates while thoughts remain independently expandable', () => {
   const f = fixture()
   const parts = [
     { type: 'text', text: 'Introduction' },
@@ -316,7 +545,15 @@ test('live tools stay open while thoughts require explicit expansion, and the tr
   const renderThought = f.renderer(thought)
   const liveThought = renderThought()
   assert.equal(liveThought.props.open, false)
-  assert.equal(elements(liveThought).some((node) => node.props?.className === 'running-node'), true)
+  assert.equal(elements(liveThought).some((node) => node.props?.className === 'running-node'), false)
+  assert.equal(elements(liveThought).find(node => node.props?.className === 'execution-thought-icon').props.icon, 'BulbIcon')
+  assert.equal(elements(liveThought).find(node => node.props?.className === 'execution-thought-icon').props.size, 18)
+  assert.equal(liveThought.props['data-active'], true)
+  thought.props.streaming = false
+  const finishedThought = renderThought()
+  assert.equal(elements(finishedThought).find(node => node.props?.className === 'execution-thought-icon').props.icon, 'BulbIcon')
+  assert.equal(finishedThought.props['data-active'], undefined)
+  thought.props.streaming = true
   assert.equal(elements(liveThought).some((node) => node.type === 'Markdown'), false)
   assert.equal(elements(liveThought).some(node => node.props?.className === 'execution-thought-preview'), false)
   assert.equal(JSON.stringify(liveThought).includes('Private work detail'), false, '折叠时不展示思考内容，包括悬停提示')
@@ -354,12 +591,12 @@ test('live tools stay open while thoughts require explicit expansion, and the tr
   assert.equal(render().props.open, true)
   expanded.props.onOpenChange(false)
   trace.props.block = blocks.groupAssistantParts([...parts, { type: 'thought', text: 'More reasoning streamed tail' }] as any, toolCalls)[1]
-  const stillOpen = render()
-  assert.equal(stillOpen.props.open, true, '活动中始终展开，不允许意外隐藏进度')
-  assert.equal(stillOpen.props['aria-busy'], true)
-  assert.equal(elements(stillOpen).find(node => node.props?.className === 'execution-summary').props.role, 'status')
-  assert.equal(elements(stillOpen).filter((node) => node.type === 'ol').length, 1)
-  assert.equal(elements(stillOpen).find(node => node.type === 'ActivityViewport').props.active, true)
+  const stillClosed = render()
+  assert.equal(stillClosed.props.open, false, '运行中主动收起后，新增内容不重新展开')
+  assert.equal(stillClosed.props['aria-busy'], true)
+  assert.equal(elements(stillClosed).find(node => node.props?.className === 'execution-summary').type, 'CollapsibleTrigger')
+  assert.equal(elements(stillClosed).filter(node => node.type === 'ol').length, 0)
+  assert.equal(elements(stillClosed).some(node => node.type === 'ActivityViewport'), false)
   const proseParts = [...parts, { type: 'thought', text: 'More reasoning streamed tail' }, { type: 'text', text: 'I will now install dependencies.' }]
   const prose = f.assistant({ parts: proseParts, toolCalls, running: true, streaming: true })
   Object.assign(trace.props, elements(prose).find((node) => node.type === trace.type).props)
@@ -435,7 +672,7 @@ test('mixed thought steps expand independently in live activity and history', ()
   }
 })
 
-test('a running step is a static node on a highlighted row, and turns into a tick when it completes', () => {
+test('operation icons stay stable while status changes and stale calls stop looking active', () => {
   const f = fixture()
   const parts = [{ type: 'tool_call', toolCallId: 'done' }, { type: 'tool_call', toolCallId: 'run' }]
   const calls = (status: string) => ({
@@ -453,18 +690,24 @@ test('a running step is a static node on a highlighted row, and turns into a tic
   }
   const marks = (step: any) => elements(step).filter((node) => node.props?.className === 'running-node').length
   const [finished, active] = steps('in_progress')
-  // 正在跑的那一步：根节点带 data-active（样式据此铺浅底），标记是静态的空心节点，不转圈
+  const icon = (step: any) => elements(elements(step).find(node => node.props.className === 'execution-marker')).find(node => node.type === 'Icon').props.icon
   assert.equal(active.props['data-active'], true)
-  assert.equal(marks(active), 1)
+  assert.equal(marks(active), 0)
+  assert.equal(icon(active), 'ComputerTerminal01Icon')
+  assert.equal(icon(finished), 'File01Icon')
   assert.equal(elements(active).some((node) => node.type === 'Spinner'), false)
   assert.equal(finished.props['data-active'], undefined)
   assert.equal(marks(finished), 0)
   const [, completed] = steps('completed')
+  assert.equal(icon(completed), icon(active))
   assert.equal(completed.props['data-active'], undefined)
   assert.equal(marks(completed), 0)
   // 回合结束后还挂着 in_progress 的调用不再算进行中
   const [, stale] = steps('in_progress', false)
   assert.equal(stale.props['data-active'], undefined)
+  const [, failed] = steps('failed')
+  assert.equal(icon(failed), 'Alert02Icon')
+  assert.equal(elements(failed).find(node => node.props.className === 'execution-marker').props['data-status'], 'failed')
 })
 
 test('failed calls are marked on their own rows, not counted again in the trace heading', () => {
@@ -495,10 +738,13 @@ test('the batch summary takes the sub-heading slot from the call count, leaving 
     const pick = (className: string) => elements(rendered).find((node) => node.props?.className === className)
     return { label: pick('execution-summary-label'), count: pick('execution-summary-count'), detail: pick('execution-summary-detail') }
   }
-  // 小结没到（或引擎生成失败、开关关掉）时维持原样：固定标签 + 调用次数
+  // 小结没到（或引擎生成失败、开关关掉）时显示固定标签和同行小号数量。
   const before = row(plain)
   assert.equal(before.label.props.children.props.children, 'session.executionProcess')
-  assert.equal(before.count.props.children, 'session.executionCalls')
+  assert.equal(before.count.type, 'span')
+  assert.equal(elements(before.count).find(node => String(node.props['aria-hidden']) === 'true').props.children, 2)
+  assert.equal(elements(before.count).find(node => node.props.className === 'sr-only').props.children, 'session.executionCalls')
+  assert.equal(before.count.props.title, 'session.executionCalls')
   assert.equal(before.detail, undefined)
   // 小结到了就占掉调用次数那个位置，标签不动；挂 title 供悬停看全文，超长由 CSS 省略
   const summarised = {

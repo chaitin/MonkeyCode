@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 共享主题的字号与控件高度，以及会话步骤和工具详情的 DOM 结构。
- * [OUTPUT]: 按需展开的思考、扫光标题与工具的 208px 跟随视口、完成后可折叠的摘要，以及 26px 步骤、独立文件/网址导航按钮与工具详情。
+ * [OUTPUT]: 可随时收起的执行摘要、扫光标题与工具的 208px 跟随视口、按操作分组的批次，以及 26px 步骤、18px 图标与 2px 行间留白、图标间固定两段且两端各留 2px 空隙的淡虚线，磨砂灰单独增强可见度、思考灯泡、左侧操作类型图标、总览、步骤、结果与技术详情统一悬浮渐显的文字后置展开箭头、操作说明优先、路径按剩余宽度省略的独立文件/网址导航按钮、单操作直接展开详情、执行结果默认收起并可独立展开，图标表示状态且多项数量在标题后在文字右下角以同一行的小下标数字显示。
  * [POS]: 会话执行过程的样式入口，由 AssistantMessage 引入，供思考、工具和子代理步骤共用。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -42,11 +42,6 @@
   flex-shrink: 0;
   white-space: nowrap;
 }
-.execution-trace[data-working] > div.execution-summary {
-  cursor: default;
-  background: transparent;
-  color: inherit;
-}
 .execution-viewport {
   min-width: 0;
 }
@@ -79,8 +74,7 @@
 @media (hover: none) {
   .execution-toggle-hint { opacity: 1; }
 }
-/* 副标题位：调用次数或引擎给的小结。小结长度不受控，min-width:0 让它先于标签被压缩并省略 */
-.execution-summary-count,
+/* 引擎给的小结长度不受控，min-width:0 让它先于标签被压缩并省略 */
 .execution-summary-detail {
   display: inline-block;
   min-width: 0;
@@ -90,14 +84,9 @@
   opacity: 0.75;
   white-space: nowrap;
 }
-.execution-summary-count::before {
-  content: '·';
-  margin-right: 7px;
-  opacity: 0.6;
-}
 .execution-chevron {
   flex-shrink: 0;
-  transition: transform 140ms;
+  transition: transform 140ms, opacity 140ms;
 }
 .execution-chevron[data-open] {
   transform: rotate(90deg);
@@ -123,38 +112,47 @@
 .execution-step[data-nested] {
   margin-left: 18px;
 }
-/* 连接线只画在节点之间：从这一步节点的下沿画到下一步节点的上沿，最后一步不画，首尾都不冒头。
+/* 连接线只画在节点之间，两端各留 2px 空隙，最后一步不画，首尾都不冒头。
    线不从节点底下穿过，节点不用垫底色遮线，放在弹窗这类别的底色上也不会露出方块。
    横向落在步骤节点中心。 */
 .execution-step:not(:last-child) {
-  /* 自己包住子元素的外边距（比如展开详情的下边距），下一步紧贴着这一步，线的终点才算得准。
+  /* 包住子元素外边距并在步骤间留白，使连线终点仍与下一节点保持间隔。
      最后一步不画线，照旧让外边距和后面的内容合并，下方间距保持原样。 */
   display: flow-root;
+  padding-bottom: 2px;
 }
 .execution-step:not(:last-child)::before {
   content: '';
   position: absolute;
-  /* 连线起止由同一行高计算，分别贴住当前节点下沿和下一节点上沿。 */
-  top: calc((var(--execution-step-height) + 14px) / 2);
-  bottom: calc((14px - var(--execution-step-height)) / 2);
-  /* 节点 left -26px + 宽 14px 的一半 */
+  /* 10px 节点间隙两端各空 2px；中间 6px 固定为两段 2px 短线，不依赖边框的自动分段。 */
+  top: calc((var(--execution-step-height) + 18px) / 2 + 2px);
+  bottom: calc((18px - var(--execution-step-height)) / 2 + 2px);
+  /* 节点 left -28px + 宽 18px 的一半 */
   left: -19px;
-  border-left: 1px solid var(--border);
+  width: 1px;
+  background: repeating-linear-gradient(to bottom, var(--muted-foreground) 0, var(--muted-foreground) 2px, transparent 2px, transparent 4px);
+  opacity: 0.4;
   pointer-events: none;
+}
+:root[data-theme='textured-gray'] .execution-step:not(:last-child)::before {
+  opacity: 0.7;
 }
 .execution-marker {
   position: absolute;
-  left: -26px;
-  top: calc((var(--execution-step-height) - 14px) / 2);
+  left: -28px;
+  top: calc((var(--execution-step-height) - 18px) / 2);
   display: grid;
   place-items: center;
-  width: 14px;
-  height: 14px;
+  width: 18px;
+  height: 18px;
   color: var(--muted-foreground);
 }
 .execution-marker > svg {
-  width: 12px;
-  height: 12px;
+  width: 18px;
+  height: 18px;
+}
+.execution-marker[data-status='running'] {
+  color: var(--primary-text);
 }
 .execution-marker[data-status='failed'] {
   color: var(--destructive);
@@ -165,6 +163,17 @@
   height: 5px;
   border-radius: 50%;
   background: color-mix(in oklab, var(--muted-foreground) 50%, var(--background));
+}
+.execution-thought-icon {
+  flex-shrink: 0;
+}
+/* 放大纯思考图标时，保留原图标中心与标题起点。 */
+.execution-summary[data-thought] > .execution-thought-icon {
+  margin: 0 -2px;
+}
+.execution-thought[data-active] > .execution-marker,
+.execution-trace[data-working] > .execution-summary[data-thought] > .execution-thought-icon {
+  color: var(--primary-text);
 }
 .execution-thought-label {
   flex-shrink: 0;
@@ -202,7 +211,7 @@
 .execution-tool-trigger:disabled {
   cursor: default;
 }
-/* 进行态由静态蓝色节点和文字表达，步骤行不再增加一层底色。 */
+/* 进行态由高亮操作图标和文字表达，步骤行不再增加一层底色。 */
 .execution-tool[data-active] > .execution-tool-trigger {
   color: var(--foreground);
 }
@@ -244,13 +253,20 @@
   outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
-/* 窄栏先压缩动作名，避免文件和网址被挤成零宽而无法点击。 */
+/* 先保留操作说明；超长说明仍为对象导航与后置箭头预留位置。 */
 .execution-tool-navigation > .execution-tool-name {
-  flex-shrink: 1;
+  flex: 0 0 auto;
   min-width: 0;
+  max-width: calc(100% - 24px);
 }
-.execution-tool-navigation > .execution-tool-link {
-  flex: 1 1 auto;
+.execution-tool-trigger[data-object] > .execution-tool-name {
+  flex: 0 0 auto;
+  min-width: 0;
+  max-width: calc(100% - 48px);
+}
+.execution-tool-trigger[data-object] > .execution-tool-summary { min-width: 16px; }
+.execution-tool-navigation > .execution-tool-summary.execution-tool-link {
+  flex: 0 1 auto;
   min-width: 16px;
 }
 .execution-tool-link:hover,
@@ -263,15 +279,15 @@
   align-items: center;
   justify-content: flex-end;
   flex: 0 0 12px;
-  margin-left: auto;
+  margin-left: 0;
   align-self: stretch;
 }
 .execution-tool-expand > .execution-chevron {
   opacity: 0;
 }
 .execution-tool-navigation:hover .execution-chevron,
-.execution-tool-navigation:focus-within .execution-chevron,
-.execution-tool-expand > .execution-chevron[data-open] {
+.execution-tool-navigation > button:focus-visible ~ .execution-tool-expand > .execution-chevron,
+.execution-tool-expand:focus-visible > .execution-chevron {
   opacity: 0.65;
 }
 @media (hover: none) {
@@ -292,16 +308,36 @@
   font-family: var(--font-mono);
   font-weight: 400;
 }
+.execution-summary > .execution-chevron,
 .execution-tool-trigger > .execution-chevron {
-  margin-left: auto;
   opacity: 0;
 }
+.execution-tool[data-program] > .execution-tool-trigger:not(.execution-tool-navigation):not([data-object]) > .execution-tool-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: none;
+}
+.execution-summary-count,
+.execution-operation-count {
+  flex-shrink: 0;
+  align-self: center;
+  /* 相对文字轻微下沉，不按整行高度贴底。 */
+  position: relative;
+  top: 0.3em;
+  margin: 0 0 0 -4px;
+  color: var(--muted-foreground);
+  font-size: 10px;
+  line-height: 1;
+}
+.execution-program-steps { margin-top: 2px; }
+.execution-summary:hover > .execution-chevron,
+.execution-summary:focus-visible > .execution-chevron,
 .execution-tool-trigger:hover > .execution-chevron,
-.execution-tool-trigger:focus-visible > .execution-chevron,
-.execution-tool-trigger > .execution-chevron[data-open] {
+.execution-tool-trigger:focus-visible > .execution-chevron {
   opacity: 0.65;
 }
 @media (hover: none) {
+  .execution-summary > .execution-chevron,
   .execution-tool-trigger > .execution-chevron { opacity: 0.65; }
 }
 .execution-tool-details {
@@ -402,6 +438,11 @@
   cursor: pointer;
 }
 .tool-call-details > summary::-webkit-details-marker { display: none; }
+.tool-call-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .tool-call-details > summary > svg { flex-shrink: 0; }
 .tool-call-details[open] > summary > svg { transform: rotate(90deg); }
 .tool-call-details > summary:focus-visible {
@@ -608,6 +649,40 @@
   margin-bottom: 3px;
   color: var(--muted-foreground);
   font-size: var(--text-xs);
+}
+.tool-result-details > summary {
+  list-style: none;
+  cursor: pointer;
+}
+.tool-result-details > summary::-webkit-details-marker { display: none; }
+.tool-result-details:not([open]) > .tool-section-heading { margin-bottom: 0; }
+.tool-result-details > .tool-section-heading > .tool-result-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.tool-disclosure-chevron {
+  flex-shrink: 0;
+  opacity: 0;
+  transition: transform 140ms, opacity 140ms;
+}
+.tool-result-details > summary:hover .tool-disclosure-chevron,
+.tool-result-details > summary:focus-visible .tool-disclosure-chevron,
+.tool-call-details > summary:hover > .tool-disclosure-chevron,
+.tool-call-details > summary:focus-visible > .tool-disclosure-chevron {
+  opacity: 0.65;
+}
+@media (hover: none) {
+  .tool-disclosure-chevron { opacity: 0.65; }
+}
+.tool-result-details[open] > summary .tool-result-chevron { transform: rotate(90deg); }
+.tool-result-details > summary:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tool-disclosure-chevron { transition: none; }
 }
 .tool-copy {
   flex-shrink: 0;

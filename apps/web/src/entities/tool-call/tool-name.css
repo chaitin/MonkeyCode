@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 工具名称、原始参数和目录条目的 DOM 结构与共享主题。
- * [OUTPUT]: 工具名称的单行省略、详情横向滚动和目录摘要样式。
+ * [OUTPUT]: 工具名称的单行省略、详情横向滚动和目录摘要样式，目录箭头紧跟文字且悬浮或键盘聚焦显示。
  * [POS]: 工具身份的共享样式；会话步骤可覆盖文字色以区分摘要与正文。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -56,8 +56,17 @@
 .tool-catalog-item > summary::-webkit-details-marker { display: none; }
 .tool-catalog-item > summary > svg {
   flex-shrink: 0;
-  margin-left: auto;
+  opacity: 0;
   color: var(--muted-foreground);
+  transition: transform 140ms, opacity 140ms;
+}
+.tool-catalog-item > summary:hover > svg,
+.tool-catalog-item > summary:focus-visible > svg { opacity: 0.65; }
+@media (hover: none) {
+  .tool-catalog-item > summary > svg { opacity: 0.65; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tool-catalog-item > summary > svg { transition: none; }
 }
 .tool-catalog-item[open] > summary > svg { transform: rotate(90deg); }
 .tool-catalog-item > summary:focus-visible {
