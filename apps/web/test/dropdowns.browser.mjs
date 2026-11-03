@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 真实下拉验收页、生产样式及本机 Chromium。
- * [OUTPUT]: 验证冰川蓝/质感灰的按钮、列表、选中/禁用/焦点及真实定位在尺寸上一致；磨砂灰保留凸起阴影，冰川蓝用实色细线且不能有模糊半径。图片容器输入框的模型名和比例入口保持平整。
- * [POS]: node apps/web/test/dropdowns.browser.mjs；截图保存到临时目录。
+ * [OUTPUT]: 验证浏览器菜单按内容撑宽且不折行；验证冰川蓝/质感灰的按钮、列表、选中/禁用/焦点及真实定位在尺寸上一致；磨砂灰保留凸起阴影，冰川蓝用实色细线且不能有模糊半径。图片容器输入框的模型名和比例入口保持平整。
+ * [POS]: node apps/web/test/dropdowns.browser.mjs；加 --browser-menu-only 仅验收浏览器菜单；截图保存到临时目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import assert from 'node:assert/strict'
@@ -66,7 +66,8 @@ try {
       assert.notEqual(current.background, reference.background, `${label} 应保留各自主题底色`)
     } else shapes.set(key, current)
   }
-  for (const width of [1000, 360]) for (activeTheme of ['textured-gray', 'century-blue']) {
+  const browserMenuOnly = process.argv.includes('--browser-menu-only')
+  if (!browserMenuOnly) for (const width of [1000, 360]) for (activeTheme of ['textured-gray', 'century-blue']) {
     await page.setViewportSize({ width, height: 760 })
     await page.goto(new URL(`/test/dropdown-preview.html?theme=${activeTheme}`, server.resolvedUrls.local[0]).href)
     const trigger = page.getByRole('combobox', { name: '默认选择框', exact: true })
@@ -225,8 +226,31 @@ try {
       await close()
     }
   }
+  for (const width of [360, 1000]) for (const label of ['导入本机 Cookie', 'Import local cookies']) {
+    await page.setViewportSize({ width, height: 760 })
+    await page.goto(new URL(`/test/dropdown-preview.html?browser-menu&theme=light&label=${encodeURIComponent(label)}`, server.resolvedUrls.local[0]).href)
+    const more = page.getByRole('button', { name: '更多', exact: true })
+    await more.click()
+    const menu = page.locator('[data-slot="dropdown-menu-content"][data-open]')
+    await settle(menu)
+    const box = await contained(menu)
+    assert.ok(box.width >= 192, '浏览器菜单至少 192px，不能沿用图标按钮宽度')
+    const triggerBox = await bounds(more)
+    assert.ok(Math.abs(box.x + box.width - triggerBox.x - triggerBox.width) <= 1, '菜单保持右侧对齐')
+    const rows = await menu.getByRole('menuitem').evaluateAll(items => items.map(item => {
+      const range = document.createRange()
+      range.selectNodeContents(item)
+      return { lines: range.getClientRects().length, fits: item.scrollWidth <= item.clientWidth }
+    }))
+    assert.equal(rows.length, 4)
+    assert.ok(rows.every(row => row.lines === 1 && row.fits), '所有选项必须完整单行显示，不能折行或截断')
+    await page.screenshot({ path: join(output, `browser-menu-${width}-${label.startsWith('Import') ? 'en' : 'zh'}.png`) })
+    await menu.getByRole('menuitem', { name: '刷新', exact: true }).click()
+    await menu.waitFor({ state: 'hidden' })
+  }
   assert.deepEqual(errors, [], '验收页不能出现运行时错误')
-  console.log(`通过：冰川蓝/质感灰尺寸、圆角和间距一致，冰川蓝不再使用模糊阴影；真实表单/媒体/自定义模型、菜单及子菜单、桌面/窄窗口、边缘翻转、滚动、长列表、模态、顶层与焦点正常，基础主题保持不变。截图：${output}`)
+  console.log(`浏览器菜单通过：中英文标签、桌面/窄窗、右侧对齐、完整单行与点击关闭。截图：${output}`)
+  if (!browserMenuOnly) console.log(`通过：冰川蓝/质感灰尺寸、圆角和间距一致，冰川蓝不再使用模糊阴影；真实表单/媒体/自定义模型、菜单及子菜单、桌面/窄窗口、边缘翻转、滚动、长列表、模态、顶层与焦点正常，基础主题保持不变。截图：${output}`)
 } finally {
   await browser?.close()
   await server.close()

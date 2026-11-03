@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 React、共享 UI、Hugeicons 图标、BrowserState 与调用方注入的浏览器动作。
- * [OUTPUT]: 提供 DesignBrowserChrome、BrowserTabs 与 BrowserLoginOffer；页签行接入统一主区导航，PPT 精简模式保留导航入口和面板关闭按钮；加号后不放标签列表下拉，关闭仍在行尾。只剩一个标签也显示关闭，点关闭由面板清回起始页。登录导入气泡由浏览器面板挂到右下角，不放进工具栏；三点菜单可导入本机 Cookie。
+ * [OUTPUT]: 提供 DesignBrowserChrome、BrowserTabs 与 BrowserLoginOffer；页签行接入统一主区导航，PPT 精简模式保留导航入口和面板关闭按钮；加号后不放标签列表下拉，关闭仍在行尾。只剩一个标签也显示关闭，点关闭由面板清回起始页。登录导入气泡由浏览器面板挂到右下角，不放进工具栏；三点菜单可导入本机 Cookie，菜单按内容撑宽且选项不折行。
  * [POS]: workspace 浏览器工具栏；只展示状态和触发回调，不创建原生视图。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -70,7 +70,7 @@ export function DesignBrowserChrome({ state, url, addressRef, tabs, activeTabId,
           <DropdownMenuTrigger render={<Button type="button" variant="ghost" size="icon-xs" className="design-browser-more" aria-label="更多" title="更多" />}>
             <HugeiconsIcon icon={MoreHorizontalIcon} size={16} />
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
+          <DropdownMenuContent align="end" className="w-max min-w-48 whitespace-nowrap">
             {onImportCookies && <DropdownMenuItem disabled={!canLeave || importing} onClick={onImportCookies}>{importCookiesLabel}</DropdownMenuItem>}
             <DropdownMenuItem disabled={!canLeave} onClick={onCopy}>复制链接</DropdownMenuItem>
             <DropdownMenuItem disabled={!canLeave} onClick={onOpenExternal}>在系统浏览器中打开</DropdownMenuItem>

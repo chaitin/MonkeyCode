@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖宿主 browser 接口与能力范围、React 状态和 NativeViewport。
- * [OUTPUT]: 提供 BrowserPane，恢复标签且不重放旧导航；消费宿主前台新页的选中通知，后台新页只加入标签栏；同步原生关闭，并合并恢复期间的标签增删；设计浏览器注入统一左上角导航，PPT 隐藏浏览器页签。登录导入气泡默认不出现，用户提交新地址且该页加载完成后才出现，关掉后不再自动出现。地址栏加号后的三点菜单可手动导入本机 Cookie。只剩一个标签时关闭它会清回起始页，不拒绝关闭。
+ * [OUTPUT]: 提供 BrowserPane，恢复标签且不重放旧导航；消费宿主前台新页的选中通知，后台新页只加入标签栏；同步原生关闭，并合并恢复期间的标签增删；设计浏览器注入统一左上角导航，PPT 隐藏浏览器页签。登录导入气泡默认不出现，用户提交新地址且该页加载完成后才出现，关掉后不再自动出现。地址栏加号后的三点菜单可手动导入本机 Cookie，菜单按内容撑宽且选项不折行。只剩一个标签时关闭它会清回起始页，不拒绝关闭。
  * [POS]: workspace 浏览器入口；展示动作交给宿主，工具栏交给 DesignBrowserChrome，空白页以紧凑目录展示 browser-inspiration 站点。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -453,7 +453,7 @@ export function BrowserPane({ scope, active, navigation, variant = 'workspace', 
           <DropdownMenuTrigger render={<Button type="button" variant="ghost" size="icon-xs" aria-label={t('workspace.browser.more')} title={t('workspace.browser.more')} />}>
             <HugeiconsIcon icon={MoreHorizontalIcon} size={14} />
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
+          <DropdownMenuContent align="end" className="w-max min-w-48 whitespace-nowrap">
             <DropdownMenuItem disabled={!state?.url || state.url === 'about:blank' || importing} onClick={importChrome}>{t('workspace.browser.importCookies')}</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>}
