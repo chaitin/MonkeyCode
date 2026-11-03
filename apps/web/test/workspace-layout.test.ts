@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖工作台壳、真实面板注册、品牌 hook 与 DOM 替身。
- * [OUTPUT]: 验证远程画布启用可见但禁用且不影响本机，验证普通会话稳定圆角容器、工作区开关保留草稿，首页/设计会话不重复套框，标题同步。
+ * [OUTPUT]: 验证远程画布启用可见但禁用且不影响本机，验证创建中与普通会话交接共用稳定圆角容器、工作区开关保留草稿，首页/设计会话不重复套框，标题同步。
  * [POS]: 工作台组合层回归；会话、退出弹窗与原生视图由替身隔离。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -51,6 +51,7 @@ const { createRoot } = await import('react-dom/client')
 const panels = await import('react-resizable-panels')
 let visible = false
 let sessionId = 's'
+let creatingId = ''
 let designSession = false
 let remote = false
 let workspaceTool = 'browser'
@@ -79,7 +80,7 @@ const dependencies: Record<string, unknown> = {
   react: React,
   'react/jsx-runtime': require('react/jsx-runtime'),
   'react-resizable-panels': panels,
-  'react-router': { useNavigate: () => () => {}, Outlet: () => React.createElement('textarea', { defaultValue: 'Draft' }) },
+  'react-router': { useNavigate: () => () => {}, useMatch: (pattern: string) => { assert.equal(pattern, '/sessions/creating/:id'); return creatingId ? { params: { id: creatingId } } : null }, Outlet: () => React.createElement('textarea', { defaultValue: 'Draft' }) },
   // Provider 替身只保留 style：侧栏宽度是以 CSS 变量传下去的
   '@monkeyai/ui/components/sidebar': { SidebarProvider: ({ children, style }: React.PropsWithChildren<{ style?: React.CSSProperties }>) => React.createElement('div', { 'data-shell': true, style }, children), SidebarInset: Wrapper },
   '@/features/auth/LogoutDialog': { LogoutDialog: Empty },
@@ -190,6 +191,35 @@ for (const initiallyVisible of [false, true]) {
     assert.deepEqual(layout(), { conversation: 100 })
   })
 }
+
+test('创建中页面与真实会话共用圆角容器，交接时不改变外框', async t => {
+  const container = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(container)
+  sessionId = ''
+  creatingId = 'pending'
+  designSession = false
+  visible = false
+  t.after(async () => {
+    await React.act(async () => root.unmount())
+    container.remove()
+    sessionId = 's'
+    creatingId = ''
+  })
+  const render = () => React.act(async () => root.render(React.createElement(module.exports.AppShell)))
+  await render()
+  const stage = container.querySelector('.workspace-stage.is-single')
+  const card = container.querySelector('.workspace-stage-card')
+  assert.ok(stage, '创建中页面也使用正式对话的边距')
+  assert.ok(card, '创建中页面也使用正式对话的圆角外框')
+  assert.equal(container.querySelector('.workspace-chat-dock'), null, '创建中不显示工作区抓手')
+  const content = container.querySelector('textarea')
+  creatingId = ''
+  sessionId = 's'
+  await render()
+  assert.equal(container.querySelector('.workspace-stage.is-single'), stage)
+  assert.equal(container.querySelector('.workspace-stage-card'), card, '交接只替换页面，不替换外框')
+  assert.equal(container.querySelector('textarea'), content)
+})
 
 for (const kind of ['home', 'design'] as const) {
   test(`${kind} keeps its own surface without an extra conversation frame`, async t => {

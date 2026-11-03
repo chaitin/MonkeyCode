@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实创建中页面、交接状态与受控路由。
- * [OUTPUT]: 验证立即展示原文附件与禁用的共享输入框、成功替换路由且交接期间不误回首页、真实路由落地回收、失败原位保留和离开后不抢导航。
+ * [OUTPUT]: 验证创建中沿用正式会话的导航占位、日期分隔、消息留白与页头入口，立即展示原文附件与禁用的共享输入框、成功替换路由且交接期间不误回首页、真实路由落地回收、失败原位保留和离开后不抢导航。
  * [POS]: 创建中对话页行为回归；页面自身不发请求，重挂不会重复创建。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -23,7 +23,8 @@ async function fixture(t: any, realRouting = false) {
     '@hugeicons/react': { HugeiconsIcon: () => React.createElement('svg') },
     '@hugeicons/core-free-icons': new Proxy({}, { get: () => [] }),
     '@monkeyai/ui/components/button': { Button: ({ variant, size, ...props }: any) => React.createElement('button', props) },
-    '@/shared/layout/PageHeader': { PageHeader: ({ title }: any) => React.createElement('header', null, title) },
+    '@/shared/layout/PageHeader': { PageHeader: ({ title, sidebarTrigger }: any) => React.createElement('header', { 'data-sidebar-trigger': String(sidebarTrigger) }, title) },
+    '@/features/sessions/MessageMetadata': { MessageDateSeparator: ({ at }: any) => React.createElement('div', { className: 'message-date-separator', 'data-at': at }) },
     '@/shared/errors': { friendlyError: (error: string) => error, notifyError() {}, isReportedError: () => false },
     '@/shared/notify-error': { notifyError() {} },
     '@/services/host': { host: { kind: 'electron', platform: 'darwin' }, windowTarget: () => undefined },
@@ -63,6 +64,13 @@ test('请求尚未返回时已展示原文和附件，并显示创建状态', as
   assert.equal(f.container.querySelector('[role="status"]')?.textContent, 'composer.activity.creating')
   assert.equal(f.navigations.length, 0)
   assert.ok(f.container.querySelector('[data-local="true"]'))
+  assert.ok(f.container.querySelector('.chat-body > .conversation-outline[aria-hidden="true"]'), '与正式会话保留相同导航列')
+  const column = f.container.querySelector('.chat-scroll > .chat-column')!
+  assert.ok(column.classList.contains('gap-4') && column.classList.contains('py-6'), '消息列间距与正式会话一致')
+  assert.ok(column.firstElementChild?.classList.contains('chat-sentinel'))
+  assert.ok(column.lastElementChild?.classList.contains('chat-sentinel'))
+  assert.equal(Number(column.querySelector('.message-date-separator')?.getAttribute('data-at')), f.creations.useSessionCreations.getState().entries[f.token].createdAt)
+  assert.equal(f.container.querySelector('header')?.getAttribute('data-sidebar-trigger'), 'false', '不额外插入侧栏按钮挤动标题')
   const composer = f.container.querySelector('.conversation-composer')!
   assert.ok(composer, '创建期间保留真实共享输入框')
   assert.equal(composer.querySelector<HTMLTextAreaElement>('textarea')?.value, '', '已发送的原文不能再次填入输入框')

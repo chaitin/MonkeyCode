@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实输入框、工作台、首页和会话页及活动动效样式，以及隔离的模型与运行时夹具。
- * [OUTPUT]: 提供控件、home、session、design-session 场景；media-models 提供媒体分类目录，idle 提供空闲会话；devices 支持开关、别名保存、many-devices 密集列表与 installer=ready，保留主题、语言、侧栏和 background 偏好恢复。
+ * [OUTPUT]: 提供控件、home、session、session-creation、design-session 场景；media-models 提供媒体分类目录，idle 提供空闲会话；session-creation 用同一首条消息核对交接位置并通过预览事件完成创建；devices 支持开关、别名保存、many-devices 密集列表与 installer=ready，保留主题、语言、侧栏和 background 偏好恢复。
  * [POS]: test 的浏览器验收入口；真实页面只替换数据与宿主，背景验收在隔离浏览器中持久化。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -144,7 +144,7 @@ function Preview() {
 const scene = params.get('scene')
 let routes = [{ path: '/', element: createElement(Preview) }]
 let initialEntries = ['/']
-if (scene === 'home' || scene === 'session' || scene === 'design-session') {
+if (scene === 'home' || scene === 'session' || scene === 'session-creation' || scene === 'design-session') {
   const { useSessions } = await import('../src/features/sessions/store')
   const { useProjects } = await import('../src/features/projects/store')
   const { usePrefs } = await import('../src/shared/prefs/store')
@@ -161,6 +161,11 @@ if (scene === 'home' || scene === 'session' || scene === 'design-session') {
       { id: 'queued-1', text: '加上计分和重新开始按钮', attachments: [] },
       { id: 'queued-2', text: '支持方向键控制', attachments: [] },
     ] },
+  }
+  if (scene === 'session-creation') {
+    view.status = 'idle'
+    view.messages = view.messages.slice(0, 1)
+    view.queue = { paused: false, messages: [] }
   }
   if (scene === 'design-session') {
     view.title = '设计任务输入区预览'
@@ -223,12 +228,21 @@ if (scene === 'home' || scene === 'session' || scene === 'design-session') {
   const { AppShell } = await import('../src/app/shell/AppShell')
   const { HomePage } = await import('../src/pages/HomePage')
   const { SessionPage } = await import('../src/pages/SessionPage')
+  const { SessionCreationPage } = await import('../src/pages/SessionCreationPage')
+  const { beginSessionCreation, updateSessionCreation } = await import('../src/features/sessions/creation')
   const pageRoutes = [{ path: '/', element: createElement(AppShell), children: [
     { index: true, element: createElement(HomePage) },
+    { path: 'sessions/creating/:id', element: createElement(SessionCreationPage) },
     { path: 'sessions/:id', element: createElement(SessionPage) },
   ] }]
   routes = pageRoutes
   initialEntries = [scene === 'home' ? '/' : '/sessions/preview-session']
+  if (scene === 'session-creation') {
+    const text = view.messages[0]!.parts.flatMap(part => part.type === 'text' ? [part.text] : []).join('\n')
+    const token = beginSessionCreation({ text, attachments: [], returnTo: '/', mode: view.mode, modelName: models[0]!.display_name })
+    initialEntries = [`/sessions/creating/${token}`]
+    window.addEventListener('preview:finish-session-creation', () => updateSessionCreation(token, { sessionId: view.id }), { once: true })
+  }
 }
 const router = createMemoryRouter(routes, { initialEntries })
 const content = createElement(Fragment, null, createElement('div', { className: 'app-titlebar', 'aria-hidden': true }), createElement(TooltipProvider, null, createElement(RouterProvider, { router })))
