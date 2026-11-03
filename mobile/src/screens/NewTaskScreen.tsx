@@ -1,8 +1,8 @@
 /**
  * [INPUT]: 依赖 store/sessions 的运行时与 createSession、store/devices 的设备名、
  *          session/models 的模型目录、主题 token 与 toast。
- * [OUTPUT]: 新建任务页（原型 06）：项目/目录二选一、描述、能力 chips、附件、
- *           模型行、底部权限提示与「开始任务」。
+ * [OUTPUT]: 新建任务页（原型 06）：项目/目录二选一、描述、附件、
+ *           模型行与底部「开始任务」。
  * [POS]: 底部「＋ 新建任务」的落地页；提交后建会话、把描述作为首条消息发出，再进对话页。
  * [PROTOCOL]: 项目与目录互斥，最终都落到 session/new 的 cwd（项目取 project.cwd，
  *             目录取所选绝对路径）；选了项目时同时把 project.id 透传到
@@ -57,31 +57,15 @@ import {
   useSessions,
 } from '../store/sessions';
 import { Icon } from '../ui/Icon';
-import { IconGlyph } from '../ui/IconGlyph';
 import { monoFont, type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 import { showToast } from '../ui/toast';
 
 const log = createLogger('new-task');
 
-/** 本阶段能力选择未接入，统一用同一句提示，避免假装有数据。 */
-const CAPABILITY_HINT = '能力选择待接入';
-
-/** 底部固定提示：权限模式由执行设备控制，本页只展示。 */
-export const PERMISSION_HINT = '权限模式：自动执行 · 可在输入框左下角调整';
-
 /** 描述框占位文案（与原型一致）。 */
 export const DESCRIPTION_PLACEHOLDER =
   '描述你想让 Agent 完成的事，或粘贴一段报错';
-
-/** 能力行：本阶段只有标签，不带数字——数字必须来自真实选择，不能编。 */
-const CAPABILITY_CHIPS = [
-  { label: '专家' },
-  { label: '技能' },
-  { label: '规则' },
-  // 「更多」前面是图标而不是全角加号：全角「＋」在不同系统字体里宽度差一倍
-  { label: '更多', glyph: 'plus' as const },
-];
 
 export interface NewTaskScreenProps {
   machineId: string;
@@ -576,27 +560,6 @@ export function NewTaskScreen({
           </View>
         </View>
 
-        <View style={styles.chipsRow} accessibilityRole="toolbar">
-          {CAPABILITY_CHIPS.map(chip => (
-            <HapticPressable
-              key={chip.label}
-              testID={`new-task-chip-${chip.label}`}
-              accessibilityRole="button"
-              accessibilityLabel={chip.label}
-              onPress={() => showToast(CAPABILITY_HINT)}
-              style={({ pressed }) => [
-                styles.chip,
-                pressed && styles.chipPressed,
-              ]}
-            >
-              {chip.glyph ? (
-                <IconGlyph name={chip.glyph} size={11} color={theme.color.textSecondary} />
-              ) : null}
-              <Text style={styles.chipText}>{chip.label}</Text>
-            </HapticPressable>
-          ))}
-        </View>
-
         <View testID="new-task-model" style={styles.modelRow}>
           <View style={styles.modelBody}>
             <Text numberOfLines={1} style={styles.modelName}>
@@ -621,7 +584,6 @@ export function NewTaskScreen({
 
       {/* 底部固定区：导航栏让位由这一层自己做，根容器只让键盘 */}
       <View style={[styles.footer, { paddingBottom: theme.space.lg + barInset }]}>
-        <Text style={styles.hint}>{PERMISSION_HINT}</Text>
         <View style={styles.sendRow}>
           <HapticPressable
             testID="new-task-submit"
@@ -685,9 +647,7 @@ const makeStyles = (theme: Theme) =>
       paddingVertical: theme.space.gap,
       paddingHorizontal: theme.space.gap + theme.space.xxs,
       borderRadius: theme.radius.lg,
-      backgroundColor: theme.color.bgSubtle,
-      borderWidth: theme.hairline,
-      borderColor: theme.color.border,
+      backgroundColor: theme.color.card,
     },
     fieldCompact: {
       paddingVertical: theme.space.gap,
@@ -733,10 +693,8 @@ const makeStyles = (theme: Theme) =>
 
     /* 描述框：本页给足空间的一块 */
     composer: {
-      backgroundColor: theme.color.bgSubtle,
+      backgroundColor: theme.color.card,
       borderRadius: theme.radius.card,
-      borderWidth: theme.hairline,
-      borderColor: theme.color.border,
       padding: theme.space.gap + theme.space.xxs,
     },
     input: {
@@ -751,8 +709,6 @@ const makeStyles = (theme: Theme) =>
       alignItems: 'center',
       marginTop: theme.space.sm,
       paddingTop: theme.space.gap,
-      borderTopWidth: theme.hairline,
-      borderTopColor: theme.color.border,
     },
     attach: {
       flexDirection: 'row',
@@ -766,32 +722,6 @@ const makeStyles = (theme: Theme) =>
     attachPressed: { opacity: 0.8 },
     attachText: { fontSize: theme.font.meta, color: theme.color.textSecondary },
 
-    /* 专家 / 技能 / 规则 / 更多 */
-    chipsRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      flexWrap: 'wrap',
-      gap: theme.space.sm,
-      paddingHorizontal: theme.space.xxs,
-    },
-    chip: {
-      height: 32,
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: theme.space.xxs,
-      justifyContent: 'center',
-      paddingHorizontal: theme.space.gap - 1,
-      borderRadius: theme.radius.pill,
-      backgroundColor: theme.color.bgSubtle,
-      borderWidth: theme.hairline,
-      borderColor: theme.color.border,
-    },
-    chipPressed: {
-      backgroundColor: theme.color.bgPressed,
-      borderColor: theme.color.borderStrong,
-    },
-    chipText: { fontSize: theme.font.tiny, color: theme.color.textSecondary },
-
     modelPressed: { backgroundColor: theme.color.bgPressed },
 
     /* 模型行 */
@@ -802,9 +732,7 @@ const makeStyles = (theme: Theme) =>
       paddingVertical: theme.space.gap,
       paddingHorizontal: theme.space.gap + theme.space.xxs,
       borderRadius: theme.radius.lg,
-      backgroundColor: theme.color.bgSubtle,
-      borderWidth: theme.hairline,
-      borderColor: theme.color.border,
+      backgroundColor: theme.color.card,
     },
     modelBody: { flex: 1, minWidth: 0 },
     modelName: {
@@ -835,11 +763,8 @@ const makeStyles = (theme: Theme) =>
       paddingHorizontal: theme.space.md + theme.space.xxs,
       paddingTop: theme.space.gap + theme.space.xxs,
       paddingBottom: theme.space.lg,
-      borderTopWidth: theme.hairline,
-      borderTopColor: theme.color.border,
       backgroundColor: theme.color.bg,
     },
-    hint: { fontSize: theme.font.meta, color: theme.color.textMuted },
     sendRow: { flexDirection: 'row', justifyContent: 'flex-end' },
     send: {
       flexDirection: 'row',

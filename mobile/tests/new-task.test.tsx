@@ -84,7 +84,6 @@ import { ModelService } from '../src/session/models';
 import { SessionWriter } from '../src/session/writer';
 import NewTaskScreen, {
   DESCRIPTION_PLACEHOLDER,
-  PERMISSION_HINT,
   modelSubtitle,
   resolveCwd,
   type NewTaskScreenProps,
@@ -376,7 +375,7 @@ describe('NewTaskScreen 基础渲染', () => {
     nav.props.onBack();
     expect(handlers.onBack).toHaveBeenCalledTimes(1);
   });
-  it('标题、设备名、描述占位与底部权限提示', async () => {
+  it('显示标题、设备名和描述占位，不展示底部权限提示', async () => {
     install();
     await render();
 
@@ -384,10 +383,10 @@ describe('NewTaskScreen 基础渲染', () => {
       expect.arrayContaining([
         '新建任务',
         '工作机 MacBook Pro',
-        PERMISSION_HINT,
         '开始任务',
       ]),
     );
+    expect(texts().some(text => text.includes('权限模式：'))).toBe(false);
 
     const placeholder = byTestId('new-task-description').some(
       node => node.props.placeholder === DESCRIPTION_PLACEHOLDER,
@@ -546,19 +545,34 @@ describe('NewTaskScreen 提交', () => {
 });
 
 describe('NewTaskScreen 未接入的能力', () => {
-  it('能力 chips 提示「能力选择待接入」，不伪造数量', async () => {
+  it('不展示本期未实现的能力按钮', async () => {
     install();
     await render();
 
-    await ReactTestRenderer.act(async () => {
-      pressable('new-task-chip-专家').props.onPress();
-      pressable('new-task-chip-技能').props.onPress();
-      pressable('new-task-chip-更多').props.onPress();
-    });
-    expect(showToast).toHaveBeenCalledWith('能力选择待接入');
-    expect((showToast as jest.Mock).mock.calls).toHaveLength(3);
-    // 没有真实数据时不显示「技能 0」「规则 0」这类假计数
-    expect(texts()).not.toEqual(expect.arrayContaining(['技能 0', '规则 0']));
+    for (const label of ['专家', '技能', '规则', '更多']) {
+      expect(tree!.root.findAllByProps({ testID: `new-task-chip-${label}` })).toHaveLength(0);
+      expect(texts()).not.toContain(label);
+    }
+  });
+
+  it('选择区域和输入卡片使用列表卡片背景且无边框，附件上方无分隔线', async () => {
+    install();
+    await render();
+    const theme = makeTheme('dark');
+    for (const id of ['new-task-pick-project', 'new-task-pick-directory']) {
+      const style = StyleSheet.flatten(pressable(id).props.style({ pressed: false }));
+      expect(style.backgroundColor).toBe(theme.color.card);
+      expect(style.borderWidth ?? 0).toBe(0);
+    }
+    const composer = tree!.root.findByProps({ testID: 'new-task-description' }).parent!;
+    const style = StyleSheet.flatten(composer.props.style);
+    expect(style.backgroundColor).toBe(theme.color.card);
+    expect(style.borderWidth ?? 0).toBe(0);
+    const modelStyle = StyleSheet.flatten(tree!.root.findByProps({ testID: 'new-task-model' }).props.style);
+    expect(modelStyle.backgroundColor).toBe(theme.color.card);
+    expect(modelStyle.borderWidth ?? 0).toBe(0);
+    const row = pressable('new-task-attach').parent!;
+    expect(StyleSheet.flatten(row.props.style).borderTopWidth ?? 0).toBe(0);
   });
 
   it('附件按钮在没有原生选择器时提示平台不支持', async () => {
