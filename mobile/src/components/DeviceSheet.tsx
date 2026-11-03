@@ -5,7 +5,7 @@
  * [PROTOCOL]: 只用 availability === 'available' 的行可点；分组规则见 src/lib/device-groups.ts。
  */
 
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { HapticPressable } from '../ui/HapticPressable';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -16,6 +16,7 @@ import type { DeviceAvailability, DeviceEntry } from '../types';
 import { Icon } from '../ui/Icon';
 import { monoFont, type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
+import { useReportSheetHeight } from '../ui/sheet-height';
 
 export interface DeviceSheetProps {
   /** 当前设备；sheet 里打勾 */
@@ -75,13 +76,26 @@ export function DeviceSheet({
   const styles = useStyles(makeStyles);
   const insets = useSafeAreaInsets();
   const { devices } = useDevices();
+  /*
+    自然高度 = 头部 + 列表内容。
+
+    外层弹层面板要「内容多高就多高、最多 60% 屏高」，但 ScrollView 在
+    自动高度父级里量不出高度（实测面板被压成 0.33dp），只能由内容自己报。
+  */
+  const reportHeight = useReportSheetHeight();
+  const [headHeight, setHeadHeight] = useState(0);
+  const [contentHeight, setContentHeight] = useState(0);
+  useEffect(() => {
+    if (headHeight <= 0 || contentHeight <= 0) return;
+    reportHeight(headHeight + contentHeight);
+  }, [contentHeight, headHeight, reportHeight]);
 
   // 分组与组内排序都在 lib 里做，这里只负责渲染
   const groups = useMemo(() => groupDevices(devices), [devices]);
 
   return (
     <View style={styles.panel} testID="device-sheet">
-      <View style={styles.head}>
+      <View style={styles.head} onLayout={event => setHeadHeight(event.nativeEvent.layout.height)}>
         <View style={styles.headText}>
           <Text style={styles.title}>切换设备</Text>
           <Text style={styles.description}>
@@ -105,6 +119,7 @@ export function DeviceSheet({
           styles.scrollBody,
           { paddingBottom: theme.space.lg * 2 + insets.bottom },
         ]}
+        onContentSizeChange={(_w, h) => setContentHeight(h)}
         keyboardShouldPersistTaps="handled">
         {devices.length === 0 ? (
           <Text style={styles.empty} testID="device-sheet-empty">
@@ -256,7 +271,14 @@ function dotColorFor(theme: Theme, availability: DeviceAvailability): string {
 
 const makeStyles = (theme: Theme) => StyleSheet.create({
   /* 面板由原生 sheet 承载，内容铺满即可；设备多时在面板内滚动 */
-  panel: { flex: 1 },
+  /*
+    根面板不要 flex:1。
+
+    flex:1 = flexBasis 0%：父级高度由内容决定时，basis 0 会把整块压成 0 高
+    （真机实测：弹层只剩遮罩，面板整个消失）。flexShrink 1 + 自动 basis
+    才是「有多高算多高，超了再缩」，配合外层 maxHeight 就是内容自适应。
+  */
+  panel: { flexShrink: 1 },
   head: {
     flexDirection: 'row',
     alignItems: 'flex-start',
@@ -288,7 +310,8 @@ const makeStyles = (theme: Theme) => StyleSheet.create({
   },
   pressed: { opacity: 0.6 },
 
-  scroll: { flex: 1 },
+  // 同理：内容比上限矮时按内容高，超了才收缩并滚动
+  scroll: { flexShrink: 1 },
   scrollBody: {
     paddingHorizontal: theme.space.gap + 2,
   },

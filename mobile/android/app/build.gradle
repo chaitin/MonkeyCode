@@ -82,10 +82,17 @@ android {
         applicationId "com.chaitin.monkeyai"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 26103101
-        versionName "26.1031.1"
-        // 原生页面容器试点仅显式构建启用，不影响常规产物。
-        buildConfigField "boolean", "NATIVE_PAGE_TRIAL", System.getenv("NATIVE_PAGE_TRIAL") == "1" ? "true" : "false"
+        versionCode 26110301
+        versionName "26.1103.1"
+        /*
+          原生页面容器默认启用（Android）。
+
+          之前要求显式 NATIVE_PAGE_TRIAL=1 才编译进去，rebase 后按默认命令打包
+          就会静默退回旧 native-stack，界面上看不出任何异常，只是切屏效果消失。
+          改为默认 true，只有显式设 NATIVE_PAGE_TRIAL=0 才回退——
+          这个变量现在只用于「怀疑原生容器有问题时」的对照构建。
+        */
+        buildConfigField "boolean", "NATIVE_PAGE_TRIAL", System.getenv("NATIVE_PAGE_TRIAL") == "0" ? "false" : "true"
     }
     signingConfigs {
         debug {

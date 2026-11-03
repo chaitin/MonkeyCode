@@ -41,13 +41,21 @@ class NativePageFragment : Fragment() {
       ?.emit("MonkeyNativePageReady", pageKey)
   }
   override fun onCreateAnimation(transit: Int, enter: Boolean, nextAnim: Int): Animation? {
-    if (!enter) return null
+    /*
+      进退场都要放行动画。
+
+      之前这里写的是 `if (!enter) return null` —— 只想在入场结束时发 ready，
+      结果把退场动画也一起取消了：返回时 Fragment 立即被移除，
+      surface.stop() 与视图销毁全挤在同一帧，实测冻结 436ms 后一帧跳完
+      （录屏逐帧：关闭前 436ms 无新帧）。
+    */
     if (nextAnim == 0) {
-      view?.post { markReady() }
+      if (enter) view?.post { markReady() }
       return null
     }
-    entering = true
+    if (enter) entering = true
     return AnimationUtils.loadAnimation(requireContext(), nextAnim).apply {
+      if (!enter) return@apply
       setAnimationListener(object : Animation.AnimationListener {
         override fun onAnimationStart(animation: Animation?) {}
         override fun onAnimationRepeat(animation: Animation?) {}
@@ -71,9 +79,29 @@ class NativePageFragment : Fragment() {
     val created = host.createSurface(requireActivity(), "MonkeyNativePage", props)
     surface = created
     created.start()
+    val surfaceView = requireNotNull(created.view)
+    /*
+      弹层与整页共用同一个 Surface，但内容不同：
+      - 整页：Surface 铺满。
+      - 弹层：Surface 也铺满，只是**内容透明**——面板本身（圆角、底色、
+        内容高度）由 RN 画在底部（见 src/ui/NativePage.tsx）。
+
+      为什么不在这里画面板：面板要「内容多高就多高，最多 60% 屏高」，
+      而这只有让 Yoga 在「有界的整屏」里量一次才知道；原生把 Surface 直接
+      定成 92% 高时，RN 拿到的根高度就是死的，量不出内容高度。
+
+      遮罩仍留在宿主里（NativePageHost.scrim）：它是独立一层，
+      能单独淡入淡出，不会跟着面板一起滑动。
+    */
     return FrameLayout(requireContext()).apply {
-      layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-      addView(requireNotNull(created.view), FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+      layoutParams = ViewGroup.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
+      )
+      // 弹层的整块 Surface 必须透明，否则面板下面的圆角外会是一条实色底
+      setBackgroundColor(Color.TRANSPARENT)
+      addView(surfaceView, FrameLayout.LayoutParams(
+        FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT,
+      ))
     }
   }
   override fun onDestroyView() {
@@ -88,15 +116,67 @@ class NativePageHost(private val reactContext: ThemedReactContext) : FrameLayout
   private data class Page(val key: String, val name: String, val fragment: NativePageFragment)
   private val pages = mutableListOf<Page>()
   // generateViewId 从 1 起步，会与 Fabric 的 rootTag 命中同一 ID。
-  private val container = FrameLayout(reactContext).apply { id = nextContainerId++ }
+  private val pageContainer = FrameLayout(reactContext).apply { id = nextContainerId++ }
+  private val sheetContainer = FrameLayout(reactContext).apply { id = nextContainerId++ }
+  /*
+    弹层遮罩：夹在「页面层」和「弹层容器」之间。
+
+    不能用「先 addView 再 commit」来赌层级顺序——Fragment 的视图是异步挂到
+    容器里的，顺序一旦反过来，遮罩就跑到面板上面，整个弹层被压暗。
+    分两个容器之后，遮罩天然位于页面之上、面板之下。
+
+    必须吃点击：否则点遮罩会穿到下面那一页的列表上。
+
+    点遮罩一律通知 JS（MonkeyNativeSheetDismiss）；JS 侧按弹层种类决定是否真关：
+    模型与设备弹层关掉，授权类不关——被误触关掉会把登录流程卡住。
+  */
+  /** 点击遮罩时通知 JS，由 JS 决定是否关闭。 */
+  private val scrim = object : View(reactContext) {
+    override fun onTouchEvent(event: android.view.MotionEvent): Boolean {
+      if (event.actionMasked == android.view.MotionEvent.ACTION_UP) {
+        reactContext.reactApplicationContext
+          .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
+          .emit("MonkeyNativeSheetDismiss", Unit)
+      }
+      return true
+    }
+  }.apply {
+    setBackgroundColor(0x99000000.toInt())
+    alpha = 0f
+    visibility = View.GONE
+    isClickable = true
+  }
   private var pending: String? = null
   private var disposed = false
   companion object { private var nextContainerId = 0x00F00000 }
-  init { addView(container, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)) }
+  init {
+    addView(pageContainer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+    addView(scrim, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+    addView(sheetContainer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+  }
+
+
+  /** 遮罩淡入；面板自己是滑入的，两者分开跑才不会被一起拖走。 */
+  private fun showScrim() {
+    scrim.visibility = View.VISIBLE
+    scrim.animate().cancel()
+    scrim.animate().alpha(1f).setDuration(200).start()
+  }
+
+  private fun hideScrim() {
+    scrim.animate().cancel()
+    scrim.animate().alpha(0f).setDuration(180).withEndAction {
+      if (scrim.alpha == 0f) scrim.visibility = View.GONE
+    }.start()
+  }
   // Fabric 只管理宿主的 Yoga 布局，Fragment 添加的原生子树须由宿主明确测量。
   override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
-    container.measure(MeasureSpec.makeMeasureSpec(right - left, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(bottom - top, MeasureSpec.EXACTLY))
-    container.layout(0, 0, right - left, bottom - top)
+    val w = right - left
+    val h = bottom - top
+    listOf(pageContainer, scrim, sheetContainer).forEach { child ->
+      child.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY))
+      child.layout(0, 0, w, h)
+    }
   }
   override fun requestLayout() {
     super.requestLayout()
@@ -124,31 +204,49 @@ class NativePageHost(private val reactContext: ThemedReactContext) : FrameLayout
     val target = pages.indexOfLast { it.key == key }
     val reset = current == null || current.name == "boot" || request.optBoolean("reset")
     val returning = !reset && target >= 0
+    val isSheet = name == "sheet"
+    val closingSheet = returning && pages.lastOrNull()?.name == "sheet"
     val tab = name in listOf("tasks", "projects", "settings") && current?.name in listOf("tasks", "projects", "settings")
     val transaction = manager.beginTransaction().setReorderingAllowed(true)
     if (!reset && !request.optBoolean("reduced")) {
-      if (tab) transaction.setTransition(androidx.fragment.app.FragmentTransaction.TRANSIT_FRAGMENT_FADE)
-      else if (returning) transaction.setCustomAnimations(R.anim.page_pop_enter, R.anim.page_pop_exit)
-      else transaction.setCustomAnimations(R.anim.page_enter, R.anim.page_exit)
+      when {
+        // 弹层与它的退场都用纵向滑动：直接复用整页的左右位移会变成「又一个新页面」
+        closingSheet || isSheet ->
+          transaction.setCustomAnimations(R.anim.sheet_enter, R.anim.sheet_exit)
+        tab -> transaction.setTransition(androidx.fragment.app.FragmentTransaction.TRANSIT_FRAGMENT_FADE)
+        returning -> transaction.setCustomAnimations(R.anim.page_pop_enter, R.anim.page_pop_exit)
+        else -> transaction.setCustomAnimations(R.anim.page_enter, R.anim.page_exit)
+      }
     }
     if (reset) {
       pages.forEach { transaction.remove(it.fragment) }
       pages.clear()
+      hideScrim()
     } else if (returning) {
       while (pages.lastIndex > target) transaction.remove(pages.removeAt(pages.lastIndex).fragment)
       transaction.show(pages.last().fragment)
+      if (closingSheet) hideScrim()
       transaction.commit()
       return
-    } else current?.let { transaction.hide(it.fragment) }
+    } else if (!isSheet) {
+      /*
+        弹层不隐藏底下的页面：它要透过遮罩看得见。
+        整页才隐藏，避免退场期间两页同时响应点击。
+      */
+      current?.let { transaction.hide(it.fragment) }
+    }
     val fragment = NativePageFragment().apply {
       arguments = Bundle().apply {
         putString("pageKey", key)
         putBoolean("animatedEntry", !reset && !request.optBoolean("reduced") && !tab)
+        putBoolean("sheet", isSheet)
+        request.optString("background").takeIf { it.isNotEmpty() }?.let { putString("background", it) }
       }
     }
     pages.add(Page(key, name, fragment))
-    transaction.add(container.id, fragment, "monkey-page-$key-${container.id}")
+    transaction.add(if (isSheet) sheetContainer.id else pageContainer.id, fragment, "monkey-page-$key-${if (isSheet) sheetContainer.id else pageContainer.id}")
     transaction.commit()
+    if (isSheet) showScrim()
   }
   fun dispose() {
     disposed = true

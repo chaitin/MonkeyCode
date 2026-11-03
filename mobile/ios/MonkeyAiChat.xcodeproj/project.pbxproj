@@ -280,7 +280,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
-				CURRENT_PROJECT_VERSION = 26103101;
+				CURRENT_PROJECT_VERSION = 26110301;
 				ENABLE_BITCODE = NO;
 				INFOPLIST_FILE = MonkeyAiChat/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 15.1;
@@ -288,7 +288,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 26.1031.1;
+				MARKETING_VERSION = 26.1103.1;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-ObjC",
@@ -310,14 +310,14 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
-				CURRENT_PROJECT_VERSION = 26103101;
+				CURRENT_PROJECT_VERSION = 26110301;
 				INFOPLIST_FILE = MonkeyAiChat/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 15.1;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 26.1031.1;
+				MARKETING_VERSION = 26.1103.1;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-ObjC",

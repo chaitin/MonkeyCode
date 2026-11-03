@@ -24,3 +24,21 @@ export function clearNativePages() {
   renderer = null;
   routes.clear();
 }
+
+/**
+ * 弹层关闭请求。
+ *
+ * 页面 Surface 与导航 Surface 是不同的 root，拿不到同一个 React 树里的回调，
+ * 但它们共用同一个 JS 运行时——所以用模块级监听把「点遮罩关闭」送出去，
+ * 不必为此再走一次原生事件。
+ */
+let dismissSheetHandler: (() => void) | null = null;
+
+export function setSheetDismissHandler(handler: (() => void) | null) {
+  dismissSheetHandler = handler;
+}
+
+/** 请求关闭当前弹层；没有处理器时（例如旧容器）什么都不做。 */
+export function requestSheetDismiss(): void {
+  dismissSheetHandler?.();
+}

@@ -2,8 +2,8 @@
   "app": {
     "bundleName": "com.chaitin.monkeyai",
     "vendor": "chaitin",
-    "versionCode": 26103101,
-    "versionName": "26.1031.1",
+    "versionCode": 26110301,
+    "versionName": "26.1103.1",
     "icon": "$media:app_icon",
     "label": "$string:app_name",
     // 与桌面 HAP 的应用级声明一致；multiInstance 仅在 2in1 生效。

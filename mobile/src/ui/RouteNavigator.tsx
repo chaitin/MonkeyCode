@@ -52,6 +52,13 @@ function LegacyRouteNavigator({
   renderScene: (route: Route) => React.ReactNode;
   motionReduced: boolean;
   gesturesEnabled: boolean;
+  /**
+   * 点弹层遮罩时关闭它（授权页除外）。
+   *
+   * 只有自建的页面容器需要：native-stack 的 formSheet 由系统处理点外关闭，
+   * 只在三端共用的 props 类型里声明，这个旧实现不消费它。
+   */
+  onDismissSheet?: () => void;
 }) {
   const navigation = useNavigationContainerRef<ParamListBase>();
   const [ready, setReady] = useState(false);

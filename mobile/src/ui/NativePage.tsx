@@ -1,14 +1,16 @@
-import React, { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import { ActivityIndicator, DeviceEventEmitter, NativeModules, Platform, View, StyleSheet } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { ActivityIndicator, DeviceEventEmitter, NativeModules, Platform, Pressable, useWindowDimensions, View, StyleSheet } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useUI } from '../store/ui';
 import { ThemeProvider, useTheme } from './ThemeProvider';
 import { HeaderEffectsContext } from './header-effects';
-import { nativePageContent, nativePageSnapshot, subscribeNativePages } from './native-page-store';
+import { nativePageContent, nativePageSnapshot, requestSheetDismiss, subscribeNativePages } from './native-page-store';
 import { harmonyNativeNavigation } from './harmony-native-navigation';
 import { useKeyboardHeight } from './keyboard';
 import { nativePageBottomInset } from './native-page-inset';
 import { createLogger } from '../lib/log';
+import { SheetHeightContext } from './sheet-height';
+import { SheetDismissContext } from './sheet-dismiss';
 
 const keyboardLog = createLogger('native-page-keyboard');
 
@@ -17,6 +19,8 @@ function Content({ pageKey }: { pageKey: string }) {
   const theme = useTheme();
   const ready = useNativePageReady(pageKey);
   const keyboard = useKeyboardHeight();
+  // 弹层面板的底色与圆角由原生容器给，这一层透明才不会把圆角盖成直角
+  const isSheetPage = pageKey.startsWith('sheet:');
   const [pageHeight, setPageHeight] = useState(0);
   // 鸿蒙页面在独立的 ArkUI 容器中，仅自行让键盘；导航安全区由贴底控件处理。
   // 这里不能再加 insets.bottom，否则列表被截断、输入框重复让位。
@@ -34,11 +38,115 @@ function Content({ pageKey }: { pageKey: string }) {
       });
     }
   }, [pageKey, pageHeight, keyboard]);
-  return <View onLayout={event => setPageHeight(event.nativeEvent.layout.height)} style={[styles.fill, { backgroundColor: theme.color.bg }, harmonyPad]}>
+  return <View
+    onLayout={event => setPageHeight(event.nativeEvent.layout.height)}
+    /*
+      弹层页整块 Surface 铺满屏幕，但面板外必须把触摸透传给原生遮罩。
+
+      否则 RN 根视图会吃掉整个屏幕的点击：点遮罩上那一大片（看起来是空的）
+      实际打在 RN 的透明区域上，原生那层收不到事件，遮罩就「点不动」。
+      box-none = 自己不吃，子视图（面板）照常吃。
+    */
+    style={[styles.fill, { backgroundColor: isSheetPage ? 'transparent' : theme.color.bg }, harmonyPad]}>
     <HeaderEffectsContext.Provider value={ready}>
-      {ready ? nativePageContent(pageKey) : <View testID="native-chat-loading" style={styles.loading}><ActivityIndicator color={theme.color.textMuted} accessibilityLabel="正在加载对话" /></View>}
+      {ready ? (
+        isSheetPage ? (
+          <SheetPanel
+          pageKey={pageKey}
+          /*
+            授权页不接关闭：那是浏览器授权流程，点空白误关会让 signIn 一直挂起。
+          */
+          onDismiss={pageKey.endsWith(':webauth') ? undefined : requestSheetDismiss}
+        >
+          {nativePageContent(pageKey)}
+        </SheetPanel>
+        ) : (
+          nativePageContent(pageKey)
+        )
+      ) : <View testID="native-chat-loading" style={styles.loading}><ActivityIndicator color={theme.color.textMuted} accessibilityLabel="正在加载对话" /></View>}
     </HeaderEffectsContext.Provider>
   </View>;
+}
+
+/**
+ * 底部弹层的可见面板。
+ *
+ * 高度由内容决定，上限按种类取：模型与设备最多 60% 屏高，授权页要铺满网页
+ * 所以给 92%。以前这个高度写死在原生容器里（92%），短列表下方会空出一大片，
+ * 而且原生一旦定死 Surface 高度，Yoga 就拿不到「有界但可收缩」的条件，
+ * 量不出内容本身多高。
+ *
+ * 遮罩不在这里：它是原生宿主里独立的一层，能单独淡入淡出。
+ */
+function SheetPanel({
+  pageKey,
+  onDismiss,
+  children,
+}: {
+  pageKey: string;
+  onDismiss?: () => void;
+  children: React.ReactNode;
+}) {
+  const theme = useTheme();
+  const { height: screenHeight } = useWindowDimensions();
+  // pageKey 形如 sheet:model / sheet:device / sheet:webauth（见 native-navigation）
+  const tall = pageKey.endsWith(':webauth');
+  /*
+    自然高度：由内容自己上报（头部 + 列表内容）。
+
+    为什么不能靠 Yoga 量：弹层内容用 ScrollView 装列表，ScrollView 在
+    「高度自动」的父级里量不出内容高度，面板会被压成 0.33dp（真机实测）。
+    所以由内容算出「头部 + 内容」再报上来。
+
+    拿到之前先用 60% 占位，避免面板先闪一下 0 高再长出来。
+  */
+  const [natural, setNatural] = useState<number | null>(null);
+  const report = useCallback((height: number) => {
+    if (Number.isFinite(height) && height > 0) setNatural(height);
+  }, []);
+  const maxHeight = screenHeight * 0.6;
+  const panelHeight = tall
+    ? screenHeight * 0.92
+    : natural === null
+      ? maxHeight
+      : Math.min(natural, maxHeight);
+  return (
+    <SheetHeightContext.Provider value={report}>
+      <SheetDismissContext.Provider value={onDismiss ?? null}>
+      <View style={styles.sheetRoot}>
+        {/*
+          面板上方的点击区：点它 = 关闭弹层。
+
+          不用原生遮罩收事件：RN 的 Surface 根视图在原生层就会拦截整屏触摸，
+          遮罩那层根本收不到（实测点了没反应）。在 JS 里铺一块透明区域最可靠，
+          三端行为也一致。授权页不接 onDismiss，这块就只是普通空白。
+        */}
+        <Pressable
+          testID="native-sheet-scrim"
+          accessibilityRole="button"
+          accessibilityLabel="关闭弹层"
+          disabled={!onDismiss}
+          onPress={onDismiss}
+          style={styles.sheetScrimHit}
+        />
+        <View
+          testID="native-sheet-panel"
+          style={[
+            styles.sheetPanel,
+            {
+              height: panelHeight,
+              backgroundColor: theme.color.bgSubtle,
+              borderColor: theme.color.border,
+              borderTopLeftRadius: theme.radius.xl,
+              borderTopRightRadius: theme.radius.xl,
+            },
+          ]}>
+          {children}
+        </View>
+      </View>
+      </SheetDismissContext.Provider>
+    </SheetHeightContext.Provider>
+  );
 }
 
 /** 以原生动画完成回执为准，不用猜测动画时长的 JS 定时器。 */
@@ -68,4 +176,24 @@ export function NativePage({ pageKey }: { pageKey: string }) {
     <Content pageKey={pageKey} />
   </ThemeProvider></SafeAreaProvider>;
 }
-const styles = StyleSheet.create({ fill: { flex: 1 }, loading: { flex: 1, alignItems: 'center', justifyContent: 'center' } });
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  loading: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  /*
+    弹层根：铺满整屏、内容贴底。
+    必须是「有界高度 + justifyContent: flex-end」的组合，面板才能按内容
+    量高、同时受 maxHeight 约束——这正是原生定死高度时做不到的那一步。
+  */
+  sheetRoot: { flex: 1, justifyContent: 'flex-end' },
+  /*
+    面板：高度 auto（由内容撑开），上沿圆角、下沿直角贴屏幕边。
+    overflow hidden 让内容不越过圆角，边框只画上边一档。
+  */
+  /* 面板上方的透明点击区：吃掉点击并关闭弹层 */
+  sheetScrimHit: { flex: 1, width: '100%' },
+  sheetPanel: {
+    width: '100%',
+    overflow: 'hidden',
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+});

@@ -1347,6 +1347,7 @@ function AppShell({
           renderScene={screenFor}
           motionReduced={motionReduced}
           gesturesEnabled={!selection.active}
+          onDismissSheet={dismissSheet}
         />
       </View>
 

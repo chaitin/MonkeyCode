@@ -1,9 +1,9 @@
 /**
  * [INPUT]: 依赖主题 token、Avatar、Icon、store/ui 的外观偏好与当前登录会话。
- * [OUTPUT]: 设置页：无卡片的账号区 + 偏好 / 能力 / 关于三组卡片 + 账号操作卡。
+ * [OUTPUT]: 设置页：无卡片的账号区 + 偏好 / 关于两组卡片 + 账号操作卡。
  * [POS]: 底部 tab 的第二页内容区；头部与底部 tab 栏由 App 渲染，不在这里。
- * [PROTOCOL]: 布局对照 .monkeyai 原型 10。外观一行的文案由 AppearanceScreen 的
- *             themeModeLabel / accentLabel 拼出；能力项的数字拿不到，一律显示「—」。
+ * [PROTOCOL]: 布局对照 .monkeyai 原型 10。外观一行的小字说明可配置项，
+ *             右侧色点由 ACCENTS[accent][当前明暗] 给出，色名取自 accentLabel。
  *             震动反馈属于「手感」偏好，不放这里，在外观与主题页的「细节」组。
  */
 
@@ -31,7 +31,8 @@ import { dockInset, monoFont, type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { showToast } from '../ui/toast';
-import { accentLabel, themeModeLabel } from './AppearanceScreen';
+import { accentLabel } from './AppearanceScreen';
+import { ACCENTS } from '../ui/palettes';
 
 /*
   身份区头像的边长 = 三行文字的总高度。
@@ -67,6 +68,10 @@ interface RowProps {
   hint?: string;
   /** 右侧的值；用等宽字体显示 */
   value?: string;
+  /** 右侧的色点（十六进制色）；用于外观一行显示当前主题色 */
+  swatch?: string;
+  /** 色点的无障碍说明，通常传色名，例如「陶土」 */
+  swatchLabel?: string;
   chevron?: boolean;
   /** 语义行（退出登录）用 danger 色 */
   danger?: boolean;
@@ -89,6 +94,8 @@ function Row({
   label,
   hint,
   value,
+  swatch,
+  swatchLabel,
   chevron = false,
   danger = false,
   first = false,
@@ -126,6 +133,27 @@ function Row({
         <Text numberOfLines={1} style={styles.rowValue}>
           {value}
         </Text>
+      )}
+      {/*
+        右侧色点：外观一行要直接看出当前主题色，只写文字还得逐个对照色名。
+        放在箭头左侧、与 value 同一行末位置，其它行不传就不会出现。
+      */}
+      {swatch === undefined ? null : (
+        <View style={styles.rowSwatchGroup}>
+          <View
+            testID={testID ? `${testID}-swatch` : undefined}
+            accessibilityLabel={`当前主题色 ${swatchLabel ?? ''}`.trim()}
+            style={[styles.rowSwatch, { backgroundColor: swatch }]}
+          />
+          {swatchLabel === undefined ? null : (
+            <Text
+              testID={testID ? `${testID}-swatch-name` : undefined}
+              numberOfLines={1}
+              style={styles.rowSwatchName}>
+              {swatchLabel}
+            </Text>
+          )}
+        </View>
       )}
       {chevron ? (
         <Icon
@@ -247,12 +275,12 @@ export function SettingsScreen({
 
   /*
     外观一行的说明。
-    原型写「深色 · 墨色强调 · 标准字号」；字号一档我们没有做（显示比例整块放弃），
-    所以只保留模式与主题色，并沿用原型的「强调」措辞。
+    原来写「浅色 · 墨色强调」——这是当前值，但右侧已经有色点表示主题色，
+    同一件事说了两遍。小字改成「可以配什么」，右侧色点表示「现在是什么」。
   */
-  const appearanceHint = `${themeModeLabel(ui.themeMode)} · ${accentLabel(
-    ui.accent,
-  )}强调`;
+  const appearanceHint = '外观模式、主题色、显示比例与动效';
+  /** 右侧色点：跟随当前明暗取深浅两套色值，否则浅色页上的深色点会看不清 */
+  const appearanceSwatch = ACCENTS[ui.accent][theme.mode] ?? ACCENTS[ui.accent].light;
 
   const confirmSignOut = useCallback(() => {
     if (signingOut) return;
@@ -281,8 +309,6 @@ export function SettingsScreen({
   const roleName =
     [userName, assistantName].filter(Boolean).join(' / ') || '默认';
 
-  /** 能力项还接不上任何数据源：只给一句提示，不编数字 */
-  const notWired = useCallback(() => showToast('待接入'), []);
   /** 更新检查同样待接入：版本号能显示，检查动作还不能做 */
   const checkUpdate = useCallback(() => showToast('检查更新待接入'), []);
   /** 语言只有简体中文一种，点了给解释而不是装作能切 */
@@ -330,6 +356,8 @@ export function SettingsScreen({
             icon="sun"
             label="外观与主题"
             hint={appearanceHint}
+            swatch={appearanceSwatch}
+            swatchLabel={accentLabel(ui.accent)}
             chevron
             first
             testID="settings-appearance"
@@ -353,12 +381,6 @@ export function SettingsScreen({
             testID="settings-role-config"
             onPress={onOpenRoleConfig}
           />
-        </Section>
-
-        <Section label="能力" testID="settings-capabilities">
-          <Row icon="user" label="专家" value="—" first onPress={notWired} />
-          <Row icon="layers" label="技能与规则" value="—" onPress={notWired} />
-          <Row icon="link" label="连接与 MCP" value="—" onPress={notWired} />
         </Section>
 
         <Section label="关于" testID="settings-about">
@@ -517,6 +539,35 @@ const makeStyles = (theme: Theme) =>
     rowValue: {
       flexShrink: 0,
       maxWidth: '44%',
+      fontFamily: monoFont,
+      fontSize: 10.5,
+      letterSpacing: -0.1,
+      color: theme.color.textMuted,
+    },
+    /*
+      主题色点 + 色名：紧挨箭头左侧，与右侧值同一行末。
+      只画色点还得靠记忆对色名，尤其「陶土」「琥珀」这类名字；色名与色点同组，
+      读起来是「一个东西」，不会被当成两个独立的右侧值。
+    */
+    rowSwatchGroup: {
+      flexShrink: 0,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+    },
+    /*
+      直径按 10.5 号小字的两行行高取 12，描边用 hairline 把浅色主题下的
+      白色/浅灰圆点从卡片底色上勾出来，否则「墨色」在浅色页里几乎看不见。
+    */
+    rowSwatch: {
+      width: 12,
+      height: 12,
+      borderRadius: 6,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: theme.color.borderStrong,
+    },
+    rowSwatchName: {
+      flexShrink: 0,
       fontFamily: monoFont,
       fontSize: 10.5,
       letterSpacing: -0.1,

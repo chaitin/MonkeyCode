@@ -8,7 +8,7 @@
  *     不能直接清空请求——那样退场动画里会变成空白。
  */
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   ScrollView,
@@ -24,6 +24,7 @@ import type { ModelOption } from '../session/models';
 import { Icon } from '../ui/Icon';
 import { monoFont, type Theme } from '../ui/theme';
 import { useBottomInset } from '../ui/keyboard';
+import { useReportSheetHeight } from '../ui/sheet-height';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 import { ModelIcon } from './ModelIcon';
 
@@ -46,10 +47,23 @@ export function ModelSheet({
   const styles = useStyles(makeStyles);
   // 面板贴底，必须让出机器导航栏高度
   const bottomInset = useBottomInset();
+  /*
+    自然高度 = 头部 + 列表内容。
+
+    外层弹层面板要「内容多高就多高、最多 60% 屏高」，但 ScrollView 在
+    自动高度的父级里量不出高度（实测面板被压成 0.33dp），只能由内容自己报。
+  */
+  const reportHeight = useReportSheetHeight();
+  const [headHeight, setHeadHeight] = useState(0);
+  const [contentHeight, setContentHeight] = useState(0);
+  useEffect(() => {
+    if (headHeight <= 0 || contentHeight <= 0) return;
+    reportHeight(headHeight + contentHeight);
+  }, [contentHeight, headHeight, reportHeight]);
 
   return (
     <View style={styles.panel} testID="model-picker-sheet">
-      <View style={styles.head}>
+      <View style={styles.head} onLayout={event => setHeadHeight(event.nativeEvent.layout.height)}>
         <View style={styles.headText}>
           <Text style={styles.title}>选择模型</Text>
           <Text style={styles.description}>
@@ -73,6 +87,7 @@ export function ModelSheet({
           styles.scrollBody,
           { paddingBottom: theme.space.lg + bottomInset },
         ]}
+        onContentSizeChange={(_w, h) => setContentHeight(h)}
         keyboardShouldPersistTaps="handled">
         {loading && models.length === 0 ? (
           <View style={styles.loadingRow}>
@@ -180,7 +195,8 @@ export function ModelSheet({
 const makeStyles = (theme: Theme) =>
   StyleSheet.create({
     /* 面板由原生 sheet 承载，这里只负责内容铺满并留出圆角 */
-    panel: { flex: 1 },
+    // 与 DeviceSheet 同因：basis 0 会在自动高度容器里把面板压没
+    panel: { flexShrink: 1 },
     head: {
       flexDirection: 'row',
       alignItems: 'flex-start',
