@@ -1,12 +1,14 @@
 /**
  * [INPUT]: 依赖 src/lib/app-name 的纯函数与 src/screens/SplashScreen。
- * [OUTPUT]: 覆盖语言到应用名的映射、启动页渲染与最小停留时长常量。
+ * [OUTPUT]: 覆盖语言到应用名的映射与启动页渲染。
  * [POS]: 启动页的回归；不涉及真实计时器与原生窗口。
  * [PROTOCOL]: 改名规则见 src/lib/app-name.ts 头部。
  */
 
 import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
+import { Platform, StyleSheet } from 'react-native';
+import { ThemeProvider } from '../src/ui/ThemeProvider';
 
 import {
   appNameForLocale,
@@ -49,6 +51,28 @@ describe('appNameForLocale', () => {
 });
 
 describe('SplashScreen', () => {
+  it('iOS 读取浅色和缩放偏好后仍保持原生启动页的深色品牌样式', () => {
+    jest.replaceProperty(Platform, 'OS', 'ios');
+    let tree!: ReactTestRenderer.ReactTestRenderer;
+    try {
+      ReactTestRenderer.act(() => {
+        tree = ReactTestRenderer.create(<SplashScreen />);
+      });
+      const before = StyleSheet.flatten(tree.root.findByProps({ testID: 'splash' }).props.style);
+      ReactTestRenderer.act(() => {
+        tree.update(<ThemeProvider mode="light" displayScale="compact"><SplashScreen /></ThemeProvider>);
+      });
+      const after = StyleSheet.flatten(tree.root.findByProps({ testID: 'splash' }).props.style);
+      expect(after.backgroundColor).toBe('#0f0f0f');
+      expect(after.backgroundColor).toBe(before.backgroundColor);
+      const hint = tree.root.findAllByProps({ children: '正在恢复上次会话' })[0];
+      expect(StyleSheet.flatten(hint.props.style).fontSize).toBe(10);
+    } finally {
+      ReactTestRenderer.act(() => tree?.unmount());
+      jest.restoreAllMocks();
+    }
+  });
+
   it('渲染图标、应用名与版本号', () => {
     let tree: ReactTestRenderer.ReactTestRenderer | null = null;
     ReactTestRenderer.act(() => {

@@ -19,7 +19,7 @@ jest.mock('@react-native-async-storage/async-storage', () =>
 
 import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
-import { StyleSheet } from 'react-native';
+import { Platform, StyleSheet } from 'react-native';
 
 import {
   ACCENT_ORDER,
@@ -61,7 +61,12 @@ function control(
 }
 
 beforeEach(() => {
+  jest.replaceProperty(Platform, 'OS', 'android');
   resetUIForTests();
+});
+
+afterEach(() => {
+  jest.restoreAllMocks();
 });
 
 describe('外观文案', () => {
@@ -83,6 +88,14 @@ describe('外观文案', () => {
 });
 
 describe('AppearanceScreen', () => {
+  it('iOS 隐藏震动反馈开关并保留精简动效', async () => {
+    jest.replaceProperty(Platform, 'OS', 'ios');
+    const tree = await mount(React.createElement(AppearanceScreen, { onBack: noop }));
+    expect(tree.root.findAllByProps({ testID: 'appearance-haptics' })).toHaveLength(0);
+    expect(tree.root.findAllByProps({ accessibilityLabel: '震动反馈' })).toHaveLength(0);
+    expect(control(tree, 'appearance-motion-reduced', 'onValueChange')).toBeDefined();
+  });
+
   it('首次渲染与切换后，只有选中项绘制边框，未选中不依赖透明描边', async () => {
     const tree = await mount(React.createElement(AppearanceScreen, { onBack: noop }));
     const style = (id: string) => StyleSheet.flatten(tree.root.findByProps({ testID: id }).props.style);
@@ -174,7 +187,8 @@ describe('AppearanceScreen', () => {
     expect(uiSnapshot().motionReduced).toBe(true);
   });
 
-  it('震动反馈开关写入偏好，和精简动效同属「细节」', async () => {
+  it.each(['android', 'harmony'])('%s 震动反馈开关写入偏好，和精简动效同属「细节」', async platform => {
+    jest.replaceProperty(Platform, 'OS', platform as typeof Platform.OS);
     const tree = await mount(
       React.createElement(AppearanceScreen, { onBack: noop }),
     );

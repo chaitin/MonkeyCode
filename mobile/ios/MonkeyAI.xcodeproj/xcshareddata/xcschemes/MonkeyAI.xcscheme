@@ -15,9 +15,9 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "13B07F861A680F5B00A75B9A"
-               BuildableName = "MonkeyAiChat.app"
-               BlueprintName = "MonkeyAiChat"
-               ReferencedContainer = "container:MonkeyAiChat.xcodeproj">
+               BuildableName = "MonkeyAI.app"
+               BlueprintName = "MonkeyAI"
+               ReferencedContainer = "container:MonkeyAI.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
       </BuildActionEntries>
@@ -33,15 +33,15 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "00E356ED1AD99517003FC87E"
-               BuildableName = "MonkeyAiChatTests.xctest"
-               BlueprintName = "MonkeyAiChatTests"
-               ReferencedContainer = "container:MonkeyAiChat.xcodeproj">
+               BuildableName = "MonkeyAITests.xctest"
+               BlueprintName = "MonkeyAITests"
+               ReferencedContainer = "container:MonkeyAI.xcodeproj">
             </BuildableReference>
          </TestableReference>
       </Testables>
    </TestAction>
    <LaunchAction
-      buildConfiguration = "Debug"
+      buildConfiguration = "Release"
       selectedDebuggerIdentifier = "Xcode.DebuggerFoundation.Debugger.LLDB"
       selectedLauncherIdentifier = "Xcode.DebuggerFoundation.Launcher.LLDB"
       launchStyle = "0"
@@ -55,9 +55,9 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "13B07F861A680F5B00A75B9A"
-            BuildableName = "MonkeyAiChat.app"
-            BlueprintName = "MonkeyAiChat"
-            ReferencedContainer = "container:MonkeyAiChat.xcodeproj">
+            BuildableName = "MonkeyAI.app"
+            BlueprintName = "MonkeyAI"
+            ReferencedContainer = "container:MonkeyAI.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
    </LaunchAction>
@@ -72,9 +72,9 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "13B07F861A680F5B00A75B9A"
-            BuildableName = "MonkeyAiChat.app"
-            BlueprintName = "MonkeyAiChat"
-            ReferencedContainer = "container:MonkeyAiChat.xcodeproj">
+            BuildableName = "MonkeyAI.app"
+            BlueprintName = "MonkeyAI"
+            ReferencedContainer = "container:MonkeyAI.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
    </ProfileAction>

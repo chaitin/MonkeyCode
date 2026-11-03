@@ -78,8 +78,8 @@ export interface AuthService {
   accessToken(): Promise<string>;
   current(): AuthSession | null;
   signOut(): Promise<void>;
-  /** 启动时恢复登录态 */
-  restore(): Promise<AuthSession | null>;
+  /** 启动时恢复登录态；backgroundRefresh 让首屏不等待令牌刷新网络请求。 */
+  restore(options?: { backgroundRefresh?: boolean }): Promise<AuthSession | null>;
   onChange(listener: (session: AuthSession | null) => void): () => void;
 
   /** 本机已有账号，按最近使用排序。只读本地凭据，不发网络请求。 */

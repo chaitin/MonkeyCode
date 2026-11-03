@@ -10,6 +10,7 @@ import {
   parseTokenGrant,
   refreshToken,
   revokeToken,
+  type TokenGrant,
 } from '../src/api/oauth';
 import { OAUTH_CLIENT_ID, OAUTH_REDIRECT_URI } from '../src/config';
 import {
@@ -478,6 +479,40 @@ describe('刷新时机（提前 5 分钟）', () => {
 });
 
 describe('accessToken', () => {
+  it('启动后台刷新不阻塞首屏，但业务取 token 仍等待刷新完成', async () => {
+    const oauth = fakeOAuth();
+    let finishRefresh!: (grant: TokenGrant) => void;
+    oauth.refreshToken.mockReturnValue(new Promise(resolve => { finishRefresh = resolve; }));
+    const { service } = signedInService(baseSession({ expiresAt: NOW - 1000 }), oauth);
+
+    await expect(service.restore({ backgroundRefresh: true })).resolves.toMatchObject({
+      accessToken: 'OLD_ACCESS',
+    });
+    let tokenReady = false;
+    const token = service.accessToken().then(value => { tokenReady = true; return value; });
+    await Promise.resolve();
+    expect(tokenReady).toBe(false);
+    finishRefresh({ accessToken: 'NEW_ACCESS', tokenType: 'Bearer', expiresIn: 3600 });
+    await expect(token).resolves.toBe('NEW_ACCESS');
+    expect(oauth.refreshToken).toHaveBeenCalledTimes(1);
+  });
+
+  it('启动后台刷新发现授权失效时仍清凭据并通知界面', async () => {
+    const oauth = fakeOAuth();
+    let rejectRefresh!: (error: Error) => void;
+    oauth.refreshToken.mockReturnValue(new Promise((_, reject) => { rejectRefresh = reject; }));
+    const { service, store } = signedInService(baseSession({ expiresAt: NOW - 1000 }), oauth);
+    const changed = jest.fn();
+    service.onChange(changed);
+    await service.restore({ backgroundRefresh: true });
+    const token = service.accessToken();
+    rejectRefresh(Object.assign(new Error('invalid_grant'), { code: 'invalid_grant' }));
+    await expect(token).rejects.toMatchObject({ code: AuthErrorCode.sessionExpired });
+    expect(store.get()).toBeNull();
+    expect(service.current()).toBeNull();
+    expect(changed).toHaveBeenLastCalledWith(null);
+  });
+
   it('未到期直接返回内存里的 token，不发请求', async () => {
     const { service, oauth } = signedInService();
     await service.restore();

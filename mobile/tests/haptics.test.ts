@@ -27,8 +27,10 @@ import {
   resetHapticsForTests,
   setHapticsEnabled,
 } from '../src/lib/haptics';
+import { Platform } from 'react-native';
 
 beforeEach(() => {
+  jest.replaceProperty(Platform, 'OS', 'android');
   mockVibrate.mockClear();
   mockVibrate.mockReset();
   mockImpact.mockClear();
@@ -36,7 +38,23 @@ beforeEach(() => {
   resetHapticsForTests();
 });
 
+afterEach(() => {
+  jest.restoreAllMocks();
+});
+
 describe('haptic', () => {
+  it.each([true, false])('iOS 禁用反馈，即使偏好已开启且原生模块存在=%s', hasNative => {
+    jest.replaceProperty(Platform, 'OS', 'ios');
+    mockNative = hasNative ? { impact: mockImpact } : undefined;
+    setHapticsEnabled(true);
+    expect(hapticsEnabled()).toBe(false);
+    for (const kind of ['light', 'medium', 'heavy', 'success', 'warning', 'error'] as const) {
+      haptic(kind);
+    }
+    expect(mockImpact).not.toHaveBeenCalled();
+    expect(mockVibrate).not.toHaveBeenCalled();
+  });
+
   it('有原生模块时走系统手感常量，不再自己算时长', () => {
     haptic('medium');
     expect(mockImpact).toHaveBeenCalledWith('medium');
@@ -48,6 +66,14 @@ describe('haptic', () => {
     haptic('light');
     expect(mockVibrate).toHaveBeenCalledWith(10);
     expect(mockImpact).not.toHaveBeenCalled();
+  });
+
+  it('鸿蒙仍能通过 Vibration 提供反馈', () => {
+    jest.replaceProperty(Platform, 'OS', 'harmony' as typeof Platform.OS);
+    mockNative = undefined;
+    expect(hapticsEnabled()).toBe(true);
+    haptic('light');
+    expect(mockVibrate).toHaveBeenCalledWith(10);
   });
 
   it('警告与错误是两段节奏，不是单次长震', () => {

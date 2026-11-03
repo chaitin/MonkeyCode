@@ -12,12 +12,9 @@
 const PREFIX = '[MonkeyAI]';
 
 /**
- * 是否输出。
- *
- * 现在是内部测试阶段，release 包也要能看日志（真机排查的主要手段），
- * 所以默认全开。**上架前必须改成 `__DEV__` 或彻底关闭**，见 M8 待办。
+ * 默认只在开发构建中输出；需要排查时可显式打开。
  */
-let enabled = true;
+let enabled = __DEV__;
 
 export function setLogEnabled(next: boolean): void {
   enabled = next;

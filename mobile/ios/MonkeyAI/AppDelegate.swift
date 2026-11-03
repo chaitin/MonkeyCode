@@ -22,10 +22,14 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     reactNativeFactory = factory
 
     window = UIWindow(frame: UIScreen.main.bounds)
+    window?.backgroundColor = UIColor(white: 15.0 / 255.0, alpha: 1)
 
     factory.startReactNative(
-      withModuleName: "MonkeyAiChat",
+      withModuleName: "MonkeyAI",
       in: window,
+      initialProperties: [
+        "appVersion": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0"
+      ],
       launchOptions: launchOptions
     )
 
@@ -49,6 +53,15 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 }
 
 class ReactNativeDelegate: RCTDefaultReactNativeFactoryDelegate {
+  override func customize(_ rootView: RCTRootView) {
+    super.customize(rootView)
+    rootView.backgroundColor = UIColor(white: 15.0 / 255.0, alpha: 1)
+    // RN Fabric 的兼容根视图会在首帧挂载后自动移除 loadingView。
+    // 这段时间继续显示同一张原生启动画面，不露出系统默认白底。
+    rootView.loadingView = UIStoryboard(name: "MonkeySplashScreen", bundle: nil)
+      .instantiateInitialViewController()?.view
+  }
+
   override func sourceURL(for bridge: RCTBridge) -> URL? {
     self.bundleURL()
   }

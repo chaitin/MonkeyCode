@@ -56,7 +56,7 @@ GLYPHS = [
 TARGETS = [
     ROOT / "assets" / "fonts" / "MonkeyIcon.ttf",
     ROOT / "android" / "app" / "src" / "main" / "assets" / "fonts" / "MonkeyIcon.ttf",
-    ROOT / "ios" / "MonkeyAiChat" / "Fonts" / "MonkeyIcon.ttf",
+    ROOT / "ios" / "MonkeyAI" / "Fonts" / "MonkeyIcon.ttf",
     ROOT / "harmony" / "entry" / "src" / "main" / "resources" / "rawfile" / "fonts" / "MonkeyIcon.ttf",
 ]
 

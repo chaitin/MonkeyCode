@@ -52,7 +52,7 @@ import { AppearanceScreen } from './src/screens/AppearanceScreen';
 import { RoleConfigScreen } from './src/screens/RoleConfigScreen';
 import { ModelScreen } from './src/screens/ModelScreen';
 import { ModelFormScreen } from './src/screens/ModelFormScreen';
-import { SplashScreen, SPLASH_MIN_MS } from './src/screens/SplashScreen';
+import { SplashScreen } from './src/screens/SplashScreen';
 import { EXIT_HINT, createBackExitGuard } from './src/lib/back-exit';
 import { OFFLINE_READ_ONLY_TEXT } from './src/lib/link-failure';
 import { isConnectable } from './src/lib/contract';
@@ -108,13 +108,6 @@ const OFFLINE_READ_ONLY_HINT = OFFLINE_READ_ONLY_TEXT;
 
 /** 启动页淡出时长，与 SplashScreen 内的动画时长一致。 */
 const SPLASH_FADE_MS = 240;
-
-/** 等到启动页显示满最短时长；恢复很快时不至于闪一下就消失。 */
-async function holdSplash(startedAt: number): Promise<void> {
-  const remaining = SPLASH_MIN_MS - (Date.now() - startedAt);
-  if (remaining <= 0) return;
-  await new Promise<void>(resolve => setTimeout(resolve, remaining));
-}
 
 /**
  * 页面路由。
@@ -269,7 +262,7 @@ function wireSources(session: AuthSession | null): void {
   );
 }
 
-function App(): React.JSX.Element {
+function App({ appVersion }: { appVersion?: string }): React.JSX.Element {
   const [ready, setReady] = useState(false);
   useEffect(() => {
     loadUI()
@@ -292,7 +285,7 @@ function App(): React.JSX.Element {
       <SafeAreaProvider>
         <View style={styles.boot}>
           <StatusBar barStyle="light-content" />
-          <SplashScreen visible />
+          <SplashScreen visible version={appVersion} />
         </View>
       </SafeAreaProvider>
     );
@@ -306,7 +299,7 @@ function App(): React.JSX.Element {
         displayScale={ui.displayScale}
         motionReduced={ui.motionReduced}
       >
-        <AppShell motionReduced={ui.motionReduced} />
+        <AppShell motionReduced={ui.motionReduced} appVersion={appVersion} />
       </ThemeProvider>
     </SafeAreaProvider>
   );
@@ -315,8 +308,10 @@ function App(): React.JSX.Element {
 /** 路由状态机与页面外壳。拆出来是为了在 ThemeProvider 之内用 useTheme。 */
 function AppShell({
   motionReduced,
+  appVersion,
 }: {
   motionReduced: boolean;
+  appVersion?: string;
 }): React.JSX.Element {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
@@ -504,11 +499,10 @@ function AppShell({
   useEffect(() => {
     if (booted.current) return;
     booted.current = true;
-    const startedAt = Date.now();
     let cancelled = false;
     (async () => {
       const done = log.timed('启动恢复登录态');
-      const restored = await auth.restore().catch(error => {
+      const restored = await auth.restore({ backgroundRefresh: true }).catch(error => {
         log.warn('restore 抛错', describeError(error));
         return null;
       });
@@ -521,8 +515,6 @@ function AppShell({
       setSession(restored);
       wireSources(restored);
 
-      await holdSplash(startedAt);
-      if (cancelled) return;
       /*
         首屏定了以后才允许 onChange 改路由。
 
@@ -1366,7 +1358,7 @@ function AppShell({
 
       {splash !== 'off' ? (
         <View style={styles.overlay} pointerEvents="none">
-          <SplashScreen visible={splash === 'on'} />
+          <SplashScreen visible={splash === 'on'} version={appVersion} />
         </View>
       ) : null}
     </View>

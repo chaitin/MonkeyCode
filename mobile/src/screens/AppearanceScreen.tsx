@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 store/ui 的外观偏好、palettes 的主题色与主题 token、ScreenHeader、SettingsSection。
- * [OUTPUT]: 外观与主题页：外观三选 + 主题色九选 + 细节（精简动效、震动反馈）两个开关。
+ * [OUTPUT]: 外观与主题页：外观三选 + 主题色九选 + 细节开关；iOS 隐藏震动反馈。
  * [POS]: 设置页「外观与主题」的下钻页。
  * [PROTOCOL]: 写入只调 setThemeMode / setAccent / setMotionReduced / setHaptics；
  *             这两个开关都属于「手感」偏好，和外观放在同一页，设置页只留入口。
@@ -30,7 +30,7 @@ import {
   setThemeMode,
   useUI,
 } from '../store/ui';
-import { haptic } from '../lib/haptics';
+import { haptic, supportsHaptics } from '../lib/haptics';
 import { ACCENTS, darkPalette, lightPalette, type AccentName } from '../ui/palettes';
 import { DISPLAY_SCALES, displayScaleLabel } from '../ui/scale';
 import type { Theme } from '../ui/theme';
@@ -284,37 +284,39 @@ export function AppearanceScreen({
               ios_backgroundColor={theme.color.switchTrack}
             />
           </View>
-          <View style={[styles.row, styles.rowDivider]}>
-            <View style={styles.rowBody}>
-              <Text style={styles.rowTitle}>震动反馈</Text>
-              <Text style={styles.rowDesc}>
-                长按、多选、发送等动作的触觉提示
-              </Text>
+          {supportsHaptics() && (
+            <View style={[styles.row, styles.rowDivider]}>
+              <View style={styles.rowBody}>
+                <Text style={styles.rowTitle}>震动反馈</Text>
+                <Text style={styles.rowDesc}>
+                  长按、多选、发送等动作的触觉提示
+                </Text>
+              </View>
+              <Switch
+                testID="appearance-haptics"
+                accessibilityLabel="震动反馈"
+                value={ui.haptics}
+                onValueChange={next => {
+                  /*
+                    关掉时不该再震一下「已关闭」，只在打开的那一下给反馈；
+                    先写偏好再震，震感和开关状态同一帧到位。
+                  */
+                  setHaptics(next);
+                  if (next) haptic('light');
+                }}
+                trackColor={{
+                  false: theme.color.switchTrack,
+                  true: theme.color.primary,
+                }}
+                thumbColor={
+                  ui.haptics
+                    ? theme.color.primaryForeground
+                    : theme.color.switchThumb
+                }
+                ios_backgroundColor={theme.color.switchTrack}
+              />
             </View>
-            <Switch
-              testID="appearance-haptics"
-              accessibilityLabel="震动反馈"
-              value={ui.haptics}
-              onValueChange={next => {
-                /*
-                  关掉时不该再震一下「已关闭」，只在打开的那一下给反馈；
-                  先写偏好再震，震感和开关状态同一帧到位。
-                */
-                setHaptics(next);
-                if (next) haptic('light');
-              }}
-              trackColor={{
-                false: theme.color.switchTrack,
-                true: theme.color.primary,
-              }}
-              thumbColor={
-                ui.haptics
-                  ? theme.color.primaryForeground
-                  : theme.color.switchThumb
-              }
-              ios_backgroundColor={theme.color.switchTrack}
-            />
-          </View>
+          )}
         </SettingsSection>
 
         <Text style={styles.foot}>

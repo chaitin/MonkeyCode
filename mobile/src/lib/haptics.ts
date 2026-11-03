@@ -3,8 +3,8 @@
  * [OUTPUT]: 统一的触觉反馈入口 `haptic(kind)`：light / medium / heavy / success / warning / error。
  * [POS]: 全应用唯一震动出口；界面不直接调 Vibration，也不自己判平台。
  * [PROTOCOL]:
- *   1. 三端行为必须能降级：Android 走 HapticFeedbackConstants（有原生模块时），
- *      iOS 与鸿蒙没有对应模块时退回 `Vibration`（iOS 是普通震动而非 Taptic），
+ *   1. iOS 禁用触觉反馈，并隐藏设置开关；Android 走 HapticFeedbackConstants，
+ *      Android 与鸿蒙没有对应模块时退回 `Vibration`，
  *      模块缺失、权限不足、调用抛错一律**静默跳过**，绝不让一次震动弄坏功能。
  *   2. 语义分三档力度 + 三种结果，界面只挑语义，不写时长：
  *      轻（选中、切页）/ 中（长按、发送）/ 重（危险操作的确认）。
@@ -45,13 +45,18 @@ interface NativeHaptics {
 
 let enabled = true;
 
+/** iOS 禁用应用触觉反馈；web 没有震动支持。设置页也使用这份平台规则。 */
+export function supportsHaptics(): boolean {
+  return Platform.OS !== 'ios' && Platform.OS !== 'web';
+}
+
 /** 设置页的开关写到这里；关闭后所有调用变成空操作。 */
 export function setHapticsEnabled(value: boolean): void {
   enabled = value;
 }
 
 export function hapticsEnabled(): boolean {
-  return enabled;
+  return supportsHaptics() && enabled;
 }
 
 function nativeBackend(): NativeHaptics | null {
@@ -67,15 +72,13 @@ function nativeBackend(): NativeHaptics | null {
  * 渲染函数每次重绘都震一下，用户会以为手机出问题。
  */
 export function haptic(kind: HapticKind): void {
-  if (!enabled) return;
+  if (!hapticsEnabled()) return;
   try {
     const native = nativeBackend();
     if (native) {
       native.impact(kind);
       return;
     }
-    // web 没有震动；也不要为了它去猜 API
-    if (Platform.OS === 'web') return;
     Vibration.vibrate(FALLBACK_MS[kind]);
   } catch {
     // 震动失败不影响任何功能：这里刻意不冒泡，也不打日志

@@ -162,7 +162,7 @@ def main() -> None:
     print("\niOS AppIcon（无 alpha）")
     for name, size in IOS_ICONS.items():
         icon = without_alpha(downsample(source, size))
-        target = ROOT / "ios/MonkeyAiChat/Images.xcassets/AppIcon.appiconset" / name
+        target = ROOT / "ios/MonkeyAI/Images.xcassets/AppIcon.appiconset" / name
         target.parent.mkdir(parents=True, exist_ok=True)
         icon.save(target, "PNG", optimize=True)
         print(f"  {target.relative_to(ROOT)}  {size}×{size} {icon.mode}")

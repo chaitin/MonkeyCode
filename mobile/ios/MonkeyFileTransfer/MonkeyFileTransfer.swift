@@ -226,7 +226,7 @@ final class MonkeyFileTransfer: RCTEventEmitter {
     }
     let size = (options["size"] as? NSNumber)?.int64Value ?? -1
     let startOffset = (options["offset"] as? NSNumber)?.int64Value ?? 0
-    let chunkBytes = (options["chunkBytes"] as? NSNumber)?.int ?? defaultChunkBytes
+    let chunkBytes = (options["chunkBytes"] as? NSNumber)?.intValue ?? defaultChunkBytes
 
     guard size >= 0, size <= maxFileBytes else {
       reject("invalid_upload_request", "文件大小不合法", nil)

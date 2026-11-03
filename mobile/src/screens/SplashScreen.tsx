@@ -2,25 +2,26 @@
  * [INPUT]: 依赖 assets/splash-icon.png、应用名与主题 token。
  * [OUTPUT]: 启动页：纯色深底 + 居中图标与应用名 + 底部进度条与版本号。
  * [POS]: boot 路由的唯一画面；同时承担「冷启动不闪白」的职责。
- * [PROTOCOL]: 布局见 .monkeyai 原型 01。底色必须与 App 根容器一致，否则切换时会闪。
+ * [PROTOCOL]: iOS 固定深色品牌样式与默认尺寸，和原生启动页保持一致；
+ *             原生静态布局见 ios/MonkeyAI/Base.lproj/MonkeySplashScreen.storyboard。
  */
 
 import React, { useEffect, useRef } from 'react';
-import { Animated, Easing, Image, StyleSheet, Text, View } from 'react-native';
+import { Animated, Easing, Image, Platform, StatusBar, StyleSheet, Text, View } from 'react-native';
 
 import { appName } from '../lib/app-name';
-import { monoFont, type Theme } from '../ui/theme';
+import { APP_VERSION } from '../build';
+import { makeTheme, monoFont, type Theme } from '../ui/theme';
 import { useStyles } from '../ui/ThemeProvider';
 
-/** 启动页最小停留时长。 */
-export const SPLASH_MIN_MS = 420;
-
-/** 版本号展示用；与 package.json 的 version 手工对齐。 */
-export const SPLASH_VERSION = 'v0.0.1';
+/** 非原生包版本注入场景的默认展示值。 */
+export const SPLASH_VERSION = `v${APP_VERSION}`;
 
 export interface SplashScreenProps {
   /** false 时淡出，由父组件在切换路由后卸载 */
   visible?: boolean;
+  /** iOS 由原生传入实际 CFBundleShortVersionString，其余场景使用构建版本。 */
+  version?: string;
 }
 
 /**
@@ -30,8 +31,8 @@ export interface SplashScreenProps {
  * 进度条是纯装饰：真实启动没有可上报的进度，做成定速循环，
  * 让「正在恢复会话」这件事有视觉回应，而不是一块静止的画面。
  */
-export function SplashScreen({ visible = true }: SplashScreenProps): React.JSX.Element {
-  const styles = useStyles(makeStyles);
+export function SplashScreen({ visible = true, version = APP_VERSION }: SplashScreenProps): React.JSX.Element {
+  const styles = useStyles(Platform.OS === 'ios' ? makeIOSStyles : makeStyles);
   const opacity = useRef(new Animated.Value(1)).current;
   const slide = useRef(new Animated.Value(0)).current;
 
@@ -65,6 +66,7 @@ export function SplashScreen({ visible = true }: SplashScreenProps): React.JSX.E
 
   return (
     <Animated.View style={[styles.screen, { opacity }]} testID="splash">
+      {Platform.OS === 'ios' ? <StatusBar barStyle="light-content" /> : null}
       <View style={styles.center} pointerEvents="none">
         <Image
           source={require('../../assets/splash-icon.png')}
@@ -98,7 +100,7 @@ export function SplashScreen({ visible = true }: SplashScreenProps): React.JSX.E
         </View>
         <View style={styles.bootline}>
           <Text style={styles.hint}>正在恢复上次会话</Text>
-          <Text style={[styles.version, { fontFamily: monoFont }]}>{SPLASH_VERSION}</Text>
+          <Text style={styles.version}>{`v${version}`}</Text>
         </View>
       </View>
     </Animated.View>
@@ -163,7 +165,14 @@ const makeStyles = (theme: Theme) =>
       justifyContent: 'space-between',
     },
     hint: { fontSize: theme.font.tiny, color: theme.color.textMuted },
-    version: { fontSize: theme.font.meta, color: theme.color.textFaint },
+    version: {
+      fontSize: theme.font.meta,
+      color: theme.color.textFaint,
+      fontFamily: Platform.OS === 'ios' ? 'Menlo-Regular' : monoFont,
+    },
   });
+
+// 原生启动页不能读取 RN 的外观偏好，交接前后使用同一份默认品牌样式。
+const makeIOSStyles = () => makeStyles(makeTheme('dark'));
 
 export default SplashScreen;

@@ -176,7 +176,7 @@ function syncNativeVersions() {
       ],
     },
     {
-      file: 'ios/MonkeyAiChat.xcodeproj/project.pbxproj',
+      file: 'ios/MonkeyAI.xcodeproj/project.pbxproj',
       patches: [
         {
           pattern: /CURRENT_PROJECT_VERSION = [^;]+;/g,

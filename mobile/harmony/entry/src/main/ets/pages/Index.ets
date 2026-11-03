@@ -58,7 +58,7 @@ struct Index {
         }
         RNApp({
           rnInstanceConfig: {
-            name: "MonkeyAiChat",
+            name: "MonkeyAI",
             createRNPackages: getRNOHPackages,
             // 图标字体：键名必须与 src/ui/IconGlyph.tsx 的 ICON_FONT_FAMILY 一致。
             // 字体只经 <Text> 生效（ArkUI 限制），IconGlyph 正是用 Text 渲染字形。
@@ -67,7 +67,7 @@ struct Index {
             },
             enableDebugger: this.rnohCoreContext?.isDebugModeEnabled,
           },
-          appKey: "MonkeyAiChat",
+          appKey: "MonkeyAI",
           onSetUp: (instance: RNInstance): void => {
             this.nativeNavigationContext = RNOHContext.fromCoreContext(this.rnohCoreContext, instance);
           },

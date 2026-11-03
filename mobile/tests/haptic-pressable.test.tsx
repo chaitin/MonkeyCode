@@ -10,7 +10,7 @@
  */
 
 import React from 'react';
-import { Text, Vibration } from 'react-native';
+import { Platform, Text, Vibration } from 'react-native';
 import ReactTestRenderer, { type ReactTestInstance } from 'react-test-renderer';
 
 import { HapticPressable } from '../src/ui/HapticPressable';
@@ -25,11 +25,13 @@ import { FALLBACK_MS } from '../src/lib/haptics';
 let vibrate: jest.SpyInstance;
 
 beforeEach(() => {
+  jest.replaceProperty(Platform, 'OS', 'android');
   vibrate = jest.spyOn(Vibration, 'vibrate').mockImplementation(() => undefined);
 });
 
 afterEach(() => {
   vibrate.mockRestore();
+  jest.restoreAllMocks();
 });
 
 async function mount(

@@ -5,7 +5,7 @@
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>CFBundleDevelopmentRegion</key>
-	<string>en</string>
+	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
 	<string>MonkeyAI</string>
 	<key>CFBundleExecutable</key>
@@ -28,43 +28,40 @@
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleSignature</key>
 	<string>????</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.chaitin.monkeyai.oauth</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>monkeyai-mobile</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
-	<!--
-	  ATS 放开到与 Android 一致的程度。
-
-	  内网自建服务器常常只有 http（默认地址 115.159.57.250 就是），
-	  只留 NSAllowsLocalNetworking 会导致远程 http 地址直接连不上，
-	  而 Android 侧早已放开明文——两端行为不一致，用户会以为「手机端坏了」。
-
-	  自签证书（insecure TLS）另说：iOS 不能用配置绕过证书校验，
-	  需要管理员把团队 CA 装到设备上并在「关于本机 → 证书信任设置」里启用，
-	  系统信任之后 NSURLSession 才会接受。这不是应用单方面能给的。
-
-	  注意：NSAllowsArbitraryLoads 在 App Store 审核时会要求说明理由，
-	  这是企业内网应用，分发渠道若是企业签名则不受此限。
-	-->
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoads</key>
 		<true/>
-		<key>NSAllowsLocalNetworking</key>
-		<true/>
 	</dict>
-	<key>NSLocationWhenInUseUsageDescription</key>
-	<string></string>
+	<key>RCTNewArchEnabled</key>
+	<true/>
 	<key>UIAppFonts</key>
 	<array>
 		<string>MonkeyIcon.ttf</string>
 	</array>
 	<key>UILaunchStoryboardName</key>
-	<string>LaunchScreen</string>
+	<string>MonkeySplashScreen</string>
 	<key>UIRequiredDeviceCapabilities</key>
 	<array>
 		<string>arm64</string>
 	</array>
+	<key>UIStatusBarStyle</key>
+	<string>UIStatusBarStyleLightContent</string>
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
@@ -78,22 +75,5 @@
 	</array>
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<false/>
-	<!--
-	  OAuth 回调深链。服务端登记的地址是 monkeyai-mobile://oauth/callback，
-	  没有这一项时 iOS 不会把该 URL 路由给本应用，浏览器授权完成后
-	  界面会一直停在「正在登录」。与 Android 的 intent-filter、
-	  鸿蒙 module.json5 的 skills 是三处对应的声明。
-	-->
-	<key>CFBundleURLTypes</key>
-	<array>
-		<dict>
-			<key>CFBundleURLName</key>
-			<string>com.chaitin.monkeyai.oauth</string>
-			<key>CFBundleURLSchemes</key>
-			<array>
-				<string>monkeyai-mobile</string>
-			</array>
-		</dict>
-	</array>
 </dict>
 </plist>

@@ -1,0 +1,117 @@
+<?xml version='1.0' encoding='utf-8'?>
+<document type="com.apple.InterfaceBuilder3.CocoaTouch.Storyboard.XIB" version="3.0" toolsVersion="15702" targetRuntime="iOS.CocoaTouch" propertyAccessControl="none" useAutolayout="YES" launchScreen="YES" useTraitCollections="YES" useSafeAreas="YES" colorMatched="YES" initialViewController="launch-controller">
+    <device id="retina4_7" orientation="portrait" appearance="light" />
+    <dependencies>
+        <deployment identifier="iOS" />
+        <plugIn identifier="com.apple.InterfaceBuilder.IBCocoaTouchPlugin" version="15704" />
+        <capability name="Safe area layout guides" minToolsVersion="9.0" />
+        <capability name="documents saved in the Xcode 8 format" minToolsVersion="8.0" />
+    </dependencies>
+    <scenes>
+        <scene sceneID="launch-scene">
+            <objects>
+                <viewController id="launch-controller" sceneMemberID="viewController">
+                    <view key="view" contentMode="scaleToFill" id="launch-root">
+                        <rect key="frame" x="0" y="0" width="375" height="667" />
+                        <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES" />
+                        <subviews>
+                            <view contentMode="scaleToFill" translatesAutoresizingMaskIntoConstraints="NO" id="launch-center">
+                                <rect key="frame" x="0" y="0" width="375" height="606.5" />
+                                <subviews>
+                                    <view contentMode="scaleToFill" translatesAutoresizingMaskIntoConstraints="NO" id="launch-brand">
+                                        <rect key="frame" x="27" y="195" width="321" height="168.5" />
+                                        <subviews>
+                                            <imageView clipsSubviews="YES" userInteractionEnabled="NO" contentMode="scaleAspectFit" image="LaunchLogo" translatesAutoresizingMaskIntoConstraints="NO" id="launch-logo">
+                                                <rect key="frame" x="120.5" y="0" width="80" height="80" />
+                                                <constraints>
+                                                    <constraint id="logo-width" firstAttribute="width" constant="80" />
+                                                    <constraint id="logo-height" firstAttribute="height" constant="80" />
+                                                </constraints>
+                                            </imageView>
+                                            <label opaque="NO" userInteractionEnabled="NO" contentMode="left" text="MonkeyAI" textAlignment="center" translatesAutoresizingMaskIntoConstraints="NO" id="launch-name">
+                                                <rect key="frame" x="0" y="106" width="321" height="34" />
+                                                <fontDescription key="fontDescription" type="system" pointSize="27" weight="semibold" />
+                                                <color key="textColor" red="0.9294117647058824" green="0.9294117647058824" blue="0.9294117647058824" alpha="1" colorSpace="custom" customColorSpace="sRGB" />
+                                                <constraints>
+                                                    <constraint id="name-height" firstAttribute="height" constant="34" />
+                                                </constraints>
+                                            </label>
+                                            <label opaque="NO" userInteractionEnabled="NO" contentMode="left" text="企业级 AI 办公工作台" textAlignment="center" translatesAutoresizingMaskIntoConstraints="NO" id="launch-tagline">
+                                                <rect key="frame" x="0" y="152" width="321" height="16.5" />
+                                                <fontDescription key="fontDescription" type="system" pointSize="13.5" />
+                                                <color key="textColor" red="0.6392156862745098" green="0.6392156862745098" blue="0.6392156862745098" alpha="1" colorSpace="custom" customColorSpace="sRGB" />
+                                            </label>
+                                        </subviews>
+                                        <constraints>
+                                            <constraint id="logo-top" firstAttribute="top" firstItem="launch-logo" secondItem="launch-brand" secondAttribute="top" />
+                                            <constraint id="logo-center" firstAttribute="centerX" firstItem="launch-logo" secondItem="launch-brand" secondAttribute="centerX" />
+                                            <constraint id="name-top" firstAttribute="top" firstItem="launch-name" secondItem="launch-logo" secondAttribute="bottom" constant="26" />
+                                            <constraint id="name-leading" firstAttribute="leading" firstItem="launch-name" secondItem="launch-brand" secondAttribute="leading" />
+                                            <constraint id="name-trailing" firstAttribute="trailing" secondItem="launch-name" secondAttribute="trailing" />
+                                            <constraint id="tagline-top" firstAttribute="top" firstItem="launch-tagline" secondItem="launch-name" secondAttribute="bottom" constant="12" />
+                                            <constraint id="tagline-leading" firstAttribute="leading" firstItem="launch-tagline" secondItem="launch-brand" secondAttribute="leading" />
+                                            <constraint id="tagline-trailing" firstAttribute="trailing" secondItem="launch-tagline" secondAttribute="trailing" />
+                                            <constraint id="brand-bottom" firstAttribute="bottom" secondItem="launch-tagline" secondAttribute="bottom" />
+                                        </constraints>
+                                    </view>
+                                </subviews>
+                                <constraints>
+                                    <constraint id="brand-center" firstAttribute="centerY" firstItem="launch-brand" secondItem="launch-center" secondAttribute="centerY" constant="-24" />
+                                    <constraint id="brand-leading" firstAttribute="leading" firstItem="launch-brand" secondItem="launch-center" secondAttribute="leading" constant="27" />
+                                    <constraint id="brand-trailing" firstAttribute="trailing" secondItem="launch-brand" secondAttribute="trailing" constant="27" />
+                                </constraints>
+                            </view>
+                            <view contentMode="scaleToFill" translatesAutoresizingMaskIntoConstraints="NO" id="launch-footer">
+                                <rect key="frame" x="20.5" y="606.5" width="334" height="24.5" />
+                                <subviews>
+                                    <view contentMode="scaleToFill" translatesAutoresizingMaskIntoConstraints="NO" id="launch-track">
+                                        <rect key="frame" x="0" y="0" width="334" height="2" />
+                                        <color key="backgroundColor" red="1.0" green="1.0" blue="1.0" alpha="0.09" colorSpace="custom" customColorSpace="sRGB" />
+                                        <constraints>
+                                            <constraint id="track-height" firstAttribute="height" constant="2" />
+                                        </constraints>
+                                    </view>
+                                    <label opaque="NO" userInteractionEnabled="NO" contentMode="left" text="正在恢复上次会话" textAlignment="left" translatesAutoresizingMaskIntoConstraints="NO" id="launch-hint">
+                                        <rect key="frame" x="0" y="12.5" width="140" height="12" />
+                                        <fontDescription key="fontDescription" type="system" pointSize="10" />
+                                        <color key="textColor" red="0.5607843137254902" green="0.5607843137254902" blue="0.5607843137254902" alpha="1" colorSpace="custom" customColorSpace="sRGB" />
+                                    </label>
+                                    <label opaque="NO" userInteractionEnabled="NO" contentMode="left" text="v$(MARKETING_VERSION)" textAlignment="right" translatesAutoresizingMaskIntoConstraints="NO" id="launch-version">
+                                        <rect key="frame" x="297.5" y="12.5" width="36.5" height="12" />
+                                        <fontDescription key="fontDescription" name="Menlo-Regular" family="Menlo" pointSize="10" />
+                                        <color key="textColor" red="0.4196078431372549" green="0.4196078431372549" blue="0.4196078431372549" alpha="1" colorSpace="custom" customColorSpace="sRGB" />
+                                    </label>
+                                </subviews>
+                                <constraints>
+                                    <constraint id="track-top" firstAttribute="top" firstItem="launch-track" secondItem="launch-footer" secondAttribute="top" />
+                                    <constraint id="track-leading" firstAttribute="leading" firstItem="launch-track" secondItem="launch-footer" secondAttribute="leading" />
+                                    <constraint id="track-trailing" firstAttribute="trailing" secondItem="launch-track" secondAttribute="trailing" />
+                                    <constraint id="hint-top" firstAttribute="top" firstItem="launch-hint" secondItem="launch-track" secondAttribute="bottom" constant="10" />
+                                    <constraint id="hint-leading" firstAttribute="leading" firstItem="launch-hint" secondItem="launch-footer" secondAttribute="leading" />
+                                    <constraint id="hint-bottom" firstAttribute="bottom" secondItem="launch-hint" secondAttribute="bottom" />
+                                    <constraint id="version-center" firstAttribute="centerY" firstItem="launch-version" secondItem="launch-hint" secondAttribute="centerY" />
+                                    <constraint id="version-trailing" firstAttribute="trailing" secondItem="launch-version" secondAttribute="trailing" />
+                                </constraints>
+                            </view>
+                        </subviews>
+                        <color key="backgroundColor" red="0.058823529411764705" green="0.058823529411764705" blue="0.058823529411764705" alpha="1" colorSpace="custom" customColorSpace="sRGB" />
+                        <constraints>
+                            <constraint id="center-top" firstAttribute="top" firstItem="launch-center" secondItem="launch-root" secondAttribute="top" />
+                            <constraint id="center-leading" firstAttribute="leading" firstItem="launch-center" secondItem="launch-root" secondAttribute="leading" />
+                            <constraint id="center-trailing" firstAttribute="trailing" secondItem="launch-center" secondAttribute="trailing" />
+                            <constraint id="center-bottom" firstAttribute="top" firstItem="launch-footer" secondItem="launch-center" secondAttribute="bottom" />
+                            <constraint id="footer-leading" firstAttribute="leading" firstItem="launch-footer" secondItem="launch-root" secondAttribute="leading" constant="20.5" />
+                            <constraint id="footer-trailing" firstAttribute="trailing" secondItem="launch-footer" secondAttribute="trailing" constant="20.5" />
+                            <constraint id="footer-bottom" firstAttribute="bottom" secondItem="launch-footer" secondAttribute="bottom" constant="36" />
+                        </constraints>
+                        <viewLayoutGuide key="safeArea" id="launch-safe-area" />
+                    </view>
+                </viewController>
+                <placeholder placeholderIdentifier="IBFirstResponder" id="launch-first-responder" sceneMemberID="firstResponder" />
+            </objects>
+        </scene>
+    </scenes>
+    <resources>
+        <image name="LaunchLogo" width="320" height="320" />
+    </resources>
+</document>

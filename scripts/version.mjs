@@ -131,6 +131,7 @@ export function writeHarmonyOhpmVersions(root, version, manifests = HARMONY_OHPM
 
 /** 保留格式与注释，同时更新 Android 和 iOS 所有构建配置的版本。 */
 function prepareMobileNativeVersions(root, version) {
+  if (!existsSync(join(root, 'mobile/android/app/build.gradle')) && !existsSync(join(root, 'mobile/ios/MonkeyAI.xcodeproj/project.pbxproj'))) return []
   const targets = [
     {
       file: 'mobile/android/app/build.gradle',
@@ -140,7 +141,7 @@ function prepareMobileNativeVersions(root, version) {
       ],
     },
     {
-      file: 'mobile/ios/MonkeyAiChat.xcodeproj/project.pbxproj',
+      file: 'mobile/ios/MonkeyAI.xcodeproj/project.pbxproj',
       fields: [
         [/\bCURRENT_PROJECT_VERSION\s*=\s*[^;]+;/g, `CURRENT_PROJECT_VERSION = ${versionCodeOf(version)};`],
         [/\bMARKETING_VERSION\s*=\s*[^;]+;/g, `MARKETING_VERSION = ${version};`],

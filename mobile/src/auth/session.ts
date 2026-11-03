@@ -567,7 +567,7 @@ class SessionAuthService implements AuthService {
 
   /* ---------------- 启动恢复 ---------------- */
 
-  async restore(): Promise<AuthSession | null> {
+  async restore(options: { backgroundRefresh?: boolean } = {}): Promise<AuthSession | null> {
     this.ensureListener();
     this.restoreAttempted = true;
 
@@ -599,6 +599,15 @@ class SessionAuthService implements AuthService {
 
     if (!needsRefresh(stored.expiresAt, this.clock(), this.lifetimeMs)) {
       return stored;
+    }
+
+    if (options.backgroundRefresh) {
+      // accessToken() 仍等待同一个刷新 Promise，不会把过期 token 交给业务请求。
+      // 授权失效时 refresh() 仍会清凭据，并通过 onChange 通知界面退出。
+      this.refresh(stored).catch(error => {
+        log.warn('后台恢复凭据失败', describeError(error));
+      });
+      return this.session;
     }
 
     try {

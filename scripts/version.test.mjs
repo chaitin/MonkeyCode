@@ -148,7 +148,7 @@ function mobileVersionFixture(t) {
     'apps/desktop/package.json': JSON.stringify({ version: '26.1031.1' }),
     'mobile/package.json': JSON.stringify({ version: '26.1031.1' }),
     'mobile/android/app/build.gradle': '// 保留原有签名与构建配置\nandroid { defaultConfig {\n    versionCode 26103101\n    versionName "26.1031.1"\n} }\n',
-    'mobile/ios/MonkeyAiChat.xcodeproj/project.pbxproj': '// Debug 和 Release 都要同步\nDebug { CURRENT_PROJECT_VERSION = 26103101; MARKETING_VERSION = 26.1031.1; }\nRelease { CURRENT_PROJECT_VERSION = 26103101; MARKETING_VERSION = 26.1031.1; }\n',
+    'mobile/ios/MonkeyAI.xcodeproj/project.pbxproj': '// Debug 和 Release 都要同步\nDebug { CURRENT_PROJECT_VERSION = 26103101; MARKETING_VERSION = 26.1031.1; }\nRelease { CURRENT_PROJECT_VERSION = 26103101; MARKETING_VERSION = 26.1031.1; }\n',
   }
   for (const [file, text] of Object.entries(files)) {
     mkdirSync(join(root, file, '..'), { recursive: true })
@@ -161,12 +161,12 @@ test('统一升版同时更新 Android 与 iOS 的所有配置，返回清单供
   const { root } = mobileVersionFixture(t)
   const files = writeDesktopVersions(root, '26.1102.2')
   assert.ok(files.includes('mobile/android/app/build.gradle'))
-  assert.ok(files.includes('mobile/ios/MonkeyAiChat.xcodeproj/project.pbxproj'))
+  assert.ok(files.includes('mobile/ios/MonkeyAI.xcodeproj/project.pbxproj'))
   const android = readFileSync(join(root, 'mobile/android/app/build.gradle'), 'utf8')
   assert.match(android, /versionCode 26110202/)
   assert.match(android, /versionName "26\.1102\.2"/)
   assert.match(android, /保留原有签名与构建配置/)
-  const ios = readFileSync(join(root, 'mobile/ios/MonkeyAiChat.xcodeproj/project.pbxproj'), 'utf8')
+  const ios = readFileSync(join(root, 'mobile/ios/MonkeyAI.xcodeproj/project.pbxproj'), 'utf8')
   assert.equal(ios.match(/CURRENT_PROJECT_VERSION = 26110202;/g)?.length, 2)
   assert.equal(ios.match(/MARKETING_VERSION = 26\.1102\.2;/g)?.length, 2)
   assert.equal(JSON.parse(readFileSync(join(root, 'mobile/package.json'), 'utf8')).version, '26.1102.2')
@@ -174,7 +174,7 @@ test('统一升版同时更新 Android 与 iOS 的所有配置，返回清单供
 
 test('Android/iOS 清单缺少字段时拒绝部分升版，不改包版本或其他原生清单', t => {
   const { root, files } = mobileVersionFixture(t)
-  const broken = 'mobile/ios/MonkeyAiChat.xcodeproj/project.pbxproj'
+  const broken = 'mobile/ios/MonkeyAI.xcodeproj/project.pbxproj'
   files[broken] = 'CURRENT_PROJECT_VERSION = 26103101;\n'
   writeFileSync(join(root, broken), files[broken])
   assert.throws(() => writeDesktopVersions(root, '26.1102.2'), /缺少版本字段/)

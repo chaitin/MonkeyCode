@@ -68,6 +68,10 @@ pnpm package:ohos --skip-gate --unsigned
 Android versionName/versionCode 与 iOS 全部配置的 MARKETING_VERSION/CURRENT_PROJECT_VERSION。
 构建时同一次注入 JS 与三端清单；不要使用旧仓库的百万位版本编码。
 `prod/dev` 是功能开关，与 Metro/原生的 `release/debug` 不同；发行入口固定 prod + release。
+iOS 的 `.xcode.env` 在 Release（包括 Archive）中注入 `APP_BUILD_MODE=prod`，
+并将 `MARKETING_VERSION` 作为 `APP_VERSION` 传给 JS；Debug 不强制生产模式。
+本机 `.xcode.env.local` 中的显式设置仍可覆盖这些共享默认值。
+诊断日志默认仅在开发构建中开启，Release 中关闭。
 
 ## Android / iOS 开发
 
@@ -80,6 +84,21 @@ bundle install
 bundle exec pod install --project-directory=ios
 corepack pnpm@10.32.1 ios
 ```
+
+iOS 支持登录页填写的 HTTP 服务器，不需要预设域名或 IP 白名单。
+`Info.plist` 使用 `NSAllowsArbitraryLoads`；不要同时添加 `NSAllowsLocalNetworking`
+等细分 ATS 例外，否则 iOS 会忽略全局放行，导致 HTTP 请求报 `NSURLErrorDomain -1022`。
+修改此配置后必须重新构建安装，Metro 刷新不会更新原生配置。
+
+启动入口先渲染 RN Splash，下一帧再加载业务模块；iOS 原生 loadingView
+保留到 RN 首帧挂载，避免系统启动页与 RN 之间露白。启动不设固定停留时间，
+登录态恢复使用本地凭据，令牌续期在后台完成；业务请求仍须等待有效令牌。
+iOS 的原生启动页与 RN Splash 使用相同的深色品牌布局、默认尺寸和中文/英文应用名，
+不受应用内外观偏好影响；静态进度条在 RN 接手后开始动画。
+Splash 不再维护独立版本常量：Android/鸿蒙使用现有 Babel 构建注入的 `APP_VERSION`；
+iOS 使用实际包内的 `CFBundleShortVersionString`，由原生启动参数传给 RN。
+原生启动页模板的 `$(MARKETING_VERSION)` 在 Xcode 的 `Generate versioned launch screen`
+阶段替换并编译到产物，不修改源码模板。统一升版仍使用仓库根目录的 `pnpm version:date`。
 
 Android 开发签名文件不迁入，首次构建前自行生成标准 debug keystore 或配置自己的签名。
 `@react-native/codegen`、`hermes-compiler` 显式锁定为开发依赖，避免 Gradle 在 pnpm 严格布局下找不到工具。
