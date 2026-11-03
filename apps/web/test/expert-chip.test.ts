@@ -91,6 +91,7 @@ test('专家入口展示内置助理头像，无图专家固定配色，失败�
   await render('analyst')
   assert.equal(avatar(), null)
   assert.equal(color(), '#b12fa7', '没有图片时使用按专家 ID 固定的配色')
+  assert.ok(container.querySelector('.expert-avatar-fallback')?.hasAttribute('data-plain'), '输入框里的默认头像不铺底色，只留同色图形')
   state.config.expertSummaries = state.config.expertSummaries.map(expert => expert.id === 'analyst' ? { ...expert, name: '分析专家' } : expert).reverse()
   await render('analyst', { onSelect: undefined })
   assert.equal(color(), '#b12fa7', '改名、目录重排与只读入口都不改变配色')
