@@ -1165,7 +1165,7 @@ const makeStyles = (theme: Theme) =>
       flexDirection: 'row',
       alignItems: 'center',
       gap: 6,
-      height: 28,
+      height: theme.backButton,
       paddingHorizontal: theme.space.gap - 1,
       borderRadius: theme.radius.pill,
       backgroundColor: theme.color.bgSubtle,

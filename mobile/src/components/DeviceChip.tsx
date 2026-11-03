@@ -31,7 +31,7 @@ export function DeviceChip({ label, online, onPress, testID }: {
 
 const makeStyles = (theme: Theme) => StyleSheet.create({
   chip: {
-    flexDirection: 'row', alignItems: 'center', gap: 6, height: 32, maxWidth: '100%',
+    flexDirection: 'row', alignItems: 'center', gap: 6, height: theme.backButton, maxWidth: '100%',
     paddingHorizontal: theme.space.gap, borderRadius: theme.radius.pill,
     backgroundColor: theme.color.bgSubtle, borderWidth: theme.hairline, borderColor: theme.color.border,
   },

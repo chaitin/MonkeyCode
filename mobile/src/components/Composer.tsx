@@ -307,7 +307,7 @@ const makeStyles = (theme: Theme) =>
       height: 30,
       minWidth: 30,
       paddingHorizontal: theme.space.sm - 1,
-      borderRadius: 9,
+      borderRadius: theme.radius.xl / 2,
       alignItems: 'center',
       justifyContent: 'center',
     },
@@ -320,13 +320,13 @@ const makeStyles = (theme: Theme) =>
     spacer: { flex: 1 },
     modeSlot: { flexShrink: 0, marginRight: theme.space.xxs },
     /*
-      按钮圆角跟输入卡片一致（radius.xl），不再做成整圆。
+       内层按钮圆角取输入卡片的一半，保持嵌套轮廓协调。
       方形圆角在主色实底上更像「一块按键」，圆形会显得悬浮、与卡片脱开。
     */
     send: {
       width: 34,
       height: 34,
-      borderRadius: theme.radius.xl,
+      borderRadius: theme.radius.xl / 2,
       alignItems: 'center',
       justifyContent: 'center',
       backgroundColor: theme.color.primary,

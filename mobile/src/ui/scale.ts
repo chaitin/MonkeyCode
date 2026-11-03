@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 无外部依赖，纯常量与纯函数。
- * [OUTPUT]: 显示比例档位（小 70% / 中 85% / 大 100%）、默认档位与取整工具。
+ * [OUTPUT]: 显示比例档位（小 85% / 标准 100% / 大 115%）、默认档位与取整工具。
  * [POS]: 尺寸缩放的唯一口径；store/ui 存档位，theme 按档位派生全套尺寸。
  * [PROTOCOL]:
  *   1. **100% 即改造前的界面**，不是「系统字体大小」的映射：
@@ -23,16 +23,16 @@ export interface DisplayScaleOption {
 
 /** 顺序：小 → 标准 → 大。默认取 `standard`。 */
 export const DISPLAY_SCALES: readonly DisplayScaleOption[] = [
-  { key: 'compact', label: '小', factor: 0.7 },
-  { key: 'standard', label: '标准', factor: 0.85 },
-  { key: 'large', label: '大', factor: 1 },
+  { key: 'compact', label: '小', factor: 0.85 },
+  { key: 'standard', label: '标准', factor: 1 },
+  { key: 'large', label: '大', factor: 1.15 },
 ] as const;
 
 export const DEFAULT_DISPLAY_SCALE: DisplayScale = 'standard';
 
 /** 比例倍数；未知档位按默认档处理，脏数据不会让界面塌成 0。 */
 export function displayScaleFactor(scale: DisplayScale): number {
-  return DISPLAY_SCALES.find(item => item.key === scale)?.factor ?? 0.85;
+  return DISPLAY_SCALES.find(item => item.key === scale)?.factor ?? 1;
 }
 
 /** 把磁盘上的任意字符串收窄成已知档位。 */

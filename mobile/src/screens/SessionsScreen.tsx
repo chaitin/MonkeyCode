@@ -931,7 +931,7 @@ const makeStyles = (theme: Theme) =>
       height: 26,
       alignItems: 'center',
       justifyContent: 'center',
-      marginTop: 1,
+      marginTop: 0,
     },
     /*
       圈本体 22：空心描边，选中后填主色 + 白勾（原型 05L）。
@@ -957,14 +957,14 @@ const makeStyles = (theme: Theme) =>
       borderRadius: 9,
       alignItems: 'center',
       justifyContent: 'center',
-      // 与标题首行视觉对齐，方块比文字略高 1
-      marginTop: 1,
+      // 与标题首行的行框中心对齐；多行标题不改变图标位置。
+      marginTop: 0,
     },
 
     rowBody: { flex: 1, minWidth: 0 },
     rowTitle: {
       fontSize: theme.font.rowTitle,
-      lineHeight: 20,
+      lineHeight: 26,
       fontWeight: theme.weight.medium,
       letterSpacing: -0.15,
       color: theme.color.text,
@@ -973,8 +973,7 @@ const makeStyles = (theme: Theme) =>
     meta: {
       flexDirection: 'row',
       alignItems: 'center',
-      // 左项目、右状态+时间：两端对齐，状态与时间落在同一列
-      justifyContent: 'space-between',
+      justifyContent: 'flex-start',
       gap: 8,
       marginTop: 5,
       minWidth: 0,
@@ -982,15 +981,13 @@ const makeStyles = (theme: Theme) =>
     /**
      * 行尾那一段：状态点 + 状态 + · + 时间。
      *
-     * marginLeft: 'auto' 而不是靠父级的 space-between：没有项目名的行
-     * （工具类会话、未命名会话）也能把状态推到同一列，整张卡片的时间才是齐的。
+     * 跟随项目名左对齐；没有项目名时直接落在标题左边界。
      */
     metaTail: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 5,
       flexShrink: 0,
-      marginLeft: 'auto',
     },
     project: {
       fontFamily: monoFont,

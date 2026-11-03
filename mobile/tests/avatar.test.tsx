@@ -13,10 +13,6 @@ import { normalizeMe } from '../src/api/me';
 import { Avatar } from '../src/components/Avatar';
 import { parseSession } from '../src/lib/secure-store';
 import { ThemeProvider } from '../src/ui/ThemeProvider';
-import { makeTheme, theme } from '../src/ui/theme';
-
-/** 浅色主题（墨色强调）的令牌；用于断言「纯白底」那一档 */
-const lightTheme = makeTheme('light', 'ink');
 
 async function mount(node: React.ReactElement): Promise<ReactTestRenderer.ReactTestRenderer> {
   let tree!: ReactTestRenderer.ReactTestRenderer;
@@ -149,24 +145,22 @@ describe('无头像时的配色（tone=primary）', () => {
     return { background: style.backgroundColor, text: text.color };
   };
 
-  it('深色主题：纯黑底 + 主题色字', async () => {
+  it('深色主题：纯白底 + 黑字，与页面底色相反', async () => {
     const tree = await mount(<Avatar userName="吴权轩" tone="primary" />);
     const { background, text } = colorsOf(tree);
-    expect(background).toBe('#000000');
-    // 默认主题的 primary 是近白，与纯黑底形成最大对比
-    expect(text).toBe(theme.color.primary);
-    expect(text).not.toBe(theme.color.primaryForeground);
+    expect(background).toBe('#ffffff');
+    expect(text).toBe('#000000');
   });
 
-  it('浅色主题：纯白底 + 主题色字', async () => {
+  it('浅色主题：纯黑底 + 白字，与页面底色相反', async () => {
     const tree = await mount(
       <ThemeProvider mode="light" accent="ink" motionReduced>
         <Avatar userName="吴权轩" tone="primary" />
       </ThemeProvider>,
     );
     const { background, text } = colorsOf(tree);
-    expect(background).toBe('#ffffff');
-    expect(text).toBe(lightTheme.color.primary);
+    expect(background).toBe('#000000');
+    expect(text).toBe('#ffffff');
   });
 
   it('有头像图时不受影响：仍渲染图片，不套纯黑白底', async () => {

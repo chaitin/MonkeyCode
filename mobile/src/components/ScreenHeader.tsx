@@ -111,7 +111,7 @@ export function ScreenNav({
           accessibilityLabel={backLabel}
           onPress={onBack}
           hitSlop={8}
-          style={({ pressed }) => [styles.back, pressed && styles.backPressed]}>
+          style={styles.back}>
           <Icon
             name="chevron-left"
             size={17}
@@ -196,9 +196,6 @@ const makeStyles = (theme: Theme) =>
       borderRadius: theme.radius.md,
       alignItems: 'center',
       justifyContent: 'center',
-      backgroundColor: theme.color.bgSubtle,
-      borderWidth: theme.hairline,
-      borderColor: theme.color.border,
     },
     navRight: { flex: 1, minWidth: 0, alignItems: 'flex-end' },
     navRightCompact: { flex: 0, flexShrink: 1 },
@@ -210,7 +207,6 @@ const makeStyles = (theme: Theme) =>
       color: theme.color.text,
     },
     navSubtitle: { marginTop: 2 },
-    backPressed: { backgroundColor: theme.color.bgPressed },
     titleLayer: {
       position: 'absolute',
       left: 0,

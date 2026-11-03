@@ -2,7 +2,7 @@
  * [INPUT]: 依赖 ui/scale 的档位定义与 ui/theme 的派生结果。
  * [OUTPUT]: 覆盖三档比例、默认档、脏数据兜底、字号下限与各尺寸的缩放关系。
  * [POS]: 显示比例的回归；比例错了会让整屏字号或页头留白一起错位。
- * [PROTOCOL]: 100% 是改造前的界面，85% 是默认；不缩放 hairline 与 pill。
+ * [PROTOCOL]: 100% 是默认设计基准；不缩放 hairline 与 pill。
  */
 
 import {
@@ -17,12 +17,12 @@ import {
 import { font, makeTheme, radius, space } from '../src/ui/theme';
 
 describe('显示比例档位', () => {
-  it('三档是 70% / 85% / 100%，默认中档', () => {
-    expect(DISPLAY_SCALES.map(item => Math.round(item.factor * 100))).toEqual([70, 85, 100]);
+  it('三档是 85% / 100% / 115%，默认标准档', () => {
+    expect(DISPLAY_SCALES.map(item => Math.round(item.factor * 100))).toEqual([85, 100, 115]);
     expect(DEFAULT_DISPLAY_SCALE).toBe('standard');
-    expect(displayScaleFactor('compact')).toBe(0.7);
-    expect(displayScaleFactor('standard')).toBe(0.85);
-    expect(displayScaleFactor('large')).toBe(1);
+    expect(displayScaleFactor('compact')).toBe(0.85);
+    expect(displayScaleFactor('standard')).toBe(1);
+    expect(displayScaleFactor('large')).toBe(1.15);
   });
 
   it('磁盘上的脏数据回到默认档，不会让界面塌成 0', () => {
@@ -64,12 +64,12 @@ describe('主题按比例派生', () => {
   });
 
   it('100% 就是改造前的取值，便于对照原设计', () => {
-    expect(large.font).toEqual(font);
-    expect(large.space).toEqual(space);
-    expect(large.radius).toEqual(radius);
-    expect(large.navHeight).toBe(56);
-    expect(large.titleBlock).toBe(46);
-    expect(large.gutter).toBe(space.lg);
+    expect(standard.font).toEqual(font);
+    expect(standard.space).toEqual(space);
+    expect(standard.radius).toEqual(radius);
+    expect(standard.navHeight).toBe(56);
+    expect(standard.titleBlock).toBe(46);
+    expect(standard.gutter).toBe(space.lg);
   });
 
   it('发丝线与胶囊圆角不缩放：一个跟物理像素，一个是贴边圆弧', () => {
@@ -78,14 +78,14 @@ describe('主题按比例派生', () => {
     expect(large.radius.pill).toBe(radius.pill);
   });
 
-  it('70% 时最小字号仍可读', () => {
+  it('85% 时最小字号仍可读', () => {
     expect(compact.font.micro).toBeGreaterThanOrEqual(MIN_FONT_SIZE);
     expect(compact.font.micro).toBeLessThan(large.font.micro);
   });
 
   it('比例同时写进主题，供图标等自行换算的地方读取', () => {
-    expect(compact.scale).toBe(0.7);
-    expect(standard.scale).toBe(0.85);
+    expect(compact.scale).toBe(0.85);
+    expect(standard.scale).toBe(1);
     expect(large.displayScale).toBe('large');
   });
 });

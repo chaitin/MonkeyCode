@@ -119,7 +119,7 @@ const DESIGN_TAB_COUNT = 3;
  * 三格/两格两种情况同步变窄，彼此仍等宽。
  * 导出给测试断言用。
  */
-export const TAB_WIDTH_TRIM = 6;
+export const TAB_WIDTH_TRIM = 0;
 
 /**
  * 新建按钮的首帧宽度估计。
@@ -421,9 +421,9 @@ const makeStyles = (theme: Theme) => StyleSheet.create({
     backgroundColor: theme.color.primary,
     shadowColor: '#000',
     shadowOpacity: 0.2,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 8,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 10,
   },
   fabPressed: { backgroundColor: theme.color.primaryPressed },
   fabDisabled: { opacity: 0.5 },

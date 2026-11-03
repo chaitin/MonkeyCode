@@ -2,6 +2,11 @@ import { DOCK_BOTTOM_GAP, dockBottomPadding, floatingBottomGap } from '../src/ui
 import { dock } from '../src/ui/theme';
 
 describe('dock 离屏幕底的距离', () => {
+  it('增加内距后仍为按钮保留 52dp 的高度', () => {
+    expect(dock.height).toBe(84);
+    expect(dock.padding).toBe(16);
+    expect(dock.height - dock.padding * 2).toBe(dock.fab);
+  });
   it('基准距离 = gap + lift，与 dock 尺寸同源', () => {
     expect(DOCK_BOTTOM_GAP).toBe(dock.gap + dock.lift);
   });

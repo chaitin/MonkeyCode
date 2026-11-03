@@ -178,7 +178,7 @@ const makeStyles = (theme: Theme) => StyleSheet.create({
     flexShrink: 1,
     height: 30,
     paddingHorizontal: 7,
-    borderRadius: 9,
+    borderRadius: theme.radius.xl / 2,
   },
   barDot: {
     width: 4,

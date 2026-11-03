@@ -246,7 +246,7 @@ const makeStyles = (theme: Theme) => StyleSheet.create({
     height: 32,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: theme.radius.pill,
+    borderRadius: theme.radius.xl / 2,
   },
   chip: {
     flexDirection: 'row',
@@ -268,7 +268,7 @@ const makeStyles = (theme: Theme) => StyleSheet.create({
     gap: 3,
     height: 30,
     paddingHorizontal: theme.space.xs + 1,
-    borderRadius: theme.radius.pill,
+    borderRadius: theme.radius.xl / 2,
   },
   trustDanger: { backgroundColor: theme.color.dangerBg },
   /*
@@ -281,7 +281,7 @@ const makeStyles = (theme: Theme) => StyleSheet.create({
     justifyContent: 'center',
     height: 30,
     paddingHorizontal: theme.space.sm,
-    borderRadius: theme.radius.pill,
+    borderRadius: theme.radius.xl / 2,
   },
   toggleDanger: { backgroundColor: theme.color.dangerBg },
   toggleText: {

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 Image、avatarText 与主题 token。
- * [OUTPUT]: 圆形头像：有 avatarUrl 显示图片，否则显示姓名首字（纯黑/纯白底 + 主题色字）。
+ * [OUTPUT]: 圆形头像：有 avatarUrl 显示图片，否则显示反色底与反色首字。
  * [POS]: 头部、账号菜单、登录页账号列表共用的唯一头像实现。
  * [PROTOCOL]: 图片加载失败要静默回落到首字——外链头像随时可能失效。
  */
@@ -19,8 +19,8 @@ export interface AvatarProps {
   size?: number;
   /**
    * 配色。只影响「无头像图」时的首字块。
-   * light：浅色底 + 次级文字；dark：深色底 + 主文字；
-   * primary：**纯黑/纯白底 + 主题色字**（设置页身份卡用这一档）。
+    * light / dark：与页面底色相反的姓名首字块。
+    * primary：纯黑/纯白反色底（设置页身份卡）。
    *
    * primary 之前是「主题色实心底 + 反白字」，名次看着像一块色斑：
    * 主题色一变整块变成蓝/紫/土黄，比姓名还抢眼。反过来用纯黑白打底、
@@ -134,24 +134,24 @@ export function Avatar({
 }
 
 const makeStyles = (theme: Theme) => StyleSheet.create({
-  image: { backgroundColor: theme.color.bgMuted },
-  imageDark: { backgroundColor: theme.color.bgPressed },
+  image: { backgroundColor: theme.color.text },
+  imageDark: { backgroundColor: theme.color.text },
   fallback: { alignItems: 'center', justifyContent: 'center' },
-  fallbackLight: { backgroundColor: theme.color.bgMuted },
+  fallbackLight: { backgroundColor: theme.color.text },
   fallbackDark: {
-    backgroundColor: theme.color.bgPressed,
+    backgroundColor: theme.color.text,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: theme.color.onDarkBorder,
   },
   /** 纯黑 / 纯白底：与主题色首字形成最大对比，且不随主题色变成一块色斑 */
-  fallbackSolidDark: { backgroundColor: '#000000' },
-  fallbackSolidLight: { backgroundColor: '#ffffff' },
+  fallbackSolidDark: { backgroundColor: '#ffffff' },
+  fallbackSolidLight: { backgroundColor: '#000000' },
   fallbackHighlighted: { backgroundColor: theme.color.onDark },
   text: { fontWeight: theme.weight.semibold },
   /** 纯黑白底上的字用主题色：色只落在首字上，做点缀 */
-  textPrimary: { color: theme.color.primary },
-  textLight: { color: theme.color.textSecondary },
-  textDark: { color: theme.color.onDark },
+  textPrimary: { color: theme.mode === 'dark' ? '#000000' : '#ffffff' },
+  textLight: { color: theme.color.bg },
+  textDark: { color: theme.color.bg },
   textHighlighted: { color: theme.color.text },
 });
 
