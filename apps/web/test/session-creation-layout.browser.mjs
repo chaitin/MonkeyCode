@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实创建中页面、会话页面、工作台壳与生产样式管线。
- * [OUTPUT]: 核对四主题、宽窄屏和侧栏开关下，外框、页头、阅读列、日期、气泡和输入框交接前后坐标一致。
+ * [OUTPUT]: 核对四主题、宽窄屏和侧栏开关下，外框、页头、阅读列、日期、气泡和输入框交接前后坐标一致；消息滚动区的可用宽度与双侧滚动条占位保持一致。
  * [POS]: 手动浏览器回归：node apps/web/test/session-creation-layout.browser.mjs。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -23,6 +23,7 @@ const selectors = [
   '.chat-body',
   '.chat-main',
   '.chat-scroll',
+  '.chat-scroll > .chat-column',
   '.message-date-separator',
   '.chat-message[data-role="user"] > .bg-primary',
   '.conversation-composer',
@@ -43,7 +44,7 @@ try {
     if (!node) throw new Error('找不到布局元素：' + selector)
     const { x, y, width, height } = node.getBoundingClientRect()
     const style = getComputedStyle(node)
-    return [selector, { x, y, width, height, radius: style.borderTopLeftRadius }]
+    return [selector, { x, y, width, height, clientWidth: node.clientWidth, radius: style.borderTopLeftRadius, gutter: style.scrollbarGutter }]
   })), selectors)
   let checks = 0
   for (const theme of ['light', 'dark', 'century-blue', 'textured-gray']) {
@@ -61,12 +62,13 @@ try {
         const after = await metrics()
         const differences = []
         for (const selector of selectors) {
-          for (const property of ['x', 'y', 'width', 'height']) {
+          for (const property of ['x', 'y', 'width', 'height', 'clientWidth']) {
             if (Math.abs(after[selector][property] - before[selector][property]) >= 0.02) {
               differences.push(selector + ' ' + property + ' 从 ' + before[selector][property] + ' 变为 ' + after[selector][property])
             }
           }
           assert.equal(after[selector].radius, before[selector].radius, name + ': ' + selector + ' 圆角不变')
+          assert.equal(after[selector].gutter, before[selector].gutter, name + ': ' + selector + ' 滚动条占位不变')
         }
         assert.deepEqual(differences, [], name + ': 交接位置与尺寸保持一致')
         await page.screenshot({ path: join(output, name + '-ready.png'), animations: 'disabled' })
