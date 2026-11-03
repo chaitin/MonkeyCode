@@ -17,7 +17,7 @@ release-notes/ - 发布说明。
 
 <config>
 .gitattributes - 跨平台文本行尾与锁定 patch 的空白规则。
-package.json - 工作区命令与工具版本；dev 先编译引擎再编译 runtime，避免复用其他版本的二进制。
+package.json - 工作区命令与工具版本；dev 先编译引擎再编译 runtime，避免复用其他版本的二进制；lint 显式预留 8192 MiB 堆上限，避免全量类型信息耗尽默认堆。
 pnpm-workspace.yaml - 工作区成员。
 turbo.json - 构建任务依赖。
 eslint.config.mjs - Promise 类型规则；同一项目复用类型缓存，生成目录不参与扫描。

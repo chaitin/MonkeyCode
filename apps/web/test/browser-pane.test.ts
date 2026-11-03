@@ -330,7 +330,7 @@ test('the only browser tab can be closed back to the start page', async t => {
   await React.act(async () => root.render(React.createElement(BrowserPane, {
     scope: { accountId: 'a', sessionId: 's' }, active: true, variant: 'design', navigation: { id: 1, url: 'https://hanqing.example/topic' },
   })))
-  const chrome = container.querySelector('button[aria-label="关闭标签"]')
+  const chrome = container.querySelector<HTMLButtonElement>('button[aria-label="关闭标签"]')
   assert.ok(chrome, 'the open page shows a close button on its only tab')
   await React.act(async () => chrome.click())
   assert.deepEqual(closed, ['main'])
