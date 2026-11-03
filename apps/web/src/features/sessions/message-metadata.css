@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 共享主题、活动动效与消息页脚的 DOM 结构。
- * [OUTPUT]: 消息时间、复制入口、运行活动行和等待反馈的样式；细点九宫格保留步骤节点与文字对齐。
+ * [OUTPUT]: 消息时间、复制入口、运行活动行和等待反馈的样式；活动行保持单行，窄栏优先保留状态和用时，详情在剩余空间内省略。
  * [POS]: MessageMetadata 的样式入口；活动行与执行步骤节点对齐。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -33,12 +33,14 @@
   opacity: 0.7;
   transition: opacity 120ms ease;
 }
-/* 运行中的活动行：九宫格 + 动词 + 整轮用时 + 已输出字数（或多久没有新内容），各段之间用间隔点连起来。
+/* 运行中的活动行：九宫格 + 动词 + 整轮用时 + 已输出字数（或多久没有新内容）。
    太久没有新内容时九宫格和动词换成琥珀色，和输入框状态行的等待色一致。 */
 .message-activity {
   --activity-warning: #98601a;
   --activity-warning-glint: #d6b27e;
   gap: 7px;
+  min-width: 0;
+  white-space: nowrap;
   /* 和执行过程的步骤同一字号：这是运行中视线落点上唯一在动的一行，比结束后的页脚大一号 */
   font-size: var(--text-sm);
   line-height: 20px;
@@ -53,10 +55,29 @@
   margin-left: 4px;
   margin-right: 4px;
 }
+/* 状态与用时先占所需宽度，详情只分配剩余空间；极窄时长状态省略，用时保持完整。 */
+.message-activity-status {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
 .message-activity-verb {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-weight: var(--weight-medium);
 }
-.message-activity-time + .message-activity-detail::before {
+.message-activity-time {
+  flex-shrink: 0;
+}
+.message-activity-detail {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.message-activity-detail[data-separated]::before {
   content: '·';
   margin-right: 7px;
   opacity: 0.6;
