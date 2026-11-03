@@ -17,8 +17,8 @@
 
 - `session-list-sync.test.ts`：验证跨窗口创建、摘要更新、后台运行标记与完成提醒；创建回执不得覆盖已确认状态；列表读取保留专家身份与配置版本，读取期间重放增删改通知时旧版本不覆盖新专家，切回通用可清空身份，并合并并发读取；覆盖账号切换与失败重试。
 - `changes.browser.mjs`：验证真实变更面板四主题及窄窗口的同排范围菜单、键盘选择与关闭、数量更新、普通目录直出文件及真实设计导航角标；截图写临时目录，不连接真实账号。
-- `workbench.test.ts`：验证纯图标工具入口、无额外标题的菜单与显式会话归属、切换会话关闭旧菜单、独立勾选且不显示文件数量、数量不落盘、五个工具独立开关、关闭重开保留内容、顺序及布局保存、账号隔离、键盘排序和缩放；终端恢复不创建，显式打开才创建。
-- `workbench.browser.mjs`：真实浏览器验收对话常驻、28px 工具按钮与 16px 图标位于会话标题旁且无文字、箭头或浮雕外框、预览工具上方不增加会话名或工具标题、四主题与窄屏，以及多面板共存、拖动排序、鼠标/键盘缩放和刷新恢复；截图写临时目录。
+- `workbench.test.ts`：验证注入五工具导航与独立排序手柄分离，切换替换当前面板且保留键盘排序；验证纯图标工具入口、无额外标题的菜单与显式会话归属、切换会话关闭旧菜单、独立勾选且不显示文件数量、数量不落盘、五个工具独立开关、关闭重开保留内容、顺序及布局保存、账号隔离、键盘排序和缩放；终端恢复不创建，显式打开才创建。
+- `workbench.browser.mjs`：真实浏览器验收普通任务五工具悬浮展开、无拖拽光标、切换替换当前工具，以及桌面与窄屏导航；验收对话常驻、28px 工具按钮与 16px 图标位于会话标题旁且无文字、箭头或浮雕外框、预览工具上方不增加会话名或工具标题、四主题与窄屏，以及多面板共存、拖动排序、鼠标/键盘缩放和刷新恢复；截图写临时目录。
 
 - `ui-precision.browser.mjs`：隔离 Electron 的四主题视觉回归；覆盖六档应用缩放和四档模拟设备缩放，检查画布/对话占比、工具条可达、页头居中、图片输入紧凑与展开、长描述保留、冰川蓝画布与外壳分层及小字样式；报告和截图写临时目录，不能代替反馈设备实机验收。
 
@@ -329,7 +329,7 @@
 - `session-controls.browser.mjs`：真实首页与会话在四主题、宽窄窗口中验证统一模型分类、搜索聚焦无内框且尺寸稳定、键盘选择、独立媒体保存、思考菜单与视口边界；长列表切换分类后滚动归零且弹层位置不变；截图写临时目录。
 - `session-controls.test.ts`：验证分组排序、共享所有者与倍率、默认模型图标、键盘选择和思考偏好恢复。
 - `session-controls-preview.html`：模型控件与真实任务页面的浏览器预览入口。
-- `session-controls-preview.ts`：media-models 注入媒体目录，idle 切换空闲会话，选择只写隔离状态。装配控件、首页、普通和设计会话；`session-creation` 场景保留同一首条消息，通过预览事件完成创建以核对真实交接布局；devices/device=win、many-devices 与 installer=ready 使用合成的多系统目录、本机开关、别名保存和安装包，另支持 sidebar、accent、队列及设置场景。
+- `session-controls-preview.ts`：media-models 注入媒体目录，idle 切换空闲会话，选择只写隔离状态。装配控件、首页、普通和设计会话；工作区目录使用完整空目录协议以验收真实五工具切换；`session-creation` 场景保留同一首条消息，通过预览事件完成创建以核对真实交接布局；devices/device=win、many-devices 与 installer=ready 使用合成的多系统目录、本机开关、别名保存和安装包，另支持 sidebar、accent、队列及设置场景。
 - `search-dialog.test.ts`：验证搜索弹窗的默认最近列表与时间分组、按名字和路径搜会话与项目（归档标记、默认工作区路径不匹配、路径命中显示目录名）、方向键循环与回车/点击打开、输入法回车不打开、无结果与超过 50 个的提示，以及每次打开都是空的搜索框。
 - `session-groups.test.ts`：回归场景包括：pinned sessions lead regardless of project, archived ones trail by archive time, and the rest bucket by recency。
 - `session-navigation.test.ts`：回归场景包括：sidebar navigation commits before the click returns while another session keeps streaming。
@@ -341,7 +341,7 @@
 - `session-creation-layout.browser.mjs`：核对四主题、宽窄屏、侧栏展开/收起共 16 组真实页面，创建交接前后的外框、页头、导航占位、日期、用户气泡和输入框坐标与尺寸一致。
 - `session-creation-page.test.ts`：验证创建页沿用正式会话的导航占位、页头入口、日期分隔与消息留白；创建前即展示原文附件与状态，真实共享输入框固定在独立滚动区外并整组禁用，回显权限和模型、原文不重复填入，创建成功替换真实路由、交接未卸载时不回首页、真实路由落地后回收及返回历史正确、重复清理不影响其他任务，失败返回原稿，离开后不抢导航，刷新不重放请求。
 - `session-create.test.ts`：验证创建回执先于首条提交确认、初始化门禁与失败释放；验证宿主关闭设计能力时普通任务与首条消息可提交；现代版保留媒体、设计 profile 和能力缺失报错。
-- `session-store.test.ts`：验证模式失败后重读已确认值且不重发变更；文件摘要在分页和实时变化期间保留，输入入队前占位持续到运行时确认。
+- `session-store.test.ts`：验证切换超过缓存容量后返回设计任务，以及未缓存设计任务读取等待、成功及失败均保留已知画布身份，账号重置后不串用同名会话；验证模式失败后重读已确认值且不重发变更；文件摘要在分页和实时变化期间保留，输入入队前占位持续到运行时确认。
 - `session-tasks-ui.test.ts`：回归场景包括：the task list groups running and finished work, opens sub-agent transcripts, stops commands and shows their live output；页头子任务入口在冰川蓝和磨砂灰不套用弹出按钮凸起，悬停铺实色，键盘焦点保留描边；回到最新不套用描边按钮凸起，只留细边和向下淡阴影。
 - `session-ui-state.test.ts`：验证会话独立保存聊天、画布与工作区视图状态。
 - `session-views-lru.test.ts`：回归场景包括：opening many sessions keeps the current one plus the most recent few and reloads evicted ones on return。
@@ -382,7 +382,7 @@
 - `websocket-stream.test.ts`：回归场景包括：opening resolves once the runtime selects the ACP subprotocol。
 - `workspace-chat-dock.test.ts`：验证工作区聊天卡片通过拖柄切换停靠侧。
 - `workspace-files.test.ts`：验证变更范围只在 Git 项目显示为工具栏内菜单，普通目录不显示来源行或 Git 提示；切换范围更新单一导航数量，空列表、读取失败与刷新、账号隔离仍可用；跨平台文件导航与读取恢复，设计主区统一左侧导航保留文件选择，移除独立返回动作；PPTX交付预览去掉重复文件工具栏但保留真实预览与画布返回，普通工作区PPTX和其他Office文件仍有目录/刷新操作；目标终端按协商开放，恢复不创建，缺能力时不挂载，远程浏览器仍隔离。
-- `workspace-layout.test.ts`：远程画布启用入口可见但禁用，并保留本机启用；验证本机设计工作区不展开第三栏、远程设计历史保留右栏；验证关闭宿主控制能力时不挂载控制面板；验证创建中页面已使用正式对话的圆角和边距、交接真实会话不替换外框；验证普通会话始终保留同一圆角容器、面板切换不重挂草稿、抓手只在双栏出现，侧栏未挂载时窗口标题仍跟随账号服务器；侧栏宽度偏好以 `--sidebar-width` 传给 Provider，手柄拖完的宽度存回偏好；退出弹窗用空组件隔离。
+- `workspace-layout.test.ts`：验证普通任务注入五工具导航，切换替换当前工具，终端只在显式选择时创建；远程画布启用入口可见但禁用，并保留本机启用；验证本机设计工作区不展开第三栏、远程设计历史保留右栏；验证关闭宿主控制能力时不挂载控制面板；验证创建中页面已使用正式对话的圆角和边距、交接真实会话不替换外框；验证普通会话始终保留同一圆角容器、面板切换不重挂草稿、抓手只在双栏出现，侧栏未挂载时窗口标题仍跟随账号服务器；侧栏宽度偏好以 `--sidebar-width` 传给 Provider，手柄拖完的宽度存回偏好；退出弹窗用空组件隔离。
 
 [helpers/guidelines.md](helpers/guidelines.md) 提供源码加载、DOM 和 ACP/MCP 运行时替身。
 

@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 多面板工作台类名与现有主题变量。
  * [OUTPUT]: 会话页头显示 28px 工具按钮与 16px 图标，无文字、下拉箭头或胶囊外框，菜单不额外展示会话标题，预览区不额外加标题，所有宽度保持同一图标入口；仅使用 Chromium 108 支持的布局。浅色画布面板使用白底、22px 圆角与浅灰细边，深色画布面板保留圆角细边，工具打开态使用中性灰，不随主题色染色。
- * [POS]: WorkbenchPanels 的共享样式。
+ * [POS]: WorkbenchPanels 的共享样式；五工具导航与右侧专用排序手柄分开，导航区域不使用抓手光标。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 .workbench-tool-buttons { display: flex; align-items: center; flex: none; min-width: 0; }
@@ -64,6 +64,11 @@ html.dark:not([data-theme='textured-gray']) .design-session-canvas.is-workbench 
 .design-session-canvas.is-workbench .workbench-pane > .workbench-pane-header { display: none; }
 .workbench-pane-drag { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; height: 28px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--muted-foreground); font-size: var(--text-sm); text-align: left; cursor: grab; }
 .workbench-pane-drag > span { display: none; }
+.workbench-pane-header.has-navigation { height: 48px; padding: 0 8px 0 12px; border-bottom: 0; }
+.workbench-pane-header.has-navigation > .workbench-pane-drag { flex: none; justify-content: center; width: 24px; margin-left: auto; }
+.workbench-pane-header.has-navigation > .workbench-pane-drag .workbench-grip { margin-left: 0; }
+.workbench-pane-header.has-navigation > .workbench-pane-actions { margin-left: auto; }
+.workbench-pane-drag[hidden] { display: none; }
 .workbench-grip { margin-left: auto; font-size: 16px; opacity: .5; }
 .workbench-pane-actions { display: flex; flex: none; gap: 0; }
 .workbench-pane-actions button { width: 24px; }

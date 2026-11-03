@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 真实工具状态、工作台面板与隔离 DOM。
  * [OUTPUT]: 验证纯图标工具入口、无会话标题的菜单与显式会话归属、独立勾选、不显示文件数量及数量不落盘、多工具共存、独立关闭、账号隔离、刷新恢复、对话框内排列菜单的共享状态、拖动/键盘排序、缩放与终端显式创建；预览工具上方不增加会话名或工具标题。
- * [POS]: 可组合工作台交互回归。
+ * [POS]: 可组合工作台交互回归；导航按钮不作为拖动手柄，排序仍保留独立拖动与键盘入口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
@@ -154,6 +154,49 @@ test('session tool menu keeps independent state and only an explicit terminal op
   assert.equal(item('browser').getAttribute('aria-checked'), 'false')
   await React.act(async () => item('files').click())
   assert.deepEqual(store.getState().views['a:other'].panels, ['files'])
+})
+
+test('injected five-tool navigation remains separate from the dedicated reorder handle', async t => {
+  const dom = createMarkdownDom()
+  storage(t)
+  const { createRoot } = await import('react-dom/client')
+  const loader = createSourceLoader({ '@hugeicons/core-free-icons': icons, 'react-i18next': fakeTranslation(), '@/services/terminal/index.ts': {} })
+  const { WorkbenchPanels } = loader.load(loader.source('features/workspace/WorkbenchPanels.tsx'))
+  const { DesignSurfaceNavigation } = loader.load(loader.source('features/workspace/DesignSurfaceNavigation.tsx'))
+  const scope = { accountId: 'a', sessionId: 's' }
+  let panels: WorkbenchTool[] = ['changes']
+  const container = document.body.appendChild(document.createElement('div')), root = createRoot(container)
+  const replacements: string[][] = []
+  const replace = (from: WorkbenchTool, to: WorkbenchTool) => { replacements.push([from, to]); panels = panels.map(tool => tool === from ? to : tool); render() }
+  const render = () => root.render(React.createElement(WorkbenchPanels, {
+    scope, panels, onClose() {}, onReorder: (next: WorkbenchTool[]) => { panels = next; render() },
+    renderPanel: () => React.createElement('textarea', { defaultValue: 'draft' }),
+    renderNavigation: (tool: WorkbenchTool) => React.createElement(DesignSurfaceNavigation, {
+      active: tool, deck: false, terminalAvailable: false,
+      onCanvas: () => replace(tool, 'canvas'), onBrowser: () => replace(tool, 'browser'), onWorkspace: (tab: WorkbenchTool) => replace(tool, tab),
+    }),
+  }))
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  await React.act(async () => render())
+  const nav = container.querySelector('.design-surface-navigation')!
+  assert.equal(nav.querySelectorAll('button').length, 5)
+  for (const button of nav.querySelectorAll('button')) {
+    assert.equal(button.getAttribute('draggable'), null)
+    assert.equal(button.closest('.workbench-pane-drag'), null)
+  }
+  assert.equal(container.querySelector<HTMLElement>('.workbench-pane-drag')!.hidden, true)
+  assert.equal(nav.querySelector<HTMLButtonElement>('[aria-label="workspace.tabs.terminal"]')!.disabled, true)
+  await React.act(async () => nav.querySelector<HTMLButtonElement>('[aria-label="workspace.tabs.files"]')!.click())
+  assert.deepEqual(replacements, [['changes', 'files']])
+  assert.deepEqual(panels, ['files'], '切换替换当前面板，不追加面板')
+  panels = ['files', 'browser']
+  await React.act(async () => render())
+  const handle = container.querySelector<HTMLButtonElement>('[data-tool="files"] .workbench-pane-drag')!
+  assert.equal(handle.hidden, false)
+  assert.equal(handle.draggable, true)
+  assert.equal(handle.querySelectorAll('svg').length, 1, '独立手柄只放抓手，不重复工具入口')
+  await React.act(async () => handle.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })))
+  assert.deepEqual(panels, ['browser', 'files'])
 })
 
 test('pane close/reopen, reorder, layout changes and keyboard resizing preserve mounted content', async t => {

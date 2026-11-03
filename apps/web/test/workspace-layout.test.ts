@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖工作台壳、真实面板注册、品牌 hook 与 DOM 替身。
  * [OUTPUT]: 验证远程画布启用可见但禁用且不影响本机，验证创建中与普通会话交接共用稳定圆角容器、工作区开关保留草稿，首页/设计会话不重复套框，标题同步。
- * [POS]: 工作台组合层回归；会话、退出弹窗与原生视图由替身隔离。
+ * [POS]: 工作台组合层回归；普通任务注入五工具导航且终端仅显式切换时创建；会话、退出弹窗与原生视图由替身隔离。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { after, test } from 'node:test'
@@ -56,6 +56,8 @@ let designSession = false
 let remote = false
 let workspaceTool = 'browser'
 const enabledCanvases: string[] = []
+let terminalIntents = 0
+const terminalScopes: unknown[] = []
 const canvasEntryLoader = createSourceLoader({
   'react-i18next': fakeTranslation(),
   '@monkeyai/ui/components/button': { Button: (props: React.ComponentProps<'button'>) => React.createElement('button', props) },
@@ -85,7 +87,12 @@ const dependencies: Record<string, unknown> = {
   '@monkeyai/ui/components/sidebar': { SidebarProvider: ({ children, style }: React.PropsWithChildren<{ style?: React.CSSProperties }>) => React.createElement('div', { 'data-shell': true, style }, children), SidebarInset: Wrapper },
   '@/features/auth/LogoutDialog': { LogoutDialog: Empty },
   '@/shared/errors': { errorMessage: (error: Error) => error.message },
-  '@/features/workspace/WorkbenchPanels': { WorkbenchPanels: ({ renderPanel }: { renderPanel: (tool: string, active: boolean) => React.ReactNode }) => React.createElement('div', null, renderPanel(workspaceTool, true)) },
+  '@/features/workspace/WorkbenchPanels': { WorkbenchPanels: ({ renderPanel, renderNavigation }: { renderPanel: (tool: string, active: boolean) => React.ReactNode; renderNavigation?: (tool: string) => React.ReactNode }) => React.createElement('div', null, renderNavigation?.(workspaceTool), renderPanel(workspaceTool, true)) },
+  '@/features/workspace/DesignSurfaceNavigation': { DesignSurfaceNavigation: ({ active, onCanvas, onBrowser, onWorkspace }: any) => React.createElement('nav', { 'data-navigation': active },
+    React.createElement('button', { 'data-tool': 'canvas', onClick: onCanvas }),
+    React.createElement('button', { 'data-tool': 'browser', onClick: onBrowser }),
+    ...['files', 'changes', 'terminal'].map(tool => React.createElement('button', { key: tool, 'data-tool': tool, onClick: () => onWorkspace(tool) }))) },
+  '@/services/terminal/index.ts': { clientTerminals: { subscribe: () => () => {}, snapshot: () => true, session: (scope: unknown) => { terminalScopes.push(scope); return { firstOpen: async () => { terminalIntents++ }, report() {} } } } },
   '@/features/workspace/WorkspaceCanvasEntry': { WorkspaceCanvasEntry },
   '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show() {} }) },
   '@/pages/settings/SettingsDialog': { SettingsDialog: Empty },
@@ -96,7 +103,7 @@ const dependencies: Record<string, unknown> = {
   './GlobalHotkeys': { GlobalHotkeys: Empty },
   './SearchDialog': { SearchDialog: Empty },
   '@/features/sessions/OperationRecovery': { OperationRecovery: Empty },
-  '@/features/workspace/useContextPanel': { useContextPanel: () => ({ visible, available: true, toggle() {}, scope: { accountId: 'account', sessionId }, panels: ['browser'], closeTool() {}, reorder() {}, view: { tab: 'files' } }) },
+  '@/features/workspace/useContextPanel': { useContextPanel: () => ({ visible, available: true, toggle() {}, scope: { accountId: 'account', sessionId }, panels: [workspaceTool], replaceTool(_from: string, to: string) { workspaceTool = to }, closeTool() {}, reorder() {}, view: { tab: 'files' } }) },
   '@/features/browser-control/BrowserControl': { BrowserControlPanel: () => React.createElement('div', { 'data-browser-control': true }) },
   '@/features/sessions/store': { useSessions: Object.assign((select: any) => select({ ready: true, sessions: [], views: { s: { cwd: '/project', files: [], design: designSession ? { designType: 'image' } : undefined } } }), { getState: () => ({ setExpert: async (_id: string, expert: string) => { enabledCanvases.push(expert) } }) }) },
   './AppSidebar': { AppSidebar: (props: typeof sidebarProps) => { sidebarProps = props; return null } },
@@ -136,6 +143,27 @@ test('remote canvas activation stays visible but disabled without blocking local
   assert.equal(button.disabled, false)
   await React.act(async () => button.click())
   assert.deepEqual(enabledCanvases, ['monkeyai-design'])
+})
+
+test('ordinary task navigation replaces the current panel and only explicit terminal selection creates intent', async t => {
+  const container = document.body.appendChild(document.createElement('div')), root = createRoot(container)
+  visible = true; sessionId = 's'; designSession = false; remote = false; workspaceTool = 'changes'
+  terminalIntents = 0; terminalScopes.length = 0
+  t.after(async () => { visible = false; workspaceTool = 'browser'; await React.act(async () => root.unmount()); container.remove() })
+  const render = () => React.act(async () => root.render(React.createElement(module.exports.AppShell)))
+  await render()
+  assert.equal(container.querySelectorAll('[data-navigation] button').length, 5)
+  assert.equal(terminalIntents, 0)
+  await React.act(async () => container.querySelector<HTMLButtonElement>('[data-tool="files"]')!.click())
+  await render()
+  assert.equal(container.querySelector('[data-navigation]')!.getAttribute('data-navigation'), 'files')
+  assert.equal(terminalIntents, 0)
+  await React.act(async () => container.querySelector<HTMLButtonElement>('[data-tool="terminal"]')!.click())
+  await render()
+  assert.equal(terminalIntents, 1)
+  assert.deepEqual(terminalScopes, [{ accountId: 'account', sessionId: 's' }])
+  await React.act(async () => container.querySelector<HTMLButtonElement>('[data-tool="terminal"]')!.click())
+  assert.equal(terminalIntents, 1, '重复点当前终端不重复创建')
 })
 
 test('application content stays below an expanded sidebar', () => {

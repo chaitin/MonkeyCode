@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖真实输入框、工作台、首页和会话页及活动动效样式，以及隔离的模型与运行时夹具。
  * [OUTPUT]: 提供控件、home、session、session-creation、design-session 场景；media-models 提供媒体分类目录，idle 提供空闲会话；session-creation 用同一首条消息核对交接位置并通过预览事件完成创建；devices 支持开关、别名保存、many-devices 密集列表与 installer=ready，保留主题、语言、侧栏和 background 偏好恢复。
- * [POS]: test 的浏览器验收入口；真实页面只替换数据与宿主，背景验收在隔离浏览器中持久化。
+ * [POS]: test 的浏览器验收入口；工作区目录返回完整空目录协议以支持真实五工具切换；真实页面只替换数据与宿主，背景验收在隔离浏览器中持久化。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { createElement, Fragment, useState } from 'react'
@@ -24,6 +24,7 @@ installPreviewRuntime(request => {
   if (request.method.includes('/billing/')) return { data: null, error: 'unsupported' }
   if (request.method === '_monkeyai/projects/list') return []
   if (request.method === '_monkeyai/workspace/changes') return { git: true, files: [] }
+  if (request.method === '_monkeyai/workspace/list') return { path: request.params.path ?? '', entries: [], nextOffset: null }
   if (request.method === 'skill/list') return { skills: [] }
   return {}
 })
