@@ -10,12 +10,24 @@ import {
 } from '@rnoh/react-native-openharmony';
 import { getRNOHPackages } from '../PackageProvider';
 import { NativeNavigation } from '../navigation/NativeNavigation';
+import { KeyboardAvoidMode } from '@kit.ArkUI';
+import { hilog } from '@kit.PerformanceAnalysisKit';
 
 @Entry
 @Component
 struct Index {
   @StorageLink('RNOHCoreContext') private rnohCoreContext: RNOHCoreContext | undefined = undefined
   @State private nativeNavigationContext: RNOHContext | undefined = undefined
+
+  onPageShow(): void {
+    // JS NativePage 已按键盘高度让位；禁止 ArkUI 再按输入框位置移动/缩小页面。
+    // expandSafeArea 不是关闭避让的开关，RESIZE 模式下甚至不生效。
+    const uiContext = this.getUIContext();
+    const before = uiContext.getKeyboardAvoidMode();
+    uiContext.setKeyboardAvoidMode(KeyboardAvoidMode.NONE);
+    hilog.info(0x0000, 'MonkeyKeyboard', 'avoidMode before=%{public}d after=%{public}d',
+      before, uiContext.getKeyboardAvoidMode());
+  }
 
   /**
    * 拦截系统返回键（手势侧滑 / 三键导航的返回）。
@@ -76,18 +88,5 @@ struct Index {
     }
     .height('100%')
     .width('100%')
-    /*
-      页面根节点必须铺到键盘下方。
-
-      鸿蒙默认让页面避让键盘：键盘弹起时这里被整体压扁，RN 页面区跟着缩水。
-      JS 侧又按键盘高度补了一次 padding，两层各让一次，输入卡片就被顶到
-      屏幕中部、与键盘之间留出一大块空白（真机布局数据：页面区底 1458，
-      键盘顶 1334，输入卡片底 700）。
-
-      RNApp 自己声明了 expandSafeArea，但它是这一层的子节点，拦不住父级
-      被压扁；所以必须声明在页面根节点上。铺满后由 JS 的 padding 精确让位，
-      两边只让一次。
-    */
-    .expandSafeArea([SafeAreaType.KEYBOARD])
   }
 }

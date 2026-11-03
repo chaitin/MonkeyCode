@@ -8,12 +8,16 @@ import { nativePageContent, nativePageSnapshot, subscribeNativePages } from './n
 import { harmonyNativeNavigation } from './harmony-native-navigation';
 import { useKeyboardHeight } from './keyboard';
 import { nativePageBottomInset } from './native-page-inset';
+import { createLogger } from '../lib/log';
+
+const keyboardLog = createLogger('native-page-keyboard');
 
 function Content({ pageKey }: { pageKey: string }) {
   useSyncExternalStore(subscribeNativePages, nativePageSnapshot);
   const theme = useTheme();
   const ready = useNativePageReady(pageKey);
   const keyboard = useKeyboardHeight();
+  const [pageHeight, setPageHeight] = useState(0);
   // 鸿蒙页面在独立的 ArkUI 容器中，仅自行让键盘；导航安全区由贴底控件处理。
   // 这里不能再加 insets.bottom，否则列表被截断、输入框重复让位。
   const harmonyPad = useMemo(
@@ -22,7 +26,15 @@ function Content({ pageKey }: { pageKey: string }) {
       : null),
     [keyboard],
   );
-  return <View style={[styles.fill, { backgroundColor: theme.color.bg }, harmonyPad]}>
+  useEffect(() => {
+    if ((Platform.OS as string) === 'harmony' && pageHeight > 0) {
+      keyboardLog.info('页面键盘布局', {
+        pageKey, pageHeight, keyboardHeight: keyboard,
+        paddingBottom: nativePageBottomInset('harmony', keyboard),
+      });
+    }
+  }, [pageKey, pageHeight, keyboard]);
+  return <View onLayout={event => setPageHeight(event.nativeEvent.layout.height)} style={[styles.fill, { backgroundColor: theme.color.bg }, harmonyPad]}>
     <HeaderEffectsContext.Provider value={ready}>
       {ready ? nativePageContent(pageKey) : <View testID="native-chat-loading" style={styles.loading}><ActivityIndicator color={theme.color.textMuted} accessibilityLabel="正在加载对话" /></View>}
     </HeaderEffectsContext.Provider>

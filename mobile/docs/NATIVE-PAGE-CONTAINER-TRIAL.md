@@ -63,3 +63,11 @@ Android 另在 `MainActivity.onCreate` 显式把 `navigationBarColor` 写成透�
 原因：`RNApp` 的根节点声明了 `expandSafeArea([KEYBOARD])`，铺到键盘下方；而 `NativeNavigation` 是它的兄弟节点，没有这个声明，键盘弹起时被 ArkUI 压扁。JS 的 `NativePage` 又按键盘高度补了一次 padding —— 原生缩一次、JS 再让一次，两层叠加。
 
 改法：`NativeNavigation` 根节点同样声明 `.expandSafeArea([SafeAreaType.KEYBOARD])`，原生层始终铺满，由 JS 的 padding 统一让位，两边只让一次。
+
+### 后续真机反馈：上述 expandSafeArea 修复无效
+
+给 Navigation 以及 Index 根 Stack 添加 expandSafeArea 后，用户均确认现象未改善。此前把窗口/页面缩小认定为唯一原因不充分：本次 hdc 的 WindowManagerService 仍显示应用窗口完整为 1080×2440。
+
+SDK `UIContext.setKeyboardAvoidMode` 契约说明默认是 OFFSET（根据输入框位置移动页面）；RESIZE 下 expandSafeArea(KEYBOARD) 不生效。因此扩展布局不能代替关闭自动键盘避让。
+
+本轮改为 Index.onPageShow 显式 `setKeyboardAvoidMode(KeyboardAvoidMode.NONE)`，保留 NativePage 的 JS 键盘让位，删除前两轮增加的 expandSafeArea。增加 `MonkeyKeyboard` 原生模式前后日志及 `native-page-keyboard` 的页面高度/键盘高度/padding 日志。待用户签名覆盖后，用设备日志与布局树验证；构建通过不等于真机已修复。

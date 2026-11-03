@@ -89,14 +89,5 @@ export struct NativeNavigation {
     .navDestination(this.destination)
     .visibility(this.root ? Visibility.Visible : Visibility.Hidden)
     .width('100%').height('100%')
-    /*
-      必须和 RNApp 的根节点一样铺到键盘下方。
-
-      RNApp 自己声明了 expandSafeArea([KEYBOARD])，但这一层是它的兄弟节点：
-      不声明时键盘弹起会把这里整体压扁，JS 再按键盘高度补一次 padding，
-      内容就被抬了两遍，输入框与键盘之间空出一大块。
-      让原生层铺满、由 JS 的 padding 统一让位，两边只让一次。
-    */
-    .expandSafeArea([SafeAreaType.KEYBOARD])
   }
 }
