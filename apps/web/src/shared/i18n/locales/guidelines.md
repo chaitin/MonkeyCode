@@ -44,4 +44,6 @@ composer 的内置连接器统一为「内置浏览器 / 内置画布 / 内置�
 
 会话悬停卡片的更新时间使用 nav.sessionUpdated，中文为「更新于 {{time}}」，英文为「Updated {{time}}」。设备名沿用「这台电脑 / This computer」，不另写「本地电脑」。
 
+浏览器地址栏三点菜单使用 workspace.browser.more 与 workspace.browser.importCookies，中文为「更多 / 导入本机 Cookie」，英文为「More / Import local cookies」。
+
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

@@ -62,6 +62,12 @@ async function fixture(t: TestContext) {
     '@hugeicons/core-free-icons': new Proxy({}, { get: () => ({}) }),
     '@monkeyai/ui/components/button': { Button: ({ children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement>) => React.createElement('button', props, children) },
     '@monkeyai/ui/components/input': { Input: React.forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement>>((props, ref) => React.createElement('input', { ...props, ref })) },
+    '@monkeyai/ui/components/dropdown-menu': {
+      DropdownMenu: ({ children }: { children?: React.ReactNode }) => React.createElement('div', null, children),
+      DropdownMenuTrigger: ({ render, children }: { render?: React.ReactElement; children?: React.ReactNode }) => render ? React.cloneElement(render, {}, children) : React.createElement('button', null, children),
+      DropdownMenuContent: ({ children }: { children?: React.ReactNode }) => React.createElement('div', null, children),
+      DropdownMenuItem: ({ children, onClick, disabled }: { children?: React.ReactNode; onClick?: () => void; disabled?: boolean }) => React.createElement('button', { type: 'button', disabled, onClick }, children),
+    },
     '@monkeyai/host-bridge': { browserUrl },
     '@/services/host': { host: { kind: 'electron', browser } },
     '@/shared/errors': { errorMessage: (error: unknown) => String(error) },

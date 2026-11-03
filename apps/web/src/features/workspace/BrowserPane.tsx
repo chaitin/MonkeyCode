@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖宿主 browser 接口与能力范围、React 状态和 NativeViewport。
- * [OUTPUT]: 提供 BrowserPane，恢复标签且不重放旧导航；消费宿主前台新页的选中通知，后台新页只加入标签栏；同步原生关闭，并合并恢复期间的标签增删；设计浏览器注入统一左上角导航，PPT 隐藏浏览器页签。登录导入气泡挂在面板右下角，点进浏览器时从右侧滑入。
+ * [OUTPUT]: 提供 BrowserPane，恢复标签且不重放旧导航；消费宿主前台新页的选中通知，后台新页只加入标签栏；同步原生关闭，并合并恢复期间的标签增删；设计浏览器注入统一左上角导航，PPT 隐藏浏览器页签。登录导入气泡默认不出现，用户提交新地址且该页加载完成后才出现，关掉后不再自动出现。地址栏加号后的三点菜单可手动导入本机 Cookie。只剩一个标签时关闭它会清回起始页，不拒绝关闭。
  * [POS]: workspace 浏览器入口；展示动作交给宿主，工具栏交给 DesignBrowserChrome，空白页以紧凑目录展示 browser-inspiration 站点。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -8,8 +8,9 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { Add01Icon, ArrowLeft01Icon, ArrowRight01Icon, Cancel01Icon, Globe02Icon, LinkSquare01Icon, RefreshIcon } from '@hugeicons/core-free-icons'
+import { Add01Icon, ArrowLeft01Icon, ArrowRight01Icon, Cancel01Icon, Globe02Icon, LinkSquare01Icon, MoreHorizontalIcon, RefreshIcon } from '@hugeicons/core-free-icons'
 import { Button } from '@monkeyai/ui/components/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
 import { Input } from '@monkeyai/ui/components/input'
 import { browserUrl, type BrowserState, type BrowserTarget, type WorkspaceScope } from '@monkeyai/host-bridge'
 import { host } from '@/services/host'
@@ -64,12 +65,35 @@ export function BrowserPane({ scope, active, navigation, variant = 'workspace', 
   const pendingFocus = useRef(false)
   const separateTabs = useRef(false)
   const design = variant === 'design'
+  const canImportCookies = host.features?.chromeImport !== false && !!host.browser?.importChromeCookies
   const visibleContent = !design || activeTab === 'main' ? content : undefined
   const visibleSidebar = !design || activeTab === 'main' ? sidebar : undefined
   const displayTabs = content ? tabs.map(tab => tab.id === 'main' ? { ...tab, title: contentTitle?.trim() || '设计预览' } : tab) : tabs
   activeTabRef.current = activeTab
   const targetRef = useRef<BrowserTarget>(scope)
   targetRef.current = { ...scope, tabId: activeTab }
+  const pendingLoginOffer = useRef<{ tabId: string; requested: string; previous: string; seenLoading: boolean } | null>(null)
+  const loginOfferEpoch = useRef(0)
+  const loginOfferDismissed = useRef(chromeImportPromptDismissed())
+  const dismissLoginOffer = () => {
+    pendingLoginOffer.current = null
+    loginOfferEpoch.current += 1
+    setChromeOffer(undefined)
+  }
+  const closeLoginOffer = () => {
+    loginOfferDismissed.current = true
+    rememberChromeImportPromptDismissed()
+    dismissLoginOffer()
+  }
+  const revealLoginOffer = () => {
+    if (loginOfferDismissed.current || chromeImportPromptDismissed()) return
+    if (host.features?.chromeImport === false || !host.browser?.chromeProfile) return
+    const epoch = loginOfferEpoch.current
+    void host.browser.chromeProfile().then(offer => {
+      if (epoch !== loginOfferEpoch.current || !offer.available) return
+      setChromeOffer(offer.name)
+    }).catch(() => {})
+  }
   useEffect(() => {
     setUrl('')
     setState(null)
@@ -82,6 +106,7 @@ export function BrowserPane({ scope, active, navigation, variant = 'workspace', 
     navigated.current = null
     separateTabs.current = false
     setRestored(null)
+    dismissLoginOffer()
   }, [scope.accountId, scope.sessionId])
   useEffect(() => {
     if (!active) return
@@ -154,6 +179,22 @@ export function BrowserPane({ scope, active, navigation, variant = 'workspace', 
     setState(next)
     setError(next.error ? 'load' : null)
     if (document.activeElement !== address.current) setUrl(next.url === 'about:blank' ? '' : next.url)
+    // 只在用户提交的新地址真正打开后提示。用户关掉后不再自动出现。打开、恢复、点站点，以及页面还在加载时，都不挡刷新。
+    const pending = pendingLoginOffer.current
+    if (!pending || pending.tabId !== tabId) return
+    if (next.error) {
+      pendingLoginOffer.current = null
+      return
+    }
+    if (next.loading) {
+      pending.seenLoading = true
+      return
+    }
+    const arrived = canonicalBrowserUrl(next.url)
+    const landed = arrived === pending.requested || (pending.seenLoading && arrived !== '' && arrived !== pending.previous)
+    if (!landed) return
+    pendingLoginOffer.current = null
+    revealLoginOffer()
   }
   const acceptRef = useRef(accept)
   acceptRef.current = accept
@@ -180,24 +221,25 @@ export function BrowserPane({ scope, active, navigation, variant = 'workspace', 
     }
   }, [scope.accountId, scope.sessionId, active])
   useEffect(() => {
-    if (visibleContent) {
-      setChromeOffer(undefined)
-      return
-    }
-    if (!active) return
-    let current = true
-    if (host.features?.chromeImport === false) return
-    void host.browser.chromeProfile?.().then(offer => {
-      if (current && offer.available) setChromeOffer(offer.name)
-    }).catch(() => {})
-    return () => { current = false }
-  }, [active, visibleContent])
-  const navigate = async (input: string, navigationId?: number) => {
+    if (!visibleContent) return
+    dismissLoginOffer()
+  }, [visibleContent])
+  const navigate = async (input: string, navigationId?: number, fromAddress = false) => {
     try {
       const normalized = browserUrl(input)
+      const tabId = activeTabRef.current
+      const previous = canonicalBrowserUrl(tabStates.current.get(tabId)?.url)
+      const offerAfterLoad = fromAddress && normalized !== 'about:blank' && normalized !== previous && host.features?.chromeImport !== false && !!host.browser?.chromeProfile
       setUrl(normalized === 'about:blank' ? '' : normalized)
       if (!host.browser) throw new Error('host')
-      accept(await host.browser.navigate(targetRef.current, normalized, navigationId))
+      if (offerAfterLoad) {
+        pendingLoginOffer.current = null
+        loginOfferEpoch.current += 1
+        setChromeOffer(undefined)
+      }
+      const next = await host.browser.navigate(targetRef.current, normalized, navigationId)
+      if (offerAfterLoad && activeTabRef.current === tabId) pendingLoginOffer.current = { tabId, requested: normalized, previous, seenLoading: next.loading }
+      accept(next)
     } catch (error) {
       setError((error as Error).message === 'invalid_browser_url' ? 'url' : 'host')
     }
@@ -213,6 +255,7 @@ export function BrowserPane({ scope, active, navigation, variant = 'workspace', 
     }
     if (!active || !navigation || navigated.current === navigation.id) return
     navigated.current = navigation.id
+    dismissLoginOffer()
     if (design) void loadTab('main', navigation.url, navigation.id)
     else void navigate(navigation.url, navigation.id)
   }, [active, navigation?.id, scope.accountId, scope.sessionId, visibleContent, design, activeTab, restored])
@@ -239,6 +282,8 @@ export function BrowserPane({ scope, active, navigation, variant = 'workspace', 
   }
   const importChrome = () => {
     if (!state?.url || state.url === 'about:blank' || !host.browser.importChromeCookies) return
+    pendingLoginOffer.current = null
+    loginOfferEpoch.current += 1
     setImporting(true)
     void host.browser.importChromeCookies(targetRef.current, state.url).then(result => {
       if (result.imported > 0) {
@@ -269,6 +314,7 @@ export function BrowserPane({ scope, active, navigation, variant = 'workspace', 
   }
   const showTab = (id: string, remember = true) => {
     if (id === activeTabRef.current && remember) return
+    dismissLoginOffer()
     if (remember) rememberTab()
     const cached = tabStates.current.get(id)
     activeTabRef.current = id
@@ -281,6 +327,7 @@ export function BrowserPane({ scope, active, navigation, variant = 'workspace', 
   }
   const newTab = () => {
     if (tabsRef.current.length >= 16) return
+    dismissLoginOffer()
     rememberTab()
     const id = `tab-${crypto.randomUUID()}`
     setTabList([...tabsRef.current, { id, title: '' }])
@@ -303,9 +350,12 @@ export function BrowserPane({ scope, active, navigation, variant = 'workspace', 
     setTabList(next)
   }
   const closeTab = (id: string) => {
-    if (tabsRef.current.length <= 1) return
+    if (!tabsRef.current.some(tab => tab.id === id)) return
+    const last = tabsRef.current.length === 1
+    dismissLoginOffer()
     removeTab(id)
     void host.browser.close?.({ ...scope, tabId: id })
+    if (last) void loadTab('main', 'about:blank')
   }
   useEffect(() => {
     if (!pendingFocus.current) return
@@ -336,7 +386,7 @@ export function BrowserPane({ scope, active, navigation, variant = 'workspace', 
         <BrowserStartPage
           value={url}
           onValue={setUrl}
-          onNavigate={input => void navigate(startPageUrl(input))}
+          onNavigate={(input, typed) => void navigate(startPageUrl(input), undefined, typed === true)}
         />
       ) : null)}
     </NativeViewport>
@@ -346,13 +396,13 @@ export function BrowserPane({ scope, active, navigation, variant = 'workspace', 
   if (!hydrated) return <div className="workspace-browser">{surfaceNavigation && <div className="design-browser-tabs">{surfaceNavigation}</div>}<div className="workspace-placeholder" role="status">{t('session.loading')}</div></div>
   return (
     <div className="workspace-browser">
-      {variant === 'design' ? <DesignBrowserChrome state={visibleContent ? null : state} url={url} addressRef={address} tabs={displayTabs} activeTabId={activeTab} onUrl={setUrl} onNavigate={() => void navigate(url)} onAction={action} onShowCanvas={() => onShowCanvas?.()} surfaceNavigation={surfaceNavigation} navigationOnly={navigationOnly} onNewTab={newTab} onFocusHost={() => host.browser.focusHost?.()} onSelectTab={showTab} onCloseTab={closeTab} onClosePanel={onClosePanel} onCapture={capture} onOpenExternal={openExternal} onCopy={copyUrl} bookmarked={bookmarked} /> : <>
+      {variant === 'design' ? <DesignBrowserChrome state={visibleContent ? null : state} url={url} addressRef={address} tabs={displayTabs} activeTabId={activeTab} onUrl={setUrl} onNavigate={() => void navigate(url, undefined, true)} onAction={action} onShowCanvas={() => onShowCanvas?.()} surfaceNavigation={surfaceNavigation} navigationOnly={navigationOnly} onNewTab={newTab} onFocusHost={() => host.browser.focusHost?.()} onSelectTab={showTab} onCloseTab={closeTab} onClosePanel={onClosePanel} onCapture={capture} onOpenExternal={openExternal} onCopy={copyUrl} bookmarked={bookmarked} onImportCookies={canImportCookies ? importChrome : undefined} importCookiesLabel={t('workspace.browser.importCookies')} importing={importing} /> : <>
         {navigationOnly ? <div className="design-browser-tabs">{surfaceNavigation}</div> : (!plainTabs || displayTabs.length > 1) && <BrowserTabs className={'workspace-browser-tabs' + (plainTabs ? ' workspace-browser-tab-strip' : '')} tabs={displayTabs} activeTabId={activeTab} activeTitle={state?.title} onNewTab={newTab} onSelectTab={showTab} onCloseTab={closeTab} onClosePanel={onClosePanel} surfaceNavigation={surfaceNavigation} bare={plainTabs} />}
         <form
         className="workspace-browser-toolbar"
         onSubmit={(event) => {
           event.preventDefault()
-          void navigate(url)
+          void navigate(url, undefined, true)
         }}
       >
         {toolbarStart && <div className="browser-workspace-toolbar-start">{toolbarStart}</div>}
@@ -399,18 +449,37 @@ export function BrowserPane({ scope, active, navigation, variant = 'workspace', 
         {plainTabs && <Button type="button" variant="ghost" size="icon-xs" aria-label={t('workspace.browser.newTab')} title={t('workspace.browser.newTab')} disabled={displayTabs.length >= 16} onClick={newTab}>
           <HugeiconsIcon icon={Add01Icon} size={14} />
         </Button>}
+        {canImportCookies && <DropdownMenu>
+          <DropdownMenuTrigger render={<Button type="button" variant="ghost" size="icon-xs" aria-label={t('workspace.browser.more')} title={t('workspace.browser.more')} />}>
+            <HugeiconsIcon icon={MoreHorizontalIcon} size={14} />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem disabled={!state?.url || state.url === 'about:blank' || importing} onClick={importChrome}>{t('workspace.browser.importCookies')}</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>}
         {toolbarEnd}
       </form></>}
       {chromeOffer && active && <BrowserLoginOffer
         canImport={Boolean(state?.url && state.url !== 'about:blank')}
         importing={importing}
         onImport={importChrome}
-        onDismiss={() => setChromeOffer(undefined)}
+        onDismiss={closeLoginOffer}
       />}
       {state?.loading && <div className="workspace-browser-loading" />}
       {visibleSidebar ? <div className={'design-browser-stage' + (letterbox && (visibleContent || samePreview(state?.url, navigation?.url)) ? ' is-letterbox' : '')}>{visibleSidebar}{viewport}</div> : viewport}
     </div>
   )
+}
+const CHROME_IMPORT_PROMPT_KEY = 'monkeyai.browser.chrome-import-dismissed'
+function chromeImportPromptDismissed(): boolean {
+  try { return localStorage.getItem(CHROME_IMPORT_PROMPT_KEY) === '1' } catch { return false }
+}
+function rememberChromeImportPromptDismissed(): void {
+  try { localStorage.setItem(CHROME_IMPORT_PROMPT_KEY, '1') } catch { /* 存不住时，这次页面里的关闭仍然生效。 */ }
+}
+function canonicalBrowserUrl(value?: string | null): string {
+  if (!value || value === 'about:blank') return ''
+  try { return browserUrl(value) } catch { return value }
 }
 function samePreview(current?: string, expected?: string): boolean {
   if (!current || !expected) return false
@@ -435,13 +504,13 @@ function InspirationLogo({ site }: { site: InspirationSite }) {
   return <img src={inspirationLogo(site.id)} data-logo-background={inspirationLogoBackground(site.id)} alt="" width={16} height={16} onError={() => setFailed(true)} />
 }
 
-function BrowserStartPage({ value, onValue, onNavigate }: { value: string; onValue(value: string): void; onNavigate(value: string): void }) {
+function BrowserStartPage({ value, onValue, onNavigate }: { value: string; onValue(value: string): void; onNavigate(value: string, typed?: boolean): void }) {
   const { t, i18n } = useTranslation()
   const preferred = inspirationRegion(i18n?.language ?? 'zh')
   const [region, setRegion] = useState<InspirationRegion>(preferred)
   const [offset, setOffset] = useState(0)
   useEffect(() => { setRegion(preferred); setOffset(0) }, [preferred])
-  const submit = () => { if (value.trim()) onNavigate(value) }
+  const submit = () => { if (value.trim()) onNavigate(value, true) }
   const searchLabel = t('workspace.browser.inspiration.search')
   return <div className="design-browser-start">
     <div className="design-browser-start-search-wrap">

@@ -63,6 +63,12 @@ test('design preview refreshes stay on the preview tab while the user edits a ne
     '@hugeicons/core-free-icons': new Proxy({}, { get: () => ({}) }),
     '@monkeyai/ui/components/button': { Button: ({ children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement>) => React.createElement('button', props, children) },
     '@monkeyai/ui/components/input': { Input: React.forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement>>((props, ref) => React.createElement('input', { ...props, ref })) },
+    '@monkeyai/ui/components/dropdown-menu': {
+      DropdownMenu: ({ children }: { children?: React.ReactNode }) => React.createElement('div', null, children),
+      DropdownMenuTrigger: ({ render, children }: { render?: React.ReactElement; children?: React.ReactNode }) => render ? React.cloneElement(render, {}, children) : React.createElement('button', null, children),
+      DropdownMenuContent: ({ children }: { children?: React.ReactNode }) => React.createElement('div', null, children),
+      DropdownMenuItem: ({ children, onClick, disabled }: { children?: React.ReactNode; onClick?: () => void; disabled?: boolean }) => React.createElement('button', { type: 'button', disabled, onClick }, children),
+    },
     '@monkeyai/host-bridge': { browserUrl: (input: string) => input === 'about:blank' || /^https?:\/\//.test(input) ? input : `https://${input}` },
     '@/services/host': { host: { kind: 'electron', browser } },
     '@/shared/errors': { errorMessage: (error: unknown) => error instanceof Error ? error.message : String(error) },
@@ -165,14 +171,15 @@ test('design preview refreshes stay on the preview tab while the user edits a ne
   assert.equal(navigations.at(-1)!.url, 'about:blank')
 })
 
-test('workspace browser offers Chrome cookie import', async t => {
+test('workspace browser offers Chrome cookie import only after a newly entered address loads', async t => {
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   const imports: Array<{ accountId: string; sessionId: string; url: string }> = []
+  let emitState: (state: { accountId: string; sessionId: string; tabId?: string; url: string; loading: boolean; error?: string }) => void = () => {}
   const browser = {
     restore: async () => ({ tabs: [], activeTabId: 'main' }),
-    navigate: async (target: { accountId: string; sessionId: string }, url: string) => ({ ...target, url, title: '', loading: false, canGoBack: false, canGoForward: false }),
-    onState: () => () => {},
+    navigate: async (target: { accountId: string; sessionId: string; tabId?: string }, url: string) => ({ ...target, tabId: target.tabId ?? 'main', url, title: '', loading: true, canGoBack: false, canGoForward: false }),
+    onState: (cb: typeof emitState) => { emitState = cb; return () => { if (emitState === cb) emitState = () => {} } },
     onFocusAddress: () => () => {},
     chromeProfile: async () => ({ available: true, name: 'Default' }),
     importChromeCookies: async (target: { accountId: string; sessionId: string }, url: string) => { imports.push({ ...target, url }); return { imported: 2, skipped: 0 } },
@@ -181,6 +188,15 @@ test('workspace browser offers Chrome cookie import', async t => {
     show: async () => {},
     hide: async () => {},
   }
+  const loaded = (url: string, scope = { accountId: 'a', sessionId: 's' }) => ({ ...scope, tabId: 'main', url, title: '', loading: false, canGoBack: false, canGoForward: false })
+  const fillAddress = async (value: string) => {
+    const address = container.querySelector<HTMLInputElement>('input[aria-label="workspace.browser.address"]')!
+    await React.act(async () => {
+      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(address, value)
+      address.dispatchEvent(new window.Event('input', { bubbles: true }))
+    })
+    return address
+  }
   const loader = createSourceLoader({
     'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
     sonner: { toast: { success: () => {}, error: () => {} } },
@@ -188,13 +204,22 @@ test('workspace browser offers Chrome cookie import', async t => {
     '@hugeicons/core-free-icons': new Proxy({}, { get: () => ({}) }),
     '@monkeyai/ui/components/button': { Button: ({ children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement>) => React.createElement('button', props, children) },
     '@monkeyai/ui/components/input': { Input: React.forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement>>((props, ref) => React.createElement('input', { ...props, ref })) },
+    '@monkeyai/ui/components/dropdown-menu': {
+      DropdownMenu: ({ children }: { children?: React.ReactNode }) => React.createElement('div', null, children),
+      DropdownMenuTrigger: ({ render, children }: { render?: React.ReactElement; children?: React.ReactNode }) => render ? React.cloneElement(render, {}, children) : React.createElement('button', null, children),
+      DropdownMenuContent: ({ children }: { children?: React.ReactNode }) => React.createElement('div', null, children),
+      DropdownMenuItem: ({ children, onClick, disabled }: { children?: React.ReactNode; onClick?: () => void; disabled?: boolean }) => React.createElement('button', { type: 'button', disabled, onClick }, children),
+    },
     '@monkeyai/host-bridge': { browserUrl: (input: string) => input },
     '@/services/host': { host: { kind: 'electron', browser } },
     '@/shared/errors': { errorMessage: (error: unknown) => error instanceof Error ? error.message : String(error) },
     './DesignBrowserChrome': {
       DesignBrowserChrome: () => null,
       BrowserTabs: () => null,
-      BrowserLoginOffer: ({ canImport, onImport }: { canImport: boolean; onImport(): void }) => React.createElement('button', { type: 'button', disabled: !canImport, 'data-testid': 'cookie-import', onClick: onImport }, '导入'),
+      BrowserLoginOffer: ({ canImport, onImport, onDismiss }: { canImport: boolean; onImport(): void; onDismiss(): void }) => React.createElement(React.Fragment, null,
+        React.createElement('button', { type: 'button', disabled: !canImport, 'data-testid': 'cookie-import', onClick: onImport }, '导入'),
+        React.createElement('button', { type: 'button', 'data-testid': 'cookie-dismiss', onClick: onDismiss }, '关闭'),
+      ),
     },
     './NativeViewport': { NativeViewport: ({ children }: { children?: React.ReactNode }) => React.createElement('div', null, children) },
   })
@@ -209,10 +234,107 @@ test('workspace browser offers Chrome cookie import', async t => {
     active: true,
     navigation: { id: 1, url: 'https://example.test' },
   })))
+  await React.act(async () => emitState(loaded('https://example.test')))
+  assert.equal(container.querySelector('[data-testid="cookie-import"]'), null, 'opening or restoring a page must not show the cookie import offer')
+
+  await React.act(async () => root.render(React.createElement(BrowserPane, {
+    scope: { accountId: 'a', sessionId: 'blank' },
+    active: true,
+    navigation: null,
+  })))
+  await React.act(async () => container.querySelector<HTMLButtonElement>('[data-site-id="zcool.com.cn"]')!.click())
+  await React.act(async () => emitState(loaded('https://www.zcool.com.cn/', { accountId: 'a', sessionId: 'blank' })))
+  assert.equal(container.querySelector('[data-testid="cookie-import"]'), null, 'clicking an inspiration site is not entering an address')
+
+  const sameAddress = await fillAddress('https://www.zcool.com.cn/')
+  await React.act(async () => sameAddress.form!.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })))
+  await React.act(async () => emitState(loaded('https://www.zcool.com.cn/', { accountId: 'a', sessionId: 'blank' })))
+  assert.equal(container.querySelector('[data-testid="cookie-import"]'), null, 'submitting the current address must not show the cookie import offer')
+
+  const address = await fillAddress('https://login.test')
+  await React.act(async () => address.form!.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })))
+  assert.equal(container.querySelector('[data-testid="cookie-import"]'), null, 'the offer waits until the newly entered page finishes loading')
+  await React.act(async () => emitState(loaded('https://login.test', { accountId: 'a', sessionId: 'blank' })))
 
   const button = container.querySelector<HTMLButtonElement>('[data-testid="cookie-import"]')
-  assert.ok(button, 'workspace browser should show the Chrome import offer')
+  assert.ok(button, 'a newly entered address should show the Chrome import offer after the page loads')
   assert.equal(button.disabled, false)
-  await React.act(async () => button.click())
-  assert.deepEqual(imports, [{ accountId: 'a', sessionId: 's', tabId: 'main', url: 'https://example.test' }])
+  assert.ok(container.querySelector('button[aria-label="workspace.browser.more"]'), 'the address bar ends with a more menu')
+  await React.act(async () => container.querySelector<HTMLButtonElement>('[data-testid="cookie-dismiss"]')!.click())
+  assert.equal(container.querySelector('[data-testid="cookie-import"]'), null, 'closing the offer hides it')
+
+  const again = await fillAddress('https://other.test')
+  await React.act(async () => again.form!.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })))
+  await React.act(async () => emitState(loaded('https://other.test', { accountId: 'a', sessionId: 'blank' })))
+  assert.equal(container.querySelector('[data-testid="cookie-import"]'), null, 'closing the offer must keep it from appearing on the next address')
+  const importItem = [...container.querySelectorAll('button')].find(item => item.textContent === 'workspace.browser.importCookies')
+  assert.ok(importItem, 'the more menu keeps a manual cookie import')
+  assert.equal(importItem.disabled, false)
+  await React.act(async () => importItem.click())
+  assert.deepEqual(imports, [{ accountId: 'a', sessionId: 'blank', tabId: 'main', url: 'https://other.test' }])
+})
+
+test('the only browser tab can be closed back to the start page', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  const navigations: string[] = []
+  const closed: string[] = []
+  const browser = {
+    restore: async () => ({ tabs: [], activeTabId: 'main' }),
+    navigate: async (target: { tabId?: string }, url: string) => { navigations.push(url); return { ...target, tabId: target.tabId ?? 'main', url, title: url === 'about:blank' ? '' : '含情社区', loading: false, canGoBack: false, canGoForward: false } },
+    onState: () => () => {},
+    onFocusAddress: () => () => {},
+    chromeProfile: async () => ({ available: false }),
+    action: async () => {},
+    capture: async () => '',
+    show: async () => {},
+    hide: async () => {},
+    close: async (target: { tabId?: string }) => { closed.push(target.tabId ?? 'main') },
+  }
+  const loader = createSourceLoader({
+    'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
+    sonner: { toast: { success: () => {}, error: () => {} } },
+    '@hugeicons/react': { HugeiconsIcon: () => null },
+    '@hugeicons/core-free-icons': new Proxy({}, { get: () => ({}) }),
+    '@monkeyai/ui/components/button': { Button: ({ children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement>) => React.createElement('button', props, children) },
+    '@monkeyai/ui/components/input': { Input: React.forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement>>((props, ref) => React.createElement('input', { ...props, ref })) },
+    '@monkeyai/ui/components/dropdown-menu': {
+      DropdownMenu: ({ children }: { children?: React.ReactNode }) => React.createElement('div', null, children),
+      DropdownMenuTrigger: ({ children }: { children?: React.ReactNode }) => React.createElement('div', null, children),
+      DropdownMenuContent: ({ children }: { children?: React.ReactNode }) => React.createElement('div', null, children),
+      DropdownMenuItem: ({ children }: { children?: React.ReactNode }) => React.createElement('div', null, children),
+    },
+    '@monkeyai/host-bridge': { browserUrl: (input: string) => input },
+    '@/services/host': { host: { kind: 'electron', browser } },
+    '@/shared/errors': { errorMessage: (error: unknown) => error instanceof Error ? error.message : String(error) },
+    './NativeViewport': { NativeViewport: ({ children }: { children?: React.ReactNode }) => React.createElement('div', null, children) },
+  })
+  const { BrowserPane } = loader.load(loader.source('features/workspace/BrowserPane.tsx'))
+  const { BrowserTabs } = loader.load(loader.source('features/workspace/DesignBrowserChrome.tsx'))
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  const tabs = document.createElement('div')
+  document.body.append(tabs)
+  const tabsRoot = createRoot(tabs)
+  t.after(async () => {
+    await React.act(async () => { tabsRoot.unmount(); root.unmount() })
+    dom.close()
+  })
+  await React.act(async () => tabsRoot.render(React.createElement(BrowserTabs, {
+    tabs: [{ id: 'main', title: '含情社区' }], activeTabId: 'main', activeTitle: '含情社区',
+    onNewTab() {}, onSelectTab() {}, onCloseTab() {},
+  })))
+  assert.equal(tabs.querySelectorAll('button[aria-label="关闭标签"]').length, 1, 'a single tab still has a close button')
+
+  await React.act(async () => root.render(React.createElement(BrowserPane, {
+    scope: { accountId: 'a', sessionId: 's' }, active: true, variant: 'design', navigation: { id: 1, url: 'https://hanqing.example/topic' },
+  })))
+  const chrome = container.querySelector('button[aria-label="关闭标签"]')
+  assert.ok(chrome, 'the open page shows a close button on its only tab')
+  await React.act(async () => chrome.click())
+  assert.deepEqual(closed, ['main'])
+  assert.equal(navigations.at(-1), 'about:blank')
+  assert.ok(container.querySelector('.design-browser-start'), 'closing the only tab returns to the start page')
+  assert.equal(container.querySelector<HTMLInputElement>('.design-browser-address')?.value, '')
 })
