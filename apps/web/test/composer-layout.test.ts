@@ -245,7 +245,7 @@ test('只有创建任务页的回形针和展开图标使用紧凑顶距', () =>
 
 test('创建任务把类别收成图标，模型名和思考深度不被截断', () => {
   const css = readFileSync(new URL('../src/pages/home.css', import.meta.url), 'utf8')
-  assert.match(css, /\.new-session-entry \.composer-expert-name,\s*\.new-session-entry \.media-model-label \{\s*display:\s*none;/)
+  assert.match(css, /\.new-session-entry \.composer-expert-name \{\s*display:\s*none;/)
   assert.match(css, /\.new-session-entry \.design-resource-picker\[data-compact\] \.design-resource-compact-icon \{\s*display:\s*block;/)
   assert.match(css, /\.new-session-entry \.composer-model \{\s*max-width:\s*none;/)
   assert.match(css, /\.new-session-entry \.composer-model-name \{[^}]*overflow:\s*visible;/s)

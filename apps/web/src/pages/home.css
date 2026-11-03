@@ -200,8 +200,7 @@
 
 /* 创建任务：左边的类别入口只留图标，悬浮提示说明是什么。右边的模型名和思考深度按内容撑开，不截断、不随窄栏隐藏。 */
 .new-session-entry .composer-tools .design-resource-picker[data-compact] .design-resource-trigger,
-.new-session-entry .composer-expert,
-.new-session-entry .media-model-trigger {
+.new-session-entry .composer-expert {
   width: 24px;
   height: 24px;
   min-width: 24px;
@@ -211,8 +210,7 @@
 }
 .new-session-entry .design-resource-picker[data-compact] .design-resource-summary,
 .new-session-entry .design-resource-picker[data-compact] .design-resource-chevron,
-.new-session-entry .composer-expert-name,
-.new-session-entry .media-model-label {
+.new-session-entry .composer-expert-name {
   display: none;
 }
 .new-session-entry .design-resource-picker[data-compact] .design-resource-compact-icon {

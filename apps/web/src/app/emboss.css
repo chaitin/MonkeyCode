@@ -779,7 +779,6 @@
   [aria-haspopup='menu'],
   [aria-haspopup='listbox'],
   .design-resource-trigger,
-  .media-model-trigger,
   .design-grid-picker-trigger
 ):not(.design-navigation-zoom, .composer-attachment, .composer-permission, .design-canvas-node-download, .subagent-menu-trigger, .workbench-tool-button){
   border-color: transparent;
@@ -796,7 +795,6 @@
   [aria-haspopup='menu'],
   [aria-haspopup='listbox'],
   .design-resource-trigger,
-  .media-model-trigger,
   .design-grid-picker-trigger
 ):not(.design-navigation-zoom, .design-canvas-node-download, .subagent-menu-trigger, .workbench-tool-button):focus-visible{
   outline: 2px solid var(--ring);
@@ -873,7 +871,6 @@
   .html-element-editor-font-options,
   .media-project-track-menu,
   .media-project-popover[role='menu'],
-  .media-model-panel,
   .design-resource-panel,
   .design-image-model-picker-popover,
   .design-video-model-picker-popover,
@@ -902,7 +899,6 @@
   .html-element-editor-font-options,
   .media-project-track-menu,
   .media-project-popover[role='menu'],
-  .media-model-panel,
   .design-resource-panel,
   .design-image-model-picker-popover,
   .design-video-model-picker-popover,

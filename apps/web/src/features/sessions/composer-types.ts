@@ -1,0 +1,72 @@
+/**
+ * [INPUT]: 依赖 React 插槽与引用类型、宿主附件和会话协议。
+ * [OUTPUT]: 提供 ComposerProps、ComposerHandle 与 ComposerActivity，约定页面向输入框注入的能力。
+ * [POS]: 会话输入框的类型边界；模型统一由 modelControl 注入，组件继续重导出原有公共类型。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import type { ReactNode, Ref } from 'react'
+import type { FileAttachment } from '@monkeyai/host-bridge'
+import type { QueuedMessage, SessionPermissionMode, SkillCommand, WorkspaceSearchResult } from '@monkeyai/protocol'
+
+export type ComposerActivity = 'preparing' | 'uploading' | 'submitting' | 'running' | 'awaitingApproval' | 'awaitingInput' | 'interrupted' | 'error' | 'compacting'
+
+export interface ComposerHandle {
+  setText(text: string): void
+  setTextIfEmpty(text: string): void
+  setTextIfEmptyOrMatching(text: string, previous: string | null): void
+  /** 把光标放回输入框末尾；页面被复用、没有重新挂载时 autoFocus 不会再触发，只能显式要一次 */
+  focus(): void
+  /** 把一条已发送消息的正文和附件放回输入框：已有内容就接在后面，附件按 URI 去重 */
+  insertMessage(text: string, files: FileAttachment[]): void
+  editQueuedMessage(message: QueuedMessage): Promise<void>
+}
+
+export interface ComposerProps {
+  ref?: Ref<ComposerHandle>
+  draftKey: string
+  /** 已有会话的 id：编辑待发送消息时附件在会话工作区里，缩略图要经会话读取 */
+  sessionId?: string
+  modelControl: ReactNode
+  capabilityControl?: (closeMenu: () => void, useSkill: () => void) => ReactNode
+  /** 当前专家的常驻标识，紧跟「+」菜单；专家选择本身在菜单里 */
+  expertControl?: ReactNode
+  skillCommands?: SkillCommand[]
+  skillsLoading?: boolean
+  /**
+   * `/` 选中了没启用（enableId）或没下载（resolveId）的技能：页面负责为本次对话启用、下载，
+   * 没下载的返回包里的命令名再补全；发送会等启用完成
+   */
+  onPrepareSkill?(command: SkillCommand): void | Promise<string | void>
+  /** 工作区文件搜索；不传时 @ 只是普通字符。会话页传 sessionId 作用域，首页有文件夹时传 cwd 作用域 */
+  searchFiles?(query: string, signal: AbortSignal): Promise<WorkspaceSearchResult>
+  mode: string
+  onModeChange(mode: SessionPermissionMode): void | Promise<void>
+  context?: { used?: number; size?: number }
+  workspaceControl?: ReactNode
+  newSession?: boolean
+  placeholder?: string
+  disabled?: boolean
+  /** 停止与权限切换等会话操作的禁用状态，默认跟随 disabled；等待用户选择时由页面保持可用。 */
+  controlsDisabled?: boolean
+  configuring?: boolean
+  running?: boolean
+  activity?: ComposerActivity
+  activitySlot?: ReactNode
+  pendingSlot?: ReactNode
+  headerSlot?: ReactNode
+  selectedCanvasNodes?: { id: string; title: string; preview?: string }[]
+  /** 叉掉输入框里的选中容器。只取消选中，不删除容器。 */
+  onDismissCanvasNode?(id: string): void
+  designControls?: ReactNode
+  appearance?: 'default' | 'canvas' | 'video'
+  queueEditingIds?: string[]
+  queueEventSeq?: number
+  error?: string | null
+  onSubmit(text: string, files: FileAttachment[]): Promise<void>
+  onBeginQueuedEdit?(id: string, editId: string): Promise<QueuedMessage>
+  onCancelQueuedEdit?(id: string, editId: string): Promise<void>
+  onSaveQueuedMessage?(id: string, text: string, files: FileAttachment[], keepAttachments: string[], editId: string): Promise<void>
+  onCancel?(): Promise<void>
+  /** 手动压缩上下文：`/compact` 与上下文菜单共用；新对话没有这个入口 */
+  onCompact?(): Promise<void>
+}

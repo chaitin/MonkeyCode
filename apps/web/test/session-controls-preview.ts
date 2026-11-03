@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实输入框、工作台、首页和会话页及活动动效样式，以及隔离的模型与运行时夹具。
- * [OUTPUT]: 提供控件、home、session、design-session 场景；devices 支持开关、别名保存、many-devices 密集列表与 installer=ready，保留主题、语言、侧栏和 background 偏好恢复。
+ * [OUTPUT]: 提供控件、home、session、design-session 场景；media-models 提供媒体分类目录，idle 提供空闲会话；devices 支持开关、别名保存、many-devices 密集列表与 installer=ready，保留主题、语言、侧栏和 background 偏好恢复。
  * [POS]: test 的浏览器验收入口；真实页面只替换数据与宿主，背景验收在隔离浏览器中持久化。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,7 +10,7 @@ import { createMemoryRouter } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
 import { createBrowserHost } from '@monkeyai/host-bridge'
 import { PROTOCOL_VERSION } from '@agentclientprotocol/sdk'
-import { DESIGN_CANVAS_SCHEMA_VERSION, DESIGN_CAPABILITY_ID, DESIGN_UI_MCP_NAME, type ChatModelListing, type DeviceTarget, type RemoteDevice, type RemoteServiceStatus, type ModelThinking, type SessionPermissionMode } from '@monkeyai/protocol'
+import { DESIGN_CANVAS_SCHEMA_VERSION, DESIGN_CAPABILITY_ID, DESIGN_UI_MCP_NAME, type ModelListing, type DeviceTarget, type RemoteDevice, type RemoteServiceStatus, type ModelThinking, type SessionPermissionMode } from '@monkeyai/protocol'
 import type { SessionView } from '../src/features/sessions/types'
 import { installPreviewCapability, installPreviewRuntime, PREVIEW_ENDPOINT } from './helpers/preview-runtime'
 import '../src/app/styles.css'
@@ -93,7 +93,7 @@ const { useAuth } = await import('../src/entities/account/store')
 useAuth.setState({ status: 'authenticated', account: { id: 'preview-account', server: { kind: 'official', url: 'https://preview.invalid' }, user: { id: previewUserId, name: '小马', email: 'me@example.invalid' }, lastUsedAt: new Date().toISOString() } })
 
 const base = { protocol: 'openai_responses' as const, ownership_type: 'user' as const, source: 'mine' as const, user: { id: 'me', name: '小马' }, ready: true, context_window_tokens: 128000, max_output_tokens: 32000, supports_vision: true }
-const models: ChatModelListing[] = [
+const models: ModelListing[] = [
   { ...base, id: 'grok', model: 'grok-4.7', display_name: 'grok-4.7', credit_multiplier: 1 },
   { ...base, id: 'deepseek-mine', model: 'deepseek-v4-flash', display_name: 'deepseek-flash', credit_multiplier: 0.5 },
   { ...base, id: 'deepseek-shared', model: 'deepseek-v4-flash', display_name: 'deepseek-flash', source: 'shared', user: { id: 'chen', name: '小陈', email: 'chen@example.invalid' }, credit_multiplier: 0.25 },
@@ -101,6 +101,12 @@ const models: ChatModelListing[] = [
   { ...base, id: 'kimi', model: 'kimi-k3', display_name: 'kimi-k3', protocol: 'anthropic', source: 'shared', user: { id: 'lin', name: '林晓', email: 'lin@example.invalid' }, credit_multiplier: 1.5 },
   { ...base, id: 'long', model: 'house-blend-7', display_name: '团队代码审查与长文档分析专用模型', source: 'shared', user: { id: 'design', name: '产品设计与研发协作团队' }, credit_multiplier: 2 },
 ]
+if (params.has('media-models')) models.push(
+  { ...base, id: 'agnes-image', model: 'agnes-image', display_name: 'Agnes Image', kind: 'image', protocol: 'image_generation', credit_multiplier: 1 },
+  { ...base, id: 'flux', model: 'flux-2', display_name: 'Flux 2', kind: 'image', protocol: 'image_generation', credit_multiplier: 1 },
+  { ...base, id: 'agnes-video', model: 'agnes-video', display_name: 'Agnes Video', kind: 'video', protocol: 'video_generation', credit_multiplier: 1 },
+  { ...base, id: 'veo', model: 'veo-3.1', display_name: 'Veo 3.1', kind: 'video', protocol: 'video_generation', credit_multiplier: 1 },
+)
 const { useSettings } = await import('../src/features/settings/store')
 useSettings.setState({
   config: {
@@ -122,10 +128,12 @@ function Preview() {
   const [modelId, setModelId] = useState('grok')
   const [thinking, setThinking] = useState<ModelThinking>({ enabled: true, effort: 'medium' })
   const [mode, setMode] = useState<SessionPermissionMode>('auto')
+  const [media, setMedia] = useState<{ image?: string; video?: string }>({})
   return createElement('main', { style: { width: 'min(760px, calc(100% - 32px))', margin: '0 auto', paddingTop: 'max(420px, 55vh)' } },
     createElement(ConversationComposer, {
       draftKey: 'model-controls-preview', placeholder: '输入消息或引用文件…', mode, onModeChange: setMode, onSubmit: async () => {},
       modelControl: createElement(SessionControls, { models, modelId, thinking,
+        media: { value: media, onChange: setMedia },
         onModelChange: (id, next) => { setModelId(id); setThinking(next) }, onThinkingChange: setThinking,
       }),
     }),
@@ -142,7 +150,7 @@ if (scene === 'home' || scene === 'session' || scene === 'design-session') {
   const { usePrefs } = await import('../src/shared/prefs/store')
   const view: SessionView = {
     id: 'preview-session', cwd: '/workspace', title: '编写贪吃蛇游戏', mode: 'auto', model: 'grok',
-    thinking: { enabled: true, effort: 'medium' }, configuring: false, status: 'running',
+    thinking: { enabled: true, effort: 'medium' }, configuring: false, status: params.has('idle') ? 'idle' : 'running',
     tasks: [], plan: [], files: [], toolCalls: {}, ask: null, question: null,
     olderCursor: null, newerCursor: null, pages: [], loading: null, newMessages: false, sending: false,
     messages: [
@@ -180,6 +188,7 @@ if (scene === 'home' || scene === 'session' || scene === 'design-session') {
     designCatalog: async () => ({ templates: [], designSystems: [], ohMyInspireMcpConnected: false }),
     setModel: async (_id, model, thinking) => updateView({ model, thinking }),
     setThinking: async (_id, thinking) => updateView({ thinking }),
+    setMediaModels: async (_id, selection) => updateView({ ...(selection.image ? { mediaImageModelId: selection.image } : {}), ...(selection.video ? { mediaVideoModelId: selection.video } : {}) }),
     setMode: async (_id, mode) => updateView({ mode }),
     cancel: async () => updateView({ status: 'idle' }),
     queue: async request => {

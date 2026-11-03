@@ -108,10 +108,10 @@
 - `canvas-toolbar-preview.html` / `canvas-toolbar-preview.tsx` / `canvas-toolbars.browser.mjs`：真实 DesignCanvas 和隔离 ACP/MCP；验证两个浮雕主题的桌面/窄栏、图片/HTML 容器工具条只浮起底板、内部按钮平整、悬停/选中/键盘焦点、工具切换/小地图/缩放、危险操作和原有定位；对照基础深浅主题不变，并保存前后截图。
 - `canvas-download.browser.mjs`：复用工具条验收页，覆盖四主题与图片/HTML/视频三类容器的下载入口，保持半透明灰底、白色图标、比例圆角及背景模糊，验证菜单展开/关闭焦点恢复、白色键盘焦点与空容器禁用，不被浮雕下拉规则覆盖。
 - `dropdown-preview.html` / `dropdown-preview.tsx` / `dropdowns.browser.mjs`：真实主题、选择列表、菜单及子菜单、SelectField、自定义图片模型及参数入口与积分页面验收；对照冰川蓝/质感灰的按钮和紧凑列表，验证尺寸/圆角/间距一致；磨砂灰保留凸起阴影，冰川蓝用实色细线且不能有模糊半径；图片容器输入框的模型名和比例入口保持平整（透明底、无外阴影、7px 圆角），悬停铺实色浅底且不恢复凸起，弹出的模型列表和参数面板仍用紧凑列表皮肤；覆盖选中/禁用/焦点、按钮外侧锚定、桌面/窄窗、边缘翻转、滚动跟随、长列表、模态和原生顶层容器，并对照其他主题的原有定位及样式。
-- `search-fields.browser.mjs`：用生产 CSS 验证通用搜索沿用主题外观；设计资源与能力菜单在四主题下共用 28px 紧凑搜索框，桌面与窄栏聚焦无双层背景和阴影，壁纸启停后仍与列表共底；对照基础深浅主题和普通输入不变，截图写临时目录。
+- `search-fields.browser.mjs`：用生产 CSS 验证通用搜索沿用主题外观；模型、设计资源与能力菜单在四主题下共用 28px 紧凑搜索框，桌面与窄栏聚焦无双层背景和阴影，壁纸启停后仍与列表共底；对照基础深浅主题和普通输入不变，截图写临时目录。
 - `ui-consistency.test.ts`：页头面板入口保持可见、展开态与重复点击收起、设计对话入口隔离；目录失败重试与空态区分、不可用入口说明、减少动态效果滚动，以及实心主操作正确配对 primary / primary-foreground，避免深色主题文字失去对比度。
 - `question-card.browser.mjs`：运行 `node apps/web/test/question-card.browser.mjs`，复用 question 隔离预览；真实 Chromium 读取像素颜色验证卡片不透明，浅色近白底不能铺成灰面且保留细边与轻阴影，深色和阅读面有明显色差，选中行不铺大色块，补充对话上下文和长题干截图；覆盖四主题与桌面/390px 窄窗、单题/逐题、多选与自由输入、前后返回、键盘、完整提交及减少动态效果，截图写临时目录；不连接真实会话或模型。
-- `ui-consistency-preview.html` / `ui-consistency-preview.tsx`：包含真实逐题问答卡、审批卡、授权提示与底栏权限切换的隔离场景；完整普通/设计会话面板、真实页头、基础控件、音频模态、媒体工程及独立调整栏的隔离验收夹具，不连接真实账号或调用模型；调整栏复用真实组件和父级样式，覆盖五种片段类型与长标题；typography 场景交给 typography-preview，复用同一生产样式和隔离运行时。
+- `ui-consistency-preview.html` / `ui-consistency-preview.tsx`：媒体选择复用统一 SessionControls。包含真实逐题问答卡、审批卡、授权提示与底栏权限切换的隔离场景；完整普通/设计会话面板、真实页头、基础控件、音频模态、媒体工程及独立调整栏的隔离验收夹具，不连接真实账号或调用模型；调整栏复用真实组件和父级样式，覆盖五种片段类型与长标题；typography 场景交给 typography-preview，复用同一生产样式和隔离运行时。
 - `ui-consistency.browser.mjs`：真实 Chromium 下检查完整会话圆角面板与内嵌页头、消息内部滚动及草稿区域可达性，避免只给页头套框、48px/32px/14px/16px尺寸、长标题窄栏及展开反馈，覆盖深浅主题、桌面/矮桌面/窄窗口；额外对照世纪蓝和质感灰下普通/设计对话的底色、纹理、圆角、标题栏与面板宽度响应，确认画布仍是独立面板；验证冰川蓝和磨砂灰下全部八种主题色的实心操作、文字、悬停、选中标记和焦点环取色一致；覆盖 12px 字号下限与提示对比度、音频模态焦点循环/恢复、导出按钮空格行为与菜单边界，截图写临时目录。
 
 - `media-project-export-jobs.test.ts`：页面外导出任务的工程快照、重复任务拦截、进度单调与节流、会话隔离、显式取消、写入阶段保护、失败重试；后台导入保留选区及撤销历史，普通导入仍选中新节点。
@@ -260,7 +260,7 @@
 - `media-project-transitions.test.ts`：验证转场目录与参考图一致且 kind 唯一、切换类型保留已调时长；验证转场只绑定同轨道紧邻的前一片段（中间有空隙不算相邻），窗口受两侧较短片段限制；验证过渡曲线端点与越界夹紧、淡入淡出在中点达到峰值；验证渲染状态在转场期间让前一片段延长显示、淡入黑场改用遮罩而不额外淡出；验证面板的搜索、应用、清除与禁用原因。
 - `media-project-sources.test.ts`：验证画布容器转工程片段：视频与音频容器保留裁剪区间、图片容器按静帧进入视频轨、空视频容器和空白图片容器（`empty` 占位图）以及文本/工程节点都不进入选择器、未填充的空白图片容器也不能被拖进工程、音频工程只收音频而视频工程收视频与图片、追加落到第一条未锁定同类轨道末尾并刷新总时长、锁定音频轨不被写入、超出 16 条轨道上限时原样返回，以及工程容器内容层保持可命中且只有播放控制条拦截按下事件。
 - `media-project-filmstrip.test.ts`：验证时间轴胶片条按秒排帧：宽度够时一秒一帧（4 秒排 4 格、4.5 秒排 5 格、20 秒排 20 格），窄到每格不足 24px 时按秒级阶梯拉长取样步长、极窄片段只留一帧，还没量到宽度时按兜底宽度排帧，同一缩放档内宽度变化不改排帧、取样点均匀落在片段自己的素材区间内且不越出片段；验证连取多帧先声明 CORS 再加载、按时间点顺序定位、越界取尾帧、每取到一帧立即回调、帧图按长边等比缩小不裁切、整条取完释放解码器，取消时立刻以 AbortError 收工并摘掉残留回调；工作台上 4 秒视频片段排 4 格、取帧回来之前先显示单张缩略图，音频片段仍走波形。
-- `media-model-picker.test.ts`：验证普通任务入口固定写「媒体模型」，网页、海报和演示只显示图片模型，视频任务只显示视频模型；验证会话输入框媒体模型入口，悬浮提示按会话选择或目录第一个回显当前生效的生图与生视频模型（未就绪模型不进目录），面板生图/生视频分组且一行一个模型、选中项带对勾、不再有「跟随默认」项；运行时确认后收起并同步会话投影，新建任务只上报给父组件，宿主关闭设计或没有可用媒体模型时不显示入口、只配一类时提示与面板也只列这一类且不写「未配置」；入口与相邻工具共用同一套工具栏按钮样式（悬浮、展开有灰色高亮）。保存等待与失败保留确认值，失败可重试，跨会话迟到响应隔离，其他控制端更新同步回显。
+- `media-model-picker.test.ts`：用真实统一模型菜单验证对话、图片、视频分类与独立选中状态；媒体按宿主、用途和就绪状态筛选。覆盖保存确认、防重复、失败重试、跨会话迟到响应、其他端同步、新任务上报和运行中锁定。
 - `design-help-menu.test.ts`：回归场景包括：canvas help button opens the guide menu。
 - `design-next-step.test.ts`：回归场景包括：web prototype next steps expose the complete follow-up catalogue。
 - `design-resource-picker.test.ts`：验证资源弹层开关、类型检索、未定类型不过滤与视频风格映射、选中系统元数据、窄栏已选缩略图和色板保持可见、不被固定图标宽度裁切且两侧各留 5px，以及两类入口在图标和文字布局下的禁用变淡、无悬停高亮与解除禁用后恢复打开；云端精简列表及详情 category 为空、colors 为 null、metadata 只有 file_roles 时，从 ZIP 内 metadata.json 经真实资源客户端和目录适配后，检查卡片分类文字与实际色块背景色，不能只验证返回条数或直接注入补齐后的色板。
@@ -323,9 +323,10 @@
 - `removed-skills.test.ts`：回归场景包括：removed skills are named when every name is known and counted otherwise, never shown by ID。
 - `resources.test.ts`：回归场景包括：ownership separates team, personal and incoming shares without treating recipients as owners。
 - `remote-access-settings.test.ts`：本机设置开关、通知和迟到回应隔离；StrictMode 下远程设备页不读取或订阅本机访问状态。开启前的待命说明绑定开关读屏描述，合盖指引跟随实际宿主平台，不支持的平台不承诺防休眠。所有设备均有重命名菜单，仅在线设备常驻打开按钮并打开新窗口；打开时禁用重复请求、失败可重试，设置保持打开。没有远程权限时提供重新登录，设备列表失败按原因码显示文案。
+- `session-controls.browser.mjs`：真实首页与会话在四主题、宽窄窗口中验证统一模型分类、搜索聚焦无内框且尺寸稳定、键盘选择、独立媒体保存、思考菜单与视口边界；长列表切换分类后滚动归零且弹层位置不变；截图写临时目录。
 - `session-controls.test.ts`：验证分组排序、共享所有者与倍率、默认模型图标、键盘选择和思考偏好恢复。
 - `session-controls-preview.html`：模型控件与真实任务页面的浏览器预览入口。
-- `session-controls-preview.ts`：装配控件、首页、普通和设计会话；devices/device=win、many-devices 与 installer=ready 使用合成的多系统目录、本机开关、别名保存和安装包，另支持 sidebar、accent、队列及设置场景。
+- `session-controls-preview.ts`：media-models 注入媒体目录，idle 切换空闲会话，选择只写隔离状态。装配控件、首页、普通和设计会话；devices/device=win、many-devices 与 installer=ready 使用合成的多系统目录、本机开关、别名保存和安装包，另支持 sidebar、accent、队列及设置场景。
 - `search-dialog.test.ts`：验证搜索弹窗的默认最近列表与时间分组、按名字和路径搜会话与项目（归档标记、默认工作区路径不匹配、路径命中显示目录名）、方向键循环与回车/点击打开、输入法回车不打开、无结果与超过 50 个的提示，以及每次打开都是空的搜索框。
 - `session-groups.test.ts`：回归场景包括：pinned sessions lead regardless of project, archived ones trail by archive time, and the rest bucket by recency。
 - `session-navigation.test.ts`：回归场景包括：sidebar navigation commits before the click returns while another session keeps streaming。

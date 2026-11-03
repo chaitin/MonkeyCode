@@ -1,15 +1,15 @@
 /**
- * [INPUT]: 依赖草稿、宿主附件、队列文件身份、引用补全、useComposerLayout 与页面任务动作。
+ * [INPUT]: 依赖 composer-types 的输入契约、草稿、宿主附件、队列文件身份、引用补全、useComposerLayout 与页面任务动作。
  * [OUTPUT]: 提供 ConversationComposer、ComposerHandle 与活动类型；Windows Ctrl+Enter 换行，Escape 按界面层级退出；等待用户选择而禁用输入时仍可停止当前轮；选中容器标签可叉掉，只把该容器 id 交给页面取消选中。创建任务、普通会话和画布外观都有无边框回形针入口，与右侧展开按钮同规格。普通会话的回形针与展开按钮占据顶部独立一行，光标和正文从下一行开始；创建任务和画布与类型标签同一行。附件缩略图另起一行并与入口左对齐。加号菜单不重复放添加附件。
- * [POS]: 会话输入区入口；首页三行、会话两行，类型、画布选区与附件共用顶部内容区，编辑排队消息时隐藏实时选区，叉掉不改草稿，页面标记展开区域。
+ * [POS]: 模型选择统一由 modelControl 注入，不再提供独立媒体入口。会话输入区入口；首页三行、会话两行，类型、画布选区与附件共用顶部内容区，编辑排队消息时隐藏实时选区，叉掉不改草稿，页面标记展开区域。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useEffect, useId, useImperativeHandle, useRef, useState, useSyncExternalStore, type ClipboardEvent, type CSSProperties, type DragEvent, type KeyboardEvent, type ReactNode, type Ref } from 'react'
+import { useEffect, useId, useImperativeHandle, useRef, useState, useSyncExternalStore, type ClipboardEvent, type CSSProperties, type DragEvent, type KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { ArrowUp02Icon, Attachment01Icon, Cancel01Icon, File01Icon, Image01Icon, Maximize01Icon, Minimize01Icon, StopIcon, Tick02Icon } from '@hugeicons/core-free-icons'
 import type { FileAttachment } from '@monkeyai/host-bridge'
-import { isImageFile, type DeviceFileRef, type QueuedMessage, type SessionPermissionMode, type SkillCommand, type WorkspaceSearchEntry, type WorkspaceSearchResult } from '@monkeyai/protocol'
+import { isImageFile, type DeviceFileRef, type QueuedMessage, type SkillCommand, type WorkspaceSearchEntry } from '@monkeyai/protocol'
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import { Button } from '@monkeyai/ui/components/button'
 import { InputGroup, InputGroupAddon, InputGroupTextarea } from '@monkeyai/ui/components/input-group'
@@ -27,6 +27,8 @@ import { beginMention, completeMention, mentionQuery } from './mention-query'
 import { createMentionSearch, type MentionSearchState } from './mention-search'
 import { COMPACT_COMMAND, beginSkillCommand, builtinCommand, completeSkillCommand, leadingSkillQuery, matchSkillCommands, slashQuery } from './skill-commands'
 import { ErrorCode } from '@monkeyai/protocol'
+import type { ComposerHandle, ComposerProps } from './composer-types'
+export type { ComposerActivity, ComposerHandle } from './composer-types'
 import '@/shared/ui/composer.css'
 
 import { emptyDraft, getDraft, peekDraft, saveDraft, type Draft } from './drafts'
@@ -40,71 +42,6 @@ const hasFiles = (transfer: DataTransfer | null) => Boolean(transfer && Array.fr
 const menuOffset = (placement: { above: boolean; inset?: number }) => placement.inset === undefined
   ? placement.above ? { bottom: 'calc(100% + 8px)' } : { top: 'calc(100% + 8px)' }
   : { bottom: `${placement.inset}px` }
-
-export type ComposerActivity = 'preparing' | 'uploading' | 'submitting' | 'running' | 'awaitingApproval' | 'awaitingInput' | 'interrupted' | 'error' | 'compacting'
-
-export interface ComposerHandle {
-  setText(text: string): void
-  setTextIfEmpty(text: string): void
-  setTextIfEmptyOrMatching(text: string, previous: string | null): void
-  /** 把光标放回输入框末尾；页面被复用、没有重新挂载时 autoFocus 不会再触发，只能显式要一次 */
-  focus(): void
-  /** 把一条已发送消息的正文和附件放回输入框：已有内容就接在后面，附件按 URI 去重 */
-  insertMessage(text: string, files: FileAttachment[]): void
-  editQueuedMessage(message: QueuedMessage): Promise<void>
-}
-
-interface ComposerProps {
-  ref?: Ref<ComposerHandle>
-  draftKey: string
-  /** 已有会话的 id：编辑待发送消息时附件在会话工作区里，缩略图要经会话读取 */
-  sessionId?: string
-  modelControl: ReactNode
-  capabilityControl?: (closeMenu: () => void, useSkill: () => void) => ReactNode
-  /** 当前专家的常驻标识，紧跟「+」菜单；专家选择本身在菜单里 */
-  expertControl?: ReactNode
-  skillCommands?: SkillCommand[]
-  skillsLoading?: boolean
-  /**
-   * `/` 选中了没启用（enableId）或没下载（resolveId）的技能：页面负责为本次对话启用、下载，
-   * 没下载的返回包里的命令名再补全；发送会等启用完成
-   */
-  onPrepareSkill?(command: SkillCommand): void | Promise<string | void>
-  /** 工作区文件搜索；不传时 @ 只是普通字符。会话页传 sessionId 作用域，首页有文件夹时传 cwd 作用域 */
-  searchFiles?(query: string, signal: AbortSignal): Promise<WorkspaceSearchResult>
-  mode: string
-  onModeChange(mode: SessionPermissionMode): void | Promise<void>
-  context?: { used?: number; size?: number }
-  workspaceControl?: ReactNode
-  newSession?: boolean
-  placeholder?: string
-  disabled?: boolean
-  /** 停止与权限切换等会话操作的禁用状态，默认跟随 disabled；等待用户选择时由页面保持可用。 */
-  controlsDisabled?: boolean
-  configuring?: boolean
-  running?: boolean
-  activity?: ComposerActivity
-  activitySlot?: ReactNode
-  pendingSlot?: ReactNode
-  headerSlot?: ReactNode
-  selectedCanvasNodes?: { id: string; title: string; preview?: string }[]
-  /** 叉掉输入框里的选中容器。只取消选中，不删除容器。 */
-  onDismissCanvasNode?(id: string): void
-  designControls?: ReactNode
-  /** 输入框左下工具行的媒体模型选择；设计会话与普通会话都传 */
-  mediaControls?: ReactNode
-  appearance?: 'default' | 'canvas' | 'video'
-  queueEditingIds?: string[]
-  queueEventSeq?: number
-  error?: string | null
-  onSubmit(text: string, files: FileAttachment[]): Promise<void>
-  onBeginQueuedEdit?(id: string, editId: string): Promise<QueuedMessage>
-  onCancelQueuedEdit?(id: string, editId: string): Promise<void>
-  onSaveQueuedMessage?(id: string, text: string, files: FileAttachment[], keepAttachments: string[], editId: string): Promise<void>
-  onCancel?(): Promise<void>
-  /** 手动压缩上下文：`/compact` 与上下文菜单共用；新对话没有这个入口 */
-  onCompact?(): Promise<void>
-}
 
 /** 两个入口共用同一套输入、附件和会话配置；切换会话时分别保留草稿。 */
 export function ConversationComposer(props: ComposerProps) {
@@ -139,7 +76,6 @@ function ComposerBody({
   selectedCanvasNodes = [],
   onDismissCanvasNode,
   designControls,
-  mediaControls,
   appearance = 'default',
   queueEditingIds,
   queueEventSeq,
@@ -780,7 +716,6 @@ function ComposerBody({
                 </ComposerMenu>
                 {expertControl}
                 {designControls}
-                {mediaControls}
               </div>
               <div className="composer-actions">
                 {/* 权限模式运行中和其他配置应用中都能切；模型和思考深度仍要等轮次结束。 */}

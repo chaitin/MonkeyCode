@@ -1,6 +1,6 @@
 /*
- * [INPUT]: 依赖全局设计变量、composer 菜单基础样式与 SessionControls 的状态属性。
- * [OUTPUT]: 提供模型入口、分组列表、共享所有者列、团队倍率对齐与底部两行操作布局。
+ * [INPUT]: 依赖全局设计变量、composer 菜单基础样式、共享搜索外壳与 SessionControls 的状态属性。
+ * [OUTPUT]: 提供统一模型入口、用途页签、归属列表、共享所有者列与团队倍率；各分类共用弹层高度，列表独立滚动。
  * [POS]: widgets/session-controls 的专属样式，由 SessionControls 导入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -9,6 +9,13 @@
 .composer-model {
   flex-shrink: 0;
   max-width: 16em;
+}
+.composer-model[aria-disabled='true'] {
+  opacity: 0.5;
+  cursor: default;
+}
+.composer-model[aria-disabled='true']:hover {
+  background: transparent;
 }
 .composer-model-name,
 .composer-menu-model-name,
@@ -44,7 +51,7 @@
   flex-direction: column;
   width: 320px;
   max-width: calc(100vw - 16px);
-  max-height: min(440px, var(--available-height));
+  height: min(360px, var(--available-height));
   padding: 6px;
   overflow: hidden;
   color-scheme: light;
@@ -52,23 +59,28 @@
 .dark .composer-menu.composer-model-menu {
   color-scheme: dark;
 }
-.composer-model-search {
+.composer-model-categories,
+.composer-model-category {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
-  height: 36px;
-  margin: 2px 4px 8px;
-  padding-inline: 14px;
-  border-radius: 999px;
-  color: var(--muted-foreground);
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  gap: 0;
 }
-.composer-model-search > svg {
+.composer-model-menu .composer-model-tabs {
   flex-shrink: 0;
+  width: auto;
+  margin: 2px 4px 6px;
+}
+.composer-model-search {
+  margin: 2px 4px 8px;
+}
+.composer-model-search:focus-within {
+  border-color: var(--ring);
 }
 .composer-model-list {
+  flex: 1;
   min-height: 0;
-  max-height: 304px;
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;

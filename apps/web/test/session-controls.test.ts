@@ -41,7 +41,10 @@ function fixture(modelId = 'team', preference: ModelThinking | null = { enabled:
     '@hugeicons/react': { HugeiconsIcon: 'Icon' },
     '@hugeicons/core-free-icons': {},
     '@monkeyai/ui/components/button': { Button: 'Button' },
-    '@monkeyai/ui/components/input': { Input: 'Input' },
+    '@/shared/ui/PickerSearchInput': { PickerSearchInput: 'PickerSearchInput' },
+    '@monkeyai/ui/components/tabs': new Proxy({}, { get: (_, name) => String(name) }),
+    '@monkeyai/protocol/models': protocol,
+    '@/features/sessions/useMediaModels': { useMediaModels: () => ({ groups: [], saving: false }) },
     '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show: (section: string) => calls.push({ kind: 'manage', args: [section] }) }) },
     '@monkeyai/ui/components/dropdown-menu': new Proxy({}, { get: (_, name) => String(name) }),
     '@monkeyai/ui/lib/utils': { cn: (...values: unknown[]) => values.filter(Boolean).join(' ') },
@@ -149,7 +152,7 @@ test('model rows group owners before sorting names and keep thinking inside the 
   const trigger = nodes.filter(node => node.type === 'DropdownMenuTrigger')
   assert.equal(trigger.length, 1)
   assert.match(textContent(trigger[0]), /Same model.*thinkingShort.high/)
-  assert.ok(nodes.some(node => node.type === 'Input' && node.props['aria-label'] === 'session.modelSearch'))
+  assert.ok(nodes.some(node => node.type === 'PickerSearchInput' && node.props['aria-label'] === 'session.modelSearch'))
   assert.deepEqual(f.calls, [])
   const thinkingMenu = nodes.find(node => node.props.className === 'composer-menu composer-thinking-menu')
   const choices = elements(thinkingMenu).filter(node => node.type === 'DropdownMenuRadioItem').map(node => node.props.value)
@@ -278,6 +281,7 @@ async function mountControls(t: TestContext) {
     '@hugeicons/core-free-icons': await import('@hugeicons/core-free-icons'),
     '@hugeicons/react': await import('@hugeicons/react'),
     'react-i18next': fakeTranslation(),
+    '@/features/sessions/useMediaModels': { useMediaModels: () => ({ groups: [], saving: false }) },
     '@/entities/account/store': { useAuth: Object.assign((select: any) => select({ account }), { getState: () => ({ account }) }) },
     '@/entities/branding/useBranding': { useBranding: () => ({ workspaceName: '研发团队' }) },
     '@/features/settings/store': { useSettings: (select: any) => select({ config: { models: { thinking: saved } }, rememberThinking: async (id: string, next: ModelThinking) => { saved[id] = next } }) },
@@ -424,5 +428,7 @@ test('thinking stays in the model popup and disabled controls close both menus',
   await f.render({ disabled: true })
   assert.equal(document.querySelector('.composer-model-menu[data-open]'), null)
   assert.equal(document.querySelector('.composer-thinking-menu[data-open]'), null)
-  assert.ok([...f.container.querySelectorAll('button')].every(button => button.disabled))
+  assert.equal(f.container.querySelector('.composer-model')!.getAttribute('aria-disabled'), 'true')
+  await f.click(f.container.querySelector('.composer-model')!)
+  assert.equal(document.querySelector('.composer-model-menu[data-open]'), null)
 })

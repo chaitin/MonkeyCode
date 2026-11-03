@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 真实 UI 组件、生产 CSS 与隔离的预览运行时。
+ * [INPUT]: 真实统一模型菜单与 UI 组件、生产 CSS 与隔离的预览运行时。
  * [OUTPUT]: 提供变更范围菜单、普通目录文件列表、逐题问答、审批、普通/设计会话面板及原位切换和媒体工程的隔离验收；工作台工具菜单位于会话标题旁；workbench-session 直接挂载真实 SessionPage、消息流与输入框，使用隔离状态且不连接真实账号。
  * [POS]: 仅测试夹具；不登录账号，不调用模型，不写真实工作区。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -39,7 +39,7 @@ const { AudioTrimDialog } = await import('../src/features/design-canvas/AudioNod
 const { MediaProjectEditor } = await import('../src/features/design-canvas/MediaProjectTools')
 const { MediaProjectAdjustPanel } = await import('../src/features/design-canvas/MediaProjectAdjustPanel')
 const { DesignTaskPicker, DesignCategoryPicker, DesignExamples } = await import('../src/features/sessions/DesignTaskPicker')
-const { MediaModelPicker } = await import('../src/features/sessions/MediaModelPicker')
+const { SessionControls } = await import('../src/widgets/session-controls/SessionControls')
 const { SelectField } = await import('../src/shared/ui/SelectField')
 const { SessionHeader } = await import('../src/features/sessions/SessionHeader')
 const { DesignSessionCanvas } = await import('../src/pages/DesignSessionCanvas')
@@ -239,7 +239,7 @@ function Preview() {
     <div className="flex flex-wrap items-center gap-4">
       <Button onClick={() => setOpen(true)}>打开音频剪辑</Button>
       <div style={{ width: 140 }}><SelectField label="画幅" value={ratio} options={['16:9', '1:1', '9:16'].map(value => ({ value, label: value }))} onChange={setRatio} /></div>
-      <MediaModelPicker value={model} onChange={setModel} models={models} />
+      <SessionControls models={models} thinking={null} media={{ value: model, onChange: setModel }} onModelChange={() => {}} onThinkingChange={() => {}} />
     </div>
     <DesignExamples value={{ designType: 'prototype', templateRef: null, designSystemRef: null, mediaModelId: null }} loading={false} catalog={{ templates: [], designSystems: [], ohMyInspireMcpConnected: false, error: '离线验收：检查失败说明与重试入口' }} onRetry={() => {}} onChange={() => {}} onUse={() => {}} />
     {open && <AudioTrimDialog sessionId="preview" designPath="preview" node={audio} onClose={() => setOpen(false)} onConfirm={() => setOpen(false)} />}

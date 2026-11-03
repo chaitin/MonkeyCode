@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 搜索框的实际 DOM 结构、生产 CSS 与本机 Chromium，不连接账号或调用模型。
- * [OUTPUT]: 验证通用搜索外观、设计资源与能力菜单的紧凑搜索一致、内层聚焦后不重复绘制，以及四主题壁纸搜索与列表共底。
+ * [OUTPUT]: 验证通用搜索外观、模型/设计资源/能力菜单的紧凑搜索一致、内层聚焦后不重复绘制，以及四主题壁纸搜索与列表共底。
  * [POS]: node apps/web/test/search-fields.browser.mjs；截图写临时目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -26,7 +26,7 @@ const icon = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke
 const rows = [
   ['积分、分享、标签、模型列表', sharedInput('type="search"')],
   ['资源库和技能库', `<div data-search-field data-slot="input-group" class="flex h-9 items-center border border-input shadow-xs"><div data-slot="input-group-addon" class="pl-2">${icon}</div>${input('data-slot="input-group-control" class="min-w-0 flex-1 border-0 bg-transparent px-3 shadow-none"')}</div>`],
-  ['模型菜单', `<div class="composer-model-search">${icon}${sharedInput('')}</div>`],
+  ['模型菜单', `<div class="capability-search composer-model-search">${sharedInput('')}</div>`],
   ['专家、技能和连接器菜单', `<div class="capability-search">${sharedInput('')}</div>`],
   ['全局搜索', `<div class="search-dialog-field">${icon}${input()}</div>`],
   ['设计资源', `<div class="design-resource-panel" style="position:static;width:100%"><div class="capability-search">${sharedInput('')}</div></div>`],
@@ -112,22 +112,24 @@ try {
     }
     await page.screenshot({ path: join(output, `${value}-${width}-search-fields.png`), fullPage: true })
   }
-  await page.locator('[data-case="3"] .capability-search').evaluate(field => {
+  for (const index of [2, 3]) await page.locator(`[data-case="${index}"] .capability-search`).evaluate(field => {
     const menu = document.createElement('div')
     menu.className = 'composer-menu capability-submenu'
     menu.dataset.slot = 'dropdown-menu-sub-content'
     field.replaceWith(menu)
     menu.append(field)
   })
-  const menuSearch = page.locator('.composer-menu .capability-search')
+  const menuSearch = page.locator('[data-case="3"] .capability-search')
+  const modelSearch = page.locator('[data-case="2"] .capability-search')
   const designSearch = page.locator('[data-case="5"] .capability-search')
   for (const value of ['light', 'dark', 'century-blue', 'textured-gray']) {
     await theme(value)
     const plain = await metrics(menuSearch)
     assert.deepEqual(await metrics(designSearch), plain, `${value}：设计资源与能力菜单搜索外观一致`)
-    for (const field of [menuSearch, designSearch]) assert.equal((await field.boundingBox()).height, 28)
+    assert.deepEqual(await metrics(modelSearch), plain, `${value}：模型与能力菜单搜索外观一致`)
+    for (const field of [menuSearch, designSearch, modelSearch]) assert.equal((await field.boundingBox()).height, 28)
     await page.evaluate(() => document.documentElement.setAttribute('data-custom-background', ''))
-    for (const field of [menuSearch, designSearch]) for (const focused of [false, true]) {
+    for (const field of [menuSearch, designSearch, modelSearch]) for (const focused of [false, true]) {
       if (focused) await field.locator('input').focus()
       const outer = await metrics(field)
       const inner = await metrics(field.locator('input'))
@@ -137,7 +139,7 @@ try {
       assert.equal(inner.shadow, 'none', `${value}：输入层不叠阴影`)
       assert.equal(await field.evaluate(el => getComputedStyle(el).borderTopWidth), '1px', `${value}：保留搜索边框`)
     }
-    for (const field of [menuSearch, designSearch]) {
+    for (const field of [menuSearch, designSearch, modelSearch]) {
       await field.locator('input').fill('筛选内容')
       assert.equal(await field.locator('input').inputValue(), '筛选内容')
       await field.locator('input').blur()
@@ -146,6 +148,7 @@ try {
     await page.evaluate(() => document.documentElement.removeAttribute('data-custom-background'))
     assert.deepEqual(await metrics(menuSearch), plain, `${value}：关闭壁纸恢复原主题外观`)
     assert.deepEqual(await metrics(designSearch), plain, `${value}：设计资源搜索恢复同一外观`)
+    assert.deepEqual(await metrics(modelSearch), plain, `${value}：模型搜索恢复同一外观`)
   }
   console.log('通过：四主题的壁纸菜单搜索与列表共底，聚焦和输入正常，关闭壁纸恢复原外观。')
   console.log(`通过：通用搜索保留主题外观，设计资源与能力菜单在四主题下共用 28px 紧凑搜索框，桌面与窄栏聚焦无双层阴影，输入正常。截图：${output}`)

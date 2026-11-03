@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖输入行数变量、composer-layout.css 的区域布局与全局设计变量；菜单搜索外观由 PickerSearchInput 自带样式提供。
- * [OUTPUT]: 提供输入框、能力菜单（专家项固定两行、设计小图居中留白）、20px 设计头像与 24px 其他专家头像与默认头像标识及附件样式，操作栏统一靠左，发送按钮统一靠右并带一圈克制的金属高光；更多操作和权限模式固定为图标，加号在菜单打开时转 45 度变成叉，不铺灰圆；窄栏再按信息价值收缩专家名和媒体模型文字。
+ * [OUTPUT]: 提供输入框、能力菜单（专家项固定两行、设计小图居中留白）、20px 设计头像与 24px 其他专家头像与默认头像标识及附件样式，操作栏统一靠左，发送按钮统一靠右并带一圈克制的金属高光；更多操作和权限模式固定为图标，加号在菜单打开时转 45 度变成叉，不铺灰圆；窄栏再按信息价值收缩专家名；模型分类由统一入口承载。
  * [POS]: 会话与画布共用的输入区域样式入口，不依赖业务 feature。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -944,16 +944,8 @@ button.composer-expert > .composer-expert-avatar {
 /*
  * 窄栏收缩阶梯：按信息价值决定谁先让位。发送、「+」、授权图标和上下文圆环永不收；
  * 模型名不再为左边的文字让位；放不下时先缩短专家名，再把设计入口收成图标；
- * 更多操作和权限模式始终只留图标；专家头像比名字重要；对话栏放不下整排文字时，760 起把设计风格、设计系统和图片模型收成图标，模型名不再被挤成一个字。
+ * 更多操作和权限模式始终只留图标；专家头像比名字重要；对话栏放不下整排文字时，760 起把设计风格和设计系统收成图标，模型名不再被挤成一个字。
  */
-@container composer (max-width: 760px) {
-  .media-model-label {
-    display: none;
-  }
-  .media-model-trigger {
-    padding-inline: 6px;
-  }
-}
 @container composer (max-width: 480px) {
   /* 专家只留头像；名称在读屏文本里，名称和说明在 title 里。 */
   .composer-expert-name {
@@ -1022,70 +1014,3 @@ button.composer-expert > .composer-expert-avatar {
   outline-offset: 2px;
 }
 /* 后台是次要活动：图标跟着文字走弱一档，不跟输入框正文抢 */
-/* 媒体模型：左下工具行里的入口（外观与相邻的 ghost Button 一致，这里只管面板），悬浮提示里写当前生效的生图与生视频模型。
-   任务执行中入口变淡且不能打开面板，但必须还能悬浮：disabled 会丢掉指针事件，提示就出不来。 */
-.media-model-trigger.is-locked {
-  opacity: 0.5;
-  cursor: default;
-}
-.media-model-trigger.is-locked:hover,
-.media-model-trigger.is-locked:active {
-  background-color: transparent;
-}
-.media-model-tooltip {
-  display: block;
-  white-space: normal;
-}
-.media-model-tooltip dl > div {
-  display: flex;
-  gap: 8px;
-  margin: 2px 0;
-}
-.media-model-tooltip dt {
-  flex: none;
-  opacity: 0.65;
-}
-.media-model-tooltip dd {
-  overflow-wrap: anywhere;
-}
-.media-model-panel {
-  width: min(260px, calc(100vw - 40px));
-}
-.media-model-group + .media-model-group {
-  margin-top: 12px;
-}
-.media-model-group-label {
-  display: block;
-  margin-bottom: 4px;
-  color: var(--muted-foreground);
-  font-size: 12px;
-}
-/* 一行一个模型，选中项加对勾；没有「跟随默认」这种额外项 */
-.media-model-options {
-  display: grid;
-  gap: 2px;
-}
-.media-model-options button {
-  display: flex;
-  min-height: 30px;
-  min-width: 0;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 4px 8px;
-  border: 0;
-  border-radius: 7px;
-  color: var(--foreground);
-  background: transparent;
-  font: inherit;
-  font-size: 12px;
-  text-align: left;
-  cursor: pointer;
-}
-.media-model-options button:hover {
-  background: color-mix(in oklab, var(--muted) 45%, transparent);
-}
-.media-model-options button.is-selected {
-  background: color-mix(in oklab, var(--muted) 60%, transparent);
-  font-weight: var(--weight-medium);
-}
