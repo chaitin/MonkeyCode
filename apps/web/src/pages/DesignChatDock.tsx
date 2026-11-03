@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 对话栏当前停靠边、保存的宽高与布局提交回调。
+ * [OUTPUT]: 提供 DesignChatDock，支持指针四边停靠、边缘缩放和键盘调节。
+ * [POS]: SessionPage 的设计对话布局交互；拖动期间直接更新栏尺寸，结束时交回页面保存。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import type { DesignChatSide } from '@/shared/prefs/store'
 

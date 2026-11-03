@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: DesignChatDock、设计分栏样式与隔离 DOM 夹具。
+ * [OUTPUT]: 验证四边停靠、宽高调整、指针结束后的尺寸提交与拖动遮罩清理。
+ * [POS]: 设计对话分栏交互回归；真实浏览器另外验证抓手的可见范围和命中区域。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
