@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实消息分组、工具摘要，以及隔离 Hook 状态的 AssistantMessage。
- * [OUTPUT]: 验证纯思考与混合思考均使用 18px Y 形灯丝矢量灯泡、思考默认不展示内容、运行中与历史均可点击展开全文、工具活动可随时收起且更新不重开，以及程序批次优先操作说明、单操作直接显示对象、多操作批次默认收起且点击后才显示子步骤；执行箭头位于完整标题后，不展示冗余状态文字，超过一项时在标题后在同一行的文字右下角以小号数字显示数量；操作图标区分真实工具类型与批次子操作，失败保留警告；单操作批次不重复标题、合并唯一技术详情并保留完整调用记录和导航；有无导航回调均优先保留说明，文件与网址独立导航并保留来源和详情。
+ * [OUTPUT]: 验证纯思考与混合思考均使用 18px Y 形灯丝矢量灯泡、思考默认不展示内容、运行中与历史均可点击展开全文、工具活动可随时收起且更新不重开，以及程序批次优先操作说明、单操作直接显示对象、多操作批次默认收起且点击后才显示子步骤；执行箭头位于完整标题后，不展示冗余状态文字，超过一项时在标题后在同一行的文字右下角以小号数字显示数量；操作图标区分真实工具类型与批次子操作，失败保留警告；通用工具行按图标、工具调用、工具原名展示且不附参数；读取和写入行仅展示文件名且保留路径提示与原文件导航，单操作批次不重复标题、合并唯一技术详情并保留完整调用记录和导航；有无导航回调均优先保留说明，文件与网址独立导航并保留来源和详情。
  * [POS]: 会话执行过程的组件回归，不连接运行时或执行工具。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -167,6 +167,49 @@ test('tool expansion arrows follow the visible title without redundant status te
   }
 })
 
+test('generic tool rows show icon, tool-call label and name without parameter previews', () => {
+  for (const label of ['工具调用', 'Tool call']) for (const nested of [false, true]) for (const name of [
+    'mcp__canvas__canvas_commit_html', 'mcp__canvas__canvas_capture_preview', 'UnfamiliarTool',
+  ]) for (const input of [{ node_id: 'private-node', include_node_ids: ['private-selection'] }, {}]) {
+    const f = fixture({ 'react-i18next': { useTranslation: () => ({ t: (key: string) => key === 'session.executionTool' ? label : key }) } })
+    const target = { id: 'target', name, input, status: 'completed', output: '完整结果', ...(nested ? { parentToolCallId: 'parent' } : {}) }
+    const toolCalls = nested ? {
+      parent: { id: 'parent', name: 'ExecuteCode', status: 'completed' },
+      target,
+      sibling: { id: 'sibling', name: 'Read', parentToolCallId: 'parent', status: 'completed', input: { file_path: '/repo/a.ts' } },
+    } : { target }
+    const tree = f.assistant({
+      parts: Object.keys(toolCalls).map(toolCallId => ({ type: 'tool_call', toolCallId })),
+      toolCalls, running: true, streaming: true,
+    })
+    const trace = elements(tree).find(node => node.type?.name === 'ExecutionTrace')
+    const renderTrace = f.renderer(trace)
+    let step = elements(renderTrace()).find(node => node.type?.name === 'ToolStep')
+    if (nested) {
+      f.renderer(step)().props.onOpenChange(true)
+      const parent = elements(renderTrace()).find(node => node.type?.name === 'ToolStep')
+      step = elements(f.renderer(parent)()).find(node => node.type?.name === 'ToolStep' && node.props.call.id === 'target')
+    }
+    const render = f.renderer(step)
+    const rows = elements(render())
+    const trigger = rows.find(node => node.type === 'CollapsibleTrigger')
+    const children = elements(trigger)
+    const heading = children.find(node => node.props.className === 'execution-tool-name')
+    const identity = children.find(node => node.type === 'ToolName')
+    const arrow = children.find(node => node.props.className === 'execution-chevron')
+    assert.equal(heading.props.children, label)
+    assert.equal(identity.props.name, presentation.toolIdentity(name).name)
+    assert.ok(identity.props.title.includes(name), '悬停仍保留完整工具身份')
+    assert.ok(children.indexOf(heading) < children.indexOf(identity))
+    assert.ok(children.indexOf(identity) < children.indexOf(arrow))
+    assert.ok(rows.indexOf(rows.find(node => node.props.className === 'execution-marker')) < rows.indexOf(trigger), '操作图标仍在行首')
+    assert.equal(JSON.stringify(trigger).includes('private-'), false, '标题不展示参数值')
+    assert.equal(children.some(node => node.props.className?.includes('execution-tool-parameter')), false)
+    render().props.onOpenChange(true)
+    assert.equal(elements(render()).find(node => node.type === 'ToolDetails').props.call.input, input, '完整参数仍可在详情查看')
+  }
+})
+
 test('operation rows omit status text and show counts only for multiple operations', () => {
   for (const navigation of [false, true]) {
     for (const count of [0, 1, 2, 3, 10]) {
@@ -265,7 +308,8 @@ test('file and web summaries navigate independently of tool details and retain t
   const link = nodes.find(node => node.props.className?.includes('execution-tool-link'))
   assert.equal(link.type, 'button')
   assert.equal(link.props.type, 'button')
-  assert.equal(link.props.children, 'banner-assets/flag-cat.png')
+  assert.equal(link.props.children, 'flag-cat.png')
+  assert.equal(link.props.title, 'banner-assets/flag-cat.png')
   assert.equal(nodes.find(node => node.type === 'Collapsible').props.open, false)
   assert.equal(elements(nodes.find(node => node.type === 'CollapsibleTrigger')).includes(link), false, '导航按钮不能嵌套在详情按钮中')
   link.props.onClick()
@@ -359,7 +403,8 @@ test('single file operations expose their targets before expansion with or witho
     assert.equal(rendered.props.open, false)
     assert.equal(rows.some(node => node.type === 'ToolDetails'), false)
     const target = rows.find(node => node.props.className?.includes('execution-tool-summary'))
-    assert.equal(target.props.children, 'src/App.tsx', name + ' 的对象不被小结替代')
+    assert.equal(target.props.children, name === 'Edit' ? 'src/App.tsx' : 'App.tsx', name + ' 的对象不被小结替代')
+    assert.equal(target.props.title, 'src/App.tsx', '悬停仍能区分同名文件的目录')
     const label = rows.find(node => node.props.className?.includes('execution-tool-name'))
     assert.equal(label.props.children, summary || 'tools.actions.' + name.toLowerCase())
     if (navigation) assert.equal(target.type, 'button')

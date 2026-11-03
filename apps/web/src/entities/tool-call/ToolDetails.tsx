@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖工具投影、展示转换、全文读取和浏览器工具详情。
- * [OUTPUT]: 执行结果默认收起且折叠箭头紧跟文字、悬浮或键盘聚焦才显示的工具详情，点击或键盘展开，更新保留选择，正文、命令、名称与参数可复制；审批直接展示输入；单操作合并唯一技术详情，按参数、原始返回和完整调用记录分组；代码批次仅在有额外记录时提供同名的“查看技术详情”入口，独有输出和错误保留。
+ * [OUTPUT]: 查看工具详情时执行结果默认展开且折叠箭头紧跟文字、悬浮或键盘聚焦才显示的工具详情，可点击或键盘收起，更新保留选择，正文、命令、名称与参数可复制；审批直接展示输入；单操作合并唯一技术详情，按参数、原始返回和完整调用记录分组；代码批次仅在有额外记录时提供同名的“查看技术详情”入口，独有输出和错误保留。
  * [POS]: 通用工具详情入口；全文按需读取，浏览器工具交给专用组件。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -33,7 +33,7 @@ function Section({ title, copy, children, className = '', collapsible = false }:
   const Container = collapsible ? 'details' : 'section'
   const Heading = collapsible ? 'summary' : 'div'
   return (
-    <Container className={'tool-section ' + className + (collapsible ? ' tool-result-details' : '')}>
+    <Container className={'tool-section ' + className + (collapsible ? ' tool-result-details' : '')} open={collapsible || undefined}>
       <Heading className="tool-section-heading">
         <span className={collapsible ? 'tool-result-title' : undefined}>
           {title}

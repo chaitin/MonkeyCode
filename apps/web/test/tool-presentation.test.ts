@@ -17,13 +17,37 @@ test('tool summaries describe the action and target without changing protocol in
   assert.deepEqual(input, before)
   const literal = 'echo "$HOME" && ls -la "/repo/my folder"'
   assert.equal(describeTool({ name: 'Bash', title: 'Bash', kind: 'execute', input: { command: literal } }, '/repo').summary, literal)
-  assert.equal(describeTool({ name: 'Read', title: 'Read', kind: 'read', input: { file_path: '/repo/apps/web/index.ts' } }, '/repo').summary, 'apps/web/index.ts')
+  assert.equal(describeTool({ name: 'Read', title: 'Read', kind: 'read', input: { file_path: '/repo/apps/web/index.ts' } }, '/repo').summary, 'index.ts')
   assert.equal(describeTool({ name: 'Grep', title: 'Grep', kind: 'search', input: { path: '/repo/src', pattern: 'useState' } }, '/repo').summary, 'useState')
   assert.equal(describeTool({ name: 'Agent', title: 'Agent', kind: 'think', input: { prompt: 'Detailed assignment', description: 'Review changes' } }).summary, 'Review changes')
   // 后台运行的命令和子代理只是启动，标签要和前台调用区分开
   assert.equal(describeTool({ name: 'Bash', title: 'Bash', kind: 'execute', input: { command: 'npm run dev', run_in_background: true } }).action, 'commandBackground')
   assert.equal(describeTool({ name: 'Agent', title: 'Agent', kind: 'think', input: { prompt: 'Audit', description: 'Audit deps', run_in_background: true } }).action, 'agentBackground')
   assert.equal(describeTool({ name: 'Read', title: 'Read', kind: 'read', input: { file_path: '/repo/a.ts', run_in_background: true } }).action, 'read')
+})
+
+test('read and write summaries show only the filename while keeping safe paths and navigation targets', () => {
+  for (const name of ['Read', 'Write']) for (const [path, cwd, filename, fullSummary] of [
+    ['/repo/.monkeyai/design/project/assets/设计 稿.html', '/repo', '设计 稿.html', '.monkeyai/design/project/assets/设计 稿.html'],
+    ['src/index.ts', '/repo', 'index.ts', 'src/index.ts'],
+    ['C:\\Work\\App\\src\\Main.ts', 'c:\\work\\app', 'Main.ts', 'src/Main.ts'],
+    ['src\\Main.ts', '', 'Main.ts', 'src\\Main.ts'],
+    ['/outside/private/index.ts', '/repo', 'index.ts', 'index.ts'],
+    ['index.ts', '/repo', 'index.ts', 'index.ts'],
+  ]) {
+    const input = { file_path: path }
+    const described = describeTool({ name, title: name, input }, cwd)
+    assert.equal(described.summary, filename)
+    assert.equal(described.fullSummary, fullSummary)
+    assert.equal(input.file_path, path)
+  }
+  const first = describeTool({ name: 'Read', title: 'Read', input: { file_path: '/repo/a/index.ts' } }, '/repo')
+  const second = describeTool({ name: 'Read', title: 'Read', input: { file_path: '/repo/b/index.ts' } }, '/repo')
+  assert.equal(first.summary, second.summary)
+  assert.notDeepEqual(first.target, second.target, '同名文件仍导航至各自目录')
+  for (const name of ['Edit']) {
+    assert.equal(describeTool({ name, title: name, input: { file_path: '/repo/src/index.ts' } }, '/repo').summary, 'src/index.ts')
+  }
 })
 
 test('code mode programs show only received summaries, never source code or legacy titles', () => {

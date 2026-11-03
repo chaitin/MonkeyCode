@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖浏览器操作与产物服务、工具投影和界面组件。
- * [OUTPUT]: 浏览器操作结果默认收起，复用通用结果的后置悬浮箭头和键盘折叠样式，更新保留展开选择；结果、地址、参数、快照和错误保留文字选择。
+ * [OUTPUT]: 查看浏览器工具详情时操作结果默认展开，复用通用结果的后置悬浮箭头和键盘折叠样式，更新保留展开选择；结果、地址、参数、快照和错误保留文字选择。
  * [POS]: 浏览器工具专用渲染器；快照与截图按需读取，保留服务端产物身份。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -161,7 +161,7 @@ export function BrowserOperationDetails({ call, operation, artifact = null, load
   const data = operation && !tabs && !research && !openedPage && operation.data !== undefined && operation.data !== null && !ARTIFACT_TOOLS.has(operation.tool) ? JSON.stringify(operation.data, null, 2) : ''
   const heading = t(research || openedPage ? 'tools.result' : 'browserControl.history')
   return <div className="execution-tool-details tool-details-compact">
-    <details className="tool-section tool-result-details">
+    <details className="tool-section tool-result-details" open>
       <summary className="tool-section-heading">
         <span className="tool-result-title">
           <span className="tool-call-label whitespace-nowrap" title={heading}>{heading}</span>

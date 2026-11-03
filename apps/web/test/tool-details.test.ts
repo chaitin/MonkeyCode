@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实工具详情、翻译、输出转换与隔离复制环境。
- * [OUTPUT]: 验证结果和技术详情箭头紧跟文字、执行结果默认折叠、审批输入直接可见、单操作唯一技术详情的三组内容与同名批次技术详情按需显示，浏览器操作记录（含回退、错误与产物）默认收起并复用通用结果样式，以及完整输出、复制、错误与结构化结果保留。
+ * [OUTPUT]: 验证结果和技术详情箭头紧跟文字、查看工具详情时执行结果默认展开且手动收起后更新不重开、审批输入直接可见、单操作唯一技术详情的三组内容与同名批次技术详情按需显示，浏览器操作记录（含回退、错误与产物）默认展开并复用通用结果样式，以及完整输出、复制、错误与结构化结果保留。
  * [POS]: 工具详情组件回归，不执行真实工具。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -9,6 +9,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import * as React from 'react'
+import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createInstance } from 'i18next'
 import * as reactI18next from 'react-i18next'
@@ -116,7 +117,7 @@ test('result and technical disclosure arrows follow their labels', async () => {
   assert.ok(technical.indexOf(i18n.t('tools.callDetails')) < technical.indexOf('tool-disclosure-chevron'))
 })
 
-test('output sections start collapsed without hiding approval inputs or dropping their content', async () => {
+test('output sections start expanded without hiding approval inputs or dropping their content', async () => {
   const i18n = await locale()
   for (const tool of [
     call('WebFetch', { url: 'https://example.test/source' }, '完整网页结果'),
@@ -124,13 +125,61 @@ test('output sections start collapsed without hiding approval inputs or dropping
     call('Read', { file_path: '/repo/a.ts' }, '1\t完整文件结果'),
     call('ExecuteCode', { code: 'fixture' }, JSON.stringify({ output: '完整批次结果' })),
     call('Read', { file_path: '/repo/a.ts' }, '读取失败', 'failed'),
+    call('Read', { file_path: '/repo/a.ts' }, '未编号的文件结果'),
+    call('Glob', { pattern: '*.ts' }, 'a.ts (20 bytes)'),
+    call('Grep', { pattern: 'value' }, '/repo/a.ts:1:value'),
+    call('Grep', { pattern: 'value' }, '未结构化搜索结果'),
+    call('ToolLoad', { ids: [] }, 'Loaded for the next model call: tool:builtin:Read.'),
+    call('ToolSearch', {}, '{"results":[{"id":"Read","name":"Read","description":"读取文件"}]}'),
+    call('mcp__canvas__schema', {}, '{"source":{"type":"string"}}'),
+    call('Agent', { prompt: 'Review' }, '{"content":"任务结果"}'),
+    call('ExecuteCode', { code: 'fixture' }, '{"error":"批次错误"}'),
+    call('ExecuteCode', { code: 'fixture' }, '旧格式批次结果'),
   ]) {
     const html = renderToStaticMarkup(React.createElement(I18nextProvider, { i18n }, React.createElement(ToolDetails, { call: tool })))
     const sections = html.match(/<details class="[^"]*tool-result-details"[^>]*>/g) ?? []
     assert.ok(sections.length > 0, tool.name)
-    assert.ok(sections.every(section => !/\sopen(?:[=\s>])/.test(section)), '结果默认收起')
+    assert.ok(sections.every(section => /\sopen(?:[=\s>])/.test(section)), '查看工具详情时结果默认展开')
+    assert.match(html, /<details class="tool-call-details">/, '技术详情仍默认收起')
     assert.ok(html.includes('tool-result-chevron'))
   }
+})
+
+test('manual result toggles survive output updates and browser operation loading', async (t) => {
+  const dom = createMarkdownDom()
+  const { createRoot } = require('react-dom/client')
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  const i18n = await locale()
+  const { BrowserOperationDetails } = load(new URL('../src/entities/tool-call/BrowserToolDetails.tsx', import.meta.url), {
+    ...dependencies,
+    '@/services/browser': {},
+  })
+  const render = async (component: any, props: Record<string, unknown>) => {
+    await React.act(async () => root.render(React.createElement(I18nextProvider, { i18n }, React.createElement(component, props))))
+    return container.querySelector<HTMLDetailsElement>('.tool-result-details')!
+  }
+  const exercise = async (component: any, initial: Record<string, unknown>, updated: Record<string, unknown>) => {
+    let section = await render(component, initial)
+    assert.equal(section.open, true, '进入工具详情直接看到结果')
+    await React.act(async () => section.querySelector('summary')!.click())
+    assert.equal(section.open, false, '用户仍可收起')
+    section = await render(component, updated)
+    assert.equal(section.open, false, '更新内容不强制重开')
+    await React.act(async () => section.querySelector('summary')!.click())
+    assert.equal(section.open, true, '仍可重新展开')
+    section = await render(component, initial)
+    assert.equal(section.open, true, '更新内容不强制收起')
+  }
+  await exercise(ToolDetails,
+    { call: call('Bash', { command: 'pwd' }, undefined, 'in_progress'), running: true },
+    { call: call('Bash', { command: 'pwd' }, '/repo'), running: false })
+  const browserCall = call('mcp__monkey_browser__browser_tabs', {}, '历史结果')
+  await exercise(BrowserOperationDetails,
+    { call: browserCall, operation: null },
+    { call: browserCall, operation: { tool: 'browser_tabs', input: {}, data: [] } })
 })
 
 test('details preserve errors, unfamiliar tools, empty results, and long or incomplete output', async () => {
@@ -344,7 +393,7 @@ test('browser history renders what an operation recorded, and keeps opaque handl
   assert.ok(rawFallback.includes('fallback'))
   for (const html of [listed, empty, filled, navigated, researched, outputOnly, opened, untitled, evaluated, rawFallback]) {
     assert.match(html, /<div class="execution-tool-details tool-details-compact">/)
-    assert.match(html, /<details class="tool-section tool-result-details">/, '所有浏览器结果都默认收起')
+    assert.match(html, /<details class="tool-section tool-result-details" open="">/, '所有浏览器结果都默认展开')
     assert.equal((html.match(/<details/g) ?? []).length, 1, '只保留一层结果折叠')
     const summary = html.slice(html.indexOf('<summary'), html.indexOf('</summary>'))
     assert.match(summary, /tool-result-title/)

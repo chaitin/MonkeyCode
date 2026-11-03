@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 ToolCallView 与工具的原始输入、输出。
- * [OUTPUT]: 提供真实工具身份、单行参数摘要、路径展示、安全导航目标和结构化输出解析；代码模式程序仅展示收到的批次小结，不回显源码或旧标题，结果按 output/error 拆分。
+ * [OUTPUT]: 提供真实工具身份、单行参数摘要、路径展示（读取和写入文件摘要仅留文件名）、安全导航目标和结构化输出解析；代码模式程序仅展示收到的批次小结，不回显源码或旧标题，结果按 output/error 拆分。
  * [POS]: 工具展示的纯转换层，不翻译或修改引擎原始数据。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -241,7 +241,9 @@ export function describeTool(call: Pick<ToolCallView, 'name' | 'kind' | 'title' 
       if (url.protocol === 'http:' || url.protocol === 'https:') target = { kind: 'url', url: url.href }
     } catch { /* 流式未完成或非网页地址保持普通文字。 */ }
   }
-  return { action, summary: path ? displayPath(summary, cwd) : summary, fullSummary: path ? displayPath(summary, cwd) : summary, code, isPath: path, ...(target ? { target } : {}) }
+  const filenameOnly = base === 'read' || base === 'write'
+  const fullSummary = filenameOnly && target?.kind === 'file' ? target.path : path ? displayPath(summary, cwd) : summary
+  return { action, summary: filenameOnly ? fullSummary.split(/[\\/]/).filter(Boolean).at(-1) ?? fullSummary : fullSummary, fullSummary, code, isPath: path, ...(target ? { target } : {}) }
 }
 
 export interface FileLine {
