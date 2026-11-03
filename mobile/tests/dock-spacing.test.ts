@@ -1,4 +1,4 @@
-import { DOCK_BOTTOM_GAP, dockBottomPadding } from '../src/ui/dock-spacing';
+import { DOCK_BOTTOM_GAP, dockBottomPadding, floatingBottomGap } from '../src/ui/dock-spacing';
 import { dock } from '../src/ui/theme';
 
 describe('dock 离屏幕底的距离', () => {
@@ -11,13 +11,17 @@ describe('dock 离屏幕底的距离', () => {
     expect(dockBottomPadding(31, os)).toBe(31 + DOCK_BOTTOM_GAP);
   });
 
-  it('鸿蒙取一半：真机 insets.bottom 31 → 26.5', () => {
-    expect(dockBottomPadding(31, 'harmony')).toBeCloseTo(26.5);
-    expect(dockBottomPadding(31, 'harmony')).toBeCloseTo((31 + DOCK_BOTTOM_GAP) / 2);
+  it('鸿蒙根容器不再让导航区，dock 与输入卡片共用完整间距', () => {
+    expect(dockBottomPadding(31, 'harmony')).toBe(31 + floatingBottomGap());
   });
 
-  it('鸿蒙手势区为零时也只剩半份基准距离', () => {
-    expect(dockBottomPadding(0, 'harmony')).toBe(DOCK_BOTTOM_GAP / 2);
+  it('鸿蒙手势区为零时保留完整浮动间距', () => {
+    expect(dockBottomPadding(0, 'harmony')).toBe(DOCK_BOTTOM_GAP);
+  });
+
+  it('缩放后 dock 与输入卡片仍使用同一档间距', () => {
+    const scaled = { gap: 10, lift: 9 };
+    expect(dockBottomPadding(31, 'harmony', scaled)).toBe(31 + floatingBottomGap(scaled));
   });
 
   it('两种平台都不会返回负数', () => {

@@ -7,6 +7,7 @@
 
 import React, { useCallback, useState } from 'react';
 import {
+  Platform,
   StyleSheet,
   TextInput,
   useWindowDimensions,
@@ -18,6 +19,7 @@ import { Icon } from '../ui/Icon';
 import { IconGlyph } from '../ui/IconGlyph';
 import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
+import { floatingBottomGap } from '../ui/dock-spacing';
 
 import type { ReactNode } from 'react';
 
@@ -250,7 +252,10 @@ const makeStyles = (theme: Theme) =>
         底部再只留 10dp，整块就贴在键盘或手势条上，读起来像被截断。
       */
       paddingTop: theme.space.md,
-      paddingBottom: theme.space.md + theme.space.xs,
+      // 鸿蒙与 dock 共用浮动间距；导航安全区由 ChatScreen 外层单独让出。
+      paddingBottom: (Platform.OS as string) === 'harmony'
+        ? floatingBottomGap(theme.dock)
+        : theme.space.md + theme.space.xs,
     },
     composerDisabled: { opacity: 0.7 },
     /*
