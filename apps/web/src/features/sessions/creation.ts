@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 首页捕获的原始输入、附件、返回地址与创建进度。
- * [OUTPUT]: 内存中的创建交接；临时标识不发送给运行时，真实会话页挂载后回收交接，账号重置时清空。
+ * [OUTPUT]: 内存中的创建交接；临时标识不发送给运行时，真实会话页挂载后回收交接，账号重置时清空；保留创建时的权限与模型名称供禁用输入框回显。
  * [POS]: 首页与创建中对话页之间的状态边界，不重放创建或发送请求。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -11,6 +11,8 @@ interface Creation {
   text: string
   attachments: FileAttachment[]
   returnTo: string
+  mode?: string
+  modelName?: string
   sessionId?: string
   error?: string
 }

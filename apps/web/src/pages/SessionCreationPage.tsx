@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 创建交接状态、真实会话标识与用户原稿。
- * [OUTPUT]: 创建前先展示对话气泡；创建后原位替换真实路由，交接状态保留到会话页实际挂载，上传和提交由会话页继续展示。
+ * [OUTPUT]: 创建前先展示对话气泡与禁用的共享输入框；创建后原位替换真实路由，交接状态保留到会话页实际挂载，上传和提交由会话页继续展示。
  * [POS]: 页面组合层；不发起或重试请求，离开页面后不抢回导航。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,6 +10,7 @@ import { useTranslation } from 'react-i18next'
 import { Button } from '@monkeyai/ui/components/button'
 import { useSessionCreations, forgetSessionCreation } from '@/features/sessions/creation'
 import { UserMessage } from '@/features/sessions/TranscriptView'
+import { ConversationComposer } from '@/features/sessions/ConversationComposer'
 import { PageHeader } from '@/shared/layout/PageHeader'
 import { friendlyError } from '@/shared/errors'
 
@@ -25,9 +26,9 @@ export function SessionCreationPage() {
   }, [id, sessionId, navigate])
 
   if (!creation) return <Navigate to="/" replace />
-  return <div className="chat-page flex h-full flex-col">
+  return <div className="chat-page flex h-full flex-col" data-composer-region>
     <PageHeader title={t('nav.newSession')} />
-    <div className="chat-body"><div className="chat-main overflow-y-auto"><div className="chat-column flex flex-col gap-3 py-4">
+    <div className="chat-body"><div className="chat-main"><div className="min-h-0 flex-1 overflow-y-auto"><div className="chat-column flex flex-col gap-3 py-4">
       <UserMessage sessionId={id} id={id} local parts={[
         ...(creation.text ? [{ type: 'text' as const, text: creation.text }] : []),
         ...creation.attachments.map(file => ({ type: 'file' as const, name: file.name, uri: file.uri, ...(file.fileRef ? { fileRef: file.fileRef } : {}) })),
@@ -39,6 +40,17 @@ export function SessionCreationPage() {
         <p className="text-muted-foreground">{t('session.creationFailedHint')}</p>
         <Button variant="outline" size="sm" onClick={() => { void navigate(creation.returnTo, { replace: true, flushSync: true }); forgetSessionCreation(id) }}>{t('session.returnToDraft')}</Button>
       </div>}
-    </div></div></div>
+    </div></div>
+      <fieldset disabled className="chat-column pointer-events-none shrink-0 border-0 pb-4 pt-2" aria-label={t('session.composer')}>
+        <ConversationComposer
+          draftKey={`creation:${id}`}
+          disabled
+          mode={creation.mode ?? 'default'}
+          modelControl={creation.modelName ? <span className="text-sm">{creation.modelName}</span> : null}
+          onModeChange={() => {}}
+          onSubmit={async () => {}}
+        />
+      </fieldset>
+    </div></div>
   </div>
 }

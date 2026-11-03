@@ -335,7 +335,7 @@
 - `session-reconnect.test.ts`：重连退避、手动重试、本机中断投影及远程断线保留状态，含未打开任务的后台运行标记，重新接收执行端状态后更新。
 - `session-results.test.ts`：通过真实文件协调器验证本机预览；聊天文件摘要与列表经真实路由适配回调展开面板，覆盖关闭重开、不重复追加、文件/目录引用元数据和账号会话隔离；覆盖 HTML 文件入口的滚动兜底与源码不变、快照缓存、动画跟踪、取消与卸载清理，以及显隐诊断上报。
 - `session-skill-commands.test.ts`：回归场景包括：skill commands come from the expert first, then enabled library skills with a real command name; case-insensitive name clashes are dropped。
-- `session-creation-page.test.ts`：验证创建前即展示原文附件与状态，创建成功替换真实路由、交接未卸载时不回首页、真实路由落地后回收及返回历史正确、重复清理不影响其他任务，失败返回原稿，离开后不抢导航，刷新不重放请求。
+- `session-creation-page.test.ts`：验证创建前即展示原文附件与状态，真实共享输入框固定在独立滚动区外并整组禁用，回显权限和模型、原文不重复填入，创建成功替换真实路由、交接未卸载时不回首页、真实路由落地后回收及返回历史正确、重复清理不影响其他任务，失败返回原稿，离开后不抢导航，刷新不重放请求。
 - `session-create.test.ts`：验证创建回执先于首条提交确认、初始化门禁与失败释放；验证宿主关闭设计能力时普通任务与首条消息可提交；现代版保留媒体、设计 profile 和能力缺失报错。
 - `session-store.test.ts`：验证模式失败后重读已确认值且不重发变更；文件摘要在分页和实时变化期间保留，输入入队前占位持续到运行时确认。
 - `session-tasks-ui.test.ts`：回归场景包括：the task list groups running and finished work, opens sub-agent transcripts, stops commands and shows their live output；页头子任务入口在冰川蓝和磨砂灰不套用弹出按钮凸起，悬停铺实色，键盘焦点保留描边；回到最新不套用描边按钮凸起，只留细边和向下淡阴影。

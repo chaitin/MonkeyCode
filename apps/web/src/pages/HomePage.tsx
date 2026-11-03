@@ -164,7 +164,7 @@ export function HomePage() {
     if (missingProject) throw new Error(projectsError || t('projects.notFound'))
     if (!selectedModel) throw new Error(t('session.selectModel'))
     setBusy(true)
-    const creationId = beginSessionCreation({ text, attachments, returnTo: location.pathname + location.search })
+    const creationId = beginSessionCreation({ text, attachments, returnTo: location.pathname + location.search, mode, modelName: selectedModel.display_name })
     try {
       void navigate(`/sessions/creating/${creationId}`, { flushSync: true })
       const dir = cwd

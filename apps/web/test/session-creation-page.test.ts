@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实创建中页面、交接状态与受控路由。
- * [OUTPUT]: 验证立即展示原文附件、成功替换路由且交接期间不误回首页、真实路由落地回收、失败原位保留和离开后不抢导航。
+ * [OUTPUT]: 验证立即展示原文附件与禁用的共享输入框、成功替换路由且交接期间不误回首页、真实路由落地回收、失败原位保留和离开后不抢导航。
  * [POS]: 创建中对话页行为回归；页面自身不发请求，重挂不会重复创建。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -20,13 +20,23 @@ async function fixture(t: any, realRouting = false) {
   const loader = createSourceLoader({
     'react-router': realRouting ? routing : { useParams: () => ({ id: token }), useNavigate: () => navigate, Navigate: ({ to }: any) => React.createElement('div', { 'data-redirect': to }) },
     'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
+    '@hugeicons/react': { HugeiconsIcon: () => React.createElement('svg') },
+    '@hugeicons/core-free-icons': new Proxy({}, { get: () => [] }),
     '@monkeyai/ui/components/button': { Button: ({ variant, size, ...props }: any) => React.createElement('button', props) },
     '@/shared/layout/PageHeader': { PageHeader: ({ title }: any) => React.createElement('header', null, title) },
-    '@/shared/errors': { friendlyError: (error: string) => error },
+    '@/shared/errors': { friendlyError: (error: string) => error, notifyError() {}, isReportedError: () => false },
+    '@/shared/notify-error': { notifyError() {} },
+    '@/services/host': { host: { kind: 'electron', platform: 'darwin' }, windowTarget: () => undefined },
+    '@/services/acp/uploads': { clientUploads: { subscribe: () => () => {}, getSnapshot: () => true } },
+    './ComposerMenu': { ComposerMenu: () => React.createElement('button', { type: 'button', 'aria-label': 'composer.actions' }) },
+    './ComposerControls': {
+      PermissionControl: ({ mode, disabled }: any) => React.createElement('button', { disabled, 'data-mode': mode }),
+      ContextUsage: () => null,
+    },
     '@/features/sessions/TranscriptView': { UserMessage: ({ parts, local, children }: any) => React.createElement('div', { 'data-local': local }, ...parts.map((part: any, index: number) => React.createElement('span', { key: index }, part.text ?? part.name)), children) },
   })
   const creations = loader.load(loader.source('features/sessions/creation.ts'))
-  token = creations.beginSessionCreation({ text: 'Task', attachments: [{ name: '图.png', uri: 'file:///图.png' }], returnTo: '/projects/p' })
+  token = creations.beginSessionCreation({ text: 'Task', attachments: [{ name: '图.png', uri: 'file:///图.png' }], returnTo: '/projects/p', mode: 'auto', modelName: 'Test Model' })
   const { SessionCreationPage } = loader.load(loader.source('pages/SessionCreationPage.tsx'))
   const container = document.createElement('div')
   const root = createRoot(container)
@@ -53,6 +63,15 @@ test('请求尚未返回时已展示原文和附件，并显示创建状态', as
   assert.equal(f.container.querySelector('[role="status"]')?.textContent, 'composer.activity.creating')
   assert.equal(f.navigations.length, 0)
   assert.ok(f.container.querySelector('[data-local="true"]'))
+  const composer = f.container.querySelector('.conversation-composer')!
+  assert.ok(composer, '创建期间保留真实共享输入框')
+  assert.equal(composer.querySelector<HTMLTextAreaElement>('textarea')?.value, '', '已发送的原文不能再次填入输入框')
+  assert.ok(composer.querySelector('textarea')?.matches(':disabled'))
+  assert.ok(composer.querySelector('.composer-send')?.matches(':disabled'))
+  assert.ok(Array.from(composer.querySelectorAll('button')).every(button => button.matches(':disabled')), '创建期间配置、附件与展开按钮都不可操作')
+  assert.equal(composer.querySelector('[data-mode]')?.getAttribute('data-mode'), 'auto')
+  assert.match(composer.textContent!, /Test Model/)
+  assert.equal(composer.closest('.overflow-y-auto'), null, '长消息独立滚动，不将输入框挤出视口')
 })
 
 test('创建成功替换真实路由，不新增一次返回历史', async t => {
@@ -61,6 +80,7 @@ test('创建成功替换真实路由，不新增一次返回历史', async t => 
   await f.update({ sessionId: 'actual' })
   assert.deepEqual(f.navigations, [{ path: '/sessions/actual', options: { replace: true } }])
   assert.equal(f.container.querySelector('[data-redirect="/"]'), null, '导航已发起但旧页面还未卸载时，不能再触发回首页')
+  assert.ok(f.container.querySelector('.conversation-composer textarea')?.matches(':disabled'), '路由交接完成前输入框保持可见且禁用')
   assert.equal(f.creations.useSessionCreations.getState().entries[f.token].sessionId, 'actual', '交接由真实会话页接管后清理')
 })
 
@@ -94,6 +114,7 @@ test('失败保留原文附件，返回原来的项目输入，不自动发送',
   assert.match(f.container.textContent!, /Task/)
   assert.match(f.container.textContent!, /图.png/)
   assert.equal(f.container.querySelector('[role="status"]'), null)
+  assert.ok(f.container.querySelector('.conversation-composer textarea')?.matches(':disabled'), '失败时不接受会丢失的新草稿')
   await React.act(async () => f.container.querySelector<HTMLButtonElement>('button')!.click())
   assert.equal(f.navigations[0].path, '/projects/p')
   assert.equal(f.creations.useSessionCreations.getState().entries[f.token], undefined)
