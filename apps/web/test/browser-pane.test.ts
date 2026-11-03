@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import * as React from 'react'
+import type { BrowserState } from '@monkeyai/host-bridge'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader } from './helpers/load-source.ts'
 
@@ -279,17 +280,21 @@ test('the only browser tab can be closed back to the start page', async t => {
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   const navigations: string[] = []
   const closed: string[] = []
+  let emitState: (state: BrowserState) => void = () => {}
   const browser = {
     restore: async () => ({ tabs: [], activeTabId: 'main' }),
     navigate: async (target: { tabId?: string }, url: string) => { navigations.push(url); return { ...target, tabId: target.tabId ?? 'main', url, title: url === 'about:blank' ? '' : '含情社区', loading: false, canGoBack: false, canGoForward: false } },
-    onState: () => () => {},
+    onState: (listener: typeof emitState) => { emitState = listener; return () => { emitState = () => {} } },
     onFocusAddress: () => () => {},
     chromeProfile: async () => ({ available: false }),
     action: async () => {},
     capture: async () => '',
     show: async () => {},
     hide: async () => {},
-    close: async (target: { tabId?: string }) => { closed.push(target.tabId ?? 'main') },
+    close: async (target: { accountId: string; sessionId: string; tabId?: string }) => {
+      closed.push(target.tabId ?? 'main')
+      emitState({ ...target, tabId: target.tabId ?? 'main', url: 'about:blank', title: '', loading: false, canGoBack: false, canGoForward: false, closed: true })
+    },
   }
   const loader = createSourceLoader({
     'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
@@ -336,5 +341,16 @@ test('the only browser tab can be closed back to the start page', async t => {
   assert.deepEqual(closed, ['main'])
   assert.equal(navigations.at(-1), 'about:blank')
   assert.ok(container.querySelector('.design-browser-start'), 'closing the only tab returns to the start page')
+  assert.equal(container.querySelector<HTMLInputElement>('.design-browser-address')?.value, '')
+
+  await React.act(async () => container.querySelector<HTMLButtonElement>('.design-browser-tab-add')!.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, button: 0 })))
+  assert.equal(container.querySelectorAll('button[aria-label="关闭标签"]').length, 2)
+  await React.act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="关闭标签"]')!.click())
+  assert.equal(container.querySelectorAll('button[aria-label="关闭标签"]').length, 1)
+  await React.act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="关闭标签"]')!.click())
+  assert.equal(closed.length, 3)
+  assert.match(closed.at(-1)!, /^tab-/)
+  assert.equal(container.querySelectorAll('button[aria-label="关闭标签"]').length, 1, 'closing the last non-main tab must leave only a blank main tab')
+  assert.ok(container.querySelector('.design-browser-start'))
   assert.equal(container.querySelector<HTMLInputElement>('.design-browser-address')?.value, '')
 })
