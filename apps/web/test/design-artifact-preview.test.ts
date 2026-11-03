@@ -165,25 +165,30 @@ test('web prototype, PPTX and video tasks are selectable and respect the disable
   assert.deepEqual(modes, [true, false])
   await React.act(async () => root.render(React.createElement(DesignCategoryPicker, { onPrimaryChange: (primary: string, category?: string) => choices.push({ primary, category }) })))
   const buttons = [...container.querySelectorAll('button')]
-  const prototype = buttons.find(item => item.textContent === 'design.prototypeDesign')!
+  const category = (label: string) => buttons.find(item => item.getAttribute('aria-label') === label)!
+  const prototype = category('design.prototypeDesign')
   assert.equal(prototype.disabled, false)
   await React.act(async () => prototype.click())
   assert.equal(choices.at(-1)?.primary, 'prototype')
-  const pptx = buttons.find(item => item.textContent === 'design.pptxDesign')!
+  const pptx = category('design.pptxDesign')
   assert.equal(pptx.disabled, false)
   await React.act(async () => pptx.click())
   assert.equal(choices.some(choice => choice.primary === 'pptx'), true)
-  const video = buttons.find(item => item.textContent === 'design.videoGeneration')!
+  const video = category('design.videoGeneration')
   assert.equal(video.disabled, false, '视频任务入口应可用')
   await React.act(async () => video.click())
   assert.deepEqual(choices.at(-1), { primary: 'video', category: 'video' }, '视频任务应切换到视频分类')
-  const audioDesign = buttons.find(item => item.textContent?.startsWith('design.audioDesign'))!
-  assert.equal(audioDesign.disabled, true, '音频设计入口应置灰')
+  assert.equal(buttons.some(item => item.disabled), false, '分类排里不铺未开放入口')
+  const more = container.querySelector<HTMLButtonElement>('.design-category-more')!
+  assert.equal(buttons.indexOf(more), buttons.length - 1, '「更多」排在可用入口之后')
+  await React.act(async () => more.click())
+  const upcoming = [...document.querySelectorAll<HTMLElement>('.design-category-menu [data-slot="dropdown-menu-item"]')]
+  const audioDesign = upcoming.find(item => item.textContent === 'design.audioDesign')!
+  assert.ok(audioDesign.hasAttribute('data-disabled'), '音频设计入口应置灰')
   assert.equal(audioDesign.title, 'design.comingSoon', '不可用入口说明尚未开放')
-  assert.ok(buttons.indexOf(video) < buttons.findIndex(item => item.disabled), '可用入口排在未开放入口之前')
-  assert.equal(buttons.indexOf(audioDesign), buttons.indexOf(buttons.find(item => item.textContent?.startsWith('design.gameDesign'))!) + 1, '音频设计排在游戏设计之后')
+  assert.equal(upcoming.indexOf(audioDesign), upcoming.findIndex(item => item.textContent === 'design.gameDesign') + 1, '音频设计排在游戏设计之后')
   await React.act(async () => root.render(React.createElement(DesignCategoryPicker, { disabled: true, onPrimaryChange: (primary: string, category?: string) => choices.push({ primary, category }) })))
-  const disabledVideo = [...container.querySelectorAll('button')].find(item => item.textContent === 'design.videoGeneration')!
+  const disabledVideo = [...container.querySelectorAll('button')].find(item => item.getAttribute('aria-label') === 'design.videoGeneration')!
   assert.equal(disabledVideo.disabled, true, '视频任务应遵循整体禁用状态')
   const choicesBeforeDisabledClick = [...choices]
   await React.act(async () => disabledVideo.click())
@@ -222,12 +227,13 @@ test('选中设计类型后分类按钮留在原位，案例高度按真实留�
   t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
   await React.act(async () => root.render(React.createElement(DesignCategoryPicker, { primary: 'logo', onPrimaryChange() {} })))
   const buttons = [...container.querySelectorAll('button')]
-  const logo = buttons.find(item => item.textContent === 'design.logoDesign')
-  const poster = buttons.find(item => item.textContent === 'design.posterDesign')
+  const logo = buttons.find(item => item.getAttribute('aria-label') === 'design.logoDesign')
+  const poster = buttons.find(item => item.getAttribute('aria-label') === 'design.posterDesign')
   assert.ok(logo); assert.ok(poster)
+  assert.equal(logo.textContent, 'design.categoryShort.logo', '按钮上用短名')
   assert.equal(logo.getAttribute('aria-pressed'), 'true')
   assert.equal(poster.getAttribute('aria-pressed'), 'false')
-  assert.ok(buttons.some(item => item.textContent === 'design.imageGeneration'))
+  assert.ok(buttons.some(item => item.getAttribute('aria-label') === 'design.imageGeneration'))
   assert.equal(designExampleStageLimit({ pageHeight: 900, taken: 280, header: 40, below: 36, gaps: 34, padding: 208, resourceMargin: 52 }), 250)
   assert.equal(designExampleStageLimit({ pageHeight: 640, taken: 280, header: 40, below: 36, gaps: 34, padding: 152, resourceMargin: 52 }), 96)
 })

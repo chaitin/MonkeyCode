@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实输入框与草稿逻辑，以及共享的 React 和宿主替身。
- * [OUTPUT]: 验证实时画布选区提示、叉掉单个容器且不改草稿、提交、Windows 换行、附件、补全、权限与队列编辑，以及等待用户选择时的停止行为。
+ * [OUTPUT]: 验证实时画布选区提示、叉掉单个容器且不改草稿、提交、Windows 换行、附件、补全、权限（会话底栏单击切换，创建任务卡片底边带文字下拉并逐档说明）与队列编辑，以及等待用户选择时的停止行为。
  * [POS]: 会话输入区行为回归；外观与展开布局由 composer-layout.test.ts 验证。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -136,12 +136,40 @@ test('permission clicks toggle auto and full trust, wait for acknowledgement, an
   assert.equal(inFlight.props.disabled, false)
   inFlight.props.onClick()
   assert.deepEqual([...changes], ['auto', 'bypassPermissions', 'auto', 'bypassPermissions', 'bypassPermissions'])
-  // 新对话创建中还没有会话可切，仍然禁用
+  // 新对话创建中还没有会话可切，卡片底边的权限下拉仍然禁用
   const creating = fixture().mount('permission-creating', { mode: 'auto', newSession: true, onSubmit: () => new Promise<void>(() => {}), onModeChange: (mode: string) => changes.push(mode) })
   creating.text('New task')
   assert.equal(creating.key(), true)
   await tick()
-  assert.equal(elements(creating.child('PermissionControl')).find((node) => node.type === 'button').props.disabled, true)
+  assert.equal(creating.find('PermissionControl').length, 0, '创建任务的工具栏不再放权限图标')
+  assert.equal(elements(creating.child('PermissionMenu')).find((node) => node.type === 'DropdownMenuTrigger').props.disabled, true)
+})
+
+test('new tasks show the permission mode by name in the card footer and switch it from a described menu', async () => {
+  const changes: string[] = []
+  const composer = fixture().mount('permission-menu', { mode: 'auto', newSession: true, workspaceControl: 'Project selector', onModeChange: (mode: string) => { changes.push(mode) } })
+  const footnote = composer.find('div').find((node) => node.props.className === 'composer-footnote')
+  assert.ok(elements(footnote).some(node => typeof node.type === 'function' && node.type.name === 'PermissionMenu'), '权限和项目同在卡片底边')
+  assert.equal(composer.find('PermissionControl').length, 0)
+  const menu = () => elements(composer.child('PermissionMenu'))
+  const trigger = menu().find((node) => node.type === 'DropdownMenuTrigger')
+  assert.equal(trigger.props.disabled, false)
+  assert.match(trigger.props.render.props['aria-label'], /composer\.permissions: mode\.auto/)
+  assert.ok(elements(trigger).some(node => node.type === 'span' && node.props.children === 'mode.auto'), '触发按钮直接写出当前模式名')
+  const group = menu().find((node) => node.type === 'DropdownMenuRadioGroup')
+  assert.equal(group.props.value, 'auto')
+  const items = menu().filter((node) => node.type === 'DropdownMenuRadioItem')
+  assert.deepEqual(items.map(item => item.props.value), ['auto', 'bypassPermissions'])
+  assert.ok(menu().some(node => node.props?.className === 'composer-permission-option-help' && node.props.children === 'composer.modeHelp.bypassPermissions'), '每档都写明会发生什么')
+  group.props.onValueChange('auto')
+  assert.deepEqual(changes, [], '选回当前档不重复提交')
+  group.props.onValueChange('bypassPermissions')
+  await tick()
+  assert.deepEqual(changes, ['bypassPermissions'])
+  composer.props.mode = 'plan'
+  assert.deepEqual(menu().filter((node) => node.type === 'DropdownMenuRadioItem').map(item => item.props.value), ['plan', 'auto', 'bypassPermissions'], '已有的特殊模式保留在最前')
+  const locked = fixture().mount('permission-menu-locked', { mode: 'auto', newSession: true, controlsDisabled: true })
+  assert.equal(elements(locked.child('PermissionMenu')).find((node) => node.type === 'DropdownMenuTrigger').props.disabled, true)
 })
 
 test('context uses a ring in the toolbar and retains exact usage in its tooltip', () => {

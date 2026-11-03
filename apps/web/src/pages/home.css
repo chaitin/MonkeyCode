@@ -1,7 +1,7 @@
 /*
  * [INPUT]: 依赖首页的任务模式、输入框结构与全局设计变量。
- * [OUTPUT]: 提供首页标题、阅读列与输入卡片布局，标题到任务入口保留 40px。设计案例出现在输入框下方，不改变标题和输入框的位置。输入文字和操作入口共用左右留白。仅创建任务页的回形针与展开按钮顶距为 8px，不跟随左右 20px 留白。创建任务工具栏的专家、设计风格、设计系统和图片模型只留图标，悬浮说明是什么；当前大模型名称和思考深度完整显示，不被窄栏规则截断或藏起。浅色输入卡片保留清晰细边，聚焦后加深并显示淡外圈；暗色上沿短光仍随聚焦增强。
- * [POS]: pages 的新建任务样式；复用会话阅读列，输入高度由三行文字与实际内容撑开。
+ * [OUTPUT]: 提供首页标题、任务卡片与分类快捷入口的布局。页面自上而下只有三块：标题、任务卡片、分类；标题到卡片 32px，卡片到分类 24px，设计案例出现在分类下方，不改变标题和卡片位置。卡片是唯一容器：输入区两行起，正文、加号与卡片底边的项目图标左缘对齐，发送按钮与权限箭头右缘对齐；底边用一条细分隔线承载项目和执行权限，不铺底色，键盘提示只留给读屏。展开按钮只在悬停或键盘聚焦时出现。专家显示头像和名字，比模型更醒目一档；设计风格、设计系统和图片模型只留图标；模型名和思考深度完整显示。发送沿用各输入框共用的金属圈样式。浅色卡片保留清晰细边，聚焦只加深边线；暗色上沿短光仍随聚焦增强。
+ * [POS]: pages 的新建任务样式；复用会话阅读列，输入高度由两行文字与实际内容撑开。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 .new-session-page {
@@ -23,7 +23,7 @@
 .new-session-main {
   flex: none;
   margin: 0 auto;
-  padding-block: clamp(88px, 15vh, 144px) 64px;
+  padding-block: clamp(96px, 20vh, 200px) 64px;
 }
 .new-session-intro {
   text-align: center;
@@ -34,15 +34,15 @@
   justify-content: center;
   gap: 12px;
   margin: 0;
-  font-size: clamp(28px, 3.5vw, 38px);
+  font-size: var(--text-3xl);
   line-height: 1.25;
   font-weight: var(--weight-strong);
-  letter-spacing: -0.04em;
+  letter-spacing: -0.02em;
   white-space: nowrap;
 }
 .new-session-brand-logo {
-  width: 1.15em;
-  height: 1.15em;
+  width: 1.25em;
+  height: 1.25em;
   flex: none;
   border-radius: 24%;
 }
@@ -52,8 +52,9 @@
   line-height: 1.7;
   color: var(--muted-foreground);
 }
+/* 分类是卡片之后的发现层，和卡片拉开距离，和底边的项目、权限分成两组。 */
 .new-session-resource {
-  margin: 40px 0 12px;
+  margin: 24px 0 0;
 }
 .new-session-suggestions {
   display: flex;
@@ -76,53 +77,50 @@
   background: var(--muted);
   color: var(--foreground);
 }
+
+/* -- 任务卡片：唯一的容器。谁来做、做什么、用什么模型在上，执行环境在底边。 -- */
 .new-session-entry {
   --composer-home-inset: 20px;
-  margin-top: 40px;
+  margin-top: 32px;
 }
 .new-session-entry .conversation-composer[data-canvas-layout] {
   --composer-canvas-inset: var(--composer-home-inset);
-}
-/* 顶距不复用左右留白；展开态也保持两侧图标同高。 */
-.new-session-entry .conversation-composer[data-canvas-layout] .composer-header {
-  padding-top: 8px;
-}
-.new-session-entry .conversation-composer[data-canvas-layout] .composer-frame .composer-editor > .composer-expand {
-  top: 8px;
 }
 .new-session-entry .composer-frame {
   display: flex;
   flex-direction: column;
   border: 1px solid var(--border);
-  border-radius: 16px;
   background: var(--card);
-  box-shadow: 0 14px 36px -28px color-mix(in srgb, var(--foreground) 28%, transparent);
+}
+/* 画布外观的通用卡片规则更具体，这里压过它；展开浮层保留自己的圆角和投影，命名主题沿用自己的浮雕卡片。 */
+:root:not([data-theme]) .new-session-entry .conversation-composer[data-canvas-layout]:not([data-expanded]) .composer-frame {
+  border-radius: 20px;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 4%), 0 6px 16px -10px rgb(0 0 0 / 12%);
 }
 .new-session-entry .composer-surface {
   flex: 1;
   border: 0;
-  border-radius: 15px;
+  border-radius: 19px 19px 0 0;
   box-shadow: none;
   background: transparent;
 }
-.new-session-resource + .new-session-entry { margin-top: 0; }
-.new-session-entry .composer-surface:focus-within,
-.new-session-entry .composer-frame:focus-within {
+.new-session-entry .composer-surface:focus-within {
   border-color: transparent;
 }
-/* 浅色失焦仍看得清边界，聚焦外圈只由整张卡片承载。 */
+/* 浅色失焦仍看得清边界，聚焦只加深边线，不叠外圈。 */
 :root:not(.dark):not([data-theme]) .new-session-entry .composer-frame {
-  border-color: color-mix(in oklab, var(--ring) 60%, var(--border));
+  border-color: color-mix(in oklab, var(--ring) 14%, var(--border));
 }
 :root:not(.dark):not([data-theme]) .new-session-entry .composer-frame:focus-within {
-  border-color: var(--ring);
-  box-shadow: 0 0 0 1px color-mix(in oklab, var(--ring) 20%, transparent),
-    0 14px 36px -28px color-mix(in srgb, var(--foreground) 28%, transparent);
+  border-color: color-mix(in oklab, var(--ring) 42%, var(--border));
 }
 /* 暗色只在上沿吃一束冷白光。整圈转会和胶囊、发送按钮抢，光走到左右边还会掉进余光。 */
 .dark .new-session-entry .conversation-composer .composer-frame {
   --composer-edge-peak: .62;
-  border-color: rgb(255 255 255 / 20%);
+  border-color: rgb(255 255 255 / 14%);
+}
+:root.dark:not([data-theme]) .new-session-entry .conversation-composer[data-canvas-layout]:not([data-expanded]) .composer-frame {
+  box-shadow: 0 16px 40px -24px rgb(0 0 0 / 70%);
 }
 .dark .new-session-entry .conversation-composer .composer-frame::before {
   content: '';
@@ -146,71 +144,74 @@
 }
 .dark .new-session-entry .conversation-composer .composer-frame:focus-within {
   --composer-edge-peak: .94;
-  border-color: rgb(255 255 255 / 28%);
-  box-shadow: 0 14px 36px -28px color-mix(in srgb, var(--foreground) 28%, transparent);
+  border-color: rgb(255 255 255 / 22%);
 }
 @keyframes new-session-edge-drift {
   0%, 18% { left: 32%; }
   50% { left: 48%; }
   82%, 100% { left: 32%; }
 }
+
+/* -- 正文：两行起步，没有顶部内容行时从卡片顶部开始；右侧给悬停出现的展开按钮留位。 -- */
 .new-session-entry .conversation-composer .composer-input {
-  --composer-input-padding: 18px;
-  padding-inline: var(--composer-home-inset);
-  font-size: 16px;
+  --composer-input-padding: 12px;
+  padding-top: 18px;
+  padding-bottom: 6px;
+  padding-left: var(--composer-home-inset);
+  padding-right: calc(var(--composer-home-inset) + 2rem);
+  font-size: var(--text-base);
   line-height: 1.6;
 }
-.new-session-entry .composer-toolbar {
-  --composer-toolbar-inset: var(--composer-home-inset);
-  padding: 0 var(--composer-home-inset) 12px;
+.new-session-entry .composer-editor:has(> .composer-header) .composer-input {
+  padding-top: 0;
 }
-.new-session-entry .conversation-composer:not([data-canvas-layout]) .composer-expand {
-  right: var(--composer-home-inset);
+/* 只有附件缩略图时才出现顶部内容行。 */
+.new-session-entry .conversation-composer[data-canvas-layout] .composer-header {
+  padding-top: 14px;
 }
-/* -- 文字和附件为展开按钮及其间距留出空间，按钮右缘与发送按钮对齐。 -- */
-.new-session-entry .conversation-composer:not([data-canvas-layout]) :is(.composer-input, .composer-attachments, .composer-editing) {
-  padding-right: calc(var(--composer-home-inset) + 2.5rem);
+.new-session-entry .conversation-composer[data-canvas-layout] .composer-frame .composer-editor > .composer-expand {
+  top: 10px;
+  right: 10px;
+  opacity: 0;
+  transition: opacity 140ms ease, background-color 140ms ease, color 140ms ease;
 }
-.new-session-entry .conversation-composer .composer-options {
-  padding-left: 0;
+.new-session-entry .conversation-composer[data-canvas-layout] .composer-frame:hover .composer-editor > .composer-expand,
+.new-session-entry .conversation-composer[data-canvas-layout][data-expanded] .composer-frame .composer-editor > .composer-expand,
+.new-session-entry .conversation-composer[data-canvas-layout] .composer-frame .composer-editor > .composer-expand:focus-visible {
+  opacity: 1;
 }
-.new-session-entry .composer-footnote {
-  justify-content: space-between;
-  gap: 12px;
-  min-height: 45px;
-  padding: 5px var(--composer-home-inset) 8px;
-  border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
-  border-radius: 0 0 15px 15px;
-  background: color-mix(in srgb, var(--muted) 36%, var(--card));
+@media (hover: none) {
+  .new-session-entry .conversation-composer[data-canvas-layout] .composer-frame .composer-editor > .composer-expand { opacity: 1; }
 }
-.new-session-entry .composer-project {
-  min-width: 0;
-  padding: 0;
-  gap: 8px;
-}
-.new-session-entry .composer-workspace {
-  max-width: 200px;
-  padding-left: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--muted-foreground);
-}
-.new-session-entry .composer-workspace:hover { color: var(--foreground); }
-.new-session-entry .composer-key-hint { flex-shrink: 0; }
 
-/* 创建任务：左边的类别入口只留图标，悬浮提示说明是什么。右边的模型名和思考深度按内容撑开，不截断、不随窄栏隐藏。 */
-.new-session-entry .composer-tools .design-resource-picker[data-compact] .design-resource-trigger,
-.new-session-entry .composer-expert {
-  width: 24px;
-  height: 24px;
-  min-width: 24px;
-  max-width: 24px;
+/* -- 工具栏：加号图标左缘和正文第一个字对齐，发送按钮离右边与底边同为 10px；发送沿用各输入框共用的金属圈样式。 -- */
+.new-session-entry .conversation-composer[data-canvas-layout] .composer-toolbar {
+  padding: 4px 10px 10px 11px;
+}
+
+/* 谁来做：工具栏里唯一常显名字的配置，比模型重一档；放不下时仍按原规则只留头像。 */
+.new-session-entry .composer-toolbar .composer-expert {
+  gap: 6px;
+  height: 32px;
+  max-width: 12em;
+  margin-left: 2px;
+  padding: 0 8px 0 6px;
+  border-radius: 10px;
+  color: color-mix(in oklab, var(--foreground) 82%, var(--muted-foreground));
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+}
+/* 设计参数是专家的下一级，只留图标，悬浮提示说明是什么。 */
+.new-session-entry .composer-tools .design-resource-picker[data-compact] .design-resource-trigger {
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  max-width: 32px;
   justify-content: center;
   padding: 0;
 }
 .new-session-entry .design-resource-picker[data-compact] .design-resource-summary,
-.new-session-entry .design-resource-picker[data-compact] .design-resource-chevron,
-.new-session-entry .composer-expert-name {
+.new-session-entry .design-resource-picker[data-compact] .design-resource-chevron {
   display: none;
 }
 .new-session-entry .design-resource-picker[data-compact] .design-resource-compact-icon {
@@ -229,16 +230,67 @@
   display: inline-flex;
 }
 
+/* -- 卡片底边：执行环境。左项目、右权限，细线分隔、不铺底色；图标与正文、发送按钮对齐。 -- */
+.new-session-entry .composer-footnote {
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 40px;
+  padding: 0 0 0 11px;
+  border-top: 1px solid color-mix(in srgb, var(--border) 72%, transparent);
+  border-radius: 0 0 19px 19px;
+  background: transparent;
+}
+.new-session-entry .composer-project {
+  min-width: 0;
+  padding: 0;
+  gap: 8px;
+}
+.new-session-entry :is(.composer-workspace, .composer-permission-menu) {
+  height: 28px;
+  max-width: 220px;
+  gap: 5px;
+  padding: 0 8px;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-regular);
+}
+.new-session-entry :is(.composer-workspace, .composer-permission-menu):is(:hover, [aria-expanded='true'], [data-popup-open]) {
+  background: var(--muted);
+  color: var(--foreground);
+}
+.new-session-entry .composer-permission-menu[data-mode='bypassPermissions'] {
+  color: var(--composer-warning);
+}
+.new-session-entry .composer-permission-menu {
+  flex-shrink: 0;
+  padding-right: 6px;
+}
+/* 键盘提示保留给读屏和 aria-describedby，界面上不再占底边。 */
+.new-session-entry .composer-key-hint {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 @media (max-width: 640px) {
   .new-session-main { padding-block: 88px 48px; }
-  .new-session-intro h1 { font-size: 28px; }
+  .new-session-intro h1 { font-size: 26px; }
   .new-session-suggestions { gap: 8px; margin-top: 20px; }
   .new-session-suggestions > button { height: 32px; padding-inline: 12px; font-size: 12px; }
-  .new-session-entry { --composer-home-inset: 15px; }
-  .new-session-resource + .new-session-entry { margin-top: 0; }
-  .new-session-entry .conversation-composer .composer-input { --composer-input-padding: 14px; font-size: 14px; }
+  .new-session-entry { --composer-home-inset: 16px; }
+  .new-session-entry .conversation-composer[data-canvas-layout] .composer-toolbar { padding-left: 7px; }
+  .new-session-entry .composer-footnote { padding-left: 7px; }
+  .new-session-entry .conversation-composer .composer-input { padding-top: 14px; font-size: var(--text-sm); }
 }
 @media (prefers-reduced-motion: reduce) {
   .new-session-suggestions > button { transition: none; }
+  .new-session-entry .conversation-composer[data-canvas-layout] .composer-frame .composer-editor > .composer-expand { transition: none; }
   .dark .new-session-entry .conversation-composer .composer-frame::before { left: 40%; animation: none; }
 }

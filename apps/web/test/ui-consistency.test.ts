@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实设计入口、目录 hook 与共享浮层，使用隔离的目录和翻译替身。
- * [OUTPUT]: 验证目录状态、模板柱面导航与减少动态效果、主操作配色，以及页头稳定入口和面板展开反馈。
+ * [OUTPUT]: 验证目录状态、模板柱面导航与减少动态效果、主操作配色、分类排只铺已开放类型的短名按钮且未开放类型收进「更多」并说明原因，以及页头稳定入口和面板展开反馈。
  * [POS]: UI 一致性行为回归；不请求网络或生成媒体。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -94,14 +94,29 @@ test('example navigation rolls the cylinder immediately under reduced motion', a
   assert.equal(stage.querySelector('.design-example-more'), null)
 })
 
-test('unreleased design categories explain why they cannot be used', async t => {
+test('the category row shows released types by short name; unreleased ones live under More and explain why', async t => {
   const f = fixture()
   t.after(f.close)
-  await f.render(React.createElement(f.DesignCategoryPicker, { onPrimaryChange() {} }))
-  const unavailable = [...f.container.querySelectorAll<HTMLButtonElement>('button:disabled')]
-  assert.equal(unavailable.length, 5)
-  assert.ok(unavailable.some(button => button.textContent!.includes('design.viralRecreation')))
-  assert.ok(unavailable.every(button => button.title === 'design.comingSoon' && button.textContent!.includes('design.comingSoon')))
+  const chosen: string[] = []
+  await f.render(React.createElement(f.DesignCategoryPicker, { onPrimaryChange: (primary: string) => chosen.push(primary) }))
+  const row = f.container.querySelector<HTMLElement>('.design-category-row')!
+  const buttons = [...row.querySelectorAll<HTMLButtonElement>('button')]
+  assert.equal(buttons.filter(button => button.disabled).length, 0, '分类排里不再铺未开放的入口')
+  const categories = buttons.filter(button => button.hasAttribute('aria-pressed'))
+  const primaries = ['poster', 'logo', 'image', 'prototype', 'pptx', 'video']
+  assert.deepEqual(categories.map(button => button.textContent), primaries.map(primary => `design.categoryShort.${primary}`), '按钮用短名')
+  assert.deepEqual(categories.map(button => button.getAttribute('aria-label')), ['design.posterDesign', 'design.logoDesign', 'design.imageGeneration', 'design.prototypeDesign', 'design.pptxDesign', 'design.videoGeneration'], '读屏和悬停仍是全称')
+  assert.ok(categories.every(button => button.title === button.getAttribute('aria-label')))
+  await React.act(async () => categories[3].click())
+  assert.deepEqual(chosen, ['prototype'])
+  const more = row.querySelector<HTMLButtonElement>('.design-category-more')!
+  assert.equal(more.getAttribute('aria-label'), 'design.moreCategories')
+  await React.act(async () => more.click())
+  const items = [...document.querySelectorAll<HTMLElement>('.design-category-menu [data-slot="dropdown-menu-item"]')]
+  assert.equal(items.length, 5)
+  assert.ok(items.some(item => item.textContent!.includes('design.viralRecreation')))
+  assert.ok(items.every(item => item.hasAttribute('data-disabled') && item.title === 'design.comingSoon'), '未开放的类型不能选，并说明原因')
+  assert.equal(document.querySelector('.design-category-menu [data-slot="dropdown-menu-label"]')?.textContent, 'design.comingSoon')
 })
 
 test('session header actions remain visible and reflect switching and collapsing the current panel', async t => {

@@ -1,20 +1,20 @@
 /**
  * [INPUT]: 依赖设计目录、会话查询与页面给出的任务可用性。
- * [OUTPUT]: 提供任务类型、柱面模板轮播与设计资源选择及目录查询，保留详情和模板使用流程。选中类型后分类按钮留在原位并高亮当前项，不在输入框里再放标签。分类一排放不下时，上下滚轮也能左右翻；爆款复刻仅展示未开放入口。案例卡片按栏目真实留白缩进输入框下方，不把标题重新居中。
+ * [OUTPUT]: 提供任务类型、柱面模板轮播与设计资源选择及目录查询，保留详情和模板使用流程。分类快捷入口放在输入框下方，只铺已开放的六类，按钮用短名、悬停与读屏给全称，换行而不横向滚动；选中后留在原位并高亮，不在输入框里再放标签；未开放的类型收进「更多」菜单并标明尚未开放。案例卡片按栏目真实留白缩进输入框下方，不把标题重新居中。
  * [POS]: 设计入口展示层；设计不可用时保留普通任务切换并说明原因。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { DEFAULT_DESIGN_OHMYINSPIRE_BASE_URL, type DesignCatalog, type DesignCatalogItem, type DesignTaskSelection, type DesignType } from '@monkeyai/protocol'
-import { AlertCircleIcon, BubbleChatIcon, File01Icon, GameControllerIcon, Globe02Icon, Image02Icon, MusicNote01Icon, PaintBoardIcon, Refresh01Icon, SparklesIcon, VideoAiIcon } from '@hugeicons/core-free-icons'
+import { Album02Icon, AlertCircleIcon, BubbleChatIcon, GameControllerIcon, Image02Icon, MoreHorizontalIcon, MusicNote01Icon, PaintBoardIcon, PenTool03Icon, Presentation01Icon, Refresh01Icon, SparklesIcon, VideoAiIcon, WebDesign01Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@monkeyai/ui/components/button'
 import { CylinderCarousel } from '@monkeyai/ui/components/cylinder-carousel'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@monkeyai/ui/components/dialog'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
 import { useSessions } from '@/features/sessions/store'
 import { useDesignMedia } from './design-resource-media'
-import { categoryRowWheelDelta } from './category-row-wheel'
 import { designResourceFailure, designResourceFailureKey } from './design-resource-error'
 import '@/shared/styles/design-task.css'
 
@@ -43,69 +43,48 @@ function DetailPreview({ item, videoFailed, onVideoError }: { item: DesignCatalo
   return <TemplatePreview item={item} index={0} />
 }
 
+const availableCategories: { primary: DesignPrimaryCategory; icon: typeof Album02Icon; label: string; short: string }[] = [
+  { primary: 'poster', icon: Album02Icon, label: 'design.posterDesign', short: 'design.categoryShort.poster' },
+  { primary: 'logo', icon: PenTool03Icon, label: 'design.logoDesign', short: 'design.categoryShort.logo' },
+  { primary: 'image', icon: Image02Icon, label: 'design.imageGeneration', short: 'design.categoryShort.image' },
+  { primary: 'prototype', icon: WebDesign01Icon, label: 'design.prototypeDesign', short: 'design.categoryShort.prototype' },
+  { primary: 'pptx', icon: Presentation01Icon, label: 'design.pptxDesign', short: 'design.categoryShort.pptx' },
+  { primary: 'video', icon: VideoAiIcon, label: 'design.videoGeneration', short: 'design.categoryShort.video' },
+]
+
+const upcomingCategories: { icon: typeof Album02Icon; label: string }[] = [
+  { icon: SparklesIcon, label: 'design.viralRecreation' },
+  { icon: PaintBoardIcon, label: 'design.brandDesign' },
+  { icon: BubbleChatIcon, label: 'design.memeDesign' },
+  { icon: GameControllerIcon, label: 'design.gameDesign' },
+  { icon: MusicNote01Icon, label: 'design.audioDesign' },
+]
+
+/** 输入框下方的分类快捷入口：只铺已开放的类型，按钮用短名、悬停和读屏给全称；未开放的收进「更多」并说明尚未开放。 */
 export function DesignCategoryPicker({ primary, onPrimaryChange, disabled }: {
   primary?: DesignPrimaryCategory
   onPrimaryChange(primary: DesignPrimaryCategory, category?: DesignCategory): void
   disabled?: boolean
 }) {
   const { t } = useTranslation()
-  const row = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    const el = row.current
-    if (!el) return
-    // React 的 onWheel 是 passive 的，拦不住页面跟着滚。
-    const onWheel = (event: WheelEvent) => {
-      const delta = categoryRowWheelDelta({
-        deltaX: event.deltaX,
-        deltaY: event.deltaY,
-        deltaMode: event.deltaMode,
-        ctrlKey: event.ctrlKey,
-        metaKey: event.metaKey,
-        scrollLeft: el.scrollLeft,
-        scrollWidth: el.scrollWidth,
-        clientWidth: el.clientWidth,
-      })
-      if (delta === undefined || !event.cancelable) return
-      event.preventDefault()
-      el.scrollLeft += delta
-    }
-    el.addEventListener('wheel', onWheel, { passive: false })
-    return () => el.removeEventListener('wheel', onWheel)
-  }, [primary])
-  return <div ref={row} className="design-category-row" role="group" aria-label={t('design.primaryCategory')}>
-    <button type="button" aria-pressed={primary === 'poster'} disabled={disabled} onClick={() => onPrimaryChange('poster', 'poster')}>
-      <HugeiconsIcon icon={Image02Icon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.posterDesign')}
-    </button>
-    <button type="button" aria-pressed={primary === 'logo'} disabled={disabled} onClick={() => onPrimaryChange('logo', 'logo')}>
-      <HugeiconsIcon icon={PaintBoardIcon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.logoDesign')}
-    </button>
-    <button type="button" aria-pressed={primary === 'image'} disabled={disabled} onClick={() => onPrimaryChange('image', 'image')}>
-      <HugeiconsIcon icon={Image02Icon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.imageGeneration')}
-    </button>
-    <button type="button" aria-pressed={primary === 'prototype'} disabled={disabled} onClick={() => onPrimaryChange('prototype', 'prototype')}>
-      <HugeiconsIcon icon={Globe02Icon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.prototypeDesign')}
-    </button>
-    <button type="button" aria-pressed={primary === 'pptx'} disabled={disabled} onClick={() => onPrimaryChange('pptx', 'pptx')}>
-      <HugeiconsIcon icon={File01Icon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.pptxDesign')}
-    </button>
-    <button type="button" aria-pressed={primary === 'video'} disabled={disabled} onClick={() => onPrimaryChange('video', 'video')}>
-      <HugeiconsIcon icon={VideoAiIcon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.videoGeneration')}
-    </button>
-    <button type="button" disabled title={t('design.comingSoon')}>
-      <HugeiconsIcon icon={SparklesIcon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.viralRecreation')}<span className="design-unavailable-label">{t('design.comingSoon')}</span>
-    </button>
-    <button type="button" disabled title={t('design.comingSoon')}>
-      <HugeiconsIcon icon={PaintBoardIcon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.brandDesign')}<span className="design-unavailable-label">{t('design.comingSoon')}</span>
-    </button>
-    <button type="button" disabled title={t('design.comingSoon')}>
-      <HugeiconsIcon icon={BubbleChatIcon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.memeDesign')}<span className="design-unavailable-label">{t('design.comingSoon')}</span>
-    </button>
-    <button type="button" disabled title={t('design.comingSoon')}>
-      <HugeiconsIcon icon={GameControllerIcon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.gameDesign')}<span className="design-unavailable-label">{t('design.comingSoon')}</span>
-    </button>
-    <button type="button" disabled title={t('design.comingSoon')}>
-      <HugeiconsIcon icon={MusicNote01Icon} size={16} strokeWidth={1.7} aria-hidden="true" />{t('design.audioDesign')}<span className="design-unavailable-label">{t('design.comingSoon')}</span>
-    </button>
+  return <div className="design-category-row" role="group" aria-label={t('design.primaryCategory')}>
+    {availableCategories.map(item => <button key={item.primary} type="button" aria-pressed={primary === item.primary} disabled={disabled}
+      aria-label={t(item.label)} title={t(item.label)} onClick={() => onPrimaryChange(item.primary, item.primary)}>
+      <HugeiconsIcon icon={item.icon} size={16} strokeWidth={1.6} aria-hidden="true" />{t(item.short)}
+    </button>)}
+    <DropdownMenu modal={false}>
+      <DropdownMenuTrigger render={<button type="button" className="design-category-more" aria-label={t('design.moreCategories')} title={t('design.moreCategories')} />}>
+        <HugeiconsIcon icon={MoreHorizontalIcon} size={16} strokeWidth={1.8} aria-hidden="true" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent side="bottom" align="end" sideOffset={6} className="design-category-menu">
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>{t('design.comingSoon')}</DropdownMenuLabel>
+          {upcomingCategories.map(item => <DropdownMenuItem key={item.label} disabled title={t('design.comingSoon')}>
+            <HugeiconsIcon icon={item.icon} size={16} strokeWidth={1.6} aria-hidden="true" />{t(item.label)}
+          </DropdownMenuItem>)}
+        </DropdownMenuGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
   </div>
 }
 

@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖设计任务选择器、示例卡片与共享主题变量。
- * [OUTPUT]: 提供任务入口、分类、示例卡片与输入框的样式。设计案例不作为滚动锚点。
+ * [OUTPUT]: 提供任务入口、分类、示例卡片与输入框的样式。分类按钮为 32px 单色细描边短名按钮，居中换行、不横向滚动，「更多」只留图标并展开未开放类型；进场由下向上淡入。设计案例不作为滚动锚点。
  * [POS]: 首页和设计会话共用的任务入口外观。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -124,35 +124,37 @@
 .design-task-modes button[aria-pressed="true"]:hover { color: var(--background); }
 .design-task-modes button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .design-task-modes button:disabled { cursor: not-allowed; opacity: .55; }
+/* 分类在输入框下方，是发现层：单色细描边、短名，整排明显窄于卡片并居中，放不下时换行，不横向滚动。 */
 .design-category-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 9px;
-  margin-left: -16px;
-  padding-left: 16px;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scrollbar-width: none;
+  justify-content: center;
+  gap: 8px;
 }
-.design-category-row::-webkit-scrollbar { display: none; }
 .design-category-row button {
   display: inline-flex;
   flex: none;
   align-items: center;
-  gap: 7px;
-  height: 36px;
-  padding: 0 16px;
+  gap: 6px;
+  height: var(--control-height-sm);
+  padding: 0 12px 0 10px;
   border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--background);
+  border-radius: 10px;
+  background: transparent;
   color: var(--muted-foreground);
   font: inherit;
   font-size: var(--text-sm);
   white-space: nowrap;
   cursor: pointer;
-  transform-origin: left center;
+  transform-origin: center;
   animation: design-category-enter 460ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
   transition: border-color 160ms ease, background-color 160ms ease, color 160ms ease;
+}
+.design-category-row .design-category-more {
+  width: var(--control-height-sm);
+  padding: 0;
+  justify-content: center;
 }
 .design-category-row button:nth-child(1) { animation-delay: 20ms; }
 .design-category-row button:nth-child(2) { animation-delay: 72ms; }
@@ -164,10 +166,11 @@
 .design-category-row button:nth-child(8) { animation-delay: 384ms; }
 .design-category-row button:nth-child(9) { animation-delay: 436ms; }
 .design-category-row button:nth-child(n + 10) { animation-delay: 488ms; }
-.design-category-row button:hover:not(:disabled) { background: var(--muted); color: var(--foreground); }
-.design-category-row button[aria-pressed="true"] { border-color: color-mix(in srgb, var(--foreground) 42%, var(--border)); background: color-mix(in srgb, var(--foreground) 8%, var(--background)); color: var(--foreground); }
+.design-category-row button:is(:hover, [aria-expanded="true"]):not(:disabled) { background: color-mix(in srgb, var(--muted) 64%, transparent); color: var(--foreground); }
+.design-category-row button[aria-pressed="true"] { border-color: color-mix(in srgb, var(--foreground) 26%, var(--border)); background: color-mix(in srgb, var(--muted) 64%, transparent); color: var(--foreground); }
 .design-category-row button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .design-category-row button:disabled { cursor: not-allowed; opacity: .55; }
+.design-category-menu { min-width: 180px; }
 .design-selection-chip {
   display: inline-flex;
   align-items: center;
@@ -203,7 +206,6 @@
 .design-examples { margin-top: 34px; overflow-anchor: none; }
 .design-examples > header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
 .design-examples h2 { margin: 0; color: var(--foreground); font-size: 15px; font-weight: var(--weight-demibold); line-height: 28px; letter-spacing: -0.01em; }
-.design-unavailable-label { padding: 2px 5px; border-radius: 4px; background: var(--muted); font-size: var(--text-xs); font-weight: var(--weight-regular); }
 .design-examples-empty > p { margin: 0; }
 .design-examples-empty {
   display: flex;
@@ -381,10 +383,7 @@
 @keyframes design-category-enter {
   0% {
     opacity: 0;
-    transform: translate3d(-14px, 0, 0) scale(0.92);
-  }
-  68% {
-    transform: translate3d(1px, 0, 0) scale(1.01);
+    transform: translate3d(0, 6px, 0) scale(0.96);
   }
   100% {
     transform: none;
@@ -392,7 +391,6 @@
 }
 @media (max-width: 640px) {
   .design-task-modes button { padding-inline: 12px; font-size: 12px; }
-  .design-category-row button { height: 34px; padding-inline: 13px; font-size: 12px; }
   .design-selection-chip { margin: 13px 15px 8px; }
   .design-examples { margin-top: 28px; }
   .design-example-card { flex-basis: 132px; }

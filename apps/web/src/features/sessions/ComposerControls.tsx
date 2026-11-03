@@ -1,18 +1,47 @@
 /**
  * [INPUT]: 依赖国际化、共享按钮与浮层组件，接收权限和上下文投影。
- * [OUTPUT]: 提供单击切换的 PermissionControl 与 ContextUsage；底栏只显示模式图标，悬浮提示对照模式并按确认值展示，上下文没有用量时不画空环。
+ * [OUTPUT]: 提供单击切换的 PermissionControl、带文字的 PermissionMenu 与 ContextUsage；会话底栏只显示模式图标，悬浮提示对照模式并按确认值展示；创建任务的卡片底边显示当前模式名，下拉列出各模式说明；上下文没有用量时不画空环。
  * [POS]: 输入框底栏的权限与上下文控件；动作由调用方注入，不读取会话仓库。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { ArrowShrink02Icon, FlashIcon, ShieldPlusIcon } from '@hugeicons/core-free-icons'
+import { ArrowDown01Icon, ArrowShrink02Icon, FlashIcon, ShieldPlusIcon } from '@hugeicons/core-free-icons'
 import type { SessionPermissionMode } from '@monkeyai/protocol'
 import { Button } from '@monkeyai/ui/components/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components/tooltip'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
 
 const modeIcon = (mode: string) => (mode === 'bypassPermissions' ? FlashIcon : ShieldPlusIcon)
+/** 可切换的两档始终列出；会话里已有的其他模式（逐项确认、仅规划）保留在最前，不被悄悄丢掉。 */
+const modeRows = (mode: string) => (mode === 'auto' || mode === 'bypassPermissions' ? ['auto', 'bypassPermissions'] : [mode, 'auto', 'bypassPermissions'])
+
+/** 创建任务的卡片底边：权限是执行环境的一部分，和项目并列显示文字，下拉里逐项说明。 */
+export function PermissionMenu({ mode, disabled, onChange }: { mode: string; disabled?: boolean; onChange(mode: SessionPermissionMode): void }) {
+  const { t } = useTranslation()
+  const label = t('mode.' + mode, { defaultValue: mode })
+  return (
+    <DropdownMenu modal={false}>
+      <DropdownMenuTrigger disabled={disabled} render={<Button type="button" variant="ghost" size="xs" className="composer-tool composer-permission composer-permission-menu" data-mode={mode} disabled={disabled} aria-label={t('composer.permissions') + ': ' + label} />}>
+        <HugeiconsIcon icon={modeIcon(mode)} size={14} strokeWidth={1.6} aria-hidden="true" />
+        <span>{label}</span>
+        <HugeiconsIcon icon={ArrowDown01Icon} size={11} strokeWidth={1.8} aria-hidden="true" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent side="bottom" align="end" sideOffset={7} className="composer-menu composer-permission-options">
+        <DropdownMenuRadioGroup value={mode} onValueChange={next => { if (next !== mode) onChange(next as SessionPermissionMode) }}>
+          <DropdownMenuLabel>{t('composer.permissions')}</DropdownMenuLabel>
+          {modeRows(mode).map(item => <DropdownMenuRadioItem key={item} value={item} closeOnClick label={t('mode.' + item, { defaultValue: item })}>
+            <HugeiconsIcon icon={modeIcon(item)} size={15} strokeWidth={1.6} aria-hidden="true" />
+            <span className="composer-permission-option">
+              <span>{t('mode.' + item, { defaultValue: item })}</span>
+              <span className="composer-permission-option-help">{t('composer.modeHelp.' + item, { defaultValue: '' })}</span>
+            </span>
+          </DropdownMenuRadioItem>)}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
 
 export function PermissionControl({ mode, disabled, onChange }: { mode: string; disabled?: boolean; onChange(mode: SessionPermissionMode): void }) {
   const { t } = useTranslation()
@@ -33,7 +62,7 @@ export function PermissionControl({ mode, disabled, onChange }: { mode: string; 
 
 function PermissionModeHelp({ mode, nextMode }: { mode: string; nextMode: SessionPermissionMode }) {
   const { t } = useTranslation()
-  const rows = mode === 'auto' || mode === 'bypassPermissions' ? ['auto', 'bypassPermissions'] : [mode, 'auto', 'bypassPermissions']
+  const rows = modeRows(mode)
   return (
     <div className="space-y-3">
       <dl className="space-y-2">

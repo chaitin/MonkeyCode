@@ -769,7 +769,7 @@
   box-shadow: var(--emboss-raise-sm);
 }
 
-/* 两种浮雕主题共用凸起下拉按钮与列表结构；权限入口保留状态色，画布下载保留半透明底，缩放、附件、容器模型/比例入口、顶部设备入口和页头工具保留平整按钮，不覆盖锚点或展开方向。 */
+/* 两种浮雕主题共用凸起下拉按钮与列表结构；权限入口保留状态色，画布下载保留半透明底，缩放、附件、首页分类的「更多」、容器模型/比例入口、顶部设备入口和页头工具保留平整按钮，不覆盖锚点或展开方向。 */
 :root:is([data-theme='century-blue'], [data-theme='textured-gray']) button:is(
   [data-slot='select-trigger'],
   [data-slot='dropdown-menu-trigger'],
@@ -778,7 +778,7 @@
   [aria-haspopup='listbox'],
   .design-resource-trigger,
   .design-grid-picker-trigger
-):not(.design-navigation-zoom, .composer-attachment, .composer-permission, .design-canvas-node-download, .subagent-menu-trigger, .workbench-tool-button, .device-switcher-trigger){
+):not(.design-navigation-zoom, .composer-attachment, .composer-permission, .design-category-more, .design-canvas-node-download, .subagent-menu-trigger, .workbench-tool-button, .device-switcher-trigger){
   border-color: transparent;
   border-radius: 14px;
   background: var(--emboss-control);

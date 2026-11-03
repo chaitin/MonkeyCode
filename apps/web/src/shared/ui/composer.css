@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖输入行数变量、composer-layout.css 的区域布局与全局设计变量；菜单搜索外观由 PickerSearchInput 自带样式提供。
- * [OUTPUT]: 提供输入框、能力菜单（专家项固定两行、设计小图居中留白）、20px 设计头像与 24px 其他专家头像与默认头像标识及附件样式，操作栏统一靠左，发送按钮统一靠右并带一圈克制的金属高光；更多操作和权限模式固定为图标，加号在菜单打开时转 45 度变成叉，不铺灰圆；窄栏再按信息价值收缩专家名；模型分类由统一入口承载。
+ * [OUTPUT]: 提供输入框、能力菜单（专家项固定两行、设计小图居中留白）、20px 设计头像与 24px 其他专家头像与默认头像标识及附件样式，操作栏统一靠左，发送按钮统一靠右并带一圈克制的金属高光；更多操作和权限模式固定为图标，加号在菜单打开时转 45 度变成叉，不铺灰圆；创建任务底边的权限下拉逐档带说明；窄栏再按信息价值收缩专家名；模型分类由统一入口承载。
  * [POS]: 会话与画布共用的输入区域样式入口，不依赖业务 feature。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -843,6 +843,28 @@ button.composer-expert > .composer-expert-avatar {
   line-height: 14px;
   font-weight: var(--weight-medium);
   opacity: 0.85;
+}
+/* 创建任务卡片底边的权限下拉：每档写清会发生什么，当前档由单选标记。 */
+.composer-menu.composer-permission-options {
+  width: 288px;
+}
+.composer-menu.composer-permission-options [data-slot='dropdown-menu-radio-item'] {
+  align-items: flex-start;
+}
+.composer-menu.composer-permission-options [data-slot='dropdown-menu-radio-item'] > svg {
+  margin-top: 2px;
+}
+.composer-permission-option {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.composer-permission-option-help {
+  color: var(--muted-foreground);
+  font-size: var(--text-xs);
+  line-height: 1.45;
+  white-space: normal;
 }
 .composer-context-detail {
   display: block;
