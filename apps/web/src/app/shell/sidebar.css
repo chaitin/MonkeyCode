@@ -676,7 +676,6 @@ html.dark:not([data-theme]) {
   background: var(--primary);
   color: var(--primary-foreground);
 }
-.sidebar-account-chevron,
 .sidebar-account-aside {
   margin-left: auto;
   color: var(--muted-foreground);

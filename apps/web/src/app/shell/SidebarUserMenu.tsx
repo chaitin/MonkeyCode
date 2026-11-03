@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖当前账号与本机账号列表、账号头像、登录流程及退出弹窗开关、设置 / 主题 / 反馈 / 更新入口、外观偏好、宿主外链、官网地址。
- * [OUTPUT]: 提供侧栏账号行与加宽的账户卡片；不展示或读取积分概览；主题悬停列出浅色、深色、冰川蓝、磨砂灰和跟随系统，点选后按设置页同一套圆形揭开写入偏好；切换先确认，退出交给 LogoutDialog。
+ * [OUTPUT]: 提供侧栏账号行与加宽的账户卡片；不展示或读取积分概览；账号与设置直接打开弹窗，不显示子菜单箭头；主题悬停列出浅色、深色、冰川蓝、磨砂灰和跟随系统，点选后按设置页同一套圆形揭开写入偏好；切换先确认，退出交给 LogoutDialog。
  * [POS]: 侧栏底部唯一的常驻区块，和顶部品牌区对称：上面是产品，下面是人；收起态只剩头像，卡片不重复名字和邮箱。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,7 +10,7 @@ import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import type { AccountSummary } from '@monkeyai/host-bridge'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { ArrowRight01Icon, Comment01Icon, Globe02Icon, LinkSquare01Icon, Logout01Icon, PaintBoardIcon, Settings02Icon, UserIcon, UserSwitchIcon } from '@hugeicons/core-free-icons'
+import { Comment01Icon, Globe02Icon, LinkSquare01Icon, Logout01Icon, PaintBoardIcon, Settings02Icon, UserIcon, UserSwitchIcon } from '@hugeicons/core-free-icons'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@monkeyai/ui/components/alert-dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from '@monkeyai/ui/components/sidebar'
@@ -94,12 +94,10 @@ export function SidebarUserMenu() {
             <DropdownMenuItem onClick={() => openSettings('account')}>
               <HugeiconsIcon icon={UserIcon} size={16} strokeWidth={1.6} />
               {t('nav.account')}
-              <HugeiconsIcon icon={ArrowRight01Icon} size={14} strokeWidth={1.8} className="sidebar-account-chevron" />
             </DropdownMenuItem>
             <DropdownMenuItem onClick={() => openSettings()}>
               <HugeiconsIcon icon={Settings02Icon} size={16} strokeWidth={1.6} />
               {t('nav.settings')}
-              <HugeiconsIcon icon={ArrowRight01Icon} size={14} strokeWidth={1.8} className="sidebar-account-chevron" />
             </DropdownMenuItem>
             <DropdownMenuSub>
               <DropdownMenuSubTrigger>

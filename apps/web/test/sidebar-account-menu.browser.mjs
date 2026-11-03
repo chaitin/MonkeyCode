@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实工作台、账户菜单、主题 Provider、积分夹具和隔离 Chromium。
- * [OUTPUT]: 验证账号行外扩高亮底边与右侧面板对齐，冰川蓝账号行悬停、键盘聚焦与展开高亮可见，四种主题账户卡片完整展开，冰川蓝与磨砂灰相互切换无多余滚动条，窄矮窗口可滚动到底，五项主题菜单保留；有积分数据也不展示积分区，打开菜单不读取积分。
+ * [OUTPUT]: 验证账号行外扩高亮底边与右侧面板对齐，冰川蓝账号行悬停、键盘聚焦与展开高亮可见，四种主题账户卡片完整展开，冰川蓝与磨砂灰相互切换无多余滚动条，窄矮窗口可滚动到底，账号与设置不带子菜单箭头，主题子菜单箭头和五项主题菜单保留；有积分数据也不展示积分区，打开菜单不读取积分。
  * [POS]: node apps/web/test/sidebar-account-menu.browser.mjs；只访问本机夹具，截图保存临时目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -90,6 +90,12 @@ try {
       assert.equal(await menu.locator('.sidebar-account-status, .sidebar-account-figures, .sidebar-account-action').count(), 0, `${name}：不展示积分区`)
       assert.equal(await menu.getByText('查看积分', { exact: true }).count(), 0)
       assert.equal(await menu.getByRole('menuitem').first().textContent(), '账号', `${name}：菜单从账号项开始`)
+      for (const label of ['账号', '设置']) {
+        const item = menu.getByRole('menuitem', { name: label, exact: true })
+        assert.equal(await item.locator('svg').count(), 1, `${name}：${label}仅保留左侧功能图标，不带子菜单箭头`)
+        assert.equal(await item.getAttribute('aria-haspopup'), null, `${name}：${label}不是子菜单入口`)
+      }
+      assert.equal(await menu.getByRole('menuitem', { name: '主题', exact: true }).locator('svg').count(), 2, `${name}：真正的主题子菜单保留箭头`)
       assert.equal(size.content, size.height, `${name}：窗口放得下时没有纵向滚动条`)
       assert.equal(size.overflowX, 'hidden', `${name}：不出现横向滚动条`)
     }
