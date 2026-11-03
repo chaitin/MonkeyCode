@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖纯颜色求值、主题转换、P1 扫描器与应用中的用户 Markdown 样式。
- * [OUTPUT]: 验证百分比运算、alpha、主题级联、局部覆盖与继承，以及构建生成的混色能力探测和未知条件的拒绝。用户气泡代码和文件引用（含关闭排版后的引用与悬停）按前景色保留透明度。
+ * [OUTPUT]: 验证百分比运算、alpha、主题级联、局部覆盖与继承，以及构建生成的混色能力探测和未知条件的拒绝；滚动条 auto 颜色重置不保留祖先的兼容颜色。用户气泡代码和文件引用（含关闭排版后的引用与悬停）按前景色保留透明度。
  * [POS]: Win7 CSS 转换回归；比较颜色数值与作用域，不只匹配源码字符串。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -409,6 +409,15 @@ test('滚动条和文本占位色回退保持节点类型与显式颜色透明�
   assert.equal(valuesAt(result.css,'.x::-webkit-scrollbar').width,'6px')
   assert.equal(valuesAt(result.css,'::placeholder').opacity,'.5')
   assert.equal(valuesAt(result.css,'.specific::placeholder').opacity,'1')
+})
+
+test('滚动条 auto 颜色重置不沿用祖先的兼容颜色', () => {
+  const result = transformWin7Css(':root{scrollbar-color:red blue}.sidebar-content{scrollbar-width:auto;scrollbar-color:auto}.sidebar-content::-webkit-scrollbar{width:6px;height:6px}.sidebar-content::-webkit-scrollbar-thumb{background:red}')
+  const list = valuesAt(result.css, '.sidebar-content')
+  assert.equal(list['--w7-scrollbar-thumb'], 'initial')
+  assert.equal(list['--w7-scrollbar-track'], 'initial')
+  assert.equal(valuesAt(result.css, '.sidebar-content::-webkit-scrollbar').width, '6px')
+  assert.equal(analyzeStylesheets([{ file: 'fixture.css', css: result.css }]).summary.total, 0)
 })
 
 test('带类名的 placeholder 继承 currentColor 时按百分比换成透明度', () => {
