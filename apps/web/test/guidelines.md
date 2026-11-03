@@ -315,6 +315,7 @@
 - `native-viewport.test.ts`：验证遮挡来源、重叠区域、透明度过滤、动画目标筛选与原生视口裁切；覆盖 14px/22px 外层圆角、矩形中间层、内外裁切合并及不贴角时不误裁。
 - `native-viewport-diagnostics.test.ts`：验证去重、内容排除、同步与异步失败重试，以及 A → B → A 状态下的迟到失败隔离。
 - `navigation-geometry.test.ts`：验证不同视口下网页高度增长保持首屏位置与宽度、短页面居中、多页面宽度、空/极小视口及节点尺寸不变；回归场景包括：navigation bounds include negative coordinates and rotated images；非幻灯片落到缩放下限时仍总览，单个失控超大节点不把短节点放大到铺满视口。
+- `pending-messages.browser.mjs`：复用真实会话预览，验证四种主题、宽窄窗口的长队列滚动条贴右、操作避让、末尾可达和折叠；截图写临时目录。
 - `pending-messages.test.ts`：验证队列键盘排序、原生手柄拖动、发送和折叠；整行禁用 draggable 以保留正文选区，落点仍按整行几何计算。
 - `prompt-keys.test.ts`：画布提示框的回车规则：Enter 提交、Shift+Enter 与输入法回车（含 Safari 的 229）不提交；Windows 与 Windows 浏览器上 Ctrl+Enter 在光标处换行或替换选区、经 onChange 回写，不提交半截提示词；macOS 与 Linux 的 Ctrl+Enter 照常提交。
 - `prefs-store.test.ts`：回归主题恢复、非法主题色退回墨色、自定义六位色号恢复/校验/广播、侧栏宽度 200–480 校验与宿主转发、六档界面缩放默认值/持久化/广播；新上传背景默认 25%/3px/居中，默认无图片且不写入示例图，删除后重新恢复偏好仍无图片，预览不落盘、失败保留原图。
