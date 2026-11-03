@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 助手消息分片、工具调用投影、来源会话和文件、浏览器打开回调。
- * [OUTPUT]: 带已验证文件引用的正文与实时活动流；思考单行刷新、工具在限高视口展示，代码模式的内层调用默认随程序收起，点击程序后缩进展示，结束后可展开完整思考。生成图片跟在对应生成步骤后并横排，一排放不下时滚轮翻看，不集中接到回复末尾。
- * [POS]: 会话消息展示；活动中思考单行预览、工具保持展开，历史记录可手动展开，整轮阶段与耗时仍由回复末尾活动行提供。
+ * [OUTPUT]: 带已验证文件引用的正文与实时活动流；思考默认只显示标签，点击后展开全文，工具在限高视口展示，代码模式的内层调用默认随程序收起，点击程序后缩进展示。生成图片跟在对应生成步骤后并横排，一排放不下时滚轮翻看，不集中接到回复末尾。
+ * [POS]: 会话消息展示；活动中工具保持展开，思考内容始终按需展开，历史记录可手动展开，整轮阶段与耗时仍由回复末尾活动行提供。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { memo, useEffect, useMemo, useState } from 'react'
@@ -24,7 +24,6 @@ import { CompactionNotice } from './CompactionNotice'
 import { ErrorNotice } from './ErrorNotice'
 import { SubagentStep } from './SubagentStep'
 import { ActivityViewport } from './ActivityViewport'
-import { thoughtTail } from './thought-preview'
 import { useGenerationCopy } from './generation-copy'
 import { GeneratedVideo, GeneratingVideo } from './GeneratedVideo'
 import { isPendingVideoGeneration, isVideoGeneration } from './generated-video'
@@ -145,22 +144,21 @@ function ExecutionTrace({
   const pureThought = block.steps.every(({ part }) => part.type === 'thought')
   const [expanded, setExpanded] = useState(false)
   const [programs, setPrograms] = useState<Record<string, boolean>>({})
-  const open = executing ? !pureThought : expanded
+  const open = (executing && !pureThought) || expanded
   useEffect(() => setExpanded(false), [executing])
   const calls = block.steps.flatMap(({ part }) => (part.type === 'tool_call' && toolCalls[part.toolCallId] ? [toolCalls[part.toolCallId]] : []))
   const thoughts = pureThought ? block.steps.map(({ part }) => (part.type === 'thought' ? part.text : '')).join('') : null
   const label = t(pureThought ? 'session.thought' : 'session.executionProcess')
   const heading = <>
     <span className="execution-summary-label"><span className={executing ? 'activity-shine' : undefined}>{label}</span></span>
-    {executing && thoughts !== null && <span className="execution-thought-preview"><span>{thoughtTail(thoughts)}</span></span>}
     {thoughts === null && (block.summary ? (
       <span className="execution-summary-detail" title={block.summary}>{block.summary}</span>
     ) : calls.length > 0 && <span className="execution-summary-count">{t('session.executionCalls', { count: calls.length })}</span>)}
   </>
 
   return (
-    <Collapsible open={open} onOpenChange={next => { if (!executing) setExpanded(next) }} className="execution-trace" data-working={executing || undefined} aria-busy={executing}>
-      {executing ? <div className="execution-summary" role="status">{heading}</div> : (
+    <Collapsible open={open} onOpenChange={next => { if (!executing || pureThought) setExpanded(next) }} className="execution-trace" data-working={executing || undefined} aria-busy={executing}>
+      {executing && !pureThought ? <div className="execution-summary" role="status">{heading}</div> : (
         <CollapsibleTrigger className="execution-summary" title={t(pureThought ? (open ? 'session.thoughtCollapse' : 'session.thoughtExpand') : open ? 'session.executionCollapse' : 'session.executionExpand')}>
           {heading}
           <span className="execution-toggle-hint" aria-hidden="true">{t(open ? 'session.executionCollapseAction' : 'session.executionExpandAction')}</span>
@@ -179,7 +177,7 @@ function ExecutionTrace({
                 return (
                 <li key={index} className="execution-step" data-nested={nested || undefined}>
                   {part.type === 'thought' ? (
-                    <ThoughtStep text={part.text} live={executing} streaming={executing && index === lastPartIndex} />
+                    <ThoughtStep text={part.text} streaming={executing && index === lastPartIndex} />
                   ) : toolCalls[part.toolCallId]?.name === 'Agent' || continuedAgentId(toolCalls[part.toolCallId]) ? (
                     <SubagentStep call={toolCalls[part.toolCallId]} running={running} cwd={cwd} sessionId={sessionId} />
                   ) : (
@@ -202,23 +200,18 @@ function ExecutionTrace({
   )
 }
 
-function ThoughtStep({ text, streaming, live }: { text: string; streaming: boolean; live: boolean }) {
+function ThoughtStep({ text, streaming }: { text: string; streaming: boolean }) {
   const { t } = useTranslation()
-  const [expanded, setExpanded] = useState(false)
-  const open = !live && expanded
-  const heading = <>
-    <span className="execution-thought-label">{t('session.thought')}</span>
-    {live && <span className="execution-thought-preview"><span>{thoughtTail(text)}</span></span>}
-  </>
+  const [open, setOpen] = useState(false)
   return (
-    <Collapsible open={open} onOpenChange={setExpanded} className="execution-thought" data-active={streaming || undefined}>
+    <Collapsible open={open} onOpenChange={setOpen} className="execution-thought" data-active={streaming || undefined}>
       <span className="execution-marker" aria-hidden="true">
         {streaming ? <span className="running-node" /> : <span className="execution-thought-dot" />}
       </span>
-      {live ? <div className="execution-tool-trigger execution-thought-trigger">{heading}</div> : <CollapsibleTrigger className="execution-tool-trigger execution-thought-trigger">
-        {heading}
+      <CollapsibleTrigger className="execution-tool-trigger execution-thought-trigger" title={t(open ? 'session.thoughtCollapse' : 'session.thoughtExpand')}>
+        <span className="execution-thought-label">{t('session.thought')}</span>
         <HugeiconsIcon icon={ArrowRight01Icon} size={11} strokeWidth={1.6} className="execution-chevron" data-open={open || undefined} aria-hidden="true" />
-      </CollapsibleTrigger>}
+      </CollapsibleTrigger>
       <CollapsibleContent>{open && <Markdown variant="chat" text={text} streaming={streaming} className="execution-thought-text" />}</CollapsibleContent>
     </Collapsible>
   )

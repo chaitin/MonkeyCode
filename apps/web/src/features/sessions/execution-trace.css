@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 共享主题的字号与控件高度，以及会话步骤和工具详情的 DOM 结构。
- * [OUTPUT]: 活动中单行思考预览、扫光标题与工具的 208px 跟随视口、完成后可折叠的摘要，以及 26px 步骤、独立文件/网址导航按钮与工具详情。
+ * [OUTPUT]: 按需展开的思考、扫光标题与工具的 208px 跟随视口、完成后可折叠的摘要，以及 26px 步骤、独立文件/网址导航按钮与工具详情。
  * [POS]: 会话执行过程的样式入口，由 AssistantMessage 引入，供思考、工具和子代理步骤共用。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -42,19 +42,7 @@
   flex-shrink: 0;
   white-space: nowrap;
 }
-/* 从左侧裁去旧文字，窄栏也始终露出最新的末尾，而不是把新增内容省略掉。 */
-.execution-thought-preview {
-  display: flex;
-  justify-content: flex-end;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  opacity: 0.8;
-}
-.execution-thought-preview > span {
-  flex-shrink: 0;
-}
-.execution-trace[data-working] > .execution-summary {
+.execution-trace[data-working] > div.execution-summary {
   cursor: default;
   background: transparent;
   color: inherit;
@@ -211,12 +199,8 @@
 .execution-tool-trigger:hover:not(:disabled) {
   color: var(--foreground);
 }
-.execution-tool-trigger:disabled,
-.execution-thought > div.execution-thought-trigger {
+.execution-tool-trigger:disabled {
   cursor: default;
-}
-.execution-thought > div.execution-thought-trigger:hover {
-  color: inherit;
 }
 /* 进行态由静态蓝色节点和文字表达，步骤行不再增加一层底色。 */
 .execution-tool[data-active] > .execution-tool-trigger {
