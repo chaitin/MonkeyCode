@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖宿主 browser 接口与能力范围、React 状态和 NativeViewport。
- * [OUTPUT]: 提供 BrowserPane，恢复标签且不重放旧导航；设计浏览器注入统一左上角导航，PPT 隐藏浏览器页签。登录导入气泡挂在面板右下角，点进浏览器时从右侧滑入。
+ * [OUTPUT]: 提供 BrowserPane，恢复标签且不重放旧导航；消费宿主前台新页的选中通知，后台新页只加入标签栏；同步原生关闭，并合并恢复期间的标签增删；设计浏览器注入统一左上角导航，PPT 隐藏浏览器页签。登录导入气泡挂在面板右下角，点进浏览器时从右侧滑入。
  * [POS]: workspace 浏览器入口；展示动作交给宿主，工具栏交给 DesignBrowserChrome，空白页以紧凑目录展示 browser-inspiration 站点。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -47,11 +47,14 @@ export function BrowserPane({ scope, active, navigation, variant = 'workspace', 
   const [chromeOffer, setChromeOffer] = useState<string>()
   const [importing, setImporting] = useState(false)
   const [tabs, setTabs] = useState<{ id: string; title: string }[]>([{ id: 'main', title: '' }])
+  const tabsRef = useRef(tabs)
+  const setTabList = (next: typeof tabs) => { tabsRef.current = next; setTabs(next) }
   const [activeTab, setActiveTab] = useState('main')
   const navigated = useRef<number | null>(null)
   const scopeKey = JSON.stringify([scope.accountId, scope.sessionId])
   const [restored, setRestored] = useState<{ scope: string; ok: boolean } | null>(null)
   const restoring = useRef(false)
+  const closedDuringRestore = useRef(new Set<string>())
   const [restoreVersion, setRestoreVersion] = useState(0)
   const hydrated = restored?.scope === scopeKey
   const navigationRef = useRef(navigation)
@@ -72,7 +75,7 @@ export function BrowserPane({ scope, active, navigation, variant = 'workspace', 
     setState(null)
     setError(null)
     setBookmarked(false)
-    setTabs([{ id: 'main', title: '' }])
+    setTabList([{ id: 'main', title: '' }])
     setActiveTab('main')
     activeTabRef.current = 'main'
     tabStates.current.clear()
@@ -84,8 +87,10 @@ export function BrowserPane({ scope, active, navigation, variant = 'workspace', 
     if (!active) return
     let current = true
     restoring.current = true
+    closedDuringRestore.current.clear()
     setRestored(null)
     const before = new Map(tabStates.current)
+    const selectedBefore = activeTabRef.current
     if (host.kind !== 'electron' || !host.browser) {
       restoring.current = false
       setRestored({ scope: scopeKey, ok: true })
@@ -97,9 +102,13 @@ export function BrowserPane({ scope, active, navigation, variant = 'workspace', 
         const id = tab.tabId || 'main', latest = tabStates.current.get(id)
         return [id, latest && latest !== before.get(id) ? latest : tab] as const
       }))
+      // 恢复回复可能晚于新页和关闭通知；重放这段时间的变化，避免标签丢失或复活。
+      for (const [id, latest] of tabStates.current) if (latest.userOpened && latest !== before.get(id)) states.set(id, latest)
+      for (const id of closedDuringRestore.current) states.delete(id)
       tabStates.current = states
-      setTabs([{ id: 'main', title: states.get('main')?.title || '' }, ...[...states].filter(([id]) => id !== 'main').map(([id, tab]) => ({ id, title: tab.title || '' }))])
-      const selected = states.has(saved.activeTabId) ? saved.activeTabId : 'main'
+      setTabList([{ id: 'main', title: states.get('main')?.title || '' }, ...[...states].filter(([id]) => id !== 'main').map(([id, tab]) => ({ id, title: tab.title || '' }))])
+      const requested = activeTabRef.current !== selectedBefore ? activeTabRef.current : saved.activeTabId
+      const selected = states.has(requested) ? requested : 'main'
       activeTabRef.current = selected
       setActiveTab(selected)
       const next = states.get(selected) ?? null
@@ -124,11 +133,23 @@ export function BrowserPane({ scope, active, navigation, variant = 'workspace', 
     })
     return () => { current = false }
   }, [scope.accountId, scope.sessionId, active, restoreVersion])
-  const accept = (next: BrowserState) => {
-    if (visibleContent || next.accountId !== scope.accountId || next.sessionId !== scope.sessionId) return
+  const accept = ({ activate, closed, ...next }: BrowserState) => {
+    if (next.accountId !== scope.accountId || next.sessionId !== scope.sessionId) return
     const tabId = next.tabId || 'main'
+    if (closed) {
+      if (restoring.current) closedDuringRestore.current.add(tabId)
+      removeTab(tabId)
+      return
+    }
+    if (visibleContent || restoring.current && closedDuringRestore.current.has(tabId)) return
     tabStates.current.set(tabId, next)
-    setTabs(current => current.some(tab => tab.id === tabId) ? current.map(tab => tab.id === tabId ? { ...tab, title: next.title || '' } : tab) : next.userOpened ? [...current, { id: tabId, title: next.title || '' }] : current)
+    const current = tabsRef.current
+    setTabList(current.some(tab => tab.id === tabId) ? current.map(tab => tab.id === tabId ? { ...tab, title: next.title || '' } : tab) : next.userOpened ? [...current, { id: tabId, title: next.title || '' }] : current)
+    if (next.userOpened && activate) {
+      activeTabRef.current = tabId
+      setActiveTab(tabId)
+      setBookmarked(false)
+    }
     if (tabId !== activeTabRef.current) return
     setState(next)
     setError(next.error ? 'load' : null)
@@ -246,9 +267,9 @@ export function BrowserPane({ scope, active, navigation, variant = 'workspace', 
       if (activeTabRef.current === id) setError('host')
     }
   }
-  const showTab = (id: string) => {
-    if (id === activeTabRef.current) return
-    rememberTab()
+  const showTab = (id: string, remember = true) => {
+    if (id === activeTabRef.current && remember) return
+    if (remember) rememberTab()
     const cached = tabStates.current.get(id)
     activeTabRef.current = id
     setActiveTab(id)
@@ -259,10 +280,10 @@ export function BrowserPane({ scope, active, navigation, variant = 'workspace', 
     if (!separateTabs.current) void loadTab(id, cached?.url && cached.url !== 'about:blank' ? cached.url : 'about:blank')
   }
   const newTab = () => {
-    if (tabs.length >= 16) return
+    if (tabsRef.current.length >= 16) return
     rememberTab()
     const id = `tab-${crypto.randomUUID()}`
-    setTabs(current => [...current, { id, title: '' }])
+    setTabList([...tabsRef.current, { id, title: '' }])
     activeTabRef.current = id
     setActiveTab(id)
     setState(null)
@@ -272,14 +293,18 @@ export function BrowserPane({ scope, active, navigation, variant = 'workspace', 
     pendingFocus.current = true
     void loadTab(id, 'about:blank')
   }
-  const closeTab = (id: string) => {
-    if (tabs.length <= 1) return
-    const index = tabs.findIndex(tab => tab.id === id)
-    const next = tabs.filter(tab => tab.id !== id)
-    if (index < 0 || next.length === 0) return
-    if (activeTabRef.current === id) showTab(next[Math.min(index, next.length - 1)].id)
-    setTabs(next)
+  const removeTab = (id: string) => {
+    const current = tabsRef.current, index = current.findIndex(tab => tab.id === id)
     tabStates.current.delete(id)
+    if (index < 0) return
+    const next = current.filter(tab => tab.id !== id)
+    if (!next.length) next.push({ id: 'main', title: '' })
+    if (activeTabRef.current === id) showTab(next[Math.min(index, next.length - 1)].id, false)
+    setTabList(next)
+  }
+  const closeTab = (id: string) => {
+    if (tabsRef.current.length <= 1) return
+    removeTab(id)
     void host.browser.close?.({ ...scope, tabId: id })
   }
   useEffect(() => {

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖内置浏览器宿主和窗口替身；界面缩放控制器在独立测试与真实内核烟测覆盖。
- * [OUTPUT]: 验证页面键盘、焦点隔离、重载、持久页签重建与加载卡住后的发现，以及设计页签生命周期。
+ * [OUTPUT]: 验证网页链接前后台页签、旧内核原生回退、自关闭通知及重复回收、弹窗边界、焦点隔离与持久页签恢复。
  * [POS]: 宿主与界面边界的行为回归；依赖由测试替身注入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -48,12 +48,13 @@ function fixture(options = {}) {
       const view = this
       this.webContents = {
         isDestroyed: () => view.destroyed,
-        setWindowOpenHandler() {},
+        setWindowOpenHandler(handler) { view.openWindow = handler },
         on: (name, listener) => { view.listeners[name] = listener },
         // 挂在窗口上的视图加载页面时，Chromium 会把窗口内部的键盘输入交给它，窗口本身不失焦；
         // 未挂载的视图不参与窗口的输入分配，所以按 owner 是否设置来区分。
-        loadURL: async url => {
+        loadURL: async (url, options) => {
           view.url = url
+          view.loadOptions = options
           if (view.owner?.webContents.focused) {
             view.focused = true
             view.owner.webContents.focused = false
@@ -66,7 +67,7 @@ function fixture(options = {}) {
           if (view.owner) view.owner.webContents.focused = false
           view.listeners.focus?.()
         },
-        close: () => { view.destroyed = true },
+        close: () => { view.destroyed = true; view.listeners.destroyed?.() },
         capturePage: async () => ({ isEmpty: () => false, toJPEG: () => Buffer.from('jpeg') }),
       }
     }
@@ -81,10 +82,16 @@ function fixture(options = {}) {
     }
     setBounds(value) { this.bounds = value }
     setBorderRadius(value) { this.radius = value }
+    closeFromPage() {
+      this.destroyed = true
+      this.webContents = undefined
+      this.listeners.destroyed?.()
+    }
   }
   const session = { fromPartition: () => ({ setPermissionRequestHandler() {}, setPermissionCheckHandler() {}, on() {}, clearStorageData: async () => {}, clearCache: async () => {}, closeAllConnections: async () => {} }) }
   // 下载处理依赖偏好里的语言，这里不涉及，给最小替身
   const platform = modernPlatformFixture({ WebContentsView, session })
+  if (options.legacy) platform.desktopPlatform().supportsWindowOpenView = false
   const module = loadModule(join(desktop, 'browser-host.ts'), { '../platform': platform, electron: { WebContentsView, session }, '@monkeyai/host-bridge': bridge, './hotkeys': hotkeys, './ui-scale': { followUiScale() {} }, './preview-page-turn': loadModule(join(desktop, 'preview-page-turn.ts')), './chrome-login': loadModule(join(desktop, 'chrome-login.ts')), './dpapi': dpapi, './browser/permissions': { installBrowserPermissions() {}, forgetBrowserPermissions() {} }, './browser/popups': loadModule(join(desktop, 'browser/popups.ts'), { '@monkeyai/host-bridge': bridge }), './prefs': { readPrefs: () => ({}) }, './locale': loadModule(join(desktop, 'locale.ts')) })
   const owner = id => {
     const sent = [], listeners = {}
@@ -120,6 +127,93 @@ function fixture(options = {}) {
   return { host: new module.BrowserHost(options), views, owner }
 }
 const bounds = { x: 600, y: 0, width: 600, height: 800 }
+
+test('page links join the scoped tab strip and only foreground links from a visible page select it', () => {
+  const f = fixture(), owner = f.owner(1), scope = { accountId: 'a', sessionId: 's' }
+  f.host.navigate(owner, scope, 'https://example.test/form')
+  f.host.show(owner, scope, bounds)
+  const source = f.views[0], referrer = { url: source.url, policy: 'strict-origin-when-cross-origin' }
+  const open = (disposition, path) => {
+    const response = source.openWindow({ url: 'https://example.test/' + path, frameName: '_blank', features: '', disposition, referrer })
+    assert.equal(response.action, 'allow')
+    response.createWindow?.({})
+    const event = owner.sent.filter(([name]) => name === 'workspace:browser:state').at(-1)[1]
+    assert.equal(event.userOpened, true)
+    assert.equal(event.accountId, scope.accountId)
+    assert.equal(event.sessionId, scope.sessionId)
+    assert.deepEqual(f.views.at(-1).loadOptions, { httpReferrer: referrer })
+    assert.equal(f.views.at(-1).owner, undefined, 'the frontend owns mounting, never the window-open handler')
+    return event
+  }
+  const first = open('foreground-tab', 'first')
+  assert.equal(first.activate, true)
+  assert.equal(f.host.restore(owner, scope).activeTabId, first.tabId)
+  const second = open('background-tab', 'second')
+  assert.equal(second.activate, false)
+  assert.equal(f.host.restore(owner, scope).activeTabId, first.tabId)
+  f.host.hide(owner, scope)
+  assert.equal(open('foreground-tab', 'hidden').activate, false)
+  assert.equal(source.url, 'https://example.test/form', 'opening links must preserve the original page')
+  assert.deepEqual(f.host.restore(owner, { ...scope, sessionId: 'other' }).tabs, [])
+  assert.deepEqual(f.host.restore(f.owner(2), scope).tabs, [])
+  assert.equal(f.host.restore(owner, scope).tabs.length, 4)
+  assert.ok(f.host.restore(owner, scope).tabs.every(tab => tab.activate === undefined), 'selection is a one-shot notification')
+  f.host.release()
+})
+
+test('legacy pages preserve native window creation instead of replacing opener requests with independent URL loads', () => {
+  const f = fixture({ legacy: true }), owner = f.owner(1), scope = { accountId: 'a', sessionId: 's' }
+  f.host.navigate(owner, scope, 'https://example.test/form')
+  for (const disposition of ['foreground-tab', 'background-tab']) {
+    const response = f.views[0].openWindow({ url: 'https://example.test/login', frameName: '', features: '', disposition, referrer: { url: '', policy: 'default' } })
+    assert.equal(response.action, 'allow')
+    assert.equal(response.createWindow, undefined)
+    assert.equal(response.overrideBrowserWindowOptions.show, false)
+  }
+  assert.equal(f.views.length, 1, 'fallback must not issue a second navigation in a separate WebContents')
+  f.host.release()
+})
+
+test('a page that closes itself is removed, persisted and announced once; later release and stale destruction are harmless', () => {
+  const saved = []
+  const f = fixture({ saveWorkspace: (_scope, state) => saved.push(state) }), owner = f.owner(1), scope = { accountId: 'a', sessionId: 's' }
+  f.host.openTab(owner, scope, 'https://example.test/form')
+  const target = { ...scope, tabId: 'tab-child' }
+  f.host.openTab(owner, target, 'https://example.test/child')
+  const child = f.views[1]
+  f.host.show(owner, target, bounds)
+  child.closeFromPage()
+  assert.equal(child.owner, undefined, 'the native view is detached even after its WebContents getter is empty')
+  assert.equal(f.host.has(owner, target), false)
+  assert.deepEqual(saved.at(-1).tabs.map(tab => tab.id), ['main'])
+  const closed = () => owner.sent.filter(([channel, state]) => channel === 'workspace:browser:state' && state.closed)
+  assert.equal(closed().length, 1)
+  assert.equal(closed()[0][1].tabId, target.tabId)
+  f.host.close(owner, target)
+  assert.equal(closed().length, 1)
+  f.host.openTab(owner, target, 'https://example.test/reopened')
+  child.listeners.destroyed()
+  assert.equal(f.host.has(owner, target), true, 'an old destruction event must not remove a replacement with the same key')
+  f.host.release()
+  f.host.release()
+  assert.equal(closed().length, 1, 'shutdown preserves workspace records instead of notifying user-initiated closure')
+  assert.equal(saved.at(-1).tabs.length, 2)
+})
+
+test('named windows, login features, blank initial pages and POST forms retain native popup semantics', () => {
+  const f = fixture(), owner = f.owner(1), scope = { accountId: 'a', sessionId: 's' }
+  f.host.navigate(owner, scope, 'https://example.test/form')
+  const base = { url: 'https://example.test/login', frameName: '_blank', features: '', disposition: 'foreground-tab', referrer: { url: '', policy: 'default' } }
+  for (const details of [{ frameName: 'login' }, { features: 'width=400,height=300' }, { url: 'about:blank' }, { postBody: { data: [] } }, { disposition: 'new-window' }]) {
+    const response = f.views[0].openWindow({ ...base, ...details })
+    assert.equal(response.action, 'allow')
+    assert.equal(response.createWindow, undefined)
+    assert.equal(response.overrideBrowserWindowOptions.show, false)
+  }
+  assert.equal(f.views[0].openWindow({ ...base, url: 'javascript:alert(1)' }).action, 'deny')
+  assert.equal(f.views.length, 1)
+  f.host.release()
+})
 
 test('one page that never finishes loading cannot indefinitely block workspace discovery', { timeout: 8000 }, async () => {
   const f = fixture(), owner = f.owner(1), scope = { accountId: 'account-a', sessionId: 'session-a' }

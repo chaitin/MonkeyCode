@@ -1,13 +1,14 @@
 /**
  * [INPUT]: 依赖工作台宿主、平台隔离视图、网站权限、弹窗和下载通知能力。
- * [OUTPUT]: 提供 BrowserHost、全局显示缩放、跨进程页签恢复、已有页面只读恢复、包含后台页的会话隔离枚举、导航消费记录、焦点保护及下载文件名去重。
+ * [OUTPUT]: 提供 BrowserHost、网页链接的新标签、页面销毁通知、全局显示缩放、跨进程页签恢复、会话隔离枚举、导航消费记录、焦点保护及下载文件名去重。
  * [POS]: 主进程按工作台、账号与会话托管浏览器视图；仅可见页面挂入所属容器，后台页面保留非零视口且不抢键盘输入；原生弹窗保留 opener，网站权限按账号和来源保存选择。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { existsSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
 import { basename, extname, join } from 'node:path'
 import type { WorkspaceOwner } from './workbench-owner'
-import { app, Notification, shell, session, type Session, type WebContents } from 'electron'
+import { app, Notification, shell, session, type HandlerDetails, type LoadURLOptions, type Session, type WebContents, type WebContentsViewConstructorOptions, type WindowOpenHandlerResponse } from 'electron'
 import { desktopPlatform, type NativeView } from '../platform'
 import { browserUrl, type BrowserBounds, type BrowserState, type BrowserWorkspaceState, type BrowserAction, type BrowserTarget, type WorkspaceScope } from '@monkeyai/host-bridge'
 import { ErrorCode } from '@monkeyai/protocol'
@@ -218,7 +219,26 @@ export class BrowserHost {
     return this.popups.close(scope, contentsId)
   }
 
-  private ensure(owner: WorkspaceOwner, scope: BrowserTarget): Page {
+  private openLink(source: Page, details: HandlerDetails): WindowOpenHandlerResponse {
+    const { owner } = source
+    const scope = { ...source.scope, tabId: 'tab-' + randomUUID() }
+    const open = (windowOptions?: WebContentsViewConstructorOptions) => {
+      const page = this.ensure(owner, scope, windowOptions)
+      page.userOpened = true
+      page.state.url = details.url
+      page.state.loading = true
+      const activate = source.visible && details.disposition === 'foreground-tab'
+      if (activate) page.lastShown = ++this.shownSequence
+      // 已有子页面由 Chromium 继续导航；中键等没有子页面的请求才由宿主加载。
+      if (!windowOptions?.webContents) this.navigate(owner, scope, details.url, undefined, { httpReferrer: details.referrer })
+      this.persist(owner, scope)
+      owner.webContents.send('workspace:browser:state', { ...page.state, userOpened: true, activate })
+      return page.view.webContents
+    }
+    return { action: 'allow', outlivesOpener: true, createWindow: open }
+  }
+
+  private ensure(owner: WorkspaceOwner, scope: BrowserTarget, windowOptions?: WebContentsViewConstructorOptions): Page {
     const tabId = browserTabId(scope)
     scope = { accountId: scope.accountId, sessionId: scope.sessionId, tabId }
     const key = this.key(owner, scope)
@@ -231,13 +251,17 @@ export class BrowserHost {
       installBrowserPermissions(isolated, scope.accountId, contents => this.popups.owns(scope.accountId, contents) || [...this.pages.values()].some(page => page.scope.accountId === scope.accountId && page.view.webContents === contents && !page.owner.isDestroyed()))
     }
     this.installDownloads(isolated, partition)
-    const view = desktopPlatform().createView(owner.id, partition, { detachWhenHidden: true })
+    const view = desktopPlatform().createView(owner.id, partition, { detachWhenHidden: true, windowOptions })
     // 后台页不挂载，但必须有可布局的视口；零尺寸会让正常的填写和点击都被判为不可交互。
     const [width, height] = owner.getContentSize()
     view.setBounds({ x: 0, y: 0, width: Math.max(1, width), height: Math.max(1, height) })
     const page: Page = { scope, tabId, owner, ownerId: owner.id, view, visible: false, nativeVisible: false, userOpened: false, lastShown: 0, preserveHostFocus: false, state: { accountId: scope.accountId, sessionId: scope.sessionId, tabId, url: 'about:blank', title: '', loading: false, canGoBack: false, canGoForward: false } }
     this.pages.set(key, page)
     const contents = view.webContents
+    contents.on('destroyed', () => {
+      // 主动关闭或工作台释放已先移除条目；旧页面的迟到销毁不能删除同名新页。
+      if (this.pages.get(key) === page) this.close(owner, scope)
+    })
     followUiScale(contents)
     // 页面脚本的延迟导航在工具返回之后仍会抢原生焦点，不能只在命令完成时补救。
     contents.on('did-start-navigation', details => {
@@ -292,7 +316,8 @@ export class BrowserHost {
         event.preventDefault()
       }
     })
-    this.popups.install(contents, owner.id, scope, () => page.visible)
+    // 旧内核无法接入 Chromium 子页面；保留原生弹窗，不能用重新加载 URL 切断 opener。
+    this.popups.install(contents, owner.id, scope, () => page.visible, desktopPlatform().supportsWindowOpenView ? details => this.openLink(page, details) : undefined)
     contents.on('before-input-event', (event, input) => {
       if (input.type === 'keyDown') page.preserveHostFocus = false
       const modifier = process.platform === 'darwin' ? input.meta : input.control
@@ -368,6 +393,7 @@ export class BrowserHost {
     this.pages.delete(key)
     page.view.dispose()
     this.persist(owner, scope)
+    if (!owner.isDestroyed()) owner.webContents.send('workspace:browser:state', { ...page.state, closed: true })
   }
 
   async capture(owner: WorkspaceOwner, scope: BrowserTarget): Promise<string> {
@@ -390,7 +416,7 @@ export class BrowserHost {
     return this.navigate(owner, scope, url)
   }
 
-  navigate(owner: WorkspaceOwner, scope: BrowserTarget, input: string, navigationId?: number): BrowserState {
+  navigate(owner: WorkspaceOwner, scope: BrowserTarget, input: string, navigationId?: number, options?: LoadURLOptions): BrowserState {
     const url = browserUrl(input)
     this.hydrate(owner, scope)
     const page = this.ensure(owner, scope)
@@ -401,7 +427,7 @@ export class BrowserHost {
     this.setPageVisible(page, page.visible && url !== 'about:blank')
     // 加载前记录主界面是否持有输入；检索会连续导航，每次都要按需交还。
     page.preserveHostFocus = owner.isFocused() && owner.webContents.isFocused()
-    page.loaded = page.view.webContents.loadURL(url).then(() => this.restoreHostFocus(page)).catch(() => {}) // did-fail-load 提供页面级错误
+    page.loaded = page.view.webContents.loadURL(url, options).then(() => this.restoreHostFocus(page)).catch(() => {}) // did-fail-load 提供页面级错误
     this.persist(owner, scope)
     return { ...page.state }
   }

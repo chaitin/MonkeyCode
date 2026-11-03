@@ -1,44 +1,50 @@
 /**
  * [INPUT]: 依赖现代 Electron 的视图、导航、协议与网络 API，以及共用的手动跳转适配。
- * [OUTPUT]: 提供 modernPlatform，按工作台组合页面与预览；截图状态交给现代 Electron，网络请求可指定 session。
+ * [OUTPUT]: 提供 modernPlatform，按工作台组合页面与预览；接入 Chromium 新页保留 opener，页面销毁后仍可安全重复回收；网络请求可指定 session。
  * [POS]: 现代桌面适配器；工作台整体移动且保留主 frame；后台浏览器摘下以保留宿主焦点。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { BrowserWindow, View, WebContentsView, net, protocol, session, webContents } from 'electron'
-import type { DesktopPlatform, NativeView, NativeWorkbench } from './index'
+import type { DesktopPlatform, NativeView, NativeViewOptions, NativeWorkbench } from './index'
 import { preventPreviewNavigation } from './frame-navigation'
 import { fetchNetwork } from './network'
 
 const workbenches = new Map<number, NativeWorkbench>()
 
-function nativeView(owner: () => BrowserWindow, container: View, partition: string, options?: { detachWhenHidden?: boolean }): NativeView {
-  const view = new WebContentsView({ webPreferences: { partition, sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true } })
-  let attached = !options?.detachWhenHidden
+function nativeView(owner: () => BrowserWindow, container: View, partition: string, options?: NativeViewOptions): NativeView {
+  const view = new WebContentsView({ ...options?.windowOptions, webPreferences: { ...options?.windowOptions?.webPreferences, partition, sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true } })
+  // 页面自行关闭后，原生 view.webContents 可能已被清空；保留同一引用完成回收。
+  const contents = view.webContents
+  let attached = !options?.detachWhenHidden, disposed = false
   if (attached) container.addChildView(view)
   view.setVisible(false)
   return {
-    webContents: view.webContents,
+    webContents: contents,
     withFrameCapture: capture => capture(),
     setBounds: bounds => view.setBounds(bounds),
     setBorderRadius: radius => view.setBorderRadius(radius),
     setVisible: visible => {
+      if (disposed) return
       if (options?.detachWhenHidden && visible && !attached) { container.addChildView(view); attached = true }
       view.setVisible(visible)
       if (options?.detachWhenHidden && !visible && attached) { container.removeChildView(view); attached = false }
     },
     dispose: () => {
+      if (disposed) return
+      disposed = true
       if (attached && !owner().isDestroyed()) container.removeChildView(view)
       attached = false
-      if (!view.webContents.isDestroyed()) view.webContents.close({ waitForBeforeUnload: false })
+      if (!contents.isDestroyed()) contents.close({ waitForBeforeUnload: false })
     },
-    canGoBack: () => view.webContents.navigationHistory.canGoBack(),
-    canGoForward: () => view.webContents.navigationHistory.canGoForward(),
-    goBack: () => view.webContents.navigationHistory.goBack(),
-    goForward: () => view.webContents.navigationHistory.goForward(),
+    canGoBack: () => contents.navigationHistory.canGoBack(),
+    canGoForward: () => contents.navigationHistory.canGoForward(),
+    goBack: () => contents.navigationHistory.goBack(),
+    goForward: () => contents.navigationHistory.goForward(),
   }
 }
 
 export const modernPlatform: DesktopPlatform = {
+  supportsWindowOpenView: true,
   features: { design: true, browserControl: true, chromeImport: true, officePreview: true },
   appName: 'MonkeyAI',
   appScheme: 'monkeyai',

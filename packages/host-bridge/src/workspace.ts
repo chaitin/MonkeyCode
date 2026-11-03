@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 接收账号、会话、标签和视图边界；不依赖具体宿主实现。
- * [OUTPUT]: 导出浏览器跨进程页面恢复、普通页签标记、导航消费记录、HTML/Office 预览及视口诊断；HTML 缓存截图要求可见预览，后台导出使用独立渲染。
+ * [OUTPUT]: 导出浏览器跨进程页面恢复、普通页签标记、一次性选中及关闭通知、导航消费记录、HTML/Office 预览及视口诊断；HTML 缓存截图要求可见预览，后台导出使用独立渲染。
  * [POS]: host-bridge 的工作区协议；前端与 preload 共用，原生资源由桌面宿主持有。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -69,6 +69,10 @@ export interface BrowserState extends WorkspaceScope {
   tabId?: string
   /** 可列入页签栏的页面；后台检索页不会设置此标记。 */
   userOpened?: boolean
+  /** 本次新页通知请求选中；只在可见页面打开前台标签时发送，不持久保存。 */
+  activate?: boolean
+  /** 本次通知表示页面已关闭；移除标签，不再保存或重新导航该状态。 */
+  closed?: boolean
   url: string
   title: string
   loading: boolean

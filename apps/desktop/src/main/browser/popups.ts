@@ -1,11 +1,11 @@
 /**
  * [INPUT]: 依赖 Electron 原生子窗口、工作台归属和浏览器 URL 契约。
- * [OUTPUT]: 提供 BrowserPopups，保留 window.open 的 opener 并列举、关闭和回收会话弹窗。
+ * [OUTPUT]: 提供 BrowserPopups，将普通新页交给标签栏，保留具名或显式弹窗的 opener 并回收会话弹窗。
  * [POS]: 内置浏览器的弹窗生命周期；弹窗沿用页面分区，不替换发起页或扩大账号作用域。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { randomUUID } from 'node:crypto'
-import type { BrowserWindow, WebContents } from 'electron'
+import type { BrowserWindow, HandlerDetails, WebContents, WindowOpenHandlerResponse } from 'electron'
 import { browserUrl, type WorkspaceScope } from '@monkeyai/host-bridge'
 import type { WorkspaceOwner } from '../workbench-owner'
 
@@ -13,9 +13,13 @@ type Popup = { scope: WorkspaceScope; ownerId: number; tabId: string; window: Br
 export class BrowserPopups {
   private entries = new Map<number, Popup>()
 
-  install(contents: WebContents, ownerId: number, scope: WorkspaceScope, visible: () => boolean): void {
-    contents.setWindowOpenHandler(({ url }) => {
-      try { browserUrl(url) } catch { return { action: 'deny' } }
+  install(contents: WebContents, ownerId: number, scope: WorkspaceScope, visible: () => boolean, openTab?: (details: HandlerDetails) => WindowOpenHandlerResponse): void {
+    contents.setWindowOpenHandler(details => {
+      try { browserUrl(details.url) } catch { return { action: 'deny' } }
+      // 具名窗口、尺寸弹窗、空白页和表单保持原生生命周期；普通链接进入会话页签。
+      const tab = details.disposition === 'foreground-tab' || details.disposition === 'background-tab'
+      const features = details.features.split(',').map(value => value.trim().split('=')[0].toLowerCase()).filter(Boolean)
+      if (openTab && tab && /^https?:\/\//.test(details.url) && !details.postBody && (!details.frameName || details.frameName === '_blank') && features.every(name => name === 'noopener' || name === 'noreferrer')) return openTab(details)
       return { action: 'allow', overrideBrowserWindowOptions: { show: visible(), webPreferences: { session: contents.session, sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true } } }
     })
     contents.on('did-create-window', window => {

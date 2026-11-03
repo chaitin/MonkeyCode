@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实 BrowserPane、React 生命周期和保留原生页面的宿主替身。
- * [OUTPUT]: 验证收起/重开、重挂载、标签、会话隔离及导航消费记录恢复，不刷新用户页面。
+ * [OUTPUT]: 验证前台链接选中、原生关闭及批次关闭、恢复期间增删合并、重挂载及导航消费记录恢复，不刷新用户页面。
  * [POS]: 浏览器面板状态恢复回归；不访问用户账号或外部网站。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -83,9 +83,14 @@ async function fixture(t: TestContext) {
     address: () => container.querySelector<HTMLInputElement>('[aria-label="workspace.browser.address"]')!,
     restoreWith: (fn: typeof restore) => { restore = fn },
     remount: async (props: Props = {}) => { await React.act(async () => root.unmount()); root = createRoot(container); await render(props) },
-    emit: async (target: BrowserTarget, url: string) => {
+    emit: async (target: BrowserTarget, url: string, activate = false) => {
       const page = read(target); page.url = url
-      await React.act(async () => { for (const listener of listeners) listener(structuredClone(page)) })
+      await React.act(async () => { for (const listener of listeners) listener({ ...structuredClone(page), activate }) })
+    },
+    closed: async (...targets: BrowserTarget[]) => {
+      const events = targets.map(target => ({ ...read(target), closed: true }))
+      for (const target of targets) pages.delete(key(target))
+      await React.act(async () => { for (const event of events) for (const listener of listeners) listener(event) })
     },
   }
 }
@@ -132,6 +137,76 @@ test('restored navigation matching uses the normalized URL, including the implic
   await f.emit(f.scope, 'https://example.test/admin/unsaved-form')
   await f.remount({ navigation })
   assert.equal(f.address().value, 'https://example.test/admin/unsaved-form')
+  assert.equal(f.navigations.length, 1)
+})
+
+test('foreground page links select their already loaded tab once, without replaying navigation', async t => {
+  const f = await fixture(t)
+  const navigation = { id: 1, url: 'https://example.test/form' }
+  await f.render({ navigation })
+  const normal: BrowserState = { ...f.scope, tabId: 'tab-link', url: 'https://example.test/article', title: 'Article', loading: false, canGoBack: false, canGoForward: false, userOpened: true }
+  f.pages.set(JSON.stringify([f.scope.accountId, f.scope.sessionId, normal.tabId]), normal)
+  await f.emit(normal, normal.url, true)
+  assert.equal(f.container.querySelector<HTMLButtonElement>('[aria-selected="true"]')!.dataset.tab, normal.tabId)
+  assert.equal(f.address().value, normal.url)
+  assert.equal(f.navigations.length, 1)
+  await React.act(async () => f.container.querySelector<HTMLButtonElement>('[data-tab="main"]')!.click())
+  await f.emit(normal, normal.url + '#updated')
+  assert.equal(f.container.querySelector<HTMLButtonElement>('[aria-selected="true"]')!.dataset.tab, 'main')
+  assert.equal(f.address().value, navigation.url)
+  assert.equal(f.navigations.length, 1)
+  await f.emit({ ...normal, sessionId: 'other' }, normal.url, true)
+  assert.equal(f.container.querySelector<HTMLButtonElement>('[aria-selected="true"]')!.dataset.tab, 'main')
+})
+
+test('native closure removes foreground and background tabs without reloading the survivor or reviving closed pages', async t => {
+  const f = await fixture(t), navigation = { id: 1, url: 'https://example.test/form' }
+  await f.render({ navigation })
+  const open = async (id: string, activate: boolean) => {
+    const state: BrowserState = { ...f.scope, tabId: id, url: 'https://example.test/' + id, title: id, loading: false, canGoBack: false, canGoForward: false, userOpened: true }
+    f.pages.set(JSON.stringify([f.scope.accountId, f.scope.sessionId, id]), state)
+    await f.emit(state, state.url, activate)
+    return state
+  }
+  const foreground = await open('foreground', true), background = await open('background', false)
+  await f.closed(background)
+  assert.equal(f.container.querySelector<HTMLButtonElement>('[aria-selected="true"]')!.dataset.tab, 'foreground')
+  assert.equal(f.address().value, foreground.url)
+  await f.closed(foreground)
+  assert.equal(f.container.querySelectorAll('[data-tab]').length, 0)
+  assert.equal(f.address().value, navigation.url)
+  assert.equal(f.navigations.length, 1)
+  await f.remount({ navigation })
+  assert.equal(f.container.querySelectorAll('[data-tab]').length, 0)
+  assert.equal(f.address().value, navigation.url)
+  const first = await open('first', true), second = await open('second', true)
+  await f.closed(first, second)
+  assert.equal(f.address().value, navigation.url, 'batched closure cannot select another closed tab')
+  await f.closed(f.scope)
+  assert.equal(f.address().value, '')
+  assert.ok(f.container.querySelector('.design-browser-start'), 'closing the last native page returns to a blank page')
+  assert.equal(f.navigations.length, 1)
+})
+
+test('late restoration merges new links and closure without losing selection or resurrecting an old page', async t => {
+  const f = await fixture(t), navigation = { id: 1, url: 'https://example.test/form' }
+  await f.render({ navigation })
+  const old: BrowserState = { ...f.scope, tabId: 'old', url: 'https://example.test/old', title: 'Old', loading: false, canGoBack: false, canGoForward: false, userOpened: true }
+  f.pages.set(JSON.stringify([f.scope.accountId, f.scope.sessionId, old.tabId]), old)
+  await f.emit(old, old.url, true)
+  const saved = f.saved(f.scope)
+  let finish!: (state: BrowserWorkspaceState) => void
+  f.restoreWith(() => new Promise(resolve => { finish = resolve }))
+  await f.render({ navigation, active: false })
+  await f.render({ navigation, active: true })
+  const next: BrowserState = { ...old, tabId: 'new', url: 'https://example.test/new', title: 'New' }
+  f.pages.set(JSON.stringify([f.scope.accountId, f.scope.sessionId, next.tabId]), next)
+  await f.emit(next, next.url, true)
+  await f.closed(old)
+  await React.act(async () => finish(saved))
+  assert.deepEqual([...f.container.querySelectorAll<HTMLElement>('[data-tab]')].map(tab => tab.dataset.tab), ['main', 'new'])
+  assert.equal(f.container.querySelector<HTMLButtonElement>('[aria-selected="true"]')!.dataset.tab, 'new')
+  assert.equal(f.address().value, next.url)
   assert.equal(f.navigations.length, 1)
 })
 

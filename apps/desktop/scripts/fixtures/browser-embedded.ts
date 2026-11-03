@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实 Electron、内置浏览器宿主与页面自动化适配器，所有网页来自临时本机服务器。
- * [OUTPUT]: 验证后台发现、密码填写、跨 frame 引用、原生登录弹窗与关闭、截图、脚本异常后继续操作及暂停撤权。
+ * [OUTPUT]: 验证网页链接进入标签栏及 opener 通信、后台发现、密码填写、跨 frame 引用、原生登录弹窗与关闭、截图及暂停撤权。
  * [POS]: 内置浏览器端到端夹具；不连接用户账号或外部网站。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -34,6 +34,8 @@ app.whenReady().then(async () => {
       <button aria-label="Insert image" onclick="document.body.dataset.inserted=(Number(document.body.dataset.inserted||0)+1)"><svg width="14" height="14"><circle cx="7" cy="7" r="6"/></svg></button>
       <div style="position:relative;display:inline-block"><button aria-label="Covered action" onclick="document.body.dataset.covered='yes'">Covered</button><div style="position:absolute;inset:-6px;background:#fff8;z-index:5"></div></div>
       <iframe src="/frame"></iframe><a href="/next">Next</a>
+      <a id="new-tab" href="/next" target="_blank">New tab</a>
+      <a id="opener-tab" href="/popup" target="_blank" rel="opener">Tab with opener</a>
       <div style="height:2500px">Scroll space</div><p>Bottom text</p>`)
   })
   site.listen(0, '127.0.0.1')
@@ -51,6 +53,27 @@ app.whenReady().then(async () => {
     if (contents.isLoading()) await once(contents, 'did-finish-load')
     assert.equal((await embedded.list(scope)).length, 1)
     assert.equal((await embedded.list(scope))[0].active, false)
+    // 普通链接创建原生页签，不新建窗口；Chromium 的 opener 与来源策略仍有效。
+    await contents.executeJavaScript('document.querySelector("input").value = "Unsaved draft"')
+    for (const id of ['new-tab', 'opener-tab']) {
+      const windows = BrowserWindow.getAllWindows().length
+      await contents.executeJavaScript(`document.getElementById('${id}').click()`, true)
+      const pages = host.restore(owner, scope).tabs.filter(page => page.tabId !== 'main')
+      assert.equal(pages.length, 1)
+      const target = { ...scope, tabId: pages[0].tabId }
+      const child = host.contents(owner, target)
+      if (child.isLoading()) await once(child, 'did-finish-load')
+      assert.equal(BrowserWindow.getAllWindows().length, windows)
+      assert.equal(child.session, contents.session)
+      assert.equal(await child.executeJavaScript('!!window.opener'), id === 'opener-tab')
+      if (id === 'opener-tab') {
+        await child.executeJavaScript('document.querySelector("button").click()')
+        assert.equal(await contents.executeJavaScript('document.body.dataset.login'), 'done')
+      }
+      assert.equal(contents.getURL(), url + '/')
+      assert.equal(await contents.executeJavaScript('document.querySelector("input").value'), 'Unsaved draft')
+      host.close(owner, target)
+    }
     const viewport = await contents.executeJavaScript('[innerWidth, innerHeight]') as number[]
     assert.ok(viewport.every(size => size > 0), 'background pages need a usable viewport before the user ever opens the panel')
     host.show(owner, scope, { x: 0, y: 0, width: 900, height: 700 })
@@ -216,7 +239,7 @@ app.whenReady().then(async () => {
     assert.equal(owner.isFocused(), focusBeforeOpen, 'a new background tab must not change the current window focus')
     assert.equal(host.closeAutomation(scope, opened.tabId), true)
     assert.deepEqual(await embedded.list(scope), [])
-    console.log('内置浏览器自动化冒烟通过：后台发现、密码填写、弹窗 opener、弹窗关闭、表单、iframe、截图、导航、后台继续、会话隔离、脚本异常后原生点击及遮挡目标拒绝')
+    console.log('内置浏览器自动化冒烟通过：链接新页签、页签 opener、后台发现、密码填写、弹窗 opener、弹窗关闭、表单、iframe、截图、导航、后台继续、会话隔离、脚本异常后原生点击及遮挡目标拒绝')
   } finally {
     host.release()
     owner.destroy()
