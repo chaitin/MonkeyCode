@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖历史页、会话事件、后台任务判定与工具视图转换。
- * [OUTPUT]: 合并消息、队列、执行标识和版本化专家/媒体选择，独立保留任务画布与设备文件引用；投影含专家身份、配置版本、设计类型和后台运行标记的跨窗口任务摘要，给出队列尚未记录的本地提交。
+ * [OUTPUT]: 合并消息、队列、执行标识和版本化专家/媒体选择，独立保留任务画布与设备文件引用；投影含专家身份、配置版本、设计类型和后台运行标记的跨窗口任务摘要，给出队列尚未记录的本地提交；消息复用共用正文与附件转换，从最新已加载区间提取由新到旧的输入历史，读取失败时暂停召回。
  * [POS]: 会话状态的纯转换层；不发出请求或修改持久数据。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -69,6 +69,27 @@ export function userMessageBody(text: string) {
   const marker = PREFERENCE_MARKERS.find(item => text.includes(item))
   if (marker) return text.slice(0, text.indexOf(marker))
   return SELECTED_STYLE_MARKERS.some(marker => text.trimStart().startsWith(marker)) ? '' : text
+}
+
+/** 复用正文与普通附件；画布引用继续由当前选区提供，不复制旧的设计偏好。 */
+export function userMessageDraft(message: ViewMessage) {
+  return {
+    text: message.parts.flatMap(part => part.type === 'text' ? [userMessageBody(part.text)] : []).join('\n\n'),
+    files: message.parts.flatMap(part => part.type === 'file' && !part.canvasNodeId ? [{ name: part.name, uri: part.uri, fileRef: part.fileRef }] : []),
+  }
+}
+
+/** 旧区间、同步中或读取失败时不启动浏览；待提交输入仍走队列编辑。 */
+export function userInputHistory(view: SessionView) {
+  if (view.newerCursor !== null || view.loading || view.newMessages) return undefined
+  if (view.historyError || view.stateError || view.queueError || view.sending || view.submission || view.queue?.messages.length) return undefined
+  const history: ReturnType<typeof userMessageDraft>[] = []
+  for (let index = view.messages.length - 1; index >= 0; index--) {
+    if (view.messages[index]!.role !== 'user') continue
+    const draft = userMessageDraft(view.messages[index]!)
+    if (draft.text || draft.files.length) history.push(draft)
+  }
+  return history.length ? history : undefined
 }
 
 /** 正在提交的普通消息显示在消息流里；队列仍负责持久化，收到引擎回显后才进入正式历史。 */

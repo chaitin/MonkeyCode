@@ -40,6 +40,7 @@ zh-CN 与 en-US 的 support 文案由设置更新页和反馈共用，涵盖微�
 资源的 mine 分类统一显示「我创建的」与「Created by me」，技能导入提示沿用相同分类名。
 本机连接器入口使用「新建本机连接器」与「New local connector」。
 composer 的内置连接器统一为「内置浏览器 / 内置画布 / 内置媒体」，英文为「Built-in browser / Built-in canvas / Built-in media」；共用 capabilities.tools.builtinConnections 文案键。
+composer.recallHint、composer.historyHint 与 composer.historyNewestHint 同步提供中英文的输入历史入口、当前位置/已加载条目数、↑ 更早和 ↓ 更新提示；最新一条明确提示 ↓ 返回空草稿。编辑后恢复普通发送提示。
 模型、规则、技能及连接器的创建按钮与新建弹窗共用文案键。
 技能新建向导说明 ZIP 导入、文件夹导入与手动创建；导入选项的说明包含多选与预览步骤。
 

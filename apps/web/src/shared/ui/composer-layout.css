@@ -1,7 +1,7 @@
 /*
- * [INPUT]: 依赖输入框的显式 appearance、展开状态、换算到 fixed 包含块的内容区边界与圆角，以及全局设计变量。
+ * [INPUT]: 依赖输入框的显式 appearance、展开与历史浏览状态、换算到 fixed 包含块的内容区边界与圆角，以及全局设计变量。
  * [OUTPUT]: 提供顶部内容行、实时画布选区提示、选区叉按钮不收缩、选中容器条单行外框高 28px，画布外观、展开浮层和缩略图布局，新建任务保留项目选择底栏，工具栏按卡片宽度适配。创建任务、普通会话与画布的回形针只显示 14px 图标，与右侧展开按钮共用 32px 点击区域。普通会话的回形针与展开按钮共用顶部独立一行，光标与正文从下一行开始；创建任务和画布与类型标签同一行。已有对话里展开图标贴近右缘，回形针图标左缘与正文第一个字成一列，光标跟着上移，底栏不动。附件缩略图另起一行并与添加按钮左对齐。
- * [POS]: 共享 composer.css 导入的输入区域布局；队列独立于展开和附件按钮的定位区域。
+ * [POS]: 共享 composer.css 导入的输入区域布局；队列独立于展开和附件按钮的定位区域。历史浏览提示在画布和窄栏中保持可见，长文案允许换行。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 .composer-pending {
@@ -194,8 +194,15 @@
 .conversation-composer:not([data-canvas-layout]) .composer-header > .composer-attachments {
   padding: 0;
 }
-.conversation-composer[data-canvas-layout]:not([data-new-session]) .composer-footnote {
+.conversation-composer[data-canvas-layout]:not([data-new-session]):not([data-history-browsing]) .composer-footnote {
   display: none;
+}
+/* -- 历史浏览改变方向键含义，提示不参与窄栏与画布的普通提示收缩。 -- */
+.conversation-composer[data-history-browsing] .composer-key-hint {
+  display: block;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .conversation-composer[data-canvas-layout] .composer-editing {
   padding: 0;

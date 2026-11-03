@@ -1,11 +1,12 @@
 /**
- * [INPUT]: 依赖真实输入框、布局 hook、底栏控件和草稿；样式按实际导入顺序读取，React 与宿主可控。
+ * [INPUT]: 依赖真实输入框、输入历史转换、布局 hook、底栏控件和草稿；样式按实际导入顺序读取，React 与宿主可控。
  * [OUTPUT]: 提供可指定宿主与浏览器平台的输入框行为驱动器、样式、元素遍历与异步等待工具。
  * [POS]: composer 行为和布局测试共用的夹具，按测试隔离草稿与宿主回调。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import assert from 'node:assert/strict'
 import * as drafts from '../../src/features/sessions/drafts.ts'
+import * as composerHistory from '../../src/features/sessions/composer-history.ts'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import * as errors from '../../src/shared/errors.ts'
@@ -86,6 +87,7 @@ export function fixture({ platform = 'darwin', browserPlatform = '' } = {}) {
     '@/entities/image-preview/AttachmentImage': { AttachmentImage: 'AttachmentImage' },
     './skill-commands': skillModule.exports,
     './drafts': drafts,
+    './composer-history': composerHistory,
   }
   const load = (source: string) => {
     const module = { exports: {} as any }

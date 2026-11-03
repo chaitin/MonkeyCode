@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖工作区搜索条目的路径与类型，以及输入正文和选区位置。
+ * [OUTPUT]: 提供文件引用的查询、插入、补全与正文分段函数，以及 MentionQuery、MentionSegment 类型。
+ * [POS]: 会话输入与消息气泡共用的引用语法；只解析文本，文件存在性由搜索或读取入口校验。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import type { WorkspaceSearchEntry } from '@monkeyai/protocol'
 
 // 输入框里 `@路径` 的语法定在这里：@ 前是行首或空白；不带引号时到下一个空白为止，带引号时是 @"…"。

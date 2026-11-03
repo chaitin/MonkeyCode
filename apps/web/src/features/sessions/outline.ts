@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖协议轮次摘要、会话消息与滚动测量值。
+ * [OUTPUT]: 提供轮次条目、导航阈值与分页、刻度和当前位置的纯计算函数。
+ * [POS]: 对话大纲的数据层；合并远端轮次与本地新消息，DOM 测量交给 ConversationOutline。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import type { SessionOutlineEntry } from '@monkeyai/protocol'
 import type { ViewMessage } from './types'
 

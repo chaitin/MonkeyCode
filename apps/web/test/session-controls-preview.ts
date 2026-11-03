@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实输入框、工作台、首页和会话页及活动动效样式，以及隔离的模型与运行时夹具。
- * [OUTPUT]: 提供控件、home、session、session-creation、design-session 场景；media-models 提供媒体分类目录，idle 提供空闲会话；session-creation 用同一首条消息核对交接位置并通过预览事件完成创建；devices 支持开关、别名保存、many-devices 密集列表与 installer=ready，保留主题、语言、侧栏和 background 偏好恢复。
+ * [OUTPUT]: 提供控件、home、session、session-creation、design-session 场景；recall 演示三条输入的方向键浏览与编辑保护，发送只追加本机示例消息，attachment 可附普通文件；media-models 提供媒体分类目录，idle 提供空闲会话；session-creation 用同一首条消息核对交接位置并通过预览事件完成创建；devices 支持开关、别名保存、many-devices 密集列表与 installer=ready，保留主题、语言、侧栏和 background 偏好恢复。
  * [POS]: test 的浏览器验收入口；工作区目录返回完整空目录协议以支持真实五工具切换；真实页面只替换数据与宿主，背景验收在隔离浏览器中持久化。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -167,6 +167,21 @@ if (scene === 'home' || scene === 'session' || scene === 'session-creation' || s
     view.status = 'idle'
     view.messages = view.messages.slice(0, 1)
     view.queue = { paused: false, messages: [] }
+  } else if (params.has('recall')) {
+    view.title = '↑↓ 浏览三条输入 · 交互演示'
+    view.status = 'interrupted'
+    view.queue = { paused: false, messages: [] }
+    view.messages = [
+      { id: 'recall-first', role: 'user', at: Date.now() - 180_000, parts: [{ type: 'text', text: '给首页加一个任务输入框。' }] },
+      { id: 'recall-first-reply', role: 'assistant', at: Date.now() - 150_000, parts: [{ type: 'text', text: '首页已经放好任务输入框。' }] },
+      { id: 'recall-second', role: 'user', at: Date.now() - 120_000, parts: [{ type: 'text', text: '附件入口放在左上角，模型选择放在底部。' }] },
+      { id: 'recall-second-reply', role: 'assistant', at: Date.now() - 90_000, parts: [{ type: 'text', text: '附件和模型选择已按这个位置排列。' }] },
+      { id: 'recall-user', role: 'user', at: Date.now() - 60_000, parts: [
+        { type: 'text', text: '把首页输入框改成两行。\n保留现有的附件入口和模型选择。' },
+        ...(params.has('attachment') ? [{ type: 'file' as const, name: '需求说明.md', uri: 'file:///workspace/requirements.md' }] : []),
+      ] },
+      { id: 'recall-assistant', role: 'assistant', at: Date.now() - 30_000, parts: [{ type: 'text', text: '点进空输入框，连续按 ↑ 查看这三条输入，↓ 返回较新的内容。\n试着把“左上角”改成“右上角”，再按 ↓，修改后的文字会保留。\n点击正文定位或开始修改后就结束历史浏览，方向键恢复移动光标。\n\n这是本地交互演示，发送只更新示例对话。' }] },
+    ]
   }
   if (scene === 'design-session') {
     view.title = '设计任务输入区预览'
@@ -213,8 +228,15 @@ if (scene === 'home' || scene === 'session' || scene === 'session-creation' || s
         updateView({ queue: { ...current.queue!, messages: current.queue!.messages.filter(message => message.id !== request.id) } })
       }
     },
-    send: async (_id, text) => {
+    send: async (_id, text, files = []) => {
       const current = useSessions.getState().views[view.id]!
+      if (params.has('recall')) {
+        updateView({ status: 'idle', messages: [...current.messages,
+          { id: crypto.randomUUID(), role: 'user', at: Date.now(), parts: [{ type: 'text', text }, ...files.map(file => ({ type: 'file' as const, name: file.name, uri: file.uri, fileRef: file.fileRef }))] },
+          { id: crypto.randomUUID(), role: 'assistant', at: Date.now(), parts: [{ type: 'text', text: '已记录修改后的输入。再按 ↑，会取回刚刚发送的这一条。' }] },
+        ] })
+        return
+      }
       updateView({ queue: { ...current.queue!, messages: [...current.queue!.messages, { id: crypto.randomUUID(), text, attachments: [] }] } })
     },
     create: async (_cwd, text, options) => {

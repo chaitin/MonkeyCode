@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖协议技能命令、输入正文与选区位置。
+ * [OUTPUT]: 提供 SlashQuery、压缩命令常量，以及命令解析、补全、内置命令识别与候选排序函数。
+ * [POS]: 会话输入框的命令语法层；只计算文本和候选，技能启用与下载交给调用方。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import type { SkillCommand } from '@monkeyai/protocol'
 
 export interface SlashQuery { start: number; end: number; query: string }

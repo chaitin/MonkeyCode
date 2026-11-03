@@ -2,6 +2,9 @@
 
 > L2 | 父级: [guidelines.md](../../guidelines.md)
 
+输入框用 `data-history-browsing` 标记历史浏览状态。
+`ui/composer-layout.css` 在此状态保留画布与窄栏提示，并允许长文案换行。
+
 成员清单：
 
 - `ui/PickerSearchInput.tsx`：模型、能力菜单与设计资源选择器共用的搜索框；透传输入属性，containerClassName 指定外壳位置，检索与键盘导航由调用方控制。

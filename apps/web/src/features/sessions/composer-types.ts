@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 React 插槽与引用类型、宿主附件和会话协议。
- * [OUTPUT]: 提供 ComposerProps、ComposerHandle 与 ComposerActivity，约定页面向输入框注入的能力。
+ * [OUTPUT]: 提供 ComposerProps、ComposerHandle 与 ComposerActivity，约定页面向输入框注入的能力；inputHistory 提供本会话由新到旧的正文与附件。
  * [POS]: 会话输入框的类型边界；模型统一由 modelControl 注入，组件继续重导出原有公共类型。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -26,6 +26,8 @@ export interface ComposerProps {
   draftKey: string
   /** 已有会话的 id：编辑待发送消息时附件在会话工作区里，缩略图要经会话读取 */
   sessionId?: string
+  /** 页面确认区间已到最新后提供已加载的输入，由新到旧排列；只回填草稿。 */
+  inputHistory?: readonly { text: string; files: FileAttachment[] }[]
   modelControl: ReactNode
   capabilityControl?: (closeMenu: () => void, useSkill: () => void) => ReactNode
   /** 当前专家的常驻标识，紧跟「+」菜单；专家选择本身在菜单里 */

@@ -1,7 +1,8 @@
 /**
- * [INPUT]: 依赖 composer-types 的输入契约、草稿、宿主附件、队列文件身份、引用补全、useComposerLayout 与页面任务动作。
+ * [INPUT]: 依赖 composer-types 的输入契约与历史、composer-history 的浏览转换、草稿、宿主附件、队列文件身份、引用补全、useComposerLayout 与页面任务动作。
  * [OUTPUT]: 提供 ConversationComposer、ComposerHandle 与活动类型；Windows Ctrl+Enter 换行，Escape 按界面层级退出；等待用户选择而禁用输入时仍可停止当前轮；选中容器标签可叉掉，只把该容器 id 交给页面取消选中。创建任务、普通会话和画布外观都有无边框回形针入口，与右侧展开按钮同规格。普通会话的回形针与展开按钮占据顶部独立一行，光标和正文从下一行开始；创建任务和画布与类型标签同一行。附件缩略图另起一行并与入口左对齐。加号菜单不重复放添加附件。
  * [POS]: 模型选择统一由 modelControl 注入，不再提供独立媒体入口。会话输入区入口；首页三行、会话两行，类型、画布选区与附件共用顶部内容区，编辑排队消息时隐藏实时选区，叉掉不改草稿，页面标记展开区域。
+ * 空草稿按 ↑ 浏览输入历史，↑/↓ 选择更早或更新的输入；越过最新条目恢复浏览前空稿。输入、附件增删、点击定位、移走光标和失焦结束浏览，之后方向键只移动光标；输入法与候选菜单优先。输入区关联键盘提示，历史位置变化由礼貌播报区通知；浏览期间通过 data-history-browsing 保持提示可见，并优先于展开提示。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useId, useImperativeHandle, useRef, useState, useSyncExternalStore, type ClipboardEvent, type CSSProperties, type DragEvent, type KeyboardEvent } from 'react'
@@ -32,6 +33,7 @@ export type { ComposerActivity, ComposerHandle } from './composer-types'
 import '@/shared/ui/composer.css'
 
 import { emptyDraft, getDraft, peekDraft, saveDraft, type Draft } from './drafts'
+import { recallHistory, type ComposerHistory } from './composer-history'
 
 const isWindows = host.platform === 'win32' || (host.platform === 'web' && /Win/.test(navigator.platform))
 
@@ -52,6 +54,7 @@ function ComposerBody({
   ref,
   draftKey,
   sessionId,
+  inputHistory,
   modelControl,
   capabilityControl,
   expertControl,
@@ -92,6 +95,7 @@ function ComposerBody({
   const uploadsAvailable = windowTarget()?.transport !== 'relay' || uploadAvailability.remote && uploadAvailability.available
   const [draft, setDraft] = useState(() => getDraft(draftKey))
   const currentDraft = useRef(draft)
+  const recalledHistory = useRef<ComposerHistory | null>(null)
   const [picking, setPicking] = useState(false)
   const pickingRef = useRef(false)
   const [draggingFiles, setDraggingFiles] = useState(false)
@@ -107,6 +111,7 @@ function ComposerBody({
   const acquiringEdit = useRef<Promise<QueuedMessage> | null>(null)
   const [editReady, setEditReady] = useState(false)
   const input = useRef<HTMLTextAreaElement>(null)
+  const keyboardHintId = useId()
   const skillMenuId = useId()
   const [caret, setCaret] = useState(() => draft.text.length)
   const [selectionEnd, setSelectionEnd] = useState(() => draft.text.length)
@@ -176,6 +181,7 @@ function ComposerBody({
   }, [])
 
   const updateDraft = (next: Draft) => {
+    recalledHistory.current = null
     currentDraft.current = next
     saveDraft(draftKey, next)
     if (mounted.current) setDraft(next)
@@ -185,6 +191,7 @@ function ComposerBody({
     setSelectionEnd(text.length)
     queueMicrotask(() => { input.current?.focus(); input.current?.setSelectionRange(text.length, text.length) })
   }
+  const exitHistory = () => { if (recalledHistory.current) updateDraft({ ...currentDraft.current }) }
   const cancelEditing = async () => {
     const sent = currentDraft.current
     const editing = sent.editing
@@ -432,6 +439,9 @@ function ComposerBody({
     ...draft.files,
   ]
   const canSend = !disabled && !configuring && !submitting && !picking && (!draft.editing || editReady && editingHeld) && Boolean(draft.text.trim() || visibleFiles.length)
+  const recallEnabled = !newSession && !disabled && !configuring && !submitting && !picking && !draft.editing && !skillMenuOpen && !mentionMenuOpen
+  const canRecall = recallEnabled && !draft.text && !draft.files.length && inputHistory?.some(entry => entry.text || entry.files.length)
+  const browsing = recallEnabled ? recalledHistory.current : null
   const canvasLayout = newSession || appearance !== 'default'
   const inputRows = newSession ? 3 : 2
   const submit = async () => {
@@ -494,6 +504,8 @@ function ComposerBody({
   }
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.defaultPrevented || event.nativeEvent.isComposing || event.keyCode === 229) return
+    const field = event.currentTarget
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || ['ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown'].includes(event.key) || field.selectionStart !== draft.text.length || field.selectionEnd !== draft.text.length) exitHistory()
     if (isWindows && event.key === 'Enter' && event.ctrlKey && !event.altKey && !event.metaKey) {
       event.preventDefault()
       const field = event.currentTarget
@@ -532,6 +544,18 @@ function ComposerBody({
         return
       }
     }
+    // -- 只有浏览态接管方向键；任何编辑或定位动作都回到原生输入。 --
+    if (recallEnabled && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+      if (event.repeat) { if (recalledHistory.current) event.preventDefault(); return }
+      const next = recallHistory(currentDraft.current, recalledHistory.current, inputHistory, event.key === 'ArrowUp' ? 'older' : 'newer')
+      if (next) {
+        event.preventDefault()
+        updateDraft(next.draft)
+        recalledHistory.current = next.history
+        focusInput(next.draft.text)
+        return
+      }
+    }
     // -- 先退出当前浮层；收起后再次按 Esc 才取消编辑或停止任务。 --
     if (event.key === 'Escape' && expanded) { event.preventDefault(); setExpanded(false); return }
     if (event.key === 'Escape' && currentDraft.current.editing) { event.preventDefault(); void cancelEditing(); return }
@@ -543,6 +567,11 @@ function ComposerBody({
     }
   }
   const shortcut = 'Enter'
+  const keyboardHint = browsing ? t(browsing.index === 0 ? 'composer.historyNewestHint' : 'composer.historyHint', { index: browsing.index + 1, count: browsing.entries.length })
+    : expanded ? `Esc ${t('composer.collapseInput')}`
+    : draft.editing ? t('session.queue.editHint')
+    : canRecall ? t('composer.recallHint')
+    : running ? t('session.queue.hint') : t('composer.keyboardHint', { shortcut })
   const currentActivity = activity ?? (running ? 'running' : newSession && submitting ? 'creating' : configuring ? 'configuring' : undefined)
   const activeWork = currentActivity === 'preparing' || currentActivity === 'uploading' || currentActivity === 'submitting' || currentActivity === 'running' || currentActivity === 'creating' || currentActivity === 'configuring' || currentActivity === 'compacting'
   const canvasSelection = !draft.editing && selectedCanvasNodes.length > 0 ? (
@@ -631,7 +660,7 @@ function ComposerBody({
   )
 
   return (
-    <div className="conversation-composer" data-new-session={newSession || undefined} data-appearance={appearance} data-canvas-layout={canvasLayout || undefined} data-expanded={expanded || undefined} data-activity={currentActivity} data-dragging-files={draggingFiles || undefined} onDragEnter={onDragEnter} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
+    <div className="conversation-composer" data-new-session={newSession || undefined} data-appearance={appearance} data-canvas-layout={canvasLayout || undefined} data-expanded={expanded || undefined} data-history-browsing={Boolean(browsing) || undefined} data-activity={currentActivity} data-dragging-files={draggingFiles || undefined} onDragEnter={onDragEnter} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
       {(activitySlot || currentActivity) && <div className="composer-status">
         <div className="composer-status-content">{activitySlot ?? <div className="composer-activity" role="status" aria-live="polite" aria-atomic="true">
           {/* 不挂转圈。任务运行中动的是回复末尾的活动行，这里只放文字；创建、准备、压缩这些还没有活动行的进行态让文字扫光；
@@ -670,6 +699,7 @@ function ComposerBody({
               style={{ '--composer-input-rows': inputRows, height: 'auto' } as CSSProperties}
               placeholder={placeholder ?? t(searchFiles ? 'composer.placeholderMention' : 'composer.placeholder')}
               aria-label={draft.editing ? t('session.queue.editMessage') : t(newSession ? 'home.taskDescription' : 'session.composer')}
+              aria-describedby={keyboardHintId}
               aria-autocomplete="list"
               aria-controls={skillMenuOpen ? skillMenuId : mentionMenuOpen ? mentionMenuId : undefined}
               aria-activedescendant={skillMenuOpen ? (commands.length && !skillsLoading ? skillMenuId + '-' + selectedSkill : undefined) : mentionMenuOpen && mentionEntries.length ? mentionMenuId + '-' + selectedMention : undefined}
@@ -690,7 +720,8 @@ function ComposerBody({
                 syncMentionSearch(event.currentTarget.value, event.currentTarget.selectionStart, event.currentTarget.selectionEnd)
               }}
               onFocus={() => { setFocused(true); syncMentionSearch(currentDraft.current.text, caret, selectionEnd) }}
-              onBlur={() => { setFocused(false); mentionSearch.current?.cancel() }}
+              onPointerDown={exitHistory}
+              onBlur={() => { exitHistory(); setFocused(false); mentionSearch.current?.cancel() }}
               onKeyDown={onKeyDown}
               onPaste={onPaste}
               autoFocus
@@ -746,7 +777,7 @@ function ComposerBody({
           {newSession && <div className="composer-project">
             {workspaceControl}
           </div>}
-          <span className="composer-key-hint">{expanded ? `Esc ${t('composer.collapseInput')}` : draft.editing ? t('session.queue.editHint') : running ? t('session.queue.hint') : t('composer.keyboardHint', { shortcut })}</span>
+          <span id={keyboardHintId} className="composer-key-hint" aria-live="polite" aria-atomic="true">{keyboardHint}</span>
         </div>
       </div>
     </div>

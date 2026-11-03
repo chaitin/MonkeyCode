@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖浏览器、计费与设置模块的中文文案。
- * [OUTPUT]: 提供中文界面资源、单操作技术详情分组与批次记录名称、内置专家悬停名称；专家切换保留任务，未知结果提供恢复说明，提供带会话归属的工具菜单与工作台布局操作。
+ * [OUTPUT]: 提供中文界面资源、单操作技术详情分组与批次记录名称、内置专家悬停名称；专家切换保留任务，未知结果提供恢复说明，提供带会话归属的工具菜单与工作台布局操作，以及输入历史位置、前后浏览与返回空草稿提示。
  * [POS]: 全局中文界面文案，聚合浏览器、计费与设置模块文本。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -495,6 +495,9 @@ export default {
     placeholder: '描述任务，或输入 / 使用技能…',
     placeholderMention: '描述任务，输入 / 使用技能，@ 引用文件…',
     keyboardHint: '{{shortcut}} 发送 · Shift Enter 换行',
+    recallHint: '↑ 浏览输入历史 · Enter 发送',
+    historyHint: '历史 {{index}}/{{count}} · ↑ 更早 · ↓ 更新',
+    historyNewestHint: '历史 {{index}}/{{count}} · ↑ 更早 · ↓ 返回空草稿',
     nextMessage: '可以先写下一条消息',
     permissions: '执行权限',
     switchMode: '点击切换为「{{mode}}」',
