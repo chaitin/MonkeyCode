@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实工作台、账户菜单、主题 Provider、积分夹具和隔离 Chromium。
- * [OUTPUT]: 验证冰川蓝账号行悬停、键盘聚焦与展开高亮可见，四种主题账户卡片完整展开，冰川蓝与磨砂灰相互切换无多余滚动条，窄矮窗口可滚动到底，五项主题菜单保留；有积分数据也不展示积分区，打开菜单不读取积分。
+ * [OUTPUT]: 验证账号行外扩高亮底边与右侧面板对齐，冰川蓝账号行悬停、键盘聚焦与展开高亮可见，四种主题账户卡片完整展开，冰川蓝与磨砂灰相互切换无多余滚动条，窄矮窗口可滚动到底，五项主题菜单保留；有积分数据也不展示积分区，打开菜单不读取积分。
  * [POS]: node apps/web/test/sidebar-account-menu.browser.mjs；只访问本机夹具，截图保存临时目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -52,6 +52,15 @@ try {
     })
     const trigger = page.locator('.sidebar-user-button')
     const menu = page.locator('.sidebar-account-card[role="menu"]')
+    const alignment = await trigger.evaluate(node => {
+      const highlight = getComputedStyle(node, '::before')
+      const panel = document.querySelector('.workspace-stage-card')
+      return {
+        accountBottom: node.getBoundingClientRect().bottom - parseFloat(highlight.bottom),
+        panelBottom: panel.getBoundingClientRect().bottom,
+      }
+    })
+    assert.ok(Math.abs(alignment.accountBottom - alignment.panelBottom) <= 1, `${name}：账号行高亮底边与右侧面板对齐 ${JSON.stringify(alignment)}`)
     const checkAccountHighlight = async (state) => {
       if (theme !== 'century-blue' || withWallpaper) return
       const colors = await trigger.evaluate(node => ({
