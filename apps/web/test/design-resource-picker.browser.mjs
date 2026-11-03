@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实资源客户端、目录适配、MCP 界面边界、选择器、基础与主题 CSS、Playwright。
- * [OUTPUT]: 验证四主题搜索框聚焦前后不重复绘制、云端空字段补齐、缩略图及选中预览；图片设计的真实选择与发送携带两项标签，清空不回填历史；可选实测公开或云端目录。
+ * [OUTPUT]: 验证两类弹层在覆盖式与占位式滚动条下右缘对齐、滚动及内容留白，四主题搜索框聚焦前后不重复绘制、云端空字段补齐、缩略图及选中预览；图片设计的真实选择与发送携带两项标签，清空不回填历史；可选实测公开或云端目录。
  * [POS]: node apps/web/test/design-resource-picker.browser.mjs；默认离线，MONKEYAI_RESOURCE_LIVE=1 使用公开目录；MONKEYAI_RESOURCE_CLOUD_TOKEN_URL 仅从本机取得内存凭据做云端只读验收，不记录凭据。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -105,9 +105,46 @@ const server = await createServer({ root, cacheDir: resolve(output, 'vite-cache'
 await server.listen()
 const executable = [process.env.CHROME_PATH, chromium.executablePath(), '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find(path => path && existsSync(path))
 let browser
+async function checkScrollEdge(page, resource) {
+  const list = page.locator('.design-resource-list')
+  await list.evaluate(el => { el.style.maxHeight = '48px' })
+  for (const scrollbarWidth of [0, 12]) {
+    const style = await page.addStyleTag({ content: '.design-resource-list { scrollbar-width: auto; scrollbar-color: auto; } .design-resource-list::-webkit-scrollbar { width: ' + scrollbarWidth + 'px; }' })
+    await list.evaluate(el => { el.scrollTop = 0 })
+    const geometry = await list.evaluate(el => {
+      const panel = el.closest('.design-resource-panel')
+      const search = panel.querySelector('.capability-search')
+      const card = el.querySelector('.design-resource-item')
+      const rect = el.getBoundingClientRect()
+      return {
+        rightGap: panel.getBoundingClientRect().right - rect.right,
+        border: parseFloat(getComputedStyle(panel).borderRightWidth),
+        leftGap: card.getBoundingClientRect().left - search.getBoundingClientRect().left,
+        padding: parseFloat(getComputedStyle(el).paddingRight),
+        gutter: el.offsetWidth - el.clientWidth,
+        overflowX: el.scrollWidth - el.clientWidth,
+        overflowY: el.scrollHeight - el.clientHeight,
+      }
+    })
+    assert.ok(Math.abs(geometry.rightGap - geometry.border) < 1, resource + '：滚动区域右缘必须贴到弹窗内边缘')
+    assert.ok(Math.abs(geometry.leftGap) < 1, '卡片仍与搜索框左侧对齐')
+    assert.equal(geometry.padding, 12, '滚动区域内部保留卡片右侧留白')
+    assert.equal(geometry.gutter, scrollbarWidth, '确认分别覆盖不占位和占位式滚动条')
+    assert.ok(geometry.overflowX <= 1, '不能引入横向溢出')
+    assert.ok(geometry.overflowY > 0, '必须用实际溢出内容验收滚动')
+    const searchBefore = await page.locator('.design-resource-panel .capability-search').boundingBox()
+    const box = await list.boundingBox()
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    await page.mouse.wheel(0, 160)
+    await page.waitForFunction(() => document.querySelector('.design-resource-list').scrollTop > 0)
+    assert.deepEqual(await page.locator('.design-resource-panel .capability-search').boundingBox(), searchBefore, '滚动列表不能带走搜索框')
+    await style.evaluate(el => el.remove())
+  }
+  await list.evaluate(el => { el.style.removeProperty('max-height'); el.scrollTop = 0 })
+}
 try {
   assert.ok(executable, '未找到 Chromium，可设置 CHROME_PATH')
-  browser = await chromium.launch({ executablePath: executable, headless: true })
+  browser = await chromium.launch({ executablePath: executable, headless: true, ignoreDefaultArgs: ['--hide-scrollbars'] })
   const failures = []
   for (const theme of ['light', 'dark', 'century-blue', 'textured-gray']) for (const width of [1006, 390]) for (const resource of ['design-system', 'style']) {
     const page = await browser.newPage({ viewport: { width, height: 700 } })
@@ -158,9 +195,14 @@ try {
     }
     const panel = await page.locator('.design-resource-panel').boundingBox()
     assert.ok(panel.x >= 0 && panel.x + panel.width <= width, '窄屏面板不能越出视口')
+    await checkScrollEdge(page, resource)
     await page.screenshot({ path: resolve(output, resource + '-' + theme + '-' + width + '.png') })
     await cards.first().click()
     await page.locator(resource === 'design-system' ? '.design-resource-selected-colors i' : '.design-resource-selected-preview').first().waitFor()
+    await page.locator('.design-resource-trigger').click()
+    await cards.first().waitFor()
+    await page.locator('.design-resource-clear').waitFor()
+    await checkScrollEdge(page, resource)
     await page.close()
   }
   for (const theme of ['light', 'dark']) for (const width of [1006, 390]) {
