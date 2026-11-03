@@ -256,10 +256,12 @@ test('创建任务的展开按钮只在悬停、键盘聚焦或已展开时出�
   }
 })
 
-test('创建任务的专家显示名字，设计参数只留图标，模型名和思考深度不被截断', () => {
+test('创建任务的专家显示常规字重的名字，加号与设计参数图标同尺寸，模型名和思考深度不被截断', () => {
   const css = readFileSync(new URL('../src/pages/home.css', import.meta.url), 'utf8')
   assert.doesNotMatch(css, /\.composer-expert-name[^{}]*\{[^}]*display:\s*none/, '专家名不再被首页收掉，只按窄栏规则让位')
-  assert.match(css, /\.new-session-entry \.composer-toolbar \.composer-expert \{[^}]*height:\s*32px;[^}]*font-size:\s*var\(--text-sm\);/s)
+  assert.match(css, /\.new-session-entry \.composer-toolbar \.composer-expert \{[^}]*height:\s*32px;[^}]*font-size:\s*var\(--text-sm\);\s*font-weight:\s*var\(--weight-regular\);/s, '专家名常规字重，不压过正文')
+  assert.match(css, /\.new-session-entry \.composer-toolbar :is\(\.composer-options-icon, \.design-resource-compact-icon\) \{\s*width:\s*16px;\s*height:\s*16px;/, '加号与设计参数图标同为 16px')
+  assert.match(css, /\.new-session-entry \.composer-toolbar \.composer-options \{\s*width:\s*32px;\s*height:\s*32px;/)
   assert.match(css, /\.new-session-entry \.design-resource-picker\[data-compact\] \.design-resource-compact-icon \{\s*display:\s*block;/)
   assert.match(css, /\.new-session-entry \.composer-model \{\s*max-width:\s*none;/)
   assert.match(css, /\.new-session-entry \.composer-model-name \{[^}]*overflow:\s*visible;/s)
