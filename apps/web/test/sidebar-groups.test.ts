@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖侧栏组件、项目投影、本机窗口目标与 DOM 替身。
- * [OUTPUT]: 验证已确认的通用与设计专家保留各自内置头像、置顶、归档、未打开任务的后台运行圆点、折叠项目的状态圆点合成、项目键盘排序，以及放大镜打开搜索弹窗和它的显隐。保留画布不单独换成设计头像。
+ * [OUTPUT]: 验证已确认的通用与设计专家保留各自内置头像、置顶、归档、未打开任务的后台运行圆点、折叠项目的状态圆点合成、项目键盘排序，以及放大镜打开搜索弹窗和它的显隐。保留画布不单独换成设计头像；归档时间在行内按内容占位。
  * [POS]: 宿主与界面边界的行为回归；依赖由测试替身注入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -119,7 +119,7 @@ test('pinned sessions lead, archived ones collapse at the bottom, and projects r
   await click(archivedLabel)
   assert.equal(archivedLabel.getAttribute('aria-expanded'), 'true')
   assert.equal(link('d')!.getAttribute('data-archived'), 'true')
-  assert.ok(link('d')!.parentElement!.querySelector('.sidebar-archived-time'), 'archived rows show a time')
+  assert.ok(link('d')!.querySelector('.sidebar-archived-time'), 'archived time is inside the row link so its actual width reserves space')
   assert.equal(link('a')!.parentElement!.querySelector('.sidebar-archived-time'), null, 'unarchived rows do not show the archive time')
   assert.equal(menuItem('d', 'nav.unarchive').disabled, false)
   assert.equal([...link('d')!.parentElement!.querySelectorAll('button')].some(node => node.textContent === 'nav.pin'), false, 'archived rows offer no pin')

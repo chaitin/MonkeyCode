@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖会话与项目投影、SidebarBrand、DeviceSwitcher、SidebarUserMenu、名称表单、搜索弹窗开关和壳层传入的宽度保存回调。
- * [OUTPUT]: 任务列表滚动时显示滚动条，停止 600ms 后隐藏；提供设备切换、搜索与会话导航，未打开任务也展示后台运行标记，远程设计执行置灰但允许只读查看；设备与新建会话展开后共用一列图标、一列文字；会话工具由各自页头承载；新建入口仅展示图标与名称，点击请求聚焦输入框；会话行在 28px 槽位内展示当前执行专家，设计头像 20px，其余头像 24px，悬停时长标题在行内向左滚动，不展示悬浮信息卡，鼠标移到另一条对话上时之前打开的菜单收起；归档行右侧展示归档时间，鼠标停在时间上才换成三个点；提供项目操作、批量选择、底部账号卡片与侧栏调宽。调宽手柄只留无障碍名称，不挂 title，避免系统提示盖住主题。
+ * [OUTPUT]: 任务列表滚动时显示滚动条，停止 600ms 后隐藏；提供设备切换、搜索与会话导航，未打开任务也展示后台运行标记，远程设计执行置灰但允许只读查看；设备与新建会话展开后共用一列图标、一列文字；会话工具由各自页头承载；新建入口仅展示图标与名称，点击请求聚焦输入框；会话行在 28px 槽位内展示当前执行专家，设计头像 20px，其余头像 24px，悬停时长标题在行内向左滚动，不展示悬浮信息卡，鼠标移到另一条对话上时之前打开的菜单收起；归档行右侧按时间实际宽度占位，鼠标停在时间上才换成三个点；提供项目操作、批量选择、底部账号卡片与侧栏调宽。调宽手柄只留无障碍名称，不挂 title，避免系统提示盖住主题。
  * [POS]: 工作台侧栏组合层；品牌展示、底部账号卡片与项目名称表单由子组件承担，搜索本身在 SearchDialog 弹窗里。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -790,11 +790,11 @@ function SessionSidebarItem({ session: s, pathname, selected, selecting, menuOpe
         </span>
         <span className="sidebar-title"><span>{label}</span></span>
         {remoteReadOnly && <span className="shrink-0 text-xs">{t('design.remoteReadOnly')}</span>}
+        {archivedTime && <span className="sidebar-archived-time">{archivedTime}</span>}
       </SidebarMenuButton>
       {/* 状态点和 ⋯ 共用行尾同一个槽位：平时是状态点，鼠标浮上来或菜单展开时换成 ⋯。
           槽位由 CSS 常驻留出，所以有没有状态点，标题的右边缘都在同一条线上。 */}
       {status && <span className="sidebar-status"><SessionStatusBadge status={status} compact pulse /></span>}
-      {archivedTime && <span className="sidebar-archived-time">{archivedTime}</span>}
       <DropdownMenu open={actionOpen} onOpenChange={onActionOpenChange}>
         <DropdownMenuTrigger render={<SidebarMenuAction showOnHover aria-label={t('nav.rename')} />}>
           <HugeiconsIcon icon={MoreHorizontalIcon} size={16} />

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖共享侧栏组件结构、壳层类名与主题令牌。
- * [OUTPUT]: 任务列表仅滚动时显示细滚动条，停止后隐藏且不改变列表宽度，兼容旧内核与窄屏抽屉。定义右缘居中、仅悬停和拖动时显示的短圆角调宽手柄、品牌图标与产品名、团队名对齐、侧栏折叠、悬停浮层边界、会话状态、项目操作、菜单与账号行布局。浅色手柄用辅助字色；冰川蓝用同一档中灰。深色和磨砂灰不用浅字色，避免在深底上铺一层灰白，改用比侧栏底亮一截的中灰。不弹系统提示。产品名 16px、团队名 11px，缺少团队名时产品名字号不变；导航和项目行 15px，会话标题 13px，分组标题 13px，会话行之间不留空隙，长标题悬停时在行内滚动。设备、新建会话和工具入口展开后图标与文字各成一列。归档行右侧常驻时间，宽屏下三个点只在时间被指到时出现。账号头像展开后仍是 28px，头像槽位和文字与会话列表左对齐，收起时头像居中，底部账号行的外扩高亮与右侧面板底边对齐，基础主题上移 2px，冰川蓝和磨砂灰上移 8px。账号行悬停和打开时的高亮是圆角矩形，四边都比这一行多 4px，文字和头像外面都有一圈。
+ * [OUTPUT]: 任务列表仅滚动时显示细滚动条，停止后隐藏且不改变列表宽度，兼容旧内核与窄屏抽屉。定义右缘居中、仅悬停和拖动时显示的短圆角调宽手柄、品牌图标与产品名、团队名对齐、侧栏折叠、悬停浮层边界、会话状态、项目操作、菜单与账号行布局。浅色手柄用辅助字色；冰川蓝用同一档中灰。深色和磨砂灰不用浅字色，避免在深底上铺一层灰白，改用比侧栏底亮一截的中灰。不弹系统提示。产品名 16px、团队名 11px，缺少团队名时产品名字号不变；导航和项目行 15px，会话标题 13px，分组标题 13px，会话行之间不留空隙，长标题悬停时在行内滚动。设备、新建会话和工具入口展开后图标与文字各成一列。归档行右侧按时间实际宽度占位，标题只保留 8px 渐隐，宽屏下三个点只在时间被指到时出现。账号头像展开后仍是 28px，头像槽位和文字与会话列表左对齐，收起时头像居中，底部账号行的外扩高亮与右侧面板底边对齐，基础主题上移 2px，冰川蓝和磨砂灰上移 8px。账号行悬停和打开时的高亮是圆角矩形，四边都比这一行多 4px，文字和头像外面都有一圈。
  * [POS]: 工作台侧栏样式；业务状态由壳层组件传入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -372,7 +372,7 @@ html.dark:not([data-theme]) {
   inherits: true;
   initial-value: 0px;
 }
-.app-sidebar .sidebar-title {
+:is(.app-sidebar, [data-mobile='true']) .sidebar-title {
   /* 淡出区间：距右边 fade 处开始淡，到 clear 处彻底没有。平时一直淡到行尾；hover 时 ⋯ 压住最后 16px，
      文字必须在够到它之前就透明——半透明的字叠在图标上，字和图标就都看不清了。 */
   --sidebar-title-fade: 26px;
@@ -386,7 +386,7 @@ html.dark:not([data-theme]) {
   mask-image: linear-gradient(to right, #000 calc(100% - var(--sidebar-title-fade)), transparent calc(100% - var(--sidebar-title-clear)));
   transition: --sidebar-title-fade 200ms ease, --sidebar-title-clear 200ms ease;
 }
-.app-sidebar .sidebar-title > span {
+:is(.app-sidebar, [data-mobile='true']) .sidebar-title > span {
   display: inline-block;
   transition: transform 180ms ease;
 }
@@ -722,18 +722,18 @@ html.dark:not([data-theme]) {
 }
 
 /* 归档组：标题可折叠，行降低对比；项目行可拖动排序 */
-.app-sidebar .sidebar-archived-toggle {
+:is(.app-sidebar, [data-mobile='true']) .sidebar-archived-toggle {
   width: 100%;
   cursor: pointer;
   border: 0;
   background: transparent;
 }
-.app-sidebar .sidebar-archived-toggle > svg {
+:is(.app-sidebar, [data-mobile='true']) .sidebar-archived-toggle > svg {
   width: 11px;
   height: 11px;
   transition: transform 120ms;
 }
-.app-sidebar .sidebar-archived-toggle[aria-expanded='true'] > svg {
+:is(.app-sidebar, [data-mobile='true']) .sidebar-archived-toggle[aria-expanded='true'] > svg {
   transform: rotate(90deg);
 }
 .app-sidebar [data-sidebar='menu-button'][data-archived] {
@@ -761,59 +761,62 @@ html.dark:not([data-theme]) {
 
 /* 归档组是次要内容：会话行更矮、行距更紧，字号仍与其它会话一致，文件夹行不变。
    行尾常驻归档时间。三个点不跟整行悬停出现，只在鼠标停到时间上、键盘落到这一行或菜单展开时顶上来，时间让开。 */
-.app-sidebar .sidebar-archived [data-slot='sidebar-menu'] {
+:is(.app-sidebar, [data-mobile='true']) .sidebar-archived [data-slot='sidebar-menu'] {
   gap: 0;
 }
-.app-sidebar .sidebar-archived [data-sidebar='menu-button']:not(.sidebar-folder-toggle) {
+:is(.app-sidebar, [data-mobile='true']) .sidebar-archived [data-sidebar='menu-button']:not(.sidebar-folder-toggle) {
   height: 26px;
 }
-.app-sidebar .sidebar-archived .sidebar-session > [data-sidebar='menu-button'] {
-  padding-right: 76px;
+:is(.app-sidebar, [data-mobile='true']) .sidebar-archived .sidebar-session > [data-sidebar='menu-button'] {
+  gap: 4px;
+  padding-right: 8px;
 }
-.app-sidebar .sidebar-archived .sidebar-archived-time {
-  position: absolute;
-  top: 0;
-  right: 8px;
-  z-index: 1;
+/* 时间已在行内占位，标题不再为浮动菜单重复让位；悬停也沿用短渐隐。 */
+:is(.app-sidebar, [data-mobile='true']) .sidebar-archived .sidebar-session > [data-sidebar='menu-button']:has(> .sidebar-archived-time) > .sidebar-title {
+  --sidebar-title-fade: 8px;
+  --sidebar-title-clear: 0px;
+}
+:is(.app-sidebar, [data-mobile='true']) .sidebar-archived .sidebar-archived-time {
   display: flex;
+  flex-shrink: 0;
+  min-width: 20px;
   height: 100%;
+  justify-content: flex-end;
   align-items: center;
   color: var(--muted-foreground);
   font-size: 11px;
   line-height: 1;
   white-space: nowrap;
 }
-.app-sidebar .sidebar-archived [data-sidebar='menu-action'] {
+:is(.app-sidebar, [data-mobile='true']) .sidebar-archived [data-sidebar='menu-action'] {
   z-index: 2;
 }
 @media (width >= 48rem) {
-  .app-sidebar .sidebar-archived [data-sidebar='menu-action'] {
+  :is(.app-sidebar, [data-mobile='true']) .sidebar-archived [data-sidebar='menu-action'] {
     opacity: 0;
   }
 }
-.app-sidebar .sidebar-archived .sidebar-session:is(
+:is(.app-sidebar, [data-mobile='true']) .sidebar-archived .sidebar-session:is(
   :has(.sidebar-archived-time:hover),
   :has(> [data-sidebar='menu-button']:focus-visible),
   :has(> [data-sidebar='menu-action']:is(:hover, :focus-visible, [aria-expanded='true']))
 ) > [data-sidebar='menu-action'] {
   opacity: 1;
 }
-.app-sidebar .sidebar-archived .sidebar-session:is(
+:is(.app-sidebar, [data-mobile='true']) .sidebar-archived .sidebar-session:is(
   :has(.sidebar-archived-time:hover),
+  :has(> [data-sidebar='menu-button']:focus-visible),
   :has(> [data-sidebar='menu-action']:is(:hover, :focus-visible, [aria-expanded='true']))
-) > .sidebar-archived-time {
+) .sidebar-archived-time {
   opacity: 0;
 }
-.app-sidebar .sidebar-archived [data-sidebar='menu-action'],
-.app-sidebar .sidebar-archived .sidebar-status {
+:is(.app-sidebar, [data-mobile='true']) .sidebar-archived [data-sidebar='menu-action'],
+:is(.app-sidebar, [data-mobile='true']) .sidebar-archived .sidebar-status {
   top: 3px;
 }
 @media (width < 48rem) {
-  .app-sidebar .sidebar-archived .sidebar-session > [data-sidebar='menu-button'] {
-    padding-right: 100px;
-  }
-  .app-sidebar .sidebar-archived .sidebar-archived-time {
-    right: 28px;
+  :is(.app-sidebar, [data-mobile='true']) .sidebar-archived .sidebar-session > [data-sidebar='menu-button'] {
+    padding-right: 28px;
   }
 }
 
