@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖宿主能力、会话投影、操作恢复、品牌状态、导航、工作区面板、搜索、退出与凭证配置弹窗。
- * [OUTPUT]: 普通与设计任务共用悬浮展开的五工具导航，排序仅用独立小手柄，切换工具替换当前面板且终端只在显式打开时创建。提供无额外工具标题的工作台布局与窗口标题同步，远程画布启用入口置灰；创建中与普通会话共用圆角容器，普通任务右侧组合独立工具，设计任务在主区复用同一布局。
+ * [INPUT]: 依赖宿主能力、会话投影、操作恢复、品牌状态、顶部设备入口、导航、工作区面板、搜索、退出与凭证配置弹窗。
+ * [OUTPUT]: 普通与设计任务共用悬浮展开的五工具导航，排序仅用独立小手柄，切换工具替换当前面板且终端只在显式打开时创建。提供顶部设备入口、无额外工具标题的工作台布局与窗口标题同步，远程画布启用入口置灰；创建中与普通会话共用圆角容器，普通任务右侧组合独立工具，设计任务在主区复用同一布局。
  * [POS]: 已登录页面的组合根；标题与退出等待生命周期独立于侧栏、设置是否挂载。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -16,6 +16,7 @@ import { host, windowTarget } from '@/services/host'
 import { usePrefs } from '@/shared/prefs/store'
 import { useContextPanel } from '@/features/workspace/useContextPanel'
 import { AppSidebar } from './AppSidebar'
+import { DeviceSwitcher } from './DeviceSwitcher'
 import { GlobalHotkeys } from './GlobalHotkeys'
 import { SearchDialog } from './SearchDialog'
 import { WorkbenchPanels } from '@/features/workspace/WorkbenchPanels'
@@ -83,6 +84,7 @@ export function AppShell() {
       onOpenChange={(open) => update({ sidebarOpen: open })}
     >
       <GlobalHotkeys />
+      <DeviceSwitcher />
       <AppSidebar onResize={(width) => update({ sidebarWidth: width })} />
       <SidebarInset className="app-viewport flex min-w-0 flex-col overflow-hidden">
         <OperationRecovery />

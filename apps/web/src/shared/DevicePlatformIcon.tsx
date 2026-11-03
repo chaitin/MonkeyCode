@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖设备上报的平台名、宿主平台名和 Hugeicons 系统图标。
  * [OUTPUT]: 提供 DevicePlatformIcon，统一系统标识、尺寸与无障碍名称；未知平台保留通用电脑图标。
- * [POS]: 设置设备列表与侧栏设备菜单共用的纯展示组件，不读取宿主或设备目录。
+ * [POS]: 设置设备列表与工作台设备菜单共用的纯展示组件，不读取宿主或设备目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { HugeiconsIcon } from '@hugeicons/react'

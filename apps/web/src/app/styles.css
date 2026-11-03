@@ -65,7 +65,7 @@ html[data-select-scope] :is(input, textarea, [contenteditable]:not([contentedita
   --chat-inline-code-bg: color-mix(in oklab, var(--muted) 40%, transparent);
 }
 
-/* 页面标题条：只负责拖动窗口，不放控件；颜色与侧栏一致。macOS 的红绿灯直接叠在上面，Windows / Linux 的按钮区颜色由桌面主进程按同一套主题值设置 */
+/* 页面标题条负责拖动与底色；AppShell 按窗口按钮位置叠放设备入口。macOS 红绿灯由系统绘制，Windows / Linux 按钮区由宿主跟随主题。 */
 .app-titlebar {
   position: fixed;
   inset: 0 0 auto;

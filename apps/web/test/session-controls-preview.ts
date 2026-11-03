@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实输入框、工作台、首页和会话页及活动动效样式，以及隔离的模型与运行时夹具。
- * [OUTPUT]: 提供控件、home、session、session-creation、design-session 场景；recall 演示三条输入的方向键浏览与编辑保护，发送只追加本机示例消息，attachment 可附普通文件；media-models 提供媒体分类目录，idle 提供空闲会话；session-creation 用同一首条消息核对交接位置并通过预览事件完成创建；devices 支持开关、别名保存、many-devices 密集列表与 installer=ready，保留主题、语言、侧栏和 background 偏好恢复。
+ * [OUTPUT]: 提供控件、home、session、session-creation、design-session 场景；recall 演示三条输入的方向键浏览与编辑保护，发送只追加本机示例消息，attachment 可附普通文件；media-models 提供媒体分类目录，idle 提供空闲会话；session-creation 用同一首条消息核对交接位置并通过预览事件完成创建；devices 支持 platform 宿主平台、device-name 长名称、single-device 单设备、device-list-failure 目录失败、开关、别名保存、many-devices 密集列表与 installer=ready，保留主题、语言、侧栏和 background 偏好恢复。
  * [POS]: test 的浏览器验收入口；工作区目录返回完整空目录协议以支持真实五工具切换；真实页面只替换数据与宿主，背景验收在隔离浏览器中持久化。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -28,7 +28,9 @@ installPreviewRuntime(request => {
   if (request.method === 'skill/list') return { skills: [] }
   return {}
 })
-window.monkeyai = { ...createBrowserHost(), kind: 'electron', platform: 'darwin',
+const platformParam = params.get('platform')
+const previewPlatform = platformParam === 'win32' || platformParam === 'linux' ? platformParam : 'darwin'
+window.monkeyai = { ...createBrowserHost(), kind: 'electron', platform: previewPlatform,
   getBranding: async () => ({ productName: 'MonkeyAI', workspaceName: '研发团队' }),
   getRuntimeEndpoint: async () => PREVIEW_ENDPOINT,
   pickFiles: async () => [], pickFolder: async () => '/workspace',
@@ -38,7 +40,7 @@ if (params.has('devices')) {
   const common = { serverId: '10000000-0000-4000-8000-000000000001', userId: '10000000-0000-4000-8000-000000000002' }
   previewUserId = common.userId
   const local: DeviceTarget = { ...common, machineId: '10000000-0000-4000-8000-000000000003', transport: 'local', name: 'MacBook Pro' }
-  const remote: DeviceTarget = { ...common, machineId: '10000000-0000-4000-8000-000000000004', transport: 'relay', name: 'Windows 工作站' }
+  const remote: DeviceTarget = { ...common, machineId: '10000000-0000-4000-8000-000000000004', transport: 'relay', name: params.get('device-name') || 'Windows 工作站' }
   const aliases = new Map<string, string>()
   const named = (target: DeviceTarget): DeviceTarget => ({ ...target, name: aliases.get(target.machineId) ?? target.name })
   const extra: RemoteDevice[] = ['m-dev', 'studio-MacBook-Pro.local', 'skylar10-client-production-node', 'DESKTOP-K4OOK11', 'MacBook-Pro-2019', 'm-dev'].map((name, index) => ({
@@ -55,12 +57,16 @@ if (params.has('devices')) {
       : { available: false, reason: 'download_not_configured' },
     downloadInstaller: async () => ({ saved: true, localCommand: 'chmod +x monkeyai-runtime && sudo ./monkeyai-runtime setup --server http://server.test' }),
     target: async () => params.get('device') === 'win' ? remote : local,
-    list: async () => ({ supported: true, serverId: common.serverId, devices: [
-      { target: named(local), platform: 'macos', arch: 'arm64', deploymentMode: 'desktop_managed', status: 'online', accessState: 'enabled', executionSupported: true, compatible: true },
-      { target: named(remote), platform: 'windows', arch: 'amd64', deploymentMode: 'desktop_managed', status: 'online', accessState: 'enabled', executionSupported: true, compatible: true },
-      { target: named({ ...remote, machineId: '10000000-0000-4000-8000-000000000005', name: 'Linux 开发机' }), platform: 'linux', arch: 'amd64', deploymentMode: 'standalone', status: document.documentElement.dataset.installedDeviceOnline === 'true' ? 'online' : 'offline', accessState: 'enabled', executionSupported: true, compatible: true },
-      ...(params.has('many-devices') ? extra.map(device => ({ ...device, target: named(device.target) })) : []),
-    ] }),
+    list: async () => {
+      if (params.has('device-list-failure') && document.documentElement.dataset.deviceListFailure !== 'false') throw new Error('remote_access_unavailable')
+      const devices: RemoteDevice[] = [
+        { target: named(local), platform: previewPlatform, arch: 'arm64', deploymentMode: 'desktop_managed', status: 'online', accessState: 'enabled', executionSupported: true, compatible: true },
+        { target: named(remote), platform: 'windows', arch: 'amd64', deploymentMode: 'desktop_managed', status: 'online', accessState: 'enabled', executionSupported: true, compatible: true },
+        { target: named({ ...remote, machineId: '10000000-0000-4000-8000-000000000005', name: 'Linux 开发机' }), platform: 'linux', arch: 'amd64', deploymentMode: 'standalone', status: document.documentElement.dataset.installedDeviceOnline === 'true' ? 'online' : 'offline', accessState: 'enabled', executionSupported: true, compatible: true },
+        ...(params.has('many-devices') ? extra.map(device => ({ ...device, target: named(device.target) })) : []),
+      ]
+      return { supported: true, serverId: common.serverId, devices: devices.filter(device => !params.has('single-device') || document.documentElement.dataset.additionalDevice === 'true' || device.target.transport === 'local') }
+    },
     rename: async (target, alias) => {
       if (document.documentElement.dataset.renameFailure === 'true') throw new Error('remote_access_unavailable')
       aliases.set(target.machineId, alias)

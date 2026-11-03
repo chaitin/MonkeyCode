@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实工作台预览、Vite、生产样式与 Chromium。
- * [OUTPUT]: 验证系统图标、打开按钮替代在线状态、必要状态的悬浮/键盘提示、紧凑设备列表、明暗与窄屏布局、键盘改名、失败重试、菜单刷新及安装流程；缺下载配置时无无效重试，ID 入口独立，保留等待与账号设置。
+ * [OUTPUT]: 验证顶部设备入口与窗口按钮分置两端、菜单边缘对齐、单设备隐藏与新增恢复、目录失败重试、窗口几何变化、缩放和四主题；保留状态、改名与安装回归。
  * [POS]: 手动界面回归：node apps/web/test/device-switcher.browser.mjs；仅使用合成账号和设备。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -32,13 +32,20 @@ try {
   const brand = await page.locator('.sidebar-brand').boundingBox()
   assert.ok(titlebar.height >= 32 && brand.y >= titlebar.height, 'native window controls must have space above the sidebar brand')
   const bounds = await local.boundingBox()
-  assert.ok(bounds.x < 256 && bounds.y < 110 && bounds.height <= 32, 'device entry belongs in the compact sidebar')
+  assert.ok(Math.abs(bounds.x + bounds.width - 1268) < 1 && bounds.y >= 0 && bounds.y + bounds.height <= titlebar.height, 'macOS device entry sits opposite the traffic lights')
+  assert.equal(await page.locator('.app-sidebar').getByRole('button', { name: /切换设备/ }).count(), 0)
   assert.equal(await page.locator('.app-viewport').getByRole('button', { name: /切换设备/ }).count(), 0)
   await page.screenshot({ animations: 'disabled', path: join(output, 'local-sidebar.png') })
   await local.click()
   const windows = page.getByRole('menuitemradio', { name: /Windows 工作站/ })
   await windows.waitFor()
-  assert.equal(await local.getByRole('img', { name: 'macOS', exact: true }).count(), 1)
+  assert.equal(await local.locator('.device-switcher-icon').count(), 1)
+  assert.equal(await page.getByRole('menuitemradio', { name: /这台电脑/ }).getByRole('img', { name: 'macOS', exact: true }).count(), 1)
+  await page.waitForFunction(() => {
+    const trigger = document.querySelector('.device-switcher-trigger').getBoundingClientRect()
+    const menu = document.querySelector('[role="menu"]').getBoundingClientRect()
+    return Math.abs(trigger.right - menu.right) < 1
+  })
   assert.equal(await windows.getByRole('img', { name: 'Windows', exact: true }).count(), 1)
   assert.equal(await page.getByRole('menuitemradio', { name: /Linux 开发机/ }).getByRole('img', { name: 'Linux', exact: true }).count(), 1)
   assert.equal(await page.getByRole('menuitemradio', { name: /这台电脑/ }).getAttribute('aria-checked'), 'true')
@@ -126,7 +133,7 @@ try {
   await page.goto(base + '&sidebar&device=win')
   const remote = page.getByRole('button', { name: '切换设备，当前为Windows 工作站' })
   await remote.waitFor()
-  await remote.getByRole('img', { name: 'Windows', exact: true }).waitFor()
+  assert.equal(await remote.getAttribute('title'), 'Windows 工作站')
   assert.equal(await page.getByRole('button', { name: '在新窗口打开' }).count(), 0)
   await remote.click()
   await page.getByRole('menuitem', { name: '管理设备…' }).waitFor()
@@ -142,15 +149,114 @@ try {
 
   await page.goto(base + '&device=win&dark')
   await remote.waitFor()
-  await remote.getByRole('img', { name: 'Windows', exact: true }).waitFor()
+  assert.equal(await remote.getAttribute('title'), 'Windows 工作站')
   await page.mouse.move(900, 650)
   await page.waitForFunction(() => document.querySelector('[data-slot="sidebar-container"]')?.getBoundingClientRect().width <= 50)
   const collapsed = await remote.boundingBox()
-  assert.ok(collapsed.width <= 40 && collapsed.x >= 0, 'collapsed device entry remains a usable sidebar icon')
+  assert.ok(Math.abs(collapsed.x + collapsed.width - 1268) < 1 && collapsed.y >= 0 && collapsed.y + collapsed.height <= 32, 'sidebar collapse preserves the device name at the window edge')
+  assert.match(await remote.innerText(), /Windows 工作站/)
   await page.screenshot({ animations: 'disabled', path: join(output, 'collapsed-dark.png') })
   await remote.click()
   await page.getByRole('menuitemradio', { name: /这台电脑/ }).click()
   assert.deepEqual(await page.evaluate(() => JSON.parse(document.documentElement.dataset.deviceAction)), { local: true })
+
+  const longName = '研发工作站用于项目与文档协作'.repeat(6)
+  for (const platform of ['darwin', 'win32', 'linux']) {
+    await page.setViewportSize({ width: 800, height: 700 })
+    await page.goto(base + '&sidebar&device=win&platform=' + platform + '&device-name=' + encodeURIComponent(longName))
+    const entry = page.getByRole('button', { name: '切换设备，当前为' + longName })
+    await entry.waitFor()
+    assert.equal(await entry.getAttribute('title'), longName)
+    for (const scale of [0.85, 1, 1.2]) {
+      await page.evaluate(value => document.documentElement.style.setProperty('--ui-scale', String(value)), scale)
+      const rect = await entry.boundingBox()
+      const safeInset = 150 / scale
+      const edge = 12 / scale
+      if (platform === 'darwin') {
+        assert.ok(Math.abs(rect.x + rect.width - 800 + edge) < 1 && rect.x >= safeInset, 'macOS device entry stays at the right edge and clears traffic lights')
+      } else {
+        assert.ok(Math.abs(rect.x - edge) < 1 && rect.x + rect.width <= 800 - safeInset, 'Windows and Linux device entries stay at the left edge and clear window buttons')
+      }
+      assert.ok(Math.abs(rect.height * scale - 28) < 0.1, 'titlebar control keeps its native size under UI scaling')
+      assert.equal(await entry.locator('span').evaluate(node => node.scrollWidth > node.clientWidth), true, 'long device names are truncated')
+    }
+    await entry.focus()
+    await page.keyboard.press('ArrowDown')
+    await page.getByRole('menu').waitFor()
+    await page.keyboard.press('Escape')
+    await page.waitForFunction(() => document.activeElement === document.querySelector('.device-switcher-trigger'))
+    assert.equal(await entry.evaluate(node => node === document.activeElement), true, 'Escape restores focus to the titlebar entry')
+    await page.screenshot({ animations: 'disabled', path: join(output, 'titlebar-' + platform + '.png') })
+  }
+
+  await page.goto(base + '&sidebar&single-device')
+  await page.getByRole('button', { name: '设置', exact: true }).click()
+  await page.getByRole('navigation', { name: '设置', exact: true }).getByRole('button', { name: '设备', exact: true }).click()
+  await page.locator('[data-device-row="local"]').waitFor()
+  assert.equal(await page.locator('[data-device-row]').count(), 1)
+  assert.equal(await page.locator('.device-switcher-trigger').count(), 0, 'a confirmed local-only account does not show a switcher')
+  await page.evaluate(() => { document.documentElement.dataset.additionalDevice = 'true' })
+  await page.getByRole('button', { name: '关闭设置', exact: true }).click()
+  await local.waitFor()
+  await page.evaluate(() => { delete document.documentElement.dataset.additionalDevice; window.dispatchEvent(new Event('focus')) })
+  await page.locator('.device-switcher-trigger').waitFor({ state: 'hidden' })
+
+  await page.goto(base + '&device=win&single-device')
+  await remote.waitFor()
+  assert.match(await remote.innerText(), /Windows 工作站/, 'remote workbenches always identify the execution device')
+
+  await page.goto(base + '&sidebar&device-list-failure')
+  await local.waitFor()
+  await local.click()
+  await page.getByRole('alert').waitFor()
+  await page.evaluate(() => { document.documentElement.dataset.deviceListFailure = 'false' })
+  await page.keyboard.press('Escape')
+  await local.click()
+  await page.getByRole('menuitemradio', { name: /Windows 工作站/ }).waitFor()
+  await page.getByRole('alert').waitFor({ state: 'hidden' })
+  await page.keyboard.press('Escape')
+
+  const geometryPage = await browser.newPage({ viewport: { width: 1000, height: 700 } })
+  geometryPage.on('pageerror', error => errors.push(error.message))
+  try {
+    await geometryPage.addInitScript(() => {
+      const overlay = Object.assign(new EventTarget(), {
+        visible: true,
+        getTitlebarAreaRect: () => new DOMRect(document.documentElement.dataset.controlsSide === 'right' ? 0 : 138, 0, innerWidth - 138, 32),
+      })
+      Object.defineProperty(navigator, 'windowControlsOverlay', { value: overlay, configurable: true })
+    })
+    await geometryPage.goto(base + '&platform=linux')
+    await geometryPage.locator('.device-switcher[data-side="right"]').waitFor()
+    await geometryPage.evaluate(() => {
+      document.documentElement.dataset.controlsSide = 'right'
+      navigator.windowControlsOverlay.dispatchEvent(new Event('geometrychange'))
+    })
+    await geometryPage.locator('.device-switcher[data-side="left"]').waitFor()
+    await geometryPage.getByRole('button', { name: /切换设备/ }).click()
+    await geometryPage.getByRole('menu').waitFor()
+    await geometryPage.waitForFunction(() => {
+      const trigger = document.querySelector('.device-switcher-trigger').getBoundingClientRect()
+      const menu = document.querySelector('[role="menu"]').getBoundingClientRect()
+      return Math.abs(trigger.left - menu.left) < 1
+    })
+  } finally { await geometryPage.close() }
+
+  for (const theme of ['light', 'dark', 'century-blue', 'textured-gray']) {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.goto(base + '&sidebar&background&theme=' + theme)
+    await local.waitFor()
+    const appearance = await local.evaluate(node => {
+      const style = getComputedStyle(node)
+      return { weight: style.fontWeight, regular: getComputedStyle(document.documentElement).getPropertyValue('--weight-regular').trim(), shadow: style.boxShadow, drag: style.getPropertyValue('-webkit-app-region') }
+    })
+    assert.equal(appearance.weight, appearance.regular, 'titlebar names keep the shared regular weight in every theme')
+    assert.equal(appearance.shadow, 'none', 'device entry stays flat in embossed themes')
+    assert.equal(appearance.drag, 'no-drag', 'the device entry accepts clicks inside the native drag strip')
+    const dragPoint = await page.evaluate(() => Boolean(document.elementFromPoint(innerWidth / 2 - 180, 16)?.closest('.app-titlebar')))
+    assert.equal(dragPoint, true, 'blank titlebar space remains draggable')
+    await page.screenshot({ animations: 'disabled', path: join(output, 'titlebar-' + theme + '.png') })
+  }
 
   for (const [label, viewport, query] of [
     ['devices-light', { width: 1280, height: 850 }, ''],
@@ -190,6 +296,7 @@ try {
   await manage.focus()
   await page.keyboard.press('Enter')
   await page.getByRole('menuitem', { name: '重命名', exact: true }).waitFor()
+  await page.waitForFunction(() => document.activeElement?.getAttribute('role') === 'menuitem')
   await page.keyboard.press('ArrowDown')
   await page.keyboard.press('Enter')
   await page.getByLabel('设备名称', { exact: true }).waitFor()

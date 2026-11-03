@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖设备目录状态、中英文文案与共享 Tooltip。
  * [OUTPUT]: 提供 DeviceStatus；仅需用户处理的状态显示一句恢复提示，按桌面与独立运行区分操作位置。
- * [POS]: 设备设置与侧栏菜单共用的状态展示，不发起连接或修改设备状态。
+ * [POS]: 设备设置与工作台设备菜单共用的状态展示，不发起连接或修改设备状态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useId } from 'react'

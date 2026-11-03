@@ -1,0 +1,77 @@
+/**
+ * [INPUT]: 依赖共享主题、原生标题栏占位、界面缩放与窗口按钮区域。
+ * [OUTPUT]: 提供窗口按钮对侧的设备入口、长名称截断和悬停、展开、键盘焦点样式。
+ * [POS]: DeviceSwitcher 的标题栏布局；保留原生覆盖区域，空白交给标题栏拖动，尺寸不随内容缩放。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+.device-switcher {
+  /* 原生按钮不随内容缩放。未知覆盖区域时，为三键预留 150 DIP。 */
+  --device-switcher-edge: calc(12px / var(--ui-scale, 1));
+  --device-switcher-free-width: min(
+    env(titlebar-area-width, 100vw),
+    calc(100vw - 150px / var(--ui-scale, 1))
+  );
+  position: fixed;
+  top: 0;
+  left: calc(env(titlebar-area-x, 0px) + var(--device-switcher-edge));
+  z-index: 32;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: max-content;
+  max-width: min(calc(280px / var(--ui-scale, 1)), max(0px, calc(var(--device-switcher-free-width) - 2 * var(--device-switcher-edge))));
+  height: var(--titlebar-height);
+  pointer-events: none;
+}
+
+.device-switcher[data-side='right'] {
+  left: auto;
+  right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + var(--device-switcher-edge));
+}
+
+.device-switcher-trigger {
+  display: flex;
+  align-items: center;
+  gap: calc(6px / var(--ui-scale, 1));
+  min-width: 0;
+  max-width: 100%;
+  height: calc(28px / var(--ui-scale, 1));
+  padding: 0 calc(9px / var(--ui-scale, 1));
+  border: 0;
+  border-radius: calc(7px / var(--ui-scale, 1));
+  background: transparent;
+  color: var(--muted-foreground);
+  font-family: inherit;
+  font-size: calc(13px / var(--ui-scale, 1));
+  font-weight: var(--weight-regular);
+  line-height: 1;
+  cursor: pointer;
+  pointer-events: auto;
+  -webkit-app-region: no-drag;
+}
+
+.device-switcher-trigger:is(:hover, [aria-expanded='true']) {
+  background: var(--sidebar-accent);
+}
+
+.device-switcher-trigger:focus-visible {
+  outline: calc(2px / var(--ui-scale, 1)) solid var(--ring);
+  outline-offset: calc(-2px / var(--ui-scale, 1));
+}
+
+.device-switcher-trigger:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.device-switcher-icon,
+.device-switcher-arrow {
+  flex: 0 0 auto;
+  width: calc(14px / var(--ui-scale, 1));
+  height: calc(14px / var(--ui-scale, 1));
+}
+
+.device-switcher-arrow {
+  width: calc(12px / var(--ui-scale, 1));
+  height: calc(12px / var(--ui-scale, 1));
+}
