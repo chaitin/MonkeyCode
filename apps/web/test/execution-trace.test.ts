@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实消息分组、工具摘要，以及隔离 Hook 状态的 AssistantMessage。
- * [OUTPUT]: 验证纯思考与混合思考均使用 18px 细线灯泡、思考默认不展示内容、运行中与历史均可点击展开全文、工具活动可随时收起且更新不重开，以及程序批次优先操作说明、单操作直接显示对象、多操作批次默认收起且点击后才显示子步骤；执行箭头位于完整标题后，不展示冗余状态文字，超过一项时在标题后在同一行的文字右下角以小号数字显示数量；操作图标区分真实工具类型与批次子操作，失败保留警告；单操作批次不重复标题、合并唯一技术详情并保留完整调用记录和导航；有无导航回调均优先保留说明，文件与网址独立导航并保留来源和详情。
+ * [OUTPUT]: 验证纯思考与混合思考均使用 18px Y 形灯丝矢量灯泡、思考默认不展示内容、运行中与历史均可点击展开全文、工具活动可随时收起且更新不重开，以及程序批次优先操作说明、单操作直接显示对象、多操作批次默认收起且点击后才显示子步骤；执行箭头位于完整标题后，不展示冗余状态文字，超过一项时在标题后在同一行的文字右下角以小号数字显示数量；操作图标区分真实工具类型与批次子操作，失败保留警告；单操作批次不重复标题、合并唯一技术详情并保留完整调用记录和导航；有无导航回调均优先保留说明，文件与网址独立导航并保留来源和详情。
  * [POS]: 会话执行过程的组件回归，不连接运行时或执行工具。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -546,12 +546,21 @@ test('live tools can stay manually collapsed across updates while thoughts remai
   const liveThought = renderThought()
   assert.equal(liveThought.props.open, false)
   assert.equal(elements(liveThought).some((node) => node.props?.className === 'running-node'), false)
-  assert.equal(elements(liveThought).find(node => node.props?.className === 'execution-thought-icon').props.icon, 'BulbIcon')
-  assert.equal(elements(liveThought).find(node => node.props?.className === 'execution-thought-icon').props.size, 18)
+  const thoughtIcon = elements(liveThought).find(node => node.type?.name === 'ThoughtIcon')
+  const thoughtSvg = thoughtIcon.type()
+  assert.equal(thoughtSvg.type, 'svg')
+  assert.equal(thoughtSvg.props.width, 18)
+  assert.equal(thoughtSvg.props.height, 18)
+  assert.equal(thoughtSvg.props.viewBox, '0 0 256 256')
+  assert.equal(thoughtSvg.props.fill, 'currentColor')
+  assert.equal(thoughtSvg.props['aria-hidden'], 'true')
+  assert.equal(thoughtSvg.props.className, 'execution-thought-icon')
+  assert.equal(thoughtSvg.props.children.type, 'path')
+  assert.match(thoughtSvg.props.children.props.d, /L128,132\.69l26\.34-26\.35/)
   assert.equal(liveThought.props['data-active'], true)
   thought.props.streaming = false
   const finishedThought = renderThought()
-  assert.equal(elements(finishedThought).find(node => node.props?.className === 'execution-thought-icon').props.icon, 'BulbIcon')
+  assert.equal(elements(finishedThought).find(node => node.type?.name === 'ThoughtIcon').type, thoughtIcon.type)
   assert.equal(finishedThought.props['data-active'], undefined)
   thought.props.streaming = true
   assert.equal(elements(liveThought).some((node) => node.type === 'Markdown'), false)

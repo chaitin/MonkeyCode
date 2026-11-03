@@ -1,13 +1,13 @@
 /**
  * [INPUT]: 助手消息分片、工具调用投影、来源会话和文件、浏览器打开回调。
- * [OUTPUT]: 带已验证文件引用的正文与实时活动流；思考用 18px 细线灯泡标记，与执行步骤同级展示，操作图标占用原标记位置并表示状态，总览与步骤的展开箭头均紧跟标题且悬浮或键盘聚焦才显示，超过一项时在标题后在同一行的文字右下角用小号数字显示数量；工具批次用操作说明展示，单操作合并唯一技术详情，优先展示操作说明并在剩余空间露出对象路径，多操作批次默认只显示标题，用户点击后才显示子操作与详情。生成图片跟在对应生成步骤后并横排，一排放不下时滚轮翻看，不集中接到回复末尾。
+ * [OUTPUT]: 带已验证文件引用的正文与实时活动流；思考用 18px Y 形灯丝矢量灯泡标记，与执行步骤同级展示，操作图标占用原标记位置并表示状态，总览与步骤的展开箭头均紧跟标题且悬浮或键盘聚焦才显示，超过一项时在标题后在同一行的文字右下角用小号数字显示数量；工具批次用操作说明展示，单操作合并唯一技术详情，优先展示操作说明并在剩余空间露出对象路径，多操作批次默认只显示标题，用户点击后才显示子操作与详情。生成图片跟在对应生成步骤后并横排，一排放不下时滚轮翻看，不集中接到回复末尾。
  * [POS]: 会话消息展示；活动与历史均可手动收起，用户选择不随流式更新重置，整轮阶段与耗时仍由回复末尾活动行提供。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { memo, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { Alert02Icon, ArrowRight01Icon, BookOpen01Icon, BulbIcon, CodeIcon, ComputerTerminal01Icon, File01Icon, FileEditIcon, Globe02Icon, Search01Icon, Settings02Icon } from '@hugeicons/core-free-icons'
+import { Alert02Icon, ArrowRight01Icon, BookOpen01Icon, CodeIcon, ComputerTerminal01Icon, File01Icon, FileEditIcon, Globe02Icon, Search01Icon, Settings02Icon } from '@hugeicons/core-free-icons'
 import type { MessagePart, SessionFileChange } from '@monkeyai/protocol'
 import type { OpenWorkspaceFile } from '@/shared/workspace-reference'
 import { useMessageFiles } from './useMessageFiles'
@@ -181,7 +181,7 @@ function ExecutionTrace({
   return (
     <Collapsible open={open} onOpenChange={setExpanded} className="execution-trace" data-working={executing || undefined} aria-busy={executing}>
       <CollapsibleTrigger className="execution-summary" data-thought={pureThought || undefined} title={t(pureThought ? (open ? 'session.thoughtCollapse' : 'session.thoughtExpand') : open ? 'session.executionCollapse' : 'session.executionExpand')}>
-        {pureThought && <HugeiconsIcon icon={BulbIcon} size={18} strokeWidth={1.6} className="execution-thought-icon" aria-hidden="true" />}
+        {pureThought && <ThoughtIcon />}
         {heading}
         <HugeiconsIcon icon={ArrowRight01Icon} size={11} strokeWidth={1.6} className="execution-chevron" data-open={open || undefined} aria-hidden="true" />
         <span className="execution-toggle-hint" aria-hidden="true">{t(open ? 'session.executionCollapseAction' : 'session.executionExpandAction')}</span>
@@ -222,13 +222,21 @@ function ExecutionTrace({
   )
 }
 
+// Phosphor lightbulb-filament (MIT); license: public/licenses/phosphor-icons.txt.
+// https://github.com/phosphor-icons/core/blob/main/assets/regular/lightbulb-filament.svg
+function ThoughtIcon() {
+  return <svg width={18} height={18} viewBox="0 0 256 256" fill="currentColor" className="execution-thought-icon" aria-hidden="true">
+    <path d="M176,232a8,8,0,0,1-8,8H88a8,8,0,0,1,0-16h80A8,8,0,0,1,176,232Zm40-128a87.55,87.55,0,0,1-33.64,69.21A16.24,16.24,0,0,0,176,186v6a16,16,0,0,1-16,16H96a16,16,0,0,1-16-16v-6a16,16,0,0,0-6.23-12.66A87.59,87.59,0,0,1,40,104.5C39.74,56.83,78.26,17.15,125.88,16A88,88,0,0,1,216,104Zm-16,0a72,72,0,0,0-73.74-72c-39,.92-70.47,33.39-70.26,72.39a71.64,71.64,0,0,0,27.64,56.3h0A32,32,0,0,1,96,186v6h24V147.31L90.34,117.66a8,8,0,0,1,11.32-11.32L128,132.69l26.34-26.35a8,8,0,0,1,11.32,11.32L136,147.31V192h24v-6a32.12,32.12,0,0,1,12.47-25.35A71.65,71.65,0,0,0,200,104Z" />
+  </svg>
+}
+
 function ThoughtStep({ text, streaming }: { text: string; streaming: boolean }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   return (
     <Collapsible open={open} onOpenChange={setOpen} className="execution-thought" data-active={streaming || undefined}>
       <span className="execution-marker" aria-hidden="true">
-        <HugeiconsIcon icon={BulbIcon} size={18} strokeWidth={1.6} className="execution-thought-icon" />
+        <ThoughtIcon />
       </span>
       <CollapsibleTrigger className="execution-tool-trigger execution-thought-trigger" title={t(open ? 'session.thoughtCollapse' : 'session.thoughtExpand')}>
         <span className="execution-thought-label">{t('session.thought')}</span>
