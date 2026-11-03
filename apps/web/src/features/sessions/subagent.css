@@ -1,4 +1,11 @@
-/* 子会话弹窗：接近全窗，转录视图在里面自己滚 */
+/*
+ * [INPUT]: 依赖 SubagentDialog、SubagentMenu 的节点结构与共享主题变量。
+ * [OUTPUT]: 提供子会话弹窗、子任务入口与列表浮层样式；正文按弹窗内容区宽度排版。
+ * [POS]: sessions 的子任务展示样式，与 app/styles.css 共享消息列布局。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+
+/* ---------------- 子会话弹窗 ---------------- */
 .subagent-dialog {
   display: flex;
   flex-direction: column;
@@ -13,7 +20,8 @@
 .subagent-dialog-heading { display: flex; min-width: 0; flex-direction: column; gap: 2px; }
 .subagent-dialog-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); font-weight: var(--weight-demibold); }
 .subagent-dialog-meta { display: flex; align-items: center; gap: 8px; font-size: var(--text-xs); color: var(--muted-foreground); }
-.subagent-dialog-body { display: flex; flex: 1; min-height: 0; flex-direction: column; }
+/* chat-column 使用 cqw；弹窗经 Portal 挂载，需在本地建立宽度基准。 */
+.subagent-dialog-body { container-type: inline-size; display: flex; flex: 1; min-height: 0; flex-direction: column; }
 .subagent-dialog-body > .relative { flex: 1; }
 .subagent-dialog-loading { display: flex; flex: 1; align-items: center; justify-content: center; color: var(--muted-foreground); }
 .subagent-dialog-hint { flex-shrink: 0; padding: 8px 16px; border-top: 1px solid var(--border); font-size: var(--text-xs); }
