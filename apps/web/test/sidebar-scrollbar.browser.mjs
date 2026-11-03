@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实工作台侧栏、四种主题与隔离预览数据。
- * [OUTPUT]: 验证固定侧栏及窄屏抽屉溢出时显示细滚动条，保留滚轮、焦点滚动和固定账号区。
+ * [OUTPUT]: 验证固定侧栏及窄屏抽屉只在滚动时显示细滚动条，空闲及仅悬停隐藏，保留滚轮、焦点滚动、固定账号区和列表宽度。
  * [POS]: node apps/web/test/sidebar-scrollbar.browser.mjs；不连接真实账号。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -61,14 +61,24 @@ try {
       assert.equal(scrollStyle.legacyWidth, '6px', name + '：旧内核滚动条宽度为 6px')
       assert.ok(scrollStyle.gutter >= 6, name + '：滚动条实际占据可见宽度 ' + JSON.stringify(scrollStyle))
       assert.equal(scrollStyle.overflowing, true, name + '：确实有溢出内容')
+      const thumbColor = () => list.evaluate(node => getComputedStyle(node, '::-webkit-scrollbar-thumb').backgroundColor)
+      assert.equal(await thumbColor(), 'rgba(0, 0, 0, 0)', name + '：空闲时隐藏滑块')
       await list.hover()
+      assert.equal(await thumbColor(), 'rgba(0, 0, 0, 0)', name + '：仅悬停不显示滑块')
       await page.mouse.wheel(0, 400)
-      await page.waitForFunction(() => document.querySelector('.sidebar-content').scrollTop > 0)
+      await page.waitForFunction(() => document.querySelector('.sidebar-content').scrollTop > 0 && document.querySelector('.sidebar-content').hasAttribute('data-scrolling'))
+      assert.notEqual(await thumbColor(), 'rgba(0, 0, 0, 0)', name + '：滚动时显示滑块')
+      await page.waitForFunction(() => !document.querySelector('.sidebar-content').hasAttribute('data-scrolling'))
+      assert.equal(await thumbColor(), 'rgba(0, 0, 0, 0)', name + '：停止滚动后隐藏滑块')
+      assert.equal(await list.evaluate(node => node.offsetWidth - node.clientWidth), scrollStyle.gutter, name + '：隐藏不改变列表宽度')
       await list.evaluate(node => node.querySelector('[data-scroll-probe] button').focus())
       await page.waitForFunction(() => {
         const node = document.querySelector('.sidebar-content')
         return node.scrollTop + node.clientHeight >= node.scrollHeight - 1
       })
+      assert.notEqual(await thumbColor(), 'rgba(0, 0, 0, 0)', name + '：焦点滚动也显示滑块')
+      await page.waitForFunction(() => !document.querySelector('.sidebar-content').hasAttribute('data-scrolling'))
+      assert.equal(await thumbColor(), 'rgba(0, 0, 0, 0)', name + '：焦点滚动停止后隐藏滑块')
       assert.deepEqual(await footer.boundingBox(), footerBefore, name + '：滚动不移动底部账号区')
       await list.evaluate(node => {
         node.querySelector('[data-scroll-probe]').remove()
