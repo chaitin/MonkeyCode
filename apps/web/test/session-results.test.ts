@@ -383,6 +383,17 @@ test('workspace file and directory entry points open their panel while preservin
   useContextPanel().openWorkspaceFile('.', { kind: 'directory', origin })
   assert.equal(useContextPanel().view.directory, '')
   assert.deepEqual(useContextPanel().panels, ['canvas', 'files'])
+  useContextPanel().hide()
+  useContextPanel().openBrowser('https://example.test/source')
+  assert.equal(useContextPanel().visible, true, '点击网址必须展开已关闭的浏览器面板')
+  assert.deepEqual(useContextPanel().panels, ['browser'])
+  assert.equal(useContextPanel().view.browserBackend, 'embedded')
+  assert.equal(useContextPanel().view.navigation.url, 'https://example.test/source')
+  const firstNavigation = useContextPanel().view.navigation.id
+  useContextPanel().showTool('files')
+  useContextPanel().openBrowser('https://example.test/source')
+  assert.deepEqual(useContextPanel().panels, ['browser', 'files'])
+  assert.ok(useContextPanel().view.navigation.id > firstNavigation, '重复点击同一网址也提交新的导航意图')
 
   session = 'other'
   assert.equal(useContextPanel().visible, false)

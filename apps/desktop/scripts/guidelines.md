@@ -74,7 +74,7 @@
 - `dpapi.test.mjs`：DPAPI 解密程序的进程边界：密文只经 stdin、明文只从 stdout 读回，不开控制台窗口，缺程序、超时、非零退出和超长输入都带 chrome_import_unavailable。
 - `edit-commands-smoke.mjs`：page (apps/web 的 EditContextMenu); what has to hold here is that the native commands behind it act。
 - `electron-environment.mjs`：为冒烟测试移除 ELECTRON_RUN_AS_NODE；资源、payload 与数据位置 smoke 共用启动参数，仅 MONKEYAI_TEST_NO_SANDBOX=1 显式添加 --no-sandbox，供受限 CI 容器测试使用，默认保留 sandbox，不供产品入口使用。另提供 `electronBinary()`：设了 `ELECTRON_OVERRIDE_DIST_PATH` 时按平台直接拼 `Electron.app/Contents/MacOS/Electron` 并检查存在；不能直接 `require("electron")`——那个入口依赖 postinstall 写的 `path.txt`，缺失或为空时它会退化成 `<override>/electron`，spawn 直接 ENOENT（实测 mac-x64）。
-- `electron-environment.test.mjs`：以真实子进程验证环境清理、默认及显式 sandbox 开关参数、含空格入口和输入不变性；另验证 `electronBinary()` 在 override 目录下的平台路径解析与缺失报错。
+- `electron-environment.test.mjs`：以真实子进程验证环境清理、默认及显式 sandbox 开关参数、含空格入口和输入不变性；另验证 `electronBinary()` 在 override 目录下的 macOS、Windows、Linux 路径解析与缺失报错；无 override 的回退使用可恢复的模块缓存替身，不依赖真实 Electron 二进制或触发自动下载。
 - `error-codes.test.mjs`：主进程抛给 renderer 的错误只传 message，所以 snake_case 的错误码必须来自 packages/protocol 的 ErrorCode。
 - `files.test.mjs`：原生二进制保存的参数/发送方校验、用户选址与取消、等待写入、失败传播和目标文件可读；PPTX 原样另存不依赖清单、报告或导出器，保留原件，选址期间输出变化仍保存所选快照，缺失/非文件与越界链接拒绝，不自动生成。
 - `files-smoke.mjs`：真实 Electron 将内联协议常量的共享桥接与现代路径适配合成沙箱 preload，经 IPC 保存 16 MiB 二进制，验证写入完成才返回、字节完整及取消不写入；仅使用临时目录和 profile。

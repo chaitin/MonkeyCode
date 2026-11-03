@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖显式会话归属、独立工具开关、真实面板渲染回调、终端能力、按账号/会话保存的布局与 Hugeicons 图标。
  * [OUTPUT]: 会话标题旁 28px 按钮与 16px 图标的工具菜单入口及可排序、双向缩放的多面板工作台；菜单直接从工具选项开始，不额外展示标题，五个工具独立勾选，排列选项仅在多面板时出现；预览区不额外显示会话名或工具标题，关闭不销毁内容。
- * [POS]: 工作台布局层；恢复布局不创建终端，不持有画布业务，显式点击终端入口才产生创建意图。
+ * [POS]: 工作台布局层；可注入共用五工具导航，拖拽仅由独立手柄承担；恢复布局不创建终端，不持有画布业务，显式点击终端入口才产生创建意图。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent, type ReactNode } from 'react'
@@ -98,12 +98,13 @@ export function resizeTracks(sizes: number[], index: number, delta: number): num
   return next
 }
 
-export function WorkbenchPanels({ scope, panels, onClose, onReorder, renderPanel }: {
+export function WorkbenchPanels({ scope, panels, onClose, onReorder, renderPanel, renderNavigation }: {
   scope: WorkspaceScope
   panels: WorkbenchTool[]
   onClose(tool: WorkbenchTool): void
   onReorder(panels: WorkbenchTool[]): void
   renderPanel(tool: WorkbenchTool, active: boolean): ReactNode
+  renderNavigation?(tool: WorkbenchTool): ReactNode
 }) {
   const { t } = useTranslation()
   const storageKey = `${scope.accountId}:${scope.sessionId}`
@@ -175,12 +176,13 @@ export function WorkbenchPanels({ scope, panels, onClose, onReorder, renderPanel
         return <section key={tool} id={workbenchPanelId(scope, tool)} data-tool={tool} className={`workbench-pane${dropTarget === tool ? ' is-drop-target' : ''}`} style={style} hidden={!active}
           aria-label={name} onPointerDownCapture={() => { if (grid.current) grid.current.dataset.activeTool = tool }} onFocusCapture={() => { if (grid.current) grid.current.dataset.activeTool = tool }} onDragOver={event => { if (dragging && dragging !== tool) { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; setDropTarget(tool) } }}
           onDrop={event => { if (dragging && dragging !== tool) { event.preventDefault(); move(dragging, index) }; setDragging(null); setDropTarget(null) }}>
-          <div className="workbench-pane-header">
-            <button type="button" className="workbench-pane-drag" draggable aria-label={name + ' · ' + t('workbench.move')} title={t('workbench.move')}
+          <div className={`workbench-pane-header${renderNavigation ? ' has-navigation' : ''}`}>
+            {renderNavigation?.(tool)}
+            <button type="button" className="workbench-pane-drag" hidden={Boolean(renderNavigation) && panels.length < 2} draggable aria-label={name + ' · ' + t('workbench.move')} title={t('workbench.move')}
               onDragStart={event => { setDragging(tool); event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/x-monkeyai-workbench', tool) }}
               onDragEnd={() => { setDragging(null); setDropTarget(null) }}
               onKeyDown={event => { if (['ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowDown'].includes(event.key)) { event.preventDefault(); move(tool, index + (event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 1)) } }}>
-              <WorkbenchIcon tool={tool} /><span>{name}</span><svg className="workbench-grip" width="12" height="16" viewBox="0 0 12 16" fill="currentColor" aria-hidden="true"><circle cx="4" cy="4" r="1" /><circle cx="8" cy="4" r="1" /><circle cx="4" cy="8" r="1" /><circle cx="8" cy="8" r="1" /><circle cx="4" cy="12" r="1" /><circle cx="8" cy="12" r="1" /></svg>
+              {!renderNavigation && <><WorkbenchIcon tool={tool} /><span>{name}</span></>}<svg className="workbench-grip" width="12" height="16" viewBox="0 0 12 16" fill="currentColor" aria-hidden="true"><circle cx="4" cy="4" r="1" /><circle cx="8" cy="4" r="1" /><circle cx="4" cy="8" r="1" /><circle cx="8" cy="8" r="1" /><circle cx="4" cy="12" r="1" /><circle cx="8" cy="12" r="1" /></svg>
             </button>
             <div className="workbench-pane-actions">
               <button type="button" className="workbench-move-button" hidden={panels.length < 2} disabled={index <= 0} aria-label={t('workbench.previous', { name })} title={t('workbench.previous', { name })} onClick={() => move(tool, index - 1)}>‹</button>

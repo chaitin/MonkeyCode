@@ -1,10 +1,11 @@
 /**
  * [INPUT]: 真实主题、选择框、菜单、弹窗、SelectField 与积分组件；本地固定选项。
- * [OUTPUT]: 下拉与三种输入框的样式验收；图片模型按预览画布记忆，composers 场景支持视频脚本参考绑定状态。
+ * [OUTPUT]: 下拉、浏览器单行菜单与三种输入框的样式验收；图片模型按预览画布记忆，composers 场景支持视频脚本参考绑定状态。
  * [POS]: 仅测试，不连接账号，不保存偏好，不调用模型。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useState } from 'react'
+import { useRef, useState } from 'react'
+import { DesignBrowserChrome } from '../src/features/workspace/DesignBrowserChrome'
 import { createRoot } from 'react-dom/client'
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@monkeyai/ui/components/select'
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSub, DropdownMenuSubTrigger, DropdownMenuSubContent, DropdownMenuItem } from '@monkeyai/ui/components/dropdown-menu'
@@ -58,6 +59,15 @@ function Menu() {
 function Preview() {
   const [portalContainer, setPortalContainer] = useState<HTMLDivElement | null>(null)
   const [nativeValue, setNativeValue] = useState('30d')
+  const addressRef = useRef<HTMLInputElement>(null)
+  if (params.has('browser-menu')) {
+    const noop = () => {}
+    return <ThemeProvider><main style={{ padding: 12 }}>
+      <DesignBrowserChrome state={{ accountId: 'preview', sessionId: 'preview', url: 'https://example.invalid', title: '预览', loading: false, canGoBack: false, canGoForward: false }}
+        url="" addressRef={addressRef} tabs={[]} activeTabId="" onUrl={noop} onNavigate={noop} onAction={noop} onShowCanvas={noop} onNewTab={noop} onSelectTab={noop} onCloseTab={noop}
+        onCapture={noop} onOpenExternal={noop} onCopy={noop} bookmarked={false} onImportCookies={noop} importCookiesLabel={params.get('label') ?? '导入本机 Cookie'} />
+    </main></ThemeProvider>
+  }
   if (params.has('composers')) {
     const videoModel: ModelListing = { ...imageModels[0]!, kind: 'video', protocol: 'video_generation', image_config: undefined, video_config: { modes: ['text_to_video', 'first_last_to_video'], params: [], defaults: {}, references: [], reference_modes: [], prompt_max_characters: 2000 } }
     return <ThemeProvider><TooltipProvider><main style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,360px),1fr))', alignItems: 'start', gap: 24, padding: 24, minHeight: '100vh', background: 'var(--background)' }}>

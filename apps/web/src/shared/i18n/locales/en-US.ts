@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖中文资源键结构和模块英文文案。
- * [OUTPUT]: 提供英文界面资源与内置专家悬停名称；专家切换保留任务，未知结果提供恢复说明，提供带会话归属的工具菜单与工作台布局操作。
+ * [OUTPUT]: 提供英文界面资源、单操作技术详情分组与批次记录名称、内置专家悬停名称；专家切换保留任务，未知结果提供恢复说明，提供带会话归属的工具菜单与工作台布局操作。
  * [POS]: 与中文资源键结构保持一致的英文界面文案。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -473,7 +473,7 @@ export default {
     bytes_one: '{{count}} byte', bytes_other: '{{count}} bytes', milliseconds: '{{count}} ms',
     background: 'Background', noMatches: 'No matches found', error: 'Error details', waitingOutput: 'Running, waiting for results…', noResult: 'No result returned',
     showAll: 'Show full content', emptyContent: 'Empty', copy: 'Copy', copied: 'Copied', copyFailed: 'Copy failed. Try again.',
-    callDetails: 'Call details', parameters: 'Parameters', noParameters: 'No parameters', copyName: 'Copy tool name',
+    callDetails: 'View technical details', commandParameters: 'Command parameters', fullCallRecord: 'Complete call record', batchRecord: 'Batch record', preparing: 'Preparing operations', runScript: 'Run script', operationCount: '{{count}} operations', parameters: 'Parameters', noParameters: 'No parameters', copyName: 'Copy tool name',
     outputTruncated: 'Output truncated, {{count}} characters in total', loadFullOutput: 'Load full output', loadFullOutputFailed: 'Could not load the full output. Try again.',
   },
   question: {
@@ -621,7 +621,7 @@ export default {
     title: 'Workspace', toggle: 'Toggle workspace', open: 'Open workspace', close: 'Collapse workspace', canvas: 'Canvas', surfaces: 'Main view',
     tabs: { browser: 'Browser', terminal: 'Terminal', files: 'Files', changes: 'Changes' },
     browser: {
-      open: 'Open browser', close: 'Collapse browser', address: 'URL or localhost address', back: 'Back', forward: 'Forward', reload: 'Reload', stop: 'Stop loading', external: 'Open in system browser', newTab: 'New tab',
+      open: 'Open browser', close: 'Collapse browser', address: 'URL or localhost address', back: 'Back', forward: 'Forward', reload: 'Reload', stop: 'Stop loading', external: 'Open in system browser', newTab: 'New tab', more: 'More', importCookies: 'Import local cookies',
       empty: 'Browse a page or preview your project', hint: 'Enter a URL or click a local server link in the terminal.', shownOnCanvas: 'The browser is open in the canvas area. Switch back to the canvas to show it here again.',
       errors: { host: 'Browser connection failed. Restart the desktop app and try again.', url: 'Enter a valid HTTP or HTTPS URL.', load: 'Could not load this page. Check the URL or start the local server.' },
       inspiration: {

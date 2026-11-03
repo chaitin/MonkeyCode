@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实会话、工具详情、目录组件与生产样式，隔离的运行时与示例数据。
- * [OUTPUT]: 实际组件的工具展示、横竖方视频尺寸/菜单、结果补全不中断及文件视频交互预览。
+ * [OUTPUT]: 实际组件的批次小结、单行操作对象、多步骤直出与流式更新、技术详情及视频交互预览。
  * [POS]: 本地验收入口；不登录账号，不调用模型或执行命令。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -11,6 +11,7 @@ import { PROTOCOL_VERSION } from '@agentclientprotocol/sdk'
 import type { ToolCallView } from '../src/entities/tool-call/types'
 import { installPreviewRuntime, PREVIEW_ENDPOINT } from './helpers/preview-runtime'
 import '../src/app/styles.css'
+import '../src/app/emboss.css'
 import '../src/shared/ui/activity.css'
 import '../src/features/workspace/workspace.css'
 
@@ -68,8 +69,22 @@ function Preview() {
   const [scene, setScene] = useState(params.get('scene') ?? 'workflow')
   const [dark, setDark] = useState(params.get('theme') === 'dark')
   const [videoRevision, setVideoRevision] = useState(0)
+  const [batchRevision, setBatchRevision] = useState(0)
+  const [batchFinished, setBatchFinished] = useState(false)
+  const batchCalls: ToolCallView[] = [
+    { ...makeCall('batch', 'ExecuteCode', { code: 'const first = await tools.Bash({ command: "pwd && ls" });\nconst second = await tools.Bash({ command: "ls -a .ohmyagent" });\ntext(first.content); text(second.content);' },
+      batchFinished ? JSON.stringify({ output: '/preview\npackage.json\nsrc\nAGENTS.md', tool_calls: [] }) : undefined, batchFinished ? 'completed' : 'in_progress'), summary: '检查工作目录和配置目录' },
+    { ...makeCall('directory', 'Bash', { command: 'pwd && ls', description: '查看工作目录' }, '/preview\npackage.json\nsrc'), parentToolCallId: 'batch' },
+    { ...makeCall('config', 'Bash', { command: 'ls -a .ohmyagent', description: '查看配置目录' }, batchFinished || batchRevision ? 'AGENTS.md' : undefined, batchFinished || batchRevision ? 'completed' : 'in_progress'), parentToolCallId: 'batch' },
+    ...(batchRevision ? [{ ...makeCall('config-read', 'Read', { file_path: '/preview/.ohmyagent/AGENTS.md' }, '1\t项目开发规则'), parentToolCallId: 'batch' }] : []),
+    { ...makeCall('read-batch', 'ExecuteCode', { code: 'await tools.Read({ file_path: "/preview/SKILL.md" });' }, JSON.stringify({ output: '', tool_calls: [] })), summary: '核对项目规范' },
+    { ...makeCall('read-target', 'Read', { file_path: '/preview/SKILL.md' }, '1\t示例项目规范'), parentToolCallId: 'read-batch' },
+    makeCall('edit-batch', 'ExecuteCode', { code: 'await tools.Edit({ file_path: "/preview/src/App.tsx", old_string: "before", new_string: "after" });' }, JSON.stringify({ output: '', tool_calls: [] })),
+    { ...makeCall('edit-target', 'Edit', { file_path: '/preview/src/App.tsx', old_string: 'before', new_string: 'after' }, 'Updated src/App.tsx'), parentToolCallId: 'edit-batch' },
+    { ...makeCall('script', 'ExecuteCode', { code: 'const rows = [1, 2, 3]; text(rows.length);' }, JSON.stringify({ output: '共整理 3 条记录。', tool_calls: [] })), summary: '整理表格数据' },
+  ]
   const currentVideoCalls = videoRevision ? videoCalls.map(call => ({ ...call, output: JSON.stringify({ ...JSON.parse(call.output!), usage: { revision: videoRevision } }), outputTruncated: false })) : videoCalls
-  const calls = scene === 'video' ? currentVideoCalls : scene === 'names' ? namedCalls : scene === 'edge' ? edgeCalls : workflow
+  const calls = scene === 'batches' ? batchCalls : scene === 'video' ? currentVideoCalls : scene === 'names' ? namedCalls : scene === 'edge' ? edgeCalls : workflow
   return <ServerLabelsContext value={labels}>
     <main className="mx-auto max-w-4xl px-4 py-8 sm:px-8">
       <header className="mb-8 flex items-center justify-between gap-4">
@@ -77,12 +92,16 @@ function Preview() {
         <Button size="sm" variant="ghost" onClick={() => { setDark(!dark); document.documentElement.classList.toggle('dark', !dark) }}>{dark ? '浅色' : '深色'}</Button>
       </header>
       <nav className="mb-6 flex flex-wrap gap-2" aria-label="预览场景">
-        {([['workflow', '会话记录'], ['names', '长工具名'], ['catalog', '工具列表'], ['edge', '复杂参数'], ['approval', '命令审批'], ['video', '视频菜单'], ['file-video', '视频文件']] as const).map(([key, label]) => <Button key={key} variant={scene === key ? 'secondary' : 'ghost'} size="sm" aria-pressed={scene === key} onClick={() => setScene(key)}>{label}</Button>)}
+        {([['workflow', '会话记录'], ['batches', '批次操作'], ['names', '长工具名'], ['catalog', '工具列表'], ['edge', '复杂参数'], ['approval', '命令审批'], ['video', '视频菜单'], ['file-video', '视频文件']] as const).map(([key, label]) => <Button key={key} variant={scene === key ? 'secondary' : 'ghost'} size="sm" aria-pressed={scene === key} onClick={() => setScene(key)}>{label}</Button>)}
+        {scene === 'batches' && <>
+          <Button size="sm" variant="ghost" onClick={() => setBatchRevision(value => value + 1)}>补充执行结果</Button>
+          <Button size="sm" variant="ghost" onClick={() => setBatchFinished(true)}>结束执行</Button>
+        </>}
         {scene === 'video' && <Button size="sm" variant="ghost" onClick={() => setVideoRevision(value => value + 1)}>补全视频结果</Button>}
       </nav>
       {scene === 'file-video' ? <VideoFileScene /> : scene === 'catalog' ? <section className="divide-y" aria-label="致用工具列表">{toolNames.map(name => <ToolCatalogItem key={name} name={name} description={'Release.Release_ALL.Release_ALL/' + name.slice(name.lastIndexOf('__') + 2)} />)}</section>
         : scene === 'approval' ? <ToolDetails approval call={makeCall('approval', 'Bash', { command: 'pnpm install\npnpm build', description: '安装依赖并构建项目。', run_in_background: true, timeout: 120000 }, undefined, 'pending')} cwd="/preview" />
-        : <AssistantMessage key={scene} sessionId={scene === 'video' ? 'preview-video' : undefined} parts={calls.map(call => ({ type: 'tool_call', toolCallId: call.id }))} toolCalls={Object.fromEntries(calls.map(call => [call.id, call]))} streaming={scene !== 'video'} running={scene !== 'video'} cwd="/preview" />}
+        : <AssistantMessage key={scene} sessionId={scene === 'video' ? 'preview-video' : undefined} parts={calls.map(call => ({ type: 'tool_call', toolCallId: call.id }))} toolCalls={Object.fromEntries(calls.map(call => [call.id, call]))} streaming={scene !== 'video' && !(scene === 'batches' && batchFinished)} running={scene !== 'video' && !(scene === 'batches' && batchFinished)} cwd="/preview" />}
     </main>
   </ServerLabelsContext>
 }

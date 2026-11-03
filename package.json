@@ -14,7 +14,7 @@
     "typecheck": "turbo run typecheck",
     "check:layers": "node scripts/check-layers.mjs",
     "check:win7-css": "node scripts/check-win7-css.mjs",
-    "lint": "eslint .",
+    "lint": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js .",
     "check": "pnpm typecheck && pnpm check:layers && pnpm lint && pnpm test:package && pnpm test:win7-source && pnpm test:runtime-go && pnpm test:terminal && pnpm test:dpapi && pnpm contract && pnpm contract:engine && pnpm --filter @monkeyai/design-provider test && pnpm --filter @monkeyai/web test && pnpm --filter @monkeyai/desktop test && pnpm test:win7-host && pnpm test:browser",
     "browser:prepare": "node scripts/browser-native-host.mjs && pnpm --filter @monkeyai/browser-extension build",
     "browser:prepare:dev": "node scripts/browser-native-host.mjs --development && pnpm --filter @monkeyai/browser-extension exec node build.mjs --development",

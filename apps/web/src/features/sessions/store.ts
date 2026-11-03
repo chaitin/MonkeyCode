@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖宿主能力、窗口目标、ACP、会话列表同步、持久操作、有界历史回放、会话投影、发送编排和能力服务。
  * [OUTPUT]: 创建回执先交给页面，首条消息确认前保留初始化门禁；提供连接、会话视图、输入提交、配置操作与同任务专家切换，列表摘要保留已确认专家，远程设计创建和切换在发请求前拒绝；未知切换结果只恢复身份，不重发用户输入；发送编排记录本地提交和贴底请求，媒体选择仅采用确认回执和状态投影，审批返回持久提交状态。
- * [POS]: 会话功能的编排层；远程输入先记录，断线保留执行状态，界面消费确认后清理恢复记录；新建请求遵循宿主设计能力开关。
+ * [POS]: 未缓存会话读取前沿用摘要身份，等待与失败保留画布布局。会话功能的编排层；远程输入先记录，断线保留执行状态，界面消费确认后清理恢复记录；新建请求遵循宿主设计能力开关。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { create } from 'zustand'
@@ -390,8 +390,10 @@ export const useSessions = create<SessionsState>((set, get) => {
     }
     const loading = { mode, promise: Promise.resolve() }
     historyLoads.set(id, loading)
+    // 未缓存的会话也沿用摘要中的画布身份，等待或读取失败不能退回普通任务布局。
+    ensureView(id)
     set((st) => ({
-      views: { ...st.views, [id]: { ...(st.views[id] ?? emptyView(id, st.sessions.find((s) => s.id === id)?.cwd ?? '')), loading: mode, historyError: undefined } },
+      views: { ...st.views, [id]: { ...st.views[id], loading: mode, historyError: undefined } },
     }))
     // 加载期间到达的实时事件先缓冲，页面落地后只回放序号在页面之后的那些
     const buffer = historyBuffers.begin(id)

@@ -1,20 +1,20 @@
 /**
- * [INPUT]: 助手消息分片、工具调用投影、来源会话和文件打开回调。
- * [OUTPUT]: 带已验证文件引用的正文与实时活动流；思考单行刷新、工具在限高视口展示，代码模式的内层调用默认随程序收起，点击程序后缩进展示，结束后可展开完整思考。生成图片跟在对应生成步骤后并横排，一排放不下时滚轮翻看，不集中接到回复末尾。
- * [POS]: 会话消息展示；活动中思考单行预览、工具保持展开，历史记录可手动展开，整轮阶段与耗时仍由回复末尾活动行提供。
+ * [INPUT]: 助手消息分片、工具调用投影、来源会话和文件、浏览器打开回调。
+ * [OUTPUT]: 带已验证文件引用的正文与实时活动流；思考用 18px Y 形灯丝矢量灯泡标记，与执行步骤同级展示，操作图标占用原标记位置并表示状态，总览与步骤的展开箭头均紧跟标题且悬浮或键盘聚焦才显示，超过一项时在标题后在同一行的文字右下角用小号数字显示数量；通用工具行按图标、工具调用、工具原名展示，参数只留在详情；工具批次用操作说明展示，单操作合并唯一技术详情，优先展示操作说明并在剩余空间露出对象，读取和写入文件仅显示文件名且悬停保留路径，多操作批次默认只显示标题，用户点击后才显示子操作与详情。生成图片跟在对应生成步骤后并横排，一排放不下时滚轮翻看，不集中接到回复末尾。
+ * [POS]: 会话消息展示；活动与历史均可手动收起，用户选择不随流式更新重置，整轮阶段与耗时仍由回复末尾活动行提供。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { memo, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { Alert02Icon, ArrowRight01Icon, Tick02Icon } from '@hugeicons/core-free-icons'
+import { Alert02Icon, ArrowRight01Icon, BookOpen01Icon, CodeIcon, ComputerTerminal01Icon, File01Icon, FileEditIcon, Globe02Icon, Search01Icon, Settings02Icon } from '@hugeicons/core-free-icons'
 import type { MessagePart, SessionFileChange } from '@monkeyai/protocol'
 import type { OpenWorkspaceFile } from '@/shared/workspace-reference'
 import { useMessageFiles } from './useMessageFiles'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@monkeyai/ui/components/collapsible'
 import { Markdown, type MarkdownImages } from '@/shared/markdown/Markdown'
 import { AttachmentImage } from '@/entities/image-preview/AttachmentImage'
-import { continuedAgentId, describeTool, toolIdentity, toolInputPreview } from '@/entities/tool-call/presentation'
+import { continuedAgentId, describeTool, inputRecord, inputText, toolIdentity } from '@/entities/tool-call/presentation'
 import { useServerLabels } from '@/entities/tool-call/server-labels'
 import { ToolDetails } from '@/entities/tool-call/ToolDetails'
 import { ToolName } from '@/entities/tool-call/ToolName'
@@ -24,7 +24,6 @@ import { CompactionNotice } from './CompactionNotice'
 import { ErrorNotice } from './ErrorNotice'
 import { SubagentStep } from './SubagentStep'
 import { ActivityViewport } from './ActivityViewport'
-import { thoughtTail } from './thought-preview'
 import { useGenerationCopy } from './generation-copy'
 import { GeneratedVideo, GeneratingVideo } from './GeneratedVideo'
 import { isPendingVideoGeneration, isVideoGeneration } from './generated-video'
@@ -32,6 +31,27 @@ import { GeneratedImage } from './GeneratedImage'
 import { GeneratedImageRow } from './GeneratedImageRow'
 import { isImageGeneration, isPendingImageGeneration } from './generated-image'
 import './execution-trace.css'
+
+const toolActionIcons: Record<string, typeof File01Icon> = {
+  command: ComputerTerminal01Icon,
+  commandBackground: ComputerTerminal01Icon,
+  read: File01Icon,
+  readResource: File01Icon,
+  write: FileEditIcon,
+  edit: FileEditIcon,
+  editNotebook: FileEditIcon,
+  patch: FileEditIcon,
+  glob: Search01Icon,
+  grep: Search01Icon,
+  webSearch: Search01Icon,
+  toolSearch: Search01Icon,
+  capabilitySearch: Search01Icon,
+  skillSearch: Search01Icon,
+  webFetch: Globe02Icon,
+  code: CodeIcon,
+  skill: BookOpen01Icon,
+  skillLoad: BookOpen01Icon,
+}
 
 // memo：只接收自己这条消息的 parts 和用到的工具卡片；流式期间其它消息的 props 不变，不重渲染。
 export const AssistantMessage = memo(function AssistantMessage({
@@ -43,6 +63,7 @@ export const AssistantMessage = memo(function AssistantMessage({
   cwd = '',
   files,
   onOpenWorkspaceFile,
+  onOpenBrowser,
   inlineGeneratedImages = true,
 }: {
   sessionId?: string
@@ -53,6 +74,7 @@ export const AssistantMessage = memo(function AssistantMessage({
   cwd?: string
   files?: readonly SessionFileChange[]
   onOpenWorkspaceFile?: OpenWorkspaceFile
+  onOpenBrowser?: (url: string) => void
   /** 设计任务的图落在画布上，不再在对话里重复贴一张。 */
   inlineGeneratedImages?: boolean
 }) {
@@ -91,6 +113,8 @@ export const AssistantMessage = memo(function AssistantMessage({
             lastPartIndex={parts.length - 1}
             cwd={cwd}
             sessionId={sessionId}
+            onOpenWorkspaceFile={onOpenWorkspaceFile}
+            onOpenBrowser={onOpenBrowser}
           />,
           pictures.length ? <GeneratedImageRow key={`${block.index}-images`} label={copy('row', 'imageGeneration.row')}>{pictures.map(call => <GeneratedImage key={call.id} sessionId={sessionId!} call={call} />)}</GeneratedImageRow> : null,
         ]
@@ -122,6 +146,8 @@ function ExecutionTrace({
   lastPartIndex,
   cwd,
   sessionId,
+  onOpenWorkspaceFile,
+  onOpenBrowser,
 }: {
   block: ProcessBlock
   toolCalls: Record<string, ViewToolCall>
@@ -130,34 +156,36 @@ function ExecutionTrace({
   lastPartIndex: number
   cwd: string
   sessionId?: string
+  onOpenWorkspaceFile?: OpenWorkspaceFile
+  onOpenBrowser?: (url: string) => void
 }) {
   const { t } = useTranslation()
   const executing = running && current
   // 思考长出工具时保留同一个组件；后续工具追加复用视口，避免滚动位置重置。
   const pureThought = block.steps.every(({ part }) => part.type === 'thought')
-  const [expanded, setExpanded] = useState(false)
+  const [expanded, setExpanded] = useState<boolean | undefined>(undefined)
   const [programs, setPrograms] = useState<Record<string, boolean>>({})
-  const open = executing ? !pureThought : expanded
-  useEffect(() => setExpanded(false), [executing])
+  const open = expanded ?? (executing && !pureThought)
+  useEffect(() => { if (!executing && pureThought) setExpanded(undefined) }, [executing, pureThought])
   const calls = block.steps.flatMap(({ part }) => (part.type === 'tool_call' && toolCalls[part.toolCallId] ? [toolCalls[part.toolCallId]] : []))
+  const operationCount = calls.filter(call => call.name !== 'ExecuteCode' || !calls.some(child => child.parentToolCallId === call.id)).length
   const thoughts = pureThought ? block.steps.map(({ part }) => (part.type === 'thought' ? part.text : '')).join('') : null
   const label = t(pureThought ? 'session.thought' : 'session.executionProcess')
   const heading = <>
     <span className="execution-summary-label"><span className={executing ? 'activity-shine' : undefined}>{label}</span></span>
-    {executing && thoughts !== null && <span className="execution-thought-preview"><span>{thoughtTail(thoughts)}</span></span>}
     {thoughts === null && (block.summary ? (
       <span className="execution-summary-detail" title={block.summary}>{block.summary}</span>
-    ) : calls.length > 0 && <span className="execution-summary-count">{t('session.executionCalls', { count: calls.length })}</span>)}
+    ) : operationCount > 1 && <span className="execution-summary-count" title={t('session.executionCalls', { count: operationCount })}><span aria-hidden="true">{operationCount}</span><span className="sr-only">{t('session.executionCalls', { count: operationCount })}</span></span>)}
   </>
 
   return (
-    <Collapsible open={open} onOpenChange={next => { if (!executing) setExpanded(next) }} className="execution-trace" data-working={executing || undefined} aria-busy={executing}>
-      {executing ? <div className="execution-summary" role="status">{heading}</div> : (
-        <CollapsibleTrigger className="execution-summary" title={t(pureThought ? (open ? 'session.thoughtCollapse' : 'session.thoughtExpand') : open ? 'session.executionCollapse' : 'session.executionExpand')}>
-          {heading}
-          <span className="execution-toggle-hint" aria-hidden="true">{t(open ? 'session.executionCollapseAction' : 'session.executionExpandAction')}</span>
-        </CollapsibleTrigger>
-      )}
+    <Collapsible open={open} onOpenChange={setExpanded} className="execution-trace" data-working={executing || undefined} aria-busy={executing}>
+      <CollapsibleTrigger className="execution-summary" data-thought={pureThought || undefined} title={t(pureThought ? (open ? 'session.thoughtCollapse' : 'session.thoughtExpand') : open ? 'session.executionCollapse' : 'session.executionExpand')}>
+        {pureThought && <ThoughtIcon />}
+        {heading}
+        <HugeiconsIcon icon={ArrowRight01Icon} size={11} strokeWidth={1.6} className="execution-chevron" data-open={open || undefined} aria-hidden="true" />
+        <span className="execution-toggle-hint" aria-hidden="true">{t(open ? 'session.executionCollapseAction' : 'session.executionExpandAction')}</span>
+      </CollapsibleTrigger>
       <CollapsibleContent role="region" aria-label={label}>
         {open && <ActivityViewport active={executing} label={label}>
           {thoughts !== null ? <Markdown variant="chat" text={thoughts} streaming={executing} className="execution-thought-text" /> : (
@@ -165,21 +193,22 @@ function ExecutionTrace({
               {block.steps.map(({ part, index }) => {
                 const call = part.type === 'tool_call' ? toolCalls[part.toolCallId] : undefined
                 const parent = calls.find(parent => parent.id === call?.parentToolCallId && parent.name === 'ExecuteCode')
-                if (parent && !programs[parent.id]) return null
+                if (parent) return null
                 const nested = Boolean(call?.parentToolCallId && toolCalls[call.parentToolCallId])
                 const program = call?.name === 'ExecuteCode'
                 return (
                 <li key={index} className="execution-step" data-nested={nested || undefined}>
                   {part.type === 'thought' ? (
-                    <ThoughtStep text={part.text} live={executing} streaming={executing && index === lastPartIndex} />
+                    <ThoughtStep text={part.text} streaming={executing && index === lastPartIndex} />
                   ) : toolCalls[part.toolCallId]?.name === 'Agent' || continuedAgentId(toolCalls[part.toolCallId]) ? (
                     <SubagentStep call={toolCalls[part.toolCallId]} running={running} cwd={cwd} sessionId={sessionId} />
                   ) : (
                     <ToolStep
                       call={toolCalls[part.toolCallId]} running={running} cwd={cwd} sessionId={sessionId}
+                      onOpenWorkspaceFile={onOpenWorkspaceFile} onOpenBrowser={onOpenBrowser}
                       programOpen={program ? Boolean(programs[call.id]) : undefined}
                       onProgramOpenChange={program ? next => setPrograms({ ...programs, [call.id]: next }) : undefined}
-                      hasChildren={program && calls.some(child => child.parentToolCallId === call.id)}
+                      nestedCalls={program ? calls.filter(child => child.parentToolCallId === call.id) : undefined}
                     />
                   )}
                 </li>
@@ -193,64 +222,114 @@ function ExecutionTrace({
   )
 }
 
-function ThoughtStep({ text, streaming, live }: { text: string; streaming: boolean; live: boolean }) {
+// Phosphor lightbulb-filament (MIT); license: public/licenses/phosphor-icons.txt.
+// https://github.com/phosphor-icons/core/blob/main/assets/regular/lightbulb-filament.svg
+function ThoughtIcon() {
+  return <svg width={18} height={18} viewBox="0 0 256 256" fill="currentColor" className="execution-thought-icon" aria-hidden="true">
+    <path d="M176,232a8,8,0,0,1-8,8H88a8,8,0,0,1,0-16h80A8,8,0,0,1,176,232Zm40-128a87.55,87.55,0,0,1-33.64,69.21A16.24,16.24,0,0,0,176,186v6a16,16,0,0,1-16,16H96a16,16,0,0,1-16-16v-6a16,16,0,0,0-6.23-12.66A87.59,87.59,0,0,1,40,104.5C39.74,56.83,78.26,17.15,125.88,16A88,88,0,0,1,216,104Zm-16,0a72,72,0,0,0-73.74-72c-39,.92-70.47,33.39-70.26,72.39a71.64,71.64,0,0,0,27.64,56.3h0A32,32,0,0,1,96,186v6h24V147.31L90.34,117.66a8,8,0,0,1,11.32-11.32L128,132.69l26.34-26.35a8,8,0,0,1,11.32,11.32L136,147.31V192h24v-6a32.12,32.12,0,0,1,12.47-25.35A71.65,71.65,0,0,0,200,104Z" />
+  </svg>
+}
+
+function ThoughtStep({ text, streaming }: { text: string; streaming: boolean }) {
   const { t } = useTranslation()
-  const [expanded, setExpanded] = useState(false)
-  const open = !live && expanded
-  const heading = <>
-    <span className="execution-thought-label">{t('session.thought')}</span>
-    {live && <span className="execution-thought-preview"><span>{thoughtTail(text)}</span></span>}
-  </>
+  const [open, setOpen] = useState(false)
   return (
-    <Collapsible open={open} onOpenChange={setExpanded} className="execution-thought" data-active={streaming || undefined}>
+    <Collapsible open={open} onOpenChange={setOpen} className="execution-thought" data-active={streaming || undefined}>
       <span className="execution-marker" aria-hidden="true">
-        {streaming ? <span className="running-node" /> : <span className="execution-thought-dot" />}
+        <ThoughtIcon />
       </span>
-      {live ? <div className="execution-tool-trigger execution-thought-trigger">{heading}</div> : <CollapsibleTrigger className="execution-tool-trigger execution-thought-trigger">
-        {heading}
+      <CollapsibleTrigger className="execution-tool-trigger execution-thought-trigger" title={t(open ? 'session.thoughtCollapse' : 'session.thoughtExpand')}>
+        <span className="execution-thought-label">{t('session.thought')}</span>
         <HugeiconsIcon icon={ArrowRight01Icon} size={11} strokeWidth={1.6} className="execution-chevron" data-open={open || undefined} aria-hidden="true" />
-      </CollapsibleTrigger>}
+      </CollapsibleTrigger>
       <CollapsibleContent>{open && <Markdown variant="chat" text={text} streaming={streaming} className="execution-thought-text" />}</CollapsibleContent>
     </Collapsible>
   )
 }
 
-function ToolStep({ call, running, cwd, sessionId, programOpen, onProgramOpenChange, hasChildren = false }: { call: ViewToolCall; running: boolean; cwd: string; sessionId?: string; programOpen?: boolean; onProgramOpenChange?: (open: boolean) => void; hasChildren?: boolean }) {
+function ToolStep({ call, running, cwd, sessionId, onOpenWorkspaceFile, onOpenBrowser, programOpen, onProgramOpenChange, nestedCalls = [] }: { call: ViewToolCall; running: boolean; cwd: string; sessionId?: string; onOpenWorkspaceFile?: OpenWorkspaceFile; onOpenBrowser?: (url: string) => void; programOpen?: boolean; onProgramOpenChange?: (open: boolean) => void; nestedCalls?: ViewToolCall[] }) {
   const { t } = useTranslation()
   const [expanded, setExpanded] = useState(false)
   const open = programOpen ?? expanded
   const setOpen = onProgramOpenChange ?? setExpanded
   const active = running && (call.status === 'in_progress' || call.status === 'pending')
   const labels = useServerLabels()
-  const { action, summary, fullSummary, code, isPath } = describeTool(call, cwd, labels)
+  const { action, summary, fullSummary, code, isPath, target } = describeTool(call, cwd, labels)
   const identity = action === 'other' && call.name ? toolIdentity(call.name, labels) : null
-  const parameter = identity ? toolInputPreview(call.input) : undefined
+  const program = action === 'executeCode'
+  const hasChildren = nestedCalls.length > 0
+  const singleChild = nestedCalls.length === 1 && nestedCalls[0].name !== 'Agent' && !continuedAgentId(nestedCalls[0]) ? nestedCalls[0] : undefined
   const hasDetail = call.input !== undefined || call.output !== undefined
-  const status = call.status === 'failed' ? 'failed' : call.status === 'completed' ? 'completed' : active ? 'running' : 'unfinished'
+  const commandDescription = action === 'command' || action === 'commandBackground' ? inputText(inputRecord(call.input), 'description').trim() : ''
+  const operationNames = nestedCalls.map(child => {
+    const described = describeTool(child, cwd, labels)
+    const description = inputText(inputRecord(child.input), 'description').trim()
+    return { action: described.action, description, label: description || [t('tools.actions.' + described.action), described.summary].filter(Boolean).join(' · ') }
+  })
+  const programLabel = summary || (operationNames.length === 1 ? operationNames[0].label
+    : operationNames.length > 1 ? operationNames.every(item => item.description) && operationNames.length <= 2
+      ? operationNames.map(item => item.description).join(' / ')
+      : [...new Set(operationNames.map(item => t('tools.actions.' + item.action)))].join(' / ')
+    : t(active ? 'tools.preparing' : 'tools.runScript'))
+  const singlePresentation = singleChild ? describeTool(singleChild, cwd, labels) : undefined
+  const singleObject = singlePresentation?.isPath || singlePresentation?.target?.kind === 'url' ? singlePresentation.summary : ''
+  const label = program ? singleObject ? summary || operationNames[0].description || t('tools.actions.' + singlePresentation!.action) : programLabel : commandDescription || t('tools.actions.' + action)
+  const showSingleObject = Boolean(singleObject && !label.includes(singleObject))
+  const operationIcons = (program ? operationNames : [{ action }]).map(({ action }) => toolActionIcons[action] ?? Settings02Icon)
+  const operationIcon = operationIcons.length && operationIcons.every(icon => icon === operationIcons[0]) ? operationIcons[0] : Settings02Icon
+  const navigationTarget = singleChild ? singlePresentation?.target : target
+  const openTarget = navigationTarget?.kind === 'url' && onOpenBrowser ? () => onOpenBrowser(navigationTarget.url)
+    : navigationTarget?.kind === 'file' && onOpenWorkspaceFile && sessionId ? () => onOpenWorkspaceFile(navigationTarget.path, { origin: { sessionId, cwd }, mode: 'preview', ...(navigationTarget.directory ? { kind: 'directory' } : {}) })
+    : undefined
+  const hasObjectSummary = program ? showSingleObject : Boolean(openTarget) || !identity && !commandDescription && Boolean(summary) && (isPath || target?.kind === 'url')
+  const failed = call.status === 'failed' || singleChild?.status === 'failed'
+  const status = failed ? 'failed' : call.status === 'completed' ? 'completed' : active ? 'running' : 'unfinished'
+  const operationCount = program && nestedCalls.length > 1 ? (
+    <span className="execution-operation-count" title={t('tools.operationCount', { count: nestedCalls.length })}>
+      <span aria-hidden="true">{nestedCalls.length}</span>
+      <span className="sr-only">{t('tools.operationCount', { count: nestedCalls.length })}</span>
+    </span>
+  ) : null
 
   return (
-    <Collapsible open={open} onOpenChange={setOpen} className="execution-tool" data-active={active || undefined}>
-      <span className="execution-marker" data-status={status} title={t('session.executionStatus.' + status)} aria-label={t('session.executionStatus.' + status)}>
-        {active ? (
-          <span className="running-node" />
-        ) : call.status === 'failed' ? (
-          <HugeiconsIcon icon={Alert02Icon} size={12} strokeWidth={1.6} />
-        ) : call.status === 'completed' ? (
-          <HugeiconsIcon icon={Tick02Icon} size={12} strokeWidth={1.8} />
-        ) : (
-          <span className="execution-thought-dot" />
-        )}
+    <Collapsible open={open} onOpenChange={setOpen} className="execution-tool" data-active={active || undefined} data-program={program || undefined}>
+      <span className="execution-marker" role="img" data-status={status} title={t('session.executionStatus.' + status)} aria-label={t('session.executionStatus.' + status)}>
+        <HugeiconsIcon icon={failed ? Alert02Icon : operationIcon} size={18} strokeWidth={1.6} aria-hidden="true" />
       </span>
-      <CollapsibleTrigger className="execution-tool-trigger" disabled={!hasDetail && !hasChildren} title={[identity?.source, call.name, identity ? '' : fullSummary].filter(Boolean).join(' · ')}>
-        {identity ? <ToolName name={identity.name} title={[identity.source, call.name].filter(Boolean).join(' · ')} className="execution-tool-identity" /> : <span className="execution-tool-name">{t('tools.actions.' + action)}</span>}
-        {identity && parameter ? <span className="execution-tool-summary execution-tool-parameter"><code>{parameter.key}:</code> {parameter.value}</span> : !identity && summary && (
-          <span className="execution-tool-summary" data-code={code || undefined}>
+      {openTarget ? <div className="execution-tool-trigger execution-tool-navigation" data-object={hasObjectSummary || undefined}>
+        {program ? <>
+          <button type="button" className="execution-tool-name execution-tool-link" title={fullSummary} onClick={openTarget}>{label}</button>
+          {showSingleObject && <button type="button" className="execution-tool-summary execution-tool-link" data-code={singlePresentation?.code || undefined} title={singlePresentation?.fullSummary} onClick={openTarget}>{singleObject}</button>}
+        </> : <>
+          <CollapsibleTrigger className="execution-tool-name" disabled={!hasDetail && !hasChildren} title={call.name}>{t('tools.actions.' + action)}</CollapsibleTrigger>
+          <button type="button" className="execution-tool-summary execution-tool-link" data-code={code || undefined} title={fullSummary} onClick={openTarget}>
             {isPath && summary === '.' ? t('tools.currentFolder') : summary}
+          </button>
+        </>}
+        {operationCount}
+        {(hasDetail || hasChildren) && <CollapsibleTrigger className="execution-tool-expand" aria-label={t('tools.actions.' + action)} title={call.name}>
+          <HugeiconsIcon icon={ArrowRight01Icon} size={11} strokeWidth={1.6} className="execution-chevron" data-open={open || undefined} aria-hidden="true" />
+        </CollapsibleTrigger>}
+      </div> : <CollapsibleTrigger className="execution-tool-trigger" data-object={hasObjectSummary || undefined} disabled={!hasDetail && !hasChildren} title={[identity?.source, call.name, identity ? '' : fullSummary].filter(Boolean).join(' · ')}>
+        <span className="execution-tool-name">{identity ? t('session.executionTool') : label}</span>
+        {identity ? <ToolName name={identity.name} title={[identity.source, call.name].filter(Boolean).join(' · ')} className="execution-tool-identity" /> : (program ? showSingleObject : !commandDescription && summary) && (
+          <span className="execution-tool-summary" data-code={(program ? singlePresentation?.code : code) || undefined} title={program ? singlePresentation?.fullSummary : undefined}>
+            {program ? singleObject : isPath && summary === '.' ? t('tools.currentFolder') : summary}
           </span>
         )}
+        {operationCount}
         {(hasDetail || hasChildren) && <HugeiconsIcon icon={ArrowRight01Icon} size={11} strokeWidth={1.6} className="execution-chevron" data-open={open || undefined} aria-hidden="true" />}
-      </CollapsibleTrigger>
-      <CollapsibleContent>{open && hasDetail && <ToolDetails call={call} cwd={cwd} running={running} sessionId={sessionId} />}</CollapsibleContent>
+      </CollapsibleTrigger>}
+      <CollapsibleContent>{open && <>
+        {singleChild && <ToolDetails call={singleChild} recordCall={call} cwd={cwd} running={running} sessionId={sessionId} />}
+        {!singleChild && hasChildren && <ol className="execution-steps execution-program-steps">
+          {nestedCalls.map(child => <li key={child.id} className="execution-step">
+            {child.name === 'Agent' || continuedAgentId(child) ? <SubagentStep call={child} running={running} cwd={cwd} sessionId={sessionId} />
+              : <ToolStep call={child} running={running} cwd={cwd} sessionId={sessionId} onOpenWorkspaceFile={onOpenWorkspaceFile} onOpenBrowser={onOpenBrowser} />}
+          </li>)}
+        </ol>}
+        {hasDetail && !singleChild && <ToolDetails call={call} cwd={cwd} running={running} sessionId={sessionId} nestedCalls={program ? nestedCalls : undefined} />}
+      </>}</CollapsibleContent>
     </Collapsible>
   )
 }

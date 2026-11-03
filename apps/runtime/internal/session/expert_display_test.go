@@ -1,5 +1,5 @@
 // [INPUT]: 依赖专家展示投影、真实管理器与隔离引擎请求记录。
-// [OUTPUT]: 验证界面同源回退、中文创建、英文热更新、恢复和切换，原始提示词与专家标识不变。
+// [OUTPUT]: 验证界面同源回退、中文创建、英文热更新、恢复和切换，输出语言同源下发，原始提示词与专家标识不变。
 // [POS]: 客户端展示到引擎专家标签的回归。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
@@ -103,22 +103,25 @@ func TestExpertDisplayReachesCreationUpdateRestoreAndSwitch(t *testing.T) {
 		}
 		return configs
 	}
-	assertDisplay := func(name, description string) engine.ResourceConfig {
+	assertDisplay := func(name, description, language string) engine.ResourceConfig {
 		t.Helper()
 		configs := readConfigs()
 		last := configs[len(configs)-1]
+		if last.ResponseLanguage != language {
+			t.Fatalf("response language = %q want %q", last.ResponseLanguage, language)
+		}
 		want := &engine.ExpertDisplay{ID: "localized", Name: name, Description: description}
 		if !reflect.DeepEqual(last.ExpertDisplay, want) {
 			t.Fatalf("display = %+v want %+v", last.ExpertDisplay, want)
 		}
 		return last
 	}
-	first := assertDisplay("设计专家", "设计职责")
+	first := assertDisplay("设计专家", "设计职责", "zh-CN")
 	m.deps.Clients.SetLanguage(client, "en-US")
 	if err := m.ensureActive(ctx, live); err != nil {
 		t.Fatal(err)
 	}
-	english := assertDisplay("Design Expert", "Design responsibilities")
+	english := assertDisplay("Design Expert", "Design responsibilities", "en-US")
 	if english.Revision <= first.Revision {
 		t.Fatal("language-only update did not advance revision")
 	}
@@ -136,24 +139,27 @@ func TestExpertDisplayReachesCreationUpdateRestoreAndSwitch(t *testing.T) {
 	if _, err := m.LoadSession(ctx, id, client); err != nil {
 		t.Fatal(err)
 	}
-	assertDisplay("设计专家", "设计职责")
+	assertDisplay("设计专家", "设计职责", "zh-CN")
 	if _, err := m.SetExpert(ctx, id, "", client, nil); err != nil {
 		t.Fatal(err)
 	}
 	configs := readConfigs()
+	if configs[len(configs)-1].ResponseLanguage != "zh-CN" {
+		t.Fatal("ordinary mode lost response language")
+	}
 	if configs[len(configs)-1].ExpertDisplay != nil {
 		t.Fatal("ordinary mode retained expert labels")
 	}
 	if _, err := m.SetExpert(ctx, id, "localized", client, nil); err != nil {
 		t.Fatal(err)
 	}
-	assertDisplay("设计专家", "设计职责")
+	assertDisplay("设计专家", "设计职责", "zh-CN")
 	other := newClient()
 	m.deps.Clients.SetLanguage(other, "en-US")
 	if _, err := m.SetExpert(ctx, id, "localized", other, nil); err != nil {
 		t.Fatal(err)
 	}
-	assertDisplay("Design Expert", "Design responsibilities")
+	assertDisplay("Design Expert", "Design responsibilities", "en-US")
 	expert, err := m.resources.library().Expert("localized")
 	if err != nil || expert.Definition.Prompt != "ORIGINAL_PROMPT" || expert.Definition.Name != "Raw Design Expert" {
 		t.Fatalf("original expert definition changed: %+v %v", expert, err)

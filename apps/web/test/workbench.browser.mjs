@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实工作台组件、生产样式管线与本机 Chromium。
- * [OUTPUT]: 验证四主题、窄屏、独立开关、排序缩放和刷新恢复；额外使用真实 SessionPage 核对无工具铺满主区、顶边对齐、会话标题 28px 按钮与 16px 图标的工具入口、无会话标题的菜单与预览区及真实输入草稿保留；截图存临时目录。
+ * [OUTPUT]: 验证普通任务悬浮展开五工具且导航不参与拖拽；验证四主题、窄屏、独立开关、排序缩放和刷新恢复；额外使用真实 SessionPage 核对无工具铺满主区、顶边对齐、会话标题 28px 按钮与 16px 图标的工具入口、无会话标题的菜单与预览区及真实输入草稿保留；截图存临时目录。
  * [POS]: 手动浏览器回归：node apps/web/test/workbench.browser.mjs。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -159,6 +159,28 @@ try {
     }
     await page.evaluate(() => localStorage.clear())
   }
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto(new URL('/test/session-controls-preview.html?scene=session', server.resolvedUrls.local[0]).href)
+  await page.locator('.session-page-header .workbench-tool-button').waitFor()
+  await toggleTool('变更')
+  const ordinaryNavigation = () => page.locator('.workbench-pane:not([hidden]) .workbench-pane-header .design-surface-navigation')
+  await ordinaryNavigation().hover()
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.workbench-pane:not([hidden]) .design-surface-secondary')).visibility === 'visible')
+  assert.equal(await ordinaryNavigation().getByRole('button').count(), 5)
+  assert.ok(await ordinaryNavigation().getByRole('button').evaluateAll(buttons => buttons.every(button => !button.draggable && !button.closest('[draggable="true"]') && getComputedStyle(button).cursor !== 'grab')))
+  assert.equal(await page.locator('.workbench-pane-drag:visible').count(), 0, '单工具不显示排序抓手')
+  await ordinaryNavigation().getByRole('button', { name: '文件', exact: true }).click()
+  assert.equal(await page.locator('.workbench-pane:not([hidden])').getAttribute('data-tool'), 'files', '普通任务切换替换当前工具')
+  assert.equal(await page.locator('.workbench-pane:not([hidden])').count(), 1)
+  for (const [width, height] of [[1440, 900], [960, 600], [390, 844]]) {
+    await page.setViewportSize({ width, height })
+    await ordinaryNavigation().hover()
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('.workbench-pane:not([hidden]) .design-surface-secondary')).visibility === 'visible')
+    assert.equal(await ordinaryNavigation().getByRole('button', { name: '文件', exact: true }).getAttribute('aria-pressed'), 'true')
+    assert.equal(await ordinaryNavigation().getByRole('button').count(), 5)
+    await page.screenshot({ path: join(output, 'ordinary-navigation-' + width + '.png'), fullPage: true, animations: 'disabled' })
+  }
+  await page.evaluate(() => localStorage.clear())
   assert.deepEqual(errors, [])
   console.log(JSON.stringify({ ok: true, output }))
 } finally {

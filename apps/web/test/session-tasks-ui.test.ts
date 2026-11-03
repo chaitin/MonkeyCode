@@ -203,6 +203,51 @@ test('the Agent step shows the task status and the child session scale, and open
   await act(async () => root2.unmount())
 })
 
+test('sub-agent tool links preserve file origin and dismiss the dialog before viewing files or pages', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = await import('react-dom/client')
+  const events: unknown[] = []
+  const state = {
+    subagent: 'child', views: { child: { id: 'child', cwd: '/child-workspace', title: 'Child', status: 'idle' } },
+    sessions: [], open: async () => {}, cancel: async () => {},
+    showSubagent: (id: string | null) => events.push(['dialog', id]),
+  }
+  const wrapper = ({ children }: { children?: React.ReactNode }) => createElement('div', null, children)
+  const loader = createSourceLoader({
+    'react-i18next': fakeTranslation(),
+    '@hugeicons/react': { HugeiconsIcon: () => null },
+    '@hugeicons/core-free-icons': {},
+    '@monkeyai/ui/components/button': { Button: wrapper },
+    '@monkeyai/ui/components/dialog': { Dialog: wrapper, DialogClose: wrapper, DialogContent: wrapper, DialogDescription: wrapper, DialogTitle: wrapper },
+    '@monkeyai/ui/components/spinner': { Spinner: () => null },
+    '@/shared/notify-error': { notifyError: () => {} },
+    './store': { useSessions: (select: (value: typeof state) => unknown) => select(state) },
+    './SessionStatus': { SessionStatusBadge: () => null },
+    './session-status': { sessionDisplayStatus: () => 'idle' },
+    './TranscriptView': { TranscriptView: ({ onOpenWorkspaceFile, onOpenBrowser }: any) => createElement('div', null,
+      createElement('button', { onClick: () => onOpenWorkspaceFile('assets/cat.png', { mode: 'preview' }) }, 'file'),
+      createElement('button', { onClick: () => onOpenBrowser('https://example.test/source') }, 'web'),
+    ) },
+  })
+  const { SubagentDialog } = loader.load(loader.source('features/sessions/SubagentDialog.tsx'))
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await act(async () => root.unmount()); dom.close() })
+  await act(async () => root.render(createElement(SubagentDialog, {
+    onOpenFile() {},
+    onOpenWorkspaceFile: (...args: unknown[]) => events.push(['file', ...args]),
+    onOpenBrowser: (url: string) => events.push(['browser', url]),
+  })))
+  await act(async () => container.querySelectorAll('button')[0]!.click())
+  assert.deepEqual(events.splice(0), [
+    ['file', 'assets/cat.png', { mode: 'preview', origin: { sessionId: 'child', cwd: '/child-workspace' } }],
+    ['dialog', null],
+  ])
+  await act(async () => container.querySelectorAll('button')[1]!.click())
+  assert.deepEqual(events, [['browser', 'https://example.test/source'], ['dialog', null]])
+})
+
 test('the header sub-agent entry shows the running count, opens the task list, and hands sub-agents to the dialog', async (t) => {
   const dom = createMarkdownDom()
   const { createRoot } = await import('react-dom/client')

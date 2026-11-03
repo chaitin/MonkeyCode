@@ -1,11 +1,11 @@
 /**
  * [INPUT]: 依赖宿主能力、会话投影、操作恢复、品牌状态、导航、工作区面板、搜索、退出与凭证配置弹窗。
- * [OUTPUT]: 提供无额外工具标题的工作台布局与窗口标题同步，远程画布启用入口置灰；普通任务右侧组合独立工具，设计任务在主区复用同一布局。
+ * [OUTPUT]: 普通与设计任务共用悬浮展开的五工具导航，排序仅用独立小手柄，切换工具替换当前面板且终端只在显式打开时创建。提供无额外工具标题的工作台布局与窗口标题同步，远程画布启用入口置灰；创建中与普通会话共用圆角容器，普通任务右侧组合独立工具，设计任务在主区复用同一布局。
  * [POS]: 已登录页面的组合根；标题与退出等待生命周期独立于侧栏、设置是否挂载。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useCallback, useRef, type CSSProperties } from 'react'
-import { Outlet } from 'react-router'
+import { useCallback, useRef, useSyncExternalStore, type CSSProperties } from 'react'
+import { Outlet, useMatch } from 'react-router'
 import { OperationRecovery } from '@/features/sessions/OperationRecovery'
 import { LogoutDialog } from '@/features/auth/LogoutDialog'
 import { Group, Panel, Separator, useGroupRef, type Layout } from 'react-resizable-panels'
@@ -21,6 +21,9 @@ import { SearchDialog } from './SearchDialog'
 import { WorkbenchPanels } from '@/features/workspace/WorkbenchPanels'
 import { WorkspaceCanvasEntry } from '@/features/workspace/WorkspaceCanvasEntry'
 import { WorkspacePanel } from '@/features/workspace/WorkspacePanel'
+import { DesignSurfaceNavigation } from '@/features/workspace/DesignSurfaceNavigation'
+import { clientTerminals } from '@/services/terminal/index.ts'
+import type { WorkbenchTool } from '@/shared/session-ui-state'
 import { WorkspaceChatDock } from './WorkspaceChatDock'
 import { readSessionUiState, writeSessionUiState } from '@/shared/session-ui-state'
 import { SessionNotifications } from '@/features/sessions/SessionNotifications'
@@ -41,16 +44,22 @@ export function AppShell() {
   const update = usePrefs((s) => s.update)
   const prefWorkspaceChatSide = usePrefs((s) => s.workspaceChatSide)
   const context = useContextPanel()
+  const terminalAvailable = useSyncExternalStore(clientTerminals.subscribe, clientTerminals.snapshot)
+  const replaceTool = (from: WorkbenchTool, to: WorkbenchTool) => {
+    context.replaceTool(from, to)
+    if (to === 'terminal' && from !== 'terminal') { const entry = clientTerminals.session(context.scope); void entry.firstOpen().catch(error => entry.report(error)) }
+  }
   // 工作区只需要当前会话的工作目录和改动文件；壳层把它们从会话投影里取出来，workspace 不读会话 store
   const sessionId = context.scope.sessionId
   const workspaceChatSide = (sessionId && readSessionUiState(sessionId).workspaceChatSide) || prefWorkspaceChatSide
   const cwd = useSessions((s) => (sessionId ? s.views[sessionId]?.cwd : undefined))
   const files = useSessions((s) => (sessionId ? s.views[sessionId]?.files : undefined))
   const canvasDisabled = useSessions(s => { const view = s.views[sessionId]; return !s.ready || !view || view.status === 'running' || Boolean(view.sending || view.configuring || view.pendingExpertSwitch || view.ask || view.question || view.queue?.submittingId) })
-  // 设计会话自己有圆角分块；普通对话的外层卡片不随工作区开关出现或消失。
+  const creatingSession = useMatch('/sessions/creating/:id')
+  // 创建中先用相同圆角与边距，避免切入真实会话时整个对话框跳位；设计会话自己有圆角分块。
   const designSession = useSessions((s) => Boolean(sessionId && s.views[sessionId]?.design))
   const sideWorkspaceVisible = context.visible && !(designSession && windowTarget()?.transport !== 'relay')
-  const cardConversation = Boolean(sessionId) && !designSession
+  const cardConversation = Boolean(creatingSession || sessionId) && !designSession
   const cardWorkspace = cardConversation && sideWorkspaceVisible
   const groupRef = useGroupRef()
   const appliedVisibility = useRef<boolean | null>(null)
@@ -90,6 +99,8 @@ export function AppShell() {
                 <Separator className={cardWorkspace ? 'workspace-stage-gap' : 'w-px bg-border/50 transition-colors hover:bg-border data-[resize-handle-active]:bg-border'} />
                 <Panel id="workspace" defaultSize="60%" minSize="35%" maxSize="75%" className="min-w-0">
                   <WorkbenchPanels key={JSON.stringify(context.scope)} scope={context.scope} panels={context.panels} onClose={context.closeTool} onReorder={context.reorder}
+                    renderNavigation={tool => <DesignSurfaceNavigation active={tool} deck={false} changeCount={context.view.changeCount} terminalAvailable={Boolean(terminalAvailable)}
+                      onCanvas={() => replaceTool(tool, 'canvas')} onBrowser={() => replaceTool(tool, 'browser')} onWorkspace={tab => replaceTool(tool, tab)} />}
                     renderPanel={(tool, active) => tool === 'canvas' ? <WorkspaceCanvasEntry unavailable={windowTarget()?.transport === 'relay'} disabled={canvasDisabled} onEnable={async () => { try { await useSessions.getState().setExpert(sessionId, 'monkeyai-design') } catch (error) { throw new Error(errorMessage(error)) } }} /> : <WorkspacePanel cwd={cwd} files={files} fixedTab={tool} active={active}
                       browserControl={host.features?.browserControl !== false && <BrowserControlPanel key={JSON.stringify(context.scope)} scope={context.scope} active={active && tool === 'browser'} />} />} />
                 </Panel>

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖浏览器、计费与设置模块的中文文案。
- * [OUTPUT]: 提供中文界面资源与内置专家悬停名称；专家切换保留任务，未知结果提供恢复说明，提供带会话归属的工具菜单与工作台布局操作。
+ * [OUTPUT]: 提供中文界面资源、单操作技术详情分组与批次记录名称、内置专家悬停名称；专家切换保留任务，未知结果提供恢复说明，提供带会话归属的工具菜单与工作台布局操作。
  * [POS]: 全局中文界面文案，聚合浏览器、计费与设置模块文本。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -451,7 +451,7 @@ export default {
     fileCount: '{{count}} 个文件', matchCount: '{{count}} 处匹配', bytes: '{{count}} 字节', milliseconds: '{{count}} 毫秒',
     background: '后台执行', noMatches: '没有找到匹配项', error: '错误详情', waitingOutput: '正在执行，等待结果…', noResult: '未返回结果',
     showAll: '显示完整内容', emptyContent: '空内容', copy: '复制', copied: '已复制', copyFailed: '复制失败，请重试',
-    callDetails: '调用详情', parameters: '参数', noParameters: '无参数', copyName: '复制工具名',
+    callDetails: '查看技术详情', commandParameters: '命令参数', fullCallRecord: '完整调用记录', batchRecord: '批次记录', preparing: '准备执行', runScript: '运行脚本', operationCount: '{{count}} 项操作', parameters: '参数', noParameters: '无参数', copyName: '复制工具名',
     outputTruncated: '输出已截断，共 {{count}} 字符', loadFullOutput: '加载全文', loadFullOutputFailed: '加载全文失败，请重试',
   },
   question: {
@@ -599,7 +599,7 @@ export default {
     title: '工作区', toggle: '打开或关闭工作区', open: '打开工作区', close: '收起工作区', canvas: '画布', surfaces: '主展示区',
     tabs: { browser: '浏览器', terminal: '终端', files: '文件', changes: '变更' },
     browser: {
-      open: '打开浏览器', close: '收起浏览器', address: '网址或 localhost 地址', back: '后退', forward: '前进', reload: '刷新', stop: '停止加载', external: '在系统浏览器中打开', newTab: '新建标签页',
+      open: '打开浏览器', close: '收起浏览器', address: '网址或 localhost 地址', back: '后退', forward: '前进', reload: '刷新', stop: '停止加载', external: '在系统浏览器中打开', newTab: '新建标签页', more: '更多', importCookies: '导入本机 Cookie',
       empty: '在这里打开网页或预览项目', hint: '输入网址，或点击终端里的本地服务链接。', shownOnCanvas: '浏览器正在画布区域打开。切回「画布」后，这里会继续显示。',
       errors: { host: '浏览器连接失败，请完整重启桌面应用后重试。', url: '请输入有效的 HTTP 或 HTTPS 网址。', load: '页面加载失败，请检查网址或确认本地服务已启动。' },
       inspiration: {

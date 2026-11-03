@@ -17,13 +17,37 @@ test('tool summaries describe the action and target without changing protocol in
   assert.deepEqual(input, before)
   const literal = 'echo "$HOME" && ls -la "/repo/my folder"'
   assert.equal(describeTool({ name: 'Bash', title: 'Bash', kind: 'execute', input: { command: literal } }, '/repo').summary, literal)
-  assert.equal(describeTool({ name: 'Read', title: 'Read', kind: 'read', input: { file_path: '/repo/apps/web/index.ts' } }, '/repo').summary, 'apps/web/index.ts')
+  assert.equal(describeTool({ name: 'Read', title: 'Read', kind: 'read', input: { file_path: '/repo/apps/web/index.ts' } }, '/repo').summary, 'index.ts')
   assert.equal(describeTool({ name: 'Grep', title: 'Grep', kind: 'search', input: { path: '/repo/src', pattern: 'useState' } }, '/repo').summary, 'useState')
   assert.equal(describeTool({ name: 'Agent', title: 'Agent', kind: 'think', input: { prompt: 'Detailed assignment', description: 'Review changes' } }).summary, 'Review changes')
   // 后台运行的命令和子代理只是启动，标签要和前台调用区分开
   assert.equal(describeTool({ name: 'Bash', title: 'Bash', kind: 'execute', input: { command: 'npm run dev', run_in_background: true } }).action, 'commandBackground')
   assert.equal(describeTool({ name: 'Agent', title: 'Agent', kind: 'think', input: { prompt: 'Audit', description: 'Audit deps', run_in_background: true } }).action, 'agentBackground')
   assert.equal(describeTool({ name: 'Read', title: 'Read', kind: 'read', input: { file_path: '/repo/a.ts', run_in_background: true } }).action, 'read')
+})
+
+test('read and write summaries show only the filename while keeping safe paths and navigation targets', () => {
+  for (const name of ['Read', 'Write']) for (const [path, cwd, filename, fullSummary] of [
+    ['/repo/.monkeyai/design/project/assets/设计 稿.html', '/repo', '设计 稿.html', '.monkeyai/design/project/assets/设计 稿.html'],
+    ['src/index.ts', '/repo', 'index.ts', 'src/index.ts'],
+    ['C:\\Work\\App\\src\\Main.ts', 'c:\\work\\app', 'Main.ts', 'src/Main.ts'],
+    ['src\\Main.ts', '', 'Main.ts', 'src\\Main.ts'],
+    ['/outside/private/index.ts', '/repo', 'index.ts', 'index.ts'],
+    ['index.ts', '/repo', 'index.ts', 'index.ts'],
+  ]) {
+    const input = { file_path: path }
+    const described = describeTool({ name, title: name, input }, cwd)
+    assert.equal(described.summary, filename)
+    assert.equal(described.fullSummary, fullSummary)
+    assert.equal(input.file_path, path)
+  }
+  const first = describeTool({ name: 'Read', title: 'Read', input: { file_path: '/repo/a/index.ts' } }, '/repo')
+  const second = describeTool({ name: 'Read', title: 'Read', input: { file_path: '/repo/b/index.ts' } }, '/repo')
+  assert.equal(first.summary, second.summary)
+  assert.notDeepEqual(first.target, second.target, '同名文件仍导航至各自目录')
+  for (const name of ['Edit']) {
+    assert.equal(describeTool({ name, title: name, input: { file_path: '/repo/src/index.ts' } }, '/repo').summary, 'src/index.ts')
+  }
 })
 
 test('code mode programs show only received summaries, never source code or legacy titles', () => {
@@ -103,7 +127,26 @@ test('unknown and partially streamed tools retain their identity and do not inve
   assert.equal(describeTool({ name: 'mcp__monkeyai_browser__browser_research', kind: 'fetch', title: 'browser_research', input: { queries: ['食品溯源 定义', '食品溯源 案例'] } }).summary, '食品溯源 定义；食品溯源 案例')
   assert.deepEqual(describeTool({ name: 'mcp__monkeyai_browser__browser_builtin_open', kind: 'fetch', title: 'browser_builtin_open', input: { url: 'https://example.com/source' } }), {
     action: 'webFetch', summary: 'https://example.com/source', fullSummary: 'https://example.com/source', code: false, isPath: false,
+    target: { kind: 'url', url: 'https://example.com/source' },
   })
+})
+
+test('navigation targets come only from real inputs and stay within web or workspace boundaries', () => {
+  const file = (path: string, cwd = '/repo') => describeTool({ name: 'Read', title: 'Read', input: { file_path: path } }, cwd).target
+  assert.deepEqual(file('/repo/banner-assets/flag-cat.png'), { kind: 'file', path: 'banner-assets/flag-cat.png', directory: false })
+  assert.deepEqual(file('banner-assets/flag-cat.png'), file('/repo/banner-assets/flag-cat.png'))
+  assert.deepEqual(file('C:\\Repo\\assets\\cat.png', 'c:\\repo'), { kind: 'file', path: 'assets/cat.png', directory: false })
+  for (const path of ['/outside/private.png', '../private.png', '/repo/../private.png']) assert.equal(file(path), undefined)
+  assert.equal(file('cat.png', ''), undefined)
+  assert.equal(describeTool({ name: 'Read', title: 'Read cat.png' }, '/repo').target, undefined)
+  assert.equal(describeTool({ name: 'Grep', title: 'Grep', input: { pattern: 'cat.png', path: '/repo' } }, '/repo').target, undefined)
+  assert.deepEqual(describeTool({ name: 'Glob', title: 'Glob', input: { path: '/repo/assets' } }, '/repo').target, { kind: 'file', path: 'assets', directory: true })
+  for (const name of ['WebFetch', 'browser_builtin_open', 'mcp__monkey_browser__browser_builtin_open', 'mcp__monkeyai_browser__browser_builtin_open']) {
+    assert.deepEqual(describeTool({ name, title: name, input: { description: '网页', url: 'https://example.com/source' } }).target, { kind: 'url', url: 'https://example.com/source' })
+    for (const url of ['javascript:alert(1)', 'file:///private.txt', 'data:text/html,test', 'https://']) assert.equal(describeTool({ name, title: name, input: { url } }).target, undefined)
+    assert.equal(describeTool({ name, title: name + ' https://example.com/source' }).target, undefined)
+  }
+  assert.equal(describeTool({ name: 'Bash', title: 'Bash', input: { command: 'cat banner-assets/flag-cat.png' } }, '/repo').target, undefined)
 })
 
 test('new browser namespace retains web actions alongside historical names', () => {

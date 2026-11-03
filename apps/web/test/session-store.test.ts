@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖真实会话 store、历史分页与可控 ACP 和宿主目标。
  * [OUTPUT]: 验证历史状态、模式失败重读、输入提交与入队前占位、设计创建边界及跨连接响应隔离。
- * [POS]: 会话编排回归；远程设计在提交前拒绝，普通任务保留媒体配置。
+ * [POS]: 会话编排回归；覆盖未缓存任务等待、失败、成功时的画布身份与账号隔离；远程设计在提交前拒绝，普通任务保留媒体配置。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
@@ -66,6 +66,59 @@ function fixture() {
     },
   }
 }
+
+for (const outcome of ['success', 'failure'] as const) test(`uncached design session keeps its known layout while history is pending and after ${outcome}`, async () => {
+  const f = fixture()
+  const { designFromPayload } = f.loader.load(f.loader.source('entities/design-canvas/design-state.ts'))
+  const payload = { canvasId: 'canvas-s', localDesignPath: '.monkeyai/design/canvas-s' }
+  const design = designFromPayload(payload, 's')
+  f.store.setState({ sessions: [{ id: 's', cwd: '/workspace', title: 'Design', status: 'idle', updatedAt: '', design, expertId: 'monkeyai-design' }] })
+  let resolve!: (value: SessionHistoryPage) => void, reject!: (reason: Error) => void
+  f.setReader(() => new Promise((done, fail) => { resolve = done; reject = fail }))
+  const opening = f.store.getState().open('s')
+  assert.equal(f.store.getState().views.s.design, design, '等待历史时也保留摘要里的画布身份')
+  assert.equal(f.store.getState().views.s.expertId, 'monkeyai-design')
+  assert.equal(f.store.getState().views.s.loading, 'latest')
+  await new Promise(done => setImmediate(done))
+  if (outcome === 'failure') reject(new Error('history unavailable'))
+  else resolve({ ...page('loaded', null), session: { ...page('', null).session, capabilities: { design: payload } } })
+  await opening
+  assert.deepEqual(f.store.getState().views.s.design, design)
+  assert.equal(f.store.getState().views.s.loading, null)
+  assert.equal(f.store.getState().views.s.historyError, outcome === 'failure' ? 'history unavailable' : undefined)
+  f.store.getState().reset()
+  f.store.setState({ sessions: [{ id: 's', cwd: '/other-account', title: 'Plain', status: 'idle', updatedAt: '' }] })
+  f.setReader(async () => ({ ...page('plain', null), session: { ...page('', null).session, cwd: '/other-account' } }))
+  await f.store.getState().open('s')
+  assert.equal(f.store.getState().views.s.design, undefined, '换账号后不继承同名任务的旧画布身份')
+  f.store.getState().reset()
+})
+
+test('switching beyond the view cache and back keeps design navigation during a cold reload', async () => {
+  const f = fixture()
+  const { MAX_INACTIVE_VIEWS } = f.loader.load(f.loader.source('features/sessions/store.ts'))
+  const payload = { canvasId: 'canvas-s', localDesignPath: '.monkeyai/design/canvas-s' }
+  f.store.setState({ sessions: ['s', ...Array.from({ length: MAX_INACTIVE_VIEWS + 1 }, (_, index) => 'plain-' + index)].map(id => ({ id, cwd: '/workspace', title: id, status: 'idle', updatedAt: '' })) })
+  f.setReader(async ({ sessionId }) => ({
+    ...page('loaded', null), session: { ...page('', null).session, id: sessionId, ...(sessionId === 's' ? { capabilities: { design: payload } } : {}) },
+  }))
+  await f.store.getState().open('s')
+  const design = f.store.getState().views.s.design
+  assert.ok(design)
+  for (let index = 0; index <= MAX_INACTIVE_VIEWS; index++) await f.store.getState().open('plain-' + index)
+  assert.equal(f.store.getState().views.s, undefined, '切换足够多任务后，原任务不再缓存')
+  assert.deepEqual(f.store.getState().sessions.find((item: { id: string }) => item.id === 's').design, design)
+  let resolve!: (value: SessionHistoryPage) => void
+  f.setReader(() => new Promise(done => { resolve = done }))
+  const opening = f.store.getState().open('s')
+  assert.deepEqual(f.store.getState().views.s.design, design, '切回时不等待历史就能恢复设计导航')
+  assert.equal(f.store.getState().views['plain-' + MAX_INACTIVE_VIEWS].design, undefined, '普通任务不继承刚离开的画布')
+  await new Promise(done => setImmediate(done))
+  resolve({ ...page('reloaded', null), session: { ...page('', null).session, capabilities: { design: payload } } })
+  await opening
+  assert.deepEqual(f.store.getState().views.s.design, design)
+  f.store.getState().reset()
+})
 
 test('session file summaries survive paging and live changes update the summary while older messages remain visible', async () => {
   const f = fixture()
