@@ -412,7 +412,7 @@ export const MONKEYAI_METHODS = {
   configRulesSet: request<{ content?: string }>('_monkeyai/config/rules/set', '保存本机规则', shape({ content: 'string?' })),
   configWorkspaceSet: request<{ additional_directories?: string[] }>('_monkeyai/config/workspace/set', '保存额外工作目录；引擎只在启动时读取它，返回值的 requiresRestart 为 true 时需重启引擎才生效', shape({ additional_directories: 'string[]?' })),
   configDisplaySet: request<{ tool_summaries?: boolean }>('_monkeyai/config/display/set', '保存展示偏好；tool_summaries 关掉后不再下发工具批次小结与执行进度条', shape({ tool_summaries: 'boolean?' })),
-  configGoalsSet: request<GoalPreferences>('_monkeyai/config/goals/set', '保存新建持续目标的默认 Token 预算；正安全整数，null 表示不设置默认预算，不改变已有目标', shape({ default_token_budget: 'number|null' })),
+  configGoalsSet: request<GoalPreferences>('_monkeyai/config/goals/set', '保存新建持续目标的默认 Token 预算；正安全整数，null 恢复系统默认的 200000000 Token，不改变已有目标', shape({ default_token_budget: 'number|null' })),
   configExpertsSet: request<{ experts?: unknown[] }>('_monkeyai/config/experts/set', '保存本机专家', shape({ experts: 'array?' })),
   configSkillsImport: request<{ path: string }>('_monkeyai/config/skills/import', '导入本机技能', shape({ path: 'string' })),
   configSkillsRemove: request<{ name: string }>('_monkeyai/config/skills/remove', '移除本机技能', shape({ name: 'string' })),

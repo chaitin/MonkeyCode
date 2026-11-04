@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖执行设备配置视图、设置保存回执与共享表单组件。
- * [OUTPUT]: 设置和清除新目标默认 Token 预算，正安全整数校验，保存失败保留输入。
+ * [OUTPUT]: 展示已保存的新目标默认 Token 预算或未设置状态，支持自定义和留空恢复系统默认值，正安全整数校验，保存失败保留输入。
  * [POS]: 持续目标设置分区；不修改已有目标或自行估算预算。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -14,7 +14,7 @@ import { errorMessage } from '@/shared/errors'
 import { SectionLoading, useSettingsData } from '../shared'
 
 function GoalBudgetForm({ current }: { current: number | null }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const saveGoals = useSettings(state => state.saveGoals)
   const [draft, setDraft] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
@@ -28,13 +28,18 @@ function GoalBudgetForm({ current }: { current: number | null }) {
     setSaving(true)
     try {
       await saveGoals({ default_token_budget: value })
-      if (useSettings.getState().config?.goals?.default_token_budget === value) setDraft(null)
+      if (value === null || useSettings.getState().config?.goals?.default_token_budget === value) setDraft(null)
     } catch (error) {
       toast.error(errorMessage(error))
     } finally {
       setSaving(false)
     }
   }}>
+    <p role="status" className="text-sm text-muted-foreground">
+      {current === null
+        ? t('settings.goals.noDefaultBudget')
+        : t('settings.goals.currentBudget', { budget: current.toLocaleString(i18n.language) })}
+    </p>
     <label className="text-sm font-medium" htmlFor="goal-default-budget">{t('settings.goals.defaultBudget')}</label>
     <Input id="goal-default-budget" inputMode="numeric" autoComplete="off" value={text} disabled={saving}
       placeholder={t('settings.goals.placeholder')} aria-invalid={invalid || undefined}

@@ -1,5 +1,5 @@
 // [INPUT]: 依赖 profile 文件、引擎配置类型与 identity 的数据密钥加解密。
-// [OUTPUT]: 提供 LocalConfig、资源路径及偏好和 MCP 配置校验函数，持久保存并严格读取新目标默认预算。
+// [OUTPUT]: 提供 LocalConfig、资源路径及偏好和 MCP 配置校验函数，持久保存并严格读取新目标默认预算，未自定义时使用 2 亿 Token。
 // [POS]: runtime 的本机配置读写边界；串行保存执行偏好与草稿，并加密本机 MCP 凭据；读出资源选择时迁移旧版连接器键；会话用过的凭证记成新会话的默认绑定。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
@@ -59,6 +59,8 @@ func ResourceID(value string) (string, error) {
 type DisplayPreferences struct {
 	ToolSummaries bool `json:"tool_summaries"`
 }
+
+const DefaultGoalTokenBudget int64 = 200_000_000
 
 // GoalPreferences 只用于新建目标，不修改已有目标的额度。
 type GoalPreferences struct {
@@ -329,11 +331,19 @@ func (l *LocalConfig) GoalPreferences() (GoalPreferences, error) {
 	if value := result.DefaultTokenBudget; value != nil && (*value < 1 || *value > 9_007_199_254_740_991) {
 		return GoalPreferences{}, errors.New("invalid_default_token_budget")
 	}
+	if result.DefaultTokenBudget == nil {
+		budget := DefaultGoalTokenBudget
+		result.DefaultTokenBudget = &budget
+	}
 	return result, nil
 }
 
 func (l *LocalConfig) SetGoalPreferences(budget *int64) (GoalPreferences, error) {
-	if budget != nil && (*budget < 1 || *budget > 9_007_199_254_740_991) {
+	if budget == nil {
+		value := DefaultGoalTokenBudget
+		budget = &value
+	}
+	if *budget < 1 || *budget > 9_007_199_254_740_991 {
 		return GoalPreferences{}, errors.New("invalid_default_token_budget")
 	}
 	l.mu.Lock()

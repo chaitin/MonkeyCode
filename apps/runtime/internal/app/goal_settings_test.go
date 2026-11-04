@@ -1,5 +1,5 @@
 // [INPUT]: 真实 ACP 设置路由、远程权限与本机偏好文件。
-// [OUTPUT]: 验证目标默认预算保存、清除、输入校验和资源管理权限。
+// [OUTPUT]: 验证目标默认预算保存、恢复 2 亿 Token 系统默认值、输入校验和资源管理权限。
 // [POS]: 设置到执行设备的接线回归，不调用模型。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -33,7 +33,7 @@ func TestGoalBudgetSettingsPersistValidateAndClear(t *testing.T) {
 	}
 	t.Cleanup(conn.Close)
 	fileProjectionRPC(t, wire, "initialize", map[string]any{"protocolVersion": 1, "clientCapabilities": map[string]any{}})
-	for _, budget := range []any{50_000, nil, 75_000} {
+	for _, budget := range []any{200_000_000, 50_000, nil, 75_000} {
 		reply := goalSettingsRPC(t, wire, map[string]any{"default_token_budget": budget})
 		if reply.Error != nil {
 			t.Fatalf("save failed: %+v", reply.Error)
@@ -49,8 +49,8 @@ func TestGoalBudgetSettingsPersistValidateAndClear(t *testing.T) {
 			t.Fatal(err)
 		}
 		if budget == nil {
-			if view.Goals.DefaultTokenBudget != nil || persisted.DefaultTokenBudget != nil {
-				t.Fatal("clear was not persisted")
+			if view.Goals.DefaultTokenBudget == nil || persisted.DefaultTokenBudget == nil || *view.Goals.DefaultTokenBudget != 200_000_000 || *persisted.DefaultTokenBudget != 200_000_000 {
+				t.Fatal("system default was not restored")
 			}
 		} else if view.Goals.DefaultTokenBudget == nil || persisted.DefaultTokenBudget == nil || *persisted.DefaultTokenBudget != int64(budget.(int)) || *view.Goals.DefaultTokenBudget != *persisted.DefaultTokenBudget {
 			t.Fatalf("saved budget missing from view or disk: %s", reply.Result)
@@ -81,7 +81,7 @@ func TestGoalBudgetSettingsRequireResourceManagement(t *testing.T) {
 		t.Fatal("session control changed device-wide goal defaults")
 	}
 	persisted, err := a.local.GoalPreferences()
-	if err != nil || persisted.DefaultTokenBudget != nil {
+	if err != nil || persisted.DefaultTokenBudget == nil || *persisted.DefaultTokenBudget != 200_000_000 {
 		t.Fatal("denied request changed preferences")
 	}
 }

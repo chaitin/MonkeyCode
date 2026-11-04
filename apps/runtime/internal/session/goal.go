@@ -1,5 +1,5 @@
 // [INPUT]: 依赖会话实例、引擎目标控制和持久状态。
-// [OUTPUT]: 查询和修改目标，按引擎持久版本同步所有观察端；新建时从执行设备读取默认 Token 预算，其他操作不改预算。
+// [OUTPUT]: 查询和修改目标，按引擎持久版本同步所有观察端；新建时从执行设备读取默认 Token 预算，未自定义使用 2 亿 Token，其他操作不改预算。
 // [POS]: 会话目标的控制边界；普通消息不自动变为目标工作。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
@@ -64,14 +64,16 @@ func (m *Manager) goalControl(p GoalRequest) (engine.GoalControl, error) {
 		ExpectedGoalID: p.ExpectedGoalID, ExpectedGeneration: p.ExpectedGeneration,
 		ExpectedAbsent: p.Action == "create", Objective: p.Objective,
 	}
-	if p.Action == "create" && m.deps.Local != nil {
-		preferences, err := m.deps.Local.GoalPreferences()
-		if err != nil {
-			return control, err
+	if p.Action == "create" {
+		budget := store.DefaultGoalTokenBudget
+		if m.deps.Local != nil {
+			preferences, err := m.deps.Local.GoalPreferences()
+			if err != nil {
+				return control, err
+			}
+			budget = *preferences.DefaultTokenBudget
 		}
-		if preferences.DefaultTokenBudget != nil {
-			control.Limits = &engine.GoalLimits{TokenBudget: preferences.DefaultTokenBudget}
-		}
+		control.Limits = &engine.GoalLimits{TokenBudget: &budget}
 	}
 	return control, nil
 }

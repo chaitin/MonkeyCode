@@ -1,9 +1,10 @@
 /**
  * [INPUT]: 依赖引擎版本化目标协议。
- * [OUTPUT]: 新目标默认预算、会话目标快照和控制请求；快照字段保留引擎原名。
+ * [OUTPUT]: 新目标默认预算与恢复系统默认值语义、会话目标快照和控制请求；快照字段保留引擎原名。
  * [POS]: 客户端与执行设备共用的 Goal 契约。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+/** 读取返回生效默认额度；写入 null 恢复系统默认预算，不表示无限额度。 */
 export interface GoalPreferences { default_token_budget: number | null }
 
 export interface SessionGoal {

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实输入框、工作台、首页和会话页及活动动效样式，以及隔离的模型与运行时夹具。
- * [OUTPUT]: goal 参数通过真实首页、会话和 ACP 控制装配目标设置、暂停、编辑与清除；uncertain 展示部分用量及默认折叠的验收记录，数据为隔离夹具，不连接真实模型；提供控件、home、session、session-creation、design-session 场景；recall 演示三条输入的方向键浏览与编辑保护，发送只追加本机示例消息，attachment 可附普通文件；media-models 提供媒体分类目录，idle 提供空闲会话；session-creation 用同一首条消息核对交接位置并通过预览事件完成创建；devices 支持 platform 宿主平台、device-name 长名称、single-device 单设备、device-list-failure 目录失败、开关、别名保存、many-devices 密集列表与 installer=ready（按目标架构返回安装包），保留主题、语言、侧栏和 background 偏好恢复。 budgeted、budget-complete、budget-uncertain 提供预算用量夹具；goal-settings 提供默认预算配置预览。
+ * [OUTPUT]: goal 参数通过真实首页、会话和 ACP 控制装配目标设置、暂停、编辑与清除；uncertain 展示部分用量及默认折叠的验收记录，数据为隔离夹具，不连接真实模型；提供控件、home、session、session-creation、design-session 场景；recall 演示三条输入的方向键浏览与编辑保护，发送只追加本机示例消息，attachment 可附普通文件；media-models 提供媒体分类目录，idle 提供空闲会话；session-creation 用同一首条消息核对交接位置并通过预览事件完成创建；devices 支持 platform 宿主平台、device-name 长名称、single-device 单设备、device-list-failure 目录失败、开关、别名保存、many-devices 密集列表与 installer=ready（按目标架构返回安装包），保留主题、语言、侧栏和 background 偏好恢复。 budgeted、budget-complete、budget-uncertain 提供预算用量夹具；goal-settings 提供默认预算配置预览，未自定义或留空恢复 2 亿 Token。
  * [POS]: test 的浏览器验收入口；long-history 注入 120 轮含表格、长回复与代码块的历史，供真实输入性能回归。工作区目录返回完整空目录协议以支持真实五工具切换；真实页面只替换数据与宿主，背景验收在隔离浏览器中持久化。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -26,7 +26,7 @@ installPreviewRuntime(request => {
   if (request.method === '_monkeyai/config/get') return useSettings.getState().config
   if (request.method === '_monkeyai/config/goals/set') {
     const config = useSettings.getState().config!
-    const goals = { default_token_budget: request.params.default_token_budget as number | null }
+    const goals = { default_token_budget: request.params.default_token_budget as number | null ?? 200_000_000 }
     localStorage.setItem('preview-goal-default-budget', JSON.stringify(goals.default_token_budget))
     document.documentElement.dataset.savedGoalBudget = JSON.stringify(goals.default_token_budget)
     return { ...config, viewRevision: config.viewRevision + 1, goals }
@@ -130,7 +130,7 @@ useSettings.setState({
     viewRevision: 1, resourcePreferences: { enabled: {}, tool_states: {}, builtin_tools: {}, connector_bindings: {} }, resourceSkills: [], resourceRules: [], rulesReady: true,
     expertIssues: {}, expertSummaries: [], models: { default_model_id: 'grok', all: models, thinking: {}, status: null },
     mcp: [], rules: '', server: { rules: [], skills: [], experts: [], connectors: [] },
-    goals: { default_token_budget: params.has('goal-settings') ? Number(localStorage.getItem('preview-goal-default-budget')) || null : null },
+    goals: { default_token_budget: params.has('goal-settings') ? Number(localStorage.getItem('preview-goal-default-budget')) || 200_000_000 : null },
     workspace: { additional_directories: [], last_workspace: '' }, display: { tool_summaries: true }, experts: [], skills: [], skillsDir: '', engineDir: '',
   },
   rememberThinking: async (id, thinking) => {

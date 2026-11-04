@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实目标设置组件、设置导航与隔离的执行设备配置。
- * [OUTPUT]: 验证中英文目标命名与输入框模式标签、默认预算回显、保存、清除、整数校验、保存失败保留输入与不可用状态。
+ * [OUTPUT]: 验证中英文目标命名与输入框模式标签、2 亿 Token 系统默认值与已保存自定义预算展示、回显、保存、清除、整数校验、保存失败保留输入与不可用状态。
  * [POS]: 目标设置表单回归，不连接模型。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,13 +10,13 @@ import * as React from 'react'
 import zhCN from '../src/shared/i18n/locales/zh-CN.ts'
 import enUS from '../src/shared/i18n/locales/en-US.ts'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
-import { createSourceLoader } from './helpers/load-source.ts'
+import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
 
 const dom = createMarkdownDom()
 const { createRoot } = await import('react-dom/client')
 after(() => dom.close())
 
-async function fixture(t: TestContext, budget: number | null = null) {
+async function fixture(t: TestContext, budget: number | null = 200_000_000) {
   const requests: { default_token_budget: number | null }[] = []
   const errors: unknown[] = []
   let fail = false
@@ -26,12 +26,12 @@ async function fixture(t: TestContext, budget: number | null = null) {
     saveGoals: async (preferences: { default_token_budget: number | null }) => {
       requests.push(preferences)
       if (fail) throw new Error('save_failed')
-      state.config = { goals: preferences }
+      state.config = { goals: { default_token_budget: preferences.default_token_budget ?? 200_000_000 } }
     },
   }
   const useSettings = Object.assign((select: (value: typeof state) => unknown) => select(state), { getState: () => state })
   const loader = createSourceLoader({
-    'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
+    'react-i18next': fakeTranslation(),
     '@hugeicons/core-free-icons': {},
     'sonner': { toast: { error: (error: unknown) => errors.push(error) } },
     '@monkeyai/ui/components/button': { Button: (props: any) => React.createElement('button', props) },
@@ -75,7 +75,30 @@ test('目标入口与设置分区统一使用简名，中英文不再显示持�
   assert.doesNotMatch(JSON.stringify([enUS.goal, enUS.settings.goals]), /persistent goal/i)
 })
 
-test('目标默认预算回显，保存后新值生效，留空清除且不需要重启', async t => {
+test('未自定义时展示 2 亿 Token 系统预算，不自行写入配置', async t => {
+  const f = await fixture(t)
+  assert.equal(f.container.querySelector('[role="status"]')?.textContent, 'settings.goals.currentBudget budget=200,000,000')
+  assert.equal(f.input().value, '200000000')
+  assert.equal(f.button().disabled, true)
+  assert.deepEqual(f.requests, [])
+})
+
+test('当前默认预算展示完整数量，草稿不覆盖已保存值', async t => {
+  const f = await fixture(t, 1_234_567)
+  const summary = () => f.container.querySelector('[role="status"]')?.textContent
+  assert.equal(summary(), 'settings.goals.currentBudget budget=1,234,567')
+  await f.change('75000')
+  assert.equal(summary(), 'settings.goals.currentBudget budget=1,234,567')
+  await f.submit()
+  assert.equal(summary(), 'settings.goals.currentBudget budget=75,000')
+  await f.change('')
+  await f.submit()
+  assert.equal(summary(), 'settings.goals.currentBudget budget=200,000,000')
+  assert.equal(f.input().value, '200000000')
+  assert.equal(f.button().disabled, true)
+})
+
+test('目标默认预算回显，保存后新值生效，留空恢复系统默认预算且不需要重启', async t => {
   const f = await fixture(t, 50_000)
   assert.equal(f.input().value, '50000')
   assert.equal(f.button().disabled, true)
@@ -88,7 +111,7 @@ test('目标默认预算回显，保存后新值生效，留空清除且不需�
   await f.change('')
   await f.submit()
   assert.deepEqual(f.requests.at(-1), { default_token_budget: null })
-  assert.equal(f.input().value, '')
+  assert.equal(f.input().value, '200000000')
   assert.deepEqual(f.errors, [])
 })
 
@@ -112,6 +135,7 @@ test('保存失败保留预算草稿，配置加载失败不显示可写的无�
   await f.submit()
   assert.equal(f.input().value, '75000')
   assert.equal(f.state.config?.goals.default_token_budget, 50_000)
+  assert.equal(f.container.querySelector('[role="status"]')?.textContent, 'settings.goals.currentBudget budget=50,000')
   assert.deepEqual(f.errors, ['save_failed'])
   f.state.config = null
   f.state.error = 'read_failed'

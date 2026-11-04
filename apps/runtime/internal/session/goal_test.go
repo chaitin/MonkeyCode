@@ -1,5 +1,5 @@
 // [INPUT]: 依赖实际存储与目标状态通知。
-// [OUTPUT]: 验证新目标默认预算继承与旧目标隔离、目标持久版本、跨目标迟到回执、清除状态同步，以及真实目标先于思考回显且内部续跑不冒充用户。
+// [OUTPUT]: 验证新目标 2 亿 Token 系统默认预算、自定义预算继承与旧目标隔离、目标持久版本、跨目标迟到回执、清除状态同步，以及真实目标先于思考回显且内部续跑不冒充用户。
 // [POS]: 会话目标投影回归，不启动模型。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
@@ -87,6 +87,16 @@ func TestGoalConversationAnnouncesObjectiveBeforeThought(t *testing.T) {
 	}
 }
 
+func TestGoalDefaultsUseSystemBudgetWithoutCustomization(t *testing.T) {
+	for _, local := range []*store.LocalConfig{nil, store.NewLocalConfig(t.TempDir(), nil, true)} {
+		m := &Manager{deps: Deps{Local: local}}
+		control, err := m.goalControl(GoalRequest{Action: "create"})
+		if err != nil || control.Limits == nil || control.Limits.TokenBudget == nil || *control.Limits.TokenBudget != 200_000_000 {
+			t.Fatalf("missing system budget: %+v %v", control, err)
+		}
+	}
+}
+
 func TestGoalDefaultsOnlyApplyToNewGoals(t *testing.T) {
 	profile := t.TempDir()
 	local := store.NewLocalConfig(profile, nil, true)
@@ -117,8 +127,8 @@ func TestGoalDefaultsOnlyApplyToNewGoals(t *testing.T) {
 		t.Fatal(err)
 	}
 	next, err = m.goalControl(GoalRequest{Action: "create"})
-	if err != nil || next.Limits != nil {
-		t.Fatal("cleared default was still applied")
+	if err != nil || next.Limits == nil || next.Limits.TokenBudget == nil || *next.Limits.TokenBudget != 200_000_000 {
+		t.Fatal("clearing customization did not restore the system budget")
 	}
 	if err := os.WriteFile(filepath.Join(profile, "prefs.json"), []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
