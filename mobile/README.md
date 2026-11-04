@@ -166,3 +166,5 @@ Android release 必须显式注入 `APP_BUILD_MODE=prod` 与上游 `APP_VERSION`
 协议与原生适配补充见 [guidelines.md](guidelines.md)、[原生导航](docs/NATIVE-NAVIGATION.md)。
 `docs/IMPLEMENTATION-NOTES.md` 与 `docs/REMOTE-DEVICE-CONNECT-RESEARCH.md` 保留迁移前联调依据，
 其中旧仓路径、版本和构建命令以本文与[上游构建指南](../docs/BUILDING.md)为准。
+
+对话 Markdown 参考 [MagicChat 移动端](https://github.com/chaitin/MagicChat/blob/main/client/mobile/src/features/conversation/messages/markdown-message.tsx) 的解析器与原生布局组合：`markdown-it` 解析为嵌套 AST，原生 `Text` / `View` / `ScrollView` / `Image` 渲染，使用现有语义文字规范。支持标题、嵌套列表、只读任务项、引用、粗斜体、删除线、链接、图片和表格。HTML 按文字显示，URL 仅开放明确协议；相对地址以当前账号服务器为基准。表格从首帧起使用共享列宽，通过独立且不参与交互的原生测量层调整各列宽度，容器或字体变化时重新测量，并允许横向滚动，代码块保留 Prism 着色、复制和横向滚动，两者优先处理自身手势。行内代码直接嵌入正文、无背景并使用主题色，代码字号统一为 0.9rem（16pt 基准下 14.4pt），在 iOS 使用 Menlo、其它平台使用系统 monospace；代码块背景随深浅模式使用纯白或纯黑。图片保持比例并支持全屏预览。纯文本软换行遵循 CommonMark；显式分隔符保留间距，不绘制分隔线。流式内容按文本变化重解析，已完成块和布局测量保持稳定。

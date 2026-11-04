@@ -187,11 +187,15 @@ export const dock = {
 function scaledSizes(displayScale: DisplayScale) {
   const factor = displayScaleFactor(displayScale);
   const s = scaleValues(space, factor);
+  const textStyles = createTypography(factor);
   return {
     space: s,
     radius: scaleValues(radius, factor, 0, ['pill']),
-    typography: createTypography(factor),
-    font: scaleValues(font, factor, MIN_FONT_SIZE),
+    typography: textStyles,
+    font: {
+      ...scaleValues(font, factor, MIN_FONT_SIZE),
+      code: textStyles.code.fontSize,
+    },
     lineHeight: scaleValues(lineHeight, factor, MIN_FONT_SIZE),
     dock: scaleValues(dock, factor, 1),
     circle: Math.max(1, Math.round(44 * factor)),

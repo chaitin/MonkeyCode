@@ -107,6 +107,7 @@ const COMPOSER_FADE_HEIGHT = 64;
 /** 详情页页头高度（不含安全区）；随显示比例缩放，读 theme.navHeight。 */
 
 export interface ChatScreenProps {
+  serverUrl?: string;
   machineId: string;
   sessionId: string;
   /** 会话工作目录（来自列表页）；不传则 store 自己问列表 */
@@ -303,6 +304,7 @@ function ChatHeader({
 /* ---------------- 页面 ---------------- */
 
 export function ChatScreen({
+  serverUrl,
   machineId,
   sessionId,
   cwd,
@@ -880,6 +882,7 @@ export function ChatScreen({
           modelLabel={modelLabel}
           totalTokens={usage?.totalTokens}
           role={role}
+          serverUrl={serverUrl}
           resolveLink={resolveFileLink}
         />
       ),
@@ -888,6 +891,7 @@ export function ChatScreen({
       modelLabel,
       resolveFileLink,
       role,
+      serverUrl,
       toolCalls,
       usage?.totalTokens,
     ],

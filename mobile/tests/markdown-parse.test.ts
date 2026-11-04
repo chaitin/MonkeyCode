@@ -5,8 +5,21 @@
  * [PROTOCOL]: 支持范围见 parse.ts 头部；未知语法原样保留为文本。
  */
 
-import { inlineText, parseInline, parseMarkdown } from '../src/components/markdown/parse';
-import type { BlockToken } from '../src/components/markdown/parse';
+import {
+  inlineText,
+  parseInline,
+  parseMarkdown,
+} from '../src/components/markdown/parse';
+import type { BlockToken, ListItem } from '../src/components/markdown/parse';
+
+function itemSpans(item: ListItem) {
+  const block = item.blocks[0];
+  return block.type === 'paragraph' ? block.spans : [];
+}
+function quoteSpans(block: BlockToken) {
+  const first = block.type === 'quote' ? block.blocks[0] : null;
+  return first?.type === 'paragraph' ? first.spans : [];
+}
 
 /** 取出块序列的类型，便于整体断言结构。 */
 function kinds(blocks: BlockToken[]): string[] {
@@ -17,17 +30,21 @@ describe('段落', () => {
   it('单行成段', () => {
     const blocks = parseMarkdown('你好');
     expect(kinds(blocks)).toEqual(['paragraph']);
-    expect(inlineText((blocks[0] as Extract<BlockToken, { type: 'paragraph' }>).spans)).toBe(
-      '你好',
-    );
+    expect(
+      inlineText(
+        (blocks[0] as Extract<BlockToken, { type: 'paragraph' }>).spans,
+      ),
+    ).toBe('你好');
   });
 
-  it('连续非空行合并成一段，用换行连接', () => {
+  it('连续非空行按 CommonMark 软换行合并成一段', () => {
     const blocks = parseMarkdown('第一行\n第二行');
     expect(blocks).toHaveLength(1);
-    expect(inlineText((blocks[0] as Extract<BlockToken, { type: 'paragraph' }>).spans)).toBe(
-      '第一行\n第二行',
-    );
+    expect(
+      inlineText(
+        (blocks[0] as Extract<BlockToken, { type: 'paragraph' }>).spans,
+      ),
+    ).toBe('第一行 第二行');
   });
 
   it('空行分段落', () => {
@@ -43,9 +60,9 @@ describe('段落', () => {
 describe('标题', () => {
   it('按 # 数量分级', () => {
     const blocks = parseMarkdown('# 一级\n## 二级\n### 三级');
-    expect(blocks.map(block => (block.type === 'heading' ? block.level : 0))).toEqual([
-      1, 2, 3,
-    ]);
+    expect(
+      blocks.map(block => (block.type === 'heading' ? block.level : 0)),
+    ).toEqual([1, 2, 3]);
   });
 
   it('标题内的行内标记仍解析', () => {
@@ -53,7 +70,11 @@ describe('标题', () => {
     const heading = blocks[0];
     expect(heading.type).toBe('heading');
     if (heading.type !== 'heading') return;
-    expect(heading.spans.map(span => span.type)).toEqual(['text', 'code', 'text']);
+    expect(heading.spans.map(span => span.type)).toEqual([
+      'text',
+      'code',
+      'text',
+    ]);
   });
 
   it('# 后没有空格不算标题', () => {
@@ -82,7 +103,11 @@ describe('粗体与行内代码', () => {
     const strong = spans[0];
     expect(strong.type).toBe('strong');
     if (strong.type !== 'strong') return;
-    expect(strong.children.map(child => child.type)).toEqual(['text', 'code', 'text']);
+    expect(strong.children.map(child => child.type)).toEqual([
+      'text',
+      'code',
+      'text',
+    ]);
   });
 
   it('代码里的 ** 不当粗体', () => {
@@ -127,25 +152,37 @@ describe('围栏代码块', () => {
   it('未闭合的围栏：其后内容全部当代码块', () => {
     const blocks = parseMarkdown('```ts\nconst a = 1;');
     expect(blocks).toHaveLength(1);
-    expect(blocks[0]).toEqual({ type: 'code', lang: 'ts', code: 'const a = 1;' });
+    expect(blocks[0]).toEqual({
+      type: 'code',
+      lang: 'ts',
+      code: 'const a = 1;',
+    });
   });
 
   it('~~~ 围栏也能开合，且不被 ``` 关掉', () => {
     const blocks = parseMarkdown('~~~js\nconst a = "```";\n~~~');
-    expect(blocks[0]).toEqual({ type: 'code', lang: 'js', code: 'const a = "```";' });
+    expect(blocks[0]).toEqual({
+      type: 'code',
+      lang: 'js',
+      code: 'const a = "```";',
+    });
   });
 });
 
 describe('列表', () => {
   it('无序列表', () => {
-    const blocks = parseMarkdown('- a\n- b\n* c');
+    const blocks = parseMarkdown('- a\n- b\n- c');
     expect(blocks).toHaveLength(1);
     const list = blocks[0];
     expect(list.type).toBe('list');
     if (list.type !== 'list') return;
     expect(list.ordered).toBe(false);
     expect(list.items).toHaveLength(3);
-    expect(list.items.map(item => inlineText(item))).toEqual(['a', 'b', 'c']);
+    expect(list.items.map(item => inlineText(itemSpans(item)))).toEqual([
+      'a',
+      'b',
+      'c',
+    ]);
   });
 
   it('有序列表保留起始序号', () => {
@@ -162,8 +199,11 @@ describe('列表', () => {
     const blocks = parseMarkdown('- 跑 `npm test`\n- **重要**');
     const list = blocks[0];
     if (list.type !== 'list') return;
-    expect(list.items[0].map(token => token.type)).toEqual(['text', 'code']);
-    expect(list.items[1][0].type).toBe('strong');
+    expect(itemSpans(list.items[0]).map(token => token.type)).toEqual([
+      'text',
+      'code',
+    ]);
+    expect(itemSpans(list.items[1])[0].type).toBe('strong');
   });
 
   it('列表后的段落不被吞进列表', () => {
@@ -181,7 +221,8 @@ describe('列表', () => {
 });
 
 describe('表格', () => {
-  const source = '| 虚拟机磁盘 | 先扩大虚拟磁盘… |\n| --- | --- |\n| Docker | 通常应从宿主机… |';
+  const source =
+    '| 虚拟机磁盘 | 先扩大虚拟磁盘… |\n| --- | --- |\n| Docker | 通常应从宿主机… |';
 
   it('两列表格：表头 + 行', () => {
     const blocks = parseMarkdown(source);
@@ -245,35 +286,39 @@ describe('容错', () => {
     expect(inlineText(parseInline('``'))).toBe('``');
   });
 
-  it('斜体与链接原样当文本（本阶段不支持）', () => {
+  it('斜体与链接由标准解析器识别', () => {
     const spans = parseInline('*斜* [链接](http://a)');
-    expect(spans).toEqual([
-      { type: 'text', text: '*斜* [链接](http://a)' },
-    ]);
+    expect(spans.map(token => token.type)).toEqual(['em', 'text', 'link']);
+    expect(inlineText(spans)).toBe('斜 链接');
   });
 
-  it('Setext 标题当段落', () => {
-    expect(kinds(parseMarkdown('标题\n==='))).toEqual(['paragraph']);
+  it('支持 Setext 标题', () => {
+    expect(kinds(parseMarkdown('标题\n==='))).toEqual(['heading']);
   });
 
   it('引用行解析成 quote 块', () => {
     const blocks = parseMarkdown('> 引用一行');
     expect(kinds(blocks)).toEqual(['quote']);
     const [block] = blocks;
-    expect(block.type === 'quote' ? inlineText(block.spans) : null).toBe('引用一行');
+    expect(block.type === 'quote' ? inlineText(quoteSpans(block)) : null).toBe(
+      '引用一行',
+    );
   });
 
   it('连续引用行合成一段，行内标记照常解析', () => {
     const blocks = parseMarkdown('> 第一行\n> 第二行 `代码`');
     expect(kinds(blocks)).toEqual(['quote']);
     const [block] = blocks;
-    expect(block.type === 'quote' ? inlineText(block.spans) : null).toBe(
-      '第一行\n第二行 代码',
+    expect(block.type === 'quote' ? inlineText(quoteSpans(block)) : null).toBe(
+      '第一行 第二行 代码',
     );
   });
 
   it('引用后面跟普通段落会断块', () => {
-    expect(kinds(parseMarkdown('> 引用\n正文'))).toEqual(['quote', 'paragraph']);
+    expect(kinds(parseMarkdown('> 引用\n\n正文'))).toEqual([
+      'quote',
+      'paragraph',
+    ]);
   });
 
   it('没有空格的 > 也认', () => {
@@ -282,11 +327,29 @@ describe('容错', () => {
 
   it('混合文档按顺序切块', () => {
     const blocks = parseMarkdown(
-      ['# 标题', '段落', '', '```js', 'code', '```', '', '- a', '- b', '', '| x | y |', '| --- | --- |', '| 1 | 2 |'].join(
-        '\n',
-      ),
+      [
+        '# 标题',
+        '段落',
+        '',
+        '```js',
+        'code',
+        '```',
+        '',
+        '- a',
+        '- b',
+        '',
+        '| x | y |',
+        '| --- | --- |',
+        '| 1 | 2 |',
+      ].join('\n'),
     );
-    expect(kinds(blocks)).toEqual(['heading', 'paragraph', 'code', 'list', 'table']);
+    expect(kinds(blocks)).toEqual([
+      'heading',
+      'paragraph',
+      'code',
+      'list',
+      'table',
+    ]);
   });
 
   it('CRLF 换行等价于 LF', () => {

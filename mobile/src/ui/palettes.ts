@@ -216,7 +216,7 @@ export const darkPalette: Palette = {
   link: '#ededed',
   online: '#63b37a',
   offline: '#6b6b6b',
-  codeBg: '#161616',
+  codeBg: '#000000',
   inlineCodeBg: '#1e1e1e',
 };
 
@@ -284,7 +284,7 @@ export const lightPalette: Palette = {
   link: '#1c1b19',
   online: '#3d7550',
   offline: '#a6a29b',
-  codeBg: '#f1efeb',
+  codeBg: '#ffffff',
   inlineCodeBg: '#f1efeb',
 };
 

@@ -25,6 +25,10 @@ function flatten(value: unknown, out: string[]): void {
     out.push(String(value));
     return;
   }
+  if (value && typeof value === 'object' && 'children' in value) {
+    flatten((value as { children: unknown }).children, out);
+    return;
+  }
   if (Array.isArray(value)) {
     for (const item of value) flatten(item, out);
   }
@@ -33,7 +37,7 @@ function flatten(value: unknown, out: string[]): void {
 function texts(tree: ReactTestRenderer.ReactTestRenderer): string[] {
   const out: string[] = [];
   for (const node of tree.root.findAllByType('Text' as never)) {
-    flatten(node.props.children, out);
+    flatten(node.children, out);
   }
   return out;
 }
@@ -59,9 +63,7 @@ function contentText(tree: ReactTestRenderer.ReactTestRenderer): string {
 
 /** 复合组件与其宿主节点都会命中 testID，这里只取宿主节点（保留首个）。 */
 function found(tree: ReactTestRenderer.ReactTestRenderer, testID: string) {
-  return tree.root
-    .findAll(node => node.props.testID === testID)
-    .slice(0, 1);
+  return tree.root.findAll(node => node.props.testID === testID).slice(0, 1);
 }
 
 /**
@@ -91,12 +93,18 @@ let tree: ReactTestRenderer.ReactTestRenderer | null = null;
 let warnSpy: jest.SpyInstance;
 
 beforeEach(() => {
-  warnSpy = jest.spyOn(console, 'warn').mockImplementation((...args: unknown[]) => {
-    const first = args[0];
-    if (typeof first === 'string' && first.startsWith('Clipboard has been extracted')) return;
-    // 其余警告照常输出，不吞掉真正的问题
-    process.stdout.write(`console.warn ${String(first)}\n`);
-  });
+  warnSpy = jest
+    .spyOn(console, 'warn')
+    .mockImplementation((...args: unknown[]) => {
+      const first = args[0];
+      if (
+        typeof first === 'string' &&
+        first.startsWith('Clipboard has been extracted')
+      )
+        return;
+      // 其余警告照常输出，不吞掉真正的问题
+      process.stdout.write(`console.warn ${String(first)}\n`);
+    });
 });
 
 afterEach(() => {
@@ -108,10 +116,18 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-function render(element: React.ReactElement): ReactTestRenderer.ReactTestRenderer {
+function render(
+  element: React.ReactElement,
+): ReactTestRenderer.ReactTestRenderer {
   let rendered: ReactTestRenderer.ReactTestRenderer | null = null;
   ReactTestRenderer.act(() => {
-    rendered = ReactTestRenderer.create(element.type === AssistantMessage ? <SettingsScope>{element}</SettingsScope> : element);
+    rendered = ReactTestRenderer.create(
+      element.type === AssistantMessage ? (
+        <SettingsScope>{element}</SettingsScope>
+      ) : (
+        element
+      ),
+    );
   });
   tree = rendered!;
   return rendered!;
@@ -148,7 +164,9 @@ describe('Markdown 渲染', () => {
   });
 
   it('点复制会把代码写进剪贴板', () => {
-    const spy = jest.spyOn(Clipboard, 'setString').mockImplementation(() => undefined);
+    const spy = jest
+      .spyOn(Clipboard, 'setString')
+      .mockImplementation(() => undefined);
     const rendered = render(<CodeBlock lang="js" code="const a = 1;" />);
     const button = found(rendered, 'markdown-code-copy')[0];
 
@@ -167,7 +185,9 @@ describe('Markdown 渲染', () => {
 
   it('列表渲染序号与圆点', () => {
     const rendered = render(<Markdown text={'1. 一\n2. 二'} />);
-    expect(texts(rendered)).toEqual(expect.arrayContaining(['1.', '2.', '一', '二']));
+    expect(texts(rendered)).toEqual(
+      expect.arrayContaining(['1.', '2.', '一', '二']),
+    );
   });
 
   it('列表正文在 row 里自己收缩，不会顶出气泡右边界', () => {
@@ -181,27 +201,32 @@ describe('Markdown 渲染', () => {
       row 里的 Text 默认 flexShrink 是 0，会按最长一行排版并溢出容器；
       必须显式 flex，才能让长列表项在气泡宽度内换行。
     */
-    const listItem = items.find(node =>
-      node.findAll(
-        child => typeof child.type === 'string' && StyleSheet.flatten(child.props.style)?.flex === 1,
-      ).length > 0,
+    const listItem = items.find(
+      node =>
+        node.findAll(
+          child =>
+            typeof child.type === 'string' &&
+            StyleSheet.flatten(child.props.style)?.flex === 1,
+        ).length > 0,
     );
     expect(listItem).toBeDefined();
     const body = listItem!.findAll(
-      child => typeof child.type === 'string' && StyleSheet.flatten(child.props.style)?.flex === 1,
+      child =>
+        typeof child.type === 'string' &&
+        StyleSheet.flatten(child.props.style)?.flex === 1,
     )[0];
     expect(StyleSheet.flatten(body.props.style).flex).toBe(1);
   });
 
-  it('表格单元格允许收缩，长内容换行而不是撑宽整行', () => {
-    const rendered = render(<Markdown text={'| a | b |\n| --- | --- |\n| 1 | 2 |'} />);
-    const cells = rendered.root.findAll(
-      node => typeof node.type === 'string' && StyleSheet.flatten(node.props.style)?.flex === 1,
+  it('宽表格横向滚动，单元格保持列宽而不是被挤成窄列', () => {
+    const rendered = render(
+      <Markdown text={'| a | b |\n| --- | --- |\n| 1 | 2 |'} />,
     );
-    expect(cells.length).toBeGreaterThan(0);
-    for (const cell of cells) {
-      expect(StyleSheet.flatten(cell.props.style).minWidth).toBe(0);
-    }
+    const scroll = found(rendered, 'markdown-table-scroll')[0];
+    expect(scroll.props.horizontal).toBe(true);
+    expect(scroll.props.nestedScrollEnabled).toBe(true);
+    const cell = found(rendered, 'markdown-cell-0-0')[0];
+    expect(StyleSheet.flatten(cell.props.style).flexShrink).toBe(0);
   });
 
   it('表格渲染成一层行，无外框', () => {
@@ -209,7 +234,9 @@ describe('Markdown 渲染', () => {
       <Markdown text={'| a | b |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |'} />,
     );
     expect(found(rendered, 'markdown-table')).toHaveLength(1);
-    expect(texts(rendered)).toEqual(expect.arrayContaining(['a', 'b', '1', '2', '3', '4']));
+    expect(texts(rendered)).toEqual(
+      expect.arrayContaining(['a', 'b', '1', '2', '3', '4']),
+    );
   });
 
   it('空文本不渲染任何东西', () => {
@@ -217,9 +244,9 @@ describe('Markdown 渲染', () => {
     expect(rendered.toJSON()).toBeNull();
   });
 
-  it('不支持的语法当纯文本原样显示', () => {
+  it('斜体与链接渲染为格式化文字', () => {
     const rendered = render(<Markdown text={'*斜体* 和 [链接](http://a)'} />);
-    expect(texts(rendered)).toEqual(expect.arrayContaining(['*斜体* 和 [链接](http://a)']));
+    expect(contentText(rendered)).toContain('斜体 和 链接');
   });
 });
 
@@ -236,16 +263,26 @@ describe('用户消息', () => {
     expect(found(rendered, 'user-message-u1')).toHaveLength(1);
     expect(texts(rendered)).toEqual(['帮我改个 bug']);
     const row = rendered.root.find(
-      node => node.props.testID === 'user-message-u1' && node.props.style !== undefined,
+      node =>
+        node.props.testID === 'user-message-u1' &&
+        node.props.style !== undefined,
     );
-    const style = Array.isArray(row.props.style) ? Object.assign({}, ...row.props.style) : row.props.style;
+    const style = Array.isArray(row.props.style)
+      ? Object.assign({}, ...row.props.style)
+      : row.props.style;
     expect(style.justifyContent).toBe('flex-end');
   });
 
   it('多个 text part 用换行拼接', () => {
     const rendered = render(
       <UserMessage
-        message={{ ...message, parts: [{ type: 'text', text: '一' }, { type: 'text', text: '二' }] }}
+        message={{
+          ...message,
+          parts: [
+            { type: 'text', text: '一' },
+            { type: 'text', text: '二' },
+          ],
+        }}
       />,
     );
     expect(texts(rendered)).toEqual(['一\n二']);
@@ -280,7 +317,9 @@ describe('助手消息', () => {
   };
 
   it('按 part 分派渲染', () => {
-    const rendered = render(<AssistantMessage message={message} toolCalls={toolCalls} />);
+    const rendered = render(
+      <AssistantMessage message={message} toolCalls={toolCalls} />,
+    );
     const all = texts(rendered);
     expect(found(rendered, 'assistant-message-a1')).toHaveLength(1);
     // 思考与工具默认收成一条聚合行，展开态的行为由下面两条用例覆盖
@@ -302,7 +341,9 @@ describe('助手消息', () => {
   });
 
   it('展开聚合行后显示思考原文与工具行', () => {
-    const rendered = render(<AssistantMessage message={message} toolCalls={toolCalls} />);
+    const rendered = render(
+      <AssistantMessage message={message} toolCalls={toolCalls} />,
+    );
     const pressable = rendered.root.findAll(
       node =>
         typeof node.props.onPress === 'function' &&
@@ -315,26 +356,38 @@ describe('助手消息', () => {
   });
 
   it('思考过程点开后才显示原文', () => {
-    const rendered = render(<AssistantMessage message={message} toolCalls={toolCalls} />);
+    const rendered = render(
+      <AssistantMessage message={message} toolCalls={toolCalls} />,
+    );
     expect(texts(rendered)).not.toEqual(expect.arrayContaining(['先看磁盘']));
 
     // 折叠行本身是 Pressable，testID 在包一层的 View 上
     const pressable = rendered.root.findAll(
-      node => typeof node.props.onPress === 'function' && node.props.accessibilityState?.expanded === false,
+      node =>
+        typeof node.props.onPress === 'function' &&
+        node.props.accessibilityState?.expanded === false,
     )[0];
     ReactTestRenderer.act(() => pressable.props.onPress());
     expect(texts(rendered)).toEqual(expect.arrayContaining(['先看磁盘']));
   });
 
   it('工具详情缺失时给一行占位，不丢整条消息', () => {
-    const rendered = render(<AssistantMessage message={message} toolCalls={{}} />);
-    expect(texts(rendered)).toEqual(expect.arrayContaining(['工具调用 call-1']));
+    const rendered = render(
+      <AssistantMessage message={message} toolCalls={{}} />,
+    );
+    expect(texts(rendered)).toEqual(
+      expect.arrayContaining(['工具调用 call-1']),
+    );
   });
 
   it('流式消息末尾显示省略号', () => {
     const rendered = render(
       <AssistantMessage
-        message={{ ...message, parts: [{ type: 'text', text: '输出中' }], streaming: true }}
+        message={{
+          ...message,
+          parts: [{ type: 'text', text: '输出中' }],
+          streaming: true,
+        }}
         toolCalls={{}}
       />,
     );
@@ -370,7 +423,9 @@ describe('工具卡片', () => {
   });
 
   it('失败状态用红色文案', () => {
-    const rendered = render(<ToolCallCard detail={{ ...detail, status: 'failed' }} />);
+    const rendered = render(
+      <ToolCallCard detail={{ ...detail, status: 'failed' }} />,
+    );
     expect(texts(rendered)).toEqual(expect.arrayContaining(['失败']));
   });
 });

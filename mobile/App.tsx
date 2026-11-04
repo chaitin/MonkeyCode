@@ -1189,6 +1189,7 @@ function AppShell({
             key={`chat:${currentMachineId ?? ''}:${r.sessionId}`}
             machineId={currentMachineId ?? ''}
             sessionId={r.sessionId}
+            serverUrl={session?.serverUrl}
             cwd={r.cwd}
             initialTitle={r.title}
             onBack={() => setRoute({ name: 'tasks' })}

@@ -365,6 +365,10 @@ function flatten(value: unknown, out: string[]): void {
     out.push(String(value));
     return;
   }
+  if (value && typeof value === 'object' && 'children' in value) {
+    flatten((value as { children: unknown }).children, out);
+    return;
+  }
   if (Array.isArray(value)) {
     for (const item of value) flatten(item, out);
   }
@@ -373,7 +377,7 @@ function flatten(value: unknown, out: string[]): void {
 function texts(tree: ReactTestRenderer.ReactTestRenderer): string[] {
   const out: string[] = [];
   for (const node of tree.root.findAllByType('Text' as never)) {
-    flatten(node.props.children, out);
+    flatten(node.children, out);
   }
   return out;
 }

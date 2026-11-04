@@ -4,11 +4,11 @@
  * [POS]: The only source of product font size, weight, line height and tracking.
  * [PROTOCOL]: Classify by purpose; document new roles in docs/TYPOGRAPHY.md.
  */
-import type { TextStyle } from 'react-native';
+import { Platform, type TextStyle } from 'react-native';
 import { MIN_FONT_SIZE } from './scale';
 
-/** System monospace; CJK characters use the platform's normal fallback. */
-export const monoFont = 'monospace';
+/** iOS needs a concrete family; the generic name otherwise falls back to proportional text. */
+export const monoFont = Platform.OS === 'ios' ? 'Menlo' : 'monospace';
 
 export function createTypography(scale: number) {
   const scaled = (value: number) =>
@@ -28,6 +28,11 @@ export function createTypography(scale: number) {
   });
 
   const input = text(17, 24);
+  // CSS reference: 0.9rem at a 16pt root, with the app's display scale applied.
+  const code = {
+    ...text(16 * 0.9, 21, '400', 0, true),
+    fontSize: Math.max(MIN_FONT_SIZE, 16 * 0.9 * scale),
+  };
   return {
     display: text(28, 34, '600', -0.3),
     title: text(22, 28, '600', -0.2),
@@ -48,18 +53,20 @@ export function createTypography(scale: number) {
     // UITextField centers its own font metrics; paragraph leading lowers its baseline.
     inputSingleLine: { ...input, lineHeight: undefined },
     inputCompact: { ...text(16, 22), lineHeight: undefined },
-    code: text(14, 21, '400', 0, true),
+    code,
     codeCaption: text(12, 18, '400', 0, true),
     // Line numbers must share the code row's leading, even at different font sizes.
     codeGutter: text(12, 21, '400', 0, true),
-    terminalInput: { ...text(14, 21, '400', 0, true), lineHeight: undefined },
+    terminalInput: { ...code, lineHeight: undefined },
     // Matches the noninteractive native iOS launch screen during its handoff.
     startupCaption: text(10, 14),
     // Inline/selected text inherits its parent's size and leading.
     emphasis: { fontWeight: '600' as const },
+    italic: { fontStyle: 'italic' as const },
+    strike: { textDecorationLine: 'line-through' as const },
     monospace: { fontFamily: monoFont },
     codeEmphasis: { fontFamily: monoFont, fontWeight: '600' as const },
-    inlineCode: { fontFamily: monoFont },
+    inlineCode: { fontFamily: monoFont, fontSize: code.fontSize },
   };
 }
 

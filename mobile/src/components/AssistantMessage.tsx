@@ -281,10 +281,11 @@ function renderPart(
   part: MessagePart,
   styles: ReturnType<typeof makeStyles>,
   resolveLink?: (ref: DeviceFileRef) => Promise<string | null>,
+  serverUrl?: string,
 ): React.ReactNode {
   switch (part.type) {
     case 'text':
-      return <Markdown text={part.text} />;
+      return <Markdown text={part.text} serverUrl={serverUrl} />;
     case 'file':
       /*
         远端附件带 fileRef（设备上的路径），本地 uri 是空的。
@@ -463,6 +464,7 @@ function ActionRow({ text }: ActionRowProps): React.JSX.Element {
 /* ---------------- 消息 ---------------- */
 
 export interface AssistantMessageProps {
+  serverUrl?: string;
   message: ChatMessage;
   toolCalls: Record<string, ToolCallDetail>;
   /** 是否最后一条助手消息：只有它显示底部操作行 */
@@ -481,6 +483,7 @@ export interface AssistantMessageProps {
 
 /** 助手消息：名行 + 过程折叠块 + 正文，段间留白；最后一条带操作行。 */
 export function AssistantMessage({
+  serverUrl,
   message,
   toolCalls,
   isLast = false,
@@ -522,7 +525,7 @@ export function AssistantMessage({
               durationMs={durationMs}
             />
           ) : (
-            renderPart(segment.part, styles, resolveLink)
+            renderPart(segment.part, styles, resolveLink, serverUrl)
           )}
         </MessageFlow>
       ))}
