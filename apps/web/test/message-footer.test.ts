@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖消息页脚组件、翻译替身与浏览器 DOM。
- * [OUTPUT]: 验证分段与结束页脚的语义，以及活动行细点尺寸与对齐、正文未到时的计时、阶段与等待判定。
+ * [OUTPUT]: 验证分段与结束页脚的语义、中文计时与用时连续显示，以及活动行细点尺寸与对齐、正文未到时的计时、阶段与等待判定。
  * [POS]: 助手消息用时回归；用 Node 的假时钟推进秒数。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -44,7 +44,7 @@ test('the finished footer shows the duration only for assistant messages that ca
   const { container, render } = await mount(t)
   const reply: ViewMessage = { id: 'a', role: 'assistant', at: 1_000_000, startedAt: 829_000, endedAt: 1_000_000, parts: [{ type: 'text', text: 'done' }] }
   await render(React.createElement(MessageFooter, { message: reply }))
-  assert.equal(durationText(container), 'session.duration.label duration=session.duration.minutes count=2 session.duration.seconds count=51')
+  assert.equal(durationText(container), 'session.duration.label duration=session.duration.minutes count=2session.duration.seconds count=51')
   // 时间和用时相邻，样式用相邻选择器补间隔点；回复的时间写明是结束时刻，取 runtime 记的结束时间
   assert.equal(container.querySelector('.message-time + .message-duration') !== null, true)
   const ended = new Date(1_000_000).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
@@ -119,15 +119,15 @@ test('the activity line counts the whole turn from the runtime start and keeps t
   assert.equal(glyph?.children[4]?.hasAttribute('data-hole'), true)
   assert.equal(line.querySelector('.message-activity-verb')?.textContent, 'session.activity.replying')
   assert.equal(container.querySelector('[data-spinner]'), null)
-  assert.equal(time(), 'session.duration.minutes count=1 session.duration.seconds count=20')
+  assert.equal(time(), 'session.duration.minutes count=1session.duration.seconds count=20')
   // 本机过了 3 秒：runtime 没有新内容，照样走字
   await React.act(async () => { t.mock.timers.tick(3_000) })
-  assert.equal(time(), 'session.duration.minutes count=1 session.duration.seconds count=23')
+  assert.equal(time(), 'session.duration.minutes count=1session.duration.seconds count=23')
   // 新内容到达，runtime 时间推进到 89s：以它为准重新起算，之前本机补的 3 秒不再叠加
   await show({ ...streaming, at: 90_000 })
-  assert.equal(time(), 'session.duration.minutes count=1 session.duration.seconds count=29')
+  assert.equal(time(), 'session.duration.minutes count=1session.duration.seconds count=29')
   await React.act(async () => { t.mock.timers.tick(1_000) })
-  assert.equal(time(), 'session.duration.minutes count=1 session.duration.seconds count=30')
+  assert.equal(time(), 'session.duration.minutes count=1session.duration.seconds count=30')
   // 老运行时没有起点：照样说在做什么，只是不显示用时
   await show({ ...streaming, startedAt: undefined })
   assert.equal(time(), null)

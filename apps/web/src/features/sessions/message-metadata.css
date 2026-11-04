@@ -26,7 +26,7 @@
   transition: opacity 120ms ease;
 }
 
-/* 一轮用时：和时间同一灰度，跟在时间后面用间隔点连起来（14:32 · 用时 2分钟 51秒）；流式中是每秒走字的已用时 */
+/* 一轮用时：和时间同一灰度，跟在时间后面用间隔点连起来（14:32 · 用时 2分钟51秒）；流式中是每秒走字的已用时 */
 .message-duration {
   white-space: nowrap;
   font-variant-numeric: tabular-nums;

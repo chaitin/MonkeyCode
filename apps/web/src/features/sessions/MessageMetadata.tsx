@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖消息时间、会话活动与翻译资源。
+ * [INPUT]: 依赖消息时间、会话活动、界面语言、翻译资源和 duration 的时长格式化。
  * [OUTPUT]: 展示消息元信息；区分回复分段与最终结束，正文未到时仍能显示运行反馈；活动行单行优先保留状态和用时，省略文本可悬停查看。
  * [POS]: 会话消息页脚与唯一运行活动行。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -94,7 +94,7 @@ export function MessageActivity({ message, activity, attention, stage }: {
     : t('session.activity.' + phase.kind)
   // 正在跑就至少显示 1 秒，不说“不到 1 秒”
   const elapsed = message?.startedAt === undefined || seen.at === undefined ? undefined : Math.max(1000, Math.max(0, seen.at - message.startedAt) + Math.max(0, now - seen.client))
-  const detail = stalled ? t('session.activity.quiet', { duration: formatDuration(quiet, t) })
+  const detail = stalled ? t('session.activity.quiet', { duration: formatDuration(quiet, t, i18n.language) })
     : activity.chars > 0 ? t('session.activity.output', { count: activity.chars, formatted: activity.chars.toLocaleString(i18n.language) }) : undefined
   return (
     <>
@@ -102,7 +102,7 @@ export function MessageActivity({ message, activity, attention, stage }: {
         <span className="activity-glyph" aria-hidden="true"><i /><i /><i /><i /><i data-hole="" /><i /><i /><i /><i /></span>
         <span className="message-activity-status">
           <span className={'message-activity-verb' + (attention ? '' : ' activity-shine')} title={verb}>{verb}</span>
-          {elapsed !== undefined && <span className="message-activity-time">{formatDuration(elapsed, t)}</span>}
+          {elapsed !== undefined && <span className="message-activity-time">{formatDuration(elapsed, t, i18n.language)}</span>}
         </span>
         {detail && <span className="message-activity-detail" data-separated={elapsed !== undefined || undefined} title={detail}>{detail}</span>}
       </div>
@@ -160,7 +160,7 @@ export function MessageFooter({ message, continued = false, onReuse }: { message
           </TooltipContent>
         </Tooltip>
       )}
-      {duration !== undefined && <span className="message-duration">{t('session.duration.label', { duration: formatDuration(duration, t) })}</span>}
+      {duration !== undefined && <span className="message-duration">{t('session.duration.label', { duration: formatDuration(duration, t, i18n.language) })}</span>}
       {text && (
         <Tooltip>
           <TooltipTrigger render={
