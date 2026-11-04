@@ -536,7 +536,7 @@ test('bundled design expert compiles with reference, logo, poster, and greeting-
   const workflowPath = join(expertPath, 'skills', 'canvas-workflow', 'workflow.json')
   assert.equal(existsSync(workflowPath), true)
   const workflow = JSON.parse(readFileSync(workflowPath, 'utf8')) as {
-    routes: Array<{ id: string; steps: Array<{ id: string; skills?: string[]; instructions: string; transitions: { manual?: Record<string, string> } }> }>
+    routes: Array<{ id: string; steps: Array<{ id: string; skills?: string[]; instructions: string; write_policy: string; transitions: { manual?: Record<string, string> } }> }>
   }
   const poster = workflow.routes.find(route => route.id === 'image')
   assert.ok(poster)
@@ -594,7 +594,16 @@ test('bundled design expert compiles with reference, logo, poster, and greeting-
   assert.deepEqual(imageReferences?.skills, ['reference-image-style'])
   assert.match(imageReferences?.instructions ?? '', /先用 SkillSearch.*找到匹配后用 Skill.*找不到匹配技能时，再搜索相关 skill.*browser_research/)
   assert.doesNotMatch(imageReferences?.instructions ?? '', /我们的技能目录|自有目录|按三种来源/)
-  assert.match(imageReferences?.instructions ?? '', /适配版技能指导.*后续 plan-image、制作和 design-review 必须遵循/)
+  assert.match(imageReferences?.instructions ?? '', /原始 SKILL\.md.*仅在本次会话内形成适配后的完整技能正文/)
+  assert.match(imageReferences?.instructions ?? '', /不创建或改写技能文件.*不要求在设计目录或其他目录保存原文和适配文件/)
+  assert.match(imageReferences?.instructions ?? '', /Workflow complete_step 的 evidence 中记录.*完整适配正文.*后续 plan-image、制作和 design-review 必须使用并遵循会话步骤证据中的完整适配正文/)
+  assert.match(imageReferences?.instructions ?? '', /适配不改变 Workflow 的步骤、跳转、权限、预览和评审要求/)
+  assert.equal(imageReferences?.write_policy, 'observe')
+  assert.doesNotMatch(JSON.stringify(workflow), /SKILL\.(?:source|adapted)\.md|skill-reference/)
+  for (const id of ['plan-image', 'create-artifact', 'review-round-1', 'review-round-2', 'review-round-3']) {
+    assert.match(image?.steps.find(step => step.id === id)?.instructions ?? '', /使用本次会话步骤证据中的完整适配正文/, id)
+  }
+  assert.equal(readFileSync(workflowPath, 'utf8'), readFileSync(join(EXPERT_DIR, 'skills/canvas-workflow/workflow.json'), 'utf8'))
   assert.equal(image?.steps.find(step => step.id === 'plan-image')?.transitions.manual?.poster, 'plan-poster')
   assert.match(image?.steps.find(step => step.id === 'create-artifact')?.instructions ?? '', /canvas_create_image.*pass_through=true/)
   assert.match(image?.steps.find(step => step.id === 'build-text')?.instructions ?? '', /不得引用底图.*复制底图/)
