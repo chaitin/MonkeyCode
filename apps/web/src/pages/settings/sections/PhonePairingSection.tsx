@@ -18,7 +18,7 @@ import { pairingQrSvg } from './pairing-qr'
 export function PhonePairingSection() {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
-  const downloadQr = useMemo(() => pairingQrSvg(MOBILE_APP_DOWNLOAD_URL, 96), [])
+  const downloadQr = useMemo(() => pairingQrSvg(MOBILE_APP_DOWNLOAD_URL, 64), [])
 
   return (
     <section aria-label={t('settings.pairing.title')} className="space-y-3">
@@ -52,7 +52,7 @@ export function PhonePairingSection() {
             </Button>
           </li>
         </ol>
-        <div className="ml-9 size-[112px] shrink-0 rounded-lg bg-white p-[8px] sm:ml-0" role="img" aria-label={t('settings.pairing.downloadQrLabel')} dangerouslySetInnerHTML={{ __html: downloadQr }} />
+        <div className="ml-9 size-[72px] shrink-0 rounded-md bg-white p-[4px] sm:ml-0" role="img" aria-label={t('settings.pairing.downloadQrLabel')} dangerouslySetInnerHTML={{ __html: downloadQr }} />
       </div>
       {open && <PhonePairingDialog onClose={() => setOpen(false)} />}
     </section>

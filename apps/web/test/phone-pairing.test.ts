@@ -126,7 +126,7 @@ test('mobile app download shows its QR inline above sign-in without a download b
   assert.ok(qr)
   assert.ok(qr.querySelector('svg'))
   const expected = document.createElement('div')
-  expected.innerHTML = pairingQrSvg('https://work.baizhi.cloud/#clients', 96)
+  expected.innerHTML = pairingQrSvg('https://work.baizhi.cloud/#clients', 64)
   assert.equal(qr.innerHTML, expected.innerHTML)
   assert.equal(f.node.querySelector('[aria-label="settings.pairing.qrLabel"]'), null)
   await f.advance(90_000)
