@@ -276,7 +276,7 @@ test('创建任务的专家显示常规字重的名字，加号与设计参数�
   assert.match(css, /\.new-session-entry \.composer-toolbar \.composer-expert \{[^}]*height:\s*32px;[^}]*font-size:\s*var\(--text-sm\);\s*font-weight:\s*var\(--weight-regular\);/s, '专家名常规字重，不压过正文')
   assert.match(css, /\.new-session-entry \.composer-toolbar :is\(\.composer-options-icon, \.design-resource-compact-icon\) \{\s*width:\s*16px;\s*height:\s*16px;/, '加号与设计参数图标同为 16px')
   assert.match(css, /\.new-session-entry \.composer-toolbar \.composer-options \{\s*width:\s*32px;\s*height:\s*32px;/)
-  assert.match(css, /\.new-session-entry \.design-resource-picker\[data-compact\] \.design-resource-compact-icon \{\s*display:\s*block;/)
+  assert.doesNotMatch(css, /\.design-resource-picker\[data-compact\]/, '设计风格和设计系统不再由首页单独压成图标，选好后显示缩略图或色板')
   assert.match(css, /\.new-session-entry \.composer-model \{\s*max-width:\s*none;/)
   assert.match(css, /\.new-session-entry \.composer-model-name \{[^}]*overflow:\s*visible;/s)
   assert.match(css, /\.new-session-entry \.composer-model-depth \{\s*display:\s*inline-flex;/)
@@ -432,9 +432,9 @@ test('已有对话的卡片和工具栏与创建任务同一套数值，命名�
   assert.equal(declarations(section, new RegExp(scope.source + '\\.composer-toolbar '))['padding'], '4px 10px 10px', '发送按钮离右边与底边同为 10px')
 })
 
-test('设计专家的设计风格和设计系统：未选只留图标，选好显示缩略图或色板，没有缩略图时仍是图标，不在工具栏塞文字', () => {
+test('设计专家的设计风格和设计系统（创建任务与已有对话共用）：未选只留图标，选好显示缩略图或色板，没有缩略图时仍是图标，不在工具栏塞文字', () => {
   const section = composerCss.slice(composerCss.indexOf('/* -- 已有对话：和创建任务同一张卡片'), composerCss.indexOf('/* 顶部内容行正常占位'))
-  const scope = '.chat-column > .conversation-composer:not([data-new-session])'
+  const scope = ':is(.new-session-entry, .chat-column) > .conversation-composer'
   assert.ok(section.includes(`${scope} .composer-tools .design-resource-picker[data-compact]:not([data-selected]) .design-resource-trigger {\n  width: 32px;`), '未选时是 32px 图标按钮')
   assert.ok(section.includes(`${scope} .design-resource-picker[data-compact]:not([data-selected]) .design-resource-summary,`), '未选时任何宽度都不展开成文字')
   assert.ok(section.includes(`${scope} .design-resource-picker[data-compact] :is(.design-resource-chevron, .design-resource-selected-label) {\n  display: none;`), '不显示箭头和文字名称')
