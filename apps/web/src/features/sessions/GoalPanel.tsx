@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖已确认的引擎目标快照和页面注入的控制动作。
- * [OUTPUT]: 位于输入框背后、较窄且叠接的目标背板与暂停继续、编辑、清除及可展开的验收详情；目标正文只显示一份，展开后在顶部换行；展开输入框后控制仍可见；编辑时只显示共享输入组件，不重复摘要或叠加原生焦点外框；编辑结束恢复原展开状态，统计区分自动续跑与部分计量，验收记录默认折叠；不足一分钟显示秒数，活动目标每秒刷新耗时，停止后以引擎快照为准。
+ * [OUTPUT]: 位于输入框背后、较窄且叠接的目标背板与暂停继续、编辑、清除及可展开的验收详情；目标正文只显示一份，展开后在顶部换行；展开输入框后控制仍可见；编辑时只显示共享输入组件，不重复摘要或叠加原生焦点外框；编辑结束恢复原展开状态，统计对齐 Codex 的预算与耗时展示且保留部分计量提示，不展示续跑次数，验收记录默认折叠；不足一分钟显示秒数，活动目标每秒刷新耗时，停止后以引擎快照为准。
  * [POS]: 纯展示与交互层；不自行调度、猜测完成比例或修改聊天记录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -24,6 +24,8 @@ export function goalDuration(seconds: number): string {
   const minutes = Math.floor(elapsed / 60)
   return minutes >= 60 ? Math.floor(minutes / 60) + 'h ' + minutes % 60 + 'm' : minutes + 'm'
 }
+
+const tokenFormat = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 })
 
 function GoalElapsed({ goal }: { goal: SessionGoal }) {
   const [seconds, setSeconds] = useState(goal.active_seconds)
@@ -55,6 +57,8 @@ export function GoalPanel({ goal, disabled, onAction }: {
   const status = !goal.is_current ? 'ending' : stopping ? 'pausing' : goal.status === 'active' && goal.wait ? 'waiting' : goal.status
   const locked = disabled || busy
   const detailsVisible = expanded || editing
+  const budget = goal.effective_limits.token_budget
+  const showSummaryUsage = ['active', 'waiting', 'complete', 'budget_limited'].includes(status)
   const tokenLabel = goal.usage_uncertain ? goal.usage.charged_tokens > 0 ? 'goal.tokensPartial' : 'goal.tokensUnknown' : 'goal.tokens'
   const reason = goal.wait?.reason || goal.reason
   const hasReport = Boolean(goal.acceptance_requirements?.length || goal.requirements_evidence?.length || goal.final_response)
@@ -75,7 +79,13 @@ export function GoalPanel({ goal, disabled, onAction }: {
         <span className="composer-goal-state" role="status">{t(editing ? 'goal.edit' : 'goal.states.' + status)}</span>
         {!editing && <span className="composer-goal-objective" title={goal.objective}>{goal.objective}</span>}
       </button>
-      <span className="composer-goal-time" title={t('goal.elapsed')}><GoalElapsed goal={goal} /></span>
+      {showSummaryUsage && (budget || goal.status !== 'budget_limited') && <span className="composer-goal-time" title={t(budget ? 'goal.tokenUsage' : 'goal.elapsed')}>
+        {budget
+          ? goal.usage_uncertain ? t('goal.tokensUnknown')
+            : goal.status === 'complete' ? t('goal.tokensCompact', { value: tokenFormat.format(goal.usage.charged_tokens) })
+              : t('goal.tokenBudget', { used: tokenFormat.format(goal.usage.charged_tokens), budget: tokenFormat.format(budget) })
+          : <GoalElapsed goal={goal} />}
+      </span>}
       <div className="composer-goal-actions">
         {busy && <Spinner className="size-3.5" />}
         {goal.is_current && <Button type="button" variant="ghost" size="icon-xs" disabled={locked || stopping || editing} aria-label={t('goal.edit')} title={t('goal.edit')} onClick={() => { setText(goal.objective); setEditGeneration(goal.generation); setEditing(true) }}><HugeiconsIcon icon={Edit02Icon} size={14} /></Button>}
@@ -94,7 +104,7 @@ export function GoalPanel({ goal, disabled, onAction }: {
       </form>}
       {!editing && <>
         {reason && <p className="composer-goal-reason">{goal.reason_code === 'usage_unknown' ? t('goal.usageUncertain') : reason}</p>}
-        <div className="composer-goal-usage"><span title={t('goal.turnsHint')}>{t('goal.turns', { count: goal.auto_turns })}{goal.effective_limits.max_auto_turns ? ' / ' + goal.effective_limits.max_auto_turns : ''}</span><span title={goal.usage_uncertain ? t('goal.usageUncertain') : undefined}>{t(tokenLabel, { count: goal.usage.charged_tokens })}{!goal.usage_uncertain && goal.effective_limits.token_budget ? ' / ' + goal.effective_limits.token_budget : ''}</span></div>
+        <div className="composer-goal-usage"><span title={t('goal.elapsed')}><GoalElapsed goal={goal} /></span><span title={goal.usage_uncertain ? t('goal.usageUncertain') : undefined}>{t(tokenLabel, { count: goal.usage.charged_tokens })}{!goal.usage_uncertain && budget ? ' / ' + budget : ''}</span></div>
         {goal.usage_uncertain && resumable && goal.reason_code !== 'usage_unknown' && <p className="composer-goal-reason">{t('goal.usageUncertain')}</p>}
         {goal.status === 'budget_limited' && <p className="composer-goal-reason">{t('goal.limitReached')}</p>}
         {hasReport && <details className="composer-goal-report">

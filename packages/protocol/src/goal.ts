@@ -1,9 +1,11 @@
 /**
  * [INPUT]: 依赖引擎版本化目标协议。
- * [OUTPUT]: 会话目标快照和控制请求；快照字段保留引擎原名。
+ * [OUTPUT]: 新目标默认预算、会话目标快照和控制请求；快照字段保留引擎原名。
  * [POS]: 客户端与执行设备共用的 Goal 契约。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+export interface GoalPreferences { default_token_budget: number | null }
+
 export interface SessionGoal {
   goal_id: string
   generation: number

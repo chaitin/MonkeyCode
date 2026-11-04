@@ -1,5 +1,5 @@
 // [INPUT]: 依赖引擎 Goal 能力与版本化控制协议。
-// [OUTPUT]: 协商后的目标查询和幂等控制，完整保留引擎目标快照。
+// [OUTPUT]: 协商后的目标查询和幂等控制，完整保留引擎目标快照并透传新建目标预算。
 // [POS]: Goal 的 stdio 适配边界；调度和完成判断归引擎。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package engine
@@ -10,14 +10,19 @@ import (
 	"errors"
 )
 
+type GoalLimits struct {
+	TokenBudget *int64 `json:"token_budget,omitempty"`
+}
+
 type GoalControl struct {
-	SessionID          string `json:"session_id"`
-	RequestID          string `json:"request_id,omitempty"`
-	Action             string `json:"action"`
-	ExpectedGoalID     string `json:"expected_goal_id,omitempty"`
-	ExpectedGeneration uint64 `json:"expected_generation,omitempty"`
-	ExpectedAbsent     bool   `json:"expected_absent,omitempty"`
-	Objective          string `json:"objective,omitempty"`
+	SessionID          string      `json:"session_id"`
+	RequestID          string      `json:"request_id,omitempty"`
+	Action             string      `json:"action"`
+	ExpectedGoalID     string      `json:"expected_goal_id,omitempty"`
+	ExpectedGeneration uint64      `json:"expected_generation,omitempty"`
+	ExpectedAbsent     bool        `json:"expected_absent,omitempty"`
+	Objective          string      `json:"objective,omitempty"`
+	Limits             *GoalLimits `json:"limits,omitempty"`
 }
 
 type GoalResult struct {

@@ -1,5 +1,5 @@
 // [INPUT]: 依赖真实 stdio 适配器与可控引擎管道。
-// [OUTPUT]: 验证 Goal 协商、确认恢复、控制版本、快照和错误分类的完整转发。
+// [OUTPUT]: 验证 Goal 协商、确认恢复、控制版本、快照、创建预算和错误分类的完整转发。
 // [POS]: Goal 接线回归，不调用外部模型。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package engine
@@ -47,13 +47,14 @@ func TestGoalSessionNegotiationAndRestoreConfirmation(t *testing.T) {
 }
 
 func TestGoalControlCarriesStableRequestAndExpectedVersion(t *testing.T) {
+	budget := int64(50_000)
 	for action, method := range map[string]string{"get": "goal/get", "create": "goal/set", "edit": "goal/set", "pause": "goal/set", "resume": "goal/set", "clear": "goal/clear"} {
 		t.Run(action, func(t *testing.T) {
 			e, wire, requests, _ := fakeEngine(t)
 			e.info.Capabilities = append(e.info.Capabilities, "goalMode")
 			results := make(chan error, 1)
 			go func() {
-				result, err := e.Goal(context.Background(), GoalControl{SessionID: "s", RequestID: "stable-request", Action: action, ExpectedGoalID: "g", ExpectedGeneration: 7, ExpectedAbsent: action == "create", Objective: "Finish tests"})
+				result, err := e.Goal(context.Background(), GoalControl{SessionID: "s", RequestID: "stable-request", Action: action, ExpectedGoalID: "g", ExpectedGeneration: 7, ExpectedAbsent: action == "create", Objective: "Finish tests", Limits: &GoalLimits{TokenBudget: &budget}})
 				if err == nil && (string(result.Goal) != `{"goal_id":"g","state_version":8}` || result.ExecutionStopped) {
 					err = fmt.Errorf("wrong result: %+v", result)
 				}
@@ -64,6 +65,9 @@ func TestGoalControlCarriesStableRequestAndExpectedVersion(t *testing.T) {
 			_ = json.Unmarshal(request.Params, &params)
 			if request.Method != method || params.SessionID != "s" || (action != "get" && (params.RequestID != "stable-request" || params.ExpectedGoalID != "g" || params.ExpectedGeneration != 7)) {
 				t.Fatalf("lost concurrency contract: %s %s", request.Method, request.Params)
+			}
+			if action != "get" && (params.Limits == nil || params.Limits.TokenBudget == nil || *params.Limits.TokenBudget != budget) {
+				t.Fatalf("goal budget was not forwarded: %s", request.Params)
 			}
 			wire.handleLine([]byte(fmt.Sprintf(`{"id":%d,"result":{"goal":{"goal_id":"g","state_version":8},"execution_stopped":false}}`, request.ID)))
 			if err := <-results; err != nil {

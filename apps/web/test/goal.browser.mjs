@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实首页、会话页、输入框和隔离 ACP 夹具，以及生产样式。
- * [OUTPUT]: 验证未设目标时的可见入口、设置阶段不显示浮条、创建后的叠接窄背板和向上露出、耗时与图标按钮的统一行高及垂直对齐、暂停、普通聊天、单份正文的共享编辑框、取消及保存、清除、展开、暗色窄窗长文滚动、0 次续跑与不完整计量的紧凑展示、验收记录主动展开、全部主题与强调色的灰度层次及正文对比、能力不足时禁用；截图写工作区缓存。
+ * [OUTPUT]: 验证统一命名为目标的可见入口、设置阶段不显示浮条、创建后的叠接窄背板和向上露出、耗时与图标按钮的统一行高及垂直对齐、暂停、普通聊天、单份正文的共享编辑框、取消及保存、清除、展开、暗色窄窗长文滚动、Codex 式预算、耗时和完成态统计与不完整计量的紧凑展示，不显示续跑次数、验收记录主动展开、全部主题与强调色的灰度层次及正文对比、能力不足时禁用；截图写工作区缓存。
  * [POS]: WEB_PREVIEW_URL=http://localhost:5180 node apps/web/test/goal.browser.mjs；不连接真实账号或模型，不代替 Win7 真机验证。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -28,8 +28,8 @@ const attached = async () => {
     const frame = stack.querySelector('.composer-frame')
     const a = goal.getBoundingClientRect(), b = frame.getBoundingClientRect()
     const time = goal.querySelector('.composer-goal-time'), actions = goal.querySelector('.composer-goal-actions')
-    const timeRect = time.getBoundingClientRect(), actionsRect = actions.getBoundingClientRect()
-    return { timeHeight: timeRect.height, timeLineHeight: getComputedStyle(time).lineHeight, timeOffset: timeRect.top - actionsRect.top, actionsHeight: actionsRect.height, separate: !frame.contains(goal), gap: b.top - a.bottom, inset: b.width - a.width, center: Math.abs(a.x + a.width / 2 - b.x - b.width / 2), rowHeight: goal.querySelector('.composer-goal-row').getBoundingClientRect().height, covered: frame.contains(document.elementFromPoint(a.x + a.width / 2, a.bottom - 2)), shadow: getComputedStyle(goal).boxShadow, bottomBorder: getComputedStyle(goal).borderBottomWidth, bottomRadius: getComputedStyle(goal).borderBottomLeftRadius }
+    const timeRect = time?.getBoundingClientRect(), actionsRect = actions.getBoundingClientRect()
+    return { timeHeight: timeRect?.height ?? null, timeLineHeight: time ? getComputedStyle(time).lineHeight : null, timeOffset: timeRect ? timeRect.top - actionsRect.top : null, actionsHeight: actionsRect.height, separate: !frame.contains(goal), gap: b.top - a.bottom, inset: b.width - a.width, center: Math.abs(a.x + a.width / 2 - b.x - b.width / 2), rowHeight: goal.querySelector('.composer-goal-row').getBoundingClientRect().height, covered: frame.contains(document.elementFromPoint(a.x + a.width / 2, a.bottom - 2)), shadow: getComputedStyle(goal).boxShadow, bottomBorder: getComputedStyle(goal).borderBottomWidth, bottomRadius: getComputedStyle(goal).borderBottomLeftRadius }
   })
   assert.equal(result.separate, true, '浮条必须与输入框分开')
   assert.ok(result.gap >= -9 && result.gap <= -7, '背板压在输入框后方，不留悬浮间隙')
@@ -40,13 +40,15 @@ const attached = async () => {
   assert.ok(result.inset >= 30, '浮条必须明显窄于输入框')
   assert.ok(result.center <= 1, '浮条居中')
   assert.ok(result.rowHeight <= 40, '摘要保持单行紧凑')
-  assert.equal(result.timeHeight, result.actionsHeight, '耗时和图标按钮使用相同高度')
-  assert.equal(result.timeLineHeight, '24px', '耗时不继承导致视觉偏上的文字行高')
-  assert.ok(Math.abs(result.timeOffset) <= 0.5, '耗时和图标按钮在同一水平行内垂直对齐')
+  if (result.timeHeight !== null) {
+    assert.equal(result.timeHeight, result.actionsHeight, '统计和图标按钮使用相同高度')
+    assert.equal(result.timeLineHeight, '24px', '统计不继承导致视觉偏上的文字行高')
+    assert.ok(Math.abs(result.timeOffset) <= 0.5, '统计和图标按钮在同一水平行内垂直对齐')
+  }
 }
 try {
   await open('scene=home&goal&background&theme=light')
-  const entry = page.getByRole('button', { name: '设为持续目标', exact: true })
+  const entry = page.getByRole('button', { name: '设为目标', exact: true })
   await entry.waitFor()
   assert.equal(await entry.isEnabled(), true)
   assert.equal(await visibleGoal().count(), 0)
@@ -101,7 +103,7 @@ try {
   await page.getByRole('button', { name: '收起输入框', exact: true }).click()
   await page.getByRole('button', { name: '清除目标', exact: true }).click()
   await visibleGoal().waitFor({ state: 'detached' })
-  assert.equal(await page.getByRole('button', { name: '设为持续目标', exact: true }).isEnabled(), true)
+  assert.equal(await page.getByRole('button', { name: '设为目标', exact: true }).isEnabled(), true)
 
   await page.setViewportSize({ width: 360, height: 740 })
   await open('scene=session&goal=paused&background&theme=dark')
@@ -131,7 +133,8 @@ try {
   await open('scene=session&goal=uncertain&background&theme=light')
   await visibleGoal().waitFor()
   await page.getByRole('button', { name: '展开目标详情', exact: true }).click()
-  assert.ok((await page.locator('.composer-goal-usage').textContent()).includes('自动续跑 0 次'))
+  assert.equal((await visibleGoal().textContent()).includes('自动续跑'), false)
+  assert.equal(await page.locator('.composer-goal-usage > span').first().textContent(), '35m')
   assert.equal(await page.locator('.composer-goal-usage > span').nth(1).textContent(), '已记录 219977 Token · 统计未完整')
   assert.equal(await page.locator('.composer-goal-reason').count(), 0, '不重复堆放未确认警告')
   assert.equal(await page.locator('.composer-goal-report').getAttribute('open'), null)
@@ -140,6 +143,17 @@ try {
   await page.locator('.composer-stack').screenshot({ path: resolve(output, 'goal-usage-compact.png') })
   await page.getByText('验收与输出记录', { exact: true }).click()
   assert.equal(await page.locator('.composer-goal-evidence').first().isVisible(), true, '用户仍能主动查看完整验收记录')
+
+  await page.setViewportSize({ width: 360, height: 740 })
+  for (const [state, expected] of [['budgeted', '12.5K / 50K'], ['budget-complete', '40K Token'], ['budget-uncertain', 'Token 用量待确认']]) {
+    await open('scene=session&goal=' + state + '&background&theme=dark')
+    await visibleGoal().waitFor()
+    assert.equal((await page.locator('.composer-goal-time').textContent()).trim(), expected)
+    await attached()
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
+    assert.equal((await visibleGoal().textContent()).includes('自动续跑'), false)
+  }
+  await page.setViewportSize({ width: 1133, height: 760 })
 
   const accents = [...readFileSync(new URL('../src/shared/prefs/store.ts', import.meta.url), 'utf8').match(/export const ACCENTS = \[([^\]]*)\]/)[1].matchAll(/'([^']+)'/g)].map(match => match[1]).concat('custom')
   const themeCases = [['light', 'light'], ['dark', 'dark'], ['century-blue', 'light'], ['textured-gray', 'dark'], ['system', 'light'], ['system', 'dark']]
@@ -159,7 +173,7 @@ try {
         const background = rgb(getComputedStyle(goal).backgroundColor)
         const surface = rgb(getComputedStyle(goal.nextElementSibling.querySelector('.composer-surface')).backgroundColor)
         const b = luminance(background)
-        const contrast = ['.composer-goal-state', '.composer-goal-objective', '.composer-goal-time'].map(selector => {
+        const contrast = ['.composer-goal-state', '.composer-goal-objective', '.composer-goal-time'].filter(selector => goal.querySelector(selector)).map(selector => {
           const text = rgb(getComputedStyle(goal.querySelector(selector)).color)
           const f = luminance(text.map((value, i) => i < 3 ? value * text[3] / 255 + background[i] * (1 - text[3] / 255) : value))
           return (Math.max(f, b) + 0.05) / (Math.min(f, b) + 0.05)
@@ -176,8 +190,8 @@ try {
   console.log(themeResults.length + ' 个主题与强调色组合：背板层次、小字对比和无悬浮投影均通过。')
 
   await open('scene=home&goal=unsupported&background&theme=light')
-  await page.getByRole('button', { name: '设为持续目标', exact: true }).waitFor()
-  assert.equal(await page.getByRole('button', { name: '设为持续目标', exact: true }).isDisabled(), true)
+  await page.getByRole('button', { name: '设为目标', exact: true }).waitFor()
+  assert.equal(await page.getByRole('button', { name: '设为目标', exact: true }).isDisabled(), true)
   assert.equal(await visibleGoal().count(), 0)
   assert.deepEqual(errors, [])
   console.log('Goal 仅启动后出现；叠接背板、向上露出、减少动画偏好和编辑控制通过；暗色窄窗无横向溢出。')

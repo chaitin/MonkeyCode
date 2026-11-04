@@ -1,11 +1,13 @@
 // [INPUT]: 依赖实际存储与目标状态通知。
-// [OUTPUT]: 验证目标持久版本、跨目标迟到回执、清除状态同步，以及真实目标先于思考回显且内部续跑不冒充用户。
+// [OUTPUT]: 验证新目标默认预算继承与旧目标隔离、目标持久版本、跨目标迟到回执、清除状态同步，以及真实目标先于思考回显且内部续跑不冒充用户。
 // [POS]: 会话目标投影回归，不启动模型。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/engine"
@@ -82,6 +84,47 @@ func TestGoalConversationAnnouncesObjectiveBeforeThought(t *testing.T) {
 	_ = json.Unmarshal(thought.Params, &update)
 	if update.Update.Kind != "agent_thought_chunk" {
 		t.Fatalf("internal prompt appeared before thought: %s", thought.Params)
+	}
+}
+
+func TestGoalDefaultsOnlyApplyToNewGoals(t *testing.T) {
+	profile := t.TempDir()
+	local := store.NewLocalConfig(profile, nil, true)
+	m := &Manager{deps: Deps{Local: local}}
+	first := int64(50_000)
+	if _, err := local.SetGoalPreferences(&first); err != nil {
+		t.Fatal(err)
+	}
+	control, err := m.goalControl(GoalRequest{SessionID: "s", RequestID: "stable", Action: "create", Objective: "Finish tests"})
+	if err != nil || control.Limits == nil || control.Limits.TokenBudget == nil || *control.Limits.TokenBudget != first || !control.ExpectedAbsent {
+		t.Fatalf("default missing: %+v %v", control, err)
+	}
+	second := int64(75_000)
+	if _, err := local.SetGoalPreferences(&second); err != nil {
+		t.Fatal(err)
+	}
+	next, err := m.goalControl(GoalRequest{Action: "create"})
+	if err != nil || next.Limits == nil || *next.Limits.TokenBudget != second || *control.Limits.TokenBudget != first {
+		t.Fatal("new default changed an existing request")
+	}
+	for _, action := range []string{"get", "edit", "pause", "resume", "clear"} {
+		request, err := m.goalControl(GoalRequest{Action: action})
+		if err != nil || request.Limits != nil {
+			t.Fatalf("%s unexpectedly changed a goal budget", action)
+		}
+	}
+	if _, err := local.SetGoalPreferences(nil); err != nil {
+		t.Fatal(err)
+	}
+	next, err = m.goalControl(GoalRequest{Action: "create"})
+	if err != nil || next.Limits != nil {
+		t.Fatal("cleared default was still applied")
+	}
+	if err := os.WriteFile(filepath.Join(profile, "prefs.json"), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.goalControl(GoalRequest{Action: "create"}); err == nil {
+		t.Fatal("unreadable defaults silently created an unlimited goal")
 	}
 }
 

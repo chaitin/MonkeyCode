@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实输入框、目标快照排序与共享组件夹具。
- * [OUTPUT]: 验证常驻 Goal 入口、设置阶段无浮条、目标确认后浮条与输入框独立组合、/goal 模式、创建失败恢复、普通聊天隔离、暂停路由及旧快照拒绝；编辑态隐藏重复正文与详情信息，取消恢复原展开状态；部分用量不冒充确定总量，验收与输出记录默认折叠；首页与会话的普通、设计、视频及展开输入框中，Goal 入口、设置中和已启动标记均不分隔专家与设计控件；耗时秒级刷新、分钟边界、快照校准、暂停及完成停止计时。
+ * [OUTPUT]: 验证按语言资源渲染的输入框目标模式标签、常驻 Goal 入口、设置阶段无浮条、目标确认后浮条与输入框独立组合、/goal 模式、创建失败恢复、普通聊天隔离、暂停路由及旧快照拒绝；编辑态隐藏重复正文与详情信息，取消恢复原展开状态；统计对齐 Codex 的预算、耗时和完成态且不展示续跑次数，部分用量不冒充确定总量，验收与输出记录默认折叠；首页与会话的普通、设计、视频及展开输入框中，Goal 入口、设置中和已启动标记均不分隔专家与设计控件；耗时秒级刷新、分钟边界、快照校准、暂停及完成停止计时。
  * [POS]: 目标交互回归；不启动模型或模拟前端续跑。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -51,6 +51,8 @@ test('所有对话输入框及展开状态的 Goal 都排在完整设计控件�
             ? [node.props['data-design-control']]
             : node.props.className === 'composer-goal-chip' ? ['goal'] : [])
           assert.deepEqual(order, ['expert', 'style', 'system', 'goal'], newSession + ':' + appearance + ':' + Boolean(goal))
+          const chip = elements(toolbar).find(node => node.props.className === 'composer-goal-chip')!
+          assert.ok(elements(chip).some(node => node.type === 'span' && node.props.children === 'goal.mode'), '所有输入框和目标状态均通过语言资源显示模式标签')
         }
         checkOrder()
         if (!goal) {
@@ -240,7 +242,8 @@ test('真实目标栏正文不重复，编辑恢复原状态，用量口径与�
     await React.act(async () => root.render(React.createElement(GoalPanel, { goal: value, onAction: async () => {} })))
     const usage = container.querySelector('.composer-goal-usage')!
     assert.equal(usage.querySelectorAll('span')[1]!.textContent, key)
-    assert.equal(usage.querySelector('span')!.getAttribute('title'), 'goal.turnsHint')
+    assert.equal(usage.querySelector('span')!.getAttribute('title'), 'goal.elapsed')
+    assert.equal(container.textContent!.includes('goal.turns'), false)
     const report = container.querySelector<HTMLDetailsElement>('.composer-goal-report')!
     assert.equal(report.open, false)
     assert.ok(report.contains(container.querySelector('.composer-goal-evidence')))
@@ -283,10 +286,11 @@ test('目标不足一分钟显示秒数并实时刷新，快照校准且暂停�
   const render = async (goal: SessionGoal) => {
     await React.act(async () => root.render(React.createElement(GoalPanel, { goal, onAction: async () => {} })))
   }
-  const elapsed = () => container.querySelector('.composer-goal-time')?.textContent
+  const elapsed = () => container.querySelector('.composer-goal-usage > span')?.textContent
   const advance = async (milliseconds: number) => { await React.act(async () => t.mock.timers.tick(milliseconds)) }
 
   await render(snapshot({ active_seconds: 0 }))
+  await React.act(async () => container.querySelector<HTMLButtonElement>('.composer-goal-summary')!.click())
   assert.equal(elapsed(), '0s')
   await advance(1000)
   assert.equal(elapsed(), '1s')
@@ -320,6 +324,61 @@ test('目标不足一分钟显示秒数并实时刷新，快照校准且暂停�
   await render(snapshot({ is_current: false, active_seconds: 1 }))
   await advance(5000)
   assert.equal(elapsed(), undefined)
+})
+
+test('目标摘要对齐 Codex：有预算显示用量，无预算显示耗时，完成后不再显示预算分母', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = await import('react-dom/client')
+  const loader = createSourceLoader({
+    'react-i18next': { useTranslation: () => ({ t: (key: string, values: any) => key === 'goal.tokenBudget'
+      ? values.used + ' / ' + values.budget
+      : key === 'goal.tokensCompact' ? values.value + ' Token' : key }) },
+    '@monkeyai/ui/components/button': { Button: ({ variant: _variant, size: _size, ...props }: any) => React.createElement('button', props) },
+    '@monkeyai/ui/components/spinner': { Spinner: () => null },
+    '@hugeicons/react': { HugeiconsIcon: () => null },
+    '@hugeicons/core-free-icons': {},
+    '@/shared/notify-error': { notifyError: () => {} },
+  })
+  const { GoalPanel } = loader.load(loader.source('features/sessions/GoalPanel.tsx'))
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  const render = async (values: Partial<SessionGoal>) => {
+    await React.act(async () => root.render(React.createElement(GoalPanel, { goal: snapshot(values), onAction: async () => {} })))
+  }
+  const summary = () => container.querySelector('.composer-goal-time')?.textContent?.trim()
+  const limits = { token_budget: 50_000, max_auto_turns: 100 }
+  await render({ effective_limits: limits, usage: { charged_tokens: 12_500 } })
+  assert.equal(summary(), '12.5K / 50K', container.innerHTML)
+  await React.act(async () => container.querySelector<HTMLButtonElement>('.composer-goal-summary')!.click())
+  const details = container.querySelector('.composer-goal-usage')!
+  assert.equal(details.querySelector('span')!.textContent, '5m')
+  assert.equal(details.querySelectorAll('span')[1]!.textContent, 'goal.tokens / 50000')
+  assert.equal(container.textContent!.includes('goal.turns'), false)
+  assert.equal(container.textContent!.includes('100'), false, '运行时续跑上限不在界面充当进度')
+  await render({ effective_limits: limits, usage: { charged_tokens: 0 } })
+  assert.equal(summary(), '0 / 50K')
+  await render({ status: 'complete', effective_limits: limits, usage: { charged_tokens: 40_000 } })
+  assert.equal(summary(), '40K Token')
+  await render({ status: 'budget_limited', effective_limits: limits, usage: { charged_tokens: 63_876 } })
+  assert.equal(summary(), '63.9K / 50K')
+  for (const status of ['active', 'complete', 'budget_limited'] as const) {
+    await render({ status, effective_limits: limits, usage: { charged_tokens: 12_500 }, usage_uncertain: true })
+    assert.equal(summary(), 'goal.tokensUnknown', '用量缺失时不能展示虚假的完整预算比例')
+    assert.equal(container.querySelectorAll('.composer-goal-usage > span')[1]!.textContent, 'goal.tokensPartial')
+  }
+  for (const status of ['paused', 'blocked', 'usage_limited'] as const) {
+    await render({ status, effective_limits: limits })
+    assert.equal(summary(), undefined)
+    assert.equal(container.querySelector('.composer-goal-usage > span')!.textContent, '5m', '停止状态仍能在详情看累计用时')
+  }
+  await render({ active_seconds: 120 })
+  assert.equal(summary(), '2m')
+  await render({ status: 'complete', active_seconds: 120 })
+  assert.equal(summary(), '2m')
+  await render({ status: 'budget_limited' })
+  assert.equal(summary(), undefined, '没有 Token 预算时不把其他运行上限显示为 Token 预算')
 })
 
 test('persistent state versions reject delayed snapshots even across different goals', () => {

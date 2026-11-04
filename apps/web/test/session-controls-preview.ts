@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实输入框、工作台、首页和会话页及活动动效样式，以及隔离的模型与运行时夹具。
- * [OUTPUT]: goal 参数通过真实首页、会话和 ACP 控制装配目标设置、暂停、编辑与清除；uncertain 展示部分用量及默认折叠的验收记录，数据为隔离夹具，不连接真实模型；提供控件、home、session、session-creation、design-session 场景；recall 演示三条输入的方向键浏览与编辑保护，发送只追加本机示例消息，attachment 可附普通文件；media-models 提供媒体分类目录，idle 提供空闲会话；session-creation 用同一首条消息核对交接位置并通过预览事件完成创建；devices 支持 platform 宿主平台、device-name 长名称、single-device 单设备、device-list-failure 目录失败、开关、别名保存、many-devices 密集列表与 installer=ready（按目标架构返回安装包），保留主题、语言、侧栏和 background 偏好恢复。
+ * [OUTPUT]: goal 参数通过真实首页、会话和 ACP 控制装配目标设置、暂停、编辑与清除；uncertain 展示部分用量及默认折叠的验收记录，数据为隔离夹具，不连接真实模型；提供控件、home、session、session-creation、design-session 场景；recall 演示三条输入的方向键浏览与编辑保护，发送只追加本机示例消息，attachment 可附普通文件；media-models 提供媒体分类目录，idle 提供空闲会话；session-creation 用同一首条消息核对交接位置并通过预览事件完成创建；devices 支持 platform 宿主平台、device-name 长名称、single-device 单设备、device-list-failure 目录失败、开关、别名保存、many-devices 密集列表与 installer=ready（按目标架构返回安装包），保留主题、语言、侧栏和 background 偏好恢复。 budgeted、budget-complete、budget-uncertain 提供预算用量夹具；goal-settings 提供默认预算配置预览。
  * [POS]: test 的浏览器验收入口；long-history 注入 120 轮含表格、长回复与代码块的历史，供真实输入性能回归。工作区目录返回完整空目录协议以支持真实五工具切换；真实页面只替换数据与宿主，背景验收在隔离浏览器中持久化。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -23,6 +23,14 @@ if (params.has('background')) installPreviewCapability(DESIGN_UI_MCP_NAME, () =>
 installPreviewRuntime(request => {
   if (request.method === 'initialize') return { protocolVersion: PROTOCOL_VERSION, agentCapabilities: params.has('goal') && params.get('goal') !== 'unsupported' ? { _meta: { goalMode: { version: 1 } } } : {} }
   if (request.method === '_monkeyai/session/goal' && handleGoal) return handleGoal(request.params)
+  if (request.method === '_monkeyai/config/get') return useSettings.getState().config
+  if (request.method === '_monkeyai/config/goals/set') {
+    const config = useSettings.getState().config!
+    const goals = { default_token_budget: request.params.default_token_budget as number | null }
+    localStorage.setItem('preview-goal-default-budget', JSON.stringify(goals.default_token_budget))
+    document.documentElement.dataset.savedGoalBudget = JSON.stringify(goals.default_token_budget)
+    return { ...config, viewRevision: config.viewRevision + 1, goals }
+  }
   if (request.method.includes('/billing/')) return { data: null, error: 'unsupported' }
   if (request.method === '_monkeyai/projects/list') return []
   if (request.method === '_monkeyai/workspace/changes') return { git: true, files: [] }
@@ -122,6 +130,7 @@ useSettings.setState({
     viewRevision: 1, resourcePreferences: { enabled: {}, tool_states: {}, builtin_tools: {}, connector_bindings: {} }, resourceSkills: [], resourceRules: [], rulesReady: true,
     expertIssues: {}, expertSummaries: [], models: { default_model_id: 'grok', all: models, thinking: {}, status: null },
     mcp: [], rules: '', server: { rules: [], skills: [], experts: [], connectors: [] },
+    goals: { default_token_budget: params.has('goal-settings') ? Number(localStorage.getItem('preview-goal-default-budget')) || null : null },
     workspace: { additional_directories: [], last_workspace: '' }, display: { tool_summaries: true }, experts: [], skills: [], skillsDir: '', engineDir: '',
   },
   rememberThinking: async (id, thinking) => {
@@ -229,7 +238,7 @@ if (scene === 'home' || scene === 'session' || scene === 'session-creation' || s
     const newGoal = (objective: string): SessionGoal => ({
       goal_id: 'preview-goal', generation: 1, state_version: 1, objective,
       status: 'active', phase: 'runnable', is_current: true, active_seconds: 0, auto_turns: 0,
-      effective_limits: { max_auto_turns: 100 }, usage: { charged_tokens: 0 },
+      effective_limits: { max_auto_turns: 100, token_budget: useSettings.getState().config?.goals?.default_token_budget ?? undefined }, usage: { charged_tokens: 0 },
     })
     if (params.get('goal') === 'paused') view.goal = { ...newGoal('完成登录流程重构，并确保现有测试全部通过'), status: 'paused', active_seconds: 540, auto_turns: 3 }
     if (params.get('goal') === 'uncertain') view.goal = {
@@ -238,6 +247,14 @@ if (scene === 'home' || scene === 'session' || scene === 'session-creation' || s
       acceptance_requirements: ['完成横幅设计', '包含品牌标识'],
       requirements_evidence: [{ requirement: '完成横幅设计', result: 'satisfied', evidence_refs: ['out/banner-1920x640.png', 'out/banner-3840x1280.png'] }, { requirement: '包含品牌标识', result: 'satisfied', evidence_refs: ['out/logo-mark.svg', 'out/logo-mark.png'] }],
       final_response: '横幅与品牌标识已完成，输出文件已保存。',
+    }
+    if (['budgeted', 'budget-complete', 'budget-uncertain'].includes(params.get('goal') ?? '')) view.goal = {
+      ...newGoal('完成登录流程重构，并确保现有测试全部通过'),
+      status: params.get('goal') === 'budget-complete' ? 'complete' : 'active',
+      active_seconds: 120,
+      effective_limits: { max_auto_turns: 100, token_budget: 50_000 },
+      usage: { charged_tokens: params.get('goal') === 'budget-complete' ? 40_000 : 12_500 },
+      usage_uncertain: params.get('goal') === 'budget-uncertain',
     }
     handleGoal = request => {
       const current = useSessions.getState().views[view.id]!.goal ?? null
@@ -327,6 +344,7 @@ if (scene === 'home' || scene === 'session' || scene === 'session-creation' || s
     window.addEventListener('preview:finish-session-creation', () => updateSessionCreation(token, { sessionId: view.id }), { once: true })
   }
 }
+if (params.has('settings')) initialEntries = initialEntries.map(entry => entry + '?settings=' + encodeURIComponent(params.get('settings')!))
 const router = createMemoryRouter(routes, { initialEntries })
 const content = createElement(Fragment, null, createElement('div', { className: 'app-titlebar', 'aria-hidden': true }), createElement(TooltipProvider, null, createElement(RouterProvider, { router })))
 const { ThemeProvider } = params.has('background') ? await import('../src/shared/theme/ThemeProvider') : { ThemeProvider: null }

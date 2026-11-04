@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖设置分区组件、用户外观偏好与语言切换入口。
- * [OUTPUT]: 导出 SettingsSection，按分区标识渲染设置内容；外观提供主题、预设/自定义主题色、背景、界面大小和语言。切换主题时从按下的按钮圆形揭开。
+ * [OUTPUT]: 导出 SettingsSection，按分区标识渲染设置内容；外观提供主题、预设/自定义主题色、背景、界面大小和语言。切换主题时从按下的按钮圆形揭开。 持续目标分区配置新目标默认 Token 预算。
  * [POS]: 设置页的分区路由；设备分区自带标题、工具栏与手机配对入口，外观按主题、主题色、背景、界面大小和语言排列。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -27,6 +27,7 @@ import { DiagnosticsSection } from './sections/DiagnosticsSection'
 import { ExpertsSection } from './sections/ExpertsSection'
 import { LinuxDesktopEntrySection } from './sections/LinuxDesktopEntrySection'
 import { ModelsSection } from './sections/ModelsSection'
+import { GoalsSection } from './sections/GoalsSection'
 import { RulesSection } from './sections/RulesSection'
 import { ShortcutsSection } from './sections/ShortcutsSection'
 import { SkillsSection } from './sections/SkillsSection'
@@ -116,6 +117,7 @@ export function SettingsSection({ section }: { section: SettingsSectionId }) {
     devices: DeviceDirectorySection,
     billing: BillingSection,
     models: ModelsSection,
+    goals: GoalsSection,
     skills: SkillsSection,
     tools: ToolsSection,
     browser: BrowserConnectionSettings,

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖中文资源键结构和模块英文文案。
- * [OUTPUT]: 提供英文界面资源和活动行的阶段、准备与等待文案、单操作技术详情分组与批次记录名称、内置专家悬停名称；专家切换保留任务，未知结果提供恢复说明，提供带会话归属的工具菜单与工作台布局操作，以及输入历史位置、前后浏览与返回空草稿提示；输入框快捷键提示统一用「 · 」分隔；模型弹窗提供思考深度说明、上下文压缩说明与快满提示、压缩短按钮和执行中只看提示。 包含目标模式状态与控制文案。
+ * [OUTPUT]: 提供英文界面资源和活动行的阶段、准备与等待文案、单操作技术详情分组与批次记录名称、内置专家悬停名称；专家切换保留任务，未知结果提供恢复说明，提供带会话归属的工具菜单与工作台布局操作，以及输入历史位置、前后浏览与返回空草稿提示；输入框快捷键提示统一用「 · 」分隔；模型弹窗提供思考深度说明、上下文压缩说明与快满提示、压缩短按钮和执行中只看提示。 目标入口使用简名，模式标签随客户端语言显示，包含目标模式状态、控制及预算与耗时统计文案。
  * [POS]: 与中文资源键结构保持一致的英文界面文案。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -15,10 +15,10 @@ export default {
   goal: {
     usageUncertain: 'Some calls did not return complete usage. Check the previous invocation before resuming.', limitReached: 'This goal reached its run limit. Raising limits here is not supported yet.',
     errors: { stale_goal: 'This goal changed. Check the latest state before trying again.', goal_mode_unavailable: 'Goals are unavailable in this chat. Check that the engine is up to date.', goal_exists: 'A goal already exists. Edit or clear it first.', invalid_limits: 'The goal reached its run limit and cannot resume yet.', owner_changed: 'The goal execution session changed. Reopen the chat.', invalid_transition: 'This action is unavailable for the current goal state.', confirmation_required: 'This action requires your explicit confirmation.', goal_not_found: 'No current goal was found. Reopen the chat.', session_busy: 'The chat is handling another operation. Try again shortly.' },
-    label: 'Persistent goal', start: 'Set a persistent goal', mode: 'Goal', exitMode: 'Exit Goal mode',
+    label: 'Goal', start: 'Set a goal', mode: 'Goal', exitMode: 'Exit Goal mode',
     description: 'Keep working until the goal is met or your input is needed', placeholder: 'Describe the outcome and what counts as done…',
     pause: 'Pause goal', resume: 'Resume goal', edit: 'Edit goal', clear: 'Clear goal', clearHint: 'End this goal and keep the chat', details: 'Show goal details', collapse: 'Hide goal details',
-    elapsed: 'Total active time', turns: '{{count}} automatic continuations', turnsHint: 'Excludes the initial execution and manual resumes.', tokens: '{{count}} goal-metered tokens', tokensPartial: '{{count}} tokens recorded · usage incomplete', tokensUnknown: 'Token usage unconfirmed', report: 'Acceptance and output details',
+    elapsed: 'Total active time', tokenUsage: 'Goal token usage', tokenBudget: '{{used}} / {{budget}}', tokensCompact: '{{value}} tokens', tokens: '{{count}} goal-metered tokens', tokensPartial: '{{count}} tokens recorded · usage incomplete', tokensUnknown: 'Token usage unconfirmed', report: 'Acceptance and output details',
     noAttachments: 'Goal text does not support attachments yet. Add context in the regular chat first.',
     existing: 'A goal already exists. Edit or clear it before creating another.', unavailable: 'Goals are not available in this chat.',
     tooLong: 'Goal text supports up to 4000 characters.', changed: 'This goal changed elsewhere. Cancel editing and reopen it.',

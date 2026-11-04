@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖浏览器、计费与设置模块的中文文案。
- * [OUTPUT]: 提供中文界面资源和活动行的阶段、准备与等待文案、单操作技术详情分组与批次记录名称、内置专家悬停名称；专家切换保留任务，未知结果提供恢复说明，提供带会话归属的工具菜单与工作台布局操作，以及输入历史位置、前后浏览与返回空草稿提示；输入框快捷键提示统一用「 · 」分隔；模型弹窗提供思考深度说明、上下文压缩说明与快满提示、压缩短按钮和执行中只看提示。 包含目标模式状态与控制文案。
+ * [OUTPUT]: 提供中文界面资源和活动行的阶段、准备与等待文案、单操作技术详情分组与批次记录名称、内置专家悬停名称；专家切换保留任务，未知结果提供恢复说明，提供带会话归属的工具菜单与工作台布局操作，以及输入历史位置、前后浏览与返回空草稿提示；输入框快捷键提示统一用「 · 」分隔；模型弹窗提供思考深度说明、上下文压缩说明与快满提示、压缩短按钮和执行中只看提示。 目标入口使用简名，模式标签随客户端语言显示，包含目标模式状态、控制及预算与耗时统计文案。
  * [POS]: 全局中文界面文案，聚合浏览器、计费与设置模块文本。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -11,13 +11,13 @@ import { settingsZh } from './settings-zh-CN.ts'
 export default {
   goal: {
     usageUncertain: '部分调用未返回完整用量，继续前请先核对上一轮。', limitReached: '已达到目标的运行上限，当前版本不能在这里提高上限。',
-    errors: { stale_goal: '目标已更新，请核对最新状态后再操作。', goal_mode_unavailable: '当前会话暂不支持持续目标，请确认引擎已更新。', goal_exists: '当前已有目标，请编辑或清除后再创建。', invalid_limits: '目标已达到运行上限，暂时不能继续。', owner_changed: '目标的执行会话已变化，请重新打开会话。', invalid_transition: '当前目标状态不支持这个操作，请核对后重试。', confirmation_required: '这个操作需要你明确确认。', goal_not_found: '没有找到当前目标，请重新打开会话。', session_busy: '会话正在处理其他操作，请稍后再试。' },
-    label: '持续目标', start: '设为持续目标', mode: 'Goal', exitMode: '退出目标模式',
+    errors: { stale_goal: '目标已更新，请核对最新状态后再操作。', goal_mode_unavailable: '当前会话暂不支持目标，请确认引擎已更新。', goal_exists: '当前已有目标，请编辑或清除后再创建。', invalid_limits: '目标已达到运行上限，暂时不能继续。', owner_changed: '目标的执行会话已变化，请重新打开会话。', invalid_transition: '当前目标状态不支持这个操作，请核对后重试。', confirmation_required: '这个操作需要你明确确认。', goal_not_found: '没有找到当前目标，请重新打开会话。', session_busy: '会话正在处理其他操作，请稍后再试。' },
+    label: '目标', start: '设为目标', mode: '目标模式', exitMode: '退出目标模式',
     description: '持续推进，直到达成目标或需要你的决定', placeholder: '描述要达成的结果，以及怎样才算完成…',
     pause: '暂停目标', resume: '继续目标', edit: '编辑目标', clear: '清除目标', clearHint: '结束此目标，保留聊天记录', details: '展开目标详情', collapse: '收起目标详情',
-    elapsed: '累计活动时长', turns: '自动续跑 {{count}} 次', turnsHint: '不含首次执行和手动继续。', tokens: '目标计量 {{count}} Token', tokensPartial: '已记录 {{count}} Token · 统计未完整', tokensUnknown: 'Token 用量待确认', report: '验收与输出记录',
+    elapsed: '累计活动时长', tokenUsage: '目标 Token 用量', tokenBudget: '{{used}} / {{budget}}', tokensCompact: '{{value}} Token', tokens: '目标计量 {{count}} Token', tokensPartial: '已记录 {{count}} Token · 统计未完整', tokensUnknown: 'Token 用量待确认', report: '验收与输出记录',
     noAttachments: '目标正文暂不支持附件，请先在普通对话中补充资料。',
-    existing: '当前已有目标，请编辑或清除后再创建。', unavailable: '当前会话暂不支持持续目标。',
+    existing: '当前已有目标，请编辑或清除后再创建。', unavailable: '当前会话暂不支持目标。',
     tooLong: '目标正文最多支持 4000 个字符。', changed: '目标已在别处更新，请取消编辑后重新打开。',
     permissionHint: '沿用当前权限。暂停后仍可正常聊天；重启后需确认继续。',
     states: { active: '正在推进目标', paused: '目标已暂停', blocked: '需要你处理', usage_limited: '用量受限', budget_limited: '达到运行上限', complete: '目标已完成', waiting: '等待外部任务', pausing: '正在暂停目标…', ending: '正在结束目标…' },

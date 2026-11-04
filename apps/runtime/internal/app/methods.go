@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖协议方法表与运行时子系统。
- * [OUTPUT]: 注册 ACP 握手并提供当前界面语言提取、会话配置和同任务专家切换路由；切换请求核对观察版本并拒绝远程进入设计执行，容器提示词支持独立标题。 暴露会话目标控制与 Goal 模式能力。
+ * [OUTPUT]: 注册 ACP 握手并提供当前界面语言提取、会话配置和同任务专家切换路由；切换请求核对观察版本并拒绝远程进入设计执行，容器提示词支持独立标题。 暴露会话目标控制、Goal 模式能力与新目标默认 Token 预算设置。
  * [POS]: 对客户端暴露经过校验的运行时能力；握手实现交给 initialize.go。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -586,6 +586,25 @@ func (a *App) registerConfig() {
 			return nil, err
 		}
 		a.prepareDefaultSkills(previous, preferences)
+		a.broadcast("_monkeyai/config/changed", map[string]any{})
+		return a.configReply(ctx, conn), nil
+	})
+	a.withParams("_monkeyai/config/goals/set", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
+		budget, err := p.optionalNumber("default_token_budget")
+		if err != nil {
+			return nil, err
+		}
+		var value *int64
+		if budget != nil {
+			if *budget < 1 || *budget > 9_007_199_254_740_991 || float64(int64(*budget)) != *budget {
+				return nil, jsonrpc.InvalidParams("invalid_default_token_budget")
+			}
+			n := int64(*budget)
+			value = &n
+		}
+		if _, err := a.local.SetGoalPreferences(value); err != nil {
+			return nil, err
+		}
 		a.broadcast("_monkeyai/config/changed", map[string]any{})
 		return a.configReply(ctx, conn), nil
 	})

@@ -1,5 +1,5 @@
 // [INPUT]: 依赖已验证访问上下文、现有 ACP 路由与客户端登记表。
-// [OUTPUT]: 远程 ACP、正文读取、文件、上传和只读 MCP；专家切换要求会话控制权限，文件和交互分别核验读取与控制权限。 允许经已有会话授权边界调用目标控制。
+// [OUTPUT]: 远程 ACP、正文读取、文件、上传和只读 MCP；专家切换要求会话控制权限，文件和交互分别核验读取与控制权限。 允许经已有会话授权边界调用目标控制，默认预算设置要求资源管理权限。
 // [POS]: 隧道授权到会话业务的边界；缺少权限时不能退回本机角色。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -98,7 +98,7 @@ _monkeyai/resources/skills/tags _monkeyai/resources/experts/tags _monkeyai/resou
 _monkeyai/config/models/get _monkeyai/config/models/save _monkeyai/config/models/discover
 _monkeyai/config/models/create-many _monkeyai/config/models/test _monkeyai/config/models/delete
 _monkeyai/config/models/default _monkeyai/config/mcp/set _monkeyai/config/mcp/test
-_monkeyai/config/rules/set _monkeyai/config/workspace/set _monkeyai/config/display/set
+_monkeyai/config/rules/set _monkeyai/config/workspace/set _monkeyai/config/display/set _monkeyai/config/goals/set
 _monkeyai/config/experts/set _monkeyai/config/skills/remove _monkeyai/resources/save
 _monkeyai/resources/delete _monkeyai/resources/skills/prepare _monkeyai/resources/skills/retry
 _monkeyai/resources/skills/create`,

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 cloud-computers 的云电脑词表、device-install 的 deviceInstallEn、phone-pairing 的 phonePairingEn、experts 的专家词表；其余为静态文案。
- * [OUTPUT]: 提供 settingsEn；设备安装的目标架构选择、手机 APP 配对弹窗与设备接入、待命与合盖、账号与退出等待、技能校验与拒绝原因、更新安装策略、外观和快捷键文案。
+ * [OUTPUT]: 提供 settingsEn；设备安装的目标架构选择、手机 APP 配对弹窗与设备接入、待命与合盖、账号与退出等待、技能校验与拒绝原因、更新安装策略、外观和快捷键文案。 提供目标分区默认预算文案。
  * [POS]: locales 的设置文案模块，由 en-US.ts 合并到 settings 命名空间。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -12,6 +12,14 @@ import { expertSettingsEn } from './experts.ts'
 export const settingsEn = {
   cloudComputers: cloudComputersEn,
   pairing: phonePairingEn,
+  goals: {
+    defaultBudget: 'Default token budget',
+    budgetHint: 'Applies to new goals on this device, not existing goals. Leave blank for no default token budget.',
+    placeholder: 'No default budget',
+    invalidBudget: 'Enter a positive whole number, or leave blank.',
+    save: 'Save', saving: 'Saving…',
+    unavailable: 'Goal budget settings are unavailable. Refresh or update the runtime, then retry.',
+  },
   devices: {
     add: 'Add device',
     rename: 'Rename', name: 'Device name', openAction: 'Open', openNamed: 'Open “{{name}}”',
@@ -157,6 +165,7 @@ export const settingsEn = {
     browser: 'Browser',
     account: 'Account',
     models: 'Models',
+    goals: 'Goals',
     skills: 'Skills',
     tools: 'Connectors',
     rules: 'Rules',

@@ -1,5 +1,5 @@
 // [INPUT]: 依赖会话实例、引擎目标控制和持久状态。
-// [OUTPUT]: 查询和修改目标，按引擎持久版本同步所有观察端。
+// [OUTPUT]: 查询和修改目标，按引擎持久版本同步所有观察端；新建时从执行设备读取默认 Token 预算，其他操作不改预算。
 // [POS]: 会话目标的控制边界；普通消息不自动变为目标工作。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
@@ -58,6 +58,24 @@ func (m *Manager) onGoalChanged(id string, raw json.RawMessage) {
 	}
 }
 
+func (m *Manager) goalControl(p GoalRequest) (engine.GoalControl, error) {
+	control := engine.GoalControl{
+		SessionID: p.SessionID, RequestID: p.RequestID, Action: p.Action,
+		ExpectedGoalID: p.ExpectedGoalID, ExpectedGeneration: p.ExpectedGeneration,
+		ExpectedAbsent: p.Action == "create", Objective: p.Objective,
+	}
+	if p.Action == "create" && m.deps.Local != nil {
+		preferences, err := m.deps.Local.GoalPreferences()
+		if err != nil {
+			return control, err
+		}
+		if preferences.DefaultTokenBudget != nil {
+			control.Limits = &engine.GoalLimits{TokenBudget: preferences.DefaultTokenBudget}
+		}
+	}
+	return control, nil
+}
+
 func (m *Manager) Goal(ctx context.Context, p GoalRequest, client Client) (*engine.GoalResult, error) {
 	switch p.Action {
 	case "get", "create", "edit", "pause", "resume", "clear":
@@ -98,11 +116,11 @@ func (m *Manager) Goal(ctx context.Context, p GoalRequest, client Client) (*engi
 	}
 	requestGoal := string(s.stored.Goal)
 	m.mu.Unlock()
-	result, err := m.deps.Engine.Goal(ctx, engine.GoalControl{
-		SessionID: p.SessionID, RequestID: p.RequestID, Action: p.Action,
-		ExpectedGoalID: p.ExpectedGoalID, ExpectedGeneration: p.ExpectedGeneration,
-		ExpectedAbsent: p.Action == "create", Objective: p.Objective,
-	})
+	control, err := m.goalControl(p)
+	if err != nil {
+		return nil, err
+	}
+	result, err := m.deps.Engine.Goal(ctx, control)
 	if err != nil {
 		var rpcErr *engine.RPCError
 		if errors.As(err, &rpcErr) {

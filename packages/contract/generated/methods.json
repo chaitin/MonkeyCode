@@ -659,6 +659,45 @@
       }
     },
     {
+      "name": "_monkeyai/session/goal",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "读取、创建、编辑、暂停、恢复或清除当前会话的持续目标",
+      "params": {
+        "fields": {
+          "sessionId": {
+            "type": "string"
+          },
+          "action": {
+            "enum": [
+              "get",
+              "create",
+              "edit",
+              "pause",
+              "resume",
+              "clear"
+            ]
+          },
+          "requestId": {
+            "type": "string",
+            "optional": true
+          },
+          "expectedGoalId": {
+            "type": "string",
+            "optional": true
+          },
+          "expectedGeneration": {
+            "type": "number",
+            "optional": true
+          },
+          "objective": {
+            "type": "string",
+            "optional": true
+          }
+        }
+      }
+    },
+    {
       "name": "_monkeyai/session/compact",
       "direction": "client→runtime",
       "kind": "request",
@@ -1724,6 +1763,20 @@
           "tool_summaries": {
             "type": "boolean",
             "optional": true
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/config/goals/set",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "保存新建持续目标的默认 Token 预算；正安全整数，null 表示不设置默认预算，不改变已有目标",
+      "params": {
+        "fields": {
+          "default_token_budget": {
+            "type": "number",
+            "nullable": true
           }
         }
       }
