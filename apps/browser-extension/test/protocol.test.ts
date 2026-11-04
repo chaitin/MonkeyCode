@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 node:test、assert 与 protocol/browser 的参数、分块和能力协商函数。
- * [OUTPUT]: 验证工具参数边界、脚本调用指引、URL、消息分块和协议兼容；Agent 无浏览器面板参数或控制工具。
+ * [OUTPUT]: 验证工具参数边界、搜索/下载准确参数及标签页 ID 来源指引、脚本调用、URL、消息分块和协议兼容；Agent 无浏览器面板参数或控制工具。
  * [POS]: 扩展使用的共享协议回归测试；不连接浏览器或桌面宿主。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -55,6 +55,39 @@ test('脚本工具说明明确必填参数、页面来源和正确示例，保�
     { tabId: 't1' },
     { ...args, script: 'document.title' },
   ]) assert.throws(() => parseBrowserTool('browser_evaluate', invalid), /invalid_browser_arguments/)
+})
+
+test('搜索说明明确 queries 数组，不接受猜测的 query 字段或标量', () => {
+  const tool = BROWSER_TOOLS.find(tool => tool.name === 'browser_research')!
+  assert.deepEqual(tool.inputSchema.required, ['queries'])
+  assert.match(tool.description, /Requires queries: an array of 1 to 8 search strings/)
+  assert.match(tool.description, /query is not a valid parameter/)
+  assert.ok(tool.description.includes('{ queries: ["company official logo"] }'))
+  assert.match(tool.inputSchema.properties.queries.description ?? '', /Use queries, not query/)
+  const args = { queries: ['百智办公 logo'], engine: 'baidu' }
+  assert.deepEqual(parseBrowserTool(tool.name, args).args, args)
+  for (const invalid of [{ query: args.queries }, { queries: '百智办公 logo' }, { queries: [] }, { queries: args.queries, query: args.queries }]) {
+    assert.throws(() => parseBrowserTool(tool.name, invalid), /invalid_browser_arguments/)
+  }
+})
+
+test('标签页说明将返回的 id 映射到必填 tabId，下载不猜默认页或保存路径', () => {
+  const tabs = BROWSER_TOOLS.find(tool => tool.name === 'browser_tabs')!
+  assert.match(tabs.description, /Returns tab objects in data/)
+  assert.match(tabs.description, /returned field is id, not tabId/)
+  assert.match(tabs.description, /No tool implicitly selects the active tab/)
+  for (const tool of BROWSER_TOOLS.filter(tool => Object.hasOwn(tool.inputSchema.properties, 'tabId'))) {
+    assert.ok(tool.inputSchema.required.includes('tabId'), tool.name)
+    assert.match(tool.inputSchema.properties.tabId.description ?? '', /copy the id field/)
+    assert.match(tool.inputSchema.properties.tabId.description ?? '', /There is no default tab; never invent an ID/)
+  }
+  const download = BROWSER_TOOLS.find(tool => tool.name === 'browser_download')!
+  assert.deepEqual(download.inputSchema.required, ['tabId', 'url'])
+  assert.match(download.description, /Requires tabId and url/)
+  assert.match(download.description, /file name, not a destination path/)
+  assert.match(download.description, /use browser_downloads to wait for completion and obtain the local path/)
+  assert.throws(() => parseBrowserTool(download.name, { url: 'https://example.com/logo.png' }), /invalid_browser_arguments/)
+  assert.throws(() => parseBrowserTool(download.name, { tabId: 't1', url: 'https://example.com/logo.png', filename: '/tmp/logo.png' }), /invalid_browser_arguments/)
 })
 
 test('原生桥接与扩展、桌面使用同一协议版本', () => {
