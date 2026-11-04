@@ -6,7 +6,7 @@ import type { NotificationTask } from '@monkeyai/protocol'
 const STATUSES = new Set(['completed', 'error', 'stopped', 'matched'])
 
 /**
- * 后台任务回报唤醒的一轮：和压缩记录同款的居中分隔线，兼作与上一轮的界线。
+ * 后台任务回报唤醒的一轮：居中分隔线兼作与上一轮的界线。
  * 写清是哪个后台命令或子代理有了什么变化；一次唤醒带多条回报时只给数量，明细在悬停提示和执行过程里。
  * 旧记录没有 tasks，退回笼统的说法。
  */

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实转录、页脚、活动行组件与隔离 DOM、会话状态替身。
- * [OUTPUT]: 验证消息交互和渲染隔离；补充消息分段不隐藏运行提示或伪装整轮结束。
+ * [OUTPUT]: 验证消息交互和渲染隔离；压缩记录显示简短信息和释放量，独立记录不带页脚，错误与文件仍可见；补充消息分段不隐藏运行提示或伪装整轮结束。
  * [POS]: 会话转录组件回归。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -14,6 +14,107 @@ import * as errors from '../src/shared/errors.ts'
 import type { SessionQueueSnapshot } from '@monkeyai/protocol'
 import type { SessionView } from '../src/features/sessions/types.ts'
 import type { QuestionCardProps } from '../src/features/sessions/InteractionCards.tsx'
+
+test('standalone compaction records show brief notices and tokens without footers in live and replayed history', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = await import('react-dom/client')
+  const { create } = createRequire(import.meta.url)('zustand')
+  const useSessions = create(() => ({ views: {} as Record<string, SessionView> }))
+  const Passthrough = ({ children }: { children?: React.ReactNode }) => React.createElement('div', null, children)
+  const day = 86_400_000
+  const loader = createSourceLoader({
+    'react-i18next': fakeTranslation(),
+    '@hugeicons/react': { HugeiconsIcon: () => null },
+    '@hugeicons/core-free-icons': {},
+    '@monkeyai/ui/components/button': { Button: 'button' },
+    '@monkeyai/ui/components/spinner': { Spinner: () => null },
+    'use-stick-to-bottom': { StickToBottom: Object.assign(Passthrough, { Content: Passthrough }), useStickToBottomContext: () => ({ scrollRef: { current: null }, isAtBottom: true, scrollToBottom: async () => {} }) },
+    './store': { useSessions },
+    '@/entities/tool-call/ToolDetails': { ToolDetails: () => null },
+    '@/entities/tool-call/server-labels': { useServerLabels: () => new Map() },
+    './AssistantMessage': { AssistantMessage: ({ parts }: { parts: { type: string; text?: string }[] }) => React.createElement('p', null, parts.filter(part => part.type === 'text').map(part => part.text).join('')) },
+    './ReplyFiles': { ReplyFiles: () => React.createElement('div', { 'data-files': '' }, 'report.txt') },
+    './MessageMetadata': {
+      messageDay: (at?: number) => at === undefined ? undefined : String(Math.floor(at / day)),
+      MessageDateSeparator: ({ at }: { at: number }) => React.createElement('div', { 'data-day': Math.floor(at / day) }),
+      MessageFooter: () => React.createElement('div', { 'data-footer': '' }),
+      MessageActivity: () => React.createElement('div', { 'data-activity': '' }),
+    },
+  })
+  const { emptyView } = loader.load(loader.source('features/sessions/transcript.ts'))
+  const { TranscriptView } = loader.load(loader.source('features/sessions/TranscriptView.tsx'))
+  const compact = { type: 'compaction' as const, kind: 'auto', tokensSaved: 168460 }
+  const messages: SessionView['messages'] = [
+    { id: 'u', role: 'user', at: day - 1, parts: [{ type: 'text', text: 'Question' }] },
+    { id: 'compact-auto', role: 'assistant', at: day + 1, parts: [compact] },
+    { id: 'compact-manual', role: 'assistant', at: day + 2, parts: [{ ...compact, kind: 'manual' }] },
+    { id: 'reply', role: 'assistant', at: day + 3, parts: [{ type: 'text', text: 'Before' }, compact, { type: 'text', text: 'After' }] },
+    { id: 'failure', role: 'assistant', at: day + 4, parts: [compact, { type: 'error', reason: 'Compaction failed' }] },
+    { id: 'files', role: 'assistant', at: day + 5, parts: [compact], files: [{ path: '/w/report.txt', operation: 'created', toolCallId: 'write', messageId: 'files' }] },
+  ]
+  const before = structuredClone(messages)
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); container.remove(); dom.close() })
+  const render = async (patch: Partial<SessionView>) => {
+    const view = { ...emptyView('s', '/w'), messages, ...patch }
+    await React.act(async () => {
+      useSessions.setState({ views: { s: view } })
+      root.render(React.createElement(TranscriptView, { view, onOpenFile() {} }))
+    })
+  }
+  for (const patch of [{}, { status: 'running' as const }, { newerCursor: 'history' }]) {
+    await render(patch)
+    for (const id of ['compact-auto', 'compact-manual']) {
+      const record = container.querySelector('[data-message-id="' + id + '"]')!
+      assert.equal(record.getAttribute('data-role'), 'system')
+      assert.match(record.querySelector('.message-compaction')!.textContent!, /session.compaction.manual · session.compaction.saved tokens=168,460/)
+      assert.equal(record.querySelector('[data-footer]'), null)
+    }
+    assert.deepEqual([...container.querySelectorAll('.chat-message')].map(node => node.getAttribute('data-message-id')), ['u', 'compact-auto', 'compact-manual', 'reply', 'failure', 'files'])
+    assert.equal(container.querySelector('[data-message-id="reply"] p')?.textContent, 'BeforeAfter', 'source indices still select the correct message')
+    assert.equal(container.querySelector('.message-error')?.textContent, 'Compaction failed')
+    if (patch.status !== 'running') assert.ok(container.querySelector('[data-message-id="files"] [data-files]'), 'attached files are not discarded with the compaction marker')
+    assert.equal(container.querySelectorAll('.message-compaction').length, 3, 'standalone and mixed system records use the same component')
+    assert.deepEqual([...container.querySelectorAll('[data-day]')].map(node => node.getAttribute('data-day')), ['0', '1'], 'date separators remain in chronological order')
+  }
+  assert.deepEqual(messages, before, 'presentation does not delete stored records')
+  await render({ messages: messages.slice(1, 3) })
+  assert.equal(container.querySelectorAll('.message-compaction').length, 2)
+  assert.equal(container.querySelector('[data-footer]'), null)
+  assert.doesNotMatch(container.textContent!, /session.empty/)
+  await render({ messages: messages.slice(1, 3), status: 'running' })
+  assert.ok(container.querySelector('[data-activity]'), 'the completion notice does not replace the running status')
+})
+
+test('compaction notices use a brief localized line and format known token savings, including zero', async () => {
+  const { renderToStaticMarkup } = await import('react-dom/server')
+  const { createInstance } = await import('i18next')
+  for (const language of ['zh-CN', 'en-US']) {
+    const i18n = createInstance()
+    const loader = createSourceLoader({ 'react-i18next': { useTranslation: () => ({ t: i18n.t.bind(i18n), i18n }) } })
+    const resource = loader.load(loader.source('shared/i18n/locales/' + language + '.ts')).default
+    await i18n.init({ lng: language, resources: { [language]: { translation: resource } }, interpolation: { escapeValue: false } })
+    const { CompactionNotice } = loader.load(loader.source('features/sessions/CompactionNotice.tsx'))
+    const render = (kind: string, tokensSaved?: number) => renderToStaticMarkup(React.createElement(CompactionNotice, { part: { type: 'compaction', kind, tokensSaved } }))
+    const label = language === 'zh-CN' ? '上下文已压缩' : 'Context compacted'
+    for (const kind of ['auto', 'manual', 'context_overflow']) {
+      const markup = render(kind, 168460)
+      assert.match(markup, new RegExp(label))
+      assert.match(markup, /168,460/)
+      assert.match(markup, /tokens/)
+      assert.match(markup, /message-compaction-marker[^>]*aria-hidden="true"[^>]*>•/)
+      assert.doesNotMatch(markup, /<svg/)
+    }
+    assert.match(render('auto', 0), /tokens|tokens freed/)
+    assert.match(render('auto', 0), /0/)
+    assert.doesNotMatch(render('auto'), /message-compaction-detail| · /)
+    assert.doesNotMatch(render('auto', -1), /message-compaction-detail/)
+    assert.match(render('local_fallback', 300), new RegExp(resource.session.compaction.fallback))
+    assert.match(render('context_overflow_local', 300), /300/)
+  }
+})
 
 test('prototype style question is not rendered as a second question card', async t => {
   const dom = createMarkdownDom()

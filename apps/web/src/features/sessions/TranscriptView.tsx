@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖会话投影、分页状态、共享活动行可见条件、交互卡片、连接与会话模式、文件和浏览器打开回调与本机 Markdown 展示偏好。
  * [OUTPUT]: 导出复用的本机用户气泡供创建页显示；展示消息、本地提交与上传进度、交互和运行提示；消费消息定位或主动发送的贴底请求；用户气泡按偏好排版标题、加粗和代码；文件引用边框跟随气泡字色；保留历史和状态读取重试入口。
- * [POS]: 会话转录视图；审批不等待无关配置，仅断线禁用；正文可选择复制，操作与元信息禁选；每行独立订阅消息，正文保留文件验证与打开入口。
+ * [POS]: 会话转录视图；压缩记录使用无气泡和页脚的信息行，审批不等待无关配置，仅断线禁用；正文可选择复制，操作与元信息禁选；每行独立订阅消息，正文保留文件验证与打开入口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useDesignMedia } from './design-resource-media'
@@ -26,8 +26,8 @@ import { useServerLabels } from '@/entities/tool-call/server-labels'
 import { useSessions, type SessionView, type ViewMessage, type ViewToolCall } from './store'
 import { AssistantMessage } from './AssistantMessage'
 import { PermissionCard, QuestionCard, type QuestionCardProps, type QuestionDetailsRenderer } from './InteractionCards'
-import { CompactionNotice } from './CompactionNotice'
 import { ContinuationNotice } from './ContinuationNotice'
+import { CompactionNotice } from './CompactionNotice'
 import { ErrorNotice } from './ErrorNotice'
 import { AssistantMessageBoundary } from './AssistantMessageBoundary'
 import { MessageActivity, MessageDateSeparator, MessageFooter, messageDay } from './MessageMetadata'
@@ -50,10 +50,10 @@ const PREFETCH_PX = 240
 /** 跳转后消息顶部离容器边缘的空隙 */
 const JUMP_OFFSET_PX = 12
 
-/** 一条消息用到的工具卡片子集；浅比较后，无关工具的更新不会触发这条消息重渲染 */
-/** 只有系统注记的一条记录（空闲时的手动压缩，或一轮还没说话就失败）：只有分隔线，没有气泡和页脚 */
-const isSystemRecord = (message: ViewMessage) => message.parts.length > 0 && message.parts.every((part) => part.type === 'compaction' || part.type === 'error')
+/** 只有系统注记的一条记录：展示压缩和错误，不展示气泡和空的复制按钮。 */
+const isSystemRecord = (message: ViewMessage) => !message.files?.length && message.parts.length > 0 && message.parts.every((part) => part.type === 'compaction' || part.type === 'error')
 
+/** 一条消息用到的工具卡片子集；浅比较后，无关工具的更新不会触发这条消息重渲染 */
 export function pickToolCalls(toolCalls: Record<string, ViewToolCall>, parts: ViewMessage['parts']): Record<string, ViewToolCall> {
   let picked: Record<string, ViewToolCall> | null = null
   for (const part of parts) {
@@ -142,7 +142,7 @@ function TranscriptContent({ view, onOpenFile, onOpenWorkspaceFile, onOpenBrowse
   const anchor = useRef<{ id: string; top: number } | null>(null)
   if (previousFirst.current !== firstId) {
     const scroller = scrollRef.current
-    const candidate = previousFirst.current && view.messages.some((m) => m.id === previousFirst.current) ? previousFirst.current : firstId
+    const candidate = previousFirst.current && view.messages.some(message => message.id === previousFirst.current) ? previousFirst.current : firstId
     const row = scroller && candidate ? rowOf(scroller, candidate) : null
     anchor.current = row && candidate ? { id: candidate, top: row.getBoundingClientRect().top } : null
   }
@@ -541,8 +541,7 @@ const MessageRow = memo(function MessageRow({ sessionId, index, messageId, templ
           {submitting ? <div className="message-footer" data-role="user" role="status"><Spinner className="size-3" />{t('session.queue.submitting')}</div> : <MessageFooter message={message} onReuse={onReuseMessage} />}
         </UserMessage>
       ) : isSystemRecord(message) ? (
-        // 只有系统注记的一条记录（空闲时的手动压缩，或一轮还没说话就失败）：只有分隔线，没有气泡和页脚。
-        // 页脚的复制按钮只收正文，留着它就是个复制空串的按钮
+        // 独立压缩记录只显示简短信息行，不附带时间和复制按钮。
         <div className="chat-message flex min-w-0 flex-col" data-message-id={message.id} data-role="system">
           {message.parts.map((part, partIndex) =>
             part.type === 'compaction' ? <CompactionNotice key={partIndex} part={part} /> : part.type === 'error' ? <ErrorNotice key={partIndex} part={part} /> : null,

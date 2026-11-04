@@ -327,7 +327,7 @@
 - `mention-search.test.ts`：回归场景包括：mention search debounces keystrokes, serves repeats from cache, and drops stale responses。
 - `mermaid-rendering.test.ts`：测试入口；与同名源码能力共同验证。
 - `mermaid.test.ts`：回归场景包括：viewer SVG keeps the entire viewBox and gives markers, labels and styles independent IDs。
-- `message-blocks.test.ts`：回归场景包括：adjacent thoughts and tools form one process block while prose keeps its chronological position。
+- `message-blocks.test.ts`：相邻思考与工具合并且正文保留时间顺序；所有压缩种类按原位置形成信息块，保留释放量且不改原始记录，错误仍独立成块。
 - `native-viewport.test.ts`：验证遮挡来源、重叠区域、透明度过滤、动画目标筛选与原生视口裁切；覆盖 14px/22px 外层圆角、矩形中间层、内外裁切合并及不贴角时不误裁。
 - `native-viewport-diagnostics.test.ts`：验证去重、内容排除、同步与异步失败重试，以及 A → B → A 状态下的迟到失败隔离。
 - `navigation-geometry.test.ts`：验证不同视口下网页高度增长保持首屏位置与宽度、短页面居中、多页面宽度、空/极小视口及节点尺寸不变；回归场景包括：navigation bounds include negative coordinates and rotated images；非幻灯片落到缩放下限时仍总览，单个失控超大节点不把短节点放大到铺满视口。
@@ -390,7 +390,7 @@
 - `tool-summary-ui.test.ts`：验证摘要让位于等待提示、任务计划优先；回复已有活动行时不重复运行文案，查看历史时恢复摘要或默认状态。
 - `transcript-scroll.test.ts`：真实 store 与转录接线，验证快速发送、延迟回执、空闲/运行中历史窗口、导航被新发送替换、减少动态效果及历史失败不提交。
 - `transcript-scroll.browser.mjs`：真实会话页、输入框、发送编排和贴底库；验证上翻后点击/Enter 发送、快速/延迟回执、多行输入收缩、后续输出跟随及手动上翻退出；隔离队列应答，截图写临时目录。
-- `transcript-render.test.ts`：验证追问继承会话文件记录且流式增量只重绘对应消息；回归场景包括：prototype style question is not rendered as a second question card；a local submission is shown with upload progress until the queue records it。另覆盖真实页脚与活动行的补充消息、空助手占位、多个运行终态及历史窗口；运行提示不卸载，收到补充消息后不显示等待详情，分段时间不伪装整轮结束。
+- `transcript-render.test.ts`：验证实时与历史的独立压缩记录只显示简短信息行及释放量，不带页脚；中英文使用真实文案，覆盖千位分组、已知为零、用量未知和本地截断回退，错误、文件、日期与运行提示保留，原始记录不变。验证追问继承会话文件记录且流式增量只重绘对应消息；回归场景包括：prototype style question is not rendered as a second question card；a local submission is shown with upload progress until the queue records it。另覆盖真实页脚与活动行的补充消息、空助手占位、多个运行终态及历史窗口；运行提示不卸载，收到补充消息后不显示等待详情，分段时间不伪装整轮结束。
 - `user-markdown.test.ts`：验证用户气泡排版行首标题、一个或两个星号的加粗、行内代码和围栏代码块，单个换行、下划线、行中井号和 HTML 保持原文，代码块内的路径不画成文件引用；开关关闭后星号和标题记号回到原文，文件引用仍可点。
 - `transcript.test.ts`：回归场景包括：user message shows selected canvas node once and keeps same-named manual attachments；状态通知的消息用时只补到对应消息、不动其他行，通知里的回复起点留在消息上；文本白板/音频/媒体工程引用在用户消息投影中保留，未知节点类型忽略。覆盖消息、队列与分页合并，保留增量中的设备文件身份。
 - `updates.test.ts`：验证更新推送优先于迟到查询，以及真实弹窗与设置交互；按宿主策略展示退出或手动安装说明，稍后保留已下载状态，仅点击重启并安装才请求安装。

@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 真实消息分组、工具摘要，以及隔离 Hook 状态的 AssistantMessage。
  * [OUTPUT]: 验证纯思考与混合思考均使用 18px Y 形灯丝矢量灯泡、思考默认不展示内容、运行中与历史均可点击展开全文、工具活动可随时收起且更新不重开，以及程序批次优先操作说明、单操作直接显示对象、多操作批次默认收起且点击后才显示子步骤；执行箭头位于完整标题后，不展示冗余状态文字，超过一项时在标题后在同一行的文字右下角以小号数字显示数量；操作图标区分真实工具类型与批次子操作，失败保留警告；通用工具行按图标、工具调用、工具原名展示且不附参数；读取和写入行仅展示文件名且保留路径提示与原文件导航，单操作批次不重复标题、合并唯一技术详情并保留完整调用记录和导航；有无导航回调均优先保留说明，文件与网址独立导航并保留来源和详情。
- * [POS]: 会话执行过程的组件回归，不连接运行时或执行工具。
+ * [POS]: 会话执行过程的组件回归，压缩信息按原位置展示并保留释放量；不连接运行时或执行工具。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
@@ -111,6 +111,21 @@ function elements(node: any): any[] {
   if (!node?.props) return []
   return [node, ...elements(node.props.children)]
 }
+
+test('assistant messages show compacted-context notices with token counts between prose and activity', () => {
+  const f = fixture()
+  const compact = { type: 'compaction', kind: 'auto', tokensSaved: 168460 }
+  const tree = f.assistant({
+    parts: [{ type: 'text', text: 'Before' }, { type: 'thought', text: 'Plan' }, compact, compact, { type: 'thought', text: 'Continue' }, { type: 'text', text: 'After' }, { type: 'error', reason: 'Failure' }],
+    toolCalls: {}, running: true, streaming: true,
+  })
+  const nodes = elements(tree)
+  assert.deepEqual(nodes.filter(node => node.type === 'Markdown').map(node => node.props.text), ['Before', 'After'])
+  assert.equal(nodes.filter(node => node.type?.name === 'ExecutionTrace').length, 2)
+  assert.equal(nodes.filter(node => node.type === 'ErrorNotice').length, 1)
+  assert.deepEqual(nodes.filter(node => node.type === 'CompactionNotice').map(node => node.props.part.tokensSaved), [168460, 168460])
+  assert.equal(elements(f.assistant({ parts: [compact, compact], toolCalls: {}, running: false, streaming: false })).filter(node => node.type === 'CompactionNotice').length, 2)
+})
 
 test('tool paths stay workspace-relative and redact external host paths', () => {
   assert.equal(presentation.displayPath('/workspace/notes.md', '/workspace'), 'notes.md')

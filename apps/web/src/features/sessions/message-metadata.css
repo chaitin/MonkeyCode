@@ -114,7 +114,7 @@
 }
 
 .message-steer { color: var(--muted-foreground); }
-/* 后台回报续跑的一轮：和压缩记录同一套居中分隔线，兼作与上一轮的界线 */
+/* 后台回报续跑的一轮：居中分隔线兼作与上一轮的界线。 */
 .message-origin {
   display: flex;
   align-items: center;

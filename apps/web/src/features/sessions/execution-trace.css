@@ -1,7 +1,7 @@
 /*
  * [INPUT]: 共享主题的字号与控件高度，以及会话步骤和工具详情的 DOM 结构。
  * [OUTPUT]: 可随时收起的执行摘要、扫光标题与工具的 208px 跟随视口、按操作分组的批次，以及 26px 步骤、18px 图标与 2px 行间留白、图标间固定两段且两端各留 2px 空隙的淡虚线，磨砂灰单独增强可见度、思考灯泡、左侧操作类型图标、总览、步骤、结果与技术详情统一悬浮渐显的文字后置展开箭头、操作说明优先、路径按剩余宽度省略的独立文件/网址导航按钮、通用工具行按图标、工具调用、工具原名展示且不附参数、单操作直接展开详情、查看工具详情时执行结果默认展开并可独立收起，图标表示状态且多项数量在标题后在文字右下角以同一行的小下标数字显示。
- * [POS]: 会话执行过程的样式入口，由 AssistantMessage 引入，供思考、工具和子代理步骤共用。
+ * [POS]: 会话执行过程的样式入口，由 AssistantMessage 引入，供思考、工具和子代理步骤共用；压缩结果用左对齐圆点信息行。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 .execution-trace {
@@ -824,30 +824,30 @@
   }
 }
 
-/* 上下文压缩记录：居中的分隔线，与执行过程同一字号和灰度 */
+/* 上下文压缩记录：Codex 式左对齐信息行，不画贯穿对话的分隔线。 */
 .message-compaction {
   display: flex;
-  align-items: center;
-  gap: 6px;
+  align-items: baseline;
+  gap: 8px;
   min-width: 0;
-  padding: 6px 0;
+  padding: 2px 0;
   font-size: var(--text-sm);
   font-weight: var(--weight-normal);
   line-height: 1.5;
   color: var(--muted-foreground);
 }
-.message-compaction::before,
-.message-compaction::after {
-  content: '';
-  flex: 1;
-  height: 1px;
-  background: color-mix(in oklab, var(--border) 80%, transparent);
+.message-compaction-marker {
+  flex-shrink: 0;
+}
+.message-compaction-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .message-compaction-detail {
-  opacity: 0.75;
+  font-variant-numeric: tabular-nums;
 }
 
-/* 消息流里的错误记录：与压缩记录同一套居中分隔线，只是换成警示色 */
+/* 消息流里的错误记录：保留居中分隔线和警示色。 */
 .message-error {
   display: flex;
   align-items: center;
