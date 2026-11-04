@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 node:test、assert 与 protocol/browser 的参数、分块和能力协商函数。
- * [OUTPUT]: 验证工具参数边界、URL、消息分块和协议兼容；Agent 无浏览器面板参数或控制工具。
+ * [OUTPUT]: 验证工具参数边界、脚本调用指引、URL、消息分块和协议兼容；Agent 无浏览器面板参数或控制工具。
  * [POS]: 扩展使用的共享协议回归测试；不连接浏览器或桌面宿主。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -31,6 +31,30 @@ test('观察工具参数不能注入身份或脚本，脚本使用独立交互�
   for (const name of ['browser_research', 'browser_builtin_open']) {
     assert.equal(Object.hasOwn(BROWSER_TOOLS.find(tool => tool.name === name)!.inputSchema.properties, 'visible'), false)
   }
+})
+
+test('脚本工具说明明确必填参数、页面来源和正确示例，保持参数校验不变', () => {
+  const tool = BROWSER_TOOLS.find(tool => tool.name === 'browser_evaluate')!
+  assert.deepEqual(tool.inputSchema.required, ['tabId', 'expression'])
+  assert.equal(tool.inputSchema.additionalProperties, false)
+  assert.deepEqual(Object.keys(tool.inputSchema.properties), ['tabId', 'frameId', 'expression'])
+  assert.match(tool.description, /Requires both tabId and expression/)
+  assert.match(tool.description, /script is not a valid parameter/)
+  assert.match(tool.description, /browser_tabs/)
+  assert.match(tool.description, /never invent/)
+  assert.match(tool.description, /no default tab/)
+  assert.ok(tool.description.includes('{ tabId: tab.id, expression: "document.title" }'))
+  assert.match(tool.inputSchema.properties.expression.description ?? '', /JavaScript code/)
+
+  const args = { tabId: 't1', expression: 'document.title' }
+  assert.deepEqual(parseBrowserTool('browser_evaluate', args).args, args)
+  assert.deepEqual(parseBrowserTool('browser_evaluate', { ...args, frameId: 'f1' }).args, { ...args, frameId: 'f1' })
+  for (const invalid of [
+    { tabId: 't1', script: 'document.title' },
+    { expression: 'document.title' },
+    { tabId: 't1' },
+    { ...args, script: 'document.title' },
+  ]) assert.throws(() => parseBrowserTool('browser_evaluate', invalid), /invalid_browser_arguments/)
 })
 
 test('原生桥接与扩展、桌面使用同一协议版本', () => {
