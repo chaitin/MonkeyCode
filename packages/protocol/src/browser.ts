@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖标准 URL、JSON 与文本编码 API，无运行时宿主依赖。
- * [OUTPUT]: 导出内置与扩展浏览器工具、共享 URL 长度上限、分页、浏览器续接与交互恢复契约；面板可见性仍由用户控制。
+ * [OUTPUT]: 导出内置与扩展浏览器工具、共享 URL 长度上限、分页、内置/扩展下载、浏览器续接与交互恢复契约；面板可见性仍由用户控制。
  * [POS]: 桌面宿主、runtime 与扩展共用的协议边界；工具名称与参数在此统一定义。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -163,7 +163,7 @@ const toolSpecs = {
   browser_upload_files: { description: 'List files already staged for this tab. browser_upload also accepts absolute file paths on the execution device.', access: 'observe', fields: { tabId: tab } },
   browser_file_inputs: { description: 'Find file inputs, including hidden controls used by custom upload buttons. Returns observed upload references; no file contents or local paths are read.', access: 'observe', fields: { tabId: tab, frameId: frame } },
   browser_upload: { description: 'Upload files to an observed file input. Provide either absolute paths on the execution device (including files produced for this task), or fileIds previously staged for this tab. Page handlers may send files immediately.', access: 'interact', fields: { tabId: tab, snapshotId: snapshot, ref, fileIds: { type: 'array', items: { type: 'string', minLength: 1, maxLength: 128 }, minItems: 1, maxItems: 10, optional: true }, paths: { type: 'array', items: { type: 'string', minLength: 1, maxLength: 8192 }, minItems: 1, maxItems: 10, optional: true } } },
-  browser_download: { description: 'Download an HTTP(S) URL using the browser login state. Requires download permission enabled in the extension. Returns a tracked download ID; never bypass dangerous-download warnings.', access: 'interact', fields: { tabId: tab, url: { type: 'string', minLength: 1, maxLength: BROWSER_URL_LIMIT }, filename: { type: 'string', minLength: 1, maxLength: 200, optional: true } } },
+  browser_download: { description: 'Download an HTTP(S) URL using the login state of the selected built-in or external browser. First check the supported tools for this tab in browser_tabs. External browsers require download permission enabled in the extension; built-in downloads do not require an extension. Returns a tracked download ID; use browser_downloads to wait for completion and obtain the local path. Never bypass dangerous-download warnings.', access: 'interact', fields: { tabId: tab, url: { type: 'string', minLength: 1, maxLength: BROWSER_URL_LIMIT }, filename: { type: 'string', minLength: 1, maxLength: 200, optional: true } } },
   browser_downloads: { description: 'Read only downloads this conversation started for this tab. Completed downloads include their resulting local path for subsequent user-authorized processing.', access: 'observe', fields: { tabId: tab } },
   browser_cancel_download: { description: 'Cancel an in-progress download initiated for this tab.', access: 'interact', fields: { tabId: tab, downloadId: { type: 'string', minLength: 1, maxLength: 128 } } },
   browser_frames: { description: 'List the frames in this tab. Frame IDs expire when the frame navigates.', access: 'observe', fields: { tabId: tab } },

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖浏览器宿主、下载事件与界面缩放替身。
- * [OUTPUT]: 用 POSIX 和 Windows 路径验证重名避让、下载目录、通知与语言切换。
+ * [OUTPUT]: 用 POSIX 和 Windows 路径验证重名避让、下载目录、在途路径预留、通知与语言切换。
  * [POS]: 宿主与界面边界的行为回归；依赖由测试替身注入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -54,7 +54,7 @@ function fixture({ locale = 'zh-CN', pathApi, downloads }) {
     },
   }
   const platform = modernPlatformFixture({ WebContentsView, session })
-  const module = loadModule(join(desktop, 'browser-host.ts'), { '../platform': platform, 'node:path': pathApi, electron: { WebContentsView, session }, '@monkeyai/host-bridge': bridge, './hotkeys': hotkeys, './ui-scale': { followUiScale() {} }, './preview-page-turn': loadModule(join(desktop, 'preview-page-turn.ts')), './chrome-login': loadModule(join(desktop, 'chrome-login.ts')), './dpapi': dpapi, './browser/popups': loadModule(join(desktop, 'browser/popups.ts'), { '@monkeyai/host-bridge': bridge }), './browser/permissions': { installBrowserPermissions() {}, forgetBrowserPermissions() {} }, './prefs': { readPrefs: () => ({}) }, './locale': loadModule(join(desktop, 'locale.ts')) })
+  const module = loadModule(join(desktop, 'browser-host.ts'), { './browser/embedded-downloads': loadModule(join(desktop, 'browser/embedded-downloads.ts')), '../platform': platform, 'node:path': pathApi, electron: { WebContentsView, session }, '@monkeyai/host-bridge': bridge, './hotkeys': hotkeys, './ui-scale': { followUiScale() {} }, './preview-page-turn': loadModule(join(desktop, 'preview-page-turn.ts')), './chrome-login': loadModule(join(desktop, 'chrome-login.ts')), './dpapi': dpapi, './browser/popups': loadModule(join(desktop, 'browser/popups.ts'), { '@monkeyai/host-bridge': bridge }), './browser/permissions': { installBrowserPermissions() {}, forgetBrowserPermissions() {} }, './prefs': { readPrefs: () => ({}) }, './locale': loadModule(join(desktop, 'locale.ts')) })
   const existing = new Set()
   const notifications = []
   const revealed = []
@@ -114,6 +114,19 @@ for (const { name, pathApi, directory, downloads } of [
     // 用户自己取消的不提示
     f.download(partition, 'skip.bin').emit('done', {}, 'cancelled')
     assert.equal(f.notifications.length, 2)
+  })
+
+  test(`${name}: simultaneous downloads reserve distinct paths before files exist`, () => {
+    const f = fixture({ pathApi, downloads })
+    f.host.navigate(f.owner, { accountId: 'acc', sessionId: 's1' }, 'https://example.com/')
+    const partition = 'persist:monkeyai-browser-acc'
+    const first = f.download(partition, 'report.pdf')
+    f.existing.delete(first.savePath)
+    const second = f.download(partition, 'report.pdf')
+    assert.equal(second.savePath, pathApi.join(downloads, 'report (1).pdf'))
+    first.emit('done', {}, 'cancelled')
+    const third = f.download(partition, 'report.pdf')
+    assert.equal(third.savePath, pathApi.join(downloads, 'report.pdf'))
   })
 
   test(`${name}: the download handler is installed once per partition and follows the locale`, () => {

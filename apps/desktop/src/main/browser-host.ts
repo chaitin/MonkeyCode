@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖工作台宿主、平台隔离视图、网站权限、弹窗和下载通知能力。
- * [OUTPUT]: 提供 BrowserHost、网页链接的新标签、页面销毁通知、全局显示缩放、跨进程页签恢复、会话隔离枚举、导航消费记录、焦点保护及下载文件名去重。
+ * [OUTPUT]: 提供 BrowserHost、网页链接的新标签、页面销毁通知、全局显示缩放、跨进程页签恢复、会话隔离枚举、导航消费记录、焦点保护及下载文件名去重与授权下载跟踪。
  * [POS]: 主进程按工作台、账号与会话托管浏览器视图；仅可见页面挂入所属容器，后台页面保留非零视口且不抢键盘输入；原生弹窗保留 opener，网站权限按账号和来源保存选择。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -20,6 +20,7 @@ import { resolveLocale, type Locale } from './locale'
 import { readPrefs } from './prefs'
 import { followUiScale } from './ui-scale'
 import { BrowserPopups } from './browser/popups'
+import { EmbeddedDownloads } from './browser/embedded-downloads'
 import { installBrowserPermissions, forgetBrowserPermissions } from './browser/permissions'
 
 interface Page {
@@ -104,6 +105,8 @@ export class BrowserHost {
   private permissionSessions = new WeakSet<Session>()
   private readonly options: BrowserHostOptions
   private downloadSessions = new Set<string>()
+  private downloadPaths = new Set<string>()
+  private automationDownloads = new EmbeddedDownloads()
   constructor(options: Partial<BrowserHostOptions> = {}) {
     this.options = { ...defaultOptions, ...options }
   }
@@ -139,15 +142,20 @@ export class BrowserHost {
   private installDownloads(isolated: Session, partition: string): void {
     if (this.downloadSessions.has(partition)) return
     this.downloadSessions.add(partition)
-    isolated.on('will-download', (_event, item) => {
-      const target = uniqueDownloadPath(this.options.downloadsDir(), item.getFilename(), this.options.fileExists)
-      item.setSavePath(target)
-      item.once('done', (_done, state) => {
-        const labels = DOWNLOAD_LABELS[this.options.locale()]
-        if (state === 'completed') this.options.notify(labels.done, basename(target), () => this.options.reveal(target))
-        else if (state === 'interrupted') this.options.notify(labels.failed, basename(target))
-        // cancelled 是用户自己取消的，不提示
-      })
+    isolated.on('will-download', (_event, item, contents) => {
+      const save = (filename: string) => {
+        const target = uniqueDownloadPath(this.options.downloadsDir(), filename, path => this.options.fileExists(path) || this.downloadPaths.has(path))
+        item.setSavePath(target)
+        this.downloadPaths.add(target)
+        item.once('done', (_done, state) => {
+          this.downloadPaths.delete(target)
+          const labels = DOWNLOAD_LABELS[this.options.locale()]
+          if (state === 'completed') this.options.notify(labels.done, basename(target), () => this.options.reveal(target))
+          else if (state === 'interrupted') this.options.notify(labels.failed, basename(target))
+          // cancelled 是用户自己取消的，不提示
+        })
+      }
+      if (!this.automationDownloads.accept(item, contents, save)) save(item.getFilename())
     })
   }
   has(owner: WorkspaceOwner, scope: BrowserTarget): boolean {
@@ -207,10 +215,10 @@ export class BrowserHost {
   }
 
   /** 发现同会话全部 HTTP(S) 页面，包括后台检索页；不创建页面或改变可见性。 */
-  automationPages(scope: WorkspaceScope): { owner: WorkspaceOwner; contents: WebContents; tabId: string; active: boolean }[] {
+  automationPages(scope: WorkspaceScope): { owner: WorkspaceOwner; contents: WebContents; tabId: string; active: boolean; downloads: EmbeddedDownloads }[] {
     const pages = [...this.pages.values()].filter(page => page.scope.accountId === scope.accountId && page.scope.sessionId === scope.sessionId && !page.owner.isDestroyed() && !page.view.webContents.isDestroyed() && /^https?:\/\//.test(page.view.webContents.getURL()))
       .map(page => ({ owner: page.owner, contents: page.view.webContents, tabId: page.tabId, active: page.visible }))
-    return [...pages, ...this.popups.list(scope)]
+    return [...pages, ...this.popups.list(scope)].map(page => ({ ...page, downloads: this.automationDownloads }))
   }
 
   closeAutomation(scope: WorkspaceScope, contentsId: number): boolean {

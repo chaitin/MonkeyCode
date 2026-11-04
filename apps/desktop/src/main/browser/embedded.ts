@@ -1,16 +1,17 @@
 /**
  * [INPUT]: 依赖 Electron WebContents.debugger、内置页面枚举与共享 CDP 页面执行器。
- * [OUTPUT]: 提供会话隔离的内置浏览器发现、授权与页面操作适配。
+ * [OUTPUT]: 提供会话隔离的内置浏览器发现、授权、页面操作与下载适配。
  * [POS]: 复用扩展的快照/输入检查，发现时恢复持久页签；支持后台新建页，不切换面板或系统焦点。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { EventEmitter } from 'node:events'
+import type { EmbeddedDownloads } from './embedded-downloads'
 import { BROWSER_BUILTIN_CONNECTION_ID, BrowserControlError, browserOrigin, type BrowserBridgeRequest, type BrowserExtensionEvent, type BrowserListedTab, type BrowserScope, type BrowserToolName, type BrowserWireResult } from '@monkeyai/protocol/browser'
 import { BrowserPageController, type Cdp } from '../../../../browser-extension/src/page.ts'
 import { embeddedBrowserPages, closeEmbeddedBrowserPage, restoreEmbeddedBrowserPages, openEmbeddedBrowserPage } from './research.ts'
 
 export const EMBEDDED_CONNECTION = BROWSER_BUILTIN_CONNECTION_ID
-export const EMBEDDED_TOOLS: BrowserToolName[] = ['browser_tabs', 'browser_close_tab', 'browser_snapshot', 'browser_screenshot', 'browser_navigate', 'browser_click', 'browser_hover', 'browser_drag', 'browser_select', 'browser_read', 'browser_evaluate', 'browser_fill', 'browser_press_key', 'browser_scroll', 'browser_wait', 'browser_frames', 'browser_dialogs', 'browser_handle_dialog', 'browser_file_inputs', 'browser_upload', 'browser_upload_files']
+export const EMBEDDED_TOOLS: BrowserToolName[] = ['browser_tabs', 'browser_close_tab', 'browser_snapshot', 'browser_screenshot', 'browser_navigate', 'browser_click', 'browser_hover', 'browser_drag', 'browser_select', 'browser_read', 'browser_evaluate', 'browser_fill', 'browser_press_key', 'browser_scroll', 'browser_wait', 'browser_frames', 'browser_dialogs', 'browser_handle_dialog', 'browser_file_inputs', 'browser_upload', 'browser_upload_files', 'browser_download', 'browser_downloads', 'browser_cancel_download']
 export interface EmbeddedBrowserControl {
   readonly connectionId: string
   readonly tools: BrowserToolName[]
@@ -20,7 +21,7 @@ export interface EmbeddedBrowserControl {
   on(event: 'event', listener: (scope: BrowserScope, event: BrowserExtensionEvent) => void): this
 }
 
-type Entry = { scope: BrowserScope; controller: BrowserPageController; dispose(): void }
+type Entry = { scope: BrowserScope; controller: BrowserPageController; downloads: EmbeddedDownloads; dispose(): void }
 const sameScope = (a: BrowserScope, b: BrowserScope) => a.accountId === b.accountId && a.sessionId === b.sessionId
 
 export class EmbeddedBrowser extends EventEmitter implements EmbeddedBrowserControl {
@@ -42,6 +43,7 @@ export class EmbeddedBrowser extends EventEmitter implements EmbeddedBrowserCont
     const entry = this.entries.get(id)
     if (!entry) return
     this.entries.delete(id)
+    entry.downloads.revoke(id)
     entry.controller.stop()
     entry.dispose()
   }
@@ -93,7 +95,7 @@ export class EmbeddedBrowser extends EventEmitter implements EmbeddedBrowserCont
         else if (['Page.frameNavigated', 'Page.navigatedWithinDocument', 'DOM.documentUpdated'].includes(method)) controller.frameChanged()
       }
       const detached = () => { this.release(id); notify({ kind: 'tab', grantId: id, reason: 'browser_disconnected' }) }
-      entry = { scope: { ...scope }, controller, dispose: () => {
+      entry = { scope: { ...scope }, controller, downloads: page.downloads, dispose: () => {
         contents.debugger.removeListener('message', message)
         contents.debugger.removeListener('detach', detached)
         contents.removeListener('destroyed', detached)
@@ -132,6 +134,18 @@ export class EmbeddedBrowser extends EventEmitter implements EmbeddedBrowserCont
     }
     if (request.expiresAt !== undefined) entry.controller.renew(request.expiresAt, request.revision)
     const signal = AbortSignal.any([options.signal ?? new AbortController().signal, AbortSignal.timeout(Math.max(1, Math.min(options.timeoutMs ?? 30_000, request.deadline - Date.now())))])
+    if (['browser_download', 'browser_downloads', 'browser_cancel_download'].includes(request.tool)) {
+      const page = await entry.controller.prepareCommand(request.tool, request.revision, request.deadline, signal)
+      if (this.entries.get(id) !== entry) throw new BrowserControlError('tab_not_granted')
+      let data
+      if (request.tool === 'browser_download') {
+        const target = this.pagesFor(scope).find(page => page.contents.id === entry!.controller.tabId)
+        if (!target) throw new BrowserControlError('tab_not_granted')
+        data = await entry.downloads.start(id, target.contents, String(request.args.url), typeof request.args.filename === 'string' ? request.args.filename : undefined, signal, download => this.emit('event', scope, { kind: 'download', grantId: id, download }))
+      } else if (request.tool === 'browser_downloads') data = entry.downloads.list(id)
+      else data = entry.downloads.cancel(id, String(request.args.downloadId))
+      return { page, data }
+    }
     return entry.controller.execute(request.tool, request.args, request.revision, request.deadline, signal, request.files)
   }
 }
