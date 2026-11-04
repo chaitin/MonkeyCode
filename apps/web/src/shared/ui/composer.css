@@ -123,6 +123,11 @@ button.composer-options:is(:hover, [aria-expanded='true'], [data-popup-open]) {
   padding: 2px;
   object-fit: contain;
 }
+/* 用户上传的专家头像铺满整张图：同样留 2px，不比内置头像和默认头像大一圈。 */
+.capability-avatar-inset {
+  box-sizing: border-box;
+  padding: 2px;
+}
 .capability-choice:hover {
   background: color-mix(in oklab, var(--muted) 65%, transparent);
 }

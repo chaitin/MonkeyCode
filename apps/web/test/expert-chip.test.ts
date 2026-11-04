@@ -201,12 +201,12 @@ test('输入框设计头像为 20px，其余图片和默认头像为 24px，按�
   } finally { dom.window.close() }
 })
 
-test('专家列表设计小图在 24px 槽位内留白，实际图案为 20px', () => {
+test('专家列表设计小图和用户头像在 24px 槽位内留白，实际图案为 20px', () => {
   const css = readFileSync(new URL('../src/shared/ui/composer.css', import.meta.url), 'utf8')
-  const rules = css.match(/\.capability-(?:initial|avatar|avatar-design)\s*\{[^}]*\}/g)
-  assert.equal(rules?.length, 3)
+  const rules = css.match(/\.capability-(?:initial|avatar|avatar-design|avatar-inset)\s*\{[^}]*\}/g)
+  assert.equal(rules?.length, 4)
   const { JSDOM } = createRequire(import.meta.url)('jsdom')
-  const dom = new JSDOM(`<style>${rules!.join('\n')}</style><img class="capability-initial capability-avatar capability-avatar-design" alt=""><img class="capability-initial capability-avatar" alt="">`)
+  const dom = new JSDOM(`<style>${rules!.join('\n')}</style><img class="capability-initial capability-avatar capability-avatar-design" alt=""><img class="capability-initial capability-avatar" alt=""><img class="capability-initial capability-avatar capability-avatar-inset" alt="">`)
   try {
     const images = dom.window.document.querySelectorAll('img')
     const design = dom.window.getComputedStyle(images[0])
@@ -219,6 +219,10 @@ test('专家列表设计小图在 24px 槽位内留白，实际图案为 20px', 
     assert.equal(design.objectFit, 'contain')
     assert.equal(other.width, '24px')
     assert.equal(other.objectFit, 'cover')
+    const inset = dom.window.getComputedStyle(images[2])
+    assert.equal(inset.boxSizing, 'border-box')
+    assert.equal(parseFloat(inset.width) - parseFloat(inset.paddingLeft) - parseFloat(inset.paddingRight), 20, '上传头像与设计小图同为 20px 图案')
+    assert.equal(inset.objectFit, 'cover', '照片仍铺满自己的 20px，不留白边')
   } finally { dom.window.close() }
 })
 
@@ -291,6 +295,9 @@ test('the composer marks the chosen expert, clears back to the general assistant
   await render({ sessionId: 's', expertId: '', configurationRevision: 3, disabled: true, onSelect() {} })
   assert.equal(chip()!.matches(':disabled'), true, 'unsafe boundaries disable the role menu')
   const chosen: string[] = []
+  // 菜单里给写作专家一张上传头像，核对它和内置头像同样内缩
+  Object.assign(state, { getResourceImage: async () => 'data:image/png;base64,AAAA' })
+  state.config = { ...state.config, expertSummaries: state.config.expertSummaries.map(item => item.id === 'writer' ? { ...item, avatar_path: '/writer.png' } : item) }
   await render({ sessionId: 's', expertId: 'analyst', configurationRevision: 3, onSelect: (id: string) => chosen.push(id) })
   await act(async () => chip()!.click())
   await dom.settle()
@@ -301,6 +308,9 @@ test('the composer marks the chosen expert, clears back to the general assistant
   assert.ok(general, 'the real role menu offers the general assistant')
   assert.equal(general.querySelector('img')?.getAttribute('src'), '/general-assistant.png', '切换菜单也展示通用助理头像')
   assert.equal(general.querySelector('img')?.classList.contains('capability-avatar-design'), false, '通用助理尺寸与留白保持不变')
+  assert.equal(general.querySelector('img')?.classList.contains('capability-avatar-inset'), false, '通用助理图自带留白，不再额外内缩')
+  const uploaded = Array.from(document.querySelectorAll<HTMLElement>('[role=menuitemradio]')).find(item => item.textContent?.includes('Writer'))
+  assert.ok(uploaded?.querySelector('img')?.classList.contains('capability-avatar-inset'), '用户上传的头像在专家列表里同样内缩，不比内置头像大一圈')
   await act(async () => general.click())
   assert.deepEqual(chosen, [''], 'the menu submits one explicit same-task role change')
   assert.equal(chip()!.querySelector('.composer-expert-name')!.textContent, 'Analyst', 'selection is not shown as confirmed before the server reply')

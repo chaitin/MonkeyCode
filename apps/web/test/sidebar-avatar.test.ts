@@ -28,10 +28,11 @@ test('expanded account avatar uses the list inset and keeps the collapsed size a
   assert.match(button, /height:\s*32px;/)
   assert.match(button, /padding:\s*0 36px 0 8px;/)
   assert.match(collapsed, /padding:\s*0 !important;/)
-  assert.match(footer, /padding:\s*10px;/)
+  assert.match(footer, /padding:\s*10px 10px 12px;/, '高亮向外多 4px，底部比右侧面板多留 2px')
   assert.match(collapsedFooter, /padding-inline:\s*8px;/)
   const name = rule('.app-sidebar .sidebar-user-name')
   const sub = rule('.app-sidebar .sidebar-user-sub')
+  assert.match(name, /font-size:\s*13px;/, '账号名与会话标题同为 13px，不比列表更抢眼')
   assert.match(name, /line-height:\s*17px;/)
   assert.match(sub, /line-height:\s*13px;/)
   const collapsedBottom = 10 + (32 - 28) / 2
