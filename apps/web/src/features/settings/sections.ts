@@ -1,16 +1,15 @@
 /**
  * [INPUT]: 依赖设置分区使用的图标、宿主平台类型、能力范围与窗口目标。
- * [OUTPUT]: 导出设置分区、分组顺序、分区标识类型与筛选函数；更新分区沿用更新入口的刷新图标。
+ * [OUTPUT]: 导出设置分区、分组顺序、分区标识类型与筛选函数；手机配对归入设备页，更新分区沿用刷新图标。
  * [POS]: 设置导航的静态目录；路由和页面共享分区标识。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { AiBrain01Icon, BookOpen01Icon, Bug01Icon, Coins01Icon, Globe02Icon, HardDriveIcon, KeyboardIcon, McpServerIcon, PaintBoardIcon, QrCodeIcon, RefreshIcon, Shield01Icon, SparklesIcon, UserIcon } from '@hugeicons/core-free-icons'
+import { AiBrain01Icon, BookOpen01Icon, Bug01Icon, Coins01Icon, Globe02Icon, HardDriveIcon, KeyboardIcon, McpServerIcon, PaintBoardIcon, RefreshIcon, Shield01Icon, SparklesIcon, UserIcon } from '@hugeicons/core-free-icons'
 import type { HostFeatures, HostPlatform } from '@monkeyai/host-bridge'
 
 export const SETTINGS_SECTIONS = [
   { id: 'account', icon: UserIcon, group: 'general' },
   { id: 'devices', icon: Globe02Icon, group: 'general' },
-  { id: 'pairing', icon: QrCodeIcon, group: 'general' },
   { id: 'billing', icon: Coins01Icon, group: 'general' },
   { id: 'appearance', icon: PaintBoardIcon, group: 'general' },
   { id: 'shortcuts', icon: KeyboardIcon, group: 'general' },
@@ -36,7 +35,5 @@ export type SettingsSectionId = (typeof SETTINGS_SECTIONS)[number]['id']
 export function settingsSections(platform: HostPlatform, features?: Pick<HostFeatures, 'browserControl'>, remote = false) {
   return SETTINGS_SECTIONS.filter(section =>
     (section.id !== 'storage' || (platform === 'win32' && !remote))
-    && (section.id !== 'browser' || features?.browserControl !== false)
-    // 配对是宿主能力：远程工作台的 IPC 白名单里没有它，显示出来只会点出错误。
-    && (section.id !== 'pairing' || !remote))
+    && (section.id !== 'browser' || features?.browserControl !== false))
 }

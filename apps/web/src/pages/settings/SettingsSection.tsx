@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖设置分区组件、用户外观偏好与语言切换入口。
  * [OUTPUT]: 导出 SettingsSection，按分区标识渲染设置内容；外观提供主题、预设/自定义主题色、背景、界面大小和语言。切换主题时从按下的按钮圆形揭开。
- * [POS]: 设置页的分区路由；各分区共用内容宽度；设备分区自带标题与工具栏，外观按主题、主题色、背景、界面大小和语言排列。
+ * [POS]: 设置页的分区路由；设备分区自带标题、工具栏与手机配对入口，外观按主题、主题色、背景、界面大小和语言排列。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useState } from 'react'
@@ -22,7 +22,6 @@ import { BackgroundControl } from './BackgroundControl'
 import { AccentControl } from './AccentControl'
 import { AccountSection } from './sections/AccountSection'
 import { DeviceDirectorySection } from './sections/DeviceDirectorySection'
-import { PairingSection } from './sections/PairingSection'
 import { BillingRefresh, BillingSection } from './sections/BillingSection'
 import { DiagnosticsSection } from './sections/DiagnosticsSection'
 import { ExpertsSection } from './sections/ExpertsSection'
@@ -115,7 +114,6 @@ export function SettingsSection({ section }: { section: SettingsSectionId }) {
   const SECTIONS: Record<SettingsSectionId, () => React.JSX.Element> = {
     account: AccountSection,
     devices: DeviceDirectorySection,
-    pairing: PairingSection,
     billing: BillingSection,
     models: ModelsSection,
     skills: SkillsSection,

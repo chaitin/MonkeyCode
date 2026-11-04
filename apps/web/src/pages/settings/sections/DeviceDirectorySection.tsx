@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖宿主设备目录、当前账号、固定窗口目标、共享系统图标与状态提示、别名校验与保存弹窗。
- * [OUTPUT]: 提供设备工具栏、本机分区和紧凑远程列表；可连接设备以打开按钮替代状态，行菜单修改别名，账号切换重置表单。
+ * [INPUT]: 依赖宿主设备目录、当前账号、固定窗口目标、手机配对入口、共享系统图标与别名保存弹窗。
+ * [OUTPUT]: 提供设备工具栏、本机、手机 APP 配对分区和紧凑远程列表；账号切换重置表单与配对弹窗。
  * [POS]: 设备设置的选择界面；远程窗口首帧即隔离本机开关，目标与访问凭据由 main 确认。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -20,6 +20,7 @@ import { errorMessage } from '@/shared/errors'
 import { DevicePlatformIcon } from '@/shared/DevicePlatformIcon'
 import { DeviceStatus } from '@/shared/DeviceStatus'
 import { AddDeviceDialog } from './AddDeviceDialog'
+import { PhonePairingSection } from './PhonePairingSection'
 import { ResourceActions, ResourceDialog } from '../ResourceEditor'
 
 
@@ -100,6 +101,7 @@ function DeviceDirectoryContent() {
         <RemoteAccessSection refreshKey={refreshKey} />
       </div>
     </section>
+    {host.pairing && <PhonePairingSection />}
     <section aria-label={t('settings.devices.otherDevices')} className="space-y-2">
       <h3 className="text-xs font-medium text-muted-foreground">{t('settings.devices.otherDevices')}</h3>
       {failure && <p role="alert" className="py-3 text-sm text-destructive">{failureText(failure)}</p>}

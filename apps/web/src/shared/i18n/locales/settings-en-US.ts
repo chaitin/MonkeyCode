@@ -1,27 +1,31 @@
 /**
  * [INPUT]: 无运行时依赖，文案采用静态资源对象。
- * [OUTPUT]: 提供 settingsEn；设备接入、待命与合盖、退出等待、技能校验与拒绝原因，以及外观和快捷键文案。
+ * [OUTPUT]: 提供 settingsEn；设备页手机 APP 配对弹窗、设备接入、待命与合盖、账号、外观和快捷键文案。
  * [POS]: locales 的设置文案模块，由 en-US.ts 合并到 settings 命名空间。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 export const settingsEn = {
   pairing: {
-    hint: 'Open MonkeyAI on your phone, scan the QR code below, then enter the pairing code. No browser needed.',
-    unavailable: 'This host does not support phone pairing. Please sign in with a browser instead.',
-    start: 'Generate pairing QR code',
-    scan: 'Scan this QR code with your phone. It expires in 60 seconds.',
-    remaining: 'Expires in {{seconds}}s',
-    copyLink: 'Copy pairing link',
-    copied: 'Pairing link copied. Send it to your phone and open it there.',
-    refresh: 'New QR code',
-    joined: '{{device}} joined. Enter the 8-digit code shown on the phone.',
+    title: 'MonkeyAI mobile app (In development)',
+    quickSignIn: 'Quick sign-in with a QR code',
+    introduction: 'Follow task progress, continue conversations, and connect to this computer from your phone. Download and install the mobile app, scan the QR code, then enter the pairing code on this computer to sign in.',
+    hint: 'Scan the QR code with the mobile app, then enter the code shown on your phone on this computer to verify your sign-in.',
+    unsupportedTitle: 'This server version does not support mobile app QR sign-in',
+    updateServer: 'Update the server and try again.',
+    start: 'Scan to sign in on mobile',
+    creating: 'Generating QR code…',
+    qrLabel: 'Mobile app sign-in QR code',
+    joined: '{{device}} joined. Enter the 8-character code shown on your phone.',
+    joinedUnknown: 'Your phone has scanned the code. Enter the 8-character code shown on your phone.',
     codeLabel: 'Pairing code',
-    confirm: 'Confirm pairing',
+    confirm: 'Verify and sign in',
     waitingPhone: 'Confirmed. Waiting for the phone to finish signing in…',
+    doneTitle: 'Signed in on mobile',
     done: 'Paired. The phone can be used right away without signing in again.',
-    another: 'Pair another phone',
-    expired: 'The QR code expired. Please generate a new one.',
-    denied: 'This pairing was denied or has expired. Please generate a new QR code.',
+    expiredTitle: 'Pairing timed out',
+    expired: 'The QR code or pairing code has expired. Close this dialog and start signing in again.',
+    failedTitle: 'Could not complete pairing',
+    denied: 'This pairing was denied or has expired. Close this dialog and start signing in again.',
   },
   devices: {
     add: 'Add device',
@@ -176,7 +180,6 @@ export const settingsEn = {
   groups: { general: 'General', workspace: 'Assistant configuration' },
   sections: {
     devices: 'Devices',
-    pairing: 'Phone pairing',
     billing: 'Credits',
     browser: 'Browser',
     account: 'Account',

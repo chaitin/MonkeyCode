@@ -1,27 +1,31 @@
 /**
  * [INPUT]: 无运行时依赖，文案采用静态资源对象。
- * [OUTPUT]: 提供 settingsZh；设备接入、待命与合盖、退出等待、技能校验与拒绝原因，以及外观和快捷键文案。
+ * [OUTPUT]: 提供 settingsZh；设备页手机 APP 配对弹窗、设备接入、待命与合盖、账号、外观和快捷键文案。
  * [POS]: locales 的设置文案模块，由 zh-CN.ts 合并到 settings 命名空间。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 export const settingsZh = {
   pairing: {
-    hint: '在手机上打开百智办公，扫描下面的二维码并输入配对码，即可免浏览器登录。',
-    unavailable: '当前宿主不支持手机配对，请改用浏览器登录。',
-    start: '生成配对二维码',
-    scan: '用手机扫描这个二维码。二维码 60 秒内有效。',
-    remaining: '{{seconds}} 秒后失效',
-    copyLink: '复制配对链接',
-    copied: '配对链接已复制，可以发到手机上打开。',
-    refresh: '换一个二维码',
+    title: '百智办公手机 APP (开发中)',
+    quickSignIn: '扫码快速登录',
+    introduction: '在手机上查看任务进度、继续对话，随时连接这台电脑。下载并安装手机 APP 后，扫码并在电脑上输入配对码，即可登录手机端。',
+    hint: '使用手机 APP 扫描二维码，再在这台电脑上输入手机显示的配对码，完成登录验证。',
+    unsupportedTitle: '当前服务端版本不支持 APP 扫码登录',
+    updateServer: '请更新服务端后重试。',
+    start: '扫码登录手机端',
+    creating: '正在生成二维码…',
+    qrLabel: '手机 APP 登录二维码',
     joined: '{{device}} 已加入，请输入手机上显示的 8 位配对码。',
+    joinedUnknown: '手机已扫码，请输入手机上显示的 8 位配对码。',
     codeLabel: '配对码',
-    confirm: '确认配对',
+    confirm: '验证并登录',
     waitingPhone: '已确认，正在等手机完成登录…',
+    doneTitle: '手机端已登录',
     done: '配对完成。手机上已经可以直接使用，不需要再登录。',
-    another: '再配一台手机',
-    expired: '二维码已过期，请重新生成。',
-    denied: '这次配对已被拒绝或已失效，请重新生成二维码。',
+    expiredTitle: '配对已超时',
+    expired: '二维码或配对码已过期，请关闭弹窗后重新扫码登录。',
+    failedTitle: '暂时无法完成配对',
+    denied: '这次配对已被拒绝或已失效，请关闭弹窗后重新扫码登录。',
   },
   devices: {
     add: '添加设备',
@@ -176,7 +180,6 @@ export const settingsZh = {
   groups: { general: '常规', workspace: '助手配置' },
   sections: {
     devices: '设备',
-    pairing: '手机配对',
     billing: '积分',
     browser: '浏览器',
     account: '账号',
