@@ -25,7 +25,7 @@
 - `file-preview.ts`：识别可尝试浏览器播放的视频容器；浏览器降级 HTML 的 CSP、项目预览入口判断及普通文件的双向滚动兜底；只解锁根页面和真实溢出的顶层裁切容器，保留原始尺寸、内部裁切与现有滚动，检查后加载及动态新增内容，不修改源文件。
 - `workspace-video.ts`：本机限时地址或远程鉴权媒体代理；保留精确文件引用，错误映射与两项下载并发。原生保存只传来源与取消标识，浏览器交下载管理器，不创建整文件 Blob。
 - `ui/WorkspaceVideoPlayer.tsx`：对话和文件共用懒加载、用户播放器之间单视频播放（自动静音壁纸/示例及悬停预览不抢占）、离屏/后台暂停与释放、画中画/全屏保护、缓冲超时、有限续签、进度/速度/音量恢复、文件变化确认、解码和掉帧提示以及下载取消。
-- `links.ts`：产品官网、GitHub 仓库与咨询购买地址；websiteUrl 与 consultUrl 共用 UTM 规则：source 为 monkeyai-desktop，medium 为 app，content 由入口传入。桌面 Help 菜单另存官网地址。
+- `links.ts`：产品官网、手机 APP 下载入口（官网 #clients）、GitHub 仓库与咨询购买地址；websiteUrl 与 consultUrl 共用 UTM 规则：source 为 monkeyai-desktop，medium 为 app，content 由入口传入。桌面 Help 菜单另存官网地址。
 - `model-brand.ts`：按模型信息匹配品牌标识和图标。
 - `model-brand-icons.ts`：由脚本生成的品牌 SVG 数据，不手工改写。
 - `notifications.css`：界面通知卡片样式；位置与堆叠方向统一由 Toaster 的 position 控制，不以 CSS 单独改容器锚点。

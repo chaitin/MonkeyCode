@@ -11,6 +11,8 @@ import { create as createStore } from 'zustand'
 import type { PairingHost, PairingSession, PairingStatus } from '@monkeyai/host-bridge'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
+import { pairingQrSvg } from '../src/pages/settings/sections/pairing-qr.ts'
+import { MOBILE_APP_DOWNLOAD_URL } from '../src/shared/links.ts'
 
 const dom = createMarkdownDom()
 const { createRoot } = await import('react-dom/client')
@@ -37,7 +39,8 @@ async function fixture(t: TestContext, options: { directory?: boolean; remote?: 
     approve: async (id, code) => { approved.push({ id, code }); await options.approve?.(id, code) },
     cancel: async id => { cancelled.push(id) },
   }
-  const host = { pairing: options.supported === false ? undefined : pairing, devices: { list: async () => ({ supported: true, devices: [] }) } }
+  const external: string[] = []
+  const host = { pairing: options.supported === false ? undefined : pairing, devices: { list: async () => ({ supported: true, devices: [] }) }, openExternal: async (url: string) => { external.push(url) } }
   const Plain = ({ children, className }: React.PropsWithChildren<{ className?: string }>) => React.createElement('div', { className }, children)
   const DialogContext = React.createContext<(() => void) | null>(null)
   const loader = createSourceLoader({
@@ -45,6 +48,7 @@ async function fixture(t: TestContext, options: { directory?: boolean; remote?: 
     '@hugeicons/react': { HugeiconsIcon: () => React.createElement('svg', { 'aria-hidden': true }) },
     '@hugeicons/core-free-icons': {},
     '@/services/host': { host, windowTarget: () => options.remote ? { transport: 'relay', name: 'Remote computer' } : null },
+    '@/shared/notify-error': { notifyError: () => {} },
     '@/entities/account/store': { useAuth: account },
     './RemoteAccessSection': { RemoteAccessSection: Plain },
     './AddDeviceDialog': { AddDeviceDialog: () => null },
@@ -88,7 +92,7 @@ async function fixture(t: TestContext, options: { directory?: boolean; remote?: 
     await React.act(async () => field.dispatchEvent(new window.KeyboardEvent('keydown', { key: value, bubbles: true, cancelable: true, ...options })))
   }
   const digits = () => [...node.querySelectorAll('[data-pairing-code-slot]')].map(slot => slot.textContent).join('')
-  return { node, host, rerender, account, created, cancelled, approved, reads: () => reads, session, pairing, button, click, advance, input, key, digits, setStatus: (next: PairingStatus['status'], deadline = expiresAt) => { status = next; expiresAt = deadline }, deferStatus: (promise: Promise<PairingStatus>) => { pendingStatus = promise } }
+  return { node, host, external, rerender, account, created, cancelled, approved, reads: () => reads, session, pairing, button, click, advance, input, key, digits, setStatus: (next: PairingStatus['status'], deadline = expiresAt) => { status = next; expiresAt = deadline }, deferStatus: (promise: Promise<PairingStatus>) => { pendingStatus = promise } }
 }
 
 test('phone pairing lives between this computer and other devices and starts only when requested', async t => {
@@ -105,6 +109,32 @@ test('phone pairing lives between this computer and other devices and starts onl
   await f.advance(90_000)
   assert.equal(f.reads(), reads)
   assert.equal(f.node.querySelector('[role=dialog]'), null)
+})
+
+test('mobile app download shows its QR inline above sign-in without a download button, dialog or pairing request', async t => {
+  const f = await fixture(t)
+  const text = f.node.textContent ?? ''
+  assert.ok(text.indexOf('settings.pairing.downloadTitle') < text.indexOf('settings.pairing.quickSignIn'))
+  assert.equal(MOBILE_APP_DOWNLOAD_URL, 'https://work.baizhi.cloud/#clients')
+  const link = f.node.querySelector<HTMLAnchorElement>('a')!
+  assert.equal(link.href, MOBILE_APP_DOWNLOAD_URL)
+  await React.act(async () => link.click())
+  assert.deepEqual(f.external, [MOBILE_APP_DOWNLOAD_URL])
+  assert.equal(f.button('settings.pairing.download'), undefined)
+  assert.equal(f.node.querySelector('[role=dialog]'), null)
+  const qr = f.node.querySelector('[aria-label="settings.pairing.downloadQrLabel"]')
+  assert.ok(qr)
+  assert.ok(qr.querySelector('svg'))
+  const expected = document.createElement('div')
+  expected.innerHTML = pairingQrSvg('https://work.baizhi.cloud/#clients', 96)
+  assert.equal(qr.innerHTML, expected.innerHTML)
+  assert.equal(f.node.querySelector('[aria-label="settings.pairing.qrLabel"]'), null)
+  await f.advance(90_000)
+  assert.deepEqual(f.created, [])
+  assert.equal(f.reads(), 0)
+  assert.equal(f.node.querySelector('[role=dialog]'), null)
+  await f.click('settings.pairing.start')
+  assert.deepEqual(f.created, ['pair-1'])
 })
 
 test('QR creation failure explains that the server needs updating instead of exposing the request error', async t => {
