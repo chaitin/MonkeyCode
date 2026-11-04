@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖协议错误码、RPC 错误信封与界面翻译函数。
- * [OUTPUT]: 提供错误解包、已报告标记与本地化；技能校验保留专家依赖名称及拒绝摘要，头像错误说明格式、存储或服务端支持缺口。
+ * [OUTPUT]: 提供错误解包、已报告标记与本地化；技能校验保留专家依赖名称及拒绝摘要，头像错误说明格式、存储或服务端支持缺口。 目标控制原因码提供可操作提示。
  * [POS]: 界面错误展示边界；业务按代码判断，用户看到可理解的恢复提示。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -177,6 +177,15 @@ const REASON_KEYS: Record<string, string> = {
   expert_avatar_unsupported: 'settings.experts.avatar.serverUnsupported',
   expert_avatar_runtime_unsupported: 'settings.experts.avatar.runtimeUnsupported',
   expert_avatar_unavailable: 'settings.experts.avatar.serverUnavailable',
+  stale_goal: 'goal.errors.stale_goal',
+  goal_mode_unavailable: 'goal.errors.goal_mode_unavailable',
+  goal_exists: 'goal.errors.goal_exists',
+  invalid_limits: 'goal.errors.invalid_limits',
+  owner_changed: 'goal.errors.owner_changed',
+  invalid_transition: 'goal.errors.invalid_transition',
+  confirmation_required: 'goal.errors.confirmation_required',
+  goal_not_found: 'goal.errors.goal_not_found',
+  session_busy: 'goal.errors.session_busy',
   project_folder_missing: 'errors.codes.project_folder_missing',
   workspace_missing: 'errors.codes.workspace_missing',
   invalid_cwd: 'errors.codes.invalid_cwd',

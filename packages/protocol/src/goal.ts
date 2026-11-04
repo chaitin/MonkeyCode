@@ -1,0 +1,42 @@
+/**
+ * [INPUT]: 依赖引擎版本化目标协议。
+ * [OUTPUT]: 会话目标快照和控制请求；快照字段保留引擎原名。
+ * [POS]: 客户端与执行设备共用的 Goal 契约。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+export interface SessionGoal {
+  goal_id: string
+  generation: number
+  state_version: number
+  objective: string
+  status: 'active' | 'paused' | 'blocked' | 'usage_limited' | 'budget_limited' | 'complete'
+  phase: string
+  reason?: string
+  reason_code?: string
+  is_current: boolean
+  active_seconds: number
+  auto_turns: number
+  effective_limits: { token_budget?: number; max_auto_turns?: number; max_active_seconds?: number }
+  usage: { charged_tokens: number }
+  usage_uncertain?: boolean
+  acceptance_requirements?: string[]
+  requirements_evidence?: { requirement: string; result: string; evidence_refs: string[] }[]
+  final_response?: string
+  current_execution_id?: string
+  wait?: { reason: string; kind: string; task_ids?: string[]; next_check_at?: string }
+}
+export interface SessionGoalRequest {
+  sessionId: string
+  action: 'get' | 'create' | 'edit' | 'pause' | 'resume' | 'clear'
+  requestId?: string
+  expectedGoalId?: string
+  expectedGeneration?: number
+  objective?: string
+}
+export interface SessionGoalResult { goal: SessionGoal | null; execution_stopped: boolean }
+
+/** 引擎 state_version 在目标所属会话内递增；不使用流式事件序号排序。 */
+export function latestGoal(current: SessionGoal | null | undefined, incoming: SessionGoal | null): SessionGoal | null {
+  if (current && incoming && current.state_version > incoming.state_version) return current
+  return incoming
+}

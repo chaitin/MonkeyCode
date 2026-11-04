@@ -1,5 +1,5 @@
 // [INPUT]: 依赖引擎接口、资源快照和管理器状态锁。
-// [OUTPUT]: 激活会话、按客户端展示语言和模型工具名上限合并热更新；专家切换期间暂停资源下发，资源引用保存失败时不下发，退出或关闭时回收资源任务。
+// [OUTPUT]: 激活会话、按客户端展示语言和模型工具名上限合并热更新；专家切换期间暂停资源下发，资源引用保存失败时不下发，退出或关闭时回收资源任务。 恢复会话时同步真实目标快照并要求确认继续。
 // [POS]: 资源到引擎的生命周期边界，选择存储由 resource_selection 承担。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
@@ -152,7 +152,7 @@ func (r *Resources) activateInEngine(ctx context.Context, s *LiveSession, config
 	}
 	view := viewOf(s)
 	supportsImages := configuration.ModelConfig.SupportsImages != nil && *configuration.ModelConfig.SupportsImages
-	params := engine.CreateSessionParams{Cwd: s.stored.Cwd, Resume: id, PermissionMode: s.stored.Mode, Model: configuration.Model, ModelConfig: configuration.ModelConfig, ExpertID: s.stored.ExpertID, ResourceConfig: resourceConfig, PreloadTools: r.preloadTools(resourceConfig, view.scope())}
+	params := engine.CreateSessionParams{GoalMode: true, Cwd: s.stored.Cwd, Resume: id, PermissionMode: s.stored.Mode, Model: configuration.Model, ModelConfig: configuration.ModelConfig, ExpertID: s.stored.ExpertID, ResourceConfig: resourceConfig, PreloadTools: r.preloadTools(resourceConfig, view.scope())}
 	r.deps.unlock()
 	if r.deps.capabilities != nil {
 		if err := r.deps.capabilities.Prepare(ctx, view, resourceConfig, supportsImages); err != nil {
@@ -184,7 +184,7 @@ func (r *Resources) activateInEngine(ctx context.Context, s *LiveSession, config
 	s.resourceExpert = expert
 	s.resourceError = ""
 	r.sent(s, resourceConfig)
-	patch := store.StatePatch{"resourceRevision": resourceConfig.Revision, "resourceIds": r.ids(resourceConfig)}
+	patch := store.StatePatch{"goal": created.Goal, "goalModeAvailable": created.GoalModeAvailable, "resourceRevision": resourceConfig.Revision, "resourceIds": r.ids(resourceConfig)}
 	if created.ExpertID != "" {
 		patch["expertId"] = created.ExpertID
 	}

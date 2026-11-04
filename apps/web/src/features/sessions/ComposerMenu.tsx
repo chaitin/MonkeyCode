@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖输入框动作、能力状态和菜单组件。
- * [OUTPUT]: 提供加号入口的操作菜单、Markdown 排版开关及能力子菜单。菜单打开时加号转成叉，不靠一块灰底表示展开。
+ * [OUTPUT]: 提供加号入口的操作菜单、Markdown 排版开关及能力子菜单。菜单打开时加号转成叉，不靠一块灰底表示展开。 已协商的会话提供目标模式入口。
  * [POS]: 菜单只呈现调用方决定的可用状态，不自行调用宿主或运行时。排版开关只写本机展示偏好。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -13,10 +13,12 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
 import { useIsMobile } from '@monkeyai/ui/hooks/use-mobile'
+import { GoalIcon } from './GoalPanel'
 import { usePrefs } from '@/shared/prefs/store'
 
-export function ComposerMenu({ children, onAddFiles, onMention, filesDisabled, filesDisabledHint, picking, side = 'top' }: {
+export function ComposerMenu({ children, onAddFiles, onMention, goalControl, filesDisabled, filesDisabledHint, picking, side = 'top' }: {
   children?: (close: (focusTarget?: HTMLElement | null) => void) => ReactNode
+  goalControl?: { disabled: boolean; onSelect(): void }
   onAddFiles?(): void
   /** 在光标处插入 @ 打开文件候选；没有可搜索的工作区时不给这一项 */
   onMention?(close: (focusTarget?: HTMLElement | null) => void): void
@@ -40,6 +42,7 @@ export function ComposerMenu({ children, onAddFiles, onMention, filesDisabled, f
       {onAddFiles && <DropdownMenuItem disabled={filesDisabled} onClick={() => { close(); onAddFiles() }} title={filesDisabled ? filesDisabledHint ?? t('composer.attachmentDesktop') : t('composer.attachmentHint')}>
         <HugeiconsIcon icon={Attachment01Icon} size={16} /><span>{t('composer.addAttachment')}</span>
       </DropdownMenuItem>}
+      {goalControl && <DropdownMenuItem disabled={goalControl.disabled} onClick={() => { close(); goalControl.onSelect() }}><GoalIcon /><span>{t('goal.start')}</span></DropdownMenuItem>}
       {onMention && <DropdownMenuItem onClick={() => onMention(close)} title={t('composer.mention.hint')}>
         <HugeiconsIcon icon={AtIcon} size={16} /><span>{t('composer.mention.menuItem')}</span>
       </DropdownMenuItem>}

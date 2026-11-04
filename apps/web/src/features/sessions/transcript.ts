@@ -1,13 +1,13 @@
 /**
  * [INPUT]: 依赖历史页、会话事件、后台任务判定与工具视图转换。
- * [OUTPUT]: 合并消息、队列、执行标识和版本化专家/媒体选择，独立保留任务画布与设备文件引用；投影含专家身份、配置版本、设计类型和后台运行标记的跨窗口任务摘要，给出队列尚未记录的本地提交；消息复用共用正文与附件转换，从最新已加载区间提取由新到旧的输入历史，读取失败时暂停召回。压缩开始提示由最终结果原位替换。
+ * [OUTPUT]: 合并消息、队列、执行标识和版本化专家/媒体选择，独立保留任务画布与设备文件引用；投影含专家身份、配置版本、设计类型和后台运行标记的跨窗口任务摘要，给出队列尚未记录的本地提交；消息复用共用正文与附件转换，从最新已加载区间提取由新到旧的输入历史，读取失败时暂停召回。压缩开始提示由最终结果原位替换。 目标快照按引擎持久版本合并。
  * [POS]: 会话状态的纯转换层；不发出请求或修改持久数据。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { CompactionPart, SessionHistoryPage, SessionMessageNotification, SessionStateNotification, SessionFileChange, SessionQueueSnapshot, SessionToolProgressNotification, SessionToolSummaryNotification, SessionUpdatePosition, StoredMessage } from '@monkeyai/protocol'
 import type { PlanEntry, SessionNotification } from '@agentclientprotocol/sdk'
 import type { CanvasNodeReference, DeviceFileRef } from '@monkeyai/protocol'
-import { codePointLength } from '@monkeyai/protocol'
+import { latestGoal, codePointLength } from '@monkeyai/protocol'
 import { designFromPayload } from '../../entities/design-canvas/design-state.ts'
 import type { HistoryLoad, LoadedPage, LocalSubmission, SessionSummary, SessionView, ViewMessage, ViewToolCall } from './types'
 import { hasRunningAgents } from './attention.ts'
@@ -351,6 +351,8 @@ export function applyState(view: SessionView, notification: SessionStateNotifica
       return origin || timing ? { ...message, ...origin, ...(timing ? { startedAt: timing.startedAt, endedAt: timing.endedAt } : {}) } : message
     }) } : {}),
     ...(queue && eventSeq >= (view.queueSeq ?? -1) ? { queue, queueSeq: eventSeq, queueError: undefined } : {}),
+    ...(Object.hasOwn(state, 'goal') ? { goal: latestGoal(view.goal, state.goal ?? null) } : {}),
+    ...(state.goalModeAvailable !== undefined ? { goalModeAvailable: state.goalModeAvailable } : {}),
     ...(state.status ? { status: state.status } : {}),
     ...(Object.hasOwn(state, 'executionId') ? { executionId: state.executionId } : {}),
     // 轮次结束就收掉进度条：它只描述正在执行的这一批工具
@@ -496,6 +498,8 @@ export function applyPage(view: SessionView, page: SessionHistoryPage, mode: His
     thinking: currentConfig ? info.thinking ?? null : view.thinking,
     configurationRevision: Math.max(view.configurationRevision ?? 0, info.configurationRevision ?? 0),
     mode: currentConfig ? info.mode : view.mode,
+    goal: latestGoal(view.goal, info.goal ?? null),
+    goalModeAvailable: info.goalModeAvailable,
     status: info.status,
     executionId: info.executionId,
     messages: messages!.map((m) => {

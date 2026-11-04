@@ -1,13 +1,13 @@
 /**
  * [INPUT]: 依赖宿主能力、窗口目标、ACP、会话列表同步、持久操作、有界历史回放、会话投影、发送编排和能力服务。
- * [OUTPUT]: 创建回执先交给页面，首条消息确认前保留初始化门禁；提供连接、会话视图、输入提交、配置操作与同任务专家切换，列表摘要保留已确认专家，远程设计创建和切换在发请求前拒绝；未知切换结果只恢复身份，不重发用户输入；发送编排记录本地提交和贴底请求，媒体选择仅采用确认回执和状态投影，审批返回持久提交状态。
+ * [OUTPUT]: 创建回执先交给页面，首条消息确认前保留初始化门禁；提供连接、会话视图、输入提交、配置操作与同任务专家切换，列表摘要保留已确认专家，远程设计创建和切换在发请求前拒绝；未知切换结果只恢复身份，不重发用户输入；发送编排记录本地提交和贴底请求，媒体选择仅采用确认回执和状态投影，审批返回持久提交状态。 通过真实引擎控制目标，失败后只读校准而不自动重放。
  * [POS]: 未缓存会话读取前沿用摘要身份，等待与失败保留画布布局。会话功能的编排层；远程输入先记录，断线保留执行状态，界面消费确认后清理恢复记录；新建请求遵循宿主设计能力开关。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { create } from 'zustand'
 import i18next from 'i18next'
 import { toast } from 'sonner'
-import type { DraftBook, SessionCompactResult, SessionHistoryPage, SessionMessageNotification, SessionOutline, SessionStateNotification, SessionDeleteOptions, SessionsDeleteResult, SessionTaskResponse, SessionInfo, ModelThinking, NewSessionOptions, SessionQueueRequest, SessionQueueResponse, DesignTaskSelection, DesignTaskState, DesignCatalog, DesignCatalogItem, DesignCatalogRequest, DesignResourceRef } from '@monkeyai/protocol'
+import type { SessionGoalRequest, SessionGoalResult, DraftBook, SessionCompactResult, SessionHistoryPage, SessionMessageNotification, SessionOutline, SessionStateNotification, SessionDeleteOptions, SessionsDeleteResult, SessionTaskResponse, SessionInfo, ModelThinking, NewSessionOptions, SessionQueueRequest, SessionQueueResponse, DesignTaskSelection, DesignTaskState, DesignCatalog, DesignCatalogItem, DesignCatalogRequest, DesignResourceRef } from '@monkeyai/protocol'
 import type { FileAttachment, SessionNotificationScope } from '@monkeyai/host-bridge'
 import type { SessionNotification, NewSessionResponse } from '@agentclientprotocol/sdk'
 import { connect, methods, setHandlers, type Answer } from '@/services/acp'
@@ -24,7 +24,7 @@ import { createStateEvents } from './state-events'
 import { createSessionList } from './session-list'
 import type { SessionStateDetails } from '@monkeyai/protocol'
 import { HistoryBuffers, HISTORY_READ_ATTEMPTS } from './history-buffer'
-import { ErrorCode } from '@monkeyai/protocol'
+import { latestGoal, ErrorCode } from '@monkeyai/protocol'
 import { host, windowTarget } from '@/services/host'
 import { errorMessage } from '@/shared/errors'
 import { notifyError } from '@/shared/notify-error'
@@ -87,6 +87,7 @@ interface SessionsState {
   create(cwd: string, text: string, options?: NewSessionOptions & { design?: DesignTaskSelection }, attachments?: FileAttachment[], onCreated?: (id: string) => void): Promise<string>
   send: ReturnType<typeof createSessionSender>
   queue(request: SessionQueueRequest, options?: { onUpload?: (progress: AttachmentUploadProgress) => void }): Promise<void>
+  goalAction(id: string, action: SessionGoalRequest['action'], objective?: string): Promise<void>
   cancel(id: string): Promise<void>
   answer(id: string, optionId: string): void | Promise<void>
   answerQuestion(id: string, answers: Answer[]): Promise<void>
@@ -190,7 +191,7 @@ export const useSessions = create<SessionsState>((set, get) => {
   const setStatus = (id: string, status: SessionStatus) => {
     patchView(id, (v) => ({ ...v, status }))
     patchSummary(id, { status, updatedAt: new Date().toISOString() })
-    attention.trackStatus(id, status, false, hasRunningAgents(get().views[id]))
+    attention.trackStatus(id, status, false, hasRunningAgents(get().views[id]) || Boolean(get().views[id]?.goal?.is_current && get().views[id]?.goal?.status === 'active'))
   }
   const ensureView = (id: string) => {
     if (get().views[id]) return
@@ -601,14 +602,15 @@ export const useSessions = create<SessionsState>((set, get) => {
       if (!connection.current(current)) throw new Error('Account changed')
       // 关闭设计的宿主不点名该能力；普通任务只点名媒体 profile，使生图可用但不加载画布和设计专家。
       // 普通任务标 required:false：设计能力不在线时照常建会话，只是没有生图工具。
-      const { design: selection, ...rest } = options
+      const { design: selection, goal: startGoal, ...rest } = options
+      if (startGoal && attachments.length) throw new Error(i18next.t('goal.noAttachments'))
       const designPayload = selection ? { ...selection } : { profile: 'media', required: false }
       const capabilities = host.features?.design === false ? undefined : { design: designPayload }
-      const recovery = { text, attachments, messageId: crypto.randomUUID() }
+      const recovery = { text: startGoal ? '/goal ' + text : text, attachments, messageId: crypto.randomUUID() }
       const r = await requestWithRecovery<NewSessionResponse>(agent, methods.agent.session.new, { cwd, mcpServers: [], _meta: { ...rest, capabilities } }, recovery)
       if (!connection.current(current)) throw new Error('Account changed')
       const id = r.sessionId
-      const meta = (r._meta ?? {}) as { cwd?: string; isDefaultWorkspace?: boolean; model?: string; expertId?: string; thinking?: ModelThinking | null; projectId?: string; mediaImageModelId?: string; mediaVideoModelId?: string; capabilities?: Record<string, Record<string, unknown>>; skippedCapabilities?: string[] }
+      const meta = (r._meta ?? {}) as { goal?: SessionGoalResult['goal']; goalModeAvailable?: boolean; cwd?: string; isDefaultWorkspace?: boolean; model?: string; expertId?: string; thinking?: ModelThinking | null; projectId?: string; mediaImageModelId?: string; mediaVideoModelId?: string; capabilities?: Record<string, Record<string, unknown>>; skippedCapabilities?: string[] }
       // 可选能力（普通任务点名 design 只为生图）不在线时运行时会如实回报，别让用户以为生图能用
       if (meta.skippedCapabilities?.includes('design')) toast.warning(i18next.t('capabilities.designSkipped'))
       const workspace = meta.cwd ?? cwd
@@ -619,6 +621,7 @@ export const useSessions = create<SessionsState>((set, get) => {
           [id]: st.views[id] ?? {
             ...emptyView(id, workspace),
             initializing: true,
+            goal: meta.goal, goalModeAvailable: meta.goalModeAvailable,
             isDefaultWorkspace: meta.isDefaultWorkspace,
             projectId: meta.projectId,
             model: meta.model,
@@ -639,7 +642,7 @@ export const useSessions = create<SessionsState>((set, get) => {
       })
       pruneViews(id)
       try {
-        const submission = get().send(id, text, attachments, [], recovery.messageId)
+        const submission = startGoal ? get().goalAction(id, 'create', text) : get().send(id, text, attachments, [], recovery.messageId)
         onCreated?.(id)
         await submission
         if (!connection.current(current)) throw new Error('Account changed')
@@ -679,6 +682,33 @@ export const useSessions = create<SessionsState>((set, get) => {
       } catch (error) {
         if (revealKey) revealQueued.delete(revealKey)
         if (connection.current(current) && request.action === 'get') patchView(request.sessionId, view => ({ ...view, queueError: errorMessage(error) }))
+        throw error
+      }
+    },
+
+    goalAction: async (id, action, objective) => {
+      const epoch = connection.epoch()
+      const view = get().views[id]
+      const goal = view?.goal
+      const agent = await connect()
+      if (!connection.current(epoch)) throw new Error('Account changed')
+      const request: SessionGoalRequest = { sessionId: id, action, ...(objective !== undefined ? { objective } : {}),
+        ...(action !== 'get' ? { requestId: crypto.randomUUID() } : {}),
+        ...(action !== 'create' && action !== 'get' && goal ? { expectedGoalId: goal.goal_id, expectedGeneration: goal.generation } : {}),
+      }
+      const apply = (result: SessionGoalResult) => {
+        if (connection.current(epoch)) patchView(id, current => {
+          if (!result.goal && current.goal !== goal) return current
+          return { ...current, goal: latestGoal(current.goal, result.goal) }
+        })
+      }
+      try {
+        apply(await agent.request('_monkeyai/session/goal', request) as SessionGoalResult)
+      } catch (error) {
+        // 失败可能只是回执丢失；读回实际状态，不重复执行创建或修改。
+        if (action !== 'get' && connection.current(epoch)) {
+          try { apply(await agent.request('_monkeyai/session/goal', { sessionId: id, action: 'get' }) as SessionGoalResult) } catch { /* 原错误仍交给界面。 */ }
+        }
         throw error
       }
     },

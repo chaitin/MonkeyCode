@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖协议方法表与运行时子系统。
- * [OUTPUT]: 注册 ACP 握手并提供当前界面语言提取、会话配置和同任务专家切换路由；切换请求核对观察版本并拒绝远程进入设计执行，容器提示词支持独立标题。
+ * [OUTPUT]: 注册 ACP 握手并提供当前界面语言提取、会话配置和同任务专家切换路由；切换请求核对观察版本并拒绝远程进入设计执行，容器提示词支持独立标题。 暴露会话目标控制与 Goal 模式能力。
  * [POS]: 对客户端暴露经过校验的运行时能力；握手实现交给 initialize.go。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -182,6 +182,17 @@ func (a *App) registerACP() {
 }
 
 func (a *App) registerSessionWrites() {
+	a.withParams("_monkeyai/session/goal", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
+		raw, err := json.Marshal(p)
+		if err != nil {
+			return nil, err
+		}
+		var request session.GoalRequest
+		if err := json.Unmarshal(raw, &request); err != nil {
+			return nil, jsonrpc.InvalidParams("invalid_goal_request")
+		}
+		return a.sessions.Goal(ctx, request, conn)
+	})
 	a.withParams("_monkeyai/sessions/delete", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		ids, err := p.requireStrings("sessionIds")
 		if err != nil {

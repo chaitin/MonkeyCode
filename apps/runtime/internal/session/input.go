@@ -1,5 +1,5 @@
 // [INPUT]: 依赖提交占位、资源准备、引擎与统计。
-// [OUTPUT]: 准备和发送输入；发送前检查尝试取消，能力恢复遵循准备 context；后台子代理手动停止同步用户停止时间，归档停止不唤醒模型。
+// [OUTPUT]: 准备和发送输入；发送前检查尝试取消，能力恢复遵循准备 context；后台子代理手动停止同步用户停止时间，归档停止不唤醒模型。 按引擎轮次回执保存目标快照，不从轮次结束猜测目标完成。
 // [POS]: 一轮执行的调度边界，队列调度复用这些步骤。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
@@ -605,6 +605,9 @@ func (m *Manager) finishTurn(s *LiveSession, info *engine.TurnStopped) {
 		status = "error"
 	}
 	patch := store.StatePatch{"status": status}
+	if len(info.Goal) > 0 {
+		m.rememberGoalLocked(s, info.Goal)
+	}
 	if s.stored.ExecutionID != "" {
 		patch["executionId"] = nil
 	}

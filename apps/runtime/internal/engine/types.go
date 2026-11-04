@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖引擎 JSON-RPC 数据契约。
- * [OUTPUT]: 提供模型与 MCP 的直连地址、显式 TLS 开关、客户端身份、输出语言与本地化专家展示信息、资源、轮次与事件类型。
+ * [OUTPUT]: 提供模型与 MCP 的直连地址、显式 TLS 开关、客户端身份、输出语言与本地化专家展示信息、资源、轮次与事件类型。 包含目标快照、能力协商与目标变更回调。
  * [POS]: 引擎适配层的共享数据边界。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -158,6 +158,7 @@ type MCPConfig struct {
 
 // CreateSessionParams 是 session/create 的输入。
 type CreateSessionParams struct {
+	GoalMode       bool
 	SessionID      string
 	Cwd            string
 	Model          string
@@ -171,12 +172,14 @@ type CreateSessionParams struct {
 
 // Session 是 session/create 的结果。
 type Session struct {
-	SessionID     string
-	Model         string
-	ContextWindow int64
-	Resumed       bool
-	ExpertID      string
-	Resources     *ResourceSnapshot
+	Goal              json.RawMessage
+	GoalModeAvailable bool
+	SessionID         string
+	Model             string
+	ContextWindow     int64
+	Resumed           bool
+	ExpertID          string
+	Resources         *ResourceSnapshot
 }
 
 // ResourceSnapshot 是引擎里会话资源的实际生效状态。
@@ -203,6 +206,7 @@ type ResourceItem struct {
 
 // TurnStopped 是一轮的结束。
 type TurnStopped struct {
+	Goal          json.RawMessage
 	SessionID     string
 	StopReason    string
 	Error         string
@@ -285,6 +289,7 @@ type Handlers struct {
 	Permission       []func(request *PermissionRequest)
 	Question         []func(request *QuestionRequest)
 	RequestCancelled []func(info RequestCancelled)
+	GoalChanged      []func(sessionID string, goal json.RawMessage)
 	TurnStarted      []func(sessionID, source string)
 	TurnStopped      []func(info *TurnStopped)
 	Dropped          []func(count int)

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖OhMyAgent 子进程公开 JSON-RPC 协议。
- * [OUTPUT]: 提供有界的引擎调用与类型化事件；资源快照先比较配置修订，再比较执行器内状态版本；取消预算为引擎等待收尾留出余量；预分配会话 ID 与创建分摊整次新建的预算，迟到的预分配回复会被回收；支持异步会话标题及独立返回容器标题，新建与恢复共享初始化预算；手动停止后台任务只更新宿主状态，不触发模型续跑；审批与提问撤回时清理请求索引。
+ * [OUTPUT]: 提供有界的引擎调用与类型化事件；资源快照先比较配置修订，再比较执行器内状态版本；取消预算为引擎等待收尾留出余量；预分配会话 ID 与创建分摊整次新建的预算，迟到的预分配回复会被回收；支持异步会话标题及独立返回容器标题，新建与恢复共享初始化预算；手动停止后台任务只更新宿主状态，不触发模型续跑；审批与提问撤回时清理请求索引。 新建和恢复显式协商 Goal 与确认恢复，转发目标更新及轮次快照。
  * [POS]: 客户端引擎适配器；不属于 vendor 引擎实现。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -377,6 +377,15 @@ func (e *OhMyAgent) dispatch(method string, raw json.RawMessage) {
 		for _, handler := range e.handlers.RequestCancelled {
 			handler(RequestCancelled{RequestID: requestID, SessionID: sessionID, Reason: stringify(params["reason"])})
 		}
+	case "goal/updated", "goal/cleared":
+		var value struct {
+			Goal json.RawMessage `json:"goal"`
+		}
+		if json.Unmarshal(raw, &value) == nil && len(value.Goal) != 0 {
+			for _, handler := range e.handlers.GoalChanged {
+				handler(sessionID, value.Goal)
+			}
+		}
 	case "turn/started":
 		for _, handler := range e.handlers.TurnStarted {
 			handler(sessionID, stringify(params["source"]))
@@ -387,12 +396,14 @@ func (e *OhMyAgent) dispatch(method string, raw json.RawMessage) {
 			info.Error = errText
 		}
 		var value struct {
-			Usage         *Usage `json:"usage"`
-			SubagentUsage *Usage `json:"subagent_usage"`
-			ContextUsed   *int64 `json:"context_used"`
-			ContextWindow *int64 `json:"context_window"`
+			Goal          json.RawMessage `json:"goal"`
+			Usage         *Usage          `json:"usage"`
+			SubagentUsage *Usage          `json:"subagent_usage"`
+			ContextUsed   *int64          `json:"context_used"`
+			ContextWindow *int64          `json:"context_window"`
 		}
 		_ = json.Unmarshal(raw, &value)
+		info.Goal = value.Goal
 		info.Usage = value.Usage
 		info.SubagentUsage = value.SubagentUsage
 		info.ContextUsed = value.ContextUsed
@@ -465,6 +476,10 @@ func (e *OhMyAgent) CreateSession(ctx context.Context, params CreateSessionParam
 		return nil, err
 	}
 	request := map[string]any{"resource_config": params.ResourceConfig, "interactive": true, "execution_mode": "interactive"}
+	if params.GoalMode && e.Info().Has("goalMode") {
+		request["host_capabilities"] = []string{"goalMode"}
+		request["goal_resume_policy"] = "confirm"
+	}
 	if params.SessionID != "" {
 		request["session_id"] = params.SessionID
 	}
@@ -509,17 +524,19 @@ func (e *OhMyAgent) CreateSession(ctx context.Context, params CreateSessionParam
 		return nil, err
 	}
 	var value struct {
-		SessionID     string            `json:"session_id"`
-		Model         string            `json:"model"`
-		ContextWindow *int64            `json:"context_window"`
-		Resumed       bool              `json:"resumed"`
-		ExpertID      string            `json:"expert_id"`
-		Resources     *ResourceSnapshot `json:"resources"`
+		Goal              json.RawMessage   `json:"goal"`
+		GoalModeAvailable bool              `json:"goal_mode_available"`
+		SessionID         string            `json:"session_id"`
+		Model             string            `json:"model"`
+		ContextWindow     *int64            `json:"context_window"`
+		Resumed           bool              `json:"resumed"`
+		ExpertID          string            `json:"expert_id"`
+		Resources         *ResourceSnapshot `json:"resources"`
 	}
 	if err := json.Unmarshal(result, &value); err != nil {
 		return nil, err
 	}
-	session := &Session{SessionID: value.SessionID, Model: value.Model, Resumed: value.Resumed, ExpertID: value.ExpertID}
+	session := &Session{Goal: value.Goal, GoalModeAvailable: value.GoalModeAvailable, SessionID: value.SessionID, Model: value.Model, Resumed: value.Resumed, ExpertID: value.ExpertID}
 	if value.ContextWindow != nil {
 		session.ContextWindow = *value.ContextWindow
 	}

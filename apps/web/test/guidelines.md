@@ -10,6 +10,8 @@ ui-consistency 的 fields 场景使用真实字段控件。
 
 成员清单：
 
+- `goal.test.ts`：验证 /goal 候选与模式、正文提交、失败恢复、普通聊天与目标隔离、暂停路由、跨目标版本及仅按目标终态提醒完成。
+
 - `field-relations-preview.tsx`：ui-consistency 的 fields 场景；真实复选框、单选框和开关在 FieldLabel 内外成对渲染，覆盖选中与错误状态。
 - `resource-support.test.ts`：真实设置仓库验证头像保存与 ZIP 导入能力、旧 runtime 零发送、连接失效、字段和版本保真；无头像包及未改头像仍可写入。
 - `resource-avatar.test.ts`：真实组件验证详情与目录错版、在途隔离、目录刷新重试和旧 runtime 无版本响应不缓存。
