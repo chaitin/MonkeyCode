@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实输入框、目标快照排序与共享组件夹具。
- * [OUTPUT]: 验证常驻 Goal 入口、设置阶段无浮条、目标确认后浮条与输入框独立组合、/goal 模式、创建失败恢复、普通聊天隔离、暂停路由及旧快照拒绝；编辑态隐藏重复正文与详情信息，取消恢复原展开状态；部分用量不冒充确定总量，验收与输出记录默认折叠；首页与会话的普通、设计、视频及展开输入框中，Goal 入口、设置中和已启动标记均不分隔专家与设计控件。
+ * [OUTPUT]: 验证常驻 Goal 入口、设置阶段无浮条、目标确认后浮条与输入框独立组合、/goal 模式、创建失败恢复、普通聊天隔离、暂停路由及旧快照拒绝；编辑态隐藏重复正文与详情信息，取消恢复原展开状态；部分用量不冒充确定总量，验收与输出记录默认折叠；首页与会话的普通、设计、视频及展开输入框中，Goal 入口、设置中和已启动标记均不分隔专家与设计控件；耗时秒级刷新、分钟边界、快照校准、暂停及完成停止计时。
  * [POS]: 目标交互回归；不启动模型或模拟前端续跑。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -258,6 +258,68 @@ test('真实目标栏正文不重复，编辑恢复原状态，用量口径与�
   await React.act(async () => container.querySelector<HTMLButtonElement>('.composer-goal-summary')!.click())
   assert.equal(container.querySelectorAll('.composer-goal-reason').length, 1, '仍保留继续目标前必须核对用量的警告')
   assert.equal(container.querySelector('.composer-goal-reason')!.textContent, 'goal.usageUncertain')
+})
+
+test('目标不足一分钟显示秒数并实时刷新，快照校准且暂停和完成后停止计时', async t => {
+  const dom = createMarkdownDom()
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: 50_000 })
+  const { createRoot } = await import('react-dom/client')
+  const loader = createSourceLoader({
+    'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
+    '@monkeyai/ui/components/button': { Button: ({ variant: _variant, size: _size, ...props }: any) => React.createElement('button', props) },
+    '@monkeyai/ui/components/spinner': { Spinner: () => null },
+    '@hugeicons/react': { HugeiconsIcon: () => null },
+    '@hugeicons/core-free-icons': {},
+    '@/shared/notify-error': { notifyError: () => {} },
+  })
+  const { GoalPanel, goalDuration } = loader.load(loader.source('features/sessions/GoalPanel.tsx'))
+  for (const [seconds, expected] of [[-1, '0s'], [0, '0s'], [0.9, '0s'], [1, '1s'], [59, '59s'], [59.9, '59s'], [60, '1m'], [119, '1m'], [120, '2m'], [3599, '59m'], [3600, '1h 0m'], [3660, '1h 1m']] as const) {
+    assert.equal(goalDuration(seconds), expected)
+  }
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  const render = async (goal: SessionGoal) => {
+    await React.act(async () => root.render(React.createElement(GoalPanel, { goal, onAction: async () => {} })))
+  }
+  const elapsed = () => container.querySelector('.composer-goal-time')?.textContent
+  const advance = async (milliseconds: number) => { await React.act(async () => t.mock.timers.tick(milliseconds)) }
+
+  await render(snapshot({ active_seconds: 0 }))
+  assert.equal(elapsed(), '0s')
+  await advance(1000)
+  assert.equal(elapsed(), '1s')
+  await advance(1000)
+  assert.equal(elapsed(), '2s')
+  await render(snapshot({ active_seconds: 0, state_version: 6 }))
+  await advance(1000)
+  assert.equal(elapsed(), '3s', '同秒快照不能把展示时钟反复归零')
+  await render(snapshot({ active_seconds: 58, state_version: 7 }))
+  assert.equal(elapsed(), '58s', '新累计时长校准本地展示')
+  await advance(1000)
+  assert.equal(elapsed(), '59s')
+  await advance(1000)
+  assert.equal(elapsed(), '1m')
+  await advance(60_000)
+  assert.equal(elapsed(), '2m')
+
+  await render(snapshot({ active_seconds: 12, status: 'paused', current_execution_id: 'stopping' }))
+  await advance(5000)
+  assert.equal(elapsed(), '12s', '暂停后的收尾执行不继续累计目标时长')
+  await render(snapshot({ active_seconds: 12, wait: { kind: 'task', reason: '等待后台任务' } }))
+  await advance(1000)
+  assert.equal(elapsed(), '13s', '活动目标等待任务时与引擎一样继续计时')
+  await render(snapshot({ active_seconds: 14, status: 'complete' }))
+  await advance(5000)
+  assert.equal(elapsed(), '14s', '完成后保留引擎记录的秒数')
+  await render(snapshot({ goal_id: 'goal-two', active_seconds: 0 }))
+  assert.equal(elapsed(), '0s', '切换目标不能沿用前一个目标的时钟')
+  await advance(1000)
+  assert.equal(elapsed(), '1s')
+  await render(snapshot({ is_current: false, active_seconds: 1 }))
+  await advance(5000)
+  assert.equal(elapsed(), undefined)
 })
 
 test('persistent state versions reject delayed snapshots even across different goals', () => {

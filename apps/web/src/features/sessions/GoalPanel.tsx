@@ -1,10 +1,10 @@
 /**
  * [INPUT]: 依赖已确认的引擎目标快照和页面注入的控制动作。
- * [OUTPUT]: 位于输入框背后、较窄且叠接的目标背板与暂停继续、编辑、清除及可展开的验收详情；目标正文只显示一份，展开后在顶部换行；展开输入框后控制仍可见；编辑时只显示共享输入组件，不重复摘要或叠加原生焦点外框；编辑结束恢复原展开状态，统计区分自动续跑与部分计量，验收记录默认折叠。
+ * [OUTPUT]: 位于输入框背后、较窄且叠接的目标背板与暂停继续、编辑、清除及可展开的验收详情；目标正文只显示一份，展开后在顶部换行；展开输入框后控制仍可见；编辑时只显示共享输入组件，不重复摘要或叠加原生焦点外框；编辑结束恢复原展开状态，统计区分自动续跑与部分计量，验收记录默认折叠；不足一分钟显示秒数，活动目标每秒刷新耗时，停止后以引擎快照为准。
  * [POS]: 纯展示与交互层；不自行调度、猜测完成比例或修改聊天记录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { ArrowDown01Icon, Delete02Icon, Edit02Icon, PauseIcon, PlayIcon } from '@hugeicons/core-free-icons'
@@ -19,8 +19,24 @@ export function GoalIcon() {
 }
 
 export function goalDuration(seconds: number): string {
-  const minutes = Math.floor(Math.max(0, seconds) / 60)
+  const elapsed = Math.floor(Math.max(0, seconds))
+  if (elapsed < 60) return elapsed + 's'
+  const minutes = Math.floor(elapsed / 60)
   return minutes >= 60 ? Math.floor(minutes / 60) + 'h ' + minutes % 60 + 'm' : minutes + 'm'
+}
+
+function GoalElapsed({ goal }: { goal: SessionGoal }) {
+  const [seconds, setSeconds] = useState(goal.active_seconds)
+  const running = goal.is_current && goal.status === 'active'
+  useEffect(() => {
+    setSeconds(goal.active_seconds)
+    if (!running) return
+    // 引擎快照之间只补展示时钟，不把本地估算写回累计用时。
+    const started = Date.now()
+    const timer = setInterval(() => setSeconds(goal.active_seconds + Math.floor(Math.max(0, Date.now() - started) / 1000)), 1000)
+    return () => clearInterval(timer)
+  }, [goal.goal_id, goal.generation, goal.active_seconds, running])
+  return goalDuration(seconds)
 }
 
 export function GoalPanel({ goal, disabled, onAction }: {
@@ -59,7 +75,7 @@ export function GoalPanel({ goal, disabled, onAction }: {
         <span className="composer-goal-state" role="status">{t(editing ? 'goal.edit' : 'goal.states.' + status)}</span>
         {!editing && <span className="composer-goal-objective" title={goal.objective}>{goal.objective}</span>}
       </button>
-      <span className="composer-goal-time" title={t('goal.elapsed')}>{goalDuration(goal.active_seconds)}</span>
+      <span className="composer-goal-time" title={t('goal.elapsed')}><GoalElapsed goal={goal} /></span>
       <div className="composer-goal-actions">
         {busy && <Spinner className="size-3.5" />}
         {goal.is_current && <Button type="button" variant="ghost" size="icon-xs" disabled={locked || stopping || editing} aria-label={t('goal.edit')} title={t('goal.edit')} onClick={() => { setText(goal.objective); setEditGeneration(goal.generation); setEditing(true) }}><HugeiconsIcon icon={Edit02Icon} size={14} /></Button>}

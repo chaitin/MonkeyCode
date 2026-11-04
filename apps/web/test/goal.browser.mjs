@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实首页、会话页、输入框和隔离 ACP 夹具，以及生产样式。
- * [OUTPUT]: 验证未设目标时的可见入口、设置阶段不显示浮条、创建后的叠接窄背板和向上露出、暂停、普通聊天、单份正文的共享编辑框、取消及保存、清除、展开、暗色窄窗长文滚动、0 次续跑与不完整计量的紧凑展示、验收记录主动展开、全部主题与强调色的灰度层次及正文对比、能力不足时禁用；截图写工作区缓存。
+ * [OUTPUT]: 验证未设目标时的可见入口、设置阶段不显示浮条、创建后的叠接窄背板和向上露出、耗时与图标按钮的统一行高及垂直对齐、暂停、普通聊天、单份正文的共享编辑框、取消及保存、清除、展开、暗色窄窗长文滚动、0 次续跑与不完整计量的紧凑展示、验收记录主动展开、全部主题与强调色的灰度层次及正文对比、能力不足时禁用；截图写工作区缓存。
  * [POS]: WEB_PREVIEW_URL=http://localhost:5180 node apps/web/test/goal.browser.mjs；不连接真实账号或模型，不代替 Win7 真机验证。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -27,7 +27,9 @@ const attached = async () => {
     const goal = stack.querySelector('.composer-goal')
     const frame = stack.querySelector('.composer-frame')
     const a = goal.getBoundingClientRect(), b = frame.getBoundingClientRect()
-    return { separate: !frame.contains(goal), gap: b.top - a.bottom, inset: b.width - a.width, center: Math.abs(a.x + a.width / 2 - b.x - b.width / 2), rowHeight: goal.querySelector('.composer-goal-row').getBoundingClientRect().height, covered: frame.contains(document.elementFromPoint(a.x + a.width / 2, a.bottom - 2)), shadow: getComputedStyle(goal).boxShadow, bottomBorder: getComputedStyle(goal).borderBottomWidth, bottomRadius: getComputedStyle(goal).borderBottomLeftRadius }
+    const time = goal.querySelector('.composer-goal-time'), actions = goal.querySelector('.composer-goal-actions')
+    const timeRect = time.getBoundingClientRect(), actionsRect = actions.getBoundingClientRect()
+    return { timeHeight: timeRect.height, timeLineHeight: getComputedStyle(time).lineHeight, timeOffset: timeRect.top - actionsRect.top, actionsHeight: actionsRect.height, separate: !frame.contains(goal), gap: b.top - a.bottom, inset: b.width - a.width, center: Math.abs(a.x + a.width / 2 - b.x - b.width / 2), rowHeight: goal.querySelector('.composer-goal-row').getBoundingClientRect().height, covered: frame.contains(document.elementFromPoint(a.x + a.width / 2, a.bottom - 2)), shadow: getComputedStyle(goal).boxShadow, bottomBorder: getComputedStyle(goal).borderBottomWidth, bottomRadius: getComputedStyle(goal).borderBottomLeftRadius }
   })
   assert.equal(result.separate, true, '浮条必须与输入框分开')
   assert.ok(result.gap >= -9 && result.gap <= -7, '背板压在输入框后方，不留悬浮间隙')
@@ -38,6 +40,9 @@ const attached = async () => {
   assert.ok(result.inset >= 30, '浮条必须明显窄于输入框')
   assert.ok(result.center <= 1, '浮条居中')
   assert.ok(result.rowHeight <= 40, '摘要保持单行紧凑')
+  assert.equal(result.timeHeight, result.actionsHeight, '耗时和图标按钮使用相同高度')
+  assert.equal(result.timeLineHeight, '24px', '耗时不继承导致视觉偏上的文字行高')
+  assert.ok(Math.abs(result.timeOffset) <= 0.5, '耗时和图标按钮在同一水平行内垂直对齐')
 }
 try {
   await open('scene=home&goal&background&theme=light')
