@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实消息分组、工具摘要，以及隔离 Hook 状态的 AssistantMessage。
- * [OUTPUT]: 验证纯思考与混合思考均使用 18px Y 形灯丝矢量灯泡、思考默认不展示内容、运行中与历史均可点击展开全文、工具活动可随时收起且更新不重开，工作流标题使用真实名称且缺失时回退通用标签，以及程序批次优先操作说明、单操作直接显示对象、多操作批次默认收起且点击后才显示子步骤；执行箭头位于完整标题后，不展示冗余状态文字，执行过程总览不显示操作次数，批次超过一项时在标题后在同一行的文字右下角以小号数字显示数量；操作图标区分真实工具类型与批次子操作，失败保留警告；通用工具行按图标、工具调用、工具原名展示且不附参数；读取和写入行仅展示文件名且保留路径提示与原文件导航，单操作批次不重复标题、合并唯一技术详情并保留完整调用记录和导航；有无导航回调均优先保留说明，文件与网址独立导航并保留来源和详情。
+ * [OUTPUT]: 验证纯思考与混合思考均使用 18px Y 形灯丝矢量灯泡、思考默认不展示内容、运行中与历史均可点击展开全文、工具活动可随时收起且更新不重开，工作流标题使用真实名称且缺失时回退通用标签，以及程序批次优先操作说明、单操作直接显示对象、多操作批次默认收起且点击后才显示子步骤；执行箭头位于完整标题后，不展示冗余状态文字，执行过程总览与步骤标题均不显示操作次数角标；操作图标区分真实工具类型与批次子操作，失败保留警告；通用工具行按图标、工具调用、工具原名展示且不附参数；读取和写入行仅展示文件名且保留路径提示与原文件导航，单操作批次不重复标题、合并唯一技术详情并保留完整调用记录和导航；有无导航回调均优先保留说明，文件与网址独立导航并保留来源和详情。
  * [POS]: 会话执行过程的组件回归，压缩信息按原位置展示并保留释放量；不连接运行时或执行工具。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -255,20 +255,20 @@ test('generic tool rows show icon, tool-call label and name without parameter pr
   }
 })
 
-test('operation rows omit status text and show counts only for multiple operations', () => {
-  for (const navigation of [false, true]) {
+test('operation rows omit status text and count badges for any batch size', () => {
+  for (const navigation of [false, true]) for (const name of ['Read', 'mcp__monkey_browser__browser_builtin_open']) {
     for (const count of [0, 1, 2, 3, 10]) {
       const f = fixture()
       const toolCalls = {
         program: { id: 'program', name: 'ExecuteCode', status: 'completed', input: { code: '/* fixture */' } },
         ...Object.fromEntries(Array.from({ length: count }, (_, index) => ['child' + index, {
-          id: 'child' + index, name: 'Read', status: 'completed', parentToolCallId: 'program', input: { file_path: '/workspace/' + index + '.txt' },
+          id: 'child' + index, name, status: 'completed', parentToolCallId: 'program', input: name === 'Read' ? { file_path: '/workspace/' + index + '.txt' } : { url: 'https://example.test/' + index },
         }])),
       }
       const tree = f.assistant({
         cwd: '/workspace', sessionId: 'source-session', running: true, streaming: true,
         parts: Object.keys(toolCalls).map(toolCallId => ({ type: 'tool_call', toolCallId })), toolCalls,
-        ...(navigation ? { onOpenWorkspaceFile: () => {} } : {}),
+        ...(navigation ? { onOpenWorkspaceFile: () => {}, onOpenBrowser: () => {} } : {}),
       })
       const trace = elements(tree).find(node => node.type?.name === 'ExecutionTrace')
       const renderedTrace = f.renderer(trace)()
@@ -276,15 +276,9 @@ test('operation rows omit status text and show counts only for multiple operatio
       const step = elements(renderedTrace).find(node => node.type?.name === 'ToolStep')
       const nodes = elements(f.renderer(step)())
       assert.equal(nodes.some(node => node.props.className === 'execution-step-status'), false)
-      const countNode = nodes.find(node => node.props.className === 'execution-operation-count')
-      assert.equal(Boolean(countNode), count > 1)
-      if (countNode) {
-        assert.equal(countNode.type, 'span')
-        assert.equal(elements(countNode).find(node => String(node.props['aria-hidden']) === 'true').props.children, count)
-        assert.equal(elements(countNode).find(node => node.props.className === 'sr-only').props.children, 'tools.operationCount')
-        assert.equal(countNode.props.title, 'tools.operationCount')
-        assert.ok(nodes.indexOf(countNode) < nodes.findIndex(node => node.props.className === 'execution-chevron'), '数量跟随标题并位于展开箭头前')
-      }
+      assert.equal(nodes.some(node => node.props.className === 'execution-operation-count'), false, '步骤标题不展示操作次数角标')
+      assert.equal(nodes.some(node => node.props.title === 'tools.operationCount'), false, '不残留数量提示')
+      assert.ok(nodes.find(node => node.props.className === 'execution-chevron'), '展开箭头仍保留')
       const marker = nodes.find(node => node.props.className === 'execution-marker')
       assert.equal(marker.props['data-status'], 'completed')
       assert.equal(marker.props.role, 'img')

@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 真实会话页、生产样式、隔离会话数据、独立构建缓存且关闭热更新的 Chromium 夹具。
- * [OUTPUT]: 验证思考灯泡与18px 图标及图标间固定两段淡虚线且两端各留 2px 空隙、磨砂灰虚线可见度与2px 步骤留白、思考默认隐藏、运行中点击与键盘展开、全文流式更新、完整历史展开、完成折叠、单操作对象直接可见、批次子步骤仅点击后展开、思考与执行标题对齐、操作说明优先、路径先省略、后置展开箭头与长标题省略、总览、步骤、执行结果与技术详情的文字后置箭头悬浮渐显及键盘/触屏提示、无状态文字与标题右下角仍在同一行内的小下标数量和紧跟文件/网址的箭头、操作类型图标及失败标记、单操作无重复标题、唯一技术入口和三组记录、多操作分步详情与同名的批次技术详情、执行结果与浏览器操作记录默认收起、点击/键盘展开及更新保留选择、复制不展开且更新保留选择、工作流真实名称与缺失回退、工具详情、文件/网址点击与键盘导航和减少动态效果，截图保存到临时目录。
- * [POS]: 手动界面回归：node apps/web/test/execution-trace.browser.mjs；EXECUTION_TRACE_SCENE=workflows 仅验收工作流标题；不连接账号或执行示例命令。
+ * [OUTPUT]: 验证思考灯泡与18px 图标及图标间固定两段淡虚线且两端各留 2px 空隙、磨砂灰虚线可见度与2px 步骤留白、思考默认隐藏、运行中点击与键盘展开、全文流式更新、完整历史展开、完成折叠、单操作对象直接可见、批次子步骤仅点击后展开、思考与执行标题对齐、操作说明优先、路径先省略、后置展开箭头与长标题省略、总览、步骤、执行结果与技术详情的文字后置箭头悬浮渐显及键盘/触屏提示、无状态文字与操作次数角标、紧跟标题或文件/网址的展开箭头、操作类型图标及失败标记、单操作无重复标题、唯一技术入口和三组记录、多操作分步详情与同名的批次技术详情、执行结果与浏览器操作记录默认收起、点击/键盘展开及更新保留选择、复制不展开且更新保留选择、工作流真实名称与缺失回退、工具详情、文件/网址点击与键盘导航和减少动态效果，截图保存到临时目录。
+ * [POS]: 手动界面回归：node apps/web/test/execution-trace.browser.mjs；EXECUTION_TRACE_SCENE=workflows 仅验收工作流标题，EXECUTION_TRACE_SCENE=count-badges 仅验收移除次数角标及展开交互；不连接账号或执行示例命令。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import assert from 'node:assert/strict'
@@ -227,6 +227,40 @@ try {
       await page.close()
       continue
     }
+    if (process.env.EXECUTION_TRACE_SCENE === 'count-badges') {
+      for (const phase of ['program', 'program-long']) {
+        await setPhase(page, phase)
+        const program = page.locator('.execution-tool[data-program] > .execution-tool-trigger').first()
+        await program.waitFor()
+        await page.evaluate(() => document.fonts.ready)
+        assert.equal(await page.locator('.execution-operation-count').count(), 0, '多项操作不展示次数角标')
+        assert.equal(await page.locator('.execution-program-steps > .execution-step').count(), 0, '批次仍默认收起')
+        const title = await program.locator('.execution-tool-name').boundingBox()
+        const arrow = await program.locator('.execution-chevron').boundingBox()
+        assert.ok(arrow.width > 0 && arrow.x >= title.x + title.width && arrow.x - title.x - title.width <= 9, '移除角标后展开箭头紧跟标题')
+        await assertArrowHover(program)
+        await program.focus()
+        await page.keyboard.press('Enter')
+        assert.equal(await page.locator('.execution-program-steps > .execution-step').count(), 2, '键盘仍可展开全部子操作')
+        await page.keyboard.press('Space')
+        assert.equal(await page.locator('.execution-program-steps > .execution-step').count(), 0, '键盘仍可收起批次')
+        await page.evaluate(async () => {
+          const { useSessions } = await import('/src/features/sessions/store.ts')
+          useSessions.setState(state => ({ views: { ...state.views, 'preview-session': { ...state.views['preview-session'], status: 'idle' } } }))
+        })
+        const heading = page.locator('button.execution-summary')
+        if (await heading.getAttribute('aria-expanded') !== 'true') await heading.click()
+        assert.equal(await page.locator('.execution-operation-count').count(), 0, '历史步骤同样不展示次数角标')
+        await program.click()
+        assert.equal(await page.locator('.execution-program-steps > .execution-step').count(), 2, '历史步骤仍可点击展开')
+        await program.click()
+        await page.screenshot({ path: join(output, name + '-' + phase + '-no-count-badge.png'), animations: 'disabled' })
+      }
+      await setPhase(page, 'icons')
+      assert.equal(await page.locator('.execution-operation-count').count(), 0, '单项和混合多项操作均不展示次数角标')
+      await page.close()
+      continue
+    }
     await setPhase(page, 'thinking')
     await page.locator('.execution-thought-trigger').waitFor()
     await page.evaluate(() => document.fonts.ready)
@@ -433,18 +467,10 @@ try {
       const thought = await page.locator('.execution-thought-label').boundingBox()
       const arrow = await program.locator('.execution-chevron').boundingBox()
       assert.equal(await program.locator('.execution-step-status').count(), 0)
-      const count = await program.locator('.execution-operation-count').boundingBox()
+      assert.equal(await program.locator('.execution-operation-count').count(), 0, '批次标题不展示操作次数角标')
       assert.ok(Math.abs(title.x - thought.x) < 1, '执行标题与思考标题的文字起点对齐')
-      assert.ok(count.x >= title.x + title.width && count.x - title.x - title.width <= 5, '数量紧跟标题而非放在最右侧')
-      const drop = count.y + count.height / 2 - title.y - title.height / 2
-      const row = await program.boundingBox()
-      assert.ok(drop >= 2 && drop <= 4, '小下标只轻微下沉，不居中也不贴整行底部')
-      assert.ok(count.y >= row.y && count.y + count.height < row.y + row.height - 2, '小下标完整留在原行内')
-      assert.ok(arrow.x >= count.x + count.width && arrow.x - count.x - count.width <= 9, '展开箭头位于数量之后')
-      assert.ok(arrow.width > 0 && count.width > 0, '长标题不得挤掉箭头或数量')
-      assert.equal(await program.locator('.execution-operation-count').evaluate(node => node.tagName), 'SPAN')
-      assert.equal(await program.locator('.execution-operation-count > [aria-hidden="true"]').innerText(), '2')
-      assert.ok(await program.locator('.execution-operation-count').evaluate(node => parseFloat(getComputedStyle(node).fontSize) < parseFloat(getComputedStyle(node.previousElementSibling).fontSize)), '数量字号小于标题')
+      assert.ok(arrow.x >= title.x + title.width && arrow.x - title.x - title.width <= 9, '展开箭头紧跟标题')
+      assert.ok(arrow.width > 0, '长标题不得挤掉箭头')
       assert.equal(await program.evaluate(row => row.children[0].classList.contains('execution-tool-name')), true, '标题之前没有额外展开箭头')
     }
     await assertPeerStep()
@@ -492,8 +518,7 @@ try {
     assert.equal(await marker.getAttribute('data-status'), 'running')
     assert.equal(await marker.locator('.running-node').count(), 0, '操作图标不叠加旧的状态节点')
     assert.equal(await page.locator('.execution-step-status').count(), 0, '所有操作行都不展示状态文字')
-    assert.equal(await page.locator('.execution-operation-count').count(), 1, '只有混合的多项操作显示数量')
-    assert.match(await page.locator('.execution-operation-count').innerText(), /2/)
+    assert.equal(await page.locator('.execution-operation-count').count(), 0, '单项和多项操作均不展示次数角标')
     const stateColors = await page.locator('.execution-tool > .execution-marker').evaluateAll(nodes => Object.fromEntries(
       nodes.map(node => [node.getAttribute('data-status'), getComputedStyle(node).color])))
     assert.equal(new Set([stateColors.running, stateColors.completed, stateColors.failed]).size, 3, '运行、完成和失败状态仍能通过图标颜色区分')
