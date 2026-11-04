@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实输入框、目标快照排序与共享组件夹具。
- * [OUTPUT]: 验证按语言资源渲染的输入框目标模式标签、常驻 Goal 入口、设置阶段无浮条、目标确认后浮条与输入框独立组合、/goal 模式、创建失败恢复、普通聊天隔离、暂停路由及旧快照拒绝；编辑态隐藏重复正文与详情信息，取消恢复原展开状态；统计对齐 Codex 的预算、耗时和完成态且不展示续跑次数，部分用量不冒充确定总量，验收与输出记录默认折叠；首页与会话的普通、设计、视频及展开输入框中，Goal 入口、设置中和已启动标记均不分隔专家与设计控件；耗时秒级刷新、分钟边界、快照校准、暂停及完成停止计时。
+ * [OUTPUT]: 验证按语言资源渲染的输入框目标模式标签、常驻 Goal 入口、设置阶段无浮条、目标确认后浮条与输入框独立组合、/goal 模式、创建失败恢复、普通聊天隔离、暂停路由及旧快照拒绝；编辑态隐藏重复正文与详情信息，取消恢复原展开状态；所有状态的单行摘要同时保留耗时和紧凑用量且不展示续跑次数，部分用量不冒充确定总量；无验收结果及仅有验收要求时不可展开，有结果后单层展开；首页与会话的普通、设计、视频及展开输入框中，Goal 入口、设置中和已启动标记均不分隔专家与设计控件；耗时秒级刷新、分钟边界、快照校准、暂停及完成停止计时。
  * [POS]: 目标交互回归；不启动模型或模拟前端续跑。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -215,10 +215,19 @@ test('真实目标栏正文不重复，编辑恢复原状态，用量口径与�
   document.body.append(container)
   const root = createRoot(container)
   t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
-  const goal = snapshot({ objective: '制作百智办公品牌横幅，包含品牌 Logo 与角色图' })
+  const goal = snapshot({ objective: '制作百智办公品牌横幅，包含品牌 Logo 与角色图', acceptance_requirements: ['测试通过'] })
   await React.act(async () => root.render(React.createElement(GoalPanel, { goal, onAction: async () => {} })))
   const count = () => container.textContent!.split(goal.objective).length - 1
   assert.equal(count(), 1)
+  assert.equal(container.querySelector('.composer-goal-summary')!.tagName, 'DIV', '仅有验收要求不能展开')
+  assert.equal(container.querySelector('button[aria-label="goal.details"]'), null)
+  assert.equal(container.querySelector('.composer-goal-details'), null)
+  assert.equal(container.querySelector('.composer-goal-elapsed')!.textContent, '5m')
+  assert.equal(container.querySelector('.composer-goal-tokens')!.textContent?.trim(), 'goal.tokensCompact')
+  await React.act(async () => container.querySelector<HTMLElement>('.composer-goal-summary')!.click())
+  assert.equal(container.querySelector('.composer-goal-details'), null, '没有验收结果时点击摘要也不能展开空白详情')
+  await React.act(async () => root.render(React.createElement(GoalPanel, { goal: { ...goal, requirements_evidence: [{ requirement: '测试通过', result: 'satisfied' }] }, onAction: async () => {} })))
+  assert.equal(container.querySelector('.composer-goal-details'), null, '收到验收结果也不自动展开')
   await React.act(async () => container.querySelector<HTMLButtonElement>('.composer-goal-summary')!.click())
   assert.equal(container.querySelector('.composer-goal-summary')!.getAttribute('aria-expanded'), 'true')
   assert.equal(container.querySelector('.composer-goal-objective')!.textContent, goal.objective)
@@ -240,12 +249,11 @@ test('真实目标栏正文不重复，编辑恢复原状态，用量口径与�
   for (const [uncertain, tokens, key] of [[false, 0, 'goal.tokens'], [false, 219977, 'goal.tokens'], [true, 219977, 'goal.tokensPartial'], [true, 0, 'goal.tokensUnknown']] as const) {
     const value = { ...goal, status: 'complete', auto_turns: 0, usage_uncertain: uncertain, usage: { charged_tokens: tokens }, acceptance_requirements: ['测试通过'], requirements_evidence: [{ requirement: '测试通过', result: 'satisfied', evidence_refs: ['out/banner.png'] }], final_response: '输出已保存' }
     await React.act(async () => root.render(React.createElement(GoalPanel, { goal: value, onAction: async () => {} })))
-    const usage = container.querySelector('.composer-goal-usage')!
-    assert.equal(usage.querySelectorAll('span')[1]!.textContent, key)
-    assert.equal(usage.querySelector('span')!.getAttribute('title'), 'goal.elapsed')
+    assert.equal(container.querySelector('.composer-goal-tokens')!.getAttribute('title'), 'goal.tokenUsage: ' + key)
+    assert.equal(container.querySelector('.composer-goal-elapsed')!.getAttribute('title'), 'goal.elapsed')
     assert.equal(container.textContent!.includes('goal.turns'), false)
-    const report = container.querySelector<HTMLDetailsElement>('.composer-goal-report')!
-    assert.equal(report.open, false)
+    const report = container.querySelector('.composer-goal-report')!
+    assert.equal(container.querySelector('details'), null, '验收记录不能再嵌套一层折叠')
     assert.ok(report.contains(container.querySelector('.composer-goal-evidence')))
     assert.equal(container.querySelectorAll('.composer-goal-reason').length, 0, '完成状态不再重复堆放未确认提示')
   }
@@ -256,11 +264,15 @@ test('真实目标栏正文不重复，编辑恢复原状态，用量口径与�
   await React.act(async () => [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'common.cancel')!.click())
   assert.equal(container.querySelector('.composer-goal-details'), null, '编辑不能把原本收起的详情自动展开')
 
+  await React.act(async () => root.render(React.createElement(GoalPanel, { goal: { ...goal, final_response: '输出已保存' }, onAction: async () => {} })))
+  assert.ok(container.querySelector('button[aria-label="goal.details"]'), '只有输出结果时也能展开')
+  await React.act(async () => container.querySelector<HTMLButtonElement>('.composer-goal-summary')!.click())
+  assert.equal(container.querySelector('.composer-goal-full')!.textContent, '输出已保存')
   const blocked = { ...goal, status: 'blocked', usage_uncertain: true, reason_code: 'usage_unknown', reason: 'Provider usage could not be determined.' }
   await React.act(async () => root.render(React.createElement(GoalPanel, { goal: blocked, onAction: async () => {} })))
-  await React.act(async () => container.querySelector<HTMLButtonElement>('.composer-goal-summary')!.click())
-  assert.equal(container.querySelectorAll('.composer-goal-reason').length, 1, '仍保留继续目标前必须核对用量的警告')
-  assert.equal(container.querySelector('.composer-goal-reason')!.textContent, 'goal.usageUncertain')
+  assert.equal(container.querySelector('.composer-goal-details'), null, '验收结果消失后不保留已展开的空白区域')
+  assert.equal(container.querySelector('.composer-goal-state')!.getAttribute('title'), 'goal.usageUncertain', '收起后仍可查看继续目标前必须核对用量的警告')
+  assert.ok(container.querySelector('.composer-goal-state')!.getAttribute('aria-label')!.includes('goal.usageUncertain'))
 })
 
 test('目标不足一分钟显示秒数并实时刷新，快照校准且暂停和完成后停止计时', async t => {
@@ -286,11 +298,11 @@ test('目标不足一分钟显示秒数并实时刷新，快照校准且暂停�
   const render = async (goal: SessionGoal) => {
     await React.act(async () => root.render(React.createElement(GoalPanel, { goal, onAction: async () => {} })))
   }
-  const elapsed = () => container.querySelector('.composer-goal-usage > span')?.textContent
+  const elapsed = () => container.querySelector('.composer-goal-elapsed')?.textContent
   const advance = async (milliseconds: number) => { await React.act(async () => t.mock.timers.tick(milliseconds)) }
 
   await render(snapshot({ active_seconds: 0 }))
-  await React.act(async () => container.querySelector<HTMLButtonElement>('.composer-goal-summary')!.click())
+  assert.equal(container.querySelector('.composer-goal-details'), null, '耗时无需展开即可实时刷新')
   assert.equal(elapsed(), '0s')
   await advance(1000)
   assert.equal(elapsed(), '1s')
@@ -326,7 +338,7 @@ test('目标不足一分钟显示秒数并实时刷新，快照校准且暂停�
   assert.equal(elapsed(), undefined)
 })
 
-test('目标摘要对齐 Codex：有预算显示用量，无预算显示耗时，完成后不再显示预算分母', async t => {
+test('所有目标状态的单行摘要同时显示耗时与用量，完成后不显示预算分母', async t => {
   const dom = createMarkdownDom()
   const { createRoot } = await import('react-dom/client')
   const loader = createSourceLoader({
@@ -347,14 +359,13 @@ test('目标摘要对齐 Codex：有预算显示用量，无预算显示耗时�
   const render = async (values: Partial<SessionGoal>) => {
     await React.act(async () => root.render(React.createElement(GoalPanel, { goal: snapshot(values), onAction: async () => {} })))
   }
-  const summary = () => container.querySelector('.composer-goal-time')?.textContent?.trim()
+  const summary = () => container.querySelector('.composer-goal-tokens')?.textContent?.trim()
   const limits = { token_budget: 50_000, max_auto_turns: 100 }
   await render({ effective_limits: limits, usage: { charged_tokens: 12_500 } })
   assert.equal(summary(), '12.5K / 50K', container.innerHTML)
-  await React.act(async () => container.querySelector<HTMLButtonElement>('.composer-goal-summary')!.click())
-  const details = container.querySelector('.composer-goal-usage')!
-  assert.equal(details.querySelector('span')!.textContent, '5m')
-  assert.equal(details.querySelectorAll('span')[1]!.textContent, 'goal.tokens / 50000')
+  assert.equal(container.querySelector('.composer-goal-details'), null)
+  assert.equal(container.querySelector('.composer-goal-elapsed')!.textContent, '5m')
+  assert.equal(container.querySelector('.composer-goal-tokens')!.getAttribute('title'), 'goal.tokenUsage: goal.tokens / 50000')
   assert.equal(container.textContent!.includes('goal.turns'), false)
   assert.equal(container.textContent!.includes('100'), false, '运行时续跑上限不在界面充当进度')
   await render({ effective_limits: limits, usage: { charged_tokens: 0 } })
@@ -366,19 +377,23 @@ test('目标摘要对齐 Codex：有预算显示用量，无预算显示耗时�
   for (const status of ['active', 'complete', 'budget_limited'] as const) {
     await render({ status, effective_limits: limits, usage: { charged_tokens: 12_500 }, usage_uncertain: true })
     assert.equal(summary(), 'goal.tokensUnknown', '用量缺失时不能展示虚假的完整预算比例')
-    assert.equal(container.querySelectorAll('.composer-goal-usage > span')[1]!.textContent, 'goal.tokensPartial')
+    assert.equal(container.querySelector('.composer-goal-tokens')!.getAttribute('title'), 'goal.tokenUsage: goal.tokensPartial')
   }
   for (const status of ['paused', 'blocked', 'usage_limited'] as const) {
     await render({ status, effective_limits: limits })
-    assert.equal(summary(), undefined)
-    assert.equal(container.querySelector('.composer-goal-usage > span')!.textContent, '5m', '停止状态仍能在详情看累计用时')
+    assert.equal(summary(), '1K / 50K', '暂停及受阻时也保留用量')
+    assert.equal(container.querySelector('.composer-goal-elapsed')!.textContent, '5m', '停止状态无需展开即可查看累计用时')
+    assert.equal(container.querySelector('.composer-goal-details'), null)
   }
   await render({ active_seconds: 120 })
-  assert.equal(summary(), '2m')
+  assert.equal(summary(), '1K Token')
+  assert.equal(container.querySelector('.composer-goal-elapsed')!.textContent, '2m')
   await render({ status: 'complete', active_seconds: 120 })
-  assert.equal(summary(), '2m')
+  assert.equal(summary(), '1K Token')
+  assert.equal(container.querySelector('.composer-goal-elapsed')!.textContent, '2m')
   await render({ status: 'budget_limited' })
-  assert.equal(summary(), undefined, '没有 Token 预算时不把其他运行上限显示为 Token 预算')
+  assert.equal(summary(), '1K Token', '没有 Token 预算时不把其他运行上限显示为 Token 预算')
+  assert.equal(container.querySelector('.composer-goal-elapsed')!.textContent, '5m')
 })
 
 test('persistent state versions reject delayed snapshots even across different goals', () => {

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖已确认的引擎目标快照和页面注入的控制动作。
- * [OUTPUT]: 位于输入框背后、较窄且叠接的目标背板与暂停继续、编辑、清除及可展开的验收详情；目标正文只显示一份，展开后在顶部换行；展开输入框后控制仍可见；编辑时只显示共享输入组件，不重复摘要或叠加原生焦点外框；编辑结束恢复原展开状态，统计对齐 Codex 的预算与耗时展示且保留部分计量提示，不展示续跑次数，验收记录默认折叠；不足一分钟显示秒数，活动目标每秒刷新耗时，停止后以引擎快照为准。
+ * [OUTPUT]: 位于输入框背后、较窄且叠接的目标背板与暂停继续、编辑、清除及可展开的验收详情；目标正文只显示一份，展开后在顶部换行；展开输入框后控制仍可见；编辑时只显示共享输入组件，不重复摘要或叠加原生焦点外框；编辑结束恢复原展开状态，所有状态在摘要同一行保留耗时和紧凑 Token 用量，不完整计量保留提示及完整数值；没有验收结果不提供展开，只有验收要求不算结果；验收记录只用一层折叠，不展示续跑次数；不足一分钟显示秒数，活动目标每秒刷新耗时，停止后以引擎快照为准。
  * [POS]: 纯展示与交互层；不自行调度、猜测完成比例或修改聊天记录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -56,12 +56,15 @@ export function GoalPanel({ goal, disabled, onAction }: {
   const stopping = Boolean(goal.current_execution_id) && (!goal.is_current || goal.status === 'paused')
   const status = !goal.is_current ? 'ending' : stopping ? 'pausing' : goal.status === 'active' && goal.wait ? 'waiting' : goal.status
   const locked = disabled || busy
-  const detailsVisible = expanded || editing
+  const hasReport = Boolean(goal.requirements_evidence?.length || goal.final_response)
+  const detailsVisible = editing || (hasReport && expanded)
   const budget = goal.effective_limits.token_budget
-  const showSummaryUsage = ['active', 'waiting', 'complete', 'budget_limited'].includes(status)
   const tokenLabel = goal.usage_uncertain ? goal.usage.charged_tokens > 0 ? 'goal.tokensPartial' : 'goal.tokensUnknown' : 'goal.tokens'
-  const reason = goal.wait?.reason || goal.reason
-  const hasReport = Boolean(goal.acceptance_requirements?.length || goal.requirements_evidence?.length || goal.final_response)
+  const reason = goal.reason_code === 'usage_unknown' ? t('goal.usageUncertain') : goal.wait?.reason || goal.reason
+  const summary = <>
+    <span className="composer-goal-state" role="status" title={reason} aria-label={reason ? t('goal.states.' + status) + ': ' + reason : undefined}>{t(editing ? 'goal.edit' : 'goal.states.' + status)}</span>
+    {!editing && <span className="composer-goal-objective" title={goal.objective}>{goal.objective}</span>}
+  </>
   const act = async (action: SessionGoalRequest['action'], objective?: string) => {
     if (locked) return
     setBusy(true)
@@ -75,16 +78,17 @@ export function GoalPanel({ goal, disabled, onAction }: {
   return <section className="composer-goal" data-goal-status={status} aria-label={t('goal.label')} aria-busy={busy || undefined}>
     <div className="composer-goal-row">
       <span className="composer-goal-icon"><GoalIcon /></span>
-      <button type="button" className="composer-goal-summary" disabled={editing} aria-expanded={detailsVisible} onClick={() => setExpanded(value => !value)}>
-        <span className="composer-goal-state" role="status">{t(editing ? 'goal.edit' : 'goal.states.' + status)}</span>
-        {!editing && <span className="composer-goal-objective" title={goal.objective}>{goal.objective}</span>}
-      </button>
-      {showSummaryUsage && (budget || goal.status !== 'budget_limited') && <span className="composer-goal-time" title={t(budget ? 'goal.tokenUsage' : 'goal.elapsed')}>
-        {budget
-          ? goal.usage_uncertain ? t('goal.tokensUnknown')
-            : goal.status === 'complete' ? t('goal.tokensCompact', { value: tokenFormat.format(goal.usage.charged_tokens) })
-              : t('goal.tokenBudget', { used: tokenFormat.format(goal.usage.charged_tokens), budget: tokenFormat.format(budget) })
-          : <GoalElapsed goal={goal} />}
+      {hasReport
+        ? <button type="button" className="composer-goal-summary" disabled={editing} aria-expanded={detailsVisible} onClick={() => setExpanded(value => !value)}>{summary}</button>
+        : <div className="composer-goal-summary">{summary}</div>}
+      {!editing && <span className="composer-goal-time">
+        <span className="composer-goal-elapsed" title={t('goal.elapsed')}><GoalElapsed goal={goal} /></span>
+        <span className="composer-goal-tokens" title={t('goal.tokenUsage') + ': ' + t(tokenLabel, { count: goal.usage.charged_tokens }) + (!goal.usage_uncertain && budget && goal.status !== 'complete' ? ' / ' + budget : '')}>
+          {goal.usage_uncertain ? t('goal.tokensUnknown')
+            : budget && goal.status !== 'complete'
+              ? t('goal.tokenBudget', { used: tokenFormat.format(goal.usage.charged_tokens), budget: tokenFormat.format(budget) })
+              : t('goal.tokensCompact', { value: tokenFormat.format(goal.usage.charged_tokens) })}
+        </span>
       </span>}
       <div className="composer-goal-actions">
         {busy && <Spinner className="size-3.5" />}
@@ -92,7 +96,7 @@ export function GoalPanel({ goal, disabled, onAction }: {
         {goal.is_current && goal.status === 'active' && <Button type="button" variant="ghost" size="icon-xs" disabled={locked} aria-label={t('goal.pause')} title={t('goal.pause')} onClick={() => void act('pause')}><HugeiconsIcon icon={PauseIcon} size={14} /></Button>}
         {resumable && <Button type="button" variant="ghost" size="icon-xs" disabled={locked} aria-label={t('goal.resume')} title={t('goal.resume')} onClick={() => void act('resume')}><HugeiconsIcon icon={PlayIcon} size={14} /></Button>}
         {goal.is_current && <Button type="button" variant="ghost" size="icon-xs" disabled={locked} aria-label={t('goal.clear')} title={t('goal.clearHint')} onClick={() => void act('clear')}><HugeiconsIcon icon={Delete02Icon} size={14} /></Button>}
-        <Button type="button" variant="ghost" size="icon-xs" disabled={editing} aria-label={t(detailsVisible ? 'goal.collapse' : 'goal.details')} title={t(detailsVisible ? 'goal.collapse' : 'goal.details')} aria-expanded={detailsVisible} onClick={() => setExpanded(value => !value)}><HugeiconsIcon icon={ArrowDown01Icon} size={14} className={detailsVisible ? 'rotate-180' : undefined} /></Button>
+        {hasReport && <Button type="button" variant="ghost" size="icon-xs" disabled={editing} aria-label={t(detailsVisible ? 'goal.collapse' : 'goal.details')} title={t(detailsVisible ? 'goal.collapse' : 'goal.details')} aria-expanded={detailsVisible} onClick={() => setExpanded(value => !value)}><HugeiconsIcon icon={ArrowDown01Icon} size={14} className={detailsVisible ? 'rotate-180' : undefined} /></Button>}
       </div>
     </div>
     {detailsVisible && <div className="composer-goal-details">
@@ -103,17 +107,15 @@ export function GoalPanel({ goal, disabled, onAction }: {
         <div className="composer-goal-edit-actions"><Button type="button" size="xs" variant="ghost" disabled={busy} onClick={() => setEditing(false)}>{t('common.cancel')}</Button><Button type="submit" size="xs" disabled={locked || !text.trim() || Array.from(text).length > 4000 || editGeneration !== goal.generation}>{t('common.save')}</Button></div>
       </form>}
       {!editing && <>
-        {reason && <p className="composer-goal-reason">{goal.reason_code === 'usage_unknown' ? t('goal.usageUncertain') : reason}</p>}
-        <div className="composer-goal-usage"><span title={t('goal.elapsed')}><GoalElapsed goal={goal} /></span><span title={goal.usage_uncertain ? t('goal.usageUncertain') : undefined}>{t(tokenLabel, { count: goal.usage.charged_tokens })}{!goal.usage_uncertain && budget ? ' / ' + budget : ''}</span></div>
+        {reason && <p className="composer-goal-reason">{reason}</p>}
         {goal.usage_uncertain && resumable && goal.reason_code !== 'usage_unknown' && <p className="composer-goal-reason">{t('goal.usageUncertain')}</p>}
         {goal.status === 'budget_limited' && <p className="composer-goal-reason">{t('goal.limitReached')}</p>}
-        {hasReport && <details className="composer-goal-report">
-          <summary>{t('goal.report')}</summary>
+        <div className="composer-goal-report" aria-label={t('goal.report')}>
           {goal.acceptance_requirements?.length ? <ul>{goal.acceptance_requirements.map((item, index) => <li key={index}>{item}</li>)}</ul> : null}
           {goal.requirements_evidence?.map((item, index) => <div key={index} className="composer-goal-evidence"><strong>{item.requirement}</strong><p>{item.result}</p>{item.evidence_refs?.map(ref => <span key={ref}>{ref}</span>)}</div>)}
           {goal.final_response && <p className="composer-goal-full">{goal.final_response}</p>}
           <p className="composer-goal-hint">{t('goal.permissionHint')}</p>
-        </details>}
+        </div>
       </>}
     </div>}
   </section>
