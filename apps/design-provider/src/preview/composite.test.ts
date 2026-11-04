@@ -12,6 +12,53 @@ test('composite source errors retain the failed path and preview reason', async 
   }, async path => ({ path, kind: 'unavailable', reason: 'too_large' })), /canvas_preview_source_unavailable \(too_large\): large\.png/)
 })
 
+test('composes image-only layers while preserving each image geometry', async () => {
+  const html = await compositePreview({
+    requestId: 'preview', sessionId: 'session', nodeId: 'background', path: 'background.png', width: 600, height: 200,
+    compositeMode: 'current',
+    layers: [
+      { nodeId: 'background', type: 'image', path: 'background.png', x: 0, y: 0, width: 600, height: 200, zIndex: 0 },
+      { nodeId: 'logo', type: 'image', path: 'logo.png', x: 20, y: 10, width: 80, height: 40, zIndex: 1, rotation: 15, flipY: true, opacity: 0.8, mask: [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 0, y: 1 }] },
+    ],
+  }, async path => image(path, path === 'background.png' ? 'BACKGROUND' : 'LOGO'))
+
+  assert.match(html, /data-canvas-preview-layer="background"[^>]*left:0px;top:0px;width:600px;height:200px;z-index:0/)
+  assert.match(html, /data-canvas-preview-layer="logo"[^>]*left:20px;top:10px;width:80px;height:40px;z-index:1/)
+  assert.match(html, /rotate\(15deg\) scale\(1,-1\)/)
+  assert.match(html, /opacity:0\.8;overflow:hidden;clip-path:polygon\(0% 0%,100% 0%,0% 100%\)/)
+  assert.match(html, /src="data:image\/png;base64,BACKGROUND"/)
+  assert.match(html, /src="data:image\/png;base64,LOGO"/)
+  assert.doesNotMatch(html, /<iframe/)
+})
+
+test('composes multiple isolated HTML layers with either an image or HTML primary', async () => {
+  for (const nodeId of ['background', 'title', 'caption']) {
+    const html = await compositePreview({
+      requestId: 'preview', sessionId: 'session', nodeId, path: nodeId === 'background' ? 'background.png' : nodeId + '.html', width: 600, height: 200,
+      layers: [
+        { nodeId: 'background', type: 'image', path: 'background.png', x: 0, y: 0, width: 600, height: 200, zIndex: 0 },
+        { nodeId: 'title', type: 'html', path: 'title.html', x: 10, y: 10, width: 300, height: 100, zIndex: 1, contentWidth: 600, contentHeight: 200 },
+        { nodeId: 'caption', type: 'html', path: 'caption.html', x: 20, y: 120, width: 200, height: 40, zIndex: 2 },
+      ],
+    }, async path => path.endsWith('.html')
+      ? { path, kind: 'html', content: '<!doctype html><h1>' + path + '</h1>' }
+      : image(path, 'BACKGROUND'))
+
+    assert.equal(html.match(/<iframe /g)?.length, 2)
+    assert.match(html, /&lt;h1&gt;title\.html&lt;\/h1&gt;/)
+    assert.match(html, /&lt;h1&gt;caption\.html&lt;\/h1&gt;/)
+    assert.match(html, /width:600px;height:200px;transform:scale\(0\.5,0\.5\)/)
+    assert.match(html, /left:20px;top:120px;width:200px;height:40px;z-index:2/)
+  }
+})
+
+test('rejects a composite that does not contain its primary node', async () => {
+  await assert.rejects(compositePreview({
+    requestId: 'preview', sessionId: 'session', nodeId: 'missing', path: 'background.png', width: 600, height: 200,
+    layers: [{ nodeId: 'background', type: 'image', path: 'background.png', x: 0, y: 0, width: 600, height: 200, zIndex: 0 }],
+  }, async path => image(path, 'BACKGROUND')), /canvas_preview_composite_unsupported/)
+})
+
 test('composite preview preserves image transforms and scales intrinsic HTML content', async () => {
   const html = await compositePreview({
     requestId: 'preview-1',

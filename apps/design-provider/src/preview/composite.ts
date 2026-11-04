@@ -13,7 +13,7 @@ const htmlAttribute = (value: string): string => value.replaceAll('&', '&amp;').
 export async function compositePreview(value: CanvasPreviewRequestNotification, read: (path: string) => Promise<SessionFilePreview>): Promise<string> {
   const layers = await Promise.all(value.layers!.map(async layer => ({ ...layer, ...(await previewSource(layer.path, read)) })))
   const primary = layers.find(layer => layer.nodeId === value.nodeId)
-  if (!primary || primary.type !== 'html' || layers.some(layer => layer.type === 'html' && layer.nodeId !== value.nodeId)) throw new Error('canvas_preview_composite_unsupported')
+  if (!primary) throw new Error('canvas_preview_composite_unsupported')
   const layerStyle = (layer: typeof primary) => {
     const transform = `rotate(${layer.rotation ?? 0}deg) scale(${layer.flipX ? -1 : 1},${layer.flipY ? -1 : 1})`
     const mask = layer.mask?.length ? `;clip-path:polygon(${layer.mask.map(point => `${point.x * 100}% ${point.y * 100}%`).join(',')})` : ''
