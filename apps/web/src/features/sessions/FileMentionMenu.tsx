@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖工作区搜索结果、输入框传入的定位与选择回调、翻译文案和图标。
+ * [OUTPUT]: 展示文件候选、当前选项和搜索状态，提供选择与重试入口。
+ * [POS]: 输入框文件引用菜单的展示组件；与技能菜单共用布局和样式。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useRef, type CSSProperties } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'

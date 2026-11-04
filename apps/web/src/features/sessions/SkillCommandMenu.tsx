@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖技能命令候选、输入框传入的定位与选择回调、翻译文案和 SkillName。
+ * [OUTPUT]: 展示技能命令列表、当前选项与下载准备状态，滚动保持当前选项可见。
+ * [POS]: 输入框斜杠菜单的展示组件；命令筛选、键盘选择和技能准备由输入框协调。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useRef, type CSSProperties } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { SkillCommand } from '@monkeyai/protocol'

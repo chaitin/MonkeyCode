@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖输入节点、展开状态、候选可见性与页面标记的内容区。
- * [OUTPUT]: 提供候选浮层位置；同步展开面板、遮罩边界与内容区圆角，聚焦输入并按 Escape 收起。
+ * [OUTPUT]: 在内容区与视口交集内定位候选浮层；同步展开面板、遮罩边界与内容区圆角，聚焦输入并按 Escape 收起。
  * [POS]: ConversationComposer 的布局副作用；将视口坐标换算到实际 fixed 包含块，兼容 Chromium 108 的容器查询布局。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -58,10 +58,11 @@ export function useComposerLayout(input: RefObject<HTMLTextAreaElement | null>, 
     return () => document.removeEventListener('keydown', onEscape)
   }, [input, expanded, setExpanded])
 
-  // -- 候选定位：展开时挂在工具栏上方，避免被面板裁切。 --
+  // -- 候选定位：收起时遵守内容区边界，展开时挂在面板内的工具栏上方。 --
   useLayoutEffect(() => {
     if (!suggestionsOpen || !input.current) return
     const surface = input.current.closest('[data-slot="input-group"]') ?? input.current
+    const region = surface.closest('[data-composer-region]')
     const menuHeight = (space: number) => Math.max(40, Math.min(280, space))
     const measure = () => {
       const rect = surface.getBoundingClientRect()
@@ -73,16 +74,21 @@ export function useComposerLayout(input: RefObject<HTMLTextAreaElement | null>, 
         setPlacement(previous => previous.above && previous.inset === inset && previous.height === height ? previous : { above: true, height, inset })
         return
       }
-      const above = Math.max(0, rect.top - 12), below = Math.max(0, window.innerHeight - rect.bottom - 12)
+      // 首页可滚动，菜单不能占用内容区之外的标题栏空间。
+      const bounds = region?.getBoundingClientRect()
+      const top = Math.max(0, bounds?.top ?? 0)
+      const bottom = Math.min(window.innerHeight, bounds?.bottom ?? window.innerHeight)
+      const above = Math.max(0, rect.top - top - 12), below = Math.max(0, bottom - rect.bottom - 12)
       const onTop = above >= 180 || above >= below
       const height = menuHeight(onTop ? above : below)
-      setPlacement(previous => !previous.inset && previous.above === onTop && previous.height === height ? previous : { above: onTop, height })
+      setPlacement(previous => previous.inset === undefined && previous.above === onTop && previous.height === height ? previous : { above: onTop, height })
     }
     measure()
     window.addEventListener('resize', measure)
     window.addEventListener('scroll', measure, true)
     const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
     resize?.observe(surface)
+    if (region) resize?.observe(region)
     return () => { window.removeEventListener('resize', measure); window.removeEventListener('scroll', measure, true); resize?.disconnect() }
   }, [input, suggestionsOpen, expanded])
 
