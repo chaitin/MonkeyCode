@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖账号资源目录、本机偏好、含多语言展示文本的能力专家清单、rulefiles 的规则落盘和 serverhttp 已验证的产品 CA 源。
- * [OUTPUT]: 提供技能、规则、专家及连接器的引擎资源配置与引擎服务名；服务端连接器未明确选择时默认关闭，专家必需依赖强制开启；连接器携带工具发现用的展示名称和用途；产品 CA 源自动携带 insecure，本机 MCP 保留显式配置。
+ * [OUTPUT]: 提供技能、规则、专家及连接器的引擎资源配置与引擎服务名；普通规则默认关闭，保留显式选择与专家引用；服务端连接器未明确选择时默认关闭，专家必需依赖强制开启；连接器携带工具发现用的展示名称和用途；产品 CA 源自动携带 insecure，本机 MCP 保留显式配置。
  * [POS]: session 的资源编目与身份来源；选择捕获与校验委托 library_preferences，规则落盘委托 rulefiles，租约和回收委托 library_lifetime；阻塞解析只记录连接器身份与选择范围。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -1119,11 +1119,8 @@ func (l *Library) Expert(id string) (*CompiledExpert, error) {
 	return nil, errors.New("expert_unavailable: " + id)
 }
 
-// ruleDefault：没有明确选择时一条规则用不用。团队规则默认开启；个人规则默认跟随当前专家引用的规则。
+// ruleDefault：普通规则默认关闭；没有明确选择时，仅启用当前专家引用的规则。
 func ruleDefault(rule *ConversationRule, expert *CompiledExpert) bool {
-	if rule.Source == "team" {
-		return true
-	}
 	if expert != nil {
 		for _, id := range expert.Definition.RuleIDs {
 			if id == rule.ReferenceID {

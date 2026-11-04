@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖连接器凭证解析、真实草稿偏好投影和会话工具快照。
- * [OUTPUT]: 验证授权与凭证不自动启用连接器，显式选择和专家必需依赖生效，失效绑定不回退。
+ * [OUTPUT]: 验证授权与凭证不自动启用连接器，显式选择和专家必需依赖生效，失效绑定不回退；普通规则默认关闭，必选规则保持生效。
  * [POS]: 设置与会话的连接器选择回归；凭证决定工具目录，启用状态由资源偏好决定。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -146,14 +146,14 @@ test('rules show native load failures while required policy and optional choices
   ] } }
   const prefs = draftPreferences(catalog, [])
   assert.equal(prefs.enabled['rule/team'], undefined, 'a required rule needs no stored choice')
-  assert.equal(prefs.enabled['rule/optional'], true, 'an optional team rule starts on')
+  assert.equal(prefs.enabled['rule/optional'], false, 'an optional team rule starts off')
   const [team, optional, personal] = module.exports.ruleChoices(catalog, prefs, undefined, state)
   assert.equal(team.locked, true); assert.equal(team.selected, true); assert.equal(team.issue, 'unavailable')
-  assert.equal(optional.locked, false); assert.equal(optional.selected, true); assert.equal(optional.group, 'team')
+  assert.equal(optional.locked, false); assert.equal(optional.selected, false); assert.equal(optional.group, 'team')
   assert.equal(personal.locked, false); assert.equal(personal.selected, false); assert.equal(personal.issue, undefined)
-  const off = draftPreferences(catalog, [{ kind: 'resource', id: 'rule/optional', enabled: false }])
-  assert.equal(module.exports.ruleChoices(catalog, off)[1].selected, false, 'the optional team rule can be turned off')
-  assert.equal(module.exports.ruleChoices(catalog, off)[0].selected, true, 'the required rule cannot')
+  const on = draftPreferences(catalog, [{ kind: 'resource', id: 'rule/optional', enabled: true }, { kind: 'resource', id: 'rule/team', enabled: false }])
+  assert.equal(module.exports.ruleChoices(catalog, on)[1].selected, true, 'the optional team rule can be turned on')
+  assert.equal(module.exports.ruleChoices(catalog, on)[0].selected, true, 'the required rule cannot be turned off')
 })
 
 test('connections are keyed by connector ID while the snapshot uses derived engine server names', () => {

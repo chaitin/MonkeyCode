@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖设置目录、资源偏好、会话快照、内置服务标识和连接器凭证解析规则。
- * [OUTPUT]: 导出能力选择投影、草稿偏好合并与技能命令推导函数；按注册来源标记内置连接器，供视图本地化。
+ * [OUTPUT]: 导出能力选择投影、草稿偏好合并与技能命令推导函数；普通规则默认关闭，保留显式选择与专家引用；按注册来源标记内置连接器，供视图本地化。
  * [POS]: composer 的纯数据层；新建会话不预列内置连接器；服务端连接器默认关闭，专家必需依赖强制开启；凭证只决定工具目录，失效绑定保持未解决；连接以服务键为身份，快照按引擎服务名对齐。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -52,9 +52,9 @@ export function catalogSkills(config: ConfigView): CatalogSkill[] {
   return [...compiled.values()]
 }
 
-/** 运行时同款默认值：团队规则默认开启，个人规则跟随专家引用；必选规则不看默认。 */
+/** 运行时同款默认值：普通规则默认关闭，仅跟随专家引用；必选规则不看默认。 */
 const ruleDefault = (rule: ConversationRule, expert?: ExpertSummary): boolean =>
-  rule.source === 'team' || Boolean(expert?.ruleIds?.includes(rule.referenceId))
+  Boolean(expert?.ruleIds?.includes(rule.referenceId))
 
 /** Draft choices remain local until session/new; explicit selection may prepare a package without changing defaults. */
 export function draftPreferences(config: ConfigView, changes: ResourcePreferenceChange[], expert?: ExpertSummary): ResourcePreferences {

@@ -634,13 +634,13 @@ test('rules menu replaces permissions, keeps required rules automatic and saves 
   const choices = menu.querySelectorAll('[role="menuitemcheckbox"]')
   assert.equal(choices.length, 2, 'only the rule the server requires loses its switch')
   assert.deepEqual([...choices].map(choice => [choice.textContent!.includes('Team tone'), choice.getAttribute('aria-checked')]),
-    [[true, 'true'], [false, 'false']], 'a team rule the server leaves optional starts on and stays switchable')
-  await click(choices[0] as HTMLElement)
-  assert.deepEqual(calls, [['session', 'rule/server/optional', false]])
+    [[false, 'false'], [true, 'false']], 'optional team and personal rules start off and stay switchable')
+  await click([...choices].find(item => item.textContent!.includes('Team tone'))! as HTMLElement)
+  assert.deepEqual(calls, [['session', 'rule/server/optional', true]])
   const remaining = activeSubmenu()!.querySelectorAll('[role="menuitemcheckbox"]')
-  assert.equal([...remaining].find(item => item.textContent!.includes('Team tone'))!.getAttribute('aria-checked'), 'false')
+  assert.equal([...remaining].find(item => item.textContent!.includes('Team tone'))!.getAttribute('aria-checked'), 'true')
   await click([...remaining].find(item => item.textContent!.includes('My writing style'))! as HTMLElement)
-  assert.deepEqual(calls, [['session', 'rule/server/optional', false], ['session', 'rule/server/personal', true]])
+  assert.deepEqual(calls, [['session', 'rule/server/optional', true], ['session', 'rule/server/personal', true]])
   assert.equal(activeSubmenu()!.querySelectorAll('[role="menuitemcheckbox"]')[0].getAttribute('aria-checked'), 'true', 'the selected personal rule is first without an ownership group')
 })
 
@@ -666,15 +666,15 @@ test('team rules carry a new-conversation default switch unless the server requi
   assert.equal(row('Required rule').querySelector('[role="switch"]'), null, 'a required rule has no default to change')
   const toggle = row('Optional rule').querySelector<HTMLElement>('[role="switch"]')!
   assert.match(toggle.getAttribute('aria-label')!, /Optional rule/)
-  assert.equal(toggle.getAttribute('aria-checked'), 'true', 'team rules are on by default')
+  assert.equal(toggle.getAttribute('aria-checked'), 'false', 'team rules are off by default')
   await click(toggle)
-  assert.deepEqual(saved, [['rule/server/optional', false]], 'the switch saves the new-conversation default')
-  assert.equal(toggle.getAttribute('aria-checked'), 'false')
+  assert.deepEqual(saved, [['rule/server/optional', true]], 'the switch saves the new-conversation default')
+  assert.equal(toggle.getAttribute('aria-checked'), 'true')
   await click(button('settings.resources.categories.mine', view))
   const mine = row('My rule').querySelector<HTMLElement>('[role="switch"]')!
   assert.equal(mine.getAttribute('aria-checked'), 'false', 'personal rules stay off until the expert or the user asks for them')
   await click(mine)
-  assert.deepEqual(saved, [['rule/server/optional', false], ['rule/server/mine', true]])
+  assert.deepEqual(saved, [['rule/server/optional', true], ['rule/server/mine', true]])
   assert.equal(mine.getAttribute('aria-checked'), 'true')
 })
 
@@ -2533,20 +2533,22 @@ for (const [kind, Component] of [['models', ModelsSection], ['tools', ToolsSecti
   })
 }
 
-test('rule default filtering includes required rules and preserves the team default fallback', async t => {
+test('rule default filtering includes required and explicitly enabled rules', async t => {
   const data = config()
   data.server.rules = [
     { id: 'required', name: 'Required', content: '', ownership_type: 'system', required: true },
     { id: 'team', name: 'Team', content: '', ownership_type: 'system', required: false },
+    { id: 'on', name: 'On', content: '', ownership_type: 'system', required: false },
     { id: 'off', name: 'Off', content: '', ownership_type: 'system', required: false },
     { id: 'mine', name: 'Mine', content: '', ownership_type: 'user', user: { id: 'me' }, required: false },
   ]
-  data.resourcePreferences.enabled = { 'rule/server/required': false, 'rule/server/off': false }
+  data.resourcePreferences.enabled = { 'rule/server/required': false, 'rule/server/on': true, 'rule/server/off': false }
   const view = await mount(t, RulesSection, { config: data, setResourceEnabled: () => assert.fail('Filtering must not save defaults') })
   await click(view.querySelector<HTMLElement>('[role="switch"][aria-label="settings.resources.onlyDefaults"]')!)
   assert.equal(view.querySelectorAll('[data-resource-row]').length, 2)
   assert.equal(button('Required', view).closest('[data-resource-row]')!.querySelector('[role="switch"]'), null)
-  assert.ok(button('Team', view))
+  assert.ok(button('On', view))
+  assert.doesNotMatch(view.textContent!, /Team/, 'an optional team rule is excluded until explicitly enabled')
   await click(button('settings.resources.categories.mine', view))
   assert.equal(view.querySelectorAll('[data-resource-row]').length, 0)
   assert.equal(view.querySelector('[role="switch"][aria-label="settings.resources.onlyDefaults"]')!.getAttribute('aria-checked'), 'true')

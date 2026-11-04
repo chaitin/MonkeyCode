@@ -93,7 +93,7 @@ export const settingsEn = {
     defaultsHint: 'These switches set defaults for new sessions. Existing sessions keep their choices, which you can adjust beside the message input.',
     defaultToggle: 'Enable {{name}} by default in new conversations',
     hint: 'These switches affect only this session, leaving other sessions and defaults unchanged. Required expert skills and running workflows retain their content.',
-    rulesHint: 'Required rules always apply. The switches here decide what new conversations start with: team rules are on, while your own and received rules are off and left to the expert you pick. Adjust a single conversation from More actions → Rules.',
+    rulesHint: 'Required rules always apply. Other rules are off by default; use these switches to set defaults for new conversations. If no preference is set, the expert you pick can enable rules it references. Adjust a single conversation from More actions → Rules.',
     whitelist: 'Allowed tools', blacklist: 'Blocked tools', filterHint: 'Separate tool names with commas. An empty allowlist uses available tools; the blocklist takes precedence.',
     required: 'Must connect before starting the expert', myRule: 'My rules', rules: 'Rules',
     kinds: { skill: 'Skill', expert: 'Expert', tool: 'Tool', mcp_server: 'Connector' },

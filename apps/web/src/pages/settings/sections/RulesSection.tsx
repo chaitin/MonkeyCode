@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖设置仓库的服务端规则目录、账号身份和共享资源组件。
  * [OUTPUT]: 导出 RulesSection，规则正文可复制，提供规则列表、个人规则编辑与新会话默认启用开关。
- * [POS]: 设置页的规则分区；新建成功后显示未筛选的个人目录，写入交给设置仓库，必选规则不可关闭。
+ * [POS]: 设置页的规则分区；新建成功后显示未筛选的个人目录，写入交给设置仓库；普通规则的默认开关初始关闭，必选规则不可关闭。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useMemo, useState } from 'react'
@@ -33,7 +33,7 @@ export function RulesSection() {
   const [viewing, setViewing] = useState<ServerRule | null>(null)
   const entries = useMemo(() => (config?.server.rules ?? []).map(rule => ({
     id: rule.id, name: rule.name, category: resourceCategory(rule, userId), search: [resourceSearchText(rule), rule.content, rule.user?.name].filter(Boolean).join(' '),
-    defaultUse: rule.required || (config?.resourcePreferences.enabled['rule/server/' + rule.id] ?? resourceCategory(rule, userId) === 'team'), value: rule,
+    defaultUse: rule.required || (config?.resourcePreferences.enabled['rule/server/' + rule.id] ?? false), value: rule,
   })), [config?.server.rules, config?.resourcePreferences.enabled, userId])
   const library = useResourceLibrary(entries)
   const category = library.category
@@ -50,7 +50,7 @@ export function RulesSection() {
             actions={<>
               {category === 'mine' && <ResourceActions name={rule.name} onEdit={() => setEditing({ id: rule.id })} onShare={() => setSharing(rule)} onDelete={() => setDeleting(rule)} />}
               {rule.required ? <Badge variant="outline">{t('settings.rules.required')}</Badge>
-                : <ResourceToggle id={'rule/server/' + rule.id} name={rule.name} defaultEnabled={category === 'team'} size="default" />}
+                : <ResourceToggle id={'rule/server/' + rule.id} name={rule.name} defaultEnabled={false} size="default" />}
             </>}
           />)}
         </ResourceList>
