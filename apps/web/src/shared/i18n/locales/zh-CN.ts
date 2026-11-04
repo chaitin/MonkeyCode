@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖浏览器、计费与设置模块的中文文案。
- * [OUTPUT]: 提供中文界面资源、单操作技术详情分组与批次记录名称、内置专家悬停名称；专家切换保留任务，未知结果提供恢复说明，提供带会话归属的工具菜单与工作台布局操作，以及输入历史位置、前后浏览与返回空草稿提示。
+ * [OUTPUT]: 提供中文界面资源、单操作技术详情分组与批次记录名称、内置专家悬停名称；专家切换保留任务，未知结果提供恢复说明，提供带会话归属的工具菜单与工作台布局操作，以及输入历史位置、前后浏览与返回空草稿提示；输入框快捷键提示统一用「 · 」分隔；模型弹窗提供思考深度说明、上下文压缩说明与快满提示、压缩短按钮和执行中只看提示。
  * [POS]: 全局中文界面文案，聚合浏览器、计费与设置模块文本。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -352,6 +352,8 @@ export default {
     executionNoOutput: '无输出',
     executionStatus: { completed: '已完成', failed: '调用失败', running: '执行中', unfinished: '未完成' },
     thinkingDepth: '思考深度',
+    thinkingHint: '越深越慢，考虑越周全',
+    modelLocked: '任务执行中，结束后才能切换模型和思考深度',
     endedAt: '结束于 {{time}}',
     segmentEndedAt: '本段结束于 {{time}}',
     duration: { label: '用时 {{duration}}', hours: '{{count}}小时', minutes: '{{count}}分钟', seconds: '{{count}}秒', underSecond: '不到 1 秒' },
@@ -392,7 +394,7 @@ export default {
       skipped: '上下文未达到压缩阈值，无需压缩',
     },
     steer: { received: '补充指令 · 等待模型读取', applied: '补充指令', deferred: '补充指令 · 本轮未应用', receivedHint: '已加入本轮对话，等待下一次模型调用。', appliedHint: '已加入这次模型调用的输入，不代表指令中的任务已经完成。', deferredHint: '本轮在模型读取前已结束；消息已保留在对话中。', queued: '已送达，等待插入', waitModel: '当前回复结束后读取', waitTool: '等待「{{tool}}」完成', waitAgent: '等待子代理「{{task}}」完成', waitApproval: '处理审批后读取', waitQuestion: '回答提问后读取', waitCompact: '整理上下文后读取', goApproval: '去处理', goQuestion: '去回答' },
-    queue: { editing: '编辑中', editUnavailable: '这条消息已发送或删除，请刷新列表', editHint: 'Enter 保存修改，Esc 取消', cancelEdit: '取消编辑', finishEditing: '请先保存或取消当前编辑', reorderHint: '拖动排序，或聚焦后按 Alt + ↑ / ↓', title: '待发送', add: '加入待发送', hint: 'Enter 加入待发送，Esc 停止', paused: '已暂停', automatic: '按顺序自动发送', resume: '恢复', edit: '编辑', remove: '删除', up: '上移', down: '下移', sendNow: '立即发送', steerNow: '插入本轮', steerNowHint: '插入本轮：当前步骤完成后读取，不打断正在执行的操作', submitting: '正在提交…', uploading: '正在上传附件 {{sent}} / {{total}}', uploadingMany: '正在上传第 {{index}}/{{count}} 个附件 {{sent}} / {{total}}', uncertain: '发送结果待确认', uncertainHint: '上次提交未能确认结果，请先查看聊天记录，再删除或重发该条消息。', resend: '重发', editMessage: '编辑待发送消息' },
+    queue: { editing: '编辑中', editUnavailable: '这条消息已发送或删除，请刷新列表', editHint: 'Enter 保存修改 · Esc 取消', cancelEdit: '取消编辑', finishEditing: '请先保存或取消当前编辑', reorderHint: '拖动排序，或聚焦后按 Alt + ↑ / ↓', title: '待发送', add: '加入待发送', hint: 'Enter 加入待发送 · Esc 停止', paused: '已暂停', automatic: '按顺序自动发送', resume: '恢复', edit: '编辑', remove: '删除', up: '上移', down: '下移', sendNow: '立即发送', steerNow: '插入本轮', steerNowHint: '插入本轮：当前步骤完成后读取，不打断正在执行的操作', submitting: '正在提交…', uploading: '正在上传附件 {{sent}} / {{total}}', uploadingMany: '正在上传第 {{index}}/{{count}} 个附件 {{sent}} / {{total}}', uncertain: '发送结果待确认', uncertainHint: '上次提交未能确认结果，请先查看聊天记录，再删除或重发该条消息。', resend: '重发', editMessage: '编辑待发送消息' },
     cancel: '停止',
     attach: '附件',
     plan: '计划',
@@ -400,6 +402,9 @@ export default {
     loading: '正在加载…',
     notFound: '会话不存在或已被删除',
     context: '上下文',
+    contextCompactHint: '压缩会用摘要替换较早的对话，释放空间',
+    contextAlmostFull: '快满了，压缩后可以继续长对话',
+    compactShort: '压缩',
     permissionTitle: '需要允许此操作',
     permissionDetails: '查看详情',
     permissionSubmitting: '正在提交…',
@@ -531,9 +536,6 @@ export default {
       directory_invalid: '附件目录不可用，请检查工作区中的 .monkeyai/uploads 目录',
     },
     contextLabel: '上下文：已用 {{used}} / 容量 {{size}} tokens',
-    contextUsed: '已用 tokens',
-    contextRemaining: '剩余 tokens',
-    contextWindow: '上下文容量',
     contextHint: '会话最近一次统计的用量，不含当前草稿。',
     compact: '压缩上下文',
     compactHint: '用摘要替换较早的对话，释放上下文空间；也可以输入 /compact',

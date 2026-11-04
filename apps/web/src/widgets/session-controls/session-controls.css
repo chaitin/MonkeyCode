@@ -1,14 +1,25 @@
 /*
- * [INPUT]: 依赖全局设计变量、composer 菜单基础样式、共享搜索外壳与 SessionControls 的状态属性。
- * [OUTPUT]: 提供统一模型入口、用途页签、归属列表、共享所有者列与团队倍率；各分类共用弹层高度，列表独立滚动。
+ * [INPUT]: 依赖全局设计变量、命名主题的 emboss 表面与阴影变量、composer 菜单基础样式、共享搜索外壳与 SessionControls 的状态属性。
+ * [OUTPUT]: 提供统一模型入口、用途页签、归属列表、共享所有者列与团队倍率；工具栏只显示模型名，上下文到 80% 亮警示色小点、用满变红。弹窗 340px：列表在上独立滚动，空间不足时整窗滚动，底部设置不与列表重叠；依次提供思考深度、上下文与压缩、管理模型；只看态顶部说明原因。
  * [POS]: widgets/session-controls 的专属样式，由 SessionControls 导入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 
-/* -- 工具栏：名称按可用宽度截断，当前思考深度作为弱提示。 -- */
+/* -- 工具栏：只放模型名，按可用宽度截断；上下文到 80% 时名字后面亮一个警示色小点，用满变红。 -- */
 .composer-model {
   flex-shrink: 0;
   max-width: 16em;
+}
+.composer-model-alert {
+  flex-shrink: 0;
+  width: 6px;
+  height: 6px;
+  margin-left: -1px;
+  border-radius: 50%;
+  background: var(--composer-warning);
+}
+.composer-model[data-context-level='full'] .composer-model-alert {
+  background: var(--destructive);
 }
 .composer-model[aria-disabled='true'] {
   opacity: 0.5;
@@ -25,17 +36,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.composer-model-depth {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  flex-shrink: 0;
-  color: var(--muted-foreground);
-}
-.composer-model-depth::before {
-  content: '·';
-  opacity: 0.6;
-}
 .composer-model-rate {
   flex-shrink: 0;
   white-space: nowrap;
@@ -45,16 +45,25 @@
   text-align: right;
 }
 
-/* -- 弹层：三列网格，末列由团队倍率或共享所有者占用，我的模型名称跨到行尾。 -- */
+/* -- 弹层：列表在上，当前模型的设置在下（离工具栏最近）。高度随内容，最多到可用高度，列表先收。
+      列表是三列网格，末列由团队倍率或共享所有者占用，我的模型名称跨到行尾。 -- */
 .composer-menu.composer-model-menu {
   display: flex;
   flex-direction: column;
-  width: 320px;
+  width: 340px;
   max-width: calc(100vw - 16px);
-  height: min(360px, var(--available-height));
+  max-height: min(600px, var(--available-height));
   padding: 6px;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
+  /* 列表到边界后可继续滚动整窗；整窗到边界时不带动背后的页面。 */
+  overscroll-behavior: contain;
   color-scheme: light;
+}
+/* 弹窗从底部往上长：有对话、图片、视频页签时高度固定，图片和视频没有底部两块，由列表补上；
+   否则切换分类时页签会跟着上下跳，正好跳到光标底下。 */
+.composer-menu.composer-model-menu[data-kinds] {
+  height: min(560px, var(--available-height));
 }
 .dark .composer-menu.composer-model-menu {
   color-scheme: dark;
@@ -62,10 +71,14 @@
 .composer-model-categories,
 .composer-model-category {
   display: flex;
-  flex: 1;
+  flex: 1 1 auto;
   flex-direction: column;
-  min-height: 0;
+  /* 保留页签、搜索与列表的最小内容高度；空间不足时由整窗滚动，不能把内部内容挤到设置区。 */
+  min-height: auto;
   gap: 0;
+}
+.composer-model-kind-switch {
+  flex-shrink: 0;
 }
 .composer-model-menu .composer-model-tabs {
   flex-shrink: 0;
@@ -79,14 +92,18 @@
   border-color: var(--ring);
 }
 .composer-model-list {
-  flex: 1;
-  min-height: 0;
+  /* 不把长列表的内容高度传给外层最小高度；模型只在自己的视口内滚动。 */
+  flex: 1 1 0;
+  min-height: 112px;
   overflow-x: hidden;
   overflow-y: auto;
-  overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: color-mix(in oklab, var(--foreground) 25%, transparent) transparent;
   overflow-anchor: none;
+}
+.composer-model-menu:not([data-kinds]) .composer-model-list {
+  flex-basis: auto;
+  max-height: 288px;
 }
 .composer-model-list > [data-slot='dropdown-menu-radio-group'] {
   display: grid;
@@ -151,43 +168,175 @@
   color: var(--muted-foreground);
   text-align: right;
 }
-.composer-model-footer {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 2px;
+/* -- 只看态（任务执行中、应用设置中）：能查看用量，不能切换；顶部一句说明原因。 -- */
+.composer-model-locked {
   flex-shrink: 0;
-  margin-top: 4px;
-  padding-top: 4px;
-  border-top: 1px solid var(--border);
+  margin: 2px 4px 6px;
+  padding: 6px 9px;
+  border-radius: 9px;
+  background: var(--muted);
+  color: var(--muted-foreground);
+  font-size: var(--text-xs);
+  line-height: 1.45;
 }
-.composer-model-footer [role='menuitem'] {
+
+/* -- 当前模型怎么用：思考深度与上下文各占一段，细线分隔，标题小字在左、说明或数值在右。 -- */
+.composer-menu .composer-model-divider {
+  flex-shrink: 0;
+  margin: 6px 4px;
+  background: color-mix(in oklab, var(--border) 70%, transparent);
+}
+.composer-model-section {
+  flex-shrink: 0;
+  padding: 2px 9px 6px;
+}
+.composer-model-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  margin-bottom: 8px;
+  font-size: var(--text-xs);
+  color: var(--muted-foreground);
+}
+.composer-menu .composer-model-section-head [data-slot='dropdown-menu-label'] {
+  flex-shrink: 0;
+  padding: 0;
+  font-size: var(--text-sm);
+  color: var(--foreground);
+}
+.composer-model-section-head > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 思考深度：一排分段按钮，选中的那段浮起；「关闭」和各档之间隔一条细线。 */
+.composer-thinking-options {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 9px;
+  background: var(--emboss-well, var(--muted));
+  box-shadow: var(--emboss-inset-sm, none);
+}
+.composer-menu .composer-thinking-options [data-slot='dropdown-menu-radio-item'].composer-thinking-option {
+  flex: 1 1 0;
+  justify-content: center;
+  min-width: 0;
+  min-height: 28px;
+  padding: 0 4px;
+  border-radius: 7px;
+  color: var(--muted-foreground);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+.composer-menu .composer-thinking-options [data-slot='dropdown-menu-radio-item'].composer-thinking-option:is(:hover, :focus-visible, [data-highlighted]) {
+  background: color-mix(in oklab, var(--background) 55%, transparent);
+  color: var(--foreground);
+}
+.composer-menu .composer-thinking-options [data-slot='dropdown-menu-radio-item'].composer-thinking-option[aria-checked='true'] {
+  background: var(--emboss-control, var(--background));
+  color: var(--foreground);
+  font-weight: var(--weight-medium);
+  box-shadow: var(--emboss-raise-sm, 0 1px 2px rgb(0 0 0 / 8%));
+}
+.dark .composer-menu .composer-thinking-options [data-slot='dropdown-menu-radio-item'].composer-thinking-option[aria-checked='true'] {
+  background: var(--emboss-control, color-mix(in oklab, var(--foreground) 14%, transparent));
+  box-shadow: var(--emboss-raise-sm, none);
+}
+.composer-thinking-option [data-slot='dropdown-menu-radio-item-indicator'] {
+  display: none;
+}
+.composer-thinking-option[data-off] {
+  flex: 0 0 auto;
+  padding-inline: 10px;
+}
+.composer-thinking-option[data-off] + .composer-thinking-option {
+  margin-left: 5px;
+}
+.composer-thinking-option[data-off] + .composer-thinking-option::before {
+  content: '';
+  position: absolute;
+  left: -4px;
+  top: 7px;
+  bottom: 7px;
+  width: 1px;
+  background: color-mix(in oklab, var(--foreground) 12%, transparent);
+}
+
+/* 上下文：数值在标题右侧，下面一条 4px 细进度条，再下面一句说明和「压缩」。到 80% 变警示色，用满变红。 */
+.composer-model-context-value {
+  font-variant-numeric: tabular-nums;
+}
+.composer-model-context-usage[data-level='high'] .composer-model-context-value {
+  color: var(--composer-warning);
+}
+.composer-model-context-usage[data-level='full'] .composer-model-context-value {
+  color: var(--destructive);
+}
+.composer-model-meter {
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: color-mix(in oklab, var(--foreground) 8%, transparent);
+}
+.composer-model-meter > i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: color-mix(in oklab, var(--foreground) 62%, transparent);
+}
+.composer-model-context-usage[data-level='high'] .composer-model-meter > i {
+  background: var(--composer-warning);
+}
+.composer-model-context-usage[data-level='full'] .composer-model-meter > i {
+  background: var(--destructive);
+}
+.composer-model-context-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  margin-top: 6px;
+  font-size: var(--text-xs);
+  color: var(--muted-foreground);
+}
+.composer-model-context-foot > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.composer-menu .composer-model-context-foot [data-slot='dropdown-menu-item'].composer-model-compact {
+  flex-shrink: 0;
+  min-height: 24px;
+  padding: 0 6px;
+  border-radius: 6px;
+  color: var(--foreground);
+  font-size: var(--text-xs);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: color-mix(in oklab, var(--foreground) 35%, transparent);
+}
+
+.composer-menu .composer-model-context-foot [data-slot='dropdown-menu-item'].composer-model-compact[data-disabled] {
+  opacity: 0.45;
+  text-decoration-color: transparent;
+}
+
+/* 管理模型：最底部一行次要入口，齿轮图标加浅色字。 */
+.composer-menu [data-slot='dropdown-menu-item'].composer-model-manage {
+  flex-shrink: 0;
+  min-height: 32px;
   color: var(--muted-foreground);
   font-size: var(--text-xs);
 }
-.composer-model-thinking {
-  min-width: 0;
-}
-.composer-model-thinking-value {
-  margin-left: auto;
-  color: var(--foreground);
-}
-.composer-menu .composer-model-thinking > svg:last-child {
-  margin-left: 0;
-}
-.composer-model-manage {
-  flex-shrink: 0;
-}
-.composer-menu.composer-thinking-menu {
-  width: 174px;
-}
 
-/* -- 窄栏：档位与 composer.css 的收缩阶梯对齐。思考深度在菜单顶部仍可见，先于授权文字让位；基础规则在本文件靠前，这里才能盖住。 -- */
-@container composer (max-width: 760px) {
-  .composer-model-depth {
-    display: none;
-  }
-}
+/* -- 窄栏：档位与 composer.css 的收缩阶梯对齐；基础规则在本文件靠前，这里才能盖住。 -- */
 @container composer (max-width: 360px) {
   .composer-model {
     padding-inline: 5px;

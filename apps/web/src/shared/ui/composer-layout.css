@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖输入框的显式 appearance、展开与历史浏览状态、换算到 fixed 包含块的内容区边界与圆角，以及全局设计变量。
- * [OUTPUT]: 提供顶部内容行、实时画布选区提示、选区叉按钮不收缩、选中容器条单行外框高 28px，画布外观、展开浮层和缩略图布局，新建任务保留项目选择底栏，工具栏按卡片宽度适配。所有输入框都没有顶部回形针，附件由加号菜单添加，顶部内容行只在有附件、类型标签、画布选区或编辑提示时出现；首页细节由 home.css 覆盖。已有对话（普通与设计会话）和创建任务同一张卡片：默认主题 20px 圆角、柔和投影、浅色失焦细边与聚焦加深边线；正文两行起、左缘 20px 与加号图标成一列，展开按钮只在悬停、键盘聚焦或已展开时出现（触屏常显）；加号、设计风格、设计系统统一 32px 点击区和 16px 图标，专家常规字重、20px 头像；设计风格和设计系统（创建任务与已有对话共用）未选时只留图标，选好后显示缩略图或色板；窄栏（卡片 420px 以下）图标按钮收到 28px 且整颗保留，330px 以下收起上下文饼图（告警时仍显示）让模型名完整，300px 以下去掉模型箭头，模型名仍放不下才截断；快捷键提示仍在卡片外。附件缩略图另起一行并与正文左对齐。
+ * [OUTPUT]: 提供顶部内容行、实时画布选区提示、选区叉按钮不收缩、选中容器条单行外框高 28px，画布外观、展开浮层和缩略图布局，新建任务保留项目选择底栏，工具栏按卡片宽度适配。所有输入框都没有顶部回形针，附件由加号菜单添加，顶部内容行只在有附件、类型标签、画布选区或编辑提示时出现；首页细节由 home.css 覆盖。已有对话（普通与设计会话）和创建任务同一张卡片：默认主题 20px 圆角、柔和投影、浅色失焦细边与聚焦加深边线；正文两行起、左缘 20px 与加号图标成一列，编辑待发送消息的提示和待发送队列（「待发送」与拖动把手）也落在这一列；展开按钮只在悬停、键盘聚焦或已展开时出现（触屏常显）；加号、设计风格、设计系统统一 32px 点击区和 16px 图标，专家常规字重、20px 头像；设计风格和设计系统（创建任务与已有对话共用）未选时只留图标，选好后显示缩略图或色板；工具栏左侧图标任何宽度都整颗保留，模型名不设上限、放不下才截断；窄栏（卡片 420px 以下）图标按钮收到 28px，300px 以下去掉模型箭头；快捷键提示仍在卡片外。附件缩略图另起一行并与正文左对齐。
  * [POS]: 共享 composer.css 导入的输入区域布局；队列独立于展开和附件按钮的定位区域。历史浏览提示在画布和窄栏中保持可见，长文案允许换行。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -204,9 +204,34 @@
 :root.dark:not([data-theme]):not([data-custom-background]) .chat-column > .conversation-composer[data-canvas-layout]:not([data-new-session]):not([data-expanded]) .composer-frame:focus-within {
   border-color: rgb(255 255 255 / 22%);
 }
-/* 工具栏：加号图标左缘和正文第一个字对齐，发送按钮离右边与底边同为 10px。 */
+/* 工具栏：加号图标左缘和正文第一个字对齐，发送按钮离右边与底边同为 10px。
+   左侧图标任何宽度都整颗保留；模型名不设固定上限，宽栏完整显示，只在真的放不下时才截断。 */
 .chat-column > .conversation-composer:not([data-new-session]) .composer-toolbar {
   padding: 4px 10px 10px;
+}
+.chat-column > .conversation-composer:not([data-new-session]) .composer-tools {
+  flex: 0 0 auto;
+}
+.chat-column > .conversation-composer:not([data-new-session]) .composer-actions {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-left: auto;
+}
+.chat-column > .conversation-composer:not([data-new-session]) .composer-model-context {
+  min-width: 0;
+}
+.chat-column > .conversation-composer:not([data-new-session]) .composer-toolbar .composer-model {
+  flex-shrink: 1;
+  min-width: 3em;
+  max-width: none;
+}
+/* 编辑待发送消息的提示与正文同一左缘：顶部内容行已有 20px 内边距，不再叠加提示自带的缩进。 */
+.chat-column > .conversation-composer:not([data-new-session]) .composer-editing {
+  padding: 0;
+}
+/* 待发送队列：「待发送」的字和拖动把手的点都落在正文那一列（20px）。 */
+.chat-column > .conversation-composer:not([data-new-session]) .pending-list {
+  padding-left: 17px;
 }
 /* 线条图标统一 16px：加号、设计风格、设计系统同一尺寸，点击区域 32px。 */
 .chat-column > .conversation-composer:not([data-new-session]) .composer-toolbar .composer-options {
@@ -256,17 +281,13 @@
 :is(.new-session-entry, .chat-column) > .conversation-composer .design-resource-picker[data-compact][data-selected] .design-resource-trigger:not(:has(.design-resource-selected-preview, .design-resource-selected-colors)) .design-resource-compact-icon {
   display: block;
 }
-/* 窄栏（设计侧栏拉到最窄）接着 composer.css 的收缩阶梯：专家名已收起、设计入口已是图标后，图标按钮收到 28px，
-   左侧图标整颗保留，不再被裁掉半个。再窄先收起上下文饼图（用量告警时仍显示），让模型名完整；
+/* 窄栏（设计侧栏拉到最窄）接着 composer.css 的收缩阶梯：专家名已收起、设计入口已是图标后，图标按钮收到 28px；
    最窄时去掉模型的下拉箭头和多余间距，模型名仍放不下才截断。 */
 @container composer (max-width: 420px) {
   .chat-column > .conversation-composer:not([data-new-session]) .composer-toolbar {
     padding: 4px 8px 8px;
   }
-  .chat-column > .conversation-composer:not([data-new-session]) .composer-tools {
-    flex: 0 0 auto;
-  }
-  .chat-column > .conversation-composer:not([data-new-session]) .composer-toolbar :is(.composer-options, .composer-permission, .composer-context) {
+  .chat-column > .conversation-composer:not([data-new-session]) .composer-toolbar :is(.composer-options, .composer-permission) {
     width: 28px;
   }
   .chat-column > .conversation-composer:not([data-new-session]) .composer-toolbar .composer-expert {
@@ -278,9 +299,6 @@
     min-width: 28px;
   }
   .chat-column > .conversation-composer:not([data-new-session]) .composer-actions {
-    flex: 0 1 auto;
-    min-width: 0;
-    margin-left: auto;
     gap: 2px;
   }
   .chat-column > .conversation-composer:not([data-new-session]) .composer-model-context {
@@ -288,14 +306,7 @@
     padding: 0;
   }
   .chat-column > .conversation-composer:not([data-new-session]) .composer-toolbar .composer-model {
-    flex-shrink: 1;
-    min-width: 3em;
     padding-inline: 6px;
-  }
-}
-@container composer (max-width: 330px) {
-  .chat-column > .conversation-composer:not([data-new-session]) .composer-context:not([data-level]) {
-    display: none;
   }
 }
 @container composer (max-width: 300px) {

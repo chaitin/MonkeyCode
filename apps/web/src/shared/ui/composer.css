@@ -459,7 +459,7 @@ button.composer-options:is(:hover, [aria-expanded='true'], [data-popup-open]) {
 .composer-model-context {
   display: flex;
   align-items: center;
-  /* 圆环没有文字，前面放任何分隔符都像黏上去的附属物；按工具栏其它按钮的 4px 间距等距摆放即可 */
+  /* 只放模型入口（思考深度与上下文用量在模型弹窗里）；按工具栏其它按钮的 4px 间距等距摆放 */
   gap: 4px;
   flex: 0 1 auto;
   min-width: 0;
@@ -618,7 +618,7 @@ button.composer-options:is(:hover, [aria-expanded='true'], [data-popup-open]) {
   min-width: 0;
 }
 /* 工具栏是次级控件：Button 基类的 500 + 前景色在 12px 上显得又黑又实。统一 400 + 次级灰，
-   hover / 展开时回到前景色，发送按钮保持唯一重点。颜色走变量，完全信任的警示色和上下文用量的告警色照常覆盖。 */
+   hover / 展开时回到前景色，发送按钮保持唯一重点。颜色走变量，完全信任的警示色照常覆盖。 */
 .composer-toolbar .composer-tool {
   font-weight: var(--weight-regular);
   color: var(--composer-tool-fg, var(--muted-foreground));
@@ -711,16 +711,6 @@ button.composer-expert > .composer-expert-avatar {
 
 .composer-permission[data-mode='bypassPermissions'] {
   color: var(--composer-warning);
-}
-
-.composer-context {
-  font-variant-numeric: tabular-nums;
-}
-.composer-context[data-level='high'] {
-  color: var(--composer-warning);
-}
-.composer-context[data-level='full'] {
-  color: var(--destructive);
 }
 
 .composer-menu {
@@ -871,42 +861,6 @@ button.composer-expert > .composer-expert-avatar {
   line-height: 1.45;
   white-space: normal;
 }
-.composer-context-detail {
-  display: block;
-  width: 220px;
-  padding: 12px 14px;
-}
-.composer-context-heading {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 9px;
-  font-weight: var(--weight-medium);
-}
-.composer-context-heading > span:last-child {
-  opacity: 0.65;
-  font-variant-numeric: tabular-nums;
-}
-.composer-context-detail dl > div {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  margin: 3px 0;
-}
-.composer-context-detail dt {
-  opacity: 0.65;
-}
-.composer-context-detail dd {
-  font-variant-numeric: tabular-nums;
-}
-.composer-context-detail p {
-  margin-top: 9px;
-  padding-top: 8px;
-  border-top: 1px solid color-mix(in oklab, var(--background) 15%, transparent);
-  font-size: var(--text-xs);
-  opacity: 0.6;
-}
-
 .composer-attachments {
   display: flex;
   flex-wrap: wrap;
@@ -969,7 +923,7 @@ button.composer-expert > .composer-expert-avatar {
 }
 
 /*
- * 窄栏收缩阶梯：按信息价值决定谁先让位。发送、「+」、授权图标和上下文圆环永不收；
+ * 窄栏收缩阶梯：按信息价值决定谁先让位。发送、「+」和授权图标永不收；
  * 模型名不再为左边的文字让位；放不下时先缩短专家名，再把设计入口收成图标；
  * 更多操作和权限模式始终只留图标；专家头像比名字重要；对话栏放不下整排文字时，760 起把设计风格和设计系统收成图标，模型名不再被挤成一个字。
  */

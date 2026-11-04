@@ -270,7 +270,7 @@ test('创建任务的展开按钮只在悬停、键盘聚焦或已展开时出�
   }
 })
 
-test('创建任务的专家显示常规字重的名字，加号与设计参数图标同尺寸，模型名和思考深度不被截断', () => {
+test('创建任务的专家显示常规字重的名字，加号与设计参数图标同尺寸，模型名不被截断', () => {
   const css = readFileSync(new URL('../src/pages/home.css', import.meta.url), 'utf8')
   assert.doesNotMatch(css, /\.composer-expert-name[^{}]*\{[^}]*display:\s*none/, '专家名不再被首页收掉，只按窄栏规则让位')
   assert.match(css, /\.new-session-entry \.composer-toolbar \.composer-expert \{[^}]*height:\s*32px;[^}]*font-size:\s*var\(--text-sm\);\s*font-weight:\s*var\(--weight-regular\);/s, '专家名常规字重，不压过正文')
@@ -279,7 +279,7 @@ test('创建任务的专家显示常规字重的名字，加号与设计参数�
   assert.doesNotMatch(css, /\.design-resource-picker\[data-compact\]/, '设计风格和设计系统不再由首页单独压成图标，选好后显示缩略图或色板')
   assert.match(css, /\.new-session-entry \.composer-model \{\s*max-width:\s*none;/)
   assert.match(css, /\.new-session-entry \.composer-model-name \{[^}]*overflow:\s*visible;/s)
-  assert.match(css, /\.new-session-entry \.composer-model-depth \{\s*display:\s*inline-flex;/)
+  assert.doesNotMatch(css, /composer-model-depth/, '思考深度在模型弹窗里，工具栏只放模型名')
 })
 
 test('首页自上而下是标题、任务卡片、分类，出现设计案例时不改标题和输入框的位置', () => {
@@ -442,7 +442,7 @@ test('设计专家的设计风格和设计系统（创建任务与已有对话�
   assert.match(section, /\.design-resource-trigger \{\s*height: 32px;\s*min-width: 32px;/, '选好后按钮高度与加号同为 32px')
 })
 
-test('窄栏里工具栏图标整颗保留：先收到 28px，再收起上下文饼图让模型名完整，最窄时去掉模型箭头，模型名仍放不下才截断', () => {
+test('工具栏左侧图标整颗保留，模型名宽栏完整、放不下才截断；窄栏先收到 28px，最窄时去掉模型箭头', () => {
   const block = (width: number) => {
     const start = composerCss.indexOf(`@container composer (max-width: ${width}px) {\n  .chat-column > .conversation-composer:not([data-new-session])`)
     assert.ok(start >= 0, `${width}px 窄栏规则`)
@@ -454,11 +454,21 @@ test('窄栏里工具栏图标整颗保留：先收到 28px，再收起上下文
     return composerCss.slice(start, index + 1)
   }
   const scope = '.chat-column > .conversation-composer:not([data-new-session])'
+  const section = composerCss.slice(composerCss.indexOf('/* -- 已有对话：和创建任务同一张卡片'), composerCss.indexOf('/* 窄栏（设计侧栏拉到最窄）'))
+  assert.ok(section.includes(`${scope} .composer-tools {\n  flex: 0 0 auto;`), '任何宽度下左侧图标都不被压缩裁掉')
+  assert.ok(section.includes(`${scope} .composer-actions {\n  flex: 0 1 auto;\n  min-width: 0;\n  margin-left: auto;`), '右侧一组靠右，可以让模型名收缩')
+  assert.ok(section.includes(`${scope} .composer-toolbar .composer-model {\n  flex-shrink: 1;\n  min-width: 3em;\n  max-width: none;`), '宽栏完整显示模型名，放不下才截断，至少留几个字')
   const compact = block(420)
-  assert.ok(compact.includes(`${scope} .composer-tools {\n    flex: 0 0 auto;`), '左侧图标不再被压缩裁掉')
-  assert.ok(compact.includes(`${scope} .composer-toolbar :is(.composer-options, .composer-permission, .composer-context) {\n    width: 28px;`))
-  assert.match(compact, /\.composer-actions \{\s*flex: 0 1 auto;\s*min-width: 0;\s*margin-left: auto;/, '右侧一组靠右，可以让模型名收缩')
-  assert.match(compact, /\.composer-toolbar \.composer-model \{\s*flex-shrink: 1;\s*min-width: 3em;/, '模型名最后才截断，至少留几个字')
-  assert.ok(block(330).includes(`${scope} .composer-context:not([data-level]) {\n    display: none;`), '用量告警时饼图仍显示')
+  assert.ok(compact.includes(`${scope} .composer-toolbar :is(.composer-options, .composer-permission) {\n    width: 28px;`))
+  assert.doesNotMatch(composerCss, /composer-context\b/, '上下文用量在模型弹窗里，工具栏没有单独的用量图标')
   assert.ok(block(300).includes(`${scope} .composer-model-chevron {\n    display: none;`), '最窄时去掉模型下拉箭头')
+})
+
+test('编辑待发送消息的提示和待发送队列都与正文同一左缘', () => {
+  const scope = '.chat-column > .conversation-composer:not([data-new-session])'
+  assert.ok(composerCss.includes(`${scope} .composer-editing {\n  padding: 0;`), '顶部内容行已有 20px 内边距，提示不再自带缩进')
+  assert.ok(composerCss.includes(`${scope} .pending-list {\n  padding-left: 17px;`), '拖动把手的点落在正文那一列')
+  const pending = readFileSync(new URL('../src/features/sessions/pending-messages.css', import.meta.url), 'utf8')
+  assert.match(pending, /\.pending-header \{[^}]*padding: 0 14px 3px;/, '「待发送」标签自带 6px 内边距，字落在正文那一列')
+  assert.match(pending, /\.pending-grip \{[^}]*width: 15px;/)
 })

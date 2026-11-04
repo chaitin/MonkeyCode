@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖中文资源键结构和模块英文文案。
- * [OUTPUT]: 提供英文界面资源、单操作技术详情分组与批次记录名称、内置专家悬停名称；专家切换保留任务，未知结果提供恢复说明，提供带会话归属的工具菜单与工作台布局操作，以及输入历史位置、前后浏览与返回空草稿提示。
+ * [OUTPUT]: 提供英文界面资源、单操作技术详情分组与批次记录名称、内置专家悬停名称；专家切换保留任务，未知结果提供恢复说明，提供带会话归属的工具菜单与工作台布局操作，以及输入历史位置、前后浏览与返回空草稿提示；输入框快捷键提示统一用「 · 」分隔；模型弹窗提供思考深度说明、上下文压缩说明与快满提示、压缩短按钮和执行中只看提示。
  * [POS]: 与中文资源键结构保持一致的英文界面文案。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -373,6 +373,8 @@ export default {
     executionNoOutput: 'No output',
     executionStatus: { completed: 'Completed', failed: 'Call failed', running: 'Running', unfinished: 'Unfinished' },
     thinkingDepth: 'Thinking depth',
+    thinkingHint: 'Deeper is slower but more thorough',
+    modelLocked: 'A task is running. Switch models or thinking depth after it finishes.',
     endedAt: 'Ended {{time}}',
     segmentEndedAt: 'This segment ended {{time}}',
     duration: { label: 'Took {{duration}}', hours: '{{count}}h', minutes: '{{count}}m', seconds: '{{count}}s', underSecond: 'under 1s' },
@@ -413,7 +415,7 @@ export default {
       skipped: 'Context is below the compaction threshold; nothing to compact',
     },
     steer: { received: 'Steer · waiting for the model', applied: 'Steer', deferred: 'Steer · not applied this turn', receivedHint: 'Added to this turn, waiting for the next model call.', appliedHint: 'Included in this model call’s input. This does not mean the requested work is complete.', deferredHint: 'The turn ended before the model read this message. It remains in the conversation.', queued: 'Delivered, waiting to be inserted', waitModel: 'Read after the current reply', waitTool: 'Waiting for “{{tool}}” to finish', waitAgent: 'Waiting for subagent “{{task}}” to finish', waitApproval: 'Read after you handle the approval', waitQuestion: 'Read after you answer the question', waitCompact: 'Read after the context is compacted', goApproval: 'Review', goQuestion: 'Answer' },
-    queue: { editing: 'Editing', editUnavailable: 'This message was sent or deleted. Refresh the queue.', editHint: 'Enter to save, Esc to cancel', cancelEdit: 'Cancel editing', finishEditing: 'Save or cancel the current edit first', reorderHint: 'Drag to reorder, or focus and press Alt + ↑ / ↓', title: 'Queued messages', add: 'Add to queue', hint: 'Enter to queue, Esc to stop', paused: 'Paused', automatic: 'Sending in order', resume: 'Resume', edit: 'Edit', remove: 'Delete', up: 'Move up', down: 'Move down', sendNow: 'Send now', steerNow: 'Insert into this turn', steerNowHint: 'Insert into this turn: read after the current step, without interrupting it', submitting: 'Submitting…', uploading: 'Uploading attachment {{sent}} / {{total}}', uploadingMany: 'Uploading attachment {{index}}/{{count}}: {{sent}} / {{total}}', uncertain: 'Delivery unconfirmed', uncertainHint: 'The last submission could not be confirmed. Check the conversation before deleting or resending it.', resend: 'Resend', editMessage: 'Edit queued message' },
+    queue: { editing: 'Editing', editUnavailable: 'This message was sent or deleted. Refresh the queue.', editHint: 'Enter to save · Esc to cancel', cancelEdit: 'Cancel editing', finishEditing: 'Save or cancel the current edit first', reorderHint: 'Drag to reorder, or focus and press Alt + ↑ / ↓', title: 'Queued messages', add: 'Add to queue', hint: 'Enter to queue · Esc to stop', paused: 'Paused', automatic: 'Sending in order', resume: 'Resume', edit: 'Edit', remove: 'Delete', up: 'Move up', down: 'Move down', sendNow: 'Send now', steerNow: 'Insert into this turn', steerNowHint: 'Insert into this turn: read after the current step, without interrupting it', submitting: 'Submitting…', uploading: 'Uploading attachment {{sent}} / {{total}}', uploadingMany: 'Uploading attachment {{index}}/{{count}}: {{sent}} / {{total}}', uncertain: 'Delivery unconfirmed', uncertainHint: 'The last submission could not be confirmed. Check the conversation before deleting or resending it.', resend: 'Resend', editMessage: 'Edit queued message' },
     cancel: 'Stop',
     attach: 'Attach',
     plan: 'Plan',
@@ -421,6 +423,9 @@ export default {
     loading: 'Loading…',
     notFound: 'Session not found or deleted',
     context: 'Context',
+    contextCompactHint: 'Compacting replaces earlier turns with a summary',
+    contextAlmostFull: 'Almost full. Compact to keep the conversation going',
+    compactShort: 'Compact',
     permissionTitle: 'This action needs your approval',
     permissionDetails: 'View details',
     permissionSubmitting: 'Submitting…',
@@ -553,9 +558,6 @@ export default {
       directory_invalid: 'The attachment folder is unavailable. Check .monkeyai/uploads in the workspace.',
     },
     contextLabel: 'Context: {{used}} used / {{size}} tokens',
-    contextUsed: 'Tokens used',
-    contextRemaining: 'Tokens remaining',
-    contextWindow: 'Context capacity',
     contextHint: 'Latest context usage, excluding your draft.',
     compact: 'Compact context',
     compactHint: 'Replace earlier conversation with a summary to free up context; you can also type /compact',

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实首页、会话页和统一模型菜单，生产 CSS 与本机 Chromium。
- * [OUTPUT]: 验证四主题与窄窗中的分类、搜索聚焦无内框、独立选择、键盘操作、弹层边界与跨分类滚动重置。
+ * [OUTPUT]: 验证四主题与窄窗中的分类、搜索聚焦无内框、独立选择、键盘操作、弹层边界与跨分类滚动重置；命名主题不压缩菜单高度或抹掉深度选中底色；深度与模型高亮互不串用，真实滚轮可滚到底，矮窗中底部设置不重叠且可达。
  * [POS]: node apps/web/test/session-controls.browser.mjs；复用隔离预览，截图写临时目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -45,7 +45,21 @@ try {
     await menu.waitFor()
     assert.deepEqual(await menu.getByRole('tab').allTextContents(), ['对话', '图片', '视频'])
     assert.equal(await menu.getByRole('tab', { name: '对话', exact: true }).getAttribute('aria-selected'), 'true')
+    const panel = menu.getByRole('tabpanel')
+    assert.equal(await menu.getByRole('tab', { selected: true }).getAttribute('aria-controls'), await panel.getAttribute('id'))
+    assert.equal(await panel.getAttribute('aria-labelledby'), await menu.getByRole('tab', { selected: true }).getAttribute('id'))
     await contained()
+    const geometry = await menu.evaluate(el => ({ height: el.getBoundingClientRect().height, available: parseFloat(getComputedStyle(el).getPropertyValue('--available-height')), innerHeight: el.clientHeight, scrollHeight: el.scrollHeight }))
+    assert.ok(Math.abs(geometry.height - Math.min(560, geometry.available)) <= 1, `${theme}：模型菜单按可用高度展开，不套普通菜单的 320px 上限；${JSON.stringify(geometry)}`)
+    if (geometry.height >= 440) assert.ok(geometry.scrollHeight <= geometry.innerHeight + 1, `${theme}：空间足够时只滚动模型列表，不出现外层滚动条`)
+    const selectionColors = await menu.locator('.composer-thinking-options').evaluate(el => ({
+      group: getComputedStyle(el).backgroundColor,
+      selected: getComputedStyle(el.querySelector('[aria-checked="true"]')).backgroundColor,
+      unselected: getComputedStyle(el.querySelector('[aria-checked="false"]')).backgroundColor,
+    }))
+    assert.notEqual(selectionColors.selected, 'rgba(0, 0, 0, 0)', `${theme}：深度选中底色不能透明`)
+    assert.notEqual(selectionColors.selected, selectionColors.group, `${theme}：深度选中态必须与分段底板区分`)
+    assert.notEqual(selectionColors.selected, selectionColors.unselected, `${theme}：选中与未选中深度不能只有字重不同`)
     await page.screenshot({ path: join(output, `${scene}-${theme}-${width}-chat.png`) })
     const field = menu.locator('.composer-model-search')
     const rest = await field.boundingBox()
@@ -58,6 +72,10 @@ try {
     })
     assert.deepEqual(innerStyle, { border: '0px', shadow: 'none', background: 'rgba(0, 0, 0, 0)', outline: 'none' }, '输入只承担文字，焦点由整个外壳表示')
     await page.screenshot({ path: join(output, `${scene}-${theme}-${width}-search-focused.png`) })
+    await field.locator('input').press('ArrowDown')
+    await page.keyboard.press('ArrowDown')
+    assert.equal(await menu.locator('.composer-menu-model-row').nth(1).evaluate(el => el === document.activeElement), true, '方向键在模型列表按顺序移动')
+    assert.equal(await menu.locator('.composer-thinking-option[data-highlighted]').count(), 0, '浏览模型不高亮深度按钮')
     await menu.getByRole('tab', { name: '图片', exact: true }).click()
     assert.equal(await menu.locator('.composer-model-thinking').count(), 0)
     assert.equal(await menu.getByRole('menuitemradio', { checked: true }).textContent(), 'Agnes Image')
@@ -79,16 +97,31 @@ try {
     await menu.getByRole('tab', { name: '图片', exact: true }).focus()
     await page.keyboard.press('ArrowRight')
     assert.equal(await menu.getByRole('tab', { name: '视频', exact: true }).getAttribute('aria-selected'), 'true')
+    assert.equal(await panel.getAttribute('aria-labelledby'), await menu.getByRole('tab', { selected: true }).getAttribute('id'))
     assert.equal(await menu.getByRole('menuitemradio', { checked: true }).textContent(), 'Agnes Video')
     await menu.getByRole('menuitemradio', { name: /^Veo 3.1/ }).click()
     await menu.waitFor({ state: 'hidden' })
     assert.match(await trigger.getAttribute('title'), /Flux 2.*Veo 3.1/)
     await trigger.click()
+    const tabs = await menu.getByRole('tab', { name: '对话', exact: true }).boundingBox()
     await menu.getByRole('tab', { name: '对话', exact: true }).click()
-    await menu.locator('.composer-model-thinking').click()
-    await page.locator('.composer-thinking-menu[data-open]').waitFor()
-    await page.keyboard.press('Escape')
-    await page.locator('.composer-thinking-menu[data-open]').waitFor({ state: 'hidden' })
+    assert.deepEqual(await menu.getByRole('tab', { name: '对话', exact: true }).boundingBox(), tabs, '切换分类时页签不跳')
+    // 思考深度在弹窗底部一排分段里，点一下就生效，弹窗留着；没有二级菜单。
+    assert.equal(await page.locator('.composer-thinking-menu').count(), 0)
+    const depth = menu.locator('.composer-thinking-options')
+    await depth.getByRole('menuitemradio', { name: '较高', exact: true }).hover()
+    assert.equal(await menu.locator('.composer-menu-model-row[data-highlighted]').count(), 0, '悬停深度不高亮模型名称')
+    await depth.getByRole('menuitemradio', { name: '较高', exact: true }).click()
+    await page.waitForFunction(() => document.querySelector('.composer-thinking-options [aria-checked="true"]')?.textContent === '较高')
+    assert.ok(await menu.isVisible(), '调深度后弹窗留着')
+    assert.match(await trigger.getAttribute('title'), /思考深度: 较高/)
+    assert.equal(await trigger.locator('.composer-model-depth').count(), 0, '工具栏只放模型名')
+    assert.equal(await menu.locator('.composer-menu-model-row[data-highlighted]').count(), 0, '保存深度后模型名称不高亮')
+    assert.equal(await menu.locator('[role="menuitemradio"][data-highlighted]').count(), 1, '只有当前深度项高亮')
+    await page.keyboard.press('ArrowDown')
+    assert.equal(await depth.getByRole('menuitemradio', { name: '更高', exact: true }).evaluate(el => el === document.activeElement), true, '深度按钮继续参与同一菜单的键盘导航')
+    await contained()
+    await page.screenshot({ path: join(output, `${scene}-${theme}-${width}-thinking.png`) })
     await page.keyboard.press('Escape')
     await menu.waitFor({ state: 'hidden' })
     await page.waitForFunction(el => el === document.activeElement, await trigger.elementHandle())
@@ -111,8 +144,58 @@ try {
       assert.equal(await list.evaluate(el => el.scrollTop), 0, `${width}px：切换到${name}从顶部展示`)
       bounds ??= await menu.boundingBox()
       assert.deepEqual(await menu.boundingBox(), bounds, '切换分类不改变弹层尺寸或位置')
-      assert.ok(await list.evaluate(el => { el.scrollTop = el.scrollHeight; return el.scrollTop > 0 }), `${name}列表必须足够长以覆盖滚动场景`)
+      assert.ok(await list.evaluate(el => el.scrollHeight > el.clientHeight), `${name}列表必须足够长以覆盖滚动场景`)
+      await list.hover()
+      await page.mouse.wheel(0, 10000)
+      await page.waitForFunction(() => {
+        const el = document.querySelector('.composer-model-menu[data-open] .composer-model-list')
+        return el.scrollTop > 0 && el.scrollTop + el.clientHeight >= el.scrollHeight - 1
+      })
     }
+    await page.keyboard.press('Escape')
+    await menu.waitFor({ state: 'hidden' })
+  }
+  // -- 矮窗：真实会话用量与只看提示共同占位，检查内部边界和操作可达性。 --
+  for (const [width, height, running, media, theme] of [[1180, 600, false, true, 'light'], [1180, 400, false, true, 'light'], [390, 400, true, true, 'dark'], [1180, 300, true, false, 'dark'], [1180, 600, false, true, 'century-blue'], [390, 400, true, true, 'century-blue'], [1180, 600, false, true, 'textured-gray'], [390, 400, true, true, 'textured-gray']]) {
+    await page.setViewportSize({ width, height })
+    await page.goto(`${server.resolvedUrls.local[0]}test/session-controls-preview.html?scene=session&idle${media ? '&media-models' : ''}&background&theme=${theme}`)
+    await page.locator('.composer-model').waitFor()
+    await page.evaluate(async running => {
+      const { useSessions } = await import('/src/features/sessions/store.ts')
+      useSessions.setState(state => ({ views: { ...state.views, 'preview-session': { ...state.views['preview-session'], status: running ? 'running' : 'idle', context: { used: 110000, size: 128000 } } } }))
+    }, running)
+    await page.locator('.composer-model').click()
+    await menu.waitFor()
+    await contained()
+    const regions = await menu.evaluate(el => ['.composer-model-search', '.composer-model-list', '.composer-model-thinking', '.composer-model-context-usage', '.composer-model-manage'].map(selector => {
+      const box = el.querySelector(selector).getBoundingClientRect()
+      return { selector, top: box.top, bottom: box.bottom, height: box.height }
+    }))
+    for (let i = 1; i < regions.length; i++) {
+      assert.ok(regions[i].height > 0 && regions[i].top >= regions[i - 1].bottom - 1, `${width}×${height}：${regions[i].selector} 不与上一块重叠`)
+    }
+    if (await menu.evaluate(el => el.scrollHeight > el.clientHeight)) {
+      // 鼠标留在列表上：列表到底后继续滚动，应能到达整窗底部。
+      const list = menu.locator('.composer-model-list')
+      await list.hover()
+      for (let gesture = 0; gesture < 3; gesture++) {
+        await page.mouse.wheel(0, 10000)
+        // 分开滚轮手势，避免 Chromium 的滚动锁定把后续事件继续交给已到底的列表。
+        await page.waitForTimeout(120)
+      }
+      assert.ok(await menu.evaluate(el => {
+        return el.scrollTop > 0 && el.scrollTop + el.clientHeight >= el.scrollHeight - 1
+      }), `${width}×${height}：列表到底后滚轮继续滚动整窗；${await menu.evaluate(el => JSON.stringify({ top: el.scrollTop, height: el.clientHeight, content: el.scrollHeight }))}`)
+    }
+    for (const selector of ['.composer-model-compact', '.composer-model-manage']) {
+      const action = menu.locator(selector)
+      await action.scrollIntoViewIfNeeded()
+      assert.ok(await action.evaluate(el => {
+        const box = el.getBoundingClientRect(), popup = el.closest('[role="menu"]').getBoundingClientRect()
+        return box.top >= popup.top && box.bottom <= popup.bottom && (el.getAttribute('aria-disabled') === 'true' || el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)))
+      }), `${width}×${height}：${selector} 可滚动到菜单内，且未被遮挡`)
+    }
+    await page.screenshot({ path: join(output, `session-${theme}-${width}-${height}-context.png`) })
     await page.keyboard.press('Escape')
     await menu.waitFor({ state: 'hidden' })
   }

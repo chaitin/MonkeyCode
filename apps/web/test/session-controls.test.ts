@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实模型菜单、思考能力表、隔离 DOM 与账号设置替身。
- * [OUTPUT]: 验证分组模型展示、默认图标、弹窗内思考选择及偏好恢复。
+ * [OUTPUT]: 验证分组模型展示、默认图标、弹窗内思考选择及偏好恢复；深度与模型项的焦点高亮互不串用。
  * [POS]: 会话控件的回归入口；能力目录升级时核对可选项与旧偏好回退。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -35,7 +35,7 @@ function fixture(modelId = 'team', preference: ModelThinking | null = { enabled:
   const useAuth = Object.assign((selector: (state: unknown) => unknown) => selector(auth), { getState: () => auth })
   let apply = async () => {}
   const dependencies: Record<string, unknown> = {
-    react: { Fragment: Symbol.for('react.fragment'), useEffect: () => {}, useRef: (value: unknown) => ({ current: value }), useState: (value: unknown) => [value, () => {}] },
+    react: { Fragment: Symbol.for('react.fragment'), useEffect: () => {}, useId: () => 'model-kinds', useRef: (value: unknown) => ({ current: value }), useState: (value: unknown) => [value, () => {}] },
     'react/jsx-runtime': jsx,
     'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
     '@hugeicons/react': { HugeiconsIcon: 'Icon' },
@@ -132,7 +132,7 @@ function textContent(node: any): string {
   return node?.props ? textContent(node.props.children) : ''
 }
 
-test('model rows group owners before sorting names and keep thinking inside the popup', async () => {
+test('model rows group owners before sorting names, the trigger shows only the model name, and thinking sits inside the popup', async () => {
   const f = fixture('shared', { enabled: true, effort: 'high' }, {}, { credit_multiplier: 0.25 })
   const nodes = elements(f.tree)
   const menu = nodes.find(node => node.props.className === 'composer-menu composer-model-menu')
@@ -151,10 +151,11 @@ test('model rows group owners before sorting names and keep thinking inside the 
   assert.doesNotMatch(rows.map(textContent).join(' '), /OpenAI|Anthropic|thinkingShort/)
   const trigger = nodes.filter(node => node.type === 'DropdownMenuTrigger')
   assert.equal(trigger.length, 1)
-  assert.match(textContent(trigger[0]), /Same model.*thinkingShort.high/)
+  assert.equal(textContent(trigger[0]).trim(), 'Same model', '工具栏只放模型名，思考深度在弹窗里')
+  assert.match(trigger[0].props.render.props.title, /thinkingDepth: session\.thinkingShort\.high/, '悬停提示仍写明当前深度')
   assert.ok(nodes.some(node => node.type === 'PickerSearchInput' && node.props['aria-label'] === 'session.modelSearch'))
   assert.deepEqual(f.calls, [])
-  const thinkingMenu = nodes.find(node => node.props.className === 'composer-menu composer-thinking-menu')
+  const thinkingMenu = nodes.find(node => node.props.className === 'composer-thinking-options')
   const choices = elements(thinkingMenu).filter(node => node.type === 'DropdownMenuRadioItem').map(node => node.props.value)
   assert.ok(choices.includes('xhigh'))
   assert.equal(choices.includes('max'), false)
@@ -164,8 +165,8 @@ test('model rows group owners before sorting names and keep thinking inside the 
   assert.deepEqual(f.calls, [{ kind: 'thinking', args: [{ enabled: true, effort: 'xhigh' }] }])
   assert.deepEqual(f.saved.shared, { enabled: true, effort: 'xhigh' })
   const updated = elements(fixture('shared', { enabled: true, effort: 'xhigh' }).tree)
-  assert.match(textContent(updated.find(node => node.type === 'DropdownMenuSubTrigger')), /thinkingShort.xhigh/)
-  assert.match(textContent(updated.find(node => node.type === 'DropdownMenuTrigger')), /thinkingShort.xhigh/)
+  assert.equal(updated.find(node => node.props.className === 'composer-thinking-options').props.value, 'xhigh')
+  assert.match(updated.find(node => node.type === 'DropdownMenuTrigger').props.render.props.title, /thinkingShort\.xhigh/)
 })
 
 test('clicking an unseen model uses medium thinking; clicking the active model retains its depth', async () => {
@@ -183,11 +184,12 @@ test('clicking an unseen model uses medium thinking; clicking the active model r
   assert.deepEqual(current.calls, [])
 })
 
-test('the current model remains selectable for depth changes without switching models', async () => {
+test('the current model offers depth as inline segments without switching models', async () => {
   const f = fixture()
-  const submenu = elements(f.tree).find((node) => node.props.className === 'composer-menu composer-thinking-menu')
+  const submenu = elements(f.tree).find((node) => node.props.className === 'composer-thinking-options')
   const nodes = elements(submenu)
-  assert.equal(elements(f.tree).find(node => node.type === 'DropdownMenuSubTrigger').props.disabled, false)
+  assert.ok(nodes.filter(node => node.type === 'DropdownMenuRadioItem').every(node => node.props.disabled === false), '思考深度直接在弹窗里分段可选')
+  assert.ok(nodes.filter(node => node.type === 'DropdownMenuRadioItem').every(node => node.props.closeOnClick === false), '调深度不关闭弹窗')
   const choices = nodes.find((node) => node.type === 'DropdownMenuRadioGroup')
   assert.equal(choices.props.value, 'high')
   await choices.props.onValueChange('high')
@@ -227,7 +229,7 @@ test('failed changes and account switches cannot save a choice for the new accou
 
 test('DeepSeek V4 exposes its current model efforts through Anthropic and restores valid preferences', async () => {
   const f = fixture('shared', { enabled: true, effort: 'medium' }, {}, { model: 'deepseek-v4-flash', protocol: 'anthropic', display_name: 'Team model' })
-  const menu = elements(f.tree).find(node => node.props.className === 'composer-menu composer-thinking-menu')
+  const menu = elements(f.tree).find(node => node.props.className === 'composer-thinking-options')
   assert.deepEqual(elements(menu).filter(node => node.type === 'DropdownMenuRadioItem').map(node => node.props.value), ['off', 'minimal', 'low', 'medium', 'high', 'xhigh'])
   await elements(menu).find(node => node.type === 'DropdownMenuRadioGroup').props.onValueChange('high')
   assert.deepEqual(f.calls, [{ kind: 'thinking', args: [{ enabled: true, effort: 'high' }] }])
@@ -243,18 +245,18 @@ test('DeepSeek V4 exposes its current model efforts through Anthropic and restor
 
 test('declared thinking efforts override the five-level client fallback', () => {
   const kimi = fixture('shared', { enabled: true, effort: 'high' }, {}, { model: 'kimi-k3', protocol: 'anthropic' })
-  const kimiMenu = elements(kimi.tree).find(node => node.props.className === 'composer-menu composer-thinking-menu')
+  const kimiMenu = elements(kimi.tree).find(node => node.props.className === 'composer-thinking-options')
   assert.deepEqual(elements(kimiMenu).filter(node => node.type === 'DropdownMenuRadioItem').map(node => node.props.value), ['low', 'high', 'max'])
 
   const fallback = fixture('shared', { enabled: true, effort: 'medium' }, {}, { model: 'kimi-k2.5', protocol: 'anthropic' })
-  const fallbackMenu = elements(fallback.tree).find(node => node.props.className === 'composer-menu composer-thinking-menu')
+  const fallbackMenu = elements(fallback.tree).find(node => node.props.className === 'composer-thinking-options')
   assert.deepEqual(elements(fallbackMenu).filter(node => node.type === 'DropdownMenuRadioItem').map(node => node.props.value), ['off', 'minimal', 'low', 'medium', 'high', 'xhigh'])
 })
 
 test('wrapped configuration errors show their actual reason once and do not remember the rejected choice', async () => {
   const f = fixture('shared')
   f.onApply(async () => { throw Object.assign(new Error('Internal error'), { data: { details: 'thinking effort "max" is not supported by this model (supported: high, xhigh)' } }) })
-  const menu = elements(f.tree).find(node => node.props.className === 'composer-menu composer-thinking-menu')
+  const menu = elements(f.tree).find(node => node.props.className === 'composer-thinking-options')
   await elements(menu).find(node => node.type === 'DropdownMenuRadioGroup').props.onValueChange('max')
   assert.deepEqual(f.errors, ['thinking effort "max" is not supported by this model (supported: high, xhigh)'])
   assert.deepEqual(f.saved, {})
@@ -350,7 +352,7 @@ test('model search keeps owners and team rates visible and keyboard selection ta
   const rows = [...menu.querySelectorAll<HTMLElement>('.composer-menu-model-row')]
   assert.equal(rows.length, 6)
   assert.deepEqual(rows.map(row => row.querySelector('.composer-menu-model-name')!.textContent), ['Zulu model', 'Claude helper', 'Custom model', 'deepseek-flash', 'deepseek-flash', 'Unavailable model'])
-  assert.deepEqual([...menu.querySelectorAll('[data-slot="dropdown-menu-label"]')].map(label => label.textContent), ['settings.resources.categories.team', 'settings.resources.categories.mine', 'settings.resources.categories.shared'])
+  assert.deepEqual([...menu.querySelectorAll('.composer-model-list [data-slot="dropdown-menu-label"]')].map(label => label.textContent), ['settings.resources.categories.team', 'settings.resources.categories.mine', 'settings.resources.categories.shared'])
   assert.equal(rows[0].getAttribute('aria-checked'), 'true')
   assert.equal(rows[0].querySelector('.composer-model-owner'), null)
   assert.match(rows[0].getAttribute('aria-label')!, /研发团队/)
@@ -384,51 +386,105 @@ test('model search keeps owners and team rates visible and keyboard selection ta
   await f.click(choice)
   assert.deepEqual(f.calls, [{ kind: 'model', args: ['shared', { enabled: false }] }])
   assert.equal(f.container.querySelector('.composer-model-name')!.textContent, 'deepseek-flash')
-  assert.equal(f.container.querySelector('.composer-model-depth')!.textContent, 'session.thinkingShort.off')
+  assert.equal(f.container.querySelector('.composer-model-depth'), null, '工具栏不再显示思考深度')
+  assert.match(f.container.querySelector('.composer-model')!.getAttribute('aria-label')!, /thinkingShort\.off/)
   assert.equal(f.container.querySelectorAll('button').length, 1)
 
   await f.click(f.container.querySelector('.composer-model')!)
   assert.equal(document.querySelectorAll('.composer-model-menu[data-open] .composer-menu-model-row').length, 6)
   assert.match(document.querySelector('.composer-model-menu[data-open] .composer-menu-model-row')!.textContent!, /Zulu model/, '当前模型不会挤到团队模型之前')
-  assert.match(document.querySelector('.composer-model-thinking')!.textContent!, /thinkingShort.off/)
+  assert.equal(document.querySelector('.composer-thinking-options [aria-checked="true"]')!.textContent, 'session.thinkingShort.off')
   await f.search('not-a-model')
   assert.match(document.querySelector('.composer-model-menu[data-open]')!.textContent!, /capabilities.noMatches/)
   const manage = document.querySelector<HTMLElement>('.composer-model-menu[data-open] .composer-model-manage')!
   const emptySearch = document.querySelector<HTMLInputElement>('.composer-model-search input')!
   await React.act(async () => emptySearch.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })))
   await f.dom.settle()
-  assert.equal(document.activeElement, manage)
+  // 没有匹配的模型时，↓ 落到当前思考深度；比较文字，不让断言失败时去打印整棵 DOM。
+  assert.equal(document.activeElement?.textContent, 'session.thinkingShort.off')
+  assert.equal(document.activeElement?.getAttribute('aria-checked'), 'true')
   await f.click(manage)
   assert.deepEqual(f.calls.at(-1), { kind: 'manage', args: ['models'] })
 })
 
-test('thinking stays in the model popup and disabled controls close both menus', async t => {
+test('thinking depth is a row of segments in the popup that applies in place; disabled controls close the popup', async t => {
   const f = await mountControls(t)
   assert.equal(f.container.querySelectorAll('button').length, 1)
-  assert.match(f.container.querySelector('button')!.textContent!, /Zulu model.*thinkingShort.high/)
+  assert.equal(f.container.querySelector('button')!.textContent, 'Zulu model', '工具栏只放模型名')
   await f.click(f.container.querySelector('.composer-model')!)
-  await f.click(document.querySelector('.composer-model-thinking')!)
-  const menu = document.querySelector<HTMLElement>('.composer-thinking-menu[data-open]')!
-  assert.ok(menu)
-  assert.ok(document.querySelector('.composer-model-menu[data-open]'))
-  assert.match(menu.querySelector('[aria-checked="true"]')!.textContent!, /thinkingShort.high/)
-  const low = [...menu.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find(row => row.textContent === 'session.thinkingShort.low')!
+  const menu = document.querySelector<HTMLElement>('.composer-model-menu[data-open]')!
+  const segments = () => [...menu.querySelectorAll<HTMLElement>('.composer-thinking-options [role="menuitemradio"]')]
+  assert.deepEqual(segments().map(item => item.textContent), ['session.thinkingShort.off', 'session.thinkingShort.minimal', 'session.thinkingShort.low', 'session.thinkingShort.medium', 'session.thinkingShort.high', 'session.thinkingShort.xhigh'])
+  assert.equal(segments()[0].getAttribute('data-off'), 'true', '「关闭」和各档之间隔开')
+  assert.equal(menu.querySelector('.composer-thinking-options [aria-checked="true"]')!.textContent, 'session.thinkingShort.high')
+  assert.equal(document.querySelector('.composer-thinking-menu'), null, '不再有二级菜单')
+  const low = segments().find(item => item.textContent === 'session.thinkingShort.low')!
+  await React.act(async () => low.focus())
+  await f.dom.settle()
+  assert.equal(menu.querySelectorAll('.composer-menu-model-row[data-highlighted]').length, 0, '聚焦深度时模型行不跟着高亮')
+  assert.equal(menu.querySelectorAll('[role="menuitemradio"][data-highlighted]').length, 1, '菜单只有当前焦点项高亮')
   await f.click(low)
   assert.deepEqual(f.calls, [{ kind: 'thinking', args: [{ enabled: true, effort: 'low' }] }])
   assert.deepEqual(f.saved.team, { enabled: true, effort: 'low' })
-  assert.match(f.container.querySelector('button')!.textContent!, /Zulu model.*thinkingShort.low/)
+  assert.ok(document.querySelector('.composer-model-menu[data-open]'), '调深度后弹窗留着，能看到新档位')
+  assert.equal(document.querySelector('.composer-thinking-options [aria-checked="true"]')!.textContent, 'session.thinkingShort.low')
+  assert.equal(menu.querySelectorAll('.composer-menu-model-row[data-highlighted]').length, 0, '保存深度后不产生模型行高亮')
   assert.match(f.container.querySelector('button')!.getAttribute('aria-label')!, /thinkingDepth.*thinkingShort.low/)
-  assert.equal(document.querySelector('.composer-model-menu[data-open]'), null)
-  await f.click(f.container.querySelector('.composer-model')!)
-  assert.match(document.querySelector('.composer-model-thinking')!.textContent!, /thinkingShort.low/)
   await f.search('小陈')
   assert.equal(document.querySelectorAll('.composer-model-list .composer-menu-model-row').length, 1)
   assert.equal(document.querySelector('.composer-model-list .composer-model-owner')!.textContent, '小陈')
-  await f.click(document.querySelector('.composer-model-thinking')!)
   await f.render({ disabled: true })
   assert.equal(document.querySelector('.composer-model-menu[data-open]'), null)
-  assert.equal(document.querySelector('.composer-thinking-menu[data-open]'), null)
   assert.equal(f.container.querySelector('.composer-model')!.getAttribute('aria-disabled'), 'true')
   await f.click(f.container.querySelector('.composer-model')!)
   assert.equal(document.querySelector('.composer-model-menu[data-open]'), null)
+})
+
+test('context usage lives in the popup with compaction, the trigger warns from 80%, and a running task can still open it read-only', async t => {
+  const f = await mountControls(t)
+  const compactions: string[] = []
+  await f.render({ context: { used: 41000, size: 128000 }, onCompact: async () => { compactions.push('compact') } } as any)
+  assert.equal(f.container.querySelector('.composer-model-alert'), null, '用量不高时工具栏不提示')
+  assert.match(f.container.querySelector<HTMLElement>('.composer-model')!.title, /composer\.contextLabel used=41,000 size=128,000 \(32%\)/, '悬停提示写明精确用量')
+  await f.click(f.container.querySelector('.composer-model')!)
+  const section = () => document.querySelector<HTMLElement>('.composer-model-menu[data-open] .composer-model-context-usage')!
+  assert.equal(section().querySelector('.composer-model-context-value')!.textContent, '41K / 128K · 32%')
+  assert.equal(section().querySelector<HTMLElement>('.composer-model-meter > i')!.style.width, '32.03125%')
+  assert.equal(section().getAttribute('data-level'), null)
+  assert.match(section().textContent!, /session\.contextCompactHint/)
+  const compact = section().querySelector<HTMLElement>('.composer-model-compact')!
+  assert.equal(compact.getAttribute('aria-disabled'), null)
+  await f.click(compact)
+  assert.deepEqual(compactions, ['compact'])
+  assert.equal(document.querySelector('.composer-model-menu[data-open]'), null, '压缩后关闭弹窗')
+
+  await f.render({ context: { used: 113000 } } as any)
+  assert.ok(f.container.querySelector('.composer-model-alert'), '到 80% 名字后面亮警示色小点')
+  assert.equal(f.container.querySelector('.composer-model')!.getAttribute('data-context-level'), 'high')
+  await f.click(f.container.querySelector('.composer-model')!)
+  assert.equal(section().getAttribute('data-level'), 'high')
+  assert.equal(section().querySelector('.composer-model-context-value')!.textContent, '113K / 128K · 88%', '容量缺省时取当前模型的上下文窗口')
+  assert.match(section().textContent!, /session\.contextAlmostFull/)
+  await f.click(f.container.querySelector('.composer-model')!)
+  await f.render({ context: { used: 130000, size: 128000 } } as any)
+  assert.equal(f.container.querySelector('.composer-model')!.getAttribute('data-context-level'), 'full')
+
+  // 任务执行中：能打开查看用量，不能切换模型、深度或压缩。
+  await f.render({ viewOnly: true } as any)
+  assert.equal(f.container.querySelector('.composer-model')!.getAttribute('aria-disabled'), null, '只看态的入口不显示为禁用')
+  await f.click(f.container.querySelector('.composer-model')!)
+  const menu = document.querySelector<HTMLElement>('.composer-model-menu[data-open]')!
+  assert.ok(menu, '执行中也能打开查看')
+  assert.equal(menu.querySelector('.composer-model-locked')!.textContent, 'session.modelLocked')
+  assert.ok([...menu.querySelectorAll('.composer-menu-model-row')].every(row => row.getAttribute('aria-disabled') === 'true'))
+  assert.ok([...menu.querySelectorAll('.composer-thinking-options [role="menuitemradio"]')].every(item => item.getAttribute('aria-disabled') === 'true'))
+  assert.equal(section().querySelector('.composer-model-compact')!.getAttribute('aria-disabled'), 'true')
+  assert.equal(section().querySelector<HTMLElement>('.composer-model-compact')!.title, 'composer.compactBusy')
+  await f.click(menu.querySelector<HTMLElement>('.composer-menu-model-row')!)
+  assert.deepEqual(f.calls, [], '只看态不提交任何修改')
+
+  // 首页、新会话没有用量：不显示上下文这一块，也不提示。
+  await f.render({ viewOnly: false, context: undefined } as any)
+  assert.equal(document.querySelector('.composer-model-context-usage'), null)
+  assert.equal(f.container.querySelector('.composer-model-alert'), null)
 })

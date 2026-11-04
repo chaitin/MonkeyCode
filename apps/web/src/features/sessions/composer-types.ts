@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 React 插槽与引用类型、宿主附件和会话协议。
  * [OUTPUT]: 提供 ComposerProps、ComposerHandle 与 ComposerActivity，约定页面向输入框注入的能力；inputHistory 提供本会话由新到旧的正文与附件。
- * [POS]: 会话输入框的类型边界；模型统一由 modelControl 注入，组件继续重导出原有公共类型。
+ * [POS]: 会话输入框的类型边界；模型、思考深度与上下文用量统一由 modelControl 注入，组件继续重导出原有公共类型。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { ReactNode, Ref } from 'react'
@@ -43,7 +43,6 @@ export interface ComposerProps {
   searchFiles?(query: string, signal: AbortSignal): Promise<WorkspaceSearchResult>
   mode: string
   onModeChange(mode: SessionPermissionMode): void | Promise<void>
-  context?: { used?: number; size?: number }
   workspaceControl?: ReactNode
   newSession?: boolean
   placeholder?: string

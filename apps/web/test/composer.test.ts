@@ -7,6 +7,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
+import { readFileSync } from 'node:fs'
 import * as drafts from '../src/features/sessions/drafts.ts'
 import * as errors from '../src/shared/errors.ts'
 import * as jsx from 'react/jsx-runtime'
@@ -82,6 +83,14 @@ test('composer activity follows running and approval states while preserving the
   assert.equal(composer.input().props.value, 'Next message')
   Object.assign(composer.props, { running: false, activity: undefined })
   assert.equal(composer.activity(), undefined)
+})
+
+test('the composer leaves context usage to the model control and keeps /compact', () => {
+  const composer = fixture().mount('context-in-model-control', { onCompact: async () => {} })
+  assert.equal(composer.find('ContextUsage').length, 0, '上下文用量和压缩入口在模型弹窗里，输入框工具栏不再单独放')
+  const source = readFileSync(new URL('../src/features/sessions/ConversationComposer.tsx', import.meta.url), 'utf8')
+  assert.doesNotMatch(source, /ContextUsage|composer-context\b/)
+  assert.match(source, /builtin === COMPACT_COMMAND && Boolean\(onCompact\)/, '输入 /compact 仍可压缩')
 })
 
 test('permission clicks toggle auto and full trust, wait for acknowledgement, and respect disabled controls', async () => {
@@ -172,39 +181,6 @@ test('new tasks show the permission mode by name in the card footer and switch i
   assert.deepEqual(menu().filter((node) => node.type === 'DropdownMenuRadioItem').map(item => item.props.value), ['plan', 'auto', 'bypassPermissions'], '已有的特殊模式保留在最前')
   const locked = fixture().mount('permission-menu-locked', { mode: 'auto', newSession: true, controlsDisabled: true })
   assert.equal(elements(locked.child('PermissionMenu')).find((node) => node.type === 'DropdownMenuTrigger').props.disabled, true)
-})
-
-test('context draws a pie in the toolbar, not a spinner-like arc, and retains exact usage in its tooltip', () => {
-  const composer = fixture().mount('context', { context: { used: 62000, size: 200000 } })
-  const nodes = elements(composer.child('ContextUsage'))
-  const trigger = nodes.find((node) => node.type === 'TooltipTrigger')
-  assert.equal(textContent(trigger).trim(), '')
-  const shapes = elements(trigger).filter((node) => node.type === 'circle' || node.type === 'path')
-  assert.equal(shapes.length, 2, '浅色圆盘加一块扇形')
-  assert.equal(shapes[0].props.fill, 'currentColor', '底盘是实心浅色圆盘，不是细环')
-  assert.equal(shapes[0].props.stroke, undefined)
-  // 31% 的扇形从 12 点钟顺时针画到约 4 点钟，没有超过半圈
-  assert.equal(shapes[1].props.d, 'M10 10V3.5A6.5 6.5 0 0 1 16.04 12.39Z')
-  assert.equal(shapes[1].props.fill, 'currentColor')
-  const half = elements(elements(fixture().mount('context-large', { context: { used: 150000, size: 200000 } }).child('ContextUsage')).find((node) => node.type === 'TooltipTrigger'))
-  assert.match(half.find((node) => node.type === 'path').props.d, /A6\.5 6\.5 0 1 1 /, '超过半圈用大弧')
-  const full = elements(elements(fixture().mount('context-full', { context: { used: 220000, size: 200000 } }).child('ContextUsage')).find((node) => node.type === 'TooltipTrigger'))
-  assert.equal(full.filter((node) => node.type === 'circle').length, 2, '用满时画成整圆')
-  assert.equal(full.find((node) => node.type === 'path'), undefined)
-  const detail = textContent(nodes.find((node) => node.type === 'TooltipContent'))
-  assert.match(detail, /62,000/)
-  assert.match(detail, /200,000/)
-  assert.match(detail, /31%/)
-})
-
-test('context draws nothing until there is usage to show or compact', () => {
-  // 空圆盘没有信息，也没有可压缩的内容：没有用量（未知或为 0）时整个入口不画
-  for (const context of [undefined, { size: 200000 }, { used: 0, size: 200000 }]) {
-    const composer = fixture().mount('context-empty', { context, onCompact: async () => {} })
-    assert.equal(composer.child('ContextUsage'), null, JSON.stringify(context))
-  }
-  const used = fixture().mount('context-used', { context: { used: 1, size: 200000 }, onCompact: async () => {} })
-  assert.notEqual(used.child('ContextUsage'), null)
 })
 
 test('file-only drafts deduplicate selections, remain separate by session, and submit real attachments', async () => {
@@ -943,23 +919,6 @@ test('/compact runs the compaction callback instead of sending, and is refused w
   fresh.key()
   await tick()
   assert.equal(calls.at(-1), 'send:/compact')
-})
-
-test('the context pie opens a menu with the compaction action when a session can compact', async () => {
-  const calls: string[] = []
-  const composer = fixture().mount('context-menu', { context: { used: 10, size: 100 }, onCompact: async () => { calls.push('compact') } })
-  const nodes = elements(composer.child('ContextUsage'))
-  const item = nodes.find((node) => node.type === 'DropdownMenuItem')
-  assert.equal(item.props.disabled, false)
-  item.props.onClick()
-  await tick()
-  assert.deepEqual(calls, ['compact'])
-  assert.ok(nodes.find((node) => node.type === 'TooltipContent'), 'usage details stay in the hover tooltip')
-  assert.ok(elements(nodes.find((node) => node.type === 'TooltipTrigger')).some((node) => node.type === 'path'), 'the pie is still the trigger')
-  const busy = fixture().mount('context-busy', { context: { used: 10, size: 100 }, running: true, onCompact: async () => {} })
-  assert.equal(elements(busy.child('ContextUsage')).find((node) => node.type === 'DropdownMenuItem').props.disabled, true)
-  const plain = fixture().mount('context-plain', { context: { used: 10, size: 100 } })
-  assert.equal(elements(plain.child('ContextUsage')).find((node) => node.type === 'DropdownMenuItem'), undefined, 'new conversations have no compaction menu')
 })
 
 test('image attachments show thumbnails before sending: new files are read through the host and queued ones through the session', async () => {
