@@ -1,10 +1,37 @@
 /**
  * [INPUT]: 无运行时依赖，文案采用静态资源对象。
- * [OUTPUT]: 提供 settingsZh；设备接入、待命与合盖、退出等待、技能校验与拒绝原因，以及外观和快捷键文案。
+ * [OUTPUT]: 提供 settingsZh；设备页手机 APP 配对弹窗、设备接入、待命与合盖、账号、外观和快捷键文案。
  * [POS]: locales 的设置文案模块，由 zh-CN.ts 合并到 settings 命名空间。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 export const settingsZh = {
+  pairing: {
+    title: '百智办公手机 APP (开发中)',
+    downloadTitle: '下载 APP',
+    downloadBrowserPrefix: '手机浏览器访问',
+    downloadBrowserOr: '或',
+    downloadHint: '扫描右边的二维码下载并安装。',
+    downloadQrLabel: '手机 APP 下载二维码',
+    quickSignIn: '扫码快速登录',
+    introduction: '点击下方的按钮获得登录二维码，先用手机 APP 扫码，再在电脑上输入手机 APP 显示的配对码，即可在手机端登录当前帐号。',
+    hint: '使用手机 APP 扫描二维码，再在这台电脑上输入手机显示的配对码，完成登录验证。',
+    unsupportedTitle: '当前服务端版本不支持 APP 扫码登录',
+    updateServer: '请更新服务端后重试。',
+    start: '扫码登录',
+    creating: '正在生成二维码…',
+    qrLabel: '手机 APP 登录二维码',
+    joined: '{{device}} 已加入，请输入手机上显示的 8 位配对码。',
+    joinedUnknown: '手机已扫码，请输入手机上显示的 8 位配对码。',
+    codeLabel: '配对码',
+    confirm: '验证并登录',
+    waitingPhone: '已确认，正在等手机完成登录…',
+    doneTitle: '手机端已登录',
+    done: '配对完成。手机上已经可以直接使用，不需要再登录。',
+    expiredTitle: '配对已超时',
+    expired: '二维码或配对码已过期，请关闭弹窗后重新扫码登录。',
+    failedTitle: '暂时无法完成配对',
+    denied: '这次配对已被拒绝或已失效，请关闭弹窗后重新扫码登录。',
+  },
   devices: {
     add: '添加设备',
     rename: '重命名', name: '设备名称', openAction: '打开', openNamed: '打开“{{name}}”',

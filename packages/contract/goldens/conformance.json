@@ -818,6 +818,62 @@
       }
     }
   },
+  "_monkeyai/pairing/create": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32600,
+      "data": {
+        "reason": "capability_only"
+      }
+    }
+  },
+  "_monkeyai/pairing/status": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "missing_pairingId"
+      }
+    }
+  },
+  "_monkeyai/pairing/approve": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "missing_pairingId"
+      }
+    }
+  },
+  "_monkeyai/pairing/cancel": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "missing_pairingId"
+      }
+    }
+  },
   "_monkeyai/gateway/image-model": {
     "notObject": {
       "code": -32602,

@@ -1,10 +1,37 @@
 /**
  * [INPUT]: 无运行时依赖，文案采用静态资源对象。
- * [OUTPUT]: 提供 settingsEn；设备接入、待命与合盖、退出等待、技能校验与拒绝原因，以及外观和快捷键文案。
+ * [OUTPUT]: 提供 settingsEn；设备页手机 APP 配对弹窗、设备接入、待命与合盖、账号、外观和快捷键文案。
  * [POS]: locales 的设置文案模块，由 en-US.ts 合并到 settings 命名空间。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 export const settingsEn = {
+  pairing: {
+    title: 'MonkeyAI mobile app (In development)',
+    downloadTitle: 'Download app',
+    downloadBrowserPrefix: 'Visit',
+    downloadBrowserOr: 'in your phone’s browser, or',
+    downloadHint: 'scan the QR code on the right to download and install.',
+    downloadQrLabel: 'Mobile app download QR code',
+    quickSignIn: 'Quick sign-in with a QR code',
+    introduction: 'Click the button below to get a sign-in QR code. Scan it with the mobile app, then enter the pairing code shown in the app on your computer to sign in to the current account on your phone.',
+    hint: 'Scan the QR code with the mobile app, then enter the code shown on your phone on this computer to verify your sign-in.',
+    unsupportedTitle: 'This server version does not support mobile app QR sign-in',
+    updateServer: 'Update the server and try again.',
+    start: 'Scan to sign in',
+    creating: 'Generating QR code…',
+    qrLabel: 'Mobile app sign-in QR code',
+    joined: '{{device}} joined. Enter the 8-character code shown on your phone.',
+    joinedUnknown: 'Your phone has scanned the code. Enter the 8-character code shown on your phone.',
+    codeLabel: 'Pairing code',
+    confirm: 'Verify and sign in',
+    waitingPhone: 'Confirmed. Waiting for the phone to finish signing in…',
+    doneTitle: 'Signed in on mobile',
+    done: 'Paired. The phone can be used right away without signing in again.',
+    expiredTitle: 'Pairing timed out',
+    expired: 'The QR code or pairing code has expired. Close this dialog and start signing in again.',
+    failedTitle: 'Could not complete pairing',
+    denied: 'This pairing was denied or has expired. Close this dialog and start signing in again.',
+  },
   devices: {
     add: 'Add device',
     rename: 'Rename', name: 'Device name', openAction: 'Open', openNamed: 'Open “{{name}}”',

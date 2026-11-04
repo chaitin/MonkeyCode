@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖设置分区使用的图标、宿主平台类型、能力范围与窗口目标。
- * [OUTPUT]: 导出设置分区、分组顺序、分区标识类型与筛选函数；更新分区沿用更新入口的刷新图标。
+ * [OUTPUT]: 导出设置分区、分组顺序、分区标识类型与筛选函数；手机配对归入设备页，更新分区沿用刷新图标。
  * [POS]: 设置导航的静态目录；路由和页面共享分区标识。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -33,5 +33,7 @@ export type SettingsSectionId = (typeof SETTINGS_SECTIONS)[number]['id']
  * macOS/Linux 的数据目录在「诊断」里能看到，要换位置用 MONKEYAI_USER_DATA。主进程同样只在 Windows 上接受更改。
  */
 export function settingsSections(platform: HostPlatform, features?: Pick<HostFeatures, 'browserControl'>, remote = false) {
-  return SETTINGS_SECTIONS.filter(section => (section.id !== 'storage' || (platform === 'win32' && !remote)) && (section.id !== 'browser' || features?.browserControl !== false))
+  return SETTINGS_SECTIONS.filter(section =>
+    (section.id !== 'storage' || (platform === 'win32' && !remote))
+    && (section.id !== 'browser' || features?.browserControl !== false))
 }

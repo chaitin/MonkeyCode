@@ -20,6 +20,8 @@
 - `TagFilter.tsx`：标签筛选弹层与行内标签；技能、专家、连接器共用，打开时读取标签目录。列表右缘把滚动条放进弹层已有留白，计数不和滑块重合。
 - `shared.tsx`：配置加载（按界面语言本地化）、刷新、重启提示与路径入口；等待运行时连接。
 
+手机 APP 配对入口归设备分区，由 PhonePairingSection 组合配对弹窗，不再作为 SettingsSection 的独立分区。
+
 子模块：
 
 - [sections/guidelines.md](sections/guidelines.md)：具体设置分区与资源配置弹窗。
