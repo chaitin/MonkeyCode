@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖真实默认专家头像、共享对比度校正、React 服务端渲染与源码加载器。
+ * [INPUT]: 依赖真实默认专家头像、GraduationCapIcon、共享对比度校正、React 服务端渲染与源码加载器。
  * [OUTPUT]: 验证无状态明暗配色 v2、相似 ID 的颜色分布，以及独立加载、重排和不同尺寸下的一致性。
  * [POS]: 默认头像的身份稳定性回归；固定生成结果，防止后续修改让专家换色。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -9,13 +9,13 @@ import assert from 'node:assert/strict'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { AiUserIcon } from '@hugeicons/core-free-icons'
+import { GraduationCapIcon } from '@hugeicons/core-free-icons'
 import { createSourceLoader } from './helpers/load-source.ts'
 
 function renderer() {
   const loader = createSourceLoader({
     '@hugeicons/react': { HugeiconsIcon },
-    '@hugeicons/core-free-icons': { AiUserIcon },
+    '@hugeicons/core-free-icons': { GraduationCapIcon },
   })
   const { ExpertAvatarFallback } = loader.load(loader.source('features/settings/ExpertAvatarFallback.tsx'))
   return (id: string, className?: string) => {

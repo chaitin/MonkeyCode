@@ -1,11 +1,11 @@
 /**
- * [INPUT]: 依赖专家稳定 ID、Hugeicons 的 AiUserIcon 和共享主题的自定义色对比度校正。
+ * [INPUT]: 依赖专家稳定 ID、Hugeicons 的 GraduationCapIcon 和共享主题的自定义色对比度校正。
  * [OUTPUT]: 导出 ExpertAvatarFallback；按 ID 生成固定的明暗配色，调用方只指定尺寸；plain 变体不铺淡彩底，只留同色图形，供与文字同排的标识使用。
  * [POS]: 专家选择、输入框、侧栏和详情共用的无状态兜底，不依赖名称、排序、账号状态或配色记录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { HugeiconsIcon } from '@hugeicons/react'
-import { AiUserIcon } from '@hugeicons/core-free-icons'
+import { GraduationCapIcon } from '@hugeicons/core-free-icons'
 import { cn } from '@monkeyai/ui/lib/utils'
 import type { CSSProperties } from 'react'
 import { customAccentVars } from '@/shared/theme/custom-accent'
@@ -51,6 +51,6 @@ export function ExpertAvatarFallback({ id, className, plain }: { id: string; cla
     '--expert-avatar-dark': customAccentVars(color, true)['--primary-text'],
   } as CSSProperties
   return <span className={cn('expert-avatar-fallback size-6', className)} style={style} data-plain={plain || undefined} aria-hidden="true">
-    <HugeiconsIcon icon={AiUserIcon} size={18} strokeWidth={1.5} aria-hidden="true" />
+    <HugeiconsIcon icon={GraduationCapIcon} size={18} strokeWidth={1.5} aria-hidden="true" />
   </span>
 }

@@ -1,6 +1,6 @@
 /*
- * [INPUT]: 依赖组件生成的明暗颜色与共享主题的 --background。
- * [OUTPUT]: 提供淡彩专家头像的底色、图形颜色与相对尺寸；按明暗模式选色，用 10% 当前色叠加主题底色；data-plain 时去掉底色只留图形。
+ * [INPUT]: 依赖组件生成的明暗颜色、共享主题的 --background，以及调用方可选的 --expert-avatar-icon-size。
+ * [OUTPUT]: 提供淡彩专家头像的底色与图形颜色；图形默认占头像尺寸的 75%，调用方可单独指定；按明暗模式选色，用 10% 当前色叠加主题底色；data-plain 时去掉底色只留图形。
  * [POS]: ExpertAvatarFallback 的局部样式；尺寸由调用方指定，配色不受全局强调色影响。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -40,6 +40,6 @@ span.expert-avatar-fallback[data-plain] {
 
 .expert-avatar-fallback > svg {
   position: relative;
-  width: 75%;
-  height: 75%;
+  width: var(--expert-avatar-icon-size, 75%);
+  height: var(--expert-avatar-icon-size, 75%);
 }
