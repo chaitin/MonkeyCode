@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 composer-types 的输入契约与历史、composer-history 的浏览转换、草稿、宿主附件、队列文件身份、引用补全、useComposerLayout 与页面任务动作。
- * [OUTPUT]: 提供 ConversationComposer、ComposerHandle 与活动类型；Windows Ctrl+Enter 换行，Escape 按界面层级退出；等待用户选择而禁用输入时仍可停止当前轮；选中容器标签可叉掉，只把该容器 id 交给页面取消选中。普通会话和画布外观有无边框回形针入口，与右侧展开按钮同规格，加号菜单不重复放添加附件；普通会话的回形针与展开按钮占据顶部独立一行，光标和正文从下一行开始，画布与类型标签同一行。创建任务把添加附件放进加号菜单，顶部内容行只在有附件或标签时出现；卡片底边左侧是项目、右侧是带文字的执行权限，键盘提示只留给读屏。附件缩略图另起一行并与入口左对齐。
+ * [OUTPUT]: 提供 ConversationComposer、ComposerHandle 与活动类型；Windows Ctrl+Enter 换行，Escape 按界面层级退出；等待用户选择而禁用输入时仍可停止当前轮；选中容器标签可叉掉，只把该容器 id 交给页面取消选中。所有输入框（创建任务、普通会话、画布外观）都把添加附件放进底部加号菜单，不再有顶部回形针；顶部内容行只在有附件、类型标签、画布选区或编辑提示时出现，否则正文直接从卡片顶部开始。创建任务的卡片底边左侧是项目、右侧是带文字的执行权限，键盘提示只留给读屏；已有对话的权限仍是工具栏里的单击切换图标，键盘提示留在卡片外。附件缩略图另起一行并与正文左对齐。
  * [POS]: 模型选择统一由 modelControl 注入，不再提供独立媒体入口。会话输入区入口；首页与会话都是两行，类型、画布选区与附件共用顶部内容区，编辑排队消息时隐藏实时选区，叉掉不改草稿，页面标记展开区域。
  * 空草稿按 ↑ 浏览输入历史，↑/↓ 选择更早或更新的输入；越过最新条目恢复浏览前空稿。输入、附件增删、点击定位、移走光标和失焦结束浏览，之后方向键只移动光标；输入法与候选菜单优先。输入区关联键盘提示，历史位置变化由礼貌播报区通知；浏览期间通过 data-history-browsing 保持提示可见，并优先于展开提示。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -649,23 +649,9 @@ function ComposerBody({
     catch (error) { if (mounted.current) notifyError(error, t('errors.changeMode')) }
   }
   const attachmentDisabled = picking || beginningEdit.current || Boolean(draft.editing && submitting) || host.kind !== 'electron' || !uploadsAvailable
-  // 创建任务把添加附件并进底部加号菜单，顶部不再为一枚回形针单独占一行；其他输入框保留顶部回形针。
-  const attachmentButton = newSession ? null : (
-    <Button
-      type="button"
-      size="icon-sm"
-      variant="ghost"
-      className="composer-tool composer-attachment"
-      aria-label={t('composer.addAttachment')}
-      title={host.kind !== 'electron' ? t('composer.attachmentDesktop') : t('composer.addAttachment')}
-      disabled={attachmentDisabled}
-      onClick={() => void pickFiles()}
-    >
-      {picking ? <Spinner className="size-3.5" /> : <HugeiconsIcon icon={Attachment01Icon} size={14} strokeWidth={1.6} className="composer-attachment-icon size-3.5" aria-hidden="true" />}
-    </Button>
-  )
-  // 顶部内容行只在确实有内容时占位；创建任务没有附件和标签时，正文直接从卡片顶部开始。
-  const headerRow = attachmentButton || headerSlot || canvasSelection || editingNotice
+  // 添加附件统一放在底部加号菜单里，顶部不再为一枚回形针单独占一行。
+  // 顶部内容行只在确实有内容时占位：没有附件、类型标签、画布选区或编辑提示时，正文直接从卡片顶部开始。
+  const headerRow = headerSlot || canvasSelection || editingNotice
 
   return (
     <div className="conversation-composer" data-new-session={newSession || undefined} data-appearance={appearance} data-canvas-layout={canvasLayout || undefined} data-expanded={expanded || undefined} data-history-browsing={Boolean(browsing) || undefined} data-activity={currentActivity} data-dragging-files={draggingFiles || undefined} onDragEnter={onDragEnter} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
@@ -736,7 +722,6 @@ function ComposerBody({
             />
             {(headerRow || fileAttachments) && <InputGroupAddon align="block-start" className="composer-header flex-col items-stretch gap-0 p-0">
               {headerRow && <div className="composer-header-row">
-                {attachmentButton}
                 <div className="composer-header-content">
                   {headerSlot}
                   {canvasSelection}
@@ -749,9 +734,9 @@ function ComposerBody({
               <div className="composer-tools">
                 <ComposerMenu
                   side="top"
-                  onAddFiles={newSession ? () => void pickFiles() : undefined}
-                  filesDisabled={newSession ? attachmentDisabled : undefined}
-                  picking={newSession ? picking : undefined}
+                  onAddFiles={() => void pickFiles()}
+                  filesDisabled={attachmentDisabled}
+                  picking={picking}
                   filesDisabledHint={!uploadsAvailable ? t('errors.codes.uploads_unavailable') : undefined}
                   onMention={searchFiles ? closeMenu => { closeMenu(input.current); useMention() } : undefined}>
                   {closeMenu => capabilityControl?.(closeMenu, () => { closeMenu(input.current); useSkill() })}

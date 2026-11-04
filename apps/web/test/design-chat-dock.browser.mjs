@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实会话预览、设计/普通会话投影、工作台样式与 Chromium 命中检测。
- * [OUTPUT]: 验证切换设计布局后，四边缩放抓手仍居中且完整可点；保留鼠标/键盘缩放、圆角和输入框展开。
+ * [OUTPUT]: 验证切换设计布局后，四边缩放抓手仍居中且完整可点；对话栏拉到 320/360/420px 时输入框工具栏的按钮整颗可见、不重叠、不跑出卡片；保留鼠标/键盘缩放、圆角和输入框展开。
  * [POS]: 手动浏览器回归：node apps/web/test/design-chat-dock.browser.mjs；截图写临时目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -84,6 +84,30 @@ try {
     }, design)
     await page.locator('.design-session-chat').waitFor()
     await openFiles(page)
+    // 对话栏拉到最窄：工具栏图标整颗可见，不被左侧工具区裁掉半个，按钮互不重叠，也不跑出卡片。
+    for (const width of [320, 360, 420]) {
+      await page.evaluate(async width => {
+        const { usePrefs } = await import('/src/shared/prefs/store.ts')
+        usePrefs.setState({ designChatWidth: width })
+      }, width)
+      await page.waitForFunction(width => Math.abs(document.querySelector('.design-session-chat').getBoundingClientRect().width - width) < 2, width)
+      const toolbar = await page.evaluate(() => {
+        const composer = document.querySelector('.design-session-chat .conversation-composer')
+        const card = composer.querySelector('.composer-frame').getBoundingClientRect(), tools = composer.querySelector('.composer-tools').getBoundingClientRect()
+        const buttons = [...composer.querySelectorAll('.composer-toolbar button')].filter(button => button.getClientRects().length).map(button => {
+          const rect = button.getBoundingClientRect()
+          return { name: button.getAttribute('aria-label') || button.className, left: rect.left, right: rect.right, inTools: Boolean(button.closest('.composer-tools')) }
+        }).sort((a, b) => a.left - b.left)
+        return { card: [card.left, card.right], toolsRight: tools.right, buttons }
+      })
+      assert.ok(toolbar.buttons.length >= 6, `${theme}/${width}: 工具栏至少有加号、专家、设计参数、权限、模型和发送`)
+      toolbar.buttons.forEach((button, index) => {
+        assert.ok(button.left >= toolbar.card[0] && button.right <= toolbar.card[1], `${theme}/${width}: ${button.name} 留在卡片内`)
+        if (button.inTools) assert.ok(button.right <= toolbar.toolsRight + 0.5, `${theme}/${width}: ${button.name} 不被左侧工具区裁掉`)
+        if (index) assert.ok(button.left >= toolbar.buttons[index - 1].right - 0.5, `${theme}/${width}: ${button.name} 不与前一个按钮重叠`)
+      })
+      await page.locator('.design-session-chat .composer-frame').screenshot({ path: join(output, `${theme}-toolbar-${width}.png`), animations: 'disabled' })
+    }
     for (const [side, key] of [['left', 'ArrowLeft'], ['right', 'ArrowRight'], ['top', 'ArrowUp'], ['bottom', 'ArrowDown']]) {
       await page.locator('.design-chat-dock-handle').focus()
       await page.keyboard.press(key)

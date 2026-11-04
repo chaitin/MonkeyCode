@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实首页/会话预览、Win7 生产构建、宿主能力范围与本机 Electron 22/现代版。
- * [OUTPUT]: 验证四种主题的遮罩压暗像素、圆角和边界，以及缩放/改窗后定位、输入节点保留与收起交互；普通会话收起、展开后回形针与展开按钮同高，正文从图标行下方开始，截图写临时目录。
+ * [OUTPUT]: 验证四种主题的遮罩压暗像素、圆角和边界，以及缩放/改窗后定位、输入节点保留与收起交互；普通会话没有顶部回形针，正文从卡片顶部开始，展开按钮落在正文右侧留白里，截图写临时目录。
  * [POS]: node apps/web/test/composer-expanded.browser.mjs；隔离账号与网络，本机旧内核回归不代替 Win7 系统验收。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -51,13 +51,16 @@ async function ordinaryComposerRows(page) {
   const layout = await page.evaluate(() => {
     const composer = document.querySelector('.conversation-composer:not([data-canvas-layout])')
     if (!composer) return null
-    const rect = selector => composer.querySelector(selector).getBoundingClientRect().toJSON()
-    return { clip: rect('.composer-attachment'), expand: rect('.composer-expand'), header: rect('.composer-header'), input: rect('textarea.composer-input') }
+    const rect = selector => composer.querySelector(selector)?.getBoundingClientRect().toJSON() ?? null
+    const input = composer.querySelector('textarea.composer-input'), style = getComputedStyle(input)
+    return { clip: rect('.composer-attachment'), expand: rect('.composer-expand'), header: rect('.composer-header'), editor: rect('.composer-editor'), input: rect('textarea.composer-input'), paddingTop: parseFloat(style.paddingTop), paddingRight: parseFloat(style.paddingRight) }
   })
   if (!layout) return
-  assert.ok(Math.abs(layout.clip.top - layout.expand.top) < 1, '回形针和展开按钮应在同一行')
-  assert.ok(layout.input.top >= Math.max(layout.clip.bottom, layout.expand.bottom) + 7, '正文和光标必须从图标行下方开始')
-  assert.ok(layout.input.top >= layout.header.bottom - 1, '顶部工具行必须正常占位，不能盖住正文')
+  assert.equal(layout.clip, null, '普通会话没有顶部回形针，添加附件在加号菜单里')
+  assert.equal(layout.header, null, '没有附件时不占顶部一行')
+  assert.ok(layout.input.top - layout.editor.top <= 2, '正文区从编辑区顶部开始，上方只有待发送队列')
+  assert.ok(layout.paddingTop >= 16, '正文离卡片顶部留出呼吸位')
+  assert.ok(layout.expand.left >= layout.input.right - layout.paddingRight - 1, '展开按钮落在正文右侧留白里，不盖住文字')
 }
 
 async function geometry(page) {

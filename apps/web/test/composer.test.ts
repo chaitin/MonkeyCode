@@ -91,6 +91,8 @@ test('permission clicks toggle auto and full trust, wait for acknowledgement, an
   assert.deepEqual([...changes], [])
   assert.equal(button().props['data-mode'], 'plan')
   assert.equal(elements(composer.child('PermissionControl')).some(node => node.type === 'DropdownMenu'), false, 'permission clicks do not open a menu')
+  assert.equal(button().props.size, 'icon-sm', '权限按钮与加号同为 32px 点击区')
+  assert.equal(elements(composer.child('PermissionControl')).find((node) => node.type === 'Icon')?.props.size, 16, '权限图标与工具栏其他线条图标同为 16px')
   button().props.onClick()
   assert.deepEqual([...changes], ['auto'])
   assert.equal(button().props['data-mode'], 'plan', 'the displayed mode waits for acknowledgement')
@@ -172,12 +174,23 @@ test('new tasks show the permission mode by name in the card footer and switch i
   assert.equal(elements(locked.child('PermissionMenu')).find((node) => node.type === 'DropdownMenuTrigger').props.disabled, true)
 })
 
-test('context uses a ring in the toolbar and retains exact usage in its tooltip', () => {
+test('context draws a pie in the toolbar, not a spinner-like arc, and retains exact usage in its tooltip', () => {
   const composer = fixture().mount('context', { context: { used: 62000, size: 200000 } })
   const nodes = elements(composer.child('ContextUsage'))
   const trigger = nodes.find((node) => node.type === 'TooltipTrigger')
   assert.equal(textContent(trigger).trim(), '')
-  assert.equal(elements(trigger).filter((node) => node.type === 'circle')[1].props.strokeDasharray, '31 100')
+  const shapes = elements(trigger).filter((node) => node.type === 'circle' || node.type === 'path')
+  assert.equal(shapes.length, 2, '浅色圆盘加一块扇形')
+  assert.equal(shapes[0].props.fill, 'currentColor', '底盘是实心浅色圆盘，不是细环')
+  assert.equal(shapes[0].props.stroke, undefined)
+  // 31% 的扇形从 12 点钟顺时针画到约 4 点钟，没有超过半圈
+  assert.equal(shapes[1].props.d, 'M10 10V3.5A6.5 6.5 0 0 1 16.04 12.39Z')
+  assert.equal(shapes[1].props.fill, 'currentColor')
+  const half = elements(elements(fixture().mount('context-large', { context: { used: 150000, size: 200000 } }).child('ContextUsage')).find((node) => node.type === 'TooltipTrigger'))
+  assert.match(half.find((node) => node.type === 'path').props.d, /A6\.5 6\.5 0 1 1 /, '超过半圈用大弧')
+  const full = elements(elements(fixture().mount('context-full', { context: { used: 220000, size: 200000 } }).child('ContextUsage')).find((node) => node.type === 'TooltipTrigger'))
+  assert.equal(full.filter((node) => node.type === 'circle').length, 2, '用满时画成整圆')
+  assert.equal(full.find((node) => node.type === 'path'), undefined)
   const detail = textContent(nodes.find((node) => node.type === 'TooltipContent'))
   assert.match(detail, /62,000/)
   assert.match(detail, /200,000/)
@@ -185,7 +198,7 @@ test('context uses a ring in the toolbar and retains exact usage in its tooltip'
 })
 
 test('context draws nothing until there is usage to show or compact', () => {
-  // 空环在工具栏里只像个转圈，也没有可压缩的内容：没有用量（未知或为 0）时整个入口不画
+  // 空圆盘没有信息，也没有可压缩的内容：没有用量（未知或为 0）时整个入口不画
   for (const context of [undefined, { size: 200000 }, { used: 0, size: 200000 }]) {
     const composer = fixture().mount('context-empty', { context, onCompact: async () => {} })
     assert.equal(composer.child('ContextUsage'), null, JSON.stringify(context))
@@ -932,7 +945,7 @@ test('/compact runs the compaction callback instead of sending, and is refused w
   assert.equal(calls.at(-1), 'send:/compact')
 })
 
-test('the context ring opens a menu with the compaction action when a session can compact', async () => {
+test('the context pie opens a menu with the compaction action when a session can compact', async () => {
   const calls: string[] = []
   const composer = fixture().mount('context-menu', { context: { used: 10, size: 100 }, onCompact: async () => { calls.push('compact') } })
   const nodes = elements(composer.child('ContextUsage'))
@@ -942,7 +955,7 @@ test('the context ring opens a menu with the compaction action when a session ca
   await tick()
   assert.deepEqual(calls, ['compact'])
   assert.ok(nodes.find((node) => node.type === 'TooltipContent'), 'usage details stay in the hover tooltip')
-  assert.equal(elements(nodes.find((node) => node.type === 'TooltipTrigger')).filter((node) => node.type === 'circle').length, 2, 'the ring is still the trigger')
+  assert.ok(elements(nodes.find((node) => node.type === 'TooltipTrigger')).some((node) => node.type === 'path'), 'the pie is still the trigger')
   const busy = fixture().mount('context-busy', { context: { used: 10, size: 100 }, running: true, onCompact: async () => {} })
   assert.equal(elements(busy.child('ContextUsage')).find((node) => node.type === 'DropdownMenuItem').props.disabled, true)
   const plain = fixture().mount('context-plain', { context: { used: 10, size: 100 } })

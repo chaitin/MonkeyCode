@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实输入框、画布与生产 CSS，隔离预览运行时及本机 Chromium。
- * [OUTPUT]: 验证生成及三种图片操作输入框样式一致，脚本参考提示与视频进度不重叠，生成占位不展示示例尺寸。
+ * [OUTPUT]: 验证生成及三种图片操作输入框的发送按钮与卡片样式和对话一致，对话输入框没有顶部回形针、画布节点保留素材槽，脚本参考提示与视频进度不重叠，生成占位不展示示例尺寸。
  * [POS]: node apps/web/test/canvas-composers.browser.mjs；不调用模型或写真实工作区。
  */
 import assert from 'node:assert/strict'
@@ -37,12 +37,9 @@ try {
     await chat.locator('textarea').fill('')
     for (const kind of ['image', 'video']) {
       const composer = page.locator(`[data-composer="${kind}"]`)
-      for (const selector of ['.composer-send', '.composer-attachment']) {
-        const actual = await style(composer.locator(selector)), expected = await style(chat.locator(selector))
-        // 视频素材入口可用；浏览器中的对话上传入口和图片参考入口仍按原逻辑禁用。
-        if (selector === '.composer-attachment') { delete actual.opacity; delete expected.opacity }
-        assert.deepEqual(actual, expected, `${theme}/${width}/${kind}: ${selector} 应与对话一致`)
-      }
+      // 对话输入框的添加附件在加号菜单里，没有可比的素材按钮；画布节点的素材槽保留自己的虚线框。
+      assert.equal(await chat.locator('.composer-attachment').count(), 0, '对话输入框没有顶部回形针')
+      assert.deepEqual(await style(composer.locator('.composer-send')), await style(chat.locator('.composer-send')), `${theme}/${width}/${kind}: .composer-send 应与对话一致`)
       for (const pseudo of ['::before', '::after']) assert.deepEqual(await style(composer.locator('.composer-send'), pseudo), await style(chat.locator('.composer-send'), pseudo), '发送按钮保留相同金属圈')
       const frameStyle = async locator => locator.evaluate(el => { const s = getComputedStyle(el); return [s.borderRadius, s.backgroundColor, s.boxShadow] })
       assert.deepEqual(await frameStyle(composer.locator('.composer-frame')), await frameStyle(chat.locator('.composer-frame')), '整块输入框的圆角、背景和阴影一致')
