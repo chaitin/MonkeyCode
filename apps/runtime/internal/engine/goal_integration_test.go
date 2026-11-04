@@ -1,5 +1,5 @@
 // [INPUT]: 显式指定的锁定引擎与确定性的本机模型协议替身。
-// [OUTPUT]: 验证真实目标循环、幂等暂停、编辑、恢复确认、普通问答隔离、完成与清除。
+// [OUTPUT]: 验证真实目标循环、幂等暂停、编辑、恢复确认、普通问答隔离、完成与清除；真实事件投影先显示目标，内部续跑不冒充用户且恢复不重复。
 // [POS]: 跨进程 Goal 接线验收；替身返回完整用量，不调用外部模型。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package engine_test
@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/engine"
+	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 	"github.com/google/uuid"
 )
 
@@ -28,6 +29,11 @@ func TestGoalLifecycleWithRealEngine(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	profile, workspace := t.TempDir(), t.TempDir()
+	transcripts, err := store.NewStore(t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(transcripts.FlushAll)
 	var responseMode, calls atomic.Int32
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
@@ -87,6 +93,28 @@ func TestGoalLifecycleWithRealEngine(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(e.Stop)
+		e.Handlers().Message = append(e.Handlers().Message, func(exchange engine.Exchange) {
+			if exchange.SessionID == "" {
+				return
+			}
+			if info, err := transcripts.Live(exchange.SessionID); err != nil || info == nil {
+				return
+			}
+			var message struct {
+				Method string `json:"method"`
+			}
+			_ = json.Unmarshal(exchange.Message, &message)
+			method := message.Method
+			if method == "" {
+				method = exchange.RequestMethod
+			}
+			switch method {
+			case "goal/updated", "goal/cleared", "turn/started", "turn/stopped", "event/stream", "session/sendMessage":
+				if _, err := transcripts.Record(exchange.SessionID, store.EventInput{Direction: exchange.Direction, Message: exchange.Message, RequestMethod: exchange.RequestMethod}); err != nil {
+					t.Errorf("project real goal event: %v", err)
+				}
+			}
+		})
 		e.Handlers().TurnStarted = append(e.Handlers().TurnStarted, func(_ string, source string) {
 			if source == "goal" {
 				autonomous.Store(true)
@@ -117,6 +145,11 @@ func TestGoalLifecycleWithRealEngine(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if resume == "" {
+			if _, err := transcripts.Create(&store.SessionInfo{ID: created.SessionID, Cwd: workspace, Mode: "auto", Status: "idle"}); err != nil {
+				t.Fatal(err)
+			}
+		}
 		if !created.GoalModeAvailable {
 			t.Fatal("real session did not negotiate Goal")
 		}
@@ -144,6 +177,13 @@ func TestGoalLifecycleWithRealEngine(t *testing.T) {
 	}
 	g := run(engine.GoalControl{SessionID: created.SessionID, Action: "create", RequestID: uuid.NewString(), ExpectedAbsent: true, Objective: "Return the fixture result."})
 	awaitStopped()
+	page, err := transcripts.Page(created.SessionID, store.PageOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Messages) < 2 || page.Messages[0].Role != "user" || *page.Messages[0].Parts[0].Text != "Return the fixture result." || page.Messages[1].Role != "assistant" {
+		t.Fatalf("real goal input did not precede assistant output: %#v", page.Messages)
+	}
 	g = run(engine.GoalControl{SessionID: created.SessionID, Action: "get"})
 	if !autonomous.Load() || g.Status != "blocked" {
 		t.Fatalf("autonomous goal did not reach checkpoint: %+v", g)
@@ -193,6 +233,19 @@ func TestGoalLifecycleWithRealEngine(t *testing.T) {
 		eventMu.Lock()
 		defer eventMu.Unlock()
 		t.Fatalf("goal did not complete: %+v tool results=%v", g, toolResults)
+	}
+	page, err = transcripts.Page(created.SessionID, store.PageOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var userInputs []string
+	for _, message := range page.Messages {
+		if message.Role == "user" {
+			userInputs = append(userInputs, *message.Parts[0].Text)
+		}
+	}
+	if len(userInputs) != 2 || userInputs[0] != "Return the fixture result." || userInputs[1] != "Explain the plan without resuming the goal." {
+		t.Fatalf("internal goal prompts or duplicate inputs leaked into the real conversation: %q", userInputs)
 	}
 	g = run(engine.GoalControl{SessionID: created.SessionID, Action: "clear", RequestID: uuid.NewString(), ExpectedGoalID: g.ID, ExpectedGeneration: g.Generation})
 	if g.Current {

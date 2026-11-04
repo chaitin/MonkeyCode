@@ -1,5 +1,5 @@
 // [INPUT]: 依赖原始引擎事件、会话存储类型、活动时间规则及任务和文件变更投影。
-// [OUTPUT]: 为同包提供消息、完整工具记录和会话状态的投影转换；历史重放同样保留代码模式的父调用 id；任务停止回执只更新任务状态，不产生思考消息。
+// [OUTPUT]: 为同包提供消息、完整工具记录和会话状态的投影转换；历史重放同样保留代码模式的父调用 id；任务停止回执只更新任务状态，不产生思考消息。 Goal 创建投影真实目标输入，自动续跑指令不投影为用户消息。
 // [POS]: store 的事件投影层；实时记录与磁盘恢复共用，不依赖 ACP 通知。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
@@ -37,6 +37,7 @@ type pendingInput struct {
 type projection struct {
 	info    *SessionInfo
 	pending *pendingTurn
+	goalID  string
 	// pendingInput：busy 竞争时先保留原轮次，只有引擎明确接受新输入才替换它
 	pendingInput *pendingInput
 }
@@ -272,6 +273,32 @@ func projectEvent(p *projection, event *Event) []*ReplayRecord {
 		}
 		return nil
 	}
+	if method == "goal/updated" {
+		goal := record(params["goal"])
+		id := str(goal["goal_id"])
+		if id == "" {
+			return nil
+		}
+		isNew := id != p.goalID
+		p.goalID = id
+		revision, _ := num(goal["objective_revision"])
+		generation, _ := num(goal["generation"])
+		continuation, _ := num(goal["continuation_index"])
+		objective := str(goal["objective"])
+		if !isNew || p.pending != nil || params["mutation_origin"] != "user" ||
+			revision != 1 || generation != 1 || continuation != 0 ||
+			goal["status"] != "active" || !truthy(goal["is_current"]) || objective == "" {
+			return nil
+		}
+		turn := p.ensurePending(event, params)
+		user := &Message{ID: "u-goal-" + id, Role: "user", At: parseMillis(event.At), Parts: []Part{textPart("text", objective)}}
+		turn.messages = append([]*Message{user}, turn.messages...)
+		if p.info.Title == nil {
+			title := promptTitle(objective)
+			p.info.Title, p.info.TitleSource = &title, "prompt"
+		}
+		return nil
+	}
 	if method == "turn/started" {
 		p.ensurePending(event, params)
 		p.info.Status = "running"
@@ -325,6 +352,9 @@ func projectEvent(p *projection, event *Event) []*ReplayRecord {
 	}
 	switch kind {
 	case "user_message":
+		if params["source"] == "goal" && data["source"] != "steer" {
+			return nil
+		}
 		turn := p.ensurePending(event, params)
 		if data["source"] == "steer" {
 			split := splitAttachmentMessage(stringify(data["message"]), p.info.Cwd)

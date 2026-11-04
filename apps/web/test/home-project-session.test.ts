@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实首页、React 提交阶段与可控的项目、路由及会话创建边界。
- * [OUTPUT]: 验证发送先跳转、失败保留与迟到结果不抢导航；验证项目身份和目录同步；首页直接展示设计类型、选择类型提交真实设计角色及参数、取消类型恢复原专家与任务参数、专家入口位于输入框内，切入设计专家立即显示风格与设计系统且切出隐藏，普通任务不被强制转成设计任务；宿主关闭能力时不展示类型。
+ * [OUTPUT]: 验证发送先跳转、失败保留与迟到结果不抢导航；验证项目身份和目录同步；首页直接展示设计类型、选择类型提交真实设计角色及参数、取消类型恢复原专家与任务参数、专家入口位于输入框内，切入设计专家立即显示风格与设计系统且切出隐藏，普通任务不被强制转成设计任务；宿主关闭能力时不展示类型。 验证首页协商 Goal 后传递持续目标创建选项，计划模式和未支持时禁用。
  * [POS]: 首页创建项目会话的行为回归，覆盖副作用执行前的提交窗口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -17,6 +17,7 @@ const second: Project = { id: 'second', name: 'Second', cwd: '/workspace/second'
 async function fixture(t: any, initialProjectId?: string, features?: { design: boolean }) {
   const dom = createMarkdownDom()
   const { createRoot } = await import('react-dom/client')
+  let goalSupported = true
   let projectId = initialProjectId
   let projects = [first, second]
   let composer: any
@@ -85,6 +86,8 @@ async function fixture(t: any, initialProjectId?: string, features?: { design: b
       DesignExamples: empty, DesignSelectionChip: (props: any) => React.createElement('button', { 'data-clear-design': true, onClick: props.onRemove }), useDesignCatalog: () => ({ loading: false }),
     },
   })
+  const acp = loader.load(loader.source('services/acp/index.ts'))
+  acp.supportsGoalMode = () => goalSupported
   const { HomePage } = loader.load(loader.source('pages/HomePage.tsx'))
   const container = document.createElement('div')
   const root = createRoot(container)
@@ -97,6 +100,7 @@ async function fixture(t: any, initialProjectId?: string, features?: { design: b
     settings: () => settings.config,
     builder: (token: string) => { locationState = { expertBuilder: token } },
     composer: () => composer,
+    supportGoal: (available: boolean) => { goalSupported = available },
     selectExpert: (id: string, source: 'chip' | 'capabilities' = 'chip') => React.act(async () => {
       if (source === 'capabilities') composer.capabilityControl(() => {}, () => {}).props.draft.onExpertChange(id)
       else composer.expertControl.props.onSelect(id)
@@ -109,6 +113,24 @@ async function fixture(t: any, initialProjectId?: string, features?: { design: b
     submit: () => React.act(async () => composer.onSubmit('Task', [])),
   }
 }
+
+test('首页按能力和权限提供 Goal，提交时保留目标选项', async t => {
+  const f = await fixture(t)
+  await f.render()
+  assert.equal(f.composer().goalControl.available, true)
+  await React.act(async () => f.composer().onSubmit('完成登录流程重构', [], { goal: true }))
+  assert.equal((f.requests[0]?.options as any).goal, true)
+  assert.equal(f.submitted[0], '完成登录流程重构')
+  await React.act(async () => f.composer().onModeChange('plan'))
+  assert.equal(f.composer().goalControl.available, false)
+})
+
+test('未支持 Goal 的运行时不会被首页误报可用', async t => {
+  const f = await fixture(t)
+  f.supportGoal(false)
+  await f.render()
+  assert.equal(f.composer().goalControl.available, false)
+})
 
 for (const source of ['chip', 'capabilities'] as const) {
   test(`通过 ${source} 切入设计专家即显示设计偏好入口，不必先选类型`, async t => {

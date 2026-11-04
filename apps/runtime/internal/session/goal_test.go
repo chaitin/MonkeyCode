@@ -1,14 +1,89 @@
 // [INPUT]: 依赖实际存储与目标状态通知。
-// [OUTPUT]: 验证目标持久版本、跨目标迟到回执和清除状态同步。
+// [OUTPUT]: 验证目标持久版本、跨目标迟到回执、清除状态同步，以及真实目标先于思考回显且内部续跑不冒充用户。
 // [POS]: 会话目标投影回归，不启动模型。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
 
 import (
 	"encoding/json"
+	"time"
+
+	"github.com/chaitin/MonkeyAI/runtime/internal/engine"
+	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 	"testing"
 )
+
+func TestGoalConversationAnnouncesObjectiveBeforeThought(t *testing.T) {
+	disk, err := store.NewStore(t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(disk.FlushAll)
+	info, err := disk.Create(&store.SessionInfo{ID: "s", Cwd: t.TempDir(), Mode: "auto", Status: "idle"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry := NewRegistry(nil)
+	client, wire := testClient(t, registry, nil)
+	registry.SetSnapshots(client, true)
+	registry.Watch(info.ID, client)
+	s := newLiveSession(info, PhaseReady)
+	m := &Manager{deps: Deps{Store: disk, Clients: registry}, sessions: map[string]*LiveSession{info.ID: s}}
+	push := func(method string, params map[string]any) {
+		t.Helper()
+		params["session_id"] = info.ID
+		raw, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "method": method, "params": params})
+		m.onEngineMessage(engine.Exchange{SessionID: info.ID, Direction: "in", Message: raw})
+		if method == "event/stream" {
+			body, _ := json.Marshal(params)
+			var event engine.Event
+			_ = json.Unmarshal(body, &event)
+			m.onEngineEvent(&event)
+		}
+	}
+	next := func(want string) jsonrpc.Message {
+		t.Helper()
+		select {
+		case frame := <-wire.outgoing:
+			var message jsonrpc.Message
+			if json.Unmarshal(frame, &message) != nil || message.Method != want {
+				t.Fatalf("wanted %s, got %s", want, frame)
+			}
+			return message
+		case <-time.After(time.Second):
+			t.Fatal("missing goal conversation notification")
+			return jsonrpc.Message{}
+		}
+	}
+	push("goal/updated", map[string]any{"mutation_origin": "user", "goal": map[string]any{
+		"goal_id": "g", "objective": "完成真实目标", "objective_revision": 1, "generation": 1,
+		"continuation_index": 0, "status": "active", "is_current": true,
+	}})
+	first := next("_monkeyai/session/message")
+	var payload struct {
+		Message store.Message `json:"message"`
+	}
+	if err := json.Unmarshal(first.Params, &payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload.Message.Role != "user" || *payload.Message.Parts[0].Text != "完成真实目标" {
+		t.Fatalf("first message is not the submitted objective: %s", first.Params)
+	}
+	push("turn/started", map[string]any{"source": "goal"})
+	push("event/stream", map[string]any{"source": "goal", "type": "user_message", "data": map[string]any{"message": "Internal continuation instruction."}})
+	push("event/stream", map[string]any{"source": "goal", "type": "thinking_delta", "data": map[string]any{"text": "先核对目标"}})
+	thought := next("session/update")
+	var update struct {
+		Update struct {
+			Kind string `json:"sessionUpdate"`
+		} `json:"update"`
+	}
+	_ = json.Unmarshal(thought.Params, &update)
+	if update.Update.Kind != "agent_thought_chunk" {
+		t.Fatalf("internal prompt appeared before thought: %s", thought.Params)
+	}
+}
 
 func TestGoalSnapshotUsesPersistentVersionAcrossGoals(t *testing.T) {
 	disk, err := store.NewStore(t.TempDir(), nil)

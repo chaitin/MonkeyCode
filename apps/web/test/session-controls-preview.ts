@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实输入框、工作台、首页和会话页及活动动效样式，以及隔离的模型与运行时夹具。
- * [OUTPUT]: 提供控件、home、session、session-creation、design-session 场景；recall 演示三条输入的方向键浏览与编辑保护，发送只追加本机示例消息，attachment 可附普通文件；media-models 提供媒体分类目录，idle 提供空闲会话；session-creation 用同一首条消息核对交接位置并通过预览事件完成创建；devices 支持 platform 宿主平台、device-name 长名称、single-device 单设备、device-list-failure 目录失败、开关、别名保存、many-devices 密集列表与 installer=ready（按目标架构返回安装包），保留主题、语言、侧栏和 background 偏好恢复。
+ * [OUTPUT]: goal 参数通过真实首页、会话和 ACP 控制装配目标设置、暂停、编辑与清除；uncertain 展示部分用量及默认折叠的验收记录，数据为隔离夹具，不连接真实模型；提供控件、home、session、session-creation、design-session 场景；recall 演示三条输入的方向键浏览与编辑保护，发送只追加本机示例消息，attachment 可附普通文件；media-models 提供媒体分类目录，idle 提供空闲会话；session-creation 用同一首条消息核对交接位置并通过预览事件完成创建；devices 支持 platform 宿主平台、device-name 长名称、single-device 单设备、device-list-failure 目录失败、开关、别名保存、many-devices 密集列表与 installer=ready（按目标架构返回安装包），保留主题、语言、侧栏和 background 偏好恢复。
  * [POS]: test 的浏览器验收入口；long-history 注入 120 轮含表格、长回复与代码块的历史，供真实输入性能回归。工作区目录返回完整空目录协议以支持真实五工具切换；真实页面只替换数据与宿主，背景验收在隔离浏览器中持久化。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,7 +10,7 @@ import { createMemoryRouter } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
 import { createBrowserHost } from '@monkeyai/host-bridge'
 import { PROTOCOL_VERSION } from '@agentclientprotocol/sdk'
-import { DESIGN_CANVAS_SCHEMA_VERSION, DESIGN_CAPABILITY_ID, DESIGN_UI_MCP_NAME, type ModelListing, type DeviceTarget, type RemoteDevice, type RemoteServiceStatus, type ModelThinking, type SessionPermissionMode } from '@monkeyai/protocol'
+import { DESIGN_CANVAS_SCHEMA_VERSION, DESIGN_CAPABILITY_ID, DESIGN_UI_MCP_NAME, type SessionGoal, type ModelListing, type DeviceTarget, type RemoteDevice, type RemoteServiceStatus, type ModelThinking, type SessionPermissionMode } from '@monkeyai/protocol'
 import type { SessionView } from '../src/features/sessions/types'
 import { installPreviewCapability, installPreviewRuntime, PREVIEW_ENDPOINT } from './helpers/preview-runtime'
 import '../src/app/styles.css'
@@ -18,9 +18,11 @@ import '../src/shared/ui/activity.css'
 import { applyWindowChrome } from '../src/app/window-chrome'
 
 const params = new URLSearchParams(location.search)
+let handleGoal: ((request: { action: string; objective?: string }) => { goal: SessionGoal | null; execution_stopped: boolean }) | undefined
 if (params.has('background')) installPreviewCapability(DESIGN_UI_MCP_NAME, () => ({}))
 installPreviewRuntime(request => {
-  if (request.method === 'initialize') return { protocolVersion: PROTOCOL_VERSION, agentCapabilities: {} }
+  if (request.method === 'initialize') return { protocolVersion: PROTOCOL_VERSION, agentCapabilities: params.has('goal') && params.get('goal') !== 'unsupported' ? { _meta: { goalMode: { version: 1 } } } : {} }
+  if (request.method === '_monkeyai/session/goal' && handleGoal) return handleGoal(request.params)
   if (request.method.includes('/billing/')) return { data: null, error: 'unsupported' }
   if (request.method === '_monkeyai/projects/list') return []
   if (request.method === '_monkeyai/workspace/changes') return { git: true, files: [] }
@@ -93,7 +95,7 @@ if (params.has('background')) {
   const theme = params.get('theme')
   if (['light', 'dark', 'century-blue', 'textured-gray', 'system'].includes(theme ?? '')) previewPrefs.setState({ theme: theme as import('../src/shared/prefs/store').Theme })
 }
-const accent = ACCENTS.find(id => id === params.get('accent')) ?? 'ink'
+const accent = params.get('accent') === 'custom' ? 'custom' : ACCENTS.find(id => id === params.get('accent')) ?? 'ink'
 previewPrefs.setState({ accent })
 document.documentElement.dataset.accent = accent
 const { useAuth } = await import('../src/entities/account/store')
@@ -220,6 +222,39 @@ if (scene === 'home' || scene === 'session' || scene === 'session-creation' || s
     })
   }
   const updateView = (changes: Partial<SessionView>) => useSessions.setState(state => ({ views: { ...state.views, [view.id]: { ...state.views[view.id]!, ...changes } } }))
+  if (params.has('goal')) {
+    view.status = 'idle'
+    view.queue = { paused: false, messages: [] }
+    view.goalModeAvailable = params.get('goal') !== 'unsupported'
+    const newGoal = (objective: string): SessionGoal => ({
+      goal_id: 'preview-goal', generation: 1, state_version: 1, objective,
+      status: 'active', phase: 'runnable', is_current: true, active_seconds: 0, auto_turns: 0,
+      effective_limits: { max_auto_turns: 100 }, usage: { charged_tokens: 0 },
+    })
+    if (params.get('goal') === 'paused') view.goal = { ...newGoal('完成登录流程重构，并确保现有测试全部通过'), status: 'paused', active_seconds: 540, auto_turns: 3 }
+    if (params.get('goal') === 'uncertain') view.goal = {
+      ...newGoal('制作产品横幅并补充品牌 Logo'), status: 'complete', active_seconds: 2112,
+      usage: { charged_tokens: 219977 }, usage_uncertain: true,
+      acceptance_requirements: ['完成横幅设计', '包含品牌标识'],
+      requirements_evidence: [{ requirement: '完成横幅设计', result: 'satisfied', evidence_refs: ['out/banner-1920x640.png', 'out/banner-3840x1280.png'] }, { requirement: '包含品牌标识', result: 'satisfied', evidence_refs: ['out/logo-mark.svg', 'out/logo-mark.png'] }],
+      final_response: '横幅与品牌标识已完成，输出文件已保存。',
+    }
+    handleGoal = request => {
+      const current = useSessions.getState().views[view.id]!.goal ?? null
+      if (request.action === 'get') return { goal: current, execution_stopped: true }
+      const next = request.action === 'create' ? newGoal(request.objective!) : {
+        ...current!, generation: current!.generation + 1, state_version: current!.state_version + 1,
+        ...(request.action === 'pause' ? { status: 'paused' as const } : request.action === 'resume' ? { status: 'active' as const } : {}),
+        ...(request.action === 'edit' ? { objective: request.objective! } : {}),
+        ...(request.action === 'clear' ? { is_current: false } : {}),
+      }
+      document.documentElement.dataset.goalAction = request.action
+      updateView({ goal: next })
+      return { goal: next, execution_stopped: true }
+    }
+    const { connect } = await import('../src/services/acp')
+    await connect()
+  }
   useSessions.setState({
     // 侧栏再放两条空闲会话，能同时看到当前会话、普通行、多选和悬停几种状态
     ready: true, sessions: [
@@ -252,7 +287,8 @@ if (scene === 'home' || scene === 'session' || scene === 'session-creation' || s
     },
     send: async (_id, text, files = []) => {
       const current = useSessions.getState().views[view.id]!
-      if (params.has('recall')) {
+      if (params.has('goal')) document.documentElement.dataset.goalChat = text
+      if (params.has('recall') || params.has('goal')) {
         updateView({ status: 'idle', messages: [...current.messages,
           { id: crypto.randomUUID(), role: 'user', at: Date.now(), parts: [{ type: 'text', text }, ...files.map(file => ({ type: 'file' as const, name: file.name, uri: file.uri, fileRef: file.fileRef }))] },
           { id: crypto.randomUUID(), role: 'assistant', at: Date.now(), parts: [{ type: 'text', text: '已记录修改后的输入。再按 ↑，会取回刚刚发送的这一条。' }] },
@@ -261,10 +297,12 @@ if (scene === 'home' || scene === 'session' || scene === 'session-creation' || s
       }
       updateView({ queue: { ...current.queue!, messages: [...current.queue!.messages, { id: crypto.randomUUID(), text, attachments: [] }] } })
     },
-    create: async (_cwd, text, options) => {
+    create: async (_cwd, text, options, _attachments, onCreated) => {
       updateView({ model: options?.model ?? 'grok', thinking: options?.thinking ?? view.thinking, queue: { paused: false, messages: [] },
         messages: [{ id: crypto.randomUUID(), role: 'user', parts: [{ type: 'text', text }], at: Date.now() }],
       })
+      if (options?.goal) await useSessions.getState().goalAction(view.id, 'create', text)
+      onCreated?.(view.id)
       return view.id
     },
   })

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 composer-types 的输入契约与历史、composer-history 的浏览转换、草稿、宿主附件、队列文件身份、引用补全、useComposerLayout 与页面任务动作。
- * [OUTPUT]: 提供 ConversationComposer、ComposerHandle 与活动类型；Windows Ctrl+Enter 换行，Escape 按界面层级退出；等待用户选择而禁用输入时仍可停止当前轮；选中容器标签可叉掉，只把该容器 id 交给页面取消选中。所有输入框（创建任务、普通会话、画布外观）都把添加附件放进底部加号菜单，不再有顶部回形针；顶部内容行只在有附件、类型标签、画布选区或编辑提示时出现，否则正文直接从卡片顶部开始。创建任务的卡片底边左侧是项目、右侧是带文字的执行权限，键盘提示只留给读屏；已有对话的权限仍是工具栏里的单击切换图标，键盘提示留在卡片外；思考深度和上下文用量由页面注入的模型入口承载，输入框只保留 /compact。附件缩略图另起一行并与正文左对齐。 支持 /goal、Goal 标记与紧凑目标栏，独立聊天不改为目标工作。
+ * [OUTPUT]: 提供 ConversationComposer、ComposerHandle 与活动类型；Windows Ctrl+Enter 换行，Escape 按界面层级退出；等待用户选择而禁用输入时仍可停止当前轮；选中容器标签可叉掉，只把该容器 id 交给页面取消选中。所有输入框（创建任务、普通会话、画布外观）都把添加附件放进底部加号菜单，不再有顶部回形针；顶部内容行只在有附件、类型标签、画布选区或编辑提示时出现，否则正文直接从卡片顶部开始。创建任务的卡片底边左侧是项目、右侧是带文字的执行权限，键盘提示只留给读屏；已有对话的权限仍是工具栏里的单击切换图标，键盘提示留在卡片外；思考深度和上下文用量由页面注入的模型入口承载，输入框只保留 /compact。附件缩略图另起一行并与正文左对齐。 支持 /goal、常驻 Goal 入口与目标启动后才从输入框背后露出的窄背板；设置目标时只切换输入状态，独立聊天不改为目标工作；专家与设计风格、设计系统相邻，Goal 入口位于该组之后。
  * [POS]: 模型选择统一由 modelControl 注入，不再提供独立媒体入口。会话输入区入口；首页与会话都是两行，类型、画布选区与附件共用顶部内容区，编辑排队消息时隐藏实时选区，叉掉不改草稿，页面标记展开区域。
  * 空草稿按 ↑ 浏览输入历史，↑/↓ 选择更早或更新的输入；越过最新条目恢复浏览前空稿。输入、附件增删、点击定位、移走光标和失焦结束浏览，之后方向键只移动光标；输入法与候选菜单优先。输入区关联键盘提示，历史位置变化由礼貌播报区通知；浏览期间通过 data-history-browsing 保持提示可见，并优先于展开提示。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -689,7 +689,6 @@ function ComposerBody({
 
   return (
     <div className="conversation-composer" data-new-session={newSession || undefined} data-appearance={appearance} data-canvas-layout={canvasLayout || undefined} data-expanded={expanded || undefined} data-history-browsing={Boolean(browsing) || undefined} data-activity={currentActivity} data-dragging-files={draggingFiles || undefined} onDragEnter={onDragEnter} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
-      {goalControl?.goal && goalControl.onAction && <GoalPanel key={goalControl.goal.goal_id} goal={goalControl.goal} disabled={controlsDisabled} onAction={goalControl.onAction} />}
       {(activitySlot || currentActivity) && <div className="composer-status">
         <div className="composer-status-content">{activitySlot ?? <div className="composer-activity" role="status" aria-live="polite" aria-atomic="true">
           {/* 不挂转圈。任务运行中动的是回复末尾的活动行，这里只放文字；创建、准备、压缩这些还没有活动行的进行态让文字扫光；
@@ -703,7 +702,9 @@ function ComposerBody({
         </Button>}
       </div>}
       {expanded && <div className="composer-scrim" aria-hidden="true" onClick={() => setExpanded(false)} />}
-      <div className="composer-frame">
+      <div className="composer-stack">
+        {goalControl?.goal && goalControl.onAction && <GoalPanel key={goalControl.goal.goal_id} goal={goalControl.goal} disabled={controlsDisabled} onAction={goalControl.onAction} />}
+        <div className="composer-frame">
         <InputGroup className="composer-surface h-auto flex-col has-[[data-slot=input-group-control]:focus-visible]:ring-1 has-[[data-slot=input-group-control]:focus-visible]:ring-ring/20">
           {skillMenuOpen && <SkillCommandMenu id={skillMenuId} commands={commands} activeIndex={selectedSkill} onActiveChange={setActiveSkill} onChoose={chooseSkill} resolving={resolvingSkill}
             loading={skillsLoading} style={{ maxHeight: skillPlacement.height, ...menuOffset(skillPlacement) }} />}
@@ -778,9 +779,9 @@ function ComposerBody({
                   {closeMenu => capabilityControl?.(closeMenu, () => { closeMenu(input.current); useSkill() })}
                 </ComposerMenu>
                 {expertControl}
-                {goalArmed && !currentGoal && <Button type="button" variant="ghost" size="xs" className="composer-goal-chip" aria-pressed={goalArmed || Boolean(currentGoal)} aria-label={t(goalArmed ? 'goal.exitMode' : 'goal.label')} title={t(goalArmed ? 'goal.exitMode' : 'goal.label')} onClick={() => { if (!currentGoal) setGoalArmed(value => !value) }}><GoalIcon /><span>Goal</span>{goalArmed && <HugeiconsIcon icon={Cancel01Icon} size={11} />}</Button>}
-                {currentGoal && <span className="composer-goal-chip"><GoalIcon /><span>Goal</span></span>}
                 {designControls}
+                {goalControl && !currentGoal && <Button type="button" variant="ghost" size="xs" className="composer-goal-chip" aria-pressed={goalArmed} disabled={Boolean(!goalControl.available || disabled || running || draft.editing)} aria-label={t(goalArmed ? 'goal.exitMode' : 'goal.start')} title={t(!goalControl.available ? 'goal.unavailable' : goalArmed ? 'goal.exitMode' : 'goal.description')} onClick={() => { if (goalArmed) { setGoalArmed(false); focusInput(currentDraft.current.text) } else armGoal() }}><GoalIcon /><span>Goal</span>{goalArmed && <HugeiconsIcon icon={Cancel01Icon} size={11} />}</Button>}
+                {currentGoal && <span className="composer-goal-chip"><GoalIcon /><span>Goal</span></span>}
               </div>
               <div className="composer-actions">
                 {/* 权限模式运行中和其他配置应用中都能切；模型和思考深度仍要等轮次结束。创建任务把权限放到卡片底边，和项目同属执行环境。 */}
@@ -809,6 +810,7 @@ function ComposerBody({
           </div>}
           <span id={keyboardHintId} className="composer-key-hint" aria-live="polite" aria-atomic="true">{keyboardHint}</span>
           {newSession && <PermissionMenu mode={mode} disabled={Boolean(controlsDisabled || submitting)} onChange={changeMode} />}
+        </div>
         </div>
       </div>
     </div>
