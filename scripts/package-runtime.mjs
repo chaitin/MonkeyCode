@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖锁定引擎、runtime 构建与许可脚本、显式发行配置和临时内嵌输入。
- * [OUTPUT]: 暂存构建与校验后替换平台输出，只保留本次产物；正式构建先校验下载根与密钥，再检查引擎来源，私钥不进入资源。
+ * [OUTPUT]: 按 --arch 构建 Linux x64/arm64 完整包，仅替换目标架构输出；正式构建先校验下载根与密钥，私钥不进入资源。
  * [POS]: Headless 发行入口；先编 OMA 再内嵌，保持 Desktop 的独立构建方式。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -18,10 +18,11 @@ import { resolveEngineSource } from './engine-source.mjs'
 import { goEnvironment } from './toolchains.mjs'
 import { assertReleaseGate } from './release-gate.mjs'
 import { buildEnvironment } from './package-config.mjs'
-import { hash, createRuntimeRelease, signRuntimeRelease, stageRuntimeRelease, runtimeArtifactPath, runtimeLicensePath, runtimeChannelPath, runtimeDownloadBase, runtimeSigningKeyId } from './runtime-release.mjs'
+import { hash, createRuntimeRelease, signRuntimeRelease, stageRuntimeRelease, runtimeTarget, runtimeArtifactPath, runtimeLicensePath, runtimeChannelPath, runtimeDownloadBase, runtimeSigningKeyId } from './runtime-release.mjs'
 
 const project = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const { values } = parseArgs({ options: { development: { type: 'boolean' }, out: { type: 'string' } } })
+const { values } = parseArgs({ options: { development: { type: 'boolean' }, out: { type: 'string' }, arch: { type: 'string', default: 'x64' } } })
+const { arch, goarch } = runtimeTarget(values.arch)
 if (process.env.MONKEYAI_OHMYAGENT_SRC || process.env.MONKEYAI_OHMYAGENT_REV) {
   throw new Error('Standalone runtime packages require the pinned engine; unset MONKEYAI_OHMYAGENT_SRC and MONKEYAI_OHMYAGENT_REV')
 }
@@ -56,31 +57,31 @@ let stage
 try {
   mkdirSync(output, { recursive: true })
   stage = mkdtempSync(join(output, '.stage-'))
-  execFileSync(process.execPath, ['scripts/engine.mjs', '--os', 'linux', '--arch', 'x64', '--out-dir', stage], { cwd: project, env: childEnvironment, stdio: 'inherit' })
+  execFileSync(process.execPath, ['scripts/engine.mjs', '--os', 'linux', '--arch', arch, '--out-dir', stage], { cwd: project, env: childEnvironment, stdio: 'inherit' })
   const engine = readFileSync(join(stage, 'ohmyagent'))
-  const env = goEnvironment(project, { ...childEnvironment, CGO_ENABLED: '0', GOOS: 'linux', GOARCH: 'amd64' })
+  const env = goEnvironment(project, { ...childEnvironment, CGO_ENABLED: '0', GOOS: 'linux', GOARCH: goarch })
   const notice = buildRuntimeLicenses(project, { directory: stage, env, additional: [{ directory: source.directory, command: './cmd/ohmyagent', name: 'OhMyAgent', version: source.revision }] })
   const license = readFileSync(join(stage, notice.file))
   writeFileSync(join(payload, 'ohmyagent.gz'), gzipSync(engine, { level: 9 }))
   writeFileSync(join(payload, 'LICENSES.txt'), license)
-  writeFileSync(join(payload, 'manifest.json'), JSON.stringify({ schema: 1, development: Boolean(values.development), version, runtimeRevision, engineRevision: source.revision, os: 'linux', arch: 'amd64', engineSize: engine.length, engineSha256: hash(engine), licenseSha256: hash(license), updates }))
-  const binary = join(stage, runtimeArtifactPath(version))
-  await buildRuntime(project, { os: 'linux', arch: 'x64', output: binary, tags: ['bundled'], environment: childEnvironment })
+  writeFileSync(join(payload, 'manifest.json'), JSON.stringify({ schema: 1, development: Boolean(values.development), version, runtimeRevision, engineRevision: source.revision, os: 'linux', arch: goarch, engineSize: engine.length, engineSha256: hash(engine), licenseSha256: hash(license), updates }))
+  const binary = join(stage, runtimeArtifactPath(version, arch))
+  await buildRuntime(project, { os: 'linux', arch, output: binary, tags: ['bundled'], environment: childEnvironment })
   chmodSync(binary, 0o755)
-  copyFileSync(join(payload, 'LICENSES.txt'), join(stage, runtimeLicensePath(version)))
+  copyFileSync(join(payload, 'LICENSES.txt'), join(stage, runtimeLicensePath(version, arch)))
   rmSync(join(dirname(binary), notice.file), { force: true })
   const after = resolveEngineSource(project, {})
   if (after.revision !== source.revision || after.dirty !== source.dirty) throw new Error('Engine source changed during runtime packaging')
   if (!values.development) assertReleaseGate(project, version)
-  const manifest = createRuntimeRelease({ version, runtimeRevision, engineRevision: source.revision, binary })
-  writeFileSync(join(stage, 'release.json'), JSON.stringify(manifest, null, 2) + '\n')
-  if (signingKey) writeFileSync(join(stage, runtimeChannelPath), JSON.stringify(signRuntimeRelease(manifest, signingKey)) + '\n')
+  const manifest = createRuntimeRelease({ version, runtimeRevision, engineRevision: source.revision, binary, arch })
+  writeFileSync(join(dirname(binary), 'release.json'), JSON.stringify(manifest, null, 2) + '\n')
+  if (signingKey) writeFileSync(join(stage, runtimeChannelPath(arch)), JSON.stringify(signRuntimeRelease(manifest, signingKey)) + '\n')
   else {
     console.log('[runtime-package] development artifact: no signed download channel; do not publish')
   }
   writeFileSync(join(dirname(binary), 'SHA256SUMS.txt'), manifest.artifacts.map(a => `${a.sha256}  ${basename(a.path)}`).join('\n') + '\n')
   stageRuntimeRelease(stage, output, manifest)
-  console.log(`[runtime-package] ${join(output, runtimeArtifactPath(version))}`)
+  console.log(`[runtime-package] ${join(output, runtimeArtifactPath(version, arch))}`)
 } finally {
   if (stage) rmSync(stage, { recursive: true, force: true })
   rmSync(payload, { recursive: true, force: true })

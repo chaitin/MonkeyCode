@@ -1,56 +1,21 @@
 /**
- * [INPUT]: 无运行时依赖，文案采用静态资源对象。
- * [OUTPUT]: 提供 settingsZh；设备页手机 APP 配对弹窗、设备接入、待命与合盖、账号与退出等待、技能校验与拒绝原因、更新安装策略、外观和快捷键文案。
+ * [INPUT]: 依赖 device-install 的 deviceInstallZh、phone-pairing 的 phonePairingZh；其余为静态文案。
+ * [OUTPUT]: 提供 settingsZh；设备安装的目标架构选择、手机 APP 配对弹窗与设备接入、待命与合盖、账号与退出等待、技能校验与拒绝原因、更新安装策略、外观和快捷键文案。
  * [POS]: locales 的设置文案模块，由 zh-CN.ts 合并到 settings 命名空间。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import { deviceInstallZh } from './device-install'
+import { phonePairingZh } from './phone-pairing'
+
 export const settingsZh = {
-  pairing: {
-    title: '百智办公手机 APP (开发中)',
-    downloadTitle: '下载 APP',
-    downloadBrowserPrefix: '手机浏览器访问',
-    downloadBrowserOr: '或',
-    downloadHint: '扫描右边的二维码下载并安装。',
-    downloadQrLabel: '手机 APP 下载二维码',
-    quickSignIn: '扫码快速登录',
-    introduction: '点击下方的按钮获得登录二维码，先用手机 APP 扫码，再在电脑上输入手机 APP 显示的配对码，即可在手机端登录当前帐号。',
-    hint: '使用手机 APP 扫描二维码，再在这台电脑上输入手机显示的配对码，完成登录验证。',
-    unsupportedTitle: '当前服务端版本不支持 APP 扫码登录',
-    updateServer: '请更新服务端后重试。',
-    start: '扫码登录',
-    creating: '正在生成二维码…',
-    qrLabel: '手机 APP 登录二维码',
-    joined: '{{device}} 已加入，请输入手机上显示的 8 位配对码。',
-    joinedUnknown: '手机已扫码，请输入手机上显示的 8 位配对码。',
-    codeLabel: '配对码',
-    confirm: '验证并登录',
-    waitingPhone: '已确认，正在等手机完成登录…',
-    doneTitle: '手机端已登录',
-    done: '配对完成。手机上已经可以直接使用，不需要再登录。',
-    expiredTitle: '配对已超时',
-    expired: '二维码或配对码已过期，请关闭弹窗后重新扫码登录。',
-    failedTitle: '暂时无法完成配对',
-    denied: '这次配对已被拒绝或已失效，请关闭弹窗后重新扫码登录。',
-  },
+  pairing: phonePairingZh,
   devices: {
     add: '添加设备',
     rename: '重命名', name: '设备名称', openAction: '打开', openNamed: '打开“{{name}}”',
     renamed: '设备名称已更新',
     invalidName: '名称为空、过长或包含无效字符，请修改后重试。',
     renameFailed: '暂时无法重命名设备，请检查网络和登录状态后重试。',
-    install: {
-      account: '{{name}} · {{server}}', desktop: '桌面客户端', desktopTitle: '通过桌面客户端接入', standalone: '独立运行', standaloneTitle: '独立运行',
-      desktopSteps: '在另一台设备安装桌面客户端，登录同一账号，并开启「设置 → 设备 → 远程访问」。',
-      checking: '正在获取安装包…', retry: '重试', back: '返回', viewDevices: '查看已有设备',
-      run: '在 Linux x64 设备上，用日常账号执行安装命令。', transfer: '将安装文件传到 Linux x64 设备，命名为 monkeyai-runtime，再执行安装命令。',
-      authorize: '按终端提示，在浏览器确认设备授权。', finish: '按终端提示启动后，返回设备列表打开。前台运行需保持终端连接。',
-      connectInstalled: '通过设备 ID 连接', machineId: '设备 ID', machineIdPlaceholder: '粘贴安装终端中的设备 ID',
-      invalidMachineId: '请输入完整的设备 ID。', waitingDevice: '正在等待该设备上线…', cancelWait: '取消等待', deviceNotOnline: '尚未找到已上线的设备，请确认设备 ID、授权账号和服务器网络后重试。',
-      notStandalone: '此设备未使用独立运行方式，请从设备列表打开。', authorizationRequired: '该设备需要重新授权，请在目标设备上完成授权后重试。', deviceUnavailable: '该设备暂不可访问，请检查远程访问状态和版本。', connectFailed: '暂时无法连接该设备，请稍后重试。',
-      copy: '复制安装命令', copied: '已复制', download: '下载安装文件', downloading: '正在下载…', showCommand: '查看安装命令',
-      failed: '暂时无法获取安装信息，请重试。', copyFailed: '复制失败，可以展开安装命令后手动复制。', downloadFailed: '安装文件下载或校验失败，请重试。',
-      reasons: { download_not_configured: '当前客户端未配置安装包下载，请联系管理员。', signing_not_configured: '当前客户端缺少安装包验证配置，请联系管理员。', not_published: '独立运行安装包尚未发布。', invalid_release: '安装包校验失败，请重试。', release_expired: '安装包信息已过期，请重新获取。', server_unsupported: '当前服务端暂不支持独立运行。', network_error: '无法获取安装包，请检查网络后重试。' },
-    },
+    install: deviceInstallZh,
     switchDevice: '切换设备，当前为{{name}}', chooseDevice: '切换设备', manage: '管理设备…',
     executionDevice: '执行设备', open: '打开设备', savedOnDevice: '会话和文件保存在该设备',
     otherDevices: '其他设备', loading: '正在读取设备…', empty: '暂无其他设备', failed: '暂时无法连接设备，请刷新状态后重试。', failedWithCode: '暂时无法连接设备，请刷新状态后重试。错误代码 {{code}}', opening: '正在打开…',

@@ -103,7 +103,7 @@
 - `tool-call-app-preview.html` / `tool-call-app-preview.tsx`：实际会话、详情、目录组件与生产样式的本地验收入口；隔离运行时与示例数据，支持保留小结且文件对象直接露出、多工具步骤直接可见、步骤详情按需展开、模拟追加结果和执行完成、统一技术详情、会话记录、长名、目录、复杂参数、后台命令审批、对话视频菜单、视频文件查看区及深浅主题。
 - `tool-call-preview.html` / `tool-call-preview.tsx` / `tool-call-preview.css`：工具调用展示的独立交互 demo；共享字体、主题与折叠组件。工具条目在所有宽度下保持单行，长名中间省略并保留操作尾部，完整原名用于悬停、详情与复制，不生成翻译或调用别名；详情内的原名也保持单行，可横向滚动。展开优先显示命令与结果，输出区提供一个图标复制入口，来源、耗时、说明与原始参数放进次级「调用详情」。授权前直接展示完整命令和工作目录。支持 `?open=test` 定位展开、`?scene=names` 查看截图中的长工具名、复杂参数、模拟重试/授权/停止及深浅主题和窄屏预览；所有数据与操作仅在页面内，不连接真实账号或执行工具。
 
-- `add-device.test.ts`：验证安装与 ID 接入分步、配置缺失出口和恢复；下载后使用宿主实际文件名对应的命令，版本与代次隔离迟到回应。
+- `add-device.test.ts`：覆盖架构切换后的迟到查询隔离与下载目标一致性；验证安装与 ID 接入分步、配置缺失出口和恢复；下载后使用宿主实际文件名对应的命令，版本与代次隔离迟到回应。
 - `terminal-client.test.ts`：明确创建、恢复及重启隔离；旧解析配置不可协商，接管后的迟到拒绝不能确认新输入。
 - `terminal-display.test.ts`：真实 xterm 的 Unicode 和自动应答隔离；与 Go VT 共用历史淘汰、补屏、列重排及备用屏幕样例。
 - `terminal-preview.html`：真实终端组件的隔离浏览器入口。
@@ -112,7 +112,7 @@
 
 - `account-routing.test.ts`：账号查询不依赖远程连接；凭据写入不覆盖目标配置，刷新失败不重放保存。
 - `workbench-settings.test.ts`：远程管理入口委托应用设置，保持原会话与草稿，本机关闭设置后恢复原工作台。
-- `device-switcher.browser.mjs`：验证标题栏入口与窗口按钮分居两端、Linux 几何变化、菜单边缘对齐、仅本机隐藏与新增设备恢复、目录失败重试、侧栏折叠不隐藏名称、三平台长名称与缩放下的原生按钮间距、键盘焦点恢复、四主题平整样式与空白拖动区；真实设备改名、失败重试、菜单名称刷新与添加流程；检查本机 macOS 与远程 Windows 在顶部入口的系统图标和缩放尺寸，检查 macOS、Windows、Linux 在列表和菜单中的图标，以及状态列的打开按钮常驻可见且不重复显示在线标签；状态提示验证鼠标、键盘、桌面设置与独立运行恢复方式，在线状态不增加说明；额外验收九台设备的明暗、窄窗布局与键盘菜单操作，禁止横向溢出；缺下载配置时无重试和 ID 表单，安装、离线下载与独立 ID 接入均可返回列表；验证独立窗口、设置保留、无重复菜单、标题栏与侧栏折叠，保存截图。
+- `device-switcher.browser.mjs`：验证 x64/ARM64 安装选择与切换后命令恢复；验证标题栏入口与窗口按钮分居两端、Linux 几何变化、菜单边缘对齐、仅本机隐藏与新增设备恢复、目录失败重试、侧栏折叠不隐藏名称、三平台长名称与缩放下的原生按钮间距、键盘焦点恢复、四主题平整样式与空白拖动区；真实设备改名、失败重试、菜单名称刷新与添加流程；检查本机 macOS 与远程 Windows 在顶部入口的系统图标和缩放尺寸，检查 macOS、Windows、Linux 在列表和菜单中的图标，以及状态列的打开按钮常驻可见且不重复显示在线标签；状态提示验证鼠标、键盘、桌面设置与独立运行恢复方式，在线状态不增加说明；额外验收九台设备的明暗、窄窗布局与键盘菜单操作，禁止横向溢出；缺下载配置时无重试和 ID 表单，安装、离线下载与独立 ID 接入均可返回列表；验证独立窗口、设置保留、无重复菜单、标题栏与侧栏折叠，保存截图。
 - `interface-size.browser.mjs`：真实外观设置的限宽滑块、六档文字、拖动结束提交一次、键盘调整与恢复默认；覆盖中英文、深浅主题和窄窗口，截图保存到临时目录。
 - `text-selection-preview.html` / `text-selection-preview.tsx`：真实 Markdown/代码/表格/文件引用、工具审批与输出、问答、文件源码和终端显示器的隔离夹具；输入验证使用原生编辑控件，终端只有合成输出，不执行命令。
 - `select-scope.test.ts`：点进预览或对话后，全选收回到该区域；区域外点击不改范围，输入框选区不被抢走。
@@ -343,7 +343,7 @@
 - `session-controls.browser.mjs`：真实首页与会话在四主题、宽窄窗口中验证统一模型分类、搜索聚焦无内框且尺寸稳定、键盘选择、独立媒体保存、视口边界；命名主题不套 320px 菜单上限，空间足够时没有外层滚动条，深度选中底色与底板、未选项区分；分类页签关联面板，模型与深度共用导航且高亮互不串用，调深度后弹窗保留；真实滚轮可将各分类长列表滚到底，切换分类后滚动归零且弹层位置不变；四主题矮窗包含上下文和只看提示时，列表不覆盖底部设置，整窗滚轮可达底部，压缩与管理不被遮挡；截图写临时目录。
 - `session-controls.test.ts`：验证分组排序、共享所有者与倍率、默认模型图标、键盘选择和思考偏好恢复；入口只放模型名，深度分段聚焦与保存不高亮模型行，调完不关闭；上下文用量、进度条、压缩与 80%/用满告警小点，执行中只看态能打开但不能修改；搜不到模型时 ↓ 落到当前深度。
 - `session-controls-preview.html`：模型控件与真实任务页面的浏览器预览入口。
-- `session-controls-preview.ts`：media-models 注入媒体目录，idle 切换空闲会话，选择只写隔离状态。装配控件、首页、普通和设计会话；工作区目录使用完整空目录协议以验收真实五工具切换；`session-creation` 场景保留同一首条消息，通过预览事件完成创建以核对真实交接布局；devices/device=win、platform、device-name、single-device、device-list-failure、many-devices 与 installer=ready 使用合成的多系统目录、本机开关、别名保存和安装包，另支持 sidebar、accent、队列及设置场景。
+- `session-controls-preview.ts`：media-models 注入媒体目录，idle 切换空闲会话，选择只写隔离状态。装配控件、首页、普通和设计会话；工作区目录使用完整空目录协议以验收真实五工具切换；`session-creation` 场景保留同一首条消息，通过预览事件完成创建以核对真实交接布局；devices/device=win、platform、device-name、single-device、device-list-failure、many-devices 与 installer=ready 使用合成的多系统目录、本机开关、别名保存和按所选 x64/arm64 返回的安装包，另支持 sidebar、accent、队列及设置场景。
 - `search-dialog.test.ts`：验证搜索弹窗的默认最近列表与时间分组、按名字和路径搜会话与项目（归档标记、默认工作区路径不匹配、路径命中显示目录名）、方向键循环与回车/点击打开、输入法回车不打开、无结果与超过 50 个的提示，以及每次打开都是空的搜索框。
 - `session-groups.test.ts`：回归场景包括：pinned sessions lead regardless of project, archived ones trail by archive time, and the rest bucket by recency。
 - `session-navigation.test.ts`：回归场景包括：sidebar navigation commits before the click returns while another session keeps streaming。

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实添加设备组件、React DOM、账号 store 与宿主发行结果。
- * [OUTPUT]: 验证安装接入、缺配置出口、实际保存命令，以及下载版本和迟到回应隔离。
+ * [OUTPUT]: 验证目标架构选择、缺配置出口和实际保存命令；换架构、换版本及迟到回应均隔离。
  * [POS]: 设备添加的交互回归；弹窗原语替换为 DOM，业务组件保持真实。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -8,18 +8,18 @@ import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
 import * as React from 'react'
 import { create } from 'zustand'
-import type { RuntimeInstallAvailability, RuntimeInstallOffer, RuntimeInstallDownloadResult } from '@monkeyai/host-bridge'
+import type { RuntimeInstallArch, RuntimeInstallAvailability, RuntimeInstallOffer, RuntimeInstallDownloadResult } from '@monkeyai/host-bridge'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
 const dom = createMarkdownDom()
 const { createRoot } = await import('react-dom/client')
 after(() => dom.close())
 
-const offer: RuntimeInstallOffer = { available: true, version: '26.1019.7', url: 'https://download.test/runtime', sha256: 'a'.repeat(64), size: 100, server: 'http://server.test', serverId: 'server', userId: 'user', command: 'online installation command' }
+const offer: RuntimeInstallOffer = { available: true, arch: 'x64', version: '26.1019.7', url: 'https://download.test/runtime', sha256: 'a'.repeat(64), size: 100, server: 'http://server.test', serverId: 'server', userId: 'user', command: 'online installation command' }
 
 const offlineCommand = 'offline command for the renamed file'
 
-async function fixture(t: import('node:test').TestContext, response: () => Promise<RuntimeInstallAvailability>, downloadResult?: () => Promise<RuntimeInstallDownloadResult>) {
+async function fixture(t: import('node:test').TestContext, response: (arch?: RuntimeInstallArch) => Promise<RuntimeInstallAvailability>, downloadResult?: () => Promise<RuntimeInstallDownloadResult>) {
   const account = create(() => ({ account: { id: 'account-a', user: { id: 'user-a', name: 'User A' }, server: { url: 'http://server.test' } } }))
   const copied: string[] = [], downloads: unknown[] = []
   let refreshes = 0
@@ -64,7 +64,7 @@ test('copying and downloading keep the selected release; offline command uses th
   await f.click('settings.devices.install.copy')
   assert.deepEqual(f.copied, [offer.command])
   await f.click('settings.devices.install.download')
-  assert.deepEqual(f.downloads, [{ version: offer.version, sha256: offer.sha256 }])
+  assert.deepEqual(f.downloads, [{ arch: offer.arch, version: offer.version, sha256: offer.sha256 }])
   await f.click('settings.devices.install.copy')
   assert.deepEqual(f.copied, [offer.command, offlineCommand])
   await f.click('settings.devices.install.viewDevices')
@@ -149,4 +149,26 @@ test('a newly loaded release requires its own completed download before using an
   await f.click('settings.devices.install.download')
   await f.click('settings.devices.install.copy')
   assert.equal(f.copied.at(-1), `offline ${release.version}`)
+})
+
+test('switching architecture discards a late offer and downloads only the selected target', async t => {
+  let finish!: (value: RuntimeInstallAvailability) => void
+  const queried: (RuntimeInstallArch | undefined)[] = []
+  const arm: RuntimeInstallOffer = { ...offer, arch: 'arm64', sha256: 'b'.repeat(64), command: 'arm64 installation command' }
+  const f = await fixture(t, arch => {
+    queried.push(arch)
+    return arch === 'arm64' ? Promise.resolve(arm) : new Promise(resolve => { finish = resolve })
+  })
+  await f.click('settings.devices.install.standalone')
+  await f.click('Linux ARM64')
+  await React.act(async () => finish(offer))
+  await f.click('settings.devices.install.copy')
+  assert.deepEqual(queried, ['x64', 'arm64'])
+  assert.deepEqual(f.copied, [arm.command])
+  await f.click('settings.devices.install.download')
+  assert.deepEqual(f.downloads, [{ arch: 'arm64', version: arm.version, sha256: arm.sha256 }])
+  await f.click('Linux x64')
+  await React.act(async () => finish(offer))
+  await f.click('settings.devices.install.copy')
+  assert.equal(f.copied.at(-1), offer.command)
 })

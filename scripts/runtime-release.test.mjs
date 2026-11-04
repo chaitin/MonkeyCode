@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖发行格式、公开配置、Ed25519、隔离产物与真实组包入口。
- * [OUTPUT]: 验证完整输出替换、版本文件、单公钥验签及私钥隔离；未检出引擎时配置检查仍先执行，配置通过后保留来源门禁。
+ * [OUTPUT]: 验证 x64/arm64 输出隔离、ELF 错配拒绝、版本文件、单公钥验签及私钥隔离；未检出引擎时配置检查仍先执行，配置通过后保留来源门禁。
  * [POS]: Headless 发布门禁的离线回归。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -15,61 +15,69 @@ import { fileURLToPath } from 'node:url'
 import { createRuntimeRelease, signRuntimeRelease, stageRuntimeRelease, runtimeArtifactPath, runtimeLicensePath, runtimeChannelPath, verifyRuntimeArtifacts, verifyRuntimeEnvelope } from './runtime-release.mjs'
 import { runtimeInstallerConfig } from './runtime-installer-config.mjs'
 
-test('release manifest binds the exact ELF and rejects a replaced file', t => {
-  const directory = mkdtempSync(join(tmpdir(), 'runtime-release-'))
-  t.after(() => rmSync(directory, { force: true, recursive: true }))
-  const binary = join(directory, runtimeArtifactPath('26.1019.7')), content = Buffer.alloc(64)
-  content.writeUInt32BE(0x7f454c46); content[4] = 2; content.writeUInt16LE(62, 18)
-  mkdirSync(dirname(binary), { recursive: true }); writeFileSync(binary, content)
-  const manifest = createRuntimeRelease({ version: '26.1019.7', runtimeRevision: 'runtime', engineRevision: 'engine', binary })
-  verifyRuntimeArtifacts(directory, manifest)
-  const { publicKey, privateKey } = generateKeyPairSync('ed25519')
-  const envelope = signRuntimeRelease(manifest, privateKey.export({ type: 'pkcs8', format: 'pem' }))
-  assert.equal(verify(null, Buffer.from(envelope.payload, 'base64'), publicKey, Buffer.from(envelope.signature, 'base64')), true)
-  const { keys } = runtimeInstallerConfig({ MONKEYAI_RUNTIME_PUBLIC_KEY: publicKey.export({ type: 'spki', format: 'pem' }) })
-  assert.deepEqual(verifyRuntimeEnvelope(envelope, keys), manifest)
-  assert.throws(() => verifyRuntimeEnvelope({ ...envelope, keyId: 'unknown' }, keys), /Untrusted/)
-  content[50] = 1; writeFileSync(binary, content)
-  assert.throws(() => verifyRuntimeArtifacts(directory, manifest), /checksum mismatch/)
-})
+for (const arch of ['x64', 'arm64']) {
+  const other = arch === 'arm64' ? 'x64' : 'arm64'
+  test(`${arch}: release manifest binds the exact ELF and rejects a replaced file`, t => {
+    const directory = mkdtempSync(join(tmpdir(), 'runtime-release-'))
+    t.after(() => rmSync(directory, { force: true, recursive: true }))
+    const binary = join(directory, runtimeArtifactPath('26.1019.7', arch)), content = Buffer.alloc(64)
+    content.writeUInt32BE(0x7f454c46); content[4] = 2; content[5] = 1; content.writeUInt16LE(arch === 'arm64' ? 183 : 62, 18)
+    mkdirSync(dirname(binary), { recursive: true }); writeFileSync(binary, content)
+    const manifest = createRuntimeRelease({ version: '26.1019.7', runtimeRevision: 'runtime', engineRevision: 'engine', binary, arch })
+    assert.throws(() => createRuntimeRelease({ ...manifest, binary, arch: other }), /must be Linux/)
+    for (const change of [{ arch: other }, { os: 'darwin' }, { arch: '../x64' }]) {
+      assert.throws(() => verifyRuntimeArtifacts(directory, { ...manifest, artifacts: [{ ...manifest.artifacts[0], ...change }] }), /Invalid runtime artifact manifest/)
+    }
+    verifyRuntimeArtifacts(directory, manifest)
+    const { publicKey, privateKey } = generateKeyPairSync('ed25519')
+    const envelope = signRuntimeRelease(manifest, privateKey.export({ type: 'pkcs8', format: 'pem' }))
+    assert.equal(verify(null, Buffer.from(envelope.payload, 'base64'), publicKey, Buffer.from(envelope.signature, 'base64')), true)
+    const { keys } = runtimeInstallerConfig({ MONKEYAI_RUNTIME_PUBLIC_KEY: publicKey.export({ type: 'spki', format: 'pem' }) })
+    assert.deepEqual(verifyRuntimeEnvelope(envelope, keys), manifest)
+    assert.throws(() => verifyRuntimeEnvelope({ ...envelope, keyId: 'unknown' }, keys), /Untrusted/)
+    content[50] = 1; writeFileSync(binary, content)
+    assert.throws(() => verifyRuntimeArtifacts(directory, manifest), /checksum mismatch/)
+  })
 
-test('staging replaces only the completed platform output and removes old development artifacts', t => {
-  const root = mkdtempSync(join(tmpdir(), 'runtime-staging-'))
-  t.after(() => rmSync(root, { force: true, recursive: true }))
-  const output = join(root, 'output'), platform = join(output, 'linux/x64')
-  mkdirSync(platform, { recursive: true })
-  mkdirSync(join(output, 'linux/arm64'))
-  writeFileSync(join(output, 'keep.txt'), 'other output')
-  writeFileSync(join(output, 'linux/arm64/keep.txt'), 'other platform')
-  writeFileSync(join(platform, 'monkeyai-runtime-old-development'), 'old build')
-  const { privateKey } = generateKeyPairSync('ed25519')
-  const prepare = (version, signed) => {
-    const staged = mkdtempSync(join(root, 'prepared-')), binary = join(staged, runtimeArtifactPath(version)), bytes = Buffer.alloc(64)
-    bytes.writeUInt32BE(0x7f454c46); bytes[4] = 2; bytes.writeUInt16LE(62, 18)
-    mkdirSync(dirname(binary), { recursive: true }); writeFileSync(binary, bytes)
-    const manifest = createRuntimeRelease({ version, runtimeRevision: 'runtime', engineRevision: 'engine', binary })
-    writeFileSync(join(staged, 'release.json'), JSON.stringify(manifest))
-    writeFileSync(join(staged, runtimeLicensePath(version)), 'licenses')
-    writeFileSync(join(dirname(binary), 'SHA256SUMS.txt'), `${manifest.artifacts[0].sha256}  ${basename(binary)}\n`)
-    if (signed) writeFileSync(join(staged, runtimeChannelPath), JSON.stringify(signRuntimeRelease(manifest, privateKey.export({ type: 'pkcs8', format: 'pem' }))))
-    return { staged, manifest, binary }
-  }
-  const first = prepare('26.1019.7', true)
-  stageRuntimeRelease(first.staged, output, first.manifest)
-  const expected = ['LICENSES-26.1019.7.txt', 'SHA256SUMS.txt', 'latest.json', 'monkeyai-runtime-26.1019.7-linux-x64']
-  assert.deepEqual(readdirSync(platform).sort(), expected)
-  const failed = prepare('26.1019.8', false)
-  writeFileSync(failed.binary, 'corrupt build')
-  assert.throws(() => stageRuntimeRelease(failed.staged, output, failed.manifest), /checksum mismatch/)
-  assert.deepEqual(readdirSync(platform).sort(), expected)
-  assert.equal(JSON.parse(readFileSync(join(output, 'release.json'))).version, '26.1019.7')
-  const next = prepare('26.1019.8', false)
-  stageRuntimeRelease(next.staged, output, next.manifest)
-  assert.deepEqual(readdirSync(platform).sort(), ['LICENSES-26.1019.8.txt', 'SHA256SUMS.txt', 'monkeyai-runtime-26.1019.8-linux-x64'])
-  assert.equal(JSON.parse(readFileSync(join(output, 'release.json'))).version, '26.1019.8')
-  assert.equal(readFileSync(join(output, 'keep.txt'), 'utf8'), 'other output')
-  assert.equal(readFileSync(join(output, 'linux/arm64/keep.txt'), 'utf8'), 'other platform')
-})
+  test(`${arch}: staging replaces only the completed platform output and removes old development artifacts`, t => {
+    const root = mkdtempSync(join(tmpdir(), 'runtime-staging-'))
+    t.after(() => rmSync(root, { force: true, recursive: true }))
+    const output = join(root, 'output'), platform = join(output, 'linux', arch)
+    mkdirSync(platform, { recursive: true })
+    mkdirSync(join(output, 'linux', other))
+    writeFileSync(join(output, 'keep.txt'), 'other output')
+    writeFileSync(join(output, 'linux', other, 'keep.txt'), 'other platform')
+    writeFileSync(join(platform, 'monkeyai-runtime-old-development'), 'old build')
+    const { privateKey } = generateKeyPairSync('ed25519')
+    const prepare = (version, signed) => {
+      const staged = mkdtempSync(join(root, 'prepared-')), binary = join(staged, runtimeArtifactPath(version, arch)), bytes = Buffer.alloc(64)
+      bytes.writeUInt32BE(0x7f454c46); bytes[4] = 2; bytes[5] = 1; bytes.writeUInt16LE(arch === 'arm64' ? 183 : 62, 18)
+      mkdirSync(dirname(binary), { recursive: true }); writeFileSync(binary, bytes)
+      const manifest = createRuntimeRelease({ version, runtimeRevision: 'runtime', engineRevision: 'engine', binary, arch })
+      writeFileSync(join(dirname(binary), 'release.json'), JSON.stringify(manifest))
+      writeFileSync(join(staged, runtimeLicensePath(version, arch)), 'licenses')
+      writeFileSync(join(dirname(binary), 'SHA256SUMS.txt'), `${manifest.artifacts[0].sha256}  ${basename(binary)}\n`)
+      if (signed) writeFileSync(join(staged, runtimeChannelPath(arch)), JSON.stringify(signRuntimeRelease(manifest, privateKey.export({ type: 'pkcs8', format: 'pem' }))))
+      return { staged, manifest, binary }
+    }
+    const first = prepare('26.1019.7', true)
+    stageRuntimeRelease(first.staged, output, first.manifest)
+    const expected = ['LICENSES-26.1019.7.txt', 'SHA256SUMS.txt', 'latest.json', `monkeyai-runtime-26.1019.7-linux-${arch}`, 'release.json']
+    assert.deepEqual(readdirSync(platform).sort(), expected)
+    const failed = prepare('26.1019.8', false)
+    writeFileSync(failed.binary, 'corrupt build')
+    assert.throws(() => stageRuntimeRelease(failed.staged, output, failed.manifest), /checksum mismatch/)
+    assert.deepEqual(readdirSync(platform).sort(), expected)
+    assert.equal(JSON.parse(readFileSync(join(platform, 'release.json'))).version, '26.1019.7')
+    const next = prepare('26.1019.8', false)
+    stageRuntimeRelease(next.staged, output, next.manifest)
+    assert.deepEqual(readdirSync(platform).sort(), ['LICENSES-26.1019.8.txt', 'SHA256SUMS.txt', `monkeyai-runtime-26.1019.8-linux-${arch}`, 'release.json'])
+    assert.equal(JSON.parse(readFileSync(join(platform, 'release.json'))).version, '26.1019.8')
+    assert.equal(readFileSync(join(output, 'keep.txt'), 'utf8'), 'other output')
+    assert.equal(readFileSync(join(output, 'linux', other, 'keep.txt'), 'utf8'), 'other platform')
+  })
+
+}
 
 test('client configuration accepts one public key and never inherits the signing key', () => {
   const { publicKey, privateKey } = generateKeyPairSync('ed25519')
@@ -115,6 +123,7 @@ test('packaging entry points reject missing installer trust and invalid signing 
   const otherPublic = generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'pem' })
   const environment = { ...process.env, MONKEYAI_OHMYAGENT_SRC: '', MONKEYAI_OHMYAGENT_REV: '', MONKEYAI_RUNTIME_SIGNING_KEY: '', MONKEYAI_RUNTIME_PUBLIC_KEY: '', MONKEYAI_UPDATE_BASE_URL: '' }
   const cases = [
+    ['scripts/package-runtime.mjs', ['--development', '--arch', 'amd64'], {}, /Unsupported runtime architecture/],
     ['scripts/package.mjs', ['--linux', '--x64', '--unsigned'], {}, /MONKEYAI_UPDATE_BASE_URL/],
     ['scripts/package.mjs', ['--linux', '--x64', '--unsigned'], { MONKEYAI_UPDATE_BASE_URL: 'https://download.test' }, /MONKEYAI_RUNTIME_PUBLIC_KEY/],
     ['scripts/package.mjs', ['--win7', '--unsigned'], { MONKEYAI_UPDATE_BASE_URL: 'https://download.test' }, /MONKEYAI_RUNTIME_PUBLIC_KEY/],

@@ -1,12 +1,12 @@
 /**
  * [INPUT]: 依赖账号 store、宿主发行核验、共享弹窗与按钮，以及 Hugeicons 导航图标。
- * [OUTPUT]: 按运行方式接入设备，下载后复制宿主按实际文件名生成的命令；迟到结果不进入新流程。
+ * [OUTPUT]: 按运行方式和目标 Linux 架构接入；下载后复制宿主命令，换架构时丢弃旧查询与下载结果。
  * [POS]: 应用级设备添加弹窗；每页只承担一个步骤，返回时作废旧下载与查询结果。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { RuntimeInstallAvailability } from '@monkeyai/host-bridge'
+import type { RuntimeInstallArch, RuntimeInstallAvailability } from '@monkeyai/host-bridge'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { ArrowRight01Icon, ComputerIcon, ServerStack01Icon } from '@hugeicons/core-free-icons'
 import { Button } from '@monkeyai/ui/components/button'
@@ -21,10 +21,11 @@ export function AddDeviceDialog({ onRefresh }: { onRefresh(): void }) {
   const [open, setOpen] = useState(false)
   const [kind, setKind] = useState<'choose' | 'desktop' | 'standalone' | 'existing'>('choose')
   const [availability, setAvailability] = useState<RuntimeInstallAvailability | null>(null)
+  const [arch, setArch] = useState<RuntimeInstallArch>('x64')
   const [loading, setLoading] = useState(false)
   const [downloading, setDownloading] = useState(false)
-  const [downloadedRelease, setDownloadedRelease] = useState<{ version: string; sha256: string; localCommand: string } | null>(null)
-  const downloaded = availability?.available === true && downloadedRelease?.version === availability.version && downloadedRelease.sha256 === availability.sha256
+  const [downloadedRelease, setDownloadedRelease] = useState<{ arch: RuntimeInstallArch; version: string; sha256: string; localCommand: string } | null>(null)
+  const downloaded = availability?.available === true && downloadedRelease?.arch === availability.arch && downloadedRelease.version === availability.version && downloadedRelease.sha256 === availability.sha256
   const installationCommand = downloaded && downloadedRelease ? downloadedRelease.localCommand : availability?.available ? availability.command : ''
   const [copied, setCopied] = useState(false)
   const [failure, setFailure] = useState('')
@@ -40,12 +41,13 @@ export function AddDeviceDialog({ onRefresh }: { onRefresh(): void }) {
     setOpen(value); setKind('choose'); setAvailability(null); setFailure('')
     setLoading(false); setDownloading(false); setDownloadedRelease(null); setCopied(false)
   }
-  const load = async () => {
+  const load = async (targetArch: RuntimeInstallArch = arch) => {
     const current = ++generation.current
+    setArch(targetArch)
     setKind('standalone'); setLoading(true); setFailure(''); setCopied(false); setAvailability(null)
     setDownloading(false); setDownloadedRelease(null)
     try {
-      const result = await host.devices.installation()
+      const result = await host.devices.installation(targetArch)
       if (generation.current === current) setAvailability(result)
     } catch { if (generation.current === current) setFailure(t('settings.devices.install.failed')) }
     finally { if (generation.current === current) setLoading(false) }
@@ -63,8 +65,8 @@ export function AddDeviceDialog({ onRefresh }: { onRefresh(): void }) {
     const current = generation.current
     setDownloading(true); setFailure('')
     try {
-      const result = await host.devices.downloadInstaller({ version: availability.version, sha256: availability.sha256 })
-      if (generation.current === current && result.saved) { setDownloadedRelease({ version: availability.version, sha256: availability.sha256, localCommand: result.localCommand }); setCopied(false) }
+      const result = await host.devices.downloadInstaller({ arch: availability.arch, version: availability.version, sha256: availability.sha256 })
+      if (generation.current === current && result.saved) { setDownloadedRelease({ arch: availability.arch, version: availability.version, sha256: availability.sha256, localCommand: result.localCommand }); setCopied(false) }
     } catch { if (generation.current === current) setFailure(t('settings.devices.install.downloadFailed')) }
     finally { if (generation.current === current) setDownloading(false) }
   }
@@ -92,11 +94,17 @@ export function AddDeviceDialog({ onRefresh }: { onRefresh(): void }) {
         </div>}
         {kind === 'desktop' && <p className="text-sm leading-relaxed">{t('settings.devices.install.desktopSteps')}</p>}
         {kind === 'standalone' && <div className="space-y-4">
+          <div role="group" aria-label={t('settings.devices.install.architecture')} className="space-y-2">
+            <p className="text-sm text-muted-foreground">{t('settings.devices.install.architecture')}</p>
+            <div className="flex gap-2">
+              {(['x64', 'arm64'] as const).map(value => <Button key={value} size="sm" variant={arch === value ? 'default' : 'outline'} aria-pressed={arch === value} disabled={downloading} onClick={() => { if (arch !== value) void load(value) }}>Linux {value === 'arm64' ? 'ARM64' : 'x64'}</Button>)}
+            </div>
+          </div>
           {loading && <p role="status" className="text-sm text-muted-foreground">{t('settings.devices.install.checking')}</p>}
           {availability && !availability.available && <p role="status" className="py-3 text-sm leading-relaxed text-muted-foreground">{t(`settings.devices.install.reasons.${availability.reason}`)}</p>}
           {availability?.available && <>
             <ol className="list-decimal space-y-2 pl-5 text-sm leading-relaxed">
-              <li>{t(downloaded ? 'settings.devices.install.transfer' : 'settings.devices.install.run')}</li>
+              <li>{t(downloaded ? 'settings.devices.install.transfer' : 'settings.devices.install.run', { arch: availability.arch === 'arm64' ? 'ARM64' : 'x64' })}</li>
               <li>{t('settings.devices.install.authorize')}</li>
               <li>{t('settings.devices.install.finish')}</li>
             </ol>

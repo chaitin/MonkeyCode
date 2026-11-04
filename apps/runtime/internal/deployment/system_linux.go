@@ -1,7 +1,7 @@
 //go:build linux
 
 // [INPUT]: 依赖运行账号查询、systemctl、登录 shell、UID/GID 和现有 CLI 事件。
-// [OUTPUT]: 探测 systemd，降权后复用登录环境执行账号命令或前台运行，并提供系统服务启停。
+// [OUTPUT]: 允许 Linux amd64/arm64 安装，探测 systemd；降权复用登录环境执行命令，并提供服务启停。
 // [POS]: 系统安装的 Linux 适配，不代替 runtime 的身份与业务协议。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package deployment
@@ -29,7 +29,7 @@ func (*linuxSystem) Check(ctx context.Context) error {
 	if os.Geteuid() != 0 {
 		return errors.New("installation_requires_root")
 	}
-	if runtime.GOARCH != "amd64" {
+	if runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64" {
 		return errors.New("unsupported_installation_arch")
 	}
 	for _, name := range []string{"/usr/bin/getent", "/usr/bin/id"} {

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖单文件产物、Docker、Go 测试与含 bash/tcsh 的隔离 Linux 镜像。
- * [OUTPUT]: 验证 bash/tcsh 的 systemd 生命周期，以及普通容器中的手动启动、维护互斥和升级卸载。
+ * [OUTPUT]: 按 --arch 在对应 Linux 容器验证 bash/tcsh 的 systemd 生命周期、手动启动、维护互斥和升级卸载。
  * [POS]: 安装发布门禁；只复制测试程序和发行物，不挂载工作区或宿主数据。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -11,31 +11,33 @@ import { fileURLToPath } from 'node:url'
 import { randomBytes, generateKeyPairSync } from 'node:crypto'
 import { parseArgs } from 'node:util'
 import { goEnvironment } from './toolchains.mjs'
-import { runtimeArtifactPath, createRuntimeRelease, signRuntimeRelease } from './runtime-release.mjs'
+import { runtimeTarget, runtimeArtifactPath, createRuntimeRelease, signRuntimeRelease } from './runtime-release.mjs'
 const project = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const { values } = parseArgs({ options: { artifact: { type: 'string' } } })
+const { values } = parseArgs({ options: { artifact: { type: 'string' }, arch: { type: 'string', default: 'x64' } } })
+const { arch, goarch } = runtimeTarget(values.arch)
 const { version } = JSON.parse(readFileSync(join(project, 'apps/desktop/package.json'), 'utf8'))
-const artifact = resolve(values.artifact ?? join(project, 'dist/runtime', runtimeArtifactPath(version)))
+const artifact = resolve(values.artifact ?? join(project, 'dist/runtime', runtimeArtifactPath(version, arch)))
 if (!existsSync(artifact)) throw new Error('Build the single-file runtime before running the installation test')
-const directory = join(project, '.cache/runtime-install-test')
+const directory = join(project, '.cache/runtime-install-test', arch)
 mkdirSync(directory, { recursive: true })
 const binary = join(directory, 'systemd.test'), deployment = join(directory, 'deployment.test'), distribution = join(directory, 'distribution.test')
 for (const [target, module] of [[binary, './cmd/monkeyai-runtime'], [deployment, './internal/deployment'], [distribution, './internal/distribution']]) {
-  execFileSync('go', ['test', '-c', '-o', target, module], { cwd: join(project, 'apps/runtime'), env: goEnvironment(project, { ...process.env, GOOS: 'linux', GOARCH: 'amd64', CGO_ENABLED: '0' }), stdio: 'inherit' })
+  execFileSync('go', ['test', '-c', '-o', target, module], { cwd: join(project, 'apps/runtime'), env: goEnvironment(project, { ...process.env, GOOS: 'linux', GOARCH: goarch, CGO_ENABLED: '0' }), stdio: 'inherit' })
 }
 const vector = join(directory, 'release-vector.json')
 const { publicKey, privateKey } = generateKeyPairSync('ed25519')
-const manifest = createRuntimeRelease({ version, runtimeRevision: 'node-fixture-runtime', engineRevision: 'node-fixture-engine', binary: artifact })
+const manifest = createRuntimeRelease({ version, runtimeRevision: 'node-fixture-runtime', engineRevision: 'node-fixture-engine', binary: artifact, arch })
 writeFileSync(vector, JSON.stringify({ envelope: signRuntimeRelease(manifest, privateKey.export({ type: 'pkcs8', format: 'pem' })), publicKey: publicKey.export({ type: 'spki', format: 'pem' }), sha256: manifest.artifacts[0].sha256 }))
-const image = 'monkeyai-runtime-systemd:test'
+const image = `monkeyai-runtime-systemd:test-${arch}`
+const platform = `linux/${goarch}`
 const docker = args => execFileSync('docker', args, { cwd: project, stdio: 'inherit', timeout: 600_000 })
-docker(['build', '--platform', 'linux/amd64', '-t', image, '-f', 'scripts/fixtures/runtime-systemd.Dockerfile', 'scripts/fixtures'])
+docker(['build', '--platform', platform, '-t', image, '-f', 'scripts/fixtures/runtime-systemd.Dockerfile', 'scripts/fixtures'])
 // 每种默认 shell 使用全新容器，完整生命周期不能复用上一轮的账号、安装记录或状态。
 for (const shell of ['/bin/bash', '/bin/tcsh']) {
   const container = 'monkeyai-runtime-test-' + shell.slice('/bin/'.length) + '-' + randomBytes(6).toString('hex')
   console.log(`[runtime-install] verifying default shell ${shell}`)
   try {
-    docker(['run', '-d', '--name', container, '--platform', 'linux/amd64', '--privileged', '--cgroupns=private', '--tmpfs', '/run', '--tmpfs', '/run/lock', '--tmpfs', '/tmp', image])
+    docker(['run', '-d', '--name', container, '--platform', platform, '--privileged', '--cgroupns=private', '--tmpfs', '/run', '--tmpfs', '/run/lock', '--tmpfs', '/tmp', image])
     docker(['cp', artifact, `${container}:/opt/installer`])
     docker(['cp', binary, `${container}:/opt/systemd.test`])
     docker(['cp', deployment, `${container}:/opt/deployment.test`])
@@ -78,7 +80,7 @@ for (const shell of ['/bin/bash', '/bin/tcsh']) {
 const manualContainer = 'monkeyai-runtime-test-manual-' + randomBytes(6).toString('hex')
 console.log('[runtime-install] verifying automatic manual mode without systemd')
 try {
-  docker(['run', '-d', '--name', manualContainer, '--platform', 'linux/amd64', '--tmpfs', '/run', '--cap-add=SYS_PTRACE', '--entrypoint', '/bin/sleep', image, 'infinity'])
+  docker(['run', '-d', '--name', manualContainer, '--platform', platform, '--tmpfs', '/run', '--cap-add=SYS_PTRACE', '--entrypoint', '/bin/sleep', image, 'infinity'])
   docker(['cp', artifact, `${manualContainer}:/opt/installer`])
   docker(['cp', binary, `${manualContainer}:/opt/manual.test`])
   docker(['exec', '-e', 'MONKEYAI_TEST_MANUAL_INSTALL=isolated-container', '-e', 'MONKEYAI_TEST_MANUAL_INSTALLER=/opt/installer', manualContainer, '/opt/manual.test', '-test.run=^TestStandaloneManualInstallation$', '-test.v', '-test.timeout=5m'])

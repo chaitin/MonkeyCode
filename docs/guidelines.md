@@ -12,7 +12,7 @@
 - `BACKEND-INTEGRATION-REQUIREMENTS.md`：技能库客户端与 MonkeyCode 后端的接口约定。
 - `BROWSER-CONTROL-PLAN.md`：内置与扩展浏览器的现行架构；协议 4、页面引用、密码/文件/脚本、弹窗权限、未知结果恢复与验收入口。
 - `BROWSER-CONTROL.md`：浏览器控制的使用入口、父子代理授权与记录隔离、能力边界及辅助进程重启、停用生命周期。
-- `BUILDING.md`：本地构建准备、发布文件白名单、引擎版本与平台核验；包含发行必填配置、runtime 平台目录和 WebDAV 上传步骤。
+- `BUILDING.md`：本地构建准备、发布文件白名单、引擎版本与平台核验；包含发行必填配置、runtime x64/arm64 构建和 WebDAV 上传步骤。
 - `CREATIVE-WORKFLOW-DECOUPLING.md`：文稿、分镜、视频与工程的独立操作设计；已确认产品方向，分批实施中（进度见第12节），规定来源版本、局部任务、授权恢复与开发验收；不承担旧制作模型兼容，要求删除被替代实现与死代码。
 - `CREDITS-INTEGRATION-PLAN.md`：积分及消费记录的接口与页面接入方案。
 - `DATA-LOCATION-PLAN.md`：自定义数据存储位置、整体迁移与普通对话工作目录修正的方案。
@@ -41,7 +41,7 @@
 - `REMOTE-RUNTIME-TESTING.md`：设备工作台、两版 Electron、双机联调与 115 历史证据；记录 rebase 后的授权合并、构建和回归，以及能力协商、发现恢复、文件域名刷新和测试包边界；说明会话读取日志的版本要求、请求关联、阶段含义与覆盖边界。
 - `REMOTE-TERMINAL-PLAN.md`：统一终端方案与验收边界；v2 实现已合入且有 Windows 测试包，服务端终端能力和 Windows 原生行为仍待部署验收。
 - `REMOTE-TERMINAL-BACKEND.md`：交给服务端团队的终端实施契约；定义代理、鉴权、子协议、候选预算、生命周期、错误和真实后端验收，不依赖本地后端草稿。
-- `RUNTIME-INSTALLATION-PLAN.md`：Linux 单文件安装与发布；首次选择并记录 systemd/manual，复用系统路径与日常用户；区分服务自动启停、前台 run 及停机维护，测试证据另行记录。
+- `RUNTIME-INSTALLATION-PLAN.md`：Linux x64/arm64 单文件安装与发布；首次选择并记录 systemd/manual，复用系统路径与日常用户；区分服务自动启停、前台 run 及停机维护，测试证据另行记录。
 - `STANDALONE-RUNTIME.md`：独立 runtime 的开发构建与手动联调；区分系统安装的 run 和源码 serve，说明手动托管的环境、生命周期及维护边界。
 - `RESOURCE-CONFIG.md`：规则、技能、MCP 和专家的下发与通知约定；含连接器发现目录、元数据脱敏与热更新边界。
 - `RUNTIME-ARCHITECTURE.md`：内核、能力与宿主的进程协议；包含创建预算、OAuth 归属、回环登录及独立运行的安装身份、凭据路径与生命周期，以及文件根句柄与身份复核。

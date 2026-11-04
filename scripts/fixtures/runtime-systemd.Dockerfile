@@ -1,5 +1,5 @@
 # [INPUT]: 依赖 Ubuntu 24.04、systemd、bash、BSD csh、tcsh 与最小安装工具。
-# [OUTPUT]: 提供 shell 参数与服务生命周期的 Linux x64 验收环境；测试暂存避开开机清理。
+# [OUTPUT]: 提供 shell 参数与服务生命周期的 Linux x64/arm64 验收环境；测试暂存避开开机清理。
 # [POS]: 仅供 runtime 安装测试，不作为产品镜像或运行依赖。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 FROM public.ecr.aws/docker/library/ubuntu:24.04

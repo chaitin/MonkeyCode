@@ -1,56 +1,21 @@
 /**
- * [INPUT]: 无运行时依赖，文案采用静态资源对象。
- * [OUTPUT]: 提供 settingsEn；设备页手机 APP 配对弹窗、设备接入、待命与合盖、账号与退出等待、技能校验与拒绝原因、更新安装策略、外观和快捷键文案。
+ * [INPUT]: 依赖 device-install 的 deviceInstallEn、phone-pairing 的 phonePairingEn；其余为静态文案。
+ * [OUTPUT]: 提供 settingsEn；设备安装的目标架构选择、手机 APP 配对弹窗与设备接入、待命与合盖、账号与退出等待、技能校验与拒绝原因、更新安装策略、外观和快捷键文案。
  * [POS]: locales 的设置文案模块，由 en-US.ts 合并到 settings 命名空间。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import { deviceInstallEn } from './device-install'
+import { phonePairingEn } from './phone-pairing'
+
 export const settingsEn = {
-  pairing: {
-    title: 'MonkeyAI mobile app (In development)',
-    downloadTitle: 'Download app',
-    downloadBrowserPrefix: 'Visit',
-    downloadBrowserOr: 'in your phone’s browser, or',
-    downloadHint: 'scan the QR code on the right to download and install.',
-    downloadQrLabel: 'Mobile app download QR code',
-    quickSignIn: 'Quick sign-in with a QR code',
-    introduction: 'Click the button below to get a sign-in QR code. Scan it with the mobile app, then enter the pairing code shown in the app on your computer to sign in to the current account on your phone.',
-    hint: 'Scan the QR code with the mobile app, then enter the code shown on your phone on this computer to verify your sign-in.',
-    unsupportedTitle: 'This server version does not support mobile app QR sign-in',
-    updateServer: 'Update the server and try again.',
-    start: 'Scan to sign in',
-    creating: 'Generating QR code…',
-    qrLabel: 'Mobile app sign-in QR code',
-    joined: '{{device}} joined. Enter the 8-character code shown on your phone.',
-    joinedUnknown: 'Your phone has scanned the code. Enter the 8-character code shown on your phone.',
-    codeLabel: 'Pairing code',
-    confirm: 'Verify and sign in',
-    waitingPhone: 'Confirmed. Waiting for the phone to finish signing in…',
-    doneTitle: 'Signed in on mobile',
-    done: 'Paired. The phone can be used right away without signing in again.',
-    expiredTitle: 'Pairing timed out',
-    expired: 'The QR code or pairing code has expired. Close this dialog and start signing in again.',
-    failedTitle: 'Could not complete pairing',
-    denied: 'This pairing was denied or has expired. Close this dialog and start signing in again.',
-  },
+  pairing: phonePairingEn,
   devices: {
     add: 'Add device',
     rename: 'Rename', name: 'Device name', openAction: 'Open', openNamed: 'Open “{{name}}”',
     renamed: 'Device name updated',
     invalidName: 'The name is empty, too long, or contains invalid characters. Please edit it and try again.',
     renameFailed: 'Could not rename the device. Check your connection and sign-in status, then try again.',
-    install: {
-      account: '{{name}} · {{server}}', desktop: 'Desktop app', desktopTitle: 'Connect through the desktop app', standalone: 'Standalone runtime', standaloneTitle: 'Standalone runtime',
-      desktopSteps: 'Install the desktop app on the other device, sign in to the same account, and enable Settings → Devices → Remote access.',
-      checking: 'Getting the installer…', retry: 'Retry', back: 'Back', viewDevices: 'View existing devices',
-      run: 'Run the installation command on your Linux x64 device as your usual user.', transfer: 'Transfer the installer to your Linux x64 device as monkeyai-runtime, then run the installation command.',
-      authorize: 'Follow the terminal instructions to authorize the device in your browser.', finish: 'Start as instructed, then return to the device list. Keep the terminal connected when running in the foreground.',
-      connectInstalled: 'Connect by device ID', machineId: 'Device ID', machineIdPlaceholder: 'Paste the device ID from the installation terminal',
-      invalidMachineId: 'Enter the complete device ID.', waitingDevice: 'Waiting for this device to come online…', cancelWait: 'Cancel waiting', deviceNotOnline: 'The device is not online yet. Check the device ID, authorized account, and server network, then retry.',
-      notStandalone: 'This device does not use standalone mode. Open it from the device list.', authorizationRequired: 'This device needs authorization. Authorize it on the target device, then retry.', deviceUnavailable: 'This device is unavailable. Check its remote access status and version.', connectFailed: 'Could not connect to this device. Please retry.',
-      copy: 'Copy install command', copied: 'Copied', download: 'Download installer', downloading: 'Downloading…', showCommand: 'View install command',
-      failed: 'Could not load installation information. Please retry.', copyFailed: 'Could not copy. Expand the command and copy it manually.', downloadFailed: 'The installer could not be downloaded or verified. Please retry.',
-      reasons: { download_not_configured: 'Installer downloads are not configured in this app. Contact your administrator.', signing_not_configured: 'Installer verification is not configured in this app. Contact your administrator.', not_published: 'The standalone installer has not been published yet.', invalid_release: 'Installer verification failed. Please retry.', release_expired: 'Installer information has expired. Please retrieve it again.', server_unsupported: 'This server does not support standalone runtimes yet.', network_error: 'Could not get the installer. Check your connection and retry.' },
-    },
+    install: deviceInstallEn,
     switchDevice: 'Switch device, currently {{name}}', chooseDevice: 'Switch device', manage: 'Manage devices…',
     executionDevice: 'Execution device', open: 'Open device', savedOnDevice: 'Conversations and files stay on this device',
     otherDevices: 'Other devices', loading: 'Loading devices…', empty: 'No other devices', failed: 'This device could not be reached. Refresh its status and try again.', failedWithCode: 'This device could not be reached. Refresh its status and try again. Error code {{code}}', opening: 'Opening…',

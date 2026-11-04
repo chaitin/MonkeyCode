@@ -1,5 +1,5 @@
 // [INPUT]: 依赖当前内嵌资源、安装记录、签名更新频道及 Linux 部署事务。
-// [OUTPUT]: 提供 upgrade：已安装入口检查下载，新文件直接升级；自动恢复原运行状态。
+// [OUTPUT]: 提供 upgrade：已安装入口下载同架构发行并复核内嵌元数据，新文件直接升级；沿用安装模式。
 // [POS]: 更新入口；不要求重复输入 server，不取得新授权，下载验证完成后才运行新安装器。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package main
@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -143,7 +144,7 @@ func verifyUpgradeProgram(ctx context.Context, path string, candidate distributi
 	}
 	err = command.Wait()
 	var info bundledengine.Info
-	if err != nil || readErr != nil || len(data) > 64*1024 || json.Unmarshal(data, &info) != nil || info.Version != candidate.Version || info.OS != "linux" || info.Arch != "amd64" || info.RuntimeRevision != candidate.RuntimeRevision || info.EngineRevision != candidate.EngineRevision {
+	if err != nil || readErr != nil || len(data) > 64*1024 || json.Unmarshal(data, &info) != nil || info.Version != candidate.Version || info.OS != "linux" || info.Arch != runtime.GOARCH || info.RuntimeRevision != candidate.RuntimeRevision || info.EngineRevision != candidate.EngineRevision {
 		return distribution.ErrInvalid
 	}
 	return nil

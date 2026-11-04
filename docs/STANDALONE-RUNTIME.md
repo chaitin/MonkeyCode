@@ -2,7 +2,7 @@
 
 状态：2026-10-20 已接通源码中的设备码登录、安装状态根、前台运行、状态查询与退出。运行机器不需要 Electron。真实子进程、测试中转与匹配引擎已验证登录、发布、会话创建、消息执行、持久回复及重启；模型 HTTP 使用替身。
 
-Linux Server 已增加内嵌 OMA 的单文件、setup/uninstall 和 systemd 安装。2026-10-24 本轮扩展无 systemd 时的 manual 安装及前台 run，契约见 [RUNTIME-INSTALLATION-PLAN.md](RUNTIME-INSTALLATION-PLAN.md)，新增测试结果以联调记录为准。正式签名频道尚未发布。使用日常用户执行 `sudo ./monkeyai-runtime-<version>-linux-x64 setup --server <地址>`；root 直接安装时加 `--run-as <Linux 用户名>`。本文保留跨平台开发 CLI，不代表各平台都提供了系统安装器。
+Linux x64 和 ARM64 均支持内嵌 OMA 的单文件、setup/uninstall 和 systemd 安装。2026-10-24 本轮扩展无 systemd 时的 manual 安装及前台 run，契约见 [RUNTIME-INSTALLATION-PLAN.md](RUNTIME-INSTALLATION-PLAN.md)，新增测试结果以联调记录为准。正式签名频道尚未发布。使用日常用户执行 `sudo ./monkeyai-runtime-<version>-linux-x64 setup --server <地址>`；root 直接安装时加 `--run-as <Linux 用户名>`。本文保留跨平台开发 CLI，不代表各平台都提供了系统安装器。
 
 卸载执行 `sudo monkeyai-runtime uninstall`，保留身份和会话。systemd 模式自动停服；manual 模式须先停止前台进程及外部监督器，运行中返回 busy。需要彻底删除本地授权、会话和安装配置时，执行 `sudo monkeyai-runtime uninstall --purge --yes`；用户主目录与外部工作区保留。进程上线后，可在 Desktop 添加设备弹窗粘贴安装终端返回的设备 ID，直接定位并打开。
 
@@ -15,12 +15,12 @@ Linux Server 已增加内嵌 OMA 的单文件、setup/uninstall 和 systemd 安�
 ## 0. 生成 Linux 安装测试程序
 
 ```sh
-pnpm package:runtime --development
+pnpm package:runtime --development --arch arm64
 ```
 
-产物位于 `dist/runtime/linux/x64/monkeyai-runtime-<version>-linux-x64`，已经包含 OMA。将它传到 Linux x64 服务器，按实际文件名执行，例如 `sudo ./monkeyai-runtime-26.1029.2-linux-x64 setup --server <服务端地址>`，按设备码提示在浏览器确认。管理员可用 `sudo monkeyai-runtime status` 查询。下文的 `./monkeyai-runtime` 表示本地重命名后的安装文件或源码构建入口；系统安装后的命令名仍是 `monkeyai-runtime`。开发产物不能进入正式频道；正式发布配置见 [BUILDING.md](BUILDING.md#独立-runtime-单文件发行)。
+产物位于 `dist/runtime/linux/arm64/monkeyai-runtime-<version>-linux-arm64`，已经包含 OMA。将它传到 Linux ARM64 服务器，按实际文件名执行 `sudo ./monkeyai-runtime-<version>-linux-arm64 setup --server <服务端地址>`，按设备码提示在浏览器确认。x64 使用 `--arch x64`（默认值），产物进入独立的 `linux/x64/` 目录。管理员可用 `sudo monkeyai-runtime status` 查询。下文的 `./monkeyai-runtime` 表示本地重命名后的安装文件或源码构建入口；系统安装后的命令名仍是 `monkeyai-runtime`。开发产物不能进入正式频道；正式发布配置见 [BUILDING.md](BUILDING.md#独立-runtime-单文件发行)。
 
-`pnpm test:runtime-install` 分别在隔离 systemd 容器和普通无 systemd 容器中验证安装、执行和维护；manual 额外核验前台 run，控制面及模型使用替身。它不会安装到开发者的宿主机。
+`pnpm test:runtime-install --arch arm64` 分别在隔离 systemd 容器和普通无 systemd 容器中验证安装、执行和维护；manual 额外核验前台 run，控制面及模型使用替身。它不会安装到开发者的宿主机。
 
 ### 0.1 有无 systemd 的区别
 

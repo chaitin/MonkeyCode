@@ -1,5 +1,5 @@
 // [INPUT]: 依赖临时 Ed25519 发行密钥、真实 HTTP 服务和隔离目录。
-// [OUTPUT]: 验证平台索引、带版本文件、过期及下载字节绑定，拒绝旧布局、重定向或损坏文件。
+// [OUTPUT]: 验证 x64/arm64 映射及本机架构索引，拒绝跨架构清单、错误 ELF、旧布局与损坏下载。
 // [POS]: 更新链路回归；信封格式与 Node 发布脚本相同，测试不访问正式下载源。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package distribution
@@ -11,6 +11,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/x509"
+	"debug/elf"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -20,6 +21,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -34,10 +36,14 @@ func releaseFixture(t *testing.T) (Source, manifest, []byte, func(manifest) []by
 	source := Source{Base: "https://download.test/runtime/", Keys: map[string]string{"test": string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))}}
 	binary := make([]byte, 128)
 	copy(binary, []byte("\x7fELF"))
-	binary[4], binary[5], binary[18] = 2, 1, 62
+	arch, machine := "x64", byte(62)
+	if runtime.GOARCH == "arm64" {
+		arch, machine = "arm64", 183
+	}
+	binary[4], binary[5], binary[18] = 2, 1, machine
 	digest := sha256.Sum256(binary)
 	now := time.Now().UTC()
-	value := manifest{Schema: 1, Version: "26.1019.7", RuntimeRevision: "runtime", EngineRevision: "engine", CreatedAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Hour), Artifacts: []artifact{{OS: "linux", Arch: "x64", Path: "linux/x64/monkeyai-runtime-26.1019.7-linux-x64", Size: int64(len(binary)), SHA256: hex.EncodeToString(digest[:])}}}
+	value := manifest{Schema: 1, Version: "26.1019.7", RuntimeRevision: "runtime", EngineRevision: "engine", CreatedAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Hour), Artifacts: []artifact{{OS: "linux", Arch: arch, Path: "linux/" + arch + "/monkeyai-runtime-26.1019.7-linux-" + arch, Size: int64(len(binary)), SHA256: hex.EncodeToString(digest[:])}}}
 	sign := func(value manifest) []byte {
 		payload, _ := json.Marshal(value)
 		data, _ := json.Marshal(envelope{KeyID: "test", Payload: base64.StdEncoding.EncodeToString(payload), Signature: base64.StdEncoding.EncodeToString(ed25519.Sign(private, payload))})
@@ -64,7 +70,12 @@ func TestReleaseSignatureAndBoundaries(t *testing.T) {
 			case "wrong-version":
 				value.Artifacts[0].Path = "linux/x64/monkeyai-runtime-26.1019.8-linux-x64"
 			case "platform":
-				value.Artifacts[0].Arch = "arm64"
+				arch := "arm64"
+				if runtime.GOARCH == "arm64" {
+					arch = "x64"
+				}
+				value.Artifacts[0].Arch = arch
+				value.Artifacts[0].Path = "linux/" + arch + "/monkeyai-runtime-" + value.Version + "-linux-" + arch
 			case "expired":
 				value.CreatedAt = time.Now().Add(-2 * time.Hour)
 				value.ExpiresAt = time.Now().Add(-time.Hour)
@@ -88,14 +99,22 @@ func TestReleaseSignatureAndBoundaries(t *testing.T) {
 }
 
 func TestDownloadUsesSignedBytesAndNeverForwardsCredentials(t *testing.T) {
-	for _, mode := range []string{"valid", "corrupt", "extra", "redirect", "not-published"} {
+	for _, mode := range []string{"valid", "corrupt", "extra", "redirect", "not-published", "wrong-elf-arch"} {
 		t.Run(mode, func(t *testing.T) {
 			source, value, binary, sign := releaseFixture(t)
+			if mode == "wrong-elf-arch" {
+				binary[18] = 62
+				if runtime.GOARCH == "amd64" {
+					binary[18] = 183
+				}
+				digest := sha256.Sum256(binary)
+				value.Artifacts[0].SHA256 = hex.EncodeToString(digest[:])
+			}
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.Header.Get("Authorization") != "" || r.Header.Get("Cookie") != "" {
 					t.Error("update leaked credentials")
 				}
-				if r.URL.Path == "/runtime/linux/x64/latest.json" {
+				if r.URL.Path == "/runtime/linux/"+value.Artifacts[0].Arch+"/latest.json" {
 					if mode == "not-published" {
 						w.WriteHeader(404)
 						return
@@ -155,6 +174,23 @@ func TestDownloadUsesSignedBytesAndNeverForwardsCredentials(t *testing.T) {
 				t.Fatal("overwrote an existing temporary file")
 			}
 		})
+	}
+}
+
+func TestTargetArchitecture(t *testing.T) {
+	for _, item := range []struct {
+		goarch, arch string
+		machine      elf.Machine
+	}{
+		{"amd64", "x64", elf.EM_X86_64}, {"arm64", "arm64", elf.EM_AARCH64},
+	} {
+		arch, machine, err := targetArchitecture(item.goarch)
+		if err != nil || arch != item.arch || machine != item.machine {
+			t.Fatal(arch, machine, err)
+		}
+	}
+	if _, _, err := targetArchitecture("386"); !errors.Is(err, ErrInvalid) {
+		t.Fatal(err)
 	}
 }
 

@@ -1,5 +1,5 @@
 // [INPUT]: 依赖构建内嵌下载根、Ed25519 公钥和发行脚本生成的签名信封。
-// [OUTPUT]: 验证平台目录的 latest.json 并返回带版本号的 Linux x64 下载目标。
+// [OUTPUT]: 按运行架构核验 Linux x64/arm64 索引与文件名，仅返回同架构的下载目标。
 // [POS]: 独立发行的读取边界；不读取 OAuth，不跟随重定向，不启停执行服务。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package distribution
@@ -9,6 +9,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/x509"
+	"debug/elf"
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
@@ -17,6 +18,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -66,6 +68,18 @@ type envelope struct {
 	KeyID     string `json:"keyId"`
 	Payload   string `json:"payload"`
 	Signature string `json:"signature"`
+}
+
+// 发行目录沿用 x64 命名；Go 的 amd64 只在此边界转换。
+func targetArchitecture(goarch string) (string, elf.Machine, error) {
+	switch goarch {
+	case "amd64":
+		return "x64", elf.EM_X86_64, nil
+	case "arm64":
+		return "arm64", elf.EM_AARCH64, nil
+	default:
+		return "", elf.EM_NONE, ErrInvalid
+	}
 }
 
 func publicKey(value string) (ed25519.PublicKey, error) {
@@ -153,7 +167,8 @@ func (s Source) Verify(data []byte, now time.Time) (Candidate, error) {
 		return Candidate{}, ErrExpired
 	}
 	a := value.Artifacts[0]
-	if a.OS != "linux" || a.Arch != "x64" || a.Path != "linux/x64/monkeyai-runtime-"+value.Version+"-linux-x64" || a.Size <= 0 || a.Size > 1<<30 || !digestPattern.MatchString(a.SHA256) {
+	arch, _, err := targetArchitecture(runtime.GOARCH)
+	if err != nil || a.OS != "linux" || a.Arch != arch || a.Path != "linux/"+arch+"/monkeyai-runtime-"+value.Version+"-linux-"+arch || a.Size <= 0 || a.Size > 1<<30 || !digestPattern.MatchString(a.SHA256) {
 		return Candidate{}, ErrInvalid
 	}
 	return Candidate{Version: value.Version, URL: s.Base + a.Path, Size: a.Size, SHA256: a.SHA256, RuntimeRevision: value.RuntimeRevision, EngineRevision: value.EngineRevision}, nil
@@ -189,7 +204,11 @@ func (s Source) Latest(ctx context.Context) (Candidate, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	res, err := request(ctx, s.Base+"linux/x64/latest.json", "application/json")
+	arch, _, err := targetArchitecture(runtime.GOARCH)
+	if err != nil {
+		return Candidate{}, err
+	}
+	res, err := request(ctx, s.Base+"linux/"+arch+"/latest.json", "application/json")
 	if err != nil {
 		return Candidate{}, err
 	}

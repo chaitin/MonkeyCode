@@ -4,7 +4,7 @@
 
 2026-10-24 本轮扩展：首次 setup 在无 systemd 环境选择 manual 模式，仍完成系统级安装和授权；由安装回执给出的绝对 run 入口前台运行。以下明确两种模式的契约，新增实现与测试结果以[联调记录](REMOTE-RUNTIME-TESTING.md)为准，不将既有 systemd 测试算作 manual 验收。
 
-本地执行 `pnpm package:runtime --development` 生成 `dist/runtime/linux/x64/monkeyai-runtime-<version>-linux-x64`。这是包含 OMA 的测试程序，不能发布到正式频道。正式下载根来自 `MONKEYAI_UPDATE_BASE_URL`，其下追加 `runtime/`；设备页只在签名、服务端能力及文件地址校验通过后提供安装命令。
+本地执行 `pnpm package:runtime --development` 生成 `dist/runtime/linux/x64/monkeyai-runtime-<version>-linux-x64`。这是包含 OMA 的测试程序，不能发布到正式频道。 `--arch arm64` 生成同版本的 `linux/arm64/monkeyai-runtime-<version>-linux-arm64`；省略架构仍生成 x64。测试与发布入口使用相同的 --arch 参数。正式下载根来自 `MONKEYAI_UPDATE_BASE_URL`，其下追加 `runtime/`；设备页只在签名、服务端能力及文件地址校验通过后提供安装命令。
 
 Headless 表示执行服务不依赖 Desktop 或图形登录。安装交付聚焦 Linux Server；有 systemd 时托管运行，无 systemd 时前台运行或交给外部监督器。macOS／Windows Desktop 的后台运行和旧会话接管是后续独立工作，不作为这次安装的前置条件。以后有 Windows Server 等需求，再扩展安装目标；不将 runtime 的协议或核心实现限制为 Linux。
 
@@ -12,9 +12,9 @@ Headless 表示执行服务不依赖 Desktop 或图形登录。安装交付聚�
 
 ## 1. 交付范围与用户步骤
 
-本批支持 Linux x64；首次安装按实际环境选择 systemd 或 manual，并将 serviceMode 保存到安装记录。已有安装沿用记录，不因 systemd 暂时不可用自动降级，也不因后来装上 systemd 自动切换。两种模式都需要管理员安装到固定系统路径，不提供用户目录安装。
+支持 Linux x64 和 ARM64；首次安装按实际环境选择 systemd 或 manual，并将 serviceMode 保存到安装记录。已有安装沿用记录，不因 systemd 暂时不可用自动降级，也不因后来装上 systemd 自动切换。两种模式都需要管理员安装到固定系统路径，不提供用户目录安装。
 
-既有验收使用隔离 Ubuntu 24.04 容器，内含 systemd，不安装 Go、Node 或 Desktop；Mac 上通过 amd64 翻译执行。manual 模式须另行验证无 systemd 安装和前台生命周期。Ubuntu 22.04、真实 x64 服务器与整机重启仍待验收；其他架构和发行版按相应产物与原生结果交付。
+2026-11-04，x64 与 ARM64 的 26.1104.1 开发包均通过隔离 Ubuntu 24.04 容器验收。容器不安装 Go、Node 或 Desktop；x64 在 ARM Mac 上通过仿真执行。bash、tcsh 的 systemd 安装及容器重启恢复通过；普通容器中的 manual 安装、前台运行、维护互斥、升级和卸载通过。控制面与模型使用替身。Ubuntu 22.04、真实服务器和整机重启仍待验收；容器重启不等于整机重启。
 
 用户只需取得完整安装包，在服务器执行安装，再用自己的浏览器确认设备授权。目标服务器不需要 Desktop、图形环境、Go 或 Node。
 
@@ -36,9 +36,9 @@ systemd 模式安装完成后，断开 SSH、关闭控制端 Desktop 不停止�
 
 ### 设备页入口
 
-“设备 → 添加设备”按“桌面客户端”与“独立运行”选择接入方式。Windows、macOS 和 Linux 桌面客户端共用前者；后者在安装步骤说明当前仅支持 Linux x64，不按设备是否有图形界面分类。后续申请云电脑仍从同一添加入口进入，不混入本次安装步骤。
+“设备 → 添加设备”按“桌面客户端”与“独立运行”选择接入方式。Windows、macOS 和 Linux 桌面客户端共用前者；后者在安装步骤说明支持 Linux x64 和 ARM64，并显式选择目标架构，不按设备是否有图形界面分类。后续申请云电脑仍从同一添加入口进入，不混入本次安装步骤。
 
-安装说明使用控制端当前账号和控制面，不经过当前选中的执行设备。界面显示目标系统、归属账号及下载方式；设备名称默认使用服务器主机名，CLI 可通过 --name 指定。安装命令核对 Linux x64，不能使用 Mac 控制端的架构代替服务器架构。
+安装说明使用控制端当前账号和控制面，不经过当前选中的执行设备。界面显示目标系统、归属账号及下载方式；设备名称默认使用服务器主机名，CLI 可通过 --name 指定。安装命令核对所选 Linux 架构（x64 对应 x86_64，ARM64 对应 aarch64），不能使用 Mac 控制端的架构代替服务器架构。
 
 提供两种方式：
 
@@ -66,6 +66,9 @@ systemd 模式安装完成后，断开 SSH、关闭控制端 Desktop 不停止�
   linux/x64/latest.json
   linux/x64/monkeyai-runtime-<version>-linux-x64
   linux/x64/LICENSES-<version>.txt
+  linux/arm64/latest.json
+  linux/arm64/monkeyai-runtime-<version>-linux-arm64
+  linux/arm64/LICENSES-<version>.txt
 ```
 
 发行清单记录 schema、产品版本、runtime／引擎提交、发布时间、到期时间、目标、相对路径、长度和 SHA-256。频道文件是单个签名信封：keyId 固定为 runtime-v1，另含 base64 payload 和 Ed25519 signature，签名覆盖 payload 的原始字节。发行使用一对密钥，公钥随 Desktop 与独立安装包内嵌；设备私钥不参与发行签名。当前安装器保守拒绝降级，不声明未验证的存储回退范围。
@@ -80,7 +83,7 @@ systemd 模式安装完成后，断开 SSH、关闭控制端 Desktop 不停止�
 
 ### 3.1 安装文件与账号
 
-1. 核验完整包、管理员权限、Linux x64 和账号查询工具。发现不支持的目标时，在修改系统前退出。
+1. 核验完整包、管理员权限、Linux amd64/arm64 和账号查询工具。发现不支持的目标时，在修改系统前退出。
 2. 获取安装锁，读取已有安装记录。相同安装转为恢复或升级，不同归属不能静默覆盖。
 3. 首次安装检测 systemd，记录 systemd 或 manual；已有记录沿用原模式。选择已有非 root 用户，准备程序、状态目录和环境；仅 systemd 模式准备 unit，此时不启动进程。
 4. 将自身及内嵌资源放入独立版本目录，核对摘要并拒绝同名不同内容，不接受目录或程序符号链接。
@@ -258,7 +261,7 @@ sudo monkeyai-runtime upgrade
 sudo ./monkeyai-runtime-26.1029.2-linux-x64 upgrade
 ```
 
-运行 `/opt/monkeyai-runtime` 版本目录内的活动入口时，命令检查更新索引；运行目录外的新安装文件时，命令使用该文件内嵌的版本。待恢复版本优先于联网检查。自动下载要求安装包内嵌下载根及可信公钥，且该根已发布 `linux/x64/latest.json`；未配置或未发布时使用新安装文件升级。
+运行 `/opt/monkeyai-runtime` 版本目录内的活动入口时，命令检查更新索引；运行目录外的新安装文件时，命令使用该文件内嵌的版本。待恢复版本优先于联网检查。自动下载要求安装包内嵌下载根及可信公钥，且该根已发布 `linux/<arch>/latest.json`（按运行架构选择）；未配置或未发布时使用新安装文件升级。
 
 systemd 升级按以下顺序执行：
 

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖可信 IPC、当前账号、服务端 CA 请求、平台 fetch、发行核验及原生保存对话框。
- * [OUTPUT]: 提供安装命令与经摘要校验的下载，默认名称包含版本；保存后按实际名称生成离线命令。
+ * [OUTPUT]: 按所选 Linux 架构提供安装命令与摘要校验下载，默认名称含版本和架构；离线命令使用实际保存名。
  * [POS]: 控制端下载边界；仅服务器能力发现使用当前账号 CA，发行下载沿用系统验证，账号切换使旧结果失效。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -8,14 +8,14 @@ import { dialog, type IpcMainInvokeEvent } from 'electron'
 import { createHash } from 'node:crypto'
 import { mkdtemp, open, rename, rm } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
-import type { RuntimeInstallAvailability, RuntimeInstallOffer } from '@monkeyai/host-bridge'
+import type { RuntimeInstallArch, RuntimeInstallAvailability, RuntimeInstallOffer } from '@monkeyai/host-bridge'
 import { ErrorCode } from '@monkeyai/protocol'
 import { currentAccount } from './accounts'
-import { captureMainFrame, handle, mainFrameAlive, none, text, trustedWindow } from './ipc'
+import { captureMainFrame, handle, mainFrameAlive, text, trustedWindow } from './ipc'
 import { runtimeDevices } from './runtime'
 import { desktopPlatform } from '../platform'
 import { fetchWithServerCertificate } from './server-certificates'
-import { loadInstallOffer, localInstallationCommand, readInstallDocument, RuntimeInstallError, runtimeInstallerFilename, validateInstallServer, type RuntimeDistribution } from './runtime-installer-release'
+import { loadInstallOffer, localInstallationCommand, readInstallDocument, runtimeInstallArch, RuntimeInstallError, runtimeInstallerFilename, validateInstallServer, type RuntimeDistribution } from './runtime-installer-release'
 
 declare const __MONKEYAI_RUNTIME_DISTRIBUTION__: RuntimeDistribution
 
@@ -32,7 +32,7 @@ function scope(event: IpcMainInvokeEvent): () => void {
   }
 }
 
-async function offer(event: IpcMainInvokeEvent, assertCurrent: () => void): Promise<RuntimeInstallAvailability> {
+async function offer(event: IpcMainInvokeEvent, assertCurrent: () => void, arch: RuntimeInstallArch = 'x64'): Promise<RuntimeInstallAvailability> {
   const account = currentAccount()
   if (!account) throw new Error(ErrorCode.noActiveAccount)
   const config = distribution()
@@ -52,7 +52,7 @@ async function offer(event: IpcMainInvokeEvent, assertCurrent: () => void): Prom
       if (error instanceof RuntimeInstallError && (error.reason === 'not_published' || error.reason === 'invalid_release')) throw new RuntimeInstallError('server_unsupported')
       throw error
     }
-    const result = await loadInstallOffer(config, target, fetch)
+    const result = await loadInstallOffer(config, target, fetch, arch)
     assertCurrent()
     return result
   } catch (error) {
@@ -102,13 +102,13 @@ async function download(offer: RuntimeInstallOffer, destination: string, assertC
 }
 
 export function setupRuntimeInstaller(): void {
-  handle('devices:installation', none, event => offer(event, scope(event)))
-  handle('devices:download-installer', args => [text(args[0], ErrorCode.invalidRequest, 80), text(args[1], ErrorCode.invalidRequest, 64)] as [string, string], async (event, version, checksum) => {
+  handle('devices:installation', args => [runtimeInstallArch(args[0])] as [RuntimeInstallArch], (event, arch) => offer(event, scope(event), arch))
+  handle('devices:download-installer', args => [text(args[0], ErrorCode.invalidRequest, 80), text(args[1], ErrorCode.invalidRequest, 64), runtimeInstallArch(args[2])] as [string, string, RuntimeInstallArch], async (event, version, checksum, arch) => {
     const assertCurrent = scope(event)
-    const result = await offer(event, assertCurrent)
+    const result = await offer(event, assertCurrent, arch)
     if (!result.available) throw new Error(result.reason)
-    if (result.version !== version || result.sha256 !== checksum) throw new Error(ErrorCode.runtimeReleaseChanged)
-    const selected = await dialog.showSaveDialog(trustedWindow(event), { defaultPath: runtimeInstallerFilename(result.version), properties: ['showOverwriteConfirmation'] })
+    if (result.arch !== arch || result.version !== version || result.sha256 !== checksum) throw new Error(ErrorCode.runtimeReleaseChanged)
+    const selected = await dialog.showSaveDialog(trustedWindow(event), { defaultPath: runtimeInstallerFilename(result.version, arch), properties: ['showOverwriteConfirmation'] })
     assertCurrent()
     if (selected.canceled || !selected.filePath) return { saved: false }
     await download(result, selected.filePath, assertCurrent)

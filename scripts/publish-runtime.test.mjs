@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实本地 HTTP/WebDAV 替身、发行签名和隔离产物。
- * [OUTPUT]: 验证固定平台目录和带版本文件，公开下载后才更新 latest.json，损坏与同版本覆盖会停止发布。
+ * [OUTPUT]: 验证 x64/arm64 独立平台目录和带版本文件，公开下载后才更新 latest.json，损坏与同版本覆盖会停止发布；发布中重建本地目录不改变本次文件快照。
  * [POS]: Headless 发布链路回归；不访问或写入正式下载源。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -8,13 +8,14 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { generateKeyPairSync } from 'node:crypto'
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { createRuntimeRelease, signRuntimeRelease, runtimeArtifactPath, runtimeLicensePath, runtimeChannelPath } from './runtime-release.mjs'
 import { publishRuntime } from './publish-runtime.mjs'
+import { webdavRequest } from './artifact-webdav.mjs'
 
-async function fixture(t, { fallback = false } = {}) {
+async function fixture(t, { fallback = false, arch = 'x64' } = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'runtime-publish-')), files = new Map(), calls = [], collections = new Set(['/upload/'])
   t.after(() => rmSync(directory, { recursive: true, force: true }))
   let corrupt = false
@@ -45,68 +46,115 @@ async function fixture(t, { fallback = false } = {}) {
   t.after(() => new Promise(resolve => server.close(resolve)))
   const base = `http://127.0.0.1:${server.address().port}`
   const { publicKey, privateKey } = generateKeyPairSync('ed25519')
-  const version = '26.1019.7', binary = join(directory, runtimeArtifactPath(version)), data = Buffer.alloc(128)
-  data.writeUInt32BE(0x7f454c46); data[4] = 2; data.writeUInt16LE(62, 18)
-  mkdirSync(dirname(binary), { recursive: true }); writeFileSync(binary, data); writeFileSync(join(directory, runtimeLicensePath(version)), 'fixture licenses')
-  const manifest = createRuntimeRelease({ version, runtimeRevision: 'runtime', engineRevision: 'engine', binary })
-  writeFileSync(join(directory, runtimeChannelPath), JSON.stringify(signRuntimeRelease(manifest, privateKey.export({ type: 'pkcs8', format: 'pem' }))))
+  const version = '26.1019.7', binary = join(directory, runtimeArtifactPath(version, arch)), data = Buffer.alloc(128)
+  data.writeUInt32BE(0x7f454c46); data[4] = 2; data[5] = 1; data.writeUInt16LE(arch === 'arm64' ? 183 : 62, 18)
+  mkdirSync(dirname(binary), { recursive: true }); writeFileSync(binary, data); writeFileSync(join(directory, runtimeLicensePath(version, arch)), 'fixture licenses')
+  const manifest = createRuntimeRelease({ version, runtimeRevision: 'runtime', engineRevision: 'engine', binary, arch })
+  writeFileSync(join(directory, runtimeChannelPath(arch)), JSON.stringify(signRuntimeRelease(manifest, privateKey.export({ type: 'pkcs8', format: 'pem' }))))
   const environment = { MONKEYAI_UPDATE_BASE_URL: base + '/public', [fallback ? 'ARTIFACTS_WEBDAV' : 'MONKEYAI_RUNTIME_UPLOAD_URL']: base.replace('://', '://user:test-password@') + '/upload/', MONKEYAI_RUNTIME_PUBLIC_KEY: publicKey.export({ type: 'spki', format: 'pem' }) }
-  const next = version => {
-    const binary = join(directory, runtimeArtifactPath(version))
-    writeFileSync(binary, data)
-    writeFileSync(join(directory, runtimeLicensePath(version)), 'next licenses')
-    const release = createRuntimeRelease({ version, runtimeRevision: 'next-runtime', engineRevision: 'engine', binary })
-    writeFileSync(join(directory, runtimeChannelPath), JSON.stringify(signRuntimeRelease(release, privateKey.export({ type: 'pkcs8', format: 'pem' }))))
+  const next = (version, targetArch = arch) => {
+    const binary = join(directory, runtimeArtifactPath(version, targetArch)), bytes = Buffer.from(data)
+    bytes.writeUInt16LE(targetArch === 'arm64' ? 183 : 62, 18)
+    mkdirSync(dirname(binary), { recursive: true })
+    writeFileSync(binary, bytes)
+    writeFileSync(join(directory, runtimeLicensePath(version, targetArch)), 'next licenses')
+    const release = createRuntimeRelease({ version, runtimeRevision: 'next-runtime', engineRevision: 'engine', binary, arch: targetArch })
+    writeFileSync(join(directory, runtimeChannelPath(targetArch)), JSON.stringify(signRuntimeRelease(release, privateKey.export({ type: 'pkcs8', format: 'pem' }))))
     return release
   }
   return { directory, files, calls, environment, manifest, next, corrupt: () => { corrupt = true } }
 }
 
-test('first publication from the shared WebDAV root creates runtime before its descendants', async t => {
-  const f = await fixture(t, { fallback: true })
-  await publishRuntime(f.directory, { environment: f.environment, log() {} })
-  assert.ok(f.calls.indexOf('MKCOL /upload/runtime/') < f.calls.indexOf('MKCOL /upload/runtime/linux/'))
-  assert.ok(f.files.has('runtime/linux/x64/latest.json'))
-  assert.ok(f.files.has('runtime/linux/x64/monkeyai-runtime-26.1019.7-linux-x64'))
-  assert.ok(f.files.has('runtime/linux/x64/LICENSES-26.1019.7.txt'))
-  await publishRuntime(f.directory, { environment: f.environment, log() {} })
-})
-
-test('publishing verifies the user-facing artifact before uploading the channel', async t => {
-  const f = await fixture(t)
-  const result = await publishRuntime(f.directory, { environment: f.environment, log() {} })
-  assert.equal(result.version, f.manifest.version)
-  const check = f.calls.indexOf('GET /public/runtime/' + f.manifest.artifacts[0].path)
-  const channel = f.calls.indexOf('PUT /upload/linux/x64/latest.json')
-  assert.ok(check >= 0 && channel > check)
-  await publishRuntime(f.directory, { environment: f.environment, log() {} })
-  assert.ok(f.files.has('linux/x64/latest.json'))
-})
-
-test('a corrupt public route cannot promote a downloaded version', async t => {
-  const f = await fixture(t); f.corrupt()
-  await assert.rejects(publishRuntime(f.directory, { environment: f.environment, log() {} }), /checksum mismatch/)
-  assert.equal(f.files.has('linux/x64/latest.json'), false)
-})
-
-test('immutable versions are not overwritten when a different file already exists', async t => {
-  const f = await fixture(t), path = f.manifest.artifacts[0].path
-  f.files.set(path, Buffer.from('previous artifact'))
-  await assert.rejects(publishRuntime(f.directory, { environment: f.environment, log() {} }), /checksum mismatch/)
-  assert.equal(f.files.get(path).toString(), 'previous artifact')
-  assert.equal(f.files.has('linux/x64/latest.json'), false)
-})
-
-test('new releases share a platform directory and retain earlier versioned files', async t => {
+test('publishing arm64 preserves the x64 channel and refuses a misplaced signed envelope', async t => {
   const f = await fixture(t)
   await publishRuntime(f.directory, { environment: f.environment, log() {} })
-  const previous = Buffer.from(f.files.get('linux/x64/monkeyai-runtime-26.1019.7-linux-x64'))
-  f.next('26.1019.8')
-  await publishRuntime(f.directory, { environment: f.environment, log() {} })
-  assert.deepEqual(f.files.get('linux/x64/monkeyai-runtime-26.1019.7-linux-x64'), previous)
-  assert.ok(f.files.has('linux/x64/monkeyai-runtime-26.1019.8-linux-x64'))
-  assert.ok(f.files.has('linux/x64/LICENSES-26.1019.7.txt'))
-  assert.ok(f.files.has('linux/x64/LICENSES-26.1019.8.txt'))
-  const envelope = JSON.parse(f.files.get('linux/x64/latest.json'))
-  assert.equal(JSON.parse(Buffer.from(envelope.payload, 'base64')).version, '26.1019.8')
+  const previous = Buffer.from(f.files.get(runtimeChannelPath()))
+  f.next('26.1019.7', 'arm64')
+  await publishRuntime(f.directory, { arch: 'arm64', environment: f.environment, log() {} })
+  assert.deepEqual(f.files.get(runtimeChannelPath()), previous)
+  assert.ok(f.files.has(runtimeChannelPath('arm64')))
+  writeFileSync(join(f.directory, runtimeChannelPath('arm64')), readFileSync(join(f.directory, runtimeChannelPath())))
+  const count = f.calls.length
+  await assert.rejects(publishRuntime(f.directory, { arch: 'arm64', environment: f.environment, log() {} }), /architecture mismatch/)
+  assert.equal(f.calls.length, count)
 })
+
+for (const arch of ['x64', 'arm64']) {
+  for (const phase of ['artifact', 'channel']) {
+    test(`${arch}: rebuilding local output before ${phase} upload cannot change the verified release`, async t => {
+      const f = await fixture(t, { arch })
+      const uploadedFiles = []
+      let rebuilt = false
+      const result = await publishRuntime(f.directory, { arch, environment: f.environment, log() {}, request: async (url, options) => {
+        if (options.file) uploadedFiles.push(options.file)
+        if (options.method === 'PUT' && url.endsWith(phase === 'channel' ? '/latest.json' : '/' + runtimeArtifactPath(f.manifest.version, arch).split('/').at(-1))) {
+          rmSync(join(f.directory, 'linux', arch), { recursive: true })
+          f.next('26.1019.8')
+          rebuilt = true
+        }
+        return webdavRequest(url, options)
+      } })
+      assert.equal(rebuilt, true)
+      assert.equal(result.version, '26.1019.7')
+      const published = JSON.parse(f.files.get(runtimeChannelPath(arch)))
+      assert.equal(JSON.parse(Buffer.from(published.payload, 'base64')).version, '26.1019.7')
+      assert.equal(f.files.has(runtimeArtifactPath('26.1019.8', arch)), false)
+      assert.ok(uploadedFiles.length > 0 && uploadedFiles.every(path => !existsSync(path)), 'publication removes its private snapshot')
+    })
+  }
+
+  test(`${arch}: first publication from the shared WebDAV root creates runtime before its descendants`, async t => {
+    const f = await fixture(t, { fallback: true, arch })
+    await publishRuntime(f.directory, { arch, environment: f.environment, log() {} })
+    assert.ok(f.calls.indexOf('MKCOL /upload/runtime/') < f.calls.indexOf('MKCOL /upload/runtime/linux/'))
+    assert.ok(f.files.has(`runtime/linux/${arch}/latest.json`))
+    assert.ok(f.files.has(`runtime/linux/${arch}/monkeyai-runtime-26.1019.7-linux-${arch}`))
+    assert.ok(f.files.has(`runtime/linux/${arch}/LICENSES-26.1019.7.txt`))
+    await publishRuntime(f.directory, { arch, environment: f.environment, log() {} })
+  })
+
+  test(`${arch}: publishing verifies the user-facing artifact before uploading the channel`, async t => {
+    const f = await fixture(t, { arch })
+    const result = await publishRuntime(f.directory, { arch, environment: f.environment, log() {} })
+    assert.equal(result.version, f.manifest.version)
+    const check = f.calls.indexOf('GET /public/runtime/' + f.manifest.artifacts[0].path)
+    const channel = f.calls.indexOf(`PUT /upload/linux/${arch}/latest.json`)
+    assert.ok(check >= 0 && channel > check)
+    await publishRuntime(f.directory, { arch, environment: f.environment, log() {} })
+    assert.ok(f.files.has(`linux/${arch}/latest.json`))
+  })
+
+  test(`${arch}: a corrupt public route cannot promote a downloaded version`, async t => {
+    const f = await fixture(t, { arch }); f.corrupt()
+    const uploadedFiles = []
+    await assert.rejects(publishRuntime(f.directory, { arch, environment: f.environment, log() {}, request: async (url, options) => {
+      if (options.file) uploadedFiles.push(options.file)
+      return webdavRequest(url, options)
+    } }), /checksum mismatch/)
+    assert.equal(f.files.has(`linux/${arch}/latest.json`), false)
+    assert.ok(uploadedFiles.length > 0 && uploadedFiles.every(path => !existsSync(path)), 'failed publication removes its private snapshot')
+  })
+
+  test(`${arch}: immutable versions are not overwritten when a different file already exists`, async t => {
+    const f = await fixture(t, { arch }), path = f.manifest.artifacts[0].path
+    f.files.set(path, Buffer.from('previous artifact'))
+    await assert.rejects(publishRuntime(f.directory, { arch, environment: f.environment, log() {} }), /checksum mismatch/)
+    assert.equal(f.files.get(path).toString(), 'previous artifact')
+    assert.equal(f.files.has(`linux/${arch}/latest.json`), false)
+  })
+
+  test(`${arch}: new releases share a platform directory and retain earlier versioned files`, async t => {
+    const f = await fixture(t, { arch })
+    await publishRuntime(f.directory, { arch, environment: f.environment, log() {} })
+    const previous = Buffer.from(f.files.get(`linux/${arch}/monkeyai-runtime-26.1019.7-linux-${arch}`))
+    f.next('26.1019.8')
+    await publishRuntime(f.directory, { arch, environment: f.environment, log() {} })
+    assert.deepEqual(f.files.get(`linux/${arch}/monkeyai-runtime-26.1019.7-linux-${arch}`), previous)
+    assert.ok(f.files.has(`linux/${arch}/monkeyai-runtime-26.1019.8-linux-${arch}`))
+    assert.ok(f.files.has(`linux/${arch}/LICENSES-26.1019.7.txt`))
+    assert.ok(f.files.has(`linux/${arch}/LICENSES-26.1019.8.txt`))
+    const envelope = JSON.parse(f.files.get(`linux/${arch}/latest.json`))
+    assert.equal(JSON.parse(Buffer.from(envelope.payload, 'base64')).version, '26.1019.8')
+  })
+
+}

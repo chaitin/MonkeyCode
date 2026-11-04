@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实工作台预览、Vite、生产样式与 Chromium。
- * [OUTPUT]: 验证顶部设备入口与窗口按钮分置两端、入口与菜单的设备系统图标、菜单边缘对齐、单设备隐藏与新增恢复、目录失败重试、窗口几何变化、缩放和四主题；保留状态、改名与安装回归。
+ * [OUTPUT]: 验证顶部设备入口与窗口按钮分置两端、入口与菜单的设备系统图标、菜单边缘对齐、单设备隐藏与新增恢复、目录失败重试、窗口几何变化、缩放和四主题；保留状态、改名与 x64/ARM64 安装选择回归。
  * [POS]: 手动界面回归：node apps/web/test/device-switcher.browser.mjs；仅使用合成账号和设备。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -125,7 +125,14 @@ try {
   assert.equal(await page.getByRole('dialog').last().getByRole('textbox').count(), 0)
   await page.screenshot({ animations: 'disabled', path: join(output, 'add-standalone-install.png') })
   await page.getByRole('button', { name: '下载安装文件', exact: true }).click()
-  await page.getByText('将安装文件传到 Linux x64 设备，命名为 monkeyai-runtime，再执行安装命令。', { exact: true }).waitFor()
+  await page.getByText('将安装文件传到 Linux x64 设备，保留下载时的文件名，再执行安装命令。', { exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Linux ARM64', exact: true }).click()
+  await page.getByText('在 Linux ARM64 设备上，用日常账号执行安装命令。', { exact: true }).waitFor()
+  assert.equal(await page.getByRole('button', { name: 'Linux ARM64', exact: true }).getAttribute('aria-pressed'), 'true')
+  assert.match(await page.getByRole('dialog').last().locator('pre').textContent(), /linux\/arm64/)
+  await page.screenshot({ animations: 'disabled', path: join(output, 'add-standalone-arm64.png') })
+  await page.getByRole('button', { name: '下载安装文件', exact: true }).click()
+  await page.getByText('将安装文件传到 Linux ARM64 设备，保留下载时的文件名，再执行安装命令。', { exact: true }).waitFor()
   await page.getByRole('button', { name: '查看已有设备', exact: true }).click()
   await page.waitForFunction(() => document.querySelectorAll('[role="dialog"]').length === 1)
   assert.equal(await page.getByRole('dialog').count(), 1, 'finishing installation returns to the device list')

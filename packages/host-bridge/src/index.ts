@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖协议类型、工作区宿主契约和公开品牌读取函数。
- * [OUTPUT]: 提供 HostApi、LoginRequest 的临时授权链接与取消归属、设备别名写入、Linux 安装入口与下载命令回执、读取与 ACP 超时诊断、共享缩放与背景校验及可选宿主能力；PPTX 原样另存与生成校验分离。
+ * [OUTPUT]: 提供 HostApi、LoginRequest 的临时授权链接与取消归属、设备别名写入、手机配对、Linux x64/arm64 安装选择与下载命令回执、读取与 ACP 超时诊断、共享缩放与背景校验及可选宿主能力；PPTX 原样另存与生成校验分离。
  * [POS]: 前端与 Electron preload 的宿主边界；会话数据另走 ACP 与 HTTP。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -15,9 +15,9 @@ import { readServerBranding, type Branding } from './branding.ts'
 import type { HostUploads } from './uploads'
 import type { HostFiles } from './files'
 import type { AccountRequestMethod, AccountResponse } from './account'
-import type { RuntimeInstallAvailability, RuntimeInstallOffer, RuntimeInstallDownloadResult } from './runtime-install'
+import type { RuntimeInstallArch, RuntimeInstallAvailability, RuntimeInstallOffer, RuntimeInstallDownloadResult } from './runtime-install'
 import type { PairingHost } from './pairing'
-export type { RuntimeInstallAvailability, RuntimeInstallOffer, RuntimeInstallReason, RuntimeInstallDownloadResult } from './runtime-install'
+export type { RuntimeInstallArch, RuntimeInstallAvailability, RuntimeInstallOffer, RuntimeInstallReason, RuntimeInstallDownloadResult } from './runtime-install'
 export type { PairingSession, PairingDevice, PairingPhase, PairingStatus, PairingHost } from './pairing.ts'
 export { ACCOUNT_REQUEST_METHODS, isAccountRequestMethod, type AccountRequestMethod, type AccountResponse } from './account.ts'
 export type { HostFiles, NativeFileLinkRequest, NativeFileLinkReply } from './files'
@@ -460,8 +460,8 @@ export interface HostApi {
     onChanged(listener: () => void): () => void
   }
   devices: {
-    installation(): Promise<RuntimeInstallAvailability>
-    downloadInstaller(release: Pick<RuntimeInstallOffer, 'version' | 'sha256'>): Promise<RuntimeInstallDownloadResult>
+    installation(arch?: RuntimeInstallArch): Promise<RuntimeInstallAvailability>
+    downloadInstaller(release: Pick<RuntimeInstallOffer, 'version' | 'sha256' | 'arch'>): Promise<RuntimeInstallDownloadResult>
     list(): Promise<DeviceDirectory>
     /** 修改账号内的设备别名；完整身份防止旧表单改写另一个账号的同机记录。 */
     rename(target: DeviceIdentity, alias: string): Promise<void>
