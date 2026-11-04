@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖消息页脚组件、翻译替身与浏览器 DOM。
- * [OUTPUT]: 验证分段与结束页脚的语义、中文计时与用时连续显示，以及活动行细点尺寸与对齐、正文未到时的计时、阶段与等待判定。
+ * [OUTPUT]: 验证分段与结束页脚的语义、中文计时与用时连续显示、正常输出仅展示状态和用时，以及活动行细点尺寸与对齐、正文未到时的计时、阶段与等待判定。
  * [POS]: 助手消息用时回归；用 Node 的假时钟推进秒数。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -69,7 +69,7 @@ test('活动行的圆点收至 4px，整组 14px，节点中心和文字位置�
   ].join('\n')
   document.head.append(sheet)
   t.after(() => sheet.remove())
-  await render(React.createElement(MessageActivity, { activity: { phase: { kind: 'working' }, busy: false, chars: 0 } }))
+  await render(React.createElement(MessageActivity, { activity: { phase: { kind: 'working' }, busy: false } }))
   const glyph = container.querySelector<HTMLElement>('.activity-glyph')!
   const style = window.getComputedStyle(glyph)
   assert.equal(style.gridTemplateColumns, 'repeat(3, 4px)')
@@ -86,7 +86,7 @@ test('the activity line remains available before any assistant content arrives',
   t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: 50_000 })
   const { MessageActivity } = load()
   const { container, render } = await mount(t)
-  const activity = { phase: { kind: 'working' }, busy: false, chars: 0 }
+  const activity = { phase: { kind: 'working' }, busy: false }
   await render(React.createElement(MessageActivity, { activity }))
   assert.equal(container.querySelector('.message-activity-verb')?.textContent, 'session.activity.working')
   assert.equal(container.querySelector('.message-activity-time'), null, '没有运行时起点时不伪造用时')
@@ -108,7 +108,7 @@ test('the activity line counts the whole turn from the runtime start and keeps t
   const { MessageActivity } = load()
   const { container, render } = await mount(t)
   const streaming: ViewMessage = { id: 'a', role: 'assistant', at: 81_000, startedAt: 1_000, parts: [{ type: 'text', text: 'wor' }] }
-  const activity = { phase: { kind: 'replying' }, busy: false, chars: 3 }
+  const activity = { phase: { kind: 'replying' }, busy: false }
   const show = (message: ViewMessage) => render(React.createElement(MessageActivity, { message, activity }))
   const time = () => container.querySelector('.message-activity-time')?.textContent ?? null
   await show(streaming)
@@ -134,22 +134,22 @@ test('the activity line counts the whole turn from the runtime start and keeps t
   assert.equal(container.querySelector('.message-activity-verb')?.textContent, 'session.activity.replying')
 })
 
-test('the activity line shows output while it grows, and says it is waiting once nothing new arrives for 20 seconds', async (t) => {
+test('the activity line only adds waiting details after 20 seconds without new content', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: 50_000 })
   const { MessageActivity } = load()
   const { container, render } = await mount(t)
   const message: ViewMessage = { id: 'a', role: 'assistant', at: 50_000, startedAt: 40_000, parts: [{ type: 'thought', text: '想' }] }
   const show = (activity: Record<string, unknown>, extra: Record<string, unknown> = {}) => render(React.createElement(MessageActivity, { message, activity, ...extra }))
-  const thinking = { phase: { kind: 'thinking' }, busy: false, chars: 2340 }
+  const thinking = { phase: { kind: 'thinking' }, busy: false }
   const verb = () => container.querySelector('.message-activity-verb')?.textContent
   const detail = () => container.querySelector('.message-activity-detail')?.textContent
   const stalled = () => container.querySelector('.message-activity')?.hasAttribute('data-stalled')
   await show(thinking)
   assert.equal(verb(), 'session.activity.thinking')
-  assert.equal(detail(), 'session.activity.output count=2340 formatted=2,340', '字数在涨就说明模型在出内容')
+  assert.equal(detail(), undefined, '正常输出时只显示状态和用时')
   await React.act(async () => { t.mock.timers.tick(19_000) })
   assert.equal(stalled(), false)
-  // 20 秒没有新内容：改说在等模型，并给出多久没有新内容；字数不再显示
+  // 20 秒没有新内容：改说在等模型，并给出多久没有新内容
   await React.act(async () => { t.mock.timers.tick(1_000) })
   assert.equal(stalled(), true)
   assert.equal(verb(), 'session.activity.waiting')
@@ -159,14 +159,21 @@ test('the activity line shows output while it grows, and says it is waiting once
   await React.act(async () => { t.mock.timers.tick(100_000) })
   assert.equal(container.querySelector('.message-activity-nudge')?.textContent, 'session.activity.nudge')
 
+  // 新内容到达：等待提示随消息时间刷新消失
+  await show(thinking, { message: { ...message, at: Date.now(), parts: [{ type: 'thought', text: '继续检查' }] } })
+  assert.equal(stalled(), false)
+  assert.equal(verb(), 'session.activity.thinking')
+  assert.equal(detail(), undefined)
+  assert.equal(container.querySelector('.message-activity-nudge'), null)
+
   // 工具在跑：没有新内容是正常的，说在跑的工具，不算在等模型
-  await show({ phase: { kind: 'tool', action: 'command' }, busy: true, chars: 2340 })
+  await show({ phase: { kind: 'tool', action: 'command' }, busy: true })
   assert.equal(stalled(), false)
   assert.equal(verb(), 'session.activity.tool action=tools.actions.command')
   await React.act(async () => { t.mock.timers.tick(180_000) })
   assert.equal(stalled(), false, '长命令跑多久都不算卡')
   // 工具跑完从头起算：不会因为之前那三分钟立刻被说成在等模型
-  await show({ phase: { kind: 'working' }, busy: false, chars: 2340 })
+  await show({ phase: { kind: 'working' }, busy: false })
   assert.equal(stalled(), false)
   assert.equal(verb(), 'session.activity.working')
 

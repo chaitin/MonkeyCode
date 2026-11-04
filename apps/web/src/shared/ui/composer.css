@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖输入行数变量、composer-layout.css 的区域布局与全局设计变量；菜单搜索外观由 PickerSearchInput 自带样式提供。
- * [OUTPUT]: 提供输入框、能力菜单（专家项固定两行、设计小图居中留白）、20px 设计头像与 24px 其他专家头像与默认头像标识及附件样式，操作栏统一靠左，发送按钮统一靠右并带一圈克制的金属高光；更多操作和权限模式固定为图标，加号在菜单打开时转 45 度变成叉，不铺灰圆；创建任务底边的权限下拉逐档带说明；窄栏再按信息价值收缩专家名；模型分类由统一入口承载。
+ * [OUTPUT]: 提供输入框、能力菜单（专家项固定两行、设计小图居中留白）、20px 设计头像与 24px 其他专家头像与默认头像标识及附件样式，操作栏统一靠左，发送按钮统一靠右并带一圈克制的金属高光；更多操作固定为图标，权限在输入框宽于 600px 时显示模式文字，窄栏只留图标；加号在菜单打开时转 45 度变成叉，不铺灰圆；创建任务底边的权限下拉逐档带说明；窄栏再按信息价值收缩专家名；模型分类由统一入口承载。
  * [POS]: 会话与画布共用的输入区域样式入口，不依赖业务 feature。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -712,6 +712,10 @@ button.composer-expert > .composer-expert-avatar {
 .composer-permission[data-mode='bypassPermissions'] {
   color: var(--composer-warning);
 }
+.composer-permission-label {
+  display: none;
+  font-size: var(--text-xs);
+}
 
 .composer-menu {
   width: 256px;
@@ -924,9 +928,19 @@ button.composer-expert > .composer-expert-avatar {
 
 /*
  * 窄栏收缩阶梯：按信息价值决定谁先让位。发送、「+」和授权图标永不收；
- * 模型名不再为左边的文字让位；放不下时先缩短专家名，再把设计入口收成图标；
- * 更多操作和权限模式始终只留图标；专家头像比名字重要；对话栏放不下整排文字时，760 起把设计风格和设计系统收成图标，模型名不再被挤成一个字。
+ * 600px 以下先收权限文字，480px 以下收专家名；更多操作和设计入口保持图标。
+ * 继续变窄时，composer-layout.css 收紧按钮和间距，模型名最后才截断。
  */
+@container composer (min-width: 601px) {
+  .composer-toolbar .composer-permission {
+    width: auto;
+    gap: 4px;
+    padding-inline: 8px;
+  }
+  .composer-permission-label {
+    display: inline;
+  }
+}
 @container composer (max-width: 480px) {
   /* 专家只留头像；名称在读屏文本里，名称和说明在 title 里。 */
   .composer-expert-name {

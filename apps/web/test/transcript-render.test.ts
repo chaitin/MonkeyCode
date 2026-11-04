@@ -109,7 +109,7 @@ test('the activity line is the last thing in the running turn, after a pending q
     './AssistantMessage': { AssistantMessage: () => null },
     './MessageMetadata': {
       messageDay: () => undefined, MessageDateSeparator: () => null, MessageFooter: () => React.createElement('div', { 'data-footer': '' }),
-      MessageActivity: ({ attention, activity }: { attention?: string; activity: { chars: number } }) => React.createElement('div', { 'data-activity': attention ?? 'live', 'data-chars': activity.chars }),
+      MessageActivity: ({ attention }: { attention?: string }) => React.createElement('div', { 'data-activity': attention ?? 'live' }),
     },
   })
   const { TranscriptView } = loader.load(loader.source('features/sessions/TranscriptView.tsx'))
@@ -125,7 +125,6 @@ test('the activity line is the last thing in the running turn, after a pending q
   await render(view)
   const activity = () => container.querySelector('[data-activity]')
   assert.equal(activity()?.getAttribute('data-activity'), 'live')
-  assert.equal(activity()?.getAttribute('data-chars'), String('你想这轮处理哪些？'.length))
   assert.equal(container.querySelectorAll('[data-activity]').length, 1)
   assert.equal(container.querySelector('[data-message-id="a"] [data-footer]'), null, '运行中这条回复不放结束页脚')
   // 提问卡出现：活动行在卡片下面，说明在等你回答
@@ -194,7 +193,7 @@ test('a landed steer keeps the running indicator through the next assistant segm
   await render()
   assert.equal(activity(), originalActivity, '插入补充消息不能卸载运行提示')
   assert.equal(activity()?.querySelector('.message-activity-verb')?.textContent, 'session.activity.working')
-  assert.equal(activity()?.querySelector('.message-activity-detail'), null, '用户补充消息不计入助手已输出字数')
+  assert.equal(activity()?.querySelector('.message-activity-detail'), null, '刚收到补充消息时不显示等待提示')
   const segment = container.querySelector('[data-message-id="a"] .message-time')
   assert.match(segment?.textContent ?? '', /^session.segmentEndedAt /, '分段结束不能冒充整轮结束')
   assert.equal(container.querySelector('.message-steer')?.textContent, 'session.steer.received')

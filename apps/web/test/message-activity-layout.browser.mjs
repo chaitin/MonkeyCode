@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实会话预览、生产样式、隔离会话数据与 Chromium 布局测量。
- * [OUTPUT]: 验证活动行始终单行，窄栏优先保留状态和耗时，详情省略但保留完整提示；覆盖中英文、明暗主题与等待响应。
+ * [OUTPUT]: 验证活动行只展示状态和耗时，等待时追加详情；始终单行，窄栏优先保留状态和耗时，等待详情省略但保留完整提示；覆盖中英文、明暗主题与等待响应。
  * [POS]: 手动浏览器回归：node apps/web/test/message-activity-layout.browser.mjs；截图写临时目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -17,8 +17,8 @@ const root = fileURLToPath(new URL('..', import.meta.url))
 const output = mkdtempSync(join(tmpdir(), 'monkeyai-activity-layout-'))
 const server = await listenViteServer({ root, configFile: join(root, 'vite.config.ts'), cacheDir: join(output, 'vite-cache'), logLevel: 'error' })
 
-async function setActivity(page, { chars = 15_035, elapsed = 305_000, empty = false } = {}) {
-  await page.evaluate(async ({ chars, elapsed, empty }) => {
+async function setActivity(page, { elapsed = 305_000, empty = false } = {}) {
+  await page.evaluate(async ({ elapsed, empty }) => {
     const { useSessions } = await import('/src/features/sessions/store.ts')
     const now = Date.now(), id = 'preview-session'
     useSessions.setState(state => ({ views: { ...state.views, [id]: {
@@ -26,10 +26,10 @@ async function setActivity(page, { chars = 15_035, elapsed = 305_000, empty = fa
       queue: { paused: false, messages: [] }, toolCalls: {},
       messages: [
         { id: 'user', role: 'user', parts: [{ type: 'text', text: '将海报整齐放到画布上。' }], at: now - elapsed },
-        ...empty ? [] : [{ id: 'assistant', role: 'assistant', parts: [{ type: 'thought', text: '思'.repeat(chars) }], startedAt: now - elapsed, at: now }],
+        ...empty ? [] : [{ id: 'assistant', role: 'assistant', parts: [{ type: 'thought', text: '正在核对画布内容。' }], startedAt: now - elapsed, at: now }],
       ],
     } } }))
-  }, { chars, elapsed, empty })
+  }, { elapsed, empty })
   await page.locator('.message-activity').waitFor()
 }
 
@@ -83,40 +83,44 @@ try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2, reducedMotion: 'reduce' })
     page.setDefaultTimeout(20_000)
     page.on('pageerror', error => errors.push(error.message))
-    await page.goto(`http://127.0.0.1:${server.port}/test/session-controls-preview.html?scene=session&lang=${lang}&theme=${lang === 'en' ? 'dark' : 'light'}`)
+    await page.goto(`http://127.0.0.1:${server.port}/test/session-controls-preview.html?scene=session&lang=${lang}${lang === 'en' ? '&dark' : ''}`)
     await page.locator('.message-activity').waitFor()
     await page.evaluate(() => document.fonts.ready)
     await page.clock.install()
     await setActivity(page)
-    await page.locator('.message-activity-detail').filter({ hasText: '15,035' }).waitFor()
+    await page.locator('.message-activity-time').waitFor()
 
     for (const width of [640, 280, 220, 180]) {
       const metrics = await measure(page, width)
       assertContained(metrics)
+      assert.equal(metrics.detail, null, '正常输出时只显示状态和用时')
       if (width === 640) {
         assert.equal(metrics.verb.overflow, false, '宽栏完整显示状态')
-        assert.equal(metrics.detail.overflow, false, '宽栏完整显示字数')
       } else {
         assert.equal(metrics.time.overflow, false, '窄栏优先保留完整耗时')
-        if (width === 280) assert.equal(metrics.verb.overflow, false, '先省略字数，保留普通状态')
+        if (width === 280) assert.equal(metrics.verb.overflow, false, '普通状态完整显示')
       }
       await page.locator('.message-activity').screenshot({ path: join(output, `${lang}-${width}.png`) })
     }
 
     await page.setViewportSize({ width: 390, height: 844 })
-    await setActivity(page, { chars: 1_234_567, elapsed: 7_620_000 })
+    await setActivity(page, { elapsed: 7_620_000 })
     assertContained(await measure(page, 280))
     await page.locator('.chat-body').screenshot({ path: join(output, `${lang}-mobile.png`) })
 
     await page.clock.fastForward(125_000)
     await page.locator('.message-activity[data-stalled]').waitFor()
-    for (const width of [280, 180]) assertContained(await measure(page, width))
+    for (const width of [280, 180]) {
+      const metrics = await measure(page, width)
+      assertContained(metrics)
+      assert.ok(metrics.detail, '等待响应时仍显示等待时长')
+    }
     await page.locator('.message-activity').screenshot({ path: join(output, `${lang}-waiting.png`) })
 
     await setActivity(page, { empty: true })
     await page.waitForFunction(() => !document.querySelector('.message-activity-time'))
     assertContained(await measure(page, 180))
-    assert.equal(await page.locator('.message-activity-detail').count(), 0, '正文未到时不伪造统计')
+    assert.equal(await page.locator('.message-activity-detail').count(), 0, '新一轮没有等待详情')
     await page.close()
   }
   assert.deepEqual(errors, [])

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖中文资源键结构和模块英文文案。
- * [OUTPUT]: 提供英文界面资源、单操作技术详情分组与批次记录名称、内置专家悬停名称；专家切换保留任务，未知结果提供恢复说明，提供带会话归属的工具菜单与工作台布局操作，以及输入历史位置、前后浏览与返回空草稿提示；输入框快捷键提示统一用「 · 」分隔；模型弹窗提供思考深度说明、上下文压缩说明与快满提示、压缩短按钮和执行中只看提示。
+ * [OUTPUT]: 提供英文界面资源和活动行的阶段、准备与等待文案、单操作技术详情分组与批次记录名称、内置专家悬停名称；专家切换保留任务，未知结果提供恢复说明，提供带会话归属的工具菜单与工作台布局操作，以及输入历史位置、前后浏览与返回空草稿提示；输入框快捷键提示统一用「 · 」分隔；模型弹窗提供思考深度说明、上下文压缩说明与快满提示、压缩短按钮和执行中只看提示。
  * [POS]: 与中文资源键结构保持一致的英文界面文案。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -381,7 +381,7 @@ export default {
     activity: {
       working: 'Calling the model…', thinking: 'Thinking…', replying: 'Writing…', tool: '{{action}}…', waiting: 'Waiting for the model…',
       stage: { session: 'Starting the engine and loading skills and rules…', skill: 'Waiting for the skill to be ready…', files: 'Checking attachments…', resources: 'Loading skills and rules…' },
-      output_one: '{{formatted}} character', output_other: '{{formatted}} characters', quiet: 'no new output for {{duration}}',
+      quiet: 'no new output for {{duration}}',
       nudge: 'No new output for two minutes. Complex problems can take the model longer; keep waiting, or stop and rephrase.',
     },
     modelAndThinking: 'Model and thinking depth',

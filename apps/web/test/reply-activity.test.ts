@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 features/sessions/reply-activity 的 replyActivity 与真实的工具动作描述。
- * [OUTPUT]: 验证活动行的可见条件、阶段、工具在跑的判断与已输出字数。
+ * [OUTPUT]: 验证活动行的可见条件、阶段与工具在跑的判断。
  * [POS]: 回复末尾活动行数据推导的单元测试。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -25,7 +25,7 @@ test('reply activity stays in the latest running turn and yields to a normal sub
 const call = (id: string, name: string, status: string) => ({ id, name, title: name, status, input: name === 'Bash' ? { command: 'npm test' } : { file_path: '/w/a.md' } })
 
 test('the phase follows the latest part, and a running tool takes precedence', () => {
-  assert.deepEqual(replyActivity([], {}), { phase: { kind: 'working' }, busy: false, chars: 0 }, '一段内容都还没有：正在调用模型')
+  assert.deepEqual(replyActivity([], {}), { phase: { kind: 'working' }, busy: false }, '一段内容都还没有：正在调用模型')
   assert.deepEqual(replyActivity([{ type: 'thought', text: '先想想' }], {}).phase, { kind: 'thinking' })
   assert.deepEqual(replyActivity([{ type: 'thought', text: '先想想' }, { type: 'text', text: '好的' }], {}).phase, { kind: 'replying' })
   const done = { read: call('read', 'Read', 'completed') }
@@ -37,13 +37,4 @@ test('the phase follows the latest part, and a running tool takes precedence', (
   const running = replyActivity([{ type: 'tool_call', toolCallId: 'bash' }, { type: 'tool_call', toolCallId: 'read' }], calls)
   assert.deepEqual(running.phase, { kind: 'tool', action: 'command' })
   assert.equal(running.busy, true)
-})
-
-test('output counts the reply and thinking text, not tool calls', () => {
-  const activity = replyActivity([
-    { type: 'thought', text: '先看一眼工作区' },
-    { type: 'tool_call', toolCallId: 'read' },
-    { type: 'text', text: 'Done.' },
-  ], { read: call('read', 'Read', 'completed') })
-  assert.equal(activity.chars, '先看一眼工作区'.length + 'Done.'.length)
 })

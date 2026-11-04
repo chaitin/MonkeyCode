@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖会话状态、历史位置、提交队列，以及助手内容片段与工具动作描述。
- * [OUTPUT]: 导出 hasReplyActivity 与 replyActivity，统一活动行可见条件并推导阶段、工具忙闲和已输出字数。
+ * [OUTPUT]: 导出 hasReplyActivity 与 replyActivity，统一活动行可见条件并推导阶段与工具忙闲。
  * [POS]: 回复末尾活动行的数据来源；会话页与转录共用可见条件，避免输入框重复显示运行摘要。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -19,8 +19,6 @@ export interface ReplyActivity {
   phase: ReplyPhase
   /** 有工具还在跑：这时没有新内容是正常的，不能说成在等模型 */
   busy: boolean
-  /** 这一轮已经输出的正文和思考字数；工具参数不在视图里，不计 */
-  chars: number
 }
 
 const unfinished = (call?: ViewToolCall) => call?.status === 'in_progress' || call?.status === 'pending'
@@ -30,10 +28,8 @@ const unfinished = (call?: ViewToolCall) => call?.status === 'in_progress' || ca
  * 工具都跑完、模型还没给出下一段（或一段内容都还没有）时是"正在调用模型"。
  */
 export function replyActivity(parts: MessagePart[], toolCalls: Record<string, ViewToolCall>): ReplyActivity {
-  let chars = 0
   let running: ViewToolCall | undefined
   for (const part of parts) {
-    if (part.type === 'text' || part.type === 'thought') chars += part.text.length
     if (part.type === 'tool_call' && unfinished(toolCalls[part.toolCallId])) running = toolCalls[part.toolCallId]
   }
   const last = parts.at(-1)
@@ -41,5 +37,5 @@ export function replyActivity(parts: MessagePart[], toolCalls: Record<string, Vi
     : last?.type === 'thought' ? { kind: 'thinking' }
     : last?.type === 'text' ? { kind: 'replying' }
     : { kind: 'working' }
-  return { phase, busy: Boolean(running), chars }
+  return { phase, busy: Boolean(running) }
 }

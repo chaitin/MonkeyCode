@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖国际化、共享按钮与浮层组件，接收权限投影。
- * [OUTPUT]: 提供单击切换的 PermissionControl 与带文字的 PermissionMenu；会话底栏的权限是 32px 按钮里的 16px 模式图标，悬浮提示对照模式并按确认值展示；创建任务的卡片底边显示当前模式名，下拉列出各模式说明。上下文用量已移入模型弹窗（widgets/session-controls）。
+ * [OUTPUT]: 提供单击切换的 PermissionControl 与带文字的 PermissionMenu；会话底栏按输入框宽度显示模式文字或仅留 16px 图标，悬浮提示对照模式并按确认值展示；创建任务的卡片底边显示当前模式名，下拉列出各模式说明。上下文用量已移入模型弹窗（widgets/session-controls）。
  * [POS]: 输入框底栏的权限控件；动作由调用方注入，不读取会话仓库。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -52,6 +52,7 @@ export function PermissionControl({ mode, disabled, onChange }: { mode: string; 
     <Tooltip>
       <TooltipTrigger render={<Button type="button" variant="ghost" size="icon-sm" className="composer-tool composer-permission" data-mode={mode} disabled={disabled} aria-label={t('composer.permissions') + ': ' + label + ' · ' + switchHint} onClick={() => { if (!disabled) onChange(nextMode) }} />}>
         <HugeiconsIcon icon={modeIcon(mode)} size={16} strokeWidth={1.6} className="composer-permission-icon size-4" />
+        <span className="composer-permission-label">{label}</span>
       </TooltipTrigger>
       <TooltipContent side="top" align="center" sideOffset={8} className="composer-tooltip composer-permission-tooltip">
         <PermissionModeHelp mode={mode} nextMode={nextMode} />

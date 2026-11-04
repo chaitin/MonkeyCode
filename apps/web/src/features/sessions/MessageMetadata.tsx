@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖消息时间、会话活动、界面语言、翻译资源和 duration 的时长格式化。
- * [OUTPUT]: 展示消息元信息；区分回复分段与最终结束，正文未到时仍能显示运行反馈；活动行单行优先保留状态和用时，省略文本可悬停查看。
+ * [OUTPUT]: 展示消息元信息；区分回复分段与最终结束，正文未到时仍能显示运行反馈；活动行展示状态和用时，停滞时补充等待时长，省略文本可悬停查看。
  * [POS]: 会话消息页脚与唯一运行活动行。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -57,8 +57,8 @@ export const STALL_MS = 20_000
 export const NUDGE_MS = 120_000
 
 /**
- * 运行中的回复末尾：活动行。外圈绕亮的九宫格 + 跟着阶段走的动词 + 整轮用时 + 已输出字数。
- * 字数在涨就说明模型在出内容；停了就是在等，超过 STALL_MS 改说"等待模型响应"并给出多久没有新内容，超过 NUDGE_MS 补一句可以停。
+ * 运行中的回复末尾：活动行。外圈绕亮的九宫格 + 跟着阶段走的动词 + 整轮用时。
+ * 没有新内容超过 STALL_MS 时改说"等待模型响应"并给出等待时长，超过 NUDGE_MS 补一句可以停。
  * 整轮用时 = runtime 记录的（最后一段内容时间 − 起点）+ 最后一段内容到达后本机经过的时间：两段各在自己的时钟里算，
  * 远程运行时与本机的时钟偏差进不来。"多久没有新内容"另外从工具跑完、用户回应完重新起算，长命令跑完不会立刻被说成卡住。
  * 在等用户授权或回答时没有东西在跑：九宫格停下、动词不扫光，只静态说明在等谁。
@@ -94,8 +94,7 @@ export function MessageActivity({ message, activity, attention, stage }: {
     : t('session.activity.' + phase.kind)
   // 正在跑就至少显示 1 秒，不说“不到 1 秒”
   const elapsed = message?.startedAt === undefined || seen.at === undefined ? undefined : Math.max(1000, Math.max(0, seen.at - message.startedAt) + Math.max(0, now - seen.client))
-  const detail = stalled ? t('session.activity.quiet', { duration: formatDuration(quiet, t, i18n.language) })
-    : activity.chars > 0 ? t('session.activity.output', { count: activity.chars, formatted: activity.chars.toLocaleString(i18n.language) }) : undefined
+  const detail = stalled ? t('session.activity.quiet', { duration: formatDuration(quiet, t, i18n.language) }) : undefined
   return (
     <>
       <div className="message-footer message-activity" data-role="assistant" data-stalled={stalled || undefined} data-paused={attention ? '' : undefined} role="status">
