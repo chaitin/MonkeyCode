@@ -1,11 +1,11 @@
 /**
- * [INPUT]: 依赖 electron-updater、版本比较与宿主注入的更新偏好存取、安装调度与安装前置条件。
- * [OUTPUT]: 提供更新控制器（宿主拒绝安装时保留已下载的状态）、偏好校验与发行说明归一函数。
+ * [INPUT]: 依赖 electron-updater、版本比较与宿主注入的偏好存取、缓存恢复、退出安装策略、安装调度与安装前置条件。
+ * [OUTPUT]: 提供更新控制器、偏好校验与发行说明归一函数；取消或拒绝安装保留已下载状态，旧安装回调失效。
  * [POS]: 桌面更新状态、提醒与安装策略；宿主决定安装时机，安装器解释 Windows 重启参数。
  * 偏好由宿主持久化，runtime 不参与更新决策。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import type { AppUpdater, UpdaterEvents } from 'electron-updater'
+import type { AppUpdater, UpdateCheckResult, UpdaterEvents } from 'electron-updater'
 import type { ReleaseNote, UpdateStatus } from '@monkeyai/host-bridge'
 import { valid, gt, lte, rcompare } from 'semver'
 import { ErrorCode } from '@monkeyai/protocol'
@@ -25,6 +25,16 @@ export interface UpdatePreferences {
   skippedVersion?: string
   remindVersion?: string
   remindAt?: number
+}
+
+interface UpdateControllerOptions {
+  preferences?: unknown
+  installOnQuit?: boolean
+  savePreferences?: (prefs: UpdatePreferences) => void
+  now?: () => number
+  restoreDownloadedUpdate?: (result: UpdateCheckResult) => Promise<void>
+  scheduleInstall?: (install: () => void) => void
+  canInstall?: () => ErrorCode | undefined
 }
 
 export function readUpdatePreferences(value: unknown): UpdatePreferences {
@@ -76,14 +86,16 @@ export function createUpdateController(
   updater: AppUpdater,
   notify: (status: UpdateStatus) => void,
   requiresElevation = false,
-  options: { preferences?: unknown; savePreferences?: (prefs: UpdatePreferences) => void; now?: () => number; scheduleInstall?: (install: () => void) => void; canInstall?: () => ErrorCode | undefined } = {},
+  options: UpdateControllerOptions = {},
 ) {
-  const base = { installOnQuit: !requiresElevation, requiresElevation }
+  const base = { installOnQuit: !requiresElevation && (options.installOnQuit ?? true), requiresElevation }
   const now = options.now ?? Date.now
   let prefs = readUpdatePreferences(options.preferences)
   let status: UpdateStatus = { state: 'idle', revision: 0, autoDownload: prefs.autoDownload, ...base }
   let checking: Promise<UpdateStatus> | null = null
   let downloading: Promise<UpdateStatus> | null = null
+  let restoring = false
+  let pendingInstallation: object | undefined
   let manualCheck = false
   let disposed = false
   let available = false
@@ -117,6 +129,11 @@ export function createUpdateController(
     notify(status)
   }
   const fail = (error: unknown) => publish({ state: 'error', message: error instanceof Error ? error.message : String(error) })
+  const cancelInstall = () => {
+    if (!pendingInstallation) return
+    pendingInstallation = undefined
+    publish({ state: 'downloaded' })
+  }
   const offer = () => {
     if (disposed || !release.version || !['available', 'downloaded'].includes(status.state)) return
     if (prefs.skippedVersion === release.version || (prefs.remindVersion === release.version && (prefs.remindAt ?? 0) > now())) return
@@ -133,7 +150,12 @@ export function createUpdateController(
   }
   const listeners: Array<[UpdaterEvents, (...args: any[]) => void]> = [
     ['checking-for-update', () => publish({ state: 'checking' })],
-    ['update-available', info => { available = true; captureRelease(info); publish({ state: 'available' }) }],
+    ['update-available', info => {
+      available = true
+      captureRelease(info)
+      // 缓存校验结束前保持 checking，避免手动下载与缓存恢复同时改写 SDK 的下载记录。
+      if (!options.restoreDownloadedUpdate) publish({ state: 'available' })
+    }],
     ['update-not-available', info => { available = false; captureRelease(info); publish({ state: 'none' }) }],
     ['download-progress', progress => {
       if (status.state !== 'downloading') return
@@ -147,7 +169,7 @@ export function createUpdateController(
       available = false
       captureRelease(info, true)
       publish({ state: 'downloaded' })
-      offer()
+      if (!restoring) offer()
     }],
     ['error', fail],
   ]
@@ -194,6 +216,11 @@ export function createUpdateController(
         try {
           const result = await updater.checkForUpdates()
           if (!result) { available = false; publish({ state: 'unsupported' }) }
+          else if (available && options.restoreDownloadedUpdate && !disposed) {
+            restoring = true
+            try { await options.restoreDownloadedUpdate(result) } finally { restoring = false }
+            if (available) publish({ state: 'available' })
+          }
           if (!manualCheck) offer()
         } catch (error) { fail(error) }
         return status
@@ -228,23 +255,36 @@ export function createUpdateController(
       // 宿主此刻不能退出安装（数据位置迁移已排定）：拒绝这一次，保留已下载的状态，之后还能再装
       const blocked = options.canInstall?.()
       if (blocked) throw new Error(blocked)
+      const request = {}
+      pendingInstallation = request
       prompt = false
       publish({ state: 'installing' })
+      const canStart = () => {
+        if (disposed || pendingInstallation !== request || status.state !== 'installing') return false
+        if (!options.canInstall?.()) return true
+        cancelInstall()
+        return false
+      }
       setImmediate(() => {
-        if (disposed || status.state !== 'installing') return
         const install = () => {
-          if (disposed || status.state !== 'installing') return
           // 保留现代安装器的主动更新参数：静默安装，装完自动打开
-          try { updater.quitAndInstall(true, true) } catch (error) { fail(error) }
+          try {
+            if (!canStart()) return
+            pendingInstallation = undefined
+            updater.quitAndInstall(true, true)
+          } catch (error) { pendingInstallation = undefined; fail(error) }
         }
         try {
+          if (!canStart()) return
           if (options.scheduleInstall) options.scheduleInstall(install)
           else install()
-        } catch (error) { fail(error) }
+        } catch (error) { pendingInstallation = undefined; fail(error) }
       })
     },
+    cancelInstall,
     dispose() {
       disposed = true
+      pendingInstallation = undefined
       listeners.forEach(([event, listener]) => updater.removeListener(event, listener))
     },
   }

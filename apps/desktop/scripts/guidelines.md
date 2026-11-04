@@ -106,12 +106,12 @@
 - `resource-runtime-smoke.mjs`：真实 Electron 验证资源配置、逐轮规则启停和来源隔离；main 经 stdin 发送 init，从 stdout 读取 ready，再以无 Origin 的本机客户端经 WebSocket 连 /acp。按本轮用户内容定位模型请求，允许追加提醒，历史提问不能替代缺失请求；缺请求明确失败，临时目录清理有限重试。
 - `restart-policy.test.mjs`：验证 restart-policy 的行为。
 - `runtime-cli.test.mjs`：真实子进程模拟 login/logout；验证页面选项、保存握手、取消与超时。
-- `runtime-supervisor.test.mjs`：覆盖三平台监督、重复退出与启动竞态；真实 NSIS SDK 验证安装等待 runtime 收尾；使用 Electron 22 形状的 frame 验证端点、设备和状态查询，重载或销毁拒绝迟到凭据。远程状态核对后台读取、失败保留、请求乱序及账号和进程隔离；串联真实监督器、设备访问和 IPC，验证通知触发页面重读时，账号停用仍提前释放防休眠且不重启旧进程。
+- `runtime-supervisor.test.mjs`：覆盖三平台监督、重复退出与启动竞态；真实 NSIS SDK 验证主动安装等待 runtime 收尾、普通退出不安装；使用 Electron 22 形状的 frame 验证端点、设备和状态查询，重载或销毁拒绝迟到凭据。远程状态核对后台读取、失败保留、请求乱序及账号和进程隔离；串联真实监督器、设备访问和 IPC，验证通知触发页面重读时，账号停用仍提前释放防休眠且不重启旧进程。
 - `secure-storage-help.test.mjs`：验证安装命令、钱包保护、D-Bus 会话复用和分页动作；覆盖同步剪贴板、异步写入完成前不报成功、延迟失败可手动处理，以及不可达地址、旧控制 socket 与安装后重新检测。
 - `session-notifications.test.mjs`：验证系统通知的窗口归属、跨设备同名隔离、旧点击和页面重载回收。
 - `tray-menu.test.mjs`：托盘菜单文案按 prefs 的 locale 取中英两套；主进程没有 i18n 库，这里核对映射、语言解析与按语言的产品名。
-- `updater-http-smoke.mjs`：真实 Electron 验证发行配置、单段 Range 差分、进度与校验；macOS 加验独立 blockmap 和全量回退，不调用安装器。
-- `updater.test.mjs`：验证更新状态、提醒、偏好与可信 IPC；安装等待宿主调度，覆盖重复点击、取消与调度失败；更新地址保持单段 Range；宿主拒绝安装时保留已下载状态；Windows 会话结束时撤掉排队的主动安装与退出时安装、拒绝新的安装，过了宽限期恢复（迁移重启关掉的不恢复）；迁移排定时拒绝安装且托盘入口弹原生说明。
+- `updater-http-smoke.mjs`：真实 Electron 验证发行配置、单段 Range 差分、进度与校验；macOS 加验独立 blockmap 和全量回退；Windows 用真实 SDK 缓存验证重启恢复、损坏与版本变化均不擅自下载，不调用安装器。
+- `updater.test.mjs`：验证更新状态、提醒、偏好与可信 IPC；缓存恢复期间禁止并行下载，恢复保留稍后选择。安装覆盖重复点击、入队前后取消、旧回调失效、前置条件变化与重试。通过 SDK 退出钩子验证 Windows 普通退出及关机不安装，重启恢复后仍须明确确认；会话结束拒绝新请求，宽限期后可主动重试；迁移排定时拒绝安装且托盘入口弹原生说明。
 - `web-payload-smoke.mjs`：真实 Electron 复用正式协议与恢复策略；验证持续缺失通知、再次唤起重载，以及首页和模块脚本延迟可读时自动恢复。
 - `web-payload.test.mjs`：验证原生重载、再次唤起恢复、并发提示合并与失败后可再次恢复。
 - `web-protocol.test.mjs`：验证资源延迟可读、持续缺失、读取异常、取消和重试时的真实路径边界；失败日志保留路径与错误码。

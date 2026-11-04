@@ -1,23 +1,26 @@
 /**
- * [INPUT]: 依赖 Electron、更新控制器与宿主的安装前置条件。
+ * [INPUT]: 依赖 Electron、更新控制器、Windows 缓存恢复适配与宿主的安装前置条件。
  * [OUTPUT]: 导出 setupUpdater 与 UpdaterHandle，供主进程启动更新并接入原生入口；skipInstallOnQuit 供迁移数据位置的重启跳过退出安装；
- * sessionEnding 供 Windows 会话结束时撤掉这次退出的安装（排队的主动安装、退出时安装），过一阵进程还在就恢复。
+ * sessionEnding 供 Windows 会话结束时撤掉排队的主动安装，过一阵进程还在就允许重新请求安装。
  * [POS]: 桌面更新的宿主装配层；校验更新源，通用源逐段下载差分块，连接检查与通知。两版 Windows 都走 electron-updater 的标准下载与安装；
  * 兼容版在 Win7 上不核对安装包签名（electron-updater 自己会跳过），只靠 HTTPS 与更新源里的 sha512。
- * Windows 主动更新等到 will-quit 才启动安装器，复用宿主的退出收尾。
+ * Windows 仅在明确请求安装后，于 will-quit 启动安装器；普通退出保留更新包。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, BrowserWindow, dialog, Notification } from 'electron'
-import { autoUpdater } from 'electron-updater'
+import { autoUpdater as defaultUpdater } from 'electron-updater'
 import { load } from 'js-yaml'
 import type { UpdateStatus } from '@monkeyai/host-bridge'
 import { createUpdateController, readUpdatePreferences } from './update-controller'
+import { WindowsUpdater } from './windows-updater'
 import { flag, handle, liveWindows, none, text } from './ipc'
 import { readPrefs, writePrefsPatch } from './prefs'
 import { ErrorCode } from '@monkeyai/protocol'
 
+const windowsUpdater = process.platform === 'win32' ? new WindowsUpdater() : undefined
+const autoUpdater = windowsUpdater ?? defaultUpdater
 const CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000
 /** 会话真的结束时，进程在这之内就被系统结束了；过了还在运行，说明会话没有结束 */
 export const SESSION_END_GRACE_MS = 60 * 1000
@@ -38,23 +41,20 @@ export interface UpdaterHandle {
 
 /** 由 setupUpdater 提供：会话结束时撤掉这次退出的安装，过一阵恢复 */
 let suspendForSessionEnd: (() => void) | undefined
-/** 迁移数据位置的重启关掉了退出时安装：会话结束后的恢复不能把它打开 */
-let migrationRestart = false
 
 /**
  * 为迁移数据位置而重启时，不顺带安装已下载的更新：退出时启动的安装器会结束重启后的迁移窗口。
- * 更新包留在缓存里，下次启动由更新控制器重新打开退出时安装。迁移排定后宿主经 canInstall 拒绝新的安装，
+ * 更新包留在缓存里，下次启动由更新控制器恢复所属平台的安装策略。迁移排定后宿主经 canInstall 拒绝新的安装，
  * 正在安装时也不能排定迁移（data-storage.ts），所以这里不会碰上进行中的安装。
  */
 export function skipInstallOnQuit(): void {
-  migrationRestart = true
   autoUpdater.autoInstallOnAppQuit = false
 }
 
 /**
  * Windows 会话要结束（关机、注销）：系统会在退出途中结束进程，这时启动的安装器装不完、留下一半的文件。
- * 撤掉排队的主动安装，还在验签的受保护安装不再启动安装器，退出时也不安装。会话真的结束时进程很快就没了；
- * 过了 SESSION_END_GRACE_MS 还在运行，说明会话没有结束（Electron 22 分不清重启管理器只是要求关闭应用），就恢复。
+ * 撤掉排队的主动安装，并在宽限期内拒绝新的安装请求。
+ * 过了 SESSION_END_GRACE_MS 还在运行，就允许重新请求安装（Electron 22 分不清重启管理器只是要求关闭应用）。
  */
 export function sessionEnding(): void {
   suspendForSessionEnd?.()
@@ -153,6 +153,9 @@ export function setupUpdater(onStatus: (status: UpdateStatus) => void = () => {}
     }
   }, requiresElevation, {
     preferences,
+    // Windows 退出后常紧接关机；只有用户明确请求安装才启动 NSIS，稍后安装只保留更新包。
+    installOnQuit: process.platform !== 'win32',
+    restoreDownloadedUpdate: windowsUpdater ? result => windowsUpdater.restoreDownloadedUpdate(result) : undefined,
     // 会话正在结束时同样拒绝：已下载的状态不变，过了宽限期还能再装
     canInstall: () => sessionEnded ? ErrorCode.updateSessionEnding : options.canInstall?.(),
     savePreferences: updates => { writePrefsPatch({ updates }) },
@@ -171,17 +174,14 @@ export function setupUpdater(onStatus: (status: UpdateStatus) => void = () => {}
   handle('update:auto-download', autoDownload, (_event, enabled) => controller.setAutoDownload(enabled))
   handle('update:install', none, () => controller.install())
   let sessionTimer: ReturnType<typeof setTimeout> | undefined
-  let installOnQuit = autoUpdater.autoInstallOnAppQuit
   suspendForSessionEnd = () => {
     if (pendingInstall) console.log('[updater] the scheduled installation is cancelled because the windows session is ending')
     pendingInstall = undefined
-    if (!sessionEnded) installOnQuit = autoUpdater.autoInstallOnAppQuit
     sessionEnded = true
-    autoUpdater.autoInstallOnAppQuit = false
+    controller.cancelInstall()
     clearTimeout(sessionTimer)
     sessionTimer = setTimeout(() => {
       sessionEnded = false
-      if (!migrationRestart) autoUpdater.autoInstallOnAppQuit = installOnQuit
       console.log('[updater] the windows session did not end; updates can be installed again')
     }, options.sessionEndGraceMs ?? SESSION_END_GRACE_MS)
     sessionTimer.unref()

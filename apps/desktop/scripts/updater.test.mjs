@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 依赖更新控制器、宿主装配源码与隔离的 Electron、IPC、定时器和偏好存储替身。
+ * [INPUT]: 依赖更新控制器、宿主装配源码、SDK 退出安装钩子与隔离的 Electron、IPC、定时器和偏好存储替身。
  * [OUTPUT]: 验证更新状态、提醒策略、可信入口、安装调度与更新源覆盖配置；宿主拒绝安装时保留已下载的状态；
- *           Windows 会话结束时撤掉排队的安装、拒绝新的安装，过了宽限期恢复（迁移重启关掉的不恢复）；
+ *           Windows 稍后安装、退出与会话结束均不自动安装；取消使旧回调失效，宽限期后可重试；
  *           迁移排定时拒绝安装且托盘入口弹原生说明。
  * [POS]: 桌面更新单元回归；真实 HTTP 与文件校验由 updater-http-smoke.mjs 覆盖。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -84,8 +84,76 @@ test('installation waits for the host; repeated clicks schedule once and disposa
     assert.equal(f.controller.getStatus().state, 'installing')
     if (dispose) f.controller.dispose()
     pending[0]()
+    pending[0]()
     assert.deepEqual(f.installCalls, dispose ? [] : [[true, true]])
   }
+})
+
+test('取消安装后可重试，旧的调度和安装回调不能借新请求启动安装器', async t => {
+  for (const scheduled of [false, true]) {
+    const pending = []
+    const f = fixture(t, { scheduleInstall: install => pending.push(install) })
+    await f.controller.check()
+    await f.controller.download(f.release.version)
+    f.controller.install()
+    if (scheduled) await tick()
+    f.controller.cancelInstall()
+    assert.equal(f.controller.getStatus().state, 'downloaded')
+    f.controller.install()
+    await tick()
+    assert.equal(pending.length, scheduled ? 2 : 1)
+    if (scheduled) pending[0]()
+    assert.equal(f.installs(), 0)
+    pending.at(-1)()
+    pending.at(-1)()
+    assert.equal(f.installs(), 1)
+  }
+})
+
+test('安装前置条件在调度前和执行前重新检查，阻止后仍可重试', async t => {
+  for (const scheduled of [false, true]) {
+    let blocked
+    const pending = []
+    const f = fixture(t, { canInstall: () => blocked, scheduleInstall: install => pending.push(install) })
+    await f.controller.check()
+    await f.controller.download(f.release.version)
+    f.controller.install()
+    if (scheduled) await tick()
+    blocked = ErrorCode.updateSessionEnding
+    await tick()
+    if (scheduled) pending[0]()
+    assert.equal(f.installs(), 0)
+    assert.equal(f.controller.getStatus().state, 'downloaded')
+    blocked = undefined
+    f.controller.install()
+    await tick()
+    pending.at(-1)()
+    assert.equal(f.installs(), 1)
+  }
+})
+
+test('缓存恢复期间不允许并行下载，手动检查不额外弹窗或改写稍后选择', async t => {
+  const restoring = deferred()
+  const prefs = { autoDownload: false, remindVersion: '26.909.1', remindAt: Date.now() + REMIND_LATER_MS }
+  const f = fixture(t, {
+    preferences: prefs,
+    savePreferences: () => assert.fail('缓存恢复不能改写偏好'),
+    restoreDownloadedUpdate: async () => {
+      await restoring.promise
+      f.updater.emit('update-downloaded', f.release)
+    },
+  })
+  const check = f.controller.check()
+  await tick()
+  assert.equal(f.controller.getStatus().state, 'checking')
+  await assert.rejects(f.controller.download(f.release.version), /update_not_available/)
+  assert.equal(f.controller.check('manual'), check)
+  restoring.resolve()
+  const status = await check
+  assert.equal(status.state, 'downloaded')
+  assert.equal(status.prompt, false)
+  assert.equal(status.remindAt, prefs.remindAt)
+  assert.equal(f.downloads(), 0)
 })
 
 test('a failure to schedule installation becomes an update error without starting the installer', async t => {
@@ -234,7 +302,7 @@ test('persistence failure and stale-version clicks leave the offered update unch
 })
 
 test('system packages require explicit install; disposal cancels a queued install', async t => {
-  const f = fixture(t, {}, true)
+  const f = fixture(t, { installOnQuit: true }, true)
   assert.equal(f.updater.autoInstallOnAppQuit, false)
   assert.equal(f.controller.getStatus().requiresElevation, true)
   await f.controller.check()
@@ -312,6 +380,7 @@ test('release history lists every archived release up to the target and survives
 
 const require = createRequire(import.meta.url)
 const ts = require('typescript')
+const { BaseUpdater } = require('electron-updater/out/BaseUpdater')
 const compile = file => ts.transpileModule(readFileSync(new URL(file, import.meta.url), 'utf8'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText
 const source = compile('../src/main/updater.ts')
 const ipcSource = compile('../src/main/ipc.ts')
@@ -339,6 +408,7 @@ test('IPC distinguishes manual checks and persists choices; reminder and interva
       'node:path': require('node:path'),
       electron,
       'electron-updater': { autoUpdater: updater }, 'js-yaml': require('js-yaml'), './update-controller': { createUpdateController, readUpdatePreferences },
+      './windows-updater': {},
       './prefs': { readPrefs: () => prefs, writePrefsPatch: patch => { prefs = { ...prefs, ...patch } } },
       './ipc': ipc.exports,
       '@monkeyai/protocol': require('@monkeyai/protocol'),
@@ -421,18 +491,27 @@ test('宿主拒绝安装时保留已下载的状态，条件解除后照常安�
 })
 
 /**
- * Windows 上装配真实的 updater.ts；Electron 与 SDK 都是替身，定时器记下来由测试手动触发。
+ * Windows 上装配真实的 updater.ts 与 SDK 退出安装钩子；网络、安装进程与 Electron 用替身，定时器由测试触发。
  */
-function windowsHost(t, setupOptions) {
+function windowsHost(t, setupOptions, preferences = {}, cache = { downloaded: false }) {
   const handlers = new Map(), lifecycle = new EventEmitter(), timers = [], installs = [], dialogs = []
+  let prefs = { updates: structuredClone(preferences) }
   const updater = new EventEmitter()
+  updater._logger = { info() {} }
+  updater.app = { onQuit: listener => lifecycle.once('quit', (_event, code) => listener(code)) }
+  updater.install = (...args) => { installs.push(args); return true }
   updater.isUpdaterActive = () => true
   updater.checkForUpdates = async () => { updater.emit('update-available', { version: '26.909.1' }); return { updateInfo: { version: '26.909.1' } } }
   updater.downloadUpdate = async () => {
+    cache.downloaded = true
     updater.emit('update-downloaded', { version: '26.909.1', downloadedFile: 'C:\\Users\\Full\\AppData\\Local\\@monkeyaidesktop-updater\\pending\\MonkeyAI-26.909.1-win-x64.exe' })
+    BaseUpdater.prototype.addQuitHandler.call(updater)
     return []
   }
-  updater.quitAndInstall = (...args) => installs.push(args)
+  updater.restoreDownloadedUpdate = async () => {
+    if (cache.downloaded) updater.emit('update-downloaded', { version: '26.909.1' })
+  }
+  updater.quitAndInstall = (...args) => { updater.quitAndInstallCalled = true; return updater.install(...args) }
   let quits = 0
   const webContents = { mainFrame: { url: 'app://monkeyai' }, isDestroyed: () => false, send() {} }
   const window = { isDestroyed: () => false, webContents }
@@ -455,7 +534,8 @@ function windowsHost(t, setupOptions) {
     'node:path': require('node:path'),
     electron,
     'electron-updater': { autoUpdater: updater }, 'js-yaml': require('js-yaml'), './update-controller': { createUpdateController, readUpdatePreferences },
-    './prefs': { readPrefs: () => ({}), writePrefsPatch() {} },
+    './windows-updater': { WindowsUpdater: class { constructor() { return updater } } },
+    './prefs': { readPrefs: () => prefs, writePrefsPatch: patch => { prefs = { ...prefs, ...patch } } },
     './ipc': ipc.exports,
     '@monkeyai/protocol': require('@monkeyai/protocol'),
   }
@@ -470,30 +550,81 @@ function windowsHost(t, setupOptions) {
   t.after(() => lifecycle.emit('will-quit'))
   const downloaded = async () => {
     await tick()
-    await handlers.get('update:download')(null, '26.909.1')
+    if (handle.getStatus().state !== 'downloaded') await handlers.get('update:download')(null, '26.909.1')
     assert.equal(handle.getStatus().state, 'downloaded')
   }
   // 会话结束后的恢复定时器
   const graceTimer = () => timers.find(timer => timer.delay === module.exports.SESSION_END_GRACE_MS)
-  return { updater: module.exports, handle, handlers, lifecycle, sdk: updater, installs, timers, dialogs, downloaded, graceTimer, quits: () => quits }
+  const exit = () => { lifecycle.emit('will-quit'); lifecycle.emit('quit', {}, 0) }
+  return { updater: module.exports, handle, handlers, lifecycle, sdk: updater, installs, timers, dialogs, downloaded, graceTimer, exit, cache, prefs: () => prefs.updates, quits: () => quits }
 }
 
-test('Windows 会话结束：撤掉已排队的主动安装，退出时也不安装', async t => {
+for (const autoDownload of [false, true]) {
+  test(`Windows ${autoDownload ? '自动' : '手动'}下载后选择稍后：正常退出不安装，重新打开后仍须明确确认`, async t => {
+    const host = windowsHost(t, undefined, { autoDownload })
+    await host.downloaded()
+    host.handlers.get('update:remind')(null, '26.909.1')
+    assert.equal(host.handle.getStatus().state, 'downloaded')
+    assert.equal(host.handle.getStatus().prompt, false)
+    assert.equal(host.quits(), 0)
+    host.exit()
+    assert.deepEqual(host.installs, [], 'SDK 的正常退出钩子不能启动安装器')
+    assert.equal(host.handle.getStatus().installOnQuit, false, '界面不能提示退出时安装')
+    assert.equal(host.handle.getStatus().requiresElevation, false, '手动安装策略不能伪装成需要提权')
+
+    const restarted = windowsHost(t, undefined, host.prefs(), host.cache)
+    await tick()
+    assert.equal(restarted.sdk.autoInstallOnAppQuit, false)
+    assert.equal(restarted.handle.getStatus().prompt, false, '重启后仍保留稍后提醒的选择')
+    assert.equal(restarted.handle.getStatus().state, 'downloaded', '重启自动恢复缓存，无需再点下载')
+    assert.deepEqual(restarted.installs, [])
+    restarted.handlers.get('update:install')(null)
+    restarted.handle.install()
+    await tick()
+    assert.equal(restarted.quits(), 1, '明确安装只安排一次退出')
+    assert.deepEqual(restarted.installs, [], '安装等待宿主收尾')
+    restarted.exit()
+    assert.deepEqual(restarted.installs, [[true, true]], '只启动一次安装器，并在装完后打开应用')
+  })
+}
+
+test('Windows 稍后安装后关机，不启动安装器', async t => {
   const host = windowsHost(t)
   await host.downloaded()
-  host.handle.install()
-  await tick()
-  assert.equal(host.quits(), 1, '主动安装先走正常退出，等运行时收尾')
+  host.handlers.get('update:remind')(null, '26.909.1')
   host.updater.sessionEnding()
+  host.exit()
+  assert.deepEqual(host.installs, [])
   assert.equal(host.sdk.autoInstallOnAppQuit, false)
-  host.lifecycle.emit('will-quit')
-  assert.deepEqual(host.installs, [], '已排队的主动安装被撤掉')
 })
 
-test('Windows 会话结束后拒绝安装、保留已下载的状态；过了宽限期进程还在，恢复退出时安装', async t => {
+test('Windows 会话结束：安装入队前后均能取消，退出不安装；关机取消后可重试', async t => {
+  for (const scheduled of [false, true]) {
+    for (const retry of [false, true]) {
+      const host = windowsHost(t)
+      await host.downloaded()
+      host.handle.install()
+      if (scheduled) await tick()
+      host.updater.sessionEnding()
+      assert.equal(host.handle.getStatus().state, 'downloaded')
+      await tick()
+      assert.equal(host.quits(), scheduled ? 1 : 0)
+      if (retry) {
+        host.graceTimer().run()
+        host.handle.install()
+        await tick()
+      }
+      host.exit()
+      assert.deepEqual(host.installs, retry ? [[true, true]] : [])
+      assert.equal(host.sdk.autoInstallOnAppQuit, false)
+    }
+  }
+})
+
+test('Windows 会话结束后拒绝安装、保留已下载的状态；过了宽限期只恢复主动安装', async t => {
   const host = windowsHost(t)
   await host.downloaded()
-  assert.equal(host.sdk.autoInstallOnAppQuit, true)
+  assert.equal(host.sdk.autoInstallOnAppQuit, false)
   host.updater.sessionEnding()
   await assert.rejects(async () => host.handlers.get('update:install')(null), new RegExp(ErrorCode.updateSessionEnding))
   assert.equal(host.handle.getStatus().state, 'downloaded')
@@ -502,11 +633,11 @@ test('Windows 会话结束后拒绝安装、保留已下载的状态；过了宽
   host.handle.install()
   await tick()
   assert.deepEqual(host.dialogs, [])
-  // 重复的会话结束通知只排一个恢复，记下的是最初的设置
+  // 重复的会话结束通知只排一个恢复
   host.updater.sessionEnding()
   assert.equal(host.timers.filter(timer => timer.delay === host.updater.SESSION_END_GRACE_MS).length, 1)
   host.graceTimer().run()
-  assert.equal(host.sdk.autoInstallOnAppQuit, true, '会话没有结束：退出时照常安装')
+  assert.equal(host.sdk.autoInstallOnAppQuit, false, '会话没有结束：仍须明确点击安装')
   host.handle.install()
   await tick()
   assert.equal(host.quits(), 1)

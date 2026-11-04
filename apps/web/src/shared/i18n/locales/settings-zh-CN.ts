@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 无运行时依赖，文案采用静态资源对象。
- * [OUTPUT]: 提供 settingsZh；设备页手机 APP 配对弹窗、设备接入、待命与合盖、账号、外观和快捷键文案。
+ * [OUTPUT]: 提供 settingsZh；设备页手机 APP 配对弹窗、设备接入、待命与合盖、账号与退出等待、技能校验与拒绝原因、更新安装策略、外观和快捷键文案。
  * [POS]: locales 的设置文案模块，由 zh-CN.ts 合并到 settings 命名空间。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -750,7 +750,7 @@ export const settingsZh = {
     remindHint: '24 小时后再次提醒；也可随时手动检查。',
     installLater: '稍后安装',
     readyOnQuitHint: '重启百智办公即可使用新版本。你也可以继续使用，更新将在退出应用时安装。',
-    readyHint: '重启百智办公即可安装新版本。',
+    readyHint: '更新已下载，将在你点击「重启并安装」后安装。',
     checkingHint: '正在获取最新版本信息…',
     latestHint: '你正在使用最新版本的百智办公。',
     preparing: '正在准备下载…',

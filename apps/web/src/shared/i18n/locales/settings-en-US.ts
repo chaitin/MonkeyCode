@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 无运行时依赖，文案采用静态资源对象。
- * [OUTPUT]: 提供 settingsEn；设备页手机 APP 配对弹窗、设备接入、待命与合盖、账号、外观和快捷键文案。
+ * [OUTPUT]: 提供 settingsEn；设备页手机 APP 配对弹窗、设备接入、待命与合盖、账号与退出等待、技能校验与拒绝原因、更新安装策略、外观和快捷键文案。
  * [POS]: locales 的设置文案模块，由 en-US.ts 合并到 settings 命名空间。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -750,7 +750,7 @@ export const settingsEn = {
     remindHint: 'Remind me in 24 hours. You can also check manually at any time.',
     installLater: 'Install later',
     readyOnQuitHint: 'Restart MonkeyAI to use the new version. You can keep working; the update will install when you quit.',
-    readyHint: 'Restart MonkeyAI to install the new version.',
+    readyHint: 'The update is downloaded. Choose “Restart and install” when you’re ready.',
     checkingHint: 'Getting the latest version information…',
     latestHint: 'You’re running the latest version of MonkeyAI.',
     preparing: 'Preparing download…',

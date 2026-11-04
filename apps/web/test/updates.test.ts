@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实源码与隔离测试替身。
- * [OUTPUT]: 验证更新状态推送、迟到回应和真实对话框交互。
+ * [OUTPUT]: 验证更新状态推送、迟到回应和真实对话框交互；手动安装提示与稍后选择不触发安装。
  * [POS]: 客户端行为回归边界。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -161,7 +161,19 @@ test('real update dialogs handle download, background progress, skip, reminders,
     await dom.settle()
   }
   await offer({ ...release, canDownload: false, state: 'downloaded', installOnQuit: true } as any)
-  assert.match(popup()!.textContent!, /Restart MonkeyAI/)
+  assert.match(popup()!.textContent!, /the update will install when you quit/, '仍按其他平台的宿主策略展示退出安装')
+  await click('Install later', popup()!)
+
+  const ready = { ...release, canDownload: false, state: 'downloaded', installOnQuit: false }
+  await offer(ready as any)
+  assert.match(popup()!.textContent!, /Choose “Restart and install”/)
+  assert.doesNotMatch(popup()!.textContent!, /install when you quit/)
+  await click('Install later', popup()!)
+  assert.equal(popup(), null)
+  assert.equal(status.state, 'downloaded', '稍后安装保留已下载状态')
+  assert.deepEqual(calls.at(-1), ['remind', release.version])
+  assert.equal(calls.some(([action]) => action === 'install'), false, '稍后安装只推迟提醒')
+  await offer(ready as any)
   await click('Restart and install', popup()!)
   assert.deepEqual(calls.at(-1), ['install'])
   assert.match(popup()!.textContent!, /Restarting/)

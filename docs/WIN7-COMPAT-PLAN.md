@@ -732,7 +732,7 @@ canvas-lock-isolation.test.ts:234  Cannot read properties of undefined (reading 
 
 4.26 修复后，26.1019.2 在真实 Win7 上下载并核对成功，点「重启安装」却失败：安装前复验启动的 PowerShell 立即崩溃（`powershell 已停止工作`，最深帧 `ConsoleControl.GetActiveScreenBufferHandle`），应用报 `Update verifier exited before starting the installer`。原因是安装前复验用 `detached` 启动 PowerShell，Windows 上这意味着没有控制台，PowerShell 2.0 的控制台宿主起不来。同一段代码里传给安装器的参数全部加了引号，NSIS 只认后面跟空格或行尾的 `/S`，带引号的 `"/S"` 不会静默安装。这条安装路径此前从未在真实 Win7 上跑到过。
 
-决定：兼容版不再在客户端核对签名，改走与普通版相同的 electron-updater 下载与安装流程。electron-updater 自带的核对在 Windows 6.1 上会记一条警告并跳过，安装包完整性靠 HTTPS 与更新源里的 sha512；electron-builder 的 `verifyUpdateCodeSignature` 与 `publisherName` 保留，打包时仍核对产物签名者。删除 `update-signature.ts`、`update-file-lock.ts`、共享主进程的 `UpdateSecurity` 与受保护安装、运行时的更新暂停，以及对应测试与错误码。兼容版因此也有了退出时安装。
+决定：兼容版不再在客户端核对签名，改走与普通版相同的 electron-updater 下载与安装流程。electron-updater 自带的核对在 Windows 6.1 上会记一条警告并跳过，安装包完整性靠 HTTPS 与更新源里的 sha512；electron-builder 的 `verifyUpdateCodeSignature` 与 `publisherName` 保留，打包时仍核对产物签名者。删除 `update-signature.ts`、`update-file-lock.ts`、共享主进程的 `UpdateSecurity` 与受保护安装、运行时的更新暂停，以及对应测试与错误码。兼容版当时也启用了退出时安装；2026-11-04 两版 Windows 均改为主动安装，当前策略见[更新加固方案第 12 节](WINDOWS-UPDATE-HARDENING-PLAN.md#12-主动安装取消与缓存恢复2026-11-04)。
 
 影响：安装前复验同样在已安装的客户端里执行，26.1019.3 及更早的兼容版都装不上更新，用户需要手动安装一次本版本之后的任何版本。再要恢复签名核对，应在 Go 运行时里直接调用系统接口，不再经过 PowerShell。
 

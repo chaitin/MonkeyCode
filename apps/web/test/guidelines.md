@@ -385,7 +385,7 @@
 - `transcript-render.test.ts`：验证追问继承会话文件记录且流式增量只重绘对应消息；回归场景包括：prototype style question is not rendered as a second question card；a local submission is shown with upload progress until the queue records it。另覆盖真实页脚与活动行的补充消息、空助手占位、多个运行终态及历史窗口；运行提示不卸载、不计入用户字数，分段时间不伪装整轮结束。
 - `user-markdown.test.ts`：验证用户气泡排版行首标题、一个或两个星号的加粗、行内代码和围栏代码块，单个换行、下划线、行中井号和 HTML 保持原文，代码块内的路径不画成文件引用；开关关闭后星号和标题记号回到原文，文件引用仍可点。
 - `transcript.test.ts`：回归场景包括：user message shows selected canvas node once and keeps same-named manual attachments；状态通知的消息用时只补到对应消息、不动其他行，通知里的回复起点留在消息上；文本白板/音频/媒体工程引用在用户消息投影中保留，未知节点类型忽略。覆盖消息、队列与分页合并，保留增量中的设备文件身份。
-- `updates.test.ts`：回归场景包括：live download events win over stale status and check replies。
+- `updates.test.ts`：验证更新推送优先于迟到查询，以及真实弹窗与设置交互；按宿主策略展示退出或手动安装说明，稍后保留已下载状态，仅点击重启并安装才请求安装。
 - `websocket-stream.test.ts`：回归场景包括：opening resolves once the runtime selects the ACP subprotocol。
 - `workspace-chat-dock.test.ts`：验证工作区聊天卡片通过拖柄切换停靠侧。
 - `workspace-files.test.ts`：验证变更范围只在 Git 项目显示为工具栏内菜单，普通目录不显示来源行或 Git 提示；切换范围更新单一导航数量，空列表、读取失败与刷新、账号隔离仍可用；跨平台文件导航与读取恢复，设计主区统一左侧导航保留文件选择，移除独立返回动作；PPTX交付预览去掉重复文件工具栏但保留真实预览与画布返回，普通工作区PPTX和其他Office文件仍有目录/刷新操作；目标终端按协商开放，恢复不创建，缺能力时不挂载，远程浏览器仍隔离。

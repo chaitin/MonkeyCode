@@ -55,7 +55,7 @@
 - `UI-ARCHITECTURE.md`：应用级页面、设备工作台和添加向导；保留侧栏默认独立窗口及宿主同窗口显示能力，区分现状与后续接入。
 - `WIN7-ACCEPTANCE.md`：兼容版工具包、注入 Openat/目录查询失败的 Root 探针、指定卷和共享目录验收、Go 终端套件、包内 runtime 探针与 W01–W15 人工清单。
 - `WIN7-COMPAT-PLAN.md`：Windows 7 SP1 x64 兼容版的范围、设计与验收；4.5 固定 Librazy Go SDK，4.11 补充壁纸动态混色及实际浏览器对照；保留分阶段实施、试装修复和客户端验签移除的历史记录。
-- `WINDOWS-UPDATE-HARDENING-PLAN.md`：Windows 更新半更新的根因、安装器校验与阶段日志、安装器内的同卷临时目录、关机与迁移互斥、fork 守卫的加固方案；已实现并按两轮代码审查修正（第 10、11 节），Windows 原生验证待执行，实现出入见文末。
+- `WINDOWS-UPDATE-HARDENING-PLAN.md`：Windows 半更新的根因与加固实施；第 10、11 节记录历史审查，第 12 节定义当前主动安装、取消重试与缓存恢复策略及验证边界；Windows 原生验证待执行。
 
 `research/` 保存带日期的接口、存储调查与跨仓协议补丁，见 [research/guidelines.md](research/guidelines.md)。
 方案文档中的实施状态以正文为准。

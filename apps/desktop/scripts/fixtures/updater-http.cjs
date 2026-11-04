@@ -1,13 +1,14 @@
 /**
- * [INPUT]: 依赖 Electron 网络栈、electron-updater、更新控制器与启动器注入的发行配置。
- * [OUTPUT]: 提供本地更新源，验证独立与内嵌 blockmap、差分重建、全量回退和文件校验。
+ * [INPUT]: 依赖 Electron 网络栈、electron-updater、更新控制器、Windows 缓存恢复适配与启动器注入的发行配置。
+ * [OUTPUT]: 提供本地更新源，验证差分下载、文件校验与 Windows 缓存重启恢复；无效缓存不得自动下载。
  * [POS]: updater-http-smoke.mjs 的隔离子进程；模拟单段 Range 与不支持 Range 的源，不运行安装器。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 const assert = require('node:assert/strict')
 const { createHash } = require('node:crypto')
 const { createServer } = require('node:http')
-const { mkdirSync, readFileSync, writeFileSync } = require('node:fs')
+const { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } = require('node:fs')
+const { EventEmitter } = require('node:events')
 const { join } = require('node:path')
 const { deflateRawSync, gzipSync } = require('node:zlib')
 const { app } = require('electron')
@@ -16,13 +17,15 @@ const { AppImageUpdater, MacUpdater } = require(config.updater)
 const { ElectronHttpExecutor } = require(config.executor)
 const { dump } = require(config.yaml)
 const { createUpdateController } = require('./controller.cjs')
+const { WindowsUpdater } = require('./windows-updater.cjs')
 
 app.setPath('userData', join(__dirname, 'electron-profile'))
 const payload = Buffer.from('A non-executable update fixture.\n'.repeat(16384))
+let windowsPayload = payload
 const notes = '### 新增\n\n- 应用内版本更新日志\n- 下载进度'
 const requests = []
 const transfers = []
-const versions = { good: '26.909.1', bad: '26.909.2', current: '26.904.2', differential: '26.909.3', 'mac-differential': '26.909.4', 'mac-no-range': '26.909.4' }
+const versions = { good: '26.909.1', bad: '26.909.2', current: '26.904.2', differential: '26.909.3', 'mac-differential': '26.909.4', 'mac-no-range': '26.909.4', windows: '26.909.5' }
 const BLOCK_BYTES = 32 * 1024
 
 // --- 差分夹具：两处不相邻的变化，强制走多个 Range 操作 ---
@@ -39,13 +42,13 @@ function updateFixture(contents) {
 }
 const oldImageData = updateFixture('ABCDE')
 const newImageData = updateFixture('AXCYE')
-const packageName = mode => mode.startsWith('mac-') ? `fixture-${versions[mode]}.zip` : `${mode}.AppImage`
+const packageName = mode => mode === 'windows' ? `fixture-${versions[mode]}.exe` : mode.startsWith('mac-') ? `fixture-${versions[mode]}.zip` : `${mode}.AppImage`
 
 const server = createServer((request, response) => {
   const path = new URL(request.url, 'http://localhost').pathname
   requests.push(path)
   const mode = path.split('/')[1]
-  const data = mode.startsWith('mac-') ? newImageData.data : mode === 'differential' ? newImageData.payload : payload
+  const data = mode === 'windows' ? windowsPayload : mode.startsWith('mac-') ? newImageData.data : mode === 'differential' ? newImageData.payload : payload
   if (path.endsWith('.blockmap')) {
     response.end(path.includes(versions.current) ? oldImageData.blockmap : newImageData.blockmap)
   } else if (path.endsWith('.yml')) {
@@ -157,6 +160,76 @@ async function scenario(mode, url) {
   } finally { clearTimeout(timeout); controller.dispose() }
 }
 
+// --- Windows：真实 SDK 写缓存，以新实例模拟重启；退出事件也沿用 SDK 钩子 ---
+async function windowsCacheScenario(base) {
+  for (const mode of ['valid', 'missing-file', 'corrupt-file', 'missing-metadata', 'corrupt-metadata', 'new-version']) {
+    versions.windows = '26.909.5'
+    windowsPayload = payload
+    const folder = join(__dirname, `windows-${mode}`)
+    mkdirSync(folder, { recursive: true })
+    const file = join(folder, 'app-update.yml')
+    writeFileSync(file, dump({ provider: 'generic', url: base + '/windows/', updaterCacheDirName: 'cache' }))
+    let preferences = { autoDownload: false }
+    const start = () => {
+      const lifecycle = new EventEmitter()
+      const updater = new WindowsUpdater(undefined, {
+        version: versions.current, name: 'Windows cache fixture', isPackaged: true,
+        appUpdateConfigPath: file, userDataPath: folder, baseCachePath: folder,
+        whenReady: async () => {}, onQuit: handler => lifecycle.once('quit', handler),
+        quit: () => assert.fail('缓存恢复不能退出应用'), relaunch: () => assert.fail('缓存恢复不能重启应用'),
+      })
+      updater.httpExecutor = new ElectronHttpExecutor(() => {})
+      updater._testOnlyOptions = { platform: 'win32' }
+      updater.disableDifferentialDownload = true
+      updater.logger = null
+      updater.doInstall = () => assert.fail('本夹具不能启动安装器')
+      const controller = createUpdateController(updater, () => {}, false, {
+        installOnQuit: false, preferences,
+        savePreferences: next => { preferences = structuredClone(next) },
+        restoreDownloadedUpdate: result => updater.restoreDownloadedUpdate(result),
+      })
+      return { updater, controller, exit: () => { controller.dispose(); lifecycle.emit('quit', 0) } }
+    }
+    const exeRequests = () => requests.filter(path => path.endsWith('.exe')).length
+    const first = start()
+    const beforeCheck = exeRequests()
+    assert.equal((await first.controller.check()).state, 'available')
+    assert.equal(exeRequests(), beforeCheck, '缓存不存在时不能擅自下载')
+    await first.controller.download(versions.windows)
+    first.controller.remindLater(versions.windows)
+    const saved = structuredClone(preferences)
+    const installer = first.updater.installerPath
+    const metadata = join(folder, 'cache', 'pending', 'update-info.json')
+    first.exit()
+    assert.equal(existsSync(installer), true, '退出保留安装包')
+    if (mode === 'missing-file') unlinkSync(installer)
+    if (mode === 'corrupt-file') writeFileSync(installer, 'corrupt executable')
+    if (mode === 'missing-metadata') unlinkSync(metadata)
+    if (mode === 'corrupt-metadata') writeFileSync(metadata, '{broken')
+    if (mode === 'new-version') { versions.windows = '26.909.6'; windowsPayload = Buffer.from('Another non-executable fixture') }
+    const restarted = start()
+    const beforeRestart = exeRequests()
+    const status = await restarted.controller.check()
+    assert.equal(exeRequests(), beforeRestart, '缓存校验不能回退为网络下载')
+    assert.deepEqual(preferences, saved, '恢复不得清除稍后提醒的选择')
+    assert.equal(status.installOnQuit, false)
+    assert.equal(status.state, mode === 'valid' ? 'downloaded' : 'available')
+    if (mode === 'valid') {
+      assert.equal(status.prompt, false)
+      assert.equal(status.remindAt, saved.remindAt)
+      assert.equal(restarted.updater.installerPath, installer, '恢复后的 SDK 已就绪，可直接接受主动安装')
+      assert.deepEqual(readFileSync(installer), payload)
+    } else {
+      assert.throws(() => restarted.controller.install(), /update_not_ready/)
+      await restarted.controller.download(versions.windows)
+      assert.equal(restarted.controller.getStatus().state, 'downloaded', '无效缓存仍能通过主动下载恢复')
+      assert.equal(exeRequests(), beforeRestart + 1)
+    }
+    restarted.exit()
+    console.log(JSON.stringify({ scenario: `windows-cache-${mode}`, state: status.state, installationAttempted: false }))
+  }
+}
+
 app.whenReady().then(async () => {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   const base = `http://127.0.0.1:${server.address().port}`
@@ -164,6 +237,7 @@ app.whenReady().then(async () => {
   if (process.platform === 'darwin') {
     for (const mode of ['mac-differential', 'mac-no-range']) await scenario(mode, base + '/' + mode + '/')
   }
+  await windowsCacheScenario(base)
   await new Promise(resolve => server.close(resolve))
   app.quit()
 }).catch(error => { console.error(error.stack); app.exit(1) })

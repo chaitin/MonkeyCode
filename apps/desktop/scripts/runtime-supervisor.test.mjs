@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖主进程监督器、设备访问与 IPC 模块、更新宿主、真实 NSIS 更新器及平台与进程替身。
- * [OUTPUT]: 验证三平台监督、远程状态隔离和停止通知不重启旧账号；Electron 22 frame 查询与 Windows 安装器收尾。
+ * [OUTPUT]: 验证三平台监督、远程状态隔离和停止通知不重启旧账号；Windows 主动安装等运行时收尾，普通退出不安装。
  * [POS]: 宿主监督契约验证；每例限时，断开和拒绝均由测试显式等待。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -291,12 +291,14 @@ function updaterFixture(t, f) {
     updater.addQuitHandler()
     return []
   }
+  updater.restoreDownloadedUpdate = async () => {}
   updater.spawnLog = async (file, args) => {
     launches.push({ file, args, runtimeExitCode: f.children[0]?.exitCode })
     return true
   }
   const host = loadModule(join(desktop, 'updater.ts'), {
     electron, 'electron-updater': { autoUpdater: updater },
+    './windows-updater': { WindowsUpdater: class { constructor() { return updater } } },
     'node:fs': { existsSync: file => file.endsWith('app-update.yml'), readFileSync: () => 'provider: generic\nurl: https://updates.example.test/win/x64\n' },
     './prefs': { readPrefs: () => ({}), writePrefsPatch() {} },
     './ipc': loadModule(join(desktop, 'ipc.ts'), { electron }),
@@ -634,7 +636,7 @@ test('quitting prevents a pending startup from spawning after browser activation
 })
 
 for (const explicit of [true, false]) {
-  nodeTest(`Windows ${explicit ? 'restart update' : 'install on quit'} waits for runtime cleanup before launching NSIS`, { timeout: 5_000 }, async t => {
+  nodeTest(`Windows ${explicit ? 'restart update waits for runtime cleanup' : 'normal quit never launches NSIS'}`, { timeout: 5_000 }, async t => {
     t.mock.timers.enable({ apis: ['setTimeout'] })
     const f = fixture(t, { platform: 'win32', exitOnStop: false })
     await f.runtime.syncRuntimeToAccount()
@@ -658,11 +660,11 @@ for (const explicit of [true, false]) {
     f.children[0].crash(0)
     await settle()
     assert.equal(update.exited(), true)
-    assert.deepEqual(update.launches, [{
+    assert.deepEqual(update.launches, explicit ? [{
       file: '/test-cache/update.exe',
-      args: explicit ? ['--updated', '/S', '--force-run'] : ['--updated', '/S'],
+      args: ['--updated', '/S', '--force-run'],
       runtimeExitCode: 0,
-    }], '显式更新只安装一次并重新打开；普通退出安装后不重新打开')
+    }] : [], '显式更新只安装一次并重新打开；普通退出不安装')
   })
 }
 
