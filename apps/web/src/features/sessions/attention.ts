@@ -46,7 +46,7 @@ export function createAttention(options: AttentionOptions) {
     const notice: SessionNotice = { id: nextId('notice'), sessionId, kind, request, requestId, scope: get().notificationScope, ...(kind === 'error' ? { message: get().views[sessionId]?.error } : {}) }
     set((state) => ({ attention: { ...state.attention, [sessionId]: notice }, notifications: [...state.notifications.filter((item) => item.sessionId !== sessionId), notice] }))
   }
-  /** 只点亮侧栏圆点、不进提醒队列：中断是用户自己停止或断线造成的，不值得弹窗 */
+  /** 中断保留临时记录供已读清理，不进通知队列；侧栏不将主动停止或断线视为待介入 */
   const mark = (sessionId: string, kind: SessionNotice['kind']) => {
     const notice: SessionNotice = { id: nextId('notice'), sessionId, kind, scope: get().notificationScope }
     set((state) => ({ attention: { ...state.attention, [sessionId]: notice } }))

@@ -1,0 +1,149 @@
+/**
+ * [INPUT]: 依赖侧栏按钮结构、SidebarReminder 的四类提醒和主题令牌。
+ * [OUTPUT]: 文字提醒按实际宽度占位，悬停、键盘聚焦或菜单展开时原位换成操作按钮；隐藏仍保留宽度。
+ * [POS]: AppSidebar 在 sidebar.css 后引入；统一固定侧栏与窄屏抽屉的行尾提醒和归档时间，不改页头状态。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+
+/* ---------- 行尾文字 ---------- */
+:is(.app-sidebar, [data-mobile='true']) .sidebar-session > [data-sidebar='menu-button'] {
+  gap: 4px;
+  font-size: 13px;
+  color: color-mix(in oklab, var(--sidebar-foreground) 30%, var(--muted-foreground));
+}
+:is(.app-sidebar, [data-mobile='true']) .sidebar-session > [data-sidebar='menu-button']:is(:hover, :focus-visible, [data-active], [data-selected]),
+:is(.app-sidebar, [data-mobile='true']) .sidebar-session > [data-sidebar='menu-button']:has(~ [data-sidebar='menu-action']:is(:hover, :focus-visible, [aria-expanded='true'])) {
+  color: var(--sidebar-accent-foreground);
+}
+:is(.app-sidebar, [data-mobile='true']) .sidebar-session[data-menu-open] > [data-sidebar='menu-button'],
+:is(.app-sidebar, [data-mobile='true']) .sidebar-project-toggle[data-menu-open] {
+  background: var(--sidebar-accent);
+  color: var(--sidebar-accent-foreground);
+}
+:is(.app-sidebar, [data-mobile='true']) :is(.sidebar-project, .sidebar-folder) > [data-sidebar='menu-button'] {
+  padding-right: 26px;
+}
+:is(.app-sidebar, [data-mobile='true']) [data-sidebar='menu-button']:has(> .sidebar-status) {
+  padding-right: 4px;
+}
+:is(.app-sidebar, [data-mobile='true']) .sidebar-status {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 4px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-regular);
+  line-height: 1;
+  white-space: nowrap;
+  background: color-mix(in srgb, currentColor 9%, transparent);
+  pointer-events: none;
+}
+.sidebar-status[data-status='success'] { color: var(--color-emerald-600); }
+.sidebar-status[data-status='error'] { color: var(--color-red-600); }
+.sidebar-status:is([data-status='awaitingApproval'], [data-status='awaitingInput']) { color: var(--color-amber-700); }
+.dark .sidebar-status[data-status='success'] { color: var(--color-emerald-400); }
+.dark .sidebar-status[data-status='error'] { color: var(--color-red-400); }
+.dark .sidebar-status:is([data-status='awaitingApproval'], [data-status='awaitingInput']) { color: var(--color-amber-400); }
+.sidebar-status-count { font-variant-numeric: tabular-nums; }
+/* 提醒已占位，标题无需再为浮动菜单预留第二块空白。 */
+:is(.app-sidebar, [data-mobile='true']) [data-sidebar='menu-button']:has(> .sidebar-status) > .sidebar-title {
+  --sidebar-title-fade: 8px;
+  --sidebar-title-clear: 0px;
+}
+
+/* ---------- 提醒与菜单原位切换 ---------- */
+:is(.app-sidebar, [data-mobile='true']) :is(.sidebar-session, .sidebar-project) > [data-sidebar='menu-action'] {
+  opacity: 0;
+  pointer-events: none;
+}
+:is(.app-sidebar, [data-mobile='true']) [data-sidebar='menu-button']:not(:has(> .sidebar-archived-time)):is(:hover, :focus-visible, [data-menu-open]) ~ [data-sidebar='menu-action'],
+:is(.app-sidebar, [data-mobile='true']) [data-sidebar='menu-action']:is(:hover, :focus-visible, [aria-expanded='true']),
+:is(.app-sidebar, [data-mobile='true']) .sidebar-session[data-menu-open] > [data-sidebar='menu-action'] {
+  opacity: 1;
+  pointer-events: auto;
+}
+:is(.app-sidebar, [data-mobile='true']) :is(.sidebar-session, .sidebar-project):is(
+  :has(> [data-sidebar='menu-button']:is(:hover, :focus-visible, [data-menu-open])),
+  :has(> [data-sidebar='menu-action']:is(:hover, :focus-visible, [aria-expanded='true'])),
+  [data-menu-open]
+) > [data-sidebar='menu-button'] > .sidebar-status {
+  visibility: hidden;
+}
+/* 触屏点入会话后保留操作入口；只看本行主按钮，子会话聚焦不点亮整个项目。 */
+@media (hover: none) {
+  :is(.app-sidebar, [data-mobile='true']) [data-sidebar='menu-button']:focus ~ [data-sidebar='menu-action'] {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  :is(.app-sidebar, [data-mobile='true']) :is(.sidebar-session, .sidebar-project) > [data-sidebar='menu-button']:focus > .sidebar-status {
+    visibility: hidden;
+  }
+}
+
+/* 归档组是次要内容：会话行更矮、行距更紧，字号仍与其它会话一致，文件夹行不变。
+   行尾常驻归档时间。三个点不跟整行悬停出现，只在鼠标停到时间上、键盘落到这一行或菜单展开时顶上来，时间让开。 */
+:is(.app-sidebar, [data-mobile='true']) .sidebar-archived [data-slot='sidebar-menu'] {
+  gap: 0;
+}
+:is(.app-sidebar, [data-mobile='true']) .sidebar-archived [data-sidebar='menu-button']:not(.sidebar-folder-toggle) {
+  height: 26px;
+}
+:is(.app-sidebar, [data-mobile='true']) .sidebar-archived .sidebar-session > [data-sidebar='menu-button'] {
+  gap: 4px;
+  padding-right: 8px;
+}
+/* 时间已在行内占位，标题不再为浮动菜单重复让位；悬停也沿用短渐隐。 */
+:is(.app-sidebar, [data-mobile='true']) .sidebar-archived .sidebar-session > [data-sidebar='menu-button']:has(> .sidebar-archived-time) > .sidebar-title {
+  --sidebar-title-fade: 8px;
+  --sidebar-title-clear: 0px;
+}
+:is(.app-sidebar, [data-mobile='true']) .sidebar-archived .sidebar-archived-time {
+  display: flex;
+  flex-shrink: 0;
+  min-width: 20px;
+  height: 100%;
+  justify-content: flex-end;
+  align-items: center;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+}
+:is(.app-sidebar, [data-mobile='true']) .sidebar-archived [data-sidebar='menu-action'] {
+  z-index: 2;
+}
+@media (width >= 48rem) {
+  :is(.app-sidebar, [data-mobile='true']) .sidebar-archived [data-sidebar='menu-action'] {
+    opacity: 0;
+  }
+}
+:is(.app-sidebar, [data-mobile='true']) .sidebar-archived .sidebar-session:is(
+  :has(.sidebar-archived-time:hover),
+  :has(> [data-sidebar='menu-button']:focus-visible),
+  :has(> [data-sidebar='menu-action']:is(:hover, :focus-visible, [aria-expanded='true']))
+) > [data-sidebar='menu-action'] {
+  opacity: 1;
+  pointer-events: auto;
+}
+:is(.app-sidebar, [data-mobile='true']) .sidebar-archived .sidebar-session:is(
+  :has(.sidebar-archived-time:hover),
+  :has(> [data-sidebar='menu-button']:focus-visible),
+  :has(> [data-sidebar='menu-action']:is(:hover, :focus-visible, [aria-expanded='true']))
+) .sidebar-archived-time {
+  opacity: 0;
+}
+:is(.app-sidebar, [data-mobile='true']) .sidebar-archived [data-sidebar='menu-action'] {
+  top: 3px;
+}
+@media (width < 48rem) {
+  :is(.app-sidebar, [data-mobile='true']) .sidebar-archived .sidebar-session > [data-sidebar='menu-button']:has(> .sidebar-archived-time) {
+    padding-right: 28px;
+  }
+  :is(.app-sidebar, [data-mobile='true']) .sidebar-archived .sidebar-session:has(.sidebar-archived-time) > [data-sidebar='menu-action'] {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}

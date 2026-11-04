@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖侧栏组件、项目投影、本机窗口目标与 DOM 替身。
- * [OUTPUT]: 验证已确认的通用与设计专家保留各自内置头像、置顶、归档、未打开任务的后台运行圆点、折叠项目的状态圆点合成、项目键盘排序，以及放大镜打开搜索弹窗和它的显隐。保留画布不单独换成设计头像；归档时间在行内按内容占位。
+ * [OUTPUT]: 验证已确认的通用与设计专家保留各自内置头像、置顶、归档、运行与中断不显示提醒、折叠项目的文字提醒优先级与数量、项目键盘排序，以及放大镜打开搜索弹窗和它的显隐。保留画布不单独换成设计头像；归档时间在行内按内容占位。
  * [POS]: 宿主与界面边界的行为回归；依赖由测试替身注入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -142,27 +142,36 @@ test('pinned sessions lead, archived ones collapse at the bottom, and projects r
   await until(() => label('nav.pinned') !== undefined)
   assert.ok(label('nav.pinned')!.parentElement!.contains(link('a')))
 
-  // 折叠的项目把其下任务的圆点合成到自己行尾，悬停说明列出每种各有几个；展开的项目不重复显示，交给会话行
+  // 折叠项目汇总请求和未读结果；展开后只在会话行显示。
   const projectButton = (id: string) => container.querySelector<HTMLButtonElement>(`button[title="/${id}"]`)!
   const projectRow = (id: string) => container.querySelector<HTMLElement>(`[data-reorder-item="${id}"]`)!
+  const projectBadge = (id: string) => projectRow(id).querySelector(':scope > button > .sidebar-status')
   assert.equal(link('e'), null, 'tasks of a collapsed project are hidden')
-  assert.equal(projectRow('q').querySelector(':scope > .sidebar-status'), null, 'a collapsed project without dots stays clean')
-  await React.act(async () => useSessions.setState({ sessions: useSessions.getState().sessions.map((item: any) => item.id === 'e' ? { ...item, status: 'running' } : item) }))
-  assert.ok(projectRow('q').querySelector(':scope > .sidebar-status'), 'a collapsed project rolls up its running task')
-  assert.equal(projectRow('q').querySelector('button')!.title, '/q\nprojects.statusCount count=1 label=status.running')
-  await React.act(async () => useSessions.setState({ sessions: useSessions.getState().sessions.map((item: any) => item.id === 'b' ? { ...item, status: 'running' } : item) }))
-  assert.equal(projectRow('p').querySelector(':scope > .sidebar-status'), null, 'an expanded project leaves the dot to its task row')
-  await React.act(async () => useSessions.setState({ sessions: useSessions.getState().sessions.map((item: any) => ['b', 'e'].includes(item.id) ? { ...item, status: 'idle' } : item) }))
-  assert.equal(projectRow('q').querySelector(':scope > .sidebar-status'), null, 'the dot leaves with the task state')
-
-  // 未打开的任务没有 view，仍须从摘要展示后台子代理的运行状态。
-  await React.act(async () => useSessions.setState({ sessions: useSessions.getState().sessions.map((item: any) => ['b', 'e'].includes(item.id) ? { ...item, agentsRunning: true } : item) }))
-  assert.ok(link('b')!.parentElement!.querySelector('[data-session-status="running"]'), 'an unopened task keeps its background running dot')
-  assert.ok(projectRow('q').querySelector(':scope > .sidebar-status'), 'a collapsed project includes background agents')
-  assert.equal(projectRow('q').querySelector('button')!.title, '/q\nprojects.statusCount count=1 label=status.running')
-  await React.act(async () => useSessions.setState({ sessions: useSessions.getState().sessions.map((item: any) => ({ ...item, agentsRunning: false })) }))
-  assert.equal(link('b')!.parentElement!.querySelector('[data-session-status="running"]'), null)
-  assert.equal(projectRow('q').querySelector(':scope > .sidebar-status'), null)
+  assert.equal(projectBadge('q'), null)
+  await React.act(async () => useSessions.setState({ sessions: useSessions.getState().sessions.map((item: any) => ['b', 'e'].includes(item.id) ? { ...item, status: 'running', agentsRunning: true } : item) }))
+  assert.equal(projectBadge('q'), null, 'running sessions never produce project reminders')
+  assert.equal(link('b')!.querySelector('.sidebar-status'), null, 'background agents never produce row reminders')
+  await React.act(async () => useSessions.setState({
+    sessions: [...useSessions.getState().sessions.map((item: any) => ({ ...item, status: 'idle', agentsRunning: false })),
+      { id: 'f', title: 'f', projectId: 'q', cwd: '/q', updatedAt: '', status: 'idle' }],
+    attention: { b: { kind: 'success' }, e: { kind: 'error' }, f: { kind: 'success' } },
+  }))
+  assert.equal(projectBadge('q')?.getAttribute('data-status'), 'error')
+  assert.match(projectRow('q').querySelector('button')!.title, /status.error.*status.success/)
+  assert.equal(projectBadge('p'), null, 'expanded project leaves reminders to its rows')
+  assert.equal(link('b')!.querySelector('.sidebar-status')?.getAttribute('data-status'), 'success')
+  assert.match(link('b')!.getAttribute('aria-label')!, /status.success/, 'hidden visual badge retains its accessible name')
+  await React.act(async () => useSessions.setState({ views: {
+    e: { ask: { id: 'approval' }, question: { requestId: 'question' } },
+    f: { ask: { id: 'second-approval' } },
+  } }))
+  assert.equal(projectBadge('q')?.getAttribute('data-status'), 'awaitingApproval')
+  assert.equal(projectBadge('q')?.querySelector('.sidebar-status-count')?.textContent, '2')
+  await React.act(async () => useSessions.setState({ views: { e: { question: { requestId: 'question' } } } }))
+  assert.equal(projectBadge('q')?.getAttribute('data-status'), 'awaitingInput', 'pending reply outranks unread failure')
+  await React.act(async () => useSessions.setState({ views: {}, attention: {} }))
+  assert.equal(projectBadge('q'), null, 'read results clear the group reminder')
+  assert.equal(link('b')!.querySelector('.sidebar-status'), null)
 
   // 项目排序：Alt + 方向键发 move，末尾用 null
   await React.act(async () => { projectButton('p').dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, bubbles: true })) })

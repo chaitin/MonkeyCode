@@ -15,7 +15,7 @@ import { hasPendingStyleChoice, sessionBadgeStatus, sessionDisplayStatus } from 
 import * as errors from '../src/shared/errors.ts'
 import { UI_TEST_TIMEOUT } from './helpers/timeouts.ts'
 
-test('header and sidebar use the same request, execution, completion and error priority', () => {
+test('header retains complete request, execution, completion and error status', () => {
   assert.equal(sessionDisplayStatus('running', false, false), 'running')
   assert.equal(sessionDisplayStatus('running', true, false), 'awaitingApproval')
   assert.equal(sessionDisplayStatus('running', false, true), 'awaitingInput')
@@ -35,19 +35,21 @@ test('a pending style gate is user input rather than ordinary execution', () => 
   assert.equal(sessionBadgeStatus('running', false, hasPendingStyleChoice({ style: { name: 'design_await_style_choice', status: 'in_progress' } })), 'awaitingInput')
 })
 
-test('the sidebar dot only reflects pending requests, execution and unread outcomes, never persisted interrupted or error states', () => {
+test('sidebar reminders only reflect pending requests and unread errors or completion', () => {
   assert.equal(sessionBadgeStatus('interrupted', false, false), null, 'a session interrupted before this launch has nothing new to show')
   assert.equal(sessionBadgeStatus('error', false, false), null)
-  assert.equal(sessionBadgeStatus('interrupted', false, false, { kind: 'interrupted' } as any), 'interrupted', 'an interruption seen in this launch shows until the session is opened')
+  assert.equal(sessionBadgeStatus('interrupted', false, false, { kind: 'interrupted' } as any), null, 'interruption never asks for attention in the sidebar')
   assert.equal(sessionBadgeStatus('error', false, false, { kind: 'error' } as any), 'error')
   assert.equal(sessionBadgeStatus('idle', false, false, { kind: 'success' } as any), 'success')
   assert.equal(sessionBadgeStatus('interrupted', true, false, { kind: 'interrupted' } as any), 'awaitingApproval', 'requests outrank everything')
   assert.equal(sessionBadgeStatus('running', false, true), 'awaitingInput')
-  assert.equal(sessionBadgeStatus('running', false, false, { kind: 'success' } as any), 'running')
+  assert.equal(sessionBadgeStatus('running', false, false, { kind: 'success' } as any), null)
   assert.equal(sessionBadgeStatus('idle', false, false), null)
-  assert.equal(sessionBadgeStatus('idle', false, false, undefined, true), 'running', 'a background sub-agent still at work keeps the dot on after the turn ends')
+  assert.equal(sessionBadgeStatus('idle', false, false, undefined, true), null, 'background execution needs no intervention')
   assert.equal(sessionBadgeStatus('idle', false, false, { kind: 'error' } as any, true), 'error', 'a settled failure outranks sub-agents still at work')
-  assert.equal(sessionBadgeStatus('idle', false, false, { kind: 'interrupted' } as any, true), 'interrupted')
+  assert.equal(sessionBadgeStatus('idle', false, false, { kind: 'interrupted' } as any, true), null)
+  assert.equal(sessionBadgeStatus('idle', false, false, { kind: 'success' } as any, true), null, 'background execution postpones completion')
+  assert.equal(sessionBadgeStatus('running', false, false, { kind: 'error' } as any), null, 'retrying clears old failure reminders')
 })
 
 test('real notification lifecycle deduplicates toasts, navigates, acknowledges unread status and cleans resolved requests', { timeout: UI_TEST_TIMEOUT }, async t => {

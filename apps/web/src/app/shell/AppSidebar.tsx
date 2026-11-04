@@ -1,12 +1,12 @@
 /**
  * [INPUT]: 依赖会话与项目投影、SidebarBrand、SidebarUserMenu、名称表单、搜索弹窗开关和壳层传入的宽度保存回调。
- * [OUTPUT]: 任务列表滚动时显示滚动条，停止 600ms 后隐藏；提供搜索与会话导航，未打开任务也展示后台运行标记，远程设计执行置灰但允许只读查看；会话工具由各自页头承载；新建入口仅展示图标与名称，点击请求聚焦输入框；会话行在 20px 槽位内展示当前执行专家，标题与新建会话的文字对齐，通用助理头像 20px，设计与用户头像 16px，兜底不铺底色，悬停时长标题在行内向左滚动，不展示悬浮信息卡，鼠标移到另一条对话上时之前打开的菜单收起；归档行右侧按时间实际宽度占位，鼠标停在时间上才换成三个点；提供项目操作、批量选择、底部账号卡片与侧栏调宽。调宽手柄只留无障碍名称，不挂 title，避免系统提示盖住主题。
+ * [OUTPUT]: 任务列表滚动时显示滚动条，停止 600ms 后隐藏；提供搜索与会话导航，只展示待处理请求与未读结果，折叠项目按优先级汇总文字提醒，远程设计执行置灰但允许只读查看；会话工具由各自页头承载；新建入口仅展示图标与名称，点击请求聚焦输入框；SessionSidebarItem 在 20px 槽位内展示当前执行专家，标题与新建会话的文字对齐，通用助理头像 20px，设计与用户头像 16px，兜底不铺底色，悬停时长标题在行内向左滚动，不展示悬浮信息卡，鼠标移到另一条对话上时之前打开的菜单收起；归档行右侧按时间实际宽度占位，鼠标停在时间上才换成三个点；提供项目操作、批量选择、底部账号卡片与侧栏调宽。调宽手柄只留无障碍名称，不挂 title，避免系统提示盖住主题。
  * [POS]: 工作台侧栏组合层；品牌展示、底部账号卡片与项目名称表单由子组件承担，搜索本身在 SearchDialog 弹窗里。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { NavLink, useLocation, useNavigate } from 'react-router'
+import { useLocation, useNavigate } from 'react-router'
 import { HugeiconsIcon } from '@hugeicons/react'
 import {
   Alert02Icon,
@@ -27,7 +27,8 @@ import {
   PinOffIcon,
   Search01Icon,
 } from '@hugeicons/core-free-icons'
-import { SessionExpertIcon } from './SessionExpertIcon'
+import { SessionSidebarItem, isSessionSelectable as selectable } from './SessionSidebarItem'
+import { SidebarReminder, useBadgeRollups } from './SidebarReminder'
 import { SidebarBrand } from './SidebarBrand'
 import { useSearchable, useSearchDialog } from './search-dialog'
 import { NameDialog } from './NameDialog'
@@ -62,17 +63,13 @@ import {
 } from '@monkeyai/ui/components/sidebar'
 import { cn } from '@monkeyai/ui/lib/utils'
 import { useSessions, type SessionSummary } from '@/features/sessions/store'
-import { badgeOrder, hasPendingStyleChoice, isDesignExecutor, rollupBadgeStatus, sessionBadgeStatus, type DisplayStatus } from '@/features/sessions/session-status'
-import { hasRunningAgents } from '@/features/sessions/attention'
-import { SessionStatusBadge } from '@/features/sessions/SessionStatus'
 import { groupSessions, isArchived, projectTasks, sessionLabel, splitByProject, type ProjectFolder, type TimeGroupKey } from '@/features/sessions/session-groups'
-import { archivedListTimeLabel } from './archived-time'
 import type { Project, SessionDeleteOptions } from '@monkeyai/protocol'
 import { useProjects } from '@/features/projects/store'
 import { CreateProjectDialog } from '@/features/projects/CreateProjectDialog'
 import { ProjectSortMenu } from '@/features/projects/ProjectSortMenu'
 import { RelocateProjectDialog } from '@/features/projects/RelocateProjectDialog'
-import { host, windowTarget } from '@/services/host'
+import { host } from '@/services/host'
 import { isMac, shortcutKeys, useHotkeyBinding } from '@/shared/hotkeys/useHotkey'
 import { notifyError } from '@/shared/notify-error'
 import { SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN } from '@/shared/prefs/store'
@@ -80,9 +77,7 @@ import { useListReorder } from '@/shared/ui/useListReorder'
 import { ListDropIndicator } from '@/shared/ui/ListDropIndicator'
 import { pointAnchor } from '@/shared/ui/pointAnchor'
 import './sidebar.css'
-
-/** 执行中的会话不能删除，也就不能被选中 */
-const selectable = (s: SessionSummary) => s.status !== 'running'
+import './sidebar-sessions.css'
 
 const EMPTY_SELECTION: ReadonlySet<string> = new Set()
 
@@ -187,7 +182,7 @@ export function AppSidebar({ onResize }: { onResize?: (width: number) => void } 
       else next.add(key)
       return next
     })
-  // 折叠的项目和归档文件夹把其下任务的圆点合成到自己行尾；展开着的交给各自的会话行
+  // 折叠的项目和归档文件夹把其下待处理请求和未读结果汇总到行尾；展开着的交给各自的会话行
   const projectBadges = useBadgeRollups(projectRows.map((row) => (row.expanded ? [] : row.tasks)))
   const folderBadges = useBadgeRollups(archivedTree.folders.map((folder) => (folderOpen(`archived:${folder.project.id}`) ? [] : folder.items)))
   /** 当前实际显示的会话顺序：置顶、项目下展开的任务、时间分组、展开的归档；Shift 选段按它算 */
@@ -363,11 +358,11 @@ export function AppSidebar({ onResize }: { onResize?: (width: number) => void } 
         const badge = folderBadges[index]
         return (
           <SidebarMenuItem key={project.id} className="sidebar-folder">
-            <SidebarMenuButton aria-expanded={open} title={[project.cwd, badge?.summary].filter(Boolean).join('\n')} className="sidebar-folder-toggle" onClick={() => toggleFolder(key)}>
+            <SidebarMenuButton aria-label={[project.name, badge?.summary].filter(Boolean).join(' · ')} aria-expanded={open} title={[project.cwd, badge?.summary].filter(Boolean).join('\n')} className="sidebar-folder-toggle" onClick={() => toggleFolder(key)}>
               <HugeiconsIcon icon={open ? FolderOpenIcon : Folder01Icon} size={13} strokeWidth={1.5} />
-              <span className="truncate">{project.name}</span>
+              <span className="sidebar-title"><span>{project.name}</span></span>
+              {badge && <SidebarReminder status={badge.status} count={badge.count} />}
             </SidebarMenuButton>
-            {badge && <span className="sidebar-status"><SessionStatusBadge status={badge.status} compact pulse /></span>}
             {open && <SidebarMenu className="sidebar-folder-tasks w-auto">{items.map((session) => renderSession(session))}</SidebarMenu>}
           </SidebarMenuItem>
         )
@@ -509,6 +504,7 @@ export function AppSidebar({ onResize }: { onResize?: (width: number) => void } 
                     <ListDropIndicator placement={projectReorder.placement(project.id)} />
                     <SidebarMenuButton
                       title={[project.missing ? t('projects.missingHint', { cwd: project.cwd }) : project.cwd, projectBadges[position]?.summary].filter(Boolean).join('\n')}
+                      aria-label={[project.name, projectBadges[position]?.summary].filter(Boolean).join(' · ')}
                       aria-expanded={expanded}
                       data-context-project={project.id}
                       data-menu-open={menuOpenFor('project', project.id) || undefined}
@@ -520,9 +516,8 @@ export function AppSidebar({ onResize }: { onResize?: (width: number) => void } 
                       {/* 文件夹是在应用之外消失的，侧栏照常可点就只会让人一路点到发消息才失败 */}
                       <HugeiconsIcon icon={project.missing ? Alert02Icon : FolderOpenIcon} size={15} strokeWidth={1.5} />
                       <span className={cn('sidebar-title', project.missing && 'text-muted-foreground')}><span>{project.name}</span></span>
+                      {projectBadges[position] && <SidebarReminder status={projectBadges[position].status} count={projectBadges[position].count} />}
                     </SidebarMenuButton>
-                    {/* 折叠时行尾槽位里是其下任务合成的圆点；和会话行一样，悬停时让位给排序和 ⋯ */}
-                    {projectBadges[position] && <span className="sidebar-status"><SessionStatusBadge status={projectBadges[position].status} compact pulse /></span>}
                     <ProjectSortMenu project={project} open={floatingMenu?.kind === 'sort' && floatingMenu.id === project.id} onOpenChange={toggleFloating('sort', project.id)} onChange={(sort) => void setSort(project.id, sort).catch((err: unknown) => notifyError(err, t('projects.sort.failed')))} />
                     <DropdownMenu open={floatingMenu?.kind === 'project' && floatingMenu.id === project.id} onOpenChange={toggleFloating('project', project.id)}>
                       <DropdownMenuTrigger render={<SidebarMenuAction showOnHover className="sidebar-project-action" aria-label={t('projects.optionsFor', { name: project.name })} title={t('projects.options')} />}>
@@ -690,118 +685,6 @@ export function AppSidebar({ onResize }: { onResize?: (width: number) => void } 
         </AlertDialogContent>
       </AlertDialog>
     </Sidebar>
-  )
-}
-
-type SessionsSnapshot = ReturnType<typeof useSessions.getState>
-
-/** 会话行圆点的来源：持久化状态、挂着的审批或提问、还没看过的结果 */
-const badgeOf = (s: SessionSummary, state: SessionsSnapshot) => {
-  const view = state.views[s.id]
-  return sessionBadgeStatus(s.status, !!view?.ask, !!view?.question || hasPendingStyleChoice(view?.toolCalls), state.attention[s.id], s.agentsRunning ?? hasRunningAgents(view))
-}
-
-interface BadgeRollup {
-  status: DisplayStatus
-  /** 悬停说明：每种状态各有几个，按紧急程度排 */
-  summary: string
-}
-
-/**
- * 每组会话合成一个圆点，给折叠的项目和归档文件夹用；传空数组表示这组展开着，圆点已经在各自的会话行上。
- * 订阅结果编码成一串计数，内容没变就不重渲染。
- */
-function useBadgeRollups(groups: SessionSummary[][]): (BadgeRollup | null)[] {
-  const { t } = useTranslation()
-  const encoded = useSessions((state) => groups.map((sessions) => {
-    const rollup = rollupBadgeStatus(sessions.map((s) => badgeOf(s, state)))
-    return rollup ? badgeOrder.map((status) => rollup.counts[status] ?? 0).join(',') : ''
-  }).join(';'))
-  return useMemo(() => encoded.split(';').map((entry) => {
-    if (!entry) return null
-    const counts = entry.split(',').map(Number)
-    const status = badgeOrder[counts.findIndex((count) => count > 0)]
-    if (!status) return null
-    const summary = badgeOrder
-      .flatMap((candidate, index) => (counts[index] ? [t('projects.statusCount', { count: counts[index], label: t(`status.${candidate}`) })] : []))
-      .join(t('errors.listSeparator'))
-    return { status, summary }
-  }), [encoded, t])
-}
-
-function SessionSidebarItem({ session: s, pathname, selected, selecting, menuOpen, actionOpen, onActionOpenChange, onRowHover, menu, onSelect }: {
-  session: SessionSummary
-  pathname: string
-  selected: boolean
-  /** 已经有选中项：普通点击也切换选中，不再打开会话 */
-  selecting: boolean
-  /** 侧栏共用的右键菜单正开在这一行上 */
-  menuOpen: boolean
-  /** 这一行的 ⋯ 菜单正开着 */
-  actionOpen: boolean
-  onActionOpenChange(open: boolean): void
-  /** 鼠标移到这一行：别的对话上打开的菜单要收起 */
-  onRowHover(): void
-  /** ⋯ 里的条目，和右键菜单是同一份 */
-  menu: ReactNode
-  onSelect(range: boolean): void
-}) {
-  const { t } = useTranslation()
-  const navigate = useNavigate()
-  const location = useLocation()
-  const status = useSessions(state => badgeOf(s, state))
-  const designExecutor = useSessions(state => {
-    const view = state.views[s.id]
-    return isDesignExecutor(view && (view.configurationRevision ?? 0) >= (s.configurationRevision ?? 0) ? view : s)
-  })
-  const remoteReadOnly = windowTarget()?.transport === 'relay' && designExecutor
-  // ⋯ 和右键是两套菜单。任何一套开着，行都保持打开时的样子。
-  const rowMenuOpen = menuOpen || actionOpen
-  const to = `/sessions/${s.id}`
-  const archived = isArchived(s)
-  const label = sessionLabel(s, t('nav.newSession'))
-  const archivedTime = archived ? archivedListTimeLabel(s.archivedAt || s.updatedAt, t) : null
-  return (
-    <SidebarMenuItem
-      className="sidebar-session"
-      data-context-session={s.id}
-      data-menu-open={rowMenuOpen || undefined}
-      onMouseEnter={onRowHover}
-      onMouseOver={onRowHover}
-    >
-      <SidebarMenuButton isActive={pathname === to} className={remoteReadOnly ? 'opacity-50' : undefined} data-remote-readonly={remoteReadOnly || undefined} data-selected={selected || undefined} data-archived={archived || undefined} render={<NavLink to={to}
-        // Shift 点击时不让浏览器选中文字。
-        onMouseDown={event => { if (event.shiftKey) event.preventDefault() }}
-        onClick={event => {
-          if (event.defaultPrevented || event.button !== 0 || event.altKey) return
-          event.preventDefault()
-          // ⌘/Ctrl 点击切换选中，Shift 点击选一段；已经有选中项时普通点击也切换。都不打开会话。
-          // 执行中的会话选不了，照常打开。没有选中项时普通点击立即切换页面，不被 token 更新抢占。
-          if (event.metaKey || event.ctrlKey || event.shiftKey || (selecting && selectable(s))) {
-            onSelect(event.shiftKey)
-            return
-          }
-          void navigate(to, { flushSync: true, replace: location.pathname === to && !location.search && !location.hash })
-        }} />}>
-        <span className="inline-flex size-5 shrink-0 items-center justify-center" aria-hidden="true">
-          <SessionExpertIcon session={s} />
-        </span>
-        <span className="sidebar-title"><span>{label}</span></span>
-        {remoteReadOnly && <span className="shrink-0 text-xs">{t('design.remoteReadOnly')}</span>}
-        {archivedTime && <span className="sidebar-archived-time">{archivedTime}</span>}
-      </SidebarMenuButton>
-      {/* 状态点和 ⋯ 共用行尾同一个槽位：平时是状态点，鼠标浮上来或菜单展开时换成 ⋯。
-          槽位由 CSS 常驻留出，所以有没有状态点，标题的右边缘都在同一条线上。 */}
-      {status && <span className="sidebar-status"><SessionStatusBadge status={status} compact pulse /></span>}
-      <DropdownMenu open={actionOpen} onOpenChange={onActionOpenChange}>
-        <DropdownMenuTrigger render={<SidebarMenuAction showOnHover aria-label={t('nav.rename')} />}>
-          <HugeiconsIcon icon={MoreHorizontalIcon} size={16} />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent side="right" align="start" className="sidebar-popup">
-          {menu}
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </SidebarMenuItem>
   )
 }
 

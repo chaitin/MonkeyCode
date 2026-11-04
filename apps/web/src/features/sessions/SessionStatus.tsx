@@ -13,10 +13,7 @@ const variants: Record<DisplayStatus, StatusProps['status']> = {
   running: 'maintenance', success: 'online', error: 'offline', interrupted: 'paused', awaitingApproval: 'degraded', awaitingInput: 'degraded',
 }
 
-/**
- * pulse：只给侧栏这种并排很多会话、要一眼找出谁在跑的地方。会话页头本身就在看这一个会话，
- * 点不再脉冲，整屏的动画留给输入框上方的状态行。
- */
+/** 页头与子会话使用完整状态；侧栏的纯文字提醒由 SidebarReminder 独立渲染。 */
 export function SessionStatusBadge({ status, compact = false, pulse = false }: { status: DisplayStatus | null; compact?: boolean; pulse?: boolean }) {
   const { t } = useTranslation()
   if (!status) return null

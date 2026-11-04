@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖共享侧栏组件结构、壳层类名与主题令牌。
- * [OUTPUT]: 任务列表仅滚动时显示细滚动条，停止后隐藏且不改变列表宽度，兼容旧内核与窄屏抽屉。定义右缘居中、仅悬停和拖动时显示的短圆角调宽手柄、品牌图标与产品名、团队名对齐、侧栏折叠、悬停浮层边界、会话状态、项目操作、菜单与账号行布局。浅色手柄用辅助字色；冰川蓝用同一档中灰。深色和磨砂灰不用浅字色，避免在深底上铺一层灰白，改用比侧栏底亮一截的中灰。不弹系统提示。产品名 16px、团队名 11px，缺少团队名时产品名字号不变；导航和项目行 15px，会话标题 13px，分组标题 13px，账号名 13px、邮箱 11px，会话行之间不留空隙，长标题悬停时在行内滚动。新建会话和工具入口展开后图标与文字各成一列。归档行右侧按时间实际宽度占位，标题只保留 8px 渐隐，宽屏下三个点只在时间被指到时出现。账号头像展开后仍是 28px，头像左缘与会话头像同一列；会话头像槽位收到 20px 后，账号文字不再与会话标题同列，收起时头像居中，底部账号行的外扩高亮与右侧面板底边对齐，基础主题上移 2px，冰川蓝和磨砂灰上移 8px。账号行悬停和打开时的高亮是圆角矩形，四边都比这一行多 4px，文字和头像外面都有一圈。
+ * [OUTPUT]: 任务列表仅滚动时显示细滚动条，停止后隐藏且不改变列表宽度，兼容旧内核与窄屏抽屉。定义右缘居中、仅悬停和拖动时显示的短圆角调宽手柄、品牌图标与产品名、团队名对齐、侧栏折叠、悬停浮层边界、项目操作、菜单与账号行布局。浅色手柄用辅助字色；冰川蓝用同一档中灰。深色和磨砂灰不用浅字色，避免在深底上铺一层灰白，改用比侧栏底亮一截的中灰。不弹系统提示。产品名 16px、团队名 11px，缺少团队名时产品名字号不变；导航和项目行 15px，会话标题 13px，分组标题 13px，账号名 13px、邮箱 11px，会话行之间不留空隙，长标题悬停时在行内滚动。新建会话和工具入口展开后图标与文字各成一列。归档行右侧按时间实际宽度占位，标题只保留 8px 渐隐，宽屏下三个点只在时间被指到时出现。账号头像展开后仍是 28px，头像左缘与会话头像同一列；会话头像槽位收到 20px 后，账号文字不再与会话标题同列，收起时头像居中，底部账号行的外扩高亮与右侧面板底边对齐，基础主题上移 2px，冰川蓝和磨砂灰上移 8px。账号行悬停和打开时的高亮是圆角矩形，四边都比这一行多 4px，文字和头像外面都有一圈。
  * [POS]: 工作台侧栏样式；业务状态由壳层组件传入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -296,61 +296,6 @@ html.dark:not([data-theme]) {
   top: 4px;
 }
 
-/* 会话行行尾的槽位和 ⋯ 严丝合缝地重叠：静止时里面是状态点，鼠标浮上来或菜单展开时状态点让开、⋯ 顶上来。
-   槽位只在有状态点时才常驻；没有状态点也没有悬停时，标题一直用到行尾，不给空槽位留一块空白。
-   这时悬停浮上来的 ⋯ 会压在标题上，由下面的淡出规则让位。 */
-.app-sidebar .sidebar-session > [data-sidebar='menu-button'] {
-  gap: 4px;
-  font-size: 13px;
-  color: color-mix(in oklab, var(--sidebar-foreground) 30%, var(--muted-foreground));
-}
-.app-sidebar .sidebar-session:has(> .sidebar-status) > [data-sidebar='menu-button'] {
-  padding-right: 26px;
-}
-.app-sidebar .sidebar-session > [data-sidebar='menu-button']:is(:hover, :focus-visible, [data-active], [data-selected]),
-.app-sidebar .sidebar-session > [data-sidebar='menu-button']:has(~ [data-sidebar='menu-action']:is(:hover, :focus-visible, [aria-expanded='true'])) {
-  color: var(--sidebar-accent-foreground);
-}
-/* 三个点或右键菜单开着时，这一行保持悬停的样子，看得出菜单是对哪条会话或哪个项目的 */
-.app-sidebar .sidebar-session[data-menu-open] > [data-sidebar='menu-button'],
-.app-sidebar .sidebar-project-toggle[data-menu-open] {
-  background: var(--sidebar-accent);
-  color: var(--sidebar-accent-foreground);
-}
-.app-sidebar .sidebar-status {
-  position: absolute;
-  top: 4px;
-  right: 4px;
-  display: flex;
-  width: 20px;
-  height: 20px;
-  align-items: center;
-  justify-content: center;
-  pointer-events: none;
-}
-/* compact 徽标自带 mr-1，在槽位里居中不需要 */
-.app-sidebar .sidebar-status > * {
-  margin-right: 0;
-}
-/* 只看本行按钮，不能把项目容器或鼠标点击后留下的焦点当成整组悬停。 */
-@media (width >= 48rem) {
-  .app-sidebar .sidebar-session > [data-sidebar='menu-button']:is(:hover, :focus-visible) ~ .sidebar-status,
-  .app-sidebar .sidebar-session:has(> [data-sidebar='menu-action']:is(:hover, :focus-visible, [aria-expanded='true'])) > .sidebar-status {
-    display: none;
-  }
-}
-/* 窄屏下 ⋯ 是常显的，总要给它留一格；有状态点时状态点往左挪一格，两者并排 */
-@media (width < 48rem) {
-  .app-sidebar .sidebar-session > [data-sidebar='menu-button'] {
-    padding-right: 26px;
-  }
-  .app-sidebar .sidebar-session:has(> .sidebar-status) > [data-sidebar='menu-button'] {
-    padding-right: 50px;
-  }
-  .app-sidebar .sidebar-status {
-    right: 28px;
-  }
-}
 .app-sidebar [data-sidebar='menu-button'][data-active] {
   font-weight: var(--weight-medium);
 }
@@ -387,7 +332,7 @@ html.dark:not([data-theme]) {
   display: inline-block;
   transition: transform 180ms ease;
 }
-/* 悬停时 ⋯ 浮上来：没有槽位的行（项目行、没有状态点的会话行）靠淡出躲开它；有槽位的行一并拉宽，只是收尾更柔和 */
+/* 悬停时 ⋯ 浮上来：没有行内提醒的行靠淡出躲开它；有提醒的行由 sidebar-sessions.css 保留实际占位 */
 .app-sidebar [data-sidebar='menu-item'] > [data-sidebar='menu-button']:is(:hover, :focus-visible) > .sidebar-title,
 .app-sidebar [data-sidebar='menu-item'] > [data-sidebar='menu-button']:has(~ [data-sidebar='menu-action']:is(:hover, :focus-visible, [aria-expanded='true'])) > .sidebar-title {
   --sidebar-title-fade: 34px;
@@ -754,92 +699,6 @@ html.dark:not([data-theme]) {
 }
 .app-sidebar .sidebar-folder-tasks {
   margin: 0 0 2px 12px;
-}
-
-/* 归档组是次要内容：会话行更矮、行距更紧，字号仍与其它会话一致，文件夹行不变。
-   行尾常驻归档时间。三个点不跟整行悬停出现，只在鼠标停到时间上、键盘落到这一行或菜单展开时顶上来，时间让开。 */
-:is(.app-sidebar, [data-mobile='true']) .sidebar-archived [data-slot='sidebar-menu'] {
-  gap: 0;
-}
-:is(.app-sidebar, [data-mobile='true']) .sidebar-archived [data-sidebar='menu-button']:not(.sidebar-folder-toggle) {
-  height: 26px;
-}
-:is(.app-sidebar, [data-mobile='true']) .sidebar-archived .sidebar-session > [data-sidebar='menu-button'] {
-  gap: 4px;
-  padding-right: 8px;
-}
-/* 时间已在行内占位，标题不再为浮动菜单重复让位；悬停也沿用短渐隐。 */
-:is(.app-sidebar, [data-mobile='true']) .sidebar-archived .sidebar-session > [data-sidebar='menu-button']:has(> .sidebar-archived-time) > .sidebar-title {
-  --sidebar-title-fade: 8px;
-  --sidebar-title-clear: 0px;
-}
-:is(.app-sidebar, [data-mobile='true']) .sidebar-archived .sidebar-archived-time {
-  display: flex;
-  flex-shrink: 0;
-  min-width: 20px;
-  height: 100%;
-  justify-content: flex-end;
-  align-items: center;
-  color: var(--muted-foreground);
-  font-size: 11px;
-  line-height: 1;
-  white-space: nowrap;
-}
-:is(.app-sidebar, [data-mobile='true']) .sidebar-archived [data-sidebar='menu-action'] {
-  z-index: 2;
-}
-@media (width >= 48rem) {
-  :is(.app-sidebar, [data-mobile='true']) .sidebar-archived [data-sidebar='menu-action'] {
-    opacity: 0;
-  }
-}
-:is(.app-sidebar, [data-mobile='true']) .sidebar-archived .sidebar-session:is(
-  :has(.sidebar-archived-time:hover),
-  :has(> [data-sidebar='menu-button']:focus-visible),
-  :has(> [data-sidebar='menu-action']:is(:hover, :focus-visible, [aria-expanded='true']))
-) > [data-sidebar='menu-action'] {
-  opacity: 1;
-}
-:is(.app-sidebar, [data-mobile='true']) .sidebar-archived .sidebar-session:is(
-  :has(.sidebar-archived-time:hover),
-  :has(> [data-sidebar='menu-button']:focus-visible),
-  :has(> [data-sidebar='menu-action']:is(:hover, :focus-visible, [aria-expanded='true']))
-) .sidebar-archived-time {
-  opacity: 0;
-}
-:is(.app-sidebar, [data-mobile='true']) .sidebar-archived [data-sidebar='menu-action'],
-:is(.app-sidebar, [data-mobile='true']) .sidebar-archived .sidebar-status {
-  top: 3px;
-}
-@media (width < 48rem) {
-  :is(.app-sidebar, [data-mobile='true']) .sidebar-archived .sidebar-session > [data-sidebar='menu-button'] {
-    padding-right: 28px;
-  }
-}
-
-/* 折叠的项目行和归档文件夹行尾也常驻一个槽位，放其下任务合成的圆点；和会话行一样，悬停或菜单展开时让位给 ⋯ */
-.app-sidebar .sidebar-project > [data-sidebar='menu-button'],
-.app-sidebar .sidebar-folder > [data-sidebar='menu-button'] {
-  padding-right: 26px;
-}
-/* 文件夹行比会话行矮 4px，圆点随之上移居中 */
-.app-sidebar .sidebar-folder > .sidebar-status {
-  top: 2px;
-}
-@media (width >= 48rem) {
-  .app-sidebar :is(.sidebar-project, .sidebar-folder) > [data-sidebar='menu-button']:is(:hover, :focus-visible) ~ .sidebar-status,
-  .app-sidebar :is(.sidebar-project, .sidebar-folder):has(> [data-sidebar='menu-action']:is(:hover, :focus-visible, [aria-expanded='true'])) > .sidebar-status {
-    display: none;
-  }
-}
-/* 窄屏下排序和 ⋯ 都常显，项目行的圆点再往左让两格 */
-@media (width < 48rem) {
-  .app-sidebar .sidebar-project > [data-sidebar='menu-button'] {
-    padding-right: 72px;
-  }
-  .app-sidebar .sidebar-project > .sidebar-status {
-    right: 50px;
-  }
 }
 
 /* 会话悬停信息卡：挂在行外，用弹出层底色，不跟侧栏底混在一起。左侧或右侧的透明桥盖住间隙，鼠标移进卡片时不会中途收起。 */
