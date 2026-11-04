@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖宿主工作台目标、账号设备目录、窗口按钮布局、共享菜单与状态提示，以及应用设置入口和标题栏样式。
- * [OUTPUT]: 在窗口按钮对侧提供设备菜单；仅本机一台时隐藏，远程保留名称；目录失败仍可重试，设备切换复用独立窗口。
+ * [INPUT]: 依赖宿主工作台目标、账号设备目录、窗口按钮布局、共享菜单、系统图标与状态提示，以及应用设置入口和标题栏样式。
+ * [OUTPUT]: 在窗口按钮对侧提供设备菜单；入口与菜单按设备系统显示图标，远程平台未知时保留通用电脑图标；仅本机一台时隐藏，远程保留名称；目录失败仍可重试，设备切换复用独立窗口。
  * [POS]: AppShell 挂载的工作台执行位置入口；独立于侧栏状态，不接管原生窗口按钮和标题栏拖动。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -8,7 +8,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import { useTranslation } from 'react-i18next'
 import type { DeviceDirectory } from '@monkeyai/protocol'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { ArrowDown01Icon, ComputerIcon, Settings02Icon } from '@hugeicons/core-free-icons'
+import { ArrowDown01Icon, Settings02Icon } from '@hugeicons/core-free-icons'
 import { host, windowTarget } from '@/services/host'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
 import { Spinner } from '@monkeyai/ui/components/spinner'
@@ -71,7 +71,7 @@ export function DeviceSwitcher() {
   return <div className="device-switcher" data-side={side}>
     <DropdownMenu open={menuOpen} onOpenChange={value => { setMenuOpen(value); if (value) void refresh() }}>
       <DropdownMenuTrigger render={<button type="button" disabled={busy} title={name} aria-label={t('settings.devices.switchDevice', { name })} className="device-switcher-trigger" />}>
-        {busy ? <Spinner className="device-switcher-icon" /> : <HugeiconsIcon icon={ComputerIcon} size={14} className="device-switcher-icon" aria-hidden="true" />}
+        {busy ? <Spinner className="device-switcher-icon" /> : <DevicePlatformIcon platform={remote ? selectedDevice?.platform : localPlatform} size={14} className="device-switcher-icon" />}
         <span className="min-w-0 truncate">{name}</span>
         <HugeiconsIcon icon={ArrowDown01Icon} size={12} className="device-switcher-arrow" aria-hidden="true" />
       </DropdownMenuTrigger>

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖共享主题、原生标题栏占位、界面缩放与窗口按钮区域。
- * [OUTPUT]: 提供窗口按钮对侧的设备入口、长名称截断和悬停、展开、键盘焦点样式。
+ * [OUTPUT]: 提供窗口按钮对侧的设备入口、随原生尺寸缩放的系统图标、长名称截断和悬停、展开、键盘焦点样式。
  * [POS]: DeviceSwitcher 的标题栏布局；保留原生覆盖区域，空白交给标题栏拖动，尺寸不随内容缩放。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -74,4 +74,9 @@
 .device-switcher-arrow {
   width: calc(12px / var(--ui-scale, 1));
   height: calc(12px / var(--ui-scale, 1));
+}
+
+.device-switcher-icon > svg {
+  width: 100%;
+  height: 100%;
 }

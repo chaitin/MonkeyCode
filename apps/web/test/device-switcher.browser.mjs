@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实工作台预览、Vite、生产样式与 Chromium。
- * [OUTPUT]: 验证顶部设备入口与窗口按钮分置两端、菜单边缘对齐、单设备隐藏与新增恢复、目录失败重试、窗口几何变化、缩放和四主题；保留状态、改名与安装回归。
+ * [OUTPUT]: 验证顶部设备入口与窗口按钮分置两端、入口与菜单的设备系统图标、菜单边缘对齐、单设备隐藏与新增恢复、目录失败重试、窗口几何变化、缩放和四主题；保留状态、改名与安装回归。
  * [POS]: 手动界面回归：node apps/web/test/device-switcher.browser.mjs；仅使用合成账号和设备。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -39,7 +39,7 @@ try {
   await local.click()
   const windows = page.getByRole('menuitemradio', { name: /Windows 工作站/ })
   await windows.waitFor()
-  assert.equal(await local.locator('.device-switcher-icon').count(), 1)
+  assert.equal(await local.getByRole('img', { name: 'macOS', exact: true }).count(), 1)
   assert.equal(await page.getByRole('menuitemradio', { name: /这台电脑/ }).getByRole('img', { name: 'macOS', exact: true }).count(), 1)
   await page.waitForFunction(() => {
     const trigger = document.querySelector('.device-switcher-trigger').getBoundingClientRect()
@@ -134,6 +134,7 @@ try {
   const remote = page.getByRole('button', { name: '切换设备，当前为Windows 工作站' })
   await remote.waitFor()
   assert.equal(await remote.getAttribute('title'), 'Windows 工作站')
+  await remote.getByRole('img', { name: 'Windows', exact: true }).waitFor()
   assert.equal(await page.getByRole('button', { name: '在新窗口打开' }).count(), 0)
   await remote.click()
   await page.getByRole('menuitem', { name: '管理设备…' }).waitFor()
@@ -178,7 +179,9 @@ try {
         assert.ok(Math.abs(rect.x - edge) < 1 && rect.x + rect.width <= 800 - safeInset, 'Windows and Linux device entries stay at the left edge and clear window buttons')
       }
       assert.ok(Math.abs(rect.height * scale - 28) < 0.1, 'titlebar control keeps its native size under UI scaling')
-      assert.equal(await entry.locator('span').evaluate(node => node.scrollWidth > node.clientWidth), true, 'long device names are truncated')
+      const icon = await entry.locator('.device-switcher-icon > svg').boundingBox()
+      assert.ok(Math.abs(icon.width * scale - 14) < 0.1 && Math.abs(icon.height * scale - 14) < 0.1, 'system icons keep their native size under UI scaling')
+      assert.equal(await entry.locator('.truncate').evaluate(node => node.scrollWidth > node.clientWidth), true, 'long device names are truncated')
     }
     await entry.focus()
     await page.keyboard.press('ArrowDown')
