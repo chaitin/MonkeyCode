@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 真实工具状态、工作台面板与隔离 DOM。
+ * [INPUT]: 真实工具状态、工作台面板、宿主能力替身与隔离 DOM。
  * [OUTPUT]: 验证纯图标工具入口、无会话标题的菜单与显式会话归属、独立勾选、不显示文件数量及数量不落盘、多工具共存、独立关闭、账号隔离、刷新恢复、对话框内排列菜单的共享状态、拖动/键盘排序、缩放与终端显式创建；预览工具上方不增加会话名或工具标题。
- * [POS]: 可组合工作台交互回归；导航按钮不作为拖动手柄，排序仍保留独立拖动与键盘入口。
+ * [POS]: 可组合工作台交互回归；Win7 关闭设计能力后菜单、导航与布局恢复均不出现画布；导航按钮不作为拖动手柄，排序仍保留独立拖动与键盘入口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
@@ -22,7 +22,7 @@ function storage(t: { after(fn: () => void): void }) {
 
 test('tools coexist, close independently, and restore by account without starting terminals', t => {
   storage(t)
-  const loader = createSourceLoader({})
+  const loader = createSourceLoader({ '@/services/host': { host: {} } })
   const { useWorkspacePanel: store } = loader.load(loader.source('features/workspace/store.ts'))
   const scope = { accountId: 'a', sessionId: 's' }, other = { accountId: 'b', sessionId: 's' }
   store.getState().restore(scope, true)
@@ -74,6 +74,73 @@ test('tools coexist, close independently, and restore by account without startin
   store.setState({ views: {} })
   store.getState().restore(scope, true)
   assert.equal(store.getState().views['a:s'].changeCount, undefined, '刷新后不恢复过期数量')
+})
+
+test('hosts without design remove saved canvases and reject canvas opens without replacing other tools', t => {
+  const data = storage(t)
+  const loader = createSourceLoader({ '@/services/host': { host: { features: { design: false } } } })
+  const { useWorkspacePanel: store } = loader.load(loader.source('features/workspace/store.ts'))
+  const scope = { accountId: 'a', sessionId: 's' }
+  data.set('monkeyai.session-ui.a:s', JSON.stringify({ workbenchPanels: ['browser', 'canvas', 'files'], workbenchLayout: 'rows' }))
+  store.getState().restore(scope, true)
+  assert.deepEqual(store.getState().views['a:s'].panels, ['browser', 'files'])
+  assert.equal(store.getState().views['a:s'].layout, 'rows')
+  assert.equal(store.getState().visible, true)
+  assert.deepEqual(JSON.parse(data.get('monkeyai.session-ui.a:s')!).workbenchPanels, ['browser', 'files'])
+  store.getState().selectFile(scope, { source: 'workspace', path: 'draft.md', mode: 'preview' })
+  const before = store.getState()
+  store.getState().showTool(scope, 'canvas')
+  store.getState().replaceTool(scope, 'files', 'canvas')
+  assert.equal(store.getState(), before, '拒绝画布时不关闭现有文件或改变选择')
+  store.setState({ views: {} })
+  store.getState().restore(scope, true)
+  assert.deepEqual(store.getState().views['a:s'].panels, ['browser', 'files'])
+  data.set('monkeyai.session-ui.legacy', JSON.stringify({ workbenchPanels: ['canvas'], workspaceOpen: true }))
+  for (const sessionId of ['legacy', 'new']) {
+    store.getState().restore({ ...scope, sessionId }, true)
+    assert.deepEqual(store.getState().views['a:' + sessionId].panels, [])
+    assert.equal(store.getState().visible, false, '旧版画布布局与设计默认布局均不留下空工作区')
+  }
+})
+
+test('hosts without design hide canvas in the tool menu, surface navigation and mounted panels', async t => {
+  const dom = createMarkdownDom()
+  const data = storage(t)
+  const { createRoot } = await import('react-dom/client')
+  const loader = createSourceLoader({
+    '@hugeicons/core-free-icons': icons,
+    'react-i18next': fakeTranslation(),
+    '@/services/host': { host: { features: { design: false } } },
+    '@/services/terminal/index.ts': { clientTerminals: { subscribe: () => () => {}, snapshot: () => false } },
+  })
+  const { useWorkspacePanel: store } = loader.load(loader.source('features/workspace/store.ts'))
+  const { WorkbenchToolButtons, WorkbenchPanels } = loader.load(loader.source('features/workspace/WorkbenchPanels.tsx'))
+  const { DesignSurfaceNavigation } = loader.load(loader.source('features/workspace/DesignSurfaceNavigation.tsx'))
+  const scope = { accountId: 'a', sessionId: 's' }
+  data.set('monkeyai.session-ui.a:s', JSON.stringify({ workbenchPanels: ['canvas', 'files'] }))
+  store.getState().restore(scope, true)
+  function Workspace() {
+    const view = store((state: any) => state.views['a:s'])
+    return React.createElement(React.Fragment, null,
+      React.createElement(WorkbenchToolButtons, { scope, sessionTitle: 's', panels: view.panels, layout: view.layout ?? 'grid',
+        onOpen: (tool: WorkbenchTool) => store.getState().showTool(scope, tool), onClose() {}, onLayoutChange() {},
+      }),
+      React.createElement(WorkbenchPanels, { scope, panels: view.panels, onClose() {}, onReorder() {}, renderPanel: (tool: WorkbenchTool) => tool,
+        renderNavigation: (tool: WorkbenchTool) => React.createElement(DesignSurfaceNavigation, { active: tool, deck: false, terminalAvailable: false, onCanvas() {}, onBrowser() {}, onWorkspace() {} }),
+      }))
+  }
+  const container = document.body.appendChild(document.createElement('div')), root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  await React.act(async () => root.render(React.createElement(Workspace)))
+  const nav = container.querySelector('nav')!
+  assert.deepEqual([...nav.querySelectorAll('button')].map(button => button.getAttribute('aria-label')), ['workspace.tabs.files', 'workspace.tabs.browser', 'workspace.tabs.changes', 'workspace.tabs.terminal'])
+  assert.equal(container.querySelector('[data-tool="canvas"]'), null)
+  await React.act(async () => container.querySelector<HTMLButtonElement>('.workbench-tool-button')!.click())
+  const items = [...document.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]')]
+  assert.deepEqual(items.map(item => item.getAttribute('aria-label')), ['workbench.browser', 'workbench.files', 'workbench.changes', 'workbench.terminal'])
+  await React.act(async () => items[0].click())
+  assert.deepEqual(store.getState().views['a:s'].panels, ['files', 'browser'])
+  assert.equal(container.querySelector('[data-tool="canvas"]'), null)
 })
 
 test('layout preferences sanitize unsupported tools and invalid split sizes', t => {

@@ -1,12 +1,13 @@
 /**
- * [INPUT]: 依赖 Zustand、WorkspaceScope、设备文件引用及会话界面偏好。
- * [OUTPUT]: 工作区状态、导航与不落盘的改动数量；只有显式打开工具才追加面板，画布内切换替换当前面板。打开目录和选择文件只改当前面板里的位置，不新开组件。排列方式按账号与会话保存，文件和目录保留来源。
+ * [INPUT]: 依赖 Zustand、宿主能力、WorkspaceScope、设备文件引用及会话界面偏好。
+ * [OUTPUT]: 工作区状态、导航、工具能力判断与不落盘的改动数量；宿主关闭设计能力时不打开或恢复画布。只有显式打开工具才追加面板，画布内切换替换当前面板。打开目录和选择文件只改当前面板里的位置，不新开组件。排列方式按账号与会话保存，文件和目录保留来源。
  * [POS]: workspace 页签、文件选择和导航状态；按账号与会话隔离内存视图。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { create } from 'zustand'
 import type { WorkspaceScope } from '@monkeyai/host-bridge'
 import type { DeviceFileRef } from '@monkeyai/protocol'
+import { host } from '@/services/host'
 import type { FileOrigin } from '@/shared/workspace-reference'
 import type { FilePosition } from '@/shared/markdown/file-reference'
 import { readSessionUiState, writeSessionUiState, type WorkbenchLayout, type WorkbenchTool } from '@/shared/session-ui-state'
@@ -43,6 +44,10 @@ export interface WorkspaceView {
 export const EMPTY_WORKSPACE: WorkspaceView = { tab: 'changes', files: null, changes: null, directory: '', changesSource: 'git', browserBackend: 'embedded', navigation: null }
 const key = (scope: WorkspaceScope) => `${scope.accountId}:${scope.sessionId}`
 
+export function supportsWorkbenchTool(tool: WorkbenchTool): boolean {
+  return tool !== 'canvas' || host.features?.design !== false
+}
+
 /** 每个会话分别记住入口、文件选择；关闭面板不清除会话中的原生浏览器和 shell。 */
 export const useWorkspacePanel = create<{
   visible: boolean
@@ -66,7 +71,8 @@ export const useWorkspacePanel = create<{
   selectBrowser(scope: WorkspaceScope, backend: BrowserBackend): void
   browse(scope: WorkspaceScope, url: string): void
 }>((set, get) => {
-  const save = (scope: WorkspaceScope, next: WorkspaceView) => {
+  const save = (scope: WorkspaceScope, view: WorkspaceView) => {
+    const next = { ...view, panels: view.panels?.filter(supportsWorkbenchTool) }
     const visible = Boolean(next.panels?.length)
     set(state => ({ visible, scope, views: { ...state.views, [key(scope)]: next } }))
     const state = { workspaceOpen: visible, workspaceTab: next.tab, browserBackend: next.browserBackend, ...(next.navigation?.url ? { browserUrl: next.navigation.url } : {}) }
@@ -75,6 +81,7 @@ export const useWorkspacePanel = create<{
   const patch = (scope: WorkspaceScope, change: Partial<WorkspaceView>) =>
     save(scope, { ...EMPTY_WORKSPACE, ...get().views[key(scope)], ...change })
   const openTool = (scope: WorkspaceScope, tool: WorkbenchTool, change: Partial<WorkspaceView> = {}) => {
+    if (!supportsWorkbenchTool(tool)) return
     const view = get().views[key(scope)]
     const panels = view?.panels ?? []
     save(scope, { ...EMPTY_WORKSPACE, ...view, ...change, panels: panels.includes(tool) ? panels : [...panels, tool] })
@@ -94,7 +101,7 @@ export const useWorkspacePanel = create<{
     showTool: (scope, tool) => { if (tool === 'canvas') openTool(scope, tool); else openTool(scope, tool, { tab: tool }) },
     closeTool: (scope, tool) => setPanels(scope, (get().views[key(scope)]?.panels ?? []).filter(id => id !== tool)),
     replaceTool: (scope, from, to) => {
-      if (from === to) return
+      if (from === to || !supportsWorkbenchTool(to)) return
       const view = get().views[key(scope)]
       const panels = view?.panels ?? []
       const next = panels.includes(to) ? panels.filter(id => id !== from) : panels.map(id => id === from ? to : id)

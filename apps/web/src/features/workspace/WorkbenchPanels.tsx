@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖显式会话归属、独立工具开关、真实面板渲染回调、终端能力、按账号/会话保存的布局与 Hugeicons 图标。
- * [OUTPUT]: 会话标题旁 28px 按钮与 16px 图标的工具菜单入口及可排序、双向缩放的多面板工作台；菜单直接从工具选项开始，不额外展示标题，五个工具独立勾选，排列选项仅在多面板时出现；预览区不额外显示会话名或工具标题，关闭不销毁内容。
+ * [INPUT]: 依赖显式会话归属、独立工具开关、真实面板渲染回调、工作区工具能力判断、终端能力、按账号/会话保存的布局与 Hugeicons 图标。
+ * [OUTPUT]: 会话标题旁 28px 按钮与 16px 图标的工具菜单入口及可排序、双向缩放的多面板工作台；菜单直接从工具选项开始，不额外展示标题，宿主支持的工具独立勾选，不挂载不支持的面板，排列选项仅在多面板时出现；预览区不额外显示会话名或工具标题，关闭不销毁内容。
  * [POS]: 工作台布局层；可注入共用五工具导航，拖拽仅由独立手柄承担；恢复布局不创建终端，不持有画布业务，显式点击终端入口才产生创建意图。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -12,7 +12,7 @@ import { AiDrawingIcon, ComputerTerminal01Icon, Folder01Icon, GitCompareIcon, Gl
 import { clientTerminals } from '@/services/terminal/index.ts'
 import { readSessionUiState, writeSessionUiState, type WorkbenchLayout, type WorkbenchTool } from '@/shared/session-ui-state'
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuGroup, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
-import { useWorkspacePanel } from './store'
+import { supportsWorkbenchTool, useWorkspacePanel } from './store'
 import './workbench.css'
 
 export const WORKBENCH_TOOLS: WorkbenchTool[] = ['browser', 'files', 'canvas', 'changes', 'terminal']
@@ -44,7 +44,7 @@ export function WorkbenchToolButtons({ scope, sessionTitle, panels, layout, onOp
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="workbench-tools-menu" aria-label={label}>
         <DropdownMenuGroup>
-          {WORKBENCH_TOOLS.map(tool => {
+          {WORKBENCH_TOOLS.filter(supportsWorkbenchTool).map(tool => {
             const open = panels.includes(tool)
             const name = t('workbench.' + tool)
             const unavailable = tool === 'terminal' && !terminal && !open
@@ -166,7 +166,7 @@ export function WorkbenchPanels({ scope, panels, onClose, onReorder, renderPanel
       event.preventDefault()
       setTracks(axis, resizeTracks(axis === 'columns' ? columnSizes : rowSizes, index, event.key === decrease ? -3 : 3))
     }} />
-  const mounted = WORKBENCH_TOOLS.filter(tool => visited.includes(tool) || panels.includes(tool))
+  const mounted = WORKBENCH_TOOLS.filter(tool => supportsWorkbenchTool(tool) && (visited.includes(tool) || panels.includes(tool)))
   return <div className="workbench" data-layout={layout} data-session-id={scope.sessionId}>
     <div className="workbench-grid-scroll"><div ref={grid} className="workbench-grid" style={{ minWidth: columns * 240 + (columns - 1) * 8, minHeight: rows * 200 + (rows - 1) * 8, gridTemplateColumns: columnSizes.map(size => `minmax(0, ${size}fr)`).join(' '), gridTemplateRows: rowSizes.map(size => `minmax(0, ${size}fr)`).join(' ') }}>
       {mounted.map(tool => {
