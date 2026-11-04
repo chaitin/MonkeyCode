@@ -16,7 +16,7 @@ OpenDesign 上游仓库：`/Users/caiqj/project/company/baizhiyun/open-design/od
 | `skills/ppt-designer/` | 历史图片流程参考 ningzimu/codex-ppt-skill；HTML 可编辑导出参考 OpenDesign `skills/html-to-pptx` 与 `apps/desktop/src/main/deck-capture.ts` | MonkeyAI 专用流程；旧图片脚本仅留作历史资料。原始技能副本未见许可证文件，发布前需核对保留部分的使用边界。 |
 | `skills/ppt-designer/assets/dom-to-pptx.bundle.js.gz`、`dom-to-pptx.LICENSE` | OpenDesign 内置的 dom-to-pptx v2.0.1 浏览器 UMD bundle | 第三方 MIT 授权；许可证随 bundle 保存，发布时须保留。 |
 | `skills/canvas-workflow/SKILL.md` | `plugins/_official/scenarios/od-new-generation/`、`od-design-refine/`；MonkeyAI 架构文档 | 重写新建、样例图仿制、Logo、海报与精修任务的执行边界和工具约束；未迁移插件 Runtime。 |
-| `skills/canvas-workflow/workflow.json` | 同上；OMA `internal/skills/workflow.go` | 将发现、参考图分析与类型路由、方向、生成、评审、修改提取为 OMA Workflow v2 的 `create`/`image`/`logo`/`refine` routes；海报与参考图制作共用 image，按内置、技能目录、外部来源动态发现专项技能并在步骤内适配，按实际编辑需要整图或分层，复用通用评审。 |
+| `skills/canvas-workflow/workflow.json` | 同上；OMA `internal/skills/workflow.go` | 将发现、参考图分析与类型路由、方向、生成、评审、修改提取为 OMA Workflow v2 的 `create`/`image`/`logo`/`refine` routes；海报与参考图制作共用 image，需要查找专项技能时先用 SkillSearch，找不到再搜索相关 skill 并在步骤内适配，按实际编辑需要整图或分层，复用通用评审。 |
 | `skills/reference-image-style/SKILL.md` | MonkeyAI 产品设计决策 | 为样例图仿制提取可执行的风格证据、内容结构和图片类型；要求区分底图内容与独立文字层。 |
 | `skills/design-discovery/SKILL.md` | `apps/daemon/src/prompts/discovery.ts`、`core-slim.ts` | 提取“只问阻塞问题”和参考资料优先。 |
 | `skills/visual-direction/SKILL.md` | `plugins/_official/atoms/direction-picker/`、`apps/daemon/src/prompts/directions.ts` | 提取先收敛、显式请求时才发散的原则。 |

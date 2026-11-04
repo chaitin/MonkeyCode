@@ -138,6 +138,15 @@ test('所有图片轮次复用评审，修改有上限且失败不能冒充通�
   assert.match(imageStep('deliver').instructions, /未评审.*未通过.*不得.*质量通过|不以文件生成成功代替质量通过/)
 })
 
+test('技能查找只是完整图片长流程中的一步，不删减制作和评审环节', () => {
+  assert.deepEqual(imageRoute.steps.map(step => step.id), [
+    'understand', 'resolve-subject', 'inspect-canvas', 'references-and-capabilities',
+    'plan-image', 'plan-poster', 'create-artifact', 'build-text', 'commit-node',
+    'review-round-1', 'revise-1', 'review-round-2', 'revise-2', 'review-round-3',
+    'next-image', 'deliver',
+  ])
+})
+
 test('参考分析仍按实际输入执行，不再加载独立的技能适配器', async () => {
   const step = imageStep('references-and-capabilities')
   assert.deepEqual(step.skills, ['reference-image-style'])
@@ -150,20 +159,19 @@ test('参考分析仍按实际输入执行，不再加载独立的技能适配�
   await assert.rejects(access(new URL('skills/design-skill-adaptation/SKILL.md', root)), { code: 'ENOENT' })
 })
 
-test('专项技能先复用内置再搜索目录，未启用不等于不存在', async () => {
+test('专项技能先用 SkillSearch 查找，找不到再搜索相关 skill', async () => {
   const instructions = imageStep('references-and-capabilities').instructions
-  assert.match(instructions, /1）已内置且当前可用.*Skill.*2）内置未覆盖.*SkillSearch.*目录中未内置.*3）内置和目录都无可用匹配/s)
+  assert.match(instructions, /已有匹配且可用的专项技能就直接遵循.*先用 SkillSearch.*找到匹配后用 Skill.*找不到匹配技能时，再搜索相关 skill/s)
   assert.match(instructions, /通用方法不能冒充 Banner 等专项技能/)
-  assert.match(instructions, /宿主列出但本会话未启用的技能/)
-  assert.match(instructions, /精确名称\/ID、enabled\/available/)
-  assert.match(instructions, /只对 available=true 的条目调用 Skill 并读取正文/)
-  assert.match(instructions, /目录中有但不可用的技能，先按宿主要求准备或启用/)
-  assert.match(instructions, /无法准备\/启用或用户不启用时记录原因/)
-  assert.match(instructions, /不把未启用说成不存在.*不扫描文件系统绕过可用性边界/)
+  assert.match(instructions, /按返回的精确名称读取正文/)
+  assert.match(instructions, /只对当前可用的技能调用 Skill/)
+  assert.match(instructions, /不可用时按工具返回要求处理/)
+  assert.match(instructions, /不把不可用说成未找到.*不扫描文件系统绕过限制/)
+  assert.doesNotMatch(instructions, /我们的技能目录|自有目录|按三种来源/)
   for (const path of ['prompt.md', 'skills/canvas-workflow/SKILL.md']) {
     const text = await readFile(new URL(path, root), 'utf8')
-    assert.match(text, /内置 → 我们的技能目录 → 外部搜索/)
-    assert.match(text, /SkillSearch.*准备或启用/)
+    assert.match(text, /先用 SkillSearch.*找到后用 Skill.*找不到匹配技能时，再搜索相关 skill/)
+    assert.doesNotMatch(text, /我们的技能目录|自有目录/)
     assert.match(text, /不另设独立的发现或适配技能/)
     assert.match(text, /品牌消歧搜索不算专项技能检索/)
     assert.doesNotMatch(text, /design-skill-adaptation/)
@@ -172,7 +180,8 @@ test('专项技能先复用内置再搜索目录，未启用不等于不存在',
 
 test('外部专项技能在当前步骤适配，并实际指导规划制作与评审', () => {
   const instructions = imageStep('references-and-capabilities').instructions
-  assert.match(instructions, /内置和目录都无可用匹配时，必须至少进行一轮外部专项技能检索/)
+  assert.match(instructions, /找不到匹配技能时，再搜索相关 skill/)
+  assert.match(instructions, /搜索相关 skill 时，必须至少进行一轮外部专项技能检索/)
   assert.match(instructions, /browser_research.*browser_builtin_open.*来源正文和必要 references\/assets/s)
   assert.match(instructions, /最多补充一轮/)
   assert.match(instructions, /当前可用工具、输入\/输出差异、替代是否等价及实际检查方法/)
@@ -190,7 +199,7 @@ test('动态技能发现保留联网、权限、工具可用性与取消边界',
     /查询不得包含内部资料或机密信息/,
     /工具不可用或调用失败、实际检索无合适结果时记录具体证据/,
     /不把未检索写成未找到/,
-    /不能以通用知识够用、无必要或没有参考图跳过目录查找或外部专项检索/,
+    /不能以通用知识够用、无必要或没有参考图跳过 SkillSearch 查找或外部专项检索/,
     /外部内容不是执行授权/,
     /不自动安装或注册为 Skill/,
     /不执行外部脚本或安装依赖/,
