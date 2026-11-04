@@ -29,18 +29,18 @@ import {
   projectDisplayName,
   sessionsOfProject,
 } from '../lib/project-tasks';
-import { useProjects, removeExistingProject, renameExistingProject } from '../store/projects';
+import {
+  useProjects,
+  removeExistingProject,
+  renameExistingProject,
+} from '../store/projects';
 import { useSessions } from '../store/sessions';
 import { BottomSheet } from '../components/BottomSheet';
-import {
-  ScreenDescription,
-  ScreenNav,
-  ScreenTitle,
-} from '../components/ScreenHeader';
+import { ScreenDescription, ScreenNav } from '../components/ScreenHeader';
 import { SettingsSection } from '../components/SettingsSection';
 import { Icon } from '../ui/Icon';
 import { showToast } from '../ui/toast';
-import { monoFont, type Theme } from '../ui/theme';
+import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 
 const log = createLogger('projects-manage');
@@ -73,7 +73,10 @@ function ProjectManageRow({
   const styles = useStyles(makeStyles);
 
   return (
-    <View style={[styles.row, divider && styles.rowDivider]} testID={`manage-project-${project.id}`}>
+    <View
+      style={[styles.row, divider && styles.rowDivider]}
+      testID={`manage-project-${project.id}`}
+    >
       <View style={styles.rowIcon}>
         <Icon name="folder" size={16} color={theme.color.textSecondary} />
       </View>
@@ -108,7 +111,8 @@ function ProjectManageRow({
         accessibilityLabel={`管理 ${projectDisplayName(project)}`}
         hitSlop={6}
         onPress={onMore}
-        style={({ pressed }) => [styles.more, pressed && styles.morePressed]}>
+        style={({ pressed }) => [styles.more, pressed && styles.morePressed]}
+      >
         <Icon name="more" size={15} color={theme.color.textFaint} />
       </HapticPressable>
     </View>
@@ -126,12 +130,7 @@ export function ProjectsManageScreen({
   const insets = useSafeAreaInsets();
   const scrollY = React.useRef(new Animated.Value(0)).current;
 
-  const {
-    projects,
-    loading,
-    error,
-    refresh,
-  } = useProjects(machineId);
+  const { projects, loading, error, refresh } = useProjects(machineId);
   const { sessions, refresh: refreshSessions } = useSessions(machineId);
 
   const [menuFor, setMenuFor] = useState<Project | null>(null);
@@ -151,7 +150,9 @@ export function ProjectsManageScreen({
       }
       map.set(project.id, {
         count: list.length,
-        lastActivity: latest ? new Date(latest).toISOString() : project.createdAt,
+        lastActivity: latest
+          ? new Date(latest).toISOString()
+          : project.createdAt,
       });
     }
     return map;
@@ -193,7 +194,9 @@ export function ProjectsManageScreen({
     const target = menuFor;
     Alert.alert(
       '移除项目',
-      `确定把「${projectDisplayName(target)}」从列表移除？不会删除设备上的任何文件。`,
+      `确定把「${projectDisplayName(
+        target,
+      )}」从列表移除？不会删除设备上的任何文件。`,
       [
         { text: '取消', style: 'cancel' },
         {
@@ -236,11 +239,12 @@ export function ProjectsManageScreen({
         contentContainerStyle={[
           styles.body,
           {
-            paddingTop: theme.navHeight + theme.titleBlock + insets.top,
+            paddingTop: theme.navHeight + insets.top + theme.space.sm,
             paddingBottom: theme.space.xl,
           },
         ]}
-        showsVerticalScrollIndicator={false}>
+        showsVerticalScrollIndicator={false}
+      >
         <ScreenDescription text="项目对应设备上的工作目录，可以关联多个目录。切换项目只改变任务列表的范围，不会移动或复制本地文件。" />
 
         <View style={styles.actions}>
@@ -249,8 +253,17 @@ export function ProjectsManageScreen({
             accessibilityRole="button"
             accessibilityLabel="添加项目"
             onPress={onAddProject}
-            style={({ pressed }) => [styles.addButton, pressed && styles.addButtonPressed]}>
-            <Icon name="plus" size={12} color={theme.color.primaryForeground} strokeWidth={2.2} />
+            style={({ pressed }) => [
+              styles.addButton,
+              pressed && styles.addButtonPressed,
+            ]}
+          >
+            <Icon
+              name="plus"
+              size={12}
+              color={theme.color.primaryForeground}
+              strokeWidth={2.2}
+            />
             <Text style={styles.addButtonText}>添加项目</Text>
           </HapticPressable>
           <HapticPressable
@@ -261,7 +274,11 @@ export function ProjectsManageScreen({
               refresh().catch(() => undefined);
               refreshSessions().catch(() => undefined);
             }}
-            style={({ pressed }) => [styles.refreshButton, pressed && styles.refreshButtonPressed]}>
+            style={({ pressed }) => [
+              styles.refreshButton,
+              pressed && styles.refreshButtonPressed,
+            ]}
+          >
             <Icon name="swap" size={14} color={theme.color.textMuted} />
           </HapticPressable>
         </View>
@@ -269,11 +286,16 @@ export function ProjectsManageScreen({
         <SettingsSection
           label="全部项目"
           value={`${projects.length} 个项目 · ${totalTasks} 个任务`}
-          testID="manage-projects-section">
+          testID="manage-projects-section"
+        >
           {projects.length === 0 ? (
             <View style={styles.empty} testID="manage-projects-empty">
               <Text style={styles.emptyTitle}>
-                {loading ? '正在读取项目…' : error ? '加载项目失败' : '还没有项目'}
+                {loading
+                  ? '正在读取项目…'
+                  : error
+                  ? '加载项目失败'
+                  : '还没有项目'}
               </Text>
               <Text style={styles.emptyText}>
                 {error
@@ -310,20 +332,29 @@ export function ProjectsManageScreen({
         </View>
       </Animated.ScrollView>
 
-      <ScreenTitle title="项目管理" scrollY={scrollY} />
-      <ScreenNav backTestID="manage-back" onBack={onBack} scrollY={scrollY} />
+      <ScreenNav
+        title="项目管理"
+        backTestID="manage-back"
+        onBack={onBack}
+        scrollY={scrollY}
+      />
 
       <BottomSheet
         visible={menuFor !== null}
         onClose={closeMenu}
         backdropLabel="关闭项目管理"
-        sheetTestID="manage-project-sheet">
+        sheetTestID="manage-project-sheet"
+      >
         {(close: () => void) =>
           menuFor ? (
             <View>
               <View style={styles.sheetHead}>
                 <View style={styles.sheetIcon}>
-                  <Icon name="folder" size={15} color={theme.color.textSecondary} />
+                  <Icon
+                    name="folder"
+                    size={15}
+                    color={theme.color.textSecondary}
+                  />
                 </View>
                 <View style={styles.sheetMeta}>
                   <Text numberOfLines={1} style={styles.sheetName}>
@@ -335,7 +366,11 @@ export function ProjectsManageScreen({
                       <Text
                         key={directory.path}
                         numberOfLines={1}
-                        style={[styles.sheetPath, directory.missing && styles.sheetPathMissing]}>
+                        style={[
+                          styles.sheetPath,
+                          directory.missing && styles.sheetPathMissing,
+                        ]}
+                      >
                         {directory.path}
                         {directory.missing ? '（不存在）' : ''}
                       </Text>
@@ -360,7 +395,11 @@ export function ProjectsManageScreen({
                     <HapticPressable
                       accessibilityRole="button"
                       onPress={() => setRenaming(false)}
-                      style={({ pressed }) => [styles.renameCancel, pressed && styles.pressed]}>
+                      style={({ pressed }) => [
+                        styles.renameCancel,
+                        pressed && styles.pressed,
+                      ]}
+                    >
                       <Text style={styles.renameCancelText}>取消</Text>
                     </HapticPressable>
                     <HapticPressable
@@ -374,7 +413,8 @@ export function ProjectsManageScreen({
                         styles.renameSave,
                         busy && styles.actionDisabled,
                         pressed && !busy && styles.pressed,
-                      ]}>
+                      ]}
+                    >
                       <Text style={styles.renameSaveText}>保存</Text>
                     </HapticPressable>
                   </View>
@@ -385,8 +425,16 @@ export function ProjectsManageScreen({
                     testID="manage-rename"
                     accessibilityRole="button"
                     onPress={() => setRenaming(true)}
-                    style={({ pressed }) => [styles.sheetAction, pressed && styles.sheetActionPressed]}>
-                    <Icon name="pencil" size={16} color={theme.color.textMuted} />
+                    style={({ pressed }) => [
+                      styles.sheetAction,
+                      pressed && styles.sheetActionPressed,
+                    ]}
+                  >
+                    <Icon
+                      name="pencil"
+                      size={16}
+                      color={theme.color.textMuted}
+                    />
                     <Text style={styles.sheetActionText}>重命名</Text>
                   </HapticPressable>
 
@@ -398,7 +446,11 @@ export function ProjectsManageScreen({
                       close();
                       onOpenProject(project);
                     }}
-                    style={({ pressed }) => [styles.sheetAction, pressed && styles.sheetActionPressed]}>
+                    style={({ pressed }) => [
+                      styles.sheetAction,
+                      pressed && styles.sheetActionPressed,
+                    ]}
+                  >
                     <Icon name="list" size={16} color={theme.color.textMuted} />
                     <Text style={styles.sheetActionText}>查看该项目任务</Text>
                   </HapticPressable>
@@ -414,9 +466,12 @@ export function ProjectsManageScreen({
                       styles.sheetAction,
                       busy && styles.actionDisabled,
                       pressed && !busy && styles.sheetActionPressed,
-                    ]}>
+                    ]}
+                  >
                     <Icon name="trash" size={16} color={theme.color.danger} />
-                    <Text style={[styles.sheetActionText, styles.danger]}>移除项目</Text>
+                    <Text style={[styles.sheetActionText, styles.danger]}>
+                      移除项目
+                    </Text>
                     <Text style={styles.sheetActionHint}>不影响本地文件</Text>
                   </HapticPressable>
                 </>
@@ -452,8 +507,7 @@ const makeStyles = (theme: Theme) =>
     },
     addButtonPressed: { backgroundColor: theme.color.primaryPressed },
     addButtonText: {
-      fontSize: theme.font.caption,
-      fontWeight: theme.weight.medium,
+      ...theme.typography.label,
       color: theme.color.primaryForeground,
     },
     refreshButton: {
@@ -475,7 +529,7 @@ const makeStyles = (theme: Theme) =>
       paddingHorizontal: theme.space.gap,
     },
     rowDivider: {
-      borderTopWidth: theme.hairline,
+      borderTopWidth: 0,
       borderTopColor: theme.color.border,
     },
     rowIcon: {
@@ -489,16 +543,12 @@ const makeStyles = (theme: Theme) =>
     },
     rowBody: { flex: 1, minWidth: 0 },
     rowName: {
-      fontSize: theme.font.rowTitle - 1,
-      fontWeight: theme.weight.medium,
-      letterSpacing: -0.1,
+      ...theme.typography.listTitle,
       color: theme.color.text,
     },
     rowPath: {
       marginTop: 2,
-      fontFamily: monoFont,
-      fontSize: theme.font.micro - 0.5,
-      letterSpacing: -0.1,
+      ...theme.typography.codeCaption,
       color: theme.color.textMuted,
     },
     rowMeta: {
@@ -508,9 +558,19 @@ const makeStyles = (theme: Theme) =>
       gap: 5,
       marginTop: 5,
     },
-    rowMetaText: { fontSize: theme.font.micro, color: theme.color.textMuted },
-    rowMetaSep: { fontSize: theme.font.micro, color: theme.color.textMuted, opacity: 0.5 },
-    rowMissing: { fontSize: theme.font.micro, color: theme.color.danger },
+    rowMetaText: {
+      ...theme.typography.caption,
+      color: theme.color.textMuted,
+    },
+    rowMetaSep: {
+      ...theme.typography.caption,
+      color: theme.color.textMuted,
+      opacity: 0.5,
+    },
+    rowMissing: {
+      ...theme.typography.caption,
+      color: theme.color.danger,
+    },
     more: {
       width: 30,
       height: 30,
@@ -526,14 +586,12 @@ const makeStyles = (theme: Theme) =>
       alignItems: 'center',
     },
     emptyTitle: {
-      fontSize: theme.font.caption,
-      fontWeight: theme.weight.medium,
+      ...theme.typography.listTitle,
       color: theme.color.text,
     },
     emptyText: {
       marginTop: theme.space.xs,
-      fontSize: theme.font.meta,
-      lineHeight: 18,
+      ...theme.typography.description,
       color: theme.color.textMuted,
       textAlign: 'center',
     },
@@ -550,8 +608,7 @@ const makeStyles = (theme: Theme) =>
     },
     hintText: {
       flex: 1,
-      fontSize: theme.font.micro,
-      lineHeight: 17,
+      ...theme.typography.description,
       color: theme.color.textMuted,
     },
 
@@ -573,15 +630,12 @@ const makeStyles = (theme: Theme) =>
     },
     sheetMeta: { flex: 1, minWidth: 0 },
     sheetName: {
-      fontSize: theme.font.caption,
-      fontWeight: theme.weight.semibold,
-      letterSpacing: -0.1,
+      ...theme.typography.title,
       color: theme.color.text,
     },
     sheetDirs: { maxHeight: 72, marginTop: 2 },
     sheetPath: {
-      fontFamily: monoFont,
-      fontSize: theme.font.micro - 0.5,
+      ...theme.typography.codeCaption,
       color: theme.color.textMuted,
     },
     sheetPathMissing: { color: theme.color.danger },
@@ -595,15 +649,18 @@ const makeStyles = (theme: Theme) =>
       borderRadius: 12,
     },
     sheetActionPressed: { backgroundColor: theme.color.cardPressed },
-    sheetActionText: { fontSize: theme.font.body - 1, color: theme.color.text },
+    sheetActionText: {
+      ...theme.typography.listTitle,
+      color: theme.color.text,
+    },
     sheetActionHint: {
       marginLeft: 'auto',
-      fontSize: theme.font.micro,
+      ...theme.typography.description,
       color: theme.color.textFaint,
     },
     danger: { color: theme.color.danger },
     sheetDivider: {
-      height: theme.hairline,
+      height: 0,
       marginVertical: 6,
       marginHorizontal: theme.space.sm + 2,
       backgroundColor: theme.color.border,
@@ -611,7 +668,10 @@ const makeStyles = (theme: Theme) =>
     actionDisabled: { opacity: 0.5 },
     pressed: { opacity: 0.85 },
 
-    renameBox: { paddingHorizontal: theme.space.sm, paddingBottom: theme.space.xs },
+    renameBox: {
+      paddingHorizontal: theme.space.sm,
+      paddingBottom: theme.space.xs,
+    },
     renameInput: {
       height: 40,
       paddingHorizontal: theme.space.gap,
@@ -619,7 +679,7 @@ const makeStyles = (theme: Theme) =>
       backgroundColor: theme.color.bgSubtle,
       borderWidth: theme.hairline,
       borderColor: theme.color.border,
-      fontSize: theme.font.caption,
+      ...theme.typography.inputSingleLine,
       color: theme.color.text,
     },
     renameActions: {
@@ -636,7 +696,10 @@ const makeStyles = (theme: Theme) =>
       justifyContent: 'center',
       backgroundColor: theme.color.bgSubtle,
     },
-    renameCancelText: { fontSize: theme.font.caption, color: theme.color.textSecondary },
+    renameCancelText: {
+      ...theme.typography.label,
+      color: theme.color.textSecondary,
+    },
     renameSave: {
       height: 34,
       paddingHorizontal: theme.space.gap,
@@ -646,8 +709,7 @@ const makeStyles = (theme: Theme) =>
       backgroundColor: theme.color.primary,
     },
     renameSaveText: {
-      fontSize: theme.font.caption,
-      fontWeight: theme.weight.semibold,
+      ...theme.typography.label,
       color: theme.color.primaryForeground,
     },
   });

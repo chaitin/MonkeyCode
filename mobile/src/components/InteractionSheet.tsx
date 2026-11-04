@@ -106,13 +106,15 @@ export function PermissionCard({
                 primary && styles.optionPrimary,
                 destructive && styles.optionDanger,
                 pressed && styles.pressed,
-              ]}>
+              ]}
+            >
               <Text
                 style={[
                   styles.optionText,
                   primary && styles.optionTextOnPrimary,
                   destructive && styles.optionTextOnDanger,
-                ]}>
+                ]}
+              >
                 {option.name}
               </Text>
               {forever ? (
@@ -122,7 +124,8 @@ export function PermissionCard({
                     styles.optionTag,
                     primary && styles.optionTextOnPrimary,
                     destructive && styles.optionTextOnDanger,
-                  ]}>
+                  ]}
+                >
                   之后不再询问
                 </Text>
               ) : null}
@@ -135,7 +138,8 @@ export function PermissionCard({
         accessibilityRole="button"
         testID="permission-cancel"
         onPress={onCancel}
-        style={({ pressed }) => [styles.cancel, pressed && styles.pressed]}>
+        style={({ pressed }) => [styles.cancel, pressed && styles.pressed]}
+      >
         <Text style={styles.cancelText}>暂不处理</Text>
       </HapticPressable>
     </CardShell>
@@ -187,7 +191,10 @@ export function QuestionCard({
     (index: number, label: string, multi: boolean) => {
       if (!multi) {
         // 单选：直接替换这一题的选择。用当前表算，不依赖异步的 setState 结果
-        const picked: Record<number, string[]> = { ...selected, [index]: [label] };
+        const picked: Record<number, string[]> = {
+          ...selected,
+          [index]: [label],
+        };
         setSelected(picked);
         // 单题单选：这一下就是完整答案，直接交出去
         if (singleShot) emit(picked);
@@ -227,7 +234,8 @@ export function QuestionCard({
               第一题不再加上边距：卡片顶部那行标签去掉后，
               它自己的 marginTop 会和卡片的 padding 叠成一条空带。
             */
-            style={[styles.question, index === 0 && styles.questionFirst]}>
+            style={[styles.question, index === 0 && styles.questionFirst]}
+          >
             <View style={styles.questionHead}>
               <Text style={styles.questionHeader}>
                 {question.header || `问题 ${index + 1}`}
@@ -243,22 +251,28 @@ export function QuestionCard({
                 return (
                   <HapticPressable
                     key={option.label}
-                    accessibilityRole={question.multiSelect ? 'checkbox' : 'radio'}
+                    accessibilityRole={
+                      question.multiSelect ? 'checkbox' : 'radio'
+                    }
                     accessibilityState={{ checked: active }}
                     testID={`question-option-${index}-${option.label}`}
-                    onPress={() => pick(index, option.label, question.multiSelect)}
+                    onPress={() =>
+                      pick(index, option.label, question.multiSelect)
+                    }
                     style={({ pressed }) => [
                       styles.option,
                       styles.choice,
                       active && styles.optionPrimary,
                       pressed && styles.pressed,
-                    ]}>
+                    ]}
+                  >
                     <View style={styles.choiceBody}>
                       <Text
                         style={[
                           styles.optionText,
                           active && styles.optionTextOnPrimary,
-                        ]}>
+                        ]}
+                      >
                         {option.label}
                       </Text>
                       {option.description ? (
@@ -266,7 +280,8 @@ export function QuestionCard({
                           style={[
                             styles.optionHint,
                             active && styles.optionTextOnPrimary,
-                          ]}>
+                          ]}
+                        >
                           {option.description}
                         </Text>
                       ) : null}
@@ -297,12 +312,14 @@ export function QuestionCard({
             styles.submit,
             !allAnswered && styles.submitDisabled,
             pressed && styles.pressed,
-          ]}>
+          ]}
+        >
           <Text
             style={[
               styles.submitText,
               !allAnswered && styles.submitTextDisabled,
-            ]}>
+            ]}
+          >
             {allAnswered ? '提交回答' : '每题选一项后提交'}
           </Text>
         </HapticPressable>
@@ -312,7 +329,8 @@ export function QuestionCard({
         accessibilityRole="button"
         testID="question-cancel"
         onPress={onCancel}
-        style={({ pressed }) => [styles.cancel, pressed && styles.pressed]}>
+        style={({ pressed }) => [styles.cancel, pressed && styles.pressed]}
+      >
         <Text style={styles.cancelText}>暂不处理</Text>
       </HapticPressable>
     </CardShell>
@@ -390,22 +408,16 @@ const makeStyles = (theme: Theme) =>
       backgroundColor: theme.color.warning,
     },
     tag: {
-      fontSize: theme.font.micro,
-      fontWeight: theme.weight.medium,
-      letterSpacing: 0.7,
+      ...theme.typography.section,
       color: theme.color.textMuted,
     },
     title: {
-      fontSize: theme.font.rowTitle + 0.5,
-      lineHeight: 21,
-      fontWeight: theme.weight.medium,
-      letterSpacing: -0.2,
+      ...theme.typography.title,
       color: theme.color.text,
     },
     hint: {
       marginTop: theme.space.xs + 1,
-      fontSize: theme.font.caption,
-      lineHeight: 19,
+      ...theme.typography.description,
       color: theme.color.textMuted,
     },
     question: { marginTop: theme.space.md },
@@ -416,19 +428,16 @@ const makeStyles = (theme: Theme) =>
       justifyContent: 'space-between',
     },
     questionHeader: {
-      fontSize: theme.font.micro,
-      fontWeight: theme.weight.medium,
-      letterSpacing: 0.7,
+      ...theme.typography.section,
       color: theme.color.textMuted,
     },
     questionBadge: {
-      fontSize: theme.font.micro,
+      ...theme.typography.caption,
       color: theme.color.textFaint,
     },
     questionText: {
       marginTop: theme.space.xs,
-      fontSize: theme.font.body,
-      lineHeight: theme.lineHeight.body,
+      ...theme.typography.body,
       color: theme.color.text,
     },
     actions: { marginTop: theme.space.gap - 2, gap: theme.space.sm },
@@ -451,8 +460,7 @@ const makeStyles = (theme: Theme) =>
     */
     optionDanger: { backgroundColor: theme.color.dangerBg },
     optionText: {
-      fontSize: theme.font.caption + 0.5,
-      fontWeight: theme.weight.medium,
+      ...theme.typography.listTitle,
       color: theme.color.text,
     },
     /* 主色按钮上的字走 primaryForeground：深色主题的主色是近白 */
@@ -460,13 +468,12 @@ const makeStyles = (theme: Theme) =>
     optionTextOnDanger: { color: theme.color.danger },
     optionTag: {
       marginTop: 2,
-      fontSize: theme.font.micro,
+      ...theme.typography.caption,
       color: theme.color.textMuted,
     },
     optionHint: {
       marginTop: 3,
-      fontSize: theme.font.micro + 1,
-      lineHeight: 17,
+      ...theme.typography.description,
       color: theme.color.textMuted,
     },
     submit: {
@@ -478,8 +485,7 @@ const makeStyles = (theme: Theme) =>
     },
     submitDisabled: { backgroundColor: theme.color.cardPressed },
     submitText: {
-      fontSize: theme.font.caption + 0.5,
-      fontWeight: theme.weight.semibold,
+      ...theme.typography.label,
       color: theme.color.primaryForeground,
     },
     submitTextDisabled: { color: theme.color.textFaint },
@@ -489,14 +495,13 @@ const makeStyles = (theme: Theme) =>
       alignItems: 'center',
     },
     cancelText: {
-      fontSize: theme.font.micro + 1,
+      ...theme.typography.label,
       color: theme.color.textMuted,
     },
     answeredRow: { marginTop: theme.space.sm },
     answer: {
       marginTop: 2,
-      fontSize: theme.font.caption,
-      fontWeight: theme.weight.medium,
+      ...theme.typography.description,
       color: theme.color.text,
     },
     pressed: { opacity: 0.82 },

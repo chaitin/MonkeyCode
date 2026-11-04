@@ -5,8 +5,9 @@
  * [PROTOCOL]: 视觉对照原型 7323bc6f；登录顺序由 src/auth/login-flow 统一定义。
  */
 
-jest.mock('react-native-safe-area-context', () =>
-  require('react-native-safe-area-context/jest/mock').default,
+jest.mock(
+  'react-native-safe-area-context',
+  () => require('react-native-safe-area-context/jest/mock').default,
 );
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest'),
@@ -62,6 +63,16 @@ async function render(
       <IntroScreen onSignedIn={onSignedIn} service={service} />,
     );
   });
+  // These cases exercise the retained address flow, reached by the private gesture.
+  await ReactTestRenderer.act(async () => {
+    tree.root
+      .find(
+        node =>
+          node.props.testID === 'intro-scan-login' &&
+          typeof node.props.onLongPress === 'function',
+      )
+      .props.onLongPress();
+  });
   return tree;
 }
 
@@ -81,7 +92,9 @@ function continueButton(tree: ReactTestRenderer.ReactTestRenderer) {
   );
 }
 
-async function tapContinue(tree: ReactTestRenderer.ReactTestRenderer): Promise<void> {
+async function tapContinue(
+  tree: ReactTestRenderer.ReactTestRenderer,
+): Promise<void> {
   await ReactTestRenderer.act(async () => {
     continueButton(tree).props.onPress();
     await Promise.resolve();
@@ -104,11 +117,17 @@ describe('IntroScreen 文案与结构', () => {
     expect(all).toContain('企业级 AI 办公工作台');
 
     expect(all).toContain('危险操作，先问你一句');
-    expect(all).toContain('改文件、跑命令之前都会弹出来确认，授权范围你说了算。');
+    expect(all).toContain(
+      '改文件、跑命令之前都会弹出来确认，授权范围你说了算。',
+    );
     expect(all).toContain('任务跑在电脑，手机只管看');
-    expect(all).toContain('手机连上团队的工作机，长任务在桌面继续跑，进度随时看。');
+    expect(all).toContain(
+      '手机连上团队的工作机，长任务在桌面继续跑，进度随时看。',
+    );
     expect(all).toContain('一台手机，多个服务器');
-    expect(all).toContain('团队机器和公司中继都能登录，随时切换，任务跟着账号走。');
+    expect(all).toContain(
+      '团队机器和公司中继都能登录，随时切换，任务跟着账号走。',
+    );
 
     for (const key of ['confirm', 'remote', 'multi']) {
       expect(

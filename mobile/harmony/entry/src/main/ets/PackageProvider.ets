@@ -52,6 +52,11 @@ import FileTransferPackage from './filetransfer/FileTransferPackage';
 */
 import MonkeySystemBarsPackage from './systembars/MonkeySystemBarsPackage';
 import NativeNavigationPackage from './navigation/NativeNavigationPackage';
+/*
+  扫码配对：系统相机拍照 + Image Kit 读像素，识别在 JS 侧用 jsQR 完成。
+  相机不是配对的前置条件，模块不可用时 JS 会退到系统相机深链或粘贴链接。
+*/
+import MonkeyQrScannerPackage from './qrscanner/MonkeyQrScannerPackage';
 
 export function getRNOHPackages(ctx: RNPackageContext): RNOHPackage[] {
   return [
@@ -65,5 +70,6 @@ export function getRNOHPackages(ctx: RNPackageContext): RNOHPackage[] {
     new FileTransferPackage(ctx),
     new MonkeySystemBarsPackage(ctx),
     new NativeNavigationPackage(ctx),
+    new MonkeyQrScannerPackage(ctx),
   ];
 }

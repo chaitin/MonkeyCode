@@ -5,7 +5,12 @@
  * [PROTOCOL]: 分组规则见 src/lib/accounts.ts 头部。
  */
 
-import { avatarText, groupAccounts, hostKeyOf } from '../src/lib/accounts';
+import {
+  avatarText,
+  groupAccounts,
+  hostKeyOf,
+  labelAccountGroups,
+} from '../src/lib/accounts';
 import { relativeFromMs } from '../src/lib/time';
 import type { AccountSummary } from '../src/services';
 
@@ -36,7 +41,9 @@ describe('hostKeyOf', () => {
 
   it('保留端口：不同端口的服务是不同后端', () => {
     expect(hostKeyOf('http://localhost:8080')).toBe('localhost:8080');
-    expect(hostKeyOf('http://localhost:8080')).not.toBe(hostKeyOf('http://localhost:9090'));
+    expect(hostKeyOf('http://localhost:8080')).not.toBe(
+      hostKeyOf('http://localhost:9090'),
+    );
   });
 
   it('丢掉路径与查询串', () => {
@@ -76,8 +83,16 @@ describe('groupAccounts', () => {
 
   it('不同 host 分成多组，按最近使用倒序', () => {
     const groups = groupAccounts([
-      account({ accountKey: 'old', serverUrl: 'https://old.com', lastUsedAt: NOW - 86_400_000 }),
-      account({ accountKey: 'new', serverUrl: 'https://new.com', lastUsedAt: NOW }),
+      account({
+        accountKey: 'old',
+        serverUrl: 'https://old.com',
+        lastUsedAt: NOW - 86_400_000,
+      }),
+      account({
+        accountKey: 'new',
+        serverUrl: 'https://new.com',
+        lastUsedAt: NOW,
+      }),
     ]);
     expect(groups.map(group => group.host)).toEqual(['new.com', 'old.com']);
   });
@@ -88,7 +103,11 @@ describe('groupAccounts', () => {
       account({ accountKey: 'b', userId: 'u2', lastUsedAt: NOW }),
       account({ accountKey: 'c', userId: 'u3', lastUsedAt: NOW - 500 }),
     ]);
-    expect(groups[0].accounts.map(item => item.accountKey)).toEqual(['b', 'c', 'a']);
+    expect(groups[0].accounts.map(item => item.accountKey)).toEqual([
+      'b',
+      'c',
+      'a',
+    ]);
   });
 
   it('组的 lastUsedAt 取组内最新值', () => {
@@ -147,5 +166,42 @@ describe('relativeFromMs', () => {
     expect(relativeFromMs(0, NOW)).toBe('');
     expect(relativeFromMs(Number.NaN, NOW)).toBe('');
     expect(relativeFromMs(-1, NOW)).toBe('');
+  });
+});
+
+describe('团队名称分组标题', () => {
+  it('同一服务器的多个账号只显示团队名，不增加 host', () => {
+    const groups = groupAccounts([
+      account({ serverUrl: 'https://team.test' }),
+      account({ accountKey: 'other', serverUrl: 'http://team.test' }),
+    ]);
+    expect(
+      labelAccountGroups(groups, { 'team.test': '研发团队' }).map(
+        group => group.label,
+      ),
+    ).toEqual(['研发团队']);
+  });
+  it('同名团队在不同服务器才附加 host，保留端口', () => {
+    const groups = groupAccounts([
+      account({ serverUrl: 'https://one.test' }),
+      account({ serverUrl: 'https://two.test:8443' }),
+      account({ serverUrl: 'https://three.test' }),
+    ]);
+    expect(
+      labelAccountGroups(groups, {
+        'one.test': '研发',
+        'two.test:8443': '研发',
+        'three.test': '设计',
+      }).map(group => group.label),
+    ).toEqual(['研发 (one.test)', '研发 (two.test:8443)', '设计']);
+  });
+  it('缺失或空白团队名退回 host', () => {
+    const groups = groupAccounts([
+      account({ serverUrl: 'https://unknown.test' }),
+    ]);
+    expect(labelAccountGroups(groups, {})[0].label).toBe('unknown.test');
+    expect(labelAccountGroups(groups, { 'unknown.test': '  ' })[0].label).toBe(
+      'unknown.test',
+    );
   });
 });

@@ -511,28 +511,46 @@ export function kToTokens(text: string): number {
 export const OUTPUT_PRESETS = [8, 16, 32, 64, 128, 200, 400, 1000] as const;
 
 /** 本地校验：返回第一条中文错误，全部通过返回 null。 */
+export interface ModelDraftIssue {
+  field: keyof ModelDraft;
+  message: string;
+}
+
+export function validateModelDraftIssue(
+  draft: ModelDraft,
+  options: { creating: boolean },
+): ModelDraftIssue | null {
+  if (!draft.displayName.trim())
+    return { field: 'displayName', message: '请填写展示名称' };
+  if (!draft.modelId.trim())
+    return { field: 'modelId', message: '请填写上游模型 ID' };
+  if (!draft.baseUrl.trim())
+    return { field: 'baseUrl', message: '请填写上游地址' };
+  try {
+    const url = new URL(draft.baseUrl.trim());
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+      return { field: 'baseUrl', message: '上游地址必须是 http(s)' };
+    }
+    if (url.username || url.password)
+      return { field: 'baseUrl', message: '上游地址不能带用户名密码' };
+  } catch {
+    return { field: 'baseUrl', message: '上游地址格式不正确' };
+  }
+  if (options.creating && !draft.apiKey.trim())
+    return { field: 'apiKey', message: '请填写上游密钥' };
+  if (!Number.isFinite(draft.contextWindow) || draft.contextWindow <= 0) {
+    return { field: 'contextWindow', message: '上下文窗口必须大于 0' };
+  }
+  if (!Number.isFinite(draft.maxOutputTokens) || draft.maxOutputTokens < 0) {
+    return { field: 'maxOutputTokens', message: '最大输出不能为负数' };
+  }
+  return null;
+}
+
+/** Message-only compatibility entry for callers that do not render per-field errors. */
 export function validateModelDraft(
   draft: ModelDraft,
   options: { creating: boolean },
 ): string | null {
-  if (!draft.displayName.trim()) return '请填写展示名称';
-  if (!draft.modelId.trim()) return '请填写上游模型 ID';
-  if (!draft.baseUrl.trim()) return '请填写上游地址';
-  try {
-    const url = new URL(draft.baseUrl.trim());
-    if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-      return '上游地址必须是 http(s)';
-    }
-    if (url.username || url.password) return '上游地址不能带用户名密码';
-  } catch {
-    return '上游地址格式不正确';
-  }
-  if (options.creating && !draft.apiKey.trim()) return '请填写上游密钥';
-  if (!Number.isFinite(draft.contextWindow) || draft.contextWindow <= 0) {
-    return '上下文窗口必须大于 0';
-  }
-  if (!Number.isFinite(draft.maxOutputTokens) || draft.maxOutputTokens < 0) {
-    return '最大输出不能为负数';
-  }
-  return null;
+  return validateModelDraftIssue(draft, options)?.message ?? null;
 }

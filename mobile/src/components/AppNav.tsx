@@ -15,7 +15,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { collapsingTitleTransform } from './CollapsingTitle';
 import { DeviceChip } from './DeviceChip';
-import { HeaderBackdrop, HEADER_FADE_HEIGHT, headerFadeTopOffset } from './HeaderBackdrop';
+import {
+  HeaderBackdrop,
+  HEADER_FADE_HEIGHT,
+  headerFadeTopOffset,
+} from './HeaderBackdrop';
 import { Icon } from '../ui/Icon';
 import type { IconName } from '../ui/Icon';
 import type { Theme } from '../ui/theme';
@@ -36,6 +40,7 @@ export interface AppNavChip {
 export interface AppNavProps {
   /** 右侧设备 chip；设置页没有 */
   chip?: AppNavChip;
+  onOpenTasks?(): void;
   /**
    * 右侧的次要动作（多选态的「全选」）。
    *
@@ -62,14 +67,22 @@ export interface AppNavAction {
   icon?: IconName;
 }
 
-export function AppNav({ chip, action, scrollY }: AppNavProps): React.JSX.Element {
+export function AppNav({
+  chip,
+  action,
+  scrollY,
+  onOpenTasks,
+}: AppNavProps): React.JSX.Element {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
   const insets = useSafeAreaInsets();
   // 导航行高度随显示比例缩放；模块常量只是 100% 基准值
   const navHeight = theme.navHeight;
   // 渐隐带相对导航行底部的偏移
-  const fadeOffset = headerFadeTopOffset(theme.space.gap, theme.lineHeight.h1);
+  const fadeOffset = headerFadeTopOffset(
+    theme.space.gap,
+    theme.typography.display.lineHeight,
+  );
 
   /*
     底色跟着滚动淡入。
@@ -89,7 +102,8 @@ export function AppNav({ chip, action, scrollY }: AppNavProps): React.JSX.Elemen
           height: navHeight + insets.top + fadeOffset + HEADER_FADE_HEIGHT,
           paddingTop: insets.top,
         },
-      ]}>
+      ]}
+    >
       <HeaderBackdrop
         scrollY={scrollY}
         topInset={insets.top}
@@ -97,6 +111,17 @@ export function AppNav({ chip, action, scrollY }: AppNavProps): React.JSX.Elemen
         fadeTopOffset={fadeOffset}
       />
       <View style={styles.navInner}>
+        {onOpenTasks ? (
+          <HapticPressable
+            testID="tasks-drawer-open"
+            accessibilityRole="button"
+            accessibilityLabel="打开任务列表"
+            onPress={onOpenTasks}
+            style={styles.drawerButton}
+          >
+            <Icon name="list" size={21} color={theme.color.text} />
+          </HapticPressable>
+        ) : null}
         {chip ? (
           <View style={styles.deviceSlot}>
             <DeviceChip testID="header-device-chip" {...chip} />
@@ -113,11 +138,17 @@ export function AppNav({ chip, action, scrollY }: AppNavProps): React.JSX.Elemen
             // 全选的震感在 App 的 onPress 里给（与选中状态一起），这里不重复震
             feedback="none"
             onPress={action.onPress}
-            style={({ pressed }) => [styles.chip, pressed && styles.chipPressed]}>
+            style={({ pressed }) => [
+              styles.chip,
+              pressed && styles.chipPressed,
+            ]}
+          >
             <Icon
               name={action.icon ?? 'check'}
               size={13}
-              color={action.selected ? theme.color.primary : theme.color.textMuted}
+              color={
+                action.selected ? theme.color.primary : theme.color.textMuted
+              }
               strokeWidth={1.9}
             />
             <Text numberOfLines={1} style={styles.chipText}>
@@ -132,11 +163,16 @@ export function AppNav({ chip, action, scrollY }: AppNavProps): React.JSX.Elemen
 
 export interface AppTitleProps {
   title: string;
+  hasLeading?: boolean;
   scrollY?: Animated.Value;
 }
 
 /** 大标题块：放在内容最上面，跟着内容一起滚走。 */
-export function AppTitle({ title, scrollY }: AppTitleProps): React.JSX.Element {
+export function AppTitle({
+  title,
+  scrollY,
+  hasLeading = false,
+}: AppTitleProps): React.JSX.Element {
   const styles = useStyles(makeStyles);
   const theme = useTheme();
   const insets = useSafeAreaInsets();
@@ -146,14 +182,17 @@ export function AppTitle({ title, scrollY }: AppTitleProps): React.JSX.Element {
     位置插值与子页面共用 components/CollapsingTitle。
   */
   const collapsed = collapsingTitleTransform(scrollY, {
-    hasBack: false,
+    hasBack: hasLeading,
     titlePaddingTop: theme.space.gap,
-    titleLineHeight: theme.lineHeight.h1,
+    titleLineHeight: theme.typography.display.lineHeight,
     navHeight: theme.navHeight,
   });
 
   return (
-    <View pointerEvents="none" style={[styles.titleLayer, { top: insets.top + theme.navHeight }]}>
+    <View
+      pointerEvents="none"
+      style={[styles.titleLayer, { top: insets.top + theme.navHeight }]}
+    >
       <Animated.Text numberOfLines={1} style={[styles.title, collapsed]}>
         {title}
       </Animated.Text>
@@ -163,6 +202,14 @@ export function AppTitle({ title, scrollY }: AppTitleProps): React.JSX.Element {
 
 const makeStyles = (theme: Theme) =>
   StyleSheet.create({
+    drawerButton: {
+      marginRight: 'auto',
+      width: 44,
+      height: 44,
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderRadius: 12,
+    },
     nav: {
       position: 'absolute',
       left: 0,
@@ -197,7 +244,7 @@ const makeStyles = (theme: Theme) =>
     deviceSlot: { maxWidth: '60%' },
     chipText: {
       flexShrink: 1,
-      fontSize: theme.font.tiny,
+      ...theme.typography.description,
       color: theme.color.textSecondary,
     },
     titleLayer: {
@@ -211,10 +258,7 @@ const makeStyles = (theme: Theme) =>
       paddingBottom: theme.space.gap,
     },
     title: {
-      fontSize: theme.font.h1,
-      lineHeight: theme.lineHeight.h1,
-      fontWeight: theme.weight.semibold,
-      letterSpacing: -0.78,
+      ...theme.typography.display,
       color: theme.color.text,
     },
   });

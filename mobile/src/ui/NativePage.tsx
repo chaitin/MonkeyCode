@@ -1,10 +1,31 @@
-import React, { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import { ActivityIndicator, DeviceEventEmitter, NativeModules, Platform, Pressable, useWindowDimensions, View, StyleSheet } from 'react-native';
+import { useMotionReduced } from './motion';
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from 'react';
+import {
+  ActivityIndicator,
+  DeviceEventEmitter,
+  NativeModules,
+  Platform,
+  Pressable,
+  useWindowDimensions,
+  View,
+  StyleSheet,
+} from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useUI } from '../store/ui';
 import { ThemeProvider, useTheme } from './ThemeProvider';
 import { HeaderEffectsContext } from './header-effects';
-import { nativePageContent, nativePageSnapshot, requestSheetDismiss, subscribeNativePages } from './native-page-store';
+import {
+  nativePageContent,
+  nativePageSnapshot,
+  requestSheetDismiss,
+  subscribeNativePages,
+} from './native-page-store';
 import { harmonyNativeNavigation } from './harmony-native-navigation';
 import { useKeyboardHeight } from './keyboard';
 import { nativePageBottomInset } from './native-page-inset';
@@ -25,47 +46,68 @@ function Content({ pageKey }: { pageKey: string }) {
   // 鸿蒙页面在独立的 ArkUI 容器中，仅自行让键盘；导航安全区由贴底控件处理。
   // 这里不能再加 insets.bottom，否则列表被截断、输入框重复让位。
   const harmonyPad = useMemo(
-    () => ((Platform.OS as string) === 'harmony'
-      ? { paddingBottom: nativePageBottomInset(String(Platform.OS), keyboard) }
-      : null),
+    () =>
+      (Platform.OS as string) === 'harmony'
+        ? {
+            paddingBottom: nativePageBottomInset(String(Platform.OS), keyboard),
+          }
+        : null,
     [keyboard],
   );
   useEffect(() => {
     if ((Platform.OS as string) === 'harmony' && pageHeight > 0) {
       keyboardLog.info('页面键盘布局', {
-        pageKey, pageHeight, keyboardHeight: keyboard,
+        pageKey,
+        pageHeight,
+        keyboardHeight: keyboard,
         paddingBottom: nativePageBottomInset('harmony', keyboard),
       });
     }
   }, [pageKey, pageHeight, keyboard]);
-  return <View
-    onLayout={event => setPageHeight(event.nativeEvent.layout.height)}
-    /*
+  return (
+    <View
+      onLayout={event => setPageHeight(event.nativeEvent.layout.height)}
+      /*
       弹层页整块 Surface 铺满屏幕，但面板外必须把触摸透传给原生遮罩。
 
       否则 RN 根视图会吃掉整个屏幕的点击：点遮罩上那一大片（看起来是空的）
       实际打在 RN 的透明区域上，原生那层收不到事件，遮罩就「点不动」。
       box-none = 自己不吃，子视图（面板）照常吃。
     */
-    style={[styles.fill, { backgroundColor: isSheetPage ? 'transparent' : theme.color.bg }, harmonyPad]}>
-    <HeaderEffectsContext.Provider value={ready}>
-      {ready ? (
-        isSheetPage ? (
-          <SheetPanel
-          pageKey={pageKey}
-          /*
+      style={[
+        styles.fill,
+        { backgroundColor: isSheetPage ? 'transparent' : theme.color.bg },
+        harmonyPad,
+      ]}
+    >
+      <HeaderEffectsContext.Provider value={ready}>
+        {ready ? (
+          isSheetPage ? (
+            <SheetPanel
+              pageKey={pageKey}
+              /*
             授权页不接关闭：那是浏览器授权流程，点空白误关会让 signIn 一直挂起。
           */
-          onDismiss={pageKey.endsWith(':webauth') ? undefined : requestSheetDismiss}
-        >
-          {nativePageContent(pageKey)}
-        </SheetPanel>
+              onDismiss={
+                pageKey.endsWith(':webauth') ? undefined : requestSheetDismiss
+              }
+            >
+              {nativePageContent(pageKey)}
+            </SheetPanel>
+          ) : (
+            nativePageContent(pageKey)
+          )
         ) : (
-          nativePageContent(pageKey)
-        )
-      ) : <View testID="native-chat-loading" style={styles.loading}><ActivityIndicator color={theme.color.textMuted} accessibilityLabel="正在加载对话" /></View>}
-    </HeaderEffectsContext.Provider>
-  </View>;
+          <View testID="native-chat-loading" style={styles.loading}>
+            <ActivityIndicator
+              color={theme.color.textMuted}
+              accessibilityLabel="正在加载对话"
+            />
+          </View>
+        )}
+      </HeaderEffectsContext.Provider>
+    </View>
+  );
 }
 
 /**
@@ -108,42 +150,43 @@ function SheetPanel({
   const panelHeight = tall
     ? screenHeight * 0.92
     : natural === null
-      ? maxHeight
-      : Math.min(natural, maxHeight);
+    ? maxHeight
+    : Math.min(natural, maxHeight);
   return (
     <SheetHeightContext.Provider value={report}>
       <SheetDismissContext.Provider value={onDismiss ?? null}>
-      <View style={styles.sheetRoot}>
-        {/*
+        <View style={styles.sheetRoot}>
+          {/*
           面板上方的点击区：点它 = 关闭弹层。
 
           不用原生遮罩收事件：RN 的 Surface 根视图在原生层就会拦截整屏触摸，
           遮罩那层根本收不到（实测点了没反应）。在 JS 里铺一块透明区域最可靠，
           三端行为也一致。授权页不接 onDismiss，这块就只是普通空白。
         */}
-        <Pressable
-          testID="native-sheet-scrim"
-          accessibilityRole="button"
-          accessibilityLabel="关闭弹层"
-          disabled={!onDismiss}
-          onPress={onDismiss}
-          style={styles.sheetScrimHit}
-        />
-        <View
-          testID="native-sheet-panel"
-          style={[
-            styles.sheetPanel,
-            {
-              height: panelHeight,
-              backgroundColor: theme.color.bgSubtle,
-              borderColor: theme.color.border,
-              borderTopLeftRadius: theme.radius.xl,
-              borderTopRightRadius: theme.radius.xl,
-            },
-          ]}>
-          {children}
+          <Pressable
+            testID="native-sheet-scrim"
+            accessibilityRole="button"
+            accessibilityLabel="关闭弹层"
+            disabled={!onDismiss}
+            onPress={onDismiss}
+            style={styles.sheetScrimHit}
+          />
+          <View
+            testID="native-sheet-panel"
+            style={[
+              styles.sheetPanel,
+              {
+                height: panelHeight,
+                backgroundColor: theme.color.bgSubtle,
+                borderColor: theme.color.border,
+                borderTopLeftRadius: theme.radius.xl,
+                borderTopRightRadius: theme.radius.xl,
+              },
+            ]}
+          >
+            {children}
+          </View>
         </View>
-      </View>
       </SheetDismissContext.Provider>
     </SheetHeightContext.Provider>
   );
@@ -156,15 +199,24 @@ export function useNativePageReady(pageKey: string): boolean {
   useEffect(() => {
     if (!deferred) return;
     let active = true;
-    const subscription = DeviceEventEmitter.addListener('MonkeyNativePageReady', (key: string) => {
-      if (active && key === pageKey) setReadyKey(pageKey);
-    });
+    const subscription = DeviceEventEmitter.addListener(
+      'MonkeyNativePageReady',
+      (key: string) => {
+        if (active && key === pageKey) setReadyKey(pageKey);
+      },
+    );
     // 先订阅再查快照：Surface 启动较慢时，动画回执可能先于 React effect。
     const module = harmonyNativeNavigation ?? NativeModules.NativePageTrial;
-    module.isPageReady(pageKey).then((ready: boolean) => {
-      if (active && ready) setReadyKey(pageKey);
-    }).catch(() => undefined);
-    return () => { active = false; subscription.remove(); };
+    module
+      .isPageReady(pageKey)
+      .then((ready: boolean) => {
+        if (active && ready) setReadyKey(pageKey);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+      subscription.remove();
+    };
   }, [deferred, pageKey]);
   return !deferred || readyKey === pageKey;
 }
@@ -172,9 +224,19 @@ export function useNativePageReady(pageKey: string): boolean {
 /** 页面根不再次启动 AppShell；认证和目录服务在主 Surface 中只有一份。 */
 export function NativePage({ pageKey }: { pageKey: string }) {
   const ui = useUI();
-  return <SafeAreaProvider><ThemeProvider mode={ui.themeMode} accent={ui.accent} displayScale={ui.displayScale} motionReduced={ui.motionReduced}>
-    <Content pageKey={pageKey} />
-  </ThemeProvider></SafeAreaProvider>;
+  const motionReduced = useMotionReduced();
+  return (
+    <SafeAreaProvider>
+      <ThemeProvider
+        mode={ui.themeMode}
+        accent={ui.accent}
+        displayScale={ui.displayScale}
+        motionReduced={motionReduced}
+      >
+        <Content pageKey={pageKey} />
+      </ThemeProvider>
+    </SafeAreaProvider>
+  );
 }
 const styles = StyleSheet.create({
   fill: { flex: 1 },

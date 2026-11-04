@@ -43,6 +43,7 @@ import { archiveScopeFor } from './devices';
 import { AppState } from 'react-native';
 
 import { patchSessionSummary } from './sessions';
+import { setTaskAttention, resetTaskAttention } from './attention';
 import type { SessionRuntime } from './sessions';
 import { acquireRuntime, ensureConnected, releaseRuntime } from './sessions';
 
@@ -633,6 +634,7 @@ interface SessionScratch {
 }
 
 const scratch = new Map<string, SessionScratch>();
+const interactionMachines = new Map<string, string>();
 
 function scratchOf(sessionId: string): SessionScratch {
   let item = scratch.get(sessionId);
@@ -675,6 +677,8 @@ function setScopedPending(
   sessionId: string,
   value: PendingInteraction | null,
 ): void {
+  setTaskAttention(interactionMachines.get(sessionId) ?? state.machineId ?? '', sessionId, value !== null);
+  if (!value) interactionMachines.delete(sessionId);
   scratchOf(sessionId).pendingInteraction = value;
   if (state.sessionId === sessionId) state.pendingInteraction = value;
 }
@@ -1356,6 +1360,7 @@ function subscribe(runtime: SessionRuntime, sessionId: string): () => void {
     },
     onRequest: event => {
       const owner = event.value.sessionId;
+      interactionMachines.set(owner, runtime.machineId);
       log.info('待回答的交互', { kind: event.kind, owner });
       setScopedPending(
         owner,
@@ -2234,6 +2239,8 @@ export function resetChatForTests(): void {
   for (const timer of interactionTimers.values()) clearTimeout(timer);
   interactionTimers.clear();
   scratch.clear();
+  interactionMachines.clear();
+  resetTaskAttention();
   inflight = null;
   inflightKey = null;
   olderInflight = null;

@@ -6,6 +6,13 @@
  */
 
 import React from 'react';
+import { SettingsScope } from '../src/ui/settings/controls';
+import { Accordion } from 'heroui-native/accordion';
+import {
+  MessageFlow,
+  MESSAGE_LAYOUT_TRANSITION,
+} from '../src/ui/message-motion';
+import * as Motion from '../src/ui/motion';
 import { Clipboard, StyleSheet } from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
 
@@ -57,9 +64,13 @@ function found(
   return tree.root.findAll(node => node.props.testID === testID)[0];
 }
 
-function press(tree: ReactTestRenderer.ReactTestRenderer, testID: string): void {
+function press(
+  tree: ReactTestRenderer.ReactTestRenderer,
+  testID: string,
+): void {
   const node = tree.root.find(
-    item => item.props.testID === testID && typeof item.props.onPress === 'function',
+    item =>
+      item.props.testID === testID && typeof item.props.onPress === 'function',
   );
   ReactTestRenderer.act(() => node.props.onPress());
 }
@@ -69,11 +80,17 @@ let warnSpy: jest.SpyInstance;
 
 beforeEach(() => {
   // RN 0.84 的 Clipboard 已标废弃，访问时会打一条 warn；本仓不能加依赖，测试里静音
-  warnSpy = jest.spyOn(console, 'warn').mockImplementation((...args: unknown[]) => {
-    const first = args[0];
-    if (typeof first === 'string' && first.startsWith('Clipboard has been extracted')) return;
-    process.stdout.write(`console.warn ${String(first)}\n`);
-  });
+  warnSpy = jest
+    .spyOn(console, 'warn')
+    .mockImplementation((...args: unknown[]) => {
+      const first = args[0];
+      if (
+        typeof first === 'string' &&
+        first.startsWith('Clipboard has been extracted')
+      )
+        return;
+      process.stdout.write(`console.warn ${String(first)}\n`);
+    });
   toast.mockClear();
 });
 
@@ -86,10 +103,14 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-function render(element: React.ReactElement): ReactTestRenderer.ReactTestRenderer {
+function render(
+  element: React.ReactElement,
+): ReactTestRenderer.ReactTestRenderer {
   let rendered: ReactTestRenderer.ReactTestRenderer | null = null;
   ReactTestRenderer.act(() => {
-    rendered = ReactTestRenderer.create(element);
+    rendered = ReactTestRenderer.create(
+      <SettingsScope>{element}</SettingsScope>,
+    );
   });
   tree = rendered!;
   return rendered!;
@@ -210,7 +231,10 @@ describe('groupParts', () => {
 
     // 有正文在前时，尾部过程组的 key 也不能随长度漂移
     const withText: MessagePart[] = [{ type: 'text', text: '答' }, ...head];
-    const withTextMore: MessagePart[] = [...withText, { type: 'tool_call', toolCallId: 'c9' }];
+    const withTextMore: MessagePart[] = [
+      ...withText,
+      { type: 'tool_call', toolCallId: 'c9' },
+    ];
     expect(groupParts(withText).map(segment => segment.key)).toEqual(
       groupParts(withTextMore).map(segment => segment.key),
     );
@@ -226,7 +250,9 @@ describe('过程折叠块', () => {
     );
     const all = texts(rendered);
 
-    expect(all).toEqual(expect.arrayContaining(['已思考并调用 2 个工具', '找到原因了。']));
+    expect(all).toEqual(
+      expect.arrayContaining(['已思考并调用 2 个工具', '找到原因了。']),
+    );
     // 思考原文与工具行都藏起来
     expect(all).not.toEqual(expect.arrayContaining(['先定位重定向来源。']));
     expect(all).not.toEqual(expect.arrayContaining(['read_file']));
@@ -250,7 +276,9 @@ describe('过程折叠块', () => {
       ]),
     );
     // 思考在工具之前
-    expect(all.indexOf('先定位重定向来源。')).toBeLessThan(all.indexOf('read_file'));
+    expect(all.indexOf('先定位重定向来源。')).toBeLessThan(
+      all.indexOf('read_file'),
+    );
   });
 
   it('收起时显示耗时，按消息起止估算', () => {
@@ -267,7 +295,9 @@ describe('过程折叠块', () => {
       at: 0,
       parts: [{ type: 'thought', text: '想' }],
     };
-    const rendered = render(<AssistantMessage message={message} toolCalls={{}} />);
+    const rendered = render(
+      <AssistantMessage message={message} toolCalls={{}} />,
+    );
     const all = texts(rendered);
     expect(all).toEqual(expect.arrayContaining(['已思考']));
     expect(all.filter(text => /^\d+s$/.test(text))).toHaveLength(0);
@@ -289,8 +319,12 @@ describe('过程折叠块', () => {
       at: 0,
       parts: [{ type: 'tool_call', toolCallId: 'call-1' }],
     };
-    const rendered = render(<AssistantMessage message={message} toolCalls={toolCalls} />);
-    expect(texts(rendered)).toEqual(expect.arrayContaining(['调用了 1 个工具']));
+    const rendered = render(
+      <AssistantMessage message={message} toolCalls={toolCalls} />,
+    );
+    expect(texts(rendered)).toEqual(
+      expect.arrayContaining(['调用了 1 个工具']),
+    );
   });
 });
 
@@ -319,7 +353,9 @@ describe('消息操作行', () => {
   };
 
   it('只有最后一条助手消息显示操作行', () => {
-    const rendered = render(<AssistantMessage message={message} toolCalls={{}} />);
+    const rendered = render(
+      <AssistantMessage message={message} toolCalls={{}} />,
+    );
     const all = texts(rendered);
     expect(all).not.toEqual(expect.arrayContaining(['复制']));
     expect(found(rendered, 'assistant-actions')).toBeUndefined();
@@ -344,8 +380,12 @@ describe('消息操作行', () => {
   });
 
   it('操作行上方不再画分割线', () => {
-    const rendered = render(<AssistantMessage message={message} toolCalls={{}} isLast />);
-    const style = StyleSheet.flatten(found(rendered, 'assistant-actions')!.props.style) as {
+    const rendered = render(
+      <AssistantMessage message={message} toolCalls={{}} isLast />,
+    );
+    const style = StyleSheet.flatten(
+      found(rendered, 'assistant-actions')!.props.style,
+    ) as {
       borderTopWidth?: number;
       borderTopColor?: string;
     };
@@ -354,7 +394,9 @@ describe('消息操作行', () => {
   });
 
   it('复制写进剪贴板并给出提示', () => {
-    const spy = jest.spyOn(Clipboard, 'setString').mockImplementation(() => undefined);
+    const spy = jest
+      .spyOn(Clipboard, 'setString')
+      .mockImplementation(() => undefined);
     const rendered = render(
       <AssistantMessage message={message} toolCalls={{}} isLast />,
     );
@@ -390,7 +432,11 @@ describe('工具行', () => {
   it('工具名、参数摘要与状态在一行内', () => {
     const rendered = render(<ToolCallCard detail={detail} />);
     expect(texts(rendered)).toEqual(
-      expect.arrayContaining(['grep', '运行中', '{ "pattern": "location.href" }']),
+      expect.arrayContaining([
+        'grep',
+        '运行中',
+        '{ "pattern": "location.href" }',
+      ]),
     );
   });
 
@@ -439,10 +485,17 @@ describe('思考正文的高度限制', () => {
       role: 'assistant',
       at: 1,
       parts: [
-        { type: 'thought', text: Array.from({ length: 12 }, (_, i) => `第 ${i} 行思考`).join('\n') },
+        {
+          type: 'thought',
+          text: Array.from({ length: 12 }, (_, i) => `第 ${i} 行思考`).join(
+            '\n',
+          ),
+        },
       ],
     };
-    const rendered = render(<AssistantMessage message={message} toolCalls={{}} />);
+    const rendered = render(
+      <AssistantMessage message={message} toolCalls={{}} />,
+    );
     press(rendered, 'process-toggle');
 
     const scroll = rendered.root.findAll(
@@ -454,4 +507,77 @@ describe('思考正文的高度限制', () => {
     // 展开时内容尺寸变化会触发一次滚到末尾
     expect(typeof scroll.props.onContentSizeChange).toBe('function');
   });
+});
+
+it('tool groups and prose share one transition and retain later blocks while toggling', async () => {
+  const reduced = jest.spyOn(Motion, 'useMotionReduced').mockReturnValue(false);
+  try {
+    const message: ChatMessage = {
+      id: 'flow',
+      role: 'assistant',
+      at: 1000,
+      parts: [
+        { type: 'tool_call', toolCallId: 'call-1' },
+        { type: 'text', text: '中间正文' },
+        { type: 'tool_call', toolCallId: 'call-2' },
+        { type: 'text', text: '后续正文' },
+      ],
+    };
+    const rendered = await render(
+      <AssistantMessage message={message} toolCalls={toolCalls} />,
+    );
+    const flows = rendered.root.findAllByType(MessageFlow);
+    expect(flows).toHaveLength(4);
+    for (const flow of flows)
+      expect(
+        flow.findAll(node => node.props.layout === MESSAGE_LAYOUT_TRANSITION)
+          .length,
+      ).toBeGreaterThan(0);
+    const groups = () => rendered.root.findAllByType(Accordion);
+    expect(
+      groups().every(
+        group =>
+          group.props.animation.layout.value === MESSAGE_LAYOUT_TRANSITION,
+      ),
+    ).toBe(true);
+    const toggle = (index: number) =>
+      groups()
+        [index].findAll(
+          node =>
+            node.props.testID === 'process-toggle' &&
+            typeof node.props.onPress === 'function',
+        )
+        .slice(-1)[0];
+    await ReactTestRenderer.act(async () => toggle(1).props.onPress());
+    expect(groups()[1].props.value).toBe('process');
+    await ReactTestRenderer.act(async () => toggle(0).props.onPress());
+    expect(groups()[1].props.value).toBe('process');
+    await ReactTestRenderer.act(async () => toggle(0).props.onPress());
+    expect(groups()[0].findAllByType(ToolCallCard)).toHaveLength(0);
+    expect(groups()[1].props.value).toBe('process');
+    expect(rendered.root.findAllByType(MessageFlow)[3]).toBe(flows[3]);
+    expect(texts(rendered)).toContain('后续正文');
+  } finally {
+    reduced.mockRestore();
+  }
+});
+it('reduced motion disables accordion and surrounding prose movement together', async () => {
+  const reduced = jest.spyOn(Motion, 'useMotionReduced').mockReturnValue(true);
+  try {
+    const rendered = await render(
+      <AssistantMessage message={processMessage()} toolCalls={toolCalls} />,
+    );
+    expect(rendered.root.findByType(Accordion).props.animation).toBe(
+      'disable-all',
+    );
+    for (const flow of rendered.root.findAllByType(MessageFlow)) {
+      expect(
+        flow.findAll(node => node.props.layout === MESSAGE_LAYOUT_TRANSITION),
+      ).toHaveLength(0);
+    }
+    press(rendered, 'process-toggle');
+    expect(texts(rendered)).toContain('先定位重定向来源。');
+  } finally {
+    reduced.mockRestore();
+  }
 });

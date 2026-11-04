@@ -11,6 +11,10 @@
     {
       "name": "EntryAbility_label",
       "value": "MonkeyAI"
+    },
+    {
+      "name": "camera_reason",
+      "value": "用于扫描电脑上显示的配对二维码"
     }
   ]
 }

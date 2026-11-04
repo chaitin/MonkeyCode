@@ -20,14 +20,16 @@ export const ROUTE_DEPTH: Record<string, number> = {
   // 首次启动与账号页都在「还没有主界面」这一层，互相之间不位移
   intro: 0,
   accounts: 0,
+  pairing: 1,
   tasks: 1,
-  // 设置与任务并列为底部 tab 的两页，切换是同级淡入淡出，不做位移
-  settings: 1,
+  // 设置从主页面推进，项目仍与主对话平级。
+  settings: 2,
   projects: 1,
   projectsManage: 2,
-  chat: 2,
-  // 新建任务从任务页推进来，选择项目/目录再往里一层
-  newTask: 2,
+  // 已有对话与空白新建共用主页面，任务选择只更新内容。
+  chat: 1,
+  newTask: 1,
+  // 选择项目/目录属于二级流程。
   project: 3,
   directory: 3,
   // 对话页的下钻
@@ -35,10 +37,10 @@ export const ROUTE_DEPTH: Record<string, number> = {
   // 没有可连设备时的整页引导：与任务页同级，切换时淡入淡出（不是「推进来」）
   noDevice: 1,
   // 设置的下钻
-  models: 2,
-  modelForm: 3,
-  appearance: 2,
-  roleConfig: 2,
+  models: 3,
+  modelForm: 4,
+  appearance: 3,
+  roleConfig: 3,
   /*
     底部弹层：层级比任何页面都高，保证从哪一页打开都是「推进」。
     实际转场不走这一档——RouteNavigator 给它是 formSheet + 从下滑入。
@@ -55,4 +57,25 @@ export function transitionKind(from: string, to: string): TransitionKind {
   if (b > a) return 'push';
   if (b < a) return 'pop';
   return 'fade';
+}
+
+/** Account management belongs to the conversation; sign-in remains an auth root. */
+export function isAccountManagementRoute(route: Route): boolean {
+  return route.name === 'accounts' && route.returnTo !== undefined;
+}
+export function routeDepth(route: Route): number {
+  if (route.name === 'pairing') return routeDepth(route.returnTo) + 1;
+  return isAccountManagementRoute(route)
+    ? ROUTE_DEPTH.tasks + 1
+    : ROUTE_DEPTH[route.name];
+}
+
+export function isSettingsRoute(route: Route): boolean {
+  return [
+    'settings',
+    'models',
+    'modelForm',
+    'appearance',
+    'roleConfig',
+  ].includes(route.name);
 }

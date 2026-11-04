@@ -43,13 +43,11 @@ const SAMPLES: Route[] = [
 
 describe('backRoute', () => {
   it.each<[string, Route, Route['name']]>([
-    ['对话页返回任务页', { name: 'chat', sessionId: 's1' }, 'tasks'],
     [
       '工作区返回同一会话',
       { name: 'workspace', sessionId: 's1', cwd: '/repo' },
       'chat',
     ],
-    ['新建任务返回任务页', { name: 'newTask' }, 'tasks'],
     ['选择项目返回新建任务', { name: 'project' }, 'newTask'],
     ['选择目录返回新建任务', { name: 'directory' }, 'newTask'],
     ['设置返回任务页', { name: 'settings' }, 'tasks'],
@@ -57,7 +55,7 @@ describe('backRoute', () => {
     ['模型表单返回模型配置', { name: 'modelForm' }, 'models'],
     ['外观与主题返回设置', { name: 'appearance' }, 'settings'],
     ['角色配置返回设置', { name: 'roleConfig' }, 'settings'],
-    ['账号页返回设置', { name: 'accounts' }, 'settings'],
+    ['账号页返回对话主页面', { name: 'accounts' }, 'tasks'],
     ['无设备引导返回账号', { name: 'noDevice' }, 'accounts'],
   ])('%s', (_label, from, expected) => {
     const to = backRoute(from);
@@ -80,6 +78,15 @@ describe('backRoute', () => {
     });
   });
 
+  it('主界面选择项目或目录后返回主界面，保留同一份新建草稿', () => {
+    expect(backRoute({ name: 'project', from: 'tasks' })).toEqual({
+      name: 'tasks',
+    });
+    expect(backRoute({ name: 'directory', from: 'tasks' })).toEqual({
+      name: 'tasks',
+    });
+  });
+
   it('返回目标必须都是存在的路由', () => {
     for (const from of SAMPLES) {
       const to = backRoute(from);
@@ -88,7 +95,18 @@ describe('backRoute', () => {
     }
   });
 
-  it('工作区返回时带回 sessionId 与 cwd，不丢上下文', () => {    expect(
+  it('独立账号管理回到进入前的任务，保留会话参数', () => {
+    const origin = {
+      name: 'chat' as const,
+      sessionId: 'task-1',
+      cwd: '/work',
+      title: '当前任务',
+    };
+    expect(backRoute({ name: 'accounts', returnTo: origin })).toEqual(origin);
+  });
+
+  it('工作区返回时带回 sessionId 与 cwd，不丢上下文', () => {
+    expect(
       backRoute({ name: 'workspace', sessionId: 's1', cwd: '/repo' }),
     ).toEqual({
       name: 'chat',
@@ -99,7 +117,24 @@ describe('backRoute', () => {
 
   it('顶层页面不拦截返回（交给系统退出）', () => {
     expect(backRoute({ name: 'tasks' })).toBeNull();
+    expect(backRoute({ name: 'chat', sessionId: 's1' })).toBeNull();
+    expect(backRoute({ name: 'newTask' })).toBeNull();
     expect(backRoute({ name: 'intro' })).toBeNull();
     expect(backRoute({ name: 'boot' })).toBeNull();
   });
+});
+
+it('cancelling pairing returns to onboarding or the original account-management page', () => {
+  const payload = {
+    serverUrl: 'https://work.test',
+    pairingId: 'id',
+    secret: 'secret',
+  };
+  for (const returnTo of [
+    { name: 'intro' },
+    { name: 'accounts' },
+    { name: 'accounts', returnTo: { name: 'chat', sessionId: 'same-task' } },
+  ] as const) {
+    expect(backRoute({ name: 'pairing', payload, returnTo })).toEqual(returnTo);
+  }
 });

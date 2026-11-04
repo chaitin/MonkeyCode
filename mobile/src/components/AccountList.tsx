@@ -29,7 +29,7 @@ export interface AccountListProps {
    * 点当前账号时做什么。
    *
    * 平时的登录页里当前账号不需要点（点了也没意义，所以禁用）；
-   * 但从设置页进来的账号管理没有返回键，用户就是靠点当前账号离开这一页，
+   * 独立账号管理允许点当前账号回到进入前的对话，
    * 所以这个回调只在那种场景传。
    */
   onCurrentPress?(): void;
@@ -66,7 +66,8 @@ function AccountRow({
   // 当前账号只在给了 onCurrent 时才可点。
   // 平时它不可点：点了也没有意义，静默无反应会让人以为没点上。
   const currentTappable = account.isCurrent && onCurrent !== undefined;
-  const inactive = (!currentTappable && account.isCurrent) || pending || disabled;
+  const inactive =
+    (!currentTappable && account.isCurrent) || pending || disabled;
 
   return (
     <View style={styles.row}>
@@ -78,26 +79,36 @@ function AccountRow({
               ? `${account.userName}（当前账号），点按离开账号管理`
               : `${account.userName}（当前账号）`
             : account.loggedIn
-              ? `切换到 ${account.userName}`
-              : `重新登录 ${account.userName}`
+            ? `切换到 ${account.userName}`
+            : `重新登录 ${account.userName}`
         }
         accessibilityState={{ disabled: inactive }}
         testID={`account-row-${account.accountKey}`}
         disabled={inactive}
         onPress={currentTappable ? onCurrent : onPress}
-        style={({ pressed }) => [styles.main, pressed && styles.pressed]}>
-        <Avatar userName={account.userName} avatarUrl={account.avatarUrl} size={32} />
+        style={({ pressed }) => [styles.main, pressed && styles.pressed]}
+      >
+        <Avatar
+          userName={account.userName}
+          avatarUrl={account.avatarUrl}
+          size={32}
+        />
 
         <View style={styles.body}>
           <View style={styles.nameLine}>
             <Text numberOfLines={1} style={styles.name}>
               {account.userName}
             </Text>
-            {account.isCurrent ? <Text style={styles.badgeCurrent}>当前</Text> : null}
+            {account.isCurrent ? (
+              <Text style={styles.badgeCurrent}>当前</Text>
+            ) : null}
             {!account.loggedIn ? (
               <Text style={styles.badgeSignedOut}>已退出</Text>
             ) : health === 'expired' ? (
-              <Text style={styles.badgeExpired} testID={`account-expired-${account.accountKey}`}>
+              <Text
+                style={styles.badgeExpired}
+                testID={`account-expired-${account.accountKey}`}
+              >
                 登录已失效
               </Text>
             ) : null}
@@ -122,7 +133,8 @@ function AccountRow({
         testID={`account-remove-${account.accountKey}`}
         onPress={onRemove}
         hitSlop={10}
-        style={({ pressed }) => [styles.remove, pressed && styles.pressed]}>
+        style={({ pressed }) => [styles.remove, pressed && styles.pressed]}
+      >
         <Icon name="close" size={14} color={theme.color.textFaint} />
       </HapticPressable>
     </View>
@@ -150,13 +162,18 @@ export function AccountList({
   return (
     <View style={styles.list}>
       {groups.map((group, groupIndex) => (
-        <View key={group.host} style={groupIndex > 0 ? styles.groupGap : undefined}>
+        <View
+          key={group.host}
+          style={groupIndex > 0 ? styles.groupGap : undefined}
+        >
           <View style={styles.groupHeader}>
             <Icon name="server" size={13} color={theme.color.textFaint} />
             <Text numberOfLines={1} style={styles.groupHost}>
               {group.host}
             </Text>
-            <Text style={styles.groupTime}>{relativeFromMs(group.lastUsedAt)}</Text>
+            <Text style={styles.groupTime}>
+              {relativeFromMs(group.lastUsedAt)}
+            </Text>
           </View>
 
           {group.accounts.map(account => (
@@ -177,83 +194,87 @@ export function AccountList({
   );
 }
 
-const makeStyles = (theme: Theme) => StyleSheet.create({
-  list: { marginTop: theme.space.xxs },
-  groupGap: { marginTop: theme.space.gap },
-  groupHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: theme.space.xs,
-    paddingBottom: theme.space.xs,
-  },
-  groupHost: {
-    flex: 1,
-    fontSize: theme.font.tiny,
-    color: theme.color.textMuted,
-    // 等宽：两个相似域名差异常在中间，等宽字体更容易分辨 l/1、O/0
-    fontFamily: 'monospace',
-  },
-  groupTime: { fontSize: theme.font.tiny, color: theme.color.textFaint },
-  row: { flexDirection: 'row', alignItems: 'center' },
-  main: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: theme.space.gap,
-    paddingVertical: theme.space.gap,
-    paddingRight: theme.space.xs,
-  },
-  body: { flex: 1 },
-  nameLine: { flexDirection: 'row', alignItems: 'center', gap: theme.space.xs },
-  name: {
-    flexShrink: 1,
-    fontSize: theme.font.body,
-    fontWeight: theme.weight.medium,
-    color: theme.color.text,
-  },
-  badgeCurrent: {
-    fontSize: 10,
-    fontWeight: theme.weight.medium,
-    color: theme.color.primaryForeground,
-    backgroundColor: theme.color.primary,
-    borderRadius: theme.radius.xs,
-    paddingHorizontal: 4,
-    paddingVertical: 1,
-    overflow: 'hidden',
-  },
-  badgeExpired: {
-    fontSize: 10,
-    // 失效不是错误（重登即可），用警示色而不是危险色
-    color: theme.color.warning,
-    borderWidth: theme.hairline,
-    borderColor: theme.color.warning,
-    borderRadius: theme.radius.xs,
-    paddingHorizontal: 4,
-    paddingVertical: 1,
-    overflow: 'hidden',
-  },
-  badgeSignedOut: {
-    fontSize: 10,
-    color: theme.color.textMuted,
-    borderWidth: theme.hairline,
-    borderColor: theme.color.borderStrong,
-    borderRadius: theme.radius.xs,
-    paddingHorizontal: 4,
-    paddingVertical: 1,
-    overflow: 'hidden',
-  },
-  meta: {
-    marginTop: 1,
-    fontSize: theme.font.tiny,
-    color: theme.color.textMuted,
-  },
-  remove: {
-    width: 32,
-    height: 32,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  pressed: { opacity: 0.6 },
-});
+const makeStyles = (theme: Theme) =>
+  StyleSheet.create({
+    list: { marginTop: theme.space.xxs },
+    groupGap: { marginTop: theme.space.gap },
+    groupHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: theme.space.xs,
+      paddingBottom: theme.space.xs,
+    },
+    groupHost: {
+      flex: 1,
+      ...theme.typography.codeCaption,
+      color: theme.color.textMuted,
+    },
+    groupTime: {
+      ...theme.typography.caption,
+      color: theme.color.textFaint,
+    },
+    row: { flexDirection: 'row', alignItems: 'center' },
+    main: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: theme.space.gap,
+      paddingVertical: theme.space.gap,
+      paddingRight: theme.space.xs,
+    },
+    body: { flex: 1 },
+    nameLine: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: theme.space.xs,
+    },
+    name: {
+      flexShrink: 1,
+      ...theme.typography.listTitle,
+      color: theme.color.text,
+    },
+    badgeCurrent: {
+      ...theme.typography.caption,
+      color: theme.color.primaryForeground,
+      backgroundColor: theme.color.primary,
+      borderRadius: theme.radius.xs,
+      paddingHorizontal: 4,
+      paddingVertical: 1,
+      overflow: 'hidden',
+    },
+    badgeExpired: {
+      ...theme.typography.caption,
+      // 失效不是错误（重登即可），用警示色而不是危险色
+      color: theme.color.warning,
+      borderWidth: theme.hairline,
+      borderColor: theme.color.warning,
+      borderRadius: theme.radius.xs,
+      paddingHorizontal: 4,
+      paddingVertical: 1,
+      overflow: 'hidden',
+    },
+    badgeSignedOut: {
+      ...theme.typography.caption,
+      color: theme.color.textMuted,
+      borderWidth: theme.hairline,
+      borderColor: theme.color.borderStrong,
+      borderRadius: theme.radius.xs,
+      paddingHorizontal: 4,
+      paddingVertical: 1,
+      overflow: 'hidden',
+    },
+    meta: {
+      marginTop: 1,
+      ...theme.typography.caption,
+      color: theme.color.textMuted,
+    },
+    remove: {
+      width: 32,
+      height: 32,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    pressed: { opacity: 0.6 },
+  });
 
 export default AccountList;

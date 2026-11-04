@@ -7,13 +7,7 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  FlatList,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { FlatList, StyleSheet, Text, TextInput, View } from 'react-native';
 import { HapticPressable } from '../ui/HapticPressable';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ScreenNav } from '../components/ScreenHeader';
@@ -26,9 +20,13 @@ import {
 } from '../api/projects';
 import { createLogger, describeError } from '../lib/log';
 import { useDevices } from '../store/devices';
-import { acquireRuntime, ensureConnected, releaseRuntime } from '../store/sessions';
+import {
+  acquireRuntime,
+  ensureConnected,
+  releaseRuntime,
+} from '../store/sessions';
 import { Icon } from '../ui/Icon';
-import { monoFont, type Theme } from '../ui/theme';
+import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 
 const log = createLogger('project-screen');
@@ -56,7 +54,10 @@ export function middleTruncate(value: string, max = 36): string {
 }
 
 /** 本地过滤：名称或路径包含关键词（忽略大小写）。 */
-export function filterProjects(projects: Project[], keyword: string): Project[] {
+export function filterProjects(
+  projects: Project[],
+  keyword: string,
+): Project[] {
   const query = keyword.trim().toLowerCase();
   if (!query) return projects;
   return projects.filter(
@@ -104,7 +105,8 @@ function ProjectRow({
         first && styles.rowFirst,
         selected && styles.rowSelected,
         pressed && styles.rowPressed,
-      ]}>
+      ]}
+    >
       <View style={styles.rowIcon}>
         <Icon
           name="folder"
@@ -116,7 +118,8 @@ function ProjectRow({
       <View style={styles.rowBody}>
         <Text
           numberOfLines={1}
-          style={[styles.rowTitle, disabled && styles.rowTitleDisabled]}>
+          style={[styles.rowTitle, disabled && styles.rowTitleDisabled]}
+        >
           {project.name}
         </Text>
         <Text numberOfLines={1} style={styles.rowPath}>
@@ -207,9 +210,15 @@ export function ProjectScreen({
     );
   }, [projects]);
 
-  const filtered = useMemo(() => filterProjects(projects, query), [projects, query]);
+  const filtered = useMemo(
+    () => filterProjects(projects, query),
+    [projects, query],
+  );
   const selected = useMemo(
-    () => filtered.find(project => project.id === selectedId && isSelectable(project)) ?? null,
+    () =>
+      filtered.find(
+        project => project.id === selectedId && isSelectable(project),
+      ) ?? null,
     [filtered, selectedId],
   );
 
@@ -218,15 +227,18 @@ export function ProjectScreen({
   return (
     <View style={styles.screen}>
       <View style={{ height: insets.top + theme.navHeight }}>
-        <ScreenNav backTestID="project-back" backLabel="返回新建任务" onBack={onBack}
+        <ScreenNav
+          backTestID="project-back"
+          backLabel="返回新建任务"
+          onBack={onBack}
           title="选择项目"
           subtitle={
-          <View style={styles.headerDevice}>
-            <View style={styles.deviceDot} />
-            <Text numberOfLines={1} style={styles.headerDeviceText}>
-              {deviceName}
-            </Text>
-          </View>
+            <View style={styles.headerDevice}>
+              <View style={styles.deviceDot} />
+              <Text numberOfLines={1} style={styles.headerDeviceText}>
+                {deviceName}
+              </Text>
+            </View>
           }
         />
       </View>
@@ -253,7 +265,9 @@ export function ProjectScreen({
                   <View style={styles.skeletonIcon} />
                   <View style={styles.skeletonBody}>
                     <View style={styles.skeletonBar} />
-                    <View style={[styles.skeletonBar, styles.skeletonBarShort]} />
+                    <View
+                      style={[styles.skeletonBar, styles.skeletonBarShort]}
+                    />
                   </View>
                 </View>
               ))}
@@ -266,7 +280,11 @@ export function ProjectScreen({
                 accessibilityRole="button"
                 testID="project-retry"
                 onPress={retry}
-                style={({ pressed }) => [styles.retry, pressed && styles.pressed]}>
+                style={({ pressed }) => [
+                  styles.retry,
+                  pressed && styles.pressed,
+                ]}
+              >
                 <Text style={styles.retryText}>重试</Text>
               </HapticPressable>
             </View>
@@ -306,7 +324,8 @@ export function ProjectScreen({
           accessibilityRole="button"
           accessibilityLabel="取消选择"
           onPress={onBack}
-          style={({ pressed }) => [styles.cancel, pressed && styles.pressed]}>
+          style={({ pressed }) => [styles.cancel, pressed && styles.pressed]}
+        >
           <Text style={styles.cancelText}>取消</Text>
         </HapticPressable>
         <HapticPressable
@@ -322,15 +341,20 @@ export function ProjectScreen({
             styles.confirm,
             !selected && styles.confirmDisabled,
             pressed && selected && styles.confirmPressed,
-          ]}>
-          <Text style={[styles.confirmText, !selected && styles.confirmTextIdle]}>
+          ]}
+        >
+          <Text
+            style={[styles.confirmText, !selected && styles.confirmTextIdle]}
+          >
             选择此项目
           </Text>
           <Icon
             name="check"
             size={12}
             strokeWidth={2}
-            color={selected ? theme.color.primaryForeground : theme.color.textMuted}
+            color={
+              selected ? theme.color.primaryForeground : theme.color.textMuted
+            }
           />
         </HapticPressable>
       </View>
@@ -357,7 +381,7 @@ const makeStyles = (theme: Theme) =>
     },
     headerDeviceText: {
       flexShrink: 1,
-      fontSize: theme.font.meta,
+      ...theme.typography.description,
       color: theme.color.textMuted,
     },
 
@@ -373,7 +397,7 @@ const makeStyles = (theme: Theme) =>
       backgroundColor: theme.color.bgSubtle,
       borderWidth: theme.hairline,
       borderColor: theme.color.border,
-      fontSize: theme.font.caption,
+      ...theme.typography.inputSingleLine,
       color: theme.color.text,
     },
 
@@ -398,7 +422,7 @@ const makeStyles = (theme: Theme) =>
       gap: theme.space.gap - 1,
       paddingVertical: theme.space.gap,
       paddingHorizontal: theme.space.gap,
-      borderTopWidth: theme.hairline,
+      borderTopWidth: 0,
       borderTopColor: theme.color.border,
     },
     rowSelected: { backgroundColor: theme.color.selected },
@@ -416,20 +440,17 @@ const makeStyles = (theme: Theme) =>
     },
     rowBody: { flex: 1, minWidth: 0 },
     rowTitle: {
-      fontSize: theme.font.rowTitle - 1,
-      letterSpacing: -0.1,
+      ...theme.typography.listTitle,
       color: theme.color.text,
     },
     rowTitleDisabled: { color: theme.color.textMuted },
     rowPath: {
       marginTop: 2,
-      fontFamily: monoFont,
-      fontSize: theme.font.micro,
-      letterSpacing: -0.1,
+      ...theme.typography.codeCaption,
       color: theme.color.textMuted,
     },
     missingTag: {
-      fontSize: theme.font.micro,
+      ...theme.typography.caption,
       color: theme.color.textFaint,
     },
     check: {
@@ -480,13 +501,11 @@ const makeStyles = (theme: Theme) =>
     },
     emptyTitle: {
       marginBottom: theme.space.xs,
-      fontSize: theme.font.caption + 0.5,
-      fontWeight: theme.weight.semibold,
+      ...theme.typography.listTitle,
       color: theme.color.text,
     },
     emptyText: {
-      fontSize: theme.font.meta,
-      lineHeight: 18,
+      ...theme.typography.description,
       color: theme.color.textMuted,
       textAlign: 'center',
     },
@@ -498,7 +517,10 @@ const makeStyles = (theme: Theme) =>
       borderWidth: theme.hairline,
       borderColor: theme.color.border,
     },
-    retryText: { fontSize: theme.font.caption, color: theme.color.text },
+    retryText: {
+      ...theme.typography.label,
+      color: theme.color.text,
+    },
 
     footer: {
       flexShrink: 0,
@@ -507,7 +529,7 @@ const makeStyles = (theme: Theme) =>
       paddingHorizontal: theme.space.md,
       paddingTop: theme.space.gap,
       paddingBottom: theme.space.lg - 4,
-      borderTopWidth: theme.hairline,
+      borderTopWidth: 0,
       borderTopColor: theme.color.border,
       backgroundColor: theme.color.bg,
     },
@@ -521,7 +543,10 @@ const makeStyles = (theme: Theme) =>
       borderWidth: theme.hairline,
       borderColor: theme.color.border,
     },
-    cancelText: { fontSize: theme.font.caption + 0.5, color: theme.color.textSecondary },
+    cancelText: {
+      ...theme.typography.label,
+      color: theme.color.textSecondary,
+    },
     confirm: {
       flex: 1,
       height: 44,
@@ -535,8 +560,7 @@ const makeStyles = (theme: Theme) =>
     confirmPressed: { opacity: 0.88 },
     confirmDisabled: { backgroundColor: theme.color.bgPressed },
     confirmText: {
-      fontSize: theme.font.caption + 1,
-      fontWeight: theme.weight.semibold,
+      ...theme.typography.label,
       color: theme.color.primaryForeground,
     },
     confirmTextIdle: { color: theme.color.textMuted },

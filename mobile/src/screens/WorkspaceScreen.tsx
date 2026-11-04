@@ -7,7 +7,13 @@
  *             终端数据通道见 terminal/session，能力缺失时明确显示而不是等待。
  */
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   ActivityIndicator,
   ScrollView,
@@ -17,6 +23,8 @@ import {
   View,
   type TextStyle,
 } from 'react-native';
+import { Tabs } from 'heroui-native/tabs';
+import { AppUIScope } from '../ui/app-design';
 import { HapticPressable } from '../ui/HapticPressable';
 
 import type {
@@ -76,7 +84,7 @@ import {
   type SessionRuntime,
 } from '../store/sessions';
 import { Icon } from '../ui/Icon';
-import { dockInset, monoFont, type Theme } from '../ui/theme';
+import { dockInset, type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useBottomBarInset } from '../ui/keyboard';
@@ -160,7 +168,10 @@ export function prettyCwd(path: string): string {
     MonkeyAI 把临时目录放在哪。这种情况压成一句「临时工作区」，
     与原型里 `~/projects/…` 那种一行读完的密度一致。
   */
-  if (/[/\\]\.config[/\\]MonkeyAI[/\\]/i.test(out) || /[/\\]MonkeyAI[/\\]workspaces[/\\]/i.test(out)) {
+  if (
+    /[/\\]\.config[/\\]MonkeyAI[/\\]/i.test(out) ||
+    /[/\\]MonkeyAI[/\\]workspaces[/\\]/i.test(out)
+  ) {
     return '临时工作区';
   }
 
@@ -217,14 +228,19 @@ function TerminalPane({
 
   const [loading, setLoading] = useState(true);
   const [unsupported, setUnsupported] = useState(false);
-  const [capability, setCapability] = useState<TerminalCapabilities | null>(null);
+  const [capability, setCapability] = useState<TerminalCapabilities | null>(
+    null,
+  );
   const [info, setInfo] = useState<TerminalState | null>(null);
   const [phase, setPhase] = useState<TerminalConnectionPhase>('idle');
   const [error, setError] = useState<string | null>(null);
   const [buffer, setBuffer] = useState<TerminalBuffer>(createTerminalBuffer);
   const [exit, setExit] = useState<TerminalExitInfo | null>(null);
   const [controlling, setControlling] = useState(false);
-  const [size, setSize] = useState({ cols: TERMINAL_DEFAULT_COLS, rows: TERMINAL_DEFAULT_ROWS });
+  const [size, setSize] = useState({
+    cols: TERMINAL_DEFAULT_COLS,
+    rows: TERMINAL_DEFAULT_ROWS,
+  });
   const [opening, setOpening] = useState(false);
   const [closing, setClosing] = useState(false);
   const [input, setInput] = useState('');
@@ -328,7 +344,9 @@ function TerminalPane({
         (current.state === 'starting' || current.state === 'closing') &&
         Date.now() < deadline
       ) {
-        await new Promise<void>(resolve => setTimeout(resolve, TERMINAL_READY_POLL_MS));
+        await new Promise<void>(resolve =>
+          setTimeout(resolve, TERMINAL_READY_POLL_MS),
+        );
         const next = await call(client => getTerminal(client, { sessionId }));
         if (!next) break;
         current = next;
@@ -346,7 +364,9 @@ function TerminalPane({
     setError(null);
     setUnsupported(false);
     try {
-      const caps = await call(async client => terminalCapability(client.capabilities()));
+      const caps = await call(async client =>
+        terminalCapability(client.capabilities()),
+      );
       setCapability(caps);
       if (!caps) {
         // 字段不存在 = 服务端没开终端；不要继续等一个永远不来的连接
@@ -388,7 +408,8 @@ function TerminalPane({
       const opened = await call(client =>
         openTerminal(client, {
           sessionId,
-          runtimeInstanceId: current?.runtimeInstanceId ?? capability.runtimeInstanceId,
+          runtimeInstanceId:
+            current?.runtimeInstanceId ?? capability.runtimeInstanceId,
           terminalId: uuidV4(),
           expectedRevision: current?.slotRevision ?? 0,
           cols: TERMINAL_DEFAULT_COLS,
@@ -470,10 +491,10 @@ function TerminalPane({
     phase === 'ready'
       ? theme.color.success
       : phase === 'connecting'
-        ? theme.color.warning
-        : phase === 'offline' || phase === 'closed'
-          ? theme.color.danger
-          : theme.color.textFaint;
+      ? theme.color.warning
+      : phase === 'offline' || phase === 'closed'
+      ? theme.color.danger
+      : theme.color.textFaint;
   const exitText =
     exit === null
       ? null
@@ -501,7 +522,8 @@ function TerminalPane({
           onPress={() => {
             load().catch(() => undefined);
           }}
-          hitSlop={8}>
+          hitSlop={8}
+        >
           <Text style={styles.retry}>重试</Text>
         </HapticPressable>
       </View>
@@ -531,7 +553,8 @@ function TerminalPane({
           style={({ pressed }) => [
             styles.terminalOpen,
             pressed && styles.refreshPressed,
-          ]}>
+          ]}
+        >
           {opening ? (
             <ActivityIndicator color={theme.color.primary} size="small" />
           ) : (
@@ -566,7 +589,8 @@ function TerminalPane({
           style={({ pressed }) => [
             styles.terminalClose,
             pressed && styles.refreshPressed,
-          ]}>
+          ]}
+        >
           <Text style={styles.terminalCloseText}>
             {closing ? '关闭中…' : '关闭终端'}
           </Text>
@@ -589,7 +613,8 @@ function TerminalPane({
           { paddingBottom: TERMINAL_INPUT_BAR_HEIGHT + theme.space.sm },
         ]}
         onContentSizeChange={scrollToEnd}
-        keyboardShouldPersistTaps="handled">
+        keyboardShouldPersistTaps="handled"
+      >
         <Text selectable style={styles.terminalText}>
           {output.length > 0 ? output : '（等待终端输出…）'}
         </Text>
@@ -608,7 +633,8 @@ function TerminalPane({
             onPress={() => {
               open().catch(() => undefined);
             }}
-            hitSlop={8}>
+            hitSlop={8}
+          >
             <Text style={styles.terminalSendText}>重新打开</Text>
           </HapticPressable>
         </View>
@@ -626,7 +652,8 @@ function TerminalPane({
             // 让出导航区；绝对定位与 bottom:0 写在 style 里，见 terminalInputBar
             paddingBottom: theme.space.sm + barInset,
           },
-        ]}>
+        ]}
+      >
         {controlling ? (
           <>
             <TextInput
@@ -649,7 +676,8 @@ function TerminalPane({
               style={({ pressed }) => [
                 styles.terminalSend,
                 pressed && styles.refreshPressed,
-              ]}>
+              ]}
+            >
               <Text style={styles.terminalSendText}>发送</Text>
             </HapticPressable>
           </>
@@ -661,7 +689,8 @@ function TerminalPane({
             style={({ pressed }) => [
               styles.terminalClaim,
               pressed && styles.refreshPressed,
-            ]}>
+            ]}
+          >
             <Text style={styles.terminalClaimText}>
               {phase === 'ready'
                 ? '点击获取输入控制权'
@@ -712,7 +741,9 @@ export function WorkspaceScreen({
 
   /* -- 文件段 -- */
   const [rootEntries, setRootEntries] = useState<WorkspaceEntry[]>([]);
-  const [children, setChildren] = useState<Record<string, WorkspaceEntry[]>>({});
+  const [children, setChildren] = useState<Record<string, WorkspaceEntry[]>>(
+    {},
+  );
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [nextOffsets, setNextOffsets] = useState<Record<string, number | null>>(
     {},
@@ -729,9 +760,9 @@ export function WorkspaceScreen({
   const [changes, setChanges] = useState<WorkspaceChanges | null>(null);
   const [changesLoading, setChangesLoading] = useState(true);
   const [changesError, setChangesError] = useState<string | null>(null);
-  const [expandedChanges, setExpandedChanges] = useState<Record<string, boolean>>(
-    {},
-  );
+  const [expandedChanges, setExpandedChanges] = useState<
+    Record<string, boolean>
+  >({});
   const [diffs, setDiffs] = useState<Record<string, DiffState>>({});
   /** 已发出（或已完成）的 diff 请求，避免展开状态变化时重复发。 */
   const diffRequests = useRef<Set<string>>(new Set());
@@ -754,7 +785,9 @@ export function WorkspaceScreen({
 
         if (path === '') {
           setRootEntries(previous =>
-            offset === undefined ? page.entries : [...previous, ...page.entries],
+            offset === undefined
+              ? page.entries
+              : [...previous, ...page.entries],
           );
           setTreeError(null);
         } else {
@@ -944,8 +977,7 @@ export function WorkspaceScreen({
     return { added, removed, loaded };
   }, [changes, diffs]);
 
-  const changeCount =
-    changes?.git === true ? changes.files.length : undefined;
+  const changeCount = changes?.git === true ? changes.files.length : undefined;
 
   /*
     页签只保留有意义的几段。
@@ -983,7 +1015,8 @@ export function WorkspaceScreen({
       <ScrollView
         style={styles.treeScroll}
         contentContainerStyle={styles.treeContent}
-        nestedScrollEnabled>
+        nestedScrollEnabled
+      >
         <View style={styles.treeBox}>
           {treeLoading ? (
             <View testID="workspace-tree-loading" style={styles.stateBox}>
@@ -1002,7 +1035,8 @@ export function WorkspaceScreen({
                     .catch(() => undefined)
                     .finally(() => setTreeLoading(false));
                 }}
-                hitSlop={8}>
+                hitSlop={8}
+              >
                 <Text style={styles.retry}>重试</Text>
               </HapticPressable>
             </View>
@@ -1062,7 +1096,8 @@ export function WorkspaceScreen({
           style={({ pressed }) => [
             styles.changeHead,
             pressed && styles.changeHeadPressed,
-          ]}>
+          ]}
+        >
           <Icon
             name={open ? 'chevron-down' : 'chevron-right'}
             size={9}
@@ -1079,7 +1114,9 @@ export function WorkspaceScreen({
           <Text numberOfLines={1} style={styles.changePath}>
             {relativePath(file.path, cwd)}
           </Text>
-          <Text style={[styles.operation, operationStyle(file.operation, styles)]}>
+          <Text
+            style={[styles.operation, operationStyle(file.operation, styles)]}
+          >
             {OPERATION_TEXT[file.operation]}
           </Text>
           {count ? (
@@ -1102,7 +1139,8 @@ export function WorkspaceScreen({
                 accessibilityRole="button"
                 testID={`workspace-diff-retry-${file.path}`}
                 onPress={() => retryDiff(file.path)}
-                hitSlop={8}>
+                hitSlop={8}
+              >
                 <Text style={styles.retry}>重试</Text>
               </HapticPressable>
             </View>
@@ -1116,7 +1154,8 @@ export function WorkspaceScreen({
           ) : (
             <View
               testID={`workspace-diff-loading-${file.path}`}
-              style={styles.diffLoading}>
+              style={styles.diffLoading}
+            >
               <ActivityIndicator color={theme.color.textMuted} size="small" />
               <Text style={styles.muted}>正在读取差异…</Text>
             </View>
@@ -1146,7 +1185,8 @@ export function WorkspaceScreen({
             onPress={() => {
               loadChanges().catch(() => undefined);
             }}
-            hitSlop={8}>
+            hitSlop={8}
+          >
             <Text style={styles.retry}>重试</Text>
           </HapticPressable>
         </View>
@@ -1176,7 +1216,9 @@ export function WorkspaceScreen({
     return (
       <View style={styles.changesRoot}>
         <View testID="workspace-summary" style={styles.summary}>
-          <Text style={styles.summaryStrong}>{`${changes.files.length} 个文件`}</Text>
+          <Text
+            style={styles.summaryStrong}
+          >{`${changes.files.length} 个文件`}</Text>
           <Text style={styles.summaryDot}>·</Text>
           <Text style={styles.summaryText}>已修改</Text>
           {totals.loaded > 0 ? (
@@ -1199,7 +1241,11 @@ export function WorkspaceScreen({
               loadChanges().catch(() => undefined);
             }}
             hitSlop={8}
-            style={({ pressed }) => [styles.refresh, pressed && styles.refreshPressed]}>
+            style={({ pressed }) => [
+              styles.refresh,
+              pressed && styles.refreshPressed,
+            ]}
+          >
             <Text style={styles.refreshText}>刷新</Text>
           </HapticPressable>
         </View>
@@ -1207,7 +1253,8 @@ export function WorkspaceScreen({
         <ScrollView
           testID="workspace-changes-body"
           style={styles.body}
-          contentContainerStyle={styles.bodyContent}>
+          contentContainerStyle={styles.bodyContent}
+        >
           {changes.files.map(renderChangeBlock)}
           <Text style={styles.footnote}>
             对比基准 HEAD · 变更尚未提交，可在桌面端执行 git commit
@@ -1218,7 +1265,7 @@ export function WorkspaceScreen({
   };
 
   return (
-    <View style={styles.screen}>
+    <AppUIScope style={styles.screen}>
       {/*
         这一页是整屏页面（无 AppHeader），必须自己让出状态栏：
         不然标题会直接压在时间与电量上（真机实测）。
@@ -1237,8 +1284,13 @@ export function WorkspaceScreen({
           accessibilityLabel="返回"
           onPress={onBack}
           hitSlop={8}
-          style={({ pressed }) => [styles.back, pressed && styles.backPressed]}>
-          <Icon name="chevron-left" size={18} color={theme.color.textSecondary} />
+          style={({ pressed }) => [styles.back, pressed && styles.backPressed]}
+        >
+          <Icon
+            name="chevron-left"
+            size={18}
+            color={theme.color.textSecondary}
+          />
         </HapticPressable>
         <View style={styles.headerText}>
           <Text style={styles.title}>工作区</Text>
@@ -1248,29 +1300,41 @@ export function WorkspaceScreen({
         </View>
       </View>
 
-      <View accessibilityRole="tablist" style={styles.tabs}>
-        {tabs.map(item => {
-          const active = tab === item.id;
-          return (
-            <HapticPressable
+      <Tabs
+        value={tab}
+        onValueChange={value => {
+          if (value === 'files' || value === 'changes' || value === 'terminal')
+            setTab(value);
+        }}
+        variant="secondary"
+        style={styles.tabsRoot}
+      >
+        <Tabs.List style={styles.compactTabs}>
+          {tabs.map(item => (
+            <Tabs.Trigger
               key={item.id}
+              value={item.id}
               testID={`workspace-tab-${item.id}`}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: active }}
-              onPress={() => setTab(item.id)}
-              style={styles.tab}>
-              <Text
-                style={[styles.tabText, active && styles.tabTextActive]}>
+              style={[
+                styles.compactTab,
+                tab === item.id && styles.compactTabActive,
+              ]}
+            >
+              <Tabs.Label
+                style={[
+                  styles.tabText,
+                  tab === item.id && styles.tabTextActive,
+                ]}
+              >
                 {item.label}
-              </Text>
-              {typeof item.count === 'number' ? (
-                <Text style={styles.tabCount}>{item.count}</Text>
-              ) : null}
-              {active ? <View style={styles.tabIndicator} /> : null}
-            </HapticPressable>
-          );
-        })}
-      </View>
+                {typeof item.count === 'number' ? (
+                  <Text style={styles.tabCount}>{item.count}</Text>
+                ) : null}
+              </Tabs.Label>
+            </Tabs.Trigger>
+          ))}
+        </Tabs.List>
+      </Tabs>
 
       {tab === 'files' ? (
         renderFiles()
@@ -1279,7 +1343,7 @@ export function WorkspaceScreen({
       ) : (
         <TerminalPane machineId={machineId} sessionId={sessionId} call={call} />
       )}
-    </View>
+    </AppUIScope>
   );
 }
 
@@ -1303,6 +1367,26 @@ function operationStyle(
 const makeStyles = (theme: Theme) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: theme.color.bg },
+    tabsRoot: {
+      paddingHorizontal: theme.space.md,
+      marginBottom: theme.space.sm,
+    },
+    compactTabs: {
+      borderBottomWidth: 0,
+      flexDirection: 'row',
+      backgroundColor: 'transparent',
+      gap: theme.space.sm,
+      padding: 0,
+    },
+    compactTab: {
+      flex: 1,
+      minHeight: 40,
+      borderRadius: theme.radius.md,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: 'transparent',
+    },
+    compactTabActive: { backgroundColor: theme.color.bgPressed },
 
     header: {
       flexDirection: 'row',
@@ -1322,22 +1406,19 @@ const makeStyles = (theme: Theme) =>
     backPressed: { backgroundColor: theme.color.bgPressed },
     headerText: { flex: 1, minWidth: 0 },
     title: {
-      fontSize: theme.font.body,
-      fontWeight: theme.weight.semibold,
-      letterSpacing: -0.2,
+      ...theme.typography.navigation,
       color: theme.color.text,
     },
     subtitle: {
       marginTop: 1,
-      fontFamily: monoFont,
-      fontSize: theme.font.micro,
+      ...theme.typography.description,
       color: theme.color.textMuted,
     },
 
     tabs: {
       flexDirection: 'row',
       paddingHorizontal: theme.space.sm,
-      borderBottomWidth: theme.hairline,
+      borderBottomWidth: 0,
       borderBottomColor: theme.color.border,
     },
     tab: {
@@ -1348,11 +1429,13 @@ const makeStyles = (theme: Theme) =>
       justifyContent: 'center',
       gap: 5,
     },
-    tabText: { fontSize: theme.font.tiny, color: theme.color.textMuted },
+    tabText: {
+      ...theme.typography.label,
+      color: theme.color.textMuted,
+    },
     tabTextActive: { color: theme.color.text },
     tabCount: {
-      fontFamily: monoFont,
-      fontSize: theme.font.micro,
+      ...theme.typography.caption,
       color: theme.color.warning,
     },
     tabIndicator: {
@@ -1372,7 +1455,7 @@ const makeStyles = (theme: Theme) =>
     treeContent: { flexGrow: 0 },
     treeBox: {
       backgroundColor: theme.color.bgSubtle,
-      borderBottomWidth: theme.hairline,
+      borderBottomWidth: 0,
       borderBottomColor: theme.color.border,
     },
     stateBox: {
@@ -1390,21 +1473,24 @@ const makeStyles = (theme: Theme) =>
       paddingHorizontal: theme.space.lg,
     },
     emptyTitle: {
-      fontSize: theme.font.body,
+      ...theme.typography.listTitle,
       color: theme.color.text,
       textAlign: 'center',
     },
     muted: {
-      fontSize: theme.font.meta,
+      ...theme.typography.description,
       color: theme.color.textMuted,
       textAlign: 'center',
     },
     errorText: {
-      fontSize: theme.font.meta,
+      ...theme.typography.description,
       color: theme.color.danger,
       textAlign: 'center',
     },
-    retry: { fontSize: theme.font.meta, color: theme.color.primary },
+    retry: {
+      ...theme.typography.label,
+      color: theme.color.primary,
+    },
 
     changesRoot: { flex: 1 },
     summary: {
@@ -1414,25 +1500,24 @@ const makeStyles = (theme: Theme) =>
       paddingHorizontal: theme.space.md,
       paddingVertical: theme.space.gap - 2,
       backgroundColor: theme.color.bgSubtle,
-      borderBottomWidth: theme.hairline,
+      borderBottomWidth: 0,
       borderBottomColor: theme.color.border,
     },
     summaryText: {
       flexShrink: 1,
-      fontSize: theme.font.tiny,
+      ...theme.typography.description,
       color: theme.color.textSecondary,
     },
     summaryDot: {
-      fontSize: theme.font.tiny,
+      ...theme.typography.description,
       color: theme.color.textFaint,
     },
     summaryStrong: {
       color: theme.color.text,
-      fontWeight: theme.weight.medium,
-      fontSize: theme.font.tiny,
+      ...theme.typography.section,
     },
     summaryCount: {
-      fontSize: theme.font.micro,
+      ...theme.typography.caption,
       color: theme.color.textFaint,
     },
     summarySpacer: { flex: 1 },
@@ -1442,10 +1527,13 @@ const makeStyles = (theme: Theme) =>
       borderRadius: theme.radius.sm,
     },
     refreshPressed: { backgroundColor: theme.color.bgPressed },
-    refreshText: { fontSize: theme.font.micro, color: theme.color.textMuted },
+    refreshText: {
+      ...theme.typography.description,
+      color: theme.color.textMuted,
+    },
 
     changeBlock: {
-      borderBottomWidth: theme.hairline,
+      borderBottomWidth: 0,
       borderBottomColor: theme.color.border,
     },
     changeHead: {
@@ -1460,30 +1548,28 @@ const makeStyles = (theme: Theme) =>
     changePath: {
       flex: 1,
       minWidth: 0,
-      fontFamily: monoFont,
-      fontSize: theme.font.meta,
+      ...theme.typography.code,
       color: theme.color.text,
     },
-    operation: { fontSize: theme.font.micro },
+    operation: {
+      ...theme.typography.caption,
+    },
     operationMod: { color: theme.color.warning },
     operationAdd: { color: theme.color.success },
     operationDel: { color: theme.color.danger },
     operationConflict: { color: theme.color.danger },
     plus: {
-      fontFamily: monoFont,
-      fontSize: theme.font.meta,
+      ...theme.typography.codeCaption,
       color: theme.color.success,
     },
     minus: {
-      fontFamily: monoFont,
-      fontSize: theme.font.meta,
+      ...theme.typography.codeCaption,
       color: theme.color.danger,
     },
     previousPath: {
       paddingHorizontal: theme.space.md,
       paddingBottom: theme.space.xs,
-      fontFamily: monoFont,
-      fontSize: theme.font.micro,
+      ...theme.typography.codeCaption,
       color: theme.color.textFaint,
     },
     diffLoading: {
@@ -1504,7 +1590,7 @@ const makeStyles = (theme: Theme) =>
       paddingHorizontal: theme.space.md,
       paddingTop: theme.space.sm,
       paddingBottom: theme.space.md,
-      fontSize: theme.font.micro,
+      ...theme.typography.caption,
       color: theme.color.textFaint,
     },
 
@@ -1517,23 +1603,21 @@ const makeStyles = (theme: Theme) =>
       paddingHorizontal: theme.space.md,
       paddingVertical: theme.space.sm,
       backgroundColor: theme.color.bgSubtle,
-      borderBottomWidth: theme.hairline,
+      borderBottomWidth: 0,
       borderBottomColor: theme.color.border,
     },
     terminalDot: { width: 6, height: 6, borderRadius: 3 },
     terminalShell: {
       maxWidth: 120,
-      fontFamily: monoFont,
-      fontSize: theme.font.meta,
+      ...theme.typography.codeCaption,
       color: theme.color.text,
     },
     terminalSize: {
-      fontFamily: monoFont,
-      fontSize: theme.font.micro,
+      ...theme.typography.caption,
       color: theme.color.textMuted,
     },
     terminalPhase: {
-      fontSize: theme.font.micro,
+      ...theme.typography.caption,
       color: theme.color.textMuted,
     },
     terminalSpacer: { flex: 1 },
@@ -1543,13 +1627,13 @@ const makeStyles = (theme: Theme) =>
       borderRadius: theme.radius.sm,
     },
     terminalCloseText: {
-      fontSize: theme.font.micro,
+      ...theme.typography.label,
       color: theme.color.textMuted,
     },
     terminalError: {
       paddingHorizontal: theme.space.md,
       paddingVertical: theme.space.xs,
-      fontSize: theme.font.micro,
+      ...theme.typography.description,
       color: theme.color.danger,
       backgroundColor: theme.color.bgSubtle,
     },
@@ -1559,14 +1643,12 @@ const makeStyles = (theme: Theme) =>
       paddingVertical: theme.space.sm,
     },
     terminalText: {
-      fontFamily: monoFont,
-      fontSize: theme.font.code,
-      lineHeight: theme.lineHeight.code,
+      ...theme.typography.code,
       color: theme.color.text,
     },
     terminalExit: {
       flex: 1,
-      fontSize: theme.font.micro,
+      ...theme.typography.caption,
       color: theme.color.warning,
     },
     terminalExitRow: {
@@ -1591,7 +1673,7 @@ const makeStyles = (theme: Theme) =>
       gap: theme.space.sm,
       paddingHorizontal: theme.space.md,
       paddingVertical: theme.space.sm,
-      borderTopWidth: theme.hairline,
+      borderTopWidth: 0,
       borderTopColor: theme.color.border,
       backgroundColor: theme.color.bgSubtle,
     },
@@ -1603,8 +1685,7 @@ const makeStyles = (theme: Theme) =>
       borderRadius: theme.radius.sm,
       backgroundColor: theme.color.bg,
       color: theme.color.text,
-      fontFamily: monoFont,
-      fontSize: theme.font.code,
+      ...theme.typography.terminalInput,
     },
     terminalSend: {
       paddingHorizontal: theme.space.sm,
@@ -1612,7 +1693,7 @@ const makeStyles = (theme: Theme) =>
       borderRadius: theme.radius.sm,
     },
     terminalSendText: {
-      fontSize: theme.font.meta,
+      ...theme.typography.label,
       color: theme.color.primary,
     },
     terminalClaim: {
@@ -1621,7 +1702,7 @@ const makeStyles = (theme: Theme) =>
       borderRadius: theme.radius.sm,
     },
     terminalClaimText: {
-      fontSize: theme.font.meta,
+      ...theme.typography.label,
       color: theme.color.textMuted,
     },
     terminalOpen: {
@@ -1634,7 +1715,7 @@ const makeStyles = (theme: Theme) =>
       backgroundColor: theme.color.bgSubtle,
     },
     terminalOpenText: {
-      fontSize: theme.font.meta,
+      ...theme.typography.label,
       color: theme.color.primary,
     },
   });

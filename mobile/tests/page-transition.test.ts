@@ -12,6 +12,7 @@ const ALL_ROUTES = [
   'boot',
   'intro',
   'accounts',
+  'pairing',
   'noDevice',
   'tasks',
   'projects',
@@ -42,16 +43,16 @@ describe('ROUTE_DEPTH', () => {
   });
 
   it('层级满足「越深越靠里」的顺序', () => {
-    // 登录与首启在最外层；任务列表是主界面；会话在任务列表之上
+    // 登录与首启在最外层，空白新建与任务对话共用主页面。
     expect(ROUTE_DEPTH.accounts).toBeLessThan(ROUTE_DEPTH.tasks);
     expect(ROUTE_DEPTH.intro).toBeLessThan(ROUTE_DEPTH.tasks);
-    expect(ROUTE_DEPTH.tasks).toBeLessThan(ROUTE_DEPTH.chat);
-    // 设置是底部 tab 的另一页，与任务平级：切 tab 只做淡入淡出
-    expect(ROUTE_DEPTH.settings).toBe(ROUTE_DEPTH.tasks);
+    expect(ROUTE_DEPTH.tasks).toBe(ROUTE_DEPTH.chat);
+    // 设置现在是主页面的下钻。
+    expect(ROUTE_DEPTH.settings).toBeGreaterThan(ROUTE_DEPTH.tasks);
   });
 
-  it('新建任务流程逐层加深', () => {
-    expect(ROUTE_DEPTH.tasks).toBeLessThan(ROUTE_DEPTH.newTask);
+  it('新建任务与主页面同层，项目/目录选择才下钻', () => {
+    expect(ROUTE_DEPTH.tasks).toBe(ROUTE_DEPTH.newTask);
     expect(ROUTE_DEPTH.newTask).toBeLessThan(ROUTE_DEPTH.project);
     expect(ROUTE_DEPTH.newTask).toBeLessThan(ROUTE_DEPTH.directory);
   });
@@ -68,24 +69,24 @@ describe('ROUTE_DEPTH', () => {
 
 describe('transitionKind', () => {
   it('层级变深是前进', () => {
-    expect(transitionKind('tasks', 'chat')).toBe('push');
     expect(transitionKind('accounts', 'tasks')).toBe('push');
-    expect(transitionKind('tasks', 'newTask')).toBe('push');
     expect(transitionKind('newTask', 'project')).toBe('push');
     expect(transitionKind('chat', 'workspace')).toBe('push');
     expect(transitionKind('settings', 'models')).toBe('push');
   });
 
   it('层级变浅是后退', () => {
-    expect(transitionKind('chat', 'tasks')).toBe('pop');
     expect(transitionKind('project', 'newTask')).toBe('pop');
     expect(transitionKind('workspace', 'chat')).toBe('pop');
     expect(transitionKind('appearance', 'settings')).toBe('pop');
   });
 
-  it('切 tab 是淡入淡出，不做位移', () => {
-    expect(transitionKind('tasks', 'settings')).toBe('fade');
-    expect(transitionKind('settings', 'tasks')).toBe('fade');
+  it('主页面内切换无位移，设置使用前进和返回', () => {
+    expect(transitionKind('tasks', 'chat')).toBe('fade');
+    expect(transitionKind('tasks', 'newTask')).toBe('fade');
+    expect(transitionKind('chat', 'tasks')).toBe('fade');
+    expect(transitionKind('tasks', 'settings')).toBe('push');
+    expect(transitionKind('settings', 'tasks')).toBe('pop');
   });
 
   it('无设备引导页与任务页同级：淡入淡出，不做位移动画', () => {

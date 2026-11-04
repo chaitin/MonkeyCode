@@ -96,6 +96,21 @@ class MonkeySystemBarsTurboModule : public ArkTSTurboModule {
 };
 
 /**
+ * ArkTS 侧 MonkeyQrScannerTurboModule 的 CPP 包装。
+ *
+ * scan 返回 Promise，所以用 ARK_ASYNC_METHOD_METADATA；参数个数为 0。
+ */
+class MonkeyQrScannerTurboModule : public ArkTSTurboModule {
+ public:
+  MonkeyQrScannerTurboModule(const ArkTSTurboModule::Context ctx, const std::string name)
+      : ArkTSTurboModule(ctx, name) {
+    methodMap_ = {
+        ARK_ASYNC_METHOD_METADATA(scan, 0),
+    };
+  }
+};
+
+/**
  * 按名字创建本仓的 TurboModule。
  *
  * 新增模块时在这里加一条分支即可；ArkTS 侧对应位置见
@@ -126,6 +141,9 @@ class MonkeyTurboModuleFactoryDelegate : public TurboModuleFactoryDelegate {
     }
     if (name == "MonkeySystemBars") {
       return std::make_shared<MonkeySystemBarsTurboModule>(ctx, name);
+    }
+    if (name == "MonkeyQrScanner") {
+      return std::make_shared<MonkeyQrScannerTurboModule>(ctx, name);
     }
     return nullptr;
   }

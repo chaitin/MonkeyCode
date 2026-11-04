@@ -1,0 +1,117 @@
+/** Content-sized list sheets; measured content owns height, available screen space only limits overflow. */
+import React, { useContext, useEffect, useState } from 'react';
+import {
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native';
+import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
+import { SheetHeightContext, useReportSheetHeight } from '../ui/sheet-height';
+import { useStyles, useTheme } from '../ui/ThemeProvider';
+import type { Theme } from '../ui/theme';
+import { SheetCloseButton } from './SheetControls';
+
+export function SheetContent({
+  title,
+  description,
+  testID,
+  closeTestID,
+  onClose,
+  children,
+}: {
+  title: string;
+  description: string;
+  testID: string;
+  closeTestID: string;
+  onClose(): void;
+  children: React.ReactNode;
+}) {
+  const theme = useTheme();
+  const styles = useStyles(makeStyles);
+  const insets = useContext(SafeAreaInsetsContext);
+  const customHost = useContext(SheetHeightContext) !== null;
+  const { height } = useWindowDimensions();
+  const nativeFit = Platform.OS === 'ios' && !customHost;
+  const bottom = insets?.bottom ?? 0;
+  const gap = Math.max(16, theme.space.md);
+  // UIKit adds the home-indicator inset to a content detent. Other hosts need it here.
+  const bottomPadding = nativeFit
+    ? Math.max(0, gap - bottom)
+    : Math.max(gap, bottom);
+  const availableHeight = Math.max(
+    1,
+    height - (insets?.top ?? 0) - bottom - 32,
+  );
+  const [headerHeight, setHeaderHeight] = useState(0);
+  const [bodyHeight, setBodyHeight] = useState(0);
+  const naturalHeight =
+    headerHeight > 0 && bodyHeight > 0 ? headerHeight + bodyHeight : undefined;
+  const reportHeight = useReportSheetHeight();
+  useEffect(() => {
+    if (naturalHeight !== undefined) reportHeight(naturalHeight);
+  }, [naturalHeight, reportHeight]);
+  return (
+    <View
+      testID={testID}
+      style={[
+        styles.panel,
+        {
+          maxHeight: availableHeight,
+          height:
+            naturalHeight === undefined
+              ? undefined
+              : Math.min(naturalHeight, availableHeight),
+        },
+      ]}
+    >
+      <View
+        testID={`${testID}-header`}
+        style={styles.header}
+        onLayout={event => setHeaderHeight(event.nativeEvent.layout.height)}
+      >
+        <View style={styles.headerBody}>
+          <Text style={styles.title}>{title}</Text>
+          <Text style={styles.description}>{description}</Text>
+        </View>
+        <SheetCloseButton onPress={onClose} testID={closeTestID} />
+      </View>
+      <ScrollView
+        testID={`${testID}-scroll`}
+        style={styles.scroll}
+        contentContainerStyle={[styles.body, { paddingBottom: bottomPadding }]}
+        automaticallyAdjustContentInsets={false}
+        contentInsetAdjustmentBehavior="never"
+        onContentSizeChange={(_width, contentHeight) =>
+          setBodyHeight(contentHeight)
+        }
+        keyboardShouldPersistTaps="handled"
+      >
+        {children}
+      </ScrollView>
+    </View>
+  );
+}
+const makeStyles = (theme: Theme) =>
+  StyleSheet.create({
+    panel: { flexGrow: 0, flexShrink: 1 },
+    header: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: theme.space.gap,
+      paddingTop: theme.space.md - 2,
+      paddingHorizontal: theme.space.md + 4,
+      paddingBottom: theme.space.sm,
+    },
+    headerBody: { flex: 1 },
+    title: { ...theme.typography.title, color: theme.color.text },
+    description: {
+      marginTop: theme.space.xs + 1,
+      ...theme.typography.description,
+      color: theme.color.textMuted,
+    },
+    scroll: { flexGrow: 0, flexShrink: 1 },
+    body: { paddingHorizontal: theme.space.gap + 2 },
+  });

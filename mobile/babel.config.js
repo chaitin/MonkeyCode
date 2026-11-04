@@ -68,6 +68,10 @@ module.exports = function configureBabel(api) {
 
   return {
     presets: ['module:@react-native/babel-preset'],
-    plugins: [props => inlineAppBuildEnv(props.types, APP_BUILD_MODE, APP_VERSION)],
+    plugins: [
+      props => inlineAppBuildEnv(props.types, APP_BUILD_MODE, APP_VERSION),
+      // Must be last: transforms HeroUI's UI-thread animation callbacks.
+      'react-native-worklets/plugin',
+    ],
   };
 };

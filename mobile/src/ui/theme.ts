@@ -6,6 +6,10 @@
  *             组件里读颜色必须用 useTheme()/useStyles()，不要直接读 theme.color。
  */
 
+import { createTypography, typography, type Typography } from './typography';
+import { createElevation } from './elevation';
+export { monoFont } from './typography';
+
 import {
   DEFAULT_ACCENT,
   darkPalette,
@@ -54,33 +58,26 @@ export const radius = {
   pill: 999,
 } as const;
 
-/**
- * 字号刻度，按原型取值。
- *
- * title 26 是页面大标题（`任务` / `设置`），行标题 14.5 是列表第一行文字，
- * meta 11.5 是 `项目 · 时间 · 状态`。RN 允许小数，不要为了整数把 14.5 写成 15，
- * 原型里这一档和 15 的正文是刻意区分的。
- */
+/** Legacy numeric aliases for geometry and external consumers; UI text uses typography roles. */
 export const font = {
-  h1: 26,
-  title: 20,
-  body: 15,
-  rowTitle: 14.5,
-  caption: 13,
-  meta: 11.5,
-  tiny: 12,
-  micro: 11,
-  code: 13,
-} as const;
+  h1: typography.display.fontSize,
+  title: typography.title.fontSize,
+  body: typography.body.fontSize,
+  rowTitle: typography.listTitle.fontSize,
+  caption: typography.description.fontSize,
+  meta: typography.caption.fontSize,
+  tiny: typography.description.fontSize,
+  micro: typography.caption.fontSize,
+  code: typography.code.fontSize,
+};
 
-/** 行高按字号配，正文 1.5、代码 1.55、大标题 1.15。 */
 export const lineHeight = {
-  h1: 30,
-  title: 26,
-  body: 22,
-  caption: 18,
-  code: 20,
-} as const;
+  h1: typography.display.lineHeight,
+  title: typography.title.lineHeight,
+  body: typography.body.lineHeight,
+  caption: typography.description.lineHeight,
+  code: typography.code.lineHeight,
+};
 
 /**
  * 字重只用四档。RN 的 fontWeight 在 Android 上映射到系统的 400/500/600/700，
@@ -111,6 +108,8 @@ export interface Theme {
   scale: number;
   space: typeof space;
   radius: typeof radius;
+  typography: Typography;
+  elevation: ReturnType<typeof createElevation>;
   font: typeof font;
   lineHeight: typeof lineHeight;
   weight: typeof weight;
@@ -191,6 +190,7 @@ function scaledSizes(displayScale: DisplayScale) {
   return {
     space: s,
     radius: scaleValues(radius, factor, 0, ['pill']),
+    typography: createTypography(factor),
     font: scaleValues(font, factor, MIN_FONT_SIZE),
     lineHeight: scaleValues(lineHeight, factor, MIN_FONT_SIZE),
     dock: scaleValues(dock, factor, 1),
@@ -199,8 +199,8 @@ function scaledSizes(displayScale: DisplayScale) {
     chipHeight: Math.max(1, Math.round(32 * factor)),
     backButton: Math.max(1, Math.round(36 * factor)),
     /** 页面左右内距与大标题同一口径；缩放后仍是一条竖线 */
-    gutter: Math.max(1, Math.round(s.lg * 2) / 2),
-    navHeight: Math.max(1, Math.round(56 * factor)),
+    gutter: Math.max(1, Math.round(s.md * 2) / 2),
+    navHeight: Math.max(1, Math.round(52 * factor)),
     titleBlock: Math.max(1, Math.round(46 * factor)),
   };
 }
@@ -220,6 +220,7 @@ export function makeTheme(
     displayScale,
     scale: displayScaleFactor(displayScale),
     weight,
+    elevation: createElevation(mode),
     hairline: 1,
     ...sizes,
     dockInset:
@@ -249,6 +250,7 @@ export function makeThemeWithPrimary(
     displayScale,
     scale: displayScaleFactor(displayScale),
     weight,
+    elevation: createElevation(mode),
     hairline: 1,
     ...sizes,
     dockInset:
@@ -271,6 +273,3 @@ export const theme = makeTheme('dark');
  * 这个常量只留给「没有主题上下文」的地方与测试当基准值。
  */
 export const dockInset = dock.height + dock.gap + dock.lift + space.md;
-
-/** 等宽字体族；两端各用系统的。中文会被系统回退到常规字族，这不影响代码对齐。 */
-export const monoFont = 'monospace';

@@ -1,0 +1,299 @@
+/** Shared geometry and motion for new-task and conversation composers. */
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
+import {
+  StyleSheet,
+  Platform,
+  useWindowDimensions,
+  type TextInputProps,
+  type ViewProps,
+} from 'react-native';
+import { SettingsInput } from './settings/controls';
+import Animated, {
+  cancelAnimation,
+  Easing,
+  LinearTransition,
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+  withDelay,
+  withTiming,
+  type SharedValue,
+} from 'react-native-reanimated';
+import { useMotionReduced } from './motion';
+import { useBottomBarInset } from './keyboard';
+import { useStyles, useTheme } from './ThemeProvider';
+import type { Theme } from './theme';
+import { DrawerPanBoundary } from '../components/ConversationDrawer';
+
+export {
+  SettingsScope as AppUIScope,
+  SettingsButton as AppButton,
+} from './settings/controls';
+
+export const COMPOSER_MAX_WIDTH = 620;
+export const COMPOSER_SIDE_INSET = 12;
+export const COMPOSER_EXPANDED_RADIUS = 32;
+const COMPOSER_COMPACT_RADIUS = 24;
+const MORPH_DURATION = 240;
+const MORPH_EASING = Easing.out(Easing.cubic);
+const COMPOSER_TRANSITION =
+  LinearTransition.duration(MORPH_DURATION).easing(MORPH_EASING);
+
+const ComposerFocusContext = createContext<((focused: boolean) => void) | null>(
+  null,
+);
+const ComposerCompactContext = createContext(false);
+const ComposerProgressContext = createContext<SharedValue<number> | null>(null);
+const ComposerRequestedCompactContext = createContext(false);
+
+export function useComposerCompact(): boolean {
+  return useContext(ComposerCompactContext);
+}
+
+/** Animate the outer position together with the card, including a bottom-pinned overlay. */
+export function ComposerLayout(props: ViewProps) {
+  const motionReduced = useMotionReduced();
+  return (
+    <Animated.View
+      {...props}
+      layout={motionReduced ? undefined : COMPOSER_TRANSITION}
+    />
+  );
+}
+
+/** Both pages use the same physical gutter and alignment, independent of font scale. */
+export function ComposerFrame({ style, ...props }: ViewProps) {
+  const styles = useStyles(makeStyles);
+  return <ComposerLayout {...props} style={[style, styles.frame]} />;
+}
+
+type ComposerSurfaceProps = Omit<ViewProps, 'children'> & {
+  compact?: boolean;
+  children?: ReactNode | ((compact: boolean) => ReactNode);
+  onPresentationChange?(compact: boolean): void;
+};
+
+/** Fade controls before folding; keep the text input and model picker mounted. */
+export function ComposerSurface({
+  style,
+  onPointerEnter,
+  onPointerLeave,
+  onTouchStart,
+  compact = false,
+  children,
+  onPresentationChange,
+  ...props
+}: ComposerSurfaceProps) {
+  const [focused, setFocused] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  const [folded, setFolded] = useState(compact);
+  const requested = useRef(compact);
+  requested.current = compact;
+  const styles = useStyles(makeStyles);
+  const motionReduced = useMotionReduced();
+  const presentedCompact = compact && (motionReduced || folded);
+  const progress = useSharedValue(compact ? 0 : 1);
+  const radius = useSharedValue(
+    compact ? COMPOSER_COMPACT_RADIUS : COMPOSER_EXPANDED_RADIUS,
+  );
+  const finishFold = useCallback(() => {
+    if (requested.current) setFolded(true);
+  }, []);
+
+  useEffect(() => {
+    cancelAnimation(progress);
+    if (motionReduced) {
+      progress.value = compact ? 0 : 1;
+      setFolded(compact);
+    } else if (compact) {
+      progress.value = withTiming(
+        0,
+        { duration: 90, easing: MORPH_EASING },
+        finished => {
+          if (finished) runOnJS(finishFold)();
+        },
+      );
+    } else {
+      setFolded(false);
+      progress.value = withDelay(
+        80,
+        withTiming(1, { duration: 160, easing: MORPH_EASING }),
+      );
+    }
+    return () => cancelAnimation(progress);
+  }, [compact, finishFold, motionReduced, progress]);
+
+  useLayoutEffect(() => {
+    onPresentationChange?.(presentedCompact);
+  }, [onPresentationChange, presentedCompact]);
+  useEffect(() => {
+    const target = presentedCompact
+      ? COMPOSER_COMPACT_RADIUS
+      : COMPOSER_EXPANDED_RADIUS;
+    radius.value = motionReduced
+      ? target
+      : withTiming(target, { duration: MORPH_DURATION, easing: MORPH_EASING });
+  }, [motionReduced, presentedCompact, radius]);
+  const cornerStyle = useAnimatedStyle(() => ({ borderRadius: radius.value }));
+
+  return (
+    <ComposerFocusContext.Provider value={setFocused}>
+      <ComposerRequestedCompactContext.Provider value={compact}>
+        <ComposerCompactContext.Provider value={presentedCompact}>
+          <ComposerProgressContext.Provider value={progress}>
+            <DrawerPanBoundary>
+              <Animated.View
+                {...props}
+                layout={motionReduced ? undefined : COMPOSER_TRANSITION}
+                onTouchStart={event => {
+                  event.stopPropagation();
+                  onTouchStart?.(event);
+                }}
+                style={[
+                  style,
+                  styles.surface,
+                  presentedCompact && styles.compact,
+                  cornerStyle,
+                  (focused || hovered) && styles.active,
+                ]}
+                onPointerEnter={event => {
+                  setHovered(true);
+                  onPointerEnter?.(event);
+                }}
+                onPointerLeave={event => {
+                  setHovered(false);
+                  onPointerLeave?.(event);
+                }}
+              >
+                {typeof children === 'function'
+                  ? children(presentedCompact)
+                  : children}
+              </Animated.View>
+            </DrawerPanBoundary>
+          </ComposerProgressContext.Provider>
+        </ComposerCompactContext.Provider>
+      </ComposerRequestedCompactContext.Provider>
+    </ComposerFocusContext.Provider>
+  );
+}
+
+/** Crossfade the presentations in place, rather than flying the model name across the editor. */
+export function ComposerModelSlot({ style, ...props }: ViewProps) {
+  const compact = useComposerCompact();
+  const progress = useContext(ComposerProgressContext);
+  const revealStyle = useAnimatedStyle(() => ({
+    opacity: compact ? 1 : progress?.value ?? 1,
+  }));
+  return <Animated.View {...props} style={[style, revealStyle]} />;
+}
+
+export function ComposerReveal({ style, ...props }: ViewProps) {
+  const styles = useStyles(makeStyles);
+  const compact = useComposerCompact();
+  const requestedCompact = useContext(ComposerRequestedCompactContext);
+  const progress = useContext(ComposerProgressContext);
+  const motionReduced = useMotionReduced();
+  const revealStyle = useAnimatedStyle(() => {
+    const value = progress?.value ?? 1;
+    return {
+      opacity: value,
+      transform: [{ translateY: motionReduced ? 0 : (1 - value) * 3 }],
+    };
+  });
+  return (
+    <Animated.View
+      {...props}
+      style={[style, revealStyle, compact && styles.hidden]}
+      pointerEvents={requestedCompact ? 'none' : 'auto'}
+    />
+  );
+}
+
+export function useComposerBottomInset(): number {
+  const inset = useBottomBarInset();
+  return Platform.OS === 'ios' ? Math.max(0, inset - 12) : inset;
+}
+
+export function AppInput({ onFocus, onBlur, style, ...props }: TextInputProps) {
+  const { fontScale } = useWindowDimensions();
+  const theme = useTheme();
+  const expandedMinHeight =
+    3 * theme.typography.input.lineHeight * (fontScale || 1) +
+    theme.space.xs +
+    theme.space.sm;
+  const setFocused = useContext(ComposerFocusContext);
+  const compact = useComposerCompact();
+  const styles = useStyles(makeStyles);
+  return (
+    <SettingsInput
+      {...props}
+      embedded
+      textAlignVertical={compact ? 'center' : props.textAlignVertical}
+      style={[
+        style,
+        !compact && {
+          minHeight: expandedMinHeight,
+          maxHeight: Math.max(120 * theme.scale, expandedMinHeight),
+        },
+        compact && styles.compactInput,
+      ]}
+      onFocus={event => {
+        setFocused?.(true);
+        onFocus?.(event);
+      }}
+      onBlur={event => {
+        setFocused?.(false);
+        onBlur?.(event);
+      }}
+    />
+  );
+}
+
+const makeStyles = (theme: Theme) =>
+  StyleSheet.create({
+    frame: {
+      width: '100%',
+      flexShrink: 0,
+      alignItems: 'flex-end',
+      paddingHorizontal: COMPOSER_SIDE_INSET,
+    },
+    surface: {
+      ...theme.elevation.field,
+      width: '100%',
+      maxWidth: COMPOSER_MAX_WIDTH,
+      borderCurve: 'continuous',
+    },
+    hidden: { display: 'none' },
+    compact: {
+      height: 48,
+      minHeight: 48,
+      paddingTop: 0,
+      paddingBottom: 0,
+      paddingLeft: 4,
+      paddingRight: 4,
+    },
+    compactInput: {
+      height: 48,
+      minHeight: 48,
+      maxHeight: 48,
+      marginLeft: 44,
+      marginRight: 44,
+      paddingLeft: 0,
+      paddingRight: 0,
+      paddingTop: Math.max(0, (48 - theme.typography.input.lineHeight) / 2),
+      paddingBottom: Math.max(0, (48 - theme.typography.input.lineHeight) / 2),
+      textAlignVertical: 'center',
+      includeFontPadding: false,
+      ...theme.typography.inputSingleLine,
+    },
+    active: theme.elevation.fieldFocused,
+  });

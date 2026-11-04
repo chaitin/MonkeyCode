@@ -52,7 +52,8 @@ export function PlanCard({ entries }: PlanCardProps): React.JSX.Element | null {
         accessibilityLabel={expanded ? '收起任务清单' : '展开任务清单'}
         testID="chat-plan-toggle"
         onPress={() => setExpanded(prev => !prev)}
-        style={styles.header}>
+        style={styles.header}
+      >
         <Text style={styles.title}>任务清单</Text>
         <Text style={styles.progress}>
           {done}/{entries.length}
@@ -68,7 +69,8 @@ export function PlanCard({ entries }: PlanCardProps): React.JSX.Element | null {
 
       {visible.map((entry, index) => {
         const { glyph, color } = marker(entry.status, theme);
-        const finished = entry.status === 'completed' || entry.status === 'cancelled';
+        const finished =
+          entry.status === 'completed' || entry.status === 'cancelled';
         return (
           <View key={`${entry.content}-${index}`} style={styles.row}>
             <View style={styles.marker}>
@@ -76,7 +78,8 @@ export function PlanCard({ entries }: PlanCardProps): React.JSX.Element | null {
             </View>
             <Text
               style={[styles.content, finished && styles.contentDone]}
-              numberOfLines={expanded ? undefined : 1}>
+              numberOfLines={expanded ? undefined : 1}
+            >
               {entry.content}
             </Text>
           </View>
@@ -90,59 +93,58 @@ export function PlanCard({ entries }: PlanCardProps): React.JSX.Element | null {
   );
 }
 
-const makeStyles = (theme: Theme) => StyleSheet.create({
-  card: {
-    marginHorizontal: theme.space.md,
-    marginBottom: theme.space.md,
-    padding: theme.space.md,
-    borderRadius: theme.radius.md,
-    backgroundColor: theme.color.card,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: theme.space.sm,
-  },
-  title: {
-    flex: 1,
-    fontSize: theme.font.caption,
-    fontWeight: '600',
-    color: theme.color.textSecondary,
-  },
-  progress: {
-    fontSize: theme.font.caption,
-    color: theme.color.textMuted,
-    marginRight: theme.space.sm,
-  },
-  // 图标槽：给字形一个稳定的落脚点，免得行高被字体的上下留白改掉
-  chevron: { width: 14, height: 14, justifyContent: 'center' },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    paddingVertical: 3,
-  },
-  // 图标槽的宽度与行高固定：图标换字形时正文起始位置不会跳动
-  marker: {
-    width: 18,
-    height: 22,
-    justifyContent: 'center',
-  },
-  content: {
-    flex: 1,
-    fontSize: theme.font.caption,
-    lineHeight: 22,
-    color: theme.color.text,
-  },
-  contentDone: {
-    color: theme.color.textMuted,
-    textDecorationLine: 'line-through',
-  },
-  more: {
-    marginTop: theme.space.xs,
-    fontSize: theme.font.caption,
-    color: theme.color.textMuted,
-  },
-});
+const makeStyles = (theme: Theme) =>
+  StyleSheet.create({
+    card: {
+      marginHorizontal: theme.space.md,
+      marginBottom: theme.space.md,
+      padding: theme.space.md,
+      borderRadius: theme.radius.md,
+      backgroundColor: theme.color.card,
+    },
+    header: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      marginBottom: theme.space.sm,
+    },
+    title: {
+      flex: 1,
+      ...theme.typography.section,
+      color: theme.color.textSecondary,
+    },
+    progress: {
+      ...theme.typography.caption,
+      color: theme.color.textMuted,
+      marginRight: theme.space.sm,
+    },
+    // 图标槽：给字形一个稳定的落脚点，免得行高被字体的上下留白改掉
+    chevron: { width: 14, height: 14, justifyContent: 'center' },
+    row: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      paddingVertical: 3,
+    },
+    // 图标槽的宽度与行高固定：图标换字形时正文起始位置不会跳动
+    marker: {
+      width: 18,
+      height: 22,
+      justifyContent: 'center',
+    },
+    content: {
+      flex: 1,
+      ...theme.typography.description,
+      color: theme.color.text,
+    },
+    contentDone: {
+      color: theme.color.textMuted,
+      textDecorationLine: 'line-through',
+    },
+    more: {
+      marginTop: theme.space.xs,
+      ...theme.typography.description,
+      color: theme.color.textMuted,
+    },
+  });
 
 export interface CompactionNoticeProps {
   compaction: { kind: string; tokensSaved?: number };
@@ -161,9 +163,12 @@ const COMPACTION_TEXT: Record<string, string> = {
  *
  * 缺了它，历史会突然变短而没有任何解释，看起来像消息丢了。
  */
-export function CompactionNotice({ compaction }: CompactionNoticeProps): React.JSX.Element {
+export function CompactionNotice({
+  compaction,
+}: CompactionNoticeProps): React.JSX.Element {
   const noticeStyles = useStyles(makeNoticeStyles);
-  const label = COMPACTION_TEXT[compaction.kind] ?? `已压缩上下文（${compaction.kind}）`;
+  const label =
+    COMPACTION_TEXT[compaction.kind] ?? `已压缩上下文（${compaction.kind}）`;
   const saved =
     typeof compaction.tokensSaved === 'number' && compaction.tokensSaved > 0
       ? `，节省 ${compaction.tokensSaved.toLocaleString()} tokens`
@@ -178,18 +183,19 @@ export function CompactionNotice({ compaction }: CompactionNoticeProps): React.J
   );
 }
 
-const makeNoticeStyles = (theme: Theme) => StyleSheet.create({
-  wrap: {
-    marginHorizontal: theme.space.md,
-    marginBottom: theme.space.md,
-    paddingVertical: theme.space.sm,
-    paddingHorizontal: theme.space.md,
-    borderRadius: theme.radius.sm,
-    backgroundColor: theme.color.card,
-  },
-  text: {
-    fontSize: theme.font.caption,
-    color: theme.color.textMuted,
-    textAlign: 'center',
-  },
-});
+const makeNoticeStyles = (theme: Theme) =>
+  StyleSheet.create({
+    wrap: {
+      marginHorizontal: theme.space.md,
+      marginBottom: theme.space.md,
+      paddingVertical: theme.space.sm,
+      paddingHorizontal: theme.space.md,
+      borderRadius: theme.radius.sm,
+      backgroundColor: theme.color.card,
+    },
+    text: {
+      ...theme.typography.description,
+      color: theme.color.textMuted,
+      textAlign: 'center',
+    },
+  });

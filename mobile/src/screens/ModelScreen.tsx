@@ -7,30 +7,23 @@
  *             模型选择在新建任务与对话页进行。
  */
 
-import React, { useCallback, useMemo, useRef } from 'react';
+import React, { useCallback, useMemo } from 'react';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import {
-  ActivityIndicator,
-  Animated,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
-import { HapticPressable } from '../ui/HapticPressable';
+  SettingsPressable,
+  SettingsButton,
+  SettingsListGroup,
+} from '../ui/settings/controls';
 
 import { groupModelsBySource, type RemoteModel } from '../api/models';
 import { formatContextWindow as formatContext } from '../lib/model-text';
 import { ModelIcon } from '../components/ModelIcon';
-import {
-  ScreenDescription,
-  ScreenNav,
-  ScreenTitle,
-} from '../components/ScreenHeader';
-import { SettingsSection } from '../components/SettingsSection';
+import { SettingsSection } from '../ui/settings/SettingsSection';
+import { SettingsPage } from '../ui/settings/SettingsPage';
 import { useModelCatalog } from '../store/models';
 import { Icon } from '../ui/Icon';
 import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 /**
  * 模型行副标题，例如「200K 上下文 · 工具调用」。
@@ -74,9 +67,6 @@ export function ModelScreen({
 }: ModelScreenProps): React.JSX.Element {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
-  const insets = useSafeAreaInsets();
-  /** 页头的折叠动画由它驱动：大标题随滚动淡出，导航行里的小标题接棒 */
-  const scrollY = useRef(new Animated.Value(0)).current;
   const { models, loading, ready, error, reload } = useModelCatalog();
 
   const refresh = useCallback(() => {
@@ -101,58 +91,55 @@ export function ModelScreen({
   );
 
   return (
-    <View style={styles.screen}>
-      <Animated.ScrollView
-        onScroll={Animated.event(
-          [{ nativeEvent: { contentOffset: { y: scrollY } } }],
-          { useNativeDriver: true },
-        )}
-        scrollEventThrottle={16}
-        contentContainerStyle={[
-          styles.body,
-          {
-            paddingTop: theme.navHeight + theme.titleBlock + insets.top,
-            paddingBottom: theme.space.xl,
-          },
-        ]}
-        showsVerticalScrollIndicator={false}
-      >
-        <ScreenDescription text="模型来自服务端账号目录。个人模型可以增删改，密钥只写入服务端。" />
-
-        {models.length === 0 && !ready ? (
-          <SettingsSection label="可用模型" testID="models-section-list">
-            <View style={styles.loadingBox} testID="models-loading">
-              <ActivityIndicator color={theme.color.textMuted} />
-              <Text style={styles.emptyHint}>正在读取模型目录…</Text>
-            </View>
-          </SettingsSection>
-        ) : showEmpty ? (
-          <SettingsSection label="可用模型" testID="models-section-list">
-            <View style={styles.empty} testID="models-empty">
-              <Text style={styles.emptyText}>
-                {error
-                  ? '读取模型目录失败，检查登录状态或服务端地址后重试'
-                  : '账号下还没有可用模型 · 点下方「添加个人模型」接入自己的上游'}
-              </Text>
-              {error ? (
-                <Text style={styles.emptyHint}>{error.code}</Text>
-              ) : null}
-              <HapticPressable
-                accessibilityRole="button"
-                testID="models-retry"
-                disabled={loading}
-                onPress={refresh}
-                style={({ pressed }) => [
-                  styles.retry,
-                  pressed && styles.pressed,
-                ]}
-              >
-                <Text style={styles.retryText}>重试</Text>
-              </HapticPressable>
-            </View>
-          </SettingsSection>
-        ) : (
-          /*
+    <SettingsPage
+      title="模型配置"
+      onBack={onBack}
+      backTestID="models-back"
+      description="管理个人模型，或使用团队共享的模型。"
+      footer={
+        <SettingsButton
+          testID="models-add"
+          accessibilityRole="button"
+          accessibilityLabel="添加个人模型"
+          onPress={onAdd}
+          style={({ pressed }) => [styles.add, pressed && styles.pressed]}
+        >
+          <Icon name="plus" size={16} color={theme.color.primaryForeground} />
+          <SettingsButton.Label style={styles.addText}>
+            添加个人模型
+          </SettingsButton.Label>
+        </SettingsButton>
+      }
+    >
+      {models.length === 0 && !ready ? (
+        <SettingsSection label="可用模型" testID="models-section-list">
+          <View style={styles.loadingBox} testID="models-loading">
+            <ActivityIndicator color={theme.color.textMuted} />
+            <Text style={styles.emptyHint}>正在读取模型目录…</Text>
+          </View>
+        </SettingsSection>
+      ) : showEmpty ? (
+        <SettingsSection label="可用模型" testID="models-section-list">
+          <View style={styles.empty} testID="models-empty">
+            <Text style={styles.emptyText}>
+              {error
+                ? '读取模型目录失败，检查登录状态或服务端地址后重试'
+                : '账号下还没有可用模型 · 点下方「添加个人模型」接入自己的上游'}
+            </Text>
+            {error ? <Text style={styles.emptyHint}>{error.code}</Text> : null}
+            <SettingsPressable
+              accessibilityRole="button"
+              testID="models-retry"
+              disabled={loading}
+              onPress={refresh}
+              style={({ pressed }) => [styles.retry, pressed && styles.pressed]}
+            >
+              <Text style={styles.retryText}>重试</Text>
+            </SettingsPressable>
+          </View>
+        </SettingsSection>
+      ) : (
+        /*
             按「我的 → 他人分享 → 系统」分三张卡片。
 
             以前三组塞在一张卡里，靠组内小标题分隔：组头是卡内的灰色小字，
@@ -163,89 +150,69 @@ export function ModelScreen({
             归属只靠组名表达：行尾再挂一枚「我的 / 分享 / 系统」的徽标
             是重复信息，十一行就有十一枚，右侧被徽标占满了。
           */
-          groupedModels.map(group => (
-            <SettingsSection
-              key={group.source}
-              label={group.title}
-              value={`${group.models.length} 个`}
-              testID={`models-group-${group.source}`}
-            >
-              {group.models.map((model, index) => {
-                const editable = model.mine;
-                return (
-                  <HapticPressable
-                    key={model.id}
-                    testID={`models-option-${model.id}`}
-                    accessibilityRole={editable ? 'button' : undefined}
-                    accessibilityLabel={
-                      editable
-                        ? `${model.displayName}，我的模型，点按编辑`
-                        : model.displayName
-                    }
-                    disabled={!editable}
-                    onPress={() => onEdit(model.id)}
-                    style={({ pressed }) => [
-                      styles.modelRow,
-                      index > 0 && styles.rowDivider,
-                      pressed && editable && styles.modelRowPressed,
-                    ]}
-                  >
+        groupedModels.map(group => (
+          <SettingsSection
+            key={group.source}
+            label={group.title}
+            value={`${group.models.length} 个`}
+            testID={`models-group-${group.source}`}
+          >
+            {group.models.map((model, index) => {
+              const editable = model.mine;
+              return (
+                <SettingsListGroup.Item
+                  key={model.id}
+                  testID={`models-option-${model.id}`}
+                  accessibilityRole={editable ? 'button' : undefined}
+                  accessibilityLabel={
+                    editable
+                      ? `${model.displayName}，我的模型，点按编辑`
+                      : model.displayName
+                  }
+                  disabled={!editable}
+                  onPress={() => onEdit(model.id)}
+                  style={({ pressed }) => [
+                    styles.modelRow,
+                    index > 0 && styles.rowDivider,
+                    pressed && editable && styles.modelRowPressed,
+                  ]}
+                >
+                  <SettingsListGroup.ItemPrefix>
                     <ModelIcon
                       modelId={model.modelId}
                       displayName={model.displayName}
                       size={40}
                     />
-                    <View style={styles.modelBody}>
-                      <Text numberOfLines={1} style={styles.modelName}>
-                        {model.displayName}
-                      </Text>
-                      <Text numberOfLines={1} style={styles.modelMeta}>
-                        {modelSummary(model)}
-                      </Text>
-                    </View>
-                    {editable ? (
-                      <Icon
-                        name="chevron-right"
-                        size={12}
-                        color={theme.color.textFaint}
-                      />
-                    ) : null}
-                  </HapticPressable>
-                );
-              })}
-            </SettingsSection>
-          ))
-        )}
+                  </SettingsListGroup.ItemPrefix>
+                  <SettingsListGroup.ItemContent style={styles.modelBody}>
+                    <SettingsListGroup.ItemTitle
+                      numberOfLines={1}
+                      style={styles.modelName}
+                    >
+                      {model.displayName}
+                    </SettingsListGroup.ItemTitle>
+                    <SettingsListGroup.ItemDescription style={styles.modelMeta}>
+                      {modelSummary(model)}
+                    </SettingsListGroup.ItemDescription>
+                  </SettingsListGroup.ItemContent>
+                  {editable ? (
+                    <Icon
+                      name="chevron-right"
+                      size={12}
+                      color={theme.color.textFaint}
+                    />
+                  ) : null}
+                </SettingsListGroup.Item>
+              );
+            })}
+          </SettingsSection>
+        ))
+      )}
 
-        {error && models.length > 0 ? (
-          <Text style={styles.hint}>目录刷新失败，上面是上次读到的结果。</Text>
-        ) : null}
-
-        <HapticPressable
-          testID="models-add"
-          accessibilityRole="button"
-          accessibilityLabel="添加个人模型"
-          onPress={onAdd}
-          style={({ pressed }) => [styles.add, pressed && styles.pressed]}
-        >
-          <Icon name="plus" size={12} color={theme.color.primary} />
-          <Text style={styles.addText}>添加个人模型</Text>
-        </HapticPressable>
-
-        <Text style={styles.foot}>
-          系统模型由管理员维护；分享来的模型只读。个人模型保存到服务端后，
-          新建任务与会话内切换模型都会拿到最新目录。
-        </Text>
-      </Animated.ScrollView>
-
-      <ScreenTitle title="模型配置" scrollY={scrollY} />
-
-      <ScreenNav
-        backTestID="models-back"
-        onBack={onBack}
-        scrollY={scrollY}
-      />
-    </View>
+      {error && models.length > 0 ? (
+        <Text style={styles.hint}>目录刷新失败，上面是上次读到的结果。</Text>
+      ) : null}
+    </SettingsPage>
   );
 }
 
@@ -266,25 +233,23 @@ const makeStyles = (theme: Theme) =>
       flexDirection: 'row',
       alignItems: 'center',
       gap: theme.space.gap - 2,
-      minHeight: 56,
-      paddingHorizontal: theme.space.gap,
-      paddingVertical: theme.space.sm,
+      minHeight: 64 * theme.scale,
+      paddingHorizontal: theme.space.md,
+      paddingVertical: theme.space.gap,
     },
     rowDivider: {
-      borderTopWidth: theme.hairline,
+      borderTopWidth: 0,
       borderTopColor: theme.color.border,
     },
     modelRowPressed: { backgroundColor: theme.color.cardPressed },
     modelBody: { flex: 1, minWidth: 0 },
     modelName: {
-      fontSize: theme.font.rowTitle,
-      fontWeight: theme.weight.medium,
-      letterSpacing: -0.1,
+      ...theme.typography.listTitle,
       color: theme.color.text,
     },
     modelMeta: {
       marginTop: 2,
-      fontSize: theme.font.micro,
+      ...theme.typography.caption,
       color: theme.color.textMuted,
     },
     /* 空态与加载 */
@@ -295,56 +260,60 @@ const makeStyles = (theme: Theme) =>
       paddingVertical: theme.space.lg,
     },
     emptyText: {
-      fontSize: theme.font.tiny,
-      lineHeight: theme.lineHeight.caption,
+      ...theme.typography.description,
       color: theme.color.textMuted,
       textAlign: 'center',
     },
-    emptyHint: { fontSize: theme.font.meta, color: theme.color.textFaint },
+    emptyHint: {
+      ...theme.typography.description,
+      color: theme.color.textFaint,
+    },
     loadingBox: {
       alignItems: 'center',
       gap: theme.space.sm,
       paddingVertical: theme.space.lg,
     },
     retry: {
-      paddingHorizontal: theme.space.gap,
+      paddingHorizontal: theme.space.md,
       paddingVertical: theme.space.xs + 2,
       borderRadius: theme.radius.pill,
       borderWidth: theme.hairline,
       borderColor: theme.color.border,
     },
-    retryText: { fontSize: theme.font.tiny, color: theme.color.textSecondary },
+    retryText: {
+      ...theme.typography.label,
+      color: theme.color.textSecondary,
+    },
     hint: {
       marginTop: theme.space.sm,
       paddingHorizontal: theme.space.md,
-      fontSize: theme.font.meta,
+      ...theme.typography.description,
       color: theme.color.textFaint,
     },
 
     /* 添加入口 */
     add: {
-      marginTop: theme.space.lg,
-      marginHorizontal: theme.space.md,
-      height: 44,
+      marginTop: 0,
+      marginHorizontal: 0,
+      height: Math.max(48, theme.pillHeight),
+      backgroundColor: theme.color.primary,
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'center',
       gap: theme.space.sm,
-      borderRadius: theme.radius.lg,
+      borderRadius: 14 * theme.scale,
       borderWidth: theme.hairline,
-      borderColor: theme.color.borderStrong,
+      borderColor: theme.color.primary,
     },
     addText: {
-      fontSize: theme.font.rowTitle,
-      fontWeight: theme.weight.medium,
-      color: theme.color.text,
+      ...theme.typography.label,
+      color: theme.color.primaryForeground,
     },
 
     foot: {
       marginTop: theme.space.lg,
       paddingHorizontal: theme.space.md,
-      fontSize: theme.font.meta,
-      lineHeight: theme.lineHeight.caption,
+      ...theme.typography.description,
       color: theme.color.textFaint,
     },
 

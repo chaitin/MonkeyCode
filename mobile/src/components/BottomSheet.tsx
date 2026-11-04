@@ -19,6 +19,7 @@ import {
 import { HapticPressable } from '../ui/HapticPressable';
 
 import { type Theme } from '../ui/theme';
+import { useMotionReduced } from '../ui/motion';
 import { useStyles } from '../ui/ThemeProvider';
 
 /** 遮罩淡入时长。比面板短：面板还在往上滑时，背景已经铺好。 */
@@ -71,11 +72,14 @@ export function BottomSheet({
   contentStyle,
   children,
 }: BottomSheetProps): React.JSX.Element {
+  const motionReduced = useMotionReduced();
   const styles = useStyles(makeStyles);
   const backdropAnim = useRef(new Animated.Value(0)).current;
   const sheetAnim = useRef(new Animated.Value(0)).current;
   const [sheetHeight, setSheetHeight] = useState(0);
   const closing = useRef(false);
+  const closeCallback = useRef(onClose);
+  closeCallback.current = onClose;
 
   /*
     每次重新显示都要重置。
@@ -92,7 +96,16 @@ export function BottomSheet({
 
   useEffect(() => {
     if (!visible || sheetHeight === 0) return;
-    Animated.parallel([
+    if (motionReduced) {
+      backdropAnim.stopAnimation();
+      sheetAnim.stopAnimation();
+      backdropAnim.setValue(closing.current ? 0 : 1);
+      sheetAnim.setValue(closing.current ? 0 : 1);
+      if (closing.current) closeCallback.current();
+      return;
+    }
+    if (closing.current) return;
+    const animation = Animated.parallel([
       Animated.timing(backdropAnim, {
         toValue: 1,
         duration: BACKDROP_MS,
@@ -105,13 +118,23 @@ export function BottomSheet({
         easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
       }),
-    ]).start();
-  }, [backdropAnim, sheetAnim, sheetHeight, visible]);
+    ]);
+    animation.start();
+    return () => animation.stop();
+  }, [backdropAnim, motionReduced, sheetAnim, sheetHeight, visible]);
 
   /** 关闭：同一条曲线退回，退完再通知父级卸载。 */
   const requestClose = useCallback(() => {
     if (closing.current) return;
     closing.current = true;
+    if (motionReduced) {
+      backdropAnim.stopAnimation();
+      sheetAnim.stopAnimation();
+      backdropAnim.setValue(0);
+      sheetAnim.setValue(0);
+      onClose();
+      return;
+    }
     Animated.parallel([
       Animated.timing(backdropAnim, {
         toValue: 0,
@@ -128,7 +151,7 @@ export function BottomSheet({
     ]).start(({ finished }) => {
       if (finished) onClose();
     });
-  }, [backdropAnim, onClose, sheetAnim]);
+  }, [backdropAnim, motionReduced, onClose, sheetAnim]);
 
   return (
     <Modal
@@ -136,7 +159,8 @@ export function BottomSheet({
       visible={visible}
       animationType="none"
       statusBarTranslucent
-      onRequestClose={requestClose}>
+      onRequestClose={requestClose}
+    >
       {/*
         遮罩与面板同级，遮罩不吃面板内的触摸：
         点面板里的行不该被遮罩抢走（HeaderMenu 同一处踩过）。
@@ -170,7 +194,8 @@ export function BottomSheet({
             const height = event.nativeEvent.layout.height;
             if (height > 0 && height !== sheetHeight) setSheetHeight(height);
           }}
-          testID={sheetTestID}>
+          testID={sheetTestID}
+        >
           <View style={[styles.content, contentStyle]}>
             {typeof children === 'function' ? children(requestClose) : children}
           </View>
@@ -190,7 +215,7 @@ const makeStyles = (theme: Theme) =>
     sheet: {
       borderTopLeftRadius: theme.radius.card,
       borderTopRightRadius: theme.radius.card,
-      borderTopWidth: theme.hairline,
+      borderTopWidth: 0,
       borderTopColor: theme.color.borderStrong,
       backgroundColor: theme.color.bgSubtle,
       overflow: 'hidden',

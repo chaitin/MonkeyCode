@@ -23,7 +23,10 @@ class MainApplication : Application(), ReactApplication {
           // 设备信息：客户端上报要真实 ABI 与机型，RN 的 Platform 常量里都没有
           add(DeviceInfoPackage())
           add(HeaderBlurPackage())
+          // 原生页面容器：页面转场交给系统，JS 只管内容
           add(NativePagePackage())
+          // 扫码配对：CameraX + ML Kit 内置模型，界面由原生 dialog 绘制
+          add(QrScannerPackage())
         },
     )
   }

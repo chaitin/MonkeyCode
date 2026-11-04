@@ -79,7 +79,9 @@ export function ModePicker({
   // 服务端没给模式表时整块不渲染，避免出现一个点开是空的控件
   if (!modes || modes.availableModes.length === 0) return null;
 
-  const current = modes.availableModes.find(mode => mode.id === modes.currentModeId);
+  const current = modes.availableModes.find(
+    mode => mode.id === modes.currentModeId,
+  );
   const currentLabel = modeLabel(
     modes.currentModeId,
     current?.name ?? modes.currentModeId,
@@ -105,7 +107,11 @@ export function ModePicker({
       <HapticPressable
         accessibilityRole="switch"
         accessibilityLabel="完全信任"
-        accessibilityHint={dangerous ? '当前所有操作直接执行，点按改回自动审批' : '点按后所有操作直接执行，不再询问'}
+        accessibilityHint={
+          dangerous
+            ? '当前所有操作直接执行，点按改回自动审批'
+            : '点按后所有操作直接执行，不再询问'
+        }
         accessibilityState={{ checked: dangerous }}
         testID="mode-picker-trigger"
         onPress={() => onSelect(dangerous ? safeMode.id : 'bypassPermissions')}
@@ -114,7 +120,8 @@ export function ModePicker({
           styles.toggle,
           dangerous && styles.toggleDanger,
           pressed && styles.pressed,
-        ]}>
+        ]}
+      >
         <Text style={[styles.toggleText, dangerous && styles.toggleTextDanger]}>
           {dangerous ? '完全信任' : '自动审批'}
         </Text>
@@ -135,12 +142,13 @@ export function ModePicker({
           variant === 'icon'
             ? styles.icon
             : variant === 'trust'
-              ? styles.trust
-              : styles.chip,
+            ? styles.trust
+            : styles.chip,
           variant === 'chip' && dangerous && styles.chipDanger,
           variant === 'trust' && dangerous && styles.trustDanger,
           pressed && styles.pressed,
-        ]}>
+        ]}
+      >
         {variant === 'icon' ? (
           // 盾牌 = 权限：这个图标本身就能说明它管「要不要问你一句」
           <Icon
@@ -157,7 +165,9 @@ export function ModePicker({
               color={dangerous ? theme.color.danger : theme.color.textMuted}
               strokeWidth={1.6}
             />
-            <Text style={[styles.trustText, dangerous && styles.chipTextDanger]}>
+            <Text
+              style={[styles.trustText, dangerous && styles.chipTextDanger]}
+            >
               {trust.label}
             </Text>
             <Icon
@@ -184,14 +194,16 @@ export function ModePicker({
         transparent
         visible={open}
         animationType="fade"
-        onRequestClose={() => setOpen(false)}>
+        onRequestClose={() => setOpen(false)}
+      >
         <HapticPressable style={styles.backdrop} onPress={() => setOpen(false)}>
           <HapticPressable
             style={[
               styles.sheet,
               { paddingBottom: theme.space.lg + bottomInset },
             ]}
-            onPress={() => undefined}>
+            onPress={() => undefined}
+          >
             <View style={styles.sheetHeader}>
               <Text style={styles.sheetTitle}>执行模式</Text>
             </View>
@@ -199,8 +211,7 @@ export function ModePicker({
               {modes.availableModes.map(mode => {
                 const active = mode.id === modes.currentModeId;
                 const label = modeLabel(mode.id, mode.name);
-                const hint =
-                  mode.description ?? MODE_TEXT[mode.id]?.hint ?? '';
+                const hint = mode.description ?? MODE_TEXT[mode.id]?.hint ?? '';
                 const warn = isDangerousMode(mode.id);
                 const tag = trustLabel(mode.id);
                 return (
@@ -214,13 +225,21 @@ export function ModePicker({
                       styles.row,
                       active && styles.rowActive,
                       pressed && styles.pressed,
-                    ]}>
+                    ]}
+                  >
                     <View style={styles.rowBody}>
                       <View style={styles.rowHead}>
-                        <Text style={[styles.rowTitle, warn && styles.rowTitleDanger]}>
+                        <Text
+                          style={[
+                            styles.rowTitle,
+                            warn && styles.rowTitleDanger,
+                          ]}
+                        >
                           {label}
                         </Text>
-                        <Text style={[styles.rowTag, warn && styles.rowTagDanger]}>
+                        <Text
+                          style={[styles.rowTag, warn && styles.rowTagDanger]}
+                        >
                           {tag.label}
                         </Text>
                       </View>
@@ -240,128 +259,127 @@ export function ModePicker({
   );
 }
 
-const makeStyles = (theme: Theme) => StyleSheet.create({
-  icon: {
-    width: 32,
-    height: 32,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: theme.radius.xl / 2,
-  },
-  chip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: theme.space.xs,
-    height: 30,
-    paddingHorizontal: theme.space.gap,
-    borderRadius: theme.radius.pill,
-    backgroundColor: theme.color.bgSubtle,
-  },
-  chipDanger: { backgroundColor: theme.color.dangerBg },
-  /*
+const makeStyles = (theme: Theme) =>
+  StyleSheet.create({
+    icon: {
+      width: 32,
+      height: 32,
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderRadius: theme.radius.xl / 2,
+    },
+    chip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: theme.space.xs,
+      height: 30,
+      paddingHorizontal: theme.space.gap,
+      borderRadius: theme.radius.pill,
+      backgroundColor: theme.color.bgSubtle,
+    },
+    chipDanger: { backgroundColor: theme.color.dangerBg },
+    /*
     trust：发送键左侧的信任等级。
     没有底色，只靠文字与一个盾牌——它挨着主色发送键，再铺一层胶囊会抢掉发送的注意力。
   */
-  trust: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    height: 30,
-    paddingHorizontal: theme.space.xs + 1,
-    borderRadius: theme.radius.xl / 2,
-  },
-  trustDanger: { backgroundColor: theme.color.dangerBg },
-  /*
+    trust: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 3,
+      height: 30,
+      paddingHorizontal: theme.space.xs + 1,
+      borderRadius: theme.radius.xl / 2,
+    },
+    trustDanger: { backgroundColor: theme.color.dangerBg },
+    /*
     toggle：两档开关。
     没有图标，只留一行字——盾牌和箭头在小屏上与发送键抢位置，
     而「自动 / 完全信任」两个词本身已经说清了状态。
   */
-  toggle: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    height: 30,
-    paddingHorizontal: theme.space.sm,
-    borderRadius: theme.radius.xl / 2,
-  },
-  toggleDanger: { backgroundColor: theme.color.dangerBg },
-  toggleText: {
-    fontSize: theme.font.tiny,
-    fontWeight: theme.weight.medium,
-    color: theme.color.textMuted,
-  },
-  toggleTextDanger: { color: theme.color.danger },
-  trustText: {
-    fontSize: theme.font.tiny,
-    fontWeight: theme.weight.medium,
-    color: theme.color.textMuted,
-  },
-  chipText: {
-    fontSize: theme.font.tiny,
-    fontWeight: theme.weight.medium,
-    color: theme.color.textSecondary,
-  },
-  chipTextDanger: { color: theme.color.danger },
-  backdrop: {
-    flex: 1,
-    justifyContent: 'flex-end',
-    backgroundColor: 'rgba(0,0,0,0.32)',
-  },
-  sheet: {
-    maxHeight: '70%',
-    borderTopLeftRadius: theme.radius.xl,
-    borderTopRightRadius: theme.radius.xl,
-    backgroundColor: theme.color.bg,
-    paddingBottom: theme.space.lg,
-    overflow: 'hidden',
-  },
-  sheetHeader: {
-    paddingHorizontal: theme.space.md,
-    paddingTop: theme.space.md,
-    paddingBottom: theme.space.gap,
-  },
-  sheetTitle: {
-    fontSize: theme.font.body,
-    fontWeight: theme.weight.semibold,
-    color: theme.color.text,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    minHeight: 60,
-    paddingHorizontal: theme.space.md,
-    borderTopWidth: theme.hairline,
-    borderTopColor: theme.color.border,
-  },
-  rowActive: { backgroundColor: theme.color.bgSubtle },
-  rowBody: { flex: 1, paddingVertical: theme.space.gap },
-  rowHead: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: theme.space.sm,
-  },
-  /** 每行的信任等级：说明这一档属于「会问你」还是「直接做」 */
-  rowTag: {
-    fontSize: theme.font.micro,
-    color: theme.color.textFaint,
-    borderWidth: theme.hairline,
-    borderColor: theme.color.border,
-    borderRadius: theme.radius.pill,
-    paddingHorizontal: theme.space.sm - 2,
-    paddingVertical: 1,
-  },
-  rowTagDanger: {
-    color: theme.color.danger,
-    borderColor: theme.color.danger,
-  },
-  rowTitle: { fontSize: theme.font.body, color: theme.color.text },
-  rowTitleDanger: { color: theme.color.danger },
-  rowHint: {
-    marginTop: theme.space.xxs,
-    fontSize: theme.font.caption,
-    lineHeight: theme.lineHeight.caption,
-    color: theme.color.textMuted,
-  },
-  pressed: { opacity: 0.75 },
-});
+    toggle: {
+      alignItems: 'center',
+      justifyContent: 'center',
+      height: 30,
+      paddingHorizontal: theme.space.sm,
+      borderRadius: theme.radius.xl / 2,
+    },
+    toggleDanger: { backgroundColor: theme.color.dangerBg },
+    toggleText: {
+      ...theme.typography.description,
+      color: theme.color.textMuted,
+    },
+    toggleTextDanger: { color: theme.color.danger },
+    trustText: {
+      ...theme.typography.description,
+      color: theme.color.textMuted,
+    },
+    chipText: {
+      ...theme.typography.description,
+      color: theme.color.textSecondary,
+    },
+    chipTextDanger: { color: theme.color.danger },
+    backdrop: {
+      flex: 1,
+      justifyContent: 'flex-end',
+      backgroundColor: 'rgba(0,0,0,0.32)',
+    },
+    sheet: {
+      maxHeight: '70%',
+      borderTopLeftRadius: theme.radius.xl,
+      borderTopRightRadius: theme.radius.xl,
+      backgroundColor: theme.color.bg,
+      paddingBottom: theme.space.lg,
+      overflow: 'hidden',
+    },
+    sheetHeader: {
+      paddingHorizontal: theme.space.md,
+      paddingTop: theme.space.md,
+      paddingBottom: theme.space.gap,
+    },
+    sheetTitle: {
+      ...theme.typography.title,
+      color: theme.color.text,
+    },
+    row: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      minHeight: 60,
+      paddingHorizontal: theme.space.md,
+      borderTopWidth: 0,
+      borderTopColor: theme.color.border,
+    },
+    rowActive: { backgroundColor: theme.color.bgSubtle },
+    rowBody: { flex: 1, paddingVertical: theme.space.gap },
+    rowHead: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: theme.space.sm,
+    },
+    /** 每行的信任等级：说明这一档属于「会问你」还是「直接做」 */
+    rowTag: {
+      ...theme.typography.caption,
+      color: theme.color.textFaint,
+      borderWidth: theme.hairline,
+      borderColor: theme.color.border,
+      borderRadius: theme.radius.pill,
+      paddingHorizontal: theme.space.sm - 2,
+      paddingVertical: 1,
+    },
+    rowTagDanger: {
+      color: theme.color.danger,
+      borderColor: theme.color.danger,
+    },
+    rowTitle: {
+      ...theme.typography.listTitle,
+      color: theme.color.text,
+    },
+    rowTitleDanger: { color: theme.color.danger },
+    rowHint: {
+      marginTop: theme.space.xxs,
+      ...theme.typography.description,
+      color: theme.color.textMuted,
+    },
+    pressed: { opacity: 0.75 },
+  });
 
 export default ModePicker;

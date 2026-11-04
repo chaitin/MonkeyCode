@@ -11,16 +11,25 @@
     "@rnoh/react-native-openharmony": "file:../node_modules/@react-native-oh/react-native-harmony/react_native_openharmony.har",
     "@react-native-ohos/react-native-screens": "file:../node_modules/@react-native-ohos/react-native-screens/harmony/screens.har",
     "@react-native-ohos/async-storage": "file:../node_modules/@react-native-ohos/async-storage/harmony/async_storage.har",
+    "@react-native-ohos/react-native-gesture-handler": "file:../node_modules/@react-native-ohos/react-native-gesture-handler/harmony/gesture_handler.har",
+
     // PKCE 的 code_verifier 需要 crypto.getRandomValues；Hermes 不提供，
     // 上游 react-native-get-random-values 在鸿蒙也没有原生模块。
     "@react-native-ohos/react-native-get-random-values": "file:../node_modules/@react-native-ohos/react-native-get-random-values/harmony/get_random_values.har",
+
+    "@react-native-ohos/react-native-reanimated": "file:../node_modules/@react-native-ohos/react-native-reanimated/harmony/reanimated.har",
+
     // 安全区与本地存储：App 的根组件就是 SafeAreaProvider，缺了它整屏白
     "@react-native-ohos/react-native-safe-area-context": "file:../node_modules/@react-native-ohos/react-native-safe-area-context/harmony/safe_area.har",
-    },
+
+    "@react-native-ohos/react-native-svg": "file:../node_modules/@react-native-ohos/react-native-svg/harmony/svg.har",
+    "@react-native-ohos/react-native-worklets": "file:../node_modules/@react-native-ohos/react-native-worklets/harmony/worklets.har"
+  },
   "devDependencies": {
     "@ohos/hypium": "1.0.6",
   },
   "overrides": {
     "@rnoh/react-native-openharmony": "file:../node_modules/@react-native-oh/react-native-harmony/react_native_openharmony.har",
+    "@react-native-ohos/react-native-worklets": "file:../node_modules/@react-native-ohos/react-native-worklets/harmony/worklets.har",
   },
 }

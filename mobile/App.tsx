@@ -1,7 +1,8 @@
+import { useMotionReduced } from './src/ui/motion';
 /**
  * [INPUT]: 依赖登录态、设备目录、偏好 store 与各屏组件。
- * [OUTPUT]: 装配 ThemeProvider、登录态注入、11 条路由的状态机与 tab 页外壳。
- * [POS]: 应用根组件；只负责「在哪一页」与 tab 页的头部/底栏，页面自身的头部由页面渲染。
+ * [OUTPUT]: 装配主题、登录态、页面状态机与左侧任务抽屉；主界面默认新建任务。
+ * [POS]: 应用根组件；集中处理任务抽屉、路由、设备与账号上下文，不再渲染底部 dock。
  * [PROTOCOL]: 路由与返回路径见 docs/UI-REFACTOR-PLAN.md §P1；视觉基座见 §P0。
  */
 
@@ -16,14 +17,13 @@ import {
   Alert,
   AppState,
   BackHandler,
+  Keyboard,
+  Platform,
   StatusBar,
   StyleSheet,
   View,
 } from 'react-native';
-import {
-  SafeAreaProvider,
-  useSafeAreaInsets,
-} from 'react-native-safe-area-context';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { auth } from './src/auth/session';
 import { IS_PROD_BUILD } from './src/build';
@@ -35,12 +35,14 @@ import {
   openSheet,
   sheetRequest,
   useSheetRequest,
+  type SheetRequest,
 } from './src/store/sheets';
 import { ChatScreen } from './src/screens/ChatScreen';
-import { SessionsScreen } from './src/screens/SessionsScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
 import { LoginScreen } from './src/screens/LoginScreen';
 import { IntroScreen } from './src/screens/IntroScreen';
+import { PairingScreen } from './src/screens/PairingScreen';
+import type { PairPayload } from './src/lib/qr-payload';
 import { NoDeviceScreen } from './src/screens/NoDeviceScreen';
 import { NewTaskScreen } from './src/screens/NewTaskScreen';
 import { ProjectScreen, type ProjectChoice } from './src/screens/ProjectScreen';
@@ -63,7 +65,7 @@ import {
 } from './src/lib/device-entry';
 import { AccountMenu } from './src/components/AccountMenu';
 import { setModelSource } from './src/store/models';
-import { tabScrollY, resetHomeScrollY, scrollTabToTop } from './src/ui/home-scroll';
+import { tabScrollY } from './src/ui/home-scroll';
 import { createNewProject } from './src/store/projects';
 import {
   projectsErrorCode,
@@ -76,8 +78,9 @@ import { bindAccountKey, accountKeyOf } from './src/store/ui';
 import { bindRoleConfig, roleKey } from './src/store/role';
 import { configureClientReporting } from './src/report/reporter';
 import { AppNav, AppTitle } from './src/components/AppNav';
-import { BottomTabs } from './src/components/BottomTabs';
-import { SelectionBar } from './src/components/SelectionBar';
+import { TaskDrawer } from './src/components/TaskDrawer';
+import { TaskSidebar } from './src/components/TaskSidebar';
+import { ConversationDrawer } from './src/components/ConversationDrawer';
 import { DeviceSheet } from './src/components/DeviceSheet';
 import { ModelSheet } from './src/components/ModelSheet';
 import { WebAuthSheet } from './src/components/WebAuthSheet';
@@ -88,15 +91,15 @@ import {
   deleteSessions,
   useSessionCreating,
 } from './src/store/sessions';
-import {
-  exitSelection,
-  toggleSelectAll,
-  useSessionSelection,
-} from './src/store/selection';import { loadUI, useUI } from './src/store/ui';
+import { exitSelection, useSessionSelection } from './src/store/selection';
+import { loadUI, useUI } from './src/store/ui';
 import type { PendingAttachment } from './src/upload/attachments';
 import { ThemeProvider, useTheme } from './src/ui/ThemeProvider';
 import { keyboardInset, useKeyboardHeight } from './src/ui/keyboard';
-import { applySystemBarTheme, systemStatusBarProps } from './src/ui/system-bars';
+import {
+  applySystemBarTheme,
+  systemStatusBarProps,
+} from './src/ui/system-bars';
 import { showToast } from './src/ui/toast';
 import { RouteNavigator } from './src/ui/RouteNavigator';
 import type { AuthSession } from './src/types';
@@ -115,23 +118,31 @@ const SPLASH_FADE_MS = 240;
  * 设备不再进路由：它是全局选中态（store/ui 的 activeMachineId），
  * 因为原型里任务页、新建任务页、对话页都共用同一台设备。
  */
+export type ConversationRoute =
+  | { name: 'tasks' }
+  | { name: 'newTask'; from?: 'tasks' | 'projects' }
+  | { name: 'chat'; sessionId: string; cwd?: string; title?: string };
+
+export type PairingOrigin =
+  | ConversationRoute
+  | { name: 'intro' }
+  | { name: 'accounts'; returnTo?: ConversationRoute };
+
 export type Route =
   | { name: 'boot' }
   | { name: 'intro' }
-  | { name: 'accounts' }
+  | { name: 'accounts'; returnTo?: ConversationRoute }
+  | { name: 'pairing'; payload: PairPayload; returnTo: PairingOrigin }
   | { name: 'noDevice' }
-  | { name: 'tasks' }
+  | ConversationRoute
   | { name: 'projects' }
   | { name: 'projectsManage' }
-  /** from 决定返回键回哪个 tab：从项目页进来的要回项目页 */
-  | { name: 'newTask'; from?: 'tasks' | 'projects' }
   | { name: 'project'; from?: 'tasks' | 'projects' }
   | {
       name: 'directory';
       target?: 'newTask' | 'newProject';
       from?: 'tasks' | 'projects';
     }
-  | { name: 'chat'; sessionId: string; cwd?: string; title?: string }
   | { name: 'workspace'; sessionId: string; cwd: string; title?: string }
   | { name: 'settings' }
   | { name: 'models' }
@@ -143,15 +154,16 @@ export type Route =
    *
    * 模型选择与设备切换不再是自绘 Modal，而是原生栈里的 formSheet：
    * 进出场交给系统，页面在弹层下面保持挂载。弹什么由 store/sheets 决定，
-   * 路由本身不带参数——页面里的回调（onSelect）没法序列化进 params。
+   * 路由只保留可序列化的弹层种类；回调（onSelect）仍放在 store。
    */
-  | { name: 'sheet' };
+  | { name: 'sheet'; kind?: SheetRequest['kind'] };
 
 /** 返回上一层的映射；顶层返回 null 表示交回系统。 */
 export function backRoute(route: Route): Route | null {
   switch (route.name) {
     case 'chat':
-      return { name: 'tasks' };
+      // 当前任务就是主页面，系统返回不能把它清成空白新建。
+      return null;
     case 'workspace':
       return {
         name: 'chat',
@@ -161,9 +173,7 @@ export function backRoute(route: Route): Route | null {
       };
     case 'newTask':
       // 从项目页点「＋」进来的，返回要回项目页，否则用户会觉得跳错了 tab
-      return route.from === 'projects'
-        ? { name: 'projects' }
-        : { name: 'tasks' };
+      return route.from === 'projects' ? { name: 'projects' } : null;
     // 项目页与任务页是同级 Tab：返回交系统
     case 'projects':
       return null;
@@ -172,10 +182,14 @@ export function backRoute(route: Route): Route | null {
     // 选择页返回它来的地方而不是固定回新建任务页：
     // 用户已经填了描述，不该整页丢掉；从项目管理来的要回管理页
     case 'project':
-      return { name: 'newTask', from: route.from };
+      return route.from === 'tasks'
+        ? { name: 'tasks' }
+        : { name: 'newTask', from: route.from };
     case 'directory':
       return route.target === 'newProject'
         ? { name: 'projectsManage' }
+        : route.from === 'tasks'
+        ? { name: 'tasks' }
         : { name: 'newTask', from: route.from };
     case 'models':
     case 'appearance':
@@ -186,9 +200,11 @@ export function backRoute(route: Route): Route | null {
     case 'settings':
       return { name: 'tasks' };
     case 'accounts':
-      return { name: 'settings' };
+      return route.returnTo ?? { name: 'tasks' };
     case 'noDevice':
       return { name: 'accounts' };
+    case 'pairing':
+      return route.returnTo;
     // 弹层回到打开它的那一页；具体的上一页记在 App 的 sheetOrigin 里
     case 'sheet':
       return { name: 'tasks' };
@@ -271,6 +287,7 @@ function App({ appVersion }: { appVersion?: string }): React.JSX.Element {
   }, []);
 
   const ui = useUI();
+  const motionReduced = useMotionReduced();
 
   /*
     把「震动反馈」开关同步给 haptics：它是纯函数模块，不订阅 store，
@@ -297,9 +314,9 @@ function App({ appVersion }: { appVersion?: string }): React.JSX.Element {
         mode={ui.themeMode}
         accent={ui.accent}
         displayScale={ui.displayScale}
-        motionReduced={ui.motionReduced}
+        motionReduced={motionReduced}
       >
-        <AppShell motionReduced={ui.motionReduced} appVersion={appVersion} />
+        <AppShell motionReduced={motionReduced} appVersion={appVersion} />
       </ThemeProvider>
     </SafeAreaProvider>
   );
@@ -314,7 +331,6 @@ function AppShell({
   appVersion?: string;
 }): React.JSX.Element {
   const theme = useTheme();
-  const insets = useSafeAreaInsets();
   const [route, setRouteState] = useState<Route>({ name: 'boot' });
   /**
    * 启动时是否已经定过首屏。
@@ -326,6 +342,13 @@ function AppShell({
   const [session, setSession] = useState<AuthSession | null>(null);
   const [splash, setSplash] = useState<'on' | 'leaving' | 'off'>('on');
   const [accountMenu, setAccountMenu] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [taskFormKey, setTaskFormKey] = useState(0);
+  const openTasks = useCallback(() => {
+    Keyboard.dismiss();
+    setDrawerOpen(true);
+  }, []);
+  const closeTasks = useCallback(() => setDrawerOpen(false), []);
   const { activeMachineId, introSeen, setIntroSeen, setActiveMachineId } =
     useUI();
 
@@ -359,11 +382,6 @@ function AppShell({
   /** 批量操作进行中：编辑条上的按钮全部禁用，避免连点重复提交 */
   const [bulkBusy, setBulkBusy] = useState(false);
 
-  const exitSelectionMode = useCallback(() => {
-    if (bulkBusy) return;
-    exitSelection();
-  }, [bulkBusy]);
-
   const archiveSelected = useCallback(async () => {
     if (bulkBusy || selection.count === 0) return;
     // 归档是「可撤回但确实动了东西」：给一档中等力度
@@ -377,7 +395,9 @@ function AppShell({
       } else if (result.done.length === 0) {
         showToast(`归档失败：${result.failed[0]?.reason ?? '未知原因'}`);
       } else {
-        showToast(`已归档 ${result.done.length} 个，${result.failed.length} 个失败`);
+        showToast(
+          `已归档 ${result.done.length} 个，${result.failed.length} 个失败`,
+        );
       }
     } finally {
       setBulkBusy(false);
@@ -393,56 +413,90 @@ function AppShell({
   const deleteSelected = useCallback(() => {
     if (bulkBusy || selection.count === 0) return;
     const count = selection.count;
-    Alert.alert('删除任务', `确定删除所选的 ${count} 个任务？删除后无法恢复。`, [
-      { text: '取消', style: 'cancel' },
-      {
-        text: '删除',
-        style: 'destructive',
-        onPress: () => {
-          // 不可撤销的动作先给一记警告级别的触觉，让手指知道「这下是真的」
-          haptic('warning');
-          void (async () => {
-            setBulkBusy(true);
-            try {
-              const result = await deleteSessions(selection.ids);
-              exitSelection();
-              if (result.failed.length === 0) {
-                showToast(`已删除 ${result.done.length} 个任务`);
-              } else if (result.done.length === 0) {
-                showToast(
-                  `删除失败：${result.failed[0]?.reason ?? '未知原因'}`,
-                );
-              } else {
-                showToast(
-                  `已删除 ${result.done.length} 个，${result.failed.length} 个失败`,
-                );
+    Alert.alert(
+      '删除任务',
+      `确定删除所选的 ${count} 个任务？删除后无法恢复。`,
+      [
+        { text: '取消', style: 'cancel' },
+        {
+          text: '删除',
+          style: 'destructive',
+          onPress: () => {
+            // 不可撤销的动作先给一记警告级别的触觉，让手指知道「这下是真的」
+            haptic('warning');
+            void (async () => {
+              setBulkBusy(true);
+              try {
+                const result = await deleteSessions(selection.ids);
+                exitSelection();
+                if (result.failed.length === 0) {
+                  showToast(`已删除 ${result.done.length} 个任务`);
+                } else if (result.done.length === 0) {
+                  showToast(
+                    `删除失败：${result.failed[0]?.reason ?? '未知原因'}`,
+                  );
+                } else {
+                  showToast(
+                    `已删除 ${result.done.length} 个，${result.failed.length} 个失败`,
+                  );
+                }
+              } finally {
+                setBulkBusy(false);
               }
-            } finally {
-              setBulkBusy(false);
-            }
-          })();
+            })();
+          },
         },
-      },
-    ]);
+      ],
+    );
   }, [bulkBusy, selection.count, selection.ids]);
 
   /* ---------------- 原生页面栈 ---------------- */
   const routeRef = useRef(route);
   routeRef.current = route;
+  const settingsOrigin = useRef<Route>({ name: 'tasks' });
 
   const setRoute = useCallback((next: Route) => {
     const current = routeRef.current;
+    if (
+      next.name === 'settings' &&
+      [
+        'tasks',
+        'chat',
+        'newTask',
+        'projects',
+        'projectsManage',
+        'workspace',
+      ].includes(current.name)
+    ) {
+      settingsOrigin.current = current;
+    }
     const same =
       current.name === next.name &&
       JSON.stringify(current) === JSON.stringify(next);
     if (same) return;
 
-    // 回到任务列表才算离开新建流程，清掉草稿与选择；
-    // 在 newTask ↔ project/directory 之间往返时保留，否则用户刚写的需求会丢
-    if (next.name === 'tasks' && current.name !== 'boot') setPicked({});
+    // 新建草稿由显式「新建任务」、创建成功或账号/设备切换清理；普通导航不清空。
     routeRef.current = next;
     setRouteState(next);
   }, []);
+
+  const openAccountManagement = useCallback(() => {
+    const current = routeRef.current;
+    const returnTo: ConversationRoute =
+      current.name === 'tasks' ||
+      current.name === 'chat' ||
+      current.name === 'newTask'
+        ? current
+        : current.name === 'workspace'
+        ? {
+            name: 'chat',
+            sessionId: current.sessionId,
+            cwd: current.cwd,
+            title: current.title,
+          }
+        : { name: 'tasks' };
+    setRoute({ name: 'accounts', returnTo });
+  }, [setRoute]);
 
   /*
     弹层路由（T27）。
@@ -468,7 +522,15 @@ function AppShell({
   useEffect(() => {
     if (sheet && routeRef.current.name !== 'sheet') {
       sheetOrigin.current = routeRef.current;
-      setRoute({ name: 'sheet' });
+      setRoute({ name: 'sheet', kind: sheet.kind });
+      return;
+    }
+    if (
+      sheet &&
+      routeRef.current.name === 'sheet' &&
+      routeRef.current.kind !== sheet.kind
+    ) {
+      setRoute({ name: 'sheet', kind: sheet.kind });
       return;
     }
     if (!sheet && routeRef.current.name !== 'sheet') {
@@ -495,6 +557,37 @@ function AppShell({
     if (leaving?.kind === 'webauth') leaving.onDismiss();
   }, [route.name]);
 
+  // Register before restore: an initial system-camera link must survive boot routing.
+  const pendingPairing = useRef<PairPayload | null>(null);
+  const startPairing = useCallback(
+    (payload: PairPayload, origin?: PairingOrigin) => {
+      const current = routeRef.current;
+      const returnTo: PairingOrigin =
+        origin ??
+        (current.name === 'pairing'
+          ? current.returnTo
+          : current.name === 'intro' ||
+            current.name === 'accounts' ||
+            current.name === 'tasks' ||
+            current.name === 'chat' ||
+            current.name === 'newTask'
+          ? current
+          : { name: 'tasks' });
+      setRoute({ name: 'pairing', payload, returnTo });
+    },
+    [setRoute],
+  );
+  useEffect(() => {
+    auth.setPairingHandler?.(payload => {
+      if (!startupRouted.current) {
+        pendingPairing.current = payload;
+        return;
+      }
+      startPairing(payload);
+    });
+    return () => auth.setPairingHandler?.(null);
+  }, [startPairing]);
+
   // 启动：恢复登录态 → 决定首屏
   useEffect(() => {
     if (booted.current) return;
@@ -502,10 +595,12 @@ function AppShell({
     let cancelled = false;
     (async () => {
       const done = log.timed('启动恢复登录态');
-      const restored = await auth.restore({ backgroundRefresh: true }).catch(error => {
-        log.warn('restore 抛错', describeError(error));
-        return null;
-      });
+      const restored = await auth
+        .restore({ backgroundRefresh: true })
+        .catch(error => {
+          log.warn('restore 抛错', describeError(error));
+          return null;
+        });
       done();
       if (cancelled) return;
       log.info('启动路由', {
@@ -524,13 +619,18 @@ function AppShell({
         「新安装先进【登录服务器】，再跳到欢迎页」。
       */
       startupRouted.current = true;
-      setRouteState(
-        restored
-          ? { name: 'tasks' }
-          : introSeen
-          ? { name: 'accounts' }
-          : { name: 'intro' },
-      );
+      const initialRoute: PairingOrigin = restored
+        ? { name: 'tasks' }
+        : introSeen
+        ? { name: 'accounts' }
+        : { name: 'intro' };
+      const payload = pendingPairing.current;
+      pendingPairing.current = null;
+      const nextRoute: Route = payload
+        ? { name: 'pairing', payload, returnTo: initialRoute }
+        : initialRoute;
+      routeRef.current = nextRoute;
+      setRouteState(nextRoute);
       setSplash('leaving');
       setTimeout(() => {
         if (!cancelled) setSplash('off');
@@ -577,6 +677,7 @@ function AppShell({
     const subscription = BackHandler.addEventListener(
       'hardwareBackPress',
       () => {
+        if (drawerOpen && bulkBusy) return true;
         // 多选优先于一切导航：返回键先退出多选，再按一次才走正常的返回
         if (selection.active) {
           haptic('light');
@@ -594,10 +695,14 @@ function AppShell({
           dismissSheet();
           return true;
         }
+        if (drawerOpen) {
+          setDrawerOpen(false);
+          return true;
+        }
         /*
           还没登录时，返回键不该把人送进主界面。
 
-          `backRoute('accounts')` 返回的是 settings，而设置页在未登录时渲染 null，
+          未登录时账号页没有可返回的对话页面，
           于是底栏还在、内容全空——用户看到的是「一个空的任务列表」，
           而且退不回去，只能杀进程重来。这条路上唯一正确的行为是：
           没有登录态时，返回就是「是否退出应用」。
@@ -605,7 +710,8 @@ function AppShell({
         if (!session) {
           return exitGuard.current.handle();
         }
-        const previous = backRoute(route);
+        const previous =
+          route.name === 'settings' ? settingsOrigin.current : backRoute(route);
         if (previous) {
           haptic('light');
           setRoute(previous);
@@ -615,7 +721,15 @@ function AppShell({
       },
     );
     return () => subscription.remove();
-  }, [dismissSheet, route, session, setRoute, selection.active]);
+  }, [
+    bulkBusy,
+    dismissSheet,
+    drawerOpen,
+    route,
+    session,
+    setRoute,
+    selection.active,
+  ]);
 
   /* ---------------- 设备 ---------------- */
 
@@ -680,6 +794,7 @@ function AppShell({
   // 换设备等于换一份项目列表：旧设备选中的项目 id 在新设备上没有意义
   useEffect(() => {
     setActiveProject(null);
+    setPicked({});
   }, [currentMachineId]);
 
   const currentDevice = useMemo(
@@ -700,11 +815,37 @@ function AppShell({
     [setRoute, setIntroSeen],
   );
 
-  const onAccountSwitched = useCallback((next: AuthSession) => {
-    log.info('账号菜单切换成功', { userId: next.userId });
-    setSession(next);
-    wireSources(next);
-  }, []);
+  const onAccountSwitched = useCallback(
+    (next: AuthSession) => {
+      log.info('账号菜单切换成功', { userId: next.userId });
+      setSession(next);
+      wireSources(next);
+      setRoute({ name: 'tasks' });
+    },
+    [setRoute],
+  );
+
+  useEffect(() => {
+    setDrawerOpen(false);
+    setPicked({});
+    settingsOrigin.current = { name: 'tasks' };
+    exitSelection();
+  }, [session?.serverUrl, session?.userId]);
+
+  const openDevicePicker = () => {
+    if (!currentMachineId) return;
+    Keyboard.dismiss();
+    openSheet({
+      kind: 'device',
+      machineId: currentMachineId,
+      onSelect: machineId => {
+        if (machineId !== currentMachineId) {
+          sheetOrigin.current = { name: 'tasks' };
+          setActiveMachineId(machineId);
+        }
+      },
+    });
+  };
 
   const signOut = useCallback(async () => {
     log.info('退出登录');
@@ -719,6 +860,8 @@ function AppShell({
 
   const openCreatedSession = useCallback(
     (sessionId: string, cwd: string) => {
+      setPicked({});
+      setTaskFormKey(key => key + 1);
       setRoute({ name: 'chat', sessionId, cwd });
     },
     [setRoute],
@@ -748,9 +891,12 @@ function AppShell({
             missing: activeProject.missing,
           }
         : undefined;
+    setTaskFormKey(key => key + 1);
     setPicked(project ? { project } : {});
     // 带上来源，新建任务页的返回键才知道回哪个 tab
-    setRoute({ name: 'newTask', from: fromProjects ? 'projects' : 'tasks' });
+    setRoute(
+      fromProjects ? { name: 'newTask', from: 'projects' } : { name: 'tasks' },
+    );
   }, [currentMachineId, route.name, activeProject, setRoute]);
 
   /**
@@ -763,7 +909,11 @@ function AppShell({
   const createProjectFromDirectory = useCallback(
     async (path: string) => {
       if (!currentMachineId || creatingProject) return;
-      const tail = path.trim().replace(/[\\/]+$/, '').split(/[\\/]/).pop();
+      const tail = path
+        .trim()
+        .replace(/[\\/]+$/, '')
+        .split(/[\\/]/)
+        .pop();
       const name = projectName(path) || tail || '未命名项目';
       setCreatingProject(true);
       try {
@@ -846,16 +996,21 @@ function AppShell({
       case 'intro':
         return (
           <IntroScreen
-            /*
-              欢迎页自己走完登录：确认服务器 → 弹授权页 → 换票。
-              成功后这里只负责标记首启完成并进主界面，不再中转去账号页——
-              那会让用户在两屏各填一次地址。
-            */
-            onSignedIn={signedIn => {
-              setIntroSeen(true);
-              setSession(signedIn);
-              setRoute({ name: 'tasks' });
-            }}
+            onSignedIn={onSignedIn}
+            onPairing={payload => startPairing(payload, r)}
+          />
+        );
+
+      case 'pairing':
+        return (
+          <PairingScreen
+            payload={r.payload}
+            onSignedIn={onSignedIn}
+            active={
+              route.name === 'pairing' &&
+              route.payload.pairingId === r.payload.pairingId
+            }
+            onCancel={() => setRoute(r.returnTo)}
           />
         );
 
@@ -863,8 +1018,13 @@ function AppShell({
         return (
           <LoginScreen
             managing={Boolean(session)}
-            onBack={session ? () => setRoute({ name: 'settings' }) : undefined}
+            onBack={
+              session
+                ? () => setRoute(backRoute(r) ?? { name: 'tasks' })
+                : undefined
+            }
             onSignedIn={onSignedIn}
+            onPairing={payload => startPairing(payload, r)}
           />
         );
 
@@ -885,23 +1045,6 @@ function AppShell({
             state={devices.length > 0 ? 'enable' : 'setup'}
             onRefresh={pollDevices}
             onBack={() => setRoute({ name: 'accounts' })}
-          />
-        );
-
-      case 'tasks':
-        return (
-          <SessionsScreen
-            /*
-              设备目录还在拉的时候不要把空 machineId 传下去：
-              换账号后 activeMachineId 刚被清空，列表还没回来，
-              传空会让页面闪一下「没有可用的设备」。
-            */
-            machineId={currentMachineId ?? ''}
-            deviceLoading={devicesLoading && devices.length === 0}
-            remoteAccessDisabled={entryState === 'enable'}
-            onOpenSession={(sessionId, cwd, title) =>
-              setRoute({ name: 'chat', sessionId, cwd, title })
-            }
           />
         );
 
@@ -933,9 +1076,12 @@ function AppShell({
           />
         );
 
-      case 'newTask':
+      case 'tasks':
+      case 'newTask': {
+        const from = r.name === 'tasks' ? 'tasks' : r.from;
         return (
           <NewTaskScreen
+            key={`task-form:${currentMachineId ?? 'none'}:${taskFormKey}`}
             machineId={currentMachineId ?? ''}
             project={picked.project}
             directory={picked.directory}
@@ -945,17 +1091,24 @@ function AppShell({
             onAttachmentsChange={attachments =>
               setPicked(prev => ({ ...prev, attachments }))
             }
+            onOpenTasks={openTasks}
+            onPressDevice={openDevicePicker}
+            unavailableHint={
+              deviceUnavailable
+                ? entryState === 'enable'
+                  ? '当前设备未开启远程访问'
+                  : devicesLoading
+                  ? '正在读取执行设备…'
+                  : OFFLINE_READ_ONLY_HINT
+                : undefined
+            }
             onBack={() =>
               setRoute(
-                r.from === 'projects'
-                  ? { name: 'projects' }
-                  : { name: 'tasks' },
+                from === 'projects' ? { name: 'projects' } : { name: 'tasks' },
               )
             }
-            onPickProject={() => setRoute({ name: 'project', from: r.from })}
-            onPickDirectory={() =>
-              setRoute({ name: 'directory', from: r.from })
-            }
+            onPickProject={() => setRoute({ name: 'project', from })}
+            onPickDirectory={() => setRoute({ name: 'directory', from })}
             onClearPick={() =>
               setPicked(prev => ({
                 project: undefined,
@@ -967,15 +1120,26 @@ function AppShell({
             onCreated={openCreatedSession}
           />
         );
+      }
 
       case 'project':
         return (
           <ProjectScreen
             machineId={currentMachineId ?? ''}
-            onBack={() => setRoute({ name: 'newTask', from: r.from })}
+            onBack={() =>
+              setRoute(
+                r.from === 'tasks'
+                  ? { name: 'tasks' }
+                  : { name: 'newTask', from: r.from },
+              )
+            }
             onPick={project => {
               setPicked(prev => ({ ...prev, project, directory: undefined }));
-              setRoute({ name: 'newTask', from: r.from });
+              setRoute(
+                r.from === 'tasks'
+                  ? { name: 'tasks' }
+                  : { name: 'newTask', from: r.from },
+              );
             }}
           />
         );
@@ -994,6 +1158,8 @@ function AppShell({
               setRoute(
                 r.target === 'newProject'
                   ? { name: 'projectsManage' }
+                  : r.from === 'tasks'
+                  ? { name: 'tasks' }
                   : { name: 'newTask', from: r.from },
               )
             }
@@ -1008,7 +1174,11 @@ function AppShell({
                 directory: path,
                 project: undefined,
               }));
-              setRoute({ name: 'newTask', from: r.from });
+              setRoute(
+                r.from === 'tasks'
+                  ? { name: 'tasks' }
+                  : { name: 'newTask', from: r.from },
+              );
             }}
           />
         );
@@ -1016,11 +1186,14 @@ function AppShell({
       case 'chat':
         return (
           <ChatScreen
+            key={`chat:${currentMachineId ?? ''}:${r.sessionId}`}
             machineId={currentMachineId ?? ''}
             sessionId={r.sessionId}
             cwd={r.cwd}
             initialTitle={r.title}
             onBack={() => setRoute({ name: 'tasks' })}
+            onOpenTasks={openTasks}
+            onNewTask={onPressCreate}
             onOpenWorkspace={cwd =>
               setRoute({
                 name: 'workspace',
@@ -1053,9 +1226,8 @@ function AppShell({
         if (!session) return null;
         return (
           <SettingsScreen
-            session={session}
+            onBack={() => setRoute(settingsOrigin.current)}
             onSignOut={signOut}
-            onManageAccounts={() => setRoute({ name: 'accounts' })}
             onOpenAppearance={() => setRoute({ name: 'appearance' })}
             onOpenModels={() => setRoute({ name: 'models' })}
             onOpenRoleConfig={() => setRoute({ name: 'roleConfig' })}
@@ -1136,80 +1308,22 @@ function AppShell({
         return null;
 
       default:
-        return (
-          <SessionsScreen
-            machineId={currentMachineId ?? ''}
-            onOpenSession={(sessionId, cwd, title) =>
-              setRoute({ name: 'chat', sessionId, cwd, title })
-            }
-          />
-        );
+        return null;
     }
   };
-
-  /** tab 页：任务、项目与设置。这几页的头部与底栏由 App 渲染。 */
-  /*
-    底栏只在已登录的 tab 页出现。
-
-    未登录时路由可能是 accounts / intro / boot，本来就不该出底栏；
-    但曾经出现过「返回键把未登录的人送到 settings」的情况——
-    那时底栏还在、内容全空，看起来像一个空的应用，而且退不回去。
-    这里多一道闸：没有登录态就永不渲染底栏。
-  */
-  const dockFor = (r: Route) => session && ['tasks', 'projects', 'settings'].includes(r.name) ? (
-    <View style={styles.dockLayer} pointerEvents="box-none">
-      {r.name === 'tasks' && selection.active ? (
-        <SelectionBar count={selection.count} busy={bulkBusy}
-          onArchive={() => void archiveSelected()} onDelete={deleteSelected} onExit={exitSelectionMode} />
-      ) : (
-        <BottomTabs active={r.name === 'settings' ? 'settings' : r.name === 'projects' ? 'projects' : 'tasks'}
-          showProjects={!IS_PROD_BUILD}
-          onSelect={tab => {
-            /*
-              点当前 tab = 回到顶部。
-
-              这里**不能**只 resetHomeScrollY()：那会把共享滚动量归零，
-              标题按 0 回到展开位，但列表还停在中间——标题于是浮在内容中间、
-              导航底色也一起消失（真机截图复现）。必须让列表自己滚回去，
-              onScroll 再把共享滚动量推回 0。
-            */
-            if (r.name === tab) {
-              scrollTabToTop(tab);
-              return;
-            }
-            resetHomeScrollY(tab);
-            setRoute({ name: tab === 'tasks' ? 'tasks' : tab === 'projects' ? 'projects' : 'settings' });
-          }}
-          onCreate={onPressCreate} creating={creating} createDisabled={deviceUnavailable}
-          createDisabledHint={OFFLINE_READ_ONLY_HINT} />
-      )}
-    </View>
-  ) : null;
 
   /**
    * 一整页 = 顶部标题栏 + 页面内容。
    *
    * 标题栏跟着页面一起滑：它属于这一页（「任务」「项目」「设置」标题不同），
    * 留在滑动层外面的话，pop 时会先冒出新页的标题压在还没退场的旧页上，
-   * 屏幕顶部出现两个标题。底部胶囊是全局控件，留在层外不动。
+   * 屏幕顶部出现两个标题。任务抽屉独立于页面栈，覆盖当前页面。
    */
   const screenFor = (r: Route): React.ReactNode => {
-    const tabbed =
-      r.name === 'tasks' || r.name === 'projects' || r.name === 'settings';
-    /*
-      多选只属于任务页：项目页与设置页不该显示「已选择 2 项」。
-      退场动画期间旧页也会走这里，用 r 而不是 route 判断，退场页才保持自己的样子。
-    */
-    const selecting = r.name === 'tasks' && selection.active;
-    const title = selecting
-      ? selection.count > 0
-        ? `已选择 ${selection.count} 项`
-        : '选择任务'
-      : r.name === 'settings'
-        ? '设置'
-        : r.name === 'projects'
-          ? '项目'
-          : '任务';
+    // A filling page wrapper defeats the native content-sized sheet measurement.
+    if (r.name === 'sheet') return pageFor(r);
+    const tabbed = r.name === 'projects';
+    const title = r.name === 'settings' ? '设置' : '项目';
     return (
       <View style={styles.fill}>
         {tabbed && session ? (
@@ -1219,47 +1333,17 @@ function AppShell({
           */
           <>
             <AppNav
-              scrollY={tabScrollY(r.name === 'settings' ? 'settings' : r.name === 'projects' ? 'projects' : 'tasks')}
-              chip={
-                r.name === 'tasks' && currentDevice && !selecting
+              scrollY={tabScrollY('projects')}
+              onOpenTasks={openTasks}
+              action={
+                r.name === 'projects'
                   ? {
-                      label: currentDevice.displayName,
-                      online: isConnectable(currentDevice),
-                      onPress: () => {
-                        if (!currentMachineId) return;
-                        openSheet({
-                          kind: 'device',
-                          machineId: currentMachineId,
-                          onSelect: machineId => setActiveMachineId(machineId),
-                        });
-                      },
+                      label: '管理',
+                      testID: 'projects-manage',
+                      icon: 'list',
+                      onPress: () => setRoute({ name: 'projectsManage' }),
                     }
                   : undefined
-              }
-              /*
-                项目页右上角是「管理」：与原型 16L 一致。
-                多选态的「全选」只在任务页出现，两者互斥。
-              */
-              action={
-                selecting
-                  ? {
-                      label: selection.allSelected ? '全不选' : '全选',
-                      selected: selection.allSelected,
-                      testID: 'selection-all',
-                      onPress: () => {
-                        haptic('light');
-                        toggleSelectAll();
-                      },
-                    }
-                  : r.name === 'projects'
-                    ? {
-                        label: '管理',
-                        testID: 'projects-manage',
-                        // 原型 16L 的管理按钮是三条横线，不是对勾
-                        icon: 'list' as const,
-                        onPress: () => setRoute({ name: 'projectsManage' }),
-                      }
-                    : undefined
               }
             />
             {/*
@@ -1267,12 +1351,20 @@ function AppShell({
               放进页面里的话它们分属两棵子树，zIndex 互不生效，
               标题一缩上去就被导航条整条盖住（实测过）。
             */}
-            <AppTitle title={title} scrollY={tabScrollY(r.name === 'settings' ? 'settings' : r.name === 'projects' ? 'projects' : 'tasks')} />
+            <AppTitle
+              hasLeading
+              title={title}
+              scrollY={tabScrollY('projects')}
+            />
           </>
         ) : null}
-        <View nativeID="header-blur-source" collapsable={false} style={styles.fill}>{pageFor(r)}</View>
-        {/* 底栏属于这一页，随原生转场一起离开/进入，不能跟业务路由提前显隐。 */}
-        {dockFor(r)}
+        <View
+          nativeID="header-blur-source"
+          collapsable={false}
+          style={styles.fill}
+        >
+          {pageFor(r)}
+        </View>
       </View>
     );
   };
@@ -1321,6 +1413,9 @@ function AppShell({
 
   /** 深色底的页面：状态栏用浅色字。 */
   const darkStatusBar = theme.mode === 'dark';
+  const sidebarDeviceSheet =
+    drawerOpen && route.name === 'sheet' && shownSheet?.kind === 'device';
+  const sidebarRoute = route.name === 'sheet' ? sheetOrigin.current : route;
 
   return (
     <View
@@ -1331,17 +1426,73 @@ function AppShell({
     >
       <StatusBar {...systemStatusBarProps(darkStatusBar, theme.color.bg)} />
 
-      <View style={styles.fill} pointerEvents="box-none">
+      <ConversationDrawer
+        open={drawerOpen && (Platform.OS as string) !== 'harmony'}
+        enabled={
+          Boolean(session) &&
+          (['tasks', 'chat', 'newTask'].includes(route.name) ||
+            sidebarDeviceSheet) &&
+          (Platform.OS as string) !== 'harmony'
+        }
+        busy={bulkBusy}
+        swipeEnabled={!selection.active && route.name !== 'sheet'}
+        onOpenChange={setDrawerOpen}
+        renderSidebar={({ active, close }) =>
+          session && (Platform.OS as string) !== 'harmony' ? (
+            <TaskSidebar
+              visible={active}
+              session={session}
+              machineId={currentMachineId ?? ''}
+              deviceLabel={currentDevice?.displayName || '选择执行设备'}
+              devicePlatform={currentDevice?.platform}
+              deviceOnline={Boolean(
+                currentDevice && isConnectable(currentDevice),
+              )}
+              deviceLoading={devicesLoading && devices.length === 0}
+              remoteAccessDisabled={entryState === 'enable'}
+              activeSessionId={
+                sidebarRoute?.name === 'chat'
+                  ? sidebarRoute.sessionId
+                  : undefined
+              }
+              creating={creating}
+              createDisabled={deviceUnavailable}
+              createDisabledHint={OFFLINE_READ_ONLY_HINT}
+              busy={bulkBusy}
+              onNavigate={close}
+              onOpenSession={(sessionId, cwd, title) =>
+                setRoute({ name: 'chat', sessionId, cwd, title })
+              }
+              onCreate={onPressCreate}
+              onSettings={() => setRoute({ name: 'settings' })}
+              onProjects={() => setRoute({ name: 'projectsManage' })}
+              onManageAccounts={openAccountManagement}
+              onAccountSwitched={onAccountSwitched}
+              onDevice={openDevicePicker}
+              onArchive={() => {
+                archiveSelected().catch(() => undefined);
+              }}
+              onDelete={deleteSelected}
+            />
+          ) : null
+        }
+      >
         <RouteNavigator
-          key={session ? accountKeyOf(session.serverUrl, session.userId) : 'signed-out'}
+          key={
+            session
+              ? accountKeyOf(session.serverUrl, session.userId)
+              : 'signed-out'
+          }
           route={route}
           onRouteChange={setRoute}
           renderScene={screenFor}
           motionReduced={motionReduced}
-          gesturesEnabled={!selection.active}
+          gesturesEnabled={
+            !selection.active && (!drawerOpen || route.name === 'sheet')
+          }
           onDismissSheet={dismissSheet}
         />
-      </View>
+      </ConversationDrawer>
 
       {/* 绝对定位以父级的内容盒为基准，根容器已经让出底部空间，这里贴 0 即可 */}
 
@@ -1350,7 +1501,39 @@ function AppShell({
           visible={accountMenu}
           onClose={() => setAccountMenu(false)}
           onSwitched={onAccountSwitched}
-          onManageAccounts={() => setRoute({ name: 'accounts' })}
+          onManageAccounts={openAccountManagement}
+        />
+      ) : null}
+
+      {session && (Platform.OS as string) === 'harmony' ? (
+        <TaskDrawer
+          visible={drawerOpen}
+          session={session}
+          machineId={currentMachineId ?? ''}
+          deviceLabel={currentDevice?.displayName || '选择执行设备'}
+          devicePlatform={currentDevice?.platform}
+          deviceOnline={Boolean(currentDevice && isConnectable(currentDevice))}
+          deviceLoading={devicesLoading && devices.length === 0}
+          remoteAccessDisabled={entryState === 'enable'}
+          activeSessionId={route.name === 'chat' ? route.sessionId : undefined}
+          creating={creating}
+          createDisabled={deviceUnavailable}
+          createDisabledHint={OFFLINE_READ_ONLY_HINT}
+          busy={bulkBusy}
+          onClose={closeTasks}
+          onOpenSession={(sessionId, cwd, title) =>
+            setRoute({ name: 'chat', sessionId, cwd, title })
+          }
+          onCreate={onPressCreate}
+          onSettings={() => setRoute({ name: 'settings' })}
+          onProjects={() => setRoute({ name: 'projectsManage' })}
+          onManageAccounts={openAccountManagement}
+          onAccountSwitched={onAccountSwitched}
+          onDevice={openDevicePicker}
+          onArchive={() => {
+            archiveSelected().catch(() => undefined);
+          }}
+          onDelete={deleteSelected}
         />
       ) : null}
 
@@ -1370,7 +1553,6 @@ const styles = StyleSheet.create({
   boot: { flex: 1, backgroundColor: '#0a0a0a' },
   root: { flex: 1 },
   fill: { flex: 1 },
-  dockLayer: { position: 'absolute', left: 0, right: 0, bottom: 0 },
   overlay: { ...StyleSheet.absoluteFillObject },
 });
 

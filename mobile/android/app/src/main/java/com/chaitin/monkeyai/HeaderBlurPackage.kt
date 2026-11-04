@@ -54,6 +54,24 @@ class HeaderBlurView(context: ThemedReactContext) : BlurView(context) {
       invalidate()
     }
 
+  /** Bottom overlays fade in at the top; headers keep fading out at the bottom. */
+  var fadeFromTop: Boolean = false
+    set(value) {
+      field = value
+      rebuildMask()
+      invalidate()
+    }
+
+  /** Drawer blur is driven by Reanimated; headers retain their existing 12dp radius. */
+  var blurRadiusDp: Float = DEFAULT_BLUR_RADIUS
+    set(value) {
+      val radius = value.coerceIn(0.1f, 25f)
+      if (field == radius) return
+      field = radius
+      setBlurRadius(radius)
+      invalidate()
+    }
+
   private var source: ViewGroup? = null
   var sourceNativeID: String = "header-blur-source"
   private val bindSource = object : ViewTreeObserver.OnPreDrawListener {
@@ -67,7 +85,7 @@ class HeaderBlurView(context: ThemedReactContext) : BlurView(context) {
             // 染色交给 RN 侧，原生层只采样内容。
             // null 才会逐帧 eraseColor(TRANSPARENT)，透明 Drawable 的 SRC_OVER 不会清掉旧像素。
             .setFrameClearDrawable(null)
-            .setBlurRadius(DEFAULT_BLUR_RADIUS)
+            .setBlurRadius(blurRadiusDp)
             .setOverlayColor(Color.TRANSPARENT)
           viewTreeObserver.removeOnPreDrawListener(this)
           break
@@ -94,12 +112,16 @@ class HeaderBlurView(context: ThemedReactContext) : BlurView(context) {
     rebuildMask()
   }
 
-  /** 渐隐只占底部 fadeHeightDp；上方保持完全不透明。 */
+  /** 渐隐只占所选边缘的 fadeHeightDp，其余区域保持完全不透明。 */
   private fun rebuildMask() {
     val fadePx = fadeHeightDp * resources.displayMetrics.density
     maskPaint.shader = LinearGradient(
-      0f, (height - fadePx).coerceAtLeast(0f), 0f, height.toFloat(),
-      intArrayOf(Color.BLACK, 0xEB000000.toInt(), 0x80000000.toInt(), 0x14000000, Color.TRANSPARENT),
+      0f, if (fadeFromTop) 0f else (height - fadePx).coerceAtLeast(0f),
+      0f, if (fadeFromTop) fadePx.coerceAtMost(height.toFloat()) else height.toFloat(),
+      if (fadeFromTop)
+        intArrayOf(Color.TRANSPARENT, 0x14000000, 0x80000000.toInt(), 0xEB000000.toInt(), Color.BLACK)
+      else
+        intArrayOf(Color.BLACK, 0xEB000000.toInt(), 0x80000000.toInt(), 0x14000000, Color.TRANSPARENT),
       floatArrayOf(0f, 0.2f, 0.5f, 0.8f, 1f), Shader.TileMode.CLAMP
     )
   }
@@ -137,9 +159,19 @@ class HeaderBlurManager : SimpleViewManager<HeaderBlurView>() {
     view.fade = fade
   }
 
+  @ReactProp(name = "blurRadius", defaultFloat = 12f)
+  fun setBlurRadius(view: HeaderBlurView, value: Float) {
+    view.blurRadiusDp = value
+  }
+
   @ReactProp(name = "sourceNativeID")
   fun setSourceNativeID(view: HeaderBlurView, sourceNativeID: String?) {
     view.sourceNativeID = sourceNativeID ?: "header-blur-source"
+  }
+
+  @ReactProp(name = "fadeFromTop", defaultBoolean = false)
+  fun setFadeFromTop(view: HeaderBlurView, value: Boolean) {
+    view.fadeFromTop = value
   }
 
   @ReactProp(name = "fadeHeight", defaultFloat = 64f)

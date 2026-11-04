@@ -15,7 +15,7 @@ import {
   type LayoutChangeEvent,
 } from 'react-native';
 
-import { monoFont, type Theme } from '../ui/theme';
+import { type Theme } from '../ui/theme';
 import { useStyles } from '../ui/ThemeProvider';
 
 /** 轨道的粗细；拇指高度按它居中 */
@@ -161,14 +161,18 @@ export function StepSlider({
               ? Math.min(lastIndex, activeIndex + 1)
               : Math.max(0, activeIndex - 1);
           if (next !== activeIndex) onChange(next);
-        }}>
+        }}
+      >
         <View style={styles.track} pointerEvents="none">
           {/* 宽度是运行时算出的百分比，只能内联 */}
           <View
             style={[
               styles.trackFill,
               // eslint-disable-next-line react-native/no-inline-styles
-              { width: lastIndex === 0 ? 0 : `${(activeIndex / lastIndex) * 100}%` },
+              {
+                width:
+                  lastIndex === 0 ? 0 : `${(activeIndex / lastIndex) * 100}%`,
+              },
             ]}
           />
         </View>
@@ -189,13 +193,18 @@ export function StepSlider({
           );
         })}
 
-        <View pointerEvents="none" style={[styles.thumb, { left: thumbLeft }]} />
+        <View
+          pointerEvents="none"
+          style={[styles.thumb, { left: thumbLeft }]}
+        />
       </View>
 
       {formatStep ? (
         <View style={styles.labels} pointerEvents="none">
           <Text style={styles.edgeLabel}>{formatStep(steps[0] ?? 0)}</Text>
-          <Text style={styles.edgeLabel}>{formatStep(steps[lastIndex] ?? 0)}</Text>
+          <Text style={styles.edgeLabel}>
+            {formatStep(steps[lastIndex] ?? 0)}
+          </Text>
         </View>
       ) : null}
     </View>
@@ -245,8 +254,7 @@ const makeStyles = (theme: Theme) =>
       paddingHorizontal: 2,
     },
     edgeLabel: {
-      fontFamily: monoFont,
-      fontSize: theme.font.micro,
+      ...theme.typography.caption,
       color: theme.color.textFaint,
     },
 

@@ -7,11 +7,21 @@
  */
 
 import React, { useEffect, useRef } from 'react';
-import { Animated, Easing, Image, Platform, StatusBar, StyleSheet, Text, View } from 'react-native';
+import {
+  Animated,
+  Easing,
+  Image,
+  Platform,
+  StatusBar,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 
 import { appName } from '../lib/app-name';
 import { APP_VERSION } from '../build';
-import { makeTheme, monoFont, type Theme } from '../ui/theme';
+import { makeTheme, type Theme } from '../ui/theme';
+import { useMotionReduced } from '../ui/motion';
 import { useStyles } from '../ui/ThemeProvider';
 
 /** 非原生包版本注入场景的默认展示值。 */
@@ -31,24 +41,34 @@ export interface SplashScreenProps {
  * 进度条是纯装饰：真实启动没有可上报的进度，做成定速循环，
  * 让「正在恢复会话」这件事有视觉回应，而不是一块静止的画面。
  */
-export function SplashScreen({ visible = true, version = APP_VERSION }: SplashScreenProps): React.JSX.Element {
+export function SplashScreen({
+  visible = true,
+  version = APP_VERSION,
+}: SplashScreenProps): React.JSX.Element {
+  const motionReduced = useMotionReduced();
   const styles = useStyles(Platform.OS === 'ios' ? makeIOSStyles : makeStyles);
   const opacity = useRef(new Animated.Value(1)).current;
   const slide = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
-    if (visible) {
-      opacity.setValue(1);
+    if (visible || motionReduced) {
+      opacity.setValue(visible ? 1 : 0);
       return;
     }
-    Animated.timing(opacity, {
+    const animation = Animated.timing(opacity, {
       toValue: 0,
       duration: 220,
       useNativeDriver: true,
-    }).start();
-  }, [opacity, visible]);
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [motionReduced, opacity, visible]);
 
   useEffect(() => {
+    if (motionReduced || !visible) {
+      slide.setValue(0.25);
+      return;
+    }
     const loop = Animated.loop(
       Animated.timing(slide, {
         toValue: 1,
@@ -62,7 +82,7 @@ export function SplashScreen({ visible = true, version = APP_VERSION }: SplashSc
       loop.stop();
       slide.setValue(0);
     };
-  }, [slide]);
+  }, [motionReduced, slide, visible]);
 
   return (
     <Animated.View style={[styles.screen, { opacity }]} testID="splash">
@@ -130,16 +150,12 @@ const makeStyles = (theme: Theme) =>
       borderColor: theme.color.borderStrong,
     },
     name: {
-      fontSize: 27,
-      lineHeight: 34,
-      fontWeight: theme.weight.semibold,
-      letterSpacing: -0.5,
+      ...theme.typography.display,
       color: theme.color.text,
     },
     tagline: {
       marginTop: -14,
-      fontSize: 13.5,
-      letterSpacing: 0.14,
+      ...theme.typography.description,
       color: theme.color.textSecondary,
     },
     boot: {
@@ -164,15 +180,26 @@ const makeStyles = (theme: Theme) =>
       alignItems: 'center',
       justifyContent: 'space-between',
     },
-    hint: { fontSize: theme.font.tiny, color: theme.color.textMuted },
+    hint: {
+      ...theme.typography.caption,
+      color: theme.color.textMuted,
+    },
     version: {
-      fontSize: theme.font.meta,
+      ...theme.typography.codeCaption,
       color: theme.color.textFaint,
-      fontFamily: Platform.OS === 'ios' ? 'Menlo-Regular' : monoFont,
     },
   });
 
 // 原生启动页不能读取 RN 的外观偏好，交接前后使用同一份默认品牌样式。
-const makeIOSStyles = () => makeStyles(makeTheme('dark'));
+const makeIOSStyles = () => {
+  const theme = makeTheme('dark');
+  const styles = makeStyles(theme);
+  return {
+    ...styles,
+    screen: { ...styles.screen, backgroundColor: '#0f0f0f' },
+    hint: { ...styles.hint, ...theme.typography.startupCaption },
+    version: { ...styles.version, ...theme.typography.startupCaption },
+  };
+};
 
 export default SplashScreen;

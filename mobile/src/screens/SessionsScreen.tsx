@@ -2,8 +2,7 @@
  * [INPUT]: 依赖 store/sessions 的列表状态、lib/session-groups 的按时间分组、主题 token。
  * [OUTPUT]: 任务列表页内容区：今天 / 昨天 / 本周 / 本月 / 更早 五组可折叠圆角卡片，
  *           行内是状态方块 + 标题 + 元信息。
- * [POS]: 主界面第一屏的内容；大标题「任务」与设备 chip 在 AppHeader，底部胶囊在 App，
- *        这里既不画头部也不画底栏，只在滚动内容底部留出 dockInset。
+ * [POS]: 任务抽屉内的列表；embedded 模式由 TaskDrawer 提供头部和操作区，复用缓存、分组与多选。
  * [PROTOCOL]: 行结构与尺寸对照 .monkeyai 原型 05；分组规则见 src/lib/session-groups.ts。
  */
 
@@ -44,16 +43,23 @@ import {
   useSessionSelection,
 } from '../store/selection';
 import { useUI } from '../store/ui';
-import { homeScrollY, registerTabScrollToTop, resetHomeScrollY } from '../ui/home-scroll';
+import {
+  homeScrollY,
+  registerTabScrollToTop,
+  resetHomeScrollY,
+} from '../ui/home-scroll';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon } from '../ui/Icon';
 import { IconGlyph, type GlyphName } from '../ui/IconGlyph';
-import { dockInset, monoFont, type Theme } from '../ui/theme';
+import { dockInset, type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 import type { SessionStatus, SessionSummary } from '../types';
 
 export interface SessionsScreenProps {
   machineId: string;
+  /** 抽屉已有独立页头与底部操作区，不再为旧 dock 留白。 */
+  embedded?: boolean;
+  activeSessionId?: string;
   /**
    * 当前设备关闭了远程访问。
    *
@@ -130,7 +136,10 @@ export function sessionMetaParts(
  * 项目与状态之间用空格而不是分隔点，与行内渲染一致：
  * 状态前面已经有一颗彩色圆点，再画一个灰点会读成三段并列。
  */
-export function sessionMeta(session: SessionSummary, now: number = Date.now()): string {
+export function sessionMeta(
+  session: SessionSummary,
+  now: number = Date.now(),
+): string {
   const parts = sessionMetaParts(session, now);
   const head = [parts.project, parts.status].filter(Boolean).join(' ');
   return [head, parts.time].filter(Boolean).join(' · ');
@@ -184,12 +193,24 @@ function idleMarkBackground(theme: Theme): string {
 export function statusTone(status: SessionStatus, theme: Theme): StatusTone {
   switch (status) {
     case 'running':
-      return { background: theme.color.warningBg, color: theme.color.warning, icon: 'disc' };
+      return {
+        background: theme.color.warningBg,
+        color: theme.color.warning,
+        icon: 'disc',
+      };
     case 'idle':
-      return { background: theme.color.successBg, color: theme.color.success, icon: 'check' };
+      return {
+        background: theme.color.successBg,
+        color: theme.color.success,
+        icon: 'check',
+      };
     case 'interrupted':
     case 'error':
-      return { background: theme.color.dangerBg, color: theme.color.danger, icon: 'close' };
+      return {
+        background: theme.color.dangerBg,
+        color: theme.color.danger,
+        icon: 'close',
+      };
     default:
       return {
         background: idleMarkBackground(theme),
@@ -214,6 +235,8 @@ export function SessionRow({
   selecting,
   selected,
   showProject = true,
+  compact = false,
+  active = false,
   onPress,
   onLongPress,
 }: {
@@ -231,6 +254,8 @@ export function SessionRow({
    * 再显示一遍是噪音，传 false。
    */
   showProject?: boolean;
+  compact?: boolean;
+  active?: boolean;
   onPress(): void;
   /** 长按进入多选；不传表示这一页不支持长按（如项目页的任务列表） */
   onLongPress?(): void;
@@ -240,31 +265,48 @@ export function SessionRow({
   const tone = statusTone(item.status, theme);
   const title = sessionTitle(item);
   const meta = sessionMetaParts(item);
-  const label = [title, meta.project, meta.time, meta.status].filter(Boolean).join('，');
+  const label = [title, meta.project, meta.time, meta.status]
+    .filter(Boolean)
+    .join('，');
 
   return (
     <HapticPressable
       testID={`session-row-${item.sessionId}`}
       accessibilityRole={selecting ? 'checkbox' : 'button'}
-      accessibilityState={selecting ? { checked: selected } : undefined}
-      accessibilityLabel={selecting ? `${label}，${selected ? '已选中' : '未选中'}` : label}
+      accessibilityState={
+        selecting
+          ? { checked: selected }
+          : active
+          ? { selected: true }
+          : undefined
+      }
+      accessibilityLabel={
+        selecting ? `${label}，${selected ? '已选中' : '未选中'}` : label
+      }
       onPress={onPress}
       onLongPress={onLongPress}
       // 原型 05L 的 480ms：比系统默认的 500 略短，长按反馈不用等太久
       delayLongPress={480}
       style={({ pressed }) => [
         styles.row,
-        divider && styles.rowDivider,
+        compact && styles.drawerRow,
+        divider && !compact && styles.rowDivider,
+        active && styles.rowSelected,
         selected && styles.rowSelected,
         pressed && (selecting ? styles.rowSelectedPressed : styles.rowPressed),
-      ]}>
+      ]}
+    >
       {selecting ? (
         /*
           选择圈必须占和状态方块一样的 26×26：
           少 4dp 的话整行正文会往左挪一点，长按前后标题跳一下（真机可见）。
           圈本身仍是 22 的圆，居中放进这个 26 的槽里。
         */
-        <View testID={`session-pick-${item.sessionId}`} pointerEvents="none" style={styles.pickSlot}>
+        <View
+          testID={`session-pick-${item.sessionId}`}
+          pointerEvents="none"
+          style={styles.pickSlot}
+        >
           <View style={[styles.pick, selected && styles.pickSelected]}>
             {selected ? (
               <IconGlyph
@@ -275,7 +317,7 @@ export function SessionRow({
             ) : null}
           </View>
         </View>
-      ) : (
+      ) : compact ? null : (
         /* 26×26 的状态方块：颜色区分优先级，图标只做形状补充 */
         <View style={[styles.mark, { backgroundColor: tone.background }]}>
           <IconGlyph name={tone.icon} size={14} color={tone.color} />
@@ -284,7 +326,10 @@ export function SessionRow({
 
       <View style={styles.rowBody}>
         {/* 原型允许两行：任务标题经常是整句需求，截成一行会丢掉关键词 */}
-        <Text numberOfLines={2} style={styles.rowTitle}>
+        <Text
+          numberOfLines={2}
+          style={[styles.rowTitle, compact && styles.drawerTitle]}
+        >
           {title}
         </Text>
 
@@ -305,7 +350,9 @@ export function SessionRow({
           */}
           <View style={styles.metaTail}>
             <View style={styles.statusRow}>
-              <View style={[styles.statusDot, { backgroundColor: tone.color }]} />
+              <View
+                style={[styles.statusDot, { backgroundColor: tone.color }]}
+              />
               <Text style={[styles.statusText, { color: tone.color }]}>
                 {meta.status}
               </Text>
@@ -340,8 +387,12 @@ function DayGroup({
   selecting,
   selectedIds,
   onLongPressSession,
+  compact,
+  activeSessionId,
 }: {
   group: SessionDayGroup;
+  compact?: boolean;
+  activeSessionId?: string;
   collapsed: boolean;
   onToggle(): void;
   onOpenSession(sessionId: string, cwd: string, title?: string): void;
@@ -363,7 +414,11 @@ function DayGroup({
         accessibilityHint={collapsed ? '展开这一组' : '收起这一组'}
         testID={`session-group-toggle-${group.kind}`}
         onPress={() => onToggle()}
-        style={({ pressed }) => [styles.dayHead, pressed && styles.dayHeadPressed]}>
+        style={({ pressed }) => [
+          styles.dayHead,
+          pressed && styles.dayHeadPressed,
+        ]}
+      >
         <Text style={styles.dayTitle}>{group.title}</Text>
         <View style={styles.dayMeta}>
           <Text style={styles.dayCount}>{group.caption}</Text>
@@ -376,13 +431,15 @@ function DayGroup({
       </HapticPressable>
 
       {collapsed ? null : (
-        <View style={styles.card}>
+        <View style={[styles.card, compact && styles.drawerCard]}>
           {group.sessions.map((item, index) => {
             const selected = selectedIds.has(item.sessionId);
             return (
               <SessionRow
                 key={item.sessionId}
                 item={item}
+                compact={compact}
+                active={activeSessionId === item.sessionId}
                 divider={index > 0}
                 selecting={selecting}
                 selected={selected}
@@ -410,6 +467,8 @@ function DayGroup({
 
 export function SessionsScreen({
   machineId,
+  embedded = false,
+  activeSessionId,
   remoteAccessDisabled = false,
   deviceLoading = false,
   onOpenSession,
@@ -420,8 +479,16 @@ export function SessionsScreen({
   // machineId 为空表示账号下还没有可选设备
   // 目录还在拉的时候不算「没有设备」，否则换账号会先闪一次空态
   const noDevice = machineId === '' && !deviceLoading;
-  const { sessions, loading, error, offline, phase, refresh, fromCache, linkReason } =
-    useSessions(machineId);
+  const {
+    sessions,
+    loading,
+    error,
+    offline,
+    phase,
+    refresh,
+    fromCache,
+    linkReason,
+  } = useSessions(machineId);
 
   /*
     订阅设备目录。
@@ -500,7 +567,9 @@ export function SessionsScreen({
   useEffect(() => {
     syncSelectionTargets(
       sessions.map(session => session.sessionId),
-      groups.find(group => group.kind === 'today')?.sessions.map(item => item.sessionId) ?? [],
+      groups
+        .find(group => group.kind === 'today')
+        ?.sessions.map(item => item.sessionId) ?? [],
     );
   }, [sessions, groups]);
 
@@ -545,8 +614,7 @@ export function SessionsScreen({
   */
   const showReconnecting = !remoteAccessDisabled && offline && !fromCache;
   const showCache = !remoteAccessDisabled && readOnlyOffline;
-  const showNotices =
-    remoteAccessDisabled || showReconnecting || showCache;
+  const showNotices = remoteAccessDisabled || showReconnecting || showCache;
 
   /*
     一组都看不见时，自动展开第一组。
@@ -585,6 +653,8 @@ export function SessionsScreen({
       return (
         <DayGroup
           group={item}
+          compact={embedded}
+          activeSessionId={activeSessionId}
           collapsed={collapsed}
           onToggle={() => setSessionGroupCollapsed(item.kind, !collapsed)}
           onOpenSession={onOpenSession}
@@ -598,6 +668,8 @@ export function SessionsScreen({
       sessionGroupsCollapsed,
       setSessionGroupCollapsed,
       onOpenSession,
+      embedded,
+      activeSessionId,
       selection.active,
       selectedIds,
     ],
@@ -630,8 +702,8 @@ export function SessionsScreen({
             {failure === 'device'
               ? '设备已离线，正在等待它重新上线…'
               : failure === 'server'
-                ? '连不上服务器，正在重试…'
-                : '连接已断开，正在重连…'}
+              ? '连不上服务器，正在重试…'
+              : '连接已断开，正在重连…'}
           </Text>
         </View>
       ) : null}
@@ -647,16 +719,17 @@ export function SessionsScreen({
             failure === 'server'
               ? 'sessions-server-banner'
               : failure === 'device'
-                ? 'sessions-device-banner'
-                : 'sessions-cache-banner'
+              ? 'sessions-device-banner'
+              : 'sessions-cache-banner'
           }
-          style={styles.notice}>
+          style={styles.notice}
+        >
           <Text style={styles.noticeText}>
             {failure === 'server'
               ? '连不上服务器，显示上次同步的任务 · 恢复后下拉刷新即可查看最新列表'
               : failure === 'device'
-                ? OFFLINE_READ_ONLY_TEXT
-                : UNKNOWN_READ_ONLY_TEXT}
+              ? OFFLINE_READ_ONLY_TEXT
+              : UNKNOWN_READ_ONLY_TEXT}
           </Text>
         </View>
       ) : null}
@@ -671,7 +744,8 @@ export function SessionsScreen({
           accessibilityRole="button"
           testID="sessions-retry"
           onPress={refresh}
-          style={styles.retry}>
+          style={styles.retry}
+        >
           <Text style={styles.retryText}>重试</Text>
         </HapticPressable>
       </View>
@@ -685,7 +759,9 @@ export function SessionsScreen({
     其余情况（加载中、没有设备）横幅仍要能看见。
   */
   const showsOfflineEmpty =
-    !showLoading && sessions.length === 0 && (fromCache || offline || failure !== null);
+    !showLoading &&
+    sessions.length === 0 &&
+    (fromCache || offline || failure !== null);
   const notices = (
     <>
       {banners}
@@ -702,119 +778,114 @@ export function SessionsScreen({
   const hasList = !noDevice && !showLoading && groups.length > 0;
   const hasStandaloneNotice =
     !hasList && (errorBox !== null || (!showsOfflineEmpty && banners !== null));
-  const emptyTop = hasStandaloneNotice ? 0 : insets.top + theme.navHeight + theme.titleBlock;
+  const headerInset = embedded
+    ? 0
+    : insets.top + theme.navHeight + theme.titleBlock;
+  const emptyTop = hasStandaloneNotice ? 0 : headerInset;
 
   return (
     <View style={styles.screen}>
       <View style={styles.body}>
-      {hasStandaloneNotice ? (
-        <View style={{ paddingTop: insets.top + theme.navHeight + theme.titleBlock }}>
-          {standaloneNotice}
-        </View>
-      ) : null}
-      {!noDevice && showLoading ? (
-        <View
-          style={[
-            styles.loading,
-            { marginTop: emptyTop },
-          ]}
-          testID="sessions-loading">
-          <ActivityIndicator color={theme.color.textMuted} />
-          <Text style={styles.mutedText}>加载中…</Text>
-          {[0, 1, 2].map(index => (
-            <View key={index} style={styles.skeletonRow} />
-          ))}
-        </View>
-      ) : null}
+        {hasStandaloneNotice ? (
+          <View style={{ paddingTop: headerInset }}>{standaloneNotice}</View>
+        ) : null}
+        {!noDevice && showLoading ? (
+          <View
+            style={[styles.loading, { marginTop: emptyTop }]}
+            testID="sessions-loading"
+          >
+            <ActivityIndicator color={theme.color.textMuted} />
+            <Text style={styles.mutedText}>加载中…</Text>
+            {[0, 1, 2].map(index => (
+              <View key={index} style={styles.skeletonRow} />
+            ))}
+          </View>
+        ) : null}
 
-      {noDevice ? (
-        <View
-          style={[
-            styles.empty,
-            { marginTop: emptyTop },
-          ]}
-          testID="sessions-no-device">
-          <Text style={styles.emptyTitle}>没有可用的设备</Text>
-          <Text style={styles.emptyHint}>
-            在电脑上打开 MonkeyAI 并开启远程访问，设备会出现在顶部下拉框里。
-          </Text>
-        </View>
-      ) : sessions.length === 0 &&
-        !loading &&
-        (fromCache || offline || failure !== null) ? (
-        /*
+        {noDevice ? (
+          <View
+            style={[styles.empty, { marginTop: emptyTop }]}
+            testID="sessions-no-device"
+          >
+            <Text style={styles.emptyTitle}>没有可用的设备</Text>
+            <Text style={styles.emptyHint}>
+              在电脑上打开 MonkeyAI 并开启远程访问，设备会出现在顶部下拉框里。
+            </Text>
+          </View>
+        ) : sessions.length === 0 &&
+          !loading &&
+          (fromCache || offline || failure !== null) ? (
+          /*
           连不上且没有可显示的任务。
           不能说「还没有任务」——那是「设备在线但确实没有」的意思。
           两类故障给不同的标题与建议。
         */
-        <View
-          style={[
-            styles.empty,
-            { marginTop: emptyTop },
-          ]}
-          testID="sessions-offline-empty">
-          <Text style={styles.emptyTitle}>
-            {failure === 'server'
-              ? '连不上服务器'
-              : failure === 'device'
+          <View
+            style={[styles.empty, { marginTop: emptyTop }]}
+            testID="sessions-offline-empty"
+          >
+            <Text style={styles.emptyTitle}>
+              {failure === 'server'
+                ? '连不上服务器'
+                : failure === 'device'
                 ? '当前设备离线'
                 : '连接已断开'}
-          </Text>
-          <Text style={styles.emptyHint}>
-            {failure === 'server'
-              ? '检查网络，或确认服务器地址是否可用；恢复后下拉刷新。'
-              : failure === 'device'
+            </Text>
+            <Text style={styles.emptyHint}>
+              {failure === 'server'
+                ? '检查网络，或确认服务器地址是否可用；恢复后下拉刷新。'
+                : failure === 'device'
                 ? '恢复在线后下拉刷新即可查看其任务列表。'
                 : '下拉刷新重试。'}
-          </Text>
-        </View>
-      ) : showEmpty ? (
-        <View
-          style={[
-            styles.empty,
-            { marginTop: emptyTop },
-          ]}
-          testID="sessions-empty">
-          <Text style={styles.emptyTitle}>还没有任务</Text>
-          {/* 「＋」画成图标而不是打一个字符：它指向的是底部那颗加号按钮，
-              字形与那颗按钮用的是同一枚图标，用户能一眼对上 */}
-          <View style={styles.emptyHintRow}>
-            <Text style={styles.emptyHintText}>点下面的</Text>
-            <IconGlyph name="plus" size={12} color={theme.color.textMuted} />
-            <Text style={styles.emptyHintText}>新建任务</Text>
+            </Text>
           </View>
-        </View>
-      ) : null}
+        ) : showEmpty ? (
+          <View
+            style={[styles.empty, { marginTop: emptyTop }]}
+            testID="sessions-empty"
+          >
+            <Text style={styles.emptyTitle}>还没有任务</Text>
+            {/* 「＋」画成图标而不是打一个字符：它指向的是底部那颗加号按钮，
+              字形与那颗按钮用的是同一枚图标，用户能一眼对上 */}
+            <View style={styles.emptyHintRow}>
+              <Text style={styles.emptyHintText}>
+                {embedded ? '点上方的' : '点下面的'}
+              </Text>
+              <IconGlyph name="plus" size={12} color={theme.color.textMuted} />
+              <Text style={styles.emptyHintText}>新建任务</Text>
+            </View>
+          </View>
+        ) : null}
 
-      {hasList ? (
-        <Animated.FlatList
-          testID="sessions-list"
-          ref={listRef}
-          data={groups}
-          keyExtractor={item => item.kind}
-          renderItem={renderGroup}
-          style={styles.list}
-          onScroll={Animated.event(
-            [{ nativeEvent: { contentOffset: { y: homeScrollY } } }],
-            { useNativeDriver: true },
-          )}
-          scrollEventThrottle={16}
-          ListHeaderComponent={notices}
-          contentContainerStyle={[
-            styles.listContent,
-            { paddingTop: insets.top + theme.navHeight + theme.titleBlock + 12 },
-          ]}
-          refreshControl={
-            <RefreshControl
-              refreshing={loading}
-              onRefresh={refresh}
-              tintColor={theme.color.textMuted}
-            />
-          }
-        />
-      ) : null}
+        {hasList ? (
+          <Animated.FlatList
+            testID="sessions-list"
+            ref={listRef}
+            data={groups}
+            keyExtractor={item => item.kind}
+            renderItem={renderGroup}
+            style={styles.list}
+            onScroll={Animated.event(
+              [{ nativeEvent: { contentOffset: { y: homeScrollY } } }],
+              { useNativeDriver: true },
+            )}
+            scrollEventThrottle={16}
+            ListHeaderComponent={notices}
+            contentContainerStyle={[
+              styles.listContent,
+              { paddingTop: headerInset + (embedded ? 0 : 12) },
+              embedded && styles.drawerContent,
+            ]}
+            refreshControl={
+              <RefreshControl
+                refreshing={loading}
+                onRefresh={refresh}
+                tintColor={theme.color.textMuted}
+              />
+            }
+          />
+        ) : null}
       </View>
-
     </View>
   );
 }
@@ -823,6 +894,17 @@ const makeStyles = (theme: Theme) =>
   StyleSheet.create({
     // 与 AppHeader 共用同一层底色，内容区不再另铺一层灰
     screen: { flex: 1, backgroundColor: theme.color.bg },
+    drawerContent: { paddingHorizontal: 16, paddingBottom: 20 },
+    drawerCard: { backgroundColor: 'transparent', borderRadius: 12 },
+    drawerRow: {
+      minHeight: 62,
+      paddingHorizontal: 12,
+      paddingVertical: 12,
+      borderRadius: 12,
+    },
+    drawerTitle: {
+      ...theme.typography.listTitle,
+    },
 
     /** 内容层：页头是覆盖层，这里单纯让出它的高度 */
     body: { flex: 1 },
@@ -881,10 +963,7 @@ const makeStyles = (theme: Theme) =>
     },
     dayHeadPressed: { opacity: 0.6 },
     dayTitle: {
-      fontSize: theme.font.micro,
-      fontWeight: theme.weight.medium,
-      // .08em × 11px
-      letterSpacing: 0.88,
+      ...theme.typography.section,
       color: theme.color.textMuted,
     },
     /** 计数与箭头贴着右边缘，两者之间留 4 才读成一个整体 */
@@ -894,9 +973,7 @@ const makeStyles = (theme: Theme) =>
       gap: 4,
     },
     dayCount: {
-      fontFamily: monoFont,
-      fontSize: theme.font.micro,
-      letterSpacing: -0.11,
+      ...theme.typography.caption,
       color: theme.color.textFaint,
     },
 
@@ -915,7 +992,7 @@ const makeStyles = (theme: Theme) =>
       paddingVertical: theme.space.gap,
     },
     rowDivider: {
-      borderTopWidth: theme.hairline,
+      borderTopWidth: 0,
       borderTopColor: theme.color.border,
     },
     rowPressed: { backgroundColor: theme.color.cardPressed },
@@ -963,10 +1040,7 @@ const makeStyles = (theme: Theme) =>
 
     rowBody: { flex: 1, minWidth: 0 },
     rowTitle: {
-      fontSize: theme.font.rowTitle,
-      lineHeight: 26,
-      fontWeight: theme.weight.medium,
-      letterSpacing: -0.15,
+      ...theme.typography.listTitle,
       color: theme.color.text,
     },
 
@@ -990,19 +1064,30 @@ const makeStyles = (theme: Theme) =>
       flexShrink: 0,
     },
     project: {
-      fontFamily: monoFont,
-      fontSize: theme.font.micro,
-      letterSpacing: -0.11,
+      ...theme.typography.caption,
       color: theme.color.textMuted,
       // 长路径只让项目名让位，时间与状态不能被挤掉
       flexShrink: 1,
       maxWidth: '58%',
     },
-    metaTime: { fontSize: theme.font.meta, color: theme.color.textMuted },
-    metaSep: { fontSize: theme.font.meta, color: theme.color.textMuted, opacity: 0.5 },
-    statusRow: { flexDirection: 'row', alignItems: 'center', gap: theme.space.xs },
+    metaTime: {
+      ...theme.typography.caption,
+      color: theme.color.textMuted,
+    },
+    metaSep: {
+      ...theme.typography.caption,
+      color: theme.color.textMuted,
+      opacity: 0.5,
+    },
+    statusRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: theme.space.xs,
+    },
     statusDot: { width: 4, height: 4, borderRadius: 2 },
-    statusText: { fontSize: theme.font.meta },
+    statusText: {
+      ...theme.typography.caption,
+    },
 
     /* 提示条与错误框沿用原来的行为，只换配色 */
     /*
@@ -1025,8 +1110,7 @@ const makeStyles = (theme: Theme) =>
       backgroundColor: theme.color.warningBg,
     },
     noticeText: {
-      fontSize: theme.font.meta,
-      lineHeight: 16,
+      ...theme.typography.description,
       color: theme.color.warning,
     },
     errorBox: {
@@ -1035,9 +1119,19 @@ const makeStyles = (theme: Theme) =>
       paddingHorizontal: theme.space.md,
       paddingVertical: theme.space.sm,
     },
-    errorText: { flex: 1, fontSize: theme.font.caption, color: theme.color.danger },
-    retry: { paddingHorizontal: theme.space.sm, paddingVertical: theme.space.xs },
-    retryText: { fontSize: theme.font.body, color: theme.color.primary },
+    errorText: {
+      flex: 1,
+      ...theme.typography.description,
+      color: theme.color.danger,
+    },
+    retry: {
+      paddingHorizontal: theme.space.sm,
+      paddingVertical: theme.space.xs,
+    },
+    retryText: {
+      ...theme.typography.label,
+      color: theme.color.primary,
+    },
 
     /* 加载骨架 */
     loading: {
@@ -1048,13 +1142,13 @@ const makeStyles = (theme: Theme) =>
     },
     mutedText: {
       marginTop: theme.space.sm,
-      fontSize: theme.font.caption,
+      ...theme.typography.description,
       color: theme.color.textMuted,
       textAlign: 'center',
     },
     skeletonRow: {
       alignSelf: 'stretch',
-      height: theme.font.body,
+      height: theme.typography.body.fontSize,
       marginTop: theme.space.md,
       borderRadius: theme.radius.sm,
       backgroundColor: theme.color.cardPressed,
@@ -1068,13 +1162,12 @@ const makeStyles = (theme: Theme) =>
       paddingHorizontal: theme.space.lg,
     },
     emptyTitle: {
-      fontSize: theme.font.body,
-      fontWeight: theme.weight.medium,
+      ...theme.typography.listTitle,
       color: theme.color.text,
     },
     emptyHint: {
       marginTop: theme.space.sm,
-      fontSize: theme.font.caption,
+      ...theme.typography.description,
       color: theme.color.textMuted,
       textAlign: 'center',
     },
@@ -1086,7 +1179,7 @@ const makeStyles = (theme: Theme) =>
       gap: theme.space.xxs,
     },
     emptyHintText: {
-      fontSize: theme.font.caption,
+      ...theme.typography.description,
       color: theme.color.textMuted,
     },
   });

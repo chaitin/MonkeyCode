@@ -16,12 +16,7 @@
  */
 
 import React, { useContext } from 'react';
-import {
-  StyleSheet,
-  View,
-  type StyleProp,
-  type ViewStyle,
-} from 'react-native';
+import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { useTheme } from '../ui/ThemeProvider';
 import { nativeBlur } from '../ui/native-blur';
@@ -68,7 +63,8 @@ export function FrostedPanel({
   return (
     <View
       testID={testID}
-      style={[SHADOW, styles.base, { borderRadius: radius }, style]}>
+      style={[SHADOW, styles.base, { borderRadius: radius }, style]}
+    >
       {/*
         背景层：绝对铺满、不参与布局、不接收点击。
         它排在 children 之前，因此会画在内容下面。
@@ -82,7 +78,8 @@ export function FrostedPanel({
             borderWidth: StyleSheet.hairlineWidth,
             borderColor: borderColor ?? theme.color.borderStrong,
           },
-        ]}>
+        ]}
+      >
         {BlurComponent ? (
           <BlurComponent
             // 圆角也传给原生组件本身：鸿蒙的背景模糊跟着节点 borderRadius 裁剪，

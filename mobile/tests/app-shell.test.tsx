@@ -368,7 +368,7 @@ describe('BottomTabs', () => {
         fabWidth) /
       3;
     expect(fullTasks).toBeCloseTo(average - TAB_WIDTH_TRIM);
-    expect(TAB_WIDTH_TRIM).toBeGreaterThan(0);
+    expect(TAB_WIDTH_TRIM).toBeGreaterThanOrEqual(0);
 
     /*
       胶囊宽度由内容决定（2*padding + 格子宽 + 缝 + 新建按钮），

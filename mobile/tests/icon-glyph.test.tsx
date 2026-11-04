@@ -34,7 +34,10 @@ describe('IconGlyph 字形表', () => {
 
   it('每个字形都落在私有使用区，不会撞到正常文字', () => {
     for (const [name, code] of Object.entries(ICON_GLYPHS)) {
-      expect({ name, inPua: code >= 0xe000 && code <= 0xf8ff }).toEqual({ name, inPua: true });
+      expect({ name, inPua: code >= 0xe000 && code <= 0xf8ff }).toEqual({
+        name,
+        inPua: true,
+      });
     }
   });
 
@@ -67,14 +70,16 @@ describe('IconGlyph', () => {
 
     expect(text.props.children).toBe(String.fromCodePoint(ICON_GLYPHS.check));
     expect(style.fontFamily).toBe(ICON_FONT_FAMILY);
-    // 默认显示比例 85%：13 × 0.85 ≈ 11
-    expect(style.fontSize).toBe(11);
-    expect(style.lineHeight).toBe(11);
+    // 默认显示比例 100%，字形不能被额外缩小。
+    expect(style.fontSize).toBe(13);
+    expect(style.lineHeight).toBe(13);
   });
 
   it('默认 testID 带字形名，便于测试与调试定位', async () => {
     const tree = await render(<IconGlyph name="retry" />);
-    expect(tree.root.findAll(node => node.props.testID === 'glyph-retry').length).toBeGreaterThan(0);
+    expect(
+      tree.root.findAll(node => node.props.testID === 'glyph-retry').length,
+    ).toBeGreaterThan(0);
   });
 
   it('传了 label 时可被读屏读到，字形本身不出文字', async () => {
@@ -89,7 +94,9 @@ describe('IconGlyph', () => {
 
   it('不传 label 时不声明无障碍角色', async () => {
     const tree = await render(<IconGlyph name="plus" />);
-    expect(tree.root.findAll(node => node.props.accessibilityRole === 'image')).toHaveLength(0);
+    expect(
+      tree.root.findAll(node => node.props.accessibilityRole === 'image'),
+    ).toHaveLength(0);
   });
 
   it('全部字形都能渲染，不会因为漏登记码点崩掉', async () => {

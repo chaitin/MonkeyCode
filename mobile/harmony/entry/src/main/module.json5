@@ -28,6 +28,18 @@
       },
       {
         "name": "ohos.permission.VIBRATE"
+      },
+      {
+        /*
+          扫码配对。相机不是配对的前置条件：系统相机深链与粘贴链接都不需要它，
+          所以权限被拒时 JS 只是把粘贴入口顶出来，不阻断流程。
+        */
+        "name": "ohos.permission.CAMERA",
+        "reason": "$string:camera_reason",
+        "usedScene": {
+          "abilities": ["EntryAbility"],
+          "when": "inuse"
+        }
       }
     ],
     "metadata": [
@@ -105,6 +117,15 @@
               {
                 "scheme": "monkeyai-mobile",
                 "host": "oauth",
+              },
+              /*
+                扫码配对：二维码里的 host 是 pair、路径是 /scan。
+                与上面的 oauth 分成两个 uris 项，各自独立匹配。
+              */
+              {
+                "scheme": "monkeyai-mobile",
+                "host": "pair",
+                "pathStartWith": "/scan",
               }
             ],
           }

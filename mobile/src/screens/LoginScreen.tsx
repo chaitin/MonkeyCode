@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖登录服务、主题 token、账号分组与 AuthWaitCard。
- * [OUTPUT]: 登录页：有账号时选择账号，无账号时填服务器地址，新登录走系统浏览器授权。
+ * [OUTPUT]: 登录页：有账号时选择账号，无账号时扫码登录，长按入口后可沿用地址授权。
  * [POS]: 登录与账号切换的唯一入口；布局对齐原型 2a2a53d7（选择账号）与 a69385a4（等待授权）。
  * [PROTOCOL]: 服务地址校验见 docs/IMPLEMENTATION-PLAN.md 第 13.3 节；本文件只改渲染，不改登录逻辑。
  */
@@ -18,6 +18,14 @@ import {
   View,
 } from 'react-native';
 import { HapticPressable } from '../ui/HapticPressable';
+import {
+  SettingsScope,
+  SettingsCard,
+  SettingsPressable,
+  SettingsButton,
+  SettingsInput,
+} from '../ui/settings/controls';
+import { SettingsHeader } from '../ui/settings/SettingsPage';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useBottomBarInset } from '../ui/keyboard';
 
@@ -26,6 +34,8 @@ import { BottomSheet } from '../components/BottomSheet';
 import { Avatar } from '../components/Avatar';
 import { DEFAULT_SERVER_URL } from '../config';
 import { auth } from '../auth/session';
+import { ScanLoginButton } from '../components/ScanLoginButton';
+import type { PairPayload } from '../lib/qr-payload';
 import {
   beginServerLogin,
   brandingMessage,
@@ -39,7 +49,8 @@ import type { AccountHealth, AccountSummary, AuthService } from '../services';
 import type { AuthSession } from '../types';
 import { Icon } from '../ui/Icon';
 import { keyboardInset, useKeyboardHeight } from '../ui/keyboard';
-import { monoFont, type Theme } from '../ui/theme';
+import { type Theme } from '../ui/theme';
+import { useMotionReduced } from '../ui/motion';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 import {
   ENTRANCE,
@@ -57,10 +68,10 @@ export interface LoginScreenProps {
   /** 注入服务实例，默认用单例 */
   service?: AuthService;
   /**
-   * 从设置页「账号管理」进来时传 true。
+   * 从用户切换菜单进入独立账号管理时传 true。
    *
-   * 与未登录时看到的登录页是同一个界面、同一套交互，区别只有两点：
-   * 标题改成「账号管理」；点当前账号即返回。
+   * 与未登录时看到的登录页是同一个界面、同一套交互，保留相同登录流程，管理模式使用 HeroUI Native：
+   * 标题改成「账号管理」，返回原对话；点当前账号也可返回。
    */
   managing?: boolean;
   /** managing 模式下点返回 */
@@ -73,9 +84,15 @@ export interface LoginScreenProps {
    * 他会以为自己点错了、或者以为第一屏没生效。
    */
   initialServerUrl?: string;
+  onPairing?(payload: PairPayload): void;
 }
 
-type LoginPhase = 'idle' | 'probing' | 'opening_browser' | 'exchanging' | 'error';
+type LoginPhase =
+  | 'idle'
+  | 'probing'
+  | 'opening_browser'
+  | 'exchanging'
+  | 'error';
 
 /*
   地址归一与探针文案都在 src/auth/login-flow，与欢迎页共用一份。
@@ -93,6 +110,7 @@ function AccountRow({
   onPress,
   onRemove,
   onCurrent,
+  hero = false,
 }: {
   account: AccountSummary;
   pending: boolean;
@@ -104,42 +122,52 @@ function AccountRow({
   onRemove(): void;
   /** 当前账号被点时的动作；不传则当前账号不可点 */
   onCurrent?(): void;
+  hero?: boolean;
 }): React.JSX.Element {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
-  // 当前账号只在给了 onCurrent 时才可点（账号管理页用它返回）。
-  const currentTappable = account.isCurrent && onCurrent !== undefined;
-  const inactive = (!currentTappable && account.isCurrent) || pending || disabled;
+  // 只有仍登录的当前账号才是返回入口；已退出的当前账号必须能重新登录。
+  const RowPressable = hero ? SettingsPressable : HapticPressable;
+  const activeCurrent = account.isCurrent && account.loggedIn;
+  const currentTappable = activeCurrent && onCurrent !== undefined;
+  const inactive = (!currentTappable && activeCurrent) || pending || disabled;
 
   return (
     <View style={[styles.row, divider && styles.rowDivider]}>
-      <HapticPressable
+      <RowPressable
         accessibilityRole="button"
         accessibilityLabel={
-          account.isCurrent
+          activeCurrent
             ? currentTappable
               ? `${account.userName}（当前账号），点按离开账号管理`
               : `${account.userName}（当前账号）`
             : account.loggedIn
-              ? `切换到 ${account.userName}`
-              : `重新登录 ${account.userName}`
+            ? `切换到 ${account.userName}`
+            : `重新登录 ${account.userName}`
         }
         accessibilityState={{ disabled: inactive }}
         testID={`account-row-${account.accountKey}`}
         disabled={inactive}
         onPress={currentTappable ? onCurrent : onPress}
-        style={({ pressed }) => [styles.rowMain, pressed && styles.pressed]}
+        style={({ pressed }) => [
+          styles.rowMain,
+          hero && styles.managedRow,
+          pressed && styles.pressed,
+        ]}
       >
         <Avatar
           userName={account.userName}
           avatarUrl={account.avatarUrl}
-          size={34}
+          size={hero ? 42 : 34}
           highlighted={account.isCurrent}
         />
 
         <View style={styles.rowBody}>
           <View style={styles.nameLine}>
-            <Text numberOfLines={1} style={styles.name}>
+            <Text
+              numberOfLines={1}
+              style={[styles.name, hero && styles.managedName]}
+            >
               {account.userName}
             </Text>
             {account.isCurrent ? (
@@ -157,7 +185,10 @@ function AccountRow({
             ) : null}
           </View>
           {account.userEmail ? (
-            <Text numberOfLines={1} style={styles.meta}>
+            <Text
+              numberOfLines={1}
+              style={[styles.meta, hero && styles.managedMeta]}
+            >
               {account.userEmail}
             </Text>
           ) : null}
@@ -166,9 +197,9 @@ function AccountRow({
         {pending ? (
           <ActivityIndicator size="small" color={theme.color.textMuted} />
         ) : null}
-      </HapticPressable>
+      </RowPressable>
 
-      <HapticPressable
+      <RowPressable
         accessibilityRole="button"
         accessibilityLabel={`移除 ${account.userName}`}
         testID={`account-remove-${account.accountKey}`}
@@ -177,7 +208,7 @@ function AccountRow({
         style={({ pressed }) => [styles.remove, pressed && styles.pressed]}
       >
         <Text style={styles.removeText}>删除</Text>
-      </HapticPressable>
+      </RowPressable>
     </View>
   );
 }
@@ -188,7 +219,9 @@ export function LoginScreen({
   managing = false,
   onBack,
   initialServerUrl,
+  onPairing,
 }: LoginScreenProps): React.JSX.Element {
+  const motionReduced = useMotionReduced();
   const theme = useTheme();
   const styles = useStyles(makeStyles);
   const [phase, setPhase] = useState<LoginPhase>('idle');
@@ -196,6 +229,7 @@ export function LoginScreen({
   const [serverUrl, setServerUrl] = useState(DEFAULT_SERVER_URL);
   const [draft, setDraft] = useState(DEFAULT_SERVER_URL);
   const [message, setMessage] = useState('');
+  const [manualLogin, setManualLogin] = useState(Boolean(initialServerUrl));
   const [pendingKey, setPendingKey] = useState<string | null>(null);
   /**
    * 各账号的登录有效性。
@@ -231,7 +265,9 @@ export function LoginScreen({
    * 依赖 accounts 的内容而不是引用：refreshAccounts 每次都返回新数组，
    * 用引用当依赖会无限重探。这里用排好序的 accountKey 列表当指纹。
    */
-  const accountFingerprint = accounts.map(account => account.accountKey).join(',');
+  const accountFingerprint = accounts
+    .map(account => account.accountKey)
+    .join(',');
   useEffect(() => {
     if (!accountFingerprint) return;
     const keys = accountFingerprint.split(',');
@@ -244,7 +280,9 @@ export function LoginScreen({
           if (cancelled || !mounted.current) return;
           // unreachable 不落库：它既不是有效也不是失效，留给下次再探
           if (result === 'unreachable') return;
-          setHealth(prev => (prev[key] === result ? prev : { ...prev, [key]: result }));
+          setHealth(prev =>
+            prev[key] === result ? prev : { ...prev, [key]: result },
+          );
         })
         .catch(() => undefined);
     }
@@ -352,7 +390,7 @@ export function LoginScreen({
   /** 点已有账号：凭据还在就切过去，不在就走一次完整登录。 */
   const pick = useCallback(
     async (account: AccountSummary) => {
-      if (account.isCurrent) return;
+      if (account.isCurrent && account.loggedIn) return;
       log.info('选择已有账号', {
         accountKey: account.accountKey,
         loggedIn: account.loggedIn,
@@ -429,6 +467,19 @@ export function LoginScreen({
   const [switching, setSwitching] = useState(false);
 
   type Scene = 'list' | 'add';
+  const sceneAnimation = useRef<Animated.CompositeAnimation | null>(null);
+  const pendingScene = useRef<Scene | null>(null);
+  useEffect(() => {
+    if (!motionReduced) return;
+    sceneAnimation.current?.stop();
+    sceneAnimation.current = null;
+    if (pendingScene.current) setScene(pendingScene.current);
+    pendingScene.current = null;
+    cardOpacity.setValue(1);
+    sceneShift.setValue(0);
+    setSwitching(false);
+  }, [cardOpacity, motionReduced, sceneShift]);
+  useEffect(() => () => sceneAnimation.current?.stop(), []);
   const [scene, setScene] = useState<Scene>('list');
   /**
    * 「添加服务器」弹窗。
@@ -464,9 +515,16 @@ export function LoginScreen({
       sceneTouched.current = true;
       setSwitching(true);
       setMessage('');
+      if (motionReduced) {
+        setScene(next);
+        cardOpacity.setValue(1);
+        sceneShift.setValue(0);
+        setSwitching(false);
+        return;
+      }
 
-      // 第一段：内容淡出并微微上移，示意它要走了
-      Animated.parallel([
+      pendingScene.current = next;
+      const exit = Animated.parallel([
         Animated.timing(cardOpacity, {
           toValue: 0,
           duration: SCENE_OUT_MS,
@@ -479,14 +537,14 @@ export function LoginScreen({
           easing: ENTRANCE_EASING,
           useNativeDriver: true,
         }),
-      ]).start(() => {
-        // 完全看不见时才换内容，避免两套内容在中间帧叠在一起
+      ]);
+      sceneAnimation.current = exit;
+      exit.start(({ finished }) => {
+        if (!finished) return;
         setScene(next);
         cardOpacity.setValue(0);
         sceneShift.setValue(SCENE_IN_OFFSET);
-
-        // 第二段：新内容从下方升起
-        Animated.parallel([
+        const entrance = Animated.parallel([
           Animated.timing(cardOpacity, {
             toValue: 1,
             duration: SCENE_IN_MS,
@@ -499,10 +557,17 @@ export function LoginScreen({
             easing: ENTRANCE_EASING,
             useNativeDriver: true,
           }),
-        ]).start(() => setSwitching(false));
+        ]);
+        sceneAnimation.current = entrance;
+        entrance.start(({ finished: completed }) => {
+          if (!completed) return;
+          sceneAnimation.current = null;
+          pendingScene.current = null;
+          setSwitching(false);
+        });
       });
     },
-    [cardOpacity, scene, sceneShift, switching],
+    [cardOpacity, motionReduced, scene, sceneShift, switching],
   );
 
   // ---- 入场动画 ----
@@ -510,6 +575,10 @@ export function LoginScreen({
   const formIn = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
+    if (motionReduced) {
+      formIn.setValue(1);
+      return;
+    }
     const form = Animated.timing(formIn, {
       toValue: 1,
       duration: ENTRANCE.formMs,
@@ -519,7 +588,7 @@ export function LoginScreen({
     });
     form.start();
     return () => form.stop();
-  }, [formIn]);
+  }, [formIn, motionReduced]);
 
   /**
    * 内容的最终样式：入场淡入 × 场景切换淡出淡入；位移相加。
@@ -542,7 +611,9 @@ export function LoginScreen({
 
   // probing 也算忙：探针在跑时不能让用户再点一次
   const busy =
-    phase === 'probing' || phase === 'opening_browser' || phase === 'exchanging';
+    phase === 'probing' ||
+    phase === 'opening_browser' ||
+    phase === 'exchanging';
   const canSubmit = !busy && normalizeServerInput(draft) !== null;
 
   /** 校验当前输入并发起登录。各处按钮共用，避免判断分叉。 */
@@ -595,7 +666,7 @@ export function LoginScreen({
     }
   }, [goScene, hasAccounts]);
 
-  /** 点「添加服务器」：有账号就弹窗，没账号才整页切到表单。 */
+  /** 备用地址登录：有账号时复用原地址弹窗，没有账号时就地显示表单。 */
   const openAdd = useCallback(() => {
     if (switching) return;
     setMessage('');
@@ -603,23 +674,40 @@ export function LoginScreen({
       setAddDialog(true);
       return;
     }
+    setManualLogin(true);
     goScene('add');
   }, [goScene, hasAccounts, switching]);
 
   const closeAddDialog = useCallback(() => setAddDialog(false), []);
 
+  const contentTop = managing ? 8 : insets.top + theme.space.lg;
+  const PageRoot = SettingsScope;
+  const AccountCard = managing ? SettingsCard : View;
+  const FormCard = managing ? SettingsCard : View;
+  const Action = managing ? SettingsButton : HapticPressable;
+  const ActionLabel = managing ? SettingsButton.Label : Text;
+  const ServerInput = managing ? SettingsInput : TextInput;
+
   /** 顶部标题与说明：两个场景各有一套固定文案。 */
   const header = (
     <View style={styles.header}>
-      <Text style={styles.title}>
-        {scene === 'list' ? (managing ? '账号管理' : '选择账号') : '登录服务器'}
-      </Text>
-      <Text style={styles.lede}>
+      {!managing ? (
+        <Text style={styles.title}>
+          {scene === 'list'
+            ? '选择账号'
+            : manualLogin
+            ? '登录服务器'
+            : '扫码登录'}
+        </Text>
+      ) : null}
+      <Text style={[styles.lede, managing && styles.managedLede]}>
         {scene === 'list'
           ? managing
-            ? '点当前账号返回，或切换到其他账号。'
+            ? '管理已登录的账号，或添加其他服务器。'
             : '同一台手机可以登录多台服务器，任务会跟着所选账号走。'
-          : '登录后即可把手机变成电脑的遥控器。'}
+          : manualLogin
+          ? '登录后即可把手机变成电脑的遥控器。'
+          : '在电脑端打开手机登录二维码，扫描后确认配对。'}
       </Text>
     </View>
   );
@@ -633,11 +721,18 @@ export function LoginScreen({
    */
   const renderAddForm = (insideDialog = false): React.ReactNode => (
     <>
-      <View style={insideDialog ? styles.dialogCard : styles.card}>
-        <Text style={styles.label}>服务器地址</Text>
-        <View style={styles.inputShell}>
+      <FormCard
+        style={[
+          insideDialog ? styles.dialogCard : styles.card,
+          managing && styles.managedForm,
+        ]}
+      >
+        <Text style={[styles.label, managing && styles.managedLabel]}>
+          服务器地址
+        </Text>
+        <View style={[styles.inputShell, managing && styles.managedInputShell]}>
           <Icon name="server" size={16} color={theme.color.textFaint} />
-          <TextInput
+          <ServerInput
             value={draft}
             onChangeText={setDraft}
             autoCapitalize="none"
@@ -645,7 +740,7 @@ export function LoginScreen({
             keyboardType="url"
             placeholder="https://work.chaitin.net"
             placeholderTextColor={theme.color.textFaint}
-            style={styles.input}
+            style={[styles.input, managing && styles.managedInput]}
             testID="login-server-input"
             onSubmitEditing={submitServer}
             returnKeyType="done"
@@ -664,7 +759,7 @@ export function LoginScreen({
           </View>
         ) : null}
 
-        <HapticPressable
+        <Action
           accessibilityRole="button"
           accessibilityState={{ disabled: !canSubmit }}
           testID="login-submit"
@@ -672,22 +767,26 @@ export function LoginScreen({
           onPress={submitServer}
           style={({ pressed }) => [
             styles.button,
+            managing && styles.managedButton,
             !canSubmit && styles.buttonDisabled,
             pressed && styles.pressed,
-          ]}>
-          <Text
+          ]}
+        >
+          <ActionLabel
             numberOfLines={1}
-            style={[styles.buttonText, !canSubmit && styles.buttonTextDisabled]}>
+            style={[styles.buttonText, !canSubmit && styles.buttonTextDisabled]}
+          >
             继续登录
-          </Text>
-        </HapticPressable>
+          </ActionLabel>
+        </Action>
 
         {/*
           整页表单只有在没有任何账号时才出现，那时没有「上一步」可回，
           所以不画取消；弹窗里取消就是关掉它。
         */}
         {insideDialog ? (
-          <HapticPressable
+          <Action
+            {...(managing ? { variant: 'ghost' as const } : {})}
             accessibilityRole="button"
             accessibilityLabel="取消，关闭添加服务器"
             testID="login-server-cancel"
@@ -695,14 +794,16 @@ export function LoginScreen({
             style={({ pressed }) => [
               styles.buttonGhost,
               styles.buttonStacked,
+              managing && styles.managedCancel,
               pressed && styles.pressed,
-            ]}>
-            <Text style={styles.buttonGhostText}>取消</Text>
-          </HapticPressable>
+            ]}
+          >
+            <ActionLabel style={styles.buttonGhostText}>取消</ActionLabel>
+          </Action>
         ) : null}
 
         {feedback}
-      </View>
+      </FormCard>
     </>
   );
 
@@ -713,13 +814,21 @@ export function LoginScreen({
    * 若用户其实已在别处授权完，回调仍会到达并把登录做完。
    */
   return (
-    <View style={styles.screen}>
+    <PageRoot style={styles.screen}>
+      {managing && onBack ? (
+        <SettingsHeader
+          title="账号管理"
+          onBack={onBack}
+          backTestID="accounts-back"
+        />
+      ) : null}
       <ScrollView
         style={styles.scroll}
         contentContainerStyle={[
           styles.content,
+          managing && styles.managedContent,
           {
-            paddingTop: insets.top + theme.space.lg,
+            paddingTop: contentTop,
             paddingBottom: theme.space.xl,
           },
         ]}
@@ -746,7 +855,9 @@ export function LoginScreen({
                         <View
                           style={[
                             styles.groupDot,
-                            healthy ? styles.groupDotOnline : styles.groupDotWarn,
+                            healthy
+                              ? styles.groupDotOnline
+                              : styles.groupDotWarn,
                           ]}
                         />
                         <Text numberOfLines={1} style={styles.groupHost}>
@@ -757,9 +868,15 @@ export function LoginScreen({
                         </Text>
                       </View>
 
-                      <View style={styles.accountCard}>
+                      <AccountCard
+                        style={[
+                          styles.accountCard,
+                          managing && styles.heroCard,
+                        ]}
+                      >
                         {group.accounts.map((account, index) => (
                           <AccountRow
+                            hero={managing}
                             key={account.accountKey}
                             account={account}
                             pending={pendingKey === account.accountKey}
@@ -770,11 +887,11 @@ export function LoginScreen({
                               pick(account).catch(() => undefined);
                             }}
                             onRemove={() => remove(account)}
-                            // 账号管理没有返回键：点当前账号就是离开这一页
+                            // 点当前账号也可以回到进入前的对话。
                             onCurrent={managing ? onBack : undefined}
                           />
                         ))}
-                      </View>
+                      </AccountCard>
                     </View>
                   );
                 })}
@@ -796,14 +913,21 @@ export function LoginScreen({
               <ActivityIndicator size="small" color={theme.color.textMuted} />
               <Text style={styles.statusText}>正在换取登录凭据…</Text>
             </View>
-          ) : (
+          ) : manualLogin ? (
             renderAddForm()
+          ) : (
+            <ScanLoginButton
+              testID="login-scan-login"
+              onPairing={onPairing}
+              onManualLogin={openAdd}
+              disabled={busy || switching}
+            />
           )}
         </Animated.View>
       </ScrollView>
 
       {/*
-        「添加服务器」固定在页面底部。
+        扫码登录固定在页面底部。
         放在滚动内容里时它会跟着账号数量往下走：账号一多就滚出屏幕，
         用户得先滑到底才能找到「再加一台」的入口。
       */}
@@ -811,22 +935,17 @@ export function LoginScreen({
         <View
           style={[
             styles.footer,
+            managing && styles.managedFooter,
             // 系统导航区由这一层让出，根容器只让键盘
             { paddingBottom: theme.space.gap + barInset },
-          ]}>
-          <HapticPressable
-            accessibilityRole="button"
-            accessibilityLabel="添加服务器"
+          ]}
+        >
+          <ScanLoginButton
             testID="login-server-display"
-            disabled={switching}
-            onPress={openAdd}
-            style={({ pressed }) => [
-              styles.addServer,
-              pressed && styles.pressed,
-            ]}>
-            <Icon name="plus" size={16} color={theme.color.primaryForeground} />
-            <Text style={styles.addServerText}>添加服务器</Text>
-          </HapticPressable>
+            onPairing={onPairing}
+            onManualLogin={openAdd}
+            disabled={switching || busy}
+          />
         </View>
       ) : null}
 
@@ -844,7 +963,8 @@ export function LoginScreen({
         backdropTestID="add-server-backdrop"
         sheetTestID="add-server-sheet"
         sheetStyle={dialogInset > 0 ? { marginBottom: dialogInset } : undefined}
-        contentStyle={styles.sheetBody}>
+        contentStyle={styles.sheetBody}
+      >
         <View style={styles.sheetHeader}>
           <Text style={styles.sheetTitle}>添加服务器</Text>
           <Text style={styles.sheetLede}>
@@ -860,292 +980,327 @@ export function LoginScreen({
         */}
         {renderAddForm(true)}
       </BottomSheet>
-    </View>
+    </PageRoot>
   );
 }
 
-const makeStyles = (theme: Theme) => StyleSheet.create({
-  screen: { flex: 1, backgroundColor: theme.color.bg },
-  scroll: { flex: 1 },
-  content: {
-    flexGrow: 1,
-    paddingHorizontal: theme.space.md,
-  },
-  header: { paddingHorizontal: theme.space.xxs },
-  title: {
-    fontSize: theme.font.h1,
-    lineHeight: theme.lineHeight.h1,
-    fontWeight: theme.weight.semibold,
-    letterSpacing: -0.5,
-    color: theme.color.text,
-  },
-  lede: {
-    marginTop: theme.space.sm - 1,
-    fontSize: theme.font.caption,
-    lineHeight: theme.lineHeight.caption,
-    color: theme.color.textSecondary,
-  },
-  groups: {
-    marginTop: theme.space.lg,
-    gap: theme.space.lg,
-  },
-  groupHead: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: theme.space.sm,
-    paddingHorizontal: theme.space.xxs,
-    paddingBottom: theme.space.sm,
-  },
-  groupDot: {
-    width: 6,
-    height: 6,
-    borderRadius: theme.radius.pill,
-    flexShrink: 0,
-  },
-  groupDotOnline: { backgroundColor: theme.color.online },
-  groupDotWarn: { backgroundColor: theme.color.warning },
-  groupHost: {
-    flexShrink: 1,
-    fontSize: theme.font.tiny,
-    fontFamily: monoFont,
-    letterSpacing: -0.1,
-    color: theme.color.textSecondary,
-  },
-  groupCount: {
-    marginLeft: 'auto',
-    fontSize: theme.font.tiny,
-    color: theme.color.textMuted,
-    flexShrink: 0,
-  },
-  accountCard: {
-    backgroundColor: theme.color.card,
-    borderRadius: theme.radius.card,
-    overflow: 'hidden',
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  rowDivider: {
-    borderTopWidth: theme.hairline,
-    borderTopColor: theme.color.border,
-  },
-  rowMain: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 11,
-    paddingVertical: theme.space.gap,
-    paddingLeft: theme.space.gap + 2,
-    paddingRight: theme.space.xs,
-  },
-  rowBody: { flex: 1 },
-  nameLine: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: theme.space.xs,
-  },
-  name: {
-    flexShrink: 1,
-    fontSize: theme.font.rowTitle,
-    fontWeight: theme.weight.medium,
-    letterSpacing: -0.1,
-    color: theme.color.text,
-  },
-  badgeCurrent: {
-    fontSize: theme.font.meta,
-    fontWeight: theme.weight.medium,
-    color: theme.color.primaryForeground,
-    backgroundColor: theme.color.primary,
-    borderRadius: theme.radius.pill,
-    paddingHorizontal: theme.space.sm,
-    paddingVertical: 2,
-    overflow: 'hidden',
-  },
-  badgeExpired: {
-    fontSize: theme.font.meta,
-    color: theme.color.warning,
-    borderWidth: theme.hairline,
-    borderColor: theme.color.warning,
-    borderRadius: theme.radius.xs,
-    paddingHorizontal: theme.space.xs,
-    paddingVertical: 1,
-    overflow: 'hidden',
-  },
-  badgeSignedOut: {
-    fontSize: theme.font.meta,
-    color: theme.color.textMuted,
-    borderWidth: theme.hairline,
-    borderColor: theme.color.borderStrong,
-    borderRadius: theme.radius.xs,
-    paddingHorizontal: theme.space.xs,
-    paddingVertical: 1,
-    overflow: 'hidden',
-  },
-  meta: {
-    marginTop: 2,
-    fontSize: theme.font.tiny,
-    color: theme.color.textMuted,
-  },
-  remove: {
-    height: 44,
-    paddingHorizontal: theme.space.gap,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  removeText: {
-    fontSize: theme.font.meta,
-    color: theme.color.danger,
-  },
-  /* 底部固定按钮区：与滚动内容分开，账号再多也不会把它挤走 */
-  footer: {
-    paddingHorizontal: theme.space.md,
-    paddingTop: theme.space.sm,
-    backgroundColor: theme.color.bg,
-  },
+const makeStyles = (theme: Theme) =>
+  StyleSheet.create({
+    managedContent: { paddingHorizontal: theme.gutter },
+    managedFooter: {
+      paddingHorizontal: theme.gutter,
+      paddingTop: 12,
+      borderTopWidth: 0,
+      borderTopColor: theme.color.border,
+    },
+    managedLede: {
+      ...theme.typography.description,
+    },
+    managedForm: {
+      backgroundColor: 'transparent',
+      borderRadius: 0,
+      paddingHorizontal: theme.gutter,
+    },
+    managedLabel: {
+      ...theme.typography.section,
+    },
+    managedInputShell: {
+      height: 52,
+      borderRadius: 12,
+      borderWidth: 0,
+      backgroundColor: theme.color.bgSubtle,
+      paddingHorizontal: 14,
+    },
+    managedInput: {
+      minHeight: 0,
+      height: 50,
+      ...theme.typography.inputSingleLine,
+      backgroundColor: 'transparent',
+      padding: 0,
+    },
+    managedButton: { height: 52, borderRadius: 14 },
+    managedCancel: {
+      borderWidth: 0,
+      height: 44,
+      backgroundColor: 'transparent',
+    },
+    managedAdd: { height: 52, borderRadius: 14, marginTop: 0 },
+    managedRow: { paddingVertical: 18, paddingLeft: 18, gap: 12 },
+    managedName: {
+      ...theme.typography.listTitle,
+    },
+    managedMeta: {
+      ...theme.typography.caption,
+      marginTop: 5,
+    },
+    settingsBack: {
+      alignSelf: 'flex-start',
+      width: 44,
+      height: 44,
+      borderRadius: 22,
+      marginBottom: 20,
+    },
+    heroCard: { borderRadius: 18 * theme.scale },
+    screen: { flex: 1, backgroundColor: theme.color.bg },
+    scroll: { flex: 1 },
+    content: {
+      flexGrow: 1,
+      paddingHorizontal: theme.space.md,
+    },
+    header: { paddingHorizontal: theme.space.xxs },
+    title: {
+      ...theme.typography.display,
+      color: theme.color.text,
+    },
+    lede: {
+      marginTop: theme.space.sm - 1,
+      ...theme.typography.description,
+      color: theme.color.textSecondary,
+    },
+    groups: {
+      marginTop: theme.space.lg,
+      gap: theme.space.lg,
+    },
+    groupHead: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: theme.space.sm,
+      paddingHorizontal: theme.space.xxs,
+      paddingBottom: theme.space.sm,
+    },
+    groupDot: {
+      width: 6,
+      height: 6,
+      borderRadius: theme.radius.pill,
+      flexShrink: 0,
+    },
+    groupDotOnline: { backgroundColor: theme.color.online },
+    groupDotWarn: { backgroundColor: theme.color.warning },
+    groupHost: {
+      flexShrink: 1,
+      ...theme.typography.codeCaption,
+      color: theme.color.textSecondary,
+    },
+    groupCount: {
+      marginLeft: 'auto',
+      ...theme.typography.caption,
+      color: theme.color.textMuted,
+      flexShrink: 0,
+    },
+    accountCard: {
+      backgroundColor: theme.color.card,
+      borderRadius: theme.radius.card,
+      overflow: 'hidden',
+    },
+    row: {
+      flexDirection: 'row',
+      alignItems: 'center',
+    },
+    rowDivider: {
+      borderTopWidth: 0,
+      borderTopColor: theme.color.border,
+    },
+    rowMain: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 11,
+      paddingVertical: theme.space.gap,
+      paddingLeft: theme.space.gap + 2,
+      paddingRight: theme.space.xs,
+    },
+    rowBody: { flex: 1 },
+    nameLine: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: theme.space.xs,
+    },
+    name: {
+      flexShrink: 1,
+      ...theme.typography.listTitle,
+      color: theme.color.text,
+    },
+    badgeCurrent: {
+      ...theme.typography.caption,
+      color: theme.color.primaryForeground,
+      backgroundColor: theme.color.primary,
+      borderRadius: theme.radius.pill,
+      paddingHorizontal: theme.space.sm,
+      paddingVertical: 2,
+      overflow: 'hidden',
+    },
+    badgeExpired: {
+      ...theme.typography.caption,
+      color: theme.color.warning,
+      borderWidth: theme.hairline,
+      borderColor: theme.color.warning,
+      borderRadius: theme.radius.xs,
+      paddingHorizontal: theme.space.xs,
+      paddingVertical: 1,
+      overflow: 'hidden',
+    },
+    badgeSignedOut: {
+      ...theme.typography.caption,
+      color: theme.color.textMuted,
+      borderWidth: theme.hairline,
+      borderColor: theme.color.borderStrong,
+      borderRadius: theme.radius.xs,
+      paddingHorizontal: theme.space.xs,
+      paddingVertical: 1,
+      overflow: 'hidden',
+    },
+    meta: {
+      marginTop: 2,
+      ...theme.typography.caption,
+      color: theme.color.textMuted,
+    },
+    remove: {
+      height: 44,
+      paddingHorizontal: theme.space.gap,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    removeText: {
+      ...theme.typography.label,
+      color: theme.color.danger,
+    },
+    /* 底部固定按钮区：与滚动内容分开，账号再多也不会把它挤走 */
+    footer: {
+      paddingHorizontal: theme.space.md,
+      paddingTop: theme.space.sm,
+      backgroundColor: theme.color.bg,
+    },
 
-  /* 添加服务器弹窗 */
-  /** 弹层内容区：面板本体的圆角与底色由 BottomSheet 负责，这里只加内边距 */
-  sheetBody: {
-    paddingBottom: theme.space.lg,
-  },
-  sheetHeader: {
-    paddingHorizontal: theme.space.md,
-    paddingTop: theme.space.md,
-    paddingBottom: theme.space.md,
-  },
-  sheetTitle: {
-    fontSize: theme.font.title,
-    fontWeight: theme.weight.semibold,
-    letterSpacing: -0.3,
-    color: theme.color.text,
-  },
-  sheetLede: {
-    marginTop: theme.space.xs,
-    fontSize: theme.font.caption,
-    lineHeight: theme.lineHeight.caption,
-    color: theme.color.textSecondary,
-  },
-  /** 弹窗里的表单不再需要整页卡片的边距与底色 */
-  dialogCard: {
-    paddingHorizontal: theme.space.md,
-  },
+    /* 添加服务器弹窗 */
+    /** 弹层内容区：面板本体的圆角与底色由 BottomSheet 负责，这里只加内边距 */
+    sheetBody: {
+      paddingBottom: theme.space.lg,
+    },
+    sheetHeader: {
+      paddingHorizontal: theme.space.md,
+      paddingTop: theme.space.md,
+      paddingBottom: theme.space.md,
+    },
+    sheetTitle: {
+      ...theme.typography.title,
+      color: theme.color.text,
+    },
+    sheetLede: {
+      marginTop: theme.space.xs,
+      ...theme.typography.description,
+      color: theme.color.textSecondary,
+    },
+    /** 弹窗里的表单不再需要整页卡片的边距与底色 */
+    dialogCard: {
+      paddingHorizontal: theme.space.md,
+    },
 
-  addServer: {
-    marginTop: theme.space.lg,
-    height: 50,
-    borderRadius: theme.radius.lg,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: theme.space.sm,
-    backgroundColor: theme.color.primary,
-  },
-  addServerText: {
-    fontSize: theme.font.body,
-    fontWeight: theme.weight.semibold,
-    letterSpacing: -0.1,
-    color: theme.color.primaryForeground,
-  },
-  waitWrap: { marginTop: theme.space.lg },
-  statusCard: {
-    marginTop: theme.space.lg,
-    padding: theme.space.md,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: theme.space.gap,
-    backgroundColor: theme.color.card,
-    borderRadius: theme.radius.card,
-  },
-  statusText: {
-    fontSize: theme.font.caption,
-    color: theme.color.textSecondary,
-  },
-  card: {
-    marginTop: theme.space.lg,
-    padding: theme.space.md,
-    backgroundColor: theme.color.card,
-    borderRadius: theme.radius.card,
-  },
-  label: {
-    fontSize: theme.font.tiny,
-    fontWeight: theme.weight.medium,
-    color: theme.color.textSecondary,
-    marginBottom: theme.space.sm,
-  },
-  inputShell: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: theme.space.sm,
-    height: 48,
-    paddingHorizontal: theme.space.gap,
-    borderRadius: theme.radius.lg,
-    backgroundColor: theme.color.bgPressed,
-    borderWidth: theme.hairline,
-    borderColor: theme.color.border,
-  },
-  input: {
-    flex: 1,
-    padding: 0,
-    fontSize: theme.font.caption,
-    fontFamily: monoFont,
-    color: theme.color.text,
-  },
-  hint: {
-    marginTop: theme.space.sm,
-    fontSize: theme.font.meta,
-    lineHeight: theme.lineHeight.caption,
-    color: theme.color.textMuted,
-  },
-  /** 团队名称行：探针结果的唯一可见证据，放在说明与按钮之间 */
-  teamRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: theme.space.xs,
-    marginTop: theme.space.sm,
-  },
-  teamText: {
-    flexShrink: 1,
-    fontSize: theme.font.meta,
-    color: theme.color.textSecondary,
-  },
-  button: {
-    marginTop: theme.space.md,
-    height: 50,
-    borderRadius: theme.radius.lg,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: theme.color.primary,
-  },
-  buttonDisabled: { backgroundColor: theme.color.border },
-  buttonText: {
-    fontSize: theme.font.body,
-    fontWeight: theme.weight.semibold,
-    letterSpacing: -0.1,
-    color: theme.color.primaryForeground,
-  },
-  buttonTextDisabled: { color: theme.color.textMuted },
-  buttonStacked: { marginTop: theme.space.sm },
-  buttonGhost: {
-    height: 50,
-    borderRadius: theme.radius.lg,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: theme.hairline,
-    borderColor: theme.color.borderStrong,
-  },
-  buttonGhostText: {
-    fontSize: theme.font.body,
-    fontWeight: theme.weight.medium,
-    color: theme.color.text,
-  },
-  error: {
-    marginTop: theme.space.sm,
-    fontSize: theme.font.caption,
-    lineHeight: theme.lineHeight.caption,
-    color: theme.color.danger,
-  },
-  pressed: { opacity: 0.75 },
-});
+    addServer: {
+      marginTop: theme.space.lg,
+      height: 50,
+      borderRadius: theme.radius.lg,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: theme.space.sm,
+      backgroundColor: theme.color.primary,
+    },
+    addServerText: {
+      ...theme.typography.label,
+      color: theme.color.primaryForeground,
+    },
+    waitWrap: { marginTop: theme.space.lg },
+    statusCard: {
+      marginTop: theme.space.lg,
+      padding: theme.space.md,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: theme.space.gap,
+      backgroundColor: theme.color.card,
+      borderRadius: theme.radius.card,
+    },
+    statusText: {
+      ...theme.typography.description,
+      color: theme.color.textSecondary,
+    },
+    card: {
+      marginTop: theme.space.lg,
+      padding: theme.space.md,
+      backgroundColor: theme.color.card,
+      borderRadius: theme.radius.card,
+    },
+    label: {
+      ...theme.typography.section,
+      color: theme.color.textSecondary,
+      marginBottom: theme.space.sm,
+    },
+    inputShell: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: theme.space.sm,
+      height: 48,
+      paddingHorizontal: theme.space.gap,
+      borderRadius: theme.radius.lg,
+      backgroundColor: theme.color.bgPressed,
+      borderWidth: theme.hairline,
+      borderColor: theme.color.border,
+    },
+    input: {
+      flex: 1,
+      padding: 0,
+      ...theme.typography.inputSingleLine,
+      color: theme.color.text,
+    },
+    hint: {
+      marginTop: theme.space.sm,
+      ...theme.typography.description,
+      color: theme.color.textMuted,
+    },
+    /** 团队名称行：探针结果的唯一可见证据，放在说明与按钮之间 */
+    teamRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: theme.space.xs,
+      marginTop: theme.space.sm,
+    },
+    teamText: {
+      flexShrink: 1,
+      ...theme.typography.description,
+      color: theme.color.textSecondary,
+    },
+    button: {
+      marginTop: theme.space.md,
+      height: 50,
+      borderRadius: theme.radius.lg,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: theme.color.primary,
+    },
+    buttonDisabled: { backgroundColor: theme.color.border },
+    buttonText: {
+      ...theme.typography.label,
+      color: theme.color.primaryForeground,
+    },
+    buttonTextDisabled: { color: theme.color.textMuted },
+    buttonStacked: { marginTop: theme.space.sm },
+    buttonGhost: {
+      height: 50,
+      borderRadius: theme.radius.lg,
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderWidth: theme.hairline,
+      borderColor: theme.color.borderStrong,
+    },
+    buttonGhostText: {
+      ...theme.typography.label,
+      color: theme.color.text,
+    },
+    error: {
+      marginTop: theme.space.sm,
+      ...theme.typography.description,
+      color: theme.color.danger,
+    },
+    pressed: { opacity: 0.75 },
+  });
 
 export default LoginScreen;

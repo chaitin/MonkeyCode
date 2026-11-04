@@ -5,11 +5,17 @@
  * [PROTOCOL]: 支持的语法见 parse.ts；未知语法在解析阶段已降级为纯文本。
  */
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { Clipboard, StyleSheet, Text, View } from 'react-native';
 import { HapticPressable } from '../../ui/HapticPressable';
 
-import { monoFont, type Theme } from '../../ui/theme';
+import { type Theme } from '../../ui/theme';
 import { useStyles, useTheme } from '../../ui/ThemeProvider';
 import { codeTextChildren, syntaxColors, useCodeLines } from '../SyntaxText';
 import type { BlockToken, InlineToken } from './parse';
@@ -83,7 +89,8 @@ export function CodeBlock({ lang, code }: CodeBlockProps): React.JSX.Element {
           accessibilityLabel="复制代码"
           testID="markdown-code-copy"
           onPress={copy}
-          hitSlop={8}>
+          hitSlop={8}
+        >
           <Text style={styles.codeCopy}>{copied ? '已复制' : '复制'}</Text>
         </HapticPressable>
       </View>
@@ -112,8 +119,11 @@ function TableBlock({
         {header.map((cell, index) => (
           <View
             key={`h-${index}`}
-            style={[styles.tableCell, index === 0 && styles.tableCellFirst]}>
-            <Text style={styles.tableHeaderText}>{renderInline(cell, styles, `h${index}`)}</Text>
+            style={[styles.tableCell, index === 0 && styles.tableCellFirst]}
+          >
+            <Text style={styles.tableHeaderText}>
+              {renderInline(cell, styles, `h${index}`)}
+            </Text>
           </View>
         ))}
       </View>
@@ -122,8 +132,14 @@ function TableBlock({
           {row.map((cell, cellIndex) => (
             <View
               key={`c-${rowIndex}-${cellIndex}`}
-              style={[styles.tableCell, cellIndex === 0 && styles.tableCellFirst]}>
-              <Text style={styles.tableText}>{renderInline(cell, styles, `r${rowIndex}c${cellIndex}`)}</Text>
+              style={[
+                styles.tableCell,
+                cellIndex === 0 && styles.tableCellFirst,
+              ]}
+            >
+              <Text style={styles.tableText}>
+                {renderInline(cell, styles, `r${rowIndex}c${cellIndex}`)}
+              </Text>
             </View>
           ))}
         </View>
@@ -174,7 +190,8 @@ export function renderBlock(
       return (
         <Text
           key={`b-${index}`}
-          style={[styles.heading, headingStyle(block.level, theme)]}>
+          style={[styles.heading, headingStyle(block.level, theme)]}
+        >
           {renderInline(block.spans, styles, `b${index}`)}
         </Text>
       );
@@ -193,7 +210,13 @@ export function renderBlock(
         />
       );
     case 'table':
-      return <TableBlock key={`b-${index}`} header={block.header} rows={block.rows} />;
+      return (
+        <TableBlock
+          key={`b-${index}`}
+          header={block.header}
+          rows={block.rows}
+        />
+      );
     case 'quote':
       // 引用用左侧竖线 + 次级文字色，不铺底色：底色会和代码块撞在一起
       return (
@@ -213,17 +236,11 @@ export function renderBlock(
   }
 }
 
-/** 标题级别 → 字号；按主题刻度派生，跟着显示比例一起缩放。 */
-function headingStyle(
-  level: number,
-  theme: Theme,
-): { fontSize: number; lineHeight: number } {
-  // h4 及以下与正文同号只加粗
-  if (level >= 4) return { fontSize: theme.font.body, lineHeight: theme.lineHeight.body };
-  // 100% 档正好是 22 / 19 / 17，与原设计一致
-  const fontSize =
-    level <= 1 ? theme.font.title + 2 : level === 2 ? theme.font.title - 1 : theme.font.title - 3;
-  return { fontSize, lineHeight: Math.round(fontSize * (theme.lineHeight.body / theme.font.body)) };
+/** Markdown uses the same heading roles as the rest of the product. */
+function headingStyle(level: number, theme: Theme) {
+  if (level <= 1) return theme.typography.title;
+  if (level === 2) return theme.typography.subheading;
+  return theme.typography.bodyHeading;
 }
 
 export interface MarkdownProps {
@@ -233,7 +250,10 @@ export interface MarkdownProps {
 }
 
 /** Markdown 渲染入口。空文本不占位，返回 null 由调用方决定间距。 */
-export function Markdown({ text, blocks }: MarkdownProps): React.JSX.Element | null {
+export function Markdown({
+  text,
+  blocks,
+}: MarkdownProps): React.JSX.Element | null {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
   const resolved = blocks ?? parseMarkdown(text);
@@ -245,118 +265,118 @@ export function Markdown({ text, blocks }: MarkdownProps): React.JSX.Element | n
   );
 }
 
-const makeStyles = (theme: Theme) => StyleSheet.create({
-  root: { alignSelf: 'stretch' },
-  body: {
-    fontSize: theme.font.body,
-    lineHeight: theme.lineHeight.body,
-    color: theme.color.text,
-  },
-  strong: { fontWeight: theme.weight.semibold },
-  heading: {
-    fontWeight: theme.weight.semibold,
-    color: theme.color.text,
-    marginTop: theme.space.sm,
-    marginBottom: theme.space.xs,
-  },
-  quote: {
-    marginVertical: theme.space.sm,
-    paddingLeft: theme.space.gap,
-    borderLeftWidth: 3,
-    borderLeftColor: theme.color.borderStrong,
-  },
-  quoteText: {
-    fontSize: theme.font.body,
-    lineHeight: theme.lineHeight.body,
-    color: theme.color.textSecondary,
-  },
-  inlineCode: {
-    fontFamily: monoFont,
-    fontSize: theme.font.body - 2,
-    backgroundColor: theme.color.inlineCodeBg,
-    color: theme.color.text,
-  },
-  codeBox: {
-    marginVertical: theme.space.sm,
-    borderRadius: theme.radius.md,
-    backgroundColor: theme.color.codeBg,
-    overflow: 'hidden',
-  },
-  codeHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: theme.space.md - theme.space.xs,
-    paddingTop: theme.space.sm,
-    paddingBottom: theme.space.xs,
-  },
-  codeLang: {
-    fontSize: theme.font.caption,
-    color: theme.color.textMuted,
-  },
-  codeCopy: {
-    fontSize: theme.font.caption,
-    color: theme.color.textSecondary,
-  },
-  codeInner: {
-    marginHorizontal: theme.space.sm,
-    marginBottom: theme.space.sm,
-    borderRadius: theme.radius.sm,
-    backgroundColor: theme.color.bg,
-    paddingHorizontal: theme.space.sm,
-    paddingVertical: theme.space.sm,
-  },
-  codeText: {
-    fontFamily: monoFont,
-    fontSize: theme.font.code,
-    lineHeight: theme.lineHeight.code,
-    color: theme.color.text,
-  },
-  table: {
-    marginVertical: theme.space.sm,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: theme.color.border,
-  },
-  tableRow: {
-    flexDirection: 'row',
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: theme.color.border,
-  },
-  tableHeaderRow: { backgroundColor: theme.color.bg },
-  // 单元格参与 flex 均分：minWidth 归零才能让长内容自己换行而不是把整行撑宽
-  tableCell: { flex: 1, minWidth: 0, paddingVertical: theme.space.sm, paddingRight: theme.space.sm },
-  // 左列窄、右列宽：与 plan 13.3 的表格示意图一致
-  tableCellFirst: { flex: 0.8 },
-  tableHeaderText: {
-    fontSize: theme.font.caption + 1,
-    fontWeight: '600',
-    color: theme.color.text,
-  },
-  tableText: {
-    fontSize: theme.font.caption + 1,
-    lineHeight: theme.font.caption + 8,
-    color: theme.color.text,
-  },
-  list: { marginVertical: theme.space.xs },
-  listItem: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    paddingVertical: 2,
-  },
-  /*
+const makeStyles = (theme: Theme) =>
+  StyleSheet.create({
+    root: { alignSelf: 'stretch' },
+    body: {
+      ...theme.typography.body,
+      color: theme.color.text,
+    },
+    strong: {
+      ...theme.typography.emphasis,
+    },
+    heading: {
+      ...theme.typography.emphasis,
+      color: theme.color.text,
+      marginTop: theme.space.sm,
+      marginBottom: theme.space.xs,
+    },
+    quote: {
+      marginVertical: theme.space.sm,
+      paddingLeft: theme.space.gap,
+      borderLeftWidth: 3,
+      borderLeftColor: theme.color.borderStrong,
+    },
+    quoteText: {
+      ...theme.typography.body,
+      color: theme.color.textSecondary,
+    },
+    inlineCode: {
+      ...theme.typography.inlineCode,
+      backgroundColor: theme.color.inlineCodeBg,
+      color: theme.color.text,
+    },
+    codeBox: {
+      marginVertical: theme.space.sm,
+      borderRadius: theme.radius.md,
+      backgroundColor: theme.color.codeBg,
+      overflow: 'hidden',
+    },
+    codeHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: theme.space.md - theme.space.xs,
+      paddingTop: theme.space.sm,
+      paddingBottom: theme.space.xs,
+    },
+    codeLang: {
+      ...theme.typography.caption,
+      color: theme.color.textMuted,
+    },
+    codeCopy: {
+      ...theme.typography.description,
+      color: theme.color.textSecondary,
+    },
+    codeInner: {
+      marginHorizontal: theme.space.sm,
+      marginBottom: theme.space.sm,
+      borderRadius: theme.radius.sm,
+      backgroundColor: theme.color.bg,
+      paddingHorizontal: theme.space.sm,
+      paddingVertical: theme.space.sm,
+    },
+    codeText: {
+      ...theme.typography.code,
+      color: theme.color.text,
+    },
+    table: {
+      marginVertical: theme.space.sm,
+      borderTopWidth: 0,
+      borderTopColor: theme.color.border,
+    },
+    tableRow: {
+      flexDirection: 'row',
+      borderBottomWidth: 0,
+      borderBottomColor: theme.color.border,
+    },
+    tableHeaderRow: { backgroundColor: theme.color.bg },
+    // 单元格参与 flex 均分：minWidth 归零才能让长内容自己换行而不是把整行撑宽
+    tableCell: {
+      flex: 1,
+      minWidth: 0,
+      paddingVertical: theme.space.sm,
+      paddingRight: theme.space.sm,
+    },
+    // 左列窄、右列宽：与 plan 13.3 的表格示意图一致
+    tableCellFirst: { flex: 0.8 },
+    tableHeaderText: {
+      ...theme.typography.section,
+      color: theme.color.text,
+    },
+    tableText: {
+      ...theme.typography.description,
+      color: theme.color.text,
+    },
+    list: { marginVertical: theme.space.xs },
+    listItem: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      paddingVertical: 2,
+    },
+    /*
     列表正文必须自己收缩。
 
     row 里默认 flexShrink 是 0，Text 会按「最长一行」的固有宽度排版，
     于是整段文字顶出气泡右边界（真机：列表项比段落宽出一截，被裁掉或压到边界外）。
     段落没有这个问题，因为它在纵向容器里，宽度自然被拉满。
   */
-  listText: { flex: 1 },
-  listMarker: {
-    width: Math.round(20 * theme.scale),
-    fontSize: theme.font.body,
-    lineHeight: theme.lineHeight.body,
-    color: theme.color.text,
-  },
-});
+    listText: { flex: 1 },
+    listMarker: {
+      width: Math.round(20 * theme.scale),
+      ...theme.typography.body,
+      color: theme.color.text,
+    },
+  });
 
 export default Markdown;

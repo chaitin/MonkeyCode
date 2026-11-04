@@ -1,0 +1,443 @@
+import { SettingsListGroup } from '../ui/settings/controls';
+/** Project and ordinary tasks share the live session cache; no execution state is invented. */
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import {
+  ActivityIndicator,
+  Keyboard,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { useProjects } from '../store/projects';
+import { useSessions } from '../store/sessions';
+import { useTaskAttention } from '../store/attention';
+import { useMotionReduced } from '../ui/motion';
+import { DrawerTaskSearch } from './DrawerTaskSearch';
+import {
+  enterSelection,
+  syncSelectionTargets,
+  toggleSelection,
+  useSessionSelection,
+} from '../store/selection';
+import {
+  projectDisplayName,
+  sessionBelongsToProject,
+  sessionsOfProject,
+} from '../lib/project-tasks';
+import { relativeTime } from '../lib/time';
+import { HapticPressable } from '../ui/HapticPressable';
+import { Icon } from '../ui/Icon';
+import { useStyles, useTheme } from '../ui/ThemeProvider';
+import type { Theme } from '../ui/theme';
+import type { SessionSummary } from '../types';
+import { sessionTitle, STATUS_TEXT } from '../screens/SessionsScreen';
+
+export function DrawerTasks({
+  machineId,
+  activeSessionId,
+  onOpenSession,
+  onManageProjects,
+}: {
+  machineId: string;
+  activeSessionId?: string;
+  onOpenSession(id: string, cwd: string, title?: string): void;
+  onManageProjects?(): void;
+}) {
+  const theme = useTheme();
+  const styles = useStyles(makeStyles);
+  const {
+    sessions: allSessions,
+    loading,
+    error,
+    offline,
+    fromCache,
+    refresh,
+  } = useSessions(machineId);
+  const sessions = useMemo(
+    () => allSessions.filter(item => !item.archivedAt),
+    [allSessions],
+  );
+  const {
+    projects,
+    loading: loadingProjects,
+    error: projectsError,
+    refresh: refreshProjects,
+  } = useProjects(machineId);
+  const waiting = useTaskAttention(machineId);
+  const selection = useSessionSelection();
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const motionReduced = useMotionReduced();
+  const scroll = useRef<ScrollView>(null);
+  const content = useRef<View>(null);
+  const taskNodes = useRef(new Map<string, View>());
+  const pendingLocation = useRef<string | undefined>(undefined);
+  const [location, setLocation] = useState<{ id: string } | null>(null);
+  const searchTasks = useMemo(
+    () =>
+      sessions.map(item => {
+        const project = projects.find(entry =>
+          sessionBelongsToProject(item, entry),
+        );
+        return {
+          id: item.sessionId,
+          title: sessionTitle(item),
+          group: project ? projectDisplayName(project) : '普通任务',
+        };
+      }),
+    [projects, sessions],
+  );
+  const scrollToLocation = useCallback(() => {
+    const id = pendingLocation.current;
+    const node = id ? taskNodes.current.get(id) : undefined;
+    if (!id || !node || !content.current) return;
+    node.measureLayout(content.current, (_x, y) => {
+      if (pendingLocation.current !== id) return;
+      scroll.current?.scrollTo({
+        y: Math.max(0, y - theme.space.sm),
+        animated: !motionReduced,
+      });
+      pendingLocation.current = undefined;
+    });
+  }, [motionReduced, theme.space.sm]);
+  useEffect(() => {
+    if (!location) return;
+    const frame = requestAnimationFrame(scrollToLocation);
+    const timer = setTimeout(() => setLocation(null), 2500);
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+    };
+  }, [location, scrollToLocation]);
+  const locate = (id: string) => {
+    const item = sessions.find(task => task.sessionId === id);
+    if (!item) return;
+    const project = projects.find(entry =>
+      sessionBelongsToProject(item, entry),
+    );
+    if (project)
+      setCollapsed(previous => ({ ...previous, [project.id]: false }));
+    pendingLocation.current = id;
+    setLocation({ id });
+  };
+  const ordinary = useMemo(
+    () =>
+      sessions.filter(
+        item =>
+          !projects.some(project => sessionBelongsToProject(item, project)),
+      ),
+    [projects, sessions],
+  );
+  useEffect(() => {
+    const ids = sessions.map(item => item.sessionId);
+    syncSelectionTargets(ids, ids);
+  }, [sessions]);
+  const renderTask = (item: SessionSummary) => {
+    const attention = waiting.has(item.sessionId);
+    const selected = selection.ids.includes(item.sessionId);
+    return (
+      <View
+        key={item.sessionId}
+        ref={node => {
+          if (node) taskNodes.current.set(item.sessionId, node);
+          else taskNodes.current.delete(item.sessionId);
+        }}
+        testID={`drawer-task-target-${item.sessionId}`}
+        collapsable={false}
+        onLayout={scrollToLocation}
+      >
+        <SettingsListGroup.Item
+          testID={`drawer-task-${item.sessionId}`}
+          accessibilityRole="button"
+          accessibilityLabel={`${sessionTitle(item)}，${
+            attention ? '等你确认' : STATUS_TEXT[item.status]
+          }`}
+          accessibilityState={{
+            selected: selection.active
+              ? selected
+              : activeSessionId === item.sessionId,
+          }}
+          onLongPress={() => enterSelection(item.sessionId)}
+          onPress={() =>
+            selection.active
+              ? toggleSelection(item.sessionId)
+              : onOpenSession(item.sessionId, item.cwd, sessionTitle(item))
+          }
+          style={({ pressed }) => [
+            styles.task,
+            activeSessionId === item.sessionId && styles.active,
+            location?.id === item.sessionId && styles.located,
+            attention && styles.attention,
+            (pressed || selected) && styles.active,
+          ]}
+        >
+          {selection.active ? (
+            <Icon
+              name={selected ? 'check' : 'dot'}
+              size={15}
+              color={theme.color.primary}
+            />
+          ) : null}
+          <SettingsListGroup.ItemContent style={styles.taskBody}>
+            <SettingsListGroup.ItemTitle
+              numberOfLines={2}
+              style={[styles.taskTitle, attention && styles.attentionText]}
+            >
+              {sessionTitle(item)}
+            </SettingsListGroup.ItemTitle>
+            <View style={styles.meta}>
+              <View
+                style={[
+                  styles.dot,
+                  {
+                    backgroundColor: attention
+                      ? theme.color.warning
+                      : item.status === 'running'
+                      ? theme.color.primary
+                      : theme.color.textMuted,
+                  },
+                ]}
+              />
+              <SettingsListGroup.ItemDescription
+                style={[styles.metaText, attention && styles.attentionText]}
+              >
+                {attention ? '等你确认' : STATUS_TEXT[item.status]}
+              </SettingsListGroup.ItemDescription>
+              <Text style={styles.metaText}>
+                · {relativeTime(item.updatedAt)}
+              </Text>
+            </View>
+          </SettingsListGroup.ItemContent>
+        </SettingsListGroup.Item>
+      </View>
+    );
+  };
+  return (
+    <View style={styles.root}>
+      {!selection.active ? (
+        <View style={styles.search}>
+          <DrawerTaskSearch
+            key={machineId}
+            tasks={searchTasks}
+            loading={loading}
+            error={error?.message}
+            onLocate={locate}
+          />
+        </View>
+      ) : null}
+      <ScrollView
+        ref={scroll}
+        testID="drawer-task-list"
+        style={styles.scroll}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        onTouchStart={Keyboard.dismiss}
+        contentContainerStyle={styles.content}
+        refreshControl={
+          <RefreshControl
+            refreshing={loading && sessions.length > 0}
+            onRefresh={() => {
+              refresh().catch(() => undefined);
+              refreshProjects().catch(() => undefined);
+            }}
+            tintColor={theme.color.textMuted}
+          />
+        }
+      >
+        <View
+          ref={content}
+          collapsable={false}
+          testID="drawer-task-content"
+          onLayout={scrollToLocation}
+        >
+          {offline || fromCache ? (
+            <Text style={styles.notice}>
+              {fromCache
+                ? '正在显示本机缓存'
+                : '设备暂不可连接，已同步内容仍可查看'}
+            </Text>
+          ) : null}
+          {error ? (
+            <HapticPressable
+              onPress={() => refresh().catch(() => undefined)}
+              style={styles.retry}
+            >
+              <Text style={styles.notice}>{error.message} · 重试</Text>
+            </HapticPressable>
+          ) : null}
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>项目</Text>
+            {onManageProjects ? (
+              <HapticPressable
+                testID="drawer-projects"
+                accessibilityRole="button"
+                accessibilityLabel="管理项目"
+                onPress={onManageProjects}
+                style={styles.manage}
+              >
+                <Icon name="plus" size={15} color={theme.color.textMuted} />
+              </HapticPressable>
+            ) : null}
+          </View>
+          {loadingProjects && !projects.length ? (
+            <ActivityIndicator size="small" color={theme.color.textMuted} />
+          ) : null}
+          {projectsError ? (
+            <HapticPressable
+              onPress={() => refreshProjects().catch(() => undefined)}
+            >
+              <Text style={styles.notice}>项目列表读取失败，点按重试</Text>
+            </HapticPressable>
+          ) : null}
+          {projects.map(project => {
+            const tasks = sessionsOfProject(sessions, project),
+              open = !collapsed[project.id];
+            return (
+              <View key={project.id} style={styles.project}>
+                <HapticPressable
+                  testID={`drawer-project-${project.id}`}
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: open }}
+                  onPress={() =>
+                    setCollapsed(previous => ({
+                      ...previous,
+                      [project.id]: !previous[project.id],
+                    }))
+                  }
+                  style={styles.folder}
+                >
+                  <Icon name="folder" size={16} color={theme.color.textMuted} />
+                  <Text numberOfLines={1} style={styles.folderName}>
+                    {projectDisplayName(project)}
+                  </Text>
+                  <Text style={styles.metaText}>{tasks.length}</Text>
+                  <Icon
+                    name={open ? 'chevron-down' : 'chevron-right'}
+                    size={12}
+                    color={theme.color.textMuted}
+                  />
+                </HapticPressable>
+                {open ? (
+                  <View style={styles.nested}>
+                    {tasks.length ? (
+                      tasks.map(renderTask)
+                    ) : (
+                      <Text style={styles.empty}>暂无任务</Text>
+                    )}
+                  </View>
+                ) : null}
+              </View>
+            );
+          })}
+          {!projects.length && !loadingProjects && !projectsError ? (
+            <Text style={styles.empty}>暂无项目</Text>
+          ) : null}
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>普通任务</Text>
+          </View>
+          {loading && !sessions.length ? (
+            <ActivityIndicator size="small" color={theme.color.textMuted} />
+          ) : ordinary.length ? (
+            ordinary.map(renderTask)
+          ) : (
+            <Text style={styles.empty}>暂无普通任务</Text>
+          )}
+        </View>
+      </ScrollView>
+    </View>
+  );
+}
+const makeStyles = (theme: Theme) =>
+  StyleSheet.create({
+    root: { flex: 1 },
+    search: {
+      marginHorizontal: theme.space.md,
+      marginTop: theme.space.sm,
+      marginBottom: theme.space.xs,
+    },
+    scroll: { flex: 1 },
+    content: {
+      paddingHorizontal: theme.space.gap,
+      paddingBottom: theme.space.md,
+    },
+    section: {
+      minHeight: 40,
+      marginTop: theme.space.xs,
+      paddingHorizontal: theme.space.sm,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+    },
+    sectionTitle: {
+      ...theme.typography.section,
+      color: theme.color.textMuted,
+    },
+    manage: {
+      width: 44,
+      height: 40,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    project: { marginBottom: theme.space.xs },
+    folder: {
+      minHeight: 44,
+      paddingHorizontal: theme.space.sm,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: theme.space.sm,
+    },
+    folderName: {
+      flex: 1,
+      ...theme.typography.listTitle,
+      color: theme.color.text,
+    },
+    nested: { paddingLeft: theme.space.gap },
+    task: {
+      minHeight: 52,
+      borderRadius: theme.radius.lg,
+      paddingHorizontal: theme.space.sm,
+      paddingVertical: theme.space.sm - theme.space.xxs,
+      marginBottom: theme.space.sm,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: theme.space.sm,
+    },
+    taskBody: { flex: 1 },
+    taskTitle: {
+      ...theme.typography.listTitle,
+      color: theme.color.text,
+    },
+    meta: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: theme.space.xs,
+      marginTop: theme.space.xxs,
+    },
+    metaText: {
+      ...theme.typography.caption,
+      color: theme.color.textMuted,
+    },
+    dot: { width: 4, height: 4, borderRadius: 2 },
+    active: { backgroundColor: theme.color.bgPressed },
+    located: { backgroundColor: theme.color.selected },
+    attention: { backgroundColor: theme.color.warningBg },
+    attentionText: { color: theme.color.warning },
+    empty: {
+      padding: theme.space.sm,
+      ...theme.typography.description,
+      color: theme.color.textMuted,
+    },
+    notice: {
+      ...theme.typography.description,
+      color: theme.color.textMuted,
+      margin: theme.space.sm,
+    },
+    retry: { minHeight: 44 },
+  });

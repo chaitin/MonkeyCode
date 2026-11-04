@@ -1,0 +1,178 @@
+import React from 'react';
+import Renderer, { act } from 'react-test-renderer';
+import { ScrollView, StyleSheet } from 'react-native';
+import { SettingsScope } from '../src/ui/settings/controls';
+import { DrawerTaskSearch } from '../src/components/DrawerTaskSearch';
+import { DrawerTasks } from '../src/components/DrawerTasks';
+import { resetTaskAttention, setTaskAttention } from '../src/store/attention';
+import { resetSelectionForTests } from '../src/store/selection';
+
+jest.mock('../src/store/sessions', () => ({
+  useSessions: () => ({
+    sessions: [
+      {
+        sessionId: 'project-task',
+        title: '检查设置页',
+        cwd: '/repo',
+        status: 'running',
+        updatedAt: '2026-11-04T00:00:00Z',
+      },
+      {
+        sessionId: 'ordinary',
+        title: '整理笔记',
+        cwd: '/notes',
+        status: 'idle',
+        updatedAt: '2026-11-04T00:00:00Z',
+      },
+      {
+        sessionId: 'archived',
+        title: '已归档任务',
+        cwd: '/notes',
+        status: 'idle',
+        archivedAt: '2026-11-04T00:00:00Z',
+        updatedAt: '2026-11-04T00:00:00Z',
+      },
+    ],
+    loading: false,
+    offline: false,
+    refresh: jest.fn(),
+  }),
+}));
+jest.mock('../src/store/projects', () => ({
+  useProjects: () => ({
+    projects: [
+      {
+        id: 'repo',
+        name: '应用项目',
+        cwd: '/repo',
+        directories: [{ path: '/repo', missing: false }],
+        missing: false,
+        createdAt: '',
+      },
+    ],
+    loading: false,
+    refresh: jest.fn(),
+  }),
+}));
+jest.mock(
+  'react-native-safe-area-context',
+  () => require('react-native-safe-area-context/jest/mock').default,
+);
+let tree: Renderer.ReactTestRenderer;
+const originalCreate = Renderer.create;
+function create(element: React.ReactElement) {
+  return originalCreate(<SettingsScope>{element}</SettingsScope>);
+}
+afterEach(() => {
+  act(() => tree?.unmount());
+  resetTaskAttention();
+  resetSelectionForTests();
+});
+it('shows project and ordinary groups, hides archived tasks, and preserves navigation context', () => {
+  const open = jest.fn();
+  act(() => {
+    tree = create(<DrawerTasks machineId="mac" onOpenSession={open} />);
+  });
+  const task = tree.root.findAll(
+    node =>
+      node.props.testID === 'drawer-task-project-task' &&
+      typeof node.props.onPress === 'function',
+  )[0];
+  expect(
+    tree.root.findAllByProps({ testID: 'drawer-task-archived' }),
+  ).toHaveLength(0);
+  expect(
+    tree.root
+      .findByType(DrawerTaskSearch)
+      .props.tasks.map((entry: { id: string }) => entry.id),
+  ).not.toContain('archived');
+  expect(
+    tree.root.findAllByProps({ testID: 'drawer-task-ordinary' }).length,
+  ).toBeGreaterThan(0);
+  act(() => task.props.onPress());
+  expect(open).toHaveBeenCalledWith('project-task', '/repo', '检查设置页');
+});
+it('emphasizes actual pending decisions and retains a visible gap between task rows', () => {
+  act(() => {
+    setTaskAttention('mac', 'project-task', true);
+    tree = create(<DrawerTasks machineId="mac" onOpenSession={jest.fn()} />);
+  });
+  const task = tree.root.findAll(
+    node =>
+      node.props.testID === 'drawer-task-project-task' &&
+      typeof node.props.style === 'function',
+  )[0];
+  expect(task.props.accessibilityLabel).toContain('等你确认');
+  const style = StyleSheet.flatten(task.props.style({ pressed: false }));
+  expect(style.marginBottom).toBeGreaterThan(0);
+  expect(style.backgroundColor).toBeTruthy();
+  act(() => setTaskAttention('mac', 'project-task', false));
+  expect(
+    tree.root.findAllByProps({ testID: 'drawer-task-project-task' })[0].props
+      .accessibilityLabel,
+  ).not.toContain('等你确认');
+});
+
+it('searching a folded project locates its task without navigating or replacing the full list', async () => {
+  const open = jest.fn();
+  await act(async () => {
+    tree = create(<DrawerTasks machineId="mac" onOpenSession={open} />);
+  });
+  const project = () =>
+    tree.root.findAll(
+      node =>
+        node.props.testID === 'drawer-project-repo' &&
+        typeof node.props.onPress === 'function',
+    )[0];
+  await act(async () => project().props.onPress());
+  expect(project().props.accessibilityState.expanded).toBe(false);
+  expect(
+    tree.root.findAllByProps({ testID: 'drawer-task-project-task' }),
+  ).toHaveLength(0);
+  const measure = jest.fn((_relative, success) => success(0, 480, 280, 54));
+  // Native View measurement is the boundary; keep the actual project/search/list behavior.
+  const wireMeasurements = () => {
+    for (const node of tree.root.findAll(() => true)) {
+      if (jest.isMockFunction(node.instance?.measureLayout)) {
+        node.instance.measureLayout.mockImplementation(measure);
+      }
+    }
+  };
+  wireMeasurements();
+  const list = tree.root.findByType(ScrollView);
+  const scrollTo = jest.spyOn(list.instance, 'scrollTo');
+  await act(async () => {
+    tree.root.findByType(DrawerTaskSearch).props.onLocate('project-task');
+  });
+  wireMeasurements();
+  await act(async () => {
+    tree.root
+      .findAll(
+        node =>
+          node.props.testID === 'drawer-task-target-project-task' &&
+          typeof node.props.onLayout === 'function',
+      )[0]
+      .props.onLayout();
+  });
+  expect(project().props.accessibilityState.expanded).toBe(true);
+  expect(measure).toHaveBeenCalled();
+  expect(scrollTo).toHaveBeenCalledWith(
+    expect.objectContaining({ y: expect.any(Number) }),
+  );
+  const position = scrollTo.mock.calls[0][0] as { y: number };
+  expect(position.y).toBeGreaterThan(400);
+  expect(position.y).toBeLessThan(480);
+  expect(open).not.toHaveBeenCalled();
+  expect(
+    tree.root.findAllByProps({ testID: 'drawer-task-ordinary' }).length,
+  ).toBeGreaterThan(0);
+  const row = tree.root.findAll(
+    node =>
+      node.props.testID === 'drawer-task-project-task' &&
+      typeof node.props.style === 'function',
+  )[0];
+  expect(
+    StyleSheet.flatten(row.props.style({ pressed: false })).backgroundColor,
+  ).toBeTruthy();
+  scrollTo.mockRestore();
+});

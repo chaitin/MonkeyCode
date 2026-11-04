@@ -76,8 +76,14 @@ export function AppHeader({
             accessibilityLabel="返回"
             onPress={onBack}
             hitSlop={8}
-            style={({ pressed }) => [styles.backHit, pressed && styles.pressed]}>
-            <Icon name="chevron-left" size={16} color={theme.color.text} strokeWidth={1.6} />
+            style={({ pressed }) => [styles.backHit, pressed && styles.pressed]}
+          >
+            <Icon
+              name="chevron-left"
+              size={16}
+              color={theme.color.text}
+              strokeWidth={1.6}
+            />
           </HapticPressable>
 
           <View style={styles.navTitle}>
@@ -124,21 +130,36 @@ export function AppHeader({
             accessibilityLabel={`当前设备 ${deviceLabel}，点按切换`}
             onPress={onPressDevice}
             disabled={!onPressDevice}
-            style={({ pressed }) => [styles.chip, pressed && styles.chipPressed]}>
+            style={({ pressed }) => [
+              styles.chip,
+              pressed && styles.chipPressed,
+            ]}
+          >
             <View
               style={[
                 styles.chipDot,
-                { backgroundColor: deviceOnline ? theme.color.online : theme.color.offline },
+                {
+                  backgroundColor: deviceOnline
+                    ? theme.color.online
+                    : theme.color.offline,
+                },
               ]}
             />
             <Text numberOfLines={1} style={styles.chipText}>
               {deviceLabel}
             </Text>
-            <Icon name="chevron-down" size={9} color={theme.color.textMuted} strokeWidth={1.6} />
+            <Icon
+              name="chevron-down"
+              size={9}
+              color={theme.color.textMuted}
+              strokeWidth={1.6}
+            />
           </HapticPressable>
         ) : null}
 
-        {variant === 'title' ? <View style={styles.trailing}>{trailing ?? null}</View> : null}
+        {variant === 'title' ? (
+          <View style={styles.trailing}>{trailing ?? null}</View>
+        ) : null}
       </View>
     </View>
   );
@@ -157,17 +178,18 @@ const makeStyles = (theme: Theme) =>
       height: HEADER_HEIGHT,
       paddingBottom: theme.space.sm,
     },
-    titleRow: { flexDirection: 'row', alignItems: 'baseline', gap: theme.space.sm, flexShrink: 1 },
+    titleRow: {
+      flexDirection: 'row',
+      alignItems: 'baseline',
+      gap: theme.space.sm,
+      flexShrink: 1,
+    },
     pageTitle: {
-      fontSize: theme.font.h1,
-      lineHeight: theme.lineHeight.h1,
-      fontWeight: theme.weight.semibold,
-      letterSpacing: -0.78,
+      ...theme.typography.display,
       color: theme.color.text,
     },
     badge: {
-      fontSize: theme.font.meta,
-      fontWeight: theme.weight.medium,
+      ...theme.typography.caption,
       color: theme.color.textMuted,
     },
     trailing: { alignItems: 'flex-end' },
@@ -190,7 +212,7 @@ const makeStyles = (theme: Theme) =>
     chipDot: { width: 5, height: 5, borderRadius: 3 },
     chipText: {
       flexShrink: 1,
-      fontSize: theme.font.tiny,
+      ...theme.typography.description,
       color: theme.color.textSecondary,
     },
 
@@ -218,15 +240,25 @@ const makeStyles = (theme: Theme) =>
     pressed: { backgroundColor: theme.color.bgPressed },
     navTitle: { flex: 1, minWidth: 0 },
     navTitleText: {
-      fontSize: theme.font.body,
-      fontWeight: theme.weight.semibold,
-      letterSpacing: -0.2,
+      ...theme.typography.navigation,
       color: theme.color.text,
     },
-    subtitleRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 1 },
+    subtitleRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      marginTop: 1,
+    },
     subtitleDot: { width: 4, height: 4, borderRadius: 2 },
-    navSubtitle: { fontSize: theme.font.meta, color: theme.color.textMuted },
-    navTrailing: { flexDirection: 'row', alignItems: 'center', gap: theme.space.xs },
+    navSubtitle: {
+      ...theme.typography.caption,
+      color: theme.color.textMuted,
+    },
+    navTrailing: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: theme.space.xs,
+    },
   });
 
 export default AppHeader;

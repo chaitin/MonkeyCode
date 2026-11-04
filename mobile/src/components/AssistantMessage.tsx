@@ -14,15 +14,24 @@ import {
   Text,
   View,
 } from 'react-native';
+import { Accordion } from 'heroui-native/accordion';
+import { MessageFlow, MESSAGE_LAYOUT_TRANSITION } from '../ui/message-motion';
+import { useMotionReduced } from '../ui/motion';
+import { ActivityText } from './ActivityText';
 import { HapticPressable } from '../ui/HapticPressable';
 
-import { monoFont, type Theme } from '../ui/theme';
+import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 import { Icon } from '../ui/Icon';
 import { IconGlyph } from '../ui/IconGlyph';
 import { showToast } from '../ui/toast';
 import { roleDisplayName, type AssistantRole } from '../store/role';
-import type { ChatMessage, DeviceFileRef, MessagePart, ToolCallDetail } from '../types';
+import type {
+  ChatMessage,
+  DeviceFileRef,
+  MessagePart,
+  ToolCallDetail,
+} from '../types';
 import { AttachmentView } from './AttachmentView';
 import { Markdown } from './markdown/Render';
 import ToolCallCard from './ToolCallCard';
@@ -80,10 +89,7 @@ export function groupParts(parts: MessagePart[]): AssistantSegment[] {
         current = [];
         startIndex = index;
       }
-      current = [
-        ...current,
-        { kind: 'tool', toolCallId: part.toolCallId },
-      ];
+      current = [...current, { kind: 'tool', toolCallId: part.toolCallId }];
       return;
     }
     flush();
@@ -129,7 +135,7 @@ export const THOUGHT_MAX_LINES = 6;
 
 /** 思考正文的行高；样式与最大高度共用这一个值，避免两处漂移。 */
 export function thoughtLineHeight(theme: Theme): number {
-  return theme.font.caption + 7;
+  return theme.typography.description.lineHeight;
 }
 
 function ProcessBlock({
@@ -137,10 +143,10 @@ function ProcessBlock({
   toolCalls,
   durationMs,
 }: ProcessBlockProps): React.JSX.Element {
+  const motionReduced = useMotionReduced();
   const theme = useTheme();
   const styles = useStyles(makeStyles);
   const [open, setOpen] = useState(false);
-  const toggle = useCallback(() => setOpen(value => !value), []);
   /** 思考区的滚动容器；展开与内容变化时都要滚到末尾 */
   const thoughtRef = useRef<ScrollView | null>(null);
 
@@ -169,39 +175,53 @@ function ProcessBlock({
     tools.length === 0
       ? '已思考'
       : thoughts.length === 0
-        ? `调用了 ${tools.length} 个工具`
-        : `已思考并调用 ${tools.length} 个工具`;
+      ? `调用了 ${tools.length} 个工具`
+      : `已思考并调用 ${tools.length} 个工具`;
 
   // 详情缺失的工具行必须常驻可见：收起时藏起来会让「工具调用」整条消失，
   // 用户只看到「调用了 N 个工具」却查不到是哪一次。
   const missing = tools.filter(entry => !toolCalls[entry.toolCallId]);
 
   return (
-    <View style={styles.process} testID="process-group">
-      <View style={styles.processRule}>
-        <HapticPressable
-          accessibilityRole="button"
-          accessibilityState={{ expanded: open }}
-          accessibilityLabel={open ? '收起执行过程' : '展开执行过程'}
-          testID="process-toggle"
-          onPress={toggle}
-          style={({ pressed }) => [styles.aggRow, pressed && styles.pressed]}>
-          <Icon name="dot" size={11} color={theme.color.textMuted} />
-          <Text numberOfLines={1} style={styles.aggLabel}>
-            {label}
-          </Text>
-          {durationMs !== undefined ? (
-            <Text style={styles.aggMeta}>{shortDuration(durationMs)}</Text>
-          ) : null}
-          <Icon
-            name={open ? 'chevron-up' : 'chevron-down'}
-            size={10}
-            color={theme.color.textFaint}
-          />
-        </HapticPressable>
+    <Accordion
+      selectionMode="single"
+      value={open ? 'process' : undefined}
+      onValueChange={(value: string | undefined) =>
+        setOpen(value === 'process')
+      }
+      hideSeparator
+      animation={
+        motionReduced
+          ? 'disable-all'
+          : { layout: { value: MESSAGE_LAYOUT_TRANSITION } }
+      }
+      style={styles.process}
+      testID="process-group"
+    >
+      <Accordion.Item value="process" style={styles.processItem}>
+        <View style={styles.processRule}>
+          <Accordion.Trigger
+            accessibilityRole="button"
+            accessibilityState={{ expanded: open }}
+            accessibilityLabel={open ? '收起执行过程' : '展开执行过程'}
+            testID="process-toggle"
+            style={styles.aggRow}
+          >
+            <Icon name="dot" size={11} color={theme.color.textMuted} />
+            <Text numberOfLines={1} style={styles.aggLabel}>
+              {label}
+            </Text>
+            {durationMs !== undefined ? (
+              <Text style={styles.aggMeta}>{shortDuration(durationMs)}</Text>
+            ) : null}
+            <Icon
+              name={open ? 'chevron-up' : 'chevron-down'}
+              size={10}
+              color={theme.color.textFaint}
+            />
+          </Accordion.Trigger>
 
-        {open ? (
-          <View style={styles.processBody}>
+          <Accordion.Content className="p-0" style={styles.processBody}>
             {thoughts.length > 0 ? (
               <ScrollView
                 ref={thoughtRef}
@@ -210,11 +230,13 @@ function ProcessBlock({
                 // 内层滚动要在 Android 上声明，否则手势被外层列表抢走
                 nestedScrollEnabled
                 onContentSizeChange={scrollThoughtToEnd}
-                showsVerticalScrollIndicator={thoughts.length > 0}>
+                showsVerticalScrollIndicator={thoughts.length > 0}
+              >
                 {thoughts.map((entry, index) => (
                   <Text
                     key={`t-${index}`}
-                    style={[styles.thoughtText, index > 0 && styles.thoughtGap]}>
+                    style={[styles.thoughtText, index > 0 && styles.thoughtGap]}
+                  >
                     {entry.text}
                   </Text>
                 ))}
@@ -231,18 +253,18 @@ function ProcessBlock({
                 </Text>
               );
             })}
-          </View>
-        ) : null}
+          </Accordion.Content>
 
-        {!open
-          ? missing.map(entry => (
-              <Text key={`m-${entry.toolCallId}`} style={styles.placeholder}>
-                {`工具调用 ${entry.toolCallId}`}
-              </Text>
-            ))
-          : null}
-      </View>
-    </View>
+          {!open
+            ? missing.map(entry => (
+                <Text key={`m-${entry.toolCallId}`} style={styles.placeholder}>
+                  {`工具调用 ${entry.toolCallId}`}
+                </Text>
+              ))
+            : null}
+        </View>
+      </Accordion.Item>
+    </Accordion>
   );
 }
 
@@ -271,7 +293,11 @@ function renderPart(
       */
       return (
         <AttachmentView
-          source={{ name: part.name, uri: part.uri || undefined, fileRef: part.fileRef }}
+          source={{
+            name: part.name,
+            uri: part.uri || undefined,
+            fileRef: part.fileRef,
+          }}
           resolveLink={resolveLink}
         />
       );
@@ -419,7 +445,8 @@ function ActionRow({ text }: ActionRowProps): React.JSX.Element {
         testID="assistant-copy"
         onPress={copy}
         hitSlop={6}
-        style={({ pressed }) => [styles.act, pressed && styles.pressed]}>
+        style={({ pressed }) => [styles.act, pressed && styles.pressed]}
+      >
         <IconGlyph
           name="copy"
           size={13}
@@ -465,9 +492,12 @@ export function AssistantMessage({
 
   // 消息级耗时：工具调用本身没有时间字段，只能按整条消息估。
   const startedAt = message.startedAt ?? message.at;
-  const endedAt = message.endedAt ?? (message.streaming ? undefined : message.at);
+  const endedAt =
+    message.endedAt ?? (message.streaming ? undefined : message.at);
   const durationMs =
-    startedAt && endedAt && endedAt > startedAt ? endedAt - startedAt : undefined;
+    startedAt && endedAt && endedAt > startedAt
+      ? endedAt - startedAt
+      : undefined;
 
   // 复制取全部正文 part，过程与工具输出不写入剪贴板
   const plainText = message.parts
@@ -480,7 +510,11 @@ export function AssistantMessage({
       <WhoRow at={message.at} role={role} />
 
       {segments.map(segment => (
-        <View key={segment.key} style={styles.segment}>
+        <MessageFlow
+          key={segment.key}
+          style={styles.segment}
+          testID={`assistant-segment-${message.id}-${segment.key}`}
+        >
           {segment.kind === 'process' ? (
             <ProcessBlock
               entries={segment.entries}
@@ -490,13 +524,19 @@ export function AssistantMessage({
           ) : (
             renderPart(segment.part, styles, resolveLink)
           )}
-        </View>
+        </MessageFlow>
       ))}
 
-      {message.streaming ? <Text style={styles.streaming}>…</Text> : null}
+      {message.streaming ? (
+        <MessageFlow>
+          <ActivityText text={plainText ? '正在生成回复…' : '正在思考…'} />
+        </MessageFlow>
+      ) : null}
 
       {isLast ? (
-        <ActionRow text={plainText} />
+        <MessageFlow>
+          <ActionRow text={plainText} />
+        </MessageFlow>
       ) : null}
     </View>
   );
@@ -510,7 +550,7 @@ const makeStyles = (theme: Theme) =>
     */
     container: {
       alignSelf: 'stretch',
-      marginBottom: theme.space.md,
+      marginBottom: theme.space.gap,
     },
 
     /* 名行 */
@@ -518,7 +558,7 @@ const makeStyles = (theme: Theme) =>
       flexDirection: 'row',
       alignItems: 'center',
       gap: theme.space.sm - 1,
-      marginBottom: theme.space.sm,
+      marginBottom: theme.space.sm - theme.space.xxs,
     },
     avatar: {
       width: 20,
@@ -540,38 +580,38 @@ const makeStyles = (theme: Theme) =>
     avatarBarMid: { height: 8 },
     whoName: {
       flexShrink: 1,
-      fontSize: theme.font.meta,
+      ...theme.typography.caption,
       color: theme.color.textSecondary,
     },
     whoTime: {
-      fontFamily: monoFont,
-      fontSize: theme.font.micro,
+      ...theme.typography.caption,
       color: theme.color.textFaint,
     },
 
     /* 过程折叠块：左侧一条细竖线，与原型 .pv 一致 */
-    process: { marginBottom: theme.space.gap },
+    process: { marginBottom: theme.space.sm, backgroundColor: 'transparent' },
+    processItem: { backgroundColor: 'transparent', padding: 0, borderWidth: 0 },
     processRule: {
-      borderLeftWidth: 2,
+      borderLeftWidth: 0,
       borderLeftColor: theme.color.border,
       marginLeft: 2,
-      paddingLeft: theme.space.gap - 1,
+      paddingLeft: 0,
     },
     aggRow: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: theme.space.sm - 1,
       paddingVertical: theme.space.xs + 1,
+      minHeight: 40,
     },
     aggLabel: {
       flexShrink: 1,
-      fontSize: theme.font.caption - 0.5,
+      ...theme.typography.description,
       color: theme.color.textMuted,
     },
     aggMeta: {
       marginLeft: 'auto',
-      fontFamily: monoFont,
-      fontSize: theme.font.micro,
+      ...theme.typography.caption,
       color: theme.color.textFaint,
     },
     processBody: {
@@ -587,8 +627,7 @@ const makeStyles = (theme: Theme) =>
       maxHeight: thoughtLineHeight(theme) * THOUGHT_MAX_LINES,
     },
     thoughtText: {
-      fontSize: theme.font.caption - 0.5,
-      lineHeight: thoughtLineHeight(theme),
+      ...theme.typography.description,
       color: theme.color.textMuted,
     },
     /** 多段思考之间的间隔（摊在行高里，不额外占可见行数） */
@@ -597,18 +636,16 @@ const makeStyles = (theme: Theme) =>
     /* 段 */
     segment: { marginBottom: theme.space.xs },
     placeholder: {
-      fontSize: theme.font.caption,
-      lineHeight: theme.lineHeight.caption,
+      ...theme.typography.description,
       color: theme.color.textMuted,
       paddingVertical: theme.space.xs,
     },
     error: {
-      fontSize: theme.font.body,
-      lineHeight: theme.lineHeight.body,
+      ...theme.typography.body,
       color: theme.color.danger,
     },
     streaming: {
-      fontSize: theme.font.body,
+      ...theme.typography.body,
       color: theme.color.textMuted,
     },
     pressed: { opacity: 0.7 },
@@ -632,7 +669,10 @@ const makeStyles = (theme: Theme) =>
       paddingRight: theme.space.sm,
       borderRadius: 8,
     },
-    actText: { fontSize: theme.font.meta, color: theme.color.textMuted },
+    actText: {
+      ...theme.typography.caption,
+      color: theme.color.textMuted,
+    },
     actDone: { color: theme.color.success },
   });
 

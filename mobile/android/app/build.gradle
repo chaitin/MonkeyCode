@@ -134,6 +134,11 @@ dependencies {
     // The version of react-native is set by the React Native Gradle Plugin
     implementation("com.facebook.react:react-android")
     implementation 'com.github.Dimezis:BlurView:version-2.0.4'
+    // 扫码配对：CameraX 负责预览与取帧，ML Kit 内置二维码模型（不依赖 GMS）
+    implementation "androidx.camera:camera-camera2:1.4.2"
+    implementation "androidx.camera:camera-lifecycle:1.4.2"
+    implementation "androidx.camera:camera-view:1.4.2"
+    implementation "com.google.mlkit:barcode-scanning:17.3.0"
 
     if (hermesEnabled.toBoolean()) {
         implementation("com.facebook.react:hermes-android")

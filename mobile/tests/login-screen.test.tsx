@@ -7,8 +7,9 @@
 
 // 登录页用 useSafeAreaInsets 自己排版；测试里没有 SafeAreaProvider，
 // 用官方 mock 提供 0 inset 的默认值。
-jest.mock('react-native-safe-area-context', () =>
-  require('react-native-safe-area-context/jest/mock').default,
+jest.mock(
+  'react-native-safe-area-context',
+  () => require('react-native-safe-area-context/jest/mock').default,
 );
 
 import React from 'react';
@@ -99,7 +100,17 @@ async function render(
       <LoginScreen service={service} onSignedIn={onSignedIn} />,
     );
   });
-  return tree as unknown as ReactTestRenderer.ReactTestRenderer;
+  const result = tree as unknown as ReactTestRenderer.ReactTestRenderer;
+  const entry = result.root.findAll(
+    node =>
+      node.props.testID === 'login-scan-login' &&
+      typeof node.props.onLongPress === 'function',
+  )[0];
+  if (entry)
+    await ReactTestRenderer.act(async () => {
+      entry.props.onLongPress();
+    });
+  return result;
 }
 
 /** 找到登录按钮并按下。 */
@@ -108,7 +119,8 @@ async function pressLogin(
 ): Promise<void> {
   const button = tree.root.find(
     node =>
-      node.props.testID === 'login-submit' && typeof node.props.onPress === 'function',
+      node.props.testID === 'login-submit' &&
+      typeof node.props.onPress === 'function',
   );
   await ReactTestRenderer.act(async () => {
     await button.props.onPress();
@@ -133,8 +145,9 @@ describe('LoginScreen', () => {
 
   it('登录成功后回调 onSignedIn，不显示错误', async () => {
     const seen: AuthSession[] = [];
-    const tree = await render(fakeService(async () => SESSION), s =>
-      seen.push(s),
+    const tree = await render(
+      fakeService(async () => SESSION),
+      s => seen.push(s),
     );
 
     await pressLogin(tree);
@@ -204,7 +217,9 @@ describe('LoginScreen', () => {
     // 失败后按钮保持「登录」，错误原因在下方说明里 —— 文案本身已经带了
     // 「请重新登录」，再把按钮改成「重试」是重复信息。
     expect(all).toContain('请重新登录');
-    expect(tree.root.findAllByProps({ testID: 'login-error' }).length).toBeGreaterThan(0);
+    expect(
+      tree.root.findAllByProps({ testID: 'login-error' }).length,
+    ).toBeGreaterThan(0);
   });
 
   it('网络错误映射成可读文案，而不是错误码', async () => {

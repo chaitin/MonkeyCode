@@ -20,7 +20,7 @@ import { Icon, type IconName } from '../ui/Icon';
 import { FrostedPanel } from './FrostedPanel';
 import { IconGlyph } from '../ui/IconGlyph';
 import { dockBottomPadding } from '../ui/dock-spacing';
-import { monoFont, type Theme } from '../ui/theme';
+import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 
 export interface SelectionBarProps {
@@ -68,9 +68,12 @@ function Action({
       onPress={onPress}
       style={({ pressed }) => [
         styles.action,
-        pressed && !disabled && (danger ? styles.actionDangerPressed : styles.actionPressed),
+        pressed &&
+          !disabled &&
+          (danger ? styles.actionDangerPressed : styles.actionPressed),
         disabled && styles.actionDisabled,
-      ]}>
+      ]}
+    >
       <Icon name={icon} size={21} color={tone} strokeWidth={1.8} />
       {/*
         带文字：只有一个图标时，归档盒和垃圾桶在 20dp 下很容易被认成
@@ -100,14 +103,22 @@ export function SelectionBar({
       pointerEvents="box-none"
       style={[
         styles.root,
-        { paddingBottom: dockBottomPadding(insets.bottom, undefined, theme.dock) },
-      ]}>
+        {
+          paddingBottom: dockBottomPadding(
+            insets.bottom,
+            undefined,
+            theme.dock,
+          ),
+        },
+      ]}
+    >
       <View style={styles.row}>
         <FrostedPanel
           testID="selection-bar-glass"
           radius={theme.radius.pill}
           tint={theme.color.dockGlass}
-          style={styles.bar}>
+          style={styles.bar}
+        >
           <View pointerEvents="none" style={styles.sheen} />
           <Action
             testID="selection-archive"
@@ -140,7 +151,8 @@ export function SelectionBar({
           testID="selection-exit-glass"
           radius={theme.dock.height / 2}
           tint={theme.color.dockGlass}
-          style={styles.exit}>
+          style={styles.exit}
+        >
           <HapticPressable
             testID="selection-exit"
             accessibilityRole="button"
@@ -149,13 +161,18 @@ export function SelectionBar({
             style={({ pressed }) => [
               styles.exitHit,
               pressed && styles.exitPressed,
-            ]}>
+            ]}
+          >
             {/*
               用字体字形画叉，不用 Icon 的两根旋转细条：旋转的 View 在
               Android 上会被 elevation 的阴影层带出一圈多边形边（真机看到的是
               「一个白八角形里一个叉」）。字体字形没有这个副作用，粗细也更匀。
             */}
-            <IconGlyph name="close" size={20} color={theme.color.textSecondary} />
+            <IconGlyph
+              name="close"
+              size={20}
+              color={theme.color.textSecondary}
+            />
           </HapticPressable>
         </FrostedPanel>
       </View>
@@ -195,7 +212,9 @@ const makeStyles = (theme: Theme) =>
       height: StyleSheet.hairlineWidth * 2,
       borderRadius: theme.radius.pill,
       backgroundColor:
-        theme.mode === 'dark' ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.75)',
+        theme.mode === 'dark'
+          ? 'rgba(255,255,255,0.22)'
+          : 'rgba(255,255,255,0.75)',
     },
     /*
       图标在上、文字在下：与底部导航的两个 tab 同一套语言
@@ -212,9 +231,7 @@ const makeStyles = (theme: Theme) =>
       borderRadius: theme.radius.pill,
     },
     actionLabel: {
-      fontSize: theme.font.micro,
-      fontWeight: theme.weight.medium,
-      letterSpacing: -0.11,
+      ...theme.typography.label,
       // 关掉字体默认的上下留白，否则文字会被推到胶囊底边外
       includeFontPadding: false,
     },
@@ -225,14 +242,11 @@ const makeStyles = (theme: Theme) =>
       flex: 1,
       minWidth: 0,
       textAlign: 'center',
-      fontSize: theme.font.tiny,
-      letterSpacing: -0.1,
+      ...theme.typography.description,
       color: theme.color.textSecondary,
     },
     countNumber: {
-      fontFamily: monoFont,
-      fontSize: theme.font.caption,
-      fontWeight: theme.weight.semibold,
+      ...theme.typography.label,
       color: theme.color.text,
     },
     exit: {

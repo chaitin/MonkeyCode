@@ -10,8 +10,17 @@ import {
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import type { Route } from '../../App';
 import { haptic } from '../lib/haptics';
-import { ROUTE_DEPTH } from './page-transition';
-import { navigationOperation, routeIdentity } from './native-navigation';
+import {
+  ROUTE_DEPTH,
+  isSettingsRoute,
+  isAccountManagementRoute,
+} from './page-transition';
+import {
+  navigationOperation,
+  navigationScreenName,
+  routeIdentity,
+  sheetKind,
+} from './native-navigation';
 import { useTheme } from './ThemeProvider';
 import { useIsFocused } from '@react-navigation/native';
 import { HeaderEffectsContext } from './header-effects';
@@ -20,11 +29,23 @@ import { HarmonyPageNavigator } from './HarmonyPageNavigator';
 import { harmonyNativeNavigation } from './harmony-native-navigation';
 
 const Stack = createNativeStackNavigator<ParamListBase>();
-const names = Object.keys(ROUTE_DEPTH);
+const names = Object.keys(ROUTE_DEPTH).filter(
+  name => name !== 'chat' && name !== 'newTask',
+);
 
-function SceneEffects({ transitioning, children }: { transitioning: boolean; children: React.ReactNode }) {
+function SceneEffects({
+  transitioning,
+  children,
+}: {
+  transitioning: boolean;
+  children: React.ReactNode;
+}) {
   const focused = useIsFocused();
-  return <HeaderEffectsContext.Provider value={focused && !transitioning}>{children}</HeaderEffectsContext.Provider>;
+  return (
+    <HeaderEffectsContext.Provider value={focused && !transitioning}>
+      {children}
+    </HeaderEffectsContext.Provider>
+  );
 }
 
 /**
@@ -89,15 +110,17 @@ function LegacyRouteNavigator({
     if (operation.type === 'reset') {
       navigation.resetRoot({
         index: 0,
-        routes: [{ name: route.name, params: route }],
+        routes: [{ name: navigationScreenName(route), params: route }],
       });
     } else if (operation.type === 'params') {
-      navigation.setParams(route);
+      navigation.replaceParams(route);
     } else if (operation.type === 'pop') {
       navigation.dispatch(StackActions.pop(operation.count));
-      navigation.setParams(route);
+      navigation.replaceParams(route);
     } else {
-      navigation.dispatch(StackActions[operation.type](route.name, route));
+      navigation.dispatch(
+        StackActions[operation.type](navigationScreenName(route), route),
+      );
     }
     syncing.current = false;
   }, [navigation, ready, route]);
@@ -106,7 +129,8 @@ function LegacyRouteNavigator({
     if (syncing.current) return;
     const current = navigation.getCurrentRoute()?.params as Route | undefined;
     if (pendingRoute.current !== null) {
-      if (JSON.stringify(current) === pendingRoute.current) pendingRoute.current = null;
+      if (JSON.stringify(current) === pendingRoute.current)
+        pendingRoute.current = null;
       // 这是对程序跳转的确认，不是用户返回；旧的异步通知更不能回写 App。
       return;
     }
@@ -128,7 +152,10 @@ function LegacyRouteNavigator({
   */
   if (simple) {
     return (
-      <View style={[styles.simple, { backgroundColor: theme.color.bg }]} testID="simple-stack">
+      <View
+        style={[styles.simple, { backgroundColor: theme.color.bg }]}
+        testID="simple-stack"
+      >
         {renderScene(route)}
       </View>
     );
@@ -145,7 +172,7 @@ function LegacyRouteNavigator({
           transitionStart: () => setTransitioning(true),
           transitionEnd: () => setTransitioning(false),
         }}
-        initialRouteName={initial.name}
+        initialRouteName={navigationScreenName(initial)}
         // 鸿蒙扩展：不再由原生页面随键盘缩小，继续交给 App 的统一 inset。
         {...((Platform.OS as string) === 'harmony'
           ? { isPreventKeyboardPopUp: true }
@@ -162,9 +189,11 @@ function LegacyRouteNavigator({
           <Stack.Screen
             key={name}
             name={name}
-            initialParams={name === initial.name ? initial : { name }}
+            initialParams={
+              name === navigationScreenName(initial) ? initial : { name }
+            }
             getId={({ params }) => routeIdentity(params as Route)}
-            options={
+            options={({ route: screenRoute }) =>
               name === 'sheet'
                 ? {
                     /*
@@ -174,32 +203,47 @@ function LegacyRouteNavigator({
                         Android 是 Material BottomSheetBehaviour，两端的拖动与退场
                         都由系统做，比自绘的 translateY 跟手。
                       - 默认推入方向是横向，与「从下滑上来」不符，所以显式声明滑动方向。
-                      - detents 只留一档：这两张表的条目数量从几条到十几条，
-                        不需要多档高度，一档铺满内容更好读。
+                      - 设备、模型列表按内容高度展开；授权浏览器保留独立的阅读视口。
                     */
                     presentation: 'formSheet' as const,
-                    sheetAllowedDetents: [0.92] as number[],
+                    sheetAllowedDetents:
+                      sheetKind(screenRoute.params as Route) === 'webauth'
+                        ? [0.92]
+                        : ('fitToContents' as const),
+                    sheetExpandsWhenScrolledToEdge: false,
                     sheetGrabberVisible: true,
-                    sheetCornerRadius: 18,
-                    animation: motionReduced ? ('none' as const) : ('slide_from_bottom' as const),
-                    contentStyle: { backgroundColor: theme.color.bgSubtle },
+                    // UIKit selects the device-appropriate continuous corner radius.
+                    // A fixed 18pt radius makes the bottom corners too square on iPhone.
+                    sheetCornerRadius: -1,
+                    animation: motionReduced
+                      ? ('none' as const)
+                      : ('slide_from_bottom' as const),
+                    contentStyle: {
+                      backgroundColor: theme.color.bgSubtle,
+                      // UIKit's grabber overlays the content; reserve room below it.
+                      paddingTop: Platform.OS === 'ios' ? 16 : 0,
+                    },
                   }
-                : [
-                      'tasks',
-                      'projects',
-                      'settings',
-                      'accounts',
-                      'noDevice',
-                    ].includes(name)
-                  ? { animation: motionReduced ? 'none' : 'fade' }
-                  : undefined
+                : name === 'tasks'
+                ? { animation: 'none', gestureEnabled: false }
+                : isSettingsRoute(screenRoute.params as Route) ||
+                  isAccountManagementRoute(screenRoute.params as Route)
+                ? {
+                    presentation: 'card',
+                    animation: motionReduced ? 'none' : 'slide_from_right',
+                    gestureDirection: 'horizontal',
+                    gestureEnabled: gesturesEnabled,
+                  }
+                : ['projects', 'accounts', 'noDevice'].includes(name)
+                ? { animation: motionReduced ? 'none' : 'fade' }
+                : {}
             }
           >
-            {({ route: screenRoute }) =>
+            {({ route: screenRoute }) => (
               <SceneEffects transitioning={transitioning}>
                 {renderScene(screenRoute.params as Route)}
               </SceneEffects>
-            }
+            )}
           </Stack.Screen>
         ))}
       </Stack.Navigator>
@@ -212,9 +256,14 @@ const styles = StyleSheet.create({
   simple: { flex: 1 },
 });
 
-export function RouteNavigator(props: React.ComponentProps<typeof LegacyRouteNavigator>) {
+export function RouteNavigator(
+  props: React.ComponentProps<typeof LegacyRouteNavigator>,
+) {
   if (harmonyNativeNavigation) return <HarmonyPageNavigator {...props} />;
-  return Platform.OS === 'android' && NativeModules.NativePageTrial?.enabled === true
-    ? <AndroidPageNavigator {...props} />
-    : <LegacyRouteNavigator {...props} />;
+  return Platform.OS === 'android' &&
+    NativeModules.NativePageTrial?.enabled === true ? (
+    <AndroidPageNavigator {...props} />
+  ) : (
+    <LegacyRouteNavigator {...props} />
+  );
 }

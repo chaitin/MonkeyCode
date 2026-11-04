@@ -10,7 +10,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { HapticPressable } from '../ui/HapticPressable';
 
 import { hostKeyOf } from '../lib/accounts';
-import { monoFont, type Theme } from '../ui/theme';
+import { type Theme } from '../ui/theme';
 import { useStyles } from '../ui/ThemeProvider';
 
 export interface AuthWaitCardProps {
@@ -83,115 +83,112 @@ export function AuthWaitCard({
   );
 }
 
-const makeStyles = (theme: Theme) => StyleSheet.create({
-  card: {
-    paddingVertical: theme.space.md,
-    paddingHorizontal: theme.space.lg - 6,
-    backgroundColor: theme.color.card,
-    borderRadius: theme.radius.card,
-  },
-  head: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: theme.space.sm,
-  },
-  kicker: {
-    fontSize: theme.font.meta,
-    color: theme.color.textMuted,
-    flexShrink: 0,
-  },
-  host: {
-    flexShrink: 1,
-    fontSize: theme.font.meta,
-    fontFamily: monoFont,
-    color: theme.color.textSecondary,
-  },
-  window: {
-    marginTop: theme.space.md,
-    borderRadius: theme.radius.md,
-    overflow: 'hidden',
-    borderWidth: theme.hairline,
-    borderColor: theme.color.border,
-    backgroundColor: theme.color.bgPressed,
-  },
-  windowBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    height: 24,
-    paddingHorizontal: theme.space.sm,
-    borderBottomWidth: theme.hairline,
-    borderBottomColor: theme.color.border,
-  },
-  trafficDot: {
-    width: 6,
-    height: 6,
-    borderRadius: theme.radius.pill,
-    backgroundColor: theme.color.textMuted,
-  },
-  trafficDotDim: { backgroundColor: theme.color.borderStrong },
-  trafficDotFaint: { backgroundColor: theme.color.textFaint },
-  windowTitle: {
-    flex: 1,
-    height: 6,
-    marginLeft: theme.space.xs,
-    borderRadius: theme.radius.pill,
-    backgroundColor: theme.color.border,
-  },
-  windowBody: {
-    padding: theme.space.gap,
-    gap: theme.space.sm,
-  },
-  line: {
-    height: 7,
-    borderRadius: theme.radius.pill,
-    backgroundColor: theme.color.border,
-  },
-  lineWide: { width: '72%' },
-  lineMedium: { width: '54%' },
-  lineShort: { width: '38%' },
-  body: {
-    marginTop: theme.space.md,
-    fontSize: theme.font.caption,
-    lineHeight: theme.lineHeight.caption,
-    color: theme.color.textSecondary,
-  },
-  bodyStrong: {
-    fontWeight: theme.weight.semibold,
-    color: theme.color.text,
-  },
-  bodySecondary: {
-    marginTop: theme.space.xs,
-    fontSize: theme.font.tiny,
-    lineHeight: theme.lineHeight.caption,
-    color: theme.color.textMuted,
-  },
-  divider: {
-    marginTop: theme.space.md,
-    marginBottom: theme.space.sm,
-    borderTopWidth: theme.hairline,
-    borderTopColor: theme.color.border,
-    borderStyle: 'dashed',
-  },
-  footer: {
-    fontSize: theme.font.meta,
-    lineHeight: theme.lineHeight.caption,
-    color: theme.color.textFaint,
-  },
-  cancel: {
-    marginTop: theme.space.md,
-    height: 44,
-    borderRadius: theme.radius.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: theme.hairline,
-    borderColor: theme.color.borderStrong,
-  },
-  cancelText: {
-    fontSize: theme.font.caption,
-    color: theme.color.textSecondary,
-  },
-  pressed: { opacity: 0.72 },
-});
+const makeStyles = (theme: Theme) =>
+  StyleSheet.create({
+    card: {
+      paddingVertical: theme.space.md,
+      paddingHorizontal: theme.space.lg - 6,
+      backgroundColor: theme.color.card,
+      borderRadius: theme.radius.card,
+    },
+    head: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: theme.space.sm,
+    },
+    kicker: {
+      ...theme.typography.section,
+      color: theme.color.textMuted,
+      flexShrink: 0,
+    },
+    host: {
+      flexShrink: 1,
+      ...theme.typography.codeCaption,
+      color: theme.color.textSecondary,
+    },
+    window: {
+      marginTop: theme.space.md,
+      borderRadius: theme.radius.md,
+      overflow: 'hidden',
+      borderWidth: theme.hairline,
+      borderColor: theme.color.border,
+      backgroundColor: theme.color.bgPressed,
+    },
+    windowBar: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      height: 24,
+      paddingHorizontal: theme.space.sm,
+      borderBottomWidth: 0,
+      borderBottomColor: theme.color.border,
+    },
+    trafficDot: {
+      width: 6,
+      height: 6,
+      borderRadius: theme.radius.pill,
+      backgroundColor: theme.color.textMuted,
+    },
+    trafficDotDim: { backgroundColor: theme.color.borderStrong },
+    trafficDotFaint: { backgroundColor: theme.color.textFaint },
+    windowTitle: {
+      flex: 1,
+      height: 6,
+      marginLeft: theme.space.xs,
+      borderRadius: theme.radius.pill,
+      backgroundColor: theme.color.border,
+    },
+    windowBody: {
+      padding: theme.space.gap,
+      gap: theme.space.sm,
+    },
+    line: {
+      height: 7,
+      borderRadius: theme.radius.pill,
+      backgroundColor: theme.color.border,
+    },
+    lineWide: { width: '72%' },
+    lineMedium: { width: '54%' },
+    lineShort: { width: '38%' },
+    body: {
+      marginTop: theme.space.md,
+      ...theme.typography.description,
+      color: theme.color.textSecondary,
+    },
+    bodyStrong: {
+      ...theme.typography.emphasis,
+      color: theme.color.text,
+    },
+    bodySecondary: {
+      marginTop: theme.space.xs,
+      ...theme.typography.description,
+      color: theme.color.textMuted,
+    },
+    divider: {
+      marginTop: theme.space.md,
+      marginBottom: theme.space.sm,
+      borderTopWidth: 0,
+      borderTopColor: theme.color.border,
+      borderStyle: 'dashed',
+    },
+    footer: {
+      ...theme.typography.caption,
+      color: theme.color.textFaint,
+    },
+    cancel: {
+      marginTop: theme.space.md,
+      height: 44,
+      borderRadius: theme.radius.md,
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderWidth: theme.hairline,
+      borderColor: theme.color.borderStrong,
+    },
+    cancelText: {
+      ...theme.typography.label,
+      color: theme.color.textSecondary,
+    },
+    pressed: { opacity: 0.72 },
+  });
 
 export default AuthWaitCard;

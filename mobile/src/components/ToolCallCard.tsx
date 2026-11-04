@@ -9,7 +9,7 @@ import React, { useCallback, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { HapticPressable } from '../ui/HapticPressable';
 
-import { monoFont, type Theme } from '../ui/theme';
+import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 import { Icon } from '../ui/Icon';
 import type { ToolCallDetail } from '../types';
@@ -34,13 +34,29 @@ function StatusIcon({
   const theme = useTheme();
   const styles = useStyles(makeStyles);
   if (status === 'completed') {
-    return <Icon name="check" size={11} color={theme.color.success} strokeWidth={1.8} />;
+    return (
+      <Icon
+        name="check"
+        size={11}
+        color={theme.color.success}
+        strokeWidth={1.8}
+      />
+    );
   }
   if (status === 'failed') {
-    return <Icon name="close" size={10} color={theme.color.danger} strokeWidth={1.8} />;
+    return (
+      <Icon
+        name="close"
+        size={10}
+        color={theme.color.danger}
+        strokeWidth={1.8}
+      />
+    );
   }
   // 运行中与等待中都画成空心点：不引动画，避免长列表里几十个旋转同时跑
-  return <View style={[styles.statusDot, { borderColor: theme.color.warning }]} />;
+  return (
+    <View style={[styles.statusDot, { borderColor: theme.color.warning }]} />
+  );
 }
 
 /** 参数与输出的序列化：字符串原样，其余 JSON 化，超长截断避免撑爆屏幕。 */
@@ -91,7 +107,8 @@ export function ToolCallCard({
       accessibilityLabel={`${detail.name}，${STATUS_TEXT[detail.status]}`}
       testID={`tool-call-${detail.id}`}
       onPress={hasDetail ? toggle : undefined}
-      style={styles.row}>
+      style={styles.row}
+    >
       <View style={styles.head}>
         <View style={styles.icon}>
           <StatusIcon status={detail.status} />
@@ -106,7 +123,10 @@ export function ToolCallCard({
         ) : null}
         <Text style={styles.status}>{STATUS_TEXT[detail.status]}</Text>
         {durationMs !== undefined ? (
-          <Text style={styles.duration}>{`${Math.max(1, Math.round(durationMs / 1000))}s`}</Text>
+          <Text style={styles.duration}>{`${Math.max(
+            1,
+            Math.round(durationMs / 1000),
+          )}s`}</Text>
         ) : null}
       </View>
 
@@ -148,19 +168,17 @@ const makeStyles = (theme: Theme) =>
     name: {
       flexShrink: 0,
       maxWidth: '45%',
-      fontFamily: monoFont,
-      fontSize: theme.font.micro + 0.5,
+      ...theme.typography.code,
       color: theme.color.textSecondary,
     },
     arg: {
       flex: 1,
-      fontFamily: monoFont,
-      fontSize: theme.font.micro + 0.5,
+      ...theme.typography.code,
       color: theme.color.textMuted,
     },
     status: {
       marginLeft: 'auto',
-      fontSize: theme.font.micro,
+      ...theme.typography.caption,
       color: theme.color.textFaint,
     },
     statusDot: {
@@ -171,8 +189,7 @@ const makeStyles = (theme: Theme) =>
       backgroundColor: 'transparent',
     },
     duration: {
-      fontFamily: monoFont,
-      fontSize: theme.font.micro,
+      ...theme.typography.caption,
       color: theme.color.textFaint,
     },
     detail: {
@@ -180,14 +197,12 @@ const makeStyles = (theme: Theme) =>
       paddingLeft: theme.space.md,
     },
     label: {
-      fontSize: theme.font.micro,
+      ...theme.typography.section,
       color: theme.color.textMuted,
       marginTop: theme.space.xs,
     },
     mono: {
-      fontFamily: monoFont,
-      fontSize: theme.font.caption,
-      lineHeight: theme.font.caption + 7,
+      ...theme.typography.code,
       color: theme.color.textSecondary,
     },
   });

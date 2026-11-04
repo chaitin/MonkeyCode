@@ -179,31 +179,6 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
-		A1B2C3D4000000000000000B /* Generate versioned launch screen */ = {
-			isa = PBXShellScriptBuildPhase;
-			alwaysOutOfDate = 1;
-			buildActionMask = 2147483647;
-			files = ();
-			inputPaths = (
-				"$(SRCROOT)/../scripts/build-ios-launch.mjs",
-				"$(SRCROOT)/MonkeyAI/Base.lproj/MonkeySplashScreen.storyboard",
-				"$(SRCROOT)/MonkeyAI/zh-Hans.lproj/MonkeySplashScreen.strings",
-				"$(SRCROOT)/MonkeyAI/zh-Hant.lproj/MonkeySplashScreen.strings",
-				"$(SRCROOT)/.xcode.env",
-				"$(SRCROOT)/.xcode.env.local",
-			);
-			name = "Generate versioned launch screen";
-			outputPaths = (
-				"$(DERIVED_FILE_DIR)/MonkeySplashScreen.storyboard",
-				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Base.lproj/MonkeySplashScreen.storyboardc",
-				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/zh-Hans.lproj/MonkeySplashScreen.strings",
-				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/zh-Hant.lproj/MonkeySplashScreen.strings",
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-			shellPath = /bin/sh;
-			shellScript = "set -e\n. \"$REACT_NATIVE_PATH/scripts/xcode/with-environment.sh\"\n\"$NODE_BINARY\" \"$SRCROOT/../scripts/build-ios-launch.mjs\"\n";
-		};
-
 		00DD1BFF1BD5951E006B06BC /* Bundle React Native code and images */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
@@ -229,18 +204,39 @@
 			inputFileListPaths = (
 				"${PODS_ROOT}/Target Support Files/Pods-MonkeyAI/Pods-MonkeyAI-frameworks-${CONFIGURATION}-input-files.xcfilelist",
 			);
-			inputPaths = (
-			);
 			name = "[CP] Embed Pods Frameworks";
 			outputFileListPaths = (
 				"${PODS_ROOT}/Target Support Files/Pods-MonkeyAI/Pods-MonkeyAI-frameworks-${CONFIGURATION}-output-files.xcfilelist",
-			);
-			outputPaths = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
 			shellScript = "\"${PODS_ROOT}/Target Support Files/Pods-MonkeyAI/Pods-MonkeyAI-frameworks.sh\"\n";
 			showEnvVarsInLog = 0;
+		};
+		A1B2C3D4000000000000000B /* Generate versioned launch screen */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+				"$(SRCROOT)/../scripts/build-ios-launch.mjs",
+				"$(SRCROOT)/MonkeyAI/Base.lproj/MonkeySplashScreen.storyboard",
+				"$(SRCROOT)/MonkeyAI/zh-Hans.lproj/MonkeySplashScreen.strings",
+				"$(SRCROOT)/MonkeyAI/zh-Hant.lproj/MonkeySplashScreen.strings",
+				"$(SRCROOT)/.xcode.env",
+				"$(SRCROOT)/.xcode.env.local",
+			);
+			name = "Generate versioned launch screen";
+			outputPaths = (
+				"$(DERIVED_FILE_DIR)/MonkeySplashScreen.storyboard",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Base.lproj/MonkeySplashScreen.storyboardc",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/zh-Hans.lproj/MonkeySplashScreen.strings",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/zh-Hant.lproj/MonkeySplashScreen.strings",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -e\n. \"$REACT_NATIVE_PATH/scripts/xcode/with-environment.sh\"\n\"$NODE_BINARY\" \"$SRCROOT/../scripts/build-ios-launch.mjs\"\n";
 		};
 		C38B50BA6285516D6DCD4F65 /* [CP] Check Pods Manifest.lock */ = {
 			isa = PBXShellScriptBuildPhase;
@@ -272,13 +268,9 @@
 			inputFileListPaths = (
 				"${PODS_ROOT}/Target Support Files/Pods-MonkeyAI/Pods-MonkeyAI-resources-${CONFIGURATION}-input-files.xcfilelist",
 			);
-			inputPaths = (
-			);
 			name = "[CP] Copy Pods Resources";
 			outputFileListPaths = (
 				"${PODS_ROOT}/Target Support Files/Pods-MonkeyAI/Pods-MonkeyAI-resources-${CONFIGURATION}-output-files.xcfilelist",
-			);
-			outputPaths = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;

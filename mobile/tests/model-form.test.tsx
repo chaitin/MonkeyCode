@@ -11,8 +11,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest'),
 );
-jest.mock('react-native-safe-area-context', () =>
-  require('react-native-safe-area-context/jest/mock').default,
+jest.mock(
+  'react-native-safe-area-context',
+  () => require('react-native-safe-area-context/jest/mock').default,
 );
 
 const mockSaveModel = jest.fn();
@@ -138,7 +139,7 @@ describe('模型表单的单位与档位', () => {
     expect(mockSaveModel.mock.calls[0][1].maxOutputTokens).toBe(32_000);
   });
 
-  it('上下文为 0 时提交被拦下，不写服务端', async () => {
+  it('上下文为 0 时在字段旁显示错误，修正后允许保存', async () => {
     const tree = await render();
     await fillRequired(tree);
     await ReactTestRenderer.act(async () => {
@@ -149,5 +150,16 @@ describe('模型表单的单位与档位', () => {
       await flush();
     });
     expect(mockSaveModel).not.toHaveBeenCalled();
+    expect(texts(tree)).toContain('上下文窗口必须大于 0');
+    await ReactTestRenderer.act(async () => {
+      byTestID(tree, 'model-form-context').props.onChangeText('128');
+    });
+    expect(texts(tree)).not.toContain('上下文窗口必须大于 0');
+    await ReactTestRenderer.act(async () => {
+      byTestID(tree, 'model-form-save').props.onPress();
+      await flush();
+    });
+    expect(mockSaveModel).toHaveBeenCalledTimes(1);
+    expect(mockSaveModel.mock.calls[0][1].contextWindow).toBe(128_000);
   });
 });

@@ -19,8 +19,8 @@ export interface AvatarProps {
   size?: number;
   /**
    * 配色。只影响「无头像图」时的首字块。
-    * light / dark：与页面底色相反的姓名首字块。
-    * primary：纯黑/纯白反色底（设置页身份卡）。
+   * light / dark：与页面底色相反的姓名首字块。
+   * primary：纯黑/纯白反色底（设置页身份卡）。
    *
    * primary 之前是「主题色实心底 + 反白字」，名次看着像一块色斑：
    * 主题色一变整块变成蓝/紫/土黄，比姓名还抢眼。反过来用纯黑白打底、
@@ -102,13 +102,13 @@ export function Avatar({
       ? styles.fallbackSolidDark
       : styles.fallbackSolidLight
     : dark
-      ? styles.fallbackDark
-      : styles.fallbackLight;
+    ? styles.fallbackDark
+    : styles.fallbackLight;
   const textColor = solid
     ? styles.textPrimary
     : dark
-      ? styles.textDark
-      : styles.textLight;
+    ? styles.textDark
+    : styles.textLight;
 
   return (
     <View
@@ -118,7 +118,8 @@ export function Avatar({
         box,
         background,
         highlighted && styles.fallbackHighlighted,
-      ]}>
+      ]}
+    >
       <Text
         style={[
           styles.text,
@@ -126,33 +127,35 @@ export function Avatar({
           textColor,
           // 浅色实心底上的文字要翻深，否则白底白字像没加载出来
           highlighted && styles.textHighlighted,
-        ]}>
+        ]}
+      >
         {initial}
       </Text>
     </View>
   );
 }
 
-const makeStyles = (theme: Theme) => StyleSheet.create({
-  image: { backgroundColor: theme.color.text },
-  imageDark: { backgroundColor: theme.color.text },
-  fallback: { alignItems: 'center', justifyContent: 'center' },
-  fallbackLight: { backgroundColor: theme.color.text },
-  fallbackDark: {
-    backgroundColor: theme.color.text,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: theme.color.onDarkBorder,
-  },
-  /** 纯黑 / 纯白底：与主题色首字形成最大对比，且不随主题色变成一块色斑 */
-  fallbackSolidDark: { backgroundColor: '#ffffff' },
-  fallbackSolidLight: { backgroundColor: '#000000' },
-  fallbackHighlighted: { backgroundColor: theme.color.onDark },
-  text: { fontWeight: theme.weight.semibold },
-  /** 纯黑白底上的字用主题色：色只落在首字上，做点缀 */
-  textPrimary: { color: theme.mode === 'dark' ? '#000000' : '#ffffff' },
-  textLight: { color: theme.color.bg },
-  textDark: { color: theme.color.bg },
-  textHighlighted: { color: theme.color.text },
-});
+const makeStyles = (theme: Theme) =>
+  StyleSheet.create({
+    image: { backgroundColor: theme.color.text },
+    imageDark: { backgroundColor: theme.color.text },
+    fallback: { alignItems: 'center', justifyContent: 'center' },
+    fallbackLight: { backgroundColor: theme.color.text },
+    fallbackDark: {
+      backgroundColor: theme.color.text,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: theme.color.onDarkBorder,
+    },
+    /** 纯黑 / 纯白底：与主题色首字形成最大对比，且不随主题色变成一块色斑 */
+    fallbackSolidDark: { backgroundColor: '#ffffff' },
+    fallbackSolidLight: { backgroundColor: '#000000' },
+    fallbackHighlighted: { backgroundColor: theme.color.onDark },
+    text: { fontWeight: theme.weight.semibold },
+    /** 纯黑白底上的字用主题色：色只落在首字上，做点缀 */
+    textPrimary: { color: theme.mode === 'dark' ? '#000000' : '#ffffff' },
+    textLight: { color: theme.color.bg },
+    textDark: { color: theme.color.bg },
+    textHighlighted: { color: theme.color.text },
+  });
 
 export default Avatar;

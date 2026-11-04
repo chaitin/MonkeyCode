@@ -130,8 +130,14 @@ export function AccountMenu({
     [onClose, onManageAccounts, onSwitched, pendingKey],
   );
 
-  const others = useMemo(() => accounts.filter(account => !account.isCurrent), [accounts]);
-  const current = useMemo(() => accounts.find(account => account.isCurrent), [accounts]);
+  const others = useMemo(
+    () => accounts.filter(account => !account.isCurrent),
+    [accounts],
+  );
+  const current = useMemo(
+    () => accounts.find(account => account.isCurrent),
+    [accounts],
+  );
   const busy = pendingKey !== null;
 
   return (
@@ -149,12 +155,21 @@ export function AccountMenu({
             onClose();
             onManageAccounts();
           }}
-          style={({ pressed }) => [styles.action, pressed && styles.actionPressed]}>
+          style={({ pressed }) => [
+            styles.action,
+            pressed && styles.actionPressed,
+          ]}
+        >
           <Icon name="server" size={15} color={theme.color.onDarkMuted} />
           <Text style={styles.actionText}>管理账号</Text>
-          <Icon name="chevron-right" size={14} color={theme.color.onDarkFaint} />
+          <Icon
+            name="chevron-right"
+            size={14}
+            color={theme.color.onDarkFaint}
+          />
         </HapticPressable>
-      }>
+      }
+    >
       {!loaded ? (
         <View style={styles.loading}>
           <ActivityIndicator size="small" color={theme.color.onDarkMuted} />
@@ -193,7 +208,12 @@ export function AccountMenu({
             title={account.userName}
             subtitle={hostKeyOf(account.serverUrl)}
             subtitleMono
-            leading={<MenuAvatar name={account.userName} avatarUrl={account.avatarUrl} />}
+            leading={
+              <MenuAvatar
+                name={account.userName}
+                avatarUrl={account.avatarUrl}
+              />
+            }
             badges={
               !account.loggedIn ? (
                 <MenuBadge>已退出</MenuBadge>
@@ -202,7 +222,12 @@ export function AccountMenu({
               ) : undefined
             }
             trailing={
-              pending ? <ActivityIndicator size="small" color={theme.color.onDarkMuted} /> : null
+              pending ? (
+                <ActivityIndicator
+                  size="small"
+                  color={theme.color.onDarkMuted}
+                />
+              ) : null
             }
             disabled={busy}
             onPress={() => pick(account)}
@@ -220,33 +245,34 @@ export function AccountMenu({
   );
 }
 
-const makeStyles = (theme: Theme) => StyleSheet.create({
-  loading: { paddingVertical: theme.space.lg, alignItems: 'center' },
-  empty: {
-    paddingHorizontal: theme.space.md,
-    paddingVertical: theme.space.md,
-    fontSize: theme.font.caption,
-    color: theme.color.onDarkMuted,
-  },
-  error: {
-    paddingHorizontal: theme.space.md,
-    paddingVertical: theme.space.xs,
-    fontSize: theme.font.tiny,
-    color: theme.color.warning,
-  },
-  action: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: theme.space.sm + 2,
-    paddingHorizontal: theme.space.md,
-    paddingVertical: theme.space.sm + 2,
-  },
-  actionPressed: { backgroundColor: theme.color.onDarkSurface },
-  actionText: {
-    flex: 1,
-    fontSize: theme.font.caption,
-    color: theme.color.onDark,
-  },
-});
+const makeStyles = (theme: Theme) =>
+  StyleSheet.create({
+    loading: { paddingVertical: theme.space.lg, alignItems: 'center' },
+    empty: {
+      paddingHorizontal: theme.space.md,
+      paddingVertical: theme.space.md,
+      ...theme.typography.description,
+      color: theme.color.onDarkMuted,
+    },
+    error: {
+      paddingHorizontal: theme.space.md,
+      paddingVertical: theme.space.xs,
+      ...theme.typography.description,
+      color: theme.color.warning,
+    },
+    action: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: theme.space.sm + 2,
+      paddingHorizontal: theme.space.md,
+      paddingVertical: theme.space.sm + 2,
+    },
+    actionPressed: { backgroundColor: theme.color.onDarkSurface },
+    actionText: {
+      flex: 1,
+      ...theme.typography.label,
+      color: theme.color.onDark,
+    },
+  });
 
 export default AccountMenu;

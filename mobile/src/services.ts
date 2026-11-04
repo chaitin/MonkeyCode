@@ -68,6 +68,28 @@ export interface AuthService {
   /** 处理系统唤起的回调 URL；返回是否属于本次登录 */
   handleCallback(url: string): Promise<boolean>;
   /**
+   * 处理任意深链：OAuth 回调、配对链接或未知链接。
+   * 配对链接交给通过 setPairingHandler 注册的界面处理。
+   */
+  handleDeepLink?(url: string): Promise<boolean>;
+  /** 注册配对链接的处理者；传 null 取消注册。 */
+  setPairingHandler?(
+    handler: ((payload: import('./lib/qr-payload').PairPayload) => void) | null,
+  ): void;
+  /**
+   * 用配对换到的 token 完成登录：查询身份、落盘、切到该账号。
+   * 配对流程不走 signIn，但落盘与恢复必须和浏览器登录完全一致。
+   */
+  completePairingLogin?(input: {
+    serverUrl: string;
+    accessToken: string;
+    refreshToken: string;
+    expiresIn: number;
+    grantId?: string;
+    scopes?: string[];
+    signal?: AbortSignal;
+  }): Promise<AuthSession>;
+  /**
    * 放弃正在等待的那次登录（用户关掉授权页）。
    *
    * 可选：驱动没有中途取消能力时省略，signIn 的 Promise 会等超时。
@@ -79,7 +101,9 @@ export interface AuthService {
   current(): AuthSession | null;
   signOut(): Promise<void>;
   /** 启动时恢复登录态；backgroundRefresh 让首屏不等待令牌刷新网络请求。 */
-  restore(options?: { backgroundRefresh?: boolean }): Promise<AuthSession | null>;
+  restore(options?: {
+    backgroundRefresh?: boolean;
+  }): Promise<AuthSession | null>;
   onChange(listener: (session: AuthSession | null) => void): () => void;
 
   /** 本机已有账号，按最近使用排序。只读本地凭据，不发网络请求。 */
@@ -170,7 +194,10 @@ export interface SessionService {
    * 过期，**不要缓存**，每次展示前重签。可选：旧服务端/测试实现可缺省。
    */
   fileLink?(ref: DeviceFileRef): Promise<string>;
-  history(sessionId: string, limit?: number): Promise<{
+  history(
+    sessionId: string,
+    limit?: number,
+  ): Promise<{
     messages: ChatMessage[];
     toolCalls: Record<string, ToolCallDetail>;
     olderCursor: string | null;
@@ -178,7 +205,10 @@ export interface SessionService {
     newerCursor: string | null;
     eventSeq: number;
   }>;
-  older(sessionId: string, cursor: string): Promise<{
+  older(
+    sessionId: string,
+    cursor: string,
+  ): Promise<{
     messages: ChatMessage[];
     toolCalls: Record<string, ToolCallDetail>;
     olderCursor: string | null;
@@ -188,7 +218,10 @@ export interface SessionService {
    *
    * `newerCursor` 为 null 表示已经到最新，调用方据此停止翻页。
    */
-  newer(sessionId: string, cursor: string): Promise<{
+  newer(
+    sessionId: string,
+    cursor: string,
+  ): Promise<{
     messages: ChatMessage[];
     toolCalls: Record<string, ToolCallDetail>;
     newerCursor: string | null;

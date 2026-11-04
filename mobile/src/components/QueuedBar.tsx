@@ -21,7 +21,10 @@ export interface QueuedBarProps {
   onRemove(id: string): void;
 }
 
-export function QueuedBar({ items, onRemove }: QueuedBarProps): React.JSX.Element | null {
+export function QueuedBar({
+  items,
+  onRemove,
+}: QueuedBarProps): React.JSX.Element | null {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
   if (!items || items.length === 0) return null;
@@ -30,7 +33,11 @@ export function QueuedBar({ items, onRemove }: QueuedBarProps): React.JSX.Elemen
     <View style={styles.bar} testID="queued-bar">
       <Text style={styles.head}>{`排队中 · ${items.length} 条`}</Text>
       {items.map((item, index) => (
-        <View key={item.id} style={styles.row} testID={`queued-item-${item.id}`}>
+        <View
+          key={item.id}
+          style={styles.row}
+          testID={`queued-item-${item.id}`}
+        >
           <Text style={styles.order}>{`${index + 1}`}</Text>
           <Text numberOfLines={1} style={styles.text}>
             {item.text}
@@ -41,8 +48,14 @@ export function QueuedBar({ items, onRemove }: QueuedBarProps): React.JSX.Elemen
             testID={`queued-remove-${item.id}`}
             onPress={() => onRemove(item.id)}
             hitSlop={6}
-            style={({ pressed }) => [styles.remove, pressed && styles.pressed]}>
-            <Icon name="close" size={11} color={theme.color.textMuted} strokeWidth={2} />
+            style={({ pressed }) => [styles.remove, pressed && styles.pressed]}
+          >
+            <Icon
+              name="close"
+              size={11}
+              color={theme.color.textMuted}
+              strokeWidth={2}
+            />
           </HapticPressable>
         </View>
       ))}
@@ -57,7 +70,7 @@ const makeStyles = (theme: Theme) =>
       marginBottom: theme.space.sm,
     },
     head: {
-      fontSize: theme.font.tiny,
+      ...theme.typography.section,
       color: theme.color.textMuted,
     },
     row: {
@@ -72,12 +85,12 @@ const makeStyles = (theme: Theme) =>
       borderColor: theme.color.border,
     },
     order: {
-      fontSize: theme.font.tiny,
+      ...theme.typography.caption,
       color: theme.color.textFaint,
     },
     text: {
       flex: 1,
-      fontSize: theme.font.caption,
+      ...theme.typography.description,
       color: theme.color.textSecondary,
     },
     remove: {

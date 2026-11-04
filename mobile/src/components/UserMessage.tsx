@@ -71,7 +71,10 @@ function UserAvatar({
  * 附件确实发出去了，只是这一层没画。工具类 part 在用户侧不会出现，
  * 仍然忽略。
  */
-export function UserMessage({ message, resolveLink }: UserMessageProps): React.JSX.Element {
+export function UserMessage({
+  message,
+  resolveLink,
+}: UserMessageProps): React.JSX.Element {
   const styles = useStyles(makeStyles);
   const role = useUserRole();
   const text = message.parts
@@ -79,8 +82,14 @@ export function UserMessage({ message, resolveLink }: UserMessageProps): React.J
     .map(part => (part.type === 'text' ? part.text : ''))
     .join('\n');
   const files = message.parts.filter(
-    (part): part is { type: 'file'; name: string; uri: string; fileRef?: DeviceFileRef } =>
-      part.type === 'file',
+    (
+      part,
+    ): part is {
+      type: 'file';
+      name: string;
+      uri: string;
+      fileRef?: DeviceFileRef;
+    } => part.type === 'file',
   );
 
   const name = role?.nickname?.trim() ?? '';
@@ -113,10 +122,13 @@ export function UserMessage({ message, resolveLink }: UserMessageProps): React.J
           {files.map((part, index) => (
             <AttachmentView
               key={`file-${index}`}
-              source={{ name: part.name, uri: part.uri || undefined, fileRef: part.fileRef }}
+              source={{
+                name: part.name,
+                uri: part.uri || undefined,
+                fileRef: part.fileRef,
+              }}
               resolveLink={resolveLink}
               // 气泡底色是主色，附件行要用反白配色
-              onPrimary
             />
           ))}
         </View>
@@ -134,7 +146,7 @@ const makeStyles = (theme: Theme) =>
     row: {
       flexDirection: 'row',
       justifyContent: 'flex-end',
-      marginBottom: theme.space.md,
+      marginBottom: theme.space.gap,
     },
     /*
       宽度上限必须放在这一层，不能放在气泡上。
@@ -154,7 +166,7 @@ const makeStyles = (theme: Theme) =>
     },
     whoName: {
       flexShrink: 1,
-      fontSize: theme.font.meta,
+      ...theme.typography.caption,
       color: theme.color.textSecondary,
     },
     avatarBox: {
@@ -164,7 +176,7 @@ const makeStyles = (theme: Theme) =>
       backgroundColor: theme.color.bgPressed,
     },
     avatarInitial: {
-      fontSize: 11,
+      ...theme.typography.caption,
       color: theme.color.textFaint,
     },
     /*
@@ -175,20 +187,18 @@ const makeStyles = (theme: Theme) =>
     */
     bubble: {
       alignSelf: 'flex-end',
-      backgroundColor: theme.color.primary,
+      backgroundColor: theme.color.bgPressed,
       borderTopLeftRadius: 16,
       borderTopRightRadius: 16,
       borderBottomRightRadius: 5,
       borderBottomLeftRadius: 16,
       paddingHorizontal: 13,
-      paddingVertical: 10,
+      paddingVertical: theme.space.sm,
     },
     text: {
-      fontSize: theme.font.rowTitle,
-      lineHeight: theme.lineHeight.body,
-      letterSpacing: -0.07,
+      ...theme.typography.body,
       // 主色底上的字必须走 primaryForeground：深色主题下主色是近白，写死白字会看不见
-      color: theme.color.primaryForeground,
+      color: theme.color.text,
     },
   });
 

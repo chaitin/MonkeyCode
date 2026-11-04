@@ -50,14 +50,16 @@ export function AttachmentBar({
       showsHorizontalScrollIndicator={false}
       keyboardShouldPersistTaps="handled"
       style={styles.bar}
-      contentContainerStyle={styles.barContent}>
+      contentContainerStyle={styles.barContent}
+    >
       {items.map(item => {
         const failed = item.state === 'failed';
         return (
           <View
             key={item.key}
             testID={`attachment-item-${item.key}`}
-            style={[styles.item, failed && styles.itemFailed]}>
+            style={[styles.item, failed && styles.itemFailed]}
+          >
             <View style={styles.iconSlot}>
               <Icon
                 name={item.state === 'done' ? 'check' : 'file'}
@@ -72,7 +74,8 @@ export function AttachmentBar({
               </Text>
               <Text
                 numberOfLines={1}
-                style={[styles.meta, failed && styles.metaFailed]}>
+                style={[styles.meta, failed && styles.metaFailed]}
+              >
                 {attachmentMeta(item)}
               </Text>
             </View>
@@ -86,7 +89,8 @@ export function AttachmentBar({
               style={({ pressed }) => [
                 styles.remove,
                 pressed && styles.removePressed,
-              ]}>
+              ]}
+            >
               <Icon name="close" size={11} color={theme.color.textFaint} />
             </HapticPressable>
           </View>
@@ -125,13 +129,12 @@ const makeStyles = (theme: Theme) =>
     iconSlot: { width: 16, alignItems: 'center' },
     body: { flexShrink: 1, minWidth: 0 },
     name: {
-      fontSize: theme.font.micro,
-      fontWeight: theme.weight.medium,
+      ...theme.typography.description,
       color: theme.color.text,
     },
     meta: {
       marginTop: 1,
-      fontSize: theme.font.micro - 1,
+      ...theme.typography.caption,
       color: theme.color.textMuted,
     },
     metaFailed: { color: theme.color.danger },

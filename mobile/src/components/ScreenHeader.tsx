@@ -16,22 +16,33 @@
 import React, { useContext } from 'react';
 import { Animated, StyleSheet, Text, View } from 'react-native';
 import { HapticPressable } from '../ui/HapticPressable';
-import { SafeAreaInsetsContext, useSafeAreaInsets } from 'react-native-safe-area-context';
+import {
+  SafeAreaInsetsContext,
+  useSafeAreaInsets,
+} from 'react-native-safe-area-context';
 
 import { collapsingTitleTransform } from './CollapsingTitle';
-import { HeaderBackdrop, HEADER_FADE_HEIGHT, headerFadeTopOffset } from './HeaderBackdrop';
-import { Icon } from '../ui/Icon';
+import {
+  HeaderBackdrop,
+  HEADER_FADE_HEIGHT,
+  headerFadeTopOffset,
+} from './HeaderBackdrop';
+import { Icon, type IconName } from '../ui/Icon';
 import type { Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 
 /** 吸顶导航行的高度（不含状态栏）。 */
-export const SCREEN_NAV_HEIGHT = 56;
+export const SCREEN_NAV_HEIGHT = 52;
 
 /** 大标题块占的高度（不含说明文字）：页面给内容留白要用它。 */
 export const TITLE_BLOCK_HEIGHT = 46;
 
 export interface ScreenNavProps {
   onBack(): void;
+  /** 首页/对话可用列表图标打开任务抽屉。 */
+  leadingIcon?: IconName;
+  backDisabled?: boolean;
+  leadingBadge?: number;
   /** 返回钮的无障碍标签，默认「返回」 */
   backLabel?: string;
   /** 返回钮的 testID，各页测试靠它定位 */
@@ -52,6 +63,9 @@ export interface ScreenNavProps {
 export function ScreenNav({
   onBack,
   backLabel = '返回',
+  leadingIcon = 'chevron-left',
+  backDisabled = false,
+  leadingBadge = 0,
   backTestID,
   scrollY,
   right,
@@ -61,23 +75,22 @@ export function ScreenNav({
 }: ScreenNavProps): React.JSX.Element {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
-  const insets = useContext(SafeAreaInsetsContext) ?? { top: 0, right: 0, bottom: 0, left: 0 };
+  const insets = useContext(SafeAreaInsetsContext) ?? {
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+  };
   // 导航行高度随显示比例缩放；模块常量只是 100% 基准值
   const navHeight = theme.navHeight;
-  /*
-    渐隐带终点：
-
-    - 固定标题（双行）模式：只留一小条渐隐，终点贴在导航行底下方 8dp，
-      即副标题（状态行）下面再留 16dp。原来用满 64dp，状态行下方会拖出一条
-      半透明灰雾，正文从那一段淡出。
-    - 折叠大标题模式：仍与 AppNav 同一口径，终点落在大标题文字 3/4 处。
-  */
+  // Fixed conversation headers keep a clear gap below status before text fades.
+  // Extending the fade downward makes upward-scrolling prose disappear earlier.
   const fadeHeight = title
-    ? Math.max(16, Math.round(24 * theme.scale))
+    ? Math.max(24, Math.round(32 * theme.scale))
     : HEADER_FADE_HEIGHT;
   const fadeOffset = title
-    ? -fadeHeight + 16
-    : headerFadeTopOffset(theme.space.gap, theme.lineHeight.h1);
+    ? 8 * theme.scale
+    : headerFadeTopOffset(theme.space.gap, theme.typography.display.lineHeight);
 
   /*
     底色只负责「挡住从标题下面穿过的列表」，所以它的出现时机跟标题吸附同步：
@@ -92,10 +105,14 @@ export function ScreenNav({
         styles.navRow,
         {
           // 渐隐尾部也要留在容器内；box-none 保证下方列表仍可点击。
-          height: navHeight + insets.top + (title && !scrollY ? 0 : fadeOffset + fadeHeight),
+          height:
+            navHeight +
+            insets.top +
+            (title && !scrollY ? 0 : fadeOffset + fadeHeight),
           paddingTop: insets.top,
         },
-      ]}>
+      ]}
+    >
       <HeaderBackdrop
         scrollY={scrollY}
         topInset={insets.top}
@@ -108,24 +125,46 @@ export function ScreenNav({
         <HapticPressable
           testID={backTestID}
           accessibilityRole="button"
-          accessibilityLabel={backLabel}
+          accessibilityLabel={
+            leadingBadge
+              ? `${backLabel}，${leadingBadge} 个任务待确认`
+              : backLabel
+          }
           onPress={onBack}
+          disabled={backDisabled}
           hitSlop={8}
-          style={styles.back}>
+          style={styles.back}
+        >
           <Icon
-            name="chevron-left"
-            size={17}
+            name={leadingIcon}
+            size={leadingIcon === 'list' ? 21 : 17}
             strokeWidth={1.6}
             color={theme.color.textSecondary}
           />
+          {leadingBadge > 0 ? (
+            <View
+              testID="sidebar-attention-badge"
+              style={styles.attentionBadge}
+            />
+          ) : null}
         </HapticPressable>
         {title ? (
           <View testID="screen-nav-heading" style={styles.navHeading}>
-            <Text numberOfLines={1} style={styles.navTitle}>{title}</Text>
-            {subtitle ? <View testID="screen-nav-subtitle" style={styles.navSubtitle}>{subtitle}</View> : null}
+            <Text numberOfLines={1} style={styles.navTitle}>
+              {title}
+            </Text>
+            {subtitle ? (
+              <View testID="screen-nav-subtitle" style={styles.navSubtitle}>
+                {subtitle}
+              </View>
+            ) : null}
           </View>
         ) : null}
-        {right ? <View style={[styles.navRight, title && styles.navRightCompact]}>{right}</View> : null}
+        {right ? (
+          <View style={[styles.navRight, title && styles.navRightCompact]}>
+            {right}
+          </View>
+        ) : null}
       </View>
     </View>
   );
@@ -143,21 +182,25 @@ export interface ScreenTitleProps {
  * 它就是标题本身，不是「折叠后才出现的小标题」：随内容上移，滚到 46 时停在
  * 导航行里并缩小到 16 号，同时右移到返回钮右边（返回钮 36 + 间距 6）。
  */
-export function ScreenTitle({ title, scrollY }: ScreenTitleProps): React.JSX.Element {
+export function ScreenTitle({
+  title,
+  scrollY,
+}: ScreenTitleProps): React.JSX.Element {
   const styles = useStyles(makeStyles);
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const collapsed = collapsingTitleTransform(scrollY, {
     hasBack: true,
     titlePaddingTop: theme.space.gap,
-    titleLineHeight: theme.lineHeight.h1,
+    titleLineHeight: theme.typography.display.lineHeight,
     navHeight: theme.navHeight,
   });
 
   return (
     <View
       pointerEvents="none"
-      style={[styles.titleLayer, { top: insets.top + theme.navHeight }]}>
+      style={[styles.titleLayer, { top: insets.top + theme.navHeight }]}
+    >
       <Animated.Text numberOfLines={1} style={[styles.title, collapsed]}>
         {title}
       </Animated.Text>
@@ -166,7 +209,11 @@ export function ScreenTitle({ title, scrollY }: ScreenTitleProps): React.JSX.Ele
 }
 
 /** 大标题下方的说明：跟着内容滚走，不参与折叠。 */
-export function ScreenDescription({ text }: { text: string }): React.JSX.Element {
+export function ScreenDescription({
+  text,
+}: {
+  text: string;
+}): React.JSX.Element {
   const styles = useStyles(makeStyles);
   return <Text style={styles.description}>{text}</Text>;
 }
@@ -197,13 +244,20 @@ const makeStyles = (theme: Theme) =>
       alignItems: 'center',
       justifyContent: 'center',
     },
+    attentionBadge: {
+      position: 'absolute',
+      top: 5,
+      right: 4,
+      width: 7,
+      height: 7,
+      borderRadius: 4,
+      backgroundColor: theme.color.warning,
+    },
     navRight: { flex: 1, minWidth: 0, alignItems: 'flex-end' },
     navRightCompact: { flex: 0, flexShrink: 1 },
     navHeading: { flex: 1, minWidth: 0 },
     navTitle: {
-      fontSize: theme.font.title - 3,
-      fontWeight: theme.weight.semibold,
-      letterSpacing: -0.3,
+      ...theme.typography.navigation,
       color: theme.color.text,
     },
     navSubtitle: { marginTop: 2 },
@@ -218,16 +272,12 @@ const makeStyles = (theme: Theme) =>
       paddingBottom: theme.space.gap,
     },
     title: {
-      fontSize: theme.font.h1,
-      lineHeight: theme.lineHeight.h1,
-      fontWeight: theme.weight.semibold,
-      letterSpacing: -0.7,
+      ...theme.typography.display,
       color: theme.color.text,
     },
     description: {
       paddingHorizontal: theme.gutter,
-      fontSize: theme.font.tiny,
-      lineHeight: theme.lineHeight.caption,
+      ...theme.typography.description,
       color: theme.color.textMuted,
     },
   });

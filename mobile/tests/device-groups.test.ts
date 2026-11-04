@@ -50,7 +50,7 @@ describe('groupDevices', () => {
     expect(groups[0].kind).toBe('available');
   });
 
-  it('已撤销、不支持远程执行、版本不兼容与未开启远程访问同组', () => {
+  it('已撤销、版本不兼容与未开启远程访问同组，隐藏无执行能力设备', () => {
     // 共同点：远程访问这条路没通，要人去电脑上处理（改设置或升级客户端）
     const groups = groupDevices([
       device('r', 'revoked'),
@@ -60,7 +60,26 @@ describe('groupDevices', () => {
     ]);
     expect(groups).toHaveLength(1);
     expect(groups[0].kind).toBe('remote_disabled');
-    expect(groups[0].devices.map(item => item.displayName)).toEqual(['d', 'i', 'n', 'r']);
+    expect(groups[0].devices.map(item => item.displayName)).toEqual([
+      'd',
+      'i',
+      'r',
+    ]);
+  });
+
+  it('不支持执行的设备不进入任何分组和计数，即使状态是离线或已撤销', () => {
+    const groups = groupDevices([
+      device('phone', 'no_execution'),
+      device('tablet', 'offline', { executionSupported: false }),
+      device('mobile', 'revoked', { executionSupported: false }),
+      device('computer', 'remote_disabled'),
+    ]);
+    expect(groups).toHaveLength(1);
+    expect(groups[0].devices.map(item => item.displayName)).toEqual([
+      'computer',
+    ]);
+    expect(groups[0].caption).toBe('1 台');
+    expect(groupDevices([device('only-phone', 'no_execution')])).toEqual([]);
   });
 
   it('只有离线单独成组', () => {
@@ -92,14 +111,25 @@ describe('groupDevices', () => {
       device('beta', 'available'),
       device('alpha', 'available'),
     ]);
-    expect(forward[0].devices.map(d => d.displayName)).toEqual(['alpha', 'beta', 'gamma']);
-    expect(reversed[0].devices.map(d => d.displayName)).toEqual(['alpha', 'beta', 'gamma']);
+    expect(forward[0].devices.map(d => d.displayName)).toEqual([
+      'alpha',
+      'beta',
+      'gamma',
+    ]);
+    expect(reversed[0].devices.map(d => d.displayName)).toEqual([
+      'alpha',
+      'beta',
+      'gamma',
+    ]);
   });
 
   it('名字相同用 machineId 兜底，顺序仍然稳定', () => {
     const a = device('same', 'offline', { machineId: 'id-1' });
     const b = device('same', 'offline', { machineId: 'id-2' });
-    expect(groupDevices([b, a])[0].devices.map(d => d.machineId)).toEqual(['id-1', 'id-2']);
+    expect(groupDevices([b, a])[0].devices.map(d => d.machineId)).toEqual([
+      'id-1',
+      'id-2',
+    ]);
   });
 
   it('没有名字时用 machineId 参与排序', () => {

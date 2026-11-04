@@ -1,4 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 扫码配对。相机不是配对的前置条件：系统相机深链与粘贴链接都不需要它。 -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <uses-permission android:name="android.permission.INTERNET" />
 
@@ -49,6 +52,23 @@
                 android:scheme="monkeyai-mobile"
                 android:host="oauth"
                 android:pathPrefix="/callback" />
+        </intent-filter>
+        <!--
+          手机扫码配对的深链。二维码内容形如
+          monkeyai-mobile://pair/scan?v=1&server=...，用系统相机扫到后
+          由系统按 host + pathPrefix 唤起本应用。
+
+          必须与 OAuth 回调分成两个 intent-filter：host 不同（pair vs oauth），
+          合成一个会让 `<data>` 之间变成「与」关系，两个都匹配不上。
+        -->
+        <intent-filter android:autoVerify="false">
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.DEFAULT" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data
+                android:scheme="monkeyai-mobile"
+                android:host="pair"
+                android:pathPrefix="/scan" />
         </intent-filter>
       </activity>
     </application>

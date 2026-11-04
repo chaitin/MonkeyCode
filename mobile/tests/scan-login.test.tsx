@@ -1,0 +1,212 @@
+import React from 'react';
+import { NativeModules } from 'react-native';
+import Renderer, { act } from 'react-test-renderer';
+import { IntroScreen } from '../src/screens/IntroScreen';
+import { LoginScreen } from '../src/screens/LoginScreen';
+import type { AuthService } from '../src/services';
+
+jest.mock(
+  'react-native-safe-area-context',
+  () => require('react-native-safe-area-context/jest/mock').default,
+);
+jest.mock('@react-native-async-storage/async-storage', () =>
+  require('@react-native-async-storage/async-storage/jest'),
+);
+const ID = '00000000-0000-4000-8000-00000000000a';
+const LINK = `monkeyai-mobile://pair/scan?v=1&server=https%3A%2F%2Fwork.test&id=${ID}&secret=${'s'.repeat(
+  43,
+)}`;
+const scan = jest.fn();
+const signIn = jest.fn();
+const baseService = {
+  listAccounts: async () => [],
+  lastServerUrl: async () => null,
+  probeAccount: async () => 'ok',
+  signIn,
+} as unknown as AuthService;
+const account = {
+  accountKey: 'https://work.test#u',
+  serverUrl: 'https://work.test',
+  userId: 'u',
+  userName: 'User',
+  lastUsedAt: 1,
+  loggedIn: true,
+  isCurrent: true,
+};
+let tree: Renderer.ReactTestRenderer;
+const button = (id: string) =>
+  tree.root.find(
+    n => n.props.testID === id && typeof n.props.onPress === 'function',
+  );
+async function mount(element: React.ReactElement) {
+  await act(async () => {
+    tree = Renderer.create(element);
+  });
+}
+beforeEach(() => {
+  scan.mockReset();
+  signIn.mockReset();
+  NativeModules.MonkeyQrScanner = { scan };
+});
+afterEach(async () => {
+  if (tree) await act(async () => tree.unmount());
+  delete NativeModules.MonkeyQrScanner;
+});
+
+it.each(['intro', 'empty', 'accounts'] as const)(
+  '%s defaults to scan and delivers the validated payload without browser login',
+  async kind => {
+    const onPairing = jest.fn();
+    const service = {
+      ...baseService,
+      listAccounts: async () => (kind === 'accounts' ? [account] : []),
+    };
+    await mount(
+      kind === 'intro' ? (
+        <IntroScreen
+          onSignedIn={jest.fn()}
+          service={service}
+          onPairing={onPairing}
+        />
+      ) : (
+        <LoginScreen
+          managing={kind === 'accounts'}
+          onBack={jest.fn()}
+          service={service}
+          onPairing={onPairing}
+        />
+      ),
+    );
+    const id =
+      kind === 'intro'
+        ? 'intro-scan-login'
+        : kind === 'accounts'
+        ? 'login-server-display'
+        : 'login-scan-login';
+    expect(button(id).props.delayLongPress).toBe(10_000);
+    const content = JSON.stringify(tree.toJSON());
+    expect(content).toContain('扫码登录');
+    expect(content).not.toMatch(/长按|fallback|10 秒|10s|服务器地址|继续登录/);
+    expect(
+      tree.root.findAll(
+        n =>
+          n.props.testID === 'intro-server-input' ||
+          n.props.testID === 'login-server-input',
+      ),
+    ).toHaveLength(0);
+    scan.mockResolvedValue(LINK);
+    await act(async () => {
+      button(id).props.onPress();
+    });
+    expect(onPairing).toHaveBeenCalledTimes(1);
+    expect(onPairing).toHaveBeenCalledWith({
+      serverUrl: 'https://work.test',
+      pairingId: ID,
+      secret: 's'.repeat(43),
+    });
+    expect(signIn).not.toHaveBeenCalled();
+  },
+);
+
+it.each(['intro', 'empty', 'accounts'] as const)(
+  '%s long press opens the original address flow and release does not open camera',
+  async kind => {
+    const service = {
+      ...baseService,
+      listAccounts: async () => (kind === 'accounts' ? [account] : []),
+    };
+    await mount(
+      kind === 'intro' ? (
+        <IntroScreen onSignedIn={jest.fn()} service={service} />
+      ) : (
+        <LoginScreen
+          managing={kind === 'accounts'}
+          onBack={jest.fn()}
+          service={service}
+        />
+      ),
+    );
+    const id =
+      kind === 'intro'
+        ? 'intro-scan-login'
+        : kind === 'accounts'
+        ? 'login-server-display'
+        : 'login-scan-login';
+    const entry = button(id);
+    await act(async () => {
+      entry.props.onLongPress();
+      entry.props.onPress();
+    });
+    expect(scan).not.toHaveBeenCalled();
+    expect(
+      tree.root.findAll(
+        n =>
+          n.props.testID ===
+          (kind === 'intro' ? 'intro-server-input' : 'login-server-input'),
+      ).length,
+    ).toBeGreaterThan(0);
+    if (kind === 'accounts')
+      expect(
+        tree.root.findAllByProps({
+          testID: `account-row-${account.accountKey}`,
+        }).length,
+      ).toBeGreaterThan(0);
+  },
+);
+
+it('camera cancellation is quiet; invalid QR and denied permission never start pairing or reveal the address form', async () => {
+  const onPairing = jest.fn();
+  await mount(
+    <IntroScreen
+      onSignedIn={jest.fn()}
+      onPairing={onPairing}
+      service={baseService}
+    />,
+  );
+  scan
+    .mockResolvedValueOnce(null)
+    .mockResolvedValueOnce('https://unrelated.test')
+    .mockRejectedValueOnce(
+      Object.assign(new Error('没有相机权限'), { code: 'camera_denied' }),
+    );
+  await act(async () => {
+    button('intro-scan-login').props.onPress();
+  });
+  expect(
+    tree.root.findAllByProps({ testID: 'intro-scan-login-error' }),
+  ).toHaveLength(0);
+  await act(async () => {
+    button('intro-scan-login').props.onPress();
+  });
+  expect(JSON.stringify(tree.toJSON())).toContain('登录二维码');
+  await act(async () => {
+    button('intro-scan-login').props.onPress();
+  });
+  expect(JSON.stringify(tree.toJSON())).toContain('允许访问相机');
+  expect(onPairing).not.toHaveBeenCalled();
+  expect(
+    tree.root.findAllByProps({ testID: 'intro-server-input' }),
+  ).toHaveLength(0);
+});
+
+it('repeated taps do not launch concurrent scanners, and a late result after leaving is ignored', async () => {
+  let resolve!: (v: string) => void;
+  scan.mockImplementation(
+    () =>
+      new Promise<string>(done => {
+        resolve = done;
+      }),
+  );
+  const onPairing = jest.fn();
+  await mount(<IntroScreen onSignedIn={jest.fn()} onPairing={onPairing} />);
+  await act(async () => {
+    button('intro-scan-login').props.onPress();
+    button('intro-scan-login').props.onPress();
+  });
+  expect(scan).toHaveBeenCalledTimes(1);
+  await act(async () => tree.unmount());
+  await act(async () => {
+    resolve(LINK);
+  });
+  expect(onPairing).not.toHaveBeenCalled();
+});

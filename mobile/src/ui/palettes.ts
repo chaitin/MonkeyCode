@@ -25,6 +25,9 @@ export interface Palette {
   bgMuted: string;
   bgPressed: string;
   selected: string;
+  /** 侧栏底色只带极淡主色；搜索框保持纯白或纯黑。 */
+  sidebarBg: string;
+  searchBg: string;
 
   /**
    * 卡片面的底色。
@@ -156,15 +159,17 @@ export interface Palette {
  * 原型里底色 #0a0a0a、卡片 #161616 的层次差是刻意压小的。
  */
 export const darkPalette: Palette = {
-  bg: '#0a0a0a',
+  bg: '#171a18',
   bgSubtle: '#161616',
   bgMuted: '#0a0a0a',
   bgPressed: '#1e1e1e',
   selected: '#1e1e1e',
+  sidebarBg: '#171a18',
+  searchBg: '#000000',
   card: '#1e1e1e',
   cardPressed: '#272727',
 
-  text: '#ededed',
+  text: '#e9eee8',
   textSecondary: '#a3a3a3',
   textMuted: '#8f8f8f',
   textFaint: '#6b6b6b',
@@ -221,16 +226,18 @@ export const darkPalette: Palette = {
  * 状态色按浅底压暗过，正文级对比度均 ≥ 4.5:1（tests/theme.test.ts 断言）。
  */
 export const lightPalette: Palette = {
-  bg: '#faf9f7',
+  bg: '#fdfdfc',
   bgSubtle: '#ffffff',
   bgMuted: '#faf9f7',
   bgPressed: '#f1efeb',
   selected: '#f1efeb',
+  sidebarBg: '#fdfdfc',
+  searchBg: '#ffffff',
   // 白卡在暖白底上差 5/255，去掉边框就看不见了；卡片改成一档暖灰
   card: '#f1efeb',
   cardPressed: '#e6e2da',
 
-  text: '#1c1b19',
+  text: '#242b27',
   textSecondary: '#5c5a56',
   textMuted: '#6b6862',
   textFaint: '#a6a29b',
@@ -294,7 +301,7 @@ export type ResolvedMode = 'light' | 'dark';
  * 改值前跑 tests/theme.test.ts：饱和度下限与两套对比度都有断言。
  */
 export const ACCENTS = {
-  ink: { name: '墨色', dark: '#ededed', light: '#1c1b19' },
+  ink: { name: '墨色', dark: '#b7d6bc', light: '#356349' },
   clay: { name: '陶土', dark: '#ec8d65', light: '#993c15' },
   green: { name: '绿', dark: '#47e187', light: '#15793f' },
   teal: { name: '青', dark: '#37e6db', light: '#0c7971' },
@@ -340,7 +347,9 @@ function parseHex(value: string): Rgb | null {
 
 function toHex({ r, g, b }: Rgb): string {
   const part = (value: number): string =>
-    Math.max(0, Math.min(255, Math.round(value))).toString(16).padStart(2, '0');
+    Math.max(0, Math.min(255, Math.round(value)))
+      .toString(16)
+      .padStart(2, '0');
   return `#${part(r)}${part(g)}${part(b)}`;
 }
 
@@ -411,9 +420,10 @@ export function withPrimary(
   */
   const bg = mix(palette.bg, primary, dark ? 0.02 : 0.03);
   // 暗色玻璃与卡片共用主题色相，不再盖一块固定的冷灰；保留原有 alpha。
-  const dock = dark && primary.toLowerCase() !== ACCENTS.ink.dark
-    ? parseHex(mix(palette.bg, primary, 0.12))
-    : null;
+  const dock =
+    dark && primary.toLowerCase() !== ACCENTS.ink.dark
+      ? parseHex(mix(palette.bg, primary, 0.12))
+      : null;
 
   /*
     按下态：在所在表面上再叠 12% 主色。
@@ -427,9 +437,16 @@ export function withPrimary(
 
   return {
     ...palette,
-    dockGlass: dock ? `rgba(${dock.r},${dock.g},${dock.b},0.68)` : palette.dockGlass,
+    dockGlass: dock
+      ? `rgba(${dock.r},${dock.g},${dock.b},0.68)`
+      : palette.dockGlass,
     // 页面底也带极淡的主色，换色时整屏色调一致
     bg,
+    // Dark underlay is deeper than the conversation; halve its theme tint.
+    sidebarBg: dark
+      ? mix(mix(palette.bg, '#000000', 0.5), primary, 0.015)
+      : mix(palette.bg, primary, 0.03),
+    searchBg: dark ? '#000000' : '#ffffff',
     bgMuted: bg,
     /*
       弹层面板直接用页面底色：弹窗打开时与主界面是同一片背景，
@@ -438,13 +455,15 @@ export function withPrimary(
     bgSubtle: dark ? mix(palette.bg, primary, 0.08) : bg,
     card: dark ? mix(palette.bg, primary, 0.12) : '#ffffff',
     bgPressed: dark ? mix(palette.bg, primary, 0.15) : pressOn(bg),
-    cardPressed: dark ? mix(palette.bg, primary, 0.19) : pressOn('#ffffff'),
+    cardPressed: dark
+      ? pressOn(mix(palette.bg, primary, 0.12))
+      : pressOn('#ffffff'),
     // 选中态要跟「按下」分开：按下是中性明暗变化，选中有主色
     selected: dark
       ? mix(palette.bg, primary, 0.15)
-      : mix('#ffffff', primary, 0.10),
+      : mix('#ffffff', primary, 0.1),
     // 深色浮层：浅色主题下也从近黑起算，只带一点主色，保证内部白字可读
-    overlay: mix(dark ? palette.bg : '#1c1b19', primary, dark ? 0.10 : 0.12),
+    overlay: mix(dark ? palette.bg : '#1c1b19', primary, dark ? 0.1 : 0.12),
     chipBg: mix(dark ? palette.card : '#ffffff', palette.text, 0.06),
     primary,
     link: primary,
@@ -483,7 +502,9 @@ function relativeLuminance(color: string): number {
     const c = value / 255;
     return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
   };
-  return 0.2126 * channel(rgb.r) + 0.7152 * channel(rgb.g) + 0.0722 * channel(rgb.b);
+  return (
+    0.2126 * channel(rgb.r) + 0.7152 * channel(rgb.g) + 0.0722 * channel(rgb.b)
+  );
 }
 
 /** 对比度 (L1 + 0.05) / (L2 + 0.05)；两个都解析不了时返回 1。 */

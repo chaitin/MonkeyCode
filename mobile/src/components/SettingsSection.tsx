@@ -58,12 +58,13 @@ const makeStyles = (theme: Theme) =>
       paddingBottom: theme.space.sm,
     },
     label: {
-      fontSize: theme.font.micro,
-      fontWeight: theme.weight.medium,
-      letterSpacing: 0.7,
+      ...theme.typography.section,
       color: theme.color.textMuted,
     },
-    value: { fontSize: theme.font.micro, color: theme.color.textFaint },
+    value: {
+      ...theme.typography.caption,
+      color: theme.color.textFaint,
+    },
     card: {
       backgroundColor: theme.color.card,
       borderRadius: theme.radius.group,

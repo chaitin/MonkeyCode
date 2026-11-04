@@ -20,7 +20,7 @@ import { HapticPressable } from '../ui/HapticPressable';
 import type { WorkspaceRead } from '../api/workspace';
 import { baseName } from '../api/workspace';
 import { languageOfPath, type CodeLine } from '../lib/highlight';
-import { monoFont, type Theme } from '../ui/theme';
+import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 import { syntaxColors, tokenSpans, useCodeLines } from './SyntaxText';
 
@@ -91,7 +91,8 @@ export function CodeView({
               accessibilityRole="button"
               testID="workspace-code-retry"
               onPress={onRetry}
-              hitSlop={8}>
+              hitSlop={8}
+            >
               <Text style={styles.retry}>重试</Text>
             </HapticPressable>
           ) : null}
@@ -167,7 +168,8 @@ function CodeLines({
       <ScrollView
         horizontal
         contentContainerStyle={styles.codeContent}
-        accessibilityLabel={`${baseName(path)} 源码`}>
+        accessibilityLabel={`${baseName(path)} 源码`}
+      >
         <View>
           {lines.map((line, index) => (
             <View key={`line-${index}`} style={styles.line}>
@@ -205,17 +207,19 @@ const makeStyles = (theme: Theme) =>
       gap: theme.space.sm,
       paddingHorizontal: theme.space.gap,
       paddingVertical: theme.space.sm,
-      borderBottomWidth: theme.hairline,
+      borderBottomWidth: 0,
       borderBottomColor: theme.color.border,
     },
     fileName: {
       flex: 1,
       minWidth: 0,
-      fontFamily: monoFont,
-      fontSize: theme.font.meta,
+      ...theme.typography.code,
       color: theme.color.textSecondary,
     },
-    kind: { fontSize: theme.font.micro, color: theme.color.textFaint },
+    kind: {
+      ...theme.typography.caption,
+      color: theme.color.textFaint,
+    },
     state: {
       flex: 1,
       alignItems: 'center',
@@ -225,16 +229,19 @@ const makeStyles = (theme: Theme) =>
       paddingVertical: theme.space.lg,
     },
     muted: {
-      fontSize: theme.font.meta,
+      ...theme.typography.description,
       color: theme.color.textMuted,
       textAlign: 'center',
     },
     errorText: {
-      fontSize: theme.font.meta,
+      ...theme.typography.description,
       color: theme.color.danger,
       textAlign: 'center',
     },
-    retry: { fontSize: theme.font.meta, color: theme.color.primary },
+    retry: {
+      ...theme.typography.label,
+      color: theme.color.primary,
+    },
     imageBox: {
       flex: 1,
       alignItems: 'center',
@@ -251,22 +258,18 @@ const makeStyles = (theme: Theme) =>
     line: {
       flexDirection: 'row',
       alignItems: 'flex-start',
-      minHeight: theme.lineHeight.code,
+      minHeight: theme.typography.code.lineHeight,
     },
     lineNo: {
       width: 38,
       textAlign: 'right',
       paddingRight: theme.space.sm,
-      fontFamily: monoFont,
-      fontSize: theme.font.micro,
-      lineHeight: theme.lineHeight.code,
+      ...theme.typography.codeGutter,
       color: theme.color.textFaint,
     },
     codeText: {
       paddingRight: theme.space.gap,
-      fontFamily: monoFont,
-      fontSize: theme.font.code,
-      lineHeight: theme.lineHeight.code,
+      ...theme.typography.code,
       color: theme.color.textSecondary,
     },
   });

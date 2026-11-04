@@ -70,7 +70,8 @@ export function HeaderMenu({
   // 头部以下到屏幕底之间可用的高度，再取一个比例
   const maxListHeight = Math.max(
     240,
-    (screenHeight - insets.top - HEADER_HEIGHT - insets.bottom) * MENU_MAX_RATIO,
+    (screenHeight - insets.top - HEADER_HEIGHT - insets.bottom) *
+      MENU_MAX_RATIO,
   );
 
   return (
@@ -79,7 +80,8 @@ export function HeaderMenu({
       visible={visible}
       animationType="fade"
       statusBarTranslucent
-      onRequestClose={onClose}>
+      onRequestClose={onClose}
+    >
       {/*
         遮罩与面板是同级节点，不是父子。
 
@@ -105,7 +107,8 @@ export function HeaderMenu({
             align === 'right' ? styles.menuRight : styles.menuLeft,
             { top: insets.top + HEADER_HEIGHT - theme.space.sm },
           ]}
-          testID={testID}>
+          testID={testID}
+        >
           <View style={styles.head}>
             <Text style={styles.headTitle}>{title}</Text>
             <HapticPressable
@@ -114,14 +117,16 @@ export function HeaderMenu({
               testID={`${testID ?? 'menu'}-close`}
               onPress={onClose}
               hitSlop={10}
-              style={styles.headClose}>
+              style={styles.headClose}
+            >
               <Icon name="close" size={15} color={theme.color.onDarkFaint} />
             </HapticPressable>
           </View>
 
           <ScrollView
             style={[styles.list, { maxHeight: maxListHeight }]}
-            keyboardShouldPersistTaps="handled">
+            keyboardShouldPersistTaps="handled"
+          >
             {children}
           </ScrollView>
 
@@ -182,7 +187,10 @@ export function MenuRow({
 
       <View style={styles.body}>
         <View style={styles.titleLine}>
-          <Text numberOfLines={1} style={[styles.title, disabled && styles.disabledText]}>
+          <Text
+            numberOfLines={1}
+            style={[styles.title, disabled && styles.disabledText]}
+          >
             {title}
           </Text>
           {badges ?? null}
@@ -194,14 +202,17 @@ export function MenuRow({
               styles.subtitle,
               subtitleMono && styles.subtitleMono,
               disabled && styles.disabledText,
-            ]}>
+            ]}
+          >
             {subtitle}
           </Text>
         ) : null}
       </View>
 
       {trailing ??
-        (selected ? <Icon name="check" size={16} color={theme.color.onDark} /> : null)}
+        (selected ? (
+          <Icon name="check" size={16} color={theme.color.onDark} />
+        ) : null)}
     </>
   );
 
@@ -219,7 +230,8 @@ export function MenuRow({
         accessibilityRole="text"
         accessibilityLabel={accessibilityLabel ?? title}
         accessibilityState={accessibilityState ?? { selected, disabled: true }}
-        style={styles.row}>
+        style={styles.row}
+      >
         {content}
       </View>
     );
@@ -232,7 +244,8 @@ export function MenuRow({
       accessibilityLabel={accessibilityLabel ?? title}
       accessibilityState={accessibilityState ?? { selected }}
       onPress={onPress}
-      style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}>
+      style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
+    >
       {content}
     </HapticPressable>
   );
@@ -248,7 +261,9 @@ export function MenuBadge({
 }): React.JSX.Element {
   const styles = useStyles(makeStyles);
   return (
-    <Text style={[styles.badge, tone === 'warning' && styles.badgeWarning]}>{children}</Text>
+    <Text style={[styles.badge, tone === 'warning' && styles.badgeWarning]}>
+      {children}
+    </Text>
   );
 }
 
@@ -279,93 +294,101 @@ export function MenuAvatar({
   );
 }
 
-const makeStyles = (theme: Theme) => StyleSheet.create({
-  root: { flex: 1 },
-  backdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.45)',
-  },
-  menu: {
-    position: 'absolute',
-    width: `${MENU_WIDTH_RATIO * 100}%`,
-    borderRadius: theme.radius.lg,
-    paddingVertical: theme.space.sm,
-    /*
+const makeStyles = (theme: Theme) =>
+  StyleSheet.create({
+    root: { flex: 1 },
+    backdrop: {
+      flex: 1,
+      backgroundColor: 'rgba(0,0,0,0.45)',
+    },
+    menu: {
+      position: 'absolute',
+      width: `${MENU_WIDTH_RATIO * 100}%`,
+      borderRadius: theme.radius.lg,
+      paddingVertical: theme.space.sm,
+      /*
       浮层底色走 overlay 而不是 bgPressed。
 
       这个菜单内部固定用 onDark 一组文字色（浅色字），底色必须始终是深的；
       bgPressed 会跟着主题变浅，浅色主题下就成了白字白底。
     */
-    backgroundColor: theme.color.overlay,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: theme.color.borderStrong,
-    shadowColor: '#000',
-    shadowOpacity: 0.3,
-    shadowRadius: 24,
-    shadowOffset: { width: 0, height: 12 },
-    elevation: 20,
-    overflow: 'hidden',
-  },
-  menuLeft: { left: theme.space.md },
-  menuRight: { right: theme.space.md },
-  head: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: theme.space.md,
-    paddingBottom: theme.space.xs,
-  },
-  headTitle: {
-    flex: 1,
-    fontSize: theme.font.tiny,
-    fontWeight: theme.weight.medium,
-    color: theme.color.onDarkMuted,
-  },
-  headClose: { padding: theme.space.xxs },
-  // 具体高度由调用处按屏幕算；这里只保留滚动容器的默认行为
-  list: {},
-  separator: {
-    height: StyleSheet.hairlineWidth,
-    marginVertical: theme.space.xs,
-    marginHorizontal: theme.space.md,
-    backgroundColor: theme.color.onDarkBorder,
-  },
+      backgroundColor: theme.color.overlay,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: theme.color.borderStrong,
+      shadowColor: '#000',
+      shadowOpacity: 0.3,
+      shadowRadius: 24,
+      shadowOffset: { width: 0, height: 12 },
+      elevation: 20,
+      overflow: 'hidden',
+    },
+    menuLeft: { left: theme.space.md },
+    menuRight: { right: theme.space.md },
+    head: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      paddingHorizontal: theme.space.md,
+      paddingBottom: theme.space.xs,
+    },
+    headTitle: {
+      flex: 1,
+      ...theme.typography.section,
+      color: theme.color.onDarkMuted,
+    },
+    headClose: { padding: theme.space.xxs },
+    // 具体高度由调用处按屏幕算；这里只保留滚动容器的默认行为
+    list: {},
+    separator: {
+      height: 0,
+      marginVertical: theme.space.xs,
+      marginHorizontal: theme.space.md,
+      backgroundColor: theme.color.onDarkBorder,
+    },
 
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: theme.space.gap,
-    paddingHorizontal: theme.space.md,
-    paddingVertical: theme.space.sm + 2,
-  },
-  rowPressed: { backgroundColor: theme.color.onDarkSurface },
-  leading: { alignItems: 'center', justifyContent: 'center' },
-  body: { flex: 1 },
-  titleLine: { flexDirection: 'row', alignItems: 'center', gap: theme.space.xs },
-  title: {
-    flexShrink: 1,
-    fontSize: theme.font.body,
-    fontWeight: theme.weight.medium,
-    color: theme.color.onDark,
-  },
-  subtitle: {
-    marginTop: 1,
-    fontSize: theme.font.micro,
-    color: theme.color.onDarkMuted,
-  },
-  subtitleMono: { fontFamily: 'monospace' },
-  disabledText: { color: theme.color.onDarkFaint },
+    row: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: theme.space.gap,
+      paddingHorizontal: theme.space.md,
+      paddingVertical: theme.space.sm + 2,
+    },
+    rowPressed: { backgroundColor: theme.color.onDarkSurface },
+    leading: { alignItems: 'center', justifyContent: 'center' },
+    body: { flex: 1 },
+    titleLine: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: theme.space.xs,
+    },
+    title: {
+      flexShrink: 1,
+      ...theme.typography.listTitle,
+      color: theme.color.onDark,
+    },
+    subtitle: {
+      marginTop: 1,
+      ...theme.typography.description,
+      color: theme.color.onDarkMuted,
+    },
+    subtitleMono: {
+      ...theme.typography.monospace,
+    },
+    disabledText: { color: theme.color.onDarkFaint },
 
-  badge: {
-    fontSize: 10,
-    color: theme.color.onDarkMuted,
-    borderWidth: theme.hairline,
-    borderColor: theme.color.onDarkBorder,
-    borderRadius: theme.radius.xs,
-    paddingHorizontal: 4,
-    paddingVertical: 1,
-    overflow: 'hidden',
-  },
-  badgeWarning: { color: theme.color.warning, borderColor: theme.color.warning },
-});
+    badge: {
+      ...theme.typography.caption,
+      color: theme.color.onDarkMuted,
+      borderWidth: theme.hairline,
+      borderColor: theme.color.onDarkBorder,
+      borderRadius: theme.radius.xs,
+      paddingHorizontal: 4,
+      paddingVertical: 1,
+      overflow: 'hidden',
+    },
+    badgeWarning: {
+      color: theme.color.warning,
+      borderColor: theme.color.warning,
+    },
+  });
 
 export default HeaderMenu;

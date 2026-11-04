@@ -12,7 +12,7 @@ import ReactTestRenderer from 'react-test-renderer';
 
 import { ApiError } from '../src/api/http';
 import ChatScreen from '../src/screens/ChatScreen';
-import { StyleSheet } from 'react-native';
+import { FlatList, Keyboard, ScrollView, StyleSheet } from 'react-native';
 import { ScreenNav } from '../src/components/ScreenHeader';
 import {
   CHAT_STATUS_POLL_MS,
@@ -25,7 +25,10 @@ import {
 } from '../src/store/chat';
 import { ARCHIVE_VERSION, chatKey, saveChat } from '../src/store/archive';
 import { archiveScopeFor, setDeviceSource } from '../src/store/devices';
-import { resetSessionsForTests, setSessionRuntimeDeps } from '../src/store/sessions';
+import {
+  resetSessionsForTests,
+  setSessionRuntimeDeps,
+} from '../src/store/sessions';
 import type { SessionRuntimeDeps } from '../src/store/sessions';
 import type { AcpClient, SessionService } from '../src/services';
 import type { ChatMessage, SessionModes } from '../src/types';
@@ -66,18 +69,30 @@ describe('session/update 增量累积', () => {
 
   it('思考片段与正文各占一个 part，各自续写', () => {
     let messages = empty();
-    messages = applySessionUpdate(messages, {}, {
-      sessionUpdate: 'agent_thought_chunk',
-      content: { type: 'text', text: '想' },
-    }).messages;
-    messages = applySessionUpdate(messages, {}, {
-      sessionUpdate: 'agent_message_chunk',
-      content: { type: 'text', text: '答' },
-    }).messages;
-    messages = applySessionUpdate(messages, {}, {
-      sessionUpdate: 'agent_thought_chunk',
-      content: { type: 'text', text: '完了' },
-    }).messages;
+    messages = applySessionUpdate(
+      messages,
+      {},
+      {
+        sessionUpdate: 'agent_thought_chunk',
+        content: { type: 'text', text: '想' },
+      },
+    ).messages;
+    messages = applySessionUpdate(
+      messages,
+      {},
+      {
+        sessionUpdate: 'agent_message_chunk',
+        content: { type: 'text', text: '答' },
+      },
+    ).messages;
+    messages = applySessionUpdate(
+      messages,
+      {},
+      {
+        sessionUpdate: 'agent_thought_chunk',
+        content: { type: 'text', text: '完了' },
+      },
+    ).messages;
 
     // 只续写末尾同类型 part，交错顺序与事件顺序一致
     expect(messages[0].parts).toEqual([
@@ -89,27 +104,45 @@ describe('session/update 增量累积', () => {
 
   it('已有历史时不会覆盖之前的助手消息', () => {
     const existing: ChatMessage[] = [
-      { id: 'a-old', role: 'assistant', at: 1, parts: [{ type: 'text', text: '旧' }] },
+      {
+        id: 'a-old',
+        role: 'assistant',
+        at: 1,
+        parts: [{ type: 'text', text: '旧' }],
+      },
     ];
-    const result = applySessionUpdate(existing, {}, {
-      sessionUpdate: 'agent_message_chunk',
-      content: { type: 'text', text: '新' },
-    });
+    const result = applySessionUpdate(
+      existing,
+      {},
+      {
+        sessionUpdate: 'agent_message_chunk',
+        content: { type: 'text', text: '新' },
+      },
+    );
     expect(result.messages).toHaveLength(2);
     expect(result.messages[0].id).toBe('a-old');
     expect(result.messages[1].parts).toEqual([{ type: 'text', text: '新' }]);
   });
 
   it('tool_call 插入 part 并写详情，tool_call_update 只更新详情', () => {
-    let result = applySessionUpdate(empty(), {}, {
-      sessionUpdate: 'tool_call',
-      toolCallId: 'call-1',
+    let result = applySessionUpdate(
+      empty(),
+      {},
+      {
+        sessionUpdate: 'tool_call',
+        toolCallId: 'call-1',
+        title: 'ls',
+        kind: 'execute',
+        status: 'pending',
+      },
+    );
+    expect(result.messages[0].parts).toEqual([
+      { type: 'tool_call', toolCallId: 'call-1' },
+    ]);
+    expect(result.toolCalls['call-1']).toMatchObject({
       title: 'ls',
-      kind: 'execute',
       status: 'pending',
     });
-    expect(result.messages[0].parts).toEqual([{ type: 'tool_call', toolCallId: 'call-1' }]);
-    expect(result.toolCalls['call-1']).toMatchObject({ title: 'ls', status: 'pending' });
 
     result = applySessionUpdate(result.messages, result.toolCalls, {
       sessionUpdate: 'tool_call_update',
@@ -119,7 +152,9 @@ describe('session/update 增量累积', () => {
     });
 
     // part 位置不变，详情更新
-    expect(result.messages[0].parts).toEqual([{ type: 'tool_call', toolCallId: 'call-1' }]);
+    expect(result.messages[0].parts).toEqual([
+      { type: 'tool_call', toolCallId: 'call-1' },
+    ]);
     expect(result.toolCalls['call-1']).toMatchObject({
       title: 'ls',
       status: 'completed',
@@ -128,13 +163,17 @@ describe('session/update 增量累积', () => {
   });
 
   it('turn_end 之后的 tool_call_update 更新原卡片，不新建消息', () => {
-    let result = applySessionUpdate(empty(), {}, {
-      sessionUpdate: 'tool_call',
-      toolCallId: 'call-1',
-      title: 'ls',
-      kind: 'execute',
-      status: 'in_progress',
-    });
+    let result = applySessionUpdate(
+      empty(),
+      {},
+      {
+        sessionUpdate: 'tool_call',
+        toolCallId: 'call-1',
+        title: 'ls',
+        kind: 'execute',
+        status: 'in_progress',
+      },
+    );
     result = applySessionUpdate(result.messages, result.toolCalls, {
       sessionUpdate: 'turn_end',
     });
@@ -146,23 +185,40 @@ describe('session/update 增量累积', () => {
     });
 
     expect(result.messages).toHaveLength(1);
-    expect(result.messages[0].parts).toEqual([{ type: 'tool_call', toolCallId: 'call-1' }]);
-    expect(result.toolCalls['call-1']).toMatchObject({ status: 'completed', output: 'done' });
+    expect(result.messages[0].parts).toEqual([
+      { type: 'tool_call', toolCallId: 'call-1' },
+    ]);
+    expect(result.toolCalls['call-1']).toMatchObject({
+      status: 'completed',
+      output: 'done',
+    });
   });
 
   it('turn_end 把末尾消息定稿，后续片段开新消息', () => {
-    let messages = applySessionUpdate(empty(), {}, {
-      sessionUpdate: 'agent_message_chunk',
-      content: { type: 'text', text: '第一轮' },
-    }).messages;
-    const ended = applySessionUpdate(messages, {}, { sessionUpdate: 'turn_end' });
+    let messages = applySessionUpdate(
+      empty(),
+      {},
+      {
+        sessionUpdate: 'agent_message_chunk',
+        content: { type: 'text', text: '第一轮' },
+      },
+    ).messages;
+    const ended = applySessionUpdate(
+      messages,
+      {},
+      { sessionUpdate: 'turn_end' },
+    );
     expect(ended.turnEnded).toBe(true);
     expect(ended.messages[0].streaming).toBe(false);
 
-    messages = applySessionUpdate(ended.messages, {}, {
-      sessionUpdate: 'agent_message_chunk',
-      content: { type: 'text', text: '第二轮' },
-    }).messages;
+    messages = applySessionUpdate(
+      ended.messages,
+      {},
+      {
+        sessionUpdate: 'agent_message_chunk',
+        content: { type: 'text', text: '第二轮' },
+      },
+    ).messages;
     expect(messages).toHaveLength(2);
   });
 
@@ -171,7 +227,8 @@ describe('session/update 增量累积', () => {
     expect(result.messages).toEqual([]);
     expect(applySessionUpdate(empty(), {}, null).messages).toEqual([]);
     expect(
-      applySessionUpdate(empty(), {}, { sessionUpdate: 'agent_message_chunk' }).messages,
+      applySessionUpdate(empty(), {}, { sessionUpdate: 'agent_message_chunk' })
+        .messages,
     ).toEqual([]);
   });
 });
@@ -180,7 +237,12 @@ describe('消息合并', () => {
   it('按 id 去重、按时间排序，同 id 后到覆盖', () => {
     const a: ChatMessage = { id: 'a', role: 'user', at: 20, parts: [] };
     const b: ChatMessage = { id: 'b', role: 'assistant', at: 10, parts: [] };
-    const aNew: ChatMessage = { id: 'a', role: 'user', at: 20, parts: [{ type: 'text', text: '改' }] };
+    const aNew: ChatMessage = {
+      id: 'a',
+      role: 'user',
+      at: 20,
+      parts: [{ type: 'text', text: '改' }],
+    };
     const merged = mergeMessages([a, b], [aNew]);
     expect(merged.map(message => message.id)).toEqual(['b', 'a']);
     expect(merged[1].parts).toEqual([{ type: 'text', text: '改' }]);
@@ -196,7 +258,10 @@ interface FakeRuntime {
 }
 
 function createFake(): FakeRuntime {
-  const notifications = new Map<string, ((method: string, params: unknown) => void)[]>();
+  const notifications = new Map<
+    string,
+    ((method: string, params: unknown) => void)[]
+  >();
   const client: AcpClient = {
     connect: jest.fn(async () => undefined),
     disconnect: jest.fn(async () => undefined),
@@ -225,13 +290,30 @@ function createFake(): FakeRuntime {
   const modes: SessionModes = { currentModeId: 'auto', availableModes: [] };
   const service: SessionService = {
     list: jest.fn(async () => [
-      { sessionId: SESSION, title: '帮我看磁盘', cwd: 'C:\\work', updatedAt: '', status: 'idle' as const, isDefaultWorkspace: true },
+      {
+        sessionId: SESSION,
+        title: '帮我看磁盘',
+        cwd: 'C:\\work',
+        updatedAt: '',
+        status: 'idle' as const,
+        isDefaultWorkspace: true,
+      },
     ]),
     load: jest.fn(async () => modes),
     history: jest.fn(async () => ({
       messages: [
-        { id: 'u1', role: 'user' as const, at: 1, parts: [{ type: 'text' as const, text: '磁盘满了' }] },
-        { id: 'a1', role: 'assistant' as const, at: 2, parts: [{ type: 'text' as const, text: '先看 `df -hT`' }] },
+        {
+          id: 'u1',
+          role: 'user' as const,
+          at: 1,
+          parts: [{ type: 'text' as const, text: '磁盘满了' }],
+        },
+        {
+          id: 'a1',
+          role: 'assistant' as const,
+          at: 2,
+          parts: [{ type: 'text' as const, text: '先看 `df -hT`' }],
+        },
       ],
       toolCalls: {},
       olderCursor: 'cursor-old',
@@ -240,14 +322,24 @@ function createFake(): FakeRuntime {
     })),
     older: jest.fn(async () => ({
       messages: [
-        { id: 'u0', role: 'user' as const, at: 0, parts: [{ type: 'text' as const, text: '更早的问题' }] },
+        {
+          id: 'u0',
+          role: 'user' as const,
+          at: 0,
+          parts: [{ type: 'text' as const, text: '更早的问题' }],
+        },
       ],
       toolCalls: {},
       olderCursor: null,
     })),
     newer: jest.fn(async () => ({
       messages: [
-        { id: 'a2', role: 'assistant' as const, at: 3, parts: [{ type: 'text' as const, text: '缓存之后的新回复' }] },
+        {
+          id: 'a2',
+          role: 'assistant' as const,
+          at: 3,
+          parts: [{ type: 'text' as const, text: '缓存之后的新回复' }],
+        },
       ],
       toolCalls: {},
       newerCursor: null,
@@ -259,7 +351,8 @@ function createFake(): FakeRuntime {
 }
 
 function emit(runtime: FakeRuntime, method: string, params: unknown): void {
-  for (const handler of runtime.notifications.get(method) ?? []) handler(method, params);
+  for (const handler of runtime.notifications.get(method) ?? [])
+    handler(method, params);
 }
 
 /** 递归收集文本；Markdown 段落的 children 是行内 token 数组，必须展开。 */
@@ -322,7 +415,12 @@ afterEach(() => {
 async function renderChat(): Promise<ReactTestRenderer.ReactTestRenderer> {
   await ReactTestRenderer.act(async () => {
     tree = ReactTestRenderer.create(
-      <ChatScreen machineId={MACHINE} sessionId={SESSION} cwd={'C:\\work'} onBack={jest.fn()} />,
+      <ChatScreen
+        machineId={MACHINE}
+        sessionId={SESSION}
+        cwd={'C:\\work'}
+        onBack={jest.fn()}
+      />,
     );
     await flush();
   });
@@ -344,7 +442,11 @@ describe('先渲染缓存，再从缓存位置往后加载', () => {
   });
 
   beforeEach(() => {
-    setDeviceSource({ serverUrl: SERVER, userId: USER, getToken: async () => 't' });
+    setDeviceSource({
+      serverUrl: SERVER,
+      userId: USER,
+      getToken: async () => 't',
+    });
   });
 
   afterEach(async () => {
@@ -352,10 +454,16 @@ describe('先渲染缓存，再从缓存位置往后加载', () => {
   });
 
   it('有缓存时立刻显示上次的内容，不必等网络', async () => {
-    await saveChat(scope(), SESSION, [cached('c1', '上次看到的回复', 1)], {}, {
-      newerCursor: 'cursor-new',
-      olderCursor: null,
-    });
+    await saveChat(
+      scope(),
+      SESSION,
+      [cached('c1', '上次看到的回复', 1)],
+      {},
+      {
+        newerCursor: 'cursor-new',
+        olderCursor: null,
+      },
+    );
     // history 永不返回：内容必须在它之前就画出来
     (fake.service.history as jest.Mock).mockImplementationOnce(
       () => new Promise(() => undefined),
@@ -366,10 +474,16 @@ describe('先渲染缓存，再从缓存位置往后加载', () => {
   });
 
   it('缓存新鲜就只拉游标之后的消息，不重传首页', async () => {
-    await saveChat(scope(), SESSION, [cached('c1', '上次看到的回复', 1)], {}, {
-      newerCursor: 'cursor-new',
-      olderCursor: null,
-    });
+    await saveChat(
+      scope(),
+      SESSION,
+      [cached('c1', '上次看到的回复', 1)],
+      {},
+      {
+        newerCursor: 'cursor-new',
+        olderCursor: null,
+      },
+    );
 
     const rendered = await renderChat();
 
@@ -382,10 +496,16 @@ describe('先渲染缓存，再从缓存位置往后加载', () => {
   });
 
   it('增量页自带新游标时继续用它，供下次打开', async () => {
-    await saveChat(scope(), SESSION, [cached('c1', '旧内容', 1)], {}, {
-      newerCursor: 'cursor-1',
-      olderCursor: null,
-    });
+    await saveChat(
+      scope(),
+      SESSION,
+      [cached('c1', '旧内容', 1)],
+      {},
+      {
+        newerCursor: 'cursor-1',
+        olderCursor: null,
+      },
+    );
     (fake.service.newer as jest.Mock).mockResolvedValueOnce({
       messages: [cached('c2', '新内容', 2)],
       toolCalls: {},
@@ -394,14 +514,22 @@ describe('先渲染缓存，再从缓存位置往后加载', () => {
 
     const rendered = await renderChat();
     expect(fake.service.newer).toHaveBeenCalledWith(SESSION, 'cursor-1');
-    expect(texts(rendered)).toEqual(expect.arrayContaining(['旧内容', '新内容']));
+    expect(texts(rendered)).toEqual(
+      expect.arrayContaining(['旧内容', '新内容']),
+    );
   });
 
   it('游标被服务端拒掉时退回整页，内容不丢', async () => {
-    await saveChat(scope(), SESSION, [cached('c1', '缓存里的旧内容', 1)], {}, {
-      newerCursor: 'expired',
-      olderCursor: null,
-    });
+    await saveChat(
+      scope(),
+      SESSION,
+      [cached('c1', '缓存里的旧内容', 1)],
+      {},
+      {
+        newerCursor: 'expired',
+        olderCursor: null,
+      },
+    );
     (fake.service.newer as jest.Mock).mockRejectedValueOnce(
       new ApiError('invalid_request', 200, 'Invalid or expired history cursor'),
     );
@@ -450,10 +578,16 @@ describe('先渲染缓存，再从缓存位置往后加载', () => {
   });
 
   it('增量翻到页数上限仍未追上时，退回整页', async () => {
-    await saveChat(scope(), SESSION, [cached('c1', '缓存内容', 1)], {}, {
-      newerCursor: 'cursor-0',
-      olderCursor: null,
-    });
+    await saveChat(
+      scope(),
+      SESSION,
+      [cached('c1', '缓存内容', 1)],
+      {},
+      {
+        newerCursor: 'cursor-0',
+        olderCursor: null,
+      },
+    );
     // 每页都给新游标 = 永远追不到最新
     let page = 0;
     (fake.service.newer as jest.Mock).mockImplementation(async () => {
@@ -475,11 +609,182 @@ describe('先渲染缓存，再从缓存位置往后加载', () => {
 });
 
 describe('ChatScreen', () => {
+  it('点击消息区请求失焦，输入卡片内部触摸不冒泡到页面', async () => {
+    const dismiss = jest
+      .spyOn(Keyboard, 'dismiss')
+      .mockImplementation(() => undefined);
+    try {
+      const rendered = await renderChat();
+      const page = rendered.root.findAll(
+        node =>
+          typeof node.type === 'string' && node.props?.onTouchStart === dismiss,
+      )[0];
+      expect(page).toBeDefined();
+      dismiss.mockClear();
+      page.props.onTouchStart({ nativeEvent: {} });
+      expect(dismiss).toHaveBeenCalledTimes(1);
+      dismiss.mockClear();
+      const card = rendered.root.findAll(
+        node =>
+          typeof node.type === 'string' &&
+          node.props?.testID === 'chat-composer-card',
+      )[0];
+      const stopPropagation = jest.fn();
+      card.props.onTouchStart({ stopPropagation });
+      expect(stopPropagation).toHaveBeenCalledTimes(1);
+      expect(dismiss).not.toHaveBeenCalled();
+    } finally {
+      dismiss.mockRestore();
+    }
+  });
+  it('输入区覆盖完整消息视口，按实际高度为末条消息留空间且不采样自己', async () => {
+    const rendered = await renderChat();
+    const source = rendered.root.findByProps({ nativeID: 'chat-blur-source' });
+    expect(
+      source.findAllByProps({ testID: 'chat-composer-card' }),
+    ).toHaveLength(0);
+    expect(
+      source.findAllByProps({ testID: 'chat-messages' }).length,
+    ).toBeGreaterThan(0);
+    const overlay = rendered.root.findByProps({
+      testID: 'chat-composer-overlay',
+    });
+    expect(StyleSheet.flatten(overlay.props.style).position).toBe('absolute');
+    await ReactTestRenderer.act(async () =>
+      overlay.props.onLayout({ nativeEvent: { layout: { height: 180 } } }),
+    );
+    let list = rendered.root.findByType(FlatList);
+    expect(
+      StyleSheet.flatten(list.props.ListFooterComponent.props.style).height,
+    ).toBeGreaterThanOrEqual(180);
+    expect(list.props.scrollIndicatorInsets.bottom).toBe(180);
+    await ReactTestRenderer.act(async () =>
+      overlay.props.onLayout({ nativeEvent: { layout: { height: 64 } } }),
+    );
+    list = rendered.root.findByType(FlatList);
+    expect(
+      StyleSheet.flatten(list.props.ListFooterComponent.props.style).height,
+    ).toBeLessThan(180);
+    expect(list.props.scrollIndicatorInsets.bottom).toBe(64);
+    expect(texts(rendered)).toEqual(
+      expect.arrayContaining(['磁盘满了', '先看 ', 'df -hT']),
+    );
+  });
+  it('自动滚到底把实际 footer 算进去，输入区增高后仍完整露出末条消息，上翻历史时不抢滚动', async () => {
+    let frame: ((time: number) => void) | undefined;
+    const request = jest
+      .spyOn(global, 'requestAnimationFrame')
+      .mockImplementation(callback => {
+        frame = callback;
+        return 1;
+      });
+    const cancel = jest
+      .spyOn(global, 'cancelAnimationFrame')
+      .mockImplementation(() => {
+        frame = undefined;
+      });
+    try {
+      const rendered = await renderChat();
+      const viewport = 700;
+      const messageBottom = 1000;
+      const layout = (height: number, y = 0) => ({
+        nativeEvent: { layout: { x: 0, y, width: 390, height } },
+      });
+      const list = () => rendered.root.findByType(FlatList);
+      const nativeScroll = () =>
+        rendered.root
+          .findAllByType(ScrollView)
+          .find(node => node.props.testID === 'chat-messages')!;
+      const scroll = jest.spyOn(nativeScroll().instance, 'scrollTo');
+      await ReactTestRenderer.act(async () => {
+        nativeScroll().props.onLayout(layout(viewport));
+        // Supply native cell measurements; scrolling itself uses the real RN list.
+        const cells = rendered.root.findAll(
+          node =>
+            node.props.cellKey && typeof node.props.onCellLayout === 'function',
+        );
+        expect(cells).toHaveLength(2);
+        cells.forEach((cell, index) =>
+          cell.props.onCellLayout(
+            layout(500, index * 500),
+            cell.props.cellKey,
+            index,
+          ),
+        );
+      });
+      const resizeComposer = async (height: number) => {
+        await ReactTestRenderer.act(async () => {
+          rendered.root
+            .findByProps({ testID: 'chat-composer-overlay' })
+            .props.onLayout(layout(height));
+        });
+        const spacer = rendered.root.find(
+          node =>
+            typeof node.type === 'string' &&
+            node.props.testID === 'chat-bottom-spacer',
+        );
+        const spacerHeight = StyleSheet.flatten(spacer.props.style)
+          .height as number;
+        // RN's footer wrapper owns the measured length used by scrollToEnd.
+        let footer = spacer.parent;
+        while (
+          footer &&
+          (footer.props.testID === 'chat-bottom-spacer' ||
+            typeof footer.props.onLayout !== 'function')
+        )
+          footer = footer.parent;
+        expect(footer).not.toBeNull();
+        await ReactTestRenderer.act(async () => {
+          footer!.props.onLayout(layout(spacerHeight));
+          spacer.props.onLayout(layout(spacerHeight));
+          nativeScroll().props.onContentSizeChange(
+            390,
+            messageBottom + spacerHeight,
+          );
+        });
+        if (frame) {
+          const next = frame;
+          frame = undefined;
+          await ReactTestRenderer.act(async () => next(0));
+        }
+        return spacerHeight;
+      };
+      for (const height of [64, 180, 280]) {
+        scroll.mockClear();
+        await resizeComposer(height);
+        expect(scroll).toHaveBeenCalled();
+        const position = scroll.mock.calls.at(-1)![0] as { y: number };
+        expect(messageBottom - position.y).toBeLessThanOrEqual(
+          viewport - height,
+        );
+      }
+      await ReactTestRenderer.act(async () => {
+        list().props.onScroll({
+          nativeEvent: {
+            contentOffset: { y: 80 },
+            contentSize: { height: 1400 },
+            layoutMeasurement: { height: viewport },
+          },
+        });
+      });
+      scroll.mockClear();
+      request.mockClear();
+      await resizeComposer(64);
+      expect(request).not.toHaveBeenCalled();
+      expect(scroll).not.toHaveBeenCalled();
+      scroll.mockRestore();
+    } finally {
+      request.mockRestore();
+      cancel.mockRestore();
+    }
+  });
   it('进入时 load + history，渲染用户气泡与助手正文', async () => {
     const rendered = await renderChat();
     expect(fake.service.load).toHaveBeenCalledWith(SESSION, 'C:\\work');
     expect(fake.service.history).toHaveBeenCalled();
-    expect(texts(rendered)).toEqual(expect.arrayContaining(['磁盘满了', '先看 ', 'df -hT']));
+    expect(texts(rendered)).toEqual(
+      expect.arrayContaining(['磁盘满了', '先看 ', 'df -hT']),
+    );
   });
 
   it('收到 agent_message_chunk 后立刻显示新内容', async () => {
@@ -519,7 +824,12 @@ describe('ChatScreen', () => {
 
     (fake.service.newer as jest.Mock).mockResolvedValueOnce({
       messages: [
-        { id: 'u2', role: 'user', at: 3, parts: [{ type: 'text', text: '桌面端新消息' }] },
+        {
+          id: 'u2',
+          role: 'user',
+          at: 3,
+          parts: [{ type: 'text', text: '桌面端新消息' }],
+        },
       ],
       toolCalls: {},
       newerCursor: null,
@@ -531,9 +841,13 @@ describe('ChatScreen', () => {
     });
 
     // 走增量：从上次拿到的游标往后，不再重传首页
-    expect((fake.service.newer as jest.Mock).mock.calls.length).toBe(newerCalls + 1);
+    expect((fake.service.newer as jest.Mock).mock.calls.length).toBe(
+      newerCalls + 1,
+    );
     expect(fake.service.newer).toHaveBeenCalledWith(SESSION, 'cursor-new');
-    expect((fake.service.history as jest.Mock).mock.calls.length).toBe(historyCalls);
+    expect((fake.service.history as jest.Mock).mock.calls.length).toBe(
+      historyCalls,
+    );
     expect(texts(rendered)).toEqual(
       expect.arrayContaining(['磁盘满了', '桌面端新消息']),
     );
@@ -563,7 +877,10 @@ describe('ChatScreen', () => {
   it('state 通知更新标题', async () => {
     const rendered = await renderChat();
     await ReactTestRenderer.act(async () => {
-      emit(fake, '_monkeyai/session/state', { sessionId: SESSION, title: '新的标题' });
+      emit(fake, '_monkeyai/session/state', {
+        sessionId: SESSION,
+        title: '新的标题',
+      });
       await flush();
     });
     expect(texts(rendered)).toEqual(expect.arrayContaining(['新的标题']));
@@ -617,7 +934,9 @@ describe('ChatScreen', () => {
     expect(all).toEqual(expect.arrayContaining(['帮我看磁盘']));
 
     const back = rendered.root.findAll(
-      node => node.props.testID === 'chat-back' && typeof node.props.onPress === 'function',
+      node =>
+        node.props.testID === 'chat-back' &&
+        typeof node.props.onPress === 'function',
     );
     expect(back.length).toBeGreaterThan(0);
   });
@@ -628,23 +947,49 @@ describe('ChatScreen', () => {
     expect(nav.props.title).toBe('帮我看磁盘');
     expect(nav.props.subtitle).toBeTruthy();
     expect(nav.props.blurSourceNativeID).toBe('chat-blur-source');
-    const source = rendered.root.findByProps({ nativeID: nav.props.blurSourceNativeID });
+    const source = rendered.root.findByProps({
+      nativeID: nav.props.blurSourceNativeID,
+    });
     expect(source.findAllByType(ScreenNav)).toHaveLength(0);
-    expect(source.findAllByProps({ testID: 'chat-messages' }).length).toBeGreaterThan(0);
-    expect(StyleSheet.flatten(rendered.root.findByProps({ testID: 'screen-nav' }).props.style).position)
-      .toBe('absolute');
+    expect(
+      source.findAllByProps({ testID: 'chat-messages' }).length,
+    ).toBeGreaterThan(0);
+    expect(
+      StyleSheet.flatten(
+        rendered.root.findByProps({ testID: 'screen-nav' }).props.style,
+      ).position,
+    ).toBe('absolute');
     const list = rendered.root.findByProps({ testID: 'chat-messages' });
-    expect(StyleSheet.flatten(list.props.contentContainerStyle).paddingTop).toBeGreaterThan(56);
-    await ReactTestRenderer.act(async () => list.props.onScroll({ nativeEvent: {
-      contentOffset: { y: 100 }, layoutMeasurement: { height: 500 }, contentSize: { height: 1200 },
-    } }));
-    const backdrop = () => rendered.root.findByProps({ testID: 'header-backdrop' });
-    expect(StyleSheet.flatten(backdrop().props.style).opacity.__getValue()).toBe(1);
+    expect(
+      StyleSheet.flatten(list.props.contentContainerStyle).paddingTop,
+    ).toBeGreaterThan(56);
+    await ReactTestRenderer.act(async () =>
+      list.props.onScroll({
+        nativeEvent: {
+          contentOffset: { y: 100 },
+          layoutMeasurement: { height: 500 },
+          contentSize: { height: 1200 },
+        },
+      }),
+    );
+    const backdrop = () =>
+      rendered.root.findByProps({ testID: 'header-backdrop' });
+    expect(
+      StyleSheet.flatten(backdrop().props.style).opacity.__getValue(),
+    ).toBe(1);
     expect(backdrop().props.pointerEvents).toBe('auto');
-    await ReactTestRenderer.act(async () => list.props.onScroll({ nativeEvent: {
-      contentOffset: { y: 0 }, layoutMeasurement: { height: 500 }, contentSize: { height: 1200 },
-    } }));
-    expect(StyleSheet.flatten(backdrop().props.style).opacity.__getValue()).toBe(0);
+    await ReactTestRenderer.act(async () =>
+      list.props.onScroll({
+        nativeEvent: {
+          contentOffset: { y: 0 },
+          layoutMeasurement: { height: 500 },
+          contentSize: { height: 1200 },
+        },
+      }),
+    );
+    expect(
+      StyleSheet.flatten(backdrop().props.style).opacity.__getValue(),
+    ).toBe(0);
     expect(backdrop().props.pointerEvents).toBe('none');
   });
 
@@ -665,7 +1010,8 @@ describe('ChatScreen', () => {
 
     const button = tree!.root.find(
       node =>
-        node.props.testID === 'chat-workspace' && typeof node.props.onPress === 'function',
+        node.props.testID === 'chat-workspace' &&
+        typeof node.props.onPress === 'function',
     );
     await ReactTestRenderer.act(async () => {
       button.props.onPress();
@@ -673,12 +1019,14 @@ describe('ChatScreen', () => {
     expect(onOpenWorkspace).toHaveBeenCalledWith('C:\\work');
   });
 
-  it('首条消息上方显示启动信息条（cwd 末段 + mono 片段）', async () => {
+  it('正文不重复展示启动信息条', async () => {
     const rendered = await renderChat();
     const all = texts(rendered);
     // cwd 末段单独一个 Text（mono），其余文案在父 Text 里
-    expect(all).toEqual(expect.arrayContaining(['work']));
-    expect(all.join('')).toContain('启动任务');
+    expect(
+      rendered.root.findAllByProps({ testID: 'chat-system-bar' }),
+    ).toHaveLength(0);
+    expect(all.join('')).not.toContain('启动任务');
   });
 
   it('最后一条助手消息只显示复制操作', async () => {
@@ -693,7 +1041,12 @@ describe('ChatScreen', () => {
     const endedAt = Date.now() - 3 * 60_000;
     (fake.service.history as jest.Mock).mockResolvedValueOnce({
       messages: [
-        { id: 'u1', role: 'user', at: endedAt - 60_000, parts: [{ type: 'text', text: '开始' }] },
+        {
+          id: 'u1',
+          role: 'user',
+          at: endedAt - 60_000,
+          parts: [{ type: 'text', text: '开始' }],
+        },
         {
           id: 'a1',
           role: 'assistant',
@@ -752,7 +1105,9 @@ describe('停止本轮', () => {
     });
 
     const stop = rendered.root.find(
-      node => node.props.testID === 'chat-stop' && typeof node.props.onPress === 'function',
+      node =>
+        node.props.testID === 'chat-stop' &&
+        typeof node.props.onPress === 'function',
     );
     await ReactTestRenderer.act(async () => {
       stop.props.onPress();
@@ -778,7 +1133,9 @@ describe('停止本轮', () => {
     });
 
     const stop = rendered.root.find(
-      node => node.props.testID === 'chat-stop' && typeof node.props.onPress === 'function',
+      node =>
+        node.props.testID === 'chat-stop' &&
+        typeof node.props.onPress === 'function',
     );
     await ReactTestRenderer.act(async () => {
       stop.props.onPress();

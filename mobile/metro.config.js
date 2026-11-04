@@ -1,5 +1,6 @@
 const path = require('node:path');
 const {mergeConfig, getDefaultConfig} = require('@react-native/metro-config');
+const {withUniwindConfig} = require('uniwind/metro');
 const {
   createHarmonyMetroConfig,
 } = require('@react-native-oh/react-native-harmony/metro.config');
@@ -97,8 +98,8 @@ const config = {
   },
 };
 
-module.exports = mergeConfig(
+module.exports = withUniwindConfig(mergeConfig(
   getDefaultConfig(__dirname),
   withScreensFix,
   config,
-);
+), { cssEntryFile: './global.css' });

@@ -7,8 +7,9 @@
 
 // 登录页用 useSafeAreaInsets 自己排版；测试里没有 SafeAreaProvider，
 // 用官方 mock 提供 0 inset 的默认值。
-jest.mock('react-native-safe-area-context', () =>
-  require('react-native-safe-area-context/jest/mock').default,
+jest.mock(
+  'react-native-safe-area-context',
+  () => require('react-native-safe-area-context/jest/mock').default,
 );
 
 import React from 'react';
@@ -102,7 +103,8 @@ function tappable(
   testID: string,
 ): ReactTestRenderer.ReactTestInstance {
   return tree.root.find(
-    node => node.props.testID === testID && typeof node.props.onPress === 'function',
+    node =>
+      node.props.testID === testID && typeof node.props.onPress === 'function',
   );
 }
 
@@ -111,6 +113,15 @@ async function render(element: React.ReactElement) {
   await ReactTestRenderer.act(async () => {
     tree = ReactTestRenderer.create(element);
   });
+  const entry = tree.root.findAll(
+    node =>
+      node.props.testID === 'login-scan-login' &&
+      typeof node.props.onLongPress === 'function',
+  )[0];
+  if (entry)
+    await ReactTestRenderer.act(async () => {
+      entry.props.onLongPress();
+    });
   return tree;
 }
 
@@ -129,11 +140,15 @@ describe('normalizeServerInput', () => {
   });
 
   it('保留显式 http', () => {
-    expect(normalizeServerInput('http://115.159.57.250')).toBe('http://115.159.57.250');
+    expect(normalizeServerInput('http://115.159.57.250')).toBe(
+      'http://115.159.57.250',
+    );
   });
 
   it('去掉末尾斜杠', () => {
-    expect(normalizeServerInput('https://example.com/')).toBe('https://example.com');
+    expect(normalizeServerInput('https://example.com/')).toBe(
+      'https://example.com',
+    );
   });
 
   it('拒绝空串与含空格的输入', () => {
@@ -185,8 +200,12 @@ describe('账号列表', () => {
   });
 
   it('没有账号时直接给服务器输入框，不显示账号行', async () => {
-    const tree = await settle(await render(<LoginScreen service={fakeService()} />));
-    expect(tree.root.findAllByProps({ testID: 'login-server-input' }).length).toBeGreaterThan(0);
+    const tree = await settle(
+      await render(<LoginScreen service={fakeService()} />),
+    );
+    expect(
+      tree.root.findAllByProps({ testID: 'login-server-input' }).length,
+    ).toBeGreaterThan(0);
     expect(texts(tree).join('')).not.toContain('选择账号');
   });
 
@@ -217,7 +236,10 @@ describe('账号列表', () => {
     const tree = await settle(
       await render(
         <LoginScreen
-          service={fakeService({ accounts: [target], switchTo: async () => null })}
+          service={fakeService({
+            accounts: [target],
+            switchTo: async () => null,
+          })}
           onSignedIn={onSignedIn}
         />,
       ),
@@ -231,11 +253,17 @@ describe('账号列表', () => {
     expect(texts(tree).join('')).toContain('登录已失效');
   });
 
-  it('点「已退出」账号走完整 signIn，并用它原来的地址', async () => {
+  it('已退出的当前账号仍能重新登录，并用它原来的地址', async () => {
     const signIn = jest.fn(async () => SESSION);
-    const target = account({ loggedIn: false, serverUrl: 'https://other.example.com' });
+    const target = account({
+      isCurrent: true,
+      loggedIn: false,
+      serverUrl: 'https://other.example.com',
+    });
     const tree = await settle(
-      await render(<LoginScreen service={fakeService({ accounts: [target], signIn })} />),
+      await render(
+        <LoginScreen service={fakeService({ accounts: [target], signIn })} />,
+      ),
     );
 
     await ReactTestRenderer.act(async () => {
@@ -266,7 +294,10 @@ describe('账号列表', () => {
     expect(removeAccount).not.toHaveBeenCalled();
 
     // 模拟用户点「移除」
-    const buttons = spy.mock.calls[0][2] as { text: string; onPress?: () => void }[];
+    const buttons = spy.mock.calls[0][2] as {
+      text: string;
+      onPress?: () => void;
+    }[];
     const confirm = buttons.find(item => item.text === '移除');
     await ReactTestRenderer.act(async () => {
       confirm?.onPress?.();
@@ -289,9 +320,13 @@ describe('服务地址编辑', () => {
   }
 
   it('无账号时输入框常驻，主按钮是「继续登录」', async () => {
-    const tree = await settle(await render(<LoginScreen service={fakeService()} />));
+    const tree = await settle(
+      await render(<LoginScreen service={fakeService()} />),
+    );
 
-    expect(tree.root.findAllByProps({ testID: 'login-server-input' }).length).toBeGreaterThan(0);
+    expect(
+      tree.root.findAllByProps({ testID: 'login-server-input' }).length,
+    ).toBeGreaterThan(0);
     expect(() => tappable(tree, 'login-submit')).not.toThrow();
     // 无账号时不该出现折叠入口，它没有任何可折叠的东西
     expect(() => tappable(tree, 'login-server-display')).toThrow();
@@ -300,36 +335,48 @@ describe('服务地址编辑', () => {
 
   it('有账号时服务器输入框默认折叠', async () => {
     const tree = await settle(
-      await render(<LoginScreen service={fakeService({ accounts: [account()] })} />),
+      await render(
+        <LoginScreen service={fakeService({ accounts: [account()] })} />,
+      ),
     );
 
     // 默认折叠：只有一行入口，没有输入框
     expect(() => tappable(tree, 'login-server-display')).not.toThrow();
-    expect(tree.root.findAllByProps({ testID: 'login-server-input' })).toHaveLength(0);
+    expect(
+      tree.root.findAllByProps({ testID: 'login-server-input' }),
+    ).toHaveLength(0);
   });
 
-  it('有账号时点「添加服务器」弹窗，取消后回到列表', async () => {
+  it('有账号时长按扫码入口进入地址弹窗，取消后回到列表', async () => {
     const tree = await settle(
-      await render(<LoginScreen service={fakeService({ accounts: [account()] })} />),
+      await render(
+        <LoginScreen service={fakeService({ accounts: [account()] })} />,
+      ),
     );
 
     // 初始是账号列表：没有输入框，底部有「添加服务器」
-    expect(tree.root.findAllByProps({ testID: 'login-server-input' })).toHaveLength(0);
+    expect(
+      tree.root.findAllByProps({ testID: 'login-server-input' }),
+    ).toHaveLength(0);
     expect(() => tappable(tree, 'login-server-display')).not.toThrow();
 
     await ReactTestRenderer.act(async () => {
-      tappable(tree, 'login-server-display').props.onPress();
+      tappable(tree, 'login-server-display').props.onLongPress();
     });
 
     // 已有账号：弹窗而不是整页切换，账号列表仍在下面
-    expect(tree.root.findAllByProps({ testID: 'login-server-input' }).length).toBeGreaterThan(0);
+    expect(
+      tree.root.findAllByProps({ testID: 'login-server-input' }).length,
+    ).toBeGreaterThan(0);
     expect(tappable(tree, 'login-submit')).toBeTruthy();
 
     await ReactTestRenderer.act(async () => {
       tappable(tree, 'login-server-cancel').props.onPress();
     });
 
-    expect(tree.root.findAllByProps({ testID: 'login-server-input' })).toHaveLength(0);
+    expect(
+      tree.root.findAllByProps({ testID: 'login-server-input' }),
+    ).toHaveLength(0);
     expect(() => tappable(tree, 'login-server-display')).not.toThrow();
   });
 
@@ -339,12 +386,14 @@ describe('服务地址编辑', () => {
       const signIn = jest.fn(async () => SESSION);
       const tree = await settle(
         await render(
-          <LoginScreen service={fakeService({ accounts: [account()], signIn })} />,
+          <LoginScreen
+            service={fakeService({ accounts: [account()], signIn })}
+          />,
         ),
       );
 
       await ReactTestRenderer.act(async () => {
-        tappable(tree, 'login-server-display').props.onPress();
+        tappable(tree, 'login-server-display').props.onLongPress();
         jest.advanceTimersByTime(1000);
       });
       const input = tree.root.find(
@@ -383,7 +432,9 @@ describe('服务地址编辑', () => {
 
     // 按钮被禁用：拿不到可点的节点，或者 onPress 不存在
     const submit = tree.root.findAll(
-      node => node.props.testID === 'login-submit' && typeof node.props.onPress === 'function',
+      node =>
+        node.props.testID === 'login-submit' &&
+        typeof node.props.onPress === 'function',
     );
     expect(submit.length === 0 || submit[0].props.disabled === true).toBe(true);
     expect(signIn).not.toHaveBeenCalled();
@@ -393,7 +444,9 @@ describe('服务地址编辑', () => {
     const tree = await settle(
       await render(
         <LoginScreen
-          service={fakeService({ lastServerUrl: async () => 'https://saved.example.com' })}
+          service={fakeService({
+            lastServerUrl: async () => 'https://saved.example.com',
+          })}
         />,
       ),
     );
@@ -407,7 +460,10 @@ describe('新账号登录', () => {
     const onSignedIn = jest.fn();
     const tree = await settle(
       await render(
-        <LoginScreen service={fakeService({ signIn })} onSignedIn={onSignedIn} />,
+        <LoginScreen
+          service={fakeService({ signIn })}
+          onSignedIn={onSignedIn}
+        />,
       ),
     );
 
@@ -432,7 +488,9 @@ describe('新账号登录', () => {
 
     // 账号管理要的就是「本机有哪些账号」，所以先给列表而不是服务器表单
     expect(tappable(tree, 'account-row-' + account().accountKey)).toBeTruthy();
-    expect(tree.root.findAllByProps({ testID: 'login-server-input' })).toHaveLength(0);
+    expect(
+      tree.root.findAllByProps({ testID: 'login-server-input' }),
+    ).toHaveLength(0);
     expect(texts(tree).join('')).toContain('账号管理');
   });
 
@@ -450,30 +508,41 @@ describe('新账号登录', () => {
       );
 
       await ReactTestRenderer.act(async () => {
-        tappable(tree, 'login-server-display').props.onPress();
+        tappable(tree, 'login-server-display').props.onLongPress();
         jest.advanceTimersByTime(1000);
       });
-      expect(tree.root.findAllByProps({ testID: 'login-server-input' }).length).toBeGreaterThan(0);
+      expect(
+        tree.root.findAllByProps({ testID: 'login-server-input' }).length,
+      ).toBeGreaterThan(0);
 
       await ReactTestRenderer.act(async () => {
         tappable(tree, 'login-server-cancel').props.onPress();
         jest.advanceTimersByTime(1000);
       });
-      expect(tree.root.findAllByProps({ testID: 'login-server-input' })).toHaveLength(0);
+      expect(
+        tree.root.findAllByProps({ testID: 'login-server-input' }),
+      ).toHaveLength(0);
     } finally {
       jest.useRealTimers();
     }
   });
 
-  it('managing 模式没有返回按钮，标题写账号管理', async () => {
+  it('managing 模式提供返回对话的按钮，标题写账号管理', async () => {
+    const onBack = jest.fn();
     const tree = await settle(
       await render(
-        <LoginScreen service={fakeService({ accounts: [account()] })} managing onBack={() => undefined} />,
+        <LoginScreen
+          service={fakeService({ accounts: [account()] })}
+          managing
+          onBack={onBack}
+        />,
       ),
     );
     expect(texts(tree).join('')).toContain('账号管理');
-    // 顶部不再有返回键，也不该为它留出空白
-    expect(tree.root.findAllByProps({ testID: 'login-back' })).toHaveLength(0);
+    await ReactTestRenderer.act(async () =>
+      tappable(tree, 'accounts-back').props.onPress(),
+    );
+    expect(onBack).toHaveBeenCalledTimes(1);
   });
 
   it('managing 模式点当前账号即离开账号管理', async () => {
@@ -498,7 +567,9 @@ describe('新账号登录', () => {
   it('非 managing 时当前账号不可点', async () => {
     const target = account({ isCurrent: true });
     const tree = await settle(
-      await render(<LoginScreen service={fakeService({ accounts: [target] })} />),
+      await render(
+        <LoginScreen service={fakeService({ accounts: [target] })} />,
+      ),
     );
     // 没有可离开的页面：节点仍在，但被 disabled，拿不到可点的处理器
     const row = tree.root.find(
@@ -552,7 +623,9 @@ describe('账号分组', () => {
 
 describe('登录失效探测', () => {
   /** 等探测的 Promise 链跑完：probeAccount → setHealth → 重渲染。 */
-  async function flushHealth(tree: ReactTestRenderer.ReactTestRenderer): Promise<void> {
+  async function flushHealth(
+    tree: ReactTestRenderer.ReactTestRenderer,
+  ): Promise<void> {
     for (let i = 0; i < 6; i++) {
       await ReactTestRenderer.act(async () => {
         await Promise.resolve();
@@ -576,7 +649,9 @@ describe('登录失效探测', () => {
     await flushHealth(tree);
 
     expect(
-      tree.root.findAllByProps({ testID: `account-expired-${target.accountKey}` }).length,
+      tree.root.findAllByProps({
+        testID: `account-expired-${target.accountKey}`,
+      }).length,
     ).toBeGreaterThan(0);
     expect(texts(tree).join('')).toContain('登录已失效');
   });
@@ -591,7 +666,9 @@ describe('登录失效探测', () => {
     await flushHealth(tree);
 
     expect(
-      tree.root.findAllByProps({ testID: `account-expired-${target.accountKey}` }),
+      tree.root.findAllByProps({
+        testID: `account-expired-${target.accountKey}`,
+      }),
     ).toHaveLength(0);
     expect(texts(tree).join('')).not.toContain('登录已失效');
   });
@@ -612,7 +689,9 @@ describe('登录失效探测', () => {
 
     // 探不到既不能证明有效也不能证明失效，标注会把用户吓去重新登录
     expect(
-      tree.root.findAllByProps({ testID: `account-expired-${target.accountKey}` }),
+      tree.root.findAllByProps({
+        testID: `account-expired-${target.accountKey}`,
+      }),
     ).toHaveLength(0);
   });
 

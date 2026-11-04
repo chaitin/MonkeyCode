@@ -18,11 +18,13 @@ Metro 已通过 createHarmonyMetroConfig 读取 harmony.alias，仅在 harmony �
 
 `src/ui/RouteNavigator.tsx` 承接现有 Route，`src/ui/native-navigation.ts` 决定原生栈动作：
 
-1. 启动或登录进入任务页时 reset，避免返回启动页/登录页；切账号用账号键重建栈，避免串页。
-2. 下钻 push；目标已在历史里则 pop 到原 key，保留新建草稿、页面状态和会话上下文。
-3. 平级或历史中不存在的返回目标 replace，不堆积 tab 历史；同页参数更新用 setParams。
-4. 原生手势 dismiss 通过 onStateChange 同步 App 路由；物理返回仍保留多选优先和双击退出规则。
-5. 精简动效设 animation=none；多选关闭原生返回手势。普通详情使用 slide_from_right，主页面使用 fade。不再使用旧的 300ms JS 曲线。
+1. 启动或登录进入任务页时 reset，避免返回启动页/登录页；切账号用账号键重建栈，避免串页。扫码配对页根据来源增加一层，`returnTo` 保留首次引导或独立账号管理及原对话；取消直接回来源，成功登录 reset。系统相机冷启动链接暂存到恢复完成后处理，避免被首屏路由覆盖。
+2. 空白新建与已有任务统一为一个主页面 key；抽屉选择任务只替换路由参数，不 push、不做页面转场。React 对话内容按设备与会话键隔离，避免草稿、附件和临时审批状态串到另一个任务。设置、外观、模型、模型表单、角色、独立账号管理、工作区及项目/目录选择等二级页继续 push/pop。设置返回保留进入前的任务上下文与草稿。账号管理从用户切换菜单独立进入，路由 `returnTo` 记录原对话；按钮和边缘返回直接回到该对话，不经过设置；登录根页仍清空认证历史。
+3. 平级或历史中不存在的返回目标 replace，不堆积 tab 历史；同页参数更新用 replaceParams，避免新任务继承旧任务未提供的 cwd、title 等字段。
+4. 主对话关闭页面返回手势，物理返回不清空当前任务；二级页的原生手势 dismiss 通过 onStateChange 同步 App 路由，仍保留多选优先和双击退出规则。
+5. 精简动效设 animation=none；多选关闭原生返回手势。设置及普通详情使用原生 card + slide_from_right，保留水平边缘返回手势；任务内容切换不做转场，其余平级页面使用 fade。不再使用旧的 300ms JS 曲线。
+
+iOS 与 Android 的对话主栈由 `ConversationDrawer` 承载：`TaskSidebar` 固定在底层，主栈作为连续圆角浮层水平移动并等比缩小到 90% 高度；模糊强度由相同 UI 线程进度按指数曲线驱动；iOS 本地 `MonkeyConversationBlur` 使用 UIKit animator 的连续小数进度，零强度移除原生 effect 并隐藏，初始化也不带默认模糊；收回时清零并卸载采样，内容保持挂载；原生 Pan 只在主对话启用，输入区使用 Native 手势阻止父级抢占。侧栏操作等浮层归位后再导航。鸿蒙独立 Surface 保留 Modal 宿主并复用侧栏内容。
 
 保留在栈里的页面仍是已挂载状态，新增页面若启动轮询或订阅，需要明确其离焦行为。此接入不启用全局 freeze。
 
@@ -61,14 +63,14 @@ Metro 已通过 createHarmonyMetroConfig 读取 harmony.alias，仅在 harmony �
 ### 底部弹层也走原生栈（T27）
 
 模型选择与设备切换不再是自绘 Modal：它们是原生栈里的 `sheet` 路由，
-`presentation: 'formSheet'` + `sheetAllowedDetents: [0.92]` + `sheetGrabberVisible` +
+`presentation: 'formSheet'` + 列表 `sheetAllowedDetents: 'fitToContents'`（授权浏览器保留 `[0.92]`）+ `sheetGrabberVisible` +
 `animation: 'slide_from_bottom'`。Android 上由 Material BottomSheetBehaviour 承载，
 iOS 上是 UISheetPresentationController，拖拽与退场都由系统处理。
 
 三点约定：
 
 1. **弹什么放在 store，不放路由参数**：`src/store/sheets.ts` 存请求与选中回调——
-   页面里的闭包不能序列化进 `navigation` 的 params。App 看到请求就 push `sheet`，
+   页面里的闭包不能序列化进 `navigation` 的 params；params 仅保留弹层种类，保证退场时不会改变尺寸模式。App 看到请求就 push `sheet`，
    选中后先回退路由。
 2. **请求要等退场动画结束后再清**：`route.name` 一旦离开 `sheet` 才 `closeSheet()`，
    `pageFor` 读的是 `sheet ?? lastSheet`，否则 pop 动画里会看到一块空白。
@@ -540,4 +542,16 @@ pnpm typecheck
 pnpm exec jest --runInBand --silent --forceExit
 pnpm run bundle:harmony
 # 再在 harmony 目录 ohpm install / hvigor assembleHap
+```
+
+
+设备和模型列表共用 `SheetContent`：用头部与列表实测高度驱动自然尺寸，屏幕可用空间只约束长列表；数据增加、减少都更新同一个面板。iOS 原生内容 detent 自带底部安全区，JS 只补足最小边距，禁止再次叠加安全区。`screenFor` 对 sheet 直接渲染内容，避免主页面的 `flex: 1` 包装把短列表撑高。
+
+扫码授权的原生时序由 `ios/MonkeyQrScanner/QrAuthorizationFlow.swift` 统一处理：权限回调先到时等待窗口重新激活，窗口先激活时继续等待授权，两者均完成才展示扫码页。相机初始化放在扫码页展示后的串行队列，失败时可安全关闭页面。桥接错误按 `code` 识别权限拒绝，不依赖本地化错误文案。
+
+无需相机或 UI 自动化即可运行这个原生状态回归：
+
+```sh
+xcrun swiftc ios/MonkeyQrScanner/QrAuthorizationFlow.swift tests/native/qr-authorization.swift -o /tmp/monkeyai-qr-authorization-tests
+/tmp/monkeyai-qr-authorization-tests
 ```

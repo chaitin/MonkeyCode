@@ -4,8 +4,9 @@
  * [POS]: T19 的行为回归；顺序写反会让用户白走一趟浏览器才发现地址填错。
  */
 
-jest.mock('react-native-safe-area-context', () =>
-  require('react-native-safe-area-context/jest/mock').default,
+jest.mock(
+  'react-native-safe-area-context',
+  () => require('react-native-safe-area-context/jest/mock').default,
 );
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest'),
@@ -52,12 +53,23 @@ function fakeService(signIn: jest.Mock): AuthService {
   } as unknown as AuthService;
 }
 
-async function mount(service: AuthService): Promise<ReactTestRenderer.ReactTestRenderer> {
+async function mount(
+  service: AuthService,
+): Promise<ReactTestRenderer.ReactTestRenderer> {
   let tree: ReactTestRenderer.ReactTestRenderer;
   await ReactTestRenderer.act(async () => {
     tree = ReactTestRenderer.create(<LoginScreen service={service} />);
     await Promise.resolve();
     await Promise.resolve();
+  });
+  await ReactTestRenderer.act(async () => {
+    tree!.root
+      .find(
+        node =>
+          node.props.testID === 'login-scan-login' &&
+          typeof node.props.onLongPress === 'function',
+      )
+      .props.onLongPress();
   });
   return tree!;
 }
@@ -76,13 +88,17 @@ async function typeAndSubmit(
   url: string,
 ): Promise<void> {
   const input = tree.root.find(
-    node => node.props.testID === 'login-server-input' && typeof node.type === 'string',
+    node =>
+      node.props.testID === 'login-server-input' &&
+      typeof node.type === 'string',
   );
   await ReactTestRenderer.act(async () => {
     input.props.onChangeText(url);
   });
   const button = tree.root.find(
-    node => node.props.testID === 'login-submit' && typeof node.props.onPress === 'function',
+    node =>
+      node.props.testID === 'login-submit' &&
+      typeof node.props.onPress === 'function',
   );
   await ReactTestRenderer.act(async () => {
     button.props.onPress();
@@ -102,10 +118,18 @@ beforeEach(() => {
 
 describe('brandingMessage', () => {
   it('四类失败各给一句可照做的说明', () => {
-    expect(brandingMessage(new BrandingError('invalid'))).toContain('格式不合法');
-    expect(brandingMessage(new BrandingError('unreachable'))).toContain('连不上');
-    expect(brandingMessage(new BrandingError('notBranded'))).toContain('不是 MonkeyAI');
-    expect(brandingMessage(new BrandingError('badResponse'))).toContain('响应不完整');
+    expect(brandingMessage(new BrandingError('invalid'))).toContain(
+      '格式不合法',
+    );
+    expect(brandingMessage(new BrandingError('unreachable'))).toContain(
+      '连不上',
+    );
+    expect(brandingMessage(new BrandingError('notBranded'))).toContain(
+      '不是 MonkeyAI',
+    );
+    expect(brandingMessage(new BrandingError('badResponse'))).toContain(
+      '响应不完整',
+    );
   });
 });
 
@@ -153,7 +177,10 @@ describe('登录前先确认服务器（T19）', () => {
   });
 
   it('探针返回空团队名时不显示那一行，但登录照常', async () => {
-    mockReadBranding.mockResolvedValue({ workspaceName: '', productName: 'MonkeyAI' });
+    mockReadBranding.mockResolvedValue({
+      workspaceName: '',
+      productName: 'MonkeyAI',
+    });
     const signIn = jest.fn(async () => SESSION);
     const tree = await mount(fakeService(signIn));
 

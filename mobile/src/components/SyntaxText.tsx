@@ -8,7 +8,12 @@
 import React, { useMemo } from 'react';
 import { Text } from 'react-native';
 
-import { highlight, type CodeLine, type Token, type TokenKind } from '../lib/highlight';
+import {
+  highlight,
+  type CodeLine,
+  type Token,
+  type TokenKind,
+} from '../lib/highlight';
 import type { Palette } from '../ui/palettes';
 import type { Theme } from '../ui/theme';
 

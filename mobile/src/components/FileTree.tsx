@@ -20,7 +20,7 @@ import { HapticPressable } from '../ui/HapticPressable';
 import type { WorkspaceEntry, WorkspaceOperation } from '../api/workspace';
 import { OPERATION_MARK, OPERATION_TEXT } from '../api/workspace';
 import { Icon } from '../ui/Icon';
-import { monoFont, type Theme } from '../ui/theme';
+import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 import { showToast } from '../ui/toast';
 
@@ -65,7 +65,10 @@ export function FileTree({
 
   if (entries.length === 0) {
     return (
-      <View testID="file-tree-empty" style={[styles.emptyRow, indentStyle(depth)]}>
+      <View
+        testID="file-tree-empty"
+        style={[styles.emptyRow, indentStyle(depth)]}
+      >
         <Text style={styles.emptyText}>空目录</Text>
       </View>
     );
@@ -101,7 +104,8 @@ export function FileTree({
                 indentStyle(depth),
                 selectedPath === entry.path && styles.rowSelected,
                 pressed && styles.rowPressed,
-              ]}>
+              ]}
+            >
               <View style={styles.caretSlot}>
                 {isDirectory ? (
                   <Icon
@@ -152,7 +156,10 @@ export function FileTree({
               />
             ) : null}
 
-            {isOpen && nextOffset !== null && nextOffset !== undefined && onLoadMore ? (
+            {isOpen &&
+            nextOffset !== null &&
+            nextOffset !== undefined &&
+            onLoadMore ? (
               <HapticPressable
                 testID={`file-tree-more-${entry.path}`}
                 accessibilityRole="button"
@@ -162,7 +169,8 @@ export function FileTree({
                   styles.moreRow,
                   indentStyle(depth + 1),
                   pressed && styles.rowPressed,
-                ]}>
+                ]}
+              >
                 <Text style={styles.moreText}>加载更多…</Text>
               </HapticPressable>
             ) : null}
@@ -230,7 +238,7 @@ const makeStyles = (theme: Theme) =>
       gap: theme.space.sm - 2,
       minHeight: 34,
       paddingRight: theme.space.md,
-      borderBottomWidth: theme.hairline,
+      borderBottomWidth: 0,
       borderBottomColor: theme.color.border,
     },
     rowSelected: { backgroundColor: theme.color.selected },
@@ -239,39 +247,48 @@ const makeStyles = (theme: Theme) =>
     name: {
       flex: 1,
       minWidth: 0,
-      fontFamily: monoFont,
-      fontSize: theme.font.tiny,
+      ...theme.typography.listTitle,
       color: theme.color.textSecondary,
     },
     symlink: {
-      fontSize: theme.font.micro,
+      ...theme.typography.caption,
       color: theme.color.textFaint,
     },
     badge: {
-      fontFamily: monoFont,
-      fontSize: theme.font.micro - 1,
+      ...theme.typography.caption,
       paddingHorizontal: theme.space.xs,
       paddingVertical: 1,
       borderRadius: theme.radius.xs,
       overflow: 'hidden',
     },
-    badgeMod: { color: theme.color.warning, backgroundColor: theme.color.warningBg },
-    badgeAdd: { color: theme.color.success, backgroundColor: theme.color.successBg },
-    badgeDel: { color: theme.color.danger, backgroundColor: theme.color.dangerBg },
-    badgeConflict: { color: theme.color.danger, backgroundColor: theme.color.dangerBg },
+    badgeMod: {
+      color: theme.color.warning,
+      backgroundColor: theme.color.warningBg,
+    },
+    badgeAdd: {
+      color: theme.color.success,
+      backgroundColor: theme.color.successBg,
+    },
+    badgeDel: {
+      color: theme.color.danger,
+      backgroundColor: theme.color.dangerBg,
+    },
+    badgeConflict: {
+      color: theme.color.danger,
+      backgroundColor: theme.color.dangerBg,
+    },
     emptyRow: { paddingVertical: theme.space.sm },
     emptyText: {
-      fontSize: theme.font.meta,
+      ...theme.typography.description,
       color: theme.color.textFaint,
     },
     moreRow: {
       paddingVertical: theme.space.sm,
-      borderBottomWidth: theme.hairline,
+      borderBottomWidth: 0,
       borderBottomColor: theme.color.border,
     },
     moreText: {
-      fontFamily: monoFont,
-      fontSize: theme.font.meta,
+      ...theme.typography.label,
       color: theme.color.textMuted,
     },
   });

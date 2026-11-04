@@ -73,7 +73,11 @@ export function collapsingTitleTransform(
     // 缩放后的文字行框中心对齐导航行中心，而非按滚动距离猜测终点。
     outputRange: [
       0,
-      -(navHeight + titlePaddingTop - (navHeight - titleLineHeight * COLLAPSED_SCALE) / 2),
+      -(
+        navHeight +
+        titlePaddingTop -
+        (navHeight - titleLineHeight * COLLAPSED_SCALE) / 2
+      ),
     ],
     extrapolate: 'clamp',
   });

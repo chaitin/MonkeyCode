@@ -49,6 +49,60 @@ describe('原生导航容器', () => {
       tree.unmount();
     });
   });
+  it('连续选择任务和主动新建只更新主页面，不留下空白页或旧任务参数', async () => {
+    let mounted = 0;
+    function Scene({ page }: { page: Route }) {
+      const [instance] = useState(() => ++mounted);
+      return (
+        <Text testID="main-content">{JSON.stringify({ instance, page })}</Text>
+      );
+    }
+    const renderScene = (page: Route) => <Scene page={page} />;
+    const view = (route: Route) => (
+      <RouteNavigator
+        route={route}
+        onRouteChange={() => {}}
+        renderScene={renderScene}
+        motionReduced={false}
+        gesturesEnabled
+      />
+    );
+    let tree!: Renderer.ReactTestRenderer;
+    try {
+      await act(async () => {
+        tree = Renderer.create(view({ name: 'tasks' }));
+      });
+      const instance = JSON.parse(
+        tree.root.findAllByProps({ testID: 'main-content' })[0].props.children,
+      ).instance;
+      const choices: Route[] = [
+        { name: 'chat', sessionId: 's1', cwd: '/first', title: '第一个任务' },
+        { name: 'chat', sessionId: 's2' },
+        { name: 'tasks' },
+        { name: 'chat', sessionId: 's3', title: '第三个任务' },
+      ];
+      for (const next of choices) {
+        await act(async () => {
+          tree.update(view(next));
+        });
+        const content = tree.root.findAllByProps({ testID: 'main-content' });
+        expect(JSON.parse(content[0].props.children)).toEqual({
+          instance,
+          page: next,
+        });
+        const nativeScreens = tree.root.findAll(
+          node =>
+            typeof node.type === 'string' &&
+            typeof node.props?.onDismissed === 'function',
+        );
+        expect(nativeScreens).toHaveLength(1);
+        expect(nativeScreens[0].props.gestureEnabled).toBe(false);
+      }
+      expect(mounted).toBe(1);
+    } finally {
+      await act(async () => tree?.unmount());
+    }
+  });
   it('返回会话时更新目标页参数，而不是更新即将弹出的工作区', async () => {
     const renderScene = (page: Route) => (
       <Text testID={`page-${page.name}`}>
@@ -84,15 +138,20 @@ describe('原生导航容器', () => {
       tree.unmount();
     });
   });
-  it('原生滑动返回同步给 App，精简动效关闭原生转场', async () => {
+  it('二级工作区原生返回同步到当前任务，精简动效关闭转场', async () => {
     const changed = jest.fn();
     function Controlled() {
-      const [route, setRoute] = useState<Route>({ name: 'tasks' });
+      const [route, setRoute] = useState<Route>({
+        name: 'chat',
+        sessionId: 's1',
+      });
       return (
         <>
           <Text
-            testID="open-chat"
-            onPress={() => setRoute({ name: 'chat', sessionId: 's1' })}
+            testID="open-workspace"
+            onPress={() =>
+              setRoute({ name: 'workspace', sessionId: 's1', cwd: '/repo' })
+            }
           />
           <RouteNavigator
             route={route}
@@ -112,7 +171,7 @@ describe('原生导航容器', () => {
       tree = Renderer.create(<Controlled />);
     });
     await act(async () => {
-      tree.root.findByProps({ testID: 'open-chat' }).props.onPress();
+      tree.root.findByProps({ testID: 'open-workspace' }).props.onPress();
     });
     const screens = tree.root.findAll(
       node => typeof node.props.onDismissed === 'function',
@@ -125,7 +184,7 @@ describe('原生导航容器', () => {
       top.props.onDismissed({ nativeEvent: { dismissCount: 1 } });
     });
     expect(changed).toHaveBeenLastCalledWith(
-      expect.objectContaining({ name: 'tasks' }),
+      expect.objectContaining({ name: 'chat', sessionId: 's1' }),
     );
     await act(async () => {
       tree.unmount();
@@ -174,9 +233,144 @@ describe('原生导航容器', () => {
       tree.root.findAllByProps({ testID: 'scene-tasks' })[0].props.children,
     ).toBe(original);
     expect(mounts.filter(name => name === 'tasks')).toHaveLength(1);
-    expect(mounts.filter(name => name === 'newTask')).toHaveLength(1);
+    expect(mounts.filter(name => name === 'project')).toHaveLength(1);
+    expect(mounts).toHaveLength(2);
     await act(async () => {
       tree.unmount();
     });
   });
+});
+
+it('设置及其子页推入独立原生卡片，逐级手势返回保留原对话实例与参数', async () => {
+  const changed = jest.fn();
+  const mounted: string[] = [];
+  const main: Route = {
+    name: 'chat',
+    sessionId: 's1',
+    cwd: '/repo',
+    title: '正在看的任务',
+  };
+  function Scene({ page }: { page: Route }) {
+    const [instance] = useState(() => {
+      mounted.push(page.name);
+      return mounted.length;
+    });
+    return (
+      <Text testID={`settings-stack-${page.name}`}>
+        {JSON.stringify({ page, instance })}
+      </Text>
+    );
+  }
+  let navigate: ((next: Route) => void) | undefined;
+  function Controlled() {
+    const [route, setRoute] = useState<Route>(main);
+    navigate = setRoute;
+    return (
+      <>
+        <RouteNavigator
+          route={route}
+          onRouteChange={next => {
+            changed(next);
+            setRoute(next);
+          }}
+          renderScene={page => <Scene page={page} />}
+          motionReduced={false}
+          gesturesEnabled
+        />
+      </>
+    );
+  }
+  let tree!: Renderer.ReactTestRenderer;
+  const top = () =>
+    tree.root
+      .findAll(
+        node =>
+          typeof node.type === 'string' &&
+          typeof node.props.onDismissed === 'function',
+      )
+      .at(-1)!;
+  const open = async (next: Route) => {
+    await act(async () => navigate!(next));
+    expect(top().props.stackAnimation).toBe('slide_from_right');
+    expect(top().props.stackPresentation).toBe('push');
+    expect(top().props.gestureEnabled).toBe(true);
+  };
+  const back = async (name: Route['name']) => {
+    await act(async () =>
+      top().props.onDismissed({ nativeEvent: { dismissCount: 1 } }),
+    );
+    expect(changed).toHaveBeenLastCalledWith(expect.objectContaining({ name }));
+  };
+  try {
+    await act(async () => {
+      tree = Renderer.create(<Controlled />);
+    });
+    await open({ name: 'settings' });
+    for (const detail of [
+      { name: 'appearance' },
+      { name: 'roleConfig' },
+    ] as Route[]) {
+      await open(detail);
+      await back('settings');
+    }
+    await open({ name: 'models' });
+    await open({ name: 'modelForm', modelId: 'model-1' });
+    await back('models');
+    await back('settings');
+    await back('chat');
+    expect(changed).toHaveBeenLastCalledWith(main);
+    expect(mounted.filter(name => name === 'chat')).toHaveLength(1);
+    expect(mounted.filter(name => name === 'settings')).toHaveLength(1);
+    await open({ name: 'accounts', returnTo: main });
+    await back('chat');
+    expect(changed).toHaveBeenLastCalledWith(main);
+    expect(mounted.filter(name => name === 'chat')).toHaveLength(1);
+  } finally {
+    await act(async () => tree?.unmount());
+  }
+});
+
+it('list sheets use content detents while the authorization browser retains its reading viewport', async () => {
+  let tree!: Renderer.ReactTestRenderer;
+  const view = (kind: 'model' | 'device' | 'webauth') => (
+    <RouteNavigator
+      route={{ name: 'sheet', kind }}
+      onRouteChange={() => {}}
+      renderScene={page => (
+        <Text
+          testID={`sheet-probe-${
+            page.name === 'sheet' ? page.kind : page.name
+          }`}
+        >
+          弹层内容
+        </Text>
+      )}
+      motionReduced
+      gesturesEnabled
+    />
+  );
+  const detents = (kind: string) => {
+    const values: unknown[] = [];
+    let parent = tree.root.findByProps({
+      testID: `sheet-probe-${kind}`,
+    }).parent;
+    while (parent) {
+      if (parent.props.sheetAllowedDetents !== undefined)
+        values.push(parent.props.sheetAllowedDetents);
+      parent = parent.parent;
+    }
+    return values;
+  };
+  try {
+    await act(async () => {
+      tree = Renderer.create(view('model'));
+    });
+    expect(detents('model')).toContain('fitToContents');
+    await act(async () => tree.update(view('device')));
+    expect(detents('device')).toContain('fitToContents');
+    await act(async () => tree.update(view('webauth')));
+    expect(detents('webauth')).toContainEqual([0.92]);
+  } finally {
+    await act(async () => tree?.unmount());
+  }
 });

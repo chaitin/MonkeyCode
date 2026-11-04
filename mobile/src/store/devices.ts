@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useState } from 'react';
 
 import { listDevices } from '../api/devices';
+import { resetTaskAttention } from './attention';
 import { createLogger } from '../lib/log';
 import { ApiError } from '../api/http';
 import { TicketManager } from '../api/tickets';
@@ -118,6 +119,7 @@ export function setDeviceSource(source: DeviceSource | null): void {
     log.info('setDeviceSource：登录态未变，跳过重建');
     return;
   }
+  resetTaskAttention();
   // 换账号或退出时才丢弃在途结果
   inflight = null;
   tickets?.releaseAll();

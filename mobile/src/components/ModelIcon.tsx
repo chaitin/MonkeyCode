@@ -62,7 +62,8 @@ export function ModelIcon({
     return (
       <View
         testID={testID ?? `model-icon-${brand}`}
-        style={[styles.brand, { width: size, height: size }]}>
+        style={[styles.brand, { width: size, height: size }]}
+      >
         <Image
           source={source}
           style={{ width: logo, height: logo }}
@@ -79,7 +80,8 @@ export function ModelIcon({
       style={[
         styles.fallback,
         { width: size, height: size, borderRadius: theme.radius.md },
-      ]}>
+      ]}
+    >
       <Text style={styles.fallbackText}>
         {initialOf(displayName || modelId || '')}
       </Text>

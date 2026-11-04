@@ -75,5 +75,11 @@
 	</array>
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<false/>
+	<!--
+	  扫码配对要用相机。系统相机扫码（深链）与手工粘贴都不需要它，
+	  所以描述里要写清楚用途，避免用户以为 App 在后台偷偷录像。
+	-->
+	<key>NSCameraUsageDescription</key>
+	<string>用于扫描电脑上显示的配对二维码</string>
 </dict>
 </plist>

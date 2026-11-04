@@ -29,21 +29,22 @@ export const DEVICE_GROUP_TITLE: Record<DeviceGroupKind, string> = {
  * availability → 分组。
  *
  * 分组按「用户要做什么」切，而不是按「能不能连上」切：
- * - 未开启远程访问 / 已撤销 / 不支持远程执行 / 版本不兼容：远程访问这条路本身没通。
- *   前三个要人去电脑上改设置，最后一个要人去升级客户端——动作都在电脑那一侧。
+ * - 未开启远程访问 / 已撤销 / 版本不兼容：远程访问这条路本身没通。
+ *   前两个要人去电脑上改设置，最后一个要人去升级客户端——动作都在电脑那一侧。
  * - 离线：远程访问是好的，设备只是当下不在（关机、断网、休眠）。
  *
- * 真正的差异留在行的副标题里（已撤销 / 不支持远程执行 / 版本不兼容）。
+ * 真正的差异留在行的副标题里（已撤销 / 版本不兼容）。
  *
  * 写成完整的 Record 而不是 Object.fromEntries 之类的松散结构：
+ * 不支持执行的设备不进入选择器，也不参与分组计数。
  * DeviceAvailability 新增值时这里会直接编译失败，不会静默落到某个兜底组。
  */
-const GROUP_OF: Record<DeviceAvailability, DeviceGroupKind> = {
+const GROUP_OF: Record<DeviceAvailability, DeviceGroupKind | null> = {
   available: 'available',
   offline: 'offline',
   revoked: 'remote_disabled',
   remote_disabled: 'remote_disabled',
-  no_execution: 'remote_disabled',
+  no_execution: null,
   incompatible: 'remote_disabled',
 };
 
@@ -51,7 +52,10 @@ const GROUP_OF: Record<DeviceAvailability, DeviceGroupKind> = {
 function byName(a: DeviceEntry, b: DeviceEntry): number {
   const nameA = a.displayName || a.machineId;
   const nameB = b.displayName || b.machineId;
-  return nameA.localeCompare(nameB, 'zh-Hans-CN') || a.machineId.localeCompare(b.machineId);
+  return (
+    nameA.localeCompare(nameB, 'zh-Hans-CN') ||
+    a.machineId.localeCompare(b.machineId)
+  );
 }
 
 /**
@@ -69,7 +73,9 @@ export function groupDevices(devices: DeviceEntry[]): DeviceGroup[] {
   };
 
   for (const device of devices) {
-    buckets[GROUP_OF[device.availability]].push(device);
+    const kind = GROUP_OF[device.availability];
+    if (kind === null || device.executionSupported === false) continue;
+    buckets[kind].push(device);
   }
 
   const order: DeviceGroupKind[] = ['available', 'offline', 'remote_disabled'];

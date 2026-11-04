@@ -1,0 +1,278 @@
+/** Shared device-sheet entry and HeroUI account popup inside the task drawer. */
+import React, { useEffect, useState } from 'react';
+import {
+  ActivityIndicator,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { Popover } from 'heroui-native/popover';
+import { auth } from '../auth/session';
+import { useAccountGroups } from '../store/account-groups';
+import type { AccountSummary } from '../services';
+import type { AuthSession } from '../types';
+import { HapticPressable } from '../ui/HapticPressable';
+import { useStyles, useTheme } from '../ui/ThemeProvider';
+import type { Theme } from '../ui/theme';
+import { Icon } from '../ui/Icon';
+import { Avatar } from './Avatar';
+import { DevicePlatformIcon } from './DevicePlatformIcon';
+import { useAppPortalHost } from '../ui/settings/controls';
+
+export function DrawerDeviceButton({
+  label,
+  platform,
+  onPress,
+}: {
+  label: string;
+  platform?: string;
+  onPress(): void;
+}) {
+  const theme = useTheme();
+  const styles = useStyles(makeStyles);
+  return (
+    <HapticPressable
+      testID="drawer-device"
+      accessibilityRole="button"
+      accessibilityLabel={`选择设备：${label}`}
+      onPress={onPress}
+      style={({ pressed }) => [styles.deviceTrigger, pressed && styles.pressed]}
+    >
+      <DevicePlatformIcon
+        platform={platform}
+        size={18}
+        color={theme.color.textMuted}
+      />
+      <Text numberOfLines={1} style={styles.deviceText}>
+        {label}
+      </Text>
+      <Icon name="chevron-down" size={14} color={theme.color.textMuted} />
+    </HapticPressable>
+  );
+}
+
+export function DrawerAccountSwitcher({
+  active = true,
+  session,
+  onSwitched,
+  onManage,
+}: {
+  active?: boolean;
+  session: AuthSession;
+  onSwitched?(session: AuthSession): void;
+  onManage(): void;
+}) {
+  const portalHost = useAppPortalHost();
+  const theme = useTheme();
+  const styles = useStyles(makeStyles);
+  const email = session.userEmail?.trim();
+  const [open, setOpen] = useState(false),
+    [accounts, setAccounts] = useState<AccountSummary[]>([]),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState('');
+  useEffect(() => {
+    if (!active) setOpen(false);
+  }, [active]);
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    setError('');
+    auth
+      .listAccounts()
+      .then(items => {
+        if (live) setAccounts(items);
+      })
+      .catch(() => {
+        if (live) setError('无法读取账号，请稍后重试');
+      });
+    return () => {
+      live = false;
+    };
+  }, [open]);
+  const groups = useAccountGroups(accounts, open);
+  const pick = async (account: AccountSummary) => {
+    if (busy) return;
+    if (account.isCurrent) {
+      setOpen(false);
+      return;
+    }
+    if (!account.loggedIn) {
+      setOpen(false);
+      onManage();
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      const next = await auth.switchTo(account.accountKey);
+      if (next) {
+        setOpen(false);
+        onSwitched?.(next);
+      } else setError('登录已失效，请到账号管理重新登录');
+    } catch {
+      setError('切换失败，请重试');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Popover isOpen={open} onOpenChange={setOpen} style={styles.accountRoot}>
+      <Popover.Trigger
+        testID="drawer-account"
+        accessibilityLabel={`切换用户 ${session.userName}${
+          email ? `，${email}` : ''
+        }`}
+        style={styles.accountTrigger}
+      >
+        <Avatar
+          userName={session.userName}
+          avatarUrl={session.avatarUrl}
+          size={32}
+          tone="primary"
+        />
+        <View style={styles.optionBody}>
+          <Text numberOfLines={1} style={styles.optionText}>
+            {session.userName || '当前账号'}
+          </Text>
+          {email ? (
+            <Text numberOfLines={1} style={styles.meta}>
+              {email}
+            </Text>
+          ) : null}
+        </View>
+        <Icon name="swap" size={14} color={theme.color.textMuted} />
+      </Popover.Trigger>
+      <Popover.Portal hostName={portalHost} disableFullWindowOverlay>
+        <Popover.Overlay style={styles.overlay} />
+        <Popover.Content
+          presentation="popover"
+          placement="top"
+          align="start"
+          width={280}
+          style={styles.popup}
+        >
+          <ScrollView style={styles.accountList}>
+            {groups.map(group => (
+              <View key={group.host}>
+                <Text style={styles.group}>{group.label}</Text>
+                {group.accounts.map(account => (
+                  <HapticPressable
+                    key={account.accountKey}
+                    testID={`drawer-account-${account.accountKey}`}
+                    accessibilityRole="button"
+                    accessibilityLabel={`切换到 ${account.userName}，${group.label}`}
+                    disabled={busy}
+                    onPress={() => {
+                      pick(account).catch(() => undefined);
+                    }}
+                    style={styles.option}
+                  >
+                    <Avatar
+                      userName={account.userName}
+                      avatarUrl={account.avatarUrl}
+                      size={26}
+                    />
+                    <Text style={[styles.optionText, styles.optionBody]}>
+                      {account.userName}
+                    </Text>
+                    {account.isCurrent ? (
+                      <Icon
+                        name="check"
+                        size={15}
+                        color={theme.color.primary}
+                      />
+                    ) : null}
+                  </HapticPressable>
+                ))}
+              </View>
+            ))}
+          </ScrollView>
+          {busy ? (
+            <ActivityIndicator size="small" color={theme.color.primary} />
+          ) : null}
+          {error ? (
+            <Text accessibilityRole="alert" style={styles.error}>
+              {error}
+            </Text>
+          ) : null}
+          <HapticPressable
+            testID="drawer-account-manage"
+            accessibilityRole="button"
+            accessibilityLabel="管理账号"
+            onPress={() => {
+              setOpen(false);
+              onManage();
+            }}
+            style={styles.option}
+          >
+            <Icon name="user" size={16} color={theme.color.textMuted} />
+            <Text style={styles.optionText}>管理账号</Text>
+          </HapticPressable>
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover>
+  );
+}
+const makeStyles = (theme: Theme) =>
+  StyleSheet.create({
+    deviceTrigger: {
+      flex: 1,
+      minHeight: 44,
+      paddingHorizontal: theme.space.xs,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: theme.space.sm,
+    },
+    pressed: { opacity: 0.65 },
+    deviceText: {
+      flex: 1,
+      color: theme.color.text,
+      ...theme.typography.listTitle,
+      ...theme.typography.emphasis,
+    },
+    overlay: { backgroundColor: 'transparent' },
+    popup: {
+      padding: theme.space.sm,
+      backgroundColor: theme.color.card,
+      borderWidth: 0,
+      borderRadius: theme.radius.lg,
+    },
+    accountList: { maxHeight: 320 },
+    option: {
+      minHeight: 46,
+      paddingHorizontal: theme.space.sm,
+      paddingVertical: theme.space.sm,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: theme.space.sm,
+    },
+    optionBody: { flex: 1, minWidth: 0 },
+    optionText: {
+      ...theme.typography.listTitle,
+      color: theme.color.text,
+    },
+    meta: {
+      ...theme.typography.caption,
+      color: theme.color.textMuted,
+      marginTop: theme.space.xxs,
+    },
+    accountRoot: { flex: 1 },
+    accountTrigger: {
+      minHeight: 50,
+      paddingHorizontal: theme.space.xs,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: theme.space.sm,
+    },
+    group: {
+      ...theme.typography.section,
+      color: theme.color.textMuted,
+      margin: theme.space.sm,
+    },
+    error: {
+      ...theme.typography.description,
+      color: theme.color.danger,
+      padding: theme.space.sm,
+    },
+  });

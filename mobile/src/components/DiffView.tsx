@@ -11,7 +11,7 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import type { DiffHunk, DiffLine } from '../api/workspace';
 import { parseDiffHunks } from '../api/workspace';
-import { monoFont, type Theme } from '../ui/theme';
+import { type Theme } from '../ui/theme';
 import { useStyles } from '../ui/ThemeProvider';
 
 /** 服务端截断时的提示文案，页面与测试共用。 */
@@ -63,7 +63,8 @@ export function DiffView({
           horizontal
           style={styles.scroll}
           contentContainerStyle={styles.content}
-          accessibilityLabel={path ? `${path} 的差异` : '文件差异'}>
+          accessibilityLabel={path ? `${path} 的差异` : '文件差异'}
+        >
           <View>
             {hunks.map((hunk, hunkIndex) => (
               <HunkBlock key={`hunk-${hunkIndex}`} hunk={hunk} />
@@ -101,7 +102,8 @@ function DiffRow({ line }: { line: DiffLine }): React.JSX.Element {
         styles.line,
         line.type === 'add' && styles.lineAdd,
         line.type === 'del' && styles.lineDel,
-      ]}>
+      ]}
+    >
       <Text style={styles.oldNo}>{line.oldLine ?? ''}</Text>
       <Text style={styles.newNo}>{line.newLine ?? ''}</Text>
       <Text
@@ -109,7 +111,8 @@ function DiffRow({ line }: { line: DiffLine }): React.JSX.Element {
           styles.sign,
           line.type === 'add' && styles.signAdd,
           line.type === 'del' && styles.signDel,
-        ]}>
+        ]}
+      >
         {sign}
       </Text>
       <Text
@@ -117,7 +120,8 @@ function DiffRow({ line }: { line: DiffLine }): React.JSX.Element {
           styles.code,
           line.type === 'add' && styles.codeAdd,
           line.type === 'del' && styles.codeDel,
-        ]}>
+        ]}
+      >
         {line.text.length > 0 ? line.text : ' '}
       </Text>
     </View>
@@ -133,19 +137,18 @@ const makeStyles = (theme: Theme) =>
       paddingHorizontal: theme.space.gap,
       paddingVertical: theme.space.xs + 1,
       backgroundColor: theme.color.infoBg,
-      borderTopWidth: theme.hairline,
-      borderBottomWidth: theme.hairline,
+      borderTopWidth: 0,
+      borderBottomWidth: 0,
       borderColor: theme.color.border,
     },
     hunkText: {
-      fontFamily: monoFont,
-      fontSize: theme.font.micro,
+      ...theme.typography.codeCaption,
       color: theme.color.textSecondary,
     },
     line: {
       flexDirection: 'row',
       alignItems: 'flex-start',
-      minHeight: theme.lineHeight.code,
+      minHeight: theme.typography.code.lineHeight,
     },
     lineAdd: { backgroundColor: theme.color.successBg },
     lineDel: { backgroundColor: theme.color.dangerBg },
@@ -153,35 +156,27 @@ const makeStyles = (theme: Theme) =>
       width: 30,
       textAlign: 'right',
       paddingRight: theme.space.xs + 2,
-      fontFamily: monoFont,
-      fontSize: theme.font.micro,
-      lineHeight: theme.lineHeight.code,
+      ...theme.typography.codeGutter,
       color: theme.color.textFaint,
     },
     newNo: {
       width: 30,
       textAlign: 'right',
       paddingRight: theme.space.xs + 2,
-      fontFamily: monoFont,
-      fontSize: theme.font.micro,
-      lineHeight: theme.lineHeight.code,
+      ...theme.typography.codeGutter,
       color: theme.color.textFaint,
     },
     sign: {
       width: 14,
       textAlign: 'center',
-      fontFamily: monoFont,
-      fontSize: theme.font.micro,
-      lineHeight: theme.lineHeight.code,
+      ...theme.typography.codeGutter,
       color: theme.color.textFaint,
     },
     signAdd: { color: theme.color.success },
     signDel: { color: theme.color.danger },
     code: {
       paddingRight: theme.space.gap,
-      fontFamily: monoFont,
-      fontSize: theme.font.code,
-      lineHeight: theme.lineHeight.code,
+      ...theme.typography.code,
       color: theme.color.textSecondary,
     },
     codeAdd: { color: theme.color.success },
@@ -189,14 +184,14 @@ const makeStyles = (theme: Theme) =>
     notice: {
       paddingHorizontal: theme.space.gap,
       paddingVertical: theme.space.xs,
-      fontSize: theme.font.micro,
+      ...theme.typography.description,
       color: theme.color.warning,
       backgroundColor: theme.color.warningBg,
     },
     empty: {
       paddingHorizontal: theme.space.gap,
       paddingVertical: theme.space.md,
-      fontSize: theme.font.meta,
+      ...theme.typography.description,
       color: theme.color.textMuted,
     },
   });

@@ -19,6 +19,7 @@ import { BrandingError, readBranding } from '../api/branding';
 import { normalizeServerUrl } from '../api/http';
 import { createLogger, describeError } from '../lib/log';
 import { closeSheet, openSheet } from '../store/sheets';
+import { rememberTeamName } from '../store/account-groups';
 import type { AuthService } from '../services';
 import type { AuthSession } from '../types';
 import { webAuthSupported } from '../components/WebAuthSheet';
@@ -105,6 +106,7 @@ export async function beginServerLogin(
   try {
     const info = await readBranding(target);
     teamName = info.workspaceName;
+    rememberTeamName(target, teamName);
   } catch (error) {
     log.warn('品牌探针未通过', describeError(error));
     handlers.onError(brandingMessage(error));

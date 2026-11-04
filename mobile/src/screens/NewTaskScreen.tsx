@@ -3,7 +3,7 @@
  *          session/models 的模型目录、主题 token 与 toast。
  * [OUTPUT]: 新建任务页（原型 06）：项目/目录二选一、描述、附件、
  *           模型行与底部「开始任务」。
- * [POS]: 底部「＋ 新建任务」的落地页；提交后建会话、把描述作为首条消息发出，再进对话页。
+ * [POS]: 主界面的新建任务表单；提交后建会话、把描述作为首条消息发出，再进对话页。
  * [PROTOCOL]: 项目与目录互斥，最终都落到 session/new 的 cwd（项目取 project.cwd，
  *             目录取所选绝对路径）；选了项目时同时把 project.id 透传到
  *             `_meta.projectId`，会话才会归入该项目的视图；描述走 session/prompt。
@@ -17,25 +17,29 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import { Animated, Keyboard, StyleSheet, Text, View } from 'react-native';
 import {
-  Animated,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+  AppUIScope,
+  AppInput,
+  AppButton,
+  ComposerSurface,
+  ComposerFrame,
+  COMPOSER_MAX_WIDTH,
+  COMPOSER_EXPANDED_RADIUS,
+  ComposerModelSlot,
+  ComposerReveal,
+  useComposerBottomInset,
+} from '../ui/app-design';
+import { useTaskAttention } from '../store/attention';
 import { HapticPressable } from '../ui/HapticPressable';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useBottomBarInset } from '../ui/keyboard';
 
 import { createLogger, describeError } from '../lib/log';
 import { errorTextOf } from '../lib/error-text';
 import { ApiError } from '../api/http';
 import { AttachmentBar } from '../components/AttachmentBar';
 import { ModelPicker } from '../components/ModelPicker';
-import { DeviceChip } from '../components/DeviceChip';
-import { isConnectable } from '../lib/contract';
-import { ScreenNav, ScreenTitle } from '../components/ScreenHeader';
+import { ScreenNav } from '../components/ScreenHeader';
 import { fileTransferSupported } from '../native/file-transfer';
 import { toModelOption } from '../api/models';
 import { formatContextWindow } from '../lib/model-text';
@@ -57,7 +61,7 @@ import {
   useSessions,
 } from '../store/sessions';
 import { Icon } from '../ui/Icon';
-import { monoFont, type Theme } from '../ui/theme';
+import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 import { showToast } from '../ui/toast';
 
@@ -80,6 +84,10 @@ export interface NewTaskScreenProps {
   attachments: PendingAttachment[];
   onAttachmentsChange(next: PendingAttachment[]): void;
   onBack(): void;
+  /** 主界面左侧任务抽屉入口。 */
+  onOpenTasks?(): void;
+  onPressDevice?(): void;
+  unavailableHint?: string;
   /** 打开选择项目 */
   onPickProject(): void;
   /** 打开选择工作目录 */
@@ -120,6 +128,9 @@ export function NewTaskScreen({
   attachments,
   onAttachmentsChange,
   onBack,
+  onOpenTasks,
+  onPressDevice,
+  unavailableHint,
   onPickProject,
   onPickDirectory,
   onClearPick,
@@ -129,12 +140,12 @@ export function NewTaskScreen({
   const styles = useStyles(makeStyles);
   const insets = useSafeAreaInsets();
   // 根容器只让键盘；贴底的操作区自己让出系统导航区。
-  const barInset = useBottomBarInset();
-  const scrollY = useRef(new Animated.Value(0)).current;
+  const barInset = useComposerBottomInset();
 
   // 列表页与新建页共用同一条 ACP 连接：hook 负责把「当前活动运行时」挂上，
   // createSession 依赖的正是这个模块级 active。
   const { creating } = useSessions(machineId);
+  const attention = useTaskAttention(machineId);
 
   const { devices } = useDevices();
   const deviceName = useMemo(() => {
@@ -150,6 +161,9 @@ export function NewTaskScreen({
   const description = draft;
   const setDescription = onDraftChange;
   const [busy, setBusy] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const expanded = focused;
+  const [presentationCompact, setPresentationCompact] = useState(true);
 
   /** 附件存在 App：本页卸载（去选项目）后回来还要有原来的列表。 */
   const setAttachments = useCallback(
@@ -172,7 +186,6 @@ export function NewTaskScreen({
     [catalogModels],
   );
   const [modelId, setModelId] = useState<string | null>(null);
-  const model = modelOptions.find(item => item.id === modelId) ?? null;
 
   /*
     建会话与发消息拆成两步后，上传失败会停在「会话已建、消息没发」。
@@ -182,7 +195,8 @@ export function NewTaskScreen({
 
   const cwd = resolveCwd(project, directory);
   const trimmed = description.trim();
-  const canSubmit = trimmed.length > 0 && !busy && !creating;
+  const canSubmit =
+    trimmed.length > 0 && !busy && !creating && !unavailableHint;
   const activeUpload = attachments.find(entry => entry.state === 'uploading');
   const submitLabel =
     busy && activeUpload
@@ -311,7 +325,7 @@ export function NewTaskScreen({
   );
 
   const submit = useCallback(async (): Promise<void> => {
-    if (!trimmed || busy || creating) return;
+    if (!trimmed || busy || creating || unavailableHint) return;
     if (!machineId) {
       showToast('没有可用的设备');
       return;
@@ -387,6 +401,7 @@ export function NewTaskScreen({
     }
   }, [
     attachments.length,
+    unavailableHint,
     busy,
     creating,
     cwd,
@@ -406,32 +421,79 @@ export function NewTaskScreen({
     : 'none';
 
   return (
-    <View style={styles.screen}>
+    <AppUIScope style={styles.screen} onTouchStart={Keyboard.dismiss}>
       <ScreenNav
-        onBack={onBack}
-        backLabel="返回任务列表"
-        backTestID="new-task-back"
-        scrollY={scrollY}
+        title="百智办公"
+        onBack={onOpenTasks ?? onBack}
+        leadingIcon={onOpenTasks ? 'list' : undefined}
+        leadingBadge={onOpenTasks ? attention.size : 0}
+        backDisabled={busy || creating}
+        backLabel={onOpenTasks ? '打开任务列表' : '返回任务列表'}
+        backTestID={onOpenTasks ? 'tasks-drawer-open' : 'new-task-back'}
         right={
-          <DeviceChip testID="new-task-device" label={deviceName}
-            online={devices.some(device => device.machineId === machineId && isConnectable(device))} />
+          onPressDevice ? (
+            <HapticPressable
+              testID="new-task-device"
+              accessibilityRole="button"
+              accessibilityLabel={`选择设备 ${deviceName}`}
+              onPress={onPressDevice}
+              style={styles.contextIcon}
+            >
+              <Icon name="server" size={18} color={theme.color.textSecondary} />
+            </HapticPressable>
+          ) : null
         }
       />
-      <ScreenTitle title="新建任务" scrollY={scrollY} />
-
       <Animated.ScrollView
         style={styles.scroll}
-        contentContainerStyle={[styles.content, {
-          paddingTop: insets.top + theme.navHeight + theme.titleBlock + theme.space.gap,
-        }]}
-        onScroll={Animated.event(
-          [{ nativeEvent: { contentOffset: { y: scrollY } } }],
-          { useNativeDriver: true },
-        )}
-        scrollEventThrottle={16}
         keyboardShouldPersistTaps="handled"
+        contentContainerStyle={[
+          styles.welcomeContent,
+          { paddingTop: insets.top + theme.navHeight + theme.space.xl },
+        ]}
       >
-        <View style={styles.pickRow}>
+        <View style={styles.welcome}>
+          <Icon name="sparkle" size={25} color={theme.color.primary} />
+          <Text style={styles.welcomeTitle}>有想法，就开始。</Text>
+          <Text style={styles.welcomeSubtitle}>你来描述，电脑来完成。</Text>
+          {!description.trim() ? (
+            <View style={styles.suggestions}>
+              {[
+                '帮我定位并修复一段报错',
+                '整理本周工作记录，先给我一个提纲',
+              ].map((text, index) => (
+                <HapticPressable
+                  key={text}
+                  onPress={() => setDescription(text)}
+                  style={styles.suggestion}
+                >
+                  <Text style={styles.suggestionText}>
+                    {index === 0 ? '修复一段报错' : '整理工作记录'}
+                  </Text>
+                </HapticPressable>
+              ))}
+            </View>
+          ) : null}
+        </View>
+      </Animated.ScrollView>
+      <ComposerFrame
+        testID="new-task-composer-frame"
+        style={[
+          styles.compactFooter,
+          { paddingBottom: theme.space.sm + barInset },
+        ]}
+      >
+        {unavailableHint ? (
+          <Text testID="new-task-unavailable" style={styles.unavailableHint}>
+            {unavailableHint}
+          </Text>
+        ) : null}
+        <View
+          style={[
+            styles.compactContext,
+            presentationCompact && mode === 'none' && styles.hidden,
+          ]}
+        >
           {mode !== 'directory' ? (
             <HapticPressable
               testID="new-task-pick-project"
@@ -440,35 +502,19 @@ export function NewTaskScreen({
                 project ? `选择项目，当前为 ${project.name}` : '选择项目'
               }
               onPress={onPickProject}
-              style={({ pressed }) => [
-                styles.field,
-                mode === 'none' && styles.fieldCompact,
-                pressed && styles.fieldPressed,
-              ]}
+              style={styles.contextChoice}
             >
-              <View style={styles.fieldIcon}>
-                <Icon name="folder" size={15} color={theme.color.textMuted} />
-              </View>
-              <View style={styles.fieldBody}>
-                <Text numberOfLines={1} style={styles.fieldLabel}>
-                  选择项目
-                </Text>
-                {project ? (
-                  <Text numberOfLines={1} style={styles.fieldValue}>
-                    {project.name}
-                  </Text>
-                ) : null}
-              </View>
-              {mode === 'none' ? null : (
-                <Icon
-                  name="chevron-right"
-                  size={12}
-                  color={theme.color.textFaint}
-                />
-              )}
+              <Icon name="folder" size={14} color={theme.color.textMuted} />
+              <Text numberOfLines={1} style={styles.contextText}>
+                {project?.name || '选择项目'}
+              </Text>
+              <Icon
+                name="chevron-down"
+                size={10}
+                color={theme.color.textMuted}
+              />
             </HapticPressable>
           ) : null}
-
           {mode !== 'project' ? (
             <HapticPressable
               testID="new-task-pick-directory"
@@ -477,153 +523,267 @@ export function NewTaskScreen({
                 directory ? `选择工作目录，当前为 ${directory}` : '选择工作目录'
               }
               onPress={onPickDirectory}
-              style={({ pressed }) => [
-                styles.field,
-                mode === 'none' && styles.fieldCompact,
-                pressed && styles.fieldPressed,
-              ]}
+              style={styles.contextChoice}
             >
-              <View style={styles.fieldIcon}>
-                <Icon name="folder" size={15} color={theme.color.textMuted} />
-              </View>
-              <View style={styles.fieldBody}>
-                <Text numberOfLines={1} style={styles.fieldLabel}>
-                  选择工作目录
-                </Text>
-                {directory ? (
-                  <Text numberOfLines={1} style={styles.fieldValuePath}>
-                    {directory}
-                  </Text>
-                ) : null}
-              </View>
-              {mode === 'none' ? null : (
-                <Icon
-                  name="chevron-right"
-                  size={12}
-                  color={theme.color.textFaint}
-                />
-              )}
+              <Text numberOfLines={1} style={styles.contextText}>
+                {directory || '工作目录'}
+              </Text>
+              <Icon
+                name="chevron-down"
+                size={10}
+                color={theme.color.textMuted}
+              />
             </HapticPressable>
           ) : null}
-
-          {mode === 'none' ? null : (
+          {mode !== 'none' ? (
             <HapticPressable
               testID="new-task-clear-pick"
               accessibilityRole="button"
               accessibilityLabel="撤销当前选择"
               onPress={onClearPick}
-              hitSlop={4}
-              style={({ pressed }) => [
-                styles.clear,
-                pressed && styles.clearPressed,
-              ]}
+              style={styles.contextIcon}
             >
-              <Icon name="close" size={13} color={theme.color.textSecondary} />
+              <Icon name="close" size={13} color={theme.color.textMuted} />
             </HapticPressable>
+          ) : null}
+        </View>
+        <ComposerSurface
+          style={styles.compactComposer}
+          testID="new-task-composer-card"
+          compact={!expanded}
+          onPresentationChange={setPresentationCompact}
+        >
+          {surfaceCompact => (
+            <>
+              <AppInput
+                testID="new-task-description"
+                value={description}
+                onChangeText={setDescription}
+                multiline
+                placeholder={
+                  !surfaceCompact ? DESCRIPTION_PLACEHOLDER : '描述你想做的事…'
+                }
+                onFocus={() => setFocused(true)}
+                onBlur={() => setFocused(false)}
+                textAlignVertical="top"
+                style={styles.compactInput}
+              />
+              <ComposerReveal testID="new-task-pending-content">
+                <AttachmentBar
+                  items={attachments}
+                  onRemove={removeAttachment}
+                  disabled={busy || creating}
+                />
+              </ComposerReveal>
+              <View
+                pointerEvents={!surfaceCompact ? 'auto' : 'box-none'}
+                style={[
+                  styles.compactToolbar,
+                  surfaceCompact && styles.collapsedToolbar,
+                ]}
+              >
+                <AppButton
+                  isIconOnly
+                  variant="ghost"
+                  testID="new-task-attach"
+                  accessibilityRole="button"
+                  accessibilityLabel="添加附件"
+                  disabled={busy || creating}
+                  onPress={() => {
+                    addAttachment().catch(() => undefined);
+                  }}
+                  style={[styles.contextIcon, styles.attachmentButton]}
+                >
+                  <Icon name="plus" size={18} color={theme.color.textMuted} />
+                </AppButton>
+                <ComposerModelSlot
+                  testID="new-task-model"
+                  style={[
+                    styles.compactModel,
+                    surfaceCompact && styles.collapsedModel,
+                  ]}
+                >
+                  <ModelPicker
+                    variant="bar"
+                    current={modelId}
+                    models={modelOptions}
+                    loading={loadingModels}
+                    onLoad={() => {
+                      reloadModels().catch(() => undefined);
+                    }}
+                    onSelect={setModelId}
+                  />
+                </ComposerModelSlot>
+                <View
+                  pointerEvents="none"
+                  style={[
+                    styles.compactSpacer,
+                    surfaceCompact && styles.hidden,
+                  ]}
+                />
+                <ComposerReveal testID="new-task-expanded-actions">
+                  <AppButton
+                    isIconOnly={!busy && !creating}
+                    testID="new-task-submit"
+                    accessibilityLabel={submitLabel}
+                    accessibilityRole="button"
+                    disabled={!canSubmit}
+                    onPress={() => {
+                      submit().catch(() => undefined);
+                    }}
+                    style={styles.compactSend}
+                  >
+                    {busy || creating ? (
+                      <AppButton.Label style={styles.compactSendLabel}>
+                        {submitLabel}
+                      </AppButton.Label>
+                    ) : (
+                      <Icon
+                        name="arrow-up"
+                        size={18}
+                        color={theme.color.primaryForeground}
+                      />
+                    )}
+                  </AppButton>
+                </ComposerReveal>
+              </View>
+            </>
           )}
-        </View>
-
-        <View style={styles.composer}>
-          <TextInput
-            testID="new-task-description"
-            value={description}
-            onChangeText={setDescription}
-            multiline
-            placeholder={DESCRIPTION_PLACEHOLDER}
-            placeholderTextColor={theme.color.textFaint}
-            textAlignVertical="top"
-            style={styles.input}
-          />
-          <AttachmentBar
-            items={attachments}
-            onRemove={removeAttachment}
-            disabled={busy || creating}
-          />
-          <View style={styles.composerRow}>
-            <HapticPressable
-              testID="new-task-attach"
-              accessibilityRole="button"
-              accessibilityLabel="添加附件"
-              onPress={() => {
-                addAttachment().catch(() => undefined);
-              }}
-              disabled={busy || creating}
-              hitSlop={4}
-              style={({ pressed }) => [
-                styles.attach,
-                pressed && styles.attachPressed,
-              ]}
-            >
-              <Icon name="plus" size={12} color={theme.color.textSecondary} />
-              <Text style={styles.attachText}>附件</Text>
-            </HapticPressable>
-          </View>
-        </View>
-
-        <View testID="new-task-model" style={styles.modelRow}>
-          <View style={styles.modelBody}>
-            <Text numberOfLines={1} style={styles.modelName}>
-              {model ? model.displayName : '使用默认模型'}
-            </Text>
-            <Text numberOfLines={1} style={styles.modelMeta}>
-              {model ? modelSubtitle(model) : '不选则用执行设备的默认模型'}
-            </Text>
-          </View>
-          <ModelPicker
-            variant="chip"
-            current={modelId}
-            models={modelOptions}
-            loading={loadingModels}
-            onLoad={() => {
-              reloadModels().catch(() => undefined);
-            }}
-            onSelect={setModelId}
-          />
-        </View>
-      </Animated.ScrollView>
-
-      {/* 底部固定区：导航栏让位由这一层自己做，根容器只让键盘 */}
-      <View style={[styles.footer, { paddingBottom: theme.space.lg + barInset }]}>
-        <View style={styles.sendRow}>
-          <HapticPressable
-            testID="new-task-submit"
-            accessibilityRole="button"
-            accessibilityLabel="开始任务"
-            accessibilityState={{ disabled: !canSubmit }}
-            disabled={!canSubmit}
-            onPress={() => {
-              submit().catch(() => undefined);
-            }}
-            style={({ pressed }) => [
-              styles.send,
-              !canSubmit && styles.sendIdle,
-              pressed && canSubmit && styles.sendPressed,
-            ]}
-          >
-            <Text style={[styles.sendText, !canSubmit && styles.sendTextIdle]}>
-              {submitLabel}
-            </Text>
-            <Icon
-              name="chevron-right"
-              size={14}
-              strokeWidth={2}
-              color={
-                canSubmit
-                  ? theme.color.primaryForeground
-                  : theme.color.textMuted
-              }
-            />
-          </HapticPressable>
-        </View>
-      </View>
-    </View>
+        </ComposerSurface>
+      </ComposerFrame>
+    </AppUIScope>
   );
 }
 
 const makeStyles = (theme: Theme) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: theme.color.bg },
-
+    welcomeContent: { flexGrow: 1, paddingHorizontal: theme.space.lg },
+    welcome: { paddingTop: theme.space.xl * 2, gap: theme.space.gap },
+    welcomeTitle: {
+      ...theme.typography.display,
+      color: theme.color.text,
+      marginTop: theme.space.sm,
+    },
+    welcomeSubtitle: {
+      ...theme.typography.description,
+      color: theme.color.textMuted,
+    },
+    suggestions: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: theme.space.sm,
+      marginTop: theme.space.md,
+    },
+    suggestion: {
+      minHeight: 40,
+      paddingHorizontal: theme.space.gap,
+      justifyContent: 'center',
+      backgroundColor: theme.color.bgSubtle,
+      borderRadius: theme.radius.md,
+    },
+    suggestionText: {
+      ...theme.typography.description,
+      color: theme.color.textSecondary,
+    },
+    compactFooter: {
+      paddingTop: theme.space.sm,
+    },
+    compactContext: {
+      width: '100%',
+      maxWidth: COMPOSER_MAX_WIDTH,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: theme.space.sm,
+      marginBottom: theme.space.xs,
+    },
+    contextChoice: {
+      minHeight: 36,
+      maxWidth: '75%',
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: theme.space.xs,
+      paddingHorizontal: theme.space.sm,
+    },
+    contextText: {
+      flexShrink: 1,
+      ...theme.typography.description,
+      color: theme.color.textMuted,
+    },
+    contextIcon: {
+      width: 40,
+      height: 44,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    attachmentButton: {
+      width: 44,
+      height: 44,
+      minWidth: 44,
+      flexShrink: 0,
+      borderRadius: 22,
+      borderCurve: 'circular',
+      overflow: 'hidden',
+    },
+    compactComposer: {
+      backgroundColor: theme.color.card,
+      borderRadius: theme.radius.xl,
+      paddingHorizontal: theme.space.sm,
+      paddingTop: theme.space.sm,
+      paddingBottom: theme.space.xs,
+    },
+    compactInput: {
+      minHeight: 42,
+      maxHeight: 120,
+      paddingHorizontal: theme.space.sm,
+      paddingVertical: theme.space.xs,
+      ...theme.typography.input,
+      backgroundColor: 'transparent',
+      borderWidth: 0,
+    },
+    hidden: { display: 'none' },
+    collapsedToolbar: {
+      position: 'absolute',
+      left: 4,
+      right: 4,
+      top: 2,
+      height: 44,
+    },
+    collapsedModel: {
+      position: 'absolute',
+      right: 0,
+      width: 44,
+      maxWidth: 44,
+      height: 44,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    compactToolbar: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: theme.space.xs,
+    },
+    compactModel: { flexShrink: 1, maxWidth: '60%' },
+    compactSpacer: { flex: 1 },
+    compactSend: {
+      minHeight: 40,
+      height: 40,
+      minWidth: 40,
+      borderRadius: COMPOSER_EXPANDED_RADIUS,
+      borderCurve: 'continuous',
+      paddingHorizontal: theme.space.gap,
+    },
+    compactSendLabel: {
+      ...theme.typography.label,
+      color: theme.color.primaryForeground,
+    },
+    unavailableHint: {
+      width: '100%',
+      maxWidth: COMPOSER_MAX_WIDTH,
+      ...theme.typography.description,
+      color: theme.color.textMuted,
+      marginBottom: 12,
+    },
 
     scroll: { flex: 1 },
     content: {
@@ -663,16 +823,18 @@ const makeStyles = (theme: Theme) =>
       backgroundColor: theme.color.bgPressed,
     },
     fieldBody: { flex: 1, minWidth: 0 },
-    fieldLabel: { fontSize: theme.font.meta, color: theme.color.textMuted },
+    fieldLabel: {
+      ...theme.typography.section,
+      color: theme.color.textMuted,
+    },
     fieldValue: {
       marginTop: theme.space.xxs,
-      fontSize: theme.font.tiny,
+      ...theme.typography.listTitle,
       color: theme.color.text,
     },
     fieldValuePath: {
       marginTop: theme.space.xxs,
-      fontFamily: monoFont,
-      fontSize: theme.font.micro,
+      ...theme.typography.code,
       color: theme.color.text,
     },
     clear: {
@@ -700,8 +862,7 @@ const makeStyles = (theme: Theme) =>
     input: {
       minHeight: 78,
       padding: 0,
-      fontSize: theme.font.body,
-      lineHeight: theme.lineHeight.body,
+      ...theme.typography.input,
       color: theme.color.text,
     },
     composerRow: {
@@ -720,7 +881,10 @@ const makeStyles = (theme: Theme) =>
       backgroundColor: theme.color.bgPressed,
     },
     attachPressed: { opacity: 0.8 },
-    attachText: { fontSize: theme.font.meta, color: theme.color.textSecondary },
+    attachText: {
+      ...theme.typography.label,
+      color: theme.color.textSecondary,
+    },
 
     modelPressed: { backgroundColor: theme.color.bgPressed },
 
@@ -736,13 +900,12 @@ const makeStyles = (theme: Theme) =>
     },
     modelBody: { flex: 1, minWidth: 0 },
     modelName: {
-      fontSize: theme.font.caption + 0.5,
-      fontWeight: theme.weight.medium,
+      ...theme.typography.listTitle,
       color: theme.color.text,
     },
     modelMeta: {
       marginTop: 1,
-      fontSize: theme.font.micro,
+      ...theme.typography.caption,
       color: theme.color.textMuted,
     },
     think: {
@@ -754,7 +917,10 @@ const makeStyles = (theme: Theme) =>
       borderRadius: 7,
       backgroundColor: theme.color.warningBg,
     },
-    thinkText: { fontSize: theme.font.micro, color: theme.color.warning },
+    thinkText: {
+      ...theme.typography.description,
+      color: theme.color.warning,
+    },
 
     /* 底部固定区 */
     footer: {
@@ -778,8 +944,7 @@ const makeStyles = (theme: Theme) =>
     sendPressed: { opacity: 0.88 },
     sendIdle: { backgroundColor: theme.color.bgPressed },
     sendText: {
-      fontSize: theme.font.caption + 1,
-      fontWeight: theme.weight.semibold,
+      ...theme.typography.label,
       color: theme.color.primaryForeground,
     },
     sendTextIdle: { color: theme.color.textMuted },

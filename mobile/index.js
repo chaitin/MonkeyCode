@@ -15,6 +15,7 @@
 // 直接写 @react-native-ohos/... 会让 Android / iOS 拿不到原生实现
 // ——那一份没有 podspec，iOS 自动链接会跳过。
 import 'react-native-get-random-values';
+import './global.css';
 
 import { AppRegistry } from 'react-native';
 import { BootstrapApp } from './src/BootstrapApp';

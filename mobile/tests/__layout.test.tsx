@@ -1,5 +1,6 @@
 /** 用 test renderer 检查 ChatScreen 的布局样式是否带 flexShrink。 */
 import React from 'react';
+import { SettingsScope } from '../src/ui/settings/controls';
 import ReactTestRenderer from 'react-test-renderer';
 
 jest.mock('../src/store/chat', () => ({
@@ -16,7 +17,7 @@ test('Composer 容器带 flexShrink:0', () => {
   const { Composer } = require('../src/components/Composer');
   let tree: any;
   ReactTestRenderer.act(() => {
-    tree = ReactTestRenderer.create(<Composer sending={false} onSend={() => {}} onCancel={() => {}} />);
+    tree = ReactTestRenderer.create(<SettingsScope><Composer sending={false} onSend={() => {}} onCancel={() => {}} /></SettingsScope>);
   });
   const host = tree.root.find((n: any) => n.props.testID === 'chat-composer' && typeof n.type === 'string');
   const flat = Array.isArray(host.props.style) ? Object.assign({}, ...host.props.style.flat()) : host.props.style;

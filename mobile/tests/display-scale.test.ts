@@ -67,9 +67,9 @@ describe('主题按比例派生', () => {
     expect(standard.font).toEqual(font);
     expect(standard.space).toEqual(space);
     expect(standard.radius).toEqual(radius);
-    expect(standard.navHeight).toBe(56);
+    expect(standard.navHeight).toBe(52);
     expect(standard.titleBlock).toBe(46);
-    expect(standard.gutter).toBe(space.lg);
+    expect(standard.gutter).toBe(space.md);
   });
 
   it('发丝线与胶囊圆角不缩放：一个跟物理像素，一个是贴边圆弧', () => {

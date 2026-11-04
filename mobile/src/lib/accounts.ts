@@ -72,6 +72,31 @@ export function groupAccounts(accounts: AccountSummary[]): AccountGroup[] {
   return groups.sort((a, b) => b.lastUsedAt - a.lastUsedAt);
 }
 
+/** Team names are disambiguated only across distinct server groups, not individual users. */
+export function labelAccountGroups(
+  groups: AccountGroup[],
+  teamNames: Readonly<Record<string, string>>,
+): Array<AccountGroup & { label: string }> {
+  const counts = new Map<string, number>();
+  for (const group of groups) {
+    const name = teamNames[group.host];
+    const team = typeof name === 'string' ? name.trim() : '';
+    if (team) counts.set(team, (counts.get(team) ?? 0) + 1);
+  }
+  return groups.map(group => {
+    const name = teamNames[group.host];
+    const team = typeof name === 'string' ? name.trim() : '';
+    return {
+      ...group,
+      label: !team
+        ? group.host
+        : (counts.get(team) ?? 0) > 1
+        ? `${team} (${group.host})`
+        : team,
+    };
+  });
+}
+
 /**
  * 头像里显示的字。
  *

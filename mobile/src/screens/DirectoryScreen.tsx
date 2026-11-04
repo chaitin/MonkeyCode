@@ -7,14 +7,14 @@
  *             见 docs/UI-REFACTOR-PLAN.md §P5。
  */
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  FlatList,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { FlatList, StyleSheet, Text, TextInput, View } from 'react-native';
 import { HapticPressable } from '../ui/HapticPressable';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ScreenNav } from '../components/ScreenHeader';
@@ -37,7 +37,7 @@ import {
   type SessionRuntime,
 } from '../store/sessions';
 import { Icon } from '../ui/Icon';
-import { monoFont, type Theme } from '../ui/theme';
+import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 
 const log = createLogger('directory-screen');
@@ -97,7 +97,8 @@ function DirectoryRow({
       accessibilityRole="button"
       accessibilityLabel={entry.home ? `${entry.name}，用户主目录` : entry.name}
       onPress={onPress}
-      style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}>
+      style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
+    >
       <Icon name="folder" size={15} color={theme.color.textMuted} />
       <Text numberOfLines={1} style={styles.rowName}>
         {entry.name}
@@ -131,7 +132,9 @@ export function DirectoryScreen({
   const [offsets, setOffsets] = useState<number[]>([FIRST_OFFSET]);
   const [pageIndex, setPageIndex] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<{ code: string; text: string } | null>(null);
+  const [error, setError] = useState<{ code: string; text: string } | null>(
+    null,
+  );
 
   const runtimeRef = useRef<SessionRuntime | null>(null);
   /** 请求序号：目录/页码切得快时，丢弃过期响应。 */
@@ -145,36 +148,39 @@ export function DirectoryScreen({
    * offset 为 0（含首屏与切换目录）时把分页游标重置回第一页；
    * 翻页时保留游标数组，只移动当前页号。
    */
-  const load = useCallback(async (request: ListDirectoriesParams): Promise<void> => {
-    const runtime = runtimeRef.current;
-    if (!runtime) return;
-    lastRequest.current = request;
-    const seq = seqRef.current + 1;
-    seqRef.current = seq;
-    setLoading(true);
-    setError(null);
+  const load = useCallback(
+    async (request: ListDirectoriesParams): Promise<void> => {
+      const runtime = runtimeRef.current;
+      if (!runtime) return;
+      lastRequest.current = request;
+      const seq = seqRef.current + 1;
+      seqRef.current = seq;
+      setLoading(true);
+      setError(null);
 
-    try {
-      await ensureConnected(runtime);
-      const next = await listDirectories(runtime.client, request);
-      if (seq !== seqRef.current) return;
-      setPage(next);
-      setPathInput(next.path);
-      setRoots(next.roots.slice(0, DIRECTORY_ROOTS_MAX));
-      if ((request.offset ?? FIRST_OFFSET) === FIRST_OFFSET) {
-        setOffsets([FIRST_OFFSET]);
-        setPageIndex(0);
+      try {
+        await ensureConnected(runtime);
+        const next = await listDirectories(runtime.client, request);
+        if (seq !== seqRef.current) return;
+        setPage(next);
+        setPathInput(next.path);
+        setRoots(next.roots.slice(0, DIRECTORY_ROOTS_MAX));
+        if ((request.offset ?? FIRST_OFFSET) === FIRST_OFFSET) {
+          setOffsets([FIRST_OFFSET]);
+          setPageIndex(0);
+        }
+      } catch (failure) {
+        if (seq !== seqRef.current) return;
+        const code = directoriesErrorCode(failure);
+        log.warn('读取目录失败', { code, ...describeError(failure) });
+        setPage(null);
+        setError({ code, text: directoriesErrorText(code) });
+      } finally {
+        if (seq === seqRef.current) setLoading(false);
       }
-    } catch (failure) {
-      if (seq !== seqRef.current) return;
-      const code = directoriesErrorCode(failure);
-      log.warn('读取目录失败', { code, ...describeError(failure) });
-      setPage(null);
-      setError({ code, text: directoriesErrorText(code) });
-    } finally {
-      if (seq === seqRef.current) setLoading(false);
-    }
-  }, []);
+    },
+    [],
+  );
 
   // 一条连接供本页所有请求复用；卸载时归还引用
   useEffect(() => {
@@ -198,10 +204,7 @@ export function DirectoryScreen({
     load({ offset: FIRST_OFFSET }).catch(() => undefined);
   }, [load, machineId]);
 
-  const homePath = useMemo(
-    () => roots.find(root => root.home)?.path,
-    [roots],
-  );
+  const homePath = useMemo(() => roots.find(root => root.home)?.path, [roots]);
 
   const openPath = useCallback(
     (path: string) => {
@@ -221,9 +224,11 @@ export function DirectoryScreen({
     const nextOffset = page.nextOffset;
     setOffsets(prev => [...prev.slice(0, pageIndex + 1), nextOffset]);
     setPageIndex(index => index + 1);
-    load({ path: page.path, offset: nextOffset, revision: page.revision }).catch(
-      () => undefined,
-    );
+    load({
+      path: page.path,
+      offset: nextOffset,
+      revision: page.revision,
+    }).catch(() => undefined);
   }, [load, page, pageIndex]);
 
   const goPrev = useCallback(() => {
@@ -243,30 +248,31 @@ export function DirectoryScreen({
 
   /** 只有「输入框里的路径已经载入成功」才允许选择，避免把拼错的路径带进会话。 */
   const landed =
-    page !== null &&
-    !loading &&
-    expandHome(pathInput, homePath) === page.path;
+    page !== null && !loading && expandHome(pathInput, homePath) === page.path;
 
   const hint = error
     ? error.text
     : landed
-      ? title.includes('项目')
-        ? '当前目录可直接作为项目文件夹。'
-        : '当前目录可直接选为工作目录。'
-      : '目录尚未打开，先按「打开」载入该路径才能选择。';
+    ? title.includes('项目')
+      ? '当前目录可直接作为项目文件夹。'
+      : '当前目录可直接选为工作目录。'
+    : '目录尚未打开，先按「打开」载入该路径才能选择。';
 
   return (
     <View style={styles.screen}>
       <View style={{ height: insets.top + theme.navHeight }}>
-        <ScreenNav backTestID="directory-back" backLabel={backLabel} onBack={onBack}
+        <ScreenNav
+          backTestID="directory-back"
+          backLabel={backLabel}
+          onBack={onBack}
           title={title}
           subtitle={
-          <View style={styles.headerDevice}>
-            <View style={styles.deviceDot} />
-            <Text numberOfLines={1} style={styles.headerDeviceText}>
-              {deviceName}
-            </Text>
-          </View>
+            <View style={styles.headerDevice}>
+              <View style={styles.deviceDot} />
+              <Text numberOfLines={1} style={styles.headerDeviceText}>
+                {deviceName}
+              </Text>
+            </View>
           }
         />
       </View>
@@ -292,7 +298,8 @@ export function DirectoryScreen({
           accessibilityRole="button"
           accessibilityLabel="打开该路径"
           onPress={openTyped}
-          style={({ pressed }) => [styles.open, pressed && styles.openPressed]}>
+          style={({ pressed }) => [styles.open, pressed && styles.openPressed]}
+        >
           <Text style={styles.openText}>打开</Text>
         </HapticPressable>
       </View>
@@ -318,8 +325,11 @@ export function DirectoryScreen({
                   styles.root,
                   active && styles.rootActive,
                   pressed && styles.rootPressed,
-                ]}>
-                <Text style={[styles.rootText, active && styles.rootTextActive]}>
+                ]}
+              >
+                <Text
+                  style={[styles.rootText, active && styles.rootTextActive]}
+                >
                   {item.home ? '主目录' : item.name}
                 </Text>
               </HapticPressable>
@@ -350,7 +360,11 @@ export function DirectoryScreen({
                 accessibilityRole="button"
                 testID="directory-retry"
                 onPress={retry}
-                style={({ pressed }) => [styles.retry, pressed && styles.pressed]}>
+                style={({ pressed }) => [
+                  styles.retry,
+                  pressed && styles.pressed,
+                ]}
+              >
                 <Text style={styles.retryText}>重试</Text>
               </HapticPressable>
             </View>
@@ -360,7 +374,9 @@ export function DirectoryScreen({
                 <Icon name="folder" size={17} color={theme.color.textMuted} />
               </View>
               <Text style={styles.emptyTitle}>此目录没有子文件夹</Text>
-              <Text style={styles.emptyText}>可以直接把当前目录选作工作目录。</Text>
+              <Text style={styles.emptyText}>
+                可以直接把当前目录选作工作目录。
+              </Text>
             </View>
           ) : page ? (
             <FlatList
@@ -369,7 +385,10 @@ export function DirectoryScreen({
               keyExtractor={entry => entry.path}
               keyboardShouldPersistTaps="handled"
               renderItem={({ item }) => (
-                <DirectoryRow entry={item} onPress={() => openPath(item.path)} />
+                <DirectoryRow
+                  entry={item}
+                  onPress={() => openPath(item.path)}
+                />
               )}
             />
           ) : null}
@@ -388,7 +407,8 @@ export function DirectoryScreen({
             styles.pageButton,
             (pageIndex === 0 || loading) && styles.pageButtonDisabled,
             pressed && styles.pressed,
-          ]}>
+          ]}
+        >
           <Text style={styles.pageButtonText}>上一页</Text>
         </HapticPressable>
         <Text style={styles.pageNumber} testID="directory-page">
@@ -398,14 +418,17 @@ export function DirectoryScreen({
           testID="directory-next"
           accessibilityRole="button"
           accessibilityLabel="下一页"
-          accessibilityState={{ disabled: page?.nextOffset === null || loading }}
+          accessibilityState={{
+            disabled: page?.nextOffset === null || loading,
+          }}
           disabled={page?.nextOffset === null || loading}
           onPress={goNext}
           style={({ pressed }) => [
             styles.pageButton,
             (page?.nextOffset === null || loading) && styles.pageButtonDisabled,
             pressed && styles.pressed,
-          ]}>
+          ]}
+        >
           <Text style={styles.pageButtonText}>下一页</Text>
         </HapticPressable>
       </View>
@@ -420,7 +443,8 @@ export function DirectoryScreen({
             accessibilityRole="button"
             accessibilityLabel="取消选择"
             onPress={onBack}
-            style={({ pressed }) => [styles.cancel, pressed && styles.pressed]}>
+            style={({ pressed }) => [styles.cancel, pressed && styles.pressed]}
+          >
             <Text style={styles.cancelText}>取消</Text>
           </HapticPressable>
           <HapticPressable
@@ -436,16 +460,20 @@ export function DirectoryScreen({
               styles.confirm,
               !landed && styles.confirmDisabled,
               pressed && landed && styles.confirmPressed,
-            ]}>
+            ]}
+          >
             <Text
-              style={[styles.confirmText, !landed && styles.confirmTextIdle]}>
+              style={[styles.confirmText, !landed && styles.confirmTextIdle]}
+            >
               选择此文件夹
             </Text>
             <Icon
               name="check"
               size={12}
               strokeWidth={2}
-              color={landed ? theme.color.primaryForeground : theme.color.textMuted}
+              color={
+                landed ? theme.color.primaryForeground : theme.color.textMuted
+              }
             />
           </HapticPressable>
         </View>
@@ -473,7 +501,7 @@ const makeStyles = (theme: Theme) =>
     },
     headerDeviceText: {
       flexShrink: 1,
-      fontSize: theme.font.meta,
+      ...theme.typography.description,
       color: theme.color.textMuted,
     },
 
@@ -502,8 +530,7 @@ const makeStyles = (theme: Theme) =>
       minWidth: 0,
       height: '100%',
       padding: 0,
-      fontFamily: monoFont,
-      fontSize: theme.font.tiny,
+      ...theme.typography.inputSingleLine,
       color: theme.color.text,
     },
     open: {
@@ -517,7 +544,10 @@ const makeStyles = (theme: Theme) =>
       borderColor: theme.color.border,
     },
     openPressed: { borderColor: theme.color.borderStrong },
-    openText: { fontSize: theme.font.caption, color: theme.color.text },
+    openText: {
+      ...theme.typography.label,
+      color: theme.color.text,
+    },
 
     roots: { flexGrow: 0, marginTop: theme.space.sm + 2 },
     rootsContent: {
@@ -538,7 +568,10 @@ const makeStyles = (theme: Theme) =>
       borderColor: 'transparent',
     },
     rootPressed: { backgroundColor: theme.color.bgPressed },
-    rootText: { fontSize: theme.font.meta, color: theme.color.textSecondary },
+    rootText: {
+      ...theme.typography.description,
+      color: theme.color.textSecondary,
+    },
     rootTextActive: { color: theme.color.text },
 
     listWrap: {
@@ -560,15 +593,14 @@ const makeStyles = (theme: Theme) =>
       gap: theme.space.sm + 2,
       paddingVertical: theme.space.gap - 1,
       paddingHorizontal: theme.space.gap,
-      borderTopWidth: theme.hairline,
+      borderTopWidth: 0,
       borderTopColor: theme.color.border,
     },
     rowPressed: { backgroundColor: theme.color.cardPressed },
     rowName: {
       flex: 1,
       minWidth: 0,
-      fontSize: theme.font.rowTitle - 1,
-      letterSpacing: -0.1,
+      ...theme.typography.listTitle,
       color: theme.color.text,
     },
 
@@ -599,13 +631,11 @@ const makeStyles = (theme: Theme) =>
     },
     emptyTitle: {
       marginBottom: theme.space.xs,
-      fontSize: theme.font.caption + 0.5,
-      fontWeight: theme.weight.semibold,
+      ...theme.typography.listTitle,
       color: theme.color.text,
     },
     emptyText: {
-      fontSize: theme.font.meta,
-      lineHeight: 18,
+      ...theme.typography.description,
       color: theme.color.textMuted,
       textAlign: 'center',
     },
@@ -617,7 +647,10 @@ const makeStyles = (theme: Theme) =>
       borderWidth: theme.hairline,
       borderColor: theme.color.border,
     },
-    retryText: { fontSize: theme.font.caption, color: theme.color.text },
+    retryText: {
+      ...theme.typography.label,
+      color: theme.color.text,
+    },
 
     pager: {
       flexDirection: 'row',
@@ -638,10 +671,12 @@ const makeStyles = (theme: Theme) =>
       borderColor: theme.color.border,
     },
     pageButtonDisabled: { opacity: 0.35 },
-    pageButtonText: { fontSize: theme.font.meta, color: theme.color.textSecondary },
+    pageButtonText: {
+      ...theme.typography.label,
+      color: theme.color.textSecondary,
+    },
     pageNumber: {
-      fontFamily: monoFont,
-      fontSize: theme.font.micro,
+      ...theme.typography.caption,
       color: theme.color.textMuted,
     },
 
@@ -650,14 +685,13 @@ const makeStyles = (theme: Theme) =>
       paddingHorizontal: theme.space.md,
       paddingTop: theme.space.gap,
       paddingBottom: theme.space.lg - 4,
-      borderTopWidth: theme.hairline,
+      borderTopWidth: 0,
       borderTopColor: theme.color.border,
       backgroundColor: theme.color.bg,
     },
     hint: {
       marginBottom: theme.space.sm + 2,
-      fontSize: theme.font.meta,
-      lineHeight: 18,
+      ...theme.typography.description,
       color: theme.color.textMuted,
     },
     footerRow: { flexDirection: 'row', gap: theme.space.sm + 1 },
@@ -672,7 +706,7 @@ const makeStyles = (theme: Theme) =>
       borderColor: theme.color.border,
     },
     cancelText: {
-      fontSize: theme.font.caption + 0.5,
+      ...theme.typography.label,
       color: theme.color.textSecondary,
     },
     confirm: {
@@ -688,8 +722,7 @@ const makeStyles = (theme: Theme) =>
     confirmPressed: { opacity: 0.88 },
     confirmDisabled: { backgroundColor: theme.color.bgPressed },
     confirmText: {
-      fontSize: theme.font.caption + 1,
-      fontWeight: theme.weight.semibold,
+      ...theme.typography.label,
       color: theme.color.primaryForeground,
     },
     confirmTextIdle: { color: theme.color.textMuted },

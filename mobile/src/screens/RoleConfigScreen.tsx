@@ -6,23 +6,17 @@
  *             其它平台没有该原生模块时只允许改昵称。
  */
 
-import React, { useCallback, useState, useRef } from 'react';
+import React, { useCallback, useState } from 'react';
+import { Image, StyleSheet, Text, View } from 'react-native';
 import {
-  Animated,
-  Image,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
-import { HapticPressable } from '../ui/HapticPressable';
+  SettingsPressable,
+  SettingsInput,
+  SettingsField,
+  SettingsButton,
+} from '../ui/settings/controls';
 
-import {
-  ScreenDescription,
-  ScreenNav,
-  ScreenTitle,
-} from '../components/ScreenHeader';
-import { SettingsSection } from '../components/SettingsSection';
+import { SettingsSection } from '../ui/settings/SettingsSection';
+import { SettingsPage } from '../ui/settings/SettingsPage';
 import { fileTransferSupported, pickImage } from '../native/file-transfer';
 import {
   DEFAULT_ROLE_NAME,
@@ -33,9 +27,8 @@ import {
   type RoleProfile,
 } from '../store/role';
 import { IconGlyph } from '../ui/IconGlyph';
-import { monoFont, type Theme } from '../ui/theme';
+import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { showToast } from '../ui/toast';
 
 export interface RoleConfigScreenProps {
@@ -133,14 +126,14 @@ function RoleEditor({
       <View style={styles.avatarRow}>
         <RoleAvatar
           uri={role.avatarUri}
-          size={72}
+          size={56}
           brand={prefix === 'role-assistant'}
           initial={role.nickname?.trim().slice(0, 1) || undefined}
         />
         <View style={styles.avatarActions}>
           {canPickImage ? (
             <>
-              <HapticPressable
+              <SettingsPressable
                 testID={`${prefix}-pick`}
                 accessibilityRole="button"
                 accessibilityLabel={role.avatarUri ? '更换头像' : '上传头像'}
@@ -151,14 +144,15 @@ function RoleEditor({
                 style={({ pressed }) => [
                   styles.secondary,
                   pressed && styles.pressed,
-                ]}>
+                ]}
+              >
                 <IconGlyph name="plus" size={13} color={theme.color.text} />
                 <Text style={styles.secondaryText}>
                   {picking ? '选择中…' : role.avatarUri ? '更换' : '上传图片'}
                 </Text>
-              </HapticPressable>
+              </SettingsPressable>
               {role.avatarUri ? (
-                <HapticPressable
+                <SettingsPressable
                   testID={`${prefix}-clear`}
                   accessibilityRole="button"
                   accessibilityLabel="移除头像"
@@ -166,25 +160,27 @@ function RoleEditor({
                   style={({ pressed }) => [
                     styles.secondary,
                     pressed && styles.pressed,
-                  ]}>
+                  ]}
+                >
                   <Text style={styles.secondaryText}>移除</Text>
-                </HapticPressable>
+                </SettingsPressable>
               ) : null}
             </>
           ) : (
-            <Text style={styles.hint}>当前平台暂不支持选择图片，昵称仍可以改。</Text>
+            <Text style={styles.hint}>
+              当前平台暂不支持选择图片，昵称仍可以改。
+            </Text>
           )}
         </View>
       </View>
 
-      <View style={styles.field}>
-        <View style={styles.fieldHead}>
-          <Text style={styles.fieldLabel}>昵称</Text>
-          <Text style={styles.fieldHint}>
-            {(role.nickname ?? '').trim().length}/{NICKNAME_MAX}
-          </Text>
-        </View>
-        <TextInput
+      <SettingsField
+        label="昵称"
+        description={`清空即为默认名称（${defaultName}）。当前 ${
+          (role.nickname ?? '').trim().length
+        }/${NICKNAME_MAX}`}
+      >
+        <SettingsInput
           testID={`${prefix}-nickname`}
           value={role.nickname ?? ''}
           onChangeText={text => onChange({ ...role, nickname: text })}
@@ -194,8 +190,7 @@ function RoleEditor({
           autoCorrect={false}
           style={styles.input}
         />
-        <Text style={styles.hint}>清空即为默认名称（{defaultName}）。</Text>
-      </View>
+      </SettingsField>
     </>
   );
 }
@@ -204,11 +199,7 @@ export function RoleConfigScreen({
   onBack,
   onDone,
 }: RoleConfigScreenProps): React.JSX.Element {
-  const theme = useTheme();
   const styles = useStyles(makeStyles);
-  const insets = useSafeAreaInsets();
-  /** 页头的折叠动画由它驱动 */
-  const scrollY = useRef(new Animated.Value(0)).current;
 
   const initial = currentRoleConfig();
   const [user, setUser] = useState<RoleProfile>(initial.user ?? {});
@@ -243,26 +234,52 @@ export function RoleConfigScreen({
   const assistantPreviewName = assistant.nickname?.trim() || DEFAULT_ROLE_NAME;
 
   return (
-    <View style={styles.screen}>
-      <Animated.ScrollView
-        onScroll={Animated.event(
-          [{ nativeEvent: { contentOffset: { y: scrollY } } }],
-          { useNativeDriver: true },
-        )}
-        scrollEventThrottle={16}
-        contentContainerStyle={[
-          styles.body,
-          {
-            paddingTop: theme.navHeight + theme.titleBlock + insets.top,
-            paddingBottom: theme.space.xl,
-          },
-        ]}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}>
-        <ScreenDescription text="分别设置你和助手的昵称与头像，只影响这台手机。" />
-
-        {/* 用户消息：配置了才有气泡上方那一行，预览与真实渲染保持一致 */}
-        <SettingsSection label="用户消息" padded testID="role-user-preview">
+    <SettingsPage
+      title="角色配置"
+      onBack={onBack}
+      backTestID="role-config-back"
+      description="设置你和助手的头像与昵称，仅在这台手机上使用。"
+      footer={
+        <View style={styles.footerActions}>
+          <SettingsButton
+            variant="secondary"
+            testID="role-config-reset"
+            accessibilityLabel="恢复默认角色"
+            disabled={saving}
+            onPress={() => {
+              reset().catch(() => undefined);
+            }}
+            style={styles.reset}
+          >
+            <SettingsButton.Label style={styles.resetText}>
+              恢复默认
+            </SettingsButton.Label>
+          </SettingsButton>
+          <SettingsButton
+            testID="role-config-save"
+            accessibilityLabel="保存角色配置"
+            disabled={saving}
+            onPress={() => {
+              save().catch(() => undefined);
+            }}
+            style={styles.save}
+          >
+            <SettingsButton.Label style={styles.saveText}>
+              {saving ? '保存中…' : '保存'}
+            </SettingsButton.Label>
+          </SettingsButton>
+        </View>
+      }
+    >
+      <SettingsSection label="你的形象" padded testID="role-user-form">
+        <RoleEditor
+          prefix="role-user"
+          role={user}
+          defaultName={DEFAULT_USER_ROLE_NAME}
+          onChange={setUser}
+        />
+        <View style={styles.preview} testID="role-user-preview">
+          <Text style={styles.previewLabel}>消息预览</Text>
           <View style={styles.userPreview}>
             {userConfigured ? (
               <View style={styles.userWho}>
@@ -279,94 +296,50 @@ export function RoleConfigScreen({
             <View style={styles.userBubble}>
               <Text style={styles.userBubbleText}>这是你发出的消息</Text>
             </View>
-            {userConfigured ? null : (
-              <Text style={[styles.hint, styles.previewHint]}>
-                填了昵称或上传头像后，气泡上方会显示一行右对齐的头像和昵称。
-              </Text>
-            )}
           </View>
-        </SettingsSection>
-
-        <SettingsSection label="用户头像与名称" padded testID="role-user-form">
-          <RoleEditor
-            prefix="role-user"
-            role={user}
-            defaultName={DEFAULT_USER_ROLE_NAME}
-            onChange={setUser}
-          />
-        </SettingsSection>
-
-        {/* 助手消息：名行在气泡上方左对齐 */}
-        <SettingsSection label="助手消息" padded testID="role-assistant-preview">
+        </View>
+      </SettingsSection>
+      <SettingsSection label="助手形象" padded testID="role-assistant-form">
+        <RoleEditor
+          prefix="role-assistant"
+          role={assistant}
+          defaultName={DEFAULT_ROLE_NAME}
+          onChange={setAssistant}
+        />
+        <View style={styles.preview} testID="role-assistant-preview">
+          <Text style={styles.previewLabel}>消息预览</Text>
           <View style={styles.assistantPreview}>
             <RoleAvatar uri={assistant.avatarUri} size={22} brand />
             <Text numberOfLines={1} style={styles.previewName}>
               {assistantPreviewName}
             </Text>
-            <Text style={styles.previewTime}>11:52</Text>
           </View>
-        </SettingsSection>
-
-        <SettingsSection
-          label="助手头像与名称"
-          padded
-          testID="role-assistant-form">
-          <RoleEditor
-            prefix="role-assistant"
-            role={assistant}
-            defaultName={DEFAULT_ROLE_NAME}
-            onChange={setAssistant}
-          />
-        </SettingsSection>
-
-        <HapticPressable
-          testID="role-config-save"
-          accessibilityRole="button"
-          accessibilityLabel="保存角色配置"
-          disabled={saving}
-          onPress={() => {
-            save().catch(() => undefined);
-          }}
-          style={({ pressed }) => [
-            styles.save,
-            saving && styles.disabled,
-            pressed && styles.pressed,
-          ]}>
-          <Text style={styles.saveText}>{saving ? '保存中…' : '保存'}</Text>
-        </HapticPressable>
-
-        <HapticPressable
-          testID="role-config-reset"
-          accessibilityRole="button"
-          accessibilityLabel="恢复默认角色"
-          disabled={saving}
-          onPress={() => {
-            reset().catch(() => undefined);
-          }}
-          style={({ pressed }) => [
-            styles.reset,
-            saving && styles.disabled,
-            pressed && styles.pressed,
-          ]}>
-          <Text style={styles.resetText}>恢复默认</Text>
-        </HapticPressable>
-      </Animated.ScrollView>
-
-      <ScreenTitle title="角色配置" scrollY={scrollY} />
-
-      <ScreenNav
-        backTestID="role-config-back"
-        onBack={onBack}
-        scrollY={scrollY}
-      />
-    </View>
+          <Text style={styles.assistantMessage}>有什么可以帮你？</Text>
+        </View>
+      </SettingsSection>
+    </SettingsPage>
   );
 }
 
 const makeStyles = (theme: Theme) =>
   StyleSheet.create({
-    screen: { flex: 1, backgroundColor: theme.color.bg },
-    body: { paddingTop: theme.space.sm },
+    footerActions: { flexDirection: 'row', gap: 12 },
+    preview: {
+      marginTop: 20,
+      paddingTop: 16,
+      borderTopWidth: 0,
+      borderTopColor: theme.color.border,
+    },
+    previewLabel: {
+      ...theme.typography.section,
+      color: theme.color.textMuted,
+      marginBottom: 12,
+    },
+    assistantMessage: {
+      marginTop: 8,
+      ...theme.typography.body,
+      color: theme.color.text,
+    },
 
     /* 用户侧预览：右对齐的身份行 + 主题色气泡，与对话页一致 */
     userPreview: { alignItems: 'flex-end' },
@@ -390,7 +363,7 @@ const makeStyles = (theme: Theme) =>
       paddingVertical: 10,
     },
     userBubbleText: {
-      fontSize: theme.font.rowTitle,
+      ...theme.typography.body,
       color: theme.color.primaryForeground,
     },
 
@@ -402,13 +375,8 @@ const makeStyles = (theme: Theme) =>
     },
     previewName: {
       flexShrink: 1,
-      fontSize: theme.font.meta,
+      ...theme.typography.caption,
       color: theme.color.textSecondary,
-    },
-    previewTime: {
-      fontFamily: monoFont,
-      fontSize: theme.font.micro,
-      color: theme.color.textFaint,
     },
 
     avatarRow: {
@@ -432,7 +400,7 @@ const makeStyles = (theme: Theme) =>
     barTall: { height: 19 },
     barMid: { height: 14 },
     avatarInitial: {
-      fontSize: 16,
+      ...theme.typography.label,
       color: theme.color.textFaint,
     },
 
@@ -447,14 +415,17 @@ const makeStyles = (theme: Theme) =>
       alignItems: 'center',
       justifyContent: 'center',
       gap: 6,
-      height: 32,
+      minHeight: 40,
       paddingHorizontal: theme.space.gap,
       borderRadius: theme.radius.md,
       borderWidth: theme.hairline,
       borderColor: theme.color.border,
       backgroundColor: theme.color.bgSubtle,
     },
-    secondaryText: { fontSize: theme.font.caption, color: theme.color.text },
+    secondaryText: {
+      ...theme.typography.label,
+      color: theme.color.text,
+    },
 
     field: { marginTop: theme.space.md, gap: theme.space.xs + 2 },
     fieldHead: {
@@ -462,55 +433,47 @@ const makeStyles = (theme: Theme) =>
       alignItems: 'baseline',
       justifyContent: 'space-between',
     },
-    fieldLabel: { fontSize: theme.font.micro, color: theme.color.textMuted },
+    fieldLabel: {
+      ...theme.typography.section,
+      color: theme.color.textMuted,
+    },
     fieldHint: {
-      fontFamily: monoFont,
-      fontSize: theme.font.micro,
+      ...theme.typography.description,
       color: theme.color.textFaint,
     },
     input: {
-      minHeight: 40,
-      borderRadius: theme.radius.md,
-      borderWidth: theme.hairline,
-      borderColor: theme.color.border,
+      minHeight: 52 * theme.scale,
+      borderRadius: 12 * theme.scale,
+      borderWidth: 0,
       backgroundColor: theme.color.bgSubtle,
       paddingHorizontal: theme.space.gap,
       paddingVertical: theme.space.sm,
-      fontSize: theme.font.body,
+      ...theme.typography.inputSingleLine,
       color: theme.color.text,
     },
     hint: {
-      fontSize: theme.font.micro,
-      lineHeight: theme.lineHeight.caption,
+      ...theme.typography.description,
       color: theme.color.textFaint,
     },
 
     save: {
-      marginTop: theme.space.lg,
-      marginHorizontal: theme.space.md,
-      height: theme.pillHeight,
-      alignItems: 'center',
-      justifyContent: 'center',
-      borderRadius: theme.radius.lg,
+      flex: 1,
+      height: 52,
+      borderRadius: 14,
       backgroundColor: theme.color.primary,
     },
     saveText: {
-      fontSize: theme.font.body,
-      fontWeight: theme.weight.medium,
+      ...theme.typography.label,
       color: theme.color.primaryForeground,
     },
     reset: {
-      marginTop: theme.space.gap,
-      marginHorizontal: theme.space.md,
-      height: 44,
-      alignItems: 'center',
-      justifyContent: 'center',
-      borderRadius: theme.radius.lg,
-      borderWidth: theme.hairline,
-      borderColor: theme.color.border,
+      width: 112,
+      height: 52,
+      borderRadius: 14,
+      backgroundColor: theme.color.bgPressed,
     },
     resetText: {
-      fontSize: theme.font.rowTitle,
+      ...theme.typography.label,
       color: theme.color.textSecondary,
     },
     disabled: { opacity: 0.5 },

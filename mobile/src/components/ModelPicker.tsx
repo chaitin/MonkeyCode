@@ -6,12 +6,14 @@
  */
 
 import React, { useCallback, useEffect, useRef } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text } from 'react-native';
 import { HapticPressable } from '../ui/HapticPressable';
 
 import type { ModelOption } from '../session/models';
 import { openSheet } from '../store/sheets';
 import { Icon } from '../ui/Icon';
+import { useComposerCompact } from '../ui/app-design';
+import { ModelIcon } from './ModelIcon';
 import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 
@@ -26,9 +28,9 @@ export interface ModelPickerProps {
   /**
    * inline：标题旁的一行小字（旧布局）。
    * chip：输入框上方的可选控件，带底色，与思考深度、模式并排。
-   * bar：输入框工具条里的一项（原型 07）：状态点 + 短名 + 箭头，无底色。
+   * bar：输入框工具条里的一项（原型 07）：模型图标 + 短名 + 箭头，无底色。
    */
-  variant?: 'inline' | 'chip' | 'bar';
+  variant?: 'inline' | 'chip' | 'bar' | 'icon';
 }
 
 /**
@@ -66,7 +68,9 @@ const VENDOR_PREFIXES = new Set([
 export function shortModelName(name: string): string {
   const parts = name.trim().split(/\s+/);
   if (parts.length < 2) return name.trim();
-  return VENDOR_PREFIXES.has(parts[0].toLowerCase()) ? parts.slice(1).join(' ') : name.trim();
+  return VENDOR_PREFIXES.has(parts[0].toLowerCase())
+    ? parts.slice(1).join(' ')
+    : name.trim();
 }
 
 export function ModelPicker({
@@ -75,10 +79,12 @@ export function ModelPicker({
   loading,
   onLoad,
   onSelect,
-  variant = 'inline',
+  variant: preferredVariant = 'inline',
 }: ModelPickerProps): React.JSX.Element {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
+  const compact = useComposerCompact();
+  const variant = compact ? 'icon' : preferredVariant;
 
   /**
    * 首次挂载拉一次目录。
@@ -113,106 +119,144 @@ export function ModelPicker({
       ? shortModelName(shown.displayName)
       : shown.displayName
     : loading
-      ? '加载模型…'
-      : '选择模型';
+    ? '加载模型…'
+    : '选择模型';
 
   return (
     <>
       <HapticPressable
         accessibilityRole="button"
-        accessibilityLabel={`当前模型 ${shown?.displayName ?? '未知'}，点按切换`}
+        accessibilityLabel={`当前模型 ${
+          shown?.displayName ?? '未知'
+        }，点按切换`}
         testID="model-picker-trigger"
         onPress={toggle}
         hitSlop={6}
         style={({ pressed }) => [
-          variant === 'chip' ? styles.chip : variant === 'bar' ? styles.bar : styles.trigger,
+          variant === 'icon'
+            ? styles.iconTrigger
+            : variant === 'chip'
+            ? styles.chip
+            : variant === 'bar'
+            ? styles.bar
+            : styles.trigger,
           pressed && styles.pressed,
-        ]}>
-        {variant === 'bar' ? <View style={styles.barDot} /> : null}
-        <Text
-          numberOfLines={1}
-          style={[
-            variant === 'chip'
-              ? styles.chipText
-              : variant === 'bar'
-                ? styles.barText
-                : styles.triggerText,
-            variant === 'bar' ? styles.barTextGrow : null,
-          ]}>
-          {display}
-        </Text>
-        <Icon
-          name="chevron-down"
-          size={variant === 'bar' ? 8 : 12}
-          color={variant === 'chip' ? theme.color.textSecondary : theme.color.textMuted}
-        />
+        ]}
+      >
+        {variant === 'icon' ? (
+          shown ? (
+            <ModelIcon
+              modelId={shown.upstreamModelId}
+              displayName={shown.displayName}
+              size={30}
+            />
+          ) : (
+            <Icon name="sparkle" size={20} color={theme.color.textMuted} />
+          )
+        ) : (
+          <>
+            {variant === 'bar' ? (
+              shown ? (
+                <ModelIcon
+                  modelId={shown.upstreamModelId}
+                  displayName={shown.displayName}
+                  size={22}
+                />
+              ) : (
+                <Icon name="sparkle" size={14} color={theme.color.textMuted} />
+              )
+            ) : null}
+            <Text
+              numberOfLines={1}
+              style={[
+                variant === 'chip'
+                  ? styles.chipText
+                  : variant === 'bar'
+                  ? styles.barText
+                  : styles.triggerText,
+                variant === 'bar' ? styles.barTextGrow : null,
+              ]}
+            >
+              {display}
+            </Text>
+            <Icon
+              name="chevron-down"
+              size={variant === 'bar' ? 8 : 12}
+              color={
+                variant === 'chip'
+                  ? theme.color.textSecondary
+                  : theme.color.textMuted
+              }
+            />
+          </>
+        )}
       </HapticPressable>
     </>
   );
 }
 
-const makeStyles = (theme: Theme) => StyleSheet.create({
-  trigger: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    alignSelf: 'center',
-    maxWidth: '100%',
-  },
-  triggerText: {
-    fontSize: theme.font.caption,
-    color: theme.color.textMuted,
-    flexShrink: 1,
-  },
-  /*
+const makeStyles = (theme: Theme) =>
+  StyleSheet.create({
+    iconTrigger: {
+      width: 44,
+      height: 44,
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderRadius: 12,
+    },
+    trigger: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      alignSelf: 'center',
+      maxWidth: '100%',
+    },
+    triggerText: {
+      ...theme.typography.description,
+      color: theme.color.textMuted,
+      flexShrink: 1,
+    },
+    /*
     工具条里的模型项，对照原型 07 的 .ct：
     高 30、圆角 9、内容左对齐、文字 11.5 号。
 
     **宽度跟着内容（fit-content）**：之前用 flex: 1 撑满整行，热区一路铺到
     权限模式旁边——点在模型名右边的空白处也会打开模型列表，看着像误触。
-    现在只包住「圆点 + 名字 + 箭头」，右侧空白交给 Composer 的 spacer。
+    现在只包住「图标 + 名字 + 箭头」，右侧空白交给 Composer 的 spacer。
   */
-  bar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    flexShrink: 1,
-    height: 30,
-    paddingHorizontal: 7,
-    borderRadius: theme.radius.xl / 2,
-  },
-  barDot: {
-    width: 4,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: theme.color.success,
-  },
-  barText: {
-    flexShrink: 1,
-    fontSize: theme.font.meta,
-    fontWeight: theme.weight.medium,
-    color: theme.color.textMuted,
-  },
-  /**
-   * 工具条形态下文字允许收缩（名字过长时省略），但不主动撑宽。
-   * 用 flex: 1 会把箭头推到单元格右缘，热区也跟着变宽；
-   * 现在箭头紧跟在文字后面，热区与可见内容一致。
-   */
-  barTextGrow: { flexShrink: 1 },
-  chip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: theme.space.xs,
-    maxWidth: 190,
-    height: 30,
-    paddingHorizontal: theme.space.gap,
-    borderRadius: theme.radius.pill,
-    backgroundColor: theme.color.bgSubtle,
-  },
-  chipText: {
-    flexShrink: 1,
-    fontSize: theme.font.tiny,
-    fontWeight: theme.weight.medium,
-    color: theme.color.textSecondary,
-  },
-  pressed: { opacity: 0.7 },
-});
+    bar: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      flexShrink: 1,
+      height: 30,
+      paddingHorizontal: 7,
+      borderRadius: theme.radius.xl / 2,
+    },
+    barText: {
+      flexShrink: 1,
+      ...theme.typography.description,
+      color: theme.color.textMuted,
+    },
+    /**
+     * 工具条形态下文字允许收缩（名字过长时省略），但不主动撑宽。
+     * 用 flex: 1 会把箭头推到单元格右缘，热区也跟着变宽；
+     * 现在箭头紧跟在文字后面，热区与可见内容一致。
+     */
+    barTextGrow: { flexShrink: 1 },
+    chip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: theme.space.xs,
+      maxWidth: 190,
+      height: 30,
+      paddingHorizontal: theme.space.gap,
+      borderRadius: theme.radius.pill,
+      backgroundColor: theme.color.bgSubtle,
+    },
+    chipText: {
+      flexShrink: 1,
+      ...theme.typography.description,
+      color: theme.color.textSecondary,
+    },
+    pressed: { opacity: 0.7 },
+  });

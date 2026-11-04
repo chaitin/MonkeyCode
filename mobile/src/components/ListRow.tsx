@@ -1,13 +1,13 @@
 /**
  * [INPUT]: 依赖 src/ui/theme 的颜色与尺寸 token。
- * [OUTPUT]: 提供带分隔线的统一列表行，供设备、会话、设置复用。
+ * [OUTPUT]: 提供无分隔线的 HeroUI 组合列表行，供设备、会话、设置复用。
  * [POS]: 列表视觉的唯一实现；页面不自己画分隔线与按压底色。
- * [PROTOCOL]: 规格见 docs/IMPLEMENTATION-PLAN.md 第 13.3 节（不用卡片，1px 浅分隔线）。
+ * [PROTOCOL]: 文字使用 ItemTitle / ItemDescription，视觉不添加分隔线。
  */
 
 import React, { useCallback, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
-import { HapticPressable } from '../ui/HapticPressable';
+import { StyleSheet } from 'react-native';
+import { SettingsListGroup } from '../ui/settings/controls';
 
 import type { ReactNode } from 'react';
 
@@ -23,7 +23,7 @@ export interface ListRowProps {
   left?: ReactNode;
   disabled?: boolean;
   onPress?: () => void;
-  /** 最后一行不画分隔线，避免列表底部多出一条 */
+  /** 保留旧调用接口；当前列表统一不绘制分隔线。 */
   last?: boolean;
   testID?: string;
 }
@@ -50,7 +50,7 @@ export function ListRow({
   const handlePressOut = useCallback(() => setPressed(false), []);
 
   return (
-    <HapticPressable
+    <SettingsListGroup.Item
       testID={testID}
       accessibilityRole={interactive ? 'button' : 'text'}
       accessibilityState={{ disabled: !interactive }}
@@ -62,59 +62,70 @@ export function ListRow({
         styles.row,
         !last && styles.divider,
         interactive && pressed && styles.pressed,
-      ]}>
-      {left ? <View style={styles.left}>{left}</View> : null}
-      <View style={styles.body}>
-        <Text
+      ]}
+    >
+      {left ? (
+        <SettingsListGroup.ItemPrefix style={styles.left}>
+          {left}
+        </SettingsListGroup.ItemPrefix>
+      ) : null}
+      <SettingsListGroup.ItemContent style={styles.body}>
+        <SettingsListGroup.ItemTitle
           numberOfLines={1}
-          style={[styles.title, disabled && styles.titleDisabled]}>
+          style={[styles.title, disabled && styles.titleDisabled]}
+        >
           {title}
-        </Text>
+        </SettingsListGroup.ItemTitle>
         {subtitle ? (
-          <Text
-            numberOfLines={1}
-            style={[styles.subtitle, disabled && styles.subtitleDisabled]}>
+          <SettingsListGroup.ItemDescription
+            style={[styles.subtitle, disabled && styles.subtitleDisabled]}
+          >
             {subtitle}
-          </Text>
+          </SettingsListGroup.ItemDescription>
         ) : null}
-      </View>
-      {right ? <View style={styles.right}>{right}</View> : null}
-    </HapticPressable>
+      </SettingsListGroup.ItemContent>
+      {right ? (
+        <SettingsListGroup.ItemSuffix style={styles.right}>
+          {right}
+        </SettingsListGroup.ItemSuffix>
+      ) : null}
+    </SettingsListGroup.Item>
   );
 }
 
-const makeStyles = (theme: Theme) => StyleSheet.create({
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: theme.space.md - theme.space.xs,
-    paddingHorizontal: theme.space.md,
-    backgroundColor: theme.color.bg,
-  },
-  divider: {
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: theme.color.border,
-  },
-  pressed: { backgroundColor: theme.color.bgPressed },
-  left: {
-    marginRight: theme.space.sm,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  body: { flex: 1 },
-  title: {
-    fontSize: theme.font.body,
-    lineHeight: theme.lineHeight.body,
-    color: theme.color.text,
-  },
-  titleDisabled: { color: theme.color.textMuted },
-  subtitle: {
-    marginTop: 2,
-    fontSize: theme.font.caption,
-    color: theme.color.textMuted,
-  },
-  subtitleDisabled: { color: theme.color.textMuted },
-  right: { marginLeft: theme.space.sm, alignItems: 'flex-end' },
-});
+const makeStyles = (theme: Theme) =>
+  StyleSheet.create({
+    row: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      minHeight: 44,
+      paddingVertical: theme.space.sm,
+      paddingHorizontal: theme.space.md,
+      backgroundColor: theme.color.bg,
+    },
+    divider: {
+      borderBottomWidth: 0,
+      borderBottomColor: theme.color.border,
+    },
+    pressed: { backgroundColor: theme.color.bgPressed },
+    left: {
+      marginRight: theme.space.sm,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    body: { flex: 1 },
+    title: {
+      ...theme.typography.listTitle,
+      color: theme.color.text,
+    },
+    titleDisabled: { color: theme.color.textMuted },
+    subtitle: {
+      marginTop: 2,
+      ...theme.typography.description,
+      color: theme.color.textMuted,
+    },
+    subtitleDisabled: { color: theme.color.textMuted },
+    right: { marginLeft: theme.space.sm, alignItems: 'flex-end' },
+  });
 
 export default ListRow;

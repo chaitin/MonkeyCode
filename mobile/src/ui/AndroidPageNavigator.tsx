@@ -1,15 +1,28 @@
 import React, { useEffect, useLayoutEffect, useMemo } from 'react';
-import { requireNativeComponent, StyleSheet, type ViewProps } from 'react-native';
+import {
+  requireNativeComponent,
+  StyleSheet,
+  type ViewProps,
+} from 'react-native';
 import type { Route } from '../../App';
-import { routeIdentity } from './native-navigation';
-import { ROUTE_DEPTH } from './page-transition';
-import { publishNativePage, clearNativePages, setSheetDismissHandler } from './native-page-store';
+import { navigationScreenName, routeIdentity } from './native-navigation';
+import { routeDepth } from './page-transition';
+import {
+  publishNativePage,
+  clearNativePages,
+  setSheetDismissHandler,
+} from './native-page-store';
 import { useTheme } from './ThemeProvider';
 
 const Host = requireNativeComponent<
   ViewProps & { request: string; background: string }
 >('MonkeyPageHost');
-export function AndroidPageNavigator({ route, renderScene, motionReduced, onDismissSheet }: {
+export function AndroidPageNavigator({
+  route,
+  renderScene,
+  motionReduced,
+  onDismissSheet,
+}: {
   route: Route;
   renderScene: (route: Route) => React.ReactNode;
   motionReduced: boolean;
@@ -18,14 +31,27 @@ export function AndroidPageNavigator({ route, renderScene, motionReduced, onDism
 }) {
   const theme = useTheme();
   const key = routeIdentity(route);
-  useLayoutEffect(() => { publishNativePage(key, route, renderScene); }, [key, route, renderScene]);
+  useLayoutEffect(() => {
+    publishNativePage(key, route, renderScene);
+  }, [key, route, renderScene]);
   useLayoutEffect(() => () => clearNativePages(), []);
-  const request = useMemo(() => JSON.stringify({
-    key, name: route.name, depth: ROUTE_DEPTH[route.name], reduced: motionReduced,
-    reset: route.name === 'boot' || route.name === 'intro' || route.name === 'accounts',
-    // 弹层面板用它自己的底色；整页用页面底色，两者不能混
-    background: route.name === 'sheet' ? theme.color.bgSubtle : theme.color.bg,
-  }), [key, route.name, motionReduced, theme.color.bg, theme.color.bgSubtle]);
+  const request = useMemo(
+    () =>
+      JSON.stringify({
+        key,
+        name: navigationScreenName(route),
+        depth: routeDepth(route),
+        reduced: motionReduced,
+        reset:
+          route.name === 'boot' ||
+          route.name === 'intro' ||
+          (route.name === 'accounts' && route.returnTo === undefined),
+        // 弹层面板用它自己的底色；整页用页面底色，两者不能混
+        background:
+          route.name === 'sheet' ? theme.color.bgSubtle : theme.color.bg,
+      }),
+    [key, route, motionReduced, theme.color.bg, theme.color.bgSubtle],
+  );
   /*
     弹层面板里的「点空白关闭」通过模块级通道送回这里。
 

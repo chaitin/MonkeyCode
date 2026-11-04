@@ -20,7 +20,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useBottomBarInset } from '../ui/keyboard';
 
 import { Icon } from '../ui/Icon';
-import { monoFont, type Theme } from '../ui/theme';
+import { type Theme } from '../ui/theme';
+import { useMotionReduced } from '../ui/motion';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 
 /**
@@ -90,6 +91,7 @@ export function NoDeviceScreen({
   onBack,
 }: NoDeviceScreenProps): React.JSX.Element {
   const theme = useTheme();
+  const motionReduced = useMotionReduced();
   const styles = useStyles(makeStyles);
   const insets = useSafeAreaInsets();
   // 根容器只让键盘；这一条贴底说明自己让出系统导航区。
@@ -127,6 +129,10 @@ export function NoDeviceScreen({
   */
   const phase = useRef(new Animated.Value(0)).current;
   useEffect(() => {
+    if (motionReduced) {
+      phase.setValue(0);
+      return;
+    }
     const loop = Animated.loop(
       Animated.timing(phase, {
         toValue: 1,
@@ -136,7 +142,7 @@ export function NoDeviceScreen({
     );
     loop.start();
     return () => loop.stop();
-  }, [phase]);
+  }, [motionReduced, phase]);
 
   const pulseOpacity = phase.interpolate({
     inputRange: [0, 0.5, 1],
@@ -146,15 +152,22 @@ export function NoDeviceScreen({
   return (
     <View style={styles.screen} testID="no-device-screen">
       {onBack ? (
-        <View style={[styles.topbar, { paddingTop: insets.top + theme.space.gap }]}>
+        <View
+          style={[styles.topbar, { paddingTop: insets.top + theme.space.gap }]}
+        >
           <HapticPressable
             accessibilityRole="button"
             accessibilityLabel="返回账号列表"
             testID="no-device-back"
             hitSlop={6}
             onPress={onBack}
-            style={({ pressed }) => [styles.back, pressed && styles.pressed]}>
-            <Icon name="chevron-left" size={16} color={theme.color.textSecondary} />
+            style={({ pressed }) => [styles.back, pressed && styles.pressed]}
+          >
+            <Icon
+              name="chevron-left"
+              size={16}
+              color={theme.color.textSecondary}
+            />
           </HapticPressable>
         </View>
       ) : (
@@ -165,7 +178,8 @@ export function NoDeviceScreen({
       <ScrollView
         style={styles.main}
         contentContainerStyle={styles.mainBody}
-        keyboardShouldPersistTaps="handled">
+        keyboardShouldPersistTaps="handled"
+      >
         <View style={styles.hero}>
           <Text style={styles.heroTitle}>
             {state === 'enable' ? '开启桌面端远程访问' : '安装桌面端'}
@@ -184,7 +198,10 @@ export function NoDeviceScreen({
             done={state === 'enable'}
             title={
               <Text style={styles.stepTitle}>
-                到 <Text style={styles.monoStrong}>{GUIDE_URL.replace('https://', '')}</Text>{' '}
+                到{' '}
+                <Text style={styles.monoStrong}>
+                  {GUIDE_URL.replace('https://', '')}
+                </Text>{' '}
                 下载并安装桌面端
               </Text>
             }
@@ -201,8 +218,8 @@ export function NoDeviceScreen({
               // 没有服务器地址时这句没有信息量，整句省略
               serverUrl ? (
                 <>
-                  在电脑端输入当前服务器地址 <Text style={styles.mono}>{serverUrl}</Text>{' '}
-                  并登录相同帐号
+                  在电脑端输入当前服务器地址{' '}
+                  <Text style={styles.mono}>{serverUrl}</Text> 并登录相同帐号
                 </>
               ) : null
             }
@@ -220,7 +237,8 @@ export function NoDeviceScreen({
           style={styles.statusBar}
           testID="no-device-status"
           accessibilityLiveRegion="polite"
-          accessibilityLabel={`正在等待设备上线，已发现 ${deviceCount} 台设备`}>
+          accessibilityLabel={`正在等待设备上线，已发现 ${deviceCount} 台设备`}
+        >
           <Animated.View style={[styles.pulseDot, { opacity: pulseOpacity }]} />
           <Text style={styles.statusText}>
             {deviceCount > 0 ? (
@@ -249,7 +267,8 @@ export function NoDeviceScreen({
           styles.footer,
           // 系统导航区由这一层让出，根容器只让键盘
           { paddingBottom: theme.space.gap + 6 + barInset },
-        ]}>
+        ]}
+      >
         <Text style={styles.footerHint}>
           安装完成后会自动检测，无需手动刷新
         </Text>
@@ -296,10 +315,16 @@ function Step({
         !first && styles.stepDivider,
         // 完成的那几行铺浅绿底：勾只是一个小标记，底色才能让「已完成」成片读出来
         done && styles.stepDone,
-      ]}>
+      ]}
+    >
       <View style={[styles.numberBadge, done && styles.numberBadgeDone]}>
         {done ? (
-          <Icon name="check" size={13} color={theme.color.success} strokeWidth={2} />
+          <Icon
+            name="check"
+            size={13}
+            color={theme.color.success}
+            strokeWidth={2}
+          />
         ) : (
           <Text style={styles.numberText}>{number}</Text>
         )}
@@ -307,167 +332,155 @@ function Step({
       <View style={styles.stepBody}>
         {title}
         {description ? (
-          <Text style={[styles.stepText, done && styles.stepTextDone]}>{description}</Text>
+          <Text style={[styles.stepText, done && styles.stepTextDone]}>
+            {description}
+          </Text>
         ) : null}
       </View>
     </View>
   );
 }
 
-const makeStyles = (theme: Theme) => StyleSheet.create({
-  screen: { flex: 1, backgroundColor: theme.color.bg },
-  topbar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: theme.space.lg - 2,
-  },
-  back: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: 34,
-    height: 34,
-    borderRadius: theme.radius.md + 2,
-    borderWidth: theme.hairline,
-    borderColor: theme.color.border,
-    backgroundColor: theme.color.bgSubtle,
-  },
-  pressed: { opacity: 0.6 },
+const makeStyles = (theme: Theme) =>
+  StyleSheet.create({
+    screen: { flex: 1, backgroundColor: theme.color.bg },
+    topbar: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      paddingHorizontal: theme.space.lg - 2,
+    },
+    back: {
+      alignItems: 'center',
+      justifyContent: 'center',
+      width: 34,
+      height: 34,
+      borderRadius: theme.radius.md + 2,
+      borderWidth: theme.hairline,
+      borderColor: theme.color.border,
+      backgroundColor: theme.color.bgSubtle,
+    },
+    pressed: { opacity: 0.6 },
 
-  main: { flex: 1 },
-  mainBody: {
-    paddingHorizontal: theme.space.lg - 2,
-    // 底部由 footer 自己的 padding 决定，这里只留内容与 footer 之间的呼吸
-    paddingBottom: theme.space.gap,
-  },
+    main: { flex: 1 },
+    mainBody: {
+      paddingHorizontal: theme.space.lg - 2,
+      // 底部由 footer 自己的 padding 决定，这里只留内容与 footer 之间的呼吸
+      paddingBottom: theme.space.gap,
+    },
 
-  hero: { paddingTop: theme.space.lg + 2 },
-  heroTitle: {
-    fontSize: theme.font.h1,
-    lineHeight: theme.lineHeight.h1,
-    fontWeight: theme.weight.semibold,
-    letterSpacing: -0.6,
-    color: theme.color.text,
-  },
-  heroText: {
-    marginTop: theme.space.sm + 2,
-    fontSize: theme.font.caption,
-    lineHeight: theme.lineHeight.body - 1,
-    color: theme.color.textSecondary,
-  },
+    hero: { paddingTop: theme.space.lg + 2 },
+    heroTitle: {
+      ...theme.typography.display,
+      color: theme.color.text,
+    },
+    heroText: {
+      marginTop: theme.space.sm + 2,
+      ...theme.typography.description,
+      color: theme.color.textSecondary,
+    },
 
-  steps: {
-    marginTop: theme.space.lg + 2,
-    borderRadius: theme.radius.card,
-    backgroundColor: theme.color.card,
-    overflow: 'hidden',
-  },
-  step: {
-    flexDirection: 'row',
-    gap: theme.space.gap,
-    paddingVertical: theme.space.md,
-    paddingHorizontal: theme.space.md - 2,
-  },
-  stepDivider: {
-    borderTopWidth: theme.hairline,
-    borderTopColor: theme.color.border,
-  },
-  /**
-   * 已完成的一步：整行铺浅绿底。
-   *
-   * 用 successBg（与编号徽标同一族色，深浅主题各自压过一层），
-   * 而不是自己叠一层 rgba —— 那样浅色主题下会泛灰。
-   */
-  stepDone: { backgroundColor: theme.color.successBg },
-  numberBadge: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: 24,
-    height: 24,
-    borderRadius: theme.radius.sm,
-    borderWidth: theme.hairline,
-    borderColor: theme.color.border,
-    backgroundColor: theme.color.bgPressed,
-  },
-  numberBadgeDone: { backgroundColor: theme.color.successBg },
-  stepTextDone: { color: theme.color.textFaint },
-  numberText: {
-    fontFamily: monoFont,
-    fontSize: theme.font.micro,
-    letterSpacing: -0.2,
-    color: theme.color.textSecondary,
-  },
-  stepBody: { flex: 1 },
-  stepTitle: {
-    fontSize: theme.font.rowTitle,
-    fontWeight: theme.weight.medium,
-    letterSpacing: -0.15,
-    lineHeight: theme.lineHeight.caption + 3,
-    color: theme.color.text,
-  },
-  stepText: {
-    marginTop: 3,
-    fontSize: theme.font.tiny + 0.5,
-    lineHeight: theme.lineHeight.caption,
-    color: theme.color.textMuted,
-  },
-  /*
+    steps: {
+      marginTop: theme.space.lg + 2,
+      borderRadius: theme.radius.card,
+      backgroundColor: theme.color.card,
+      overflow: 'hidden',
+    },
+    step: {
+      flexDirection: 'row',
+      gap: theme.space.gap,
+      paddingVertical: theme.space.md,
+      paddingHorizontal: theme.space.md - 2,
+    },
+    stepDivider: {
+      borderTopWidth: 0,
+      borderTopColor: theme.color.border,
+    },
+    /**
+     * 已完成的一步：整行铺浅绿底。
+     *
+     * 用 successBg（与编号徽标同一族色，深浅主题各自压过一层），
+     * 而不是自己叠一层 rgba —— 那样浅色主题下会泛灰。
+     */
+    stepDone: { backgroundColor: theme.color.successBg },
+    numberBadge: {
+      alignItems: 'center',
+      justifyContent: 'center',
+      width: 24,
+      height: 24,
+      borderRadius: theme.radius.sm,
+      borderWidth: theme.hairline,
+      borderColor: theme.color.border,
+      backgroundColor: theme.color.bgPressed,
+    },
+    numberBadgeDone: { backgroundColor: theme.color.successBg },
+    stepTextDone: { color: theme.color.textFaint },
+    numberText: {
+      ...theme.typography.caption,
+      color: theme.color.textSecondary,
+    },
+    stepBody: { flex: 1 },
+    stepTitle: {
+      ...theme.typography.listTitle,
+      color: theme.color.text,
+    },
+    stepText: {
+      marginTop: 3,
+      ...theme.typography.description,
+      color: theme.color.textMuted,
+    },
+    /*
     等宽文本用当前主题色（accent 决定的 primary）。
     这一页的等宽内容只有两类：下载地址与服务器地址 —— 都是要用户照着敲的，
     灰字和正文混在一起会看漏；主题色把它们从句子中间提出来。
   */
-  mono: {
-    fontFamily: monoFont,
-    fontSize: theme.font.tiny,
-    color: theme.color.primary,
-  },
-  monoStrong: {
-    fontFamily: monoFont,
-    fontSize: theme.font.caption - 0.5,
-    letterSpacing: -0.2,
-    color: theme.color.primary,
-  },
+    mono: {
+      ...theme.typography.code,
+      color: theme.color.primary,
+    },
+    monoStrong: {
+      ...theme.typography.code,
+      color: theme.color.primary,
+    },
 
-  statusBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: theme.space.sm + 1,
-    marginTop: theme.space.md,
-    paddingVertical: theme.space.gap,
-    paddingHorizontal: theme.space.gap + 2,
-    borderRadius: theme.radius.lg,
-    borderWidth: theme.hairline,
-    borderColor: theme.color.warning,
-    backgroundColor: theme.color.warningBg,
-  },
-  pulseDot: {
-    width: 9,
-    height: 9,
-    borderRadius: theme.radius.pill,
-    backgroundColor: theme.color.warning,
-  },
-  statusText: {
-    flex: 1,
-    fontSize: theme.font.tiny + 0.5,
-    lineHeight: theme.lineHeight.caption,
-    color: theme.color.warning,
-  },
-  statusCount: {
-    fontFamily: monoFont,
-    fontWeight: theme.weight.medium,
-    color: theme.color.warning,
-  },
+    statusBar: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: theme.space.sm + 1,
+      marginTop: theme.space.md,
+      paddingVertical: theme.space.gap,
+      paddingHorizontal: theme.space.gap + 2,
+      borderRadius: theme.radius.lg,
+      borderWidth: theme.hairline,
+      borderColor: theme.color.warning,
+      backgroundColor: theme.color.warningBg,
+    },
+    pulseDot: {
+      width: 9,
+      height: 9,
+      borderRadius: theme.radius.pill,
+      backgroundColor: theme.color.warning,
+    },
+    statusText: {
+      flex: 1,
+      ...theme.typography.description,
+      color: theme.color.warning,
+    },
+    statusCount: {
+      ...theme.typography.caption,
+      color: theme.color.warning,
+    },
 
-  footer: {
-    alignItems: 'center',
-    paddingHorizontal: theme.space.lg - 2,
-    paddingTop: theme.space.md + 4,
-  },
-  /** 底部一行说明：告诉用户「不用手动刷新」，否则会有人反复下拉找刷新入口 */
-  footerHint: {
-    fontSize: theme.font.micro,
-    color: theme.color.textFaint,
-    textAlign: 'center',
-  },
-});
+    footer: {
+      alignItems: 'center',
+      paddingHorizontal: theme.space.lg - 2,
+      paddingTop: theme.space.md + 4,
+    },
+    /** 底部一行说明：告诉用户「不用手动刷新」，否则会有人反复下拉找刷新入口 */
+    footerHint: {
+      ...theme.typography.description,
+      color: theme.color.textFaint,
+      textAlign: 'center',
+    },
+  });
 
 export default NoDeviceScreen;

@@ -6,12 +6,13 @@
  */
 
 import React from 'react';
-import { Dimensions, Text } from 'react-native';
+import { SettingsScope } from '../src/ui/settings/controls';
+import { Dimensions, StyleSheet, Text } from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
 
 import { Composer } from '../src/components/Composer';
 import { coveredHeight } from '../src/ui/keyboard';
-import { shortModelName } from '../src/components/ModelPicker';
+import { ModelPicker, shortModelName } from '../src/components/ModelPicker';
 import {
   AnsweredCard,
   PermissionCard,
@@ -30,7 +31,8 @@ function tappable(
   id: string,
 ): ReactTestRenderer.ReactTestInstance {
   return tree.root.find(
-    node => node.props.testID === id && typeof node.props.onPress === 'function',
+    node =>
+      node.props.testID === id && typeof node.props.onPress === 'function',
   );
 }
 
@@ -47,12 +49,134 @@ function byTestId(
 async function render(element: React.ReactElement) {
   let tree: ReactTestRenderer.ReactTestRenderer;
   await ReactTestRenderer.act(async () => {
-    tree = ReactTestRenderer.create(element);
+    tree = ReactTestRenderer.create(<SettingsScope>{element}</SettingsScope>);
   });
   return tree!;
 }
 
 describe('Composer', () => {
+  it('失焦后收起，聚焦不重挂输入框，草稿保留且再次展开可发送', async () => {
+    const tree = await render(
+      <Composer
+        sending={false}
+        onSend={jest.fn()}
+        onCancel={jest.fn()}
+        onOpenActions={jest.fn()}
+      />,
+    );
+    const input = () => byTestId(tree, 'chat-composer-input');
+    const actions = () =>
+      StyleSheet.flatten(
+        byTestId(tree, 'composer-expanded-actions').props.style,
+      );
+    const nativeInput = input().instance;
+    expect(actions().display).toBe('none');
+    expect(input().props.placeholder).toBe('继续追问…');
+    await ReactTestRenderer.act(async () =>
+      input().props.onFocus({ nativeEvent: {} }),
+    );
+    expect(actions().display).not.toBe('none');
+    expect(input().instance).toBe(nativeInput);
+    await ReactTestRenderer.act(async () =>
+      input().props.onBlur({ nativeEvent: {} }),
+    );
+    expect(actions().display).toBe('none');
+    await ReactTestRenderer.act(async () => {
+      input().props.onFocus({ nativeEvent: {} });
+      input().props.onChangeText('保留草稿');
+    });
+    await ReactTestRenderer.act(async () =>
+      input().props.onBlur({ nativeEvent: {} }),
+    );
+    expect(input().props.value).toBe('保留草稿');
+    expect(actions().display).toBe('none');
+    await ReactTestRenderer.act(async () =>
+      input().props.onFocus({ nativeEvent: {} }),
+    );
+    expect(actions().display).not.toBe('none');
+    expect(byTestId(tree, 'chat-send').props.accessibilityState.disabled).toBe(
+      false,
+    );
+    await ReactTestRenderer.act(async () => tree.unmount());
+  });
+
+  it('收起时模型显示品牌图标，展开显示名称，切换布局不重新加载目录', async () => {
+    const onLoad = jest.fn();
+    const tree = await render(
+      <Composer
+        sending={false}
+        onSend={jest.fn()}
+        onCancel={jest.fn()}
+        modelControl={
+          <ModelPicker
+            variant="bar"
+            current="model-1"
+            loading={false}
+            onLoad={onLoad}
+            onSelect={jest.fn()}
+            models={[
+              {
+                id: 'model-1',
+                displayName: 'GPT-4o',
+                upstreamModelId: 'gpt-4o',
+                contextWindow: 128000,
+                supportsVision: true,
+                ownership: 'system',
+                source: 'system',
+              },
+            ]}
+          />
+        }
+      />,
+    );
+    expect(
+      tree.root.findAllByProps({ testID: 'model-icon-openai' }).length,
+    ).toBeGreaterThan(0);
+    expect(
+      tappable(tree, 'model-picker-trigger').props.accessibilityLabel,
+    ).toContain('GPT-4o');
+    await ReactTestRenderer.act(async () =>
+      byTestId(tree, 'chat-composer-input').props.onFocus({ nativeEvent: {} }),
+    );
+    expect(
+      tree.root.findAllByProps({ children: 'GPT-4o' }).length,
+    ).toBeGreaterThan(0);
+    expect(
+      tree.root.findAllByProps({ testID: 'model-icon-openai' }).length,
+    ).toBeGreaterThan(0);
+    expect(onLoad).toHaveBeenCalledTimes(1);
+    await ReactTestRenderer.act(async () => tree.unmount());
+  });
+
+  it('未聚焦时折叠待发送内容，再次聚焦后恢复完整操作', async () => {
+    const tree = await render(
+      <Composer
+        sending={false}
+        hasPendingContent
+        onSend={jest.fn()}
+        onCancel={jest.fn()}
+        attachments={<Text>待发送附件</Text>}
+      />,
+    );
+    expect(
+      StyleSheet.flatten(
+        byTestId(tree, 'composer-expanded-actions').props.style,
+      ).display,
+    ).toBe('none');
+    await ReactTestRenderer.act(async () =>
+      byTestId(tree, 'chat-composer-input').props.onFocus({ nativeEvent: {} }),
+    );
+    expect(
+      StyleSheet.flatten(
+        byTestId(tree, 'composer-expanded-actions').props.style,
+      ).display,
+    ).not.toBe('none');
+    expect(
+      tree.root.findAllByProps({ children: '待发送附件' }).length,
+    ).toBeGreaterThan(0);
+    await ReactTestRenderer.act(async () => tree.unmount());
+  });
+
   it('输入文字后发送回调收到去空白内容', async () => {
     const onSend = jest.fn();
     const tree = await render(
@@ -186,26 +310,36 @@ describe('Composer', () => {
     });
     expect(onOpenActions).toHaveBeenCalled();
     // 左下角此前有两个按钮（附件 + 引用），引用那一个已按设计撤掉
-    expect(tree.root.findAll(node => node.props.testID === 'chat-reference')).toHaveLength(0);
+    expect(
+      tree.root.findAll(node => node.props.testID === 'chat-reference'),
+    ).toHaveLength(0);
   });
 
   it('未传回调时不渲染对应的工具条按钮', async () => {
     const tree = await render(
       <Composer sending={false} onSend={jest.fn()} onCancel={jest.fn()} />,
     );
-    expect(tree.root.findAll(node => node.props.testID === 'chat-actions')).toHaveLength(0);
-    expect(tree.root.findAll(node => node.props.testID === 'chat-reference')).toHaveLength(0);
+    expect(
+      tree.root.findAll(node => node.props.testID === 'chat-actions'),
+    ).toHaveLength(0);
+    expect(
+      tree.root.findAll(node => node.props.testID === 'chat-reference'),
+    ).toHaveLength(0);
   });
 
   it('输入内容后发送按钮才从禁用变为可用', async () => {
     const tree = await render(
       <Composer sending={false} onSend={jest.fn()} onCancel={jest.fn()} />,
     );
-    expect(byTestId(tree, 'chat-send').props.accessibilityState.disabled).toBe(true);
+    expect(byTestId(tree, 'chat-send').props.accessibilityState.disabled).toBe(
+      true,
+    );
     await ReactTestRenderer.act(async () => {
       byTestId(tree, 'chat-composer-input').props.onChangeText('继续');
     });
-    expect(byTestId(tree, 'chat-send').props.accessibilityState.disabled).toBe(false);
+    expect(byTestId(tree, 'chat-send').props.accessibilityState.disabled).toBe(
+      false,
+    );
   });
 });
 
@@ -224,7 +358,11 @@ describe('PermissionCard', () => {
 
   it('展示标题与全部选项', async () => {
     const tree = await render(
-      <PermissionCard request={request} onAnswer={jest.fn()} onCancel={jest.fn()} />,
+      <PermissionCard
+        request={request}
+        onAnswer={jest.fn()}
+        onCancel={jest.fn()}
+      />,
     );
     expect(byTestId(tree, 'permission-card')).toBeTruthy();
     expect(byTestId(tree, 'permission-option-allow')).toBeTruthy();
@@ -234,7 +372,11 @@ describe('PermissionCard', () => {
   it('点击选项回传 optionId', async () => {
     const onAnswer = jest.fn();
     const tree = await render(
-      <PermissionCard request={request} onAnswer={onAnswer} onCancel={jest.fn()} />,
+      <PermissionCard
+        request={request}
+        onAnswer={onAnswer}
+        onCancel={jest.fn()}
+      />,
     );
     await ReactTestRenderer.act(async () => {
       tappable(tree, 'permission-option-allow').props.onPress();
@@ -279,7 +421,11 @@ describe('QuestionCard', () => {
   it('单题单选：点一下就是答案，不需要再按提交', async () => {
     const onAnswer = jest.fn();
     const tree = await render(
-      <QuestionCard request={request} onAnswer={onAnswer} onCancel={jest.fn()} />,
+      <QuestionCard
+        request={request}
+        onAnswer={onAnswer}
+        onCancel={jest.fn()}
+      />,
     );
     // 只有一道单选题目时不出现提交按钮
     expect(() => byTestId(tree, 'question-submit')).toThrow();
@@ -306,7 +452,9 @@ describe('QuestionCard', () => {
       ],
     };
     const onAnswer = jest.fn();
-    const tree = await render(<QuestionCard request={multi} onAnswer={onAnswer} onCancel={jest.fn()} />);
+    const tree = await render(
+      <QuestionCard request={multi} onAnswer={onAnswer} onCancel={jest.fn()} />,
+    );
 
     await ReactTestRenderer.act(async () => {
       tappable(tree, 'question-option-0-全部').props.onPress();
@@ -382,7 +530,11 @@ describe('QuestionCard', () => {
       ],
     };
     const tree = await render(
-      <QuestionCard request={multi} onAnswer={jest.fn()} onCancel={jest.fn()} />,
+      <QuestionCard
+        request={multi}
+        onAnswer={jest.fn()}
+        onCancel={jest.fn()}
+      />,
     );
 
     await ReactTestRenderer.act(async () => {
@@ -403,7 +555,11 @@ describe('QuestionCard', () => {
   it('点「暂不处理」交回取消', async () => {
     const onCancel = jest.fn();
     const tree = await render(
-      <QuestionCard request={request} onAnswer={jest.fn()} onCancel={onCancel} />,
+      <QuestionCard
+        request={request}
+        onAnswer={jest.fn()}
+        onCancel={onCancel}
+      />,
     );
     await ReactTestRenderer.act(async () => {
       tappable(tree, 'question-cancel').props.onPress();
@@ -428,7 +584,11 @@ describe('PermissionCard 放弃处理', () => {
   it('点「暂不处理」交回取消', async () => {
     const onCancel = jest.fn();
     const tree = await render(
-      <PermissionCard request={request} onAnswer={jest.fn()} onCancel={onCancel} />,
+      <PermissionCard
+        request={request}
+        onAnswer={jest.fn()}
+        onCancel={onCancel}
+      />,
     );
     await ReactTestRenderer.act(async () => {
       tappable(tree, 'permission-cancel').props.onPress();
@@ -476,7 +636,9 @@ describe('AnsweredCard', () => {
   });
 
   it('已跳过：说明 Agent 会按取消继续', async () => {
-    const tree = await render(<AnsweredCard answered={{ kind: 'dismissed' }} />);
+    const tree = await render(
+      <AnsweredCard answered={{ kind: 'dismissed' }} />,
+    );
     const texts = tree.root
       .findAllByType('Text' as never)
       .map(node => JSON.stringify(node.props.children));

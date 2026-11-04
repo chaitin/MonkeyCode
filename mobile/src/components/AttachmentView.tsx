@@ -91,7 +91,9 @@ export function AttachmentView({
   const name = attachmentName(source);
 
   const [url, setUrl] = useState<string | null>(source.uri ?? null);
-  const [pending, setPending] = useState(Boolean(source.fileRef && !source.uri));
+  const [pending, setPending] = useState(
+    Boolean(source.fileRef && !source.uri),
+  );
   const [failed, setFailed] = useState(false);
   /**
    * 本地 uri 已经试过并失败了。
@@ -101,7 +103,10 @@ export function AttachmentView({
    */
   const localGone = useRef(false);
   /** 原图像素尺寸；拿到之前用一个 4:3 的占位，避免渲染时跳一下 */
-  const [natural, setNatural] = useState<{ width: number; height: number } | null>(null);
+  const [natural, setNatural] = useState<{
+    width: number;
+    height: number;
+  } | null>(null);
   const box = attachmentImageBox(natural?.width ?? 0, natural?.height ?? 0);
 
   /** 拿 fileRef 换一次链接；没有 fileRef 或调用方没给 resolver 时直接判失败。 */
@@ -162,7 +167,9 @@ export function AttachmentView({
     };
   }, [resolveLink, source.fileRef, source.uri]);
 
-  const tint = onPrimary ? theme.color.primaryForeground : theme.color.textMuted;
+  const tint = onPrimary
+    ? theme.color.primaryForeground
+    : theme.color.textMuted;
 
   /**
    * 图片读不出来时的退路。
@@ -205,7 +212,8 @@ export function AttachmentView({
   return (
     <View
       testID={`attachment-file-${name}`}
-      style={[styles.row, onPrimary && styles.rowOnPrimary]}>
+      style={[styles.row, onPrimary && styles.rowOnPrimary]}
+    >
       {pending ? (
         <ActivityIndicator size="small" color={tint} />
       ) : (
@@ -213,7 +221,8 @@ export function AttachmentView({
       )}
       <Text
         numberOfLines={1}
-        style={[styles.name, onPrimary && styles.nameOnPrimary]}>
+        style={[styles.name, onPrimary && styles.nameOnPrimary]}
+      >
         {name}
       </Text>
       {failed ? (
@@ -249,12 +258,12 @@ const makeStyles = (theme: Theme) =>
     rowOnPrimary: { backgroundColor: 'rgba(255,255,255,0.16)' },
     name: {
       flexShrink: 1,
-      fontSize: theme.font.meta,
+      ...theme.typography.description,
       color: theme.color.textSecondary,
     },
     nameOnPrimary: { color: theme.color.primaryForeground },
     hint: {
-      fontSize: theme.font.micro,
+      ...theme.typography.caption,
       color: theme.color.textFaint,
     },
   });

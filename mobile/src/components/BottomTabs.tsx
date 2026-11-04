@@ -166,7 +166,8 @@ function TabButton({
         styles.tab,
         { width },
         pressed && styles.tabPressed,
-      ]}>
+      ]}
+    >
       {/*
         选中态是一块与底色相反的半透明（液态玻璃），不是描边：
         描边会把图标圈起来，像被框住的控件；一层淡玻璃更像「光落在这一格上」。
@@ -246,9 +247,16 @@ export function BottomTabs({
     <View
       style={[
         styles.root,
-        { paddingBottom: dockBottomPadding(insets.bottom, undefined, theme.dock) },
+        {
+          paddingBottom: dockBottomPadding(
+            insets.bottom,
+            undefined,
+            theme.dock,
+          ),
+        },
       ]}
-      pointerEvents="box-none">
+      pointerEvents="box-none"
+    >
       {/*
         胶囊宽度由内容决定（alignSelf: center），不再 stretch：
         格宽固定之后，少一格就自然短一截，不需要再算总宽。
@@ -260,7 +268,8 @@ export function BottomTabs({
         testID="dock-panel"
         radius={theme.radius.pill}
         tint={theme.color.dockGlass}
-        style={styles.dock}>
+        style={styles.dock}
+      >
         <View pointerEvents="none" style={styles.dockSheen} />
         <TabButton
           tab="tasks"
@@ -298,7 +307,8 @@ export function BottomTabs({
             styles.fab,
             pressed && styles.fabPressed,
             (creating || createDisabled) && styles.fabDisabled,
-          ]}>
+          ]}
+        >
           <Icon
             name="plus"
             size={18}
@@ -319,61 +329,64 @@ export function BottomTabs({
   );
 }
 
-const makeStyles = (theme: Theme) => StyleSheet.create({
-  // 根容器本身透明：只有胶囊是白的，页面内容能从两侧与下方透出来
-  root: {
-    alignItems: 'center',
-    backgroundColor: 'transparent',
-    // 与页面大标题同一条左边界（原型 dock 左右各 18）
-    paddingHorizontal: theme.gutter,
-  },
-  dock: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    /*
+const makeStyles = (theme: Theme) =>
+  StyleSheet.create({
+    // 根容器本身透明：只有胶囊是白的，页面内容能从两侧与下方透出来
+    root: {
+      alignItems: 'center',
+      backgroundColor: 'transparent',
+      // 与页面大标题同一条左边界（原型 dock 左右各 18）
+      paddingHorizontal: theme.gutter,
+    },
+    dock: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      /*
       不 stretch：宽度由内容决定，prod 少一格就自动短一截并居中。
       格宽固定在 TabButton 上（按四格设计算），这里不再用 flex 均分。
     */
-    alignSelf: 'center',
-    height: theme.dock.height,
-    // 相邻两格之间留一条缝，把连成一片的点击区拆成独立落点
-    gap: theme.dock.tabGap,
-    paddingHorizontal: theme.dock.padding,
-    /*
+      alignSelf: 'center',
+      height: theme.dock.height,
+      // 相邻两格之间留一条缝，把连成一片的点击区拆成独立落点
+      gap: theme.dock.tabGap,
+      paddingHorizontal: theme.dock.padding,
+      /*
       底色 / 描边 / 阴影都由 FrostedPanel 负责：
       这里只留布局，避免两处各写一遍而慢慢走样。
     */
-  },
-  /*
+    },
+    /*
     玻璃上沿的高光。
 
     纯半透明底在浅色页面上几乎看不出边界，靠这条 1px 的亮线把
     「一块玻璃压在这里」交代清楚；深色下换成更明显的白，否则会被底色吃掉。
   */
-  dockSheen: {
-    position: 'absolute',
-    left: theme.radius.pill,
-    right: theme.radius.pill,
-    top: 0,
-    height: StyleSheet.hairlineWidth * 2,
-    borderRadius: theme.radius.pill,
-    backgroundColor:
-      theme.mode === 'dark' ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.75)',
-  },
-  tab: {
-    /*
+    dockSheen: {
+      position: 'absolute',
+      left: theme.radius.pill,
+      right: theme.radius.pill,
+      top: 0,
+      height: StyleSheet.hairlineWidth * 2,
+      borderRadius: theme.radius.pill,
+      backgroundColor:
+        theme.mode === 'dark'
+          ? 'rgba(255,255,255,0.22)'
+          : 'rgba(255,255,255,0.75)',
+    },
+    tab: {
+      /*
       宽度不用 flex：由 TabButton 按「四格设计」算好后以 style 传入。
       prod 少一格时靠这一份固定宽度保持按钮大小不变。
     */
-    height: theme.dock.height,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-    // 玻璃块是绝对定位的子级，超出 tab 的部分不裁掉会盖住相邻 tab
-    overflow: 'hidden',
-  },
-  tabPressed: { opacity: 0.55 },
-  /*
+      height: theme.dock.height,
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 4,
+      // 玻璃块是绝对定位的子级，超出 tab 的部分不裁掉会盖住相邻 tab
+      overflow: 'hidden',
+    },
+    tabPressed: { opacity: 0.55 },
+    /*
     激活层的玻璃块。
 
     四条内边距一致：上下取胶囊的 padding，左右铺满 tab（tab 本身已在
@@ -386,54 +399,50 @@ const makeStyles = (theme: Theme) => StyleSheet.create({
     颜色常驻、靠 tabGlassHidden 的 opacity 关掉：Android 上背景色从无到有
     时圆角不会跟着重建，块会变直角（实测过）。
   */
-  tabGlass: {
-    position: 'absolute',
-    left: GLASS_INSET_X,
-    right: GLASS_INSET_X,
-    top: theme.dock.padding,
-    bottom: theme.dock.padding,
-    borderRadius: theme.radius.pill,
-    backgroundColor: theme.color.dockActiveGlass,
-  },
-  tabGlassHidden: { opacity: 0 },
-  label: {
-    fontSize: theme.font.micro,
-    // 未选中也要读得清：faint 太接近禁用态的灰，容易和灰掉的新建按钮混淆
-    color: theme.color.textMuted,
-    fontWeight: theme.weight.medium,
-  },
-  labelActive: { color: theme.color.primary, fontWeight: theme.weight.semibold },
+    tabGlass: {
+      position: 'absolute',
+      left: GLASS_INSET_X,
+      right: GLASS_INSET_X,
+      top: theme.dock.padding,
+      bottom: theme.dock.padding,
+      borderRadius: theme.radius.pill,
+      backgroundColor: theme.color.dockActiveGlass,
+    },
+    tabGlassHidden: { opacity: 0 },
+    label: {
+      ...theme.typography.caption,
+      // 未选中也要读得清：faint 太接近禁用态的灰，容易和灰掉的新建按钮混淆
+      color: theme.color.textMuted,
+    },
+    labelActive: { color: theme.color.primary, ...theme.typography.emphasis },
 
-  /*
+    /*
     新建按钮占中间一格。
 
     高度 52 落在胶囊（72 - 2×6 = 60）之内，上下各留 4；
     宽度由内容决定（图标 + 「新建任务」），左右 tab 靠 flex 均分剩下的空间。
   */
-  fab: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    height: theme.dock.fab,
-    paddingHorizontal: theme.space.gap + 2,
-    borderRadius: theme.radius.pill,
-    backgroundColor: theme.color.primary,
-    shadowColor: '#000',
-    shadowOpacity: 0.2,
-    shadowRadius: 14,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: 10,
-  },
-  fabPressed: { backgroundColor: theme.color.primaryPressed },
-  fabDisabled: { opacity: 0.5 },
-  createLabel: {
-    // 原型是 13.5：比 tab 标签（11）大一档，但不和页面正文同级
-    fontSize: 13.5,
-    fontWeight: theme.weight.semibold,
-    letterSpacing: -0.14,
-    color: theme.color.primaryForeground,
-  },
-});
+    fab: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 6,
+      height: theme.dock.fab,
+      paddingHorizontal: theme.space.gap + 2,
+      borderRadius: theme.radius.pill,
+      backgroundColor: theme.color.primary,
+      shadowColor: '#000',
+      shadowOpacity: 0.2,
+      shadowRadius: 14,
+      shadowOffset: { width: 0, height: 6 },
+      elevation: 10,
+    },
+    fabPressed: { backgroundColor: theme.color.primaryPressed },
+    fabDisabled: { opacity: 0.5 },
+    createLabel: {
+      ...theme.typography.description,
+      color: theme.color.primaryForeground,
+    },
+  });
 
 export default BottomTabs;

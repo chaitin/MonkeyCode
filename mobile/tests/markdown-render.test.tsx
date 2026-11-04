@@ -6,6 +6,7 @@
  */
 
 import React from 'react';
+import { SettingsScope } from '../src/ui/settings/controls';
 import { Clipboard, StyleSheet } from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
 
@@ -110,7 +111,7 @@ afterEach(() => {
 function render(element: React.ReactElement): ReactTestRenderer.ReactTestRenderer {
   let rendered: ReactTestRenderer.ReactTestRenderer | null = null;
   ReactTestRenderer.act(() => {
-    rendered = ReactTestRenderer.create(element);
+    rendered = ReactTestRenderer.create(element.type === AssistantMessage ? <SettingsScope>{element}</SettingsScope> : element);
   });
   tree = rendered!;
   return rendered!;
@@ -337,7 +338,7 @@ describe('助手消息', () => {
         toolCalls={{}}
       />,
     );
-    expect(texts(rendered)).toEqual(expect.arrayContaining(['…']));
+    expect(texts(rendered)).toEqual(expect.arrayContaining(['正在生成回复…']));
   });
 });
 

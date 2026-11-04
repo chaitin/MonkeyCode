@@ -35,7 +35,7 @@ import { useProjects } from '../store/projects';
 import { SessionRow, sessionTitle } from './SessionsScreen';
 import { tabScrollY, registerTabScrollToTop } from '../ui/home-scroll';
 import { Icon } from '../ui/Icon';
-import { dockInset, monoFont, type Theme } from '../ui/theme';
+import { dockInset, type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 
 export interface ProjectsScreenProps {
@@ -76,10 +76,12 @@ function ProjectChip({
         styles.chip,
         active && styles.chipActive,
         pressed && !active && styles.chipPressed,
-      ]}>
+      ]}
+    >
       <Text
         numberOfLines={1}
-        style={[styles.chipName, active && styles.chipNameActive]}>
+        style={[styles.chipName, active && styles.chipNameActive]}
+      >
         {label}
       </Text>
       <Text style={[styles.chipCount, active && styles.chipCountActive]}>
@@ -106,7 +108,10 @@ function ProjectStats({
   sessions: readonly SessionSummary[];
 }): React.JSX.Element {
   const styles = useStyles(makeStyles);
-  const list = useMemo(() => sessionsOfProject(sessions, project), [sessions, project]);
+  const list = useMemo(
+    () => sessionsOfProject(sessions, project),
+    [sessions, project],
+  );
   const stats = useMemo(() => projectTaskStats(list), [list]);
 
   const cells = [
@@ -119,7 +124,10 @@ function ProjectStats({
   return (
     <View style={styles.stats} testID="projects-stats">
       {cells.map((cell, index) => (
-        <View key={cell.label} style={[styles.stat, index > 0 && styles.statDivider]}>
+        <View
+          key={cell.label}
+          style={[styles.stat, index > 0 && styles.statDivider]}
+        >
           <Text style={styles.statValue}>{cell.value}</Text>
           <Text style={styles.statLabel}>{cell.label}</Text>
         </View>
@@ -183,8 +191,11 @@ export function ProjectsScreen({
     error: projectsError,
     refresh: refreshProjects,
   } = useProjects(machineId);
-  const { sessions, loading: sessionsLoading, refresh: refreshSessions } =
-    useSessions(machineId);
+  const {
+    sessions,
+    loading: sessionsLoading,
+    refresh: refreshSessions,
+  } = useSessions(machineId);
 
   /*
     选中项校正。
@@ -206,7 +217,8 @@ export function ProjectsScreen({
       reported.current = null;
       return;
     }
-    if (reported.current === current.id && selectedProjectId === current.id) return;
+    if (reported.current === current.id && selectedProjectId === current.id)
+      return;
     reported.current = current.id;
     if (selectedProjectId !== current.id) onSelectProject(current);
   }, [current, selectedProjectId, onSelectProject]);
@@ -244,7 +256,8 @@ export function ProjectsScreen({
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.chips}
         style={styles.chipsWrap}
-        testID="projects-chips">
+        testID="projects-chips"
+      >
         {projects.map(project => (
           <ProjectChip
             key={project.id}
@@ -263,8 +276,17 @@ export function ProjectsScreen({
           accessibilityRole="button"
           accessibilityLabel="添加项目"
           onPress={onOpenManage}
-          style={({ pressed }) => [styles.addChip, pressed && styles.addChipPressed]}>
-          <Icon name="plus" size={14} color={theme.color.textMuted} strokeWidth={2} />
+          style={({ pressed }) => [
+            styles.addChip,
+            pressed && styles.addChipPressed,
+          ]}
+        >
+          <Icon
+            name="plus"
+            size={14}
+            color={theme.color.textMuted}
+            strokeWidth={2}
+          />
         </HapticPressable>
       </ScrollView>
 
@@ -296,9 +318,15 @@ export function ProjectsScreen({
         accessibilityRole="button"
         testID={projectsError ? 'projects-retry' : 'projects-empty-manage'}
         onPress={() =>
-          projectsError ? refreshProjects().catch(() => undefined) : onOpenManage()
+          projectsError
+            ? refreshProjects().catch(() => undefined)
+            : onOpenManage()
         }
-        style={({ pressed }) => [styles.emptyButton, pressed && styles.emptyButtonPressed]}>
+        style={({ pressed }) => [
+          styles.emptyButton,
+          pressed && styles.emptyButtonPressed,
+        ]}
+      >
         <Text style={styles.emptyButtonText}>
           {projectsError ? '重试' : '管理项目'}
         </Text>
@@ -314,7 +342,11 @@ export function ProjectsScreen({
           <Text style={styles.loadingText}>加载中…</Text>
         </View>
       ) : projects.length === 0 ? (
-        <View style={{ paddingTop: insets.top + theme.navHeight + theme.titleBlock }}>
+        <View
+          style={{
+            paddingTop: insets.top + theme.navHeight + theme.titleBlock,
+          }}
+        >
           {empty}
         </View>
       ) : (
@@ -333,12 +365,16 @@ export function ProjectsScreen({
           ListEmptyComponent={
             <View style={styles.taskEmpty} testID="projects-task-empty">
               <Text style={styles.taskEmptyTitle}>这个项目还没有任务</Text>
-              <Text style={styles.taskEmptyText}>点下面的「新建任务」开始。</Text>
+              <Text style={styles.taskEmptyText}>
+                点下面的「新建任务」开始。
+              </Text>
             </View>
           }
           contentContainerStyle={[
             styles.listContent,
-            { paddingTop: insets.top + theme.navHeight + theme.titleBlock + 12 },
+            {
+              paddingTop: insets.top + theme.navHeight + theme.titleBlock + 12,
+            },
           ]}
           refreshControl={
             <RefreshControl
@@ -348,14 +384,18 @@ export function ProjectsScreen({
             />
           }
           renderItem={({ item, index }) => (
-            <View style={[styles.taskCard, index === 0 && styles.taskCardFirst]}>
+            <View
+              style={[styles.taskCard, index === 0 && styles.taskCardFirst]}
+            >
               <SessionRow
                 item={item}
                 divider={index > 0}
                 selecting={false}
                 selected={false}
                 showProject={false}
-                onPress={() => onOpenSession(item.sessionId, item.cwd, sessionTitle(item))}
+                onPress={() =>
+                  onOpenSession(item.sessionId, item.cwd, sessionTitle(item))
+                }
               />
             </View>
           )}
@@ -396,19 +436,15 @@ const makeStyles = (theme: Theme) =>
     chipActive: { backgroundColor: theme.color.primary },
     chipName: {
       flexShrink: 1,
-      fontFamily: monoFont,
-      fontSize: theme.font.micro + 0.5,
-      letterSpacing: -0.1,
+      ...theme.typography.description,
       color: theme.color.textSecondary,
     },
     chipNameActive: {
       color: theme.color.primaryForeground,
-      fontWeight: theme.weight.medium,
+      ...theme.typography.emphasis,
     },
     chipCount: {
-      fontFamily: monoFont,
-      fontSize: theme.font.micro,
-      letterSpacing: -0.1,
+      ...theme.typography.caption,
       color: theme.color.textFaint,
     },
     chipCountActive: { color: theme.color.primaryForeground, opacity: 0.62 },
@@ -449,41 +485,40 @@ const makeStyles = (theme: Theme) =>
     },
     cardMeta: { flex: 1, minWidth: 0 },
     cardName: {
-      fontSize: theme.font.rowTitle,
-      fontWeight: theme.weight.semibold,
-      letterSpacing: -0.2,
+      ...theme.typography.listTitle,
       color: theme.color.text,
     },
     cardPath: {
       marginTop: 2,
-      fontFamily: monoFont,
-      fontSize: theme.font.micro - 0.5,
-      letterSpacing: -0.1,
+      ...theme.typography.codeCaption,
       color: theme.color.textMuted,
     },
-    missingTag: { fontSize: theme.font.micro, color: theme.color.danger },
+    missingTag: {
+      ...theme.typography.caption,
+      color: theme.color.danger,
+    },
 
     stats: {
       flexDirection: 'row',
       marginTop: theme.space.gap + 1,
       paddingTop: theme.space.gap,
-      borderTopWidth: theme.hairline,
+      borderTopWidth: 0,
       borderTopColor: theme.color.border,
     },
     stat: { flex: 1, minWidth: 0, gap: 2 },
     statDivider: {
       paddingLeft: theme.space.gap,
-      borderLeftWidth: theme.hairline,
+      borderLeftWidth: 0,
       borderLeftColor: theme.color.border,
     },
     statValue: {
-      fontFamily: monoFont,
-      fontSize: theme.font.body,
-      fontWeight: theme.weight.semibold,
-      letterSpacing: -0.3,
+      ...theme.typography.navigation,
       color: theme.color.text,
     },
-    statLabel: { fontSize: theme.font.micro - 0.5, color: theme.color.textMuted },
+    statLabel: {
+      ...theme.typography.caption,
+      color: theme.color.textMuted,
+    },
 
     /* 组头 */
     sectionHead: {
@@ -494,15 +529,11 @@ const makeStyles = (theme: Theme) =>
       paddingBottom: theme.space.sm - 2,
     },
     sectionTitle: {
-      fontSize: theme.font.micro,
-      fontWeight: theme.weight.medium,
-      letterSpacing: 0.88,
+      ...theme.typography.section,
       color: theme.color.textMuted,
     },
     sectionCount: {
-      fontFamily: monoFont,
-      fontSize: theme.font.micro,
-      letterSpacing: -0.11,
+      ...theme.typography.caption,
       color: theme.color.textFaint,
     },
 
@@ -527,20 +558,19 @@ const makeStyles = (theme: Theme) =>
       alignItems: 'center',
     },
     taskEmptyTitle: {
-      fontSize: theme.font.caption,
-      fontWeight: theme.weight.medium,
+      ...theme.typography.listTitle,
       color: theme.color.text,
     },
     taskEmptyText: {
       marginTop: theme.space.xs,
-      fontSize: theme.font.meta,
+      ...theme.typography.description,
       color: theme.color.textMuted,
     },
 
     loading: { flex: 1, alignItems: 'center', justifyContent: 'center' },
     loadingText: {
       marginTop: theme.space.sm,
-      fontSize: theme.font.caption,
+      ...theme.typography.description,
       color: theme.color.textMuted,
     },
 
@@ -560,14 +590,12 @@ const makeStyles = (theme: Theme) =>
       backgroundColor: theme.color.chipBg,
     },
     emptyTitle: {
-      fontSize: theme.font.body,
-      fontWeight: theme.weight.medium,
+      ...theme.typography.listTitle,
       color: theme.color.text,
     },
     emptyText: {
       marginTop: theme.space.sm,
-      fontSize: theme.font.caption,
-      lineHeight: 19,
+      ...theme.typography.description,
       color: theme.color.textMuted,
       textAlign: 'center',
     },
@@ -583,7 +611,10 @@ const makeStyles = (theme: Theme) =>
       borderColor: theme.color.border,
     },
     emptyButtonPressed: { backgroundColor: theme.color.cardPressed },
-    emptyButtonText: { fontSize: theme.font.caption, color: theme.color.text },
+    emptyButtonText: {
+      ...theme.typography.label,
+      color: theme.color.text,
+    },
   });
 
 export default ProjectsScreen;

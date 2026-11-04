@@ -10,6 +10,7 @@ import { StyleSheet } from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
 
 import type { DeviceEntry } from '../src/types';
+import { DevicePlatformIcon } from '../src/components/DevicePlatformIcon';
 
 /** 目录内容由每个用例自己改写；jest.mock 的工厂不能引用外部变量，故用 mock 前缀。 */
 const mockState: { devices: DeviceEntry[] } = { devices: [] };
@@ -26,13 +27,16 @@ jest.mock('../src/store/devices', () => ({
 }));
 
 // sheet 与引导页都用安全区定位；测试里没有 SafeAreaProvider，用官方 mock
-jest.mock('react-native-safe-area-context', () =>
-  require('react-native-safe-area-context/jest/mock').default,
+jest.mock(
+  'react-native-safe-area-context',
+  () => require('react-native-safe-area-context/jest/mock').default,
 );
 
 import { DeviceSheet } from '../src/components/DeviceSheet';
-import { DEVICE_WAIT_POLL_MS, NoDeviceScreen } from '../src/screens/NoDeviceScreen';
-import { Icon } from '../src/ui/Icon';
+import {
+  DEVICE_WAIT_POLL_MS,
+  NoDeviceScreen,
+} from '../src/screens/NoDeviceScreen';
 
 /** 一台设备的最小形状：只写界面会用到的字段。 */
 function device(
@@ -105,15 +109,21 @@ function rowOf(tree: ReactTestRenderer.ReactTestRenderer, machineId: string) {
 }
 
 /** 组件与宿主节点会共用 testID，这里取带 onPress 的那一层。 */
-function pressableOf(tree: ReactTestRenderer.ReactTestRenderer, testID: string) {
+function pressableOf(
+  tree: ReactTestRenderer.ReactTestRenderer,
+  testID: string,
+) {
   return tree.root.find(
-    node => node.props.testID === testID && typeof node.props.onPress === 'function',
+    node =>
+      node.props.testID === testID && typeof node.props.onPress === 'function',
   );
 }
 
 let mounted: ReactTestRenderer.ReactTestRenderer[] = [];
 
-async function mount(node: React.ReactElement): Promise<ReactTestRenderer.ReactTestRenderer> {
+async function mount(
+  node: React.ReactElement,
+): Promise<ReactTestRenderer.ReactTestRenderer> {
   let tree!: ReactTestRenderer.ReactTestRenderer;
   await ReactTestRenderer.act(async () => {
     tree = ReactTestRenderer.create(node);
@@ -126,9 +136,10 @@ beforeEach(() => {
   mockState.devices = DEFAULT_DEVICES;
 });
 
-afterEach(() => {
-  // 呼吸圆点的原生动画循环挂载期间一直在跑，必须卸载才不会拖住测试进程
-  for (const tree of mounted) tree.unmount();
+afterEach(async () => {
+  await ReactTestRenderer.act(async () => {
+    for (const tree of mounted) tree.unmount();
+  });
   mounted = [];
   jest.restoreAllMocks();
 });
@@ -169,11 +180,11 @@ describe('DeviceSheet', () => {
     expect(all).toEqual(
       expect.arrayContaining(['在线', '离线', '未开启远程访问']),
     );
-    // 在线 2 台、离线 1 台、未开启远程 4 台（未开启 + 已撤销 + 无执行能力 + 版本不兼容）
-    expect(all).toEqual(expect.arrayContaining(['2 台', '1 台', '4 台']));
+    // 在线 2 台、离线 1 台、未开启远程 3 台；不支持执行的设备不计数。
+    expect(all).toEqual(expect.arrayContaining(['2 台', '1 台', '3 台']));
   });
 
-  it('已撤销、不支持远程执行的行落在「未开启远程访问」组里', async () => {
+  it('已撤销保留在未开启组，不支持远程执行的设备被隐藏', async () => {
     const tree = await mount(
       <DeviceSheet machineId="m1" onSelect={jest.fn()} onClose={jest.fn()} />,
     );
@@ -184,11 +195,13 @@ describe('DeviceSheet', () => {
         .findAll(node => typeof node.props.testID === 'string')
         .map(node => node.props.testID as string)
         .filter(testID => testID.startsWith('device-sheet-item-'));
-      return [...new Set(ids)].map(testID => testID.replace('device-sheet-item-', ''));
+      return [...new Set(ids)].map(testID =>
+        testID.replace('device-sheet-item-', ''),
+      );
     };
 
-    // 已撤销 m4、无执行能力 m6、版本不兼容 m7 与未开启远程 m5 同组
-    expect(rowsIn('remote_disabled').sort()).toEqual(['m4', 'm5', 'm6', 'm7']);
+    // 已撤销 m4、版本不兼容 m7 与未开启远程 m5 同组；m6 隐藏。
+    expect(rowsIn('remote_disabled').sort()).toEqual(['m4', 'm5', 'm7']);
     // 剩下的只有真离线 m3
     expect(rowsIn('offline').sort()).toEqual(['m3']);
   });
@@ -203,8 +216,38 @@ describe('DeviceSheet', () => {
     expect(all).toContain('Windows · 离线');
     expect(all).toContain('Linux · 已撤销');
     expect(all).toContain('Windows · 未开启远程访问');
-    expect(all).toContain('HarmonyOS · 不支持远程执行');
+    expect(all).not.toContain('HarmonyOS · 不支持远程执行');
+    expect(byTestID(tree, 'device-sheet-item-m6')).toHaveLength(0);
     expect(all).toContain('macOS · 版本不兼容');
+  });
+
+  it('只剩手机等无执行能力设备时，展示可执行设备的空状态', async () => {
+    mockState.devices = DEFAULT_DEVICES.filter(
+      item => item.availability === 'no_execution',
+    );
+    const tree = await mount(
+      <DeviceSheet onSelect={jest.fn()} onClose={jest.fn()} />,
+    );
+    expect(byTestID(tree, 'device-sheet-empty').length).toBeGreaterThan(0);
+    expect(byTestID(tree, 'device-sheet-group-remote_disabled')).toHaveLength(
+      0,
+    );
+    expect(joined(tree)).not.toContain('不支持远程执行');
+  });
+
+  it('设备图标使用该设备上报的操作系统', async () => {
+    const tree = await mount(
+      <DeviceSheet onSelect={jest.fn()} onClose={jest.fn()} />,
+    );
+    expect(
+      rowOf(tree, 'm1').findByType(DevicePlatformIcon).props.platform,
+    ).toBe('darwin');
+    expect(
+      rowOf(tree, 'm3').findByType(DevicePlatformIcon).props.platform,
+    ).toBe('win32');
+    expect(
+      rowOf(tree, 'm4').findByType(DevicePlatformIcon).props.platform,
+    ).toBe('linux');
   });
 
   it('当前设备那一行打勾', async () => {
@@ -212,11 +255,10 @@ describe('DeviceSheet', () => {
       <DeviceSheet machineId="m1" onSelect={jest.fn()} onClose={jest.fn()} />,
     );
     const checks = (machineId: string) =>
-      rowOf(tree, machineId).findAllByType(Icon).filter(node => node.props.name === 'check')
-        .length;
+      byTestID(tree, `device-sheet-check-${machineId}`).length > 0;
 
-    expect(checks('m1')).toBe(1);
-    expect(checks('m2')).toBe(0);
+    expect(checks('m1')).toBe(true);
+    expect(checks('m2')).toBe(false);
   });
 
   it('点在线设备调用 onSelect', async () => {
@@ -236,7 +278,7 @@ describe('DeviceSheet', () => {
       <DeviceSheet machineId="m1" onSelect={onSelect} onClose={jest.fn()} />,
     );
 
-    for (const machineId of ['m3', 'm4', 'm5', 'm6', 'm7']) {
+    for (const machineId of ['m3', 'm4', 'm5', 'm7']) {
       const row = rowOf(tree, machineId);
       expect(row).toBeTruthy();
       // 不可交互的行渲染成 View：没有 onPress，也就不会抢走外层滚动
@@ -264,7 +306,7 @@ describe('DeviceSheet', () => {
       <DeviceSheet machineId="m1" onSelect={jest.fn()} onClose={jest.fn()} />,
     );
     expect(joined(tree)).toContain(
-      '还没有设备 · 在电脑上安装并登录 MonkeyAI 后会自动出现在这里',
+      '还没有可执行设备 · 在电脑上安装并登录 MonkeyAI 后会自动出现在这里',
     );
     expect(byTestID(tree, 'device-sheet-group-available')).toHaveLength(0);
   });
@@ -293,21 +335,35 @@ describe('NoDeviceScreen', () => {
     expect(all).toContain('到 work.baizhi.cloud 下载并安装桌面端');
     expect(all).toContain('支持 Windows 10+、macOS 13+、主流 Linux 版本');
     expect(all).toContain('登录相同帐号');
-    expect(all).toContain('在电脑端输入当前服务器地址 http://115.159.57.250 并登录相同帐号');
+    expect(all).toContain(
+      '在电脑端输入当前服务器地址 http://115.159.57.250 并登录相同帐号',
+    );
     expect(all).toContain('开启电脑端远程访问');
-    expect(all).toContain('在电脑端「设置 · 设备」页面勾选「允许其他设备远程访问」');
+    expect(all).toContain(
+      '在电脑端「设置 · 设备」页面勾选「允许其他设备远程访问」',
+    );
   });
 
   it('没有服务器地址时不显示那一句', async () => {
     const tree = await mount(
-      <NoDeviceScreen serverUrl="" deviceCount={0} onRefresh={noop} onBack={noop} />,
+      <NoDeviceScreen
+        serverUrl=""
+        deviceCount={0}
+        onRefresh={noop}
+        onBack={noop}
+      />,
     );
     expect(joined(tree)).not.toContain('在电脑端输入当前服务器地址');
   });
 
   it('没有可连设备时说明「还没有可远程访问的设备」，不说 N 台可用', async () => {
     const tree = await mount(
-      <NoDeviceScreen serverUrl="" deviceCount={3} onRefresh={noop} onBack={noop} />,
+      <NoDeviceScreen
+        serverUrl=""
+        deviceCount={3}
+        onRefresh={noop}
+        onBack={noop}
+      />,
     );
     // 不能说「3 台可用」：这一页的前提就是「一台可用的都没有」
     expect(joined(tree)).toContain('已发现');
@@ -322,7 +378,12 @@ describe('NoDeviceScreen', () => {
     try {
       await ReactTestRenderer.act(async () => {
         tree = ReactTestRenderer.create(
-          <NoDeviceScreen serverUrl="" deviceCount={0} onRefresh={onRefresh} onBack={noop} />,
+          <NoDeviceScreen
+            serverUrl=""
+            deviceCount={0}
+            onRefresh={onRefresh}
+            onBack={noop}
+          />,
         );
       });
       // 挂载即拉一次：切进来时手上的目录可能已经很旧
@@ -344,18 +405,32 @@ describe('NoDeviceScreen', () => {
 
   it('不再提供手动刷新按钮：装完自动检测即可', async () => {
     const tree = await mount(
-      <NoDeviceScreen serverUrl="" deviceCount={0} onRefresh={noop} onBack={noop} />,
+      <NoDeviceScreen
+        serverUrl=""
+        deviceCount={0}
+        onRefresh={noop}
+        onBack={noop}
+      />,
     );
     // 这两个按钮要求用户回头点一次，而页面本来就能自己发现设备
-    expect(tree.root.findAll(node => node.props.testID === 'no-device-refresh')).toHaveLength(0);
-    expect(tree.root.findAll(node => node.props.testID === 'no-device-guide')).toHaveLength(0);
+    expect(
+      tree.root.findAll(node => node.props.testID === 'no-device-refresh'),
+    ).toHaveLength(0);
+    expect(
+      tree.root.findAll(node => node.props.testID === 'no-device-guide'),
+    ).toHaveLength(0);
     expect(joined(tree)).toContain('自动检测');
   });
 
   it('返回按钮触发 onBack', async () => {
     const onBack = jest.fn();
     const tree = await mount(
-      <NoDeviceScreen serverUrl="" deviceCount={0} onRefresh={noop} onBack={onBack} />,
+      <NoDeviceScreen
+        serverUrl=""
+        deviceCount={0}
+        onRefresh={noop}
+        onBack={onBack}
+      />,
     );
 
     await ReactTestRenderer.act(async () => {
@@ -370,7 +445,13 @@ describe('NoDeviceScreen 的两种状态', () => {
 
   it('一台设备都没有：标题是「安装桌面端」，三步都没有完成标记', async () => {
     const tree = await mount(
-      <NoDeviceScreen serverUrl="" deviceCount={0} state="setup" onRefresh={noop} onBack={noop} />,
+      <NoDeviceScreen
+        serverUrl=""
+        deviceCount={0}
+        state="setup"
+        onRefresh={noop}
+        onBack={noop}
+      />,
     );
     const all = joined(tree);
     expect(all).toContain('安装桌面端');

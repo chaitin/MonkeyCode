@@ -16,6 +16,7 @@ import {
   revokeToken,
 } from '../api/oauth';
 import { createLogger, describeError, maskSecret } from '../lib/log';
+import { classifyDeepLink } from '../lib/deep-link';
 import {
   acceptCallback,
   authorizeUrl,
@@ -23,6 +24,7 @@ import {
   createState,
   parseCallback,
 } from '../lib/oauth-url';
+import type { PairPayload } from '../lib/qr-payload';
 import {
   accountStore,
   credentialStore,
@@ -74,10 +76,7 @@ export function needsRefresh(
 
 /** 登录流程的可识别错误。code 供界面映射中文。 */
 export class AuthError extends Error {
-  constructor(
-    readonly code: string,
-    message?: string,
-  ) {
+  constructor(readonly code: string, message?: string) {
     super(message ?? code);
     this.name = 'AuthError';
   }
@@ -121,7 +120,10 @@ export const PROBE_TIMEOUT_MS = 8 * 1000;
 
 /** 造一个到点自动 abort 的 signal；不支持 AbortSignal.timeout 的环境退回手工计时。 */
 function createTimeoutSignal(ms: number): AbortSignal | undefined {
-  if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+  if (
+    typeof AbortSignal !== 'undefined' &&
+    typeof AbortSignal.timeout === 'function'
+  ) {
     return AbortSignal.timeout(ms);
   }
   if (typeof AbortController === 'undefined') return undefined;
@@ -199,6 +201,8 @@ class SessionAuthService implements AuthService {
   private restoreAttempted = false;
   /** 本次运行里缓存的在途登录；未登录完成前一直是待处理状态 */
   private pending: PendingLoginRecord | null = null;
+  /** 配对深链的处理者；由界面注册，未注册时链接被丢弃。 */
+  private pairingHandler: ((payload: PairPayload) => void) | null = null;
 
   private readonly store: CredentialStore;
   private readonly accounts: AccountStoreLike;
@@ -211,7 +215,8 @@ class SessionAuthService implements AuthService {
 
   constructor(options: AuthServiceOptions = {}) {
     this.store = options.store ?? credentialStore;
-    this.accounts = options.accounts ?? (accountStore as unknown as AccountStoreLike);
+    this.accounts =
+      options.accounts ?? (accountStore as unknown as AccountStoreLike);
     this.pendingStore = options.pendingStore ?? pendingLoginStore;
     this.linking = options.linking ?? (Linking as unknown as LinkingLike);
     this.oauth = options.oauth ?? DEFAULT_OAUTH;
@@ -257,6 +262,33 @@ class SessionAuthService implements AuthService {
     }
   }
 
+  /**
+   * 注册配对链接的处理者。
+   *
+   * 配对与 OAuth 共用同一个 scheme，必须先按 URL 形状分流：
+   * 配对链接不经过 signIn，也不该被当成「没有在途登录」而丢掉。
+   */
+  setPairingHandler(handler: ((payload: PairPayload) => void) | null): void {
+    this.pairingHandler = handler;
+  }
+
+  /** 深链分流；返回 true 表示这条 URL 已被本服务消费。 */
+  async handleDeepLink(url: string): Promise<boolean> {
+    const link = classifyDeepLink(url);
+    if (link.kind === 'oauth') return this.handleCallback(link.url);
+    if (link.kind === 'pair') {
+      if (!this.pairingHandler) {
+        log.warn('收到配对链接但没有处理者，已忽略');
+        return false;
+      }
+      log.info('收到配对链接', { pairingId: link.payload.pairingId });
+      this.pairingHandler(link.payload);
+      return true;
+    }
+    log.warn('忽略未知深链');
+    return false;
+  }
+
   /* ---------------- 深链监听 ---------------- */
 
   /**
@@ -269,9 +301,9 @@ class SessionAuthService implements AuthService {
     log.info('安装深链监听');
     this.urlSubscription = this.linking.addEventListener('url', event => {
       // 事件回调不能是 async：错误必须在这里吞掉，登录失败由 signIn 的 Promise 反映
-      log.info('收到深链事件', { url: event.url.slice(0, 120) });
-      this.handleCallback(event.url).catch(error => {
-        log.error('handleCallback 抛出未捕获错误', describeError(error));
+      log.info('收到深链事件');
+      this.handleDeepLink(event.url).catch(error => {
+        log.error('handleDeepLink 抛出未捕获错误', describeError(error));
       });
     });
   }
@@ -282,8 +314,8 @@ class SessionAuthService implements AuthService {
     this.initialUrlHandled = true;
     try {
       const initial = await this.linking.getInitialURL();
-      log.info('getInitialURL', { url: initial ? initial.slice(0, 120) : null });
-      if (initial) await this.handleCallback(initial);
+      log.info('getInitialURL', { present: Boolean(initial) });
+      if (initial) await this.handleDeepLink(initial);
     } catch (error) {
       log.warn('getInitialURL 失败', describeError(error));
     }
@@ -302,12 +334,18 @@ class SessionAuthService implements AuthService {
     serverUrl: string,
     openAuthorization?: (url: string) => void | Promise<void>,
   ): Promise<AuthSession> {
-    log.info('signIn 开始', { serverUrl, embedded: Boolean(openAuthorization) });
+    log.info('signIn 开始', {
+      serverUrl,
+      embedded: Boolean(openAuthorization),
+    });
     this.ensureListener();
 
     if (!(await this.store.available())) {
       log.error('密钥库不可用，无法登录');
-      throw new AuthError(AuthErrorCode.secureStore, '当前平台没有可用的系统密钥库');
+      throw new AuthError(
+        AuthErrorCode.secureStore,
+        '当前平台没有可用的系统密钥库',
+      );
     }
 
     const normalized = normalizeServerUrl(serverUrl);
@@ -333,7 +371,10 @@ class SessionAuthService implements AuthService {
     // 先落盘再开浏览器：进程可能在这一步之后被杀掉
     try {
       await this.pendingStore.save(record);
-      log.info('在途登录参数已落盘', { state: maskSecret(record.state), verifierLen: record.verifier.length });
+      log.info('在途登录参数已落盘', {
+        state: maskSecret(record.state),
+        verifierLen: record.verifier.length,
+      });
     } catch (error) {
       log.warn('在途参数落盘失败，退化为纯内存', describeError(error));
     }
@@ -367,7 +408,9 @@ class SessionAuthService implements AuthService {
    * 超时后要做的清理和「被新登录挤掉」一致：作废在途参数、清掉 waiter，
    * 这样用户再点一次登录就是干净的一轮。
    */
-  private async withTimeout(promise: Promise<AuthSession>): Promise<AuthSession> {
+  private async withTimeout(
+    promise: Promise<AuthSession>,
+  ): Promise<AuthSession> {
     let timer: ReturnType<typeof setTimeout> | null = null;
     const timeout = new Promise<never>((_resolve, reject) => {
       timer = setTimeout(() => {
@@ -424,7 +467,10 @@ class SessionAuthService implements AuthService {
       log.warn('没有在途登录，忽略该回调');
       return false;
     }
-    log.info('在途登录已恢复', { state: maskSecret(known.state), ageMs: this.clock() - known.startedAt });
+    log.info('在途登录已恢复', {
+      state: maskSecret(known.state),
+      ageMs: this.clock() - known.startedAt,
+    });
 
     const result = acceptCallback(url, known.state);
     if (!result) {
@@ -442,7 +488,10 @@ class SessionAuthService implements AuthService {
     }
 
     if (result.kind === 'error') {
-      log.error('服务端返回授权错误', { error: result.error, description: result.description });
+      log.error('服务端返回授权错误', {
+        error: result.error,
+        description: result.description,
+      });
       this.pending = null;
       await this.pendingStore.clear().catch(() => undefined);
       this.fail(
@@ -474,27 +523,29 @@ class SessionAuthService implements AuthService {
     code: string,
   ): Promise<AuthSession> {
     const exchangeDone = log.timed('换取 token');
-    const grant = await this.oauth.exchangeCode({
-      serverUrl: pending.serverUrl,
-      code,
-      codeVerifier: pending.verifier,
-    }).then(
-      value => {
-        exchangeDone();
-        log.info('token 换取成功', {
-          expiresIn: value.expiresIn,
-          access: maskSecret(value.accessToken),
-          refresh: maskSecret(value.refreshToken),
-          grantId: value.grantId,
-          scopes: value.scopes,
-        });
-        return value;
-      },
-      error => {
-        exchangeDone(error);
-        throw error;
-      },
-    );
+    const grant = await this.oauth
+      .exchangeCode({
+        serverUrl: pending.serverUrl,
+        code,
+        codeVerifier: pending.verifier,
+      })
+      .then(
+        value => {
+          exchangeDone();
+          log.info('token 换取成功', {
+            expiresIn: value.expiresIn,
+            access: maskSecret(value.accessToken),
+            refresh: maskSecret(value.refreshToken),
+            grantId: value.grantId,
+            scopes: value.scopes,
+          });
+          return value;
+        },
+        error => {
+          exchangeDone(error);
+          throw error;
+        },
+      );
 
     const meDone = log.timed('查询用户身份');
     const user = await fetchMe({
@@ -503,7 +554,11 @@ class SessionAuthService implements AuthService {
     }).then(
       value => {
         meDone();
-        log.info('用户身份', { id: value.id, name: value.name, email: value.email });
+        log.info('用户身份', {
+          id: value.id,
+          name: value.name,
+          email: value.email,
+        });
         return value;
       },
       error => {
@@ -534,7 +589,10 @@ class SessionAuthService implements AuthService {
       await this.store.save(session);
       await saveServerUrl(session.serverUrl).catch(() => undefined);
       saveDone();
-      log.info('登录完成', { userId: session.userId, expiresAt: new Date(session.expiresAt).toISOString() });
+      log.info('登录完成', {
+        userId: session.userId,
+        expiresAt: new Date(session.expiresAt).toISOString(),
+      });
     } catch (error) {
       saveDone(error);
       throw error instanceof SecureStoreUnavailableError
@@ -545,6 +603,66 @@ class SessionAuthService implements AuthService {
           );
     }
     this.setSession(session);
+    return session;
+  }
+
+  /**
+   * 用配对换到的 token 完成登录。
+   *
+   * 与浏览器登录的最后一段完全同构：查一次 /me、写密钥库、切会话。
+   * 不经过 signIn 是因为配对没有授权码回调，但落盘规则不能分叉 ——
+   * 否则会出现「配对登录重启后掉登录」这种只在一半用户身上复现的问题。
+   */
+  async completePairingLogin(input: {
+    serverUrl: string;
+    accessToken: string;
+    refreshToken: string;
+    expiresIn: number;
+    grantId?: string;
+    scopes?: string[];
+    signal?: AbortSignal;
+  }): Promise<AuthSession> {
+    if (input.signal?.aborted) throw new Error('pairing_cancelled');
+    if (!(await this.store.available())) {
+      throw new AuthError(
+        AuthErrorCode.secureStore,
+        '当前平台没有可用的系统密钥库',
+      );
+    }
+    const serverUrl = normalizeServerUrl(input.serverUrl);
+    const user = await fetchMe({
+      serverUrl,
+      accessToken: input.accessToken,
+      signal: input.signal,
+    });
+    if (input.signal?.aborted) throw new Error('pairing_cancelled');
+    const session: AuthSession = {
+      serverUrl,
+      userId: user.id,
+      userName: user.name,
+      accessToken: input.accessToken,
+      refreshToken: input.refreshToken,
+      expiresAt: this.clock() + input.expiresIn * 1000,
+      grantId: input.grantId ?? '',
+      scopes: input.scopes ?? [],
+    };
+    if (user.email) session.userEmail = user.email;
+    if (user.avatarUrl) session.avatarUrl = user.avatarUrl;
+
+    this.lifetimeMs = input.expiresIn * 1000;
+    try {
+      await this.store.save(session);
+      await saveServerUrl(session.serverUrl).catch(() => undefined);
+    } catch (error) {
+      throw error instanceof SecureStoreUnavailableError
+        ? error
+        : new AuthError(
+            AuthErrorCode.secureStore,
+            (error as Error)?.message ?? '凭据保存失败',
+          );
+    }
+    this.setSession(session);
+    log.info('配对登录完成', { userId: session.userId });
     return session;
   }
 
@@ -567,7 +685,9 @@ class SessionAuthService implements AuthService {
 
   /* ---------------- 启动恢复 ---------------- */
 
-  async restore(options: { backgroundRefresh?: boolean } = {}): Promise<AuthSession | null> {
+  async restore(
+    options: { backgroundRefresh?: boolean } = {},
+  ): Promise<AuthSession | null> {
     this.ensureListener();
     this.restoreAttempted = true;
 
@@ -630,7 +750,10 @@ class SessionAuthService implements AuthService {
     const token = await this.accessToken().catch(() => null);
     if (!token) return;
 
-    const user = await fetchMe({ serverUrl: current.serverUrl, accessToken: token });
+    const user = await fetchMe({
+      serverUrl: current.serverUrl,
+      accessToken: token,
+    });
     const latest = this.session;
     // 期间用户可能已经切换账号或退出，此时不要写回旧会话
     if (!latest || latest.userId !== current.userId) return;
@@ -745,7 +868,9 @@ class SessionAuthService implements AuthService {
     const currentKey = await this.accounts.currentKey();
     const out: AccountSummary[] = [];
     for (const record of records) {
-      const stored = await this.accounts.load(record.accountKey).catch(() => null);
+      const stored = await this.accounts
+        .load(record.accountKey)
+        .catch(() => null);
       const summary: AccountSummary = {
         accountKey: record.accountKey,
         serverUrl: record.serverUrl,
@@ -782,9 +907,15 @@ class SessionAuthService implements AuthService {
     const signal = createTimeoutSignal(PROBE_TIMEOUT_MS);
 
     /** 用给定 token 问一次 /me；401 会抛 ApiError，其余按不可达处理。 */
-    const check = async (token: string): Promise<'ok' | 'unauthorized' | 'other'> => {
+    const check = async (
+      token: string,
+    ): Promise<'ok' | 'unauthorized' | 'other'> => {
       try {
-        await fetchMe({ serverUrl: stored.serverUrl, accessToken: token, signal });
+        await fetchMe({
+          serverUrl: stored.serverUrl,
+          accessToken: token,
+          signal,
+        });
         return 'ok';
       } catch (error) {
         const status = (error as { status?: unknown })?.status;

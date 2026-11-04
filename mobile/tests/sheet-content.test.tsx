@@ -1,0 +1,135 @@
+/** Fit height follows changing content; native and custom hosts own their safe areas once. */
+import React from 'react';
+import { Platform, ScrollView, StyleSheet, Text } from 'react-native';
+import Renderer, { act } from 'react-test-renderer';
+import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
+import { SheetContent } from '../src/components/SheetContent';
+import { ModelSheet } from '../src/components/ModelSheet';
+import { DeviceSheet } from '../src/components/DeviceSheet';
+import { SheetHeightContext } from '../src/ui/sheet-height';
+import { SheetCloseButton } from '../src/components/SheetControls';
+jest.mock('../src/store/devices', () => ({
+  useDevices: () => ({ devices: [] }),
+}));
+let tree: Renderer.ReactTestRenderer;
+afterEach(async () => {
+  await act(async () => tree?.unmount());
+  jest.restoreAllMocks();
+});
+async function mount(element: React.ReactElement) {
+  await act(async () => {
+    tree = Renderer.create(element);
+  });
+}
+function host(id: string) {
+  return tree.root.findAll(
+    node => node.props.testID === id && typeof node.type === 'string',
+  )[0];
+}
+async function measure(body: number) {
+  await act(async () => {
+    host('sheet-header').props.onLayout({
+      nativeEvent: { layout: { height: 80 } },
+    });
+    tree.root.findByType(ScrollView).props.onContentSizeChange(320, body);
+  });
+}
+it('grows and shrinks with content while retaining the mounted body', async () => {
+  let mounts = 0;
+  function Body() {
+    React.useEffect(() => {
+      mounts++;
+    }, []);
+    return <Text>内容</Text>;
+  }
+  await mount(
+    <SheetContent
+      testID="sheet"
+      title="标题"
+      description="说明"
+      closeTestID="close"
+      onClose={jest.fn()}
+    >
+      <Body />
+    </SheetContent>,
+  );
+  await measure(240);
+  expect(StyleSheet.flatten(host('sheet').props.style).height).toBe(320);
+  await measure(100);
+  expect(StyleSheet.flatten(host('sheet').props.style).height).toBe(180);
+  await measure(5000);
+  const constrained = StyleSheet.flatten(host('sheet').props.style);
+  expect(constrained.height).toBeLessThan(5080);
+  expect(constrained.height).toBe(constrained.maxHeight);
+  expect(mounts).toBe(1);
+});
+it('reports the full natural height to custom hosts so they can constrain independently', async () => {
+  const report = jest.fn();
+  await mount(
+    <SheetHeightContext.Provider value={report}>
+      <SheetContent
+        testID="sheet"
+        title="标题"
+        description="说明"
+        closeTestID="close"
+        onClose={jest.fn()}
+      >
+        <Text>内容</Text>
+      </SheetContent>
+    </SheetHeightContext.Provider>,
+  );
+  await measure(5000);
+  expect(report).toHaveBeenLastCalledWith(5080);
+});
+it('does not add the iOS home-indicator inset twice', async () => {
+  jest.replaceProperty(Platform, 'OS', 'ios');
+  const view = (custom: boolean) => (
+    <SafeAreaInsetsContext.Provider
+      value={{ top: 62, bottom: 34, left: 0, right: 0 }}
+    >
+      <SheetHeightContext.Provider value={custom ? jest.fn() : null}>
+        <SheetContent
+          testID="sheet"
+          title="标题"
+          description="说明"
+          closeTestID="close"
+          onClose={jest.fn()}
+        >
+          <Text>内容</Text>
+        </SheetContent>
+      </SheetHeightContext.Provider>
+    </SafeAreaInsetsContext.Provider>
+  );
+  await mount(view(false));
+  expect(
+    StyleSheet.flatten(
+      tree.root.findByType(ScrollView).props.contentContainerStyle,
+    ).paddingBottom,
+  ).toBe(0);
+  await act(async () => tree.update(view(true)));
+  expect(
+    StyleSheet.flatten(
+      tree.root.findByType(ScrollView).props.contentContainerStyle,
+    ).paddingBottom,
+  ).toBe(34);
+});
+it('device and model sheets delegate sizing and closing to the same shared components', async () => {
+  const close = jest.fn();
+  for (const element of [
+    <DeviceSheet onSelect={jest.fn()} onClose={close} />,
+    <ModelSheet
+      current={null}
+      models={[]}
+      loading={false}
+      onSelect={jest.fn()}
+      onClose={close}
+    />,
+  ]) {
+    await mount(element);
+    expect(tree.root.findAllByType(SheetContent)).toHaveLength(1);
+    const button = tree.root.findByType(SheetCloseButton);
+    await act(async () => button.props.onPress());
+    await act(async () => tree.unmount());
+  }
+  expect(close).toHaveBeenCalledTimes(2);
+});

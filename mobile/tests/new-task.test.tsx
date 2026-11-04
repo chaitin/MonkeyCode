@@ -74,10 +74,8 @@ jest.mock('../src/store/devices', () => {
 });
 
 import ReactTestRenderer from 'react-test-renderer';
-import { Animated, StyleSheet } from 'react-native';
+import { StyleSheet } from 'react-native';
 import { makeTheme } from '../src/ui/theme';
-import { DeviceChip } from '../src/components/DeviceChip';
-import { Icon } from '../src/ui/Icon';
 import { ScreenNav, ScreenTitle } from '../src/components/ScreenHeader';
 
 import { ModelService } from '../src/session/models';
@@ -351,27 +349,11 @@ describe('纯函数', () => {
 });
 
 describe('NewTaskScreen 基础渲染', () => {
-  it('执行设备使用共用状态胶囊，不提供点击或下拉箭头', async () => {
-    await render();
-    const chip = tree!.root.findByType(DeviceChip);
-    expect(chip.props.testID).toBe('new-task-device');
-    expect(chip.props.online).toBe(true);
-    expect(chip.props.onPress).toBeUndefined();
-    expect(chip.findAllByType(Icon)).toHaveLength(0);
-    expect(chip.findAll(node => typeof node.props.onPress === 'function')).toHaveLength(0);
-    expect(chip.findAllByProps({ testID: 'new-task-device-status' }).length).toBeGreaterThan(0);
-  });
-  it('复用子页标题栏，标题和背景使用同一滚动量，设备与返回入口保留', async () => {
+  it('首页采用固定紧凑标题，保留返回与设备入口', async () => {
     const handlers = await render();
     const nav = tree!.root.findByType(ScreenNav);
-    const title = tree!.root.findByType(ScreenTitle);
-    const scroll = tree!.root.findByType(Animated.ScrollView);
-    expect(title.props.title).toBe('新建任务');
-    expect(nav.props.scrollY).toBe(title.props.scrollY);
-    expect(StyleSheet.flatten(scroll.props.contentContainerStyle).paddingTop)
-      .toBe(makeTheme('dark').navHeight + makeTheme('dark').titleBlock + makeTheme('dark').space.gap);
-    expect(scroll.props.onScroll).toBeTruthy();
-    expect(tree!.root.findAllByProps({ testID: 'new-task-device' }).length).toBeGreaterThan(0);
+    expect(nav.props.title).toBe('百智办公');
+    expect(tree!.root.findAllByType(ScreenTitle)).toHaveLength(0);
     nav.props.onBack();
     expect(handlers.onBack).toHaveBeenCalledTimes(1);
   });
@@ -381,15 +363,15 @@ describe('NewTaskScreen 基础渲染', () => {
 
     expect(texts()).toEqual(
       expect.arrayContaining([
-        '新建任务',
-        '工作机 MacBook Pro',
-        '开始任务',
+        '百智办公',
+        '有想法，就开始。',
+        '你来描述，电脑来完成。',
       ]),
     );
     expect(texts().some(text => text.includes('权限模式：'))).toBe(false);
 
     const placeholder = byTestId('new-task-description').some(
-      node => node.props.placeholder === DESCRIPTION_PLACEHOLDER,
+      node => node.props.placeholder === '描述你想做的事…',
     );
     expect(placeholder).toBe(true);
   });
@@ -398,13 +380,23 @@ describe('NewTaskScreen 基础渲染', () => {
     install();
     await render();
 
-    expect(texts()).toEqual(
-      expect.arrayContaining([
-        '使用默认模型',
-        '不选则用执行设备的默认模型',
-        '选择模型',
-      ]),
+    expect(
+      pressable('model-picker-trigger').props.accessibilityLabel,
+    ).toContain('未知');
+    expect(texts()).not.toContain('选择模型');
+    const input = tree!.root.find(
+      node =>
+        node.props.testID === 'new-task-description' &&
+        typeof node.type === 'string',
     );
+    await ReactTestRenderer.act(async () =>
+      input.props.onFocus({ nativeEvent: {} }),
+    );
+    expect(texts()).toContain('选择模型');
+    expect(
+      tree!.root.findAllByProps({ placeholder: DESCRIPTION_PLACEHOLDER })
+        .length,
+    ).toBeGreaterThan(0);
   });
 
   it('未选项目/目录时两行并排，撤销按钮不出现', async () => {
@@ -550,7 +542,9 @@ describe('NewTaskScreen 未接入的能力', () => {
     await render();
 
     for (const label of ['专家', '技能', '规则', '更多']) {
-      expect(tree!.root.findAllByProps({ testID: `new-task-chip-${label}` })).toHaveLength(0);
+      expect(
+        tree!.root.findAllByProps({ testID: `new-task-chip-${label}` }),
+      ).toHaveLength(0);
       expect(texts()).not.toContain(label);
     }
   });
@@ -560,16 +554,24 @@ describe('NewTaskScreen 未接入的能力', () => {
     await render();
     const theme = makeTheme('dark');
     for (const id of ['new-task-pick-project', 'new-task-pick-directory']) {
-      const style = StyleSheet.flatten(pressable(id).props.style({ pressed: false }));
-      expect(style.backgroundColor).toBe(theme.color.card);
+      const style = StyleSheet.flatten(pressable(id).props.style);
+      expect(style.minHeight).toBeGreaterThanOrEqual(36);
       expect(style.borderWidth ?? 0).toBe(0);
     }
-    const composer = tree!.root.findByProps({ testID: 'new-task-description' }).parent!;
+    const composer = tree!.root.findAll(
+      node =>
+        typeof node.type === 'string' &&
+        StyleSheet.flatten(node.props.style)?.backgroundColor ===
+          theme.color.card &&
+        node.findAllByProps({ testID: 'new-task-model' }).length > 0,
+    )[0];
     const style = StyleSheet.flatten(composer.props.style);
     expect(style.backgroundColor).toBe(theme.color.card);
     expect(style.borderWidth ?? 0).toBe(0);
-    const modelStyle = StyleSheet.flatten(tree!.root.findByProps({ testID: 'new-task-model' }).props.style);
-    expect(modelStyle.backgroundColor).toBe(theme.color.card);
+    const modelStyle = StyleSheet.flatten(
+      tree!.root.findByProps({ testID: 'new-task-model' }).props.style,
+    );
+    expect(modelStyle.maxWidth).toBeTruthy();
     expect(modelStyle.borderWidth ?? 0).toBe(0);
     const row = pressable('new-task-attach').parent!;
     expect(StyleSheet.flatten(row.props.style).borderTopWidth ?? 0).toBe(0);
@@ -596,4 +598,30 @@ describe('NewTaskScreen 未接入的能力', () => {
     });
     expect(handlers.onBack).toHaveBeenCalledTimes(1);
   });
+});
+
+test('主界面入口打开任务抽屉和设备选择；离线时可保留草稿但不能提交', async () => {
+  const onOpenTasks = jest.fn();
+  const onPressDevice = jest.fn();
+  await render({
+    onOpenTasks,
+    onPressDevice,
+    unavailableHint: '设备已离线',
+    draft: '待发送草稿',
+  });
+  await ReactTestRenderer.act(async () => {
+    pressable('tasks-drawer-open').props.onPress();
+  });
+  expect(onOpenTasks).toHaveBeenCalledTimes(1);
+  await ReactTestRenderer.act(async () => {
+    pressable('new-task-device').props.onPress();
+  });
+  expect(onPressDevice).toHaveBeenCalledTimes(1);
+  expect(disabled('new-task-submit')).toBe(true);
+  expect(byTestId('new-task-description')[0].props.value).toBe('待发送草稿');
+  await ReactTestRenderer.act(async () => {
+    pressable('new-task-submit').props.onPress();
+  });
+  await flush();
+  expect(calls.some(call => call.method === 'session/new')).toBe(false);
 });

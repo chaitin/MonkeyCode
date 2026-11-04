@@ -21,12 +21,13 @@ import {
   View,
 } from 'react-native';
 import { HapticPressable } from '../ui/HapticPressable';
+import { SheetCloseButton } from './SheetControls';
 
 import { hostKeyOf } from '../lib/accounts';
 import { OAUTH_REDIRECT_URI } from '../config';
 import { registerSheetBackHandler } from '../store/sheets';
 import { Icon } from '../ui/Icon';
-import { monoFont, type Theme } from '../ui/theme';
+import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 
 /** 懒加载 WebView：鸿蒙端没有这个原生模块，静态导入会在渲染时直接抛错。 */
@@ -36,7 +37,10 @@ type WebViewComponent = React.ComponentType<{
   ref?: React.Ref<WebViewHandle>;
   onShouldStartLoadWithRequest?: (request: { url: string }) => boolean;
   /** 每次跳转后回报当前页能不能后退，返回键据此决定退页面还是关弹层 */
-  onNavigationStateChange?: (state: { canGoBack: boolean; url: string }) => void;
+  onNavigationStateChange?: (state: {
+    canGoBack: boolean;
+    url: string;
+  }) => void;
   onLoadStart?: () => void;
   onLoadEnd?: () => void;
   onError?: () => void;
@@ -204,20 +208,25 @@ export function WebAuthSheet({
           accessibilityRole="button"
           accessibilityLabel="用系统浏览器登录"
           onPress={onSystemBrowser}
-          style={({ pressed }) => [styles.systemButton, pressed && styles.pressed]}>
-          <Icon name="swap" size={12} color={theme.color.text} strokeWidth={1.6} />
+          style={({ pressed }) => [
+            styles.systemButton,
+            pressed && styles.pressed,
+          ]}
+        >
+          <Icon
+            name="swap"
+            size={12}
+            color={theme.color.text}
+            strokeWidth={1.6}
+          />
           <Text style={styles.systemText}>系统浏览器</Text>
         </HapticPressable>
 
-        <HapticPressable
+        <SheetCloseButton
           testID="web-auth-close"
-          accessibilityRole="button"
           accessibilityLabel="关闭登录"
-          hitSlop={8}
           onPress={onCancel}
-          style={({ pressed }) => [styles.close, pressed && styles.pressed]}>
-          <Icon name="close" size={16} color={theme.color.textSecondary} />
-        </HapticPressable>
+        />
       </View>
 
       <View style={styles.frame}>
@@ -268,7 +277,11 @@ export function WebAuthSheet({
               accessibilityRole="button"
               accessibilityLabel="用系统浏览器登录"
               onPress={onSystemBrowser}
-              style={({ pressed }) => [styles.primary, pressed && styles.pressed]}>
+              style={({ pressed }) => [
+                styles.primary,
+                pressed && styles.pressed,
+              ]}
+            >
               <Text style={styles.primaryText}>用系统浏览器登录</Text>
             </HapticPressable>
           </View>
@@ -301,15 +314,12 @@ const makeStyles = (theme: Theme) =>
     },
     headText: { flex: 1, minWidth: 0 },
     title: {
-      fontSize: theme.font.title,
-      fontWeight: theme.weight.semibold,
-      letterSpacing: -0.4,
+      ...theme.typography.title,
       color: theme.color.text,
     },
     host: {
       marginTop: 2,
-      fontFamily: monoFont,
-      fontSize: theme.font.micro,
+      ...theme.typography.codeCaption,
       color: theme.color.textMuted,
     },
     systemButton: {
@@ -323,15 +333,10 @@ const makeStyles = (theme: Theme) =>
       borderColor: theme.color.border,
       backgroundColor: theme.color.bgSubtle,
     },
-    systemText: { fontSize: theme.font.micro, color: theme.color.text },
-    close: {
-      width: 30,
-      height: 30,
-      borderRadius: theme.radius.md,
-      alignItems: 'center',
-      justifyContent: 'center',
+    systemText: {
+      ...theme.typography.caption,
+      color: theme.color.text,
     },
-
     /** 授权页是个圆角框，与原型 14 的窗口一致 */
     frame: {
       flex: 1,
@@ -354,14 +359,12 @@ const makeStyles = (theme: Theme) =>
       backgroundColor: theme.color.bgSubtle,
     },
     overlayText: {
-      fontSize: theme.font.caption,
-      lineHeight: theme.lineHeight.caption,
+      ...theme.typography.description,
       color: theme.color.textMuted,
       textAlign: 'center',
     },
     failedTitle: {
-      fontSize: theme.font.rowTitle,
-      fontWeight: theme.weight.medium,
+      ...theme.typography.listTitle,
       color: theme.color.text,
     },
     primary: {
@@ -374,8 +377,7 @@ const makeStyles = (theme: Theme) =>
       backgroundColor: theme.color.primary,
     },
     primaryText: {
-      fontSize: theme.font.caption,
-      fontWeight: theme.weight.medium,
+      ...theme.typography.label,
       color: theme.color.primaryForeground,
     },
     pressed: { opacity: 0.7 },
