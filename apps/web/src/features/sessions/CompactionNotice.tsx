@@ -1,4 +1,6 @@
 import { useTranslation } from 'react-i18next'
+import { HugeiconsIcon } from '@hugeicons/react'
+import { FileZipIcon } from '@hugeicons/core-free-icons'
 import type { CompactionPart } from '@monkeyai/protocol'
 
 /** 引擎压缩种类 → 文案：手动、自动、溢出触发、本地截断回退 */
@@ -17,7 +19,7 @@ export function CompactionNotice({ part }: { part: CompactionPart }) {
   const saved = !stateLabel && part.tokensSaved !== undefined && part.tokensSaved >= 0 ? t('session.compaction.saved', { tokens: Math.round(part.tokensSaved).toLocaleString(i18n.language) }) : null
   return (
     <div className="message-compaction" role={stateLabel ? 'status' : 'note'} data-kind={label} data-status={part.status} title={t('session.compaction.' + (stateLabel ?? label))}>
-      <span className="message-compaction-marker" aria-hidden="true">•</span>
+      <HugeiconsIcon icon={FileZipIcon} size={14} strokeWidth={1.6} className="message-compaction-marker" aria-hidden="true" />
       <span className="message-compaction-text">
         {t('session.compaction.' + (stateLabel ?? (label === 'fallback' ? 'fallback' : 'manual')))}
         {saved && <> · <span className="message-compaction-detail">{saved}</span></>}

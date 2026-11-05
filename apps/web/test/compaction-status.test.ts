@@ -9,7 +9,11 @@ test('一次压缩从开始到结束只保留一条提示', async () => {
   const { renderToStaticMarkup } = await import('react-dom/server')
   const { createInstance } = await import('i18next')
   const i18n = createInstance()
-  const loader = createSourceLoader({ 'react-i18next': { useTranslation: () => ({ t: i18n.t.bind(i18n), i18n }) } })
+  const loader = createSourceLoader({
+    'react-i18next': { useTranslation: () => ({ t: i18n.t.bind(i18n), i18n }) },
+    '@hugeicons/react': { HugeiconsIcon: (props: { className?: string; size?: number; 'aria-hidden'?: boolean }) => React.createElement('svg', { className: props.className, width: props.size, 'aria-hidden': props['aria-hidden'] }) },
+    '@hugeicons/core-free-icons': { FileZipIcon: [] },
+  })
   const resource = loader.load(loader.source('shared/i18n/locales/zh-CN.ts')).default
   await i18n.init({ lng: 'zh-CN', resources: { 'zh-CN': { translation: resource } } })
   const { CompactionNotice } = loader.load(loader.source('features/sessions/CompactionNotice.tsx'))

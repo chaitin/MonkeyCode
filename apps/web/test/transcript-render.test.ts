@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实转录、页脚、活动行组件与隔离 DOM、会话状态替身。
- * [OUTPUT]: 验证消息交互和渲染隔离；压缩记录显示简短信息和释放量，独立记录不带页脚，错误与文件仍可见；补充消息分段不隐藏运行提示或伪装整轮结束。
+ * [OUTPUT]: 验证消息交互和渲染隔离；压缩记录前面是拉链文件图标，显示简短信息和释放量，独立记录不带页脚，错误与文件仍可见；补充消息分段不隐藏运行提示或伪装整轮结束。
  * [POS]: 会话转录组件回归。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -93,7 +93,19 @@ test('compaction notices use a brief localized line and format known token savin
   const { createInstance } = await import('i18next')
   for (const language of ['zh-CN', 'en-US']) {
     const i18n = createInstance()
-    const loader = createSourceLoader({ 'react-i18next': { useTranslation: () => ({ t: i18n.t.bind(i18n), i18n }) } })
+    const FileZipIcon = ['file-zip']
+    const loader = createSourceLoader({
+      'react-i18next': { useTranslation: () => ({ t: i18n.t.bind(i18n), i18n }) },
+      '@hugeicons/react': {
+        HugeiconsIcon: (props: { className?: string; size?: number; 'aria-hidden'?: boolean; icon?: unknown }) => React.createElement('svg', {
+          className: props.className,
+          width: props.size,
+          'aria-hidden': props['aria-hidden'],
+          'data-icon': props.icon === FileZipIcon ? 'file-zip' : 'other',
+        }),
+      },
+      '@hugeicons/core-free-icons': { FileZipIcon },
+    })
     const resource = loader.load(loader.source('shared/i18n/locales/' + language + '.ts')).default
     await i18n.init({ lng: language, resources: { [language]: { translation: resource } }, interpolation: { escapeValue: false } })
     const { CompactionNotice } = loader.load(loader.source('features/sessions/CompactionNotice.tsx'))
@@ -104,8 +116,9 @@ test('compaction notices use a brief localized line and format known token savin
       assert.match(markup, new RegExp(label))
       assert.match(markup, /168,460/)
       assert.match(markup, /tokens/)
-      assert.match(markup, /message-compaction-marker[^>]*aria-hidden="true"[^>]*>•/)
-      assert.doesNotMatch(markup, /<svg/)
+      assert.match(markup, /<svg[^>]*class="message-compaction-marker"[^>]*aria-hidden="true"[^>]*data-icon="file-zip"/)
+      assert.match(markup, /width="14"/)
+      assert.doesNotMatch(markup, />•</)
     }
     assert.match(render('auto', 0), /tokens|tokens freed/)
     assert.match(render('auto', 0), /0/)
