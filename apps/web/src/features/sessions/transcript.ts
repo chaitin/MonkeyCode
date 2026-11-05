@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖历史页、会话事件、后台任务判定与工具视图转换。
- * [OUTPUT]: 合并消息、队列、执行标识和版本化专家/媒体选择，独立保留任务画布与设备文件引用；投影含专家身份、配置版本、设计类型和后台运行标记的跨窗口任务摘要，给出队列尚未记录的本地提交；消息复用共用正文与附件转换，从最新已加载区间提取由新到旧的输入历史，读取失败时暂停召回。
+ * [OUTPUT]: 合并消息、队列、执行标识和版本化专家/媒体选择，独立保留任务画布与设备文件引用；投影含专家身份、配置版本、设计类型和后台运行标记的跨窗口任务摘要，给出队列尚未记录的本地提交；消息复用共用正文与附件转换，从最新已加载区间提取由新到旧的输入历史，读取失败时暂停召回。压缩开始提示由最终结果原位替换。
  * [POS]: 会话状态的纯转换层；不发出请求或修改持久数据。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -266,15 +266,27 @@ function reduceUpdate(view: SessionView, notification: SessionNotification, ids:
         : result
     }
     case 'compaction_update': {
-      // 压缩记录的规模在更新自己的 _meta 里；跳过和微压缩不会到这里。空闲时的手动压缩自成一条消息
+      // 开始提示是临时占位；同一会话的压缩串行执行，结果替换最近的占位。
       const meta = (u._meta ?? {}) as Record<string, unknown>
       const count = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : undefined)
       const part: CompactionPart = {
         type: 'compaction',
         kind: typeof meta.kind === 'string' && meta.kind ? meta.kind : 'auto',
+        ...(u.status === 'in_progress' ? { status: 'in_progress' as const } : {}),
+        ...(u.status === 'failed' || u.status === 'cancelled' ? { status: u.status } : {}),
         ...(count(meta.tokensSaved) !== undefined ? { tokensSaved: count(meta.tokensSaved) } : {}),
         ...(count(meta.beforeTokens) !== undefined ? { beforeTokens: count(meta.beforeTokens) } : {}),
         ...(count(meta.afterTokens) !== undefined ? { afterTokens: count(meta.afterTokens) } : {}),
+      }
+      const pending = v.messages.flatMap((message, messageIndex) => message.parts.flatMap((previous, partIndex) =>
+        previous.type === 'compaction' && previous.status === 'in_progress' ? [{ messageIndex, partIndex }] : [],
+      )).at(-1)
+      if (pending) return {
+        ...v,
+        messages: v.messages.map((message, index) => index === pending.messageIndex ? {
+          ...message,
+          parts: message.parts.map((previous, partIndex) => partIndex === pending.partIndex ? part : previous),
+        } : message),
       }
       return assistant((m) => ({ ...m, parts: [...m.parts, part] }))
     }

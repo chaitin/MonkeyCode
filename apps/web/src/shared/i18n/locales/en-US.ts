@@ -408,6 +408,9 @@ export default {
     compactCommand: 'Compact the context: replace earlier conversation with a summary to free up space',
     expertSwitchPending: 'The last expert switch is not confirmed. Sending is paused until its state is checked.',
     compaction: {
+      starting: 'Compacting context…',
+      failed: 'Context compaction failed',
+      cancelled: 'Context compaction stopped',
       manual: 'Context compacted',
       auto: 'Context compacted automatically',
       overflow: 'Context exceeded the limit and was compacted',

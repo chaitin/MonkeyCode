@@ -9,16 +9,17 @@ export function compactionLabel(kind: string): 'manual' | 'auto' | 'overflow' | 
   return 'auto'
 }
 
-/** Codex 式简短信息行；触发方式留在悬停提示，本地截断回退仍明确说明。 */
+/** 同一次压缩展示当前状态；成功后才显示释放量。 */
 export function CompactionNotice({ part }: { part: CompactionPart }) {
   const { t, i18n } = useTranslation()
   const label = compactionLabel(part.kind)
-  const saved = part.tokensSaved !== undefined && part.tokensSaved >= 0 ? t('session.compaction.saved', { tokens: Math.round(part.tokensSaved).toLocaleString(i18n.language) }) : null
+  const stateLabel = part.status === 'in_progress' ? 'starting' : part.status
+  const saved = !stateLabel && part.tokensSaved !== undefined && part.tokensSaved >= 0 ? t('session.compaction.saved', { tokens: Math.round(part.tokensSaved).toLocaleString(i18n.language) }) : null
   return (
-    <div className="message-compaction" role="note" data-kind={label} title={t('session.compaction.' + label)}>
+    <div className="message-compaction" role={stateLabel ? 'status' : 'note'} data-kind={label} data-status={part.status} title={t('session.compaction.' + (stateLabel ?? label))}>
       <span className="message-compaction-marker" aria-hidden="true">•</span>
       <span className="message-compaction-text">
-        {t('session.compaction.' + (label === 'fallback' ? 'fallback' : 'manual'))}
+        {t('session.compaction.' + (stateLabel ?? (label === 'fallback' ? 'fallback' : 'manual')))}
         {saved && <> · <span className="message-compaction-detail">{saved}</span></>}
       </span>
     </div>

@@ -44,7 +44,7 @@
 - `runtime-endpoint.ts`：运行时地址与子协议；远程请求按 JSON-RPC 信封的 UTF-8 大小限制为 1 MiB，与 Go 入口一致。
 - `terminal.ts`：终端能力、生命周期与独立 WebSocket 帧；固定解析配置、2000 行滚动历史、尺寸与字节预算。
 - `runtime-resources.ts`：资源偏好、工具筛选、连接器服务键与会话快照；配置版本随观察到的资源选择返回。
-- `sessions.ts`：会话、消息、队列和工作区契约；聊天文件引用按批次返回状态、规范路径、类型与远程设备引用。队列与历史修订通知不携带正文，准备步骤只出现在不落盘的队列快照里，远程文件携带完整设备引用。媒体选择随会话配置版本进入历史和状态通知。助手消息带起止时间，状态通知在轮次收尾时按 id 补发用时；SessionTask.userStops 保存已确认的手动停止时间，客户端据此展示分隔提示，不从 stopped 状态猜测操作者。
+- `sessions.ts`：会话、消息、队列和工作区契约；压缩记录携带可选展示状态，缺省仍表示成功；聊天文件引用按批次返回状态、规范路径、类型与远程设备引用。队列与历史修订通知不携带正文，准备步骤只出现在不落盘的队列快照里，远程文件携带完整设备引用。媒体选择随会话配置版本进入历史和状态通知。助手消息带起止时间，状态通知在轮次收尾时按 id 补发用时；SessionTask.userStops 保存已确认的手动停止时间，客户端据此展示分隔提示，不从 stopped 状态猜测操作者。
 - `text.ts`：跨实现一致的字符串规则（docs/RUNTIME-ARCHITECTURE.md 11.1 的移植约定）。TS 与 Go 内核都按这里的定义做。
 - `thinking.ts`：实现 thinking 的模块边界；入口 ThinkingCapabilities、thinkingCapabilities、thinkingPreference。
 - `video-sequence.ts`：视频图片序列转 GIF 的画幅与裁剪计算；节点未设 sequenceCanvas 时按长边上限 800 归一并居中，cover 先按画幅比例裁剪再缩放，避免极宽/极高素材放大出巨型中间位图。

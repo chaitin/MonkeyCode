@@ -387,6 +387,9 @@ export default {
     compactCommand: '压缩上下文：用摘要替换较早的对话，释放上下文空间',
     expertSwitchPending: '上次专家切换的结果尚未确认。确认状态前暂停发送。',
     compaction: {
+      starting: '开始压缩…',
+      failed: '压缩失败',
+      cancelled: '压缩已停止',
       manual: '上下文已压缩',
       auto: '上下文已自动压缩',
       overflow: '上下文超出上限，已自动压缩',

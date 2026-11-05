@@ -1,5 +1,5 @@
 // [INPUT]: 依赖引擎事件、store 工具投影和文本长度转换。
-// [OUTPUT]: 提供 ACP 更新映射、Outcome 和工具输出预览上限；代码模式的内层调用保留父调用 id 供界面缩进；任务停止回执不发送思考片段。
+// [OUTPUT]: 提供 ACP 更新映射、Outcome 和工具输出预览上限；代码模式的内层调用保留父调用 id 供界面缩进；任务停止回执不发送思考片段；压缩通知区分临时开始提示与最终结果。
 // [POS]: session 的事件翻译层；通知使用工具预览，存储与发送由调用方负责。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
@@ -139,7 +139,11 @@ func compactionUpdate(part *store.Part, compactionID string) Update {
 	if part.AfterTokens != nil {
 		details["afterTokens"] = *part.AfterTokens
 	}
-	return Update{"sessionUpdate": "compaction_update", "compactionId": compactionID, "status": "completed", "_meta": details}
+	status := part.Status
+	if status == "" {
+		status = "completed"
+	}
+	return Update{"sessionUpdate": "compaction_update", "compactionId": compactionID, "status": status, "_meta": details}
 }
 
 // errorUpdate 借 agent_message_chunk 的壳承载错误记录，真正的载荷放在更新自己的 _meta 里。
@@ -345,6 +349,9 @@ func translateEngineEvent(ev *engine.Event, session *eventSession, pendingTool f
 		return Outcome{ToolSummary: map[string]any{"summary": summary, "toolCallIds": ids}}
 	case "compaction":
 		part := store.CompactionPart(data)
+		if data["status"] == "starting" && data["kind"] != "micro" && data["kind"] != "tool_result_summary" {
+			part = &store.Part{Type: "compaction", Kind: stringOf(data["kind"]), Status: "in_progress"}
+		}
 		if part == nil {
 			return Outcome{}
 		}

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖模型思考选项、会话资源偏好与完整设备文件身份。
- * [OUTPUT]: 会话、消息、队列及 ACP 类型；携带可恢复的专家切换意图；文件引用验证保留状态、规范路径和设备身份；任务携带已确认的用户停止时间。
+ * [OUTPUT]: 会话、消息、队列及 ACP 类型；携带可恢复的专家切换意图；文件引用验证保留状态、规范路径和设备身份；任务携带已确认的用户停止时间；压缩记录保留展示状态。
  * [POS]: 客户端与 runtime 共用的会话领域契约；执行状态由目标设备提供。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -157,6 +157,8 @@ export interface CompactionPart {
   type: 'compaction'
   /** 引擎的压缩种类：manual、auto、context_overflow、local_fallback 等 */
   kind: string
+  /** 缺省表示旧版的成功记录。 */
+  status?: 'in_progress' | 'failed' | 'cancelled'
   tokensSaved?: number
   beforeTokens?: number
   afterTokens?: number
