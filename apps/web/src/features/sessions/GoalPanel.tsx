@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖已确认的引擎目标快照和页面注入的控制动作。
- * [OUTPUT]: 位于输入框背后、较窄且叠接的目标背板与暂停继续、编辑、清除及可展开的验收详情；目标正文只显示一份，展开后在顶部换行；展开输入框后控制仍可见；编辑时只显示共享输入组件，不重复摘要或叠加原生焦点外框；编辑结束恢复原展开状态，所有状态在摘要同一行保留耗时和紧凑 Token 用量，不完整计量保留提示及完整数值；所有目标均可点击摘要或箭头展开收起，没有验收结果时展开只显示完整目标正文及已有的停止等待说明；停止或等待说明与验收详情共用一个开关，默认收起，继续入口留在摘要行，阻塞不冒称需要用户输入；验收记录只用一层折叠，不展示续跑次数；不足一分钟显示秒数，活动目标每秒刷新耗时，停止后以引擎快照为准。
+ * [OUTPUT]: 位于输入框背后、较窄且叠接的目标背板与暂停继续、编辑、清除及可展开的验收详情；头部目标摘要始终单行省略，完整目标正文显示在下方展开区；展开输入框后控制仍可见；编辑时只显示共享输入组件，不重复摘要或叠加原生焦点外框；编辑结束恢复原展开状态，所有状态在摘要同一行保留耗时和紧凑 Token 用量，不完整计量保留提示及完整数值；所有目标均可点击摘要或箭头展开收起，没有验收结果时展开只显示完整目标正文及已有的停止等待说明；停止或等待说明与验收详情共用一个开关，默认收起，继续入口留在摘要行，阻塞不冒称需要用户输入；验收记录只用一层折叠，不展示续跑次数；不足一分钟显示秒数，活动目标每秒刷新耗时，停止后以引擎快照为准。
  * [POS]: 纯展示与交互层；不自行调度、猜测完成比例或修改聊天记录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -119,7 +119,7 @@ export function GoalPanel({ goal, disabled, onAction }: {
         <p className="composer-goal-next-step"><strong>{t('goal.nextStep')}</strong>{t('goal.nextSteps.' + nextStep)}</p>
       </div>
     </div>}
-    {detailsVisible && (editing || hasReport) && <div className="composer-goal-details">
+    {detailsVisible && <div className="composer-goal-details" tabIndex={!editing && goal.objective.length > 250 ? 0 : undefined}>
       {editing && <form onSubmit={event => { event.preventDefault(); if (text.trim() && Array.from(text).length <= 4000 && editGeneration === goal.generation) void act('edit', text.trim()) }}>
         <label className="sr-only" htmlFor={'goal-edit-' + goal.goal_id}>{t('goal.edit')}</label>
         <Textarea id={'goal-edit-' + goal.goal_id} className="composer-goal-editor focus-visible:ring-1 focus-visible:ring-ring/20" value={text} onChange={event => setText(event.target.value)} disabled={locked} rows={2} autoFocus />
@@ -127,13 +127,14 @@ export function GoalPanel({ goal, disabled, onAction }: {
         <div className="composer-goal-edit-actions"><Button type="button" size="xs" variant="ghost" disabled={busy} onClick={() => setEditing(false)}>{t('common.cancel')}</Button><Button type="submit" size="xs" disabled={locked || !text.trim() || Array.from(text).length > 4000 || editGeneration !== goal.generation}>{t('common.save')}</Button></div>
       </form>}
       {!editing && <>
+        <p className="composer-goal-full composer-goal-objective-full">{goal.objective}</p>
         {!hasNotice && reason && <p className="composer-goal-reason">{reason}</p>}
-        <div className="composer-goal-report" aria-label={t('goal.report')}>
+        {hasReport && <div className="composer-goal-report" aria-label={t('goal.report')}>
           {goal.acceptance_requirements?.length ? <ul>{goal.acceptance_requirements.map((item, index) => <li key={index}>{item}</li>)}</ul> : null}
           {goal.requirements_evidence?.map((item, index) => <div key={index} className="composer-goal-evidence"><strong>{item.requirement}</strong><p>{item.result}</p>{item.evidence_refs?.map(ref => <span key={ref}>{ref}</span>)}</div>)}
           {goal.final_response && <p className="composer-goal-full">{goal.final_response}</p>}
           <p className="composer-goal-hint">{t('goal.permissionHint')}</p>
-        </div>
+        </div>}
       </>}
     </div>}
   </section>

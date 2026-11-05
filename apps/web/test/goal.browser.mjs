@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实首页、会话页、输入框和隔离 ACP 夹具，以及生产样式。
- * [OUTPUT]: 验证统一命名为目标的可见入口、设置阶段不显示浮条、创建后的叠接窄背板和向上露出、耗时与图标按钮的统一行高及垂直对齐、暂停、普通聊天、单份正文的共享编辑框、取消及保存、清除、展开、暗色窄窗长文滚动、全部状态的一行耗时与 Token 用量、无验收记录时停止原因与下一步也可点击展开收起，默认收起且恢复按钮保留，窄栏控件可换行、所有目标都能展开查看全文，无验收结果时不渲染空详情、有结果后只展开一层，不完整计量保留紧凑提示及完整数值，不显示续跑次数、全部主题与强调色的灰度层次及正文对比、能力不足时禁用；截图写工作区缓存。
+ * [OUTPUT]: 验证统一命名为目标的可见入口、设置阶段不显示浮条、创建后的叠接窄背板和向上露出、耗时与图标按钮的统一行高及垂直对齐、暂停、普通聊天、单份正文的共享编辑框、取消及保存、清除、展开、暗色窄窗长文滚动、全部状态的一行耗时与 Token 用量、无验收记录时停止原因与下一步也可点击展开收起，默认收起且恢复按钮保留，窄栏控件可换行、所有目标都能展开查看下方全文且摘要始终单行，长正文可键盘滚动，无验收结果时不渲染空报告，磨砂灰目标按钮在常态、悬停、按下、焦点和禁用时保持平面、有结果后只展开一层，不完整计量保留紧凑提示及完整数值，不显示续跑次数、全部主题与强调色的灰度层次及正文对比、能力不足时禁用；截图写工作区缓存。
  * [POS]: WEB_PREVIEW_URL=http://localhost:5180 node apps/web/test/goal.browser.mjs；不连接真实账号或模型，不代替 Win7 真机验证。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -119,7 +119,8 @@ try {
   assert.equal((await page.locator('.composer-goal-tokens').textContent()).trim(), '0 Token')
   await page.locator('.composer-goal-summary').click()
   assert.equal(await page.locator('.composer-goal-notice').isVisible(), true)
-  assert.equal(await page.locator('.composer-goal-details').count(), 0, '没有验收记录时不渲染空报告')
+  assert.equal(await page.locator('.composer-goal-objective-full').textContent(), '完成登录流程重构，并确保现有测试全部通过')
+  assert.equal(await page.locator('.composer-goal-report').count(), 0, '没有验收记录时不渲染空报告')
   await page.getByRole('button', { name: '收起目标详情', exact: true }).click()
   assert.equal(await page.locator('.composer-goal-notice').count(), 0)
   assert.equal(await page.getByRole('button', { name: '继续目标', exact: true }).isVisible(), true)
@@ -191,7 +192,8 @@ try {
     assert.equal(await page.getByRole('button', { name: '展开目标详情', exact: true }).count(), 1)
     await page.locator('.composer-goal-summary').click()
     assert.equal(await page.locator('.composer-goal-summary').getAttribute('aria-expanded'), 'true')
-    assert.equal(await page.locator('.composer-goal-details').count(), 0, '展开目标全文不产生空详情')
+    assert.equal(await page.locator('.composer-goal-objective-full').textContent(), '完成登录流程重构，并确保现有测试全部通过')
+    assert.equal(await page.locator('.composer-goal-report').count(), 0, '展开全文不产生空报告')
     await page.locator('.composer-goal-summary').click()
     assert.equal(await page.locator('.composer-goal-summary').getAttribute('aria-expanded'), 'false')
     await attached()
@@ -199,6 +201,73 @@ try {
     assert.equal((await visibleGoal().textContent()).includes('自动续跑'), false)
   }
   await page.setViewportSize({ width: 1133, height: 760 })
+
+  for (const theme of ['light', 'dark', 'textured-gray']) {
+    for (const width of [1133, 360]) {
+      await page.setViewportSize({ width, height: 760 })
+      await open('scene=session&goal=long-objective&background&theme=' + theme)
+      await visibleGoal().waitFor()
+      const header = page.locator('.composer-goal-row')
+      const before = await header.boundingBox()
+      const objective = await page.locator('.composer-goal-objective').getAttribute('title')
+      await page.locator('.composer-goal-summary').click()
+      assert.equal(await page.locator('.composer-goal-objective-full').textContent(), objective)
+      const geometry = await visibleGoal().evaluate(goal => {
+        const row = goal.querySelector('.composer-goal-row')
+        const summary = goal.querySelector('.composer-goal-objective')
+        const full = goal.querySelector('.composer-goal-objective-full')
+        const style = getComputedStyle(summary)
+        return { headerHeight: row.getBoundingClientRect().height, lineHeight: parseFloat(style.lineHeight), summaryHeight: summary.getBoundingClientRect().height, whiteSpace: style.whiteSpace, below: full.getBoundingClientRect().top >= row.getBoundingClientRect().bottom }
+      })
+      assert.equal(geometry.whiteSpace, 'nowrap', '展开后摘要仍保持单行')
+      assert.ok(geometry.summaryHeight <= geometry.lineHeight + 1, '长目标不能撑高摘要')
+      assert.ok(Math.abs(geometry.headerHeight - before.height) <= 1, '展开只增加下方正文，不改变头部高度')
+      assert.equal(geometry.below, true, '完整正文放在头部下方')
+      const details = page.locator('.composer-goal-details')
+      assert.equal(await details.getAttribute('tabindex'), '0')
+      await details.focus()
+      await details.press('End')
+      await page.waitForFunction(() => document.querySelector('.composer-goal-details').scrollTop > 0)
+      assert.equal(await page.locator('.composer-input').isVisible(), true)
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
+      await page.locator('.composer-stack').screenshot({ path: resolve(output, 'goal-detail-' + theme + '-' + width + '.png') })
+    }
+  }
+
+  await page.setViewportSize({ width: 1133, height: 760 })
+  await open('scene=session&goal=paused&background&theme=textured-gray')
+  await visibleGoal().waitFor()
+  const flatButtons = async () => {
+    const styles = await page.locator('.composer-goal [data-slot="button"]').evaluateAll(buttons => buttons.map(button => {
+      const style = getComputedStyle(button)
+      return { name: button.getAttribute('aria-label') || button.textContent, shadow: style.boxShadow, translate: style.translate }
+    }))
+    for (const style of styles) {
+      assert.equal(style.shadow, 'none', style.name + ' 不使用浮雕阴影')
+      assert.equal(style.translate, 'none', style.name + ' 不用按压位移模拟凸起')
+    }
+  }
+  await flatButtons()
+  const resume = page.getByRole('button', { name: '继续目标', exact: true })
+  await resume.hover()
+  await flatButtons()
+  await page.keyboard.press('Tab')
+  await resume.focus()
+  assert.equal(await resume.evaluate(button => getComputedStyle(button).outlineStyle), 'solid')
+  await flatButtons()
+  await resume.hover()
+  await page.mouse.down()
+  await flatButtons()
+  await page.mouse.move(0, 0)
+  await page.mouse.up()
+  await page.getByRole('button', { name: '编辑目标', exact: true }).click()
+  await flatButtons()
+  assert.equal(await page.getByRole('button', { name: '编辑目标', exact: true }).isDisabled(), true)
+  await page.getByRole('button', { name: '保存', exact: true }).hover()
+  await flatButtons()
+  await page.locator('.composer-stack').screenshot({ path: resolve(output, 'goal-flat-textured-gray-editor.png') })
+  await page.getByRole('button', { name: '取消', exact: true }).click()
+  await page.locator('.composer-stack').screenshot({ path: resolve(output, 'goal-flat-textured-gray.png') })
 
   const accents = [...readFileSync(new URL('../src/shared/prefs/store.ts', import.meta.url), 'utf8').match(/export const ACCENTS = \[([^\]]*)\]/)[1].matchAll(/'([^']+)'/g)].map(match => match[1]).concat('custom')
   const themeCases = [['light', 'light'], ['dark', 'dark'], ['century-blue', 'light'], ['textured-gray', 'dark'], ['system', 'light'], ['system', 'dark']]

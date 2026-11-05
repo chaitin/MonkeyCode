@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实输入框、目标快照排序与共享组件夹具。
- * [OUTPUT]: 验证按语言资源渲染的输入框目标模式标签、常驻 Goal 入口、设置阶段无浮条、目标确认后浮条与输入框独立组合、/goal 模式、创建失败恢复、普通聊天隔离、暂停路由及旧快照拒绝；编辑态隐藏重复正文与详情信息，取消恢复原展开状态；所有状态的单行摘要同时保留耗时和紧凑用量且不展示续跑次数，部分用量不冒充确定总量；所有目标都可展开查看完整正文，无验收结果或仅有验收要求时不渲染空详情，有结果后单层展开；受阻或等待说明默认收起，摘要和箭头都可切换，快照与编辑保留展开选择，继续入口始终可用；首页与会话的普通、设计、视频及展开输入框中，Goal 入口、设置中和已启动标记均不分隔专家与设计控件；耗时秒级刷新、分钟边界、快照校准、暂停及完成停止计时。
+ * [OUTPUT]: 验证按语言资源渲染的输入框目标模式标签、常驻 Goal 入口、设置阶段无浮条、目标确认后浮条与输入框独立组合、/goal 模式、创建失败恢复、普通聊天隔离、暂停路由及旧快照拒绝；编辑态隐藏重复正文与详情信息，取消恢复原展开状态；所有状态的单行摘要同时保留耗时和紧凑用量且不展示续跑次数，部分用量不冒充确定总量；所有目标头部摘要保持单行，完整正文在下方展开区显示，无验收结果或仅有验收要求时不渲染空报告，有结果后单层展开；受阻或等待说明默认收起，摘要和箭头都可切换，快照与编辑保留展开选择，继续入口始终可用；首页与会话的普通、设计、视频及展开输入框中，Goal 入口、设置中和已启动标记均不分隔专家与设计控件；耗时秒级刷新、分钟边界、快照校准、暂停及完成停止计时。
  * [POS]: 目标交互回归；不启动模型或模拟前端续跑。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -201,7 +201,7 @@ test('automatic turns do not announce completion and paused goals still allow no
   assert.equal(state.notifications.length, 1, 'ordinary chat continues to notify while the goal is paused')
 })
 
-test('真实目标栏正文不重复，编辑恢复原状态，用量口径与验收折叠正确', async t => {
+test('真实目标栏摘要与下方正文分层，编辑恢复原状态，用量口径与验收折叠正确', async t => {
   const dom = createMarkdownDom()
   const { createRoot } = await import('react-dom/client')
   const loader = createSourceLoader({
@@ -228,7 +228,8 @@ test('真实目标栏正文不重复，编辑恢复原状态，用量口径与�
   assert.equal(container.querySelector('.composer-goal-tokens')!.textContent?.trim(), 'goal.tokensCompact')
   await React.act(async () => container.querySelector<HTMLElement>('.composer-goal-summary')!.click())
   assert.equal(container.querySelector('.composer-goal-summary')!.getAttribute('aria-expanded'), 'true')
-  assert.equal(container.querySelector('.composer-goal-details'), null, '展开目标全文时不渲染空白详情')
+  assert.equal(container.querySelector('.composer-goal-objective-full')!.textContent, goal.objective, '完整目标在下方详情显示')
+  assert.equal(container.querySelector('.composer-goal-report'), null, '没有验收结果不渲染空报告')
   await React.act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="goal.collapse"]')!.click())
   assert.equal(container.querySelector('.composer-goal-summary')!.getAttribute('aria-expanded'), 'false')
   await React.act(async () => root.render(React.createElement(GoalPanel, { goal: { ...goal, requirements_evidence: [{ requirement: '测试通过', result: 'satisfied' }] }, onAction: async () => {} })))
@@ -236,8 +237,10 @@ test('真实目标栏正文不重复，编辑恢复原状态，用量口径与�
   await React.act(async () => container.querySelector<HTMLButtonElement>('.composer-goal-summary')!.click())
   assert.equal(container.querySelector('.composer-goal-summary')!.getAttribute('aria-expanded'), 'true')
   assert.equal(container.querySelector('.composer-goal-objective')!.textContent, goal.objective)
-  assert.equal(count(), 1, '详情不能再复制一段与摘要相同的目标')
-  assert.ok(!container.querySelector('.composer-goal-details')!.textContent!.includes(goal.objective))
+  assert.equal(count(), 2, '摘要与下方全文各一份，报告不重复正文')
+  assert.equal(container.querySelectorAll('.composer-goal-objective-full').length, 1)
+  assert.ok(container.querySelector('.composer-goal-details')!.contains(container.querySelector('.composer-goal-objective-full')))
+  assert.ok(!container.querySelector('.composer-goal-row')!.contains(container.querySelector('.composer-goal-objective-full')))
   await React.act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="goal.edit"]')!.click())
   assert.equal(container.querySelector('.composer-goal-objective'), null)
   const editor = container.querySelector<HTMLTextAreaElement>('textarea[data-slot="textarea"]')!
@@ -248,7 +251,7 @@ test('真实目标栏正文不重复，编辑恢复原状态，用量口径与�
   assert.equal(container.querySelector<HTMLButtonElement>('button[aria-label="goal.collapse"]')!.disabled, true)
   await React.act(async () => [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'common.cancel')!.click())
   assert.equal(container.querySelector('textarea'), null)
-  assert.equal(count(), 1)
+  assert.equal(count(), 2)
   assert.equal(container.querySelector('.composer-goal-objective')!.textContent, goal.objective)
   assert.ok(container.querySelector('.composer-goal-details'), '原本展开的详情在取消后仍展开')
   for (const [uncertain, tokens, key] of [[false, 0, 'goal.tokens'], [false, 219977, 'goal.tokens'], [true, 219977, 'goal.tokensPartial'], [true, 0, 'goal.tokensUnknown']] as const) {
@@ -272,10 +275,11 @@ test('真实目标栏正文不重复，编辑恢复原状态，用量口径与�
   await React.act(async () => root.render(React.createElement(GoalPanel, { goal: { ...goal, final_response: '输出已保存' }, onAction: async () => {} })))
   assert.ok(container.querySelector('button[aria-label="goal.details"]'), '只有输出结果时也能展开')
   await React.act(async () => container.querySelector<HTMLButtonElement>('.composer-goal-summary')!.click())
-  assert.equal(container.querySelector('.composer-goal-full')!.textContent, '输出已保存')
+  assert.equal(container.querySelector('.composer-goal-report .composer-goal-full')!.textContent, '输出已保存')
   const blocked = { ...goal, status: 'blocked', usage_uncertain: true, reason_code: 'usage_unknown', reason: 'Provider usage could not be determined.' }
   await React.act(async () => root.render(React.createElement(GoalPanel, { goal: blocked, onAction: async () => {} })))
-  assert.equal(container.querySelector('.composer-goal-details'), null, '验收结果消失后不保留已展开的空白区域')
+  assert.equal(container.querySelector('.composer-goal-report'), null, '验收结果消失后不保留空报告')
+  assert.equal(container.querySelector('.composer-goal-objective-full')!.textContent, goal.objective, '展开的目标正文不依赖验收结果')
   assert.equal(container.querySelector('.composer-goal-state')!.getAttribute('title'), 'goal.stopReasons.usage_unknown', '收起后仍可查看继续目标前必须核对用量的警告')
   assert.ok(container.querySelector('.composer-goal-state')!.getAttribute('aria-label')!.includes('goal.stopReasons.usage_unknown'))
 })
@@ -445,7 +449,8 @@ test('停止原因和下一步无需验收记录也可展开收起，区分内�
   await React.act(async () => container.querySelector<HTMLButtonElement>('[aria-label="展开目标详情"]')!.click())
   assert.ok(container.querySelector('.composer-goal-notice')!.textContent!.includes(zhCN.goal.stopReasons.usage_unknown))
   assert.ok(container.querySelector('.composer-goal-next-step')!.textContent!.includes(zhCN.goal.nextSteps.inspect))
-  assert.equal(container.querySelector('.composer-goal-details'), null)
+  assert.equal(container.querySelector('.composer-goal-objective-full')!.textContent, snapshot().objective)
+  assert.equal(container.querySelector('.composer-goal-report'), null)
   assert.ok(container.querySelector('[aria-label="收起目标详情"]'))
   const resume = () => [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === translate('goal.resume'))!
   assert.ok(resume(), '恢复入口必须有可见文字，不能只靠播放图标')
