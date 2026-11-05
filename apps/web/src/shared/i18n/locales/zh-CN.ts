@@ -15,7 +15,7 @@ export default {
     label: '目标', start: '设为目标', mode: '目标模式', exitMode: '退出目标模式',
     description: '持续推进，直到达成目标或需要你的决定', placeholder: '描述要达成的结果，以及怎样才算完成…',
     pause: '暂停目标', resume: '继续目标', edit: '编辑目标', clear: '清除目标', clearHint: '结束此目标，保留聊天记录', details: '展开目标详情', collapse: '收起目标详情',
-    elapsed: '累计活动时长', tokenUsage: '目标 Token 用量', tokenBudget: '{{used}} / {{budget}}', tokensCompact: '{{value}} Token', tokens: '目标计量 {{count}} Token', tokensPartial: '已记录 {{count}} Token · 统计未完整', tokensUnknown: 'Token 用量待确认', report: '验收与输出记录',
+    elapsed: '累计活动时长', tokenUsage: '目标 Token 用量', tokenBudget: '{{used}} / {{budget}}', tokensCompact: '{{value}} Token', tokens: '目标计量 {{count}} Token', tokensPartial: '已记录 {{count}} Token · 统计未完整', tokensUnknown: 'Token 用量待确认', requirements: '验收要求', report: '验收与输出记录',
     noAttachments: '目标正文暂不支持附件，请先在普通对话中补充资料。',
     existing: '当前已有目标，请编辑或清除后再创建。', unavailable: '当前会话暂不支持目标。',
     tooLong: '目标正文最多支持 4000 个字符。', changed: '目标已在别处更新，请取消编辑后重新打开。',

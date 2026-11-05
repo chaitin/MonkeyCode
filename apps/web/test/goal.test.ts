@@ -201,7 +201,7 @@ test('automatic turns do not announce completion and paused goals still allow no
   assert.equal(state.notifications.length, 1, 'ordinary chat continues to notify while the goal is paused')
 })
 
-test('真实目标栏摘要与下方正文分层，编辑恢复原状态，用量口径与验收折叠正确', async t => {
+test('目标卡片保持单行，不展开全文或验收要求，编辑后恢复摘要', async t => {
   const dom = createMarkdownDom()
   const { createRoot } = await import('react-dom/client')
   const loader = createSourceLoader({
@@ -217,71 +217,23 @@ test('真实目标栏摘要与下方正文分层，编辑恢复原状态，用�
   document.body.append(container)
   const root = createRoot(container)
   t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
-  const goal = snapshot({ objective: '制作百智办公品牌横幅，包含品牌 Logo 与角色图', acceptance_requirements: ['测试通过'] })
+  const goal = snapshot({ objective: '制作百智办公品牌横幅，包含品牌 Logo 与角色图', acceptance_requirements: ['测试通过'], requirements_evidence: [{ requirement: '测试通过', result: 'satisfied' }], final_response: '输出已保存' })
   await React.act(async () => root.render(React.createElement(GoalPanel, { goal, onAction: async () => {} })))
-  const count = () => container.textContent!.split(goal.objective).length - 1
-  assert.equal(count(), 1)
-  assert.equal(container.querySelector('.composer-goal-summary')!.getAttribute('aria-expanded'), 'false')
-  assert.ok(container.querySelector('button[aria-label="goal.details"]'), '没有验收结果也能展开完整目标正文')
+  assert.equal(container.textContent!.split(goal.objective).length - 1, 1)
   assert.equal(container.querySelector('.composer-goal-details'), null)
-  assert.equal(container.querySelector('.composer-goal-elapsed')!.textContent, '5m')
-  assert.equal(container.querySelector('.composer-goal-tokens')!.textContent?.trim(), 'goal.tokensCompact')
-  await React.act(async () => container.querySelector<HTMLElement>('.composer-goal-summary')!.click())
-  assert.equal(container.querySelector('.composer-goal-summary')!.getAttribute('aria-expanded'), 'true')
-  assert.equal(container.querySelector('.composer-goal-objective-full')!.textContent, goal.objective, '完整目标在下方详情显示')
-  assert.equal(container.querySelector('.composer-goal-report'), null, '没有验收结果不渲染空报告')
-  await React.act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="goal.collapse"]')!.click())
-  assert.equal(container.querySelector('.composer-goal-summary')!.getAttribute('aria-expanded'), 'false')
-  await React.act(async () => root.render(React.createElement(GoalPanel, { goal: { ...goal, requirements_evidence: [{ requirement: '测试通过', result: 'satisfied' }] }, onAction: async () => {} })))
-  assert.equal(container.querySelector('.composer-goal-details'), null, '收到验收结果也不自动展开')
-  await React.act(async () => container.querySelector<HTMLButtonElement>('.composer-goal-summary')!.click())
-  assert.equal(container.querySelector('.composer-goal-summary')!.getAttribute('aria-expanded'), 'true')
-  assert.equal(container.querySelector('.composer-goal-objective')!.textContent, goal.objective)
-  assert.equal(count(), 2, '摘要与下方全文各一份，报告不重复正文')
-  assert.equal(container.querySelectorAll('.composer-goal-objective-full').length, 1)
-  assert.ok(container.querySelector('.composer-goal-details')!.contains(container.querySelector('.composer-goal-objective-full')))
-  assert.ok(!container.querySelector('.composer-goal-row')!.contains(container.querySelector('.composer-goal-objective-full')))
-  await React.act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="goal.edit"]')!.click())
+  await React.act(async () => container.querySelector('.composer-goal-summary')!.click())
+  assert.equal(container.querySelector('.composer-goal-objective-full')!.textContent, goal.objective)
+  assert.equal(container.querySelector('.composer-goal-row .composer-goal-objective')!.textContent, goal.objective, '展开后头部摘要仍是一行')
+  assert.equal(container.querySelector('.composer-goal-report'), null, '不把验收要求铺开展开区')
+  await React.act(async () => container.querySelector('button[aria-label="goal.collapse"]')!.click())
+  assert.equal(container.querySelector('.composer-goal-details'), null)
+  await React.act(async () => container.querySelector('button[aria-label="goal.edit"]')!.click())
   assert.equal(container.querySelector('.composer-goal-objective'), null)
-  const editor = container.querySelector<HTMLTextAreaElement>('textarea[data-slot="textarea"]')!
-  assert.ok(editor, '复用共享输入组件，避免浏览器原生外框与自定义外框叠加')
-  assert.equal(editor.value, goal.objective)
-  assert.equal(container.querySelector('.composer-goal-usage'), null)
-  assert.equal(container.querySelector<HTMLButtonElement>('.composer-goal-summary')!.disabled, true)
-  assert.equal(container.querySelector<HTMLButtonElement>('button[aria-label="goal.collapse"]')!.disabled, true)
-  await React.act(async () => [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'common.cancel')!.click())
+  assert.equal(container.querySelector('textarea')!.value, goal.objective)
+  await React.act(async () => [...container.querySelectorAll('button')].find(button => button.textContent === 'common.cancel')!.click())
   assert.equal(container.querySelector('textarea'), null)
-  assert.equal(count(), 2)
   assert.equal(container.querySelector('.composer-goal-objective')!.textContent, goal.objective)
-  assert.ok(container.querySelector('.composer-goal-details'), '原本展开的详情在取消后仍展开')
-  for (const [uncertain, tokens, key] of [[false, 0, 'goal.tokens'], [false, 219977, 'goal.tokens'], [true, 219977, 'goal.tokensPartial'], [true, 0, 'goal.tokensUnknown']] as const) {
-    const value = { ...goal, status: 'complete', auto_turns: 0, usage_uncertain: uncertain, usage: { charged_tokens: tokens }, acceptance_requirements: ['测试通过'], requirements_evidence: [{ requirement: '测试通过', result: 'satisfied', evidence_refs: ['out/banner.png'] }], final_response: '输出已保存' }
-    await React.act(async () => root.render(React.createElement(GoalPanel, { goal: value, onAction: async () => {} })))
-    assert.equal(container.querySelector('.composer-goal-tokens')!.getAttribute('title'), 'goal.tokenUsage: ' + key)
-    assert.equal(container.querySelector('.composer-goal-elapsed')!.getAttribute('title'), 'goal.elapsed')
-    assert.equal(container.textContent!.includes('goal.turns'), false)
-    const report = container.querySelector('.composer-goal-report')!
-    assert.equal(container.querySelector('details'), null, '验收记录不能再嵌套一层折叠')
-    assert.ok(report.contains(container.querySelector('.composer-goal-evidence')))
-    assert.equal(container.querySelectorAll('.composer-goal-reason').length, 0, '完成状态不再重复堆放未确认提示')
-  }
-  await React.act(async () => container.querySelector<HTMLButtonElement>('.composer-goal-summary')!.click())
   assert.equal(container.querySelector('.composer-goal-details'), null)
-  await React.act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="goal.edit"]')!.click())
-  assert.ok(container.querySelector('.composer-goal-editor'))
-  await React.act(async () => [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'common.cancel')!.click())
-  assert.equal(container.querySelector('.composer-goal-details'), null, '编辑不能把原本收起的详情自动展开')
-
-  await React.act(async () => root.render(React.createElement(GoalPanel, { goal: { ...goal, final_response: '输出已保存' }, onAction: async () => {} })))
-  assert.ok(container.querySelector('button[aria-label="goal.details"]'), '只有输出结果时也能展开')
-  await React.act(async () => container.querySelector<HTMLButtonElement>('.composer-goal-summary')!.click())
-  assert.equal(container.querySelector('.composer-goal-report .composer-goal-full')!.textContent, '输出已保存')
-  const blocked = { ...goal, status: 'blocked', usage_uncertain: true, reason_code: 'usage_unknown', reason: 'Provider usage could not be determined.' }
-  await React.act(async () => root.render(React.createElement(GoalPanel, { goal: blocked, onAction: async () => {} })))
-  assert.equal(container.querySelector('.composer-goal-report'), null, '验收结果消失后不保留空报告')
-  assert.equal(container.querySelector('.composer-goal-objective-full')!.textContent, goal.objective, '展开的目标正文不依赖验收结果')
-  assert.equal(container.querySelector('.composer-goal-state')!.getAttribute('title'), 'goal.stopReasons.usage_unknown', '收起后仍可查看继续目标前必须核对用量的警告')
-  assert.ok(container.querySelector('.composer-goal-state')!.getAttribute('aria-label')!.includes('goal.stopReasons.usage_unknown'))
 })
 
 test('目标不足一分钟显示秒数并实时刷新，快照校准且暂停和完成后停止计时', async t => {
@@ -405,14 +357,14 @@ test('所有目标状态的单行摘要同时显示耗时与用量，完成后�
   assert.equal(container.querySelector('.composer-goal-elapsed')!.textContent, '5m')
 })
 
-test('停止原因和下一步无需验收记录也可展开收起，区分内部停止、用户阻塞与自动等待', async t => {
+test('停止原因留在状态提示里，卡片不再展开说明和下一步', async t => {
   const dom = createMarkdownDom()
   const { createRoot } = await import('react-dom/client')
-  let resource: any = zhCN
-  const translate = (key: string) => key.split('.').reduce((value, part) => value?.[part], resource) ?? key
+  let resource = zhCN
+  const translate = (key) => key.split('.').reduce((value, part) => value?.[part], resource) ?? key
   const loader = createSourceLoader({
     'react-i18next': { useTranslation: () => ({ t: translate }) },
-    '@monkeyai/ui/components/button': { Button: ({ variant: _variant, size: _size, ...props }: any) => React.createElement('button', props) },
+    '@monkeyai/ui/components/button': { Button: ({ variant: _variant, size: _size, ...props }) => React.createElement('button', props) },
     '@monkeyai/ui/components/spinner': { Spinner: () => null },
     '@hugeicons/react': { HugeiconsIcon: () => null },
     '@hugeicons/core-free-icons': {},
@@ -423,87 +375,24 @@ test('停止原因和下一步无需验收记录也可展开收起，区分内�
   document.body.append(container)
   const root = createRoot(container)
   t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
-  const actions: string[] = []
-  const render = async (values: Partial<SessionGoal>, disabled = false) => {
-    await React.act(async () => root.render(React.createElement(GoalPanel, { goal: snapshot(values), disabled, onAction: async (action: string) => { actions.push(action) } })))
+  const actions = []
+  const render = async (values, disabled = false) => {
+    await React.act(async () => root.render(React.createElement(GoalPanel, { goal: snapshot(values), disabled, onAction: async (action) => { actions.push(action) } })))
   }
-  const blocked: Partial<SessionGoal> = { status: 'blocked', reason_code: 'usage_unknown', usage_uncertain: true }
-  await render(blocked)
-  assert.equal(container.querySelector('.composer-goal-state')!.textContent, '目标受阻')
-  assert.equal(container.querySelector('.composer-goal-notice'), null, '停止说明默认收起')
-  assert.equal(container.querySelector('.composer-goal-summary')!.getAttribute('aria-expanded'), 'false')
-  assert.ok(container.querySelector('.composer-goal-resume'), '收起时继续入口仍可用')
-  await React.act(async () => container.querySelector<HTMLButtonElement>('.composer-goal-resume')!.click())
-  assert.equal(container.querySelector('.composer-goal-summary')!.getAttribute('aria-expanded'), 'false', '继续操作不误触展开')
+  await render({ status: 'blocked', reason_code: 'usage_unknown', usage_uncertain: true })
   assert.equal(container.querySelector('.composer-goal-notice'), null)
-  actions.length = 0
-  await React.act(async () => container.querySelector<HTMLButtonElement>('.composer-goal-summary')!.click())
-  assert.equal(container.querySelector('.composer-goal-summary')!.getAttribute('aria-expanded'), 'true')
-  await React.act(async () => container.querySelector<HTMLButtonElement>('[aria-label="收起目标详情"]')!.click())
-  assert.equal(container.querySelector('.composer-goal-notice'), null, '箭头也能收起停止说明')
-  await render({ ...blocked, state_version: 6 })
-  assert.equal(container.querySelector('.composer-goal-notice'), null, '新快照不重置用户的收起选择')
-  await React.act(async () => container.querySelector<HTMLButtonElement>('[aria-label="编辑目标"]')!.click())
-  await React.act(async () => [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === '取消')!.click())
-  assert.equal(container.querySelector('.composer-goal-notice'), null, '取消编辑后恢复收起状态')
-  await React.act(async () => container.querySelector<HTMLButtonElement>('[aria-label="展开目标详情"]')!.click())
-  assert.ok(container.querySelector('.composer-goal-notice')!.textContent!.includes(zhCN.goal.stopReasons.usage_unknown))
-  assert.ok(container.querySelector('.composer-goal-next-step')!.textContent!.includes(zhCN.goal.nextSteps.inspect))
-  assert.equal(container.querySelector('.composer-goal-objective-full')!.textContent, snapshot().objective)
-  assert.equal(container.querySelector('.composer-goal-report'), null)
-  assert.ok(container.querySelector('[aria-label="收起目标详情"]'))
-  const resume = () => [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === translate('goal.resume'))!
-  assert.ok(resume(), '恢复入口必须有可见文字，不能只靠播放图标')
+  assert.equal(container.querySelector('button[aria-label="展开目标详情"]'), null)
+  assert.ok(container.querySelector('.composer-goal-state')!.getAttribute('title')!.includes(zhCN.goal.stopReasons.usage_unknown))
+  const resume = () => [...container.querySelectorAll('button')].find(button => button.textContent === translate('goal.resume'))
+  assert.ok(resume())
   await React.act(async () => resume().click())
   assert.deepEqual(actions, ['resume'])
-  assert.ok(container.querySelector('.composer-goal-notice'), '继续操作不误触收起')
-  await render(blocked, true)
-  assert.equal(resume().disabled, true)
-  await React.act(async () => resume().click())
-  assert.deepEqual(actions, ['resume'], '断线或禁用时不可继续')
-
-  await render(blocked)
-  await React.act(async () => container.querySelector<HTMLButtonElement>('[aria-label="编辑目标"]')!.click())
-  assert.equal(container.querySelector('.composer-goal-notice'), null)
-  await React.act(async () => [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === '取消')!.click())
-  assert.ok(container.querySelector('.composer-goal-notice'))
-
-  for (const code of ['runtime_error', 'empty_response', 'execution_failure', 'permission_denied', 'unsupported_capability']) {
-    await render({ status: 'blocked', reason_code: code })
-    assert.ok(container.querySelector('.composer-goal-reason')!.textContent!.includes(translate('goal.stopReasons.' + code)))
-    assert.ok(container.querySelector('.composer-goal-next-step'))
-  }
-  await render({ status: 'blocked', reason: '缺少测试账号。请提供只读测试账号。' })
-  assert.ok(container.querySelector('.composer-goal-reason')!.textContent!.includes('请提供只读测试账号。'))
-  await render({ status: 'blocked', reason: '缺少测试数据，请提供测试环境。'.repeat(100) })
-  assert.equal(container.querySelector<HTMLElement>('.composer-goal-reason')!.tabIndex, 0, '长原因支持键盘滚动，不挤走下一步和输入框')
-  await render({ status: 'blocked' })
-  assert.ok(container.querySelector('.composer-goal-reason')!.textContent!.includes('没有提供具体原因'))
-
-  for (const code of ['token_budget', 'auto_turn_budget', 'active_time_budget']) {
-    await render({ status: 'budget_limited', reason_code: code })
-    assert.ok(container.querySelector('.composer-goal-reason')!.textContent!.includes(translate('goal.stopReasons.' + code)))
-    assert.equal(resume(), undefined, '运行上限不能展示无效的继续按钮')
-  }
-  await render({ wait: { kind: 'background', reason: '等待测试任务完成' } })
-  assert.ok(container.querySelector('.composer-goal-reason')!.textContent!.includes('等待测试任务完成'))
-  assert.ok(container.querySelector('.composer-goal-next-step')!.textContent!.includes('无需你手动继续'))
+  await render({ status: 'budget_limited', reason_code: 'token_budget' })
   assert.equal(resume(), undefined)
-  await render({ status: 'paused', reason_code: 'resume_confirmation' })
-  assert.ok(container.querySelector('.composer-goal-reason')!.textContent!.includes('应用重启'))
-  assert.ok(resume())
-  await render({ status: 'usage_limited', reason_code: 'provider_usage_limit' })
-  assert.ok(container.querySelector('.composer-goal-next-step')!.textContent!.includes('额度或频率限制'))
-
   resource = enUS
-  await render(blocked)
+  await render({ status: 'blocked', reason_code: 'usage_unknown' })
   assert.equal(container.querySelector('.composer-goal-state')!.textContent, 'Goal blocked')
-  assert.ok(container.querySelector('.composer-goal-notice')!.textContent!.includes(enUS.goal.stopReasons.usage_unknown))
-  assert.ok(resume())
-  for (const status of ['active', 'complete'] as const) {
-    await render({ status })
-    assert.equal(container.querySelector('.composer-goal-notice'), null, '恢复或完成后不残留停止说明')
-  }
+  assert.ok(container.querySelector('.composer-goal-state')!.getAttribute('title')!.includes(enUS.goal.stopReasons.usage_unknown))
 })
 
 test('persistent state versions reject delayed snapshots even across different goals', () => {

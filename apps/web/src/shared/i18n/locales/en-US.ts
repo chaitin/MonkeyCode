@@ -18,7 +18,7 @@ export default {
     label: 'Goal', start: 'Set a goal', mode: 'Goal', exitMode: 'Exit Goal mode',
     description: 'Keep working until the goal is met or your input is needed', placeholder: 'Describe the outcome and what counts as done…',
     pause: 'Pause goal', resume: 'Resume goal', edit: 'Edit goal', clear: 'Clear goal', clearHint: 'End this goal and keep the chat', details: 'Show goal details', collapse: 'Hide goal details',
-    elapsed: 'Total active time', tokenUsage: 'Goal token usage', tokenBudget: '{{used}} / {{budget}}', tokensCompact: '{{value}} tokens', tokens: '{{count}} goal-metered tokens', tokensPartial: '{{count}} tokens recorded · usage incomplete', tokensUnknown: 'Token usage unconfirmed', report: 'Acceptance and output details',
+    elapsed: 'Total active time', tokenUsage: 'Goal token usage', tokenBudget: '{{used}} / {{budget}}', tokensCompact: '{{value}} tokens', tokens: '{{count}} goal-metered tokens', tokensPartial: '{{count}} tokens recorded · usage incomplete', tokensUnknown: 'Token usage unconfirmed', requirements: 'Acceptance', report: 'Acceptance and output details',
     noAttachments: 'Goal text does not support attachments yet. Add context in the regular chat first.',
     existing: 'A goal already exists. Edit or clear it before creating another.', unavailable: 'Goals are not available in this chat.',
     tooLong: 'Goal text supports up to 4000 characters.', changed: 'This goal changed elsewhere. Cancel editing and reopen it.',

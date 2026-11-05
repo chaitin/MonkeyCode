@@ -389,6 +389,17 @@
   box-shadow: var(--emboss-inset-sm);
 }
 
+/* 目标编辑直接写在卡片上，不套输入槽的凹槽。 */
+:root[data-theme='textured-gray'] .composer-goal .composer-goal-editor,
+:root[data-theme='textured-gray'] .composer-goal .composer-goal-editor:is(:hover, :focus, :focus-visible){
+  border-color: transparent;
+  border-radius: 0;
+  padding-inline: 0;
+  background: transparent;
+  box-shadow: none;
+  color: inherit;
+}
+
 /* 目标背板与输入框并列，不能继承外壳按钮的凸起；各交互态保持平面。 */
 :root[data-theme='textured-gray'] .conversation-composer .composer-goal button[data-slot='button'],
 :root[data-theme='textured-gray'] .conversation-composer .composer-goal button[data-slot='button']:is(:hover, :active, :focus-visible, :disabled),
@@ -469,8 +480,8 @@
    资源选择搜索的内层输入显式排除，边框、底色与焦点由搜索外壳绘制。 */
 :root[data-theme='century-blue'] [data-slot='input']:not(.design-browser-address):not(.workspace-address):not(:where(.capability-search *)),
 :root[data-theme='textured-gray'] [data-slot='input']:not(.design-browser-address):not(.workspace-address):not(:where(.capability-search *)),
-:root[data-theme='century-blue'] [data-slot='textarea'],
-:root[data-theme='textured-gray'] [data-slot='textarea'],
+:root[data-theme='century-blue'] [data-slot='textarea']:not(.composer-goal-editor),
+:root[data-theme='textured-gray'] [data-slot='textarea']:not(.composer-goal-editor),
 :root[data-theme='century-blue'] [data-slot='select-trigger'],
 :root[data-theme='textured-gray'] [data-slot='select-trigger']{
   border-color: transparent;

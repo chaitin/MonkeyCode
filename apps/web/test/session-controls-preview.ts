@@ -242,7 +242,7 @@ if (scene === 'home' || scene === 'session' || scene === 'session-creation' || s
     })
     if (params.get('goal') === 'paused') view.goal = { ...newGoal('完成登录流程重构，并确保现有测试全部通过'), status: 'paused', active_seconds: 540, auto_turns: 3 }
     if (params.get('goal') === 'long-objective') view.goal = {
-      ...newGoal('完成登录流程重构，并确保现有测试全部通过\n\n验收要求：\n' + Array.from({ length: 18 }, (_, index) => (index + 1) + '. 保留现有权限校验，覆盖登录、退出、令牌刷新及错误提示，记录测试步骤与结果。').join('\n')),
+      ...newGoal('完成登录流程重构，并确保现有测试全部通过。保留现有权限校验，覆盖登录、退出和令牌刷新。记录每一步测试结果，确认旧入口不再可用，错误提示仍然清楚。\n\n验收要求：\n' + Array.from({ length: 18 }, (_, index) => (index + 1) + '. 保留现有权限校验，覆盖登录、退出、令牌刷新及错误提示，记录测试步骤与结果。').join('\n') + '\n输出一份测试记录，并写入项目。'),
       status: 'paused', active_seconds: 540,
     }
     if (params.get('goal') === 'blocked-long') view.goal = {
