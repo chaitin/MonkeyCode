@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 node:test、assert、page 与浏览器快照契约。
- * [OUTPUT]: 验证元素引用、页面边界、暂停恢复和文档替换的回归行为。
+ * [OUTPUT]: 验证元素引用、页面边界、暂停恢复、文档替换与截图重试的回归行为。
  * [POS]: 页面执行器的单元测试；注入 CDP 替身，验证输入前的身份与状态检查。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -21,6 +21,7 @@ function fixture() {
       if (method === 'Page.createIsolatedWorld') return { executionContextId: 1 } as T
       if (method.startsWith('Accessibility.get')) return { nodes: [node()] } as T
       if (method === 'DOMSnapshot.captureSnapshot') return { strings: [], documents: [] } as T
+      if (method === 'Page.captureScreenshot') return { data: 'image' } as T
       if (method === 'DOM.resolveNode') return { object: { objectId: 'object' } } as T
       if (method === 'Runtime.callFunctionOn') return { result: { value: { x: 10, y: 10, valid: true, editable: false, type: '' } } } as T
       return {} as T
@@ -90,6 +91,87 @@ test('a local takeover during resume stays effective after a delayed page query'
   f.controller.pause()
   release(); await failure
   assert.equal(f.controller.state, 'paused')
+})
+
+test('screenshots do not require an element snapshot', async () => {
+  const f = fixture()
+  assert.deepEqual((await f.execute('browser_screenshot', { tabId: 'tab' })).image, { data: 'image', mimeType: 'image/jpeg' })
+})
+
+test('a screenshot retries a changed document without reviving old element references', async () => {
+  const f = fixture(), send = f.cdp.send.bind(f.cdp)
+  const observed = (await f.execute('browser_snapshot', { tabId: 'tab' })).data as BrowserSnapshot
+  let captures = 0
+  f.cdp.send = async <T>(tabId: number, method: string, params?: Record<string, unknown>, sessionId?: string) => {
+    if (method === 'Page.captureScreenshot') {
+      if (++captures === 1) f.controller.frameChanged()
+      return { data: 'image-' + captures } as T
+    }
+    return send<T>(tabId, method, params, sessionId)
+  }
+  const result = await f.execute('browser_screenshot', { tabId: 'tab' })
+  assert.equal(result.image?.data, 'image-2')
+  assert.equal(captures, 2)
+  await assert.rejects(f.execute('browser_click', { tabId: 'tab', snapshotId: observed.snapshotId, ref: 'e1' }), /stale_ref/)
+  assert.equal(f.calls.filter(call => call.method.startsWith('Input.')).length, 0)
+})
+
+test('a screenshot detects a committed navigation before its event arrives', async () => {
+  const f = fixture(), send = f.cdp.send.bind(f.cdp)
+  let captures = 0, loaderId = 'loader'
+  f.cdp.send = async <T>(tabId: number, method: string, params?: Record<string, unknown>, sessionId?: string) => {
+    if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'main', url: 'https://example.com/', loaderId } } } as T
+    if (method === 'Page.captureScreenshot') { captures++; loaderId = 'new-loader'; return { data: 'image-' + captures } as T }
+    return send<T>(tabId, method, params, sessionId)
+  }
+  const result = await f.execute('browser_screenshot', { tabId: 'tab' })
+  assert.equal(result.image?.data, 'image-2')
+  assert.equal(result.page?.documentVersion, (await f.controller.page()).documentVersion)
+  assert.equal(captures, 2)
+})
+
+test('a screenshot stops after three captures of a continuously changing page', async () => {
+  const f = fixture(), send = f.cdp.send.bind(f.cdp)
+  let captures = 0
+  f.cdp.send = async <T>(tabId: number, method: string, params?: Record<string, unknown>, sessionId?: string) => {
+    if (method === 'Page.captureScreenshot') { captures++; f.controller.frameChanged(); return { data: 'image' } as T }
+    return send<T>(tabId, method, params, sessionId)
+  }
+  await assert.rejects(f.execute('browser_screenshot', { tabId: 'tab' }), /stale_ref/)
+  assert.equal(captures, 3)
+})
+
+for (const reason of ['paused', 'cancelled', 'grant_expired', 'stale_grant', 'origin_not_granted'] as const) {
+  test('screenshot retries never bypass ' + reason, async () => {
+    const f = fixture(), send = f.cdp.send.bind(f.cdp), abort = new AbortController()
+    let captures = 0
+    f.cdp.send = async <T>(tabId: number, method: string, params?: Record<string, unknown>, sessionId?: string) => {
+      if (method === 'Page.captureScreenshot') {
+        captures++
+        f.controller.frameChanged()
+        if (reason === 'paused') f.controller.pause()
+        if (reason === 'cancelled') abort.abort()
+        if (reason === 'grant_expired') f.grant.expiresAt = Date.now() - 1
+        if (reason === 'stale_grant') f.grant.revision++
+        if (reason === 'origin_not_granted') f.documentChangedBeforeEvent()
+        return { data: 'image' } as T
+      }
+      return send<T>(tabId, method, params, sessionId)
+    }
+    await assert.rejects(f.controller.execute('browser_screenshot', { tabId: 'tab' }, 1, Date.now() + 1000, abort.signal), new RegExp(reason))
+    assert.equal(captures, 1)
+  })
+}
+
+test('oversized screenshots fail without retrying', async () => {
+  const f = fixture(), send = f.cdp.send.bind(f.cdp)
+  let captures = 0
+  f.cdp.send = async <T>(tabId: number, method: string, params?: Record<string, unknown>, sessionId?: string) => {
+    if (method === 'Page.captureScreenshot') { captures++; return { data: 'x'.repeat(3 * 1024 * 1024) } as T }
+    return send<T>(tabId, method, params, sessionId)
+  }
+  await assert.rejects(f.execute('browser_screenshot', { tabId: 'tab' }), /screenshot_too_large/)
+  assert.equal(captures, 1)
 })
 
 test('waiting for the main document survives a document replacement without reusing an old frame handle', async () => {

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 node:test、assert 与 protocol/browser 的参数、分块和能力协商函数。
- * [OUTPUT]: 验证工具参数边界、搜索/下载准确参数及标签页 ID 来源指引、脚本调用、URL、消息分块和协议兼容；Agent 无浏览器面板参数或控制工具。
+ * [OUTPUT]: 验证工具参数边界、等待条件与截图恢复、搜索/下载准确参数及标签页 ID 来源指引、脚本调用、URL、消息分块和协议兼容；Agent 无浏览器面板参数或控制工具。
  * [POS]: 扩展使用的共享协议回归测试；不连接浏览器或桌面宿主。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -88,6 +88,40 @@ test('标签页说明将返回的 id 映射到必填 tabId，下载不猜默认�
   assert.match(download.description, /use browser_downloads to wait for completion and obtain the local path/)
   assert.throws(() => parseBrowserTool(download.name, { url: 'https://example.com/logo.png' }), /invalid_browser_arguments/)
   assert.throws(() => parseBrowserTool(download.name, { tabId: 't1', url: 'https://example.com/logo.png', filename: '/tmp/logo.png' }), /invalid_browser_arguments/)
+})
+
+test('等待摘要明确必填条件，超时不能代替条件且文字和网址必须指定目标', () => {
+  const tool = BROWSER_TOOLS.find(tool => tool.name === 'browser_wait')!
+  assert.deepEqual(tool.inputSchema.required, ['tabId', 'condition'])
+  assert.equal(tool.inputSchema.additionalProperties, false)
+  assert.match(tool.description, /Requires tabId and condition/)
+  assert.ok(tool.description.includes('{ tabId: tab.id, condition: "ready", timeoutMs: 3000 }'))
+  assert.match(tool.description, /text and url also require value/)
+  assert.match(tool.description, /timeoutMs is a maximum wait, not a sleep duration/)
+  assert.match(tool.description, /do not ignore invalid input/)
+  assert.match(tool.inputSchema.properties.condition.description ?? '', /Required/)
+  for (const args of [
+    { tabId: 't1', condition: 'ready', timeoutMs: 3000 },
+    { tabId: 't1', condition: 'text', value: 'Welcome' },
+    { tabId: 't1', condition: 'url', value: '/home' },
+  ]) assert.deepEqual(parseBrowserTool(tool.name, args).args, args)
+  for (const args of [
+    { tabId: 't1', timeoutMs: 3000 },
+    { tabId: 't1', condition: 'text' },
+    { tabId: 't1', condition: 'url' },
+    { tabId: 't1', condition: 'sleep', timeoutMs: 3000 },
+  ]) assert.throws(() => parseBrowserTool(tool.name, args), /invalid_browser_arguments/)
+})
+
+test('截图摘要明确无需元素引用，状态过期只重试观察而不重放成功操作', () => {
+  const tool = BROWSER_TOOLS.find(tool => tool.name === 'browser_screenshot')!
+  assert.deepEqual(tool.inputSchema.required, ['tabId'])
+  assert.deepEqual(Object.keys(tool.inputSchema.properties), ['tabId'])
+  assert.match(tool.description, /No element snapshot is required/)
+  assert.match(tool.description, /stale_ref/)
+  assert.match(tool.description, /browser_snapshot/)
+  assert.match(tool.description, /retry only the screenshot/)
+  assert.match(tool.description, /do not replay successful navigation or input/)
 })
 
 test('原生桥接与扩展、桌面使用同一协议版本', () => {
