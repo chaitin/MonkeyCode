@@ -640,6 +640,16 @@ node tests/manual/probe-acp.mjs
 38. **鸿蒙图标复用现有 SVG 适配**。Lucide 使用 `react-native-svg`，由现有 Metro / RNOH 配置解析到鸿蒙实现；不再通过 `fontResourceByFontFamily` 注册图标字体。
 39. **Metro 要逐个导入 Lucide 图标**。使用公开的 `lucide-react-native/icons/<name>` 子路径，避免通过整库入口拉入所有图标。HeroUI 的图标槽位通过 children 使用同一组件，保留搜索、清空和列表项原有行为。
 
+40. **鸿蒙扫码别用 cameraPicker 自己识别，直接用 ScanKit**。最初实现绕开了 `@kit.ScanKit`，理由是「ScanKit 是闭源 Kit，OpenHarmony SDK 里没有声明，编译不过」。这个判断是错的：工具链的 `sdk/default/hms/ets/kits/@kit.ScanKit.d.ts` 存在，起始版本 4.1.0(11) 也被 `compatibleSdkVersion 6.0.0(20)` 覆盖。而 `scanBarcode.startScanForResult` 的 API 文档第一句就是「系统级相机权限已预授予，**不需要再申请相机权限**」，识别、对焦、闪光灯、相册选图全由系统页处理，返回 `originalValue` 即二维码原文。绕开它的代价是自己拼「拍照 → 解码 → jsQR」三段各有静默失败点，见下面第 41 条。
+
+41. **cameraPicker + Image Kit + jsQR 这条兜底链有三处静默失败**（现在只在 ScanKit 不可用的设备上才会走到）。`MonkeyQrScannerTurboModule` 里三处各有一个坑，叠起来的表现就是「拍完照片回到界面，没有任何反应」：
+    - **解码路径不能传 `resultUri`。** `image.createImageSource(uri)` 的 API 文档写的是「图片路径，当前仅支持应用沙箱路径」，示例是 `context.filesDir + "/test.jpg"`。而 `picker` 返回的 `resultUri`（也就等于我们传进去的 `saveUri`）是 `file://<bundle>/data/storage/...` 形式，传给 `createImageSource` 会返回 `undefined` 而不是抛错，紧接着 `source.createPixelMap` 就抛异常。我们自己知道落盘路径，直接用沙盒路径解码，不要绕回 uri。
+    - **行跨距不能照抄 `ImageInfo.stride`。** `readPixelsToBuffer` 的文档写明「缓冲区内像素的格式与 PixelMap 相同，**不包含内存对齐填充字节**」，缓冲区大小取 `getPixelBytesNumber()`；而 `ImageInfo.stride` 是 PixelMap 内部布局的行跨距，可能带行末填充。把带填充的 stride 交给 JS、缓冲区里却是紧密数据，JS 按行切一遍就把每一行都错位，二维码整体歪斜，jsQR 一个都解不出来。用真实位图复现过：紧密数据 + `stride = width*4+16` → `null`；正确 stride → 解出内容。稳妥写法是用 `getPixelBytesNumber()` 与 `getBytesNumberPerRow()` 的数值关系判定实际布局，两种都能交对。
+    - **失败不能被吞成「用户取消」。** 原生原来把「拍照失败」「读不出像素」「jsQR 解不出来」全部 `resolve(null)`，而界面把 `null` 当成用户主动取消，于是直接 `return`——不报错、不提示、不留日志。现在原生按 `decode_failed` / `picker_failed` / `camera_denied` 分别 reject，JS 侧 `decodeFrame` 返回 `null` 时抛 `QR_NOT_FOUND`，界面才能区分「取消」「没对准」和「真失败」。
+    - 附带两点：拍照原图是 12MP 量级，原样送到 JS 是几十 MB 并且 jsQR 全图扫描很慢，解码时按最长边 1280 降采样；jsQR 本身对 90°/180°/270° 旋转都能解（实测三种都能出结果），不需要为 EXIF 方向额外补旋转。
+
+42. **「暂时无法打开相机」这条文案会骗人**。界面把 `qrFailureCode` 认不出的错误统一落到 `QR_UNAVAILABLE`，文案却是「暂时无法打开相机」。于是「拍照没完成」「像素读不出来」都显示成打不开相机，而相机明明已经开了。现在 `picker_failed` / `decode_failed` 归到 `QR_SCAN_FAILED`（提示「这次没能读出二维码，请再试一次」），`QR_NOT_FOUND` 单独一档（提示放正靠近重拍），`QR_UNAVAILABLE` 只留给「本端根本没有扫码实现」。
+
 ---
 
 ## 10. 客户端信息上报（App → 控制面）

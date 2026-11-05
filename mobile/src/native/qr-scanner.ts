@@ -1,16 +1,18 @@
 /**
- * [INPUT]: 依赖三端各自的 MonkeyQrScanner 原生模块；鸿蒙侧还用 jsQR 解码像素帧。
+ * [INPUT]: 依赖三端各自的 MonkeyQrScanner 原生模块；鸿蒙兜底路径还用 jsQR 解码像素帧。
  *          Android: android/app/.../QrScannerModule.kt  → CameraX + ML Kit，返回字符串
  *          iOS: ios/MonkeyQrScanner/...                 → AVFoundation + Vision，返回字符串
- *          鸿蒙: harmony/entry/src/main/ets/qrscanner/  → 系统相机拍照，返回 RGBA 帧
+ *          鸿蒙: harmony/entry/src/main/ets/qrscanner/  → ScanKit 系统扫码页返回字符串，
+ *                ScanKit 不可用时退回系统相机拍照返回 RGBA 帧
  * [OUTPUT]: 提供 scan(): Promise<string | null>，null 表示用户取消。
  * [POS]: 扫码的平台边界；配对流程只消费字符串，不关心相机怎么实现。
  * [PROTOCOL]:
  *   1. 相机不是配对的前置条件：深链与手工粘贴都能完成同一件事，
  *      所以模块缺失或权限被拒时只抛可识别的错误，不阻断界面。
- *   2. 鸿蒙没有跨端可用的实时扫码 Kit（ScanKit 是闭源 Kit，OpenHarmony SDK 里没有），
- *      改为「系统相机拍照 → 原生读 RGBA → jsQR 解码」。因此鸿蒙分支的模块
- *      返回的是像素帧而不是字符串，形状差异只在这一层收敛。
+ *   2. 鸿蒙主路径是 ScanKit 的 scanBarcode.startScanForResult：系统扫码页的相机权限
+ *      预授予，我们既不申请 CAMERA 也不自绘预览，返回值就是二维码原文。只有 ScanKit
+ *      不可用（非 HMS 设备）时才退回「系统相机拍照 → 原生读 RGBA → jsQR 解码」，
+ *      所以本文件仍要处理像素帧这一种形状。
  */
 
 import jsQR from 'jsqr';
@@ -20,6 +22,16 @@ import { NativeModules, PermissionsAndroid, Platform } from 'react-native';
 export const QR_CAMERA_DENIED = 'camera_denied';
 /** 平台没有扫码实现：界面隐藏扫码入口或降级为粘贴。 */
 export const QR_UNAVAILABLE = 'qr_scanner_unavailable';
+/**
+ * 拍到了照片但里面没有二维码。
+ *
+ * 与「用户取消」必须分开：取消是用户自己退出，界面不该报错；
+ * 拍到了却解不出来是操作问题，要提示用户对准重试。
+ * 早先两种情况都返回 null，表现成「拍完照片什么都没发生」。
+ */
+export const QR_NOT_FOUND = 'qr_not_found';
+/** 拍照成功但读不出像素（解码失败）：属于实现/环境问题，提示重试。 */
+export const QR_SCAN_FAILED = 'scan_failed';
 
 /** 鸿蒙原生返回的像素帧；stride 可能大于 width*4。 */
 interface QrFrame {
@@ -60,7 +72,12 @@ export async function scanQr(): Promise<string | null> {
   const value = await found.scan();
   if (typeof value === 'string' || value === null) return value;
   // Platform.OS 的类型里没有 'harmony'（RNOH 才有），先取成字符串再比较。
-  if (String(Platform.OS) === 'harmony') return decodeFrame(value);
+  if (String(Platform.OS) === 'harmony') {
+    const decoded = decodeFrame(value);
+    // 帧拿到了却解不出码：这是「没对准/太模糊」，不能当成用户取消。
+    if (decoded === null) throw new Error(QR_NOT_FOUND);
+    return decoded;
+  }
   throw new Error(`${QR_UNAVAILABLE}:${Platform.OS}`);
 }
 
@@ -93,7 +110,12 @@ export function decodeFrame(frame: QrFrame): string | null {
   return jsQR(pixels, width, height)?.data ?? null;
 }
 
-/** 把原生错误归一成两个可判断的原因。 */
+/**
+ * 把原生错误归一成可判断的几个原因。
+ *
+ * 原生（鸿蒙）用 `decode_failed:...` / `picker_failed` / `camera_denied`
+ * 表达不同失败，这里只暴露界面需要区分的三档：权限、没扫到码、其他失败。
+ */
 export function qrFailureCode(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);
   const code =
@@ -102,6 +124,17 @@ export function qrFailureCode(error: unknown): string {
       : undefined;
   if (code === QR_CAMERA_DENIED || message.includes(QR_CAMERA_DENIED))
     return QR_CAMERA_DENIED;
+  if (message.includes(QR_NOT_FOUND)) return QR_NOT_FOUND;
+  /*
+    picker_failed 是「拍照没完成」，不是「打不开相机」——早先它落到
+    QR_UNAVAILABLE，界面显示「暂时无法打开相机」，而相机其实已经开了。
+  */
+  if (
+    message.startsWith('decode_failed') ||
+    message.includes('picker_failed') ||
+    code === QR_SCAN_FAILED
+  )
+    return QR_SCAN_FAILED;
   return QR_UNAVAILABLE;
 }
 

@@ -3,7 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { Icon } from '../ui/Icon';
 import { parsePairPayload, type PairPayload } from '../lib/qr-payload';
-import { qrFailureCode, QR_CAMERA_DENIED, scanQr } from '../native/qr-scanner';
+import { qrFailureCode, QR_CAMERA_DENIED, QR_NOT_FOUND, QR_SCAN_FAILED, scanQr } from '../native/qr-scanner';
 import { SettingsButton } from '../ui/settings/controls';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 import type { Theme } from '../ui/theme';
@@ -49,11 +49,16 @@ export function ScanLoginButton({
       onPairing?.(payload);
     } catch (reason) {
       if (!mounted.current) return;
-      setError(
-        qrFailureCode(reason) === QR_CAMERA_DENIED
-          ? '请在系统设置中允许访问相机，或使用系统相机扫描登录二维码。'
-          : '暂时无法打开相机，请重试或使用系统相机扫描登录二维码。',
-      );
+      const code = qrFailureCode(reason);
+      if (code === QR_CAMERA_DENIED) {
+        setError('请在系统设置中允许访问相机，或使用系统相机扫描登录二维码。');
+      } else if (code === QR_NOT_FOUND) {
+        setError('没识别到二维码。请把二维码放正、靠近一点再拍一次。');
+      } else if (code === QR_SCAN_FAILED) {
+        setError('这次没能读出二维码，请再试一次。');
+      } else {
+        setError('本机没有可用的扫码能力，请用系统相机扫描，或长按填入服务器地址。');
+      }
     } finally {
       inFlight.current = false;
       if (mounted.current) setScanning(false);
