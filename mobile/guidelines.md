@@ -13,6 +13,7 @@
 - `src/components/TaskHomeContent.tsx`、`src/lib/task-home.ts`：新对话首页 Logo、主标题和说明保持左对齐，整体在顶栏与下方近期／推荐内容之间的剩余区域垂直居中，空间不足时保留自然高度并可滚动；顶栏使用系统语言对应的应用名，设备选择放在输入卡片上方。主标题在 JS 运行时启动时随机选一次；近期任务只取未归档且未读或三小时内更新的任务，未读优先、最多五条，直接打开原会话并保留新建草稿；没有近期任务时展示本地配图推荐，推荐填入草稿后聚焦原生输入框并展开输入区，不自动创建或发送。输入展开时保留近期任务，仅隐藏推荐。
 - `src/store/task-reads.ts`：按服务器、账号和执行设备保存本地已读游标；首次使用建立基线，不把全部历史标成未读；只有前台可见且已载入的对话推进游标，后台与被二级页覆盖的对话不能消除未读。
 - `android/`、`ios/`、`harmony/`：原生实现；鸿蒙自有 TurboModule、手动链接和 headerblur 副本不可被模板覆盖。
+- `patches/react-native-screens@4.17.1.patch`：保留 Android 卸载过渡队列，并在 iOS `RNSScreenView.invalidate` 移除 sheet 滚动监听后清空引用，使重复清理安全；真机切换设备关闭面板时曾触发重复移除 `bounds` KVO 的 `NSRangeException`。升级依赖时核对原生清理语义，修改补丁后同步锁文件并重编原生包。
 - `src/ui/settings/`、`src/ui/app-design.tsx`：共用 HeroUI Native 组件与页面主题作用域；覆盖对话、新建任务、抽屉、工作区和设置。原生依赖版本必须和 RNOH 0.84 移植包对齐，见 README。React Bits 风格效果使用原生 Reanimated，不引入 DOM。
 - `src/ui/native-navigation.ts`：空白新建与任务对话共用一个主页面；切换任务仅更新参数，设置及其二级页、工作区保留原生 push/pop 和返回手势；独立账号管理通过 `returnTo` 区分登录根页，直接返回进入前的对话；设置不展示账号资料和切换账号入口。
 - `src/components/ConversationDrawer.tsx`、`TaskSidebar.tsx`：侧栏打底、对话浮层使用原生水平手势与 Reanimated 跟手，等比缩至 90% 高度；`drawer-motion.ts` 统一指数曲线与设备策略，仅 iPhone 通过 `ConversationBlur.tsx` 和本地 `MonkeyConversationBlur` 连续模糊至 10%，其他平台不透明度从 100% 降至 30%；输入区和二级页不接管；页面、草稿与侧栏列表保持挂载，开合不触发数据刷新；侧栏本体共享横向收回手势，搜索编辑区使用原生手势边界；`drawer-gesture.tsx` 将手势作用域共享到独立主页面，表格、代码块和输入区在 UI 线程声明触摸归属，父级在激活前拒绝这些手势，不能只依赖跨原生手势域的等待关系；设备 sheet 保持侧栏展开；切换任务先在消息区绘制 loading，布局确认后选择目标并收起，数据可以后台加载，但消息区必须等收起动画完成后才挂载渲染；现有任务之间切换保留标题栏和原生输入框，仅重建消息区，草稿、附件与异步回调按任务隔离；设置等二级导航等浮层回位完成后执行。鸿蒙独立 Surface 复用侧栏内容与 Modal 宿主，通过共享进度同步对话透明度，关闭或卸载时复原。
@@ -41,6 +42,8 @@
 ## 构建约束
 
 iOS 模拟器也保留正常本地签名；不要设置 `CODE_SIGNING_ALLOWED=NO`，否则缺少模拟器的应用标识 entitlement，系统密钥库返回 -34018，已有凭据无法读取且登录无法保存。模拟器使用 `CODE_SIGN_IDENTITY=-` 即可本地签名，不需要发行证书。
+
+iOS `Info.plist` 以布尔值 `ITSAppUsesNonExemptEncryption = NO` 声明当前豁免加密用途；引入其他加密实现时重新核对。Release／Archive 最终产物必须保留此字段，不能只改源码或已上传构建的说明。
 
 独立 pnpm 10 锁文件与补丁；根 workspace 不收录 mobile。不得复制凭据、依赖、缓存或旧包。
 Android Gradle 需要顶层 codegen 与 hermes-compiler，显式开发依赖不可作为“传递依赖重复”删除。

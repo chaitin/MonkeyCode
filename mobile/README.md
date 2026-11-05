@@ -78,6 +78,9 @@ React Bits 的 Web 组件依赖 DOM，未直接引入 RN。`ActivityText` 参考
 `@react-native-ohos/react-native-worklets@1.1.0-beta.1`；手势与 SVG 也使用相同 RN 基线的移植包。
 鸿蒙包仍为 beta，JS 打包成功不代表原生动画和手势已通过真机验收。
 
+`react-native-screens@4.17.1` 的本地补丁也修复 iOS sheet 重复清理：移除 `bounds` KVO 后清空滚动视图引用，
+避免切换设备并关闭面板时重复移除监听导致 `NSRangeException` 闪退。修改补丁需同步 pnpm 锁文件并重编原生应用。
+
 首次更新后需重新构建原生应用，不能只刷新 Metro。iOS 先运行 `pod install`；
 鸿蒙执行 `node scripts/rn.mjs link-harmony` 后在 `harmony` 目录运行 `ohpm install --all`，
 再通过既有构建入口出包。保留现有 SDK 与 Worklets 的 overrides，避免重复引入不同版本的原生运行时。
@@ -152,6 +155,11 @@ iOS 支持登录页填写的 HTTP 服务器，不需要预设域名或 IP 白名
 `Info.plist` 使用 `NSAllowsArbitraryLoads`；不要同时添加 `NSAllowsLocalNetworking`
 等细分 ATS 例外，否则 iOS 会忽略全局放行，导致 HTTP 请求报 `NSURLErrorDomain -1022`。
 修改此配置后必须重新构建安装，Metro 刷新不会更新原生配置。
+
+iOS 的 `Info.plist` 使用布尔值 `ITSAppUsesNonExemptEncryption = NO`，对应当前的系统 HTTPS、
+Keychain、OAuth PKCE 与文件摘要用途。重新 Archive 并上传后，App Store Connect 可读取此声明，
+避免每次询问出口合规；已上传的旧构建不会随源码修改。引入其他加密实现时需重新核对声明，
+`ITSEncryptionExportComplianceCode` 仅在 Apple 审核文档后提供代码时填写。
 
 启动入口先渲染 RN Splash，下一帧再加载业务模块；iOS 原生 loadingView
 保留到 RN 首帧挂载，避免系统启动页与 RN 之间露白。启动不设固定停留时间，

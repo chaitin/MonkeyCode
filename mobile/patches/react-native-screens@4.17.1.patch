@@ -119,3 +119,15 @@ index eaf2f67c2df22e717928bf25f80a4dcf6ba97894..a2a5a8d2ccff901f3b15915bacfa3c94
                  nativeAddMutationsListener(fabricUIManager)
              }
          }
+diff --git a/ios/RNSScreen.mm b/ios/RNSScreen.mm
+--- a/ios/RNSScreen.mm
++++ b/ios/RNSScreen.mm
+@@ -929,6 +929,8 @@
+ {
+   _controller = nil;
+   [_sheetsScrollView removeObserver:self forKeyPath:@"bounds" context:nil];
++  // Fabric can invalidate a dismissed screen more than once.
++  _sheetsScrollView = nil;
+ }
+ 
+ #if !TARGET_OS_TV && !TARGET_OS_VISION
