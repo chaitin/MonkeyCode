@@ -39,7 +39,7 @@ description: 以固定五视角执行结构化 Design Jury 契约，产出分数
 ## 收敛契约
 
 - 正式通过条件：Host 确定性综合分 `>= 8/10`，且开放 must-fix 数量为 0；must-fix 永远阻塞通过。
-- 未通过时先修 must-fix，再处理高影响问题；重新渲染并评审，最多三轮。
+- Host passed=true 后立即结束当前版本的评审；最多三轮不是必须三轮，不为处理可选建议继续修改或评分。未通过时才先修 must-fix，再处理高影响问题，重新渲染并评审。
 - 第三轮仍未通过时停止循环，保留当前最佳版本，明确分数、未解决 must-fix、风险和建议，不伪装为通过。
 - 每轮应评审 MonkeyAI Renderer 的真实预览，而非仅看源码。网页原型不得只以默认节点尺寸成立为通过依据，还必须检查窄手机、常规桌面和矮桌面窗口；导航或核心内容在任一合理视口被裁切、遮挡或无法滚动时记为 must-fix。
 
@@ -50,4 +50,4 @@ description: 以固定五视角执行结构化 Design Jury 契约，产出分数
 3. 每条 finding 只包含 `severity`（`must_fix`、`should_fix` 或 `nice_to_have`）、`message` 和可观察的 `evidence`；没有问题时传空数组 `findings: []`。
 4. 调用 `design_jury_submit`，提交当前 `node_id`、1–3 的整数 `round` 和五份 reviews。每次新的创建或精修任务都以 `round=1` 开启新的评审周期，同一周期内必须连续递增且不能跳轮；同一节点过去的评审周期不占用本次三轮额度。
 5. 参数校验或工具调用失败不代表该轮已提交，也不消耗轮次；修正参数后必须使用原 `round` 重试，只有 Host 返回结构化评审结果才进入下一轮。
-6. 只按 Host 返回的 `passed`、`composite` 与 `mustFixCount` 推进 Workflow。
+6. 只按 Host 返回的 `passed`、`composite` 与 `mustFixCount` 推进 Workflow。image route 的评审结果会自动转到下一步，按工具返回的当前步骤继续，不重复 complete_step。只有已进入正式评审步骤才提交；制作或修正结束后立即 committed，不能先做完多轮评审再补步骤记录。

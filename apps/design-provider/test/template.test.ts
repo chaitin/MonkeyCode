@@ -127,8 +127,14 @@ test('image tasks reuse the shared workflow and review unless explicitly skipped
   assert.match(rule, /initial artifact `image`/)
   assert.match(rule, /load `canvas-workflow`, select its `image` route, and reuse `design-review`/)
   assert.match(rule, /Only an explicit request to skip.*quick `image-generation` skill/)
-  assert.match(rule, /editable text layers from the current request/)
+  assert.match(rule, /delivery mode is unspecified, ask once with AskUserQuestion: 这次生成可编辑图，还是整图生成？/)
+  assert.match(rule, /Reuse an existing answer; never infer no editing from silence/)
+  assert.match(rule, /Confirm an unknown or ambiguous subject before creation/)
+  assert.match(rule, /explicitly needs no editable layers.*still run the full review.*without external skill search or adaptation/)
+  assert.match(rule, /this is not a request to skip review/)
   assert.doesNotMatch(rule, /Do not load `canvas-workflow`/)
+  assert.doesNotMatch(rule, /^- Create HTML nodes with/m)
+  assert.match(rule, /Flat output is an image node without an unnecessary HTML wrapper/)
 })
 
 test('poster task does not receive conflicting direct-image instructions', async t => {
@@ -142,8 +148,9 @@ test('poster task does not receive conflicting direct-image instructions', async
     mediaModelId: null,
   })
   const rule = readFileSync(join(cwd, state.localDesignPath, 'DESIGN_TASK.md'), 'utf8')
-  assert.match(rule, /initial `poster` task.*load the `canvas-workflow` skill.*select its shared `image` route/s)
-  assert.match(rule, /In layered mode, retain the independent image background and same-position, same-size transparent HTML text overlay/)
+  assert.match(rule, /static image request, including an initial `poster`, banner or cover.*load `canvas-workflow`.*select its shared `image` route/s)
+  assert.match(rule, /Layered output retains only the elements the user actually needs to edit/)
+  assert.match(rule, /Load `html-design` only when the chosen production method needs editable text.*independent background.*transparent text layer/)
   assert.doesNotMatch(rule, /direct image generation/)
   assert.doesNotMatch(rule, /do not run poster layering/i)
 })
