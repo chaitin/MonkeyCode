@@ -4,6 +4,13 @@
 
 成员清单：
 
+- `resource-support.test.ts`：真实设置仓库验证本机与远程旧 runtime 零发送、能力失效、字段和版本保真；未改头像仍可保存。
+- `resource-avatar.test.ts`：真实组件验证详情与目录错版、在途隔离、目录刷新重试和旧 runtime 无版本响应不缓存。
+
+- `expert-avatar-upload.browser.mjs`：真实 Chromium 验证 PNG 选图、WebP 缩放、保存回显及移除；检查浅色宽窗和深色窄窗布局，截图留在临时目录。
+
+- `expert-avatar-upload.test.ts`：真实表单验证头像预览、创建、保留、替换、移除、准备中禁止提交、保存失败保留草稿、关闭和账号隔离；图片准备器验证格式、大小、等比缩放和位图释放。
+
 - `sidebar-reminders.browser.mjs`：真实侧栏验证执行中的蓝色圆点与四类纯文字提醒、继承色半透明底层、折叠组优先级与同类计数、原位悬停菜单和键盘入口、长项目名在右键菜单展开时避让两个操作按钮，以及窄屏两个按钮不重叠；覆盖四种主题、窄屏抽屉及窄栏英文布局，截图写临时目录，不连接真实账号。
 
 - `sidebar-status-preview.html`：会话状态方案的独立交互预览入口。
@@ -205,7 +212,7 @@
 
 - `account-avatar.test.ts`：回归场景包括：the account avatar comes through the host and falls back to the default picture（头像经宿主抓成 data URL、同一地址只抓一次，没地址或抓不到时显示默认头像，失败不缓存、下次挂载再试）。
 - `account-section.test.ts`：真实账号设置与共享确认框验证切换、移除和退出；重新登录可复制临时链接，取消后清除；退出等待保留加载状态与弹窗焦点，禁用重复提交和取消，拦截 Escape，失败显示错误并允许重试，宿主完成后才返回登录页。
-- `acp-connection.test.ts`：实际 SDK 与 Desktop 票据缓存验证重连前文件域名刷新、在途旧续期及账号切换隔离；覆盖请求大小和 HTTP 资源分流，握手失败最多额外核验一次。
+- `acp-connection.test.ts`：实际 SDK 与 Desktop 票据缓存验证重连前文件域名刷新、在途旧续期及账号切换隔离；覆盖请求大小、HTTP 资源分流及头像能力随握手绑定和清理，握手失败最多额外核验一次。
 - `acp-timeout.test.ts`：验证请求期限、超时定位字段与单次上报；宿主缺失、同步异常及 IPC 拒绝均保留原超时结果，迟到和正常回复不追加日志。
 - `attachment-image.test.ts`：图片按需读取、缩放保存与文件身份变化回归；迟到响应不替换另一设备的图片。
 - `auth-servers.test.ts`：验证首次默认地址、历史地址优先和当前输入校验；清空输入不回退默认地址。

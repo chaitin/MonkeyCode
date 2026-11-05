@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖协议错误码、RPC 错误信封与界面翻译函数。
- * [OUTPUT]: 提供错误解包、已报告标记与本地化；技能校验保留专家依赖名称及服务端拒绝摘要。
+ * [OUTPUT]: 提供错误解包、已报告标记与本地化；技能校验保留专家依赖名称及拒绝摘要，头像错误说明格式、存储或服务端支持缺口。
  * [POS]: 界面错误展示边界；业务按代码判断，用户看到可理解的恢复提示。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -172,6 +172,11 @@ const CODE_KEYS: Partial<Record<ErrorCode, string>> = {
 
 /** 运行时用 invalid_params 的 reason 报的原因码；信封里只有 "Invalid params"，不翻就只能给用户看原因码本身 */
 const REASON_KEYS: Record<string, string> = {
+  expert_avatar_invalid: 'settings.experts.avatar.invalidImage',
+  expert_avatar_too_large: 'settings.experts.avatar.processedTooLarge',
+  expert_avatar_unsupported: 'settings.experts.avatar.serverUnsupported',
+  expert_avatar_runtime_unsupported: 'settings.experts.avatar.runtimeUnsupported',
+  expert_avatar_unavailable: 'settings.experts.avatar.serverUnavailable',
   project_folder_missing: 'errors.codes.project_folder_missing',
   workspace_missing: 'errors.codes.workspace_missing',
   invalid_cwd: 'errors.codes.invalid_cwd',

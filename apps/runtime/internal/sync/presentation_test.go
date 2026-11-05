@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 ResourceSync、控制面 HTTP 测试夹具与本机图片缓存目录。
- * [OUTPUT]: 验证目录的多语言、标签与头像字段，专家/连接器标签目录，以及头像图标代取。
+ * [OUTPUT]: 验证目录的多语言、标签与头像字段，专家/连接器标签目录，以及图片缓存、在途响应与实际版本。
  * [POS]: sync 展示字段与资源图片的回归测试。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -168,7 +168,7 @@ func TestResourceImageReadsOnlyCatalogPathsAndCaches(t *testing.T) {
 	want := "data:image/png;base64," + base64.StdEncoding.EncodeToString(tinyPNG)
 	for _, item := range [][2]string{{"expert", "writer"}, {"connector", "docs"}, {"expert", "writer"}} {
 		image, err := r.ResourceImage(ctx, item[0], item[1])
-		if err != nil || image["dataUrl"] != want {
+		if err != nil || image["dataUrl"] != want || image["path"] == "" {
 			t.Fatalf("%v: %v %v", item, image, err)
 		}
 	}
@@ -184,7 +184,7 @@ func TestResourceImageReadsOnlyCatalogPathsAndCaches(t *testing.T) {
 	restarted := managedResources(t, root, api)
 	refreshResources(t, restarted, "experts", "connectors")
 	before := hits.Load()
-	if image, err := restarted.ResourceImage(ctx, "expert", "writer"); err != nil || image["dataUrl"] != want || hits.Load() != before {
+	if image, err := restarted.ResourceImage(ctx, "expert", "writer"); err != nil || image["dataUrl"] != want || image["path"] != "/api/v1/experts/writer/avatar?v=1" || hits.Load() != before {
 		t.Fatalf("disk cache: %v %v fetches=%d", image, err, hits.Load()-before)
 	}
 	// 新的路径（换了头像）不读旧缓存；非图片与超限内容都拒绝
@@ -259,6 +259,53 @@ func TestResourceImageCachesOnlyVersionedPathsOnDiskWithinAByteBudget(t *testing
 	}
 	if _, err := restarted.ResourceImage(ctx, "connector", "big0"); err != nil || hits.Load() != before+1 {
 		t.Fatalf("versioned image was not read from disk: err=%v fetches=%d", err, hits.Load()-before)
+	}
+}
+
+func TestResourceImageReturnsCapturedVersionDuringCatalogRefresh(t *testing.T) {
+	var version atomic.Int32
+	version.Store(1)
+	started, release := make(chan struct{}), make(chan struct{}, 1)
+	defer close(release)
+	api := packageAPI(t, func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Path == "/api/v1/experts" {
+			catalogReply(w, "experts", []any{map[string]any{"id": "writer", "name": "Writer", "available": true, "issues": []any{}, "version": fmt.Sprint(version.Load()), "avatar_path": fmt.Sprintf("/api/v1/experts/writer/avatar?v=%d", version.Load())}})
+			return
+		}
+		if req.URL.Query().Get("v") == "1" {
+			close(started)
+			select {
+			case <-release:
+			case <-req.Context().Done():
+				return
+			}
+		}
+		_, _ = w.Write(tinyPNG)
+	})
+	r := managedResources(t, t.TempDir(), api)
+	refreshResources(t, r, "experts")
+	old := make(chan map[string]any, 1)
+	go func() { image, _ := r.ResourceImage(t.Context(), "expert", "writer"); old <- image }()
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("image request did not start")
+	}
+	version.Store(2)
+	refreshResources(t, r, "experts")
+	image, err := r.ResourceImage(t.Context(), "expert", "writer")
+	if err != nil || image["path"] != "/api/v1/experts/writer/avatar?v=2" {
+		t.Fatalf("new image: %v %v", image, err)
+	}
+	// 释放旧读取后核对旧路径；不能用刷新后的目录给在途结果标记版本。
+	release <- struct{}{}
+	select {
+	case image = <-old:
+		if image["path"] != "/api/v1/experts/writer/avatar?v=1" {
+			t.Fatalf("old image: %v", image)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("old image request did not finish")
 	}
 }
 

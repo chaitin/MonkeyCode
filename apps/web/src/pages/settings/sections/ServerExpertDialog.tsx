@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 依赖专家详情与保存接口、本地化资源目录及连接器依赖编辑器。
+ * [INPUT]: 依赖专家详情与保存接口、本地化资源目录、头像字段及连接器依赖编辑器。
  * [OUTPUT]: 导出 ServerExpertDialog，创建或编辑个人专家，创建成功后通知列表。
- * [POS]: 专家分区的服务端表单；按版本保存角色设定和资源依赖，编辑时仅提交变化字段。
+ * [POS]: 专家分区的服务端表单；按版本保存头像、角色设定和资源依赖，编辑时仅提交变化字段。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { ConnectorDependencies } from './ConnectorDependencies'
@@ -21,6 +21,7 @@ import { resourceCategory } from '@/features/settings/resources'
 import { localizedNameWithSlug, skillSlug } from '@/features/settings/localized'
 import { ListFind, listFindText, listMatches } from './ListFind'
 import { ResourceDialog, useResourceDetail } from '../ResourceEditor'
+import { ExpertAvatarField } from './ExpertAvatarField'
 
 const FOLLOW = '__default__'
 interface ExpertForm {
@@ -35,16 +36,27 @@ interface ExpertForm {
 type Choice = { id: string; label: string; search: string }
 type ChoiceSource = ResourceOwnership & LocalizedText & { id: string; name: string; description?: string; command_name?: string | null }
 
-export function ServerExpertDialog({ id, onCreated, onClose }: { id: string | null; onCreated?: () => void; onClose: () => void }) {
+type ExpertDialogProps = { id: string | null; onCreated?: () => void; onClose: () => void }
+
+export function ServerExpertDialog(props: ExpertDialogProps) {
+  const accountKey = useAuth(s => [s.account?.user.id, s.account?.server?.url].join('\n'))
+  return <ServerExpertForm key={accountKey + ':' + (props.id ?? 'new')} {...props} />
+}
+
+function ServerExpertForm({ id, onCreated, onClose }: ExpertDialogProps) {
   const { t } = useTranslation()
   const userId = useAuth((s) => s.account?.user.id)
   const config = useLocalizedConfig()
   const save = useSettings((s) => s.saveResource)
   const state = useResourceDetail('expert', id)
+  const [avatar, setAvatar] = useState<string | null>()
+  const [preparingAvatar, setPreparingAvatar] = useState(false)
   const [form, setForm] = useState<ExpertForm>({ name: '', description: '', prompt: '', model: '', rules: [], skills: [], connectors: [] })
   useEffect(() => {
     if (!state.detail) return
     const expert = state.detail.resource
+    setAvatar(undefined)
+    setPreparingAvatar(false)
     setForm({ name: expert.name, description: expert.description ?? '', prompt: expert.prompt ?? '', model: expert.default_model_id ?? '', rules: expert.rule_ids ?? [], skills: expert.skill_ids ?? [], connectors: expert.connectors ?? [] })
   }, [state.detail])
 
@@ -65,6 +77,7 @@ export function ServerExpertDialog({ id, onCreated, onClose }: { id: string | nu
   async function saveExpert() {
     const original = state.detail?.resource
     const input: UserExpertInput = { name: form.name }
+    if (avatar !== undefined) input.avatar = avatar
     if (!original || form.description !== (original.description ?? '')) input.description = form.description
     if (!original || form.prompt !== (original.prompt ?? '')) input.prompt = form.prompt
     if (!original || form.model !== (original.default_model_id ?? '')) input.default_model_id = form.model || null
@@ -85,9 +98,10 @@ export function ServerExpertDialog({ id, onCreated, onClose }: { id: string | nu
       loading={state.loading}
       error={state.error}
       reload={id ? state.reload : undefined}
-      valid={Boolean(form.name.trim() && form.prompt.trim()) && (!id || Boolean(state.detail))}
+      valid={!preparingAvatar && Boolean(form.name.trim() && form.prompt.trim()) && (!id || Boolean(state.detail))}
       onSave={saveExpert}
     >
+      <ExpertAvatarField key={state.detail?.etag ?? 'new'} id={id} path={state.detail?.resource.avatar_path} value={avatar} onChange={setAvatar} onBusy={setPreparingAvatar} />
       <Field>
         <FieldLabel htmlFor="server-expert-name">{t('settings.experts.displayName')}</FieldLabel>
         <Input id="server-expert-name" value={form.name} maxLength={200} required onChange={(event) => setForm({ ...form, name: event.target.value })} />

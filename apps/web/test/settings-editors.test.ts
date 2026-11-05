@@ -482,7 +482,7 @@ test('capability expert choice is single select and only changes the new convers
 test('the composer expert picker shows localized names and server avatars, and searches every language', async t => {
   const { catalog } = capabilityFixture()
   catalog.expertSummaries[0] = { ...catalog.expertSummaries[0], name_i18n: { 'zh-CN': '代码审查' }, avatar_path: '/api/v1/experts/reviewer/avatar?v=2' }
-  const view = await mount(t, ConversationCapabilities, { config: catalog, sessionResources: {}, getResourceImage: async () => 'data:image/png;base64,BBBB' }, {
+  const view = await mount(t, ConversationCapabilities, { config: catalog, sessionResources: {}, getResourceImage: async () => ({ dataUrl: 'data:image/png;base64,BBBB' }) }, {
     expertId: '', draft: { changes: [], onChange: () => {}, onExpertChange: () => {} }, onManage: () => {},
   })
   await openCapabilities(view, 'experts')
@@ -2948,7 +2948,7 @@ test('team experts show localized text and avatars, search every language, and f
   ]
   const images: string[] = [], tagLoads: string[] = []
   const view = await mount(t, ExpertsSection, { config: data,
-    getResourceImage: async (kind: string, id: string) => { images.push(kind + ':' + id); return 'data:image/png;base64,AAAA' },
+    getResourceImage: async (kind: string, id: string) => { images.push(kind + ':' + id); return { dataUrl: 'data:image/png;base64,AAAA', path: '/api/v1/experts/e1/avatar?v=1' } },
     getExpertTags: async () => { tagLoads.push('experts'); return { version: '1', tags: [{ id: 'tag-code', name: 'Code' }] } },
   })
   await React.act(async () => { await tick() })

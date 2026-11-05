@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖实际 ACP SDK、服务入口、Desktop 票据缓存和可控 WebSocket。
- * [OUTPUT]: 验证重连前端点核验、文件域名更新、通知隔离、账号切换、界面语言透传与持久资源写入分流。
+ * [OUTPUT]: 验证端点核验、通知隔离、账号切换、语言透传、资源写入分流及头像能力随握手绑定和清理。
  * [POS]: ACP 客户端生命周期回归；操作存储保持按需打开。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -60,6 +60,7 @@ function fixture(t: TestContext) {
   const configReads = loader.load(loader.source('services/acp/config-reads.ts')) as typeof import('../src/services/acp/config-reads')
   const interactionReads = loader.load(loader.source('services/acp/interaction-reads.ts')) as typeof import('../src/services/acp/interaction-reads')
   const resourceWrites = loader.load(loader.source('services/acp/resource-writes.ts')) as typeof import('../src/services/acp/resource-writes')
+  const resourceSupport = loader.load(loader.source('services/acp/resource-support.ts')) as typeof import('../src/services/acp/resource-support')
   const terminals = loader.load(loader.source('services/terminal/index.ts')) as typeof import('../src/services/terminal/index')
   new Function('require', 'exports', 'module', code)(
     (id: string) => {
@@ -75,6 +76,7 @@ function fixture(t: TestContext) {
       if (id === './config-reads') return configReads
       if (id === './interaction-reads') return interactionReads
       if (id === './resource-writes') return resourceWrites
+      if (id === './resource-support') return resourceSupport
       if (id === '../terminal/index.ts') return terminals
       if (id === '@/services/host') return { host }
       if (id === '@monkeyai/protocol') return protocol
@@ -94,10 +96,31 @@ function fixture(t: TestContext) {
     files,
     sessionReads,
     interactionReads,
+    resourceSupport,
     terminals,
     setEndpoint: (fn: typeof endpoint) => { endpoint = fn },
   }
 }
+
+test('avatar support follows the initialized connection and is cleared before reconnecting to an older runtime', async t => {
+  const f = fixture(t)
+  const params = { kind: 'expert', input: { name: 'Writer', avatar: null } }
+  for (const resourceSupport of [{ expertAvatar: 1 }, undefined]) {
+    const connecting = f.service.connect()
+    await settle()
+    const socket = f.sockets.at(-1)!
+    socket.open()
+    await settle()
+    const initialize = socket.sent.find(message => message.method === 'initialize')!
+    socket.receive(JSON.stringify({ jsonrpc: '2.0', id: initialize.id, result: { protocolVersion: acp.PROTOCOL_VERSION, agentCapabilities: { _meta: { resourceSupport } } } }))
+    const agent = await connecting
+    const check = () => f.resourceSupport.clientResourceSupport.assertWrite(agent, '_monkeyai/resources/save', params)
+    if (resourceSupport) assert.doesNotThrow(check)
+    else assert.throws(check, /expert_avatar_runtime_unsupported/)
+    f.service.disconnect()
+    assert.throws(check, /expert_avatar_runtime_unsupported/)
+  }
+})
 
 test('session requests carry the current UI language without mutating recovery payloads', async t => {
   const i18next = require('i18next') as { language: string }

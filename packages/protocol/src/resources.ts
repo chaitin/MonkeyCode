@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖模型协议中的用户摘要。
- * [OUTPUT]: 导出资源定义、授权、凭证、工具、共享与专家 ZIP 导入协议类型。
+ * [OUTPUT]: 导出资源定义、授权、凭证、工具、共享与专家 ZIP 导入协议类型，以及个人专家头像写入能力和图片响应版本。
  * [POS]: 客户端与运行时的资源契约；凭证详情与含网关的目录视图分开定义。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -107,7 +107,13 @@ export interface ResourceTags {
 }
 export type SkillTags = ResourceTags
 /** 专家头像或连接器图标：runtime 带账号凭证读取后转成 data URL，界面的 CSP 只放行 data: 图片 */
-export interface ResourceImage { dataUrl: string }
+export interface ResourceImage {
+  dataUrl: string
+  /** runtime 实际使用的目录路径；旧 runtime 不返回，客户端不得按预期路径缓存。 */
+  path?: string
+}
+/** initialize.agentCapabilities._meta.resourceSupport；保存仍需检查服务端。 */
+export interface ResourceSupport { expertAvatar: 1 }
 export type ResourceImageKind = 'expert' | 'connector'
 export type SkillPackageStatus = 'absent' | 'queued' | 'downloading' | 'verifying' | 'ready' | 'failed'
 /** Download state is account scoped and independent of a session's accepted resource configuration. */
@@ -186,6 +192,8 @@ export interface ConnectorDependency {
 }
 export interface UserExpertInput {
   name: string
+  /** PNG/JPEG/WebP data URL，最多 256 KiB、512×512；省略保留，null 删除。 */
+  avatar?: string | null
   description?: string
   prompt?: string
   default_model_id?: string | null
@@ -194,6 +202,7 @@ export interface UserExpertInput {
   connectors?: ConnectorDependency[]
 }
 export interface UserExpert extends UserResource {
+  avatar_path?: string
   description: string
   prompt: string
   default_model_id: string | null

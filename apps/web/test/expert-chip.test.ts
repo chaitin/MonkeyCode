@@ -34,8 +34,8 @@ test('专家入口展示内置助理头像，无图专家固定配色，失败�
     getResourceImage: async (_kind: string, id: string) => {
       loads.push(id)
       if (id === 'broken') throw new Error('resource_image_unavailable')
-      if (id === 'slow') return slow
-      return image
+      if (id === 'slow') return { dataUrl: await slow }
+      return { dataUrl: image }
     },
   }
   const loader = createSourceLoader({
@@ -296,7 +296,7 @@ test('the composer marks the chosen expert, clears back to the general assistant
   assert.equal(chip()!.matches(':disabled'), true, 'unsafe boundaries disable the role menu')
   const chosen: string[] = []
   // 菜单里给写作专家一张上传头像，核对它和内置头像同样内缩
-  Object.assign(state, { getResourceImage: async () => 'data:image/png;base64,AAAA' })
+  Object.assign(state, { getResourceImage: async () => ({ dataUrl: 'data:image/png;base64,AAAA' }) })
   state.config = { ...state.config, expertSummaries: state.config.expertSummaries.map(item => item.id === 'writer' ? { ...item, avatar_path: '/writer.png' } : item) }
   await render({ sessionId: 's', expertId: 'analyst', configurationRevision: 3, onSelect: (id: string) => chosen.push(id) })
   await act(async () => chip()!.click())

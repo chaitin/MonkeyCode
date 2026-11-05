@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖专家目录的 avatar_path、连接器目录的 icon_path 与控制面 API。
- * [OUTPUT]: 提供 ResourceImage，按目录 id 带账号凭证读取头像或图标，返回 data URL。
+ * [OUTPUT]: 提供 ResourceImage，按目录 id 带账号凭证读取头像或图标，返回 data URL 及实际使用的目录路径，供客户端核对版本。
  * [POS]: sync 的资源图片代取；界面的 CSP 只放行 data: 图片，读取路径只取自目录，不接受界面给的地址。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -78,7 +78,7 @@ func (r *ResourceSync) imagePathLocked(kind, id string) (string, bool) {
 	return "", false
 }
 
-// ResourceImage 读取专家头像（kind=expert）或连接器图标（kind=connector），返回 {dataUrl}。
+// ResourceImage 读取专家头像或连接器图标，返回 {dataUrl, path}；path 保留读取开始时的版本。
 func (r *ResourceSync) ResourceImage(ctx context.Context, kind, id string) (map[string]any, error) {
 	r.mu.Lock()
 	if r.stopped {
@@ -95,7 +95,7 @@ func (r *ResourceSync) ResourceImage(ctx context.Context, kind, id string) (map[
 	}
 	if dataURL, hit := r.images.entries[path]; hit {
 		r.mu.Unlock()
-		return map[string]any{"dataUrl": dataURL}, nil
+		return map[string]any{"dataUrl": dataURL, "path": path}, nil
 	}
 	load := r.images.inflight[path]
 	if load == nil {
@@ -114,7 +114,7 @@ func (r *ResourceSync) ResourceImage(ctx context.Context, kind, id string) (map[
 	if load.err != nil {
 		return nil, load.err
 	}
-	return map[string]any{"dataUrl": load.dataURL}, nil
+	return map[string]any{"dataUrl": load.dataURL, "path": path}, nil
 }
 
 // versioned：路径带 ?v= 内容摘要时，内容变了路径就变，可以长期缓存；没有摘要的不落盘，免得图换了还一直用旧的。

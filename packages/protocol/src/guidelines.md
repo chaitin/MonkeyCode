@@ -65,4 +65,6 @@
 
 `production-timing.ts` 提供目标片长、唯一正文时长、逐项对白/动作/停顿/反应估时时间线与精确正文复核快照的共享校验；允许确可并行的事件重叠，禁止时间线越镜长；按事件区间并集检查完整镜长覆盖，头/中/尾空档以 production_shot_unbudgeted_time 报出具体区间及已覆盖毫秒，防止只加长秒数而未安排起势、动作或反应，并行动作相加不能掩盖空白。`targetDurationMs` 仅用户确认，旧无目标记录可读但不凭分镜合计补值；时长问题携带镜号、期望和实际毫秒，阻止完成确认、费用授权和新生成，组装按独立目标核验。复核只证明已记录审查，不等于实测表演可行。normalizeStoryboardDuration 只规范化与登记镜长相符的元数据，保留叙事正文；歧义/数值冲突拒绝，缺元数据仅补录登记值，不能更改原任务镜长。历史视频估时与输入快照只读保留，原任务恢复不补录或改写旧输入，不恢复 repair_timing / advance 动作。
 
+`resources.ts` 的个人专家写入允许可选 avatar：PNG/JPEG/WebP data URL，最多 256 KiB、512×512；省略保留，null 删除。所有者详情以 avatar_path 返回读取地址，私有存储键不进入协议。ResourceSupport.expertAvatar=1 表示 runtime 支持头像写入。ResourceImage.path 是实际读取路径；旧 runtime 可缺省，客户端不得按预期路径缓存。
+
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

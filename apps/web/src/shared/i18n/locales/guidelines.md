@@ -6,6 +6,8 @@
 
 成员清单：
 
+- `experts.ts`：专家分区的中英文文案，包含创建、依赖、ZIP 导入及头像选择、大小限制、旧服务端和存储错误；两份 settings 词表聚合。
+
 - `phone-pairing.ts`：手机 APP 下载、扫码登录与配对状态的双语文案；由两份 settings 词表聚合。
 - `device-install.ts`：设备安装与 ID 接入的双语文案；目标架构来自页面插值，由两种 settings 词表聚合。
 

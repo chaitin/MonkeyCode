@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖 ACP、控制端账号代理、持久操作、资源数据通道和视图回执。
- * [OUTPUT]: 导出 useSettings 与配置类型；专家切换后按配置修订优先采用资源快照；封装设置查询、写入与本机专家 ZIP 预检导入。
+ * [INPUT]: 依赖 ACP 及连接能力、控制端账号代理、持久操作、资源数据通道和视图回执。
+ * [OUTPUT]: 导出 useSettings 与配置类型；专家切换后按配置修订优先采用资源快照；头像写入先校验 runtime 能力，取图保留实际版本；封装设置查询与专家 ZIP 导入。
  * [POS]: 设置数据入口；账号授权与执行配置分别路由，变更确认与视图读取分开，偏好计算先刷新基线，丢弃跨账号响应。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,6 +10,7 @@ import { windowTarget } from '@/services/host'
 import { requestAccount } from '@/services/account'
 import { isAccountRequestMethod } from '@monkeyai/host-bridge'
 import { clientConfigReads } from '@/services/acp/config-reads'
+import { clientResourceSupport } from '@/services/acp/resource-support'
 import { configReadRevision, isConfigResourceRead, ErrorCode, type ConfigReadReference } from '@monkeyai/protocol'
 import { errorMessage } from '@/shared/errors'
 import { isResourceWriteRequest, type ResourceWriteReceipt } from '@monkeyai/protocol'
@@ -36,6 +37,7 @@ import type {
   SkillTags,
   LocalizedText,
   ResourceImageKind,
+  ResourceImage,
   ResourceTag,
   ResourceTags,
   SkillPackageState,
@@ -214,8 +216,8 @@ interface SettingsState {
   getSkillTags(): Promise<SkillTags>
   getExpertTags(): Promise<ResourceTags>
   getConnectorTags(): Promise<ResourceTags>
-  /** 专家头像或连接器图标的 data URL；runtime 按目录里的 id 带凭证读取 */
-  getResourceImage(kind: ResourceImageKind, id: string): Promise<string>
+  /** 资源图片及实际读取路径；runtime 按目录 id 带凭证读取，旧响应可缺路径。 */
+  getResourceImage(kind: ResourceImageKind, id: string): Promise<ResourceImage>
   prepareSkill(id: string): Promise<void>
   retrySkill(id: string): Promise<void>
   uploadSkill(path: string, id?: string, etag?: string): Promise<ResourceDetail<UserSkill>>
@@ -292,7 +294,10 @@ export const useSettings = create<SettingsState>((set, get) => {
     const name = '_monkeyai/resources/' + method, epoch = generation
     const request = windowTarget?.()?.transport === 'relay' && isAccountRequestMethod(name)
       ? requestAccount<T>(name, params).then(result => { if (epoch !== generation) throw new Error(STALE); return result })
-      : scoped((agent) => isConfigResourceRead(name) ? clientConfigReads.request<T>(agent, name, params) : agent.request<T>(name, params))
+      : scoped((agent) => {
+        clientResourceSupport.assertWrite(agent, name, params)
+        return isConfigResourceRead(name) ? clientConfigReads.request<T>(agent, name, params) : agent.request<T>(name, params)
+      })
     return request.catch((error) => {
       if (isStale(error)) throw error
       // ACP 将普通异常的安全描述放在 data.details，保留 412 等可处理的错误。
@@ -304,7 +309,10 @@ export const useSettings = create<SettingsState>((set, get) => {
     const epoch = generation
     const name = '_monkeyai/resources/' + method
     if (windowTarget?.()?.transport === 'relay' && isResourceWriteRequest(name, params)) {
-      const receipt = await scoped(agent => requestWithRecovery<ResourceWriteReceipt>(agent, name, params as Record<string, unknown>))
+      const receipt = await scoped(agent => {
+        clientResourceSupport.assertWrite(agent, name, params)
+        return requestWithRecovery<ResourceWriteReceipt>(agent, name, params as Record<string, unknown>)
+      })
       if (epoch !== generation) throw new Error(STALE)
       await acknowledgeOperation(receipt)
       try { await get().syncNow() } catch (error) { if (epoch === generation) set({ error: errorMessage(error) }) }
@@ -407,7 +415,7 @@ export const useSettings = create<SettingsState>((set, get) => {
     getSkillTags: () => query('skills/tags', {}),
     getExpertTags: () => query('experts/tags', {}),
     getConnectorTags: () => query('connectors/tags', {}),
-    getResourceImage: async (kind, id) => (await query<{ dataUrl: string }>('image', { kind, id })).dataUrl,
+    getResourceImage: (kind, id) => query<ResourceImage>('image', { kind, id }),
     prepareSkill: id => query('skills/prepare', { id }),
     retrySkill: id => query('skills/retry', { id }),
     uploadSkill: (path, id, etag) => mutate('skills/import', { path, id, etag }),

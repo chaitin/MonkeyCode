@@ -70,6 +70,7 @@ function service(reportAcpTimeout?: HostApi['reportAcpTimeout']) {
       if (id === './config-reads') return { clientConfigReads: { attach() {}, detach() {} } }
       if (id === './interaction-reads') return { clientInteractionReads: { attach() {}, detach() {} } }
       if (id === './resource-writes') return { clientResourceWrites: { attach() {}, detach() {} } }
+      if (id === './resource-support') return { clientResourceSupport: { attach() {}, detach() {} } }
       if (id === '../terminal/index.ts') return { clientTerminals: terminals }
       if (id === '@/services/host') return { host: { reportAcpTimeout, getRuntimeEndpoint: async () => ({ httpBase: 'http://127.0.0.1:52011', token: 'secret' }) } }
       if (id === '@monkeyai/protocol') return protocol
