@@ -6,13 +6,14 @@
 
 - `expert.go` / `expert_test.go`：同会话专家切换与持久身份查询；严格核对回执，资源缓存先比较配置修订再比较执行器内状态版本。
 
-- `ohmyagent.go`：客户端引擎适配器；工具调用模式由引擎决定，宿主不覆盖默认值与恢复模式；提问回传独立 invalidated 标记，与用户 cancelled 和 answers 互斥；轮次取消使用独立 10 秒预算，为引擎 5 秒等待收尾留出余量；显式会话 ID 先预分配目录（30 秒预算，是 150 秒新建预算的第一步），迟到的预分配回复触发 `session/delete` 回收；新建与恢复共享 120 秒初始化预算，调用方 context 可更早取消；转发生命周期事件，支持独立触发异步会话标题生成，以及通过 contentTitle 能力协商有界等待独立的容器标题结果；宿主停止后台命令及子代理时传 `suppress_continuation:true`，保留界面终态更新但不让停止通知唤醒模型；转发审批与提问撤回通知前清理请求索引。
+- `ohmyagent.go`：客户端引擎适配器；工具调用模式由引擎决定，宿主不覆盖默认值与恢复模式；提问回传独立 invalidated 标记，与用户 cancelled 和 answers 互斥；轮次取消使用独立 10 秒预算，为引擎 5 秒等待收尾留出余量；显式会话 ID 先预分配目录（30 秒预算，是 150 秒新建预算的第一步），迟到的预分配回复触发 `session/delete` 回收；新建与恢复共享 120 秒初始化预算，调用方 context 可更早取消；转发生命周期事件，支持独立触发异步会话标题生成，以及通过 contentTitle 能力协商有界等待独立的容器标题结果；宿主停止后台命令及子代理时传 `suppress_continuation:true`，保留界面终态更新，用户停止意图由引擎持久化并在正常执行时交给模型，不让停止通知单独唤醒模型；转发审批与提问撤回通知前清理请求索引。
 - `ohmyagent_test.go`：假管道驱动的适配器回归；验证新建与恢复都不传 tool_mode 覆盖值；预分配预算宽于 quickTimeout，超时后迟到的预分配被删除，且界面拿到的是原因码、引擎原文进运行日志；验证后台命令及子代理的手动停止请求都抑制模型续跑，以及撤回审批与提问只清理对应请求的索引、确认失效不冒充用户取消。
 - `rpc.go`：ohmyagent --stdio 的 NDJSON JSON-RPC 2.0 客户端：一行一个 JSON，请求带 id，通知没有 id；超时报 `TimeoutError`，它自报原因码（engine_no_response）并把引擎原文写进运行日志。原样发送配置，不创建出站代理。
 - `network_test.go`：通过 stdio 验证创建、恢复和资源更新保留直连地址、请求头与显式 TLS 开关；默认省略开关。
 - `network_integration_test.go`：通过实际模型目录与显式选择连接器的资源组装验证产品 CA 参数选择、地址隔离和无额外请求；锁定引擎验证三种模型协议直连，MCP 通过 ExecuteCode 验证普通及私有证书 HTTP/SSE、回退和取消。
 - `cancel_execution.go`：按 executionId 调用引擎原子取消；校验回显目标、matched/stopped 必填布尔值及合法组合；缺少 cancelExecution 能力时拒绝降级。
 - `cancel_execution_test.go`：验证完整取消回执、拒绝错目标和非法状态；本地与条件取消均可等到引擎 5 秒收尾后的回执，调用方可提前中断。
+- `manual_task_stop_integration_test.go`：显式指定新引擎，通过真实后台进程和 stdio 停止验证空闲不唤醒、运行中及下一次正常请求收到用户停止意图。
 - `cancel_execution_integration_test.go`：显式指定新引擎后验证两轮真实 stdio 取消；覆盖模型等待和 HTTP MCP 工具等待，旧标识不终止下一轮。
 - `rpc_test.go`：显式同步首次管道写入，验证阻塞写入的取消、写锁等待的超时及回复与取消的唯一交付。
 - `settings.go`：MaterializeSettings 通过 atomicfile 原子替换 <engineDir>/settings.json（只有权限模式和额外目录）。模型不写进来：每个会话内联传 model_config。
