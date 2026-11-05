@@ -384,7 +384,7 @@ export default {
     },
     backgroundHint: '模型正在处理后台任务的状态变化，待发送消息仍按队列顺序等待。',
     taskStoppedHint: '此任务由用户手动停止，主循环会收到通知并确认，不会擅自重跑此任务。',
-    compactCommand: '压缩上下文：用摘要替换较早的对话，释放上下文空间',
+    compactCommand: '压缩上下文，释放空间以继续对话',
     expertSwitchPending: '上次专家切换的结果尚未确认。确认状态前暂停发送。',
     compaction: {
       starting: '开始压缩…',
@@ -406,7 +406,7 @@ export default {
     loading: '正在加载…',
     notFound: '会话不存在或已被删除',
     context: '上下文',
-    contextCompactHint: '压缩会用摘要替换较早的对话，释放空间',
+    contextCompactHint: '释放上下文空间，继续对话',
     contextAlmostFull: '快满了，压缩后可以继续长对话',
     compactShort: '压缩',
     permissionTitle: '需要允许此操作',
@@ -542,7 +542,7 @@ export default {
     contextLabel: '上下文：已用 {{used}} / 容量 {{size}} tokens',
     contextHint: '会话最近一次统计的用量，不含当前草稿。',
     compact: '压缩上下文',
-    compactHint: '用摘要替换较早的对话，释放上下文空间；也可以输入 /compact',
+    compactHint: '释放上下文空间，继续对话；也可以输入 /compact',
     compactBusy: '任务执行中不能压缩上下文，请先停止',
   },
   projects: {

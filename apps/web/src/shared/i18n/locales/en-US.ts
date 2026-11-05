@@ -405,7 +405,7 @@ export default {
     },
     backgroundHint: 'The model is handling a background task update. Queued messages are still waiting their turn.',
     taskStoppedHint: 'The user manually stopped this task. The main agent will be notified to acknowledge it, without restarting the task.',
-    compactCommand: 'Compact the context: replace earlier conversation with a summary to free up space',
+    compactCommand: 'Compact context to make room for more conversation',
     expertSwitchPending: 'The last expert switch is not confirmed. Sending is paused until its state is checked.',
     compaction: {
       starting: 'Compacting context…',
@@ -427,7 +427,7 @@ export default {
     loading: 'Loading…',
     notFound: 'Session not found or deleted',
     context: 'Context',
-    contextCompactHint: 'Compacting replaces earlier turns with a summary',
+    contextCompactHint: 'Make room for more conversation',
     contextAlmostFull: 'Almost full. Compact to keep the conversation going',
     compactShort: 'Compact',
     permissionTitle: 'This action needs your approval',
@@ -564,7 +564,7 @@ export default {
     contextLabel: 'Context: {{used}} used / {{size}} tokens',
     contextHint: 'Latest context usage, excluding your draft.',
     compact: 'Compact context',
-    compactHint: 'Replace earlier conversation with a summary to free up context; you can also type /compact',
+    compactHint: 'Make room for more conversation; you can also type /compact',
     compactBusy: 'Cannot compact while a task is running. Stop it first.',
   },
   projects: {
