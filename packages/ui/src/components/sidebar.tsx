@@ -1,10 +1,17 @@
+/**
+ * [INPUT]: 依赖 React、Base UI、共享组件、sidebar-menu-variants 与共享关系样式。
+ * [OUTPUT]: 提供侧栏布局、折叠上下文、菜单与调宽手柄。
+ * [POS]: 共享侧栏组件；按钮配方与交互分离，关系样式限定到具体控件。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 "use client"
 
 import * as React from "react"
 import { mergeProps } from "@base-ui/react/merge-props"
 import { useRender } from "@base-ui/react/use-render"
-import { cva, type VariantProps } from "class-variance-authority"
+import type { VariantProps } from "class-variance-authority"
 import { cn } from "cn"
+import { sidebarMenuButtonVariants } from "./sidebar-menu-variants"
 
 import { useIsMobile } from "@monkeyai/ui/hooks/use-mobile"
 import { Button } from "@monkeyai/ui/components/button"
@@ -564,30 +571,6 @@ function SidebarMenuItem({ className, ...props }: React.ComponentProps<"li">) {
     />
   )
 }
-
-const sidebarMenuButtonVariants = cva(
-  // 只有 ⋯ 常显的窄屏才给它留出右边距：md 以上它是 hover 才出现的（见 SidebarMenuAction 的 md:opacity-0），
-  // 常留一段空白会让标题提前截断，行尾空着一块。宽屏改由标题自己在 hover 时让位（见 app 的 .sidebar-title）。
-  "peer/menu-button group/menu-button flex w-full items-center gap-2 overflow-hidden rounded-md p-2 text-left text-sm ring-sidebar-ring outline-hidden transition-[width,height,padding] max-md:group-has-data-[sidebar=menu-action]/menu-item:pr-8 group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:p-2! hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 active:bg-sidebar-accent active:text-sidebar-accent-foreground disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-open:hover:bg-sidebar-accent data-open:hover:text-sidebar-accent-foreground data-active:bg-sidebar-accent data-active:font-medium data-active:text-sidebar-accent-foreground [&_svg]:size-4 [&_svg]:shrink-0 [&>span:last-child]:truncate",
-  {
-    variants: {
-      variant: {
-        default: "hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
-        outline:
-          "bg-background shadow-[0_0_0_1px_var(--sidebar-border)] hover:bg-sidebar-accent hover:text-sidebar-accent-foreground hover:shadow-[0_0_0_1px_var(--sidebar-accent)]",
-      },
-      size: {
-        default: "h-8 text-sm",
-        sm: "h-7 text-xs",
-        lg: "h-12 text-sm group-data-[collapsible=icon]:p-0!",
-      },
-    },
-    defaultVariants: {
-      variant: "default",
-      size: "default",
-    },
-  }
-)
 
 function SidebarMenuButton({
   render,

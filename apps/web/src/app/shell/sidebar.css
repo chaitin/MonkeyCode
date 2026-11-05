@@ -1,5 +1,6 @@
 /**
  * [INPUT]: 依赖 app/styles.css 的 --workspace-top-gap 对齐品牌区与会话卡片。依赖共享侧栏组件结构、壳层类名与主题令牌。
+ * 关系选择器以 sidebar-title-text 为目标，避免正文 span 随输入重算。
  * [OUTPUT]: 品牌行按内容撑高，顶部复用工作台留白、底部保留 8px，展开与收起的 Logo 均与会话卡片顶边对齐。任务列表仅滚动时显示细滚动条，停止后隐藏且不改变列表宽度，兼容旧内核与窄屏抽屉。定义右缘居中、仅悬停和拖动时显示的短圆角调宽手柄、品牌图标与产品名、团队名对齐、侧栏折叠、悬停浮层边界、项目操作、菜单与账号行布局。浅色手柄用辅助字色；冰川蓝用同一档中灰。深色和磨砂灰不用浅字色，避免在深底上铺一层灰白，改用比侧栏底亮一截的中灰。不弹系统提示。产品名 16px、团队名 11px，缺少团队名时产品名字号不变；导航和项目行 15px，会话标题 14px、行高 30px，分组标题 13px，账号名 13px、邮箱 11px，会话行之间不留空隙，长标题悬停时在行内滚动。新建会话和工具入口展开后图标与文字各成一列。归档行右侧按时间实际宽度占位，标题只保留 8px 渐隐，宽屏下三个点只在时间被指到时出现。账号头像展开后仍是 28px，头像左缘与会话头像同一列；会话头像槽位收到 20px 后，账号文字不再与会话标题同列，收起时头像居中，底部账号行的外扩高亮与右侧面板底边对齐，四种主题共用 12px 底部内边距。账号行悬停和打开时的高亮是圆角矩形，四边都比这一行多 4px，文字和头像外面都有一圈。
  * [POS]: 工作台侧栏样式；业务状态由壳层组件传入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -342,8 +343,8 @@ html.dark:not([data-theme]) {
 
 /* 末尾停在淡出区起点；能放下的标题不位移。 */
 @media (prefers-reduced-motion: no-preference) {
-  .app-sidebar [data-sidebar='menu-button']:is(:hover, :focus-visible) > .sidebar-title > span,
-  .app-sidebar [data-sidebar='menu-button']:has(~ [data-sidebar='menu-action']:is(:hover, :focus-visible, [aria-expanded='true'])) > .sidebar-title > span {
+  .app-sidebar [data-sidebar='menu-button']:is(:hover, :focus-visible) > .sidebar-title > .sidebar-title-text,
+  .app-sidebar [data-sidebar='menu-button']:has(~ [data-sidebar='menu-action']:is(:hover, :focus-visible, [aria-expanded='true'])) > .sidebar-title > .sidebar-title-text {
     transform: translateX(min(0px, calc(100cqw - 100% - var(--sidebar-title-fade))));
     transition: transform 1.6s linear 320ms;
   }

@@ -1,0 +1,67 @@
+/*
+ * [INPUT]: 依赖共享组件的 group、data-slot、状态属性与 Tailwind 工具类。
+ * [OUTPUT]: 保留输入附加区间距、字段焦点、头像尺寸、媒体对齐和窄屏菜单留白。
+ * [POS]: 共享组件的关系样式；目标限定到控件，避免 group-has 生成的 :is(... *) 让文本更新重算整个子树。字段焦点重置避开自身焦点和错误态。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+@layer utilities {
+  /* -- 输入附加区：保留条件间距对调用方工具类的原有优先级。 -- */
+  :where(.group\/input-group):has(> input) [data-slot="input-group-addon"]:where([data-align="block-start"]) {
+    @apply pt-2;
+  }
+  :where(.group\/input-group):has(> input) [data-slot="input-group-addon"]:where([data-align="block-end"]) {
+    @apply pb-2;
+  }
+  /* -- 字段控件：容器焦点不能覆盖控件自身的焦点与错误态。 -- */
+  :where(.group\/field):has(:disabled) [data-slot="checkbox"] {
+    @apply opacity-50;
+  }
+  :where(.group\/field-label):has(:focus-visible) :is([data-slot="checkbox"], [data-slot="radio-group-item"], [data-slot="switch"]):where(:not(:focus-visible, [aria-invalid="true"])) {
+    @apply ring-0;
+  }
+  :where(.group\/field-label):has(:focus-visible) :is([data-slot="checkbox"], [data-slot="radio-group-item"]):not(:where([data-state="checked"], [data-checked]:not([data-checked="false"]))):where(:not(:focus-visible, [aria-invalid="true"])) {
+    @apply border-input;
+  }
+  :where(.group\/field-label):has(:focus-visible) :is([data-slot="checkbox"], [data-slot="radio-group-item"]):where([data-state="checked"], [data-checked]:not([data-checked="false"])) {
+    @apply border-primary;
+  }
+  :where(.group\/field-label):has(:focus-visible) [data-slot="switch"]:where(:not(:focus-visible, [aria-invalid="true"])) {
+    @apply border-transparent;
+  }
+  :where(.group\/field):has(:where([data-orientation="horizontal"])) [data-slot="field-description"] {
+    @apply text-balance;
+  }
+
+  /* -- 头像计数：保留混合尺寸组中原有的规则顺序。 -- */
+  :where(.group\/avatar-group):has([data-size="lg"]) [data-slot="avatar-group-count"] {
+    @apply size-10;
+    --avatar-count-icon-size: --spacing(5);
+  }
+  :where(.group\/avatar-group):has([data-size="sm"]) [data-slot="avatar-group-count"] {
+    @apply size-6;
+    --avatar-count-icon-size: --spacing(3);
+  }
+  /* 关系规则止于计数控件；不要把 svg 作为目标，正文可能有数千个图标。 */
+  [data-slot="avatar-group-count"] > svg {
+    width: var(--avatar-count-icon-size, --spacing(4));
+    height: var(--avatar-count-icon-size, --spacing(4));
+  }
+
+  /* -- 内容对齐：只重算对应媒体或标题。 -- */
+  :where(.group\/item):has([data-slot="item-description"]) [data-slot="item-media"] {
+    @apply translate-y-0.5 self-start;
+  }
+  :where(.group\/alert):has(> svg) [data-slot="alert-title"] {
+    @apply col-start-2;
+  }
+  @media (width >= 40rem) {
+    :where(.group\/alert-dialog-content)[data-size="default"]:has([data-slot="alert-dialog-media"]) [data-slot="alert-dialog-title"] {
+      @apply col-start-2;
+    }
+  }
+  @media (width < 48rem) {
+    :where(.group\/menu-item):has([data-sidebar="menu-action"]) [data-sidebar="menu-button"] {
+      @apply pr-8;
+    }
+  }
+}

@@ -2,6 +2,10 @@
 
 > L2 | 父级: [guidelines.md](../../guidelines.md)
 
+组件关系由 `../styles/component-relations.css` 提供。
+选择器直接指向控件，不使用带通配后代的 group-has 变体。
+字段焦点、头像尺寸与内容对齐保持原有条件。
+
 成员清单：
 
 - `alert-dialog.tsx`：确认对话框。
@@ -21,7 +25,7 @@
 - `empty.tsx`：空状态。
 - `field.tsx`：表单字段、说明与错误呈现。
 - `image-generation.tsx`：生图占位到成图的稳定表面。点阵、模糊和状态机来自 beUI image-generation；三个状态图标改用 hugeicons。调用方传入文案，默认英文状态只作兜底。完成态不再留 blur(0) 滤镜，避免 Chromium 108 在 Win7 上把同一张图再合成一次。点色按底色亮度取样，根节点主题属性变化时重采，避免暗色白点留在亮底上直到刷新。
-- `input-group.tsx`：组合输入、前后附加内容与多行输入。
+- `input-group.tsx`：组合输入、前后附加内容与多行输入；共享关系样式保留上下附加区的条件间距与优先级。
 - `input.tsx`：单行输入。
 - `item.tsx`：列表条目、分隔与内容组合。
 - `kbd.tsx`：按键标记。
@@ -33,6 +37,7 @@
 - `select.tsx`：选择列表；应用可通过 SelectContentDefaultsProvider 指定默认对齐方式，调用方显式参数优先；支持 portalContainer，让原生顶层 popover 内的菜单留在同一顶层子树，未指定时保持 body 挂载；自定义挂载容器默认使用 fixed 定位，避免顶层浮层重复叠加坐标偏移，可显式传 positionMethod。
 - `separator.tsx`：分隔线。
 - `sheet.tsx`：基于 Dialog 的边缘抽屉。
+- `sidebar-menu-variants.ts`：侧栏菜单按钮的外观与尺寸配方；折叠优先级保持不变。
 - `sidebar.tsx`：响应式侧栏、快捷键与折叠上下文；`SidebarRail` 单击不切换折叠，接了 `onResize` 后可拖动调宽（拖动中直接写 `--sidebar-width`，松手回调像素宽度，折叠态拖动先钉开）。默认不带 title，避免系统提示盖住主题；说明由调用方放在 aria-label。
 - `skeleton.tsx`：加载占位。
 - `sonner.tsx`：主题化提示消息出口；弹窗存在时把顶部位置映射到底部，Sonner 统一计算锚点、堆叠和动画，最后一层关闭后恢复调用方位置。

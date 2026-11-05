@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 真实统一模型菜单与 UI 组件、生产 CSS 与隔离的预览运行时。
  * [OUTPUT]: 提供变更范围菜单、普通目录文件列表、逐题问答、审批、普通/设计会话面板及原位切换和媒体工程的隔离验收；工作台工具菜单位于会话标题旁；workbench-session 直接挂载真实 SessionPage、消息流与输入框，使用隔离状态且不连接真实账号。
- * [POS]: 仅测试夹具；不登录账号，不调用模型，不写真实工作区。
+ * [POS]: 仅测试夹具；fields 场景对照真实字段控件的焦点与错误样式；不登录账号，不调用模型，不写真实工作区。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useState, type ReactNode } from 'react'
@@ -13,6 +13,7 @@ import { createBrowserHost } from '@monkeyai/host-bridge'
 import { PROTOCOL_VERSION } from '@agentclientprotocol/sdk'
 import type { AudioCanvasNode, MediaProjectCanvasNode, MediaProjectClip, MediaProjectTrack, ModelListing } from '@monkeyai/protocol'
 import { installPreviewRuntime, PREVIEW_ENDPOINT } from './helpers/preview-runtime'
+import { FieldRelationsPreview } from './field-relations-preview'
 import '../src/app/styles.css'
 import '../src/features/sessions/execution-trace.css'
 import '../src/shared/ui/composer.css'
@@ -225,6 +226,7 @@ function Preview() {
   if (params.get('scene') === 'question') return <QuestionPreview />
   if (params.get('scene') === 'permission') return <PermissionPreview />
   if (params.get('scene') === 'typography') return <TypographyPreview />
+  if (params.get('scene') === 'fields') return <FieldRelationsPreview />
   if (params.get('scene') === 'design-navigation') return <MemoryRouter initialEntries={['/sessions/navigation-preview']}><DesignNavigationPreview /></MemoryRouter>
   if (FullSessionPage) return <div className="flex" style={{ height: '100svh' }}><MemoryRouter initialEntries={['/sessions/workbench-full']}><aside className="preview-session-sidebar" style={{ width: 'min(180px, 16vw)', flex: 'none', padding: 'min(16px, 2vw)', background: 'var(--sidebar)' }}><p className="mb-5 text-sm">我的会话</p><p className="text-sm text-muted-foreground">我的工作台</p></aside><div className="min-w-0 flex-1"><Routes><Route path="/sessions/:id" element={<FullSessionPage />} /></Routes></div></MemoryRouter></div>
   if (params.get('scene') === 'workbench') return <MemoryRouter initialEntries={['/sessions/workbench-preview']}><WorkbenchPreview /></MemoryRouter>

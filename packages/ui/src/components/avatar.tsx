@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 React、Base UI Avatar 与共享关系样式。
+ * [OUTPUT]: 提供Avatar、图片、缺省头像、分组与计数。
+ * [POS]: 共享头像组合；分组尺寸由 component-relations.css 传递。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 "use client"
 
 import * as React from "react"
@@ -90,7 +96,7 @@ function AvatarGroupCount({
     <div
       data-slot="avatar-group-count"
       className={cn(
-        "relative flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-sm text-muted-foreground ring-2 ring-background group-has-data-[size=lg]/avatar-group:size-10 group-has-data-[size=sm]/avatar-group:size-6 [&>svg]:size-4 group-has-data-[size=lg]/avatar-group:[&>svg]:size-5 group-has-data-[size=sm]/avatar-group:[&>svg]:size-3",
+        "relative flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-sm text-muted-foreground ring-2 ring-background",
         className
       )}
       {...props}

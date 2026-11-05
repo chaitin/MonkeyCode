@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖设置目录里的专家摘要、会话资源状态、界面语言、资源头像、固定配色默认头像与共享 Tooltip。
  * [OUTPUT]: 名称放不下时只展示头像，空间恢复后显示全名；用头像标出当前执行专家；通用助理使用内置头像，设计专家使用 20px 小图，其余无头像专家使用按稳定 ID 配色、不铺底色的默认头像图形，支持同任务切换菜单，或新建草稿的清除入口。
- * [POS]: 专家入口；切换只提交用户选择，当前角色始终以会话已确认身份为准，缺失的资源详情不清空身份。
+ * [POS]: 专家入口；切换只提交用户选择，当前角色始终以会话已确认身份为准，缺失的资源详情不清空身份。名称与入口结构变化时同步测量；尺寸与字体通知合并到一帧，回调身份变化不重测。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useLayoutEffect, useRef, useState } from 'react'
@@ -36,19 +36,24 @@ export function ExpertChip({ sessionId, expertId, configurationRevision, disable
   const expert = useLocalizedExpert((useSnapshot ? resources.expert : undefined) ?? config?.expertSummaries.find(e => e.id === activeId))
   const name = expert?.name ?? (activeId || t('home.generalExpert'))
   const nameRef = useRef<HTMLSpanElement>(null)
+  const selectable = Boolean(onSelect), clearable = Boolean(onClear), hasExpert = Boolean(expert)
   useLayoutEffect(() => {
     const label = nameRef.current
     const chip = label?.parentElement
     if (!label || !chip) return
+    let frame = 0
     const measure = () => {
+      frame = 0
       // 先恢复名称的正常布局，避免收起后的宽度让名称永久无法恢复。
-      chip.removeAttribute('data-avatar-only')
-      if (label.clientWidth > 0 && label.scrollWidth > label.clientWidth) {
+      if (chip.hasAttribute('data-avatar-only')) chip.removeAttribute('data-avatar-only')
+      const width = label.clientWidth
+      if (width > 0 && label.scrollWidth > width) {
         chip.setAttribute('data-avatar-only', '')
       }
     }
+    const schedule = () => { if (!frame) frame = requestAnimationFrame(measure) }
     measure()
-    const observer = new ResizeObserver(measure)
+    const observer = new ResizeObserver(schedule)
     const toolbar = chip.closest('.composer-toolbar')
     if (toolbar) {
       observer.observe(toolbar)
@@ -56,12 +61,13 @@ export function ExpertChip({ sessionId, expertId, configurationRevision, disable
         if (element !== chip && !element.contains(chip)) observer.observe(element)
       })
     }
-    document.fonts?.addEventListener('loadingdone', measure)
+    document.fonts?.addEventListener('loadingdone', schedule)
     return () => {
       observer.disconnect()
-      document.fonts?.removeEventListener('loadingdone', measure)
+      cancelAnimationFrame(frame)
+      document.fonts?.removeEventListener('loadingdone', schedule)
     }
-  }, [name, onSelect, onClear, Boolean(expert)])
+  }, [name, selectable, clearable, hasExpert])
   const avatarClassName = `composer-expert-avatar${activeId === 'monkeyai-design' ? ' composer-expert-avatar-design' : ''}`
   const avatar = <ResourceAvatar kind="expert" variant="compact" id={activeId} path={expert?.avatar_path} className={avatarClassName}
     fallback={<ExpertAvatarFallback id={activeId} plain className={avatarClassName} />} />

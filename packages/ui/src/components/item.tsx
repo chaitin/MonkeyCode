@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 React、共享组件与类名工具。
+ * [INPUT]: 依赖 React、共享组件、类名工具与 component-relations.css 的媒体对齐样式。
  * [OUTPUT]: 组合列表条目的图标、内容与操作。
  * [POS]: 共享 UI 组合组件，页面提供数据与事件。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -87,7 +87,7 @@ function Item({
 }
 
 const itemMediaVariants = cva(
-  "flex shrink-0 items-center justify-center gap-2 group-has-data-[slot=item-description]/item:translate-y-0.5 group-has-data-[slot=item-description]/item:self-start [&_svg]:pointer-events-none",
+  "flex shrink-0 items-center justify-center gap-2 [&_svg]:pointer-events-none",
   {
     variants: {
       variant: {

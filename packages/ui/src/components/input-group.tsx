@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 React、共享组件与类名工具。
- * [OUTPUT]: 组合输入控件与前后附加内容。
+ * [OUTPUT]: 组合输入控件与前后附加内容；上下附加区的条件间距由 component-relations.css 限定到附加节点。
  * [POS]: 共享 UI 组合组件，页面提供数据与事件。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -38,9 +38,9 @@ const inputGroupAddonVariants = cva(
         "inline-end":
           "order-last pr-2 has-[>button]:-mr-1 has-[>kbd]:mr-[-0.15rem]",
         "block-start":
-          "order-first w-full justify-start px-2.5 pt-2 group-has-[>input]/input-group:pt-2 [.border-b]:pb-2",
+          "order-first w-full justify-start px-2.5 pt-2 [.border-b]:pb-2",
         "block-end":
-          "order-last w-full justify-start px-2.5 pb-2 group-has-[>input]/input-group:pb-2 [.border-t]:pt-2",
+          "order-last w-full justify-start px-2.5 pb-2 [.border-t]:pt-2",
       },
     },
     defaultVariants: {

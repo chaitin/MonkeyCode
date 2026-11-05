@@ -1,16 +1,18 @@
 /*
- * [INPUT]: 依赖 shadcn 基础样式、字体注册与产品主题。
- * [OUTPUT]: 按基础样式、字体、主题的顺序导入，声明应用与共享 UI 的 Tailwind 扫描范围。
+ * [INPUT]: 依赖 shadcn 基础样式、字体注册、产品主题与组件关系样式。
+ * [OUTPUT]: 按基础样式、字体、主题、组件关系的顺序导入，声明应用与共享 UI 的 Tailwind 扫描范围。
  * [POS]: 共享样式的统一入口；产品主题在 preset 后加载。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-/* 主题入口，应用只引这一个文件。三层按顺序引入，后引入的同名定义生效：
+/* 主题入口，应用只引这一个文件。基础、字体、主题按顺序引入：
    shadcn.css  shadcn preset 的产物，不手改，可以随时重新 apply；
    fonts.css   字体文件注册；
-   theme.css   团队的全部视觉决策，最后引入，所以重新 apply preset 也冲不掉。 */
+   theme.css   团队的全部视觉决策，覆盖 preset；
+   component-relations.css 在 utilities 层保留组件关系，目标限定到具体控件。 */
 @import "./shadcn.css";
 @import "./fonts.css";
 @import "./theme.css";
+@import "./component-relations.css";
 
 /* Tailwind 扫描范围：所有 app 与本包的源码。路径相对本文件。 */
 @source "../../../../apps/**/src/**/*.{ts,tsx}";

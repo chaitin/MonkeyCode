@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖真实专家标识组件、共享 Tooltip、JSDOM、设置仓库与翻译替身。
  * [OUTPUT]: 验证名称溢出时只留头像、空间恢复及切换角色后重新测量；验证 20px 设计头像与 24px 其他图片及固定配色默认头像、图片完整适配、当前专家头像、通用助理与设计专家内置头像、专家列表共用小图及居中留白、共用小图与默认图隔离及失败回退、加载与解码失败回退、旧头像隔离、缺失资源不清空已确认专家，以及可切换角色常驻、旧资源不能覆盖新身份和禁用门禁；验证只读通用助理不显示标识，选中专家后名称与说明在悬停浮层里且键盘可达，新对话可改回通用助理，已有会话以资源状态为准且只读。
- * [POS]: composer 专家标识的回归；专家选择面板本身由能力菜单测试覆盖。
+ * [POS]: composer 专家标识的回归；核对无关重渲染不测量、尺寸通知合帧与卸载取消测量。专家选择面板本身由能力菜单测试覆盖。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
@@ -136,8 +136,13 @@ test('专家名称放不下时只留头像，空间恢复及切换名称后重�
     disconnect() { callbacks.delete(this.callback) }
   } as unknown as typeof ResizeObserver
   let available = 40
+  let measurements = 0
   Object.defineProperty(window.HTMLElement.prototype, 'clientWidth', {
-    configurable: true, get() { return this.classList.contains('composer-expert-name') ? available : 0 },
+    configurable: true, get() {
+      if (!this.classList.contains('composer-expert-name')) return 0
+      measurements++
+      return available
+    },
   })
   Object.defineProperty(window.HTMLElement.prototype, 'scrollWidth', {
     configurable: true, get() { return this.classList.contains('composer-expert-name') ? this.textContent.length * 10 : 0 },
@@ -160,13 +165,22 @@ test('专家名称放不下时只留头像，空间恢复及切换名称后重�
         createElement(ExpertChip, { expertId, onSelect: editable ? () => {} : undefined }))))
   })
   const chip = () => container.querySelector('.composer-expert')!
-  const resize = () => act(async () => { callbacks.forEach(callback => callback()) })
+  const resize = async () => {
+    await act(async () => { callbacks.forEach(callback => callback()) })
+    await dom.settle()
+  }
   await render('writer')
   assert.ok(chip().hasAttribute('data-avatar-only'))
   assert.ok(chip().querySelector('.composer-expert-avatar'))
   assert.match(chip().getAttribute('aria-label')!, /Writer/)
+  const initialMeasurements = measurements
+  for (let i = 0; i < 5; i++) await render('writer')
+  assert.equal(measurements, initialMeasurements, '父页面换回调但名称和入口不变时，不强制测量整页布局')
   available = 60
-  await resize()
+  await act(async () => { for (let i = 0; i < 5; i++) callbacks.forEach(callback => callback()) })
+  assert.equal(measurements, initialMeasurements, '尺寸通知不在观察器里同步读写布局')
+  await dom.settle()
+  assert.equal(measurements, initialMeasurements + 1, '同一帧的重复尺寸通知只测量一次')
   assert.equal(chip().hasAttribute('data-avatar-only'), false, '刚好放得下时保留完整名称')
   await render('analyst')
   assert.ok(chip().hasAttribute('data-avatar-only'), '切换到长名称后立即重测')
@@ -177,6 +191,11 @@ test('专家名称放不下时只留头像，空间恢复及切换名称后重�
   await render('writer', false)
   assert.ok(chip().hasAttribute('data-avatar-only'), '只读入口同样收起名称')
   assert.match(chip().textContent!, /Writer/, '完整角色仍保留在读屏文本中')
+  await act(async () => { callbacks.forEach(callback => callback()) })
+  const beforeRemoval = measurements
+  await act(async () => root.render(null))
+  await dom.settle()
+  assert.equal(measurements, beforeRemoval, '卸载取消尚未执行的测量')
 })
 
 test('输入框设计头像为 20px，其余图片和默认头像为 24px，按钮内对齐且不裁轮廓', () => {

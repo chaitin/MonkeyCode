@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实 React 组件、Vite 生产样式管线和本机 Chromium。
- * [OUTPUT]: 检查普通/设计对话样式一致、会话整块圆角、内部滚动和草稿可达性，以及页头、模态、菜单边界和浮雕主题的强调色跟随。
+ * [OUTPUT]: 检查字段控件的键盘焦点与错误态、普通/设计对话样式一致、会话整块圆角、内部滚动和草稿可达性，以及页头、模态、菜单边界和浮雕主题的强调色跟随。
  * [POS]: 手动浏览器回归：node apps/web/test/ui-consistency.browser.mjs；使用隔离预览运行时。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,6 +10,7 @@ import { existsSync, mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { verifyFieldRelations } from './helpers/field-relations.mjs'
 const require = createRequire(import.meta.url)
 const { createServer } = require('vite')
 const { chromium } = require('playwright')
@@ -29,6 +30,10 @@ try {
     const url = new URL('/test/ui-consistency-preview.html', server.resolvedUrls.local[0])
     url.search = new URLSearchParams({ scene, theme, lang, accent: theme === 'dark' ? 'blue' : 'ink' }).toString()
     return url.href
+  }
+  for (const theme of ['light', 'dark']) {
+    await page.goto(url('fields', theme, 'zh'))
+    await verifyFieldRelations(page)
   }
   for (const theme of ['light', 'dark']) for (const [width, height] of [[1440, 900], [1280, 720], [960, 600], [390, 844]]) {
     const label = `${theme}-${width}x${height}`

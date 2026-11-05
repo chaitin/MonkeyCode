@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 Base UI AlertDialog、Button 与共享关系样式。
+ * [OUTPUT]: 提供确认对话框的触发器、遮罩、内容和操作。
+ * [POS]: 共享确认弹窗；媒体与标题列通过 component-relations.css 协调。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import * as React from "react"
 import { AlertDialog as AlertDialogPrimitive } from "@base-ui/react/alert-dialog"
 import { cn } from "cn"
@@ -119,7 +125,7 @@ function AlertDialogTitle({
     <AlertDialogPrimitive.Title
       data-slot="alert-dialog-title"
       className={cn(
-        "font-heading text-lg font-medium sm:group-data-[size=default]/alert-dialog-content:group-has-data-[slot=alert-dialog-media]/alert-dialog-content:col-start-2",
+        "font-heading text-lg font-medium",
         className
       )}
       {...props}

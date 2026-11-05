@@ -2,8 +2,15 @@
 
 > L2 | 父级: [guidelines.md](../guidelines.md)
 
+专家标识回归同时验证无关回调变化不触发布局测量。
+尺寸通知合并到一帧，卸载取消尚未执行的测量。
+
+ui-consistency 的 fields 场景使用真实字段控件。
+浏览器回归以真实 Tab 激活键盘模态，核对焦点与错误样式。
+
 成员清单：
 
+- `field-relations-preview.tsx`：ui-consistency 的 fields 场景；真实复选框、单选框和开关在 FieldLabel 内外成对渲染，覆盖选中与错误状态。
 - `resource-support.test.ts`：真实设置仓库验证头像保存与 ZIP 导入能力、旧 runtime 零发送、连接失效、字段和版本保真；无头像包及未改头像仍可写入。
 - `resource-avatar.test.ts`：真实组件验证详情与目录错版、在途隔离、目录刷新重试和旧 runtime 无版本响应不缓存。
 
@@ -355,7 +362,7 @@
 - `session-controls.browser.mjs`：真实首页与会话在四主题、宽窄窗口中验证统一模型分类、搜索聚焦无内框且尺寸稳定、键盘选择、独立媒体保存、视口边界；命名主题不套 320px 菜单上限，空间足够时没有外层滚动条，深度选中底色与底板、未选项区分；分类页签关联面板，模型与深度共用导航且高亮互不串用，调深度后弹窗保留；真实滚轮可将各分类长列表滚到底，切换分类后滚动归零且弹层位置不变；四主题矮窗包含上下文和只看提示时，列表不覆盖底部设置，整窗滚轮可达底部，压缩与管理不被遮挡；截图写临时目录。
 - `session-controls.test.ts`：验证分组排序、共享所有者与倍率、默认模型图标、键盘选择和思考偏好恢复；入口只放模型名，深度分段聚焦与保存不高亮模型行，调完不关闭；上下文用量、进度条、压缩与 80%/用满告警小点，执行中只看态能打开但不能修改；搜不到模型时 ↓ 落到当前深度。
 - `session-controls-preview.html`：模型控件与真实任务页面的浏览器预览入口。
-- `session-controls-preview.ts`：media-models 注入媒体目录，idle 切换空闲会话，选择只写隔离状态。装配控件、首页、普通和设计会话；工作区目录使用完整空目录协议以验收真实五工具切换；`session-creation` 场景保留同一首条消息，通过预览事件完成创建以核对真实交接布局；devices/device=win、platform、device-name、single-device、device-list-failure、many-devices 与 installer=ready 使用合成的多系统目录、本机开关、别名保存和按所选 x64/arm64 返回的安装包，另支持 sidebar、accent、队列及设置场景。
+- `session-controls-preview.ts`：`long-history` 注入 120 轮含表格、长回复和代码块的历史；使用 `?scene=session&idle&sidebar&long-history` 验收输入，去掉 idle 验收运行态；保留中文组合输入、换行、展开、向上滚动与大纲跳转。media-models 注入媒体目录，idle 切换空闲会话，选择只写隔离状态。装配控件、首页、普通和设计会话；工作区目录使用完整空目录协议以验收真实五工具切换；`session-creation` 场景保留同一首条消息，通过预览事件完成创建以核对真实交接布局；devices/device=win、platform、device-name、single-device、device-list-failure、many-devices 与 installer=ready 使用合成的多系统目录、本机开关、别名保存和按所选 x64/arm64 返回的安装包，另支持 sidebar、accent、队列及设置场景。
 - `search-dialog.test.ts`：验证搜索弹窗的默认最近列表与时间分组、按名字和路径搜会话与项目（归档标记、默认工作区路径不匹配、路径命中显示目录名）、方向键循环与回车/点击打开、输入法回车不打开、无结果与超过 50 个的提示，以及每次打开都是空的搜索框。
 - `session-groups.test.ts`：回归场景包括：pinned sessions lead regardless of project, archived ones trail by archive time, and the rest bucket by recency。
 - `session-navigation.test.ts`：回归场景包括：sidebar navigation commits before the click returns while another session keeps streaming。

@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 React、共享组件与类名工具。
+ * [INPUT]: 依赖 React、共享组件、类名工具与 component-relations.css 的字段关系样式。
  * [OUTPUT]: 组合表单标签、描述与错误。
  * [POS]: 共享 UI 组合组件，页面提供数据与事件。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -137,7 +137,7 @@ function FieldDescription({ className, ...props }: React.ComponentProps<"p">) {
     <p
       data-slot="field-description"
       className={cn(
-        "text-left text-sm leading-normal font-normal text-muted-foreground group-has-data-horizontal/field:text-balance [[data-variant=legend]+&]:-mt-1.5",
+        "text-left text-sm leading-normal font-normal text-muted-foreground [[data-variant=legend]+&]:-mt-1.5",
         "last:mt-0 nth-last-2:-mt-1",
         "[&>a]:underline [&>a]:underline-offset-4 [&>a:hover]:text-primary-text",
         className

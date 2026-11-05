@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖真实输入框、工作台、首页和会话页及活动动效样式，以及隔离的模型与运行时夹具。
  * [OUTPUT]: 提供控件、home、session、session-creation、design-session 场景；recall 演示三条输入的方向键浏览与编辑保护，发送只追加本机示例消息，attachment 可附普通文件；media-models 提供媒体分类目录，idle 提供空闲会话；session-creation 用同一首条消息核对交接位置并通过预览事件完成创建；devices 支持 platform 宿主平台、device-name 长名称、single-device 单设备、device-list-failure 目录失败、开关、别名保存、many-devices 密集列表与 installer=ready（按目标架构返回安装包），保留主题、语言、侧栏和 background 偏好恢复。
- * [POS]: test 的浏览器验收入口；工作区目录返回完整空目录协议以支持真实五工具切换；真实页面只替换数据与宿主，背景验收在隔离浏览器中持久化。
+ * [POS]: test 的浏览器验收入口；long-history 注入 120 轮含表格、长回复与代码块的历史，供真实输入性能回归。工作区目录返回完整空目录协议以支持真实五工具切换；真实页面只替换数据与宿主，背景验收在隔离浏览器中持久化。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { createElement, Fragment, useState } from 'react'
@@ -188,6 +188,22 @@ if (scene === 'home' || scene === 'session' || scene === 'session-creation' || s
       ] },
       { id: 'recall-assistant', role: 'assistant', at: Date.now() - 30_000, parts: [{ type: 'text', text: '点进空输入框，连续按 ↑ 查看这三条输入，↓ 返回较新的内容。\n试着把“左上角”改成“右上角”，再按 ↓，修改后的文字会保留。\n点击正文定位或开始修改后就结束历史浏览，方向键恢复移动光标。\n\n这是本地交互演示，发送只更新示例对话。' }] },
     ]
+  }
+  if (params.has('long-history')) {
+    view.title = '长对话输入性能回归'
+    view.queue = { paused: false, messages: [] }
+    const startedAt = Date.now() - 120 * 60_000
+    view.messages = Array.from({ length: 120 }, (_, index) => [
+      { id: `history-user-${index}`, role: 'user' as const, at: startedAt + index * 60_000,
+        parts: [{ type: 'text' as const, text: `第 ${index + 1} 轮：检查输入、滚动与历史跳转。` }] },
+      { id: `history-assistant-${index}`, role: 'assistant' as const, at: startedAt + index * 60_000 + 30_000,
+        parts: [{ type: 'text' as const, text: [
+          `### 第 ${index + 1} 轮检查结果`,
+          ...Array.from({ length: index === 119 ? 80 : 4 }, () => '保留 **历史正文**、`代码引用` 和列表。输入时检查响应速度，向上滚动后保持阅读位置。'),
+          '| 场景 | 检查项 |\n| --- | --- |\n| 输入 | 中文和英文 |\n| 历史 | 定位和复制 |',
+          ...(index % 20 === 0 ? ['```typescript\nconst message = "长对话输入测试"\nconsole.info(message)\n```'] : []),
+        ].join('\n\n') }] },
+    ]).flat()
   }
   if (scene === 'design-session') {
     view.title = '设计任务输入区预览'
