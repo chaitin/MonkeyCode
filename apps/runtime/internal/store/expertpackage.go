@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 本机发布 ZIP、严格 JSON manifest、共用 ZIP 校验与 InspectSkillEntries 入口契约。
- * [OUTPUT]: ReadExpertPackage 与不含上传字节的 ExpertImportPreview。
+ * [INPUT]: 本机发布 ZIP、严格 JSON manifest、共用 ZIP、头像和 InspectSkillEntries 校验。
+ * [OUTPUT]: ReadExpertPackage 与 ExpertImportPreview；头像完整校验后随专家保存。
  * [POS]: store 的专家发布包纯读取边界；全量预检成功后才返回，不写磁盘或调用上传。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,12 +10,10 @@ import (
 	"archive/zip"
 	"bytes"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"path"
 	"path/filepath"
@@ -29,13 +27,9 @@ const (
 	expertMaxContent  = 200 * 1024 * 1024
 	expertMaxEntries  = 20000
 	expertMaxManifest = 1024 * 1024
-	// 预检只用于界面预览：头像超过这个体积、或角色设定超过这个长度就不整份下发，避免把预检响应撑大。
-	expertMaxAvatarBytes   = 512 * 1024
+	// 角色设定预览按字符边界截断；导入仍使用完整正文。
 	expertMaxPreviewPrompt = 100 * 1024
 )
-
-// 预览只认常见的位图格式；按内容判断，不信扩展名。
-var previewImageTypes = map[string]bool{"image/png": true, "image/jpeg": true, "image/webp": true, "image/gif": true}
 
 type ExpertPackage struct {
 	SHA256, Slug, Name, Description, Prompt string
@@ -43,9 +37,8 @@ type ExpertPackage struct {
 	Rules                                   []ExpertPackageRule
 	Connectors                              []string
 	IgnoredFields                           []string
-	// Avatar 与 AvatarType 只用于导入前预览：服务端写入不支持保存头像。
-	Avatar     []byte
-	AvatarType string
+	// Avatar 是已校验的 data URL；预览与导入使用同一份图片。
+	Avatar string
 }
 
 type ExpertPackageSkill struct {
@@ -65,7 +58,7 @@ type ExpertImportPreview struct {
 	// Prompt 是角色设定正文，只用于预览；过长时截断并置 PromptTruncated。
 	Prompt          string `json:"prompt,omitempty"`
 	PromptTruncated bool   `json:"promptTruncated,omitempty"`
-	// Avatar 是包内头像的 data URL，只用于预览；导入时不会提交。
+	// Avatar 是包内头像的 data URL，确认后随专家正文保存。
 	Avatar        string                     `json:"avatar,omitempty"`
 	Skills        []ExpertImportPreviewSkill `json:"skills"`
 	Rules         []ExpertImportPreviewRule  `json:"rules"`
@@ -84,7 +77,7 @@ type ExpertImportPreviewRule struct {
 	Name string `json:"name"`
 }
 
-// Preview 不下发规则正文与技能 ZIP；角色设定与头像只为导入前预览，头像不会随导入提交。
+// Preview 不下发规则正文与技能 ZIP；头像与实际导入保持一致。
 // 所有数组始终编码为 []。
 func (p *ExpertPackage) Preview() ExpertImportPreview {
 	preview := ExpertImportPreview{
@@ -103,9 +96,7 @@ func (p *ExpertPackage) Preview() ExpertImportPreview {
 			preview.Prompt, preview.PromptTruncated = truncated, true
 		}
 	}
-	if len(p.Avatar) > 0 && p.AvatarType != "" {
-		preview.Avatar = "data:" + p.AvatarType + ";base64," + base64.StdEncoding.EncodeToString(p.Avatar)
-	}
+	preview.Avatar = p.Avatar
 	for _, skill := range p.Skills {
 		preview.Skills = append(preview.Skills, ExpertImportPreviewSkill{skill.Name, skill.Description, skill.FileCount})
 	}
@@ -192,12 +183,10 @@ func ReadExpertPackage(source string) (*ExpertPackage, error) {
 		if !expertSafePath(avatar) {
 			return nil, errors.New("avatar 路径无效")
 		}
-		p.IgnoredFields = append(p.IgnoredFields, "avatar")
-		// 头像只用于导入前预览：读不到、超过体积或不是常见位图就当没有，不影响导入本身。
-		if data, ok := files[avatar]; ok && len(data) <= expertMaxAvatarBytes {
-			if contentType := http.DetectContentType(data); previewImageTypes[contentType] {
-				p.Avatar, p.AvatarType = data, contentType
-			}
+		// 声明的头像必须可保存；缺失或损坏在上传任何依赖前拒绝。
+		p.Avatar, err = ExpertAvatarDataURL(files[avatar])
+		if err != nil {
+			return nil, err
 		}
 	}
 	var promptPath string

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 ACP 及连接能力、控制端账号代理、持久操作、资源数据通道和视图回执。
- * [OUTPUT]: 导出 useSettings 与配置类型；专家切换后按配置修订优先采用资源快照；头像写入先校验 runtime 能力，取图保留实际版本；封装设置查询与专家 ZIP 导入。
+ * [OUTPUT]: 导出 useSettings 与配置类型；专家切换后按配置修订优先采用资源快照；头像保存及 ZIP 导入分别校验 runtime 能力，取图保留实际版本；封装设置查询。
  * [POS]: 设置数据入口；账号授权与执行配置分别路由，变更确认与视图读取分开，偏好计算先刷新基线，丢弃跨账号响应。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -223,7 +223,7 @@ interface SettingsState {
   uploadSkill(path: string, id?: string, etag?: string): Promise<ResourceDetail<UserSkill>>
   discoverSkills(paths: string[]): Promise<SkillImportSource[]>
   discoverExpert(path: string): Promise<ExpertImportPreview>
-  importExpert(path: string, sha256: string, connectors: Record<string, string>): Promise<ExpertImportResult>
+  importExpert(path: string, sha256: string, connectors: Record<string, string>, hasAvatar?: boolean): Promise<ExpertImportResult>
   importSkills(sources: SkillImportSource[], onProgress?: (progress: SkillImportProgress) => void): Promise<SkillImportResult[]>
   createSkill(input: { name: string; description: string; content: string }): Promise<ResourceDetail<UserSkill> | ResourceWriteReceipt>
   getRecipients(kind: ShareableResourceType, id: string): Promise<ResourceRecipients>
@@ -290,11 +290,12 @@ export const useSettings = create<SettingsState>((set, get) => {
     }
   }
 
-  const query = <T>(method: string, params: unknown): Promise<T> => {
+  const query = <T>(method: string, params: unknown, beforeSend?: (agent: ClientContext) => void): Promise<T> => {
     const name = '_monkeyai/resources/' + method, epoch = generation
     const request = windowTarget?.()?.transport === 'relay' && isAccountRequestMethod(name)
       ? requestAccount<T>(name, params).then(result => { if (epoch !== generation) throw new Error(STALE); return result })
       : scoped((agent) => {
+        beforeSend?.(agent)
         clientResourceSupport.assertWrite(agent, name, params)
         return isConfigResourceRead(name) ? clientConfigReads.request<T>(agent, name, params) : agent.request<T>(name, params)
       })
@@ -305,11 +306,12 @@ export const useSettings = create<SettingsState>((set, get) => {
       throw typeof details === 'string' ? new Error(details) : error
     })
   }
-  const mutate = async <T>(method: string, params: unknown, restart = false): Promise<T> => {
+  const mutate = async <T>(method: string, params: unknown, restart = false, beforeSend?: (agent: ClientContext) => void): Promise<T> => {
     const epoch = generation
     const name = '_monkeyai/resources/' + method
     if (windowTarget?.()?.transport === 'relay' && isResourceWriteRequest(name, params)) {
       const receipt = await scoped(agent => {
+        beforeSend?.(agent)
         clientResourceSupport.assertWrite(agent, name, params)
         return requestWithRecovery<ResourceWriteReceipt>(agent, name, params as Record<string, unknown>)
       })
@@ -319,7 +321,7 @@ export const useSettings = create<SettingsState>((set, get) => {
       if (epoch !== generation) throw new Error(STALE)
       return receipt as T
     }
-    const response = await query<{ result: T; config: ConfigView | ConfigReadReference }>(method, params)
+    const response = await query<{ result: T; config: ConfigView | ConfigReadReference }>(method, params, beforeSend)
     if (windowTarget?.()?.transport === 'relay' && isAccountRequestMethod(name)) {
       // 账号写入回执里的配置来自本机代理，不能覆盖目标设备的执行配置。
       if (epoch !== generation) throw new Error(STALE)
@@ -424,9 +426,10 @@ export const useSettings = create<SettingsState>((set, get) => {
       if (windowTarget?.()?.transport === 'relay') throw new Error('expert_import_local_only')
       return query('experts/discover', { path })
     },
-    importExpert: async (path, sha256, connectors) => {
+    importExpert: async (path, sha256, connectors, hasAvatar = false) => {
       if (windowTarget?.()?.transport === 'relay') throw new Error('expert_import_local_only')
-      return mutate('experts/import', { path, sha256, connectors })
+      return mutate('experts/import', { path, sha256, connectors }, false,
+        hasAvatar ? agent => clientResourceSupport.assertExpertImportAvatar(agent) : undefined)
     },
     importSkills: async (sources, onProgress) => {
       const current = generation

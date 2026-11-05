@@ -1,5 +1,5 @@
 // [INPUT]: ACP 初始化参数、连接身份和各子系统的能力声明。
-// [OUTPUT]: 协商当前连接的读取、写入和头像支持；区分 runtime 能力与服务端可用性。
+// [OUTPUT]: 协商当前连接的读取、写入和头像保存、ZIP 导入支持；区分 runtime 能力与服务端可用性。
 // [POS]: App 的握手边界；methods.go 注册入口，业务请求继续核对权限。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -52,6 +52,9 @@ func (a *App) registerInitialize() {
 		}
 		a.clients.SetCapability(conn, capability)
 		meta := map[string]any{"capabilities": a.capabilityMeta(), "resourceSupport": map[string]any{"expertAvatar": 1}}
+		if access.FromContext(ctx) == nil {
+			meta["resourceSupport"].(map[string]any)["expertImportAvatar"] = 1
+		}
 		if !capability {
 			if terminal := a.terminalCapabilities(ctx); terminal != nil {
 				meta["terminal"] = terminal

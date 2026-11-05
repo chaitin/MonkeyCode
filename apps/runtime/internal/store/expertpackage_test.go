@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 专家发布 ZIP 入口、技能导入预检及标准库 ZIP 夹具。
- * [OUTPUT]: 验证严格 manifest、技能拆包与附属入口、依赖名称和错误原因、顺序、预览及 ZIP 安全预算。
+ * [OUTPUT]: 验证严格 manifest、技能拆包与附属入口、依赖名称和错误原因、顺序、头像保真及 ZIP 安全预算。
  * [POS]: store 专家发布包的回归测试，不依赖桌面样例文件。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -25,6 +25,7 @@ import (
 )
 
 func expertTestFiles(promptPath string, withRules bool) []importZipFile {
+	avatar, _ := base64.StdEncoding.DecodeString(expertTestWebP)
 	rules := `[]`
 	if withRules {
 		rules = `["second","first"]`
@@ -32,7 +33,7 @@ func expertTestFiles(promptPath string, withRules bool) []importZipFile {
 	return []importZipFile{
 		{"expert.json", fmt.Sprintf(`{"slug":"mobile-dev","name":"Mobile expert","description":"Description","tags":["mobile"],"avatar":"avatar.webp","prompt_path":%q,"depends_on":{"skills":["beta","alpha"],"rules":%s,"connectors":["server/two","server/one"]}}`, promptPath, rules), 0644},
 		{promptPath, "An existing expert prompt without six sections.\n", 0644},
-		{"avatar.webp", "\x00\xff\x80", 0644},
+		{"avatar.webp", string(avatar), 0644},
 		{"skills/alpha/SKILL.md", "---\nname: alpha\ndescription: Alpha description\n---\n\nAlpha\n", 0644},
 		{"skills/beta/", "", os.ModeDir | 0755},
 		{"skills/beta/SKILL.md", "---\nname: beta\ndescription: Beta description\n---\n\nBeta\n", 0644},
@@ -68,7 +69,7 @@ func TestReadExpertPackage(t *testing.T) {
 					if len(p.Skills) != 2 || p.Skills[0].Name != "beta" || p.Skills[1].Name != "alpha" || p.Skills[0].FileCount != 3 || p.Skills[0].Description != "Beta description" {
 						t.Fatalf("skill order or metadata: %#v", p.Skills)
 					}
-					if !reflect.DeepEqual(p.Connectors, []string{"server/two", "server/one"}) || !reflect.DeepEqual(p.IgnoredFields, []string{"slug", "tags", "avatar"}) {
+					if !reflect.DeepEqual(p.Connectors, []string{"server/two", "server/one"}) || !reflect.DeepEqual(p.IgnoredFields, []string{"slug", "tags"}) {
 						t.Fatalf("connectors or ignored fields: %#v", p)
 					}
 					if withRules {
@@ -444,12 +445,9 @@ func TestSharedSkillZipRejectsParentAndLossyCollisions(t *testing.T) {
 	}
 }
 
-func TestExpertPreviewCarriesAvatarAndPromptOnlyForDisplay(t *testing.T) {
-	avatar := "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
-	png, err := base64.StdEncoding.DecodeString(avatar)
-	if err != nil {
-		t.Fatal(err)
-	}
+func TestExpertPreviewCarriesAvatarAndPrompt(t *testing.T) {
+	png := expertTestPNG(t, 2, 2)
+	avatar := base64.StdEncoding.EncodeToString(png)
 	manifest := `{"slug":"with-avatar","name":"With avatar","description":"D","avatar":"avatar.png","prompt_path":"agents/expert.md","depends_on":{"skills":[],"rules":[],"connectors":[]}}`
 	p, err := ReadExpertPackage(importZipPath(t, importZip(t, []importZipFile{
 		{"expert.json", manifest, 0644},
@@ -463,35 +461,35 @@ func TestExpertPreviewCarriesAvatarAndPromptOnlyForDisplay(t *testing.T) {
 	if preview.Prompt != "Do the thing" || preview.PromptTruncated {
 		t.Fatalf("prompt: %q truncated=%v", preview.Prompt, preview.PromptTruncated)
 	}
-	// 头像只为预览提供 data URL，导入仍不提交，所以 avatar 继续留在忽略字段里
+	// 预览即将随专家正文保存的图片；avatar 不再是忽略字段。
 	if preview.Avatar != "data:image/png;base64,"+avatar {
 		t.Fatalf("avatar: %q", preview.Avatar)
 	}
-	if !reflect.DeepEqual(preview.IgnoredFields, []string{"slug", "avatar"}) {
+	if !reflect.DeepEqual(preview.IgnoredFields, []string{"slug"}) {
 		t.Fatalf("ignored: %#v", preview.IgnoredFields)
 	}
-	// 提交路径仍只带元数据，不含预览用的图片字节
-	if len(p.Avatar) != len(png) {
-		t.Fatalf("parsed avatar bytes: %d", len(p.Avatar))
+	if p.Avatar != preview.Avatar {
+		t.Fatal("preview and import avatar differ")
 	}
 }
 
-func TestExpertPreviewSkipsOversizedOrNonImageAvatar(t *testing.T) {
+func TestExpertPackageRejectsMissingOversizedOrNonImageAvatar(t *testing.T) {
 	manifest := `{"slug":"odd-avatar","name":"Odd","avatar":"avatar.png","prompt_path":"agents/expert.md","depends_on":{"skills":[],"rules":[],"connectors":[]}}`
 	for name, content := range map[string]string{
 		"not an image": "plain text pretending to be a PNG",
-		"too large":    strings.Repeat("x", expertMaxAvatarBytes+1),
+		"too large":    strings.Repeat("x", ExpertAvatarMaxBytes+1),
+		"too wide":     string(expertTestPNG(t, 513, 1)),
+		"missing":      "",
 	} {
-		p, err := ReadExpertPackage(importZipPath(t, importZip(t, []importZipFile{
+		files := []importZipFile{
 			{"expert.json", manifest, 0644},
 			{"agents/expert.md", "Prompt", 0644},
-			{"avatar.png", content, 0644},
-		})))
-		if err != nil {
-			t.Fatalf("%s: %v", name, err)
 		}
-		if preview := p.Preview(); preview.Avatar != "" {
-			t.Fatalf("%s: unexpected avatar %q", name, preview.Avatar)
+		if name != "missing" {
+			files = append(files, importZipFile{"avatar.png", content, 0644})
+		}
+		if _, err := ReadExpertPackage(importZipPath(t, importZip(t, files))); err == nil || !strings.HasPrefix(err.Error(), "expert_avatar_") {
+			t.Fatalf("%s: %v", name, err)
 		}
 	}
 }

@@ -8,7 +8,7 @@
 
 - `ExpertAvatarFallback.tsx`：所有专家入口共用的淡彩默认头像，使用 GraduationCapIcon 学士帽图标；稳定 ID 经散列与位混合生成连续色相、饱和度和明度，复用共享主题函数校正明暗对比度；不保存配色记录，不读取名称、排序或偏好。固定 v2 算法与参数。侧栏和输入框专家按钮这类与文字同排的标识用 plain 变体，只留同色图形不铺底色；专家选择列表与设置里的头像位保留淡彩底，和连接器的首字方块一致。
 - `expert-avatar-fallback.css`：默认头像的局部尺寸与淡彩样式；图形默认占头像的 75%，调用方可通过 `--expert-avatar-icon-size` 单独指定；按明暗模式选择组件注入的固定颜色，以 10% 当前色叠加主题底色，兼容 Chromium 108 的局部动态色，独立于全局强调色；`data-plain` 去掉底色只留图形。
-- `store.ts` 的头像写入先检查当前 runtime 能力，先于远程操作落盘；图片响应保留实际路径。会话资源快照先比较引擎配置修订，再比较同一执行器的状态计数；专家切换后不让旧角色的大计数覆盖新角色。
+- `store.ts` 的头像保存与 ZIP 导入分别检查当前 runtime 能力，先于远程操作落盘；图片响应保留实际路径。会话资源快照先比较引擎配置修订，再比较同一执行器的状态计数；专家切换后不让旧角色的大计数覆盖新角色。
 
 - `ResourceAvatar.tsx`：专家头像、连接器图标；通用助理和 `monkeyai-design` 使用 assets 内随包的原始透明 PNG 头像，不裁剪或重新编码，不请求远端；`variant="compact"` 将侧栏、输入框和专家选择列表的设计专家换为共用小图，默认入口保持原头像；其余经 runtime 取 data URL 与实际路径；版本一致才缓存，目录变化重读并隔离在途结果，旧 runtime 无路径响应只展示。
 - `ResourceToggle.tsx`：资源和工具开关；可注入启用前检查，保存期间禁用并统一报错。
@@ -27,7 +27,7 @@
 - `useResourceDefaultOrder.ts`：按账号记录本次进入分区时的默认启用排序依据，异步新增资源补录；重进分区、切换账号或目录清空后重建，避免连接重置前的旧配置污染新目录；不缓存开关或筛选结果。
 - `useSettingsDialog.ts`：本机应用设置使用查询参数；远程工作台委托应用页面打开，关闭后返回原工作台。
 
-专家 ZIP 的 `discoverExpert(path)` 只查询预览，`importExpert(path, sha256, connectors)` 经既有 mutate 返回完整结果（包括部分失败）。两者在 relay 窗口发起前拒绝，不发送本机路径到远端；复用 scoped 账号守卫，写入成功后的配置刷新失败只报告视图错误，不重放导入。
+专家 ZIP 的 `discoverExpert(path)` 只查询预览，`importExpert(path, sha256, connectors, hasAvatar)` 经既有 mutate 返回完整结果（包括部分失败）。带头像的导入在实际发送连接上核对独立能力。两者在 relay 窗口发起前拒绝，不发送本机路径到远端；复用 scoped 账号守卫，写入成功后的配置刷新失败只报告视图错误，不重放导入。
 
 本机 MCP 的 `tls_insecure_skip_verify` 随配置读取、测试和保存透传，界面不自动开启。
 

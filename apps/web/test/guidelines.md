@@ -4,7 +4,7 @@
 
 成员清单：
 
-- `resource-support.test.ts`：真实设置仓库验证本机与远程旧 runtime 零发送、能力失效、字段和版本保真；未改头像仍可保存。
+- `resource-support.test.ts`：真实设置仓库验证头像保存与 ZIP 导入能力、旧 runtime 零发送、连接失效、字段和版本保真；无头像包及未改头像仍可写入。
 - `resource-avatar.test.ts`：真实组件验证详情与目录错版、在途隔离、目录刷新重试和旧 runtime 无版本响应不缓存。
 
 - `expert-avatar-upload.browser.mjs`：真实 Chromium 验证 PNG 选图、WebP 缩放、保存回显及移除；检查浅色宽窗和深色窄窗布局，截图留在临时目录。
@@ -85,7 +85,7 @@
 - `design-canvas-media-project.test.ts`：验证真实画布拖入素材保留原节点，并支持撤销。
 - `design-resource-error.test.ts`：验证设计资源错误原因与界面翻译键的映射。
 - `design-resource-media.test.ts`：验证素材 URL 保留快照身份，且不重复附加访问令牌。
-- `expert-import.test.ts`：专家 ZIP store 的只读预检、SHA 与真实连接器 ID 透传、部分失败/未知结果保留、账号 scoped 守卫、relay 本机路径禁用与写入后刷新失败不重放。`settings-editors.test.ts` 同时覆盖入口替换、取消/格式/多选、解析可关闭、只读确认、重复点击、连接器映射、部分结果与账号切换隔离。
+- `expert-import.test.ts`：专家 ZIP store 的只读预检、SHA 与真实连接器 ID 透传、部分失败/未知结果保留、账号 scoped 守卫、relay 本机路径禁用与写入后刷新失败不重放。`settings-editors.test.ts` 同时覆盖入口替换、取消/格式/多选、解析可关闭、只读确认、重复点击、连接器映射、部分结果与账号切换隔离；验证 ZIP 头像能力要求及本机拒绝不误报结果未知。
 - `image-sequence.test.ts`：验证图片序列排序、画幅、裁剪和播放时刻计算。
 - `image-sequence-interactions.test.ts`：验证拖入图片、GIF 展开确认、序列编辑与撤销。
 - `image-sequence-player.test.ts`：验证悬停播放、手动暂停、循环次数与沉浸播放。

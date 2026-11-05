@@ -1,5 +1,5 @@
-// [INPUT]: 个人专家头像 data URL 与服务端头像写入能力。
-// [OUTPUT]: 校验缩略图的类型、编码和大小；写入前拒绝不支持头像的服务端。
+// [INPUT]: 个人专家头像 data URL、store 的完整图片校验与服务端头像写入能力。
+// [OUTPUT]: 校验编码、类型、尺寸和完整图片；写入前拒绝不支持头像的服务端。
 // [POS]: 资源保存的头像边界；避免旧服务端忽略字段后误报创建成功，不发起独立头像变更。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package controlplane
@@ -12,9 +12,11 @@ import (
 	"io"
 	"net/http"
 	"strings"
+
+	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 )
 
-const expertAvatarMaxBytes = 256 << 10
+const expertAvatarMaxBytes = store.ExpertAvatarMaxBytes
 
 func validateExpertAvatar(value any) error {
 	if value == nil {
@@ -33,7 +35,8 @@ func validateExpertAvatar(value any) error {
 	if err != nil || len(data) == 0 || len(data) > expertAvatarMaxBytes || http.DetectContentType(data) != mime {
 		return errors.New("expert_avatar_invalid")
 	}
-	return nil
+	_, err = store.ExpertAvatarDataURL(data)
+	return err
 }
 
 func (c *ResourceClient) requireExpertAvatarSupport(ctx context.Context) error {

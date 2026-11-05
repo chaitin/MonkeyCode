@@ -40,7 +40,7 @@
 - `operations.ts`：持久操作、队列回执和互斥的准备/执行取消目标；参数摘要由执行端计算。
 - `uploads.ts`：上传能力、槽位、完成请求与消息文件引用；声明同会话文件复用能力及互斥来源类型。
 - `resource-ownership.ts`：共享资源分类、展示归属与分组；本机来源优先归个人，服务端按所有者区分团队、本人和他人分享。调用方先筛选需要展示的资源，再计算分类。
-- `resources.ts`：实现 resources 的模块边界；含专家 ZIP 预检摘要、依赖清单和个人资源导入的部分成功结果。预检可带角色设定正文（过长时由 runtime 截断并标记）与头像 data URL，头像只供预览、导入不提交。AgentConnector 带可选 slug，只用于展示名被翻译时补出原始标识。
+- `resources.ts`：实现 resources 的模块边界；含专家 ZIP 预检摘要、依赖清单和个人资源导入的部分成功结果。预检可带角色设定正文（过长时由 runtime 截断并标记）与头像 data URL，头像完成校验后用于预览，并随专家正文导入保存。AgentConnector 带可选 slug，只用于展示名被翻译时补出原始标识。
 - `runtime-endpoint.ts`：运行时地址与子协议；远程请求按 JSON-RPC 信封的 UTF-8 大小限制为 1 MiB，与 Go 入口一致。
 - `terminal.ts`：终端能力、生命周期与独立 WebSocket 帧；固定解析配置、2000 行滚动历史、尺寸与字节预算。
 - `runtime-resources.ts`：资源偏好、工具筛选、连接器服务键与会话快照；配置版本随观察到的资源选择返回。
@@ -65,6 +65,6 @@
 
 `production-timing.ts` 提供目标片长、唯一正文时长、逐项对白/动作/停顿/反应估时时间线与精确正文复核快照的共享校验；允许确可并行的事件重叠，禁止时间线越镜长；按事件区间并集检查完整镜长覆盖，头/中/尾空档以 production_shot_unbudgeted_time 报出具体区间及已覆盖毫秒，防止只加长秒数而未安排起势、动作或反应，并行动作相加不能掩盖空白。`targetDurationMs` 仅用户确认，旧无目标记录可读但不凭分镜合计补值；时长问题携带镜号、期望和实际毫秒，阻止完成确认、费用授权和新生成，组装按独立目标核验。复核只证明已记录审查，不等于实测表演可行。normalizeStoryboardDuration 只规范化与登记镜长相符的元数据，保留叙事正文；歧义/数值冲突拒绝，缺元数据仅补录登记值，不能更改原任务镜长。历史视频估时与输入快照只读保留，原任务恢复不补录或改写旧输入，不恢复 repair_timing / advance 动作。
 
-`resources.ts` 的个人专家写入允许可选 avatar：PNG/JPEG/WebP data URL，最多 256 KiB、512×512；省略保留，null 删除。所有者详情以 avatar_path 返回读取地址，私有存储键不进入协议。ResourceSupport.expertAvatar=1 表示 runtime 支持头像写入。ResourceImage.path 是实际读取路径；旧 runtime 可缺省，客户端不得按预期路径缓存。
+`resources.ts` 的个人专家写入允许可选 avatar：PNG/JPEG/WebP data URL，最多 256 KiB、512×512；省略保留，null 删除。所有者详情以 avatar_path 返回读取地址，私有存储键不进入协议。ResourceSupport.expertAvatar=1 表示 runtime 支持头像保存，expertImportAvatar=1 表示支持本机 ZIP 头像导入；ExpertImportPreview.avatar 与导入图片一致。ResourceImage.path 是实际读取路径；旧 runtime 可缺省，客户端不得按预期路径缓存。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

@@ -16,7 +16,8 @@ require (
 	github.com/creack/pty v1.1.24
 	github.com/dop251/goja v0.0.0-20261016120441-313b6b662e53
 	github.com/hashicorp/yamux v0.1.2
-	golang.org/x/sys v0.41.0
+	golang.org/x/image v0.47.0
+	golang.org/x/sys v0.49.0
 )
 
 require (

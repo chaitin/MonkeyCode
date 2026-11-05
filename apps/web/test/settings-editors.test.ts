@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实设置与 composer 组件、JSDOM，以及设置仓库和宿主替身。
- * [OUTPUT]: 验证资源创建向导、编辑、共享、凭证及导入，含专家 ZIP 预览、依赖映射、一次性提交与部分失败；模型切换保留自定义型号、批量选择与编辑草稿、测试结果及弹窗，覆盖媒体接入、原生提交及 Markdown 排版开关；内置头像资源按图片地址加载，专家选择项只展示名称与一行简介。
+ * [OUTPUT]: 验证资源创建向导、编辑、共享、凭证及导入，含专家 ZIP 头像能力、预览、依赖映射、一次性提交与部分失败；模型切换保留自定义型号、批量选择与编辑草稿、测试结果及弹窗，覆盖媒体接入、原生提交及 Markdown 排版开关；内置头像资源按图片地址加载，专家选择项只展示名称与一行简介。
  * [POS]: 设置界面的集成交互回归；覆盖表单状态、菜单打开期间的排序稳定性和资源操作的作用域。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -878,7 +878,7 @@ test('专家只读预览确认后仅提交一次，等待禁止关闭，不伪�
   assert.deepEqual(writes, [])
   const confirm = button('settings.experts.confirmImport', dialog)
   await React.act(async () => { confirm.click(); confirm.click(); await tick() })
-  assert.deepEqual(writes, [['/expert.zip', 'preview-sha', {}]])
+  assert.deepEqual(writes, [['/expert.zip', 'preview-sha', {}, true]])
   assert.equal(dialog.querySelector('[role="progressbar"]'), null)
   assert.equal(button('settings.common.cancel', dialog).disabled, true)
   await click(button('settings.common.close', dialog))
@@ -926,7 +926,7 @@ test('专家连接器需要逐个明确映射真实 ID，禁止重复并展示�
   await React.act(async () => { second.dispatchEvent(new dom.window.PointerEvent('pointerdown', { bubbles: true, button: 0 })); second.click(); await tick() })
   assert.equal(confirm.disabled, false)
   await click(confirm)
-  assert.deepEqual(writes, [['/expert.zip', 'preview-sha', { docs: 'uuid-one', search: 'uuid-two' }]])
+  assert.deepEqual(writes, [['/expert.zip', 'preview-sha', { docs: 'uuid-one', search: 'uuid-two' }, true]])
 })
 
 test('专家部分失败保留已创建列表、错误和未知结果警告，不提供重试', async t => {
@@ -942,6 +942,30 @@ test('专家部分失败保留已创建列表、错误和未知结果警告，�
   assert.doesNotMatch(results.textContent!, /settings.experts.importCreated:/)
   assert.equal(dialog.querySelectorAll('button').length, 2, '只剩关闭按钮，不提供重新导入')
   assert.equal(writes, 1)
+})
+
+test('旧预览即使没显示图片也要求 ZIP 头像能力，发送前拒绝不提示结果未知', async t => {
+  const writes: unknown[] = []
+  await mount(t, ExpertImportDialog, {
+    discoverExpert: async () => ({ ...expertPreview(), avatar: undefined, ignoredFields: ['slug', 'avatar'] }),
+    importExpert: async (...args: unknown[]) => { writes.push(args); throw new Error('expert_avatar_runtime_unsupported') },
+  }, { path: '/expert.zip', onClose: () => {} })
+  const dialog = document.querySelector('[role="dialog"]')!
+  await click(button('settings.experts.confirmImport', dialog))
+  assert.deepEqual(writes, [['/expert.zip', 'preview-sha', {}, true]])
+  assert.match(dialog.textContent!, /settings.experts.avatar.runtimeUnsupported/)
+  assert.doesNotMatch(dialog.textContent!, /settings.experts.importUnknown/)
+})
+
+test('不含头像的 ZIP 不要求头像导入能力', async t => {
+  const writes: unknown[] = []
+  await mount(t, ExpertImportDialog, {
+    discoverExpert: async () => ({ ...expertPreview(), avatar: undefined, ignoredFields: ['slug'] }),
+    importExpert: async (...args: unknown[]) => { writes.push(args); return { skills: [], rules: [] } },
+  }, { path: '/expert.zip', onClose: () => {} })
+  const dialog = document.querySelector('[role="dialog"]')!
+  await click(button('settings.experts.confirmImport', dialog))
+  assert.deepEqual(writes, [['/expert.zip', 'preview-sha', {}, false]])
 })
 
 test('专家传输错误视为结果未知且可关闭', async t => {

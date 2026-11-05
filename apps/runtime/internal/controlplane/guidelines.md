@@ -4,7 +4,9 @@
 
 成员清单：
 
-- `expertavatar.go`：个人专家头像写入前校验类型、编码和 256 KiB 预算；查询服务端头像能力，旧服务端或存储不可用时零写入，避免未知字段被静默忽略。
+- `expertimport_avatar_test.go`：真实 ZIP 到 HTTP 请求验证头像保真、创建顺序、预检失败零写入及依赖上传后头像能力失效的结果；不连接真实账号。
+
+- `expertavatar.go`：个人专家头像 data URL 校验，复用 store 的完整图片校验；保存前查询服务端能力，旧服务端或存储不可用时拒绝写入。
 - `expertavatar_test.go`：验证头像创建、保留、替换、移除、版本锁、坏输入与不支持头像的服务端零写入。
 - `resourceinput.go`：资源字段白名单与输入校验；保存和专家导入共用，保留省略与 null 的区别。
 - `resourcepreview.go`：技能及专家公开清单的校验、依赖投影和多语言字段；与所有者编辑详情分开。
@@ -22,7 +24,7 @@
 - `resourceclient.go`：资源读写、共享与凭证接口；输入校验和公开预览委托同包模块，编辑器的 ETag 原样提交，冲突时不自动覆盖。头像通过同一保存请求提交，先核对服务端支持。
 - `skillupload.go`：技能创建、导入与替换；上传前复用 store 预检与规范化。400/413 拒绝保留至多 200 字的服务端 message 摘要，不透传 JSON 正文；无摘要的 413 单独报告上传大小限制。
 - `skillupload_test.go`：验证 multipart、Windows 路径和文件保真、无效替换零 HTTP 请求，以及具体拒绝原因、未知拒绝和 413 的区别。
-- `expertimport.go`：已预检专家包的个人资源顺序导入；写入前校验连接映射和全部输入，保留部分成功结果，408 或回执未知时禁止自动重试。
+- `expertimport.go`：已预检专家包的个人资源顺序导入；先校验全部输入及头像能力，再上传依赖并随正文保存头像；预检失败零写入，部分失败保留结果与头像拒绝原因，408 或回执未知时禁止自动重试。
 - `expertimport_test.go`：HTTP mock 验证完整 ZIP、依赖 UUID、个人所有权、零写入校验、部分失败、技能拒绝摘要、取消和技能/规则/专家三阶段 408。
 - `api_lifecycle_test.go`：可控屏障验证 Stop 取消阻塞 token、401 恢复前后取消、正常续期重试及响应体关闭/Stop/超时生命周期。
 - `sharing.go`：实现 sharing 的模块边界；入口 ValidateShareTargets、Body、GroupRecipients、SearchGroups。SearchGroups 关键词为空时不带 q 列出分组，保留虚拟根组作为树根并容忍 parent_id 为 null；ValidateShareTargets 允许根组作为共享对象，服务端把它存为 all_users 授权；旧服务端回 400 时返回 ErrGroupListUnsupported，由 app 转成 group_list_unsupported 原因码。

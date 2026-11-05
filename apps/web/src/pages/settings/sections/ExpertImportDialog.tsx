@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 本机 ZIP 路径、专家预检/导入仓库、当前连接器目录与共享错误文案。
- * [OUTPUT]: 只读预览、连接器映射、一次性确认及结果；预检错误保留依赖名称并翻译原因，创建成功后通知列表。
+ * [OUTPUT]: 只读预览、连接器映射、一次性确认及结果；带头像时要求 ZIP 头像能力，预检错误翻译具体原因。
  * [POS]: 专家库导入弹窗；提交后禁止关闭和重提，不伪造进度或回滚已创建资源。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -55,14 +55,16 @@ export function ExpertImportDialog({ path, onCreated, onClose }: { path: string;
     sending.current = true
     setPhase('importing')
     try {
-      const value = await importExpert(path, preview.sha256, Object.fromEntries(slugs.map(slug => [slug, mapping[slug]!])))
+      const hasAvatar = Boolean(preview.avatar) || preview.ignoredFields.includes('avatar')
+      const value = await importExpert(path, preview.sha256, Object.fromEntries(slugs.map(slug => [slug, mapping[slug]!])), hasAvatar)
       if (active.current) {
         setResult(value)
         if (value.expert) onCreated?.()
       }
     } catch (err) {
-      // 请求失败不能推断服务端未写入，禁止重提，要求先检查个人资源。
-      if (active.current) setResult({ skills: [], rules: [], error: errorMessage(err), outcomeUnknown: true })
+      // 本机能力拒绝发生在发送前；其他异常仍不能推断服务端未写入。
+      const message = errorMessage(err)
+      if (active.current) setResult({ skills: [], rules: [], error: message, outcomeUnknown: message !== 'expert_avatar_runtime_unsupported' })
     } finally {
       sending.current = false
       if (active.current) setPhase('done')

@@ -4,7 +4,7 @@
 
 成员清单：
 
-- `go.mod`：Go 模块及依赖约束。
+- `go.mod`：Go 模块及依赖约束；x/image 提供 ZIP 头像的 WebP 解码校验。
 - `go.sum`：Go 依赖校验和。
 
 子模块：

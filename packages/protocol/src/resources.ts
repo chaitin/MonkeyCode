@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖模型协议中的用户摘要。
- * [OUTPUT]: 导出资源定义、授权、凭证、工具、共享与专家 ZIP 导入协议类型，以及个人专家头像写入能力和图片响应版本。
+ * [OUTPUT]: 导出资源定义、授权、凭证、工具、共享与专家 ZIP 导入协议类型，以及头像保存、ZIP 导入能力和图片响应版本。
  * [POS]: 客户端与运行时的资源契约；凭证详情与含网关的目录视图分开定义。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -113,7 +113,7 @@ export interface ResourceImage {
   path?: string
 }
 /** initialize.agentCapabilities._meta.resourceSupport；保存仍需检查服务端。 */
-export interface ResourceSupport { expertAvatar: 1 }
+export interface ResourceSupport { expertAvatar: 1; expertImportAvatar?: 1 }
 export type ResourceImageKind = 'expert' | 'connector'
 export type SkillPackageStatus = 'absent' | 'queued' | 'downloading' | 'verifying' | 'ready' | 'failed'
 /** Download state is account scoped and independent of a session's accepted resource configuration. */
@@ -159,12 +159,12 @@ export interface ExpertImportPreview {
   prompt?: string
   /** 角色设定被截断时为 true */
   promptTruncated?: boolean
-  /** 包内头像的 data URL，只用于预览；导入时不会提交 */
+  /** 已校验的包内头像 data URL；确认导入后随专家正文保存。 */
   avatar?: string
   skills: { name: string; description: string; fileCount: number }[]
   rules: { slug: string; name: string }[]
   connectors: string[]
-  /** 服务端个人专家写入尚不支持的发布元数据，导入前明确提示。 */
+  /** 导入不保存的发布元数据，例如 slug 和 tags。 */
   ignoredFields: string[]
 }
 /** 跨资源创建不是事务；失败时保留已确认创建的个人资源，不自动重放。 */

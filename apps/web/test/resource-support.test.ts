@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实设置仓库、连接能力校验器和可控 ACP、远程操作入口。
- * [OUTPUT]: 验证旧 runtime 的头像创建、更换和删除零发送，能力随连接失效。
+ * [OUTPUT]: 验证旧 runtime 的头像创建、更换、删除及 ZIP 导入零发送，能力随连接失效。
  * [POS]: 资源写入能力回归；校验必须先于远程操作持久化入口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -61,4 +61,23 @@ test('旧 runtime 仍允许保存未改头像的专家正文', async () => {
     await f.store.getState().saveResource('expert', { name: 'Renamed' }, 'existing', '"7"')
     assert.equal(f.writes.length + f.operations.length, 1)
   }
+})
+
+test('ZIP 头像要求独立导入能力，拒绝只支持手动头像的旧 runtime；无头像包仍可导入', async () => {
+  for (const support of [undefined, { expertAvatar: 1 }, { expertAvatar: 1, expertImportAvatar: true }, { expertImportAvatar: 2 }]) {
+    const f = fixture(false, support)
+    await assert.rejects(f.store.getState().importExpert('/expert.zip', 'sha', {}, true), /expert_avatar_runtime_unsupported/)
+    assert.deepEqual(f.writes, [])
+    await f.store.getState().importExpert('/expert.zip', 'sha', {}, false)
+    assert.equal(f.writes.length, 1)
+  }
+})
+
+test('ZIP 头像能力绑定实际发送连接，图片字节由 runtime 从原 ZIP 读取', async () => {
+  const f = fixture(false, { expertAvatar: 1, expertImportAvatar: 1 })
+  await f.store.getState().importExpert('/expert.zip', 'sha', {}, true)
+  assert.deepEqual(f.writes, [{ method: '_monkeyai/resources/experts/import', params: { path: '/expert.zip', sha256: 'sha', connectors: {} } }])
+  f.reconnect()
+  await assert.rejects(f.store.getState().importExpert('/expert.zip', 'sha', {}, true), /expert_avatar_runtime_unsupported/)
+  assert.equal(f.writes.length, 1)
 })

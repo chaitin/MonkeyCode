@@ -1,5 +1,5 @@
-// [INPUT]: 依赖 store 已整体预检的专家包、ResourceClient 和 API 生命周期。
-// [OUTPUT]: 顺序创建个人技能、规则和专家，保留已确认资源及技能拒绝原因摘要；408 创建回执按结果未知处理。
+// [INPUT]: 依赖 store 已整体预检的专家包、头像能力、ResourceClient 和 API 生命周期。
+// [OUTPUT]: 先核对头像再顺序创建技能、规则及带头像的专家；保留部分结果与头像拒绝原因，408 回执按未知处理。
 // [POS]: 专家导入编排；不覆盖、回滚或重试整个包。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package controlplane
@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 )
@@ -26,7 +27,7 @@ type ExpertImportResult struct {
 	OutcomeUnknown bool                   `json:"outcomeUnknown,omitempty"`
 }
 
-// ImportExpert 只接收已整体预检的包。预写校验失败返回 error；执行失败返回 result、nil，
+// ImportExpert 只接收已整体预检的包。输入校验失败返回 error；能力拒绝与执行失败返回 result、nil，
 // 已确认创建的资源保留在 result 中，调用方不得把整个包自动重试。
 func (c *ResourceClient) ImportExpert(ctx context.Context, pkg *store.ExpertPackage, connectors map[string]string) (*ExpertImportResult, error) {
 	if err := ctx.Err(); err != nil {
@@ -55,6 +56,9 @@ func (c *ResourceClient) ImportExpert(ctx context.Context, pkg *store.ExpertPack
 		"name": pkg.Name, "description": pkg.Description, "prompt": pkg.Prompt,
 		"default_model_id": nil, "skill_ids": []any{}, "rule_ids": []any{}, "connectors": bindings,
 	}
+	if pkg.Avatar != "" {
+		expert["avatar"] = pkg.Avatar
+	}
 	if _, err := inputFor("expert", expert, true); err != nil {
 		return nil, err
 	}
@@ -82,6 +86,13 @@ func (c *ResourceClient) ImportExpert(ctx context.Context, pkg *store.ExpertPack
 	}
 	steps = append(steps, step{kind: "expert", name: pkg.Name, input: expert})
 	result := &ExpertImportResult{Skills: []ExpertImportResource{}, Rules: []ExpertImportResource{}}
+	if pkg.Avatar != "" {
+		if err := c.requireExpertAvatarSupport(ctx); err != nil {
+			// 此时只有读取，资源尚未创建，不标记为写入结果未知。
+			result.Error, result.FailedResource = err.Error(), "expert:"+pkg.Name
+			return result, nil
+		}
+	}
 	for _, s := range steps {
 		// Stop 后不可进入下一次 token 获取，避免用户切换后继续写入。
 		if err := ctx.Err(); err != nil {
@@ -110,6 +121,9 @@ func (c *ResourceClient) ImportExpert(ctx context.Context, pkg *store.ExpertPack
 				result.Error = apiErr.Message
 				result.OutcomeUnknown = attempt.Sent() && (apiErr.Status == http.StatusRequestTimeout || apiErr.Status >= http.StatusInternalServerError)
 			default:
+				if strings.HasPrefix(err.Error(), "expert_avatar_") {
+					result.Error = err.Error()
+				}
 				result.OutcomeUnknown = attempt.Sent()
 			}
 			if result.OutcomeUnknown {
