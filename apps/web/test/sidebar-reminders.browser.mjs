@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实侧栏、会话与项目 store，以及隔离预览的四种主题。
- * [OUTPUT]: 验证执行中的蓝色圆点与四类纯文字提醒、折叠组计数、原位菜单切换、键盘和触屏入口，以及窄栏和英文布局；长项目名在右键菜单打开后让位，窄屏两个操作按钮不重叠。
+ * [OUTPUT]: 验证执行中的蓝色圆点与四类纯文字提醒、继承色半透明底层、折叠组计数、原位菜单切换、键盘和触屏入口，以及窄栏和英文布局；长项目名在右键菜单打开后让位，窄屏两个操作按钮不重叠。
  * [POS]: node apps/web/test/sidebar-reminders.browser.mjs；只改隔离预览数据，截图写临时目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -66,6 +66,14 @@ try {
         assert.equal(await badge(id).locator('svg').count(), 0, name + '：提醒只有文字')
         assert.equal(await badge(id).evaluate(el => el.scrollWidth > el.clientWidth), false, name + '：提醒不裁切')
         assert.ok((await main(id).getAttribute('aria-label')).includes(text), name + '：主按钮包含提醒名称')
+        const background = await badge(id).evaluate(el => {
+          const text = getComputedStyle(el), layer = getComputedStyle(el, '::before')
+          return { color: text.color, background: layer.backgroundColor, opacity: layer.opacity, zIndex: layer.zIndex, isolation: text.isolation }
+        })
+        assert.equal(background.background, background.color, name + '：提醒底色跟随文字颜色')
+        assert.equal(background.opacity, '0.09', name + '：提醒底色保留透明度')
+        assert.equal(background.zIndex, '-1', name + '：底色不盖住文字')
+        assert.equal(background.isolation, 'isolate', name + '：底色不落到侧栏后面')
       }
       assert.equal(await badge('running').innerText(), '', name + '：进行中只显示圆点')
       assert.ok((await main('running').getAttribute('aria-label')).includes('执行中'))
@@ -73,6 +81,7 @@ try {
       assert.equal((await runningDot.boundingBox()).width, 8, name + '：沿用原来的 8px 圆点')
       assert.equal(await runningDot.evaluate(el => getComputedStyle(el).backgroundColor), 'oklch(0.623 0.214 259.815)', name + '：沿用原来的蓝色')
       assert.equal(await badge('running').evaluate(el => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)', name + '：运行没有 badge 底色')
+      assert.equal(await badge('running').evaluate(el => getComputedStyle(el, '::before').content), 'none', name + '：运行不生成提醒底层')
       await main('running').hover({ position: { x: 40, y: 12 } })
       assert.equal(await badge('running').isVisible(), false, name + '：悬停隐藏圆点')
       assert.equal(await action('running').evaluate(el => getComputedStyle(el).opacity), '1')

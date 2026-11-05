@@ -4,8 +4,8 @@
  * [POS]: locales 的设置文案模块，由 zh-CN.ts 合并到 settings 命名空间。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { deviceInstallZh } from './device-install'
-import { phonePairingZh } from './phone-pairing'
+import { deviceInstallZh } from './device-install.ts'
+import { phonePairingZh } from './phone-pairing.ts'
 
 export const settingsZh = {
   pairing: phonePairingZh,

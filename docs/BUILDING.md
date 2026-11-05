@@ -126,7 +126,7 @@ electron-builder 在打包时将源图转换为 `Contents/Resources/icon.icns`�
 
 ## GitHub Actions
 
-工作流只在推送 `vYY.MDD.N` tag 时启动。推荐 `pnpm release:prepare`：它要求在干净、与 origin/main 一致的 main 上运行，算出下一个版本（日期按 Asia/Shanghai，且必须高于当前版本和所有已有 tag），第一次运行生成 `release-notes/<版本>.md` 模板并停下，填好后再运行一次就提交 `chore: 准备 <版本> 发布` 并打 tag，加 `--push` 直接推送 main 和 tag。手工流程等价：`pnpm version:date`，填写日志，提交版本号和日志，再创建并推送对应 tag。CI 会检查三者一致、执行发行门禁，并递归检出子模块。
+工作流只在推送 `vYY.MDD.N` tag 时启动。推荐 `pnpm release:prepare`：它要求在干净、与 origin/main 一致的 main 上运行，算出下一个版本（日期按 Asia/Shanghai，且必须高于当前版本和所有已有 tag），第一次运行生成 `release-notes/<版本>.md` 模板并停下，填好后再运行一次，先运行 Web 测试和完整 Win7 前端构建（含类型检查与 CSS 兼容转换），通过后才更新版本、提交 `chore: 准备 <版本> 发布` 并打 tag；失败不改版本、不创建提交或 tag。运行前须安装工作区依赖，加 `--push` 直接推送 main 和 tag。手工流程也须先通过 `pnpm --filter @monkeyai/web test` 和 `pnpm --filter @monkeyai/web build:win7`，再执行 `pnpm version:date`，填写日志，提交版本号和日志，创建并推送对应 tag。CI 会检查三者一致、执行发行门禁，并递归检出子模块。
 
 两个仓库为私有仓库时，创建一个可以读取 `chaitin/MonkeyAI` 和 `chaitin/OhMyAgent` 的 fine-grained PAT，仓库权限只需 `Contents: read`，将它保存为 MonkeyAI 的 Actions secret `OHMYAGENT_TOKEN`。也可以使用组织级同名 secret，并在访问策略中允许 MonkeyAI 使用。如果组织要求审批，需要先完成审批。
 

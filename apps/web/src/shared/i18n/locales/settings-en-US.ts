@@ -4,8 +4,8 @@
  * [POS]: locales 的设置文案模块，由 en-US.ts 合并到 settings 命名空间。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { deviceInstallEn } from './device-install'
-import { phonePairingEn } from './phone-pairing'
+import { deviceInstallEn } from './device-install.ts'
+import { phonePairingEn } from './phone-pairing.ts'
 
 export const settingsEn = {
   pairing: phonePairingEn,

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖临时的 origin 裸仓库、main 工作区与版本规则。
- * [OUTPUT]: 验证一键发版的日志模板、版本提交、tag、推送以及对脏工作区、非 main、落后主干的拦截。
+ * [OUTPUT]: 验证一键发版的日志模板、Web 检查顺序与失败时不修改版本、版本提交、tag、推送，以及对脏工作区、非 main、落后主干的拦截。
  * [POS]: 发版准备回归；版本号、日志和 tag 的一致性由脚本保证，不靠手工。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -33,7 +33,7 @@ function fixture(t) {
   git(root, ['commit', '-qm', 'chore: 准备 26.910.4 发布'])
   git(root, ['tag', 'v26.910.4'])
   git(root, ['push', '-q', 'origin', 'main', 'v26.910.4'])
-  return { root, origin }
+  return { root, origin, run: t.mock.fn() }
 }
 
 test('release notes must be filled in: blank, template or an empty bullet are not ready', () => {
@@ -44,15 +44,18 @@ test('release notes must be filled in: blank, template or an empty bullet are no
 })
 
 test('the first run creates the notes template and stops; a filled note bumps the version, commits and tags', t => {
-  const { root, origin } = fixture(t)
-  const first = prepareRelease(root, { git, now: at('2026-09-12') })
+  const { root, origin, run } = fixture(t)
+  const first = prepareRelease(root, { git, run, now: at('2026-09-12') })
   assert.deepEqual(first, { status: 'notes-needed', version: '26.912.1', notes: 'release-notes/26.912.1.md', created: true })
   assert.equal(readFileSync(join(root, 'release-notes/26.912.1.md'), 'utf8'), NOTES_TEMPLATE)
   assert.equal(JSON.parse(readFileSync(join(root, 'apps/desktop/package.json'), 'utf8')).version, '26.910.4', '日志没写好之前不改版本')
   // 模板原样再跑一次：仍然等日志，不重复创建
-  assert.deepEqual(prepareRelease(root, { git, now: at('2026-09-12') }), { status: 'notes-needed', version: '26.912.1', notes: 'release-notes/26.912.1.md', created: false })
+  assert.deepEqual(prepareRelease(root, { git, run, now: at('2026-09-12') }), { status: 'notes-needed', version: '26.912.1', notes: 'release-notes/26.912.1.md', created: false })
+  assert.equal(run.mock.callCount(), 0, '日志未完成时不启动构建')
   writeFileSync(join(root, 'release-notes/26.912.1.md'), '### 新增\n\n- 支持一键发版。\n')
-  const tagged = prepareRelease(root, { git, now: at('2026-09-12') })
+  const tagged = prepareRelease(root, { git, run, now: at('2026-09-12') })
+  assert.deepEqual(run.mock.calls.map(call => call.arguments), ['test', 'build:win7'].map(script =>
+    [process.execPath, ['--run', script], { cwd: join(root, 'apps/web'), stdio: 'inherit' }]))
   assert.deepEqual(tagged, { status: 'tagged', version: '26.912.1', tag: 'v26.912.1', pushed: false })
   assert.equal(JSON.parse(readFileSync(join(root, 'apps/desktop/package.json'), 'utf8')).version, '26.912.1')
   assert.equal(git(root, ['log', '-1', '--format=%s']), 'chore: 准备 26.912.1 发布')
@@ -60,36 +63,59 @@ test('the first run creates the notes template and stops; a filled note bumps th
   assert.equal(git(root, ['tag', '--points-at', 'HEAD']), 'v26.912.1')
   assert.equal(git(origin, ['tag', '--list', 'v26.912.1']), '', '没有 --push 就不碰远端')
   // 推送前本地已领先 origin/main，再次准备发版会被拦下，直到推上去
-  assert.throws(() => prepareRelease(root, { git, now: at('2026-09-13') }), /与 origin\/main 不一致/)
+  assert.throws(() => prepareRelease(root, { git, run, now: at('2026-09-13') }), /与 origin\/main 不一致/)
   git(root, ['push', '-q', 'origin', 'main', 'v26.912.1'])
   writeFileSync(join(root, 'release-notes/26.913.1.md'), '### 修复\n\n- 修复推送。\n')
-  const pushed = prepareRelease(root, { git, now: at('2026-09-13'), push: true })
+  const pushed = prepareRelease(root, { git, run, now: at('2026-09-13'), push: true })
   assert.deepEqual(pushed, { status: 'tagged', version: '26.913.1', tag: 'v26.913.1', pushed: true })
   assert.equal(git(origin, ['tag', '--list', 'v26.913.1']), 'v26.913.1')
   assert.equal(git(origin, ['rev-parse', 'main']), git(root, ['rev-parse', 'HEAD']))
 })
 
 test('releases are refused off main, with unrelated changes, with an existing or higher tag, and never go backwards', t => {
-  const { root } = fixture(t)
+  const { root, run } = fixture(t)
   writeFileSync(join(root, 'release-notes/26.912.1.md'), '### 修复\n\n- 修复。\n')
   writeFileSync(join(root, 'apps/desktop/scratch.txt'), 'wip\n')
-  assert.throws(() => prepareRelease(root, { git, now: at('2026-09-12') }), /发版之外的改动.*scratch\.txt/)
+  assert.throws(() => prepareRelease(root, { git, run, now: at('2026-09-12') }), /发版之外的改动.*scratch\.txt/)
   rmSync(join(root, 'apps/desktop/scratch.txt'))
   // 日志目录里改过但没暂存的已跟踪文件（比如目录清单）不算发版之外的改动；它在 status 里带前导空格，不能按固定偏移截路径
   writeFileSync(join(root, 'release-notes/README.md'), '# 日志\n\n已更新。\n')
-  assert.equal(prepareRelease(root, { git, now: at('2026-09-12') }).status, 'tagged')
+  assert.equal(prepareRelease(root, { git, run, now: at('2026-09-12') }).status, 'tagged')
   assert.equal(git(root, ['status', '--porcelain']), '', '日志目录下的改动随发版提交一起进入')
   git(root, ['tag', '-d', 'v26.912.1'])
   git(root, ['reset', '-q', '--hard', 'HEAD~1'])
   writeFileSync(join(root, 'release-notes/26.912.1.md'), '### 修复\n\n- 修复。\n')
   git(root, ['tag', 'v26.912.1'])
-  assert.throws(() => prepareRelease(root, { git, now: at('2026-09-12') }), /v26\.912\.1 已经存在/)
+  assert.throws(() => prepareRelease(root, { git, run, now: at('2026-09-12') }), /v26\.912\.1 已经存在/)
   git(root, ['tag', '-d', 'v26.912.1'])
   git(root, ['tag', 'v26.1001.1'])
-  assert.throws(() => prepareRelease(root, { git, now: at('2026-09-12') }), /更高的版本 tag：v26\.1001\.1/)
+  assert.throws(() => prepareRelease(root, { git, run, now: at('2026-09-12') }), /更高的版本 tag：v26\.1001\.1/)
   git(root, ['tag', '-d', 'v26.1001.1'])
-  assert.throws(() => prepareRelease(root, { git, now: at('2026-09-12'), argument: 'v26.910.3' }), /不高于当前版本/)
+  assert.throws(() => prepareRelease(root, { git, run, now: at('2026-09-12'), argument: 'v26.910.3' }), /不高于当前版本/)
   git(root, ['checkout', '-q', '-b', 'feature'])
-  assert.throws(() => prepareRelease(root, { git, now: at('2026-09-12') }), /必须在 main 分支/)
+  assert.throws(() => prepareRelease(root, { git, run, now: at('2026-09-12') }), /必须在 main 分支/)
   assert.equal(existsSync(join(root, 'apps/desktop/scratch.txt')), false)
 })
+
+for (const failed of ['test', 'build:win7']) {
+  test(`Web ${failed} 失败时不修改版本、不提交、不打 tag，也不推送`, t => {
+    const { root, origin } = fixture(t)
+    const head = git(root, ['rev-parse', 'HEAD'])
+    const file = join(root, 'apps/desktop/package.json')
+    const previous = readFileSync(file, 'utf8')
+    writeFileSync(join(root, 'release-notes/26.912.1.md'), '### 修复\n\n- 修复侧栏。\n')
+    const run = t.mock.fn((_command, args) => {
+      assert.equal(readFileSync(file, 'utf8'), previous, '检查开始前版本尚未修改')
+      assert.equal(git(root, ['rev-parse', 'HEAD']), head, '检查开始前没有新提交')
+      if (args[1] === failed) throw new Error('fixture check failed')
+    })
+    assert.throws(() => prepareRelease(root, { git, run, now: at('2026-09-12'), push: true }), /Web 发布检查失败/)
+    assert.equal(run.mock.callCount(), failed === 'test' ? 1 : 2)
+    assert.equal(readFileSync(file, 'utf8'), previous)
+    assert.equal(git(root, ['rev-parse', 'HEAD']), head)
+    assert.equal(git(origin, ['rev-parse', 'main']), head)
+    assert.equal(git(root, ['tag', '--list', 'v26.912.1']), '')
+    assert.equal(git(origin, ['tag', '--list', 'v26.912.1']), '')
+    assert.equal(git(root, ['diff', '--cached', '--name-only']), '')
+  })
+}

@@ -1,10 +1,11 @@
 /**
- * [INPUT]: 依赖干净的 main 工作区、origin/main、版本规则与 release-notes 目录。
- * [OUTPUT]: 提供 prepareRelease：算出下一个版本、要求填好更新日志、提交并打 tag，可选推送。
+ * [INPUT]: 依赖干净的 main 工作区、origin/main、版本规则、release-notes 目录与已安装的 Web 构建依赖。
+ * [OUTPUT]: 提供 prepareRelease：算出下一个版本、要求填好更新日志，Web 测试与 Win7 完整前端构建通过后才提交并打 tag，可选推送。
  * [POS]: 发版准备的一步入口；tag 推送后由 desktop.yml 出包，本地出包同样要过发行门禁。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
@@ -25,9 +26,9 @@ export function notesReady(content) {
 
 /**
  * 在 main 上准备一次发版。日志没写好时创建模板并返回 notes-needed，不改任何已提交内容；
- * 写好后升版本、提交 "chore: 准备 <版本> 发布"、打 v<版本> tag，push 为真时一起推送。
+ * 写好后先跑 Web 测试和 Win7 前端构建，再升版本、提交并打 tag；push 为真时一起推送。
  */
-export function prepareRelease(project, { argument, build, push = false, git = runGit, now = new Date() } = {}) {
+export function prepareRelease(project, { argument, build, push = false, git = runGit, run = execFileSync, now = new Date() } = {}) {
   const branch = git(project, ['rev-parse', '--abbrev-ref', 'HEAD'])
   if (branch !== 'main') throw new Error(`发版必须在 main 分支进行，当前在 ${branch}`)
   const pkgFile = join(project, 'apps/desktop/package.json')
@@ -52,6 +53,14 @@ export function prepareRelease(project, { argument, build, push = false, git = r
     return { status: 'notes-needed', version, notes: notesPath, created: true }
   }
   if (!notesReady(readFileSync(notes, 'utf8'))) return { status: 'notes-needed', version, notes: notesPath, created: false }
+  // 复用 CI 的真实 Web 测试与兼容构建；任一步失败都不能留下版本提交或 tag。
+  for (const script of ['test', 'build:win7']) {
+    try {
+      run(process.execPath, ['--run', script], { cwd: join(project, 'apps/web'), stdio: 'inherit' })
+    } catch (error) {
+      throw new Error(`Web 发布检查失败（${script}）；版本号、提交和 tag 尚未修改`, { cause: error })
+    }
+  }
   const versions = writeDesktopVersions(project, version)
   git(project, ['add', ...versions, 'release-notes'])
   git(project, ['commit', '-q', '-m', `chore: 准备 ${version} 发布`])

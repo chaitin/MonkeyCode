@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖实际自定义主题色契约、专家头像源码、CSS 转换器、颜色适配器与隔离 DOM。
- * [OUTPUT]: 验证动态主题色、深浅色壁纸透明度、悬停及卡片纸色依赖、根级联与别名继承、预设恢复、独立浏览器脚本、专家头像兼容与共享输入框行高回退。
+ * [INPUT]: 依赖实际自定义主题色契约、专家头像与侧栏提醒源码、CSS 转换器、颜色适配器与隔离 DOM。
+ * [OUTPUT]: 验证动态主题色、深浅色壁纸透明度、悬停及卡片纸色依赖、根级联与别名继承、预设恢复、独立浏览器脚本、专家头像和侧栏提醒兼容与共享输入框行高回退。
  * [POS]: Win7 颜色兼容回归；读取实际壁纸与专家头像样式，不读取用户偏好，未知赋值仍拒绝。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -71,6 +71,16 @@ test('默认专家头像的实际局部配色通过兼容构建校验与转换',
   const referenced = new Set(scan.findings.flatMap(finding => finding.variables ?? []))
   assert.doesNotThrow(() => assertRuntimeColorAssignments([{ file: component, source }], referenced))
   const result = transformWin7Css(css, { file, runtimeVariables: RUNTIME_COLOR_VARIABLES, runtimeDefaults: RUNTIME_COLOR_DEFAULTS })
+  const after = analyzeStylesheets([{ file, css: result.css }])
+  assert.deepEqual(after.errors, [])
+  assert.equal(after.summary.total, 0)
+})
+
+test('侧栏提醒的实际样式通过 Win7 转换，不要求预先求出继承色', () => {
+  const file = 'apps/web/src/app/shell/sidebar-sessions.css'
+  const css = ':root{--sidebar-foreground:black;--muted-foreground:gray}\n'
+    + readFileSync(new URL('../' + file, import.meta.url), 'utf8')
+  const result = transformWin7Css(css, { file })
   const after = analyzeStylesheets([{ file, css: result.css }])
   assert.deepEqual(after.errors, [])
   assert.equal(after.summary.total, 0)
