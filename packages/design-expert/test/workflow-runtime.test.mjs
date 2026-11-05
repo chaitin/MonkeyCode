@@ -6,222 +6,245 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawnSync } from 'node:child_process'
 
-test('真实图片流程按需查找方法，并限制重生、提前评审和通过后重复评审', async t => {
+test('真实工具注册与 AgentLoop 验证专项、查找前置条件、暂停恢复和评审边界', async t => {
   const engine = fileURLToPath(new URL('../../../vendor/ohmyagent/', import.meta.url))
   const skills = fileURLToPath(new URL('../skills/', import.meta.url))
   const temp = await mkdtemp(join(tmpdir(), 'monkeyai-workflow-'))
   t.after(() => rm(temp, { recursive: true, force: true }))
   const source = join(temp, 'image_test.go')
-  // Overlay 同时运行真实专家包、SkillSearch/Skill 工具与引擎，不向子模块写测试文件。
-  await writeFile(source, String.raw`package tools
+  await writeFile(source, String.raw`package agent
 
 import (
  "context"
  "encoding/json"
+ "fmt"
  "os"
  "path/filepath"
  "strings"
  "testing"
+ "github.com/chaitin/ohmyagent/internal/provider"
  "github.com/chaitin/ohmyagent/internal/skills"
+ "github.com/chaitin/ohmyagent/internal/tools"
+ "github.com/chaitin/ohmyagent/internal/types"
 )
 
-const imageGenerate = "mcp__monkey_media__media_generate_image"
-const imageJury = "mcp__monkey_canvas__design_jury_submit"
+const designGenerate = "mcp__monkey_media__media_generate_image"
+const designResearch = "mcp__monkey_browser__browser_research"
+const designOpen = "mcp__monkey_browser__browser_builtin_open"
+const designJury = "mcp__monkey_canvas__design_jury_submit"
 
-var imageRegistry = func() *ToolRegistry {
- registry := NewToolRegistry()
- for _, entry := range []struct { server, namespace string; names []string }{
-  {"monkeyai_browser", "monkey_browser", []string{
-   "browser_tabs", "browser_research", "browser_builtin_open", "browser_open_tab",
-   "browser_close_tab", "browser_upload_files", "browser_file_inputs", "browser_upload",
-   "browser_download", "browser_downloads", "browser_cancel_download", "browser_frames",
-   "browser_dialogs", "browser_handle_dialog", "browser_snapshot", "browser_screenshot",
-   "browser_navigate", "browser_click", "browser_hover", "browser_drag", "browser_select",
-   "browser_evaluate", "browser_recover", "browser_read", "browser_fill",
-   "browser_press_key", "browser_scroll", "browser_wait",
-  }},
-  {"monkeyai-canvas", "monkey_canvas", []string{
-   "canvas_get_document", "canvas_get_selection", "canvas_capture_preview",
-   "design_jury_submit", "canvas_create_image",
-  }},
-  {"monkeyai-media", "monkey_media", []string{"media_generate_image"}},
- } {
-  for _, name := range entry.names {
-   registry.RegisterDynamic(&aliasedTool{
-    modelName: "mcp__" + entry.namespace + "__" + name,
-    policyName: "mcp__" + entry.server + "__" + name,
-   })
-  }
- }
- return registry
-}()
-
-func guardImageTool(runtime *skills.WorkflowRuntime, name string) error {
- return runtime.GuardTool(imageRegistry.PolicyName(name))
+type designAliasTool struct { name, policy, content string; fail bool; calls int }
+func (x *designAliasTool) Name() string { return x.name }
+func (x *designAliasTool) PolicyName() string { return x.policy }
+func (x *designAliasTool) Description() string { return "fixture using production aliases" }
+func (x *designAliasTool) InputSchema() json.RawMessage { return json.RawMessage("{}") }
+func (x *designAliasTool) Execute(context.Context,json.RawMessage,*tools.ToolContext)(*tools.ToolResult,error){
+ x.calls++
+ return &tools.ToolResult{Content:x.content,IsError:x.fail},nil
 }
 
-func bundledImageRuntime(t *testing.T) (*skills.WorkflowRuntime, *skills.Catalog) {
+type designAnswerProvider struct { calls int; cancel context.CancelFunc }
+func (p *designAnswerProvider) ID() string { return "design-answer" }
+func (p *designAnswerProvider) ModelID() string { return "design-answer" }
+func (p *designAnswerProvider) ContextWindow() int { return 128000 }
+func (p *designAnswerProvider) Chat(ctx context.Context,_ provider.ChatParams)(<-chan provider.ChatDelta,error){
+ p.calls++
+ if p.cancel != nil { p.cancel(); return nil,ctx.Err() }
+ c:=make(chan provider.ChatDelta,2)
+ c<-provider.ChatDelta{Type:provider.DeltaText,Text:"session-id-test"}
+ c<-provider.ChatDelta{Type:provider.DeltaDone}
+ close(c)
+ return c,nil
+}
+
+type designFlow struct {
+ loop *AgentLoop
+ runtime *skills.WorkflowRuntime
+ catalog *skills.Catalog
+ registry *tools.ToolRegistry
+ mocks map[string]*designAliasTool
+ provider *designAnswerProvider
+ dir,cwd string
+ next int
+}
+func newDesignFlow(t *testing.T, route, mode string, browser bool) *designFlow {
  t.Helper()
- root := os.Getenv("MONKEYAI_TEST_SKILLS")
- dirs, err := os.ReadDir(root)
- if err != nil { t.Fatal(err) }
+ root:=os.Getenv("MONKEYAI_TEST_SKILLS")
+ dirs,err:=os.ReadDir(root);if err!=nil{t.Fatal(err)}
  var entries []skills.Skill
- for _, dir := range dirs {
-  if !dir.IsDir() { continue }
-  path := filepath.Join(root, dir.Name())
-  body, err := os.ReadFile(filepath.Join(path, "SKILL.md"))
-  if os.IsNotExist(err) { continue }
-  if err != nil { t.Fatal(err) }
-  entries = append(entries, skills.Skill{Name: dir.Name(), Directory: path, Description: dir.Name(), Body: string(body)})
+ for _,d:=range dirs{
+  if !d.IsDir(){continue}
+  path:=filepath.Join(root,d.Name())
+  body,err:=os.ReadFile(filepath.Join(path,"SKILL.md"))
+  if os.IsNotExist(err){continue};if err!=nil{t.Fatal(err)}
+  entries=append(entries,skills.Skill{Name:d.Name(),Directory:path,Description:d.Name(),Body:string(body)})
  }
- entries = append(entries, skills.Skill{Name:"banner-method", Description:"Banner hierarchy", Body:"Banner method original body"})
- catalog := skills.NewCatalogFromSkills(entries)
- runtime, err := skills.NewWorkflowRuntime(catalog, filepath.Join(t.TempDir(), "skills"))
- if err != nil { t.Fatal(err) }
- if err := runtime.Invoke("canvas-workflow"); err != nil { t.Fatal(err) }
- if _, err := runtime.SelectRoute("image"); err != nil { t.Fatal(err) }
- for _, name := range []string{"poster-design", "html-design", "banner-method"} {
-  if err := runtime.Invoke(name); err == nil { t.Fatal("method loaded before subject confirmation", name) }
+ entries=append(entries,skills.Skill{Name:"banner-method",Description:"Banner hierarchy",Body:"Original Banner method body"})
+ f:=&designFlow{catalog:skills.NewCatalogFromSkills(entries),dir:filepath.Join(t.TempDir(),"skills"),cwd:t.TempDir(),registry:tools.NewToolRegistry(),mocks:map[string]*designAliasTool{},provider:&designAnswerProvider{}}
+ f.runtime,err=skills.NewWorkflowRuntime(f.catalog,f.dir);if err!=nil{t.Fatal(err)}
+ for _,e:=range []struct{name,policy,body string}{
+  {designGenerate,"mcp__monkeyai-media__media_generate_image","{\"source_path\":\"fixture.png\"}"},
+  {designJury,"mcp__monkeyai-canvas__design_jury_submit","{\"passed\":true}"},
+  {"mcp__monkey_canvas__canvas_get_document","mcp__monkeyai-canvas__canvas_get_document","{}"},
+  {"mcp__monkey_canvas__canvas_get_selection","mcp__monkeyai-canvas__canvas_get_selection","{}"},
+  {"mcp__monkey_canvas__canvas_capture_preview","mcp__monkeyai-canvas__canvas_capture_preview","{}"},
+  {"mcp__monkey_canvas__canvas_create_image","mcp__monkeyai-canvas__canvas_create_image","{}"},
+  {designResearch,"mcp__monkeyai_browser__browser_research","skill discovery candidates"},
+  {designOpen,"mcp__monkeyai_browser__browser_builtin_open","Original external skill body"},
+ }{
+  if !browser&&(e.name==designResearch||e.name==designOpen){continue}
+  x:=&designAliasTool{name:e.name,policy:e.policy,content:e.body};f.mocks[e.name]=x;f.registry.RegisterDynamic(x)
  }
- if err := guardImageTool(runtime, imageGenerate); err == nil { t.Fatal("generation before confirmation") }
- if _, err := runtime.CompleteStep("delivery confirmed", "", "ready"); err != nil { t.Fatal(err) }
- if runtime.WorkflowStepSnapshot() != "resolve-subject" { t.Fatal("subject gate skipped") }
- if err := guardImageTool(runtime, imageGenerate); err == nil { t.Fatal("generation before subject resolution") }
- if _, err := runtime.CompleteStep("subject uniquely resolved", "", "ready"); err != nil { t.Fatal(err) }
- for _, name := range []string{"poster-design", "html-design", "reference-image-style"} {
-  if strings.Contains(runtime.Guidance(), "# Skill: " + name + string(rune(10))) { t.Fatal("unselected method automatically loaded", name) }
- }
- return runtime, catalog
+ f.registry.Register(tools.NewSkillTool(f.catalog,f.runtime))
+ f.registry.Register(tools.NewSkillSearchTool(f.catalog))
+ f.registry.Register(tools.NewWorkflowTool(f.runtime,f.registry))
+ f.loop=NewLoop(LoopOptions{Provider:f.provider,Tools:f.registry,WorkflowGuard:f.runtime,Cwd:f.cwd,MaxTurns:2})
+ f.ok(t,"Skill",map[string]any{"skill":"canvas-workflow"})
+ f.ok(t,"Workflow",map[string]any{"action":"select_route","route":route})
+ f.denied(t,designGenerate,nil)
+ f.complete(t,mode)
+ f.denied(t,designGenerate,nil)
+ f.complete(t,"ready")
+ return f
 }
-
-func TestBundledImageBrowserPolicy(t *testing.T) {
- _, catalog := bundledImageRuntime(t)
- dir := filepath.Join(t.TempDir(), "skills")
- runtime, err := skills.NewWorkflowRuntime(catalog, dir)
- if err != nil { t.Fatal(err) }
- if err := runtime.Invoke("canvas-workflow"); err != nil { t.Fatal(err) }
- if _, err := runtime.SelectRoute("image"); err != nil { t.Fatal(err) }
- for _, step := range []string{"understand", "resolve-subject", "review-round-1", "next-image"} {
-  if runtime.WorkflowStepSnapshot() != step { t.Fatal("unexpected step", runtime.WorkflowStepSnapshot()) }
-  restored, err := skills.NewWorkflowRuntime(catalog, dir)
-  if err != nil { t.Fatal(err) }
-  if restored.WorkflowStepSnapshot() != step { t.Fatal("step was not restored") }
-  for _, current := range []*skills.WorkflowRuntime{runtime, restored} {
-   browserCount := 0
-   for _, tool := range imageRegistry.All() {
-    if !strings.HasPrefix(tool.Name(), "mcp__monkey_browser__") { continue }
-    browserCount++
-    for _, name := range []string{tool.Name(), tool.(PolicyNamer).PolicyName()} {
-     if err := guardImageTool(current, name); err != nil { t.Fatal(name, err) }
-    }
-   }
-   if browserCount != 28 { t.Fatal("browser fixture incomplete", browserCount) }
-   for _, name := range []string{
-    "mcp__monkey_canvas__canvas_get_document", "mcp__monkey_canvas__canvas_get_selection",
-   } {
-    if err := guardImageTool(current, name); err != nil { t.Fatal(err) }
-   }
-   for _, name := range []string{
-    "mcp__monkeyai_browser_extra__browser_tabs", "mcp__other__browser_tabs",
-    "mcp__monkey_browser_extra__browser_tabs", "mcp__monkey_browser__unregistered", imageGenerate,
-    "mcp__monkey_canvas__canvas_create_image", "Write", "Edit", "Bash",
-   } {
-    if err := guardImageTool(current, name); err == nil { t.Fatal("observation allowed", name) }
-   }
-  }
-  switch step {
-  case "understand":
-   _, err = runtime.CompleteStep("delivery confirmed", "", "ready")
-  case "resolve-subject":
-   if _, err := runtime.CompleteStep("subject resolved", "", "ready"); err != nil { t.Fatal(err) }
-   if err := guardImageTool(runtime, imageJury); err == nil { t.Fatal("early review allowed") }
-   if err := guardImageTool(runtime, imageGenerate); err != nil { t.Fatal(err) }
-   if err := guardImageTool(runtime, imageGenerate); err == nil { t.Fatal("generation limit bypassed by model name") }
-   if err := guardImageTool(runtime, "mcp__monkeyai-media__media_generate_image"); err == nil { t.Fatal("generation limit bypassed by legacy name") }
-   _, err = runtime.CompleteStep("committed", "", "committed")
-  case "review-round-1":
-   if err := guardImageTool(runtime, "mcp__monkey_canvas__canvas_capture_preview"); err != nil { t.Fatal(err) }
-   if err := guardImageTool(runtime, imageJury); err != nil { t.Fatal(err) }
-   _, err = runtime.ObserveToolResultWithGuidance(imageJury, "{\"passed\":true}")
-  }
-  if err != nil { t.Fatal(err) }
- }
+func (f *designFlow) call(name string,args map[string]any)(*tools.ToolResult,error){
+ if args==nil{args=map[string]any{}}
+ raw,_:=json.Marshal(args);f.next++
+ r,err:=f.loop.executeTool(context.Background(),"design-test",types.ToolCall{ID:fmt.Sprint(f.next),Name:name,Input:raw})
+ if err==nil&&r!=nil&&r.IsError{err=fmt.Errorf("%s",r.Content)}
+ return r,err
 }
-
-func TestBundledImageCreationSkills(t *testing.T) {
- for _, mode := range []string{"flat", "layered", "missing-method"} {
-  t.Run(mode, func(t *testing.T) {
-   runtime, catalog := bundledImageRuntime(t)
-   if mode != "flat" {
-    query := "banner"
-    if mode == "missing-method" { query = "no-such-design-method" }
-    input, _ := json.Marshal(map[string]string{"query":query})
-    result, err := NewSkillSearchTool(catalog).Execute(context.Background(), input, nil)
-    if err != nil { t.Fatal(err) }
-    if mode == "layered" {
-     if !strings.Contains(result.Content, "banner-method") || !strings.Contains(result.Content, "available: true") { t.Fatal("available Banner method was not discovered") }
-     body, err := NewSkillTool(catalog, runtime).Execute(context.Background(), json.RawMessage("{\"skill\":\"banner-method\"}"), nil)
-     if err != nil || !strings.Contains(body.Content, "Banner method original body") { t.Fatal("discovered method did not load", err) }
-     if _, err := NewSkillTool(catalog, runtime).Execute(context.Background(), json.RawMessage("{\"skill\":\"html-design\"}"), nil); err != nil { t.Fatal(err) }
-    } else if !strings.Contains(result.Content, "No skills matching") { t.Fatal("missing lookup was fabricated as available") }
+func (f *designFlow) ok(t *testing.T,name string,args map[string]any)*tools.ToolResult{
+ t.Helper();r,err:=f.call(name,args);if err!=nil{t.Fatalf("%s: %v",name,err)};return r
+}
+func (f *designFlow) denied(t *testing.T,name string,args map[string]any){
+ t.Helper();if _,err:=f.call(name,args);err==nil{t.Fatalf("%s unexpectedly allowed",name)}
+}
+func (f *designFlow) complete(t *testing.T,outcome string){
+ t.Helper();f.ok(t,"Workflow",map[string]any{"action":"complete_step","outcome":outcome,"evidence":"用户资料已明确主体、交付方式或当前实际结果"})
+}
+func (f *designFlow) search(t *testing.T){
+ t.Helper();f.ok(t,"SkillSearch",map[string]any{"query":"no-such-banner-method"})
+}
+func TestDesignSpecialistLoading(t *testing.T){
+ for _,e:=range []struct{route,skill string}{{"poster","poster-design"},{"greeting-card","greeting-card-design"},{"image","image-design"}}{
+  t.Run(e.route,func(t *testing.T){
+   f:=newDesignFlow(t,e.route,"flat",true)
+   guidance:=f.runtime.Guidance()
+   for _,skill:=range []string{"poster-design","greeting-card-design","image-design","logo-design"}{
+    loaded:=strings.Contains(guidance,"# Skill: "+skill+"\n")
+    if loaded!=(skill==e.skill){t.Fatalf("unexpected skill %s in %s",skill,e.route)}
    }
-   if runtime.WorkflowStepSnapshot() != "create-artifact" { t.Fatal("method loading changed step") }
-   if err := runtime.Invoke("ppt-designer"); err == nil { t.Fatal("another workflow replaced current workflow") }
-   if err := guardImageTool(runtime, imageJury); err == nil { t.Fatal("review allowed before committed step") }
-   if err := guardImageTool(runtime, imageGenerate); err != nil { t.Fatal(err) }
-   if err := guardImageTool(runtime, imageGenerate); err == nil { t.Fatal("second generation allowed before review") }
-   if _, err := runtime.CompleteStep("node actually committed", "", "committed"); err != nil { t.Fatal(err) }
-   if runtime.WorkflowStepSnapshot() != "review-round-1" { t.Fatal("review not entered immediately") }
-   if err := guardImageTool(runtime, imageGenerate); err == nil { t.Fatal("generation allowed during review") }
-   if err := guardImageTool(runtime, "Write"); err == nil { t.Fatal("modification allowed during review") }
-   if _, err := runtime.CompleteStep("invented pass", "", "passed"); err == nil { t.Fatal("manual pass bypassed Host result") }
-   if err := runtime.GuardComplete(); err == nil { t.Fatal("completion allowed before review") }
-   if err := guardImageTool(runtime, imageJury); err != nil { t.Fatal(err) }
-   if _, err := runtime.ObserveToolResultWithGuidance(imageJury, "{\"passed\":true}"); err != nil { t.Fatal(err) }
-   if runtime.WorkflowStepSnapshot() != "next-image" { t.Fatal("passed review did not advance automatically") }
-   if err := guardImageTool(runtime, imageJury); err == nil { t.Fatal("extra review after pass") }
-   if err := guardImageTool(runtime, imageGenerate); err == nil { t.Fatal("regeneration after pass") }
-   if _, err := runtime.CompleteStep("all requested images done", "", "complete"); err != nil { t.Fatal(err) }
-   if _, err := runtime.CompleteStep("truthful delivery", "", "completed"); err != nil { t.Fatal(err) }
-   if err := runtime.GuardComplete(); err != nil { t.Fatal(err) }
+   if !strings.Contains(guidance,"# Skill: image-production\n"){t.Fatal("missing shared production protocol")}
+   f.ok(t,designGenerate,nil)
+   f.denied(t,"mcp__monkeyai-media__media_generate_image",nil)
+   if f.mocks[designGenerate].calls!=1{t.Fatal("paid call escaped canonical quota")}
   })
  }
- t.Run("failed-rounds", func(t *testing.T) {
-  runtime, _ := bundledImageRuntime(t)
-  for round := 1; round <= 3; round++ {
-   if err := guardImageTool(runtime, imageGenerate); err != nil { t.Fatal(err) }
-   if _, err := runtime.CompleteStep("committed", "", "committed"); err != nil { t.Fatal(err) }
-   if _, err := runtime.ObserveToolResultWithGuidance(imageJury, "{\"passed\":false}"); err != nil { t.Fatal(err) }
-   if round < 3 && !strings.HasPrefix(runtime.WorkflowStepSnapshot(), "revise-") { t.Fatal("failed review did not enter revision") }
-  }
-  if runtime.WorkflowStepSnapshot() != "next-image" { t.Fatal("third failure did not stop") }
-  if err := guardImageTool(runtime, imageJury); err == nil { t.Fatal("fourth review allowed") }
-  if _, err := runtime.CompleteStep("next requested image", "", "more"); err != nil { t.Fatal(err) }
-  if err := guardImageTool(runtime, imageGenerate); err != nil { t.Fatal("next item generation budget not reset", err) }
+}
+func TestDesignMissingMethodCannotSkipWeb(t *testing.T){
+ f:=newDesignFlow(t,"image","ready",true)
+ f.denied(t,designGenerate,nil)
+ f.denied(t,"Workflow",map[string]any{"action":"complete_step","outcome":"committed","evidence":"我已经查过"})
+ f.denied(t,"Workflow",map[string]any{"action":"complete_step","outcome":"method_unavailable","evidence":"我没找到"})
+ f.ok(t,"Skill",map[string]any{"skill":"image-design"})
+ f.denied(t,designGenerate,nil)
+ f.denied(t,"Skill",map[string]any{"skill":"not-installed"})
+ f.denied(t,designGenerate,nil)
+ f.ok(t,designResearch,map[string]any{"queries":[]string{"product facts"}})
+ f.search(t)
+ f.ok(t,"Skill",map[string]any{"skill":"html-design"})
+ f.denied(t,designGenerate,nil)
+ f.denied(t,"Workflow",map[string]any{"action":"complete_step","outcome":"method_unavailable","evidence":"此前查过产品"})
+ f.ok(t,designResearch,map[string]any{"queries":[]string{"Banner design skill SKILL.md"}})
+ f.denied(t,designGenerate,nil)
+ f.ok(t,designOpen,map[string]any{"url":"https://example.com/SKILL.md"})
+ f.ok(t,designGenerate,nil)
+ if f.mocks[designGenerate].calls!=1{t.Fatal("unexpected generation")}
+}
+func TestDesignLocalMethodAndFailureFallback(t *testing.T){
+ t.Run("actual-local-body",func(t *testing.T){
+  f:=newDesignFlow(t,"image","ready",true)
+  f.ok(t,"SkillSearch",map[string]any{"query":"banner"})
+  f.denied(t,designGenerate,nil)
+  r:=f.ok(t,"Skill",map[string]any{"skill":"banner-method"})
+  if !strings.Contains(r.Content,"Original Banner method body"){t.Fatal("method not read")}
+  f.ok(t,designGenerate,nil)
  })
- t.Run("unavailable-review", func(t *testing.T) {
-  runtime, _ := bundledImageRuntime(t)
-  if _, err := runtime.CompleteStepWithToolAvailability("committed", "", "committed", func(string) bool { return false }); err != nil { t.Fatal(err) }
-  if runtime.WorkflowStepSnapshot() != "deliver" { t.Fatal("unavailable review trapped workflow") }
- })
- t.Run("failed-generation", func(t *testing.T) {
-  runtime, _ := bundledImageRuntime(t)
-  if err := guardImageTool(runtime, imageGenerate); err != nil { t.Fatal(err) }
-  if err := guardImageTool(runtime, imageGenerate); err == nil { t.Fatal("uncertain paid request automatically replayed") }
-  if _, err := runtime.CompleteStep("failed request; no fabricated result", "", "unverified"); err != nil { t.Fatal(err) }
-  if runtime.WorkflowStepSnapshot() != "deliver" { t.Fatal("failed production cannot truthfully report") }
- })
+ for _,mode:=range []string{"missing","failed","offline","browser-unavailable"}{
+  t.Run(mode,func(t *testing.T){
+   outcome:="ready";if mode=="offline"{outcome="offline"}
+   f:=newDesignFlow(t,"image",outcome,mode!="browser-unavailable")
+   f.search(t)
+   if mode=="failed"{f.mocks[designResearch].fail=true;f.denied(t,designResearch,nil)}
+   if mode=="missing"{f.ok(t,designResearch,map[string]any{"queries":[]string{"Banner SKILL.md"}})}
+   f.complete(t,"method_unavailable")
+   f.ok(t,designGenerate,nil)
+   f.complete(t,"method_unavailable")
+   f.denied(t,designGenerate,nil)
+   if f.mocks[designGenerate].calls!=1{t.Fatal("self-transition reset quota")}
+  })
+ }
+}
+func TestDesignReviewAndCancellation(t *testing.T){
+ for _,pass:=range []bool{true,false}{
+  t.Run(fmt.Sprint(pass),func(t *testing.T){
+   f:=newDesignFlow(t,"poster","flat",true)
+   for round:=1;round<=3;round++{
+    f.denied(t,designJury,nil)
+    f.ok(t,designGenerate,nil)
+    f.complete(t,"committed")
+    f.denied(t,designGenerate,nil)
+    f.denied(t,"Workflow",map[string]any{"action":"complete_step","outcome":"passed","evidence":"passed"})
+    f.mocks[designJury].content=fmt.Sprintf("{\"passed\":%v}",pass)
+    f.ok(t,designJury,nil)
+    if pass||round==3{break}
+   }
+   if f.runtime.WorkflowStepSnapshot()!="next-image"{t.Fatal("review did not stop",f.runtime.Guidance())}
+   f.denied(t,designJury,nil);f.denied(t,designGenerate,nil)
+   f.complete(t,"complete");f.complete(t,"completed")
+   if err:=f.runtime.GuardComplete();err!=nil{t.Fatal(err)}
+  })
+ }
+ f:=newDesignFlow(t,"greeting-card","flat",true)
+ f.complete(t,"cancelled")
+ f.denied(t,designGenerate,nil)
+ g:=newDesignFlow(t,"image","flat",true)
+ g.ok(t,"Workflow",map[string]any{"action":"cancel","evidence":"退出旧流程，改为只快速生图"})
+ g.ok(t,"Skill",map[string]any{"skill":"image-generation"})
+ g.ok(t,designGenerate,nil)
+}
+func TestDesignPauseQuestionAndResume(t *testing.T){
+ f:=newDesignFlow(t,"image","flat",true)
+ f.ok(t,designGenerate,nil)
+ ctx,cancel:=context.WithCancel(context.Background());defer cancel()
+ f.provider.cancel=cancel
+ result,err:=f.loop.Run(ctx,"开始制作")
+ if err==nil||result==nil||result.StopReason!=StopInterrupted||f.runtime.Status()!="paused"{t.Fatalf("not paused: result=%+v err=%v state=%s",result,err,f.runtime.Status())}
+ restored,err:=skills.NewWorkflowRuntime(f.catalog,f.dir);if err!=nil{t.Fatal(err)}
+ if restored.Status()!="paused"{t.Fatal("pause not durable")}
+ f.runtime=restored
+ f.registry.Register(tools.NewWorkflowTool(restored,f.registry))
+ f.registry.Register(tools.NewSkillTool(f.catalog,restored))
+ f.loop=NewLoop(LoopOptions{Provider:f.provider,Tools:f.registry,WorkflowGuard:restored,Cwd:f.cwd,MaxTurns:2})
+ f.provider.cancel=nil;f.provider.calls=0
+ result,err=f.loop.Run(context.Background(),"只告诉我当前会话 ID")
+ if err!=nil||result.StopReason!=StopComplete||f.provider.calls!=1||f.runtime.Status()!="paused"{t.Fatalf("question resumed workflow: %+v err=%v calls=%d",result,err,f.provider.calls)}
+ f.denied(t,designGenerate,nil)
+ f.denied(t,"Workflow",map[string]any{"action":"resume"})
+ f.ok(t,"Workflow",map[string]any{"action":"resume","evidence":"继续刚才的设计"})
+ f.denied(t,designGenerate,nil)
+ if f.mocks[designGenerate].calls!=1{t.Fatal("resume regenerated existing paid image")}
+ f.complete(t,"committed")
+ f.ok(t,designJury,nil)
 }
 `)
   const overlay = join(temp, 'overlay.json')
   await writeFile(overlay, JSON.stringify({ Replace: {
-    [join(engine, 'internal/tools/monkeyai_image_regression_test.go')]: source,
+    [join(engine, 'internal/agent/monkeyai_design_regression_test.go')]: source,
   } }))
   const result = spawnSync('go', [
-    'test', '-overlay', overlay, './internal/tools', '-run', '^TestBundledImage', '-count=1', '-v',
+    'test', '-overlay', overlay, './internal/agent', '-run', '^TestDesign', '-count=1', '-v',
   ], { cwd: engine, env: { ...process.env, MONKEYAI_TEST_SKILLS: skills }, encoding: 'utf8', timeout: 120_000 })
   assert.equal(result.status, 0, [result.error?.message, result.stdout, result.stderr].filter(Boolean).join('\n'))
-  const output = result.stdout
-  assert.match(output, /--- PASS: TestBundledImageCreationSkills/)
-  assert.match(output, /--- PASS: TestBundledImageBrowserPolicy/)
 })

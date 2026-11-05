@@ -125,7 +125,7 @@ test('image tasks reuse the shared workflow and review unless explicitly skipped
   })
   const rule = readFileSync(join(cwd, state.localDesignPath, 'DESIGN_TASK.md'), 'utf8')
   assert.match(rule, /initial artifact `image`/)
-  assert.match(rule, /load `canvas-workflow`, select its `image` route, and reuse `design-review`/)
+  assert.match(rule, /load `canvas-workflow`, choose `poster` for posters, `greeting-card` for greeting cards, and fallback `image`/)
   assert.match(rule, /Only an explicit request to skip.*quick `image-generation` skill/)
   assert.match(rule, /delivery mode is unspecified, ask once with AskUserQuestion: 这次生成可编辑图，还是整图生成？/)
   assert.match(rule, /Reuse an existing answer; never infer no editing from silence/)
@@ -148,7 +148,7 @@ test('poster task does not receive conflicting direct-image instructions', async
     mediaModelId: null,
   })
   const rule = readFileSync(join(cwd, state.localDesignPath, 'DESIGN_TASK.md'), 'utf8')
-  assert.match(rule, /static image request, including an initial `poster`, banner or cover.*load `canvas-workflow`.*select its shared `image` route/s)
+  assert.match(rule, /static image request, including an initial `poster`, banner or cover.*load `canvas-workflow`.*select `poster` for posters.*`greeting-card` for greeting cards/s)
   assert.match(rule, /Layered output retains only the elements the user actually needs to edit/)
   assert.match(rule, /Load `html-design` only when the chosen production method needs editable text.*independent background.*transparent text layer/)
   assert.doesNotMatch(rule, /direct image generation/)
