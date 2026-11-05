@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实设备页、配对分区与弹窗、React DOM、可控宿主和时钟。
- * [OUTPUT]: 验证入口位置、二维码半程换新、无 IME 的八格键盘/粘贴输入、成功/超时及迟到回应隔离。
+ * [OUTPUT]: 验证手机入口位于设备列表之后、二维码半程换新、八格键盘/粘贴输入、成功/超时及迟到回应隔离。
  * [POS]: 手机 APP 配对交互回归；控件原语替换为 DOM，不调用真实账号或手机服务。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -26,7 +26,7 @@ function deferred<T>() {
 
 async function fixture(t: TestContext, options: { directory?: boolean; remote?: boolean; supported?: boolean; strict?: boolean; create?: PairingHost['create']; approve?: PairingHost['approve'] } = {}) {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: Date.UTC(2026, 10, 4) })
-  const account = createStore(() => ({ account: { id: 'account-a', server: { url: 'https://server.test' } } }))
+  const account = createStore(() => ({ account: { id: 'account-a', user: { id: 'account-a' }, server: { url: 'https://server.test' } } }))
   const created: string[] = [], cancelled: string[] = [], approved: { id: string; code: string }[] = []
   let reads = 0
   let status: PairingStatus['status'] = 'pending'
@@ -52,6 +52,8 @@ async function fixture(t: TestContext, options: { directory?: boolean; remote?: 
     '@/entities/account/store': { useAuth: account },
     './RemoteAccessSection': { RemoteAccessSection: Plain },
     './AddDeviceDialog': { AddDeviceDialog: () => null },
+    '@/features/settings/useCloudComputers': { useCloudComputers: () => ({ items: [], machineIds: new Set(), canChange: false }) },
+    './CloudComputersSection': { CloudComputersSection: () => null },
     '../ResourceEditor': { ResourceDialog: Plain, ResourceActions: Plain },
     '@monkeyai/ui/components/button': { Button: ({ children, variant: _variant, size: _size, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: string; size?: string }) => React.createElement('button', props, children) },
     '@monkeyai/ui/components/input': { Input: (props: React.InputHTMLAttributes<HTMLInputElement>) => React.createElement('input', props) },
@@ -95,9 +97,9 @@ async function fixture(t: TestContext, options: { directory?: boolean; remote?: 
   return { node, host, external, rerender, account, created, cancelled, approved, reads: () => reads, session, pairing, button, click, advance, input, key, digits, setStatus: (next: PairingStatus['status'], deadline = expiresAt) => { status = next; expiresAt = deadline }, deferStatus: (promise: Promise<PairingStatus>) => { pendingStatus = promise } }
 }
 
-test('phone pairing lives between this computer and other devices and starts only when requested', async t => {
+test('phone pairing follows the device list and starts only when requested', async t => {
   const f = await fixture(t, { directory: true })
-  assert.deepEqual([...f.node.querySelectorAll('section')].map(section => section.getAttribute('aria-label')), ['settings.remoteAccess.thisComputer', 'settings.pairing.title', 'settings.devices.otherDevices'])
+  assert.deepEqual([...f.node.querySelectorAll('section')].map(section => section.getAttribute('aria-label')), ['settings.remoteAccess.thisComputer', 'settings.devices.otherDevices', 'settings.pairing.title'])
   assert.deepEqual(f.created, [])
   assert.equal(f.node.querySelector('[role=dialog]'), null)
   await f.click('settings.pairing.start')
@@ -357,7 +359,7 @@ test('switching accounts closes the dialog and ignores an in-flight status respo
   const pending = deferred<PairingStatus>()
   f.deferStatus(pending.promise)
   await f.advance()
-  await React.act(async () => f.account.setState({ account: { id: 'account-b', server: { url: 'https://other.test' } } }))
+  await React.act(async () => f.account.setState({ account: { id: 'account-b', user: { id: 'account-b' }, server: { url: 'https://other.test' } } }))
   await React.act(async () => pending.resolve({ pairingId: 'pair-1', status: 'consumed', expiresAt: new Date(Date.now() + 60_000).toISOString() }))
   assert.equal(f.node.querySelector('[role=dialog]'), null)
   assert.deepEqual(f.cancelled, ['pair-1'])

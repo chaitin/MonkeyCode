@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖账号 store、宿主发行核验、共享弹窗与按钮，以及 Hugeicons 导航图标。
- * [OUTPUT]: 按运行方式和目标 Linux 架构接入；下载后复制宿主命令，换架构时丢弃旧查询与下载结果。
+ * [INPUT]: 依赖账号、宿主发行核验、云电脑可用时的创建回调、共享弹窗与导航图标。
+ * [OUTPUT]: 接入自有设备或转交云电脑申请；安装按 Linux 架构隔离下载结果。
  * [POS]: 应用级设备添加弹窗；每页只承担一个步骤，返回时作废旧下载与查询结果。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -15,7 +15,7 @@ import { useAuth } from '@/entities/account/store'
 import { host } from '@/services/host'
 import { ConnectInstalledDevice } from './ConnectInstalledDevice'
 
-export function AddDeviceDialog({ onRefresh }: { onRefresh(): void }) {
+export function AddDeviceDialog({ onRefresh, onCreateCloud }: { onRefresh(): void; onCreateCloud?: () => void }) {
   const { t } = useTranslation()
   const account = useAuth(s => s.account)
   const [open, setOpen] = useState(false)
@@ -80,6 +80,11 @@ export function AddDeviceDialog({ onRefresh }: { onRefresh(): void }) {
           <DialogDescription className={showAccount ? 'truncate text-xs' : 'sr-only'} title={account?.server.url}>{t('settings.devices.install.account', { name: account?.user?.name || account?.user?.id, server: account?.server.url.replace(/^https?:\/\//, '').replace(/\/$/, '') })}</DialogDescription>
         </DialogHeader>
         {kind === 'choose' && <div className="space-y-2">
+          {onCreateCloud && <Button variant="outline" className="h-auto min-h-14 w-full justify-start gap-3 px-4 py-3" onClick={() => { changeOpen(false); onCreateCloud() }}>
+            <HugeiconsIcon icon={ServerStack01Icon} className="size-5 text-muted-foreground" aria-hidden="true" />
+            <span className="min-w-0 flex-1 whitespace-normal text-left">{t('settings.cloudComputers.create')}</span>
+            <HugeiconsIcon icon={ArrowRight01Icon} className="ml-auto text-muted-foreground" aria-hidden="true" />
+          </Button>}
           <Button variant="outline" className="h-auto min-h-14 w-full justify-start gap-3 px-4 py-3" onClick={() => setKind('desktop')}>
             <HugeiconsIcon icon={ComputerIcon} className="size-5 text-muted-foreground" aria-hidden="true" />
             <span className="min-w-0 flex-1 whitespace-normal text-left">{t('settings.devices.install.desktop')}</span>

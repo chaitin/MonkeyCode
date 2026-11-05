@@ -18,7 +18,7 @@ after(() => dom.close())
 const identity = { serverId: '10000000-0000-4000-8000-000000000001', userId: '10000000-0000-4000-8000-000000000002', machineId: '10000000-0000-4000-8000-000000000003' }
 
 async function fixture(t: TestContext) {
-  const account = create(() => ({ account: { id: 'a', server: { url: 'https://server.test' } } }))
+  const account = create(() => ({ account: { id: 'a', user: { id: identity.userId }, server: { url: 'https://server.test' } } }))
   const directory: DeviceDirectory = { supported: true, serverId: identity.serverId, devices: [{ target: { ...identity, transport: 'relay', name: '旧设备名' }, platform: 'linux', arch: 'amd64', deploymentMode: 'standalone', status: 'offline', accessState: 'revoked', executionSupported: true, compatible: true }] }
   const calls: { target: DeviceIdentity; alias: string }[] = [], notices: string[] = []
   const devices = {
@@ -36,6 +36,8 @@ async function fixture(t: TestContext) {
     '@/services/host': { host: { devices }, windowTarget: () => null },
     './RemoteAccessSection': { RemoteAccessSection: () => null },
     './AddDeviceDialog': { AddDeviceDialog: () => null },
+    '@/features/settings/useCloudComputers': { useCloudComputers: () => ({ items: [], machineIds: new Set(), canChange: false }) },
+    './CloudComputersSection': { CloudComputersSection: () => null },
     '@monkeyai/ui/components/button': { Button: ({ children, variant: _variant, size: _size, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: string; size?: string }) => React.createElement('button', props, children) },
     '@monkeyai/ui/components/input': { Input: (props: React.InputHTMLAttributes<HTMLInputElement>) => React.createElement('input', props) },
     '@monkeyai/ui/components/spinner': { Spinner: () => null },
@@ -116,7 +118,7 @@ test('switching accounts closes a pending form and ignores its late success', as
   await f.fill('旧账号新名称')
   await f.click('settings.common.save')
   assert.equal(f.button('settings.common.saving').disabled, true)
-  await React.act(async () => f.account.setState({ account: { id: 'b', server: { url: 'https://server.test' } } }))
+  await React.act(async () => f.account.setState({ account: { id: 'b', user: { id: 'b' }, server: { url: 'https://server.test' } } }))
   assert.equal(f.node.querySelector('[role=dialog]'), null)
   await React.act(async () => finish())
   assert.doesNotMatch(f.node.textContent ?? '', /旧账号新名称/)

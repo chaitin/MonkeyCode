@@ -1,10 +1,11 @@
 /**
  * [INPUT]: 依赖协议包的领域类型、文件引用验证契约与常量。
- * [OUTPUT]: 提供分镜视频入口就绪判断、逐段起始确认、源请求绑定的修订原首帧解析、制作时长与连续性、视频能力约束、设备与终端协议、画布媒体、二进制分块上传、视频调色/LUT、字幕和附加音轨数据的公共导出。
+ * [OUTPUT]: 提供云电脑控制面、设备与终端、设计画布及媒体制作契约的公共导出。
  * [POS]: 各客户端共享的协议入口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 // 客户端 ↔ 运行时（ACP 扩展）、main ↔ renderer（IPC contracts）的类型与 schema 放这里。
+export * from './environments.ts'
 export { DIRECTORY_PAGE_ENTRIES, DIRECTORY_PATH_BYTES, checkedDirectoryPage, checkedDirectoryCreated } from './directories.ts'
 export type { DirectoryRequest, DirectoryCreateRequest, DirectoryCreated, DirectoryChoice, DirectorySupport, DirectoryPage } from './directories'
 export { configReadRevision, CONFIG_RESOURCE_READ_METHODS, isConfigResourceRead } from './config-reads.ts'

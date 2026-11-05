@@ -28,6 +28,33 @@ var methodFields = map[string][]fieldRule{
 	"_monkeyai/billing/account": {
 		{Key: "refresh", Type: "boolean", Optional: true},
 	},
+	"_monkeyai/environments/list": {
+		{Key: "serverUrl", Type: "string"},
+		{Key: "userId", Type: "string"},
+		{Key: "page", Type: "number"},
+		{Key: "page_size", Type: "number"},
+	},
+	"_monkeyai/environments/get": {
+		{Key: "serverUrl", Type: "string"},
+		{Key: "userId", Type: "string"},
+		{Key: "id", Type: "string"},
+	},
+	"_monkeyai/environments/operations": {
+		{Key: "serverUrl", Type: "string"},
+		{Key: "userId", Type: "string"},
+		{Key: "id", Type: "string"},
+		{Key: "page", Type: "number"},
+		{Key: "page_size", Type: "number"},
+	},
+	"_monkeyai/environments/change": {
+		{Key: "serverUrl", Type: "string"},
+		{Key: "userId", Type: "string"},
+		{Key: "action", Enum: []string{"create", "start", "stop", "delete"}},
+		{Key: "name", Type: "string", Optional: true},
+		{Key: "id", Type: "string", Optional: true},
+		{Key: "generation", Type: "number", Optional: true},
+		{Key: "request_key", Type: "string"},
+	},
 	"_monkeyai/billing/entries": {
 		{Key: "page", Type: "number", Optional: true},
 		{Key: "page_size", Type: "number", Optional: true},

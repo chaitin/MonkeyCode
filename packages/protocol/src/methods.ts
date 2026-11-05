@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖共享协议类型与参数校验规则。
- * [OUTPUT]: ACP 方法表和参数校验，包含完整身份绑定的设备别名写入、文件引用批次预算、媒体模型配置版本与独立标题生成。
+ * [OUTPUT]: ACP 方法表和参数校验，包含账号归属的云电脑查询与幂等变更、设备别名、文件引用预算和会话配置。
  * [POS]: 客户端和 runtime 方法契约的唯一来源。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -23,6 +23,7 @@ import type { DirectoryCreateRequest, DirectoryRequest } from './directories'
 import type { SessionHistoryChangedNotification } from './sessions'
 import type { InteractionReference } from './interactions'
 import { isTerminalOpen, type TerminalIdentity, type TerminalOpen } from './terminal.ts'
+import { isEnvironmentMutation, type EnvironmentMutation, type EnvironmentScope } from './environments.ts'
 
 // `_monkeyai/*` ACP 扩展方法表：运行时与客户端之间每个扩展方法的名字、方向、用途和参数校验。
 // 运行时注册 handler 时只能从这张表取方法名与校验器；测试保证表与实际注册一致。
@@ -308,6 +309,18 @@ export const MONKEYAI_METHODS = {
   capabilitiesList: request<Record<string, never>>('_monkeyai/capabilities/list', '在线能力与注册表 revision', shape({})),
   // ---------- 当前账号积分（只读） ----------
   billingAccount: request<{ refresh?: boolean }>('_monkeyai/billing/account', '当前用户的积分与计费状态', shape({ refresh: 'boolean?' })),
+  environmentsList: request<EnvironmentScope & { page: number; page_size: number }>('_monkeyai/environments/list', '当前账号的云电脑分页；不缓存', shape({ serverUrl: 'string', userId: 'string', page: 'number', page_size: 'number' })),
+  environmentsGet: request<EnvironmentScope & { id: string }>('_monkeyai/environments/get', '云电脑目标、观察代次与连接就绪状态', shape({ serverUrl: 'string', userId: 'string', id: 'string' })),
+  environmentsOperations: request<EnvironmentScope & { id: string; page: number; page_size: number }>('_monkeyai/environments/operations', '云电脑操作记录分页', shape({ serverUrl: 'string', userId: 'string', id: 'string', page: 'number', page_size: 'number' })),
+  environmentsChange: request<EnvironmentScope & EnvironmentMutation>('_monkeyai/environments/change', '提交原始幂等键和目标代次；创建使用管理员默认规格', described(
+    { serverUrl: 'string', userId: 'string', action: ['create', 'start', 'stop', 'delete'], name: 'string?', id: 'string?', generation: 'number?', request_key: 'string' },
+    '创建名称非空且不超过 128 UTF-8 字节，无首尾空白或控制字符；变更 ID 为 UUID、generation 为正安全整数；request_key 为 1–128 个协议字符',
+    value => {
+      const input = shape<EnvironmentScope & EnvironmentMutation>({ serverUrl: 'string', userId: 'string', action: ['create', 'start', 'stop', 'delete'], name: 'string?', id: 'string?', generation: 'number?', request_key: 'string' })(value)
+      if (!isEnvironmentMutation(input)) throw new InvalidParams('invalid_environment_input')
+      return input
+    },
+  )),
   billingEntries: request<CreditEntriesQuery>('_monkeyai/billing/entries', '当前用户的积分消费与退款记录', billingEntriesParams),
   // ---------- 用户反馈 ----------
   feedbackSubmit: request<FeedbackSubmitRequest>('_monkeyai/feedback/submit', '以当前账号提交一条反馈：分类、正文、评分和最多 3 张截图；运行时补上客户端版本与平台后经 OAuth 上传', feedbackSubmitParams),

@@ -1,5 +1,5 @@
 // [INPUT]: 依赖所选 server 的 OAuth 元数据、同源 HTTP 客户端与登录取消信号。
-// [OUTPUT]: 提供携带 client 归属的端点类型、有界完整文档解析，以及新登录的传输重试与独立证书失败原因。
+// [OUTPUT]: 提供端点解析、传输重试及 Desktop 权限交集，包含服务端声明的云电脑读写权限。
 // [POS]: identity 的端点与权限发现边界；登录拒绝静默降级，续期与撤销保留约定端点回退。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package identity
@@ -40,6 +40,7 @@ const (
 // Desktop 同时承担执行端与控制端；只申请本版使用且服务端声明支持的权限。
 var desktopOAuthScopes = [...]string{
 	"device:bind", "device:connect", "device:manage", "device:publish",
+	"environment:read", "environment:manage",
 	"files:read", "files:write", "resources:manage",
 	"session:control", "session:read", "session:report",
 }

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实远程设置组件、React DOM 和宿主状态替身。
- * [OUTPUT]: 验证开关请求、平台待命说明、通知重读和迟到响应隔离；行菜单重命名不受在线状态限制，仅在线设备常驻打开按钮。
+ * [OUTPUT]: 验证本机开关、通知和账号隔离；其他设备排除全量云设备身份，离线仍可重命名，仅在线常驻打开。
  * [POS]: 设置页的异步身份边界回归；控件原语只替换为原生表单元素。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -39,9 +39,9 @@ function deferred<T>() {
   return { promise, resolve }
 }
 
-async function fixture(t: import('node:test').TestContext, initial = state(false), options: { platform?: string; directory?: boolean; target?: DeviceTarget | null; listError?: string; devices?: DeviceDirectory['devices'] } = {}) {
+async function fixture(t: import('node:test').TestContext, initial = state(false), options: { platform?: string; directory?: boolean; target?: DeviceTarget | null; listError?: string; devices?: DeviceDirectory['devices']; cloudMachineIds?: string[] } = {}) {
   let logouts = 0
-  const account = create(() => ({ account: { id: 'account-a', server: { url: 'https://server.test' } }, logout: async () => { logouts++ } }))
+  const account = create(() => ({ account: { id: 'account-a', user: { id: 'account-a' }, server: { url: 'https://server.test' } }, logout: async () => { logouts++ } }))
   const listeners = new Set<() => void>()
   const writes: boolean[] = []
   const opens: { machineId: string; options?: { newWindow?: boolean } }[] = []
@@ -59,6 +59,8 @@ async function fixture(t: import('node:test').TestContext, initial = state(false
   } }
   const loader = createSourceLoader({
     './AddDeviceDialog': { AddDeviceDialog: () => null },
+    '@/features/settings/useCloudComputers': { useCloudComputers: () => ({ items: [], machineIds: new Set(options.cloudMachineIds), canChange: false }) },
+    './CloudComputersSection': { CloudComputersSection: () => null },
     '../ResourceEditor': { ResourceDialog: () => null, ResourceActions: ({ children }: React.PropsWithChildren) => React.createElement('div', null, children) },
     '@hugeicons/react': { HugeiconsIcon: () => null },
     '@hugeicons/core-free-icons': {},
@@ -109,7 +111,7 @@ test('late status from the previous account cannot enter the new account', async
   f.host.remoteAccess.status = () => old.promise
   await React.act(async () => { f.listeners.forEach(listener => listener()) })
   f.host.remoteAccess.status = async () => state(false)
-  await React.act(async () => { f.account.setState({ account: { id: 'account-b', server: { url: 'https://other.test' } } }) })
+  await React.act(async () => { f.account.setState({ account: { id: 'account-b', user: { id: 'account-b' }, server: { url: 'https://other.test' } } }) })
   await React.act(async () => { old.resolve(state(true)) })
   assert.equal(f.toggle().getAttribute('aria-checked'), 'false')
   assert.equal(f.node.querySelector('[role=status]'), null, 'the switch already communicates the settled off state')
@@ -122,7 +124,7 @@ test('a remote device settings page never reads or subscribes to local remote ac
   assert.equal(f.toggle(), null)
   assert.deepEqual(f.reads(), { status: 0, directory: 0 })
   assert.equal(f.listeners.size, 0)
-  await React.act(async () => { f.account.setState({ account: { id: 'account-b', server: { url: 'https://other.test' } } }) })
+  await React.act(async () => { f.account.setState({ account: { id: 'account-b', user: { id: 'account-b' }, server: { url: 'https://other.test' } } }) })
   assert.deepEqual(f.reads(), { status: 0, directory: 0 })
   assert.equal(f.listeners.size, 0)
 })
@@ -135,6 +137,21 @@ test('a local device settings page still loads the directory and local access sw
   assert.equal(f.toggle().getAttribute('aria-checked'), 'false')
   await React.act(async () => { f.toggle().click() })
   assert.deepEqual(f.writes, [true])
+})
+
+test('other devices exclude cloud identities outside the current page, including deleted clouds', async t => {
+  const remote: DeviceDirectory['devices'][number] = {
+    target: { serverId: 'server', userId: 'user', machineId: 'own-computer', transport: 'relay', name: 'Same name' },
+    platform: 'linux', arch: 'amd64', deploymentMode: 'standalone', status: 'online', accessState: 'enabled', executionSupported: true, compatible: true,
+  }
+  const f = await fixture(t, state(false), { directory: true, cloudMachineIds: ['unvisited-cloud', 'deleted-cloud'], devices: [
+    remote, { ...remote, target: { ...remote.target, machineId: 'unvisited-cloud' } },
+    { ...remote, target: { ...remote.target, machineId: 'deleted-cloud' }, status: 'offline' },
+  ] })
+  assert.equal(f.node.querySelectorAll('[data-device-row="remote"]').length, 1)
+  const button = f.node.querySelector<HTMLButtonElement>('button[aria-label^="settings.devices.openNamed"]')!
+  await React.act(async () => button.click())
+  assert.deepEqual(f.opens, [{ machineId: 'own-computer', options: { newWindow: true } }])
 })
 
 test('device settings offer one new-window action per remote device and keep Settings open', async t => {

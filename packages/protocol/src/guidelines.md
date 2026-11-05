@@ -4,6 +4,8 @@
 
 成员清单：
 
+- `environments.ts`：云电脑账号、分页、幂等变更和状态契约；连接同时要求 machine_id、当前观察代次及就绪标志，名称使用 128 UTF-8 字节上限。
+
 - `video-audio.ts`：附加音轨上限 8；`videoAudioProjectTracks` 将原视频时间上的音轨与片段裁剪区间取交集，映射为工程中独立音频轨并保留音量/静音。`design-canvas.ts` 的 `VideoAudioTrack` 同时保存视频挂载位置和音频素材入出点/可用时长；视频节点和历史版本非破坏性持久化，工程视频片段的同名字段仅作再次导入的源快照，不能重复播放。
 
 - `production-video-review.ts`：校验视频复核快照，按分镜顺序推导素材区间与尾帧；输入变化使旧复核失效。

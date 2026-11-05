@@ -1,5 +1,5 @@
 // [INPUT]: 依赖本机能力连接、控制面设备 API、设备服务状态和显式开关请求。
-// [OUTPUT]: 注册设备目录、别名写入、本机远程状态、开关与休眠恢复方法，并提供独立 CLI 的状态快照。
+// [OUTPUT]: 注册账号云电脑入口、设备目录、别名、本机远程状态与开关，并提供独立 CLI 状态。
 // [POS]: 宿主到执行设备服务的边界；远程普通客户端不能操作发布开关。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -22,6 +22,7 @@ func (a *App) RemoteStatus() remote.ServiceStatus {
 }
 
 func (a *App) registerDeviceService() {
+	a.registerEnvironments()
 	a.withParams("_monkeyai/devices/list", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		if !a.clients.IsCapability(conn) {
 			return nil, jsonrpc.InvalidRequest("capability_only")

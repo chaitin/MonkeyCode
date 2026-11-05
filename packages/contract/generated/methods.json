@@ -107,6 +107,112 @@
       }
     },
     {
+      "name": "_monkeyai/environments/list",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "当前账号的云电脑分页；不缓存",
+      "params": {
+        "fields": {
+          "serverUrl": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          },
+          "page": {
+            "type": "number"
+          },
+          "page_size": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/environments/get",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "云电脑目标、观察代次与连接就绪状态",
+      "params": {
+        "fields": {
+          "serverUrl": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/environments/operations",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "云电脑操作记录分页",
+      "params": {
+        "fields": {
+          "serverUrl": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "page": {
+            "type": "number"
+          },
+          "page_size": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/environments/change",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "提交原始幂等键和目标代次；创建使用管理员默认规格",
+      "params": {
+        "fields": {
+          "serverUrl": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          },
+          "action": {
+            "enum": [
+              "create",
+              "start",
+              "stop",
+              "delete"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "optional": true
+          },
+          "id": {
+            "type": "string",
+            "optional": true
+          },
+          "generation": {
+            "type": "number",
+            "optional": true
+          },
+          "request_key": {
+            "type": "string"
+          }
+        },
+        "checks": "创建名称非空且不超过 128 UTF-8 字节，无首尾空白或控制字符；变更 ID 为 UUID、generation 为正安全整数；request_key 为 1–128 个协议字符"
+      }
+    },
+    {
       "name": "_monkeyai/billing/entries",
       "direction": "client→runtime",
       "kind": "request",

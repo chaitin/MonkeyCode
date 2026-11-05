@@ -17,7 +17,7 @@ import (
 )
 
 func TestLoginRequestsDiscoveredDesktopScopes(t *testing.T) {
-	const fullScope = "device:bind device:connect device:manage device:publish files:read files:write resources:manage session:control session:read session:report"
+	const fullScope = "device:bind device:connect device:manage device:publish environment:read environment:manage files:read files:write resources:manage session:control session:read session:report"
 	for _, test := range []struct {
 		name            string
 		supported       any

@@ -33,6 +33,8 @@ Composer 显示执行中、等待授权、等待回答和应用设置的状态�
 
 ## 本地文件与写入方
 
+云电脑未确认请求由控制端保存在 IndexedDB `monkeyai-environments/requests`。记录按服务器与用户隔离，保存请求键、动作、名称或环境 ID、目标代次和已尝试标志，不保存 OAuth 或连接票据。发送前严格提交；当前渲染进程内同键发送与记录提交共用一个在途任务。确认成功、首次确定拒绝（幂等键冲突除外）或启停删除恢复的确定代次冲突会删除记录；未知结果保留并由用户显式恢复。详见 [云电脑接入](CLOUD-COMPUTERS.md)。
+
 2026-10-17 设备工作台调整：窗口不是存储隔离单位。执行数据仍由原设备 runtime 保存，控制端恢复记录包含 server/user/machine。Desktop 使用独立工作台页面复用既有设备分区；同窗口切换及页面弹出不清空或迁移 IndexedDB，未确认操作、上传引用和结果继续可恢复。关闭工作台回收页面，保留分区；删除账号数据仍按原规则清理。
 
 外部浏览器控制另有 main 管理的 `profiles/<accountId>/browser/sessions/<sessionId>/operations.jsonl`、`artifacts/` 与 `uploads/`。操作通过真实工具调用 ID 与引擎历史关联，原有 `events.jsonl` 仍只保留原始引擎消息。控制状态和元素引用不持久化；删除墓碑防止迟到操作恢复已删记录。上传副本按会话和标签页归属；手动暂存句柄有效十五分钟，文件选中成功或结果未知时，副本保留到页面关闭或解除控制，不受句柄到期影响；确定失败的路径上传立即回收；未使用的手选副本到期回收，在途租约结束前保留；新进程清理没有有效授权的旧副本。截图 / 结构产物与上传副本分别受每账号 256 MiB 配额约束。浏览器自身 Cookie 和完成的下载文件由 Chrome / Edge 持有。设备级 `browser-host/registration*.json` 记录 native host 安装状态及 manifest 摘要，只清理本安装实例的注册；AppImage 的稳定 helper 也放在该目录。详见 [浏览器控制](BROWSER-CONTROL.md)。

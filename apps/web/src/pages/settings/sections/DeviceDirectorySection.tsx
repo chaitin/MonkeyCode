@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖宿主设备目录、当前账号、固定窗口目标、手机配对入口、共享系统图标与别名保存弹窗。
- * [OUTPUT]: 提供设备工具栏、本机、手机 APP 配对分区和紧凑远程列表；账号切换重置表单与配对弹窗。
+ * [INPUT]: 依赖宿主设备目录、账号云电脑状态、固定窗口目标、手机配对与别名保存弹窗。
+ * [OUTPUT]: 连续展示本机、云电脑与其他设备；按全量云设备身份去重，手机配对置底，账号切换重置视图。
  * [POS]: 设备设置的选择界面；远程窗口首帧即隔离本机开关，目标与访问凭据由 main 确认。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -22,11 +22,13 @@ import { DeviceStatus } from '@/shared/DeviceStatus'
 import { AddDeviceDialog } from './AddDeviceDialog'
 import { PhonePairingSection } from './PhonePairingSection'
 import { ResourceActions, ResourceDialog } from '../ResourceEditor'
+import { useCloudComputers } from '@/features/settings/useCloudComputers'
+import { CloudComputersSection } from './CloudComputersSection'
 
 
 export function DeviceDirectorySection() {
   const account = useAuth(state => state.account)
-  return <DeviceDirectoryContent key={JSON.stringify([account?.id, account?.server.url])} />
+  return <DeviceDirectoryContent key={JSON.stringify([account?.id, account?.server.url, account?.user.id])} />
 }
 
 function DeviceDirectoryContent() {
@@ -40,6 +42,8 @@ function DeviceDirectoryContent() {
   const [editing, setEditing] = useState<DeviceTarget | null>(null)
   const [failure, setFailure] = useState('')
   const [refreshKey, setRefreshKey] = useState(0)
+  const [creatingCloud, setCreatingCloud] = useState(false)
+  const cloud = useCloudComputers(target?.transport !== 'relay', refreshKey)
   const generation = useRef(0)
   const active = useRef(true)
   const refresh = useCallback(async () => {
@@ -75,7 +79,9 @@ function DeviceDirectoryContent() {
   }
   const refreshAll = () => { setRefreshKey(value => value + 1); void refresh() }
   const local = directory?.devices.find(device => device.target.transport === 'local')
-  const devices = directory?.devices.filter(device => device.target.transport === 'relay') ?? []
+  const classifying = cloud.machinesLoading
+  const classificationIssue = cloud.supported ? cloud.machinesIssue : null
+  const devices = directory?.devices.filter(device => device.target.transport === 'relay' && !cloud.machineIds.has(device.target.machineId)) ?? []
   const actions = (device: DeviceTarget) => <ResourceActions name={device.name}>
     <DropdownMenuItem onClick={() => setEditing(device)}>{t('settings.devices.rename')}</DropdownMenuItem>
   </ResourceActions>
@@ -87,7 +93,7 @@ function DeviceDirectoryContent() {
         <Button variant="ghost" size="icon-sm" disabled={loading} aria-label={t('settings.remoteAccess.refresh')} title={t('settings.remoteAccess.refresh')} onClick={refreshAll}>
           {loading ? <Spinner className="size-4" /> : <HugeiconsIcon icon={RefreshIcon} size={16} />}
         </Button>
-        <AddDeviceDialog onRefresh={refreshAll} />
+        <AddDeviceDialog onRefresh={refreshAll} onCreateCloud={cloud.canChange ? () => setCreatingCloud(true) : undefined} />
       </div>
     </header>
     <section aria-label={t('settings.remoteAccess.thisComputer')} className="space-y-3">
@@ -101,13 +107,14 @@ function DeviceDirectoryContent() {
         <RemoteAccessSection refreshKey={refreshKey} />
       </div>
     </section>
-    {host.pairing && <PhonePairingSection />}
+    <CloudComputersSection state={cloud} creating={creatingCloud} onCreatingChange={setCreatingCloud} />
     <section aria-label={t('settings.devices.otherDevices')} className="space-y-2">
       <h3 className="text-xs font-medium text-muted-foreground">{t('settings.devices.otherDevices')}</h3>
       {failure && <p role="alert" className="py-3 text-sm text-destructive">{failureText(failure)}</p>}
-      {loading && <span role="status" className="sr-only">{t('settings.devices.loading')}</span>}
-      {!loading && directory?.supported && !devices.length && <p className="py-6 text-sm text-muted-foreground">{t('settings.devices.empty')}</p>}
-      <ul className="divide-y divide-border/50">
+      {classificationIssue && <p role="alert" className="py-3 text-sm text-destructive">{t(`settings.cloudComputers.errors.${classificationIssue.code}`, { defaultValue: t('settings.cloudComputers.errors.unavailable') })}</p>}
+      {(loading || classifying) && <span role="status" className="sr-only">{t('settings.devices.loading')}</span>}
+      {!loading && !classifying && !classificationIssue && directory?.supported && !devices.length && <p className="py-2 text-xs text-muted-foreground">{t('settings.devices.empty')}</p>}
+      {!classifying && !classificationIssue && devices.length > 0 && <ul className="divide-y divide-border/50">
         {devices.map(device => {
           const available = device.executionSupported && device.compatible && device.status === 'online' && device.accessState === 'enabled'
           const connecting = opening === device.target.machineId
@@ -122,8 +129,9 @@ function DeviceDirectoryContent() {
             <div className="col-start-4 row-start-1 max-sm:row-span-2">{actions(device.target)}</div>
           </li>
         })}
-      </ul>
+      </ul>}
     </section>
+    {host.pairing && <PhonePairingSection />}
     {editing && <DeviceRenameDialog key={editing.machineId} target={editing} onSave={alias => rename(editing, alias)} onClose={() => setEditing(null)} />}
   </div>
 }

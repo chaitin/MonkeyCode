@@ -8,6 +8,8 @@
 
 子模块：
 
+- [environments/guidelines.md](environments/guidelines.md)：账号云电脑 API、全量设备身份索引与幂等恢复记录。
+
 - [acp/guidelines.md](acp/guidelines.md)：固定设备工作台的会话协议。
 - [terminal/guidelines.md](terminal/guidelines.md)：目标终端的生命周期、独立数据流、输入控制与显示续接。
 - [host/guidelines.md](host/guidelines.md)：原生宿主与工作台目标。
