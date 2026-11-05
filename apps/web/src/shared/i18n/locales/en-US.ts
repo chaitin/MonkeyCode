@@ -401,9 +401,10 @@ export default {
       task: '{{kind}} “{{subject}}” {{status}}', unnamed: '{{kind}} {{status}}',
       kind: { process: 'Background command', agent: 'Sub-agent' },
       kinds: { process: 'background commands', agent: 'sub-agents', mixed: 'background tasks' },
-      status: { completed: 'finished', error: 'failed', stopped: 'was stopped', matched: 'is ready', other: 'updated' },
+      status: { completed: 'finished', error: 'failed', stopped: 'was stopped', userStopped: 'was manually stopped by the user', matched: 'is ready', other: 'updated' },
     },
     backgroundHint: 'The model is handling a background task update. Queued messages are still waiting their turn.',
+    taskStoppedHint: 'The user manually stopped this task. This does not trigger automatic continuation.',
     compactCommand: 'Compact the context: replace earlier conversation with a summary to free up space',
     expertSwitchPending: 'The last expert switch is not confirmed. Sending is paused until its state is checked.',
     compaction: {

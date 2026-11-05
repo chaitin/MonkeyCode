@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖会话投影、分页状态、共享活动行可见条件、交互卡片、连接与会话模式、文件和浏览器打开回调与本机 Markdown 展示偏好。
- * [OUTPUT]: 导出复用的本机用户气泡供创建页显示；展示消息、本地提交与上传进度、交互和运行提示；消费消息定位或主动发送的贴底请求；用户气泡按偏好排版标题、加粗和代码；文件引用边框跟随气泡字色；保留历史和状态读取重试入口。
+ * [OUTPUT]: 导出复用的本机用户气泡供创建页显示；展示消息、本地提交与上传进度、交互和运行提示；按任务停止时间展示用户手动停止分隔提示；消费消息定位或主动发送的贴底请求；用户气泡按偏好排版标题、加粗和代码；文件引用边框跟随气泡字色；保留历史和状态读取重试入口。
  * [POS]: 会话转录视图；压缩记录使用无气泡和页脚的信息行，审批不等待无关配置，仅断线禁用；正文可选择复制，操作与元信息禁选；每行独立订阅消息，正文保留文件验证与打开入口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -27,6 +27,7 @@ import { useSessions, type SessionView, type ViewMessage, type ViewToolCall } fr
 import { AssistantMessage } from './AssistantMessage'
 import { PermissionCard, QuestionCard, type QuestionCardProps, type QuestionDetailsRenderer } from './InteractionCards'
 import { ContinuationNotice } from './ContinuationNotice'
+import { taskStopNotices } from './task-stop-notices'
 import { CompactionNotice } from './CompactionNotice'
 import { ErrorNotice } from './ErrorNotice'
 import { AssistantMessageBoundary } from './AssistantMessageBoundary'
@@ -135,6 +136,10 @@ function TranscriptContent({ view, onOpenFile, onOpenWorkspaceFile, onOpenBrowse
   const inputStage = atLatest && !replyActivityVisible ? view.queue?.inputStage : undefined
   const showActivity = replyActivityVisible || Boolean(inputStage)
   const activityMessage = view.messages[last]
+  const stops = taskStopNotices(view)
+  const stopNotices = (index: number) => stops.get(index)?.map(({ task, at }) => (
+    <ContinuationNotice key={task.type + ':' + task.id + ':' + at} stoppedByUser tasks={[{ type: task.type, subject: task.subject, status: 'stopped' }]} />
+  ))
 
   // 往前拼接或从前端丢页时，区间的第一条会变：渲染前找一条新旧都有的消息记下它的位置，提交后把位移补回去，视口里的内容不动。
   const firstId = view.messages[0]?.id
@@ -242,32 +247,35 @@ function TranscriptContent({ view, onOpenFile, onOpenWorkspaceFile, onOpenBrowse
         </p>
       )}
 
-      {view.messages.length === 0 && !submitting && !local && !view.loading && (
+      {view.messages.length === 0 && stops.size === 0 && !submitting && !local && !view.loading && (
         <Empty>
           <EmptyHeader>
             <EmptyDescription>{t('session.empty')}</EmptyDescription>
           </EmptyHeader>
         </Empty>
       )}
+      {stopNotices(-1)}
       {view.messages.map((m, i) => (
-        <MessageRow
-          key={m.id}
-          sessionId={view.id}
-          index={i}
-          messageId={m.id}
-          template={m.id === firstUserId ? template : undefined}
-          previousAt={view.messages[i - 1]?.at}
-          continued={view.messages[i + 1]?.origin?.type === 'steer'}
-          streaming={running && !submission && i === last}
-          submitting={Boolean(submission && m.id === view.queue?.submittingMessageId)}
-          running={running}
-          cwd={view.cwd}
-          onOpenFile={onOpenFile}
-          onOpenWorkspaceFile={onOpenWorkspaceFile}
-          onOpenBrowser={onOpenBrowser}
-          inlineGeneratedImages={!view.design}
-          onReuseMessage={onReuseMessage}
-        />
+        <Fragment key={m.id}>
+          <MessageRow
+            sessionId={view.id}
+            index={i}
+            messageId={m.id}
+            template={m.id === firstUserId ? template : undefined}
+            previousAt={view.messages[i - 1]?.at}
+            continued={view.messages[i + 1]?.origin?.type === 'steer'}
+            streaming={running && !submission && i === last}
+            submitting={Boolean(submission && m.id === view.queue?.submittingMessageId)}
+            running={running}
+            cwd={view.cwd}
+            onOpenFile={onOpenFile}
+            onOpenWorkspaceFile={onOpenWorkspaceFile}
+            onOpenBrowser={onOpenBrowser}
+            inlineGeneratedImages={!view.design}
+            onReuseMessage={onReuseMessage}
+          />
+          {stopNotices(i)}
+        </Fragment>
       ))}
       {submitting && <UserMessage
         sessionId={view.id}

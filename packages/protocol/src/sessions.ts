@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖模型思考选项、会话资源偏好与完整设备文件身份。
- * [OUTPUT]: 会话、消息、队列及 ACP 类型；携带可恢复的专家切换意图；文件引用验证保留状态、规范路径和设备身份。
+ * [OUTPUT]: 会话、消息、队列及 ACP 类型；携带可恢复的专家切换意图；文件引用验证保留状态、规范路径和设备身份；任务携带已确认的用户停止时间。
  * [POS]: 客户端与 runtime 共用的会话领域契约；执行状态由目标设备提供。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -275,6 +275,8 @@ export interface SessionTask {
   lastToolCallId?: string
   startedAt: number
   finishedAt?: number
+  /** 已确认的用户手动停止时间；保留子代理续跑前的停止记录。 */
+  userStops?: number[]
   exitCode?: number
 }
 /** `_monkeyai/session/task`：后台命令的实时输出与停止；子代理用标准 session/cancel 停止 */

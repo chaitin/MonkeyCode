@@ -1,5 +1,5 @@
 // [INPUT]: 依赖存储历史、任务和资源快照。
-// [OUTPUT]: 读取历史与任务，提交会话资源变更。
+// [OUTPUT]: 读取历史与任务，确认并广播用户手动停止的时间，提交会话资源变更。
 // [POS]: 既有会话的查询和资源入口。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
@@ -12,6 +12,7 @@ import (
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 	"github.com/chaitin/MonkeyAI/runtime/internal/text"
 	"strings"
+	"time"
 )
 
 // ---------- 历史 ----------
@@ -66,6 +67,18 @@ func (m *Manager) Task(ctx context.Context, sessionID, taskID, action string) (m
 			}
 			return nil, err
 		}
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if stopped {
+			if err := m.markTaskStoppedByUser(s, task.ID, task.StartedAt); err != nil {
+				return nil, err
+			}
+		}
+		for _, latest := range *s.stored.Tasks {
+			if latest.Type == task.Type && latest.ID == task.ID {
+				return map[string]any{"task": latest, "stopped": stopped}, nil
+			}
+		}
 		return map[string]any{"task": task, "stopped": stopped}, nil
 	}
 	if !active {
@@ -76,6 +89,30 @@ func (m *Manager) Task(ctx context.Context, sessionID, taskID, action string) (m
 		return map[string]any{"task": task}, nil
 	}
 	return map[string]any{"task": task, "output": text.TailCodePoints(*info.Result, ToolOutputPreviewChars)}, nil
+}
+
+// markTaskStoppedByUser 在引擎确认停止后记录用户操作；调用方持有 m.mu。
+func (m *Manager) markTaskStoppedByUser(s *LiveSession, taskID string, startedAt int64) error {
+	if s.stored.Tasks == nil {
+		return nil
+	}
+	tasks := append([]store.Task(nil), (*s.stored.Tasks)...)
+	for i := range tasks {
+		task := &tasks[i]
+		if task.ID != taskID || task.StartedAt != startedAt {
+			continue
+		}
+		at := time.Now().UnixMilli()
+		if task.FinishedAt != nil {
+			at = *task.FinishedAt
+		}
+		if len(task.UserStops) > 0 && task.UserStops[len(task.UserStops)-1] == at {
+			return nil
+		}
+		task.UserStops = append(append([]int64(nil), task.UserStops...), at)
+		return m.writeState(s, store.StatePatch{"tasks": tasks}, false)
+	}
+	return nil
 }
 
 // ResourceState 是会话的资源状态。
