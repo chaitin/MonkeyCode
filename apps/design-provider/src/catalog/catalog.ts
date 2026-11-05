@@ -1,11 +1,14 @@
 /**
  * [INPUT]: 依赖统一设计资源客户端（respub / 匿名公开目录 / 服务端快照）与用户 MCP 摘要。
- * [OUTPUT]: 提供模板、视觉风格、设计系统与方向的目录、详情、搜索与 taxonomy；风格和系统未指定页码时读取完整目录。
+ * [OUTPUT]: 提供目录、详情、搜索与 taxonomy；完整目录用同一份归一化筛选查询和合并请求，成功结果缓存 60 秒，reset 清空账号缓存。
  * [POS]: design-provider 的目录装配层；由来源选择器决定远程或内置资源，失败时返回 error 而不是空目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { DESIGN_TYPES, type DesignCatalog, type DesignCatalogItem, type DesignCatalogOrigin, type DesignCatalogRequest, type DesignResourceKind, type DesignSourceKind, type DesignTaxonomy, type DesignType } from '@monkeyai/protocol'
 import { DESIGN_NOT_CONFIGURED, type DesignResourceClient, type ListParams } from './resource-client.ts'
+
+const CATALOG_CACHE_TTL_MS = 60_000
+const CATALOG_CACHE_MAX_ENTRIES = 32
 
 /** 用户自己配的 MCP 服务（runtime 的设置视图），据此判断 OhMyInspire 的完整目录是否对 Agent 可用 */
 export interface McpServerSummary { name: string; url?: string; enabled?: boolean }
@@ -17,6 +20,8 @@ export interface DesignCatalogSource {
   taxonomy(): Promise<DesignTaxonomy>
   /** 当前实际来源；不确定时返回 undefined */
   origin(): Promise<DesignCatalogOrigin | undefined>
+  /** 账号或凭据变化时清空完整目录；旧请求完成后不能回填新缓存。 */
+  reset?(): void
 }
 
 
@@ -29,18 +34,18 @@ export function designCatalogSource(
   source: DesignCatalogOrigin | (() => Promise<DesignCatalogOrigin | null>) = 'respub',
   bundled?: DesignResourceClient,
 ): DesignCatalogSource {
-  const pick = async (): Promise<{ client: DesignResourceClient; source: DesignSourceKind }> => {
+  let listings = new Map<string, { promise: Promise<DesignCatalogItem[]>; expiresAt: number }>()
+  const pick = async (): Promise<{ client: DesignResourceClient; source: DesignSourceKind; origin: DesignCatalogOrigin }> => {
     const chosen = typeof source === 'function' ? await source() : source
     if (chosen === 'bundled') {
       if (!bundled) throw new Error(DESIGN_NOT_CONFIGURED)
       // 内置资源不分来源，传任意合法值即可
-      return { client: bundled, source: 'monkeyai' }
+      return { client: bundled, source: 'monkeyai', origin: chosen }
     }
     if (!chosen) throw new Error(DESIGN_NOT_CONFIGURED)
-    return { client, source: chosen }
+    return { client, source: chosen, origin: chosen }
   }
-  const listAll = async (kind: DesignResourceKind, params: ListParams = {}): Promise<DesignCatalogItem[]> => {
-    const target = await pick()
+  const readAll = async (target: Awaited<ReturnType<typeof pick>>, kind: DesignResourceKind, params: ListParams): Promise<DesignCatalogItem[]> => {
     const items: DesignCatalogItem[] = []
     const seen = new Set<string>()
     for (let page = 1; ; page++) {
@@ -55,7 +60,39 @@ export function designCatalogSource(
       if (pageItems.length === 0 || items.length === before) return items
     }
   }
+  const listAll = async (kind: DesignResourceKind, params: ListParams = {}): Promise<DesignCatalogItem[]> => {
+    // 每轮读取持有自己的缓存；换账号后即使旧请求迟到，也只能写入已丢弃的 Map。
+    const cache = listings
+    const target = await pick()
+    const query = Object.entries({ ...params, pageSize: params.pageSize ?? 100 })
+      .map(([key, value]) => [key, typeof value === 'string' ? value.trim() : value] as const)
+      .filter(([, value]) => value !== undefined && value !== '')
+      .sort(([a], [b]) => a.localeCompare(b))
+    // 缓存键与实际查询共用筛选，避免内置目录的精确匹配缓存到另一组参数。
+    const normalized: ListParams = Object.fromEntries(query)
+    const key = JSON.stringify([target.origin, kind, query])
+    for (const [key, entry] of cache) if (entry.expiresAt <= Date.now()) cache.delete(key)
+    let entry = cache.get(key)
+    if (!entry) {
+      const pending = {
+        expiresAt: Infinity,
+        promise: readAll(target, kind, normalized).then(items => {
+          pending.expiresAt = Date.now() + CATALOG_CACHE_TTL_MS
+          return items
+        }, error => {
+          if (cache.get(key) === pending) cache.delete(key)
+          throw error
+        }),
+      }
+      cache.set(key, pending)
+      entry = pending
+      if (cache.size > CATALOG_CACHE_MAX_ENTRIES) cache.delete(cache.keys().next().value!)
+    }
+    // 调用方可自由排序或补字段，不修改其他入口共享的目录。
+    return structuredClone(await entry.promise)
+  }
   return {
+    reset() { listings = new Map() },
     async list(kind, params) {
       if ((kind === 'style' || kind === 'design-system') && params?.page === undefined) return listAll(kind, params)
       const target = await pick()

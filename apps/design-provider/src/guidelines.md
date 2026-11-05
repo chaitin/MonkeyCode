@@ -14,7 +14,7 @@
 - `task/task.ts`：任务说明和设计选择上下文；图片保留真实类型，确认主体和交付后才在制作阶段按需查找、读取专项方法，不预加载海报和 HTML，整图不加 HTML 包装；已选风格与设计系统准备成功后才创建画布和任务文件，失败返回资源类型、ID 与原因，不清空用户选择；模板准备失败也拒绝创建。资源说明使用原工作区绝对位置，切换 worktree 后不改定位；清单保留相对路径并记录 workspacePath；模板说明同样使用绝对目录。已有上下文须成功读取，JSON 与说明通过共享原子写入保存。普通 Agent 生图从当前持久选择提取风格名称与描述，只追加请求尾部，不携带文件操作契约；不改基础提示词和固定引擎配置，无风格不追加。
 - `canvas/store.ts` / `canvas/service.ts` / `canvas/composition.ts` / `canvas/video-audio.test.ts`：视频容器音轨持久化校验仅允许 `assets/audio/` 安全相对路径，限制数量、唯一 ID、有限时间、音源区间和 0–200% 音量；新素材替换前将旧音轨归档进历史版本，新视频不误继承旧音轨；视频目标可经素材导入入口导入音频但不创建额外容器，仍执行锁定/活动/路径校验。组合工程按实际源区间拆出独立音轨，保留静音/音量；超过工程 16 轨上限整体失败，不丢失部分音轨；源音轨快照随工程视频片段保存，实际混音只使用独立轨道。
 
-- `capability.ts`：设计进程组合根；截图使用单次调用取消上下文绑定底层 HTTP，不关闭其他请求共享的 MCP 客户端；取消后不重试，连接等待也受总预算限制；记录客户端连接、连接关闭、请求、响应及失效重连；以请求标识贯通桌面，以客户端标识关联 runtime 转发，不记录内容或凭据；凭据只在能力进程使用；设计能力及媒体依赖组装；Agent 普通生图在媒体调用边界读取会话当前风格并追加到请求末尾，普通非设计会话原样发送，逐字 Logo 路径不追加；不随风格变化重建专家提示词或工具定义。Agent通用媒体生成不经过旧制作归属拦截，仅对显式输出目标核对类型、锁定与活动保护；画布 MCP 按请求中的会话身份选择独立工具定义，无会话枚举默认不暴露 PPT 参数；普通任务媒体 profile 仅开放图片生成、图片编辑、视频能力只读查询与视频生成，不加载画布、设计专家或设计任务规则。
+- `capability.ts`：设计进程组合根；身份变化同时清空资源身份与完整目录缓存；截图使用单次调用取消上下文绑定底层 HTTP，不关闭其他请求共享的 MCP 客户端；取消后不重试，连接等待也受总预算限制；记录客户端连接、连接关闭、请求、响应及失效重连；以请求标识贯通桌面，以客户端标识关联 runtime 转发，不记录内容或凭据；凭据只在能力进程使用；设计能力及媒体依赖组装；Agent 普通生图在媒体调用边界读取会话当前风格并追加到请求末尾，普通非设计会话原样发送，逐字 Logo 路径不追加；不随风格变化重建专家提示词或工具定义。Agent通用媒体生成不经过旧制作归属拦截，仅对显式输出目标核对类型、锁定与活动保护；画布 MCP 按请求中的会话身份选择独立工具定义，无会话枚举默认不暴露 PPT 参数；普通任务媒体 profile 仅开放图片生成、图片编辑、视频能力只读查询与视频生成，不加载画布、设计专家或设计任务规则。
 - `errors.ts`：将错误文案、结构化原因码与 cause 原因链提取为可传输文本；不序列化堆栈、请求对象或请求头。
 - `index.ts`：显式注入全局 WebSocket 的设计能力进程入口（docs/RUNTIME-ARCHITECTURE.md 第 6 节）。main 用 utilityProcess 拉起，经 parentPort 交来。runtime 广播 `_monkeyai/auth/changed`，或宿主交来的 runtime 端点换了（切账号会停掉旧进程再起新的，旧进程来不及广播），都转给能力的 `credentialsChanged()`，不再沿用旧身份的 respub token 与目录缓存。init 接收公共 CA；runtime 消息携带服务端来源，切换或退出时销毁旧网络池。
 - `runtime-endpoint.ts`：判断宿主交来的 runtime 端点是否换成了另一个进程；同一端点的重复投递与首次连接不丢缓存。
@@ -26,13 +26,15 @@
 
 子模块：
 
+- [catalog/guidelines.md](catalog/guidelines.md)：设计目录、来源传输与资源物化。
+
 - `canvas/tools.ts` / `style-choice.test.ts`：画布 MCP 工具入口；截图向下传递请求取消信号及显式通道选择；backend 默认 desktop，browser 使用设备上独立启动的 Chrome/Edge，不静默回退；媒体目标与来源放置引用支持省略/null，空字符串与无效显式目标仍拒绝；放置错误提示核对真实文稿并复用已生成文件。风格等待在首次读取前后检查取消，避免错过 abort 后重新悬挂或返回迟到选择；回归覆盖读取前、读取中及已注册等待的取消，并验证下一次选择仍可正常完成。
 - `canvas/service.ts`：画布节点与资源操作服务；目录预览通过组合根注入的 fetch 下载，沿用设计进程 CA 策略；来源白名单、禁止跳转和图片大小校验保持独立。
-- `catalog/design-fetch.ts`：development 构建的设计资源请求日志；每个请求输出 start/end 两行，只含 id/method/origin/pathname/attempt/status/duration/size，attempt 单独摘掉不发给服务端，错误只给 timeout/network 分类。
+- `catalog/design-fetch.ts`：development 构建的设计资源请求日志；成功且不足 1 秒的请求静默，HTTP 失败、网络异常与至少 1 秒的请求只输出一条 end 日志；只含 id/method/origin/pathname/attempt/status/duration/size，缺少 Content-Length 时不写 size，attempt 单独摘掉不发给服务端，错误只给 timeout/network 分类。
 - `config.ts`：内置云端 base 常量 `DEFAULT_RESPUB_BASE_URL`（来自 `@monkeyai/protocol`，CSP 共用）；非生产调试配置在宿主允许且 `NODE_ENV!=production` 时读取 `MONKEYAI_DESIGN_RESPUB_BASEURL`（兼容旧名 `_URL`）与 secret，校验 base 形态并在本地签发 HS256 respub token（aud=respub-design，10 分钟）；只打印 base，不打印 secret。
 - `catalog/resource-client.ts`：三源（respub、monkeyai、ohmyinspire）设计资源客户端；固定顺序是先要 token 探测内置云端 base，hub 不可用（网络/超时/5xx/404/401/403/非 JSON）才惰性读取 config 走服务端目录。只有拿不到 hub 凭据才先试匿名公开目录：`transport.token()` 抛错（未登录 `design_unauthorized`、服务端缺签发配置 `design_unavailable` 都算）或 hub 回 401/403；网络、超时、5xx 维持原顺序直接回服务端快照。匿名源不带任何凭据、不发 snapshot/publisher 参数，快照身份取列表响应的 `asset_snapshot_id`，裸 64 位 hex 摘要归一成 `sha256:` 前缀，站点根相对地址按 origin 补全；它没有 taxonomy（返回空词表）也没有媒体端点，图片地址只校验 origin。风格静图允许对象存储无扩展名地址，但显式视频和网页不作为封面；设计系统详情从 metadata 归一化分类、色板与能力，所有来源的系统列表缺少展示字段时最多并发 6 个条目补齐；详情仍为空且有下载包时读取包内根目录或 design-system-<id>/metadata.json，受 ZIP 文件数与解压大小限制，按详情清单核对元数据大小与摘要；不用正文猜配色。按来源、发布者、快照和摘要只缓存展示字段，失败不缓存，reset 一起清空。respub 探测失败按 2s→4s→8s→16s→32s 封顶 60s 的退避重试，匿名源同样退避，冷却期复用上次结论。账号切换时 `reset()` 清空 config、快照、三源探测结论与退避状态，并让传输层丢掉旧身份的 token。除 config 与 token 外全部请求带固定 snapshot 与 publisher，严格校验 `asset_snapshot_id` 与 `sha256:` 摘要，HTML 响应不当空目录；媒体 URL 只带一个 token，下载地址必须在来源 base 之下。
-- `catalog/transport.ts`：config/token 走 ACP，本地 JSON/ZIP 走 runtime 桥接并注入本机 Bearer，hub 直连；不读全局服务器配置。config 与 token 只在进程内存缓存；token 端点不可达时只有仍在有效期内的缓存 token 可用，hub 返回 401/403 才作废缓存。`reset()` 在账号切换时清空缓存并用代次丢弃在途的旧身份结果，旧 token 不再兜底。token 的请求/签发/失败/命中各打一行诊断（只含 target、原因、耗时、expires_at），缓存命中那行只在 development 构建输出，绝不记录 token。
-- `catalog/catalog.ts`：风格和设计系统未指定页码时按来源顺序读完分页；公开源会将页长夹到 20，按空页或重复页终止，不按短页截断；模板与显式页码仍只取单页。
+- `catalog/transport.ts`：config/token 走 ACP，本地 JSON/ZIP 走 runtime 桥接并注入本机 Bearer，hub 直连；不读全局服务器配置。config 与 token 只在进程内存缓存；token 端点不可达时只有仍在有效期内的缓存 token 可用，hub 返回 401/403 才作废缓存。`reset()` 在账号切换时清空缓存并用代次丢弃在途的旧身份结果，旧 token 不再兜底。token 的请求、签发与失败保留诊断（只含 target、原因、耗时、expires_at），所有构建的缓存命中均静默，绝不记录 token。
+- `catalog/catalog.ts`：风格和设计系统未指定页码时按来源顺序读完分页；公开源会将页长夹到 20，按空页或重复页终止，不按短页截断；模板与显式页码仍只取单页。完整目录按来源、类型及归一化筛选合并并发请求，成功结果缓存 60 秒、最多 32 项，返回独立副本；失败不缓存。capability 在账号变化时调用 reset，旧请求不能回填新缓存。
 - `catalog/resource-client.test.ts`：快照绑定、发布者校验、401/403、非 JSON、参数透传、桥接与下载地址信任、媒体 token 的回归。
 - `catalog/anonymous-resource.test.ts`：匿名公开目录降级的回归；token 签发失败与 hub 401 才转匿名，网络/5xx 不转；请求不带 Authorization；裸摘要归一、`asset_snapshot_id` 作为 ref.version、站点根相对地址补全、空 taxonomy、下载不带凭据、reset 后重新探测。
 - `catalog/design-resources.ts`：风格与设计系统的远程物化；目录名按 publisher/kind/id/digest 派生，正文和 `resource.json` 清单原子替换。设计系统按详情 `files` 逐文件核对摘要，上游包统一包在 `design-system-<id>/` 下时剥掉该层，清单路径带不带前缀都认；`DESIGN.md` 正文以详情 `content` 为准。

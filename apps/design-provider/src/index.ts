@@ -58,7 +58,7 @@ async function init(version: string, expertDir: string, debugAllowed: boolean, c
   capability = new DesignCapability({
     version, expertDir, request: (method, params) => runtime.request(method, params), endpoint: () => endpoint, log,
     fetch: (input, init) => network!.fetch(input, init),
-    // development 与 debug 同源：未打包构建才允许读取调试 secret，也才输出设计资源请求日志。
+    // development 与 debug 同源：未打包构建才允许读取调试 secret，也才输出设计资源失败与慢请求日志。
     ...(debugAllowed ? { development: true } : { debug: null }),
   })
   await capability.start()

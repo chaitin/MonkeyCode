@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖能力协议、设计会话、runtime 网关配置与宿主网络策略。
  * [OUTPUT]: 组装独立于执行专家的任务画布及编码交接 profile，幂等恢复画布而不重建产物；组装共享的制作进度与媒体恢复协调器，提供设计能力及媒体依赖组装、制作计划缺省图片模型的会话绑定、按会话类型隔离的画布工具定义，媒体生成不依赖旧制作状态机，仅校验实际目标类型、锁定与忙碌状态，普通任务开放图片生成、图片编辑、视频能力只读查询与视频生成；已选设计资源准备失败时拒绝创建并透传原因；预览原始错误透传到调用方与日志；截图携带独立取消信号与显式通道选择。
- * [POS]: 设计进程组合根；Agent 生图按会话追加当前视觉风格，界面媒体内容走独立有界二进制处理，凭据只在能力进程使用。
+ * [POS]: 设计进程组合根；Agent 生图按会话追加当前视觉风格，界面媒体内容走独立有界二进制处理，凭据只在能力进程使用；身份变化同时清空资源身份与完整目录缓存。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { randomBytes, timingSafeEqual } from 'node:crypto'
@@ -70,7 +70,7 @@ export interface DesignCapabilityOptions {
   resources?: DesignResourceClient
   /** 非生产调试：undefined 表示按宿主许可与环境变量自动读取，null 表示显式禁用 */
   debug?: DesignDebugConfig | null
-  /** development 构建：为设计资源请求输出 start/end 日志；false 时不创建包装 */
+  /** development 构建：记录设计资源失败与慢请求；false 时不创建包装 */
   development?: boolean
 }
 
@@ -285,6 +285,7 @@ export class DesignCapability implements CapabilityProvider {
    */
   credentialsChanged(): void {
     this.resources.reset?.()
+    this.catalog.reset?.()
     this.options.log('design resources: credentials changed, cached identity dropped')
   }
 

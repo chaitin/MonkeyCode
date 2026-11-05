@@ -1,33 +1,74 @@
+/**
+ * [INPUT]: 依赖设计资源传输、请求日志包装与注入的 fetch、时钟。
+ * [OUTPUT]: 验证正常请求与缓存命中静默、失败与慢请求可诊断，日志不泄露凭据且不消费响应正文。
+ * [POS]: 设计资源日志回归；覆盖 hub 和本机桥接，不访问真实网络。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createDesignFetchTrace, type DesignFetchInit } from '../src/catalog/design-fetch.ts'
 import { createDesignTransport } from '../src/catalog/transport.ts'
 import { readDesignDebugConfig } from '../src/config.ts'
 
-function recorder() {
+function recorder(step = 12) {
   const lines: string[] = []
   let clock = 1000
   return {
     lines,
     log: (line: string) => lines.push(line),
-    now: () => (clock += 12),
+    now: () => (clock += step),
     parsed: () => lines.map(line => JSON.parse(line) as Record<string, unknown>),
   }
 }
 
 const okFetch = (async () => new Response(JSON.stringify({ code: 0, data: { publisher_id: 'pub', revision: 'a'.repeat(64), schema_version: 1, digest_schema: 'design-content-v1' } }), { status: 200, headers: { 'content-length': '320', 'content-type': 'application/json' } })) as typeof fetch
 
-test('development 下每次请求输出 start 与 end，id 配对且只含有白名单字段', async () => {
+test('快速成功请求不输出日志，保留响应与正文', async () => {
   const rec = recorder()
+  const response = new Response('{"items":[]}', { status: 200 })
+  const traced = createDesignFetchTrace(async () => response, { log: rec.log, now: rec.now })
+  const result = await traced('https://hub.monkeycode-ai.com/api/design/catalog/design-systems')
+  assert.equal(result, response)
+  assert.equal(result.bodyUsed, false)
+  assert.deepEqual(await result.json(), { items: [] })
+  assert.deepEqual(rec.lines, [])
+})
+
+test('慢请求只输出一条结束日志且只含有白名单字段', async () => {
+  const rec = recorder(1000)
   const traced = createDesignFetchTrace(okFetch, { log: rec.log, now: rec.now })
   await traced('https://hub.monkeycode-ai.com/api/design/catalog/snapshot?token=secret&publisher_id=p1', { headers: { Authorization: 'Bearer secret' } })
-  const [start, end] = rec.parsed()
-  assert.deepEqual(start, { id: 1, method: 'GET', origin: 'https://hub.monkeycode-ai.com', pathname: '/api/design/catalog/snapshot', attempt: 1, event: 'start' })
-  assert.deepEqual(end, { id: 1, method: 'GET', origin: 'https://hub.monkeycode-ai.com', pathname: '/api/design/catalog/snapshot', attempt: 1, event: 'end', phase: 'headers', status: 200, duration_ms: 12, size_bytes: 320 })
+  assert.deepEqual(rec.parsed(), [{ id: 1, method: 'GET', origin: 'https://hub.monkeycode-ai.com', pathname: '/api/design/catalog/snapshot', attempt: 1, event: 'end', phase: 'headers', status: 200, duration_ms: 1000, size_bytes: 320 }])
   const dumped = rec.lines.join('\n')
   assert.doesNotMatch(dumped, /token=secret/)
   assert.doesNotMatch(dumped, /Bearer/)
   assert.doesNotMatch(dumped, /publisher_id/)
+})
+
+test('不足 1 秒的成功请求静默，未知响应长度不记录为零', async () => {
+  const fast = recorder(999)
+  await createDesignFetchTrace(okFetch, fast)('https://hub.example.com/api/design/catalog/snapshot')
+  assert.deepEqual(fast.lines, [])
+  for (const length of [undefined, '', 'invalid', '0']) {
+    const rec = recorder(1000)
+    const traced = createDesignFetchTrace(async () => new Response('{}', { headers: length === undefined ? {} : { 'content-length': length } }), rec)
+    await traced('https://hub.example.com/api/design/catalog/snapshot')
+    const [end] = rec.parsed()
+    assert.equal(rec.lines.length, 1)
+    assert.equal(Object.hasOwn(end!, 'size_bytes'), length === '0')
+    if (length === '0') assert.equal(end!.size_bytes, 0)
+  }
+})
+
+test('快速 HTTP 失败仍输出单条结束日志', async () => {
+  for (const status of [401, 403, 404, 500, 503]) {
+    const rec = recorder()
+    const response = new Response('failure', { status })
+    const result = await createDesignFetchTrace(async () => response, rec)('https://hub.example.com/api/design/catalog/snapshot')
+    assert.equal(result, response)
+    assert.equal(result.bodyUsed, false)
+    assert.deepEqual(rec.parsed(), [{ id: 1, method: 'GET', origin: 'https://hub.example.com', pathname: '/api/design/catalog/snapshot', attempt: 1, event: 'end', phase: 'headers', status, duration_ms: 12 }])
+  }
 })
 
 test('attempt 只用于日志，不传给 fetch；401 重试记为 attempt 2', async () => {
@@ -38,16 +79,18 @@ test('attempt 只用于日志，不传给 fetch；401 重试记为 attempt 2', a
   await traced('https://hub.example.com/api/design/catalog/snapshot', { attempt: 2 } satisfies DesignFetchInit)
   assert.equal(Object.hasOwn(seen[0]!, 'attempt'), false)
   assert.equal(Object.hasOwn(seen[1]!, 'attempt'), false)
-  assert.deepEqual(rec.parsed().filter(line => line.event === 'start').map(line => line.attempt), [1, 2])
+  assert.deepEqual(rec.parsed().map(line => line.attempt), [1, 2])
 })
 
-test('网络失败只记录安全分类，不带原始异常', async () => {
-  const rec = recorder()
-  const traced = createDesignFetchTrace((async () => { throw new TypeError('fetch failed for https://hub.example.com/secret?token=x') }) as typeof fetch, { log: rec.log, now: rec.now })
-  await assert.rejects(traced('https://hub.example.com/api/design/catalog/snapshot'))
-  const end = rec.parsed().at(-1)!
-  assert.deepEqual(end, { id: 1, method: 'GET', origin: 'https://hub.example.com', pathname: '/api/design/catalog/snapshot', attempt: 1, event: 'end', phase: 'error', reason: 'network', duration_ms: 12 })
-  assert.doesNotMatch(rec.lines.join('\n'), /token=x/)
+test('网络失败与超时只记录安全分类，原始异常仍交回调用方', async () => {
+  for (const name of ['TypeError', 'TimeoutError']) {
+    const rec = recorder()
+    const error = Object.assign(new Error('fetch failed for https://hub.example.com/secret?token=x'), { name })
+    const traced = createDesignFetchTrace(async () => { throw error }, rec)
+    await assert.rejects(traced('https://hub.example.com/api/design/catalog/snapshot'), caught => caught === error)
+    assert.deepEqual(rec.parsed(), [{ id: 1, method: 'GET', origin: 'https://hub.example.com', pathname: '/api/design/catalog/snapshot', attempt: 1, event: 'end', phase: 'error', reason: name === 'TimeoutError' ? 'timeout' : 'network', duration_ms: 12 }])
+    assert.doesNotMatch(rec.lines.join('\n'), /token=x/)
+  }
 })
 
 test('只包 development；关闭时完全透传且不输出', async () => {
@@ -62,7 +105,7 @@ test('只包 development；关闭时完全透传且不输出', async () => {
   assert.deepEqual(rec.lines, [])
 })
 
-test('development 传输会在 hub 与本地桥接两条路径都打日志', async () => {
+test('development 传输在 hub 与本地桥接仅记录失败，成功请求静默', async () => {
   const rec = recorder()
   const debug = readDesignDebugConfig({ allowed: true, env: { MONKEYAI_DESIGN_RESPUB_BASEURL: 'https://hub.example.com/api/design', MONKEYAI_DESIGN_RESPUB_JWT_SECRET: 's' } })!
   const transport = createDesignTransport({
@@ -79,15 +122,41 @@ test('development 传输会在 hub 与本地桥接两条路径都打日志', asy
     debug,
     development: true,
     log: rec.log,
-    fetch: okFetch,
+    note: () => {},
+    fetch: async input => new Response('{}', { status: String(input).includes('failure') ? 503 : 200 }),
   })
-  // 云端探测直接走 remote；本地走桥接，两条路径都要有日志。
+  // 两条路径的成功请求都静默，失败都保留诊断。
   await transport.remote('https://hub.example.com/api/design/catalog/snapshot')
   await transport.monkeyAI('/catalog/snapshot?snapshot=release:rel')
-  const starts = rec.parsed().filter(line => line.event === 'start')
-  assert.ok(starts.some(line => line.origin === 'https://hub.example.com' && line.pathname === '/api/design/catalog/snapshot'))
-  assert.ok(starts.some(line => line.origin === 'http://127.0.0.1:1234' && line.pathname === '/design-resources/catalog/snapshot'))
-  assert.equal(starts.every(line => line.attempt === 1), true)
+  assert.deepEqual(rec.lines, [])
+  await transport.remote('https://hub.example.com/api/design/catalog/snapshot?failure=1')
+  await transport.monkeyAI('/catalog/snapshot?snapshot=release:rel&failure=1')
+  const ends = rec.parsed()
+  assert.equal(ends.length, 2)
+  assert.ok(ends.some(line => line.origin === 'https://hub.example.com' && line.pathname === '/api/design/catalog/snapshot'))
+  assert.ok(ends.some(line => line.origin === 'http://127.0.0.1:1234' && line.pathname === '/design-resources/catalog/snapshot'))
+  assert.equal(ends.every(line => line.event === 'end' && line.attempt === 1 && line.status === 503), true)
+})
+
+test('development 下重复 token 缓存命中不刷日志，强制刷新仍有诊断', async () => {
+  const notes: string[] = []
+  let calls = 0
+  const transport = createDesignTransport({
+    endpoint: () => null,
+    development: true,
+    note: line => notes.push(line),
+    request: async <T>() => ({ token: `t${++calls}`, expires_at: new Date(Date.now() + 600_000).toISOString() }) as T,
+  })
+  await transport.token('respub')
+  assert.equal(notes.length, 2)
+  notes.length = 0
+  for (let count = 0; count < 50; count++) assert.equal((await transport.token('respub')).token, 't1')
+  assert.equal(calls, 1)
+  assert.equal(notes.length, 0)
+  assert.equal((await transport.token('respub', true)).token, 't2')
+  assert.equal(calls, 2)
+  assert.equal(notes.length, 2)
+  assert.ok(notes.some(line => line.includes('forced refresh')))
 })
 
 test('config 端点失败时用缓存配置，token 也优先用缓存', async () => {

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 ACP 请求通道、runtime 本机 HTTP 面与协议方法表。
- * [OUTPUT]: 提供 config/token/本机桥接/hub 四种传输，组装设计资源客户端。
+ * [OUTPUT]: 提供 config/token/本机桥接/hub 四种传输，组装设计资源客户端；token 缓存命中静默，仅记录状态变化与失败。
  * [POS]: design-provider 与 runtime、hub 之间的唯一网络出口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -20,11 +20,11 @@ export interface DesignTransportOptions {
   fetch?: typeof globalThis.fetch
   /** 非生产调试：直接用本地 secret 访问线上 respub，绕过服务端 config/token */
   debug?: DesignDebugConfig | null
-  /** development 构建：为每次设计资源请求输出一行 start/end 日志 */
+  /** development 构建：仅记录设计资源请求失败或至少 1 秒的响应 */
   development?: boolean
   /** 日志出口；缺省写 stderr */
   log?(line: string): void
-  /** 状态类诊断（缓存命中、失效）；缺省写 stderr */
+  /** 状态类诊断（签发、失效与失败）；缺省写 stderr */
   note?(line: string): void
 }
 
@@ -36,8 +36,6 @@ export function createDesignTransport(options: DesignTransportOptions): Resource
   const fetcher: DesignFetch = options.development ? createDesignFetchTrace(baseFetch, { log }) : baseFetch
   const debug = options.debug ?? null
   const note = options.note ?? ((line: string) => process.stderr.write(`[design] ${line}\n`))
-  // 逐个请求级别的日志（缓存命中）只在 development 构建输出，生产只留状态变化那几行。
-  const trace = options.development ? note : () => {}
 
   // config 与 token 只缓存在进程内存：config 端点抖动时仍能用缓存连上它指定的 hub。
   // 只有 hub 明确回 401/403 才作废，避免把权限问题掩盖成"继续用旧配置"。
@@ -71,7 +69,6 @@ export function createDesignTransport(options: DesignTransportOptions): Resource
   const requestToken = async (target: 'respub' | 'monkeyai-media', refresh: boolean): Promise<DesignShortToken> => {
     const cached = cache.tokens.get(target)
     if (cached && !refresh && cached.expiresAt - Date.now() > TOKEN_SKEW_MS) {
-      trace(`design resources token ${target} cache hit, expires in ${remaining(cached.expiresAt)}`)
       return { token: cached.token, expires_at: new Date(cached.expiresAt).toISOString().replace(/\.\d{3}Z$/, 'Z') }
     }
     note(`design resources token ${target} request started (${refresh ? 'forced refresh' : cached ? 'expiring soon' : 'cache miss'})`)

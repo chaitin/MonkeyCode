@@ -1,9 +1,11 @@
 /**
  * [INPUT]: 依赖全局 fetch 与日志回调。
- * [OUTPUT]: 提供设计资源请求的 start/end 日志包装，字段白名单固定、不含 query 与凭据。
+ * [OUTPUT]: 仅为 HTTP 失败、网络异常或至少 1 秒的请求输出单条结束日志；字段白名单固定、不含 query 与凭据。
  * [POS]: development 构建的网络观测点；生产构建不创建，零开销。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+
+const SLOW_REQUEST_MS = 1_000
 
 /** 只用于日志的请求字段；包装时会从 init 上摘掉，不会发给服务端。 */
 export interface DesignFetchInit extends RequestInit {
@@ -22,7 +24,7 @@ export interface DesignFetchTraceOptions {
 
 export function createDesignFetchTrace(fetch: typeof globalThis.fetch, options: DesignFetchTraceOptions): DesignFetch {
   const now = options.now ?? Date.now
-  // 每个包装实例独立编号，日志里 id 只在一份 trace 内配对
+  // 每个包装实例独立编号，静默的成功请求同样占用编号。
   let nextId = 1
   return async function traced(input: string | URL | Request, init?: DesignFetchInit): Promise<Response> {
     const target = resolve(input)
@@ -32,18 +34,21 @@ export function createDesignFetchTrace(fetch: typeof globalThis.fetch, options: 
     const id = nextId++
     const method = (rest.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase()
     const base = { id, method, origin: target.origin, pathname: target.pathname, attempt }
-    options.log(JSON.stringify({ ...base, event: 'start' }))
     const started = now()
     try {
       const response = await fetch(input, rest)
-      options.log(JSON.stringify({
-        ...base,
-        event: 'end',
-        phase: 'headers',
-        status: response.status,
-        duration_ms: now() - started,
-        ...(size(response) !== undefined ? { size_bytes: size(response) } : {}),
-      }))
+      const duration = now() - started
+      if (!response.ok || duration >= SLOW_REQUEST_MS) {
+        const bytes = size(response)
+        options.log(JSON.stringify({
+          ...base,
+          event: 'end',
+          phase: 'headers',
+          status: response.status,
+          duration_ms: duration,
+          ...(bytes !== undefined ? { size_bytes: bytes } : {}),
+        }))
+      }
       return response
     } catch (error) {
       // 失败只给安全分类；原始异常可能带完整地址
@@ -64,6 +69,8 @@ function resolve(input: string | URL | Request): URL | null {
 }
 
 function size(response: Response): number | undefined {
-  const value = Number(response.headers.get('content-length'))
+  const header = response.headers.get('content-length')
+  if (!header?.trim()) return undefined
+  const value = Number(header)
   return Number.isFinite(value) && value >= 0 ? value : undefined
 }

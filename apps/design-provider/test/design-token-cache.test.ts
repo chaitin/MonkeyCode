@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖设计资源传输与可控 ACP 请求。
+ * [OUTPUT]: 验证 token 过期、账号切换、在途结果隔离和缓存命中静默；状态日志不含凭据。
+ * [POS]: 设计资源凭据缓存回归；不连接真实 runtime 或 hub。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createDesignTransport } from '../src/catalog/transport.ts'
@@ -69,7 +75,7 @@ test('token 流程有诊断日志，且不含 token 本身', async () => {
       return { token: `secret-token-${calls}`, expires_at: '2030-01-01T00:00:00Z' } as T
     },
     endpoint: () => null,
-    // development 构建才输出缓存命中这类逐请求日志
+    // 开发模式也只记录状态变化，正常缓存命中保持静默。
     development: true,
     note: line => lines.push(line),
   })
@@ -82,7 +88,7 @@ test('token 流程有诊断日志，且不含 token 本身', async () => {
   const joined = lines.join('\n')
   assert.match(joined, /token respub request started \(cache miss\)/)
   assert.match(joined, /token respub issued in \d+ms, expires_at=2030-01-01T00:00:00Z/)
-  assert.match(joined, /token respub cache hit, expires in \d+s/)
+  assert.doesNotMatch(joined, /cache hit/)
   assert.match(joined, /token respub request started \(forced refresh\)/)
   assert.match(joined, /token monkeyai-media request started \(cache miss\)/)
   assert.doesNotMatch(joined, /secret-token/)
