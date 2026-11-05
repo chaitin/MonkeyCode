@@ -242,13 +242,17 @@ test('ordinary media profile exposes image and video generation without loading 
     'mcp__monkeyai-media__media_edit_image',
     'mcp__monkeyai-media__media_generate_image',
     'mcp__monkeyai-media__media_generate_video',
+    'mcp__monkeyai-media__media_get_image_model',
     'mcp__monkeyai-media__media_get_video_model',
   ])
   assert.equal(creation.resource_config.mcp_config.servers.some(server => server.name === 'monkeyai-canvas'), false)
   const media = creation.resource_config.mcp_config.servers.find(server => server.name === 'monkeyai-media')
-  assert.deepEqual(media?.tool_filter?.whitelist, ['media_generate_image', 'media_edit_image', 'media_generate_video', 'media_get_video_model'])
+  assert.deepEqual(media?.tool_filter?.whitelist, ['media_generate_image', 'media_get_image_model', 'media_edit_image', 'media_generate_video', 'media_get_video_model'])
   assert.equal(media?.headers?.['X-MonkeyAI-Session-ID'], sessionId)
   assert.equal(creation.resource_config.rules.some(rule => rule.path.includes('/.monkeyai/design/')), false)
+  const imageQuery = await f.agentTool(sessionId, 'monkeyai-media', 'media_get_image_model', {})
+  assert.equal(imageQuery.isError, true)
+  assert.match(imageQuery.text ?? '', /media_model_not_configured/, '图片能力查询到达当前会话模型解析器')
   const query = await f.agentTool(sessionId, 'monkeyai-media', 'media_get_video_model', {})
   assert.equal(query.isError, true)
   assert.match(query.text ?? '', /media_video_model_not_configured/, 'read-only query reaches the runtime model resolver, not an unknown tool')

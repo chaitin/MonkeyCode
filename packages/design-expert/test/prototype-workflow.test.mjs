@@ -282,7 +282,9 @@ test('图片权限使用稳定服务身份，不把展示别名或相似服务�
     assert.equal(policy.product, undefined)
     const tools = ['canvas_get_document', 'canvas_get_selection']
     if (name === 'image-review') tools.push('canvas_capture_preview', 'design_jury_submit')
-    assert.deepEqual(policy.allow_tools, tools.map(tool => 'mcp__monkeyai-canvas__' + tool))
+    const allowed = tools.map(tool => 'mcp__monkeyai-canvas__' + tool)
+    if (name === 'image-observe') allowed.push('mcp__monkeyai-media__media_get_image_model')
+    assert.deepEqual(policy.allow_tools, allowed)
   }
 })
 

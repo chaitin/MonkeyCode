@@ -30,12 +30,18 @@ description: 图片制作步骤共用的真实素材、生成导入、整图与�
 - 不因海报、Banner 等名称强制分层，也不为了编辑文字重做已经成立的底图。用户明确不要分层时遵从；大量必须准确的文案难以保证时说明限制，而不是静默改成另一种交付。
 - 源稿可编辑与整图下载不冲突。分层作品可导出合成图片，同时保留源层；整图容器可拖动、裁切不代表图片内部元素可编辑。
 
+## 模型参数
+
+- 比例提问与首次生成前用 media_get_image_model 读取当前会话所选模型的 image_config；本轮已有结果且模型未变时可复用。切换模型后重新查询，画质变化后重新核对 allowed_aspect_ratios。
+- parameters.aspect_ratio 只能取当前模型的 aspect_ratios，并满足所选画质对应的 allowed_aspect_ratios；quality 只能取 qualities。用户尺寸、网上的场景推荐比例和外部技能示例都不是模型能力声明，不能直接当参数传入。
+- 用户指定比例不受支持时先说明冲突并确认有效替代项，不静默改比例或发起无效生成。能力未知时不猜参数；无明确比例要求时可省略参数采用模型默认值。成品展示比例与生成比例分开记录，不靠拉伸图片伪装为指定比例。
+
 ## 生成和导入
 
 - media_generate_image 前保持用户选择的浏览器状态，Agent 不得展开或收起浏览器界面。
 - 用户指代已有 HTML 容器时，复用真实 node.id 与 artifact_path，用 canvas_update_node 设置 passThrough=true 并对齐，不另建旁置容器。
 
-- 需要生成图片时调用当前可用的 media_generate_image，尺寸、比例等 Provider 参数放入 parameters，不传 model。成功后将真实 source_path 原样交给 canvas_create_image；不要将 prompt 传给导入工具，也不以 HTML 包裹普通图片。
+- 需要生成图片时调用当前可用的 media_generate_image，只把当前模型支持的画质、比例等参数放入 parameters，不传 model。成功后将真实 source_path 原样交给 canvas_create_image；不要将 prompt 传给导入工具，也不以 HTML 包裹普通图片。
 - 仅导入已有工作区图片时，直接使用真实 source_path。空画布或没有指定真实输出容器时，不预建占位、不虚构 anchor_node_id。
 - Provider 或工具不可用时说明限制，不声称文件已生成；导入失败先修正参数并复用已生成文件，不重新收费生成。
 

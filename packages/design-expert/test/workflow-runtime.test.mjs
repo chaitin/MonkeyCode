@@ -84,6 +84,7 @@ func newDesignFlow(t *testing.T, route, mode string, browser bool) *designFlow {
  f.runtime,err=skills.NewWorkflowRuntime(f.catalog,f.dir);if err!=nil{t.Fatal(err)}
  for _,e:=range []struct{name,policy,body string}{
   {designGenerate,"mcp__monkeyai-media__media_generate_image","{\"source_path\":\"fixture.png\"}"},
+  {"mcp__monkey_media__media_get_image_model","mcp__monkeyai-media__media_get_image_model","{\"model\":\"selected-image\",\"image_config\":{\"aspect_ratios\":[\"3:2\",\"2:3\"]}}"},
   {designJury,"mcp__monkeyai-canvas__design_jury_submit","{\"passed\":true}"},
   {"mcp__monkey_canvas__canvas_get_document","mcp__monkeyai-canvas__canvas_get_document","{}"},
   {"mcp__monkey_canvas__canvas_get_selection","mcp__monkeyai-canvas__canvas_get_selection","{}"},
@@ -102,6 +103,8 @@ func newDesignFlow(t *testing.T, route, mode string, browser bool) *designFlow {
  f.ok(t,"Skill",map[string]any{"skill":"canvas-workflow"})
  f.ok(t,"Workflow",map[string]any{"action":"select_route","route":route})
  f.denied(t,designGenerate,nil)
+ f.ok(t,"mcp__monkey_media__media_get_image_model",nil)
+ f.denied(t,"mcp__lookalike__media_get_image_model",nil)
  f.complete(t,mode)
  f.denied(t,designGenerate,nil)
  f.complete(t,"ready")

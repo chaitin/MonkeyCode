@@ -8,7 +8,7 @@
     "image-observe": {
       "block_tools": ["Write", "Edit", "Bash", "Cmd", "PowerShell", "NotebookEdit", "apply_patch", "Agent", "Task"],
       "allow_tool_prefixes": ["mcp__monkeyai_browser__"],
-      "allow_tools": ["mcp__monkeyai-canvas__canvas_get_document", "mcp__monkeyai-canvas__canvas_get_selection"]
+      "allow_tools": ["mcp__monkeyai-canvas__canvas_get_document", "mcp__monkeyai-canvas__canvas_get_selection", "mcp__monkeyai-media__media_get_image_model"]
     },
     "image-produce": {
       "product": true,
@@ -152,7 +152,7 @@
           "id": "understand",
           "description": "理解需求并确认整图或可编辑交付",
           "skills": ["design-discovery"],
-          "instructions": "从当前请求提取真实产物名称、用途、受众、尺寸/比例、文案、品牌、数量和必须保留项，建立交付项清单，默认一张。未明确交付方式时，必须用 AskUserQuestion 问一次「这次生成可编辑图，还是整图生成？」；已明确或本次作品已有确认结果时直接沿用，不重复询问，不把未提编辑理解为不需要编辑。明确不需要编辑层或只要整图时选 flat；需要编辑文字或独立素材时选 layered，不因海报名称强制分层。记录模式和依据，不静默降级。交付方式与联网要求同时保留：flat 且用户明确禁止联网时用 outcome=flat_offline；允许联网的 flat 用 outcome=flat；layered 且用户明确禁止联网时用 outcome=offline；其他 layered 用 ready。禁止联网时在 evidence 记录用户原话，不因离线丢失已确认的交付方式。其他问题只问会实质改变结果的缺口，不固定追加问卷。当前步骤技能由 Workflow 自动加载，不在 understand 或 resolve-subject 提前调用 Skill；进入制作步骤后再使用自动提供的方法，不把 Skill 与 complete_step 并行调用。后续局部修改沿用已确认的主体、交付方式、参考和设计方法，不重新开展发现或规划。",
+          "instructions": "从当前请求提取真实产物名称、用途、受众、尺寸/比例、文案、品牌、数量和必须保留项，建立交付项清单，默认一张。比例提问前必须调用 media_get_image_model，按当前会话所选模型的 image_config 构造比例选项；画质已确定时按 allowed_aspect_ratios 收窄，切换模型后重新查询，不从网页或场景惯例推断支持比例。使用场景与生成比例分开确认，已有比例先校验，不固定追加比例问题。未明确交付方式时，必须用 AskUserQuestion 问一次「这次生成可编辑图，还是整图生成？」；已明确或本次作品已有确认结果时直接沿用，不重复询问，不把未提编辑理解为不需要编辑。明确不需要编辑层或只要整图时选 flat；需要编辑文字或独立素材时选 layered，不因海报名称强制分层。记录模式和依据，不静默降级。交付方式与联网要求同时保留：flat 且用户明确禁止联网时用 outcome=flat_offline；允许联网的 flat 用 outcome=flat；layered 且用户明确禁止联网时用 outcome=offline；其他 layered 用 ready。禁止联网时在 evidence 记录用户原话，不因离线丢失已确认的交付方式。其他问题只问会实质改变结果的缺口，不固定追加问卷。当前步骤技能由 Workflow 自动加载，不在 understand 或 resolve-subject 提前调用 Skill；进入制作步骤后再使用自动提供的方法，不把 Skill 与 complete_step 并行调用。后续局部修改沿用已确认的主体、交付方式、参考和设计方法，不重新开展发现或规划。",
           "write_policy": "image-observe",
           "transitions": {"manual":{"ready":"resolve-subject","cancelled":"cancelled","flat":"resolve-subject","offline":"resolve-subject","flat_offline":"resolve-subject"}}
         },
@@ -245,7 +245,7 @@
           "id": "understand",
           "description": "理解需求并确认整图或可编辑交付",
           "skills": ["design-discovery"],
-          "instructions": "从当前请求提取真实产物名称、用途、受众、尺寸/比例、文案、品牌、数量和必须保留项，建立交付项清单，默认一张。未明确交付方式时，必须用 AskUserQuestion 问一次「这次生成可编辑图，还是整图生成？」；已明确或本次作品已有确认结果时直接沿用，不重复询问，不把未提编辑理解为不需要编辑。明确不需要编辑层或只要整图时选 flat；需要编辑文字或独立素材时选 layered，不因海报名称强制分层。记录模式和依据，不静默降级。交付方式与联网要求同时保留：flat 且用户明确禁止联网时用 outcome=flat_offline；允许联网的 flat 用 outcome=flat；layered 且用户明确禁止联网时用 outcome=offline；其他 layered 用 ready。禁止联网时在 evidence 记录用户原话，不因离线丢失已确认的交付方式。其他问题只问会实质改变结果的缺口，不固定追加问卷。当前步骤技能由 Workflow 自动加载，不在 understand 或 resolve-subject 提前调用 Skill；进入制作步骤后再使用自动提供的方法，不把 Skill 与 complete_step 并行调用。后续局部修改沿用已确认的主体、交付方式、参考和设计方法，不重新开展发现或规划。",
+          "instructions": "从当前请求提取真实产物名称、用途、受众、尺寸/比例、文案、品牌、数量和必须保留项，建立交付项清单，默认一张。比例提问前必须调用 media_get_image_model，按当前会话所选模型的 image_config 构造比例选项；画质已确定时按 allowed_aspect_ratios 收窄，切换模型后重新查询，不从网页或场景惯例推断支持比例。使用场景与生成比例分开确认，已有比例先校验，不固定追加比例问题。未明确交付方式时，必须用 AskUserQuestion 问一次「这次生成可编辑图，还是整图生成？」；已明确或本次作品已有确认结果时直接沿用，不重复询问，不把未提编辑理解为不需要编辑。明确不需要编辑层或只要整图时选 flat；需要编辑文字或独立素材时选 layered，不因海报名称强制分层。记录模式和依据，不静默降级。交付方式与联网要求同时保留：flat 且用户明确禁止联网时用 outcome=flat_offline；允许联网的 flat 用 outcome=flat；layered 且用户明确禁止联网时用 outcome=offline；其他 layered 用 ready。禁止联网时在 evidence 记录用户原话，不因离线丢失已确认的交付方式。其他问题只问会实质改变结果的缺口，不固定追加问卷。当前步骤技能由 Workflow 自动加载，不在 understand 或 resolve-subject 提前调用 Skill；进入制作步骤后再使用自动提供的方法，不把 Skill 与 complete_step 并行调用。后续局部修改沿用已确认的主体、交付方式、参考和设计方法，不重新开展发现或规划。",
           "write_policy": "image-observe",
           "transitions": {"manual":{"ready":"resolve-subject","cancelled":"cancelled","flat":"resolve-subject","offline":"resolve-subject","flat_offline":"resolve-subject"}}
         },
@@ -338,7 +338,7 @@
           "id": "understand",
           "description": "理解需求并确认整图或可编辑交付",
           "skills": ["design-discovery"],
-          "instructions": "从当前请求提取真实产物名称、用途、受众、尺寸/比例、文案、品牌、数量和必须保留项，建立交付项清单，默认一张。未明确交付方式时，必须用 AskUserQuestion 问一次「这次生成可编辑图，还是整图生成？」；已明确或本次作品已有确认结果时直接沿用，不重复询问，不把未提编辑理解为不需要编辑。明确不需要编辑层或只要整图时选 flat；需要编辑文字或独立素材时选 layered，不因海报名称强制分层。记录模式和依据，不静默降级。交付方式与联网要求同时保留：flat 且用户明确禁止联网时用 outcome=flat_offline；允许联网的 flat 用 outcome=flat；layered 且用户明确禁止联网时用 outcome=offline；其他 layered 用 ready。禁止联网时在 evidence 记录用户原话，不因离线丢失已确认的交付方式。其他问题只问会实质改变结果的缺口，不固定追加问卷。当前步骤技能由 Workflow 自动加载，不在 understand 或 resolve-subject 提前调用 Skill；进入制作步骤后再使用自动提供的方法，不把 Skill 与 complete_step 并行调用。后续局部修改沿用已确认的主体、交付方式、参考和设计方法，不重新开展发现或规划。",
+          "instructions": "从当前请求提取真实产物名称、用途、受众、尺寸/比例、文案、品牌、数量和必须保留项，建立交付项清单，默认一张。比例提问前必须调用 media_get_image_model，按当前会话所选模型的 image_config 构造比例选项；画质已确定时按 allowed_aspect_ratios 收窄，切换模型后重新查询，不从网页或场景惯例推断支持比例。使用场景与生成比例分开确认，已有比例先校验，不固定追加比例问题。未明确交付方式时，必须用 AskUserQuestion 问一次「这次生成可编辑图，还是整图生成？」；已明确或本次作品已有确认结果时直接沿用，不重复询问，不把未提编辑理解为不需要编辑。明确不需要编辑层或只要整图时选 flat；需要编辑文字或独立素材时选 layered，不因海报名称强制分层。记录模式和依据，不静默降级。交付方式与联网要求同时保留：flat 且用户明确禁止联网时用 outcome=flat_offline；允许联网的 flat 用 outcome=flat；layered 且用户明确禁止联网时用 outcome=offline；其他 layered 用 ready。禁止联网时在 evidence 记录用户原话，不因离线丢失已确认的交付方式。其他问题只问会实质改变结果的缺口，不固定追加问卷。当前步骤技能由 Workflow 自动加载，不在 understand 或 resolve-subject 提前调用 Skill；进入制作步骤后再使用自动提供的方法，不把 Skill 与 complete_step 并行调用。后续局部修改沿用已确认的主体、交付方式、参考和设计方法，不重新开展发现或规划。",
           "write_policy": "image-observe",
           "transitions": {"manual":{"ready":"resolve-subject","cancelled":"cancelled","flat":"resolve-subject","offline":"resolve-subject","flat_offline":"resolve-subject"}}
         },
