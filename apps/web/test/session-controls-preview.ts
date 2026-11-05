@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实输入框、工作台、首页和会话页及活动动效样式，以及隔离的模型与运行时夹具。
- * [OUTPUT]: goal 参数通过真实首页、会话和 ACP 控制装配目标设置、暂停、编辑与清除；uncertain 展示部分用量及默认折叠的验收记录，数据为隔离夹具，不连接真实模型；提供控件、home、session、session-creation、design-session 场景；recall 演示三条输入的方向键浏览与编辑保护，发送只追加本机示例消息，attachment 可附普通文件；media-models 提供媒体分类目录，idle 提供空闲会话；session-creation 用同一首条消息核对交接位置并通过预览事件完成创建；devices 支持 platform 宿主平台、device-name 长名称、single-device 单设备、device-list-failure 目录失败、开关、别名保存、many-devices 密集列表与 installer=ready（按目标架构返回安装包），保留主题、语言、侧栏和 background 偏好恢复。 budgeted、budget-complete、budget-uncertain 提供预算用量夹具；goal-settings 提供默认预算配置预览，未自定义或留空恢复 2 亿 Token。
+ * [OUTPUT]: goal 参数通过真实首页、会话和 ACP 控制装配目标设置、暂停、编辑与清除；uncertain 展示部分用量及默认折叠的验收记录，数据为隔离夹具，不连接真实模型；提供控件、home、session、session-creation、design-session 场景；recall 演示三条输入的方向键浏览与编辑保护，发送只追加本机示例消息，attachment 可附普通文件；media-models 提供媒体分类目录，idle 提供空闲会话；session-creation 用同一首条消息核对交接位置并通过预览事件完成创建；devices 支持 platform 宿主平台、device-name 长名称、single-device 单设备、device-list-failure 目录失败、开关、别名保存、many-devices 密集列表与 installer=ready（按目标架构返回安装包），保留主题、语言、侧栏和 background 偏好恢复。 budgeted、budget-complete、budget-uncertain 提供预算用量夹具；blocked 提供用量缺失停止原因与恢复操作；goal-settings 提供默认预算配置预览，未自定义或留空恢复 2 亿 Token。
  * [POS]: test 的浏览器验收入口；long-history 注入 120 轮含表格、长回复与代码块的历史，供真实输入性能回归。工作区目录返回完整空目录协议以支持真实五工具切换；真实页面只替换数据与宿主，背景验收在隔离浏览器中持久化。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -241,6 +241,15 @@ if (scene === 'home' || scene === 'session' || scene === 'session-creation' || s
       effective_limits: { max_auto_turns: 100, token_budget: useSettings.getState().config?.goals?.default_token_budget ?? undefined }, usage: { charged_tokens: 0 },
     })
     if (params.get('goal') === 'paused') view.goal = { ...newGoal('完成登录流程重构，并确保现有测试全部通过'), status: 'paused', active_seconds: 540, auto_turns: 3 }
+    if (params.get('goal') === 'blocked-long') view.goal = {
+      ...newGoal('完成基线测试，并记录模型和工具耗时'), status: 'blocked',
+      reason: '请提供测试环境与测试数据，当前无法确认测试结果。'.repeat(80),
+    }
+    if (params.get('goal') === 'blocked') view.goal = {
+      ...newGoal('完成基线测试，并记录模型和工具耗时'),
+      status: 'blocked', active_seconds: 360, usage_uncertain: true,
+      reason_code: 'usage_unknown', reason: 'Provider usage could not be determined; inspect the previous invocation before resuming.',
+    }
     if (params.get('goal') === 'uncertain') view.goal = {
       ...newGoal('制作产品横幅并补充品牌 Logo'), status: 'complete', active_seconds: 2112,
       usage: { charged_tokens: 219977 }, usage_uncertain: true,

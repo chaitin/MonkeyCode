@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实首页、会话页、输入框和隔离 ACP 夹具，以及生产样式。
- * [OUTPUT]: 验证统一命名为目标的可见入口、设置阶段不显示浮条、创建后的叠接窄背板和向上露出、耗时与图标按钮的统一行高及垂直对齐、暂停、普通聊天、单份正文的共享编辑框、取消及保存、清除、展开、暗色窄窗长文滚动、全部状态的一行耗时与 Token 用量、无验收结果时不提供展开、有结果后只展开一层，不完整计量保留紧凑提示及完整数值，不显示续跑次数、全部主题与强调色的灰度层次及正文对比、能力不足时禁用；截图写工作区缓存。
+ * [OUTPUT]: 验证统一命名为目标的可见入口、设置阶段不显示浮条、创建后的叠接窄背板和向上露出、耗时与图标按钮的统一行高及垂直对齐、暂停、普通聊天、单份正文的共享编辑框、取消及保存、清除、展开、暗色窄窗长文滚动、全部状态的一行耗时与 Token 用量、无验收记录时停止原因与下一步直显及恢复按钮、无验收结果时不提供展开、有结果后只展开一层，不完整计量保留紧凑提示及完整数值，不显示续跑次数、全部主题与强调色的灰度层次及正文对比、能力不足时禁用；截图写工作区缓存。
  * [POS]: WEB_PREVIEW_URL=http://localhost:5180 node apps/web/test/goal.browser.mjs；不连接真实账号或模型，不代替 Win7 真机验证。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -131,6 +131,25 @@ try {
   await visibleGoal().waitFor()
   assert.equal(await visibleGoal().evaluate(element => getComputedStyle(element).animationName), 'none')
   await attached()
+
+  for (const width of [1133, 360]) {
+    await page.setViewportSize({ width, height: 760 })
+    await open('scene=session&goal=blocked&background&theme=light')
+    await visibleGoal().waitFor()
+    assert.equal(await page.locator('.composer-goal-state').textContent(), '目标受阻')
+    assert.ok((await page.locator('.composer-goal-reason').textContent()).includes('模型服务未返回完整用量'))
+    assert.ok((await page.locator('.composer-goal-next-step').textContent()).includes('避免重复提交'))
+    assert.equal(await page.getByRole('button', { name: '展开目标详情', exact: true }).count(), 0)
+    assert.equal(await page.getByRole('button', { name: '继续目标', exact: true }).isVisible(), true)
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
+    await attached()
+    const notice = page.locator('.composer-goal-notice')
+    assert.ok((await notice.boundingBox()).height > 30, '停止原因不能隐藏在悬停提示中')
+    await page.locator('.composer-stack').screenshot({ path: resolve(output, 'goal-blocked-' + width + '.png') })
+    await page.getByRole('button', { name: '继续目标', exact: true }).click()
+    await page.locator('[data-goal-status="active"]').waitFor()
+    assert.equal(await notice.count(), 0)
+  }
 
   await page.setViewportSize({ width: 1133, height: 760 })
   await open('scene=session&goal=uncertain&background&theme=light')

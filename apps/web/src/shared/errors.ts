@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖协议错误码、RPC 错误信封与界面翻译函数。
- * [OUTPUT]: 提供错误解包、已报告标记与本地化；技能校验保留专家依赖名称及拒绝摘要，头像错误说明格式、存储或服务端支持缺口。 目标控制原因码提供可操作提示。
+ * [OUTPUT]: 提供错误解包、已报告标记与本地化；技能校验保留专家依赖名称及拒绝摘要，头像错误说明格式、存储或服务端支持缺口。 目标控制与执行停止原因码提供可操作提示，只识别已知的行首引擎错误，不匹配正文中的码。
  * [POS]: 界面错误展示边界；业务按代码判断，用户看到可理解的恢复提示。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -279,6 +279,9 @@ export function friendlyError(error: unknown, t: (key: string, options?: Record<
   }
   const skillMessage = skillErrorMessage(message, t)
   if (skillMessage) return skillMessage
+  const goalStop = message.match(/^(usage_unknown|provider_usage_limit|token_budget|auto_turn_budget|active_time_budget|user_paused|resume_confirmation|interrupted_unknown|handoff_recovery_confirmation):/)
+  if (goalStop) return t('goal.stopReasons.' + goalStop[1])
+  if (/^stale_goal:/.test(message)) return t('goal.errors.stale_goal')
   const code = errorCode(error) ?? errorCode(message)
   const key = code && CODE_KEYS[code]
   if (key) return t(key)

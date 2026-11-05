@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖浏览器、计费与设置模块的中文文案。
- * [OUTPUT]: 提供中文界面资源和活动行的阶段、准备与等待文案、单操作技术详情分组与批次记录名称、内置专家悬停名称；专家切换保留任务，未知结果提供恢复说明，提供带会话归属的工具菜单与工作台布局操作，以及输入历史位置、前后浏览与返回空草稿提示；输入框快捷键提示统一用「 · 」分隔；模型弹窗提供思考深度说明、上下文压缩说明与快满提示、压缩短按钮和执行中只看提示。 目标入口使用简名，模式标签随客户端语言显示，包含目标模式状态、控制及预算与耗时统计文案。
+ * [OUTPUT]: 提供中文界面资源和活动行的阶段、准备与等待文案、单操作技术详情分组与批次记录名称、内置专家悬停名称；专家切换保留任务，未知结果提供恢复说明，提供带会话归属的工具菜单与工作台布局操作，以及输入历史位置、前后浏览与返回空草稿提示；输入框快捷键提示统一用「 · 」分隔；模型弹窗提供思考深度说明、上下文压缩说明与快满提示、压缩短按钮和执行中只看提示。 目标入口使用简名，模式标签随客户端语言显示，包含目标模式状态、停止原因、下一步操作、控制及预算与耗时统计文案。
  * [POS]: 全局中文界面文案，聚合浏览器、计费与设置模块文本。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -11,7 +11,7 @@ import { settingsZh } from './settings-zh-CN.ts'
 export default {
   goal: {
     usageUncertain: '部分调用未返回完整用量，继续前请先核对上一轮。', limitReached: '已达到目标的运行上限，当前版本不能在这里提高上限。',
-    errors: { stale_goal: '目标已更新，请核对最新状态后再操作。', goal_mode_unavailable: '当前会话暂不支持目标，请确认引擎已更新。', goal_exists: '当前已有目标，请编辑或清除后再创建。', invalid_limits: '目标已达到运行上限，暂时不能继续。', owner_changed: '目标的执行会话已变化，请重新打开会话。', invalid_transition: '当前目标状态不支持这个操作，请核对后重试。', confirmation_required: '这个操作需要你明确确认。', goal_not_found: '没有找到当前目标，请重新打开会话。', session_busy: '会话正在处理其他操作，请稍后再试。' },
+    errors: { stale_goal: '目标状态与本次执行不一致。请核对当前目标后再继续。', goal_mode_unavailable: '当前会话暂不支持目标，请确认引擎已更新。', goal_exists: '当前已有目标，请编辑或清除后再创建。', invalid_limits: '目标已达到运行上限，暂时不能继续。', owner_changed: '目标的执行会话已变化，请重新打开会话。', invalid_transition: '当前目标状态不支持这个操作，请核对后重试。', confirmation_required: '这个操作需要你明确确认。', goal_not_found: '没有找到当前目标，请重新打开会话。', session_busy: '会话正在处理其他操作，请稍后再试。' },
     label: '目标', start: '设为目标', mode: '目标模式', exitMode: '退出目标模式',
     description: '持续推进，直到达成目标或需要你的决定', placeholder: '描述要达成的结果，以及怎样才算完成…',
     pause: '暂停目标', resume: '继续目标', edit: '编辑目标', clear: '清除目标', clearHint: '结束此目标，保留聊天记录', details: '展开目标详情', collapse: '收起目标详情',
@@ -20,7 +20,40 @@ export default {
     existing: '当前已有目标，请编辑或清除后再创建。', unavailable: '当前会话暂不支持目标。',
     tooLong: '目标正文最多支持 4000 个字符。', changed: '目标已在别处更新，请取消编辑后重新打开。',
     permissionHint: '沿用当前权限。暂停后仍可正常聊天；重启后需确认继续。',
-    states: { active: '正在推进目标', paused: '目标已暂停', blocked: '需要你处理', usage_limited: '用量受限', budget_limited: '达到运行上限', complete: '目标已完成', waiting: '等待外部任务', pausing: '正在暂停目标…', ending: '正在结束目标…' },
+    stopReason: '停止原因：', waitReason: '等待原因：', nextStep: '下一步：',
+    stopReasons: {
+      usage_unknown: '模型服务未返回完整用量，系统已停止自动推进，避免在用量不明时继续消耗。',
+      runtime_error: '执行发生错误，目标尚未完成。',
+      empty_response: '模型连续多轮没有返回有效内容，系统已停止自动推进。',
+      execution_failure: '工具连续多轮执行失败，系统已停止自动推进。',
+      permission_denied: '一项操作未获得授权，系统已停止自动推进。',
+      unsupported_capability: '当前专家或工具配置不支持推进此目标。',
+      provider_usage_limit: '模型服务拒绝了请求，可能已达到服务方的频率或用量限制。',
+      token_budget: '已达到此目标的 Token 预算。',
+      auto_turn_budget: '已达到此目标的自动推进轮次上限。',
+      active_time_budget: '已达到此目标的运行时长上限。',
+      user_paused: '目标已按你的操作暂停。',
+      interrupted: '上一轮执行已被中断。',
+      resume_confirmation: '应用重启后，自动推进需要重新确认。',
+      interrupted_unknown: '上一轮执行意外中断，部分操作是否完成尚不确定。',
+      handoff_recovery_confirmation: '执行会话交接曾被中断，需要确认后继续。',
+      paused: '目标当前已暂停。',
+      blocked: '执行已停止，但系统没有提供具体原因。',
+      usage_limited: '模型服务暂时限制了请求。',
+      budget_limited: '已达到此目标的运行上限。',
+    },
+    nextSteps: {
+      inspect: '先核对上一轮操作是否已完成，避免重复提交；确认可以继续后，点击“继续目标”。',
+      permission: '先核对被拒绝的操作；如果同意执行，点击“继续目标”并在重新请求授权时确认。',
+      capability: '切换到支持所需工具的专家或调整工具配置后，再继续目标。',
+      usage_limited: '检查模型服务的额度或频率限制，恢复可用后再继续目标。',
+      budget_limited: '当前目标不能直接继续。需要继续时，可清除目标后用剩余任务新建目标。',
+      paused: '准备好后，点击“继续目标”。',
+      retry: '先查看对话中的错误；确认问题已解决后，点击“继续目标”。',
+      blocked: '根据停止原因补充资料或说明；原因不清楚时，可先在对话中要求解释阻塞点，再决定是否继续。',
+      waiting: '系统会在后台任务结束或到达检查时间后自动检查，无需你手动继续。',
+    },
+    states: { active: '正在推进目标', paused: '目标已暂停', blocked: '目标受阻', usage_limited: '用量受限', budget_limited: '达到运行上限', complete: '目标已完成', waiting: '等待外部任务', pausing: '正在暂停目标…', ending: '正在结束目标…' },
   },
   workbench: {
     title: '工作台', tools: '工具', forSession: '{{title}}的工具', browser: '浏览器', files: '文件', canvas: '画布', changes: '变更', terminal: '终端',

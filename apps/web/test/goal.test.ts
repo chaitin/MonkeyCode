@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实输入框、目标快照排序与共享组件夹具。
- * [OUTPUT]: 验证按语言资源渲染的输入框目标模式标签、常驻 Goal 入口、设置阶段无浮条、目标确认后浮条与输入框独立组合、/goal 模式、创建失败恢复、普通聊天隔离、暂停路由及旧快照拒绝；编辑态隐藏重复正文与详情信息，取消恢复原展开状态；所有状态的单行摘要同时保留耗时和紧凑用量且不展示续跑次数，部分用量不冒充确定总量；无验收结果及仅有验收要求时不可展开，有结果后单层展开；首页与会话的普通、设计、视频及展开输入框中，Goal 入口、设置中和已启动标记均不分隔专家与设计控件；耗时秒级刷新、分钟边界、快照校准、暂停及完成停止计时。
+ * [OUTPUT]: 验证按语言资源渲染的输入框目标模式标签、常驻 Goal 入口、设置阶段无浮条、目标确认后浮条与输入框独立组合、/goal 模式、创建失败恢复、普通聊天隔离、暂停路由及旧快照拒绝；编辑态隐藏重复正文与详情信息，取消恢复原展开状态；所有状态的单行摘要同时保留耗时和紧凑用量且不展示续跑次数，部分用量不冒充确定总量；无验收结果及仅有验收要求时不可展开，有结果后单层展开；受阻或等待时直接显示停止原因、下一步及可用的继续入口；首页与会话的普通、设计、视频及展开输入框中，Goal 入口、设置中和已启动标记均不分隔专家与设计控件；耗时秒级刷新、分钟边界、快照校准、暂停及完成停止计时。
  * [POS]: 目标交互回归；不启动模型或模拟前端续跑。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -11,6 +11,8 @@ import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { latestGoal, type SessionGoal } from '@monkeyai/protocol'
 import { createSourceLoader } from './helpers/load-source.ts'
 import { elements, fixture, tick } from './helpers/composer.ts'
+import zhCN from '../src/shared/i18n/locales/zh-CN.ts'
+import enUS from '../src/shared/i18n/locales/en-US.ts'
 
 const snapshot = (values: Partial<SessionGoal> = {}): SessionGoal => ({
   goal_id: 'goal-one', generation: 1, state_version: 5, objective: '修复登录并通过测试',
@@ -271,8 +273,8 @@ test('真实目标栏正文不重复，编辑恢复原状态，用量口径与�
   const blocked = { ...goal, status: 'blocked', usage_uncertain: true, reason_code: 'usage_unknown', reason: 'Provider usage could not be determined.' }
   await React.act(async () => root.render(React.createElement(GoalPanel, { goal: blocked, onAction: async () => {} })))
   assert.equal(container.querySelector('.composer-goal-details'), null, '验收结果消失后不保留已展开的空白区域')
-  assert.equal(container.querySelector('.composer-goal-state')!.getAttribute('title'), 'goal.usageUncertain', '收起后仍可查看继续目标前必须核对用量的警告')
-  assert.ok(container.querySelector('.composer-goal-state')!.getAttribute('aria-label')!.includes('goal.usageUncertain'))
+  assert.equal(container.querySelector('.composer-goal-state')!.getAttribute('title'), 'goal.stopReasons.usage_unknown', '收起后仍可查看继续目标前必须核对用量的警告')
+  assert.ok(container.querySelector('.composer-goal-state')!.getAttribute('aria-label')!.includes('goal.stopReasons.usage_unknown'))
 })
 
 test('目标不足一分钟显示秒数并实时刷新，快照校准且暂停和完成后停止计时', async t => {
@@ -394,6 +396,88 @@ test('所有目标状态的单行摘要同时显示耗时与用量，完成后�
   await render({ status: 'budget_limited' })
   assert.equal(summary(), '1K Token', '没有 Token 预算时不把其他运行上限显示为 Token 预算')
   assert.equal(container.querySelector('.composer-goal-elapsed')!.textContent, '5m')
+})
+
+test('停止原因和下一步无需验收记录即可显示，区分内部停止、用户阻塞与自动等待', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = await import('react-dom/client')
+  let resource: any = zhCN
+  const translate = (key: string) => key.split('.').reduce((value, part) => value?.[part], resource) ?? key
+  const loader = createSourceLoader({
+    'react-i18next': { useTranslation: () => ({ t: translate }) },
+    '@monkeyai/ui/components/button': { Button: ({ variant: _variant, size: _size, ...props }: any) => React.createElement('button', props) },
+    '@monkeyai/ui/components/spinner': { Spinner: () => null },
+    '@hugeicons/react': { HugeiconsIcon: () => null },
+    '@hugeicons/core-free-icons': {},
+    '@/shared/notify-error': { notifyError: () => {} },
+  })
+  const { GoalPanel } = loader.load(loader.source('features/sessions/GoalPanel.tsx'))
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  const actions: string[] = []
+  const render = async (values: Partial<SessionGoal>, disabled = false) => {
+    await React.act(async () => root.render(React.createElement(GoalPanel, { goal: snapshot(values), disabled, onAction: async (action: string) => { actions.push(action) } })))
+  }
+  const blocked: Partial<SessionGoal> = { status: 'blocked', reason_code: 'usage_unknown', usage_uncertain: true }
+  await render(blocked)
+  assert.equal(container.querySelector('.composer-goal-state')!.textContent, '目标受阻')
+  assert.ok(container.querySelector('.composer-goal-notice')!.textContent!.includes(zhCN.goal.stopReasons.usage_unknown))
+  assert.ok(container.querySelector('.composer-goal-next-step')!.textContent!.includes(zhCN.goal.nextSteps.inspect))
+  assert.equal(container.querySelector('.composer-goal-details'), null)
+  assert.equal(container.querySelector('[aria-label="展开目标详情"]'), null)
+  const resume = () => [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === translate('goal.resume'))!
+  assert.ok(resume(), '恢复入口必须有可见文字，不能只靠播放图标')
+  await React.act(async () => resume().click())
+  assert.deepEqual(actions, ['resume'])
+  await render(blocked, true)
+  assert.equal(resume().disabled, true)
+  await React.act(async () => resume().click())
+  assert.deepEqual(actions, ['resume'], '断线或禁用时不可继续')
+
+  await render(blocked)
+  await React.act(async () => container.querySelector<HTMLButtonElement>('[aria-label="编辑目标"]')!.click())
+  assert.equal(container.querySelector('.composer-goal-notice'), null)
+  await React.act(async () => [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === '取消')!.click())
+  assert.ok(container.querySelector('.composer-goal-notice'))
+
+  for (const code of ['runtime_error', 'empty_response', 'execution_failure', 'permission_denied', 'unsupported_capability']) {
+    await render({ status: 'blocked', reason_code: code })
+    assert.ok(container.querySelector('.composer-goal-reason')!.textContent!.includes(translate('goal.stopReasons.' + code)))
+    assert.ok(container.querySelector('.composer-goal-next-step'))
+  }
+  await render({ status: 'blocked', reason: '缺少测试账号。请提供只读测试账号。' })
+  assert.ok(container.querySelector('.composer-goal-reason')!.textContent!.includes('请提供只读测试账号。'))
+  await render({ status: 'blocked', reason: '缺少测试数据，请提供测试环境。'.repeat(100) })
+  assert.equal(container.querySelector<HTMLElement>('.composer-goal-reason')!.tabIndex, 0, '长原因支持键盘滚动，不挤走下一步和输入框')
+  await render({ status: 'blocked' })
+  assert.ok(container.querySelector('.composer-goal-reason')!.textContent!.includes('没有提供具体原因'))
+
+  for (const code of ['token_budget', 'auto_turn_budget', 'active_time_budget']) {
+    await render({ status: 'budget_limited', reason_code: code })
+    assert.ok(container.querySelector('.composer-goal-reason')!.textContent!.includes(translate('goal.stopReasons.' + code)))
+    assert.equal(resume(), undefined, '运行上限不能展示无效的继续按钮')
+  }
+  await render({ wait: { kind: 'background', reason: '等待测试任务完成' } })
+  assert.ok(container.querySelector('.composer-goal-reason')!.textContent!.includes('等待测试任务完成'))
+  assert.ok(container.querySelector('.composer-goal-next-step')!.textContent!.includes('无需你手动继续'))
+  assert.equal(resume(), undefined)
+  await render({ status: 'paused', reason_code: 'resume_confirmation' })
+  assert.ok(container.querySelector('.composer-goal-reason')!.textContent!.includes('应用重启'))
+  assert.ok(resume())
+  await render({ status: 'usage_limited', reason_code: 'provider_usage_limit' })
+  assert.ok(container.querySelector('.composer-goal-next-step')!.textContent!.includes('额度或频率限制'))
+
+  resource = enUS
+  await render(blocked)
+  assert.equal(container.querySelector('.composer-goal-state')!.textContent, 'Goal blocked')
+  assert.ok(container.querySelector('.composer-goal-notice')!.textContent!.includes(enUS.goal.stopReasons.usage_unknown))
+  assert.ok(resume())
+  for (const status of ['active', 'complete'] as const) {
+    await render({ status })
+    assert.equal(container.querySelector('.composer-goal-notice'), null, '恢复或完成后不残留停止说明')
+  }
 })
 
 test('persistent state versions reject delayed snapshots even across different goals', () => {
