@@ -404,7 +404,7 @@ export default {
       status: { completed: 'finished', error: 'failed', stopped: 'was stopped', userStopped: 'was manually stopped by the user', matched: 'is ready', other: 'updated' },
     },
     backgroundHint: 'The model is handling a background task update. Queued messages are still waiting their turn.',
-    taskStoppedHint: 'The user manually stopped this task. This does not trigger automatic continuation.',
+    taskStoppedHint: 'The user manually stopped this task. The main agent will be notified to acknowledge it, without restarting the task.',
     compactCommand: 'Compact the context: replace earlier conversation with a summary to free up space',
     expertSwitchPending: 'The last expert switch is not confirmed. Sending is paused until its state is checked.',
     compaction: {

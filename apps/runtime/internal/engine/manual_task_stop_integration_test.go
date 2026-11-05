@@ -1,5 +1,5 @@
-// [INPUT]: 依赖显式指定的新引擎、真实 stdio 适配器、本机模型替身与可停止的后台进程。
-// [OUTPUT]: 验证用户停止不会额外启动轮次，停止意图进入运行中或下一次正常模型请求。
+// [INPUT]: 依赖显式指定的新引擎、真实 stdio 适配器、本机模型替身、可停止的后台进程与会话空闲检测。
+// [OUTPUT]: 验证用户停止主动唤醒空闲模型确认；运行中合入当前轮，不并发启动另一轮。
 // [POS]: 用户停止语义的跨仓回归，不依赖真实模型或外部网络。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package engine
@@ -26,12 +26,13 @@ func TestManualTaskStopContextWithRealEngine(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the cancellable process fixture requires a Unix shell")
 	}
-	for _, active := range []bool{false, true} {
-		name := "idle"
-		if active {
-			name = "active"
-		}
-		t.Run(name, func(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		active  bool
+		archive bool
+	}{{name: "idle"}, {name: "active", active: true}, {name: "archive", archive: true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			active := tc.active
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
 			ready, release := make(chan struct{}), make(chan struct{})
@@ -76,6 +77,9 @@ func TestManualTaskStopContextWithRealEngine(t *testing.T) {
 						}
 					default:
 						requests <- string(body.Messages)
+						if !tc.archive {
+							delta = map[string]any{"role": "assistant", "content": "已停止，不会自动重启该任务。"}
+						}
 					}
 				}
 				w.Header().Set("Content-Type", "text/event-stream")
@@ -91,7 +95,7 @@ func TestManualTaskStopContextWithRealEngine(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(e.Stop)
-			stops, notices := make(chan struct{}, 4), make(chan bool, 4)
+			stops, notices, acknowledgments := make(chan struct{}, 4), make(chan bool, 4), make(chan struct{}, 4)
 			e.Handlers().TurnStarted = append(e.Handlers().TurnStarted, func(_, _ string) { notificationTurns.Add(1) })
 			e.Handlers().TurnStopped = append(e.Handlers().TurnStopped, func(*TurnStopped) { stops <- struct{}{} })
 			e.Handlers().Message = append(e.Handlers().Message, func(exchange Exchange) {
@@ -108,8 +112,14 @@ func TestManualTaskStopContextWithRealEngine(t *testing.T) {
 						} `json:"data"`
 					} `json:"params"`
 				}
-				if json.Unmarshal(exchange.Message, &frame) == nil && frame.Method == "event/stream" && frame.Params.Type == "task_notification" && frame.Params.Data.Status == "stopped" {
+				if json.Unmarshal(exchange.Message, &frame) != nil || frame.Method != "event/stream" {
+					return
+				}
+				if frame.Params.Type == "task_notification" && frame.Params.Data.Status == "stopped" {
 					notices <- frame.Params.Data.UserStopped
+				}
+				if frame.Params.Type == "model_done" && strings.Contains(string(exchange.Message), "已停止，不会自动重启该任务。") {
+					acknowledgments <- struct{}{}
 				}
 			})
 			if _, err := e.Start(ctx); err != nil {
@@ -155,22 +165,49 @@ func TestManualTaskStopContextWithRealEngine(t *testing.T) {
 			if err := json.Unmarshal(raw, &listed); err != nil || len(listed.Tasks) != 1 || listed.Tasks[0].Status != "running" {
 				t.Fatalf("background test was not running: %s, %v", raw, err)
 			}
-			if stopped, err := e.CancelTask(ctx, created.SessionID, listed.Tasks[0].ID); err != nil || !stopped {
-				t.Fatalf("manual stop = %v, %v", stopped, err)
+			var stopped bool
+			if tc.archive {
+				stopped, err = e.CancelTaskForArchive(ctx, created.SessionID, listed.Tasks[0].ID, "")
+			} else {
+				stopped, err = e.CancelTask(ctx, created.SessionID, listed.Tasks[0].ID)
+			}
+			if err != nil || !stopped {
+				t.Fatalf("stop = %v, %v", stopped, err)
 			}
 			if active {
 				close(release)
-			} else {
-				select {
-				case userStopped := <-notices:
-					if !userStopped {
-						t.Fatal("client lost user stop reason")
-					}
-				case <-ctx.Done():
-					t.Fatal(ctx.Err())
+			}
+			select {
+			case userStopped := <-notices:
+				if userStopped == tc.archive {
+					t.Fatal("client confused individual stop with archive cleanup")
 				}
-				if calls.Load() != 2 || notificationTurns.Load() != 0 {
-					t.Fatal("manual stop woke the idle model")
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			if tc.archive {
+				// Host-only notification delivery precedes release of the transport's run ownership.
+				ticker := time.NewTicker(10 * time.Millisecond)
+				defer ticker.Stop()
+				for {
+					raw, err := current.call(ctx, "session/quiescence", map[string]any{"session_id": created.SessionID}, "", callOptions{timeout: quickTimeout})
+					if err != nil {
+						t.Fatal(err)
+					}
+					var state struct {
+						Quiescent bool `json:"quiescent"`
+					}
+					if err := json.Unmarshal(raw, &state); err != nil {
+						t.Fatal(err)
+					}
+					if state.Quiescent {
+						break
+					}
+					select {
+					case <-ticker.C:
+					case <-ctx.Done():
+						t.Fatal(ctx.Err())
+					}
 				}
 				if err := e.SendMessage(ctx, created.SessionID, "summarize the existing results"); err != nil {
 					t.Fatal(err)
@@ -178,15 +215,26 @@ func TestManualTaskStopContextWithRealEngine(t *testing.T) {
 			}
 			select {
 			case prompt := <-requests:
-				if !strings.Contains(prompt, "The user manually stopped this task") || !strings.Contains(prompt, "Do not restart, retry, or replace") {
+				if tc.archive {
+					if strings.Contains(prompt, "The user manually stopped this task") {
+						t.Fatal("archive cleanup fabricated an individual stop request")
+					}
+				} else if !strings.Contains(prompt, "The user manually stopped this task") || !strings.Contains(prompt, "Do not restart, retry, or replace") || !strings.Contains(prompt, "Acknowledge the user") {
 					t.Fatalf("normal model request lost user intent: %s", prompt)
 				}
 			case <-ctx.Done():
 				t.Fatal(ctx.Err())
 			}
+			if !tc.archive {
+				await(acknowledgments)
+			}
 			await(stops)
-			if notificationTurns.Load() != 0 {
-				t.Fatalf("manual stop started an autonomous turn: %d", notificationTurns.Load())
+			wantTurns := int32(1)
+			if active || tc.archive {
+				wantTurns = 0
+			}
+			if notificationTurns.Load() != wantTurns || calls.Load() != 3 {
+				t.Fatalf("manual stop acknowledgment turns=%d calls=%d, want turns=%d calls=3", notificationTurns.Load(), calls.Load(), wantTurns)
 			}
 		})
 	}

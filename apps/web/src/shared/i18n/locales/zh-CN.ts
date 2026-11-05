@@ -383,7 +383,7 @@ export default {
       status: { completed: '已完成', error: '出错', stopped: '已停止', userStopped: '用户已手动停止', matched: '已就绪', other: '有更新' },
     },
     backgroundHint: '模型正在处理后台任务的状态变化，待发送消息仍按队列顺序等待。',
-    taskStoppedHint: '此任务由用户手动停止，不会触发自动继续。',
+    taskStoppedHint: '此任务由用户手动停止，主循环会收到通知并确认，不会擅自重跑此任务。',
     compactCommand: '压缩上下文：用摘要替换较早的对话，释放上下文空间',
     expertSwitchPending: '上次专家切换的结果尚未确认。确认状态前暂停发送。',
     compaction: {
