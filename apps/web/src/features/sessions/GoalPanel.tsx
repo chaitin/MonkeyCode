@@ -1,13 +1,13 @@
 /**
  * [INPUT]: 依赖已确认的引擎目标快照和页面注入的控制动作。
- * [OUTPUT]: 位于输入框背后、较窄且叠接的单行目标背板，含暂停继续、编辑和清除；点击摘要或箭头可展开完整目标，头部摘要仍保持单行，不铺开验收要求；编辑框与卡片同层，不套凹槽；所有状态在同一行保留耗时和紧凑 Token 用量；停止原因留在状态提示里；不足一分钟显示秒数，活动目标每秒刷新耗时，停止后以引擎快照为准。
+ * [OUTPUT]: 位于输入框背后、较窄且叠接的单行目标背板，含暂停继续、编辑和清除；常驻条只显示状态和一项用量，不放目标正文，点击不展开；进行中有预算时显示用量比例，否则显示用时；暂停和受阻不显示用量；编辑框与卡片同层，不套凹槽；所有状态在同一行保留耗时和紧凑 Token 用量；停止原因留在状态提示里；不足一分钟显示秒数，活动目标每秒刷新耗时，停止后以引擎快照为准。
  * [POS]: 纯展示与交互层；不自行调度、猜测完成比例或修改聊天记录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { ArrowDown01Icon, Delete02Icon, Edit02Icon, PauseIcon } from '@hugeicons/core-free-icons'
+import { Delete02Icon, Edit02Icon, PauseIcon } from '@hugeicons/core-free-icons'
 import { Button } from '@monkeyai/ui/components/button'
 import { Textarea } from '@monkeyai/ui/components/textarea'
 import { Spinner } from '@monkeyai/ui/components/spinner'
@@ -47,7 +47,6 @@ export function GoalPanel({ goal, disabled, onAction }: {
   onAction(action: SessionGoalRequest['action'], objective?: string): Promise<void>
 }) {
   const { t } = useTranslation()
-  const [expanded, setExpanded] = useState(false)
   const [editing, setEditing] = useState(false)
   const [text, setText] = useState(goal.objective)
   const [editGeneration, setEditGeneration] = useState(goal.generation)
@@ -72,22 +71,26 @@ export function GoalPanel({ goal, disabled, onAction }: {
     finally { setBusy(false) }
   }
   const resumable = goal.is_current && ['paused', 'blocked', 'usage_limited'].includes(goal.status) && !stopping
-  return <section className="composer-goal" data-goal-status={status} aria-label={t('goal.label')} aria-busy={busy || undefined}>
+  const quiet = ['paused', 'blocked', 'usage_limited', 'pausing', 'ending'].includes(status)
+  const budgeted = budget != null && !goal.usage_uncertain
+  const showBudget = !quiet && budgeted && (status === 'active' || status === 'waiting' || status === 'budget_limited')
+  const showTokens = !quiet && budgeted && status === 'complete'
+  const showElapsed = !quiet && !goal.usage_uncertain && !showBudget && !showTokens && (status === 'active' || status === 'waiting' || status === 'complete')
+  const showUnknown = !quiet && goal.usage_uncertain
+  return <section className="composer-goal" data-goal-status={status} aria-label={t('goal.label')} title={goal.objective} aria-busy={busy || undefined}>
     <div className="composer-goal-row">
       <span className="composer-goal-icon"><GoalIcon /></span>
-      <button type="button" className="composer-goal-summary" disabled={editing} aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
-        <span className="composer-goal-state" role="status" title={reason} aria-label={reason ? t('goal.states.' + status) + ': ' + reason : undefined}>{t(editing ? 'goal.edit' : 'goal.states.' + status)}</span>
-        {!editing && <span className="composer-goal-objective" title={goal.objective}>{goal.objective}</span>}
-      </button>
+      <div className="composer-goal-summary">
+        <span className="composer-goal-state" role="status" title={reason || goal.objective} aria-label={reason ? t('goal.states.' + status) + ': ' + reason : undefined}>{t(editing ? 'goal.edit' : 'goal.states.' + status)}</span>
+      </div>
       <div className="composer-goal-controls">
-        {!editing && <span className="composer-goal-time">
-          <span className="composer-goal-elapsed" title={t('goal.elapsed')}><GoalElapsed goal={goal} /></span>
-          <span className="composer-goal-tokens" title={t('goal.tokenUsage') + ': ' + t(tokenLabel, { count: goal.usage.charged_tokens }) + (!goal.usage_uncertain && budget && goal.status !== 'complete' ? ' / ' + budget : '')}>
-            {goal.usage_uncertain ? t('goal.tokensUnknown')
-              : budget && goal.status !== 'complete'
-                ? t('goal.tokenBudget', { used: tokenFormat.format(goal.usage.charged_tokens), budget: tokenFormat.format(budget) })
-                : t('goal.tokensCompact', { value: tokenFormat.format(goal.usage.charged_tokens) })}
-          </span>
+        {!editing && (showElapsed || showBudget || showTokens || showUnknown) && <span className="composer-goal-time">
+          {showElapsed && <span className="composer-goal-elapsed" title={t('goal.elapsed')}><GoalElapsed goal={goal} /></span>}
+          {(showBudget || showTokens || showUnknown) && <span className="composer-goal-tokens" title={t('goal.tokenUsage') + ': ' + t(tokenLabel, { count: goal.usage.charged_tokens }) + (showBudget && budget ? ' / ' + budget : '')}>
+            {showUnknown ? t('goal.tokensUnknown')
+              : showBudget ? t('goal.tokenBudget', { used: tokenFormat.format(goal.usage.charged_tokens), budget: tokenFormat.format(budget!) })
+              : t('goal.tokensCompact', { value: tokenFormat.format(goal.usage.charged_tokens) })}
+          </span>}
         </span>}
         <div className="composer-goal-actions">
           {busy && <Spinner className="size-3.5" />}
@@ -95,11 +98,9 @@ export function GoalPanel({ goal, disabled, onAction }: {
           {goal.is_current && goal.status === 'active' && <Button type="button" variant="ghost" size="icon-xs" disabled={locked} aria-label={t('goal.pause')} title={t('goal.pause')} onClick={() => void act('pause')}><HugeiconsIcon icon={PauseIcon} size={14} /></Button>}
           {goal.is_current && <Button type="button" variant="ghost" size="icon-xs" disabled={locked} aria-label={t('goal.clear')} title={t('goal.clearHint')} onClick={() => void act('clear')}><HugeiconsIcon icon={Delete02Icon} size={14} /></Button>}
           {!editing && resumable && <Button type="button" className="composer-goal-resume" variant="outline" size="xs" disabled={locked} onClick={() => void act('resume')}>{t('goal.resume')}</Button>}
-          <Button type="button" variant="ghost" size="icon-xs" disabled={editing} aria-label={t(expanded ? 'goal.collapse' : 'goal.details')} title={t(expanded ? 'goal.collapse' : 'goal.details')} aria-expanded={expanded} onClick={() => setExpanded(value => !value)}><HugeiconsIcon icon={ArrowDown01Icon} size={14} className={expanded ? 'rotate-180' : undefined} /></Button>
         </div>
       </div>
     </div>
-    {expanded && !editing && <div className="composer-goal-details"><p className="composer-goal-full composer-goal-objective-full" tabIndex={goal.objective.length > 160 ? 0 : undefined}>{goal.objective}</p></div>}
     {editing && <form className="composer-goal-details" onSubmit={event => { event.preventDefault(); if (text.trim() && Array.from(text).length <= 4000 && editGeneration === goal.generation) void act('edit', text.trim()) }}>
       <label className="sr-only" htmlFor={'goal-edit-' + goal.goal_id}>{t('goal.edit')}</label>
       <Textarea id={'goal-edit-' + goal.goal_id} className="composer-goal-editor focus-visible:ring-1 focus-visible:ring-ring/20" value={text} onChange={event => setText(event.target.value)} disabled={locked} rows={2} autoFocus />
