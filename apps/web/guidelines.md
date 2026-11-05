@@ -4,6 +4,8 @@
 
 成员清单：
 
+- `src/features/design-canvas/design-canvas.css`：画布、设计会话和媒体工程界面样式。设计面板与左右、上方停靠提示复用 app/styles.css 的 --workspace-top-gap，与侧栏 Logo 顶边对齐；四种主题的面板间距、两侧与底部留白统一为 8px。
+
 - `src/features/design-canvas/VideoAudioDialog.tsx` / `VideoAudioOverlay.tsx` / `video-audio.css`：视频容器独立音轨编辑与私有草稿预览；从画布、本地或工作区选择音频，保存挂载位置、入出点、0–200% 音量和静音；位置以原视频时间持久化，裁剪前后不改写音轨；保存前核对源视频、裁剪和音轨快照并保护锁定状态。预览跟随真实 video 的播放、暂停、跳转、速率、静音和缓冲，多个音轨共享一个 Web Audio 上下文，卸载释放资源，悬浮预览不发声。
 - `src/features/design-canvas/video-audio-export.ts` / `video-watermark.ts`：视频带音轨下载复用工程离线混音、逐帧导出和原片尺寸，保留原声、调色、字幕和水印，不创建临时画布节点或覆盖原文件；`media-project-sources.ts` 在导入工程时按视频素材区间拆出独立音轨并保留静音/音量，容量不足时整个视频及音轨均不添加；视频片段保存源音轨快照供重开后的素材库再次添加。
 

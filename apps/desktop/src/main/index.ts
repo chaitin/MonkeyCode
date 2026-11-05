@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 Electron 生命周期、已安装平台、账号与运行时、隔离设备工作台、界面协议、服务器证书策略及原生恢复策略。
  * [OUTPUT]: 启动宿主，在同窗口切换或独立窗口承载工作台并恢复界面缩放；新设备窗口在当前窗口所在屏幕错开，装配原生接口与退出清理；
- * Windows / Linux 标题栏按钮按宿主采用透明或主题实色底色，符号色跟随主题；Windows 会话结束时这次退出不安装更新（只是要求关闭应用时不算），更新安装与数据位置迁移互斥。
+ * 原生标题栏与页面共用高度；Windows / Linux 标题栏按钮按宿主采用透明或主题实色底色，符号色跟随主题；Windows 会话结束时这次退出不安装更新（只是要求关闭应用时不算），更新安装与数据位置迁移互斥。
  * [POS]: 桌面主进程装配入口；数据目录在 ready 前定下，安全存储检测和恢复界面不依赖 renderer 或 runtime。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -170,7 +170,7 @@ function createWindow(target?: DeviceTarget, empty = false): BrowserWindow {
     title: target ? `${target.name} · ${productName(resolveLocale(readPrefs().locale, app.getLocale()))}` : productName(resolveLocale(readPrefs().locale, app.getLocale())),
     ...(process.platform === 'linux' ? { icon: join(resourcesDir, 'icon.png') } : {}),
     titleBarStyle: 'hidden',
-    titleBarOverlay: THEMED_TITLE_BAR ? { ...titleBarColors(), height: DESKTOP_TITLEBAR_HEIGHT } : true,
+    titleBarOverlay: { ...(THEMED_TITLE_BAR ? titleBarColors() : {}), height: DESKTOP_TITLEBAR_HEIGHT },
     webPreferences: {
       sandbox: true,
       contextIsolation: true,

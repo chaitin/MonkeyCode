@@ -35,7 +35,7 @@ export type { NativeViewportDiagnostic, NativeViewportSurface, NativeViewportVis
 import { ErrorCode, type RuntimeEndpoint, type RemoteServiceStatus, type DeviceDirectory, type DeviceIdentity, type DeviceTarget, type DeviceFileRef } from '@monkeyai/protocol'
 
 /** 原生窗口按钮与页面拖动区域共用的高度；WebContentsView 不提供 titlebar-area-height。 */
-export const DESKTOP_TITLEBAR_HEIGHT = 32
+export const DESKTOP_TITLEBAR_HEIGHT = 36
 
 export interface SlideDeckExportRequest {
   manifestPath: string

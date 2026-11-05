@@ -1,6 +1,6 @@
 /*
- * [INPUT]: 依赖画布节点、工具栏、属性面板与共享主题变量。
- * [OUTPUT]: 提供画布和媒体工程界面样式；新增结果提示按内容展开并在窄画布换行；界面文字使用主题字重，对话栏宽度抓手沿整栏垂直居中，页头手柄与操作居中对齐；窄工作区限制对话占比并上下排布，底部工具条按组换行，图片输入区默认紧凑并保留展开。浏览器标签行与地址行同一底色，中间和底边不再各画一条细线；地址栏不描边，底色比纸面略灰。当前画布左上角入口不被后面挂着的浏览器或文件页关掉。
+ * [INPUT]: 依赖画布节点、工具栏、属性面板与共享主题变量；顶部间距复用 app/styles.css 的 --workspace-top-gap。
+ * [OUTPUT]: 提供画布和媒体工程界面样式；四种主题的设计面板共用 8px 面板间距、两侧及底部留白；面板与左右、上方停靠提示共用顶部间距，与侧栏 Logo 顶边对齐；新增结果提示按内容展开并在窄画布换行；界面文字使用主题字重，对话栏宽度抓手沿整栏垂直居中，页头手柄与操作居中对齐；窄工作区限制对话占比并上下排布，底部工具条按组换行，图片输入区默认紧凑并保留展开。浏览器标签行与地址行同一底色，中间和底边不再各画一条细线；地址栏不描边，底色比纸面略灰。当前画布左上角入口不被后面挂着的浏览器或文件页关掉。
  * [POS]: 设计画布样式入口；用户作品的字体由内容数据决定。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -145,7 +145,7 @@
   flex: 1;
   min-height: 0;
   gap: 8px;
-  padding: 8px;
+  padding: var(--workspace-top-gap) 8px 8px;
   background: color-mix(in oklab, var(--sidebar) 82%, var(--background));
 }
 
@@ -187,7 +187,7 @@
   content: '';
   position: absolute;
   z-index: 4;
-  top: 8px;
+  top: var(--workspace-top-gap);
   bottom: 8px;
   width: var(--design-chat-dock-preview-width, clamp(360px, 34vw, 520px));
   border: 1.5px dashed color-mix(in oklab, var(--foreground) 32%, transparent);
@@ -207,7 +207,7 @@
   height: var(--design-chat-dock-preview-band, clamp(280px, 36vh, 420px));
 }
 
-.design-session-body.is-docking[data-dock-preview='top']::after { top: 8px; bottom: auto; }
+.design-session-body.is-docking[data-dock-preview='top']::after { bottom: auto; }
 .design-session-body.is-docking[data-dock-preview='bottom']::after { top: auto; bottom: 8px; }
 
 

@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 标题栏颜色模块、真实兼容平台与窗口装配源码、页面主题 CSS 变量。
- * [OUTPUT]: 验证现代透明与 Win7 实色策略、符号对比度、主题切换和关窗清理，兼顾无颗粒主题。
+ * [INPUT]: 标题栏颜色模块、共享标题栏高度、真实兼容平台与窗口装配源码、页面主题 CSS 变量。
+ * [OUTPUT]: 验证原生窗口共用页面高度，保留现代透明与 Win7 实色策略、符号对比度、主题切换和关窗清理，兼顾无颗粒主题。
  * [POS]: Windows / Linux 标题栏按钮区颜色的回归；原生合成效果仍需目标系统实测。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,6 +10,7 @@ import { EventEmitter } from 'node:events'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
+import { DESKTOP_TITLEBAR_HEIGHT } from '../../../packages/host-bridge/src/index.ts'
 
 const require = createRequire(import.meta.url)
 const ts = require('typescript')
@@ -123,7 +124,7 @@ for (const [platform, adapter] of [['win32', {}], ['win32', legacyPlatform], ['l
       currentAccount: () => null, BrowserWindow: Window,
       screen: { getPrimaryDisplay: () => ({ workArea: { x: 0, y: 0, width: 1400, height: 900 } }) },
       productName: () => 'MonkeyAI', resolveLocale: () => 'en', app: { getLocale: () => 'en' },
-      join: (...parts) => parts.join('/'), resourcesDir: '/resources', DESKTOP_TITLEBAR_HEIGHT: 32,
+      join: (...parts) => parts.join('/'), resourcesDir: '/resources', DESKTOP_TITLEBAR_HEIGHT,
     }
     const code = ['THEMED_TITLE_BAR', 'titleBarColors', 'DEVICE_WINDOW_OFFSET'].map(name => {
       const declaration = variable(name)
@@ -133,12 +134,12 @@ for (const [platform, adapter] of [['win32', {}], ['win32', legacyPlatform], ['l
     const createWindow = new Function(...Object.keys(dependencies), 'let mainWindow = null, mainWorkbench = null;\n' + compile(code) + '\nreturn createWindow;')(...Object.values(dependencies))
     const win = createWindow(undefined, true)
     if (platform === 'darwin') {
-      assert.equal(win.options.titleBarOverlay, true)
+      assert.deepEqual(win.options.titleBarOverlay, { height: DESKTOP_TITLEBAR_HEIGHT })
       assert.equal(listeners.size, 0)
       assert.equal(nativeTheme.listenerCount('updated'), 0)
       return
     }
-    assert.deepEqual(win.options.titleBarOverlay, { ...titleBarOverlayColors(prefs.theme, true, adapter.titleBarOverlayBackground), height: 32 })
+    assert.deepEqual(win.options.titleBarOverlay, { ...titleBarOverlayColors(prefs.theme, true, adapter.titleBarOverlayBackground), height: DESKTOP_TITLEBAR_HEIGHT })
     for (const theme of ['century-blue', 'light', 'textured-gray', 'dark', 'system']) {
       prefs = { theme }
       for (const listener of listeners) listener(prefs, { theme })
