@@ -53,6 +53,8 @@ export interface ScreenNavProps {
   right?: React.ReactNode;
   /** 固定标题模式：标题常驻返回键右侧，不再另画 ScreenTitle。 */
   title?: string;
+  /** Optional native context-menu wrapper around the title only. */
+  renderTitle?: (title: React.ReactElement) => React.ReactNode;
   /** 固定标题下的第二行，例如主机状态与名称。 */
   subtitle?: React.ReactNode;
   /** 背景模糊只采样指定内容节点，不包含标题自身。 */
@@ -70,6 +72,7 @@ export function ScreenNav({
   scrollY,
   right,
   title,
+  renderTitle,
   subtitle,
   blurSourceNativeID,
 }: ScreenNavProps): React.JSX.Element {
@@ -150,9 +153,17 @@ export function ScreenNav({
         </HapticPressable>
         {title ? (
           <View testID="screen-nav-heading" style={styles.navHeading}>
-            <Text numberOfLines={1} style={styles.navTitle}>
-              {title}
-            </Text>
+            {renderTitle ? (
+              renderTitle(
+                <Text numberOfLines={1} style={styles.navTitle}>
+                  {title}
+                </Text>,
+              )
+            ) : (
+              <Text numberOfLines={1} style={styles.navTitle}>
+                {title}
+              </Text>
+            )}
             {subtitle ? (
               <View testID="screen-nav-subtitle" style={styles.navSubtitle}>
                 {subtitle}

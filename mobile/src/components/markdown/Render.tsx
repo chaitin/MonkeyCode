@@ -126,10 +126,10 @@ function ListBlock({
 }
 function headingStyle(level: number, theme: Theme): TextStyle {
   return level === 1
-    ? theme.typography.title
+    ? theme.typography.messageTitle
     : level === 2
-    ? theme.typography.subheading
-    : theme.typography.bodyHeading;
+    ? theme.typography.messageSubheading
+    : theme.typography.messageHeading;
 }
 function Blocks({
   blocks,
@@ -210,12 +210,14 @@ export const Markdown = memo(function MarkdownContent({
 });
 const makeStyles = (theme: Theme) =>
   StyleSheet.create({
-    blocks: { alignSelf: 'stretch', minWidth: 0, gap: theme.space.gap },
-    compactBlocks: { gap: theme.space.sm },
-    body: { ...theme.typography.body, color: theme.color.text },
-    heading: { color: theme.color.text, marginTop: theme.space.xs },
+    blocks: { alignSelf: 'stretch', minWidth: 0, gap: theme.space.md },
+    compactBlocks: { gap: theme.space.gap },
+    body: { ...theme.typography.messageBody, color: theme.color.text },
+    heading: { color: theme.color.text, marginTop: theme.space.sm },
     quote: {
-      backgroundColor: theme.color.bgSubtle,
+      backgroundColor: theme.color.markdownQuoteBg,
+      borderLeftWidth: 3,
+      borderLeftColor: theme.color.primary,
       paddingHorizontal: theme.space.gap,
       paddingVertical: theme.space.sm,
       borderRadius: theme.radius.sm,
@@ -261,14 +263,14 @@ const makeStyles = (theme: Theme) =>
     listBody: { flex: 1, minWidth: 0 },
     listMarker: {
       minWidth: 20 * theme.scale,
-      ...theme.typography.body,
-      color: theme.color.text,
+      ...theme.typography.messageBody,
+      color: theme.color.primary,
       textAlign: 'right',
     },
     check: {
       width: 16,
       height: 16,
-      marginTop: Math.max(2, (theme.typography.body.lineHeight - 16) / 2),
+      marginTop: Math.max(2, (theme.typography.messageBody.lineHeight - 16) / 2),
       borderRadius: 4,
       borderWidth: 1,
       borderColor: theme.color.borderStrong,

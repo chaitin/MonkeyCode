@@ -50,10 +50,6 @@
 	</dict>
 	<key>RCTNewArchEnabled</key>
 	<true/>
-	<key>UIAppFonts</key>
-	<array>
-		<string>MonkeyIcon.ttf</string>
-	</array>
 	<key>UILaunchStoryboardName</key>
 	<string>MonkeySplashScreen</string>
 	<key>UIRequiredDeviceCapabilities</key>

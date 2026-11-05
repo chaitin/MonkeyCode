@@ -1,5 +1,12 @@
-import React, { useState } from 'react';
-import { Modal, StyleSheet, Text, UIManager, View } from 'react-native';
+import React, { useRef, useState } from 'react';
+import {
+  Modal,
+  Platform,
+  StyleSheet,
+  Text,
+  UIManager,
+  View,
+} from 'react-native';
 import Renderer, { act } from 'react-test-renderer';
 import { State, type PanGesture } from 'react-native-gesture-handler';
 import {
@@ -12,9 +19,26 @@ import {
   DrawerPanBoundary,
   drawerShouldOpen,
 } from '../src/components/ConversationDrawer';
+import { drawerEffectProgress } from '../src/ui/drawer-motion';
+import { TaskSelectionLoading } from '../src/ui/task-selection';
+import { NativePage } from '../src/ui/NativePage';
+import {
+  publishNativePage,
+  clearNativePages,
+} from '../src/ui/native-page-store';
+import { Markdown } from '../src/components/markdown/Render';
+import { useWindowSafeAreaSource } from '../src/ui/window-safe-area';
+import {
+  SafeAreaFrameContext,
+  SafeAreaInsetsContext,
+} from 'react-native-safe-area-context';
 
-import { drawerBlurAmount } from '../src/components/ConversationBlur';
-
+// The library mock allocates a new SharedValue on every render; native hooks
+// keep their identity. Retain that identity while testing stateful transitions.
+const mockSharedValue = Reanimated.useSharedValue;
+function useStableMockSharedValue<T>(initial: T) {
+  return useRef(mockSharedValue(initial)).current;
+}
 let mockReduced = true;
 jest.mock('../src/store/ui', () => ({
   useUI: () => ({ motionReduced: mockReduced }),
@@ -24,8 +48,19 @@ let changed: jest.Mock;
 let navigate: jest.Mock;
 let mounted: jest.Mock;
 beforeEach(() => {
+  jest
+    .spyOn(Reanimated, 'useSharedValue')
+    .mockImplementation(useStableMockSharedValue);
   mockReduced = true;
-  jest.spyOn(UIManager, 'hasViewManagerConfig').mockReturnValue(true);
+  jest.replaceProperty(Platform, 'OS', 'ios');
+  jest.spyOn(Platform, 'constants', 'get').mockReturnValue({
+    ...Platform.constants,
+    interfaceIdiom: 'phone',
+  });
+  jest
+    .spyOn(UIManager, 'hasViewManagerConfig')
+    .mockReturnValue(true)
+    .mockClear();
   changed = jest.fn();
   navigate = jest.fn();
   mounted = jest.fn();
@@ -45,6 +80,7 @@ function Scene() {
         <Text testID="draft" onPress={() => setDraft('编辑后的草稿')}>
           {draft}
         </Text>
+        <TaskSelectionLoading />
       </View>
     </DrawerPanBoundary>
   );
@@ -54,11 +90,13 @@ function Controlled({
   enabled = true,
   busy = false,
   swipeEnabled = true,
+  externalProgress,
 }: {
   initialOpen?: boolean;
   enabled?: boolean;
   busy?: boolean;
   swipeEnabled?: boolean;
+  externalProgress?: Reanimated.SharedValue<number>;
 }) {
   const [open, setOpen] = useState(initialOpen);
   return (
@@ -67,14 +105,18 @@ function Controlled({
       enabled={enabled}
       busy={busy}
       swipeEnabled={swipeEnabled}
+      externalProgress={externalProgress}
       onOpenChange={next => {
         changed(next);
         setOpen(next);
       }}
-      renderSidebar={({ active, close }) => (
+      renderSidebar={({ active, close, selectTask }) => (
         <View testID="sidebar-content" accessibilityElementsHidden={!active}>
           <Text testID="select-task" onPress={() => close(navigate)}>
-            选任务
+            打开设置
+          </Text>
+          <Text testID="pick-task" onPress={() => selectTask(navigate)}>
+            切换任务
           </Text>
         </View>
       )}
@@ -111,23 +153,11 @@ it('拖动对话浮层露出侧栏，点浮层收回，原对话和草稿保持�
   await act(async () =>
     tree.root.findByProps({ testID: 'draft' }).props.onPress(),
   );
-  expect(
-    tree.root.findAllByProps({ testID: 'conversation-surface-blur' }),
-  ).toHaveLength(0);
   await swipe(250);
   const surface = tree.root.findByProps({ testID: 'conversation-surface' });
   expect(StyleSheet.flatten(surface.props.style).transform).toContainEqual({
     scale: 0.9,
   });
-  expect(
-    tree.root.findAllByProps({ testID: 'conversation-surface-blur' }).length,
-  ).toBeGreaterThan(0);
-  const blur = tree.root.findAll(
-    node =>
-      node.props.testID === 'conversation-surface-blur' &&
-      node.props.animatedProps,
-  )[0];
-  expect(blur.props.animatedProps.intensity).toBe(0.1);
   expect(changed).toHaveBeenLastCalledWith(true);
   expect(
     tree.root.findByProps({ testID: 'conversation-sidebar' }).props
@@ -145,9 +175,6 @@ it('拖动对话浮层露出侧栏，点浮层收回，原对话和草稿保持�
     '编辑后的草稿',
   );
   expect(mounted).toHaveBeenCalledTimes(1);
-  expect(
-    tree.root.findAllByProps({ testID: 'conversation-surface-blur' }),
-  ).toHaveLength(0);
   expect(
     StyleSheet.flatten(
       tree.root.findByProps({ testID: 'conversation-surface' }).props.style,
@@ -212,7 +239,7 @@ it('不足阈值的拖动复位，失败的纵向手势不打开侧栏', async (
   });
   expect(changed).not.toHaveBeenCalled();
 });
-it('侧栏操作等待浮层回到原位再导航，只执行一次', async () => {
+it('设置等二级页面等待浮层回到原位再导航，只执行一次', async () => {
   mockReduced = false;
   let finish: (() => void) | undefined;
   jest
@@ -268,35 +295,304 @@ it('设备 sheet 打开时可暂停浮层手势并保持侧栏展开', async () 
   ).toBe('auto');
 });
 
-it('模糊随拖动单调指数增长，起点为零、终点封顶 10%，逆向拖动复用同一曲线', () => {
-  const amounts = [0, 0.25, 0.5, 0.75, 1].map(drawerBlurAmount);
-  expect(amounts[0]).toBe(0);
-  expect(amounts[4]).toBe(10);
-  expect(amounts[2]).toBeLessThan(5);
-  const deltas = amounts.slice(1).map((value, index) => value - amounts[index]);
+it.each([
+  ['iPhone', 'ios', 'phone', true],
+  ['iPad', 'ios', 'pad', false],
+  ['Android', 'android', undefined, false],
+  ['HarmonyOS', 'harmony', undefined, false],
+] as const)(
+  '%s 展开侧栏时应用对应的模糊或淡出效果',
+  async (_label, os, idiom, blur) => {
+    jest.replaceProperty(Platform, 'OS', os as typeof Platform.OS);
+    jest.spyOn(Platform, 'constants', 'get').mockReturnValue({
+      ...Platform.constants,
+      interfaceIdiom: idiom,
+    } as typeof Platform.constants);
+    const opacity = () =>
+      Number(
+        StyleSheet.flatten(
+          tree.root.findByProps({ testID: 'conversation-surface' }).props.style,
+        ).opacity,
+      );
+    await mount();
+    expect(
+      tree.root.findByProps({ testID: 'conversation-surface' }).props
+        .needsOffscreenAlphaCompositing,
+    ).toBe(!blur);
+    expect(opacity()).toBe(1);
+    await swipe(250);
+    expect(changed).toHaveBeenLastCalledWith(true);
+    expect(opacity()).toBeCloseTo(blur ? 1 : 0.3);
+    const hosts = tree.root.findAll(
+      node =>
+        typeof node.type === 'string' &&
+        node.props.testID === 'conversation-surface-blur' &&
+        node.props.animatedProps,
+    );
+    if (blur) {
+      expect(hosts).toHaveLength(1);
+      expect(hosts[0].props.animatedProps.intensity).toBeCloseTo(0.1);
+    } else {
+      expect(hosts).toHaveLength(0);
+      expect(UIManager.hasViewManagerConfig).not.toHaveBeenCalledWith(
+        'MonkeyConversationBlur',
+      );
+    }
+    const close = tree.root.findAll(
+      node =>
+        node.props.testID === 'conversation-surface-close' &&
+        typeof node.props.onPress === 'function',
+    )[0];
+    await act(async () => close.props.onPress());
+    expect(opacity()).toBe(1);
+    expect(changed).toHaveBeenLastCalledWith(false);
+  },
+);
+
+it('指数效果起点为零、终点为一，增加速度逐渐加快且边界钳制', () => {
+  const values = [0, 0.25, 0.5, 0.75, 1].map(drawerEffectProgress);
+  expect(values[0]).toBe(0);
+  expect(values[4]).toBe(1);
+  expect(values[2]).toBeLessThan(0.5);
+  const deltas = values.slice(1).map((value, index) => value - values[index]);
   deltas.forEach((value, index) => {
     expect(value).toBeGreaterThan(0);
     if (index > 0) expect(value).toBeGreaterThan(deltas[index - 1]);
   });
-  expect(drawerBlurAmount(-0.5)).toBe(0);
-  expect(drawerBlurAmount(1.5)).toBe(10);
+  expect(drawerEffectProgress(-0.5)).toBe(0);
+  expect(drawerEffectProgress(1.5)).toBe(1);
 });
 
-it('手势刚激活但尚未位移时，模糊原生强度与可见度都为零', async () => {
+it('iPhone 手势激活但尚未位移时原生模糊强度及可见度都为零', async () => {
   await mount();
   const pan = getByGestureTestId('conversation-drawer-pan') as PanGesture;
   await act(async () => pan.handlers.onStart?.({} as never));
-  const blur = tree.root.findAll(
+  const host = tree.root.findAll(
     node =>
       node.props.testID === 'conversation-surface-blur' &&
       node.props.animatedProps,
   )[0];
-  expect(blur.props.intensity).toBe(0);
-  expect(blur.props.animatedProps.intensity).toBe(0);
-  const frame = tree.root.findByProps({
-    testID: 'conversation-blur-visibility',
-  });
-  expect(StyleSheet.flatten(frame.props.style).opacity).toBe(0);
-  expect(drawerBlurAmount(0.001)).toBeGreaterThan(0);
-  expect(drawerBlurAmount(0.001)).toBeLessThan(0.01);
+  expect(host.props.intensity).toBe(0);
+  expect(host.props.animatedProps.intensity).toBe(0);
+  expect(
+    StyleSheet.flatten(
+      tree.root.findByProps({
+        testID: 'conversation-blur-visibility',
+      }).props.style,
+    ).opacity,
+  ).toBe(0);
 });
+
+it('iPhone 原生模糊不可用时仍可正常展开及收回侧栏', async () => {
+  jest.spyOn(UIManager, 'hasViewManagerConfig').mockReturnValue(false);
+  await mount();
+  await swipe(250);
+  expect(changed).toHaveBeenLastCalledWith(true);
+  expect(
+    tree.root.findAllByProps({ testID: 'conversation-surface-blur' }),
+  ).toHaveLength(0);
+  await swipe(-250);
+  expect(changed).toHaveBeenLastCalledWith(false);
+});
+
+it('独立 Surface 的抽屉进度可驱动对话淡出，不移动原生页面', async () => {
+  jest.replaceProperty(Platform, 'OS', 'harmony' as typeof Platform.OS);
+  const externalProgress = { value: 1 } as Reanimated.SharedValue<number>;
+  await mount({ enabled: false, externalProgress });
+  const style = StyleSheet.flatten(
+    tree.root.findByProps({ testID: 'conversation-surface' }).props.style,
+  );
+  expect(style.opacity).toBeCloseTo(0.3);
+  expect(style.transform).toContainEqual({ scale: 1 });
+  expect(changed).not.toHaveBeenCalled();
+  expect(
+    tree.root.findAllByProps({ testID: 'conversation-surface-blur' }),
+  ).toHaveLength(0);
+});
+
+it('switches tasks only after loading is painted, before closing, and ignores repeated taps', async () => {
+  mockReduced = false;
+  let finish: (() => void) | undefined;
+  const spring = jest
+    .spyOn(Reanimated, 'withSpring')
+    .mockImplementation((value, _config, callback) => {
+      finish = () => callback?.(true);
+      return value;
+    });
+  await mount({ initialOpen: true });
+  const press = () =>
+    tree.root.findByProps({ testID: 'pick-task' }).props.onPress();
+  await act(async () => {
+    press();
+    press();
+  });
+  const loading = tree.root.findByProps({
+    testID: 'conversation-task-loading',
+  });
+  expect(navigate).not.toHaveBeenCalled();
+  expect(spring).not.toHaveBeenCalled();
+  navigate.mockImplementation(() => {
+    expect(
+      tree.root.findByProps({ testID: 'conversation-task-loading' }),
+    ).toBeTruthy();
+    expect(spring).not.toHaveBeenCalled();
+  });
+  await act(async () => loading.props.onLayout());
+  expect(navigate).toHaveBeenCalledTimes(1);
+  expect(spring).toHaveBeenCalledWith(0, expect.anything(), expect.anything());
+  await act(async () => {
+    press();
+    loading.props.onLayout();
+  });
+  expect(navigate).toHaveBeenCalledTimes(1);
+  expect(
+    tree.root.findAllByProps({ testID: 'conversation-task-loading' }).length,
+  ).toBeGreaterThan(0);
+  await act(async () => finish?.());
+  expect(changed).toHaveBeenLastCalledWith(false);
+  expect(
+    tree.root.findAllByProps({ testID: 'conversation-task-loading' }),
+  ).toHaveLength(0);
+});
+
+it('cancels an unpainted task switch when leaving the conversation', async () => {
+  await mount({ initialOpen: true });
+  await act(async () =>
+    tree.root.findByProps({ testID: 'pick-task' }).props.onPress(),
+  );
+  const onLayout = tree.root.findByProps({
+    testID: 'conversation-task-loading',
+  }).props.onLayout;
+  await act(async () =>
+    tree.update(<Controlled initialOpen enabled={false} />),
+  );
+  await act(async () => onLayout());
+  expect(navigate).not.toHaveBeenCalled();
+  expect(
+    tree.root.findAllByProps({ testID: 'conversation-task-loading' }),
+  ).toHaveLength(0);
+});
+
+// The page is a separate React root just like Android's MonkeyNativePage Surface.
+// It cannot inherit the shell's React context or its native gesture arena.
+function WindowGeometry({ children }: { children: React.ReactNode }) {
+  return (
+    <SafeAreaFrameContext.Provider
+      value={{ x: 0, y: 0, width: 402, height: 874 }}
+    >
+      <SafeAreaInsetsContext.Provider
+        value={{ top: 48, bottom: 24, left: 0, right: 0 }}
+      >
+        <WindowSource />
+        {children}
+      </SafeAreaInsetsContext.Provider>
+    </SafeAreaFrameContext.Provider>
+  );
+}
+function WindowSource() {
+  useWindowSafeAreaSource();
+  return null;
+}
+function touch(x: number, y: number) {
+  const point = { id: 0, x, y, absoluteX: x, absoluteY: y };
+  return {
+    allTouches: [point],
+    changedTouches: [point],
+    numberOfTouches: 1,
+  } as never;
+}
+it.each([
+  [
+    'markdown-table-scroll',
+    '| 项目 | 说明 |\n| --- | --- |\n| A | 很长的表格内容 |',
+  ],
+  ['markdown-code-scroll', '```text\na very long line of source code\n```'],
+])(
+  '独立页面中的 %s 在边缘也优先接管触摸，普通消息仍可打开侧栏',
+  async (id, text) => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    await mount();
+    publishNativePage('tasks', { name: 'tasks' }, () => (
+      <Markdown text={text} />
+    ));
+    let page!: Renderer.ReactTestRenderer;
+    await act(async () => {
+      page = Renderer.create(
+        <WindowGeometry>
+          <NativePage pageKey="tasks" />
+        </WindowGeometry>,
+      );
+    });
+    try {
+      let detector = page.root.findAll(node => node.props.testID === id)[0]
+        .parent;
+      while (
+        detector &&
+        detector.props.gesture?.handlerName !== 'NativeViewGestureHandler'
+      )
+        detector = detector.parent;
+      expect(detector).not.toBeNull();
+      const child = detector!.props.gesture;
+      const pan = getByGestureTestId('conversation-drawer-pan') as PanGesture;
+      expect(child.config.enabled).toBe(true);
+      expect(child.config.blocksHandlers).toContain(pan.handlerTag);
+      // Do not eagerly activate the horizontal ScrollView and steal vertical drags.
+      expect(child.config.shouldActivateOnStart).not.toBe(true);
+      const manager = { activate: jest.fn(), fail: jest.fn() };
+      for (const dx of [200, -200]) {
+        manager.activate.mockClear();
+        manager.fail.mockClear();
+        await act(async () => {
+          // Nested native arenas may dispatch DOWN in either order.
+          if (dx > 0) {
+            pan.handlers.onTouchesDown?.(touch(100, 300), manager as never);
+            child.handlers.onTouchesDown?.(touch(100, 300), manager);
+          } else {
+            child.handlers.onTouchesDown?.(touch(100, 300), manager);
+            pan.handlers.onTouchesDown?.(touch(100, 300), manager as never);
+          }
+          pan.handlers.onTouchesMove?.(touch(100 + dx, 302), manager as never);
+        });
+        expect(manager.fail).toHaveBeenCalledTimes(1);
+        expect(manager.activate).not.toHaveBeenCalled();
+        expect(changed).not.toHaveBeenCalled();
+        await act(async () => {
+          if (dx > 0)
+            child.handlers.onTouchesUp?.(touch(100 + dx, 302), manager);
+          else
+            child.handlers.onTouchesCancelled?.(touch(100 + dx, 302), manager);
+        });
+      }
+      manager.fail.mockClear();
+      await act(async () => {
+        pan.handlers.onTouchesDown?.(touch(100, 300), manager as never);
+        pan.handlers.onTouchesMove?.(touch(300, 302), manager as never);
+      });
+      expect(manager.activate).toHaveBeenCalledTimes(1);
+      expect(manager.fail).not.toHaveBeenCalled();
+      manager.activate.mockClear();
+      await act(async () => {
+        pan.handlers.onTouchesDown?.(touch(100, 300), manager as never);
+        pan.handlers.onTouchesMove?.(touch(102, 400), manager as never);
+      });
+      expect(manager.activate).not.toHaveBeenCalled();
+      expect(manager.fail).toHaveBeenCalledTimes(1);
+      // Virtualization/navigation can remove a pressed table before UP arrives.
+      await act(async () =>
+        child.handlers.onTouchesDown?.(touch(100, 300), manager),
+      );
+      await act(async () => page.unmount());
+      manager.activate.mockClear();
+      manager.fail.mockClear();
+      await act(async () => {
+        pan.handlers.onTouchesDown?.(touch(100, 300), manager as never);
+        pan.handlers.onTouchesMove?.(touch(300, 302), manager as never);
+      });
+      expect(manager.activate).toHaveBeenCalledTimes(1);
+      expect(manager.fail).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => page.unmount());
+      clearNativePages();
+    }
+  },
+);

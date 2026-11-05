@@ -190,7 +190,8 @@ export function normalizeFileRef(raw: unknown): DeviceFileRef | undefined {
   const machineId = asString(record.machineId);
   const sessionId = asString(record.sessionId);
   const path = asString(record.path);
-  if (!serverId || !userId || !machineId || !sessionId || !path) return undefined;
+  if (!serverId || !userId || !machineId || !sessionId || !path)
+    return undefined;
   return { serverId, userId, machineId, sessionId, path };
 }
 
@@ -215,14 +216,17 @@ export function normalizeToolCall(id: string, raw: unknown): ToolCallDetail {
   const record = asRecord(raw) ?? {};
   const kind = asString(record.kind) ?? 'other';
   const name =
-    asString(record.name) ?? asString(record.title) ?? asString(record.kind) ?? id;
+    asString(record.name) ??
+    asString(record.title) ??
+    asString(record.kind) ??
+    id;
   const title = asString(record.title) ?? name;
   const output =
     typeof record.output === 'string'
       ? record.output
       : typeof record.rawOutput === 'string'
-        ? record.rawOutput
-        : contentText(record.content);
+      ? record.rawOutput
+      : contentText(record.content);
 
   const status = normalizeToolStatus(record.status);
   const detail: ToolCallDetail = {
@@ -234,6 +238,17 @@ export function normalizeToolCall(id: string, raw: unknown): ToolCallDetail {
   };
   if (record.input !== undefined) detail.input = record.input;
   else if (record.rawInput !== undefined) detail.input = record.rawInput;
+  const input = asRecord(detail.input);
+  const description =
+    asString(record.description) ?? asString(input?.description);
+  const summary =
+    asString(asRecord(record._meta)?.summary) ?? asString(record.summary);
+  if (description?.trim()) detail.description = description.trim();
+  if (summary?.trim()) detail.summary = summary.trim();
+  const startedAt = optionalTime(record.startedAt);
+  const endedAt = optionalTime(record.endedAt);
+  if (startedAt !== undefined) detail.startedAt = startedAt;
+  if (endedAt !== undefined) detail.endedAt = endedAt;
   if (output !== undefined) detail.output = output;
   // 失败与取消都标 isError，界面统一按红色状态处理
   if (record.isError === true || status === 'failed') detail.isError = true;
@@ -241,7 +256,9 @@ export function normalizeToolCall(id: string, raw: unknown): ToolCallDetail {
 }
 
 /** toolCalls 实测是对象；兼容数组形态（元素自带 id）。 */
-export function normalizeToolCalls(raw: unknown): Record<string, ToolCallDetail> {
+export function normalizeToolCalls(
+  raw: unknown,
+): Record<string, ToolCallDetail> {
   const result: Record<string, ToolCallDetail> = {};
   if (Array.isArray(raw)) {
     for (const item of raw) {
@@ -330,7 +347,8 @@ export function normalizeMessage(
   const at = messageTime(record.at) || messageTime(record.startedAt);
   const parts = normalizeParts(record.parts);
   const id =
-    asString(record.id) ?? `${fallbackKey}:${contentFingerprint(role, at, parts)}`;
+    asString(record.id) ??
+    `${fallbackKey}:${contentFingerprint(role, at, parts)}`;
   const message: ChatMessage = {
     id,
     role,

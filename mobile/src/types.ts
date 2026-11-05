@@ -152,6 +152,12 @@ export interface ToolCallDetail {
   kind: string;
   status: 'pending' | 'in_progress' | 'completed' | 'failed';
   input?: unknown;
+  /** Runtime-provided human description and completed-call summary. */
+  description?: string;
+  summary?: string;
+  /** Per-call runtime timestamps; absent in legacy records. */
+  startedAt?: number;
+  endedAt?: number;
   output?: string;
   isError?: boolean;
 }
@@ -176,6 +182,8 @@ export interface TurnUsage {
 
 /** 上下文压缩记录（compaction_update）。 */
 export interface CompactionInfo {
+  /** Only explicit live in_progress notifications are visible. Legacy events represent completed work. */
+  status?: 'in_progress' | 'completed';
   /** 引擎的压缩种类：manual / auto / context_overflow … */
   kind: string;
   tokensSaved?: number;

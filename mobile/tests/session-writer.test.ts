@@ -287,3 +287,39 @@ describe('SessionWriter.queueAdd', () => {
     expect('attachments' in calls[0].params).toBe(false);
   });
 });
+
+describe('SessionWriter.rename', () => {
+  it('与桌面端共用 rename 方法；提交去空白的标题并保留来源', async () => {
+    const { client, calls } = fakeClient({
+      title: '新标题',
+      titleSource: 'user',
+    });
+    const writer = new SessionWriter({ client });
+    expect(await writer.rename('s1', '  新标题  ')).toEqual({
+      title: '新标题',
+      titleSource: 'user',
+    });
+    expect(calls[0]).toEqual({
+      method: '_monkeyai/session/rename',
+      params: {
+        sessionId: 's1',
+        title: '新标题',
+        _meta: { operationId: expect.any(String) },
+      },
+    });
+  });
+  it('空字符串恢复自动标题；超长与无效返回不能当成保存成功', async () => {
+    const { client, calls } = fakeClient({
+      title: '自动标题',
+      titleSource: 'auto',
+    });
+    const writer = new SessionWriter({ client });
+    await writer.rename('s1', '');
+    expect(calls[0].params.title).toBe('');
+    await expect(writer.rename('s1', 'a'.repeat(121))).rejects.toThrow();
+    expect(calls).toHaveLength(1);
+    await expect(
+      new SessionWriter({ client: fakeClient({}).client }).rename('s1', '名称'),
+    ).rejects.toThrow();
+  });
+});

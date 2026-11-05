@@ -49,8 +49,7 @@ import {
   resetHomeScrollY,
 } from '../ui/home-scroll';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Icon } from '../ui/Icon';
-import { IconGlyph, type GlyphName } from '../ui/IconGlyph';
+import { Icon, type IconName } from '../ui/Icon';
 import { dockInset, type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 import type { SessionStatus, SessionSummary } from '../types';
@@ -162,14 +161,8 @@ interface StatusTone {
   background: string;
   /** 图标与状态点的颜色 */
   color: string;
-  /**
-   * 字形图标，来自 IconGlyph（字体），不是 Icon（View 几何）。
-   *
-   * 对勾与叉以前是手画的 View 拼线：两者宽度不一致（勾宽 0.72·size、
-   * 叉宽 0.62·size），并排时一个偏大一个偏小；换成同一套字体后
-   * 所有字形都画在同一个 24×24 网格里，视觉重量天然一致。
-   */
-  icon: GlyphName;
+  /** Shared Lucide icon for this task state. */
+  icon: IconName;
 }
 
 /**
@@ -187,8 +180,7 @@ function idleMarkBackground(theme: Theme): string {
  * 状态 → 方块样式。
  *
  * 对勾＝完成，叉＝中断/出错，实心圆＝还在跑，空心圆＝刚建出来还没跑过。
- * 四个字形都取自 Feather 子集（scripts/generate-icon-font.py），
- * 同一套 24×24 网格，粗细与视觉大小一致。
+ * 状态图标统一使用 Lucide 的 24×24 网格。
  */
 export function statusTone(status: SessionStatus, theme: Theme): StatusTone {
   switch (status) {
@@ -309,7 +301,7 @@ export function SessionRow({
         >
           <View style={[styles.pick, selected && styles.pickSelected]}>
             {selected ? (
-              <IconGlyph
+              <Icon
                 name="check"
                 size={11}
                 color={theme.color.primaryForeground}
@@ -320,7 +312,7 @@ export function SessionRow({
       ) : compact ? null : (
         /* 26×26 的状态方块：颜色区分优先级，图标只做形状补充 */
         <View style={[styles.mark, { backgroundColor: tone.background }]}>
-          <IconGlyph name={tone.icon} size={14} color={tone.color} />
+          <Icon name={tone.icon} size={14} color={tone.color} />
         </View>
       )}
 
@@ -851,7 +843,7 @@ export function SessionsScreen({
               <Text style={styles.emptyHintText}>
                 {embedded ? '点上方的' : '点下面的'}
               </Text>
-              <IconGlyph name="plus" size={12} color={theme.color.textMuted} />
+              <Icon name="plus" size={12} color={theme.color.textMuted} />
               <Text style={styles.emptyHintText}>新建任务</Text>
             </View>
           </View>

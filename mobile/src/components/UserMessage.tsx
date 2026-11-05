@@ -196,7 +196,7 @@ const makeStyles = (theme: Theme) =>
       paddingVertical: theme.space.sm,
     },
     text: {
-      ...theme.typography.body,
+      ...theme.typography.messageBody,
       // 主色底上的字必须走 primaryForeground：深色主题下主色是近白，写死白字会看不见
       color: theme.color.text,
     },

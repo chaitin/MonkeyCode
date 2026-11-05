@@ -68,7 +68,13 @@ class NativePageFragment : Fragment() {
   }
   override fun onResume() {
     super.onResume()
+    view?.let { androidx.core.view.ViewCompat.requestApplyInsets(it) }
     view?.post { if (!entering) markReady() }
+  }
+  override fun onHiddenChanged(hidden: Boolean) {
+    super.onHiddenChanged(hidden)
+    if (hidden) view?.findFocus()?.clearFocus()
+    else view?.let { androidx.core.view.ViewCompat.requestApplyInsets(it) }
   }
   override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, state: Bundle?): View {
     NativePageReadiness.ready.remove(pageKey)
@@ -93,7 +99,7 @@ class NativePageFragment : Fragment() {
       遮罩仍留在宿主里（NativePageHost.scrim）：它是独立一层，
       能单独淡入淡出，不会跟着面板一起滑动。
     */
-    return FrameLayout(requireContext()).apply {
+    return NativePageContainer(requireActivity()).apply {
       layoutParams = ViewGroup.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
       )
@@ -118,6 +124,8 @@ class NativePageHost(private val reactContext: ThemedReactContext) : FrameLayout
   // generateViewId 从 1 起步，会与 Fabric 的 rootTag 命中同一 ID。
   private val pageContainer = FrameLayout(reactContext).apply { id = nextContainerId++ }
   private val sheetContainer = FrameLayout(reactContext).apply { id = nextContainerId++ }
+  // A window-level sibling stays outside conversation transforms, blur and opacity.
+  private val sheetOverlay = FrameLayout(reactContext)
   /*
     弹层遮罩：夹在「页面层」和「弹层容器」之间。
 
@@ -151,8 +159,8 @@ class NativePageHost(private val reactContext: ThemedReactContext) : FrameLayout
   companion object { private var nextContainerId = 0x00F00000 }
   init {
     addView(pageContainer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-    addView(scrim, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-    addView(sheetContainer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+    sheetOverlay.addView(scrim, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+    sheetOverlay.addView(sheetContainer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
   }
 
 
@@ -173,10 +181,15 @@ class NativePageHost(private val reactContext: ThemedReactContext) : FrameLayout
   override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
     val w = right - left
     val h = bottom - top
-    listOf(pageContainer, scrim, sheetContainer).forEach { child ->
-      child.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY))
-      child.layout(0, 0, w, h)
-    }
+    pageContainer.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY))
+    pageContainer.layout(0, 0, w, h)
+  }
+  private fun attachSheetOverlay(activity: FragmentActivity) {
+    val decor = activity.window.decorView as ViewGroup
+    if (sheetOverlay.parent === decor) return
+    (sheetOverlay.parent as? ViewGroup)?.removeView(sheetOverlay)
+    decor.addView(sheetOverlay, ViewGroup.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+    androidx.core.view.ViewCompat.requestApplyInsets(sheetOverlay)
   }
   override fun requestLayout() {
     super.requestLayout()
@@ -193,6 +206,7 @@ class NativePageHost(private val reactContext: ThemedReactContext) : FrameLayout
     if (!isAttachedToWindow || disposed) return
     val raw = pending ?: return
     val activity = reactContext.currentActivity as? FragmentActivity ?: return
+    attachSheetOverlay(activity)
     val manager = activity.supportFragmentManager
     if (manager.isStateSaved) { postDelayed({ reconcile() }, 100); return }
     pending = null
@@ -250,7 +264,10 @@ class NativePageHost(private val reactContext: ThemedReactContext) : FrameLayout
   }
   fun dispose() {
     disposed = true
+    scrim.animate().cancel()
+    (sheetOverlay.parent as? ViewGroup)?.removeView(sheetOverlay)
     val activity = reactContext.currentActivity as? FragmentActivity ?: return
+    if (activity.supportFragmentManager.isDestroyed) return
     val transaction = activity.supportFragmentManager.beginTransaction()
     pages.forEach { transaction.remove(it.fragment) }
     pages.clear()

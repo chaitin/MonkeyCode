@@ -23,12 +23,13 @@
 
 ## 内容与平台特例
 
-- Markdown 一级标题复用 `title`，二级标题用 `subheading`（20 / 26，600），三级及以下用 `bodyHeading`（17 / 25，600）。标题只使用这三级，不按级别临时加减字号。
+- 对话内容使用原字号的 95%、原行高的 104%，由 `typography.ts` 在应用显示比例派生后计算并保留字号下限。`messageBody`（16.15 / 26，400）用于用户消息、Markdown 正文与列表标记；`messageTitle`（20.9 / 29.12，700）、`messageSubheading`（19 / 27.04，600）、`messageHeading`（16.15 / 26，600）对应 Markdown 三级标题；`messageTable`（13.3 / 20.8）用于正文表格及其测量层。Markdown 粗体及表头使用 `messageEmphasis`（700），保持普通正文的 400 字重；段落与列表通过留白加强层次。代码、输入、顶栏和设置继续使用原有语义角色。
+- `sidebarTaskTitle`（14.4 / 19.8）和 `sidebarTaskMeta`（10.8 / 16.2）用于侧栏任务名称、状态与时间。设备名、项目名、分组名和账号区使用原有角色。
 - `emphasis` 仅改变字重为 600；`monospace` 仅改变字体族；`inlineCode` 同时指定 0.9rem 的代码字号；`codeEmphasis` 同时改变二者。嵌套文字继承当前字号和行高，链接、选中、错误和禁用状态不得改变字号。
 - 代码行号与差异标记使用 `codeGutter`（12 / 21），与代码正文共用 21 的行高，避免行号与内容错位。
 - `terminalInput` 使用 0.9rem 的等宽字和系统自然行高，以保持单行终端输入居中。
 - `startupCaption`（10 / 14）只用于 iOS 原生启动页交接时的非交互提示，保持与原生资源一致，不用于产品页面。
-- 图标字体、头像首字母和模型图标占位首字属于装饰图形，按图形尺寸排版，不用于正文。它们是 lint 的三个明确例外。
+- 头像首字母和模型图标占位首字属于装饰图形，按图形尺寸排版，不用于正文，是 lint 的两个明确例外。通用图标使用 Lucide SVG，不参与文字字体度量。
 
 ## 约束
 
@@ -42,8 +43,8 @@
 
 ## 页面分类
 
-- **对话**：导航 `navigation`；用户与 Markdown 正文 `body`；过程状态与时间 `caption`；展开的思考文字 `description`；工具调用 `code`；输入 `input`。
-- **侧栏**：设备、项目和任务名称统一 `listTitle`，主机名叠加 `emphasis`；项目与普通任务分组用 `section`；任务状态和账号邮箱用 `caption`；搜索用 `inputCompact`；新建任务用 `label`。
+- **对话**：导航 `navigation`；用户与 Markdown 正文 `messageBody`，标题和表格使用对应的 `message*` 角色；过程状态与时间 `caption`；工具调用 `code`；输入 `input`。
+- **侧栏**：设备与项目名称使用 `listTitle`，主机名叠加 `emphasis`；任务名称 `sidebarTaskTitle`，任务状态与时间 `sidebarTaskMeta`；分组用 `section`，账号邮箱 `caption`，搜索 `inputCompact`，新建任务 `label`。
 - **设置与二级页**：导航 `navigation`；设置条目、模型名和账号名 `listTitle`；分组与字段标签 `section`；帮助说明 `description`；表单输入 `inputSingleLine`；保存与取消 `label`。
 - **设备与模型 sheet**：标题 `title`；说明 `description`；分组 `section`；名称 `listTitle`；状态、数量与来源 `caption`。
 - **工作区**：导航 `navigation`；文件名 `listTitle`；路径与代码 `code`；元信息 `caption`；终端使用等宽角色。

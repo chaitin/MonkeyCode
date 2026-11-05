@@ -1,10 +1,8 @@
 /** Sidebar underlay and a persistent, draggable conversation surface. */
 import React, {
-  createContext,
   useCallback,
   useContext,
   useEffect,
-  useId,
   useMemo,
   useRef,
   useState,
@@ -14,7 +12,6 @@ import {
   Gesture,
   GestureDetector,
   GestureHandlerRootView,
-  type PanGesture,
 } from 'react-native-gesture-handler';
 import Animated, {
   cancelAnimation,
@@ -22,28 +19,59 @@ import Animated, {
   useAnimatedStyle,
   useSharedValue,
   withSpring,
+  type SharedValue,
 } from 'react-native-reanimated';
 import { exitSelection } from '../store/selection';
 import { useMotionReduced } from '../ui/motion';
+import { drawerEffectProgress, drawerUsesBlur } from '../ui/drawer-motion';
+import { DrawerPanContext, useDrawerGestureSource } from '../ui/drawer-gesture';
 import { useTheme } from '../ui/ThemeProvider';
 import { HapticPressable } from '../ui/HapticPressable';
 import { ConversationBlur } from './ConversationBlur';
+import {
+  showTaskSelectionLoading,
+  hideTaskSelectionLoading,
+} from '../ui/task-selection';
 
-const DrawerPanContext = createContext<PanGesture | null>(null);
+let nextTouchOwner = 0;
 
-/** Editors and their controls keep their native touch behavior instead of dragging the page. */
+/** Editors and horizontal scrollers own their touch stream, even at scroll edges. */
 export function DrawerPanBoundary({
   children,
 }: {
   children: React.ReactElement;
 }) {
-  const drawerPan = useContext(DrawerPanContext);
+  const drawer = useContext(DrawerPanContext);
+  const [owner] = useState(() => ++nextTouchOwner);
+  const touchOwner = drawer?.touchOwner;
+  useEffect(
+    () => () => {
+      if (touchOwner?.value === owner) touchOwner.value = 0;
+    },
+    [touchOwner, owner],
+  );
   const native = useMemo(() => {
-    const gesture = Gesture.Native().enabled(drawerPan !== null);
-    return drawerPan
-      ? gesture.blocksExternalGesture(drawerPan).disallowInterruption(true)
-      : gesture;
-  }, [drawerPan]);
+    const gesture = Gesture.Native().enabled(drawer !== null);
+    if (!drawer) return gesture;
+    const { pan, touchOwner: ownership } = drawer;
+    const release = () => {
+      'worklet';
+      if (ownership.value === owner) ownership.value = 0;
+    };
+    return (
+      gesture
+        // Native pages may use a different RNGH arena. Claim on the UI thread
+        // before movement; do not depend solely on cross-arena failure relations.
+        .onTouchesDown(() => {
+          ownership.value = owner;
+        })
+        .onTouchesUp(release)
+        .onTouchesCancelled(release)
+        .onFinalize(release)
+        .blocksExternalGesture(pan)
+        .disallowInterruption(true)
+    );
+  }, [drawer, owner]);
   return <GestureDetector gesture={native}>{children}</GestureDetector>;
 }
 
@@ -59,6 +87,7 @@ export function drawerShouldOpen(
 interface DrawerContent {
   active: boolean;
   close(action?: () => void): void;
+  selectTask(action: () => void): void;
 }
 
 export function ConversationDrawer({
@@ -66,6 +95,7 @@ export function ConversationDrawer({
   enabled,
   busy = false,
   swipeEnabled = true,
+  externalProgress,
   onOpenChange,
   renderSidebar,
   children,
@@ -74,18 +104,26 @@ export function ConversationDrawer({
   enabled: boolean;
   busy?: boolean;
   swipeEnabled?: boolean;
+  /** Independent Surface drawers drive only the conversation fade. */
+  externalProgress?: SharedValue<number>;
   onOpenChange(open: boolean): void;
   renderSidebar(content: DrawerContent): React.ReactNode;
   children: React.ReactNode;
 }) {
   const theme = useTheme();
-  const blurSourceID = useId();
   const motionReduced = useMotionReduced();
+  const blurEnabled = drawerUsesBlur();
   const [width, setWidth] = useState(0);
   const panelWidth = Math.min(380, Math.max(0, width - 64));
   const [active, setActive] = useState(open && enabled);
+  const [switchingTask, setSwitchingTask] = useState(false);
+  const selectingTask = useRef(false);
+  const taskAction = useRef<(() => void) | undefined>(undefined);
   const progress = useSharedValue(open && enabled ? 1 : 0);
   const startProgress = useSharedValue(0);
+  const touchOwner = useSharedValue(0);
+  const touchOriginX = useSharedValue(0);
+  const touchOriginY = useSharedValue(0);
   const sidebarDrag = useSharedValue(false);
   const started = useSharedValue(false);
   const ended = useSharedValue(false);
@@ -99,6 +137,12 @@ export function ConversationDrawer({
   const finish = useCallback((nextOpen: boolean) => {
     if (!mounted.current) return;
     closing.current = false;
+    if (!nextOpen) {
+      selectingTask.current = false;
+      taskAction.current = undefined;
+      setSwitchingTask(false);
+      hideTaskSelectionLoading();
+    }
     setActive(nextOpen);
     options.current.onOpenChange(nextOpen);
     if (!nextOpen) {
@@ -141,12 +185,48 @@ export function ConversationDrawer({
   );
   const close = useCallback(
     (action?: () => void) => {
-      if (options.current.busy || closing.current) return;
+      if (options.current.busy || closing.current || selectingTask.current)
+        return;
       pendingAction.current = action;
       animate(false);
     },
     [animate],
   );
+  // Native onLayout acknowledges that the opaque loading layer is on screen.
+  // Only then select the destination and start returning the conversation.
+  const startTaskSwitch = useCallback(() => {
+    const action = taskAction.current;
+    if (!action) return;
+    taskAction.current = undefined;
+    if (!options.current.enabled || options.current.busy) {
+      selectingTask.current = false;
+      setSwitchingTask(false);
+      hideTaskSelectionLoading();
+      return;
+    }
+    action();
+    animate(false);
+  }, [animate]);
+
+  const selectTask = useCallback(
+    (action: () => void) => {
+      if (
+        !options.current.enabled ||
+        options.current.busy ||
+        closing.current ||
+        selectingTask.current
+      )
+        return;
+      selectingTask.current = true;
+      pendingAction.current = undefined;
+      taskAction.current = action;
+      Keyboard.dismiss();
+      setSwitchingTask(true);
+      showTaskSelectionLoading(startTaskSwitch);
+    },
+    [startTaskSwitch],
+  );
+
   const beginDrag = useCallback(() => {
     closing.current = false;
     pendingAction.current = undefined;
@@ -157,6 +237,10 @@ export function ConversationDrawer({
   useEffect(() => {
     if (!enabled) {
       pendingAction.current = undefined;
+      taskAction.current = undefined;
+      selectingTask.current = false;
+      setSwitchingTask(false);
+      hideTaskSelectionLoading();
       target.current = false;
       closing.current = false;
       cancelAnimation(progress);
@@ -170,6 +254,8 @@ export function ConversationDrawer({
     return () => {
       mounted.current = false;
       pendingAction.current = undefined;
+      taskAction.current = undefined;
+      hideTaskSelectionLoading();
       cancelAnimation(progress);
     };
   }, [progress]);
@@ -177,8 +263,39 @@ export function ConversationDrawer({
   const pan = useMemo(() => {
     const gesture = Gesture.Pan()
       .withTestId('conversation-drawer-pan')
-      .enabled(enabled && swipeEnabled && !busy && panelWidth > 0)
+      .enabled(
+        enabled && swipeEnabled && !busy && !switchingTask && panelWidth > 0,
+      )
       .maxPointers(1)
+      .manualActivation(true)
+      .onTouchesDown((event, manager) => {
+        const touch = event.allTouches[0];
+        if (!touch || event.numberOfTouches !== 1) {
+          manager.fail();
+          return;
+        }
+        touchOriginX.value = touch.absoluteX;
+        touchOriginY.value = touch.absoluteY;
+      })
+      .onTouchesMove((event, manager) => {
+        if (touchOwner.value) {
+          manager.fail();
+          return;
+        }
+        if (started.value) return;
+        const touch = event.allTouches[0];
+        if (!touch || event.numberOfTouches !== 1) {
+          manager.fail();
+          return;
+        }
+        const dx = touch.absoluteX - touchOriginX.value;
+        const dy = touch.absoluteY - touchOriginY.value;
+        if (Math.abs(dy) > 12 || (!open && dx < -12)) {
+          manager.fail();
+          return;
+        }
+        if (open ? Math.abs(dx) > 16 : dx > 16) manager.activate();
+      })
       .activeOffsetX(open ? [-16, 16] : 16)
       .failOffsetY([-12, 12])
       .onBegin(event => {
@@ -228,16 +345,25 @@ export function ConversationDrawer({
     open,
     panelWidth,
     progress,
+    touchOwner,
+    touchOriginX,
+    touchOriginY,
     startProgress,
     sidebarDrag,
     started,
     swipeEnabled,
+    switchingTask,
   ]);
+  const gestureScope = useDrawerGestureSource(pan, touchOwner);
+  const effectProgress = externalProgress ?? progress;
   const surfaceStyle = useAnimatedStyle(() => ({
     transform: [
       { translateX: progress.value * panelWidth },
       { scale: 1 - Math.max(0, Math.min(1, progress.value)) * 0.1 },
     ],
+    opacity: blurEnabled
+      ? 1
+      : 1 - drawerEffectProgress(effectProgress.value) * 0.7,
     shadowOpacity: progress.value * 0.18,
     elevation: progress.value * 12,
   }));
@@ -257,7 +383,7 @@ export function ConversationDrawer({
 
   return (
     <GestureHandlerRootView style={styles.root}>
-      <DrawerPanContext.Provider value={pan}>
+      <DrawerPanContext.Provider value={gestureScope}>
         <GestureDetector gesture={pan}>
           <View
             collapsable={false}
@@ -274,11 +400,13 @@ export function ConversationDrawer({
               }
               style={[styles.sidebar, { width: panelWidth }]}
             >
-              {renderSidebar({ active, close })}
+              {renderSidebar({ active, close, selectTask })}
             </View>
             <Animated.View
               testID="conversation-surface"
               collapsable={false}
+              // Fade the page as one layer; per-child alpha reveals covered text.
+              needsOffscreenAlphaCompositing={!blurEnabled}
               style={[styles.surface, surfaceStyle, corners]}
             >
               <Animated.View
@@ -290,7 +418,6 @@ export function ConversationDrawer({
                 ]}
               >
                 <View
-                  nativeID={blurSourceID}
                   collapsable={false}
                   style={styles.root}
                   pointerEvents={active ? 'none' : 'auto'}
@@ -306,14 +433,13 @@ export function ConversationDrawer({
                     testID="conversation-surface-close"
                     accessibilityRole="button"
                     accessibilityLabel="收起任务列表"
-                    disabled={busy}
+                    disabled={busy || switchingTask}
                     onPress={() => close()}
                     style={styles.scrimHit}
                   >
-                    <ConversationBlur
-                      progress={progress}
-                      sourceNativeID={blurSourceID}
-                    />
+                    {blurEnabled ? (
+                      <ConversationBlur progress={progress} />
+                    ) : null}
                   </HapticPressable>
                 ) : null}
               </Animated.View>

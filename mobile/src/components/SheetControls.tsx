@@ -1,7 +1,6 @@
 /** Shared sheet actions: a plain close glyph and a complete, centered selection mark. */
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
-import Svg, { Path } from 'react-native-svg';
 import { HapticPressable } from '../ui/HapticPressable';
 import { Icon } from '../ui/Icon';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
@@ -45,22 +44,12 @@ export function SheetSelectionIndicator({
       style={[themed.radio, selected && themed.selected]}
     >
       {selected ? (
-        <Svg
+        <Icon
+          name="check"
           testID={checkTestID}
-          accessible={false}
-          width={16}
-          height={16}
-          viewBox="0 0 24 24"
-          fill="none"
-        >
-          <Path
-            d="M5 12.5 9.5 17 19 7"
-            stroke={theme.color.primaryForeground}
-            strokeWidth={2.6}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </Svg>
+          size={16}
+          color={theme.color.primaryForeground}
+        />
       ) : null}
     </View>
   );

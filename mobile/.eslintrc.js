@@ -16,7 +16,6 @@ module.exports = {
         'src/ui/**/*.tsx',
       ],
       excludedFiles: [
-        'src/ui/IconGlyph.tsx',
         'src/components/Avatar.tsx',
         'src/components/ModelIcon.tsx',
       ],

@@ -8,6 +8,8 @@
 
 module.exports = {
   preset: 'react-native',
+  // Lucide's public React Native subpaths export ESM .mjs files.
+  transform: { '^.+\\.mjs$': 'babel-jest' },
   // 统一处理原生动画模块；没有它，任何 useNativeDriver 的动画都会在
   // 测试结束后把 Node 进程带崩（表现为进程退出，而不是测试失败）。
   setupFiles: [
@@ -25,7 +27,7 @@ module.exports = {
   //   node_modules/.pnpm/react-native@…/node_modules/react-native/…
   // 所以先排除 .pnpm（交给第二层判断），再在第二层 node_modules 后放行需要转译的包。
   transformIgnorePatterns: [
-    '(?:^|/)node_modules/(?!\\.pnpm)(?!(react-native|@react-native|@react-navigation|@react-native-community|@react-native-async-storage|react-native-get-random-values|react-native-keychain|react-native-safe-area-context|react-native-screens|react-native-is-edge-to-edge|react-freeze|heroui-native|react-native-reanimated|react-native-worklets|react-native-gesture-handler|react-native-svg)/)',
+    '(?:^|/)node_modules/(?!\\.pnpm)(?!(react-native|@react-native|@react-navigation|@react-native-community|@react-native-async-storage|react-native-get-random-values|react-native-keychain|react-native-safe-area-context|react-native-screens|react-native-is-edge-to-edge|react-freeze|heroui-native|react-native-reanimated|react-native-worklets|react-native-gesture-handler|react-native-svg|lucide-react-native)/)',
   ],
   testPathIgnorePatterns: [
     '/node_modules/',

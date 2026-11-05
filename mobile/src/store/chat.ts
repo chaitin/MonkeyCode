@@ -216,6 +216,28 @@ function ensureAssistant(messages: ChatMessage[]): {
   return { messages: [...messages, message], index: messages.length };
 }
 
+/** Only enrich existing calls named by runtime; never fabricate transcript rows. */
+export function applyToolSummary(
+  toolCalls: Record<string, ToolCallDetail>,
+  params: Record<string, unknown>,
+): Record<string, ToolCallDetail> {
+  const summary =
+    typeof params.summary === 'string' ? params.summary.trim() : '';
+  if (!summary || !Array.isArray(params.toolCallIds)) return toolCalls;
+  let next = toolCalls;
+  for (const id of params.toolCallIds) {
+    if (
+      typeof id !== 'string' ||
+      !Object.prototype.hasOwnProperty.call(toolCalls, id) ||
+      toolCalls[id].summary === summary
+    )
+      continue;
+    if (next === toolCalls) next = { ...toolCalls };
+    next[id] = { ...toolCalls[id], summary };
+  }
+  return next;
+}
+
 function hasToolPart(message: ChatMessage, toolCallId: string): boolean {
   return message.parts.some(
     part => part.type === 'tool_call' && part.toolCallId === toolCallId,
@@ -320,6 +342,15 @@ export function applySessionUpdate(
       const detail = normalizeToolCall(toolCallId, {
         ...toolCalls[toolCallId],
         ...record,
+        // Legacy live deltas omit the runtime start time; preserve first observed start.
+        startedAt: record.startedAt ?? toolCalls[toolCallId]?.startedAt ?? (record.status === 'in_progress' ? Date.now() : undefined),
+        // rawInput 更新必须替换旧的 input；不能被归一化后的旧字段遮住。
+        input: record.input ?? record.rawInput ?? toolCalls[toolCallId]?.input,
+        description:
+          record.description ??
+          (record.input !== undefined || record.rawInput !== undefined
+            ? undefined
+            : toolCalls[toolCallId]?.description),
         // update 里缺 title 时保留旧值，避免闪成 id
         title: record.title ?? toolCalls[toolCallId]?.title,
       });
@@ -361,6 +392,7 @@ export function applySessionUpdate(
     }
     case 'compaction_update': {
       const compaction: CompactionInfo = {
+        status: record.status === 'in_progress' ? 'in_progress' : 'completed',
         kind: typeof record.kind === 'string' ? record.kind : 'unknown',
       };
       if (typeof record.tokensSaved === 'number')
@@ -420,7 +452,9 @@ export function isLocalMessage(message: ChatMessage): boolean {
 /** 只取正文，过程与工具输出不参与「是不是同一条」的判断。 */
 function messageText(message: ChatMessage): string {
   return message.parts
-    .filter((part): part is { type: 'text'; text: string } => part.type === 'text')
+    .filter(
+      (part): part is { type: 'text'; text: string } => part.type === 'text',
+    )
     .map(part => part.text)
     .join('\n')
     .trim();
@@ -450,7 +484,10 @@ function supersedes(local: ChatMessage, settled: ChatMessage): boolean {
 
   const localTools = toolCallIds(local);
   const settledTools = toolCallIds(settled);
-  if (localTools.length > 0 && localTools.every(id => settledTools.includes(id))) {
+  if (
+    localTools.length > 0 &&
+    localTools.every(id => settledTools.includes(id))
+  ) {
     return true;
   }
 
@@ -677,7 +714,11 @@ function setScopedPending(
   sessionId: string,
   value: PendingInteraction | null,
 ): void {
-  setTaskAttention(interactionMachines.get(sessionId) ?? state.machineId ?? '', sessionId, value !== null);
+  setTaskAttention(
+    interactionMachines.get(sessionId) ?? state.machineId ?? '',
+    sessionId,
+    value !== null,
+  );
   if (!value) interactionMachines.delete(sessionId);
   scratchOf(sessionId).pendingInteraction = value;
   if (state.sessionId === sessionId) state.pendingInteraction = value;
@@ -694,7 +735,9 @@ function consumeQueuedChunk(sessionId: string, chunk: string): boolean {
   const item = scratchOf(sessionId);
   const text = chunk.trim();
   if (item.queued.length === 0 || !text) return false;
-  const index = item.queued.findIndex(entry => entry.text.trim().startsWith(text));
+  const index = item.queued.findIndex(entry =>
+    entry.text.trim().startsWith(text),
+  );
   if (index === -1) return false;
   item.queued = item.queued.filter((_, position) => position !== index);
   return true;
@@ -769,7 +812,10 @@ function armInteractionTimeout(
     const current = scratchOf(sessionId).pendingInteraction;
     // 期间已经答过或换成别的请求了，什么都不做
     if (!current || current.request.requestId !== request.requestId) return;
-    log.warn('交互超时未回答，兜底取消', { sessionId, requestId: request.requestId });
+    log.warn('交互超时未回答，兜底取消', {
+      sessionId,
+      requestId: request.requestId,
+    });
     setScopedPending(sessionId, null);
     try {
       client.respond(request.rpcId, { outcome: { outcome: 'cancelled' } });
@@ -802,6 +848,7 @@ function toError(error: unknown): ChatError {
  */
 function markCompleted(at: number = Date.now()): void {
   state.completedAt = at;
+  state.compaction = null;
 }
 
 function snapshot(): ChatSnapshot {
@@ -828,6 +875,34 @@ function snapshot(): ChatSnapshot {
     fromCache: state.fromCache,
     hasOlder: state.olderCursor !== null,
     error: state.error,
+  };
+}
+
+/** A new task must never render the previously bound task's messages or controls. */
+function emptyChatSnapshot(): ChatSnapshot {
+  return {
+    phase: 'idle',
+    linkReason: undefined,
+    sending: false,
+    queued: [],
+    pendingInteraction: null,
+    plan: [],
+    usage: null,
+    compaction: null,
+    completedAt: null,
+    updatedAt: null,
+    modelId: null,
+    configurationRevision: null,
+    messages: [],
+    toolCalls: {},
+    modes: null,
+    title: null,
+    status: 'idle',
+    loading: true,
+    loadingOlder: false,
+    fromCache: false,
+    hasOlder: false,
+    error: null,
   };
 }
 
@@ -1228,8 +1303,10 @@ export async function refreshSessionStatus(
     const nextStatus = normalizeChatStatus(found.status);
     if (nextStatus !== state.status) {
       // 从「运行中」落到一个结束态：这就是本轮完成的时刻
-      if (state.status === 'running' && nextStatus !== 'running') markCompleted();
+      if (state.status === 'running' && nextStatus !== 'running')
+        markCompleted();
       state.status = nextStatus;
+      if (nextStatus !== 'running') state.compaction = null;
       patchSessionSummary(sessionId, { status: nextStatus });
       changed = true;
     }
@@ -1261,7 +1338,9 @@ export function loadOlder(): Promise<void> {
   olderInflight = (async () => {
     const page = await runtime.service.older(sessionId, cursor);
     if (!bindingMatches(runtime.machineId, sessionId)) return;
-    state.messages = mergeMessages(state.messages, page.messages);
+    // A historical page may overlap the loaded edge. Preserve mounted message
+    // objects and any live updates that arrived while the older request was pending.
+    state.messages = mergeMessages(page.messages, state.messages);
     state.toolCalls = { ...page.toolCalls, ...state.toolCalls };
     state.olderCursor = page.olderCursor;
     archiveNow();
@@ -1272,8 +1351,10 @@ export function loadOlder(): Promise<void> {
       }
     })
     .finally(() => {
-      state.loadingOlder = false;
-      if (bindingMatches(runtime.machineId, sessionId)) emit();
+      if (bindingMatches(runtime.machineId, sessionId)) {
+        state.loadingOlder = false;
+        emit();
+      }
     });
 
   const done = olderInflight;
@@ -1398,9 +1479,14 @@ function subscribe(runtime: SessionRuntime, sessionId: string): () => void {
         log.info('通知 session/update', {
           kind: (update as { sessionUpdate?: string })?.sessionUpdate,
         });
-        if ((update as { sessionUpdate?: string })?.sessionUpdate === 'user_message_chunk') {
+        if (
+          (update as { sessionUpdate?: string })?.sessionUpdate ===
+          'user_message_chunk'
+        ) {
           // 排队的某一条开始跑了：撤掉输入框上方的占位
-          const chunk = textFromContent((update as { content?: unknown }).content);
+          const chunk = textFromContent(
+            (update as { content?: unknown }).content,
+          );
           if (consumeQueuedChunk(sessionId, chunk)) emit();
         }
         const result = applySessionUpdate(
@@ -1410,14 +1496,16 @@ function subscribe(runtime: SessionRuntime, sessionId: string): () => void {
         );
         state.messages = result.messages;
         state.toolCalls = result.toolCalls;
+        const updateKind = asRecord(update)?.sessionUpdate;
+        if (result.turnEnded || updateKind === 'agent_message_chunk' || updateKind === 'tool_call') state.compaction = null;
         if (result.plan) {
           log.info('任务清单已更新', { count: result.plan.length });
           state.plan = result.plan;
         }
         if (result.usage) state.usage = result.usage;
         if (result.compaction) {
-          log.info('上下文已压缩', result.compaction);
-          state.compaction = result.compaction;
+          log.info('上下文精简状态已更新', result.compaction);
+          state.compaction = result.compaction.status === 'in_progress' ? result.compaction : null;
         }
         if (result.currentModeId && state.modes) {
           state.modes = { ...state.modes, currentModeId: result.currentModeId };
@@ -1428,6 +1516,25 @@ function subscribe(runtime: SessionRuntime, sessionId: string): () => void {
             state.status = result.sessionInfo.status;
         }
         emit();
+      }),
+    ),
+  );
+
+  unsubscribers.push(
+    client.on(
+      '_monkeyai/session/tool_summary',
+      scoped(params => {
+        // Unlike legacy ACP deltas this notification always supplies its owner.
+        if (
+          params.sessionId !== sessionId ||
+          !bindingMatches(runtime.machineId, sessionId)
+        )
+          return;
+        const next = applyToolSummary(state.toolCalls, params);
+        if (next !== state.toolCalls) {
+          state.toolCalls = next;
+          emit();
+        }
       }),
     ),
   );
@@ -1476,12 +1583,17 @@ function subscribe(runtime: SessionRuntime, sessionId: string): () => void {
           // 通知里的「运行中 → 结束」是最权威的完成时刻，优先于轮询推断
           if (state.status === 'running' && next !== 'running') markCompleted();
           state.status = next;
+          if (next !== 'running') state.compaction = null;
           patchSessionSummary(sessionId, { status: next });
         }
         const title = params.title ?? nested.title;
-        if (typeof title === 'string' && title) {
+        if (typeof title === 'string') {
           state.title = title;
-          patchSessionSummary(sessionId, { title });
+          const source = params.titleSource ?? nested.titleSource;
+          patchSessionSummary(sessionId, {
+            title,
+            ...(typeof source === 'string' ? { titleSource: source } : {}),
+          });
         }
         // 模型可能在切换后通过状态通知回来；rev 用于下一次条件写入
         const model = params.model ?? nested.model;
@@ -1628,7 +1740,17 @@ export function useChat(
     thinking: { enabled: boolean; effort?: string } | null,
   ) => Promise<void>;
 } {
-  const [current, setCurrent] = useState<ChatSnapshot>(() => snapshot());
+  const [observed, setObserved] = useState(() => ({
+    machineId,
+    sessionId,
+    value: bindingMatches(machineId, sessionId)
+      ? snapshot()
+      : emptyChatSnapshot(),
+  }));
+  const current =
+    observed.machineId === machineId && observed.sessionId === sessionId
+      ? observed.value
+      : emptyChatSnapshot();
   const cwdRef = useRef<string | undefined>(cwd);
   cwdRef.current = cwd;
 
@@ -1638,7 +1760,10 @@ export function useChat(
     active = runtime;
     const unsubscribe = subscribe(runtime, sessionId);
 
-    const listener = () => setCurrent(snapshot());
+    const listener = () => {
+      if (bindingMatches(machineId, sessionId))
+        setObserved({ machineId, sessionId, value: snapshot() });
+    };
     listeners.add(listener);
     listener();
 
@@ -1776,7 +1901,9 @@ export function useChat(
         } catch (error) {
           log.error('排队失败', describeError(error));
           // 没排进去就不能在界面上装着排了
-          scratchItem.queued = scratchItem.queued.filter(item => item.id !== id);
+          scratchItem.queued = scratchItem.queued.filter(
+            item => item.id !== id,
+          );
           if (bindingMatches(runtime.machineId, sessionId)) {
             state.error = toError(error);
           }
@@ -2038,48 +2165,48 @@ export function useChat(
    * 远程必须带 expectedRevision：服务端用配置版本拒绝并发覆盖。
    * 版本冲突（configuration_conflict）时不自动重试 —— 界面应刷新状态后再操作。
    */
-/**
- * 带版本自愈的一次会话配置写入。
- *
- * 远程写 `session/model/set`、`session/thinking/set` 都必须带
- * `_meta.expectedRevision`，服务端用它拒绝并发覆盖。但 App 这边只有
- * `_monkeyai/session/state` 通知里才拿得到版本——历史会话重新打开时，
- * 那条通知往往不会重发，`configurationRevision` 就一直停在初始值 0。
- *
- * 真机症状：切换模型永远失败，报 "Invalid params"，真正原因藏在
- * `error.data` 里：`{ reason: 'configuration_conflict', configurationRevision: 6 }`。
- *
- * 服务端把当前版本放在错误数据里，等于告诉了我们正确答案，所以冲突时
- * 把它记下来再试一次。只重试一次：再失败说明有别的并发写入，
- * 交给用户手动重试比无限循环好。
- */
-async function writeWithRevision(
-  run: (revision: number) => Promise<void>,
-): Promise<void> {
-  try {
-    await run(state.configurationRevision);
-  } catch (error) {
-    const data = (error as { data?: unknown })?.data as
-      | { reason?: unknown; configurationRevision?: unknown }
-      | undefined;
-    const revision = data?.configurationRevision;
-    if (
-      data?.reason === 'configuration_conflict' &&
-      typeof revision === 'number' &&
-      Number.isSafeInteger(revision) &&
-      revision >= 0
-    ) {
-      log.info('配置版本冲突，按服务端返回的版本重试', {
-        from: state.configurationRevision,
-        to: revision,
-      });
-      state.configurationRevision = revision;
-      await run(revision);
-      return;
+  /**
+   * 带版本自愈的一次会话配置写入。
+   *
+   * 远程写 `session/model/set`、`session/thinking/set` 都必须带
+   * `_meta.expectedRevision`，服务端用它拒绝并发覆盖。但 App 这边只有
+   * `_monkeyai/session/state` 通知里才拿得到版本——历史会话重新打开时，
+   * 那条通知往往不会重发，`configurationRevision` 就一直停在初始值 0。
+   *
+   * 真机症状：切换模型永远失败，报 "Invalid params"，真正原因藏在
+   * `error.data` 里：`{ reason: 'configuration_conflict', configurationRevision: 6 }`。
+   *
+   * 服务端把当前版本放在错误数据里，等于告诉了我们正确答案，所以冲突时
+   * 把它记下来再试一次。只重试一次：再失败说明有别的并发写入，
+   * 交给用户手动重试比无限循环好。
+   */
+  async function writeWithRevision(
+    run: (revision: number) => Promise<void>,
+  ): Promise<void> {
+    try {
+      await run(state.configurationRevision);
+    } catch (error) {
+      const data = (error as { data?: unknown })?.data as
+        | { reason?: unknown; configurationRevision?: unknown }
+        | undefined;
+      const revision = data?.configurationRevision;
+      if (
+        data?.reason === 'configuration_conflict' &&
+        typeof revision === 'number' &&
+        Number.isSafeInteger(revision) &&
+        revision >= 0
+      ) {
+        log.info('配置版本冲突，按服务端返回的版本重试', {
+          from: state.configurationRevision,
+          to: revision,
+        });
+        state.configurationRevision = revision;
+        await run(revision);
+        return;
+      }
+      throw error;
     }
-    throw error;
   }
-}
 
   const selectModel = useCallback(
     async (modelId: string): Promise<void> => {
@@ -2231,6 +2358,30 @@ async function writeWithRevision(
     selectMode,
     selectThinking,
   };
+}
+
+/** Rename the captured task; a late response must never rename the next task. */
+export async function renameSessionTitle(
+  machineId: string,
+  sessionId: string,
+  title: string,
+): Promise<void> {
+  const runtime = acquireRuntime(machineId);
+  try {
+    await ensureConnected(runtime);
+    const result = await runtime.writer.rename(sessionId, title);
+    patchSessionSummary(
+      sessionId,
+      { ...result, titleSource: result.titleSource ?? null },
+      machineId,
+    );
+    if (bindingMatches(machineId, sessionId)) {
+      state.title = result.title;
+      emit();
+    }
+  } finally {
+    releaseRuntime(machineId);
+  }
 }
 
 /** 测试与调试用：清空状态与订阅登记。 */

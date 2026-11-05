@@ -1,6 +1,7 @@
 import React from 'react';
-import { Animated, Image, StyleSheet, UIManager } from 'react-native';
+import { Animated, StyleSheet, UIManager } from 'react-native';
 import Renderer, { act } from 'react-test-renderer';
+import Svg, { Stop } from 'react-native-svg';
 
 jest.mock('@react-native-community/blur', () => ({
   BlurView: (props: object) =>
@@ -19,8 +20,52 @@ import {
 } from '../src/components/HeaderBackdrop';
 import { ThemeProvider } from '../src/ui/ThemeProvider';
 import { HeaderEffectsContext } from '../src/ui/header-effects';
+import { ComposerBackdropFrame } from '../src/ui/app-design';
 
 describe('渐隐页头背景', () => {
+  it('输入区模糊按中间高度重新布局，底部始终固定且不叠加父层布局动画', async () => {
+    let tree!: Renderer.ReactTestRenderer;
+    let advance: ((height: number) => void) | undefined;
+    const timing = jest.spyOn(Animated, 'timing').mockImplementation(value => ({
+      start: () => {
+        advance = height => (value as Animated.Value).setValue(height);
+      },
+      stop: jest.fn(),
+      reset: jest.fn(),
+    }));
+    const view = (height: number) => (
+      <HeaderBackdrop
+        edge="bottom"
+        BottomFrame={ComposerBackdropFrame}
+        topInset={0}
+        navHeight={height}
+        fadeHeight={64}
+        fadeTopOffset={-64}
+      />
+    );
+    try {
+      await act(async () => {
+        tree = Renderer.create(view(260));
+      });
+      await act(async () => tree.update(view(100)));
+      const frame = tree.root
+        .findByType(ComposerBackdropFrame)
+        .findByType(Animated.View);
+      expect(frame.props.layout).toBeUndefined();
+      const style = StyleSheet.flatten(frame.props.style);
+      expect(style.bottom).toBe(0);
+      expect(style.transform).toBeUndefined();
+      expect(style.height.__getValue()).toBe(260);
+      for (const height of [220, 160, 100]) {
+        await act(async () => advance?.(height));
+        expect(style.height.__getValue()).toBe(height);
+      }
+    } finally {
+      await act(async () => tree?.unmount());
+      timing.mockRestore();
+    }
+  });
+
   it('底部输入区无需滚动即可模糊，渐隐从顶部进入且不拦截消息滚动', async () => {
     let tree!: Renderer.ReactTestRenderer;
     await act(async () => {
@@ -46,13 +91,8 @@ describe('渐隐页头背景', () => {
       expect(style.top).toBeUndefined();
       expect(style.height).toBe(100 + 64);
       const mask = tree.root.findByType('MockMask' as never).props.maskElement;
-      expect(mask.props.children[0].type).toBe(Image);
-      expect(
-        StyleSheet.flatten(mask.props.children[0].props.style).height,
-      ).toBe(64);
-      expect(
-        StyleSheet.flatten(mask.props.children[0].props.style).transform,
-      ).toEqual([{ scaleY: -1 }]);
+      expect(mask.props.children[0].props.height).toBe(64);
+      expect(mask.props.children[0].props.reverse).toBe(true);
       expect(
         tree.root.findAllByProps({ testID: 'header-accent-shadow' }),
       ).toHaveLength(0);
@@ -111,7 +151,7 @@ describe('渐隐页头背景', () => {
     });
     expect(
       tree.root
-        .findAllByType(Image)
+        .findAllByType(Svg)
         .filter(node => node.props.testID === 'header-accent-shadow'),
     ).toHaveLength(1);
     await act(async () => tree.update(view('clay')));
@@ -175,8 +215,18 @@ describe('渐隐页头背景', () => {
     const tint = tree.root.findByProps({ testID: 'header-background-tint' });
     const children = tint.props.children;
     expect(children[0].props.style.backgroundColor).toBeTruthy();
-    expect(StyleSheet.flatten(children[1].props.style).tintColor).toBe(
+    expect(children[1].props.color).toBe(
       children[0].props.style.backgroundColor,
+    );
+    const stops = tree.root
+      .findByProps({ testID: 'header-color-fade' })
+      .findAllByType(Stop);
+    expect(stops[0].props.stopOpacity).toBe(1);
+    expect(stops.at(-1)!.props.stopOpacity).toBe(0);
+    stops.forEach(stop =>
+      expect(stop.props.stopColor).toBe(
+        children[0].props.style.backgroundColor,
+      ),
     );
     await act(async () => tree.unmount());
   });
@@ -210,7 +260,7 @@ describe('渐隐页头背景', () => {
     });
     expect(
       tree.root
-        .findAllByType(Image)
+        .findAllByType(Svg)
         .filter(node => node.props.testID === 'header-accent-shadow'),
     ).toHaveLength(1);
     expect(
@@ -268,8 +318,8 @@ describe('渐隐页头背景', () => {
     // 24 + 56 - 16 + 24 = 88：只比导航行底多 8dp
     expect(style.height).toBe(24 + 56 + 8);
     const fade = tree.root
-      .findAllByType(Image)
-      .find(node => StyleSheet.flatten(node.props.style)?.width === '100%');
+      .findAllByType(Svg)
+      .find(node => node.props.testID === 'header-color-fade');
     expect(StyleSheet.flatten(fade!.props.style).height).toBe(24);
     await act(async () => tree.unmount());
   });

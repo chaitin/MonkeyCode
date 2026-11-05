@@ -18,12 +18,14 @@ import {
   AppState,
   BackHandler,
   Keyboard,
+  NativeModules,
   Platform,
   StatusBar,
   StyleSheet,
   View,
 } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { useSharedValue } from 'react-native-reanimated';
 
 import { auth } from './src/auth/session';
 import { IS_PROD_BUILD } from './src/build';
@@ -95,7 +97,9 @@ import { exitSelection, useSessionSelection } from './src/store/selection';
 import { loadUI, useUI } from './src/store/ui';
 import type { PendingAttachment } from './src/upload/attachments';
 import { ThemeProvider, useTheme } from './src/ui/ThemeProvider';
-import { keyboardInset, useKeyboardHeight } from './src/ui/keyboard';
+import { useKeyboardHeight } from './src/ui/keyboard';
+import { appKeyboardInset } from './src/ui/native-page-inset';
+import { useWindowSafeAreaSource } from './src/ui/window-safe-area';
 import {
   applySystemBarTheme,
   systemStatusBarProps,
@@ -343,6 +347,13 @@ function AppShell({
   const [splash, setSplash] = useState<'on' | 'leaving' | 'off'>('on');
   const [accountMenu, setAccountMenu] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const fallbackDrawerProgress = useSharedValue(0);
+  const syncFallbackDrawerProgress = useCallback(
+    (progress: number) => {
+      fallbackDrawerProgress.value = progress;
+    },
+    [fallbackDrawerProgress],
+  );
   const [taskFormKey, setTaskFormKey] = useState(0);
   const openTasks = useCallback(() => {
     Keyboard.dismiss();
@@ -474,6 +485,7 @@ function AppShell({
       current.name === next.name &&
       JSON.stringify(current) === JSON.stringify(next);
     if (same) return;
+    if (next.name !== 'sheet') Keyboard.dismiss();
 
     // 新建草稿由显式「新建任务」、创建成功或账号/设备切换清理；普通导航不清空。
     routeRef.current = next;
@@ -1118,6 +1130,9 @@ function AppShell({
               }))
             }
             onCreated={openCreatedSession}
+            onOpenSession={(sessionId, cwd, title) =>
+              setRoute({ name: 'chat', sessionId, cwd, title })
+            }
           />
         );
       }
@@ -1186,9 +1201,10 @@ function AppShell({
       case 'chat':
         return (
           <ChatScreen
-            key={`chat:${currentMachineId ?? ''}:${r.sessionId}`}
+            key={`chat:${currentMachineId ?? ''}`}
             machineId={currentMachineId ?? ''}
             sessionId={r.sessionId}
+            active={route.name === 'chat' && route.sessionId === r.sessionId}
             serverUrl={session?.serverUrl}
             cwd={r.cwd}
             initialTitle={r.title}
@@ -1388,12 +1404,19 @@ function AppShell({
    *
    * edge-to-edge 下 `adjustResize` 不生效，必须自己消费 IME insets，
    * 否则输入框会被键盘盖住（真机实测：点输入框后一个字都看不见）。
-   * 补在根容器上而不是各个输入框上：登录、新建任务、终端、对话四处的
-   * 输入框位置各不相同，逐页处理漏一个就是一整页不可用。
+   * Android 原生页面由各自的 NativePageContainer 处理，根只避让侧栏搜索。
+   * 旧导航和鸿蒙仍使用根容器/独立 Surface 的 JS 键盘让位。
    */
+  // Publish the untransformed window geometry to independent native page roots.
+  useWindowSafeAreaSource();
   const keyboard = useKeyboardHeight();
   // 已经是「从屏幕底到键盘顶」的整段距离（含导航栏），不再减安全区
-  const keyboardPad = keyboardInset(keyboard);
+  const keyboardPad = appKeyboardInset(
+    Platform.OS,
+    keyboard,
+    NativeModules.NativePageTrial?.enabled === true,
+    drawerOpen,
+  );
 
   /*
     根容器只让键盘，不再统一让出系统导航栏。
@@ -1428,6 +1451,11 @@ function AppShell({
       <StatusBar {...systemStatusBarProps(darkStatusBar, theme.color.bg)} />
 
       <ConversationDrawer
+        externalProgress={
+          (Platform.OS as string) === 'harmony'
+            ? fallbackDrawerProgress
+            : undefined
+        }
         open={drawerOpen && (Platform.OS as string) !== 'harmony'}
         enabled={
           Boolean(session) &&
@@ -1438,7 +1466,7 @@ function AppShell({
         busy={bulkBusy}
         swipeEnabled={!selection.active && route.name !== 'sheet'}
         onOpenChange={setDrawerOpen}
-        renderSidebar={({ active, close }) =>
+        renderSidebar={({ active, close, selectTask }) =>
           session && (Platform.OS as string) !== 'harmony' ? (
             <TaskSidebar
               visible={active}
@@ -1461,6 +1489,7 @@ function AppShell({
               createDisabledHint={OFFLINE_READ_ONLY_HINT}
               busy={bulkBusy}
               onNavigate={close}
+              onSelectTask={selectTask}
               onOpenSession={(sessionId, cwd, title) =>
                 setRoute({ name: 'chat', sessionId, cwd, title })
               }
@@ -1509,6 +1538,7 @@ function AppShell({
       {session && (Platform.OS as string) === 'harmony' ? (
         <TaskDrawer
           visible={drawerOpen}
+          onProgressChange={syncFallbackDrawerProgress}
           session={session}
           machineId={currentMachineId ?? ''}
           deviceLabel={currentDevice?.displayName || '选择执行设备'}

@@ -636,9 +636,9 @@ node tests/manual/probe-acp.mjs
 35. **`/api/v1/me` 有头像，但只有部分账号有**。响应里是下划线风格的 `avatar_url`（例如 `https://auth.chaitin.net/avatar/<hash>?l=<ts>`），走 SSO 的账号才有，自建服务器上的本地账号不返回这个字段。文档里列的是 `{id,name,email,role,status,joined_at,last_login_at}`，漏了它——照文档实现就会以为「没有头像可用」。
 36. **老凭据不会自己长出 `avatarUrl`**。头像字段是后加的，升级前登录的会话里没有它，界面会一直显示姓名首字。要在 `restore()` 之后后台补一次 `/me`（`refreshProfile`），把姓名/邮箱/头像同步进会话并落盘；不能阻塞冷启动，失败要静默忽略。判断「资料是否变化」时把 `avatarUrl` 也算进去，但**覆盖时用 `undefined` 而不是「有值才写」**——头像可能是被用户主动删掉的。
 
-37. **图标字体要自己改名，不能直接用 Feather 的族名**。子集出来的 ttf 若保留 `Feather`，用户在设备上装过 Feather（设计工具、其他 App 都可能带）时系统会优先选已安装那份，字形表与我们的码点对不上，界面上就是错的图标或豆腐块。`scripts/generate-icon-font.py` 会把 name 表的族名/全名/PostScript 名统一改成 `MonkeyIcon`，三端注册也都用这个名字。
-38. **鸿蒙的自定义字体只能经 `<Text>` 生效**。`fontResourceByFontFamily` 注册后，ArkUI 的限制是字体只作用于 `Text` 组件，`View` 上的 `fontFamily` 不起作用。图标组件正是用 `Text` 渲染字形的，所以这条路可行；但不要把图标塞进 `Image` 或自绘 Canvas，那条路在鸿蒙上走不通。
-39. **iOS 加字体要改三处**，只改一处都会失败：文件放进 bundle（`project.pbxproj` 的 Resources 阶段）、`Info.plist` 的 `UIAppFonts` 登记、字体名与 JS 里写的 `fontFamily` 一致。漏掉 pbxproj 那步时 Xcode 编译通过，运行时字体不存在，图标全是豆腐块，且没有任何报错。
+37. **通用操作图标统一使用 Lucide SVG**。`src/ui/Icon.tsx` 是唯一入口，替代原来的 View 几何与图标字体；设备系统与模型品牌图标独立保留。图标颜色读取当前主题，尺寸跟随应用显示比例，无障碍标签由图标或外层操作按语义提供。
+38. **鸿蒙图标复用现有 SVG 适配**。Lucide 使用 `react-native-svg`，由现有 Metro / RNOH 配置解析到鸿蒙实现；不再通过 `fontResourceByFontFamily` 注册图标字体。
+39. **Metro 要逐个导入 Lucide 图标**。使用公开的 `lucide-react-native/icons/<name>` 子路径，避免通过整库入口拉入所有图标。HeroUI 的图标槽位通过 children 使用同一组件，保留搜索、清空和列表项原有行为。
 
 ---
 

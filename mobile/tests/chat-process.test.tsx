@@ -1,8 +1,8 @@
 /**
  * [INPUT]: 依赖 AssistantMessage 的聚合纯函数与渲染、ToolCallCard、Clipboard 与 toast。
- * [OUTPUT]: 覆盖「连续 thought + tool_call 聚合成一条折叠行」的规则、耗时展示、消息底部操作行。
- * [POS]: 对话过程折叠的回归；收起时不能泄露思考原文与工具行，展开后必须按顺序出现。
- * [PROTOCOL]: 聚合规则见 docs/IMPLEMENTATION-PLAN.md 13.3 的「消息渲染规则」。
+ * [OUTPUT]: 覆盖实时过程分组、历史中途正文折叠与顺序、切换轮次重新收起、耗时与操作行。
+ * [POS]: 对话过程折叠的回归；thought 始终隐藏，展开后正文与工具按顺序出现。
+ * [PROTOCOL]: 聚合与最终正文推断见 docs/UI-COMPOSITION.md「对话轮次与执行过程」。
  */
 
 import React from 'react';
@@ -13,18 +13,17 @@ import {
   MESSAGE_LAYOUT_TRANSITION,
 } from '../src/ui/message-motion';
 import * as Motion from '../src/ui/motion';
-import { Clipboard, StyleSheet } from 'react-native';
+import { Clipboard, ScrollView, StyleSheet } from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
 
 import AssistantMessage, {
-  THOUGHT_MAX_LINES,
   groupParts,
+  groupProcessEntries,
+  splitProcessEntries,
   shortDuration,
-  thoughtLineHeight,
 } from '../src/components/AssistantMessage';
 import ToolCallCard from '../src/components/ToolCallCard';
 import type { ChatMessage, MessagePart, ToolCallDetail } from '../src/types';
-import { makeTheme } from '../src/ui/theme';
 import { showToast } from '../src/ui/toast';
 
 // jest.mock 会被 babel 提升到 import 之前，下面取到的是 mock 实现
@@ -162,7 +161,51 @@ function processMessage(): ChatMessage {
 /* ---------------- 聚合规则 ---------------- */
 
 describe('groupParts', () => {
-  it('相邻的 thought / tool_call 归入同一组', () => {
+  it('历史轮次保留最后一个非空正文，其他正文与工具折叠且 thought 始终隐藏', () => {
+    const segments = groupParts([
+      { type: 'text', text: '先查看文件' },
+      { type: 'thought', text: '需要定位入口' },
+      { type: 'tool_call', toolCallId: 'call-1' },
+      { type: 'text', text: '已经定位，继续验证' },
+      { type: 'tool_call', toolCallId: 'call-2' },
+      { type: 'text', text: '已修复' },
+      { type: 'text', text: '  ' },
+    ]);
+    expect(segments[0]).toMatchObject({
+      kind: 'process',
+      entries: [
+        { kind: 'message', text: '先查看文件' },
+        { kind: 'tool', toolCallId: 'call-1' },
+        { kind: 'message', text: '已经定位，继续验证' },
+        { kind: 'tool', toolCallId: 'call-2' },
+      ],
+    });
+    expect(segments.filter(segment => segment.kind === 'part')).toEqual([
+      { kind: 'part', key: 'part-5', part: { type: 'text', text: '已修复' } },
+    ]);
+  });
+
+  it('保留错误与附件，隐藏压缩记录，不把失败前正文当最终响应', () => {
+    const segments = groupParts([
+      { type: 'text', text: '正在处理' },
+      { type: 'file', name: '结果.txt', uri: 'file:///结果.txt' },
+      { type: 'compaction', kind: 'auto' },
+      { type: 'error', reason: '执行失败' },
+    ]);
+    expect(segments[0]).toMatchObject({
+      kind: 'process',
+      entries: [{ kind: 'message', text: '正在处理' }],
+    });
+    expect(
+      segments
+        .slice(1)
+        .map(segment =>
+          segment.kind === 'part' ? segment.part.type : segment.kind,
+        ),
+    ).toEqual(['file', 'error']);
+  });
+
+  it('忽略 thought，仅将工具调用归入同一组', () => {
     const parts: MessagePart[] = [
       { type: 'thought', text: '想' },
       { type: 'tool_call', toolCallId: 'c1' },
@@ -174,34 +217,46 @@ describe('groupParts', () => {
     expect(segments[0]).toMatchObject({
       kind: 'process',
       entries: [
-        { kind: 'thought', text: '想' },
         { kind: 'tool', toolCallId: 'c1' },
-        { kind: 'thought', text: '再想' },
         { kind: 'tool', toolCallId: 'c2' },
       ],
     });
   });
 
-  it('遇到 text 就切断，前后各自成组', () => {
+  it('中途正文和前后工具属于同一个外层执行过程，内层工具卡片按正文切开', () => {
     const parts: MessagePart[] = [
       { type: 'thought', text: '前' },
+      { type: 'tool_call', toolCallId: 'c0' },
       { type: 'text', text: '正文' },
       { type: 'tool_call', toolCallId: 'c1' },
     ];
     const segments = groupParts(parts);
-    expect(segments.map(segment => segment.kind)).toEqual([
-      'process',
-      'part',
-      'process',
+    expect(segments).toHaveLength(1);
+    const process = segments[0];
+    expect(process.kind).toBe('process');
+    if (process.kind !== 'process') throw new Error('missing process');
+    expect(splitProcessEntries(process.entries)).toEqual([
+      {
+        kind: 'tools',
+        key: 'tools-c0',
+        entries: [{ kind: 'tool', toolCallId: 'c0' }],
+      },
+      { kind: 'message', key: 'message-1', text: '正文' },
+      {
+        kind: 'tools',
+        key: 'tools-c1',
+        entries: [{ kind: 'tool', toolCallId: 'c1' }],
+      },
     ]);
-    expect(segments[1]).toMatchObject({ kind: 'part', part: { type: 'text' } });
   });
 
   it('file / compaction / error 也切断聚合', () => {
     const parts: MessagePart[] = [
       { type: 'thought', text: '想' },
+      { type: 'tool_call', toolCallId: 'c0' },
       { type: 'file', name: 'a.png', uri: 'file:///a.png' },
       { type: 'thought', text: '接着想' },
+      { type: 'tool_call', toolCallId: 'c1' },
       { type: 'error', reason: '超时' },
     ];
     const segments = groupParts(parts);
@@ -248,21 +303,98 @@ describe('groupParts', () => {
 /* ---------------- 折叠块 ---------------- */
 
 describe('过程折叠块', () => {
-  it('默认收起：只剩一行「已思考并调用 N 个工具」', () => {
+  it('历史轮次默认只显示执行过程和最终正文，展开恢复中途内容的顺序', () => {
+    const message = processMessage();
+    message.parts = [
+      { type: 'text', text: '先查看代码' },
+      { type: 'thought', text: '入口可能有问题' },
+      { type: 'tool_call', toolCallId: 'call-1' },
+      { type: 'text', text: '接着检查测试' },
+      { type: 'tool_call', toolCallId: 'missing-call' },
+      { type: 'text', text: '找到原因了。' },
+    ];
+    const rendered = render(
+      <AssistantMessage
+        message={message}
+        toolCalls={toolCalls}
+        collapseIntermediate
+      />,
+    );
+    expect(texts(rendered)).toContain('执行过程');
+    expect(texts(rendered)).toContain('找到原因了。');
+    expect(texts(rendered)).not.toContain('先查看代码');
+    expect(texts(rendered)).not.toContain('工具调用 missing-call');
+    press(rendered, 'process-toggle');
+    const firstBatch = rendered.root.findAll(
+      node =>
+        node.props.testID === 'tool-batch-toggle' &&
+        typeof node.props.onPress === 'function',
+    )[0];
+    ReactTestRenderer.act(() => firstBatch.props.onPress());
+    const all = texts(rendered);
+    const ordered = [
+      '先查看代码',
+      '读取了 src/shared/auth/useRequireAuth.ts',
+      '接着检查测试',
+      '工具调用 missing-call',
+      '找到原因了。',
+    ];
+    expect(all).not.toContain('入口可能有问题');
+    ordered.forEach(text => expect(all).toContain(text));
+    for (let index = 1; index < ordered.length; index += 1) {
+      expect(all.indexOf(ordered[index - 1])).toBeLessThan(
+        all.indexOf(ordered[index]),
+      );
+    }
+  });
+
+  it('最新轮次结束或变成历史时重新收起已展开的过程，之后仍可手动展开', () => {
+    const message = processMessage();
+    const element = (collapseIntermediate: boolean) => (
+      <SettingsScope>
+        <AssistantMessage
+          message={message}
+          toolCalls={toolCalls}
+          collapseIntermediate={collapseIntermediate}
+        />
+      </SettingsScope>
+    );
+    let rendered!: ReactTestRenderer.ReactTestRenderer;
+    ReactTestRenderer.act(() => {
+      rendered = ReactTestRenderer.create(element(false));
+    });
+    tree = rendered;
+    press(rendered, 'process-toggle');
+    expect(texts(rendered)).toContain(
+      '读取了 src/shared/auth/useRequireAuth.ts',
+    );
+    ReactTestRenderer.act(() => rendered.update(element(true)));
+    expect(texts(rendered)).toContain('执行过程');
+    expect(texts(rendered)).not.toContain(
+      '读取了 src/shared/auth/useRequireAuth.ts',
+    );
+    press(rendered, 'process-toggle');
+    expect(texts(rendered)).toContain(
+      '读取了 src/shared/auth/useRequireAuth.ts',
+    );
+    expect(texts(rendered)).not.toContain('先定位重定向来源。');
+  });
+
+  it('默认收起外层，只显示执行过程与最终正文，不显示思考摘要', () => {
     const rendered = render(
       <AssistantMessage message={processMessage()} toolCalls={toolCalls} />,
     );
     const all = texts(rendered);
 
-    expect(all).toEqual(
-      expect.arrayContaining(['已思考并调用 2 个工具', '找到原因了。']),
-    );
+    expect(all).toEqual(expect.arrayContaining(['执行过程', '找到原因了。']));
     // 思考原文与工具行都藏起来
     expect(all).not.toEqual(expect.arrayContaining(['先定位重定向来源。']));
-    expect(all).not.toEqual(expect.arrayContaining(['read_file']));
+    expect(all).not.toEqual(
+      expect.arrayContaining(['读取了 src/shared/auth/useRequireAuth.ts']),
+    );
   });
 
-  it('展开后先出现思考正文，再出现工具行', () => {
+  it('展开后显示工具行，思考原文仍隐藏', () => {
     const rendered = render(
       <AssistantMessage message={processMessage()} toolCalls={toolCalls} />,
     );
@@ -271,25 +403,19 @@ describe('过程折叠块', () => {
     const all = texts(rendered);
     expect(all).toEqual(
       expect.arrayContaining([
-        '先定位重定向来源。',
-        '拦截器里没有清 token。',
-        'read_file',
+        '读取了 src/shared/auth/useRequireAuth.ts',
         'run_tests',
-        '完成',
-        '运行中',
       ]),
     );
-    // 思考在工具之前
-    expect(all.indexOf('先定位重定向来源。')).toBeLessThan(
-      all.indexOf('read_file'),
-    );
+    expect(all).not.toContain('先定位重定向来源。');
+    expect(all).not.toContain('拦截器里没有清 token。');
   });
 
-  it('收起时显示耗时，按消息起止估算', () => {
+  it('不再把整条消息的耗时当作工具耗时', () => {
     const rendered = render(
       <AssistantMessage message={processMessage()} toolCalls={toolCalls} />,
     );
-    expect(texts(rendered)).toEqual(expect.arrayContaining(['38s']));
+    expect(texts(rendered)).not.toContain('38s');
   });
 
   it('没有时间戳时不显示耗时', () => {
@@ -297,20 +423,22 @@ describe('过程折叠块', () => {
       id: 'a2',
       role: 'assistant',
       at: 0,
-      parts: [{ type: 'thought', text: '想' }],
+      parts: [{ type: 'tool_call', toolCallId: 'call-1' }],
     };
     const rendered = render(
       <AssistantMessage message={message} toolCalls={{}} />,
     );
     const all = texts(rendered);
-    expect(all).toEqual(expect.arrayContaining(['已思考']));
+    expect(all).toEqual(expect.arrayContaining(['执行过程']));
     expect(all.filter(text => /^\d+s$/.test(text))).toHaveLength(0);
   });
 
-  it('详情缺失的工具行在收起时也可见，不静默丢调用', () => {
+  it('详情缺失的工具仍计入操作数，展开后保留占位', () => {
     const rendered = render(
       <AssistantMessage message={processMessage()} toolCalls={{}} />,
     );
+    expect(texts(rendered)).toContain('执行过程');
+    press(rendered, 'process-toggle');
     expect(texts(rendered)).toEqual(
       expect.arrayContaining(['工具调用 call-1', '工具调用 call-2']),
     );
@@ -326,9 +454,7 @@ describe('过程折叠块', () => {
     const rendered = render(
       <AssistantMessage message={message} toolCalls={toolCalls} />,
     );
-    expect(texts(rendered)).toEqual(
-      expect.arrayContaining(['调用了 1 个工具']),
-    );
+    expect(texts(rendered)).toEqual(expect.arrayContaining(['执行过程']));
   });
 });
 
@@ -356,13 +482,13 @@ describe('消息操作行', () => {
     parts: [{ type: 'text', text: '改好了' }],
   };
 
-  it('只有最后一条助手消息显示操作行', () => {
+  it('历史助手消息也显示复制原文操作行', () => {
     const rendered = render(
       <AssistantMessage message={message} toolCalls={{}} />,
     );
     const all = texts(rendered);
-    expect(all).not.toEqual(expect.arrayContaining(['复制']));
-    expect(found(rendered, 'assistant-actions')).toBeUndefined();
+    expect(all).toEqual(expect.arrayContaining(['复制原文']));
+    expect(found(rendered, 'assistant-actions')).toBeDefined();
   });
 
   it('操作行只留复制，不再有编辑、重试与模型用量注脚', () => {
@@ -376,7 +502,7 @@ describe('消息操作行', () => {
       />,
     );
     const all = texts(rendered);
-    expect(all).toEqual(expect.arrayContaining(['复制']));
+    expect(all).toEqual(expect.arrayContaining(['复制原文']));
     // 编辑/重试当时只是占位提示，模型名与用量单独出现会抢正文注意力
     expect(all).not.toEqual(expect.arrayContaining(['编辑', '重试']));
     expect(all.filter(text => text.includes('tok'))).toHaveLength(0);
@@ -412,6 +538,42 @@ describe('消息操作行', () => {
     expect(toast).toHaveBeenCalledWith('已复制');
   });
 
+  it('复制保留 Markdown 和折叠的正文原文，排除 thought 内容', () => {
+    const first = '**说明**\n\n- 保留列表';
+    const final = '## 结论\n\n使用 `原始代码`。';
+    const spy = jest
+      .spyOn(Clipboard, 'setString')
+      .mockImplementation(() => undefined);
+    const rendered = render(
+      <AssistantMessage
+        message={{
+          ...message,
+          parts: [
+            { type: 'text', text: first },
+            { type: 'thought', text: '不复制的思考' },
+            { type: 'text', text: final },
+          ],
+        }}
+        toolCalls={{}}
+        collapseIntermediate
+      />,
+    );
+    press(rendered, 'assistant-copy');
+    expect(spy).toHaveBeenCalledWith(first + '\n\n' + final);
+  });
+
+  it('没有正文时保留按钮但禁用复制', () => {
+    const rendered = render(
+      <AssistantMessage message={{ ...message, parts: [] }} toolCalls={{}} />,
+    );
+    const button = rendered.root.find(
+      node =>
+        node.props.testID === 'assistant-copy' &&
+        typeof node.props.onPress === 'function',
+    );
+    expect(button.props.disabled).toBe(true);
+  });
+
   it('操作行里已经没有编辑与重试入口', () => {
     const rendered = render(
       <AssistantMessage message={message} toolCalls={{}} isLast />,
@@ -433,87 +595,306 @@ describe('工具行', () => {
     input: { pattern: 'location.href' },
   };
 
-  it('工具名、参数摘要与状态在一行内', () => {
+  it('只展示可读操作，不渲染原始参数', () => {
     const rendered = render(<ToolCallCard detail={detail} />);
-    expect(texts(rendered)).toEqual(
-      expect.arrayContaining([
-        'grep',
-        '运行中',
-        '{ "pattern": "location.href" }',
-      ]),
-    );
+    expect(texts(rendered)).toContain('正在检索 location.href');
+    expect(texts(rendered).join('')).not.toContain('pattern');
+    expect(texts(rendered)).not.toContain('运行中');
   });
 
-  it('参数摘要压成单行', () => {
-    // 字符串参数原样进摘要，换行必须折成空格，否则 numberOfLines 只省掉后半段
+  it('优先使用 runtime 摘要，展开也不显示完整参数或输出', () => {
     const rendered = render(
-      <ToolCallCard detail={{ ...detail, input: 'ls\n-la  --all' }} />,
+      <ToolCallCard
+        detail={{
+          ...detail,
+          summary: '定位登录跳转',
+          input: { pattern: 'location.href', raw: 'SECRET_INPUT' },
+          output: 'SECRET_OUTPUT',
+        }}
+      />,
     );
-    expect(texts(rendered)).toEqual(expect.arrayContaining(['ls -la --all']));
-  });
-
-  it('有耗时时显示在行尾', () => {
-    const rendered = render(<ToolCallCard detail={detail} durationMs={300} />);
-    expect(texts(rendered)).toEqual(expect.arrayContaining(['1s']));
-  });
-
-  it('测试 ID 与详情展开保持不变', () => {
-    const rendered = render(<ToolCallCard detail={detail} />);
-    expect(found(rendered, 'tool-call-call-9')).toBeTruthy();
-    expect(texts(rendered)).not.toEqual(expect.arrayContaining(['参数']));
-
+    expect(texts(rendered)).toContain('定位登录跳转');
     press(rendered, 'tool-call-call-9');
-    const all = texts(rendered);
-    expect(all).toEqual(expect.arrayContaining(['参数']));
-    expect(all.join('')).toContain('pattern');
-  });
-});
-
-describe('思考正文的高度限制', () => {
-  it('最多显示 6 行，超出后内部滚动', () => {
-    // 长思考会把整屏占满，把真正的结论挤到屏幕外
-    expect(THOUGHT_MAX_LINES).toBe(6);
+    expect(texts(rendered)).toContain('正在检索 location.href');
+    expect(texts(rendered).join('')).not.toMatch(/SECRET|参数|输出|pattern/);
   });
 
-  it('最大高度按行高算，不与样式的行高漂移', () => {
-    const theme = makeTheme('dark');
-    const lineHeight = thoughtLineHeight(theme);
-    expect(lineHeight).toBeGreaterThan(0);
-    // 6 行的高度 = 6 × 行高；样式里用的是同一个函数
-    expect(lineHeight * THOUGHT_MAX_LINES).toBe(lineHeight * 6);
+  it.each(['completed', 'pending', 'failed'] as const)(
+    '%s 不显示耗时',
+    status => {
+      const rendered = render(
+        <ToolCallCard detail={{ ...detail, status }} durationMs={300} />,
+      );
+      expect(texts(rendered).join('')).not.toContain('已用');
+      expect(texts(rendered)).not.toContain('完成');
+    },
+  );
+
+  it('只有正在运行的工具显示已用时间', () => {
+    const rendered = render(<ToolCallCard detail={detail} durationMs={300} />);
+    expect(texts(rendered)).toContain('已用 1s');
   });
 
-  it('展开后思考正文在有滚动容器里，且滚到末尾', async () => {
-    const message: ChatMessage = {
-      id: 'long-thought',
-      role: 'assistant',
-      at: 1,
-      parts: [
-        {
-          type: 'thought',
-          text: Array.from({ length: 12 }, (_, i) => `第 ${i} 行思考`).join(
-            '\n',
-          ),
-        },
-      ],
+  it('运行时间递增，完成后立即隐藏并停止计时', () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(10000);
+    try {
+      const rendered = render(
+        <ToolCallCard detail={{ ...detail, startedAt: 8000 }} />,
+      );
+      expect(texts(rendered)).toContain('已用 2s');
+      ReactTestRenderer.act(() => jest.advanceTimersByTime(2000));
+      expect(texts(rendered)).toContain('已用 4s');
+      ReactTestRenderer.act(() =>
+        rendered.update(
+          <SettingsScope>
+            <ToolCallCard
+              detail={{ ...detail, startedAt: 8000, status: 'completed' }}
+            />
+          </SettingsScope>,
+        ),
+      );
+      expect(texts(rendered).join('')).not.toContain('已用');
+      ReactTestRenderer.act(() => jest.advanceTimersByTime(2000));
+      expect(texts(rendered).join('')).not.toContain('已用');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('合并行显示次数，展开显示每个调用的操作摘要', () => {
+    const first: ToolCallDetail = {
+      ...detail,
+      id: 'edit-1',
+      name: 'Edit',
+      title: 'Edit',
+      status: 'completed',
+      summary: '调整首页',
+      input: {
+        file_path: '/project/index.ts',
+        old_string: 'old',
+        new_string: 'new\nline',
+      },
+    };
+    const second: ToolCallDetail = {
+      ...first,
+      id: 'edit-2',
+      name: 'ExecuteCode',
+      input: { code: 'SECRET_CODE' },
+      output: 'SECRET_OUTPUT',
     };
     const rendered = render(
-      <AssistantMessage message={message} toolCalls={{}} />,
+      <ToolCallCard detail={first} groupedCalls={[first, second]} />,
     );
-    press(rendered, 'process-toggle');
+    expect(texts(rendered)).toContain('×2');
+    press(rendered, 'tool-call-edit-1');
+    expect(texts(rendered)).toContain('编辑了 index.ts 文件 (+2 -1)');
+    expect(texts(rendered)).not.toContain('执行了一些代码');
+    expect(texts(rendered).join('')).not.toContain('SECRET');
+  });
 
-    const scroll = rendered.root.findAll(
-      node => node.props.testID === 'process-thoughts',
-    )[0];
-    expect(scroll).toBeDefined();
-    // 内层滚动必须在 Android 上声明，否则手势被外层列表抢走
-    expect(scroll.props.nestedScrollEnabled).toBe(true);
-    // 展开时内容尺寸变化会触发一次滚到末尾
-    expect(typeof scroll.props.onContentSizeChange).toBe('function');
+  it('没有 payload 格式化信息的工具行没有展开入口，模型摘要不会让它变成可展开', () => {
+    const rendered = render(
+      <ToolCallCard
+        detail={{
+          ...detail,
+          name: 'UnknownTool',
+          title: 'MODEL_TITLE',
+          summary: '保留行标题',
+          description: 'MODEL_DESCRIPTION',
+          input: { path: 'a.ts', description: 'MODEL_INPUT_DESCRIPTION' },
+        }}
+      />,
+    );
+    const row = found(rendered, 'tool-call-call-9');
+    expect(texts(rendered)).toContain('保留行标题');
+    expect(row.props.disabled).toBe(true);
+    expect(row.props.onPress).toBeUndefined();
+    expect(row.props.accessibilityRole).toBe('text');
+    expect(row.props.accessibilityState?.expanded).toBeUndefined();
+    expect(found(rendered, 'tool-call-information-call-9')).toBeUndefined();
+  });
+
+  it.each([
+    undefined,
+    '执行了一些代码',
+    'ExecuteCode · 执行了一些代码',
+    '修改棋盘样式',
+  ])('ExecuteCode 标题为 %s 时均不提供展开入口', summary => {
+    const rendered = render(
+      <ToolCallCard
+        detail={{
+          ...detail,
+          name: 'ExecuteCode',
+          summary,
+          input: { code: 'text(1)' },
+          status: 'completed',
+        }}
+      />,
+    );
+    const row = found(rendered, 'tool-call-call-9');
+    expect(row.props.disabled).toBe(true);
+    expect(row.props.onPress).toBeUndefined();
+    expect(row.props.accessibilityRole).toBe('text');
+  });
+
+  it('合并多个相同调用时，次数已在标题行表达，不展开重复内容', () => {
+    const first = {
+      ...detail,
+      name: 'Read',
+      status: 'completed' as const,
+      input: { path: 'a.ts' },
+    };
+    const rendered = render(
+      <ToolCallCard
+        detail={first}
+        groupedCalls={[first, { ...first, id: 'same' }]}
+      />,
+    );
+    expect(texts(rendered)).toContain('×2');
+    expect(found(rendered, 'tool-call-call-9').props.onPress).toBeUndefined();
+  });
+
+  it('命令详情来自 command，展开区域不复用模型标题、总结或 description', () => {
+    const rendered = render(
+      <ToolCallCard
+        detail={{
+          ...detail,
+          name: 'Bash',
+          status: 'completed',
+          title: 'MODEL_TITLE',
+          summary: 'MODEL_SUMMARY',
+          description: 'MODEL_DESCRIPTION',
+          input: {
+            command: 'adb devices -l',
+            description: 'MODEL_INPUT_DESCRIPTION',
+          },
+          output: 'RAW_OUTPUT',
+        }}
+      />,
+    );
+    press(rendered, 'tool-call-call-9');
+    const info = found(rendered, 'tool-call-information-call-9');
+    const all = info
+      .findAllByType('Text' as never)
+      .map(node => node.props.children)
+      .join('');
+    expect(all).toBe('执行了命令：adb devices -l');
+    expect(all).not.toMatch(/MODEL_|RAW_OUTPUT/);
+  });
+
+  it('合并行跳过无法格式化的调用，不显示其模型摘要作为详情', () => {
+    const first = {
+      ...detail,
+      name: 'Read',
+      status: 'completed' as const,
+      input: { path: 'a.ts' },
+      summary: '整理文件',
+    };
+    const unsupported = {
+      ...first,
+      id: 'unsupported',
+      name: 'CustomTool',
+      description: 'MODEL_DESCRIPTION',
+      input: { code: 'SECRET_CODE' },
+    };
+    const rendered = render(
+      <ToolCallCard detail={first} groupedCalls={[first, unsupported]} />,
+    );
+    press(rendered, 'tool-call-call-9');
+    const info = found(rendered, 'tool-call-information-call-9');
+    expect(
+      info.findAllByType('Text' as never).map(node => node.props.children),
+    ).toEqual(['读取了 a.ts']);
+    expect(texts(rendered)).toContain('×2');
+  });
+
+  it('参数还未到齐时不可展开，收到有效 payload 后才启用，失效后收起', () => {
+    const element = (input: unknown) => (
+      <SettingsScope>
+        <ToolCallCard
+          detail={{ ...detail, name: 'Bash', summary: '检查连接的设备', input }}
+        />
+      </SettingsScope>
+    );
+    const rendered = render(
+      <ToolCallCard
+        detail={{
+          ...detail,
+          name: 'Bash',
+          summary: '检查连接的设备',
+          input: {},
+        }}
+      />,
+    );
+    expect(found(rendered, 'tool-call-call-9').props.disabled).toBe(true);
+    ReactTestRenderer.act(() =>
+      rendered.update(element({ command: 'adb devices' })),
+    );
+    expect(found(rendered, 'tool-call-call-9').props.disabled).toBe(false);
+    press(rendered, 'tool-call-call-9');
+    expect(found(rendered, 'tool-call-information-call-9')).toBeDefined();
+    ReactTestRenderer.act(() => rendered.update(element({})));
+    expect(found(rendered, 'tool-call-information-call-9')).toBeUndefined();
+    expect(found(rendered, 'tool-call-call-9').props.onPress).toBeUndefined();
   });
 });
 
-it('tool groups and prose share one transition and retain later blocks while toggling', async () => {
+describe('思考内容隐藏', () => {
+  it.each([false, true])(
+    'collapseIntermediate=%s 时仅有 thought 不产生空过程组',
+    collapseIntermediate => {
+      const message: ChatMessage = {
+        id: 'long-thought',
+        role: 'assistant',
+        at: 1,
+        parts: [
+          {
+            type: 'thought',
+            text: '这段思考不应显示',
+          },
+        ],
+      };
+      const rendered = render(
+        <AssistantMessage
+          message={message}
+          toolCalls={{}}
+          collapseIntermediate={collapseIntermediate}
+        />,
+      );
+      expect(groupParts(message.parts)).toEqual([]);
+      expect(found(rendered, 'process-group')).toBeUndefined();
+      expect(texts(rendered)).not.toContain('这段思考不应显示');
+      // 只在展示分组时过滤，不改动原始消息或持久化内容。
+      expect(message.parts).toEqual([
+        { type: 'thought', text: '这段思考不应显示' },
+      ]);
+    },
+  );
+
+  it.each([false, true])(
+    'collapseIntermediate=%s 时展开、收起和再次展开都不显示 thought',
+    collapseIntermediate => {
+      const rendered = render(
+        <AssistantMessage
+          message={processMessage()}
+          toolCalls={toolCalls}
+          collapseIntermediate={collapseIntermediate}
+        />,
+      );
+      for (let index = 0; index < 4; index += 1) {
+        expect(texts(rendered)).not.toContain('先定位重定向来源。');
+        expect(texts(rendered)).not.toContain('拦截器里没有清 token。');
+        expect(texts(rendered).some(text => text.includes('已思考'))).toBe(
+          false,
+        );
+        press(rendered, 'process-toggle');
+      }
+    },
+  );
+});
+
+it('the unlimited outer process contains separate bounded tool cards and intervening prose, while the final answer stays outside', async () => {
   const reduced = jest.spyOn(Motion, 'useMotionReduced').mockReturnValue(false);
   try {
     const message: ChatMessage = {
@@ -530,36 +911,64 @@ it('tool groups and prose share one transition and retain later blocks while tog
     const rendered = await render(
       <AssistantMessage message={message} toolCalls={toolCalls} />,
     );
-    const flows = rendered.root.findAllByType(MessageFlow);
-    expect(flows).toHaveLength(4);
-    for (const flow of flows)
+    const final = rendered.root.findByProps({
+      testID: 'assistant-segment-flow-part-3',
+    });
+    const expanding = rendered.root.findByProps({
+      testID: 'assistant-segment-flow-process-0',
+    });
+    expect(StyleSheet.flatten(expanding.props.style).overflow).toBe('hidden');
+    const header = rendered.root.findByProps({ testID: 'assistant-header' });
+    expect(
+      header.findAll(
+        node =>
+          node.props.testID === 'process-toggle' &&
+          typeof node.props.onPress === 'function',
+      ),
+    ).toHaveLength(1);
+    press(rendered, 'process-toggle');
+    const body = rendered.root.findByProps({ testID: 'process-body' });
+    expect(StyleSheet.flatten(body.props.style).height).toBeUndefined();
+    expect(StyleSheet.flatten(body.props.style).maxHeight).toBeUndefined();
+    expect(
+      body.findAll(node => node.props.text === '中间正文').length,
+    ).toBeGreaterThan(0);
+    const batches = () =>
+      rendered.root
+        .findAllByType(Accordion)
+        .filter(node => node.props.testID === 'tool-batch');
+    expect(batches()).toHaveLength(2);
+    for (const batch of batches())
+      expect(
+        batch.findAll(node => node.props.text === '中间正文'),
+      ).toHaveLength(0);
+    const firstBatch = batches()[0].find(
+      node =>
+        node.props.testID === 'tool-batch-toggle' &&
+        typeof node.props.onPress === 'function',
+    );
+    ReactTestRenderer.act(() => firstBatch.props.onPress());
+    expect(body.findAllByType(ScrollView)).toHaveLength(2);
+    expect(texts(rendered)).toContain('中间正文');
+    for (const flow of rendered.root.findAllByType(MessageFlow))
       expect(
         flow.findAll(node => node.props.layout === MESSAGE_LAYOUT_TRANSITION)
           .length,
       ).toBeGreaterThan(0);
-    const groups = () => rendered.root.findAllByType(Accordion);
     expect(
-      groups().every(
-        group =>
-          group.props.animation.layout.value === MESSAGE_LAYOUT_TRANSITION,
-      ),
+      rendered.root
+        .findAllByType(Accordion)
+        .every(
+          group =>
+            group.props.animation.layout.value === MESSAGE_LAYOUT_TRANSITION,
+        ),
     ).toBe(true);
-    const toggle = (index: number) =>
-      groups()
-        [index].findAll(
-          node =>
-            node.props.testID === 'process-toggle' &&
-            typeof node.props.onPress === 'function',
-        )
-        .slice(-1)[0];
-    await ReactTestRenderer.act(async () => toggle(1).props.onPress());
-    expect(groups()[1].props.value).toBe('process');
-    await ReactTestRenderer.act(async () => toggle(0).props.onPress());
-    expect(groups()[1].props.value).toBe('process');
-    await ReactTestRenderer.act(async () => toggle(0).props.onPress());
-    expect(groups()[0].findAllByType(ToolCallCard)).toHaveLength(0);
-    expect(groups()[1].props.value).toBe('process');
-    expect(rendered.root.findAllByType(MessageFlow)[3]).toBe(flows[3]);
+    press(rendered, 'process-toggle');
+    expect(batches()).toHaveLength(0);
+    expect(texts(rendered)).not.toContain('中间正文');
+    expect(
+      rendered.root.findByProps({ testID: 'assistant-segment-flow-part-3' }),
+    ).toBe(final);
     expect(texts(rendered)).toContain('后续正文');
   } finally {
     reduced.mockRestore();
@@ -580,8 +989,142 @@ it('reduced motion disables accordion and surrounding prose movement together', 
       ).toHaveLength(0);
     }
     press(rendered, 'process-toggle');
-    expect(texts(rendered)).toContain('先定位重定向来源。');
+    expect(texts(rendered)).toContain(
+      '读取了 src/shared/auth/useRequireAuth.ts',
+    );
+    expect(texts(rendered)).not.toContain('先定位重定向来源。');
   } finally {
     reduced.mockRestore();
   }
+});
+
+describe('工具活动合并', () => {
+  it('隐藏压缩记录后前后执行过程合为一组，最终正文保持在外面', () => {
+    const parts: MessagePart[] = [
+      { type: 'tool_call', toolCallId: 'before' },
+      { type: 'compaction', kind: 'auto' },
+      { type: 'compaction', kind: 'auto', tokensSaved: 432828 },
+      { type: 'text', text: '正在进行最后一轮检查' },
+      { type: 'tool_call', toolCallId: 'after' },
+      { type: 'text', text: '已完成全部修改' },
+    ];
+    expect(groupParts(parts)).toEqual([
+      {
+        kind: 'process',
+        key: 'process-0',
+        entries: [
+          { kind: 'tool', toolCallId: 'before' },
+          { kind: 'message', text: '正在进行最后一轮检查' },
+          { kind: 'tool', toolCallId: 'after' },
+        ],
+      },
+      {
+        kind: 'part',
+        key: 'part-5',
+        part: { type: 'text', text: '已完成全部修改' },
+      },
+    ]);
+    expect(parts.filter(part => part.type === 'compaction')).toHaveLength(2);
+  });
+
+  const call = (
+    id: string,
+    patch: Partial<ToolCallDetail> = {},
+  ): ToolCallDetail => ({
+    id,
+    name: 'Read',
+    title: 'Read',
+    kind: 'read',
+    status: 'completed',
+    input: { file_path: 'a.ts' },
+    ...patch,
+  });
+  const entries = (ids: string[]) =>
+    ids.map(toolCallId => ({ kind: 'tool' as const, toolCallId }));
+  it('合并相邻相同输入或相同批次摘要，保留全部调用', () => {
+    const a = call('a'),
+      b = call('b');
+    expect(groupProcessEntries(entries(['a', 'b']), { a, b })).toMatchObject([
+      { kind: 'tools', key: 'a', calls: [a, b] },
+    ]);
+    const c = call('c', { summary: '整理资料' });
+    const d = call('d', {
+      summary: '整理资料',
+      name: 'Edit',
+      input: { file_path: 'b.ts' },
+    });
+    expect(groupProcessEntries(entries(['c', 'd']), { c, d })).toMatchObject([
+      { calls: [c, d] },
+    ]);
+  });
+  it('不同参数、不同状态、缺失详情或正文均阻断合并', () => {
+    const a = call('a'),
+      b = call('b', { input: { file_path: 'b.ts' } }),
+      c = call('c', { status: 'failed' });
+    expect(
+      groupProcessEntries(entries(['a', 'b', 'c']), { a, b, c }),
+    ).toHaveLength(3);
+    expect(
+      groupProcessEntries(entries(['a', 'missing', 'a']), { a }),
+    ).toHaveLength(3);
+    expect(
+      groupProcessEntries(
+        [
+          { kind: 'tool', toolCallId: 'a' },
+          { kind: 'message', text: '继续' },
+          { kind: 'tool', toolCallId: 'b' },
+        ],
+        { a, b: call('b') },
+      ),
+    ).toHaveLength(3);
+  });
+  it('MCP 参数不同但显示文案相同且不能展开时合并，保留每次调用和总次数', () => {
+    const a = call('a', {
+      name: 'mcp__browser__browser_evaluate',
+      input: { code: 'fetch("/tasks/a")' },
+    });
+    const b = call('b', { name: a.name, input: { code: 'fetch("/tasks/b")' } });
+    const rows = groupProcessEntries(entries(['a', 'b']), { a, b });
+    expect(rows).toEqual([{ kind: 'tools', key: 'a', calls: [a, b] }]);
+    const rendered = render(<ToolCallCard detail={a} groupedCalls={[a, b]} />);
+    expect(texts(rendered)).toContain('调用了 browser_evaluate 工具');
+    expect(texts(rendered)).toContain('×2');
+    expect(found(rendered, 'tool-call-a').props.disabled).toBe(true);
+    expect(
+      groupProcessEntries(entries(['a', 'b']), {
+        a,
+        b: { ...b, status: 'failed' },
+      }),
+    ).toHaveLength(2);
+    const bashA = {
+      ...a,
+      name: 'Bash',
+      description: '执行测试',
+      input: { command: 'test a' },
+    };
+    const bashB = {
+      ...b,
+      name: 'Bash',
+      description: '执行测试',
+      input: { command: 'test b' },
+    };
+    expect(
+      groupProcessEntries(entries(['a', 'b']), { a: bashA, b: bashB }),
+    ).toHaveLength(2);
+  });
+  it('仅含已完成压缩记录的历史消息不占用消息行', () => {
+    const rendered = render(
+      <AssistantMessage
+        message={{
+          id: 'compact',
+          role: 'assistant',
+          at: 1,
+          parts: [{ type: 'compaction', kind: 'auto' }],
+        }}
+        toolCalls={{}}
+      />,
+    );
+    expect(texts(rendered)).toEqual([]);
+    expect(found(rendered, 'assistant-message-compact')).toBeUndefined();
+  });
 });

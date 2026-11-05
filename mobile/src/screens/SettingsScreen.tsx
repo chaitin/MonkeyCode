@@ -117,9 +117,9 @@ function Row({
           </Text>
         </View>
       ) : null}
-      <SettingsListGroup.ItemSuffix
-        iconProps={{ size: 14, color: theme.color.textFaint }}
-      />
+      <SettingsListGroup.ItemSuffix>
+        <Icon name="chevron-right" size={14} color={theme.color.textFaint} />
+      </SettingsListGroup.ItemSuffix>
     </SettingsListGroup.Item>
   );
 }

@@ -74,8 +74,10 @@ jest.mock('../src/store/devices', () => {
 });
 
 import ReactTestRenderer from 'react-test-renderer';
-import { StyleSheet } from 'react-native';
+import { StyleSheet, TextInput } from 'react-native';
 import { makeTheme } from '../src/ui/theme';
+import { appName } from '../src/lib/app-name';
+import { HOME_HEADLINE } from '../src/lib/task-home';
 import { ScreenNav, ScreenTitle } from '../src/components/ScreenHeader';
 
 import { ModelService } from '../src/session/models';
@@ -94,6 +96,7 @@ import {
 import type { PendingAttachment } from '../src/upload/attachments';
 import { showToast } from '../src/ui/toast';
 import type { AcpClient, SessionService } from '../src/services';
+import type { SessionSummary } from '../src/types';
 
 const MACHINE = '82bd4951-1fee-4689-aed4-6e57de26567a';
 const PROJECT = {
@@ -165,10 +168,10 @@ function installClient(failing = false): AcpClient {
   return client;
 }
 
-function install(failing = false): AcpClient {
+function install(failing = false, sessions: SessionSummary[] = []): AcpClient {
   const client = installClient(failing);
   const service: SessionService = {
-    list: jest.fn(async () => []),
+    list: jest.fn(async () => sessions),
     load: jest.fn(async () => ({ currentModeId: 'auto', availableModes: [] })),
     setMode: jest.fn(async () => 'auto'),
     history: jest.fn(async () => ({
@@ -245,6 +248,7 @@ function texts(): string[] {
 }
 
 type Handlers = {
+  onOpenSession: jest.Mock;
   onBack: jest.Mock;
   onPickProject: jest.Mock;
   onPickDirectory: jest.Mock;
@@ -258,6 +262,7 @@ async function render(
   props: Partial<NewTaskScreenProps> = {},
 ): Promise<Handlers> {
   const handlers: Handlers = {
+    onOpenSession: jest.fn(),
     onBack: jest.fn(),
     onPickProject: jest.fn(),
     onPickDirectory: jest.fn(),
@@ -349,10 +354,45 @@ describe('纯函数', () => {
 });
 
 describe('NewTaskScreen 基础渲染', () => {
+  it('近期任务展开输入后保留，点击继续原任务且不创建会话、不修改草稿', async () => {
+    install(false, [{ sessionId: 'existing-task', cwd: '/existing', title: '已有任务', status: 'running', updatedAt: new Date().toISOString(), isDefaultWorkspace: false }]);
+    const handlers = await render();
+    const input = byTestId('new-task-description').find(node => typeof node.props.onFocus === 'function')!;
+    await ReactTestRenderer.act(async () => input.props.onFocus({ nativeEvent: {} }));
+    expect(byTestId('new-task-recent').length).toBeGreaterThan(0);
+    await ReactTestRenderer.act(async () => pressable('new-task-recent-existing-task').props.onPress());
+    expect(handlers.onOpenSession).toHaveBeenCalledWith('existing-task', '/existing', '已有任务');
+    expect(handlers.onDraftChange).not.toHaveBeenCalled();
+    expect(calls.some(call => call.method === 'session/new')).toBe(false);
+  });
+
+  it('推荐卡片填入草稿并自动聚焦、展开输入区，不自动发送', async () => {
+    install();
+    const handlers = await render();
+    expect(byTestId('new-task-recommendations').length).toBeGreaterThan(0);
+    const focus = jest.spyOn(tree!.root.findByType(TextInput).instance, 'focus');
+    const card = tree!.root.findAll(node => typeof node.props.testID === 'string' && node.props.testID.startsWith('new-task-recommendation-') && typeof node.props.onPress === 'function')[0];
+    await ReactTestRenderer.act(async () => card.props.onPress());
+    expect(handlers.onDraftChange).toHaveBeenCalledTimes(1);
+    expect(focus).toHaveBeenCalledTimes(1);
+    expect(tree!.root.findAllByProps({ placeholder: DESCRIPTION_PLACEHOLDER }).length).toBeGreaterThan(0);
+    expect(byTestId('new-task-recommendations')).toHaveLength(0);
+    expect(calls.some(call => call.method === 'session/new')).toBe(false);
+  });
+
+  it('主标题在页面重挂载后保持相同', async () => {
+    install();
+    await render();
+    const headline = tree!.root.findByProps({ testID: 'new-task-headline' }).props.children;
+    await ReactTestRenderer.act(async () => tree!.unmount());
+    tree = null;
+    await render();
+    expect(tree!.root.findByProps({ testID: 'new-task-headline' }).props.children).toBe(headline);
+  });
   it('首页采用固定紧凑标题，保留返回与设备入口', async () => {
     const handlers = await render();
     const nav = tree!.root.findByType(ScreenNav);
-    expect(nav.props.title).toBe('百智办公');
+    expect(nav.props.title).toBe(appName());
     expect(tree!.root.findAllByType(ScreenTitle)).toHaveLength(0);
     nav.props.onBack();
     expect(handlers.onBack).toHaveBeenCalledTimes(1);
@@ -363,8 +403,8 @@ describe('NewTaskScreen 基础渲染', () => {
 
     expect(texts()).toEqual(
       expect.arrayContaining([
-        '百智办公',
-        '有想法，就开始。',
+        appName(),
+        HOME_HEADLINE,
         '你来描述，电脑来完成。',
       ]),
     );

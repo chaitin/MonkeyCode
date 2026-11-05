@@ -25,6 +25,8 @@ PODS:
   - hermes-engine (250829098.0.9):
     - hermes-engine/Pre-built (= 250829098.0.9)
   - hermes-engine/Pre-built (250829098.0.9)
+  - MonkeyContextMenu (1.0.0):
+    - React-Core
   - MonkeyConversationBlur (1.0.0):
     - React-Core
   - MonkeyFileTransfer (1.0.0):
@@ -2282,6 +2284,7 @@ DEPENDENCIES:
   - "AsyncStorage (from `../node_modules/@react-native-async-storage/async-storage`)"
   - FBLazyVector (from `../node_modules/react-native/Libraries/FBLazyVector`)
   - hermes-engine (from `../node_modules/react-native/sdks/hermes-engine/hermes-engine.podspec`)
+  - MonkeyContextMenu (from `./MonkeyContextMenu`)
   - MonkeyConversationBlur (from `./MonkeyConversationBlur`)
   - MonkeyFileTransfer (from `./MonkeyFileTransfer`)
   - MonkeyQrScanner (from `./MonkeyQrScanner`)
@@ -2377,6 +2380,8 @@ EXTERNAL SOURCES:
   hermes-engine:
     :podspec: "../node_modules/react-native/sdks/hermes-engine/hermes-engine.podspec"
     :tag: hermes-v250829098.0.9
+  MonkeyContextMenu:
+    :path: "./MonkeyContextMenu"
   MonkeyConversationBlur:
     :path: "./MonkeyConversationBlur"
   MonkeyFileTransfer:
@@ -2552,6 +2557,7 @@ SPEC CHECKSUMS:
   AsyncStorage: b1af8208aba0429d02dd74d24f1d07f14df49d1c
   FBLazyVector: e97c19a5a442429d1988f182a1940fb08df514da
   hermes-engine: c3c52a04a71acc07f339e77fb37fbe2f67c6cfe9
+  MonkeyContextMenu: 7d94dcf3231d5587a0caa81f139b8957dc947084
   MonkeyConversationBlur: ad7655b78d84d5c6e5561736c3e80ac758231a0c
   MonkeyFileTransfer: f5b3eeef1c027297ea6465913d533d98963c57c0
   MonkeyQrScanner: 0c81644560d9df9acfe3a0568d0f6a5c1b987aa7
@@ -2638,6 +2644,6 @@ SPEC CHECKSUMS:
   RNWorklets: 86ed3e831983de01f7cbada982008109ff35b51d
   Yoga: c0b3f2c7e8d3e327e450223a2414ca3fa296b9a2
 
-PODFILE CHECKSUM: ed6ba2eb2c0f5afff1ae476478d66b9f402cf611
+PODFILE CHECKSUM: 283a2f642d38457886a8bc403ff5587929d9969a
 
 COCOAPODS: 1.15.2

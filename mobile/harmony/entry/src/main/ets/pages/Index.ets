@@ -60,11 +60,6 @@ struct Index {
           rnInstanceConfig: {
             name: "MonkeyAI",
             createRNPackages: getRNOHPackages,
-            // 图标字体：键名必须与 src/ui/IconGlyph.tsx 的 ICON_FONT_FAMILY 一致。
-            // 字体只经 <Text> 生效（ArkUI 限制），IconGlyph 正是用 Text 渲染字形。
-            fontResourceByFontFamily: {
-              "MonkeyIcon": $rawfile('fonts/MonkeyIcon.ttf'),
-            },
             enableDebugger: this.rnohCoreContext?.isDebugModeEnabled,
           },
           appKey: "MonkeyAI",

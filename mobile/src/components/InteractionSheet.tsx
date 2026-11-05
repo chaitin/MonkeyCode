@@ -29,7 +29,7 @@ export interface QuestionCardProps {
   onCancel(): void;
 }
 
-/** 已回答后的回执。答完 pending 就没了，靠它把「你选了什么」留在对话里。 */
+/** 已回答后的回执；ChatScreen 留三秒供用户确认，然后自动移除。 */
 export type AnsweredInteraction =
   | { kind: 'permission'; title: string; choice: string; rejected: boolean }
   | { kind: 'question'; answers: { header: string; selected: string[] }[] }
@@ -340,8 +340,7 @@ export function QuestionCard({
 /**
  * 已答回执。
  *
- * 留在对话流里而不是答完就消失：用户要能回头确认自己选了什么，
- * 否则答完那一下界面恢复原状，会让人怀疑「刚才那下到底提交了没有」。
+ * 留三秒显示用户刚才的选择；生命周期由 ChatScreen 按任务隔离管理。
  */
 export function AnsweredCard({
   answered,
@@ -412,7 +411,7 @@ const makeStyles = (theme: Theme) =>
       color: theme.color.textMuted,
     },
     title: {
-      ...theme.typography.title,
+      ...theme.typography.label,
       color: theme.color.text,
     },
     hint: {
@@ -437,7 +436,7 @@ const makeStyles = (theme: Theme) =>
     },
     questionText: {
       marginTop: theme.space.xs,
-      ...theme.typography.body,
+      ...theme.typography.listTitle,
       color: theme.color.text,
     },
     actions: { marginTop: theme.space.gap - 2, gap: theme.space.sm },

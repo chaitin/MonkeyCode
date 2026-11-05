@@ -17,6 +17,13 @@ import {
   normalizeToolCalls,
 } from '../src/session/normalize';
 
+it('工具自己的开始结束时间独立归一，旧记录或无效时间不编造时间戳', () => {
+  expect(normalizeToolCall('timed', { startedAt: 10000, endedAt: 12000 })).toMatchObject({ startedAt: 10000, endedAt: 12000 });
+  for (const startedAt of [undefined, 0, -1, NaN, 'invalid']) {
+    expect(normalizeToolCall('legacy', { startedAt }).startedAt).toBeUndefined();
+  }
+});
+
 /* ---------------- 实测样片（IMPLEMENTATION-NOTES 4.5） ---------------- */
 
 const SESSION = {
@@ -68,7 +75,10 @@ const HISTORY = {
 
 describe('parts 映射', () => {
   it('text / thought 保留原文', () => {
-    expect(normalizePart({ type: 'text', text: 'a' })).toEqual({ type: 'text', text: 'a' });
+    expect(normalizePart({ type: 'text', text: 'a' })).toEqual({
+      type: 'text',
+      text: 'a',
+    });
     expect(normalizePart({ type: 'thought', text: 'b' })).toEqual({
       type: 'thought',
       text: 'b',
@@ -85,12 +95,16 @@ describe('parts 映射', () => {
   });
 
   it('file / compaction / error 按各自字段归一', () => {
-    expect(normalizePart({ type: 'file', name: 'a.png', uri: 'file:///a.png' })).toEqual({
+    expect(
+      normalizePart({ type: 'file', name: 'a.png', uri: 'file:///a.png' }),
+    ).toEqual({
       type: 'file',
       name: 'a.png',
       uri: 'file:///a.png',
     });
-    expect(normalizePart({ type: 'compaction', kind: 'auto', tokensSaved: 1200 })).toEqual({
+    expect(
+      normalizePart({ type: 'compaction', kind: 'auto', tokensSaved: 1200 }),
+    ).toEqual({
       type: 'compaction',
       kind: 'auto',
       tokensSaved: 1200,
@@ -102,7 +116,9 @@ describe('parts 映射', () => {
   });
 
   it('canvas_node 降级成一行文件占位，不新增类型', () => {
-    expect(normalizePart({ type: 'canvas_node', title: '画板', canvasNodeId: 'n1' })).toEqual({
+    expect(
+      normalizePart({ type: 'canvas_node', title: '画板', canvasNodeId: 'n1' }),
+    ).toEqual({
       type: 'file',
       name: '画板',
       uri: 'n1',
@@ -166,7 +182,9 @@ describe('toolCalls 关联', () => {
   });
 
   it('cancelled / error 归一成 failed', () => {
-    expect(normalizeToolCall('x', { status: 'cancelled' }).status).toBe('failed');
+    expect(normalizeToolCall('x', { status: 'cancelled' }).status).toBe(
+      'failed',
+    );
     expect(normalizeToolCall('x', { status: 'error' }).isError).toBe(true);
   });
 
@@ -186,8 +204,14 @@ describe('toolCalls 关联', () => {
 describe('历史页归一', () => {
   it('消息顺序与 toolCalls 保持一致', () => {
     const page = normalizeHistory(HISTORY);
-    expect(page.messages.map(message => message.id)).toEqual(['u-turn-1', 'a-turn-1']);
-    expect(page.messages[1].parts[2]).toEqual({ type: 'tool_call', toolCallId: 'call-1' });
+    expect(page.messages.map(message => message.id)).toEqual([
+      'u-turn-1',
+      'a-turn-1',
+    ]);
+    expect(page.messages[1].parts[2]).toEqual({
+      type: 'tool_call',
+      toolCallId: 'call-1',
+    });
     expect(page.toolCalls['call-1']).toBeDefined();
     expect(page.olderCursor).toBeNull();
     expect(page.eventSeq).toBe(85);
@@ -243,7 +267,11 @@ describe('历史页归一', () => {
   });
 
   it('空字符串游标按缺失处理', () => {
-    const page = normalizeHistory({ messages: [], olderCursor: '', newerCursor: '' });
+    const page = normalizeHistory({
+      messages: [],
+      olderCursor: '',
+      newerCursor: '',
+    });
     expect(page.olderCursor).toBeNull();
     expect(page.newerCursor).toBeNull();
   });
@@ -297,7 +325,8 @@ describe('会话列表归一', () => {
   it('未知状态回落 created，不冒充已完成', () => {
     // idle 在界面上的文案是「已完成」：把不认识的状态说成已完成会骗人
     expect(
-      normalizeSessionSummary({ ...sample, _meta: { status: 'weird' } })?.status,
+      normalizeSessionSummary({ ...sample, _meta: { status: 'weird' } })
+        ?.status,
     ).toBe('created');
   });
 });
@@ -320,6 +349,30 @@ describe('权限模式归一', () => {
   });
 
   it('缺失时给空集合，界面不崩', () => {
-    expect(normalizeModes(null)).toEqual({ currentModeId: '', availableModes: [] });
+    expect(normalizeModes(null)).toEqual({
+      currentModeId: '',
+      availableModes: [],
+    });
   });
+});
+
+it('保留历史工具摘要及参数 description，空值不伪造描述', () => {
+  expect(
+    normalizeToolCall('tool-1', {
+      name: 'ExecuteCode',
+      rawInput: { description: '加载画布工作流技能', code: '...' },
+      summary: '已选海报路由并读取设计上下文',
+    }),
+  ).toMatchObject({
+    description: '加载画布工作流技能',
+    summary: '已选海报路由并读取设计上下文',
+  });
+  expect(
+    normalizeToolCall('tool-2', { _meta: { summary: '查阅广州塔资料' } })
+      .summary,
+  ).toBe('查阅广州塔资料');
+  expect(
+    normalizeToolCall('tool-3', { summary: ' ', input: { description: 3 } })
+      .summary,
+  ).toBeUndefined();
 });

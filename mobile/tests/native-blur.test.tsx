@@ -13,15 +13,16 @@ const mockRequireNativeComponent = jest.fn((name: string) => {
 
 jest.mock('react-native', () => {
   const actual = jest.requireActual('react-native');
-  return {
-    Platform: { OS: 'android' },
-    requireNativeComponent: (name: string) => mockRequireNativeComponent(name),
-    UIManager: { hasViewManagerConfig: () => true },
-    StyleSheet: actual.StyleSheet,
-    Animated: actual.Animated,
-    Image: 'Image',
-    View: 'View',
-  };
+  // Preserve lazy RN exports: spreading them eagerly loads unavailable dev modules.
+  return Object.defineProperties(Object.create(actual), {
+    Platform: { value: { ...actual.Platform, OS: 'android' } },
+    requireNativeComponent: {
+      value: (name: string) => mockRequireNativeComponent(name),
+    },
+    UIManager: { value: { hasViewManagerConfig: () => true } },
+    Image: { value: 'Image' },
+    View: { value: 'View' },
+  });
 });
 
 it('先加载页头再加载 dock，只注册一次原生模糊视图，dock 不降级', async () => {

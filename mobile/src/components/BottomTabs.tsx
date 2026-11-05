@@ -17,7 +17,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { haptic } from '../lib/haptics';
 import { FrostedPanel } from './FrostedPanel';
 import { Icon, type IconName } from '../ui/Icon';
-import { IconGlyph, type GlyphName } from '../ui/IconGlyph';
 import { dockBottomPadding } from '../ui/dock-spacing';
 import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
@@ -49,20 +48,10 @@ export interface BottomTabsProps {
   createDisabledHint?: string;
 }
 
-/** 用 View 几何画的 tab 图标（ui/Icon）。 */
-const TAB_ICON: Partial<Record<TabName, IconName>> = {
+/** All tab icons share Lucide's stroke and coordinate system. */
+const TAB_ICON: Record<TabName, IconName> = {
   tasks: 'list',
   projects: 'folder',
-};
-
-/**
- * 用字体字形画的 tab。
- *
- * 「设置」需要齿轮：自绘的滑轨图标在 22px 下更像「筛选」，和任务列表的
- * 多选/排序入口撞意思。齿轮只有曲线，View 几何画不好，所以走 iconfont
- * （见 ui/IconGlyph 与 scripts/generate-icon-font.py 的 settings 字形）。
- */
-const TAB_GLYPH: Partial<Record<TabName, GlyphName>> = {
   settings: 'settings',
 };
 
@@ -75,7 +64,7 @@ const TAB_LABEL: Record<TabName, string> = {
 /** tab 图标的字号：与原来 Icon 的 22 一致，切图标不改布局。 */
 const TAB_ICON_SIZE = 22;
 
-/** 一个 tab 的图标：优先用字体字形，没有字形时回落到 View 几何。 */
+/** Render every tab through the shared operation-icon component. */
 function TabIcon({
   tab,
   color,
@@ -83,12 +72,7 @@ function TabIcon({
   tab: TabName;
   color: string;
 }): React.JSX.Element {
-  const glyph = TAB_GLYPH[tab];
-  if (glyph) {
-    return <IconGlyph name={glyph} size={TAB_ICON_SIZE} color={color} />;
-  }
-  const name = TAB_ICON[tab] as IconName;
-  return <Icon name={name} size={TAB_ICON_SIZE} color={color} />;
+  return <Icon name={TAB_ICON[tab]} size={TAB_ICON_SIZE} color={color} />;
 }
 
 /** 按显示顺序排；中间的「新建」由 FAB 自己插进来。 */

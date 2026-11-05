@@ -29,6 +29,7 @@ target 'MonkeyAI' do
   pod 'MonkeyFileTransfer', :path => './MonkeyFileTransfer'
   pod 'MonkeyConversationBlur', :path => './MonkeyConversationBlur'
   pod 'MonkeyQrScanner', :path => './MonkeyQrScanner'
+  pod 'MonkeyContextMenu', :path => './MonkeyContextMenu'
 
   post_install do |installer|
     react_native_post_install(

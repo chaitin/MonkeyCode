@@ -14,12 +14,12 @@ import {
   ComposerFrame,
   ComposerModelSlot,
   ComposerReveal,
-  COMPOSER_EXPANDED_RADIUS,
 } from '../ui/app-design';
 
 import { Icon } from '../ui/Icon';
-import { IconGlyph } from '../ui/IconGlyph';
+import { useScopedState } from '../ui/use-scoped-state';
 import { type Theme } from '../ui/theme';
+import { foregroundFor } from '../ui/palettes';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 
 import type { ReactNode } from 'react';
@@ -29,6 +29,8 @@ export { COMPOSER_MAX_WIDTH as COMFORT_WIDTH } from '../ui/app-design';
 export const WIDE_SCREEN_MIN_WIDTH = 600;
 
 export interface ComposerProps {
+  /** Task identity for drafts; changing it does not remount the native input. */
+  scopeKey?: string;
   /** 正在等本轮结束；此时按钮变成「停止」 */
   sending: boolean;
   stopping?: boolean;
@@ -56,6 +58,7 @@ export interface ComposerProps {
 }
 
 export function Composer({
+  scopeKey = 'default',
   sending,
   stopping = false,
   disabled = false,
@@ -72,7 +75,7 @@ export function Composer({
 }: ComposerProps): React.JSX.Element {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
-  const [text, setText] = useState('');
+  const [text, setText] = useScopedState(scopeKey, '');
   const [focused, setFocused] = useState(false);
   const expanded = focused;
   const trimmed = text.trim();
@@ -98,7 +101,7 @@ export function Composer({
     setText('');
     // 不 await：服务端整轮结束才返回，界面靠通知渲染
     Promise.resolve(onSend(trimmed)).catch(() => undefined);
-  }, [canQueue, canSend, onSend, trimmed]);
+  }, [canQueue, canSend, onSend, trimmed, setText]);
 
   return (
     <ComposerFrame style={styles.composer} testID="chat-composer">
@@ -214,11 +217,12 @@ export function Composer({
                         onPress={submit}
                         hitSlop={4}
                         style={({ pressed }) => [
+                          styles.action,
                           styles.send,
                           pressed && styles.pressed,
                         ]}
                       >
-                        <IconGlyph
+                        <Icon
                           name="arrow-up"
                           size={17}
                           color={theme.color.primaryForeground}
@@ -230,7 +234,7 @@ export function Composer({
                       accessibilityRole="button"
                       accessibilityLabel={stopping ? '正在停止' : '停止'}
                       disabled={stopping}
-                      variant="secondary"
+                      variant="danger"
                       testID="chat-stop"
                       // 取消由调用方给 light
                       feedback="none"
@@ -239,13 +243,17 @@ export function Composer({
                       }}
                       hitSlop={4}
                       style={({ pressed }) => [
-                        styles.send,
+                        styles.action,
                         styles.stop,
                         pressed && styles.pressed,
                       ]}
                     >
                       {/* 方块要够大才看得出来是「停」：14 号下只有 6dp，几乎看不见 */}
-                      <Icon name="stop" size={20} color={theme.color.text} />
+                      <Icon
+                        name="stop"
+                        size={20}
+                        color={foregroundFor(theme.color.danger)}
+                      />
                     </AppButton>
                   </>
                 ) : (
@@ -261,12 +269,13 @@ export function Composer({
                     onPress={submit}
                     hitSlop={4}
                     style={({ pressed }) => [
+                      styles.action,
                       styles.send,
                       !canSend && styles.sendOff,
                       pressed && styles.pressed,
                     ]}
                   >
-                    <IconGlyph
+                    <Icon
                       name="arrow-up"
                       size={17}
                       color={
@@ -389,26 +398,27 @@ const makeStyles = (theme: Theme) =>
     modelSlot: { flexShrink: 1, minWidth: 0, paddingLeft: theme.space.xxs },
     spacer: { flex: 1 },
     modeSlot: { flexShrink: 0, marginRight: theme.space.xxs },
-    // Send, queue and stop share the outer composer’s continuous corner shape.
-    send: {
+    // All three actions override the shared 44pt minimum and remain true circles.
+    action: {
       width: 40,
       height: 40,
-      borderRadius: COMPOSER_EXPANDED_RADIUS,
-      borderCurve: 'continuous',
+      minWidth: 40,
+      minHeight: 40,
+      padding: 0,
+      paddingHorizontal: 0,
+      paddingVertical: 0,
+      flexShrink: 0,
+      borderRadius: 20,
+      borderCurve: 'circular',
+      overflow: 'hidden',
       alignItems: 'center',
       justifyContent: 'center',
-      backgroundColor: theme.color.primary,
+      borderWidth: 0,
     },
+    send: { backgroundColor: theme.color.primary },
     sendOff: { backgroundColor: theme.color.bgPressed },
-    /*
-      停止键：与发送键同尺寸，但走「surface + 粗描边 + 实心方块」。
-      之前用 bgPressed 打底、hairline 描边、6dp 的小方块，
-      在深色主题下几乎与卡片同色，看起来像一个空按钮——用户以为按钮坏了。
-    */
     stop: {
-      backgroundColor: theme.color.card,
-      borderWidth: 1.5,
-      borderColor: theme.color.borderStrong,
+      backgroundColor: theme.color.danger,
     },
     pressed: { opacity: 0.85 },
   });

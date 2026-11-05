@@ -9,7 +9,11 @@ import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
 
 import { CompactionNotice, PlanCard } from '../src/components/PlanCard';
-import { applySessionUpdate, statusAfterPrompt } from '../src/store/chat';
+import {
+  applySessionUpdate,
+  applyToolSummary,
+  statusAfterPrompt,
+} from '../src/store/chat';
 import type { ChatMessage, PlanEntry } from '../src/types';
 
 const empty: ChatMessage[] = [];
@@ -40,10 +44,14 @@ describe('applySessionUpdate: plan', () => {
       sessionUpdate: 'plan',
       entries: [{ content: 'A', status: 'pending' }],
     });
-    const second = applySessionUpdate(first.messages, first.toolCalls ?? noTools, {
-      sessionUpdate: 'plan',
-      entries: [{ content: 'B', status: 'in_progress' }],
-    });
+    const second = applySessionUpdate(
+      first.messages,
+      first.toolCalls ?? noTools,
+      {
+        sessionUpdate: 'plan',
+        entries: [{ content: 'B', status: 'in_progress' }],
+      },
+    );
     expect(second.plan).toHaveLength(1);
     expect(second.plan![0].content).toBe('B');
   });
@@ -51,7 +59,10 @@ describe('applySessionUpdate: plan', () => {
   it('丢弃没有 content 的条目', () => {
     const result = applySessionUpdate(empty, noTools, {
       sessionUpdate: 'plan',
-      entries: [{ content: '', status: 'pending' }, { content: '有效', status: 'pending' }],
+      entries: [
+        { content: '', status: 'pending' },
+        { content: '有效', status: 'pending' },
+      ],
     });
     expect(result.plan).toHaveLength(1);
   });
@@ -117,6 +128,7 @@ describe('applySessionUpdate: compaction_update', () => {
       afterTokens: 78000,
     });
     expect(result.compaction).toEqual({
+      status: 'completed',
       kind: 'context_overflow',
       tokensSaved: 12000,
       beforeTokens: 90000,
@@ -128,7 +140,7 @@ describe('applySessionUpdate: compaction_update', () => {
     const result = applySessionUpdate(empty, noTools, {
       sessionUpdate: 'compaction_update',
     });
-    expect(result.compaction).toEqual({ kind: 'unknown' });
+    expect(result.compaction).toEqual({ kind: 'unknown', status: 'completed' });
   });
 });
 
@@ -198,7 +210,8 @@ function texts(tree: ReactTestRenderer.ReactTestRenderer): string[] {
     }
     if (Array.isArray(value)) value.forEach(walk);
   };
-  for (const node of tree.root.findAllByType('Text' as never)) walk(node.props.children);
+  for (const node of tree.root.findAllByType('Text' as never))
+    walk(node.props.children);
   return out;
 }
 
@@ -246,25 +259,34 @@ describe('PlanCard', () => {
 });
 
 describe('CompactionNotice', () => {
-  it('已知种类显示中文', async () => {
+  it('压缩中只显示正在精简对话，不显示种类和 tokens', async () => {
     const tree = await render(
-      <CompactionNotice compaction={{ kind: 'context_overflow', tokensSaved: 12000 }} />,
+      <CompactionNotice
+        compaction={{ kind: 'auto', status: 'in_progress', tokensSaved: 12000 }}
+      />,
     );
-    const all = texts(tree).join('');
-    expect(all).toContain('上下文超出上限');
-    expect(all).toContain('12,000');
+    expect(texts(tree).join('')).toBe('正在精简对话...');
   });
-
-  it('未知种类原样带出，不吞信息', async () => {
-    const tree = await render(
-      <CompactionNotice compaction={{ kind: 'brand_new_kind' }} />,
-    );
-    expect(texts(tree).join('')).toContain('brand_new_kind');
-  });
-
-  it('没有 tokensSaved 时不显示节省', async () => {
-    const tree = await render(<CompactionNotice compaction={{ kind: 'manual' }} />);
-    expect(texts(tree).join('')).not.toContain('节省');
+  it.each([undefined, 'completed'] as const)(
+    '历史记录或完成状态 %s 不显示',
+    async status => {
+      const tree = await render(
+        <CompactionNotice
+          compaction={{ kind: 'auto', status, tokensSaved: 12000 }}
+        />,
+      );
+      expect(texts(tree)).toEqual([]);
+    },
+  );
+  it('通知明确进行中才设置临时状态，完成通知可结束状态', () => {
+    for (const status of ['in_progress', 'completed']) {
+      expect(
+        applySessionUpdate(empty, noTools, {
+          sessionUpdate: 'compaction_update',
+          status,
+        }).compaction?.status,
+      ).toBe(status);
+    }
   });
 });
 
@@ -290,5 +312,60 @@ describe('任务状态自动刷新', () => {
 
   it('未知的 stopReason 按结束处理，不留在运行中', () => {
     expect(statusAfterPrompt('something_new')).toBe('idle');
+  });
+});
+
+describe('runtime 工具描述', () => {
+  it('后续 rawInput 替换旧参数，description 随新参数更新且不重复插入消息', () => {
+    const first = applySessionUpdate(
+      [],
+      {},
+      {
+        sessionUpdate: 'tool_call',
+        toolCallId: 't',
+        name: 'Bash',
+        rawInput: { description: '加载工作流' },
+      },
+    );
+    const next = applySessionUpdate(first.messages, first.toolCalls, {
+      sessionUpdate: 'tool_call_update',
+      toolCallId: 't',
+      rawInput: { description: '读取设计上下文', command: 'cat context' },
+      status: 'completed',
+    });
+    expect(next.messages).toBe(first.messages);
+    expect(next.toolCalls.t.description).toBe('读取设计上下文');
+    expect(next.toolCalls.t.input).toEqual({
+      description: '读取设计上下文',
+      command: 'cat context',
+    });
+  });
+  it('摘要只更新 runtime 指定的现有调用，保留其他字段及消息次序', () => {
+    const calls = applySessionUpdate(
+      [],
+      {},
+      {
+        sessionUpdate: 'tool_call',
+        toolCallId: 't',
+        name: 'Read',
+        rawInput: { path: 'a' },
+      },
+    ).toolCalls;
+    const next = applyToolSummary(calls, {
+      summary: '已读取设计上下文',
+      toolCallIds: ['t', 'unknown', '__proto__', 'toString', 42],
+    });
+    expect(Object.keys(next)).toEqual(['t']);
+    expect(next.t).toEqual({ ...calls.t, summary: '已读取设计上下文' });
+    expect(calls.t.summary).toBeUndefined();
+    expect(
+      applyToolSummary(next, {
+        summary: '已读取设计上下文',
+        toolCallIds: ['t'],
+      }),
+    ).toBe(next);
+    expect(applyToolSummary(next, { summary: ' ', toolCallIds: ['t'] })).toBe(
+      next,
+    );
   });
 });

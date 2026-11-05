@@ -26,7 +26,7 @@ import {
   saveRoleConfig,
   type RoleProfile,
 } from '../store/role';
-import { IconGlyph } from '../ui/IconGlyph';
+import { Icon } from '../ui/Icon';
 import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 import { showToast } from '../ui/toast';
@@ -146,7 +146,7 @@ function RoleEditor({
                   pressed && styles.pressed,
                 ]}
               >
-                <IconGlyph name="plus" size={13} color={theme.color.text} />
+                <Icon name="plus" size={13} color={theme.color.text} />
                 <Text style={styles.secondaryText}>
                   {picking ? '选择中…' : role.avatarUri ? '更换' : '上传图片'}
                 </Text>

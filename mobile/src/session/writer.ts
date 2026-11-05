@@ -58,6 +58,30 @@ export class SessionWriter {
     this.client = options.client;
   }
 
+  /** 与桌面端相同：空标题恢复自动命名；其余标题去除首尾空白。 */
+  async rename(
+    sessionId: string,
+    value: string,
+  ): Promise<{ title: string; titleSource?: string }> {
+    const title = value.trim();
+    if (title.length > 120) throw new Error('标题最多 120 个字符');
+    const body = record(
+      await this.client.request('_monkeyai/session/rename', {
+        sessionId,
+        title,
+        _meta: { operationId: uuidV4() },
+      }),
+    );
+    if (typeof body?.title !== 'string')
+      throw new Error('未获取到更新后的标题');
+    return {
+      title: body.title,
+      ...(typeof body.titleSource === 'string'
+        ? { titleSource: body.titleSource }
+        : {}),
+    };
+  }
+
   /**
    * 发一条纯文本消息。
    *
@@ -74,14 +98,22 @@ export class SessionWriter {
     const body = record(result);
     const usage = record(body?.usage);
     return {
-      stopReason: typeof body?.stopReason === 'string' ? body.stopReason : 'unknown',
+      stopReason:
+        typeof body?.stopReason === 'string' ? body.stopReason : 'unknown',
       usage: usage
         ? {
-            inputTokens: typeof usage.inputTokens === 'number' ? usage.inputTokens : undefined,
+            inputTokens:
+              typeof usage.inputTokens === 'number'
+                ? usage.inputTokens
+                : undefined,
             outputTokens:
-              typeof usage.outputTokens === 'number' ? usage.outputTokens : undefined,
+              typeof usage.outputTokens === 'number'
+                ? usage.outputTokens
+                : undefined,
             totalTokens:
-              typeof usage.totalTokens === 'number' ? usage.totalTokens : undefined,
+              typeof usage.totalTokens === 'number'
+                ? usage.totalTokens
+                : undefined,
           }
         : undefined,
     };
@@ -145,14 +177,16 @@ export class SessionWriter {
    * `cwd: ''` 表示让执行设备自己建默认工作区；
    * `_meta.operationId` 是幂等键，重试必须复用（否则会建出重复会话）。
    */
-  async create(options: {
-    cwd?: string;
-    model?: string;
-    mode?: string;
-    /** 所属项目；不传则服务端不归入任何项目 */
-    projectId?: string;
-    operationId?: string;
-  } = {}): Promise<NewSessionResult> {
+  async create(
+    options: {
+      cwd?: string;
+      model?: string;
+      mode?: string;
+      /** 所属项目；不传则服务端不归入任何项目 */
+      projectId?: string;
+      operationId?: string;
+    } = {},
+  ): Promise<NewSessionResult> {
     const result = await this.client.request<unknown>('session/new', {
       cwd: options.cwd ?? '',
       _meta: {
@@ -176,7 +210,9 @@ export class SessionWriter {
       sessionId,
       cwd: typeof meta?.cwd === 'string' ? meta.cwd : '',
       contextWindow:
-        typeof meta?.contextWindow === 'number' ? meta.contextWindow : undefined,
+        typeof meta?.contextWindow === 'number'
+          ? meta.contextWindow
+          : undefined,
     };
   }
 
@@ -260,11 +296,14 @@ export class SessionWriter {
     sessionIds: string[],
     options: { deleteWorkspace?: boolean } = {},
   ): Promise<DeleteManyResult> {
-    const result = await this.client.request<unknown>('_monkeyai/sessions/delete', {
-      sessionIds,
-      ...(options.deleteWorkspace ? { deleteWorkspace: true } : {}),
-      _meta: { operationId: uuidV4() },
-    });
+    const result = await this.client.request<unknown>(
+      '_monkeyai/sessions/delete',
+      {
+        sessionIds,
+        ...(options.deleteWorkspace ? { deleteWorkspace: true } : {}),
+        _meta: { operationId: uuidV4() },
+      },
+    );
     const body = record(result);
     const deleted = Array.isArray(body?.deleted)
       ? body!.deleted.filter((id): id is string => typeof id === 'string')

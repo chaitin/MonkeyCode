@@ -9,6 +9,7 @@ import React from 'react';
 import { SettingsScope } from '../src/ui/settings/controls';
 import { StyleSheet, Text } from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
+import Svg from 'react-native-svg';
 
 import {
   COMFORT_WIDTH,
@@ -73,7 +74,13 @@ describe('浮动输入卡片', () => {
     );
     expect(styleOf(host(tree, 'chat-composer')).opacity).toBeUndefined();
     expect(styleOf(host(tree, 'chat-composer-card')).opacity).toBeUndefined();
-    expect(styleOf(host(tree, 'chat-composer-input')).opacity).toBe(0.7);
+    expect(styleOf(host(tree, 'chat-composer-input')).opacity).toBe(0);
+    const preview = tree.root.findAll(
+      node =>
+        node.props.testID === 'chat-composer-input-preview' &&
+        typeof node.props.onPress === 'function',
+    )[0];
+    expect(StyleSheet.flatten(preview.props.style).opacity).toBe(0.7);
     await ReactTestRenderer.act(async () => tree.unmount());
   });
   it('外层留白、内层圆角卡片，不再通栏贴底', async () => {
@@ -109,26 +116,29 @@ describe('浮动输入卡片', () => {
     expect(outer(wide).alignItems).toBe('flex-end');
   });
 
-  it('发送键复用展开卡片的圆角值和连续曲线', async () => {
+  it('发送键宽高一致并显式覆盖最小高度，使用正圆曲线', async () => {
     const tree = await render(
       <Composer sending={false} onSend={jest.fn()} onCancel={jest.fn()} />,
     );
     await ReactTestRenderer.act(async () => {
       host(tree, 'chat-composer-input').props.onFocus({});
     });
-    const card = styleOf(host(tree, 'chat-composer-card'));
     const button = tree.root.find(
       node =>
         node.props.testID === 'chat-send' &&
         typeof node.props.style === 'function',
     );
     const style = StyleSheet.flatten(button.props.style({ pressed: false }));
-    expect(style.borderRadius).toBe(card.borderRadius);
-    expect(style.borderCurve).toBe(card.borderCurve);
+    expect(style.width).toBe(40);
+    expect(style.height).toBe(style.width);
+    expect(style.minHeight).toBe(style.height);
+    expect(style.minWidth).toBe(style.width);
+    expect(style.borderRadius).toBe(style.width / 2);
+    expect(style.borderCurve).toBe('circular');
     await ReactTestRenderer.act(async () => tree.unmount());
   });
 
-  it('运行中右侧是明确的停止键：与发送键同尺寸、粗描边、实心方块', async () => {
+  it('运行中右侧停止键为红色无边框正圆，保留实心方块', async () => {
     const tree = await render(
       <Composer sending onSend={jest.fn()} onCancel={jest.fn()} />,
     );
@@ -141,27 +151,30 @@ describe('浮动输入卡片', () => {
       borderWidth?: number;
       backgroundColor?: string;
       width?: number;
+      height?: number;
+      minWidth?: number;
+      minHeight?: number;
+      borderRadius?: number;
+      borderCurve?: string;
     };
-    // 打底不再是 bgPressed：那一档在深色主题下与卡片几乎同色，看着像空按钮
-    expect(style.borderWidth).toBeGreaterThan(1);
+    expect(style.borderWidth).toBe(0);
     expect(style.width).toBe(40);
+    expect(style.height).toBe(style.width);
+    expect(style.minWidth).toBe(style.width);
+    expect(style.minHeight).toBe(style.height);
+    expect(style.borderRadius).toBe(20);
+    expect(style.borderCurve).toBe('circular');
+    expect([
+      makeTheme('light').color.danger,
+      makeTheme('dark').color.danger,
+    ]).toContain(style.backgroundColor);
 
-    // 方块字号够大才看得出是「停」（原来 14 号下只有约 6dp）
-    const sizes = stop
-      .findAll(node => typeof node.type === 'string')
-      .map(
-        node =>
-          StyleSheet.flatten(node.props.style) as {
-            width?: number;
-            height?: number;
-          },
-      )
-      .filter(
-        item => typeof item.width === 'number' && item.width === item.height,
-      );
-    expect(
-      Math.max(...sizes.map(item => item.width as number)),
-    ).toBeGreaterThanOrEqual(20);
+    // The shared SVG stays legible and filled without depending on View geometry.
+    const square = stop.findByType(Svg);
+    expect(square.props.width).toBeGreaterThanOrEqual(20);
+    expect(square.props.height).toBe(square.props.width);
+    expect(square.props.fill).toBe(square.props.stroke);
+    expect(square.props.fill).not.toBe('none');
   });
 
   it('卡片上下都留出间距，内容一两行时也不贴着键盘', async () => {

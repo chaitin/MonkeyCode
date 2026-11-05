@@ -1,8 +1,8 @@
 /**
  * [INPUT]: 依赖 Markdown 渲染、ToolCallCard、Clipboard / showToast 与 theme token。
- * [OUTPUT]: 助手消息：名行 + 「思考与工具调用」聚合折叠行 + 正文 Markdown + 底部操作行。
+ * [OUTPUT]: 助手消息：名行、不限高的执行过程及其内层限高工具卡片、正文与结束后的复制原文；隐藏 thought。
  * [POS]: 聊天页助手侧的唯一渲染点；按 part 类型分派，未知类型已在归一阶段丢弃。
- * [PROTOCOL]: 聚合与折叠规则见 docs/IMPLEMENTATION-PLAN.md 13.3 的「消息渲染规则」。
+ * [PROTOCOL]: 聚合与最终正文推断见 docs/UI-COMPOSITION.md「对话轮次与执行过程」。
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -15,15 +15,26 @@ import {
   View,
 } from 'react-native';
 import { Accordion } from 'heroui-native/accordion';
-import { MessageFlow, MESSAGE_LAYOUT_TRANSITION } from '../ui/message-motion';
+import {
+  MessageFlow,
+  MESSAGE_LAYOUT_TRANSITION,
+  PROCESS_COLLAPSE_TRANSITION,
+} from '../ui/message-motion';
 import { useMotionReduced } from '../ui/motion';
-import { ActivityText } from './ActivityText';
+import {
+  processGroupId,
+  useProcessGroup,
+  useProcessBulkClosing,
+} from '../ui/process-disclosure';
+import {
+  ThinkingActivity,
+  type ThinkingActivityProps,
+} from './ThinkingActivity';
 import { HapticPressable } from '../ui/HapticPressable';
 
 import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 import { Icon } from '../ui/Icon';
-import { IconGlyph } from '../ui/IconGlyph';
 import { showToast } from '../ui/toast';
 import { roleDisplayName, type AssistantRole } from '../store/role';
 import type {
@@ -35,12 +46,13 @@ import type {
 import { AttachmentView } from './AttachmentView';
 import { Markdown } from './markdown/Render';
 import ToolCallCard from './ToolCallCard';
+import { sameToolActivity } from '../lib/tool-presentation';
 
-/* ---------------- 聚合：连续的思考 + 工具调用 ---------------- */
+/* ---------------- 聚合：中途正文 + 工具调用 ---------------- */
 
-/** 聚合块里的一条：一段思考，或一次工具调用。 */
+/** 聚合块里的一条：中途正文或工具调用；thought 不进入展示分段。 */
 export type ProcessEntry =
-  | { kind: 'thought'; text: string }
+  | { kind: 'message'; text: string }
   | { kind: 'tool'; toolCallId: string };
 
 /** 一条消息切成若干段：聚合块（过程）或单独渲染的 part（正文等）。 */
@@ -51,15 +63,32 @@ export type AssistantSegment =
 /**
  * 把 parts 切成段。
  *
- * 规则：相邻的 thought / tool_call 归入同一组；遇到其他类型（正文、文件、压缩、错误）
- * 就切断，单独渲染。切断后新的过程组从下一条 thought / tool_call 重新开始。
+ * thought 与压缩记录始终隐藏。中途正文和工具共同组成外层执行过程，内部再按
+ * 连续工具分卡片；最后一次工具之后的末段正文留在外面。错误与文件单独显示。
  *
  * key 用「这一组的起始下标」，不能用 parts.length 或切断处：
  * 流式追加时长度每来一个 part 就变一次，尾部过程组的 key 跟着变，
- * React 会把它当成新组件卸载重建——用户展开的「思考过程」就被收起了（T24）。
+ * React 会把它当成新组件卸载重建——用户展开的「执行过程」就被收起了（T24）。
  */
 export function groupParts(parts: MessagePart[]): AssistantSegment[] {
   const segments: AssistantSegment[] = [];
+  // XXX: runtime 未提供 commentary / final 或模型消息边界；最后一个非空 text
+  // 只是展示层的最终回答推断。协议补齐后应替换，规则见 docs/UI-COMPOSITION.md。
+  let finalTextIndex = -1;
+  if (!parts.some(part => part.type === 'error')) {
+    let lastToolIndex = -1;
+    parts.forEach((part, index) => {
+      if (part.type === 'tool_call') lastToolIndex = index;
+    });
+    for (let index = parts.length - 1; index >= 0; index -= 1) {
+      const part = parts[index];
+      if (part.type === 'text' && part.text.trim()) {
+        // Prose before a later operation is intermediate, even if no final reply arrived.
+        if (index > lastToolIndex) finalTextIndex = index;
+        break;
+      }
+    }
+  }
   let current: ProcessEntry[] | null = null;
   /** 过程组的起始下标：key 用它，不能用「切断处」或 parts.length */
   let startIndex = 0;
@@ -76,12 +105,18 @@ export function groupParts(parts: MessagePart[]): AssistantSegment[] {
   };
 
   parts.forEach((part, index) => {
-    if (part.type === 'thought') {
+    // XXX: thought 仅保留在原始消息中；运行中、收起和展开后都不显示思考内容。
+    if (part.type === 'thought' || part.type === 'compaction') return;
+    // 空白分片不单独生成一个没有内容的「执行过程」。
+    if (part.type === 'text' && !part.text.trim()) {
+      return;
+    }
+    if (part.type === 'text' && index !== finalTextIndex) {
       if (!current) {
         current = [];
         startIndex = index;
       }
-      current = [...current, { kind: 'thought', text: part.text }];
+      current = [...current, { kind: 'message', text: part.text }];
       return;
     }
     if (part.type === 'tool_call') {
@@ -100,120 +135,198 @@ export function groupParts(parts: MessagePart[]): AssistantSegment[] {
   return segments;
 }
 
-/** 毫秒 → 聚合行上的短耗时：38s / 2m41s。 */
-export function shortDuration(ms: number): string {
-  const seconds = Math.max(1, Math.round(ms / 1000));
-  if (seconds < 60) return `${seconds}s`;
-  const minutes = Math.floor(seconds / 60);
-  const rest = seconds % 60;
-  return rest === 0 ? `${minutes}m` : `${minutes}m${rest}s`;
+export { shortToolDuration as shortDuration } from '../lib/tool-presentation';
+
+type ToolEntry = Extract<ProcessEntry, { kind: 'tool' }>;
+export type ProcessContent =
+  | { kind: 'message'; key: string; text: string }
+  | { kind: 'tools'; key: string; entries: ToolEntry[] };
+
+/** Only adjacent calls share a card. Prose stays between cards in the outer process. */
+export function splitProcessEntries(entries: ProcessEntry[]): ProcessContent[] {
+  const blocks: ProcessContent[] = [];
+  entries.forEach((entry, index) => {
+    if (entry.kind === 'message') {
+      blocks.push({ ...entry, key: `message-${index}` });
+      return;
+    }
+    const last = blocks.at(-1);
+    if (last?.kind === 'tools') last.entries.push(entry);
+    else
+      blocks.push({
+        kind: 'tools',
+        key: `tools-${entry.toolCallId}`,
+        entries: [entry],
+      });
+  });
+  return blocks;
+}
+
+type ProcessRow =
+  | { kind: 'message'; key: string; text: string }
+  | { kind: 'tools'; key: string; calls: ToolCallDetail[] }
+  | { kind: 'missing'; key: string; toolCallId: string };
+
+/** Merge adjacent activity only; prose, missing details and status changes remain boundaries. */
+export function groupProcessEntries(
+  entries: ProcessEntry[],
+  toolCalls: Record<string, ToolCallDetail>,
+): ProcessRow[] {
+  const rows: ProcessRow[] = [];
+  entries.forEach((entry, index) => {
+    if (entry.kind === 'message') {
+      rows.push({ ...entry, key: `entry-${index}` });
+      return;
+    }
+    const detail = toolCalls[entry.toolCallId];
+    if (!detail) {
+      rows.push({
+        kind: 'missing',
+        key: entry.toolCallId,
+        toolCallId: entry.toolCallId,
+      });
+      return;
+    }
+    const last = rows[rows.length - 1];
+    if (last?.kind === 'tools' && sameToolActivity(last.calls[0], detail))
+      last.calls.push(detail);
+    else rows.push({ kind: 'tools', key: detail.id, calls: [detail] });
+  });
+  return rows;
 }
 
 /* ---------------- 过程折叠块 ---------------- */
 
 interface ProcessBlockProps {
+  groupId: string;
   entries: ProcessEntry[];
   toolCalls: Record<string, ToolCallDetail>;
-  /** 整条消息的耗时；拿不到就不显示 */
-  durationMs?: number;
+  collapseIntermediate: boolean;
+  serverUrl?: string;
+  latestBatch?: string;
 }
 
-/**
- * 连续过程折叠成一行。
- *
- * 默认收起：一行「已思考并调用 N 个工具 + 耗时」，避免过程淹没结论；
- * 展开后先列思考正文，再列工具行。
- */
-
-/**
- * 思考正文最多显示几行，超出后内部滚动。
- *
- * 限制的原因是长思考会把整屏占满，把真正的结论挤到屏幕外：
- * 一次 66 个工具的调用下来，思考正文能有两屏，用户想看的正文反而要翻很久。
- */
-export const THOUGHT_MAX_LINES = 6;
-
-/** 思考正文的行高；样式与最大高度共用这一个值，避免两处漂移。 */
-export function thoughtLineHeight(theme: Theme): number {
-  return theme.typography.description.lineHeight;
-}
-
+/** The outer process has natural height. Only its nested tool cards are bounded. */
 function ProcessBlock({
+  groupId,
   entries,
   toolCalls,
-  durationMs,
+  collapseIntermediate,
+  serverUrl,
+  latestBatch,
 }: ProcessBlockProps): React.JSX.Element {
+  const styles = useStyles(makeStyles);
+  const blocks = splitProcessEntries(entries);
+  return (
+    <Accordion.Content
+      className="p-0"
+      testID="process-body"
+      style={styles.processBody}
+    >
+      {blocks.map(block => (
+        <MessageFlow key={block.key} style={styles.processEntry}>
+          {block.kind === 'message' ? (
+            <Markdown text={block.text} serverUrl={serverUrl} />
+          ) : (
+            <ToolBatchCard
+              groupId={processGroupId(groupId, block.key)}
+              entries={block.entries}
+              toolCalls={toolCalls}
+              collapseIntermediate={collapseIntermediate}
+              latest={block.key === latestBatch}
+            />
+          )}
+        </MessageFlow>
+      ))}
+    </Accordion.Content>
+  );
+}
+
+/** A single contiguous batch: at most six tool rows, following its newest calls. */
+function ToolBatchCard({
+  groupId,
+  entries,
+  toolCalls,
+  collapseIntermediate,
+  latest,
+}: Omit<ProcessBlockProps, 'entries' | 'serverUrl'> & {
+  entries: ToolEntry[];
+  latest: boolean;
+}): React.JSX.Element {
   const motionReduced = useMotionReduced();
+  const bulkClosing = useProcessBulkClosing();
   const theme = useTheme();
   const styles = useStyles(makeStyles);
-  const [open, setOpen] = useState(false);
-  /** 思考区的滚动容器；展开与内容变化时都要滚到末尾 */
-  const thoughtRef = useRef<ScrollView | null>(null);
+  const { open, setOpen, controlled } = useProcessGroup(groupId, latest);
+  useEffect(() => {
+    if (controlled || latest) return;
+    const timer = setTimeout(() => setOpen(false), 3000);
+    return () => clearTimeout(timer);
+  }, [controlled, latest, setOpen]);
+  const tools = entries;
 
-  /**
-   * 滚到思考正文的末尾。
-   *
-   * 默认行为应该是「看最新想到哪」而不是「从第一句重读」：
-   * 思考是顺序产生的，最后一段才是当前的判断。
-   * 展开时 ScrollView 才挂载，onContentSizeChange 会在这时触发一次，
-   * 所以不需要额外的 effect。
-   */
-  const scrollThoughtToEnd = useCallback(() => {
-    thoughtRef.current?.scrollToEnd({ animated: false });
-  }, []);
-
-  const thoughts = entries.filter(
-    (entry): entry is { kind: 'thought'; text: string } =>
-      entry.kind === 'thought',
+  const label = tools.length ? `执行了 ${tools.length} 次操作` : '执行过程';
+  const rows = groupProcessEntries(entries, toolCalls);
+  const rowHeight =
+    theme.typography.description.lineHeight + theme.space.xs * 2;
+  const maxHeight = rowHeight * 6;
+  const [bodyHeight, setBodyHeight] = useState<number | undefined>(undefined);
+  const scroll = useRef<ScrollView>(null);
+  const frame = useRef<number | null>(null);
+  const following = useRef(true);
+  const followLatest = useCallback(() => {
+    if (!open || !following.current) return;
+    if (frame.current !== null) cancelAnimationFrame(frame.current);
+    frame.current = requestAnimationFrame(() => {
+      frame.current = null;
+      scroll.current?.scrollToEnd({ animated: false });
+    });
+  }, [open]);
+  const lastToolId = tools.at(-1)?.toolCallId;
+  useEffect(() => {
+    following.current = true;
+    followLatest();
+  }, [open, tools.length, lastToolId, followLatest]);
+  useEffect(
+    () => () => {
+      if (frame.current !== null) cancelAnimationFrame(frame.current);
+    },
+    [],
   );
-  const tools = entries.filter(
-    (entry): entry is { kind: 'tool'; toolCallId: string } =>
-      entry.kind === 'tool',
-  );
-
-  const label =
-    tools.length === 0
-      ? '已思考'
-      : thoughts.length === 0
-      ? `调用了 ${tools.length} 个工具`
-      : `已思考并调用 ${tools.length} 个工具`;
-
-  // 详情缺失的工具行必须常驻可见：收起时藏起来会让「工具调用」整条消失，
-  // 用户只看到「调用了 N 个工具」却查不到是哪一次。
-  const missing = tools.filter(entry => !toolCalls[entry.toolCallId]);
 
   return (
     <Accordion
       selectionMode="single"
-      value={open ? 'process' : undefined}
-      onValueChange={(value: string | undefined) =>
-        setOpen(value === 'process')
-      }
+      value={open ? 'tools' : undefined}
+      onValueChange={(value: string | undefined) => setOpen(value === 'tools')}
       hideSeparator
       animation={
         motionReduced
           ? 'disable-all'
-          : { layout: { value: MESSAGE_LAYOUT_TRANSITION } }
+          : {
+              layout: {
+                value: bulkClosing
+                  ? PROCESS_COLLAPSE_TRANSITION
+                  : MESSAGE_LAYOUT_TRANSITION,
+              },
+            }
       }
-      style={styles.process}
-      testID="process-group"
+      style={styles.toolBatch}
+      testID="tool-batch"
     >
-      <Accordion.Item value="process" style={styles.processItem}>
-        <View style={styles.processRule}>
+      <Accordion.Item value="tools" style={styles.processItem}>
+        <View>
           <Accordion.Trigger
             accessibilityRole="button"
             accessibilityState={{ expanded: open }}
-            accessibilityLabel={open ? '收起执行过程' : '展开执行过程'}
-            testID="process-toggle"
+            accessibilityLabel={open ? '收起工具调用' : '展开工具调用'}
+            testID="tool-batch-toggle"
             style={styles.aggRow}
           >
-            <Icon name="dot" size={11} color={theme.color.textMuted} />
+            <Icon name="layers" size={14} color={theme.color.textMuted} />
             <Text numberOfLines={1} style={styles.aggLabel}>
               {label}
             </Text>
-            {durationMs !== undefined ? (
-              <Text style={styles.aggMeta}>{shortDuration(durationMs)}</Text>
-            ) : null}
             <Icon
               name={open ? 'chevron-up' : 'chevron-down'}
               size={10}
@@ -221,47 +334,53 @@ function ProcessBlock({
             />
           </Accordion.Trigger>
 
-          <Accordion.Content className="p-0" style={styles.processBody}>
-            {thoughts.length > 0 ? (
-              <ScrollView
-                ref={thoughtRef}
-                testID="process-thoughts"
-                style={styles.thoughtScroll}
-                // 内层滚动要在 Android 上声明，否则手势被外层列表抢走
-                nestedScrollEnabled
-                onContentSizeChange={scrollThoughtToEnd}
-                showsVerticalScrollIndicator={thoughts.length > 0}
-              >
-                {thoughts.map((entry, index) => (
+          <Accordion.Content className="p-0" style={styles.toolBatchBody}>
+            <ScrollView
+              ref={scroll}
+              testID="process-scroll"
+              nestedScrollEnabled
+              keyboardShouldPersistTaps="handled"
+              style={[
+                styles.processScroll,
+                {
+                  height: Math.min(
+                    bodyHeight ?? rows.length * rowHeight,
+                    maxHeight,
+                  ),
+                },
+              ]}
+              onTouchStart={() => {
+                following.current = false;
+              }}
+              onScrollBeginDrag={() => {
+                following.current = false;
+              }}
+              onContentSizeChange={(_width, height) => {
+                setBodyHeight(height);
+                followLatest();
+              }}
+            >
+              {rows.map(entry => {
+                if (entry.kind === 'message') return null;
+                return entry.kind === 'tools' ? (
+                  <ToolCallCard
+                    key={entry.key}
+                    detail={entry.calls[0]}
+                    groupedCalls={entry.calls}
+                    isLive={!collapseIntermediate}
+                  />
+                ) : (
                   <Text
-                    key={`t-${index}`}
-                    style={[styles.thoughtText, index > 0 && styles.thoughtGap]}
+                    key={entry.key}
+                    style={styles.placeholder}
+                    numberOfLines={1}
                   >
-                    {entry.text}
+                    {`工具调用 ${entry.toolCallId}`}
                   </Text>
-                ))}
-              </ScrollView>
-            ) : null}
-            {tools.map((entry, index) => {
-              const detail = toolCalls[entry.toolCallId];
-              // 详情还没到（或已被裁剪）时给一行占位，不能让整条消息消失
-              return detail ? (
-                <ToolCallCard key={`c-${index}`} detail={detail} />
-              ) : (
-                <Text key={`c-${index}`} style={styles.placeholder}>
-                  {`工具调用 ${entry.toolCallId}`}
-                </Text>
-              );
-            })}
+                );
+              })}
+            </ScrollView>
           </Accordion.Content>
-
-          {!open
-            ? missing.map(entry => (
-                <Text key={`m-${entry.toolCallId}`} style={styles.placeholder}>
-                  {`工具调用 ${entry.toolCallId}`}
-                </Text>
-              ))
-            : null}
         </View>
       </Accordion.Item>
     </Accordion>
@@ -269,12 +388,6 @@ function ProcessBlock({
 }
 
 /* ---------------- 非过程 part ---------------- */
-
-/** compaction / file 先渲染成一行灰字，M6 再设计。 */
-function PlaceholderLine({ text }: { text: string }): React.JSX.Element {
-  const styles = useStyles(makeStyles);
-  return <Text style={styles.placeholder}>{text}</Text>;
-}
 
 /** 把一条非过程 part 转成界面元素。 */
 function renderPart(
@@ -303,15 +416,7 @@ function renderPart(
         />
       );
     case 'compaction':
-      return (
-        <PlaceholderLine
-          text={
-            part.tokensSaved === undefined
-              ? `上下文已压缩 · ${part.kind}`
-              : `上下文已压缩 · ${part.kind} · 省 ${part.tokensSaved} tokens`
-          }
-        />
-      );
+      return null;
     case 'error':
       return <Text style={styles.error}>{part.reason}</Text>;
     default:
@@ -359,20 +464,25 @@ function WhoAvatar({ uri }: { uri?: string }): React.JSX.Element {
 function WhoRow({
   at,
   role,
+  processControl,
 }: {
   at: number;
   /** 未设置时显示默认名与品牌块 */
   role?: AssistantRole | null;
+  processControl?: React.ReactNode;
 }): React.JSX.Element {
   const styles = useStyles(makeStyles);
   const clock = formatClock(at);
   return (
-    <View style={styles.who}>
+    <View style={styles.who} testID="assistant-header">
       <WhoAvatar uri={role?.avatarUri} />
       <Text numberOfLines={1} style={styles.whoName}>
         {roleDisplayName(role ?? null)}
       </Text>
       {clock ? <Text style={styles.whoTime}>{clock}</Text> : null}
+      {processControl ? (
+        <View style={styles.processControl}>{processControl}</View>
+      ) : null}
     </View>
   );
 }
@@ -442,19 +552,22 @@ function ActionRow({ text }: ActionRowProps): React.JSX.Element {
     <View style={styles.acts} testID="assistant-actions">
       <HapticPressable
         accessibilityRole="button"
-        accessibilityLabel="复制回答"
+        accessibilityLabel="复制原文"
+        accessibilityHint="复制这条回答的 Markdown 原文"
+        accessibilityState={{ disabled: !text.trim() }}
+        disabled={!text.trim()}
         testID="assistant-copy"
         onPress={copy}
         hitSlop={6}
         style={({ pressed }) => [styles.act, pressed && styles.pressed]}
       >
-        <IconGlyph
+        <Icon
           name="copy"
           size={13}
           color={copied ? theme.color.success : theme.color.textMuted}
         />
         <Text style={[styles.actText, copied && styles.actDone]}>
-          {copied ? '已复制' : '复制'}
+          {copied ? '已复制' : '复制原文'}
         </Text>
       </HapticPressable>
     </View>
@@ -467,8 +580,17 @@ export interface AssistantMessageProps {
   serverUrl?: string;
   message: ChatMessage;
   toolCalls: Record<string, ToolCallDetail>;
-  /** 是否最后一条助手消息：只有它显示底部操作行 */
+  /** @deprecated 已结束轮次的每条响应均可复制；保留旧调用方的参数兼容。 */
   isLast?: boolean;
+  /** 已结束或被后续输入接替的轮次：中途正文与工具调用默认收起。 */
+  collapseIntermediate?: boolean;
+  /** All responses after the current user message wait for the turn to finish before showing copy. */
+  turnRunning?: boolean;
+  activity?: Pick<
+    ThinkingActivityProps,
+    'clientStartedAt' | 'attention' | 'compacting'
+  >;
+  hideActivity?: boolean;
   /*
     模型短名与 token 用量已不再展示，但调用方仍在传：保留这两个可选字段
     只为不在本次改动里牵动 ChatScreen 的入参，界面不再读取它们。
@@ -481,62 +603,150 @@ export interface AssistantMessageProps {
   resolveLink?: (ref: DeviceFileRef) => Promise<string | null>;
 }
 
-/** 助手消息：名行 + 过程折叠块 + 正文，段间留白；最后一条带操作行。 */
+/** 助手消息：名行、过程与正文；当前 turn 结束后提供本条响应的复制原文操作。 */
 export function AssistantMessage({
   serverUrl,
   message,
   toolCalls,
-  isLast = false,
+  collapseIntermediate = false,
+  turnRunning = Boolean(
+    message.streaming && !message.endedAt && !collapseIntermediate,
+  ),
+  activity,
+  hideActivity = false,
   role,
   resolveLink,
-}: AssistantMessageProps): React.JSX.Element {
+}: AssistantMessageProps): React.JSX.Element | null {
   const styles = useStyles(makeStyles);
+  const theme = useTheme();
+  const reduced = useMotionReduced();
+  const bulkClosing = useProcessBulkClosing();
   const segments = groupParts(message.parts);
+  const processId = processGroupId(message.id, 'process');
+  const { open, setOpen, controlled } = useProcessGroup(processId);
+  useEffect(() => {
+    if (!controlled && collapseIntermediate) setOpen(false);
+  }, [collapseIntermediate, controlled, setOpen]);
+  const processBlocks = segments.flatMap(segment =>
+    segment.kind === 'process' ? splitProcessEntries(segment.entries) : [],
+  );
+  const hasProcess = processBlocks.length > 0;
+  const latestBatch = processBlocks.reduce<string | undefined>(
+    (key, block) => (block.kind === 'tools' ? block.key : key),
+    undefined,
+  );
 
-  // 消息级耗时：工具调用本身没有时间字段，只能按整条消息估。
-  const startedAt = message.startedAt ?? message.at;
-  const endedAt =
-    message.endedAt ?? (message.streaming ? undefined : message.at);
-  const durationMs =
-    startedAt && endedAt && endedAt > startedAt
-      ? endedAt - startedAt
-      : undefined;
+  // Historical compaction-only records have no visible row, avatar or copy action.
+  if (
+    message.parts.length > 0 &&
+    message.parts.every(part => part.type === 'compaction')
+  )
+    return null;
 
-  // 复制取全部正文 part，过程与工具输出不写入剪贴板
+  // 复制保留全部正文（包括已折叠的中途正文），不包含思考和工具输出。
   const plainText = message.parts
     .map(part => (part.type === 'text' ? part.text : ''))
     .filter(Boolean)
     .join('\n\n');
 
-  return (
-    <View style={styles.container} testID={`assistant-message-${message.id}`}>
-      <WhoRow at={message.at} role={role} />
-
+  const transcript = (
+    <>
+      <WhoRow
+        at={message.at}
+        role={role}
+        processControl={
+          hasProcess ? (
+            <Accordion.Trigger
+              testID="process-toggle"
+              accessibilityRole="button"
+              accessibilityState={{ expanded: open }}
+              accessibilityLabel={open ? '收起执行过程' : '展开执行过程'}
+              hitSlop={10}
+              style={styles.processToggle}
+            >
+              <Text style={styles.processToggleText}>执行过程</Text>
+              <Icon
+                name={open ? 'chevron-up' : 'chevron-down'}
+                size={10}
+                color={theme.color.textFaint}
+              />
+            </Accordion.Trigger>
+          ) : undefined
+        }
+      />
       {segments.map(segment => (
         <MessageFlow
           key={segment.key}
-          style={styles.segment}
+          style={
+            segment.kind === 'process'
+              ? [styles.segment, styles.processClip]
+              : styles.segment
+          }
           testID={`assistant-segment-${message.id}-${segment.key}`}
         >
           {segment.kind === 'process' ? (
             <ProcessBlock
+              groupId={processId}
               entries={segment.entries}
               toolCalls={toolCalls}
-              durationMs={durationMs}
+              collapseIntermediate={collapseIntermediate}
+              serverUrl={serverUrl}
+              latestBatch={latestBatch}
             />
           ) : (
             renderPart(segment.part, styles, resolveLink, serverUrl)
           )}
         </MessageFlow>
       ))}
+    </>
+  );
 
-      {message.streaming ? (
+  return (
+    <View style={styles.container} testID={`assistant-message-${message.id}`}>
+      {hasProcess ? (
+        <Accordion
+          selectionMode="single"
+          value={open ? 'process' : undefined}
+          onValueChange={(value: string | undefined) =>
+            setOpen(value === 'process')
+          }
+          hideSeparator
+          animation={
+            reduced
+              ? 'disable-all'
+              : {
+                  layout: {
+                    value: bulkClosing
+                      ? PROCESS_COLLAPSE_TRANSITION
+                      : MESSAGE_LAYOUT_TRANSITION,
+                  },
+                }
+          }
+          style={styles.process}
+          testID={hasProcess ? 'process-group' : undefined}
+        >
+          <Accordion.Item value="process" style={styles.processItem}>
+            {transcript}
+          </Accordion.Item>
+        </Accordion>
+      ) : (
+        transcript
+      )}
+
+      {message.streaming &&
+      !message.endedAt &&
+      !collapseIntermediate &&
+      !hideActivity ? (
         <MessageFlow>
-          <ActivityText text={plainText ? '正在生成回复…' : '正在思考…'} />
+          <ThinkingActivity
+            message={message}
+            toolCalls={toolCalls}
+            {...activity}
+          />
         </MessageFlow>
       ) : null}
 
-      {isLast ? (
+      {!turnRunning ? (
         <MessageFlow>
           <ActionRow text={plainText} />
         </MessageFlow>
@@ -591,64 +801,69 @@ const makeStyles = (theme: Theme) =>
       color: theme.color.textFaint,
     },
 
-    /* 过程折叠块：左侧一条细竖线，与原型 .pv 一致 */
-    process: { marginBottom: theme.space.sm, backgroundColor: 'transparent' },
-    processItem: { backgroundColor: 'transparent', padding: 0, borderWidth: 0 },
-    processRule: {
-      borderLeftWidth: 0,
-      borderLeftColor: theme.color.border,
-      marginLeft: 2,
-      paddingLeft: 0,
+    process: {
+      backgroundColor: 'transparent',
     },
+    processControl: { marginLeft: 'auto', flexShrink: 0 },
+    processToggle: {
+      flexGrow: 0,
+      flexShrink: 0,
+      minHeight: 24,
+      paddingHorizontal: 0,
+      paddingVertical: 0,
+      gap: theme.space.xs,
+      flexDirection: 'row',
+      alignItems: 'center',
+    },
+    processToggleText: {
+      ...theme.typography.caption,
+      color: theme.color.textMuted,
+    },
+    toolBatch: {
+      paddingHorizontal: theme.space.gap,
+      backgroundColor: theme.color.processCardBg,
+      borderRadius: theme.radius.card,
+      overflow: 'hidden',
+    },
+    processItem: { backgroundColor: 'transparent', padding: 0, borderWidth: 0 },
     aggRow: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: theme.space.sm - 1,
       paddingVertical: theme.space.xs + 1,
-      minHeight: 40,
+      paddingHorizontal: 0,
+      minHeight: 44,
     },
     aggLabel: {
-      flexShrink: 1,
+      flex: 1,
+      textAlign: 'left',
       ...theme.typography.description,
       color: theme.color.textMuted,
-    },
-    aggMeta: {
-      marginLeft: 'auto',
-      ...theme.typography.caption,
-      color: theme.color.textFaint,
     },
     processBody: {
-      paddingTop: theme.space.xs + 2,
-      paddingBottom: theme.space.xxs,
-      gap: theme.space.sm,
+      paddingTop: theme.space.xs,
     },
-    /*
-      最多 6 行高，超出后内部滚动。
-      不加 contentContainer 的纵向 padding：那会让「6 行」实际只显示 5 行多一点。
-    */
-    thoughtScroll: {
-      maxHeight: thoughtLineHeight(theme) * THOUGHT_MAX_LINES,
+    processEntry: { marginBottom: theme.space.sm },
+    toolBatchBody: {
+      paddingBottom: theme.space.sm,
     },
-    thoughtText: {
-      ...theme.typography.description,
-      color: theme.color.textMuted,
-    },
-    /** 多段思考之间的间隔（摊在行高里，不额外占可见行数） */
-    thoughtGap: { marginTop: theme.space.sm },
-
+    processScroll: { flexGrow: 0 },
     /* 段 */
     segment: { marginBottom: theme.space.xs },
+    // Layout transitions animate this existing zero-height host. Clip the newly
+    // mounted content to its in-between height so expansion cannot appear instant.
+    processClip: { overflow: 'hidden' },
     placeholder: {
       ...theme.typography.description,
       color: theme.color.textMuted,
       paddingVertical: theme.space.xs,
     },
     error: {
-      ...theme.typography.body,
+      ...theme.typography.messageBody,
       color: theme.color.danger,
     },
     streaming: {
-      ...theme.typography.body,
+      ...theme.typography.messageBody,
       color: theme.color.textMuted,
     },
     pressed: { opacity: 0.7 },
@@ -667,7 +882,7 @@ const makeStyles = (theme: Theme) =>
       flexDirection: 'row',
       alignItems: 'center',
       gap: theme.space.xs + 1,
-      height: 28,
+      minHeight: 32,
       // 左对齐到正文边缘，去掉内距避免图标比正文往右缩进
       paddingRight: theme.space.sm,
       borderRadius: 8,

@@ -1309,16 +1309,14 @@ export function WorkspaceScreen({
         variant="secondary"
         style={styles.tabsRoot}
       >
-        <Tabs.List style={styles.compactTabs}>
+        <Tabs.List style={styles.tabList}>
+          <Tabs.Indicator style={styles.tabIndicator} />
           {tabs.map(item => (
             <Tabs.Trigger
               key={item.id}
               value={item.id}
               testID={`workspace-tab-${item.id}`}
-              style={[
-                styles.compactTab,
-                tab === item.id && styles.compactTabActive,
-              ]}
+              style={styles.tabTrigger}
             >
               <Tabs.Label
                 style={[
@@ -1371,22 +1369,16 @@ const makeStyles = (theme: Theme) =>
       paddingHorizontal: theme.space.md,
       marginBottom: theme.space.sm,
     },
-    compactTabs: {
-      borderBottomWidth: 0,
-      flexDirection: 'row',
-      backgroundColor: 'transparent',
-      gap: theme.space.sm,
-      padding: 0,
+    tabList: {
+      alignSelf: 'stretch',
+      gap: 0,
+      borderBottomColor: theme.color.border,
     },
-    compactTab: {
+    tabTrigger: {
       flex: 1,
-      minHeight: 40,
-      borderRadius: theme.radius.md,
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: 'transparent',
+      minHeight: 44,
+      paddingVertical: theme.space.sm,
     },
-    compactTabActive: { backgroundColor: theme.color.bgPressed },
 
     header: {
       flexDirection: 'row',
@@ -1415,38 +1407,16 @@ const makeStyles = (theme: Theme) =>
       color: theme.color.textMuted,
     },
 
-    tabs: {
-      flexDirection: 'row',
-      paddingHorizontal: theme.space.sm,
-      borderBottomWidth: 0,
-      borderBottomColor: theme.color.border,
-    },
-    tab: {
-      flex: 1,
-      height: 38,
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: 5,
-    },
     tabText: {
       ...theme.typography.label,
       color: theme.color.textMuted,
     },
-    tabTextActive: { color: theme.color.text },
+    tabTextActive: { color: theme.color.primary },
     tabCount: {
       ...theme.typography.caption,
       color: theme.color.warning,
     },
-    tabIndicator: {
-      position: 'absolute',
-      left: '22%',
-      right: '22%',
-      bottom: -theme.hairline,
-      height: 2,
-      borderRadius: 2,
-      backgroundColor: theme.color.text,
-    },
+    tabIndicator: { borderColor: theme.color.primary },
 
     body: { flex: 1 },
     bodyContent: { paddingBottom: dockInset },

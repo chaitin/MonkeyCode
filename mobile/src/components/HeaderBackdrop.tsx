@@ -6,23 +6,22 @@
  * 蒙版，不翻转内容。鸿蒙背景采样由本仓 headerblur 副本提供；原生模块不可用时
  * 降级为页面底色。采样窗口不能移出屏幕，避免屏幕外黑底被卷入。
  */
-import React, { useContext, useEffect, useState } from 'react';
+import React, { useContext, useEffect, useId, useState } from 'react';
 import {
   Animated,
-  Image,
   Platform,
   StyleSheet,
   UIManager,
   View,
   type ViewProps,
 } from 'react-native';
+import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { AndroidBackgroundBlur } from '../ui/android-background-blur';
 import { useTheme } from '../ui/ThemeProvider';
 import { HeaderEffectsContext } from '../ui/header-effects';
 
 export const HEADER_FADE_HEIGHT = 64;
 const MASK_STEPS = 64;
-const FADE_IMAGE = require('../assets/header-fade.png');
 
 /** Bottom input backdrops retain a translucent page-color tint over native blur. */
 export const HEADER_TINT_OPACITY = 0.7;
@@ -59,6 +58,46 @@ export function headerMaskAlpha(index: number): number {
   const t = Math.max(0, Math.min(1, index / (MASK_STEPS - 1)));
   return 1 - t * t * (3 - 2 * t);
 }
+
+/** Explicit color/alpha stops avoid Android rendering a black PNG before image tint is applied. */
+const ThemeFade = React.memo(function ThemeFadeContent({
+  color,
+  height,
+  reverse = false,
+  testID,
+}: {
+  color: string;
+  height: number;
+  reverse?: boolean;
+  testID?: string;
+}) {
+  const id = `page-fade-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
+  return (
+    <Svg
+      testID={testID}
+      pointerEvents="none"
+      width="100%"
+      height={height}
+      style={[styles.fade, { height }]}
+    >
+      <Defs>
+        <LinearGradient id={id} x1="0%" y1="0%" x2="0%" y2="100%">
+          {Array.from({ length: MASK_STEPS }, (_, index) => (
+            <Stop
+              key={index}
+              offset={index / (MASK_STEPS - 1)}
+              stopColor={color}
+              stopOpacity={headerMaskAlpha(
+                reverse ? MASK_STEPS - 1 - index : index,
+              )}
+            />
+          ))}
+        </LinearGradient>
+      </Defs>
+      <Rect width="100%" height="100%" fill={`url(#${id})`} />
+    </Svg>
+  );
+});
 
 type NativeLayers = {
   Blur: React.ComponentType<any>;
@@ -126,14 +165,10 @@ export function HeaderBackdrop({
       pointerEvents="none"
       style={[styles.shadow, { height: topInset + 24 }]}
     >
-      <Image
+      <ThemeFade
         testID="header-accent-shadow"
-        source={FADE_IMAGE}
-        resizeMode="stretch"
-        style={[
-          styles.fade,
-          { height: topInset + 24, tintColor: theme.color.primary },
-        ]}
+        color={theme.color.primary}
+        height={topInset + 24}
       />
     </View>
   ) : null;
@@ -148,13 +183,7 @@ export function HeaderBackdrop({
         extrapolate: 'clamp',
       });
   const height = topInset + navHeight + fadeTopOffset + fadeHeight;
-  const fade = (
-    <Image
-      source={FADE_IMAGE}
-      resizeMode="stretch"
-      style={[styles.fade, { height: fadeHeight }, bottom && styles.reverse]}
-    />
-  );
+  const fade = <ThemeFade color="#000" height={fadeHeight} reverse={bottom} />;
   const opaque = <View style={styles.opaque} />;
   const mask = (
     <View style={styles.fill} collapsable={false}>
@@ -216,14 +245,11 @@ export function HeaderBackdrop({
     <View style={{ flex: 1, backgroundColor: theme.color.bg }} />
   );
   const tintFade = (
-    <Image
-      source={FADE_IMAGE}
-      resizeMode="stretch"
-      style={[
-        styles.fade,
-        { height: fadeHeight, tintColor: theme.color.bg },
-        bottom && styles.reverse,
-      ]}
+    <ThemeFade
+      testID={bottom ? 'composer-color-fade' : 'header-color-fade'}
+      color={theme.color.bg}
+      height={fadeHeight}
+      reverse={bottom}
     />
   );
   const background = (
@@ -269,13 +295,11 @@ export function HeaderBackdrop({
 const styles = StyleSheet.create({
   frame: { position: 'absolute', left: 0, right: 0, top: 0 },
   frameBottom: { position: 'absolute', left: 0, right: 0, bottom: 0 },
-  reverse: { transform: [{ scaleY: -1 }] },
   fill: { ...StyleSheet.absoluteFillObject },
+  fade: { width: '100%' },
   opaque: { flex: 1, backgroundColor: '#000' },
   fallback: { opacity: 0.94 },
   bottomTint: { opacity: HEADER_TINT_OPACITY },
-  fade: { width: '100%', height: HEADER_FADE_HEIGHT },
-  // Image supplies the asset's intrinsic 4px width; left/right alone cannot stretch it.
   shadow: {
     position: 'absolute',
     left: 0,

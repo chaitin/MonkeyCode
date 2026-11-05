@@ -217,7 +217,8 @@ export function DrawerAccountSwitcher({
 const makeStyles = (theme: Theme) =>
   StyleSheet.create({
     deviceTrigger: {
-      flex: 1,
+      flexShrink: 1,
+      maxWidth: '100%',
       minHeight: 44,
       paddingHorizontal: theme.space.xs,
       flexDirection: 'row',
@@ -226,7 +227,7 @@ const makeStyles = (theme: Theme) =>
     },
     pressed: { opacity: 0.65 },
     deviceText: {
-      flex: 1,
+      flexShrink: 1,
       color: theme.color.text,
       ...theme.typography.listTitle,
       ...theme.typography.emphasis,

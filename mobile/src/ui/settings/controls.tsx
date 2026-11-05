@@ -128,7 +128,7 @@ export function SettingsScope({ children, style, ...props }: ViewProps) {
           >
             <AppPortalHostContext.Provider value={portalHost}>
               {children}
-              <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
+              <View pointerEvents="box-none" style={styles.portalLayer}>
                 <PortalHost name={portalHost} />
               </View>
             </AppPortalHostContext.Provider>
@@ -597,6 +597,8 @@ export function SettingsControlField({
 }
 
 const styles = StyleSheet.create({
+  // Overlays must cover fixed headers as well as scrollable page content.
+  portalLayer: { ...StyleSheet.absoluteFillObject, zIndex: 1000 },
   cardBody: { flexGrow: 0, flexShrink: 0 },
   listItem: { minHeight: 44, flexDirection: 'row', padding: 0 },
   field: { gap: 6 },

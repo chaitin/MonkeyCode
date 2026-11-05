@@ -1,8 +1,7 @@
 /**
  * [INPUT]: 依赖 store/sessions 的运行时与 createSession、store/devices 的设备名、
  *          session/models 的模型目录、主题 token 与 toast。
- * [OUTPUT]: 新建任务页（原型 06）：项目/目录二选一、描述、附件、
- *           模型行与底部「开始任务」。
+ * [OUTPUT]: 新对话首页：启动文案与品牌、近期任务或配图推荐、设备选择与输入卡片。
  * [POS]: 主界面的新建任务表单；提交后建会话、把描述作为首条消息发出，再进对话页。
  * [PROTOCOL]: 项目与目录互斥，最终都落到 session/new 的 cwd（项目取 project.cwd，
  *             目录取所选绝对路径）；选了项目时同时把 project.id 透传到
@@ -17,7 +16,14 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { Animated, Keyboard, StyleSheet, Text, View } from 'react-native';
+import {
+  Animated,
+  Keyboard,
+  StyleSheet,
+  Text,
+  View,
+  type TextInput,
+} from 'react-native';
 import {
   AppUIScope,
   AppInput,
@@ -25,7 +31,6 @@ import {
   ComposerSurface,
   ComposerFrame,
   COMPOSER_MAX_WIDTH,
-  COMPOSER_EXPANDED_RADIUS,
   ComposerModelSlot,
   ComposerReveal,
   useComposerBottomInset,
@@ -40,6 +45,10 @@ import { ApiError } from '../api/http';
 import { AttachmentBar } from '../components/AttachmentBar';
 import { ModelPicker } from '../components/ModelPicker';
 import { ScreenNav } from '../components/ScreenHeader';
+import { TaskHomeContent } from '../components/TaskHomeContent';
+import { DevicePlatformIcon } from '../components/DevicePlatformIcon';
+import { appName } from '../lib/app-name';
+import { TaskSelectionLoading } from '../ui/task-selection';
 import { fileTransferSupported } from '../native/file-transfer';
 import { toModelOption } from '../api/models';
 import { formatContextWindow } from '../lib/model-text';
@@ -87,6 +96,8 @@ export interface NewTaskScreenProps {
   /** 主界面左侧任务抽屉入口。 */
   onOpenTasks?(): void;
   onPressDevice?(): void;
+  /** Continue an existing task without creating a session or modifying the draft. */
+  onOpenSession(sessionId: string, cwd: string, title?: string): void;
   unavailableHint?: string;
   /** 打开选择项目 */
   onPickProject(): void;
@@ -130,6 +141,7 @@ export function NewTaskScreen({
   onBack,
   onOpenTasks,
   onPressDevice,
+  onOpenSession,
   unavailableHint,
   onPickProject,
   onPickDirectory,
@@ -144,10 +156,11 @@ export function NewTaskScreen({
 
   // 列表页与新建页共用同一条 ACP 连接：hook 负责把「当前活动运行时」挂上，
   // createSession 依赖的正是这个模块级 active。
-  const { creating } = useSessions(machineId);
+  const { creating, sessions } = useSessions(machineId);
   const attention = useTaskAttention(machineId);
 
   const { devices } = useDevices();
+  const device = devices.find(item => item.machineId === machineId);
   const deviceName = useMemo(() => {
     const found = devices.find(item => item.machineId === machineId);
     const label = found?.displayName?.trim();
@@ -162,6 +175,7 @@ export function NewTaskScreen({
   const setDescription = onDraftChange;
   const [busy, setBusy] = useState(false);
   const [focused, setFocused] = useState(false);
+  const descriptionInput = useRef<TextInput>(null);
   const expanded = focused;
   const [presentationCompact, setPresentationCompact] = useState(true);
 
@@ -423,59 +437,39 @@ export function NewTaskScreen({
   return (
     <AppUIScope style={styles.screen} onTouchStart={Keyboard.dismiss}>
       <ScreenNav
-        title="百智办公"
+        title={appName()}
         onBack={onOpenTasks ?? onBack}
         leadingIcon={onOpenTasks ? 'list' : undefined}
         leadingBadge={onOpenTasks ? attention.size : 0}
         backDisabled={busy || creating}
         backLabel={onOpenTasks ? '打开任务列表' : '返回任务列表'}
         backTestID={onOpenTasks ? 'tasks-drawer-open' : 'new-task-back'}
-        right={
-          onPressDevice ? (
-            <HapticPressable
-              testID="new-task-device"
-              accessibilityRole="button"
-              accessibilityLabel={`选择设备 ${deviceName}`}
-              onPress={onPressDevice}
-              style={styles.contextIcon}
-            >
-              <Icon name="server" size={18} color={theme.color.textSecondary} />
-            </HapticPressable>
-          ) : null
-        }
       />
-      <Animated.ScrollView
-        style={styles.scroll}
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={[
-          styles.welcomeContent,
-          { paddingTop: insets.top + theme.navHeight + theme.space.xl },
-        ]}
-      >
-        <View style={styles.welcome}>
-          <Icon name="sparkle" size={25} color={theme.color.primary} />
-          <Text style={styles.welcomeTitle}>有想法，就开始。</Text>
-          <Text style={styles.welcomeSubtitle}>你来描述，电脑来完成。</Text>
-          {!description.trim() ? (
-            <View style={styles.suggestions}>
-              {[
-                '帮我定位并修复一段报错',
-                '整理本周工作记录，先给我一个提纲',
-              ].map((text, index) => (
-                <HapticPressable
-                  key={text}
-                  onPress={() => setDescription(text)}
-                  style={styles.suggestion}
-                >
-                  <Text style={styles.suggestionText}>
-                    {index === 0 ? '修复一段报错' : '整理工作记录'}
-                  </Text>
-                </HapticPressable>
-              ))}
-            </View>
-          ) : null}
-        </View>
-      </Animated.ScrollView>
+      <View style={styles.scroll}>
+        <Animated.ScrollView
+          style={styles.scroll}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={[
+            styles.welcomeContent,
+            { paddingTop: insets.top + theme.navHeight },
+          ]}
+        >
+          <TaskHomeContent
+            machineId={machineId}
+            sessions={sessions}
+            expanded={expanded}
+            hasDraft={Boolean(description.trim()) || attachments.length > 0}
+            disabled={busy || creating}
+            onChoosePrompt={prompt => {
+              setDescription(prompt);
+              setFocused(true);
+              descriptionInput.current?.focus();
+            }}
+            onOpenSession={onOpenSession}
+          />
+        </Animated.ScrollView>
+        <TaskSelectionLoading style={{ top: insets.top + theme.navHeight }} />
+      </View>
       <ComposerFrame
         testID="new-task-composer-frame"
         style={[
@@ -483,6 +477,32 @@ export function NewTaskScreen({
           { paddingBottom: theme.space.sm + barInset },
         ]}
       >
+        {onPressDevice ? (
+          <View style={styles.deviceRow}>
+            <HapticPressable
+              testID="new-task-device"
+              accessibilityRole="button"
+              accessibilityLabel={`选择设备 ${deviceName}`}
+              onPress={onPressDevice}
+              disabled={busy || creating}
+              style={styles.deviceChoice}
+            >
+              <DevicePlatformIcon
+                platform={device?.platform}
+                size={16 * theme.scale}
+                color={theme.color.textMuted}
+              />
+              <Text numberOfLines={1} style={styles.deviceName}>
+                {deviceName}
+              </Text>
+              <Icon
+                name="chevron-down"
+                size={12}
+                color={theme.color.textMuted}
+              />
+            </HapticPressable>
+          </View>
+        ) : null}
         {unavailableHint ? (
           <Text testID="new-task-unavailable" style={styles.unavailableHint}>
             {unavailableHint}
@@ -556,6 +576,7 @@ export function NewTaskScreen({
           {surfaceCompact => (
             <>
               <AppInput
+                ref={descriptionInput}
                 testID="new-task-description"
                 value={description}
                 onChangeText={setDescription}
@@ -631,7 +652,10 @@ export function NewTaskScreen({
                     onPress={() => {
                       submit().catch(() => undefined);
                     }}
-                    style={styles.compactSend}
+                    style={[
+                      styles.compactSend,
+                      !busy && !creating && styles.compactSendIcon,
+                    ]}
                   >
                     {busy || creating ? (
                       <AppButton.Label style={styles.compactSendLabel}>
@@ -658,33 +682,25 @@ export function NewTaskScreen({
 const makeStyles = (theme: Theme) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: theme.color.bg },
-    welcomeContent: { flexGrow: 1, paddingHorizontal: theme.space.lg },
-    welcome: { paddingTop: theme.space.xl * 2, gap: theme.space.gap },
-    welcomeTitle: {
-      ...theme.typography.display,
-      color: theme.color.text,
-      marginTop: theme.space.sm,
+    welcomeContent: { flexGrow: 1 },
+    deviceRow: {
+      width: '100%',
+      maxWidth: COMPOSER_MAX_WIDTH,
+      marginBottom: theme.space.xs,
     },
-    welcomeSubtitle: {
+    deviceChoice: {
+      alignSelf: 'flex-start',
+      maxWidth: '100%',
+      minHeight: 44,
+      paddingHorizontal: theme.space.sm,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: theme.space.sm,
+    },
+    deviceName: {
       ...theme.typography.description,
       color: theme.color.textMuted,
-    },
-    suggestions: {
-      flexDirection: 'row',
-      flexWrap: 'wrap',
-      gap: theme.space.sm,
-      marginTop: theme.space.md,
-    },
-    suggestion: {
-      minHeight: 40,
-      paddingHorizontal: theme.space.gap,
-      justifyContent: 'center',
-      backgroundColor: theme.color.bgSubtle,
-      borderRadius: theme.radius.md,
-    },
-    suggestionText: {
-      ...theme.typography.description,
-      color: theme.color.textSecondary,
+      flexShrink: 1,
     },
     compactFooter: {
       paddingTop: theme.space.sm,
@@ -769,10 +785,11 @@ const makeStyles = (theme: Theme) =>
       minHeight: 40,
       height: 40,
       minWidth: 40,
-      borderRadius: COMPOSER_EXPANDED_RADIUS,
-      borderCurve: 'continuous',
+      borderRadius: 20,
+      borderCurve: 'circular',
       paddingHorizontal: theme.space.gap,
     },
+    compactSendIcon: { width: 40, paddingHorizontal: 0, paddingVertical: 0 },
     compactSendLabel: {
       ...theme.typography.label,
       color: theme.color.primaryForeground,

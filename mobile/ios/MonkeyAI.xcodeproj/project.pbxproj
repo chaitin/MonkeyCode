@@ -12,7 +12,6 @@
 		761780ED2CA45674006654EE /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 761780EC2CA45674006654EE /* AppDelegate.swift */; };
 		8AA023F3FE26C63990B48D01 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 13B07FB81A68108700A75B9A /* PrivacyInfo.xcprivacy */; };
 		A1B2C3D40000000000000001 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40000000000000002 /* InfoPlist.strings */; };
-		A1B2C3D40000000000000005 /* MonkeyIcon.ttf in Resources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40000000000000006 /* MonkeyIcon.ttf */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -27,7 +26,6 @@
 		81AB9BB72411601600AC10FF /* Base */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = file.storyboard; name = Base; path = MonkeyAI/Base.lproj/MonkeySplashScreen.storyboard; sourceTree = "<group>"; };
 		A1B2C3D40000000000000003 /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "MonkeyAI/zh-Hans.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
 		A1B2C3D40000000000000004 /* zh-Hant */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hant"; path = "MonkeyAI/zh-Hant.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
-		A1B2C3D40000000000000006 /* MonkeyIcon.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; name = MonkeyIcon.ttf; path = MonkeyAI/Fonts/MonkeyIcon.ttf; sourceTree = "<group>"; };
 		A1B2C3D40000000000000009 /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "MonkeyAI/zh-Hans.lproj/MonkeySplashScreen.strings"; sourceTree = "<group>"; };
 		A1B2C3D4000000000000000A /* zh-Hant */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hant"; path = "MonkeyAI/zh-Hant.lproj/MonkeySplashScreen.strings"; sourceTree = "<group>"; };
 		ED297162215061F000B7C4FE /* JavaScriptCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = JavaScriptCore.framework; path = System/Library/Frameworks/JavaScriptCore.framework; sourceTree = SDKROOT; };
@@ -50,7 +48,6 @@
 			children = (
 				13B07FB51A68108700A75B9A /* Images.xcassets */,
 				761780EC2CA45674006654EE /* AppDelegate.swift */,
-				A1B2C3D40000000000000006 /* MonkeyIcon.ttf */,
 				13B07FB61A68108700A75B9A /* Info.plist */,
 				A1B2C3D40000000000000002 /* InfoPlist.strings */,
 				A1B2C3D40000000000000008 /* MonkeySplashScreen.storyboard */,
@@ -170,7 +167,6 @@
 			buildActionMask = 2147483647;
 			files = (
 				A1B2C3D40000000000000001 /* InfoPlist.strings in Resources */,
-				A1B2C3D40000000000000005 /* MonkeyIcon.ttf in Resources */,
 				13B07FBF1A68108700A75B9A /* Images.xcassets in Resources */,
 				8AA023F3FE26C63990B48D01 /* PrivacyInfo.xcprivacy in Resources */,
 			);

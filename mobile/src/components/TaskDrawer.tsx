@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 任务列表、当前设备/账号、批量操作回调与主题。
- * [OUTPUT]: 独立原生 Surface 平台的 Modal 抽屉兜底，导航在关闭后执行。
+ * [OUTPUT]: 独立原生 Surface 平台的 Modal 抽屉兜底，任务先切换，二级页导航在关闭后执行。
  * [POS]: App 的全局导航入口；不改变底层页面和新建任务草稿。
  * [PROTOCOL]: 复用 SessionsScreen 的缓存、分组、刷新和多选；侧滑只接管横向拖动。
  */
@@ -39,6 +39,7 @@ export interface TaskDrawerProps {
   createDisabledHint?: string;
   busy?: boolean;
   onClose(): void;
+  onProgressChange?(progress: number): void;
   onOpenSession(sessionId: string, cwd: string, title?: string): void;
   onCreate(): void;
   onSettings(): void;
@@ -51,13 +52,25 @@ export interface TaskDrawerProps {
 }
 
 export function TaskDrawer(props: TaskDrawerProps) {
-  const { visible, busy = false, onClose } = props;
+  const { visible, busy = false, onClose, onProgressChange } = props;
   const styles = useStyles(makeStyles);
   const { width } = useWindowDimensions();
   const panelWidth = Math.min(380, width - 44);
   const motionReduced = useMotionReduced();
   const selection = useSessionSelection();
   const progress = useRef(new Animated.Value(0)).current;
+  // Modal detaches Animated children when hidden; subscribe again on each opening.
+  useEffect(() => {
+    onProgressChange?.(0);
+    if (!visible || !onProgressChange) return;
+    const listener = progress.addListener(({ value }) =>
+      onProgressChange(value),
+    );
+    return () => {
+      progress.removeListener(listener);
+      onProgressChange(0);
+    };
+  }, [onProgressChange, progress, visible]);
   const closing = useRef(false);
   const afterClose = useRef<(() => void) | undefined>(undefined);
   const runAfterClose = useCallback(() => {
@@ -80,7 +93,11 @@ export function TaskDrawer(props: TaskDrawerProps) {
     [motionReduced, progress],
   );
   useEffect(() => {
-    if (!visible) return;
+    if (!visible) {
+      progress.stopAnimation();
+      progress.setValue(0);
+      return;
+    }
     closing.current = false;
     afterClose.current = undefined;
     progress.setValue(0);
@@ -101,6 +118,14 @@ export function TaskDrawer(props: TaskDrawerProps) {
       });
     },
     [animate, busy, onClose, runAfterClose],
+  );
+  const selectTask = useCallback(
+    (action: () => void) => {
+      if (closing.current || busy) return;
+      action();
+      close();
+    },
+    [busy, close],
   );
   const closeRef = useRef(close);
   closeRef.current = close;
@@ -173,6 +198,7 @@ export function TaskDrawer(props: TaskDrawerProps) {
           <TaskSidebar
             {...props}
             onNavigate={close}
+            onSelectTask={selectTask}
             onDevice={() => close(props.onDevice)}
           />
         </Animated.View>

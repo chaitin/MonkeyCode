@@ -57,7 +57,7 @@ export function InlineContent({
           );
         const style =
           token.type === 'strong'
-            ? theme.typography.emphasis
+            ? theme.typography.messageEmphasis
             : token.type === 'em'
             ? theme.typography.italic
             : token.type === 'strike'

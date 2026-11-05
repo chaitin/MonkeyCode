@@ -197,7 +197,9 @@ async function waitForSettled(runtime: SessionRuntime): Promise<void> {
   while (Date.now() < deadline) {
     const phase = runtime.client.phase();
     if (phase === 'ready' || phase === 'failed' || phase === 'idle') return;
-    await new Promise<void>(resolve => setTimeout(resolve, CONNECT_WAIT_POLL_MS));
+    await new Promise<void>(resolve =>
+      setTimeout(resolve, CONNECT_WAIT_POLL_MS),
+    );
   }
 }
 
@@ -378,7 +380,9 @@ export function refreshSessions(silent = false): Promise<void> {
       state.fromCache = false;
       state.linkReason = undefined;
       // 拉到就落盘：设备一离线，这份缓存就是列表页唯一的数据来源
-      saveArchivedSessions(archiveScopeFor(machineId), sessions).catch(() => undefined);
+      saveArchivedSessions(archiveScopeFor(machineId), sessions).catch(
+        () => undefined,
+      );
     } catch (error) {
       if (state.machineId !== machineId || active !== runtime) return;
       // 13.4：出错保留已有内容，只挂错误条
@@ -435,15 +439,33 @@ function stopPolling(): void {
  * 局部更新一条会话摘要（聊天页收到 state 通知时用）。
  * 列表页与聊天页共享同一份数据，返回列表即可看到新标题。
  */
+/** Read cached metadata without mounting a list subscription or refreshing it. */
+export function sessionTitleSource(
+  machineId: string,
+  sessionId: string,
+): string | undefined {
+  return state.machineId === machineId
+    ? state.sessions.find(item => item.sessionId === sessionId)?.titleSource
+    : undefined;
+}
+
 export function patchSessionSummary(
   sessionId: string,
-  patch: { title?: string | null; status?: SessionStatus },
+  patch: {
+    title?: string | null;
+    titleSource?: string | null;
+    status?: SessionStatus;
+  },
+  machineId?: string,
 ): void {
+  if (machineId && state.machineId !== machineId) return;
   let changed = false;
   state.sessions = state.sessions.map(session => {
     if (session.sessionId !== sessionId) return session;
     const next: SessionSummary = { ...session };
     if (patch.title !== undefined) next.title = patch.title;
+    if (patch.titleSource !== undefined)
+      next.titleSource = patch.titleSource ?? undefined;
     if (patch.status !== undefined) next.status = patch.status;
     changed = true;
     return next;
@@ -475,7 +497,9 @@ export interface BulkResult {
  * 本地先打补丁再重拉：归档后行要立刻从分组里消失（归档的会话不参与分组），
  * 等一次网络往返会让用户以为没反应，忍不住再点一次。
  */
-export async function archiveSessions(sessionIds: string[]): Promise<BulkResult> {
+export async function archiveSessions(
+  sessionIds: string[],
+): Promise<BulkResult> {
   const runtime = active;
   const ids = [...new Set(sessionIds)];
   if (!runtime || ids.length === 0) return { done: [], failed: [] };
@@ -494,7 +518,9 @@ export async function archiveSessions(sessionIds: string[]): Promise<BulkResult>
       failed.push({
         sessionId,
         reason:
-          error instanceof ApiError && error.message ? error.message : '归档失败',
+          error instanceof ApiError && error.message
+            ? error.message
+            : '归档失败',
       });
     }
   }
@@ -502,7 +528,9 @@ export async function archiveSessions(sessionIds: string[]): Promise<BulkResult>
   if (done.length > 0) {
     const archived = new Set(done);
     state.sessions = state.sessions.map(session =>
-      archived.has(session.sessionId) ? { ...session, archivedAt: at } : session,
+      archived.has(session.sessionId)
+        ? { ...session, archivedAt: at }
+        : session,
     );
     emit();
     refreshSessions(true).catch(() => undefined);
@@ -516,7 +544,9 @@ export async function archiveSessions(sessionIds: string[]): Promise<BulkResult>
  * 一次请求删多个，服务端返回成功与失败清单：逐个删会在中途失败时留下
  * 「删了一半」的状态，用户没法判断到底成了哪几条。
  */
-export async function deleteSessions(sessionIds: string[]): Promise<BulkResult> {
+export async function deleteSessions(
+  sessionIds: string[],
+): Promise<BulkResult> {
   const runtime = active;
   const ids = [...new Set(sessionIds)];
   if (!runtime || ids.length === 0) return { done: [], failed: [] };
@@ -526,7 +556,9 @@ export async function deleteSessions(sessionIds: string[]): Promise<BulkResult> 
     const result = await runtime.writer.deleteMany(ids);
     if (result.deleted.length > 0) {
       const gone = new Set(result.deleted);
-      state.sessions = state.sessions.filter(session => !gone.has(session.sessionId));
+      state.sessions = state.sessions.filter(
+        session => !gone.has(session.sessionId),
+      );
       emit();
     }
     /*
@@ -539,7 +571,9 @@ export async function deleteSessions(sessionIds: string[]): Promise<BulkResult> 
     ]);
     const failed: BulkFailure[] = [
       ...result.failed,
-      ...ids.filter(id => !reported.has(id)).map(id => ({ sessionId: id, reason: '未收到删除结果' })),
+      ...ids
+        .filter(id => !reported.has(id))
+        .map(id => ({ sessionId: id, reason: '未收到删除结果' })),
     ];
     if (result.deleted.length > 0) {
       refreshSessions(true).catch(() => undefined);
@@ -588,7 +622,8 @@ export function useSessions(machineId: string): SessionsSnapshot & {
     (async () => {
       const cached = await loadArchivedSessions(archiveScopeFor(machineId));
       // 期间可能已经拉到网络数据，别把新的盖成旧的
-      if (!cached || state.machineId !== machineId || state.sessions.length > 0) return;
+      if (!cached || state.machineId !== machineId || state.sessions.length > 0)
+        return;
       state.sessions = cached;
       state.fromCache = true;
       emit();

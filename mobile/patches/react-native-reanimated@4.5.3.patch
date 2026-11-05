@@ -1,0 +1,24 @@
+diff --git a/Common/cpp/reanimated/LayoutAnimations/LayoutAnimationsProxy_Legacy.cpp b/Common/cpp/reanimated/LayoutAnimations/LayoutAnimationsProxy_Legacy.cpp
+index df53d8dbf3c6a5ee6a7f210f5de854792aefefb5..25c1eebd7ae32cc31b8eced277deefaf01fede5a 100644
+--- a/Common/cpp/reanimated/LayoutAnimations/LayoutAnimationsProxy_Legacy.cpp
++++ b/Common/cpp/reanimated/LayoutAnimations/LayoutAnimationsProxy_Legacy.cpp
+@@ -452,16 +452,12 @@ void LayoutAnimationsProxy_Legacy::addOngoingAnimations(SurfaceId surfaceId, Sha
+ 
+     auto layoutAnimationIt = layoutAnimations_.find(tag);
+ 
+-    if (layoutAnimationIt == layoutAnimations_.end() ||
+-        // A settled animation is normally cleaned up without applying further
+-        // updates. The exception is a flaky entering animation whose opacity was
+-        // never restored (the view wasn't mounted in time) - we still need to
+-        // apply that pending opacity, otherwise the view stays invisible. Only
+-        // entering animations carry an opacity value.
+-        (layoutAnimationIt->second.isSettled() && !layoutAnimationIt->second.opacity.has_value())) {
++    if (layoutAnimationIt == layoutAnimations_.end()) {
+       continue;
+     }
+ 
++    // Completion can precede this flush. Mount the final pending progress even
++    // for a settled animation before pullTransaction clears its bookkeeping.
+     auto &layoutAnimation = layoutAnimationIt->second;
+     layoutAnimation.isViewAlreadyMounted = true;
+     auto newView = layoutAnimation.finalView;

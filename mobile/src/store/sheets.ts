@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 react 的 useState/useEffect；不依赖 UI 与网络。
+ * [INPUT]: React 订阅和系统键盘；弹层打开前统一退出当前输入。
  * [OUTPUT]: 底部弹层（模型选择 / 设备切换 / 内嵌授权页）的请求状态：谁要弹、弹什么、选中后回给谁。
  * [POS]: 弹层的唯一状态源。弹层现在是原生栈里的一个 screen（T27），
  *        而 screen 只能从 App 层渲染，拿不到页面里的闭包，所以请求经这里中转。
@@ -14,6 +14,7 @@
  */
 
 import { useEffect, useState } from 'react';
+import { Keyboard } from 'react-native';
 
 import type { ModelOption } from '../session/models';
 
@@ -77,6 +78,7 @@ function emit(): void {
 }
 
 export function openSheet(next: SheetRequest): void {
+  Keyboard.dismiss();
   request = next;
   emit();
 }

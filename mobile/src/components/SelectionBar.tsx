@@ -18,7 +18,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon, type IconName } from '../ui/Icon';
 import { FrostedPanel } from './FrostedPanel';
-import { IconGlyph } from '../ui/IconGlyph';
 import { dockBottomPadding } from '../ui/dock-spacing';
 import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
@@ -163,16 +162,8 @@ export function SelectionBar({
               pressed && styles.exitPressed,
             ]}
           >
-            {/*
-              用字体字形画叉，不用 Icon 的两根旋转细条：旋转的 View 在
-              Android 上会被 elevation 的阴影层带出一圈多边形边（真机看到的是
-              「一个白八角形里一个叉」）。字体字形没有这个副作用，粗细也更匀。
-            */}
-            <IconGlyph
-              name="close"
-              size={20}
-              color={theme.color.textSecondary}
-            />
+            {/* SVG avoids the rotated View shadow artifacts on Android. */}
+            <Icon name="close" size={20} color={theme.color.textSecondary} />
           </HapticPressable>
         </FrostedPanel>
       </View>

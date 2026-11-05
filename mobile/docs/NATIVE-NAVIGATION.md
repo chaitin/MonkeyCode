@@ -19,22 +19,26 @@ Metro 已通过 createHarmonyMetroConfig 读取 harmony.alias，仅在 harmony �
 `src/ui/RouteNavigator.tsx` 承接现有 Route，`src/ui/native-navigation.ts` 决定原生栈动作：
 
 1. 启动或登录进入任务页时 reset，避免返回启动页/登录页；切账号用账号键重建栈，避免串页。扫码配对页根据来源增加一层，`returnTo` 保留首次引导或独立账号管理及原对话；取消直接回来源，成功登录 reset。系统相机冷启动链接暂存到恢复完成后处理，避免被首屏路由覆盖。
-2. 空白新建与已有任务统一为一个主页面 key；抽屉选择任务只替换路由参数，不 push、不做页面转场。React 对话内容按设备与会话键隔离，避免草稿、附件和临时审批状态串到另一个任务。设置、外观、模型、模型表单、角色、独立账号管理、工作区及项目/目录选择等二级页继续 push/pop。设置返回保留进入前的任务上下文与草稿。账号管理从用户切换菜单独立进入，路由 `returnTo` 记录原对话；按钮和边缘返回直接回到该对话，不经过设置；登录根页仍清空认证历史。
+2. 空白新建与已有任务统一为一个主页面 key；抽屉选择任务只替换路由参数，不 push、不做页面转场。同一设备下标题栏与原生输入框持续挂载，只按会话键重建消息区；草稿、附件与临时审批状态按任务保存，异步回调只更新来源任务。设置、外观、模型、模型表单、角色、独立账号管理、工作区及项目/目录选择等二级页继续 push/pop。设置返回保留进入前的任务上下文与草稿。账号管理从用户切换菜单独立进入，路由 `returnTo` 记录原对话；按钮和边缘返回直接回到该对话，不经过设置；登录根页仍清空认证历史。
 3. 平级或历史中不存在的返回目标 replace，不堆积 tab 历史；同页参数更新用 replaceParams，避免新任务继承旧任务未提供的 cwd、title 等字段。
 4. 主对话关闭页面返回手势，物理返回不清空当前任务；二级页的原生手势 dismiss 通过 onStateChange 同步 App 路由，仍保留多选优先和双击退出规则。
 5. 精简动效设 animation=none；多选关闭原生返回手势。设置及普通详情使用原生 card + slide_from_right，保留水平边缘返回手势；任务内容切换不做转场，其余平级页面使用 fade。不再使用旧的 300ms JS 曲线。
 
-iOS 与 Android 的对话主栈由 `ConversationDrawer` 承载：`TaskSidebar` 固定在底层，主栈作为连续圆角浮层水平移动并等比缩小到 90% 高度；模糊强度由相同 UI 线程进度按指数曲线驱动；iOS 本地 `MonkeyConversationBlur` 使用 UIKit animator 的连续小数进度，零强度移除原生 effect 并隐藏，初始化也不带默认模糊；收回时清零并卸载采样，内容保持挂载；原生 Pan 只在主对话启用，输入区使用 Native 手势阻止父级抢占。侧栏操作等浮层归位后再导航。鸿蒙独立 Surface 保留 Modal 宿主并复用侧栏内容。
+iOS 与 Android 的对话主栈由 `ConversationDrawer` 承载：`TaskSidebar` 固定在底层，主栈作为连续圆角浮层水平移动并等比缩小到 90% 高度；内容持续挂载，`drawer-motion.ts` 用同一指数曲线驱动效果：仅 iPhone 使用从 0 至 10% 的原生连续模糊，iPad、Android、鸿蒙等其他平台从 100% 淡至 30% 不透明度，整页合成后再应用透明度以避免盖住的文字透出；原生 Pan 只在主对话启用，输入区使用 Native 手势阻止父级抢占。切换任务先在消息区域绘制 loading 层（保持标题栏与输入区可见），在原生布局确认后选择目标任务并收起侧栏，避免旧对话跟着归位；点击当前任务仅收起侧栏。设置等二级页面仍等浮层归位后再导航。鸿蒙独立 Surface 复用侧栏内容与 Modal 宿主，通过共享进度同步对话透明度，关闭或卸载时复原。
+
+独立主页面通过 `drawer-gesture.tsx` 共享外层侧栏手势和 UI 线程触摸归属。表格、代码块与输入区在触摸起点声明归属；外层 Pan 在激活前检查并失败，不依赖跨 React 根或原生手势域的失败关系。普通消息保留侧栏手势，表格上纵向滚动继续由消息列表处理；独立 sheet 不接入该作用域。
+
+独立原生页面的安全区由未变换的 App 根通过 `window-safe-area.tsx` 共享；主页面右滑时不按缩放后的可见区域重算安全区，保持状态栏留白、内容高度和滚动位置稳定。旋转或窗口尺寸改变仍更新真实窗口数据；独立弹层使用自己的安全区 Provider。
 
 保留在栈里的页面仍是已挂载状态，新增页面若启动轮询或订阅，需要明确其离焦行为。此接入不启用全局 freeze。
 
 ## 原生配置
 
-- Android：screens 自动链接；MainActivity 使用 super.onCreate(null)，防止旧 Fragment 恢复到另一棵 React 树。
+- Android：screens 自动链接；MainActivity 使用 super.onCreate(null)，防止旧 Fragment 恢复到另一棵 React 树。 原生页面的 `NativePageContainer` 逐帧消费 IME insets；按窗口坐标计算剩余遮挡，已被系统缩小的窗口不会重复避让。弹层和遮罩挂在窗口独立容器，退出时完整卸载，避免继承对话浮层的位移、缩放、透明度或模糊。
 - iOS：screens 自动链接，需在 macOS 执行 pod install 并重新构建。仅刷新 JS 无法加载新原生组件。
 - 鸿蒙：screens 不支持自动链接，因此在 harmony/oh-package.json5 添加 HAR，手工配置 CMake、C++ PackageProvider 和 ETS PackageProvider。沿用已有 RNOH overrides，指向工程安装的 0.84.4 HAR。不要编辑自动生成的 RNOHPackagesFactory。
 
-鸿蒙 screens 的 RNOHPackage 自带组件 builder 注册，不需要在 RNApp 重复注册 RNSScreen。Navigator 传入鸿蒙扩展 isPreventKeyboardPopUp=true，让键盘避让继续由 App 根容器负责。
+鸿蒙 screens 的 RNOHPackage 自带组件 builder 注册，不需要在 RNApp 重复注册 RNSScreen。Navigator 传入鸿蒙扩展 isPreventKeyboardPopUp=true；独立页面 Surface 由 NativePage 自行让出键盘。
 
 ## 补丁
 

@@ -28,6 +28,26 @@ export function createTypography(scale: number) {
   });
 
   const input = text(17, 24);
+  // Sidebar task rows retain the compact 90% scale without resizing controls.
+  const compactText = (...args: Parameters<typeof text>) => {
+    const original = text(...args);
+    return {
+      ...original,
+      fontSize: Math.max(MIN_FONT_SIZE, original.fontSize * 0.9),
+      lineHeight: Math.max(MIN_FONT_SIZE, original.lineHeight * 0.9),
+      letterSpacing: original.letterSpacing * 0.9,
+    };
+  };
+  // Conversation copy uses a larger face and more leading for long-form reading.
+  const messageText = (...args: Parameters<typeof text>) => {
+    const original = text(...args);
+    return {
+      ...original,
+      fontSize: Math.max(MIN_FONT_SIZE, original.fontSize * 0.95),
+      lineHeight: Math.max(MIN_FONT_SIZE, original.lineHeight * 1.04),
+      letterSpacing: original.letterSpacing * 0.95,
+    };
+  };
   // CSS reference: 0.9rem at a 16pt root, with the app's display scale applied.
   const code = {
     ...text(16 * 0.9, 21, '400', 0, true),
@@ -41,6 +61,14 @@ export function createTypography(scale: number) {
     navigation: text(17, 24, '600'),
     body: text(17, 25),
     bodyHeading: text(17, 25, '600'),
+    messageBody: messageText(17, 25),
+    messageHeading: messageText(17, 25, '600'),
+    messageTitle: messageText(22, 28, '700', -0.2),
+    messageSubheading: messageText(20, 26, '600'),
+    messageTable: messageText(14, 20),
+    messageEmphasis: { fontWeight: '700' as const },
+    sidebarTaskTitle: compactText(16, 22),
+    sidebarTaskMeta: compactText(12, 18),
     listTitle: text(16, 22),
     label: text(16, 22, '500'),
     section: text(14, 20, '600'),

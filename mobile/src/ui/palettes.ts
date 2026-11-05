@@ -28,6 +28,10 @@ export interface Palette {
   /** 侧栏底色只带极淡主色；搜索框保持纯白或纯黑。 */
   sidebarBg: string;
   searchBg: string;
+  /** Markdown 专用表面：表格染色减半，引用与正文背景保持区分。 */
+  markdownTableHeader: string;
+  markdownTableStripe: string;
+  markdownQuoteBg: string;
 
   /**
    * 卡片面的底色。
@@ -98,6 +102,8 @@ export interface Palette {
    * 浅色主题里主文字是深色所以变暗，不用在组件里判断 mode。
    */
   chipBg: string;
+  /** Pure, untinted execution-group surface. */
+  processCardBg: string;
 
   /* 主色 */
   primary: string;
@@ -166,6 +172,10 @@ export const darkPalette: Palette = {
   selected: '#1e1e1e',
   sidebarBg: '#171a18',
   searchBg: '#000000',
+  processCardBg: '#000000',
+  markdownTableHeader: '#1e1e1e',
+  markdownTableStripe: '#1a1a1a',
+  markdownQuoteBg: '#232724',
   card: '#1e1e1e',
   cardPressed: '#272727',
 
@@ -233,6 +243,10 @@ export const lightPalette: Palette = {
   selected: '#f1efeb',
   sidebarBg: '#fdfdfc',
   searchBg: '#ffffff',
+  processCardBg: '#ffffff',
+  markdownTableHeader: '#f8f7f5',
+  markdownTableStripe: '#ffffff',
+  markdownQuoteBg: '#f2f4f1',
   // 白卡在暖白底上差 5/255，去掉边框就看不见了；卡片改成一档暖灰
   card: '#f1efeb',
   cardPressed: '#e6e2da',
@@ -435,8 +449,15 @@ export function withPrimary(
   const pressOn = (surface: string): string =>
     dark ? mix(surface, palette.text, 0.12) : mix(surface, primary, 0.12);
 
+  const card = dark ? mix(palette.bg, primary, 0.12) : '#ffffff';
+  const subtle = dark ? mix(palette.bg, primary, 0.08) : bg;
+  const pressed = dark ? mix(palette.bg, primary, 0.15) : pressOn(bg);
+
   return {
     ...palette,
+    markdownTableHeader: mix(card, pressed, 0.5),
+    markdownTableStripe: mix(card, subtle, 0.5),
+    markdownQuoteBg: mix(bg, primary, dark ? 0.08 : 0.045),
     dockGlass: dock
       ? `rgba(${dock.r},${dock.g},${dock.b},0.68)`
       : palette.dockGlass,

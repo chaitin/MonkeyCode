@@ -1,6 +1,7 @@
 import { useMotionReduced } from './motion';
 import React, {
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useState,
@@ -16,7 +17,10 @@ import {
   View,
   StyleSheet,
 } from 'react-native';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
+import {
+  SafeAreaProvider,
+  SafeAreaInsetsContext,
+} from 'react-native-safe-area-context';
 import { useUI } from '../store/ui';
 import { ThemeProvider, useTheme } from './ThemeProvider';
 import { HeaderEffectsContext } from './header-effects';
@@ -32,6 +36,8 @@ import { nativePageBottomInset } from './native-page-inset';
 import { createLogger } from '../lib/log';
 import { SheetHeightContext } from './sheet-height';
 import { SheetDismissContext } from './sheet-dismiss';
+import { WindowSafeArea } from './window-safe-area';
+import { NativeDrawerGestureScope } from './drawer-gesture';
 
 const keyboardLog = createLogger('native-page-keyboard');
 
@@ -40,7 +46,7 @@ function Content({ pageKey }: { pageKey: string }) {
   const theme = useTheme();
   const ready = useNativePageReady(pageKey);
   const keyboard = useKeyboardHeight();
-  // 弹层面板的底色与圆角由原生容器给，这一层透明才不会把圆角盖成直角
+  // Surface 保持透明，面板底色与圆角由 SheetPanel 绘制。
   const isSheetPage = pageKey.startsWith('sheet:');
   const [pageHeight, setPageHeight] = useState(0);
   // 鸿蒙页面在独立的 ArkUI 容器中，仅自行让键盘；导航安全区由贴底控件处理。
@@ -120,7 +126,7 @@ function Content({ pageKey }: { pageKey: string }) {
  *
  * 遮罩不在这里：它是原生宿主里独立的一层，能单独淡入淡出。
  */
-function SheetPanel({
+export function SheetPanel({
   pageKey,
   onDismiss,
   children,
@@ -131,6 +137,13 @@ function SheetPanel({
 }) {
   const theme = useTheme();
   const { height: screenHeight } = useWindowDimensions();
+  const insets = useContext(SafeAreaInsetsContext);
+  const [viewportHeight, setViewportHeight] = useState<number | null>(null);
+  const topPadding = (insets?.top ?? 0) + 16;
+  const availableHeight = Math.max(
+    1,
+    (viewportHeight ?? screenHeight) - topPadding,
+  );
   // pageKey 形如 sheet:model / sheet:device / sheet:webauth（见 native-navigation）
   const tall = pageKey.endsWith(':webauth');
   /*
@@ -146,16 +159,23 @@ function SheetPanel({
   const report = useCallback((height: number) => {
     if (Number.isFinite(height) && height > 0) setNatural(height);
   }, []);
-  const maxHeight = screenHeight * 0.6;
+  const maxHeight = Math.min(screenHeight * 0.6, availableHeight);
   const panelHeight = tall
-    ? screenHeight * 0.92
+    ? Math.min(screenHeight * 0.92, availableHeight)
     : natural === null
     ? maxHeight
     : Math.min(natural, maxHeight);
   return (
     <SheetHeightContext.Provider value={report}>
       <SheetDismissContext.Provider value={onDismiss ?? null}>
-        <View style={styles.sheetRoot}>
+        <View
+          testID="native-sheet-viewport"
+          onLayout={event => {
+            const height = event.nativeEvent.layout.height;
+            if (height > 0) setViewportHeight(height);
+          }}
+          style={[styles.sheetRoot, { paddingTop: topPadding }]}
+        >
           {/*
           面板上方的点击区：点它 = 关闭弹层。
 
@@ -225,17 +245,24 @@ export function useNativePageReady(pageKey: string): boolean {
 export function NativePage({ pageKey }: { pageKey: string }) {
   const ui = useUI();
   const motionReduced = useMotionReduced();
+  const PageSafeArea = pageKey.startsWith('sheet:')
+    ? SafeAreaProvider
+    : WindowSafeArea;
   return (
-    <SafeAreaProvider>
+    <PageSafeArea>
       <ThemeProvider
         mode={ui.themeMode}
         accent={ui.accent}
         displayScale={ui.displayScale}
         motionReduced={motionReduced}
       >
-        <Content pageKey={pageKey} />
+        <NativeDrawerGestureScope
+          enabled={pageKey === 'tasks' || pageKey.startsWith('chat:')}
+        >
+          <Content pageKey={pageKey} />
+        </NativeDrawerGestureScope>
       </ThemeProvider>
-    </SafeAreaProvider>
+    </PageSafeArea>
   );
 }
 const styles = StyleSheet.create({
@@ -255,6 +282,8 @@ const styles = StyleSheet.create({
   sheetScrimHit: { flex: 1, width: '100%' },
   sheetPanel: {
     width: '100%',
+    flexShrink: 1,
+    maxHeight: '100%',
     overflow: 'hidden',
     borderTopWidth: StyleSheet.hairlineWidth,
   },

@@ -1,11 +1,11 @@
 /**
  * [INPUT]: 依赖 src/types 的 ToolCallDetail、Icon 与 theme token。
- * [OUTPUT]: 工具调用行：状态图标 + 工具名（mono）+ 参数摘要 + 状态文案 + 耗时；点开看完整参数与输出。
+ * [OUTPUT]: 工具调用行：状态图标、可读标题与合并次数；仅有 payload 格式化信息且比标题有新增内容时可展开，只有运行中显示已用时间。
  * [POS]: 助手消息里聚合块中的一行；详情数据由 store 归一后传入。
  * [PROTOCOL]: 折叠规格见 docs/IMPLEMENTATION-PLAN.md 13.3 的 tool_call 行。
  */
 
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { HapticPressable } from '../ui/HapticPressable';
 
@@ -13,6 +13,12 @@ import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 import { Icon } from '../ui/Icon';
 import type { ToolCallDetail } from '../types';
+import {
+  toolCallInformation,
+  shortToolDuration,
+  toolRowLabel,
+  toolStatus,
+} from '../lib/tool-presentation';
 
 /** 状态 → 文案。每行都带文字，图标本身对读屏用户不可见。 */
 const STATUS_TEXT: Record<ToolCallDetail['status'], string> = {
@@ -59,95 +65,97 @@ function StatusIcon({
   );
 }
 
-/** 参数与输出的序列化：字符串原样，其余 JSON 化，超长截断避免撑爆屏幕。 */
-export function previewValue(value: unknown, maxLength = 2000): string {
-  if (value === undefined || value === null || value === '') return '';
-  let text: string;
-  if (typeof value === 'string') text = value;
-  else {
-    try {
-      text = JSON.stringify(value, null, 2);
-    } catch {
-      text = String(value);
-    }
-  }
-  return text.length > maxLength ? `${text.slice(0, maxLength)}…` : text;
-}
-
-/** 参数摘要压成单行：换行与连续空白折成一个空格，配合 numberOfLines={1} 省略。 */
-function inlineSummary(value: unknown): string {
-  const text = previewValue(value, 240);
-  if (!text) return '';
-  return text.replace(/\s+/g, ' ').trim();
-}
-
 export interface ToolCallCardProps {
   detail: ToolCallDetail;
-  /** 单次调用耗时；协议目前不下发，有值时显示在行尾 */
+  groupedCalls?: readonly ToolCallDetail[];
   durationMs?: number;
+  isLive?: boolean;
 }
 
 export function ToolCallCard({
   detail,
+  groupedCalls,
   durationMs,
+  isLive = true,
 }: ToolCallCardProps): React.JSX.Element {
   const styles = useStyles(makeStyles);
   const [expanded, setExpanded] = useState(false);
+  const [now, setNow] = useState(Date.now);
   const toggle = useCallback(() => setExpanded(value => !value), []);
-
-  const summary = inlineSummary(detail.input);
-  const input = previewValue(detail.input);
-  const output = detail.output ?? '';
-  const hasDetail = Boolean(input || output);
+  const calls = groupedCalls ?? [detail];
+  const label = toolRowLabel(detail);
+  const information = calls.flatMap(call => {
+    const text = toolCallInformation(call, label);
+    return text ? [{ id: call.id, text }] : [];
+  });
+  const canExpand = information.length > 0;
+  useEffect(() => {
+    if (!canExpand) setExpanded(false);
+  }, [canExpand]);
+  const status = toolStatus(detail);
+  const starts = calls
+    .map(call => call.startedAt)
+    .filter((at): at is number => typeof at === 'number' && at > 0);
+  const startedAt = starts.length ? Math.min(...starts) : undefined;
+  useEffect(() => {
+    if (
+      !isLive ||
+      status !== 'in_progress' ||
+      startedAt === undefined ||
+      durationMs !== undefined
+    )
+      return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [isLive, status, startedAt, durationMs]);
+  const elapsed =
+    isLive && status === 'in_progress'
+      ? durationMs ??
+        (startedAt === undefined ? undefined : Math.max(0, now - startedAt))
+      : undefined;
 
   return (
     <HapticPressable
-      accessibilityRole="button"
-      accessibilityState={{ expanded }}
-      accessibilityLabel={`${detail.name}，${STATUS_TEXT[detail.status]}`}
+      accessibilityRole={canExpand ? 'button' : 'text'}
+      accessibilityState={canExpand ? { expanded } : undefined}
+      accessibilityLabel={`${label}，${STATUS_TEXT[status]}${
+        calls.length > 1 ? `，${calls.length} 次调用` : ''
+      }`}
       testID={`tool-call-${detail.id}`}
-      onPress={hasDetail ? toggle : undefined}
+      disabled={!canExpand}
+      onPress={canExpand ? toggle : undefined}
       style={styles.row}
     >
       <View style={styles.head}>
         <View style={styles.icon}>
-          <StatusIcon status={detail.status} />
+          <StatusIcon status={status} />
         </View>
-        <Text numberOfLines={1} style={styles.name}>
-          {detail.title || detail.name}
+        <Text numberOfLines={1} style={styles.description}>
+          {label}
         </Text>
-        {summary ? (
-          <Text numberOfLines={1} style={styles.arg}>
-            {summary}
-          </Text>
+        {calls.length > 1 ? (
+          <Text style={styles.status}>{`×${calls.length}`}</Text>
         ) : null}
-        <Text style={styles.status}>{STATUS_TEXT[detail.status]}</Text>
-        {durationMs !== undefined ? (
-          <Text style={styles.duration}>{`${Math.max(
-            1,
-            Math.round(durationMs / 1000),
-          )}s`}</Text>
+        {status === 'pending' || status === 'failed' ? (
+          <Text style={styles.status}>{STATUS_TEXT[status]}</Text>
+        ) : null}
+        {elapsed !== undefined ? (
+          <Text style={styles.duration}>{`已用 ${shortToolDuration(
+            elapsed,
+          )}`}</Text>
         ) : null}
       </View>
-
-      {expanded && hasDetail ? (
-        <View style={styles.detail}>
-          {input ? (
-            <>
-              <Text style={styles.label}>参数</Text>
-              <Text style={styles.mono} selectable>
-                {input}
-              </Text>
-            </>
-          ) : null}
-          {output ? (
-            <>
-              <Text style={styles.label}>输出</Text>
-              <Text style={styles.mono} selectable>
-                {output}
-              </Text>
-            </>
-          ) : null}
+      {expanded && canExpand ? (
+        <View
+          style={styles.detail}
+          testID={`tool-call-information-${detail.id}`}
+        >
+          {information.map(item => (
+            <Text key={item.id} style={styles.action} selectable>
+              {item.text}
+            </Text>
+          ))}
         </View>
       ) : null}
     </HapticPressable>
@@ -165,16 +173,11 @@ const makeStyles = (theme: Theme) =>
       gap: theme.space.sm - 1,
     },
     icon: { width: 12, alignItems: 'center' },
-    name: {
-      flexShrink: 0,
-      maxWidth: '45%',
-      ...theme.typography.code,
-      color: theme.color.textSecondary,
-    },
-    arg: {
+    description: {
       flex: 1,
-      ...theme.typography.code,
-      color: theme.color.textMuted,
+      minWidth: 0,
+      ...theme.typography.description,
+      color: theme.color.textSecondary,
     },
     status: {
       marginLeft: 'auto',
@@ -196,13 +199,9 @@ const makeStyles = (theme: Theme) =>
       marginTop: theme.space.sm,
       paddingLeft: theme.space.md,
     },
-    label: {
-      ...theme.typography.section,
-      color: theme.color.textMuted,
-      marginTop: theme.space.xs,
-    },
-    mono: {
-      ...theme.typography.code,
+    action: {
+      marginBottom: theme.space.xs,
+      ...theme.typography.description,
       color: theme.color.textSecondary,
     },
   });

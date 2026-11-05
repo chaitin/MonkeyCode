@@ -45,6 +45,7 @@
     "@react-navigation/native-stack": "7.3.22",
     "heroui-native": "1.0.11",
     "jsqr": "1.4.0",
+    "lucide-react-native": "1.69.0",
     "markdown-it": "14.3.0",
     "prismjs": "1.30.0",
     "react": "19.2.3",

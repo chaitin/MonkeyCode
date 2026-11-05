@@ -5,11 +5,12 @@
  */
 
 import React from 'react';
-import { Text } from 'react-native';
+import { Keyboard, Text } from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
 
-jest.mock('react-native-safe-area-context', () =>
-  require('react-native-safe-area-context/jest/mock').default,
+jest.mock(
+  'react-native-safe-area-context',
+  () => require('react-native-safe-area-context/jest/mock').default,
 );
 
 import { ModelPicker } from '../src/components/ModelPicker';
@@ -23,6 +24,7 @@ import {
 beforeEach(() => {
   resetSheetsForTests();
 });
+afterEach(() => jest.restoreAllMocks());
 
 describe('sheets store', () => {
   it('打开后能读到请求，关闭后清空', () => {
@@ -105,4 +107,24 @@ describe('ModelPicker（T27）', () => {
       .filter((value: unknown) => typeof value === 'string');
     expect(labels).toContain('选择模型');
   });
+});
+
+it('clears input focus before publishing a model or device sheet request', () => {
+  const dismiss = jest.spyOn(Keyboard, 'dismiss').mockImplementation(() => {
+    expect(sheetRequest()).toBeNull();
+  });
+  openSheet({
+    kind: 'model',
+    current: null,
+    models: [],
+    loading: false,
+    onLoad: jest.fn(),
+    onSelect: jest.fn(),
+  });
+  expect(dismiss).toHaveBeenCalledTimes(1);
+  expect(sheetRequest()?.kind).toBe('model');
+  closeSheet();
+  openSheet({ kind: 'device', machineId: 'm1', onSelect: jest.fn() });
+  expect(dismiss).toHaveBeenCalledTimes(2);
+  expect(sheetRequest()?.kind).toBe('device');
 });

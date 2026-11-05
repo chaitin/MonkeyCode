@@ -206,11 +206,11 @@ export function DrawerTasks({
                 ]}
               />
               <SettingsListGroup.ItemDescription
-                style={[styles.metaText, attention && styles.attentionText]}
+                style={[styles.taskMeta, attention && styles.attentionText]}
               >
                 {attention ? '等你确认' : STATUS_TEXT[item.status]}
               </SettingsListGroup.ItemDescription>
-              <Text style={styles.metaText}>
+              <Text style={styles.taskMeta}>
                 · {relativeTime(item.updatedAt)}
               </Text>
             </View>
@@ -411,7 +411,7 @@ const makeStyles = (theme: Theme) =>
     },
     taskBody: { flex: 1 },
     taskTitle: {
-      ...theme.typography.listTitle,
+      ...theme.typography.sidebarTaskTitle,
       color: theme.color.text,
     },
     meta: {
@@ -422,6 +422,10 @@ const makeStyles = (theme: Theme) =>
     },
     metaText: {
       ...theme.typography.caption,
+      color: theme.color.textMuted,
+    },
+    taskMeta: {
+      ...theme.typography.sidebarTaskMeta,
       color: theme.color.textMuted,
     },
     dot: { width: 4, height: 4, borderRadius: 2 },

@@ -13,6 +13,7 @@ import { DrawerPanBoundary } from './ConversationDrawer';
 import { SearchField } from 'heroui-native/search-field';
 import { useAppPortalHost } from '../ui/settings/controls';
 import { HapticPressable } from '../ui/HapticPressable';
+import { Icon } from '../ui/Icon';
 import { useKeyboardHeight } from '../ui/keyboard';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 import type { Theme } from '../ui/theme';
@@ -73,9 +74,9 @@ export function DrawerTaskSearch({
               accessible={false}
             >
               <SearchField.Group style={styles.field}>
-                <SearchField.SearchIcon
-                  iconProps={{ size: 16, color: theme.color.textMuted }}
-                />
+                <SearchField.SearchIcon>
+                  <Icon name="search" size={16} color={theme.color.textMuted} />
+                </SearchField.SearchIcon>
                 <SearchField.Input
                   variant="secondary"
                   testID="drawer-task-search"
@@ -92,8 +93,9 @@ export function DrawerTaskSearch({
                 <SearchField.ClearButton
                   testID="drawer-search-clear"
                   accessibilityLabel="清空任务搜索"
-                  iconProps={{ color: theme.color.textMuted }}
-                />
+                >
+                  <Icon name="close" size={14} color={theme.color.textMuted} />
+                </SearchField.ClearButton>
               </SearchField.Group>
             </SearchField>
           </Popover.Trigger>

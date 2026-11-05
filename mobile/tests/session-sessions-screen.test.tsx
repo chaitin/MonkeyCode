@@ -359,8 +359,8 @@ describe('SessionsScreen', () => {
     );
     // 原型没有右侧箭头：列表整行可点，箭头只是噪声
     expect(has(rendered, 'icon-chevron-right')).toBe(false);
-    // 状态方块内的字形来自字体图标（IconGlyph），完成态是 check
-    expect(has(rendered, 'glyph-check')).toBe(true);
+    // 状态方块复用 Lucide 图标，完成态是 check
+    expect(has(rendered, 'icon-check')).toBe(true);
   });
 
   it('标题最多两行', async () => {
@@ -388,10 +388,10 @@ describe('SessionsScreen', () => {
       四种语气各一个字形：运行 = 实心圆、完成 = 对勾、中断/出错 = 叉、
       空闲 = 空心圆。同一套字体，宽度与粗细一致（手画的勾比叉窄，已换掉）。
     */
-    expect(has(rendered, 'glyph-disc')).toBe(true);
-    expect(has(rendered, 'glyph-check')).toBe(true);
-    expect(has(rendered, 'glyph-close')).toBe(true);
-    expect(has(rendered, 'glyph-circle')).toBe(true);
+    expect(has(rendered, 'icon-disc')).toBe(true);
+    expect(has(rendered, 'icon-check')).toBe(true);
+    expect(has(rendered, 'icon-close')).toBe(true);
+    expect(has(rendered, 'icon-circle')).toBe(true);
     expect(texts(rendered)).toEqual(
       expect.arrayContaining(['运行中', '已完成', '已中断', '出错', '空闲']),
     );
@@ -426,7 +426,7 @@ describe('SessionsScreen', () => {
     expect(texts(rendered)).toEqual(
       expect.arrayContaining(['还没有任务', '点下面的', '新建任务']),
     );
-    expect(has(rendered, 'glyph-plus')).toBe(true);
+    expect(has(rendered, 'icon-plus')).toBe(true);
   });
 
   it('没有设备时提示去电脑上开启远程访问', async () => {

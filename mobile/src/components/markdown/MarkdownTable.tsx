@@ -81,8 +81,8 @@ export function MarkdownTable({
         tokens={rows[row][column]}
         serverUrl={serverUrl}
         textStyle={{
-          ...theme.typography.description,
-          ...(row === 0 ? theme.typography.emphasis : {}),
+          ...theme.typography.messageTable,
+          ...(row === 0 ? theme.typography.messageEmphasis : {}),
           color: theme.color.text,
         }}
       />
@@ -93,6 +93,10 @@ export function MarkdownTable({
       <ScrollView
         testID="markdown-table-scroll"
         horizontal
+        bounces={false}
+        alwaysBounceHorizontal={false}
+        alwaysBounceVertical={false}
+        overScrollMode="never"
         nestedScrollEnabled
         showsHorizontalScrollIndicator
         style={styles.scroll}
@@ -199,14 +203,14 @@ const makeStyles = (theme: Theme) =>
       backgroundColor: theme.color.card,
     },
     row: { flexDirection: 'row', alignItems: 'stretch' },
-    header: { backgroundColor: theme.color.bgPressed },
-    alternate: { backgroundColor: theme.color.bgSubtle },
+    header: { backgroundColor: theme.color.markdownTableHeader },
+    alternate: { backgroundColor: theme.color.markdownTableStripe },
     cell: {
       minWidth: 60 * theme.scale,
       flexShrink: 0,
       paddingHorizontal: theme.space.gap,
       paddingVertical: theme.space.sm,
     },
-    text: { ...theme.typography.description, color: theme.color.text },
-    headerText: theme.typography.emphasis,
+    text: { ...theme.typography.messageTable, color: theme.color.text },
+    headerText: theme.typography.messageEmphasis,
   });

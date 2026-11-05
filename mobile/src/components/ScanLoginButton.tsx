@@ -1,7 +1,7 @@
 /** Shared QR entry for onboarding and accounts. The address-login gesture stays private. */
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
-import Svg, { Path } from 'react-native-svg';
+import { Icon } from '../ui/Icon';
 import { parsePairPayload, type PairPayload } from '../lib/qr-payload';
 import { qrFailureCode, QR_CAMERA_DENIED, scanQr } from '../native/qr-scanner';
 import { SettingsButton } from '../ui/settings/controls';
@@ -89,16 +89,11 @@ export function ScanLoginButton({
             color={theme.color.primaryForeground}
           />
         ) : (
-          <Svg width={20} height={20} viewBox="0 0 24 24" accessible={false}>
-            <Path
-              d="M8 3H4a1 1 0 0 0-1 1v4m13-5h4a1 1 0 0 1 1 1v4M3 16v4a1 1 0 0 0 1 1h4m8 0h4a1 1 0 0 0 1-1v-4M3 12h18"
-              fill="none"
-              stroke={theme.color.primaryForeground}
-              strokeWidth={1.8}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </Svg>
+          <Icon
+            name="scan-qr-code"
+            size={20}
+            color={theme.color.primaryForeground}
+          />
         )}
         <SettingsButton.Label style={styles.buttonText}>
           {scanning ? '正在打开相机…' : '扫码登录'}

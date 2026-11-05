@@ -10,9 +10,13 @@ import React, {
   type ReactNode,
 } from 'react';
 import {
+  Animated as LayoutAnimated,
   StyleSheet,
   Platform,
+  Text,
+  View,
   useWindowDimensions,
+  type TextInput,
   type TextInputProps,
   type ViewProps,
 } from 'react-native';
@@ -20,19 +24,20 @@ import { SettingsInput } from './settings/controls';
 import Animated, {
   cancelAnimation,
   Easing,
-  LinearTransition,
   runOnJS,
   useAnimatedStyle,
   useSharedValue,
   withDelay,
   withTiming,
   type SharedValue,
+  type LayoutAnimationFunction,
 } from 'react-native-reanimated';
 import { useMotionReduced } from './motion';
 import { useBottomBarInset } from './keyboard';
 import { useStyles, useTheme } from './ThemeProvider';
 import type { Theme } from './theme';
 import { DrawerPanBoundary } from '../components/ConversationDrawer';
+import { HapticPressable } from './HapticPressable';
 
 export {
   SettingsScope as AppUIScope,
@@ -45,8 +50,32 @@ export const COMPOSER_EXPANDED_RADIUS = 32;
 const COMPOSER_COMPACT_RADIUS = 24;
 const MORPH_DURATION = 240;
 const MORPH_EASING = Easing.out(Easing.cubic);
-const COMPOSER_TRANSITION =
-  LinearTransition.duration(MORPH_DURATION).easing(MORPH_EASING);
+
+/** Follow parent/keyboard movement immediately; animate only the card's own height change. */
+export const composerPinnedLayout: LayoutAnimationFunction = values => {
+  'worklet';
+  const heightChanged = values.currentHeight !== values.targetHeight;
+  const timing = { duration: MORPH_DURATION, easing: MORPH_EASING };
+  return {
+    initialValues: {
+      originX: values.targetOriginX,
+      originY:
+        values.targetOriginY + values.targetHeight - values.currentHeight,
+      width: values.targetWidth,
+      height: values.currentHeight,
+    },
+    animations: {
+      originX: values.targetOriginX,
+      originY: heightChanged
+        ? withTiming(values.targetOriginY, timing)
+        : values.targetOriginY,
+      width: values.targetWidth,
+      height: heightChanged
+        ? withTiming(values.targetHeight, timing)
+        : values.targetHeight,
+    },
+  };
+};
 
 const ComposerFocusContext = createContext<((focused: boolean) => void) | null>(
   null,
@@ -59,21 +88,44 @@ export function useComposerCompact(): boolean {
   return useContext(ComposerCompactContext);
 }
 
-/** Animate the outer position together with the card, including a bottom-pinned overlay. */
-export function ComposerLayout(props: ViewProps) {
+/** Feed Yoga each intermediate height so shrinking scroll content never clamps in one jump. */
+export function useComposerClearance(
+  targetHeight: number,
+): LayoutAnimated.Value {
+  const height = useRef(new LayoutAnimated.Value(targetHeight)).current;
   const motionReduced = useMotionReduced();
-  return (
-    <Animated.View
-      {...props}
-      layout={motionReduced ? undefined : COMPOSER_TRANSITION}
-    />
-  );
+  useEffect(() => {
+    if (motionReduced) {
+      height.setValue(targetHeight);
+      return;
+    }
+    const animation = LayoutAnimated.timing(height, {
+      toValue: targetHeight,
+      duration: MORPH_DURATION,
+      easing: MORPH_EASING,
+      useNativeDriver: false,
+      // VirtualizedList must keep measuring cells while keyboard/composer geometry changes.
+      isInteraction: false,
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [height, motionReduced, targetHeight]);
+  return height;
 }
 
-/** Both pages use the same physical gutter and alignment, independent of font scale. */
+/** Relayout blur/tint children on every frame; a parent-only layout animation leaves a bottom gap. */
+export function ComposerBackdropFrame({ style, ...props }: ViewProps) {
+  const targetHeight = StyleSheet.flatten(style)?.height;
+  const height = useComposerClearance(
+    typeof targetHeight === 'number' ? targetHeight : 0,
+  );
+  return <LayoutAnimated.View {...props} style={[style, { height }]} />;
+}
+
+/** Shared gutters only; animating this ancestor would move the pinned surface twice. */
 export function ComposerFrame({ style, ...props }: ViewProps) {
   const styles = useStyles(makeStyles);
-  return <ComposerLayout {...props} style={[style, styles.frame]} />;
+  return <View {...props} style={[style, styles.frame]} />;
 }
 
 type ComposerSurfaceProps = Omit<ViewProps, 'children'> & {
@@ -153,7 +205,7 @@ export function ComposerSurface({
             <DrawerPanBoundary>
               <Animated.View
                 {...props}
-                layout={motionReduced ? undefined : COMPOSER_TRANSITION}
+                layout={motionReduced ? undefined : composerPinnedLayout}
                 onTouchStart={event => {
                   event.stopPropagation();
                   onTouchStart?.(event);
@@ -223,7 +275,18 @@ export function useComposerBottomInset(): number {
   return Platform.OS === 'ios' ? Math.max(0, inset - 12) : inset;
 }
 
-export function AppInput({ onFocus, onBlur, style, ...props }: TextInputProps) {
+export const AppInput = React.forwardRef<TextInput, TextInputProps>(function AppInputRender(
+  { onFocus, onBlur, onChangeText, style, ...props },
+  ref,
+) {
+  const input = useRef<TextInput>(null);
+  const [uncontrolledValue, setUncontrolledValue] = useState(props.defaultValue ?? '');
+  const value = props.value ?? uncontrolledValue;
+  const setInputRef = useCallback((node: TextInput | null) => {
+    input.current = node;
+    if (typeof ref === 'function') ref(node);
+    else if (ref) ref.current = node;
+  }, [ref]);
   const { fontScale } = useWindowDimensions();
   const theme = useTheme();
   const expandedMinHeight =
@@ -234,9 +297,13 @@ export function AppInput({ onFocus, onBlur, style, ...props }: TextInputProps) {
   const compact = useComposerCompact();
   const styles = useStyles(makeStyles);
   return (
+    <View style={styles.inputShell}>
     <SettingsInput
       {...props}
+      ref={setInputRef}
       embedded
+      accessibilityElementsHidden={compact || props.accessibilityElementsHidden}
+      importantForAccessibility={compact ? 'no-hide-descendants' : props.importantForAccessibility}
       textAlignVertical={compact ? 'center' : props.textAlignVertical}
       style={[
         style,
@@ -245,7 +312,12 @@ export function AppInput({ onFocus, onBlur, style, ...props }: TextInputProps) {
           maxHeight: Math.max(120 * theme.scale, expandedMinHeight),
         },
         compact && styles.compactInput,
+        compact && styles.compactNativeInput,
       ]}
+      onChangeText={text => {
+        if (props.value === undefined) setUncontrolledValue(text);
+        onChangeText?.(text);
+      }}
       onFocus={event => {
         setFocused?.(true);
         onFocus?.(event);
@@ -255,8 +327,30 @@ export function AppInput({ onFocus, onBlur, style, ...props }: TextInputProps) {
         onBlur?.(event);
       }}
     />
+    {compact ? (
+      <HapticPressable
+        testID={props.testID ? `${props.testID}-preview` : undefined}
+        accessibilityRole="button"
+        accessibilityLabel={value || props.placeholder || '描述任务'}
+        accessibilityHint="展开输入区，编辑完整内容"
+        accessibilityState={{ disabled: props.editable === false }}
+        disabled={props.editable === false}
+        onPress={() => input.current?.focus()}
+        style={[styles.compactPreview, { opacity: StyleSheet.flatten(style)?.opacity }]}
+      >
+        <Text
+          testID={props.testID ? `${props.testID}-preview-text` : undefined}
+          numberOfLines={1}
+          ellipsizeMode="tail"
+          style={[styles.compactPreviewText, !value && styles.placeholderText]}
+        >
+          {value ? value.replace(/[\r\n]+/g, ' ') : props.placeholder}
+        </Text>
+      </HapticPressable>
+    ) : null}
+    </View>
   );
-}
+});
 
 const makeStyles = (theme: Theme) =>
   StyleSheet.create({
@@ -273,6 +367,18 @@ const makeStyles = (theme: Theme) =>
       borderCurve: 'continuous',
     },
     hidden: { display: 'none' },
+    inputShell: { position: 'relative' },
+    compactNativeInput: { opacity: 0 },
+    compactPreview: {
+      position: 'absolute',
+      top: 0,
+      bottom: 0,
+      left: 44,
+      right: 44,
+      justifyContent: 'center',
+    },
+    compactPreviewText: { ...theme.typography.inputSingleLine, color: theme.color.text },
+    placeholderText: { color: theme.color.textFaint },
     compact: {
       height: 48,
       minHeight: 48,

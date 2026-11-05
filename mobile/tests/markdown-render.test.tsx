@@ -225,6 +225,10 @@ describe('Markdown 渲染', () => {
     const scroll = found(rendered, 'markdown-table-scroll')[0];
     expect(scroll.props.horizontal).toBe(true);
     expect(scroll.props.nestedScrollEnabled).toBe(true);
+    expect(scroll.props.bounces).toBe(false);
+    expect(scroll.props.alwaysBounceHorizontal).toBe(false);
+    expect(scroll.props.alwaysBounceVertical).toBe(false);
+    expect(scroll.props.overScrollMode).toBe('never');
     const cell = found(rendered, 'markdown-cell-0-0')[0];
     expect(StyleSheet.flatten(cell.props.style).flexShrink).toBe(0);
   });
@@ -320,15 +324,20 @@ describe('助手消息', () => {
     const rendered = render(
       <AssistantMessage message={message} toolCalls={toolCalls} />,
     );
-    const all = texts(rendered);
     expect(found(rendered, 'assistant-message-a1')).toHaveLength(1);
-    // 思考与工具默认收成一条聚合行，展开态的行为由下面两条用例覆盖
+    // Intermediate prose and tool cards belong to the same expandable process.
+    const trigger = rendered.root.find(
+      node =>
+        node.props.testID === 'process-toggle' &&
+        typeof node.props.onPress === 'function',
+    );
+    ReactTestRenderer.act(() => trigger.props.onPress());
+    const all = texts(rendered);
     expect(all).toEqual(
       expect.arrayContaining([
         '看看 ',
         'df -hT',
-        '已思考并调用 1 个工具',
-        '上下文已压缩 · auto · 省 100 tokens',
+        '执行了 1 次操作',
         '连接超时',
       ]),
     );
@@ -340,7 +349,7 @@ describe('助手消息', () => {
     expect(found(rendered, 'attachment-image-a.png')).toHaveLength(1);
   });
 
-  it('展开聚合行后显示思考原文与工具行', () => {
+  it('展开聚合行后只显示工具行，隐藏思考原文', () => {
     const rendered = render(
       <AssistantMessage message={message} toolCalls={toolCalls} />,
     );
@@ -350,12 +359,11 @@ describe('助手消息', () => {
         node.props.accessibilityState?.expanded === false,
     )[0];
     ReactTestRenderer.act(() => pressable.props.onPress());
-    expect(texts(rendered)).toEqual(
-      expect.arrayContaining(['先看磁盘', 'Bash', '完成']),
-    );
+    expect(texts(rendered)).toEqual(expect.arrayContaining(['执行了命令：ls']));
+    expect(texts(rendered)).not.toContain('先看磁盘');
   });
 
-  it('思考过程点开后才显示原文', () => {
+  it('展开和收起时都不显示思考原文', () => {
     const rendered = render(
       <AssistantMessage message={message} toolCalls={toolCalls} />,
     );
@@ -368,19 +376,26 @@ describe('助手消息', () => {
         node.props.accessibilityState?.expanded === false,
     )[0];
     ReactTestRenderer.act(() => pressable.props.onPress());
-    expect(texts(rendered)).toEqual(expect.arrayContaining(['先看磁盘']));
+    expect(texts(rendered)).not.toContain('先看磁盘');
   });
 
-  it('工具详情缺失时给一行占位，不丢整条消息', () => {
+  it('工具详情缺失时保留操作数，展开后给一行占位', () => {
     const rendered = render(
       <AssistantMessage message={message} toolCalls={{}} />,
     );
+    expect(texts(rendered)).toContain('执行过程');
+    const trigger = rendered.root.find(
+      node =>
+        node.props.testID === 'process-toggle' &&
+        typeof node.props.onPress === 'function',
+    );
+    ReactTestRenderer.act(() => trigger.props.onPress());
     expect(texts(rendered)).toEqual(
       expect.arrayContaining(['工具调用 call-1']),
     );
   });
 
-  it('流式消息末尾显示省略号', () => {
+  it('流式消息统一显示正在思考与九宫格', () => {
     const rendered = render(
       <AssistantMessage
         message={{
@@ -391,7 +406,7 @@ describe('助手消息', () => {
         toolCalls={{}}
       />,
     );
-    expect(texts(rendered)).toEqual(expect.arrayContaining(['正在生成回复…']));
+    expect(texts(rendered)).toEqual(expect.arrayContaining(['正在思考...']));
   });
 });
 
@@ -406,20 +421,26 @@ describe('工具卡片', () => {
     output: 'a.txt',
   };
 
-  it('默认折叠成一行：工具名 + 状态', () => {
+  it('没有新增信息时只显示一行，不提供展开', () => {
     const rendered = render(<ToolCallCard detail={detail} />);
     const all = texts(rendered);
-    expect(all).toEqual(expect.arrayContaining(['Bash', '完成']));
+    expect(all).toEqual(expect.arrayContaining(['执行了命令：ls']));
     expect(all).not.toEqual(expect.arrayContaining(['参数']));
+    expect(
+      found(rendered, 'tool-call-call-1')[0].props.onPress,
+    ).toBeUndefined();
   });
 
-  it('点开展示参数与输出', () => {
-    const rendered = render(<ToolCallCard detail={detail} />);
+  it('点开也只展示操作说明', () => {
+    const rendered = render(
+      <ToolCallCard detail={{ ...detail, summary: '查看工作区文件' }} />,
+    );
     const card = found(rendered, 'tool-call-call-1')[0];
     ReactTestRenderer.act(() => card.props.onPress());
 
     const all = texts(rendered);
-    expect(all).toEqual(expect.arrayContaining(['参数', '输出', 'a.txt']));
+    expect(all).toContain('执行了命令：ls');
+    expect(all.join('')).not.toMatch(/参数|输出|a.txt|command/);
   });
 
   it('失败状态用红色文案', () => {

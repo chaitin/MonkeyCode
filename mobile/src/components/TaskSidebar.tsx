@@ -11,7 +11,6 @@ import {
 } from '../store/selection';
 import { HapticPressable } from '../ui/HapticPressable';
 import { Icon } from '../ui/Icon';
-import { IconGlyph } from '../ui/IconGlyph';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 import type { Theme } from '../ui/theme';
 import { SettingsScope, SettingsButton } from '../ui/settings/controls';
@@ -19,6 +18,8 @@ import type { TaskDrawerProps } from './TaskDrawer';
 
 export type TaskSidebarProps = Omit<TaskDrawerProps, 'onClose'> & {
   onNavigate(action?: () => void): void;
+  /** Main conversation paints loading before closing; Modal fallback selects first. */
+  onSelectTask?(action: () => void): void;
 };
 
 export function TaskSidebar({
@@ -28,12 +29,8 @@ export function TaskSidebar({
   deviceLabel,
   devicePlatform,
   activeSessionId,
-  creating,
-  createDisabled,
-  createDisabledHint,
   busy = false,
   onOpenSession,
-  onCreate,
   onSettings,
   onProjects,
   onDevice,
@@ -42,6 +39,7 @@ export function TaskSidebar({
   onArchive,
   onDelete,
   onNavigate,
+  onSelectTask,
 }: TaskSidebarProps) {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
@@ -111,38 +109,24 @@ export function TaskSidebar({
             key={JSON.stringify([session.serverUrl, session.userId, machineId])}
             machineId={machineId}
             activeSessionId={activeSessionId}
-            onOpenSession={(id, cwd, title) =>
-              close(() => onOpenSession(id, cwd, title))
-            }
+            onOpenSession={(id, cwd, title) => {
+              if (busy) return;
+              if (id === activeSessionId) {
+                close();
+                return;
+              }
+              const action = () => onOpenSession(id, cwd, title);
+              if (onSelectTask) onSelectTask(action);
+              else {
+                action();
+                close();
+              }
+            }}
             onManageProjects={onProjects ? () => close(onProjects) : undefined}
           />
         ) : (
           <View style={styles.listPlaceholder} />
         )}
-        {!selection.active ? (
-          <View style={styles.createArea}>
-            <SettingsButton
-              testID="drawer-new-task"
-              accessibilityLabel="新建任务"
-              accessibilityRole="button"
-              disabled={creating || createDisabled}
-              onPress={() => close(onCreate)}
-              style={styles.create}
-            >
-              <Icon
-                name="plus"
-                size={18}
-                color={theme.color.primaryForeground}
-              />
-              <SettingsButton.Label style={styles.createText}>
-                新建任务
-              </SettingsButton.Label>
-            </SettingsButton>
-            {createDisabled && createDisabledHint ? (
-              <Text style={styles.hint}>{createDisabledHint}</Text>
-            ) : null}
-          </View>
-        ) : null}
         <View
           style={[
             styles.footer,
@@ -194,7 +178,7 @@ export function TaskSidebar({
                   onPress={() => close(onSettings)}
                   style={styles.iconButton}
                 >
-                  <IconGlyph
+                  <Icon
                     name="settings"
                     size={20}
                     color={theme.color.textMuted}
@@ -240,26 +224,6 @@ const makeStyles = (theme: Theme) =>
       gap: theme.space.xs,
     },
     device: { alignItems: 'flex-start', marginTop: 8, marginBottom: 18 },
-    createArea: {
-      paddingHorizontal: theme.space.md,
-      paddingTop: theme.space.xs,
-    },
-    create: {
-      height: 46,
-      minHeight: 46,
-      borderRadius: 14,
-      backgroundColor: theme.color.primary,
-      gap: 8,
-    },
-    createText: {
-      ...theme.typography.label,
-      color: theme.color.primaryForeground,
-    },
-    hint: {
-      ...theme.typography.description,
-      color: theme.color.textMuted,
-      marginTop: 8,
-    },
     footer: {
       paddingTop: 12,
       paddingHorizontal: 16,
