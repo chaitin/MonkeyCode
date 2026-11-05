@@ -73,6 +73,26 @@ test('code mode programs use a readable action label and parse the inner call le
   assert.equal(codeModeResult('{"output":"partial'), null, 'truncated output falls back to the raw result')
 })
 
+test('workflow summaries use the runtime root name instead of the route, action or model summary', () => {
+  const input = { action: 'select_route', route: 'poster' }
+  const call = { name: 'Workflow', title: 'Workflow select_route', input, summary: '推进海报步骤' }
+  const before = structuredClone(input)
+  const described = describeTool({ ...call, output: '# Workflow: canvas-workflow\n\nWorkflow route=poster current_step=brief' })
+  assert.equal(described.action, 'workflow')
+  assert.equal(described.summary, 'canvas-workflow')
+  assert.equal(described.fullSummary, 'canvas-workflow')
+  assert.equal(described.code, false)
+  assert.equal(described.target, undefined)
+  assert.deepEqual(input, before)
+  for (const output of [
+    undefined, '', 'No active workflow.', '# Workflow: canvas-workflow',
+    'Workflow route=poster current_step=brief', 'Error\n# Workflow: unrelated\n\n',
+    '# Workflow:   \n\n', '# Workflow: \n\n', '{"name":"not-a-workflow"}',
+  ]) assert.equal(describeTool({ ...call, output }).summary, '', 'unknown or incomplete identities keep the generic label')
+  assert.equal(describeTool({ ...call, output: '# Workflow: 网页原型工作流\r\n\r\nWorkflow is completed.' }).summary, '网页原型工作流')
+  assert.equal(describeTool({ name: 'Read', title: 'Read', input: { file_path: 'notes.md' }, output: '# Workflow: ignored\n\n' }).summary, 'notes.md')
+})
+
 test('workspace paths show relative to the workspace, external paths collapse to their file name, and Windows drives match case-insensitively', () => {
   assert.equal(displayPath('/repo/a.ts', '/repo/'), 'a.ts')
   // 工作区之外的路径只留文件名：目录结构可能带用户名等信息，不该原样出现在摘要里；能否复制完整路径由 isWorkspacePath 决定

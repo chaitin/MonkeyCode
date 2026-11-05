@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 ToolCallView 与工具的原始输入、输出。
- * [OUTPUT]: 提供真实工具身份、单行参数摘要、路径展示（读取和写入文件摘要仅留文件名）、安全导航目标和结构化输出解析；代码模式程序仅展示收到的批次小结，不回显源码或旧标题，结果按 output/error 拆分。
+ * [OUTPUT]: 提供真实工具身份、单行参数摘要、路径展示（读取和写入文件摘要仅留文件名）、安全导航目标、工作流真实名称和结构化输出解析；代码模式程序仅展示收到的批次小结，不回显源码或旧标题，结果按 output/error 拆分。
  * [POS]: 工具展示的纯转换层，不翻译或修改引擎原始数据。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -175,7 +175,7 @@ export function isWorkspacePath(path: string, cwd = ''): boolean {
   return target === base || target.startsWith(base + '/')
 }
 
-export function describeTool(call: Pick<ToolCallView, 'name' | 'kind' | 'title' | 'input' | 'summary'>, cwd = '', labels?: ReadonlyMap<string, string>) {
+export function describeTool(call: Pick<ToolCallView, 'name' | 'kind' | 'title' | 'input' | 'summary' | 'output'>, cwd = '', labels?: ReadonlyMap<string, string>) {
   const input = inputRecord(call.input)
   const name = call.name ?? ''
   const base = Object.hasOwn(ACTIONS, name) ? ACTIONS[name] : 'other'
@@ -210,6 +210,9 @@ export function describeTool(call: Pick<ToolCallView, 'name' | 'kind' | 'title' 
     case 'skillLoad':
       summary = capabilityTargets(input, labels).join(', ')
       break
+    case 'workflow':
+      summary = /^# Workflow: ([^\r\n]+)\r?\n\r?\n/.exec(call.output ?? '')?.[1].trim() ?? ''
+      break
     case 'webFetch':
       summary = inputText(input, 'url')
       break
@@ -224,7 +227,7 @@ export function describeTool(call: Pick<ToolCallView, 'name' | 'kind' | 'title' 
       summary = inputText(input, 'description', 'summary', 'query', 'url', 'skill', 'name', 'operation', 'task_id', 'to', 'path', 'command')
   }
   const rawSummary = summary
-  if (base !== 'executeCode' && !summary && call.title && call.title !== name) {
+  if (base !== 'executeCode' && base !== 'workflow' && !summary && call.title && call.title !== name) {
     summary = name && call.title.startsWith(name + ' ') ? call.title.slice(name.length + 1) : call.title
   }
   if (action === 'other' && name) {

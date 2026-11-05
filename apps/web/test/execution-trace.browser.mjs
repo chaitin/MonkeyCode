@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 真实会话页、生产样式、隔离会话数据、独立构建缓存且关闭热更新的 Chromium 夹具。
- * [OUTPUT]: 验证思考灯泡与18px 图标及图标间固定两段淡虚线且两端各留 2px 空隙、磨砂灰虚线可见度与2px 步骤留白、思考默认隐藏、运行中点击与键盘展开、全文流式更新、完整历史展开、完成折叠、单操作对象直接可见、批次子步骤仅点击后展开、思考与执行标题对齐、操作说明优先、路径先省略、后置展开箭头与长标题省略、总览、步骤、执行结果与技术详情的文字后置箭头悬浮渐显及键盘/触屏提示、无状态文字与标题右下角仍在同一行内的小下标数量和紧跟文件/网址的箭头、操作类型图标及失败标记、单操作无重复标题、唯一技术入口和三组记录、多操作分步详情与同名的批次技术详情、执行结果与浏览器操作记录默认收起、点击/键盘展开及更新保留选择、复制不展开且更新保留选择、工具详情、文件/网址点击与键盘导航和减少动态效果，截图保存到临时目录。
- * [POS]: 手动界面回归：node apps/web/test/execution-trace.browser.mjs；不连接账号或执行示例命令。
+ * [OUTPUT]: 验证思考灯泡与18px 图标及图标间固定两段淡虚线且两端各留 2px 空隙、磨砂灰虚线可见度与2px 步骤留白、思考默认隐藏、运行中点击与键盘展开、全文流式更新、完整历史展开、完成折叠、单操作对象直接可见、批次子步骤仅点击后展开、思考与执行标题对齐、操作说明优先、路径先省略、后置展开箭头与长标题省略、总览、步骤、执行结果与技术详情的文字后置箭头悬浮渐显及键盘/触屏提示、无状态文字与标题右下角仍在同一行内的小下标数量和紧跟文件/网址的箭头、操作类型图标及失败标记、单操作无重复标题、唯一技术入口和三组记录、多操作分步详情与同名的批次技术详情、执行结果与浏览器操作记录默认收起、点击/键盘展开及更新保留选择、复制不展开且更新保留选择、工作流真实名称与缺失回退、工具详情、文件/网址点击与键盘导航和减少动态效果，截图保存到临时目录。
+ * [POS]: 手动界面回归：node apps/web/test/execution-trace.browser.mjs；EXECUTION_TRACE_SCENE=workflows 仅验收工作流标题；不连接账号或执行示例命令。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import assert from 'node:assert/strict'
@@ -105,6 +105,15 @@ async function setPhase(page, phase) {
       toolCalls.browserBatch.output = JSON.stringify({ output: toolCalls.browserOperation.output, tool_calls: [] })
       parts = ['browserBatch', 'browserOperation'].map(toolCallId => ({ type: 'tool_call', toolCallId }))
     }
+    if (next === 'workflows') {
+      toolCalls.namedWorkflow = { ...call('namedWorkflow', 'Workflow', { action: 'select_route', route: 'poster' }),
+        output: '# Workflow: canvas-workflow\n\nWorkflow route=poster current_step=brief' }
+      toolCalls.workflowBatch = call('workflowBatch', 'ExecuteCode', { code: '/* synthetic workflow */' }, '执行工作流')
+      toolCalls.workflowChild = { ...call('workflowChild', 'Workflow', { action: 'complete_step', evidence: '示例验收', outcome: 'completed' }),
+        parentToolCallId: 'workflowBatch', output: '# Workflow: 网页原型工作流\n\nWorkflow is completed.' }
+      toolCalls.unknownWorkflow = call('unknownWorkflow', 'Workflow', { action: 'status' })
+      parts = ['namedWorkflow', 'workflowBatch', 'workflowChild', 'unknownWorkflow'].map(toolCallId => ({ type: 'tool_call', toolCallId }))
+    }
     if (next === 'navigation' || next === 'navigation-long') {
       const long = next === 'navigation-long'
       toolCalls.file = call('file', 'Read', { file_path: '/workspace/banner-assets/' + (long ? 'nested/'.repeat(80) : '') + 'flag-cat.png' })
@@ -195,6 +204,29 @@ try {
     await page.goto(`${server.resolvedUrls.local[0]}test/session-controls-preview.html?scene=session&lang=${lang}${dark ? '&dark' : ''}${theme ? '&background&theme=' + theme : ''}`)
     await page.locator('.conversation-composer').waitFor()
     if (theme) await page.waitForFunction(value => document.documentElement.dataset.theme === value, theme)
+    const verifyWorkflowNames = async () => {
+      await setPhase(page, 'workflows')
+      await page.getByText('canvas-workflow', { exact: true }).waitFor()
+      await page.evaluate(() => document.fonts.ready)
+      assert.deepEqual(await page.locator('.execution-tool-trigger > .execution-tool-name').allTextContents(), [
+        'canvas-workflow', '网页原型工作流', lang === 'en' ? 'Run workflow' : '执行工作流',
+      ])
+      assert.equal(await page.locator('.execution-tool-summary').count(), 0, '工作流名称直接作为标题，不重复补一份摘要')
+      const namedWorkflow = page.locator('.execution-tool-trigger').filter({ hasText: 'canvas-workflow' })
+      await assertArrowHover(namedWorkflow)
+      await namedWorkflow.focus()
+      await page.keyboard.press('Enter')
+      assert.match(await page.locator('.execution-tool').first().innerText(), /Workflow route=poster/)
+      await page.screenshot({ path: join(output, name + '-workflow-names.png'), animations: 'disabled' })
+      await namedWorkflow.focus()
+      await page.keyboard.press('Space')
+      assert.equal(await page.locator('.execution-tool-details').count(), 0, '键盘仍可收起工作流详情')
+    }
+    if (process.env.EXECUTION_TRACE_SCENE === 'workflows') {
+      await verifyWorkflowNames()
+      await page.close()
+      continue
+    }
     await setPhase(page, 'thinking')
     await page.locator('.execution-thought-trigger').waitFor()
     await page.evaluate(() => document.fonts.ready)
@@ -532,6 +564,7 @@ try {
     await page.keyboard.press('Enter')
     await setPhase(page, 'single-command')
     assert.equal(await mergedDetails.getAttribute('open'), null, '用户收起后更新不重开')
+    await verifyWorkflowNames()
     await setPhase(page, 'browser-history')
     const browserStep = page.locator('.execution-tool[data-program]')
     await browserStep.locator(':scope > .execution-tool-trigger').click()
@@ -649,7 +682,7 @@ try {
     await page.close()
   }
   assert.deepEqual(errors, [])
-  process.stdout.write(`执行过程浏览器回归通过，截图：${output}\n`)
+  process.stdout.write(`${process.env.EXECUTION_TRACE_SCENE === 'workflows' ? '工作流标题浏览器专项通过' : '执行过程浏览器回归通过'}，截图：${output}\n`)
 } finally {
   if (browser) await browser.close()
   await server.close()

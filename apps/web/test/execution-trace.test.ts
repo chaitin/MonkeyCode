@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实消息分组、工具摘要，以及隔离 Hook 状态的 AssistantMessage。
- * [OUTPUT]: 验证纯思考与混合思考均使用 18px Y 形灯丝矢量灯泡、思考默认不展示内容、运行中与历史均可点击展开全文、工具活动可随时收起且更新不重开，以及程序批次优先操作说明、单操作直接显示对象、多操作批次默认收起且点击后才显示子步骤；执行箭头位于完整标题后，不展示冗余状态文字，执行过程总览不显示操作次数，批次超过一项时在标题后在同一行的文字右下角以小号数字显示数量；操作图标区分真实工具类型与批次子操作，失败保留警告；通用工具行按图标、工具调用、工具原名展示且不附参数；读取和写入行仅展示文件名且保留路径提示与原文件导航，单操作批次不重复标题、合并唯一技术详情并保留完整调用记录和导航；有无导航回调均优先保留说明，文件与网址独立导航并保留来源和详情。
+ * [OUTPUT]: 验证纯思考与混合思考均使用 18px Y 形灯丝矢量灯泡、思考默认不展示内容、运行中与历史均可点击展开全文、工具活动可随时收起且更新不重开，工作流标题使用真实名称且缺失时回退通用标签，以及程序批次优先操作说明、单操作直接显示对象、多操作批次默认收起且点击后才显示子步骤；执行箭头位于完整标题后，不展示冗余状态文字，执行过程总览不显示操作次数，批次超过一项时在标题后在同一行的文字右下角以小号数字显示数量；操作图标区分真实工具类型与批次子操作，失败保留警告；通用工具行按图标、工具调用、工具原名展示且不附参数；读取和写入行仅展示文件名且保留路径提示与原文件导航，单操作批次不重复标题、合并唯一技术详情并保留完整调用记录和导航；有无导航回调均优先保留说明，文件与网址独立导航并保留来源和详情。
  * [POS]: 会话执行过程的组件回归，压缩信息按原位置展示并保留释放量；不连接运行时或执行工具。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -154,6 +154,36 @@ test('program labels prefer received summaries and never expose source or legacy
   assert.equal(label(nodes), '已检查工具配置')
   assert.equal(nodes.some(node => node.props.className === 'execution-tool-summary'), false)
   assert.equal(nodes.find(node => node.type === 'CollapsibleTrigger').props.title, 'ExecuteCode · 已检查工具配置')
+})
+
+test('workflow steps show the real root name for direct, single-batch and nested calls without duplicate labels', () => {
+  for (const mode of ['direct', 'single', 'nested']) for (const name of ['canvas-workflow', '网页原型工作流', '']) {
+    const f = fixture()
+    const workflow = { id: 'workflow', name: 'Workflow', title: 'Workflow', status: 'completed',
+      input: { action: 'select_route', route: 'poster' },
+      output: name ? '# Workflow: ' + name + '\n\nWorkflow route=poster current_step=brief' : 'No active workflow.',
+      ...(mode !== 'direct' ? { parentToolCallId: 'batch' } : {}),
+    }
+    const toolCalls = mode === 'direct' ? { workflow } : {
+      batch: { id: 'batch', name: 'ExecuteCode', title: 'ExecuteCode', status: 'completed', input: { code: '/* fixture */' }, summary: mode === 'single' && name ? '执行工作流' : undefined },
+      workflow,
+      ...(mode === 'nested' ? { other: { id: 'other', name: 'Read', status: 'completed', parentToolCallId: 'batch', input: { file_path: '/repo/notes.md' } } } : {}),
+    }
+    const tree = f.assistant({ parts: Object.keys(toolCalls).map(toolCallId => ({ type: 'tool_call', toolCallId })),
+      toolCalls, running: true, streaming: true })
+    const trace = elements(tree).find(node => node.type?.name === 'ExecutionTrace')
+    const renderTrace = f.renderer(trace)
+    let step = elements(renderTrace()).find(node => node.type?.name === 'ToolStep')
+    if (mode === 'nested') {
+      f.renderer(step)().props.onOpenChange(true)
+      const parent = elements(renderTrace()).find(node => node.type?.name === 'ToolStep')
+      step = elements(f.renderer(parent)()).find(node => node.type?.name === 'ToolStep' && node.props.call.id === 'workflow')
+    }
+    const nodes = elements(f.renderer(step)())
+    assert.equal(nodes.find(node => node.props.className === 'execution-tool-name').props.children, name || 'tools.actions.workflow', mode)
+    assert.equal(nodes.some(node => node.props.className === 'execution-tool-summary'), false, 'name must not appear twice')
+    assert.ok(nodes.find(node => node.type === 'CollapsibleTrigger'), 'original tool details remain expandable')
+  }
 })
 
 test('tool expansion arrows follow the visible title without redundant status text', () => {
