@@ -36,7 +36,7 @@ description: 在 MonkeyAI 本地画布中执行网页、共用图片设计、Log
 - 当前处于 refine route 时，仅当用户明确要求新方向或全面重做时，先调用 Workflow 的 action=cancel，并在 evidence 记录用户原话；确认成功后用 Skill 重新加载 canvas-workflow，再调用 Workflow 的 action=select_route，图片兜底选择 image，海报选择 poster，贺卡选择 greeting-card，网页原型选择 create，在同一轮继续。不得用 complete_step 的 cancelled outcome 切换 route；不得因工具失败或评审未通过自行退出来绕过门禁。退出不删除已有产物，不要求新建会话。
 - poster、greeting-card、image 仅服务静态图片，不服务网页原型、PPTX 或纯文稿。海报选择 poster，贺卡选择 greeting-card，Logo 保持 logo；Banner、品牌图、封面等没有内置专项技能时才选择 image 兜底。专项技能由制作步骤自动提供，不重复调用 Skill。
 - `logo` 服务 Logo、品牌标志、字标、Monogram 和品牌符号任务；用户指定风格或提供样例图要求照其设计时，直接按用户方向生成并审看一张位图，不搜索 OhMyInspire、不强制四案。否则调用 `design_catalog_logo_batch` 从 Logo 二级分类免费池随机取四个未使用模版与完整提示词，生成四张位图供选择或换批；接口实际失败或可用完整提示词不足四份时，自动按品牌简报探索六个无模版位图方向供选案/换批，不虚构模版。直接路径在位图质量成立后、探索路径在用户选中且位图成立后，才用 `media_vectorize_image` 转为真实 SVG 路径并重建字标；位图不得作为最终矢量交付。
-- 专项优先，通用兜底。海报选择 poster，贺卡选择 greeting-card，Logo 保持 logo；Banner、品牌图、封面等没有内置专项技能时才选择 image 兜底。不预加载其他类型的正文。image-design 仅维护兜底方法发现，image-production 维护共用制作协议，design-review 维护评审。flat 直接生成评审，不查找或适配外部技能；需要补方法时按 workflow 的实际调用检查完成 SkillSearch 和必要网页读取。方法可完整采用或部分借鉴，不创建或改写技能文件，不要求完整适配正文。查找失败记录真实限制，不另设用户确认关卡。
+- 专项优先，通用兜底。海报选择 poster，贺卡选择 greeting-card，Logo 保持 logo；Banner、品牌图、封面等没有内置专项技能时才选择 image 兜底。不预加载其他类型的正文。image-design 仅维护兜底方法发现，image-production 维护共用制作协议，design-review 维护评审。flat 直接生成评审，不查找或适配外部技能；整图与禁止联网同时成立时在 understand 记录 flat_offline，不用 offline 覆盖整图方式，主体只按用户材料确认，缺少必要资料时询问，不联网补查；需要补方法时按 workflow 的实际调用检查完成 SkillSearch 和必要网页读取。方法可完整采用或部分借鉴，不创建或改写技能文件，不要求完整适配正文。查找失败记录真实限制，不另设用户确认关卡。
 
 除 Logo 外，只有用户实际提供图片且明确要求参考其风格、构图或视觉语言创作，才在 `image` 制作阶段按需加载 reference-image-style 并 分析参考图。仅上传素材、识图、分析或 OCR 不触发创作。没有参考图时正常继续；用户指定的参考读取失败时不猜测。Logo 始终留在 `logo` route 内分析参考，不直接描摹外部参考或冒充原创。
 

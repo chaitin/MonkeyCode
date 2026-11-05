@@ -144,6 +144,19 @@ test('主体不明仍须查可信正文并确认唯一实体，不能先做占�
   assert.deepEqual(subject.transitions.manual, { ready: 'create-artifact', cancelled: 'cancelled' })
 })
 
+test('离线要求不覆盖整图方式，主体仅用用户资料消歧', () => {
+  for (const id of ['poster', 'greeting-card', 'image']) {
+    const steps = workflow.routes.find(route => route.id === id).steps
+    const understand = steps.find(step => step.id === 'understand')
+    assert.equal(understand.transitions.manual.flat_offline, 'resolve-subject')
+    assert.match(understand.instructions, /flat 且用户明确禁止联网时用 outcome=flat_offline/)
+    assert.match(understand.instructions, /layered 且用户明确禁止联网时用 outcome=offline/)
+    const subject = steps.find(step => step.id === 'resolve-subject')
+    assert.match(subject.instructions, /offline 或 flat_offline.*不调用任何网页工具.*用户提供的材料/)
+    assert.match(subject.instructions, /材料足以唯一指定实体时用 ready.*AskUserQuestion.*停留在本步骤等待回答/)
+  }
+})
+
 test('整图明确后直接制作并评审，不发现外部技能或创建文字层', async () => {
   const create = imageStep('create-artifact')
   assert.match(create.instructions, /flat 在主体与交付已明确后直接生成或编辑整图，不查找或适配外部技能，不创建文字层/)
@@ -219,7 +232,7 @@ test('兜底查找定义实际调用前置条件，摘要和文字声明不能�
  const create = imageStep('create-artifact')
  const ready = create.tool_prerequisites['mcp__monkeyai-media__media_generate_image']
  assert.deepEqual(ready, [
-  ['outcome:understand:flat'], ['Skill'],
+  ['outcome:understand:flat'], ['outcome:understand:flat_offline'], ['Skill'],
   ['SkillSearch','mcp__monkeyai_browser__browser_research','mcp__monkeyai_browser__browser_builtin_open'],
   ['outcome:create-artifact:method_unavailable'],
  ])

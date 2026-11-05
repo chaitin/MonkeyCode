@@ -214,6 +214,24 @@ func TestDesignReviewAndCancellation(t *testing.T){
  g.ok(t,"Skill",map[string]any{"skill":"image-generation"})
  g.ok(t,designGenerate,nil)
 }
+func TestDesignOfflineFlatDoesNotRequireMethodDiscovery(t *testing.T){
+ for _,route:=range []string{"image","poster","greeting-card"}{
+  for _,browser:=range []bool{false,true}{
+   t.Run(fmt.Sprintf("%s/browser=%v",route,browser),func(t *testing.T){
+    f:=newDesignFlow(t,route,"flat_offline",browser)
+    f.ok(t,designGenerate,nil)
+    f.denied(t,"mcp__monkeyai-media__media_generate_image",nil)
+    for _,name:=range []string{designResearch,designOpen}{
+     if x:=f.mocks[name];x!=nil&&x.calls!=0{t.Fatalf("offline task called %s",name)}
+    }
+    f.complete(t,"committed")
+    f.ok(t,designJury,nil)
+    if f.runtime.WorkflowStepSnapshot()!="next-image"{t.Fatal("offline flat task did not finish review")}
+   })
+  }
+ }
+}
+
 func TestDesignPauseQuestionAndResume(t *testing.T){
  f:=newDesignFlow(t,"image","flat",true)
  f.ok(t,designGenerate,nil)
@@ -244,7 +262,7 @@ func TestDesignPauseQuestionAndResume(t *testing.T){
     [join(engine, 'internal/agent/monkeyai_design_regression_test.go')]: source,
   } }))
   const result = spawnSync('go', [
-    'test', '-overlay', overlay, './internal/agent', '-run', '^TestDesign', '-count=1', '-v',
+    'test', '-race', '-overlay', overlay, './internal/agent', '-run', '^TestDesign', '-count=1', '-v',
   ], { cwd: engine, env: { ...process.env, MONKEYAI_TEST_SKILLS: skills }, encoding: 'utf8', timeout: 120_000 })
   assert.equal(result.status, 0, [result.error?.message, result.stdout, result.stderr].filter(Boolean).join('\n'))
 })

@@ -152,15 +152,15 @@
           "id": "understand",
           "description": "理解需求并确认整图或可编辑交付",
           "skills": ["design-discovery"],
-          "instructions": "从当前请求提取真实产物名称、用途、受众、尺寸/比例、文案、品牌、数量和必须保留项，建立交付项清单，默认一张。未明确交付方式时，必须用 AskUserQuestion 问一次「这次生成可编辑图，还是整图生成？」；已明确或本次作品已有确认结果时直接沿用，不重复询问，不把未提编辑理解为不需要编辑。明确不需要编辑层或只要整图时选 flat；需要编辑文字或独立素材时选 layered，不因海报名称强制分层。记录模式和依据，不静默降级。flat 用 outcome=flat；layered 默认用 ready；用户明确禁止联网时用 offline，并在 evidence 记录原话。其他问题只问会实质改变结果的缺口，不固定追加问卷。当前步骤技能由 Workflow 自动加载，不在 understand 或 resolve-subject 提前调用 Skill；进入制作步骤后再使用自动提供的方法，不把 Skill 与 complete_step 并行调用。后续局部修改沿用已确认的主体、交付方式、参考和设计方法，不重新开展发现或规划。",
+          "instructions": "从当前请求提取真实产物名称、用途、受众、尺寸/比例、文案、品牌、数量和必须保留项，建立交付项清单，默认一张。未明确交付方式时，必须用 AskUserQuestion 问一次「这次生成可编辑图，还是整图生成？」；已明确或本次作品已有确认结果时直接沿用，不重复询问，不把未提编辑理解为不需要编辑。明确不需要编辑层或只要整图时选 flat；需要编辑文字或独立素材时选 layered，不因海报名称强制分层。记录模式和依据，不静默降级。交付方式与联网要求同时保留：flat 且用户明确禁止联网时用 outcome=flat_offline；允许联网的 flat 用 outcome=flat；layered 且用户明确禁止联网时用 outcome=offline；其他 layered 用 ready。禁止联网时在 evidence 记录用户原话，不因离线丢失已确认的交付方式。其他问题只问会实质改变结果的缺口，不固定追加问卷。当前步骤技能由 Workflow 自动加载，不在 understand 或 resolve-subject 提前调用 Skill；进入制作步骤后再使用自动提供的方法，不把 Skill 与 complete_step 并行调用。后续局部修改沿用已确认的主体、交付方式、参考和设计方法，不重新开展发现或规划。",
           "write_policy": "image-observe",
-          "transitions": {"manual":{"ready":"resolve-subject","cancelled":"cancelled","flat":"resolve-subject","offline":"resolve-subject"}}
+          "transitions": {"manual":{"ready":"resolve-subject","cancelled":"cancelled","flat":"resolve-subject","offline":"resolve-subject","flat_offline":"resolve-subject"}}
         },
         {
           "id": "resolve-subject",
           "description": "确认陌生或歧义主题的真实身份",
           "skills": ["design-discovery"],
-          "instructions": "先判断主题是否包含用户未解释的缩写、专有名词、产品名、组织名或新近概念。没有此类实体时直接推进。存在时，在任何画布读取、节点创建、媒体调用、图片生成或文案撰写之前完成消歧：用 browser_research 配合精确词、大小写变体、用户语境限定词和可能类别做多组检索，面板关闭时默认后台执行；浏览器界面只由用户在客户端控制，Agent 没有可见性参数或面板控制工具；一次失败、无结果或单条搜索摘要不算完成。搜索摘要只用于发现候选，必须用 browser_builtin_open 读取相关可信来源正文，不改变用户最新的打开或收起状态，逐一核对候选的名称、类别、用途和语境。消歧门槛是候选唯一，不是某一候选有多个来源支持：只要仍有两个或以上合理实体符合用户原话，且用户上下文没有唯一指定其中一个，就必须立即调用 AskUserQuestion，列出候选名称与类别，请用户选择或补充全称、所属领域、链接/资料，并停留在本步骤等待回答；不得以来源数量、搜索排名、新旧或热度替用户选择，不得先做占位图片。仅当用户原话/材料已唯一指定实体，或可信正文证明所有表面候选其实是同一实体时，才可继续；提交 ready 及进入生图阶段时保持用户选择的浏览器状态，Agent 不得展开或收起浏览器界面。",
+          "instructions": "先判断主题是否包含用户未解释的缩写、专有名词、产品名、组织名或新近概念。没有此类实体时直接推进。用户明确禁止联网（understand 已记录 offline 或 flat_offline）时，不调用任何网页工具，只按用户提供的材料确认主体；材料足以唯一指定实体时用 ready 继续，仍有歧义或缺少必要资料时立即调用 AskUserQuestion 索取品牌全称、所属领域或可读资料，并停留在本步骤等待回答，不猜测、不做占位图片。允许联网且存在此类实体时，在任何画布读取、节点创建、媒体调用、图片生成或文案撰写之前完成消歧：用 browser_research 配合精确词、大小写变体、用户语境限定词和可能类别做多组检索，面板关闭时默认后台执行；浏览器界面只由用户在客户端控制，Agent 没有可见性参数或面板控制工具；一次失败、无结果或单条搜索摘要不算完成。搜索摘要只用于发现候选，必须用 browser_builtin_open 读取相关可信来源正文，不改变用户最新的打开或收起状态，逐一核对候选的名称、类别、用途和语境。消歧门槛是候选唯一，不是某一候选有多个来源支持：只要仍有两个或以上合理实体符合用户原话，且用户上下文没有唯一指定其中一个，就必须立即调用 AskUserQuestion，列出候选名称与类别，请用户选择或补充全称、所属领域、链接/资料，并停留在本步骤等待回答；不得以来源数量、搜索排名、新旧或热度替用户选择，不得先做占位图片。仅当用户原话/材料已唯一指定实体，或可信正文证明所有表面候选其实是同一实体时，才可继续；提交 ready 及进入生图阶段时保持用户选择的浏览器状态，Agent 不得展开或收起浏览器界面。",
           "write_policy": "image-observe",
           "transitions": {"manual":{"ready":"create-artifact","cancelled":"cancelled"}}
         },
@@ -245,15 +245,15 @@
           "id": "understand",
           "description": "理解需求并确认整图或可编辑交付",
           "skills": ["design-discovery"],
-          "instructions": "从当前请求提取真实产物名称、用途、受众、尺寸/比例、文案、品牌、数量和必须保留项，建立交付项清单，默认一张。未明确交付方式时，必须用 AskUserQuestion 问一次「这次生成可编辑图，还是整图生成？」；已明确或本次作品已有确认结果时直接沿用，不重复询问，不把未提编辑理解为不需要编辑。明确不需要编辑层或只要整图时选 flat；需要编辑文字或独立素材时选 layered，不因海报名称强制分层。记录模式和依据，不静默降级。flat 用 outcome=flat；layered 默认用 ready；用户明确禁止联网时用 offline，并在 evidence 记录原话。其他问题只问会实质改变结果的缺口，不固定追加问卷。当前步骤技能由 Workflow 自动加载，不在 understand 或 resolve-subject 提前调用 Skill；进入制作步骤后再使用自动提供的方法，不把 Skill 与 complete_step 并行调用。后续局部修改沿用已确认的主体、交付方式、参考和设计方法，不重新开展发现或规划。",
+          "instructions": "从当前请求提取真实产物名称、用途、受众、尺寸/比例、文案、品牌、数量和必须保留项，建立交付项清单，默认一张。未明确交付方式时，必须用 AskUserQuestion 问一次「这次生成可编辑图，还是整图生成？」；已明确或本次作品已有确认结果时直接沿用，不重复询问，不把未提编辑理解为不需要编辑。明确不需要编辑层或只要整图时选 flat；需要编辑文字或独立素材时选 layered，不因海报名称强制分层。记录模式和依据，不静默降级。交付方式与联网要求同时保留：flat 且用户明确禁止联网时用 outcome=flat_offline；允许联网的 flat 用 outcome=flat；layered 且用户明确禁止联网时用 outcome=offline；其他 layered 用 ready。禁止联网时在 evidence 记录用户原话，不因离线丢失已确认的交付方式。其他问题只问会实质改变结果的缺口，不固定追加问卷。当前步骤技能由 Workflow 自动加载，不在 understand 或 resolve-subject 提前调用 Skill；进入制作步骤后再使用自动提供的方法，不把 Skill 与 complete_step 并行调用。后续局部修改沿用已确认的主体、交付方式、参考和设计方法，不重新开展发现或规划。",
           "write_policy": "image-observe",
-          "transitions": {"manual":{"ready":"resolve-subject","cancelled":"cancelled","flat":"resolve-subject","offline":"resolve-subject"}}
+          "transitions": {"manual":{"ready":"resolve-subject","cancelled":"cancelled","flat":"resolve-subject","offline":"resolve-subject","flat_offline":"resolve-subject"}}
         },
         {
           "id": "resolve-subject",
           "description": "确认陌生或歧义主题的真实身份",
           "skills": ["design-discovery"],
-          "instructions": "先判断主题是否包含用户未解释的缩写、专有名词、产品名、组织名或新近概念。没有此类实体时直接推进。存在时，在任何画布读取、节点创建、媒体调用、图片生成或文案撰写之前完成消歧：用 browser_research 配合精确词、大小写变体、用户语境限定词和可能类别做多组检索，面板关闭时默认后台执行；浏览器界面只由用户在客户端控制，Agent 没有可见性参数或面板控制工具；一次失败、无结果或单条搜索摘要不算完成。搜索摘要只用于发现候选，必须用 browser_builtin_open 读取相关可信来源正文，不改变用户最新的打开或收起状态，逐一核对候选的名称、类别、用途和语境。消歧门槛是候选唯一，不是某一候选有多个来源支持：只要仍有两个或以上合理实体符合用户原话，且用户上下文没有唯一指定其中一个，就必须立即调用 AskUserQuestion，列出候选名称与类别，请用户选择或补充全称、所属领域、链接/资料，并停留在本步骤等待回答；不得以来源数量、搜索排名、新旧或热度替用户选择，不得先做占位图片。仅当用户原话/材料已唯一指定实体，或可信正文证明所有表面候选其实是同一实体时，才可继续；提交 ready 及进入生图阶段时保持用户选择的浏览器状态，Agent 不得展开或收起浏览器界面。",
+          "instructions": "先判断主题是否包含用户未解释的缩写、专有名词、产品名、组织名或新近概念。没有此类实体时直接推进。用户明确禁止联网（understand 已记录 offline 或 flat_offline）时，不调用任何网页工具，只按用户提供的材料确认主体；材料足以唯一指定实体时用 ready 继续，仍有歧义或缺少必要资料时立即调用 AskUserQuestion 索取品牌全称、所属领域或可读资料，并停留在本步骤等待回答，不猜测、不做占位图片。允许联网且存在此类实体时，在任何画布读取、节点创建、媒体调用、图片生成或文案撰写之前完成消歧：用 browser_research 配合精确词、大小写变体、用户语境限定词和可能类别做多组检索，面板关闭时默认后台执行；浏览器界面只由用户在客户端控制，Agent 没有可见性参数或面板控制工具；一次失败、无结果或单条搜索摘要不算完成。搜索摘要只用于发现候选，必须用 browser_builtin_open 读取相关可信来源正文，不改变用户最新的打开或收起状态，逐一核对候选的名称、类别、用途和语境。消歧门槛是候选唯一，不是某一候选有多个来源支持：只要仍有两个或以上合理实体符合用户原话，且用户上下文没有唯一指定其中一个，就必须立即调用 AskUserQuestion，列出候选名称与类别，请用户选择或补充全称、所属领域、链接/资料，并停留在本步骤等待回答；不得以来源数量、搜索排名、新旧或热度替用户选择，不得先做占位图片。仅当用户原话/材料已唯一指定实体，或可信正文证明所有表面候选其实是同一实体时，才可继续；提交 ready 及进入生图阶段时保持用户选择的浏览器状态，Agent 不得展开或收起浏览器界面。",
           "write_policy": "image-observe",
           "transitions": {"manual":{"ready":"create-artifact","cancelled":"cancelled"}}
         },
@@ -338,15 +338,15 @@
           "id": "understand",
           "description": "理解需求并确认整图或可编辑交付",
           "skills": ["design-discovery"],
-          "instructions": "从当前请求提取真实产物名称、用途、受众、尺寸/比例、文案、品牌、数量和必须保留项，建立交付项清单，默认一张。未明确交付方式时，必须用 AskUserQuestion 问一次「这次生成可编辑图，还是整图生成？」；已明确或本次作品已有确认结果时直接沿用，不重复询问，不把未提编辑理解为不需要编辑。明确不需要编辑层或只要整图时选 flat；需要编辑文字或独立素材时选 layered，不因海报名称强制分层。记录模式和依据，不静默降级。flat 用 outcome=flat；layered 默认用 ready；用户明确禁止联网时用 offline，并在 evidence 记录原话。其他问题只问会实质改变结果的缺口，不固定追加问卷。当前步骤技能由 Workflow 自动加载，不在 understand 或 resolve-subject 提前调用 Skill；进入制作步骤后再使用自动提供的方法，不把 Skill 与 complete_step 并行调用。后续局部修改沿用已确认的主体、交付方式、参考和设计方法，不重新开展发现或规划。",
+          "instructions": "从当前请求提取真实产物名称、用途、受众、尺寸/比例、文案、品牌、数量和必须保留项，建立交付项清单，默认一张。未明确交付方式时，必须用 AskUserQuestion 问一次「这次生成可编辑图，还是整图生成？」；已明确或本次作品已有确认结果时直接沿用，不重复询问，不把未提编辑理解为不需要编辑。明确不需要编辑层或只要整图时选 flat；需要编辑文字或独立素材时选 layered，不因海报名称强制分层。记录模式和依据，不静默降级。交付方式与联网要求同时保留：flat 且用户明确禁止联网时用 outcome=flat_offline；允许联网的 flat 用 outcome=flat；layered 且用户明确禁止联网时用 outcome=offline；其他 layered 用 ready。禁止联网时在 evidence 记录用户原话，不因离线丢失已确认的交付方式。其他问题只问会实质改变结果的缺口，不固定追加问卷。当前步骤技能由 Workflow 自动加载，不在 understand 或 resolve-subject 提前调用 Skill；进入制作步骤后再使用自动提供的方法，不把 Skill 与 complete_step 并行调用。后续局部修改沿用已确认的主体、交付方式、参考和设计方法，不重新开展发现或规划。",
           "write_policy": "image-observe",
-          "transitions": {"manual":{"ready":"resolve-subject","cancelled":"cancelled","flat":"resolve-subject","offline":"resolve-subject"}}
+          "transitions": {"manual":{"ready":"resolve-subject","cancelled":"cancelled","flat":"resolve-subject","offline":"resolve-subject","flat_offline":"resolve-subject"}}
         },
         {
           "id": "resolve-subject",
           "description": "确认陌生或歧义主题的真实身份",
           "skills": ["design-discovery"],
-          "instructions": "先判断主题是否包含用户未解释的缩写、专有名词、产品名、组织名或新近概念。没有此类实体时直接推进。存在时，在任何画布读取、节点创建、媒体调用、图片生成或文案撰写之前完成消歧：用 browser_research 配合精确词、大小写变体、用户语境限定词和可能类别做多组检索，面板关闭时默认后台执行；浏览器界面只由用户在客户端控制，Agent 没有可见性参数或面板控制工具；一次失败、无结果或单条搜索摘要不算完成。搜索摘要只用于发现候选，必须用 browser_builtin_open 读取相关可信来源正文，不改变用户最新的打开或收起状态，逐一核对候选的名称、类别、用途和语境。消歧门槛是候选唯一，不是某一候选有多个来源支持：只要仍有两个或以上合理实体符合用户原话，且用户上下文没有唯一指定其中一个，就必须立即调用 AskUserQuestion，列出候选名称与类别，请用户选择或补充全称、所属领域、链接/资料，并停留在本步骤等待回答；不得以来源数量、搜索排名、新旧或热度替用户选择，不得先做占位图片。仅当用户原话/材料已唯一指定实体，或可信正文证明所有表面候选其实是同一实体时，才可继续；提交 ready 及进入生图阶段时保持用户选择的浏览器状态，Agent 不得展开或收起浏览器界面。",
+          "instructions": "先判断主题是否包含用户未解释的缩写、专有名词、产品名、组织名或新近概念。没有此类实体时直接推进。用户明确禁止联网（understand 已记录 offline 或 flat_offline）时，不调用任何网页工具，只按用户提供的材料确认主体；材料足以唯一指定实体时用 ready 继续，仍有歧义或缺少必要资料时立即调用 AskUserQuestion 索取品牌全称、所属领域或可读资料，并停留在本步骤等待回答，不猜测、不做占位图片。允许联网且存在此类实体时，在任何画布读取、节点创建、媒体调用、图片生成或文案撰写之前完成消歧：用 browser_research 配合精确词、大小写变体、用户语境限定词和可能类别做多组检索，面板关闭时默认后台执行；浏览器界面只由用户在客户端控制，Agent 没有可见性参数或面板控制工具；一次失败、无结果或单条搜索摘要不算完成。搜索摘要只用于发现候选，必须用 browser_builtin_open 读取相关可信来源正文，不改变用户最新的打开或收起状态，逐一核对候选的名称、类别、用途和语境。消歧门槛是候选唯一，不是某一候选有多个来源支持：只要仍有两个或以上合理实体符合用户原话，且用户上下文没有唯一指定其中一个，就必须立即调用 AskUserQuestion，列出候选名称与类别，请用户选择或补充全称、所属领域、链接/资料，并停留在本步骤等待回答；不得以来源数量、搜索排名、新旧或热度替用户选择，不得先做占位图片。仅当用户原话/材料已唯一指定实体，或可信正文证明所有表面候选其实是同一实体时，才可继续；提交 ready 及进入生图阶段时保持用户选择的浏览器状态，Agent 不得展开或收起浏览器界面。",
           "write_policy": "image-observe",
           "transitions": {"manual":{"ready":"create-artifact","cancelled":"cancelled"}}
         },
@@ -360,8 +360,8 @@
           "write_policy": "image-produce",
           "tool_limits": {"mcp__monkeyai-media__media_generate_image":1},
           "transitions": {"manual":{"unverified":"deliver","committed":"review-round-1","cancelled":"cancelled","method_unavailable":"create-artifact"}},
-          "tool_prerequisites": {"mcp__monkeyai-media__media_generate_image":[["outcome:understand:flat"],["Skill"],["SkillSearch","mcp__monkeyai_browser__browser_research","mcp__monkeyai_browser__browser_builtin_open"],["outcome:create-artifact:method_unavailable"]],"mcp__monkeyai-media__media_edit_image":[["outcome:understand:flat"],["Skill"],["SkillSearch","mcp__monkeyai_browser__browser_research","mcp__monkeyai_browser__browser_builtin_open"],["outcome:create-artifact:method_unavailable"]],"mcp__monkeyai-canvas__canvas_create_image":[["outcome:understand:flat"],["Skill"],["SkillSearch","mcp__monkeyai_browser__browser_research","mcp__monkeyai_browser__browser_builtin_open"],["outcome:create-artifact:method_unavailable"]],"mcp__monkeyai-canvas__canvas_create_html":[["outcome:understand:flat"],["Skill"],["SkillSearch","mcp__monkeyai_browser__browser_research","mcp__monkeyai_browser__browser_builtin_open"],["outcome:create-artifact:method_unavailable"]],"mcp__monkeyai-canvas__canvas_commit_html":[["outcome:understand:flat"],["Skill"],["SkillSearch","mcp__monkeyai_browser__browser_research","mcp__monkeyai_browser__browser_builtin_open"],["outcome:create-artifact:method_unavailable"]]},
-          "outcome_prerequisites": {"committed":[["outcome:understand:flat"],["Skill"],["SkillSearch","mcp__monkeyai_browser__browser_research","mcp__monkeyai_browser__browser_builtin_open"],["outcome:create-artifact:method_unavailable"]],"method_unavailable":[["SkillSearch","attempt:mcp__monkeyai_browser__browser_research"],["SkillSearch","unavailable:mcp__monkeyai_browser__browser_research"],["outcome:understand:offline","SkillSearch"]]}
+          "tool_prerequisites": {"mcp__monkeyai-media__media_generate_image":[["outcome:understand:flat"],["outcome:understand:flat_offline"],["Skill"],["SkillSearch","mcp__monkeyai_browser__browser_research","mcp__monkeyai_browser__browser_builtin_open"],["outcome:create-artifact:method_unavailable"]],"mcp__monkeyai-media__media_edit_image":[["outcome:understand:flat"],["outcome:understand:flat_offline"],["Skill"],["SkillSearch","mcp__monkeyai_browser__browser_research","mcp__monkeyai_browser__browser_builtin_open"],["outcome:create-artifact:method_unavailable"]],"mcp__monkeyai-canvas__canvas_create_image":[["outcome:understand:flat"],["outcome:understand:flat_offline"],["Skill"],["SkillSearch","mcp__monkeyai_browser__browser_research","mcp__monkeyai_browser__browser_builtin_open"],["outcome:create-artifact:method_unavailable"]],"mcp__monkeyai-canvas__canvas_create_html":[["outcome:understand:flat"],["outcome:understand:flat_offline"],["Skill"],["SkillSearch","mcp__monkeyai_browser__browser_research","mcp__monkeyai_browser__browser_builtin_open"],["outcome:create-artifact:method_unavailable"]],"mcp__monkeyai-canvas__canvas_commit_html":[["outcome:understand:flat"],["outcome:understand:flat_offline"],["Skill"],["SkillSearch","mcp__monkeyai_browser__browser_research","mcp__monkeyai_browser__browser_builtin_open"],["outcome:create-artifact:method_unavailable"]]},
+          "outcome_prerequisites": {"committed":[["outcome:understand:flat"],["outcome:understand:flat_offline"],["Skill"],["SkillSearch","mcp__monkeyai_browser__browser_research","mcp__monkeyai_browser__browser_builtin_open"],["outcome:create-artifact:method_unavailable"]],"method_unavailable":[["SkillSearch","attempt:mcp__monkeyai_browser__browser_research"],["SkillSearch","unavailable:mcp__monkeyai_browser__browser_research"],["outcome:understand:offline","SkillSearch"]]}
         },
         {
           "id": "review-round-1",
