@@ -160,6 +160,15 @@ const VISIBLE_MESSAGE_POSITION = { minIndexForVisible: 0 };
 
 /** 距顶部多少像素内触发加载更早，避免用户必须精确拉到顶。 */
 export const OLDER_TRIGGER_PX = 48;
+/**
+ * 任务清单卡片是否显示。
+ *
+ * 现在关掉：plan 动辄十几次条目，卡片钉在消息列表上方会把对话挤到第二屏，
+ * 而它回答的是「做到第几步」，用户往下读内容时并不需要。展示方式另做设计
+ * （候选：收进过程折叠区、或只在运行中出现），在那之前先不上屏。
+ * 打开时记得同时恢复 hasTopPanels 里的 plan.length 判定。
+ */
+const SHOW_PLAN_CARD = false;
 /** Let two to three lines gradually soften before reaching the floating composer. */
 const COMPOSER_FADE_HEIGHT = 64;
 
@@ -1222,7 +1231,7 @@ export function ChatScreen({
 
   const hasTopPanels = Boolean(
     (error && !offline && !failure) ||
-      plan.length ||
+      (SHOW_PLAN_CARD && plan.length) ||
       compaction?.status === 'in_progress',
   );
   const { collapseAndJump, onScrollToIndexFailed, cancelJump } = useProcessJump(
@@ -1353,7 +1362,7 @@ export function ChatScreen({
                 </View>
               ) : null}
 
-              <PlanCard entries={plan} />
+              {SHOW_PLAN_CARD ? <PlanCard entries={plan} /> : null}
               {compaction ? <CompactionNotice compaction={compaction} /> : null}
 
               {!showLoading && messages.length > 0 ? (
