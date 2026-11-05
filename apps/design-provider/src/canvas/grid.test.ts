@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖画布工具、存储、媒体资源、Sharp 与注入的目录预览请求。
- * [OUTPUT]: 验证画布布局、类型约束、媒体格式保留与合成预览。
+ * [OUTPUT]: 验证画布布局、类型约束、媒体格式保留与品牌素材多层合成的位置尺寸。
  * [POS]: 画布服务的行为回归；本地资源落盘，远程预览使用局部请求夹具。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -39,7 +39,7 @@ test('HTML tool schemas hide deck-only parameters and instructions outside PPT s
   assert.deepEqual(CANVAS_TOOLS, original, 'session scoping never mutates the shared definitions')
 })
 
-test('poster HTML tools do not expose a text-only escape hatch', () => {
+test('image HTML tools use ordinary layers without a special poster mode', () => {
   for (const name of ['canvas_create_html', 'canvas_commit_html']) {
     const tool = CANVAS_TOOLS.find(tool => tool.name === name)!
     assert.equal(Object.hasOwn(tool.inputSchema.properties!, 'poster_mode'), false)
@@ -84,7 +84,7 @@ test('web prototype and slide deck previews cannot create a composite poster', a
   await assert.rejects(poster.previewTarget('session', html.node.id, ['missing']), (error: Error) => !error.message.includes('canvas_composite_not_allowed'))
 })
 
-test('an initial poster requires an aligned image background and transparent HTML text layer', async t => {
+test('an initial poster does not permanently force layers on later image or HTML work', async t => {
   const workspace = mkdtempSync(join(tmpdir(), 'poster-layer-gate-'))
   t.after(() => rmSync(workspace, { recursive: true, force: true }))
   const canvases = new CanvasStore()
@@ -92,8 +92,10 @@ test('an initial poster requires an aligned image background and transparent HTM
   const sessions = { context: async (sessionId: string) => ({ sessionId, cwd: workspace, payload: { canvasId: 'test-canvas', designType: 'image', initialArtifactType: 'poster' } }) } as unknown as DesignSessions
   const canvas = new DesignCanvasService(sessions, canvases)
 
-  await assert.rejects(canvas.createHtml('session', { title: 'Flattened poster', width: 1080, height: 1440 }), (error: { data?: { reason?: string } }) => error.data?.reason === 'poster_text_layer_required')
-  await assert.rejects(canvas.createHtml('session', { title: 'Text', width: 1080, height: 1440, passThrough: true }), (error: { data?: { reason?: string } }) => error.data?.reason === 'poster_background_required')
+  const standalone = await canvas.createHtml('session', { title: 'New typography task', width: 1080, height: 1440 })
+  writeFileSync(join(standalone.artifactPath, 'index.html'), '<!doctype html><h1>新的任务</h1>')
+  const standaloneCommit = await canvas.commitHtml('session', standalone.node.id)
+  assert.equal(standaloneCommit.document.nodes.length, 1)
 
   writeFileSync(join(workspace, 'background.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1440"><rect width="1080" height="1440" fill="#123456"/></svg>')
   const background = await canvas.createImage('session', { sourcePath: 'background.svg', title: 'Poster background', width: 1080, height: 1440 })
@@ -101,13 +103,14 @@ test('an initial poster requires an aligned image background and transparent HTM
   assert.equal(text.node.passThrough, true)
   writeFileSync(join(text.artifactPath, 'index.html'), '<!doctype html><style>html,body{background:transparent}</style><h1>真实文字</h1>')
   canvases.apply({ workspace, canvasId: 'test-canvas' }, { type: 'node.delete', nodeId: background.node.id })
-  await assert.rejects(canvas.commitHtml('session', text.node.id), (error: { data?: { reason?: string } }) => error.data?.reason === 'poster_background_required')
+  const textOnly = await canvas.commitHtml('session', text.node.id)
+  assert.equal(textOnly.document.nodes.find(node => node.id === text.node.id)?.type, 'html', 'removing a background does not trap a later text task')
   await canvas.createImage('session', { sourcePath: 'background.svg', title: 'Replacement background', width: 1080, height: 1440 })
   const committed = await canvas.commitHtml('session', text.node.id)
   assert.equal(committed.document.nodes.find(node => node.id === text.node.id)?.type, 'html')
 })
 
-test('a precreated poster container still requires a separate aligned image and real text layer after reopening', async t => {
+test('a precreated image container retains editable layers after reopening without an initial-type gate', async t => {
   const workspace = mkdtempSync(join(tmpdir(), 'poster-reuse-layered-'))
   t.after(() => rmSync(workspace, { recursive: true, force: true }))
   const location = { workspace, canvasId: 'test-canvas' }
@@ -117,10 +120,12 @@ test('a precreated poster container still requires a separate aligned image and 
   const canvas = new DesignCanvasService(sessions, canvases)
   const created = await canvas.createHtml('session', { userInitiated: true, empty: true, content: '<!-- monkeyai-empty-container -->', x: 120, y: 240, width: 1080, height: 1440 })
   writeFileSync(join(created.artifactPath, 'index.html'), '<!doctype html><style>html,body{background:transparent}h1{transform:rotate(-8deg)}</style><h1>向上生长</h1>')
-  await assert.rejects(canvas.commitHtml('session', created.node.id), (error: { data?: { reason?: string } }) => error.data?.reason === 'poster_text_layer_required')
+  const initialCommit = await canvas.commitHtml('session', created.node.id)
+  assert.equal(initialCommit.document.nodes.length, 1)
   await canvas.apply('session', { type: 'node.update', nodeId: created.node.id, patch: { type: 'html', passThrough: true } })
   const reopened = new DesignCanvasService(sessions, new CanvasStore())
-  await assert.rejects(reopened.commitHtml('session', created.node.id), (error: { data?: { reason?: string } }) => error.data?.reason === 'poster_background_required')
+  const restoredText = await reopened.commitHtml('session', created.node.id)
+  assert.equal(restoredText.document.nodes.length, 1)
   writeFileSync(join(workspace, 'background.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1440"><rect width="1080" height="1440" fill="#123456"/></svg>')
   const background = await reopened.createImage('session', { sourcePath: 'background.svg', x: 120, y: 240, width: 1080, height: 1440 })
   await reopened.apply('session', { type: 'node.update', nodeId: created.node.id, patch: { type: 'html', zIndex: background.node.zIndex + 1 } })
@@ -132,6 +137,74 @@ test('a precreated poster container still requires a separate aligned image and 
   assert.ok(text.zIndex > background.node.zIndex)
   const target = await reopened.previewTarget('session', text.id, [background.node.id])
   assert.deepEqual(target.layers?.map(layer => layer.nodeId), [background.node.id, text.id])
+})
+
+test('image underlays reuse transparent-layer placement without changing locked source nodes', async t => {
+  for (const mode of ['transparent', 'opaque', 'locked'] as const) await t.test(mode, async t => {
+    const workspace = mkdtempSync(join(tmpdir(), 'image-text-layer-'))
+    t.after(() => rmSync(workspace, { recursive: true, force: true }))
+    const canvases = new CanvasStore()
+    canvases.create(workspace, { id: 'canvas', title: 'Banner' })
+    const sessions = { context: async () => ({ cwd: workspace, payload: { canvasId: 'canvas', designType: 'image', initialArtifactType: 'image' } }) } as unknown as DesignSessions
+    const canvas = new DesignCanvasService(sessions, canvases)
+    const text = await canvas.createHtml('session', { width: 600, height: 200, passThrough: mode !== 'opaque' })
+    writeFileSync(join(text.artifactPath, 'index.html'), '<!doctype html><h1>Banner</h1>')
+    await canvas.commitHtml('session', text.node.id)
+    if (mode === 'locked') await canvas.apply('session', { type: 'node.update', nodeId: text.node.id, patch: { type: 'html', locked: true } })
+    writeFileSync(join(workspace, 'background.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="200"><rect width="600" height="200" fill="#123456"/></svg>')
+    const image = await canvas.createImage('session', { sourcePath: 'background.svg', width: 600, height: 200, x: text.node.x, y: text.node.y })
+    assert.equal(image.node.x === text.node.x && image.node.y === text.node.y, mode !== 'opaque')
+    const preserved = image.document.nodes.find(node => node.id === text.node.id)!
+    assert.deepEqual([preserved.x, preserved.y, preserved.width, preserved.height], [text.node.x, text.node.y, text.node.width, text.node.height])
+    if (mode === 'locked') assert.equal(preserved.locked, true)
+    assert.equal(image.document.nodes.length, 2)
+  })
+})
+
+test('brand assets retain individual composition geometry with or without a text layer', async t => {
+  for (const withText of [false, true]) await t.test(withText ? 'with text' : 'images only', async t => {
+    const workspace = mkdtempSync(join(tmpdir(), 'brand-composite-'))
+    t.after(() => rmSync(workspace, { recursive: true, force: true }))
+    const canvases = new CanvasStore()
+    canvases.create(workspace, { id: 'canvas', title: 'Banner' })
+    const sessions = { context: async () => ({ cwd: workspace, payload: { canvasId: 'canvas', designType: 'image' } }) } as unknown as DesignSessions
+    const canvas = new DesignCanvasService(sessions, canvases)
+    const sources = [
+      { name: 'background', x: 100, y: 200, width: 1000, height: 400, zIndex: 1 },
+      { name: 'product', x: 600, y: 260, width: 260, height: 200, zIndex: 2 },
+      { name: 'mascot', x: 800, y: 240, width: 160, height: 280, zIndex: 3 },
+      { name: 'logo', x: 130, y: 220, width: 100, height: 60, zIndex: 4 },
+    ]
+    const images = []
+    for (const source of sources) {
+      const content = '<svg xmlns="http://www.w3.org/2000/svg" width="' + source.width + '" height="' + source.height + '"><rect width="' + source.width + '" height="' + source.height + '" fill="#123456"/></svg>'
+      writeFileSync(join(workspace, source.name + '.svg'), content)
+      const created = await canvas.createImage('session', { sourcePath: source.name + '.svg', title: source.name, width: source.width, height: source.height })
+      await canvas.apply('session', { type: 'node.update', nodeId: created.node.id, patch: { type: 'image', x: source.x, y: source.y, zIndex: source.zIndex } })
+      images.push({ node: created.node, content })
+    }
+    const text = withText ? await canvas.createHtml('session', { title: 'Banner text', width: 1000, height: 400, passThrough: true }) : undefined
+    if (text) {
+      writeFileSync(join(text.artifactPath, 'index.html'), '<!doctype html><style>html,body{background:transparent}</style><h1>品牌内容</h1>')
+      await canvas.apply('session', { type: 'node.update', nodeId: text.node.id, patch: { type: 'html', x: 100, y: 200, zIndex: 5 } })
+      await canvas.commitHtml('session', text.node.id)
+    }
+    const ids = [...images.map(image => image.node.id), ...(text ? [text.node.id] : [])]
+    const main = text?.node.id ?? images[0]!.node.id
+    const preview = await canvas.previewTarget('session', main, ids.filter(id => id !== main))
+    assert.equal(preview.compositeMode, 'current')
+    assert.deepEqual([preview.width, preview.height], [1000, 400])
+    assert.deepEqual(preview.layers?.map(layer => layer.nodeId), ids)
+    assert.deepEqual(preview.layers?.slice(0, 4).map(layer => [layer.x, layer.y, layer.width, layer.height]), sources.map(source => [source.x - 100, source.y - 200, source.width, source.height]))
+    if (text) assert.deepEqual(preview.layers?.at(-1) && [preview.layers.at(-1)!.x, preview.layers.at(-1)!.y, preview.layers.at(-1)!.width, preview.layers.at(-1)!.height], [0, 0, 1000, 400])
+    for (const image of images) {
+      assert.equal(readFileSync(join(workspace, image.node.title + '.svg'), 'utf8'), image.content)
+      assert.equal(readFileSync(join(workspace, '.monkeyai/design/canvas', image.node.source), 'utf8'), image.content)
+    }
+    const document = canvases.get({ workspace, canvasId: 'canvas' })
+    assert.equal(document.nodes.length, withText ? 5 : 4)
+    assert.equal(document.nodes.filter(node => node.type === 'html').length, withText ? 1 : 0)
+  })
 })
 
 test('a visually blank composite preview is rejected before creating an output node', async t => {

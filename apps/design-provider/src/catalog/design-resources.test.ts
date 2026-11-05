@@ -110,36 +110,31 @@ test('resource directory names lower-case before replacing and never produce Win
   })).path, /^resources\/styles\/prototype-big_[a-f0-9]{24}$/)
 })
 
-test('an initial poster task mandates independent image and text layers with optional text techniques', async t => {
+test('an initial poster uses shared image design with conditional layering and reusable review', async t => {
   const cwd = temporary(t)
   const state = await initializeDesignTask(cwd, 'poster-session', {
-    designType: 'image',
-    designTypeSource: 'user',
-    initialArtifactType: 'poster',
-    templateRef: null,
-    designSystemRef: null,
-    mediaModelId: null,
+    designType: 'image', designTypeSource: 'user', initialArtifactType: 'poster',
+    templateRef: null, designSystemRef: null, mediaModelId: null,
   })
   const task = readFileSync(join(cwd, state.localDesignPath, 'DESIGN_TASK.md'), 'utf8')
-  assert.match(task, /initial `poster` task.*before calling any media or Canvas write tool.*load the `canvas-workflow` skill with Skill.*select its `poster` route with Workflow/s)
-  assert.match(task, /`resolve-subject`.*only one plausible entity remains.*two or more entities.*`AskUserQuestion`.*Multiple sources supporting one candidate.*Do not call media tools.*before the entity is uniquely identified/s)
-  assert.match(task, /After browser research is complete.*preserve the user's browser visibility choice.*agents cannot expand or collapse the client browser panel/s)
-  assert.match(task, /Agents have no visibility parameter or panel-control tool.*When the user closes the browser, continue all remaining research in the background without reopening it/s)
+  assert.match(task, /initial `poster` task.*load the `canvas-workflow` skill.*shared `image` route/s)
+  assert.match(task, /resolve-subject.*before creation.*conditionally loads `poster-design`/s)
+  assert.match(task, /Choose flat output when editable text is not needed.*layered output when editable text is requested/s)
+  assert.match(task, /In layered mode.*independent image background.*transparent HTML text overlay.*`pass_through=true`/s)
+  assert.match(task, /`canvas_capture_preview`.*`include_node_ids`/s)
+  assert.match(task, /`design-review`.*real previews, five roles and at most three rounds/s)
+  assert.match(task, /preserve existing work when the user cancels or changes tasks/)
+  assert.match(task, /references-and-capabilities.*available built-in skill.*SkillSearch.*our skill catalog.*neither built-in skills nor the catalog.*at least one external specialist-skill search.*read relevant source instructions/s)
+  assert.match(task, /Catalog entries may exist without being enabled.*host preparation or enablement.*Skill only for available entries/s)
+  assert.match(task, /task-specific skill guidance within this workflow step.*follow that guidance in planning, production and design-review/s)
+  assert.match(task, /Generic image knowledge and brand-identity research do not replace this search/)
+  assert.match(task, /user forbids networking.*tools are unavailable or fail.*actual search finds no suitable source.*record that evidence/s)
+  assert.match(task, /Do not execute external scripts/)
+  assert.doesNotMatch(task, /design-skill-adaptation/)
+  assert.match(task, /Agents have no visibility parameter or panel-control tool/)
   assert.doesNotMatch(task, /browser_builtin_(?:set|get)_visibility|visible=(?:true|false)/)
-  assert.doesNotMatch(task, /returns to the canvas immediately/)
-  assert.match(task, /independent image background.*transparent HTML text overlay.*`pass_through=true`/s)
-  assert.match(task, /`canvas_capture_preview`.*`include_node_ids`.*`合成海报`/s)
-  assert.match(task, /Text-only posters are not allowed/)
-  assert.match(task, /Do not claim completion without all three nodes/)
-  assert.match(task, /reuse its node and artifact path.*`passThrough=true`/s)
-  assert.match(task, /Selectively apply text-layer rotation.*none is mandatory/s)
-  assert.match(task, /references\/builtin-fonts\.md/)
-  assert.match(task, /Select the title's exact built-in font family according to the theme, brand, language and actual copy/s)
-  assert.match(task, /do not force an artistic font onto every poster or use a Latin-only face for Chinese text/)
-  assert.match(task, /verifies actual text glyph sources.*not successful evidence/s)
-  assert.match(task, /Read the actual screenshot.*after changing fonts/s)
-  assert.doesNotMatch(task, /poster_mode|text_only/)
-  assert.doesNotMatch(task, /Create HTML nodes with `canvas_create_html`, import workspace images/)
+  assert.doesNotMatch(task, /Every poster must have|Text-only posters are not allowed/)
+  assert.doesNotMatch(task, /select its `poster` route/)
 })
 
 test('an initial video task requires the asynchronous media tool and a canvas video node', async t => {

@@ -39,7 +39,8 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `terminal-vt.mjs`：准备锁定解析资源；核对两端配置、滚动历史、精确依赖和内嵌摘要，并守住安装包探针里写死的 profile 与锁文件一致，source-only 不要求已安装 Node 依赖。
 - `terminal-test.mjs`：终端跨语言、真实浏览器/两版 Electron 的交互和小帧回放门禁；独立执行链路压力，Windows 可强制 WinPTY。
 - `terminal-package.mjs`：启动组包目录中的 runtime 和引擎，验证实际终端协议并记录二进制、许可摘要；Windows 上先核对随包 WinPTY 资源；不加载用户账号。
-- `runtime-licenses.mjs`：从目标依赖图收集模块及嵌套许可，合并实际 Go 工具链与锁定 xterm 许可，随 runtime 分发。
+- `runtime-licenses.mjs`：从目标依赖图收集模块及嵌套许可；仅对模块名与真实本地目录同时匹配的内置办公专家排除第三方分类，仍检查其传递依赖；合并实际 Go 工具链与锁定 xterm 许可，随 runtime 分发。
+- `runtime-licenses.test.mjs`：用本地 Go 模块验证办公专家精确识别、传递及嵌套许可保留，拒绝缺失或空许可与名称或目录不匹配的豁免；纳入 `test:package`。
 - `native-win7.mjs`：校验锁定的 node-pty npm 归档，从中只取 WinPTY 的 DLL、agent 与许可，准备 runtime 专用目录；不再提供 Node 绑定。
 - `native-win7.test.mjs`：验证 runtime 的 WinPTY 目录混入旧绑定或许可被替换时无法通过，锁文件只覆盖 DLL 与 agent。
 - `package-win7.test.mjs`：验证版本、资源与目标隔离；静态核对 MSVC 激活走 DevShell（真实验证由 win7 job 的 `pnpm package --win7` 完成，它必须实际调到 cl.exe）；约束源码测试的子模块前置条件和 Win7 smoke 的独立 CI 步骤。

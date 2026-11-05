@@ -150,8 +150,8 @@ test('logo reference analysis asks once when unspecified and continues after no-
   }
   assert.equal(analysis.transitions.manual.reference_unreadable, analysis.id, 'an unreadable supplied image remains retryable')
   assert.equal(analysis.transitions.manual.cancelled, 'cancelled', 'explicit cancellation remains terminal')
-  const reference = workflow.routes.find(route => route.id === 'reference')!
-  assert.equal(reference.steps.find(step => step.id === 'analyze-reference')!.transitions.manual.missing_reference, 'cancelled', 'reference-driven recreation still requires its reference image')
+  const image = workflow.routes.find(route => route.id === 'image')!
+  assert.match(image.steps.find(step => step.id === 'references-and-capabilities')!.instructions, /已提供但读取失败的参考不得猜测/, 'a supplied reference must actually be read')
 })
 
 test('logo selection explicitly offers every candidate plus reroll instead of hiding reroll in Other', () => {
@@ -172,43 +172,32 @@ test('logo selection explicitly offers every candidate plus reroll instead of hi
   assert.match(contract, /2–4.*仅.*文稿.*不适用.*Logo/)
   assert.match(contract, /Logo.*全部方案.*换一批.*5 个.*7 个.*其他/)
 })
-
-test('poster workflows retain image and editable text layers while selectively applying typography', () => {
+test('image creation shares flat, layered and reference paths without duplicated review loops', () => {
   const workflow = JSON.parse(readFileSync(join(EXPERT_DIR, 'skills/canvas-workflow/workflow.json'), 'utf8')) as {
-    routes: Array<{ id: string; steps: Array<{ id: string; instructions: string }> }>
+    routes: Array<{ id: string; steps: Array<{ id: string; skills?: string[]; instructions: string; transitions: { manual: Record<string, string> } }> }>
   }
-  for (const routeId of ['poster', 'reference']) {
-    const route = workflow.routes.find(item => item.id === routeId)
-    assert.ok(route, routeId)
-    const instructions = (id: string) => {
-      const step = route.steps.find(item => item.id === id)
-      assert.ok(step, `${routeId}/${id}`)
-      return step.instructions
-    }
-    const plan = instructions(routeId === 'poster' ? 'layout-plan' : 'plan-poster')
-    assert.match(plan, /可完全不使用.*不要求选一个主导手法/)
-    assert.match(plan, /不为套手法改变底图构图/)
-    assert.match(plan, /不允许纯文字海报/)
-    const create = instructions('create-artifact')
-    assert.match(create, /source_path.*canvas_create_image.*canvas_create_html.*pass_through=true/)
-    assert.match(create, /已选 HTML 容器.*复用.*canvas_update_node.*passThrough=true/)
-    const build = instructions(routeId === 'poster' ? 'build-poster' : 'build-layers')
-    assert.match(build, /选择性使用标题旋转、字号对比、局部色彩强调、承托色块或框线/)
-    assert.match(build, /根背景必须透明.*不得引用底图 source_path.*不得调用 canvas_add_artifact_asset 复制底图/)
-    assert.match(build, /媒体 Provider 不可用.*停止.*纯文字替代品|纯文字替代品.*媒体 Provider 不可用.*停止/)
-    assert.match(instructions('commit-node'), /独立 image 节点.*passThrough=true.*真实文字层/)
-    assert.match(instructions('commit-node'), /缺少任一层不得交付/)
-    for (const round of [1, 2, 3]) {
-      const review = instructions(`review-round-${round}`)
-      assert.match(review, /独立底图.*include_node_ids|include_node_ids.*独立底图/)
-      assert.match(review, /不要求未采用的技巧出现/)
-      assert.match(review, new RegExp(`round=${round}`))
-    }
-    assert.match(instructions('review-round-1'), /无字表达/)
-    assert.match(instructions('revise-1'), /旋转.*只修改.*HTML\/CSS 文字层/)
-    assert.match(instructions('deliver'), /独立底图 node.id.*透明文字层 node.id/)
-    assert.doesNotMatch(JSON.stringify(route), /poster_mode|posterMode|text_only/)
+  const route = workflow.routes.find(item => item.id === 'image')!
+  assert.ok(route)
+  assert.ok(!workflow.routes.some(item => ['poster', 'reference'].includes(item.id)))
+  const step = (id: string) => route.steps.find(item => item.id === id)!
+  assert.match(step('understand').instructions, /需要后续编辑文字时选 layered.*选 flat.*不因海报名称强制分层/)
+  assert.equal(step('create-artifact').transitions.manual.image_created, 'commit-node')
+  assert.equal(step('create-artifact').transitions.manual.layers_created, 'build-text')
+  assert.equal(step('build-text').transitions.manual.ready, 'commit-node')
+  assert.match(step('create-artifact').instructions, /source_path.*canvas_create_image.*canvas_create_html.*pass_through=true/)
+  assert.match(step('create-artifact').instructions, /已选 HTML 容器.*复用.*canvas_update_node.*passThrough=true/)
+  assert.match(step('build-text').instructions, /根背景必须透明.*不得引用底图 source_path.*不得调用 canvas_add_artifact_asset 复制底图/)
+  assert.match(step('plan-poster').instructions, /可完全不使用.*不要求选一个主导手法.*不为套手法改变底图构图/)
+  assert.equal(step('plan-poster').transitions.manual.ready, 'create-artifact')
+  for (const round of [1, 2, 3]) {
+    const review = step(`review-round-${round}`)
+    assert.deepEqual(review.skills, ['design-review'])
+    assert.match(review.instructions, /layered.*include_node_ids/)
+    assert.match(review.instructions, new RegExp(`round=${round}`))
+    assert.equal(review.transitions.manual.unverified, 'deliver')
   }
+  assert.match(step('revise-1').instructions, /旋转.*只修改.*HTML\/CSS 文字层/)
+  assert.match(step('deliver').instructions, /layered.*独立底图.*透明文字层.*真实合成预览/)
 })
 
 test('poster display typography and expressive color do not relax interface readability rules', () => {
@@ -222,8 +211,8 @@ test('poster display typography and expressive color do not relax interface read
   assert.match(color, /文字对比度要求不降低.*网页界面的配色纪律不因此放宽/)
   assert.match(color, /正文与背景至少 4\.5:1.*大文本.*至少 3:1/)
   const canvas = readFileSync(join(EXPERT_DIR, 'skills/canvas-workflow/SKILL.md'), 'utf8')
-  assert.match(canvas, /不允许纯文字海报/)
-  assert.match(canvas, /独立底图、透明真实文字层和「合成海报」三个节点/)
+  assert.match(canvas, /flat 整图或 layered 图文分层/)
+  assert.match(canvas, /layered 必须保留独立底图和透明真实文字层/)
   assert.doesNotMatch(canvas, /poster_mode|text_only/)
 })
 
@@ -549,18 +538,18 @@ test('bundled design expert compiles with reference, logo, poster, and greeting-
   const workflow = JSON.parse(readFileSync(workflowPath, 'utf8')) as {
     routes: Array<{ id: string; steps: Array<{ id: string; skills?: string[]; instructions: string; transitions: { manual?: Record<string, string> } }> }>
   }
-  const poster = workflow.routes.find(route => route.id === 'poster')
+  const poster = workflow.routes.find(route => route.id === 'image')
   assert.ok(poster)
   assert.deepEqual(poster.steps.slice(0, 3).map(step => step.id), ['understand', 'resolve-subject', 'inspect-canvas'])
   assert.equal(poster.steps.find(step => step.id === 'understand')?.transitions.manual?.ready, 'resolve-subject')
-  assert.match(poster.steps.find(step => step.id === 'resolve-subject')?.instructions ?? '', /未解释的缩写.*媒体调用.*browser_research.*默认后台.*Agent 没有可见性参数或面板控制工具.*一次失败.*搜索摘要只用于发现.*browser_builtin_open.*不改变用户最新.*候选唯一.*两个或以上合理实体.*AskUserQuestion.*候选名称与类别.*停留在本步骤.*来源数量.*不得先做占位海报.*唯一指定实体.*保持用户选择.*Agent 不得展开或收起浏览器界面/s)
+  assert.match(poster.steps.find(step => step.id === 'resolve-subject')?.instructions ?? '', /未解释的缩写.*媒体调用.*browser_research.*默认后台.*Agent 没有可见性参数或面板控制工具.*一次失败.*搜索摘要只用于发现.*browser_builtin_open.*不改变用户最新.*候选唯一.*两个或以上合理实体.*AskUserQuestion.*候选名称与类别.*停留在本步骤.*来源数量.*不得先做占位图片.*唯一指定实体.*保持用户选择.*Agent 不得展开或收起浏览器界面/s)
   assert.match(poster.steps.find(step => step.id === 'create-artifact')?.instructions ?? '', /media_generate_image 前保持用户选择.*Agent 不得展开或收起浏览器界面/s)
   const posterSkill = readFileSync(join(expertPath, 'skills', 'poster-design', 'SKILL.md'), 'utf8')
   for (const path of [
     'skills/poster-design/SKILL.md', 'skills/canvas-workflow/SKILL.md', 'skills/canvas-workflow/workflow.json',
     'skills/craft-typography/SKILL.md', 'skills/craft-color/SKILL.md',
   ]) assert.equal(readFileSync(join(expertPath, path), 'utf8'), readFileSync(join(EXPERT_DIR, path), 'utf8'), `published ${path} matches source`)
-  assert.match(posterSkill, /主题事实门禁.*browser_research.*默认后台.*Agent 没有可见性参数或面板控制工具.*browser_builtin_open.*不改变用户最新.*候选唯一.*两个或以上合理实体.*AskUserQuestion.*停止制作.*保持用户选择.*Agent 不得展开或收起浏览器界面.*不得创建画布节点.*调用媒体工具/s)
+  assert.match(posterSkill, /主题事实门禁.*共用 image route.*resolve-subject.*多个合理候选.*询问用户.*不在确认前制作占位版本/s)
   const logo = workflow.routes.find(route => route.id === 'logo')
   assert.ok(logo)
   assert.deepEqual(logo.steps.slice(0, 6).map(step => step.id), ['brand-brief', 'analyze-logo-reference', 'inspect-canvas', 'plan-user-direction', 'search-logo-templates', 'plan-directions'])
@@ -600,13 +589,18 @@ test('bundled design expert compiles with reference, logo, poster, and greeting-
   assert.match(logo.steps.find(step => step.id === 'publish-primary')?.instructions ?? '', /canvas_create_image/)
   const create = workflow.routes.find(route => route.id === 'create')
   assert.ok(create?.steps.some(step => step.skills?.includes('greeting-card-design')))
-  const reference = workflow.routes.find(route => route.id === 'reference')
-  assert.deepEqual(reference?.steps.slice(0, 2).map(step => step.id), ['analyze-reference', 'match-type-workflow'])
-  assert.ok(reference?.steps[0].skills?.includes('reference-image-style'))
-  assert.deepEqual(reference?.steps[1].transitions.manual, { poster: 'plan-poster', fallback: 'plan-fallback', cancelled: 'cancelled' })
-  assert.match(reference?.steps.find(step => step.id === 'create-artifact')?.instructions ?? '', /canvas_create_image.*pass_through=true/)
-  assert.match(reference?.steps.find(step => step.id === 'build-layers')?.instructions ?? '', /不得引用底图.*复制底图/)
+  const image = workflow.routes.find(route => route.id === 'image')
+  const imageReferences = image?.steps.find(step => step.id === 'references-and-capabilities')
+  assert.deepEqual(imageReferences?.skills, ['reference-image-style'])
+  assert.match(imageReferences?.instructions ?? '', /已内置且当前可用.*SkillSearch.*目录中未内置.*内置和目录都无可用匹配.*browser_research/)
+  assert.match(imageReferences?.instructions ?? '', /适配版技能指导.*后续 plan-image、制作和 design-review 必须遵循/)
+  assert.equal(image?.steps.find(step => step.id === 'plan-image')?.transitions.manual?.poster, 'plan-poster')
+  assert.match(image?.steps.find(step => step.id === 'create-artifact')?.instructions ?? '', /canvas_create_image.*pass_through=true/)
+  assert.match(image?.steps.find(step => step.id === 'build-text')?.instructions ?? '', /不得引用底图.*复制底图/)
+  assert.equal(existsSync(join(expertPath, 'skills/design-skill-adaptation/SKILL.md')), false)
+  assert.equal(existsSync(join(EXPERT_DIR, 'skills/design-skill-adaptation/SKILL.md')), false)
   const workflowText = readFileSync(workflowPath, 'utf8')
+  assert.doesNotMatch(workflowText, /design-skill-adaptation/)
   assert.doesNotMatch(workflowText, /\bnodeId\b/, 'workflow must use the actual node.id result path')
   const reviewSkill = readFileSync(join(expertPath, 'skills', 'design-review', 'SKILL.md'), 'utf8')
   assert.match(reviewSkill, /`designer`、`critic`、`brand`、`accessibility`、`copy`/)

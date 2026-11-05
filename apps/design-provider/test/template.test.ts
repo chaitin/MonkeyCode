@@ -113,7 +113,7 @@ test('模板说明引用原工作区绝对路径，切换目录后仍可读取',
   assert.deepEqual(f.calls, ['detail', 'download'])
 })
 
-test('image generation task skips the design workflow', async t => {
+test('image tasks reuse the shared workflow and review unless explicitly skipped', async t => {
   const cwd = tempCwd(t)
   const state = await initializeDesignTask(cwd, 'image-session', {
     designType: 'image',
@@ -125,9 +125,10 @@ test('image generation task skips the design workflow', async t => {
   })
   const rule = readFileSync(join(cwd, state.localDesignPath, 'DESIGN_TASK.md'), 'utf8')
   assert.match(rule, /initial artifact `image`/)
-  assert.match(rule, /direct image generation/)
-  assert.match(rule, /Load the `image-generation` skill/)
-  assert.match(rule, /Do not load `canvas-workflow`/)
+  assert.match(rule, /load `canvas-workflow`, select its `image` route, and reuse `design-review`/)
+  assert.match(rule, /Only an explicit request to skip.*quick `image-generation` skill/)
+  assert.match(rule, /editable text layers from the current request/)
+  assert.doesNotMatch(rule, /Do not load `canvas-workflow`/)
 })
 
 test('poster task does not receive conflicting direct-image instructions', async t => {
@@ -141,8 +142,8 @@ test('poster task does not receive conflicting direct-image instructions', async
     mediaModelId: null,
   })
   const rule = readFileSync(join(cwd, state.localDesignPath, 'DESIGN_TASK.md'), 'utf8')
-  assert.match(rule, /initial `poster` task.*load the `canvas-workflow` skill.*select its `poster` route/s)
-  assert.match(rule, /independent image background plus a same-position, same-size transparent HTML text overlay/)
+  assert.match(rule, /initial `poster` task.*load the `canvas-workflow` skill.*select its shared `image` route/s)
+  assert.match(rule, /In layered mode, retain the independent image background and same-position, same-size transparent HTML text overlay/)
   assert.doesNotMatch(rule, /direct image generation/)
   assert.doesNotMatch(rule, /do not run poster layering/i)
 })
