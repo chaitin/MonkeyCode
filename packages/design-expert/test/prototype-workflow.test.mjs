@@ -219,14 +219,25 @@ test('外部方法按需查找，可部分借鉴且缺失或工具不匹配不�
   for (const round of [1, 2, 3]) assert.match(imageStep('review-round-' + round).instructions, /实际采用的专项方法.*不要求未采用或无法支持的技巧/)
 })
 
+test('图片权限使用稳定服务身份，不把展示别名或相似服务加入许可', () => {
+  for (const name of ['image-observe', 'image-review']) {
+    const policy = workflow.write_policies[name]
+    assert.deepEqual(policy.allow_tool_prefixes, ['mcp__monkeyai_browser__'])
+    assert.equal(policy.product, undefined)
+    const tools = ['canvas_get_document', 'canvas_get_selection']
+    if (name === 'image-review') tools.push('canvas_capture_preview', 'design_jury_submit')
+    assert.deepEqual(policy.allow_tools, tools.map(tool => 'mcp__monkeyai-canvas__' + tool))
+  }
+})
+
 test('图片制作与评审隔离，通过状态只由真实工具结果推进', () => {
-  const generate = 'mcp__monkey_media__media_generate_image'
+  const generate = 'mcp__monkeyai-media__media_generate_image'
   const jury = 'mcp__monkey_canvas__design_jury_submit'
   for (const id of ['create-artifact', 'revise-1', 'revise-2']) {
     assert.equal(imageStep(id).tool_limits[generate], 1)
     assert.match(imageStep(id).instructions, /首个可用版本.*立即以 committed.*不在评审前反复换提示词抽卡/)
     assert.equal(imageStep(id).write_policy, 'image-produce')
-    assert.ok(workflow.write_policies['image-produce'].block_tools.includes(jury))
+    assert.deepEqual(workflow.write_policies['image-produce'].block_tools, ['mcp__monkeyai-canvas__design_jury_submit'])
   }
   for (const round of [1, 2, 3]) {
     const step = imageStep('review-round-' + round)

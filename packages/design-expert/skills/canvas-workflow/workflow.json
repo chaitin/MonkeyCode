@@ -7,17 +7,17 @@
     },
     "image-observe": {
       "block_tools": ["Write", "Edit", "Bash", "Cmd", "PowerShell", "NotebookEdit", "apply_patch", "Agent", "Task"],
-      "allow_tool_prefixes": ["mcp__monkey_browser__"],
-      "allow_tools": ["mcp__monkey_canvas__canvas_get_document", "mcp__monkey_canvas__canvas_get_selection"]
+      "allow_tool_prefixes": ["mcp__monkeyai_browser__"],
+      "allow_tools": ["mcp__monkeyai-canvas__canvas_get_document", "mcp__monkeyai-canvas__canvas_get_selection"]
     },
     "image-produce": {
       "product": true,
-      "block_tools": ["mcp__monkey_canvas__design_jury_submit"]
+      "block_tools": ["mcp__monkeyai-canvas__design_jury_submit"]
     },
     "image-review": {
       "block_tools": ["Write", "Edit", "Bash", "Cmd", "PowerShell", "NotebookEdit", "apply_patch", "Agent", "Task"],
-      "allow_tool_prefixes": ["mcp__monkey_browser__"],
-      "allow_tools": ["mcp__monkey_canvas__canvas_get_document", "mcp__monkey_canvas__canvas_get_selection", "mcp__monkey_canvas__canvas_capture_preview", "mcp__monkey_canvas__design_jury_submit"]
+      "allow_tool_prefixes": ["mcp__monkeyai_browser__"],
+      "allow_tools": ["mcp__monkeyai-canvas__canvas_get_document", "mcp__monkeyai-canvas__canvas_get_selection", "mcp__monkeyai-canvas__canvas_capture_preview", "mcp__monkeyai-canvas__design_jury_submit"]
     },
     "canvas-product": {
       "product": true
@@ -171,7 +171,7 @@
           "allow_additional_skills": true,
           "instructions": "当前交付项每个制作/修正阶段最多提交一次文生图请求；获得首个可用版本后复用真实文件完成导入与排版，立即以 committed 进入正式评审，不在评审前反复换提示词抽卡。请求失败或提交状态不明时不自行重复付费生成，记录真实限制并以 unverified 交付实际已有结果；不能把失败写成取消或成功。不得在制作/修正阶段提交 design_jury_submit，更不能先评审再补制作记录。选择第一个未完成交付项；调用 media_generate_image 前保持用户选择的浏览器状态，Agent 不得展开或收起浏览器界面。调用 canvas_get_document 读取画布与放置约束，只有用户指代当前对象时才读取选择，保留已有节点。参考分析、素材选择、专项方法和版式安排按 image-design 按需执行，不再逐项打卡，不为流程补写无用方案。本步骤只自动提供通用 image-design；先按真实产物和编辑要求选择匹配方法，再用 Skill 按需加载，不将 Banner、封面等自动改成海报，不预加载海报、HTML 或参考技能。未有明确匹配方法的 layered 新任务先 SkillSearch，仍缺少方法再网页搜索 skill 并读原始正文；不能用产品资料搜索代替技能发现。flat 在主体与交付已明确后直接生成或编辑整图，不查找或适配外部技能，不创建文字层；完整目标提示词原样保留，不擅自加无文字等限制。layered 只为实际需要编辑的内容保留独立层；仅在已选方案确实需要可编辑文字时才用 Skill 加载 html-design，按 image-design 创建无字底图、透明真实文字层及必要素材，在 Host 分配的 artifact_path 内完成排版。用户指代已有 HTML 容器时复用真实 node.id 与 artifact_path，用 canvas_update_node 设置 passThrough=true 并对齐，不另建旁置容器。生成或编辑得到的真实 source_path 原样传给 canvas_create_image；必要素材按各自位置、尺寸和层级组合，不把底图复制进文字层。存在 HTML 排版层时才调用 canvas_commit_html 并确认成功；核对用户要求的图层、实际节点及评审主节点后用 committed 进入评审，不把图片节点可移动等同于内部元素可编辑。工具失败时说明真实限制，保留已有结果，不虚构路径或成功。",
           "write_policy": "image-produce",
-          "tool_limits": {"mcp__monkey_media__media_generate_image": 1},
+          "tool_limits": {"mcp__monkeyai-media__media_generate_image": 1},
           "transitions": {"manual":{"unverified":"deliver","committed":"review-round-1","cancelled":"cancelled"}}
         },
         {
@@ -190,7 +190,7 @@
           "allow_additional_skills": true,
           "instructions": "当前交付项每个制作/修正阶段最多提交一次文生图请求；获得首个可用版本后复用真实文件完成导入与排版，立即以 committed 进入正式评审，不在评审前反复换提示词抽卡。请求失败或提交状态不明时不自行重复付费生成，记录真实限制并以 unverified 交付实际已有结果；不能把失败写成取消或成功。不得在制作/修正阶段提交 design_jury_submit，更不能先评审再补制作记录。先修 must-fix，并保持允许修改/必须保留范围。文字对象的字形、旋转、层级、对比度和留白问题只修改已有 HTML/CSS 文字层并重新 canvas_commit_html；独立品牌图片的位置、尺寸和层级用 canvas_update_node 调整，不重生素材。吉祥物形态、主体或背景失败才使用当前实际可用的图片编辑能力，必要时生成新版本，不覆盖原图，不用随机整图重生成代替局部修复。flat 内的文字并非真实文字层，不能谎称直接改字；保持已确认的 flat 交付，优先局部图片编辑，能力不足时说明限制，只有用户明确改变编辑要求才重建文字层。不能取消流程或重开评审周期规避失败。",
           "write_policy": "image-produce",
-          "tool_limits": {"mcp__monkey_media__media_generate_image": 1},
+          "tool_limits": {"mcp__monkeyai-media__media_generate_image": 1},
           "transitions": {"manual":{"unverified":"deliver","committed":"review-round-2","cancelled":"cancelled"}}
         },
         {
@@ -209,7 +209,7 @@
           "allow_additional_skills": true,
           "instructions": "当前交付项每个制作/修正阶段最多提交一次文生图请求；获得首个可用版本后复用真实文件完成导入与排版，立即以 committed 进入正式评审，不在评审前反复换提示词抽卡。请求失败或提交状态不明时不自行重复付费生成，记录真实限制并以 unverified 交付实际已有结果；不能把失败写成取消或成功。不得在制作/修正阶段提交 design_jury_submit，更不能先评审再补制作记录。先修 must-fix，并保持允许修改/必须保留范围。文字对象的字形、旋转、层级、对比度和留白问题只修改已有 HTML/CSS 文字层并重新 canvas_commit_html；独立品牌图片的位置、尺寸和层级用 canvas_update_node 调整，不重生素材。吉祥物形态、主体或背景失败才使用当前实际可用的图片编辑能力，必要时生成新版本，不覆盖原图，不用随机整图重生成代替局部修复。flat 内的文字并非真实文字层，不能谎称直接改字；保持已确认的 flat 交付，优先局部图片编辑，能力不足时说明限制，只有用户明确改变编辑要求才重建文字层。不能取消流程或重开评审周期规避失败。",
           "write_policy": "image-produce",
-          "tool_limits": {"mcp__monkey_media__media_generate_image": 1},
+          "tool_limits": {"mcp__monkeyai-media__media_generate_image": 1},
           "transitions": {"manual":{"unverified":"deliver","committed":"review-round-3","cancelled":"cancelled"}}
         },
         {
