@@ -27,9 +27,9 @@ test('a finished conversation is stored as meta.json, events.jsonl and replay.js
   // 字节偏移随临时目录的路径长度变，只核对它们在
   const files = JSON.parse(JSON.stringify(n.value(sessionFiles(rt.profileDir))).replace(/"(events_offset|replay_bytes)":\d+/g, '"$1":"<bytes>"'))
   expectGolden('storage-session', files)
-  // 检查点 v2 补齐画布节点引用；事件与重放格式不变，旧 profile 兼容性另有固定样本验证。
+  // 检查点 v4 重建历史以移除任务停止回执的思考消息；事件与重放格式不变，旧 profile 兼容性另有固定样本验证。
   const meta = files['<id:1>/meta.json'] as { schema_version: number; replay_version: number }
-  assert.equal(meta.schema_version, 2)
+  assert.equal(meta.schema_version, 4)
   assert.equal(meta.replay_version, 11)
   for (const line of files['<id:1>/replay.jsonl'] as { version: number }[]) assert.equal(line.version, 11)
 

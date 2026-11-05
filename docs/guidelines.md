@@ -29,11 +29,14 @@
 - `MEDIA-MCP.md`：媒体 MCP 的本地配置、启动与端到端验证。
 - `MEDIA-MODEL-CONFIG-PLAN.md`：生图/生视频模型可配置、可选用、可分享的功能点与实现方案。
 - `MEDIA-PROJECT-MIGRATION-BACKLOG.md`：媒体工程高级功能暂缓清单、已完成基础范围和后续恢复迁移的约束；目前不纳入迭代。
+- `BUSINESS-BID-EXPERT-RULE-AUDIT-2026-11-04.md`：商务投标专家附件与会话规则的静态对照；区分版本差异、过程字段混入、旧口径残留、测算假设、模板依赖和执行错误，未修改专家包。
+- `OHMYAGENT-BID-SESSION-AUDIT-2026-11-04.md`：投标会话的 OMA 执行链路核查；记录三个本地复现的读取/压缩恢复问题、原会话现象、版本边界与尚未实施的修复方向。
 - `OHMYAGENT-INTEGRATION-PLAN.md`：OhMyAgent 接入原则、接口与资源模型。
 - `OHMYAGENT-CANCEL-EXECUTION-REQUIREMENTS.md`：远端停止的引擎契约；上游已合入，当前锁定版本通过真实引擎和远程 ACP 接入回归，执行设备安装包与双机 UI 仍待验收。
 - `OHMYAGENT-MCP-INSECURE-REQUIREMENTS.md`：已交付的 MCP insecure 契约；明确 resource_config 的 stdio RPC 字段位置、HTTP/SSE 接线和真实引擎验证边界。
 - `PACKAGING-RELEASE-PLAN.md`：打包与发布流水线的根因分析、封闭发行方案、分阶段实施与验收。
 - `PENDING-MESSAGES-PLAN.md`：待发送列表的行为与职责划分。
+- `PPTX-VISUAL-RELEVANCE-BACKLOG.md`：PPTX 配图与官方页面、真实产品相关性的待改进项；记录已验证的规则冲突、来源校验缺口、改进方向和验收标准，尚未实施。
 - `RELIABILITY.md`：Go 内核与独立设计进程的现状、剩余降级目标、监督及发布验证。
 - `REMOTE-RUNTIME-PLAN.md`：跨设备任务方案；从设备入口接入自有环境及后续云电脑，定义互控、独立运行、Mobile 和状态归属。
 - `REMOTE-RUNTIME-BACKEND.md`：按设备键约定五类入口、带版本的 items 平铺目录、发布与只认证握手、授权族绑定、租约、文件代理及会话宿主；在线能力变化重新协商，传输协议跟随 server 的 HTTP/HTTPS 配置。

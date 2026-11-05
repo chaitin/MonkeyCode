@@ -93,11 +93,6 @@ test('an initial poster reuses a UI text container and retains separate backgrou
   const client = f.client('layered-poster-ui')
   await client.init()
   const sessionId = await client.newSession(design({ designType: 'image', initialArtifactType: 'poster' }))
-  const forbidden = await f.agentTool(sessionId, 'monkeyai-canvas', 'canvas_create_html', { poster_mode: 'text_only', pass_through: false })
-  assert.equal(forbidden.isError, true, '旧纯文字参数不再提供入口')
-  const missingImage = await f.agentTool(sessionId, 'monkeyai-canvas', 'canvas_create_html', { width: 1080, height: 1440, pass_through: true })
-  assert.equal(missingImage.isError, true)
-  assert.match(missingImage.text ?? '', /poster_background_required/)
   const created = await f.ui<{ nodeIds: string[] }>('canvas_create_html', { sessionId, x: 120, y: 240, width: 1080, height: 1440 })
   const nodeId = created.nodeIds[0]!
   await f.ui('canvas_select', { sessionId, nodeIds: [nodeId], focusedNodeId: nodeId })
@@ -107,9 +102,10 @@ test('an initial poster reuses a UI text container and retains separate backgrou
   assert.equal(node.id, nodeId)
   assert.equal(node.empty, true)
   writeFileSync(join(node.artifact_path, 'index.html'), '<!doctype html><style>html,body{margin:0;background:transparent}h1{font-size:180px;color:white;transform:rotate(-8deg);transform-origin:left center}</style><h1>向上生长</h1>')
-  const blocked = await f.agentTool(sessionId, 'monkeyai-canvas', 'canvas_commit_html', { node_id: nodeId })
-  assert.equal(blocked.isError, true)
-  assert.match(blocked.text ?? '', /poster_text_layer_required/)
+  const textOnly = await f.agentTool(sessionId, 'monkeyai-canvas', 'canvas_commit_html', { node_id: nodeId })
+  assert.equal(textOnly.isError, undefined, 'initial poster label must not block a later text-only task')
+  const preparedText = await f.agentTool(sessionId, 'monkeyai-canvas', 'canvas_update_node', { operation: { type: 'node.update', nodeId, patch: { type: 'html', passThrough: true } } })
+  assert.equal(preparedText.isError, undefined, preparedText.text)
   writeFileSync(join(f.workspace, 'poster-background.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1440"><rect width="1080" height="1440" fill="#123456"/></svg>')
   const background = await f.agentTool<{ node: ImageCanvasNode }>(sessionId, 'monkeyai-canvas', 'canvas_create_image', { source_path: 'poster-background.svg', title: '底图', x: 120, y: 240, width: 1080, height: 1440 })
   assert.equal(background.isError, undefined, background.text)
@@ -246,13 +242,17 @@ test('ordinary media profile exposes image and video generation without loading 
     'mcp__monkeyai-media__media_edit_image',
     'mcp__monkeyai-media__media_generate_image',
     'mcp__monkeyai-media__media_generate_video',
+    'mcp__monkeyai-media__media_get_image_model',
     'mcp__monkeyai-media__media_get_video_model',
   ])
   assert.equal(creation.resource_config.mcp_config.servers.some(server => server.name === 'monkeyai-canvas'), false)
   const media = creation.resource_config.mcp_config.servers.find(server => server.name === 'monkeyai-media')
-  assert.deepEqual(media?.tool_filter?.whitelist, ['media_generate_image', 'media_edit_image', 'media_generate_video', 'media_get_video_model'])
+  assert.deepEqual(media?.tool_filter?.whitelist, ['media_generate_image', 'media_get_image_model', 'media_edit_image', 'media_generate_video', 'media_get_video_model'])
   assert.equal(media?.headers?.['X-MonkeyAI-Session-ID'], sessionId)
   assert.equal(creation.resource_config.rules.some(rule => rule.path.includes('/.monkeyai/design/')), false)
+  const imageQuery = await f.agentTool(sessionId, 'monkeyai-media', 'media_get_image_model', {})
+  assert.equal(imageQuery.isError, true)
+  assert.match(imageQuery.text ?? '', /media_model_not_configured/, '图片能力查询到达当前会话模型解析器')
   const query = await f.agentTool(sessionId, 'monkeyai-media', 'media_get_video_model', {})
   assert.equal(query.isError, true)
   assert.match(query.text ?? '', /media_video_model_not_configured/, 'read-only query reaches the runtime model resolver, not an unknown tool')

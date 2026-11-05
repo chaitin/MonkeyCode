@@ -1,5 +1,5 @@
 // [INPUT]: 依赖会话元信息、工具调用、工具结果与任务通知。
-// [OUTPUT]: 投影后台命令和子代理任务，提供列表与通知共用的任务运行摘要。
+// [OUTPUT]: 投影后台命令和子代理任务，续跑保留用户停止记录，提供列表与通知共用的任务运行摘要。
 // [POS]: store 的任务投影规则；实时记录和历史恢复共用。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
@@ -69,6 +69,7 @@ func upsertTask(info *SessionInfo, task Task) *Task {
 	tasks := *info.Tasks
 	for i := range tasks {
 		if tasks[i].Type == task.Type && tasks[i].ID == task.ID {
+			task.UserStops = append([]int64(nil), tasks[i].UserStops...)
 			tasks[i] = task
 			return &tasks[i]
 		}

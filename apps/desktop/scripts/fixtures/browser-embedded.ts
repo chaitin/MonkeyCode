@@ -1,25 +1,36 @@
 /**
  * [INPUT]: 依赖真实 Electron、内置浏览器宿主与页面自动化适配器，所有网页来自临时本机服务器。
- * [OUTPUT]: 验证网页链接进入标签栏及 opener 通信、后台发现、密码填写、跨 frame 引用、原生登录弹窗与关闭、截图及暂停撤权。
+ * [OUTPUT]: 验证网页链接进入标签栏及 opener 通信、后台发现、密码填写、跨 frame 引用、原生登录弹窗与关闭、截图、登录态下载、进度、取消及暂停撤权。
  * [POS]: 内置浏览器端到端夹具；不连接用户账号或外部网站。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
+import { mkdirSync, readFileSync, existsSync } from 'node:fs'
+import { join } from 'node:path'
 import { app, BrowserWindow } from 'electron'
 import { BrowserHost } from '../../src/main/browser-host'
 import { bindEmbeddedBrowser } from '../../src/main/browser/research'
 import { EmbeddedBrowser } from '../../src/main/browser/embedded'
 import { installDesktopPlatform } from '../../src/platform'
 import { modernPlatform } from '../../src/platform/modern'
-import type { BrowserSnapshot, BrowserToolArguments, BrowserToolName } from '@monkeyai/protocol/browser'
+import type { BrowserDownload, BrowserSnapshot, BrowserToolArguments, BrowserToolName } from '@monkeyai/protocol/browser'
 
 app.setPath('userData', process.argv[2])
 app.whenReady().then(async () => {
   app.dock?.hide()
+  assert.equal(process.versions.electron.startsWith('22.'), process.argv[3] === 'legacy')
   installDesktopPlatform(modernPlatform)
   const site = createServer((req, res) => {
+    if (req.url?.startsWith('/download')) {
+      if (!req.headers.cookie?.includes('download-login=allowed')) { res.writeHead(403); res.end('Login required'); return }
+      if (req.url === '/download-redirect') { res.writeHead(302, { Location: '/download-file' }); res.end(); return }
+      res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Disposition': 'attachment; filename="server.bin"', 'Content-Length': req.url === '/download-file' ? 16 : 1024 * 1024 })
+      res.write('download-fixture')
+      if (req.url === '/download-file') res.end()
+      return
+    }
     res.setHeader('Content-Type', 'text/html; charset=utf-8')
     if (req.url === '/frame') { res.end('<button onclick="this.textContent=\'Frame done\'">Frame action</button>'); return }
     if (req.url === '/next') { res.end('<h1>Next page</h1>'); return }
@@ -42,7 +53,9 @@ app.whenReady().then(async () => {
   await once(site, 'listening')
   const url = `http://127.0.0.1:${(site.address() as { port: number }).port}`
   const owner = new BrowserWindow({ show: false, width: 1000, height: 800, webPreferences: { sandbox: true, contextIsolation: true } })
-  const host = new BrowserHost()
+  const downloadsDir = join(process.argv[2], 'downloads')
+  mkdirSync(downloadsDir, { recursive: true })
+  const host = new BrowserHost({ downloadsDir: () => downloadsDir, notify() {}, reveal() {} })
   bindEmbeddedBrowser(host)
   const embedded = new EmbeddedBrowser()
   const scope = { accountId: 'test-account', sessionId: 'test-session' }
@@ -215,6 +228,30 @@ app.whenReady().then(async () => {
     const dialogs = (await call('browser_dialogs')).data as { id: string; message: string }[]
     assert.equal(dialogs[0]?.message, 'Confirm test action')
     await call('browser_handle_dialog', { dialogId: dialogs[0].id, action: 'dismiss' })
+    // 下载使用同一个浏览器分区的登录态；只写入当前测试的临时目录。
+    await contents.session.cookies.set({ url, name: 'download-login', value: 'allowed' })
+    const waitDownload = async (id: string, state: BrowserDownload['state']) => {
+      const deadline = Date.now() + 10_000
+      while (Date.now() < deadline) {
+        const result = ((await call('browser_downloads')).data as BrowserDownload[]).find(item => item.id === id)
+        if (result?.state === state) return result
+        await new Promise(resolve => setTimeout(resolve, 20))
+      }
+      throw new Error('download did not reach ' + state)
+    }
+    const file = (await call('browser_download', { url: url + '/download-redirect', filename: 'report.bin' })).data as BrowserDownload
+    const complete = await waitDownload(file.id, 'complete')
+    assert.equal(complete.path, join(downloadsDir, 'report.bin'))
+    assert.equal(readFileSync(complete.path!, 'utf8'), 'download-fixture')
+    const duplicate = (await call('browser_download', { url: url + '/download-file', filename: 'report.bin' })).data as BrowserDownload
+    assert.equal((await waitDownload(duplicate.id, 'complete')).path, join(downloadsDir, 'report (1).bin'))
+    const slow = (await call('browser_download', { url: url + '/download-slow' })).data as BrowserDownload
+    assert.equal(slow.state, 'in_progress')
+    assert.equal(slow.path, undefined)
+    assert.ok(slow.totalBytes > 0)
+    await assert.rejects(embedded.request({ ...scope, sessionId: 'other-session' }, { kind: 'execute', tool: 'browser_cancel_download', args: { downloadId: slow.id }, operationId: 'other-download', grantId: grant.id, revision: grant.revision, deadline: Date.now() + 10_000 }), /tab_not_granted/)
+    await call('browser_cancel_download', { downloadId: slow.id })
+    assert.equal((await waitDownload(slow.id, 'interrupted')).error, 'cancelled')
     await call('browser_navigate', { url: url + '/next' })
     assert.ok((await snapshot()).nodes.some(node => node.name === 'Next page'))
     await assert.rejects(embedded.request({ ...scope, sessionId: 'other-session' }, { kind: 'pause', grantId: grant.id }), /tab_not_granted/)
@@ -223,7 +260,16 @@ app.whenReady().then(async () => {
     grant.revision++
     await embedded.request(scope, { kind: 'resume', grant })
     assert.ok((await snapshot()).snapshotId)
+    const revoked = (await call('browser_download', { url: url + '/download-revoked' })).data as BrowserDownload
+    assert.equal(revoked.state, 'in_progress')
+    const nativeItem = new Promise<import('electron').DownloadItem>(resolve => contents.session.once('will-download', (_event, item) => resolve(item)))
+    const nativeStart = call('browser_download', { url: url + '/download-revoke-item' })
+    const item = await nativeItem
+    await nativeStart
+    const done = once(item, 'done')
     await embedded.request(scope, { kind: 'revoke', grantId: grant.id })
+    assert.equal((await done)[1], 'cancelled')
+    assert.equal(existsSync(complete.path!), true, 'revocation must preserve completed files')
     assert.equal(contents.debugger.isAttached(), false, 'revocation must detach the debugger')
     assert.equal(contents.getBackgroundThrottling(), backgroundThrottling, 'revocation must restore background throttling')
     // 焦点断言放在恢复步骤之后、原生 confirm 测试之前，避免把后续对话框的系统激活归因于恢复。
@@ -239,10 +285,11 @@ app.whenReady().then(async () => {
     assert.equal(owner.isFocused(), focusBeforeOpen, 'a new background tab must not change the current window focus')
     assert.equal(host.closeAutomation(scope, opened.tabId), true)
     assert.deepEqual(await embedded.list(scope), [])
-    console.log('内置浏览器自动化冒烟通过：链接新页签、页签 opener、后台发现、密码填写、弹窗 opener、弹窗关闭、表单、iframe、截图、导航、后台继续、会话隔离、脚本异常后原生点击及遮挡目标拒绝')
+    console.log('内置浏览器自动化冒烟通过：链接新页签、页签 opener、后台发现、密码填写、弹窗 opener、弹窗关闭、表单、iframe、截图、导航、后台继续、会话隔离、脚本异常后原生点击及遮挡目标拒绝、登录态下载、下载重名避让、进度、取消及撤权清理')
   } finally {
     host.release()
     owner.destroy()
+    site.closeAllConnections()
     site.close()
   }
 }).then(() => app.exit(0)).catch(error => { console.error(error); app.exit(1) })

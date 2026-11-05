@@ -1,5 +1,5 @@
 // [INPUT]: 依赖提交占位、资源准备、引擎与统计。
-// [OUTPUT]: 准备和发送输入；发送前检查尝试取消，能力恢复遵循准备 context。
+// [OUTPUT]: 准备和发送输入；发送前检查尝试取消，能力恢复遵循准备 context；后台子代理手动停止同步用户停止时间，归档停止不唤醒模型。
 // [POS]: 一轮执行的调度边界，队列调度复用这些步骤。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
@@ -507,9 +507,9 @@ func (m *Manager) StopForArchive(ctx context.Context, id string) error {
 		for _, task := range tasks {
 			var stopErr error
 			if task.Type == "process" {
-				_, stopErr = m.deps.Engine.CancelTask(ctx, id, task.ID)
+				_, stopErr = m.deps.Engine.CancelTaskForArchive(ctx, id, task.ID, "")
 			} else if task.AgentID != "" {
-				_, stopErr = m.deps.Engine.CancelSubagent(ctx, id, task.AgentID)
+				_, stopErr = m.deps.Engine.CancelTaskForArchive(ctx, id, "", task.AgentID)
 			}
 			if stopErr != nil {
 				var rpcErr *engine.RPCError
@@ -556,18 +556,24 @@ func (m *Manager) cancelChild(ctx context.Context, child *LiveSession) error {
 		m.mu.Unlock()
 		return m.Cancel(ctx, parent.stored.ID)
 	}
-	agentID := task.AgentID
+	agentID, taskID, startedAt := task.AgentID, task.ID, task.StartedAt
 	active := isActive(parent)
 	m.mu.Unlock()
 	if agentID == "" || !active {
 		return nil
 	}
-	if _, err := m.deps.Engine.CancelSubagent(ctx, parent.stored.ID, agentID); err != nil {
+	stopped, err := m.deps.Engine.CancelSubagent(ctx, parent.stored.ID, agentID)
+	if err != nil {
 		var rpcErr *engine.RPCError
 		if errors.As(err, &rpcErr) {
 			return &jsonrpc.Error{Code: rpcErr.Code, Message: rpcErr.Message}
 		}
 		return err
+	}
+	if stopped {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return m.markTaskStoppedByUser(parent, taskID, startedAt)
 	}
 	return nil
 }

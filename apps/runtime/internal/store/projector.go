@@ -1,5 +1,5 @@
 // [INPUT]: 依赖原始引擎事件、会话存储类型、活动时间规则及任务和文件变更投影。
-// [OUTPUT]: 为同包提供消息、完整工具记录和会话状态的投影转换；历史重放同样保留代码模式的父调用 id。
+// [OUTPUT]: 为同包提供消息、完整工具记录和会话状态的投影转换；历史重放同样保留代码模式的父调用 id；任务停止回执只更新任务状态，不产生思考消息。
 // [POS]: store 的事件投影层；实时记录与磁盘恢复共用，不依赖 ACP 通知。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
@@ -486,6 +486,9 @@ func projectEvent(p *projection, event *Event) []*ReplayRecord {
 		}
 	case "task_notification":
 		applyTaskNotification(p.info, data, parseMillis(event.At))
+		if data["status"] == "stopped" {
+			return nil
+		}
 		turn := p.ensurePending(event, params)
 		appendText(turn, "thought", TaskNotificationText(data))
 		// 记下是哪些任务唤醒了这一轮，界面的续跑分隔线据此说明原因

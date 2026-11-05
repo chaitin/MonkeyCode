@@ -47,7 +47,7 @@ import { errorDetail } from './errors.ts'
 /** 拖入画布的图片可达 14 MB（data URL） */
 const MAX_BODY_BYTES = 20 * 1024 * 1024
 const PRELOAD = [...DESIGN_CANVAS_TOOLS.map(name => `mcp__${DESIGN_CANVAS_MCP_NAME}__${name}`), ...MEDIA_MCP_TOOLS.map(name => `mcp__${DESIGN_MEDIA_MCP_NAME}__${name}`)]
-const ORDINARY_MEDIA_TOOLS = ['media_generate_image', 'media_edit_image', 'media_generate_video', 'media_get_video_model'] as const
+const ORDINARY_MEDIA_TOOLS = ['media_generate_image', 'media_get_image_model', 'media_edit_image', 'media_generate_video', 'media_get_video_model'] as const
 export const BUILTIN_DESIGN_EXPERT_ID = 'monkeyai-design'
 /** 引擎重启换凭据后，界面那条路（经 runtime 的 /cap）要等 runtime 收到新清单才换头；这段时间旧凭据照样认 */
 const PREVIOUS_BEARER_GRACE_MS = 30_000

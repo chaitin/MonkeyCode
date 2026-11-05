@@ -543,7 +543,7 @@ func (m *Manager) onEngineEvent(ev *engine.Event) {
 
 func compactionOutcomeOf(data map[string]any) *compactionOutcome {
 	kind := stringOf(data["kind"])
-	if kind == "micro" || kind == "tool_result_summary" {
+	if kind == "micro" || kind == "tool_result_summary" || data["status"] == "starting" {
 		return nil
 	}
 	outcome := &compactionOutcome{skipped: data["status"] == "skipped"}

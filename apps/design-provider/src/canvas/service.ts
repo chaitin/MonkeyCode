@@ -1249,16 +1249,8 @@ export class DesignCanvasService {
       const { width, height } = input.width === undefined && input.height === undefined ? preferredContainerSize(current, 'html', contentWidth, contentHeight) : { width: contentWidth, height: contentHeight }
       const prototypePages = designType === 'prototype' ? current.nodes.filter((node): node is HtmlCanvasNode => node.type === 'html') : []
       const prototypeX = prototypePages.length ? Math.max(...prototypePages.map(node => node.x + node.width)) + 48 : 0
-      // A poster's first HTML node is the transparent text overlay. Refuse the generic
-      // single-HTML path so a missed workflow route cannot silently flatten the poster.
-      const firstPosterHtml = !input.userInitiated && design.initialArtifactType === 'poster' && !current.nodes.some(node => node.type === 'html')
       const x = slideIndex ? (slideIndex - 1) * (width + 48) : designType === 'prototype' && !input.freeform ? prototypeX : input.x ?? 0
       const y = (slideIndex !== undefined || (designType === 'prototype' && !input.freeform)) ? 0 : input.y ?? 0
-      if (firstPosterHtml) {
-        if (input.passThrough !== true) throw new CanvasError('poster_text_layer_required')
-        const background = current.nodes.some(node => node.type === 'image' && node.x === x && node.y === y && node.width === width && node.height === height)
-        if (!background) throw new CanvasError('poster_background_required')
-      }
       const node: HtmlCanvasNode = {
         id: nodeId,
         type: 'html',
@@ -1304,7 +1296,6 @@ export class DesignCanvasService {
 
   async createImage(sessionId: string, input: { groupId?: string; placementNodeId?: string; sourcePath: string; replaceNodeId?: string; placeBeside?: boolean; replaceOccupied?: boolean; title?: string; x?: number; y?: number; width?: number; height?: number; empty?: boolean; beforeApply?: (operation: CanvasOperation, target?: ImageCanvasNode) => void }): Promise<{ document: CanvasApplyResponse['document']; operation: CanvasOperation; node: ImageCanvasNode }> {
     const location = await this.location(sessionId)
-    const posterTask = (await this.sessions.context(sessionId)).payload.initialArtifactType === 'poster'
     const prepared = this.wrap(() => {
       const document = this.canvases.get(location)
       const replaced = input.replaceNodeId ? document.nodes.find(node => node.id === input.replaceNodeId) : undefined
@@ -1361,11 +1352,7 @@ export class DesignCanvasService {
         ...(fillsContainer && replaced?.markups?.length ? { markups: replaced.markups } : {}),
         ...(input.empty ? { empty: true } : {}),
       }
-      // 用户先建海报文字占位、后补底图时，透明层标记可能尚未写回。
-      // 只豁免这一个严格同位同尺寸的空 HTML，其他容器仍正常避让。
-      const posterText = posterTask && !replaced ? document.nodes.find(item => item.type === 'html' && item.empty
-        && item.groupId === node.groupId && item.x === node.x && item.y === node.y && item.width === node.width && item.height === node.height) : undefined
-      avoidContainerOverlap(posterText ? { ...document, nodes: document.nodes.filter(item => item.id !== posterText.id) } : document, node)
+      avoidContainerOverlap(document, node)
       const operation: CanvasOperation = fillsContainer
         ? { type: 'node.batch', operations: [{ type: 'node.delete', nodeId: replaced!.id }, { type: 'node.create', node }] }
         : parseCanvasOperation({ type: 'node.create', node })
@@ -1554,12 +1541,6 @@ export class DesignCanvasService {
         throw new CanvasError(design.designType === 'slide_deck' ? 'slide_style_choice_required' : 'prototype_style_choice_required')
       }
       const entry = this.canvases.commitHtmlArtifact(location, nodeId)
-      const firstHtml = document.nodes.find(candidate => candidate.type === 'html')
-      if (design.initialArtifactType === 'poster' && firstHtml?.id === node.id) {
-        if (!node.passThrough) throw new CanvasError('poster_text_layer_required')
-        const background = document.nodes.some(candidate => candidate.type === 'image' && candidate.x === node.x && candidate.y === node.y && candidate.width === node.width && candidate.height === node.height)
-        if (!background) throw new CanvasError('poster_background_required')
-      }
       if (location.designType === 'prototype' && !allowDuplicate) {
         const content = normalizedPrototypeHtml(readFileSync(entry, 'utf8'))
         const duplicate = document.nodes.find(candidate => {

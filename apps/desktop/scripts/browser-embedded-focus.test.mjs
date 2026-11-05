@@ -46,7 +46,7 @@ async function fixture(t) {
     debugger: Object.assign(new EventEmitter(), { isAttached: () => attached, attach() { attached = true }, detach() { attached = false }, sendCommand: (...args) => command(...args) }),
   })
   const scope = { accountId: 'a', sessionId: 's' }
-  const embedded = new module.exports.EmbeddedBrowser(() => [{ owner, contents, tabId: 'main', active: true }])
+  const embedded = new module.exports.EmbeddedBrowser(() => [{ owner, contents, tabId: 'main', active: true, downloads: { revoke() {} } }])
   await embedded.request(scope, { kind: 'grant', grant: { id: 'grant', tabId: 7, revision: 1, expiresAt: Date.now() + 60_000 } })
   t.after(() => embedded.request(scope, { kind: 'revoke', grantId: 'grant' }))
   const start = () => {

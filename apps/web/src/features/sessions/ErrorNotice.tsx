@@ -5,7 +5,7 @@ import type { ErrorPart } from '@monkeyai/protocol'
 import { friendlyError } from '@/shared/errors'
 
 /**
- * 消息流里的一条错误记录：和压缩记录同款的居中分隔线，只是用警示色。
+ * 消息流里的一条错误记录：居中分隔线配警示色，与普通压缩信息行区分。
  * 不用 packages/ui 的 Alert——那是带边框的卡片且写死 role="alert"，回翻历史时读屏会反复播报；
  * 那个形态留给底部横幅，两者形态不同才好区分「这一轮出过错」和「现在有个错要你处理」。
  */

@@ -1,7 +1,7 @@
 /*
  * [INPUT]: 共享主题的字号与控件高度，以及会话步骤和工具详情的 DOM 结构。
- * [OUTPUT]: 可随时收起的执行摘要、扫光标题与工具的 208px 跟随视口、按操作分组的批次，以及 26px 步骤、18px 图标与 2px 行间留白、图标间固定两段且两端各留 2px 空隙的淡虚线，磨砂灰单独增强可见度、思考灯泡、左侧操作类型图标、总览、步骤、结果与技术详情统一悬浮渐显的文字后置展开箭头、操作说明优先、路径按剩余宽度省略的独立文件/网址导航按钮、通用工具行按图标、工具调用、工具原名展示且不附参数、单操作直接展开详情、查看工具详情时执行结果默认展开并可独立收起，图标表示状态且多项数量在标题后在文字右下角以同一行的小下标数字显示。
- * [POS]: 会话执行过程的样式入口，由 AssistantMessage 引入，供思考、工具和子代理步骤共用。
+ * [OUTPUT]: 可随时收起的执行摘要、扫光标题与工具的 208px 跟随视口、按操作分组的批次，以及 26px 步骤、18px 图标与 2px 行间留白、图标间中心共轴、固定两段且两端各留 2px 空隙的淡虚线，磨砂灰单独增强可见度、思考灯泡、左侧操作类型图标、总览、步骤、结果与技术详情统一悬浮渐显的文字后置展开箭头、操作说明优先、路径按剩余宽度省略的独立文件/网址导航按钮、通用工具行按图标、工具调用、工具原名展示且不附参数、单操作直接展开详情、查看工具详情时执行结果默认展开并可独立收起，图标表示状态且步骤标题不显示操作次数角标。
+ * [POS]: 会话执行过程的样式入口，由 AssistantMessage 引入，供思考、工具和子代理步骤共用；压缩结果用左对齐 14px 拉链文件图标，视觉大小与 18px 思考灯泡一致，图标下边缘与文字下边缘齐平，不再用圆点。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 .execution-trace {
@@ -127,8 +127,8 @@
   /* 10px 节点间隙两端各空 2px；中间 6px 固定为两段 2px 短线，不依赖边框的自动分段。 */
   top: calc((var(--execution-step-height) + 18px) / 2 + 2px);
   bottom: calc((18px - var(--execution-step-height)) / 2 + 2px);
-  /* 节点 left -28px + 宽 18px 的一半 */
-  left: -19px;
+  /* 节点中心为 -19px；减去连线宽度的一半，让线的中心而非左边缘与图标共轴。 */
+  left: -19.5px;
   width: 1px;
   background: repeating-linear-gradient(to bottom, var(--muted-foreground) 0, var(--muted-foreground) 2px, transparent 2px, transparent 4px);
   opacity: 0.4;
@@ -308,18 +308,6 @@
   flex: 0 1 auto;
   min-width: 0;
   max-width: none;
-}
-.execution-summary-count,
-.execution-operation-count {
-  flex-shrink: 0;
-  align-self: center;
-  /* 相对文字轻微下沉，不按整行高度贴底。 */
-  position: relative;
-  top: 0.3em;
-  margin: 0 0 0 -4px;
-  color: var(--muted-foreground);
-  font-size: 10px;
-  line-height: 1;
 }
 .execution-program-steps { margin-top: 2px; }
 .execution-summary:hover > .execution-chevron,
@@ -824,30 +812,33 @@
   }
 }
 
-/* 上下文压缩记录：居中的分隔线，与执行过程同一字号和灰度 */
+/* 上下文压缩记录：左对齐拉链文件图标，下边缘与文字下边缘齐平，不画贯穿对话的分隔线。 */
 .message-compaction {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
-  padding: 6px 0;
+  padding: 2px 0;
   font-size: var(--text-sm);
   font-weight: var(--weight-normal);
   line-height: 1.5;
   color: var(--muted-foreground);
 }
-.message-compaction::before,
-.message-compaction::after {
-  content: '';
-  flex: 1;
-  height: 1px;
-  background: color-mix(in oklab, var(--border) 80%, transparent);
+.message-compaction-marker {
+  display: block;
+  flex-shrink: 0;
+  /* 拉头画在 24 格视图底部。14px 图标居中后，下沿比 14px 字底低 2px。 */
+  transform: translateY(-2px);
+}
+.message-compaction-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .message-compaction-detail {
-  opacity: 0.75;
+  font-variant-numeric: tabular-nums;
 }
 
-/* 消息流里的错误记录：与压缩记录同一套居中分隔线，只是换成警示色 */
+/* 消息流里的错误记录：保留居中分隔线和警示色。 */
 .message-error {
   display: flex;
   align-items: center;

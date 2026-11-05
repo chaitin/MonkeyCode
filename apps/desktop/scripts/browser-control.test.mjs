@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖浏览器服务、文件系统与 Node 测试替身。
- * [OUTPUT]: 验证浏览器生命周期、父子授权继承、独立回执与产物、浏览器选择续接、错误恢复、路径上传及操作去重。
+ * [OUTPUT]: 验证浏览器生命周期、父子授权继承、独立回执与产物、浏览器选择续接、错误恢复、路径上传、下载工具及操作去重。
  * [POS]: 桌面浏览器边界回归；仅使用临时目录和测试页面。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -115,6 +115,35 @@ test('built-in pages use the existing MCP lifecycle without an extension or fore
   embedded.emit('event', f.scope, { kind: 'tab', grantId: tab.id, reason: 'browser_disconnected' })
   assert.equal((await f.call('browser_snapshot', { tabId: tab.id }, 'closed-page')).error.code, 'browser_disconnected')
   assert.equal(f.bridge.executions.length, 0, 'built-in calls never dispatch to the native extension')
+})
+
+test('built-in download tools pass MCP capability checks and keep receipts, progress and cancellation scoped', async t => {
+  const embedded = new Embedded()
+  embedded.tools.push('browser_download', 'browser_downloads', 'browser_cancel_download')
+  const download = { id: 'download1', name: 'report.pdf', state: 'in_progress', receivedBytes: 0, totalBytes: 100 }
+  embedded.action = async request => {
+    if (request.tool === 'browser_download') return { page, data: { ...download } }
+    if (request.tool === 'browser_downloads') return { page, data: [{ ...download }] }
+    if (request.tool === 'browser_cancel_download') { download.state = 'interrupted'; download.error = 'cancelled'; return { page, data: { ...download } } }
+    return { page, data: {} }
+  }
+  const f = await fixture(t, {}, { control: embedded })
+  f.bridge.emit('disconnected', 'connection1')
+  const [tab] = (await f.call('browser_tabs', {}, 'list-downloads')).data
+  assert.ok(tab.tools.includes('browser_download'))
+  const args = { tabId: tab.id, url: page.url, filename: 'report.pdf' }
+  assert.equal((await f.call('browser_download', args, 'download')).outcome, 'succeeded')
+  await f.call('browser_download', args, 'download')
+  assert.equal(embedded.calls.filter(call => call.request.tool === 'browser_download').length, 1)
+  assert.equal((await f.call('browser_downloads', { tabId: tab.id }, 'progress')).data[0].state, 'in_progress')
+  embedded.emit('event', f.scope, { kind: 'download', grantId: tab.id, download: { ...download, receivedBytes: 50 } })
+  assert.equal(f.live()[0].downloads[0].receivedBytes, 50)
+  f.register('other-session')
+  assert.equal((await f.call('browser_cancel_download', { tabId: tab.id, downloadId: download.id }, 'other-cancel', 'other-session')).error.code, 'tab_not_granted')
+  assert.equal((await f.call('browser_cancel_download', { tabId: tab.id, downloadId: download.id }, 'cancel')).data.error, 'cancelled')
+  f.register('session1', { tools: ['browser_tabs', 'browser_snapshot'] })
+  assert.equal((await f.call('browser_download', args, 'disabled-download')).error.code, 'browser_tools_disabled')
+  assert.equal(f.bridge.executions.length, 0)
 })
 
 test('built-in host navigation and research cannot bypass pause, takeover, unknown outcomes or revocation', async t => {

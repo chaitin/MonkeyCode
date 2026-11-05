@@ -66,19 +66,19 @@ test('streaming steps keep their disclosure key and tool results do not change o
   assert.deepEqual(groupAssistantParts(parts, { ...calls, first: { name: 'Bash', status: 'completed', output: 'Result' } } as typeof calls), first)
 })
 
-test('compaction records form their own block between text and activity without merging into either', () => {
-  const compaction = { type: 'compaction' as const, kind: 'auto', tokensSaved: 300 }
-  const blocks = groupAssistantParts([{ type: 'thought', text: 'a' }, compaction, { type: 'thought', text: 'b' }, { type: 'text', text: 'done' }], {})
-  assert.deepEqual(
-    blocks.map((block) => [block.type, block.index]),
-    [
-      ['process', 0],
-      ['compaction', 1],
-      ['process', 2],
-      ['text', 3],
-    ],
-  )
-  assert.deepEqual(blocks[1], { type: 'compaction', index: 1, part: compaction })
+test('compaction records keep their chronological position and token counts', () => {
+  for (const kind of ['auto', 'manual', 'context_overflow', 'local_fallback', 'context_overflow_local']) {
+    const compaction = { type: 'compaction' as const, kind, tokensSaved: 300 }
+    const parts: MessagePart[] = [{ type: 'thought', text: 'a' }, compaction, { type: 'thought', text: 'b' }, { type: 'text', text: 'done' }]
+    const before = structuredClone(parts)
+    const blocks = groupAssistantParts(parts, {})
+    assert.deepEqual(blocks.map(block => [block.type, block.index]), [['process', 0], ['compaction', 1], ['process', 2], ['text', 3]])
+    assert.deepEqual(blocks[1], { type: 'compaction', index: 1, part: compaction })
+    assert.equal(groupAssistantParts([compaction, compaction], {}).length, 2)
+    assert.deepEqual(parts, before)
+    const error = { type: 'error' as const, reason: 'compaction failed' }
+    assert.deepEqual(groupAssistantParts([compaction, error], {}), [{ type: 'compaction', index: 0, part: compaction }, { type: 'error', index: 1, part: error }])
+  }
 })
 
 test('tool batches stay in one process block and the heading follows the newest summary', () => {

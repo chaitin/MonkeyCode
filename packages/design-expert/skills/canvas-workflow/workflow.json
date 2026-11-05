@@ -5,6 +5,20 @@
       "block_tools": ["Write", "Edit", "Bash"],
       "allow_tool_prefixes": ["mcp__"]
     },
+    "image-observe": {
+      "block_tools": ["Write", "Edit", "Bash", "Cmd", "PowerShell", "NotebookEdit", "apply_patch", "Agent", "Task"],
+      "allow_tool_prefixes": ["mcp__monkeyai_browser__"],
+      "allow_tools": ["mcp__monkeyai-canvas__canvas_get_document", "mcp__monkeyai-canvas__canvas_get_selection", "mcp__monkeyai-media__media_get_image_model"]
+    },
+    "image-produce": {
+      "product": true,
+      "block_tools": ["mcp__monkeyai-canvas__design_jury_submit"]
+    },
+    "image-review": {
+      "block_tools": ["Write", "Edit", "Bash", "Cmd", "PowerShell", "NotebookEdit", "apply_patch", "Agent", "Task"],
+      "allow_tool_prefixes": ["mcp__monkeyai_browser__"],
+      "allow_tools": ["mcp__monkeyai-canvas__canvas_get_document", "mcp__monkeyai-canvas__canvas_get_selection", "mcp__monkeyai-canvas__canvas_capture_preview", "mcp__monkeyai-canvas__design_jury_submit"]
+    },
     "canvas-product": {
       "product": true
     }
@@ -17,7 +31,7 @@
         {
           "id": "understand",
           "description": "理解目标并仅补齐阻塞信息",
-          "skills": ["design-discovery", "greeting-card-design"],
+          "skills": ["design-discovery"],
           "instructions": "整理当前轮次的目标、产物名称、受众、内容、媒介、约束与假设。网页原型选风格前先按页面记录主要任务、成功条件与任务类型（促成决定、完成操作、理解内容、观看作品），不把整个产品固定为一种任务类型。若当前轮次明确要求贺卡，按 greeting-card-design 处理，不因首轮选择海报而改回海报；只有信息缺失会实质改变结果时才提问；信息足够则直接推进。",
           "write_policy": "observe",
           "transitions": {"manual": {"ready": "inspect-canvas", "cancelled": "cancelled"}}
@@ -32,7 +46,7 @@
         {
           "id": "context-and-direction",
           "description": "锁定品牌上下文和视觉方向",
-          "skills": ["visual-direction", "greeting-card-design", "craft-typography", "craft-color", "craft-anti-ai-slop", "craft-accessibility-baseline", "craft-state-coverage"],
+          "skills": ["visual-direction", "craft-typography", "craft-color", "craft-anti-ai-slop", "craft-accessibility-baseline", "craft-state-coverage"],
           "instructions": "优先采用用户品牌和参考；宿主注入的 OhMyInspire 资源仅为可选上下文。网页原型首轮若尚无用户选定的风格，在需求足够明确后调用 `design_await_style_choice` 并在同一轮等待返回；挂起的工具调用会展示卡片，不得结束或取消当前轮次，也不得先创建 HTML、完成页面后再询问。工具返回后继续当前轮。其他设计任务默认确定一个方向；仅在用户要求比较或存在重大歧义时提出少量差异化方向。",
           "write_policy": "observe",
           "transitions": {"manual": {"ready": "plan-pages", "cancelled": "cancelled"}}
@@ -54,7 +68,7 @@
         {
           "id": "build-content",
           "description": "在受控 Artifact 内完成 HTML 内容",
-          "skills": ["html-design", "greeting-card-design", "craft-typography", "craft-color", "craft-anti-ai-slop", "craft-accessibility-baseline", "craft-state-coverage"],
+          "skills": ["html-design", "craft-typography", "craft-color", "craft-anti-ai-slop", "craft-accessibility-baseline", "craft-state-coverage"],
           "instructions": "只在当前页面由 canvas_create_html 返回的 artifact_path 内写入完整 index.html 和相对资源。严格落实该页 page_key、route、用户目标、核心内容、主要交互和 main_content_signature。必须继承首个通过页面的 visual foundation，优先复用导航、页脚、栅格、间距、排版和组件；同类页面可以复用主体布局，页面差异只由真实内容和功能驱动。不得原样复制完整 HTML 后不替换页面专属的主体内容与交互。不得越界、直接改画布文档或依赖开发服务器。",
           "write_policy": "canvas-product",
           "transitions": {"manual": {"ready": "commit-node", "cancelled": "cancelled"}}
@@ -70,14 +84,14 @@
           "id": "review-round-1",
           "description": "执行第一轮五视角评审契约",
           "skills": ["design-review", "craft-typography", "craft-color", "craft-anti-ai-slop", "craft-accessibility-baseline", "craft-state-coverage"],
-          "instructions": "调用 canvas_capture_preview 获取当前页面真实截图，只传 node_id，不要传 include_node_ids。网页原型和 PPTX 禁止海报合成；include_node_ids 只属于 poster route，会创建「合成海报」并在 prototype、slide_deck 会话被 Host 拒绝。读取截图后生成恰好五份结构化 reviews，role 参数分别使用小写 designer、critic、brand、accessibility、copy；must-fix 只写为 finding 的 severity，不添加独立 must_fix 字段。网页原型先检查当前页是否延续已通过页面的 visual foundation，再对照 page manifest 检查页面专属的核心内容与主要交互是否正确；相同的导航、组件或布局不是重复缺陷，只有整页或页面专属主体内容与交互实质相同才必须 revise。每个新节点都以 round=1 开启独立评审周期。参数错误时修正后仍重试原 round，不得跳轮。Host 返回 passed=true 才通过，否则进入 revise。",
+          "instructions": "调用 canvas_capture_preview 获取当前页面真实截图，只传 node_id，不要传 include_node_ids。网页原型和 PPTX 禁止海报合成；include_node_ids 只用于 image route 的分层图片及同类精修，会创建「合成海报」并在 prototype、slide_deck 会话被 Host 拒绝。读取截图后生成恰好五份结构化 reviews，role 参数分别使用小写 designer、critic、brand、accessibility、copy；must-fix 只写为 finding 的 severity，不添加独立 must_fix 字段。网页原型先检查当前页是否延续已通过页面的 visual foundation，再对照 page manifest 检查页面专属的核心内容与主要交互是否正确；相同的导航、组件或布局不是重复缺陷，只有整页或页面专属主体内容与交互实质相同才必须 revise。每个新节点都以 round=1 开启独立评审周期。参数错误时修正后仍重试原 round，不得跳轮。Host 返回 passed=true 才通过，否则进入 revise。",
           "write_policy": "observe",
           "transitions": {"manual": {"passed": "next-page", "revise": "revise-1", "cancelled": "cancelled"}}
         },
         {
           "id": "revise-1",
           "description": "修复第一轮 must-fix 和高影响问题",
-          "skills": ["design-refine", "html-design", "image-design", "greeting-card-design"],
+          "skills": ["design-refine", "html-design"],
           "instructions": "优先修复 must-fix，保持节点和任务范围。HTML 修改后重新 canvas_commit_html；图片按现有工具能力创建替代节点或更新节点属性，不伪造图片编辑能力。",
           "write_policy": "canvas-product",
           "transitions": {"manual": {"committed": "review-round-2", "cancelled": "cancelled"}}
@@ -93,7 +107,7 @@
         {
           "id": "revise-2",
           "description": "执行第二次且最后一次修改",
-          "skills": ["design-refine", "html-design", "image-design", "greeting-card-design"],
+          "skills": ["design-refine", "html-design"],
           "instructions": "修复第二轮剩余 must-fix 与最高影响问题，提交最新版本。下一轮是第三轮上限，不开启第四轮。",
           "write_policy": "canvas-product",
           "transitions": {"manual": {"committed": "review-round-3", "cancelled": "cancelled"}}
@@ -131,115 +145,284 @@
       ]
     },
     {
-      "id": "reference",
-      "description": "仅当用户实际提供图片且明确要求参考其风格、构图或视觉语言创作时，提取样例图风格并识别图片类型；命中内置类型流程时采用其专用约束，否则由模型兜底，所有结果都由无字底图和真实文字图层组成。",
+      "id": "poster",
+      "description": "海报专用设计方法；复用图片制作、真实预览和最多三轮评审。",
       "steps": [
         {
-          "id": "analyze-reference",
-          "description": "读取样例图并提取风格、结构、文字和图片类型",
-          "skills": ["reference-image-style", "design-discovery"],
-          "instructions": "读取用户实际提供的样例图，按 reference-image-style 产出 reference_type、type_evidence、style_profile、composition_profile、text_layer、background_prompt_constraints 和 uncertainties。没有成功读取图片时停止并请求有效样例，不得靠文件名或用户一句描述猜测。只询问会改变目标尺寸、真实文案、品牌约束或交付结果的阻塞信息。",
-          "write_policy": "observe",
-          "transitions": {"manual": {"ready": "match-type-workflow", "missing_reference": "cancelled", "cancelled": "cancelled"}}
+          "id": "understand",
+          "description": "理解需求并确认整图或可编辑交付",
+          "skills": ["design-discovery"],
+          "instructions": "从当前请求提取真实产物名称、用途、受众、尺寸/比例、文案、品牌、数量和必须保留项，建立交付项清单，默认一张。比例提问前必须调用 media_get_image_model，按当前会话所选模型的 image_config 构造比例选项；画质已确定时按 allowed_aspect_ratios 收窄，切换模型后重新查询，不从网页或场景惯例推断支持比例。使用场景与生成比例分开确认，已有比例先校验，不固定追加比例问题。未明确交付方式时，必须用 AskUserQuestion 问一次「这次生成可编辑图，还是整图生成？」；已明确或本次作品已有确认结果时直接沿用，不重复询问，不把未提编辑理解为不需要编辑。明确不需要编辑层或只要整图时选 flat；需要编辑文字或独立素材时选 layered，不因海报名称强制分层。记录模式和依据，不静默降级。交付方式与联网要求同时保留：flat 且用户明确禁止联网时用 outcome=flat_offline；允许联网的 flat 用 outcome=flat；layered 且用户明确禁止联网时用 outcome=offline；其他 layered 用 ready。禁止联网时在 evidence 记录用户原话，不因离线丢失已确认的交付方式。其他问题只问会实质改变结果的缺口，不固定追加问卷。当前步骤技能由 Workflow 自动加载，不在 understand 或 resolve-subject 提前调用 Skill；进入制作步骤后再使用自动提供的方法，不把 Skill 与 complete_step 并行调用。后续局部修改沿用已确认的主体、交付方式、参考和设计方法，不重新开展发现或规划。",
+          "write_policy": "image-observe",
+          "transitions": {"manual":{"ready":"resolve-subject","cancelled":"cancelled","flat":"resolve-subject","offline":"resolve-subject","flat_offline":"resolve-subject"}}
         },
         {
-          "id": "match-type-workflow",
-          "description": "将识别类型与专家包内置专用类型流程匹配",
-          "instructions": "只把当前 canvas-workflow 暴露的专用设计类型 route 视为内置类型流程；create 是通用流程，refine 是修改流程，都不算类型匹配。当前 reference_type 为海报、活动主视觉、宣传图或单幅传播画面时，判定命中 poster；贺卡、邀请函、菜单等没有精确专用 route 时提交 outcome=fallback，并在 fallback 中保留用户的真实产物名称；不存在精确专用 route 时不得把相似关键词冒充精确匹配，也不得在此步骤开始生成。",
-          "write_policy": "observe",
-          "transitions": {"manual": {"poster": "plan-poster", "fallback": "plan-fallback", "cancelled": "cancelled"}}
-        },
-        {
-          "id": "plan-poster",
-          "description": "按内置海报流程建立表达与版式",
-          "skills": ["poster-design", "visual-direction", "craft-typography", "craft-color", "craft-anti-ai-slop"],
-          "instructions": "采用 poster 内置流程的核心表达、无字视觉命题、版式先行和减法标准。以样例图分析为视觉约束，先确定目标比例、主体区、标题区、辅助信息区、品牌/行动区、留白和裁切安全区；真实文案与底图提示词严格分离。先读 poster-design 的 references/builtin-fonts.md，按参考、主题、品牌和语言选择主标题内置字族，辅助信息优先可读；记录精确 font-family 和字形依据，可以用常规字体，不是每张强行使用艺术字体。仅在样例或内容适合时参考 poster-design 的可选文字排布技巧，记录文字对象、尺度或方向；可完全不使用，不要求选一个主导手法，不为套手法改变底图构图。不允许纯文字海报，始终保留独立图片底图和透明真实文字层。",
-          "write_policy": "observe",
-          "transitions": {"manual": {"ready": "inspect-canvas", "cancelled": "cancelled"}}
-        },
-        {
-          "id": "plan-fallback",
-          "description": "由模型为未匹配类型制定分层仿制方案",
-          "skills": ["image-design", "visual-direction", "craft-typography", "craft-color", "craft-anti-ai-slop"],
-          "instructions": "没有内置类型流程时，根据样例图证据和任务目标自行制定最合适的构图方案。仍必须先确定目标比例、主体区、真实文字区、留白与裁切安全区；生成式图片只负责无字、无 Logo、无水印的视觉底图，样例中的文字内容和排版全部保留为独立真实图层。样例没有文字时 text_layer 可以为空，但不得把未来可编辑文字烘焙进底图。",
-          "write_policy": "observe",
-          "transitions": {"manual": {"ready": "inspect-canvas", "cancelled": "cancelled"}}
-        },
-        {
-          "id": "inspect-canvas",
-          "description": "读取当前画布并确定仿制节点边界",
-          "instructions": "调用 canvas_get_document 识别现有节点和放置约束；仅在用户指代当前对象时调用 canvas_get_selection。不得读取后直接改写 canvas.json。",
-          "write_policy": "observe",
-          "transitions": {"manual": {"ready": "create-artifact", "cancelled": "cancelled"}}
+          "id": "resolve-subject",
+          "description": "确认陌生或歧义主题的真实身份",
+          "skills": ["design-discovery"],
+          "instructions": "先判断主题是否包含用户未解释的缩写、专有名词、产品名、组织名或新近概念。没有此类实体时直接推进。用户明确禁止联网（understand 已记录 offline 或 flat_offline）时，不调用任何网页工具，只按用户提供的材料确认主体；材料足以唯一指定实体时用 ready 继续，仍有歧义或缺少必要资料时立即调用 AskUserQuestion 索取品牌全称、所属领域或可读资料，并停留在本步骤等待回答，不猜测、不做占位图片。允许联网且存在此类实体时，在任何画布读取、节点创建、媒体调用、图片生成或文案撰写之前完成消歧：用 browser_research 配合精确词、大小写变体、用户语境限定词和可能类别做多组检索，面板关闭时默认后台执行；浏览器界面只由用户在客户端控制，Agent 没有可见性参数或面板控制工具；一次失败、无结果或单条搜索摘要不算完成。搜索摘要只用于发现候选，必须用 browser_builtin_open 读取相关可信来源正文，不改变用户最新的打开或收起状态，逐一核对候选的名称、类别、用途和语境。消歧门槛是候选唯一，不是某一候选有多个来源支持：只要仍有两个或以上合理实体符合用户原话，且用户上下文没有唯一指定其中一个，就必须立即调用 AskUserQuestion，列出候选名称与类别，请用户选择或补充全称、所属领域、链接/资料，并停留在本步骤等待回答；不得以来源数量、搜索排名、新旧或热度替用户选择，不得先做占位图片。仅当用户原话/材料已唯一指定实体，或可信正文证明所有表面候选其实是同一实体时，才可继续；提交 ready 及进入生图阶段时保持用户选择的浏览器状态，Agent 不得展开或收起浏览器界面。",
+          "write_policy": "image-observe",
+          "transitions": {"manual":{"ready":"create-artifact","cancelled":"cancelled"}}
         },
         {
           "id": "create-artifact",
-          "description": "创建独立底图与透明文字组件",
-          "instructions": "按目标比例调用 media_generate_image 生成无字底图，将返回的 source_path 原样传给 canvas_create_image，保存底图 node.id。随后在完全相同的位置和尺寸调用 canvas_create_html，并设置 pass_through=true，保存文字层 node.id 与 artifact_path。新建节点分别命名为主题·底图和主题·文字层。用户指代已选 HTML 容器时复用其 node.id 与 artifact_path，改用 canvas_update_node 原位设置 passThrough=true 并对齐底图，不另建 HTML。HTML 只承载透明真实文字和局部装饰，不得引用或复制底图；必要时调整层级，使文字层位于底图之上。不允许省略图片底图。",
-          "write_policy": "canvas-product",
-          "transitions": {"manual": {"html_created": "build-layers", "cancelled": "cancelled"}}
-        },
-        {
-          "id": "build-layers",
-          "description": "分别生成无字底图并排版真实文字图层",
-          "skills": ["html-design", "image-design", "poster-design", "craft-typography", "craft-color", "craft-anti-ai-slop"],
-          "instructions": "在 Host 分配的 Artifact 内，依据 text_layer 和用户提供的真实文案用 HTML/CSS 建立透明、独立、可编辑的文字与品牌覆盖层。在真实 HTML 中分别落实 plan-poster 的主标题和辅助信息精确 font-family，中文不用仅拉丁文字体代替，换字体后重排断行、字号和字距。按文字区域和信息层级排版；适合时才在文字层选择性使用标题旋转、字号对比、局部色彩强调、承托色块或框线，不强行添加参考中没有的手法。根背景必须透明，HTML 不得引用底图 source_path，也不得调用 canvas_add_artifact_asset 复制底图。底图必须由独立图片节点承载，不允许纯文字替代品。媒体 Provider 不可用且没有可用底图时说明限制并停止，不伪造图片节点。",
-          "write_policy": "canvas-product",
-          "transitions": {"manual": {"ready": "commit-node", "cancelled": "cancelled"}}
-        },
-        {
-          "id": "commit-node",
-          "description": "提交样例图仿制节点并复核分层",
-          "instructions": "调用 canvas_commit_html，并确认 Host 接受提交；复核底图是独立 image 节点且不含文字，HTML 为 passThrough=true 的透明真实文字层、未内嵌底图，所有文案可编辑，两个节点位置和尺寸完全对齐且文字层在上。缺少任一层不得交付，不得虚构提交成功。",
-          "write_policy": "canvas-product",
-          "transitions": {"manual": {"committed": "review-round-1", "cancelled": "cancelled"}}
+          "description": "按需规划、制作并提交当前图片",
+          "skills": ["image-production","poster-design"],
+          "allow_additional_skills": true,
+          "instructions": "当前步骤已自动提供 poster-design 的专项方法，直接采用，不加载 image-design，不重新进行 SkillSearch 或外部方法发现。HTML 只在需要编辑真实文字时按需加载 html-design；参考技能只在用户提供参考且要求采用时加载。每个制作阶段最多一次文生图请求；成功后复用文件，导入失败不重新生成，失败或提交状态不明不自动重交付费请求。按 image-production 复用已有容器和实际素材，确认提交后立即用 committed 进入评审；本阶段不得提交 design_jury_submit。工具失败时保留已有结果，用 unverified 如实交付，不虚构路径、成功或取消。",
+          "write_policy": "image-produce",
+          "tool_limits": {"mcp__monkeyai-media__media_generate_image":1},
+          "transitions": {"manual":{"unverified":"deliver","committed":"review-round-1","cancelled":"cancelled"}}
         },
         {
           "id": "review-round-1",
-          "description": "评审首轮仿制结果与图文分层",
-          "skills": ["design-review", "craft-typography", "craft-color", "craft-anti-ai-slop"],
-          "instructions": "以 HTML 文字层的 node.id 作为 node_id 调用 canvas_capture_preview，通过 include_node_ids 包含独立底图及实际参与合成的其他图片节点，获取真实合成截图。宿主会加载实际使用的内置字体并核对原文本节点字形来源；加载、缺字回退或核验失败时先修正，不能声称已生效。必须读取截图确认主标题字形与主题相符、辅助信息在目标尺寸可读，不以使用艺术字体加分。固定五视角之外，检查风格证据、构图留白、底图 AI 文字和真实文字可读性；命中海报时按 poster-design 检查三秒表达、无字表达、缩略层级及目标尺寸可读性。只评估实际采用的文字排布技巧是否改善画面，不要求未采用的技巧出现；旋转后不能越界或压住主体。调用 design_jury_submit 提交 round=1，Host passed=true 才通过。",
-          "write_policy": "observe",
-          "transitions": {"manual": {"passed": "deliver", "revise": "revise-1", "cancelled": "cancelled"}}
+          "description": "复用设计评审检查第 1 轮真实图片",
+          "skills": ["design-review"],
+          "instructions": "按实际采用的专项方法核对适用的质量标准，不要求未采用或无法支持的技巧。按 design-review 的图片预览协议取得并读取当前版本真实预览，再调用 design_jury_submit 提交 round=1。flat 单图只传图片 node_id；flat 多素材合成以主图片为 node_id，通过 include_node_ids 包含其他实际素材；layered 以文字层为 node_id，没有文字层时用主图片，并通过 include_node_ids 包含实际底图及其他参与合成的图片。多素材用 layout_mode=current 保留各自位置与尺寸，不用 align 拉满所有层。根据真实产物名称、模式、用户要求和已采用的专项知识检查，不把网页交互要求套到静态图，不要求未采用的技巧出现。Host passed=true 才通过，通过即结束当前交付项的评审，不为凑足三轮继续修改或评分；Host 结果会自动推进 Workflow，按返回步骤继续，不再手动补报 passed/revise/limit_reached。只在本评审步骤提交当轮评分，不修改产物或重新生图；未通过时才进入对应修正步骤。工具不可用或预览读取失败时记录原因并用 unverified 交付实际已有成果，不伪称通过。",
+          "write_policy": "image-review",
+          "unavailable_target": "deliver",
+          "transitions": {"manual":{"unverified":"deliver","cancelled":"cancelled"},"tools":[{"tool":"mcp__monkeyai-canvas__design_jury_submit","field":"passed","equals":"true","target":"next-image"},{"tool":"mcp__monkeyai-canvas__design_jury_submit","field":"passed","equals":"false","target":"revise-1"}]}
         },
         {
           "id": "revise-1",
-          "description": "按失败层修复第一轮问题",
-          "skills": ["design-refine", "html-design", "image-design", "poster-design"],
-          "instructions": "优先修复 must-fix。只有风格、主体、场景或关键氛围失败时才重新生成无字底图，并用新的 canvas_create_image 节点替换旧底图；确认新节点成功后才能删除旧底图，并保持位置、尺寸及层级。文案、旋转、层级、对比度、承托色块、框线和文字位置问题只修改 HTML/CSS 文字层。图像侵占文字预留区域且无法通过排版容纳必要信息时才修正底图，不缩小必要信息补救；无改善的文字效果应撤回，不追加更多装饰。修改文字层后重新 canvas_commit_html。",
-          "write_policy": "canvas-product",
-          "transitions": {"manual": {"committed": "review-round-2", "cancelled": "cancelled"}}
+          "description": "按失败对象执行第 1 次局部修正",
+          "skills": ["design-refine","image-production","poster-design"],
+          "allow_additional_skills": true,
+          "instructions": "当前交付项每个制作/修正阶段最多提交一次文生图请求；获得首个可用版本后复用真实文件完成导入与排版，立即以 committed 进入正式评审，不在评审前反复换提示词抽卡。请求失败或提交状态不明时不自行重复付费生成，记录真实限制并以 unverified 交付实际已有结果；不能把失败写成取消或成功。不得在制作/修正阶段提交 design_jury_submit，更不能先评审再补制作记录。先修 must-fix，并保持允许修改/必须保留范围。文字对象的字形、旋转、层级、对比度和留白问题只修改已有 HTML/CSS 文字层并重新 canvas_commit_html；独立品牌图片的位置、尺寸和层级用 canvas_update_node 调整，不重生素材。吉祥物形态、主体或背景失败才使用当前实际可用的图片编辑能力，必要时生成新版本，不覆盖原图，不用随机整图重生成代替局部修复。flat 内的文字并非真实文字层，不能谎称直接改字；保持已确认的 flat 交付，优先局部图片编辑，能力不足时说明限制，只有用户明确改变编辑要求才重建文字层。不能取消流程或重开评审周期规避失败。",
+          "write_policy": "image-produce",
+          "tool_limits": {"mcp__monkeyai-media__media_generate_image":1},
+          "transitions": {"manual":{"unverified":"deliver","committed":"review-round-2","cancelled":"cancelled"}}
         },
         {
           "id": "review-round-2",
-          "description": "执行第二轮样例图仿制评审",
-          "skills": ["design-review", "reference-image-style"],
-          "instructions": "再次以文字层为 node_id、独立底图及实际前景图片为 include_node_ids 调用 canvas_capture_preview，对照最初提取的样例图证据复查。重新核对内置字体的实际渲染、主标题与主题匹配及辅助信息可读性，沿用首轮的文字排布与分层专项标准，不要求未采用的技巧出现，并调用 design_jury_submit 提交 round=2。must-fix 未清零或 Host passed=false 时继续修改。",
-          "write_policy": "observe",
-          "transitions": {"manual": {"passed": "deliver", "revise": "revise-2", "cancelled": "cancelled"}}
+          "description": "复用设计评审检查第 2 轮真实图片",
+          "skills": ["design-review"],
+          "instructions": "按实际采用的专项方法核对适用的质量标准，不要求未采用或无法支持的技巧。按 design-review 的图片预览协议取得并读取当前版本真实预览，再调用 design_jury_submit 提交 round=2。flat 单图只传图片 node_id；flat 多素材合成以主图片为 node_id，通过 include_node_ids 包含其他实际素材；layered 以文字层为 node_id，没有文字层时用主图片，并通过 include_node_ids 包含实际底图及其他参与合成的图片。多素材用 layout_mode=current 保留各自位置与尺寸，不用 align 拉满所有层。根据真实产物名称、模式、用户要求和已采用的专项知识检查，不把网页交互要求套到静态图，不要求未采用的技巧出现。Host passed=true 才通过，通过即结束当前交付项的评审，不为凑足三轮继续修改或评分；Host 结果会自动推进 Workflow，按返回步骤继续，不再手动补报 passed/revise/limit_reached。只在本评审步骤提交当轮评分，不修改产物或重新生图；未通过时才进入对应修正步骤。工具不可用或预览读取失败时记录原因并用 unverified 交付实际已有成果，不伪称通过。",
+          "write_policy": "image-review",
+          "unavailable_target": "deliver",
+          "transitions": {"manual":{"unverified":"deliver","cancelled":"cancelled"},"tools":[{"tool":"mcp__monkeyai-canvas__design_jury_submit","field":"passed","equals":"true","target":"next-image"},{"tool":"mcp__monkeyai-canvas__design_jury_submit","field":"passed","equals":"false","target":"revise-2"}]}
         },
         {
           "id": "revise-2",
-          "description": "执行第二次且最后一次仿制修改",
-          "skills": ["design-refine", "html-design", "image-design", "poster-design"],
-          "instructions": "修复第二轮剩余 must-fix 与最高影响问题，保持已确认类型、风格证据、图文分层和节点范围，提交最新 HTML。下一轮达到三轮上限。",
-          "write_policy": "canvas-product",
-          "transitions": {"manual": {"committed": "review-round-3", "cancelled": "cancelled"}}
+          "description": "按失败对象执行第 2 次局部修正",
+          "skills": ["design-refine","image-production","poster-design"],
+          "allow_additional_skills": true,
+          "instructions": "当前交付项每个制作/修正阶段最多提交一次文生图请求；获得首个可用版本后复用真实文件完成导入与排版，立即以 committed 进入正式评审，不在评审前反复换提示词抽卡。请求失败或提交状态不明时不自行重复付费生成，记录真实限制并以 unverified 交付实际已有结果；不能把失败写成取消或成功。不得在制作/修正阶段提交 design_jury_submit，更不能先评审再补制作记录。先修 must-fix，并保持允许修改/必须保留范围。文字对象的字形、旋转、层级、对比度和留白问题只修改已有 HTML/CSS 文字层并重新 canvas_commit_html；独立品牌图片的位置、尺寸和层级用 canvas_update_node 调整，不重生素材。吉祥物形态、主体或背景失败才使用当前实际可用的图片编辑能力，必要时生成新版本，不覆盖原图，不用随机整图重生成代替局部修复。flat 内的文字并非真实文字层，不能谎称直接改字；保持已确认的 flat 交付，优先局部图片编辑，能力不足时说明限制，只有用户明确改变编辑要求才重建文字层。不能取消流程或重开评审周期规避失败。",
+          "write_policy": "image-produce",
+          "tool_limits": {"mcp__monkeyai-media__media_generate_image":1},
+          "transitions": {"manual":{"unverified":"deliver","committed":"review-round-3","cancelled":"cancelled"}}
         },
         {
           "id": "review-round-3",
-          "description": "执行第三轮及最终样例图仿制评审",
-          "skills": ["design-review", "reference-image-style"],
-          "instructions": "再次以文字层为 node_id、独立底图及实际前景图片为 include_node_ids 合成截图，沿用前两轮的风格、文字排布和分层标准，不要求未采用的技巧出现，并调用 design_jury_submit 提交 round=3。Host passed=true 才通过；否则停止循环并交付当前最佳版本，如实说明与参考图的剩余偏差、composite、must-fix 和风险。",
-          "write_policy": "observe",
-          "transitions": {"manual": {"passed": "deliver", "limit_reached": "deliver", "cancelled": "cancelled"}}
+          "description": "复用设计评审检查第 3 轮真实图片",
+          "skills": ["design-review"],
+          "instructions": "按实际采用的专项方法核对适用的质量标准，不要求未采用或无法支持的技巧。按 design-review 的图片预览协议取得并读取当前版本真实预览，再调用 design_jury_submit 提交 round=3。flat 单图只传图片 node_id；flat 多素材合成以主图片为 node_id，通过 include_node_ids 包含其他实际素材；layered 以文字层为 node_id，没有文字层时用主图片，并通过 include_node_ids 包含实际底图及其他参与合成的图片。多素材用 layout_mode=current 保留各自位置与尺寸，不用 align 拉满所有层。根据真实产物名称、模式、用户要求和已采用的专项知识检查，不把网页交互要求套到静态图，不要求未采用的技巧出现。Host passed=true 才通过，通过即结束当前交付项的评审，不为凑足三轮继续修改或评分；Host 结果会自动推进 Workflow，按返回步骤继续，不再手动补报 passed/revise/limit_reached。只在本评审步骤提交当轮评分，不修改产物或重新生图；未通过时才进入对应修正步骤。工具不可用或预览读取失败时记录原因并用 unverified 交付实际已有成果，不伪称通过。第三轮未通过时停止循环，记录剩余问题，不重开周期规避上限。",
+          "write_policy": "image-review",
+          "unavailable_target": "deliver",
+          "transitions": {"manual":{"unverified":"deliver","cancelled":"cancelled"},"tools":[{"tool":"mcp__monkeyai-canvas__design_jury_submit","field":"passed","equals":"true","target":"next-image"},{"tool":"mcp__monkeyai-canvas__design_jury_submit","field":"passed","equals":"false","target":"next-image"}]}
+        },
+        {
+          "id": "next-image",
+          "description": "继续未完成图片或汇总交付",
+          "instructions": "记录当前交付项的节点、真实预览、实际评审轮次、Host 通过状态和未解决问题。尚有用户要求且未完成的图片时选择下一项进入 create-artifact，每项以 round=1 开启独立周期；已完成项不重做。全部处理完毕后进入 deliver。",
+          "write_policy": "image-observe",
+          "transitions": {"manual":{"more":"create-artifact","complete":"deliver","cancelled":"cancelled"}}
         },
         {
           "id": "deliver",
-          "description": "交付分层仿制结果和真实验证状态",
-          "instructions": "报告样例图识别类型、命中的内置类型流程或 fallback、主要风格与构图取舍、独立底图 node.id、透明文字层 node.id、真实合成预览路径、Jury 轮次、Host composite、通过状态及遗留差异。只声明实际完成内容。",
-          "write_policy": "observe",
-          "transitions": {"manual": {"completed": "completed"}}
+          "description": "交付图片、可编辑源稿及真实验证状态",
+          "instructions": "按交付项清单报告真实产物名称、节点、源文件、预览、编辑范围、Host 评审结果和遗留问题。flat 只承诺整图及容器操作；layered 有文字时保留独立底图、透明文字层和真实合成预览；无文字时保留实际图片层。flat 素材合成也必须交付实际合成图片，不只交付底图；记录实际采用的素材与改编版本，不删除源层。不承诺矢量化恢复原始图层。未评审、预览失败、未通过或有缺项时明确说明，不以文件生成成功代替质量通过。用户之后提出拆层、文字重建、矢量化或新任务时按其请求处理，不预先强制执行。",
+          "write_policy": "image-observe",
+          "transitions": {"manual":{"completed":"completed","cancelled":"cancelled"}}
+        }
+      ]
+    },
+    {
+      "id": "greeting-card",
+      "description": "贺卡专用设计方法；复用图片制作、真实预览和最多三轮评审。",
+      "steps": [
+        {
+          "id": "understand",
+          "description": "理解需求并确认整图或可编辑交付",
+          "skills": ["design-discovery"],
+          "instructions": "从当前请求提取真实产物名称、用途、受众、尺寸/比例、文案、品牌、数量和必须保留项，建立交付项清单，默认一张。比例提问前必须调用 media_get_image_model，按当前会话所选模型的 image_config 构造比例选项；画质已确定时按 allowed_aspect_ratios 收窄，切换模型后重新查询，不从网页或场景惯例推断支持比例。使用场景与生成比例分开确认，已有比例先校验，不固定追加比例问题。未明确交付方式时，必须用 AskUserQuestion 问一次「这次生成可编辑图，还是整图生成？」；已明确或本次作品已有确认结果时直接沿用，不重复询问，不把未提编辑理解为不需要编辑。明确不需要编辑层或只要整图时选 flat；需要编辑文字或独立素材时选 layered，不因海报名称强制分层。记录模式和依据，不静默降级。交付方式与联网要求同时保留：flat 且用户明确禁止联网时用 outcome=flat_offline；允许联网的 flat 用 outcome=flat；layered 且用户明确禁止联网时用 outcome=offline；其他 layered 用 ready。禁止联网时在 evidence 记录用户原话，不因离线丢失已确认的交付方式。其他问题只问会实质改变结果的缺口，不固定追加问卷。当前步骤技能由 Workflow 自动加载，不在 understand 或 resolve-subject 提前调用 Skill；进入制作步骤后再使用自动提供的方法，不把 Skill 与 complete_step 并行调用。后续局部修改沿用已确认的主体、交付方式、参考和设计方法，不重新开展发现或规划。",
+          "write_policy": "image-observe",
+          "transitions": {"manual":{"ready":"resolve-subject","cancelled":"cancelled","flat":"resolve-subject","offline":"resolve-subject","flat_offline":"resolve-subject"}}
+        },
+        {
+          "id": "resolve-subject",
+          "description": "确认陌生或歧义主题的真实身份",
+          "skills": ["design-discovery"],
+          "instructions": "先判断主题是否包含用户未解释的缩写、专有名词、产品名、组织名或新近概念。没有此类实体时直接推进。用户明确禁止联网（understand 已记录 offline 或 flat_offline）时，不调用任何网页工具，只按用户提供的材料确认主体；材料足以唯一指定实体时用 ready 继续，仍有歧义或缺少必要资料时立即调用 AskUserQuestion 索取品牌全称、所属领域或可读资料，并停留在本步骤等待回答，不猜测、不做占位图片。允许联网且存在此类实体时，在任何画布读取、节点创建、媒体调用、图片生成或文案撰写之前完成消歧：用 browser_research 配合精确词、大小写变体、用户语境限定词和可能类别做多组检索，面板关闭时默认后台执行；浏览器界面只由用户在客户端控制，Agent 没有可见性参数或面板控制工具；一次失败、无结果或单条搜索摘要不算完成。搜索摘要只用于发现候选，必须用 browser_builtin_open 读取相关可信来源正文，不改变用户最新的打开或收起状态，逐一核对候选的名称、类别、用途和语境。消歧门槛是候选唯一，不是某一候选有多个来源支持：只要仍有两个或以上合理实体符合用户原话，且用户上下文没有唯一指定其中一个，就必须立即调用 AskUserQuestion，列出候选名称与类别，请用户选择或补充全称、所属领域、链接/资料，并停留在本步骤等待回答；不得以来源数量、搜索排名、新旧或热度替用户选择，不得先做占位图片。仅当用户原话/材料已唯一指定实体，或可信正文证明所有表面候选其实是同一实体时，才可继续；提交 ready 及进入生图阶段时保持用户选择的浏览器状态，Agent 不得展开或收起浏览器界面。",
+          "write_policy": "image-observe",
+          "transitions": {"manual":{"ready":"create-artifact","cancelled":"cancelled"}}
+        },
+        {
+          "id": "create-artifact",
+          "description": "按需规划、制作并提交当前图片",
+          "skills": ["image-production","greeting-card-design"],
+          "allow_additional_skills": true,
+          "instructions": "当前步骤已自动提供 greeting-card-design 的专项方法，直接采用，不加载 image-design，不重新进行 SkillSearch 或外部方法发现。HTML 只在需要编辑真实文字时按需加载 html-design；参考技能只在用户提供参考且要求采用时加载。每个制作阶段最多一次文生图请求；成功后复用文件，导入失败不重新生成，失败或提交状态不明不自动重交付费请求。按 image-production 复用已有容器和实际素材，确认提交后立即用 committed 进入评审；本阶段不得提交 design_jury_submit。工具失败时保留已有结果，用 unverified 如实交付，不虚构路径、成功或取消。",
+          "write_policy": "image-produce",
+          "tool_limits": {"mcp__monkeyai-media__media_generate_image":1},
+          "transitions": {"manual":{"unverified":"deliver","committed":"review-round-1","cancelled":"cancelled"}}
+        },
+        {
+          "id": "review-round-1",
+          "description": "复用设计评审检查第 1 轮真实图片",
+          "skills": ["design-review"],
+          "instructions": "按实际采用的专项方法核对适用的质量标准，不要求未采用或无法支持的技巧。按 design-review 的图片预览协议取得并读取当前版本真实预览，再调用 design_jury_submit 提交 round=1。flat 单图只传图片 node_id；flat 多素材合成以主图片为 node_id，通过 include_node_ids 包含其他实际素材；layered 以文字层为 node_id，没有文字层时用主图片，并通过 include_node_ids 包含实际底图及其他参与合成的图片。多素材用 layout_mode=current 保留各自位置与尺寸，不用 align 拉满所有层。根据真实产物名称、模式、用户要求和已采用的专项知识检查，不把网页交互要求套到静态图，不要求未采用的技巧出现。Host passed=true 才通过，通过即结束当前交付项的评审，不为凑足三轮继续修改或评分；Host 结果会自动推进 Workflow，按返回步骤继续，不再手动补报 passed/revise/limit_reached。只在本评审步骤提交当轮评分，不修改产物或重新生图；未通过时才进入对应修正步骤。工具不可用或预览读取失败时记录原因并用 unverified 交付实际已有成果，不伪称通过。",
+          "write_policy": "image-review",
+          "unavailable_target": "deliver",
+          "transitions": {"manual":{"unverified":"deliver","cancelled":"cancelled"},"tools":[{"tool":"mcp__monkeyai-canvas__design_jury_submit","field":"passed","equals":"true","target":"next-image"},{"tool":"mcp__monkeyai-canvas__design_jury_submit","field":"passed","equals":"false","target":"revise-1"}]}
+        },
+        {
+          "id": "revise-1",
+          "description": "按失败对象执行第 1 次局部修正",
+          "skills": ["design-refine","image-production","greeting-card-design"],
+          "allow_additional_skills": true,
+          "instructions": "当前交付项每个制作/修正阶段最多提交一次文生图请求；获得首个可用版本后复用真实文件完成导入与排版，立即以 committed 进入正式评审，不在评审前反复换提示词抽卡。请求失败或提交状态不明时不自行重复付费生成，记录真实限制并以 unverified 交付实际已有结果；不能把失败写成取消或成功。不得在制作/修正阶段提交 design_jury_submit，更不能先评审再补制作记录。先修 must-fix，并保持允许修改/必须保留范围。文字对象的字形、旋转、层级、对比度和留白问题只修改已有 HTML/CSS 文字层并重新 canvas_commit_html；独立品牌图片的位置、尺寸和层级用 canvas_update_node 调整，不重生素材。吉祥物形态、主体或背景失败才使用当前实际可用的图片编辑能力，必要时生成新版本，不覆盖原图，不用随机整图重生成代替局部修复。flat 内的文字并非真实文字层，不能谎称直接改字；保持已确认的 flat 交付，优先局部图片编辑，能力不足时说明限制，只有用户明确改变编辑要求才重建文字层。不能取消流程或重开评审周期规避失败。",
+          "write_policy": "image-produce",
+          "tool_limits": {"mcp__monkeyai-media__media_generate_image":1},
+          "transitions": {"manual":{"unverified":"deliver","committed":"review-round-2","cancelled":"cancelled"}}
+        },
+        {
+          "id": "review-round-2",
+          "description": "复用设计评审检查第 2 轮真实图片",
+          "skills": ["design-review"],
+          "instructions": "按实际采用的专项方法核对适用的质量标准，不要求未采用或无法支持的技巧。按 design-review 的图片预览协议取得并读取当前版本真实预览，再调用 design_jury_submit 提交 round=2。flat 单图只传图片 node_id；flat 多素材合成以主图片为 node_id，通过 include_node_ids 包含其他实际素材；layered 以文字层为 node_id，没有文字层时用主图片，并通过 include_node_ids 包含实际底图及其他参与合成的图片。多素材用 layout_mode=current 保留各自位置与尺寸，不用 align 拉满所有层。根据真实产物名称、模式、用户要求和已采用的专项知识检查，不把网页交互要求套到静态图，不要求未采用的技巧出现。Host passed=true 才通过，通过即结束当前交付项的评审，不为凑足三轮继续修改或评分；Host 结果会自动推进 Workflow，按返回步骤继续，不再手动补报 passed/revise/limit_reached。只在本评审步骤提交当轮评分，不修改产物或重新生图；未通过时才进入对应修正步骤。工具不可用或预览读取失败时记录原因并用 unverified 交付实际已有成果，不伪称通过。",
+          "write_policy": "image-review",
+          "unavailable_target": "deliver",
+          "transitions": {"manual":{"unverified":"deliver","cancelled":"cancelled"},"tools":[{"tool":"mcp__monkeyai-canvas__design_jury_submit","field":"passed","equals":"true","target":"next-image"},{"tool":"mcp__monkeyai-canvas__design_jury_submit","field":"passed","equals":"false","target":"revise-2"}]}
+        },
+        {
+          "id": "revise-2",
+          "description": "按失败对象执行第 2 次局部修正",
+          "skills": ["design-refine","image-production","greeting-card-design"],
+          "allow_additional_skills": true,
+          "instructions": "当前交付项每个制作/修正阶段最多提交一次文生图请求；获得首个可用版本后复用真实文件完成导入与排版，立即以 committed 进入正式评审，不在评审前反复换提示词抽卡。请求失败或提交状态不明时不自行重复付费生成，记录真实限制并以 unverified 交付实际已有结果；不能把失败写成取消或成功。不得在制作/修正阶段提交 design_jury_submit，更不能先评审再补制作记录。先修 must-fix，并保持允许修改/必须保留范围。文字对象的字形、旋转、层级、对比度和留白问题只修改已有 HTML/CSS 文字层并重新 canvas_commit_html；独立品牌图片的位置、尺寸和层级用 canvas_update_node 调整，不重生素材。吉祥物形态、主体或背景失败才使用当前实际可用的图片编辑能力，必要时生成新版本，不覆盖原图，不用随机整图重生成代替局部修复。flat 内的文字并非真实文字层，不能谎称直接改字；保持已确认的 flat 交付，优先局部图片编辑，能力不足时说明限制，只有用户明确改变编辑要求才重建文字层。不能取消流程或重开评审周期规避失败。",
+          "write_policy": "image-produce",
+          "tool_limits": {"mcp__monkeyai-media__media_generate_image":1},
+          "transitions": {"manual":{"unverified":"deliver","committed":"review-round-3","cancelled":"cancelled"}}
+        },
+        {
+          "id": "review-round-3",
+          "description": "复用设计评审检查第 3 轮真实图片",
+          "skills": ["design-review"],
+          "instructions": "按实际采用的专项方法核对适用的质量标准，不要求未采用或无法支持的技巧。按 design-review 的图片预览协议取得并读取当前版本真实预览，再调用 design_jury_submit 提交 round=3。flat 单图只传图片 node_id；flat 多素材合成以主图片为 node_id，通过 include_node_ids 包含其他实际素材；layered 以文字层为 node_id，没有文字层时用主图片，并通过 include_node_ids 包含实际底图及其他参与合成的图片。多素材用 layout_mode=current 保留各自位置与尺寸，不用 align 拉满所有层。根据真实产物名称、模式、用户要求和已采用的专项知识检查，不把网页交互要求套到静态图，不要求未采用的技巧出现。Host passed=true 才通过，通过即结束当前交付项的评审，不为凑足三轮继续修改或评分；Host 结果会自动推进 Workflow，按返回步骤继续，不再手动补报 passed/revise/limit_reached。只在本评审步骤提交当轮评分，不修改产物或重新生图；未通过时才进入对应修正步骤。工具不可用或预览读取失败时记录原因并用 unverified 交付实际已有成果，不伪称通过。第三轮未通过时停止循环，记录剩余问题，不重开周期规避上限。",
+          "write_policy": "image-review",
+          "unavailable_target": "deliver",
+          "transitions": {"manual":{"unverified":"deliver","cancelled":"cancelled"},"tools":[{"tool":"mcp__monkeyai-canvas__design_jury_submit","field":"passed","equals":"true","target":"next-image"},{"tool":"mcp__monkeyai-canvas__design_jury_submit","field":"passed","equals":"false","target":"next-image"}]}
+        },
+        {
+          "id": "next-image",
+          "description": "继续未完成图片或汇总交付",
+          "instructions": "记录当前交付项的节点、真实预览、实际评审轮次、Host 通过状态和未解决问题。尚有用户要求且未完成的图片时选择下一项进入 create-artifact，每项以 round=1 开启独立周期；已完成项不重做。全部处理完毕后进入 deliver。",
+          "write_policy": "image-observe",
+          "transitions": {"manual":{"more":"create-artifact","complete":"deliver","cancelled":"cancelled"}}
+        },
+        {
+          "id": "deliver",
+          "description": "交付图片、可编辑源稿及真实验证状态",
+          "instructions": "按交付项清单报告真实产物名称、节点、源文件、预览、编辑范围、Host 评审结果和遗留问题。flat 只承诺整图及容器操作；layered 有文字时保留独立底图、透明文字层和真实合成预览；无文字时保留实际图片层。flat 素材合成也必须交付实际合成图片，不只交付底图；记录实际采用的素材与改编版本，不删除源层。不承诺矢量化恢复原始图层。未评审、预览失败、未通过或有缺项时明确说明，不以文件生成成功代替质量通过。用户之后提出拆层、文字重建、矢量化或新任务时按其请求处理，不预先强制执行。",
+          "write_policy": "image-observe",
+          "transitions": {"manual":{"completed":"completed","cancelled":"cancelled"}}
+        }
+      ]
+    },
+    {
+      "id": "image",
+      "description": "没有内置专项技能的 Banner、品牌图、封面等图片兜底；按需补方法，保留主体确认和完整评审。",
+      "steps": [
+        {
+          "id": "understand",
+          "description": "理解需求并确认整图或可编辑交付",
+          "skills": ["design-discovery"],
+          "instructions": "从当前请求提取真实产物名称、用途、受众、尺寸/比例、文案、品牌、数量和必须保留项，建立交付项清单，默认一张。比例提问前必须调用 media_get_image_model，按当前会话所选模型的 image_config 构造比例选项；画质已确定时按 allowed_aspect_ratios 收窄，切换模型后重新查询，不从网页或场景惯例推断支持比例。使用场景与生成比例分开确认，已有比例先校验，不固定追加比例问题。未明确交付方式时，必须用 AskUserQuestion 问一次「这次生成可编辑图，还是整图生成？」；已明确或本次作品已有确认结果时直接沿用，不重复询问，不把未提编辑理解为不需要编辑。明确不需要编辑层或只要整图时选 flat；需要编辑文字或独立素材时选 layered，不因海报名称强制分层。记录模式和依据，不静默降级。交付方式与联网要求同时保留：flat 且用户明确禁止联网时用 outcome=flat_offline；允许联网的 flat 用 outcome=flat；layered 且用户明确禁止联网时用 outcome=offline；其他 layered 用 ready。禁止联网时在 evidence 记录用户原话，不因离线丢失已确认的交付方式。其他问题只问会实质改变结果的缺口，不固定追加问卷。当前步骤技能由 Workflow 自动加载，不在 understand 或 resolve-subject 提前调用 Skill；进入制作步骤后再使用自动提供的方法，不把 Skill 与 complete_step 并行调用。后续局部修改沿用已确认的主体、交付方式、参考和设计方法，不重新开展发现或规划。",
+          "write_policy": "image-observe",
+          "transitions": {"manual":{"ready":"resolve-subject","cancelled":"cancelled","flat":"resolve-subject","offline":"resolve-subject","flat_offline":"resolve-subject"}}
+        },
+        {
+          "id": "resolve-subject",
+          "description": "确认陌生或歧义主题的真实身份",
+          "skills": ["design-discovery"],
+          "instructions": "先判断主题是否包含用户未解释的缩写、专有名词、产品名、组织名或新近概念。没有此类实体时直接推进。用户明确禁止联网（understand 已记录 offline 或 flat_offline）时，不调用任何网页工具，只按用户提供的材料确认主体；材料足以唯一指定实体时用 ready 继续，仍有歧义或缺少必要资料时立即调用 AskUserQuestion 索取品牌全称、所属领域或可读资料，并停留在本步骤等待回答，不猜测、不做占位图片。允许联网且存在此类实体时，在任何画布读取、节点创建、媒体调用、图片生成或文案撰写之前完成消歧：用 browser_research 配合精确词、大小写变体、用户语境限定词和可能类别做多组检索，面板关闭时默认后台执行；浏览器界面只由用户在客户端控制，Agent 没有可见性参数或面板控制工具；一次失败、无结果或单条搜索摘要不算完成。搜索摘要只用于发现候选，必须用 browser_builtin_open 读取相关可信来源正文，不改变用户最新的打开或收起状态，逐一核对候选的名称、类别、用途和语境。消歧门槛是候选唯一，不是某一候选有多个来源支持：只要仍有两个或以上合理实体符合用户原话，且用户上下文没有唯一指定其中一个，就必须立即调用 AskUserQuestion，列出候选名称与类别，请用户选择或补充全称、所属领域、链接/资料，并停留在本步骤等待回答；不得以来源数量、搜索排名、新旧或热度替用户选择，不得先做占位图片。仅当用户原话/材料已唯一指定实体，或可信正文证明所有表面候选其实是同一实体时，才可继续；提交 ready 及进入生图阶段时保持用户选择的浏览器状态，Agent 不得展开或收起浏览器界面。",
+          "write_policy": "image-observe",
+          "transitions": {"manual":{"ready":"create-artifact","cancelled":"cancelled"}}
+        },
+        {
+          "id": "create-artifact",
+          "description": "按需规划、制作并提交当前图片",
+          "skills": ["image-production","image-design"],
+          "ignored_skill_receipts": ["html-design","design-refine"],
+          "allow_additional_skills": true,
+          "instructions": "沿用已确认的主体与交付方式，为当前交付项选择方法并按自动提供的 image-production 制作。flat 在主体与交付已明确后直接生成或编辑整图，不查找或适配外部技能，不创建文字层；完整目标提示词原样保留，不擅自加无文字等限制。layered 先采用明确匹配的现有方法；缺少方法时按 image-design 实际 SkillSearch，必要时网页搜索 skill 并读原始正文，产品资料搜索不能代替技能发现。无法采用方法时，以 method_unavailable 记录真实限制，workflow 将核对实际查找，声明本身不能代替调用。HTML 只在需要编辑真实文字时按需加载 html-design；参考技能只在用户提供参考且要求采用时加载。每个制作阶段最多一次文生图请求；成功后复用文件，导入失败不重新生成，失败或提交状态不明不自动重交付费请求。按 image-production 复用已有容器和实际素材，确认提交后立即用 committed 进入评审；本阶段不得提交 design_jury_submit。工具失败时保留已有结果，用 unverified 如实交付，不虚构路径、成功或取消。",
+          "write_policy": "image-produce",
+          "tool_limits": {"mcp__monkeyai-media__media_generate_image":1},
+          "transitions": {"manual":{"unverified":"deliver","committed":"review-round-1","cancelled":"cancelled","method_unavailable":"create-artifact"}},
+          "tool_prerequisites": {"mcp__monkeyai-media__media_generate_image":[["outcome:understand:flat"],["outcome:understand:flat_offline"],["Skill"],["SkillSearch","mcp__monkeyai_browser__browser_research","mcp__monkeyai_browser__browser_builtin_open"],["outcome:create-artifact:method_unavailable"]],"mcp__monkeyai-media__media_edit_image":[["outcome:understand:flat"],["outcome:understand:flat_offline"],["Skill"],["SkillSearch","mcp__monkeyai_browser__browser_research","mcp__monkeyai_browser__browser_builtin_open"],["outcome:create-artifact:method_unavailable"]],"mcp__monkeyai-canvas__canvas_create_image":[["outcome:understand:flat"],["outcome:understand:flat_offline"],["Skill"],["SkillSearch","mcp__monkeyai_browser__browser_research","mcp__monkeyai_browser__browser_builtin_open"],["outcome:create-artifact:method_unavailable"]],"mcp__monkeyai-canvas__canvas_create_html":[["outcome:understand:flat"],["outcome:understand:flat_offline"],["Skill"],["SkillSearch","mcp__monkeyai_browser__browser_research","mcp__monkeyai_browser__browser_builtin_open"],["outcome:create-artifact:method_unavailable"]],"mcp__monkeyai-canvas__canvas_commit_html":[["outcome:understand:flat"],["outcome:understand:flat_offline"],["Skill"],["SkillSearch","mcp__monkeyai_browser__browser_research","mcp__monkeyai_browser__browser_builtin_open"],["outcome:create-artifact:method_unavailable"]]},
+          "outcome_prerequisites": {"committed":[["outcome:understand:flat"],["outcome:understand:flat_offline"],["Skill"],["SkillSearch","mcp__monkeyai_browser__browser_research","mcp__monkeyai_browser__browser_builtin_open"],["outcome:create-artifact:method_unavailable"]],"method_unavailable":[["SkillSearch","attempt:mcp__monkeyai_browser__browser_research"],["SkillSearch","unavailable:mcp__monkeyai_browser__browser_research"],["outcome:understand:offline","SkillSearch"]]}
+        },
+        {
+          "id": "review-round-1",
+          "description": "复用设计评审检查第 1 轮真实图片",
+          "skills": ["design-review"],
+          "instructions": "按实际采用的专项方法核对适用的质量标准，不要求未采用或无法支持的技巧。按 design-review 的图片预览协议取得并读取当前版本真实预览，再调用 design_jury_submit 提交 round=1。flat 单图只传图片 node_id；flat 多素材合成以主图片为 node_id，通过 include_node_ids 包含其他实际素材；layered 以文字层为 node_id，没有文字层时用主图片，并通过 include_node_ids 包含实际底图及其他参与合成的图片。多素材用 layout_mode=current 保留各自位置与尺寸，不用 align 拉满所有层。根据真实产物名称、模式、用户要求和已采用的专项知识检查，不把网页交互要求套到静态图，不要求未采用的技巧出现。Host passed=true 才通过，通过即结束当前交付项的评审，不为凑足三轮继续修改或评分；Host 结果会自动推进 Workflow，按返回步骤继续，不再手动补报 passed/revise/limit_reached。只在本评审步骤提交当轮评分，不修改产物或重新生图；未通过时才进入对应修正步骤。工具不可用或预览读取失败时记录原因并用 unverified 交付实际已有成果，不伪称通过。",
+          "write_policy": "image-review",
+          "unavailable_target": "deliver",
+          "transitions": {"manual":{"unverified":"deliver","cancelled":"cancelled"},"tools":[{"tool":"mcp__monkeyai-canvas__design_jury_submit","field":"passed","equals":"true","target":"next-image"},{"tool":"mcp__monkeyai-canvas__design_jury_submit","field":"passed","equals":"false","target":"revise-1"}]}
+        },
+        {
+          "id": "revise-1",
+          "description": "按失败对象执行第 1 次局部修正",
+          "skills": ["design-refine","image-production"],
+          "allow_additional_skills": true,
+          "instructions": "当前交付项每个制作/修正阶段最多提交一次文生图请求；获得首个可用版本后复用真实文件完成导入与排版，立即以 committed 进入正式评审，不在评审前反复换提示词抽卡。请求失败或提交状态不明时不自行重复付费生成，记录真实限制并以 unverified 交付实际已有结果；不能把失败写成取消或成功。不得在制作/修正阶段提交 design_jury_submit，更不能先评审再补制作记录。先修 must-fix，并保持允许修改/必须保留范围。文字对象的字形、旋转、层级、对比度和留白问题只修改已有 HTML/CSS 文字层并重新 canvas_commit_html；独立品牌图片的位置、尺寸和层级用 canvas_update_node 调整，不重生素材。吉祥物形态、主体或背景失败才使用当前实际可用的图片编辑能力，必要时生成新版本，不覆盖原图，不用随机整图重生成代替局部修复。flat 内的文字并非真实文字层，不能谎称直接改字；保持已确认的 flat 交付，优先局部图片编辑，能力不足时说明限制，只有用户明确改变编辑要求才重建文字层。不能取消流程或重开评审周期规避失败。",
+          "write_policy": "image-produce",
+          "tool_limits": {"mcp__monkeyai-media__media_generate_image":1},
+          "transitions": {"manual":{"unverified":"deliver","committed":"review-round-2","cancelled":"cancelled"}}
+        },
+        {
+          "id": "review-round-2",
+          "description": "复用设计评审检查第 2 轮真实图片",
+          "skills": ["design-review"],
+          "instructions": "按实际采用的专项方法核对适用的质量标准，不要求未采用或无法支持的技巧。按 design-review 的图片预览协议取得并读取当前版本真实预览，再调用 design_jury_submit 提交 round=2。flat 单图只传图片 node_id；flat 多素材合成以主图片为 node_id，通过 include_node_ids 包含其他实际素材；layered 以文字层为 node_id，没有文字层时用主图片，并通过 include_node_ids 包含实际底图及其他参与合成的图片。多素材用 layout_mode=current 保留各自位置与尺寸，不用 align 拉满所有层。根据真实产物名称、模式、用户要求和已采用的专项知识检查，不把网页交互要求套到静态图，不要求未采用的技巧出现。Host passed=true 才通过，通过即结束当前交付项的评审，不为凑足三轮继续修改或评分；Host 结果会自动推进 Workflow，按返回步骤继续，不再手动补报 passed/revise/limit_reached。只在本评审步骤提交当轮评分，不修改产物或重新生图；未通过时才进入对应修正步骤。工具不可用或预览读取失败时记录原因并用 unverified 交付实际已有成果，不伪称通过。",
+          "write_policy": "image-review",
+          "unavailable_target": "deliver",
+          "transitions": {"manual":{"unverified":"deliver","cancelled":"cancelled"},"tools":[{"tool":"mcp__monkeyai-canvas__design_jury_submit","field":"passed","equals":"true","target":"next-image"},{"tool":"mcp__monkeyai-canvas__design_jury_submit","field":"passed","equals":"false","target":"revise-2"}]}
+        },
+        {
+          "id": "revise-2",
+          "description": "按失败对象执行第 2 次局部修正",
+          "skills": ["design-refine","image-production"],
+          "allow_additional_skills": true,
+          "instructions": "当前交付项每个制作/修正阶段最多提交一次文生图请求；获得首个可用版本后复用真实文件完成导入与排版，立即以 committed 进入正式评审，不在评审前反复换提示词抽卡。请求失败或提交状态不明时不自行重复付费生成，记录真实限制并以 unverified 交付实际已有结果；不能把失败写成取消或成功。不得在制作/修正阶段提交 design_jury_submit，更不能先评审再补制作记录。先修 must-fix，并保持允许修改/必须保留范围。文字对象的字形、旋转、层级、对比度和留白问题只修改已有 HTML/CSS 文字层并重新 canvas_commit_html；独立品牌图片的位置、尺寸和层级用 canvas_update_node 调整，不重生素材。吉祥物形态、主体或背景失败才使用当前实际可用的图片编辑能力，必要时生成新版本，不覆盖原图，不用随机整图重生成代替局部修复。flat 内的文字并非真实文字层，不能谎称直接改字；保持已确认的 flat 交付，优先局部图片编辑，能力不足时说明限制，只有用户明确改变编辑要求才重建文字层。不能取消流程或重开评审周期规避失败。",
+          "write_policy": "image-produce",
+          "tool_limits": {"mcp__monkeyai-media__media_generate_image":1},
+          "transitions": {"manual":{"unverified":"deliver","committed":"review-round-3","cancelled":"cancelled"}}
+        },
+        {
+          "id": "review-round-3",
+          "description": "复用设计评审检查第 3 轮真实图片",
+          "skills": ["design-review"],
+          "instructions": "按实际采用的专项方法核对适用的质量标准，不要求未采用或无法支持的技巧。按 design-review 的图片预览协议取得并读取当前版本真实预览，再调用 design_jury_submit 提交 round=3。flat 单图只传图片 node_id；flat 多素材合成以主图片为 node_id，通过 include_node_ids 包含其他实际素材；layered 以文字层为 node_id，没有文字层时用主图片，并通过 include_node_ids 包含实际底图及其他参与合成的图片。多素材用 layout_mode=current 保留各自位置与尺寸，不用 align 拉满所有层。根据真实产物名称、模式、用户要求和已采用的专项知识检查，不把网页交互要求套到静态图，不要求未采用的技巧出现。Host passed=true 才通过，通过即结束当前交付项的评审，不为凑足三轮继续修改或评分；Host 结果会自动推进 Workflow，按返回步骤继续，不再手动补报 passed/revise/limit_reached。只在本评审步骤提交当轮评分，不修改产物或重新生图；未通过时才进入对应修正步骤。工具不可用或预览读取失败时记录原因并用 unverified 交付实际已有成果，不伪称通过。第三轮未通过时停止循环，记录剩余问题，不重开周期规避上限。",
+          "write_policy": "image-review",
+          "unavailable_target": "deliver",
+          "transitions": {"manual":{"unverified":"deliver","cancelled":"cancelled"},"tools":[{"tool":"mcp__monkeyai-canvas__design_jury_submit","field":"passed","equals":"true","target":"next-image"},{"tool":"mcp__monkeyai-canvas__design_jury_submit","field":"passed","equals":"false","target":"next-image"}]}
+        },
+        {
+          "id": "next-image",
+          "description": "继续未完成图片或汇总交付",
+          "instructions": "记录当前交付项的节点、真实预览、实际评审轮次、Host 通过状态和未解决问题。尚有用户要求且未完成的图片时选择下一项进入 create-artifact，每项以 round=1 开启独立周期；已完成项不重做。全部处理完毕后进入 deliver。",
+          "write_policy": "image-observe",
+          "transitions": {"manual":{"more":"create-artifact","complete":"deliver","cancelled":"cancelled"}}
+        },
+        {
+          "id": "deliver",
+          "description": "交付图片、可编辑源稿及真实验证状态",
+          "instructions": "按交付项清单报告真实产物名称、节点、源文件、预览、编辑范围、Host 评审结果和遗留问题。flat 只承诺整图及容器操作；layered 有文字时保留独立底图、透明文字层和真实合成预览；无文字时保留实际图片层。flat 素材合成也必须交付实际合成图片，不只交付底图；记录实际采用的素材与改编版本，不删除源层。不承诺矢量化恢复原始图层。未评审、预览失败、未通过或有缺项时明确说明，不以文件生成成功代替质量通过。用户之后提出拆层、文字重建、矢量化或新任务时按其请求处理，不预先强制执行。",
+          "write_policy": "image-observe",
+          "transitions": {"manual":{"completed":"completed","cancelled":"cancelled"}}
         }
       ]
     },
@@ -411,127 +594,13 @@
       ]
     },
     {
-      "id": "poster",
-      "description": "创建以一句核心表达驱动、由无字底图和真实文字分层组成的海报，并按最多三轮评审契约收敛。",
-      "steps": [
-        {
-          "id": "understand",
-          "description": "把用户需求压缩为一句核心表达",
-          "skills": ["design-discovery", "poster-design"],
-          "instructions": "从已有描述中整理受众、感受、记忆、行动和必须内容，形成一句内部核心表达；它不是最终标题。只有会改变表达、尺寸、内容或品牌约束的缺口才提问。此处的‘信息足够’还要求海报主题身份明确；不得根据缩写或陌生专名自行补全含义。",
-          "write_policy": "observe",
-          "transitions": {"manual": {"ready": "resolve-subject", "cancelled": "cancelled"}}
-        },
-        {
-          "id": "resolve-subject",
-          "description": "确认陌生或歧义主题的真实身份",
-          "skills": ["design-discovery", "poster-design"],
-          "instructions": "先判断主题是否包含用户未解释的缩写、专有名词、产品名、组织名或新近概念。没有此类实体时直接推进。存在时，在任何画布读取、节点创建、媒体调用、图片生成或文案撰写之前完成消歧：用 browser_research 配合精确词、大小写变体、用户语境限定词和可能类别做多组检索，面板关闭时默认后台执行；浏览器界面只由用户在客户端控制，Agent 没有可见性参数或面板控制工具；一次失败、无结果或单条搜索摘要不算完成。搜索摘要只用于发现候选，必须用 browser_builtin_open 读取相关可信来源正文，不改变用户最新的打开或收起状态，逐一核对候选的名称、类别、用途和语境。消歧门槛是候选唯一，不是某一候选有多个来源支持：只要仍有两个或以上合理实体符合用户原话，且用户上下文没有唯一指定其中一个，就必须立即调用 AskUserQuestion，列出候选名称与类别，请用户选择或补充全称、所属领域、链接/资料，并停留在本步骤等待回答；不得以来源数量、搜索排名、新旧或热度替用户选择，不得先做占位海报。仅当用户原话/材料已唯一指定实体，或可信正文证明所有表面候选其实是同一实体时，才可继续；提交 ready 及进入生图阶段时保持用户选择的浏览器状态，Agent 不得展开或收起浏览器界面。",
-          "write_policy": "observe",
-          "transitions": {"manual": {"ready": "inspect-canvas", "cancelled": "cancelled"}}
-        },
-        {
-          "id": "inspect-canvas",
-          "description": "读取当前画布并确定海报节点边界",
-          "instructions": "调用 canvas_get_document 识别现有节点和放置约束；仅在用户指代当前对象时调用 canvas_get_selection。不得读取后直接改写 canvas.json。",
-          "write_policy": "observe",
-          "transitions": {"manual": {"ready": "visual-proposition", "cancelled": "cancelled"}}
-        },
-        {
-          "id": "visual-proposition",
-          "description": "建立可通过无字检查的视觉命题",
-          "skills": ["poster-design", "visual-direction", "craft-color", "craft-anti-ai-slop"],
-          "instructions": "在生成前说明遮住全部文字后，画面如何表达核心命题。锁定主角、动作或关系、场景、情绪和视觉转折；无字检查必须成立，图像不是与任务无关的漂亮背景。标题可以醒目，但不能因此省略独立图片底图或改做纯文字海报。",
-          "write_policy": "observe",
-          "transitions": {"manual": {"ready": "layout-plan", "cancelled": "cancelled"}}
-        },
-        {
-          "id": "layout-plan",
-          "description": "先确定版式、信息层级与留白",
-          "skills": ["poster-design", "craft-typography", "craft-color"],
-          "instructions": "在生成前确定比例、主体区、标题区、辅助信息区、品牌/行动区、裁切安全区和有意留白，只选一个主导版式结构。记录真实文案及优先级、文字区域、主体避让和分层方式，不虚构缺失事实。先读 poster-design 的 references/builtin-fonts.md，按主题、品牌、语言和实际标题选择主标题内置字族，辅助信息优先可读；记录精确 font-family 和字形依据，可以用常规字体，不是每张强行使用艺术字体。仅在内容适合时参考 poster-design 的可选文字排布技巧，补充文字对象、尺度或方向；可完全不使用，不要求选一个主导手法。文字旋转、字号对比、局部强调、承托色块和框线在 HTML/CSS 中实现，不为套手法改变底图构图。不允许纯文字海报。",
-          "write_policy": "observe",
-          "transitions": {"manual": {"ready": "create-artifact", "cancelled": "cancelled"}}
-        },
-        {
-          "id": "create-artifact",
-          "description": "创建独立底图与透明文字组件",
-          "instructions": "调用 media_generate_image 前保持用户选择的浏览器状态，Agent 不得展开或收起浏览器界面，也不得强制切回画布。依据视觉命题和版式计划调用 media_generate_image，只生成无文字、无字形、无 Logo、无水印的底图并保留规划留白；将成功返回的 source_path 原样交给 canvas_create_image，按目标位置和尺寸创建独立底图并保存 node.id。随后在相同位置和尺寸调用 canvas_create_html，设置 pass_through=true，保存透明文字层 node.id 与 artifact_path。新建节点分别命名为主题·底图和主题·文字层。用户指代已选 HTML 容器时复用其 node.id 与 artifact_path，改用 canvas_update_node 原位设置 passThrough=true 并对齐底图，不另建 HTML。不允许省略图片底图。",
-          "write_policy": "canvas-product",
-          "transitions": {"manual": {"html_created": "build-poster", "cancelled": "cancelled"}}
-        },
-        {
-          "id": "build-poster",
-          "description": "生成无字底图并完成真实文字排版",
-          "skills": ["poster-design", "html-design", "craft-typography", "craft-color", "craft-anti-ai-slop"],
-          "instructions": "只在 Host 分配的 Artifact 内用 HTML/CSS 分层排版真实标题、必要事实、行动和品牌元素。在真实 HTML 中分别落实 layout-plan 的主标题和辅助信息精确 font-family，中文不用仅拉丁文字体代替，换字体后重排断行、字号和字距。按文字区域和信息层级，适合时才选择性使用标题旋转、字号对比、局部色彩强调、承托色块或框线；不要求每张使用，不为加效果重新生成已经成立的底图。根背景必须透明，不得引用底图 source_path，不得调用 canvas_add_artifact_asset 复制底图，不用满版色块遮住底图，不把文字烘焙进图片。准确拼写、必要事实可读性与对比度不降低。媒体 Provider 不可用且没有可用底图时说明限制并停止，不交付纯文字替代品。执行先删再排，保留必要的承托色块与组织框线。",
-          "write_policy": "canvas-product",
-          "transitions": {"manual": {"ready": "commit-node", "cancelled": "cancelled"}}
-        },
-        {
-          "id": "commit-node",
-          "description": "提交分层海报节点",
-          "instructions": "调用 canvas_commit_html，并确认 Host 接受提交；复核底图为独立 image 节点、HTML 为 passThrough=true 的透明真实文字层且未内嵌底图、所有文字可编辑、两节点位置尺寸对齐。必要时用 canvas_update_node 调整层级，使文字层位于底图之上。缺少任一层不得交付，不得虚构提交成功。",
-          "write_policy": "canvas-product",
-          "transitions": {"manual": {"committed": "review-round-1", "cancelled": "cancelled"}}
-        },
-        {
-          "id": "review-round-1",
-          "description": "执行第一轮海报专项五视角评审",
-          "skills": ["poster-design", "design-review", "craft-typography", "craft-color", "craft-anti-ai-slop"],
-          "instructions": "以 HTML 文字层的 node.id 作为 node_id 调用 canvas_capture_preview，通过 include_node_ids 包含独立底图及实际参与合成的其他图片节点，获取真实合成截图。宿主会加载实际使用的内置字体并核对原文本节点字形来源；加载、缺字回退或核验失败时先修正，不能声称已生效。必须读取截图确认主标题字形与主题相符、辅助信息在目标尺寸可读，不以使用艺术字体加分。除固定五视角外检查三秒表达、无字表达、读取顺序、减法、文字真实性、留白与裁切安全；按 poster-design 检查缩略层级及目标尺寸可读性。只评估实际采用的文字排布技巧是否改善画面，不要求未采用的技巧出现；旋转后不能越界或压住主体，不以装饰数量评分。再调用 design_jury_submit 提交 round=1，Host passed=true 才通过。",
-          "write_policy": "observe",
-          "transitions": {"manual": {"passed": "deliver", "revise": "revise-1", "cancelled": "cancelled"}}
-        },
-        {
-          "id": "revise-1",
-          "description": "按失败层修复第一轮问题",
-          "skills": ["poster-design", "design-refine", "html-design"],
-          "instructions": "先修 must-fix。表达、主体或关键氛围失败才重新生成无字底图，并用新的独立 canvas_create_image 节点替换旧底图；旋转、层级、文字、对比度和文字留白问题只修改透明 HTML/CSS 文字层。图像侵占文字预留区域且无法通过排版容纳必要信息时才修正底图，不缩小必要信息补救；无改善的文字效果应撤回，不追加更多装饰。执行先删再排，修改文字层后重新 canvas_commit_html。",
-          "write_policy": "canvas-product",
-          "transitions": {"manual": {"committed": "review-round-2", "cancelled": "cancelled"}}
-        },
-        {
-          "id": "review-round-2",
-          "description": "执行第二轮海报专项评审",
-          "skills": ["poster-design", "design-review"],
-          "instructions": "再次以文字层为 node_id、独立底图及实际前景图片为 include_node_ids 合成截图，重新核对内置字体的实际渲染、主标题与主题匹配及辅助信息可读性，沿用首轮的文字排布与分层专项标准，不要求未采用的技巧出现，调用 design_jury_submit 提交 round=2。must-fix 未清零或 Host passed=false 时继续修改。",
-          "write_policy": "observe",
-          "transitions": {"manual": {"passed": "deliver", "revise": "revise-2", "cancelled": "cancelled"}}
-        },
-        {
-          "id": "revise-2",
-          "description": "执行第二次且最后一次海报修改",
-          "skills": ["poster-design", "design-refine", "html-design"],
-          "instructions": "修复第二轮剩余 must-fix 与最高影响问题，保持核心表达和节点范围，提交最新 HTML。下一轮达到三轮上限。",
-          "write_policy": "canvas-product",
-          "transitions": {"manual": {"committed": "review-round-3", "cancelled": "cancelled"}}
-        },
-        {
-          "id": "review-round-3",
-          "description": "执行第三轮及最终海报评审",
-          "skills": ["poster-design", "design-review"],
-          "instructions": "再次以文字层为 node_id、独立底图及实际前景图片为 include_node_ids 合成截图，重新核对内置字体的实际渲染、主标题与主题匹配及辅助信息可读性，沿用前两轮的文字排布与分层标准，不要求未采用的技巧出现，调用 design_jury_submit 提交 round=3。Host passed=true 才通过；否则停止循环并交付当前最佳版本，明确 composite、must-fix 与风险。",
-          "write_policy": "observe",
-          "transitions": {"manual": {"passed": "deliver", "limit_reached": "deliver", "cancelled": "cancelled"}}
-        },
-        {
-          "id": "deliver",
-          "description": "交付海报及真实验证状态",
-          "instructions": "报告独立底图 node.id、透明文字层 node.id、合成海报 node.id、核心表达、视觉命题、版式与减法取舍、真实合成预览路径、Jury 轮次、Host composite、通过状态与遗留问题。缺少独立底图、文字层或合成海报时不得声称完成，只声明实际完成内容。",
-          "write_policy": "observe",
-          "transitions": {"manual": {"completed": "completed"}}
-        }
-      ]
-    },
-    {
       "id": "refine",
       "description": "在选中节点范围内做最小有效精修，并按最多三轮评审契约收敛。",
       "steps": [
         {
           "id": "inspect-selection",
           "description": "读取画布并确认目标节点",
-          "instructions": "调用 canvas_get_document 和 canvas_get_selection，以用户真实选区确认唯一修改范围。选区为空或目标不明确时停止并澄清；不得波及其他节点。",
+          "instructions": "调用 canvas_get_document 和 canvas_get_selection，以用户真实选区确认唯一修改范围。选区为空或目标不明确时停止并澄清；不得波及其他节点。 分层图片还需从真实节点关系确认参与合成的底图与文字层，记录其标识用于预览，不把邻近图片猜作底图；若用户要修改整图内部元素，先记录具体对象与保留范围。",
           "write_policy": "observe",
           "transitions": {"manual": {"ready": "scope", "cancelled": "cancelled"}}
         },
@@ -539,15 +608,15 @@
           "id": "scope",
           "description": "定义最小有效修改和不可变项",
           "skills": ["design-discovery", "design-refine"],
-          "instructions": "将用户目标转成可验证的局部修改，记录必须保留的品牌、内容、结构和其他节点。仅评价不好看或没有科技感不等于要求全面重做，优先在当前范围内修正。当前处于 refine route 时，仅当用户明确要求新方向或全面重做时，先调用 Workflow 的 action=cancel，并在 evidence 记录用户原话；确认成功后用 Skill 重新加载 canvas-workflow，再调用 Workflow 的 action=select_route，海报选择 poster，其他设计选择 create，在同一轮继续。不得用 complete_step 的 cancelled outcome 切换 route；不得因工具失败或评审未通过自行退出来绕过门禁。退出不删除已有产物，不要求新建会话。",
+          "instructions": "将用户目标转成可验证的局部修改，记录必须保留的品牌、内容、结构和其他节点。仅评价不好看或没有科技感不等于要求全面重做，优先在当前范围内修正。当前处于 refine route 时，仅当用户明确要求新方向或全面重做时，先调用 Workflow 的 action=cancel，并在 evidence 记录用户原话；确认成功后用 Skill 重新加载 canvas-workflow，再调用 Workflow 的 action=select_route，图片兜底选择 image，海报选择 poster，贺卡选择 greeting-card，网页原型选择 create，在同一轮继续。不得用 complete_step 的 cancelled outcome 切换 route；不得因工具失败或评审未通过自行退出来绕过门禁。退出不删除已有产物，不要求新建会话。",
           "write_policy": "observe",
           "transitions": {"manual": {"ready": "patch-content", "cancelled": "cancelled"}}
         },
         {
           "id": "patch-content",
           "description": "对目标节点应用最小补丁",
-          "skills": ["design-refine", "html-design", "image-design", "poster-design", "craft-typography", "craft-color", "craft-anti-ai-slop", "craft-accessibility-baseline", "craft-state-coverage"],
-          "instructions": "仅修改目标节点。HTML 只写其 Host 分配 Artifact；画布级属性用 canvas_update_node；图片按 canvas_create_image 能力创建替代版本。canvas_delete_node 仅用于用户明确要求的删除。",
+          "skills": ["design-refine", "html-design", "image-production", "craft-typography", "craft-color", "craft-anti-ai-slop", "craft-accessibility-baseline", "craft-state-coverage"],
+          "instructions": "仅修改目标节点。HTML 只写其 Host 分配 Artifact；画布级属性用 canvas_update_node；图片按 canvas_create_image 能力创建替代版本。canvas_delete_node 仅用于用户明确要求的删除。 图片修改按 image-production 区分文字层、整图文字重建、局部图片编辑与按需矢量化，核对当前工具能力，保留源图；不因首轮海报类型强制创建图层，也不把矢量路径当作语义对象。",
           "write_policy": "canvas-product",
           "transitions": {"manual": {"ready": "commit-node", "cancelled": "cancelled"}}
         },
@@ -562,7 +631,7 @@
           "id": "review-round-1",
           "description": "执行第一轮范围聚焦的五视角评审",
           "skills": ["design-review"],
-          "instructions": "调用 canvas_capture_preview 获取真实截图，用固定五视角检查目标改善和范围回归，再调用 design_jury_submit 提交 round=1。只按 Host passed 决定通过或修改。",
+          "instructions": "调用 canvas_capture_preview 获取真实截图，用固定五视角检查目标改善和范围回归，再调用 design_jury_submit 提交 round=1。只按 Host passed 决定通过或修改。 按 design-review 适配实际产物：整图只传图片 node_id，分层图片以文字层为 node_id 并通过 include_node_ids 包含已确认的独立底图；网页原型不传 include_node_ids。",
           "write_policy": "observe",
           "transitions": {"manual": {"passed": "deliver", "revise": "revise-1", "cancelled": "cancelled"}}
         },
@@ -578,7 +647,7 @@
           "id": "review-round-2",
           "description": "执行第二轮范围聚焦的五视角评审",
           "skills": ["design-review"],
-          "instructions": "对最新版本重新截图并调用 design_jury_submit 提交 round=2；must-fix 阻塞通过。",
+          "instructions": "对最新版本重新截图并调用 design_jury_submit 提交 round=2；must-fix 阻塞通过。 按 design-review 适配实际产物：整图只传图片 node_id，分层图片以文字层为 node_id 并通过 include_node_ids 包含已确认的独立底图；网页原型不传 include_node_ids。",
           "write_policy": "observe",
           "transitions": {"manual": {"passed": "deliver", "revise": "revise-2", "cancelled": "cancelled"}}
         },
@@ -594,7 +663,7 @@
           "id": "review-round-3",
           "description": "执行第三轮及最终范围评审",
           "skills": ["design-review"],
-          "instructions": "第三轮重新截图并调用 design_jury_submit 提交 round=3；Host passed=false 时保留最佳版本并如实报告剩余问题，不开启第四轮。",
+          "instructions": "第三轮重新截图并调用 design_jury_submit 提交 round=3；Host passed=false 时保留最佳版本并如实报告剩余问题，不开启第四轮。 按 design-review 适配实际产物：整图只传图片 node_id，分层图片以文字层为 node_id 并通过 include_node_ids 包含已确认的独立底图；网页原型不传 include_node_ids。",
           "write_policy": "observe",
           "transitions": {"manual": {"passed": "deliver", "limit_reached": "deliver", "cancelled": "cancelled"}}
         },

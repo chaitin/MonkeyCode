@@ -12,4 +12,4 @@
 8. **交付真实性**：只声明实际完成和实际验证的内容。未获得真实渲染预览时必须明确说明，不得把源码检查冒充视觉验证。
 9. **任务走查**：网页原型交付前按主要用户路径连续操作；多页必须验证跳转、跨页数据/选中状态、返回与恢复。例如“列表 → 详情 → 填表 → 提交 → 查看结果”，不能用逐页截图代替。适用状态必须有可触发用例和实际结果；未测项明确记录，核心路径失败阻塞通过。
 
-Design Jury 的通过契约为 Host 计算的综合分 `>= 8/10` 且没有开放的 must-fix；最多三轮。每轮必须先调用 `canvas_capture_preview` 生成真实截图，再调用 `design_jury_submit`。直接图片生成（`initialArtifactType=image`）不走 Design Jury，以图片节点创建成功为准。
+Design Jury 的通过契约为 Host 计算的综合分 `>= 8/10` 且没有开放的 must-fix；最多三轮。每轮必须先调用 `canvas_capture_preview` 生成真实截图，再调用 `design_jury_submit`。普通图片、Banner、海报、封面和参考图制作共用 design-review；不因 initialArtifactType=image 跳过评审。只有用户明确要求跳过设计流程/评审的快速生图不走 Design Jury，仍不得把创建成功称为质量通过。

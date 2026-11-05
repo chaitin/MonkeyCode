@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 真实消息分组、工具摘要，以及隔离 Hook 状态的 AssistantMessage。
- * [OUTPUT]: 验证纯思考与混合思考均使用 18px Y 形灯丝矢量灯泡、思考默认不展示内容、运行中与历史均可点击展开全文、工具活动可随时收起且更新不重开，以及程序批次优先操作说明、单操作直接显示对象、多操作批次默认收起且点击后才显示子步骤；执行箭头位于完整标题后，不展示冗余状态文字，超过一项时在标题后在同一行的文字右下角以小号数字显示数量；操作图标区分真实工具类型与批次子操作，失败保留警告；通用工具行按图标、工具调用、工具原名展示且不附参数；读取和写入行仅展示文件名且保留路径提示与原文件导航，单操作批次不重复标题、合并唯一技术详情并保留完整调用记录和导航；有无导航回调均优先保留说明，文件与网址独立导航并保留来源和详情。
- * [POS]: 会话执行过程的组件回归，不连接运行时或执行工具。
+ * [OUTPUT]: 验证纯思考与混合思考均使用 18px Y 形灯丝矢量灯泡、思考默认不展示内容、运行中与历史均可点击展开全文、工具活动可随时收起且更新不重开，工作流标题使用真实名称且缺失时回退通用标签，以及程序批次优先操作说明、单操作直接显示对象、多操作批次默认收起且点击后才显示子步骤；执行箭头位于完整标题后，不展示冗余状态文字，执行过程总览与步骤标题均不显示操作次数角标；操作图标区分真实工具类型与批次子操作，失败保留警告；通用工具行按图标、工具调用、工具原名展示且不附参数；读取和写入行仅展示文件名且保留路径提示与原文件导航，单操作批次不重复标题、合并唯一技术详情并保留完整调用记录和导航；有无导航回调均优先保留说明，文件与网址独立导航并保留来源和详情。
+ * [POS]: 会话执行过程的组件回归，压缩信息按原位置展示并保留释放量；不连接运行时或执行工具。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
@@ -112,6 +112,21 @@ function elements(node: any): any[] {
   return [node, ...elements(node.props.children)]
 }
 
+test('assistant messages show compacted-context notices with token counts between prose and activity', () => {
+  const f = fixture()
+  const compact = { type: 'compaction', kind: 'auto', tokensSaved: 168460 }
+  const tree = f.assistant({
+    parts: [{ type: 'text', text: 'Before' }, { type: 'thought', text: 'Plan' }, compact, compact, { type: 'thought', text: 'Continue' }, { type: 'text', text: 'After' }, { type: 'error', reason: 'Failure' }],
+    toolCalls: {}, running: true, streaming: true,
+  })
+  const nodes = elements(tree)
+  assert.deepEqual(nodes.filter(node => node.type === 'Markdown').map(node => node.props.text), ['Before', 'After'])
+  assert.equal(nodes.filter(node => node.type?.name === 'ExecutionTrace').length, 2)
+  assert.equal(nodes.filter(node => node.type === 'ErrorNotice').length, 1)
+  assert.deepEqual(nodes.filter(node => node.type === 'CompactionNotice').map(node => node.props.part.tokensSaved), [168460, 168460])
+  assert.equal(elements(f.assistant({ parts: [compact, compact], toolCalls: {}, running: false, streaming: false })).filter(node => node.type === 'CompactionNotice').length, 2)
+})
+
 test('tool paths stay workspace-relative and redact external host paths', () => {
   assert.equal(presentation.displayPath('/workspace/notes.md', '/workspace'), 'notes.md')
   assert.equal(presentation.displayPath('/Users/alice/Library/Application Support/MonkeyAI/research.md', '/workspace'), 'research.md')
@@ -139,6 +154,36 @@ test('program labels prefer received summaries and never expose source or legacy
   assert.equal(label(nodes), '已检查工具配置')
   assert.equal(nodes.some(node => node.props.className === 'execution-tool-summary'), false)
   assert.equal(nodes.find(node => node.type === 'CollapsibleTrigger').props.title, 'ExecuteCode · 已检查工具配置')
+})
+
+test('workflow steps show the real root name for direct, single-batch and nested calls without duplicate labels', () => {
+  for (const mode of ['direct', 'single', 'nested']) for (const name of ['canvas-workflow', '网页原型工作流', '']) {
+    const f = fixture()
+    const workflow = { id: 'workflow', name: 'Workflow', title: 'Workflow', status: 'completed',
+      input: { action: 'select_route', route: 'poster' },
+      output: name ? '# Workflow: ' + name + '\n\nWorkflow route=poster current_step=brief' : 'No active workflow.',
+      ...(mode !== 'direct' ? { parentToolCallId: 'batch' } : {}),
+    }
+    const toolCalls = mode === 'direct' ? { workflow } : {
+      batch: { id: 'batch', name: 'ExecuteCode', title: 'ExecuteCode', status: 'completed', input: { code: '/* fixture */' }, summary: mode === 'single' && name ? '执行工作流' : undefined },
+      workflow,
+      ...(mode === 'nested' ? { other: { id: 'other', name: 'Read', status: 'completed', parentToolCallId: 'batch', input: { file_path: '/repo/notes.md' } } } : {}),
+    }
+    const tree = f.assistant({ parts: Object.keys(toolCalls).map(toolCallId => ({ type: 'tool_call', toolCallId })),
+      toolCalls, running: true, streaming: true })
+    const trace = elements(tree).find(node => node.type?.name === 'ExecutionTrace')
+    const renderTrace = f.renderer(trace)
+    let step = elements(renderTrace()).find(node => node.type?.name === 'ToolStep')
+    if (mode === 'nested') {
+      f.renderer(step)().props.onOpenChange(true)
+      const parent = elements(renderTrace()).find(node => node.type?.name === 'ToolStep')
+      step = elements(f.renderer(parent)()).find(node => node.type?.name === 'ToolStep' && node.props.call.id === 'workflow')
+    }
+    const nodes = elements(f.renderer(step)())
+    assert.equal(nodes.find(node => node.props.className === 'execution-tool-name').props.children, name || 'tools.actions.workflow', mode)
+    assert.equal(nodes.some(node => node.props.className === 'execution-tool-summary'), false, 'name must not appear twice')
+    assert.ok(nodes.find(node => node.type === 'CollapsibleTrigger'), 'original tool details remain expandable')
+  }
 })
 
 test('tool expansion arrows follow the visible title without redundant status text', () => {
@@ -210,36 +255,30 @@ test('generic tool rows show icon, tool-call label and name without parameter pr
   }
 })
 
-test('operation rows omit status text and show counts only for multiple operations', () => {
-  for (const navigation of [false, true]) {
+test('operation rows omit status text and count badges for any batch size', () => {
+  for (const navigation of [false, true]) for (const name of ['Read', 'mcp__monkey_browser__browser_builtin_open']) {
     for (const count of [0, 1, 2, 3, 10]) {
       const f = fixture()
       const toolCalls = {
         program: { id: 'program', name: 'ExecuteCode', status: 'completed', input: { code: '/* fixture */' } },
         ...Object.fromEntries(Array.from({ length: count }, (_, index) => ['child' + index, {
-          id: 'child' + index, name: 'Read', status: 'completed', parentToolCallId: 'program', input: { file_path: '/workspace/' + index + '.txt' },
+          id: 'child' + index, name, status: 'completed', parentToolCallId: 'program', input: name === 'Read' ? { file_path: '/workspace/' + index + '.txt' } : { url: 'https://example.test/' + index },
         }])),
       }
       const tree = f.assistant({
         cwd: '/workspace', sessionId: 'source-session', running: true, streaming: true,
         parts: Object.keys(toolCalls).map(toolCallId => ({ type: 'tool_call', toolCallId })), toolCalls,
-        ...(navigation ? { onOpenWorkspaceFile: () => {} } : {}),
+        ...(navigation ? { onOpenWorkspaceFile: () => {}, onOpenBrowser: () => {} } : {}),
       })
       const trace = elements(tree).find(node => node.type?.name === 'ExecutionTrace')
       const renderedTrace = f.renderer(trace)()
-      assert.equal(elements(renderedTrace).filter(node => node.props.className === 'execution-summary-count').length, count > 1 ? 1 : 0, '执行过程总览同样不展示单项数量')
+      assert.equal(elements(renderedTrace).filter(node => node.props.className === 'execution-summary-count').length, 0, '执行过程总览不展示操作次数')
       const step = elements(renderedTrace).find(node => node.type?.name === 'ToolStep')
       const nodes = elements(f.renderer(step)())
       assert.equal(nodes.some(node => node.props.className === 'execution-step-status'), false)
-      const countNode = nodes.find(node => node.props.className === 'execution-operation-count')
-      assert.equal(Boolean(countNode), count > 1)
-      if (countNode) {
-        assert.equal(countNode.type, 'span')
-        assert.equal(elements(countNode).find(node => String(node.props['aria-hidden']) === 'true').props.children, count)
-        assert.equal(elements(countNode).find(node => node.props.className === 'sr-only').props.children, 'tools.operationCount')
-        assert.equal(countNode.props.title, 'tools.operationCount')
-        assert.ok(nodes.indexOf(countNode) < nodes.findIndex(node => node.props.className === 'execution-chevron'), '数量跟随标题并位于展开箭头前')
-      }
+      assert.equal(nodes.some(node => node.props.className === 'execution-operation-count'), false, '步骤标题不展示操作次数角标')
+      assert.equal(nodes.some(node => node.props.title === 'tools.operationCount'), false, '不残留数量提示')
+      assert.ok(nodes.find(node => node.props.className === 'execution-chevron'), '展开箭头仍保留')
       const marker = nodes.find(node => node.props.className === 'execution-marker')
       assert.equal(marker.props['data-status'], 'completed')
       assert.equal(marker.props.role, 'img')
@@ -778,38 +817,38 @@ test('failed calls are marked on their own rows, not counted again in the trace 
   assert.equal(elements(heading).some((node) => node.props?.className === 'execution-failed'), false)
 })
 
-test('the batch summary takes the sub-heading slot from the call count, leaving the trace label fixed', () => {
+test('trace headings never show call counts and retain the fixed label, summary and expand arrow', () => {
   const f = fixture()
   const parts = [
     { type: 'tool_call', toolCallId: 'read' },
     { type: 'tool_call', toolCallId: 'grep' },
   ]
   const plain = { read: { id: 'read', name: 'Read', title: 'Read notes', status: 'completed' }, grep: { id: 'grep', name: 'Grep', title: 'Grep', status: 'completed' } }
-  const row = (toolCalls: Record<string, unknown>) => {
+  const row = (toolCalls: Record<string, unknown>, running: boolean) => {
     const block = blocks.groupAssistantParts(parts as any, toolCalls as any)[0]
-    const traceElement = elements(f.assistant({ parts, toolCalls, running: false, streaming: false })).find((node) => typeof node.type === 'function' && node.type.name === 'ExecutionTrace')
+    const traceElement = elements(f.assistant({ parts, toolCalls, running, streaming: running })).find((node) => typeof node.type === 'function' && node.type.name === 'ExecutionTrace')
     const rendered = f.renderer({ type: traceElement.type, props: { ...traceElement.props, block } })()
-    const pick = (className: string) => elements(rendered).find((node) => node.props?.className === className)
+    const heading = elements(rendered).find((node) => node.props?.className === 'execution-summary')
+    const pick = (className: string) => elements(heading).find((node) => node.props?.className === className)
+    assert.equal(JSON.stringify(heading).includes('session.executionCalls'), false, '悬停和辅助阅读文本也不保留次数')
+    assert.ok(pick('execution-chevron'), '保留展开箭头')
     return { label: pick('execution-summary-label'), count: pick('execution-summary-count'), detail: pick('execution-summary-detail') }
   }
-  // 小结没到（或引擎生成失败、开关关掉）时显示固定标签和同行小号数量。
-  const before = row(plain)
-  assert.equal(before.label.props.children.props.children, 'session.executionProcess')
-  assert.equal(before.count.type, 'span')
-  assert.equal(elements(before.count).find(node => String(node.props['aria-hidden']) === 'true').props.children, 2)
-  assert.equal(elements(before.count).find(node => node.props.className === 'sr-only').props.children, 'session.executionCalls')
-  assert.equal(before.count.props.title, 'session.executionCalls')
-  assert.equal(before.detail, undefined)
-  // 小结到了就占掉调用次数那个位置，标签不动；挂 title 供悬停看全文，超长由 CSS 省略
-  const summarised = {
-    read: { ...plain.read, summary: '检查了认证实现' },
-    grep: { ...plain.grep, summary: '检查了认证实现' },
+  for (const running of [true, false]) {
+    const before = row(plain, running)
+    assert.equal(before.label.props.children.props.children, 'session.executionProcess')
+    assert.equal(before.count, undefined, '没有小结时也不显示操作次数')
+    assert.equal(before.detail, undefined)
+    const summarised = {
+      read: { ...plain.read, summary: '检查了认证实现' },
+      grep: { ...plain.grep, summary: '检查了认证实现' },
+    }
+    const after = row(summarised, running)
+    assert.equal(after.label.props.children.props.children, 'session.executionProcess', '左边的标签是固定锚点，不随小结变')
+    assert.equal(after.count, undefined)
+    assert.equal(after.detail.props.children, '检查了认证实现')
+    assert.equal(after.detail.props.title, '检查了认证实现')
   }
-  const after = row(summarised)
-  assert.equal(after.label.props.children.props.children, 'session.executionProcess', '左边的标签是固定锚点，不随小结变')
-  assert.equal(after.count, undefined, '小结顶掉了没信息量的调用次数')
-  assert.equal(after.detail.props.children, '检查了认证实现')
-  assert.equal(after.detail.props.title, '检查了认证实现')
 })
 
 test('pure thinking hides content until clicked during streaming and in history', () => {

@@ -918,7 +918,7 @@ func (e *OhMyAgent) stopCall(ctx context.Context, capability, method, message st
 	return value.Stopped, nil
 }
 
-// CancelTask 响应宿主手动停止：终态仍更新界面，但不唤醒模型续跑。
+// CancelTask 响应宿主手动停止：终态更新界面并通知模型确认，不自动重启被停任务。
 func (e *OhMyAgent) CancelTask(ctx context.Context, sessionID, taskID string) (bool, error) {
 	return e.stopCall(ctx, "taskControl", "task/cancel", "引擎不支持停止任务，请更新引擎", map[string]any{"session_id": sessionID, "task_id": taskID, "suppress_continuation": true})
 }
@@ -926,6 +926,14 @@ func (e *OhMyAgent) CancelTask(ctx context.Context, sessionID, taskID string) (b
 // CancelSubagent 响应宿主手动停止，避免停止通知让父会话重新派活。
 func (e *OhMyAgent) CancelSubagent(ctx context.Context, sessionID, agentID string) (bool, error) {
 	return e.stopCall(ctx, "subagentControl", "subagent/cancel", "引擎不支持停止子代理，请更新引擎", map[string]any{"session_id": sessionID, "agent_id": agentID, "suppress_continuation": true})
+}
+
+// CancelTaskForArchive 只停止归档会话的后台工作，不请求模型确认。
+func (e *OhMyAgent) CancelTaskForArchive(ctx context.Context, sessionID, taskID, agentID string) (bool, error) {
+	if agentID != "" {
+		return e.stopCall(ctx, "subagentControl", "subagent/cancel", "引擎不支持停止子代理，请更新引擎", map[string]any{"session_id": sessionID, "agent_id": agentID, "host_only": true})
+	}
+	return e.stopCall(ctx, "taskControl", "task/cancel", "引擎不支持停止任务，请更新引擎", map[string]any{"session_id": sessionID, "task_id": taskID, "host_only": true})
 }
 
 // SetThinking 修改会话的思考设置。

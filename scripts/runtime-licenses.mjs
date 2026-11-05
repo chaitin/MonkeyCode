@@ -1,12 +1,12 @@
 /**
  * [INPUT]: 依赖目标 runtime 与可选随附 Go 模块的依赖图、实际编译器和锁定的 xterm 许可。
  * [OUTPUT]: 在 runtime 旁生成第三方许可文件，并返回内容摘要。
- * [POS]: 两版 runtime 共用的发行步骤；只收当前目标的依赖，不把本机路径写入包。
+ * [POS]: 两版 runtime 共用的发行步骤；精确排除本地办公专家，保留其传递依赖，不把本机路径写入包。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { RUNTIME_LICENSE_FILE } from './package-manifest.mjs'
 
@@ -28,9 +28,12 @@ export function buildRuntimeLicenses(project, { directory, go = 'go', env = proc
   const rows = [{ directory: options.cwd, command: './cmd/monkeyai-runtime', tags }, ...additional].flatMap(module =>
     execFileSync(go, ['list', '-deps', '-mod=readonly', ...(module.tags?.length ? ['-tags', module.tags.join(',')] : []), '-f', format, module.command], { ...options, cwd: module.directory }).split(/\r?\n/).filter(Boolean))
   const modules = new Map()
+  const officeDirectory = join(realpathSync(project), 'packages/office-expert')
   for (const row of rows) {
     const [name, version, path] = row.split('\t')
     if (!name || !version || !path) throw new Error(`Runtime license source is unavailable: ${name}`)
+    // 只排除仓库内置资源模块；go list -deps 已单独列出它的第三方依赖。
+    if (name === 'github.com/chaitin/MonkeyAI/office-expert' && realpathSync(path) === officeDirectory) continue
     modules.set(name, { name, version, path })
   }
   const sections = ['Third-party notices for MonkeyAI runtime\n']

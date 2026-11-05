@@ -35,7 +35,6 @@ export function groupAssistantParts(parts: MessagePart[], toolCalls: Record<stri
   const blocks: AssistantBlock[] = []
   parts.forEach((part, index) => {
     if (part.type === 'file' || part.type === 'canvas_node') return
-    // 压缩记录自成一段分隔，不并入执行过程
     if (part.type === 'compaction') {
       blocks.push({ type: 'compaction', index, part })
       return

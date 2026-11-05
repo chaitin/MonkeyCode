@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 protocol/browser 的工具契约；依赖 frames 的文档身份、targets 的控件检查、keys 的键位和 content 的正文分页。
- * [OUTPUT]: 导出 BrowserPageController 与 Cdp，提供快照、分页、键鼠、表单与文件操作；脚本弹窗返回待处理状态，明确完成的脚本异常不锁住页面。
+ * [OUTPUT]: 导出 BrowserPageController 与 Cdp，提供快照、分页、键鼠、表单与文件操作；截图有限重试文档变化，脚本弹窗返回待处理状态，明确完成的脚本异常不锁住页面。
  * [POS]: 扩展与桌面内置浏览器共用的单标签页执行器；宿主注入 CDP，各 frame 独立保存快照；元素引用绑定文档，密码可写但快照不回显。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -259,7 +259,6 @@ export class BrowserPageController {
       this.activeFrame = undefined
       if (['browser_snapshot', 'browser_read', 'browser_evaluate', 'browser_wait', 'browser_file_inputs'].includes(tool)) this.activeFrame = this.selectFrame(typeof args.frameId === 'string' ? args.frameId : undefined)
       if (['browser_click', 'browser_hover', 'browser_drag', 'browser_select', 'browser_fill', 'browser_press_key', 'browser_scroll', 'browser_upload'].includes(tool)) { this.observed(args); this.activeFrame = this.selectFrame(this.snapshotFrame) }
-      const document = this.documentVersion
       let data: unknown
       if (tool === 'browser_file_inputs') {
         data = await this.fileInputs(ctx)
@@ -312,10 +311,7 @@ export class BrowserPageController {
       } else if (tool === 'browser_snapshot') {
         data = await this.snapshot(ctx)
       } else if (tool === 'browser_screenshot') {
-        const { data } = await this.read<{ data: string }>('Page.captureScreenshot', { format: 'jpeg', quality: 60, captureBeyondViewport: false }, ctx)
-        if (data.length > Math.ceil(2 * 1024 * 1024 * 4 / 3)) throw new BrowserControlError('screenshot_too_large')
-        if (document !== this.documentVersion) throw new BrowserControlError('stale_ref')
-        return { page: await this.page(), image: { data, mimeType: 'image/jpeg' } }
+        return await this.screenshot(ctx)
       } else if (tool === 'browser_navigate') {
         const url = String(args.url)
         browserOrigin(url)
@@ -410,6 +406,19 @@ export class BrowserPageController {
       const code = error instanceof BrowserControlError ? error.code : 'browser_operation_failed'
       throw new BrowserControlError(code, error instanceof BrowserControlError ? error.recovery : '', ctx.mutated)
     }
+  }
+  private async screenshot(ctx: ActionContext): Promise<BrowserWireResult> {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const document = this.documentVersion
+      const { data } = await this.read<{ data: string }>('Page.captureScreenshot', { format: 'jpeg', quality: 60, captureBeyondViewport: false }, ctx)
+      if (data.length > Math.ceil(2 * 1024 * 1024 * 4 / 3)) throw new BrowserControlError('screenshot_too_large')
+      // 事件可能迟于截图回执；重新核对已提交文档，不能给旧图片标上新文档身份。
+      const page = await this.page()
+      ctx.check()
+      if (document !== this.documentVersion) continue
+      return { page, image: { data, mimeType: 'image/jpeg' } }
+    }
+    throw new BrowserControlError('stale_ref')
   }
   private async snapshot(ctx: ActionContext): Promise<BrowserSnapshot> {
     const document = this.documentVersion

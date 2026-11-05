@@ -123,7 +123,7 @@ test('internal image configuration queries use session selection without exposin
   assert.deepEqual(calls, [['a', undefined], ['b', undefined], ['a', 'chosen']])
   assert.equal((await service.getImageModel('a', 'legacy')).image_config, null)
   await assert.rejects(service.getImageModel('a', 'missing'), /media_model_not_configured/)
-  assert.equal(MEDIA_TOOLS.some(tool => tool.name === 'media_get_image_model'), false, '内部补齐不新增Agent查询工具')
+  assert.equal(MEDIA_TOOLS.some(tool => tool.name === 'media_get_image_model'), true, 'Agent 可以在比例提问前查询当前所选图片模型')
 })
 
 test('video capability queries resolve the session default or explicit model without exposing credentials or performing media work', async () => {

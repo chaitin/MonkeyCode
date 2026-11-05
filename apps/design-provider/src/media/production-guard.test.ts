@@ -76,7 +76,7 @@ test('read-only model queries and ordinary standalone generation remain availabl
 })
 
 test('output targets are optional and nullable, never future container names', () => {
-  for (const tool of MEDIA_TOOLS.filter(tool => tool.name !== 'media_get_video_model')) {
+  for (const tool of MEDIA_TOOLS.filter(tool => !tool.annotations?.readOnlyHint)) {
     const anchor = tool.inputSchema.properties!.anchor_node_id as { type: string[]; minLength: number; description: string }
     assert.deepEqual(anchor.type, ['string', 'null'])
     assert.equal(anchor.minLength, 1)
