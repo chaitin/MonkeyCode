@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实侧栏、会话与项目 store，以及隔离预览的四种主题。
- * [OUTPUT]: 验证四类纯文字提醒、折叠组计数、原位菜单切换、键盘和触屏入口，以及窄栏和英文布局。
+ * [OUTPUT]: 验证执行中的蓝色圆点与四类纯文字提醒、折叠组计数、原位菜单切换、键盘和触屏入口，以及窄栏和英文布局；长项目名在右键菜单打开后让位，窄屏两个操作按钮不重叠。
  * [POS]: node apps/web/test/sidebar-reminders.browser.mjs；只改隔离预览数据，截图写临时目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -50,7 +50,7 @@ try {
           views: Object.fromEntries(ids.map(id => [id, { ...base, id, toolCalls: {}, ask: id === 'approval' || ['group-a', 'group-b'].includes(id) ? { id: 'ask-' + id } : null, question: ['question', 'group-c'].includes(id) ? { requestId: id } : null }])),
           attention: { done: { kind: 'success' }, error: { kind: 'error' }, stopped: { kind: 'interrupted' } },
         })
-        useProjects.setState({ loaded: true, projects: [{ id: 'project', name: '需要你处理的项目', cwd: '/workspace', createdAt: '', expanded: false }],
+        useProjects.setState({ loaded: true, projects: [{ id: 'project', name: '需要你处理的项目，长标题在菜单展开时也不能压住排序和更多操作', cwd: '/workspace', createdAt: '', expanded: false }],
           setExpanded: async (id, expanded) => useProjects.setState(state => ({ projects: state.projects.map(project => project.id === id ? { ...project, expanded } : project) })),
         })
       })
@@ -67,7 +67,18 @@ try {
         assert.equal(await badge(id).evaluate(el => el.scrollWidth > el.clientWidth), false, name + '：提醒不裁切')
         assert.ok((await main(id).getAttribute('aria-label')).includes(text), name + '：主按钮包含提醒名称')
       }
-      for (const id of ['running', 'stopped', 'read']) assert.equal(await badge(id).count(), 0, name + '：普通执行和已读不提醒')
+      assert.equal(await badge('running').innerText(), '', name + '：进行中只显示圆点')
+      assert.ok((await main('running').getAttribute('aria-label')).includes('执行中'))
+      const runningDot = badge('running').locator('[role="img"] .rounded-full').last()
+      assert.equal((await runningDot.boundingBox()).width, 8, name + '：沿用原来的 8px 圆点')
+      assert.equal(await runningDot.evaluate(el => getComputedStyle(el).backgroundColor), 'oklch(0.623 0.214 259.815)', name + '：沿用原来的蓝色')
+      assert.equal(await badge('running').evaluate(el => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)', name + '：运行没有 badge 底色')
+      await main('running').hover({ position: { x: 40, y: 12 } })
+      assert.equal(await badge('running').isVisible(), false, name + '：悬停隐藏圆点')
+      assert.equal(await action('running').evaluate(el => getComputedStyle(el).opacity), '1')
+      await page.mouse.move(width - 1, 979)
+      assert.equal(await badge('running').isVisible(), true, name + '：移出恢复圆点')
+      for (const id of ['stopped', 'read']) assert.equal(await badge(id).count(), 0, name + '：中断和已读不提醒')
       assert.equal(await group.locator('.sidebar-status').textContent(), '待确认2', name + '：汇总仅计同类请求')
       assert.match(await group.getAttribute('aria-label'), /2 个待确认.*1 个待回复/, name + '：完整计数可访问')
       await page.screenshot({ path: join(output, `${theme}-${width}.png`) })
@@ -117,6 +128,35 @@ try {
       await group.click()
       await page.mouse.move(width - 1, 979)
       assert.equal(await group.locator('.sidebar-status').textContent(), '待确认2')
+      await page.evaluate(async () => {
+        const { useSessions } = await import('/src/features/sessions/store.ts')
+        useSessions.setState(state => ({
+          sessions: state.sessions.map(session => session.id.startsWith('group-') ? { ...session, status: 'idle', agentsRunning: session.id !== 'group-c' } : session),
+          views: Object.fromEntries(Object.entries(state.views).map(([id, view]) => [id, id.startsWith('group-') ? { ...view, ask: null, question: null } : view])),
+        }))
+      })
+      await group.evaluate(el => el.blur())
+      await group.locator('.sidebar-status[data-status="running"]').waitFor()
+      assert.equal(await group.locator('.sidebar-status').innerText(), '', name + '：折叠项目运行中也只显示圆点')
+      assert.match(await group.getAttribute('aria-label'), /2 个执行中/, name + '：运行数量保留在完整说明')
+      const projectRow = group.locator('..')
+      const projectSort = projectRow.locator('.sidebar-project-sort')
+      const projectMore = projectRow.locator('.sidebar-project-action')
+      await group.hover({ position: { x: 40, y: 12 } })
+      const sortBounds = await projectSort.boundingBox(), moreBounds = await projectMore.boundingBox()
+      assert.ok(sortBounds.x + sortBounds.width <= moreBounds.x, name + '：排序和更多操作不重叠')
+      await group.click({ button: 'right' })
+      await page.getByRole('menu').waitFor()
+      await page.mouse.move(width - 1, 979)
+      await page.waitForFunction(() => {
+        const project = document.querySelector('[data-context-project="project"]')
+        const title = project.querySelector('.sidebar-title')
+        const sort = project.parentElement.querySelector('.sidebar-project-sort')
+        const clear = Number.parseFloat(getComputedStyle(title).getPropertyValue('--sidebar-title-clear'))
+        return title.getBoundingClientRect().right - clear <= sort.getBoundingClientRect().left + 1
+      })
+      await page.keyboard.press('Escape')
+      await group.evaluate(el => el.blur())
       if (width >= 768) {
         await page.locator('.app-sidebar').evaluate(el => { el.style.width = '232px' })
         await page.evaluate(async () => { const { setLocale } = await import('/src/shared/i18n/index.ts'); setLocale('en-US') })

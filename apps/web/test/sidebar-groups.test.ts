@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖侧栏组件、项目投影、本机窗口目标与 DOM 替身。
- * [OUTPUT]: 验证已确认的通用与设计专家保留各自内置头像、置顶、归档、运行与中断不显示提醒、折叠项目的文字提醒优先级与数量、项目键盘排序，以及放大镜打开搜索弹窗和它的显隐。保留画布不单独换成设计头像；归档时间在行内按内容占位。
+ * [OUTPUT]: 验证已确认的通用与设计专家保留各自内置头像、置顶、归档、主轮次和后台子代理保留执行状态，中断不显示提醒、折叠项目的文字提醒优先级与数量、项目键盘排序，以及放大镜打开搜索弹窗和它的显隐。保留画布不单独换成设计头像；归档时间在行内按内容占位。
  * [POS]: 宿主与界面边界的行为回归；依赖由测试替身注入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -142,15 +142,18 @@ test('pinned sessions lead, archived ones collapse at the bottom, and projects r
   await until(() => label('nav.pinned') !== undefined)
   assert.ok(label('nav.pinned')!.parentElement!.contains(link('a')))
 
-  // 折叠项目汇总请求和未读结果；展开后只在会话行显示。
+  // 折叠项目汇总执行状态、请求和未读结果；展开后只在会话行显示。
   const projectButton = (id: string) => container.querySelector<HTMLButtonElement>(`button[title="/${id}"]`)!
   const projectRow = (id: string) => container.querySelector<HTMLElement>(`[data-reorder-item="${id}"]`)!
   const projectBadge = (id: string) => projectRow(id).querySelector(':scope > button > .sidebar-status')
   assert.equal(link('e'), null, 'tasks of a collapsed project are hidden')
   assert.equal(projectBadge('q'), null)
   await React.act(async () => useSessions.setState({ sessions: useSessions.getState().sessions.map((item: any) => ['b', 'e'].includes(item.id) ? { ...item, status: 'running', agentsRunning: true } : item) }))
-  assert.equal(projectBadge('q'), null, 'running sessions never produce project reminders')
-  assert.equal(link('b')!.querySelector('.sidebar-status'), null, 'background agents never produce row reminders')
+  assert.equal(projectBadge('q')?.getAttribute('data-status'), 'running', 'collapsed projects show ongoing work')
+  assert.equal(link('b')!.querySelector('.sidebar-status')?.getAttribute('data-status'), 'running')
+  await React.act(async () => useSessions.setState({ sessions: useSessions.getState().sessions.map((item: any) => ({ ...item, status: 'idle' })) }))
+  assert.equal(projectBadge('q')?.getAttribute('data-status'), 'running', 'unopened tasks keep background execution visible')
+  assert.equal(link('b')!.querySelector('.sidebar-status')?.getAttribute('data-status'), 'running')
   await React.act(async () => useSessions.setState({
     sessions: [...useSessions.getState().sessions.map((item: any) => ({ ...item, status: 'idle', agentsRunning: false })),
       { id: 'f', title: 'f', projectId: 'q', cwd: '/q', updatedAt: '', status: 'idle' }],

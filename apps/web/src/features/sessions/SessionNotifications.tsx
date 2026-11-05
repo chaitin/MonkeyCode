@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖当前窗口的会话提醒、账号、路由与宿主通知桥。
- * [OUTPUT]: 展示会话提醒并接收本窗口的系统通知点击。设置打开时，完成提醒先留着，关掉再出现。
+ * [OUTPUT]: 展示会话提醒并接收本窗口的系统通知点击；设置遮挡会话时保留未读结果，关闭后按可见会话清除或展示提醒。
  * [POS]: 窗口内的通知消费；原生窗口归属由 Desktop main 校验。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -41,7 +41,7 @@ export function SessionNotifications() {
     toast.dismiss(target.id)
   }
   const announce = (notice: SessionNotice, target: SessionNotificationTarget, viewing: boolean, channel: 'all' | 'toast' | 'native' = 'all') => {
-    // 中断只点亮侧栏圆点，不进队列；这里守一下让类型收窄
+    // 中断不显示侧栏提醒，也不进通知队列；这里守一下让类型收窄。
     if (notice.kind === 'interrupted') return
     const state = useSessions.getState()
     const session = state.sessions.find(item => item.id === notice.sessionId) ?? state.views[notice.sessionId]
@@ -74,7 +74,7 @@ export function SessionNotifications() {
         const oldTarget = targetOf(previous.notice)
         if (oldTarget) void host.dismissSessionNotification?.(oldTarget).catch(() => {})
       }
-      const viewing = viewingSession(pathname, notice.sessionId)
+      const viewing = !settingsOpen && viewingSession(pathname, notice.sessionId)
       // The visible conversation already shows completion inline and requests as
       // a card plus the header status, so only errors still toast there.
       if (viewing && notice.kind !== 'error') {
@@ -158,7 +158,7 @@ export function SessionNotifications() {
 
   useEffect(() => {
     const read = () => {
-      if (document.visibilityState !== 'visible' || !document.hasFocus()) return
+      if (settingsOpen || document.visibilityState !== 'visible' || !document.hasFocus()) return
       const id = pathname.startsWith('/sessions/') ? decodeURIComponent(pathname.slice('/sessions/'.length)) : null
       const notice = id ? useSessions.getState().attention[id] : undefined
       if (id && notice && notice.kind !== 'request') {
@@ -170,7 +170,7 @@ export function SessionNotifications() {
     window.addEventListener('focus', read)
     document.addEventListener('visibilitychange', read)
     return () => { window.removeEventListener('focus', read); document.removeEventListener('visibilitychange', read) }
-  }, [pathname, attention])
+  }, [pathname, attention, settingsOpen])
 
   useEffect(() => host.onSessionNotificationClick?.(open), [navigate])
   useEffect(() => {

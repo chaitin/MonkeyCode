@@ -13,7 +13,7 @@ const variants: Record<DisplayStatus, StatusProps['status']> = {
   running: 'maintenance', success: 'online', error: 'offline', interrupted: 'paused', awaitingApproval: 'degraded', awaitingInput: 'degraded',
 }
 
-/** 页头与子会话使用完整状态；侧栏的纯文字提醒由 SidebarReminder 独立渲染。 */
+/** 页头与子会话使用完整状态；侧栏复用运行圆点，其余文字提醒由 SidebarReminder 渲染。 */
 export function SessionStatusBadge({ status, compact = false, pulse = false }: { status: DisplayStatus | null; compact?: boolean; pulse?: boolean }) {
   const { t } = useTranslation()
   if (!status) return null

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 session-status 的纯函数，不渲染组件。
- * [OUTPUT]: 验证保留画布不覆盖已确认专家身份，验证项目折叠时的提醒汇总：按紧急程度取最高的一种并统计每种数量，没有提醒时为空。
+ * [OUTPUT]: 验证保留画布不覆盖已确认专家身份，验证项目折叠时的执行状态与提醒汇总：按紧急程度取最高的一种并统计每种数量，没有提醒时为空。
  * [POS]: 侧栏状态的纯逻辑回归；组件层面的表现由 sidebar-groups.test.ts 覆盖。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -18,8 +18,11 @@ test('a collapsed project rolls its tasks up to the highest priority reminder an
   )
   assert.equal(rollupBadgeStatus(['success', 'awaitingInput'])?.status, 'awaitingInput', 'pending input outranks an unread result')
   assert.equal(rollupBadgeStatus(['success', 'error'])?.status, 'error', 'an unread error outranks completion')
-  // 顺序就是 sessionBadgeStatus 的判定顺序：待确认、待回复、未读出错、未读完成
-  assert.deepEqual(badgeOrder, ['awaitingApproval', 'awaitingInput', 'error', 'success'])
+  // 跨会话汇总优先展示需要介入的提醒，其次是执行中和未读完成
+  assert.deepEqual(rollupBadgeStatus(['running', 'success', 'running']), { status: 'running', counts: { running: 2, success: 1 } })
+  assert.equal(rollupBadgeStatus(['running', 'error'])?.status, 'error')
+  assert.equal(rollupBadgeStatus(['running', 'awaitingInput'])?.status, 'awaitingInput')
+  assert.deepEqual(badgeOrder, ['awaitingApproval', 'awaitingInput', 'error', 'running', 'success'])
 })
 
 test('design execution follows the confirmed expert rather than the retained canvas', () => {

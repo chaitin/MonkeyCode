@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖共享主题、字体与 sidebar-status-preview.tsx 的局部提醒状态。
- * [OUTPUT]: 原圆点位置显示纯文字 badge，悬停、键盘聚焦或菜单展开时原位换成操作按钮；槽位宽度保持不变，保留深浅主题和窄屏布局。
+ * [OUTPUT]: 执行中保留蓝色脉冲圆点，其余提醒在行尾显示文字 badge，悬停、键盘聚焦或菜单展开时原位换成操作按钮；槽位宽度保持不变，保留深浅主题和窄屏布局。
  * [POS]: 独立 demo 的样式；类名限定 ss- 前缀，不进入生产应用。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -34,6 +34,7 @@ button { cursor: pointer; }
 .ss-status, .ss-content-status { display: inline-flex; align-items: center; font-size: var(--text-xs); white-space: nowrap; }
 .ss-status { grid-area: 1 / 2; height: 20px; padding: 0 6px; border-radius: 4px; background: color-mix(in srgb, currentColor 9%, transparent); pointer-events: none; }
 .ss-content-status { color: var(--muted-foreground); }
+.ss-status[data-status='running'] { width: 20px; padding: 0; justify-content: center; background: transparent; }
 [data-status='success'] { color: var(--color-emerald-600); }
 [data-status='error'] { color: var(--color-red-600); }
 :is([data-status='awaitingApproval'], [data-status='awaitingInput']) { color: var(--color-amber-700); }

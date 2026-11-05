@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖共享主题、按钮、菜单、现有品牌与助理头像，以及会话展示状态类型与本地示例数据。
- * [OUTPUT]: 仅在行尾显示待确认、待回复及未读出错和完成的文字 badge，悬停时原位换成操作菜单；支持调宽、深浅主题、查看后消除提醒、确认与回复后继续、重试和重置。
+ * [INPUT]: 依赖共享主题、状态圆点、按钮、菜单、现有品牌与助理头像，以及会话展示状态类型与本地示例数据。
+ * [OUTPUT]: 行尾保留执行中的蓝色圆点，待确认、待回复及未读出错和完成显示文字 badge，悬停时原位换成操作菜单；支持调宽、深浅主题、查看后消除提醒、确认与回复后继续、重试和重置。
  * [POS]: 独立设计 demo；状态只存于 React，不读账号、工作区或真实会话，不替换生产侧栏。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -8,19 +8,19 @@ import { useEffect, useState, type CSSProperties } from 'react'
 import { createRoot } from 'react-dom/client'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { AppleIcon, MoreHorizontalIcon, NoteEditIcon, RefreshIcon } from '@hugeicons/core-free-icons'
+import { StatusIndicator } from '@monkeyai/ui/components/status'
 import { Button } from '@monkeyai/ui/components/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
-import type { DisplayStatus } from '../src/features/sessions/session-status'
+import type { DisplayStatus, SidebarStatus } from '../src/features/sessions/session-status'
 import logo from '../../../packages/ui/src/assets/logo.png'
 import assistant from '../src/features/settings/assets/general-assistant.png'
 import '@monkeyai/ui/styles.css'
 import './sidebar-status-preview.css'
 
 type Task = { id: string; title: string; status: DisplayStatus | null; seen?: boolean; prompt: string; reply: string }
-type ReminderStatus = 'awaitingApproval' | 'awaitingInput' | 'success' | 'error'
 const isResult = (status: Task['status']): status is 'success' | 'error' => status === 'success' || status === 'error'
-const reminderFor = (task: Task): ReminderStatus | null => {
-  if (task.status === 'awaitingApproval' || task.status === 'awaitingInput') return task.status
+const reminderFor = (task: Task): SidebarStatus | null => {
+  if (task.status === 'running' || task.status === 'awaitingApproval' || task.status === 'awaitingInput') return task.status
   return isResult(task.status) && !task.seen ? task.status : null
 }
 const labels: Record<DisplayStatus, string> = {
@@ -55,20 +55,20 @@ function Preview() {
   }
   const update = (status: DisplayStatus, reply: string) => {
     setTasks(items => items.map(task => task.id === active ? { ...task, status, reply, seen: isResult(status) } : task))
-    setAnnouncement(status === 'running' ? '任务继续执行，侧栏提醒已移除。' : '状态已更新。当前会话已经打开，不再显示未读提醒。')
+    setAnnouncement(status === 'running' ? '任务继续执行，侧栏显示「执行中」。' : '状态已更新。当前会话已经打开，不再显示未读提醒。')
   }
   const reset = () => { setTasks(initial); setActive('memory'); setAnnouncement('已恢复全部示例状态。') }
 
   return <main className="ss-demo">
       <header className="ss-demo-heading">
-        <div><p className="ss-eyebrow">MONKEYAI · 交互预览</p><h1>只在需要你时，提醒一下。</h1><p>待确认、待回复，以及未读的完成与出错。</p></div>
+        <div><p className="ss-eyebrow">MONKEYAI · 交互预览</p><h1>进展和待办，一眼看清。</h1><p>执行中、待确认、待回复，以及未读的完成与出错。</p></div>
         <div className="ss-demo-actions">
           <Button variant="ghost" size="sm" aria-pressed={dark} onClick={() => setDark(!dark)}>{dark ? '切换浅色' : '切换深色'}</Button>
           <Button variant="outline" size="sm" onClick={reset}><HugeiconsIcon icon={RefreshIcon} size={14} />重置演示</Button>
         </div>
       </header>
       <div className="ss-controls">
-        <p className="ss-rule">文字 badge，放在原来的圆点位置。</p>
+        <p className="ss-rule">执行中保留圆点，需要留意时显示文字。</p>
         <label className="ss-width-control">侧栏宽度<input aria-label="侧栏宽度" type="range" min="232" max="380" step="4" value={width} onChange={e => setWidth(Number(e.target.value))} /><output>{width}px</output></label>
       </div>
       <div className="ss-workbench" style={{ '--ss-width': `${width}px` } as CSSProperties}>
@@ -83,7 +83,7 @@ function Preview() {
                 <button className="ss-open" onClick={() => openTask(task)} aria-current={active === task.id ? 'page' : undefined} aria-label={status ? `${task.title}，${labels[status]}` : task.title} title={task.title}>
                   <img className="ss-avatar" src={assistant} alt="" /><span className="ss-title">{task.title}</span>
                 </button>
-                {status && <span className="ss-status" data-status={status}>{labels[status]}</span>}
+                {status && <span className={status === 'running' ? 'ss-status group/status maintenance' : 'ss-status'} data-status={status} aria-hidden="true">{status === 'running' ? <StatusIndicator pulse /> : labels[status]}</span>}
                 <DropdownMenu modal={false}>
                   <DropdownMenuTrigger render={<button className="ss-more" aria-label={`${task.title}的更多操作`} />}><HugeiconsIcon icon={MoreHorizontalIcon} size={16} /></DropdownMenuTrigger>
                   <DropdownMenuContent side="right" align="start" className="w-44">
@@ -118,7 +118,7 @@ function Preview() {
           <div className="ss-try"><span>试试看</span><p>打开「已完成」或「出错」，提醒消失；「待确认」和「待回复」保留到你处理完。</p></div>
         </section>
       </div>
-      <footer className="ss-demo-footer"><span>示例数据 · 操作仅在本页生效</span><span>执行中、中断和已读结果不显示侧栏提醒</span></footer>
+      <footer className="ss-demo-footer"><span>示例数据 · 操作仅在本页生效</span><span>执行中保留状态；中断和已读结果不显示提醒</span></footer>
     </main>
 }
 

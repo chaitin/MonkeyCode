@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实会话状态、通知组件和受控宿主及审批。
- * [OUTPUT]: 验证提醒去重、导航、未读状态和有效回答后的通知回收。
+ * [OUTPUT]: 验证设置遮挡当前会话时保留完成和出错的未读状态，关闭后消除；验证提醒去重、导航、未读状态和有效回答后的通知回收。
  * [POS]: 会话通知生命周期回归；使用实际可选答案并限制异步等待。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -35,7 +35,7 @@ test('a pending style gate is user input rather than ordinary execution', () => 
   assert.equal(sessionBadgeStatus('running', false, hasPendingStyleChoice({ style: { name: 'design_await_style_choice', status: 'in_progress' } })), 'awaitingInput')
 })
 
-test('sidebar reminders only reflect pending requests and unread errors or completion', () => {
+test('sidebar shows execution, pending requests and unread errors or completion', () => {
   assert.equal(sessionBadgeStatus('interrupted', false, false), null, 'a session interrupted before this launch has nothing new to show')
   assert.equal(sessionBadgeStatus('error', false, false), null)
   assert.equal(sessionBadgeStatus('interrupted', false, false, { kind: 'interrupted' } as any), null, 'interruption never asks for attention in the sidebar')
@@ -43,13 +43,15 @@ test('sidebar reminders only reflect pending requests and unread errors or compl
   assert.equal(sessionBadgeStatus('idle', false, false, { kind: 'success' } as any), 'success')
   assert.equal(sessionBadgeStatus('interrupted', true, false, { kind: 'interrupted' } as any), 'awaitingApproval', 'requests outrank everything')
   assert.equal(sessionBadgeStatus('running', false, true), 'awaitingInput')
-  assert.equal(sessionBadgeStatus('running', false, false, { kind: 'success' } as any), null)
+  assert.equal(sessionBadgeStatus('running', false, false), 'running')
+  assert.equal(sessionBadgeStatus('idle', true, false, undefined, true), 'awaitingApproval')
+  assert.equal(sessionBadgeStatus('running', false, false, { kind: 'success' } as any), 'running')
   assert.equal(sessionBadgeStatus('idle', false, false), null)
-  assert.equal(sessionBadgeStatus('idle', false, false, undefined, true), null, 'background execution needs no intervention')
+  assert.equal(sessionBadgeStatus('idle', false, false, undefined, true), 'running', 'background agents keep the execution indicator visible')
   assert.equal(sessionBadgeStatus('idle', false, false, { kind: 'error' } as any, true), 'error', 'a settled failure outranks sub-agents still at work')
-  assert.equal(sessionBadgeStatus('idle', false, false, { kind: 'interrupted' } as any, true), null)
-  assert.equal(sessionBadgeStatus('idle', false, false, { kind: 'success' } as any, true), null, 'background execution postpones completion')
-  assert.equal(sessionBadgeStatus('running', false, false, { kind: 'error' } as any), null, 'retrying clears old failure reminders')
+  assert.equal(sessionBadgeStatus('idle', false, false, { kind: 'interrupted' } as any, true), 'running')
+  assert.equal(sessionBadgeStatus('idle', false, false, { kind: 'success' } as any, true), 'running', 'background execution postpones completion')
+  assert.equal(sessionBadgeStatus('running', false, false, { kind: 'error' } as any), 'running', 'retrying replaces old failure reminders with execution')
 })
 
 test('real notification lifecycle deduplicates toasts, navigates, acknowledges unread status and cleans resolved requests', { timeout: UI_TEST_TIMEOUT }, async t => {
@@ -94,7 +96,8 @@ test('real notification lifecycle deduplicates toasts, navigates, acknowledges u
   useSessions.setState({ notificationScope: scope, sessions: ['one', 'two'].map(id => ({ id, title: id, status: 'idle', cwd: '/workspace', updatedAt: '' })) })
   const { SessionNotifications } = load('SessionNotifications.tsx')
   let path = ''
-  function Location() { path = router.useLocation().pathname; return null }
+  let navigate: ReturnType<typeof router.useNavigate>
+  function Location() { path = router.useLocation().pathname; navigate = router.useNavigate(); return null }
   const container = document.createElement('div')
   document.body.append(container)
   const root = createRoot(container)
@@ -199,6 +202,24 @@ test('real notification lifecycle deduplicates toasts, navigates, acknowledges u
   const errorNotice = native.at(-1)
   await React.act(async () => listeners.forEach(listener => listener(errorNotice)))
   assert.equal(path, '/sessions/two')
+  // 设置遮挡了会话；窗口有焦点也不能把尚未看到的结果标成已读。
+  for (const result of ['idle', 'error']) {
+    await React.act(async () => navigate('/sessions/one?settings=general'))
+    const previous: { toasts: number; native: number } = { toasts: toasts.length, native: native.length }
+    await state('one', 'running')
+    await state('one', result)
+    assert.equal(useSessions.getState().attention.one?.kind, result === 'idle' ? 'success' : 'error', 'settings-covered result stays unread')
+    if (result === 'idle') {
+      assert.equal(toasts.length, previous.toasts, 'completion waits until settings close')
+      assert.equal(native.length, previous.native + 1, 'the hidden conversation still notifies the host')
+    }
+    await React.act(async () => window.dispatchEvent(new window.Event('focus')))
+    assert.ok(useSessions.getState().attention.one, 'focusing settings does not acknowledge the result')
+    await React.act(async () => navigate('/sessions/one'))
+    assert.equal(useSessions.getState().attention.one, undefined, 'closing settings reveals and acknowledges the current conversation')
+  }
+  await React.act(async () => navigate('/sessions/two'))
+
   const successes = toasts.filter(item => item.kind === 'success').length
   await state('one', 'running')
   await state('one', 'interrupted')
