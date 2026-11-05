@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实首页、会话页、输入框和隔离 ACP 夹具，以及生产样式。
- * [OUTPUT]: 验证统一命名为目标的可见入口、设置阶段不显示浮条、创建后的叠接窄背板和向上露出、耗时与图标按钮的统一行高及垂直对齐、暂停、普通聊天、单份正文的共享编辑框、取消及保存、清除、展开、暗色窄窗长文滚动、全部状态的一行耗时与 Token 用量、无验收记录时停止原因与下一步直显及恢复按钮、无验收结果时不提供展开、有结果后只展开一层，不完整计量保留紧凑提示及完整数值，不显示续跑次数、全部主题与强调色的灰度层次及正文对比、能力不足时禁用；截图写工作区缓存。
+ * [OUTPUT]: 验证统一命名为目标的可见入口、设置阶段不显示浮条、创建后的叠接窄背板和向上露出、耗时与图标按钮的统一行高及垂直对齐、暂停、普通聊天、单份正文的共享编辑框、取消及保存、清除、展开、暗色窄窗长文滚动、全部状态的一行耗时与 Token 用量、无验收记录时停止原因与下一步也可点击展开收起，默认收起且恢复按钮保留，窄栏控件可换行、所有目标都能展开查看全文，无验收结果时不渲染空详情、有结果后只展开一层，不完整计量保留紧凑提示及完整数值，不显示续跑次数、全部主题与强调色的灰度层次及正文对比、能力不足时禁用；截图写工作区缓存。
  * [POS]: WEB_PREVIEW_URL=http://localhost:5180 node apps/web/test/goal.browser.mjs；不连接真实账号或模型，不代替 Win7 真机验证。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -29,7 +29,7 @@ const attached = async () => {
     const a = goal.getBoundingClientRect(), b = frame.getBoundingClientRect()
     const time = goal.querySelector('.composer-goal-time'), actions = goal.querySelector('.composer-goal-actions')
     const timeRect = time?.getBoundingClientRect(), actionsRect = actions.getBoundingClientRect()
-    return { timeHeight: timeRect?.height ?? null, timeLineHeight: time ? getComputedStyle(time).lineHeight : null, timeOffset: timeRect ? timeRect.top - actionsRect.top : null, actionsHeight: actionsRect.height, separate: !frame.contains(goal), gap: b.top - a.bottom, inset: b.width - a.width, center: Math.abs(a.x + a.width / 2 - b.x - b.width / 2), rowHeight: goal.querySelector('.composer-goal-row').getBoundingClientRect().height, covered: frame.contains(document.elementFromPoint(a.x + a.width / 2, a.bottom - 2)), shadow: getComputedStyle(goal).boxShadow, bottomBorder: getComputedStyle(goal).borderBottomWidth, bottomRadius: getComputedStyle(goal).borderBottomLeftRadius }
+    return { timeHeight: timeRect?.height ?? null, timeLineHeight: time ? getComputedStyle(time).lineHeight : null, timeOffset: timeRect ? timeRect.top - actionsRect.top : null, actionsHeight: actionsRect.height, separate: !frame.contains(goal), gap: b.top - a.bottom, inset: b.width - a.width, center: Math.abs(a.x + a.width / 2 - b.x - b.width / 2), expanded: goal.querySelector('.composer-goal-summary').getAttribute('aria-expanded') === 'true', narrow: innerWidth < 480, rowHeight: goal.querySelector('.composer-goal-row').getBoundingClientRect().height, covered: frame.contains(document.elementFromPoint(a.x + a.width / 2, a.bottom - 2)), shadow: getComputedStyle(goal).boxShadow, bottomBorder: getComputedStyle(goal).borderBottomWidth, bottomRadius: getComputedStyle(goal).borderBottomLeftRadius }
   })
   assert.equal(result.separate, true, '浮条必须与输入框分开')
   assert.ok(result.gap >= -9 && result.gap <= -7, '背板压在输入框后方，不留悬浮间隙')
@@ -39,7 +39,7 @@ const attached = async () => {
   assert.equal(result.bottomRadius, '0px')
   assert.ok(result.inset >= 30, '浮条必须明显窄于输入框')
   assert.ok(result.center <= 1, '浮条居中')
-  assert.ok(result.rowHeight <= 40, '摘要保持单行紧凑')
+  if (!result.expanded) assert.ok(result.rowHeight <= (result.narrow ? 66 : 40), '收起时宽窗保持单行，窄窗最多两行且保留全部控件')
   if (result.timeHeight !== null) {
     assert.equal(result.timeHeight, result.actionsHeight, '统计和图标按钮使用相同高度')
     assert.equal(result.timeLineHeight, '24px', '统计不继承导致视觉偏上的文字行高')
@@ -112,12 +112,17 @@ try {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
   for (const name of ['编辑目标', '继续目标', '清除目标']) assert.equal(await page.getByRole('button', { name, exact: true }).isVisible(), true)
   await page.screenshot({ path: resolve(output, 'goal-topbar-dark.png') })
-  assert.equal(await page.getByRole('button', { name: '展开目标详情', exact: true }).count(), 0, '没有验收结果时不提供展开')
+  assert.equal(await page.getByRole('button', { name: '展开目标详情', exact: true }).count(), 1, '没有验收结果也能展开停止说明')
+  assert.equal(await page.locator('.composer-goal-notice').count(), 0, '停止说明默认收起')
   assert.equal(await page.locator('.composer-goal-details').count(), 0)
   assert.equal(await page.locator('.composer-goal-elapsed').textContent(), '9m')
   assert.equal((await page.locator('.composer-goal-tokens').textContent()).trim(), '0 Token')
   await page.locator('.composer-goal-summary').click()
-  assert.equal(await page.locator('.composer-goal-details').count(), 0)
+  assert.equal(await page.locator('.composer-goal-notice').isVisible(), true)
+  assert.equal(await page.locator('.composer-goal-details').count(), 0, '没有验收记录时不渲染空报告')
+  await page.getByRole('button', { name: '收起目标详情', exact: true }).click()
+  assert.equal(await page.locator('.composer-goal-notice').count(), 0)
+  assert.equal(await page.getByRole('button', { name: '继续目标', exact: true }).isVisible(), true)
   assert.equal(await visibleGoal().evaluate(element => element.textContent.split('完成登录流程重构，并确保现有测试全部通过').length - 1), 1, '单行目标正文不重复')
   await page.getByRole('button', { name: '编辑目标', exact: true }).click()
   await page.locator('.composer-goal-editor').fill('这是一段用于验证窄窗编辑滚动的较长目标。'.repeat(80))
@@ -137,6 +142,8 @@ try {
     await open('scene=session&goal=blocked&background&theme=light')
     await visibleGoal().waitFor()
     assert.equal(await page.locator('.composer-goal-state').textContent(), '目标受阻')
+    assert.equal(await page.locator('.composer-goal-notice').count(), 0)
+    await page.locator('.composer-goal-summary').click()
     assert.ok((await page.locator('.composer-goal-reason').textContent()).includes('模型服务未返回完整用量'))
     assert.ok((await page.locator('.composer-goal-next-step').textContent()).includes('避免重复提交'))
     assert.equal(await page.getByRole('button', { name: '展开目标详情', exact: true }).count(), 0)
@@ -144,7 +151,12 @@ try {
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
     await attached()
     const notice = page.locator('.composer-goal-notice')
-    assert.ok((await notice.boundingBox()).height > 30, '停止原因不能隐藏在悬停提示中')
+    assert.ok((await notice.boundingBox()).height > 30, '展开后可阅读完整停止说明')
+    await page.locator('.composer-goal-summary').focus()
+    await page.locator('.composer-goal-summary').press('Enter')
+    assert.equal(await notice.count(), 0, '键盘 Enter 可以收起')
+    await page.locator('.composer-goal-summary').press('Space')
+    assert.equal(await notice.isVisible(), true, '键盘空格可以展开')
     await page.locator('.composer-stack').screenshot({ path: resolve(output, 'goal-blocked-' + width + '.png') })
     await page.getByRole('button', { name: '继续目标', exact: true }).click()
     await page.locator('[data-goal-status="active"]').waitFor()
@@ -176,7 +188,12 @@ try {
     assert.equal((await page.locator('.composer-goal-tokens').textContent()).trim(), expected)
     assert.equal(await page.locator('.composer-goal-elapsed').textContent(), '2m')
     assert.equal(await page.locator('.composer-goal-details').count(), 0)
-    assert.equal(await page.getByRole('button', { name: '展开目标详情', exact: true }).count(), 0)
+    assert.equal(await page.getByRole('button', { name: '展开目标详情', exact: true }).count(), 1)
+    await page.locator('.composer-goal-summary').click()
+    assert.equal(await page.locator('.composer-goal-summary').getAttribute('aria-expanded'), 'true')
+    assert.equal(await page.locator('.composer-goal-details').count(), 0, '展开目标全文不产生空详情')
+    await page.locator('.composer-goal-summary').click()
+    assert.equal(await page.locator('.composer-goal-summary').getAttribute('aria-expanded'), 'false')
     await attached()
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
     assert.equal((await visibleGoal().textContent()).includes('自动续跑'), false)

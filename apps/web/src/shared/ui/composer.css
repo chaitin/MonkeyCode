@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖输入行数变量、composer-layout.css 的区域布局与全局设计变量；菜单搜索外观由 PickerSearchInput 自带样式提供。
- * [OUTPUT]: 提供输入框、能力菜单（专家项固定两行、设计小图居中留白）、20px 设计头像与 24px 其他专家头像与默认头像标识及附件样式，操作栏统一靠左，发送按钮统一靠右并带一圈克制的金属高光；更多操作固定为图标，权限在输入框宽于 600px 时显示模式文字，窄栏只留图标；加号在菜单打开时转 45 度变成叉，不铺灰圆；创建任务底边的权限下拉逐档带说明；窄栏再按信息价值收缩专家名；模型分类由统一入口承载。 包含仅目标启动后出现的与输入框叠接、随主题轻微加灰且保持文字对比的窄背板、自下向上露出、详情、编辑及常驻 Goal 入口，展开时仍保留目标控制；目标编辑复用共享输入组件，不叠加焦点外框；正常推进且没有验收结果时目标背板仅一行，停止或等待原因及下一步直接显示并允许窄栏换行，耗时与 Token 用量始终并列显示；有结果时只保留一层折叠。 目标耗时与右侧按钮统一 24px 行高，保持视觉中心对齐。
+ * [OUTPUT]: 提供输入框、能力菜单（专家项固定两行、设计小图居中留白）、20px 设计头像与 24px 其他专家头像与默认头像标识及附件样式，操作栏统一靠左，发送按钮统一靠右并带一圈克制的金属高光；更多操作固定为图标，权限在输入框宽于 600px 时显示模式文字，窄栏只留图标；加号在菜单打开时转 45 度变成叉，不铺灰圆；创建任务底边的权限下拉逐档带说明；窄栏再按信息价值收缩专家名；模型分类由统一入口承载。 包含仅目标启动后出现的与输入框叠接、随主题轻微加灰且保持文字对比的窄背板、自下向上露出、详情、编辑及常驻 Goal 入口，展开时仍保留目标控制；目标编辑复用共享输入组件，不叠加焦点外框；所有目标默认收起，可展开查看完整目标正文，无验收结果时不渲染空详情，停止或等待原因、下一步与验收详情共用一层折叠，默认收起，文字恢复按钮保留在摘要行，窄栏允许控件换行，耗时与 Token 用量始终并列显示；有结果时只保留一层折叠；目标耗时与右侧按钮统一 24px 行高，保持视觉中心对齐。
  * [POS]: 会话与画布共用的输入区域样式入口，不依赖业务 feature。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -32,15 +32,17 @@
 @media (prefers-reduced-motion: reduce) {
   .composer-goal { animation: none; }
 }
-.composer-goal-row { display: flex; align-items: center; gap: 6px; min-height: 30px; padding: 3px 10px; }
+.composer-goal-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 30px; padding: 3px 10px; }
 .composer-goal-icon { display: flex; flex-shrink: 0; color: var(--muted-foreground); }
-.composer-goal-summary { display: flex; flex: 1; align-items: baseline; gap: 8px; min-width: 0; padding: 0; text-align: left; }
+.composer-goal-summary { display: flex; flex: 1 1 100px; align-items: baseline; gap: 8px; min-width: 0; padding: 0; text-align: left; }
 .composer-goal-state { flex-shrink: 0; color: inherit; font-size: 11px; line-height: 1.5; white-space: nowrap; }
 .composer-goal-objective { display: block; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 1.5; }
 .composer-goal-summary[aria-expanded='true'] .composer-goal-objective { white-space: pre-wrap; overflow-wrap: anywhere; }
+.composer-goal-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 2px; margin-left: auto; }
 .composer-goal-time { display: flex; align-items: center; gap: 8px; flex-shrink: 0; height: 24px; color: inherit; font-size: 11px; line-height: 24px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .composer-goal-actions { display: flex; flex-shrink: 0; align-items: center; gap: 2px; margin-left: auto; color: var(--muted-foreground); }
 .composer-goal-actions button { flex-shrink: 0; width: 24px; height: 24px; }
+.composer-goal-actions .composer-goal-resume { width: auto; padding-inline: 3px; }
 .composer-goal-details { max-height: 240px; overflow-y: auto; padding: 0 12px 12px; font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
 .composer-goal-full { white-space: pre-wrap; }
 .composer-goal-reason { margin-top: 8px; }
@@ -48,7 +50,6 @@
 .composer-goal-notice-text { flex: 1 1 220px; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .composer-goal-notice .composer-goal-reason { max-height: 128px; overflow-y: auto; margin-top: 0; }
 .composer-goal-notice strong { font-weight: 500; }
-.composer-goal-notice > button { flex-shrink: 0; }
 .composer-goal-details ul { margin: 8px 0; padding-left: 18px; list-style: disc; }
 .composer-goal-report { margin-top: 8px; }
 .composer-goal-evidence { margin-top: 8px; }

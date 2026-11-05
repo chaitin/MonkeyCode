@@ -1,13 +1,13 @@
 /**
  * [INPUT]: 依赖已确认的引擎目标快照和页面注入的控制动作。
- * [OUTPUT]: 位于输入框背后、较窄且叠接的目标背板与暂停继续、编辑、清除及可展开的验收详情；目标正文只显示一份，展开后在顶部换行；展开输入框后控制仍可见；编辑时只显示共享输入组件，不重复摘要或叠加原生焦点外框；编辑结束恢复原展开状态，所有状态在摘要同一行保留耗时和紧凑 Token 用量，不完整计量保留提示及完整数值；没有验收结果不提供展开，只有验收要求不算结果；停止或等待时无需展开就显示原因和下一步，阻塞不冒称需要用户输入；验收记录只用一层折叠，不展示续跑次数；不足一分钟显示秒数，活动目标每秒刷新耗时，停止后以引擎快照为准。
+ * [OUTPUT]: 位于输入框背后、较窄且叠接的目标背板与暂停继续、编辑、清除及可展开的验收详情；目标正文只显示一份，展开后在顶部换行；展开输入框后控制仍可见；编辑时只显示共享输入组件，不重复摘要或叠加原生焦点外框；编辑结束恢复原展开状态，所有状态在摘要同一行保留耗时和紧凑 Token 用量，不完整计量保留提示及完整数值；所有目标均可点击摘要或箭头展开收起，没有验收结果时展开只显示完整目标正文及已有的停止等待说明；停止或等待说明与验收详情共用一个开关，默认收起，继续入口留在摘要行，阻塞不冒称需要用户输入；验收记录只用一层折叠，不展示续跑次数；不足一分钟显示秒数，活动目标每秒刷新耗时，停止后以引擎快照为准。
  * [POS]: 纯展示与交互层；不自行调度、猜测完成比例或修改聊天记录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { ArrowDown01Icon, Delete02Icon, Edit02Icon, PauseIcon, PlayIcon } from '@hugeicons/core-free-icons'
+import { ArrowDown01Icon, Delete02Icon, Edit02Icon, PauseIcon } from '@hugeicons/core-free-icons'
 import { Button } from '@monkeyai/ui/components/button'
 import { Textarea } from '@monkeyai/ui/components/textarea'
 import { Spinner } from '@monkeyai/ui/components/spinner'
@@ -58,13 +58,14 @@ export function GoalPanel({ goal, disabled, onAction }: {
   const status = !goal.is_current ? 'ending' : stopping ? 'pausing' : goal.status === 'active' && goal.wait ? 'waiting' : goal.status
   const locked = disabled || busy
   const hasReport = Boolean(goal.requirements_evidence?.length || goal.final_response)
-  const detailsVisible = editing || (hasReport && expanded)
   const budget = goal.effective_limits.token_budget
   const tokenLabel = goal.usage_uncertain ? goal.usage.charged_tokens > 0 ? 'goal.tokensPartial' : 'goal.tokensUnknown' : 'goal.tokens'
-  const showNotice = !editing && goal.is_current && !stopping && (Boolean(goal.wait) || ['paused', 'blocked', 'usage_limited', 'budget_limited'].includes(goal.status))
+  const hasNotice = goal.is_current && !stopping && (Boolean(goal.wait) || ['paused', 'blocked', 'usage_limited', 'budget_limited'].includes(goal.status))
+  const detailsVisible = editing || expanded
+  const showNotice = !editing && hasNotice && expanded
   const reason = goal.wait?.reason || (goal.reason_code && stopReasonCodes.has(goal.reason_code)
     ? t('goal.stopReasons.' + goal.reason_code)
-    : goal.reason || (showNotice ? t('goal.stopReasons.' + goal.status) : undefined))
+    : goal.reason || (hasNotice ? t('goal.stopReasons.' + goal.status) : undefined))
   const nextStep = goal.wait ? 'waiting'
     : goal.status === 'budget_limited' ? 'budget_limited'
       : ['usage_unknown', 'interrupted_unknown'].includes(goal.reason_code || '') ? 'inspect'
@@ -90,24 +91,25 @@ export function GoalPanel({ goal, disabled, onAction }: {
   return <section className="composer-goal" data-goal-status={status} aria-label={t('goal.label')} aria-busy={busy || undefined}>
     <div className="composer-goal-row">
       <span className="composer-goal-icon"><GoalIcon /></span>
-      {hasReport
-        ? <button type="button" className="composer-goal-summary" disabled={editing} aria-expanded={detailsVisible} onClick={() => setExpanded(value => !value)}>{summary}</button>
-        : <div className="composer-goal-summary">{summary}</div>}
-      {!editing && <span className="composer-goal-time">
-        <span className="composer-goal-elapsed" title={t('goal.elapsed')}><GoalElapsed goal={goal} /></span>
-        <span className="composer-goal-tokens" title={t('goal.tokenUsage') + ': ' + t(tokenLabel, { count: goal.usage.charged_tokens }) + (!goal.usage_uncertain && budget && goal.status !== 'complete' ? ' / ' + budget : '')}>
-          {goal.usage_uncertain ? t('goal.tokensUnknown')
-            : budget && goal.status !== 'complete'
-              ? t('goal.tokenBudget', { used: tokenFormat.format(goal.usage.charged_tokens), budget: tokenFormat.format(budget) })
-              : t('goal.tokensCompact', { value: tokenFormat.format(goal.usage.charged_tokens) })}
-        </span>
-      </span>}
-      <div className="composer-goal-actions">
-        {busy && <Spinner className="size-3.5" />}
-        {goal.is_current && <Button type="button" variant="ghost" size="icon-xs" disabled={locked || stopping || editing} aria-label={t('goal.edit')} title={t('goal.edit')} onClick={() => { setText(goal.objective); setEditGeneration(goal.generation); setEditing(true) }}><HugeiconsIcon icon={Edit02Icon} size={14} /></Button>}
-        {goal.is_current && goal.status === 'active' && <Button type="button" variant="ghost" size="icon-xs" disabled={locked} aria-label={t('goal.pause')} title={t('goal.pause')} onClick={() => void act('pause')}><HugeiconsIcon icon={PauseIcon} size={14} /></Button>}
-        {goal.is_current && <Button type="button" variant="ghost" size="icon-xs" disabled={locked} aria-label={t('goal.clear')} title={t('goal.clearHint')} onClick={() => void act('clear')}><HugeiconsIcon icon={Delete02Icon} size={14} /></Button>}
-        {hasReport && <Button type="button" variant="ghost" size="icon-xs" disabled={editing} aria-label={t(detailsVisible ? 'goal.collapse' : 'goal.details')} title={t(detailsVisible ? 'goal.collapse' : 'goal.details')} aria-expanded={detailsVisible} onClick={() => setExpanded(value => !value)}><HugeiconsIcon icon={ArrowDown01Icon} size={14} className={detailsVisible ? 'rotate-180' : undefined} /></Button>}
+      <button type="button" className="composer-goal-summary" disabled={editing} aria-expanded={detailsVisible} onClick={() => setExpanded(value => !value)}>{summary}</button>
+      <div className="composer-goal-controls">
+        {!editing && <span className="composer-goal-time">
+          <span className="composer-goal-elapsed" title={t('goal.elapsed')}><GoalElapsed goal={goal} /></span>
+          <span className="composer-goal-tokens" title={t('goal.tokenUsage') + ': ' + t(tokenLabel, { count: goal.usage.charged_tokens }) + (!goal.usage_uncertain && budget && goal.status !== 'complete' ? ' / ' + budget : '')}>
+            {goal.usage_uncertain ? t('goal.tokensUnknown')
+              : budget && goal.status !== 'complete'
+                ? t('goal.tokenBudget', { used: tokenFormat.format(goal.usage.charged_tokens), budget: tokenFormat.format(budget) })
+                : t('goal.tokensCompact', { value: tokenFormat.format(goal.usage.charged_tokens) })}
+          </span>
+        </span>}
+        <div className="composer-goal-actions">
+          {busy && <Spinner className="size-3.5" />}
+          {goal.is_current && <Button type="button" variant="ghost" size="icon-xs" disabled={locked || stopping || editing} aria-label={t('goal.edit')} title={t('goal.edit')} onClick={() => { setText(goal.objective); setEditGeneration(goal.generation); setEditing(true) }}><HugeiconsIcon icon={Edit02Icon} size={14} /></Button>}
+          {goal.is_current && goal.status === 'active' && <Button type="button" variant="ghost" size="icon-xs" disabled={locked} aria-label={t('goal.pause')} title={t('goal.pause')} onClick={() => void act('pause')}><HugeiconsIcon icon={PauseIcon} size={14} /></Button>}
+          {goal.is_current && <Button type="button" variant="ghost" size="icon-xs" disabled={locked} aria-label={t('goal.clear')} title={t('goal.clearHint')} onClick={() => void act('clear')}><HugeiconsIcon icon={Delete02Icon} size={14} /></Button>}
+          {!editing && resumable && <Button type="button" className="composer-goal-resume" variant="outline" size="xs" disabled={locked} onClick={() => void act('resume')}>{t('goal.resume')}</Button>}
+          <Button type="button" variant="ghost" size="icon-xs" disabled={editing} aria-label={t(detailsVisible ? 'goal.collapse' : 'goal.details')} title={t(detailsVisible ? 'goal.collapse' : 'goal.details')} aria-expanded={detailsVisible} onClick={() => setExpanded(value => !value)}><HugeiconsIcon icon={ArrowDown01Icon} size={14} className={detailsVisible ? 'rotate-180' : undefined} /></Button>
+        </div>
       </div>
     </div>
     {showNotice && <div className="composer-goal-notice" role="status">
@@ -116,9 +118,8 @@ export function GoalPanel({ goal, disabled, onAction }: {
         {goal.usage_uncertain && resumable && goal.reason_code !== 'usage_unknown' && <p>{t('goal.usageUncertain')}</p>}
         <p className="composer-goal-next-step"><strong>{t('goal.nextStep')}</strong>{t('goal.nextSteps.' + nextStep)}</p>
       </div>
-      {resumable && <Button type="button" variant="outline" size="xs" disabled={locked} onClick={() => void act('resume')}><HugeiconsIcon icon={PlayIcon} size={14} />{t('goal.resume')}</Button>}
     </div>}
-    {detailsVisible && <div className="composer-goal-details">
+    {detailsVisible && (editing || hasReport) && <div className="composer-goal-details">
       {editing && <form onSubmit={event => { event.preventDefault(); if (text.trim() && Array.from(text).length <= 4000 && editGeneration === goal.generation) void act('edit', text.trim()) }}>
         <label className="sr-only" htmlFor={'goal-edit-' + goal.goal_id}>{t('goal.edit')}</label>
         <Textarea id={'goal-edit-' + goal.goal_id} className="composer-goal-editor focus-visible:ring-1 focus-visible:ring-ring/20" value={text} onChange={event => setText(event.target.value)} disabled={locked} rows={2} autoFocus />
@@ -126,7 +127,7 @@ export function GoalPanel({ goal, disabled, onAction }: {
         <div className="composer-goal-edit-actions"><Button type="button" size="xs" variant="ghost" disabled={busy} onClick={() => setEditing(false)}>{t('common.cancel')}</Button><Button type="submit" size="xs" disabled={locked || !text.trim() || Array.from(text).length > 4000 || editGeneration !== goal.generation}>{t('common.save')}</Button></div>
       </form>}
       {!editing && <>
-        {!showNotice && reason && <p className="composer-goal-reason">{reason}</p>}
+        {!hasNotice && reason && <p className="composer-goal-reason">{reason}</p>}
         <div className="composer-goal-report" aria-label={t('goal.report')}>
           {goal.acceptance_requirements?.length ? <ul>{goal.acceptance_requirements.map((item, index) => <li key={index}>{item}</li>)}</ul> : null}
           {goal.requirements_evidence?.map((item, index) => <div key={index} className="composer-goal-evidence"><strong>{item.requirement}</strong><p>{item.result}</p>{item.evidence_refs?.map(ref => <span key={ref}>{ref}</span>)}</div>)}
