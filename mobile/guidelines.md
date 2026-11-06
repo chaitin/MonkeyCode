@@ -4,6 +4,8 @@
 
 手机远程控制端；开发和出包命令见 [README.md](README.md)。不运行本机 runtime、设备执行服务或 Electron。
 
+`BootstrapApp` 与 `App` 的窗口根 `SafeAreaProvider` 使用 `initialWindowMetrics` 初始化，首次布局通知未送达也能渲染启动页和主界面；后续变化仍由 provider 更新。独立 sheet 保持宿主自己的安全区坐标。
+
 ## 模块边界
 
 - `src/api/`、`src/lib/contract.ts`：REST 请求、边界解码与归一；不要用类型断言代替运行时校验。

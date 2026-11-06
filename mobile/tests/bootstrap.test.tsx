@@ -1,6 +1,15 @@
-jest.mock('react-native-safe-area-context', () =>
-  require('react-native-safe-area-context/jest/mock').default,
-);
+// Keep the real provider's initial-inset gate. The native view never sends an
+// event here, reproducing a cold start with no initial onInsetsChange callback.
+jest.mock('react-native-safe-area-context/src/NativeSafeAreaProvider', () => ({
+  NativeSafeAreaProvider: require('react-native').View,
+}));
+jest.mock('react-native-safe-area-context', () => ({
+  ...jest.requireActual('react-native-safe-area-context/src/SafeAreaContext'),
+  initialWindowMetrics: {
+    insets: { top: 62, bottom: 34, left: 0, right: 0 },
+    frame: { x: 0, y: 0, width: 402, height: 874 },
+  },
+}));
 
 const mockLoadApp = jest.fn();
 const mockApp = jest.fn((_props: { appVersion?: string }) => null);
@@ -13,7 +22,7 @@ import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
 import { BootstrapApp } from '../src/BootstrapApp';
 
-it('先挂载 RN Splash，下一帧才加载业务应用', () => {
+it('没有首次原生安全区回调也能挂载 Splash，下一帧加载业务应用', () => {
   let nextFrame!: FrameRequestCallback;
   jest.spyOn(global, 'requestAnimationFrame').mockImplementation(callback => {
     nextFrame = callback;

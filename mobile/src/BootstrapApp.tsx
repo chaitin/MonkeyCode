@@ -1,10 +1,14 @@
 /**
  * 首帧只加载启动画面；业务页面和服务在首帧挂载后再加载。
  * 避免整个 App 的模块初始化挡住用户设计的 RN Splash。
+ * 根安全区从系统窗口快照初始化，避免缺失首次 inset 通知时整屏不渲染。
  */
 import React, { useEffect, useState } from 'react';
 import { StatusBar, StyleSheet, View } from 'react-native';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
+import {
+  initialWindowMetrics,
+  SafeAreaProvider,
+} from 'react-native-safe-area-context';
 
 import { SplashScreen } from './screens/SplashScreen';
 
@@ -26,7 +30,7 @@ export function BootstrapApp({ appVersion }: AppProps): React.JSX.Element {
 
   if (App) return <App appVersion={appVersion} />;
   return (
-    <SafeAreaProvider>
+    <SafeAreaProvider initialMetrics={initialWindowMetrics}>
       <View style={styles.root}>
         <StatusBar barStyle="light-content" />
         <SplashScreen version={appVersion} />

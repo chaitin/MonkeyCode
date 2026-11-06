@@ -24,7 +24,10 @@ import {
   StyleSheet,
   View,
 } from 'react-native';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
+import {
+  initialWindowMetrics,
+  SafeAreaProvider,
+} from 'react-native-safe-area-context';
 
 import { auth } from './src/auth/session';
 import { IS_PROD_BUILD } from './src/build';
@@ -342,7 +345,7 @@ function App({ appVersion }: { appVersion?: string }): React.JSX.Element {
 
   if (!ready) {
     return (
-      <SafeAreaProvider>
+      <SafeAreaProvider initialMetrics={initialWindowMetrics}>
         <View style={styles.boot}>
           <StatusBar barStyle="light-content" />
           <SplashScreen visible version={appVersion} />
@@ -352,7 +355,7 @@ function App({ appVersion }: { appVersion?: string }): React.JSX.Element {
   }
 
   return (
-    <SafeAreaProvider>
+    <SafeAreaProvider initialMetrics={initialWindowMetrics}>
       <ThemeProvider
         mode={ui.themeMode}
         accent={ui.accent}
