@@ -63,6 +63,7 @@ function fixture(extra: Record<string, unknown> = {}) {
     './message-blocks': blocks,
     './useMessageFiles': { useMessageFiles: () => undefined },
     './ActivityViewport': { ActivityViewport: 'ActivityViewport' },
+    './ExecutionReveal': { ExecutionReveal: 'ExecutionReveal' },
     './generated-video': generatedVideo,
     './generated-image': { isImageGeneration: () => false, isPendingImageGeneration: () => false },
     './GeneratedVideo': { GeneratedVideo: 'GeneratedVideo', GeneratingVideo: 'GeneratingVideo' },

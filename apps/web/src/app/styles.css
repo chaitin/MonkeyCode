@@ -442,6 +442,7 @@ html [data-interaction='question'].question-card [data-slot='button'].question-s
    任何 scrollIntoView 或程序化滚动都可能把整个工作台顶上去。 */
 .chat-scroll {
   position: relative;
+  overflow-anchor: none;
   /* 与 StickToBottom.Content 的双侧占位一致，交接时保持消息列原位。 */
   scrollbar-gutter: stable both-edges;
   mask-image: linear-gradient(to bottom, transparent, #000 20px, #000 calc(100% - 20px), transparent);

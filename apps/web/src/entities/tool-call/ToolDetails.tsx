@@ -15,6 +15,7 @@ import { fetchToolOutput } from './output'
 import { useServerLabels } from './server-labels'
 import { ToolName } from './ToolName'
 import { ToolCopyButton as CopyButton } from './ToolCopyButton'
+import { MotionBody, revealDetails } from './disclosure-motion'
 import { agentResult, capabilityName, capabilityResults, capabilityTargets, codeModeResult, describeTool, toolIdentity, displayPath, editReplacements, globFiles, inputRecord, inputText, isWorkspacePath, loadedCapabilities, readFileLines, searchMatches } from './presentation'
 
 const PREVIEW_LINES = 120
@@ -30,19 +31,24 @@ function MoreButton({ onClick }: { onClick: () => void }) {
 }
 
 function Section({ title, copy, children, className = '', collapsible = false }: { title: ReactNode; copy?: string; children: ReactNode; className?: string; collapsible?: boolean }) {
-  const Container = collapsible ? 'details' : 'section'
-  const Heading = collapsible ? 'summary' : 'div'
+  const heading = (
+    <div className="tool-section-heading">
+      <span>{title}</span>
+      {copy !== undefined && <CopyButton text={copy} />}
+    </div>
+  )
+  if (!collapsible) return <section className={'tool-section ' + className}>{heading}{children}</section>
   return (
-    <Container className={'tool-section ' + className + (collapsible ? ' tool-result-details' : '')} open={collapsible || undefined}>
-      <Heading className="tool-section-heading">
-        <span className={collapsible ? 'tool-result-title' : undefined}>
+    <details className={'tool-section ' + className + ' tool-result-details'} open onToggle={revealDetails}>
+      <summary className="tool-section-heading">
+        <span className="tool-result-title">
           {title}
-          {collapsible && <HugeiconsIcon icon={ArrowRight01Icon} size={12} className="tool-result-chevron tool-disclosure-chevron" aria-hidden="true" />}
+          <HugeiconsIcon icon={ArrowRight01Icon} size={12} className="tool-result-chevron tool-disclosure-chevron" aria-hidden="true" />
         </span>
         {copy !== undefined && <CopyButton text={copy} />}
-      </Heading>
-      {children}
-    </Container>
+      </summary>
+      <MotionBody open>{children}</MotionBody>
+    </details>
   )
 }
 
@@ -383,20 +389,22 @@ export function ToolDetails({ call, cwd = '', running = false, approval = false,
       ))}
       {!resultsOnly && <OutputNotice call={call} full={full} />}
       </>}
-      {!approval && !resultsOnly && (!batch || extraBatchRecord) && <details className="tool-call-details" data-batch={batch || undefined}>
+      {!approval && !resultsOnly && (!batch || extraBatchRecord) && <details className="tool-call-details" data-batch={batch || undefined} onToggle={revealDetails}>
         <summary>
           <span className="tool-call-label">{t('tools.callDetails')}</span>
           <HugeiconsIcon icon={ArrowRight01Icon} size={12} className="tool-disclosure-chevron" aria-hidden="true" />
           {identity.source && <span className="tool-call-source" title={identity.source}>{identity.source}</span>}
         </summary>
-        <div className="tool-call-body">
-          {parameters}
-          {program && Object.keys(programParameters).length > 0 && <ToolParameters input={programParameters} />}
-          <Section title={t('tools.rawResult')} copy={output}>
-            {rawResult !== undefined ? <ToolText text={rawResult} /> : <p className="tool-empty">{t(active ? 'tools.waitingOutput' : 'tools.noResult')}</p>}
-          </Section>
-          <CallRecord call={call} full={full} recordCall={recordCall} recordFull={recordFull} />
-        </div>
+        <MotionBody>
+          <div className="tool-call-body">
+            {parameters}
+            {program && Object.keys(programParameters).length > 0 && <ToolParameters input={programParameters} />}
+            <Section title={t('tools.rawResult')} copy={output}>
+              {rawResult !== undefined ? <ToolText text={rawResult} /> : <p className="tool-empty">{t(active ? 'tools.waitingOutput' : 'tools.noResult')}</p>}
+            </Section>
+            <CallRecord call={call} full={full} recordCall={recordCall} recordFull={recordFull} />
+          </div>
+        </MotionBody>
       </details>}
     </div>
   )

@@ -30,7 +30,7 @@ function load(url: URL, dependencies: Record<string, unknown> = {}, navigator?: 
   new Function('require', 'exports', 'module', 'navigator', code)((name: string) => {
     if (name in dependencies) return dependencies[name]
     if (name.endsWith('.css')) return {}
-    if (name === './ToolName' || name === './ToolCopyButton') return load(new URL(name + '.tsx', url), dependencies, navigator)
+    if (name === './ToolName' || name === './ToolCopyButton' || name === './disclosure-motion') return load(new URL(name + '.tsx', url), dependencies, navigator)
     return localRequire(name)
   }, module.exports, module, navigator)
   return module.exports

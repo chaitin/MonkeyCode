@@ -24,6 +24,7 @@ import { CompactionNotice } from './CompactionNotice'
 import { ErrorNotice } from './ErrorNotice'
 import { SubagentStep } from './SubagentStep'
 import { ActivityViewport } from './ActivityViewport'
+import { ExecutionReveal } from './ExecutionReveal'
 import { useGenerationCopy } from './generation-copy'
 import { GeneratedVideo, GeneratingVideo } from './GeneratedVideo'
 import { isPendingVideoGeneration, isVideoGeneration } from './generated-video'
@@ -186,7 +187,7 @@ function ExecutionTrace({
         <span className="execution-toggle-hint" aria-hidden="true">{t(open ? 'session.executionCollapseAction' : 'session.executionExpandAction')}</span>
       </CollapsibleTrigger>
       <CollapsibleContent role="region" aria-label={label}>
-        {open && <ActivityViewport active={executing} label={label}>
+        {open && <ExecutionReveal><ActivityViewport active={executing} label={label}>
           {thoughts !== null ? <Markdown variant="chat" text={thoughts} streaming={executing} className="execution-thought-text" /> : (
             <ol className="execution-steps">
               {block.steps.map(({ part, index }) => {
@@ -215,7 +216,7 @@ function ExecutionTrace({
               })}
             </ol>
           )}
-        </ActivityViewport>}
+        </ActivityViewport></ExecutionReveal>}
       </CollapsibleContent>
     </Collapsible>
   )
@@ -241,7 +242,7 @@ function ThoughtStep({ text, streaming }: { text: string; streaming: boolean }) 
         <span className="execution-thought-label">{t('session.thought')}</span>
         <HugeiconsIcon icon={ArrowRight01Icon} size={11} strokeWidth={1.6} className="execution-chevron" data-open={open || undefined} aria-hidden="true" />
       </CollapsibleTrigger>
-      <CollapsibleContent>{open && <Markdown variant="chat" text={text} streaming={streaming} className="execution-thought-text" />}</CollapsibleContent>
+      <CollapsibleContent>{open && <ExecutionReveal><Markdown variant="chat" text={text} streaming={streaming} className="execution-thought-text" /></ExecutionReveal>}</CollapsibleContent>
     </Collapsible>
   )
 }
@@ -312,7 +313,7 @@ function ToolStep({ call, running, cwd, sessionId, onOpenWorkspaceFile, onOpenBr
         )}
         {(hasDetail || hasChildren) && <HugeiconsIcon icon={ArrowRight01Icon} size={11} strokeWidth={1.6} className="execution-chevron" data-open={open || undefined} aria-hidden="true" />}
       </CollapsibleTrigger>}
-      <CollapsibleContent>{open && <>
+      <CollapsibleContent>{open && <ExecutionReveal>
         {singleChild && <ToolDetails call={singleChild} recordCall={call} cwd={cwd} running={running} sessionId={sessionId} />}
         {!singleChild && hasChildren && <ol className="execution-steps execution-program-steps">
           {nestedCalls.map(child => <li key={child.id} className="execution-step">
@@ -321,7 +322,7 @@ function ToolStep({ call, running, cwd, sessionId, onOpenWorkspaceFile, onOpenBr
           </li>)}
         </ol>}
         {hasDetail && !singleChild && <ToolDetails call={call} cwd={cwd} running={running} sessionId={sessionId} nestedCalls={program ? nestedCalls : undefined} />}
-      </>}</CollapsibleContent>
+      </ExecutionReveal>}</CollapsibleContent>
     </Collapsible>
   )
 }
