@@ -327,13 +327,13 @@ test('所有目标状态的单行摘要同时显示耗时与用量，完成后�
   await render({ effective_limits: limits, usage: { charged_tokens: 0 } })
   assert.equal(summary(), '0 / 50K')
   await render({ status: 'complete', effective_limits: limits, usage: { charged_tokens: 40_000 } })
-  assert.equal(summary(), '40K Token')
+  assert.equal(summary(), '40K / 50K')
   await render({ status: 'budget_limited', effective_limits: limits, usage: { charged_tokens: 63_876 } })
   assert.equal(summary(), '63.9K / 50K')
   for (const status of ['active', 'complete', 'budget_limited'] as const) {
     await render({ status, effective_limits: limits, usage: { charged_tokens: 12_500 }, usage_uncertain: true })
-    assert.equal(summary(), 'goal.tokensUnknown', '用量缺失时不能展示虚假的完整预算比例')
-    assert.equal(container.querySelector('.composer-goal-tokens')!.getAttribute('title'), 'goal.tokenUsage: goal.tokensPartial')
+    assert.equal(summary(), '12.5K / 50K', '用量不完整时也显示已记录用量和总额度')
+    assert.equal(container.querySelector('.composer-goal-tokens')!.getAttribute('title'), 'goal.tokenUsage: goal.tokensPartial / 50000')
   }
   for (const status of ['paused', 'blocked', 'usage_limited'] as const) {
     await render({ status, effective_limits: limits })

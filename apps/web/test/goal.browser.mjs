@@ -155,15 +155,15 @@ try {
   assert.equal(await page.locator('.composer-goal-details').count(), 0, '有验收结果时仍默认收起')
   assert.equal((await visibleGoal().textContent()).includes('自动续跑'), false)
   assert.equal(await page.locator('.composer-goal-elapsed').count(), 0)
-  assert.equal((await page.locator('.composer-goal-tokens').textContent()).trim(), 'Token 用量待确认')
+  assert.match((await page.locator('.composer-goal-tokens').textContent()).trim(), /^[\d.]+[KMB]? Token$/)
   assert.ok((await visibleGoal().boundingBox()).height < 60, '收起后只有一行')
   await page.locator('.composer-stack').screenshot({ path: resolve(output, 'goal-usage-compact.png') })
   assert.equal(await page.getByRole('button', { name: '展开目标详情', exact: true }).count(), 0)
   assert.equal(await page.locator('.composer-goal-evidence').count(), 0, '验收记录不铺在卡片里')
-  assert.equal((await page.locator('.composer-goal-tokens').textContent()).trim(), 'Token 用量待确认')
+  assert.match((await page.locator('.composer-goal-tokens').textContent()).trim(), /^[\d.]+[KMB]? Token$/)
 
   await page.setViewportSize({ width: 360, height: 740 })
-  for (const [state, expected] of [['budgeted', '12.5K / 50K'], ['budget-complete', '40K Token'], ['budget-uncertain', 'Token 用量待确认']]) {
+  for (const [state, expected] of [['budgeted', '12.5K / 50K'], ['budget-complete', '40K / 50K'], ['budget-uncertain', '12.5K / 50K']]) {
     await open('scene=session&goal=' + state + '&background&theme=dark')
     await visibleGoal().waitFor()
     assert.equal((await page.locator('.composer-goal-tokens').textContent()).trim(), expected)

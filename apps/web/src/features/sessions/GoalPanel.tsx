@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖已确认的引擎目标快照和页面注入的控制动作。
- * [OUTPUT]: 位于输入框背后、较窄且叠接的单行目标背板，含暂停继续、编辑和清除；常驻条只显示状态和一项用量，不放目标正文，点击不展开；进行中有预算时显示用量比例，否则显示用时；暂停和受阻不显示用量；编辑框与卡片同层，不套凹槽；所有状态在同一行保留耗时和紧凑 Token 用量；停止原因留在状态提示里；不足一分钟显示秒数，活动目标每秒刷新耗时，停止后以引擎快照为准。
+ * [OUTPUT]: 位于输入框背后、较窄且叠接的单行目标背板，含暂停继续、编辑和清除；常驻条只显示状态和一项用量，不放目标正文，点击不展开；进行中有预算时显示用量比例，否则显示用时；暂停和受阻不显示用量；编辑框与卡片同层，不套凹槽；所有状态在同一行保留耗时和紧凑 Token 用量；有预算时始终显示已记录用量/总额度，包括完成和未完整计量；悬停说明统计不完整；停止原因留在状态提示里；不足一分钟显示秒数，活动目标每秒刷新耗时，停止后以引擎快照为准。
  * [POS]: 纯展示与交互层；不自行调度、猜测完成比例或修改聊天记录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -72,8 +72,8 @@ export function GoalPanel({ goal, disabled, onAction }: {
   }
   const resumable = goal.is_current && ['paused', 'blocked', 'usage_limited'].includes(goal.status) && !stopping
   const quiet = ['paused', 'blocked', 'usage_limited', 'pausing', 'ending'].includes(status)
-  const budgeted = budget != null && !goal.usage_uncertain
-  const showBudget = !quiet && budgeted && (status === 'active' || status === 'waiting' || status === 'budget_limited')
+  const budgeted = budget != null
+  const showBudget = !quiet && budgeted && (status === 'active' || status === 'waiting' || status === 'budget_limited' || status === 'complete')
   const showTokens = !quiet && budgeted && status === 'complete'
   const showElapsed = !quiet && !goal.usage_uncertain && !showBudget && !showTokens && (status === 'active' || status === 'waiting' || status === 'complete')
   const showUnknown = !quiet && goal.usage_uncertain
@@ -87,8 +87,7 @@ export function GoalPanel({ goal, disabled, onAction }: {
         {!editing && (showElapsed || showBudget || showTokens || showUnknown) && <span className="composer-goal-time">
           {showElapsed && <span className="composer-goal-elapsed" title={t('goal.elapsed')}><GoalElapsed goal={goal} /></span>}
           {(showBudget || showTokens || showUnknown) && <span className="composer-goal-tokens" title={t('goal.tokenUsage') + ': ' + t(tokenLabel, { count: goal.usage.charged_tokens }) + (showBudget && budget ? ' / ' + budget : '')}>
-            {showUnknown ? t('goal.tokensUnknown')
-              : showBudget ? t('goal.tokenBudget', { used: tokenFormat.format(goal.usage.charged_tokens), budget: tokenFormat.format(budget!) })
+            {showBudget ? t('goal.tokenBudget', { used: tokenFormat.format(goal.usage.charged_tokens), budget: tokenFormat.format(budget!) })
               : t('goal.tokensCompact', { value: tokenFormat.format(goal.usage.charged_tokens) })}
           </span>}
         </span>}
