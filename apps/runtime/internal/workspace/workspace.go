@@ -1,5 +1,5 @@
 // [INPUT]: 依赖会话 cwd、文件系统、文件 URI 规则与有界 Git 子进程。
-// [OUTPUT]: 提供工作区路径、目录、预览、状态和改动查询。
+// [OUTPUT]: 提供工作区路径、目录、预览、Git 分支、状态和改动查询。
 // [POS]: 工作区路径边界；文件引用验证和远程链接签发复用相同校验及错误分类。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 // Package workspace 是会话工作区的浏览入口（docs/LOCAL-STORAGE.md）：列目录、读文件、git 改动与 diff、模糊搜索。
@@ -472,6 +472,25 @@ func ParseGitStatus(output, root, cwd string) []Change {
 		files = append(files, Change{Path: path, PreviousPath: previous, Operation: operation, Staged: status[0] != ' ' && status[0] != '?'})
 	}
 	return files
+}
+
+// CurrentBranch supports repository subdirectories and linked worktrees without writing Git metadata.
+// Non-repositories, detached HEADs and unavailable Git produce no branch.
+func CurrentBranch(cwd string) string {
+	result, err := Git(cwd, []string{"symbolic-ref", "--quiet", "--short", "HEAD"}, 4096)
+	if err != nil || result.Code != 0 || result.Truncated {
+		return ""
+	}
+	return strings.TrimSpace(result.Output)
+}
+
+// GitMetadata distinguishes a detached repository from a directory without Git.
+func GitMetadata(cwd string) (bool, string) {
+	if branch := CurrentBranch(cwd); branch != "" {
+		return true, branch
+	}
+	result, err := Git(cwd, []string{"rev-parse", "--git-dir"}, 4096)
+	return err == nil && result.Code == 0 && !result.Truncated, ""
 }
 
 // GitChanges 是某个目录里的 git 变更；不是仓库或本机没有 git 时按"没有 git"返回。

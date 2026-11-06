@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖协议方法表与运行时子系统。
- * [OUTPUT]: 保存独立的摘要生成偏好；注册 ACP 握手并提供当前界面语言提取、会话配置和同任务专家切换路由；切换请求核对观察版本并拒绝远程进入设计执行，容器提示词支持独立标题。 暴露会话目标控制、Goal 模式能力与新目标默认 Token 预算设置。
+ * [OUTPUT]: 保存独立的摘要生成偏好；注册 ACP 握手并提供当前界面语言提取、会话配置和同任务专家切换路由；工作区只读返回项目身份与 Git 分支；切换请求核对观察版本并拒绝远程进入设计执行，容器提示词支持独立标题。暴露会话目标控制、Goal 模式能力与新目标默认 Token 预算设置。
  * [POS]: 对客户端暴露经过校验的运行时能力；握手实现交给 initialize.go。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -24,6 +24,7 @@ import (
 	"github.com/chaitin/MonkeyAI/runtime/internal/session"
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 	"github.com/chaitin/MonkeyAI/runtime/internal/text"
+	"github.com/chaitin/MonkeyAI/runtime/internal/workspace"
 )
 
 type handler = func(ctx context.Context, conn *jsonrpc.Conn, raw json.RawMessage) (any, error)
@@ -500,7 +501,23 @@ func (a *App) registerSessionWrites() {
 		if !filepath.IsAbs(stored.Cwd) || !store.FolderAvailable(stored.Cwd) {
 			return nil, jsonrpc.InvalidParams("invalid_workspace")
 		}
-		result := map[string]any{"cwd": stored.Cwd}
+		result := map[string]any{"cwd": stored.Cwd, "branch": nil, "projectId": stored.ProjectID,
+			"isDefaultWorkspace": stored.IsDefaultWorkspace != nil && *stored.IsDefaultWorkspace}
+		git, branch := workspace.GitMetadata(stored.Cwd)
+		result["git"] = git
+		if branch != "" {
+			result["branch"] = branch
+		}
+		if stored.ProjectID != "" {
+			if projects, err := store.Projects(a.opts.ProfileDir); err == nil {
+				for _, project := range projects {
+					if project.ID == stored.ProjectID {
+						result["projectName"] = project.Name
+						break
+					}
+				}
+			}
+		}
 		if stored.Model != "" {
 			result["model"] = stored.Model
 			if config, _ := a.models.RuntimeConfig(stored.Model, stored.Thinking); config != nil {
