@@ -38,6 +38,13 @@ import {
 
 let nextTouchOwner = 0;
 
+/**
+ * 加载遮罩等不到布局回执时的兜底等待。
+ * 一帧画完约 16ms，250ms 足够真机把遮罩画上屏；到点仍未收到
+ * onLayout 就当作已绘制，直接开始切换。
+ */
+const TASK_SWITCH_FALLBACK_MS = 250;
+
 /** Editors and horizontal scrollers own their touch stream, even at scroll edges. */
 export function DrawerPanBoundary({
   children,
@@ -131,27 +138,38 @@ export function ConversationDrawer({
   const closing = useRef(false);
   const pendingAction = useRef<(() => void) | undefined>(undefined);
   const mounted = useRef(true);
+  const taskSwitchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const options = useRef({ enabled, busy, onOpenChange });
   options.current = { enabled, busy, onOpenChange };
 
-  const finish = useCallback((nextOpen: boolean) => {
-    if (!mounted.current) return;
-    closing.current = false;
-    if (!nextOpen) {
-      selectingTask.current = false;
-      taskAction.current = undefined;
-      setSwitchingTask(false);
-      hideTaskSelectionLoading();
-    }
-    setActive(nextOpen);
-    options.current.onOpenChange(nextOpen);
-    if (!nextOpen) {
-      exitSelection();
-      const action = pendingAction.current;
-      pendingAction.current = undefined;
-      action?.();
-    }
+  const clearTaskSwitchTimer = useCallback(() => {
+    if (taskSwitchTimer.current === null) return;
+    clearTimeout(taskSwitchTimer.current);
+    taskSwitchTimer.current = null;
   }, []);
+
+  const finish = useCallback(
+    (nextOpen: boolean) => {
+      if (!mounted.current) return;
+      closing.current = false;
+      if (!nextOpen) {
+        clearTaskSwitchTimer();
+        selectingTask.current = false;
+        taskAction.current = undefined;
+        setSwitchingTask(false);
+        hideTaskSelectionLoading();
+      }
+      setActive(nextOpen);
+      options.current.onOpenChange(nextOpen);
+      if (!nextOpen) {
+        exitSelection();
+        const action = pendingAction.current;
+        pendingAction.current = undefined;
+        action?.();
+      }
+    },
+    [clearTaskSwitchTimer],
+  );
   const animate = useCallback(
     (nextOpen: boolean) => {
       if (!options.current.enabled) nextOpen = false;
@@ -189,7 +207,11 @@ export function ConversationDrawer({
   );
   // Native onLayout acknowledges that the opaque loading layer is on screen.
   // Only then select the destination and start returning the conversation.
+  // 鸿蒙偶发不回调这块绝对定位遮罩的首次 onLayout（实测：遮罩已挂载，但
+  // 布局事件再也不会来）。只认这一条回执会把 selectingTask 永久锁住，
+  // 侧栏与列表随后全部点不动，所以到点必须自行放行。
   const startTaskSwitch = useCallback(() => {
+    clearTaskSwitchTimer();
     const action = taskAction.current;
     if (!action) return;
     taskAction.current = undefined;
@@ -201,7 +223,16 @@ export function ConversationDrawer({
     }
     action();
     animate(false);
-  }, [animate]);
+  }, [animate, clearTaskSwitchTimer]);
+
+  /** 遮罩先上屏再切换；正常情况下 onLayout 先到并取消这道兜底。 */
+  const scheduleTaskSwitchFallback = useCallback(() => {
+    clearTaskSwitchTimer();
+    taskSwitchTimer.current = setTimeout(
+      startTaskSwitch,
+      TASK_SWITCH_FALLBACK_MS,
+    );
+  }, [clearTaskSwitchTimer, startTaskSwitch]);
 
   const selectTask = useCallback(
     (action: () => void) => {
@@ -218,8 +249,9 @@ export function ConversationDrawer({
       Keyboard.dismiss();
       setSwitchingTask(true);
       showTaskSelectionLoading(startTaskSwitch);
+      scheduleTaskSwitchFallback();
     },
-    [startTaskSwitch],
+    [scheduleTaskSwitchFallback, startTaskSwitch],
   );
 
   const beginDrag = useCallback(() => {
@@ -231,6 +263,7 @@ export function ConversationDrawer({
 
   useEffect(() => {
     if (!enabled) {
+      clearTaskSwitchTimer();
       pendingAction.current = undefined;
       taskAction.current = undefined;
       selectingTask.current = false;
@@ -243,17 +276,18 @@ export function ConversationDrawer({
       setActive(false);
       if (open) options.current.onOpenChange(false);
     } else if (target.current !== open) animate(open);
-  }, [animate, enabled, open, progress]);
+  }, [animate, clearTaskSwitchTimer, enabled, open, progress]);
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
+      clearTaskSwitchTimer();
       pendingAction.current = undefined;
       taskAction.current = undefined;
       hideTaskSelectionLoading();
       cancelAnimation(progress);
     };
-  }, [progress]);
+  }, [clearTaskSwitchTimer, progress]);
 
   const pan = useMemo(() => {
     const gesture = Gesture.Pan()

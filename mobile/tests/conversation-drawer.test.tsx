@@ -460,6 +460,29 @@ it('switches tasks only after loading is painted, before closing, and ignores re
   ).toHaveLength(0);
 });
 
+it('遮罩始终没有布局回执时，兜底超时后仍切换并收起，不会锁死侧栏', async () => {
+  jest.useFakeTimers();
+  try {
+    await mount({ initialOpen: true });
+    await act(async () => {
+      tree.root.findByProps({ testID: 'pick-task' }).props.onPress();
+    });
+    // 没有调用 onLayout：模拟鸿蒙漏发遮罩首次布局事件。
+    expect(navigate).not.toHaveBeenCalled();
+    expect(changed).not.toHaveBeenCalled();
+    await act(async () => {
+      jest.advanceTimersByTime(400);
+    });
+    expect(navigate).toHaveBeenCalledTimes(1);
+    expect(changed).toHaveBeenLastCalledWith(false);
+    expect(
+      tree.root.findAllByProps({ testID: 'conversation-task-loading' }),
+    ).toHaveLength(0);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
 it('cancels an unpainted task switch when leaving the conversation', async () => {
   await mount({ initialOpen: true });
   await act(async () =>
