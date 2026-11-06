@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 工具调用、父会话任务状态、工具详情组件和共用的执行步骤样式。
- * [OUTPUT]: 子代理步骤摘要、任务状态和可展开的调用详情，提供子会话入口与后台停止操作。
+ * [OUTPUT]: 子代理步骤摘要、任务状态和可展开的调用详情，标题与提示统一以空格分隔，提供子会话入口与后台停止操作。
  * [POS]: AssistantMessage 的子代理步骤，按任务记录展示状态，子会话记录交给 SubagentDialog。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -57,7 +57,7 @@ export function SubagentStep({ call, running, cwd, sessionId }: { call: ViewTool
       <span className="execution-marker" data-status={active ? 'running' : status === 'completed' ? 'completed' : status === 'error' ? 'failed' : 'unfinished'} title={t('tasks.status.' + status)} aria-label={t('tasks.status.' + status)}>
         {active ? <span className="running-node" /> : status === 'completed' ? <HugeiconsIcon icon={Tick02Icon} size={12} strokeWidth={1.8} /> : status === 'error' ? <HugeiconsIcon icon={Alert02Icon} size={12} strokeWidth={1.6} /> : <span className="execution-thought-dot" />}
       </span>
-      <CollapsibleTrigger className="execution-tool-trigger" title={[call.name, fullSummary].filter(Boolean).join(' · ')}>
+      <CollapsibleTrigger className="execution-tool-trigger" title={[call.name, fullSummary].filter(Boolean).join(' ')}>
         <span className="execution-tool-name">{t(continued ? 'tools.actions.agentResume' : task?.background ? 'tools.actions.agentBackground' : 'tools.actions.agent')}</span>
         {summary && <span className="execution-tool-summary">{summary}</span>}
         {task && <span className="subagent-status" data-status={status}>{t('tasks.status.' + status)}</span>}

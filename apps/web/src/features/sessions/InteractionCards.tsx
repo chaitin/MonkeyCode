@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖审批投影、工具详情、单次回答、会话模式回调、共享提示浮层与元素尺寸观察。
- * [OUTPUT]: 展示用途、折叠详情与单次决定；完全信任按空间居右或移至底栏，悬停只说明点击后的授权效果；导出共享问答控件。
+ * [OUTPUT]: 展示用途、折叠详情与单次决定，工具动作和对象统一以空格分隔；完全信任按空间居右或移至底栏，悬停只说明点击后的授权效果；导出共享问答控件。
  * [POS]: 会话审批展示层；按按钮实测宽度响应分栏、字号和语言变化，保持同一按钮节点与直接授权行为。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -59,7 +59,7 @@ export function PermissionCard({ ask, cwd, disabled, onAnswer, permissions }: { 
   const { action, summary, isPath } = describeTool(call, cwd, labels)
   // 只有已知工具契约里的 description 才是用途；未知 MCP 参数不能被当成审批说明。
   const description = action === 'command' || action === 'commandBackground' || action === 'agent' || action === 'agentBackground' ? inputText(inputRecord(call.input), 'description').trim() : ''
-  const title = description || (action === 'other' ? summary || t('session.executionTool') : t('tools.actions.' + action) + (isPath && summary ? ' · ' + summary : ''))
+  const title = description || (action === 'other' ? summary || t('session.executionTool') : t('tools.actions.' + action) + (isPath && summary ? ' ' + summary : ''))
   const options = ask.options.filter(option => option.kind !== 'allow_always')
   const optionLabels: Record<string, string> = { allow_once: 'session.allow', reject_once: 'session.reject' }
   const busy = Boolean(disabled || pending)

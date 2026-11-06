@@ -153,7 +153,7 @@ test('program labels prefer received summaries and never expose source or legacy
   const nodes = renderProgram({ status: 'completed', summary: '已检查工具配置' })
   assert.equal(label(nodes), '已检查工具配置')
   assert.equal(nodes.some(node => node.props.className === 'execution-tool-summary'), false)
-  assert.equal(nodes.find(node => node.type === 'CollapsibleTrigger').props.title, 'ExecuteCode · 已检查工具配置')
+  assert.equal(nodes.find(node => node.type === 'CollapsibleTrigger').props.title, 'ExecuteCode 已检查工具配置')
 })
 
 test('workflow steps show the real root name for direct, single-batch and nested calls without duplicate labels', () => {
@@ -180,7 +180,7 @@ test('workflow steps show the real root name for direct, single-batch and nested
       step = elements(f.renderer(parent)()).find(node => node.type?.name === 'ToolStep' && node.props.call.id === 'workflow')
     }
     const nodes = elements(f.renderer(step)())
-    assert.equal(nodes.find(node => node.props.className === 'execution-tool-name').props.children, name || 'tools.actions.workflow', mode)
+    assert.equal(nodes.find(node => node.props.className === 'execution-tool-name').props.children, name ? 'tools.actions.workflow ' + name : 'tools.actions.workflow', mode)
     assert.equal(nodes.some(node => node.props.className === 'execution-tool-summary'), false, 'name must not appear twice')
     assert.ok(nodes.find(node => node.type === 'CollapsibleTrigger'), 'original tool details remain expandable')
   }
