@@ -5,7 +5,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon } from '../Icon';
 import { useStyles, useTheme } from '../ThemeProvider';
 import type { Theme } from '../theme';
+import { useBottomBarInset } from '../keyboard';
 import { SettingsPressable, SettingsScope } from './controls';
+
+/** Bottom actions share one gap above the system navigation area. */
+export function useSettingsFooterPadding(): number {
+  const theme = useTheme();
+  return useBottomBarInset() + theme.space.gap;
+}
 
 export function SettingsHeader({
   title,
@@ -57,6 +64,7 @@ export function SettingsPage({
 }) {
   const styles = useStyles(makeStyles);
   const insets = useSafeAreaInsets();
+  const footerPadding = useSettingsFooterPadding();
   const contentBottom = footer ? 28 : insets.bottom + 28;
   return (
     <SettingsScope style={styles.page}>
@@ -79,7 +87,7 @@ export function SettingsPage({
         <View
           style={[
             styles.footer,
-            { paddingBottom: Math.max(insets.bottom, 12) },
+            { paddingBottom: footerPadding },
           ]}
         >
           {footer}

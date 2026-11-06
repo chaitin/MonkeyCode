@@ -30,6 +30,33 @@ jest.mock('../src/api/branding', () => ({
 }));
 
 import { LoginScreen, normalizeServerInput } from '../src/screens/LoginScreen';
+import { ServerSheet } from '../src/components/ServerSheet';
+import {
+  closeSheet,
+  resetSheetsForTests,
+  sheetRequest,
+  useSheetRequest,
+} from '../src/store/sheets';
+beforeEach(resetSheetsForTests);
+function LoginTestHost({ children }: { children: React.ReactNode }) {
+  const request = useSheetRequest();
+  return (
+    <>
+      {children}
+      {request?.kind === 'server' ? (
+        <ServerSheet
+          serverUrl={request.serverUrl}
+          onClose={closeSheet}
+          onSubmit={value => {
+            closeSheet();
+            request.onSubmit(value);
+          }}
+        />
+      ) : null}
+    </>
+  );
+}
+
 import type { AccountSummary, AuthService } from '../src/services';
 import type { AuthSession } from '../src/types';
 
@@ -108,17 +135,17 @@ function tappable(
   );
 }
 
-async function render(element: React.ReactElement) {
+async function render(element: React.ReactElement, manualLogin = true) {
   let tree!: ReactTestRenderer.ReactTestRenderer;
   await ReactTestRenderer.act(async () => {
-    tree = ReactTestRenderer.create(element);
+    tree = ReactTestRenderer.create(<LoginTestHost>{element}</LoginTestHost>);
   });
   const entry = tree.root.findAll(
     node =>
-      node.props.testID === 'login-scan-login' &&
+      ['login-scan-login', 'intro-scan-login'].includes(node.props.testID) &&
       typeof node.props.onLongPress === 'function',
   )[0];
-  if (entry)
+  if (entry && manualLogin)
     await ReactTestRenderer.act(async () => {
       entry.props.onLongPress();
     });
@@ -160,6 +187,49 @@ describe('normalizeServerInput', () => {
   it('拒绝非 http(s) 协议', () => {
     expect(normalizeServerInput('ftp://example.com')).toBeNull();
     expect(normalizeServerInput('file:///tmp')).toBeNull();
+  });
+});
+
+describe('未登录扫码入口', () => {
+  it('没有本地账号时复用首启欢迎页，并保留配对回调', async () => {
+    const onPairing = jest.fn();
+    const tree = await render(
+      <LoginScreen service={fakeService()} onPairing={onPairing} />,
+      false,
+    );
+    const intro = tree.root.findByType(
+      require('../src/screens/IntroScreen').IntroScreen,
+    );
+    expect(intro.props.onPairing).toBe(onPairing);
+    expect(texts(tree).join('')).toContain('危险操作，先问你一句');
+    expect(
+      tree.root.findAllByProps({ testID: 'intro-scan-login' }).length,
+    ).toBeGreaterThan(0);
+    expect(
+      tree.root.findAllByProps({ testID: 'login-scan-login' }),
+    ).toHaveLength(0);
+  });
+
+  it('读取账号期间不闪出无账号扫码页，读到已有账号后直接展示列表', async () => {
+    let resolveAccounts!: (accounts: AccountSummary[]) => void;
+    const service = fakeService();
+    service.listAccounts = () =>
+      new Promise(resolve => {
+        resolveAccounts = resolve;
+      });
+    const tree = await render(<LoginScreen service={service} />, false);
+    expect(
+      tree.root.findAllByProps({ testID: 'intro-scan-login' }),
+    ).toHaveLength(0);
+    expect(
+      tree.root.findAllByProps({ testID: 'login-scan-login' }),
+    ).toHaveLength(0);
+    await ReactTestRenderer.act(async () => resolveAccounts([account()]));
+    expect(texts(tree).join('')).toContain('选择账号');
+    expect(
+      tree.root.findAllByProps({ testID: 'intro-scan-login' }),
+    ).toHaveLength(0);
+    expect(tappable(tree, 'account-row-' + account().accountKey)).toBeTruthy();
   });
 });
 
@@ -347,7 +417,7 @@ describe('服务地址编辑', () => {
     ).toHaveLength(0);
   });
 
-  it('有账号时长按扫码入口进入地址弹窗，取消后回到列表', async () => {
+  it('有账号时长按入口打开共用原生 sheet，关闭后保留列表', async () => {
     const tree = await settle(
       await render(
         <LoginScreen service={fakeService({ accounts: [account()] })} />,
@@ -364,14 +434,15 @@ describe('服务地址编辑', () => {
       tappable(tree, 'login-server-display').props.onLongPress();
     });
 
-    // 已有账号：弹窗而不是整页切换，账号列表仍在下面
+    expect(sheetRequest()?.kind).toBe('server');
+    // 已有账号：共用 sheet，账号列表仍在下面
     expect(
       tree.root.findAllByProps({ testID: 'login-server-input' }).length,
     ).toBeGreaterThan(0);
     expect(tappable(tree, 'login-submit')).toBeTruthy();
 
     await ReactTestRenderer.act(async () => {
-      tappable(tree, 'login-server-cancel').props.onPress();
+      tappable(tree, 'add-server-close').props.onPress();
     });
 
     expect(
@@ -491,7 +562,11 @@ describe('新账号登录', () => {
     expect(
       tree.root.findAllByProps({ testID: 'login-server-input' }),
     ).toHaveLength(0);
-    expect(texts(tree).join('')).toContain('账号管理');
+    expect(texts(tree).join('')).toContain('选择账号');
+    expect(texts(tree).join('')).toContain(
+      '同一台手机可以登录多台服务器，任务会跟着所选账号走。',
+    );
+    expect(texts(tree).join('')).not.toContain('管理已登录的账号');
   });
 
   it('managing 模式下可以切到登录表单再取消回列表', async () => {
@@ -516,7 +591,7 @@ describe('新账号登录', () => {
       ).toBeGreaterThan(0);
 
       await ReactTestRenderer.act(async () => {
-        tappable(tree, 'login-server-cancel').props.onPress();
+        tappable(tree, 'add-server-close').props.onPress();
         jest.advanceTimersByTime(1000);
       });
       expect(
@@ -527,7 +602,7 @@ describe('新账号登录', () => {
     }
   });
 
-  it('managing 模式提供返回对话的按钮，标题写账号管理', async () => {
+  it('managing 模式沿用选择账号标题，并可返回原对话', async () => {
     const onBack = jest.fn();
     const tree = await settle(
       await render(
@@ -538,7 +613,11 @@ describe('新账号登录', () => {
         />,
       ),
     );
-    expect(texts(tree).join('')).toContain('账号管理');
+    expect(texts(tree).join('')).toContain('选择账号');
+    expect(texts(tree).join('')).toContain(
+      '同一台手机可以登录多台服务器，任务会跟着所选账号走。',
+    );
+    expect(texts(tree).join('')).not.toContain('管理已登录的账号');
     await ReactTestRenderer.act(async () =>
       tappable(tree, 'accounts-back').props.onPress(),
     );

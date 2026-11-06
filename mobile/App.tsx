@@ -83,6 +83,7 @@ import { AppNav, AppTitle } from './src/components/AppNav';
 import { TaskSidebar } from './src/components/TaskSidebar';
 import { ConversationDrawer } from './src/components/ConversationDrawer';
 import { DeviceSheet } from './src/components/DeviceSheet';
+import { ServerSheet } from './src/components/ServerSheet';
 import { ModelSheet } from './src/components/ModelSheet';
 import { WebAuthSheet } from './src/components/WebAuthSheet';
 import { InAppToast } from './src/components/InAppToast';
@@ -1341,6 +1342,18 @@ function AppShell({
               shownSheet.onCancel();
               dismissSheet();
             }}
+          />
+        ) : shownSheet?.kind === 'server' ? (
+          <ServerSheet
+            serverUrl={shownSheet.serverUrl}
+            onSubmit={serverUrl => {
+              // Clear the address request first; a fast branding response may replace
+              // it directly with authorization without losing the original account route.
+              const request = shownSheet;
+              closeSheet();
+              request.onSubmit(serverUrl);
+            }}
+            onClose={dismissSheet}
           />
         ) : shownSheet?.kind === 'model' ? (
           <ModelSheet

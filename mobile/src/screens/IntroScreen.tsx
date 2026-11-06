@@ -2,7 +2,7 @@
  * [INPUT]: 依赖主题 token、Icon、安全区与 auth/login-flow 的登录编排。
  * [OUTPUT]: 首次启动的功能介绍页：品牌区 + 三张卖点卡 + 扫码登录，
  *           以及「确认服务器 → 授权」的进行中与失败状态。
- * [POS]: 全新安装后的第一屏；扫码为默认入口，地址登录作为长按后的备用流程。
+ * [POS]: 首启与未登录且无本地账号时共用的欢迎页；扫码为默认入口，地址登录作为长按后的备用流程。
  *        备用流程仍在本屏完成服务器确认和授权。
  * [PROTOCOL]:
  *   1. 登录编排与登录页共用 `beginServerLogin`，顺序（归一 → 探针 → 授权）
@@ -28,6 +28,7 @@ import { auth } from '../auth/session';
 import { ScanLoginButton } from '../components/ScanLoginButton';
 import type { PairPayload } from '../lib/qr-payload';
 import { SettingsScope } from '../ui/settings/controls';
+import { useSettingsFooterPadding } from '../ui/settings/SettingsPage';
 import { beginServerLogin } from '../auth/login-flow';
 import { DEFAULT_SERVER_URL } from '../config';
 import { createLogger } from '../lib/log';
@@ -46,6 +47,8 @@ export interface IntroScreenProps {
   /** 注入服务实例，默认用单例 */
   service?: AuthService;
   onPairing?(payload: PairPayload): void;
+  /** 账号入口复用欢迎页时，由账号页继续原有地址登录流程。 */
+  onManualLogin?(): void;
 }
 
 /** 本屏的登录阶段：只有这三档够用，细分状态交给 login-flow。 */
@@ -90,10 +93,12 @@ export function IntroScreen({
   onSignedIn,
   service = auth,
   onPairing,
+  onManualLogin,
 }: IntroScreenProps): React.JSX.Element {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
   const insets = useSafeAreaInsets();
+  const footerPadding = useSettingsFooterPadding();
   const [server, setServer] = useState(DEFAULT_SERVER_URL);
   const [manualLogin, setManualLogin] = useState(false);
   const [phase, setPhase] = useState<IntroPhase>('idle');
@@ -150,8 +155,7 @@ export function IntroScreen({
           styles.content,
           {
             paddingTop: insets.top + theme.space.lg,
-            // 导航栏让位由 App 根容器统一处理
-            paddingBottom: Math.max(insets.bottom, theme.space.lg),
+            paddingBottom: footerPadding,
           },
         ]}
         keyboardShouldPersistTaps="handled"
@@ -267,7 +271,8 @@ export function IntroScreen({
               onPairing={onPairing}
               onManualLogin={() => {
                 setMessage('');
-                setManualLogin(true);
+                if (onManualLogin) onManualLogin();
+                else setManualLogin(true);
               }}
             />
           </View>
@@ -330,7 +335,7 @@ const makeStyles = (theme: Theme) =>
     },
     /** 内容不够一屏时把地址卡和按钮压到底部，够长时自然滚动 */
     spacer: { flexGrow: 1, minHeight: theme.space.xl },
-    loginEntry: { gap: theme.space.md, paddingBottom: theme.space.md },
+    loginEntry: { gap: theme.space.md },
     serverCard: {
       padding: theme.space.md,
       backgroundColor: theme.color.card,

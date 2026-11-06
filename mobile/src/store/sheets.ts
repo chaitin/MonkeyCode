@@ -34,6 +34,12 @@ export interface DeviceSheetRequest {
   onSelect(machineId: string): void;
 }
 
+export interface ServerSheetRequest {
+  kind: 'server';
+  serverUrl: string;
+  onSubmit(serverUrl: string): void;
+}
+
 /**
  * 内嵌授权页（原型 14）。
  *
@@ -68,6 +74,7 @@ export interface WebAuthSheetRequest {
 export type SheetRequest =
   | ModelSheetRequest
   | DeviceSheetRequest
+  | ServerSheetRequest
   | WebAuthSheetRequest
   | ChatStatusSheetRequest;
 

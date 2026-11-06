@@ -103,7 +103,7 @@ async function render(
   const result = tree as unknown as ReactTestRenderer.ReactTestRenderer;
   const entry = result.root.findAll(
     node =>
-      node.props.testID === 'login-scan-login' &&
+      ['login-scan-login', 'intro-scan-login'].includes(node.props.testID) &&
       typeof node.props.onLongPress === 'function',
   )[0];
   if (entry)

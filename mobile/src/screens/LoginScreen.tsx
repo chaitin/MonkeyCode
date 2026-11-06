@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖登录服务、主题 token、账号分组与 AuthWaitCard。
- * [OUTPUT]: 登录页：有账号时选择账号，无账号时扫码登录，长按入口后可沿用地址授权。
+ * [OUTPUT]: 登录与账号管理共用选择账号布局；无账号的未登录扫码入口复用 IntroScreen。
  * [POS]: 登录与账号切换的唯一入口；布局对齐原型 2a2a53d7（选择账号）与 a69385a4（等待授权）。
  * [PROTOCOL]: 服务地址校验见 docs/IMPLEMENTATION-PLAN.md 第 13.3 节；本文件只改渲染，不改登录逻辑。
  */
@@ -18,19 +18,13 @@ import {
   View,
 } from 'react-native';
 import { HapticPressable } from '../ui/HapticPressable';
-import {
-  SettingsScope,
-  SettingsCard,
-  SettingsPressable,
-  SettingsButton,
-  SettingsInput,
-} from '../ui/settings/controls';
-import { SettingsHeader } from '../ui/settings/SettingsPage';
+import { SettingsScope } from '../ui/settings/controls';
+import { IntroScreen } from './IntroScreen';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useBottomBarInset } from '../ui/keyboard';
+import { useSettingsFooterPadding } from '../ui/settings/SettingsPage';
 
 import { AuthWaitCard } from '../components/AuthWaitCard';
-import { BottomSheet } from '../components/BottomSheet';
+import { openSheet } from '../store/sheets';
 import { Avatar } from '../components/Avatar';
 import { DEFAULT_SERVER_URL } from '../config';
 import { auth } from '../auth/session';
@@ -48,7 +42,6 @@ import { saveServerUrl } from '../lib/secure-store';
 import type { AccountHealth, AccountSummary, AuthService } from '../services';
 import type { AuthSession } from '../types';
 import { Icon } from '../ui/Icon';
-import { keyboardInset, useKeyboardHeight } from '../ui/keyboard';
 import { type Theme } from '../ui/theme';
 import { useMotionReduced } from '../ui/motion';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
@@ -70,8 +63,8 @@ export interface LoginScreenProps {
   /**
    * 从用户切换菜单进入独立账号管理时传 true。
    *
-   * 与未登录时看到的登录页是同一个界面、同一套交互，保留相同登录流程，管理模式使用 HeroUI Native：
-   * 标题改成「账号管理」，返回原对话；点当前账号也可返回。
+   * 与未登录时的「选择账号」共用布局、标题与登录流程；
+   * 仅额外提供返回原对话的入口，点当前账号也可返回。
    */
   managing?: boolean;
   /** managing 模式下点返回 */
@@ -110,7 +103,6 @@ function AccountRow({
   onPress,
   onRemove,
   onCurrent,
-  hero = false,
 }: {
   account: AccountSummary;
   pending: boolean;
@@ -122,19 +114,17 @@ function AccountRow({
   onRemove(): void;
   /** 当前账号被点时的动作；不传则当前账号不可点 */
   onCurrent?(): void;
-  hero?: boolean;
 }): React.JSX.Element {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
   // 只有仍登录的当前账号才是返回入口；已退出的当前账号必须能重新登录。
-  const RowPressable = hero ? SettingsPressable : HapticPressable;
   const activeCurrent = account.isCurrent && account.loggedIn;
   const currentTappable = activeCurrent && onCurrent !== undefined;
   const inactive = (!currentTappable && activeCurrent) || pending || disabled;
 
   return (
     <View style={[styles.row, divider && styles.rowDivider]}>
-      <RowPressable
+      <HapticPressable
         accessibilityRole="button"
         accessibilityLabel={
           activeCurrent
@@ -149,25 +139,18 @@ function AccountRow({
         testID={`account-row-${account.accountKey}`}
         disabled={inactive}
         onPress={currentTappable ? onCurrent : onPress}
-        style={({ pressed }) => [
-          styles.rowMain,
-          hero && styles.managedRow,
-          pressed && styles.pressed,
-        ]}
+        style={({ pressed }) => [styles.rowMain, pressed && styles.pressed]}
       >
         <Avatar
           userName={account.userName}
           avatarUrl={account.avatarUrl}
-          size={hero ? 42 : 34}
+          size={34}
           highlighted={account.isCurrent}
         />
 
         <View style={styles.rowBody}>
           <View style={styles.nameLine}>
-            <Text
-              numberOfLines={1}
-              style={[styles.name, hero && styles.managedName]}
-            >
+            <Text numberOfLines={1} style={styles.name}>
               {account.userName}
             </Text>
             {account.isCurrent ? (
@@ -185,10 +168,7 @@ function AccountRow({
             ) : null}
           </View>
           {account.userEmail ? (
-            <Text
-              numberOfLines={1}
-              style={[styles.meta, hero && styles.managedMeta]}
-            >
+            <Text numberOfLines={1} style={styles.meta}>
               {account.userEmail}
             </Text>
           ) : null}
@@ -197,9 +177,9 @@ function AccountRow({
         {pending ? (
           <ActivityIndicator size="small" color={theme.color.textMuted} />
         ) : null}
-      </RowPressable>
+      </HapticPressable>
 
-      <RowPressable
+      <HapticPressable
         accessibilityRole="button"
         accessibilityLabel={`移除 ${account.userName}`}
         testID={`account-remove-${account.accountKey}`}
@@ -208,7 +188,7 @@ function AccountRow({
         style={({ pressed }) => [styles.remove, pressed && styles.pressed]}
       >
         <Text style={styles.removeText}>删除</Text>
-      </RowPressable>
+      </HapticPressable>
     </View>
   );
 }
@@ -454,7 +434,7 @@ export function LoginScreen({
   // 全屏出血：自己算安全区，顶部标题贴着状态栏下沿。
   const insets = useSafeAreaInsets();
   // 根容器只让键盘；账号页底部的「添加服务器」自己让出系统导航区。
-  const barInset = useBottomBarInset();
+  const footerPadding = useSettingsFooterPadding();
 
   /**
    * 场景切换：list ↔ add。
@@ -481,23 +461,6 @@ export function LoginScreen({
   }, [cardOpacity, motionReduced, sceneShift]);
   useEffect(() => () => sceneAnimation.current?.stop(), []);
   const [scene, setScene] = useState<Scene>('list');
-  /**
-   * 「添加服务器」弹窗。
-   *
-   * 已有账号时点按钮弹窗而不是整页切换：切页会把账号列表整块换掉，
-   * 填完地址取消回来还要再等一次过渡，而这里只是「再加一台」的动作。
-   * 没有任何账号时才用整页表单（02a）——那时它就是首屏。
-   */
-  const [addDialog, setAddDialog] = useState(false);
-  /*
-    Modal 是独立窗口，App 根容器的键盘 padding 管不到它。
-    这里单独取一次键盘高度，把弹窗整体顶到键盘上方——
-    否则输入框会被键盘盖住，而且点击坐标偏移会关掉弹窗（真机实测）。
-  */
-  const keyboard = useKeyboardHeight();
-  const dialogPad = keyboardInset(keyboard);
-  /** 弹窗是独立窗口，根容器的底部让位对它无效：键盘与导航栏取较大者自己让 */
-  const dialogInset = Math.max(insets.bottom, dialogPad);
   /** 用户手动切过场景后，账号列表异步返回就不该再覆盖他的选择 */
   const sceneTouched = useRef(false);
 
@@ -617,26 +580,24 @@ export function LoginScreen({
   const canSubmit = !busy && normalizeServerInput(draft) !== null;
 
   /** 校验当前输入并发起登录。各处按钮共用，避免判断分叉。 */
-  const submitServer = useCallback(() => {
-    const normalized = normalizeServerInput(draft);
-    if (!normalized) {
-      setMessage('服务地址不合法，请检查后重试');
-      return;
-    }
-    setMessage('');
-    setServerUrl(normalized);
-    setDraft(normalized);
-    /*
-      先收起弹窗再发起登录。
-
-      弹窗里的表单只该停留在「填地址」这一步：一旦点了继续登录，
-      用户要么看到内嵌授权页、要么被送到系统浏览器，都不该再看到输入框。
-      之前不收弹窗，从浏览器回到前台的那一瞬 phase 还没推到 exchanging，
-      弹窗会先按 idle 渲染一次表单——看起来就是地址输入框闪了一下。
-    */
-    setAddDialog(false);
-    start(normalized).catch(() => undefined);
-  }, [draft, start]);
+  const submitAddress = useCallback(
+    (address: string) => {
+      const normalized = normalizeServerInput(address);
+      if (!normalized) {
+        setMessage('服务地址不合法，请检查后重试');
+        return;
+      }
+      setMessage('');
+      setServerUrl(normalized);
+      setDraft(normalized);
+      start(normalized).catch(() => undefined);
+    },
+    [start],
+  );
+  const submitServer = useCallback(
+    () => submitAddress(draft),
+    [draft, submitAddress],
+  );
 
   /**
    * 错误行；两个场景共用。
@@ -671,27 +632,29 @@ export function LoginScreen({
     if (switching) return;
     setMessage('');
     if (hasAccounts) {
-      setAddDialog(true);
+      openSheet({ kind: 'server', serverUrl: draft, onSubmit: submitAddress });
       return;
     }
     setManualLogin(true);
     goScene('add');
-  }, [goScene, hasAccounts, switching]);
-
-  const closeAddDialog = useCallback(() => setAddDialog(false), []);
-
-  const contentTop = managing ? 8 : insets.top + theme.space.lg;
-  const PageRoot = SettingsScope;
-  const AccountCard = managing ? SettingsCard : View;
-  const FormCard = managing ? SettingsCard : View;
-  const Action = managing ? SettingsButton : HapticPressable;
-  const ActionLabel = managing ? SettingsButton.Label : Text;
-  const ServerInput = managing ? SettingsInput : TextInput;
+  }, [draft, goScene, hasAccounts, submitAddress, switching]);
 
   /** 顶部标题与说明：两个场景各有一套固定文案。 */
   const header = (
     <View style={styles.header}>
-      {!managing ? (
+      <View style={styles.headingRow}>
+        {managing && onBack ? (
+          <HapticPressable
+            testID="accounts-back"
+            accessibilityRole="button"
+            accessibilityLabel="返回原对话"
+            onPress={onBack}
+            hitSlop={8}
+            style={styles.back}
+          >
+            <Icon name="chevron-left" size={20} color={theme.color.text} />
+          </HapticPressable>
+        ) : null}
         <Text style={styles.title}>
           {scene === 'list'
             ? '选择账号'
@@ -699,12 +662,10 @@ export function LoginScreen({
             ? '登录服务器'
             : '扫码登录'}
         </Text>
-      ) : null}
-      <Text style={[styles.lede, managing && styles.managedLede]}>
+      </View>
+      <Text style={styles.lede}>
         {scene === 'list'
-          ? managing
-            ? '管理已登录的账号，或添加其他服务器。'
-            : '同一台手机可以登录多台服务器，任务会跟着所选账号走。'
+          ? '同一台手机可以登录多台服务器，任务会跟着所选账号走。'
           : manualLogin
           ? '登录后即可把手机变成电脑的遥控器。'
           : '在电脑端打开手机登录二维码，扫描后确认配对。'}
@@ -715,24 +676,15 @@ export function LoginScreen({
   /**
    * 服务器地址表单。
    *
-   * 同一个表单有两个容器：没有任何账号时是整页（02a），
-   * 已有账号时放进底部弹窗。表单本身不关心自己在哪，只按 insideDialog
-   * 决定取消按钮的行为与标题。
+   * 这里只渲染无账号时的整页表单；已有账号时由原生 server sheet 收集地址。
    */
-  const renderAddForm = (insideDialog = false): React.ReactNode => (
+  const renderAddForm = (): React.ReactNode => (
     <>
-      <FormCard
-        style={[
-          insideDialog ? styles.dialogCard : styles.card,
-          managing && styles.managedForm,
-        ]}
-      >
-        <Text style={[styles.label, managing && styles.managedLabel]}>
-          服务器地址
-        </Text>
-        <View style={[styles.inputShell, managing && styles.managedInputShell]}>
+      <View style={styles.card}>
+        <Text style={styles.label}>服务器地址</Text>
+        <View style={styles.inputShell}>
           <Icon name="server" size={16} color={theme.color.textFaint} />
-          <ServerInput
+          <TextInput
             value={draft}
             onChangeText={setDraft}
             autoCapitalize="none"
@@ -740,12 +692,11 @@ export function LoginScreen({
             keyboardType="url"
             placeholder="https://work.chaitin.net"
             placeholderTextColor={theme.color.textFaint}
-            style={[styles.input, managing && styles.managedInput]}
+            style={styles.input}
             testID="login-server-input"
             onSubmitEditing={submitServer}
             returnKeyType="done"
             editable={!busy}
-            autoFocus={insideDialog}
           />
         </View>
         <Text style={styles.hint}>
@@ -759,7 +710,7 @@ export function LoginScreen({
           </View>
         ) : null}
 
-        <Action
+        <HapticPressable
           accessibilityRole="button"
           accessibilityState={{ disabled: !canSubmit }}
           testID="login-submit"
@@ -767,45 +718,44 @@ export function LoginScreen({
           onPress={submitServer}
           style={({ pressed }) => [
             styles.button,
-            managing && styles.managedButton,
             !canSubmit && styles.buttonDisabled,
             pressed && styles.pressed,
           ]}
         >
-          <ActionLabel
+          <Text
             numberOfLines={1}
             style={[styles.buttonText, !canSubmit && styles.buttonTextDisabled]}
           >
             继续登录
-          </ActionLabel>
-        </Action>
-
-        {/*
-          整页表单只有在没有任何账号时才出现，那时没有「上一步」可回，
-          所以不画取消；弹窗里取消就是关掉它。
-        */}
-        {insideDialog ? (
-          <Action
-            {...(managing ? { variant: 'ghost' as const } : {})}
-            accessibilityRole="button"
-            accessibilityLabel="取消，关闭添加服务器"
-            testID="login-server-cancel"
-            onPress={closeAddDialog}
-            style={({ pressed }) => [
-              styles.buttonGhost,
-              styles.buttonStacked,
-              managing && styles.managedCancel,
-              pressed && styles.pressed,
-            ]}
-          >
-            <ActionLabel style={styles.buttonGhostText}>取消</ActionLabel>
-          </Action>
-        ) : null}
+          </Text>
+        </HapticPressable>
 
         {feedback}
-      </FormCard>
+      </View>
     </>
   );
+
+  // 等本地账号读取完成再决定入口，避免先闪出另一套扫码页面。
+  if (!accountsLoaded && !initialServerUrl) {
+    return (
+      <SettingsScope style={styles.screen}>
+        <View style={styles.loading}>
+          <ActivityIndicator accessibilityLabel="正在读取账号" />
+        </View>
+      </SettingsScope>
+    );
+  }
+
+  if (!managing && !hasAccounts && !manualLogin && phase === 'idle') {
+    return (
+      <IntroScreen
+        service={service}
+        onSignedIn={session => onSignedIn?.(session)}
+        onPairing={onPairing}
+        onManualLogin={openAdd}
+      />
+    );
+  }
 
   /**
    * 关闭内嵌授权页。
@@ -814,21 +764,13 @@ export function LoginScreen({
    * 若用户其实已在别处授权完，回调仍会到达并把登录做完。
    */
   return (
-    <PageRoot style={styles.screen}>
-      {managing && onBack ? (
-        <SettingsHeader
-          title="账号管理"
-          onBack={onBack}
-          backTestID="accounts-back"
-        />
-      ) : null}
+    <SettingsScope style={styles.screen}>
       <ScrollView
         style={styles.scroll}
         contentContainerStyle={[
           styles.content,
-          managing && styles.managedContent,
           {
-            paddingTop: contentTop,
+            paddingTop: insets.top + theme.space.lg,
             paddingBottom: theme.space.xl,
           },
         ]}
@@ -868,15 +810,9 @@ export function LoginScreen({
                         </Text>
                       </View>
 
-                      <AccountCard
-                        style={[
-                          styles.accountCard,
-                          managing && styles.heroCard,
-                        ]}
-                      >
+                      <View style={styles.accountCard}>
                         {group.accounts.map((account, index) => (
                           <AccountRow
-                            hero={managing}
                             key={account.accountKey}
                             account={account}
                             pending={pendingKey === account.accountKey}
@@ -891,7 +827,7 @@ export function LoginScreen({
                             onCurrent={managing ? onBack : undefined}
                           />
                         ))}
-                      </AccountCard>
+                      </View>
                     </View>
                   );
                 })}
@@ -935,9 +871,8 @@ export function LoginScreen({
         <View
           style={[
             styles.footer,
-            managing && styles.managedFooter,
             // 系统导航区由这一层让出，根容器只让键盘
-            { paddingBottom: theme.space.gap + barInset },
+            { paddingBottom: footerPadding },
           ]}
         >
           <ScanLoginButton
@@ -948,99 +883,24 @@ export function LoginScreen({
           />
         </View>
       ) : null}
-
-      {/*
-        已有账号时的「添加服务器」：底部弹窗，不打断账号列表。
-
-        用 BottomSheet 而不是 Modal + animationType="slide"：自带 slide 会把
-        遮罩和面板当成一整块往上推，背景看起来像被「揭开」；这里与设备切换
-        弹层同一套动效——遮罩原地淡入、面板从屏底滑上来。
-      */}
-      <BottomSheet
-        visible={addDialog}
-        onClose={closeAddDialog}
-        backdropLabel="关闭添加服务器"
-        backdropTestID="add-server-backdrop"
-        sheetTestID="add-server-sheet"
-        sheetStyle={dialogInset > 0 ? { marginBottom: dialogInset } : undefined}
-        contentStyle={styles.sheetBody}
-      >
-        <View style={styles.sheetHeader}>
-          <Text style={styles.sheetTitle}>添加服务器</Text>
-          <Text style={styles.sheetLede}>
-            登录后可以在这台服务器上的电脑之间切换任务。
-          </Text>
-        </View>
-        {/*
-          弹窗只承载「填地址」这一步。
-
-          点继续登录后弹窗会先收起（见 submitServer）：接下来的等待授权、
-          换票、失败提示都交给整页——弹窗留在原地会与内嵌授权页抢层级，
-          从浏览器回来时还会先闪一下这张表单。
-        */}
-        {renderAddForm(true)}
-      </BottomSheet>
-    </PageRoot>
+    </SettingsScope>
   );
 }
 
 const makeStyles = (theme: Theme) =>
   StyleSheet.create({
-    managedContent: { paddingHorizontal: theme.gutter },
-    managedFooter: {
-      paddingHorizontal: theme.gutter,
-      paddingTop: 12,
-      borderTopWidth: 0,
-      borderTopColor: theme.color.border,
+    headingRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: theme.space.sm,
     },
-    managedLede: {
-      ...theme.typography.description,
-    },
-    managedForm: {
-      backgroundColor: 'transparent',
-      borderRadius: 0,
-      paddingHorizontal: theme.gutter,
-    },
-    managedLabel: {
-      ...theme.typography.section,
-    },
-    managedInputShell: {
-      height: 52,
-      borderRadius: 12,
-      borderWidth: 0,
-      backgroundColor: theme.color.bgSubtle,
-      paddingHorizontal: 14,
-    },
-    managedInput: {
-      minHeight: 0,
-      height: 50,
-      ...theme.typography.inputSingleLine,
-      backgroundColor: 'transparent',
-      padding: 0,
-    },
-    managedButton: { height: 52, borderRadius: 14 },
-    managedCancel: {
-      borderWidth: 0,
-      height: 44,
-      backgroundColor: 'transparent',
-    },
-    managedAdd: { height: 52, borderRadius: 14, marginTop: 0 },
-    managedRow: { paddingVertical: 18, paddingLeft: 18, gap: 12 },
-    managedName: {
-      ...theme.typography.listTitle,
-    },
-    managedMeta: {
-      ...theme.typography.caption,
-      marginTop: 5,
-    },
-    settingsBack: {
-      alignSelf: 'flex-start',
+    back: {
       width: 44,
       height: 44,
-      borderRadius: 22,
-      marginBottom: 20,
+      alignItems: 'center',
+      justifyContent: 'center',
     },
-    heroCard: { borderRadius: 18 * theme.scale },
+    loading: { flex: 1, alignItems: 'center', justifyContent: 'center' },
     screen: { flex: 1, backgroundColor: theme.color.bg },
     scroll: { flex: 1 },
     content: {
@@ -1171,30 +1031,6 @@ const makeStyles = (theme: Theme) =>
       backgroundColor: theme.color.bg,
     },
 
-    /* 添加服务器弹窗 */
-    /** 弹层内容区：面板本体的圆角与底色由 BottomSheet 负责，这里只加内边距 */
-    sheetBody: {
-      paddingBottom: theme.space.lg,
-    },
-    sheetHeader: {
-      paddingHorizontal: theme.space.md,
-      paddingTop: theme.space.md,
-      paddingBottom: theme.space.md,
-    },
-    sheetTitle: {
-      ...theme.typography.title,
-      color: theme.color.text,
-    },
-    sheetLede: {
-      marginTop: theme.space.xs,
-      ...theme.typography.description,
-      color: theme.color.textSecondary,
-    },
-    /** 弹窗里的表单不再需要整页卡片的边距与底色 */
-    dialogCard: {
-      paddingHorizontal: theme.space.md,
-    },
-
     addServer: {
       marginTop: theme.space.lg,
       height: 50,
@@ -1282,19 +1118,6 @@ const makeStyles = (theme: Theme) =>
       color: theme.color.primaryForeground,
     },
     buttonTextDisabled: { color: theme.color.textMuted },
-    buttonStacked: { marginTop: theme.space.sm },
-    buttonGhost: {
-      height: 50,
-      borderRadius: theme.radius.lg,
-      alignItems: 'center',
-      justifyContent: 'center',
-      borderWidth: theme.hairline,
-      borderColor: theme.color.borderStrong,
-    },
-    buttonGhostText: {
-      ...theme.typography.label,
-      color: theme.color.text,
-    },
     error: {
       marginTop: theme.space.sm,
       ...theme.typography.description,

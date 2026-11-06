@@ -1,4 +1,4 @@
-/** QR pairing: join with PKCE, wait for desktop confirmation, then store the session. */
+/** QR pairing: fetch the server's team name, show the destination and code, then await desktop confirmation. */
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -12,6 +12,7 @@ import {
   pollPairingToken,
   type JoinedPairing,
 } from '../api/pairing';
+import { readBranding } from '../api/branding';
 import { auth } from '../auth/session';
 import { describeMobileClient } from '../lib/client-info';
 import { loadOrCreateMachineId } from '../lib/endpoint-id';
@@ -46,6 +47,10 @@ export function PairingScreen({
   const [joined, setJoined] = useState<JoinedPairing | null>(null);
   const [left, setLeft] = useState(0);
   const [message, setMessage] = useState('');
+  const [team, setTeam] = useState<{
+    serverUrl: string;
+    name: string;
+  } | null>(null);
   const callbacks = useRef({ onSignedIn, onCancel });
   callbacks.current = { onSignedIn, onCancel };
   const cancelRun = useRef<() => void>(() => undefined);
@@ -81,6 +86,14 @@ export function PairingScreen({
     setPhase('joining');
     setJoined(null);
     setMessage('');
+    setTeam(null);
+    // 团队名来自二维码指向的服务器；并行读取，不拖延配对码与有效期。
+    readBranding(payload.serverUrl)
+      .then(branding => {
+        if (cancelled || terminal) return;
+        setTeam({ serverUrl: payload.serverUrl, name: branding.workspaceName });
+      })
+      .catch(() => undefined);
     const pkce = createPkce();
     const run = async () => {
       try {
@@ -206,12 +219,12 @@ export function PairingScreen({
     cancelRun.current();
     callbacks.current.onCancel();
   };
+  const teamName = team?.serverUrl === payload.serverUrl ? team.name : '';
   return (
     <SettingsPage
       title="扫码登录"
       onBack={cancel}
       backTestID="pairing-back"
-      description="请在电脑端确认配对，完成后将自动登录。"
       footer={
         <SettingsButton
           variant="secondary"
@@ -224,52 +237,102 @@ export function PairingScreen({
         </SettingsButton>
       }
     >
+      <View style={styles.intro}>
+        <Text style={styles.lead}>
+          {phase === 'error' ? '本次登录的服务器：' : '扫码成功，即将登录到：'}
+        </Text>
+        <View style={styles.destination}>
+          {teamName ? (
+            <Text style={styles.teamName} testID="pairing-team-name">
+              {teamName}
+            </Text>
+          ) : null}
+          <Text style={styles.server} testID="pairing-server" selectable>
+            {payload.serverUrl}
+          </Text>
+        </View>
+        {phase !== 'error' && phase !== 'finishing' ? (
+          <Text style={styles.instruction}>
+            请在电脑端输入下面的配对码，完成后手机即可自动登录。
+          </Text>
+        ) : null}
+      </View>
       <SettingsCard style={styles.card}>
         <SettingsCard.Body style={styles.body}>
-          <SettingsCard.Title style={styles.cardTitle}>
-            {phase === 'error' ? '未能完成登录' : '确认配对码'}
-          </SettingsCard.Title>
           {phase === 'waiting' && joined ? (
             <>
-              <Text style={styles.code} testID="pairing-code" selectable>
+              <Text
+                style={styles.code}
+                testID="pairing-code"
+                selectable
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.65}
+              >
                 {joined.userCode}
               </Text>
-              <SettingsCard.Description>
-                在电脑上输入这串码，{left} 秒内有效
-              </SettingsCard.Description>
+              <Text style={styles.expiry} testID="pairing-expiry">
+                验证码 {left} 秒内有效
+              </Text>
             </>
           ) : phase === 'error' ? (
-            <Text style={styles.error} accessibilityRole="alert">
-              {message}
-            </Text>
+            <>
+              <SettingsCard.Title style={styles.cardTitle}>
+                未能完成登录
+              </SettingsCard.Title>
+              <Text style={styles.error} accessibilityRole="alert">
+                {message}
+              </Text>
+            </>
           ) : (
             <View style={styles.row}>
               <ActivityIndicator size="small" color={theme.color.primary} />
               <Text style={styles.muted}>
-                {phase === 'finishing' ? '正在完成登录…' : '正在加入配对…'}
+                {phase === 'finishing' ? '正在完成登录…' : '正在获取配对码…'}
               </Text>
             </View>
           )}
         </SettingsCard.Body>
       </SettingsCard>
-      <Text style={styles.server} numberOfLines={2}>
-        {payload.serverUrl}
-      </Text>
     </SettingsPage>
   );
 }
 const makeStyles = (theme: Theme) =>
   StyleSheet.create({
+    intro: {
+      marginHorizontal: theme.gutter,
+      marginTop: theme.space.sm,
+      gap: theme.space.md,
+    },
+    // 沿用原配对页的说明、标题和地址字号，只调整布局与地址字重。
+    lead: { ...theme.typography.description, color: theme.color.text },
+    destination: { gap: theme.space.xs },
+    teamName: { ...theme.typography.title, color: theme.color.text },
+    server: {
+      ...theme.typography.caption,
+      ...theme.typography.emphasis,
+      color: theme.color.text,
+    },
+    instruction: {
+      ...theme.typography.description,
+      color: theme.color.textSecondary,
+    },
     card: { marginHorizontal: theme.gutter, marginTop: theme.space.lg },
     body: {
       alignItems: 'center',
-      gap: theme.space.md,
+      gap: theme.space.xs,
       padding: theme.space.lg,
     },
     cardTitle: { textAlign: 'center' },
     code: {
       ...theme.typography.pairingCode,
       color: theme.color.text,
+      textAlign: 'center',
+      alignSelf: 'stretch',
+    },
+    expiry: {
+      ...theme.typography.caption,
+      color: theme.color.textMuted,
       textAlign: 'center',
     },
     row: { flexDirection: 'row', gap: theme.space.sm, alignItems: 'center' },
@@ -278,11 +341,5 @@ const makeStyles = (theme: Theme) =>
       ...theme.typography.body,
       color: theme.color.danger,
       textAlign: 'center',
-    },
-    server: {
-      ...theme.typography.caption,
-      color: theme.color.textFaint,
-      textAlign: 'center',
-      margin: theme.space.md,
     },
   });

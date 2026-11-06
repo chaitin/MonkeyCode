@@ -2,6 +2,7 @@ import React from 'react';
 import Renderer, { act } from 'react-test-renderer';
 import { PairingScreen } from '../src/screens/PairingScreen';
 import { joinPairing, pollPairingToken } from '../src/api/pairing';
+import { readBranding } from '../src/api/branding';
 import type { AuthService } from '../src/services';
 
 jest.mock(
@@ -15,11 +16,15 @@ jest.mock('../src/api/pairing', () => ({
   joinPairing: jest.fn(),
   pollPairingToken: jest.fn(),
 }));
+jest.mock('../src/api/branding', () => ({
+  readBranding: jest.fn(),
+}));
 jest.mock('../src/lib/endpoint-id', () => ({
   loadOrCreateMachineId: async () => 'machine',
 }));
 const join = joinPairing as jest.Mock;
 const poll = pollPairingToken as jest.Mock;
+const branding = readBranding as jest.Mock;
 const payload = {
   serverUrl: 'https://work.test',
   pairingId: '00000000-0000-4000-8000-00000000000a',
@@ -65,20 +70,107 @@ async function advance(ms: number) {
 }
 beforeEach(() => {
   jest.useFakeTimers();
-  join
-    .mockReset()
-    .mockResolvedValue({
-      userCode: 'ABCD-EFGH',
-      deviceCode: 'd'.repeat(43),
-      interval: 5,
-      expiresIn: 60,
-    });
+  branding.mockReset().mockResolvedValue({ workspaceName: '长亭科技' });
+  join.mockReset().mockResolvedValue({
+    userCode: 'ABCD-EFGH',
+    deviceCode: 'd'.repeat(43),
+    interval: 5,
+    expiresIn: 60,
+  });
   poll.mockReset().mockResolvedValue({ kind: 'pending' });
   complete.mockReset().mockResolvedValue(session);
 });
 afterEach(async () => {
   if (tree) await act(async () => tree.unmount());
   jest.useRealTimers();
+});
+it('fetches the scanned server team name and shows the destination before the code', async () => {
+  await mount();
+  expect(branding).toHaveBeenCalledWith(payload.serverUrl);
+  const rendered = JSON.stringify(tree.toJSON());
+  expect(rendered).toContain('扫码成功，即将登录到：');
+  expect(rendered).toContain('长亭科技');
+  expect(rendered).toContain(payload.serverUrl);
+  expect(rendered).toContain(
+    '请在电脑端输入下面的配对码，完成后手机即可自动登录。',
+  );
+  expect(rendered.indexOf('长亭科技')).toBeLessThan(
+    rendered.indexOf('ABCD-EFGH'),
+  );
+  expect(rendered.indexOf(payload.serverUrl)).toBeLessThan(
+    rendered.indexOf('ABCD-EFGH'),
+  );
+  const expiry = () =>
+    tree.root
+      .findAll(
+        node =>
+          node.props.testID === 'pairing-expiry' &&
+          typeof node.type === 'string',
+      )[0]
+      .props.children.join('');
+  expect(expiry()).toBe('验证码 60 秒内有效');
+  await advance(1000);
+  expect(expiry()).toBe('验证码 59 秒内有效');
+});
+it('does not delay the pairing code when the team name is still loading', async () => {
+  let resolve!: (value: { workspaceName: string; productName: string }) => void;
+  branding.mockImplementation(
+    () =>
+      new Promise(done => {
+        resolve = done;
+      }),
+  );
+  await mount();
+  expect(JSON.stringify(tree.toJSON())).toContain('ABCD-EFGH');
+  expect(
+    tree.root.findAllByProps({ testID: 'pairing-team-name' }),
+  ).toHaveLength(0);
+  await act(async () =>
+    resolve({ workspaceName: '另一个团队', productName: 'MonkeyAI' }),
+  );
+  expect(JSON.stringify(tree.toJSON())).toContain('另一个团队');
+});
+it('still pairs when branding fails, without inventing a team name', async () => {
+  branding.mockRejectedValue(new Error('offline'));
+  const { onSignedIn } = await mount();
+  expect(
+    tree.root.findAllByProps({ testID: 'pairing-team-name' }),
+  ).toHaveLength(0);
+  expect(JSON.stringify(tree.toJSON())).toContain(payload.serverUrl);
+  poll.mockResolvedValueOnce({ kind: 'token', token });
+  await advance(5000);
+  expect(onSignedIn).toHaveBeenCalledWith(session);
+});
+it('ignores the previous server team name after switching pairing destinations', async () => {
+  let resolveOld!: (value: {
+    workspaceName: string;
+    productName: string;
+  }) => void;
+  branding.mockImplementationOnce(
+    () =>
+      new Promise(done => {
+        resolveOld = done;
+      }),
+  );
+  await mount();
+  branding.mockResolvedValueOnce({ workspaceName: '新团队' });
+  await act(async () =>
+    tree.update(
+      <PairingScreen
+        payload={{ ...payload, serverUrl: 'https://other.test' }}
+        onSignedIn={jest.fn()}
+        onCancel={jest.fn()}
+        service={service}
+      />,
+    ),
+  );
+  await act(async () =>
+    resolveOld({ workspaceName: '旧团队', productName: 'MonkeyAI' }),
+  );
+  const rendered = JSON.stringify(tree.toJSON());
+  expect(rendered).toContain('新团队');
+  expect(rendered).not.toContain('旧团队');
+  expect(rendered).toContain('https://other.test');
 });
 it('uses PKCE, honors pending and slow_down, and only announces sign-in after secure completion', async () => {
   const { onSignedIn } = await mount();

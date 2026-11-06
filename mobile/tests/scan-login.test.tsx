@@ -3,6 +3,28 @@ import { NativeModules } from 'react-native';
 import Renderer, { act } from 'react-test-renderer';
 import { IntroScreen } from '../src/screens/IntroScreen';
 import { LoginScreen } from '../src/screens/LoginScreen';
+import { ServerSheet } from '../src/components/ServerSheet';
+import {
+  closeSheet,
+  resetSheetsForTests,
+  useSheetRequest,
+} from '../src/store/sheets';
+function SheetTestHost({ children }: { children: React.ReactNode }) {
+  const request = useSheetRequest();
+  return (
+    <>
+      {children}
+      {request?.kind === 'server' ? (
+        <ServerSheet
+          serverUrl={request.serverUrl}
+          onClose={closeSheet}
+          onSubmit={request.onSubmit}
+        />
+      ) : null}
+    </>
+  );
+}
+
 import type { AuthService } from '../src/services';
 
 jest.mock(
@@ -40,10 +62,11 @@ const button = (id: string) =>
   );
 async function mount(element: React.ReactElement) {
   await act(async () => {
-    tree = Renderer.create(element);
+    tree = Renderer.create(<SheetTestHost>{element}</SheetTestHost>);
   });
 }
 beforeEach(() => {
+  resetSheetsForTests();
   scan.mockReset();
   signIn.mockReset();
   NativeModules.MonkeyQrScanner = { scan };
@@ -82,7 +105,7 @@ it.each(['intro', 'empty', 'accounts'] as const)(
         ? 'intro-scan-login'
         : kind === 'accounts'
         ? 'login-server-display'
-        : 'login-scan-login';
+        : 'intro-scan-login';
     expect(button(id).props.delayLongPress).toBe(10_000);
     const content = JSON.stringify(tree.toJSON());
     expect(content).toContain('扫码登录');
@@ -131,7 +154,7 @@ it.each(['intro', 'empty', 'accounts'] as const)(
         ? 'intro-scan-login'
         : kind === 'accounts'
         ? 'login-server-display'
-        : 'login-scan-login';
+        : 'intro-scan-login';
     const entry = button(id);
     await act(async () => {
       entry.props.onLongPress();

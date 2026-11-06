@@ -66,8 +66,9 @@ async function mount(
     tree!.root
       .find(
         node =>
-          node.props.testID === 'login-scan-login' &&
-          typeof node.props.onLongPress === 'function',
+          ['login-scan-login', 'intro-scan-login'].includes(
+            node.props.testID,
+          ) && typeof node.props.onLongPress === 'function',
       )
       .props.onLongPress();
   });
