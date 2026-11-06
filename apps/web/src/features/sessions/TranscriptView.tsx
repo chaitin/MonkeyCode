@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖会话投影、分页状态、共享活动行可见条件、交互卡片、连接与会话模式、文件和浏览器打开回调与本机 Markdown 展示偏好。
- * [OUTPUT]: 导出复用的本机用户气泡供创建页显示；展示消息、本地提交与上传进度、交互和运行提示；按任务停止时间展示用户手动停止分隔提示；消费消息定位或主动发送的贴底请求，手动展开详情时退出贴底，结束时间随文档流自然移动；用户气泡按偏好排版标题、加粗和代码，长正文交给 UserMessageBubble 折叠；文件引用边框跟随气泡字色；保留历史和状态读取重试入口。
+ * [OUTPUT]: 导出复用的本机用户气泡供创建页显示；展示消息、本地提交与上传进度、交互和运行提示；首条上传与提交占位保留日期分隔，避免创建交接时气泡跳动；按任务停止时间展示用户手动停止分隔提示；消费消息定位或主动发送的贴底请求，手动展开详情时退出贴底，结束时间随文档流自然移动；用户气泡按偏好排版标题、加粗和代码，长正文交给 UserMessageBubble 折叠；文件引用边框跟随气泡字色；保留历史和状态读取重试入口。
  * [POS]: 会话转录视图；压缩记录使用无气泡和页脚的信息行，审批不等待无关配置，仅断线禁用；正文可选择复制，操作与元信息禁选；每行独立订阅消息，正文保留文件验证与打开入口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -282,6 +282,8 @@ function TranscriptContent({ view, onOpenFile, onOpenWorkspaceFile, onOpenBrowse
           {stopNotices(i)}
         </Fragment>
       ))}
+      {/* 首条消息回显前也保留日期行，避免创建页交接后先上跳、落入历史时再下跳。 */}
+      {view.messages.length === 0 && (submitting || local) && <MessageDateSeparator at={Date.now()} />}
       {submitting && <UserMessage
         sessionId={view.id}
         id={`submitting:${submitting.id}`}
