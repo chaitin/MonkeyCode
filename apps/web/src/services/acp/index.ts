@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 ACP SDK、宿主端点、WebSocket 流和操作恢复协调器。
- * [OUTPUT]: 会话连接、当前界面语言透传、请求预算与远程数据能力；超时经可选宿主记录方法、会话、传输类型与耗时；绑定和清理资源支持与文件引用验证，建连前核验票据与文件域名，握手失败最多再核验一次。
+ * [OUTPUT]: 会话连接、当前界面语言透传、请求预算与远程数据能力；超时经可选宿主记录方法、会话、传输类型与耗时；绑定和清理资源支持与文件引用验证，建连前核验票据与文件域名，握手失败最多再核验一次。 保留 Goal 模式的握手结果。
  * [POS]: 当前设备工作台到固定执行目标的 ACP 接缝；显示容器变化不改变连接。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -29,6 +29,8 @@ import type { SessionHistoryChangedNotification } from '@monkeyai/protocol'
 
 export type SessionUpdateHandler = (n: acp.SessionNotification) => void
 export type PermissionHandler = (req: acp.RequestPermissionRequest) => Promise<acp.RequestPermissionResponse>
+let goalModeSupported = false
+export const supportsGoalMode = () => goalModeSupported
 const connectionListeners = new Set<(connected: boolean) => void>()
 /** 到运行时的连接建立（true）或断开（false）；能力的 MCP 客户端跟着它重连 */
 export function onConnection(listener: (connected: boolean) => void): () => void { connectionListeners.add(listener); return () => { connectionListeners.delete(listener) } }
@@ -349,6 +351,7 @@ export function connect(): Promise<acp.ClientContext> {
       })
       connection = conn
       const connectedAgent = withTimeouts(conn.agent, opened.endpoint?.target?.transport === 'relay')
+      goalModeSupported = (initialized.agentCapabilities?._meta?.goalMode as { version?: number } | undefined)?.version === 1
       agentContext = connectedAgent
       attachOperations(connectedAgent, opened.endpoint?.target, initialized.agentCapabilities?._meta?.operations,
         (method, params) => isResourceWriteMethod(method) ? clientResourceWrites.submit(connectedAgent, method, params) : connectedAgent.request(method, params))

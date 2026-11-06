@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖共享错误解包、中文文案和 RPC 错误信封。
- * [OUTPUT]: 验证业务错误展示为可操作提示，保留依赖名称和具体原因且不泄漏堆栈。
+ * [OUTPUT]: 验证目标内部停止不误报目标变更，业务错误展示为可操作提示，保留依赖名称和具体原因且不泄漏堆栈。
  * [POS]: 界面错误文案的集成回归。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -16,6 +16,14 @@ const t = (key: string, values: Record<string, unknown> = {}) => {
   const text = key.split('.').reduce((value: any, key: string) => value?.[key], zhCN) as string
   return String(text ?? key).replace(/{{(\w+)}}/g, (_, key: string) => String(values[key] ?? ''))
 }
+
+test('目标内部停止错误显示真实原因，真实版本冲突不指称用户修改了目标', () => {
+  assert.equal(errors.friendlyError('usage_unknown: Provider usage could not be determined; inspect the previous invocation before resuming.', t), zhCN.goal.stopReasons.usage_unknown)
+  assert.equal(errors.friendlyError(new Error('token_budget: goal execution stopped: token_budget'), t), zhCN.goal.stopReasons.token_budget)
+  assert.equal(errors.friendlyError('stale_goal: goal changed during execution', t), zhCN.goal.errors.stale_goal)
+  const ordinary = 'Log contains usage_unknown: or stale_goal: but this is not a goal stop.'
+  assert.equal(errors.friendlyError(ordinary, t), ordinary)
+})
 
 test('remote size and configuration conflicts use localized actionable messages', () => {
   for (const code of ['remote_request_too_large', 'interaction_answer_too_large', 'configuration_conflict', 'configuration_version_required']) {

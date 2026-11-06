@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 ACP 及连接能力、控制端账号代理、持久操作、资源数据通道和视图回执。
- * [OUTPUT]: 导出 useSettings 与配置类型；专家切换后按配置修订优先采用资源快照；头像保存及 ZIP 导入分别校验 runtime 能力，取图保留实际版本；封装设置查询。
+ * [OUTPUT]: 导出 useSettings 与配置类型；专家切换后按配置修订优先采用资源快照；头像保存及 ZIP 导入分别校验 runtime 能力，取图保留实际版本；封装设置查询。 封装默认目标预算写入。
  * [POS]: 设置数据入口；账号授权与执行配置分别路由，变更确认与视图读取分开，偏好计算先刷新基线，丢弃跨账号响应。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -16,7 +16,7 @@ import { errorMessage } from '@/shared/errors'
 import { isResourceWriteRequest, type ResourceWriteReceipt } from '@monkeyai/protocol'
 import { requestWithRecovery, acknowledgeOperation } from '@/services/acp/operations'
 
-import { connectorServerKey } from '@monkeyai/protocol'
+import { connectorServerKey, type GoalPreferences } from '@monkeyai/protocol'
 import type { CapabilityAvailability, ConfigStatus, ConversationRule, CreateUserModelInput, DiscoverModelsInput, DiscoverModelsResult, DiscoveredModel, ExpertSummary, LocalExpertDefinition, ModelCreateResult, ModelListing, ModelTestRequest, ModelTestResult, ModelThinking, TextModelProtocol, ResourceOwnership, ResourcePreferences, ResourcePreferenceChange, RemovedSkill, SessionResourceState, ToolFilter, UserModel, UserModelInput, UserSummary } from '@monkeyai/protocol'
 import type {
   ConnectorAuthorization,
@@ -136,6 +136,7 @@ export interface ConfigView {
   workspace: { additional_directories: string[]; last_workspace: string }
   /** 纯展示偏好，不下发给引擎 */
   display: { tool_summaries: boolean }
+  goals?: GoalPreferences | null
   experts: Expert[]
   skills: SkillInfo[]
   skillsDir: string
@@ -203,6 +204,7 @@ interface SettingsState {
   /** 按给定配置连一次并列出工具，不保存；视图里空值的 header/env 由运行时用已保存的值补齐 */
   testMcp(server: McpServer): Promise<LocalMcpTestResult>
   saveDisplay(patch: { tool_summaries?: boolean }): Promise<void>
+  saveGoals(preferences: GoalPreferences): Promise<void>
   saveExperts(experts: Omit<Expert, 'source'>[]): Promise<void>
   syncNow(): Promise<void>
   refreshConnectors(): Promise<void>
@@ -535,6 +537,7 @@ export const useSettings = create<SettingsState>((set, get) => {
     saveMcp: (servers) => apply('_monkeyai/config/mcp/set', { servers }),
     testMcp: (server) => scoped((agent) => agent.request<LocalMcpTestResult>('_monkeyai/config/mcp/test', { server })),
     saveDisplay: (patch) => apply('_monkeyai/config/display/set', patch),
+    saveGoals: (preferences) => apply('_monkeyai/config/goals/set', preferences),
     saveExperts: (experts) => apply('_monkeyai/config/experts/set', { experts }, false),
     syncNow: async () => {
       await apply('_monkeyai/config/sync', {}, false)

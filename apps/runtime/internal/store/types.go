@@ -1,5 +1,5 @@
 // [INPUT]: 依赖引擎共享类型、JSON、时间校验与 Unicode 兼容转换。
-// [OUTPUT]: 提供会话元信息、含后台运行标记及当前专家的列表摘要、专家切换恢复意图、资源偏好、事件元信息校验及克隆规范化类型；工具记录保留代码模式的父调用 id，任务保存用户手动停止的确认时间；检查点重建移除任务停止回执产生的思考消息；压缩记录保留展示状态。
+// [OUTPUT]: 提供会话元信息、含后台运行标记及当前专家的列表摘要、专家切换恢复意图、资源偏好、事件元信息校验及克隆规范化类型；工具记录保留代码模式的父调用 id，任务保存用户手动停止的确认时间；检查点重建移除任务停止回执产生的思考消息；压缩记录保留展示状态。 持久保存完整目标快照与会话目标能力。 检查点重建 Goal 输入并排除内部续跑指令。
 // [POS]: store 的持久化数据形状，与共享会话协议对应。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
@@ -18,8 +18,8 @@ import (
 // ReplayVersion 是 replay.jsonl 的格式版本；与 TS 内核一致，换内核期间冻结。
 const ReplayVersion = 11
 
-// SchemaVersion 是 meta.json 的检查点版本；版本 4 重建历史并移除任务停止回执产生的思考消息。
-const SchemaVersion = 4
+// SchemaVersion 是 meta.json 的检查点版本；版本 5 重建 Goal 输入并排除内部续跑指令，保留任务停止回执清理。
+const SchemaVersion = 5
 
 // ToolFilter 与引擎的同形；MarshalJSON 区分"没有这个键"与空数组。
 type ToolFilter = engine.ToolFilter
@@ -102,6 +102,8 @@ type ExpertSwitchIntent struct {
 
 // SessionInfo 是会话 meta 里的会话身份、选项与派生状态。
 type SessionInfo struct {
+	Goal                        json.RawMessage            `json:"goal"`
+	GoalModeAvailable           bool                       `json:"goalModeAvailable"`
 	ID                          string                     `json:"id"`
 	ProjectID                   string                     `json:"projectId,omitempty"`
 	Cwd                         string                     `json:"cwd"`

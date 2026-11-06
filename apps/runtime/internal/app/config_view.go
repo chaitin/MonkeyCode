@@ -1,5 +1,5 @@
 // [INPUT]: 依赖模型、资源和能力快照，以及本机配置。
-// [OUTPUT]: 构造设置视图、模型目录与专家依赖缺失信息，保留本机及能力专家的名称和简介翻译。
+// [OUTPUT]: 构造设置视图、模型目录与专家依赖缺失信息，保留本机及能力专家的名称和简介翻译，提供新目标默认预算；预算配置读取失败时不伪装成无上限。
 // [POS]: App 的资源视图投影；资源写入由 resources.go 承担。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -365,6 +365,10 @@ func (a *App) configView() map[string]any {
 	if serverRules == nil {
 		serverRules = []configsync.ServerRule{}
 	}
+	var goalPreferences any
+	if preferences, err := a.local.GoalPreferences(); err == nil {
+		goalPreferences = preferences
+	}
 	return map[string]any{
 		"viewRevision":        revision,
 		"skillPackages":       skillPackages,
@@ -382,6 +386,7 @@ func (a *App) configView() map[string]any {
 		"server":              map[string]any{"rules": serverRules, "skills": serverSkillRows, "experts": serverExpertRows, "connectors": connectorRows},
 		"workspace":           map[string]any{"additional_directories": a.local.AdditionalDirectories(), "last_workspace": a.local.LastWorkspace()},
 		"display":             a.local.DisplayPreferences(),
+		"goals":               goalPreferences,
 		"experts":             expertsOut,
 		"expertIssues":        expertIssues,
 		"expertMissingSkills": a.missingExpertSkills(),

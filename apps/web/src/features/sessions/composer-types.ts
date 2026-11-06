@@ -1,12 +1,12 @@
 /**
  * [INPUT]: 依赖 React 插槽与引用类型、宿主附件和会话协议。
- * [OUTPUT]: 提供 ComposerProps、ComposerHandle 与 ComposerActivity，约定页面向输入框注入的能力；inputHistory 提供本会话由新到旧的正文与附件。
+ * [OUTPUT]: 提供 ComposerProps、ComposerHandle 与 ComposerActivity，约定页面向输入框注入的能力；inputHistory 提供本会话由新到旧的正文与附件。 包含目标栏、目标控制和创建目标的提交选项。
  * [POS]: 会话输入框的类型边界；模型、思考深度与上下文用量统一由 modelControl 注入，组件继续重导出原有公共类型。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { ReactNode, Ref } from 'react'
 import type { FileAttachment } from '@monkeyai/host-bridge'
-import type { QueuedMessage, SessionPermissionMode, SkillCommand, WorkspaceSearchResult } from '@monkeyai/protocol'
+import type { SessionGoal, SessionGoalRequest, QueuedMessage, SessionPermissionMode, SkillCommand, WorkspaceSearchResult } from '@monkeyai/protocol'
 
 export type ComposerActivity = 'preparing' | 'uploading' | 'submitting' | 'running' | 'awaitingApproval' | 'awaitingInput' | 'interrupted' | 'error' | 'compacting'
 
@@ -28,6 +28,7 @@ export interface ComposerProps {
   sessionId?: string
   /** 页面确认区间已到最新后提供已加载的输入，由新到旧排列；只回填草稿。 */
   inputHistory?: readonly { text: string; files: FileAttachment[] }[]
+  goalControl?: { available: boolean; executing?: boolean; goal?: SessionGoal | null; onAction?(action: SessionGoalRequest['action'], objective?: string): Promise<void> }
   modelControl: ReactNode
   capabilityControl?: (closeMenu: () => void, useSkill: () => void) => ReactNode
   /** 当前专家的常驻标识，紧跟「+」菜单；专家选择本身在菜单里 */
@@ -63,7 +64,7 @@ export interface ComposerProps {
   queueEditingIds?: string[]
   queueEventSeq?: number
   error?: string | null
-  onSubmit(text: string, files: FileAttachment[]): Promise<void>
+  onSubmit(text: string, files: FileAttachment[], options?: { goal?: boolean }): Promise<void>
   onBeginQueuedEdit?(id: string, editId: string): Promise<QueuedMessage>
   onCancelQueuedEdit?(id: string, editId: string): Promise<void>
   onSaveQueuedMessage?(id: string, text: string, files: FileAttachment[], keepAttachments: string[], editId: string): Promise<void>

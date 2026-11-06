@@ -157,6 +157,14 @@ var methodFields = map[string][]fieldRule{
 		{Key: "deleteWorkspace", Type: "boolean", Optional: true},
 		{Key: "_meta", Type: "object", Optional: true},
 	},
+	"_monkeyai/session/goal": {
+		{Key: "sessionId", Type: "string"},
+		{Key: "action", Enum: []string{"get", "create", "edit", "pause", "resume", "clear"}},
+		{Key: "requestId", Type: "string", Optional: true},
+		{Key: "expectedGoalId", Type: "string", Optional: true},
+		{Key: "expectedGeneration", Type: "number", Optional: true},
+		{Key: "objective", Type: "string", Optional: true},
+	},
 	"_monkeyai/session/compact": {
 		{Key: "sessionId", Type: "string"},
 	},
@@ -399,6 +407,9 @@ var methodFields = map[string][]fieldRule{
 	},
 	"_monkeyai/config/display/set": {
 		{Key: "tool_summaries", Type: "boolean", Optional: true},
+	},
+	"_monkeyai/config/goals/set": {
+		{Key: "default_token_budget", Type: "number", Nullable: true},
 	},
 	"_monkeyai/config/experts/set": {
 		{Key: "experts", Type: "array", Optional: true},

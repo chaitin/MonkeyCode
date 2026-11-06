@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖宿主能力、窗口设备目标、路由聚焦请求、会话、项目、目录选择、设计和服务器品牌。
- * [OUTPUT]: 发送时先交接到创建中对话页，再创建会话与提交首条消息；页面自上而下只有标题、任务卡片和设计分类三块：分类快捷入口放在卡片下方，选择类型时切入设计专家并换成该类型的输入提示，分类按钮留在原位并高亮当前项，不在输入框里再放一枚标签；再点已选分类会清除并恢复手动选择的专家。专家选择留在输入框内，切入设计专家即显示风格和设计系统，不要求先选类型。同步提交项目身份与目录。
+ * [OUTPUT]: 发送时先交接到创建中对话页，再创建会话与提交首条消息；页面自上而下只有标题、任务卡片和设计分类三块：分类快捷入口放在卡片下方，选择类型时切入设计专家并换成该类型的输入提示，分类按钮留在原位并高亮当前项，不在输入框里再放一枚标签；再点已选分类会清除并恢复手动选择的专家。专家选择留在输入框内，切入设计专家即显示风格和设计系统，不要求先选类型。同步提交项目身份与目录。 目标模式使用同一创建入口并交给真实引擎。
  * [POS]: 对话与媒体模型共用分类菜单。页面组合层；远程设计入口禁用，普通任务按目标目录创建。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -12,6 +12,7 @@ import { useLocation, useNavigate, useParams } from 'react-router'
 import { Button } from '@monkeyai/ui/components/button'
 import { BrandLogo } from '@/shared/ui/BrandLogo'
 import { SidebarTrigger, useSidebar } from '@monkeyai/ui/components/sidebar'
+import { supportsGoalMode } from '@/services/acp'
 import { useSessions } from '@/features/sessions/store'
 import { useSettings } from '@/features/settings/store'
 import { useLocalizedConfig } from '@/features/settings/useLocalized'
@@ -160,7 +161,7 @@ export function HomePage() {
     }
   }
 
-  const start = async (text: string, attachments: FileAttachment[]) => {
+  const start = async (text: string, attachments: FileAttachment[], inputOptions?: { goal?: boolean }) => {
     if (missingProject) throw new Error(projectsError || t('projects.notFound'))
     if (!selectedModel) throw new Error(t('session.selectModel'))
     setBusy(true)
@@ -173,7 +174,7 @@ export function HomePage() {
       await createSession(
         dir,
         withInitialDesignPreferences(text, design?.designType, t('design.preference.header'), stylePreference, systemPreference),
-        { projectId: selectedProject?.id, profile: activeExpert || undefined, model: selectedModel.id, thinking: selectedThinking, mode, resourceChanges, design, ...(mediaModels.image || mediaModels.video ? { mediaModels } : {}) },
+        { goal: inputOptions?.goal, projectId: selectedProject?.id, profile: activeExpert || undefined, model: selectedModel.id, thinking: selectedThinking, mode, resourceChanges, design, ...(mediaModels.image || mediaModels.video ? { mediaModels } : {}) },
         attachments,
         id => {
           if (selectedStyle || selectedSystem) {
@@ -211,6 +212,7 @@ export function HomePage() {
             ref={composer}
             draftKey={newSessionDraftKey(accountId, projectId)}
             newSession
+            goalControl={{ available: ready && supportsGoalMode() && mode !== 'plan' }}
             appearance={designMode ? design?.designType === 'video' ? 'video' : 'canvas' : 'default'}
             placeholder={designMode ? t(designPrimary ? `home.designPlaceholders.${designPrimary}` : 'home.designPlaceholder') : undefined}
             designControls={designMode && design ? <>

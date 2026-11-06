@@ -17,7 +17,14 @@
       "result": {
         "agentCapabilities": {
           "_meta": {
-            "capabilities": {}
+            "capabilities": {},
+            "goalMode": {
+              "version": 1
+            },
+            "resourceSupport": {
+              "expertAvatar": 1,
+              "expertImportAvatar": 1
+            }
           },
           "loadSession": true,
           "promptCapabilities": {
@@ -351,6 +358,13 @@
               "profile": "xterm6-unicode15-v2",
               "runtimeInstanceId": "<runtime:1>",
               "version": 1
+            },
+            "goalMode": {
+              "version": 1
+            },
+            "resourceSupport": {
+              "expertAvatar": 1,
+              "expertImportAvatar": 1
             }
           },
           "loadSession": true,
@@ -430,7 +444,9 @@
           "thinking": {
             "enabled": true,
             "effort": "medium"
-          }
+          },
+          "goal": null,
+          "goalModeAvailable": false
         },
         "modes": {
           "availableModes": [

@@ -1,5 +1,5 @@
 // [INPUT]: 依赖引擎事件、资源发现、会话投影和客户端通知。
-// [OUTPUT]: 订阅资源发现并交给统计适配层；投影执行与文件事件，发送有界正文通知；标题变化与子会话创建同步列表摘要；发送确认关联执行标识并释放提交位。
+// [OUTPUT]: 订阅资源发现并交给统计适配层；投影执行与文件事件，发送有界正文通知；标题变化与子会话创建同步列表摘要；发送确认关联执行标识并释放提交位。 接受引擎自主 Goal 轮次并同步目标状态；目标创建先回显真实目标输入，不回显内部续跑指令。
 // [POS]: 引擎到会话状态的接缝。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
@@ -20,6 +20,7 @@ import (
 
 func (m *Manager) bindEngine() {
 	handlers := m.deps.Engine.Handlers()
+	handlers.GoalChanged = append(handlers.GoalChanged, m.onGoalChanged)
 	handlers.ResourcesChanged = append(handlers.ResourcesChanged, m.onResourcesChanged)
 	handlers.Message = append(handlers.Message, m.onEngineMessage)
 	handlers.Event = append(handlers.Event, m.onEngineEvent)
@@ -42,7 +43,7 @@ func (m *Manager) bindEngine() {
 			return
 		}
 		s.turnGeneration++
-		if source != "cron" {
+		if source != "cron" && source != "goal" {
 			source = "notification"
 		}
 		if err := m.beginReport(s, reporting.Input{Kind: source}, ""); err != nil {
@@ -263,6 +264,12 @@ func (m *Manager) onEngineMessage(exchange engine.Exchange) {
 	if s.stored.Title != title || s.stored.TitleSource != titleSource {
 		m.updateReportMetadata(s.stored)
 		m.notifySummary(s, nil)
+	}
+	if message.Method == "goal/updated" && message.Params["mutation_origin"] == "user" {
+		goal, _ := message.Params["goal"].(map[string]any)
+		if user := m.deps.Store.UserMessage(s.stored.ID); user != nil && user.ID == "u-goal-"+stringOf(goal["goal_id"]) {
+			m.notifyUser(s, "")
+		}
 	}
 	method := message.Method
 	if method == "" {

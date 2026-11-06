@@ -21,6 +21,13 @@
               "profile": "xterm6-unicode15-v2",
               "runtimeInstanceId": "<runtime:1>",
               "version": 1
+            },
+            "goalMode": {
+              "version": 1
+            },
+            "resourceSupport": {
+              "expertAvatar": 1,
+              "expertImportAvatar": 1
             }
           },
           "loadSession": true,
@@ -63,7 +70,9 @@
           "thinking": {
             "enabled": true,
             "effort": "medium"
-          }
+          },
+          "goal": null,
+          "goalModeAvailable": false
         },
         "modes": {
           "availableModes": [
@@ -311,7 +320,9 @@
             "used": 37,
             "window": 2000
           },
-          "files": []
+          "files": [],
+          "goal": null,
+          "goalModeAvailable": false
         },
         "messages": [
           {
@@ -572,7 +583,9 @@
         "sessionId": "<id:1>",
         "state": {
           "resourceIds": [],
-          "resourceRevision": 2
+          "resourceRevision": 2,
+          "goal": null,
+          "goalModeAvailable": false
         }
       }
     },

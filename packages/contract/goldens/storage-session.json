@@ -593,7 +593,7 @@
       "window": 2000
     },
     "files": [],
-    "schema_version": 4,
+    "schema_version": 5,
     "replay_version": 11,
     "engine": "ohmyagent",
     "engine_session_id": "<id:1>",
@@ -603,7 +603,9 @@
     "events_offset": "<bytes>",
     "replay_bytes": "<bytes>",
     "message_count": 4,
-    "view_seq": 36
+    "view_seq": 36,
+    "goal": null,
+    "goalModeAvailable": false
   },
   "<id:1>/replay.jsonl": [
     {

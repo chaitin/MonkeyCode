@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实输入框、输入历史转换、布局 hook、底栏控件和草稿；样式按实际导入顺序读取，React 与宿主可控。
- * [OUTPUT]: 提供可指定宿主与浏览器平台的输入框行为驱动器、样式、元素遍历与异步等待工具。
+ * [OUTPUT]: 提供可指定宿主与浏览器平台的输入框行为驱动器、样式、元素遍历与异步等待工具。 目标栏在宿主边界使用展示替身。
  * [POS]: composer 行为和布局测试共用的夹具，按测试隔离草稿与宿主回调。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -79,6 +79,7 @@ export function fixture({ platform = 'darwin', browserPlatform = '' } = {}) {
     '@/shared/errors': errors,
     '@/shared/notify-error': { notifyError: (error: unknown) => { if (!errors.isReportedError(error)) notifications.push(errors.errorMessage(error)) } },
     '@/shared/ui/composer.css': {},
+    './GoalPanel': { GoalPanel: 'GoalPanel', GoalIcon: 'GoalIcon' },
     './ComposerMenu': { ComposerMenu: 'ComposerMenu' },
     './SkillCommandMenu': { SkillCommandMenu: 'SkillCommandMenu' },
     './FileMentionMenu': { FileMentionMenu: 'FileMentionMenu' },

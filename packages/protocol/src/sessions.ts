@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖模型思考选项、会话资源偏好与完整设备文件身份。
- * [OUTPUT]: 会话、消息、队列及 ACP 类型；携带可恢复的专家切换意图；文件引用验证保留状态、规范路径和设备身份；任务携带已确认的用户停止时间；压缩记录保留展示状态。
+ * [OUTPUT]: 会话、消息、队列及 ACP 类型；携带可恢复的专家切换意图；文件引用验证保留状态、规范路径和设备身份；任务携带已确认的用户停止时间；压缩记录保留展示状态。 会话状态包含目标快照与目标能力。
  * [POS]: 客户端与 runtime 共用的会话领域契约；执行状态由目标设备提供。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -9,7 +9,11 @@ import type { DeviceFileRef } from './devices'
 import type { ResourcePreferences, ResourcePreferenceChange } from './runtime-resources'
 import type { ReferencedAttachment, UploadedAttachment } from './uploads'
 
+import type { SessionGoal } from './goal'
+
 export interface NewSessionOptions {
+  /** 首条输入创建持续目标，而不是再发送一条普通消息。 */
+  goal?: boolean
   projectId?: string
   profile?: string
   model?: string
@@ -286,6 +290,8 @@ export interface SessionTaskRequest { sessionId: string; taskId: string; action:
 export interface SessionTaskResponse { task: SessionTask; output?: string; stopped?: boolean }
 
 export interface SessionInfo {
+  goal?: SessionGoal | null
+  goalModeAvailable?: boolean
   id: string
   /** 对话与媒体模型、模式、思考和资源选择的共同版本；旧会话初值为 0。 */
   configurationRevision?: number

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 cloud-computers 的云电脑词表、device-install 的 deviceInstallZh、phone-pairing 的 phonePairingZh、experts 的专家词表；其余为静态文案。
- * [OUTPUT]: 提供 settingsZh；设备安装的目标架构选择、手机 APP 配对弹窗与设备接入、待命与合盖、账号与退出等待、技能校验与拒绝原因、更新安装策略、外观和快捷键文案。
+ * [OUTPUT]: 提供 settingsZh；设备安装的目标架构选择、手机 APP 配对弹窗与设备接入、待命与合盖、账号与退出等待、技能校验与拒绝原因、更新安装策略、外观和快捷键文案。 提供目标分区已保存默认预算及未自定义状态文案。
  * [POS]: locales 的设置文案模块，由 zh-CN.ts 合并到 settings 命名空间。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -12,6 +12,16 @@ import { expertSettingsZh } from './experts.ts'
 export const settingsZh = {
   cloudComputers: cloudComputersZh,
   pairing: phonePairingZh,
+  goals: {
+    defaultBudget: '默认 Token 预算',
+    currentBudget: '当前默认预算：{{budget}} Token',
+    noDefaultBudget: '当前默认预算：未设置',
+    budgetHint: '用于在当前设备上新建的目标，不影响已有目标。留空保存恢复系统默认预算（2 亿 Token）。',
+    placeholder: '留空恢复系统默认预算',
+    invalidBudget: '请输入大于 0 的整数，或留空恢复系统默认预算。',
+    save: '保存', saving: '保存中…',
+    unavailable: '暂时无法读取目标预算设置，请刷新或更新运行时后重试。',
+  },
   devices: {
     add: '添加设备',
     rename: '重命名', name: '设备名称', openAction: '打开', openNamed: '打开“{{name}}”',
@@ -157,6 +167,7 @@ export const settingsZh = {
     browser: '浏览器',
     account: '账号',
     models: '模型',
+    goals: '目标',
     skills: '技能',
     tools: '连接器',
     rules: '规则',

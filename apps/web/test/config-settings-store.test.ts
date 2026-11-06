@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实设置 store、配置回执和可延迟的正文读取。
- * [OUTPUT]: 验证资源和配置保存后的读取失败、后续偏好修改、批量结果及账号切换。
+ * [OUTPUT]: 验证资源和配置保存后的读取失败、后续偏好修改、批量结果、默认目标预算保存及账号切换。
  * [POS]: 配置回执到界面的接线回归；不将显示同步失败当作写入失败。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -14,7 +14,7 @@ import { createSourceLoader } from './helpers/load-source.ts'
 const tick = () => new Promise(resolve => setImmediate(resolve))
 const ref = (viewRevision: number) => ({ _meta: { configRead: { version: 1, viewRevision } } })
 function fixture() {
-  let server = { viewRevision: 1, resourcePreferences: { enabled: {}, tool_states: {}, connector_bindings: {}, builtin_tools: {} }, server: { connectors: [] }, skillPackages: [] } as unknown as ConfigView
+  let server = { viewRevision: 1, goals: { default_token_budget: 200_000_000 }, resourcePreferences: { enabled: {}, tool_states: {}, connector_bindings: {}, builtin_tools: {} }, server: { connectors: [] }, skillPackages: [] } as unknown as ConfigView
   const requests: { method: string; params: Record<string, unknown> }[] = []
   const reads: number[] = []
   const fresh = async () => { server = { ...server, viewRevision: server.viewRevision + 1 }; return structuredClone(server) }
@@ -25,6 +25,7 @@ function fixture() {
     requests.push({ method, params })
     if (method === '_monkeyai/resources/save') return resourceResult
     server = { ...server, viewRevision: server.viewRevision + 1 }
+    if (method === '_monkeyai/config/goals/set') server.goals = { default_token_budget: params.default_token_budget as number | null ?? 200_000_000 }
     if (method === '_monkeyai/resources/preferences/set') server.resourcePreferences = structuredClone(params) as unknown as ResourcePreferences
     if (method === '_monkeyai/config/models/create-many') return { results, config: ref(server.viewRevision) }
     return ref(server.viewRevision)
@@ -87,6 +88,17 @@ test('catalog refresh cannot continue with an unread view even though its synchr
   f.setRead(async () => { throw new Error('config_read_failed') })
   await assert.rejects(f.store.getState().refreshConnectors(), /config_read_failed/)
   assert.equal(f.requests.length, 1)
+})
+
+test('goal defaults save and reset to 200 million through the execution-device configuration without requiring restart', async () => {
+  const f = fixture()
+  await f.store.getState().load()
+  for (const budget of [50_000, null]) {
+    await f.store.getState().saveGoals({ default_token_budget: budget })
+    assert.deepEqual(f.requests.at(-1), { method: '_monkeyai/config/goals/set', params: { default_token_budget: budget } })
+    assert.equal(f.store.getState().config?.goals?.default_token_budget, budget ?? 200_000_000)
+    assert.equal(f.store.getState().needsRestart, false)
+  }
 })
 
 test('account reset rejects an old mutation view and clears its minimum revision', async () => {

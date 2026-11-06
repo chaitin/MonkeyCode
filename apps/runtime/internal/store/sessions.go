@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖本机事件日志、投影、活动时间恢复与原子文件写入。
- * [OUTPUT]: 提供会话存取、历史投影及持久化游标；读取时恢复活动时间并修正随数据目录搬家的普通对话工作目录。
+ * [OUTPUT]: 提供会话存取、历史投影及持久化游标；读取时恢复活动时间并修正随数据目录搬家的普通对话工作目录；检查点保留已投影的 Goal 标识，恢复不重复目标输入。
  * [POS]: 会话存储入口；上报队列不进入 meta.json。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -42,6 +42,7 @@ type checkpoint struct {
 	EventsOffset     int64  `json:"events_offset"`
 	ReplayBytes      int64  `json:"replay_bytes"`
 	MessageCount     int64  `json:"message_count"`
+	ProjectedGoalID  string `json:"projected_goal_id,omitempty"`
 }
 
 // metaFile 是 meta.json 的全部内容：会话信息、检查点与视图修订号。
@@ -62,6 +63,7 @@ type savedMeta struct {
 	EventsOffset     *int64  `json:"events_offset"`
 	ReplayBytes      *int64  `json:"replay_bytes"`
 	MessageCount     *int64  `json:"message_count"`
+	ProjectedGoalID  string  `json:"projected_goal_id,omitempty"`
 	ViewSeq          *int64  `json:"view_seq"`
 }
 
@@ -312,7 +314,8 @@ func (s *Store) fromCheckpoint(plan *loadPlan) *state {
 	restored := s.restoreActivityAt(plan.path, saved)
 	st := s.newState(plan.path, &saved.SessionInfo)
 	st.dirty = restored
-	st.checkpoint = checkpoint{SchemaVersion: SchemaVersion, ReplayVersion: ReplayVersion, Engine: "ohmyagent", EngineSessionID: plan.id, ReplayGeneration: *saved.ReplayGeneration, LastEventSeq: deref(saved.LastEventSeq), ReplayAppliedSeq: *saved.ReplayAppliedSeq, EventsOffset: *saved.EventsOffset, ReplayBytes: *saved.ReplayBytes, MessageCount: *saved.MessageCount}
+	st.checkpoint = checkpoint{SchemaVersion: SchemaVersion, ReplayVersion: ReplayVersion, Engine: "ohmyagent", EngineSessionID: plan.id, ReplayGeneration: *saved.ReplayGeneration, LastEventSeq: deref(saved.LastEventSeq), ReplayAppliedSeq: *saved.ReplayAppliedSeq, EventsOffset: *saved.EventsOffset, ReplayBytes: *saved.ReplayBytes, MessageCount: *saved.MessageCount, ProjectedGoalID: saved.ProjectedGoalID}
+	st.goalID = saved.ProjectedGoalID
 	st.lastSeq = *saved.ReplayAppliedSeq
 	st.eventBytes = *saved.EventsOffset
 	st.replayBytes = *saved.ReplayBytes
@@ -509,6 +512,7 @@ func (s *Store) checkpoint(st *state) {
 		st.checkpoint.EventsOffset = st.eventBytes
 		st.checkpoint.ReplayBytes = st.replayBytes
 		st.checkpoint.MessageCount = st.messages
+		st.checkpoint.ProjectedGoalID = st.goalID
 	}
 }
 

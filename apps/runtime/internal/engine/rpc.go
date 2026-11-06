@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖引擎子进程的 NDJSON 管道、context 和 UTF-8 修复。
- * [OUTPUT]: 提供可取消的 RPC 调用、通知及迟到回复分派，原样传递引擎配置。
+ * [OUTPUT]: 提供可取消的 RPC 调用、通知及迟到回复分派，原样传递引擎配置。 保留结构化错误数据供目标控制分类。
  * [POS]: 引擎适配器的 stdio 传输层；网络请求由引擎按收到的地址和 TLS 参数发起。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -27,6 +27,7 @@ import (
 type RPCError struct {
 	Code    int
 	Message string
+	Data    json.RawMessage
 }
 
 func (e *RPCError) Error() string { return e.Message }
@@ -67,8 +68,9 @@ type rawMessage struct {
 	Params  json.RawMessage `json:"params,omitempty"`
 	Result  json.RawMessage `json:"result,omitempty"`
 	Error   *struct {
-		Code    int    `json:"code"`
-		Message string `json:"message"`
+		Code    int             `json:"code"`
+		Message string          `json:"message"`
+		Data    json.RawMessage `json:"data"`
 	} `json:"error,omitempty"`
 }
 
@@ -229,7 +231,7 @@ func (r *rpc) handleLine(line []byte) {
 		}
 		var replyErr error
 		if message.Error != nil {
-			replyErr = &RPCError{Code: message.Error.Code, Message: message.Error.Message}
+			replyErr = &RPCError{Code: message.Error.Code, Message: message.Error.Message, Data: message.Error.Data}
 		}
 		if late {
 			if entry.onLate != nil {

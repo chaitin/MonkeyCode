@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 composer-types 的输入契约与历史、composer-history 的浏览转换、草稿、宿主附件、队列文件身份、引用补全、useComposerLayout 与页面任务动作。
- * [OUTPUT]: 提供 ConversationComposer、ComposerHandle 与活动类型；Windows Ctrl+Enter 换行，Escape 按界面层级退出；等待用户选择而禁用输入时仍可停止当前轮；选中容器标签可叉掉，只把该容器 id 交给页面取消选中。所有输入框（创建任务、普通会话、画布外观）都把添加附件放进底部加号菜单，不再有顶部回形针；顶部内容行只在有附件、类型标签、画布选区或编辑提示时出现，否则正文直接从卡片顶部开始。创建任务的卡片底边左侧是项目、右侧是带文字的执行权限，键盘提示只留给读屏；已有对话的权限仍是工具栏里的单击切换图标，键盘提示留在卡片外；思考深度和上下文用量由页面注入的模型入口承载，输入框只保留 /compact。附件缩略图另起一行并与正文左对齐。
+ * [OUTPUT]: 提供 ConversationComposer、ComposerHandle 与活动类型；Windows Ctrl+Enter 换行，Escape 按界面层级退出；等待用户选择而禁用输入时仍可停止当前轮；选中容器标签可叉掉，只把该容器 id 交给页面取消选中。所有输入框（创建任务、普通会话、画布外观）都把添加附件放进底部加号菜单，不再有顶部回形针；顶部内容行只在有附件、类型标签、画布选区或编辑提示时出现，否则正文直接从卡片顶部开始。创建任务的卡片底边左侧是项目、右侧是带文字的执行权限，键盘提示只留给读屏；已有对话的权限仍是工具栏里的单击切换图标，键盘提示留在卡片外；思考深度和上下文用量由页面注入的模型入口承载，输入框只保留 /compact。附件缩略图另起一行并与正文左对齐。 支持 /goal、常驻 Goal 入口与目标启动后才从输入框背后露出的窄背板；设置目标时只切换输入状态，独立聊天不改为目标工作；专家与设计风格、设计系统相邻，Goal 入口位于该组之后，未启动及已启动标签均按客户端语言展示模式名称。
  * [POS]: 模型选择统一由 modelControl 注入，不再提供独立媒体入口。会话输入区入口；首页与会话都是两行，类型、画布选区与附件共用顶部内容区，编辑排队消息时隐藏实时选区，叉掉不改草稿，页面标记展开区域。
  * 空草稿按 ↑ 浏览输入历史，↑/↓ 选择更早或更新的输入；越过最新条目恢复浏览前空稿。输入、附件增删、点击定位、移走光标和失焦结束浏览，之后方向键只移动光标；输入法与候选菜单优先。输入区关联键盘提示，历史位置变化由礼貌播报区通知；浏览期间通过 data-history-browsing 保持提示可见，并优先于展开提示。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -26,7 +26,8 @@ import { FileMentionMenu } from './FileMentionMenu'
 import { useComposerLayout } from './useComposerLayout'
 import { beginMention, completeMention, mentionQuery } from './mention-query'
 import { createMentionSearch, type MentionSearchState } from './mention-search'
-import { COMPACT_COMMAND, beginSkillCommand, builtinCommand, completeSkillCommand, leadingSkillQuery, matchSkillCommands, slashQuery } from './skill-commands'
+import { GoalIcon, GoalPanel } from './GoalPanel'
+import { COMPACT_COMMAND, withBuiltinCommands, beginSkillCommand, builtinCommand, completeSkillCommand, leadingSkillQuery, matchSkillCommands, slashQuery } from './skill-commands'
 import { ErrorCode } from '@monkeyai/protocol'
 import type { ComposerHandle, ComposerProps } from './composer-types'
 export type { ComposerActivity, ComposerHandle } from './composer-types'
@@ -56,6 +57,7 @@ function ComposerBody({
   sessionId,
   inputHistory,
   modelControl,
+  goalControl,
   capabilityControl,
   expertControl,
   skillCommands = [],
@@ -92,6 +94,10 @@ function ComposerBody({
   const { t } = useTranslation()
   const uploadAvailability = useSyncExternalStore(clientUploads.subscribe, clientUploads.getSnapshot)
   const uploadsAvailable = windowTarget()?.transport !== 'relay' || uploadAvailability.remote && uploadAvailability.available
+  const [goalArmed, setGoalArmed] = useState(false)
+  const currentGoal = goalControl?.goal?.is_current ? goalControl.goal : null
+  const stopAction = goalControl?.executing && goalControl.onAction ? () => goalControl.onAction!('pause') : onCancel
+  const stopLabel = t(goalControl?.executing ? 'goal.pause' : 'session.cancel')
   const [draft, setDraft] = useState(() => getDraft(draftKey))
   const currentDraft = useRef(draft)
   const recalledHistory = useRef<ComposerHistory | null>(null)
@@ -120,7 +126,8 @@ function ComposerBody({
   const query = slashQuery(draft.text, caret, selectionEnd)
   const queryKey = query ? `${query.start}:${query.query}` : null
   const skillMenuOpen = Boolean(focused && !disabled && query && dismissedSlash !== queryKey)
-  const commands = matchSkillCommands(skillCommands, query?.query ?? '')
+  const goalCommands = goalControl?.available ? withBuiltinCommands(skillCommands, [{ name: 'goal', description: t('goal.description') }]) : skillCommands
+  const commands = matchSkillCommands(goalCommands, query?.query ?? '')
   const selectedSkill = Math.min(activeSkill, Math.max(0, commands.length - 1))
   // @ 引用文件：和技能菜单同一套状态机，只是候选来自工作区搜索，且 token 可以在正文任何位置
   const mentionMenuId = useId()
@@ -224,8 +231,19 @@ function ComposerBody({
     syncMentionSearch(next.text, next.caret, next.caret)
     queueMicrotask(() => { input.current?.focus(); input.current?.setSelectionRange(next.caret, next.caret) })
   }
+  const armGoal = (fromCommand = false) => {
+    if (!goalControl?.available) { showError(new Error(t('goal.unavailable'))); return }
+    if (currentGoal) { showError(new Error(t('goal.existing'))); return }
+    if (running || currentDraft.current.editing) return
+    if (currentDraft.current.files.length) { showError(new Error(t('goal.noAttachments'))); return }
+    setGoalArmed(true)
+    setDismissedSlash(queryKey)
+    const text = fromCommand && query ? currentDraft.current.text.slice(0, query.start) + currentDraft.current.text.slice(query.end).trimStart() : currentDraft.current.text.replace(/^\s*\/goal(?:\s+|$)/u, '')
+    positionInput({ text, caret: text.length })
+  }
   const chooseSkill = (command: SkillCommand) => {
     if (!query) return
+    if (command.builtin && command.name === 'goal') { armGoal(true); return }
     if (command.resolveId) { void resolveSkill(command); return }
     positionInput(completeSkillCommand(currentDraft.current.text, query, command.name))
     setDismissedSlash(queryKey)
@@ -361,6 +379,7 @@ function ComposerBody({
     // 编辑内容变化不重新占位；重连或 runtime 丢失占位时重新确认，保留本地修改。
   }, [editing?.id, editing?.editId, disabled, editingHeld, queueEventSeq, submitting])
   const addFiles = async (resolve: () => Promise<FileAttachment[]>) => {
+    if (goalArmed) { showError(new Error(t('goal.noAttachments'))); return }
     if (!uploadsAvailable) { showError(new Error(ErrorCode.uploadsUnavailable)); return }
     if (pickingRef.current || beginningEdit.current || inFlight.current && currentDraft.current.editing) return
     pickingRef.current = true
@@ -384,7 +403,7 @@ function ComposerBody({
     if (typeof host.pickFiles !== 'function') throw new Error(ErrorCode.attachmentHostOutdated)
     return host.pickFiles()
   })
-  const canDropFiles = () => host.kind === 'electron' && uploadsAvailable && !pickingRef.current && !beginningEdit.current && !(inFlight.current && currentDraft.current.editing)
+  const canDropFiles = () => !goalArmed && host.kind === 'electron' && uploadsAvailable && !pickingRef.current && !beginningEdit.current && !(inFlight.current && currentDraft.current.editing)
   const onDragEnter = (event: DragEvent<HTMLDivElement>) => {
     if (!hasFiles(event.dataTransfer)) return
     event.preventDefault()
@@ -456,6 +475,19 @@ function ComposerBody({
       if (!enabled) return
     }
     const sent = currentDraft.current
+    const goalMatch = !sent.editing && /^\s*\/goal(?:\s+([\s\S]*))?$/u.exec(sent.text)
+    const goalText = goalMatch ? (goalMatch[1] ?? '').trim() : sent.text.trim()
+    const goalAction = goalMatch && ['pause', 'resume', 'clear'].includes(goalText) ? goalText as 'pause' | 'resume' | 'clear' : null
+    if (goalMatch && !goalText) {
+      if (!currentGoal) armGoal()
+      return
+    }
+    const creatingGoal = goalArmed || Boolean(goalMatch && !goalAction)
+    if (creatingGoal && (!goalControl?.available || currentGoal || running || sent.files.length || Array.from(goalText).length > 4000)) {
+      showError(new Error(t(sent.files.length ? 'goal.noAttachments' : currentGoal ? 'goal.existing' : Array.from(goalText).length > 4000 ? 'goal.tooLong' : 'goal.unavailable')))
+      return
+    }
+    if (goalAction && !goalControl?.onAction) { showError(new Error(t('goal.unavailable'))); return }
     // 内置命令在本地执行，不进队列：运行中保留草稿并提示，空闲时才压缩
     const builtin = sent.editing || sent.files.length ? null : builtinCommand(sent.text, skillCommands)
     const compacting = builtin === COMPACT_COMMAND && Boolean(onCompact)
@@ -485,7 +517,9 @@ function ComposerBody({
       input.current?.focus()
     }
     try {
-      if (compacting) await onCompact!()
+      if (goalAction) await goalControl!.onAction!(goalAction)
+      else if (creatingGoal) { await onSubmit(goalText, sent.files, { goal: true }); if (mounted.current) setGoalArmed(false) }
+      else if (compacting) await onCompact!()
       else await onSubmit(sent.text.trim(), sent.files)
       // 新会话可能已在 onSubmit 中跳转并卸载输入框，仍须清掉已发送的草稿。
       if (newSession && peekDraft(draftKey) === sent) updateDraft(emptyDraft())
@@ -558,7 +592,8 @@ function ComposerBody({
     // -- 先退出当前浮层；收起后再次按 Esc 才取消编辑或停止任务。 --
     if (event.key === 'Escape' && expanded) { event.preventDefault(); setExpanded(false); return }
     if (event.key === 'Escape' && currentDraft.current.editing) { event.preventDefault(); void cancelEditing(); return }
-    if (event.key === 'Escape' && running && onCancel && !controlsDisabled) { event.preventDefault(); void onCancel().catch(showError); return }
+    if (event.key === 'Escape' && goalArmed) { event.preventDefault(); setGoalArmed(false); return }
+    if (event.key === 'Escape' && running && stopAction && !controlsDisabled) { event.preventDefault(); void stopAction().catch(showError); return }
     if (event.key !== 'Enter') return
     if (!event.shiftKey) {
       event.preventDefault()
@@ -647,7 +682,7 @@ function ComposerBody({
     try { await onModeChange(next) }
     catch (error) { if (mounted.current) notifyError(error, t('errors.changeMode')) }
   }
-  const attachmentDisabled = picking || beginningEdit.current || Boolean(draft.editing && submitting) || host.kind !== 'electron' || !uploadsAvailable
+  const attachmentDisabled = goalArmed || picking || beginningEdit.current || Boolean(draft.editing && submitting) || host.kind !== 'electron' || !uploadsAvailable
   // 添加附件统一放在底部加号菜单里，顶部不再为一枚回形针单独占一行。
   // 顶部内容行只在确实有内容时占位：没有附件、类型标签、画布选区或编辑提示时，正文直接从卡片顶部开始。
   const headerRow = headerSlot || canvasSelection || editingNotice
@@ -661,13 +696,15 @@ function ComposerBody({
           {!activeWork && <span className="composer-activity-dot" aria-hidden="true" />}
           <span className={'composer-activity-label' + (activeWork && currentActivity !== 'running' ? ' activity-shine' : '')}>{t('composer.activity.' + currentActivity)}</span>
         </div>}</div>
-        {running && onCancel && <Button type="button" variant="ghost" size="xs" className="composer-stop" disabled={controlsDisabled}
-          aria-label={t('session.cancel')} title={t('session.cancel') + (expanded ? '' : ' · Esc')} onClick={() => void onCancel().catch(showError)}>
-          <HugeiconsIcon icon={StopIcon} size={12} aria-hidden="true" />{t('session.cancel')}
+        {running && stopAction && !goalControl?.executing && <Button type="button" variant="ghost" size="xs" className="composer-stop" disabled={controlsDisabled}
+          aria-label={stopLabel} title={stopLabel + (expanded ? '' : ' · Esc')} onClick={() => void stopAction!().catch(showError)}>
+          <HugeiconsIcon icon={StopIcon} size={12} aria-hidden="true" />{stopLabel}
         </Button>}
       </div>}
       {expanded && <div className="composer-scrim" aria-hidden="true" onClick={() => setExpanded(false)} />}
-      <div className="composer-frame">
+      <div className="composer-stack">
+        {goalControl?.goal && goalControl.onAction && <GoalPanel key={goalControl.goal.goal_id} goal={goalControl.goal} disabled={controlsDisabled} onAction={goalControl.onAction} />}
+        <div className="composer-frame">
         <InputGroup className="composer-surface h-auto flex-col has-[[data-slot=input-group-control]:focus-visible]:ring-1 has-[[data-slot=input-group-control]:focus-visible]:ring-ring/20">
           {skillMenuOpen && <SkillCommandMenu id={skillMenuId} commands={commands} activeIndex={selectedSkill} onActiveChange={setActiveSkill} onChoose={chooseSkill} resolving={resolvingSkill}
             loading={skillsLoading} style={{ maxHeight: skillPlacement.height, ...menuOffset(skillPlacement) }} />}
@@ -690,7 +727,7 @@ function ComposerBody({
               className="composer-input"
               rows={inputRows}
               style={{ '--composer-input-rows': inputRows, height: 'auto' } as CSSProperties}
-              placeholder={placeholder ?? t(searchFiles ? 'composer.placeholderMention' : 'composer.placeholder')}
+              placeholder={goalArmed ? t('goal.placeholder') : placeholder ?? t(searchFiles ? 'composer.placeholderMention' : 'composer.placeholder')}
               aria-label={draft.editing ? t('session.queue.editMessage') : t(newSession ? 'home.taskDescription' : 'session.composer')}
               aria-describedby={keyboardHintId}
               aria-autocomplete="list"
@@ -733,6 +770,7 @@ function ComposerBody({
               <div className="composer-tools">
                 <ComposerMenu
                   side="top"
+                  goalControl={goalControl?.available ? { disabled: Boolean(disabled || running || currentGoal || draft.editing), onSelect: armGoal } : undefined}
                   onAddFiles={() => void pickFiles()}
                   filesDisabled={attachmentDisabled}
                   picking={picking}
@@ -742,6 +780,8 @@ function ComposerBody({
                 </ComposerMenu>
                 {expertControl}
                 {designControls}
+                {goalControl && !currentGoal && <Button type="button" variant="ghost" size="xs" className="composer-goal-chip" aria-pressed={goalArmed} disabled={Boolean(!goalControl.available || disabled || running || draft.editing)} aria-label={t(goalArmed ? 'goal.exitMode' : 'goal.start')} title={t(!goalControl.available ? 'goal.unavailable' : goalArmed ? 'goal.exitMode' : 'goal.description')} onClick={() => { if (goalArmed) { setGoalArmed(false); focusInput(currentDraft.current.text) } else armGoal() }}><GoalIcon /><span>{t('goal.mode')}</span>{goalArmed && <HugeiconsIcon icon={Cancel01Icon} size={11} />}</Button>}
+                {currentGoal && <span className="composer-goal-chip"><GoalIcon /><span>{t('goal.mode')}</span></span>}
               </div>
               <div className="composer-actions">
                 {/* 权限模式运行中和其他配置应用中都能切；模型和思考深度仍要等轮次结束。创建任务把权限放到卡片底边，和项目同属执行环境。 */}
@@ -754,8 +794,8 @@ function ComposerBody({
                   size="icon-sm"
                   className="composer-send"
                   disabled={!canSend}
-                  aria-label={t(draft.editing ? 'common.save' : newSession ? 'home.start' : running ? 'session.queue.add' : 'session.send')}
-                  title={t(draft.editing ? 'common.save' : running ? 'session.queue.add' : 'session.send') + ' · ' + shortcut}
+                  aria-label={t(goalArmed ? 'goal.start' : draft.editing ? 'common.save' : newSession ? 'home.start' : running ? 'session.queue.add' : 'session.send')}
+                  title={t(goalArmed ? 'goal.start' : draft.editing ? 'common.save' : running ? 'session.queue.add' : 'session.send') + ' · ' + shortcut}
                   onClick={() => void submit()}
                 >
                   {!newSession && (submitting || configuring) ? <Spinner className="size-4" /> : <HugeiconsIcon icon={draft.editing ? Tick02Icon : ArrowUp02Icon} size={19} strokeWidth={2} />}
@@ -770,6 +810,7 @@ function ComposerBody({
           </div>}
           <span id={keyboardHintId} className="composer-key-hint" aria-live="polite" aria-atomic="true">{keyboardHint}</span>
           {newSession && <PermissionMenu mode={mode} disabled={Boolean(controlsDisabled || submitting)} onChange={changeMode} />}
+        </div>
         </div>
       </div>
     </div>

@@ -1,10 +1,10 @@
 /**
  * [INPUT]: 依赖会话协议、宿主通知、交互和工具视图类型。
- * [OUTPUT]: 定义新会话首条消息初始化状态、含后台运行标记及专家身份的前端会话摘要、专家切换未决状态、配置与媒体投影、本地提交、消息定位或贴底请求及交互状态，区分回答已保存和回执待完成。
+ * [OUTPUT]: 定义新会话首条消息初始化状态、含后台运行标记及专家身份的前端会话摘要、专家切换未决状态、配置与媒体投影、本地提交、消息定位或贴底请求及交互状态，区分回答已保存和回执待完成。 会话视图及创建选项包含目标状态。
  * [POS]: 会话功能的共享类型；执行标识来自目标运行时。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import type { StoredMessage, ModelThinking, SessionAgent, SessionFileChange, SessionInfo, SessionOutlineEntry, SessionParent, SessionQueueSnapshot, SessionTask, SessionUpdatePosition, DesignTaskState, DeviceFileRef } from '@monkeyai/protocol'
+import type { SessionGoal, StoredMessage, ModelThinking, SessionAgent, SessionFileChange, SessionInfo, SessionOutlineEntry, SessionParent, SessionQueueSnapshot, SessionTask, SessionUpdatePosition, DesignTaskState, DeviceFileRef } from '@monkeyai/protocol'
 import type { SessionNotificationScope } from '@monkeyai/host-bridge'
 import type { PermissionOption, PlanEntry, RequestPermissionResponse, ToolCallUpdate } from '@agentclientprotocol/sdk'
 import type { QuestionCardAsk } from '@/shared/ui/QuestionCard'
@@ -93,6 +93,8 @@ export interface LocalSubmission {
 }
 
 export interface SessionView {
+  goal?: SessionGoal | null
+  goalModeAvailable?: boolean
   id: string
   configurationRevision?: number
   /** 最新历史页的修订；用于合并控制通道的正文刷新通知。 */
