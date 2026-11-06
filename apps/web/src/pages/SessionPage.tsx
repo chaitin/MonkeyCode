@@ -3,6 +3,7 @@
  * [OUTPUT]: 提供 SessionPage，会话标题旁提供带明确归属的工具菜单，对话始终常驻且无收起操作，设计区使用可组合面板，挂载后回收创建交接以免旧页误回首页；首条消息提交完成前禁用新发送与配置，继续展示上传进度；注入交付文件预览回调，设计工作区共用多面板状态，文件入口恢复原文件或目录视图，文件面板固定在右侧、对话在左侧以保留完整阅读高度；设计会话从标题工具打开时，上下停靠改为右侧并排，左或右保持，拖回上下后再次从工具菜单打开会回到右侧，组合消息流与独立修订确认卡片、任务、队列和输入；普通任务生成的图片留在对话里，不再自动打开文件预览；文稿流程不改聊天草稿，提供媒体工程及 PPT 排版修复入口，同步浏览器可见状态，并在输入框实时展示将随消息发送的画布内容选区。叉掉某一容器时从选区移除；若它因分组被选中，则改为选中同组其余成员，不删除容器。 目标创建和控制保留在同一会话。
  * [POS]: 对话与媒体模型共用分类菜单，上下文用量与压缩也交给它，任务执行中只看不改；输入 /compact 与弹窗里的压缩共用同一动作。会话页面组合层；执行专家切换不卸载任务画布，设计专家实际写画布时每轮只自动展开一次，设计问答门禁仅约束设计执行器；画布输入框直连媒体生成，进度由画布容器呈现，只在失败时补原因且不回放到已切走的会话，聊天输入框交给 Agent。设计专家的风格和设计系统入口不依赖任务类型。设计偏好消息携带原任务说明的绝对位置，切换工作区后仍读取原资源，不按 ID 拼目录。 远程设计执行仅展示历史、审批与文件并可切回通用；普通执行保留输入，即使任务有画布也不查询本机设计服务；复用附件保留文件身份。
  * 消息复用与方向键召回共用正文、附件转换；仅最新区间且无待提交输入时提供已加载的输入历史。
+ * 偏好入口、系统写回和消息附加共用同一启用条件；未定设计类型仍携带选择，切回普通专家后停止写回及附加。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { FileAttachment } from '@monkeyai/host-bridge'
@@ -281,6 +282,7 @@ export function SessionPage() {
   }
 
   const designExecutor = view.expertId === 'monkeyai-design'
+  const designPreferencesEnabled = isDesignExecutor(view) && Boolean(view.design)
   const isPrototype = designExecutor && view.design?.designType === 'prototype'
   // 会话类型决定默认形态，画布上真实的页序决定当前是不是一份演示文稿。
   // 通用工作区里按页序建出来的页面需要同一套分页导航、预览与导出。
@@ -374,8 +376,8 @@ export function SessionPage() {
     if (usesStyleCard && style && view.design?.styleRef?.id !== style.ref.id) await designStyleDecision(view.id, 'selected', style.ref)
     else if (usesStyleCard && styleExplicit && !style && view.design?.styleRef) await designStyleDecision(view.id, 'skipped')
     else if (isPrototype && styleSkipped && !view.design?.styleDecision) await designStyleDecision(view.id, 'skipped')
-    if (systemExplicit && view.design?.designSystemRef?.id !== designSystem?.ref.id) await designSystemSet(view.id, designSystem?.ref)
-    await send(view.id, withDesignPreferences(text, view.design?.designType, t('design.preference.header'), stylePreference(style), systemPreference(designSystem), view.design ? t('design.preference.location', { path: designTaskFilePath(view.cwd, view.design.localDesignPath), workspace: view.cwd }) : ''), files, view.design ? selected : undefined)
+    if (designPreferencesEnabled && systemExplicit && view.design?.designSystemRef?.id !== designSystem?.ref.id) await designSystemSet(view.id, designSystem?.ref)
+    await send(view.id, withDesignPreferences(text, designPreferencesEnabled, t('design.preference.header'), stylePreference(style), systemPreference(designSystem), view.design ? t('design.preference.location', { path: designTaskFilePath(view.cwd, view.design.localDesignPath), workspace: view.cwd }) : ''), files, view.design ? selected : undefined)
   }
   // 普通运行状态交给回复末尾；空槽抑制输入框重复文案，停止按钮独立保留，计划与等待提示优先。
   const activitySlot = !running && backgroundTasks > 0
@@ -428,7 +430,7 @@ export function SessionPage() {
               }}
               queueEditingIds={view.queue?.editingIds}
               queueEventSeq={view.queueSeq}
-              designControls={isDesignExecutor(view) && view.design ? <>
+              designControls={designPreferencesEnabled && view.design ? <>
                 <DesignResourcePicker resource="style" compact context={styleContextForPrimary(view.design.designType)} selected={styleExplicit ? style : style ?? (view.design.styleRef ? { ref: view.design.styleRef, name: view.design.styleRef.id, description: '' } : null)} disabled={!ready || running || awaitingUserChoice} onSelect={item => { void (async () => { await recordStyleDecision(item ? 'selected' : 'skipped', item?.ref); savePreferences(item, designSystem, !item, 'style') })().catch(error => toast.error(errorMessage(error))) }} />
                 <DesignResourcePicker resource="design-system" compact selected={systemExplicit ? designSystem : designSystem ?? (view.design.designSystemRef ? { ref: view.design.designSystemRef, name: view.design.designSystemRef.id, description: '' } : null)} disabled={!ready || running || awaitingUserChoice} onSelect={item => { void (async () => { await designSystemSet(view.id, item?.ref); savePreferences(style, item, styleSkipped, 'system') })().catch(error => toast.error(errorMessage(error))) }} />
               </> : undefined}

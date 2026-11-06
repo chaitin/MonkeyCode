@@ -1,26 +1,36 @@
 /**
  * [INPUT]: 真实会话页、设计资源选择器和可控的会话与画布边界。
- * [OUTPUT]: 验证切入设计专家立即显示两类偏好，未定类型及所有设计类型可选择/清除并保留预览标记、风格缩略图和系统色板，切出隐藏而保留画布，并沿用旧设计会话的身份回退规则。
+ * [OUTPUT]: 验证未定类型及所有设计类型的选择、清除和发送一致；切出后不附加或写回偏好，重开后恢复选择；旧设计会话沿用身份回退规则。
  * [POS]: 会话页设计配置入口的交互回归，不连接运行时。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import * as React from 'react'
+import { createInstance } from 'i18next'
+import { DESIGN_TYPES } from '@monkeyai/protocol'
+import zh from '../src/shared/i18n/locales/zh-CN.ts'
+import en from '../src/shared/i18n/locales/en-US.ts'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
-import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
+import { createSourceLoader } from './helpers/load-source.ts'
 
-test('切入设计专家后立即显示偏好入口，所有类型均可选择和清除，切出隐藏', async t => {
+for (const [language, locale] of [['zh-CN', zh], ['en-US', en]] as const) test(`${language} 未定类型和已定类型的设计偏好随消息发送，清除及切出只影响后续消息`, async t => {
   const dom = createMarkdownDom()
+  const previousStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: window.localStorage })
   const { createRoot } = await import('react-dom/client')
+  const i18n = createInstance()
+  await i18n.init({ lng: language, resources: { [language]: { translation: locale } }, interpolation: { escapeValue: false } })
   const view: Record<string, any> = {
     id: 's', cwd: '/w', expertId: '', status: 'idle', mode: 'auto',
     messages: [], tasks: [], plan: [], toolCalls: {}, newerCursor: null,
   }
   const calls: unknown[][] = []
+  const sent: string[] = []
   const sessions = {
     views: { s: view }, sessions: [{ id: 's' }], ready: true,
     open: async () => {}, acknowledge() {}, queue: async () => {},
+    send: async (_id: string, text: string) => { sent.push(text) },
     designCatalog: async () => ({ styles: [], designSystems: [] }),
     setExpert: async (_id: string, expertId: string) => {
       view.expertId = expertId
@@ -29,13 +39,13 @@ test('切入设计专家后立即显示偏好入口，所有类型均可选择�
     designStyleDecision: async (...args: unknown[]) => { calls.push(['style', ...args]) },
     designSystemSet: async (...args: unknown[]) => { calls.push(['system', ...args]) },
   }
-  const canvas = { selected: {}, documents: {}, setAgentBusyNodes() {} }
+  const canvas = { selected: {}, documents: {}, setAgentBusyNodes() {}, syncSelection: async () => {} }
   const useCanvas = Object.assign((select: (state: typeof canvas) => unknown) => select(canvas), { getState: () => canvas })
   const empty = () => null
   let composer: any
   const dependencies: Record<string, unknown> = {
     'markstream-react': await import('markstream-react'),
-    'react-i18next': fakeTranslation(),
+    'react-i18next': { useTranslation: () => ({ t: i18n.t.bind(i18n), i18n }) },
     'react-router': { useNavigate: () => () => {}, useParams: () => ({ id: 's' }) },
     '@hugeicons/react': { HugeiconsIcon: empty },
     '@hugeicons/core-free-icons': {},
@@ -73,17 +83,22 @@ test('切入设计专家后立即显示偏好入口，所有类型均可选择�
   const container = document.createElement('div')
   document.body.append(container)
   const root = createRoot(container)
-  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  t.after(async () => {
+    await React.act(async () => root.unmount())
+    if (previousStorage) Object.defineProperty(globalThis, 'localStorage', previousStorage)
+    else Reflect.deleteProperty(globalThis, 'localStorage')
+    dom.close()
+  })
   const render = () => React.act(async () => root.render(React.createElement(SessionPage)))
   const resources = () => Array.from(container.querySelectorAll('button.design-resource-trigger')).map(button => button.getAttribute('aria-label'))
   await render()
   assert.deepEqual(resources(), [])
   await React.act(async () => { composer.expertControl.props.onSelect('monkeyai-design') })
   await render()
-  assert.deepEqual(resources(), ['design.resource.style', 'design.resource.system'])
+  assert.deepEqual(resources(), [i18n.t('design.resource.style'), i18n.t('design.resource.system')])
   const style = { ref: { kind: 'style', id: 'image-poster-neon-cyber' }, name: 'Neon', description: 'Neon poster', previewUrl: 'https://hub.example.com/neon.png?token=test' }
   const system = { ref: { kind: 'design-system', id: 'apple' }, name: 'Apple', description: '', colors: ['#111111', '#eeeeee', '#ffcc00'] }
-  for (const designType of [undefined, 'image', 'video', 'prototype', 'slide_deck']) {
+  for (const designType of [undefined, ...DESIGN_TYPES]) {
     view.design.designType = designType
     await render()
     assert.equal(resources().length, 2, String(designType))
@@ -99,22 +114,55 @@ test('切入设计专家后立即显示偏好入口，所有类型均可选择�
     assert.equal(container.querySelectorAll('.design-resource-picker[data-selected]').length, 2)
     assert.equal(container.querySelector('.design-resource-selected-preview')?.getAttribute('src'), style.previewUrl)
     assert.equal(container.querySelectorAll('.design-resource-selected-colors i').length, 3)
+    await React.act(async () => { await composer.onSubmit('好好设计一下', []) })
+    const both = sent.at(-1)!
+    assert.match(both, /Neon/, String(designType))
+    assert.match(both, /Apple/, String(designType))
+    assert.ok(both.startsWith('好好设计一下\n\n' + i18n.t('design.preference.header')))
     await React.act(async () => { selectedStyle.props.onSelect(null) })
     assert.deepEqual(calls.at(-1), ['style', 's', 'skipped', undefined])
+    await React.act(async () => { await composer.onSubmit('只保留设计系统', []) })
+    assert.match(sent.at(-1)!, /Apple/)
+    assert.doesNotMatch(sent.at(-1)!, /Neon/)
     await React.act(async () => { composer.designControls.props.children[1].props.onSelect(null) })
     assert.deepEqual(calls.at(-1), ['system', 's', undefined])
     assert.equal(container.querySelectorAll('.design-resource-picker[data-selected]').length, 0)
     assert.equal(container.querySelector('.design-resource-selected-preview'), null)
     assert.equal(container.querySelector('.design-resource-selected-colors'), null)
+    await React.act(async () => { await composer.onSubmit('清空偏好', []) })
+    assert.equal(sent.at(-1), '清空偏好')
+    assert.equal(sent.at(-3), both, '清除选择不回填历史消息')
   }
+  await React.act(async () => { composer.designControls.props.children[0].props.onSelect(style) })
+  await React.act(async () => { composer.designControls.props.children[1].props.onSelect(system) })
   await React.act(async () => { composer.expertControl.props.onSelect('') })
   await render()
   assert.deepEqual(resources(), [])
   assert.ok(view.design, '切回通用助理仍保留任务画布')
+  const beforeGeneralSend = calls.length
+  await React.act(async () => { await composer.onSubmit('普通消息', []) })
+  assert.equal(sent.at(-1), '普通消息', '隐藏的设计偏好不再附加到普通消息')
+  assert.equal(calls.length, beforeGeneralSend, '普通消息不隐式写回设计偏好')
   delete view.expertId
   await render()
   assert.equal(resources().length, 2, '缺少专家身份的旧设计会话保留偏好入口')
+  await React.act(async () => { await composer.onSubmit('旧设计任务继续', []) })
+  assert.match(sent.at(-1)!, /Neon/)
+  assert.match(sent.at(-1)!, /Apple/)
   view.configurationRevision = 1
   await render()
   assert.deepEqual(resources(), [], '已确认新配置的普通专家不沿用旧设计标记')
+  const beforeConfirmedGeneralSend = calls.length
+  await React.act(async () => { await composer.onSubmit('已确认普通专家', []) })
+  assert.equal(sent.at(-1), '已确认普通专家')
+  assert.equal(calls.length, beforeConfirmedGeneralSend)
+
+  view.expertId = 'monkeyai-design'
+  view.design.designType = undefined
+  await React.act(async () => root.render(null))
+  await render()
+  assert.equal(container.querySelectorAll('.design-resource-picker[data-selected]').length, 2, '重开后恢复本会话的选择')
+  await React.act(async () => { await composer.onSubmit('重开后继续', []) })
+  assert.match(sent.at(-1)!, /Neon/)
+  assert.match(sent.at(-1)!, /Apple/)
 })

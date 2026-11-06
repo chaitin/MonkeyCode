@@ -2,11 +2,14 @@
  * [INPUT]: 依赖真实首页、React 提交阶段与可控的项目、路由及会话创建边界。
  * [OUTPUT]: 验证发送先跳转、失败保留与迟到结果不抢导航；验证项目身份和目录同步；首页直接展示设计类型、选择类型提交真实设计角色及参数、取消类型恢复原专家与任务参数、专家入口位于输入框内，切入设计专家立即显示风格与设计系统且切出隐藏，普通任务不被强制转成设计任务；宿主关闭能力时不展示类型。 验证首页协商 Goal 后传递持续目标创建选项，计划模式和未支持时禁用。
  * [POS]: 首页创建项目会话的行为回归，覆盖副作用执行前的提交窗口。
+ * 未定设计类型时，首条消息仍携带已选偏好，并交接给后续会话。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import * as React from 'react'
+import { createInstance } from 'i18next'
+import zh from '../src/shared/i18n/locales/zh-CN.ts'
 import type { Project, DesignTaskSelection } from '@monkeyai/protocol'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader } from './helpers/load-source.ts'
@@ -16,8 +19,12 @@ const second: Project = { id: 'second', name: 'Second', cwd: '/workspace/second'
 
 async function fixture(t: any, initialProjectId?: string, features?: { design: boolean }) {
   const dom = createMarkdownDom()
+  const previousStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: window.localStorage })
   const { createRoot } = await import('react-dom/client')
   let goalSupported = true
+  const i18n = createInstance()
+  await i18n.init({ lng: 'zh-CN', resources: { 'zh-CN': { translation: { design: { preference: zh.design.preference } } } }, interpolation: { escapeValue: false } })
   let projectId = initialProjectId
   let projects = [first, second]
   let composer: any
@@ -50,7 +57,7 @@ async function fixture(t: any, initialProjectId?: string, features?: { design: b
   const empty = () => null
   const loader = createSourceLoader({
     'react-router': { useLocation: () => ({ pathname: projectId ? `/projects/${projectId}` : '/', search: '', state: locationState }), useNavigate: () => (path: string, options: any) => { navigations.push({ path, options }) }, useParams: () => ({ projectId }) },
-    'react-i18next': { useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'zh-CN' } }) },
+    'react-i18next': { useTranslation: () => ({ t: i18n.t.bind(i18n), i18n }) },
     '@monkeyai/ui/components/button': { Button: empty },
     '@monkeyai/ui/components/sidebar': { SidebarTrigger: empty, useSidebar: () => ({ open: true, isMobile: false }) },
     '@monkeyai/protocol/models': { isChatModel: () => true },
@@ -75,7 +82,6 @@ async function fixture(t: any, initialProjectId?: string, features?: { design: b
       return React.createElement('div', { 'data-composer': true }, props.headerSlot, props.expertControl, props.designControls)
     }) },
     '@/features/sessions/DesignResourcePicker': { DesignResourcePicker: (props: any) => React.createElement('button', { 'data-design-resource': props.resource }), styleContextForPrimary: (primary?: string) => primary },
-    '@/features/sessions/initial-design-preferences': { withInitialDesignPreferences: (text: string) => text },
     '@/features/sessions/drafts': { newSessionDraftKey: () => 'draft' },
     '@/features/sessions/thinking': { thinkingForModel: () => null },
     '@/shared/notify-error': { notifyError: (error: unknown) => { throw error } },
@@ -92,7 +98,12 @@ async function fixture(t: any, initialProjectId?: string, features?: { design: b
   const container = document.createElement('div')
   const root = createRoot(container)
   const render = () => React.act(async () => root.render(React.createElement(HomePage)))
-  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  t.after(async () => {
+    await React.act(async () => root.unmount())
+    if (previousStorage) Object.defineProperty(globalThis, 'localStorage', previousStorage)
+    else Reflect.deleteProperty(globalThis, 'localStorage')
+    dom.close()
+  })
   return {
     render, requests, container, texts, navigations,
     waitForCreation: (promise: Promise<void>) => { creationWait = promise },
@@ -130,6 +141,23 @@ test('未支持 Goal 的运行时不会被首页误报可用', async t => {
   f.supportGoal(false)
   await f.render()
   assert.equal(f.composer().goalControl.available, false)
+})
+
+test('首页未定设计类型时首条消息携带已选风格和系统，并保存后续消息的选择', async t => {
+  const f = await fixture(t)
+  await f.render()
+  await f.selectExpert('monkeyai-design')
+  const style = { ref: { kind: 'style', id: 'organic' }, name: '有机自然', description: '' }
+  const system = { ref: { kind: 'design-system', id: 'apple' }, name: 'Apple', description: '' }
+  await React.act(async () => { f.composer().designControls.props.children[0].props.onSelect(style) })
+  await React.act(async () => { f.composer().designControls.props.children[1].props.onSelect(system) })
+  await f.submit()
+  assert.equal(f.requests[0]!.options.design?.designType, undefined)
+  assert.match(f.requests[0]!.text, /视觉风格「有机自然」/)
+  assert.match(f.requests[0]!.text, /设计系统「Apple」/)
+  const saved = JSON.parse(localStorage.getItem('design-preferences:account:created')!)
+  assert.deepEqual(saved.style, style)
+  assert.deepEqual(saved.designSystem, system)
 })
 
 for (const source of ['chip', 'capabilities'] as const) {
