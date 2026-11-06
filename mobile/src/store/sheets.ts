@@ -68,7 +68,20 @@ export interface WebAuthSheetRequest {
 export type SheetRequest =
   | ModelSheetRequest
   | DeviceSheetRequest
-  | WebAuthSheetRequest;
+  | WebAuthSheetRequest
+  | ChatStatusSheetRequest;
+
+export type ChatStatusSheetKind =
+  | 'chat-plan'
+  | 'chat-tasks'
+  | 'chat-context'
+  | 'chat-workspace';
+export interface ChatStatusSheetRequest {
+  kind: ChatStatusSheetKind;
+  machineId: string;
+  sessionId: string;
+  cwd?: string;
+}
 
 let request: SheetRequest | null = null;
 const listeners = new Set<() => void>();

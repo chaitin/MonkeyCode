@@ -10,7 +10,7 @@
  *             3. 内容的 `paddingTop` 取 `insets.top + SCREEN_NAV_HEIGHT + TITLE_BLOCK_HEIGHT`。
  *                首项为卡片时再加 theme.space.gap，避免内容贴住标题。
  *             固定标题模式：给 ScreenNav 传 title，可选 subtitle 作为第二行；
- *             不再渲染 ScreenTitle，内容只需让出 insets.top + SCREEN_NAV_HEIGHT。
+ *             不再渲染 ScreenTitle，内容让出 insets.top + SCREEN_NAV_HEIGHT；对话用 footer/footerHeight 放独立元信息行，正文让出该高度，渐隐紧接状态行底部。
  */
 
 import React, { useContext } from 'react';
@@ -67,6 +67,9 @@ export interface ScreenNavProps {
   subtitle?: React.ReactNode;
   /** 背景模糊只采样指定内容节点，不包含标题自身。 */
   blurSourceNativeID?: string;
+  /** Conversation metadata has its own rows, outside the centered title/navigation line. */
+  footer?: React.ReactNode;
+  footerHeight?: number;
 }
 
 /** 吸顶导航行：返回钮常在，底色在标题缩上来之前淡入。 */
@@ -84,6 +87,8 @@ export function ScreenNav({
   renderTitle,
   subtitle,
   blurSourceNativeID,
+  footer,
+  footerHeight = 0,
 }: ScreenNavProps): React.JSX.Element {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
@@ -95,13 +100,14 @@ export function ScreenNav({
   };
   // 导航行高度随显示比例缩放；模块常量只是 100% 基准值
   const navHeight = theme.navHeight;
-  // Fixed conversation headers keep a clear gap below status before text fades.
-  // Extending the fade downward makes upward-scrolling prose disappear earlier.
+  // Conversation fades start directly below metadata, without an opaque gap.
   const fadeHeight = title
     ? Math.max(24, Math.round(32 * theme.scale))
     : HEADER_FADE_HEIGHT;
   const fadeOffset = title
-    ? 8 * theme.scale
+    ? footerHeight > 0
+      ? 0
+      : 8 * theme.scale
     : headerFadeTopOffset(theme.space.gap, theme.typography.display.lineHeight);
 
   /*
@@ -119,6 +125,7 @@ export function ScreenNav({
           // 渐隐尾部也要留在容器内；box-none 保证下方列表仍可点击。
           height:
             navHeight +
+            footerHeight +
             insets.top +
             (title && !scrollY ? 0 : fadeOffset + fadeHeight),
           paddingTop: insets.top,
@@ -128,7 +135,7 @@ export function ScreenNav({
       <HeaderBackdrop
         scrollY={scrollY}
         topInset={insets.top}
-        navHeight={navHeight}
+        navHeight={navHeight + footerHeight}
         fadeTopOffset={fadeOffset}
         fadeHeight={fadeHeight}
         sourceNativeID={blurSourceNativeID}
@@ -137,9 +144,9 @@ export function ScreenNav({
         <HapticPressable
           testID={backTestID}
           accessibilityRole="button"
-          accessibilityLabel={`${backLabel}${leadingBadge
-            ? `，${leadingBadge} 个任务待确认`
-            : ''}${hasUnread ? '，有任务收到新回复' : ''}`}
+          accessibilityLabel={`${backLabel}${
+            leadingBadge ? `，${leadingBadge} 个任务待确认` : ''
+          }${hasUnread ? '，有任务收到新回复' : ''}`}
           onPress={onBack}
           disabled={backDisabled}
           hitSlop={8}
@@ -187,6 +194,7 @@ export function ScreenNav({
           </View>
         ) : null}
       </View>
+      {footer}
     </View>
   );
 }

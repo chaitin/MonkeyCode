@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 store/sessions 的设备运行时、session/update 等 ACP 通知、src/types 的消息契约。
  * [OUTPUT]: 提供单会话 hook useChat：载入历史、累积流式片段、整条替换、翻页、通知驱动的刷新，
- *           以及上传附件与带附件发送（走 _monkeyai/session/queue）。
+ *           以及上传附件与带附件发送（走 _monkeyai/session/queue）；只读恢复与实时同步清单、上下文、后台任务及工作位置。
  * [POS]: 聊天页状态的唯一来源；通知的增量规则集中在本文件，界面只读快照。
  * [PROTOCOL]: 通知语义见 IMPLEMENTATION-NOTES 4.5/4.7；historyHTTP 下历史必须走 HTTP。
  *            进会话的顺序是「先铺缓存 → 再拉增量」：缓存只用于立刻出内容，
@@ -15,8 +15,17 @@ import type { ModelOption } from '../session/models';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { ApiError } from '../api/http';
+import { listProjects } from '../api/projects';
 import type { PickedFile } from '../native/file-transfer';
-import { normalizeMessage, normalizeToolCall } from '../session/normalize';
+import {
+  normalizeMessage,
+  normalizeToolCall,
+  normalizePlan,
+  normalizeUsage,
+  normalizeSessionDetails,
+  type SessionDetails,
+} from '../session/normalize';
+import type { SessionTask } from '@monkeyai/protocol';
 import {
   uploadAttachment as uploadOne,
   type UploadedAttachment,
@@ -102,6 +111,15 @@ export interface ChatSnapshot {
   pendingInteraction: PendingInteraction | null;
   /** 任务清单；长任务的进度靠它展示 */
   plan: PlanEntry[];
+  tasks: SessionTask[];
+  cwd: string | null;
+  branch: string | null;
+  git: boolean | null;
+  projectId: string | null;
+  projectName: string | null;
+  isDefaultWorkspace: boolean;
+  /** Returning from the background: cached execution state is not authoritative yet. */
+  syncing: boolean;
   /** 最近一轮的 token 用量 */
   usage: TurnUsage | null;
   /** 最近一次压缩记录；界面据此解释「历史为什么变短」 */
@@ -343,7 +361,10 @@ export function applySessionUpdate(
         ...toolCalls[toolCallId],
         ...record,
         // Legacy live deltas omit the runtime start time; preserve first observed start.
-        startedAt: record.startedAt ?? toolCalls[toolCallId]?.startedAt ?? (record.status === 'in_progress' ? Date.now() : undefined),
+        startedAt:
+          record.startedAt ??
+          toolCalls[toolCallId]?.startedAt ??
+          (record.status === 'in_progress' ? Date.now() : undefined),
         // rawInput 更新必须替换旧的 input；不能被归一化后的旧字段遮住。
         input: record.input ?? record.rawInput ?? toolCalls[toolCallId]?.input,
         description:
@@ -363,31 +384,11 @@ export function applySessionUpdate(
     case 'plan': {
       // 任务清单：ACP 的 Plan 是 { entries: [{ content, status, priority }] }。
       // 每次下发都是全量快照，直接替换，不做增量合并。
-      const raw = Array.isArray(record.entries) ? record.entries : [];
-      const plan: PlanEntry[] = [];
-      for (const item of raw) {
-        const entry = asRecord(item);
-        const content = typeof entry?.content === 'string' ? entry.content : '';
-        if (!content) continue;
-        plan.push({
-          content,
-          status: typeof entry?.status === 'string' ? entry.status : 'pending',
-          priority:
-            typeof entry?.priority === 'string' ? entry.priority : undefined,
-        });
-      }
+      const plan = normalizePlan(record.entries);
       return { messages, toolCalls, turnEnded: false, plan };
     }
     case 'usage_update': {
-      const usage: TurnUsage = {};
-      if (typeof record.inputTokens === 'number')
-        usage.inputTokens = record.inputTokens;
-      if (typeof record.outputTokens === 'number')
-        usage.outputTokens = record.outputTokens;
-      if (typeof record.totalTokens === 'number')
-        usage.totalTokens = record.totalTokens;
-      if (typeof record.contextWindow === 'number')
-        usage.contextWindow = record.contextWindow;
+      const usage = normalizeUsage(record);
       return { messages, toolCalls, turnEnded: false, usage };
     }
     case 'compaction_update': {
@@ -587,6 +588,14 @@ interface ChatState {
   pendingInteraction: PendingInteraction | null;
   /** 任务清单（plan）；无计划时为空数组 */
   plan: PlanEntry[];
+  tasks: SessionTask[];
+  cwd: string | null;
+  branch: string | null;
+  git: boolean | null;
+  projectId: string | null;
+  projectName: string | null;
+  isDefaultWorkspace: boolean;
+  syncing: boolean;
   /** 最近一轮的 token 用量 */
   usage: TurnUsage | null;
   /** 最近一次上下文压缩记录 */
@@ -627,6 +636,14 @@ const state: ChatState = {
   executionId: null,
   pendingInteraction: null,
   plan: [],
+  tasks: [],
+  cwd: null,
+  branch: null,
+  git: null,
+  projectId: null,
+  projectName: null,
+  isDefaultWorkspace: false,
+  syncing: false,
   usage: null,
   compaction: null,
   completedAt: null,
@@ -636,6 +653,9 @@ const state: ChatState = {
 };
 
 const listeners = new Set<() => void>();
+/** A read begun before a live update must never overwrite its newer status details. */
+let detailsRevision = 0;
+let bindingRevision = 0;
 let inflight: Promise<void> | null = null;
 /** 在途 openSession 对应的会话；换会话时不能复用同一个 Promise */
 let inflightKey: string | null = null;
@@ -865,6 +885,14 @@ function snapshot(): ChatSnapshot {
     queued: state.sessionId ? scratchOf(state.sessionId).queued : [],
     pendingInteraction: state.pendingInteraction,
     plan: state.plan,
+    tasks: state.tasks,
+    cwd: state.cwd,
+    branch: state.branch,
+    git: state.git,
+    projectId: state.projectId,
+    projectName: state.projectName,
+    isDefaultWorkspace: state.isDefaultWorkspace,
+    syncing: state.syncing,
     usage: state.usage,
     compaction: state.compaction,
     completedAt: state.completedAt,
@@ -887,6 +915,14 @@ function emptyChatSnapshot(): ChatSnapshot {
     queued: [],
     pendingInteraction: null,
     plan: [],
+    tasks: [],
+    cwd: null,
+    branch: null,
+    git: null,
+    projectId: null,
+    projectName: null,
+    isDefaultWorkspace: false,
+    syncing: false,
     usage: null,
     compaction: null,
     completedAt: null,
@@ -999,6 +1035,8 @@ export async function restoreFromArchive(
 
 function bind(machineId: string, sessionId: string): void {
   if (bindingMatches(machineId, sessionId)) return;
+  bindingRevision += 1;
+  detailsRevision += 1;
   state.machineId = machineId;
   state.sessionId = sessionId;
   state.messages = [];
@@ -1014,6 +1052,17 @@ function bind(machineId: string, sessionId: string): void {
   state.fromCache = false;
   state.completedAt = null;
   state.updatedAt = null;
+  state.plan = [];
+  state.tasks = [];
+  state.usage = null;
+  state.compaction = null;
+  state.cwd = null;
+  state.branch = null;
+  state.git = null;
+  state.projectId = null;
+  state.projectName = null;
+  state.isDefaultWorkspace = false;
+  state.syncing = false;
   /*
     模型与配置版本都必须跟着会话换。
 
@@ -1039,12 +1088,14 @@ type HistoryLoad =
       toolCalls: Record<string, ToolCallDetail>;
       olderCursor: string | null;
       newerCursor: string | null;
+      details?: SessionDetails;
     }
   | {
       kind: 'incremental';
       messages: ChatMessage[];
       toolCalls: Record<string, ToolCallDetail>;
       newerCursor: string | null;
+      details?: SessionDetails;
     };
 
 interface CatchUp {
@@ -1054,6 +1105,7 @@ interface CatchUp {
   newerCursor: string | null;
   /** 是否已经追到最新；false 表示断档太多，调用方应回退整页 */
   complete: boolean;
+  details?: SessionDetails;
 }
 
 /**
@@ -1075,14 +1127,22 @@ async function catchUpFrom(
   const toolCalls: Record<string, ToolCallDetail> = {};
   let requestCursor = startCursor;
   let storedCursor: string | null = startCursor;
+  let details: SessionDetails | undefined;
 
   for (let page = 0; page < CATCHUP_MAX_PAGES; page += 1) {
     const result = await runtime.service.newer(sessionId, requestCursor);
     messages.push(...result.messages);
     Object.assign(toolCalls, result.toolCalls);
+    if (result.details) details = result.details;
     storedCursor = requestCursor;
     if (!result.newerCursor) {
-      return { messages, toolCalls, newerCursor: storedCursor, complete: true };
+      return {
+        messages,
+        toolCalls,
+        newerCursor: storedCursor,
+        complete: true,
+        details,
+      };
     }
     requestCursor = result.newerCursor;
     storedCursor = result.newerCursor;
@@ -1114,6 +1174,7 @@ async function loadHistory(
 
   if (cursor && fresh) {
     try {
+      const revision = detailsRevision;
       const result = await catchUpFrom(runtime, sessionId, cursor);
       if (result.complete) {
         log.info('增量加载完成', { count: result.messages.length });
@@ -1122,6 +1183,7 @@ async function loadHistory(
           messages: result.messages,
           toolCalls: result.toolCalls,
           newerCursor: result.newerCursor,
+          ...(revision === detailsRevision ? { details: result.details } : {}),
         };
       }
       log.info('增量超过页数上限，改为整页重拉');
@@ -1131,6 +1193,7 @@ async function loadHistory(
     }
   }
 
+  const revision = detailsRevision;
   const page = await runtime.service.history(sessionId, CHAT_HISTORY_LIMIT);
   return {
     kind: 'full',
@@ -1138,11 +1201,13 @@ async function loadHistory(
     toolCalls: page.toolCalls,
     olderCursor: page.olderCursor,
     newerCursor: page.newerCursor,
+    ...(revision === detailsRevision ? { details: page.details } : {}),
   };
 }
 
 /** 把一次加载结果并进 state；增量不覆盖 olderCursor（它属于更早那一端）。 */
 function applyHistory(load: HistoryLoad): void {
+  if (load.details) applyStatusDetails(load.details);
   // 历史返回前可能已收到推送片段：合并而不是覆盖，避免丢掉刚到的内容
   state.messages =
     state.messages.length === 0
@@ -1183,6 +1248,7 @@ export async function openSession(
 
     await ensureConnected(runtime);
     const cwd = await resolveCwd().catch(() => null);
+    if (bindingMatches(runtime.machineId, sessionId) && cwd) state.cwd = cwd;
 
     if (cwd) {
       // load 失败只影响模式展示，历史仍应可见
@@ -1255,10 +1321,37 @@ export async function refreshSessionActivity(
   sessionId: string,
 ): Promise<void> {
   if (!runtime.service.activity) return;
+  const revision = detailsRevision;
+  const binding = bindingRevision;
   const activity = await runtime.service.activity(sessionId).catch(() => null);
-  if (!activity || !bindingMatches(runtime.machineId, sessionId)) return;
+  if (
+    !activity ||
+    binding !== bindingRevision ||
+    !bindingMatches(runtime.machineId, sessionId)
+  )
+    return;
 
   let changed = false;
+  if (activity.details) {
+    applyLocationDetails(activity.details);
+    changed = true;
+  }
+  if (activity.details && revision === detailsRevision) {
+    applyStatusDetails(activity.details);
+    changed = true;
+  }
+  if (activity.cwd !== undefined && activity.cwd !== state.cwd) {
+    state.cwd = activity.cwd;
+    changed = true;
+  }
+  if (activity.branch !== undefined && activity.branch !== state.branch) {
+    state.branch = activity.branch;
+    changed = true;
+  }
+  if (activity.git !== undefined && activity.git !== state.git) {
+    state.git = activity.git;
+    changed = true;
+  }
   /*
     正在切模型时不要覆盖：这次 RPC 可能比我们的读请求先发出、后返回，
     此时读到的还是旧模型，写进去会让用户看到自己刚选的模型又被弹回去。
@@ -1295,6 +1388,16 @@ export async function refreshSessionStatus(
     if (!found) return;
 
     let changed = false;
+    const projectId = found.projectId ?? null;
+    if (
+      projectId !== state.projectId ||
+      found.isDefaultWorkspace !== state.isDefaultWorkspace
+    ) {
+      if (projectId !== state.projectId) state.projectName = null;
+      state.projectId = projectId;
+      state.isDefaultWorkspace = found.isDefaultWorkspace;
+      changed = true;
+    }
     const nextUpdatedAt = Date.parse(found.updatedAt);
     if (Number.isFinite(nextUpdatedAt) && nextUpdatedAt !== state.updatedAt) {
       state.updatedAt = nextUpdatedAt;
@@ -1317,6 +1420,20 @@ export async function refreshSessionStatus(
       changed = true;
     }
     if (changed) emit();
+    // Older runtimes omit projectName from workspace; explicit projectId still resolves its real name.
+    if (projectId && !state.projectName) {
+      const projects = await listProjects(runtime.client).catch(() => null);
+      if (
+        !bindingMatches(runtime.machineId, sessionId) ||
+        state.projectId !== projectId
+      )
+        return;
+      const name = projects?.find(project => project.id === projectId)?.name;
+      if (name) {
+        state.projectName = name;
+        emit();
+      }
+    }
   } catch (error) {
     // 回查失败不该打扰用户：连接本身还有独立的断线提示
     log.info('状态回查失败', describeError(error));
@@ -1497,15 +1614,27 @@ function subscribe(runtime: SessionRuntime, sessionId: string): () => void {
         state.messages = result.messages;
         state.toolCalls = result.toolCalls;
         const updateKind = asRecord(update)?.sessionUpdate;
-        if (result.turnEnded || updateKind === 'agent_message_chunk' || updateKind === 'tool_call') state.compaction = null;
+        if (
+          result.turnEnded ||
+          updateKind === 'agent_message_chunk' ||
+          updateKind === 'tool_call'
+        )
+          state.compaction = null;
         if (result.plan) {
+          detailsRevision += 1;
           log.info('任务清单已更新', { count: result.plan.length });
           state.plan = result.plan;
         }
-        if (result.usage) state.usage = result.usage;
+        if (result.usage) {
+          detailsRevision += 1;
+          state.usage = { ...state.usage, ...result.usage };
+        }
         if (result.compaction) {
           log.info('上下文精简状态已更新', result.compaction);
-          state.compaction = result.compaction.status === 'in_progress' ? result.compaction : null;
+          state.compaction =
+            result.compaction.status === 'in_progress'
+              ? result.compaction
+              : null;
         }
         if (result.currentModeId && state.modes) {
           state.modes = { ...state.modes, currentModeId: result.currentModeId };
@@ -1565,6 +1694,24 @@ function subscribe(runtime: SessionRuntime, sessionId: string): () => void {
         log.info('通知 session/state');
         // 通知只带增量字段，且可能把状态塞在 session / state 子对象里，两处都认
         const nested = asRecord(params.session) ?? asRecord(params.state) ?? {};
+        const details = normalizeSessionDetails({
+          ...nested,
+          ...params,
+          state: undefined,
+          session: undefined,
+        });
+        if (Object.keys(details).length) {
+          detailsRevision += 1;
+          applyStatusDetails(details);
+        }
+        if (
+          Array.isArray(params.stateDeferred) &&
+          params.stateDeferred.some(
+            field => field === 'tasks' || field === 'plan',
+          )
+        ) {
+          refreshSessionActivity(runtime, sessionId).catch(() => undefined);
+        }
         /*
           executionId 在 `state.executionId` 里（runtime 侧 writeState 把增量放进
           state 子对象）。只读顶层 `params.executionId` 会永远是 undefined，
@@ -1815,6 +1962,7 @@ export function useChat(
           sessionId,
           async () => cwdRef.current ?? null,
         ).catch(() => undefined);
+        refreshSessionActivity(runtime, sessionId).catch(() => undefined);
       }
     };
     syncPhase();
@@ -1829,17 +1977,41 @@ export function useChat(
     */
     const statusTimer = setInterval(() => {
       // 只有「运行中」才有会变的状态；空闲/已完成不必打扰设备
-      if (state.status !== 'running') return;
+      if (
+        state.status !== 'running' &&
+        !state.tasks.some(task => task.status === 'running')
+      )
+        return;
       refreshSessionStatus(runtime, sessionId).catch(() => undefined);
+      refreshSessionActivity(runtime, sessionId).catch(() => undefined);
     }, CHAT_STATUS_POLL_MS);
 
     const appState = AppState.addEventListener('change', next => {
-      if (next !== 'active') return;
-      openSession(runtime, sessionId, async () => cwdRef.current ?? null).catch(
-        () => undefined,
-      );
-      // 后台期间电脑端可能切过模型，那时推送收不到
-      refreshSessionActivity(runtime, sessionId).catch(() => undefined);
+      if (!bindingMatches(machineId, sessionId)) return;
+      if (next !== 'active') {
+        state.syncing = true;
+        emit();
+        return;
+      }
+      const binding = bindingRevision;
+      state.syncing = true;
+      emit();
+      Promise.allSettled([
+        openSession(
+          runtime,
+          sessionId,
+          async () => cwdRef.current ?? null,
+        ).then(() => refreshSessionStatus(runtime, sessionId)),
+        refreshSessionActivity(runtime, sessionId),
+      ]).finally(() => {
+        if (
+          binding !== bindingRevision ||
+          !bindingMatches(machineId, sessionId)
+        )
+          return;
+        state.syncing = false;
+        emit();
+      });
     });
 
     return () => {
@@ -2411,4 +2583,133 @@ export function resetChatForTests(): void {
   state.olderCursor = null;
   state.error = null;
   state.resourceRevision = undefined;
+  state.tasks = [];
+  state.plan = [];
+  state.usage = null;
+  state.cwd = null;
+  state.branch = null;
+  state.git = null;
+  state.projectId = null;
+  state.projectName = null;
+  state.isDefaultWorkspace = false;
+  state.syncing = false;
+  detailsRevision += 1;
+  bindingRevision += 1;
+}
+
+function applyStatusDetails(details: SessionDetails): void {
+  applyLocationDetails(details);
+  if (details.executionId !== undefined && state.sessionId)
+    setExecutionId(state.sessionId, details.executionId);
+  if (details.plan !== undefined) state.plan = details.plan;
+  if (details.tasks !== undefined) state.tasks = details.tasks;
+  if (details.usage) state.usage = { ...state.usage, ...details.usage };
+}
+
+function applyLocationDetails(details: SessionDetails): void {
+  if (details.projectId !== undefined) {
+    if (details.projectId !== state.projectId) state.projectName = null;
+    state.projectId = details.projectId;
+  }
+  if (details.projectName !== undefined)
+    state.projectName = details.projectName;
+  if (details.isDefaultWorkspace !== undefined)
+    state.isDefaultWorkspace = details.isDefaultWorkspace;
+}
+
+export type ChatStatusSnapshot = Pick<
+  ChatSnapshot,
+  | 'plan'
+  | 'tasks'
+  | 'usage'
+  | 'cwd'
+  | 'branch'
+  | 'syncing'
+  | 'phase'
+  | 'status'
+  | 'pendingInteraction'
+  | 'projectId'
+  | 'projectName'
+  | 'isDefaultWorkspace'
+  | 'git'
+>;
+
+export async function stopBackgroundTask(
+  machineId: string,
+  sessionId: string,
+  task: SessionTask,
+): Promise<void> {
+  const runtime = acquireRuntime(machineId);
+  try {
+    await ensureConnected(runtime);
+    if (task.type === 'agent') {
+      if (!task.sessionId) throw new Error('子任务尚未就绪，请稍后重试');
+      const child = await runtime.service.history(task.sessionId, 1);
+      await runtime.writer.cancel(task.sessionId, child.details?.executionId);
+    } else {
+      const latest = await runtime.writer.cancelTask(sessionId, task.id);
+      if (latest && bindingMatches(machineId, sessionId)) {
+        state.tasks = state.tasks.map(current =>
+          current.id === latest.id && current.startedAt === latest.startedAt
+            ? latest
+            : current,
+        );
+        detailsRevision += 1;
+        emit();
+      }
+    }
+    await refreshSessionActivity(runtime, sessionId);
+  } finally {
+    releaseRuntime(machineId);
+  }
+}
+
+/** Sheets observe their source task without loading/rebinding it or consuming another task's data. */
+export function useChatStatus(
+  machineId: string,
+  sessionId: string,
+): ChatStatusSnapshot {
+  const read = (): ChatStatusSnapshot => {
+    const value = bindingMatches(machineId, sessionId)
+      ? snapshot()
+      : emptyChatSnapshot();
+    return {
+      plan: value.plan,
+      tasks: value.tasks,
+      usage: value.usage,
+      cwd: value.cwd,
+      branch: value.branch,
+      git: value.git,
+      projectId: value.projectId,
+      projectName: value.projectName,
+      isDefaultWorkspace: value.isDefaultWorkspace,
+      syncing: value.syncing,
+      phase: value.phase,
+      status: value.status,
+      pendingInteraction: value.pendingInteraction,
+    };
+  };
+  const key = JSON.stringify([machineId, sessionId]);
+  const [observed, setObserved] = useState(() => ({ key, value: read() }));
+  useEffect(() => {
+    const listener = () => {
+      const next = read();
+      setObserved(previous =>
+        previous.key === key &&
+        (Object.keys(next) as (keyof ChatStatusSnapshot)[]).every(
+          field => previous.value[field] === next[field],
+        )
+          ? previous
+          : { key, value: next },
+      );
+    };
+    listeners.add(listener);
+    listener();
+    return () => {
+      listeners.delete(listener);
+    };
+    // The selected task owns this subscription; read() intentionally captures its identity.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [machineId, sessionId, key]);
+  return observed.key === key ? observed.value : read();
 }

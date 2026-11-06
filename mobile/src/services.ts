@@ -14,6 +14,7 @@ import type {
   ToolCallDetail,
   ChatMessage,
 } from './types';
+import type { SessionDetails } from './session/normalize';
 
 /* ---------------- M2：登录态 ---------------- */
 
@@ -180,6 +181,10 @@ export interface SessionService {
   activity?(sessionId: string): Promise<{
     modelId: string | null;
     configurationRevision: number | null;
+    details?: SessionDetails;
+    cwd?: string;
+    branch?: string | null;
+    git?: boolean;
   }>;
   /** 切换权限模式；返回服务端确认后的模式，未返回时为 null */
   setMode(
@@ -204,6 +209,7 @@ export interface SessionService {
     /** 缓存末尾在服务端的游标；之后打开会话用它做增量 */
     newerCursor: string | null;
     eventSeq: number;
+    details?: SessionDetails;
   }>;
   older(
     sessionId: string,
@@ -225,6 +231,7 @@ export interface SessionService {
     messages: ChatMessage[];
     toolCalls: Record<string, ToolCallDetail>;
     newerCursor: string | null;
+    details?: SessionDetails;
   }>;
   /**
    * 读一条交互请求的正文（`_monkeyai/session/interaction/request` 只带引用）。

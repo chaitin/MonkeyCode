@@ -176,6 +176,8 @@ export interface TurnUsage {
   inputTokens?: number;
   outputTokens?: number;
   totalTokens?: number;
+  /** 当前上下文实际占用；与本轮累计 token 用量分开。 */
+  contextUsed?: number;
   /** 上下文窗口大小；服务端给了才有 */
   contextWindow?: number;
 }

@@ -8,6 +8,8 @@
 import { uuidV4 } from '../lib/id';
 import type { AcpClient } from '../services';
 import type { PermissionRequest, QuestionRequest } from '../types';
+import type { SessionTask } from '@monkeyai/protocol';
+import { normalizeSessionTasks } from './normalize';
 
 /**
  * 默认的交互应答方法。
@@ -56,6 +58,22 @@ export class SessionWriter {
 
   constructor(options: SessionWriterOptions) {
     this.client = options.client;
+  }
+
+  /** Only the named background process is affected; the parent turn keeps running. */
+  async cancelTask(
+    sessionId: string,
+    taskId: string,
+  ): Promise<SessionTask | null> {
+    const result = record(
+      await this.client.request('_monkeyai/session/task', {
+        sessionId,
+        taskId,
+        action: 'cancel',
+        _meta: { operationId: uuidV4() },
+      }),
+    );
+    return normalizeSessionTasks([result?.task])[0] ?? null;
   }
 
   /** 与桌面端相同：空标题恢复自动命名；其余标题去除首尾空白。 */

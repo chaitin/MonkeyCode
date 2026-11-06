@@ -6,6 +6,7 @@
  */
 
 import { messageTime } from '../lib/contract';
+import type { SessionTask } from '@monkeyai/protocol';
 import type {
   ChatMessage,
   DeviceFileRef,
@@ -16,6 +17,8 @@ import type {
   SessionStatus,
   SessionSummary,
   ToolCallDetail,
+  TurnUsage,
+  PlanEntry,
 } from '../types';
 
 /** 归一后的历史页。olderCursor 为 null 表示已到最早，newerCursor 为 null 表示已到最新。 */
@@ -25,6 +28,127 @@ export interface HistoryPage {
   olderCursor: string | null;
   newerCursor: string | null;
   eventSeq: number;
+  details?: SessionDetails;
+}
+
+/** Optional fields preserve incremental-notification semantics: absent never means empty. */
+export interface SessionDetails {
+  usage?: TurnUsage;
+  plan?: PlanEntry[];
+  tasks?: SessionTask[];
+  executionId?: string | null;
+  projectId?: string | null;
+  projectName?: string | null;
+  isDefaultWorkspace?: boolean;
+}
+
+function nonNegativeNumber(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0
+    ? value
+    : undefined;
+}
+
+/** ACP usage uses used/size; older clients and engine snapshots use named context fields. */
+export function normalizeUsage(raw: unknown): TurnUsage {
+  const row = asRecord(raw) ?? {};
+  const context = asRecord(row.context);
+  const usage: TurnUsage = {};
+  for (const key of ['inputTokens', 'outputTokens', 'totalTokens'] as const) {
+    const value = nonNegativeNumber(row[key]);
+    if (value !== undefined) usage[key] = value;
+  }
+  const used = nonNegativeNumber(
+    context?.used ?? row.contextUsed ?? row.context_used ?? row.used,
+  );
+  const window = nonNegativeNumber(
+    context?.window ?? row.contextWindow ?? row.context_window ?? row.size,
+  );
+  if (used !== undefined) usage.contextUsed = used;
+  if (window !== undefined && window > 0) usage.contextWindow = window;
+  return usage;
+}
+
+export function normalizePlan(raw: unknown): PlanEntry[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap(item => {
+    const row = asRecord(item);
+    if (typeof row?.content !== 'string' || !row.content.trim()) return [];
+    return [
+      {
+        content: row.content,
+        status: typeof row.status === 'string' ? row.status : 'pending',
+        ...(typeof row.priority === 'string' ? { priority: row.priority } : {}),
+      },
+    ];
+  });
+}
+
+export function normalizeSessionTasks(raw: unknown): SessionTask[] {
+  if (!Array.isArray(raw)) return [];
+  const result: SessionTask[] = [];
+  for (const value of raw) {
+    const row = asRecord(value);
+    if (
+      !row ||
+      typeof row.id !== 'string' ||
+      !row.id ||
+      (row.type !== 'agent' && row.type !== 'process') ||
+      (row.status !== 'running' &&
+        row.status !== 'completed' &&
+        row.status !== 'error' &&
+        row.status !== 'stopped') ||
+      typeof row.subject !== 'string' ||
+      typeof row.background !== 'boolean' ||
+      typeof row.toolCallId !== 'string' ||
+      nonNegativeNumber(row.startedAt) === undefined
+    )
+      continue;
+    const task: SessionTask = {
+      id: row.id,
+      type: row.type,
+      status: row.status,
+      subject: row.subject,
+      background: row.background,
+      toolCallId: row.toolCallId,
+      startedAt: nonNegativeNumber(row.startedAt) ?? 0,
+    };
+    for (const key of [
+      'command',
+      'agentId',
+      'agentType',
+      'sessionId',
+    ] as const) {
+      if (typeof row[key] === 'string') task[key] = row[key];
+    }
+    const finishedAt = nonNegativeNumber(row.finishedAt);
+    if (finishedAt !== undefined) task.finishedAt = finishedAt;
+    if (typeof row.ready === 'boolean') task.ready = row.ready;
+    if (typeof row.exitCode === 'number' && Number.isInteger(row.exitCode))
+      task.exitCode = row.exitCode;
+    result.push(task);
+  }
+  return result;
+}
+
+export function normalizeSessionDetails(raw: unknown): SessionDetails {
+  const envelope = asRecord(raw) ?? {};
+  const row =
+    asRecord(envelope.state) ?? asRecord(envelope.session) ?? envelope;
+  const details: SessionDetails = {};
+  if (typeof row.projectId === 'string' || row.projectId === null)
+    details.projectId = row.projectId || null;
+  if (typeof row.projectName === 'string' || row.projectName === null)
+    details.projectName = row.projectName || null;
+  if (typeof row.isDefaultWorkspace === 'boolean')
+    details.isDefaultWorkspace = row.isDefaultWorkspace;
+  const usage = normalizeUsage(row);
+  if (Object.keys(usage).length) details.usage = usage;
+  if (Array.isArray(row.plan)) details.plan = normalizePlan(row.plan);
+  if (Array.isArray(row.tasks))
+    details.tasks = normalizeSessionTasks(row.tasks);
+  if (row.executionId === null || typeof row.executionId === 'string')
+    details.executionId = row.executionId;
+  return details;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -382,10 +506,12 @@ export function normalizeMessages(raw: unknown): ChatMessage[] {
 /** read/session 的 `_monkeyai/session/messages` 结果。 */
 export function normalizeHistory(raw: unknown): HistoryPage {
   const record = asRecord(raw) ?? {};
+  const details = normalizeSessionDetails(record.session);
   const rawMessages = record.messages;
   // toolCalls 先归一，确保消息里的 tool_call 一定能查到详情
   const toolCalls = normalizeToolCalls(record.toolCalls);
   return {
+    ...(Object.keys(details).length ? { details } : {}),
     messages: normalizeMessages(rawMessages),
     toolCalls,
     olderCursor: asString(record.olderCursor) || null,

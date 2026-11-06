@@ -23,7 +23,11 @@ import Download from 'lucide-react-native/icons/download';
 import Ellipsis from 'lucide-react-native/icons/ellipsis';
 import File from 'lucide-react-native/icons/file';
 import Folder from 'lucide-react-native/icons/folder';
+import FolderOpen from 'lucide-react-native/icons/folder-open';
 import Globe from 'lucide-react-native/icons/globe';
+import GitBranch from 'lucide-react-native/icons/git-branch';
+import ListChecks from 'lucide-react-native/icons/list-checks';
+import Bot from 'lucide-react-native/icons/bot';
 import Layers from 'lucide-react-native/icons/layers';
 import Link from 'lucide-react-native/icons/link';
 import ImageIcon from 'lucide-react-native/icons/image';
@@ -49,6 +53,9 @@ import X from 'lucide-react-native/icons/x';
 import { useTheme } from './ThemeProvider';
 
 const ICONS = {
+  bot: Bot,
+  'git-branch': GitBranch,
+  'list-checks': ListChecks,
   archive: Archive,
   'arrow-up': ArrowUp,
   check: Check,
@@ -67,6 +74,7 @@ const ICONS = {
   edit: SquarePen,
   file: File,
   folder: Folder,
+  'folder-open': FolderOpen,
   globe: Globe,
   image: ImageIcon,
   layers: Layers,

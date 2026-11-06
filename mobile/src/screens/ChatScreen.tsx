@@ -58,7 +58,12 @@ import { AttachmentBar } from '../components/AttachmentBar';
 import { QueuedBar } from '../components/QueuedBar';
 import { ModelPicker, shortModelName } from '../components/ModelPicker';
 import { ModePicker } from '../components/ModePicker';
-import { CompactionNotice, PlanCard } from '../components/PlanCard';
+import { CompactionNotice } from '../components/CompactionNotice';
+import {
+  ChatStatusBar,
+  chatMetadataHeight,
+  type ChatStatusBarProps,
+} from '../components/ChatStatusBar';
 import { Composer } from '../components/Composer';
 import {
   AppUIScope,
@@ -89,7 +94,6 @@ import {
   type LinkFailure,
 } from '../lib/link-failure';
 import { errorTextOf } from '../lib/error-text';
-import { projectName } from '../lib/session-groups';
 import { relativeFromMs } from '../lib/time';
 import { haptic } from '../lib/haptics';
 import { fileTransferSupported } from '../native/file-transfer';
@@ -114,6 +118,7 @@ import { Icon } from '../ui/Icon';
 import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 import { showToast } from '../ui/toast';
+import { showWorkspaceRow } from '../lib/chat-status';
 import type { ChatMessage, SessionStatus } from '../types';
 
 /** Preserve VirtualizedList measurements and focus bookkeeping while neighboring rows move. */
@@ -160,15 +165,6 @@ const MessageCell: NonNullable<
 
 const VISIBLE_MESSAGE_POSITION = { minIndexForVisible: 0 };
 
-/**
- * 任务清单卡片是否显示。
- *
- * 现在关掉：plan 动辄十几次条目，卡片钉在消息列表上方会把对话挤到第二屏，
- * 而它回答的是「做到第几步」，用户往下读内容时并不需要。展示方式另做设计
- * （候选：收进过程折叠区、或只在运行中出现），在那之前先不上屏。
- * 打开时记得同时恢复 hasTopPanels 里的 plan.length 判定。
- */
-const SHOW_PLAN_CARD = false;
 /** Let two to three lines gradually soften before reaching the floating composer. */
 const COMPOSER_FADE_HEIGHT = 64;
 
@@ -297,6 +293,19 @@ interface ChatHeaderProps {
   subtitle: string;
   connection?: { text: string; detail: string; retry(): Promise<void> };
   tone: Tone;
+  statusBar: Pick<
+    ChatStatusBarProps,
+    | 'branch'
+    | 'plan'
+    | 'tasks'
+    | 'usage'
+    | 'syncing'
+    | 'waiting'
+    | 'projectId'
+    | 'projectName'
+    | 'isDefaultWorkspace'
+    | 'git'
+  >;
   onBack(): void;
   onOpenTasks?(): void;
   onNewTask?(): void;
@@ -314,6 +323,7 @@ function ChatHeader({
   subtitle,
   connection,
   tone,
+  statusBar,
   onBack,
   onOpenTasks,
   onNewTask,
@@ -322,12 +332,6 @@ function ChatHeader({
 }: ChatHeaderProps): React.JSX.Element {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
-  const toneColor =
-    tone === 'running'
-      ? theme.color.warning
-      : tone === 'error'
-      ? theme.color.danger
-      : theme.color.success;
 
   return (
     <ScreenNav
@@ -349,39 +353,17 @@ function ChatHeader({
       )}
       scrollY={scrollY}
       blurSourceNativeID="chat-blur-source"
-      subtitle={
-        connection ? (
-          <HapticPressable
-            testID="chat-connection-status"
-            accessibilityRole="button"
-            accessibilityLabel={`${connection.text}，重试连接`}
-            accessibilityHint={connection.detail}
-            onPress={() => {
-              connection.retry().catch(() => undefined);
-            }}
-            hitSlop={{ top: 0, bottom: 10, left: 6, right: 6 }}
-            style={styles.headSubRow}
-          >
-            <View
-              style={[styles.headDot, { backgroundColor: theme.color.warning }]}
-            />
-            <Text
-              numberOfLines={1}
-              style={[styles.headSub, styles.connectionText]}
-            >
-              {connection.text}
-            </Text>
-          </HapticPressable>
-        ) : (
-          <View style={styles.headSubRow}>
-            <View style={[styles.headDot, { backgroundColor: toneColor }]} />
-            <Text numberOfLines={1} style={styles.headSub}>
-              {cwd && projectName(cwd)
-                ? `${projectName(cwd)} · ${subtitle}`
-                : subtitle}
-            </Text>
-          </View>
-        )
+      footerHeight={chatMetadataHeight(theme, showWorkspaceRow(statusBar))}
+      footer={
+        <ChatStatusBar
+          machineId={machineId}
+          sessionId={sessionId}
+          cwd={cwd}
+          statusText={subtitle}
+          tone={tone}
+          connection={connection}
+          {...statusBar}
+        />
       }
       right={
         <View style={styles.headerActions}>
@@ -497,6 +479,14 @@ export function ChatScreen({
     completedAt,
     updatedAt,
     usage,
+    tasks,
+    branch,
+    git,
+    projectId,
+    projectName: projectTitle,
+    isDefaultWorkspace,
+    syncing,
+    cwd: sessionCwd,
     fromCache,
     linkReason,
     retry,
@@ -516,6 +506,12 @@ export function ChatScreen({
     modes,
     selectMode,
   } = useChat(machineId, sessionId, cwd);
+  const headerHeight =
+    theme.navHeight +
+    chatMetadataHeight(
+      theme,
+      showWorkspaceRow({ projectId, isDefaultWorkspace, git }),
+    );
 
   // 助手角色：设置的昵称与头像，所有助手消息名行共用
   const role = useAssistantRole();
@@ -1227,9 +1223,7 @@ export function ChatScreen({
   ]);
 
   const hasTopPanels = Boolean(
-    (error && !offline && !failure) ||
-      (SHOW_PLAN_CARD && plan.length) ||
-      compaction?.status === 'in_progress',
+    (error && !offline && !failure) || compaction?.status === 'in_progress',
   );
   const { collapseAndJump, onScrollToIndexFailed, cancelJump } = useProcessJump(
     {
@@ -1238,7 +1232,7 @@ export function ChatScreen({
       messages,
       viewOffset: hasTopPanels
         ? theme.space.gap
-        : topInset + theme.navHeight + theme.space.gap,
+        : topInset + headerHeight + theme.space.gap,
       stopFollowing,
       getScrollOffset: () => scrollGeometry.current.offset,
       onCollapseStart: () => {
@@ -1283,12 +1277,24 @@ export function ChatScreen({
           subtitle={subtitle}
           connection={connection}
           tone={statusTone(statusInfo)}
+          statusBar={{
+            projectId,
+            projectName: projectTitle,
+            isDefaultWorkspace,
+            git,
+            branch,
+            plan,
+            tasks,
+            usage,
+            syncing,
+            waiting: Boolean(pendingInteraction),
+          }}
           scrollY={headerScrollY}
           onBack={onBack}
           onOpenTasks={onOpenTasks}
           onNewTask={onNewTask}
           onOpenWorkspace={onOpenWorkspace}
-          cwd={cwd}
+          cwd={sessionCwd ?? cwd}
         />
 
         <View
@@ -1300,7 +1306,7 @@ export function ChatScreen({
           {!deferTaskContent ? (
             <>
               {hasTopPanels || !showList ? (
-                <View style={{ height: topInset + theme.navHeight }} />
+                <View style={{ height: topInset + headerHeight }} />
               ) : null}
               {error && !offline && !failure ? (
                 <View style={styles.errorBox}>
@@ -1366,7 +1372,6 @@ export function ChatScreen({
                 </View>
               ) : null}
 
-              {SHOW_PLAN_CARD ? <PlanCard entries={plan} /> : null}
               {compaction ? <CompactionNotice compaction={compaction} /> : null}
 
               {showList ? (
@@ -1402,7 +1407,7 @@ export function ChatScreen({
                         : undefined,
                       paddingTop: hasTopPanels
                         ? theme.space.gap
-                        : topInset + theme.navHeight + theme.space.gap,
+                        : topInset + headerHeight + theme.space.gap,
                     },
                   ]}
                   onScroll={event => {
@@ -1489,7 +1494,7 @@ export function ChatScreen({
           ) : null}
           <TaskSelectionLoading
             style={{
-              top: topInset + theme.navHeight,
+              top: topInset + headerHeight,
               bottom: composerClearance,
             }}
           />
@@ -1625,7 +1630,6 @@ export function ChatScreen({
 
 const makeStyles = (theme: Theme) =>
   StyleSheet.create({
-    connectionText: { color: theme.color.warning },
     headerActions: { flexDirection: 'row', alignItems: 'center', gap: 4 },
     newTaskButton: {
       width: 44,
@@ -1654,16 +1658,6 @@ const makeStyles = (theme: Theme) =>
     interactionScroll: { flexGrow: 0, flexShrink: 1 },
     interactionScrollBody: { paddingBottom: theme.space.sm },
 
-    headSubRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 5,
-    },
-    headDot: { width: 4, height: 4, borderRadius: 2 },
-    headSub: {
-      ...theme.typography.caption,
-      color: theme.color.textMuted,
-    },
     workspaceButton: {
       flexDirection: 'row',
       alignItems: 'center',

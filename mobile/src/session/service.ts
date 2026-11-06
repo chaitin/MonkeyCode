@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖注入的 AcpClient、取票函数与 src/api/session-reads、src/session/normalize。
- * [OUTPUT]: 实现 SessionService：会话列表、session/load 取模式、HTTP 历史与上翻页。
+ * [OUTPUT]: 实现 SessionService：会话列表、session/load 取模式、HTTP 历史与上翻页；activity 只读恢复工作位置、Git 与大状态，旧端通过 changes 补 Git 判断。
  * [POS]: 会话数据的唯一编排层；store 只调这四个方法，不感知 ACP 帧与 HTTP 的解包细节。
  * [PROTOCOL]: 历史一律走 POST read/session；session/load 在 historyHTTP 下不回放消息（实测）。
  */
@@ -8,6 +8,7 @@
 import {
   readInteraction,
   readSessionMessages,
+  readSessionState,
   type InteractionReference,
 } from '../api/session-reads';
 import type { SessionReadTransport } from '../api/session-reads';
@@ -21,7 +22,13 @@ import type {
   SessionSummary,
   ToolCallDetail,
 } from '../types';
-import { normalizeHistory, normalizeModes, normalizeSessionList } from './normalize';
+import {
+  normalizeHistory,
+  normalizeModes,
+  normalizeSessionList,
+  normalizeSessionDetails,
+  type SessionDetails,
+} from './normalize';
 
 /** 默认一页消息条数。太少看不出上下文，太多一次拉几 MB。 */
 export const DEFAULT_HISTORY_LIMIT = 30;
@@ -58,6 +65,10 @@ export interface OlderPage {
 export interface SessionActivity {
   modelId: string | null;
   configurationRevision: number | null;
+  details?: SessionDetails;
+  cwd?: string;
+  branch?: string | null;
+  git?: boolean;
 }
 
 function textOf(value: unknown): string | null {
@@ -126,7 +137,10 @@ export class AcpSessionService implements SessionService {
         ? {}
         : { _meta: { expectedRevision } }),
     });
-    const record = result as { currentModeId?: unknown; modeId?: unknown } | null;
+    const record = result as {
+      currentModeId?: unknown;
+      modeId?: unknown;
+    } | null;
     const current = record?.currentModeId ?? record?.modeId;
     return typeof current === 'string' && current ? current : null;
   }
@@ -138,19 +152,55 @@ export class AcpSessionService implements SessionService {
    * 见 `SessionActivity` 的注释。
    */
   async activity(sessionId: string): Promise<SessionActivity> {
-    const [workspace, resources] = await Promise.all([
+    const [workspace, resources, details] = await Promise.all([
       this.client
         .request<unknown>('_monkeyai/session/workspace', { sessionId })
         .catch(() => null),
       this.client
         .request<unknown>('_monkeyai/session/resources', { sessionId })
         .catch(() => null),
+      this.transport()
+        .then(transport => readSessionState(transport, sessionId))
+        .catch(() => null),
     ]);
-    const workspaceRow = workspace as { model?: unknown } | null;
-    const resourcesRow = resources as { configurationRevision?: unknown } | null;
+    const workspaceRow =
+      workspace && typeof workspace === 'object' && !Array.isArray(workspace)
+        ? (workspace as Record<string, unknown>)
+        : null;
+    const resourcesRow = resources as {
+      configurationRevision?: unknown;
+    } | null;
+    // Older runtimes expose Git presence through changes, but no branch name yet.
+    let git =
+      typeof workspaceRow?.git === 'boolean' ? workspaceRow.git : undefined;
+    if (workspaceRow && git === undefined) {
+      const changes = await this.client
+        .request<unknown>('_monkeyai/workspace/changes', { sessionId })
+        .catch(() => null);
+      if (
+        changes &&
+        typeof changes === 'object' &&
+        'git' in changes &&
+        typeof changes.git === 'boolean'
+      )
+        git = changes.git;
+    }
+    const statusDetails = {
+      ...normalizeSessionDetails(workspaceRow),
+      ...normalizeSessionDetails(details),
+    };
     return {
       modelId: textOf(workspaceRow?.model),
       configurationRevision: revisionOf(resourcesRow?.configurationRevision),
+      ...(Object.keys(statusDetails).length ? { details: statusDetails } : {}),
+      ...(typeof workspaceRow?.cwd === 'string'
+        ? { cwd: workspaceRow.cwd }
+        : {}),
+      ...(workspaceRow?.branch === null ||
+      typeof workspaceRow?.branch === 'string'
+        ? { branch: workspaceRow.branch }
+        : {}),
+      ...(git === undefined ? {} : { git }),
     };
   }
 
@@ -164,6 +214,7 @@ export class AcpSessionService implements SessionService {
     olderCursor: string | null;
     newerCursor: string | null;
     eventSeq: number;
+    details?: SessionDetails;
   }> {
     const page = normalizeHistory(
       await readSessionMessages(await this.transport(), {
@@ -177,6 +228,7 @@ export class AcpSessionService implements SessionService {
       olderCursor: page.olderCursor,
       newerCursor: page.newerCursor,
       eventSeq: page.eventSeq,
+      ...(page.details ? { details: page.details } : {}),
     };
   }
 
@@ -193,6 +245,7 @@ export class AcpSessionService implements SessionService {
     messages: ChatMessage[];
     toolCalls: Record<string, ToolCallDetail>;
     newerCursor: string | null;
+    details?: SessionDetails;
   }> {
     const page = normalizeHistory(
       await readSessionMessages(await this.transport(), {
@@ -206,6 +259,7 @@ export class AcpSessionService implements SessionService {
       messages: page.messages,
       toolCalls: page.toolCalls,
       newerCursor: page.newerCursor,
+      ...(page.details ? { details: page.details } : {}),
     };
   }
 
@@ -272,6 +326,8 @@ export class AcpSessionService implements SessionService {
 }
 
 /** 工厂：store 里直接 new 也可，这里给个语义明确的入口。 */
-export function createSessionService(options: SessionServiceOptions): SessionService {
+export function createSessionService(
+  options: SessionServiceOptions,
+): SessionService {
   return new AcpSessionService(options);
 }

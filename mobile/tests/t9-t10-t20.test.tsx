@@ -200,12 +200,12 @@ describe('T20 工具行按类别加图标', () => {
     expect(toolKind('mcp__whatever__thing')).toBe('other');
   });
 
-  it('每行行首有类别图标，状态图标仍在', () => {
+  it('每行行首保留类别图标，完成状态不重复显示勾号', () => {
     const tree = create(
       <ToolCallCard detail={base} isLive={false} />,
     );
     expect(byTestId(tree, 'icon-square-terminal').length).toBeGreaterThan(0);
-    expect(byTestId(tree, 'icon-check').length).toBeGreaterThan(0);
+    expect(byTestId(tree, 'icon-check')).toHaveLength(0);
   });
 
   it('不同类别的工具用不同图标', () => {

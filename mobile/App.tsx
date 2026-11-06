@@ -39,6 +39,7 @@ import {
   type SheetRequest,
 } from './src/store/sheets';
 import { ChatScreen } from './src/screens/ChatScreen';
+import { ChatStatusSheet } from './src/components/ChatStatusSheet';
 import { SettingsScreen } from './src/screens/SettingsScreen';
 import { LoginScreen } from './src/screens/LoginScreen';
 import { IntroScreen } from './src/screens/IntroScreen';
@@ -1349,6 +1350,11 @@ function AppShell({
             onSelect={shownSheet.onSelect}
             onClose={dismissSheet}
           />
+        ) : shownSheet?.kind === 'chat-plan' ||
+          shownSheet?.kind === 'chat-tasks' ||
+          shownSheet?.kind === 'chat-context' ||
+          shownSheet?.kind === 'chat-workspace' ? (
+          <ChatStatusSheet request={shownSheet} onClose={dismissSheet} />
         ) : shownSheet?.kind === 'device' ? (
           <DeviceSheet
             machineId={shownSheet.machineId}

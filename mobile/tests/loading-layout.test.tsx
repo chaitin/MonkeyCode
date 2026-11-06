@@ -14,7 +14,7 @@ jest.mock('../src/store/chat', () => ({
     phase: 'ready', sending: false, pendingInteraction: null,
     messages: [], toolCalls: {}, modes: null, title: 't', status: 'idle',
     loading: true, loadingOlder: false, hasOlder: false, error: null,
-    plan: [], queued: [], usage: null, compaction: null,
+    plan: [], tasks: [], cwd: null, branch: null, syncing: false, queued: [], usage: null, compaction: null,
     modelId: null, models: [], loadingModels: false,
     retry: jest.fn(), loadOlder: jest.fn(), send: jest.fn(), cancel: jest.fn(),
     answerPermission: jest.fn(), answerQuestion: jest.fn(),

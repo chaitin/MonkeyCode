@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 store/chat 的 applySessionUpdate 与 PlanCard / CompactionNotice。
+ * [INPUT]: 依赖 store/chat 的 applySessionUpdate 与 CompactionNotice。
  * [OUTPUT]: 验证 plan / usage / compaction / mode / info 五类通知的归一与渲染。
  * [POS]: 对话流结构体覆盖回归；漏一种就会静默不显示。
  * [PROTOCOL]: 结构定义见 ACP SessionUpdate 与调研文档 §8.1。
@@ -8,13 +8,13 @@
 import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
 
-import { CompactionNotice, PlanCard } from '../src/components/PlanCard';
+import { CompactionNotice } from '../src/components/CompactionNotice';
 import {
   applySessionUpdate,
   applyToolSummary,
   statusAfterPrompt,
 } from '../src/store/chat';
-import type { ChatMessage, PlanEntry } from '../src/types';
+import type { ChatMessage } from '../src/types';
 
 const empty: ChatMessage[] = [];
 const noTools = {};
@@ -222,41 +222,6 @@ async function render(element: React.ReactElement) {
   });
   return tree;
 }
-
-describe('PlanCard', () => {
-  const entries: PlanEntry[] = [
-    { content: '读代码', status: 'completed' },
-    { content: '改实现', status: 'in_progress' },
-    { content: '写测试', status: 'pending' },
-  ];
-
-  it('显示进度与全部条目', async () => {
-    const tree = await render(<PlanCard entries={entries} />);
-    // Progress 里的 "1/3" 由三个 Text 片段组成（1、/、3），比较时去掉分隔符
-    const all = texts(tree).join('');
-    expect(all).toContain('1/3');
-    expect(all).toContain('读代码');
-    expect(all).toContain('改实现');
-    expect(all).toContain('写测试');
-  });
-
-  it('空清单不渲染', async () => {
-    const tree = await render(<PlanCard entries={[]} />);
-    expect(tree.toJSON()).toBeNull();
-  });
-
-  it('超过 8 条默认折叠，只显示前 3 条', async () => {
-    const many: PlanEntry[] = Array.from({ length: 10 }, (_, i) => ({
-      content: `任务 ${i}`,
-      status: 'pending',
-    }));
-    const tree = await render(<PlanCard entries={many} />);
-    const all = texts(tree).join('');
-    expect(all).toContain('任务 0');
-    expect(all).not.toContain('任务 9');
-    expect(all).toContain('还有 7 项');
-  });
-});
 
 describe('CompactionNotice', () => {
   it('压缩中只显示正在精简对话，不显示种类和 tokens', async () => {

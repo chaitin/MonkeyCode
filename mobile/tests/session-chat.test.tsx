@@ -1987,11 +1987,13 @@ describe('ChatScreen', () => {
     expect(back.length).toBeGreaterThan(0);
   });
 
-  it('双行页头覆盖在消息列表之上，滚动驱动背景渐显，回顶恢复透明', async () => {
+  it('标题与两行元信息覆盖在消息列表之上，正文让出完整页头', async () => {
     const rendered = await renderChat();
     const nav = rendered.root.findByType(ScreenNav);
     expect(nav.props.title).toBe('帮我看磁盘');
-    expect(nav.props.subtitle).toBeTruthy();
+    expect(nav.props.subtitle).toBeUndefined();
+    expect(nav.props.footer).toBeTruthy();
+    expect(nav.props.footerHeight).toBeGreaterThan(0);
     expect(nav.props.blurSourceNativeID).toBe('chat-blur-source');
     const source = rendered.root.findByProps({
       nativeID: nav.props.blurSourceNativeID,
@@ -2704,8 +2706,15 @@ describe('ChatScreen', () => {
     });
     const rendered = await renderChat();
     const joined = texts(rendered).join('');
-    expect(joined).toContain('已完成于');
-    expect(joined).toContain('分钟前');
+    expect(joined).toContain('已完成');
+    expect(
+      rendered.root.findAll(
+        node =>
+          typeof node.props.accessibilityLabel === 'string' &&
+          node.props.accessibilityLabel.startsWith('已完成于') &&
+          node.props.accessibilityLabel.includes('分钟前'),
+      ).length,
+    ).toBeGreaterThan(0);
   });
 });
 
@@ -3050,4 +3059,80 @@ it('连接故障展示在固定顶栏状态位，正文里没有会被渐隐盖�
   expect(
     rendered.root.findAllByProps({ testID: 'chat-server-banner' }),
   ).toHaveLength(0);
+});
+
+it('冷启动从历史恢复上下文和清单，非 Git 独立工作区不预留项目行', async () => {
+  fake.service.activity = jest.fn(async () => ({
+    modelId: null,
+    configurationRevision: null,
+    git: false,
+    branch: null,
+  }));
+  (fake.service.history as jest.Mock).mockResolvedValueOnce({
+    messages: [],
+    toolCalls: {},
+    olderCursor: null,
+    newerCursor: null,
+    eventSeq: 0,
+    details: {
+      usage: { contextUsed: 64000, contextWindow: 200000 },
+      plan: [{ content: '恢复清单', status: 'in_progress' }],
+      isDefaultWorkspace: true,
+    },
+  });
+  const rendered = await renderChat();
+  expect(texts(rendered)).toContain('32%');
+  expect(
+    rendered.root.findAllByProps({ testID: 'chat-plan-open' }).length,
+  ).toBeGreaterThan(0);
+  expect(
+    rendered.root.findAllByProps({ testID: 'chat-project-row' }),
+  ).toHaveLength(0);
+  expect(rendered.root.findByType(ScreenNav).props.footerHeight).toBe(32);
+});
+
+it('迟到的只读快照不会覆盖实时清单和上下文，空数组明确清除清单', async () => {
+  const stale = {
+    modelId: null,
+    configurationRevision: null,
+    details: {
+      usage: { contextUsed: 10000, contextWindow: 200000 },
+      plan: [{ content: '旧清单', status: 'pending' }],
+    },
+  };
+  let resolve!: (value: typeof stale) => void;
+  const pending = new Promise<typeof stale>(done => {
+    resolve = done;
+  });
+  fake.service.activity = jest.fn(() => pending);
+  const rendered = await renderChat();
+  await ReactTestRenderer.act(async () => {
+    emit(fake, 'session/update', {
+      sessionId: SESSION,
+      update: { sessionUpdate: 'usage_update', used: 80000, size: 200000 },
+    });
+    emit(fake, '_monkeyai/session/state', {
+      sessionId: SESSION,
+      state: { plan: [{ content: '最新清单', status: 'completed' }] },
+    });
+    resolve(stale);
+    await flush();
+  });
+  expect(texts(rendered)).toContain('40%');
+  const planButton = rendered.root.find(
+    node =>
+      node.props.testID === 'chat-plan-open' &&
+      typeof node.props.onPress === 'function',
+  );
+  expect(planButton.props.accessibilityLabel).toContain('已完成 1 项');
+  await ReactTestRenderer.act(async () => {
+    emit(fake, '_monkeyai/session/state', {
+      sessionId: SESSION,
+      state: { plan: [] },
+    });
+  });
+  expect(
+    rendered.root.findAllByProps({ testID: 'chat-plan-open' }),
+  ).toHaveLength(0);
+  expect(texts(rendered)).toContain('40%');
 });
