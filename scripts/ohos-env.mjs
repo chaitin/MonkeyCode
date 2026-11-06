@@ -38,6 +38,26 @@ function fileProblem(label, file, mode = fsConstants.R_OK) {
   return undefined
 }
 
+/**
+ * 运行时里的二进制资产至少要这么大。
+ *
+ * 「存在且可读」不足以证明 runtime 可用：归档解压失败留下空壳目录、或 HARMONY_RUNTIME_DIR
+ * 指到临时解包残留时，8 个文件照样全在，预检会静默放行，直到 seedRuntime 或 hvigor 才失败。
+ * 真实大小分别是 187 MB / 16.7 MB / 10.8 MB，1 MB 只用来区分「真文件」与 touch 出来的
+ * 占位文件，不校验版本。
+ *
+ * 只列这三项：RUNTIME_FILES 里的其余条目是小文件（`resfile/electron` 是 6.5 KB 的启动配置、
+ * `.ets`/`.json5` 是源码与清单），套用体积下限会误判成运行时损坏。
+ */
+export const MIN_RUNTIME_BINARY_BYTES = 1024 * 1024
+
+/** 需要参与体积下限检查的运行时二进制 */
+export const RUNTIME_BINARIES = [
+  'libs/libelectron.so',
+  'libs/libvk_swiftshader.so',
+  'web_engine/src/main/resources/resfile/icudtl.dat',
+]
+
 /** 镜像里 Electron OHOS 运行时的关键文件；任一项缺失说明 runtime 包不完整或版本不对 */
 export const RUNTIME_FILES = [
   'libs/libelectron.so',
@@ -122,6 +142,16 @@ export function sdkProblems(project, environment = process.env) {
     for (const relative of RUNTIME_FILES) {
       const problem = fileProblem('Electron OHOS 运行时文件', join(runtime, relative))
       if (problem) problems.push(problem)
+    }
+    // 存在且可读不等于可用：解包失败的空壳目录会让上面 8 项全部通过。
+    for (const relative of RUNTIME_BINARIES) {
+      const file = join(runtime, relative)
+      if (!existsSync(file) || inaccessible(file)) continue
+      const size = statSync(file).size
+      if (size < MIN_RUNTIME_BINARY_BYTES) {
+        problems.push(`${relative} 只有 ${size} 字节（< ${MIN_RUNTIME_BINARY_BYTES}）：` +
+          `${runtime} 不是完整的 Electron OHOS 运行时，重新解包 electron-runtime.tar.gz`)
+      }
     }
   }
 
