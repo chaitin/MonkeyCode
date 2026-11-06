@@ -19,7 +19,6 @@ import Animated, {
   useAnimatedStyle,
   useSharedValue,
   withSpring,
-  type SharedValue,
 } from 'react-native-reanimated';
 import { exitSelection } from '../store/selection';
 import { useMotionReduced } from '../ui/motion';
@@ -99,7 +98,6 @@ export function ConversationDrawer({
   enabled,
   busy = false,
   swipeEnabled = true,
-  externalProgress,
   onOpenChange,
   renderSidebar,
   children,
@@ -108,8 +106,6 @@ export function ConversationDrawer({
   enabled: boolean;
   busy?: boolean;
   swipeEnabled?: boolean;
-  /** Independent Surface drawers drive only the conversation fade. */
-  externalProgress?: SharedValue<number>;
   onOpenChange(open: boolean): void;
   renderSidebar(content: DrawerContent): React.ReactNode;
   children: React.ReactNode;
@@ -354,7 +350,6 @@ export function ConversationDrawer({
     switchingTask,
   ]);
   const gestureScope = useDrawerGestureSource(pan, touchOwner);
-  const effectProgress = externalProgress ?? progress;
   const surfaceStyle = useAnimatedStyle(() => ({
     transform: [
       { translateX: progress.value * panelWidth },
@@ -362,7 +357,7 @@ export function ConversationDrawer({
     ],
     // 模糊与淡出是两套表达：iOS 用模糊，其余平台用淡出。
     // 淡出只从 DRAWER_FADE_START 起算，前八成保持完全清晰（T17）。
-    opacity: blurEnabled ? 1 : 1 - drawerFadeProgress(effectProgress.value) * 0.7,
+    opacity: blurEnabled ? 1 : 1 - drawerFadeProgress(progress.value) * 0.7,
     shadowOpacity: progress.value * 0.18,
     elevation: progress.value * 12,
   }));

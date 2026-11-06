@@ -61,8 +61,8 @@ export struct NativeNavigation {
     NavDestination() {
       if (param.name === 'sheet') {
         Stack({ alignContent: Alignment.Bottom }) {
-          Column() { this.page(param) }.height('92%').width('100%')
-            .backgroundColor(param.background).borderRadius({ topLeft: 18, topRight: 18 }).clip(true)
+          // Surface 铺满遮罩且保持透明；面板高度、底色与圆角只由 JS SheetPanel 管理。
+          Column() { this.page(param) }.height('100%').width('100%')
         }.width('100%').height('100%').backgroundColor('#55000000')
       } else {
         this.page(param)

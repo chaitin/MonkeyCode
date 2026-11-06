@@ -25,7 +25,6 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { useSharedValue } from 'react-native-reanimated';
 
 import { auth } from './src/auth/session';
 import { IS_PROD_BUILD } from './src/build';
@@ -80,7 +79,6 @@ import { bindAccountKey, accountKeyOf } from './src/store/ui';
 import { bindRoleConfig, roleKey } from './src/store/role';
 import { configureClientReporting } from './src/report/reporter';
 import { AppNav, AppTitle } from './src/components/AppNav';
-import { TaskDrawer } from './src/components/TaskDrawer';
 import { TaskSidebar } from './src/components/TaskSidebar';
 import { ConversationDrawer } from './src/components/ConversationDrawer';
 import { DeviceSheet } from './src/components/DeviceSheet';
@@ -109,6 +107,7 @@ import {
 } from './src/ui/system-bars';
 import { showToast } from './src/ui/toast';
 import { RouteNavigator } from './src/ui/RouteNavigator';
+import { harmonyNativeNavigation } from './src/ui/harmony-native-navigation';
 import type { AuthSession } from './src/types';
 
 const log = createLogger('app');
@@ -386,19 +385,11 @@ function AppShell({
   const [splash, setSplash] = useState<'on' | 'leaving' | 'off'>('on');
   const [accountMenu, setAccountMenu] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const fallbackDrawerProgress = useSharedValue(0);
-  const syncFallbackDrawerProgress = useCallback(
-    (progress: number) => {
-      fallbackDrawerProgress.value = progress;
-    },
-    [fallbackDrawerProgress],
-  );
   const [taskFormKey, setTaskFormKey] = useState(0);
   const openTasks = useCallback(() => {
     Keyboard.dismiss();
     setDrawerOpen(true);
   }, []);
-  const closeTasks = useCallback(() => setDrawerOpen(false), []);
   const { activeMachineId, introSeen, setIntroSeen, setActiveMachineId } =
     useUI();
 
@@ -1489,6 +1480,77 @@ function AppShell({
     drawerOpen && route.name === 'sheet' && shownSheet?.kind === 'device';
   const sidebarRoute = route.name === 'sheet' ? sheetOrigin.current : route;
 
+  // 鸿蒙主页面在独立 Surface 中：抽屉必须跟页面一起发布，不能包住导航占位。
+  const renderDrawer = (children: React.ReactNode) => (
+    <ConversationDrawer
+      open={drawerOpen}
+      enabled={
+        Boolean(session) &&
+        (['tasks', 'chat', 'newTask'].includes(route.name) ||
+          sidebarDeviceSheet)
+      }
+      busy={bulkBusy}
+      swipeEnabled={!selection.active && route.name !== 'sheet'}
+      onOpenChange={setDrawerOpen}
+      renderSidebar={({ active, close, selectTask }) =>
+        session ? (
+          <TaskSidebar
+            visible={active}
+            session={session}
+            machineId={currentMachineId ?? ''}
+            deviceLabel={currentDevice?.displayName || '选择执行设备'}
+            devicePlatform={currentDevice?.platform}
+            deviceOnline={Boolean(
+              currentDevice && isConnectable(currentDevice),
+            )}
+            deviceLoading={devicesLoading && devices.length === 0}
+            remoteAccessDisabled={entryState === 'enable'}
+            activeSessionId={
+              sidebarRoute?.name === 'chat' ? sidebarRoute.sessionId : undefined
+            }
+            creating={creating}
+            createDisabled={deviceUnavailable}
+            createDisabledHint={OFFLINE_READ_ONLY_HINT}
+            busy={bulkBusy}
+            onNavigate={close}
+            onSelectTask={selectTask}
+            onOpenSession={(sessionId, cwd, title) =>
+              setRoute({ name: 'chat', sessionId, cwd, title })
+            }
+            onCreate={onPressCreate}
+            onSettings={() => setRoute({ name: 'settings' })}
+            onProjects={() => setRoute({ name: 'projectsManage' })}
+            onManageAccounts={openAccountManagement}
+            onAccountSwitched={onAccountSwitched}
+            onDevice={openDevicePicker}
+            onArchive={() => {
+              archiveSelected().catch(() => undefined);
+            }}
+            onDelete={deleteSelected}
+          />
+        ) : null
+      }
+    >
+      {children}
+    </ConversationDrawer>
+  );
+  const navigator = (
+    <RouteNavigator
+      key={
+        session ? accountKeyOf(session.serverUrl, session.userId) : 'signed-out'
+      }
+      route={route}
+      onRouteChange={setRoute}
+      renderScene={screenFor}
+      renderMainPage={renderDrawer}
+      motionReduced={motionReduced}
+      gesturesEnabled={
+        !selection.active && (!drawerOpen || route.name === 'sheet')
+      }
+      onDismissSheet={dismissSheet}
+    />
+  );
+
   return (
     <View
       style={[
@@ -1498,79 +1560,7 @@ function AppShell({
     >
       <StatusBar {...systemStatusBarProps(darkStatusBar, theme.color.bg)} />
 
-      <ConversationDrawer
-        externalProgress={
-          (Platform.OS as string) === 'harmony'
-            ? fallbackDrawerProgress
-            : undefined
-        }
-        open={drawerOpen && (Platform.OS as string) !== 'harmony'}
-        enabled={
-          Boolean(session) &&
-          (['tasks', 'chat', 'newTask'].includes(route.name) ||
-            sidebarDeviceSheet) &&
-          (Platform.OS as string) !== 'harmony'
-        }
-        busy={bulkBusy}
-        swipeEnabled={!selection.active && route.name !== 'sheet'}
-        onOpenChange={setDrawerOpen}
-        renderSidebar={({ active, close, selectTask }) =>
-          session && (Platform.OS as string) !== 'harmony' ? (
-            <TaskSidebar
-              visible={active}
-              session={session}
-              machineId={currentMachineId ?? ''}
-              deviceLabel={currentDevice?.displayName || '选择执行设备'}
-              devicePlatform={currentDevice?.platform}
-              deviceOnline={Boolean(
-                currentDevice && isConnectable(currentDevice),
-              )}
-              deviceLoading={devicesLoading && devices.length === 0}
-              remoteAccessDisabled={entryState === 'enable'}
-              activeSessionId={
-                sidebarRoute?.name === 'chat'
-                  ? sidebarRoute.sessionId
-                  : undefined
-              }
-              creating={creating}
-              createDisabled={deviceUnavailable}
-              createDisabledHint={OFFLINE_READ_ONLY_HINT}
-              busy={bulkBusy}
-              onNavigate={close}
-              onSelectTask={selectTask}
-              onOpenSession={(sessionId, cwd, title) =>
-                setRoute({ name: 'chat', sessionId, cwd, title })
-              }
-              onCreate={onPressCreate}
-              onSettings={() => setRoute({ name: 'settings' })}
-              onProjects={() => setRoute({ name: 'projectsManage' })}
-              onManageAccounts={openAccountManagement}
-              onAccountSwitched={onAccountSwitched}
-              onDevice={openDevicePicker}
-              onArchive={() => {
-                archiveSelected().catch(() => undefined);
-              }}
-              onDelete={deleteSelected}
-            />
-          ) : null
-        }
-      >
-        <RouteNavigator
-          key={
-            session
-              ? accountKeyOf(session.serverUrl, session.userId)
-              : 'signed-out'
-          }
-          route={route}
-          onRouteChange={setRoute}
-          renderScene={screenFor}
-          motionReduced={motionReduced}
-          gesturesEnabled={
-            !selection.active && (!drawerOpen || route.name === 'sheet')
-          }
-          onDismissSheet={dismissSheet}
-        />
-      </ConversationDrawer>
+      {harmonyNativeNavigation ? navigator : renderDrawer(navigator)}
 
       {/* 绝对定位以父级的内容盒为基准，根容器已经让出底部空间，这里贴 0 即可 */}
 
@@ -1580,39 +1570,6 @@ function AppShell({
           onClose={() => setAccountMenu(false)}
           onSwitched={onAccountSwitched}
           onManageAccounts={openAccountManagement}
-        />
-      ) : null}
-
-      {session && (Platform.OS as string) === 'harmony' ? (
-        <TaskDrawer
-          visible={drawerOpen}
-          onProgressChange={syncFallbackDrawerProgress}
-          session={session}
-          machineId={currentMachineId ?? ''}
-          deviceLabel={currentDevice?.displayName || '选择执行设备'}
-          devicePlatform={currentDevice?.platform}
-          deviceOnline={Boolean(currentDevice && isConnectable(currentDevice))}
-          deviceLoading={devicesLoading && devices.length === 0}
-          remoteAccessDisabled={entryState === 'enable'}
-          activeSessionId={route.name === 'chat' ? route.sessionId : undefined}
-          creating={creating}
-          createDisabled={deviceUnavailable}
-          createDisabledHint={OFFLINE_READ_ONLY_HINT}
-          busy={bulkBusy}
-          onClose={closeTasks}
-          onOpenSession={(sessionId, cwd, title) =>
-            setRoute({ name: 'chat', sessionId, cwd, title })
-          }
-          onCreate={onPressCreate}
-          onSettings={() => setRoute({ name: 'settings' })}
-          onProjects={() => setRoute({ name: 'projectsManage' })}
-          onManageAccounts={openAccountManagement}
-          onAccountSwitched={onAccountSwitched}
-          onDevice={openDevicePicker}
-          onArchive={() => {
-            archiveSelected().catch(() => undefined);
-          }}
-          onDelete={deleteSelected}
         />
       ) : null}
 

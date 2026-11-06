@@ -90,13 +90,11 @@ function Controlled({
   enabled = true,
   busy = false,
   swipeEnabled = true,
-  externalProgress,
 }: {
   initialOpen?: boolean;
   enabled?: boolean;
   busy?: boolean;
   swipeEnabled?: boolean;
-  externalProgress?: Reanimated.SharedValue<number>;
 }) {
   const [open, setOpen] = useState(initialOpen);
   return (
@@ -105,7 +103,6 @@ function Controlled({
       enabled={enabled}
       busy={busy}
       swipeEnabled={swipeEnabled}
-      externalProgress={externalProgress}
       onOpenChange={next => {
         changed(next);
         setOpen(next);
@@ -395,19 +392,27 @@ it('iPhone 原生模糊不可用时仍可正常展开及收回侧栏', async () 
   expect(changed).toHaveBeenLastCalledWith(false);
 });
 
-it('独立 Surface 的抽屉进度可驱动对话淡出，不移动原生页面', async () => {
+it('鸿蒙共用抽屉双向手势，移动缩放对话且保留草稿，不再使用 Modal', async () => {
   jest.replaceProperty(Platform, 'OS', 'harmony' as typeof Platform.OS);
-  const externalProgress = { value: 1 } as Reanimated.SharedValue<number>;
-  await mount({ enabled: false, externalProgress });
+  await mount();
+  await act(async () =>
+    tree.root.findByProps({ testID: 'draft' }).props.onPress(),
+  );
+  await swipe(250);
   const style = StyleSheet.flatten(
     tree.root.findByProps({ testID: 'conversation-surface' }).props.style,
   );
   expect(style.opacity).toBeCloseTo(0.3);
-  expect(style.transform).toContainEqual({ scale: 1 });
-  expect(changed).not.toHaveBeenCalled();
-  expect(
-    tree.root.findAllByProps({ testID: 'conversation-surface-blur' }),
-  ).toHaveLength(0);
+  expect(style.transform).toContainEqual({ translateX: 338 });
+  expect(style.transform).toContainEqual({ scale: 0.9 });
+  expect(style.borderRadius).toBe(36);
+  expect(tree.root.findAllByType(Modal)).toHaveLength(0);
+  await swipe(-250);
+  expect(changed).toHaveBeenLastCalledWith(false);
+  expect(tree.root.findByProps({ testID: 'draft' }).props.children).toBe(
+    '编辑后的草稿',
+  );
+  expect(mounted).toHaveBeenCalledTimes(1);
 });
 
 it('switches tasks only after loading is painted, before closing, and ignores repeated taps', async () => {

@@ -1,8 +1,12 @@
-import React, { useLayoutEffect } from 'react';
+import React, { useEffect, useLayoutEffect } from 'react';
 import { View } from 'react-native';
 import type { Route } from '../../App';
 import { harmonyNativeNavigation } from './harmony-native-navigation';
-import { publishNativePage, clearNativePages } from './native-page-store';
+import {
+  publishNativePage,
+  clearNativePages,
+  setSheetDismissHandler,
+} from './native-page-store';
 import { navigationScreenName, routeIdentity } from './native-navigation';
 import { routeDepth } from './page-transition';
 import { useTheme } from './ThemeProvider';
@@ -12,18 +16,32 @@ const log = createLogger('harmony-navigation');
 export function HarmonyPageNavigator({
   route,
   renderScene,
+  renderMainPage,
   motionReduced,
+  onDismissSheet,
 }: {
   route: Route;
   renderScene: (route: Route) => React.ReactNode;
+  renderMainPage?: (children: React.ReactNode) => React.ReactNode;
   motionReduced: boolean;
+  onDismissSheet?: () => void;
 }) {
   const theme = useTheme();
   const key = routeIdentity(route);
   useLayoutEffect(() => {
-    publishNativePage(key, route, renderScene);
-  }, [key, route, renderScene]);
+    publishNativePage(key, route, pageRoute => {
+      const content = renderScene(pageRoute);
+      return navigationScreenName(pageRoute) === 'tasks' && renderMainPage
+        ? renderMainPage(content)
+        : content;
+    });
+  }, [key, route, renderScene, renderMainPage]);
   useLayoutEffect(() => () => clearNativePages(), []);
+  // 弹层 Surface 与导航不在同一棵 React 树，通过共享通道处理遮罩关闭。
+  useEffect(() => {
+    setSheetDismissHandler(onDismissSheet ?? null);
+    return () => setSheetDismissHandler(null);
+  }, [onDismissSheet]);
   useLayoutEffect(() => {
     harmonyNativeNavigation
       ?.navigate(

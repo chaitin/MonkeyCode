@@ -73,13 +73,7 @@ function Content({ pageKey }: { pageKey: string }) {
   return (
     <View
       onLayout={event => setPageHeight(event.nativeEvent.layout.height)}
-      /*
-      弹层页整块 Surface 铺满屏幕，但面板外必须把触摸透传给原生遮罩。
-
-      否则 RN 根视图会吃掉整个屏幕的点击：点遮罩上那一大片（看起来是空的）
-      实际打在 RN 的透明区域上，原生那层收不到事件，遮罩就「点不动」。
-      box-none = 自己不吃，子视图（面板）照常吃。
-    */
+      // 弹层 Surface 透明，露出原生遮罩；点击由 SheetPanel 的透明区域处理。
       style={[
         styles.fill,
         { backgroundColor: isSheetPage ? 'transparent' : theme.color.bg },

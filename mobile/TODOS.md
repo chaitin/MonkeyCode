@@ -12,18 +12,6 @@
 
 ### 问题（Bug / 功能缺陷）
 
-- **T2｜鸿蒙端抽屉效果与其他端不一致**：安卓 / iOS 走 `ConversationDrawer`，鸿蒙在 `App.tsx:1459` 被显式排除（`open` 与 `enabled` 都带 `!== 'harmony'`），改用 `TaskDrawer`（`App.tsx:1539`）这套 Modal 兜底，两者动效不是同一套：
-  ① **对话页不跟手**：`ConversationDrawer` 让对话浮层右移 `progress × panelWidth`、等比缩到 0.9、并按指数曲线淡到 30%（`ConversationDrawer.tsx:361-366`），侧栏垫在浮层下面；鸿蒙只滑出侧栏 + 一层 `rgba(0,0,0,0.34)` 黑遮罩（`TaskDrawer.tsx:168/191/214`），对话页交给 `externalProgress` 单独淡出（`App.tsx:1455` → `ConversationDrawer.tsx:364`），没有位移与缩放。
-  ② **曲线不同**：鸿蒙 `Animated.timing` + `Easing.out(cubic)`，开 260ms / 关 210ms（`TaskDrawer.tsx:86-87`）；其他端 `withSpring(damping 30, stiffness 280, mass 1, overshootClamping)`（`ConversationDrawer.tsx:170-176`）。
-  ③ **侧栏更宽**：鸿蒙 `Math.min(380, width - 44)`，其他端 `Math.min(380, width - 64)`（`TaskDrawer.tsx:58` vs `ConversationDrawer.tsx:117`）。
-  ④ **圆角不同**：鸿蒙固定右侧 24（`TaskDrawer.tsx:219`）；其他端随进度长到 36、四角全圆（`ConversationDrawer.tsx:374`）。
-  ⑤ **不能手势打开**：鸿蒙只有 PanResponder 负责左滑关闭（`TaskDrawer.tsx:130-150`），打开只能点按钮；其他端 `Gesture.Pan` + `activeOffsetX` 双向（`ConversationDrawer.tsx:299`）。
-  根因是鸿蒙的对话页跑在独立 Surface 里（见 `docs/NATIVE-NAVIGATION.md` 第 27 条），JS 只能通过共享进度调透明度，拿不到另一个 Surface 的 `transform`。要对齐得先定方向：是在 ArkUI 侧做出同样的位移 / 缩放，还是接受「鸿蒙只淡出」并把这套差异写成规范。
-
-- **T26｜鸿蒙端 sheet 上方多出一大块浅色空白，遮罩没盖住**：鸿蒙上打开「切换设备」这类底部弹层时，屏幕上方露出一大块浅灰白色区域（顶部还带左右圆角），真正的面板被压在下半部分，看起来像 sheet 上面粘了一块空白卡片；深色遮罩只出现在最上面一小条，弹层本该有的「背景变暗 + 面板贴底」完全不对。（截图：`docs/shots/2026-11-06-harmony-sheet-blank-top.jpg`）
-  〔代码核对〕根因在鸿蒙的 ArkUI 宿主人造了一层不透明底：`mobile/harmony/entry/src/main/ets/navigation/NativeNavigation.ets:62-66` 里 sheet 分支是「`Stack`（遮罩 `#55000000`）→ `Column` 高 `92%`、`backgroundColor: param.background`、上沿圆角 18」，而 `param.background` 由 `HarmonyPageNavigator.tsx:35` 传的是 `theme.color.bg`（浅色主题下就是页面底色）。这层 `Column` 铺满 92% 屏高且不透明，把父级遮罩整个盖住了——用户看到的那块浅色就是它，顶部圆角也是它加的。
-  真正的面板在 JS 侧 `NativePage.tsx` 的 `SheetPanel`（`:168-212`）：`sheetRoot` 是 `flex:1 + justifyContent:'flex-end'`（`:276`），上方放一块透明 `Pressable` 当点击关闭区（`:186-193`），面板高度按内容算、上限 `min(screenHeight*0.6, available)`（`:162-167`）。也就是说「暗遮罩 + 贴底面板」这套本该全部由 JS 侧完成，ArkTS 那层 `Column` 的底色与圆角是多余的，还抢在面板前面先画了一块不透明区域。
-  改法：ArkTS 的 sheet `Column` 去掉 `backgroundColor` 与 `borderRadius`/`clip`（只保留尺寸与对齐），让 JS 的 `SheetPanel` 自己带底色和圆角；或者反过来把遮罩也交给 ArkTS 的 `Stack` 并且让 `Column` 透明。注意改完要复核 `SheetPanel` 的自然高度是否仍受 92% 约束，否则长列表会顶出屏幕。另有一个同源的小问题：`NativePage.tsx:142` 的 `topPadding = insets.top + 16` 与 ArkTS 的 92% 叠加，面板上边界实际由两者共同决定，调整时别只改一边。
 - **T28｜所有设备都离线时的新建对话页展示有点奇怪**：当前账号下所有执行设备都离线时，新建对话页看起来和正常状态几乎一样——中间仍是一大块空白，下面照样列着「试试这些?」的推荐卡片和「换一批」，仿佛随时可以开始做事。真正的离线信息被压到最底部：设备行（LAPTOP-QB1E240M）下面一行灰字「设备已离线，当前仅能查看历史对话」，紧贴着输入框，很容易被当成普通提示划过去。整页缺少「现在不能新建任务」的视觉表达：既没有把推荐卡片收起或置灰，也没有把离线说明提到显眼位置，空白区域和可点的推荐内容都会让人误以为还能操作。（截图：`docs/shots/2026-11-06-all-devices-offline.webp`）
 - **T29｜任务进行中切后台再回来，UI 先变成「已中断」过一会才恢复**：任务还在跑的时候把 App 切到后台，回到前台后标题下的状态先显示成已中断（「已中断 · X 前」），等一会儿才自己变回「进行中」。用户会以为任务被打断了。
 
@@ -77,6 +65,15 @@
 ## 已完成
 
 ### 问题类
+
+- **T2｜鸿蒙端抽屉效果与其他端不一致**：〔已完成代码与自动化回归，真机验收待补〕鸿蒙保留 ArkUI 原生导航，但把 `ConversationDrawer` 放进 `tasks` 主页面 Surface 内，与 `TaskSidebar`、对话/新建页面组成同一棵 React 树；不再用 `TaskDrawer` Modal，也不再向空导航占位传 `externalProgress`。
+  三端共用宽度、弹簧、位移/缩放、动态圆角、双向手势与任务切换 loading；平台视觉策略仍保留（iPhone 模糊，其它平台淡出，安卓单独使用更快的弹簧）。设置、工作区与 sheet 不包抽屉，继续走原生二级导航。
+  `HarmonyPageNavigator` 发布最新的主页面包装闭包，已挂载的栈底主页面能更新账号、设备与操作回调；稳定的 `tasks` key 避免切任务或收放抽屉时重建主页面。宿主与手势回归覆盖见 `tests/harmony-drawer-host.test.tsx`、`tests/conversation-drawer.test.tsx`。
+  待鸿蒙真机核验：连续拖动/松手、输入框与横向内容手势避让、圆角裁剪和整页透明度合成、切任务草稿、侧栏打开设备弹层后返回。
+
+- **T26｜鸿蒙端 sheet 上方多出一大块浅色空白，遮罩没盖住**：〔已完成代码与自动化回归，真机验收待补〕移除 `NativeNavigation.ets` 中 sheet 的 92% 不透明容器、重复圆角和裁剪；透明 Surface 改为铺满全屏暗遮罩。面板的底色、圆角、高度、安全区由 `SheetPanel` 统一管理，设备/模型最多 60%、授权最多 92%，同时受真实可用视口约束。（原截图：`docs/shots/2026-11-06-harmony-sheet-blank-top.jpg`）
+  鸿蒙 `HarmonyPageNavigator` 补齐 `setSheetDismissHandler`：遮罩点击回到原路由，更新与卸载时替换/清理回调；授权页仍禁止点遮罩关闭。新增 `tests/harmony-sheet-host.test.tsx`，覆盖原生宿主结构、短/长列表、可用视口缩小、授权页与关闭回调生命周期。
+  待真机核验：浅/深主题下无多余浅色背景、遮罩全屏、面板贴底，T2 侧栏内打开设备弹层后能返回原任务与侧栏状态。
 
 - **T9｜图片附件无法加载**：对话里发出的图片附件不显示图片，消息气泡里只留一个文件名缩略（截断成「screenshot_202611...」）加一个「无法加载」的提示，看不到图。（截图：`docs/shots/2026-11-06-attachment-failed-to-load.jpg`）
   〔代码核对〕`AttachmentView.tsx:190` 只在「文件名像图片 + 有 url + 没判失败」时才渲染 `<Image>`；`onError` 时若还有 `fileRef` 且调用方给了 `resolveLink`，会换一次有时效的链接重试（`:181-188`），第二次仍失败才置 `failed`，落到文件名行 + 「无法加载」（`:228-233`）。也就是说截图里那句提示代表「本地 uri 读不到 **且** 换链接也没成功」——可能是没拿到 `fileRef`、`resolveLink` 抛错/返回 null，或链接过期。链接 5 分钟有效且不缓存，每次展示现签（`store/chat.ts` 的 `resolveFileLink`）。定位时先看日志里是哪一类，再决定是补重试还是补降级。
@@ -161,6 +158,7 @@
 ## 变更记录
 
 - 2026-11-06：完成 T24 / T25 / T27，合并思考状态归属修复，并统一近期运行任务的九宫格动画。
+- 2026-11-06：完成 T2/T26 代码并移入「已完成」；149 个测试套件 / 1867 个用例通过，类型检查通过，lint 0 errors（3 条既有 warnings）；鸿蒙生产 Hermes、ArkTS/C++ 与 unsigned HAP 构建成功，未签名安装，真机验收待补。
 - 2026-11-06：处理 T1 / T7 / T8 / T9 / T10 / T13 / T15 / T17 / T18 / T19 / T20 / T22，移入「已完成」
 - 2026-11-06：创建 mobile/TODOS.md
 - 2026-11-06：补充配图约定——截图以相对路径附在条目末尾

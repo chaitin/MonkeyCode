@@ -80,6 +80,8 @@ function LegacyRouteNavigator({
    * 只在三端共用的 props 类型里声明，这个旧实现不消费它。
    */
   onDismissSheet?: () => void;
+  /** 独立主页面 Surface 内的抽屉；二级页不包裹。 */
+  renderMainPage?: (children: React.ReactNode) => React.ReactNode;
 }) {
   const navigation = useNavigationContainerRef<ParamListBase>();
   const [ready, setReady] = useState(false);

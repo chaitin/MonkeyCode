@@ -24,7 +24,9 @@ Metro 已通过 createHarmonyMetroConfig 读取 harmony.alias，仅在 harmony �
 4. 主对话关闭页面返回手势，物理返回不清空当前任务；二级页的原生手势 dismiss 通过 onStateChange 同步 App 路由，仍保留多选优先和双击退出规则。
 5. 精简动效设 animation=none；多选关闭原生返回手势。设置及普通详情使用原生 card + slide_from_right，保留水平边缘返回手势；任务内容切换不做转场，其余平级页面使用 fade。不再使用旧的 300ms JS 曲线。
 
-iOS 与 Android 的对话主栈由 `ConversationDrawer` 承载：`TaskSidebar` 固定在底层，主栈作为连续圆角浮层水平移动并等比缩小到 90% 高度；内容持续挂载，`drawer-motion.ts` 用同一指数曲线驱动效果：仅 iPhone 使用从 0 至 10% 的原生连续模糊，iPad、Android、鸿蒙等其他平台从 100% 淡至 30% 不透明度，整页合成后再应用透明度以避免盖住的文字透出；原生 Pan 只在主对话启用，输入区使用 Native 手势阻止父级抢占。切换任务先在消息区域绘制 loading 层（保持标题栏与输入区可见），在原生布局确认后选择目标任务并收起侧栏，避免旧对话跟着归位；点击当前任务仅收起侧栏。设置等二级页面仍等浮层归位后再导航。鸿蒙独立 Surface 复用侧栏内容与 Modal 宿主，通过共享进度同步对话透明度，关闭或卸载时复原。
+三端共用 `ConversationDrawer` 与 `TaskSidebar`：侧栏固定在底层，对话浮层水平移动并等比缩小到 90% 高度，动态四角圆角最大 36；内容持续挂载。仅 iPhone 使用原生模糊，其它平台在拉开 80% 后开始淡出至 30% 不透明度。动画均使用弹簧，安卓单独使用更快的参数。双向 Pan 处理开合，输入区和横向内容声明触摸归属，避免父级抢占。切换任务先在消息区域绘制 loading 层，再选择目标任务并收起侧栏；点击当前任务仅收起，二级页操作等待归位后导航。
+
+鸿蒙的 ArkUI Navigation 保留，但抽屉不包主 Surface 中的空导航占位。`App` 提供共用 `renderMainPage` 包装，`HarmonyPageNavigator` 仅对 `tasks`（包含 chat/newTask）将抽屉与页面一起发布给独立 `MonkeyNativePage` Surface；设置、工作区和 sheet 保持独立原生页面。发布闭包更新会通知已挂载 Surface，让栈底主页面使用最新设备、账号与回调。旧 `TaskDrawer` Modal 分支及外部淡出进度链路不再使用。不新增逐帧 ArkUI 桥接或第二套抽屉动画。T2 的 JS 宿主/手势回归不代表鸿蒙真机已验收，需验证原生裁剪、合成、手势竞争和设备弹层往返。
 
 独立主页面通过 `drawer-gesture.tsx` 共享外层侧栏手势和 UI 线程触摸归属。表格、代码块与输入区在触摸起点声明归属；外层 Pan 在激活前检查并失败，不依赖跨 React 根或原生手势域的失败关系。普通消息保留侧栏手势，表格上纵向滚动继续由消息列表处理；独立 sheet 不接入该作用域。
 
@@ -78,8 +80,13 @@ iOS 上是 UISheetPresentationController，拖拽与退场都由系统处理。
    选中后先回退路由。
 2. **请求要等退场动画结束后再清**：`route.name` 一旦离开 `sheet` 才 `closeSheet()`，
    `pageFor` 读的是 `sheet ?? lastSheet`，否则 pop 动画里会看到一块空白。
-3. **不支持的端会退化**：鸿蒙的 screens 版本如果不认 formSheet/detents，
-   `sheet` 会按普通页面推入；功能不受影响，只是没有 sheet 形态。
+3. **鸿蒙使用 ArkUI 弹窗目的页**：`NavDestinationMode.DIALOG` 保留下层主页面，
+   原生 `Stack` 绘制全屏暗遮罩，内部透明 Surface 铺满 100% 视口，不再添加
+   92% 高度、不透明底色或第二套圆角（T26）。`SheetPanel` 独自管理底色、圆角、
+   安全区和面板高度：设备/模型列表按自然内容高度、最多 60% 屏高，授权页最多 92%，
+   二者同时受键盘/窗口缩小后的真实可用高度约束。
+   遮罩点击由 JS 透明区域处理，经 `setSheetDismissHandler` 返回导航宿主；
+   授权页不接遮罩关闭。弹层作为独立目的页，不继承 T2 对话抽屉的位移和缩放。
 
 2026-10-31：USB 魅族 18（Android 13）实测设备弹层与模型弹层打开、选中回传、关闭均正常。
 
@@ -531,6 +538,8 @@ OHOS_KEY_PWD=... OHOS_STORE_PWD=... pnpm sign:ohos --mode debug --install
 不会等 hap-sign-tool 回一个错误码。
 
 ## 已验证与待验证
+
+2026-11-06（T2/T26）：主页面复用抽屉与独立 sheet 的宿主/手势/尺寸/关闭回调回归通过；TypeScript 通过；149 个套件 / 1867 个测试通过（完整测试仍需 `--forceExit`，旧测试存在 teardown / 异步句柄清理报警）；lint 0 errors、3 条既有 warnings。生产 Hermes、ArkTS/C++ 及 unsigned HAP 构建成功，并核对 HAP 中包含本次生成的 Hermes 字节码。未签名、未安装、未做鸿蒙真机观感与触摸验收。
 
 已验证：TypeScript；导航策略及真实导航容器的 push/pop、状态复用、原生 dismiss 同步与精简动效；Android debug APK；三端 JS 打包；鸿蒙 Hermes 字节码及 unsigned HAP（C++、ArkTS 均成功）。完整 Jest 套件需 --forceExit，仓库已有异步句柄未退出的问题未在本次扩展处理。
 
