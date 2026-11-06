@@ -1,30 +1,37 @@
-/** Home content is chosen once per JS runtime, shared by every native page root. */
+/** Time-aware home greetings and launch suggestions shared by native page roots. */
 import type { SessionSummary } from '../types';
 
-export const HOME_HEADLINES = [
-  '有想法，就开始。',
-  '今天，先做哪件事？',
-  '有个点子？说来听听。',
-  '下一件事，交给我。',
-  '从一句话开始。',
-  '想做什么？一起试试。',
-  '给想法一个开始。',
-  '这次，想做点什么？',
-  '把想法，往前推一步。',
-  '你说想法，我们开工。',
-  '小想法，也值得开始。',
-  '不妨，从这里开始。',
-  '想好了，就动手。',
-  '说说你想完成的事。',
-  '让手头的事，往前走。',
-  '今天，少忙一点。',
-  '把琐事，交给电脑。',
-  '有什么事，我来搭把手。',
-  '从一个小任务开始。',
-  '你的下一步，是什么？',
-] as const;
-export const HOME_HEADLINE =
-  HOME_HEADLINES[Math.floor(Math.random() * HOME_HEADLINES.length)];
+import { HOME_GREETINGS } from './task-home-copy';
+
+// Share random variants across native page roots; ordinary renders stay stable.
+const headlineVariant = Math.random();
+const subtitleVariant = Math.random();
+
+/** Resolve paired copy against the phone's local time, including overnight. */
+export function getHomeGreeting(now: number = Date.now()): {
+  headline: string;
+  subtitle: string;
+} {
+  const hour = new Date(now).getHours();
+  const period = HOME_GREETINGS.find(({ startHour, endHour }) =>
+    startHour < endHour
+      ? hour >= startHour && hour < endHour
+      : hour >= startHour || hour < endHour,
+  )!;
+  const greeting =
+    period.greetings[Math.floor(headlineVariant * period.greetings.length)];
+  return {
+    headline: greeting.headline,
+    subtitle:
+      greeting.subtitles[
+        Math.floor(subtitleVariant * greeting.subtitles.length)
+      ],
+  };
+}
+
+export function getHomeHeadline(now: number = Date.now()): string {
+  return getHomeGreeting(now).headline;
+}
 export const RECENT_TASK_WINDOW_MS = 3 * 60 * 60 * 1000;
 export const RECENT_TASK_LIMIT = 5;
 

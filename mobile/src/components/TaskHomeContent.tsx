@@ -10,7 +10,7 @@ import {
 } from 'react-native';
 import type { SessionStatus, SessionSummary } from '../types';
 import {
-  HOME_HEADLINE,
+  getHomeGreeting,
   LAUNCH_RECOMMENDATIONS,
   chooseHomeRecommendations,
   recentHomeTasks,
@@ -121,6 +121,7 @@ export function TaskHomeContent({
               recentRowHeight,
           ),
         );
+  const greeting = getHomeGreeting(now);
   const showRecent = availableRows >= 3;
   const visibleRecent = recent.slice(0, showRecent ? availableRows : 3);
   return (
@@ -141,9 +142,11 @@ export function TaskHomeContent({
             accessible={false}
           />
           <Text testID="new-task-headline" style={styles.title}>
-            {HOME_HEADLINE}
+            {greeting.headline}
           </Text>
-          <Text style={styles.subtitle}>你来描述，电脑来完成。</Text>
+          <Text testID="new-task-subtitle" style={styles.subtitle}>
+            {greeting.subtitle}
+          </Text>
         </Animated.View>
       </View>
       {recent.length ? (
@@ -328,7 +331,7 @@ const makeStyles = (theme: Theme) =>
       borderRadius: theme.radius.lg,
       marginBottom: theme.space.xs,
     },
-    title: { ...theme.typography.display, color: theme.color.text },
+    title: { ...theme.typography.title, color: theme.color.text },
     subtitle: { ...theme.typography.description, color: theme.color.textMuted },
     discovery: {
       marginTop: 'auto',

@@ -74,10 +74,10 @@ jest.mock('../src/store/devices', () => {
 });
 
 import ReactTestRenderer from 'react-test-renderer';
-import { StyleSheet, TextInput } from 'react-native';
+import { AppState, StyleSheet, TextInput } from 'react-native';
 import { makeTheme } from '../src/ui/theme';
 import { appName } from '../src/lib/app-name';
-import { HOME_HEADLINE } from '../src/lib/task-home';
+import { getHomeGreeting, getHomeHeadline } from '../src/lib/task-home';
 import { ScreenNav, ScreenTitle } from '../src/components/ScreenHeader';
 import { ActivityGlyph } from '../src/components/ActivityGlyph';
 import { TaskHomeContent } from '../src/components/TaskHomeContent';
@@ -474,10 +474,68 @@ describe('NewTaskScreen 基础渲染', () => {
     install();
     await render();
     const headline = tree!.root.findByProps({ testID: 'new-task-headline' }).props.children;
+    const subtitle = tree!.root.findByProps({ testID: 'new-task-subtitle' }).props.children;
     await ReactTestRenderer.act(async () => tree!.unmount());
     tree = null;
     await render();
     expect(tree!.root.findByProps({ testID: 'new-task-headline' }).props.children).toBe(headline);
+    expect(tree!.root.findByProps({ testID: 'new-task-subtitle' }).props.children).toBe(subtitle);
+  });
+  it('跨时段及回到前台时更新问候语，同一时段保持稳定', async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date(2026, 10, 6, 10, 59, 30));
+    const listener = jest.spyOn(AppState, 'addEventListener');
+    try {
+      await ReactTestRenderer.act(async () => {
+        tree = ReactTestRenderer.create(
+          <TaskHomeContent
+            machineId={MACHINE}
+            sessions={[]}
+            expanded={false}
+            hasDraft={false}
+            disabled={false}
+            onChoosePrompt={jest.fn()}
+            onOpenSession={jest.fn()}
+          />,
+        );
+      });
+      const headline = () =>
+        tree!.root.findByProps({ testID: 'new-task-headline' }).props.children;
+      const subtitle = () =>
+        tree!.root.findByProps({ testID: 'new-task-subtitle' }).props.children;
+      const morning = headline();
+      const morningSubtitle = subtitle();
+      expect(morningSubtitle).toBe(getHomeGreeting().subtitle);
+      expect(morning).toBe(getHomeHeadline());
+      await ReactTestRenderer.act(async () => {
+        jest.advanceTimersByTime(60_000);
+      });
+      expect(headline()).toBe(getHomeHeadline());
+      expect(headline()).not.toBe(morning);
+      const noon = headline();
+      const noonSubtitle = subtitle();
+      expect(noonSubtitle).toBe(getHomeGreeting().subtitle);
+      expect(noonSubtitle).not.toBe(morningSubtitle);
+      await ReactTestRenderer.act(async () => {
+        jest.advanceTimersByTime(60_000);
+      });
+      expect(headline()).toBe(noon);
+      expect(subtitle()).toBe(noonSubtitle);
+      await ReactTestRenderer.act(async () => {
+        jest.setSystemTime(new Date(2026, 10, 6, 18));
+        for (const [event, onStateChange] of listener.mock.calls) {
+          if (event === 'change') onStateChange('active');
+        }
+      });
+      expect(headline()).toBe(getHomeHeadline());
+      expect(headline()).not.toBe(noon);
+      expect(subtitle()).toBe(getHomeGreeting().subtitle);
+      expect(subtitle()).not.toBe(noonSubtitle);
+    } finally {
+      ReactTestRenderer.act(() => tree?.unmount());
+      tree = null;
+      jest.useRealTimers();
+    }
   });
   it('首页采用固定紧凑标题，保留返回与设备入口', async () => {
     const handlers = await render();
@@ -494,8 +552,8 @@ describe('NewTaskScreen 基础渲染', () => {
     expect(texts()).toEqual(
       expect.arrayContaining([
         appName(),
-        HOME_HEADLINE,
-        '你来描述，电脑来完成。',
+        getHomeHeadline(),
+        getHomeGreeting().subtitle,
       ]),
     );
     expect(texts().some(text => text.includes('权限模式：'))).toBe(false);
