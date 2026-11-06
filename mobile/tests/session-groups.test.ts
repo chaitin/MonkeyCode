@@ -3,7 +3,7 @@
  * [OUTPUT]: 覆盖按天分组的自然日边界、组顺序、组内排序、归档过滤与项目名提取。
  * [POS]: 任务列表分组的回归；边界错一天会让「今天」组吞掉昨天的任务。
  * [PROTOCOL]: 时间一律用「本机时区」构造再转 ISO，测试才能在任何时区跑通；
- *             改了分组规则要同步 src/screens/SessionsScreen.tsx 的行结构。
+ *             改了分组规则要同步 src/components/SessionRow.tsx 的行结构。
  */
 
 import {

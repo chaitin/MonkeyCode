@@ -1586,7 +1586,6 @@ export function ChatScreen({
               }
               modeControl={
                 <ModePicker
-                  variant="toggle"
                   modes={modes}
                   onSelect={next => {
                     selectMode(next).catch(() => undefined);

@@ -14,9 +14,35 @@ import { Icon } from '../ui/Icon';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 import type { Theme } from '../ui/theme';
 import { SettingsScope, SettingsButton } from '../ui/settings/controls';
-import type { TaskDrawerProps } from './TaskDrawer';
+import type { AuthSession } from '../types';
+export interface SidebarContentProps {
+  visible: boolean;
+  session: AuthSession;
+  machineId: string;
+  deviceLabel: string;
+  devicePlatform?: string;
+  deviceOnline: boolean;
+  deviceLoading?: boolean;
+  remoteAccessDisabled?: boolean;
+  activeSessionId?: string;
+  creating?: boolean;
+  createDisabled?: boolean;
+  createDisabledHint?: string;
+  busy?: boolean;
+  onClose(): void;
+  onProgressChange?(progress: number): void;
+  onOpenSession(sessionId: string, cwd: string, title?: string): void;
+  onCreate(): void;
+  onSettings(): void;
+  onProjects?: () => void;
+  onDevice(): void;
+  onManageAccounts?(): void;
+  onAccountSwitched?(session: AuthSession): void;
+  onArchive(): void;
+  onDelete(): void;
+}
 
-export type TaskSidebarProps = Omit<TaskDrawerProps, 'onClose'> & {
+export type TaskSidebarProps = Omit<SidebarContentProps, 'onClose'> & {
   onNavigate(action?: () => void): void;
   /** Main conversation paints loading before closing; Modal fallback selects first. */
   onSelectTask?(action: () => void): void;

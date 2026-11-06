@@ -16,11 +16,7 @@ import {
   Composer,
   WIDE_SCREEN_MIN_WIDTH,
 } from '../src/components/Composer';
-import {
-  ModePicker,
-  isDangerousMode,
-  trustLabel,
-} from '../src/components/ModePicker';
+import { ModePicker } from '../src/components/ModePicker';
 import type { SessionModes } from '../src/types';
 import { makeTheme } from '../src/ui/theme';
 
@@ -48,19 +44,6 @@ function host(tree: ReactTestRenderer.ReactTestRenderer, testID: string) {
 function styleOf(node: ReactTestRenderer.ReactTestInstance) {
   return StyleSheet.flatten(node.props.style) as Record<string, unknown>;
 }
-
-describe('信任等级', () => {
-  it('免审批是唯一一档「完全信任」，其余都算部分信任', () => {
-    expect(trustLabel('bypassPermissions')).toEqual({
-      label: '完全信任',
-      dangerous: true,
-    });
-    for (const id of ['auto', 'default', 'plan', 'unknown-mode']) {
-      expect(trustLabel(id)).toEqual({ label: '部分信任', dangerous: false });
-      expect(isDangerousMode(id)).toBe(false);
-    }
-  });
-});
 
 describe('浮动输入卡片', () => {
   it('离线只淡化内容，不对卡片整组设置透明度', async () => {
@@ -300,11 +283,7 @@ describe('权限模式控件', () => {
 
   it('toggle 的安全档写「自动审批」，不是裸「自动」', async () => {
     const tree = await render(
-      <ModePicker
-        variant="toggle"
-        modes={modes('default')}
-        onSelect={jest.fn()}
-      />,
+      <ModePicker modes={modes('default')} onSelect={jest.fn()} />,
     );
     const labels = tree.root
       .findAllByType('Text' as never)
@@ -312,98 +291,5 @@ describe('权限模式控件', () => {
       .filter((value): value is string => typeof value === 'string');
     expect(labels).toContain('自动审批');
     await ReactTestRenderer.act(async () => tree.unmount());
-  });
-
-  it('trust 形态显示部分信任 / 完全信任，而不是服务端模式名', async () => {
-    const partial = await render(
-      <ModePicker
-        variant="trust"
-        modes={modes('default')}
-        onSelect={jest.fn()}
-      />,
-    );
-    const label = (tree: ReactTestRenderer.ReactTestRenderer) =>
-      tree.root
-        .findAllByType('Text' as never)
-        .map(node => node.props.children)
-        .filter((value): value is string => typeof value === 'string');
-    expect(label(partial)).toContain('部分信任');
-
-    const full = await render(
-      <ModePicker
-        variant="trust"
-        modes={modes('bypassPermissions')}
-        onSelect={jest.fn()}
-      />,
-    );
-    expect(label(full)).toContain('完全信任');
-  });
-
-  it('完全信任用警示色标出，普通档不铺底色', async () => {
-    const partial = await render(
-      <ModePicker
-        variant="trust"
-        modes={modes('default')}
-        onSelect={jest.fn()}
-      />,
-    );
-    const full = await render(
-      <ModePicker
-        variant="trust"
-        modes={modes('bypassPermissions')}
-        onSelect={jest.fn()}
-      />,
-    );
-    /** Pressable 的 style 是函数：先按未按下态求值，才能拿到真正的样式 */
-    const trigger = (tree: ReactTestRenderer.ReactTestRenderer) => {
-      const node = tree.root.find(
-        item =>
-          item.props.testID === 'mode-picker-trigger' &&
-          typeof item.props.style === 'function',
-      );
-      return StyleSheet.flatten(node.props.style({ pressed: false })) as Record<
-        string,
-        unknown
-      >;
-    };
-    expect(trigger(partial).backgroundColor).toBeUndefined();
-    expect(trigger(full).backgroundColor).toBeTruthy();
-  });
-
-  it('点开弹层仍列出全部模式，并标出各自属于哪一档信任', async () => {
-    const tree = await render(
-      <ModePicker
-        variant="trust"
-        modes={modes('default')}
-        onSelect={jest.fn()}
-      />,
-    );
-    await ReactTestRenderer.act(async () => {
-      tree.root
-        .find(
-          node =>
-            node.props.testID === 'mode-picker-trigger' &&
-            typeof node.props.onPress === 'function',
-        )
-        .props.onPress();
-    });
-    const items = tree.root.findAll(
-      node =>
-        typeof node.props.testID === 'string' &&
-        node.props.testID.startsWith('mode-picker-item-'),
-    );
-    expect(items.map(node => node.props.testID)).toEqual(
-      expect.arrayContaining([
-        'mode-picker-item-default',
-        'mode-picker-item-plan',
-        'mode-picker-item-bypassPermissions',
-      ]),
-    );
-    const texts = tree.root
-      .findAllByType('Text' as never)
-      .map(node => node.props.children)
-      .filter((value): value is string => typeof value === 'string');
-    expect(texts).toContain('部分信任');
-    expect(texts).toContain('完全信任');
   });
 });

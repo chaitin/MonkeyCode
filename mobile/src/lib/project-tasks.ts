@@ -63,7 +63,7 @@ export interface ProjectTaskStats {
 /**
  * 统计项目任务。
  *
- * 状态归类与任务列表同一套口径（见 SessionsScreen 的 STATUS_TEXT）：
+ * 状态归类与任务列表同一套口径（见 SessionRow 的 STATUS_TEXT）：
  * running 算进行中；idle / created 算已完成（没在跑）；interrupted / error 算已中断。
  * 「等待输入」不属于项目统计的四档，归到进行中——它还在等用户，不算结束。
  */

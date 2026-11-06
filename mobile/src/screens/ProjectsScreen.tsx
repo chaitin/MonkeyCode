@@ -32,7 +32,7 @@ import {
 import type { SessionSummary } from '../types';
 import { useSessions } from '../store/sessions';
 import { useProjects } from '../store/projects';
-import { SessionRow, sessionTitle } from './SessionsScreen';
+import { SessionRow, sessionTitle } from '../components/SessionRow';
 import { tabScrollY, registerTabScrollToTop } from '../ui/home-scroll';
 import { Icon } from '../ui/Icon';
 import { dockInset, type Theme } from '../ui/theme';

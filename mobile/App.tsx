@@ -65,7 +65,6 @@ import {
   pickOfflineMachine,
   type DeviceEntryState,
 } from './src/lib/device-entry';
-import { AccountMenu } from './src/components/AccountMenu';
 import { setModelSource } from './src/store/models';
 import { tabScrollY } from './src/ui/home-scroll';
 import { createNewProject } from './src/store/projects';
@@ -385,7 +384,6 @@ function AppShell({
   const startupRouted = useRef(false);
   const [session, setSession] = useState<AuthSession | null>(null);
   const [splash, setSplash] = useState<'on' | 'leaving' | 'off'>('on');
-  const [accountMenu, setAccountMenu] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [taskFormKey, setTaskFormKey] = useState(0);
   const openTasks = useCallback(() => {
@@ -1582,15 +1580,6 @@ function AppShell({
       {harmonyNativeNavigation ? navigator : renderDrawer(navigator)}
 
       {/* 绝对定位以父级的内容盒为基准，根容器已经让出底部空间，这里贴 0 即可 */}
-
-      {session ? (
-        <AccountMenu
-          visible={accountMenu}
-          onClose={() => setAccountMenu(false)}
-          onSwitched={onAccountSwitched}
-          onManageAccounts={openAccountManagement}
-        />
-      ) : null}
 
       {/*
         新回复提示（T22）：气泡带「查看」，点了直接进那个会话。

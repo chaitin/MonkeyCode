@@ -35,7 +35,7 @@ import { Icon } from '../ui/Icon';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 import type { Theme } from '../ui/theme';
 import type { SessionSummary } from '../types';
-import { sessionTitle, STATUS_TEXT } from '../screens/SessionsScreen';
+import { sessionTitle, STATUS_TEXT } from './SessionRow';
 
 export function DrawerTasks({
   machineId,

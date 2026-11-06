@@ -45,7 +45,7 @@ export interface ComposerProps {
   blockedHint?: string;
   /** 工具条里的模型控件（现有 ModelPicker，自带弹层） */
   modelControl?: ReactNode;
-  /** 工具条里的权限模式控件（现有 ModePicker，自带弹层） */
+  /** 工具条里的权限模式控件（ModePicker 两档开关） */
   modeControl?: ReactNode;
   /** 输入框上方的附件缩略图条 */
   attachments?: ReactNode;
