@@ -30,6 +30,9 @@ import { Icon } from '../ui/Icon';
 import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 import { showToast } from '../ui/toast';
+import { createLogger, describeError } from '../lib/log';
+
+const log = createLogger('role-config');
 
 export interface RoleConfigScreenProps {
   onBack(): void;
@@ -114,7 +117,9 @@ function RoleEditor({
       const picked = await pickImage();
       if (!picked) return;
       onChange({ ...role, avatarUri: picked.uri });
-    } catch {
+    } catch (error) {
+      // 以前这里是空 catch：鸿蒙上选完图失败只剩一句提示，日志里查不到原因。
+      log.warn('选择头像失败', describeError(error));
       showToast('选图失败，重试一次');
     } finally {
       setPicking(false);
