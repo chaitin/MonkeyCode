@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 ACP 问答类型、共享 UI 控件、国际化与错误文案。
+ * [OUTPUT]: 提供 QuestionCard、问答展示类型、选项样式与 InteractionReadStatus。
+ * [POS]: 会话与设计确认共用的逐题问答控件；调用方负责保存，app/styles.css 提供卡片布局。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
