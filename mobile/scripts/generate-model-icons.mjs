@@ -4,19 +4,19 @@
  * [OUTPUT]: src/assets/models/ 下的 <brand>.png / <brand>-dark.png 与 index.ts。
  * [POS]: 模型品牌图标的一次性生成脚本；产物随代码提交，App 运行时不依赖本脚本。
  * [PROTOCOL]: 增删品牌改下面的 ICONS 再 `pnpm icons:models`；键名必须与
- *             src/lib/model-brand.ts 的规则表对齐。桌面仓默认取同级目录
- *             ../monkeyai-desktop，可用 MODEL_ICONS_DESKTOP 覆盖。
+ *             src/lib/model-brand.ts 的规则表对齐。默认从当前工作区 apps/web
+ *             解析依赖，可用 MODEL_ICONS_DESKTOP 覆盖；--brand kimi 可只重生成一个品牌。
  *
- * 为什么不引 react-native-svg / 图标组件库：
- * 项目原则是不引图标库（见 src/ui/Icon.tsx）。这里把品牌 logo 光栅化成 PNG，
- * 由 Metro 按 `require('./x.png')` 打进包里，运行时零新增依赖。
+ * 品牌 logo 在构建期光栅化成 PNG，由 Metro 按 `require('./x.png')` 打进包里，
+ * App 运行时不需要上游图标包或图像生成依赖；通用操作图标另由 src/ui/Icon.tsx 管理。
  *
  * 深色版：保留原 alpha，把所有像素的 RGB 换成 #ffffff。OpenAI / Meta 这类
  * 深色 logo 直接放在深色底上会消失，白色剪影则处处可读。
+ * Kimi 彩色源为白色字标，浅色版先将白色路径转为黑色，保留蓝色圆点。
  *
  * 用法：
- *   pnpm icons:models
- * 需要桌面仓已安装依赖（sharp 与图标包都在那边）。
+ *   pnpm icons:models [--brand kimi]
+ * 需要工作区或 MODEL_ICONS_DESKTOP 指定目录已安装 sharp 与图标包。
  */
 
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
@@ -47,6 +47,11 @@ const ICONS = {
   yi: 'yi-color',
   zhipu: 'zhipu-color',
 };
+const brandIndex = process.argv.indexOf('--brand');
+const selectedBrand = brandIndex === -1 ? undefined : process.argv[brandIndex + 1];
+if (brandIndex !== -1 && !Object.hasOwn(ICONS, selectedBrand ?? '')) {
+  throw new Error(`未知品牌：${selectedBrand ?? '缺少 --brand 参数'}`);
+}
 
 /** 列表方块 40dp，3 倍图留余量。 */
 const SIZE = 144;
@@ -100,16 +105,21 @@ async function toDark(png) {
 
 const changes = [];
 for (const [brand, file] of Object.entries(ICONS)) {
+  if (selectedBrand && brand !== selectedBrand) continue;
   const svgPath = join(iconsDir, `${file}.svg`);
   if (!existsSync(svgPath)) {
     throw new Error(`找不到图标 ${file}.svg（品牌 ${brand}）`);
   }
-  const svg = readFileSync(svgPath);
-  if (/<script|javascript:/i.test(svg.toString('utf8'))) {
+  const source = readFileSync(svgPath, 'utf8');
+  if (/<script|javascript:/i.test(source)) {
     throw new Error(`拒绝栅格化带脚本的 SVG：${file}.svg`);
   }
+  // The upstream Kimi mark assumes a dark canvas; only recolor its white letter paths.
+  const svg = brand === 'kimi'
+    ? source.replace(/\bfill=(['"])#fff(?:fff)?\1/gi, 'fill="#000"')
+    : source;
 
-  const colored = await sharp(svg, { density: DENSITY })
+  const colored = await sharp(Buffer.from(svg), { density: DENSITY })
     .resize(SIZE, SIZE, {
       fit: 'contain',
       background: { r: 0, g: 0, b: 0, alpha: 0 },
@@ -131,12 +141,12 @@ const brands = Object.keys(ICONS).sort();
 const lines = [
   '/**',
   ' * [INPUT]: 依赖同目录下的品牌 PNG（由 scripts/generate-model-icons.mjs 生成）。',
-  ' * [OUTPUT]: 品牌键 → 图片资源。MODEL_ICONS 是彩色原版，MODEL_ICONS_DARK 是白色剪影。',
+  ' * [OUTPUT]: 品牌键 → 图片资源。MODEL_ICONS 是浅色主题配色，MODEL_ICONS_DARK 是白色剪影。',
   ' * [POS]: 模型行首图标的静态资源清单；App 运行时只读这里，不感知上游图标包。',
   ` * [PROTOCOL]: 图标来自 @lobehub/icons-static-svg@${version}（MIT），\`pnpm icons:models\` 重新生成，不要手改。`,
   ' */',
   '',
-  '/** 彩色原版（浅色主题）。Metro 只认字面量 require，不能拼路径。 */',
+  '/** 浅色主题配色。Metro 只认字面量 require，不能拼路径。 */',
   'export const MODEL_ICONS = {',
   ...brands.map(brand => `  ${brand}: require('./${brand}.png'),`),
   '} as const;',

@@ -6,7 +6,8 @@
  * [PROTOCOL]: 缓存只读不写回服务端。所有键的第一个参数是 **scope**，
  *             由 devices.archiveScopeFor(machineId) 算出（`server#user#machine`）——
  *             三者缺一都会串数据，见该函数的注释。
- *             容量靠 MAX_CHATS / MAX_MESSAGES 两条上限控制，见 tests/archive.test.ts。
+ *             启动预取每个会话最近 30 条；手动加载的完整页保留在本地，不截断游标边界。
+ *             同一作用域写入串行化；后台快照通过 savedAt 比较避免覆盖前台更新。
  *             对话正文连同两端游标一起落盘：打开会话时先铺这份内容，
  *             再用 newerCursor 只拉之后的新消息，不必重传首页。
  */
@@ -20,12 +21,6 @@ const log = createLogger('archive');
 
 /** 缓存格式版本。格式变化时改它，旧缓存读不出来会被忽略并覆盖。 */
 export const ARCHIVE_VERSION = 2;
-
-/** 每台设备最多缓存多少个会话的对话正文。 */
-export const MAX_CHATS = 15;
-
-/** 单个会话最多缓存多少条消息（从最新往前留）。 */
-export const MAX_MESSAGES = 120;
 
 const SESSIONS_PREFIX = 'archive.sessions.';
 const CHAT_PREFIX = 'archive.chat.';
@@ -81,24 +76,24 @@ export interface ChatArchiveView extends ChatArchive {
   savedAt: number;
 }
 
-/**
- * 只保留最新的 limit 条。
- *
- * 消息按时间正序存放（旧 → 新），所以截断要砍头部：
- * 用户重新打开会话时看到的是最后几轮，而不是最早的几轮。
- */
-export function trimMessages(
-  messages: ChatMessage[],
-  limit = MAX_MESSAGES,
-): ChatMessage[] {
-  if (messages.length <= limit) return messages;
-  return messages.slice(messages.length - limit);
+/** 把会话 id 提到索引最前；每个会话都应有可离线读取的缓存。 */
+export function touchIndex(index: string[], sessionId: string): string[] {
+  const next = [sessionId, ...index.filter(id => id !== sessionId)];
+  return next;
 }
 
-/** 把会话 id 提到索引最前，并按上限裁剪。 */
-export function touchIndex(index: string[], sessionId: string, limit = MAX_CHATS): string[] {
-  const next = [sessionId, ...index.filter(id => id !== sessionId)];
-  return next.slice(0, limit);
+const writes = new Map<string, Promise<void>>();
+function serialize(
+  scope: string,
+  operation: () => Promise<void>,
+): Promise<void> {
+  const pending = (writes.get(scope) ?? Promise.resolve())
+    .catch(() => undefined)
+    .then(operation);
+  writes.set(scope, pending);
+  return pending.finally(() => {
+    if (writes.get(scope) === pending) writes.delete(scope);
+  });
 }
 
 function parse<T>(raw: string | null): T | null {
@@ -124,10 +119,14 @@ function parseEnvelope<T>(raw: string | null): Envelope<T> | null {
   }
 }
 
-async function write<T>(key: string, data: T): Promise<void> {
+async function write<T>(
+  key: string,
+  data: T,
+  savedAt = Date.now(),
+): Promise<void> {
   const envelope: Envelope<T> = {
     version: ARCHIVE_VERSION,
-    savedAt: Date.now(),
+    savedAt,
     data,
   };
   try {
@@ -144,7 +143,9 @@ export async function loadSessions(
 ): Promise<SessionSummary[] | null> {
   if (!scope) return null;
   try {
-    const data = parse<SessionSummary[]>(await AsyncStorage.getItem(sessionsKey(scope)));
+    const data = parse<SessionSummary[]>(
+      await AsyncStorage.getItem(sessionsKey(scope)),
+    );
     if (!Array.isArray(data)) return null;
     // 只保留形状完整的条目：旧版本写下的脏数据不该让列表页崩掉
     return data.filter(
@@ -182,9 +183,14 @@ export async function loadChat(
     const data = envelope.data;
     return {
       messages: data.messages,
-      toolCalls: data.toolCalls && typeof data.toolCalls === 'object' ? data.toolCalls : {},
-      newerCursor: typeof data.newerCursor === 'string' ? data.newerCursor : null,
-      olderCursor: typeof data.olderCursor === 'string' ? data.olderCursor : null,
+      toolCalls:
+        data.toolCalls && typeof data.toolCalls === 'object'
+          ? data.toolCalls
+          : {},
+      newerCursor:
+        typeof data.newerCursor === 'string' ? data.newerCursor : null,
+      olderCursor:
+        typeof data.olderCursor === 'string' ? data.olderCursor : null,
       completedAt:
         typeof data.completedAt === 'number' && data.completedAt > 0
           ? data.completedAt
@@ -199,10 +205,8 @@ export async function loadChat(
 /**
  * 存一份对话正文，并维护该设备的会话索引。
  *
- * 索引用来在超出 MAX_CHATS 时淘汰最久没打开的那个会话，
- * 而不是让缓存无限增长把 AsyncStorage 塞满。
- *
  * 游标一起落盘：下次打开先用这里的内容铺屏，再从这个位置往后拉增量。
+ * 必须保留完整页，裁掉消息却保留原 olderCursor 会跳过未显示的历史。
  */
 export async function saveChat(
   scope: string | null,
@@ -210,51 +214,59 @@ export async function saveChat(
   messages: ChatMessage[],
   toolCalls: Record<string, ToolCallDetail>,
   cursors: ChatCursors = { newerCursor: null, olderCursor: null },
+  options?: { expectedSavedAt: number | null; canWrite(): boolean },
 ): Promise<void> {
   if (!scope || !sessionId) return;
-
-  await write(chatKey(scope, sessionId), {
-    messages: trimMessages(messages),
-    toolCalls,
-    newerCursor: cursors.newerCursor,
-    olderCursor: cursors.olderCursor,
-    ...(cursors.completedAt ? { completedAt: cursors.completedAt } : {}),
-  } satisfies ChatArchive);
-
-  let index: string[] = [];
-  try {
-    const raw = parse<string[]>(await AsyncStorage.getItem(indexKey(scope)));
-    if (Array.isArray(raw)) index = raw.filter(id => typeof id === 'string');
-  } catch {
-    index = [];
-  }
-
-  const next = touchIndex(index, sessionId);
-  const evicted = index.filter(id => !next.includes(id));
-  await write(indexKey(scope), next);
-
-  // 被挤出索引的会话正文一起删掉，否则索引与数据会不一致
-  if (evicted.length > 0) {
-    await AsyncStorage.removeMany(evicted.map(id => chatKey(scope, id))).catch(
-      () => undefined,
+  return serialize(scope, async () => {
+    if (options && !options.canWrite()) return;
+    const previous = await loadChat(scope, sessionId);
+    if (
+      options &&
+      ((previous?.savedAt ?? null) !== options.expectedSavedAt ||
+        !options.canWrite())
+    )
+      return;
+    await write(
+      chatKey(scope, sessionId),
+      {
+        messages,
+        toolCalls,
+        newerCursor: cursors.newerCursor,
+        olderCursor: cursors.olderCursor,
+        ...(cursors.completedAt ? { completedAt: cursors.completedAt } : {}),
+      } satisfies ChatArchive,
+      Math.max(Date.now(), (previous?.savedAt ?? 0) + 1),
     );
-  }
+
+    let index: string[] = [];
+    try {
+      const raw = parse<string[]>(await AsyncStorage.getItem(indexKey(scope)));
+      if (Array.isArray(raw)) index = raw.filter(id => typeof id === 'string');
+    } catch {
+      index = [];
+    }
+
+    const next = touchIndex(index, sessionId);
+    await write(indexKey(scope), next);
+  });
 }
 
 /** 清掉某个作用域的全部缓存（退出登录、账号切换时用）。 */
 export async function clearScope(scope: string | null): Promise<void> {
   if (!scope) return;
-  try {
-    const raw = parse<string[]>(await AsyncStorage.getItem(indexKey(scope)));
-    const ids = Array.isArray(raw) ? raw : [];
-    await AsyncStorage.removeMany([
-      sessionsKey(scope),
-      indexKey(scope),
-      ...ids.map(id => chatKey(scope, id)),
-    ]);
-  } catch {
-    // 清缓存失败无害：键里带 server#user#machine，换哪个都不会读到
-  }
+  return serialize(scope, async () => {
+    try {
+      const raw = parse<string[]>(await AsyncStorage.getItem(indexKey(scope)));
+      const ids = Array.isArray(raw) ? raw : [];
+      await AsyncStorage.removeMany([
+        sessionsKey(scope),
+        indexKey(scope),
+        ...ids.map(id => chatKey(scope, id)),
+      ]);
+    } catch {
+      // 清缓存失败无害：键里带 server#user#machine，换哪个都不会读到
+    }
+  });
 }
 
 /** 测试用：清掉某个作用域的缓存并忽略错误。 */

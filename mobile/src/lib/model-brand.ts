@@ -21,7 +21,7 @@ export const MODEL_BRANDS: readonly {
     name: 'OpenAI',
   },
   { pattern: /grok|\bxai\b/i, key: 'grok', name: 'Grok' },
-  { pattern: /kimi|moonshot/i, key: 'kimi', name: 'Kimi' },
+  { pattern: /kimi|moonshot|\bk[23]\.\d\b/i, key: 'kimi', name: 'Kimi' },
   { pattern: /qwen|qwq|tongyi/i, key: 'qwen', name: 'Qwen' },
   { pattern: /minimax|\babab\b/i, key: 'minimax', name: 'MiniMax' },
   { pattern: /glm|zhipu|chatglm/i, key: 'zhipu', name: 'GLM' },
@@ -45,7 +45,9 @@ export const MODEL_BRANDS: readonly {
  * 传上游型号而不是显示名：显示名是用户自己起的（「我的 GPT」「Deepseek Flash 直连」），
  * 只有上游型号才可靠地指向厂商。认不出返回 null，由调用方退回首字母方块。
  */
-export function modelBrand(text: string | undefined | null): ModelBrandKey | null {
+export function modelBrand(
+  text: string | undefined | null,
+): ModelBrandKey | null {
   if (!text) return null;
   const match = MODEL_BRANDS.find(brand => brand.pattern.test(text));
   return match ? match.key : null;

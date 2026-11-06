@@ -13,14 +13,15 @@ jest.mock('../src/store/chat', () => ({
   }),
 }));
 
-test('Composer 容器带 flexShrink:0', () => {
+test('Composer 容器带 flexShrink:0', async () => {
   const { Composer } = require('../src/components/Composer');
   let tree: any;
-  ReactTestRenderer.act(() => {
+  await ReactTestRenderer.act(async () => {
     tree = ReactTestRenderer.create(<SettingsScope><Composer sending={false} onSend={() => {}} onCancel={() => {}} /></SettingsScope>);
   });
   const host = tree.root.find((n: any) => n.props.testID === 'chat-composer' && typeof n.type === 'string');
   const flat = Array.isArray(host.props.style) ? Object.assign({}, ...host.props.style.flat()) : host.props.style;
   console.log('composer style:', JSON.stringify(flat));
   expect(flat.flexShrink).toBe(0);
+  await ReactTestRenderer.act(async () => tree.unmount());
 });

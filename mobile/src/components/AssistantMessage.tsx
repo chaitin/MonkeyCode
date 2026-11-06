@@ -26,10 +26,6 @@ import {
   useProcessGroup,
   useProcessBulkClosing,
 } from '../ui/process-disclosure';
-import {
-  ThinkingActivity,
-  type ThinkingActivityProps,
-} from './ThinkingActivity';
 import { HapticPressable } from '../ui/HapticPressable';
 
 import { type Theme } from '../ui/theme';
@@ -583,11 +579,6 @@ export interface AssistantMessageProps {
   collapseIntermediate?: boolean;
   /** All responses after the current user message wait for the turn to finish before showing copy. */
   turnRunning?: boolean;
-  activity?: Pick<
-    ThinkingActivityProps,
-    'clientStartedAt' | 'attention' | 'compacting'
-  >;
-  hideActivity?: boolean;
   /*
     模型短名与 token 用量已不再展示，但调用方仍在传：保留这两个可选字段
     只为不在本次改动里牵动 ChatScreen 的入参，界面不再读取它们。
@@ -609,8 +600,6 @@ export function AssistantMessage({
   turnRunning = Boolean(
     message.streaming && !message.endedAt && !collapseIntermediate,
   ),
-  activity,
-  hideActivity = false,
   role,
   resolveLink,
 }: AssistantMessageProps): React.JSX.Element | null {
@@ -729,19 +718,6 @@ export function AssistantMessage({
       ) : (
         transcript
       )}
-
-      {message.streaming &&
-      !message.endedAt &&
-      !collapseIntermediate &&
-      !hideActivity ? (
-        <MessageFlow>
-          <ThinkingActivity
-            message={message}
-            toolCalls={toolCalls}
-            {...activity}
-          />
-        </MessageFlow>
-      ) : null}
 
       {!turnRunning ? (
         <MessageFlow>

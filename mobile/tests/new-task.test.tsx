@@ -79,6 +79,8 @@ import { makeTheme } from '../src/ui/theme';
 import { appName } from '../src/lib/app-name';
 import { HOME_HEADLINE } from '../src/lib/task-home';
 import { ScreenNav, ScreenTitle } from '../src/components/ScreenHeader';
+import { ActivityGlyph } from '../src/components/ActivityGlyph';
+import { TaskHomeContent } from '../src/components/TaskHomeContent';
 
 import { ModelService } from '../src/session/models';
 import { SessionWriter } from '../src/session/writer';
@@ -308,6 +310,8 @@ async function render(
 
 beforeEach(() => {
   resetSessionsForTests();
+  // Entry-point tests that do not override install() still must never use a real runtime.
+  install();
   (showToast as jest.Mock).mockClear();
 });
 
@@ -360,9 +364,72 @@ describe('NewTaskScreen 基础渲染', () => {
     const input = byTestId('new-task-description').find(node => typeof node.props.onFocus === 'function')!;
     await ReactTestRenderer.act(async () => input.props.onFocus({ nativeEvent: {} }));
     expect(byTestId('new-task-recent').length).toBeGreaterThan(0);
+    expect(pressable('new-task-recent-existing-task').findAllByType(ActivityGlyph)).toHaveLength(1);
     await ReactTestRenderer.act(async () => pressable('new-task-recent-existing-task').props.onPress());
     expect(handlers.onOpenSession).toHaveBeenCalledWith('existing-task', '/existing', '已有任务');
     expect(handlers.onDraftChange).not.toHaveBeenCalled();
+    expect(calls.some(call => call.method === 'session/new')).toBe(false);
+  });
+
+  it('空间不足时整块隐藏近期任务，键盘收起或内容尺寸变小后恢复（T25）', async () => {
+    install(false, Array.from({ length: 5 }, (_, index) => ({
+      sessionId: `recent-${index}`,
+      cwd: '/work',
+      title: `任务 ${index}`,
+      status: index === 0 ? 'running' : 'idle',
+      updatedAt: new Date().toISOString(),
+      isDefaultWorkspace: false,
+    })));
+    await render();
+    const layout = async (testID: string, height: number) => {
+      await ReactTestRenderer.act(async () => {
+        byTestId(testID).find(node => typeof node.props.onLayout === 'function')!
+          .props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 390, height } } });
+      });
+    };
+    await layout('new-task-welcome-viewport', 900);
+    await layout('new-task-brand-content', 130);
+    await layout('new-task-recent-heading', 20);
+    await layout('new-task-recent-recent-0', 58);
+    const input = byTestId('new-task-description').find(node => typeof node.props.onFocus === 'function')!;
+    await ReactTestRenderer.act(async () => {
+      input.props.onChangeText('保留正在编辑的草稿');
+      input.props.onFocus({ nativeEvent: {} });
+    });
+    expect(byTestId('new-task-recent').length).toBeGreaterThan(0);
+    expect(pressable('new-task-recent-recent-0').findByType(ActivityGlyph).props.active).toBe(true);
+    expect(pressable('new-task-recent-recent-1').findAllByType(ActivityGlyph)).toHaveLength(0);
+
+    await layout('new-task-welcome-viewport', 220);
+    expect(byTestId('new-task-recent')).toHaveLength(0);
+    const hidden = byTestId('new-task-recent-hidden')[0];
+    expect(StyleSheet.flatten(hidden.props.style)).toEqual(expect.objectContaining({ height: 0, overflow: 'hidden' }));
+    expect(hidden.props.pointerEvents).toBe('none');
+    expect(hidden.props.accessibilityElementsHidden).toBe(true);
+    expect(hidden.props.importantForAccessibility).toBe('no-hide-descendants');
+    expect(pressable('new-task-recent-recent-0').findByType(ActivityGlyph).props.active).toBe(false);
+    expect(byTestId('new-task-recommendations')).toHaveLength(0);
+    expect(byTestId('new-task-description')[0].props.value).toBe('保留正在编辑的草稿');
+
+    await layout('new-task-welcome-viewport', 900);
+    expect(byTestId('new-task-recent').length).toBeGreaterThan(0);
+    const topInset = 900 - tree!.root.findByType(TaskHomeContent).props.availableHeight;
+    await layout('new-task-welcome-viewport', 430 + topInset);
+    expect(byTestId('new-task-recent').length).toBeGreaterThan(0);
+    expect(byTestId('new-task-recent-recent-2').length).toBeGreaterThan(0);
+    expect(byTestId('new-task-recent-recent-3')).toHaveLength(0);
+    await layout('new-task-welcome-viewport', 419 + topInset);
+    expect(byTestId('new-task-recent')).toHaveLength(0);
+    // Natural content measurements keep updating while hidden (font/width changes).
+    await layout('new-task-welcome-viewport', 900);
+    await layout('new-task-recent-recent-0', 300);
+    expect(byTestId('new-task-recent')).toHaveLength(0);
+    await layout('new-task-recent-recent-0', 58);
+    expect(byTestId('new-task-recent').length).toBeGreaterThan(0);
+    await layout('new-task-brand-content', 700);
+    expect(byTestId('new-task-recent')).toHaveLength(0);
+    await layout('new-task-brand-content', 130);
+    expect(byTestId('new-task-recent').length).toBeGreaterThan(0);
     expect(calls.some(call => call.method === 'session/new')).toBe(false);
   });
 
@@ -380,15 +447,13 @@ describe('NewTaskScreen 基础渲染', () => {
     expect(calls.some(call => call.method === 'session/new')).toBe(false);
   });
 
-  it('从对话页返回时显示「回到 … 任务」胶囊，点它进原会话（T13）', async () => {
+  it('从对话页返回时显示带任务名的胶囊，点它进原会话（T13）', async () => {
     install();
     const handlers = await render({
       resumeTask: { sessionId: 'task-7', cwd: '/repo', title: '整理周报' },
     });
     const pill = pressable('new-task-resume');
-    expect(
-      tree!.root.findAllByProps({ children: '回到「整理周报」任务' }).length,
-    ).toBeGreaterThan(0);
+    expect(pill.props.accessibilityLabel).toBe('回到 "整理周报"');
     await ReactTestRenderer.act(async () => pill.props.onPress());
     expect(handlers.onOpenSession).toHaveBeenCalledWith(
       'task-7',

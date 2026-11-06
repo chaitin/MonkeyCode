@@ -1,6 +1,6 @@
 /**
  * [INPUT]: Stable process IDs for a task and native message-cell measurements.
- * [OUTPUT]: Latest-group expansion, delayed folding, bulk folding and scroll anchors.
+ * [OUTPUT]: Latest-group and visit-entry expansion, delayed folding, bulk folding and scroll anchors.
  * [POS]: Task-local disclosure state; timers never redraw the transcript itself.
  * [PROTOCOL]: See docs/UI-COMPOSITION.md, conversation turns and execution cards.
  */
@@ -21,13 +21,14 @@ export class ProcessDisclosure {
   constructor(readonly scope = '') {}
   private groups = new Set<string>();
   private references = new Map<string, ProcessGroupRef>();
-  private active = new Set<string>();
+  private eligible = new Set<string>();
   private latest: string | undefined;
   private focused: string | undefined;
   private open = new Set<string>();
   private timers = new Map<string, ReturnType<typeof setTimeout>>();
   private listeners = new Set<() => void>();
   private bulk = false;
+  private revealOnEntry = false;
   readonly layouts = new Map<string, MessageLayout>();
   private layoutListeners = new Set<() => void>();
 
@@ -49,46 +50,68 @@ export class ProcessDisclosure {
     this.timers.delete(id);
   }
 
-  sync(groups: ProcessGroupRef[], activeIds: string[]) {
+  /** Consume once eligible groups have arrived; repeated snapshots preserve subsequent manual choices. */
+  enter() {
+    this.revealOnEntry = true;
+  }
+
+  private reveal(id: string): boolean {
+    this.focused = id;
+    let changed = false;
+    let current: string | undefined = id;
+    while (current) {
+      if (!this.open.has(current)) {
+        this.open.add(current);
+        changed = true;
+      }
+      this.cancel(current);
+      current = this.references.get(current)?.parentId;
+    }
+    return changed;
+  }
+
+  /** Eligible IDs drive disclosure only: running turns and abnormal stops may expand. */
+  sync(groups: ProcessGroupRef[], eligibleIds: string[]) {
     const references = new Map(groups.map(group => [group.id, group]));
     const nextGroups = new Set(groups.map(group => group.id));
-    const nextActive = new Set(activeIds);
-    activeIds.forEach(id => {
+    const nextEligible = new Set(eligibleIds);
+    eligibleIds.forEach(id => {
       let parent = references.get(id)?.parentId;
       while (parent) {
-        nextActive.add(parent);
+        nextEligible.add(parent);
         parent = references.get(parent)?.parentId;
       }
     });
     let changed = false;
     for (const id of this.open) {
-      if (!nextGroups.has(id) || (this.active.has(id) && !nextActive.has(id))) {
+      if (
+        !nextGroups.has(id) ||
+        (this.eligible.has(id) && !nextEligible.has(id))
+      ) {
         this.open.delete(id);
         changed = true;
       }
     }
     for (const id of this.timers.keys())
-      if (!nextGroups.has(id) || !nextActive.has(id)) this.cancel(id);
+      if (!nextGroups.has(id) || !nextEligible.has(id)) this.cancel(id);
     this.groups = nextGroups;
     this.references = references;
-    this.active = nextActive;
-    const latest = activeIds.at(-1);
-    if (latest && latest !== this.latest && !this.bulk) {
-      this.focused = latest;
-      this.open.add(latest);
-      let parent = references.get(latest)?.parentId;
-      while (parent) {
-        this.open.add(parent);
-        parent = references.get(parent)?.parentId;
-      }
-      this.cancel(latest);
-      changed = true;
+    this.eligible = nextEligible;
+    const latest = eligibleIds.at(-1);
+    if (
+      latest &&
+      (latest !== this.latest || this.revealOnEntry) &&
+      !this.bulk
+    ) {
+      this.revealOnEntry = false;
+      changed = this.reveal(latest) || changed;
       const previous = this.latest;
       if (
         previous &&
+        previous !== latest &&
         references.get(previous)?.kind !== 'process' &&
         this.open.has(previous) &&
-        nextActive.has(previous)
+        nextEligible.has(previous)
       ) {
         this.cancel(previous);
         this.timers.set(
@@ -159,6 +182,10 @@ export class ProcessDisclosure {
   finishBulkClose() {
     if (this.bulk) {
       this.bulk = false;
+      if (this.revealOnEntry && this.latest && this.eligible.has(this.latest)) {
+        this.revealOnEntry = false;
+        this.reveal(this.latest);
+      }
       this.emit();
     }
   }
@@ -183,11 +210,12 @@ export class ProcessDisclosure {
     this.layouts.clear();
     this.groups.clear();
     this.references.clear();
-    this.active.clear();
+    this.eligible.clear();
     this.open.clear();
     this.latest = undefined;
     this.focused = undefined;
     this.bulk = false;
+    this.revealOnEntry = false;
   }
 }
 

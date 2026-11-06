@@ -2031,6 +2031,8 @@ export function useChat(
       // 取消成功后立即把状态改成「已中断」：服务端的最终状态可能晚到，
       // 标题栏不该在用户已经点了停止之后还写着「运行中」
       if (bindingMatches(runtime.machineId, sessionId)) {
+        // The prompt RPC may settle later; the confirmed cancellation already ends this turn.
+        markCompleted();
         state.status = 'interrupted';
         patchSessionSummary(sessionId, { status: 'interrupted' });
         emit();

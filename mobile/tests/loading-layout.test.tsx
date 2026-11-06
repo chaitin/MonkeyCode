@@ -23,10 +23,10 @@ jest.mock('../src/store/chat', () => ({
   }),
 }));
 
-test('loading 容器 flex:1 且居中', () => {
+test('loading 容器 flex:1 且居中', async () => {
   const { ChatScreen } = require('../src/screens/ChatScreen');
   let tree: any;
-  ReactTestRenderer.act(() => {
+  await ReactTestRenderer.act(async () => {
     tree = ReactTestRenderer.create(
       <ChatScreen machineId="m" sessionId="s" onBack={() => {}} />,
     );
@@ -40,4 +40,5 @@ test('loading 容器 flex:1 且居中', () => {
   console.log('loading style:', JSON.stringify(flat));
   expect(flat.flex).toBe(1);
   expect(flat.justifyContent).toBe('center');
+  await ReactTestRenderer.act(async () => tree.unmount());
 });

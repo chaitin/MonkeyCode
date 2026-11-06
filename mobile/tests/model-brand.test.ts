@@ -6,7 +6,11 @@
  */
 
 import { MODEL_ICONS } from '../src/assets/models';
-import { MODEL_BRANDS, modelBrand, upstreamModel } from '../src/lib/model-brand';
+import {
+  MODEL_BRANDS,
+  modelBrand,
+  upstreamModel,
+} from '../src/lib/model-brand';
 
 describe('modelBrand', () => {
   it('每条规则都能命中最有代表性的型号名', () => {
@@ -46,6 +50,16 @@ describe('modelBrand', () => {
       Object.keys(MODEL_ICONS).sort(),
     );
   });
+
+  it.each(['K2.5', 'k3.1', 'K3.0-preview', 'moonshotai/K2.5', 'k2.5-thinking'])(
+    'Kimi 的上游型号 %s 使用 Kimi 品牌（T27）',
+    model => expect(modelBrand(model)).toBe('kimi'),
+  );
+
+  it.each(['K4.1', 'K2x5', 'K2.50', 'AK2.5', 'K23.1', 'k3'])(
+    '不把相似型号 %s 误判成 Kimi',
+    model => expect(modelBrand(model)).toBeNull(),
+  );
 
   it('同一品牌有多种写法', () => {
     expect(modelBrand('Anthropic Claude')).toBe('claude');

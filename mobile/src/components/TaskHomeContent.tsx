@@ -1,4 +1,4 @@
-/** Brand, recent tasks and illustrated suggestions for the new conversation screen. */
+/** Brand, space-aware recent tasks and illustrated suggestions for the new conversation screen. */
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AppState,
@@ -23,6 +23,18 @@ import { HapticPressable } from '../ui/HapticPressable';
 import { Icon, type IconName } from '../ui/Icon';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 import type { Theme } from '../ui/theme';
+import { ActivityGlyph } from './ActivityGlyph';
+import Animated, {
+  Easing,
+  FadeIn,
+  FadeOut,
+  LinearTransition,
+} from 'react-native-reanimated';
+import { useMotionReduced } from '../ui/motion';
+
+const HOME_LAYOUT = LinearTransition.duration(240).easing(Easing.linear);
+const HOME_ENTER = FadeIn.duration(160).easing(Easing.linear);
+const HOME_EXIT = FadeOut.duration(160).easing(Easing.linear);
 
 const covers = {
   report: require('../../assets/task-covers/report.jpg'),
@@ -48,6 +60,7 @@ export function TaskHomeContent({
   machineId,
   sessions,
   expanded,
+  availableHeight,
   hasDraft,
   disabled,
   onChoosePrompt,
@@ -56,6 +69,8 @@ export function TaskHomeContent({
   machineId: string;
   sessions: readonly SessionSummary[];
   expanded: boolean;
+  /** Actual welcome viewport after subtracting the navigation/safe-area inset. */
+  availableHeight?: number;
   hasDraft: boolean;
   disabled: boolean;
   onChoosePrompt(prompt: string): void;
@@ -63,12 +78,16 @@ export function TaskHomeContent({
 }) {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
+  const reduced = useMotionReduced();
   const unread = useUnreadTasks(archiveScopeFor(machineId), sessions);
   const waiting = useTaskAttention(machineId);
   const [now, setNow] = useState(Date.now);
   const [recommendations, setRecommendations] = useState(
     LAUNCH_RECOMMENDATIONS,
   );
+  const [brandHeight, setBrandHeight] = useState<number>();
+  const [recentHeaderHeight, setRecentHeaderHeight] = useState<number>();
+  const [recentRowHeight, setRecentRowHeight] = useState<number>();
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 60_000);
     const subscription = AppState.addEventListener('change', state => {
@@ -83,88 +102,163 @@ export function TaskHomeContent({
     () => recentHomeTasks(sessions, unread, Math.max(now, Date.now())),
     [sessions, unread, now],
   );
+  const availableRows =
+    availableHeight === undefined ||
+    brandHeight === undefined ||
+    recentHeaderHeight === undefined ||
+    recentRowHeight === undefined
+      ? 5
+      : Math.max(
+          0,
+          Math.floor(
+            (availableHeight -
+              brandHeight -
+              theme.space.lg * 2 -
+              recentHeaderHeight -
+              theme.space.sm -
+              theme.space.lg -
+              theme.space.md) /
+              recentRowHeight,
+          ),
+        );
+  const showRecent = availableRows >= 3;
+  const visibleRecent = recent.slice(0, showRecent ? availableRows : 3);
   return (
     <>
       <View testID="new-task-brand" style={styles.brand}>
-        <Image
-          source={require('../../assets/splash-icon.png')}
-          style={styles.logo}
-          accessible={false}
-        />
-        <Text testID="new-task-headline" style={styles.title}>
-          {HOME_HEADLINE}
-        </Text>
-        <Text style={styles.subtitle}>你来描述，电脑来完成。</Text>
+        <Animated.View
+          testID="new-task-brand-content"
+          layout={reduced ? undefined : HOME_LAYOUT}
+          style={styles.brandContent}
+          onLayout={event => {
+            const height = event.nativeEvent.layout.height;
+            if (Number.isFinite(height) && height > 0) setBrandHeight(height);
+          }}
+        >
+          <Image
+            source={require('../../assets/splash-icon.png')}
+            style={styles.logo}
+            accessible={false}
+          />
+          <Text testID="new-task-headline" style={styles.title}>
+            {HOME_HEADLINE}
+          </Text>
+          <Text style={styles.subtitle}>你来描述，电脑来完成。</Text>
+        </Animated.View>
       </View>
       {recent.length ? (
-        <View testID="new-task-recent" style={styles.discovery}>
-          <Text style={styles.section}>近期任务</Text>
-          {recent.map(task => {
-            const isUnread = unread.has(task.sessionId);
-            const pending = waiting.has(task.sessionId);
-            const title = task.title?.trim() || '未命名任务';
-            const status = pending ? '等你确认' : statusText[task.status];
-            const meta = [
-              status,
-              relativeTime(task.updatedAt, now),
-              isUnread ? '未读' : '',
-            ]
-              .filter(Boolean)
-              .join(' · ');
-            return (
-              <HapticPressable
-                key={task.sessionId}
-                testID={`new-task-recent-${task.sessionId}`}
-                accessibilityRole="button"
-                accessibilityLabel={`${title}，${meta}，继续任务`}
-                disabled={disabled}
-                onPress={() => onOpenSession(task.sessionId, task.cwd, title)}
-                style={styles.recentRow}
-              >
-                <View style={styles.taskIcon}>
-                  <Icon
-                    name={pending ? 'shield' : statusIcon[task.status]}
-                    size={18}
-                    color={
-                      isUnread || pending
-                        ? theme.color.primary
-                        : theme.color.textMuted
-                    }
-                  />
-                </View>
-                <View style={styles.taskCopy}>
-                  <View style={styles.taskTitleRow}>
-                    <Text numberOfLines={1} style={styles.taskTitle}>
-                      {title}
-                    </Text>
-                    {isUnread ? (
-                      <View
-                        testID={`new-task-unread-${task.sessionId}`}
-                        style={styles.unreadDot}
+        <Animated.View
+          testID={showRecent ? 'new-task-recent' : 'new-task-recent-hidden'}
+          layout={reduced ? undefined : HOME_LAYOUT}
+          style={[styles.discovery, !showRecent && styles.recentHidden]}
+          pointerEvents={showRecent ? 'auto' : 'none'}
+          accessibilityElementsHidden={!showRecent}
+          importantForAccessibility={
+            showRecent ? 'auto' : 'no-hide-descendants'
+          }
+        >
+          {/* Keep natural measurements when hidden so task/font/width changes can restore the block. */}
+          <View
+            testID="new-task-recent-content"
+            style={[styles.discoveryBody, !showRecent && styles.recentMeasure]}
+          >
+            <Text
+              testID="new-task-recent-heading"
+              style={styles.section}
+              onLayout={event => {
+                const height = event.nativeEvent.layout.height;
+                if (Number.isFinite(height) && height > 0)
+                  setRecentHeaderHeight(height);
+              }}
+            >
+              近期任务
+            </Text>
+            {visibleRecent.map((task, index) => {
+              const isUnread = unread.has(task.sessionId);
+              const pending = waiting.has(task.sessionId);
+              const title = task.title?.trim() || '未命名任务';
+              const status = pending ? '等你确认' : statusText[task.status];
+              const meta = [
+                status,
+                relativeTime(task.updatedAt, now),
+                isUnread ? '未读' : '',
+              ]
+                .filter(Boolean)
+                .join(' · ');
+              return (
+                <HapticPressable
+                  key={task.sessionId}
+                  testID={`new-task-recent-${task.sessionId}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${title}，${meta}，继续任务`}
+                  disabled={disabled}
+                  onPress={() => onOpenSession(task.sessionId, task.cwd, title)}
+                  style={styles.recentRow}
+                  onLayout={
+                    index === 0
+                      ? event => {
+                          const height = event.nativeEvent.layout.height;
+                          if (Number.isFinite(height) && height > 0)
+                            setRecentRowHeight(height);
+                        }
+                      : undefined
+                  }
+                >
+                  <View style={styles.taskIcon}>
+                    {!pending && task.status === 'running' ? (
+                      <ActivityGlyph active={showRecent} />
+                    ) : (
+                      <Icon
+                        name={pending ? 'shield' : statusIcon[task.status]}
+                        size={18}
+                        color={
+                          isUnread || pending
+                            ? theme.color.primary
+                            : theme.color.textMuted
+                        }
                       />
-                    ) : null}
+                    )}
                   </View>
-                  <Text
-                    numberOfLines={1}
-                    style={[
-                      styles.taskMeta,
-                      (isUnread || pending) && styles.unreadText,
-                    ]}
-                  >
-                    {meta}
-                  </Text>
-                </View>
-                <Icon
-                  name="chevron-right"
-                  size={14}
-                  color={theme.color.textFaint}
-                />
-              </HapticPressable>
-            );
-          })}
-        </View>
+                  <View style={styles.taskCopy}>
+                    <View style={styles.taskTitleRow}>
+                      <Text numberOfLines={1} style={styles.taskTitle}>
+                        {title}
+                      </Text>
+                      {isUnread ? (
+                        <View
+                          testID={`new-task-unread-${task.sessionId}`}
+                          style={styles.unreadDot}
+                        />
+                      ) : null}
+                    </View>
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        styles.taskMeta,
+                        (isUnread || pending) && styles.unreadText,
+                      ]}
+                    >
+                      {meta}
+                    </Text>
+                  </View>
+                  <Icon
+                    name="chevron-right"
+                    size={14}
+                    color={theme.color.textFaint}
+                  />
+                </HapticPressable>
+              );
+            })}
+          </View>
+        </Animated.View>
       ) : !expanded && !hasDraft ? (
-        <View testID="new-task-recommendations" style={styles.discovery}>
+        <Animated.View
+          testID="new-task-recommendations"
+          layout={reduced ? undefined : HOME_LAYOUT}
+          entering={reduced ? undefined : HOME_ENTER}
+          exiting={reduced ? undefined : HOME_EXIT}
+          style={[styles.discovery, styles.discoveryBody]}
+        >
           <View style={styles.sectionRow}>
             <Text style={styles.section}>试试这些？</Text>
             <HapticPressable
@@ -212,7 +306,7 @@ export function TaskHomeContent({
               </HapticPressable>
             ))}
           </ScrollView>
-        </View>
+        </Animated.View>
       ) : null}
     </>
   );
@@ -226,8 +320,8 @@ const makeStyles = (theme: Theme) =>
       justifyContent: 'center',
       paddingVertical: theme.space.lg,
       paddingHorizontal: theme.space.lg,
-      gap: theme.space.gap,
     },
+    brandContent: { gap: theme.space.gap },
     logo: {
       width: 48 * theme.scale,
       height: 48 * theme.scale,
@@ -238,9 +332,14 @@ const makeStyles = (theme: Theme) =>
     subtitle: { ...theme.typography.description, color: theme.color.textMuted },
     discovery: {
       marginTop: 'auto',
+      flexShrink: 0,
+    },
+    discoveryBody: {
       paddingTop: theme.space.lg,
       paddingBottom: theme.space.md,
     },
+    recentHidden: { height: 0, overflow: 'hidden' },
+    recentMeasure: { position: 'absolute', top: 0, left: 0, right: 0 },
     section: {
       ...theme.typography.section,
       color: theme.color.text,

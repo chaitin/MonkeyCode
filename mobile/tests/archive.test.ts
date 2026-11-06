@@ -1,8 +1,8 @@
 /**
  * [INPUT]: 依赖 src/store/archive 的纯函数与读写接口、AsyncStorage 的 jest 替身。
- * [OUTPUT]: 覆盖缓存写入/读回、容量淘汰、换设备不串、格式版本不匹配时忽略。
+ * [OUTPUT]: 覆盖完整分页缓存、并发写入、后台快照冲突、作用域隔离与旧格式兼容。
  * [POS]: 离线可读的回归；缓存写坏或淘汰出错会让用户看到别人的或空的任务列表。
- * [PROTOCOL]: 键名与上限见 src/store/archive.ts 头部。
+ * [PROTOCOL]: 键名与分页边界见 src/store/archive.ts 头部。
  */
 
 jest.mock('@react-native-async-storage/async-storage', () =>
@@ -13,9 +13,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import {
   ARCHIVE_VERSION,
-  MAX_CHATS,
-  MAX_MESSAGES,
   chatKey,
+  indexKey,
   clearScope,
   loadChat,
   loadSessions,
@@ -24,7 +23,6 @@ import {
   saveSessions,
   sessionsKey,
   touchIndex,
-  trimMessages,
 } from '../src/store/archive';
 import type { ChatMessage, SessionSummary } from '../src/types';
 
@@ -57,35 +55,14 @@ afterAll(async () => {
   await resetArchiveForTests(MACHINE);
 });
 
-describe('trimMessages', () => {
-  it('不超过上限时原样返回', () => {
-    const list = [message('a'), message('b')];
-    expect(trimMessages(list, 5)).toBe(list);
-  });
-
-  it('超过上限时砍掉最早的，保留最后几条', () => {
-    const list = [message('a'), message('b'), message('c'), message('d')];
-    const kept = trimMessages(list, 2);
-    expect(kept.map(item => item.id)).toEqual(['c', 'd']);
-  });
-
-  it('默认上限是 MAX_MESSAGES', () => {
-    const list = Array.from({ length: MAX_MESSAGES + 10 }, (_, i) => message(`m${i}`));
-    expect(trimMessages(list)).toHaveLength(MAX_MESSAGES);
-  });
-});
-
 describe('touchIndex', () => {
   it('把会话提到最前，去重', () => {
     expect(touchIndex(['a', 'b', 'c'], 'b')).toEqual(['b', 'a', 'c']);
   });
 
-  it('超过上限时丢掉最久没打开的', () => {
-    const index = Array.from({ length: MAX_CHATS }, (_, i) => `s${i}`);
-    const next = touchIndex(index, 'new');
-    expect(next).toHaveLength(MAX_CHATS);
-    expect(next[0]).toBe('new');
-    expect(next).not.toContain(`s${MAX_CHATS - 1}`);
+  it('索引保留所有会话，不再只存最近 15 个', () => {
+    const index = Array.from({ length: 20 }, (_, i) => `s${i}`);
+    expect(touchIndex(index, 'new')).toEqual(['new', ...index]);
   });
 });
 
@@ -130,13 +107,19 @@ describe('会话列表缓存', () => {
 });
 
 describe('对话正文缓存', () => {
-  it('存进去能原样读回，消息按上限裁剪', async () => {
-    const messages = Array.from({ length: MAX_MESSAGES + 5 }, (_, i) => message(`m${i}`));
-    await saveChat(MACHINE, 's1', messages, {});
+  it('保留完整的已加载历史与对应游标，不因截断跳过未读过的消息', async () => {
+    const messages = Array.from({ length: 150 }, (_, i) => message(`m${i}`));
+    await saveChat(
+      MACHINE,
+      's1',
+      messages,
+      {},
+      { olderCursor: 'before-m0', newerCursor: 'after-m149' },
+    );
     const loaded = await loadChat(MACHINE, 's1');
-    expect(loaded?.messages).toHaveLength(MAX_MESSAGES);
-    // 留下的是最后几条
-    expect(loaded?.messages[loaded.messages.length - 1].id).toBe(`m${MAX_MESSAGES + 4}`);
+    expect(loaded?.messages).toEqual(messages);
+    expect(loaded?.olderCursor).toBe('before-m0');
+    expect(loaded?.newerCursor).toBe('after-m149');
   });
 
   it('工具详情一起缓存', async () => {
@@ -153,16 +136,48 @@ describe('对话正文缓存', () => {
     expect(loaded?.toolCalls.call1.name).toBe('bash');
   });
 
-  it('超过会话数上限时淘汰最久没打开的，正文一起删', async () => {
-    for (let i = 0; i < MAX_CHATS; i += 1) {
-      await saveChat(MACHINE, `s${i}`, [message('a')], {});
-    }
-    // 第一个写进去的 s0 应该被挤掉
-    await saveChat(MACHINE, 'newest', [message('a')], {});
+  it('并发保存超过 15 个会话也都能读回，清理时索引不会遗漏', async () => {
+    const ids = Array.from({ length: 20 }, (_, i) => `s${i}`);
+    await Promise.all(ids.map(id => saveChat(MACHINE, id, [message(id)], {})));
+    for (const id of ids)
+      expect((await loadChat(MACHINE, id))?.messages[0].id).toBe(id);
+    const index = JSON.parse(
+      (await AsyncStorage.getItem(indexKey(MACHINE)))!,
+    ).data;
+    expect(new Set(index)).toEqual(new Set(ids));
+    await clearScope(MACHINE);
+    for (const id of ids) expect(await loadChat(MACHINE, id)).toBeNull();
+  });
 
-    expect(await loadChat(MACHINE, 'newest')).not.toBeNull();
-    expect(await loadChat(MACHINE, 's0')).toBeNull();
-    expect(await AsyncStorage.getItem(chatKey(MACHINE, 's0'))).toBeNull();
+  it('后台旧快照不能覆盖前台更新，同一毫秒多次保存也有独立版本', async () => {
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(10000);
+    try {
+      await saveChat(MACHINE, 's1', [message('old')], {});
+      const previous = await loadChat(MACHINE, 's1');
+      await saveChat(MACHINE, 's1', [message('live')], {});
+      expect((await loadChat(MACHINE, 's1'))!.savedAt).toBeGreaterThan(
+        previous!.savedAt,
+      );
+      await saveChat(
+        MACHINE,
+        's1',
+        [message('stale-prefetch')],
+        {},
+        undefined,
+        { expectedSavedAt: previous!.savedAt, canWrite: () => true },
+      );
+      expect((await loadChat(MACHINE, 's1'))?.messages[0].id).toBe('live');
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('取消的后台请求不再写缓存，即使之前还没有缓存', async () => {
+    await saveChat(MACHINE, 's1', [message('cancelled')], {}, undefined, {
+      expectedSavedAt: null,
+      canWrite: () => false,
+    });
+    expect(await loadChat(MACHINE, 's1')).toBeNull();
   });
 
   it('同一个会话反复保存不会重复占位', async () => {
@@ -172,10 +187,16 @@ describe('对话正文缓存', () => {
   });
 
   it('游标一起落盘：下次打开可以只拉增量', async () => {
-    await saveChat(MACHINE, 's1', [message('a')], {}, {
-      newerCursor: 'forward',
-      olderCursor: 'back',
-    });
+    await saveChat(
+      MACHINE,
+      's1',
+      [message('a')],
+      {},
+      {
+        newerCursor: 'forward',
+        olderCursor: 'back',
+      },
+    );
     const loaded = await loadChat(MACHINE, 's1');
     expect(loaded?.newerCursor).toBe('forward');
     expect(loaded?.olderCursor).toBe('back');
@@ -247,7 +268,9 @@ describe('作用域隔离', () => {
     await saveChat(SCOPE_B_MACHINE, 's1', [message('b-msg')], {});
 
     expect((await loadChat(SCOPE_A, 's1'))?.messages[0].id).toBe('a-msg');
-    expect((await loadChat(SCOPE_B_MACHINE, 's1'))?.messages[0].id).toBe('b-msg');
+    expect((await loadChat(SCOPE_B_MACHINE, 's1'))?.messages[0].id).toBe(
+      'b-msg',
+    );
   });
 
   it('清一个作用域不影响其他', async () => {

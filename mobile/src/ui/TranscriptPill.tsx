@@ -1,0 +1,63 @@
+/** Shared centered control for history pagination and collapsing execution processes. */
+import React from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+import { ActivityGlyph } from '../components/ActivityGlyph';
+import { HapticPressable } from './HapticPressable';
+import { Icon, type IconName } from './Icon';
+import { useStyles, useTheme } from './ThemeProvider';
+import type { Theme } from './theme';
+
+export function TranscriptPill({
+  label,
+  icon,
+  testID,
+  disabled = false,
+  loading = false,
+  onPress,
+}: {
+  label: string;
+  icon: IconName;
+  testID: string;
+  disabled?: boolean;
+  loading?: boolean;
+  onPress(): void;
+}) {
+  const theme = useTheme();
+  const styles = useStyles(makeStyles);
+  return (
+    <View style={styles.wrap}>
+      <HapticPressable
+        testID={testID}
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        accessibilityState={{ disabled: disabled || loading, busy: loading }}
+        disabled={disabled || loading}
+        onPress={onPress}
+        style={styles.button}
+      >
+        {loading ? (
+          <ActivityGlyph />
+        ) : (
+          <Icon name={icon} size={14} color={theme.color.textSecondary} />
+        )}
+        <Text style={styles.text}>{label}</Text>
+      </HapticPressable>
+    </View>
+  );
+}
+const makeStyles = (theme: Theme) =>
+  StyleSheet.create({
+    wrap: { alignItems: 'center', marginBottom: theme.space.sm },
+    button: {
+      minHeight: 36,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: theme.space.xs,
+      paddingHorizontal: theme.space.md,
+      borderRadius: theme.radius.pill,
+      backgroundColor: theme.color.processCardBg,
+      ...theme.elevation.floatingControl,
+    },
+    text: { ...theme.typography.caption, color: theme.color.textSecondary },
+  });

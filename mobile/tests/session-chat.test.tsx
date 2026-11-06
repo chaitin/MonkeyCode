@@ -22,6 +22,7 @@ import {
 } from 'react-native';
 import { Composer } from '../src/components/Composer';
 import AssistantMessage from '../src/components/AssistantMessage';
+import { ActivityText } from '../src/components/ActivityText';
 import { QuestionCard } from '../src/components/InteractionSheet';
 import { MessageFlow } from '../src/ui/message-motion';
 import {
@@ -815,6 +816,12 @@ describe('ChatScreen', () => {
     expect(message('latest').props.collapseIntermediate).toBe(true);
     expect(texts(rendered)).not.toContain('latest 中途正文');
     expect(texts(rendered)).toContain('latest 最终正文');
+    expect(rendered.root.findAllByType(ActivityText)).toHaveLength(1);
+    expect(
+      rendered.root
+        .findByProps({ testID: 'chat-composer-overlay' })
+        .findAllByType(ActivityText),
+    ).toHaveLength(0);
 
     await ReactTestRenderer.act(async () => {
       // 新轮次的 running 先到、用户回显尚未到时，旧轮次仍保持折叠。
@@ -892,8 +899,152 @@ describe('ChatScreen', () => {
     ).toBe(true);
   });
 
+  it.each([false, true])(
+    '当前响应 streaming=%s 时状态只在列表末尾显示一次，上翻与消息切换不迁入浮层',
+    async streaming => {
+      const now = 1_800_000_000_000;
+      const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+      const assistant: ChatMessage = {
+        id: 'active-response',
+        role: 'assistant',
+        at: now,
+        startedAt: now - 60_000,
+        streaming,
+        parts: [{ type: 'text', text: '当前响应' }],
+      };
+      try {
+        (fake.service.history as jest.Mock).mockResolvedValueOnce({
+          messages: [
+            {
+              ...assistant,
+              id: 'old-response',
+              startedAt: now - 600_000,
+              streaming: true,
+            },
+            {
+              id: 'current-user',
+              role: 'user',
+              at: now,
+              parts: [{ type: 'text', text: '新问题' }],
+            },
+            { ...assistant, id: 'earlier-response', streaming: true },
+            assistant,
+          ],
+          toolCalls: {},
+          olderCursor: 'older',
+          newerCursor: null,
+          eventSeq: 12,
+        });
+        const rendered = await renderChat();
+        await ReactTestRenderer.act(async () => {
+          emit(fake, '_monkeyai/session/state', {
+            sessionId: SESSION,
+            state: { status: 'running' },
+          });
+          await flush();
+        });
+        const activity = rendered.root.findByType(ActivityText);
+        expect(activity.props.text).toBe('正在思考...');
+        expect(activity.props.elapsed).toBe('已用 1分钟');
+        expect(rendered.root.findAllByType(ActivityText)).toHaveLength(1);
+        const list = rendered.root.findByType(FlatList);
+        expect(list.findAllByType(ActivityText)).toHaveLength(1);
+        expect(
+          rendered.root
+            .findByProps({ testID: 'chat-composer-overlay' })
+            .findAllByType(ActivityText),
+        ).toHaveLength(0);
+
+        await ReactTestRenderer.act(async () => {
+          list.props.onScrollBeginDrag();
+          list.props.onScroll({
+            nativeEvent: {
+              contentOffset: { y: 200 },
+              contentSize: { height: 4000 },
+              layoutMeasurement: { height: 700 },
+            },
+          });
+          // Streaming can stop between snapshots while the turn is still running.
+          emit(fake, '_monkeyai/session/message', {
+            sessionId: SESSION,
+            message: { ...assistant, streaming: !streaming },
+          });
+          await flush();
+        });
+        expect(rendered.root.findByType(ActivityText)).toBe(activity);
+        expect(rendered.root.findAllByType(ActivityText)).toHaveLength(1);
+
+        await ReactTestRenderer.act(async () => {
+          emit(fake, '_monkeyai/session/message', {
+            sessionId: SESSION,
+            message: {
+              id: 'next-user',
+              role: 'user',
+              at: now + 1,
+              parts: [{ type: 'text', text: '下一轮' }],
+            },
+          });
+          await flush();
+        });
+        // The previous assistant's ten-minute/one-minute clocks cannot leak into the next turn.
+        expect(rendered.root.findAllByType(ActivityText)).toHaveLength(1);
+        expect(rendered.root.findByType(ActivityText).props.elapsed).toBe(
+          '已用 1秒',
+        );
+        await ReactTestRenderer.act(async () => {
+          emit(fake, '_monkeyai/session/state', {
+            sessionId: SESSION,
+            state: { status: 'idle' },
+            finish: true,
+          });
+          await flush();
+        });
+        expect(rendered.root.findAllByType(ActivityText)).toHaveLength(0);
+      } finally {
+        clock.mockRestore();
+      }
+    },
+  );
+
+  it('首轮尚未收到用户回显时在列表内等待，结束后移除状态行', async () => {
+    (fake.service.history as jest.Mock).mockResolvedValueOnce({
+      messages: [],
+      toolCalls: {},
+      olderCursor: null,
+      newerCursor: null,
+      eventSeq: 12,
+    });
+    const rendered = await renderChat();
+    let finish!: (value: unknown) => void;
+    (fake.client.request as jest.Mock).mockImplementation((method: string) =>
+      method === 'session/prompt'
+        ? new Promise(resolve => {
+            finish = resolve;
+          })
+        : Promise.resolve({}),
+    );
+    let sending!: Promise<void>;
+    await ReactTestRenderer.act(async () => {
+      sending = rendered.root.findByType(Composer).props.onSend('第一个问题');
+      await flush();
+    });
+    expect(rendered.root.findByType(FlatList).props.data).toEqual([]);
+    expect(rendered.root.findAllByType(ActivityText)).toHaveLength(1);
+    expect(
+      rendered.root.findByType(FlatList).findAllByType(ActivityText),
+    ).toHaveLength(1);
+    expect(rendered.root.findAllByProps({ testID: 'chat-empty' })).toHaveLength(
+      0,
+    );
+    await ReactTestRenderer.act(async () => {
+      finish({ stopReason: 'end_turn' });
+      await sending;
+    });
+    expect(rendered.root.findAllByType(ActivityText)).toHaveLength(0);
+  });
+
   it.each(['idle', 'interrupted', 'error'])(
-    '最新轮次进入 %s 后收起已展开的过程，不必等待新输入',
+    '最新轮次进入 %s 后，正常完成收起、异常终止展开最新过程',
     async endStatus => {
       const rendered = await renderChat();
       await ReactTestRenderer.act(async () => {
@@ -955,10 +1106,28 @@ describe('ChatScreen', () => {
       expect(latest().props.collapseIntermediate).toBe(true);
       expect(texts(rendered)).toContain('执行过程');
       expect(texts(rendered)).toContain('最后正文');
-      expect(texts(rendered)).not.toContain('运行中途正文');
+      expect(toggle().props.accessibilityState.expanded).toBe(
+        endStatus !== 'idle',
+      );
       expect(texts(rendered)).not.toContain('运行中的思考');
-      ReactTestRenderer.act(() => toggle().props.onPress());
-      expect(texts(rendered)).toContain('运行中途正文');
+      expect(rendered.root.findAllByType(ActivityText)).toHaveLength(0);
+      if (endStatus === 'idle') {
+        expect(texts(rendered)).not.toContain('运行中途正文');
+        ReactTestRenderer.act(() => toggle().props.onPress());
+        expect(texts(rendered)).toContain('运行中途正文');
+      } else {
+        expect(texts(rendered)).toContain('运行中途正文');
+        ReactTestRenderer.act(() => toggle().props.onPress());
+        await ReactTestRenderer.act(async () => {
+          emit(fake, '_monkeyai/session/state', {
+            sessionId: SESSION,
+            state: { status: endStatus },
+            finish: true,
+          });
+          await flush();
+        });
+        expect(toggle().props.accessibilityState.expanded).toBe(false);
+      }
       expect(texts(rendered)).not.toContain('运行中的思考');
     },
   );
@@ -1111,7 +1280,7 @@ describe('ChatScreen', () => {
     let list = rendered.root.findByType(FlatList);
     expect(
       StyleSheet.flatten(
-        list.props.ListFooterComponent.props.style,
+        list.findByProps({ testID: 'chat-bottom-spacer' }).props.style,
       ).height.__getValue(),
     ).toBeGreaterThanOrEqual(180);
     expect(list.props.scrollIndicatorInsets.bottom).toBe(180);
@@ -1121,7 +1290,7 @@ describe('ChatScreen', () => {
     list = rendered.root.findByType(FlatList);
     expect(
       StyleSheet.flatten(
-        list.props.ListFooterComponent.props.style,
+        list.findByProps({ testID: 'chat-bottom-spacer' }).props.style,
       ).height.__getValue(),
     ).toBeLessThan(180);
     expect(list.props.scrollIndicatorInsets.bottom).toBe(64);
@@ -1140,7 +1309,7 @@ describe('ChatScreen', () => {
     const spacerHeight = () => {
       const list = rendered.root.findByType(FlatList);
       return StyleSheet.flatten(
-        list.props.ListFooterComponent.props.style,
+        list.findByProps({ testID: 'chat-bottom-spacer' }).props.style,
       ).height.__getValue() as number;
     };
     const expandedHeight = spacerHeight();
@@ -1487,20 +1656,34 @@ describe('ChatScreen', () => {
         list().props.onScroll(event(20));
         await flush();
       });
+      expect(fake.service.older).not.toHaveBeenCalled();
+      const loadButton = () =>
+        rendered.root.find(
+          node =>
+            node.props.testID === 'chat-load-older' &&
+            typeof node.props.onPress === 'function',
+        );
+      await ReactTestRenderer.act(async () => {
+        loadButton().props.onPress();
+        await flush();
+      });
       expect(fake.service.older).toHaveBeenCalledTimes(1);
       expect(list()).toBe(originalList);
       expect(list().props.data).toBe(originalData);
-      const spinner = rendered.root.findAllByProps({
-        testID: 'chat-older-loading',
-      })[0];
-      expect(StyleSheet.flatten(spinner.props.style).position).toBe('absolute');
+      expect(loadButton().props.loading).toBe(true);
       expect(
-        list().findAllByProps({ testID: 'chat-older-loading' }),
+        list().findAllByProps({ testID: 'chat-load-older' }).length,
+      ).toBeGreaterThan(0);
+      expect(
+        rendered.root
+          .findByProps({ testID: 'chat-composer-overlay' })
+          .findAllByProps({ testID: 'chat-load-older' }),
       ).toHaveLength(0);
       expect(rendered.root.findByProps({ testID: 'chat-turn-u1' })).toBe(
         originalRow,
       );
       await ReactTestRenderer.act(async () => list().props.onScroll(event(10)));
+      await ReactTestRenderer.act(async () => loadButton().props.onPress());
       expect(fake.service.older).toHaveBeenCalledTimes(1);
       await ReactTestRenderer.act(async () => {
         resolvePage({
@@ -1558,10 +1741,57 @@ describe('ChatScreen', () => {
       // After anchoring, ordinary tool expansion and message reflow still animate.
       expect(cell.findAllByType(MessageFlow)[0].props.animateLayout).toBe(true);
       expect(texts(rendered)).toContain('更早的问题');
+      expect(
+        rendered.root.findAllByProps({ testID: 'chat-load-older' }),
+      ).toHaveLength(0);
     } finally {
       scroll?.mockRestore();
       frames.restore();
     }
+  });
+
+  it('滚动到缓存边界只展示加载按钮，读取失败保留缓存且允许重试', async () => {
+    (fake.service.older as jest.Mock).mockRejectedValueOnce(
+      new Error('历史暂不可用'),
+    );
+    const rendered = await renderChat();
+    const list = rendered.root.findByType(FlatList);
+    const original = list.props.data;
+    await ReactTestRenderer.act(async () => {
+      list.props.onScrollBeginDrag();
+      list.props.onScroll({
+        nativeEvent: {
+          contentOffset: { y: 0 },
+          contentSize: { height: 2000 },
+          layoutMeasurement: { height: 700 },
+        },
+      });
+      list.props.onScrollToTop({ nativeEvent: { contentOffset: { y: 0 } } });
+      await flush();
+    });
+    expect(fake.service.older).not.toHaveBeenCalled();
+    const button = () =>
+      rendered.root.find(
+        node =>
+          node.props.testID === 'chat-load-older' &&
+          typeof node.props.onPress === 'function',
+      );
+    expect(button().props.label).toBe('加载更多历史消息');
+    await ReactTestRenderer.act(async () => {
+      button().props.onPress();
+      await flush();
+    });
+    expect(rendered.root.findByType(FlatList).props.data).toBe(original);
+    expect(button().props.loading).toBe(false);
+    await ReactTestRenderer.act(async () => {
+      button().props.onPress();
+      await flush();
+    });
+    expect(fake.service.older).toHaveBeenCalledTimes(2);
+    expect(texts(rendered)).toContain('更早的问题');
+    expect(
+      rendered.root.findAllByProps({ testID: 'chat-load-older' }),
+    ).toHaveLength(0);
   });
 
   it('上翻时新消息不抢滚动；用户主动发送后恢复跟随', async () => {
@@ -1904,6 +2134,292 @@ describe('ChatScreen', () => {
     const all = texts(rendered);
     expect(all).toEqual(expect.arrayContaining(['复制原文']));
     expect(all).not.toEqual(expect.arrayContaining(['编辑', '重试']));
+  });
+
+  it.each(
+    (['running', 'interrupted', 'error'] as const).flatMap(status =>
+      ['process-toggle', 'tool-batch-toggle'].map(folded => ({
+        status,
+        folded,
+      })),
+    ),
+  )(
+    '打开 $status 对话时恢复最新过程和工具卡片（此前收起 $folded）',
+    async ({ status, folded }) => {
+      const assistant: ChatMessage = {
+        id: 'visit-response',
+        role: 'assistant',
+        at: 2,
+        parts: [
+          { type: 'tool_call', toolCallId: 'visit-old' },
+          { type: 'text', text: '继续执行下一步' },
+          { type: 'tool_call', toolCallId: 'visit-latest' },
+        ],
+      };
+      (fake.service.history as jest.Mock).mockResolvedValueOnce({
+        messages: [
+          {
+            id: 'visit-user',
+            role: 'user',
+            at: 1,
+            parts: [{ type: 'text', text: '开始任务' }],
+          },
+          assistant,
+        ],
+        toolCalls: {
+          'visit-old': {
+            id: 'visit-old',
+            name: 'Read',
+            title: '读取文件',
+            status: 'completed',
+          },
+          'visit-latest': {
+            id: 'visit-latest',
+            name: 'Bash',
+            title: '运行命令',
+            status: 'in_progress',
+          },
+        },
+        olderCursor: null,
+        newerCursor: null,
+        eventSeq: 12,
+      });
+      const rendered = await renderChat();
+      const page = (visible: boolean) => (
+        <ChatScreen
+          machineId={MACHINE}
+          sessionId={SESSION}
+          cwd={'C:\\work'}
+          onBack={jest.fn()}
+          active={visible}
+        />
+      );
+      const controls = (testID: string) =>
+        rendered.root.findAll(
+          node =>
+            node.props.testID === testID &&
+            typeof node.props.onPress === 'function',
+        );
+      const outer = () => controls('process-toggle')[0];
+      const latest = () => controls('tool-batch-toggle').at(-1)!;
+      const reenter = async () => {
+        await ReactTestRenderer.act(async () => {
+          rendered.update(page(false));
+          await flush();
+        });
+        await ReactTestRenderer.act(async () => {
+          rendered.update(page(true));
+          await flush();
+        });
+      };
+      await ReactTestRenderer.act(async () => {
+        emit(fake, '_monkeyai/session/state', {
+          sessionId: SESSION,
+          state: { status },
+        });
+        await flush();
+      });
+      expect(outer().props.accessibilityState.expanded).toBe(true);
+      expect(latest().props.accessibilityState.expanded).toBe(true);
+      await ReactTestRenderer.act(async () =>
+        controls(folded).at(-1)!.props.onPress(),
+      );
+      await reenter();
+      expect(outer().props.accessibilityState.expanded).toBe(true);
+      expect(
+        controls('tool-batch-toggle').map(
+          node => node.props.accessibilityState.expanded,
+        ),
+      ).toEqual([false, true]);
+      // Manual changes during this visit survive a new snapshot of the same group.
+      await ReactTestRenderer.act(async () => latest().props.onPress());
+      await ReactTestRenderer.act(async () => {
+        emit(fake, '_monkeyai/session/message', {
+          sessionId: SESSION,
+          message: { ...assistant, at: 3 },
+        });
+        await flush();
+      });
+      expect(latest().props.accessibilityState.expanded).toBe(false);
+      await ReactTestRenderer.act(async () => {
+        emit(fake, '_monkeyai/session/state', {
+          sessionId: SESSION,
+          state: { status: 'idle' },
+          finish: true,
+        });
+        await flush();
+      });
+      await reenter();
+      expect(outer().props.accessibilityState.expanded).toBe(false);
+    },
+  );
+
+  it.each(['interrupted', 'error'] as const)(
+    '打开 %s 对话时，晚到的历史也展开最新组，之前的正常轮次保持收起',
+    async status => {
+      let resolveHistory!: (value: unknown) => void;
+      (fake.service.history as jest.Mock).mockReturnValueOnce(
+        new Promise(resolve => {
+          resolveHistory = resolve;
+        }),
+      );
+      (fake.service.list as jest.Mock).mockResolvedValue([
+        {
+          sessionId: SESSION,
+          cwd: 'C:\\work',
+          title: '异常结束的任务',
+          status,
+          updatedAt: '',
+          isDefaultWorkspace: true,
+        },
+      ]);
+      const rendered = await renderChat();
+      await ReactTestRenderer.act(async () => {
+        emit(fake, '_monkeyai/session/state', {
+          sessionId: SESSION,
+          state: { status },
+          finish: true,
+        });
+        await flush();
+      });
+      await ReactTestRenderer.act(async () => {
+        resolveHistory({
+          messages: [
+            {
+              id: 'before-failure',
+              role: 'assistant',
+              at: 0,
+              parts: [{ type: 'tool_call', toolCallId: 'past-tool' }],
+            },
+            {
+              id: 'failed-user',
+              role: 'user',
+              at: 1,
+              parts: [{ type: 'text', text: '继续运行' }],
+            },
+            {
+              id: 'failed-response',
+              role: 'assistant',
+              at: 2,
+              parts: [{ type: 'tool_call', toolCallId: 'last-tool' }],
+            },
+          ],
+          toolCalls: {
+            'past-tool': { id: 'past-tool', name: 'Read', status: 'completed' },
+            'last-tool': { id: 'last-tool', name: 'Bash', status: 'failed' },
+          },
+          olderCursor: null,
+          newerCursor: null,
+          eventSeq: 12,
+        });
+        await flush();
+      });
+      const process = (id: string) =>
+        rendered.root
+          .findByProps({ testID: `assistant-message-${id}` })
+          .find(
+            node =>
+              node.props.testID === 'process-toggle' &&
+              typeof node.props.onPress === 'function',
+          );
+      expect(process('before-failure').props.accessibilityState.expanded).toBe(
+        false,
+      );
+      expect(process('failed-response').props.accessibilityState.expanded).toBe(
+        true,
+      );
+      expect(rendered.root.findAllByType(ActivityText)).toHaveLength(0);
+      const card = rendered.root.find(
+        node =>
+          node.props.testID === 'tool-batch-toggle' &&
+          typeof node.props.onPress === 'function',
+      );
+      expect(card.props.accessibilityState.expanded).toBe(true);
+    },
+  );
+
+  it('取消确认后立即展开最新过程并停止活动状态，不等 prompt RPC 返回，也不重复覆盖手动收起', async () => {
+    const rendered = await renderChat();
+    let finish!: (value: unknown) => void;
+    (fake.client.request as jest.Mock).mockImplementation((method: string) =>
+      method === 'session/prompt'
+        ? new Promise(resolve => {
+            finish = resolve;
+          })
+        : Promise.resolve({}),
+    );
+    let sending!: Promise<void>;
+    await ReactTestRenderer.act(async () => {
+      sending = rendered.root
+        .findByType(Composer)
+        .props.onSend('稍后取消的任务');
+      await flush();
+      emit(fake, '_monkeyai/session/message', {
+        sessionId: SESSION,
+        message: {
+          id: 'cancel-user',
+          role: 'user',
+          at: 3,
+          parts: [{ type: 'text', text: '稍后取消的任务' }],
+        },
+      });
+      emit(fake, '_monkeyai/session/state', {
+        sessionId: SESSION,
+        state: { status: 'running', executionId: 'cancel-exec' },
+      });
+      emit(fake, 'session/update', {
+        sessionId: SESSION,
+        update: {
+          sessionUpdate: 'agent_message_chunk',
+          content: { type: 'text', text: '取消前的步骤' },
+        },
+      });
+      emit(fake, 'session/update', {
+        sessionId: SESSION,
+        update: {
+          sessionUpdate: 'tool_call',
+          toolCallId: 'cancel-tool',
+          name: 'Read',
+          status: 'in_progress',
+        },
+      });
+      await flush();
+    });
+    const response = () =>
+      rendered.root.findAllByType(AssistantMessage).at(-1)!;
+    const toggle = () =>
+      response().find(
+        node =>
+          node.props.testID === 'process-toggle' &&
+          typeof node.props.onPress === 'function',
+      );
+    await ReactTestRenderer.act(async () => toggle().props.onPress());
+    expect(toggle().props.accessibilityState.expanded).toBe(false);
+    await ReactTestRenderer.act(async () => {
+      rendered.root.findByType(Composer).props.onCancel();
+      await flush();
+    });
+    expect(
+      (fake.client.request as jest.Mock).mock.calls.some(
+        ([method]) => method === 'session/cancel',
+      ),
+    ).toBe(true);
+    expect(response().props.turnRunning).toBe(false);
+    expect(toggle().props.accessibilityState.expanded).toBe(true);
+    expect(rendered.root.findAllByType(ActivityText)).toHaveLength(0);
+    expect(
+      response().findAll(
+        node =>
+          node.props.testID === 'assistant-copy' &&
+          typeof node.props.onPress === 'function',
+      ).length,
+    ).toBeGreaterThan(0);
+    await ReactTestRenderer.act(async () => toggle().props.onPress());
+    await ReactTestRenderer.act(async () => {
+      finish({ stopReason: 'cancelled' });
+      await sending;
+    });
+    expect(toggle().props.accessibilityState.expanded).toBe(false);
   });
 
   it('新工具组自动展开，旧组在三秒后收起；收起按钮可同时关闭所有组', async () => {

@@ -1,7 +1,7 @@
 import { useMotionReduced } from './src/ui/motion';
 /**
  * [INPUT]: 依赖登录态、设备目录、偏好 store 与各屏组件。
- * [OUTPUT]: 装配主题、登录态、页面状态机与左侧任务抽屉；主界面默认新建任务。
+ * [OUTPUT]: 装配主题、登录态、页面状态机与左侧任务抽屉；登录后后台预取会话缓存，主界面默认新建任务。
  * [POS]: 应用根组件；集中处理任务抽屉、路由、设备与账号上下文，不再渲染底部 dock。
  * [PROTOCOL]: 路由与返回路径见 docs/UI-REFACTOR-PLAN.md §P1；视觉基座见 §P0。
  */
@@ -97,6 +97,7 @@ import {
 import { exitSelection, useSessionSelection } from './src/store/selection';
 import { loadUI, useUI } from './src/store/ui';
 import { prefetchTeamNames } from './src/store/account-groups';
+import { useChatHistoryPrefetch } from './src/store/chat-prefetch';
 import type { PendingAttachment } from './src/upload/attachments';
 import { ThemeProvider, useTheme } from './src/ui/ThemeProvider';
 import { useKeyboardHeight } from './src/ui/keyboard';
@@ -801,6 +802,14 @@ function AppShell({
   }, [refreshDevicesSilently]);
 
   const connectable = useMemo(() => devices.filter(isConnectable), [devices]);
+  const prefetchMachines = useMemo(
+    () => connectable.map(device => device.machineId),
+    [connectable],
+  );
+  useChatHistoryPrefetch(
+    session ? accountKeyOf(session.serverUrl, session.userId) : null,
+    prefetchMachines,
+  );
 
   /**
    * 当前设备。

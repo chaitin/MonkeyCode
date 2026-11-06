@@ -15,6 +15,9 @@ import { CodeBlock, Markdown } from '../src/components/markdown/Render';
 import ToolCallCard from '../src/components/ToolCallCard';
 import UserMessage from '../src/components/UserMessage';
 import type { ChatMessage, ToolCallDetail } from '../src/types';
+import { Icon } from '../src/ui/Icon';
+import { ThemeProvider } from '../src/ui/ThemeProvider';
+import { makeTheme } from '../src/ui/theme';
 
 function flatten(value: unknown, out: string[]): void {
   if (typeof value === 'string') {
@@ -397,7 +400,7 @@ describe('助手消息', () => {
     );
   });
 
-  it('流式消息统一显示正在思考与九宫格', () => {
+  it('流式消息正文不单独渲染思考状态，由 ChatScreen 为当前轮次统一显示', () => {
     const rendered = render(
       <AssistantMessage
         message={{
@@ -408,7 +411,8 @@ describe('助手消息', () => {
         toolCalls={{}}
       />,
     );
-    expect(texts(rendered)).toEqual(expect.arrayContaining(['正在思考...']));
+    expect(texts(rendered)).toContain('输出中');
+    expect(texts(rendered)).not.toContain('正在思考...');
   });
 });
 
@@ -445,10 +449,22 @@ describe('工具卡片', () => {
     expect(all.join('')).not.toMatch(/参数|输出|a.txt|command/);
   });
 
-  it('失败状态用红色文案', () => {
+  it('失败时摘要与类别图标用语义红色，不再重复显示叉标记', () => {
     const rendered = render(
-      <ToolCallCard detail={{ ...detail, status: 'failed' }} />,
+      <ThemeProvider mode="light" motionReduced>
+        <ToolCallCard
+          detail={{ ...detail, summary: '查看工作区文件', status: 'failed' }}
+        />
+      </ThemeProvider>,
     );
     expect(texts(rendered)).toEqual(expect.arrayContaining(['失败']));
+    const icons = rendered.root.findAllByType(Icon);
+    expect(icons.map(node => node.props.name)).toEqual(['square-terminal']);
+    const danger = makeTheme('light').color.danger;
+    expect(icons[0].props.color).toBe(danger);
+    const summary = rendered.root
+      .findAllByType('Text' as never)
+      .find(node => node.props.children === '查看工作区文件')!;
+    expect(StyleSheet.flatten(summary.props.style).color).toBe(danger);
   });
 });

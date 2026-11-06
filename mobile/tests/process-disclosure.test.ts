@@ -119,3 +119,54 @@ it('opening a historical process reveals the latest inner card; closing it also 
   store.toggle('process', false);
   expect(store.openCount()).toBe(0);
 });
+
+const nested = [
+  { id: 'process', messageId: 'reply', kind: 'process' as const },
+  { id: 'a', messageId: 'reply', kind: 'tools' as const, parentId: 'process' },
+  { id: 'b', messageId: 'reply', kind: 'tools' as const, parentId: 'process' },
+];
+
+it.each(['b', 'process'])(
+  'entering a running task reopens the latest card when %s was folded',
+  folded => {
+    store.sync(nested, ['a', 'b']);
+    store.toggle(folded, false);
+    store.enter();
+    store.sync(nested, ['a', 'b']);
+    expect(store.isOpen('process')).toBe(true);
+    expect(store.isOpen('b')).toBe(true);
+    expect(store.isOpen('a')).toBe(false);
+    jest.advanceTimersByTime(3000);
+    expect(store.isOpen('b')).toBe(true);
+    // The entry request is consumed: manual folding during this visit wins over future snapshots.
+    store.toggle('b', false);
+    store.sync(nested, ['a', 'b']);
+    expect(store.isOpen('b')).toBe(false);
+  },
+);
+
+it('an entry waits for cached/history groups and eligibility; normally completed tasks stay folded', () => {
+  store.enter();
+  store.sync([], []);
+  store.sync(nested, []);
+  expect(store.openCount()).toBe(0);
+  store.sync(nested, ['a', 'b']);
+  expect(store.isOpen('process')).toBe(true);
+  expect(store.isOpen('b')).toBe(true);
+  store.sync(nested, []);
+  store.enter();
+  store.sync(nested, []);
+  expect(store.openCount()).toBe(0);
+});
+
+it('reentering during bulk folding reveals the latest group once the existing animation finishes', () => {
+  store.sync(nested, ['a', 'b']);
+  store.collapseAll();
+  store.enter();
+  store.sync(nested, ['a', 'b']);
+  expect(store.openCount()).toBe(0);
+  store.finishBulkClose();
+  expect(store.isOpen('process')).toBe(true);
+  expect(store.isOpen('b')).toBe(true);
+  expect(store.isOpen('a')).toBe(false);
+});

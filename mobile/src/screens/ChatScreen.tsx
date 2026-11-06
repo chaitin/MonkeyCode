@@ -2,7 +2,7 @@
  * [INPUT]: 依赖 store/chat 的会话状态、UserMessage / AssistantMessage、ModelPicker / ModePicker 与 theme token。
  * [OUTPUT]: 渲染聊天页：页头（标题 + 状态副标题 + 工作区入口）、启动信息条、可滚动消息流、
  *           底部 Composer 与一键收起；后续用户消息前保留轮次留白，turn 结束后提供复制原文；
- *           仅最新且运行中的轮次展示中途正文，其余折叠执行过程；附件选中即上传。
+ *           运行中及异常终止的最新轮次自动展开过程，活动状态仅在运行时的消息流末尾显示一次；附件选中即上传。
  * [POS]: M5 的会话详情页；历史分页在原生布局中保持可见消息，不触发贴底或整体位移动画；连接状态放在固定顶栏，消息排版等侧栏转场完成后进行。
  * [PROTOCOL]: 布局见 docs/IMPLEMENTATION-PLAN.md 13.3 ChatScreen 与原型 07 的 .phead / .sysbar；
  *             头部高度与 AppHeader 的 NAV_HEADER_HEIGHT（56 + 安全区）保持一致。
@@ -71,6 +71,7 @@ import { useTaskUnread } from '../store/reply-alerts';
 import { TaskTitleMenu } from '../components/TaskTitleMenu';
 import { ActivityText } from '../components/ActivityText';
 import { ThinkingActivity } from '../components/ThinkingActivity';
+import { TranscriptPill } from '../ui/TranscriptPill';
 import { ScreenNav } from '../components/ScreenHeader';
 import { HeaderBackdrop } from '../components/HeaderBackdrop';
 import {
@@ -159,8 +160,6 @@ const MessageCell: NonNullable<
 
 const VISIBLE_MESSAGE_POSITION = { minIndexForVisible: 0 };
 
-/** 距顶部多少像素内触发加载更早，避免用户必须精确拉到顶。 */
-export const OLDER_TRIGGER_PX = 48;
 /**
  * 任务清单卡片是否显示。
  *
@@ -777,9 +776,6 @@ export function ChatScreen({
       })
     : null;
 
-  // 拉过一次就锁住，避免下拉过程中反复触发
-  const olderRequested = useRef(false);
-
   /*
     自动滚到底部。
 
@@ -804,7 +800,6 @@ export function ChatScreen({
   const scrollFrame = useRef<number | null>(null);
 
   useLayoutEffect(() => {
-    olderRequested.current = false;
     stickToBottom.current = true;
     scrollingByTouch.current = false;
     scrollGeometry.current = { contentHeight: 0, viewportHeight: 0, offset: 0 };
@@ -914,8 +909,6 @@ export function ChatScreen({
   }, [pendingInteraction, scrollToBottom]);
 
   const offline = error !== null && OFFLINE_CODES.has(error.code);
-  const showLoading = loading && messages.length === 0;
-  const showEmpty = !showLoading && messages.length === 0 && !error;
 
   /*
     进页就先拉一次模型目录：工具条要显示当前模型的短名（原型 07 的 `Sonnet 4.5`）。
@@ -1064,16 +1057,17 @@ export function ChatScreen({
   const modelName = currentModel?.displayName ?? modelId ?? undefined;
   const modelLabel = modelName ? shortModelName(modelName) : undefined;
 
-  // XXX: 用最后一条用户消息和会话 running 状态近似当前 turn；结束即折叠，
+  // XXX: 用最后一条用户消息和会话状态近似当前 turn；正常结束折叠，异常终止保留最新过程。
   // 不用 sending / streaming 判断结束，避免请求未返回或流式标记残留而迟迟不收起。
   // 最终正文仍由 groupParts 推断，见 docs/UI-COMPOSITION.md。
-  const latestMessageId = messages[messages.length - 1]?.id;
   const latestMessage = messages[messages.length - 1];
   const runActive =
     status === 'running' ||
     (sending &&
       (completedAt === null ||
         (sendStartedAt !== undefined && completedAt < sendStartedAt)));
+  const endedAbnormally =
+    !runActive && (status === 'interrupted' || status === 'error');
   const latestUserIndex = useMemo(() => {
     for (let index = messages.length - 1; index >= 0; index--) {
       if (messages[index].role === 'user') return index;
@@ -1087,10 +1081,12 @@ export function ChatScreen({
   );
   const processGroups = useMemo(() => {
     const all: ProcessGroupRef[] = [];
-    const live: string[] = [];
+    const automatic: string[] = [];
     messages.forEach((message, index) => {
       if (message.role !== 'assistant') return;
-      const running = runActive && index > activeTurnFloor;
+      // Disclosure eligibility is separate from actual execution (timers, copy actions, activity).
+      const eligible =
+        (runActive || endedAbnormally) && index > activeTurnFloor;
       let hasProcess = false;
       let hasTools = false;
       const id = processGroupId(message.id, 'process');
@@ -1109,16 +1105,19 @@ export function ChatScreen({
             kind: 'tools',
             parentId: id,
           });
-          if (running) live.push(batch);
+          if (eligible) automatic.push(batch);
         });
       });
-      if (running && hasProcess && !hasTools) live.push(id);
+      if (eligible && hasProcess && !hasTools) automatic.push(id);
     });
-    return { all, live };
-  }, [activeTurnFloor, messages, runActive]);
+    return { all, automatic };
+  }, [activeTurnFloor, messages, runActive, endedAbnormally]);
+  useLayoutEffect(() => {
+    if (active) disclosure.enter();
+  }, [active, disclosure, endedAbnormally]);
   useLayoutEffect(
-    () => disclosure.sync(processGroups.all, processGroups.live),
-    [disclosure, processGroups],
+    () => disclosure.sync(processGroups.all, processGroups.automatic),
+    [active, disclosure, processGroups],
   );
   const observedRunStart = useMemo(
     () => ({ taskScope, latestUserId, at: runActive ? Date.now() : undefined }),
@@ -1137,30 +1136,19 @@ export function ChatScreen({
       compaction?.status,
     ],
   );
-  const inlineActivity =
-    status === 'running' &&
+  // One activity row belongs to the active turn, even between assistant snapshots.
+  // Never reuse the previous turn's timestamps while waiting for the new user echo.
+  const activityMessage =
     latestMessage?.role === 'assistant' &&
-    latestMessage.streaming &&
+    messages.length - 1 > activeTurnFloor &&
     !latestMessage.endedAt &&
-    latestMessage.id !== supersededAssistantId &&
-    !stopping;
-
-  const onScroll = useCallback(
-    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-      if (disclosure.bulkClosing()) return;
-      if (!hasOlder || loadingOlder || olderRequested.current) return;
-      if (stickToBottom.current && !scrollingByTouch.current) return;
-      if (event.nativeEvent.contentOffset.y > OLDER_TRIGGER_PX) return;
-      stopFollowing();
-      olderRequested.current = true;
-      loadOlder()
-        .catch(() => undefined)
-        .finally(() => {
-          olderRequested.current = false;
-        });
-    },
-    [disclosure, hasOlder, loadOlder, loadingOlder, stopFollowing],
-  );
+    latestMessage.id !== supersededAssistantId
+      ? latestMessage
+      : undefined;
+  const showLoading = loading && messages.length === 0;
+  const showList =
+    !showLoading && (messages.length > 0 || runActive || stopping);
+  const showEmpty = !showLoading && !showList && !error;
 
   const renderItem = useCallback(
     ({ item, index }: { item: ChatMessage; index: number }) =>
@@ -1177,8 +1165,6 @@ export function ChatScreen({
           toolCalls={toolCalls}
           collapseIntermediate={!(runActive && index > activeTurnFloor)}
           turnRunning={runActive && index > activeTurnFloor}
-          activity={activity}
-          hideActivity={stopping || item.id !== latestMessageId}
           modelLabel={modelLabel}
           totalTokens={usage?.totalTokens}
           role={role}
@@ -1187,7 +1173,6 @@ export function ChatScreen({
         />
       ),
     [
-      latestMessageId,
       modelLabel,
       resolveFileLink,
       role,
@@ -1198,8 +1183,6 @@ export function ChatScreen({
       usage?.totalTokens,
       styles.turnStart,
       hasOlder,
-      activity,
-      stopping,
     ],
   );
 
@@ -1263,6 +1246,12 @@ export function ChatScreen({
       },
     },
   );
+  const loadMoreHistory = useCallback(() => {
+    if (!hasOlder || loadingOlder) return;
+    cancelJump();
+    stopFollowing();
+    loadOlder().catch(() => undefined);
+  }, [hasOlder, loadingOlder, loadOlder, stopFollowing, cancelJump]);
   const connection =
     failure || offline || connecting
       ? {
@@ -1310,7 +1299,7 @@ export function ChatScreen({
         >
           {!deferTaskContent ? (
             <>
-              {hasTopPanels || messages.length === 0 ? (
+              {hasTopPanels || !showList ? (
                 <View style={{ height: topInset + theme.navHeight }} />
               ) : null}
               {error && !offline && !failure ? (
@@ -1351,7 +1340,7 @@ export function ChatScreen({
                 </View>
               ) : null}
 
-              {!showLoading && !showEmpty && messages.length === 0 ? (
+              {!showLoading && !showEmpty && !showList ? (
                 <View style={styles.empty} testID="chat-empty-offline">
                   <Text style={styles.emptyTitle}>
                     {failure === 'server'
@@ -1380,7 +1369,7 @@ export function ChatScreen({
               {SHOW_PLAN_CARD ? <PlanCard entries={plan} /> : null}
               {compaction ? <CompactionNotice compaction={compaction} /> : null}
 
-              {!showLoading && messages.length > 0 ? (
+              {showList ? (
                 <FlatList
                   ref={listRef}
                   testID="chat-messages"
@@ -1388,6 +1377,18 @@ export function ChatScreen({
                   keyExtractor={item => item.id}
                   renderItem={renderItem}
                   CellRendererComponent={MessageCell}
+                  ListHeaderComponent={
+                    hasOlder ? (
+                      <TranscriptPill
+                        testID="chat-load-older"
+                        label={loadingOlder ? '加载中...' : '加载更多历史消息'}
+                        icon="chevron-up"
+                        loading={loadingOlder}
+                        disabled={disconnected || connecting}
+                        onPress={loadMoreHistory}
+                      />
+                    ) : null
+                  }
                   onScrollToIndexFailed={onScrollToIndexFailed}
                   maintainVisibleContentPosition={
                     bulkClosing ? undefined : VISIBLE_MESSAGE_POSITION
@@ -1411,7 +1412,6 @@ export function ChatScreen({
                       Math.max(0, event.nativeEvent.contentOffset.y),
                     );
                     onScrollTracking(event);
-                    onScroll(event);
                   }}
                   scrollEventThrottle={16}
                   onScrollBeginDrag={() => {
@@ -1419,10 +1419,9 @@ export function ChatScreen({
                     stopFollowing();
                     scrollingByTouch.current = true;
                   }}
-                  onScrollToTop={event => {
+                  onScrollToTop={() => {
                     cancelJump();
                     stopFollowing();
-                    onScroll(event);
                   }}
                   onScrollEndDrag={event => {
                     onScrollTracking(event);
@@ -1450,12 +1449,31 @@ export function ChatScreen({
                   }}
                   // Continuous footer geometry keeps the last message above the floating card.
                   ListFooterComponent={
-                    <Animated.View
-                      testID="chat-bottom-spacer"
-                      pointerEvents="none"
-                      accessible={false}
-                      style={{ height: composerSpacerHeight }}
-                    />
+                    <>
+                      {runActive || stopping ? (
+                        <View testID="chat-turn-activity">
+                          {stopping ? (
+                            <ActivityText
+                              text="正在停止，等待设备确认…"
+                              active={false}
+                            />
+                          ) : (
+                            <ThinkingActivity
+                              key={latestUserId ?? 'pending-turn'}
+                              message={activityMessage}
+                              toolCalls={toolCalls}
+                              {...activity}
+                            />
+                          )}
+                        </View>
+                      ) : null}
+                      <Animated.View
+                        testID="chat-bottom-spacer"
+                        pointerEvents="none"
+                        accessible={false}
+                        style={{ height: composerSpacerHeight }}
+                      />
+                    </>
                   }
                   // 内容没铺满一屏时也要能滚：配合 listContent 的 flexGrow
                   onContentSizeChange={(_width, height) => {
@@ -1466,21 +1484,6 @@ export function ChatScreen({
                       scrollToBottom(false);
                   }}
                 />
-              ) : null}
-              {loadingOlder ? (
-                <View
-                  testID="chat-older-loading"
-                  pointerEvents="none"
-                  style={[
-                    styles.olderLoading,
-                    { top: topInset + theme.navHeight },
-                  ]}
-                >
-                  <ActivityIndicator
-                    color={theme.color.textMuted}
-                    size="small"
-                  />
-                </View>
               ) : null}
             </>
           ) : null}
@@ -1511,25 +1514,6 @@ export function ChatScreen({
               setComposerHeight(Math.ceil(height));
           }}
         >
-          {(runActive || stopping) && (!inlineActivity || stopping) ? (
-            <View style={{ paddingHorizontal: theme.gutter }}>
-              {stopping ? (
-                <ActivityText text="正在停止，等待设备确认…" active={false} />
-              ) : (
-                <ThinkingActivity
-                  message={
-                    latestMessage?.role === 'assistant' &&
-                    !latestMessage.endedAt &&
-                    latestMessage.id !== supersededAssistantId
-                      ? latestMessage
-                      : undefined
-                  }
-                  toolCalls={toolCalls}
-                  {...activity}
-                />
-              )}
-            </View>
-          ) : null}
           {interactionBar ? (
             <View style={styles.interactionBar} testID="chat-interaction-bar">
               <ScrollView
@@ -1786,13 +1770,6 @@ const makeStyles = (theme: Theme) =>
       color: theme.color.text,
     },
     retryPressed: { opacity: 0.7 },
-    olderLoading: {
-      position: 'absolute',
-      left: 0,
-      right: 0,
-      alignItems: 'center',
-      paddingVertical: theme.space.sm,
-    },
   });
 
 export default ChatScreen;

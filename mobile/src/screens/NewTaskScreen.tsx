@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 store/sessions 的运行时与 createSession、store/devices 的设备名、
  *          session/models 的模型目录、主题 token 与 toast。
- * [OUTPUT]: 新对话首页：启动文案与品牌、近期任务或配图推荐、设备选择与输入卡片。
+ * [OUTPUT]: 新对话首页：启动文案与品牌、近期任务或配图推荐、返回任务入口、设备选择与输入卡片。
  * [POS]: 主界面的新建任务表单；提交后建会话、把描述作为首条消息发出，再进对话页。
  * [PROTOCOL]: 项目与目录互斥，最终都落到 session/new 的 cwd（项目取 project.cwd，
  *             目录取所选绝对路径）；选了项目时同时把 project.id 透传到
@@ -31,6 +31,7 @@ import {
   ComposerSurface,
   ComposerFrame,
   COMPOSER_MAX_WIDTH,
+  COMPOSER_SIDE_INSET,
   ComposerModelSlot,
   ComposerReveal,
   useComposerBottomInset,
@@ -187,6 +188,8 @@ export function NewTaskScreen({
   const descriptionInput = useRef<TextInput>(null);
   const expanded = focused;
   const [presentationCompact, setPresentationCompact] = useState(true);
+  const [welcomeHeight, setWelcomeHeight] = useState<number>();
+  const welcomeTopInset = insets.top + theme.navHeight;
 
   /** 附件存在 App：本页卸载（去选项目）后回来还要有原来的列表。 */
   const setAttachments = useCallback(
@@ -467,6 +470,7 @@ export function NewTaskScreen({
     : directory
     ? 'directory'
     : 'none';
+  const resumeTaskTitle = resumeTask?.title?.trim() || '未命名任务';
 
   return (
     <AppUIScope style={styles.screen} onTouchStart={Keyboard.dismiss}>
@@ -479,55 +483,31 @@ export function NewTaskScreen({
         backLabel={onOpenTasks ? '打开任务列表' : '返回任务列表'}
         backTestID={onOpenTasks ? 'tasks-drawer-open' : 'new-task-back'}
       />
-      {/*
-        从对话页按返回进来时的「回到 <任务名> 任务」胶囊（T13）。
-        贴在导航行下面而不是内容流里：它属于页面身份（我正在看哪个任务），
-        不该跟着推荐卡片一起滚动；正文仍从它下面开始。
-      */}
-      {resumeTask ? (
-        <View
-          style={[
-            styles.resumeRow,
-            { top: insets.top + theme.navHeight + theme.space.xs },
-          ]}
-          pointerEvents="box-none"
-        >
-          <HapticPressable
-            testID="new-task-resume"
-            accessibilityRole="button"
-            accessibilityLabel="回到刚才的任务"
-            onPress={() =>
-              onOpenSession(
-                resumeTask.sessionId,
-                resumeTask.cwd ?? '',
-                resumeTask.title,
-              )
-            }
-            disabled={busy || creating}
-            style={styles.resumePill}
-          >
-            <Icon name="chevron-left" size={12} color={theme.color.primary} />
-            <Text numberOfLines={1} style={styles.resumeText}>
-              {resumeTask.title?.trim()
-                ? `回到「${resumeTask.title.trim()}」任务`
-                : '回到刚才的任务'}
-            </Text>
-          </HapticPressable>
-        </View>
-      ) : null}
-      <View style={styles.scroll}>
+      <View
+        testID="new-task-welcome-viewport"
+        style={styles.scroll}
+        onLayout={event => {
+          const height = event.nativeEvent.layout.height;
+          if (Number.isFinite(height) && height >= 0) setWelcomeHeight(height);
+        }}
+      >
         <Animated.ScrollView
           style={styles.scroll}
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={[
             styles.welcomeContent,
-            { paddingTop: insets.top + theme.navHeight },
+            { paddingTop: welcomeTopInset },
           ]}
         >
           <TaskHomeContent
             machineId={machineId}
             sessions={sessions}
             expanded={expanded}
+            availableHeight={
+              welcomeHeight === undefined
+                ? undefined
+                : Math.max(0, welcomeHeight - welcomeTopInset)
+            }
             hasDraft={Boolean(description.trim()) || attachments.length > 0}
             disabled={busy || creating}
             onChoosePrompt={prompt => {
@@ -547,6 +527,38 @@ export function NewTaskScreen({
           { paddingBottom: theme.space.sm + barInset },
         ]}
       >
+        {/* 返回任务入口随输入区排版，键盘展开时一起上移。 */}
+        {resumeTask ? (
+          <View style={styles.resumeRow} pointerEvents="box-none">
+            <HapticPressable
+              testID="new-task-resume"
+              accessibilityRole="button"
+              accessibilityLabel={`回到 "${resumeTaskTitle}"`}
+              onPress={() =>
+                onOpenSession(
+                  resumeTask.sessionId,
+                  resumeTask.cwd ?? '',
+                  resumeTask.title,
+                )
+              }
+              disabled={busy || creating}
+              style={styles.resumePill}
+            >
+              <Icon name="chevron-left" size={12} color={theme.color.primary} />
+              <View style={styles.resumeLabel}>
+                <Text style={styles.resumeText}>{'回到 "'}</Text>
+                <Text
+                  numberOfLines={1}
+                  ellipsizeMode="tail"
+                  style={[styles.resumeText, styles.resumeTitle]}
+                >
+                  {resumeTaskTitle}
+                </Text>
+                <Text style={styles.resumeText}>{'"'}</Text>
+              </View>
+            </HapticPressable>
+          </View>
+        ) : null}
         {onPressDevice ? (
           <View style={styles.deviceRow}>
             <HapticPressable
@@ -753,19 +765,14 @@ const makeStyles = (theme: Theme) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: theme.color.bg },
     welcomeContent: { flexGrow: 1 },
-    /*
-      胶囊浮在导航行下方，不占内容流：它随时可以消失（用户点了就跳走），
-      塞进内容流会让下方整块内容跟着上下跳。
-    */
     resumeRow: {
-      position: 'absolute',
-      left: 0,
-      right: 0,
+      width: '100%',
+      maxWidth: COMPOSER_MAX_WIDTH,
       alignItems: 'center',
-      zIndex: 2,
+      marginBottom: theme.space.xs,
     },
     resumePill: {
-      maxWidth: '86%',
+      maxWidth: '70%',
       minHeight: 32,
       paddingHorizontal: theme.space.gap,
       flexDirection: 'row',
@@ -774,11 +781,17 @@ const makeStyles = (theme: Theme) =>
       borderRadius: theme.radius.pill,
       backgroundColor: theme.color.bgPressed,
     },
-    resumeText: {
+    resumeLabel: {
+      flexDirection: 'row',
       flexShrink: 1,
+      minWidth: 0,
+      alignItems: 'center',
+    },
+    resumeText: {
       ...theme.typography.caption,
       color: theme.color.primary,
     },
+    resumeTitle: { flexShrink: 1, minWidth: 0 },
     deviceRow: {
       width: '100%',
       maxWidth: COMPOSER_MAX_WIDTH,
@@ -893,6 +906,8 @@ const makeStyles = (theme: Theme) =>
     unavailableHint: {
       width: '100%',
       maxWidth: COMPOSER_MAX_WIDTH,
+      // ComposerFrame already contributes its fixed outer inset.
+      paddingHorizontal: Math.max(0, theme.space.lg - COMPOSER_SIDE_INSET),
       ...theme.typography.description,
       color: theme.color.textMuted,
       marginBottom: 12,

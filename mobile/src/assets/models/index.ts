@@ -1,11 +1,11 @@
 /**
  * [INPUT]: 依赖同目录下的品牌 PNG（由 scripts/generate-model-icons.mjs 生成）。
- * [OUTPUT]: 品牌键 → 图片资源。MODEL_ICONS 是彩色原版，MODEL_ICONS_DARK 是白色剪影。
+ * [OUTPUT]: 品牌键 → 图片资源。MODEL_ICONS 是浅色主题配色，MODEL_ICONS_DARK 是白色剪影。
  * [POS]: 模型行首图标的静态资源清单；App 运行时只读这里，不感知上游图标包。
  * [PROTOCOL]: 图标来自 @lobehub/icons-static-svg@1.95.1（MIT），`pnpm icons:models` 重新生成，不要手改。
  */
 
-/** 彩色原版（浅色主题）。Metro 只认字面量 require，不能拼路径。 */
+/** 浅色主题配色。Metro 只认字面量 require，不能拼路径。 */
 export const MODEL_ICONS = {
   baichuan: require('./baichuan.png'),
   claude: require('./claude.png'),

@@ -15,7 +15,12 @@ jest.mock('react-native-safe-area-context', () =>
 );
 
 test('renders correctly', async () => {
-  await ReactTestRenderer.act(() => {
-    ReactTestRenderer.create(<App />);
-  });
+  let tree!: ReactTestRenderer.ReactTestRenderer;
+  try {
+    await ReactTestRenderer.act(async () => {
+      tree = ReactTestRenderer.create(<App />);
+    });
+  } finally {
+    await ReactTestRenderer.act(async () => tree?.unmount());
+  }
 });
