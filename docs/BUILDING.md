@@ -310,3 +310,6 @@ pnpm publish:runtime --arch arm64
 分层说明见 [MOBILE.md](MOBILE.md)。`pnpm build:ohos:desktop` 与 `pnpm build:ohos:mobile`
 分别生成未签名 HAP；`pnpm sign:ohos --mode release` 默认收集找到的全部端并签名合成 `.app`。
 `pnpm package:ohos` 保留完整发行入口与既有门禁；CI 需额外安装 mobile 的独立依赖。
+
+完整的打包步骤、工具链对应关系、镜像内的本地构建、签名材料布局与排错见
+[OHOS-HAP-PACKAGING.md](OHOS-HAP-PACKAGING.md)。

@@ -131,6 +131,9 @@ pnpm package:ohos --skip-gate --unsigned
 默认自动查找两端的未签名 HAP，找到的全部带上；只有一端时也输出对应的 .app。
 `--bundle` 作为兼容别名保留，不必显式传。自动合包不接受 `--install`；装机时显式用 `--hap` 指定设备对应 HAP。
 
+完整打包流程（工具链对应关系、镜像内构建、签名材料布局、CI 两条路径、排错）见
+[OHOS-HAP-PACKAGING.md](../docs/OHOS-HAP-PACKAGING.md)。
+
 版本唯一来源是 `apps/desktop/package.json`，沿用 `YY.MDD.N` 和上游 `versionCodeOf`。
 统一执行 `pnpm version:date` 或 `pnpm release:prepare`：同时更新 mobile/package.json、鸿蒙 AppScope、
 Android versionName/versionCode 与 iOS 全部配置的 MARKETING_VERSION/CURRENT_PROJECT_VERSION。
