@@ -31,10 +31,17 @@ it('鸿蒙原生 sheet 只有全屏遮罩与透明 Surface，不重复限制面�
     source.indexOf("if (param.name === 'sheet')"),
     source.indexOf('} else {', source.indexOf("if (param.name === 'sheet')")),
   );
-  expect(branch).toContain(
-    "Column() { this.page(param) }.height('100%').width('100%')",
-  );
-  expect(branch).toContain(".backgroundColor('#55000000')");
+  expect(branch).toContain('{ this.page(param) }');
+  expect(branch).toContain(".height('100%')");
+  expect(branch).toContain(".width('100%')");
+  // 遮罩是独立的一层，只做透明度渐变；面板位移由 JS 侧负责。
+  expect(branch).toContain('.backgroundColor(SHEET_MASK_COLOR)');
+  expect(branch).toContain('.opacity(this.sheetMaskOpacity)');
+  expect(branch).toContain('.hitTestBehavior(HitTestMode.None)');
+  // 退场下滑作用在 Surface 容器上：位移它等于位移可见的面板。
+  expect(branch).toContain('.translate({ y: this.sheetSurfaceOffset })');
+  expect(source).toContain('this.sheetSurfaceOffset = SHEET_EXIT_OFFSET');
+  expect(source).toContain("const SHEET_MASK_COLOR = '#55000000'");
   expect(branch).not.toContain(".height('92%')");
   expect(branch).not.toContain('.backgroundColor(param.background)');
   expect(branch).not.toMatch(/\.borderRadius\(|\.clip\(/);
@@ -42,6 +49,9 @@ it('鸿蒙原生 sheet 只有全屏遮罩与透明 Surface，不重复限制面�
     "param.name === 'sheet' ? '#00000000' : param.background",
   );
   expect(source).toContain('NavDestinationMode.DIALOG');
+  // 弹层用自定义转场：遮罩淡入，不用系统整页位移。
+  expect(source).toContain('.customTransition(');
+  expect(source).toContain('this.sheetMaskOpacity = isEnter ? 1 : 0');
 });
 
 function Body({ height }: { height: number }) {

@@ -4,12 +4,15 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
 } from 'react';
 import {
   ActivityIndicator,
+  Animated,
   DeviceEventEmitter,
+  Easing,
   NativeModules,
   Platform,
   Pressable,
@@ -40,6 +43,15 @@ import { WindowSafeArea } from './window-safe-area';
 import { NativeDrawerGestureScope } from './drawer-gesture';
 
 const keyboardLog = createLogger('native-page-keyboard');
+
+/**
+ * 弹层上弹时长。
+ *
+ * 与原生遮罩的淡入（NativeNavigation.ets 的 SHEET_MASK_DURATION）是两条
+ * 独立动画：遮罩先淡入，面板随后自己从底部上移。以前面板没有入场动画，
+ * 系统又把整个容器一起推上来，看起来就是「遮罩弹起后 sheet 再闪现」。
+ */
+const SHEET_SLIDE_MS = 260;
 
 function Content({ pageKey }: { pageKey: string }) {
   useSyncExternalStore(subscribeNativePages, nativePageSnapshot);
@@ -159,6 +171,40 @@ export function SheetPanel({
     : natural === null
     ? maxHeight
     : Math.min(natural, maxHeight);
+  /*
+    面板上弹。
+
+    起点取首次渲染时的高度并固定下来：面板高度在拿到自然高度后会从 60%
+    占位改成实际内容高度，如果插值区间跟着变，动画中途会跳一下。
+  */
+  const motionReduced = useMotionReduced();
+  const slide = useRef(new Animated.Value(motionReduced ? 1 : 0)).current;
+  const slideFrom = useRef<number | null>(null);
+  if (slideFrom.current === null) slideFrom.current = panelHeight;
+  const offset = slideFrom.current ?? panelHeight;
+  useEffect(() => {
+    if (motionReduced) {
+      slide.setValue(1);
+      return;
+    }
+    slide.setValue(0);
+    Animated.timing(slide, {
+      toValue: 1,
+      duration: SHEET_SLIDE_MS,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  }, [motionReduced, slide]);
+  const slideStyle = {
+    transform: [
+      {
+        translateY: slide.interpolate({
+          inputRange: [0, 1],
+          outputRange: [offset, 0],
+        }),
+      },
+    ],
+  };
   return (
     <SheetHeightContext.Provider value={report}>
       <SheetDismissContext.Provider value={onDismiss ?? null}>
@@ -185,7 +231,7 @@ export function SheetPanel({
             onPress={onDismiss}
             style={styles.sheetScrimHit}
           />
-          <View
+          <Animated.View
             testID="native-sheet-panel"
             style={[
               styles.sheetPanel,
@@ -196,10 +242,11 @@ export function SheetPanel({
                 borderTopLeftRadius: theme.radius.xl,
                 borderTopRightRadius: theme.radius.xl,
               },
+              slideStyle,
             ]}
           >
             {children}
-          </View>
+          </Animated.View>
         </View>
       </SheetDismissContext.Provider>
     </SheetHeightContext.Provider>
