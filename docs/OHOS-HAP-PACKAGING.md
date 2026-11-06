@@ -438,7 +438,7 @@ pnpm sign:ohos --mode debug
 
 ### 4.1 本地：材料放 `signature/`
 
-签名材料整体不进仓库（`.gitignore` 里的 `/signature/`），按模式分目录：
+签名材料整体不进仓库，按模式分目录：
 
 ```
 signature/
@@ -460,10 +460,6 @@ signature/
 ```bash
 ln -s /data/dev/projects/ct/inno/monkeyai-desktop/signature signature
 ```
-
-仓库的 `.gitignore` 写的是 `/signature/`（带尾斜杠，只匹配目录），所以这个符号链接本身
-**会出现在 `git status` 的未跟踪列表里**。`git add -A` 之前把它排除掉，例如
-`git add -A ':!signature'`，或把忽略规则改成不带斜杠的 `/signature`。
 
 密码只走环境变量，不接受命令行参数（避免进 shell 历史与 `ps`）：
 
