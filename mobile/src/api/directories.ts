@@ -228,13 +228,13 @@ export function directoriesErrorText(code: string): string {
     case 'directory_unavailable':
       return '目录不存在或无法读取。';
     case 'directory_changed':
-      return '目录在翻页期间发生变化，请重试。';
+      return '目录内容已变化，请重新加载。';
     case 'directory_busy':
       return '目录正忙，请稍后重试。';
     case 'directory_timeout':
       return '读取目录超时，请重试。';
     case 'invalid_offset':
-      return '翻页位置无效，请回到第一页重试。';
+      return '目录读取位置无效，请重新打开目录。';
     case 'invalid_response':
       return '目录列表格式异常，请升级桌面端后重试。';
     case 'network_error':

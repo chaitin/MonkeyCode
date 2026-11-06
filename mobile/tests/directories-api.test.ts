@@ -209,8 +209,8 @@ describe('目录错误码与文案', () => {
     expect(DIRECTORY_DENIED_TEXT).toBe('该目录无读取权限，无法作为工作目录。');
   });
 
-  it('翻页被改写时给出重试提示', () => {
-    expect(directoriesErrorText('directory_changed')).toContain('重试');
+  it('续读时目录被改写则提示重新加载', () => {
+    expect(directoriesErrorText('directory_changed')).toContain('重新加载');
     expect(directoriesErrorText('directory_busy')).toContain('稍后');
     expect(directoriesErrorText('directory_timeout')).toContain('超时');
   });

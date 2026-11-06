@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 `_monkeyai/directories/list` 的封装、store/sessions 的运行时、主题 token。
- * [OUTPUT]: 选择工作目录页（原型 13）：路径输入、根目录快捷入口、分页列表、底部确认。
+ * [OUTPUT]: 选择工作目录页（原型 13）：路径输入、快捷入口、连续滚动列表、底部确认。
  * [POS]: 新建任务页「选择工作目录」的下钻页。
  * [PROTOCOL]: 目录来自 `_monkeyai/directories/list`（session:control + files:read），
  *             每页 100 条；翻页必须带上上一页的 revision，服务端据此拒绝被改写的目录。
@@ -14,7 +14,14 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { FlatList, StyleSheet, Text, TextInput, View } from 'react-native';
+import {
+  ActivityIndicator,
+  FlatList,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { HapticPressable } from '../ui/HapticPressable';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ScreenNav } from '../components/ScreenHeader';
@@ -76,11 +83,6 @@ export function expandHome(value: string, home: string | undefined): string {
   return trimmed;
 }
 
-/** 上一页/下一页的页码从 1 开始；这是展示值，内部 offset 索引从 0 开始。 */
-export function pageLabel(index: number): string {
-  return `第 ${index + 1} 页`;
-}
-
 function DirectoryRow({
   entry,
   onPress,
@@ -129,54 +131,74 @@ export function DirectoryScreen({
   const [page, setPage] = useState<DirectoryPage | null>(null);
   const [roots, setRoots] = useState<DirectoryChoice[]>([]);
   const [pathInput, setPathInput] = useState('');
-  const [offsets, setOffsets] = useState<number[]>([FIRST_OFFSET]);
-  const [pageIndex, setPageIndex] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [moreError, setMoreError] = useState<string | null>(null);
   const [error, setError] = useState<{ code: string; text: string } | null>(
     null,
   );
 
   const runtimeRef = useRef<SessionRuntime | null>(null);
-  /** 请求序号：目录/页码切得快时，丢弃过期响应。 */
+  /** 请求序号：切换目录时丢弃过期响应。 */
   const seqRef = useRef(0);
+  /** 同一帧内重复触底也只能发出一次续读请求。 */
+  const loadingRef = useRef(true);
   /** 最近一次请求，供「重试」原样再来一遍。 */
   const lastRequest = useRef<ListDirectoriesParams>({ offset: FIRST_OFFSET });
 
   /**
    * 读一页目录。
    *
-   * offset 为 0（含首屏与切换目录）时把分页游标重置回第一页；
-   * 翻页时保留游标数组，只移动当前页号。
+   * 首次打开或切换目录时替换列表；触底续读时保留已加载条目和滚动位置。
    */
   const load = useCallback(
     async (request: ListDirectoriesParams): Promise<void> => {
       const runtime = runtimeRef.current;
       if (!runtime) return;
+      const append = (request.offset ?? FIRST_OFFSET) > FIRST_OFFSET;
+      if (append && loadingRef.current) return;
+      loadingRef.current = true;
       lastRequest.current = request;
       const seq = seqRef.current + 1;
       seqRef.current = seq;
-      setLoading(true);
+      setLoading(!append);
+      setLoadingMore(append);
+      setMoreError(null);
       setError(null);
 
       try {
         await ensureConnected(runtime);
         const next = await listDirectories(runtime.client, request);
         if (seq !== seqRef.current) return;
-        setPage(next);
-        setPathInput(next.path);
+        setPage(previous => {
+          if (!append || !previous) return next;
+          const seen = new Set(previous.entries.map(entry => entry.path));
+          return {
+            ...next,
+            entries: [
+              ...previous.entries,
+              ...next.entries.filter(entry => !seen.has(entry.path)),
+            ],
+          };
+        });
+        if (!append) setPathInput(next.path);
         setRoots(next.roots.slice(0, DIRECTORY_ROOTS_MAX));
-        if ((request.offset ?? FIRST_OFFSET) === FIRST_OFFSET) {
-          setOffsets([FIRST_OFFSET]);
-          setPageIndex(0);
-        }
       } catch (failure) {
         if (seq !== seqRef.current) return;
         const code = directoriesErrorCode(failure);
         log.warn('读取目录失败', { code, ...describeError(failure) });
-        setPage(null);
-        setError({ code, text: directoriesErrorText(code) });
+        if (append) {
+          setMoreError(code);
+        } else {
+          setPage(null);
+          setError({ code, text: directoriesErrorText(code) });
+        }
       } finally {
-        if (seq === seqRef.current) setLoading(false);
+        if (seq === seqRef.current) {
+          loadingRef.current = false;
+          setLoading(false);
+          setLoadingMore(false);
+        }
       }
     },
     [],
@@ -219,27 +241,22 @@ export function DirectoryScreen({
     openPath(target);
   }, [openPath, homePath, pathInput]);
 
-  const goNext = useCallback(() => {
-    if (!page || page.nextOffset === null) return;
-    const nextOffset = page.nextOffset;
-    setOffsets(prev => [...prev.slice(0, pageIndex + 1), nextOffset]);
-    setPageIndex(index => index + 1);
+  const loadMore = useCallback(() => {
+    if (!page || page.nextOffset === null || loading || moreError) return;
     load({
       path: page.path,
-      offset: nextOffset,
+      offset: page.nextOffset,
       revision: page.revision,
     }).catch(() => undefined);
-  }, [load, page, pageIndex]);
+  }, [load, page, loading, moreError]);
 
-  const goPrev = useCallback(() => {
-    if (!page || pageIndex === 0) return;
-    const target = offsets[pageIndex - 1] ?? FIRST_OFFSET;
-    setOffsets(prev => prev.slice(0, pageIndex));
-    setPageIndex(index => Math.max(0, index - 1));
-    load({ path: page.path, offset: target, revision: page.revision }).catch(
-      () => undefined,
-    );
-  }, [load, offsets, page, pageIndex]);
+  const retryMore = useCallback(() => {
+    if (moreError === 'directory_changed' && page) {
+      openPath(page.path);
+    } else {
+      load(lastRequest.current).catch(() => undefined);
+    }
+  }, [load, moreError, openPath, page]);
 
   const retry = useCallback(() => {
     // 首屏失败时没有有效路径，重新走一次「主目录」
@@ -304,39 +321,56 @@ export function DirectoryScreen({
         </HapticPressable>
       </View>
 
-      {roots.length > 0 ? (
-        <FlatList
-          testID="directory-roots"
-          data={roots}
-          horizontal
-          keyExtractor={root => root.path}
-          showsHorizontalScrollIndicator={false}
-          style={styles.roots}
-          contentContainerStyle={styles.rootsContent}
-          renderItem={({ item }) => {
-            const active = page?.path === item.path;
-            return (
-              <HapticPressable
-                testID={`directory-root-${item.path}`}
-                accessibilityRole="button"
-                accessibilityState={{ selected: active }}
-                onPress={() => openPath(item.path)}
-                style={({ pressed }) => [
-                  styles.root,
-                  active && styles.rootActive,
-                  pressed && styles.rootPressed,
-                ]}
-              >
-                <Text
-                  style={[styles.rootText, active && styles.rootTextActive]}
-                >
-                  {item.home ? '主目录' : item.name}
-                </Text>
-              </HapticPressable>
-            );
-          }}
-        />
-      ) : null}
+      <FlatList
+        testID="directory-roots"
+        data={roots}
+        horizontal
+        keyExtractor={root => root.path}
+        showsHorizontalScrollIndicator={false}
+        style={styles.roots}
+        contentContainerStyle={styles.rootsContent}
+        ListHeaderComponent={
+          <HapticPressable
+            testID="directory-parent"
+            accessibilityRole="button"
+            accessibilityLabel="返回上一层"
+            accessibilityState={{ disabled: loading || !page?.parent }}
+            disabled={loading || !page?.parent}
+            onPress={() => {
+              if (!loading && page?.parent) openPath(page.parent);
+            }}
+            style={({ pressed }) => [
+              styles.root,
+              styles.parentRoot,
+              (loading || !page?.parent) && styles.parentDisabled,
+              pressed && styles.rootPressed,
+            ]}
+          >
+            <Icon name="chevron-left" size={14} color={theme.color.textMuted} />
+            <Text style={styles.rootText}>返回上一层</Text>
+          </HapticPressable>
+        }
+        renderItem={({ item }) => {
+          const active = page?.path === item.path;
+          return (
+            <HapticPressable
+              testID={`directory-root-${item.path}`}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active }}
+              onPress={() => openPath(item.path)}
+              style={({ pressed }) => [
+                styles.root,
+                active && styles.rootActive,
+                pressed && styles.rootPressed,
+              ]}
+            >
+              <Text style={[styles.rootText, active && styles.rootTextActive]}>
+                {item.home ? '主目录' : item.name}
+              </Text>
+            </HapticPressable>
+          );
+        }}
+      />
 
       <View style={styles.listWrap}>
         <View style={styles.list}>
@@ -381,9 +415,37 @@ export function DirectoryScreen({
           ) : page ? (
             <FlatList
               testID="directory-list"
+              key={page.path}
               data={page.entries}
               keyExtractor={entry => entry.path}
               keyboardShouldPersistTaps="handled"
+              onEndReached={loadMore}
+              onEndReachedThreshold={0.4}
+              ListFooterComponent={
+                loadingMore ? (
+                  <View testID="directory-loading-more" style={styles.more}>
+                    <ActivityIndicator color={theme.color.textMuted} />
+                  </View>
+                ) : moreError ? (
+                  <View style={styles.more}>
+                    <Text style={styles.emptyText}>
+                      {directoriesErrorText(moreError)}
+                    </Text>
+                    <HapticPressable
+                      testID="directory-retry-more"
+                      accessibilityRole="button"
+                      onPress={retryMore}
+                      style={styles.retry}
+                    >
+                      <Text style={styles.retryText}>
+                        {moreError === 'directory_changed'
+                          ? '重新加载'
+                          : '重试'}
+                      </Text>
+                    </HapticPressable>
+                  </View>
+                ) : null
+              }
               renderItem={({ item }) => (
                 <DirectoryRow
                   entry={item}
@@ -393,44 +455,6 @@ export function DirectoryScreen({
             />
           ) : null}
         </View>
-      </View>
-
-      <View style={styles.pager}>
-        <HapticPressable
-          testID="directory-prev"
-          accessibilityRole="button"
-          accessibilityLabel="上一页"
-          accessibilityState={{ disabled: pageIndex === 0 || loading }}
-          disabled={pageIndex === 0 || loading}
-          onPress={goPrev}
-          style={({ pressed }) => [
-            styles.pageButton,
-            (pageIndex === 0 || loading) && styles.pageButtonDisabled,
-            pressed && styles.pressed,
-          ]}
-        >
-          <Text style={styles.pageButtonText}>上一页</Text>
-        </HapticPressable>
-        <Text style={styles.pageNumber} testID="directory-page">
-          {pageLabel(pageIndex)}
-        </Text>
-        <HapticPressable
-          testID="directory-next"
-          accessibilityRole="button"
-          accessibilityLabel="下一页"
-          accessibilityState={{
-            disabled: page?.nextOffset === null || loading,
-          }}
-          disabled={page?.nextOffset === null || loading}
-          onPress={goNext}
-          style={({ pressed }) => [
-            styles.pageButton,
-            (page?.nextOffset === null || loading) && styles.pageButtonDisabled,
-            pressed && styles.pressed,
-          ]}
-        >
-          <Text style={styles.pageButtonText}>下一页</Text>
-        </HapticPressable>
       </View>
 
       {/* 底部固定区：导航栏让位由 App 根容器统一处理 */}
@@ -550,6 +574,12 @@ const makeStyles = (theme: Theme) =>
     },
 
     roots: { flexGrow: 0, marginTop: theme.space.sm + 2 },
+    parentRoot: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: theme.space.xs,
+    },
+    parentDisabled: { opacity: 0.4 },
     rootsContent: {
       gap: 6,
       paddingHorizontal: theme.space.md,
@@ -652,32 +682,9 @@ const makeStyles = (theme: Theme) =>
       color: theme.color.text,
     },
 
-    pager: {
-      flexDirection: 'row',
+    more: {
       alignItems: 'center',
-      justifyContent: 'space-between',
-      gap: theme.space.sm + 2,
-      paddingHorizontal: theme.space.md,
-      paddingTop: theme.space.sm + 2,
-    },
-    pageButton: {
-      height: 29,
-      paddingHorizontal: theme.space.gap - 1,
-      borderRadius: 9,
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: theme.color.bgSubtle,
-      borderWidth: theme.hairline,
-      borderColor: theme.color.border,
-    },
-    pageButtonDisabled: { opacity: 0.35 },
-    pageButtonText: {
-      ...theme.typography.label,
-      color: theme.color.textSecondary,
-    },
-    pageNumber: {
-      ...theme.typography.caption,
-      color: theme.color.textMuted,
+      padding: theme.space.gap,
     },
 
     footer: {
