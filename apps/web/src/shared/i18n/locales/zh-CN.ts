@@ -406,8 +406,6 @@ export default {
     activity: {
       working: '正在调用模型…', thinking: '正在思考…', replying: '正在回复…', tool: '正在{{action}}…', waiting: '等待模型响应…',
       stage: { session: '正在启动引擎，并装入技能和规则…', skill: '正在等待技能就绪…', files: '正在核对附件…', resources: '正在装入技能和规则…' },
-      quiet: '已 {{duration}}没有新内容',
-      nudge: '已经两分钟没有新内容。复杂问题模型可能要想更久，可以继续等，也可以停止后换个说法。',
     },
     modelAndThinking: '模型与思考深度',
     modelGroups: { team: '团队', mine: '我的', shared: '共享' },

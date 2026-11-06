@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖消息页脚组件、翻译替身与浏览器 DOM。
- * [OUTPUT]: 验证分段与结束页脚的语义、中文计时与用时连续显示、正常输出仅展示状态和用时，以及活动行细点尺寸与对齐、正文未到时的计时、阶段与等待判定。
+ * [OUTPUT]: 验证分段与结束页脚的语义、中文计时与用时连续显示、活动行始终只展示状态和用时，以及活动行细点尺寸与对齐、正文未到时的计时、阶段与等待判定。
  * [POS]: 助手消息用时回归；用 Node 的假时钟推进秒数。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -134,7 +134,7 @@ test('the activity line counts the whole turn from the runtime start and keeps t
   assert.equal(container.querySelector('.message-activity-verb')?.textContent, 'session.activity.replying')
 })
 
-test('the activity line only adds waiting details after 20 seconds without new content', async (t) => {
+test('the activity line keeps its waiting state without extra timers or stop advice', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: 50_000 })
   const { MessageActivity } = load()
   const { container, render } = await mount(t)
@@ -149,17 +149,20 @@ test('the activity line only adds waiting details after 20 seconds without new c
   assert.equal(detail(), undefined, '正常输出时只显示状态和用时')
   await React.act(async () => { t.mock.timers.tick(19_000) })
   assert.equal(stalled(), false)
-  // 20 秒没有新内容：改说在等模型，并给出多久没有新内容
+  // 20 秒没有新内容：保留等待模型状态和变黄标记，不追加等待计时
   await React.act(async () => { t.mock.timers.tick(1_000) })
   assert.equal(stalled(), true)
   assert.equal(verb(), 'session.activity.waiting')
-  assert.equal(detail(), 'session.activity.quiet duration=session.duration.seconds count=20')
+  assert.equal(detail(), undefined, '等待时仍只显示状态和整轮用时')
   assert.equal(container.querySelector('.message-activity-nudge'), null)
-  // 两分钟：补一句可以继续等或停止
+  // 超过两分钟也不追加停止建议，保留等待状态和整轮用时
   await React.act(async () => { t.mock.timers.tick(100_000) })
-  assert.equal(container.querySelector('.message-activity-nudge')?.textContent, 'session.activity.nudge')
+  assert.equal(container.querySelector('.message-activity-nudge'), null)
+  assert.equal(stalled(), true)
+  assert.equal(verb(), 'session.activity.waiting')
+  assert.equal(container.textContent, 'session.activity.waitingsession.duration.minutes count=2session.duration.seconds count=10', '长等待只显示状态和整轮用时')
 
-  // 新内容到达：等待提示随消息时间刷新消失
+  // 新内容到达：等待状态随消息时间刷新消失
   await show(thinking, { message: { ...message, at: Date.now(), parts: [{ type: 'thought', text: '继续检查' }] } })
   assert.equal(stalled(), false)
   assert.equal(verb(), 'session.activity.thinking')

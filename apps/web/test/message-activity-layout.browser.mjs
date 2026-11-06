@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实会话预览、生产样式、隔离会话数据与 Chromium 布局测量。
- * [OUTPUT]: 验证活动行只展示状态和耗时，等待时追加详情；始终单行，窄栏优先保留状态和耗时，等待详情省略但保留完整提示；覆盖中英文、明暗主题与等待响应。
+ * [OUTPUT]: 验证活动行始终只展示状态和耗时，等待模型时保留变黄；窄栏单行显示并保留完整耗时，覆盖中英文、明暗主题与长等待。
  * [POS]: 手动浏览器回归：node apps/web/test/message-activity-layout.browser.mjs；截图写临时目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -113,7 +113,17 @@ try {
     for (const width of [280, 180]) {
       const metrics = await measure(page, width)
       assertContained(metrics)
-      assert.ok(metrics.detail, '等待响应时仍显示等待时长')
+      assert.equal(metrics.detail, null, '等待响应时不追加无输出时长')
+      assert.equal(await page.locator('.message-activity-nudge').count(), 0, '长等待不追加停止建议')
+      const warning = await page.locator('.activity-glyph').evaluate(node => {
+        const expected = document.createElement('span')
+        expected.style.color = 'var(--activity-warning)'
+        node.append(expected)
+        const matches = getComputedStyle(node).color === getComputedStyle(expected).color
+        expected.remove()
+        return matches
+      })
+      assert.equal(warning, true, '等待模型时仍使用琥珀色')
     }
     await page.locator('.message-activity').screenshot({ path: join(output, `${lang}-waiting.png`) })
 

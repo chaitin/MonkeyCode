@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 共享主题、活动动效与消息页脚的 DOM 结构。
- * [OUTPUT]: 消息时间、复制入口、运行活动行和等待反馈的样式；活动行保持单行，窄栏优先保留状态和用时，等待详情在剩余空间内省略。
+ * [OUTPUT]: 消息时间、复制入口与运行活动行的样式；活动行保持单行，窄栏省略长状态并保留完整用时。
  * [POS]: MessageMetadata 的样式入口；活动行与执行步骤节点对齐。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -33,8 +33,8 @@
   opacity: 0.7;
   transition: opacity 120ms ease;
 }
-/* 运行中的活动行：九宫格 + 动词 + 整轮用时，停滞时补充多久没有新内容。
-   太久没有新内容时九宫格和动词换成琥珀色，和输入框状态行的等待色一致。 */
+/* 运行中的活动行：九宫格 + 阶段动词 + 整轮用时。
+   等待模型时九宫格和动词换成琥珀色。 */
 .message-activity {
   --activity-warning: #98601a;
   --activity-warning-glint: #d6b27e;
@@ -55,7 +55,7 @@
   margin-left: 4px;
   margin-right: 4px;
 }
-/* 状态与用时先占所需宽度，详情只分配剩余空间；极窄时长状态省略，用时保持完整。 */
+/* 极窄时长状态省略，用时保持完整。 */
 .message-activity-status {
   display: flex;
   align-items: center;
@@ -70,17 +70,6 @@
 }
 .message-activity-time {
   flex-shrink: 0;
-}
-.message-activity-detail {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.message-activity-detail[data-separated]::before {
-  content: '·';
-  margin-right: 7px;
-  opacity: 0.6;
 }
 /* 在等用户：没有东西在跑，九宫格停下并退成灰色 */
 .message-activity[data-paused] .activity-glyph {
@@ -100,12 +89,6 @@
 .message-activity[data-stalled] .message-activity-verb {
   --activity-shine-base: var(--activity-warning);
   --activity-shine-glint: var(--activity-warning-glint);
-}
-.message-activity-nudge {
-  margin: 0 0 4px 22px;
-  color: var(--muted-foreground);
-  font-size: var(--text-xs);
-  line-height: 1.6;
 }
 .message-time + .message-duration::before {
   content: '·';

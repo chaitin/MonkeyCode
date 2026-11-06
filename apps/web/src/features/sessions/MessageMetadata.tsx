@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖消息时间、会话活动、界面语言、翻译资源和 duration 的时长格式化。
- * [OUTPUT]: 展示消息元信息；区分回复分段与最终结束，正文未到时仍能显示运行反馈；活动行展示状态和用时，停滞时补充等待时长，省略文本可悬停查看。
+ * [OUTPUT]: 展示消息元信息；区分回复分段与最终结束，正文未到时仍能显示运行反馈；活动行只展示状态和整轮用时，等待模型时变黄，省略文本可悬停查看。
  * [POS]: 会话消息页脚与唯一运行活动行。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -53,21 +53,19 @@ export function replyDuration(message: ViewMessage): number | undefined {
 
 /** 没有新内容多久算在等模型：工具在跑、在等用户回应时不算 */
 export const STALL_MS = 20_000
-/** 等到这么久再补一句可以停 */
-export const NUDGE_MS = 120_000
 
 /**
  * 运行中的回复末尾：活动行。外圈绕亮的九宫格 + 跟着阶段走的动词 + 整轮用时。
- * 没有新内容超过 STALL_MS 时改说"等待模型响应"并给出等待时长，超过 NUDGE_MS 补一句可以停。
+ * 没有新内容超过 STALL_MS 时改说"等待模型响应"并变黄，不追加等待计时或停止建议。
  * 整轮用时 = runtime 记录的（最后一段内容时间 − 起点）+ 最后一段内容到达后本机经过的时间：两段各在自己的时钟里算，
- * 远程运行时与本机的时钟偏差进不来。"多久没有新内容"另外从工具跑完、用户回应完重新起算，长命令跑完不会立刻被说成卡住。
+ * 远程运行时与本机的时钟偏差进不来。等待阈值从新内容、工具跑完、用户回应完重新起算。
  * 在等用户授权或回答时没有东西在跑：九宫格停下、动词不扫光，只静态说明在等谁。
  * 每秒只重渲染这一行，正文是 memo 过的不跟着重画；回复结束后同一位置换成带用时的页脚。
  */
 export function MessageActivity({ message, activity, attention, stage }: {
   message?: ViewMessage
   activity: ReplyActivity
-  /** 在等用户授权或回答：说清楚在等谁，不算在等模型 */
+  /** 在等用户授权或回答：说清楚需要用户做什么。 */
   attention?: 'awaitingApproval' | 'awaitingInput'
   /** 客户端还在做的准备步骤。交出去之后不传，不能拿它冒充模型已经开口。 */
   stage?: 'session' | 'skill' | 'files' | 'resources'
@@ -84,8 +82,7 @@ export function MessageActivity({ message, activity, attention, stage }: {
     return () => clearInterval(timer)
   }, [])
   const now = Date.now()
-  const quiet = Math.max(0, now - quietSince)
-  const stalled = !attention && !stage && !activity.busy && quiet >= STALL_MS
+  const stalled = !attention && !stage && !activity.busy && now - quietSince >= STALL_MS
   const { phase } = activity
   const verb = stage ? t('session.activity.stage.' + stage)
     : attention ? t('composer.activity.' + attention)
@@ -94,19 +91,14 @@ export function MessageActivity({ message, activity, attention, stage }: {
     : t('session.activity.' + phase.kind)
   // 正在跑就至少显示 1 秒，不说“不到 1 秒”
   const elapsed = message?.startedAt === undefined || seen.at === undefined ? undefined : Math.max(1000, Math.max(0, seen.at - message.startedAt) + Math.max(0, now - seen.client))
-  const detail = stalled ? t('session.activity.quiet', { duration: formatDuration(quiet, t, i18n.language) }) : undefined
   return (
-    <>
-      <div className="message-footer message-activity" data-role="assistant" data-stalled={stalled || undefined} data-paused={attention ? '' : undefined} role="status">
-        <span className="activity-glyph" aria-hidden="true"><i /><i /><i /><i /><i data-hole="" /><i /><i /><i /><i /></span>
-        <span className="message-activity-status">
-          <span className={'message-activity-verb' + (attention ? '' : ' activity-shine')} title={verb}>{verb}</span>
-          {elapsed !== undefined && <span className="message-activity-time">{formatDuration(elapsed, t, i18n.language)}</span>}
-        </span>
-        {detail && <span className="message-activity-detail" data-separated={elapsed !== undefined || undefined} title={detail}>{detail}</span>}
-      </div>
-      {stalled && quiet >= NUDGE_MS && <p className="message-activity-nudge">{t('session.activity.nudge')}</p>}
-    </>
+    <div className="message-footer message-activity" data-role="assistant" data-stalled={stalled || undefined} data-paused={attention ? '' : undefined} role="status">
+      <span className="activity-glyph" aria-hidden="true"><i /><i /><i /><i /><i data-hole="" /><i /><i /><i /><i /></span>
+      <span className="message-activity-status">
+        <span className={'message-activity-verb' + (attention ? '' : ' activity-shine')} title={verb}>{verb}</span>
+        {elapsed !== undefined && <span className="message-activity-time">{formatDuration(elapsed, t, i18n.language)}</span>}
+      </span>
+    </div>
   )
 }
 
