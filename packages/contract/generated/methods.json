@@ -1771,7 +1771,7 @@
       "name": "_monkeyai/config/goals/set",
       "direction": "client→runtime",
       "kind": "request",
-      "summary": "保存新建持续目标的默认 Token 预算；正安全整数，null 表示不设置默认预算，不改变已有目标",
+      "summary": "保存新建持续目标的默认 Token 预算；正安全整数，null 恢复系统默认的 200000000 Token，不改变已有目标",
       "params": {
         "fields": {
           "default_token_budget": {

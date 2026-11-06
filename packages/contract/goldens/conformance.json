@@ -1737,5 +1737,33 @@
   "_monkeyai/gateway/video-model as a capability": "ok",
   "unknown _monkeyai method": {
     "code": -32601
+  },
+  "_monkeyai/session/goal": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "missing_sessionId"
+      }
+    }
+  },
+  "_monkeyai/config/goals/set": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "missing_default_token_budget"
+      }
+    }
   }
 }

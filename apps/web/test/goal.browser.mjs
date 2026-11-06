@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实首页、会话页、输入框和隔离 ACP 夹具，以及生产样式。
- * [OUTPUT]: 验证统一命名为目标的可见入口、设置阶段不显示浮条、创建后的叠接窄背板和向上露出、耗时与图标按钮的统一行高及垂直对齐、暂停、普通聊天、单份正文的共享编辑框、取消及保存、清除、展开、暗色窄窗长文滚动、全部状态的一行耗时与 Token 用量、无验收记录时停止原因与下一步也可点击展开收起，默认收起且恢复按钮保留，窄栏控件可换行、所有目标都能展开查看下方全文且摘要始终单行，长正文可键盘滚动，无验收结果时不渲染空报告，磨砂灰目标按钮在常态、悬停、按下、焦点和禁用时保持平面、有结果后只展开一层，不完整计量保留紧凑提示及完整数值，不显示续跑次数、全部主题与强调色的灰度层次及正文对比、能力不足时禁用；截图写工作区缓存。
+ * [OUTPUT]: 验证目标入口、设置阶段无浮条、创建后的叠接窄背板、统计与按钮对齐、暂停及恢复、普通聊天、共享编辑框的取消及保存、清除、展开输入框、暗色窄窗和减少动画偏好；常驻条只展示状态和一项用量，不展开正文或验收详情，停止原因保留在状态提示；长目标保持紧凑，不完整计量不冒充完整比例，磨砂按钮各交互态保持平面，全部主题和强调色的小字对比达标；能力不足时禁用，截图写工作区缓存。
  * [POS]: WEB_PREVIEW_URL=http://localhost:5180 node apps/web/test/goal.browser.mjs；不连接真实账号或模型，不代替 Win7 真机验证。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -146,7 +146,7 @@ try {
         await page.locator('.composer-stack').screenshot({ path: resolve(output, 'goal-blocked-' + width + '.png') })
     await page.getByRole('button', { name: '继续目标', exact: true }).click()
     await page.locator('[data-goal-status="active"]').waitFor()
-    assert.equal(await notice.count(), 0)
+    assert.equal(await page.locator('.composer-goal-notice').count(), 0)
   }
 
   await page.setViewportSize({ width: 1133, height: 760 })

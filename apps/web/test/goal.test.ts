@@ -217,14 +217,14 @@ test('目标卡片保持单行，不展开全文或验收要求，编辑后恢�
   document.body.append(container)
   const root = createRoot(container)
   t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
-  const goal = snapshot({ objective: '制作百智办公品牌横幅，包含品牌 Logo 与角色图', acceptance_requirements: ['测试通过'], requirements_evidence: [{ requirement: '测试通过', result: 'satisfied' }], final_response: '输出已保存' })
+  const goal = snapshot({ objective: '制作百智办公品牌横幅，包含品牌 Logo 与角色图', acceptance_requirements: ['测试通过'], requirements_evidence: [{ requirement: '测试通过', result: 'satisfied', evidence_refs: ['fixture:test'] }], final_response: '输出已保存' })
   await React.act(async () => root.render(React.createElement(GoalPanel, { goal, onAction: async () => {} })))
   assert.equal(container.textContent!.includes(goal.objective), false)
   assert.equal(container.querySelector('button[aria-label="goal.details"]'), null, '点击卡片不展开全文')
   assert.equal(container.querySelector('.composer-goal-details'), null)
   assert.equal(container.querySelector('.composer-goal-objective'), null, '常驻条不显示目标正文')
   assert.equal(container.querySelector('.composer-goal')!.getAttribute('title'), goal.objective)
-  await React.act(async () => container.querySelector('button[aria-label="goal.edit"]')!.click())
+  await React.act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="goal.edit"]')!.click())
   assert.equal(container.querySelector('textarea')!.value, goal.objective)
   await React.act(async () => [...container.querySelectorAll('button')].find(button => button.textContent === 'common.cancel')!.click())
   assert.equal(container.querySelector('textarea'), null)
@@ -354,11 +354,11 @@ test('所有目标状态的单行摘要同时显示耗时与用量，完成后�
 test('停止原因留在状态提示里，卡片不再展开说明和下一步', async t => {
   const dom = createMarkdownDom()
   const { createRoot } = await import('react-dom/client')
-  let resource = zhCN
-  const translate = (key) => key.split('.').reduce((value, part) => value?.[part], resource) ?? key
+  let resource: typeof zhCN | typeof enUS = zhCN
+  const translate = (key: string) => key.split('.').reduce<any>((value, part) => value?.[part], resource) ?? key
   const loader = createSourceLoader({
     'react-i18next': { useTranslation: () => ({ t: translate }) },
-    '@monkeyai/ui/components/button': { Button: ({ variant: _variant, size: _size, ...props }) => React.createElement('button', props) },
+    '@monkeyai/ui/components/button': { Button: ({ variant: _variant, size: _size, ...props }: any) => React.createElement('button', props) },
     '@monkeyai/ui/components/spinner': { Spinner: () => null },
     '@hugeicons/react': { HugeiconsIcon: () => null },
     '@hugeicons/core-free-icons': {},
@@ -369,9 +369,9 @@ test('停止原因留在状态提示里，卡片不再展开说明和下一步',
   document.body.append(container)
   const root = createRoot(container)
   t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
-  const actions = []
-  const render = async (values, disabled = false) => {
-    await React.act(async () => root.render(React.createElement(GoalPanel, { goal: snapshot(values), disabled, onAction: async (action) => { actions.push(action) } })))
+  const actions: string[] = []
+  const render = async (values: Partial<SessionGoal>, disabled = false) => {
+    await React.act(async () => root.render(React.createElement(GoalPanel, { goal: snapshot(values), disabled, onAction: async (action: string) => { actions.push(action) } })))
   }
   await render({ status: 'blocked', reason_code: 'usage_unknown', usage_uncertain: true })
   assert.equal(container.querySelector('.composer-goal-notice'), null)
@@ -379,7 +379,7 @@ test('停止原因留在状态提示里，卡片不再展开说明和下一步',
   assert.ok(container.querySelector('.composer-goal-state')!.getAttribute('title')!.includes(zhCN.goal.stopReasons.usage_unknown))
   const resume = () => [...container.querySelectorAll('button')].find(button => button.textContent === translate('goal.resume'))
   assert.ok(resume())
-  await React.act(async () => resume().click())
+  await React.act(async () => resume()!.click())
   assert.deepEqual(actions, ['resume'])
   await render({ status: 'budget_limited', reason_code: 'token_budget' })
   assert.equal(resume(), undefined)

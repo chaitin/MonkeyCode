@@ -57,7 +57,8 @@
     {
       "reply": 5,
       "result": {
-        "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+        "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+        "path": "/api/v1/experts/<expert>/avatar?v=1"
       }
     },
     {
@@ -71,7 +72,8 @@
     {
       "reply": 6,
       "result": {
-        "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+        "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+        "path": "/api/v1/connectors/<connector>/icon?v=1"
       }
     },
     {
@@ -660,7 +662,10 @@
           }
         ],
         "skillsDir": "<root>/profile/runtime/ohmyagent/skills/user/local",
-        "engineDir": "<root>/profile/runtime/ohmyagent"
+        "engineDir": "<root>/profile/runtime/ohmyagent",
+        "goals": {
+          "default_token_budget": 200000000
+        }
       }
     },
     {
@@ -718,7 +723,9 @@
             "enabled": true,
             "effort": "medium"
           },
-          "contextWindow": 2000
+          "contextWindow": 2000,
+          "goal": null,
+          "goalModeAvailable": false
         }
       }
     },
@@ -1492,7 +1499,9 @@
             "effort": "medium"
           },
           "expertId": "<expert>",
-          "contextWindow": 2000
+          "contextWindow": 2000,
+          "goal": null,
+          "goalModeAvailable": false
         }
       }
     },

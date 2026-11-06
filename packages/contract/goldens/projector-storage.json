@@ -3233,7 +3233,7 @@
         "exitCode": 0
       }
     ],
-    "schema_version": 4,
+    "schema_version": 5,
     "replay_version": 11,
     "engine": "ohmyagent",
     "engine_session_id": "<id:1>",
@@ -3243,7 +3243,9 @@
     "events_offset": "<bytes>",
     "replay_bytes": "<bytes>",
     "message_count": 24,
-    "view_seq": 201
+    "view_seq": 201,
+    "goal": null,
+    "goalModeAvailable": false
   },
   "<id:1>/queue.json": {
     "paused": true,
@@ -4051,7 +4053,7 @@
       "name": "explorer",
       "description": "后台探索"
     },
-    "schema_version": 4,
+    "schema_version": 5,
     "replay_version": 11,
     "engine": "ohmyagent",
     "engine_session_id": "<sub:1>",
@@ -4061,7 +4063,9 @@
     "events_offset": "<bytes>",
     "replay_bytes": "<bytes>",
     "message_count": 2,
-    "view_seq": 7
+    "view_seq": 7,
+    "goal": null,
+    "goalModeAvailable": false
   },
   "<sub:1>/replay.jsonl": [
     {
@@ -4307,7 +4311,7 @@
       "name": "explorer",
       "description": "探索"
     },
-    "schema_version": 4,
+    "schema_version": 5,
     "replay_version": 11,
     "engine": "ohmyagent",
     "engine_session_id": "<sub:2>",
@@ -4317,7 +4321,9 @@
     "events_offset": "<bytes>",
     "replay_bytes": "<bytes>",
     "message_count": 2,
-    "view_seq": 7
+    "view_seq": 7,
+    "goal": null,
+    "goalModeAvailable": false
   },
   "<sub:2>/replay.jsonl": [
     {

@@ -90,5 +90,8 @@ test('archiving stops the current session and its background work', { timeout: 6
   assert.ok((await tasks()).every(task => task.status !== 'running'))
   const cancellations = rt.engineLog().filter(entry => entry.direction === 'in' && (entry.message.method === 'task/cancel' || entry.message.method === 'subagent/cancel'))
   assert.deepEqual(cancellations.map(entry => entry.message.method).sort(), ['subagent/cancel', 'task/cancel'])
-  assert.ok(cancellations.every(entry => (entry.message.params as { suppress_continuation?: boolean } | undefined)?.suppress_continuation === true))
+  assert.ok(cancellations.every(entry => {
+    const params = entry.message.params as { host_only?: boolean; suppress_continuation?: boolean } | undefined
+    return params?.host_only === true && params.suppress_continuation === undefined
+  }))
 })

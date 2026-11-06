@@ -92,7 +92,9 @@
             "finishedAt": 1791386493425,
             "exitCode": 0
           }
-        ]
+        ],
+        "goal": null,
+        "goalModeAvailable": false
       },
       "messages": [
         {

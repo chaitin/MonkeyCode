@@ -82,7 +82,9 @@
         "used": 64,
         "window": 2000
       },
-      "files": []
+      "files": [],
+      "goal": null,
+      "goalModeAvailable": false
     },
     "eventSeq": 66,
     "messages": [
@@ -210,7 +212,9 @@
         "used": 25,
         "window": 2000
       },
-      "files": []
+      "files": [],
+      "goal": null,
+      "goalModeAvailable": false
     },
     "eventSeq": 23,
     "messages": [

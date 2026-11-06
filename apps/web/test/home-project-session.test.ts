@@ -27,14 +27,14 @@ async function fixture(t: any, initialProjectId?: string, features?: { design: b
   const texts: string[] = []
   const navigations: { path: string; options: any }[] = []
   let creationWait: Promise<void> | undefined
-  const requests: { cwd: string; options: { projectId?: string; resourceChanges?: unknown[]; profile?: string; design?: DesignTaskSelection } }[] = []
+  const requests: { cwd: string; text: string; options: { projectId?: string; resourceChanges?: unknown[]; profile?: string; design?: DesignTaskSelection } }[] = []
   const sessions = {
     ready: true,
     connectError: null,
     init: async () => {},
-    create: async (cwd: string, _text: string, options: { projectId?: string }, _attachments: unknown[], onCreated: (id: string) => void) => {
+    create: async (cwd: string, text: string, options: { projectId?: string }, _attachments: unknown[], onCreated: (id: string) => void) => {
       assert.match(navigations.at(-1)!.path, /^\/sessions\/creating\//)
-      requests.push({ cwd, options })
+      requests.push({ cwd, text, options })
       await creationWait
       onCreated('created')
       return 'created'
@@ -120,7 +120,7 @@ test('首页按能力和权限提供 Goal，提交时保留目标选项', async 
   assert.equal(f.composer().goalControl.available, true)
   await React.act(async () => f.composer().onSubmit('完成登录流程重构', [], { goal: true }))
   assert.equal((f.requests[0]?.options as any).goal, true)
-  assert.equal(f.submitted[0], '完成登录流程重构')
+  assert.equal(f.requests[0]?.text, '完成登录流程重构')
   await React.act(async () => f.composer().onModeChange('plan'))
   assert.equal(f.composer().goalControl.available, false)
 })

@@ -31,6 +31,13 @@
             "profile": "xterm6-unicode15-v2",
             "runtimeInstanceId": "<runtime:1>",
             "version": 1
+          },
+          "goalMode": {
+            "version": 1
+          },
+          "resourceSupport": {
+            "expertAvatar": 1,
+            "expertImportAvatar": 1
           }
         }
       },
