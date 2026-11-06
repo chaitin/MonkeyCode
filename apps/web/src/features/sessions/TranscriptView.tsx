@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖会话投影、分页状态、共享活动行可见条件、交互卡片、连接与会话模式、文件和浏览器打开回调与本机 Markdown 展示偏好。
- * [OUTPUT]: 导出复用的本机用户气泡供创建页显示；展示消息、本地提交与上传进度、交互和运行提示；按任务停止时间展示用户手动停止分隔提示；消费消息定位或主动发送的贴底请求；用户气泡按偏好排版标题、加粗和代码；文件引用边框跟随气泡字色；保留历史和状态读取重试入口。
+ * [OUTPUT]: 导出复用的本机用户气泡供创建页显示；展示消息、本地提交与上传进度、交互和运行提示；按任务停止时间展示用户手动停止分隔提示；消费消息定位或主动发送的贴底请求；用户气泡按偏好排版标题、加粗和代码，长正文交给 UserMessageBubble 折叠；文件引用边框跟随气泡字色；保留历史和状态读取重试入口。
  * [POS]: 会话转录视图；压缩记录使用无气泡和页脚的信息行，审批不等待无关配置，仅断线禁用；正文可选择复制，操作与元信息禁选；每行独立订阅消息，正文保留文件验证与打开入口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -31,6 +31,7 @@ import { taskStopNotices } from './task-stop-notices'
 import { CompactionNotice } from './CompactionNotice'
 import { ErrorNotice } from './ErrorNotice'
 import { AssistantMessageBoundary } from './AssistantMessageBoundary'
+import { UserMessageBubble } from './UserMessageBubble'
 import { MessageActivity, MessageDateSeparator, MessageFooter, messageDay } from './MessageMetadata'
 import { hasReplyActivity, replyActivity } from './reply-activity'
 import { ReplyFiles } from './ReplyFiles'
@@ -273,6 +274,7 @@ function TranscriptContent({ view, onOpenFile, onOpenWorkspaceFile, onOpenBrowse
             onOpenBrowser={onOpenBrowser}
             inlineGeneratedImages={!view.design}
             onReuseMessage={onReuseMessage}
+            onBeforeToggle={stopScroll}
           />
           {stopNotices(i)}
         </Fragment>
@@ -280,6 +282,7 @@ function TranscriptContent({ view, onOpenFile, onOpenWorkspaceFile, onOpenBrowse
       {submitting && <UserMessage
         sessionId={view.id}
         id={`submitting:${submitting.id}`}
+        onBeforeToggle={stopScroll}
         onOpenWorkspaceFile={onOpenWorkspaceFile}
         template={view.messages.length === 0 && view.olderCursor === null ? template : undefined}
         parts={[
@@ -300,6 +303,7 @@ function TranscriptContent({ view, onOpenFile, onOpenWorkspaceFile, onOpenBrowse
       {local && <UserMessage
         sessionId={view.id}
         id={`submission:${local.id}`}
+        onBeforeToggle={stopScroll}
         local
         template={view.messages.length === 0 && view.olderCursor === null ? template : undefined}
         parts={[
@@ -371,6 +375,7 @@ interface MessageRowProps {
   inlineGeneratedImages?: boolean
   /** 稳定引用：行是 memo 的，每次渲染换一个函数会让所有行重画 */
   onReuseMessage?: ReuseMessage
+  onBeforeToggle?: () => void
 }
 
 const contextChipClass = 'message-context-chip flex min-w-0 max-w-full items-center gap-2 rounded-md border border-border bg-muted px-2 py-1 text-xs leading-4 text-foreground'
@@ -395,7 +400,7 @@ function TemplateChipPreview({ previewUrl }: { previewUrl?: string }) {
 }
 
 /** local：parts 来自本机草稿，没有设备引用的图片走宿主附件预览（和输入框缩略图同一份缓存），不向执行设备要文件 */
-export function UserMessage({ sessionId, id, parts, template, pending, local, onOpenWorkspaceFile, children }: { sessionId: string; id: string; parts: ViewMessage['parts']; template?: { name: string; previewUrl?: string }; pending?: boolean; local?: boolean; onOpenWorkspaceFile?: OpenWorkspaceFile; children: ReactNode }) {
+export function UserMessage({ sessionId, id, parts, template, pending, local, onOpenWorkspaceFile, onBeforeToggle, children }: { sessionId: string; id: string; parts: ViewMessage['parts']; template?: { name: string; previewUrl?: string }; pending?: boolean; local?: boolean; onOpenWorkspaceFile?: OpenWorkspaceFile; onBeforeToggle?: () => void; children: ReactNode }) {
   const { t } = useTranslation()
   const renderMarkdown = usePrefs(s => s.renderUserMarkdown)
   const visible = visibleUserParts(parts)
@@ -442,11 +447,11 @@ export function UserMessage({ sessionId, id, parts, template, pending, local, on
         ))}
       </div>}
     </div>}
-    {text.length > 0 && <div className={`flex min-w-0 max-w-full flex-col gap-2 rounded-2xl rounded-br-sm bg-primary px-4 py-2.5 text-base wrap-break-word text-primary-foreground select-text${renderMarkdown ? '' : ' whitespace-pre-wrap'}`} data-user-markdown={renderMarkdown || undefined}>
+    {text.length > 0 && <UserMessageBubble key={`${sessionId}:${id}`} text={text.join('\n\n')} markdown={renderMarkdown} onBeforeToggle={onBeforeToggle}>
       {text.map((body, index) => renderMarkdown
         ? <UserMarkdownBody key={index} text={body} onOpen={onOpenWorkspaceFile} />
         : <span key={index}><MentionText text={body} onOpen={onOpenWorkspaceFile} /></span>)}
-    </div>}
+    </UserMessageBubble>}
     {children}
   </div>
 }
@@ -487,7 +492,7 @@ const STEER_WAIT_KEYS = { approval: 'session.steer.waitApproval', question: 'ses
 /** 已送达引擎、等待插入本轮的消息：固定在消息流末尾，说明在等什么；审批和提问可以直接跳过去处理 */
 function PendingSteers({ view, onOpenWorkspaceFile }: { view: SessionView; onOpenWorkspaceFile?: OpenWorkspaceFile }) {
   const { t } = useTranslation()
-  const { scrollToBottom } = useStickToBottomContext()
+  const { scrollToBottom, stopScroll } = useStickToBottomContext()
   const serverLabels = useServerLabels()
   const steers = pendingSteers(view)
   const count = steers.length
@@ -508,6 +513,7 @@ function PendingSteers({ view, onOpenWorkspaceFile }: { view: SessionView; onOpe
     key={message.id}
     sessionId={view.id}
     id={`steer:${message.id}`}
+    onBeforeToggle={stopScroll}
     pending
     onOpenWorkspaceFile={onOpenWorkspaceFile}
     parts={[
@@ -524,7 +530,7 @@ function PendingSteers({ view, onOpenWorkspaceFile }: { view: SessionView; onOpe
   </UserMessage>)
 }
 
-const MessageRow = memo(function MessageRow({ sessionId, index, messageId, template, previousAt, continued, streaming, submitting, running, cwd, onOpenFile, onOpenWorkspaceFile, onOpenBrowser, inlineGeneratedImages, onReuseMessage }: MessageRowProps) {
+const MessageRow = memo(function MessageRow({ sessionId, index, messageId, template, previousAt, continued, streaming, submitting, running, cwd, onOpenFile, onOpenWorkspaceFile, onOpenBrowser, inlineGeneratedImages, onReuseMessage, onBeforeToggle }: MessageRowProps) {
   const { t } = useTranslation()
   // 按位置取消息并核对 id：分页替换整页时位置会变，但那时行本身也会被重建
   const message = useSessions((s) => {
@@ -545,7 +551,7 @@ const MessageRow = memo(function MessageRow({ sessionId, index, messageId, templ
     <Fragment>
       {day && day !== messageDay(previousAt) && <MessageDateSeparator at={message.at} />}
       {message.role === 'user' ? (
-        <UserMessage sessionId={sessionId} id={message.id} parts={message.parts} template={template} onOpenWorkspaceFile={onOpenWorkspaceFile}>
+        <UserMessage sessionId={sessionId} id={message.id} parts={message.parts} template={template} onOpenWorkspaceFile={onOpenWorkspaceFile} onBeforeToggle={onBeforeToggle}>
           {submitting ? <div className="message-footer" data-role="user" role="status"><Spinner className="size-3" />{t('session.queue.submitting')}</div> : <MessageFooter message={message} onReuse={onReuseMessage} />}
         </UserMessage>
       ) : isSystemRecord(message) ? (

@@ -1,0 +1,28 @@
+/*
+ * [INPUT]: 依赖 UserMessageBubble 的正文结构、共享链接按钮与气泡字色。
+ * [OUTPUT]: 原文预览保留换行、空行和缩进，最多显示六行；展开入口使用次级强调的普通文字链接。
+ * [POS]: 用户气泡的局部布局；背景、圆角与字色仍遵循现有主题。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+.user-message-content,
+.user-message-preview { line-height: 1.5; }
+.user-message-preview {
+  white-space: pre-wrap;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 6;
+  overflow: hidden;
+}
+.user-message-toggle {
+  align-self: flex-start;
+  height: auto;
+  margin-top: 8px;
+  padding: 0;
+  color: inherit;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-normal);
+  opacity: 0.7;
+}
+.user-message-toggle[aria-expanded='true'] > svg { transform: rotate(180deg); }
+.user-message-toggle:hover,
+.user-message-toggle:focus-visible { opacity: 1; }
