@@ -107,6 +107,14 @@ export interface NewTaskScreenProps {
   onClearPick(): void;
   /** 会话建好 */
   onCreated(sessionId: string, cwd: string): void;
+  /**
+   * 刚从对话页按返回进来的那个任务（T13）。
+   *
+   * 返回键直接落到本页时，用户真正的意图往往是「回去接着看」，
+   * 而不是重新描述一遍。带这一份信息渲染一个胶囊，一点就回原任务。
+   * 只存在路由里，不落盘：冷启动后没有「刚才那个任务」可言。
+   */
+  resumeTask?: { sessionId: string; cwd?: string; title?: string };
 }
 
 /** 模型行副标题：`200K 上下文 · 工具调用`；没有窗口信息时只留「工具调用」。 */
@@ -147,6 +155,7 @@ export function NewTaskScreen({
   onPickDirectory,
   onClearPick,
   onCreated,
+  resumeTask,
 }: NewTaskScreenProps): React.JSX.Element {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
@@ -200,6 +209,31 @@ export function NewTaskScreen({
     [catalogModels],
   );
   const [modelId, setModelId] = useState<string | null>(null);
+  /**
+   * 设备侧的「账号默认模型」（T19）。
+   *
+   * 服务端 HTTP 目录（store/models）没有默认模型字段，设备目录才有
+   * （config/get 的 models.default_model_id）。这里在挂载后读一次设备目录，
+   * 没手动选过模型时预填，进页面就能看到当前默认，而不是一个空白的「选择模型」。
+   * 设备离线 / 读失败就保持空白——那时候也确实拿不到，不让它挡住新建。
+   */
+  useEffect(() => {
+    if (!machineId) return;
+    const runtime = acquireRuntime(machineId);
+    let live = true;
+    ensureConnected(runtime)
+      .then(() => runtime.models.directory())
+      .then(view => {
+        if (!live || !view.defaultModelId) return;
+        // 用户已经手动选过模型就不要覆盖他的选择
+        setModelId(current => current ?? view.defaultModelId);
+      })
+      .catch(error => log.info('读取默认模型失败', describeError(error)))
+      .finally(() => releaseRuntime(machineId));
+    return () => {
+      live = false;
+    };
+  }, [machineId]);
 
   /*
     建会话与发消息拆成两步后，上传失败会停在「会话已建、消息没发」。
@@ -445,6 +479,42 @@ export function NewTaskScreen({
         backLabel={onOpenTasks ? '打开任务列表' : '返回任务列表'}
         backTestID={onOpenTasks ? 'tasks-drawer-open' : 'new-task-back'}
       />
+      {/*
+        从对话页按返回进来时的「回到 <任务名> 任务」胶囊（T13）。
+        贴在导航行下面而不是内容流里：它属于页面身份（我正在看哪个任务），
+        不该跟着推荐卡片一起滚动；正文仍从它下面开始。
+      */}
+      {resumeTask ? (
+        <View
+          style={[
+            styles.resumeRow,
+            { top: insets.top + theme.navHeight + theme.space.xs },
+          ]}
+          pointerEvents="box-none"
+        >
+          <HapticPressable
+            testID="new-task-resume"
+            accessibilityRole="button"
+            accessibilityLabel="回到刚才的任务"
+            onPress={() =>
+              onOpenSession(
+                resumeTask.sessionId,
+                resumeTask.cwd ?? '',
+                resumeTask.title,
+              )
+            }
+            disabled={busy || creating}
+            style={styles.resumePill}
+          >
+            <Icon name="chevron-left" size={12} color={theme.color.primary} />
+            <Text numberOfLines={1} style={styles.resumeText}>
+              {resumeTask.title?.trim()
+                ? `回到「${resumeTask.title.trim()}」任务`
+                : '回到刚才的任务'}
+            </Text>
+          </HapticPressable>
+        </View>
+      ) : null}
       <View style={styles.scroll}>
         <Animated.ScrollView
           style={styles.scroll}
@@ -683,6 +753,32 @@ const makeStyles = (theme: Theme) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: theme.color.bg },
     welcomeContent: { flexGrow: 1 },
+    /*
+      胶囊浮在导航行下方，不占内容流：它随时可以消失（用户点了就跳走），
+      塞进内容流会让下方整块内容跟着上下跳。
+    */
+    resumeRow: {
+      position: 'absolute',
+      left: 0,
+      right: 0,
+      alignItems: 'center',
+      zIndex: 2,
+    },
+    resumePill: {
+      maxWidth: '86%',
+      minHeight: 32,
+      paddingHorizontal: theme.space.gap,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: theme.space.xxs,
+      borderRadius: theme.radius.pill,
+      backgroundColor: theme.color.bgPressed,
+    },
+    resumeText: {
+      flexShrink: 1,
+      ...theme.typography.caption,
+      color: theme.color.primary,
+    },
     deviceRow: {
       width: '100%',
       maxWidth: COMPOSER_MAX_WIDTH,

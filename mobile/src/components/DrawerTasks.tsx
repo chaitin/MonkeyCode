@@ -1,12 +1,6 @@
 import { SettingsListGroup } from '../ui/settings/controls';
 /** Project and ordinary tasks share the live session cache; no execution state is invented. */
-import React, {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Keyboard,
@@ -19,6 +13,9 @@ import {
 import { useProjects } from '../store/projects';
 import { useSessions } from '../store/sessions';
 import { useTaskAttention } from '../store/attention';
+import { useTaskUnread } from '../store/reply-alerts';
+import { archiveScopeFor } from '../store/devices';
+import { useUI } from '../store/ui';
 import { useMotionReduced } from '../ui/motion';
 import { DrawerTaskSearch } from './DrawerTaskSearch';
 import {
@@ -72,8 +69,29 @@ export function DrawerTasks({
     refresh: refreshProjects,
   } = useProjects(machineId);
   const waiting = useTaskAttention(machineId);
+  /*
+    有新回复的任务在侧栏里加重显示（T22）。
+
+    读的是 ReplyBanner 广播出来的共享集合，与标题红点同源；
+    这里不自己算未读，否则两处口径一旦分叉，红亮点起来而列表没变、
+    或者反过来，都很难解释给用户听。
+  */
+  const unread = useTaskUnread(machineId);
   const selection = useSessionSelection();
-  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  /*
+    项目的展开 / 收起是持久化偏好，按「服务器 + 账号 + 设备」隔离：
+    项目 id 只在同一台设备上唯一，换账号或换设备后沿用别人的状态会串值。
+    拿不到 scope（还没登录 / 设备为空）时只退回内存键，不落盘。
+  */
+  const { drawerProjectsCollapsed, setDrawerProjectCollapsed } = useUI();
+  const scope = archiveScopeFor(machineId) ?? `device:${machineId}`;
+  const collapsed = drawerProjectsCollapsed[scope] ?? {};
+  const toggleProject = useCallback(
+    (projectId: string, next: boolean) => {
+      setDrawerProjectCollapsed(scope, projectId, next);
+    },
+    [scope, setDrawerProjectCollapsed],
+  );
   const motionReduced = useMotionReduced();
   const scroll = useRef<ScrollView>(null);
   const content = useRef<View>(null);
@@ -122,8 +140,7 @@ export function DrawerTasks({
     const project = projects.find(entry =>
       sessionBelongsToProject(item, entry),
     );
-    if (project)
-      setCollapsed(previous => ({ ...previous, [project.id]: false }));
+    if (project) toggleProject(project.id, false);
     pendingLocation.current = id;
     setLocation({ id });
   };
@@ -141,6 +158,7 @@ export function DrawerTasks({
   }, [sessions]);
   const renderTask = (item: SessionSummary) => {
     const attention = waiting.has(item.sessionId);
+    const hasUnread = unread.has(item.sessionId);
     const selected = selection.ids.includes(item.sessionId);
     return (
       <View
@@ -158,7 +176,7 @@ export function DrawerTasks({
           accessibilityRole="button"
           accessibilityLabel={`${sessionTitle(item)}，${
             attention ? '等你确认' : STATUS_TEXT[item.status]
-          }`}
+          }${hasUnread ? '，有新回复' : ''}`}
           accessibilityState={{
             selected: selection.active
               ? selected
@@ -175,6 +193,7 @@ export function DrawerTasks({
             activeSessionId === item.sessionId && styles.active,
             location?.id === item.sessionId && styles.located,
             attention && styles.attention,
+            !attention && hasUnread && styles.unread,
             (pressed || selected) && styles.active,
           ]}
         >
@@ -188,7 +207,11 @@ export function DrawerTasks({
           <SettingsListGroup.ItemContent style={styles.taskBody}>
             <SettingsListGroup.ItemTitle
               numberOfLines={2}
-              style={[styles.taskTitle, attention && styles.attentionText]}
+              style={[
+                styles.taskTitle,
+                attention && styles.attentionText,
+                !attention && hasUnread && styles.unreadTitle,
+              ]}
             >
               {sessionTitle(item)}
             </SettingsListGroup.ItemTitle>
@@ -305,12 +328,7 @@ export function DrawerTasks({
                   testID={`drawer-project-${project.id}`}
                   accessibilityRole="button"
                   accessibilityState={{ expanded: open }}
-                  onPress={() =>
-                    setCollapsed(previous => ({
-                      ...previous,
-                      [project.id]: !previous[project.id],
-                    }))
-                  }
+                  onPress={() => toggleProject(project.id, open)}
                   style={styles.folder}
                 >
                   <Icon name="folder" size={16} color={theme.color.textMuted} />
@@ -433,6 +451,9 @@ const makeStyles = (theme: Theme) =>
     located: { backgroundColor: theme.color.selected },
     attention: { backgroundColor: theme.color.warningBg },
     attentionText: { color: theme.color.warning },
+    /* 未读用主色的淡底 + 主色标题：比「等你确认」的黄色更轻，但扫一眼能挑出来 */
+    unread: { backgroundColor: theme.color.selected },
+    unreadTitle: { color: theme.color.primary },
     empty: {
       padding: theme.space.sm,
       ...theme.typography.description,

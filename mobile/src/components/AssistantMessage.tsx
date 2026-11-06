@@ -47,6 +47,7 @@ import { AttachmentView } from './AttachmentView';
 import { Markdown } from './markdown/Render';
 import ToolCallCard from './ToolCallCard';
 import { sameToolActivity } from '../lib/tool-presentation';
+import { messageClock } from '../lib/time';
 
 /* ---------------- 聚合：中途正文 + 工具调用 ---------------- */
 
@@ -472,7 +473,7 @@ function WhoRow({
   processControl?: React.ReactNode;
 }): React.JSX.Element {
   const styles = useStyles(makeStyles);
-  const clock = formatClock(at);
+  const clock = messageClock(at);
   return (
     <View style={styles.who} testID="assistant-header">
       <WhoAvatar uri={role?.avatarUri} />
@@ -487,14 +488,10 @@ function WhoRow({
   );
 }
 
-/** 本地时间 HH:mm；时间戳不可用时返回空串，不显示占位。 */
-function formatClock(at: number): string {
-  if (!at || !Number.isFinite(at)) return '';
-  const date = new Date(at);
-  const hours = String(date.getHours()).padStart(2, '0');
-  const minutes = String(date.getMinutes()).padStart(2, '0');
-  return `${hours}:${minutes}`;
-}
+/*
+  时间行改用 lib/time 的 messageClock：今天只给时分，跨天补「昨天」或日期（T8）。
+  这里保留一个薄封装只是为了不把图标、布局与时间格式搅在一起。
+*/
 
 /* ---------------- 底部操作行 ---------------- */
 

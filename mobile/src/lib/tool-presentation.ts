@@ -378,6 +378,66 @@ export function sameToolActivity(
     return false;
   }
 }
+/**
+ * 工具类别（T20）。
+ *
+ * 只按工具名归一到一个粗类别：行里要的是一眼看出「这是命令 / 读文件 / 搜索 / 联网」，
+ * 而不是每种 MCP 工具都配一枚图标。桌面端 apps/web 的 toolActionIcons 用同一套分类，
+ * 手机端在 ui/Icon 里挑形状最接近的 Lucide 图标。
+ */
+export type ToolKind =
+  | 'command'
+  | 'read'
+  | 'edit'
+  | 'search'
+  | 'web'
+  | 'code'
+  | 'image'
+  | 'skill'
+  | 'other';
+
+const TOOL_KIND_BY_NAME: Record<string, ToolKind> = {
+  bash: 'command',
+  powershell: 'command',
+  cmd: 'command',
+  execute_command: 'command',
+  exec_command: 'command',
+  read: 'read',
+  read_file: 'read',
+  read_image: 'image',
+  view_image: 'image',
+  write: 'edit',
+  write_file: 'edit',
+  edit: 'edit',
+  edit_file: 'edit',
+  notebookedit: 'edit',
+  apply_patch: 'edit',
+  grep: 'search',
+  glob: 'search',
+  search: 'search',
+  search_files: 'search',
+  websearch: 'web',
+  browser_research: 'web',
+  webfetch: 'web',
+  browser_builtin_open: 'web',
+  executecode: 'code',
+  execute_code: 'code',
+  skill: 'skill',
+  skillload: 'skill',
+  skillsearch: 'search',
+  toolsearch: 'search',
+  capabilitysearch: 'search',
+  tasklist: 'read',
+  taskget: 'read',
+  todowrite: 'edit',
+};
+
+/** 归一工具类别；未知工具落到 other。 */
+export function toolKind(name: string): ToolKind {
+  const normalized = name.replace(/^mcp__.*?__/, '').toLowerCase();
+  return TOOL_KIND_BY_NAME[normalized] ?? 'other';
+}
+
 export function shortToolDuration(ms: number): string {
   const seconds = Math.max(1, Math.round(ms / 1000));
   const minutes = Math.floor(seconds / 60);

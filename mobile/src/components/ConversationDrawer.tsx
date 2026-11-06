@@ -23,7 +23,11 @@ import Animated, {
 } from 'react-native-reanimated';
 import { exitSelection } from '../store/selection';
 import { useMotionReduced } from '../ui/motion';
-import { drawerEffectProgress, drawerUsesBlur } from '../ui/drawer-motion';
+import {
+  drawerFadeProgress,
+  drawerSpringConfig,
+  drawerUsesBlur,
+} from '../ui/drawer-motion';
 import { DrawerPanContext, useDrawerGestureSource } from '../ui/drawer-gesture';
 import { useTheme } from '../ui/ThemeProvider';
 import { HapticPressable } from '../ui/HapticPressable';
@@ -169,12 +173,7 @@ export function ConversationDrawer({
       } else {
         progress.value = withSpring(
           nextOpen ? 1 : 0,
-          {
-            damping: 30,
-            stiffness: 280,
-            mass: 1,
-            overshootClamping: true,
-          },
+          drawerSpringConfig(),
           finished => {
             if (finished) runOnJS(finish)(nextOpen);
           },
@@ -361,9 +360,9 @@ export function ConversationDrawer({
       { translateX: progress.value * panelWidth },
       { scale: 1 - Math.max(0, Math.min(1, progress.value)) * 0.1 },
     ],
-    opacity: blurEnabled
-      ? 1
-      : 1 - drawerEffectProgress(effectProgress.value) * 0.7,
+    // 模糊与淡出是两套表达：iOS 用模糊，其余平台用淡出。
+    // 淡出只从 DRAWER_FADE_START 起算，前八成保持完全清晰（T17）。
+    opacity: blurEnabled ? 1 : 1 - drawerFadeProgress(effectProgress.value) * 0.7,
     shadowOpacity: progress.value * 0.18,
     elevation: progress.value * 12,
   }));

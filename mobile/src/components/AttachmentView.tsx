@@ -10,11 +10,17 @@
  *   2. 链接 5 分钟过期，所以拿到后就地渲染，不落任何缓存。
  *   3. 换链接失败不弹错：附件是旁路信息，失败时退化成一行文件名，
  *      不打断正在读的对话。
+ *   4. **加载失败要重新签链接**（T9）：会话挂着不动超过 5 分钟后，
+ *      第一次拿到的那条 URL 已经失效，此时 <Image> 会报 onError。
+ *      只要还有 fileRef，就再签一次新链接重试（最多 MAX_LINK_RETRIES 次），
+ *      而不是直接把「无法加载」摆给用户；真的拿不到链接时，
+ *      提示改成可点重试，用户能再试一次而不必切页面。
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Image, StyleSheet, Text, View } from 'react-native';
 
+import { HapticPressable } from '../ui/HapticPressable';
 import { Icon } from '../ui/Icon';
 import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
@@ -22,6 +28,13 @@ import type { DeviceFileRef } from '../types';
 
 /** 能内联预览的图片后缀。 */
 const IMAGE_SUFFIX = /\.(png|jpe?g|gif|webp|heic|bmp)$/i;
+
+/**
+ * 一条附件最多重签几次链接。
+ *
+ * 每次都是网络往返，不能无限重试；两次足够覆盖「第一条链接已过期」这种最常见的失败。
+ */
+const MAX_LINK_RETRIES = 2;
 
 /** 内联图片的最大展示尺寸。宽度贴近气泡可用宽度，高度留给竖图。 */
 export const IMAGE_MAX_WIDTH = 180;
@@ -102,6 +115,8 @@ export function AttachmentView({
    * 相册授权过期，两种情况下 <Image> 都会立刻 onError。
    */
   const localGone = useRef(false);
+  /** 已经重签过几次链接；超过上限就不再自动重试，改为提示用户点一下 */
+  const linkRetries = useRef(0);
   /** 原图像素尺寸；拿到之前用一个 4:3 的占位，避免渲染时跳一下 */
   const [natural, setNatural] = useState<{
     width: number;
@@ -179,8 +194,21 @@ export function AttachmentView({
    * 有时效的下载链接再试一次——这正是「pill 显示出来但写着无法加载」的成因。
    */
   const handleImageError = useCallback(() => {
-    if (!localGone.current && source.fileRef && resolveLink) {
+    const canRelink = Boolean(source.fileRef && resolveLink);
+    if (!canRelink) {
+      setFailed(true);
+      return;
+    }
+    // 本地 uri 读不到：先按「设备路径」处理，换一次链接
+    if (!localGone.current) {
       localGone.current = true;
+      linkRetries.current = 1;
+      resolveThroughLink();
+      return;
+    }
+    // 链接本身失效（5 分钟过期最典型）：重新签一次再试
+    if (linkRetries.current < MAX_LINK_RETRIES) {
+      linkRetries.current += 1;
       resolveThroughLink();
       return;
     }
@@ -226,10 +254,29 @@ export function AttachmentView({
         {name}
       </Text>
       {failed ? (
-        // 换链接失败要说一句，否则用户以为图就是空的
-        <Text style={[styles.hint, onPrimary && styles.nameOnPrimary]}>
-          无法加载
-        </Text>
+        // 换链接失败要说一句，否则用户以为图就是空的；
+        // 还能再试时给一个明确的可点入口，而不是一个死掉的结论（T9）
+        source.fileRef && resolveLink ? (
+          <HapticPressable
+            testID={`attachment-retry-${name}`}
+            accessibilityRole="button"
+            accessibilityLabel={`重新加载附件 ${name}`}
+            hitSlop={6}
+            onPress={() => {
+              linkRetries.current = 0;
+              localGone.current = false;
+              resolveThroughLink();
+            }}
+          >
+            <Text style={[styles.retry, onPrimary && styles.nameOnPrimary]}>
+              无法加载 · 重试
+            </Text>
+          </HapticPressable>
+        ) : (
+          <Text style={[styles.hint, onPrimary && styles.nameOnPrimary]}>
+            无法加载
+          </Text>
+        )
       ) : null}
     </View>
   );
@@ -265,5 +312,9 @@ const makeStyles = (theme: Theme) =>
     hint: {
       ...theme.typography.caption,
       color: theme.color.textFaint,
+    },
+    retry: {
+      ...theme.typography.caption,
+      color: theme.color.primary,
     },
   });

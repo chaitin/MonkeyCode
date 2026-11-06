@@ -87,6 +87,7 @@ import { DeviceSheet } from './src/components/DeviceSheet';
 import { ModelSheet } from './src/components/ModelSheet';
 import { WebAuthSheet } from './src/components/WebAuthSheet';
 import { InAppToast } from './src/components/InAppToast';
+import { ReplyBanner } from './src/components/ReplyBanner';
 import { setDeviceSource, useDevices } from './src/store/devices';
 import {
   archiveSessions,
@@ -95,6 +96,7 @@ import {
 } from './src/store/sessions';
 import { exitSelection, useSessionSelection } from './src/store/selection';
 import { loadUI, useUI } from './src/store/ui';
+import { prefetchTeamNames } from './src/store/account-groups';
 import type { PendingAttachment } from './src/upload/attachments';
 import { ThemeProvider, useTheme } from './src/ui/ThemeProvider';
 import { useKeyboardHeight } from './src/ui/keyboard';
@@ -122,9 +124,21 @@ const SPLASH_FADE_MS = 240;
  * 设备不再进路由：它是全局选中态（store/ui 的 activeMachineId），
  * 因为原型里任务页、新建任务页、对话页都共用同一台设备。
  */
+/** 从对话页返回新建页时要能一键回去的那个任务（T13）。 */
+export interface ResumeTask {
+  sessionId: string;
+  cwd?: string;
+  title?: string;
+}
+
 export type ConversationRoute =
   | { name: 'tasks' }
-  | { name: 'newTask'; from?: 'tasks' | 'projects' }
+  | {
+      name: 'newTask';
+      from?: 'tasks' | 'projects';
+      /** 从对话页按返回进来时带着上一个任务，新建页据此显示「回到 … 任务」 */
+      resume?: ResumeTask;
+    }
   | { name: 'chat'; sessionId: string; cwd?: string; title?: string };
 
 export type PairingOrigin =
@@ -166,8 +180,21 @@ export type Route =
 export function backRoute(route: Route): Route | null {
   switch (route.name) {
     case 'chat':
-      // 当前任务就是主页面，系统返回不能把它清成空白新建。
-      return null;
+      /*
+        对话页按返回：先落到新建对话页，并把刚才那个任务带过去（T13）。
+
+        以前这里返回 null，落到「再按一次退出」——用户只是想回首页开个新对话，
+        却被告知要退出应用，而且回不去刚看的任务（只能再从侧栏翻）。
+        新建页会用 resume 渲染一个「回到 <任务名> 任务」的胶囊。
+      */
+      return {
+        name: 'newTask',
+        resume: {
+          sessionId: route.sessionId,
+          cwd: route.cwd,
+          title: route.title,
+        },
+      };
     case 'workspace':
       return {
         name: 'chat',
@@ -269,6 +296,17 @@ function wireSources(session: AuthSession | null): void {
   bindAccountKey(
     session ? accountKeyOf(session.serverUrl, session.userId) : null,
   );
+  /*
+    启动时预取团队名（T18）：账号列表打开时直接用，不必先闪一下旧信息。
+    异步、失败静默，不阻塞首屏。只在有登录态时做——退出登录后没必要
+    再去探一遍所有账号的团队名。
+  */
+  if (session) {
+    auth
+      .listAccounts()
+      .then(items => prefetchTeamNames(items.map(item => item.serverUrl)))
+      .catch(() => undefined);
+  }
   // 客户端信息上报：登录后注册本机设备，退出时停掉队列
   configureClientReporting(
     session
@@ -1133,6 +1171,7 @@ function AppShell({
             onOpenSession={(sessionId, cwd, title) =>
               setRoute({ name: 'chat', sessionId, cwd, title })
             }
+            resumeTask={r.name === 'newTask' ? r.resume : undefined}
           />
         );
       }
@@ -1565,6 +1604,20 @@ function AppShell({
             archiveSelected().catch(() => undefined);
           }}
           onDelete={deleteSelected}
+        />
+      ) : null}
+
+      {/*
+        新回复提示（T22）：气泡带「查看」，点了直接进那个会话。
+        只在有登录态、有设备时挂载——没有会话可提示时不必订阅列表。
+      */}
+      {session && currentMachineId ? (
+        <ReplyBanner
+          machineId={currentMachineId}
+          activeSessionId={route.name === 'chat' ? route.sessionId : undefined}
+          onOpen={(sessionId, cwd, title) =>
+            setRoute({ name: 'chat', sessionId, cwd, title })
+          }
         />
       ) : null}
 

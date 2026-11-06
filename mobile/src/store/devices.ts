@@ -9,6 +9,7 @@ import { useCallback, useEffect, useState } from 'react';
 
 import { listDevices } from '../api/devices';
 import { resetTaskAttention } from './attention';
+import { resetTaskUnread } from './reply-alerts';
 import { createLogger } from '../lib/log';
 import { ApiError } from '../api/http';
 import { TicketManager } from '../api/tickets';
@@ -120,6 +121,8 @@ export function setDeviceSource(source: DeviceSource | null): void {
     return;
   }
   resetTaskAttention();
+  // 未读也属于账号 / 设备作用域：换人或换设备不能沿用上一份
+  resetTaskUnread();
   // 换账号或退出时才丢弃在途结果
   inflight = null;
   tickets?.releaseAll();

@@ -265,7 +265,9 @@ describe('用户消息', () => {
   it('右侧灰底气泡', () => {
     const rendered = render(<UserMessage message={message} />);
     expect(found(rendered, 'user-message-u1')).toHaveLength(1);
-    expect(texts(rendered)).toEqual(['帮我改个 bug']);
+    // 气泡正文 + 右下角的时间行（T8 给用户消息补了时间）
+    expect(texts(rendered)[0]).toBe('帮我改个 bug');
+    expect(texts(rendered)).toHaveLength(2);
     const row = rendered.root.find(
       node =>
         node.props.testID === 'user-message-u1' &&
@@ -289,7 +291,7 @@ describe('用户消息', () => {
         }}
       />,
     );
-    expect(texts(rendered)).toEqual(['一\n二']);
+    expect(texts(rendered)[0]).toBe('一\n二');
   });
 });
 

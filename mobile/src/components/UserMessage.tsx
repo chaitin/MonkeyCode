@@ -11,6 +11,7 @@
 import React, { useEffect, useState } from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
 
+import { messageClock } from '../lib/time';
 import { useUserRole, userDisplayName } from '../store/role';
 import { AttachmentView } from './AttachmentView';
 import { type Theme } from '../ui/theme';
@@ -92,6 +93,8 @@ export function UserMessage({
     } => part.type === 'file',
   );
 
+  // 用户消息原来完全没有时间行（T8）：助手有、用户没有，跨天时更分不清
+  const clock = messageClock(message.at);
   const name = role?.nickname?.trim() ?? '';
   const avatarUri = role?.avatarUri;
   // 两者都没配就整行不出现：默认的「我」+ 灰块没有信息量
@@ -132,6 +135,11 @@ export function UserMessage({
             />
           ))}
         </View>
+        {clock ? (
+          <Text testID="user-message-time" style={styles.time}>
+            {clock}
+          </Text>
+        ) : null}
       </View>
     </View>
   );
@@ -194,6 +202,11 @@ const makeStyles = (theme: Theme) =>
       borderBottomLeftRadius: 16,
       paddingHorizontal: 13,
       paddingVertical: theme.space.sm,
+    },
+    time: {
+      marginTop: theme.space.xxs + 1,
+      ...theme.typography.caption,
+      color: theme.color.textFaint,
     },
     text: {
       ...theme.typography.messageBody,

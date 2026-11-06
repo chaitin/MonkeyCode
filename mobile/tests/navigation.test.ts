@@ -115,9 +115,22 @@ describe('backRoute', () => {
     });
   });
 
+  it('对话页按返回落到新建对话页，并带回刚才那个任务（T13）', () => {
+    expect(
+      backRoute({ name: 'chat', sessionId: 's1', cwd: '/repo', title: '改个 bug' }),
+    ).toEqual({
+      name: 'newTask',
+      resume: { sessionId: 's1', cwd: '/repo', title: '改个 bug' },
+    });
+    // 没有 cwd / title 时不编造，只带 sessionId
+    expect(backRoute({ name: 'chat', sessionId: 's1' })).toEqual({
+      name: 'newTask',
+      resume: { sessionId: 's1' },
+    });
+  });
+
   it('顶层页面不拦截返回（交给系统退出）', () => {
     expect(backRoute({ name: 'tasks' })).toBeNull();
-    expect(backRoute({ name: 'chat', sessionId: 's1' })).toBeNull();
     expect(backRoute({ name: 'newTask' })).toBeNull();
     expect(backRoute({ name: 'intro' })).toBeNull();
     expect(backRoute({ name: 'boot' })).toBeNull();

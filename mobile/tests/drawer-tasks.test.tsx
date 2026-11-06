@@ -6,6 +6,7 @@ import { DrawerTaskSearch } from '../src/components/DrawerTaskSearch';
 import { DrawerTasks } from '../src/components/DrawerTasks';
 import { resetTaskAttention, setTaskAttention } from '../src/store/attention';
 import { resetSelectionForTests } from '../src/store/selection';
+import { resetTaskUnread, setTaskUnread } from '../src/store/reply-alerts';
 
 jest.mock('../src/store/sessions', () => ({
   useSessions: () => ({
@@ -66,7 +67,33 @@ function create(element: React.ReactElement) {
 afterEach(() => {
   act(() => tree?.unmount());
   resetTaskAttention();
+  resetTaskUnread();
   resetSelectionForTests();
+});
+
+it('有新回复的任务在侧栏里高亮，且与「等你确认」互不覆盖', () => {
+  act(() => {
+    setTaskUnread('mac', new Set(['project-task']));
+    tree = create(<DrawerTasks machineId="mac" onOpenSession={jest.fn()} />);
+  });
+  const row = () =>
+    tree.root.findAll(
+      node =>
+        node.props.testID === 'drawer-task-project-task' &&
+        typeof node.props.style === 'function',
+    )[0];
+  // 未读：淡主色底 + 主色标题，无障碍文案里也说清楚
+  expect(row().props.accessibilityLabel).toContain('有新回复');
+  const style = StyleSheet.flatten(row().props.style({ pressed: false }));
+  expect(style.backgroundColor).toBeTruthy();
+
+  // 同时「等你确认」时，黄底优先（更紧急），未读只保留标题色
+  act(() => setTaskAttention('mac', 'project-task', true));
+  expect(row().props.accessibilityLabel).toContain('等你确认');
+  expect(row().props.accessibilityLabel).toContain('有新回复');
+
+  act(() => setTaskUnread('mac', new Set()));
+  expect(row().props.accessibilityLabel).not.toContain('有新回复');
 });
 it('shows project and ordinary groups, hides archived tasks, and preserves navigation context', () => {
   const open = jest.fn();

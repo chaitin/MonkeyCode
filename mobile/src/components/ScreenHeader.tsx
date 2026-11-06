@@ -43,6 +43,14 @@ export interface ScreenNavProps {
   leadingIcon?: IconName;
   backDisabled?: boolean;
   leadingBadge?: number;
+  /**
+   * 有任务收到新回复时在同一个按钮上再点一颗小圆点（T22）。
+   *
+   * 与 leadingBadge 分开：那个是「等你确认」的黄色角标，有具体数量；
+   * 未读是「有东西可看」，没有数量语义，而且两者可能同时成立。
+   * 位置也错开（黄点右上、主色点右下），不然会叠在一起。
+   */
+  hasUnread?: boolean;
   /** 返回钮的无障碍标签，默认「返回」 */
   backLabel?: string;
   /** 返回钮的 testID，各页测试靠它定位 */
@@ -68,6 +76,7 @@ export function ScreenNav({
   leadingIcon = 'chevron-left',
   backDisabled = false,
   leadingBadge = 0,
+  hasUnread = false,
   backTestID,
   scrollY,
   right,
@@ -128,11 +137,9 @@ export function ScreenNav({
         <HapticPressable
           testID={backTestID}
           accessibilityRole="button"
-          accessibilityLabel={
-            leadingBadge
-              ? `${backLabel}，${leadingBadge} 个任务待确认`
-              : backLabel
-          }
+          accessibilityLabel={`${backLabel}${leadingBadge
+            ? `，${leadingBadge} 个任务待确认`
+            : ''}${hasUnread ? '，有任务收到新回复' : ''}`}
           onPress={onBack}
           disabled={backDisabled}
           hitSlop={8}
@@ -149,6 +156,9 @@ export function ScreenNav({
               testID="sidebar-attention-badge"
               style={styles.attentionBadge}
             />
+          ) : null}
+          {hasUnread ? (
+            <View testID="sidebar-unread-badge" style={styles.unreadBadge} />
           ) : null}
         </HapticPressable>
         {title ? (
@@ -263,6 +273,16 @@ const makeStyles = (theme: Theme) =>
       height: 7,
       borderRadius: 4,
       backgroundColor: theme.color.warning,
+    },
+    /* 未读用主色、放右下：与右上那颗黄色「等你确认」区分开，可同时出现 */
+    unreadBadge: {
+      position: 'absolute',
+      bottom: 5,
+      right: 4,
+      width: 7,
+      height: 7,
+      borderRadius: 4,
+      backgroundColor: theme.color.primary,
     },
     navRight: { flex: 1, minWidth: 0, alignItems: 'flex-end' },
     navRightCompact: { flex: 0, flexShrink: 1 },

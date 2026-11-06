@@ -83,9 +83,22 @@ const ComposerFocusContext = createContext<((focused: boolean) => void) | null>(
 const ComposerCompactContext = createContext(false);
 const ComposerProgressContext = createContext<SharedValue<number> | null>(null);
 const ComposerRequestedCompactContext = createContext(false);
+/**
+ * 输入卡当前的圆角（动画中的实时值）。
+ *
+ * 附件卡片要跟输入框用同一档圆角（T10）：输入框在 24（收起）与 32（展开）
+ * 之间插值，附件固定 10 就会被看成「另一套组件」。这里把同一个 SharedValue
+ * 交给内部元素，动画期间也保持一致。
+ */
+const ComposerRadiusContext = createContext<SharedValue<number> | null>(null);
 
 export function useComposerCompact(): boolean {
   return useContext(ComposerCompactContext);
+}
+
+/** 输入卡当前的圆角；不在输入卡里时返回 null，调用方用自己的默认值。 */
+export function useComposerRadius(): SharedValue<number> | null {
+  return useContext(ComposerRadiusContext);
 }
 
 /** Feed Yoga each intermediate height so shrinking scroll content never clamps in one jump. */
@@ -202,35 +215,37 @@ export function ComposerSurface({
       <ComposerRequestedCompactContext.Provider value={compact}>
         <ComposerCompactContext.Provider value={presentedCompact}>
           <ComposerProgressContext.Provider value={progress}>
-            <DrawerPanBoundary>
-              <Animated.View
-                {...props}
-                layout={motionReduced ? undefined : composerPinnedLayout}
-                onTouchStart={event => {
-                  event.stopPropagation();
-                  onTouchStart?.(event);
-                }}
-                style={[
-                  style,
-                  styles.surface,
-                  presentedCompact && styles.compact,
-                  cornerStyle,
-                  (focused || hovered) && styles.active,
-                ]}
-                onPointerEnter={event => {
-                  setHovered(true);
-                  onPointerEnter?.(event);
-                }}
-                onPointerLeave={event => {
-                  setHovered(false);
-                  onPointerLeave?.(event);
-                }}
-              >
-                {typeof children === 'function'
-                  ? children(presentedCompact)
-                  : children}
-              </Animated.View>
-            </DrawerPanBoundary>
+            <ComposerRadiusContext.Provider value={radius}>
+              <DrawerPanBoundary>
+                <Animated.View
+                  {...props}
+                  layout={motionReduced ? undefined : composerPinnedLayout}
+                  onTouchStart={event => {
+                    event.stopPropagation();
+                    onTouchStart?.(event);
+                  }}
+                  style={[
+                    style,
+                    styles.surface,
+                    presentedCompact && styles.compact,
+                    cornerStyle,
+                    (focused || hovered) && styles.active,
+                  ]}
+                  onPointerEnter={event => {
+                    setHovered(true);
+                    onPointerEnter?.(event);
+                  }}
+                  onPointerLeave={event => {
+                    setHovered(false);
+                    onPointerLeave?.(event);
+                  }}
+                >
+                  {typeof children === 'function'
+                    ? children(presentedCompact)
+                    : children}
+                </Animated.View>
+              </DrawerPanBoundary>
+            </ComposerRadiusContext.Provider>
           </ComposerProgressContext.Provider>
         </ComposerCompactContext.Provider>
       </ComposerRequestedCompactContext.Provider>

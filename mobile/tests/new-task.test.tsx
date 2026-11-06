@@ -380,6 +380,31 @@ describe('NewTaskScreen 基础渲染', () => {
     expect(calls.some(call => call.method === 'session/new')).toBe(false);
   });
 
+  it('从对话页返回时显示「回到 … 任务」胶囊，点它进原会话（T13）', async () => {
+    install();
+    const handlers = await render({
+      resumeTask: { sessionId: 'task-7', cwd: '/repo', title: '整理周报' },
+    });
+    const pill = pressable('new-task-resume');
+    expect(
+      tree!.root.findAllByProps({ children: '回到「整理周报」任务' }).length,
+    ).toBeGreaterThan(0);
+    await ReactTestRenderer.act(async () => pill.props.onPress());
+    expect(handlers.onOpenSession).toHaveBeenCalledWith(
+      'task-7',
+      '/repo',
+      '整理周报',
+    );
+    // 胶囊只是入口，不该顺手建会话
+    expect(calls.some(call => call.method === 'session/new')).toBe(false);
+  });
+
+  it('没有 resumeTask 时不渲染胶囊', async () => {
+    install();
+    await render();
+    expect(byTestId('new-task-resume')).toHaveLength(0);
+  });
+
   it('主标题在页面重挂载后保持相同', async () => {
     install();
     await render();
@@ -416,13 +441,14 @@ describe('NewTaskScreen 基础渲染', () => {
     expect(placeholder).toBe(true);
   });
 
-  it('模型目录可用时提供选择器，未选时不冒充已选', async () => {
+  it('进页面就用设备侧的默认模型预填，不显示「选择模型」（T19）', async () => {
     install();
     await render();
-
+    // 设备目录里 default_model_id 是 m-1，新建页读过一次后应当直接显示它
+    await flush();
     expect(
       pressable('model-picker-trigger').props.accessibilityLabel,
-    ).toContain('未知');
+    ).toContain('Claude Sonnet 4.5');
     expect(texts()).not.toContain('选择模型');
     const input = tree!.root.find(
       node =>
@@ -432,7 +458,8 @@ describe('NewTaskScreen 基础渲染', () => {
     await ReactTestRenderer.act(async () =>
       input.props.onFocus({ nativeEvent: {} }),
     );
-    expect(texts()).toContain('选择模型');
+    // 展开后仍然显示同一个默认模型，不会退回「选择模型」
+    expect(texts()).not.toContain('选择模型');
     expect(
       tree!.root.findAllByProps({ placeholder: DESCRIPTION_PLACEHOLDER })
         .length,

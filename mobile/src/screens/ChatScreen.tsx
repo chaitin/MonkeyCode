@@ -67,6 +67,7 @@ import {
   useComposerClearance,
 } from '../ui/app-design';
 import { useTaskAttention } from '../store/attention';
+import { useTaskUnread } from '../store/reply-alerts';
 import { TaskTitleMenu } from '../components/TaskTitleMenu';
 import { ActivityText } from '../components/ActivityText';
 import { ThinkingActivity } from '../components/ThinkingActivity';
@@ -290,6 +291,8 @@ interface ChatHeaderProps {
   machineId: string;
   sessionId: string;
   attentionCount: number;
+  /** 有任务收到新回复：在同一个按钮上点一颗主色小圆点（T22） */
+  hasUnread: boolean;
   scrollY: Animated.Value;
   title: string;
   subtitle: string;
@@ -306,6 +309,7 @@ function ChatHeader({
   machineId,
   sessionId,
   attentionCount,
+  hasUnread,
   scrollY,
   title,
   subtitle,
@@ -332,6 +336,7 @@ function ChatHeader({
       leadingIcon={onOpenTasks ? 'list' : undefined}
       backLabel={onOpenTasks ? '打开任务列表' : '返回'}
       leadingBadge={onOpenTasks ? attentionCount : 0}
+      hasUnread={Boolean(onOpenTasks) && hasUnread}
       backTestID={onOpenTasks ? 'tasks-drawer-open' : 'chat-back'}
       title={title}
       renderTitle={heading => (
@@ -425,6 +430,15 @@ export function ChatScreen({
 }: ChatScreenProps): React.JSX.Element {
   const theme = useTheme();
   const attention = useTaskAttention(machineId);
+  /*
+    新回复的小红点（T22）。这里读的是 ReplyBanner 广播出来的共享集合，
+    不自己重算未读：口径必须与侧栏高亮、气泡提示完全一致。
+  */
+  const unread = useTaskUnread(machineId);
+  const hasUnread = useMemo(() => {
+    for (const id of unread) if (id !== sessionId) return true;
+    return false;
+  }, [unread, sessionId]);
   const taskScope = JSON.stringify([machineId, sessionId]);
   const disclosure = useMemo(
     () => new ProcessDisclosure(taskScope),
@@ -1275,6 +1289,7 @@ export function ChatScreen({
           machineId={machineId}
           sessionId={sessionId}
           attentionCount={attention.size}
+          hasUnread={hasUnread}
           title={headerTitle}
           subtitle={subtitle}
           connection={connection}

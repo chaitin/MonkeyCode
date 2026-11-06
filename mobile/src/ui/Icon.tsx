@@ -17,6 +17,7 @@ import ChevronRight from 'lucide-react-native/icons/chevron-right';
 import ChevronUp from 'lucide-react-native/icons/chevron-up';
 import Circle from 'lucide-react-native/icons/circle';
 import CircleDot from 'lucide-react-native/icons/circle-dot';
+import Code from 'lucide-react-native/icons/code';
 import Copy from 'lucide-react-native/icons/copy';
 import Download from 'lucide-react-native/icons/download';
 import Ellipsis from 'lucide-react-native/icons/ellipsis';
@@ -25,6 +26,7 @@ import Folder from 'lucide-react-native/icons/folder';
 import Globe from 'lucide-react-native/icons/globe';
 import Layers from 'lucide-react-native/icons/layers';
 import Link from 'lucide-react-native/icons/link';
+import ImageIcon from 'lucide-react-native/icons/image';
 import List from 'lucide-react-native/icons/list';
 import LogOut from 'lucide-react-native/icons/log-out';
 import Pencil from 'lucide-react-native/icons/pencil';
@@ -39,8 +41,10 @@ import Sparkles from 'lucide-react-native/icons/sparkles';
 import Square from 'lucide-react-native/icons/square';
 import SquarePen from 'lucide-react-native/icons/square-pen';
 import Sun from 'lucide-react-native/icons/sun';
+import Terminal from 'lucide-react-native/icons/square-terminal';
 import Trash from 'lucide-react-native/icons/trash';
 import UserRound from 'lucide-react-native/icons/user-round';
+import Wrench from 'lucide-react-native/icons/wrench';
 import X from 'lucide-react-native/icons/x';
 import { useTheme } from './ThemeProvider';
 
@@ -52,8 +56,10 @@ const ICONS = {
   'chevron-left': ChevronLeft,
   'chevron-right': ChevronRight,
   'chevron-up': ChevronUp,
+  'square-terminal': Terminal,
   circle: Circle,
   close: X,
+  code: Code,
   copy: Copy,
   disc: CircleDot,
   dot: Circle,
@@ -62,6 +68,7 @@ const ICONS = {
   file: File,
   folder: Folder,
   globe: Globe,
+  image: ImageIcon,
   layers: Layers,
   link: Link,
   list: List,
@@ -81,6 +88,7 @@ const ICONS = {
   swap: ArrowRightLeft,
   trash: Trash,
   user: UserRound,
+  wrench: Wrench,
 } as const;
 
 export type IconName = keyof typeof ICONS;

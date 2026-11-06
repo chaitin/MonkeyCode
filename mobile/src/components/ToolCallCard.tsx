@@ -15,10 +15,13 @@ import { Icon } from '../ui/Icon';
 import type { ToolCallDetail } from '../types';
 import {
   toolCallInformation,
+  toolKind,
   shortToolDuration,
   toolRowLabel,
   toolStatus,
+  type ToolKind,
 } from '../lib/tool-presentation';
+import type { IconName } from '../ui/Icon';
 
 /** 状态 → 文案。每行都带文字，图标本身对读屏用户不可见。 */
 const STATUS_TEXT: Record<ToolCallDetail['status'], string> = {
@@ -26,6 +29,24 @@ const STATUS_TEXT: Record<ToolCallDetail['status'], string> = {
   in_progress: '运行中',
   completed: '完成',
   failed: '失败',
+};
+
+/**
+ * 工具类别对应的图标（T20）。
+ *
+ * 与桌面端 toolActionIcons 同一套分类，只是换成手机端已注册的 Lucide 名称。
+ * 行首给的是「这是什么工具」，状态仍由右侧的对勾 / 空心点 / 叉表达。
+ */
+const TOOL_KIND_ICON: Record<ToolKind, IconName> = {
+  command: 'square-terminal',
+  read: 'file',
+  edit: 'pencil',
+  search: 'search',
+  web: 'globe',
+  code: 'code',
+  image: 'image',
+  skill: 'sparkle',
+  other: 'wrench',
 };
 
 /**
@@ -78,6 +99,7 @@ export function ToolCallCard({
   durationMs,
   isLive = true,
 }: ToolCallCardProps): React.JSX.Element {
+  const theme = useTheme();
   const styles = useStyles(makeStyles);
   const [expanded, setExpanded] = useState(false);
   const [now, setNow] = useState(Date.now);
@@ -128,6 +150,14 @@ export function ToolCallCard({
       style={styles.row}
     >
       <View style={styles.head}>
+        <View style={styles.kind}>
+          <Icon
+            name={TOOL_KIND_ICON[toolKind(detail.name)]}
+            size={12}
+            color={theme.color.textMuted}
+            strokeWidth={1.6}
+          />
+        </View>
         <View style={styles.icon}>
           <StatusIcon status={status} />
         </View>
@@ -172,6 +202,7 @@ const makeStyles = (theme: Theme) =>
       alignItems: 'center',
       gap: theme.space.sm - 1,
     },
+    kind: { width: 14, alignItems: 'center' },
     icon: { width: 12, alignItems: 'center' },
     description: {
       flex: 1,

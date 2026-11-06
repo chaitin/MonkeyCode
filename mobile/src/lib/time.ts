@@ -36,6 +36,33 @@ export function relativeTime(iso: string, now: number = Date.now()): string {
  * 用 UTC 或在时间戳上减 24 小时都会在时区、夏令时切换时错位，
  * 所以统一交给 Date 构造器按本机时区算出当天 00:00。
  */
+/**
+ * 消息行的时间戳：同一天只给时分，跨天才补日期。
+ *
+ * 为什么不一律带日期：一屏几十条消息都写「2026年11月6日 14:03」，
+ * 日期会盖过正文；而只写时分又会在跨天后分不清是哪天（T8）。
+ * 折中是「今天只写时分，昨天写昨天，再往前才写日期」——
+ * 最近的消息保持简短，久远的消息自解释。
+ */
+export function messageClock(at: number, now: number = Date.now()): string {
+  if (!Number.isFinite(at) || at <= 0) return '';
+  const date = new Date(at);
+  const clock = `${String(date.getHours()).padStart(2, '0')}:${String(
+    date.getMinutes(),
+  ).padStart(2, '0')}`;
+  const today = startOfLocalDay(now);
+  const day = startOfLocalDay(at);
+  if (day === today) return clock;
+  // 用日期差而不是 24 小时差：夏令时那天只有 23 小时，减法会算错一天
+  const dayDiff = Math.round((today - day) / 86_400_000);
+  if (dayDiff === 1) return `昨天 ${clock}`;
+  const sameYear = date.getFullYear() === new Date(now).getFullYear();
+  const dayText = sameYear
+    ? `${date.getMonth() + 1}月${date.getDate()}日`
+    : `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日`;
+  return `${dayText} ${clock}`;
+}
+
 export function startOfLocalDay(at: number): number {
   const date = new Date(at);
   return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();

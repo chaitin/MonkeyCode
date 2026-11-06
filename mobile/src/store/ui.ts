@@ -32,6 +32,14 @@ export const UI_KEYS = {
   introSeen: 'ui.introSeen',
   sessionGroups: 'ui.sessionGroups',
   /**
+   * 侧栏各项目的展开状态。
+   *
+   * 外层键是缓存作用域（服务器 + 用户 + 设备），内层是项目 id：
+   * 光用 project.id 会在换账号 / 换设备后串值——两台设备的项目 id
+   * 可能一样，而「这个文件夹收没收起」是用户对那台设备上那份数据的态度（T1）。
+   */
+  drawerProjects: 'ui.drawerProjects',
+  /**
    * 震动反馈开关。
    *
    * 默认开：触觉反馈是不占屏幕的确认信号，关掉它用户只能靠视觉去确认每一个动作。
@@ -69,6 +77,13 @@ export interface UIState {
    * 值 true 表示收起。故意不存数组，新增分组时不会因为旧数据缺项而报错。
    */
   sessionGroupsCollapsed: Record<string, boolean>;
+  /**
+   * 侧栏项目折叠状态：scope → projectId → 是否收起。
+   *
+   * 只记用户动过的项目，没记录的按展开处理（与侧栏原有默认一致）。
+   * 不存平铺的 `scope:projectId` 键，避免项目 id 带分隔符时解析歧义。
+   */
+  drawerProjectsCollapsed: Record<string, Record<string, boolean>>;
   /** 偏好是否已经从磁盘读完；读完前不要渲染主界面，否则会闪一下默认主题 */
   ready: boolean;
 }
@@ -83,6 +98,7 @@ const DEFAULT_STATE: UIState = {
   activeMachineAccount: null,
   introSeen: false,
   sessionGroupsCollapsed: {},
+  drawerProjectsCollapsed: {},
   ready: false,
 };
 
@@ -143,6 +159,7 @@ export function loadUI(): Promise<void> {
         UI_KEYS.sessionGroups,
         UI_KEYS.haptics,
         UI_KEYS.displayScale,
+        UI_KEYS.drawerProjects,
       ]);
       state = {
         themeMode: asThemeMode(map[UI_KEYS.themeMode] ?? null),
@@ -155,6 +172,9 @@ export function loadUI(): Promise<void> {
         activeMachineAccount: map[UI_KEYS.activeMachineAccount] || null,
         introSeen: map[UI_KEYS.introSeen] === '1',
         sessionGroupsCollapsed: parseCollapsed(map[UI_KEYS.sessionGroups]),
+        drawerProjectsCollapsed: parseCollapsedScopes(
+          map[UI_KEYS.drawerProjects],
+        ),
         ready: true,
       };
     } catch {
@@ -172,19 +192,50 @@ export function loadUI(): Promise<void> {
  * 解析失败返回空表：坏数据只该让分组回到默认展开，
  * 不该让整页偏好读取失败（那会连带主题一起回到默认）。
  */
-function parseCollapsed(raw: string | null | undefined): Record<string, boolean> {
-  if (!raw) return {};
+function safeParse(raw: string | null | undefined): unknown {
+  if (!raw) return null;
   try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
-    const out: Record<string, boolean> = {};
-    for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
-      if (typeof value === 'boolean') out[key] = value;
-    }
-    return out;
+    return JSON.parse(raw) as unknown;
   } catch {
-    return {};
+    return null;
   }
+}
+
+function parseCollapsed(raw: string | null | undefined): Record<string, boolean> {
+  const parsed = safeParse(raw);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+  const out: Record<string, boolean> = {};
+  for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+    if (typeof value === 'boolean') out[key] = value;
+  }
+  return out;
+}
+
+/**
+ * 解析按作用域分层的折叠状态。
+ *
+ * 任何一层坏掉都只丢那一层：坏数据最多让侧栏回到默认展开，
+ * 不该连带把主题之类的偏好一起打回默认。
+ */
+function parseCollapsedScopes(
+  raw: string | null | undefined,
+): Record<string, Record<string, boolean>> {
+  const parsed = safeParse(raw);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+  const out: Record<string, Record<string, boolean>> = {};
+  for (const [scope, value] of Object.entries(
+    parsed as Record<string, unknown>,
+  )) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
+    const projects: Record<string, boolean> = {};
+    for (const [projectId, collapsed] of Object.entries(
+      value as Record<string, unknown>,
+    )) {
+      if (typeof collapsed === 'boolean') projects[projectId] = collapsed;
+    }
+    if (Object.keys(projects).length > 0) out[scope] = projects;
+  }
+  return out;
 }
 
 function persist(key: string, value: string | null): void {
@@ -287,6 +338,34 @@ export function setSessionGroupCollapsed(kind: string, collapsed: boolean): void
   emit();
 }
 
+/**
+ * 记住侧栏某个项目是展开还是收起。
+ *
+ * `scope` 用 archiveScopeFor(machineId) 算出的「服务器 + 账号 + 设备」，
+ * 换账号或换设备后各记各的，不会把别的机器上的文件夹状态套过来（T1）。
+ */
+export function setDrawerProjectCollapsed(
+  scope: string,
+  projectId: string,
+  collapsed: boolean,
+): void {
+  if (!scope || !projectId) return;
+  const current = state.drawerProjectsCollapsed[scope] ?? {};
+  if (current[projectId] === collapsed) return;
+  state = {
+    ...state,
+    drawerProjectsCollapsed: {
+      ...state.drawerProjectsCollapsed,
+      [scope]: { ...current, [projectId]: collapsed },
+    },
+  };
+  persist(
+    UI_KEYS.drawerProjects,
+    JSON.stringify(state.drawerProjectsCollapsed),
+  );
+  emit();
+}
+
 export function setIntroSeen(seen: boolean): void {
   if (state.introSeen === seen) return;
   state = { ...state, introSeen: seen };
@@ -310,6 +389,12 @@ export function useUI(): UIState & {
   bindAccountKey(accountKey: string | null): void;
   setIntroSeen(seen: boolean): void;
   setSessionGroupCollapsed(kind: string, collapsed: boolean): void;
+  /** 记住侧栏某个项目是展开还是收起；按作用域隔离 */
+  setDrawerProjectCollapsed(
+    scope: string,
+    projectId: string,
+    collapsed: boolean,
+  ): void;
 } {
   const [, force] = useState(0);
   useEffect(() => {
@@ -329,6 +414,7 @@ export function useUI(): UIState & {
     bindAccountKey,
     setIntroSeen,
     setSessionGroupCollapsed,
+    setDrawerProjectCollapsed,
   };
 }
 

@@ -169,8 +169,8 @@ describe('AssistantMessage 名行', () => {
     const all = texts(tree!);
     expect(all).toContain('审稿人');
     expect(all).not.toContain(DEFAULT_ROLE_NAME);
-    // 时间戳仍按消息自带的 at 显示
-    expect(all.some(text => /^\d{2}:\d{2}$/.test(text))).toBe(true);
+    // 时间戳仍按消息自带的 at 显示；跨天时会补日期（T8），所以两种形态都算
+    expect(all.some(text => /\d{2}:\d{2}/.test(text))).toBe(true);
   });
 
   it('有头像地址时渲染图片块而不是品牌块', async () => {
