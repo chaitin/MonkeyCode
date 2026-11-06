@@ -17,16 +17,6 @@
 
 ### 优化（体验 / 功能增强）
 
-- **T3｜状态条要能展示上下文占用、后台任务与任务清单**：现在标题下那一行（`ChatHeader` 的 `subtitle`）只有两种内容——会话状态文案（「进行中，本轮已耗时 X」「已完成于 X」，见 `ChatScreen.tsx:255` 的 `statusSubtitle`）或连接故障条（`ChatScreen.tsx:348-370`，两者互斥）。要做成一条真正的状态条，三类信息各自缺一段数据或一个容器：
-  ① **上下文占用**：`usage_update` 只带了 `inputTokens / outputTokens / totalTokens / contextWindow`（`store/chat.ts:381-391`、`types.ts:174`），**没有「已占用」这个绝对值**。上游传的是 `context_used` / `context_window`（见 `packages/contract/src/fake-engine.ts:344`），桌面端从两处拿：`_monkeyai/session/model/set` 响应里的 `r.context.used`（`apps/web/src/features/sessions/store.ts:726-750`）与 `_monkeyai/session/state` 通知。手机端需要在 `session/normalize.ts` 补 `contextUsed`，再走 `service.activity()` 那条只读路径补一次初值（同 `App.tsx` 里 refreshSessionActivity 的做法），否则冷启动只能等到第一条 usage 才显示。
-  ② **后台任务列表**：协议这边齐全——`SessionTask`（`packages/protocol/src/sessions.ts:258`，含 type/status/subject/command/background/startedAt 等）、`_monkeyai/session/task` 的 get / cancel（`methods.ts:348`）、`SESSION_STATE_DETAIL_FIELDS` 里也列了 `tasks`（`sessions.ts:470`）。**手机端一个都没接**：`grep session/task mobile/src` 零命中，`_monkeyai/session/state` 通知在 `store/chat.ts:1563` 只取了模型与版本，`tasks` 字段被丢掉。桌面端的对应 UI 是 `apps/web/src/features/sessions/BackgroundActivity.tsx`（「还有 N 个后台任务在跑」+ 点击展开页头列表）。
-  ③ **任务清单（todo）**：`PlanCard` 组件、`store/chat.ts` 的 `plan` 状态与 ACP `plan` 解析都在，但 `ChatScreen.tsx:171` 的 `SHOW_PLAN_CARD = false` 把它关了——提交 `b1244e8b` 的理由是「plan 动辄十几条，卡片钉在列表上方会把对话挤到第二屏」，并写明「展示方式另做设计（候选：收进过程折叠区、或只在运行中出现）」。状态条正是那个候选容器，做 T3 时一并决定 `PlanCard` 的去留，别再留一个永远关着的开关。
-  设计上还有两个前置问题要定：三块信息同时出现时状态条只占一行还是可横向滑动 / 折叠；上下文占用用什么形式（`12 / 200K` 还是一根细进度条）——`formatContextWindow`（`lib/model-text.ts`）已有 `1M` 这类写法可复用。`hasTopPanels`（`ChatScreen.tsx:1232`）决定列表顶部让位，状态条若从页头移进内容流，要一起改，否则顶部会空一块。
-
-- **T4｜对话页标题在视觉上偏上**：固定标题模式（`ScreenNav` 传 `title` + `subtitle`）下，标题与副标题整块在导航行里居中，但这一块有两行，居中后**标题本身**被推到了行中线以上。实测截图（3x，1080×628）：标题墨迹 118–153px、副标题 178–205px、左侧列表图标 145–176px、右侧图标 141–179px。整块中心 161.5px 与图标中心 160px 基本对齐，**但标题自己的中心在 135.5px，比图标中心高约 26px（≈9dp）**——这就是「标题看着偏上」的来源。
-  根因在 `ScreenHeader.tsx`：`navInner` 是 `height: theme.navHeight`（52）+ `alignItems: 'center'`，而 `navHeading` 里是标题行 `navigation`（17/24）+ `navSubtitle`（`marginTop: 2`）+ `caption`（12/18），整块 44，居中后在 52 的行里只留 4 上下余量 —— 标题行框中心落在「行顶 + 16」，比行中线（+26）高 10dp。
-  改的时候要连带决定：把标题行框对齐到行中线，整块会往下压 10dp，`navSubtitle` 底部就超出 52dp 导航行约 3–6dp，需要同步放开 `navInner` 高度 / `HeaderBackdrop` 的 `navHeight`，否则副标题落到渐隐区里、且导航底色盖不到它；另一种做法是保留整块居中、只把副标题的 `marginTop` 收掉，但那样两行更挤，得同时看 `caption` 的行高。只有 `ChatScreen` 传了 `subtitle`（其余 `ScreenNav` 调用方都是单行标题，不受影响），所以改这里对其它页无回归风险。（截图：`docs/shots/2026-11-06-chat-header-title-high.png`）
-
 - **T5｜待发送队列的交互不好**：现在的 `QueuedBar`（`src/components/QueuedBar.tsx`）只是一行「排队中 · N 条」加若干只读行，每行一个序号 + 单行截断正文 + 一个小叉，能做的是**只有撤销**。协议侧远不止这些：`_monkeyai/session/queue` 支持 `get / add / update / move / remove / resume / sendNow / beginEdit / endEdit`（`packages/protocol/src/methods.ts:265`），桌面端 `apps/web/src/features/sessions/PendingMessages.tsx` 已经用上了几乎所有动作。手机端只实现了 add（`writer.ts:134`）与 remove（`writer.ts:165`）。具体差在：
   ① **没有「立即发送」**：本轮进行中用户排了一条又想马上插进去，手机只能等这轮结束，或者撤销后重发。桌面端是 `sendNow`，运行中语义是插入本轮（steer），空闲时才是开新一轮。
   ② **不能调整顺序**：`move` + `beforeId` 没接，队列只能按插入顺序发；用户排错顺序时唯一的办法是全部撤销重排。
@@ -51,17 +41,15 @@
   ① **项目管理**：现有项目管理功能需要重新设计并重构。
   ② **设置项**：设置页里的条目需要重新组织。
   ③ **登录相关页面**：用户登录、首启引导、账号管理等与登录有关的页面需要重新设计。
-  具体目标形态尚未确定，等设计稿或进一步说明后再补细。
+  已确定并落地登录页的两项合并：未登录且无本地账号时复用首启欢迎页（原型 03 → 02）；独立账号管理沿用选择账号布局（05 → 04），保留返回、切换、移除与新增登录。配对确认页（08）展示服务端 branding 获取的团队名与完整地址，输入说明放在配对码卡片外，卡片内用小字倒计时提示有效期。添加服务器已改用共用原生 sheet，移除补协议说明及底部取消；不可触达的旧任务列表整页、账号菜单、底部 Tab、多选操作条、Modal 抽屉及旧模式弹层已删除，共用任务行拆至 SessionRow。其余项目管理、设置重组与登录页面目标形态待继续确定。
   〔代码核对〕现状盘点，供定方案时参照：
-    · 项目相关有三个屏——`ProjectsScreen`（列表 Tab）、`ProjectsManageScreen`（管理）、`ProjectScreen`（项目详情 / 任务），加上 `DirectoryScreen`（选目录）与 `NewTaskScreen` 的 `from: 'projects'` 分支；路由映射在 `App.tsx:167-210` 的 `backRoute`。
-    · 设置页只有两组：「偏好」= 外观与主题 / 模型配置 / 角色配置；「关于」= 版本与更新 / 语言；外加一个「退出登录」按钮（`SettingsScreen.tsx:215-268`）。账号管理、切换账号、项目管理都不在设置里，分别走侧栏菜单和项目 Tab。
-    · 登录相关屏：`IntroScreen`（首启 + 手动填地址）、`LoginScreen`（扫码 / 账号列表 / 添加服务器弹窗 / 浏览器等待）、`WebAuthSheet`（内嵌授权）、`PairingScreen`（配对码确认），再加 `NoDeviceScreen`（登录后无设备的引导）。地址校验走 `api/branding.ts` 的探针，请求 `/api/auth/v1/branding` 拿 `workspace_name`。
+    · 项目相关有三个屏——`ProjectsScreen`（项目任务列表）、`ProjectsManageScreen`（管理）、`ProjectScreen`（项目详情 / 任务），加上 `DirectoryScreen`（选目录）与 `NewTaskScreen` 的 `from: 'projects'` 分支；路由映射在 `App.tsx` 的 `backRoute`。
+    · 设置页只有两组：「偏好」= 外观与主题 / 模型配置 / 角色配置；「关于」= 版本与更新 / 语言；外加一个「退出登录」按钮（`SettingsScreen.tsx:215-268`）。账号管理、切换账号、项目管理都不在设置里，分别走侧栏账号菜单与项目管理入口。
+    · 登录相关屏：`IntroScreen`（首启 + 手动填地址）、`LoginScreen`（账号列表 / 添加服务器 sheet / 浏览器等待，无账号扫码入口复用 IntroScreen）、`WebAuthSheet`（内嵌授权）、`PairingScreen`（配对码确认），再加 `NoDeviceScreen`（登录后无设备的引导）。地址校验走 `api/branding.ts` 的探针，请求 `/api/auth/v1/branding` 拿 `workspace_name`。
 
 - **T16｜支持消息通知**：需要在任务有进展时收到系统通知（如任务完成、等待确认等），不必一直盯着 App。
   〔代码核对〕三端都没有任何通知能力：Android manifest 只有 `CAMERA` / `INTERNET`（没有 `POST_NOTIFICATIONS`），鸿蒙 `module.json5` 只有 `INTERNET` / `VIBRATE` / `CAMERA`，`package.json` 里也没有 `notifee` / `expo-notifications` 之类的库。App 内现有的「提醒」只有 `store/attention.ts` 的待回答标记（侧栏角标）与 `useTaskAttention`。另外手机端只在 App 前台时才连着 ACP，**应用被杀掉后没有任何东西能在本地发通知**，所以至少要先定：是做「前台/后台存活期间」的本地通知，还是接真正的系统级推送（那需要服务端配合发送 + 三端推送通道注册）。
 - **T21｜支持专家与技能相关的交互**：手机端目前没有专家（Expert）与技能（Skill）的选择 / 使用交互，需要在对话里能选用专家与技能。具体范围（哪些入口、选完之后怎么体现在新建任务与发送、是否要能查看技能内容）待补充。
-- **T23｜工作区是 git 仓库时，状态条显示 cwd 的分支名**：如果当前工作目录是 git 仓库，希望状态条里显示它当前所在的分支名称；不是 git 仓库时不显示。与 T3 的状态条是同一处容器，落地时一并考虑。
-
 ## 已完成
 
 ### 问题类
@@ -88,6 +76,10 @@
   〔已完成〕`NativeTitleContextMenu` 的兜底从 `Alert.alert` 换成 JS 浮动 toolbar：深色小圆角条 + 「复制 / 修改标题」两个动作，遮罩与 toolbar 同级（避免遮罩吞掉按钮触摸）。鸿蒙与「原生模块不可用」的平台都走这条；iOS / 安卓有原生模块时行为不变。选 ArkTS `bindMenu` 的方案需要新增一个原生模块，JS 侧浮层已能对齐观感，先按这条落地。
 
 ### 优化类
+
+- **T3｜状态条展示上下文占用、后台任务与任务清单**：〔代码与自动化完成，已安装 iPhone 模拟器和 USB 181q〕标题单独居中，下方为工作位置／分支行与状态条；清单、后台任务各有下拉箭头，分别打开对应的原生 sheet，不使用共用 Tab。上下文按实际 used/window 显示百分比，未知显示「—」，详情显示绝对值；初值来自历史快照与只读 activity，实时通知及延后状态通过 state/get 更新。清单、用量、后台任务按会话重置并过滤迟到响应，删除旧 PlanCard 与永久关闭的开关。后台进程可单独停止，子代理停止携带其当前执行标识。iPhone 已核验上下文 sheet 展示和关闭；后台任务与清单的独立路由、空态和同步保护由自动化覆盖。已修复 Android 项目 sheet 空白：有界原生面板内的手势作用域撑满面板，UIKit 保留自然高度；181q 实测项目名称与工作目录可见。
+- **T4｜对话页标题在视觉上偏上**：标题不再与副标题组成两行块，单独在导航行内与两侧图标居中；元信息放在独立 footer。页头背景、列表顶部、切任务 loading 与过程跳转统一使用实际页头高度。（原截图：`docs/shots/2026-11-06-chat-header-title-high.png`）
+- **T23｜工作区是 Git 仓库时，状态条显示当前分支**：〔代码与自动化完成；实际分支名称需执行端运行更新后的 runtime〕工作位置左对齐、分支右对齐，有分支时各最多占 48%，无分支时项目／目录可占满整行，长名截断后可打开全文。runtime 的既有 session/workspace 只读返回 git、branch 与项目身份；支持子目录和 worktree，分离 HEAD 保留 Git 身份但不编造分支。按 projectId 区分项目与手选目录，自动创建的显示独立工作区；仅「独立工作区 + 明确非 Git」隐藏整行并回收高度。旧 runtime 通过 changes 判断 Git，未知 Git 状态不当成非 Git。已用真实 Git、远程 ACP 及组件回归覆盖；iPhone 实测独立非 Git 目录只保留状态条，181q 实测无分支时项目名占满整行。
 
 - **T1｜侧栏项目的展开 / 折叠状态要记住**：截图里 `monkeyai-mobile-integration` 展开、`monkeyai-app` 等收起，再打开侧栏就全回到展开——折叠状态只活在一次挂载里。现状是 `DrawerTasks.tsx:76` 的 `useState<Record<string, boolean>>({})`：`open = !collapsed[project.id]`（:301）默认全开，抽屉每重新挂载一次就复位。任务列表页的分组折叠已经是持久化的（`store/ui.ts` 的 `sessionGroupsCollapsed` + `UI_KEYS.sessionGroups`，`SessionsScreen.tsx:541`），侧栏照同一套做即可；差别是键要按项目而不是分组种类，且项目属于设备（`machineId`）、设备又属于账号，光用 `project.id` 会在换账号 / 换设备后串值，参考 `ui.activeMachineAccount` 那条注释里记的同类坑。
   另外「项目」「普通任务」这两个分节标题目前只是静态文字（`DrawerTasks.tsx:343`），要不要也能整体收起待定——截图里它们没有箭头，暂时按「只有项目文件夹可折叠」记录。（截图：`docs/shots/2026-11-06-drawer-projects.jpg`）
@@ -194,3 +186,4 @@
 - 2026-11-06：新增 T28｜所有设备离线时新建对话页展示奇怪（附截图）
 - 2026-11-06：新增 T29｜后台回来先显示「已中断」后自动恢复
 
+- 2026-11-06：按确认设计实现 T3 / T4 / T23，独立工作区且非 Git 隐藏工作位置行；补只读分支与项目身份，安装 iPhone 17 Pro 模拟器和 USB 181q。
