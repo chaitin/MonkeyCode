@@ -1,7 +1,7 @@
 /*
  * [INPUT]: 共享主题的字号与控件高度，以及会话步骤和工具详情的 DOM 结构。
  * [OUTPUT]: 可随时收起的执行摘要、扫光标题与工具的 208px 跟随视口、按操作分组的批次，以及 26px 步骤、18px 图标与 2px 行间留白、图标间中心共轴、固定两段且两端各留 2px 空隙的淡虚线，磨砂灰单独增强可见度、思考灯泡、左侧操作类型图标、总览、步骤、结果与技术详情统一悬浮渐显的文字后置展开箭头；执行过程、思考和工具展开时高度过渡并渐显、操作说明优先、路径按剩余宽度省略的独立文件/网址导航按钮、通用工具行按图标、工具调用、工具原名展示且不附参数、单操作直接展开详情、查看工具详情时执行结果默认展开并可独立收起，图标表示状态且步骤标题不显示操作次数角标。
- * [POS]: 会话执行过程的样式入口，由 AssistantMessage 引入，供思考、工具和子代理步骤共用；压缩结果用左对齐 14px 拉链文件图标，视觉大小与 18px 思考灯泡一致，图标下边缘与文字下边缘齐平，不再用圆点。
+ * [POS]: 会话执行过程的样式入口，由 AssistantMessage 引入，供思考、工具和子代理步骤共用；压缩结果用左对齐 14px 拉链文件图标，视觉大小与 18px 思考灯泡一致，图标下边缘与文字下边缘齐平，不再用圆点。执行过程使用会话过程墨，思考正文不再额外降透明度。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 .execution-trace {
@@ -11,7 +11,7 @@
   font-size: var(--text-sm);
   /* 与 .markdown 正文同字重，避免次要信息比主回答更重 */
   font-weight: var(--weight-normal);
-  color: var(--muted-foreground);
+  color: var(--chat-process-color, var(--muted-foreground));
   letter-spacing: normal;
 }
 .execution-summary {
@@ -35,7 +35,7 @@
     background 120ms;
 }
 .execution-summary:hover {
-  color: var(--foreground);
+  color: var(--chat-prose-color, var(--foreground));
   background: color-mix(in oklab, var(--muted) 65%, transparent);
 }
 .execution-summary-label {
@@ -81,7 +81,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   font-size: var(--text-xs);
-  opacity: 0.75;
   white-space: nowrap;
 }
 .execution-chevron {
@@ -144,7 +143,7 @@
   /* 节点中心为 -19px；减去连线宽度的一半，让线的中心而非左边缘与图标共轴。 */
   left: -19.5px;
   width: 1px;
-  background: repeating-linear-gradient(to bottom, var(--muted-foreground) 0, var(--muted-foreground) 2px, transparent 2px, transparent 4px);
+  background: repeating-linear-gradient(to bottom, currentColor 0, currentColor 2px, transparent 2px, transparent 4px);
   opacity: 0.4;
   pointer-events: none;
 }
@@ -159,7 +158,7 @@
   place-items: center;
   width: 18px;
   height: 18px;
-  color: var(--muted-foreground);
+  color: inherit;
 }
 .execution-marker > svg {
   width: 18px;
@@ -197,7 +196,6 @@
   padding: 2px 0 5px;
   font-size: var(--text-sm);
   line-height: 1.7;
-  opacity: 0.9;
   overflow-wrap: anywhere;
 }
 .execution-tool {

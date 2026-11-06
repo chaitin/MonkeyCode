@@ -524,6 +524,7 @@ html [data-interaction='question'].question-card [data-slot='button'].question-s
 }
 .markdown-chat {
   color: var(--chat-prose-color);
+  --mk-fg: var(--chat-prose-color);
 }
 /* 自定义主题色的气泡用所选原色，不跟按钮填充色压暗，也不描边。冰川蓝和磨砂灰仍用各自纸色。 */
 html:root:not([data-theme='century-blue']):not([data-theme='textured-gray']) .chat-message[data-role='user'] > .bg-primary {
