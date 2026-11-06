@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实首页、会话页和统一模型菜单，生产 CSS 与本机 Chromium。
- * [OUTPUT]: 验证四主题与窄窗中的分类、搜索聚焦无内框、独立选择、键盘操作、弹层边界与跨分类滚动重置；命名主题不压缩菜单高度或抹掉深度选中底色；深度与模型高亮互不串用，真实滚轮可滚到底，矮窗中底部设置不重叠且可达。
+ * [OUTPUT]: 验证四主题与窄窗中的分类、搜索聚焦无内框、独立选择、键盘操作、弹层边界与跨分类滚动重置；命名主题不压缩菜单高度或抹掉深度选中底色；深度与模型高亮互不串用，保存深度期间列表节点、明度和弹层位置稳定且仍禁用；帧采样验证选中底板滑动和落点，同一模型刷新档位后重新对齐；真实滚轮可滚到底，矮窗中底部设置不重叠且可达。
  * [POS]: node apps/web/test/session-controls.browser.mjs；复用隔离预览，截图写临时目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -54,12 +54,21 @@ try {
     if (geometry.height >= 440) assert.ok(geometry.scrollHeight <= geometry.innerHeight + 1, `${theme}：空间足够时只滚动模型列表，不出现外层滚动条`)
     const selectionColors = await menu.locator('.composer-thinking-options').evaluate(el => ({
       group: getComputedStyle(el).backgroundColor,
-      selected: getComputedStyle(el.querySelector('[aria-checked="true"]')).backgroundColor,
+      selected: getComputedStyle(el.querySelector('.composer-thinking-indicator')).backgroundColor,
       unselected: getComputedStyle(el.querySelector('[aria-checked="false"]')).backgroundColor,
     }))
     assert.notEqual(selectionColors.selected, 'rgba(0, 0, 0, 0)', `${theme}：深度选中底色不能透明`)
     assert.notEqual(selectionColors.selected, selectionColors.group, `${theme}：深度选中态必须与分段底板区分`)
     assert.notEqual(selectionColors.selected, selectionColors.unselected, `${theme}：选中与未选中深度不能只有字重不同`)
+    if (scene === 'home' && theme === 'light') {
+      await page.emulateMedia({ reducedMotion: 'no-preference' })
+      const motion = await depthMotion(page)
+      assert.ok(motion.positions > 2, '选中底板经过中间位置，不能直接跳到目标档位')
+      assert.ok(Math.abs(motion.finalLeft - motion.targetLeft) <= 1, '滑动结束后底板与选中按钮对齐')
+      assert.ok(Math.abs(motion.finalWidth - motion.targetWidth) <= 1, '底板宽度适配选中按钮')
+      await page.emulateMedia({ reducedMotion: 'reduce' })
+      await checkThinkingCatalogRefresh(page)
+    }
     await page.screenshot({ path: join(output, `${scene}-${theme}-${width}-chat.png`) })
     const field = menu.locator('.composer-model-search')
     const rest = await field.boundingBox()
@@ -111,12 +120,34 @@ try {
     const depth = menu.locator('.composer-thinking-options')
     await depth.getByRole('menuitemradio', { name: '较高', exact: true }).hover()
     assert.equal(await menu.locator('.composer-menu-model-row[data-highlighted]').count(), 0, '悬停深度不高亮模型名称')
+    // 延迟偏好保存，覆盖瞬时回调会漏掉的临时禁用闪烁。
+    await page.evaluate(async () => {
+      const { useSettings } = await import('/src/features/settings/store.ts')
+      const remember = useSettings.getState().rememberThinking
+      window.releaseThinkingSave = null
+      useSettings.setState({ rememberThinking: async (...args) => {
+        await new Promise(resolve => { window.releaseThinkingSave = resolve })
+        useSettings.setState({ rememberThinking: remember })
+        return remember(...args)
+      } })
+      window.thinkingRows = [...document.querySelectorAll('.composer-menu-model-row')]
+      window.thinkingOpacities = window.thinkingRows.map(row => getComputedStyle(row).opacity)
+    })
+    const beforeSaving = await menu.boundingBox()
     await depth.getByRole('menuitemradio', { name: '较高', exact: true }).click()
+    await page.waitForFunction(() => typeof window.releaseThinkingSave === 'function')
+    assert.deepEqual(await menu.boundingBox(), beforeSaving, '保存期间弹层位置和尺寸不变')
+    assert.equal(await menu.evaluate(el => [...el.querySelectorAll('.composer-menu-model-row')].every((row, index) =>
+      row === window.thinkingRows[index] && getComputedStyle(row).opacity === window.thinkingOpacities[index] && row.hasAttribute('data-disabled'))), true, '模型行保持节点和明度，仍禁止重复操作')
+    await page.evaluate(() => window.releaseThinkingSave())
+    await page.waitForFunction(() => !document.querySelector('.composer-model-menu[data-selecting]'))
+
     await page.waitForFunction(() => document.querySelector('.composer-thinking-options [aria-checked="true"]')?.textContent === '较高')
     assert.ok(await menu.isVisible(), '调深度后弹窗留着')
     assert.match(await trigger.getAttribute('title'), /思考深度: 较高/)
     assert.equal(await trigger.locator('.composer-model-depth').count(), 0, '工具栏只放模型名')
     assert.equal(await menu.locator('.composer-menu-model-row[data-highlighted]').count(), 0, '保存深度后模型名称不高亮')
+    await depth.getByRole('menuitemradio', { name: '较高', exact: true }).focus()
     assert.equal(await menu.locator('[role="menuitemradio"][data-highlighted]').count(), 1, '只有当前深度项高亮')
     await page.keyboard.press('ArrowDown')
     assert.equal(await depth.getByRole('menuitemradio', { name: '更高', exact: true }).evaluate(el => el === document.activeElement), true, '深度按钮继续参与同一菜单的键盘导航')
@@ -204,4 +235,52 @@ try {
 } finally {
   await browser?.close()
   await server.close()
+}
+
+// 真实帧采样：确认滑动发生且最终停在选中按钮，不只检查 transition 声明。
+async function depthMotion(page) {
+  return page.evaluate(async () => {
+    const group = document.querySelector('.composer-thinking-options')
+    const indicator = group.querySelector('.composer-thinking-indicator')
+    const positions = new Set([indicator.getBoundingClientRect().x])
+    ;[...group.querySelectorAll('.composer-thinking-option')].find(item => item.textContent === '较低').click()
+    const start = performance.now()
+    while (performance.now() - start < 400) {
+      await new Promise(requestAnimationFrame)
+      positions.add(indicator.getBoundingClientRect().x)
+    }
+    const final = indicator.getBoundingClientRect()
+    const target = group.querySelector('[aria-checked="true"]').getBoundingClientRect()
+    return { positions: positions.size, finalLeft: final.x, targetLeft: target.x, finalWidth: final.width, targetWidth: target.width }
+  })
+}
+
+// -- 目录刷新：资源 ID 和选中档位不变，但可选档位由六档变成三档。 --
+async function checkThinkingCatalogRefresh(page) {
+  await page.evaluate(async () => {
+    const { useSettings } = await import('/src/features/settings/store.ts')
+    const config = useSettings.getState().config
+    window.thinkingCatalog = config.models.all
+    useSettings.setState({ config: { ...config, models: { ...config.models, all: config.models.all.map(model =>
+      model.id === 'grok' ? { ...model, model: 'kimi-k3', protocol: 'anthropic' } : model) } } })
+  })
+  try {
+    await page.waitForFunction(() => document.querySelectorAll('.composer-thinking-option').length === 3)
+    // 等一帧让 ResizeObserver 完成，避免只核对 React 刚提交的瞬间。
+    const aligned = await page.evaluate(async () => {
+      await new Promise(requestAnimationFrame)
+      await new Promise(requestAnimationFrame)
+      const indicator = document.querySelector('.composer-thinking-indicator').getBoundingClientRect()
+      const selected = document.querySelector('.composer-thinking-option[aria-checked="true"]').getBoundingClientRect()
+      return Math.abs(indicator.x - selected.x) <= 1 && Math.abs(indicator.width - selected.width) <= 1
+    })
+    assert.equal(aligned, true, '同一模型刷新可选档位后，底板重新对齐')
+  } finally {
+    await page.evaluate(async () => {
+      const { useSettings } = await import('/src/features/settings/store.ts')
+      const config = useSettings.getState().config
+      useSettings.setState({ config: { ...config, models: { ...config.models, all: window.thinkingCatalog } } })
+      delete window.thinkingCatalog
+    })
+  }
 }

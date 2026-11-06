@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实模型菜单、思考能力表、隔离 DOM 与账号设置替身。
- * [OUTPUT]: 验证分组模型展示、默认图标、弹窗内思考选择及偏好恢复；深度与模型项的焦点高亮互不串用。
+ * [OUTPUT]: 验证分组模型展示、默认图标、弹窗内思考选择及偏好恢复；深度与模型项的焦点高亮互不串用；异步保存期间菜单忙碌、提示不插入且压缩禁用。
  * [POS]: 会话控件的回归入口；能力目录升级时核对可选项与旧偏好回退。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -35,9 +35,9 @@ function fixture(modelId = 'team', preference: ModelThinking | null = { enabled:
   const useAuth = Object.assign((selector: (state: unknown) => unknown) => selector(auth), { getState: () => auth })
   let apply = async () => {}
   const dependencies: Record<string, unknown> = {
-    react: { Fragment: Symbol.for('react.fragment'), useEffect: () => {}, useId: () => 'model-kinds', useRef: (value: unknown) => ({ current: value }), useState: (value: unknown) => [value, () => {}] },
+    react: { Fragment: Symbol.for('react.fragment'), useEffect: () => {}, useLayoutEffect: () => {}, useId: () => 'model-kinds', useRef: (value: unknown) => ({ current: value }), useState: (value: unknown) => [value, () => {}] },
     'react/jsx-runtime': jsx,
-    'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
+    'react-i18next': { useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'zh-CN' } }) },
     '@hugeicons/react': { HugeiconsIcon: 'Icon' },
     '@hugeicons/core-free-icons': {},
     '@monkeyai/ui/components/button': { Button: 'Button' },
@@ -487,4 +487,37 @@ test('context usage lives in the popup with compaction, the trigger warns from 8
   await f.render({ viewOnly: false, context: undefined } as any)
   assert.equal(document.querySelector('.composer-model-context-usage'), null)
   assert.equal(f.container.querySelector('.composer-model-alert'), null)
+})
+
+test('pending thinking changes keep the menu busy and block compaction without inserting a lock hint', async t => {
+  const f = await mountControls(t)
+  let release!: () => void
+  const saving = new Promise<void>(resolve => { release = resolve })
+  let compactions = 0
+  await f.render({
+    context: { used: 41000, size: 128000 },
+    onCompact: () => { compactions++ },
+    onThinkingChange: () => saving,
+  } as any)
+  await f.click(f.container.querySelector('.composer-model')!)
+  const menu = document.querySelector<HTMLElement>('.composer-model-menu[data-open]')!
+  const low = [...menu.querySelectorAll<HTMLElement>('.composer-thinking-option')].find(item => item.textContent === 'session.thinkingShort.low')!
+  try {
+    await f.click(low)
+    assert.equal(menu.getAttribute('aria-busy'), 'true')
+    const compact = menu.querySelector<HTMLElement>('.composer-model-compact')!
+    assert.equal(compact.getAttribute('aria-disabled'), 'true')
+    await f.click(compact)
+    assert.equal(compactions, 0, '保存期间不能并发压缩')
+    assert.ok(menu.hasAttribute('data-open'))
+    await f.render({ viewOnly: true } as any)
+    assert.equal(menu.querySelector('.composer-model-locked'), null, '父级配置状态不临时插入提示')
+    assert.ok(menu.querySelector('.composer-menu-model-row[data-unavailable][data-disabled]'), '不可用模型保留独立标记')
+    await f.render({ viewOnly: false } as any)
+  } finally {
+    await React.act(async () => { release(); await saving })
+    await f.dom.settle()
+  }
+  assert.equal(menu.getAttribute('aria-busy'), 'false')
+  assert.equal(menu.querySelector('.composer-model-compact')!.getAttribute('aria-disabled'), null)
 })

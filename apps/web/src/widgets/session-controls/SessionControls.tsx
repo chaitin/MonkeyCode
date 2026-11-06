@@ -1,10 +1,10 @@
 /**
  * [INPUT]: 依赖模型目录、账号品牌、设置状态、媒体选择 hook、思考能力规则与共享菜单、页签和 PickerSearchInput；会话页注入上下文用量、压缩动作与只看状态。
- * [OUTPUT]: 提供统一模型入口，按对话、图片、视频分类选择，切换分类时列表回到顶部。入口只显示模型名，上下文到 80% 亮警示色小点；弹窗底部依次是思考深度分段按钮（点一下生效、弹窗留着）、上下文细进度条与压缩、管理模型，媒体分类独立保存选择。执行中可打开只看，不能修改。
+ * [OUTPUT]: 提供统一模型入口，按对话、图片、视频分类选择，切换分类时列表回到顶部。入口只显示模型名，上下文到 80% 亮警示色小点；弹窗底部依次是思考深度分段按钮（点一下生效、弹窗留着）、上下文细进度条与压缩、管理模型，媒体分类独立保存选择。执行中可打开只看，不能修改；菜单内保存期间不插入只看提示，保留可用模型与深度按钮的明度，选中底板按按钮实际位置滑动，档位与语言变化后重新对齐，保持布局和列表视觉稳定。
  * [POS]: 首页与会话页共用模型菜单；页签只包分类按钮，模型项与深度项共用菜单导航索引，避免跨列表高亮串用。各用途内按归属分组，仅共享模型展示所有者，仅团队模型展示积分倍率；思考深度与上下文用量都属于当前对话模型。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { notifyError } from '@/shared/notify-error'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -141,6 +141,25 @@ export function SessionControls({
 
   const contextSection = activeKind === 'text' && current && used !== undefined
   const thinkingSection = activeKind === 'text' && current && choices.length > 1
+  const thinkingChoicesKey = choices.join('|')
+  const [thinkingElement, setThinkingElement] = useState<HTMLDivElement | null>(null)
+  const [indicator, setIndicator] = useState<{ left: number; width: number } | null>(null)
+  useLayoutEffect(() => {
+    const group = thinkingElement
+    if (!open || !group) { setIndicator(null); return }
+    // 按真实按钮尺寸定位，兼容「关闭」分隔、不同语言和档位数量。
+    const measure = () => {
+      const selected = group.querySelector<HTMLElement>('[aria-checked="true"]')
+      const next = selected ? { left: selected.offsetLeft, width: selected.offsetWidth } : null
+      setIndicator(previous => previous?.left === next?.left && previous?.width === next?.width ? previous : next)
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(group)
+    group.querySelectorAll<HTMLElement>('.composer-thinking-option').forEach(option => observer.observe(option))
+    return () => observer.disconnect()
+  }, [open, value, activeKind, current?.id, thinkingElement, thinkingChoicesKey, i18n.language])
+
   return (
     <DropdownMenu open={open} onOpenChange={next => {
       if (next && (disabled || selecting || mediaModels.saving)) return
@@ -157,8 +176,8 @@ export function SessionControls({
         <HugeiconsIcon icon={ArrowDown01Icon} size={11} strokeWidth={1.8} className="composer-model-chevron" data-open={open || undefined} />
       </DropdownMenuTrigger>
 
-      <DropdownMenuContent ref={modelMenuRef} align="end" side="top" sideOffset={8} className="composer-menu composer-model-menu" data-kinds={kinds.length > 1 || undefined} aria-label={t('session.selectModel')} aria-busy={mediaModels.saving}>
-        {viewOnly && <p className="composer-model-locked" role="note">{t('session.modelLocked')}</p>}
+      <DropdownMenuContent ref={modelMenuRef} align="end" side="top" sideOffset={8} className="composer-menu composer-model-menu" data-selecting={selecting || undefined} data-kinds={kinds.length > 1 || undefined} aria-label={t('session.selectModel')} aria-busy={selecting || mediaModels.saving}>
+        {viewOnly && !selecting && <p className="composer-model-locked" role="note">{t('session.modelLocked')}</p>}
         <div className="composer-model-categories">
           {/* Tabs 会创建独立的导航索引；只包页签，菜单项留在同一个 Menu 索引中。面板通过 ID 与当前页签关联。 */}
           {kinds.length > 1 && <Tabs value={activeKind} onValueChange={next => { setKind(next as typeof kind); setQuery('') }} className="composer-model-kind-switch">
@@ -196,7 +215,7 @@ export function SessionControls({
                       const title = description(model) + (model.ready ? '' : ' · ' + t('session.modelUnavailable'))
                       return (
                         <DropdownMenuRadioItem key={model.id} value={model.id} closeOnClick={!mediaGroup}
-                          className="composer-menu-model-row" data-selected={selected || undefined} data-category={category}
+                          className="composer-menu-model-row" data-selected={selected || undefined} data-unavailable={!model.ready || undefined} data-category={category}
                           disabled={locked || selecting || mediaModels.saving || !model.ready} label={model.display_name} onClick={() => selectModel(model)}
                           title={title} aria-label={title}
                         >
@@ -225,7 +244,8 @@ export function SessionControls({
               <DropdownMenuLabel>{t('session.thinkingDepth')}</DropdownMenuLabel>
               <span>{t('session.thinkingHint')}</span>
             </div>
-            <DropdownMenuRadioGroup value={value} onValueChange={choice => select(current, choice as ThinkingChoice, true)} className="composer-thinking-options">
+            <DropdownMenuRadioGroup value={value} onValueChange={choice => select(current, choice as ThinkingChoice, true)} className="composer-thinking-options" ref={setThinkingElement}>
+              {indicator && <span className="composer-thinking-indicator" aria-hidden="true" style={{ transform: `translateX(${indicator.left}px)`, width: indicator.width }} />}
               {choices.map(choice => (
                 <DropdownMenuRadioItem key={choice} value={choice} closeOnClick={false} disabled={locked || selecting || !current.ready}
                   className="composer-thinking-option" data-off={choice === 'off' || undefined}>{depth(choice)}</DropdownMenuRadioItem>
@@ -245,7 +265,7 @@ export function SessionControls({
             {ratio !== undefined && <div className="composer-model-meter" aria-hidden="true"><i style={{ width: `${Math.min(1, ratio) * 100}%` }} /></div>}
             <div className="composer-model-context-foot">
               <span>{t(level ? 'session.contextAlmostFull' : 'session.contextCompactHint')}</span>
-              {onCompact && <DropdownMenuItem className="composer-model-compact" disabled={locked} title={locked ? t('composer.compactBusy') : t('composer.compactHint')}
+              {onCompact && <DropdownMenuItem className="composer-model-compact" disabled={locked || selecting} title={locked || selecting ? t('composer.compactBusy') : t('composer.compactHint')}
                 onClick={() => { setOpen(false); void Promise.resolve().then(onCompact).catch(error => notifyError(error, t('composer.compact'))) }}>{t('session.compactShort')}</DropdownMenuItem>}
             </div>
           </DropdownMenuGroup>
