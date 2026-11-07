@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { buildOhosMobile } from './build-ohos-mobile.mjs'
 import { inspectHaps, signOhosBundle } from './harmony-hap-sign.mjs'
@@ -9,7 +10,7 @@ import { writeDesktopVersions } from './version.mjs'
 import { discoverMaterial, resolveLocalInputs } from './sign-ohos.mjs'
 
 function fixture(t) {
-  const root = mkdtempSync('/tmp/opencode/mobile-contract-')
+  const root = mkdtempSync(join(tmpdir(), 'monkeyai-mobile-contract-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))
   for (const dir of ['apps/desktop', 'mobile/harmony/AppScope', 'harmony/AppScope']) mkdirSync(join(root, dir), { recursive: true })
   writeFileSync(join(root, 'apps/desktop/package.json'), JSON.stringify({ version: '26.1031.1' }))

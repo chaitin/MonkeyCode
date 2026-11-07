@@ -142,7 +142,7 @@ test('没有鸿蒙工程时发版照常进行', t => {
 })
 
 function mobileVersionFixture(t) {
-  const root = mkdtempSync('/tmp/opencode/mobile-version-')
+  const root = mkdtempSync(join(tmpdir(), 'monkeyai-mobile-version-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))
   const files = {
     'apps/desktop/package.json': JSON.stringify({ version: '26.1031.1' }),
