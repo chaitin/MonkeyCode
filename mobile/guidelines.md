@@ -66,6 +66,11 @@ iOS `Info.plist` 以布尔值 `ITSAppUsesNonExemptEncryption = NO` 声明当前�
 
 独立 pnpm 10 锁文件与补丁；根 workspace 不收录 mobile。不得复制凭据、依赖、缓存或旧包。
 Android Gradle 需要顶层 codegen 与 hermes-compiler，显式开发依赖不可作为“传递依赖重复”删除。
+`mobile/android/gradle.properties` 关闭 `org.gradle.java.installations.auto-download`：RN 0.84 的
+`@react-native/gradle-plugin` 在 settings 里 apply 了 foojay-resolver-convention 0.5.0，它引用的
+`JvmVendorSpec.IBM_SEMERU` 在 Gradle 9 已删除，真的去下载 toolchain 就抛 NoSuchFieldError
+（升到 1.0.0 也没修，别指望换版本）。CI 用 JDK 17 满足 `jvmToolchain(17)`，不下载就不会走到那段代码；
+本地装 17 同理。上游换掉这个固定版本后可以删掉这条限制。
 `scripts/build.mjs` 同步原生版本并调用 `scripts/rn.mjs`；上游
 `scripts/build-ohos-mobile.mjs` 是正式手机 HAP 入口，固定 prod + release。
 必须通过 RN 自身依赖定位 hermes-compiler；CLI 返回 0 不代表 bundle 成功。

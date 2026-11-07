@@ -122,6 +122,12 @@ test('工作流仅 PR/main/tag、自托管构建，fork 不执行，签名凭据
   assert.match(build.run, /assembleRelease.*arm64-v8a/)
   assert.match(build.run, /android.injected.signing.store.file/)
 
+  // RN 0.84 固定 jvmToolchain(17)：CI 必须装 17，并禁止 Gradle 自动下载 JDK。
+  const javaStep = android.steps.find(step => step.uses?.startsWith('actions/setup-java@'))
+  assert.equal(javaStep.with['java-version'], '17')
+  const gradleProperties = readFileSync(new URL('../mobile/android/gradle.properties', import.meta.url), 'utf8')
+  assert.match(gradleProperties, /^org\.gradle\.java\.installations\.auto-download=false$/m)
+
   // Gradle 发行包走镜像并写死官方 sha256：直连 services.gradle.org 会下到截断的 zip。
   const wrapper = readFileSync(new URL('../mobile/android/gradle/wrapper/gradle-wrapper.properties', import.meta.url), 'utf8')
   assert.match(wrapper, /^distributionUrl=https\\:\/\/mirrors\.huaweicloud\.com\/gradle\/gradle-9\.0\.0-bin\.zip$/m)

@@ -49,7 +49,9 @@ jobs:
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
-          java-version: '21'
+          # RN 0.84 的 gradle-plugin 固定 jvmToolchain(17)；装 17 才能直接命中，
+          # 不触发下载（Gradle 9 上那把下载器已经坏了，见 gradle.properties 的说明）。
+          java-version: '17'
 
       - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
         with:
