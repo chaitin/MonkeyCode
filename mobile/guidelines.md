@@ -74,7 +74,7 @@ JS 版本、上报版本、清单版本来自上游桌面版本，versionCode �
 统一升版由根 scripts/version.mjs 同时更新手机 package.json、鸿蒙、Android 和 iOS 所有配置，
 release:prepare 自动提交全部版本文件；不得要求先构建鸿蒙再打 Android/iOS 才能取得新版本。
 
-鸿蒙模块 `entry` 只声明 phone；桌面 `electron` 声明 2in1/tablet，两者不交叠。
+鸿蒙模块 `entry` 只声明 phone；桌面 `electron` 只声明 2in1，两者不交叠。桌面壳带 executableBinaryPaths，该能力只在 PC/2in1 生效，声明 tablet 会让平板安装报 9568449。
 两端 minAPI 20 / targetAPI 26，统一 bundleName，英文 MonkeyAI、中文百智办公。
 两端应用级 multiAppMode 也必须一致；保留桌面 multiInstance/maxCount=1 声明，仅在 2in1 生效。
 官方 multiApp 先统一两端 pack.info，再签内层 HAP，原样替换回官方模板后签外层。

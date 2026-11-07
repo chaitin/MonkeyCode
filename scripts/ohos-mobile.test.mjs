@@ -104,7 +104,7 @@ test('官方 multiApp 统一 pack.info 后，最终容器保持内层 HAP 原始
   const haps = ['electron', 'entry'].map((name, i) => {
     const file = join(root, `${name}.hap`)
     const app = { bundleName: 'com.chaitin.monkeyai', bundleType: 'app', versionName: '26.1031.1', versionCode: 26103101, debug: false, buildMode: 'release', minAPIVersion: 60000020, targetAPIVersion: 260000026, compileSdkType: 'HarmonyOS', compileSdkVersion: '26.0.0.105' }
-    const deviceType = i ? ['phone'] : ['2in1', 'tablet']
+    const deviceType = i ? ['phone'] : ['2in1']
     const module = { name, type: 'entry', deviceTypes: deviceType, deliveryWithInstall: true, installationFree: false }
     const info = { summary: { app: { bundleName: app.bundleName, bundleType: app.bundleType, version: { code: app.versionCode, name: app.versionName } }, modules: [{ deviceType, distro: { moduleName: name, moduleType: 'entry', deliveryWithInstall: true, installationFree: false }, apiVersion: { compatible: 20, target: 26, releaseType: 'Release' } }] }, packages: [{ name, deviceType, moduleType: 'entry', deliveryWithInstall: true }] }
     execFileSync('python3', ['-c', 'import sys,zipfile; z=zipfile.ZipFile(sys.argv[1],"w"); z.writestr("module.json",sys.argv[2]); z.writestr("pack.info",sys.argv[3]); z.close()', file, JSON.stringify({ app, module }), JSON.stringify(info)])

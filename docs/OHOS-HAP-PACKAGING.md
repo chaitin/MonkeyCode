@@ -1,6 +1,6 @@
 # OHOS HAP 打包
 
-鸿蒙一次构建出两个 HAP：桌面壳（`electron` 模块，设备类型 `2in1`/`tablet`）和手机壳
+鸿蒙一次构建出两个 HAP：桌面壳（`electron` 模块，设备类型 `2in1`）和手机壳
 （`entry` 模块，设备类型 `phone`）。两者包名相同，用官方 `multiApp` 合成一个 `.app`
 分发。本文覆盖本地手动打包、签名、CI 打包与排错。
 
@@ -612,7 +612,7 @@ hdc list targets
 ```
 
 预期：两个 HAP 包名都是 `com.chaitin.monkeyai`，版本一致；`electron` 是
-`['2in1','tablet']`，`entry` 是 `['phone']`；HBC 前 8 字节是 `c61fbc03c103191f`。
+`['2in1']`，`entry` 是 `['phone']`；HBC 前 8 字节是 `c61fbc03c103191f`。
 
 ## 七、常见问题
 

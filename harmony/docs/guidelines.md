@@ -284,7 +284,7 @@ hdc shell hilog | grep MonkeyAI
 # 手机端与双 HAP
 
 手机工程保留在 `mobile/harmony/`，不混入本工程的 Electron HAR 和依赖。
-两个工程统一 minAPI 20 / targetAPI 26 与上游推导版本；electron 支持 2in1/tablet，entry 只支持 phone。
+两个工程统一 minAPI 20 / targetAPI 26 与上游推导版本；electron 只支持 2in1（executableBinaryPaths 仅在该设备类型生效），entry 只支持 phone。
 中文名称统一百智办公，英文 MonkeyAI。构建入口分别为 `build-ohos-desktop.mjs`、`build-ohos-mobile.mjs`；
 现有 `package-ohos.mjs` 编排两端；`sign-ohos.mjs` 默认收集两端找到的全部 HAP（只找到一端也出 .app），先以官方 multiApp 统一 pack.info，逐个签 HAP 后原样装回模板并签外层。
 完整命令见 [手机端 README](../../mobile/README.md)。签名 Profile 必须匹配同一 bundleName 和正式发行要求。

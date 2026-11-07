@@ -13,7 +13,7 @@
 
 两端 minAPI 20 / targetAPI 26、版本与 bundleName 一致；模块名 electron / entry 唯一。
 官方工具还要求两端 multiAppMode 相同；手机 AppScope 保留桌面的 multiInstance/maxCount=1 声明，该模式仅在 2in1 生效。
-phone 分发手机 HAP，2in1/tablet 分发桌面 HAP，避免双 entry 设备类型交叠。
+phone 分发手机 HAP，2in1 分发桌面 HAP，避免双 entry 设备类型交叠。桌面壳不再声明 tablet：executableBinaryPaths 官方限定只在 PC/2in1 生效，声明 tablet 会导致平板安装时报 9568449。
 只有 `default` 不能表达正式手机分发目标。应用中文名百智办公，英文名 MonkeyAI。
 
 ## 版本与复用

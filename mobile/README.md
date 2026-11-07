@@ -108,7 +108,7 @@ React Bits 的 Web 组件依赖 DOM，未直接引入 RN。`ActivityText` 参考
 
 需要 API 26 SDK、hvigorw、ohpm、Java 和 `DEVECO_HOME`（command-line-tools 根目录）。
 两端 minAPI 20 / targetAPI 26；手机 HAP 是 `entry`，仅支持 `phone`；桌面 HAP 是
-`electron`，支持 `2in1` 和 `tablet`。中文显示「百智办公」，英文显示「MonkeyAI」。
+`electron`，只支持 `2in1`。中文显示「百智办公」，英文显示「MonkeyAI」。
 
 ```sh
 # 手机未签名 HAP：prod 界面 + release Hermes bundle + release 原生包

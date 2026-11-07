@@ -5,13 +5,22 @@
     "srcEntry": "./ets/Application/AbilityStage.ets",
     "description": "$string:module_desc",
     "mainElement": "EntryAbility",
+    /*
+      只声明 2in1。executableBinaryPaths 官方限定「仅在 PC/2in1 设备上生效」；
+      实测把 tablet 一起声明时，平板安装阶段直接报 9568449 check bin file failed
+      （即使 compressNativeLibs=true）。要支持平板得改用「可执行文件落到
+      resources/rawfile、首启解压并 chmod」的方案，而不是继续挂在这个目录里。
+    */
     "deviceTypes": [
-      "2in1",
-      "tablet"
+      "2in1"
     ],
-    // 配了 executableBinaryPaths 却不设解压模式时，非 PC/2in1 的安装检测会在解析阶段
-    // 直接失败：BusinessError 17700010 / 8522711。本机 2in1 能装上，不能代表审核通过。
-    // 见 modulecheck schema：compressNativeLibs 默认 false（libs 不压缩、安装时直接加载）。
+    /*
+      配了 executableBinaryPaths 就是解压模式：libs 以压缩方式进 HAP，安装时解压。
+      关掉这一项 HAP 会从 340 MB 涨到 490 MB（.app 外层压缩后基本不变）；
+      反过来，不设解压模式时非 PC/2in1 的安装检测会在解析阶段直接失败
+      （BusinessError 17700010 / 8522711）。本机 2in1 能装上，不能代表审核通过。
+      见 modulecheck schema：compressNativeLibs 默认 false（libs 不压缩、安装时直接加载）。
+    */
     "compressNativeLibs": true,
     "executableBinaryPaths": [
       {
