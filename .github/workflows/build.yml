@@ -114,10 +114,6 @@ jobs:
     env:
       IOS_BUNDLE_ID: com.chaitin.monkeyai
       IOS_TEAM_ID: 8Z56KX83T3
-      IOS_ARCHIVE: ${{ runner.temp }}/MonkeyAI.xcarchive
-      IOS_EXPORT_DIR: ${{ runner.temp }}/ios-export
-      IOS_KEYCHAIN: ${{ runner.temp }}/monkeyai-ios.keychain-db
-      IOS_PROFILE_PATH: ${{ runner.temp }}/monkeyai-ci.mobileprovision
     defaults:
       run:
         shell: bash
@@ -125,6 +121,16 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+
+      - name: 准备产物路径
+        # runner 上下文只在步骤里可用，不能写进 job 级 env。
+        run: |
+          {
+            echo "IOS_ARCHIVE=$RUNNER_TEMP/MonkeyAI.xcarchive"
+            echo "IOS_EXPORT_DIR=$RUNNER_TEMP/ios-export"
+            echo "IOS_KEYCHAIN=$RUNNER_TEMP/monkeyai-ios.keychain-db"
+            echo "IOS_PROFILE_PATH=$RUNNER_TEMP/monkeyai-ci.mobileprovision"
+          } >> "$GITHUB_ENV"
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
