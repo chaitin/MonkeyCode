@@ -8,6 +8,9 @@ patchedDependencies:
   '@react-native-ohos/react-native-screens@4.9.1':
     hash: 299c3defe34926c06e55c158e345322dcde8f748f3c597542a7576f0c63659da
     path: patches/@react-native-ohos__react-native-screens@4.9.1.patch
+  '@react-native/gradle-plugin@0.84.1':
+    hash: 276da3441e1d99323f6d2bee2d9cc127378733c6759e9afaf85feb7f04833684
+    path: patches/@react-native+gradle-plugin@0.84.1.patch
   react-native-reanimated@4.5.3:
     hash: e64a00465e50768b8779795830e3f315436e410c6417a31f9365be2d162ae848
     path: patches/react-native-reanimated@4.5.3.patch
@@ -169,7 +172,7 @@ importers:
         version: 0.84.1(eslint@8.57.1)(jest@29.7.0(@types/node@26.6.5))(prettier@2.8.8)(typescript@5.9.3)
       '@react-native/gradle-plugin':
         specifier: 0.84.1
-        version: 0.84.1
+        version: 0.84.1(patch_hash=276da3441e1d99323f6d2bee2d9cc127378733c6759e9afaf85feb7f04833684)
       '@react-native/metro-config':
         specifier: 0.84.1
         version: 0.84.1(@babel/core@7.29.7)
@@ -6943,7 +6946,7 @@ snapshots:
 
   '@react-native/eslint-plugin@0.84.1': {}
 
-  '@react-native/gradle-plugin@0.84.1': {}
+  '@react-native/gradle-plugin@0.84.1(patch_hash=276da3441e1d99323f6d2bee2d9cc127378733c6759e9afaf85feb7f04833684)': {}
 
   '@react-native/js-polyfills@0.84.1': {}
 
@@ -10328,7 +10331,7 @@ snapshots:
       '@react-native/assets-registry': 0.84.1
       '@react-native/codegen': 0.84.1(@babel/core@7.29.7)
       '@react-native/community-cli-plugin': 0.84.1(@react-native-community/cli@20.1.0(typescript@5.9.3))(@react-native/metro-config@0.84.1(@babel/core@7.29.7))
-      '@react-native/gradle-plugin': 0.84.1
+      '@react-native/gradle-plugin': 0.84.1(patch_hash=276da3441e1d99323f6d2bee2d9cc127378733c6759e9afaf85feb7f04833684)
       '@react-native/js-polyfills': 0.84.1
       '@react-native/normalize-colors': 0.84.1
       '@react-native/virtualized-lists': 0.84.1(@types/react@19.3.0)(react-native@0.84.1(@babel/core@7.29.7)(@react-native-community/cli@20.1.0(typescript@5.9.3))(@react-native/metro-config@0.84.1(@babel/core@7.29.7))(@types/react@19.3.0)(react@19.2.3))(react@19.2.3)

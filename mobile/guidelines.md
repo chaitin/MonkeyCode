@@ -65,6 +65,11 @@ iOS 模拟器也保留正常本地签名；不要设置 `CODE_SIGNING_ALLOWED=NO
 iOS `Info.plist` 以布尔值 `ITSAppUsesNonExemptEncryption = NO` 声明当前豁免加密用途；引入其他加密实现时重新核对。Release／Archive 最终产物必须保留此字段，不能只改源码或已上传构建的说明。
 
 独立 pnpm 10 锁文件与补丁；根 workspace 不收录 mobile。不得复制凭据、依赖、缓存或旧包。
+`patches/@react-native+gradle-plugin@0.84.1.patch` 把 `@react-native/gradle-plugin` 里
+`foojay-resolver-convention` 从 0.5.0 抬到 0.10.0：Gradle 9 删除了
+`JvmVendorSpec.IBM_SEMERU`，0.5.0 在解析 Java toolchain 时直接抛 MissingFieldException，
+构建在配置阶段失败。0.9.0 起不再引用该常量。升级 RN 后先确认上游已改掉这个固定版本，
+再删补丁。
 Android Gradle 需要顶层 codegen 与 hermes-compiler，显式开发依赖不可作为“传递依赖重复”删除。
 `scripts/build.mjs` 同步原生版本并调用 `scripts/rn.mjs`；上游
 `scripts/build-ohos-mobile.mjs` 是正式手机 HAP 入口，固定 prod + release。
