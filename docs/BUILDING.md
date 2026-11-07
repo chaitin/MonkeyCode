@@ -1,5 +1,7 @@
 # 构建与发布
 
+> 打包要配的变量（含各平台签名凭据）见 [BUILD-ENV.md](BUILD-ENV.md)。
+
 OhMyAgent 源码位于 `vendor/ohmyagent` Git submodule，主仓库记录经过验证的 commit。所有平台从同一指针构建，版本不会随引擎仓库的 `main` 自动漂移。
 
 ## PR/main 自动测试包
