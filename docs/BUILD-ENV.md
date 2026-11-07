@@ -35,7 +35,9 @@
 | `CI` | `true` 时允许 pnpm 在无 TTY 环境下重建 `mobile/node_modules` | 未设置 |
 | `GOPROXY` / `GOSUMDB` | Go 模块代理；国内 runner 必设 | 官方源 |
 | `PNPM_CONFIG_REGISTRY` / `NPM_CONFIG_REGISTRY` | npm 镜像。pnpm 11 起只认 `PNPM_CONFIG_*`，`NPM_CONFIG_*` 留给 npm CLI | 官方源 |
-| `ELECTRON_CACHE` | electron 二进制缓存目录，避免 postinstall 走 GitHub | 平台默认 |
+| `electron_config_cache` | `electron` 包 postinstall 的下载缓存；`install.js` 读的就是这个全小写名字 | `~/.cache/electron` |
+| `ELECTRON_BUILDER_CACHE` | electron-builder 下载 electron 与辅助二进制的缓存；必须是绝对路径，否则被忽略 | 平台默认缓存目录 |
+| `ELECTRON_MIRROR` | electron 二进制镜像根地址；国内 runner 用 `https://npmmirror.com/mirrors/electron/` | 官方 GitHub release |
 
 ## 三、桌面端
 
@@ -44,7 +46,10 @@
 electron-builder 负责签名，打包脚本只把凭据透传给子进程。
 
 CI 里 `build.yml` 的 `desktop` job 也跑现代四目标（`mac-arm64`、`mac-x64`、
-`win-x64`、`linux-x64`）加 `win7-x64`，但只构建、不跑测试。非 tag 时传
+`win-x64`、`linux-x64`）加 `win7-x64`，但只构建、不跑测试。linux 目标跑在容器里、
+家目录不跨 job 保留，所以那一步把 `electron_config_cache` 与 `ELECTRON_BUILDER_CACHE`
+都指到 `$(dirname $GITHUB_WORKSPACE)/.electron-cache/`（和 `PNPM_CONFIG_STORE_DIR`
+同一块持久盘）：第一次仍要下载，之后每个 job 复用。非 tag 时传
 `--unsigned --no-update`：产物名带 `-unsigned`，更新地址是 `electron-builder.yml`
 里的占位值，只能试装；tag 才注入 `MONKEYAI_UPDATE_BASE_URL` 并走 `package-ci.mjs`
 的发行门禁与公证。Win7 没有降级路径：tag 上缺 `WIN_SIGN_SERVER` / `WIN_SIGN_TOKEN`

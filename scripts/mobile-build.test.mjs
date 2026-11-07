@@ -204,6 +204,14 @@ test('工作流仅 PR/main/tag、自托管构建，fork 不执行，签名凭据
   for (const value of Object.values(desktopSigning.env)) assert.match(value, /github\.ref_type == 'tag'/)
   const desktopUpload = desktop.steps.find(step => step.env?.ARTIFACTS_WEBDAV)
   assert.match(desktopUpload.run, /matrix\.flavor == 'win7' && '--win7'/)
+  // electron 走 npmmirror：直连 GitHub release 会中途断流，@electron/get 报 ReadError。
+  assert.match(desktop.env.ELECTRON_MIRROR, /^https:\/\/npmmirror\.com\/mirrors\/electron\/$/)
+  // linux 在容器里，家目录不持久：两处 electron 下载缓存放到 workspace 上一级。
+  const electronCache = desktop.steps.find(step => step.name === '准备 electron 下载缓存')
+  assert.equal(electronCache.if, "matrix.platform == 'linux'")
+  assert.match(electronCache.run, /dirname "\$GITHUB_WORKSPACE"/)
+  assert.match(electronCache.run, /electron_config_cache=\$cache\/electron/)
+  assert.match(electronCache.run, /ELECTRON_BUILDER_CACHE=\$cache\/electron-builder/)
   for (const step of desktop.steps) {
     assert.doesNotMatch(step.run ?? '', /(^|\s)pnpm (typecheck|lint|test)/, `desktop job 不该带测试步骤：${step.name}`)
     assert.doesNotMatch(step.name ?? '', /smoke|冒烟/i)

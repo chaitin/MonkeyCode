@@ -476,6 +476,10 @@ jobs:
       # 只给 Windows 指定 store：默认位置在 %LOCALAPPDATA% 下，不跨 job 保留。
       # 取 workspace 上一级：checkout 的 git clean 只清仓库目录，放在仓库外才不会被删。
       PNPM_CONFIG_STORE_DIR: ${{ matrix.platform == 'win' && format('{0}/../.pnpm-store', github.workspace) || '' }}
+      # 国内 runner 直连 GitHub release 下 electron，连接会中途被掐：@electron/get 报
+      # "ReadError: The server aborted pending request"（got 的 TLS socket 提前关闭）。
+      # 三个平台统一走 npmmirror 的 electron 镜像，版本与官方一致，SHASUMS256.txt 也同步。
+      ELECTRON_MIRROR: https://npmmirror.com/mirrors/electron/
     container:
       image: ${{ matrix.platform == 'linux' && 'ghcr.io/chaitin/monkeyai-ci:latest' || '' }}
       options: --init
@@ -493,6 +497,20 @@ jobs:
           # 发行门禁要比对全部 tag 和 origin/main，非 tag 构建也照拉，保持两条路径一致。
           fetch-depth: 0
           fetch-tags: true
+
+      # linux 跑在容器里，家目录不跨 job 保留，electron 每次都要重下 100 MB。这里把两处下载缓存
+      # 放到 workspace 上一级的持久目录（和 PNPM_CONFIG_STORE_DIR 同一位置），checkout 的
+      # git clean 只清仓库目录，扫不到它。环境变量名由各自实现决定：electron 的 postinstall 读
+      # electron_config_cache，electron-builder 读 ELECTRON_BUILDER_CACHE（必须是绝对路径，否则忽略）。
+      - name: 准备 electron 下载缓存
+        if: matrix.platform == 'linux'
+        run: |
+          cache="$(dirname "$GITHUB_WORKSPACE")/.electron-cache"
+          mkdir -p "$cache/electron" "$cache/electron-builder"
+          {
+            echo "electron_config_cache=$cache/electron"
+            echo "ELECTRON_BUILDER_CACHE=$cache/electron-builder"
+          } >> "$GITHUB_ENV"
 
       # linux-x64 跑在 monkeyai-ci 容器里，Node 与 Go 都在镜像内；其余平台仍用 runner 的 toolcache。
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
