@@ -1,7 +1,7 @@
 import React from 'react';
 import { Animated, StyleSheet, UIManager } from 'react-native';
 import Renderer, { act } from 'react-test-renderer';
-import Svg, { Stop } from 'react-native-svg';
+import Svg, { Image as SvgImage, Rect, Stop } from 'react-native-svg';
 
 jest.mock('@react-native-community/blur', () => ({
   BlurView: (props: object) =>
@@ -268,6 +268,55 @@ describe('渐隐页头背景', () => {
     ).toHaveLength(0);
     expect(tree.root.findAllByType('MockBlur' as never)).toHaveLength(0);
     await act(async () => tree.unmount());
+  });
+
+  it('滚动后仍以相同的整页裁切绘制背景图，并用不透明底色隔离正文', async () => {
+    const scrollY = new Animated.Value(0);
+    const source = {
+      uri: 'file:///background.jpg',
+      width: 393,
+      height: 852,
+      opacity: 0.37,
+    };
+    let tree!: Renderer.ReactTestRenderer;
+    await act(async () => {
+      tree = Renderer.create(
+        <HeaderBackdrop
+          scrollY={scrollY}
+          topInset={59}
+          navHeight={100}
+          backgroundSource={source}
+        />,
+      );
+    });
+    try {
+      await act(async () => scrollY.setValue(100));
+      const frame = tree.root.findByProps({ testID: 'header-backdrop' });
+      expect(StyleSheet.flatten(frame.props.style).opacity.__getValue()).toBe(
+        1,
+      );
+      const wallpaper = tree.root.findByProps({
+        testID: 'header-wallpaper-backdrop',
+      });
+      const image = wallpaper.findByType(SvgImage);
+      expect(image.props.href).toEqual({ uri: source.uri });
+      expect(image.props.width).toBe(393);
+      expect(image.props.height).toBe(852);
+      expect(image.props.opacity).toBe(0.37);
+      expect(image.props.preserveAspectRatio).toBe('xMidYMid slice');
+      expect(
+        wallpaper
+          .findAllByType(Rect)
+          .some(rect => rect.props.fill && !rect.props.fill.startsWith('url(')),
+      ).toBe(true);
+      expect(tree.root.findAllByType('MockBlur' as never)).toHaveLength(0);
+      await act(async () => scrollY.setValue(0));
+      expect(StyleSheet.flatten(frame.props.style).opacity.__getValue()).toBe(
+        0,
+      );
+    } finally {
+      await act(async () => tree.unmount());
+    }
   });
 
   it('顶部渐隐隔离正文采样，滚动时保持主题渐变与干净底色', async () => {

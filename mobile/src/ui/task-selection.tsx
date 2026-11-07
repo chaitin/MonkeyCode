@@ -35,7 +35,7 @@ export function useTaskSelectionPending(): boolean {
   return useSyncExternalStore(subscribe, () => pending !== null);
 }
 
-/** Mounted only in the message viewport; header and composer stay visible. */
+/** Mounted over the message viewport without covering its wallpaper. */
 export function TaskSelectionLoading({
   style,
 }: {
@@ -51,7 +51,7 @@ export function TaskSelectionLoading({
       onLayout={() => {
         if (pending === selection) selection.ready();
       }}
-      style={[styles.loading, { backgroundColor: theme.color.bg }, style]}
+      style={[styles.loading, style]}
     >
       <ActivityIndicator
         color={theme.color.textMuted}

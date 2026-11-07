@@ -79,6 +79,8 @@ import { makeTheme } from '../src/ui/theme';
 import { appName } from '../src/lib/app-name';
 import { getHomeGreeting, getHomeHeadline } from '../src/lib/task-home';
 import { ScreenNav, ScreenTitle } from '../src/components/ScreenHeader';
+import { HeaderBackdrop } from '../src/components/HeaderBackdrop';
+import { ComposerBackdropFrame } from '../src/ui/app-design';
 import { ActivityGlyph } from '../src/components/ActivityGlyph';
 import { TaskHomeContent } from '../src/components/TaskHomeContent';
 
@@ -359,61 +361,103 @@ describe('纯函数', () => {
 
 describe('NewTaskScreen 基础渲染', () => {
   it('近期任务展开输入后保留，点击继续原任务且不创建会话、不修改草稿', async () => {
-    install(false, [{ sessionId: 'existing-task', cwd: '/existing', title: '已有任务', status: 'running', updatedAt: new Date().toISOString(), isDefaultWorkspace: false }]);
+    install(false, [
+      {
+        sessionId: 'existing-task',
+        cwd: '/existing',
+        title: '已有任务',
+        status: 'running',
+        updatedAt: new Date().toISOString(),
+        isDefaultWorkspace: false,
+      },
+    ]);
     const handlers = await render();
-    const input = byTestId('new-task-description').find(node => typeof node.props.onFocus === 'function')!;
-    await ReactTestRenderer.act(async () => input.props.onFocus({ nativeEvent: {} }));
+    const input = byTestId('new-task-description').find(
+      node => typeof node.props.onFocus === 'function',
+    )!;
+    await ReactTestRenderer.act(async () =>
+      input.props.onFocus({ nativeEvent: {} }),
+    );
     expect(byTestId('new-task-recent').length).toBeGreaterThan(0);
-    expect(pressable('new-task-recent-existing-task').findAllByType(ActivityGlyph)).toHaveLength(1);
-    await ReactTestRenderer.act(async () => pressable('new-task-recent-existing-task').props.onPress());
-    expect(handlers.onOpenSession).toHaveBeenCalledWith('existing-task', '/existing', '已有任务');
+    expect(
+      pressable('new-task-recent-existing-task').findAllByType(ActivityGlyph),
+    ).toHaveLength(1);
+    await ReactTestRenderer.act(async () =>
+      pressable('new-task-recent-existing-task').props.onPress(),
+    );
+    expect(handlers.onOpenSession).toHaveBeenCalledWith(
+      'existing-task',
+      '/existing',
+      '已有任务',
+    );
     expect(handlers.onDraftChange).not.toHaveBeenCalled();
     expect(calls.some(call => call.method === 'session/new')).toBe(false);
   });
 
   it('空间不足时整块隐藏近期任务，键盘收起或内容尺寸变小后恢复（T25）', async () => {
-    install(false, Array.from({ length: 5 }, (_, index) => ({
-      sessionId: `recent-${index}`,
-      cwd: '/work',
-      title: `任务 ${index}`,
-      status: index === 0 ? 'running' : 'idle',
-      updatedAt: new Date().toISOString(),
-      isDefaultWorkspace: false,
-    })));
+    install(
+      false,
+      Array.from({ length: 5 }, (_, index) => ({
+        sessionId: `recent-${index}`,
+        cwd: '/work',
+        title: `任务 ${index}`,
+        status: index === 0 ? 'running' : 'idle',
+        updatedAt: new Date().toISOString(),
+        isDefaultWorkspace: false,
+      })),
+    );
     await render();
     const layout = async (testID: string, height: number) => {
       await ReactTestRenderer.act(async () => {
-        byTestId(testID).find(node => typeof node.props.onLayout === 'function')!
-          .props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 390, height } } });
+        byTestId(testID)
+          .find(node => typeof node.props.onLayout === 'function')!
+          .props.onLayout({
+            nativeEvent: { layout: { x: 0, y: 0, width: 390, height } },
+          });
       });
     };
     await layout('new-task-welcome-viewport', 900);
     await layout('new-task-brand-content', 130);
     await layout('new-task-recent-heading', 20);
     await layout('new-task-recent-recent-0', 58);
-    const input = byTestId('new-task-description').find(node => typeof node.props.onFocus === 'function')!;
+    const input = byTestId('new-task-description').find(
+      node => typeof node.props.onFocus === 'function',
+    )!;
     await ReactTestRenderer.act(async () => {
       input.props.onChangeText('保留正在编辑的草稿');
       input.props.onFocus({ nativeEvent: {} });
     });
     expect(byTestId('new-task-recent').length).toBeGreaterThan(0);
-    expect(pressable('new-task-recent-recent-0').findByType(ActivityGlyph).props.active).toBe(true);
-    expect(pressable('new-task-recent-recent-1').findAllByType(ActivityGlyph)).toHaveLength(0);
+    expect(
+      pressable('new-task-recent-recent-0').findByType(ActivityGlyph).props
+        .active,
+    ).toBe(true);
+    expect(
+      pressable('new-task-recent-recent-1').findAllByType(ActivityGlyph),
+    ).toHaveLength(0);
 
     await layout('new-task-welcome-viewport', 220);
     expect(byTestId('new-task-recent')).toHaveLength(0);
     const hidden = byTestId('new-task-recent-hidden')[0];
-    expect(StyleSheet.flatten(hidden.props.style)).toEqual(expect.objectContaining({ height: 0, overflow: 'hidden' }));
+    expect(StyleSheet.flatten(hidden.props.style)).toEqual(
+      expect.objectContaining({ height: 0, overflow: 'hidden' }),
+    );
     expect(hidden.props.pointerEvents).toBe('none');
     expect(hidden.props.accessibilityElementsHidden).toBe(true);
     expect(hidden.props.importantForAccessibility).toBe('no-hide-descendants');
-    expect(pressable('new-task-recent-recent-0').findByType(ActivityGlyph).props.active).toBe(false);
+    expect(
+      pressable('new-task-recent-recent-0').findByType(ActivityGlyph).props
+        .active,
+    ).toBe(false);
     expect(byTestId('new-task-recommendations')).toHaveLength(0);
-    expect(byTestId('new-task-description')[0].props.value).toBe('保留正在编辑的草稿');
+    expect(byTestId('new-task-description')[0].props.value).toBe(
+      '保留正在编辑的草稿',
+    );
 
     await layout('new-task-welcome-viewport', 900);
     expect(byTestId('new-task-recent').length).toBeGreaterThan(0);
-    const topInset = 900 - tree!.root.findByType(TaskHomeContent).props.availableHeight;
+    const topInset =
+      900 - tree!.root.findByType(TaskHomeContent).props.availableHeight;
     await layout('new-task-welcome-viewport', 430 + topInset);
     expect(byTestId('new-task-recent').length).toBeGreaterThan(0);
     expect(byTestId('new-task-recent-recent-2').length).toBeGreaterThan(0);
@@ -437,12 +481,23 @@ describe('NewTaskScreen 基础渲染', () => {
     install();
     const handlers = await render();
     expect(byTestId('new-task-recommendations').length).toBeGreaterThan(0);
-    const focus = jest.spyOn(tree!.root.findByType(TextInput).instance, 'focus');
-    const card = tree!.root.findAll(node => typeof node.props.testID === 'string' && node.props.testID.startsWith('new-task-recommendation-') && typeof node.props.onPress === 'function')[0];
+    const focus = jest.spyOn(
+      tree!.root.findByType(TextInput).instance,
+      'focus',
+    );
+    const card = tree!.root.findAll(
+      node =>
+        typeof node.props.testID === 'string' &&
+        node.props.testID.startsWith('new-task-recommendation-') &&
+        typeof node.props.onPress === 'function',
+    )[0];
     await ReactTestRenderer.act(async () => card.props.onPress());
     expect(handlers.onDraftChange).toHaveBeenCalledTimes(1);
     expect(focus).toHaveBeenCalledTimes(1);
-    expect(tree!.root.findAllByProps({ placeholder: DESCRIPTION_PLACEHOLDER }).length).toBeGreaterThan(0);
+    expect(
+      tree!.root.findAllByProps({ placeholder: DESCRIPTION_PLACEHOLDER })
+        .length,
+    ).toBeGreaterThan(0);
     expect(byTestId('new-task-recommendations')).toHaveLength(0);
     expect(calls.some(call => call.method === 'session/new')).toBe(false);
   });
@@ -473,13 +528,19 @@ describe('NewTaskScreen 基础渲染', () => {
   it('主标题在页面重挂载后保持相同', async () => {
     install();
     await render();
-    const headline = tree!.root.findByProps({ testID: 'new-task-headline' }).props.children;
-    const subtitle = tree!.root.findByProps({ testID: 'new-task-subtitle' }).props.children;
+    const headline = tree!.root.findByProps({ testID: 'new-task-headline' })
+      .props.children;
+    const subtitle = tree!.root.findByProps({ testID: 'new-task-subtitle' })
+      .props.children;
     await ReactTestRenderer.act(async () => tree!.unmount());
     tree = null;
     await render();
-    expect(tree!.root.findByProps({ testID: 'new-task-headline' }).props.children).toBe(headline);
-    expect(tree!.root.findByProps({ testID: 'new-task-subtitle' }).props.children).toBe(subtitle);
+    expect(
+      tree!.root.findByProps({ testID: 'new-task-headline' }).props.children,
+    ).toBe(headline);
+    expect(
+      tree!.root.findByProps({ testID: 'new-task-subtitle' }).props.children,
+    ).toBe(subtitle);
   });
   it('跨时段及回到前台时更新问候语，同一时段保持稳定', async () => {
     jest.useFakeTimers();
@@ -536,6 +597,31 @@ describe('NewTaskScreen 基础渲染', () => {
       tree = null;
       jest.useRealTimers();
     }
+  });
+  it('输入区复用底部模糊，随实际高度更新且背景采样不包含输入控件', async () => {
+    install();
+    await render();
+    const bottom = () =>
+      tree!.root
+        .findAllByType(HeaderBackdrop)
+        .find(node => node.props.edge === 'bottom')!;
+    expect(bottom().props.BottomFrame).toBe(ComposerBackdropFrame);
+    const source = tree!.root.findByProps({
+      nativeID: bottom().props.sourceNativeID,
+    });
+    expect(source.findAllByType(TextInput)).toHaveLength(0);
+    const frame = byTestId('new-task-composer-frame').find(
+      node => typeof node.props.onLayout === 'function',
+    )!;
+    await ReactTestRenderer.act(async () =>
+      frame.props.onLayout({ nativeEvent: { layout: { height: 200 } } }),
+    );
+    const expanded = bottom().props.navHeight;
+    await ReactTestRenderer.act(async () =>
+      frame.props.onLayout({ nativeEvent: { layout: { height: 120 } } }),
+    );
+    expect(expanded - bottom().props.navHeight).toBe(80);
+    expect(bottom().props.fadeTopOffset).toBe(-bottom().props.fadeHeight);
   });
   it('首页采用固定紧凑标题，保留返回与设备入口', async () => {
     const handlers = await render();

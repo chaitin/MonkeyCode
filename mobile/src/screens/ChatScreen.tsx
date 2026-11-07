@@ -80,6 +80,11 @@ import { TranscriptPill } from '../ui/TranscriptPill';
 import { ScreenNav } from '../components/ScreenHeader';
 import { HeaderBackdrop } from '../components/HeaderBackdrop';
 import {
+  ConversationBackground,
+  useConversationBackground,
+  type ConversationBackgroundSource,
+} from '../components/ConversationBackground';
+import {
   AnsweredCard,
   PermissionCard,
   QuestionCard,
@@ -311,6 +316,7 @@ interface ChatHeaderProps {
   onNewTask?(): void;
   onOpenWorkspace?: (cwd: string) => void;
   cwd?: string;
+  backgroundSource?: ConversationBackgroundSource;
 }
 
 function ChatHeader({
@@ -329,6 +335,7 @@ function ChatHeader({
   onNewTask,
   onOpenWorkspace,
   cwd,
+  backgroundSource,
 }: ChatHeaderProps): React.JSX.Element {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
@@ -353,6 +360,7 @@ function ChatHeader({
       )}
       scrollY={scrollY}
       blurSourceNativeID="chat-blur-source"
+      backgroundSource={backgroundSource}
       footerHeight={chatMetadataHeight(theme, showWorkspaceRow(statusBar))}
       footer={
         <ChatStatusBar
@@ -432,6 +440,8 @@ export function ChatScreen({
   );
   useEffect(() => () => disclosure.dispose(), [disclosure]);
   const [stopping, setStopping] = useScopedState(taskScope, false);
+  const { background, onLayout: onBackgroundLayout } =
+    useConversationBackground();
   const styles = useStyles(makeStyles);
   // useSafeAreaInsets 在 Provider 外会抛错（测试直接渲染本页），这里按上下文取值并退回 0
   const insets = useContext(SafeAreaInsetsContext);
@@ -1266,7 +1276,11 @@ export function ChatScreen({
         }
       : undefined;
   return (
-    <AppUIScope style={styles.screen} onTouchStart={Keyboard.dismiss}>
+    <AppUIScope
+      style={styles.screen}
+      onTouchStart={Keyboard.dismiss}
+      onLayout={onBackgroundLayout}
+    >
       <ProcessDisclosureProvider value={disclosure}>
         <ChatHeader
           machineId={machineId}
@@ -1289,6 +1303,7 @@ export function ChatScreen({
             syncing,
             waiting: Boolean(pendingInteraction),
           }}
+          backgroundSource={background}
           scrollY={headerScrollY}
           onBack={onBack}
           onOpenTasks={onOpenTasks}
@@ -1303,6 +1318,7 @@ export function ChatScreen({
           collapsable={false}
           style={styles.messageSurface}
         >
+          <ConversationBackground source={background} />
           {!deferTaskContent ? (
             <>
               {hasTopPanels || !showList ? (

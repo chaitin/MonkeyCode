@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 页面底色、主题色、滚动量，以及底部输入区的原生背景采样。
- * [OUTPUT]: 顶部使用干净的底色渐隐与独立主题渐变；底部保留真实模糊与连续蒙版。
+ * [OUTPUT]: 顶部使用底色／同位置背景图渐隐与独立主题渐变；底部保留真实模糊与连续蒙版。
  * [POS]: AppNav / ScreenNav 与浮动输入区的共用背景层，不影响标题与布局。
  * [PROTOCOL]: 顶部不采样正文，避免密集文字在渐变中形成灰影；底部只反转 alpha
  * 蒙版，不翻转内容。鸿蒙背景采样由本仓 headerblur 副本提供；原生模块不可用时
@@ -15,7 +15,16 @@ import {
   View,
   type ViewProps,
 } from 'react-native';
-import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
+import Svg, {
+  Defs,
+  G,
+  Image as SvgImage,
+  LinearGradient,
+  Mask,
+  Rect,
+  Stop,
+} from 'react-native-svg';
+import type { ConversationBackgroundSource } from './ConversationBackground';
 import { AndroidBackgroundBlur } from '../ui/android-background-blur';
 import { useTheme } from '../ui/ThemeProvider';
 import { HeaderEffectsContext } from '../ui/header-effects';
@@ -99,6 +108,71 @@ const ThemeFade = React.memo(function ThemeFadeContent({
   );
 });
 
+/** Repaint only the stationary wallpaper, so scrolling text stays behind the header. */
+function WallpaperBackdrop({
+  source,
+  height,
+  fadeHeight,
+  color,
+}: {
+  source: ConversationBackgroundSource;
+  height: number;
+  fadeHeight: number;
+  color: string;
+}) {
+  const id = `wallpaper-mask-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
+  const fadeTop = Math.max(0, height - fadeHeight);
+  return (
+    <Svg testID="header-wallpaper-backdrop" width="100%" height={height}>
+      <Defs>
+        <LinearGradient
+          id={`${id}-fade`}
+          x1="0"
+          y1={fadeTop}
+          x2="0"
+          y2={height}
+          gradientUnits="userSpaceOnUse"
+        >
+          {Array.from({ length: MASK_STEPS }, (_, index) => (
+            <Stop
+              key={index}
+              offset={index / (MASK_STEPS - 1)}
+              stopColor="#fff"
+              stopOpacity={headerMaskAlpha(index)}
+            />
+          ))}
+        </LinearGradient>
+        <Mask
+          id={id}
+          x={0}
+          y={0}
+          width={source.width}
+          height={height}
+          maskUnits="userSpaceOnUse"
+        >
+          <Rect
+            width={source.width}
+            height={height}
+            fill={`url(#${id}-fade)`}
+          />
+        </Mask>
+      </Defs>
+      <G mask={`url(#${id})`}>
+        <Rect width={source.width} height={height} fill={color} />
+        <SvgImage
+          href={{ uri: source.uri }}
+          x={0}
+          y={0}
+          width={source.width}
+          height={source.height}
+          preserveAspectRatio="xMidYMid slice"
+          opacity={source.opacity}
+        />
+      </G>
+    </Svg>
+  );
+}
+
 type NativeLayers = {
   Blur: React.ComponentType<any>;
   Mask: React.ComponentType<any>;
@@ -137,6 +211,7 @@ export function HeaderBackdrop({
   sourceNativeID,
   edge = 'top',
   BottomFrame = View,
+  backgroundSource,
 }: {
   scrollY?: Animated.Value;
   topInset: number;
@@ -148,6 +223,7 @@ export function HeaderBackdrop({
   edge?: 'top' | 'bottom';
   /** Let the composer own its bottom backdrop's layout animation. */
   BottomFrame?: React.ComponentType<ViewProps>;
+  backgroundSource?: ConversationBackgroundSource;
 }): React.JSX.Element | null {
   const theme = useTheme();
   const effectsAllowed = useContext(HeaderEffectsContext);
@@ -252,19 +328,29 @@ export function HeaderBackdrop({
       reverse={bottom}
     />
   );
-  const background = (
-    <>
-      {content}
-      <View
-        testID={bottom ? 'composer-background-tint' : 'header-background-tint'}
-        pointerEvents="none"
-        style={[styles.fill, bottom && styles.bottomTint]}
-      >
-        {bottom ? tintFade : tintOpaque}
-        {bottom ? tintOpaque : tintFade}
-      </View>
-    </>
-  );
+  const background =
+    !bottom && backgroundSource ? (
+      <WallpaperBackdrop
+        source={backgroundSource}
+        height={height}
+        fadeHeight={fadeHeight}
+        color={theme.color.bg}
+      />
+    ) : (
+      <>
+        {content}
+        <View
+          testID={
+            bottom ? 'composer-background-tint' : 'header-background-tint'
+          }
+          pointerEvents="none"
+          style={[styles.fill, bottom && styles.bottomTint]}
+        >
+          {bottom ? tintFade : tintOpaque}
+          {bottom ? tintOpaque : tintFade}
+        </View>
+      </>
+    );
   if (bottom) {
     return (
       <BottomFrame

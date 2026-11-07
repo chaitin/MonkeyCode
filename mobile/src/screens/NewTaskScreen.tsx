@@ -30,6 +30,7 @@ import {
   AppButton,
   ComposerSurface,
   ComposerFrame,
+  ComposerBackdropFrame,
   COMPOSER_MAX_WIDTH,
   COMPOSER_SIDE_INSET,
   ComposerModelSlot,
@@ -46,6 +47,14 @@ import { ApiError } from '../api/http';
 import { AttachmentBar } from '../components/AttachmentBar';
 import { ModelPicker } from '../components/ModelPicker';
 import { ScreenNav } from '../components/ScreenHeader';
+import {
+  HeaderBackdrop,
+  HEADER_FADE_HEIGHT,
+} from '../components/HeaderBackdrop';
+import {
+  ConversationBackground,
+  useConversationBackground,
+} from '../components/ConversationBackground';
 import { TaskHomeContent } from '../components/TaskHomeContent';
 import { DevicePlatformIcon } from '../components/DevicePlatformIcon';
 import { appName } from '../lib/app-name';
@@ -163,6 +172,15 @@ export function NewTaskScreen({
   const insets = useSafeAreaInsets();
   // 根容器只让键盘；贴底的操作区自己让出系统导航区。
   const barInset = useComposerBottomInset();
+  const [composerHeight, setComposerHeight] = useState(barInset + 64);
+  const composerBackdropHeight = Math.max(
+    0,
+    composerHeight - theme.space.sm + theme.typography.body.lineHeight,
+  );
+  const composerFadeHeight = Math.min(
+    HEADER_FADE_HEIGHT,
+    composerBackdropHeight,
+  );
 
   // 列表页与新建页共用同一条 ACP 连接：hook 负责把「当前活动运行时」挂上，
   // createSession 依赖的正是这个模块级 active。
@@ -470,12 +488,27 @@ export function NewTaskScreen({
     : directory
     ? 'directory'
     : 'none';
+  const { background, onLayout: onBackgroundLayout } =
+    useConversationBackground();
   const resumeTaskTitle = resumeTask?.title?.trim() || '未命名任务';
 
   return (
-    <AppUIScope style={styles.screen} onTouchStart={Keyboard.dismiss}>
+    <AppUIScope
+      style={styles.screen}
+      onTouchStart={Keyboard.dismiss}
+      onLayout={onBackgroundLayout}
+    >
+      <View
+        nativeID="new-task-blur-source"
+        collapsable={false}
+        pointerEvents="none"
+        style={styles.backgroundSurface}
+      >
+        <ConversationBackground source={background} />
+      </View>
       <ScreenNav
         title={appName()}
+        backgroundSource={background}
         onBack={onOpenTasks ?? onBack}
         leadingIcon={onOpenTasks ? 'list' : undefined}
         leadingBadge={onOpenTasks ? attention.size : 0}
@@ -520,8 +553,22 @@ export function NewTaskScreen({
         </Animated.ScrollView>
         <TaskSelectionLoading style={{ top: insets.top + theme.navHeight }} />
       </View>
+      <HeaderBackdrop
+        edge="bottom"
+        BottomFrame={ComposerBackdropFrame}
+        topInset={0}
+        navHeight={composerBackdropHeight}
+        fadeHeight={composerFadeHeight}
+        fadeTopOffset={-composerFadeHeight}
+        sourceNativeID="new-task-blur-source"
+      />
       <ComposerFrame
         testID="new-task-composer-frame"
+        onLayout={event => {
+          const height = event.nativeEvent.layout.height;
+          if (Number.isFinite(height) && height > 0)
+            setComposerHeight(Math.ceil(height));
+        }}
         style={[
           styles.compactFooter,
           { paddingBottom: theme.space.sm + barInset },
@@ -764,6 +811,10 @@ export function NewTaskScreen({
 const makeStyles = (theme: Theme) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: theme.color.bg },
+    backgroundSurface: {
+      ...StyleSheet.absoluteFillObject,
+      backgroundColor: theme.color.bg,
+    },
     welcomeContent: { flexGrow: 1 },
     resumeRow: {
       width: '100%',

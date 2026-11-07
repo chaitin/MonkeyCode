@@ -30,6 +30,7 @@ import {
 import { Icon, type IconName } from '../ui/Icon';
 import type { Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
+import type { ConversationBackgroundSource } from './ConversationBackground';
 
 /** 吸顶导航行的高度（不含状态栏）。 */
 export const SCREEN_NAV_HEIGHT = 52;
@@ -70,6 +71,7 @@ export interface ScreenNavProps {
   /** Conversation metadata has its own rows, outside the centered title/navigation line. */
   footer?: React.ReactNode;
   footerHeight?: number;
+  backgroundSource?: ConversationBackgroundSource;
 }
 
 /** 吸顶导航行：返回钮常在，底色在标题缩上来之前淡入。 */
@@ -89,6 +91,7 @@ export function ScreenNav({
   blurSourceNativeID,
   footer,
   footerHeight = 0,
+  backgroundSource,
 }: ScreenNavProps): React.JSX.Element {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
@@ -139,6 +142,7 @@ export function ScreenNav({
         fadeTopOffset={fadeOffset}
         fadeHeight={fadeHeight}
         sourceNativeID={blurSourceNativeID}
+        backgroundSource={backgroundSource}
       />
       <View style={styles.navInner}>
         <HapticPressable
