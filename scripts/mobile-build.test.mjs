@@ -151,6 +151,8 @@ test('工作流仅 PR/main/tag、自托管构建，fork 不执行，签名凭据
   assert.equal(ruby.with['ruby-version'], '3.3')
   assert.equal(ruby.with.bundler, '4.0.23')
   assert.ok(ios.steps.indexOf(ruby) < ios.steps.findIndex(step => step.name === '安装 Pods'), 'Ruby 要在安装 Pods 之前就位')
+  // runner 的默认 toolcache 指向 /Users/runner，自托管机上不可写；必须改到 runner 自己的 _work/_tool。
+  assert.match(ruby.env.RUNNER_TOOL_CACHE, /^\$\{\{ runner\.temp \}\}\/\.\.\/_tool$/)
   const signing = ios.steps.find(step => step.id === 'signing')
   assert.match(signing.run, /IOS_CERT_P12_BASE64/)
   assert.match(signing.run, /::warning::/)

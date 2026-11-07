@@ -196,6 +196,11 @@ jobs:
       # CocoaPods 1.15 也要求 >= 2.7，系统 Ruby 两样都做不到。这里装一份独立的 3.3：
       # 只把它的 bin 前置进 PATH，系统 Ruby 与 /usr/bin/bundle 保持原样。
       - uses: ruby/setup-ruby@b3aaceaef7e0ee231b499e7b5f49c03fc1d32199 # v1
+        env:
+          # 这台 runner 的 RUNNER_TOOL_CACHE 指到 /Users/runner（GitHub 托管机的路径），
+          # 实际用户是 /Users/monkey，action 建目录时直接 EACCES。改用 runner 自己的
+          # _work/_tool：RUNNER_TEMP 是 _work/_temp，上一级就是标准的工具缓存位置。
+          RUNNER_TOOL_CACHE: ${{ runner.temp }}/../_tool
         with:
           ruby-version: '3.3'
           bundler: 4.0.23
