@@ -97,7 +97,7 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `layer-allowlist.json`：本目录的配置或资源文件。
 - `model-brand-icons.mjs`：把用到的品牌图标从 @lobehub/icons-static-svg 抽成内联字符串。
 - `notarization.mjs`：校验 API Key 或邮箱公证配置；准备临时私钥，并在成功或失败后清理。
-- `office-preview-server.mjs`：把 Rust 预览服务按固定工具链编成目标平台二进制并放入 resources/bin；固定版本已安装时本地探测后直接复用，避免每次dev启动联网同步，只有缺失时才安装且安装失败不吞错；交叉到 Windows 走 cargo-xwin，交叉到 Linux 走 cargo-zigbuild，前置缺什么直接报出安装命令。
+- `office-preview-server.mjs`：把 Rust 预览服务按固定工具链编成目标平台二进制并放入 resources/bin；固定版本已安装时本地探测后直接复用，避免每次dev启动联网同步，只有缺失时才安装且安装失败不吞错；交叉到 Windows 走 cargo-xwin，Linux 目标一律走 cargo-zigbuild 把 glibc 下限压到 2.28（宿主原生链接会随宿主 glibc 上浮），前置缺什么直接报出安装命令。
 - `ohos-native-node-bin.mjs`：用 OHOS clang 编 deviceinfo、fileshare，用 Rust 1.96.0 编 vectorizer；它们都没有可用的官方 OHOS 预编译产物。
 - `ohos-env.mjs`：鸿蒙构建环境与产物预检；构建前核对 DevEco SDK、Electron OHOS 运行时、Go/Rust 工具链及 OHOS target、hvigor/ohpm，并比对当前 uid 与 `GITHUB_WORKSPACE` 属主（容器身份必须与 runner 一致），构建后核对随包二进制均为 aarch64 且 `.node` 不含 TLSDESC。文件存在但当前用户打不开时报「没有访问权限」而不是「缺少」，避免把镜像权限问题误判成没装好。只读检查，不触发编译。
 - `ohos-ripgrep.mjs`：从 ohmyagent 内嵌资产解出 ripgrep，写入前校验 hash（打包会 strip ELF，之后再校验无效）。

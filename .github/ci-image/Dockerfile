@@ -1,5 +1,5 @@
-# [INPUT]: 依赖 ubuntu:24.04、官方 Go/Node 发行镜像与公网 apt/rustup 源；构建期安装 Linux CI 需要的编译链、Rust、无头图形与打包工具。
-# [OUTPUT]: 一个可执行本仓库全部 Linux CI 任务的镜像，内置 Go 与 Node，以非 root 的 ci 用户运行并带免密 sudo。
+# [INPUT]: 依赖 ubuntu:24.04、官方 Go/Node 发行镜像、公网 apt/rustup/pypi 源与自托管缓存；构建期安装 Linux CI 需要的编译链、Rust、zig、无头图形与打包工具。
+# [OUTPUT]: 一个可执行本仓库全部 Linux CI 任务的镜像，内置 Go、Node 与 zig，以非 root 的 ci 用户运行并带免密 sudo。
 # [POS]: self-hosted runner 的 job 级 container 基础镜像；Chrome 仍由 workflow 的 setup 动作装进 runner 工具缓存。
 # [PROTOCOL]: 变更时更新此头部，然后检查 .github/workflows/guidelines.md
 #
@@ -95,6 +95,21 @@ RUN curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs \
       | sh -s -- -y --no-modify-path --profile minimal --default-toolchain stable \
  && chmod -R a+w "$RUSTUP_HOME" "$CARGO_HOME" \
  && cargo --version && rustup --version
+
+# Office 预览服务的 Linux 产物统一用 zig 链接到 glibc 2.28：宿主原生链接会吃到
+# ubuntu:24.04 的 glibc 2.39，产物最高符号版本跟着上浮，UOS 20 / Debian 10 上直接起不来。
+# zig 取 PyPI 的 ziglang 轮子（自带官方二进制、版本可固定、国内源比 ziglang.org 稳）；
+# cargo-zigbuild 同样固定版本，避免上游改链接参数后产物悄悄漂移。
+# Zig 版本须满足 cargo-zigbuild 的最低要求；改这里要同步 scripts/office-preview-server.mjs 的 glibc 基线。
+ARG PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple
+ARG ZIG_VERSION=0.17.0
+ARG CARGO_ZIGBUILD_VERSION=0.23.4
+RUN apt-get update && apt-get install -y --no-install-recommends python3-pip \
+ && rm -rf /var/lib/apt/lists/* \
+ && pip3 install --break-system-packages --no-cache-dir "ziglang==${ZIG_VERSION}" \
+ && cargo install cargo-zigbuild --version "${CARGO_ZIGBUILD_VERSION}" --locked \
+ && cargo zigbuild --help >/dev/null \
+ && zig version
 
 # 数字 USER 不会带上家目录，显式给一个。
 ENV HOME=/home/ci

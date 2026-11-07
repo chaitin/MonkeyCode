@@ -26,12 +26,12 @@ Windows 上导入 Chrome 登录状态要解开被 DPAPI 保护的密钥，这一
 
 仓库里的几个进程各自独立：`apps/runtime` 是运行时（Go 二进制，main 用 `child_process` 拉起），`apps/design-provider` 是设计能力进程，`packages/capability-kit` 是 main 与设计能力共用的能力连接与 MCP 服务端，后两者由 `apps/desktop` 的 electron-vite 构建打进 `out/main`（`turbo.json` 把这些源码算进桌面构建的缓存依据，改了它们会重新构建）。`packages/contract` 是对运行时的黑盒契约套件：`pnpm contract` 先编 Go 内核再用假引擎跑 26 个场景，`pnpm contract:engine` 跑 `engine/` 下真引擎的场景（引擎没编出来就跳过，CI 用 `MONKEYAI_REQUIRE_ENGINE=1` 要求必须跑）。设计能力的测试（`pnpm --filter @monkeyai/design-provider test`）与桌面端的能力进程测试起的也是 Go 内核，先 `pnpm runtime:go` 编出二进制。`pnpm contract:race` 用 `-race` 编一个运行时，让契约场景与设计能力测试（加 `--engine` 再带上真引擎场景）对着它跑，运行时报出数据竞争就失败；CI 的 Linux job 带 `--engine` 跑它。
 
-office 预览服务是 Rust 程序（`vendor/docserver/office-preview-server`），`pnpm package` 按目标平台编译并放进 `Resources/bin`。本机目标只需要 rustup 装好固定版本；交叉编译多两样东西，缺了打包会在编译它那一步停下并说明怎么装：
+office 预览服务是 Rust 程序（`vendor/docserver/office-preview-server`），`pnpm package` 按目标平台编译并放进 `Resources/bin`。Windows 与 macOS 的本机目标只需要 rustup 装好固定版本；交叉编译、以及所有 Linux 目标都多两样东西，缺了打包会在编译它那一步停下并说明怎么装：
 
 - rustup 的 target 按工具链分别安装，装在 stable 上的对固定版本不可见。每个交叉目标都要 `rustup target add <三元组> --toolchain <rust-toolchain.toml 里的版本>`，比如 `x86_64-apple-darwin`、`x86_64-pc-windows-msvc`、`x86_64-unknown-linux-gnu`。
 - 从 macOS 或 Linux 交叉到 Windows 走 `cargo xwin build`：`cargo install cargo-xwin`，再 `brew install llvm lld`。这两个包是 keg-only，不进 PATH，脚本会自己找到它们的 bin 目录并优先使用带版本号的那份。第一次会下载 Windows SDK 到 xwin 缓存。
-- 从 macOS 交叉到 Linux 走 `cargo zigbuild`：`brew install zig`，再 `cargo install cargo-zigbuild`。glibc 下限固定为 2.31，作为 Office 预览服务的 Linux 兼容基线，Ubuntu 20.04 起可运行。
-- Windows 主机用原生 MSVC，Linux 主机和 macOS 上的两种 Mac 架构直接 `cargo build`。
+- Linux 目标一律走 `cargo zigbuild`（Linux 主机也不例外，宿主编译会把 glibc 上限拉到宿主版本，产物就只能在新系统上跑）：`brew install zig`（Linux 主机可用 `pip install ziglang`），再 `cargo install cargo-zigbuild`。glibc 下限固定为 2.28，作为 Office 预览服务的 Linux 兼容基线，统信 UOS 20 / Debian 10 起可运行。CI 镜像已内置 zig 与 cargo-zigbuild。
+- Windows 主机用原生 MSVC，macOS 上的两种 Mac 架构直接 `cargo build`。
 
 浏览器控制组件随 `pnpm package` 构建：独立 Go native host 放入目标平台的 `Resources/bin`，MV3 扩展放入 `Resources/browser-extension`。`pnpm dev` 自动准备开发版组件；单独构建使用 `pnpm browser:prepare:dev`，发行版使用 `pnpm browser:prepare`。开发与发行版本的扩展身份和本地管道独立。安装、调试和 `pnpm browser:smoke` 端到端验证见 [浏览器控制](BROWSER-CONTROL.md)。
 
