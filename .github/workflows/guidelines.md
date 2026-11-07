@@ -7,7 +7,11 @@ desktop 在两项 Electron 冒烟前先跑 desktop-session.mjs：macOS 无 GUI �
 
 成员清单：
 
-- `build.yml`：PR 与 main 推送的 self-hosted 测试包构建；fork PR 跳过。Android 生成临时调试签名的 ARM64 prod/release APK，iOS 在 `[self-hosted, macOS, ARM64]` 上构建 Release archive（有签名材料才导出 IPA），鸿蒙镜像构建桌面/手机 HAP 与双端 unsigned .app。WebDAV 必须配置，凭据只给上传步骤；目录按 `builds/pr-<number>|main/<run_id>-<attempt>/<version>/<platform>/<arch>/` 隔离，不覆盖 tag 发行。
+- `build.yml`：PR 与 main 推送的 self-hosted 测试包构建；fork PR 跳过。Android 生成临时调试签名的 ARM64 prod/release APK，iOS 在 `[self-hosted, macOS, ARM64]` 上构建 Release archive（有签名材料才导出 IPA），鸿蒙镜像构建桌面/手机 HAP 与双端 unsigned .app，desktop job 在现代四目标（mac-arm64、mac-x64、win-x64、linux-x64）与 win7-x64 上出桌面安装包。WebDAV 必须配置，凭据只给上传步骤；目录按 `builds/pr-<number>|main|tag/<tag>/<run_id>-<attempt>/<version>/<platform>/<arch>/` 隔离，不覆盖 tag 发行。
+
+build.yml 也接受 `v*` tag：只有 tag 构建才把签名凭据交给脚本，PR/main 一律出未签名包（Android 用临时调试签名，产物名带 `-ci`；tag 上用正式密钥库时去掉该后缀）。Android 的正式签名走 `ANDROID_KEYSTORE_BASE64` / `ANDROID_KEYSTORE_PASSWORD` / `ANDROID_KEY_ALIAS` / `ANDROID_KEY_PASSWORD` 四个 Secret，解码到 `$RUNNER_TEMP` 后经 `-Pandroid.injected.signing.*` 交给 AGP；缺任一项时 tag 构建退回临时调试签名并打 warning。判定写在步骤内（`github.ref_type == 'tag'`）而不是 job 级 `if`，因为同一套 job 两种构建都要跑；非 tag 时凭据表达式取空串，等同于未配置。WebDAV 目录相应分成 `builds/tag/<tag>/`、`builds/pr-<n>/`、`builds/main/`，不覆盖桌面发行目录。
+
+build.yml 的 desktop job 与 desktop.yml 的 build job 同源，但只保留构建：checkout（递归子模块 + 完整历史和 tag）、setup-node/pnpm、固定 Rust 工具链、Win7 的 MSVC 激活、打包入口与 WebDAV 上传，不搬类型检查、`test:package`、引擎契约测试、Electron 冒烟与 Win7 验收工具包。矩阵覆盖现代四目标与 win7-x64，Win7 的产物来自 `apps/desktop-win7/dist`，上传时加 `--win7`。非 tag 构建不注入 `MONKEYAI_UPDATE_BASE_URL`，打包脚本因此按 `--unsigned --no-update` 出带占位更新地址的测试包，产物名带 `-unsigned`；只有 tag 才有更新根地址，走 `package-ci.mjs` 的公证密钥落地、发行环境校验与发行门禁。Win7 不参与缺凭据降级：tag 上缺 `WIN_SIGN_SERVER`/`WIN_SIGN_TOKEN` 直接失败，与 desktop.yml 的严格签名口径一致；现代目标仍按 signing-mode 降级并打 warning。job 级 `defaults.run.shell` 固定 bash：Windows 的默认 shell 是 pwsh，而签名判定与打包分支都是 bash 语法。Linux 目标跑在 monkeyai-ci 容器里，因此 workflow 申请 `packages: read` 拉私有镜像。
 
 iOS job 与 Android 同口径：日常包不做正式签名。`IOS_CERT_P12_BASE64` + `IOS_PROVISIONING_PROFILE_BASE64` 齐全时导入临时钥匙串、按 Profile UUID 走手动签名并导出 IPA（`vars.IOS_EXPORT_METHOD`，默认 `ad-hoc`）；缺任一项只产出未签名 archive 并打 warning，产物名带 `-unsigned`。版本以 archive 内 `CFBundleShortVersionString` 为准，与 `apps/desktop/package.json` 不一致直接失败——iOS 的版本写在 pbxproj 的 `MARKETING_VERSION` 里，漏同步不会让编译失败，只会安静地发出旧版本包。签名材料与钥匙串在 `always()` 步骤里清除。
 
@@ -15,7 +19,7 @@ iOS job 与 Android 同口径：日常包不做正式签名。`IOS_CERT_P12_BASE
 
 - `ci-image.yml`：仅 main 分支上镜像相关文件变更时触发，在 Linux x64 self-hosted runner 上构建 CI 镜像，以 GITHUB_TOKEN 推送 GHCR 的 latest 与提交 SHA 标签；使用临时 Docker 凭据目录并在结束后清理。
 - `ci.yml`：PR 与 main 的日常校验；quality、integration、ohos、windows、win7 并行，quality 额外输出不阻断的 Win7 CSS 报告，Windows 原生执行隔离安装夹具与 Electron 文件网络回归；打包脚本与 Web 测试覆盖 Linux 与 Windows，integration 扫依赖漏洞，ohos 预检鸿蒙工具链并编译原生组件，check 汇总全部结果。
-- `desktop.yml`：现代四目标、Win7 与鸿蒙 tag 构建；Windows 在独立应用标识下执行原生升级烟测，覆盖可见主动更新、后台静默和资源缺失失败；该步骤 `continue-on-error`，因为共享 runner 上原生弹窗的确认会超时（弹窗内容与退出码都对），失败只记 warning 不阻断发行，回归仍由 ci.yml 的 windows job 守，并在真实 Electron 里回归数据位置迁移（设置里只有 Windows 能更改数据位置）；预检与打包复用同一环境映射，不恢复缓存，产物按配置上传 WebDAV 或 GitHub artifact。
+- `desktop.yml`：build 与 ohos 两个 job 当前用 `if: false` 临时停用（同样的目标由 build.yml 在 PR/main/tag 上统一构建，避免 tag 重复跑一遍），恢复时删掉 if 行并同步去掉 build.yml 的 desktop/ohos job；原本职责是：现代四目标、Win7 与鸿蒙 tag 构建；Windows 在独立应用标识下执行原生升级烟测，覆盖可见主动更新、后台静默和资源缺失失败；该步骤 `continue-on-error`，因为共享 runner 上原生弹窗的确认会超时（弹窗内容与退出码都对），失败只记 warning 不阻断发行，回归仍由 ci.yml 的 windows job 守，并在真实 Electron 里回归数据位置迁移（设置里只有 Windows 能更改数据位置）；预检与打包复用同一环境映射，不恢复缓存，产物按配置上传 WebDAV 或 GitHub artifact。
 
 手机端补充：两个 ohos job 额外使用 pnpm 10.32.1 安装 mobile 独立依赖，运行手机类型检查、Jest 与双端脚本测试。
 日常 CI 还构建手机 prod/release HAP；下文「不组装 HAP」仅指桌面 HAP。tag 的 package-ohos 同时构建两端并合成 .app；

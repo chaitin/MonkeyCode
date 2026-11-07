@@ -62,6 +62,13 @@ test('IPA 与未签名 archive 按统一版本归档，版本不一致时拒绝�
   assert.throws(() => stageIosArtifacts(root, { input: join(root, 'apps/desktop/package.json'), bundleVersion: '26.1031.1' }), /不支持的 iOS 产物格式/)
 })
 
+test('正式签名的 APK 归档不带 -ci 后缀', t => {
+  const { root } = fixture(t)
+  const file = stageAndroidArtifacts(root, { signed: true })
+  assert.equal(file, join(root, 'mobile/dist/updates/android/arm64/MonkeyAI-26.1031.1-android-arm64.apk'))
+  assert.match(readFileSync(join(root, 'mobile/dist/SHA256SUMS-android-arm64.txt'), 'utf8'), /MonkeyAI-26\.1031\.1-android-arm64\.apk$/m)
+})
+
 test('APK 拒绝旧版本、错误 variant、错误文件及缺失元数据', t => {
   const { root, release, metadata, save } = fixture(t)
   for (const [key, value] of [['versionName', '26.1030.1'], ['versionCode', 26103001], ['outputFile', '../other.apk']]) {
@@ -78,22 +85,28 @@ test('APK 拒绝旧版本、错误 variant、错误文件及缺失元数据', t 
   assert.throws(() => stageAndroidArtifacts(root), /ENOENT/)
 })
 
-test('工作流仅 PR/main、自托管构建，fork 不执行，上传凭据不传给构建步骤', () => {
+test('工作流仅 PR/main/tag、自托管构建，fork 不执行，签名凭据只在 tag 构建注入', () => {
   const source = readFileSync(new URL('../.github/workflows/build.yml', import.meta.url), 'utf8')
   const workflow = load(source)
   assert.deepEqual(Object.keys(workflow.on).sort(), ['pull_request', 'push'])
   assert.deepEqual(workflow.on.push.branches, ['main'])
-  assert.deepEqual(workflow.permissions, { contents: 'read' })
-  assert.deepEqual(Object.keys(workflow.jobs).sort(), ['android', 'ios', 'ohos'])
-  // 只有 iOS 跑在 macOS runner 上，其余是 Linux。
-  const runners = { android: ['self-hosted', 'linux', 'x64'], ios: ['self-hosted', 'macOS', 'ARM64'], ohos: ['self-hosted', 'linux', 'x64'] }
+  assert.deepEqual(workflow.on.push.tags, ['v*'])
+  // desktop 的 linux 目标跑在 ghcr.io 的私有镜像里，拉镜像要 packages: read。
+  assert.deepEqual(workflow.permissions, { contents: 'read', packages: 'read' })
+  assert.deepEqual(Object.keys(workflow.jobs).sort(), ['android', 'desktop', 'ios', 'ohos'])
+  // 手机端 job 只有 iOS 跑在 macOS runner 上，其余是 Linux；desktop 由 matrix 决定。
+  const runners = { android: ['self-hosted', 'linux', 'x64'], ios: ['self-hosted', 'macOS', 'ARM64'], ohos: ['self-hosted', 'linux', 'x64'], desktop: '${{ matrix.os }}' }
   for (const [platform, job] of Object.entries(workflow.jobs)) {
     assert.deepEqual(job['runs-on'], runners[platform])
     assert.match(job.if, /head.repo.full_name == github.repository/)
     assert.ok(!JSON.stringify({ ...workflow.env, ...job.env }).includes('ARTIFACTS_WEBDAV'))
     const uploads = job.steps.filter(step => step.env?.ARTIFACTS_WEBDAV)
     assert.equal(uploads.length, 1)
-    assert.match(uploads[0].run, new RegExp(`--os ${platform} --arch arm64`))
+    // desktop 一台 job 覆盖四个平台，平台与架构来自 matrix。
+    const osPattern = platform === 'desktop'
+      ? /--os \$\{\{ matrix\.platform \}\} --arch \$\{\{ matrix\.arch \}\}/
+      : new RegExp(`--os ${platform} --arch arm64`)
+    assert.match(uploads[0].run, osPattern)
     assert.match(uploads[0].run, /webdavConfiguration\(\)/)
     assert.match(uploads[0].env.ARTIFACTS_WEBDAV_PREFIX, /builds\/.*pr-.*github.run_id.*github.run_attempt/)
     for (const step of job.steps) {
@@ -109,7 +122,14 @@ test('工作流仅 PR/main、自托管构建，fork 不执行，上传凭据不�
   assert.match(build.run, /android.injected.signing.store.file/)
   const cleanup = android.steps.find(step => step.name === '清理临时签名')
   assert.equal(cleanup.if, '${{ always() }}')
-  assert.equal(cleanup.run, 'rm -f -- "$RUNNER_TEMP/$ANDROID_CI_KEYSTORE"')
+  assert.match(cleanup.run, /rm -f -- "\$RUNNER_TEMP\/\$ANDROID_CI_KEYSTORE" "\$RUNNER_TEMP\/monkeyai-release\.keystore"/)
+  // Android 与鸿蒙、iOS 同口径：只有 tag 构建读取正式密钥库，PR/main 退回临时调试签名。
+  const androidSigning = android.steps.find(step => step.id === 'signing')
+  assert.match(androidSigning.run, /github\.ref_type.*= tag/)
+  for (const value of Object.values(androidSigning.env)) assert.match(value, /github\.ref_type == 'tag'/)
+  assert.match(androidSigning.run, /keytool -genkeypair/)
+  assert.match(androidSigning.run, /::warning::/)
+  assert.match(build.run, /ANDROID_SIGNING_STORE_FILE/)
   const ios = workflow.jobs.ios
   const signing = ios.steps.find(step => step.id === 'signing')
   assert.match(signing.run, /IOS_CERT_P12_BASE64/)
@@ -124,6 +144,54 @@ test('工作流仅 PR/main、自托管构建，fork 不执行，上传凭据不�
   assert.equal(ios.steps.find(step => step.name === '清理签名材料').if, '${{ always() }}')
   const ohos = workflow.jobs.ohos
   assert.match(ohos.container.image, /ohos-hap-builder/)
-  assert.ok(ohos.steps.some(step => step.run === 'node scripts/package-ohos.mjs --skip-gate --unsigned'))
-  assert.doesNotMatch(source, /secrets\.OHOS_(?:CERT|PROFILE|KEYSTORE|KEY_PASSWORD)/)
+  // --unsigned 只在判定为未签名时传，否则由 package-ohos 自己按凭据签名。
+  const ohosBuild = ohos.steps.find(step => step.name === '构建桌面和手机 HAP 及双端 APP')
+  assert.match(ohosBuild.run, /package-ohos\.mjs --skip-gate \$\{\{ steps\.signing\.outputs\.unsigned == 'true' && '--unsigned' \|\| '' \}\}/)
+  // 鸿蒙凭据只在 tag 构建读取：PR/main 的判定步骤把 unsigned 写死。
+  const ohosSigning = ohos.steps.find(step => step.id === 'signing')
+  assert.match(ohosSigning.run, /github\.ref_type.*!= "tag"/)
+  for (const value of Object.values(ohosSigning.env)) assert.match(value, /github\.ref_type == 'tag'/)
+  for (const value of Object.values(ohosBuild.env)) assert.match(value, /steps\.signing\.outputs\.unsigned != 'true'/)
+
+  // iOS 同理：非 tag 直接判未签名，不读 secret。
+  const iosSigning = workflow.jobs.ios.steps.find(step => step.id === 'signing')
+  assert.match(iosSigning.run, /github\.ref_type.*!= "tag"/)
+  for (const value of Object.values(iosSigning.env)) assert.match(value, /github\.ref_type == 'tag'/)
+
+  // desktop job 搬的是 desktop.yml 的构建段落：现代四目标 + Win7，不带类型检查、单测、冒烟与验收工具包。
+  const desktop = workflow.jobs.desktop
+  assert.deepEqual(desktop.strategy.matrix.include.map(entry => entry.artifact), ['mac-arm64', 'mac-x64', 'win-x64', 'win7-x64', 'linux-x64'])
+  const win7 = desktop.strategy.matrix.include.find(entry => entry.artifact === 'win7-x64')
+  assert.deepEqual(win7, { os: ['self-hosted', 'windows', 'x64'], target: '--win7', platform: 'win', artifact: 'win7-x64', flavor: 'win7', arch: 'x64' })
+  const desktopBuild = desktop.steps.find(step => step.name === '构建安装包')
+  // tag 走 package-ci（公证密钥落盘、发行环境校验、发行门禁）；PR/main 走带占位更新地址的未签名测试包。
+  assert.match(desktopBuild.run, /package-ci\.mjs \$\{\{ matrix\.target \}\}/)
+  assert.match(desktopBuild.run, /package\.mjs \$\{\{ matrix\.target \}\} --unsigned --no-update/)
+  assert.match(desktopBuild.run, /github\.ref_type.*= tag/)
+  for (const value of Object.values(desktopBuild.env)) {
+    if (value.includes('secrets.')) assert.match(value, /github\.ref_type == 'tag'/)
+  }
+  // Win7 的构建前奏只有 MSVC 激活：验收工具包与 Electron 22 冒烟留在 desktop.yml，不搬。
+  const msvc = desktop.steps.find(step => step.name === '激活 Win7 原生 MSVC')
+  assert.equal(msvc.if, "matrix.flavor == 'win7'")
+  assert.equal(msvc.shell, 'pwsh')
+  assert.match(msvc.run, /activate-msvc\.ps1/)
+  const desktopSigning = desktop.steps.find(step => step.id === 'signing')
+  assert.match(desktopSigning.run, /github\.ref_type.*!= "tag"/)
+  // Win7 不参与缺凭据降级：tag 上缺签名平台直接失败。
+  assert.match(desktopSigning.run, /matrix\.flavor.*= "win7".*WIN_SIGN_SERVER/)
+  assert.match(desktopSigning.run, /::error::/)
+  for (const value of Object.values(desktopSigning.env)) assert.match(value, /github\.ref_type == 'tag'/)
+  const desktopUpload = desktop.steps.find(step => step.env?.ARTIFACTS_WEBDAV)
+  assert.match(desktopUpload.run, /matrix\.flavor == 'win7' && '--win7'/)
+  for (const step of desktop.steps) {
+    assert.doesNotMatch(step.run ?? '', /(^|\s)pnpm (typecheck|lint|test)/, `desktop job 不该带测试步骤：${step.name}`)
+    assert.doesNotMatch(step.name ?? '', /smoke|冒烟/i)
+  }
+
+  // 相同目标已经并进 build.yml，desktop.yml 的两个 job 临时停用，避免 tag 推送时重复构建。
+  const desktopWorkflow = load(readFileSync(new URL('../.github/workflows/desktop.yml', import.meta.url), 'utf8'))
+  for (const name of ['build', 'ohos']) {
+    assert.equal(desktopWorkflow.jobs[name].if, '${{ false }}', `desktop.yml 的 ${name} job 应处于停用状态`)
+  }
 })

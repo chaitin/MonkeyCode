@@ -1,5 +1,5 @@
 /**
- * [INPUT]: Android release APK 与 Gradle 产物元数据，或 iOS 的 ipa / xcarchive 压缩包与包内版本号；
+ * [INPUT]: Android release APK 与 Gradle 产物元数据（--release 表示正式签名）、或 iOS 的 ipa / xcarchive 压缩包与包内版本号；
  *          统一版本来自 apps/desktop/package.json。
  * [OUTPUT]: 版本校验后的 CI 安装包（APK / IPA / archive）和 WebDAV SHA256 清单。
  * [POS]: PR/main 移动端构建的产物归档；不读取签名材料、不上传文件。
@@ -16,7 +16,13 @@ function projectVersion(project) {
   return JSON.parse(readFileSync(join(project, 'apps/desktop/package.json'), 'utf8')).version
 }
 
-export function stageAndroidArtifacts(project) {
+/**
+ * 归档 Android APK。
+ *
+ * `signed` 表示这是 tag 上用正式密钥库签的包，文件名不带 -ci；
+ * PR/main 的临时调试签名仍标 -ci，方便一眼区分能不能对外分发。
+ */
+export function stageAndroidArtifacts(project, { signed = false } = {}) {
   const version = projectVersion(project)
   const release = join(project, 'mobile/android/app/build/outputs/apk/release')
   const metadata = JSON.parse(readFileSync(join(release, 'output-metadata.json'), 'utf8'))
@@ -28,7 +34,7 @@ export function stageAndroidArtifacts(project) {
   const output = join(project, 'mobile/dist/updates/android/arm64')
   rmSync(output, { recursive: true, force: true })
   mkdirSync(output, { recursive: true })
-  const name = `MonkeyAI-${version}-android-arm64-ci.apk`
+  const name = `MonkeyAI-${version}-android-arm64${signed ? '' : '-ci'}.apk`
   const file = join(output, name)
   copyFileSync(join(release, 'app-release.apk'), file)
   writeFileSync(join(project, 'mobile/dist/SHA256SUMS-android-arm64.txt'), `${createHash('sha256').update(contents).digest('hex')}  ${name}\n`)
@@ -76,6 +82,6 @@ if (isMain(import.meta.url)) {
   if (args.includes('--ios')) {
     console.log(stageIosArtifacts(project, { input: value('--ios'), bundleVersion: value('--bundle-version') }))
   } else {
-    console.log(stageAndroidArtifacts(project))
+    console.log(stageAndroidArtifacts(project, { signed: args.includes('--release') }))
   }
 }
