@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 ModelFormScreen、store/models 的读写与 store/role 无关的纯表单状态。
- * [OUTPUT]: 覆盖上下文按 K 显示与提交、输出档位选择、旧值不在档位时的「当前」项、恢复默认。
+ * [OUTPUT]: 覆盖协议下拉、按比例分布的 Token 档位及旧模型精确数值保留。
  * [POS]: 模型表单的回归；单位换算错会把 200K 存成 200 token，模型直接不可用。
  */
 
@@ -24,6 +24,9 @@ jest.mock('../src/store/models', () => ({
 }));
 
 import ModelFormScreen from '../src/screens/ModelFormScreen';
+import { Slider } from 'heroui-native/slider';
+import { Select } from 'heroui-native/select';
+import { loadUserModel } from '../src/store/models';
 
 async function flush(): Promise<void> {
   await ReactTestRenderer.act(async () => {
@@ -59,11 +62,17 @@ function byTestID(
   return found[0];
 }
 
-async function render(): Promise<ReactTestRenderer.ReactTestRenderer> {
+async function render(
+  modelId?: string,
+): Promise<ReactTestRenderer.ReactTestRenderer> {
   let tree: ReactTestRenderer.ReactTestRenderer | null = null;
   await ReactTestRenderer.act(async () => {
     tree = ReactTestRenderer.create(
-      <ModelFormScreen onBack={jest.fn()} onDone={jest.fn()} />,
+      <ModelFormScreen
+        modelId={modelId}
+        onBack={jest.fn()}
+        onDone={jest.fn()}
+      />,
     );
     await flush();
   });
@@ -91,14 +100,14 @@ describe('模型表单的单位与档位', () => {
     return AsyncStorage.clear();
   });
 
-  it('上下文按 K 输入，提交时乘回 1000', async () => {
+  it('上下文使用固定档位，提交完整 Token 数', async () => {
     const tree = await render();
-    expect(byTestID(tree, 'model-form-context').props.value).toBe('200');
+    expect(byTestID(tree, 'model-form-context').props.value).toBe(192_000);
 
     await fillRequired(tree);
     // 改值与点保存必须分两次 act：同一次里点保存拿到的是改值前的闭包
     await ReactTestRenderer.act(async () => {
-      byTestID(tree, 'model-form-context').props.onChangeText('128.5');
+      byTestID(tree, 'model-form-context').props.onChange(2);
     });
     await ReactTestRenderer.act(async () => {
       byTestID(tree, 'model-form-save').props.onPress();
@@ -106,13 +115,13 @@ describe('模型表单的单位与档位', () => {
     });
 
     expect(mockSaveModel).toHaveBeenCalledTimes(1);
-    expect(mockSaveModel.mock.calls[0][1].contextWindow).toBe(128_500);
+    expect(mockSaveModel.mock.calls[0][1].contextWindow).toBe(128_000);
   });
 
   it('输出默认是 8K，能用滑块换到 32K', async () => {
     const tree = await render();
     // 滑块两端只剩刻度标签：档位按钮已去掉，点按钮与拖滑块是同一件事
-    expect(texts(tree)).toEqual(expect.arrayContaining(['8K', '1000K']));
+    expect(texts(tree)).toEqual(expect.arrayContaining(['8K', '384K', '1M']));
     expect(
       tree.root.findAll(node => node.props.testID === 'step-chip-32000'),
     ).toHaveLength(0);
@@ -123,7 +132,7 @@ describe('模型表单的单位与档位', () => {
       await ReactTestRenderer.act(async () => {
         const slider = tree.root.findAll(
           node =>
-            node.props.accessibilityRole === 'adjustable' &&
+            node.props.accessibilityLabel === '最大输出 Token' &&
             typeof node.props.onAccessibilityAction === 'function',
         )[0];
         slider.props.onAccessibilityAction({
@@ -139,27 +148,70 @@ describe('模型表单的单位与档位', () => {
     expect(mockSaveModel.mock.calls[0][1].maxOutputTokens).toBe(32_000);
   });
 
-  it('上下文为 0 时在字段旁显示错误，修正后允许保存', async () => {
+  it('拖动按对数位置吸附预设，不会生成任意 Token 值', async () => {
+    const tree = await render();
+    const context = byTestID(tree, 'model-form-context').findByType(Slider);
+    const output = byTestID(tree, 'model-form-output').findByType(Slider);
+    await ReactTestRenderer.act(async () => {
+      // 128K is log2(128/32) / log2(1000/32) along the context track.
+      context.props.onChange(
+        (Math.log2(128 / 32) / Math.log2(1000 / 32)) * 1000,
+      );
+      output.props.onChange((Math.log2(32 / 4) / Math.log2(384 / 4)) * 1000);
+    });
+    expect(byTestID(tree, 'model-form-context').props.value).toBe(128_000);
+    expect(byTestID(tree, 'model-form-output').props.value).toBe(32_000);
+    await ReactTestRenderer.act(async () => {
+      context.props.onChange(1000);
+      output.props.onChange(0);
+    });
+    expect(byTestID(tree, 'model-form-context').props.value).toBe(1_000_000);
+    expect(byTestID(tree, 'model-form-output').props.value).toBe(4_000);
+  });
+
+  it('协议下拉选择随保存提交，不再提供获取型号或固定说明', async () => {
     const tree = await render();
     await fillRequired(tree);
-    await ReactTestRenderer.act(async () => {
-      byTestID(tree, 'model-form-context').props.onChangeText('0');
-    });
+    await ReactTestRenderer.act(async () =>
+      tree.root
+        .findByType(Select)
+        .props.onValueChange({
+          value: 'openai_responses',
+          label: 'OpenAI Responses',
+        }),
+    );
+    expect(texts(tree)).not.toContain('获取型号');
+    expect(texts(tree)).not.toContain('通过当前选择的执行设备检查上游连接。');
+    expect(texts(tree)).toEqual(
+      expect.arrayContaining(['接入配置', '模型能力']),
+    );
     await ReactTestRenderer.act(async () => {
       byTestID(tree, 'model-form-save').props.onPress();
       await flush();
     });
-    expect(mockSaveModel).not.toHaveBeenCalled();
-    expect(texts(tree)).toContain('上下文窗口必须大于 0');
-    await ReactTestRenderer.act(async () => {
-      byTestID(tree, 'model-form-context').props.onChangeText('128');
+    expect(mockSaveModel.mock.calls[0][1].protocol).toBe('openai_responses');
+  });
+
+  it('编辑非预设值时原样保存，包含非整 K 的上下文与输出', async () => {
+    (loadUserModel as jest.Mock).mockResolvedValueOnce({
+      displayName: '原模型',
+      modelId: 'old-model',
+      protocol: 'anthropic',
+      baseUrl: 'https://api.example.com',
+      contextWindow: 1_048_576,
+      maxOutputTokens: 8192,
+      supportsVision: false,
     });
-    expect(texts(tree)).not.toContain('上下文窗口必须大于 0');
+    const tree = await render('model-1');
+    expect(byTestID(tree, 'model-form-context').props.value).toBe(1_048_576);
+    expect(byTestID(tree, 'model-form-output').props.value).toBe(8192);
     await ReactTestRenderer.act(async () => {
       byTestID(tree, 'model-form-save').props.onPress();
       await flush();
     });
-    expect(mockSaveModel).toHaveBeenCalledTimes(1);
-    expect(mockSaveModel.mock.calls[0][1].contextWindow).toBe(128_000);
+    expect(mockSaveModel.mock.calls[0][1]).toMatchObject({
+      contextWindow: 1_048_576,
+      maxOutputTokens: 8192,
+    });
   });
 });

@@ -136,7 +136,7 @@ export function DrawerAccountSwitcher({
             {session.userName || '当前账号'}
           </Text>
           {email ? (
-            <Text numberOfLines={1} style={styles.meta}>
+            <Text numberOfLines={1} style={[styles.meta, styles.triggerEmail]}>
               {email}
             </Text>
           ) : null}
@@ -249,6 +249,7 @@ const makeStyles = (theme: Theme) =>
       gap: theme.space.sm,
     },
     optionBody: { flex: 1, minWidth: 0 },
+    triggerEmail: { marginTop: -theme.space.xxs },
     optionText: {
       ...theme.typography.listTitle,
       color: theme.color.text,

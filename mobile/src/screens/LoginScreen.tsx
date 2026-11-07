@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖登录服务、主题 token、账号分组与 AuthWaitCard。
+ * [INPUT]: 依赖登录服务、主题 token、账号分组与共用服务器 sheet。
  * [OUTPUT]: 登录与账号管理共用选择账号布局；无账号的未登录扫码入口复用 IntroScreen。
  * [POS]: 登录与账号切换的唯一入口；布局对齐原型 2a2a53d7（选择账号）与 a69385a4（等待授权）。
  * [PROTOCOL]: 服务地址校验见 docs/IMPLEMENTATION-PLAN.md 第 13.3 节；本文件只改渲染，不改登录逻辑。
@@ -14,7 +14,6 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native';
 import { HapticPressable } from '../ui/HapticPressable';
@@ -23,7 +22,6 @@ import { IntroScreen } from './IntroScreen';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSettingsFooterPadding } from '../ui/settings/SettingsPage';
 
-import { AuthWaitCard } from '../components/AuthWaitCard';
 import { openSheet } from '../store/sheets';
 import { Avatar } from '../components/Avatar';
 import { DEFAULT_SERVER_URL } from '../config';
@@ -36,47 +34,34 @@ import {
   loginErrorMessage,
   normalizeServerInput,
 } from '../auth/login-flow';
-import { groupAccounts } from '../lib/accounts';
+import { useAccountGroups } from '../store/account-groups';
 import { createLogger, describeError } from '../lib/log';
 import { saveServerUrl } from '../lib/secure-store';
 import type { AccountHealth, AccountSummary, AuthService } from '../services';
 import type { AuthSession } from '../types';
-import { Icon } from '../ui/Icon';
 import { type Theme } from '../ui/theme';
 import { useMotionReduced } from '../ui/motion';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
-import {
-  ENTRANCE,
-  ENTRANCE_EASING,
-  SCENE_IN_MS,
-  SCENE_IN_OFFSET,
-  SCENE_OUT_MS,
-} from './login-animation';
+import { ENTRANCE, ENTRANCE_EASING } from './login-animation';
 
 const log = createLogger('login-screen');
 
 export interface LoginScreenProps {
   /** 登录成功或切换账号成功 */
   onSignedIn?: (session: AuthSession) => void;
+  /** 切换已保存且仍登录的账号；重新登录仍走 onSignedIn。 */
+  onSwitched?: (session: AuthSession) => void;
   /** 注入服务实例，默认用单例 */
   service?: AuthService;
   /**
    * 从用户切换菜单进入独立账号管理时传 true。
    *
    * 与未登录时的「选择账号」共用布局、标题与登录流程；
-   * 仅额外提供返回原对话的入口，点当前账号也可返回。
+   * 只在点当前登录账号时返回原对话；页面不提供返回按钮。
    */
   managing?: boolean;
-  /** managing 模式下点返回 */
+  /** managing 模式下点当前登录账号 */
   onBack?: () => void;
-  /**
-   * 首启引导页带过来的服务器地址。
-   *
-   * 首次安装时用户已经在 IntroScreen 填过一次地址，这里直接预填并**自动提交**：
-   * 引导页与登录页是同一件事的两步，让用户在两屏各填一次地址没有必要，
-   * 他会以为自己点错了、或者以为第一屏没生效。
-   */
-  initialServerUrl?: string;
   onPairing?(payload: PairPayload): void;
 }
 
@@ -195,10 +180,10 @@ function AccountRow({
 
 export function LoginScreen({
   onSignedIn,
+  onSwitched,
   service = auth,
   managing = false,
   onBack,
-  initialServerUrl,
   onPairing,
 }: LoginScreenProps): React.JSX.Element {
   const motionReduced = useMotionReduced();
@@ -209,7 +194,6 @@ export function LoginScreen({
   const [serverUrl, setServerUrl] = useState(DEFAULT_SERVER_URL);
   const [draft, setDraft] = useState(DEFAULT_SERVER_URL);
   const [message, setMessage] = useState('');
-  const [manualLogin, setManualLogin] = useState(Boolean(initialServerUrl));
   const [pendingKey, setPendingKey] = useState<string | null>(null);
   /**
    * 各账号的登录有效性。
@@ -272,13 +256,6 @@ export function LoginScreen({
     };
   }, [accountFingerprint, service]);
 
-  /**
-   * 首启引导页带过来的地址是否已经自动提交过。
-   *
-   * 用 ref 而不是 state：这个 effect 只该跑一次，重渲染不该再触发一次登录。
-   */
-  const autoSubmitted = useRef(false);
-
   useEffect(() => {
     mounted.current = true;
     // 首次进入：回填上次的服务地址，并拉一次账号列表
@@ -288,32 +265,15 @@ export function LoginScreen({
         refreshAccounts(),
       ]);
       if (!mounted.current) return;
-      /*
-        引导页带来的地址优先于历史记录：它是用户**刚刚**填的。
-        填完直接提交，把引导页与登录页合成一步——否则用户要在两屏
-        各填一次地址，还会以为前一屏没生效。
-      */
-      const fromIntro = initialServerUrl?.trim();
-      const next = fromIntro || stored;
-      if (next) {
-        setServerUrl(next);
-        setDraft(next);
-      }
-      if (fromIntro && !autoSubmitted.current) {
-        autoSubmitted.current = true;
-        // 等这一帧的 state 落地再提交：start() 读的是 serverUrl
-        setTimeout(() => {
-          if (!mounted.current) return;
-          start(fromIntro).catch(() => undefined);
-        }, 0);
+      if (stored) {
+        setServerUrl(stored);
+        setDraft(stored);
       }
     })().catch(() => undefined);
     return () => {
       mounted.current = false;
     };
-    // start 故意不进依赖：它每次渲染都是新函数，会让这个 effect 反复跑
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialServerUrl, refreshAccounts, service]);
+  }, [refreshAccounts, service]);
 
   /**
    * 浏览器授权完成会把 App 拉回前台。
@@ -388,7 +348,7 @@ export function LoginScreen({
             setDraft(account.serverUrl);
             return;
           }
-          onSignedIn?.(session);
+          (onSwitched ?? onSignedIn)?.(session);
         } catch (error) {
           if (!mounted.current) return;
           setMessage(loginErrorMessage(error));
@@ -405,7 +365,7 @@ export function LoginScreen({
       setPhase('idle');
       await start(account.serverUrl);
     },
-    [onSignedIn, service, start],
+    [onSignedIn, onSwitched, service, start],
   );
 
   const remove = useCallback(
@@ -436,102 +396,10 @@ export function LoginScreen({
   // 根容器只让键盘；账号页底部的「添加服务器」自己让出系统导航区。
   const footerPadding = useSettingsFooterPadding();
 
-  /**
-   * 场景切换：list ↔ add。
-   *
-   * 只让内容淡出淡入，不换整页：账号列表和服务表单共用同一个容器，
-   * 高度变化交给内容自己撑开。
-   */
-  const cardOpacity = useRef(new Animated.Value(1)).current;
-  const sceneShift = useRef(new Animated.Value(0)).current;
-  const [switching, setSwitching] = useState(false);
-
-  type Scene = 'list' | 'add';
-  const sceneAnimation = useRef<Animated.CompositeAnimation | null>(null);
-  const pendingScene = useRef<Scene | null>(null);
-  useEffect(() => {
-    if (!motionReduced) return;
-    sceneAnimation.current?.stop();
-    sceneAnimation.current = null;
-    if (pendingScene.current) setScene(pendingScene.current);
-    pendingScene.current = null;
-    cardOpacity.setValue(1);
-    sceneShift.setValue(0);
-    setSwitching(false);
-  }, [cardOpacity, motionReduced, sceneShift]);
-  useEffect(() => () => sceneAnimation.current?.stop(), []);
-  const [scene, setScene] = useState<Scene>('list');
-  /** 用户手动切过场景后，账号列表异步返回就不该再覆盖他的选择 */
-  const sceneTouched = useRef(false);
-
-  const groups = groupAccounts(accounts);
+  const groups = useAccountGroups(accounts, accountsLoaded, {
+    alwaysShowHost: true,
+  });
   const hasAccounts = groups.length > 0;
-
-  useEffect(() => {
-    if (!accountsLoaded || sceneTouched.current) return;
-    setScene(groups.length > 0 ? 'list' : 'add');
-  }, [accountsLoaded, groups.length]);
-
-  const goScene = useCallback(
-    (next: Scene) => {
-      if (next === scene || switching) return;
-      sceneTouched.current = true;
-      setSwitching(true);
-      setMessage('');
-      if (motionReduced) {
-        setScene(next);
-        cardOpacity.setValue(1);
-        sceneShift.setValue(0);
-        setSwitching(false);
-        return;
-      }
-
-      pendingScene.current = next;
-      const exit = Animated.parallel([
-        Animated.timing(cardOpacity, {
-          toValue: 0,
-          duration: SCENE_OUT_MS,
-          easing: ENTRANCE_EASING,
-          useNativeDriver: true,
-        }),
-        Animated.timing(sceneShift, {
-          toValue: -8,
-          duration: SCENE_OUT_MS,
-          easing: ENTRANCE_EASING,
-          useNativeDriver: true,
-        }),
-      ]);
-      sceneAnimation.current = exit;
-      exit.start(({ finished }) => {
-        if (!finished) return;
-        setScene(next);
-        cardOpacity.setValue(0);
-        sceneShift.setValue(SCENE_IN_OFFSET);
-        const entrance = Animated.parallel([
-          Animated.timing(cardOpacity, {
-            toValue: 1,
-            duration: SCENE_IN_MS,
-            easing: ENTRANCE_EASING,
-            useNativeDriver: true,
-          }),
-          Animated.timing(sceneShift, {
-            toValue: 0,
-            duration: SCENE_IN_MS,
-            easing: ENTRANCE_EASING,
-            useNativeDriver: true,
-          }),
-        ]);
-        sceneAnimation.current = entrance;
-        entrance.start(({ finished: completed }) => {
-          if (!completed) return;
-          sceneAnimation.current = null;
-          pendingScene.current = null;
-          setSwitching(false);
-        });
-      });
-    },
-    [cardOpacity, motionReduced, scene, sceneShift, switching],
-  );
 
   // ---- 入场动画 ----
   // 内容整体从下方浮上来；标题与卡片用同一条动画，避免两段节奏错位。
@@ -553,21 +421,14 @@ export function LoginScreen({
     return () => form.stop();
   }, [formIn, motionReduced]);
 
-  /**
-   * 内容的最终样式：入场淡入 × 场景切换淡出淡入；位移相加。
-   * 相乘而不是相加，任何一段为 0 时内容都不可见，不会出现半透明残影。
-   */
   const formStyle = {
-    opacity: Animated.multiply(formIn, cardOpacity),
+    opacity: formIn,
     transform: [
       {
-        translateY: Animated.add(
-          formIn.interpolate({
-            inputRange: [0, 1],
-            outputRange: [ENTRANCE.formOffset, 0],
-          }),
-          sceneShift,
-        ),
+        translateY: formIn.interpolate({
+          inputRange: [0, 1],
+          outputRange: [ENTRANCE.formOffset, 0],
+        }),
       },
     ],
   };
@@ -577,7 +438,6 @@ export function LoginScreen({
     phase === 'probing' ||
     phase === 'opening_browser' ||
     phase === 'exchanging';
-  const canSubmit = !busy && normalizeServerInput(draft) !== null;
 
   /** 校验当前输入并发起登录。各处按钮共用，避免判断分叉。 */
   const submitAddress = useCallback(
@@ -594,13 +454,8 @@ export function LoginScreen({
     },
     [start],
   );
-  const submitServer = useCallback(
-    () => submitAddress(draft),
-    [draft, submitAddress],
-  );
-
   /**
-   * 错误行；两个场景共用。
+   * 登录错误留在账号列表，服务器输入只在 sheet 中出现。
    *
    * 弹窗在点继续登录时就收起了，所以失败信息落在主页面上：
    * 用户从授权页回来看到的是账号列表加一句原因，而不是又弹回表单。
@@ -611,132 +466,27 @@ export function LoginScreen({
     </Text>
   ) : null;
 
-  /**
-   * 关闭等待卡片。
-   *
-   * 只收起这一屏的等待状态，不假装能中止浏览器里的授权：
-   * 用户若已完成授权，登录仍会在回调到达时完成；重新发起登录则会让
-   * 上一轮作废（auth.signIn 内部会取消旧 waiter）。
-   */
-  const cancelWait = useCallback(() => {
-    setPhase('idle');
-    if (hasAccounts) {
-      goScene('list');
-    } else {
-      setMessage('已取消等待，可重新发起登录');
-    }
-  }, [goScene, hasAccounts]);
-
-  /** 备用地址登录：有账号时复用原地址弹窗，没有账号时就地显示表单。 */
+  /** Every address entry uses the shared native server sheet. */
   const openAdd = useCallback(() => {
-    if (switching) return;
+    if (busy) return;
     setMessage('');
-    if (hasAccounts) {
-      openSheet({ kind: 'server', serverUrl: draft, onSubmit: submitAddress });
-      return;
-    }
-    setManualLogin(true);
-    goScene('add');
-  }, [draft, goScene, hasAccounts, submitAddress, switching]);
+    openSheet({ kind: 'server', serverUrl: draft, onSubmit: submitAddress });
+  }, [busy, draft, submitAddress]);
 
-  /** 顶部标题与说明：两个场景各有一套固定文案。 */
+  /** 账号列表固定标题与说明；无账号时完整复用 IntroScreen。 */
   const header = (
     <View style={styles.header}>
       <View style={styles.headingRow}>
-        {managing && onBack ? (
-          <HapticPressable
-            testID="accounts-back"
-            accessibilityRole="button"
-            accessibilityLabel="返回原对话"
-            onPress={onBack}
-            hitSlop={8}
-            style={styles.back}
-          >
-            <Icon name="chevron-left" size={20} color={theme.color.text} />
-          </HapticPressable>
-        ) : null}
-        <Text style={styles.title}>
-          {scene === 'list'
-            ? '选择账号'
-            : manualLogin
-            ? '登录服务器'
-            : '扫码登录'}
-        </Text>
+        <Text style={styles.title}>选择账号</Text>
       </View>
       <Text style={styles.lede}>
-        {scene === 'list'
-          ? '同一台手机可以登录多台服务器，任务会跟着所选账号走。'
-          : manualLogin
-          ? '登录后即可把手机变成电脑的遥控器。'
-          : '在电脑端打开手机登录二维码，扫描后确认配对。'}
+        同一台手机可以登录多台服务器，任务会跟着所选账号走。
       </Text>
     </View>
   );
 
-  /**
-   * 服务器地址表单。
-   *
-   * 这里只渲染无账号时的整页表单；已有账号时由原生 server sheet 收集地址。
-   */
-  const renderAddForm = (): React.ReactNode => (
-    <>
-      <View style={styles.card}>
-        <Text style={styles.label}>服务器地址</Text>
-        <View style={styles.inputShell}>
-          <Icon name="server" size={16} color={theme.color.textFaint} />
-          <TextInput
-            value={draft}
-            onChangeText={setDraft}
-            autoCapitalize="none"
-            autoCorrect={false}
-            keyboardType="url"
-            placeholder="https://work.chaitin.net"
-            placeholderTextColor={theme.color.textFaint}
-            style={styles.input}
-            testID="login-server-input"
-            onSubmitEditing={submitServer}
-            returnKeyType="done"
-            editable={!busy}
-          />
-        </View>
-        <Text style={styles.hint}>
-          填你所在团队的服务器地址，只填域名也行，会自动补 https。
-        </Text>
-
-        {phase === 'probing' ? (
-          <View style={styles.teamRow} testID="login-probing">
-            <ActivityIndicator size="small" color={theme.color.textMuted} />
-            <Text style={styles.teamText}>正在确认服务器…</Text>
-          </View>
-        ) : null}
-
-        <HapticPressable
-          accessibilityRole="button"
-          accessibilityState={{ disabled: !canSubmit }}
-          testID="login-submit"
-          disabled={!canSubmit}
-          onPress={submitServer}
-          style={({ pressed }) => [
-            styles.button,
-            !canSubmit && styles.buttonDisabled,
-            pressed && styles.pressed,
-          ]}
-        >
-          <Text
-            numberOfLines={1}
-            style={[styles.buttonText, !canSubmit && styles.buttonTextDisabled]}
-          >
-            继续登录
-          </Text>
-        </HapticPressable>
-
-        {feedback}
-      </View>
-    </>
-  );
-
   // 等本地账号读取完成再决定入口，避免先闪出另一套扫码页面。
-  if (!accountsLoaded && !initialServerUrl) {
+  if (!accountsLoaded) {
     return (
       <SettingsScope style={styles.screen}>
         <View style={styles.loading}>
@@ -746,23 +496,16 @@ export function LoginScreen({
     );
   }
 
-  if (!managing && !hasAccounts && !manualLogin && phase === 'idle') {
+  if (!hasAccounts) {
     return (
       <IntroScreen
         service={service}
         onSignedIn={session => onSignedIn?.(session)}
         onPairing={onPairing}
-        onManualLogin={openAdd}
       />
     );
   }
 
-  /**
-   * 关闭内嵌授权页。
-   *
-   * 只收起这一屏，不假装能中止服务端的授权：
-   * 若用户其实已在别处授权完，回调仍会到达并把登录做完。
-   */
   return (
     <SettingsScope style={styles.screen}>
       <ScrollView
@@ -780,85 +523,55 @@ export function LoginScreen({
         <Animated.View style={formStyle}>
           {header}
 
-          {scene === 'list' ? (
-            <>
-              {/* 按服务器 host 分组：组头在卡片外，卡片只装账号 */}
-              <View style={styles.groups}>
-                {groups.map(group => {
-                  // 组内全部有效才亮绿灯；有已退出/失效的账号就用警示色
-                  const healthy = group.accounts.every(
-                    account =>
-                      account.loggedIn &&
-                      health[account.accountKey] !== 'expired',
-                  );
-                  return (
-                    <View key={group.host}>
-                      <View style={styles.groupHead}>
-                        <View
-                          style={[
-                            styles.groupDot,
-                            healthy
-                              ? styles.groupDotOnline
-                              : styles.groupDotWarn,
-                          ]}
-                        />
-                        <Text numberOfLines={1} style={styles.groupHost}>
-                          {group.host}
-                        </Text>
-                        <Text style={styles.groupCount}>
-                          {group.accounts.length} 个账号
-                        </Text>
-                      </View>
+          {/* 按服务器分组，组头展示团队名与 host，卡片只装账号。 */}
+          <View style={styles.groups}>
+            {groups.map(group => {
+              // 组内全部有效才亮绿灯；有已退出/失效的账号就用警示色
+              const healthy = group.accounts.every(
+                account =>
+                  account.loggedIn && health[account.accountKey] !== 'expired',
+              );
+              return (
+                <View key={group.host}>
+                  <View style={styles.groupHead}>
+                    <View
+                      style={[
+                        styles.groupDot,
+                        healthy ? styles.groupDotOnline : styles.groupDotWarn,
+                      ]}
+                    />
+                    <Text numberOfLines={1} style={styles.groupHost}>
+                      {group.label}
+                    </Text>
+                    <Text style={styles.groupCount}>
+                      {group.accounts.length} 个账号
+                    </Text>
+                  </View>
 
-                      <View style={styles.accountCard}>
-                        {group.accounts.map((account, index) => (
-                          <AccountRow
-                            key={account.accountKey}
-                            account={account}
-                            pending={pendingKey === account.accountKey}
-                            disabled={busy || pendingKey !== null}
-                            divider={index > 0}
-                            health={health[account.accountKey]}
-                            onPress={() => {
-                              pick(account).catch(() => undefined);
-                            }}
-                            onRemove={() => remove(account)}
-                            // 点当前账号也可以回到进入前的对话。
-                            onCurrent={managing ? onBack : undefined}
-                          />
-                        ))}
-                      </View>
-                    </View>
-                  );
-                })}
-              </View>
+                  <View style={styles.accountCard}>
+                    {group.accounts.map((account, index) => (
+                      <AccountRow
+                        key={account.accountKey}
+                        account={account}
+                        pending={pendingKey === account.accountKey}
+                        disabled={busy || pendingKey !== null}
+                        divider={index > 0}
+                        health={health[account.accountKey]}
+                        onPress={() => {
+                          pick(account).catch(() => undefined);
+                        }}
+                        onRemove={() => remove(account)}
+                        // 点当前账号也可以回到进入前的对话。
+                        onCurrent={managing ? onBack : undefined}
+                      />
+                    ))}
+                  </View>
+                </View>
+              );
+            })}
+          </View>
 
-              {feedback}
-            </>
-          ) : phase === 'opening_browser' ? (
-            /*
-              等待浏览器授权：用说明卡片替换表单。
-              有账号时可取消回列表（取消的是这一屏的等待，不是浏览器里的授权）；
-              首次启动无账号可回，就不显示取消按钮。
-            */
-            <View style={styles.waitWrap}>
-              <AuthWaitCard serverUrl={serverUrl} onCancel={cancelWait} />
-            </View>
-          ) : phase === 'exchanging' ? (
-            <View style={styles.statusCard}>
-              <ActivityIndicator size="small" color={theme.color.textMuted} />
-              <Text style={styles.statusText}>正在换取登录凭据…</Text>
-            </View>
-          ) : manualLogin ? (
-            renderAddForm()
-          ) : (
-            <ScanLoginButton
-              testID="login-scan-login"
-              onPairing={onPairing}
-              onManualLogin={openAdd}
-              disabled={busy || switching}
-            />
-          )}
+          {feedback}
         </Animated.View>
       </ScrollView>
 
@@ -867,22 +580,20 @@ export function LoginScreen({
         放在滚动内容里时它会跟着账号数量往下走：账号一多就滚出屏幕，
         用户得先滑到底才能找到「再加一台」的入口。
       */}
-      {scene === 'list' ? (
-        <View
-          style={[
-            styles.footer,
-            // 系统导航区由这一层让出，根容器只让键盘
-            { paddingBottom: footerPadding },
-          ]}
-        >
-          <ScanLoginButton
-            testID="login-server-display"
-            onPairing={onPairing}
-            onManualLogin={openAdd}
-            disabled={switching || busy}
-          />
-        </View>
-      ) : null}
+      <View
+        style={[
+          styles.footer,
+          // 系统导航区由这一层让出，根容器只让键盘
+          { paddingBottom: footerPadding },
+        ]}
+      >
+        <ScanLoginButton
+          testID="login-server-display"
+          onPairing={onPairing}
+          onManualLogin={openAdd}
+          disabled={busy}
+        />
+      </View>
     </SettingsScope>
   );
 }
@@ -893,12 +604,6 @@ const makeStyles = (theme: Theme) =>
       flexDirection: 'row',
       alignItems: 'center',
       gap: theme.space.sm,
-    },
-    back: {
-      width: 44,
-      height: 44,
-      alignItems: 'center',
-      justifyContent: 'center',
     },
     loading: { flex: 1, alignItems: 'center', justifyContent: 'center' },
     screen: { flex: 1, backgroundColor: theme.color.bg },
@@ -938,7 +643,7 @@ const makeStyles = (theme: Theme) =>
     groupDotWarn: { backgroundColor: theme.color.warning },
     groupHost: {
       flexShrink: 1,
-      ...theme.typography.codeCaption,
+      ...theme.typography.section,
       color: theme.color.textSecondary,
     },
     groupCount: {
@@ -1031,93 +736,6 @@ const makeStyles = (theme: Theme) =>
       backgroundColor: theme.color.bg,
     },
 
-    addServer: {
-      marginTop: theme.space.lg,
-      height: 50,
-      borderRadius: theme.radius.lg,
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: theme.space.sm,
-      backgroundColor: theme.color.primary,
-    },
-    addServerText: {
-      ...theme.typography.label,
-      color: theme.color.primaryForeground,
-    },
-    waitWrap: { marginTop: theme.space.lg },
-    statusCard: {
-      marginTop: theme.space.lg,
-      padding: theme.space.md,
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: theme.space.gap,
-      backgroundColor: theme.color.card,
-      borderRadius: theme.radius.card,
-    },
-    statusText: {
-      ...theme.typography.description,
-      color: theme.color.textSecondary,
-    },
-    card: {
-      marginTop: theme.space.lg,
-      padding: theme.space.md,
-      backgroundColor: theme.color.card,
-      borderRadius: theme.radius.card,
-    },
-    label: {
-      ...theme.typography.section,
-      color: theme.color.textSecondary,
-      marginBottom: theme.space.sm,
-    },
-    inputShell: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: theme.space.sm,
-      height: 48,
-      paddingHorizontal: theme.space.gap,
-      borderRadius: theme.radius.lg,
-      backgroundColor: theme.color.bgPressed,
-      borderWidth: theme.hairline,
-      borderColor: theme.color.border,
-    },
-    input: {
-      flex: 1,
-      padding: 0,
-      ...theme.typography.inputSingleLine,
-      color: theme.color.text,
-    },
-    hint: {
-      marginTop: theme.space.sm,
-      ...theme.typography.description,
-      color: theme.color.textMuted,
-    },
-    /** 团队名称行：探针结果的唯一可见证据，放在说明与按钮之间 */
-    teamRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: theme.space.xs,
-      marginTop: theme.space.sm,
-    },
-    teamText: {
-      flexShrink: 1,
-      ...theme.typography.description,
-      color: theme.color.textSecondary,
-    },
-    button: {
-      marginTop: theme.space.md,
-      height: 50,
-      borderRadius: theme.radius.lg,
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: theme.color.primary,
-    },
-    buttonDisabled: { backgroundColor: theme.color.border },
-    buttonText: {
-      ...theme.typography.label,
-      color: theme.color.primaryForeground,
-    },
-    buttonTextDisabled: { color: theme.color.textMuted },
     error: {
       marginTop: theme.space.sm,
       ...theme.typography.description,

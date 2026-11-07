@@ -41,31 +41,56 @@ function contrast(a: string, b: string): number {
 /** HSL 饱和度（0-100）。色相分辨力只看饱和，明度差再多也补不回来。 */
 function saturation(hex: string): number {
   const full = hex.replace('#', '');
-  const [r, g, b] = [0, 2, 4].map(i => parseInt(full.slice(i, i + 2), 16) / 255);
+  const [r, g, b] = [0, 2, 4].map(
+    i => parseInt(full.slice(i, i + 2), 16) / 255,
+  );
   const max = Math.max(r, g, b);
   const min = Math.min(r, g, b);
   if (max === min) return 0;
   const l = (max + min) / 2;
-  return (max - min) / (1 - Math.abs(2 * l - 1)) * 100;
+  return ((max - min) / (1 - Math.abs(2 * l - 1))) * 100;
 }
 
 describe('调色板', () => {
+  it('深色选中背景与卡片有明确色差，文字保持可读', () => {
+    for (const accent of Object.keys(ACCENTS) as Array<keyof typeof ACCENTS>) {
+      const themed = withAccent(darkPalette, 'dark', accent);
+      expect([accent, contrast(themed.selected, themed.card) >= 1.5]).toEqual([
+        accent,
+        true,
+      ]);
+      expect([accent, contrast(themed.text, themed.selected) >= 4.5]).toEqual([
+        accent,
+        true,
+      ]);
+      expect([
+        accent,
+        contrast(themed.text, themed.cardPressed) >= 4.5,
+      ]).toEqual([accent, true]);
+    }
+  });
   it('暗色 dock 跟随主题色染色，保持玻璃透明度；浅色不变', () => {
     const clay = withAccent(darkPalette, 'dark', 'clay');
     const blue = withAccent(darkPalette, 'dark', 'blue');
     expect(clay.dockGlass).not.toBe(darkPalette.dockGlass);
     expect(clay.dockGlass).not.toBe(blue.dockGlass);
     expect(clay.dockGlass).toMatch(/^rgba\(\d+,\d+,\d+,0\.68\)$/);
-    expect(withAccent(lightPalette, 'light', 'clay').dockGlass).toBe(lightPalette.dockGlass);
+    expect(withAccent(lightPalette, 'light', 'clay').dockGlass).toBe(
+      lightPalette.dockGlass,
+    );
   });
   it('深浅两套键集合完全一致', () => {
-    expect(Object.keys(darkPalette).sort()).toEqual(Object.keys(lightPalette).sort());
+    expect(Object.keys(darkPalette).sort()).toEqual(
+      Object.keys(lightPalette).sort(),
+    );
   });
 
   it('正文与次级文字在各自底色上达到 4.5:1', () => {
     for (const palette of [darkPalette, lightPalette]) {
       expect(contrast(palette.text, palette.bg)).toBeGreaterThanOrEqual(4.5);
-      expect(contrast(palette.textSecondary, palette.bg)).toBeGreaterThanOrEqual(4.5);
+      expect(
+        contrast(palette.textSecondary, palette.bg),
+      ).toBeGreaterThanOrEqual(4.5);
     }
   });
 
@@ -92,7 +117,10 @@ describe('调色板', () => {
     for (const palette of [darkPalette, lightPalette]) {
       for (const key of keys) {
         // 带上键名断言，失败时能直接看出是哪一档颜色
-        expect([key, contrast(palette[key], palette.codeBg) >= 3]).toEqual([key, true]);
+        expect([key, contrast(palette[key], palette.codeBg) >= 3]).toEqual([
+          key,
+          true,
+        ]);
       }
     }
   });
@@ -123,7 +151,9 @@ describe('主题色', () => {
 
   it('浅色版在浅底上可做正文与主按钮底色', () => {
     for (const accent of Object.values(ACCENTS)) {
-      expect(contrast(accent.light, lightPalette.bg)).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(accent.light, lightPalette.bg)).toBeGreaterThanOrEqual(
+        4.5,
+      );
     }
   });
 
@@ -190,8 +220,14 @@ describe('主题色', () => {
   it('深色按下态仍然明显（明暗方向叠得更重）', () => {
     for (const accent of Object.keys(ACCENTS) as (keyof typeof ACCENTS)[]) {
       const themed = withAccent(darkPalette, 'dark', accent);
-      expect([accent, channelGap(themed.cardPressed, themed.card) >= 15]).toEqual([accent, true]);
-      expect([accent, channelGap(themed.bgPressed, themed.bg) >= 15]).toEqual([accent, true]);
+      expect([
+        accent,
+        channelGap(themed.cardPressed, themed.card) >= 15,
+      ]).toEqual([accent, true]);
+      expect([accent, channelGap(themed.bgPressed, themed.bg) >= 15]).toEqual([
+        accent,
+        true,
+      ]);
     }
   });
 
@@ -203,13 +239,17 @@ describe('主题色', () => {
     expect(themed.card).not.toBe(darkPalette.card);
     // 深主色上必须给浅字，否则就是黑字压深紫
     expect(themed.primaryForeground).toBe('#faf9f7');
-    expect(contrast(themed.primaryForeground, themed.primary)).toBeGreaterThanOrEqual(4.5);
+    expect(
+      contrast(themed.primaryForeground, themed.primary),
+    ).toBeGreaterThanOrEqual(4.5);
   });
 
   it('浅色主色自动配深色前景，与当前主题无关', () => {
     // 深色主题下选一个浅黄：不能因为「现在是深色主题」就给它黑字
     const themed = withPrimary(darkPalette, 'dark', '#f5e6a8');
-    expect(contrast(themed.primaryForeground, themed.primary)).toBeGreaterThanOrEqual(4.5);
+    expect(
+      contrast(themed.primaryForeground, themed.primary),
+    ).toBeGreaterThanOrEqual(4.5);
     const light = withPrimary(lightPalette, 'light', '#f5e6a8');
     expect(light.primaryForeground).toBe(themed.primaryForeground);
   });

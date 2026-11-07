@@ -245,6 +245,7 @@ export function ProjectScreen({
 
       <View style={styles.searchBar}>
         <TextInput
+          underlineColorAndroid="transparent"
           testID="project-search"
           value={query}
           onChangeText={setQuery}

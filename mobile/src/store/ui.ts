@@ -8,9 +8,14 @@
 
 import { useEffect, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { resolvePrivateImageUri } from '../native/file-transfer';
 
 import { DEFAULT_ACCENT, type AccentName } from '../ui/palettes';
-import { DEFAULT_DISPLAY_SCALE, asDisplayScale, type DisplayScale } from '../ui/scale';
+import {
+  DEFAULT_DISPLAY_SCALE,
+  asDisplayScale,
+  type DisplayScale,
+} from '../ui/scale';
 import type { ThemeMode } from '../ui/ThemeProvider';
 
 /** 存储键。改键名等于让所有用户回到默认值，不要随手改。 */
@@ -52,11 +57,18 @@ export const UI_KEYS = {
    * 存档位字符串而不是倍数：以后调整三档的具体比例不必迁移旧数据。
    */
   displayScale: 'ui.displayScale',
+  chatBackground: 'ui.chatBackground',
+  chatBackgroundOpacity: 'ui.chatBackgroundOpacity',
+  userMarkdown: 'ui.userMarkdown',
 } as const;
 
 export interface UIState {
   themeMode: ThemeMode;
   accent: AccentName;
+  chatBackground: string | null;
+  /** Background opacity, 10%–50%; shared by the image and its header repaint. */
+  chatBackgroundOpacity: number;
+  userMarkdown: boolean;
   /** 精简动效：开启后页面切换不做位移与淡入 */
   motionReduced: boolean;
   /** 震动反馈；关闭后所有触觉反馈静默跳过 */
@@ -88,9 +100,20 @@ export interface UIState {
   ready: boolean;
 }
 
+export const DEFAULT_CHAT_BACKGROUND_OPACITY = 0.16;
+
+function normalizeBackgroundOpacity(value: number): number {
+  return Number.isFinite(value)
+    ? Math.max(10, Math.min(50, Math.round(value * 100))) / 100
+    : DEFAULT_CHAT_BACKGROUND_OPACITY;
+}
+
 const DEFAULT_STATE: UIState = {
   themeMode: 'follow',
   accent: DEFAULT_ACCENT,
+  chatBackground: null,
+  chatBackgroundOpacity: DEFAULT_CHAT_BACKGROUND_OPACITY,
+  userMarkdown: false,
   motionReduced: false,
   haptics: true,
   displayScale: DEFAULT_DISPLAY_SCALE,
@@ -123,11 +146,10 @@ function asAccent(value: string | null): AccentName {
     : DEFAULT_ACCENT;
 }
 
-/** 与 palettes 的键保持一致；这里单独列一遍是为了不把整个模块打进类型判定。 */
+/** Eight selectable presets; the retired green preset falls back to ink when restoring. */
 const ACCENT_SET: Record<string, true> = {
   ink: true,
   clay: true,
-  green: true,
   teal: true,
   blue: true,
   indigo: true,
@@ -160,10 +182,22 @@ export function loadUI(): Promise<void> {
         UI_KEYS.haptics,
         UI_KEYS.displayScale,
         UI_KEYS.drawerProjects,
+        UI_KEYS.chatBackground,
+        UI_KEYS.chatBackgroundOpacity,
+        UI_KEYS.userMarkdown,
       ]);
       state = {
         themeMode: asThemeMode(map[UI_KEYS.themeMode] ?? null),
         accent: asAccent(map[UI_KEYS.accent] ?? null),
+        chatBackground: resolvePrivateImageUri(
+          map[UI_KEYS.chatBackground] || null,
+        ),
+        chatBackgroundOpacity: normalizeBackgroundOpacity(
+          map[UI_KEYS.chatBackgroundOpacity]?.trim()
+            ? Number(map[UI_KEYS.chatBackgroundOpacity])
+            : DEFAULT_CHAT_BACKGROUND_OPACITY,
+        ),
+        userMarkdown: map[UI_KEYS.userMarkdown] === '1',
         motionReduced: map[UI_KEYS.motionReduced] === '1',
         // 只有明确写过的 '0' 才算关闭；读不到（首次启动）保持默认开
         haptics: map[UI_KEYS.haptics] !== '0',
@@ -201,11 +235,15 @@ function safeParse(raw: string | null | undefined): unknown {
   }
 }
 
-function parseCollapsed(raw: string | null | undefined): Record<string, boolean> {
+function parseCollapsed(
+  raw: string | null | undefined,
+): Record<string, boolean> {
   const parsed = safeParse(raw);
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
   const out: Record<string, boolean> = {};
-  for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+  for (const [key, value] of Object.entries(
+    parsed as Record<string, unknown>,
+  )) {
     if (typeof value === 'boolean') out[key] = value;
   }
   return out;
@@ -253,6 +291,25 @@ export function setAccent(accent: AccentName): void {
   if (state.accent === accent) return;
   state = { ...state, accent };
   persist(UI_KEYS.accent, accent);
+  emit();
+}
+
+export function setChatBackground(value: string | null): void {
+  state = { ...state, chatBackground: resolvePrivateImageUri(value) };
+  persist(UI_KEYS.chatBackground, value);
+  emit();
+}
+export function setUserMarkdown(value: boolean): void {
+  state = { ...state, userMarkdown: value };
+  persist(UI_KEYS.userMarkdown, value ? '1' : '0');
+  emit();
+}
+
+export function setChatBackgroundOpacity(value: number): void {
+  const opacity = normalizeBackgroundOpacity(value);
+  if (state.chatBackgroundOpacity === opacity) return;
+  state = { ...state, chatBackgroundOpacity: opacity };
+  persist(UI_KEYS.chatBackgroundOpacity, String(opacity));
   emit();
 }
 
@@ -325,7 +382,10 @@ export function setActiveMachineId(machineId: string | null): void {
  * 必须落盘：用户把「更早」展开之后，下次进来还应该看到展开的样子；
  * 只放内存的话每次冷启动都回到默认收起。
  */
-export function setSessionGroupCollapsed(kind: string, collapsed: boolean): void {
+export function setSessionGroupCollapsed(
+  kind: string,
+  collapsed: boolean,
+): void {
   if (state.sessionGroupsCollapsed[kind] === collapsed) return;
   state = {
     ...state,

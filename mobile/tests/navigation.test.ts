@@ -20,6 +20,7 @@ const EXISTING_ROUTES = new Set<Route['name']>([
   'chat',
   'workspace',
   'settings',
+  'settingsDetail',
   'models',
   'modelForm',
   'appearance',
@@ -117,7 +118,12 @@ describe('backRoute', () => {
 
   it('对话页按返回落到新建对话页，并带回刚才那个任务（T13）', () => {
     expect(
-      backRoute({ name: 'chat', sessionId: 's1', cwd: '/repo', title: '改个 bug' }),
+      backRoute({
+        name: 'chat',
+        sessionId: 's1',
+        cwd: '/repo',
+        title: '改个 bug',
+      }),
     ).toEqual({
       name: 'newTask',
       resume: { sessionId: 's1', cwd: '/repo', title: '改个 bug' },

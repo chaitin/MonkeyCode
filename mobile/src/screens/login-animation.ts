@@ -45,17 +45,6 @@ export const ENTRANCE_TOTAL_MS = Math.max(
 export const ENTRANCE_EASING = Easing.out(Easing.cubic);
 
 /**
- * 场景切换：list ↔ add。
- *
- * 淡出比淡入短，理由同入场动画：消失拖长了会显得卡。
- * 淡入要从 SCENE_IN_OFFSET 的位置往上走，幅度比入场动画（24）小，
- * 因为这时页面已经有了内容，动作过大像整页在跳。
- */
-export const SCENE_OUT_MS = 170;
-export const SCENE_IN_MS = 300;
-export const SCENE_IN_OFFSET = 16;
-
-/**
  * 键盘弹起时轮播与弹性间隔的收起时长。
  *
  * 比键盘自身的弹出动画（约 250ms）略长一点，让布局在键盘停稳后再落定；

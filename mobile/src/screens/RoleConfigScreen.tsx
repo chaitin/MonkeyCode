@@ -213,7 +213,7 @@ export function RoleConfigScreen({
     setSaving(true);
     try {
       await saveRoleConfig({ user, assistant });
-      showToast('角色配置已保存');
+      showToast('对话形象已保存');
       onDone();
     } finally {
       setSaving(false);
@@ -235,7 +235,7 @@ export function RoleConfigScreen({
 
   return (
     <SettingsPage
-      title="角色配置"
+      title="对话形象"
       onBack={onBack}
       backTestID="role-config-back"
       description="设置你和助手的头像与昵称，仅在这台手机上使用。"
@@ -244,7 +244,7 @@ export function RoleConfigScreen({
           <SettingsButton
             variant="secondary"
             testID="role-config-reset"
-            accessibilityLabel="恢复默认角色"
+            accessibilityLabel="恢复默认形象"
             disabled={saving}
             onPress={() => {
               reset().catch(() => undefined);
@@ -257,7 +257,7 @@ export function RoleConfigScreen({
           </SettingsButton>
           <SettingsButton
             testID="role-config-save"
-            accessibilityLabel="保存角色配置"
+            accessibilityLabel="保存对话形象"
             disabled={saving}
             onPress={() => {
               save().catch(() => undefined);

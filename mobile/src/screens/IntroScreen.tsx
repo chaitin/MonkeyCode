@@ -1,31 +1,19 @@
 /**
- * [INPUT]: 依赖主题 token、Icon、安全区与 auth/login-flow 的登录编排。
- * [OUTPUT]: 首次启动的功能介绍页：品牌区 + 三张卖点卡 + 扫码登录，
- *           以及「确认服务器 → 授权」的进行中与失败状态。
- * [POS]: 首启与未登录且无本地账号时共用的欢迎页；扫码为默认入口，地址登录作为长按后的备用流程。
- *        备用流程仍在本屏完成服务器确认和授权。
- * [PROTOCOL]:
- *   1. 登录编排与登录页共用 `beginServerLogin`，顺序（归一 → 探针 → 授权）
- *      只在那一处定义。两个入口各写一遍必然有一处漏掉探针。
- *   2. 成功才调 `onSignedIn`；失败留在本屏显示原因，地址还在输入框里，
- *      用户改一个字就能重试。
- *   3. 地址留空时退回 `DEFAULT_SERVER_URL`，与登录页的兜底一致。
+ * [INPUT]: Shared login orchestration, native server sheet, theme and safe areas.
+ * [OUTPUT]: The single welcome screen for first launch and an empty local account list.
+ * [POS]: Scan is the default; a long press always opens the shared server-address sheet.
+ * [PROTOCOL]: Address normalization, branding and authorization remain in beginServerLogin.
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  ActivityIndicator,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
-import { HapticPressable } from '../ui/HapticPressable';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { auth } from '../auth/session';
 import { ScanLoginButton } from '../components/ScanLoginButton';
+import { AuthWaitCard } from '../components/AuthWaitCard';
+import { openSheet } from '../store/sheets';
+import { ResourceLoading } from '../ui/settings/ResourceLoading';
 import type { PairPayload } from '../lib/qr-payload';
 import { SettingsScope } from '../ui/settings/controls';
 import { useSettingsFooterPadding } from '../ui/settings/SettingsPage';
@@ -47,8 +35,6 @@ export interface IntroScreenProps {
   /** 注入服务实例，默认用单例 */
   service?: AuthService;
   onPairing?(payload: PairPayload): void;
-  /** 账号入口复用欢迎页时，由账号页继续原有地址登录流程。 */
-  onManualLogin?(): void;
 }
 
 /** 本屏的登录阶段：只有这三档够用，细分状态交给 login-flow。 */
@@ -93,25 +79,29 @@ export function IntroScreen({
   onSignedIn,
   service = auth,
   onPairing,
-  onManualLogin,
 }: IntroScreenProps): React.JSX.Element {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
   const insets = useSafeAreaInsets();
   const footerPadding = useSettingsFooterPadding();
   const [server, setServer] = useState(DEFAULT_SERVER_URL);
-  const [manualLogin, setManualLogin] = useState(false);
   const [phase, setPhase] = useState<IntroPhase>('idle');
   const [message, setMessage] = useState('');
   /** 卸载后不再写 state：登录是长事务，用户可能中途离开 */
   const mounted = useRef(true);
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    mounted.current = true;
+    service
+      .lastServerUrl?.()
+      .then(saved => {
+        if (saved && mounted.current) setServer(saved);
+      })
+      .catch(() => undefined);
+    return () => {
       mounted.current = false;
-    },
-    [],
-  );
+    };
+  }, [service]);
 
   /**
    * 提交：确认服务器 → 授权 → 换票，全在本屏完成。
@@ -119,33 +109,48 @@ export function IntroScreen({
    * 不再「只收集地址然后跳登录页」：那会让用户在两屏各填一次地址，
    * 而第二屏看起来像第一屏没生效。
    */
-  const submit = useCallback(async (): Promise<void> => {
-    if (phase !== 'idle') return;
-    setMessage('');
-    setPhase('probing');
-    log.info('欢迎页发起登录', { serverUrl: server });
+  const submit = useCallback(
+    async (address: string): Promise<void> => {
+      if (phase !== 'idle') return;
+      setMessage('');
+      setServer(address);
+      setPhase('probing');
+      log.info('欢迎页发起登录', { serverUrl: address });
 
-    const session = await beginServerLogin(service, server, {
-      onProbing: () => setPhase('probing'),
-      onWaiting: () => setPhase('opening'),
-      onError: reason => {
-        if (!mounted.current) return;
-        setMessage(reason);
-        setPhase('idle');
-      },
-    });
+      const session = await beginServerLogin(service, address, {
+        onProbing: () => setPhase('probing'),
+        onWaiting: () => setPhase('opening'),
+        onError: reason => {
+          if (!mounted.current) return;
+          setMessage(reason);
+          setPhase('idle');
+        },
+      });
 
-    if (!session || !mounted.current) {
-      if (mounted.current) setPhase('idle');
-      return;
-    }
-    await saveServerUrl(session.serverUrl).catch(() => undefined);
-    if (!mounted.current) return;
-    setPhase('idle');
-    onSignedIn(session);
-  }, [onSignedIn, phase, server, service]);
+      if (!session || !mounted.current) {
+        if (mounted.current) setPhase('idle');
+        return;
+      }
+      await saveServerUrl(session.serverUrl).catch(() => undefined);
+      if (!mounted.current) return;
+      setPhase('idle');
+      onSignedIn(session);
+    },
+    [onSignedIn, phase, service],
+  );
 
   const busy = phase !== 'idle';
+  const openAddressSheet = useCallback(() => {
+    if (busy) return;
+    setMessage('');
+    openSheet({
+      kind: 'server',
+      serverUrl: server,
+      onSubmit: address => {
+        submit(address).catch(() => undefined);
+      },
+    });
+  }, [busy, server, submit]);
 
   return (
     <SettingsScope style={styles.screen}>
@@ -192,91 +197,38 @@ export function IntroScreen({
 
         <View style={styles.spacer} />
 
-        {manualLogin ? (
-          <>
-            {/* 服务器地址：只收集，不校验 */}
-            <View style={styles.serverCard}>
-              <Text style={styles.label}>服务器地址</Text>
-              <View style={styles.inputShell}>
-                <Icon name="server" size={16} color={theme.color.textFaint} />
-                <TextInput
-                  value={server}
-                  onChangeText={setServer}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  keyboardType="url"
-                  placeholder="https://work.chaitin.net"
-                  placeholderTextColor={theme.color.textFaint}
-                  style={styles.input}
-                  testID="intro-server-input"
-                  onSubmitEditing={() => {
-                    submit().catch(() => undefined);
-                  }}
-                  returnKeyType="done"
-                  editable={!busy}
-                />
-              </View>
-              <Text style={styles.hint}>
-                填你所在团队的服务器地址，只填域名也行，会自动补 https。
-              </Text>
-
-              {/*
-            登录失败的原因就写在输入框下面：地址还在框里，改一个字就能重试。
-            跳去另一屏再报错的话，用户得先想清楚自己刚才填的是什么。
-          */}
-              {message ? (
-                <Text style={styles.error} testID="intro-error">
-                  {message}
-                </Text>
-              ) : null}
-            </View>
-
-            <HapticPressable
-              accessibilityRole="button"
-              accessibilityLabel="继续登录"
-              accessibilityState={{ disabled: busy }}
-              testID="intro-continue"
-              disabled={busy}
-              onPress={() => {
-                submit().catch(() => undefined);
-              }}
-              style={({ pressed }) => [
-                styles.button,
-                busy && styles.buttonBusy,
-                pressed && styles.pressed,
-              ]}
+        <View style={styles.loginEntry}>
+          {message ? (
+            <Text
+              accessibilityRole="alert"
+              style={styles.error}
+              testID="intro-error"
             >
-              {phase === 'idle' ? (
-                <Text style={styles.buttonText}>继续登录</Text>
-              ) : (
-                <View style={styles.buttonRow}>
-                  <ActivityIndicator
-                    size="small"
-                    color={theme.color.primaryForeground}
-                  />
-                  <Text style={styles.buttonText}>
-                    {phase === 'probing' ? '正在确认服务器…' : '等待授权…'}
-                  </Text>
-                </View>
-              )}
-            </HapticPressable>
-          </>
-        ) : (
-          <View style={styles.loginEntry}>
-            <Text style={styles.hint}>
-              在电脑端打开手机登录二维码，扫描后确认配对。
+              {message}
             </Text>
-            <ScanLoginButton
-              testID="intro-scan-login"
-              onPairing={onPairing}
-              onManualLogin={() => {
-                setMessage('');
-                if (onManualLogin) onManualLogin();
-                else setManualLogin(true);
-              }}
+          ) : null}
+          {phase === 'opening' ? (
+            <AuthWaitCard
+              serverUrl={server}
+              onCancel={() => setPhase('idle')}
             />
-          </View>
-        )}
+          ) : null}
+          {phase === 'probing' ? (
+            <View style={styles.progress}>
+              <ResourceLoading small />
+              <Text style={styles.hint}>正在确认服务器…</Text>
+            </View>
+          ) : null}
+          <Text style={styles.hint}>
+            在电脑端打开手机登录二维码，扫描后确认配对。
+          </Text>
+          <ScanLoginButton
+            testID="intro-scan-login"
+            onPairing={onPairing}
+            onManualLogin={openAddressSheet}
+            disabled={busy}
+          />
+        </View>
       </ScrollView>
     </SettingsScope>
   );
@@ -336,63 +288,21 @@ const makeStyles = (theme: Theme) =>
     /** 内容不够一屏时把地址卡和按钮压到底部，够长时自然滚动 */
     spacer: { flexGrow: 1, minHeight: theme.space.xl },
     loginEntry: { gap: theme.space.md },
-    serverCard: {
-      padding: theme.space.md,
-      backgroundColor: theme.color.card,
-      borderRadius: theme.radius.card,
-    },
-    label: {
-      ...theme.typography.section,
-      color: theme.color.textSecondary,
-      marginBottom: theme.space.sm,
-    },
-    inputShell: {
+    progress: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: theme.space.sm,
-      height: 48,
-      paddingHorizontal: theme.space.gap,
-      borderRadius: theme.radius.lg,
-      backgroundColor: theme.color.bgPressed,
-      borderWidth: theme.hairline,
-      borderColor: theme.color.border,
-    },
-    input: {
-      flex: 1,
-      padding: 0,
-      ...theme.typography.inputSingleLine,
-      color: theme.color.text,
     },
     hint: {
       marginTop: theme.space.sm,
       ...theme.typography.description,
       color: theme.color.textMuted,
     },
-    button: {
-      marginTop: theme.space.gap,
-      height: 50,
-      borderRadius: theme.radius.lg,
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: theme.color.primary,
-    },
-    buttonBusy: { opacity: 0.72 },
-    /** 进行中：转圈 + 文案并排 */
-    buttonRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: theme.space.sm,
-    },
-    buttonText: {
-      ...theme.typography.label,
-      color: theme.color.primaryForeground,
-    },
     error: {
       marginTop: theme.space.sm,
       ...theme.typography.description,
       color: theme.color.danger,
     },
-    pressed: { opacity: 0.86 },
   });
 
 export default IntroScreen;

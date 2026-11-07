@@ -11,6 +11,7 @@ import {
 import { Popover } from 'heroui-native/popover';
 import { DrawerPanBoundary } from './ConversationDrawer';
 import { SearchField } from 'heroui-native/search-field';
+import { INPUT_FOCUS_CLASS_NAME } from '../ui/input-focus';
 import { useAppPortalHost } from '../ui/settings/controls';
 import { HapticPressable } from '../ui/HapticPressable';
 import { Icon } from '../ui/Icon';
@@ -74,11 +75,13 @@ export function DrawerTaskSearch({
               accessible={false}
             >
               <SearchField.Group style={styles.field}>
-                <SearchField.SearchIcon>
+                <SearchField.SearchIcon style={styles.searchIcon}>
                   <Icon name="search" size={16} color={theme.color.textMuted} />
                 </SearchField.SearchIcon>
                 <SearchField.Input
                   variant="secondary"
+                  underlineColorAndroid="transparent"
+                  className={INPUT_FOCUS_CLASS_NAME}
                   testID="drawer-task-search"
                   accessibilityLabel="按任务名称搜索"
                   placeholder="搜索任务名称"
@@ -172,6 +175,9 @@ const makeStyles = (theme: Theme) =>
       minHeight: 44,
       paddingLeft: 40,
       paddingRight: 44,
+      // HeroUI uses logical padding; Android prioritizes it over left/right.
+      paddingStart: 40,
+      paddingEnd: 44,
       paddingTop: 0,
       paddingBottom: 0,
       borderRadius: 14,
@@ -182,6 +188,15 @@ const makeStyles = (theme: Theme) =>
       // baseline. Let iOS center its natural font metrics for this single line.
       textAlignVertical: 'center',
       includeFontPadding: false,
+    },
+    searchIcon: {
+      position: 'absolute',
+      start: 14,
+      top: 0,
+      bottom: 0,
+      width: 16,
+      justifyContent: 'center',
+      zIndex: 10,
     },
     popup: {
       padding: 0,

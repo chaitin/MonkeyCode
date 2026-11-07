@@ -76,13 +76,16 @@ afterEach(async () => {
   delete NativeModules.MonkeyQrScanner;
 });
 
-it.each(['intro', 'empty', 'accounts'] as const)(
+it.each(['intro', 'empty', 'accounts', 'signedout'] as const)(
   '%s defaults to scan and delivers the validated payload without browser login',
   async kind => {
     const onPairing = jest.fn();
     const service = {
       ...baseService,
-      listAccounts: async () => (kind === 'accounts' ? [account] : []),
+      listAccounts: async () =>
+        kind === 'accounts' || kind === 'signedout'
+          ? [{ ...account, loggedIn: kind === 'accounts' }]
+          : [],
     };
     await mount(
       kind === 'intro' ? (
@@ -103,7 +106,7 @@ it.each(['intro', 'empty', 'accounts'] as const)(
     const id =
       kind === 'intro'
         ? 'intro-scan-login'
-        : kind === 'accounts'
+        : kind === 'accounts' || kind === 'signedout'
         ? 'login-server-display'
         : 'intro-scan-login';
     expect(button(id).props.delayLongPress).toBe(10_000);
@@ -131,12 +134,15 @@ it.each(['intro', 'empty', 'accounts'] as const)(
   },
 );
 
-it.each(['intro', 'empty', 'accounts'] as const)(
-  '%s long press opens the original address flow and release does not open camera',
+it.each(['intro', 'empty', 'accounts', 'signedout'] as const)(
+  '%s long press opens the shared server sheet and release does not open camera',
   async kind => {
     const service = {
       ...baseService,
-      listAccounts: async () => (kind === 'accounts' ? [account] : []),
+      listAccounts: async () =>
+        kind === 'accounts' || kind === 'signedout'
+          ? [{ ...account, loggedIn: kind === 'accounts' }]
+          : [],
     };
     await mount(
       kind === 'intro' ? (
@@ -152,7 +158,7 @@ it.each(['intro', 'empty', 'accounts'] as const)(
     const id =
       kind === 'intro'
         ? 'intro-scan-login'
-        : kind === 'accounts'
+        : kind === 'accounts' || kind === 'signedout'
         ? 'login-server-display'
         : 'intro-scan-login';
     const entry = button(id);
@@ -162,18 +168,28 @@ it.each(['intro', 'empty', 'accounts'] as const)(
     });
     expect(scan).not.toHaveBeenCalled();
     expect(
-      tree.root.findAll(
-        n =>
-          n.props.testID ===
-          (kind === 'intro' ? 'intro-server-input' : 'login-server-input'),
-      ).length,
+      tree.root.findAll(n => n.props.testID === 'login-server-input').length,
     ).toBeGreaterThan(0);
-    if (kind === 'accounts')
+    if (kind === 'accounts' || kind === 'signedout')
       expect(
         tree.root.findAllByProps({
           testID: `account-row-${account.accountKey}`,
         }).length,
       ).toBeGreaterThan(0);
+    expect(
+      tree.root.findAllByProps({ testID: 'add-server-sheet' }).length,
+    ).toBeGreaterThan(0);
+    expect(JSON.stringify(tree.toJSON())).not.toContain(
+      '填你所在团队的服务器地址',
+    );
+    await act(async () => button('add-server-close').props.onPress());
+    expect(
+      tree.root.findAllByProps({ testID: 'login-server-input' }),
+    ).toHaveLength(0);
+    if (kind === 'intro' || kind === 'empty') {
+      expect(tree.root.findAllByType(IntroScreen)).toHaveLength(1);
+      expect(JSON.stringify(tree.toJSON())).toContain('危险操作，先问你一句');
+    }
   },
 );
 

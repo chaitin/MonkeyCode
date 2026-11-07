@@ -8,7 +8,9 @@
  */
 
 import React, { useCallback, useMemo } from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
+import { ResourceLoading } from '../ui/settings/ResourceLoading';
+import { showToast } from '../ui/toast';
 import {
   SettingsPressable,
   SettingsButton,
@@ -32,7 +34,11 @@ import { useStyles, useTheme } from '../ui/ThemeProvider';
  * 分组只说了「他人分享」，不写名字还得点进去才知道是谁的。
  */
 export function modelSummary(model: RemoteModel): string {
-  const parts = [`${formatContext(model.contextWindow)} 上下文`, '工具调用'];
+  const parts = [
+    model.modelId,
+    `${formatContext(model.contextWindow)} 上下文`,
+    '工具调用',
+  ].filter(Boolean);
   if (model.supportsVision) parts.push('图片');
   if (!model.mine && model.ownership === 'user' && model.ownerName) {
     parts.push(`分享自 ${model.ownerName}`);
@@ -67,11 +73,20 @@ export function ModelScreen({
 }: ModelScreenProps): React.JSX.Element {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
-  const { models, loading, ready, error, reload } = useModelCatalog();
+  const {
+    models,
+    loading,
+    ready,
+    error,
+    reload,
+    refresh: manualRefresh,
+  } = useModelCatalog();
 
   const refresh = useCallback(() => {
-    reload().catch(() => undefined);
-  }, [reload]);
+    (manualRefresh ?? reload)().catch(issue =>
+      showToast(issue instanceof Error ? issue.message : '刷新失败，请重试'),
+    );
+  }, [manualRefresh, reload]);
 
   const showEmpty = ready && models.length === 0;
 
@@ -92,9 +107,11 @@ export function ModelScreen({
 
   return (
     <SettingsPage
-      title="模型配置"
+      title="模型"
       onBack={onBack}
       backTestID="models-back"
+      onRefresh={manualRefresh ?? reload}
+      refreshing={loading}
       description="管理个人模型，或使用团队共享的模型。"
       footer={
         <SettingsButton
@@ -111,11 +128,10 @@ export function ModelScreen({
         </SettingsButton>
       }
     >
-      {models.length === 0 && !ready ? (
+      {models.length === 0 && (loading || !ready) ? (
         <SettingsSection label="可用模型" testID="models-section-list">
           <View style={styles.loadingBox} testID="models-loading">
-            <ActivityIndicator color={theme.color.textMuted} />
-            <Text style={styles.emptyHint}>正在读取模型目录…</Text>
+            <ResourceLoading />
           </View>
         </SettingsSection>
       ) : showEmpty ? (

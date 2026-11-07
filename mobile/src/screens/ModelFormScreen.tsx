@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 store/models 的 saveModel/removeModel/loadUserModel 与 src/api/models 的校验。
  * [OUTPUT]: 新增/编辑个人模型表单：名称、上游型号、协议、地址、密钥、Token 能力。
- * [POS]: 模型配置页的下钻页；保存即写服务端，不经过设备。
+ * [POS]: 模型页的下钻页；保存直连服务端，连接测试由选中的执行设备代理。
  * [PROTOCOL]: 新建 POST /api/v1/models，修改 PUT /api/v1/models/{id}，
  *             删除 DELETE /api/v1/models/{id}；api_key 修改时留空表示保留。
  */
@@ -9,21 +9,19 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, StyleSheet, Text, View } from 'react-native';
 import {
-  SettingsPressable,
   SettingsInput,
-  SettingsInputGroup,
   SettingsControlField,
   SettingsField,
   SettingsButton,
   SettingsStepSlider,
+  SettingsSelect,
 } from '../ui/settings/controls';
 
 import {
   CHAT_PROTOCOL_ORDER,
   OUTPUT_PRESETS,
-  kToTokens,
+  CONTEXT_PRESETS,
   resolveEndpoint,
-  tokensToK,
   validateModelDraftIssue,
   type ChatProtocol,
   type ModelDraft,
@@ -36,13 +34,16 @@ import { loadUserModel, removeModel, saveModel } from '../store/models';
 import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 import { showToast } from '../ui/toast';
+import { requestSettings, type ModelTestResult } from '../api/settings';
+import { useUI } from '../store/ui';
 
 /** token 数 → 档位文字：8000 → 「8K」，6000 → 「6K」。换算与上下文输入共用一套。 */
 function kOf(tokens: string | number): string {
   const value = Number(tokens);
   if (!Number.isFinite(value) || value <= 0) return '0';
-  const k = tokensToK(value);
-  return k ? `${k}K` : '0';
+  if (value >= 1_000_000 && value % 1_000_000 === 0)
+    return `${value / 1_000_000}M`;
+  return `${value / 1000}K`;
 }
 
 /** 协议的中文名；服务端只接受这三个值。 */
@@ -74,32 +75,54 @@ export function ModelFormScreen({
   const [protocol, setProtocol] = useState<ChatProtocol>('anthropic');
   const [baseUrl, setBaseUrl] = useState('');
   const [apiKey, setApiKey] = useState('');
-  /*
-    上下文按 K 输入：界面存的是「千」的字符串，提交时才乘回 1000。
-    存 token 原值会让输入框里出现 200000 这种六位数，改一次要数零。
-  */
-  const [contextK, setContextK] = useState('200');
-  /** 最大输出选档位（单位 token）；值是 token 数，不是 K。默认 8K，是档位里最小的一档 */
-  const [maxOutput, setMaxOutput] = useState('8000');
-  /** 编辑旧模型时原值不在档位里，单独记住它，保证不改就原样提交 */
-  const [presetExtra, setPresetExtra] = useState<number | null>(null);
+  // Keep exact saved token counts until the user explicitly selects a preset.
+  const [contextWindow, setContextWindow] = useState(192_000);
+  const [maxOutput, setMaxOutput] = useState(8_000);
   const [supportsVision, setSupportsVision] = useState(false);
-
-  /**
-   * 滑块可选的档位（token 数）。
-   *
-   * 旧值不在标准档里时把它插进来并保持升序：滑块不能停在两档之间，
-   * 不插这一档的话打开编辑页就会把原值悄悄改成最近的档位。
-   */
-  const outputSteps = useMemo(() => {
-    const base = OUTPUT_PRESETS.map(k => k * 1000);
-    if (presetExtra === null) return base;
-    return [...base, presetExtra].sort((a, b) => a - b);
-  }, [presetExtra]);
+  const contextSteps = CONTEXT_PRESETS.map(k => k * 1000);
+  const outputSteps = OUTPUT_PRESETS.map(k => k * 1000);
 
   const [loading, setLoading] = useState(Boolean(modelId));
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const { activeMachineId } = useUI();
+  const [probing, setProbing] = useState(false);
+  const [probeResult, setProbeResult] = useState<string | null>(null);
+  const probe = async () => {
+    if (probing) return;
+    if (!activeMachineId) {
+      setProbeResult('请先选择在线执行设备');
+      return;
+    }
+    if ((!modelId || apiKey.trim()) && (!baseUrl.trim() || !apiKey.trim())) {
+      setProbeResult('请填写上游地址与密钥');
+      return;
+    }
+    setProbing(true);
+    setProbeResult(null);
+    try {
+      const input = {
+        protocol,
+        base_url: baseUrl.trim(),
+        api_key: apiKey.trim(),
+      };
+      const result = await requestSettings<ModelTestResult>(
+        activeMachineId,
+        '_monkeyai/config/models/test',
+        modelId && !apiKey.trim()
+          ? { id: modelId }
+          : { ...input, model_id: upstream.trim() },
+        true,
+      );
+      setProbeResult(
+        result.ok ? '连接成功' : result.message || result.reason || '连接失败',
+      );
+    } catch (e) {
+      setProbeResult(e instanceof Error ? e.message : '请求失败');
+    } finally {
+      setProbing(false);
+    }
+  };
 
   /** 编辑时回填：目录里没有 model_id 与密钥状态，必须读一次详情。 */
   useEffect(() => {
@@ -113,16 +136,8 @@ export function ModelFormScreen({
         setUpstream(model.modelId);
         setProtocol(model.protocol);
         setBaseUrl(model.baseUrl);
-        setContextK(tokensToK(model.contextWindow));
-        /*
-          原输出值不在档位里（例如 6000）时插一项「当前」，默认选它：
-          用户只是想改个名字，不该被迫把输出限制也改掉。
-        */
-        const preset = OUTPUT_PRESETS.includes(
-          (model.maxOutputTokens / 1000) as (typeof OUTPUT_PRESETS)[number],
-        );
-        setMaxOutput(String(model.maxOutputTokens));
-        setPresetExtra(preset ? null : model.maxOutputTokens);
+        setContextWindow(model.contextWindow);
+        setMaxOutput(model.maxOutputTokens);
         setSupportsVision(model.supportsVision);
       })
       .catch(error => {
@@ -146,8 +161,8 @@ export function ModelFormScreen({
       protocol,
       baseUrl: baseUrl.trim(),
       apiKey: apiKey.trim(),
-      contextWindow: kToTokens(contextK),
-      maxOutputTokens: Number(maxOutput),
+      contextWindow,
+      maxOutputTokens: maxOutput,
       supportsVision,
     }),
     [
@@ -156,7 +171,7 @@ export function ModelFormScreen({
       protocol,
       baseUrl,
       apiKey,
-      contextK,
+      contextWindow,
       maxOutput,
       supportsVision,
     ],
@@ -307,40 +322,21 @@ export function ModelFormScreen({
                 />
               </Field>
               <Field label="协议">
-                <View style={styles.segments}>
-                  {CHAT_PROTOCOL_ORDER.map(item => {
-                    const active = item === protocol;
-                    return (
-                      <SettingsPressable
-                        key={item}
-                        testID={`model-form-protocol-${item}`}
-                        accessibilityRole="button"
-                        accessibilityState={{ selected: active }}
-                        onPress={() => setProtocol(item)}
-                        style={({ pressed }) => [
-                          styles.segment,
-                          active && styles.segmentActive,
-                          pressed && styles.pressed,
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.segmentText,
-                            active && styles.segmentTextActive,
-                          ]}
-                          numberOfLines={1}
-                        >
-                          {PROTOCOL_LABELS[item]}
-                        </Text>
-                      </SettingsPressable>
-                    );
-                  })}
-                </View>
+                <SettingsSelect<ChatProtocol>
+                  testID="model-form-protocol"
+                  label="协议"
+                  value={protocol}
+                  options={CHAT_PROTOCOL_ORDER.map(value => ({
+                    value,
+                    label: PROTOCOL_LABELS[value],
+                  }))}
+                  onChange={setProtocol}
+                />
               </Field>
             </View>
           </SettingsSection>
 
-          <SettingsSection label="接入" padded testID="model-form-access">
+          <SettingsSection label="接入配置" padded testID="model-form-access">
             <View style={styles.stack}>
               <Field
                 label="上游地址"
@@ -377,9 +373,27 @@ export function ModelFormScreen({
                 />
               </Field>
             </View>
+            <View style={styles.probeActions}>
+              <SettingsButton
+                testID="model-form-test-connection"
+                variant="secondary"
+                disabled={probing || saving || deleting}
+                onPress={() => probe()}
+                style={styles.probeButton}
+              >
+                <SettingsButton.Label>
+                  {probing ? '测试中…' : '测试连接'}
+                </SettingsButton.Label>
+              </SettingsButton>
+            </View>
+            {probeResult ? (
+              <Text accessibilityRole="alert" style={styles.hintText}>
+                {probeResult}
+              </Text>
+            ) : null}
           </SettingsSection>
 
-          <SettingsSection label="能力" padded testID="model-form-capacity">
+          <SettingsSection label="模型能力" padded testID="model-form-capacity">
             <View style={styles.stack}>
               <Field
                 label="上下文窗口"
@@ -387,54 +401,42 @@ export function ModelFormScreen({
                   issue?.field === 'contextWindow' ? issue.message : undefined
                 }
               >
-                <SettingsInputGroup>
-                  <SettingsInputGroup.Input
+                <View style={styles.sliderBlock}>
+                  <SettingsStepSlider
                     testID="model-form-context"
-                    value={contextK}
-                    onChangeText={setContextK}
-                    keyboardType="decimal-pad"
-                    placeholder="200"
-                    placeholderTextColor={theme.color.textFaint}
-                    style={styles.input}
+                    label="上下文窗口"
+                    logarithmic
+                    steps={contextSteps}
+                    value={contextWindow}
+                    onChange={index => setContextWindow(contextSteps[index])}
+                    formatStep={kOf}
                   />
-                  <SettingsInputGroup.Suffix
-                    isDecorative
-                    style={{ paddingHorizontal: theme.space.gap }}
-                  >
-                    <Text style={styles.unit}>K</Text>
-                  </SettingsInputGroup.Suffix>
-                </SettingsInputGroup>
+                  {!contextSteps.includes(contextWindow) ? (
+                    <Text style={styles.sliderNote}>
+                      当前 {kOf(contextWindow)} 不在预设档位中，调整前保留原值。
+                    </Text>
+                  ) : null}
+                </View>
               </Field>
               <Field
                 label="最大输出"
-                hint={`相当于 ${maxOutput} Token`}
                 error={
                   issue?.field === 'maxOutputTokens' ? issue.message : undefined
                 }
               >
-                {/*
-                    只留滑块，不再铺一排档位按钮。
-
-                    档位是离散的（8K ~ 1000K 共 8 档），拖动时吸附到最近一档；
-                    下面那排 8K/16K/… 按钮在窄屏上占掉三行，
-                    而滑块本身已经能停到每一档，点按钮只是重复同一件事。
-
-                    旧模型的输出值不在档位里时（例如 6000），仍把这一档插进来：
-                    滑块不能表示「档位之间」的位置，插一档才能既不丢原值、
-                    又让人看得出当前不在标准档上。
-                  */}
                 <View style={styles.sliderBlock}>
                   <SettingsStepSlider
                     testID="model-form-output"
+                    label="最大输出 Token"
+                    logarithmic
                     steps={outputSteps}
-                    value={Number(maxOutput)}
-                    onChange={index => setMaxOutput(String(outputSteps[index]))}
+                    value={maxOutput}
+                    onChange={index => setMaxOutput(outputSteps[index])}
                     formatStep={kOf}
                   />
-                  {presetExtra !== null ? (
+                  {!outputSteps.includes(maxOutput) ? (
                     <Text style={styles.sliderNote}>
-                      当前 {kOf(presetExtra)}{' '}
-                      不在常用档位上，可继续保留或选一个标准档
+                      当前 {kOf(maxOutput)} 不在预设档位中，调整前保留原值。
                     </Text>
                   ) : null}
                 </View>
@@ -528,6 +530,12 @@ function Field({
 
 const makeStyles = (theme: Theme) =>
   StyleSheet.create({
+    probeButton: { flex: 1 },
+    probeActions: {
+      flexDirection: 'row',
+      gap: theme.space.sm,
+      marginTop: theme.space.md,
+    },
     screen: { flex: 1, backgroundColor: theme.color.bg },
     body: { paddingTop: theme.space.sm },
 
@@ -590,26 +598,6 @@ const makeStyles = (theme: Theme) =>
       ...theme.typography.description,
       color: theme.color.danger,
     },
-    /** 带单位的输入：框体仍是一整条，单位贴在右端，不单独占一行 */
-    unitInput: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      borderRadius: theme.radius.md,
-      borderWidth: theme.hairline,
-      borderColor: theme.color.border,
-      backgroundColor: theme.color.bgSubtle,
-      paddingRight: theme.space.gap,
-    },
-    inputGrow: {
-      flex: 1,
-      minWidth: 0,
-      borderWidth: 0,
-      backgroundColor: 'transparent',
-    },
-    unit: {
-      ...theme.typography.caption,
-      color: theme.color.textMuted,
-    },
     /** 滑块区：滑块 + 档位标签 + 旧值提示，三段之间留 8 */
     sliderBlock: { gap: theme.space.sm },
     sliderNote: {
@@ -617,30 +605,10 @@ const makeStyles = (theme: Theme) =>
       color: theme.color.textFaint,
     },
 
-    segments: { gap: 8 },
-    segment: {
-      minHeight: 48,
-      borderRadius: theme.radius.sm,
-      alignItems: 'center',
-      justifyContent: 'center',
-      paddingHorizontal: 14,
-      borderWidth: 1,
-      borderColor: theme.color.border,
-    },
-    segmentActive: {
-      backgroundColor: theme.color.selected,
-      borderColor: theme.color.primary,
-    },
-    segmentText: {
-      ...theme.typography.label,
-      color: theme.color.textMuted,
-    },
-    segmentTextActive: {
-      color: theme.color.text,
-      ...theme.typography.emphasis,
-    },
-
     switchRow: {
+      paddingHorizontal: 0,
+      paddingLeft: 0,
+      paddingRight: 0,
       flexDirection: 'row',
       alignItems: 'center',
       gap: theme.space.gap,

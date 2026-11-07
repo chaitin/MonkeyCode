@@ -24,6 +24,8 @@ export function routeIdentity(route: Route): string {
   if (route.name === 'pairing') return `pairing:${route.payload.pairingId}`;
   if (route.name === 'modelForm')
     return `${route.name}:${route.modelId ?? 'new'}`;
+  if (route.name === 'settingsDetail')
+    return `${route.name}:${route.page}:${route.resourceId ?? 'list'}`;
   // 弹层按种类区分：从模型弹层直接换成设备弹层时不该复用同一个 screen
   if (route.name === 'sheet') return `${route.name}:${sheetKind(route)}`;
   return route.name;

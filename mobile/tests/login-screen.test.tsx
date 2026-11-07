@@ -12,6 +12,9 @@ jest.mock(
   () => require('react-native-safe-area-context/jest/mock').default,
 );
 
+import { ServerSheetHost } from './helpers/ServerSheetHost';
+import { resetSheetsForTests } from '../src/store/sheets';
+beforeEach(resetSheetsForTests);
 import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
 
@@ -97,7 +100,9 @@ async function render(
   let tree: ReactTestRenderer.ReactTestRenderer | null = null;
   await ReactTestRenderer.act(async () => {
     tree = ReactTestRenderer.create(
-      <LoginScreen service={service} onSignedIn={onSignedIn} />,
+      <ServerSheetHost>
+        <LoginScreen service={service} onSignedIn={onSignedIn} />
+      </ServerSheetHost>,
     );
   });
   const result = tree as unknown as ReactTestRenderer.ReactTestRenderer;
@@ -128,11 +133,12 @@ async function pressLogin(
 }
 
 describe('LoginScreen', () => {
-  it('idle 状态显示「登录服务器」、地址输入与继续登录', async () => {
+  it('无账号时复用欢迎页，长按在共用 sheet 输入地址', async () => {
     const tree = await render(fakeService(async () => SESSION));
     const all = texts(tree);
 
-    expect(all).toContain('登录服务器');
+    expect(all).toContain('MonkeyAI');
+    expect(all).toContain('添加服务器');
     expect(all.join('')).toContain('继续登录');
     // 服务器地址现在在输入框的 value 上，不再是展示文本
     const input = tree.root.find(
@@ -185,7 +191,7 @@ describe('LoginScreen', () => {
       tree.root.findAllByProps({ testID: 'auth-wait-cancel' }).length,
     ).toBeGreaterThan(0);
 
-    // 取消只收起等待卡片，回到服务器表单；浏览器里的授权不受影响
+    // 取消收起等待卡片，留在引导页；地址仍可通过长按打开 sheet
     const cancel = tree.root.find(
       node =>
         node.props.testID === 'auth-wait-cancel' &&
@@ -195,8 +201,9 @@ describe('LoginScreen', () => {
       cancel.props.onPress();
     });
     expect(
-      tree.root.findAllByProps({ testID: 'login-server-input' }).length,
-    ).toBeGreaterThan(0);
+      tree.root.findAllByProps({ testID: 'login-server-input' }),
+    ).toHaveLength(0);
+    expect(texts(tree).join('|')).toContain('MonkeyAI');
 
     await ReactTestRenderer.act(async () => {
       resolveSignIn(SESSION);
@@ -218,7 +225,7 @@ describe('LoginScreen', () => {
     // 「请重新登录」，再把按钮改成「重试」是重复信息。
     expect(all).toContain('请重新登录');
     expect(
-      tree.root.findAllByProps({ testID: 'login-error' }).length,
+      tree.root.findAllByProps({ testID: 'intro-error' }).length,
     ).toBeGreaterThan(0);
   });
 

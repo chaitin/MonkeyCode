@@ -657,6 +657,7 @@ function TerminalPane({
         {controlling ? (
           <>
             <TextInput
+              underlineColorAndroid="transparent"
               testID="workspace-terminal-input"
               value={input}
               onChangeText={setInput}

@@ -23,6 +23,7 @@ const ALL_ROUTES = [
   'chat',
   'workspace',
   'settings',
+  'settingsDetail',
   'models',
   'modelForm',
   'appearance',

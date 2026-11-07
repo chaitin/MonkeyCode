@@ -72,6 +72,12 @@ export interface WebAuthSheetRequest {
 }
 
 export type SheetRequest =
+  | {
+      kind: 'settings-choices';
+      title: string;
+      options: { id: string; label: string; subtitle?: string }[];
+      onSelect(id: string): void;
+    }
   | ModelSheetRequest
   | DeviceSheetRequest
   | ServerSheetRequest

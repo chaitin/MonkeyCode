@@ -32,6 +32,7 @@ import { InputGroup } from 'heroui-native/input-group';
 import { ListGroup } from 'heroui-native/list-group';
 import { Switch } from 'heroui-native/switch';
 import { Slider } from 'heroui-native/slider';
+import { Select } from 'heroui-native/select';
 import type { StepSliderProps } from '../../components/StepSlider';
 import { HeroUINativeProviderRaw } from 'heroui-native/provider-raw';
 import { PortalHost } from 'heroui-native/portal';
@@ -41,6 +42,7 @@ import { haptic, type HapticKind } from '../../lib/haptics';
 import { HapticPressable } from '../HapticPressable';
 import { useMotionReduced } from '../motion';
 import { useTheme } from '../ThemeProvider';
+import { INPUT_FOCUS_CLASS_NAME } from '../input-focus';
 
 /** Expand shorthand properties so library CSS edge/corner defaults cannot win. */
 function explicitStyle(style: StyleProp<ViewStyle>): StyleProp<ViewStyle> {
@@ -71,6 +73,99 @@ export function useAppPortalHost(): string | undefined {
   return useContext(AppPortalHostContext);
 }
 
+/** A dropdown anchored to the field, using the current native page's portal host. */
+export function SettingsSelect<T extends string>({
+  value,
+  options,
+  onChange,
+  label,
+  testID,
+}: {
+  value: T;
+  options: { value: T; label: string }[];
+  onChange(value: T): void;
+  label: string;
+  testID: string;
+}) {
+  const hostName = useAppPortalHost();
+  const theme = useTheme();
+  const overlayColor =
+    theme.mode === 'dark' ? 'rgba(0,0,0,0.32)' : 'rgba(0,0,0,0.12)';
+  return (
+    <Select
+      testID={testID}
+      value={options.find(option => option.value === value)}
+      onValueChange={option => {
+        if (!option) return;
+        const selected = options.find(item => item.value === option.value);
+        if (selected) onChange(selected.value);
+      }}
+    >
+      <Select.Trigger
+        accessibilityLabel={label}
+        style={[
+          styles.selectTrigger,
+          {
+            minHeight: 48 * theme.scale,
+            borderRadius: theme.radius.md,
+            backgroundColor: theme.color.bgSubtle,
+          },
+        ]}
+      >
+        <Select.Value
+          placeholder={`选择${label}`}
+          style={{
+            ...theme.typography.inputSingleLine,
+            color: theme.color.text,
+          }}
+        />
+        <Select.TriggerIndicator />
+      </Select.Trigger>
+      <Select.Portal hostName={hostName} disableFullWindowOverlay>
+        <Select.Overlay
+          style={[
+            StyleSheet.absoluteFillObject,
+            {
+              backgroundColor: overlayColor,
+            },
+          ]}
+        />
+        <Select.Content
+          presentation="popover"
+          width="trigger"
+          placement="bottom"
+          align="start"
+          style={{
+            ...styles.selectContent,
+            backgroundColor:
+              theme.mode === 'dark'
+                ? theme.color.cardPressed
+                : theme.color.card,
+            borderRadius: theme.radius.lg,
+            borderColor: theme.color.textFaint,
+          }}
+        >
+          {options.map(option => (
+            <Select.Item
+              key={option.value}
+              value={option.value}
+              label={option.label}
+            >
+              <Select.ItemLabel
+                style={{
+                  ...theme.typography.listTitle,
+                  color: theme.color.text,
+                }}
+              />
+              <Select.ItemIndicator />
+            </Select.Item>
+          ))}
+        </Select.Content>
+      </Select.Portal>
+    </Select>
+  );
+}
+
 /** Native pages and drawer Modals need their own overlay host and theme scope. */
 export function SettingsScope({ children, style, ...props }: ViewProps) {
   const portalHost = useId();
@@ -91,7 +186,8 @@ export function SettingsScope({ children, style, ...props }: ViewProps) {
       '--muted': theme.color.textMuted,
       '--accent': theme.color.primary,
       '--accent-foreground': theme.color.primaryForeground,
-      '--default': theme.color.bgPressed,
+      '--default':
+        theme.mode === 'dark' ? theme.color.cardPressed : theme.color.bgPressed,
       '--default-foreground': theme.color.text,
       '--field-background': theme.color.bgSubtle,
       '--focus': theme.color.primary,
@@ -271,6 +367,7 @@ function SettingsInputRender(
   return (
     <InputComponent
       variant="secondary"
+      underlineColorAndroid="transparent"
       ref={setInputRef}
       nativeID={props.nativeID ?? field?.inputID}
       accessibilityLabel={props.accessibilityLabel ?? field?.label}
@@ -279,8 +376,8 @@ function SettingsInputRender(
       background={embedded ? null : undefined}
       className={
         embedded
-          ? 'ios:outline-0 ios:focus:outline-0 ios:focus:outline-transparent android:border-0 android:focus:border-0 shadow-none'
-          : undefined
+          ? `${INPUT_FOCUS_CLASS_NAME} ios:outline-0 android:border-0 android:focus:border-0 shadow-none`
+          : INPUT_FOCUS_CLASS_NAME
       }
       style={explicitStyle([
         styles.input,
@@ -597,6 +694,15 @@ export function SettingsControlField({
 }
 
 const styles = StyleSheet.create({
+  selectTrigger: { borderWidth: 0 },
+  selectContent: {
+    borderWidth: StyleSheet.hairlineWidth,
+    shadowColor: '#000',
+    shadowOpacity: 0.24,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 12,
+  },
   // Overlays must cover fixed headers as well as scrollable page content.
   portalLayer: { ...StyleSheet.absoluteFillObject, zIndex: 1000 },
   cardBody: { flexGrow: 0, flexShrink: 0 },
@@ -649,7 +755,9 @@ export function SettingsStepSlider({
   formatStep = String,
   disabled,
   testID,
-}: StepSliderProps) {
+  label = '数值',
+  logarithmic = false,
+}: StepSliderProps & { label?: string; logarithmic?: boolean }) {
   const theme = useTheme();
   const index = steps.reduce(
     (best, step, next) =>
@@ -659,6 +767,13 @@ export function SettingsStepSlider({
     0,
   );
   const last = Math.max(0, steps.length - 1);
+  const positions = logarithmic
+    ? steps.map(stepValue => Math.log2(Math.max(1, stepValue)))
+    : steps.map((_, stepIndex) => stepIndex);
+  const firstPosition = positions[0] ?? 0;
+  const span = Math.max(0.001, (positions[last] ?? 0) - firstPosition);
+  const positionAt = (stepIndex: number) =>
+    (((positions[stepIndex] ?? firstPosition) - firstPosition) / span) * 1000;
   return (
     <View testID={testID}>
       <Text
@@ -671,22 +786,29 @@ export function SettingsStepSlider({
         {formatStep(value)}
       </Text>
       <Slider
-        value={index}
+        value={positionAt(index)}
         minValue={0}
-        maxValue={Math.max(1, last)}
+        maxValue={1000}
         step={1}
         isDisabled={disabled || last === 0}
-        onChange={next =>
-          onChange(
-            Math.min(last, Math.round(Array.isArray(next) ? next[0] : next)),
-          )
-        }
+        onChange={next => {
+          const position = Array.isArray(next) ? next[0] : next;
+          const nearest = steps.reduce(
+            (best, _, stepIndex) =>
+              Math.abs(positionAt(stepIndex) - position) <
+              Math.abs(positionAt(best) - position)
+                ? stepIndex
+                : best,
+            0,
+          );
+          onChange(nearest);
+        }}
       >
         <Slider.Track>
           <Slider.Fill />
           <Slider.Thumb
             accessibilityRole="adjustable"
-            accessibilityLabel="最大输出 Token"
+            accessibilityLabel={label}
             accessibilityValue={{
               min: steps[0] ?? 0,
               max: steps[last] ?? 0,

@@ -38,6 +38,39 @@ import {
   useSheetRequest,
 } from '../src/store/sheets';
 beforeEach(resetSheetsForTests);
+test.each([
+  { managing: true, loggedIn: true },
+  { managing: false, loggedIn: false },
+])(
+  '账号列表 managing=$managing / loggedIn=$loggedIn 统一长按服务器输入',
+  async ({ managing, loggedIn }) => {
+    const tree = await settle(
+      await render(
+        <LoginScreen
+          managing={managing}
+          onBack={() => {}}
+          service={fakeService({
+            accounts: [account({ isCurrent: true, loggedIn })],
+          })}
+        />,
+      ),
+    );
+    expect(tree.root.findAllByProps({ testID: 'accounts-back' })).toHaveLength(
+      0,
+    );
+    const button = tappable(tree, 'login-server-display');
+    expect(button.props.delayLongPress).toBe(10_000);
+    await ReactTestRenderer.act(async () => button.props.onLongPress());
+    const request = sheetRequest();
+    expect(request?.kind).toBe('server');
+    if (request?.kind === 'server')
+      expect(typeof request.onSubmit).toBe('function');
+    expect(
+      tree.root.findAllByProps({ testID: 'add-server-close' }).length,
+    ).toBeGreaterThan(0);
+    await ReactTestRenderer.act(async () => tree.unmount());
+  },
+);
 function LoginTestHost({ children }: { children: React.ReactNode }) {
   const request = useSheetRequest();
   return (
@@ -299,6 +332,28 @@ describe('账号列表', () => {
     expect(switchTo).toHaveBeenCalledWith(target.accountKey);
     expect(onSignedIn).toHaveBeenCalledWith(SESSION);
   });
+  it('已保存账号切换使用独立回调，不重复触发登录成功提示', async () => {
+    const onSignedIn = jest.fn();
+    const onSwitched = jest.fn();
+    const target = account();
+    const tree = await settle(
+      await render(
+        <LoginScreen
+          service={fakeService({
+            accounts: [target],
+            switchTo: async () => SESSION,
+          })}
+          onSignedIn={onSignedIn}
+          onSwitched={onSwitched}
+        />,
+      ),
+    );
+    await ReactTestRenderer.act(async () =>
+      tappable(tree, `account-row-${target.accountKey}`).props.onPress(),
+    );
+    expect(onSwitched).toHaveBeenCalledWith(SESSION);
+    expect(onSignedIn).not.toHaveBeenCalled();
+  });
 
   it('switchTo 返回 null 时提示需要重新登录，不回调', async () => {
     const onSignedIn = jest.fn();
@@ -389,7 +444,7 @@ describe('服务地址编辑', () => {
     return String(input.props.value ?? '');
   }
 
-  it('无账号时输入框常驻，主按钮是「继续登录」', async () => {
+  it('无账号时长按打开共用服务器 sheet，底层保留欢迎页', async () => {
     const tree = await settle(
       await render(<LoginScreen service={fakeService()} />),
     );
@@ -602,7 +657,7 @@ describe('新账号登录', () => {
     }
   });
 
-  it('managing 模式沿用选择账号标题，并可返回原对话', async () => {
+  it('managing 模式沿用选择账号标题，不显示返回按钮', async () => {
     const onBack = jest.fn();
     const tree = await settle(
       await render(
@@ -618,10 +673,10 @@ describe('新账号登录', () => {
       '同一台手机可以登录多台服务器，任务会跟着所选账号走。',
     );
     expect(texts(tree).join('')).not.toContain('管理已登录的账号');
-    await ReactTestRenderer.act(async () =>
-      tappable(tree, 'accounts-back').props.onPress(),
+    expect(tree.root.findAllByProps({ testID: 'accounts-back' })).toHaveLength(
+      0,
     );
-    expect(onBack).toHaveBeenCalledTimes(1);
+    expect(onBack).not.toHaveBeenCalled();
   });
 
   it('managing 模式点当前账号即离开账号管理', async () => {
@@ -659,7 +714,7 @@ describe('新账号登录', () => {
 });
 
 describe('账号分组', () => {
-  it('组头显示 host 与账号数，行内保留删除入口', async () => {
+  it('组头显示团队名、host 与账号数，行内保留删除入口', async () => {
     const first = account({ accountKey: 'a', userName: '林哲' });
     const second = account({
       accountKey: 'b',
@@ -674,6 +729,7 @@ describe('账号分组', () => {
 
     const all = texts(tree).join('');
     expect(all).toContain('115.159.57.250');
+    expect(all).toContain('测试团队 (115.159.57.250)');
     expect(all).toContain('2 个账号');
     expect(all).toContain('删除');
     expect(tappable(tree, `account-remove-${first.accountKey}`)).toBeTruthy();

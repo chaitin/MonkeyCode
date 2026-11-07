@@ -44,6 +44,10 @@ import {
 import { ChatScreen } from './src/screens/ChatScreen';
 import { ChatStatusSheet } from './src/components/ChatStatusSheet';
 import { SettingsScreen } from './src/screens/SettingsScreen';
+import {
+  SettingsDetailScreen,
+  type SettingsDetailPage,
+} from './src/screens/SettingsDetailScreen';
 import { LoginScreen } from './src/screens/LoginScreen';
 import { IntroScreen } from './src/screens/IntroScreen';
 import { PairingScreen } from './src/screens/PairingScreen';
@@ -69,6 +73,7 @@ import {
   type DeviceEntryState,
 } from './src/lib/device-entry';
 import { setModelSource } from './src/store/models';
+import { useResourceRecovery } from './src/store/resource-recovery';
 import { tabScrollY } from './src/ui/home-scroll';
 import { createNewProject } from './src/store/projects';
 import {
@@ -86,6 +91,7 @@ import { TaskSidebar } from './src/components/TaskSidebar';
 import { ConversationDrawer } from './src/components/ConversationDrawer';
 import { DeviceSheet } from './src/components/DeviceSheet';
 import { ServerSheet } from './src/components/ServerSheet';
+import { SettingsChoicesSheet } from './src/components/SettingsChoicesSheet';
 import { ModelSheet } from './src/components/ModelSheet';
 import { WebAuthSheet } from './src/components/WebAuthSheet';
 import { InAppToast } from './src/components/InAppToast';
@@ -110,6 +116,7 @@ import {
   systemStatusBarProps,
 } from './src/ui/system-bars';
 import { showToast } from './src/ui/toast';
+import { showAccountNotice } from './src/lib/account-notice';
 import { RouteNavigator } from './src/ui/RouteNavigator';
 import { harmonyNativeNavigation } from './src/ui/harmony-native-navigation';
 import type { AuthSession } from './src/types';
@@ -167,6 +174,7 @@ export type Route =
     }
   | { name: 'workspace'; sessionId: string; cwd: string; title?: string }
   | { name: 'settings' }
+  | { name: 'settingsDetail'; page: SettingsDetailPage; resourceId?: string }
   | { name: 'models' }
   | { name: 'modelForm'; modelId?: string }
   | { name: 'appearance' }
@@ -230,6 +238,10 @@ export function backRoute(route: Route): Route | null {
     case 'appearance':
     case 'roleConfig':
       return { name: 'settings' };
+    case 'settingsDetail':
+      return route.resourceId
+        ? { name: 'settingsDetail', page: route.page }
+        : { name: 'settings' };
     case 'modelForm':
       return { name: 'models' };
     case 'settings':
@@ -844,6 +856,12 @@ function AppShell({
     }
   }, [currentMachineId, activeMachineId, setActiveMachineId]);
 
+  useResourceRecovery(
+    session ? `${session.serverUrl}\n${session.userId}` : null,
+    currentMachineId ?? null,
+    connectable.some(device => device.machineId === currentMachineId),
+  );
+
   // 换设备等于换一份项目列表：旧设备选中的项目 id 在新设备上没有意义
   useEffect(() => {
     setActiveProject(null);
@@ -860,6 +878,7 @@ function AppShell({
   const onSignedIn = useCallback(
     (next: AuthSession) => {
       log.info('登录成功，进入任务列表', { userId: next.userId });
+      showAccountNotice(next, 'login').catch(() => undefined);
       setSession(next);
       wireSources(next);
       setIntroSeen(true);
@@ -871,6 +890,7 @@ function AppShell({
   const onAccountSwitched = useCallback(
     (next: AuthSession) => {
       log.info('账号菜单切换成功', { userId: next.userId });
+      showAccountNotice(next, 'switch').catch(() => undefined);
       setSession(next);
       wireSources(next);
       setRoute({ name: 'tasks' });
@@ -1071,6 +1091,7 @@ function AppShell({
         return (
           <LoginScreen
             managing={Boolean(session)}
+            onSwitched={onAccountSwitched}
             onBack={
               session
                 ? () => setRoute(backRoute(r) ?? { name: 'tasks' })
@@ -1285,11 +1306,26 @@ function AppShell({
         if (!session) return null;
         return (
           <SettingsScreen
+            session={session}
+            machineId={currentMachineId ?? null}
             onBack={() => setRoute(settingsOrigin.current)}
-            onSignOut={signOut}
             onOpenAppearance={() => setRoute({ name: 'appearance' })}
             onOpenModels={() => setRoute({ name: 'models' })}
             onOpenRoleConfig={() => setRoute({ name: 'roleConfig' })}
+            onOpenPage={page => setRoute({ name: 'settingsDetail', page })}
+          />
+        );
+
+      case 'settingsDetail':
+        return (
+          <SettingsDetailScreen
+            page={r.page}
+            resourceId={r.resourceId}
+            machineId={currentMachineId ?? null}
+            onBack={() => setRoute(backRoute(r) ?? { name: 'settings' })}
+            onOpen={(page, resourceId) =>
+              setRoute({ name: 'settingsDetail', page, resourceId })
+            }
           />
         );
 
@@ -1356,6 +1392,8 @@ function AppShell({
             }}
             onClose={dismissSheet}
           />
+        ) : shownSheet?.kind === 'settings-choices' ? (
+          <SettingsChoicesSheet request={shownSheet} onClose={dismissSheet} />
         ) : shownSheet?.kind === 'model' ? (
           <ModelSheet
             current={shownSheet.current}

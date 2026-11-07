@@ -382,6 +382,7 @@ export function ProjectsManageScreen({
               {renaming ? (
                 <View style={styles.renameBox}>
                   <TextInput
+                    underlineColorAndroid="transparent"
                     testID="manage-rename-input"
                     value={draftName}
                     onChangeText={setDraftName}

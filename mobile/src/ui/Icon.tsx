@@ -19,6 +19,7 @@ import Circle from 'lucide-react-native/icons/circle';
 import CircleDot from 'lucide-react-native/icons/circle-dot';
 import Code from 'lucide-react-native/icons/code';
 import Copy from 'lucide-react-native/icons/copy';
+import Database from 'lucide-react-native/icons/database';
 import Download from 'lucide-react-native/icons/download';
 import Ellipsis from 'lucide-react-native/icons/ellipsis';
 import File from 'lucide-react-native/icons/file';
@@ -31,10 +32,17 @@ import Bot from 'lucide-react-native/icons/bot';
 import Layers from 'lucide-react-native/icons/layers';
 import Link from 'lucide-react-native/icons/link';
 import ImageIcon from 'lucide-react-native/icons/image';
+import Info from 'lucide-react-native/icons/info';
 import List from 'lucide-react-native/icons/list';
 import LogOut from 'lucide-react-native/icons/log-out';
+import MessagesSquare from 'lucide-react-native/icons/messages-square';
+import Network from 'lucide-react-native/icons/network';
+import Palette from 'lucide-react-native/icons/palette';
 import Pencil from 'lucide-react-native/icons/pencil';
 import Plus from 'lucide-react-native/icons/plus';
+import Pointer from 'lucide-react-native/icons/pointer';
+import Puzzle from 'lucide-react-native/icons/puzzle';
+import RefreshCw from 'lucide-react-native/icons/refresh-cw';
 import RotateCw from 'lucide-react-native/icons/rotate-cw';
 import ScanQrCode from 'lucide-react-native/icons/scan-qr-code';
 import Search from 'lucide-react-native/icons/search';
@@ -68,6 +76,7 @@ const ICONS = {
   close: X,
   code: Code,
   copy: Copy,
+  database: Database,
   disc: CircleDot,
   dot: Circle,
   download: Download,
@@ -77,13 +86,20 @@ const ICONS = {
   'folder-open': FolderOpen,
   globe: Globe,
   image: ImageIcon,
+  info: Info,
   layers: Layers,
   link: Link,
   list: List,
   logout: LogOut,
   more: Ellipsis,
+  'messages-square': MessagesSquare,
+  network: Network,
+  palette: Palette,
   pencil: Pencil,
   plus: Plus,
+  pointer: Pointer,
+  puzzle: Puzzle,
+  refresh: RefreshCw,
   retry: RotateCw,
   'scan-qr-code': ScanQrCode,
   search: Search,

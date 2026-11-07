@@ -298,6 +298,7 @@ export function DirectoryScreen({
         <View style={styles.pathBox}>
           <Icon name="folder" size={13} color={theme.color.textMuted} />
           <TextInput
+            underlineColorAndroid="transparent"
             testID="directory-path"
             value={pathInput}
             onChangeText={setPathInput}

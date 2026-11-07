@@ -24,6 +24,7 @@ export const ROUTE_DEPTH: Record<string, number> = {
   tasks: 1,
   // 设置从主页面推进，项目仍与主对话平级。
   settings: 2,
+  settingsDetail: 3,
   projects: 1,
   projectsManage: 2,
   // 已有对话与空白新建共用主页面，任务选择只更新内容。
@@ -64,6 +65,7 @@ export function isAccountManagementRoute(route: Route): boolean {
   return route.name === 'accounts' && route.returnTo !== undefined;
 }
 export function routeDepth(route: Route): number {
+  if (route.name === 'settingsDetail') return route.resourceId ? 4 : 3;
   if (route.name === 'pairing') return routeDepth(route.returnTo) + 1;
   return isAccountManagementRoute(route)
     ? ROUTE_DEPTH.tasks + 1
@@ -73,6 +75,7 @@ export function routeDepth(route: Route): number {
 export function isSettingsRoute(route: Route): boolean {
   return [
     'settings',
+    'settingsDetail',
     'models',
     'modelForm',
     'appearance',

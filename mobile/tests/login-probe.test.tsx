@@ -18,6 +18,9 @@ jest.mock('../src/api/branding', () => ({
   readBranding: (...args: unknown[]) => mockReadBranding(...args),
 }));
 
+import { ServerSheetHost } from './helpers/ServerSheetHost';
+import { resetSheetsForTests } from '../src/store/sheets';
+beforeEach(resetSheetsForTests);
 import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
 
@@ -58,7 +61,11 @@ async function mount(
 ): Promise<ReactTestRenderer.ReactTestRenderer> {
   let tree: ReactTestRenderer.ReactTestRenderer;
   await ReactTestRenderer.act(async () => {
-    tree = ReactTestRenderer.create(<LoginScreen service={service} />);
+    tree = ReactTestRenderer.create(
+      <ServerSheetHost>
+        <LoginScreen service={service} />
+      </ServerSheetHost>,
+    );
     await Promise.resolve();
     await Promise.resolve();
   });

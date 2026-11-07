@@ -480,9 +480,7 @@ export function withPrimary(
       ? pressOn(mix(palette.bg, primary, 0.12))
       : pressOn('#ffffff'),
     // 选中态要跟「按下」分开：按下是中性明暗变化，选中有主色
-    selected: dark
-      ? mix(palette.bg, primary, 0.15)
-      : mix('#ffffff', primary, 0.1),
+    selected: dark ? mix(card, primary, 0.32) : mix('#ffffff', primary, 0.14),
     // 深色浮层：浅色主题下也从近黑起算，只带一点主色，保证内部白字可读
     overlay: mix(dark ? palette.bg : '#1c1b19', primary, dark ? 0.1 : 0.12),
     chipBg: mix(dark ? palette.card : '#ffffff', palette.text, 0.06),

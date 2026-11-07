@@ -6,7 +6,9 @@ import { Icon } from '../Icon';
 import { useStyles, useTheme } from '../ThemeProvider';
 import type { Theme } from '../theme';
 import { useBottomBarInset } from '../keyboard';
-import { SettingsPressable, SettingsScope } from './controls';
+import { SettingsButton, SettingsPressable, SettingsScope } from './controls';
+import { ResourceLoading } from './ResourceLoading';
+import { showToast } from '../toast';
 
 /** Bottom actions share one gap above the system navigation area. */
 export function useSettingsFooterPadding(): number {
@@ -18,10 +20,14 @@ export function SettingsHeader({
   title,
   onBack,
   backTestID,
+  onRefresh,
+  refreshing,
 }: {
   title: string;
   onBack(): void;
   backTestID: string;
+  onRefresh?: () => Promise<void>;
+  refreshing?: boolean;
 }) {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
@@ -41,7 +47,31 @@ export function SettingsHeader({
         <Text numberOfLines={1} style={styles.title}>
           {title}
         </Text>
-        <View style={styles.balance} />
+        {onRefresh ? (
+          <SettingsButton
+            variant="ghost"
+            isIconOnly
+            disabled={refreshing}
+            accessibilityLabel="刷新资源"
+            testID="resources-refresh"
+            onPress={() =>
+              onRefresh().catch(error =>
+                showToast(
+                  error instanceof Error ? error.message : '刷新失败，请重试',
+                ),
+              )
+            }
+            style={styles.back}
+          >
+            {refreshing ? (
+              <ResourceLoading small />
+            ) : (
+              <Icon name="retry" size={20} color={theme.color.textMuted} />
+            )}
+          </SettingsButton>
+        ) : (
+          <View style={styles.balance} />
+        )}
       </View>
     </View>
   );
@@ -53,29 +83,44 @@ export function SettingsPage({
   backTestID,
   description,
   footer,
+  onRefresh,
+  refreshing,
   children,
+  insetContent = true,
 }: {
   title: string;
   onBack(): void;
   backTestID: string;
   description?: string;
   footer?: React.ReactNode;
+  onRefresh?: () => Promise<void>;
+  refreshing?: boolean;
   children: React.ReactNode;
+  /** Authentication pages reuse the layout while keeping their original margins. */
+  insetContent?: boolean;
 }) {
+  const theme = useTheme();
   const styles = useStyles(makeStyles);
   const insets = useSafeAreaInsets();
   const footerPadding = useSettingsFooterPadding();
   const contentBottom = footer ? 28 : insets.bottom + 28;
+  const contentInset = insetContent ? 8 * theme.scale : 0;
   return (
     <SettingsScope style={styles.page}>
-      <SettingsHeader title={title} onBack={onBack} backTestID={backTestID} />
+      <SettingsHeader
+        title={title}
+        onBack={onBack}
+        backTestID={backTestID}
+        onRefresh={onRefresh}
+        refreshing={refreshing}
+      />
       <ScrollView
         style={styles.scroll}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         contentContainerStyle={[
           styles.content,
-          { paddingBottom: contentBottom },
+          { paddingBottom: contentBottom, paddingHorizontal: contentInset },
         ]}
       >
         {description ? (
@@ -87,7 +132,10 @@ export function SettingsPage({
         <View
           style={[
             styles.footer,
-            { paddingBottom: footerPadding },
+            {
+              paddingBottom: footerPadding,
+              paddingHorizontal: theme.gutter + contentInset,
+            },
           ]}
         >
           {footer}

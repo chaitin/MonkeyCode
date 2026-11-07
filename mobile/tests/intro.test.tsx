@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 react-test-renderer、IntroScreen 与 mock 的登录编排。
- * [OUTPUT]: 验证品牌、三张卖点卡、服务器输入，以及「本屏自己发起登录」的三种状态。
+ * [OUTPUT]: 验证品牌、三张卖点卡、共用服务器 sheet，以及登录进行中与失败状态。
  * [POS]: 功能介绍页回归；重点是地址只填一次——填完就地确认服务器并弹授权页。
  * [PROTOCOL]: 视觉对照原型 7323bc6f；登录顺序由 src/auth/login-flow 统一定义。
  */
@@ -19,6 +19,9 @@ jest.mock('../src/auth/login-flow', () => ({
   beginServerLogin: (...args: unknown[]) => mockBeginLogin(...args),
 }));
 
+import { ServerSheetHost } from './helpers/ServerSheetHost';
+import { resetSheetsForTests } from '../src/store/sheets';
+beforeEach(resetSheetsForTests);
 import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
 
@@ -60,10 +63,12 @@ async function render(
   let tree!: ReactTestRenderer.ReactTestRenderer;
   await ReactTestRenderer.act(async () => {
     tree = ReactTestRenderer.create(
-      <IntroScreen onSignedIn={onSignedIn} service={service} />,
+      <ServerSheetHost>
+        <IntroScreen onSignedIn={onSignedIn} service={service} />
+      </ServerSheetHost>,
     );
   });
-  // These cases exercise the retained address flow, reached by the private gesture.
+  // Address entry is only rendered by the shared sheet after the long press.
   await ReactTestRenderer.act(async () => {
     tree.root
       .find(
@@ -79,7 +84,7 @@ async function render(
 function input(tree: ReactTestRenderer.ReactTestRenderer) {
   return tree.root.find(
     node =>
-      node.props.testID === 'intro-server-input' &&
+      node.props.testID === 'login-server-input' &&
       typeof node.props.onChangeText === 'function',
   );
 }
@@ -87,7 +92,7 @@ function input(tree: ReactTestRenderer.ReactTestRenderer) {
 function continueButton(tree: ReactTestRenderer.ReactTestRenderer) {
   return tree.root.find(
     node =>
-      node.props.testID === 'intro-continue' &&
+      node.props.testID === 'login-submit' &&
       typeof node.props.onPress === 'function',
   );
 }
@@ -136,12 +141,13 @@ describe('IntroScreen 文案与结构', () => {
     }
   });
 
-  it('服务器地址有标签、自动补协议说明，并预填默认地址', async () => {
+  it('服务器地址只在共用 sheet 中输入，并预填默认地址', async () => {
     const tree = await render();
     const all = texts(tree).join('|');
 
     expect(all).toContain('服务器地址');
-    expect(all).toContain(
+    expect(all).toContain('添加服务器');
+    expect(all).not.toContain(
       '填你所在团队的服务器地址，只填域名也行，会自动补 https。',
     );
     // 预填默认地址：首次安装的用户多数直接用团队的默认服务器
@@ -163,10 +169,10 @@ describe('IntroScreen 自己发起登录', () => {
     });
     await tapContinue(tree);
 
-    // 编排交给 login-flow，地址原样传过去（归一也在那边做，只做一次）
+    // ServerSheet 先归一地址，再交给共享 login-flow 编排
     expect(mockBeginLogin).toHaveBeenCalledWith(
       service,
-      'relay.example.com',
+      'https://relay.example.com',
       expect.objectContaining({
         onProbing: expect.any(Function),
         onWaiting: expect.any(Function),
@@ -194,7 +200,16 @@ describe('IntroScreen 自己发起登录', () => {
     expect(onSignedIn).not.toHaveBeenCalled();
     expect(texts(tree).join('|')).toContain('连不上这台服务器');
     // 输入值没被清掉，改一个字就能重试
-    expect(input(tree).props.value).toBe('10.0.0.1');
+    await ReactTestRenderer.act(async () => {
+      tree.root
+        .find(
+          n =>
+            n.props.testID === 'intro-scan-login' &&
+            typeof n.props.onLongPress === 'function',
+        )
+        .props.onLongPress();
+    });
+    expect(input(tree).props.value).toBe('https://10.0.0.1');
   });
 
   it('确认服务器期间按钮不可点，避免重复发起', async () => {
@@ -213,7 +228,16 @@ describe('IntroScreen 自己发起登录', () => {
       await Promise.resolve();
     });
 
-    expect(continueButton(tree).props.disabled).toBe(true);
+    expect(
+      tree.root.find(
+        n =>
+          n.props.testID === 'intro-scan-login' &&
+          typeof n.props.onLongPress === 'function',
+      ).props.disabled,
+    ).toBe(true);
+    expect(
+      tree.root.findAllByProps({ testID: 'add-server-sheet' }),
+    ).toHaveLength(0);
     expect(texts(tree).join('|')).toContain('正在确认服务器');
 
     await ReactTestRenderer.act(async () => {

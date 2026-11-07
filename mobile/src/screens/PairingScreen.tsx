@@ -222,6 +222,7 @@ export function PairingScreen({
   const teamName = team?.serverUrl === payload.serverUrl ? team.name : '';
   return (
     <SettingsPage
+      insetContent={false}
       title="扫码登录"
       onBack={cancel}
       backTestID="pairing-back"

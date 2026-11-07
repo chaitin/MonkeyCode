@@ -1,225 +1,184 @@
-/**
- * [INPUT]: 依赖 AppearanceScreen 的文案映射、store/ui 的内存快照与 AsyncStorage。
- * [OUTPUT]: 覆盖外观文案、主题色切换后的偏好快照、精简动效开关。
- * [POS]: P8 外观页的回归；只测状态与映射，不测样式细节。
- * [PROTOCOL]: 断言 store 快照（uiSnapshot），不直接读渲染出的颜色，
- *             这样主题实现调整时不会误报。本文件是 .ts，不用 JSX。
- */
-
-// 页面用 useSafeAreaInsets 自己排版；测试里没有 SafeAreaProvider，用官方 mock
 jest.mock(
   'react-native-safe-area-context',
   () => require('react-native-safe-area-context/jest/mock').default,
 );
-
-// 偏好写盘走 AsyncStorage；用包内自带的 jest 实现，避免碰原生模块
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest'),
 );
-
 import React from 'react';
-import ReactTestRenderer from 'react-test-renderer';
-import { Platform, StyleSheet } from 'react-native';
-
+import ReactTestRenderer, { act } from 'react-test-renderer';
+import { Image, NativeModules, Platform, StyleSheet, Text } from 'react-native';
 import {
-  ACCENT_ORDER,
   AppearanceScreen,
+  ACCENT_ORDER,
   appearanceSummary,
   themeModeLabel,
 } from '../src/screens/AppearanceScreen';
-import { resetUIForTests, uiSnapshot } from '../src/store/ui';
+import {
+  resetUIForTests,
+  uiSnapshot,
+  setAccent,
+  setChatBackground,
+  setChatBackgroundOpacity,
+  UI_KEYS,
+  setUserMarkdown,
+  loadUI,
+} from '../src/store/ui';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Slider } from 'heroui-native/slider';
+import {
+  ConversationBackground,
+  useConversationBackground,
+} from '../src/components/ConversationBackground';
 
-const noop = (): void => undefined;
-
-async function mount(
-  node: React.ReactElement,
-): Promise<ReactTestRenderer.ReactTestRenderer> {
-  let tree!: ReactTestRenderer.ReactTestRenderer;
-  await ReactTestRenderer.act(async () => {
-    tree = ReactTestRenderer.create(node);
-  });
-  return tree;
-}
-
-/**
- * 取带 testID 的宿主节点。
- *
- * Pressable / Switch 的 testID 会透传到内部节点，findAll 可能返回多个；
- * 这里按「有对应回调」挑出真正可操作的那个。
- */
-function control(
-  tree: ReactTestRenderer.ReactTestRenderer,
-  testID: string,
-  prop: 'onPress' | 'onValueChange',
-): ReactTestRenderer.ReactTestInstance {
-  const node = tree.root.findAll(
-    item =>
-      item.props.testID === testID && typeof item.props[prop] === 'function',
-  )[0];
-  if (!node) throw new Error(`找不到可操作节点 ${testID}`);
-  return node;
-}
-
-beforeEach(() => {
-  jest.replaceProperty(Platform, 'OS', 'android');
+beforeEach(async () => {
+  await AsyncStorage.clear();
   resetUIForTests();
 });
-
-afterEach(() => {
-  jest.restoreAllMocks();
+test('appearance label helpers preserve the existing names', () => {
+  expect(themeModeLabel('follow')).toBe('跟随系统');
+  expect(appearanceSummary('dark', 'ink')).toBe('深色 · 墨色');
 });
-
-describe('外观文案', () => {
-  it('三种模式各有中文名', () => {
-    expect(themeModeLabel('follow')).toBe('跟随系统');
-    expect(themeModeLabel('light')).toBe('浅色');
-    expect(themeModeLabel('dark')).toBe('深色');
-  });
-
-  it('设置页摘要由模式与主题色名拼成', () => {
-    expect(appearanceSummary('dark', 'ink')).toBe('深色 · 墨色');
-    expect(appearanceSummary('follow', 'clay')).toBe('跟随系统 · 陶土');
-    expect(appearanceSummary('light', 'blue')).toBe('浅色 · 蓝');
-  });
-
-  it('主题色预设仍是九个，换调色板时这条会先红', () => {
-    expect(ACCENT_ORDER).toHaveLength(9);
-  });
-});
-
-describe('AppearanceScreen', () => {
-  it('iOS 隐藏震动反馈开关并保留精简动效', async () => {
-    jest.replaceProperty(Platform, 'OS', 'ios');
-    const tree = await mount(React.createElement(AppearanceScreen, { onBack: noop }));
-    expect(tree.root.findAllByProps({ testID: 'appearance-haptics' })).toHaveLength(0);
-    expect(tree.root.findAllByProps({ accessibilityLabel: '震动反馈' })).toHaveLength(0);
-    expect(control(tree, 'appearance-motion-reduced', 'onValueChange')).toBeDefined();
-  });
-
-  it('首次渲染与切换后，只有选中项绘制边框，未选中不依赖透明描边', async () => {
-    const tree = await mount(React.createElement(AppearanceScreen, { onBack: noop }));
-    const style = (id: string) => StyleSheet.flatten(tree.root.findByProps({ testID: id }).props.style);
-    const ring = (key: string) => style(`appearance-accent-ring-${key}`);
-    expect(ring('ink').borderWidth).toBe(1.5);
-    for (const key of ACCENT_ORDER.filter(accent => accent !== 'ink')) {
-      expect(ring(key).borderWidth).toBe(0);
-    }
-    const before = style('appearance-mode-frame-light');
-    expect(before.borderWidth).toBe(0);
-    await ReactTestRenderer.act(async () => {
-      control(tree, 'appearance-accent-blue', 'onPress').props.onPress();
-      control(tree, 'appearance-mode-light', 'onPress').props.onPress();
-    });
-    expect(ring('ink').borderWidth).toBe(0);
-    expect(ring('blue').borderWidth).toBe(1.5);
-    expect(ring('ink').width).toBe(ring('blue').width);
-    const after = style('appearance-mode-frame-light');
-    expect(after.borderWidth).toBe(1.5);
-    expect(before.borderWidth + before.padding).toBe(after.borderWidth + after.padding);
-    expect(style('appearance-mode-frame-follow').borderWidth).toBe(0);
-    await ReactTestRenderer.act(async () => tree.unmount());
-  });
-  it('显示比例默认标准档，点小/大写入偏好', async () => {
-    const tree = await mount(React.createElement(AppearanceScreen, { onBack: noop }));
-    expect(uiSnapshot().displayScale).toBe('standard');
-    // 三档只显示名称，不再展示百分比
-    const labels = tree.root
-      .findAll(node => typeof node.props.children === 'string')
-      .map(node => node.props.children as string);
-    expect(labels).toEqual(expect.arrayContaining(['小', '标准', '大']));
-    expect(labels.some(text => text.endsWith('%'))).toBe(false);
-
-    await ReactTestRenderer.act(async () => {
-      control(tree, 'appearance-scale-compact', 'onPress').props.onPress();
-    });
-    expect(uiSnapshot().displayScale).toBe('compact');
-
-    await ReactTestRenderer.act(async () => {
-      control(tree, 'appearance-scale-large', 'onPress').props.onPress();
-    });
-    expect(uiSnapshot().displayScale).toBe('large');
-    await ReactTestRenderer.act(async () => tree.unmount());
-  });
-
-  it('点主题色写入偏好，ui 快照换成新对象', async () => {
-    const tree = await mount(
-      React.createElement(AppearanceScreen, { onBack: noop }),
+test('appearance uses HeroUI buttons to persist mode, and has no theme-style or interaction switches', async () => {
+  let tree!: ReactTestRenderer.ReactTestRenderer;
+  await act(async () => {
+    tree = ReactTestRenderer.create(
+      React.createElement(AppearanceScreen, { onBack() {} }),
     );
-    const before = uiSnapshot();
-    expect(before.accent).toBe('ink');
-
-    await ReactTestRenderer.act(async () => {
-      control(tree, 'appearance-accent-blue', 'onPress').props.onPress();
-    });
-
-    // 快照必须是新对象，否则 useUI 的订阅者不会重渲染
-    expect(uiSnapshot()).not.toBe(before);
-    expect(uiSnapshot().accent).toBe('blue');
   });
-
-  it('点外观模式写入偏好', async () => {
-    const tree = await mount(
-      React.createElement(AppearanceScreen, { onBack: noop }),
-    );
-    expect(uiSnapshot().themeMode).toBe('follow');
-
-    await ReactTestRenderer.act(async () => {
-      control(tree, 'appearance-mode-dark', 'onPress').props.onPress();
-    });
-
-    expect(uiSnapshot().themeMode).toBe('dark');
-  });
-
-  it('精简动效开关写入偏好', async () => {
-    const tree = await mount(
-      React.createElement(AppearanceScreen, { onBack: noop }),
-    );
-    expect(uiSnapshot().motionReduced).toBe(false);
-
-    await ReactTestRenderer.act(async () => {
-      control(
-        tree,
-        'appearance-motion-reduced',
-        'onValueChange',
-      ).props.onValueChange(true);
-    });
-
-    expect(uiSnapshot().motionReduced).toBe(true);
-  });
-
-  it.each(['android', 'harmony'])('%s 震动反馈开关写入偏好，和精简动效同属「细节」', async platform => {
-    jest.replaceProperty(Platform, 'OS', platform as typeof Platform.OS);
-    const tree = await mount(
-      React.createElement(AppearanceScreen, { onBack: noop }),
-    );
-    expect(uiSnapshot().haptics).toBe(true);
-
-    const detail = tree.root.findAll(
-      node => node.props.testID === 'appearance-section-detail',
-    )[0];
-    expect(detail).toBeDefined();
-    // 开关挂在「细节」分组里，不是另起一页
+  const button = tree.root.findAll(
+    n =>
+      n.props.testID === 'appearance-mode-light' &&
+      typeof n.props.onPress === 'function',
+  )[0];
+  await act(async () => button.props.onPress());
+  expect(uiSnapshot().themeMode).toBe('light');
+  const labels = tree.root.findAllByType(Text).map(n => n.props.children);
+  expect(labels).toContain('自定义背景');
+  expect(labels).not.toContain('主题风格');
+  expect(labels).not.toContain('精简动效');
+  expect(labels).not.toContain('自定义主题色');
+  expect(ACCENT_ORDER).toHaveLength(8);
+  for (const key of ACCENT_ORDER)
     expect(
-      detail.findAll(node => node.props.testID === 'appearance-haptics').length,
+      tree.root.findAll(n => n.props.testID === `appearance-accent-${key}`)
+        .length,
     ).toBeGreaterThan(0);
-
-    await ReactTestRenderer.act(async () => {
-      control(tree, 'appearance-haptics', 'onValueChange').props.onValueChange(
-        false,
-      );
-    });
-
-    expect(uiSnapshot().haptics).toBe(false);
+  await act(async () => tree.unmount());
+});
+test('stored custom colors no longer affect the selected preset', async () => {
+  await AsyncStorage.setItem('ui.accent', 'clay');
+  await AsyncStorage.setItem('ui.customAccent', '#ffffff');
+  await loadUI();
+  expect(uiSnapshot().accent).toBe('clay');
+  expect(uiSnapshot()).not.toHaveProperty('customAccent');
+  setAccent('blue');
+  expect(uiSnapshot().accent).toBe('blue');
+});
+test('background and message Markdown survive reloading local preferences', async () => {
+  setChatBackground('file:///app/background.jpg');
+  setUserMarkdown(true);
+  await Promise.resolve();
+  resetUIForTests();
+  await loadUI();
+  expect(uiSnapshot()).toMatchObject({
+    chatBackground: 'file:///app/background.jpg',
+    userMarkdown: true,
   });
+});
 
-  it('返回按钮交回上一页', async () => {
-    const onBack = jest.fn();
-    const tree = await mount(React.createElement(AppearanceScreen, { onBack }));
+test('a saved background survives iOS data-container relocation without reselecting the photo', async () => {
+  const previousModule = NativeModules.MonkeyFileTransfer;
+  const previousOS = Platform.OS;
+  try {
+    Platform.OS = 'ios';
+    NativeModules.MonkeyFileTransfer = {
+      pick() {},
+      documentsDirectory:
+        'file:///var/mobile/Containers/Data/Application/OLD/Documents/',
+    };
+    setChatBackground(
+      'file:///var/mobile/Containers/Data/Application/OLD/Documents/avatars/photo.jpg',
+    );
+    await Promise.resolve();
+    NativeModules.MonkeyFileTransfer.documentsDirectory =
+      'file:///var/mobile/Containers/Data/Application/NEW/Documents/';
+    resetUIForTests();
+    await loadUI();
+    expect(uiSnapshot().chatBackground).toBe(
+      'file:///var/mobile/Containers/Data/Application/NEW/Documents/avatars/photo.jpg',
+    );
+  } finally {
+    NativeModules.MonkeyFileTransfer = previousModule;
+    Platform.OS = previousOS;
+  }
+});
 
-    await ReactTestRenderer.act(async () => {
-      control(tree, 'appearance-back', 'onPress').props.onPress();
-    });
-
-    expect(onBack).toHaveBeenCalledTimes(1);
+test('background concentration uses HeroUI, updates preview and conversation immediately, and survives restart', async () => {
+  setChatBackground('file:///app/background.jpg');
+  function Background() {
+    const { background } = useConversationBackground();
+    return React.createElement(ConversationBackground, { source: background });
+  }
+  let tree!: ReactTestRenderer.ReactTestRenderer;
+  await act(async () => {
+    tree = ReactTestRenderer.create(
+      React.createElement(
+        React.Fragment,
+        null,
+        React.createElement(AppearanceScreen, { onBack() {} }),
+        React.createElement(Background),
+      ),
+    );
   });
+  try {
+    const slider = tree.root.findByType(Slider);
+    expect(slider.props.minValue).toBe(10);
+    expect(slider.props.maxValue).toBe(50);
+    expect(slider.props.value).toBe(16);
+    await act(async () => slider.props.onChange(37));
+    expect(uiSnapshot().chatBackgroundOpacity).toBe(0.37);
+    for (const id of [
+      'appearance-background-preview',
+      'conversation-background',
+    ]) {
+      const image = tree.root
+        .findAllByType(Image)
+        .find(node => node.props.testID === id)!;
+      expect(StyleSheet.flatten(image.props.style).opacity).toBe(0.37);
+    }
+  } finally {
+    await act(async () => tree.unmount());
+  }
+  resetUIForTests();
+  await loadUI();
+  expect(uiSnapshot().chatBackgroundOpacity).toBe(0.37);
+});
+
+test.each([
+  [null, 0.16],
+  ['', 0.16],
+  ['bad', 0.16],
+  ['NaN', 0.16],
+  ['Infinity', 0.16],
+  ['-1', 0.1],
+  ['2', 0.5],
+  ['0.234', 0.23],
+])(
+  'saved background opacity %s restores a valid concentration',
+  async (stored, expected) => {
+    if (stored !== null)
+      await AsyncStorage.setItem(UI_KEYS.chatBackgroundOpacity, stored);
+    await loadUI();
+    expect(uiSnapshot().chatBackgroundOpacity).toBe(expected);
+  },
+);
+
+test('background opacity setter clamps the range and keeps the choice after removing the image', () => {
+  setChatBackgroundOpacity(0.01);
+  expect(uiSnapshot().chatBackgroundOpacity).toBe(0.1);
+  setChatBackgroundOpacity(0.99);
+  expect(uiSnapshot().chatBackgroundOpacity).toBe(0.5);
+  setChatBackground(null);
+  expect(uiSnapshot().chatBackgroundOpacity).toBe(0.5);
 });

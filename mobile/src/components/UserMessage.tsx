@@ -12,6 +12,8 @@ import React, { useEffect, useState } from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
 
 import { messageClock } from '../lib/time';
+import { useUI } from '../store/ui';
+import { Markdown } from './markdown/Render';
 import { useUserRole, userDisplayName } from '../store/role';
 import { AttachmentView } from './AttachmentView';
 import { type Theme } from '../ui/theme';
@@ -78,6 +80,7 @@ export function UserMessage({
 }: UserMessageProps): React.JSX.Element {
   const styles = useStyles(makeStyles);
   const role = useUserRole();
+  const { userMarkdown } = useUI();
   const text = message.parts
     .filter(part => part.type === 'text')
     .map(part => (part.type === 'text' ? part.text : ''))
@@ -116,8 +119,10 @@ export function UserMessage({
           </View>
         ) : null}
 
-        <View style={styles.bubble}>
-          {text ? (
+        <View style={[styles.bubble, userMarkdown && styles.markdownBubble]}>
+          {text && userMarkdown ? (
+            <Markdown text={text} />
+          ) : text ? (
             <Text style={styles.text} selectable>
               {text}
             </Text>
@@ -147,6 +152,7 @@ export function UserMessage({
 
 const makeStyles = (theme: Theme) =>
   StyleSheet.create({
+    markdownBubble: { backgroundColor: theme.color.bgSubtle },
     /*
       左右留白由列表的 contentContainerStyle 统一给（ChatScreen 的 listContent），
       这里再加一层会让用户气泡比助手正文多缩进一倍。

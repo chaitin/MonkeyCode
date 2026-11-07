@@ -133,7 +133,10 @@ export function ThemeProvider({
     [theme, resolved, accent, mode, displayScale],
   );
 
-  const [fade, setFade] = useState<{ from: string; anim: Animated.Value } | null>(null);
+  const [fade, setFade] = useState<{
+    from: string;
+    anim: Animated.Value;
+  } | null>(null);
   /** 第几次过渡；旧动画的回调不能清掉新一次刚挂上的遮罩 */
   const fadeRun = useRef(0);
   /** 首帧不播任何过渡：启动时没有「从哪个主题切过来」这回事 */
@@ -223,7 +226,10 @@ export function ThemeProvider({
           <Animated.View
             testID="theme-fade"
             pointerEvents="none"
-            style={[styles.fade, { backgroundColor: fade.from, opacity: fade.anim }]}
+            style={[
+              styles.fade,
+              { backgroundColor: fade.from, opacity: fade.anim },
+            ]}
           />
         ) : null}
       </View>
