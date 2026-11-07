@@ -199,16 +199,17 @@ jobs:
       # 只把它的 bin 前置进 PATH，系统 Ruby 与 /usr/bin/bundle 保持原样。
       #
       # setup-ruby 的预编译 Ruby 把 /Users/runner/hostedtoolcache 写死进二进制（它不认
-      # RUNNER_TOOL_CACHE），而这台机器的用户是 monkey、/Users 又归 root，所以先拿 sudo 建好；
-      # 不建的话 action 会在 mkdir '/Users/runner' 处 EACCES。
-      - name: 准备 setup-ruby 的安装目录
+      # RUNNER_TOOL_CACHE），而这台机器的用户是 monkey、/Users 又归 root。目录由运维在 runner
+      # 上一次性建好，CI 只检查可写，不在这里跑 sudo：
+      #   sudo mkdir -p /Users/runner/hostedtoolcache
+      #   sudo chown -R "$(id -u):$(id -g)" /Users/runner/hostedtoolcache
+      - name: 检查 setup-ruby 的安装目录
         run: |
-          if ! sudo -n true 2>/dev/null; then
-            echo "::error::setup-ruby 的预编译 Ruby 只能装在 /Users/runner/hostedtoolcache（路径写死在二进制里），当前用户无权创建；请给 runner 用户开免密 sudo，或改用 self-hosted: true 走源码编译"
+          cache=/Users/runner/hostedtoolcache
+          if [ ! -w "$cache" ]; then
+            echo "::error::$cache 不存在或当前用户不可写。setup-ruby 的预编译 Ruby 只能装在这里（路径写死在二进制里），请在 runner 上执行：sudo mkdir -p $cache && sudo chown -R \$(id -u):\$(id -g) $cache"
             exit 1
           fi
-          sudo -n mkdir -p /Users/runner/hostedtoolcache
-          sudo -n chown -R "$(id -u):$(id -g)" /Users/runner/hostedtoolcache
 
       - uses: ruby/setup-ruby@b3aaceaef7e0ee231b499e7b5f49c03fc1d32199 # v1
         with:
