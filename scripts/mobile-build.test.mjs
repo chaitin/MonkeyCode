@@ -157,8 +157,15 @@ test('工作流仅 PR/main/tag、自托管构建，fork 不执行，签名凭据
   assert.equal(ruby.with['ruby-version'], '3.3')
   assert.equal(ruby.with.bundler, '4.0.23')
   assert.ok(ios.steps.indexOf(ruby) < ios.steps.findIndex(step => step.name === '安装 Pods'), 'Ruby 要在安装 Pods 之前就位')
-  // runner 的默认 toolcache 指向 /Users/runner，自托管机上不可写；必须改到 runner 自己的 _work/_tool。
-  assert.match(ruby.env.RUNNER_TOOL_CACHE, /^\$\{\{ runner\.temp \}\}\/\.\.\/_tool$/)
+  // 预编译 Ruby 把 /Users/runner/hostedtoolcache 写死进二进制，不认 RUNNER_TOOL_CACHE；
+  // 必须在 setup-ruby 之前用 sudo 把这个目录建好并改成当前用户。
+  const rubyCache = ios.steps.find(step => step.name === '准备 setup-ruby 的安装目录')
+  assert.ok(ios.steps.indexOf(rubyCache) < ios.steps.indexOf(ruby), '目录要先于 setup-ruby 准备好')
+  assert.match(rubyCache.run, /sudo -n true/)
+  assert.match(rubyCache.run, /::error::/)
+  assert.match(rubyCache.run, /sudo -n mkdir -p \/Users\/runner\/hostedtoolcache/)
+  assert.match(rubyCache.run, /sudo -n chown -R "\$\(id -u\):\$\(id -g\)" \/Users\/runner\/hostedtoolcache/)
+  assert.equal(ruby.env?.RUNNER_TOOL_CACHE, undefined, 'setup-ruby 不认 RUNNER_TOOL_CACHE，别再设')
   const signing = ios.steps.find(step => step.id === 'signing')
   assert.match(signing.run, /IOS_CERT_P12_BASE64/)
   assert.match(signing.run, /::warning::/)
