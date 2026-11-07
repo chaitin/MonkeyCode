@@ -145,6 +145,12 @@ test('工作流仅 PR/main/tag、自托管构建，fork 不执行，签名凭据
   assert.match(androidSigning.run, /::warning::/)
   assert.match(build.run, /ANDROID_SIGNING_STORE_FILE/)
   const ios = workflow.jobs.ios
+  // 系统 Ruby 2.6 装不了 Gemfile.lock 要求的 bundler 4.0.23，必须先换一份 Ruby。
+  const ruby = ios.steps.find(step => step.uses?.startsWith('ruby/setup-ruby@'))
+  assert.match(ruby.uses, /@[a-f0-9]{40}$/)
+  assert.equal(ruby.with['ruby-version'], '3.3')
+  assert.equal(ruby.with.bundler, '4.0.23')
+  assert.ok(ios.steps.indexOf(ruby) < ios.steps.findIndex(step => step.name === '安装 Pods'), 'Ruby 要在安装 Pods 之前就位')
   const signing = ios.steps.find(step => step.id === 'signing')
   assert.match(signing.run, /IOS_CERT_P12_BASE64/)
   assert.match(signing.run, /::warning::/)

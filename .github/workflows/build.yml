@@ -192,6 +192,14 @@ jobs:
       - name: 安装手机依赖
         run: npx --yes pnpm@10.32.1 --dir mobile install --frozen-lockfile
 
+      # macOS 自带 Ruby 2.6，而 mobile/Gemfile.lock 锁的是 bundler 4.0.23（要求 Ruby >= 3.2），
+      # CocoaPods 1.15 也要求 >= 2.7，系统 Ruby 两样都做不到。这里装一份独立的 3.3：
+      # 只把它的 bin 前置进 PATH，系统 Ruby 与 /usr/bin/bundle 保持原样。
+      - uses: ruby/setup-ruby@b3aaceaef7e0ee231b499e7b5f49c03fc1d32199 # v1
+        with:
+          ruby-version: '3.3'
+          bundler: 4.0.23
+
       - name: 安装 Pods
         working-directory: mobile
         run: |
