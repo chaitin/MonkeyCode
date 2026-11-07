@@ -630,6 +630,7 @@ export const settingsZh = {
     noReleaseNotes: '此版本未提供更新日志。',
     notReady: '更新尚未下载完成，请稍后重试。',
     unconfigured: '此安装包尚未配置更新服务。',
+    storeOnly: '当前平台目前只支持应用商店获取更新。',
     unsupported: '此版本不支持自动更新。',
     error: '更新失败：{{message}}',
     channel: '更新方式',

@@ -630,6 +630,7 @@ export const settingsEn = {
     noReleaseNotes: 'No release notes are available for this version.',
     notReady: 'The update is not ready yet. Please try again shortly.',
     unconfigured: 'No update service is configured for this build.',
+    storeOnly: 'Updates on this platform are only available from the app store.',
     unsupported: 'Automatic updates are unavailable in this version.',
     error: 'Update failed: {{message}}',
     channel: 'Update behavior',

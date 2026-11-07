@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖宿主更新操作、useUpdateStatus、弹窗状态与发行日志渲染。
+ * [INPUT]: 依赖宿主更新操作与平台、useUpdateStatus、弹窗状态与发行日志渲染。
  * [OUTPUT]: 导出 UpdateDialog，展示检查、下载、安装及日志，并保存跳过与提醒偏好。
  * [POS]: 全局更新弹窗；手动入口和宿主提醒共用，更新状态不写入设置路由。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -16,6 +16,7 @@ import { Markdown } from '@/shared/markdown/Markdown'
 import { useUpdateStatus } from './useUpdateStatus'
 import { useUpdateDialog } from './dialog-store'
 import { AutoDownloadOption } from './AutoDownloadOption'
+import { unavailableMessage } from './unavailable'
 import './update-dialog.css'
 import { friendlyError } from '@/shared/errors'
 
@@ -98,6 +99,7 @@ export function UpdateDialog() {
     ? t('settings.updates.versionChange', { current: currentVersion || '—', version: status.version })
     : t('settings.updates.currentVersion', { version: currentVersion || '—' })
   const percent = Math.round(status.progress?.percent ?? 0)
+  const unavailable = notesOnly ? undefined : unavailableMessage(status, host.platform)
   const size = status.progress?.total ? `${(status.progress.transferred / 1048576).toFixed(1)} / ${(status.progress.total / 1048576).toFixed(1)} MB` : ''
 
   return (
@@ -125,8 +127,8 @@ export function UpdateDialog() {
         )}
 
         {checking && <div className="flex items-center gap-2 px-6 pb-5 text-sm text-muted-foreground" role="status"><Spinner />{t('settings.updates.checkingHint')}</div>}
-        {!notesOnly && (status.state === 'unsupported' || status.state === 'unconfigured') && (
-          <p className="px-6 pb-5 text-sm text-muted-foreground">{t(`settings.updates.${status.state}`)}</p>
+        {unavailable && (
+          <p className="px-6 pb-5 text-sm text-muted-foreground">{t(unavailable)}</p>
         )}
         {!notesOnly && status.state === 'none' && <p className="px-6 pb-5 text-sm text-muted-foreground">{t('settings.updates.latestHint')}</p>}
 
