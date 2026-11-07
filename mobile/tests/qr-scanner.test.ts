@@ -6,8 +6,10 @@
  *            直接内联成字符串，避免测试依赖二维码生成库。
  */
 import jsQR from 'jsqr';
+import { NativeModules } from 'react-native';
 import {
   decodeFrame,
+  decodeQrImage,
   qrFailureCode,
   QR_CAMERA_DENIED,
   QR_NOT_FOUND,
@@ -60,9 +62,12 @@ const QR_FIXTURE = [
 ];
 
 /** 把模块矩阵渲染成 RGBA 帧，scale 像素/模块，四周留 4 模块静默区。 */
-function renderQr(
-  scale: number,
-): { data: ArrayBuffer; width: number; height: number; stride: number } {
+function renderQr(scale: number): {
+  data: ArrayBuffer;
+  width: number;
+  height: number;
+  stride: number;
+} {
   const count = QR_FIXTURE.length;
   const quiet = 4;
   const side = (count + quiet * 2) * scale;
@@ -188,8 +193,31 @@ describe('鸿蒙失败原因必须可区分', () => {
   });
 
   test('权限被拒仍然优先于其他判定', () => {
-    expect(
-      qrFailureCode(new Error('decode_failed:camera_denied')),
-    ).toBe(QR_CAMERA_DENIED);
+    expect(qrFailureCode(new Error('decode_failed:camera_denied'))).toBe(
+      QR_CAMERA_DENIED,
+    );
   });
+});
+
+test('static image decoding passes standard base64 without opening the camera and accepts a native RGBA result', async () => {
+  const previous = NativeModules.MonkeyQrScanner;
+  const scan = jest.fn();
+  const decodeImage = jest.fn(async () => renderQr(6));
+  NativeModules.MonkeyQrScanner = { scan, decodeImage };
+  try {
+    expect(await decodeQrImage(new Uint8Array([251, 255]))).toBe(
+      'MONKEYAI-PAIR-TEST',
+    );
+    expect(decodeImage).toHaveBeenCalledWith('+/8=');
+    expect(scan).not.toHaveBeenCalled();
+    NativeModules.MonkeyQrScanner = {
+      scan,
+      decodeImage: async () => undefined,
+    };
+    expect(await decodeQrImage(new Uint8Array([1]))).toBeNull();
+    NativeModules.MonkeyQrScanner = { scan };
+    expect(await decodeQrImage(new Uint8Array([1]))).toBeNull();
+  } finally {
+    NativeModules.MonkeyQrScanner = previous;
+  }
 });

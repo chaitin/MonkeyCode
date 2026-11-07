@@ -106,6 +106,7 @@ class MonkeyQrScannerTurboModule : public ArkTSTurboModule {
       : ArkTSTurboModule(ctx, name) {
     methodMap_ = {
         ARK_ASYNC_METHOD_METADATA(scan, 0),
+        ARK_ASYNC_METHOD_METADATA(decodeImage, 1),
     };
   }
 };

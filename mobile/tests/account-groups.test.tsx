@@ -25,11 +25,13 @@ function account(host: string): AccountSummary {
 function Probe({
   accounts,
   enabled,
+  alwaysShowHost = false,
 }: {
   accounts: AccountSummary[];
   enabled: boolean;
+  alwaysShowHost?: boolean;
 }) {
-  const groups = useAccountGroups(accounts, enabled);
+  const groups = useAccountGroups(accounts, enabled, { alwaysShowHost });
   return (
     <Text testID="labels">{groups.map(group => group.label).join('|')}</Text>
   );
@@ -111,4 +113,32 @@ it('an unknown team falls back to host when the server is unavailable', async ()
     <Probe accounts={[account('missing-team.test')]} enabled />,
   );
   expect(label(tree)).toBe('missing-team.test');
+});
+it('account lists display the fetched team name followed by host', async () => {
+  read.mockResolvedValue({
+    workspaceName: '长亭科技',
+    productName: 'MonkeyAI',
+  });
+  const tree = await mount(
+    <Probe accounts={[account('work-display.test')]} enabled alwaysShowHost />,
+  );
+  expect(label(tree)).toBe('长亭科技 (work-display.test)');
+  expect(read).toHaveBeenCalledWith(
+    'https://work-display.test',
+    expect.any(Object),
+  );
+});
+it('shared branding updates also update mounted account labels', async () => {
+  const tree = await mount(
+    <Probe
+      accounts={[account('live-branding.test')]}
+      enabled={false}
+      alwaysShowHost
+    />,
+  );
+  await act(async () =>
+    rememberTeamName('https://live-branding.test', '新团队'),
+  );
+  expect(label(tree)).toBe('新团队 (live-branding.test)');
+  expect(read).not.toHaveBeenCalled();
 });

@@ -53,11 +53,15 @@ export class FileTransferError extends Error {
 }
 
 interface NativeFileTransfer {
+  /** iOS data-container root for this launch; it can change on app updates. */
+  documentsDirectory?: string;
   pick(): Promise<PickedFile | null>;
   /** 相册选图；返回的是已复制到应用私有目录的 file:// 路径。 */
   pickImage(): Promise<PickedFile | null>;
   digest(uri: string): Promise<string>;
-  upload(options: NativeUploadOptions): Promise<{ offset: number; total: number }>;
+  upload(
+    options: NativeUploadOptions,
+  ): Promise<{ offset: number; total: number }>;
 }
 
 /**
@@ -103,7 +107,10 @@ function isSupportedPlatform(): boolean {
 function required(): NativeFileTransfer {
   const module = native();
   if (!isSupportedPlatform() || !module) {
-    throw new FileTransferError('uploads_unavailable', '当前平台还不支持附件上传');
+    throw new FileTransferError(
+      'uploads_unavailable',
+      '当前平台还不支持附件上传',
+    );
   }
   return module;
 }
@@ -126,6 +133,19 @@ export async function pickImage(): Promise<PickedFile | null> {
   return normalizePick(await required().pickImage(), 'image');
 }
 
+/** Rebase copied iOS photos after a data-container relocation, including old saved URIs. */
+export function resolvePrivateImageUri(uri: string | null): string | null {
+  if (!uri || Platform.OS !== 'ios') return uri;
+  const documents = native()?.documentsDirectory;
+  // Only our own copied photos have this layout; leave other file/remote URIs alone.
+  const photo =
+    /^file:\/\/.*\/Containers\/Data\/Application\/[^/]+\/Documents\/avatars\/([^/]+)$/.exec(
+      uri,
+    );
+  if (!documents || !photo || /^(?:\.|%2e){1,2}$/i.test(photo[1])) return uri;
+  return `${documents.replace(/\/+$/, '')}/avatars/${photo[1]}`;
+}
+
 /** 两个选择器的返回形状相同，校验与兜底只写一次。 */
 function normalizePick(
   picked: PickedFile | null,
@@ -146,7 +166,10 @@ function normalizePick(
 export async function digestFile(uri: string): Promise<string> {
   const value = await required().digest(uri);
   if (typeof value !== 'string' || !/^[0-9a-f]{64}$/.test(value)) {
-    throw new FileTransferError('upload_source_unavailable', '文件摘要计算失败');
+    throw new FileTransferError(
+      'upload_source_unavailable',
+      '文件摘要计算失败',
+    );
   }
   return value;
 }

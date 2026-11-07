@@ -5,7 +5,10 @@
  */
 
 /** 由每个用例改写：模拟各平台 + 是否存在原生模块。 */
-const mockEnv: { os: string; module: unknown } = { os: 'android', module: null };
+const mockEnv: { os: string; module: unknown } = {
+  os: 'android',
+  module: null,
+};
 
 jest.mock('react-native', () => ({
   Platform: {
@@ -27,11 +30,16 @@ import {
   fileTransferSupported,
   pickFile,
   pickImage,
+  resolvePrivateImageUri,
 } from '../src/native/file-transfer';
 
 const moduleStub = {
   pick: async () => ({ uri: 'file://docs/a.txt', name: 'a.txt', size: 12 }),
-  pickImage: async () => ({ uri: 'file://private/avatars/x.jpg', name: 'x.jpg', size: 34 }),
+  pickImage: async () => ({
+    uri: 'file://private/avatars/x.jpg',
+    name: 'x.jpg',
+    size: 34,
+  }),
   digest: async () => 'a'.repeat(64),
   upload: async () => ({ offset: 12, total: 12 }),
 };
@@ -97,7 +105,9 @@ describe('pickFile', () => {
 
   it('未知平台时抛 uploads_unavailable', async () => {
     mockEnv.os = 'windows';
-    await expect(pickFile()).rejects.toMatchObject({ code: 'uploads_unavailable' });
+    await expect(pickFile()).rejects.toMatchObject({
+      code: 'uploads_unavailable',
+    });
   });
 });
 
@@ -123,7 +133,9 @@ describe('pickImage', () => {
 
   it('平台不支持时抛 uploads_unavailable', async () => {
     mockEnv.os = 'windows';
-    await expect(pickImage()).rejects.toMatchObject({ code: 'uploads_unavailable' });
+    await expect(pickImage()).rejects.toMatchObject({
+      code: 'uploads_unavailable',
+    });
   });
 
   it('原生返回缺字段时按 upload_source_unavailable 报错', async () => {
@@ -135,5 +147,44 @@ describe('pickImage', () => {
     await expect(pickImage()).rejects.toMatchObject({
       code: 'upload_source_unavailable',
     });
+  });
+});
+
+describe('persisted private images', () => {
+  const oldImage =
+    'file:///var/mobile/Containers/Data/Application/OLD/Documents/avatars/photo.jpg';
+  it('resolves an existing photo against the current iOS container after an update', () => {
+    mockEnv.os = 'ios';
+    mockEnv.module = {
+      ...moduleStub,
+      documentsDirectory:
+        'file:///var/mobile/Containers/Data/Application/NEW/Documents/',
+    };
+    expect(resolvePrivateImageUri(oldImage)).toBe(
+      'file:///var/mobile/Containers/Data/Application/NEW/Documents/avatars/photo.jpg',
+    );
+  });
+
+  it('keeps Android/Harmony paths and non-private iOS sources unchanged', () => {
+    for (const os of ['android', 'harmony']) {
+      mockEnv.os = os;
+      expect(resolvePrivateImageUri(oldImage)).toBe(oldImage);
+    }
+    mockEnv.os = 'ios';
+    mockEnv.module = {
+      ...moduleStub,
+      documentsDirectory: 'file:///new/Documents/',
+    };
+    for (const uri of [
+      null,
+      'https://example.com/image.jpg',
+      'file:///tmp/photo.jpg',
+    ])
+      expect(resolvePrivateImageUri(uri)).toBe(uri);
+  });
+
+  it('supports older native builds without the directory constant', () => {
+    mockEnv.os = 'ios';
+    expect(resolvePrivateImageUri(oldImage)).toBe(oldImage);
   });
 });

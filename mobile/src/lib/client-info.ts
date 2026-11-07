@@ -13,7 +13,11 @@ import { Platform } from 'react-native';
 
 import { CLIENT_NAME, CLIENT_VERSION } from '../config';
 import { readAndroidDeviceInfo } from './android-device-info';
-import { readHarmonyDeviceInfo, type HarmonyDeviceInfo } from './harmony-device-info';
+import { readIOSDeviceInfo, type IOSDeviceInfo } from './ios-device-info';
+import {
+  readHarmonyDeviceInfo,
+  type HarmonyDeviceInfo,
+} from './harmony-device-info';
 
 /** 上报用的平台取值，服务端按小写比较。 */
 export type MobilePlatform = 'ios' | 'android' | 'harmonyos';
@@ -56,6 +60,7 @@ export interface ClientInfoOptions {
   harmony?: HarmonyDeviceInfo | null;
   /** 覆盖 Android 设备信息，测试用；不传就向原生模块要。 */
   android?: { arch: string; deviceName: string; osVersion: string } | null;
+  ios?: IOSDeviceInfo | null;
 }
 
 function platformConstants(): Record<string, unknown> {
@@ -63,7 +68,10 @@ function platformConstants(): Record<string, unknown> {
   return (Platform.constants ?? {}) as Record<string, unknown>;
 }
 
-function readText(source: Record<string, unknown>, key: string): string | undefined {
+function readText(
+  source: Record<string, unknown>,
+  key: string,
+): string | undefined {
   const value = source[key];
   if (typeof value !== 'string') return undefined;
   const trimmed = value.trim();
@@ -125,14 +133,18 @@ export function describeMobileClient(
 
   let info: MobileClientInfo;
   if (os === 'ios') {
+    const ios = options.ios !== undefined ? options.ios : readIOSDeviceInfo();
     info = {
       ...base,
-      device_name: iosDeviceName(platformConstants()),
+      device_name: ios?.deviceName || iosDeviceName(platformConstants()),
       platform: 'ios',
       // iOS 只有 arm64（arm64e 也是 arm64 家族），服务端只要一个短标签
       arch: 'arm64',
       os_version:
-        readText(platformConstants(), 'osVersion') || String(Platform.Version) || UNKNOWN,
+        ios?.osVersion ||
+        readText(platformConstants(), 'osVersion') ||
+        String(Platform.Version) ||
+        UNKNOWN,
       channel: 'appstore',
     };
   } else if (os === 'android') {
@@ -172,6 +184,8 @@ export function describeMobileClient(
 }
 
 /** 该平台是否会作为 mobile 设备上报。 */
-export function supportsMobileReporting(os: string = String(Platform.OS)): boolean {
+export function supportsMobileReporting(
+  os: string = String(Platform.OS),
+): boolean {
   return os === 'ios' || os === 'android' || isHarmonyOS(os);
 }

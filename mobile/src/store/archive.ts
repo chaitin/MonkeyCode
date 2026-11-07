@@ -15,6 +15,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { createLogger } from '../lib/log';
+import { utf8 } from '../lib/encoding';
 import type { ChatMessage, SessionSummary, ToolCallDetail } from '../types';
 
 const log = createLogger('archive');
@@ -83,13 +84,26 @@ export function touchIndex(index: string[], sessionId: string): string[] {
 }
 
 const writes = new Map<string, Promise<void>>();
+const changeListeners = new Set<(scope: string) => void>();
+export function subscribeArchiveChanges(
+  listener: (scope: string) => void,
+): () => void {
+  changeListeners.add(listener);
+  return () => {
+    changeListeners.delete(listener);
+  };
+}
+function notifyArchiveChange(scope: string) {
+  changeListeners.forEach(listener => listener(scope));
+}
 function serialize(
   scope: string,
   operation: () => Promise<void>,
 ): Promise<void> {
   const pending = (writes.get(scope) ?? Promise.resolve())
     .catch(() => undefined)
-    .then(operation);
+    .then(operation)
+    .then(() => notifyArchiveChange(scope));
   writes.set(scope, pending);
   return pending.finally(() => {
     if (writes.get(scope) === pending) writes.delete(scope);
@@ -166,7 +180,9 @@ export function saveSessions(
   sessions: SessionSummary[],
 ): Promise<void> {
   if (!scope) return Promise.resolve();
-  return write(sessionsKey(scope), sessions);
+  return write(sessionsKey(scope), sessions).then(() =>
+    notifyArchiveChange(scope),
+  );
 }
 
 /** 读回某个会话的对话正文；没有时返回 null。 */
@@ -272,4 +288,43 @@ export async function clearScope(scope: string | null): Promise<void> {
 /** 测试用：清掉某个作用域的缓存并忽略错误。 */
 export async function resetArchiveForTests(scope: string): Promise<void> {
   await clearScope(scope);
+}
+
+/** Only conversation archives belonging to this account; never clear credentials or UI preferences. */
+export async function accountArchiveKeys(
+  serverUrl: string,
+  userId: string,
+): Promise<string[]> {
+  const prefixes = [SESSIONS_PREFIX, CHAT_PREFIX, INDEX_PREFIX].map(
+    p => `${p}${serverUrl}#${userId}#`,
+  );
+  return (await AsyncStorage.getAllKeys()).filter(k =>
+    prefixes.some(p => k.startsWith(p)),
+  );
+}
+export async function accountArchiveBytes(
+  serverUrl: string,
+  userId: string,
+): Promise<number> {
+  const keys = await accountArchiveKeys(serverUrl, userId);
+  if (!keys.length) return 0;
+  const values = await AsyncStorage.getMany(keys);
+  return Object.values(values).reduce(
+    (n, value) => n + (value ? utf8(value).byteLength : 0),
+    0,
+  );
+}
+export async function clearAccountArchives(
+  serverUrl: string,
+  userId: string,
+): Promise<void> {
+  const prefix = `${serverUrl}#${userId}#`;
+  await Promise.all(
+    [...writes]
+      .filter(([scope]) => scope.startsWith(prefix))
+      .map(([, pending]) => pending.catch(() => undefined)),
+  );
+  const keys = await accountArchiveKeys(serverUrl, userId);
+  if (keys.length) await AsyncStorage.removeMany(keys);
+  notifyArchiveChange(prefix);
 }

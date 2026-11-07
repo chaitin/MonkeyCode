@@ -88,6 +88,12 @@ const withScreensFix = {
 /** @type {import("metro-config").MetroConfig} */
 const config = {
   watchFolders: [path.resolve(__dirname, '../packages/protocol')],
+  resolver: {
+    // Linked protocol files use the RN Babel transform, whose helpers belong to this app.
+    extraNodeModules: {
+      '@babel/runtime': path.dirname(require.resolve('@babel/runtime/package.json')),
+    },
+  },
   transformer: {
     getTransformOptions: async () => ({
       transform: {

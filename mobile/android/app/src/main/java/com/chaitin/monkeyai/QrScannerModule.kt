@@ -1,6 +1,8 @@
 package com.chaitin.monkeyai
 
 import android.Manifest
+import android.graphics.BitmapFactory
+import android.util.Base64
 import android.content.pm.PackageManager
 import android.util.Size
 import androidx.activity.ComponentActivity
@@ -47,6 +49,36 @@ class QrScannerModule(private val context: ReactApplicationContext) :
   }
 
   override fun getName() = "MonkeyQrScanner"
+
+  /** Static image decoding does not need an Activity or camera permission. */
+  @ReactMethod
+  fun decodeImage(base64: String, promise: Promise) {
+    executor.execute {
+      try {
+        val bytes = Base64.decode(base64, Base64.DEFAULT)
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        val options = BitmapFactory.Options().apply { inSampleSize = 1 }
+        while (maxOf(bounds.outWidth, bounds.outHeight) / options.inSampleSize > 2048) {
+          options.inSampleSize *= 2
+        }
+        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+        if (bitmap == null) {
+          promise.reject("decode_failed", "无法读取二维码图片")
+          return@execute
+        }
+        val scanner = BarcodeScanning.getClient()
+        scanner.process(InputImage.fromBitmap(bitmap, 0))
+            .addOnSuccessListener { codes ->
+              promise.resolve(codes.firstOrNull { it.format == Barcode.FORMAT_QR_CODE }?.rawValue)
+            }
+            .addOnFailureListener { error -> promise.reject("decode_failed", error) }
+            .addOnCompleteListener { scanner.close(); bitmap.recycle() }
+      } catch (error: Exception) {
+        promise.reject("decode_failed", error)
+      }
+    }
+  }
 
   @ReactMethod
   fun scan(promise: Promise) {

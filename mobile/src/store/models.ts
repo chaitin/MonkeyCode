@@ -20,6 +20,7 @@ import {
   type RemoteModel,
 } from '../api/models';
 import { createLogger } from '../lib/log';
+import { ResourceCache, type RefreshMode } from './resource-cache';
 
 const log = createLogger('models-store');
 
@@ -36,6 +37,7 @@ export interface ModelCatalogSnapshot {
   error: ModelCatalogError | null;
   /** 强制重读；用户下拉刷新或写操作之后调用 */
   reload: () => Promise<void>;
+  refresh: () => Promise<void>;
 }
 
 interface SourceState {
@@ -59,6 +61,32 @@ const state: SourceState = {
 
 const listeners = new Set<() => void>();
 let inflight: Promise<void> | null = null;
+let binding = 0;
+let unsubscribeCache: (() => void) | null = null;
+const modelCache = new ResourceCache<RemoteModel[]>(
+  'models',
+  (value): value is RemoteModel[] =>
+    Array.isArray(value) &&
+    value.every(
+      item =>
+        item &&
+        typeof item.id === 'string' &&
+        typeof item.modelId === 'string' &&
+        typeof item.displayName === 'string' &&
+        typeof item.mine === 'boolean' &&
+        ['system', 'user'].includes(item.ownership),
+    ),
+);
+function syncCache(key: string) {
+  if (state.key !== key) return;
+  const snapshot = modelCache.snapshot(key);
+  state.models = snapshot.value || [];
+  state.loading = !snapshot.hydrated || (snapshot.loading && !snapshot.silent);
+  state.ready =
+    snapshot.hydrated && (snapshot.value !== null || snapshot.error !== null);
+  state.error = snapshot.error ? toStateError(snapshot.error) : null;
+  emit();
+}
 
 function emit(): void {
   listeners.forEach(listener => listener());
@@ -97,64 +125,57 @@ export function setModelSource(source: ModelSource | null): void {
     state.source = source;
     return;
   }
+  if (state.key) modelCache.cancel(state.key);
+  binding++;
+  unsubscribeCache?.();
+  unsubscribeCache = null;
+  inflight = null;
   state.source = source;
   state.key = nextKey;
   state.models = [];
+  state.loading = false;
   state.ready = false;
   state.error = null;
-  emit();
-  /*
-    换账号后自动补一次。
-    useModelCatalog 的挂载 effect 只在组件第一次挂载时跑；如果组件早于登录态
-    挂载（设置页、对话页都可能），不在这里补拉就永远停在空列表。
-  */
-  if (source) loadModelCatalog(true).catch(() => undefined);
+  if (nextKey) {
+    unsubscribeCache = modelCache.subscribe(nextKey, () => syncCache(nextKey));
+    syncCache(nextKey);
+  } else emit();
+  if (source) loadModelCatalog().catch(() => undefined);
 }
 
-/** 清缓存；写模型之后调用，下次 reload 会重新拉。 */
+/** Writes invalidate freshness without removing the visible cached list. */
 export function invalidateModelCatalog(): void {
-  state.models = [];
-  state.ready = false;
-  emit();
+  if (state.key) modelCache.invalidate(state.key);
 }
 
-/**
- * 读目录。
- *
- * 同一时刻只发一份请求；force 用于用户主动刷新与写操作后的重读。
- */
-export async function loadModelCatalog(force = false): Promise<void> {
+async function refreshCatalog(mode: RefreshMode): Promise<void> {
   const source = state.source;
-  if (!source) return;
-  if (!force && state.ready) return;
-  if (inflight) return inflight;
-
-  const startedKey = state.key;
-  state.loading = true;
-  state.error = null;
-  emit();
-
-  inflight = (async () => {
-    try {
+  const key = state.key;
+  const startedBinding = binding;
+  if (!source || !key) return;
+  const pending = modelCache.refresh(
+    key,
+    async () => {
+      if (binding !== startedBinding) throw new Error('账号已切换');
       const catalog = await fetchModelCatalog(source);
-      // 请求期间换了账号：结果不能落到新账号上
-      if (state.key !== startedKey) return;
-      state.models = catalog.models;
-      state.ready = true;
+      if (binding !== startedBinding) throw new Error('账号已切换');
       log.info('模型目录已加载', { count: catalog.models.length });
-    } catch (error) {
-      if (state.key !== startedKey) return;
-      state.error = toStateError(error);
-      state.ready = true;
-      log.warn('模型目录加载失败', state.error);
-    } finally {
-      state.loading = false;
-      inflight = null;
-      emit();
-    }
-  })();
-
-  return inflight;
+      return catalog.models;
+    },
+    mode,
+  );
+  inflight = pending;
+  try {
+    await pending;
+  } finally {
+    if (inflight === pending) inflight = null;
+  }
+}
+export async function loadModelCatalog(force = false): Promise<void> {
+  await refreshCatalog(force ? 'force' : 'auto').catch(() => undefined);
+}
+export function refreshModelCatalog(): Promise<void> {
+  return refreshCatalog('manual');
 }
 
 /** 订阅目录；首次挂载自动读一次。 */
@@ -182,6 +203,7 @@ export function useModelCatalog(): ModelCatalogSnapshot {
     ready: state.ready,
     error: state.error,
     reload,
+    refresh: refreshModelCatalog,
   };
 }
 
@@ -239,6 +261,10 @@ export async function loadUserModel(modelId: string): Promise<RemoteModel> {
 
 /** 测试用：清空模块级缓存。 */
 export function resetModelStoreForTests(): void {
+  binding++;
+  unsubscribeCache?.();
+  unsubscribeCache = null;
+  modelCache.reset();
   state.source = null;
   state.models = [];
   state.loading = false;

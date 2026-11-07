@@ -27,6 +27,7 @@ import { camera } from '@kit.CameraKit';
 import { fileIo } from '@kit.CoreFileKit';
 import { fileUri } from '@kit.CoreFileKit';
 import { image } from '@kit.ImageKit';
+import { util } from '@kit.ArkTS';
 import { common } from '@kit.AbilityKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import {
@@ -70,6 +71,14 @@ export class MonkeyQrScannerTurboModule extends AnyThreadTurboModule {
 
   constructor(ctx: AnyThreadTurboModuleContext) {
     super(ctx);
+  }
+
+  /** Decode downloaded bytes without opening ScanKit or the camera picker. */
+  async decodeImage(base64: string): Promise<QrFrame> {
+    const bytes = new util.Base64Helper().decodeSync(base64);
+    const source = image.createImageSource(bytes.buffer);
+    if (source === undefined) throw new Error('createImageSource');
+    return this.decodeImageSource(source);
   }
 
   /**
@@ -194,6 +203,10 @@ export class MonkeyQrScannerTurboModule extends AnyThreadTurboModule {
     if (source === undefined) {
       throw new Error('createImageSource');
     }
+    return this.decodeImageSource(source);
+  }
+
+  private async decodeImageSource(source: image.ImageSource): Promise<QrFrame> {
     try {
       const origin = await source.getImageInfo();
       const longest = Math.max(origin.size.width, origin.size.height);

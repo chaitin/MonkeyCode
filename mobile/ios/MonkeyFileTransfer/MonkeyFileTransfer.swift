@@ -68,6 +68,14 @@ final class MonkeyFileTransfer: RCTEventEmitter {
     [progressEvent]
   }
 
+  // iOS may relocate the data container on an app update. Persisted image
+  // references must resolve against this launch's Documents directory.
+  override func constantsToExport() -> [AnyHashable: Any]! {
+    ["documentsDirectory": FileManager.default.urls(
+      for: .documentDirectory, in: .userDomainMask
+    ).first!.absoluteString]
+  }
+
   // MARK: - 选择文件
 
   /// 打开系统文件选择器；用户取消时 resolve(nil)。

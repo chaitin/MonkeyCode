@@ -506,9 +506,10 @@ export function kToTokens(text: string): number {
  *
  * 服务端只要求非负整数、没有上限也没有枚举（见 api/agent.yaml 的
  * `max_output_tokens`），所以档位纯属界面约定：给常见值，不让人手打 8192 这类数字。
- * 起点是 8K：低于它的模型现在基本没有，留个 4K 只会多一行噪声。
+ * 手机表单使用固定档位；编辑原有非标准值时保留原值，用户调整后才吸附到预设。
  */
-export const OUTPUT_PRESETS = [8, 16, 32, 64, 128, 200, 400, 1000] as const;
+export const OUTPUT_PRESETS = [4, 8, 16, 32, 64, 128, 256, 384] as const;
+export const CONTEXT_PRESETS = [32, 64, 128, 192, 384, 1000] as const;
 
 /** 本地校验：返回第一条中文错误，全部通过返回 null。 */
 export interface ModelDraftIssue {

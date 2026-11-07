@@ -8,6 +8,10 @@
 
 module.exports = {
   preset: 'react-native',
+  // Linked protocol sources live outside mobile; Babel helpers still belong to this RN app.
+  moduleNameMapper: {
+    '^@babel/runtime/(.*)$': '<rootDir>/node_modules/@babel/runtime/$1',
+  },
   // Lucide's public React Native subpaths export ESM .mjs files.
   transform: { '^.+\\.mjs$': 'babel-jest' },
   // 统一处理原生动画模块；没有它，任何 useNativeDriver 的动画都会在

@@ -37,6 +37,8 @@ export interface RequestOptions {
   body?: unknown;
   /** 表单编码（OAuth 端点要求） */
   form?: Record<string, string | number>;
+  /** Multipart text fields; fetch supplies the boundary (feedback has no attachment here). */
+  multipart?: Record<string, string>;
   /** Bearer token；不传则匿名请求 */
   token?: string;
   headers?: Record<string, string>;
@@ -65,12 +67,19 @@ export function normalizeServerUrl(value: string): string {
     throw new ApiError('invalid_server', 0, 'server must be http(s)');
   }
   if (parsed.username || parsed.password) {
-    throw new ApiError('invalid_server', 0, 'server must not carry credentials');
+    throw new ApiError(
+      'invalid_server',
+      0,
+      'server must not carry credentials',
+    );
   }
   if (parsed.search || parsed.hash) {
     throw new ApiError('invalid_server', 0, 'server must not carry query');
   }
-  return `${parsed.protocol}//${parsed.host}${parsed.pathname.replace(/\/+$/, '')}`;
+  return `${parsed.protocol}//${parsed.host}${parsed.pathname.replace(
+    /\/+$/,
+    '',
+  )}`;
 }
 
 /**
@@ -110,9 +119,7 @@ async function failure(
     describe(`${label} 响应正文`, { body: text.slice(0, 500) });
     if (text) {
       const body = JSON.parse(text) as {
-        error?:
-          | { code?: string; message?: string }
-          | string;
+        error?: { code?: string; message?: string } | string;
         error_description?: string;
       };
       // OAuth 端点是 {"error":"invalid_grant"}，控制面是 {"error":{"code":...}}
@@ -151,6 +158,7 @@ export async function requestJson<T>(
     method = 'GET',
     body,
     form,
+    multipart,
     token,
     headers = {},
     timeoutMs = DEFAULT_TIMEOUT_MS,
@@ -168,8 +176,13 @@ export async function requestJson<T>(
     Accept: 'application/json',
     ...headers,
   };
-  let payload: string | undefined;
-  if (form) {
+  let payload: string | FormData | undefined;
+  if (multipart) {
+    const data = new FormData();
+    for (const [key, value] of Object.entries(multipart))
+      data.append(key, value);
+    payload = data;
+  } else if (form) {
     finalHeaders['Content-Type'] = 'application/x-www-form-urlencoded';
     const params = new URLSearchParams();
     for (const [key, value] of Object.entries(form)) {
@@ -229,5 +242,7 @@ export async function requestJson<T>(
 
 /** 拼接服务端路径；base 不带尾斜杠，path 必须以 / 开头。 */
 export function joinUrl(base: string, path: string): string {
-  return `${base.replace(/\/+$/, '')}${path.startsWith('/') ? path : `/${path}`}`;
+  return `${base.replace(/\/+$/, '')}${
+    path.startsWith('/') ? path : `/${path}`
+  }`;
 }

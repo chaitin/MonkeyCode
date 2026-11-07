@@ -170,6 +170,21 @@ describe('relativeFromMs', () => {
 });
 
 describe('团队名称分组标题', () => {
+  it('账号列表始终展示团队名与 host，保留端口并去掉团队名前后空白', () => {
+    const groups = groupAccounts([
+      account({ serverUrl: 'https://work.chaitin.net:8443' }),
+    ]);
+    expect(
+      labelAccountGroups(
+        groups,
+        { 'work.chaitin.net:8443': '  长亭科技  ' },
+        true,
+      )[0].label,
+    ).toBe('长亭科技 (work.chaitin.net:8443)');
+    expect(labelAccountGroups(groups, {}, true)[0].label).toBe(
+      'work.chaitin.net:8443',
+    );
+  });
   it('同一服务器的多个账号只显示团队名，不增加 host', () => {
     const groups = groupAccounts([
       account({ serverUrl: 'https://team.test' }),

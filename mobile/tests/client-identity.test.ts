@@ -5,7 +5,11 @@
  */
 
 import { describeMobileClient } from '../src/lib/client-info';
-import { isMachineId, loadOrCreateMachineId, MACHINE_ID_KEY } from '../src/lib/endpoint-id';
+import {
+  isMachineId,
+  loadOrCreateMachineId,
+  MACHINE_ID_KEY,
+} from '../src/lib/endpoint-id';
 import type { KeyValueStore } from '../src/lib/secure-store';
 
 function memoryStore(initial: Record<string, string> = {}): KeyValueStore & {
@@ -33,6 +37,19 @@ describe('客户端描述', () => {
       client_version: '1.0.0',
       client_name: 'MonkeyAI Mobile',
       channel: 'appstore',
+    });
+  });
+
+  it('iOS 使用原生设备名称和系统版本，不再固定写 iPhone', () => {
+    expect(
+      describeMobileClient({
+        os: 'ios',
+        ios: { deviceName: 'iPhone 17 Pro', osVersion: '26.5' },
+      }),
+    ).toMatchObject({
+      device_name: 'iPhone 17 Pro',
+      os_version: '26.5',
+      platform: 'ios',
     });
   });
 
@@ -93,7 +110,11 @@ describe('客户端描述', () => {
   it('Android 用原生模块给的 ABI 与机型', () => {
     const info = describeMobileClient({
       os: 'android',
-      android: { arch: 'arm64-v8a', deviceName: 'Meizu MEIZU 18', osVersion: '13' },
+      android: {
+        arch: 'arm64-v8a',
+        deviceName: 'Meizu MEIZU 18',
+        osVersion: '13',
+      },
     });
     expect(info).toMatchObject({
       platform: 'android',

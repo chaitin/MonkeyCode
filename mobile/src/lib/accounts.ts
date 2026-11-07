@@ -72,10 +72,11 @@ export function groupAccounts(accounts: AccountSummary[]): AccountGroup[] {
   return groups.sort((a, b) => b.lastUsedAt - a.lastUsedAt);
 }
 
-/** Team names are disambiguated only across distinct server groups, not individual users. */
+/** Account lists can always show the host; compact pickers only disambiguate duplicate team names. */
 export function labelAccountGroups(
   groups: AccountGroup[],
   teamNames: Readonly<Record<string, string>>,
+  alwaysShowHost = false,
 ): Array<AccountGroup & { label: string }> {
   const counts = new Map<string, number>();
   for (const group of groups) {
@@ -90,7 +91,7 @@ export function labelAccountGroups(
       ...group,
       label: !team
         ? group.host
-        : (counts.get(team) ?? 0) > 1
+        : alwaysShowHost || (counts.get(team) ?? 0) > 1
         ? `${team} (${group.host})`
         : team,
     };

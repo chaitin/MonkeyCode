@@ -3,7 +3,7 @@
  * [OUTPUT]: 团队名缓存（落盘）、启动预取 prefetchTeamNames、useAccountGroups 钩子。
  * [POS]: 账号列表的公开团队标签来源；与凭据、设备数据互不相干。
  * [PROTOCOL]:
- *   1. 缓存按 host 存，24 小时过期：团队名几乎不变，没必要每次启动都探一遍。
+ *   1. 缓存按 host 存，5 分钟内复用；过期先展示缓存，再静默更新。
  *   2. 登录流程已经探过 branding，rememberTeamName 直接复用那份结果；
  *      其它账号在启动时并发补一次（prefetchTeamNames），失败静默。
  *   3. 必须落盘：只放内存的话冷启动第一次打开账号列表仍然要现拉，
@@ -54,7 +54,8 @@ export function loadTeamNames(): Promise<void> {
       const raw = await AsyncStorage.getItem(STORAGE_KEY);
       if (!raw) return;
       const parsed: unknown = JSON.parse(raw);
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return;
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
+        return;
       for (const [host, value] of Object.entries(
         parsed as Record<string, unknown>,
       )) {
@@ -114,6 +115,14 @@ async function teamName(serverUrl: string): Promise<string> {
   return request;
 }
 
+/** Login already warmed branding; saved-account switches can reuse the same public cache. */
+export async function accountTeamName(serverUrl: string): Promise<string> {
+  await loadTeamNames();
+  const host = hostKeyOf(serverUrl);
+  const cached = names.get(host)?.name;
+  return cached || (await teamName(serverUrl)) || host;
+}
+
 /**
  * 启动时预取团队名（T18）。
  *
@@ -132,21 +141,31 @@ export function prefetchTeamNames(serverUrls: readonly string[]): void {
     .catch(() => undefined);
 }
 
-export function useAccountGroups(accounts: AccountSummary[], enabled: boolean) {
+export function useAccountGroups(
+  accounts: AccountSummary[],
+  enabled: boolean,
+  options: { alwaysShowHost?: boolean } = {},
+) {
   const groups = useMemo(() => groupAccounts(accounts), [accounts]);
   const [, update] = useReducer((value: number) => value + 1, 0);
   useEffect(() => {
+    listeners.add(update);
     // 先读盘：打开列表就能拿到上次记住的团队名，不用先闪一下
     loadTeamNames().catch(() => undefined);
+    return () => {
+      listeners.delete(update);
+    };
   }, []);
   useEffect(() => {
     if (!enabled || !groups.length) return;
     let live = true;
-    Promise.all(
-      groups.map(group => teamName(group.accounts[0].serverUrl)),
-    ).then(() => {
-      if (live) update();
-    });
+    loadTeamNames()
+      .then(() =>
+        Promise.all(groups.map(group => teamName(group.accounts[0].serverUrl))),
+      )
+      .then(() => {
+        if (live) update();
+      });
     return () => {
       live = false;
     };
@@ -154,6 +173,7 @@ export function useAccountGroups(accounts: AccountSummary[], enabled: boolean) {
   return labelAccountGroups(
     groups,
     Object.fromEntries([...names].map(([host, value]) => [host, value.name])),
+    options.alwaysShowHost,
   );
 }
 

@@ -1,8 +1,8 @@
 //
 //  MonkeyQrScanner.swift
 //
-//  [INPUT]: 依赖 AVFoundation 采集与 Vision 的二维码识别。
-//  [OUTPUT]: 提供 scan()：弹出全屏相机页，识别到第一个二维码后回传原始字符串。
+//  [INPUT]: 依赖 AVFoundation / Vision 相机识别与 Core Image 静态二维码识别。
+//  [OUTPUT]: scan() 打开相机识别；decodeImage() 在后台解析图片，均回传原始字符串。
 //  [POS]: 扫码配对的 iOS 实现；界面由原生绘制，JS 只拿字符串。
 //  [PROTOCOL]:
 //    1. 不用 AVCaptureMetadataOutput 而用 Vision：前者对低对比度、
@@ -14,12 +14,39 @@
 //
 
 import AVFoundation
+import CoreImage
 import React
 import UIKit
 import Vision
 
 @objc(MonkeyQrScanner)
 final class MonkeyQrScanner: NSObject {
+  /// Static image decoding has no camera UI or authorization dependency.
+  @objc func decodeImage(_ base64: String,
+                         resolve: @escaping RCTPromiseResolveBlock,
+                         reject: @escaping RCTPromiseRejectBlock) {
+    DispatchQueue.global(qos: .utility).async {
+      guard let data = Data(base64Encoded: base64) else {
+        reject("decode_failed", "无法读取二维码图片", nil)
+        return
+      }
+      guard let image = CIImage(data: data),
+            let detector = CIDetector(
+              ofType: CIDetectorTypeQRCode,
+              context: CIContext(options: [.useSoftwareRenderer: true]),
+              options: [CIDetectorAccuracy: CIDetectorAccuracyHigh]
+            ) else {
+        reject("decode_failed", "无法读取二维码图片", nil)
+        return
+      }
+      // A downloaded, flat QR image does not need Vision's device inference plan.
+      // Core Image's software detector also works in iOS Simulator.
+      let value = detector.features(in: image)
+        .compactMap { ($0 as? CIQRCodeFeature)?.messageString }.first
+      if let value { resolve(value) } else { resolve(NSNull()) }
+    }
+  }
+
   private var controller: ScannerViewController?
   private var resolve: RCTPromiseResolveBlock?
   private var reject: RCTPromiseRejectBlock?

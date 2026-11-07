@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖三端各自的 MonkeyQrScanner 原生模块；鸿蒙兜底路径还用 jsQR 解码像素帧。
  *          Android: android/app/.../QrScannerModule.kt  → CameraX + ML Kit，返回字符串
- *          iOS: ios/MonkeyQrScanner/...                 → AVFoundation + Vision，返回字符串
+ *          iOS: ios/MonkeyQrScanner/...                 → 相机用 Vision、静态图片用 Core Image
  *          鸿蒙: harmony/entry/src/main/ets/qrscanner/  → ScanKit 系统扫码页返回字符串，
  *                ScanKit 不可用时退回系统相机拍照返回 RGBA 帧
  * [OUTPUT]: 提供 scan(): Promise<string | null>，null 表示用户取消。
@@ -17,6 +17,7 @@
 
 import jsQR from 'jsqr';
 import { NativeModules, PermissionsAndroid, Platform } from 'react-native';
+import { base64UrlEncode } from '../lib/encoding';
 
 /** 权限被拒：界面据此提示改用系统相机或粘贴链接。 */
 export const QR_CAMERA_DENIED = 'camera_denied';
@@ -43,6 +44,18 @@ interface QrFrame {
 
 interface QrScannerModule {
   scan(): Promise<string | QrFrame | null>;
+  decodeImage?(base64: string): Promise<string | QrFrame | null>;
+}
+
+/** Decode downloaded image bytes without opening a camera or asking for camera access. */
+export async function decodeQrImage(bytes: Uint8Array): Promise<string | null> {
+  const found = NativeModules.MonkeyQrScanner as QrScannerModule | undefined;
+  if (!found?.decodeImage || !bytes.length) return null;
+  const raw = base64UrlEncode(bytes).replace(/-/g, '+').replace(/_/g, '/');
+  const base64 = raw + '='.repeat((4 - (raw.length % 4)) % 4);
+  const value = await found.decodeImage(base64);
+  if (value == null) return null;
+  return typeof value === 'string' ? value : decodeFrame(value);
 }
 
 function module(): QrScannerModule | null {

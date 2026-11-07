@@ -378,8 +378,8 @@ describe('上下文与输出的展示换算', () => {
   });
 
   it('输出档位从小到大，且都是整 K', () => {
-    // 档位是界面约定：最小 8K，最大 1000K（1M），中间按 2 的倍数再补大档
-    expect(OUTPUT_PRESETS).toEqual([8, 16, 32, 64, 128, 200, 400, 1000]);
+    // 档位是界面约定：最小 4K，最大 384K，按确认的档位提供选择
+    expect(OUTPUT_PRESETS).toEqual([4, 8, 16, 32, 64, 128, 256, 384]);
     for (const k of OUTPUT_PRESETS) expect(k * 1000).toBeGreaterThan(0);
     // 顺序必须严格递增，否则下拉里会出现「先大后小」
     for (let i = 1; i < OUTPUT_PRESETS.length; i += 1) {
