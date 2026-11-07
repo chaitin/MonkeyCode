@@ -11,7 +11,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { stageAndroidArtifacts } from './mobile-artifacts.mjs'
+import { stageAndroidArtifacts, stageIosArtifacts } from './mobile-artifacts.mjs'
 
 const require = createRequire(new URL('../apps/desktop/package.json', import.meta.url))
 const { load } = require('js-yaml')
@@ -42,6 +42,26 @@ test('APK 按统一版本归档并生成 SHA256，重复归档清除旧产物', 
   assert.throws(() => readFileSync(join(root, 'mobile/dist/updates/android/arm64/old.apk')), /ENOENT/)
 })
 
+test('IPA 与未签名 archive 按统一版本归档，版本不一致时拒绝上传', t => {
+  const { root } = fixture(t)
+  const input = join(root, 'export/MonkeyAI.ipa')
+  mkdirSync(join(root, 'export'), { recursive: true })
+  writeFileSync(input, Buffer.from([7, 8, 9]))
+  const file = stageIosArtifacts(root, { input, bundleVersion: '26.1031.1' })
+  assert.equal(file, join(root, 'mobile/dist/updates/ios/arm64/MonkeyAI-26.1031.1-ios-arm64-ci.ipa'))
+  assert.equal(readFileSync(join(root, 'mobile/dist/SHA256SUMS-ios-arm64.txt'), 'utf8'), `${createHash('sha256').update(Buffer.from([7, 8, 9])).digest('hex')}  MonkeyAI-26.1031.1-ios-arm64-ci.ipa\n`)
+
+  const archive = join(root, 'MonkeyAI.xcarchive.zip')
+  writeFileSync(archive, Buffer.from([1, 2]))
+  const unsigned = stageIosArtifacts(root, { input: archive, bundleVersion: '26.1031.1' })
+  assert.equal(unsigned, join(root, 'mobile/dist/updates/ios/arm64/MonkeyAI-26.1031.1-ios-arm64-unsigned.zip'))
+
+  assert.throws(() => stageIosArtifacts(root, { input, bundleVersion: '26.1030.1' }), /拒绝上传旧包/)
+  assert.throws(() => stageIosArtifacts(root, { input, bundleVersion: undefined }), /拒绝上传旧包/)
+  assert.throws(() => stageIosArtifacts(root, { input: join(root, 'missing.ipa'), bundleVersion: '26.1031.1' }), /不存在或为空/)
+  assert.throws(() => stageIosArtifacts(root, { input: join(root, 'apps/desktop/package.json'), bundleVersion: '26.1031.1' }), /不支持的 iOS 产物格式/)
+})
+
 test('APK 拒绝旧版本、错误 variant、错误文件及缺失元数据', t => {
   const { root, release, metadata, save } = fixture(t)
   for (const [key, value] of [['versionName', '26.1030.1'], ['versionCode', 26103001], ['outputFile', '../other.apk']]) {
@@ -64,9 +84,11 @@ test('工作流仅 PR/main、自托管构建，fork 不执行，上传凭据不�
   assert.deepEqual(Object.keys(workflow.on).sort(), ['pull_request', 'push'])
   assert.deepEqual(workflow.on.push.branches, ['main'])
   assert.deepEqual(workflow.permissions, { contents: 'read' })
-  assert.deepEqual(Object.keys(workflow.jobs).sort(), ['android', 'ohos'])
+  assert.deepEqual(Object.keys(workflow.jobs).sort(), ['android', 'ios', 'ohos'])
+  // 只有 iOS 跑在 macOS runner 上，其余是 Linux。
+  const runners = { android: ['self-hosted', 'linux', 'x64'], ios: ['self-hosted', 'macOS', 'ARM64'], ohos: ['self-hosted', 'linux', 'x64'] }
   for (const [platform, job] of Object.entries(workflow.jobs)) {
-    assert.deepEqual(job['runs-on'], ['self-hosted', 'linux', 'x64'])
+    assert.deepEqual(job['runs-on'], runners[platform])
     assert.match(job.if, /head.repo.full_name == github.repository/)
     assert.ok(!JSON.stringify({ ...workflow.env, ...job.env }).includes('ARTIFACTS_WEBDAV'))
     const uploads = job.steps.filter(step => step.env?.ARTIFACTS_WEBDAV)
@@ -88,6 +110,18 @@ test('工作流仅 PR/main、自托管构建，fork 不执行，上传凭据不�
   const cleanup = android.steps.find(step => step.name === '清理临时签名')
   assert.equal(cleanup.if, '${{ always() }}')
   assert.equal(cleanup.run, 'rm -f -- "$RUNNER_TEMP/$ANDROID_CI_KEYSTORE"')
+  const ios = workflow.jobs.ios
+  const signing = ios.steps.find(step => step.id === 'signing')
+  assert.match(signing.run, /IOS_CERT_P12_BASE64/)
+  assert.match(signing.run, /::warning::/)
+  const archive = ios.steps.find(step => step.name === '构建 Release archive')
+  assert.match(archive.run, /generic\/platform=iOS/)
+  assert.match(archive.run, /CODE_SIGNING_ALLOWED=NO/)
+  assert.equal(ios.steps.find(step => step.name === '导出 IPA').if, "${{ steps.signing.outputs.mode == 'signed' }}")
+  const stage = ios.steps.find(step => step.name === '归档 iOS 产物并生成校验和')
+  assert.match(stage.run, /mobile-artifacts\.mjs --ios/)
+  assert.match(stage.run, /ditto -c -k/)
+  assert.equal(ios.steps.find(step => step.name === '清理签名材料').if, '${{ always() }}')
   const ohos = workflow.jobs.ohos
   assert.match(ohos.container.image, /ohos-hap-builder/)
   assert.ok(ohos.steps.some(step => step.run === 'node scripts/package-ohos.mjs --skip-gate --unsigned'))

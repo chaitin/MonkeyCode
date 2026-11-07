@@ -7,7 +7,9 @@ desktop 在两项 Electron 冒烟前先跑 desktop-session.mjs：macOS 无 GUI �
 
 成员清单：
 
-- `build.yml`：PR 与 main 推送的 self-hosted Linux x64 测试包构建；fork PR 跳过。Android 生成临时调试签名的 ARM64 prod/release APK，鸿蒙镜像构建桌面/手机 HAP 与双端 unsigned .app。WebDAV 必须配置，凭据只给上传步骤；目录按 `builds/pr-<number>|main/<run_id>-<attempt>/<version>/<platform>/<arch>/` 隔离，不覆盖 tag 发行。
+- `build.yml`：PR 与 main 推送的 self-hosted 测试包构建；fork PR 跳过。Android 生成临时调试签名的 ARM64 prod/release APK，iOS 在 `[self-hosted, macOS, ARM64]` 上构建 Release archive（有签名材料才导出 IPA），鸿蒙镜像构建桌面/手机 HAP 与双端 unsigned .app。WebDAV 必须配置，凭据只给上传步骤；目录按 `builds/pr-<number>|main/<run_id>-<attempt>/<version>/<platform>/<arch>/` 隔离，不覆盖 tag 发行。
+
+iOS job 与 Android 同口径：日常包不做正式签名。`IOS_CERT_P12_BASE64` + `IOS_PROVISIONING_PROFILE_BASE64` 齐全时导入临时钥匙串、按 Profile UUID 走手动签名并导出 IPA（`vars.IOS_EXPORT_METHOD`，默认 `ad-hoc`）；缺任一项只产出未签名 archive 并打 warning，产物名带 `-unsigned`。版本以 archive 内 `CFBundleShortVersionString` 为准，与 `apps/desktop/package.json` 不一致直接失败——iOS 的版本写在 pbxproj 的 `MARKETING_VERSION` 里，漏同步不会让编译失败，只会安静地发出旧版本包。签名材料与钥匙串在 `always()` 步骤里清除。
 
 - `runtime.yml`：Linux 单文件的 tag 发行与手动测试构建，隔离 systemd 验收后发布，并验证用户下载地址。
 

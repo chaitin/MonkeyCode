@@ -106,6 +106,162 @@ jobs:
         if: ${{ always() }}
         run: rm -f -- "$RUNNER_TEMP/$ANDROID_CI_KEYSTORE"
 
+  ios:
+    # 与 android / ohos 同一条：fork PR 不在持久 self-hosted runner 上执行。
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: [self-hosted, macOS, ARM64]
+    timeout-minutes: 90
+    env:
+      IOS_BUNDLE_ID: com.chaitin.monkeyai
+      IOS_TEAM_ID: 8Z56KX83T3
+      IOS_ARCHIVE: ${{ runner.temp }}/MonkeyAI.xcarchive
+      IOS_EXPORT_DIR: ${{ runner.temp }}/ios-export
+      IOS_KEYCHAIN: ${{ runner.temp }}/monkeyai-ios.keychain-db
+      IOS_PROFILE_PATH: ${{ runner.temp }}/monkeyai-ci.mobileprovision
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+
+      - name: 安装手机依赖
+        run: npx --yes pnpm@10.32.1 --dir mobile install --frozen-lockfile
+
+      - name: 安装 Pods
+        working-directory: mobile
+        run: |
+          bundle install --jobs 4
+          bundle exec pod install --project-directory=ios
+
+      - name: 判断 iOS 签名模式
+        id: signing
+        env:
+          IOS_CERT_P12_BASE64: ${{ secrets.IOS_CERT_P12_BASE64 }}
+          IOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+        run: |
+          if [ -n "$IOS_CERT_P12_BASE64" ] && [ -n "$IOS_PROVISIONING_PROFILE_BASE64" ]; then
+            echo "mode=signed" >> "$GITHUB_OUTPUT"
+          else
+            echo "mode=unsigned" >> "$GITHUB_OUTPUT"
+            echo "::warning::缺少 IOS_CERT_P12_BASE64 或 IOS_PROVISIONING_PROFILE_BASE64：本次只产出未签名 archive，装不到设备"
+          fi
+
+      - name: 导入签名材料
+        if: ${{ steps.signing.outputs.mode == 'signed' }}
+        id: keychain
+        env:
+          IOS_CERT_P12_BASE64: ${{ secrets.IOS_CERT_P12_BASE64 }}
+          IOS_CERT_PASSWORD: ${{ secrets.IOS_CERT_PASSWORD }}
+          IOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+        run: |
+          set -euo pipefail
+          keychain_password="$(uuidgen)"
+          echo "$IOS_CERT_P12_BASE64" | base64 --decode > "$RUNNER_TEMP/ios-cert.p12"
+          security create-keychain -p "$keychain_password" "$IOS_KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$IOS_KEYCHAIN"
+          security unlock-keychain -p "$keychain_password" "$IOS_KEYCHAIN"
+          security import "$RUNNER_TEMP/ios-cert.p12" -k "$IOS_KEYCHAIN" -P "$IOS_CERT_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$IOS_KEYCHAIN"
+          security list-keychains -d user -s "$IOS_KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          echo "$IOS_PROVISIONING_PROFILE_BASE64" | base64 --decode > "$IOS_PROFILE_PATH"
+          security cms -D -i "$IOS_PROFILE_PATH" > "$RUNNER_TEMP/ios-profile.plist"
+          echo "uuid=$(/usr/libexec/PlistBuddy -c 'Print :UUID' "$RUNNER_TEMP/ios-profile.plist")" >> "$GITHUB_OUTPUT"
+
+      - name: 构建 Release archive
+        working-directory: mobile
+        env:
+          MODE: ${{ steps.signing.outputs.mode }}
+          PROFILE_UUID: ${{ steps.keychain.outputs.uuid }}
+        run: |
+          set -o pipefail
+          args=(
+            -workspace ios/MonkeyAI.xcworkspace
+            -scheme MonkeyAI
+            -configuration Release
+            -destination 'generic/platform=iOS'
+            -archivePath "$IOS_ARCHIVE"
+          )
+          if [ "$MODE" = signed ]; then
+            # 手动签名：Profile 用 UUID 指定，避免依赖 runner 上的 Xcode 账号。
+            args+=(CODE_SIGN_STYLE=Manual "PROVISIONING_PROFILE_SPECIFIER=$PROFILE_UUID")
+          else
+            args+=(CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" CODE_SIGN_ENTITLEMENTS="")
+          fi
+          xcodebuild "${args[@]}" archive
+
+      - name: 导出 IPA
+        if: ${{ steps.signing.outputs.mode == 'signed' }}
+        env:
+          PROFILE_UUID: ${{ steps.keychain.outputs.uuid }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$IOS_EXPORT_DIR"
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>${{ vars.IOS_EXPORT_METHOD || 'ad-hoc' }}</string>
+            <key>signingStyle</key><string>manual</string>
+            <key>teamID</key><string>${IOS_TEAM_ID}</string>
+            <key>stripSwiftSymbols</key><true/>
+            <key>provisioningProfiles</key>
+            <dict><key>${IOS_BUNDLE_ID}</key><string>${PROFILE_UUID}</string></dict>
+          </dict>
+          </plist>
+          PLIST
+          xcodebuild -exportArchive -archivePath "$IOS_ARCHIVE" -exportPath "$IOS_EXPORT_DIR" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist"
+
+      - name: 校验包内版本
+        id: version
+        run: |
+          set -euo pipefail
+          expected="$(node -p "require('./apps/desktop/package.json').version")"
+          built="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$IOS_ARCHIVE/Products/Applications/MonkeyAI.app/Info.plist")"
+          if [ "$built" != "$expected" ]; then
+            echo "::error::iOS 产物版本 $built 与统一版本 $expected 不一致"
+            exit 1
+          fi
+          echo "version=$built" >> "$GITHUB_OUTPUT"
+
+      - name: 归档 iOS 产物并生成校验和
+        env:
+          MODE: ${{ steps.signing.outputs.mode }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          ipa="$(find "$IOS_EXPORT_DIR" -maxdepth 1 -name '*.ipa' -print -quit 2>/dev/null || true)"
+          if [ "$MODE" = signed ] && [ -n "$ipa" ]; then
+            input="$ipa"
+          else
+            # 没有签名只能留 archive：它验证了 Release 编译与设备切片，但不能安装。
+            input="$RUNNER_TEMP/MonkeyAI.xcarchive.zip"
+            ditto -c -k --sequesterRsrc --keepParent "$IOS_ARCHIVE" "$input"
+          fi
+          node scripts/mobile-artifacts.mjs --ios "$input" --bundle-version "$VERSION"
+
+      - name: 上传 iOS 产物到 WebDAV
+        env:
+          ARTIFACTS_WEBDAV: ${{ secrets.ARTIFACTS_WEBDAV || vars.ARTIFACTS_WEBDAV }}
+          ARTIFACTS_WEBDAV_INSECURE: ${{ secrets.ARTIFACTS_WEBDAV_INSECURE || vars.ARTIFACTS_WEBDAV_INSECURE || '1' }}
+          ARTIFACTS_WEBDAV_PREFIX: builds/${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || 'main' }}/${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          node --input-type=module -e "import { webdavConfiguration } from './scripts/artifact-webdav.mjs'; webdavConfiguration();"
+          node scripts/artifact-webdav.mjs --os ios --arch arm64
+
+      - name: 清理签名材料
+        if: ${{ always() }}
+        run: |
+          security delete-keychain "$IOS_KEYCHAIN" 2>/dev/null || true
+          rm -f "$RUNNER_TEMP/ios-cert.p12" "$RUNNER_TEMP/ios-profile.plist" "$IOS_PROFILE_PATH"
+
   ohos:
     if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: [self-hosted, linux, x64]

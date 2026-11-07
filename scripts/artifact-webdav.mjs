@@ -48,7 +48,7 @@ export function webdavConfiguration(environment = process.env) {
 }
 
 export function webdavDestination(version, target, base, prefix = '') {
-  if (!/^\d+\.\d+\.\d+$/.test(version) || !['mac', 'win', 'linux', 'ohos', 'android'].includes(target.os) || !['x64', 'arm64'].includes(target.arch)) {
+  if (!/^\d+\.\d+\.\d+$/.test(version) || !['mac', 'win', 'linux', 'ohos', 'android', 'ios'].includes(target.os) || !['x64', 'arm64'].includes(target.arch)) {
     throw new Error('WebDAV 目标版本、平台或架构无效')
   }
   if (target.flavor && (target.flavor !== 'win7' || target.os !== 'win' || target.arch !== 'x64')) throw new Error('Win7 WebDAV 产物只支持 Windows x64')
@@ -56,8 +56,11 @@ export function webdavDestination(version, target, base, prefix = '') {
   return new URL(`${prefix ? prefix + '/' : ''}${version}/${artifactPlatform(target)}/${target.arch}/`, base).href
 }
 
+/** 手机端（Android / iOS）产物在 mobile/dist，桌面端在各自的 dist。 */
+const MOBILE_ARTIFACT_OS = new Set(['android', 'ios'])
+
 export function artifactSources(project, target) {
-  const output = join(target.os === 'android' ? join(project, 'mobile') : desktopDirectory(project, target), 'dist')
+  const output = join(MOBILE_ARTIFACT_OS.has(target.os) ? join(project, 'mobile') : desktopDirectory(project, target), 'dist')
   return { updates: join(output, 'updates', artifactPlatform(target), target.arch), checksums: join(output, `SHA256SUMS-${artifactPlatform(target)}-${target.arch}.txt`) }
 }
 
