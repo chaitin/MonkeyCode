@@ -115,11 +115,25 @@ test('工作流仅 PR/main/tag、自托管构建，fork 不执行，签名凭据
     }
   }
   const android = workflow.jobs.android
-  const build = android.steps.find(step => step.run?.includes('./gradlew'))
+  // 预热步骤也会调 ./gradlew，按 assembleRelease 认真正的构建步骤。
+  const build = android.steps.find(step => step.run?.includes('assembleRelease'))
   assert.equal(build.env.APP_BUILD_MODE, 'prod')
   assert.equal(build.env.APP_VERSION, '${{ steps.version.outputs.version }}')
   assert.match(build.run, /assembleRelease.*arm64-v8a/)
   assert.match(build.run, /android.injected.signing.store.file/)
+
+  // Gradle 发行包走镜像并写死官方 sha256：直连 services.gradle.org 会下到截断的 zip。
+  const wrapper = readFileSync(new URL('../mobile/android/gradle/wrapper/gradle-wrapper.properties', import.meta.url), 'utf8')
+  assert.match(wrapper, /^distributionUrl=https\\:\/\/mirrors\.huaweicloud\.com\/gradle\/gradle-9\.0\.0-bin\.zip$/m)
+  assert.match(wrapper, /^distributionSha256Sum=[a-f0-9]{64}$/m)
+  const gradleTimeout = Number(/^networkTimeout=(\d+)$/m.exec(wrapper)?.[1])
+  assert.ok(gradleTimeout >= 30000, `Gradle 发行包的 networkTimeout 太短：${gradleTimeout}`)
+  // 下载失败只清缓存重试，构建失败不重试。
+  const warmup = android.steps.find(step => step.name === '预热 Gradle 发行包')
+  assert.ok(android.steps.indexOf(warmup) < android.steps.indexOf(build), '预热步骤应在构建之前')
+  assert.match(warmup.run, /for attempt in 1 2 3/)
+  assert.match(warmup.run, /rm -rf "\$HOME\/\.gradle\/wrapper\/dists\/gradle-9\.0\.0-bin"/)
+  assert.match(warmup.run, /::error::Gradle 发行包连续 3 次下载失败/)
   const cleanup = android.steps.find(step => step.name === '清理临时签名')
   assert.equal(cleanup.if, '${{ always() }}')
   assert.match(cleanup.run, /rm -f -- "\$RUNNER_TEMP\/\$ANDROID_CI_KEYSTORE" "\$RUNNER_TEMP\/monkeyai-release\.keystore"/)

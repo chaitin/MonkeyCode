@@ -116,6 +116,21 @@ jobs:
             fi
           fi
 
+      # 发行包从镜像下载并校验 sha256：直连 services.gradle.org 时多次下到截断的 zip，
+      # 报 "zip END header not found" 与 checksum 不符。只对下载阶段重试，构建失败不重试。
+      - name: 预热 Gradle 发行包
+        working-directory: mobile/android
+        run: |
+          for attempt in 1 2 3; do
+            if ./gradlew --version; then
+              exit 0
+            fi
+            echo "::warning::Gradle 发行包下载或校验失败（第 $attempt 次），清理缓存后重试"
+            rm -rf "$HOME/.gradle/wrapper/dists/gradle-9.0.0-bin"
+          done
+          echo "::error::Gradle 发行包连续 3 次下载失败"
+          exit 1
+
       - name: 构建 ARM64 prod release APK
         working-directory: mobile/android
         env:

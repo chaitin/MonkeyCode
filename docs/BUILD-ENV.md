@@ -113,6 +113,13 @@ AGP 的注入式参数覆盖，CI 通过 `-Pandroid.injected.signing.*` 传入�
 缺任一项退回 CI 临时调试签名（`-ci.apk`，不能分发）。
 `ANDROID_CI_KEYSTORE` 是工作流内部生成的临时文件名，不需要配置。
 
+Gradle 发行包在 `mobile/android/gradle/wrapper/gradle-wrapper.properties` 里走
+华为云镜像（`mirrors.huaweicloud.com/gradle`），并用 `distributionSha256Sum` 写死
+官方 sha256：自托管 runner 直连 `services.gradle.org` 时多次下到截断的 zip，报
+`zip END header not found` 和 checksum 不符。换镜像后 Gradle 不再自动校验，这一行
+是唯一的内容保障。CI 的「预热 Gradle 发行包」步骤只对下载失败清缓存重试（3 次），
+构建失败不重试。
+
 ### 4.2 iOS
 
 构建入口是 `xcodebuild archive`，签名方式为手动签名 + Profile UUID。
