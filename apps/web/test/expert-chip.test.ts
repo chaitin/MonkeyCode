@@ -2,6 +2,7 @@
  * [INPUT]: 依赖真实专家标识组件、共享 Tooltip、JSDOM、设置仓库与翻译替身。
  * [OUTPUT]: 验证名称溢出时只留头像、空间恢复及切换角色后重新测量；验证 20px 设计头像与 24px 其他图片及固定配色默认头像、图片完整适配、当前专家头像、通用助理与设计专家内置头像、专家列表共用小图及居中留白、共用小图与默认图隔离及失败回退、加载与解码失败回退、旧头像隔离、缺失资源不清空已确认专家，以及可切换角色常驻、旧资源不能覆盖新身份和禁用门禁；验证只读通用助理不显示标识，选中专家后名称与说明在悬停浮层里且键盘可达，新对话可改回通用助理，已有会话以资源状态为准且只读。
  * [POS]: composer 专家标识的回归；核对无关重渲染不测量、尺寸通知合帧与卸载取消测量。专家选择面板本身由能力菜单测试覆盖。
+ * 删除提示核对完整目录；刷新、失败及重连保留确认结果，换账号或会话隔离旧结果，成功目录可撤销删除结论；菜单接受用户改选，确认新角色后移除提示。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
@@ -14,6 +15,116 @@ import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
 
 const writer = { id: 'writer', name: 'Writer', description: 'Drafts long-form copy', skills: [] }
 const analyst = { id: 'analyst', name: 'Analyst', description: '', skills: [] }
+
+test('已选专家删除后只提示事实，仍能通过原菜单选择专家或通用助理', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = await import('react-dom/client')
+  const sync = { state: 'ok', error: null }
+  const config = {
+    experts: [writer], server: { experts: [] as typeof writer[] }, expertSummaries: [writer, analyst],
+    expertIssues: {} as Record<string, string>, resourceSyncStatus: { experts: sync } as { experts?: typeof sync },
+  }
+  const state = {
+    config: config as typeof config | null,
+    sessionResources: { s: { configurationRevision: 1, expert: writer } },
+  }
+  const chosen: string[] = []
+  const loader = createSourceLoader({
+    'react-i18next': fakeTranslation(),
+    '@hugeicons/react': { HugeiconsIcon: () => null },
+    '@hugeicons/core-free-icons': {},
+    '@/features/settings/store': { useSettings: (select: (s: typeof state) => unknown) => select(state) },
+  })
+  const { ExpertChip, ExpertDeletedNotice } = loader.load(loader.source('widgets/capabilities/ExpertChip.tsx'))
+  const { TooltipProvider } = loader.load(createRequire(import.meta.url).resolve('@monkeyai/ui/components/tooltip'))
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await act(async () => root.unmount()); dom.close() })
+  const render = (expertId = 'writer', disabled = false, configurationRevision = 1, scope = 'account:s') => act(async () => {
+    root.render(createElement(TooltipProvider, null,
+      createElement(ExpertDeletedNotice, { key: scope, expertId }),
+      createElement(ExpertChip, { sessionId: 's', expertId, configurationRevision, disabled, onSelect: (id: string) => chosen.push(id) })))
+  })
+  const notice = () => container.querySelector('[role=status]')
+  const chip = () => container.querySelector<HTMLButtonElement>('.composer-expert')!
+  await render()
+  assert.equal(notice(), null)
+  config.expertSummaries = [analyst]
+  await render()
+  assert.equal(notice(), null, '本机专家仍在完整目录中，不可选不等于删除')
+  config.experts = []
+  config.server.experts = [writer]
+  await render()
+  assert.equal(notice(), null, '服务端专家仍在完整目录中，不可选不等于删除')
+  config.server.experts = []
+  config.expertIssues.writer = 'expert_skill_unavailable'
+  await render()
+  assert.equal(notice(), null, '专家依赖失败不报专家被删除')
+  delete config.expertIssues.writer
+  state.config = null
+  await render()
+  assert.equal(notice(), null, '配置尚未加载不推断删除')
+  state.config = config
+  delete config.resourceSyncStatus.experts
+  await render()
+  assert.equal(notice(), null, '未提供目录同步状态时不推断删除')
+  config.resourceSyncStatus.experts = sync
+  for (const status of ['idle', 'syncing', 'error']) {
+    sync.state = status
+    await render()
+    assert.equal(notice(), null, '目录尚未成功同步不推断删除')
+  }
+  sync.state = 'ok'
+  await render('monkeyai-design')
+  assert.equal(notice(), null, '内置设计专家能力不可用不报删除')
+  await render('writer', true)
+  assert.equal(notice()?.textContent, 'capabilities.experts.deleted')
+  assert.equal(chip().disabled, true, '运行期间仍遵守切换门禁')
+  assert.deepEqual(chosen, [], '删除不会自动触发角色切换')
+  for (const status of ['syncing', 'error', 'idle']) {
+    sync.state = status
+    await render()
+    assert.ok(notice(), '刷新和失败不撤销已确认的删除提示')
+  }
+  state.config = null
+  await render()
+  assert.ok(notice(), '同一会话重连时保留已确认提示')
+  await render('writer', false, 1, 'another-account:s')
+  assert.equal(notice(), null, '换账号不沿用旧账号的删除判断')
+  state.config = config
+  sync.state = 'ok'
+  await render()
+  assert.ok(notice())
+  sync.state = 'syncing'
+  await render('writer', false, 1, 'account:another-session')
+  assert.equal(notice(), null, '换会话不沿用旧会话的删除判断')
+  sync.state = 'ok'
+  await render()
+  config.experts = [writer]
+  await render()
+  assert.equal(notice(), null, '成功目录重新列出专家后清除删除提示')
+  config.experts = []
+  for (const target of ['analyst', '']) {
+    await render()
+    assert.equal(notice()?.textContent, 'capabilities.experts.deleted')
+    assert.equal(notice()?.querySelector('button'), null, '提示没有指定切换目的地的按钮')
+    assert.equal(chip().disabled, false, '回到安全边界后已删除专家不阻塞菜单')
+    assert.equal(chip().querySelector('.composer-expert-name')?.textContent, 'Writer', '保留已确认专家的快照名称')
+    await act(async () => chip().click())
+    await dom.settle()
+    const label = target ? 'Analyst' : 'home.generalExpert'
+    const option = Array.from(document.querySelectorAll<HTMLElement>('[role=menuitemradio]')).find(item => item.textContent?.includes(label))
+    assert.ok(option)
+    await act(async () => option.click())
+    assert.equal(chosen.at(-1), target)
+    assert.ok(notice(), '等待切换确认期间保留删除提示')
+    await render(target, false, 2)
+    assert.equal(notice(), null, '新角色确认后移除删除提示')
+    assert.equal(chip().querySelector('.composer-expert-name')?.textContent, label, '迟到旧快照不能覆盖新角色')
+  }
+  assert.deepEqual(chosen, ['analyst', ''])
+})
 
 test('专家入口展示内置助理头像，无图专家固定配色，失败及切换不残留旧头像', async t => {
   const dom = createMarkdownDom()

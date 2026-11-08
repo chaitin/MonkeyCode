@@ -1,7 +1,8 @@
 /**
- * [INPUT]: 依赖设置目录里的专家摘要、会话资源状态、界面语言、资源头像、固定配色默认头像与共享 Tooltip。
- * [OUTPUT]: 名称放不下时只展示头像，空间恢复后显示全名；用头像标出当前执行专家；通用助理使用内置头像，设计专家使用 20px 小图，其余无头像专家使用按稳定 ID 配色、不铺底色的默认头像图形，支持同任务切换菜单，或新建草稿的清除入口。
+ * [INPUT]: 依赖设置目录里的专家定义、摘要、同步状态与编译错误，以及会话资源状态、界面语言、资源头像、固定配色默认头像与共享 Tooltip。
+ * [OUTPUT]: 导出 ExpertChip 与 ExpertDeletedNotice；名称放不下时只展示头像，空间恢复后显示全名；用头像标出当前执行专家；通用助理使用内置头像，设计专家使用 20px 小图，其余无头像专家使用按稳定 ID 配色、不铺底色的默认头像图形，支持同任务切换菜单，或新建草稿的清除入口；已选专家从已同步目录消失时仅提示删除，不自动改选。
  * [POS]: 专家入口；切换只提交用户选择，当前角色始终以会话已确认身份为准，缺失的资源详情不清空身份。名称与入口结构变化时同步测量；尺寸与字体通知合并到一帧，回调身份变化不重测。
+ * 删除提示保留最近成功目录的结论；同步中、失败与重连不清空提示。会话页按账号和会话 key 隔离，改选专家或成功目录重新列出专家时清除。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useLayoutEffect, useRef, useState } from 'react'
@@ -16,6 +17,26 @@ import { ExpertPanel, type CapabilitySection } from './CapabilityPickers'
 import { useLocalizedConfig, useLocalizedExpert } from '@/features/settings/useLocalized'
 import { ResourceAvatar } from '@/features/settings/ResourceAvatar'
 import { ExpertAvatarFallback } from '@/features/settings/ExpertAvatarFallback'
+
+/** 删除依据完整目录；刷新中保留已确认结果。会话页以账号与会话 key 隔离确认状态。 */
+export function ExpertDeletedNotice({ expertId }: { expertId?: string }) {
+  const { t } = useTranslation()
+  const observed = useSettings(({ config }) => {
+    if (!expertId || expertId === 'monkeyai-design') return false
+    if (!config || config.resourceSyncStatus?.experts?.state !== 'ok') return null
+    return !config.experts.some(expert => expert.id === expertId)
+      && !config.server.experts.some(expert => expert.id === expertId)
+      && !config.expertSummaries.some(expert => expert.id === expertId)
+      && !Object.hasOwn(config.expertIssues, expertId)
+  })
+  // 同步中与失败都是未知状态；只用成功目录覆盖已确认结果，换专家时丢弃旧结果。
+  const [confirmed, setConfirmed] = useState({ expertId, deleted: observed ?? false })
+  if (confirmed.expertId !== expertId || (observed !== null && observed !== confirmed.deleted)) {
+    setConfirmed({ expertId, deleted: observed ?? false })
+  }
+  const deleted = observed ?? (confirmed.expertId === expertId && confirmed.deleted)
+  return deleted ? <p role="status" className="mb-2 text-sm text-muted-foreground">{t('capabilities.experts.deleted')}</p> : null
+}
 
 /** 执行角色在工具栏常驻；可编辑任务提供同任务切换，只读入口保留悬停说明。 */
 export function ExpertChip({ sessionId, expertId, configurationRevision, disabled, onClear, onSelect, onManage }: {

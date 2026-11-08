@@ -2,6 +2,7 @@
  * [INPUT]: 依赖浏览器、计费与设置模块的中文文案。
  * [OUTPUT]: 提供中文界面资源和活动行的阶段、准备与等待文案、用户长消息展开收起文案、单操作技术详情分组与批次记录名称、内置专家悬停名称；专家切换保留任务，未知结果提供恢复说明，提供带会话归属的工具菜单与工作台布局操作，以及输入历史位置、前后浏览与返回空草稿提示；输入框快捷键提示统一用「 · 」分隔；模型弹窗提供思考深度说明、上下文压缩说明与快满提示、压缩短按钮和执行中只看提示。 目标入口使用简名，模式标签随客户端语言显示，包含目标模式状态、停止原因、下一步操作、控制及预算与耗时统计文案。
  * [POS]: 全局中文界面文案，聚合浏览器、计费与设置模块文本。
+ * 专家删除提示只陈述删除事实，不指定替换角色。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { browserControlZh } from './browser-control.ts'
@@ -727,7 +728,7 @@ export default {
     experts: {
       label: '专家', title: '选择处理这次任务的角色', hint: '每个对话选择一位专家，也可以使用通用助手。专家会带上自己的工作要求和技能。',
       existingHint: '当前角色用于整段对话。选择其他角色后会新建对话，聊天记录保留在原对话中。',
-      current: '当前对话的角色', currentRole: '当前角色：{{name}}', useGeneral: '改用通用助理', clearHint: '点击右侧 × 改用通用助理', changeHint: '更换专家会保留当前任务、聊天记录和产物。', includes: '自带技能：{{names}}', search: '搜索专家名称或擅长领域', pinned: '置顶', newConversation: '以所选角色新建对话', manage: '管理专家',
+      current: '当前对话的角色', currentRole: '当前角色：{{name}}', deleted: '当前选择的专家已被删除', useGeneral: '改用通用助理', clearHint: '点击右侧 × 改用通用助理', changeHint: '更换专家会保留当前任务、聊天记录和产物。', includes: '自带技能：{{names}}', search: '搜索专家名称或擅长领域', pinned: '置顶', newConversation: '以所选角色新建对话', manage: '管理专家',
       libraryHint: '在这里创建和管理专家。使用时，在新对话的“专家”入口选择一位角色。',
     },
     issues: {

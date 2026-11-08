@@ -7,6 +7,7 @@
  *           引擎替身可记录身份配置，供普通/单轮创建及恢复、热更新协议验证；清理等待退出回调完成后再删除资料目录。
  *           新建会话用上的凭证和会话里明确切换的凭证记成新会话默认绑定，恢复旧会话不记；记住凭证不启用之后的新会话。
  * [POS]: 删除 MCP 连接器后旧会话一直报"连接或所选凭证已不可用"的端到端回归；不连接模型服务。
+ * 管理器装配允许注入引擎参数，供专家恢复验收复用真实引擎；默认仍使用协议替身。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 package session
@@ -78,13 +79,20 @@ func resourcesManager(t *testing.T, source *connectorSource) (*Manager, *catalog
 
 func resourcesManagerWith(t *testing.T, source *connectorSource, catalog models.Catalog) (*Manager, *catalogSync) {
 	t.Helper()
-	profile := t.TempDir()
-	local := store.NewLocalConfig(profile, make([]byte, 32), true)
 	binary, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	e, err := engine.NewOhMyAgent(engine.Options{Bin: binary, Args: []string{"-test.run=^TestResourcesEngineProcess$", "--"}, ProfileDir: profile, Env: map[string]string{"MONKEYAI_TEST_RESOURCES_ENGINE": "1"}})
+	return resourcesManagerWithEngine(t, source, catalog, engine.Options{Bin: binary, Args: []string{"-test.run=^TestResourcesEngineProcess$", "--"}, Env: map[string]string{"MONKEYAI_TEST_RESOURCES_ENGINE": "1"}})
+}
+
+// 专家恢复验收复用同一管理器装配，只将协议替身换成显式指定的真实引擎。
+func resourcesManagerWithEngine(t *testing.T, source *connectorSource, catalog models.Catalog, options engine.Options) (*Manager, *catalogSync) {
+	t.Helper()
+	profile := t.TempDir()
+	local := store.NewLocalConfig(profile, make([]byte, 32), true)
+	options.ProfileDir = profile
+	e, err := engine.NewOhMyAgent(options)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,5 +1,5 @@
 // [INPUT]: 依赖显式专家选择、同会话引擎切换、资源目录和持久切换意图。
-// [OUTPUT]: 按客户端展示语言原位双向切换专家，保持画布身份，串行输入和资源更新，并恢复跨进程中断提交。
+// [OUTPUT]: 按客户端展示语言原位双向切换专家，保持画布身份，串行输入和资源更新；旧专家不可用时临时恢复后切换，失败销毁恢复实例；中断提交按引擎身份读回，不因目录删除阻塞后续选择。
 // [POS]: 专家切换事务边界；画布属于任务，专家仅决定当前执行规则。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
@@ -9,6 +9,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/chaitin/MonkeyAI/runtime/internal/engine"
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 )
 
@@ -43,11 +44,16 @@ func (m *Manager) recoverExpertSwitch(ctx context.Context, s *LiveSession) error
 		return err
 	}
 	expert, err := m.resources.library().Expert(s.stored.ExpertID)
+	// 读回已确认提交结果，目录删除不能再把事务卡回未决状态。
+	// 旧角色仍不可用时保留错误，用户可继续选择另一位专家。
+	s.resourceError = ""
 	if err != nil {
-		return err
+		s.resourceError = err.Error()
+		if s.resourceExpert != nil && s.resourceExpert.ID == s.stored.ExpertID {
+			expert = s.resourceExpert
+		}
 	}
 	s.resourceExpert = expert
-	s.resourceError = ""
 	s.resourceSignature = ""
 	s.resourceSnapshot = nil
 	m.resources.clearPending(s, true)
@@ -140,11 +146,6 @@ func (m *Manager) SetExpert(ctx context.Context, id, target string, client Clien
 		if err != nil {
 			return err
 		}
-		if !active {
-			if _, err := m.resources.activate(ctx, s, model); err != nil {
-				return err
-			}
-		}
 		changed, err := m.resources.prepareSelected(ctx, preferences, target, nil)
 		if err != nil {
 			return err
@@ -172,6 +173,34 @@ func (m *Manager) SetExpert(ctx context.Context, id, target string, client Clien
 			return errors.New(resolved.Problem)
 		}
 		preferences.ConnectorBindings = resolved.Bindings
+		var recovered *engine.Session
+		adopted := false
+		if !active {
+			m.mu.Lock()
+			_, previousErr := m.resources.library().Expert(s.stored.ExpertID)
+			m.mu.Unlock()
+			if previousErr == nil {
+				if _, err := m.resources.activate(ctx, s, model); err != nil {
+					return err
+				}
+			} else {
+				var cleanup func()
+				recovered, cleanup, err = m.resumeUnavailableExpert(ctx, s, model)
+				if err != nil {
+					return err
+				}
+				defer func() {
+					if !adopted {
+						cleanupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+						defer cancel()
+						if err := m.deps.Engine.DestroySession(cleanupCtx, id); err != nil {
+							m.log("expert switch recovery shutdown: " + err.Error())
+						}
+					}
+					cleanup()
+				}()
+			}
+		}
 		m.mu.Lock()
 		capabilities := copyCapabilities(s)
 		if design := capabilities["design"]; design != nil {
@@ -219,8 +248,17 @@ func (m *Manager) SetExpert(ctx context.Context, id, target string, client Clien
 			return err
 		}
 		m.mu.Lock()
-		adopted := s.stored.ExpertID == target
+		adopted = s.stored.ExpertID == target
 		if adopted {
+			if recovered != nil {
+				setPhase(s, PhaseReady, m.log)
+				s.capabilitySupportsImages = boolPtr(model.ModelConfig.SupportsImages != nil && *model.ModelConfig.SupportsImages)
+				s.toolNameLimit = intPtr(model.ModelConfig.ToolNameLimit())
+				if err := m.writeState(s, store.StatePatch{"goal": recovered.Goal, "goalModeAvailable": recovered.GoalModeAvailable}, false); err != nil {
+					m.mu.Unlock()
+					return err
+				}
+			}
 			s.resourceExpert = expert
 			m.resources.sent(s, cfg)
 			m.resources.rememberConnections(s, resolved)
