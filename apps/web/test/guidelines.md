@@ -400,7 +400,7 @@ ui-consistency 的 fields 场景使用真实字段控件。
 - `sidebar-logout.test.ts`：侧栏账号菜单复用退出确认与等待；取消不退出，侧栏重挂不丢失进度，宿主未完成时禁止重复提交和关闭，完成后回到登录页。
 - `sidebar-selection.test.ts`：远程设计任务置灰但允许打开历史，确认切回通用后不受旧摘要和保留画布影响；回归场景包括：modifier clicks select sessions without navigating, Shift selects a range, plain clicks open and clear, and deletion is one request。
 - `sidebar-avatar.test.ts`：验证展开后账号头像仍是 28px，采用会话列表的左内边距，底边距与收起态相同，两行名字不超出 32px 行高。
-- `sidebar-update.test.ts`：验证账号菜单与设置共用更新操作，文案、红点、检查 / 查看行为及安装中禁用一致；已有版本或检查中直接查看不重复检查，跳过版本保留手动入口；头像提示更新、行尾仅保留设置齿轮，更新操作不导航，卸载清理订阅。
+- `sidebar-update.test.ts`：验证账号菜单与设置共用更新操作，文案、红点、检查 / 查看行为及安装中禁用一致；已有版本或检查中直接查看不重复检查，跳过版本保留手动入口；头像提示更新、行尾仅保留设置齿轮，更新操作不导航，卸载清理订阅。 未配置更新时隐藏两处入口，按更新文案区分联系二维码按钮，缺失断言只比较是否存在。
 - `skill-commands.test.ts`：回归场景包括：slash completion targets only a leading command and never treats paths or selected text as one。
 - `skill-import.test.ts`：验证真实仓库的技能预览、串行导入、失败原因保留与账号隔离。
 - `skill-replace.test.ts`：真实组件验证预检等待与失败禁用提交、换选及重选清除旧错误、取消保留选择、服务端原因保真、版本冲突重读和卸载隔离。

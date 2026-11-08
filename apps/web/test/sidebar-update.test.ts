@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖侧栏源码、React 路由和本机窗口宿主替身。
- * [OUTPUT]: 验证账号菜单与设置共用更新动作，状态文案、红点和手动检查一致，账号行尾只保留设置。
+ * [OUTPUT]: 验证账号菜单与设置共用更新动作，状态文案、红点和手动检查一致，账号行尾只保留设置；未配置更新时隐藏入口，不将联系二维码按钮误认成更新操作。
  * [POS]: 本机侧栏行为回归，宿主替身明确声明窗口目标。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -103,8 +103,9 @@ test('account menu and Settings share update actions and badges without a duplic
   })
   await React.act(async () => { root.render(React.createElement(RouterProvider, { router })); await new Promise(resolve => setImmediate(resolve)) })
 
-  const menuEntry = () => [...container.querySelectorAll<HTMLButtonElement>('.sidebar-user button[aria-haspopup="dialog"]')].find(button => button.textContent?.startsWith('settings.updates.'))
-  const settingsEntry = () => container.querySelector<HTMLButtonElement>('[data-updates-settings] button[aria-haspopup="dialog"]') ?? undefined
+  const updateEntry = (scope: string) => [...container.querySelectorAll<HTMLButtonElement>(`${scope} button[aria-haspopup="dialog"]`)].find(button => button.textContent?.startsWith('settings.updates.'))
+  const menuEntry = () => updateEntry('.sidebar-user')
+  const settingsEntry = () => updateEntry('[data-updates-settings]')
   const avatar = () => container.querySelector('.sidebar-user-button')!
   const expectActions = (key: string, hasUpdate: boolean, disabled = false) => {
     for (const button of [menuEntry(), settingsEntry()]) {
@@ -170,8 +171,8 @@ test('account menu and Settings share update actions and badges without a duplic
 
   // 安装包没有配置更新服务：宿主只能回一句「尚未配置」，菜单和设置页都不留没有结果的入口
   await publish({ state: 'unconfigured' })
-  assert.equal(menuEntry(), undefined, 'the account menu hides the update entry without an update service')
-  assert.equal(settingsEntry(), undefined, 'Settings hides the update entry without an update service')
+  assert.equal(Boolean(menuEntry()), false, 'the account menu hides the update entry without an update service')
+  assert.equal(Boolean(settingsEntry()), false, 'Settings hides the update entry without an update service')
   assert.equal(Boolean(avatar().querySelector('.bg-destructive')), false, 'no badge points at an update entry that is not there')
   assert.equal(checks, 4, 'no hidden entry can start a check')
 })
