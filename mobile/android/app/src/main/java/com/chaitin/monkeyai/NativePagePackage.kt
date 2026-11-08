@@ -26,12 +26,39 @@ import org.json.JSONObject
 
 private object NativePageReadiness {
   val ready = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+  /*
+    首帧回执：新页面是独立 Surface，挂载与首帧比 280ms 的转场慢得多。
+    没有这个信号就开滑，用户看到的是「空白页先滑进来、内容随后突然出现」。
+  */
+  private val painted = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+  private val waiters =
+    java.util.concurrent.ConcurrentHashMap<String, MutableList<() -> Unit>>()
+  fun markPainted(key: String) {
+    painted.add(key)
+    waiters.remove(key)?.forEach { it() }
+  }
+  fun awaitPainted(key: String, action: () -> Unit) {
+    if (painted.contains(key)) action()
+    else waiters.getOrPut(key) { mutableListOf() }.add(action)
+  }
+  fun forget(key: String) {
+    painted.remove(key)
+    waiters.remove(key)
+    ready.remove(key)
+  }
 }
+
+/** 首帧迟迟不来（Surface 启动失败）时也要放行，不能让页面永远透明。 */
+private const val PAINT_FALLBACK_MS = 90L
+/** 内容淡入时长：短到不会拖慢感受，长到盖住首帧的突然出现。 */
+private const val REVEAL_MS = 120L
 
 /** 独立 Fabric Surface，共用 Application 的 ReactHost。 */
 class NativePageFragment : Fragment() {
   private var surface: ReactSurface? = null
   private var entering = false
+  /** 内容层：Surface 画出首帧前保持透明，避免「空白页先滑进来」。 */
+  private var contentView: View? = null
   private val pageKey: String get() = requireArguments().getString("pageKey")!!
   private fun markReady() {
     if (!isAdded || view == null) return
@@ -71,20 +98,44 @@ class NativePageFragment : Fragment() {
     view?.let { androidx.core.view.ViewCompat.requestApplyInsets(it) }
     view?.post { if (!entering) markReady() }
   }
+
+  /**
+   * 内容淡入，不推迟滑动。
+   *
+   * 转场在 commit 当帧就开始（用户不会觉得点了没反应），但独立 Surface 的首帧
+   * 往往晚 100ms 左右；这段时间内容层保持透明，画出首帧后再淡入，
+   * 于是既没有「点了半天不动」，也没有「空白页滑进来再突然出现」。
+   */
+  private fun revealContent() {
+    android.util.Log.d("PageTiming", "reveal ${'$'}pageKey at ${'$'}{android.os.SystemClock.uptimeMillis()}")
+    val target = contentView ?: return
+    if (target.alpha >= 1f) return
+    target.animate().cancel()
+    target.animate().alpha(1f).setDuration(REVEAL_MS).start()
+  }
+
+  /** 回到前台时立刻可见：不能继承上一次退场时的透明或位移。 */
+  fun showInstantly() {
+    contentView?.let { it.animate().cancel(); it.alpha = 1f }
+    view?.let { it.alpha = 1f; it.translationX = 0f; it.clearAnimation() }
+  }
+
   override fun onHiddenChanged(hidden: Boolean) {
     super.onHiddenChanged(hidden)
     if (hidden) view?.findFocus()?.clearFocus()
     else view?.let { androidx.core.view.ViewCompat.requestApplyInsets(it) }
   }
   override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, state: Bundle?): View {
-    NativePageReadiness.ready.remove(pageKey)
+    NativePageReadiness.forget(pageKey)
     // onResume 可能早于动画创建，先按事务意图锁住，不能提前发 ready。
     entering = requireArguments().getBoolean("animatedEntry", false)
     val host = (requireActivity().application as ReactApplication).reactHost!!
     val props = Bundle().apply { putString("pageKey", requireArguments().getString("pageKey")) }
+    val t0 = android.os.SystemClock.uptimeMillis()
     val created = host.createSurface(requireActivity(), "MonkeyNativePage", props)
     surface = created
     created.start()
+    android.util.Log.d("PageTiming", "surface ${'$'}{pageKey} start=${'$'}{android.os.SystemClock.uptimeMillis() - t0}ms")
     val surfaceView = requireNotNull(created.view)
     /*
       弹层与整页共用同一个 Surface，但内容不同：
@@ -108,10 +159,24 @@ class NativePageFragment : Fragment() {
       addView(surfaceView, FrameLayout.LayoutParams(
         FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT,
       ))
+      /*
+        内容层先透明：页面底色由宿主背景承担，滑进来的是一块正常底色的页面，
+        内容在首帧到达后才淡入。
+      */
+      surfaceView.alpha = 0f
+      contentView = surfaceView
+    }
+  }
+  override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+    super.onViewCreated(view, savedInstanceState)
+    // 首帧兜底：JS 回执没到（Surface 启动异常）也不能让内容一直不可见。
+    view.postDelayed({ revealContent() }, PAINT_FALLBACK_MS)
+    NativePageReadiness.awaitPainted(pageKey) {
+      view.post { revealContent() }
     }
   }
   override fun onDestroyView() {
-    NativePageReadiness.ready.remove(pageKey)
+    NativePageReadiness.forget(pageKey)
     surface?.stop()
     surface = null
     super.onDestroyView()
@@ -220,7 +285,9 @@ class NativePageHost(private val reactContext: ThemedReactContext) : FrameLayout
     val returning = !reset && target >= 0
     val isSheet = name == "sheet"
     val closingSheet = returning && pages.lastOrNull()?.name == "sheet"
-    val tab = name in listOf("tasks", "projects", "settings") && current?.name in listOf("tasks", "projects", "settings")
+    // 设置已是二级页面，与 JS ROUTE_DEPTH 保持一致，不能再按 tab 淡入。
+    val tab = name in listOf("tasks", "projects") && current?.name in listOf("tasks", "projects")
+    val fragmentWillAnimate = !reset && !request.optBoolean("reduced") && !tab && !isSheet
     val transaction = manager.beginTransaction().setReorderingAllowed(true)
     if (!reset && !request.optBoolean("reduced")) {
       when {
@@ -238,7 +305,10 @@ class NativePageHost(private val reactContext: ThemedReactContext) : FrameLayout
       hideScrim()
     } else if (returning) {
       while (pages.lastIndex > target) transaction.remove(pages.removeAt(pages.lastIndex).fragment)
-      transaction.show(pages.last().fragment)
+      val shown = pages.last().fragment
+      // 之前退场时可能被视差平移过，回到前台要复位。
+      shown.showInstantly()
+      transaction.show(shown)
       if (closingSheet) hideScrim()
       transaction.commit()
       return
@@ -252,15 +322,16 @@ class NativePageHost(private val reactContext: ThemedReactContext) : FrameLayout
     val fragment = NativePageFragment().apply {
       arguments = Bundle().apply {
         putString("pageKey", key)
-        putBoolean("animatedEntry", !reset && !request.optBoolean("reduced") && !tab)
+        putBoolean("animatedEntry", fragmentWillAnimate)
         putBoolean("sheet", isSheet)
         request.optString("background").takeIf { it.isNotEmpty() }?.let { putString("background", it) }
       }
     }
     pages.add(Page(key, name, fragment))
     transaction.add(if (isSheet) sheetContainer.id else pageContainer.id, fragment, "monkey-page-$key-${if (isSheet) sheetContainer.id else pageContainer.id}")
+    val tc = android.os.SystemClock.uptimeMillis()
     transaction.commit()
-    if (isSheet) showScrim()
+    android.util.Log.d("PageTiming", "commit ${'$'}key at ${'$'}tc")
   }
   fun dispose() {
     disposed = true
@@ -290,6 +361,9 @@ class NativePagePackage : ReactPackage {
     override fun getConstants(): Map<String, Any> = mapOf("enabled" to BuildConfig.NATIVE_PAGE_TRIAL)
     @ReactMethod
     fun isPageReady(key: String, promise: Promise) { promise.resolve(NativePageReadiness.ready.contains(key)) }
+    /** 页面 Surface 已画出首帧：放行等待中的入场动画。 */
+    @ReactMethod
+    fun pagePainted(key: String) { NativePageReadiness.markPainted(key) }
     @ReactMethod
     fun addListener(name: String) {}
     @ReactMethod

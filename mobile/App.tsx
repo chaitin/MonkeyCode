@@ -1544,11 +1544,19 @@ function AppShell({
       open={drawerOpen}
       enabled={
         Boolean(session) &&
-        (['tasks', 'chat', 'newTask'].includes(route.name) ||
+        /*
+          设置也算「可开着抽屉的页面」：点设置时先发起导航、抽屉同时继续收起。
+          不这样，路由一换 enabled 变 false，抽屉会被瞬间归零，露出一下硬跳。
+        */
+        (['tasks', 'chat', 'newTask', 'settings'].includes(route.name) ||
           sidebarDeviceSheet)
       }
       busy={bulkBusy}
-      swipeEnabled={!selection.active && route.name !== 'sheet'}
+      swipeEnabled={
+        !selection.active &&
+        route.name !== 'sheet' &&
+        route.name !== 'settings'
+      }
       onOpenChange={setDrawerOpen}
       renderSidebar={({ active, close, selectTask }) =>
         session ? (

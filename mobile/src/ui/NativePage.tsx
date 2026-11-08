@@ -82,6 +82,19 @@ function Content({ pageKey }: { pageKey: string }) {
       });
     }
   }, [pageKey, pageHeight, keyboard]);
+  /*
+    首帧回执：原生等这一帧才启动入场滑动。
+    只等一帧：再长就是在拿响应速度换“绝不见到空白”，用户会先感到点击没反应。
+    原生另有 90ms 兜底，收不到也能动。
+  */
+  useEffect(() => {
+    const module = NativeModules.NativePageTrial;
+    if (!module?.pagePainted) return undefined;
+    const outer = requestAnimationFrame(() => module.pagePainted(pageKey));
+    return () => {
+      cancelAnimationFrame(outer);
+    };
+  }, [pageKey]);
   return (
     <View
       onLayout={event => setPageHeight(event.nativeEvent.layout.height)}

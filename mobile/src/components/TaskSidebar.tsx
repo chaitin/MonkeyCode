@@ -201,7 +201,15 @@ export function TaskSidebar({
                   testID="drawer-settings"
                   accessibilityRole="button"
                   accessibilityLabel="打开设置"
-                  onPress={() => close(onSettings)}
+                  onPress={() => {
+                    /*
+                      立即导航、抽屉并行收起。
+                      顺序执行（先等抽屉收完再切页）会在中间露出约 300ms 的主页，
+                      和转场拼在一起就是「经过一个中间页」。
+                    */
+                    onSettings();
+                    close();
+                  }}
                   style={styles.iconButton}
                 >
                   <Icon
