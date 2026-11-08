@@ -73,6 +73,7 @@ export function DrawerPanBoundary({
         // Native pages may use a different RNGH arena. Claim on the UI thread
         // before movement; do not depend solely on cross-arena failure relations.
         .onTouchesDown(() => {
+          'worklet';
           ownership.value = owner;
         })
         .onTouchesUp(release)
