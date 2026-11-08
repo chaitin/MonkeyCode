@@ -110,10 +110,30 @@ it('有新回复的任务在侧栏里高亮，且与「等你确认」互不覆�
   expect(titleColor).toBeTruthy();
   expect(StyleSheet.flatten(unreadLabel.props.style).color).toBe(titleColor);
 
-  // 同时「等你确认」时，黄底优先（更紧急），未读只保留标题色
+  // 同时「等你确认」时，行右换成问号徽标，底色与完成/未读同一块高亮
   act(() => setTaskAttention('mac', 'project-task', true));
   expect(row().props.accessibilityLabel).toContain('等你确认');
   expect(row().props.accessibilityLabel).toContain('有新回复');
+  const badge = tree.root.findAll(
+    node => node.props.testID === 'drawer-task-question',
+  )[0];
+  expect(badge).toBeDefined();
+  // 问号徽标挂在处于「等你确认」的那一行上（组件树里同一节点可能被找到两次，
+  // 这里断言"有"，靠下面的撤销断言确认它确实跟着状态走）
+  expect(
+    tree.root.findAll(node => node.props.testID === 'drawer-task-question')
+      .length,
+  ).toBeGreaterThan(0);
+  // 有问号时不再追加「· 未读」：两个标记同一行会互相抢注意力
+  const labels = tree.root
+    .findAll(node => typeof node.props.children === 'string')
+    .map(node => String(node.props.children));
+  expect(labels.some(label => label.includes('未读'))).toBe(false);
+
+  act(() => setTaskAttention('mac', 'project-task', false));
+  expect(
+    tree.root.findAll(node => node.props.testID === 'drawer-task-question'),
+  ).toHaveLength(0);
 
   act(() => setTaskUnread('mac', new Set()));
   expect(row().props.accessibilityLabel).not.toContain('有新回复');

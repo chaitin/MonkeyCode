@@ -42,6 +42,7 @@ import Pencil from 'lucide-react-native/icons/pencil';
 import Plus from 'lucide-react-native/icons/plus';
 import Pointer from 'lucide-react-native/icons/pointer';
 import Puzzle from 'lucide-react-native/icons/puzzle';
+import CircleQuestionMark from 'lucide-react-native/icons/circle-question-mark';
 import RefreshCw from 'lucide-react-native/icons/refresh-cw';
 import RotateCw from 'lucide-react-native/icons/rotate-cw';
 import ScanQrCode from 'lucide-react-native/icons/scan-qr-code';
@@ -99,6 +100,7 @@ const ICONS = {
   plus: Plus,
   pointer: Pointer,
   puzzle: Puzzle,
+  question: CircleQuestionMark,
   refresh: RefreshCw,
   retry: RotateCw,
   'scan-qr-code': ScanQrCode,

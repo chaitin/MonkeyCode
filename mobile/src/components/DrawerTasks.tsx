@@ -231,7 +231,7 @@ export function DrawerTasks({
                   styles.dot,
                   {
                     backgroundColor: attention
-                      ? theme.color.warning
+                      ? theme.color.primary
                       : item.status === 'running'
                       ? theme.color.primary
                       : theme.color.textMuted,
@@ -260,6 +260,20 @@ export function DrawerTasks({
               ) : null}
             </View>
           </SettingsListGroup.ItemContent>
+          {/*
+            需要你确认的任务在行右放一颗问号：底色与行背景一致，只有圆环是主色，
+            读起来像从行里挖出来的一块，比再写一行黄字更抓眼。
+          */}
+          {attention ? (
+            <View testID="drawer-task-question" style={styles.questionBadge}>
+              <Icon
+                name="question"
+                size={16}
+                strokeWidth={2.2}
+                color={theme.color.selected}
+              />
+            </View>
+          ) : null}
         </SettingsListGroup.Item>
       </View>
     );
@@ -488,8 +502,21 @@ const makeStyles = (theme: Theme) =>
     dot: { width: 4, height: 4, borderRadius: 2 },
     active: { backgroundColor: theme.color.bgPressed },
     located: { backgroundColor: theme.color.selected },
-    attention: { backgroundColor: theme.color.warningBg },
-    attentionText: { color: theme.color.warning },
+    /* 等你确认与「已完成」共用同一块高亮底，区别只在行右那颗问号 */
+    attention: { backgroundColor: theme.color.selected },
+    attentionText: { color: theme.color.primary },
+    /*
+      实心主色圆 + 与整行底色同色的问号：问号看起来是从圆里挖空的，
+      不引入第二种文字色，也就不用管深浅主题下的对比度。
+    */
+    questionBadge: {
+      width: 28,
+      height: 28,
+      borderRadius: 14,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: theme.color.primary,
+    },
     /* 未读用主色的淡底 + 主色标题：比「等你确认」的黄色更轻，但扫一眼能挑出来 */
     unread: { backgroundColor: theme.color.selected },
     unreadTitle: { color: theme.color.primary },
