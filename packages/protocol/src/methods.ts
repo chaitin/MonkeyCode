@@ -346,7 +346,7 @@ export const MONKEYAI_METHODS = {
   sessionsDelete: request<SessionsDeleteRequest>('_monkeyai/sessions/delete', '批量删除会话：逐个收尾、删本机记录并释放宿主资源，返回成功与失败清单；不存在的会话按已删除处理。deleteWorkspace 为真时连普通对话的工作区一起删，默认保留', sessionsDeleteParams),
   sessionGoal: request<SessionGoalRequest>('_monkeyai/session/goal', '读取、创建、编辑、暂停、恢复或清除当前会话的持续目标', shape({ ...session, action: ['get', 'create', 'edit', 'pause', 'resume', 'clear'], requestId: 'string?', expectedGoalId: 'string?', expectedGeneration: 'number?', objective: 'string?' })),
   sessionCompact: request<{ sessionId: string }>('_monkeyai/session/compact', '手动压缩会话上下文；会话运行中拒绝，低于压缩目标时跳过', shape(session)),
-  sessionFlags: request<{ sessionId: string; pinned?: boolean; archived?: boolean }>('_monkeyai/session/flags', '置顶或归档会话，只改给出的字段；归档同时取消置顶', shape({ ...session, pinned: 'boolean?', archived: 'boolean?' })),
+  sessionFlags: request<{ sessionId: string; pinned?: boolean; archived?: boolean; read?: boolean }>('_monkeyai/session/flags', '置顶、归档或标记已读，只改给出的字段；归档同时取消置顶；read 只向前推进服务端记录的已读时刻', shape({ ...session, pinned: 'boolean?', archived: 'boolean?', read: 'boolean?' })),
   sessionTask: request<SessionTaskRequest>('_monkeyai/session/task', '会话的后台命令：get 读引擎里的实时输出，cancel 停止它；子代理用标准 session/cancel 停止', shape({ ...session, taskId: 'string', action: ['get', 'cancel'] })),
   sessionResources: request<{ sessionId: string }>('_monkeyai/session/resources', '会话的资源状态', shape(session)),
   sessionResourcesSet: request<{ sessionId: string; change: ResourcePreferenceChange } & ConfigurationMeta>('_monkeyai/session/resources/set', '修改本会话的资源选择', configurationParams({ ...session, change: 'object' })),

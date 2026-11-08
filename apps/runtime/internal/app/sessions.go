@@ -48,6 +48,10 @@ func (a *App) registerSessionReads() {
 		sessions := []any{}
 		for _, s := range a.store.List() {
 			meta := map[string]any{"status": s.Status, "createdAt": s.CreatedAt, "agentsRunning": s.AgentsRunning, "expertId": s.ExpertID, "configurationRevision": s.ConfigurationRevision}
+			if s.ReadAt != "" {
+				// 其他端看过这一轮的时间；客户端据此抑制未读，不需要认识是谁读的。
+				meta["readAt"] = s.ReadAt
+			}
 			if s.ProjectID != "" {
 				meta["projectId"] = s.ProjectID
 			}

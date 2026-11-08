@@ -172,6 +172,7 @@ var methodFields = map[string][]fieldRule{
 		{Key: "sessionId", Type: "string"},
 		{Key: "pinned", Type: "boolean", Optional: true},
 		{Key: "archived", Type: "boolean", Optional: true},
+		{Key: "read", Type: "boolean", Optional: true},
 	},
 	"_monkeyai/session/task": {
 		{Key: "sessionId", Type: "string"},

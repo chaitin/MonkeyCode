@@ -29,6 +29,28 @@ import (
 
 type handler = func(ctx context.Context, conn *jsonrpc.Conn, raw json.RawMessage) (any, error)
 
+/*
+nextReadAt 决定这次已读上报要不要写盘。
+
+两条规则：
+  1. 最新一轮已经读过（readAt 不早于活动时刻）就不再写——重复上报、切前后台、
+     重进页面都是幂等的，不会每次都重写 meta 再广播一遍。
+  2. 有新的一轮之后才需要再写；此时用服务端时间盖章，且不早于已有值，
+     所以乱序到达的旧上报也不会把时刻往回拨。
+*/
+func nextReadAt(current, activity string, now time.Time) (string, bool) {
+	at := now.Format("2006-01-02T15:04:05.000Z")
+	previous, previousErr := time.Parse(time.RFC3339Nano, current)
+	updated, updatedErr := time.Parse(time.RFC3339Nano, activity)
+	if previousErr == nil && updatedErr == nil && !previous.Before(updated) {
+		return current, false
+	}
+	if previousErr == nil && !now.After(previous) {
+		return current, false
+	}
+	return at, true
+}
+
 // withParams 先按方法表校验形状，再交给处理函数。
 func (a *App) withParams(method string, run func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error)) {
 	a.router.Handle(method, func(ctx context.Context, conn *jsonrpc.Conn, raw json.RawMessage) (any, error) {
@@ -289,7 +311,8 @@ func (a *App) registerSessionWrites() {
 		}
 		return result, nil
 	})
-	// 置顶只改本机 meta；归档先停止会话和后台任务，再写 meta。取消时去掉键，通知里用 false / null 表示。
+	// 置顶只改本机 meta；归档先停止会话和后台任务，再写 meta；已读只记时刻。
+	// 取消时去掉键，通知里用 false / null 表示。
 	a.withParams("_monkeyai/session/flags", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		id, err := p.requireString("sessionId")
 		if err != nil {
@@ -300,6 +323,10 @@ func (a *App) registerSessionWrites() {
 			return nil, err
 		}
 		archived, err := p.optionalBool("archived")
+		if err != nil {
+			return nil, err
+		}
+		read, err := p.optionalBool("read")
 		if err != nil {
 			return nil, err
 		}
@@ -338,17 +365,35 @@ func (a *App) registerSessionWrites() {
 				state["archivedAt"] = nil
 			}
 		}
-		eventSeq, err := a.sessions.SetState(id, patch, false)
-		if err != nil {
-			return nil, err
+		/*
+			已读是跨端的共享事实：任何一端看过最新一轮，其它端就不该再标未读。
+
+			时刻由服务端盖章而不是信任客户端时钟——多设备时钟不一致时，"谁的 now
+			更大" 会变成竞态。read 只前进不后退，重复上报幂等。它只写 meta，不推进
+			updatedAt，因此不会把任务顶到列表最前面。
+		*/
+		if read != nil && *read {
+			if at, newer := nextReadAt(stored.ReadAt, stored.UpdatedAt, time.Now().UTC()); newer {
+				patch["readAt"] = at
+				state["readAt"] = at
+			}
 		}
-		a.broadcast("_monkeyai/session/state", map[string]any{"sessionId": id, "state": state, "finish": false, "eventSeq": eventSeq})
+		if len(patch) > 0 {
+			eventSeq, err := a.sessions.SetState(id, patch, false)
+			if err != nil {
+				return nil, err
+			}
+			a.broadcast("_monkeyai/session/state", map[string]any{"sessionId": id, "state": state, "finish": false, "eventSeq": eventSeq})
+		}
 		current, _ := a.store.Get(id)
-		var archivedAt any
+		var archivedAt, readAt any
 		if current != nil && current.ArchivedAt != "" {
 			archivedAt = current.ArchivedAt
 		}
-		return map[string]any{"pinned": current != nil && current.Pinned, "archivedAt": archivedAt}, nil
+		if current != nil && current.ReadAt != "" {
+			readAt = current.ReadAt
+		}
+		return map[string]any{"pinned": current != nil && current.Pinned, "archivedAt": archivedAt, "readAt": readAt}, nil
 	})
 	a.withParams("_monkeyai/session/queue", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		request, err := parseQueueRequest(p)
