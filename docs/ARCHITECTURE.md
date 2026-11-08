@@ -215,6 +215,10 @@ main 不在会话数据路径上。它另开一条 ACP 连接，以能力进程�
 
 会话的 `pinned` 与 `archivedAt` 是本机 meta 字段，经 `_monkeyai/session/flags` 修改，只改给出的字段，归档同时取消置顶；取消时去掉键而不是留 false/null，状态通知里用 `pinned: false` / `archivedAt: null` 表示取消。`session/list` 在 `_meta` 里只在为真时带这两个字段，列表置顶优先、其余按最近活动，归档的不过滤，由客户端分区。归档的会话收到新输入（普通发送或立即发送）时运行时自动取消归档并广播。
 
+### 跨端已读
+
+会话的 `readAt` 是唯一跨端共享的「看过」事实：客户端把正文拉到底、这一轮已经结束（idle／interrupted／error）、并在底部停留约 500ms 后，用 `_monkeyai/session/flags` 的 `read: true` 上报；只是打开页面、停在历史中间或任务仍在运行都不算，时刻由运行时用服务端时间盖章并持久化在 meta 里，随 `session/list` 的 `_meta` 与 `_monkeyai/session/state` 摘要广播给其它连接。规则：只向前推进（重复、乱序上报幂等，不早于已有值）；不推进 `updatedAt`，因此查看不会把任务顶到列表最前；已覆盖最新一轮时不重写也不重复广播。客户端用它抑制未读提示——别的端看过了，本端就不再标。这仍然符合「客户端无持久状态」：已读是会话 meta 的一部分，由运行时持有，客户端只上报事实。
+
 ### 上下文压缩
 
 引擎在每轮前自动压缩超过水位的上下文，也接受手动的 `session/compact`。客户端经 `_monkeyai/session/compact` 触发手动压缩：会话运行中或有未完成轮次时拒绝（`session_running`），压缩期间新输入排在配置操作之后；引擎低于压缩目标时不改历史，结果以 `skipped` 返回。请求记入会话原始日志。引擎的 `compaction` 事件（手动、自动、溢出触发、本地截断回退）投影为消息里的 `compaction` 块，实时以 ACP `compaction_update` 下发并把规模放在更新的 `_meta` 里：轮次中的自动压缩留在当前回复里，空闲时的手动压缩自成一条记录；微压缩（只替换旧工具输出）不展示。压缩后的用量经 `usage` 事件与请求结果回写会话 meta。
