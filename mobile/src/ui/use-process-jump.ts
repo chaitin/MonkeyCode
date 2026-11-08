@@ -20,7 +20,11 @@ interface Props {
   viewOffset: number;
   stopFollowing(): void;
   getScrollOffset?(): number;
-  getScrollGeometry?(): { contentHeight: number; viewportHeight: number; offset: number };
+  getScrollGeometry?(): {
+    contentHeight: number;
+    viewportHeight: number;
+    offset: number;
+  };
   onCollapseStart?(): void;
 }
 
@@ -126,22 +130,32 @@ export function useProcessJump({
     if (layout?.index === index) {
       if (target.settlingAt !== undefined) {
         const geometry = current.current.getScrollGeometry?.();
-        if (!geometry) { finish(); return; }
+        if (!geometry) {
+          finish();
+          return;
+        }
         const version = `${layout.y}:${layout.height}:${geometry.contentHeight}:${geometry.viewportHeight}`;
         if (target.geometry !== version) {
           target.geometry = version;
           target.settlingAt = Date.now();
         }
-        const to = Math.max(0, Math.min(
-          layout.y - current.current.viewOffset,
-          Math.max(0, geometry.contentHeight - geometry.viewportHeight),
-        ));
+        const to = Math.max(
+          0,
+          Math.min(
+            layout.y - current.current.viewOffset,
+            Math.max(0, geometry.contentHeight - geometry.viewportHeight),
+          ),
+        );
         if (Math.abs(geometry.offset - to) > 2) {
           list.current.scrollToOffset({ offset: to, animated: false });
         }
         // 检查撤掉临时高度后的真实坐标和原生落点，而不是动画到时就认定定位完成。
         const elapsed = Date.now() - target.startedAt;
-        if ((Date.now() - target.settlingAt >= 80 && Math.abs(geometry.offset - to) <= 2) || elapsed >= PROCESS_COLLAPSE_DURATION_MS + 600) {
+        if (
+          (Date.now() - target.settlingAt >= 80 &&
+            Math.abs(geometry.offset - to) <= 2) ||
+          elapsed >= PROCESS_COLLAPSE_DURATION_MS + 600
+        ) {
           finish();
         } else schedule();
         return;
@@ -169,9 +183,10 @@ export function useProcessJump({
           ),
         );
         const latestLayout = disclosure.layouts.get(target.id);
-        const latestTo = latestLayout?.index === index
-          ? Math.max(0, latestLayout.y - current.current.viewOffset)
-          : to;
+        const latestTo =
+          latestLayout?.index === index
+            ? Math.max(0, latestLayout.y - current.current.viewOffset)
+            : to;
         list.current?.scrollToOffset({
           offset: from + (latestTo - from) * progress,
           animated: false,
@@ -181,8 +196,7 @@ export function useProcessJump({
           target.settlingAt = Date.now();
           disclosure.finishBulkClose();
           schedule();
-        }
-        else frame.current = requestAnimationFrame(tick);
+        } else frame.current = requestAnimationFrame(tick);
       };
       tick();
       return;

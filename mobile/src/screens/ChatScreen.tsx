@@ -455,6 +455,20 @@ export function ChatScreen({
   // useSafeAreaInsets 在 Provider 外会抛错（测试直接渲染本页），这里按上下文取值并退回 0
   const insets = useContext(SafeAreaInsetsContext);
   const topInset = insets?.top ?? 0;
+  const deferTaskContent = useTaskSelectionPending();
+  const listRef = useRef<FlatList<ChatMessage>>(null);
+  const {
+    stickToBottom,
+    scrollingByTouch,
+    scrollGeometry,
+    cancelFrame,
+    scrollToBottom,
+    stopFollowing,
+    onScrollTracking,
+    onScroll,
+    onViewport,
+    onContent,
+  } = useChatScroll(taskScope, active && !deferTaskContent, listRef);
   // 根容器只让键盘；输入卡片自己让出系统导航区，内容才能铺到屏幕底。
   const barInset = useComposerBottomInset();
   const [composerHeight, setComposerHeight] = useState(barInset + 64);
@@ -675,7 +689,9 @@ export function ChatScreen({
       );
       // 延迟完成只清理本次已发送的附件，不清掉随后添加的内容。
       const sentKeys = new Set(ready.map(item => item.key));
-      setAttachments(current => current.filter(item => !sentKeys.has(item.key)));
+      setAttachments(current =>
+        current.filter(item => !sentKeys.has(item.key)),
+      );
     },
     [
       attachments,
@@ -686,6 +702,7 @@ export function ChatScreen({
       setAnswered,
       setSupersededAssistantId,
       status,
+      stickToBottom,
     ],
   );
 
@@ -775,7 +792,6 @@ export function ChatScreen({
     linkReason === 'remote_access_disabled' ||
     knownRemoteDisabled === true;
   /** 横幅文案；没有故障时为 null */
-  const deferTaskContent = useTaskSelectionPending();
   /*
     已读同时写两处：本机游标（离线也能判未读）+ runtime（别的端据此不再标未读）。
     上报只在同一份 revision 上做一次，切前后台、重渲染都不会重复写服务端。
@@ -807,12 +823,6 @@ export function ChatScreen({
     首次进入贴底；之后只在用户仍停在底部或主动发送时跟随。
     头部历史分页不属于新回复，不能触发自动贴底。
   */
-  const listRef = useRef<FlatList<ChatMessage>>(null);
-  const {
-    stickToBottom, scrollingByTouch, scrollGeometry, cancelFrame,
-    scrollToBottom, stopFollowing, onScrollTracking, onScroll,
-    onViewport, onContent,
-  } = useChatScroll(taskScope, active && !deferTaskContent, listRef);
   const collapseBoundsHeight = useRef(0);
   /** 上一次的消息数量，用来判断「有新内容」 */
   const lastCount = useRef(0);
@@ -841,7 +851,7 @@ export function ChatScreen({
     if (initial || stickToBottom.current) {
       scrollToBottom(false, 'messages');
     }
-  }, [messages, scrollToBottom, cancelFrame]);
+  }, [messages, scrollToBottom, cancelFrame, stickToBottom]);
 
   /**
    * 流式内容不会改变消息条数，只会让最后一条变长。
@@ -861,7 +871,7 @@ export function ChatScreen({
   useEffect(() => {
     if (!sending || !stickToBottom.current) return;
     scrollToBottom(false, 'tail-length');
-  }, [tailLength, sending, scrollToBottom]);
+  }, [tailLength, sending, scrollToBottom, stickToBottom]);
 
   /*
     交互出现时把最新内容带进来。
@@ -877,7 +887,7 @@ export function ChatScreen({
     Keyboard.dismiss();
     stickToBottom.current = true;
     scrollToBottom(true, 'interaction');
-  }, [active, interactionIdentity, scrollToBottom]);
+  }, [active, interactionIdentity, scrollToBottom, stickToBottom]);
 
   const offline = error !== null && OFFLINE_CODES.has(error.code);
 
@@ -1242,10 +1252,14 @@ export function ChatScreen({
     stopFollowing();
     loadOlder().catch(() => undefined);
   }, [hasOlder, loadingOlder, loadOlder, stopFollowing, cancelJump]);
-  useLayoutEffect(() => disclosure.subscribeManual(() => {
-    cancelJump();
-    stopFollowing();
-  }), [cancelJump, disclosure, stopFollowing]);
+  useLayoutEffect(
+    () =>
+      disclosure.subscribeManual(() => {
+        cancelJump();
+        stopFollowing();
+      }),
+    [cancelJump, disclosure, stopFollowing],
+  );
   useLayoutEffect(() => {
     if (!active || deferTaskContent) cancelJump();
   }, [active, cancelJump, deferTaskContent]);
@@ -1410,12 +1424,11 @@ export function ChatScreen({
                   style={styles.list}
                   contentContainerStyle={[
                     styles.listContent,
+                    bulkClosing && styles.closingListContent,
                     {
                       minHeight: bulkClosing
                         ? collapseBoundsHeight.current
                         : undefined,
-                      // 临时撑高只保留滚动范围，不把收缩后的所有消息重新向下对齐。
-                      justifyContent: bulkClosing ? 'flex-start' : 'flex-end',
                       paddingTop: hasTopPanels
                         ? theme.space.gap
                         : topInset + headerHeight + theme.space.gap,
@@ -1496,15 +1509,17 @@ export function ChatScreen({
             }}
           />
         </View>
-        {!pendingInteraction ? <HeaderBackdrop
-          edge="bottom"
-          BottomFrame={ComposerBackdropFrame}
-          topInset={0}
-          navHeight={composerBackdropHeight}
-          fadeHeight={composerFadeHeight}
-          fadeTopOffset={-composerFadeHeight}
-          sourceNativeID="chat-blur-source"
-        /> : null}
+        {!pendingInteraction ? (
+          <HeaderBackdrop
+            edge="bottom"
+            BottomFrame={ComposerBackdropFrame}
+            topInset={0}
+            navHeight={composerBackdropHeight}
+            fadeHeight={composerFadeHeight}
+            fadeTopOffset={-composerFadeHeight}
+            sourceNativeID="chat-blur-source"
+          />
+        ) : null}
         {/* The card owns its bottom-pinned morph; ancestors must follow layout immediately. */}
         <View
           testID="chat-composer-overlay"
@@ -1518,7 +1533,10 @@ export function ChatScreen({
         >
           {interactionBar ? (
             <View
-              style={[styles.interactionBar, pendingInteraction && { paddingBottom: barInset }]}
+              style={[
+                styles.interactionBar,
+                pendingInteraction && { paddingBottom: barInset },
+              ]}
               testID="chat-interaction-bar"
               onTouchStart={event => event.stopPropagation()}
             >
@@ -1538,7 +1556,7 @@ export function ChatScreen({
             style={[
               styles.composerDock,
               { paddingBottom: barInset },
-              pendingInteraction && { display: 'none' },
+              pendingInteraction && styles.hidden,
             ]}
             onLayout={event => {
               const height = event.nativeEvent.layout.height;
@@ -1635,6 +1653,9 @@ export function ChatScreen({
 
 const makeStyles = (theme: Theme) =>
   StyleSheet.create({
+    hidden: { display: 'none' },
+    // 临时撑高只保留滚动范围，不把收缩后的所有消息重新向下对齐。
+    closingListContent: { justifyContent: 'flex-start' },
     headerActions: { flexDirection: 'row', alignItems: 'center', gap: 4 },
     newTaskButton: {
       width: 44,

@@ -117,7 +117,7 @@ export function Composer({
   return (
     <ComposerFrame
       followHoldingHand
-      style={[styles.composer, hidden && { display: 'none' }]}
+      style={[styles.composer, hidden && styles.hidden]}
       pointerEvents={hidden ? 'none' : 'auto'}
       accessibilityElementsHidden={hidden}
       importantForAccessibility={hidden ? 'no-hide-descendants' : 'auto'}
@@ -316,6 +316,7 @@ export function Composer({
 
 const makeStyles = (theme: Theme) =>
   StyleSheet.create({
+    hidden: { display: 'none' },
     /*
       浮动输入区：整块离屏幕左右与底部都留出空白，不再通栏贴底。
 

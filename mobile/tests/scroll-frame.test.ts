@@ -2,10 +2,12 @@ import { scheduleScrollFrame } from '../src/lib/scroll-frame';
 
 it('连续请求不取消首个帧，执行时读取最新几何，之后可以再预约', () => {
   const callbacks: FrameRequestCallback[] = [];
-  const raf = jest.spyOn(global, 'requestAnimationFrame').mockImplementation(cb => {
-    callbacks.push(cb);
-    return callbacks.length;
-  });
+  const raf = jest
+    .spyOn(global, 'requestAnimationFrame')
+    .mockImplementation(cb => {
+      callbacks.push(cb);
+      return callbacks.length;
+    });
   const cancel = jest.spyOn(global, 'cancelAnimationFrame');
   try {
     const frame = { current: null as number | null };

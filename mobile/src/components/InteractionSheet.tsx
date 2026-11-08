@@ -5,8 +5,8 @@
  * [PROTOCOL]: 应答走 src/store/chat.ts 的 settleInteraction（关闭原 JSON-RPC + answer 方法）。
  */
 
-import React, { useCallback, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useRef, useState } from 'react';
+import { Keyboard, StyleSheet, Text, View, type TextInput } from 'react-native';
 import { HapticPressable } from '../ui/HapticPressable';
 import { SettingsInput } from '../ui/settings/controls';
 
@@ -162,7 +162,13 @@ export function QuestionCard({
   request,
   ...props
 }: QuestionCardProps): React.JSX.Element {
-  return <QuestionForm key={`${request.sessionId}:${request.requestId}:${request.interactionVersion}`} request={request} {...props} />;
+  return (
+    <QuestionForm
+      key={`${request.sessionId}:${request.requestId}:${request.interactionVersion}`}
+      request={request}
+      {...props}
+    />
+  );
 }
 
 function QuestionForm({
@@ -176,29 +182,40 @@ function QuestionForm({
   const [selected, setSelected] = useState<Record<number, string[]>>({});
   const [custom, setCustom] = useState<Record<number, string>>({});
   const [other, setOther] = useState<Record<number, boolean>>({});
+  const inputs = useRef<Record<number, TextInput | null>>({});
+  const finishEditing = useCallback(() => {
+    Object.values(inputs.current).forEach(input => input?.blur());
+    Keyboard.dismiss();
+  }, []);
 
   const singleShot =
-    request.questions.length === 1 && !request.questions[0].multiSelect && !other[0];
+    request.questions.length === 1 &&
+    !request.questions[0].multiSelect &&
+    !other[0];
 
-  const allAnswered = request.questions.every(
-    (_, index) => other[index]
+  const allAnswered = request.questions.every((_, index) =>
+    other[index]
       ? Boolean(custom[index]?.trim())
       : (selected[index] ?? []).length > 0,
   );
 
   const emit = useCallback(
     (picked: Record<number, string[]>) => {
+      finishEditing();
       onAnswer(
         request.questions.map((question, index) => ({
           header: question.header,
           question: question.question,
           selected: other[index]
-            ? [...(question.multiSelect ? picked[index] ?? [] : []), custom[index].trim()]
+            ? [
+                ...(question.multiSelect ? picked[index] ?? [] : []),
+                custom[index].trim(),
+              ]
             : picked[index] ?? [],
         })),
       );
     },
-    [custom, other, onAnswer, request.questions],
+    [custom, other, onAnswer, request.questions, finishEditing],
   );
 
   const pick = useCallback(
@@ -213,7 +230,14 @@ function QuestionForm({
         setSelected(picked);
         // 单题单选：这一下就是完整答案，直接交出去
         if (request.questions.length === 1) {
-          onAnswer([{ header: request.questions[0].header, question: request.questions[0].question, selected: [label] }]);
+          finishEditing();
+          onAnswer([
+            {
+              header: request.questions[0].header,
+              question: request.questions[0].question,
+              selected: [label],
+            },
+          ]);
         }
         return;
       }
@@ -237,7 +261,7 @@ function QuestionForm({
         return picked;
       });
     },
-    [onAnswer, request.questions, selected],
+    [onAnswer, request.questions, selected, finishEditing],
   );
 
   return (
@@ -317,19 +341,42 @@ function QuestionForm({
                 testID={`question-other-${index}`}
                 accessibilityRole={question.multiSelect ? 'checkbox' : 'radio'}
                 accessibilityState={{ checked: Boolean(other[index]) }}
-                onPress={() => setOther(previous => ({ ...previous, [index]: !previous[index] }))}
-                style={[styles.option, styles.choice, other[index] && styles.optionPrimary]}
+                onPress={() =>
+                  setOther(previous => ({
+                    ...previous,
+                    [index]: !previous[index],
+                  }))
+                }
+                style={[
+                  styles.option,
+                  styles.choice,
+                  other[index] && styles.optionPrimary,
+                ]}
               >
-                <Text style={[styles.optionText, other[index] && styles.optionTextOnPrimary]}>其他</Text>
+                <Text
+                  style={[
+                    styles.optionText,
+                    other[index] && styles.optionTextOnPrimary,
+                  ]}
+                >
+                  其他
+                </Text>
               </HapticPressable>
               {other[index] ? (
                 <SettingsInput
+                  ref={node => {
+                    inputs.current[index] = node;
+                  }}
                   testID={`question-other-input-${index}`}
-                  accessibilityLabel={`${question.header || `问题 ${index + 1}`}：其他回答`}
+                  accessibilityLabel={`${
+                    question.header || `问题 ${index + 1}`
+                  }：其他回答`}
                   placeholder="输入自定义回答…"
                   multiline
                   value={custom[index] ?? ''}
-                  onChangeText={text => setCustom(previous => ({ ...previous, [index]: text }))}
+                  onChangeText={text =>
+                    setCustom(previous => ({ ...previous, [index]: text }))
+                  }
                 />
               ) : null}
             </View>
@@ -343,7 +390,9 @@ function QuestionForm({
           accessibilityState={{ disabled: !allAnswered }}
           testID="question-submit"
           disabled={!allAnswered}
-          onPress={() => { if (allAnswered) emit(selected); }}
+          onPress={() => {
+            if (allAnswered) emit(selected);
+          }}
           style={({ pressed }) => [
             styles.submit,
             !allAnswered && styles.submitDisabled,
@@ -364,7 +413,10 @@ function QuestionForm({
       <HapticPressable
         accessibilityRole="button"
         testID="question-cancel"
-        onPress={onCancel}
+        onPress={() => {
+          finishEditing();
+          onCancel();
+        }}
         style={({ pressed }) => [styles.cancel, pressed && styles.pressed]}
       >
         <Text style={styles.cancelText}>暂不处理</Text>
