@@ -9,7 +9,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { inspectRuntimeWinpty, nativeLock } from './native-win7.mjs'
+import { inspectRuntimeWinpty, nativeLock, nativeTarballUrl } from './native-win7.mjs'
 
 test('the runtime WinPTY directory holds only its DLL, agent and license, and a substituted license is rejected', t => {
   const directory = mkdtempSync(join(tmpdir(), 'monkeyai-winpty-lock-'))
@@ -20,6 +20,20 @@ test('the runtime WinPTY directory holds only its DLL, agent and license, and a 
   assert.throws(() => inspectRuntimeWinpty(directory), /only its DLL, agent and license/)
   rmSync(join(directory, 'pty.node'))
   assert.throws(() => inspectRuntimeWinpty(directory), /license checksum mismatch/)
+})
+
+test('npm registry 镜像只替换 origin，路径与 integrity 不变', () => {
+  assert.equal(nativeTarballUrl({}), 'https://registry.npmjs.org/node-pty/-/node-pty-1.1.0.tgz')
+  assert.equal(
+    nativeTarballUrl({ NPM_CONFIG_REGISTRY: 'https://registry.npmmirror.com' }),
+    'https://registry.npmmirror.com/node-pty/-/node-pty-1.1.0.tgz'
+  )
+  assert.equal(
+    nativeTarballUrl({ npm_config_registry: 'https://registry.npmmirror.com/' }),
+    'https://registry.npmmirror.com/node-pty/-/node-pty-1.1.0.tgz'
+  )
+  // 非法地址回落到锁文件里的官方 URL，不让坏配置把构建打挂
+  assert.equal(nativeTarballUrl({ NPM_CONFIG_REGISTRY: 'not a url' }), 'https://registry.npmjs.org/node-pty/-/node-pty-1.1.0.tgz')
 })
 
 test('the lock covers only the runtime WinPTY binaries', () => {
