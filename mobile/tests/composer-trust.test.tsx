@@ -82,7 +82,7 @@ describe('浮动输入卡片', () => {
     expect(card.backgroundColor).toBeTruthy();
   });
 
-  it('窄屏铺满整行，宽屏收窄并靠右下角', async () => {
+  it('窄屏铺满整行，宽屏收窄并在未识别握持手时居中', async () => {
     const card = (tree: ReactTestRenderer.ReactTestRenderer) =>
       styleOf(host(tree, 'chat-composer-card'));
     const outer = (tree: ReactTestRenderer.ReactTestRenderer) =>
@@ -95,8 +95,8 @@ describe('浮动输入卡片', () => {
     expect(750).toBeGreaterThanOrEqual(WIDE_SCREEN_MIN_WIDTH);
     expect(card(wide).maxWidth).toBe(COMFORT_WIDTH);
     expect(card(wide).width).toBe('100%');
-    // 靠右：交叉轴终点对齐，超出的宽度留在左侧
-    expect(outer(wide).alignItems).toBe('flex-end');
+    // 握持适配默认居中，左右对齐由原生握持事件决定。
+    expect(outer(wide).alignItems).toBe('center');
   });
 
   it('发送键宽高一致并显式覆盖最小高度，使用正圆曲线', async () => {
