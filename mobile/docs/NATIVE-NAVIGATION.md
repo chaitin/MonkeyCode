@@ -291,7 +291,7 @@ strings harmony/entry/src/main/resources/rawfile/hermes_bundle.hbc \\
 
 `pnpm dev`（Metro 调试）仍走 dev 模式，那条路径是对的；只有出包必须加 `--dev false`。
 
-## 应用图标用单层，不要用分层
+## 应用图标用分层图标
 
 鸿蒙的图标有两种：
 
@@ -299,28 +299,47 @@ strings harmony/entry/src/main/resources/rawfile/hermes_bundle.hbc \\
 |---|---|---|
 | 结构 | 一张 png | 前景 png + 背景 png + json |
 | 显示 | 原图什么样就什么样 | **叠加后只取中间 2/3**（288 画布只露 192），再套系统遮罩 |
+| 审核 | 应用市场标准 2.1.4.3.1 要求分层 | ✔ |
 
-本工程设计给的品牌图是一张满画布的猴脸特写、圆角已经做在图上。
-用分层图标时，系统按 192 裁切，脸四周被切掉一圈——桌面图标看起来就是
-「头像被放大裁歪了」。桌面端鸿蒙工程用的就是单层，所以它显示正常。
+**必须用分层图标。** 应用市场审核标准 2.1.4.3.1 明确要求应用图标为分层图标：
+前景与背景各 1024×1024，**禁止在资源里预先切圆角、禁止加内边距**，
+背景层不允许有透明像素。系统运行时自己叠加两层、取中间 2/3、再套设备遮罩。
 
-现在两边一致：`AppScope/resources/base/media/app_icon.png`，1024×1024，
-四角保留透明（原图自带圆角）。生成脚本 `scripts/generate-harmony-icons.py`，
-改品牌图后重跑，不要手改 png。
+三份资源都在 `AppScope/resources/base/media/`：
 
-验证两件事：
+```
+foreground.png      1024×1024 RGBA，设计交付，主体满画布
+background.png      1024×1024 RGB ，无 alpha
+layered_image.json  {"layered-image":{"background":"$media:background","foreground":"$media:foreground"}}
+```
+
+**`app.json5` 和 `module.json5` 两处都要写 `"$media:layered_image"`。**
+`module.json5` 里入口 UIAbility 的 icon 优先级高于 `app.json5`，只改后者不生效。
+
+生成脚本 `scripts/generate-harmony-icons.py`（同样写手机工程与仓库根的
+2in1 工程），源图是 `assets/app-icon-foreground.png` 与
+`assets/app-icon-background.png`。改图标换源图后重跑，不要手改 png 和 json。
+
+以前的版本用单层图标来绕开 2/3 裁切，前提是「品牌图自带圆角、满画布」；
+审核标准下来后这条路走不通了，改为按规范交付两层资源。
+
+验证：
 
 ```sh
-# 1. 配置指向单层图标
+# 1. 配置指向分层图标
 unzip -p <hap> module.json | grep -o '"icon":"[^"]*"'
-# 期望 $media:app_icon
+# 期望 $media:layered_image
 
-# 2. 与桌面端的图逐像素一致
+# 2. 分层资源确实进了包
+unzip -l <hap> | grep -E 'foreground|background|layered_image'
+
+# 3. 两层尺寸与通道合规
 python3 -c "
-from PIL import Image, ImageChops
-a=Image.open('harmony/AppScope/resources/base/media/app_icon.png')
-b=Image.open('../monkeyai-desktop/harmony/AppScope/resources/base/media/app_icon.png')
-print(ImageChops.difference(a, b).getbbox())   # None = 完全一致
+from PIL import Image
+fg=Image.open('mobile/harmony/AppScope/resources/base/media/foreground.png')
+bg=Image.open('mobile/harmony/AppScope/resources/base/media/background.png')
+print(fg.size, fg.mode)   # (1024, 1024) RGBA
+print(bg.size, bg.mode)   # (1024, 1024) RGB
 "
 ```
 

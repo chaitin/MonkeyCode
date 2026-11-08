@@ -12,7 +12,9 @@
 各端规则：
 - Android：mipmap 五档 + 圆形图标；自适应图标用前景（内容缩放 66%）+ 纯色背景
 - iOS：AppIcon.appiconset 九种尺寸，**不能有 alpha 通道**（App Store 会拒）
-- HarmonyOS：AppScope 应用图标、entry 分层图标的前景/背景、启动页图标
+
+鸿蒙图标不在这里生成：分层图标的前景/背景是设计交付件，
+由 scripts/generate-harmony-icons.py 单独处理，避免两边写出不同尺寸互相覆盖。
 """
 
 from pathlib import Path
@@ -50,14 +52,6 @@ IOS_ICONS = {
     "icon-60@2x.png": 120,
     "icon-60@3x.png": 180,
     "icon-1024.png": 1024,
-}
-
-# HarmonyOS
-HARMONY = {
-    "harmony/AppScope/resources/base/media/app_icon.png": 216,
-    "harmony/entry/src/main/resources/base/media/startIcon.png": 216,
-    "harmony/entry/src/main/resources/base/media/foreground.png": 288,
-    "harmony/entry/src/main/resources/base/media/background.png": 288,
 }
 
 # 自适应/分层图标里前景内容的占比
@@ -167,16 +161,7 @@ def main() -> None:
         icon.save(target, "PNG", optimize=True)
         print(f"  {target.relative_to(ROOT)}  {size}×{size} {icon.mode}")
 
-    print("\nHarmonyOS")
-    for relative, size in HARMONY.items():
-        save(downsample(source, size), relative)
-    # 分层图标的背景用取色，避免与前景的圆角叠成双层
-    save(
-        uniform_background(source, 288),
-        "harmony/entry/src/main/resources/base/media/background.png",
-    )
-
-    print("\n完成。")
+    print("\n完成。鸿蒙图标请跑 scripts/generate-harmony-icons.py")
 
 
 if __name__ == "__main__":

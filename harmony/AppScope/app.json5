@@ -4,7 +4,12 @@
     "vendor": "chaitin",
     "versionCode": 26110802,
     "versionName": "26.1108.2",
-    "icon": "$media:app_icon",
+    /*
+      分层图标（前景 + 背景），应用市场审核标准 2.1.4.3.1 要求：
+      两层都是 1024×1024，禁止自行切圆角/加内边距，背景层不允许有透明像素。
+      资源：AppScope/resources/base/media/{foreground.png, background.png, layered_image.json}
+    */
+    "icon": "$media:layered_image",
     "label": "$string:app_name",
     "configuration": "$profile:configuration",
     "multiAppMode": {

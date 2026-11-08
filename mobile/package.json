@@ -20,6 +20,7 @@
     "run:harmony": "node scripts/rn.mjs run-harmony",
     "sign:ohos": "node ../scripts/sign-ohos.mjs --hap harmony/entry/build/default/outputs/default/entry-default-unsigned.hap",
     "icons": "python3 scripts/generate-icons.py",
+    "icons:harmony": "python3 scripts/generate-harmony-icons.py",
     "icons:models": "node scripts/generate-model-icons.mjs"
   },
   "dependencies": {

@@ -64,7 +64,12 @@
         "name": "EntryAbility",
         "srcEntry": "./ets/entryability/EntryAbility.ets",
         "description": "$string:EntryAbility_desc",
-        "icon": "$media:app_icon",
+        /*
+          分层图标，与 AppScope/app.json5 一致（应用市场标准 2.1.4.3.1）。
+          module.json5 优先级高于 app.json5，两处必须都指向分层资源，
+          否则桌面显示的是这里的单层 app_icon。
+        */
+        "icon": "$media:layered_image",
         "label": "$string:app_name",
         "startWindowIcon": "$media:icon",
         "startWindowBackground": "$color:start_window_background",

@@ -1,49 +1,98 @@
 #!/usr/bin/env python3
 """
-生成鸿蒙分层图标（Adaptive Icon）。
+生成鸿蒙图标资源。
 
-[INPUT]: 依赖 assets/app-icon-1024.png（品牌原图，自带圆角与深色底）。
-[OUTPUT]: harmony/AppScope/resources/base/media/app_icon.png（1024，单层图标）
-          与 harmony/entry/src/main/resources/base/media/startIcon.png（216，启动图标）。
-[POS]: 鸿蒙图标资源的唯一生成入口；改品牌图后重跑本脚本，不要手改 png。
+[INPUT]: 依赖 assets/ 下三张源图，缺一不可：
+          - app-icon-1024.png          品牌方图（自带圆角与深色底），用于启动页图标
+          - app-icon-foreground.png    分层图标前景（设计交付，1024，RGBA）
+          - app-icon-background.png    分层图标背景（设计交付，1024，RGB 无 alpha）
+[OUTPUT]: 两个鸿蒙工程的 AppScope/resources/base/media/ 下
+          - foreground.png / background.png / layered_image.json（应用图标，分层）
+          手机工程另有 entry/.../media/startIcon.png（216，启动页图标）
+[POS]: 鸿蒙图标资源的唯一生成入口；换图标只需替换 assets 里的源图后重跑，
+       不要手改 resources 下的 png 与 json。
 [PROTOCOL]:
-  **用单层图标，不用分层图标。** 与桌面端鸿蒙工程一致。
+  **应用图标用分层图标（layered-image），这是应用市场审核 2.1.4.3.1 的硬性要求：**
+  前景与背景各 1024×1024，禁止在资源里预切圆角、禁止加内边距，
+  背景层不允许有透明像素。系统会在运行时叠加两层、取中间 2/3 再套设备遮罩。
 
-  分层图标（layered-image）的规范是「前景 + 背景叠加后只取中间 2/3 显示」：
-  288 的画布只露中间 192，再套系统遮罩。我们的品牌图是满画布的猴脸特写，
-  按 192 裁切会把脸四周切掉一圈，桌面图标看起来就是「头像被裁歪」。
-  单层图标不做这一步裁切，原图自带圆角与留白，显示即所见。
+  前景主体必须**满画布**交付——由设计在 1024 画布上自行安排好主体大小与位置，
+  我们不能在脚本里把它缩小到 2/3 再补白，那等于额外加了内边距，同样不合规。
+
+  app.json5 与 module.json5 的 icon 两处都要写 "$media:layered_image"：
+  module.json5 优先级更高，只改 app.json5 不生效。
 """
 
-from PIL import Image
 from pathlib import Path
 
+from PIL import Image
+
 ROOT = Path(__file__).resolve().parent.parent
-SOURCE = ROOT / "assets/app-icon-1024.png"
+REPO = ROOT.parent
+ASSETS = ROOT / "assets"
 
-ENTRY_MEDIA = ROOT / "harmony/entry/src/main/resources/base/media"
-APPSCOPE_MEDIA = ROOT / "harmony/AppScope/resources/base/media"
+# 手机工程（RNOH，entry 模块）
+MOBILE_APPSCOPE = ROOT / "harmony/AppScope/resources/base/media"
+MOBILE_ENTRY_MEDIA = ROOT / "harmony/entry/src/main/resources/base/media"
+# 桌面 2in1 工程（仓库根的 harmony/，electron 模块）
+DESKTOP_APPSCOPE = REPO / "harmony/AppScope/resources/base/media"
 
-def load_source() -> Image.Image:
-    """读品牌图，**保留原始 alpha**。
+START_ICON_SIZE = 216
 
-    原图四角是透明的（已经做出了圆角），这正是桌面端图标的样子。
-    不要把它填成实心底：填了会变成一张方形图，系统的圆角就没了。
-    """
-    return Image.open(SOURCE).convert("RGBA")
+LAYERED_IMAGE_JSON = """{
+  "layered-image": {
+    "background": "$media:background",
+    "foreground": "$media:foreground"
+  }
+}
+"""
+
+
+def load(path: Path, mode: str) -> Image.Image:
+    if not path.exists():
+        raise SystemExit(f"缺少源图：{path}")
+    return Image.open(path).convert(mode)
 
 
 def write(image: Image.Image, path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     image.save(path, "PNG", optimize=True)
-    print(f"  {path.relative_to(ROOT)}  {image.size[0]}x{image.size[1]}")
+    print(f"  {path.relative_to(REPO)}  {image.size[0]}x{image.size[1]}")
+
+
+def check_layers(foreground: Image.Image, background: Image.Image) -> None:
+    """按审核标准校验，不合规直接失败，避免打出一个会被驳回的包。"""
+    if foreground.size != (1024, 1024):
+        raise SystemExit(f"前景必须是 1024x1024，实际 {foreground.size}")
+    if background.size != (1024, 1024):
+        raise SystemExit(f"背景必须是 1024x1024，实际 {background.size}")
+    if background.mode != "RGB":
+        raise SystemExit("背景不能带 alpha 通道（审核标准：背景层不允许透明像素）")
+    if foreground.getchannel("A").getextrema()[0] != 0:
+        raise SystemExit("前景必须有透明区域，否则叠上去看不到背景层")
 
 
 def main() -> None:
-    source = load_source()
+    foreground = load(ASSETS / "app-icon-foreground.png", "RGBA")
+    background = load(ASSETS / "app-icon-background.png", "RGB")
+    source = load(ASSETS / "app-icon-1024.png", "RGBA")
+    check_layers(foreground, background)
+
     print("生成鸿蒙图标：")
-    write(source.resize((1024, 1024), Image.LANCZOS), APPSCOPE_MEDIA / "app_icon.png")
-    write(source.resize((216, 216), Image.LANCZOS), ENTRY_MEDIA / "startIcon.png")
+    targets = [MOBILE_APPSCOPE]
+    if DESKTOP_APPSCOPE.parent.parent.parent.exists():
+        targets.append(DESKTOP_APPSCOPE)
+    for media in targets:
+        write(foreground, media / "foreground.png")
+        write(background, media / "background.png")
+        (media / "layered_image.json").write_text(LAYERED_IMAGE_JSON, encoding="utf-8")
+        print(f"  {(media / 'layered_image.json').relative_to(REPO)}")
+
+    # 启动页图标仍是单层 png。
+    write(
+        source.resize((START_ICON_SIZE, START_ICON_SIZE), Image.LANCZOS),
+        MOBILE_ENTRY_MEDIA / "startIcon.png",
+    )
 
 
 if __name__ == "__main__":

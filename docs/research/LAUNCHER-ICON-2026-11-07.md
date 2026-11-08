@@ -16,7 +16,7 @@
 
 - Android：`android/app/src/main/res/mipmap-*dpi/ic_launcher.png`、`ic_launcher_round.png`，以及 `mipmap-anydpi-v26/ic_launcher.xml`（自适应图标，前景 + 纯色背景）。清单里 `application` 用 `@mipmap/ic_launcher` / `@mipmap/ic_launcher_round`。
 - iOS：只有一个 `Images.xcassets/AppIcon.appiconset`（9 个尺寸，无 alpha），构建设置 `ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon`。
-- 鸿蒙：`mobile/harmony/AppScope/resources/base/media/app_icon.png`（1024 单层图标），`app.json5` 的 `icon` 指向 `$media:app_icon`。**项目明确要求用单层图标、不用分层图标**（`mobile/docs/NATIVE-NAVIGATION.md` §应用图标用单层），理由是分层图标按 192 裁切会把品牌图的圆角脸裁掉一圈。新增备用图标必须沿用这条。
+- 鸿蒙：已改为**分层图标**（`layered_image`），前景/背景各 1024，`app.json5` 与 `module.json5` 的 `icon` 都指向 `$media:layered_image`。这是应用市场审核标准 2.1.4.3.1 的硬性要求（前景/背景 1024、禁止预切圆角与内边距、背景层无透明）。详见 `mobile/docs/NATIVE-NAVIGATION.md` §应用图标用分层图标。新增备用图标同样必须是分层图标。
 
 版本基线：Android minSdk 24 / compile+target 36；iOS 部署目标 16.6；鸿蒙 `compatibleSdkVersion 6.0.0(20)`、`targetSdkVersion 26.0.0`，实际编译用的是 HarmonyOS SDK 26.0.0（已构建 HAP 的 `module.json` 里 `compileSdkVersion: 26.0.0.105`、`minAPIVersion: 60000020`、`targetAPIVersion: 260000026`）。
 
