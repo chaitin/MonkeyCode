@@ -113,20 +113,23 @@ export const HARMONY_OHPM_MANIFESTS = ['harmony/oh-package.json5', 'harmony/elec
 export const MOBILE_HARMONY_APP = 'mobile/harmony/AppScope/app.json5'
 export const MOBILE_HARMONY_OHPM_MANIFESTS = ['mobile/harmony/oh-package.json5', 'mobile/harmony/entry/oh-package.json5']
 
-/** 清单不存在就跳过：发版脚本要在任意子集上都能跑通，但字段缺失必须报错。 */
+/**
+ * ohpm 清单缺一份就是工程结构变了，直接报错而不是跳过：
+ * 漏写会让包里留着模板版本 1.0.0，而发版提交看起来「成功」。
+ * 调用方先确认该端 AppScope/app.json5 存在（writeHarmonyVersion 已处理），
+ * 所以「没有这个工程」不会被误判成「清单缺失」。
+ */
 export function writeHarmonyOhpmVersions(root, version, manifests = HARMONY_OHPM_MANIFESTS) {
-  const written = []
   for (const file of manifests) {
     const path = join(root, file)
-    if (!existsSync(path)) continue
+    if (!existsSync(path)) throw new Error(`${file} 不存在，无法同步 ohpm 版本`)
     const text = readFileSync(path, 'utf8')
     if (!/"version"\s*:/.test(text)) throw new Error(`${file} 里没有 version`)
     const next = text.replace(/("version"\s*:\s*)"[^"]*"/, `$1"${version}"`)
     if (!next.includes(`"${version}"`)) throw new Error(`${file} 的 version 没有写成 ${version}`)
     writeFileSync(path, next)
-    written.push(file)
   }
-  return written
+  return [...manifests]
 }
 
 /** 保留格式与注释，同时更新 Android 和 iOS 所有构建配置的版本。 */
