@@ -8,7 +8,7 @@
  *             border-radius: 16px 16px 5px 16px（右下角收窄）、max-width 86%。
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
 
 import { messageClock } from '../lib/time';
@@ -16,9 +16,19 @@ import { useUI } from '../store/ui';
 import { Markdown } from './markdown/Render';
 import { useUserRole, userDisplayName } from '../store/role';
 import { AttachmentView } from './AttachmentView';
+import { withAlpha } from '../ui/palettes';
 import { type Theme } from '../ui/theme';
-import { useStyles } from '../ui/ThemeProvider';
+import { useStyles, useTheme } from '../ui/ThemeProvider';
 import type { ChatMessage, DeviceFileRef } from '../types';
+
+/**
+ * 铺了自定义对话背景时，气泡底色的不透明度。
+ *
+ * 只降底色、不降整块：文字与附件必须保持实心，否则正文跟着背景图一起
+ * 变淡，长的用户消息会读不清。参照执行过程卡片与引用块的口径——
+ * 半透明的是「面」，不是「内容」。
+ */
+export const USER_BUBBLE_BACKDROP_ALPHA = 0.7;
 
 export interface UserMessageProps {
   message: ChatMessage;
@@ -78,6 +88,7 @@ export function UserMessage({
   message,
   resolveLink,
 }: UserMessageProps): React.JSX.Element {
+  const theme = useTheme();
   const styles = useStyles(makeStyles);
   const role = useUserRole();
   const { userMarkdown, chatBackground } = useUI();
@@ -103,6 +114,24 @@ export function UserMessage({
   // 两者都没配就整行不出现：默认的「我」+ 灰块没有信息量
   const showIdentity = Boolean(name || avatarUri);
 
+  /*
+    有自定义背景时把气泡底色换成同色 70% 透明，让底图透出来。
+    用计算好的对象而不是 JSX 里的字面量，避免内联样式告警；
+    底色跟着主题走，所以两套调色板都从 theme 现取，不写死色值。
+  */
+  const backdrop = useMemo(
+    () =>
+      chatBackground
+        ? {
+            backgroundColor: withAlpha(
+              userMarkdown ? theme.color.bgSubtle : theme.color.bgPressed,
+              USER_BUBBLE_BACKDROP_ALPHA,
+            ),
+          }
+        : null,
+    [chatBackground, theme.color.bgPressed, theme.color.bgSubtle, userMarkdown],
+  );
+
   return (
     <View style={styles.row} testID={`user-message-${message.id}`}>
       <View style={styles.stack}>
@@ -123,13 +152,7 @@ export function UserMessage({
           style={[
             styles.bubble,
             userMarkdown && styles.markdownBubble,
-            /*
-              铺了自定义对话背景时，用户气泡降到 70% 不透明度：
-              气泡原本是实心块，会把背景整块盖住，一眼看去像「只有我的消息
-              没有背景」。整块降透明度（含文字与附件），保持气泡是一层半透明
-              的玻璃，而不是底半透明、字实心。
-            */
-            chatBackground ? styles.translucentBubble : null,
+            backdrop,
           ]}
           testID="user-message-bubble"
         >
@@ -222,8 +245,6 @@ const makeStyles = (theme: Theme) =>
       paddingHorizontal: 13,
       paddingVertical: theme.space.sm,
     },
-    /** 有自定义对话背景时的气泡透明度（需求值 70%）。 */
-    translucentBubble: { opacity: 0.7 },
     time: {
       marginTop: theme.space.xxs + 1,
       ...theme.typography.caption,

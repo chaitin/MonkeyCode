@@ -13,7 +13,9 @@ import ReactTestRenderer from 'react-test-renderer';
 import AssistantMessage from '../src/components/AssistantMessage';
 import { CodeBlock, Markdown } from '../src/components/markdown/Render';
 import ToolCallCard from '../src/components/ToolCallCard';
-import UserMessage from '../src/components/UserMessage';
+import UserMessage, {
+  USER_BUBBLE_BACKDROP_ALPHA,
+} from '../src/components/UserMessage';
 import type { ChatMessage, ToolCallDetail } from '../src/types';
 import { Icon } from '../src/ui/Icon';
 import { ThemeProvider } from '../src/ui/ThemeProvider';
@@ -315,17 +317,20 @@ describe('用户消息', () => {
     expect(style.justifyContent).toBe('flex-end');
   });
 
-  it('没有自定义背景时气泡不降透明度', () => {
+  it('没有自定义背景时气泡是原来的实心底色', () => {
     const rendered = render(<UserMessage message={message} />);
     const bubble = rendered.root.find(
       node =>
         node.props.testID === 'user-message-bubble' &&
         typeof node.type === 'string',
     );
-    expect(StyleSheet.flatten(bubble.props.style).opacity).toBeUndefined();
+    const style = StyleSheet.flatten(bubble.props.style);
+    // 实心底：不是 rgba，也不整块降透明度
+    expect(String(style.backgroundColor)).not.toMatch(/^rgba/);
+    expect(style.opacity).toBeUndefined();
   });
 
-  it('设置自定义背景后气泡整块降到 70% 不透明度', () => {
+  it('设置自定义背景后只有气泡底色降到 70%，文字仍然实心', () => {
     setChatBackground('file:///bg.jpg');
     try {
       const rendered = render(<UserMessage message={message} />);
@@ -334,7 +339,25 @@ describe('用户消息', () => {
           node.props.testID === 'user-message-bubble' &&
           typeof node.type === 'string',
       );
-      expect(StyleSheet.flatten(bubble.props.style).opacity).toBe(0.7);
+      const style = StyleSheet.flatten(bubble.props.style);
+      // 底色半透明，让底图透出来
+      const alpha = /^rgba\([^)]*?([\d.]+)\)$/.exec(
+        String(style.backgroundColor),
+      );
+      expect(alpha).not.toBeNull();
+      expect(Number(alpha![1])).toBeCloseTo(USER_BUBBLE_BACKDROP_ALPHA, 2);
+      /*
+        关键区别：整块不透明（不能用 opacity 降），
+        否则文字和附件会跟着背景图一起变淡。
+      */
+      expect(style.opacity).toBeUndefined();
+      const body = rendered.root.find(
+        node =>
+          typeof node.type === 'string' &&
+          typeof node.props.children === 'string' &&
+          node.props.children === '帮我改个 bug',
+      );
+      expect(StyleSheet.flatten(body.props.style).opacity).toBeUndefined();
     } finally {
       setChatBackground(null);
     }
