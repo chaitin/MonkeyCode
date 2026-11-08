@@ -366,7 +366,7 @@ test('a package without the office preview server for its target is rejected', t
   }
 })
 
-test('windows targets cross-compile with cargo-xwin off windows, linux targets with cargo-zigbuild off linux, and natives build directly', () => {
+test('windows targets cross-compile with cargo-xwin off windows, linux targets always use cargo-zigbuild, and mac natives build directly', () => {
   const linux = { os: 'linux', arch: 'x64' }
   const windows = { os: 'win', arch: 'x64' }
   const mac = { os: 'mac', arch: 'arm64' }
@@ -385,9 +385,22 @@ test('windows targets cross-compile with cargo-xwin off windows, linux targets w
     viaZig: false,
     args: ['build', '--release'],
   })
-  assert.deepEqual(cargoInvocation(linux, linux).args, ['build', '--release'])
-  // Linux 主机上的另一种架构仍走普通 --target
-  assert.deepEqual(cargoInvocation({ os: 'linux', arch: 'arm64' }, linux).args, ['build', '--release', '--target', 'aarch64-unknown-linux-gnu'])
+  // Linux 主机上的本机目标也走 zig：宿主编译会把 glibc 上限拉到宿主版本
+  assert.deepEqual(cargoInvocation(linux, linux), {
+    triple: 'x86_64-unknown-linux-gnu',
+    cross: false,
+    viaXwin: false,
+    viaZig: true,
+    args: ['zigbuild', '--release', '--target', `x86_64-unknown-linux-gnu.${LINUX_GLIBC}`],
+  })
+  // Linux 主机上的另一种架构同样走 zig
+  assert.deepEqual(cargoInvocation({ os: 'linux', arch: 'arm64' }, linux), {
+    triple: 'aarch64-unknown-linux-gnu',
+    cross: true,
+    viaXwin: false,
+    viaZig: true,
+    args: ['zigbuild', '--release', '--target', `aarch64-unknown-linux-gnu.${LINUX_GLIBC}`],
+  })
   // Mac 上交叉到 Linux：zig 当链接器，glibc 下限写进目标三元组
   assert.deepEqual(cargoInvocation(linux, mac), {
     triple: 'x86_64-unknown-linux-gnu',
@@ -396,6 +409,8 @@ test('windows targets cross-compile with cargo-xwin off windows, linux targets w
     viaZig: true,
     args: ['zigbuild', '--release', '--target', `x86_64-unknown-linux-gnu.${LINUX_GLIBC}`],
   })
+  // 鸿蒙不是 gnu 目标，链接器由 OHOS clang 提供，不引入 zig
+  assert.equal(cargoInvocation({ os: 'ohos', arch: 'arm64' }, linux).viaZig, false)
   // Mac 上的另一种 Mac 架构：苹果 SDK 两种都能链接，直接 --target
   assert.deepEqual(cargoInvocation({ os: 'mac', arch: 'x64' }, mac).args, ['build', '--release', '--target', 'x86_64-apple-darwin'])
   assert.throws(() => cargoInvocation({ os: 'solaris', arch: 'x64' }, linux), /unsupported target/)
@@ -421,10 +436,17 @@ test('cross-compilation preflight names the missing rustup target, linker and ca
     '交叉编译 Windows 需要 LLVM 工具 lld-link：brew install llvm lld',
   ])
   assert.deepEqual(crossPreflightProblems(cargoInvocation({ os: 'linux', arch: 'x64' }, mac), channel, { probe: probe(['x86_64-unknown-linux-gnu']), found: found([]) }), [
-    '交叉编译 Linux 需要 cargo-zigbuild：cargo install cargo-zigbuild',
-    '交叉编译 Linux 需要 zig 作为链接器：brew install zig',
+    'Linux 目标需要 cargo-zigbuild：cargo install cargo-zigbuild',
+    'Linux 目标需要 zig 作为链接器：brew install zig（Linux 主机可 pip install ziglang）',
   ])
   assert.deepEqual(crossPreflightProblems(cargoInvocation({ os: 'linux', arch: 'x64' }, mac), channel, { probe: probe(['x86_64-unknown-linux-gnu'], ['zigbuild']), found: found(['zig']) }), [])
+  // Linux 主机上的本机目标同样要 zig：glibc 下限不随宿主上浮
+  assert.deepEqual(crossPreflightProblems(cargoInvocation({ os: 'linux', arch: 'x64' }, { os: 'linux', arch: 'x64' }), channel, { probe: probe([]), found: found([]) }), [
+    'Linux 目标需要 cargo-zigbuild：cargo install cargo-zigbuild',
+    'Linux 目标需要 zig 作为链接器：brew install zig（Linux 主机可 pip install ziglang）',
+  ])
+  // 鸿蒙目标不引入 zig 前置
+  assert.deepEqual(crossPreflightProblems(cargoInvocation({ os: 'ohos', arch: 'arm64' }, mac), channel, { probe: probe(['aarch64-unknown-linux-ohos']), found: found([]) }), [])
   assert.deepEqual(crossPreflightProblems(cargoInvocation({ os: 'win', arch: 'x64' }, mac), channel, { probe: probe(['x86_64-pc-windows-msvc'], ['xwin']), found: found(['clang-cl', 'lld-link', 'llvm-lib']) }), [])
   // 没有 rustup（例如系统包装的 cargo）时跳过 target 检查，交给 cargo 自己报错
   assert.deepEqual(crossPreflightProblems(cargoInvocation({ os: 'mac', arch: 'x64' }, mac), channel, { probe: () => { throw new Error('ENOENT') }, found: found([]) }), [])

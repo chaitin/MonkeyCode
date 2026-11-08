@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖 docserver 源码、固定 Rust 与宿主 LLVM/交叉编译工具。
- * [OUTPUT]: 编译现代 Office 服务并暂存字体；提供共享的 LLVM 工具路径发现。
+ * [INPUT]: 依赖 docserver 源码、固定 Rust、zig 与宿主 LLVM/交叉编译工具。
+ * [OUTPUT]: 编译现代 Office 服务（Linux 统一按 glibc 2.28 链接）并暂存字体；提供共享的 LLVM 工具路径发现。
  * [POS]: 现代 Office 构建入口；Win7 仅复用工具路径发现，使用独立编译参数。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -16,9 +16,11 @@
 // 与 runtime-go.mjs 不同，Rust 交叉编译还依赖链接器：
 //   - 非 Windows 主机交叉到 Windows：`cargo xwin build`（msvc 目标，clang-cl / lld-link / llvm-lib 链接，自动下载 Windows SDK）。
 //     前置：cargo install cargo-xwin；brew install llvm lld。这两个包是 keg-only，脚本会自己把它们的 bin 目录放进 PATH。
-//   - 非 Linux 主机交叉到 Linux：`cargo zigbuild`，用 zig 当链接器，glibc 下限固定为 2.31（Ubuntu 20.04 / Debian bullseye 起可运行，沿用既有兼容基线）。
-//     前置：brew install zig；cargo install cargo-zigbuild。
-//   - Windows 主机：原生 MSVC；Linux 主机，以及 macOS 上的两种 Mac 架构：直接 `cargo build [--target <triple>]`。
+//   - Linux 目标一律 `cargo zigbuild`（不论主机是否 Linux），用 zig 当链接器，glibc 下限固定为 2.28
+//     （统信 UOS 20 / Debian 10 起可运行）。宿主原生链接会吃到宿主的 glibc 版本（CI 镜像 ubuntu:24.04 上是 2.39），
+//     产物最高符号版本随宿主上浮，所以不按宿主编译。
+//     前置：brew install zig / apt 装 zig；cargo install cargo-zigbuild。
+//   - Windows 主机：原生 MSVC；macOS 上的两种 Mac 架构：直接 `cargo build [--target <triple>]`。
 import { execFileSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, readdirSync, statSync } from 'node:fs'
 import { delimiter, dirname, join, resolve } from 'node:path'
@@ -41,8 +43,8 @@ export const RUST_TARGETS = {
   'ohos-arm64': 'aarch64-unknown-linux-ohos',
 }
 
-/** 交叉到 Linux 时 zig 链接的 glibc 下限：Ubuntu 20.04 起可运行，沿用既有兼容基线 */
-export const LINUX_GLIBC = '2.31'
+/** Linux 目标 zig 链接的 glibc 下限：统信 UOS 20 / Debian 10 最高 2.28，作为 Office 预览服务的 Linux 兼容基线 */
+export const LINUX_GLIBC = '2.28'
 
 const host = {
   os: { darwin: 'mac', win32: 'win', linux: 'linux' }[process.platform] ?? process.platform,
@@ -68,14 +70,15 @@ export function stageOfficePreviewFont(project, { os, arch }) {
   return dest
 }
 
-/** 计算 cargo 调用：Windows 目标在非 Windows 主机走 cargo-xwin，Linux 目标在非 Linux 主机走 cargo-zigbuild，其余直接 build */
+/** 计算 cargo 调用：Windows 目标在非 Windows 主机走 cargo-xwin，Linux 目标一律走 cargo-zigbuild，其余直接 build */
 export function cargoInvocation(target, hostPlatform = host) {
   const key = `${target.os}-${target.arch}`
   const triple = RUST_TARGETS[key]
   if (!triple) throw new Error(`unsupported target ${key}`)
   const cross = key !== `${hostPlatform.os}-${hostPlatform.arch}`
   const viaXwin = target.os === 'win' && hostPlatform.os !== 'win'
-  const viaZig = target.os === 'linux' && hostPlatform.os !== 'linux'
+  // Linux 恒走 zig：宿主编译会把 glibc 上限拉到宿主版本，绕开固定的兼容基线
+  const viaZig = target.os === 'linux'
   const args = viaXwin
     ? ['xwin', 'build', '--release', '--target', triple]
     : viaZig
@@ -135,8 +138,8 @@ export function crossPreflightProblems({ triple, cross, viaXwin, viaZig }, chann
   }
   if (viaZig) {
     // cargo-zigbuild 不认 --version，用 --help 探测
-    try { probe('cargo', ['zigbuild', '--help']) } catch { problems.push('交叉编译 Linux 需要 cargo-zigbuild：cargo install cargo-zigbuild') }
-    if (!found('zig')) problems.push('交叉编译 Linux 需要 zig 作为链接器：brew install zig')
+    try { probe('cargo', ['zigbuild', '--help']) } catch { problems.push('Linux 目标需要 cargo-zigbuild：cargo install cargo-zigbuild') }
+    if (!found('zig')) problems.push('Linux 目标需要 zig 作为链接器：brew install zig（Linux 主机可 pip install ziglang）')
   }
   return problems
 }
@@ -193,10 +196,11 @@ export function buildOfficePreview(project, { os, arch }) {
   const channel = pinnedRustChannel(project)
   ensureRustToolchain(channel)
   const problems = crossPreflightProblems(invocation, channel)
-  if (problems.length) throw new Error(`office 预览服务无法交叉编译到 ${key}：\n  ${problems.join('\n  ')}`)
+  if (problems.length) throw new Error(`office 预览服务无法构建到 ${key}：\n  ${problems.join('\n  ')}`)
   const viaOhos = os === 'ohos'
   const how = viaXwin ? ', cargo-xwin' : viaZig ? `, cargo-zigbuild glibc ${LINUX_GLIBC}` : viaOhos ? ', OHOS clang' : ''
-  console.log(`building office-preview-server for ${key} with Rust ${channel}${cross ? ` (${triple}${how})` : ''} → ${out}`)
+  const targeted = cross || viaZig
+  console.log(`building office-preview-server for ${key} with Rust ${channel}${targeted ? ` (${triple}${how})` : ''} → ${out}`)
   try {
     // 交叉到 Windows 时让 cargo-xwin 找得到 Homebrew 的 clang-cl、lld-link、llvm-lib；其余构建用原环境
     const env = viaXwin ? toolEnvironment() : viaOhos ? ohosCargoEnvironment() : process.env
@@ -206,8 +210,8 @@ export function buildOfficePreview(project, { os, arch }) {
     throw error
   }
   const name = os === 'win' ? 'office-preview-server.exe' : 'office-preview-server'
-  // cargo-zigbuild 的输出目录按不带 glibc 后缀的三元组命名
-  const built = cross ? join(crate, 'target', triple, 'release', name) : join(crate, 'target', 'release', name)
+  // cargo-zigbuild 与 --target 的输出都在按三元组建名的目录里；不带 glibc 后缀
+  const built = targeted ? join(crate, 'target', triple, 'release', name) : join(crate, 'target', 'release', name)
   copyFileSync(built, out)
   stageOfficePreviewFont(project, { os, arch })
   console.log(`done: ${(statSync(out).size / 1024 / 1024).toFixed(1)} MB`)
