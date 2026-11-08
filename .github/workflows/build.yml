@@ -560,6 +560,10 @@ jobs:
       # "ReadError: The server aborted pending request"（got 的 TLS socket 提前关闭）。
       # 三个平台统一走 npmmirror 的 electron 镜像，版本与官方一致，SHASUMS256.txt 也同步。
       ELECTRON_MIRROR: https://npmmirror.com/mirrors/electron/
+      # rustup 默认从 static.rust-lang.org 下工具链，跨境很慢。中科大镜像完整镜像了
+      # 所有版本；清华的 rustup 只留 stable，1.89.0 的 channel 文件是 404。
+      RUSTUP_DIST_SERVER: https://mirrors.ustc.edu.cn/rust-static
+      RUSTUP_UPDATE_ROOT: https://mirrors.ustc.edu.cn/rust-static/rustup
     container:
       image: ${{ matrix.platform == 'linux' && 'ghcr.io/chaitin/monkeyai-ci:latest' || '' }}
       options: --init
@@ -644,6 +648,21 @@ jobs:
             rustup target add x86_64-apple-darwin --toolchain "$channel"
           fi
           rustup run "$channel" cargo --version
+
+          # crates 依赖同样跨境，而 [source] 表只能写在配置文件里、没有等价环境变量。
+          # 写进 CARGO_HOME；runner 上已经配过别的源时不覆盖（判据是有没有 replace-with）。
+          cargo_config="${CARGO_HOME:-$HOME/.cargo}/config.toml"
+          mkdir -p "$(dirname "$cargo_config")"
+          if ! grep -q 'replace-with' "$cargo_config" 2>/dev/null; then
+            cat >> "$cargo_config" <<'TOML'
+
+          [source.crates-io]
+          replace-with = "ustc"
+
+          [source.ustc]
+          registry = "sparse+https://mirrors.ustc.edu.cn/crates.io-index/"
+          TOML
+          fi
 
       # Win7 兼容版的原生模块（PTY、VT、生命周期）要用 MSVC 现编，先激活 x64 MSVC 与 Windows SDK。
       - name: 激活 Win7 原生 MSVC

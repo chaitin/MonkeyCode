@@ -248,6 +248,13 @@ test('工作流仅 PR/main/tag、自托管构建，fork 不执行，签名凭据
   assert.match(desktopUpload.run, /matrix\.flavor == 'win7' && '--win7'/)
   // electron 走 npmmirror：直连 GitHub release 会中途断流，@electron/get 报 ReadError。
   assert.match(desktop.env.ELECTRON_MIRROR, /^https:\/\/npmmirror\.com\/mirrors\/electron\/$/)
+  // rustup 走中科大镜像：清华只镜像 stable，1.89.0 的 channel 文件是 404。
+  assert.equal(desktop.env.RUSTUP_DIST_SERVER, 'https://mirrors.ustc.edu.cn/rust-static')
+  assert.equal(desktop.env.RUSTUP_UPDATE_ROOT, 'https://mirrors.ustc.edu.cn/rust-static/rustup')
+  // crates 也只能靠配置文件换源；已配过的 runner 不要被覆盖。
+  const rustStep = desktop.steps.find(step => step.name === '安装固定的 Rust 工具链')
+  assert.match(rustStep.run, /sparse\+https:\/\/mirrors\.ustc\.edu\.cn\/crates\.io-index\//)
+  assert.match(rustStep.run, /grep -q 'replace-with'/)
   // linux 在容器里，家目录不持久：两处 electron 下载缓存放到 workspace 上一级。
   const electronCache = desktop.steps.find(step => step.name === '准备 electron 下载缓存')
   assert.equal(electronCache.if, "matrix.platform == 'linux'")
