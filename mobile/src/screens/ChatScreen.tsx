@@ -421,6 +421,15 @@ export function ChatScreen({
   const theme = useTheme();
   const attention = useTaskAttention(machineId);
   /*
+    角标不把「当前这条」算进去：任务列表里它自己也不标（见 DrawerTasks），
+    角标却还在数它，就会出现「点进去看什么都没有」的红点。
+  */
+  const attentionCount = useMemo(() => {
+    let count = 0;
+    for (const id of attention) if (id !== sessionId) count += 1;
+    return count;
+  }, [attention, sessionId]);
+  /*
     新回复的小红点（T22）。这里读的是 ReplyBanner 广播出来的共享集合，
     不自己重算未读：口径必须与侧栏高亮、气泡提示完全一致。
   */
@@ -1317,7 +1326,7 @@ export function ChatScreen({
         <ChatHeader
           machineId={machineId}
           sessionId={sessionId}
-          attentionCount={attention.size}
+          attentionCount={attentionCount}
           hasUnread={hasUnread}
           title={headerTitle}
           subtitle={subtitle}
