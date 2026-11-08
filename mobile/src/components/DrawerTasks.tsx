@@ -29,6 +29,7 @@ import {
   sessionBelongsToProject,
   sessionsOfProject,
 } from '../lib/project-tasks';
+import { groupSessionsByDay } from '../lib/session-groups';
 import { relativeTime } from '../lib/time';
 import { HapticPressable } from '../ui/HapticPressable';
 import { Icon } from '../ui/Icon';
@@ -151,6 +152,15 @@ export function DrawerTasks({
           !projects.some(project => sessionBelongsToProject(item, project)),
       ),
     [projects, sessions],
+  );
+  /*
+    普通任务再按时间分组：今天 / 昨天 / 本周 / 上周 / 这个月 / 很久以前。
+    空组不出现（groupSessionsByDay 已经过滤），所以没有任何普通任务时
+    这一整块连标题都不画。
+  */
+  const ordinaryGroups = useMemo(
+    () => groupSessionsByDay(ordinary),
+    [ordinary],
   );
   useEffect(() => {
     const ids = sessions.map(item => item.sessionId);
@@ -296,7 +306,9 @@ export function DrawerTasks({
             </HapticPressable>
           ) : null}
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>项目</Text>
+            <Text style={[styles.sectionTitle, styles.sectionTitleStrong]}>
+              项目
+            </Text>
             {onManageProjects ? (
               <HapticPressable
                 testID="drawer-projects"
@@ -357,16 +369,24 @@ export function DrawerTasks({
           {!projects.length && !loadingProjects && !projectsError ? (
             <Text style={styles.empty}>暂无项目</Text>
           ) : null}
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>普通任务</Text>
-          </View>
+          {/*
+            普通任务按时间分组，组标题只在有任务时出现；因此这里不再有
+            单独的「普通任务」总标题，也没有「暂无普通任务」空态——
+            没有普通任务时整块不画，与「有满足条件的任务才显示分组」一致。
+          */}
+          {ordinaryGroups.map(group => (
+            <View key={group.kind} testID={`drawer-group-${group.kind}`}>
+              <View style={styles.section}>
+                <Text style={[styles.sectionTitle, styles.sectionTitleStrong]}>
+                  {group.title}
+                </Text>
+              </View>
+              {group.sessions.map(renderTask)}
+            </View>
+          ))}
           {loading && !sessions.length ? (
             <ActivityIndicator size="small" color={theme.color.textMuted} />
-          ) : ordinary.length ? (
-            ordinary.map(renderTask)
-          ) : (
-            <Text style={styles.empty}>暂无普通任务</Text>
-          )}
+          ) : null}
         </View>
       </ScrollView>
     </View>
@@ -397,6 +417,13 @@ const makeStyles = (theme: Theme) =>
       ...theme.typography.section,
       color: theme.color.textMuted,
     },
+    /*
+      分组行（项目 / 今天 / 昨天…）统一加粗。
+
+      typography.section 本身是 600，但在 Android 的默认字重映射里 600
+      往往落到常规字形；改用 700 的角色才会真的渲染成粗体。
+    */
+    sectionTitleStrong: { ...theme.typography.sectionStrong },
     manage: {
       width: 44,
       height: 40,

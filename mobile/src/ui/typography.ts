@@ -72,6 +72,8 @@ export function createTypography(scale: number) {
     listTitle: text(16, 22),
     label: text(16, 22, '500'),
     section: text(14, 20, '600'),
+    /** 分组名需要比任务行更抢眼时用；同尺寸、提到 700。 */
+    sectionStrong: text(14, 20, '700'),
     description: text(14, 20),
     caption: {
       ...text(12, 18),

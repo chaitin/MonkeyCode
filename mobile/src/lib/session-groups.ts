@@ -22,7 +22,7 @@ export type SessionDayKind =
 
 export interface SessionDayGroup {
   kind: SessionDayKind;
-  /** 分组名：今天 / 昨天 / 本周 / 上周 / 本月 / 更早 */
+  /** 分组名：今天 / 昨天 / 本周 / 上周 / 这个月 / 很久以前 */
   title: string;
   /** 右侧计数，例如「4 个任务」 */
   caption: string;
@@ -42,8 +42,8 @@ export const DAY_GROUP_TITLE: Record<SessionDayKind, string> = {
   yesterday: '昨天',
   week: '本周',
   lastWeek: '上周',
-  month: '本月',
-  earlier: '更早',
+  month: '这个月',
+  earlier: '很久以前',
 };
 
 const DAY_ORDER: readonly SessionDayKind[] = [

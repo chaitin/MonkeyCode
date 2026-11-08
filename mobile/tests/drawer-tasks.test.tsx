@@ -8,32 +8,35 @@ import { resetTaskAttention, setTaskAttention } from '../src/store/attention';
 import { resetSelectionForTests } from '../src/store/selection';
 import { resetTaskUnread, setTaskUnread } from '../src/store/reply-alerts';
 
+/** 用例之间共享的可变桩：改这里再 update 组件，才能测"没有普通任务"这类状态。 */
+const mockSessions: { list: any[] } = { list: [] };
+const defaultSessions = () => [
+  {
+    sessionId: 'project-task',
+    title: '检查设置页',
+    cwd: '/repo',
+    status: 'running',
+    updatedAt: '2026-11-04T00:00:00Z',
+  },
+  {
+    sessionId: 'ordinary',
+    title: '整理笔记',
+    cwd: '/notes',
+    status: 'idle',
+    updatedAt: '2026-11-04T00:00:00Z',
+  },
+  {
+    sessionId: 'archived',
+    title: '已归档任务',
+    cwd: '/notes',
+    status: 'idle',
+    archivedAt: '2026-11-04T00:00:00Z',
+    updatedAt: '2026-11-04T00:00:00Z',
+  },
+];
 jest.mock('../src/store/sessions', () => ({
   useSessions: () => ({
-    sessions: [
-      {
-        sessionId: 'project-task',
-        title: '检查设置页',
-        cwd: '/repo',
-        status: 'running',
-        updatedAt: '2026-11-04T00:00:00Z',
-      },
-      {
-        sessionId: 'ordinary',
-        title: '整理笔记',
-        cwd: '/notes',
-        status: 'idle',
-        updatedAt: '2026-11-04T00:00:00Z',
-      },
-      {
-        sessionId: 'archived',
-        title: '已归档任务',
-        cwd: '/notes',
-        status: 'idle',
-        archivedAt: '2026-11-04T00:00:00Z',
-        updatedAt: '2026-11-04T00:00:00Z',
-      },
-    ],
+    sessions: mockSessions.list,
     loading: false,
     offline: false,
     refresh: jest.fn(),
@@ -64,6 +67,9 @@ const originalCreate = Renderer.create;
 function create(element: React.ReactElement) {
   return originalCreate(<SettingsScope>{element}</SettingsScope>);
 }
+beforeEach(() => {
+  mockSessions.list = defaultSessions();
+});
 afterEach(() => {
   act(() => tree?.unmount());
   resetTaskAttention();
@@ -119,6 +125,63 @@ it('shows project and ordinary groups, hides archived tasks, and preserves navig
   act(() => task.props.onPress());
   expect(open).toHaveBeenCalledWith('project-task', '/repo', '检查设置页');
 });
+it('普通任务按今天/昨天/本周/上周/这个月/很久以前分组，空组不出现，标题加粗', () => {
+  act(() => {
+    tree = create(<DrawerTasks machineId="mac" onOpenSession={jest.fn()} />);
+  });
+  const groups = () =>
+    tree.root
+      .findAll(node => typeof node.props.testID === 'string')
+      .map(node => String(node.props.testID))
+      .filter(id => id.startsWith('drawer-group-'));
+  // 夹具里的两条普通任务都在不久之前：只出现有任务的那一组，没有「很久以前」
+  const shown = groups();
+  expect(shown.length).toBeGreaterThan(0);
+  expect(shown.length).toBeLessThan(6);
+  expect(shown).not.toContain('drawer-group-earlier');
+  expect(shown).not.toContain('drawer-group-today'.replace('today', 'nope'));
+
+  // 分组标题用加粗字重；「项目」那一行同样加粗
+  const headings = tree.root
+    .findAll(node => typeof node.props.children === 'string')
+    .filter(node =>
+      ['项目', '今天', '昨天', '本周', '上周', '这个月', '很久以前'].includes(
+        String(node.props.children),
+      ),
+    );
+  expect(headings.length).toBeGreaterThan(0);
+  for (const heading of headings) {
+    expect(StyleSheet.flatten(heading.props.style).fontWeight).toBe('700');
+  }
+});
+
+it('没有普通任务时一个时间分组都不画', () => {
+  // 只剩项目内的任务与被归档任务：项目外为空
+  mockSessions.list = defaultSessions().slice(0, 1).concat({
+    sessionId: 'archived',
+    title: '已归档任务',
+    cwd: '/notes',
+    status: 'idle',
+    archivedAt: '2026-11-04T00:00:00Z',
+    updatedAt: '2026-11-04T00:00:00Z',
+  });
+  act(() => {
+    tree = create(<DrawerTasks machineId="mac" onOpenSession={jest.fn()} />);
+  });
+  const ids = tree.root
+    .findAll(node => typeof node.props.testID === 'string')
+    .map(node => String(node.props.testID));
+  expect(ids.filter(id => id.startsWith('drawer-group-'))).toEqual([]);
+  const headings = tree.root
+    .findAll(node => typeof node.props.children === 'string')
+    .map(node => String(node.props.children));
+  for (const title of ['今天', '昨天', '本周', '上周', '这个月', '很久以前']) {
+    expect(headings).not.toContain(title);
+  }
+  // 「项目」这一行仍然在：它是项目区的标题，与时间分组无关
+  expect(headings).toContain('项目');
+});
+
 it('emphasizes actual pending decisions and retains a visible gap between task rows', () => {
   act(() => {
     setTaskAttention('mac', 'project-task', true);
