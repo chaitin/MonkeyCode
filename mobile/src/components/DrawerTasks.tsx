@@ -167,8 +167,16 @@ export function DrawerTasks({
     syncSelectionTargets(ids, ids);
   }, [sessions]);
   const renderTask = (item: SessionSummary) => {
-    const attention = waiting.has(item.sessionId);
-    const hasUnread = unread.has(item.sessionId);
+    /*
+      当前打开的任务不再标「等你确认」和「未读」：用户就在那个对话里，
+      审批卡片和最新一轮正文都在眼前，列表再标一次只是噪音。
+
+      底层状态不动——审批还在等回答、未读游标照旧，只是这一行的展示按
+      「已经到过」处理。切走之后如果仍未读/未确认，标注会自然回来。
+    */
+    const isOpen = activeSessionId === item.sessionId;
+    const attention = !isOpen && waiting.has(item.sessionId);
+    const hasUnread = !isOpen && unread.has(item.sessionId);
     const selected = selection.ids.includes(item.sessionId);
     return (
       <View

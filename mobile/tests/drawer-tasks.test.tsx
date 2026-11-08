@@ -192,6 +192,51 @@ it('普通任务按今天/昨天/本周/上周/这个月/很久以前分组，�
   }
 });
 
+it('当前打开的任务不在列表里标未读或等你确认', () => {
+  const row = () =>
+    tree.root.findAll(
+      node =>
+        node.props.testID === 'drawer-task-project-task' &&
+        typeof node.props.style === 'function',
+    )[0];
+  const background = () =>
+    StyleSheet.flatten(row().props.style({ pressed: false })).backgroundColor;
+
+  // 先记下"只是被打开"时的底色，后面拿它当基准
+  act(() => {
+    tree = create(
+      <DrawerTasks
+        machineId="mac"
+        activeSessionId="project-task"
+        onOpenSession={jest.fn()}
+      />,
+    );
+  });
+  const plainActive = background();
+
+  // 加上未读与待确认：已经在这个对话里了，行内不该多出任何标注
+  act(() => {
+    setTaskUnread('mac', new Set(['project-task']));
+    setTaskAttention('mac', 'project-task', true);
+  });
+  expect(row().props.accessibilityLabel).not.toContain('等你确认');
+  expect(row().props.accessibilityLabel).not.toContain('有新回复');
+  expect(background()).toBe(plainActive);
+  expect(
+    tree.root.findAll(node => node.props.testID === 'drawer-task-question'),
+  ).toHaveLength(0);
+
+  // 底层状态没被清掉：别的任务照常标
+  act(() => setTaskUnread('mac', new Set(['project-task', 'ordinary'])));
+  expect(
+    tree.root.findAll(
+      node =>
+        node.props.testID === 'drawer-task-ordinary' &&
+        typeof node.props.style === 'function',
+    )[0].props.accessibilityLabel,
+  ).toContain('有新回复');
+});
+
 it('没有普通任务时一个时间分组都不画', () => {
   // 只剩项目内的任务与被归档任务：项目外为空
   mockSessions.list = defaultSessions().slice(0, 1).concat({
