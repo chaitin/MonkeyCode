@@ -13,8 +13,17 @@
  *             不再渲染 ScreenTitle，内容让出 insets.top + SCREEN_NAV_HEIGHT；对话用 footer/footerHeight 放独立元信息行，正文让出该高度，渐隐紧接状态行底部。
  */
 
-import React, { useContext } from 'react';
+import React, { useContext, useEffect } from 'react';
 import { Animated, StyleSheet, Text, View } from 'react-native';
+import Reanimated, {
+  cancelAnimation,
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withRepeat,
+  withSequence,
+  withTiming,
+} from 'react-native-reanimated';
 import { HapticPressable } from '../ui/HapticPressable';
 import {
   SafeAreaInsetsContext,
@@ -28,6 +37,7 @@ import {
   headerFadeTopOffset,
 } from './HeaderBackdrop';
 import { Icon, type IconName } from '../ui/Icon';
+import { useMotionReduced } from '../ui/motion';
 import type { Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 import type { ConversationBackgroundSource } from './ConversationBackground';
@@ -45,11 +55,12 @@ export interface ScreenNavProps {
   backDisabled?: boolean;
   leadingBadge?: number;
   /**
-   * 有任务收到新回复时在同一个按钮上再点一颗小圆点（T22）。
+   * 任务列表入口上的状态角标，统一放在图标右上角。
    *
-   * 与 leadingBadge 分开：那个是「等你确认」的黄色角标，有具体数量；
-   * 未读是「有东西可看」，没有数量语义，而且两者可能同时成立。
-   * 位置也错开（黄点右上、主色点右下），不然会叠在一起。
+   * - 有待确认（leadingBadge > 0）：闪烁的红点，催用户去处理；
+   * - 只有未读（hasUnread）：静止的绿点，表示「有结果可看」。
+   *
+   * 两者会落在同一个位置，所以必须互斥：待确认更紧急，压过未读。
    */
   hasUnread?: boolean;
   /** 返回钮的无障碍标签，默认「返回」 */
@@ -72,6 +83,47 @@ export interface ScreenNavProps {
   footer?: React.ReactNode;
   footerHeight?: number;
   backgroundSource?: ConversationBackgroundSource;
+}
+
+/**
+ * 有待确认时的角标：红色闪烁。
+ *
+ * 只有一颗点，一次明暗往返 1.4s——比九宫格活动指示的 864ms 慢，因为它要
+ * 一直闪到用户处理为止，太快会变成干扰。减少动态效果时保持常亮。
+ */
+function AttentionBadge(): React.JSX.Element {
+  const theme = useTheme();
+  const styles = useStyles(makeStyles);
+  const reduced = useMotionReduced();
+  const opacity = useSharedValue(1);
+  useEffect(() => {
+    cancelAnimation(opacity);
+    if (reduced) {
+      opacity.value = 1;
+      return;
+    }
+    const easing = Easing.inOut(Easing.quad);
+    opacity.value = withRepeat(
+      withSequence(
+        withTiming(0.25, { duration: 700, easing }),
+        withTiming(1, { duration: 700, easing }),
+      ),
+      -1,
+      false,
+    );
+    return () => cancelAnimation(opacity);
+  }, [opacity, reduced]);
+  const animated = useAnimatedStyle(() => ({ opacity: opacity.value }));
+  return (
+    <Reanimated.View
+      testID="sidebar-attention-badge"
+      style={[
+        styles.badge,
+        { backgroundColor: theme.color.danger },
+        animated,
+      ]}
+    />
+  );
 }
 
 /** 吸顶导航行：返回钮常在，底色在标题缩上来之前淡入。 */
@@ -163,12 +215,8 @@ export function ScreenNav({
             color={theme.color.textSecondary}
           />
           {leadingBadge > 0 ? (
-            <View
-              testID="sidebar-attention-badge"
-              style={styles.attentionBadge}
-            />
-          ) : null}
-          {hasUnread ? (
+            <AttentionBadge />
+          ) : hasUnread ? (
             <View testID="sidebar-unread-badge" style={styles.unreadBadge} />
           ) : null}
         </HapticPressable>
@@ -277,24 +325,24 @@ const makeStyles = (theme: Theme) =>
       alignItems: 'center',
       justifyContent: 'center',
     },
-    attentionBadge: {
+    /* 两种角标同一位置：图标右上角 */
+    badge: {
       position: 'absolute',
       top: 5,
       right: 4,
       width: 7,
       height: 7,
       borderRadius: 4,
-      backgroundColor: theme.color.warning,
     },
-    /* 未读用主色、放右下：与右上那颗黄色「等你确认」区分开，可同时出现 */
+    /* 未读是「有结果可看」，用完成色，静止 */
     unreadBadge: {
       position: 'absolute',
-      bottom: 5,
+      top: 5,
       right: 4,
       width: 7,
       height: 7,
       borderRadius: 4,
-      backgroundColor: theme.color.primary,
+      backgroundColor: theme.color.success,
     },
     navRight: { flex: 1, minWidth: 0, alignItems: 'flex-end' },
     navRightCompact: { flex: 0, flexShrink: 1 },

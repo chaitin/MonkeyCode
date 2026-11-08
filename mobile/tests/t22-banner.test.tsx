@@ -158,7 +158,7 @@ describe('T22 新回复气泡', () => {
 });
 
 describe('T22 标题左侧小红点', () => {
-  it('hasUnread 单独渲染一颗主色圆点，并写进无障碍文案', () => {
+  it('hasUnread 单独渲染一颗绿色圆点，并写进无障碍文案', () => {
     let tree!: Renderer.ReactTestRenderer;
     act(() => {
       tree = Renderer.create(
@@ -189,7 +189,7 @@ describe('T22 标题左侧小红点', () => {
     ).toBeGreaterThan(0);
   });
 
-  it('两颗点可以同时存在，各自独立', () => {
+  it('两种角标同一位置，待确认压过未读：只出红点，不出绿点', () => {
     let tree!: Renderer.ReactTestRenderer;
     act(() => {
       tree = Renderer.create(
@@ -205,14 +205,14 @@ describe('T22 标题左侧小红点', () => {
         </SettingsScope>,
       );
     });
-    expect(
-      tree.root.findAll(node => node.props.testID === 'sidebar-unread-badge')
-        .length,
-    ).toBeGreaterThan(0);
+    // 位置统一在右上角，两者叠在一起没有意义：待确认更急，优先显示
     expect(
       tree.root.findAll(node => node.props.testID === 'sidebar-attention-badge')
         .length,
     ).toBeGreaterThan(0);
+    expect(
+      tree.root.findAll(node => node.props.testID === 'sidebar-unread-badge'),
+    ).toHaveLength(0);
     expect(
       tree.root.findAll(
         node =>
