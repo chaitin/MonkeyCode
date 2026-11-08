@@ -818,6 +818,18 @@ export function ChatScreen({
     viewportHeight: 0,
     offset: 0,
   });
+  // Temporary device audit: geometry only, never message text or account identifiers.
+  const scrollAuditAt = useRef(0);
+  const auditScroll = useCallback((source: string, extra = {}) => {
+    const geometry = scrollGeometry.current;
+    console.info('[ChatScrollAudit]', JSON.stringify({
+      at: Date.now(), source, ...geometry,
+      distance: geometry.contentHeight - geometry.viewportHeight - geometry.offset,
+      following: stickToBottom.current,
+      touching: scrollingByTouch.current,
+      ...extra,
+    }));
+  }, []);
   const collapseBoundsHeight = useRef(0);
   /** 上一次的消息数量，用来判断「有新内容」 */
   const lastCount = useRef(0);
@@ -836,13 +848,15 @@ export function ChatScreen({
     scrollFrame.current = null;
   }, [taskScope]);
 
-  const scrollToBottom = useCallback((animated: boolean) => {
+  const scrollToBottom = useCallback((animated: boolean, source = 'unspecified') => {
+    auditScroll('request', { sourceOfRequest: source, animated });
     if (scrollFrame.current !== null) cancelAnimationFrame(scrollFrame.current);
     // Coalesce geometry changes; native measurements include padding and the animated footer.
     scrollFrame.current = requestAnimationFrame(() => {
       scrollFrame.current = null;
       if (!stickToBottom.current) return;
       const { contentHeight, viewportHeight } = scrollGeometry.current;
+      auditScroll('command', { sourceOfRequest: source, animated });
       if (contentHeight > 0 && viewportHeight > 0) {
         listRef.current?.scrollToOffset({
           offset: Math.max(0, contentHeight - viewportHeight),
@@ -852,7 +866,7 @@ export function ChatScreen({
         listRef.current?.scrollToEnd({ animated });
       }
     });
-  }, []);
+  }, [auditScroll]);
 
   const stopFollowing = useCallback(() => {
     stickToBottom.current = false;
@@ -899,7 +913,7 @@ export function ChatScreen({
       return;
     }
     if (initial || stickToBottom.current) {
-      scrollToBottom(!initial);
+      scrollToBottom(!initial, 'messages');
     }
   }, [messages, scrollToBottom]);
 
@@ -920,7 +934,7 @@ export function ChatScreen({
 
   useEffect(() => {
     if (!sending || !stickToBottom.current) return;
-    scrollToBottom(false);
+    scrollToBottom(false, 'tail-length');
   }, [tailLength, sending, scrollToBottom]);
 
   /*
@@ -932,7 +946,7 @@ export function ChatScreen({
   useEffect(() => {
     if (!pendingInteraction) return;
     stickToBottom.current = true;
-    scrollToBottom(true);
+    scrollToBottom(true, 'interaction');
   }, [pendingInteraction, scrollToBottom]);
 
   const offline = error !== null && OFFLINE_CODES.has(error.code);
@@ -1470,6 +1484,13 @@ export function ChatScreen({
                   onScroll={event => {
                     scrollGeometry.current.offset =
                       event.nativeEvent.contentOffset.y;
+                    if (Date.now() - scrollAuditAt.current >= 100) {
+                      scrollAuditAt.current = Date.now();
+                      auditScroll('scroll', {
+                        nativeContentHeight: event.nativeEvent.contentSize.height,
+                        nativeViewportHeight: event.nativeEvent.layoutMeasurement.height,
+                      });
+                    }
                     headerScrollY.setValue(
                       Math.max(0, event.nativeEvent.contentOffset.y),
                     );
@@ -1502,12 +1523,13 @@ export function ChatScreen({
                     const previous = scrollGeometry.current.viewportHeight;
                     const height = event.nativeEvent.layout.height;
                     scrollGeometry.current.viewportHeight = height;
+                    auditScroll('viewport');
                     // A growing viewport already clamps the native offset toward the bottom.
                     if (
                       stickToBottom.current &&
                       (!previous || height < previous)
                     )
-                      scrollToBottom(false);
+                      scrollToBottom(false, 'viewport');
                   }}
                   // Continuous footer geometry keeps the last message above the floating card.
                   ListFooterComponent={
@@ -1541,9 +1563,10 @@ export function ChatScreen({
                   onContentSizeChange={(_width, height) => {
                     const previous = scrollGeometry.current.contentHeight;
                     scrollGeometry.current.contentHeight = height;
+                    auditScroll('content');
                     // Shrinking content is clamped by ScrollView; another command fights it.
                     if (stickToBottom.current && height > previous)
-                      scrollToBottom(false);
+                      scrollToBottom(false, 'content');
                   }}
                 />
               ) : null}
