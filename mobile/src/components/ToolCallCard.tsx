@@ -8,6 +8,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { HapticPressable } from '../ui/HapticPressable';
+import { useProcessDisclosure } from '../ui/process-disclosure';
 
 import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
@@ -66,7 +67,11 @@ export function ToolCallCard({
   const styles = useStyles(makeStyles);
   const [expanded, setExpanded] = useState(false);
   const [now, setNow] = useState(Date.now);
-  const toggle = useCallback(() => setExpanded(value => !value), []);
+  const disclosure = useProcessDisclosure();
+  const toggle = useCallback(() => {
+    disclosure?.beforeManualChange();
+    setExpanded(value => !value);
+  }, [disclosure]);
   const calls = groupedCalls ?? [detail];
   const label = toolRowLabel(detail);
   const information = calls.flatMap(call => {

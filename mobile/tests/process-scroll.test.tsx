@@ -79,7 +79,7 @@ it('caps each inner tool card at six rows and follows new calls, while leaving m
       jest.advanceTimersByTime(20);
     });
     expect(StyleSheet.flatten(body().props.style).height).toBe(capped);
-    expect(scroll).toHaveBeenCalledWith({ animated: false });
+    expect(scroll).not.toHaveBeenCalled();
   } finally {
     act(() => tree?.unmount());
     store.dispose();

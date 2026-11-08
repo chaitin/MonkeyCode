@@ -34,6 +34,15 @@ export class ProcessDisclosure {
   private revealOnEntry = false;
   readonly layouts = new Map<string, MessageLayout>();
   private layoutListeners = new Set<() => void>();
+  private manualListeners = new Set<() => void>();
+
+  subscribeManual = (listener: () => void) => {
+    this.manualListeners.add(listener);
+    return () => { this.manualListeners.delete(listener); };
+  };
+  beforeManualChange = () => {
+    this.manualListeners.forEach(listener => listener());
+  };
 
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
@@ -150,6 +159,7 @@ export class ProcessDisclosure {
     if (!this.groups.has(id)) return;
     // 执行中的最新过程不允许收起：入口本来就不显示，这里再兜一层
     if (!value && this.locked.has(id)) return;
+    this.beforeManualChange();
     this.cancel(id);
     if (value) {
       this.focused = id;
@@ -231,6 +241,7 @@ export class ProcessDisclosure {
     this.timers.clear();
     this.listeners.clear();
     this.layoutListeners.clear();
+    this.manualListeners.clear();
     this.layouts.clear();
     this.groups.clear();
     this.references.clear();

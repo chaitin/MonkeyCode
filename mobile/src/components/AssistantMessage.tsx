@@ -296,7 +296,10 @@ function ToolBatchCard({
   useEffect(() => {
     following.current = true;
     followLatest();
-  }, [open, tools.length, lastToolId, followLatest]);
+  }, [open, followLatest]);
+  useEffect(() => {
+    followLatest();
+  }, [tools.length, lastToolId, followLatest]);
   useEffect(
     () => () => {
       if (frame.current !== null) cancelAnimationFrame(frame.current);

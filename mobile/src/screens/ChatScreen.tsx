@@ -23,9 +23,7 @@ import {
   Animated,
   FlatList,
   type FlatListProps,
-  NativeSyntheticEvent,
   Keyboard,
-  NativeScrollEvent,
   ScrollView,
   StyleSheet,
   Text,
@@ -101,7 +99,7 @@ import {
 import { errorTextOf } from '../lib/error-text';
 import { relativeFromMs } from '../lib/time';
 import { haptic } from '../lib/haptics';
-import { scheduleScrollFrame } from '../lib/scroll-frame';
+import { useChatScroll } from '../ui/use-chat-scroll';
 import { fileTransferSupported } from '../native/file-transfer';
 import { toModelOption } from '../api/models';
 import { useChat } from '../store/chat';
@@ -810,89 +808,20 @@ export function ChatScreen({
     头部历史分页不属于新回复，不能触发自动贴底。
   */
   const listRef = useRef<FlatList<ChatMessage>>(null);
-  /** 用户是否停在底部附近；离开底部就停止跟随 */
-  const stickToBottom = useRef(true);
-  const scrollingByTouch = useRef(false);
-  const scrollGeometry = useRef({
-    contentHeight: 0,
-    viewportHeight: 0,
-    offset: 0,
-  });
-  // Temporary device audit: geometry only, never message text or account identifiers.
-  const scrollAuditAt = useRef(0);
-  const auditScroll = useCallback((source: string, extra = {}) => {
-    const geometry = scrollGeometry.current;
-    if (!__DEV__) return;
-    console.info('[ChatScrollAudit]', JSON.stringify({
-      at: Date.now(), source, ...geometry,
-      distance: geometry.contentHeight - geometry.viewportHeight - geometry.offset,
-      following: stickToBottom.current,
-      touching: scrollingByTouch.current,
-      ...extra,
-    }));
-  }, []);
+  const {
+    stickToBottom, scrollingByTouch, scrollGeometry, cancelFrame,
+    scrollToBottom, stopFollowing, onScrollTracking, onScroll,
+    onViewport, onContent,
+  } = useChatScroll(taskScope, active && !deferTaskContent, listRef);
   const collapseBoundsHeight = useRef(0);
   /** 上一次的消息数量，用来判断「有新内容」 */
   const lastCount = useRef(0);
   const firstMessageId = useRef<string | undefined>(undefined);
 
-  /** 待执行的滚动帧；卸载时取消，否则测试会被 teardown 后的回调报错 */
-  const scrollFrame = useRef<number | null>(null);
-
   useLayoutEffect(() => {
-    stickToBottom.current = true;
-    scrollingByTouch.current = false;
-    scrollGeometry.current = { contentHeight: 0, viewportHeight: 0, offset: 0 };
     lastCount.current = 0;
     firstMessageId.current = undefined;
-    if (scrollFrame.current !== null) cancelAnimationFrame(scrollFrame.current);
-    scrollFrame.current = null;
   }, [taskScope]);
-
-  const scrollToBottom = useCallback((animated: boolean, source = 'unspecified') => {
-    auditScroll('request', { sourceOfRequest: source, animated });
-    // Coalesce geometry changes; native measurements include padding and the animated footer.
-    scheduleScrollFrame(scrollFrame, () => {
-      if (!stickToBottom.current) return;
-      const { contentHeight, viewportHeight } = scrollGeometry.current;
-      auditScroll('command', { sourceOfRequest: source, animated });
-      if (contentHeight > 0 && viewportHeight > 0) {
-        listRef.current?.scrollToOffset({
-          offset: Math.max(0, contentHeight - viewportHeight),
-          animated,
-        });
-      } else {
-        listRef.current?.scrollToEnd({ animated });
-      }
-    });
-  }, [auditScroll]);
-
-  const stopFollowing = useCallback(() => {
-    stickToBottom.current = false;
-    if (scrollFrame.current !== null) cancelAnimationFrame(scrollFrame.current);
-    scrollFrame.current = null;
-  }, []);
-
-  useEffect(
-    () => () => {
-      if (scrollFrame.current !== null)
-        cancelAnimationFrame(scrollFrame.current);
-    },
-    [],
-  );
-
-  const onScrollTracking = useCallback(
-    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-      if (!scrollingByTouch.current) return;
-      const { contentOffset, contentSize, layoutMeasurement } =
-        event.nativeEvent;
-      const distance =
-        contentSize.height - contentOffset.y - layoutMeasurement.height;
-      // 40 的容差：贴底时的像素抖动不该被判成「用户离开了底部」
-      stickToBottom.current = distance < 40;
-    },
-    [],
-  );
 
   useLayoutEffect(() => {
     const count = messages.length;
@@ -906,15 +835,13 @@ export function ChatScreen({
       previousFirst !== firstMessageId.current &&
       messages.some(message => message.id === previousFirst)
     ) {
-      if (scrollFrame.current !== null)
-        cancelAnimationFrame(scrollFrame.current);
-      scrollFrame.current = null;
+      cancelFrame();
       return;
     }
     if (initial || stickToBottom.current) {
       scrollToBottom(false, 'messages');
     }
-  }, [messages, scrollToBottom]);
+  }, [messages, scrollToBottom, cancelFrame]);
 
   /**
    * 流式内容不会改变消息条数，只会让最后一条变长。
@@ -1314,6 +1241,13 @@ export function ChatScreen({
     stopFollowing();
     loadOlder().catch(() => undefined);
   }, [hasOlder, loadingOlder, loadOlder, stopFollowing, cancelJump]);
+  useLayoutEffect(() => disclosure.subscribeManual(() => {
+    cancelJump();
+    stopFollowing();
+  }), [cancelJump, disclosure, stopFollowing]);
+  useLayoutEffect(() => {
+    if (!active || deferTaskContent) cancelJump();
+  }, [active, cancelJump, deferTaskContent]);
   const connection =
     failure || offline || connecting
       ? {
@@ -1485,19 +1419,10 @@ export function ChatScreen({
                     },
                   ]}
                   onScroll={event => {
-                    scrollGeometry.current.offset =
-                      event.nativeEvent.contentOffset.y;
-                    if (Date.now() - scrollAuditAt.current >= 100) {
-                      scrollAuditAt.current = Date.now();
-                      auditScroll('scroll', {
-                        nativeContentHeight: event.nativeEvent.contentSize.height,
-                        nativeViewportHeight: event.nativeEvent.layoutMeasurement.height,
-                      });
-                    }
+                    onScroll(event);
                     headerScrollY.setValue(
                       Math.max(0, event.nativeEvent.contentOffset.y),
                     );
-                    onScrollTracking(event);
                   }}
                   scrollEventThrottle={16}
                   onScrollBeginDrag={() => {
@@ -1523,16 +1448,7 @@ export function ChatScreen({
                   }}
                   keyboardShouldPersistTaps="handled"
                   onLayout={event => {
-                    const previous = scrollGeometry.current.viewportHeight;
-                    const height = event.nativeEvent.layout.height;
-                    scrollGeometry.current.viewportHeight = height;
-                    auditScroll('viewport');
-                    // A growing viewport already clamps the native offset toward the bottom.
-                    if (
-                      stickToBottom.current &&
-                      (!previous || height < previous)
-                    )
-                      scrollToBottom(false, 'viewport');
+                    onViewport(event.nativeEvent.layout.height);
                   }}
                   // Continuous footer geometry keeps the last message above the floating card.
                   ListFooterComponent={
@@ -1564,12 +1480,7 @@ export function ChatScreen({
                   }
                   // 内容没铺满一屏时也要能滚：配合 listContent 的 flexGrow
                   onContentSizeChange={(_width, height) => {
-                    const previous = scrollGeometry.current.contentHeight;
-                    scrollGeometry.current.contentHeight = height;
-                    auditScroll('content');
-                    // Shrinking content is clamped by ScrollView; another command fights it.
-                    if (stickToBottom.current && height > previous)
-                      scrollToBottom(false, 'content');
+                    onContent(height);
                   }}
                 />
               ) : null}
