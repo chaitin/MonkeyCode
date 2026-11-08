@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖浏览器桥接、账号、网站权限、能力服务与可信 IPC。
- * [OUTPUT]: 按宿主能力启用浏览器控制并同步辅助进程恢复状态；复核当前账号后重置网站权限，跨 Electron 版本等待路径复制完成。
+ * [OUTPUT]: 按宿主能力启用浏览器控制并同步辅助进程恢复状态；复核当前账号后重置网站权限，跨 Electron 版本等待路径复制完成；退出时仅关闭已启用的检索服务，并释放桥接与控制服务。
  * [POS]: 浏览器服务装配边界；停用不启动本机桥接或 MCP 服务。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -192,5 +192,5 @@ export function setupBrowserControl(enabled = true): void {
     if (!['pause', 'takeOver', 'resume', 'revoke', 'focus', 'resolveUnknown'].includes(action)) throw new Error('invalid_browser_action')
     return [scope(args[0]), text(args[1], 'invalid_browser_tab', 128), action as Parameters<BrowserService['control']>[2], action === 'resolveUnknown' ? text(args[3], 'invalid_operation_id', 128) : undefined, action === 'resolveUnknown' ? integer(args[4], 'invalid_grant_revision', 1) : undefined] as const
   }, (_event, current, tabId, action, operationId, revision) => currentService.control(current, tabId, action, operationId, revision))
-  app.on('before-quit', () => { research.close(); currentService.runtimeClosed(); void currentBridge.stop(); void currentService.close() })
+  app.on('before-quit', () => { research?.close(); currentService.runtimeClosed(); void currentBridge.stop(); void currentService.close() })
 }

@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖鸿蒙桥接、临时目录和帧协议。
+ * [INPUT]: 依赖鸿蒙桥接、短路径临时目录和帧协议；Unix socket 验收仅在非 Windows 主机运行。
  * [OUTPUT]: 验证 hello 校验、欢迎帧和请求归属，不连接真机浏览器。
  * [POS]: HarmonyBrowserBridge 的传输验收。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -21,8 +21,10 @@ function frame(text) {
   return Buffer.concat([header, value])
 }
 
-test('harmony bridge accepts the extension origin and returns welcome', async () => {
-  const directory = mkdtempSync(join(tmpdir(), 'monkeyai-harmony-bridge-'))
+test('harmony bridge accepts the extension origin and returns welcome', { skip: process.platform === 'win32' ? '鸿蒙桥接使用 Unix socket，Windows 使用原生桥接' : false }, async t => {
+  // macOS 的临时根目录较长，短前缀为 Unix socket 路径保留空间。
+  const directory = mkdtempSync(join(tmpdir(), 'mb-'))
+  t.after(() => rmSync(directory, { recursive: true, force: true }))
   const origin = 'chrome-extension://libpbmcohgkicjmbieofcjgkkgpdgfje/'
   const bridge = new HarmonyBrowserBridge(join(directory, 'browser-host'), origin)
   await bridge.start()
@@ -66,7 +68,6 @@ test('harmony bridge accepts the extension origin and returns welcome', async ()
   } finally {
     socket.destroy()
     await bridge.stop()
-    rmSync(directory, { recursive: true, force: true })
   }
 })
 

@@ -49,12 +49,13 @@
 - `browser-research-visibility.test.mjs`：验证 Agent 无面板控制入口，搜索/读取跟随用户状态，同次检索中关闭后持续后台、三种搜索引擎与长查询、会话隔离及成功/失败后不自动收起；真实页面访问守卫必须在呈现/导航/读取之前执行，每条查询重新取得访问权。
 - `browser-downloads.test.mjs`：用 POSIX、Windows 路径验证下载重名避让、在途路径预留、通知和定位；存在文件集合与被测路径规则一致。
 - `browser-host.test.mjs`：现代网页链接创建会话页签，区分前后台选中通知；旧内核保留原生弹窗，避免重载 URL 丢失 opener；自关闭同步移除并保存，重复清理和旧销毁事件不影响替换页；内置浏览器视图按窗口、账号、会话保存；同进程只读恢复已有标签/选中页/导航消费记录，跨宿主持久化重建，坏文件与会话隔离、删除和关闭不复活，背景检索不混入；加载不结束时发现仍能返回；窗口主页面重新加载后要能整体藏起来，再打开时接着用同一个页面。
-- `browser-native-bridge.test.mjs`：验证真实 helper 连接、崩溃恢复、Native Messaging 大结果分块与请求归属；可控时钟覆盖退避冷却、稳定重置、启动失败、主动停用、并发重连及不重放在途操作。
+- `browser-native-bridge.test.mjs`：验证真实 helper 连接、崩溃恢复、Native Messaging 大结果分块与请求归属；可控时钟覆盖退避冷却、稳定重置、启动失败、主动停用、并发重连及不重放在途操作。 普通桌面装配显式隔离鸿蒙依赖。
 - `browser-registration.test.mjs`：验证 browser-registration 的行为。
 - `browser-smoke.mjs`：用真实 Chrome、扩展和 Native Host 验证扩展工具及控制界面；宿主内置工具不计入扩展覆盖断言；明确完成的脚本异常保持 page_script_failed，不锁页，也不用 browser_recover 解锁。
 - `browser-uploads.test.mjs`：验证文件副本不可变、租约、过期、撤权、路径和手选上传后延迟读取、句柄到期与页面生命周期隔离，以及取消、撤权后的回收。
 - `browser-permissions.test.mjs`：验证网站权限首次询问、账号与来源隔离、选择重置，以及重置和导航后的迟到结果丢弃。
-- `browser-setup.test.mjs`：验证网站权限重置 IPC 的当前账号、账号切换和登录状态边界。
+- `browser-setup.test.mjs`：验证网站权限重置 IPC 的当前账号、账号切换和登录状态边界。 模拟普通桌面和鸿蒙退出，验证按平台创建内置服务并完整释放已启用的浏览器服务。
+- `browser-harmony-bridge.test.mjs`：验证鸿蒙桥接握手与请求归属、扩展导出与目录限制；Unix socket 使用短路径临时目录，仅在非 Windows 主机验证传输，其他平台继续验证扩展文件。
 - `capture.test.mjs`：假的 NativeImage：记录 resize 调用，PNG 和 JPEG 的字节数由用例指定。
 - `chrome-login.test.mjs`：验证缺少 SQLite 时仍可加载模块、Cookie 解密与过期时间；固定最近档案，失败不跨档案回退，跳过 CHIPS Cookie 并兼容旧版数据库。
 - `credentials.test.mjs`：验证后端选择、写入前置检查与旧密钥迁移；使用隔离的 safeStorage。

@@ -1,4 +1,4 @@
-# [INPUT]: 依赖版本 tag、锁定工具链、单对 runtime 发行密钥和下载/上传配置。
+# [INPUT]: 依赖版本 tag、锁定工具链与打包测试依赖、单对 runtime 发行密钥和下载/上传配置。
 # [OUTPUT]: 构建并验收 Linux 单文件，正式发布后验证公开下载路径。
 # [POS]: 独立执行端的发布工作流；Desktop 仍沿用自己的安装包流程。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -35,6 +35,11 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
+        with:
+          cache: false
+      - name: Install packaging test dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: apps/runtime/go.mod

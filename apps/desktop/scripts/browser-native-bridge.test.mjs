@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖原生桥接、已构建 helper、隔离的临时端点与可控时钟。
+ * [INPUT]: 依赖原生桥接、已构建 helper、隔离的临时端点与可控时钟；普通桌面装配显式隔离鸿蒙依赖。
  * [OUTPUT]: 验证真实进程崩溃恢复、Unicode 分块、请求归属、退避冷却和主动停用。
  * [POS]: Desktop 与 Native Messaging 的传输验收，不连接用户浏览器。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -182,6 +182,8 @@ test('desktop status follows automatic readiness and failure events rather than 
     '../paths': { resourcesDir: '/unused' },
     '../prefs': { onPrefsChanged() {}, readPrefs: () => ({}) },
     './native-bridge': { NativeBrowserBridge: Bridge },
+    './harmony-bridge': {},
+    '../ohos-file-access': {},
     './service': { BrowserService: Service },
     './research': { BrowserResearch: class { close() {} } },
     './embedded': { EmbeddedBrowser: class {} },
