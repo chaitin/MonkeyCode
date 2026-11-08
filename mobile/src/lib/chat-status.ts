@@ -17,7 +17,7 @@ export function workspaceLabel(location: {
       name:
         location.projectName ||
         (location.cwd ? projectName(location.cwd) : '项目'),
-      icon: 'folder',
+      icon: 'folder-kanban',
     } as const;
   if (location.isDefaultWorkspace)
     return {
@@ -81,7 +81,8 @@ export function compactTaskStatus(text: string): string {
       .replace('，本轮已耗时 ', ' · ')
       .replace(/ 小时/g, '时')
       .replace(/ 分钟/g, '分')
-      .replace(/ /g, '');
+      .replace(/ /g, '')
+      .replace('·', ' · ');
   if (text.startsWith('已完成')) return '已完成';
   if (text.startsWith('已中断')) return '已中断';
   return text;

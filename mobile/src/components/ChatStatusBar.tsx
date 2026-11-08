@@ -204,11 +204,7 @@ export function ChatStatusBar({
               ellipsizeMode="tail"
               style={[styles.caption, styles.name]}
             >
-              {location.kind === 'default'
-                ? location.name
-                : `${location.kind === 'project' ? '项目' : '目录'} · ${
-                    location.name
-                  }`}
+              {location.name}
             </Text>
           </HapticPressable>
           {branch ? (

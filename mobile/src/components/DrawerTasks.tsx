@@ -38,6 +38,25 @@ import type { Theme } from '../ui/theme';
 import type { SessionSummary } from '../types';
 import { sessionTitle, STATUS_TEXT } from './SessionRow';
 
+/** 侧栏状态点使用语义色；待确认优先，未读不改变执行状态颜色。 */
+export function taskStatusDotColor(
+  status: SessionSummary['status'],
+  attention: boolean,
+  theme: Theme,
+): string {
+  if (attention || status === 'running') return theme.color.primary;
+  switch (status) {
+    case 'idle':
+      return theme.color.success;
+    case 'interrupted':
+      return theme.color.warning;
+    case 'error':
+      return theme.color.danger;
+    default:
+      return theme.color.textMuted;
+  }
+}
+
 export function DrawerTasks({
   machineId,
   activeSessionId,
@@ -244,11 +263,11 @@ export function DrawerTasks({
                 style={[
                   styles.dot,
                   {
-                    backgroundColor: attention
-                      ? theme.color.primary
-                      : item.status === 'running'
-                      ? theme.color.primary
-                      : theme.color.textMuted,
+                    backgroundColor: taskStatusDotColor(
+                      item.status,
+                      attention,
+                      theme,
+                    ),
                   },
                 ]}
               />

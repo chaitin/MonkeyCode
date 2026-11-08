@@ -9,6 +9,7 @@ import {
   contextOccupancy,
   workspaceLabel,
   showWorkspaceRow,
+  compactTaskStatus,
 } from '../src/lib/chat-status';
 import {
   normalizeHistory,
@@ -21,6 +22,17 @@ import type { ChatStatusSnapshot } from '../src/store/chat';
 import { SheetHeightContext } from '../src/ui/sheet-height';
 import { SheetPanel } from '../src/ui/NativePage';
 import { ScrollView } from 'react-native';
+
+it('进行中耗时仅压缩单位，分隔点两侧保留空格', () => {
+  expect(compactTaskStatus('进行中，本轮已耗时 4 分钟')).toBe('进行中 · 4分');
+  expect(compactTaskStatus('进行中，本轮已耗时 1 小时 5 分钟')).toBe('进行中 · 1时5分');
+  expect(compactTaskStatus('进行中')).toBe('进行中');
+});
+
+it('工作位置通过不同图标区分项目与目录', () => {
+  expect(workspaceLabel({ projectId: 'p', projectName: '示例' }).icon).toBe('folder-kanban');
+  expect(workspaceLabel({ cwd: '/repo' }).icon).toBe('folder-open');
+});
 
 jest.mock(
   'react-native-safe-area-context',
