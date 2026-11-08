@@ -199,9 +199,34 @@ jobs:
       run:
         shell: bash
     steps:
+      # checkout 的 git clean -ffdx 会把 mobile/ios/Pods 一起清掉，而 RN 的两个预编译
+      # framework（dependencies 17 MB + core 77 MB，debug/release 各一份）就放在
+      # Pods/*-artifacts 下。RN 的下载脚本是幂等的：文件在就直接跳过。所以 checkout 前
+      # 挪到持久目录、checkout 后放回去，只有版本变化（文件名带版本号）才会重下。
+      - name: 暂存 RN 预编译产物
+        run: |
+          cache="$HOME/.cache/monkeyai-rn-artifacts"
+          mkdir -p "$cache"
+          for dir in ReactNativeCore-artifacts ReactNativeDependencies-artifacts; do
+            rm -rf "$cache/$dir"
+            if [ -d "mobile/ios/Pods/$dir" ]; then
+              mv "mobile/ios/Pods/$dir" "$cache/$dir"
+            fi
+          done
+
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+
+      - name: 恢复 RN 预编译产物
+        run: |
+          cache="$HOME/.cache/monkeyai-rn-artifacts"
+          mkdir -p mobile/ios/Pods
+          for dir in ReactNativeCore-artifacts ReactNativeDependencies-artifacts; do
+            if [ -d "$cache/$dir" ]; then
+              mv "$cache/$dir" "mobile/ios/Pods/$dir"
+            fi
+          done
 
       - name: 准备产物路径
         # runner 上下文只在步骤里可用，不能写进 job 级 env。
@@ -244,7 +269,15 @@ jobs:
 
       - name: 安装 Pods
         working-directory: mobile
+        env:
+          # RN 的 prebuilt framework 从 Maven Central 拉（dependencies 17 MB + core 77 MB），
+          # 跨境要几分钟。RN 官方留了 ENTERPRISE_REPOSITORY 覆盖 Maven 根地址，
+          # 镜像的目录结构必须与 Maven Central 一致（华为云满足）。
+          ENTERPRISE_REPOSITORY: https://repo.huaweicloud.com/repository/maven
         run: |
+          # rubygems 同样跨境；Gemfile 里的 source 保持官方，只改 runner 的本机配置，
+          # 之后同一台机器上的 bundle 都走镜像。
+          bundle config set --global mirror.https://rubygems.org https://mirrors.tuna.tsinghua.edu.cn/rubygems/
           bundle install --jobs 4
           bundle exec pod install --project-directory=ios
 

@@ -163,7 +163,22 @@ test('工作流仅 PR/main/tag、自托管构建，fork 不执行，签名凭据
   assert.match(androidSigning.run, /::warning::/)
   assert.match(build.run, /ANDROID_SIGNING_STORE_FILE/)
   const ios = workflow.jobs.ios
+  // checkout 会清掉 Pods；RN 的预编译 framework 要在 checkout 前后挪进挪出持久目录。
+  const stash = ios.steps.find(step => step.name === '暂存 RN 预编译产物')
+  const restore = ios.steps.find(step => step.name === '恢复 RN 预编译产物')
+  const checkoutStep = ios.steps.find(step => step.uses?.startsWith('actions/checkout@'))
+  assert.ok(ios.steps.indexOf(stash) < ios.steps.indexOf(checkoutStep), '暂存要在 checkout 之前')
+  assert.ok(ios.steps.indexOf(restore) > ios.steps.indexOf(checkoutStep), '恢复要在 checkout 之后')
+  for (const step of [stash, restore]) {
+    assert.match(step.run, /ReactNativeCore-artifacts/)
+    assert.match(step.run, /ReactNativeDependencies-artifacts/)
+    assert.match(step.run, /\$HOME\/\.cache\/monkeyai-rn-artifacts/)
+  }
   // 系统 Ruby 2.6 装不了 Gemfile.lock 要求的 bundler 4.0.23，必须先换一份 Ruby。
+  // RN 的 prebuilt framework 走国内 Maven 镜像，不然 95 MB 跨境要几分钟。
+  const pods = ios.steps.find(step => step.name === '安装 Pods')
+  assert.equal(pods.env.ENTERPRISE_REPOSITORY, 'https://repo.huaweicloud.com/repository/maven')
+  assert.match(pods.run, /bundle config set --global mirror\.https:\/\/rubygems\.org https:\/\/mirrors\.tuna\.tsinghua\.edu\.cn\/rubygems\//)
   const ruby = ios.steps.find(step => step.uses?.startsWith('ruby/setup-ruby@'))
   assert.match(ruby.uses, /@[a-f0-9]{40}$/)
   assert.equal(ruby.with['ruby-version'], '3.3')
