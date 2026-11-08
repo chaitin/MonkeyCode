@@ -1,0 +1,55 @@
+/*
+ * [INPUT]: 依赖共享主题色、字号、控件高度与 ErrorNotice 的展开状态。
+ * [OUTPUT]: 提供单行错误分隔线、详情入口和可选择、可滚动的原始报错。
+ * [POS]: 会话错误的独立样式；普通与设计会话共用，不依赖执行步骤布局。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+.message-error-record { min-width: 0; }
+.message-error {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 6px 0;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-normal);
+  line-height: 1.5;
+  color: var(--destructive);
+}
+.message-error::before,
+.message-error::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: color-mix(in oklab, var(--destructive) 30%, transparent);
+}
+.message-error > svg { flex-shrink: 0; }
+.message-error-text { min-width: 0; text-align: center; overflow-wrap: anywhere; }
+.message-error-toggle {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 2px;
+  min-height: var(--control-height-compact);
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+.message-error-toggle:hover { color: var(--foreground); }
+.message-error-toggle:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: 3px; }
+.message-error-toggle[aria-expanded='true'] > svg { transform: rotate(90deg); }
+.message-error-details {
+  margin: 6px auto 0;
+  max-width: 760px;
+  min-width: 0;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: var(--muted);
+  color: var(--foreground);
+}
+.message-error-details-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--muted-foreground); font-size: var(--text-xs); }
+.message-error-provider { margin: 8px 0 12px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--text-sm); }
+.message-error-raw { margin: 0; max-height: 320px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: var(--text-xs); line-height: 1.7; color: var(--muted-foreground); }

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖共享错误解包、中文文案和 RPC 错误信封。
- * [OUTPUT]: 验证目标内部停止不误报目标变更，业务错误展示为可操作提示，保留依赖名称和具体原因且不泄漏堆栈。
+ * [OUTPUT]: 验证目标内部停止不误报目标变更，业务错误展示为可操作提示，保留依赖名称和具体原因且不泄漏堆栈。 验证网关嵌套错误解包不改写服务端原文。
  * [POS]: 界面错误文案的集成回归。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -23,6 +23,18 @@ test('目标内部停止错误显示真实原因，真实版本冲突不指称�
   assert.equal(errors.friendlyError('stale_goal: goal changed during execution', t), zhCN.goal.errors.stale_goal)
   const ordinary = 'Log contains usage_unknown: or stale_goal: but this is not a goal stop.'
   assert.equal(errors.friendlyError(ordinary, t), ordinary)
+})
+
+test('provider details unwrap nested gateway messages without rewriting or guessing their meaning', () => {
+  const message = '每次命中后续期 1 小时，请新建会话后重试。'
+  const nested = { error: { message: JSON.stringify({ error: { code: 'invalid_prompt', type: 'invalid_request_error', message } }) } }
+  assert.equal(errors.upstreamErrorMessage('API error 502 (Bad Gateway): ' + JSON.stringify(nested)), message)
+  assert.equal(errors.upstreamErrorMessage(JSON.stringify({ error: { message } })), message)
+  assert.equal(errors.upstreamErrorMessage(JSON.stringify({ message })), message)
+  assert.equal(errors.upstreamErrorMessage('API error 502: <html>Bad Gateway</html>'), undefined)
+  assert.equal(errors.upstreamErrorMessage('API error 502: {"error":{"type":"invalid_request_error"}}'), undefined)
+  assert.equal(errors.upstreamErrorMessage('API error 502: {"message":"{truncated"}'), '{truncated')
+  assert.equal(errors.upstreamErrorMessage('plain error'), undefined)
 })
 
 test('remote size and configuration conflicts use localized actionable messages', () => {

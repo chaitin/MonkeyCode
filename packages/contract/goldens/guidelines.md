@@ -13,17 +13,19 @@
 - `http-surface.json`：本机 HTTP 鉴权与路由期望。
 - `identity.json`：凭据交接、刷新与退出顺序期望。
 - `load-running.json`：载入执行中会话的协议期望。
-- `projector-storage.json`：投影持久化的期望数据，检查点版本为 5，重放格式保持 11。
+- `projector-storage.json`：投影持久化的期望数据，检查点版本为 6，重放格式保持 11。
 - `projector-v1.json`：原始事件投影的期望结果，updatedAt 排除会话销毁事件；列表保留后台运行标记、空专家身份和零配置版本。
 - `resources.json`：模型与资源配置下发期望，资源快照包含配置版本，引擎 MCP 配置携带连接器展示名称。
 - `run-once.json`：单轮会话生命周期期望。
 - `session-lifecycle.json`：会话创建、修改和删除期望，协商终端解析配置 v2，模式通知包含配置版本；列表同时保留专家身份与后台运行标记，未订阅正文的窗口继续接收含专家身份和配置版本的轻量状态通知。
-- `storage-session.json`：会话存储格式期望，检查点版本为 5，重放格式保持 11。
+- `storage-session.json`：会话存储格式期望，检查点版本为 6，重放格式保持 11。
 - `turn-approval.json`：审批请求和应答期望。
 - `turn-cancel-error.json`：取消与引擎错误的结束期望。
 - `turn-question.json`：提问及用户回答期望。
 - `turn-queue.json`：排队消息的协议期望，准备和提交期间保留同一 preparationId。
 - `workspace.json`：目录与文件查询期望。
+
+错误记录和错误通知携带可选 rawError；旧冻结事件仍要求可读，金样反映恢复后的完整错误详情。
 
 只在契约变化已经核对后显式更新金样。Goal 协商版本为 1，普通会话显式保留 goal: null 与 goalModeAvailable: false，新目标默认预算为 200000000 Token。助手消息带 startedAt / endedAt，轮次收尾时多一条带 messageTimings 的状态通知。
 

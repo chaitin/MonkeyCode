@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖协议错误码、RPC 错误信封与界面翻译函数。
- * [OUTPUT]: 提供错误解包、已报告标记与本地化；技能校验保留专家依赖名称及拒绝摘要，头像错误说明格式、存储或服务端支持缺口。 目标控制与执行停止原因码提供可操作提示，只识别已知的行首引擎错误，不匹配正文中的码。
+ * [OUTPUT]: 提供错误解包、已报告标记与本地化；技能校验保留专家依赖名称及拒绝摘要，头像错误说明格式、存储或服务端支持缺口。 目标控制与执行停止原因码提供可操作提示，只识别已知的行首引擎错误，不匹配正文中的码。 模型错误详情只解包 JSON 的 error/message 字段，保留具体原文，不新增原因映射。
  * [POS]: 界面错误展示边界；业务按代码判断，用户看到可理解的恢复提示。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -22,6 +22,28 @@ export function errorMessage(error: unknown): string {
     return data || (typeof object.reason === 'string' ? object.reason : message)
   }
   return unwrap(error, 0) || 'Unknown error'
+}
+
+/** 从模型错误的 JSON 包装中取出 message 原文；不翻译、不推断原因，完整响应由调用方保留。 */
+export function upstreamErrorMessage(raw: string): string | undefined {
+  let value: unknown = raw.replace(/^API error \d{3}[^:\r\n]*:\s*/, '')
+  let message: string | undefined
+  // 网关可能把上游 JSON 再编码成 error.message 字符串；只沿明确的 error / message 字段解包。
+  for (let depth = 0; depth < 12; depth++) {
+    if (typeof value === 'string') {
+      try { value = JSON.parse(value) }
+      catch { return message }
+    } else if (value && typeof value === 'object' && !Array.isArray(value)) {
+      const object = value as { error?: unknown; message?: unknown }
+      if (typeof object.error === 'string' || (object.error && typeof object.error === 'object')) {
+        value = object.error
+      } else if (typeof object.message === 'string') {
+        message = object.message
+        value = message
+      } else return message
+    } else return message
+  }
+  return message
 }
 
 /** A turn failure already emitted a session notification, but must still restore the draft. */

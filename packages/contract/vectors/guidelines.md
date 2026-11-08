@@ -4,6 +4,7 @@
 
 成员清单：
 
+- `error-history-v5.json`：冻结的版本 5 会话元信息、原始事件和缺少原文的旧投影；升级测试验证错误详情恢复，不再生成或覆盖样本。
 - `text.json`：跨语言字符串处理的固定输入与输出。
 - `devices.json`：设备身份、窗口目标和文件引用的接受与拒绝样例；由 TypeScript、JSON Schema 和 Go 同时验证。
 - `device-proof.json`：公开种子 0..31 的 Node Ed25519 向量；覆盖发布、只绑定、数据附着与 macOS，签名包含协议能力；由 scripts/device-proof-vectors.mjs 再生。

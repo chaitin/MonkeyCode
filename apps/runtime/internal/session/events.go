@@ -1,5 +1,5 @@
 // [INPUT]: 依赖引擎事件、store 工具投影和文本长度转换。
-// [OUTPUT]: 提供 ACP 更新映射、Outcome 和工具输出预览上限；代码模式的内层调用保留父调用 id 供界面缩进；任务停止回执不发送思考片段；压缩通知区分临时开始提示与最终状态，透传成功记录的阈值与目标达成情况。
+// [OUTPUT]: 提供 ACP 更新映射、Outcome 和工具输出预览上限；错误同时携带原因码和原始报错；代码模式的内层调用保留父调用 id 供界面缩进；任务停止回执不发送思考片段；压缩通知区分临时开始提示与最终状态，透传成功记录的阈值与目标达成情况。
 // [POS]: session 的事件翻译层；通知使用工具预览，存储与发送由调用方负责。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
@@ -157,7 +157,11 @@ func compactionUpdate(part *store.Part, compactionID string) Update {
 
 // errorUpdate 借 agent_message_chunk 的壳承载错误记录，真正的载荷放在更新自己的 _meta 里。
 func errorUpdate(part *store.Part) Update {
-	return Update{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": "\n\n⚠️ " + part.Reason}, "_meta": map[string]any{"reason": part.Reason}}
+	meta := map[string]any{"reason": part.Reason}
+	if part.RawError != "" {
+		meta["rawError"] = part.RawError
+	}
+	return Update{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": "\n\n⚠️ " + part.Reason}, "_meta": meta}
 }
 
 func textChunk(kind, value string) Update {

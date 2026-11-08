@@ -399,7 +399,8 @@
           "parts": [
             {
               "type": "error",
-              "reason": "模型服务不可用"
+              "reason": "模型服务不可用",
+              "rawError": "模型服务不可用"
             }
           ]
         },

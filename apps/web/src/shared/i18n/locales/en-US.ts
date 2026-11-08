@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖中文资源键结构和模块英文文案。
- * [OUTPUT]: 提供英文界面资源和活动行的阶段、准备与等待文案、用户长消息展开收起文案、单操作技术详情分组与批次记录名称、内置专家悬停名称；专家切换保留任务，未知结果提供恢复说明，提供带会话归属的工具菜单与工作台布局操作，以及输入历史位置、前后浏览与返回空草稿提示；输入框快捷键提示统一用「 · 」分隔；模型弹窗提供思考深度说明、上下文压缩说明与快满提示、压缩短按钮和执行中只看提示。 目标入口使用简名，模式标签随客户端语言显示，包含目标模式状态、停止原因、下一步操作、控制及预算与耗时统计文案。
+ * [OUTPUT]: 提供英文界面资源和活动行的阶段、准备与等待文案、用户长消息展开收起文案、单操作技术详情分组与批次记录名称、内置专家悬停名称；专家切换保留任务，未知结果提供恢复说明，提供带会话归属的工具菜单与工作台布局操作，以及输入历史位置、前后浏览与返回空草稿提示；输入框快捷键提示统一用「 · 」分隔；模型弹窗提供思考深度说明、上下文压缩说明与快满提示、压缩短按钮和执行中只看提示。 目标入口使用简名，模式标签随客户端语言显示，包含目标模式状态、停止原因、下一步操作、控制及预算与耗时统计文案。 会话错误提供详情展开、原始报错和复制入口文案。
  * [POS]: 与中文资源键结构保持一致的英文界面文案。
  * 专家删除提示只陈述删除事实，不指定替换角色。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -220,6 +220,7 @@ export default {
   notifications: { success: 'Task completed', approval: 'Confirmation needed', input: 'Your answer is needed', error: 'Task failed', open: 'View conversation' },
   errors: {
     listSeparator: ', ',
+    details: 'Details', showDetails: 'Show error details', hideDetails: 'Hide error details', originalError: 'Original error', copyOriginal: 'Copy original error',
     changeThinking: 'Could not change thinking depth', changeModel: 'Could not switch models', changeMode: 'Could not change permission mode',
     rememberThinking: 'Setting applied, but the default thinking depth could not be saved',
     unsupportedThinking: 'This model does not support {{effort}}. Available levels: {{supported}}.',
@@ -314,7 +315,7 @@ export default {
       upstream_unauthorized: 'The model service rejected this request (authentication failed). Check the API key in the model settings.',
       upstream_rate_limited: 'The model service is rate limiting. Try again shortly.',
       upstream_unavailable: 'The model service is temporarily unavailable. Try again shortly.',
-      upstream_rejected: 'The model service rejected this request. Retrying will not help; check the model settings or switch models.',
+      upstream_rejected: 'The model service rejected this request. Try switching models and sending it again.',
       tool_name_rejected: 'The current model does not accept the name of a tool. Turn off the related connection in the tools menu and try again.',
     },
   },

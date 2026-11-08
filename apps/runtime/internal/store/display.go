@@ -1,5 +1,5 @@
 // [INPUT]: 依赖引擎事件字段和共享文本规则。
-// [OUTPUT]: 提供工具标题、任务通知、保留生命周期状态、成功规模与目标达成情况的压缩展示和批次摘要投影。
+// [OUTPUT]: 提供工具标题、任务通知、保留生命周期状态、成功规模与目标达成情况的压缩展示和批次摘要投影。 错误记录同时保留原因码和原始报错。
 // [POS]: 实时会话与历史投影共用的展示规则，避免重载前后语义分叉。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
@@ -267,7 +267,7 @@ func ErrorPart(value any) *Part {
 	if reason == "" {
 		return nil
 	}
-	return &Part{Type: "error", Reason: reason}
+	return &Part{Type: "error", Reason: reason, RawError: str(value)}
 }
 
 // ToolUseSummary 是一批工具完成后的小结；没有正文或没有工具就不展示。

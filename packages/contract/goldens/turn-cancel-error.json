@@ -169,7 +169,8 @@
       "sessionId": "<id:1>",
       "update": {
         "_meta": {
-          "reason": "模型服务不可用"
+          "reason": "模型服务不可用",
+          "rawError": "模型服务不可用"
         },
         "content": {
           "text": "\n\n⚠️ 模型服务不可用",

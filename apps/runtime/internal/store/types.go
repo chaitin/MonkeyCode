@@ -1,5 +1,5 @@
 // [INPUT]: 依赖引擎共享类型、JSON、时间校验与 Unicode 兼容转换。
-// [OUTPUT]: 提供会话元信息、含后台运行标记及当前专家的列表摘要、专家切换恢复意图、资源偏好、事件元信息校验及克隆规范化类型；工具记录保留代码模式的父调用 id，任务保存用户手动停止的确认时间；检查点重建移除任务停止回执产生的思考消息；压缩记录保留展示状态、触发阈值和目标达成情况。 持久保存完整目标快照与会话目标能力。 检查点重建 Goal 输入并排除内部续跑指令。
+// [OUTPUT]: 提供会话元信息、含后台运行标记及当前专家的列表摘要、专家切换恢复意图、资源偏好、事件元信息校验及克隆规范化类型；工具记录保留代码模式的父调用 id，任务保存用户手动停止的确认时间；检查点重建移除任务停止回执产生的思考消息；压缩记录保留展示状态、触发阈值和目标达成情况。 持久保存完整目标快照与会话目标能力。 检查点重建 Goal 输入并排除内部续跑指令。 错误记录独立保存原始报错；检查点升级从事件补回旧历史详情。
 // [POS]: store 的持久化数据形状，与共享会话协议对应。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
@@ -18,8 +18,8 @@ import (
 // ReplayVersion 是 replay.jsonl 的格式版本；与 TS 内核一致，换内核期间冻结。
 const ReplayVersion = 11
 
-// SchemaVersion 是 meta.json 的检查点版本；版本 5 重建 Goal 输入并排除内部续跑指令，保留任务停止回执清理。
-const SchemaVersion = 5
+// SchemaVersion 是 meta.json 的检查点版本；版本 6 从原始事件补回历史错误详情，保留此前的 Goal 与任务停止投影规则。
+const SchemaVersion = 6
 
 // ToolFilter 与引擎的同形；MarshalJSON 区分"没有这个键"与空数组。
 type ToolFilter = engine.ToolFilter
@@ -102,44 +102,44 @@ type ExpertSwitchIntent struct {
 
 // SessionInfo 是会话 meta 里的会话身份、选项与派生状态。
 type SessionInfo struct {
-	Goal                        json.RawMessage            `json:"goal"`
-	GoalModeAvailable           bool                       `json:"goalModeAvailable"`
-	ID                          string                     `json:"id"`
-	ProjectID                   string                     `json:"projectId,omitempty"`
-	Cwd                         string                     `json:"cwd"`
-	IsDefaultWorkspace          *bool                      `json:"isDefaultWorkspace,omitempty"`
-	Title                       *string                    `json:"title,omitempty"`
-	TitleSource                 string                     `json:"titleSource,omitempty"`
-	Pinned                      bool                       `json:"pinned,omitempty"`
-	ArchivedAt                  string                     `json:"archivedAt,omitempty"`
-	Model                       string                     `json:"model,omitempty"`
-	Thinking                    *Thinking                  `json:"thinking"`
-	PendingExpertSwitch         *ExpertSwitchIntent        `json:"pendingExpertSwitch,omitempty"`
-	ExpertID                    string                     `json:"expertId,omitempty"`
-	ResourceRevision            *int64                     `json:"resourceRevision,omitempty"`
-	ResourceIDs                 *[]string                  `json:"resourceIds,omitempty"`
-	ResourcePreferences         *ResourcePreferences       `json:"resourcePreferences,omitempty"`
-	ResourcePreferencesRevision *int64                     `json:"resourcePreferencesRevision,omitempty"`
-	SkillSelectionVersion       *int64                     `json:"skillSelectionVersion,omitempty"`
-	SkillSelectionNeedsReview   *bool                      `json:"skillSelectionNeedsReview,omitempty"`
-	Mode                        string                     `json:"mode"`
-	ConfigurationRevision       uint64                     `json:"configurationRevision,omitempty"`
-	Status                      string                     `json:"status"`
-	ExecutionID                 string                     `json:"executionId,omitempty"`
-	CreatedAt                   string                     `json:"createdAt"`
-	UpdatedAt                   string                     `json:"updatedAt"`
+	Goal                        json.RawMessage      `json:"goal"`
+	GoalModeAvailable           bool                 `json:"goalModeAvailable"`
+	ID                          string               `json:"id"`
+	ProjectID                   string               `json:"projectId,omitempty"`
+	Cwd                         string               `json:"cwd"`
+	IsDefaultWorkspace          *bool                `json:"isDefaultWorkspace,omitempty"`
+	Title                       *string              `json:"title,omitempty"`
+	TitleSource                 string               `json:"titleSource,omitempty"`
+	Pinned                      bool                 `json:"pinned,omitempty"`
+	ArchivedAt                  string               `json:"archivedAt,omitempty"`
+	Model                       string               `json:"model,omitempty"`
+	Thinking                    *Thinking            `json:"thinking"`
+	PendingExpertSwitch         *ExpertSwitchIntent  `json:"pendingExpertSwitch,omitempty"`
+	ExpertID                    string               `json:"expertId,omitempty"`
+	ResourceRevision            *int64               `json:"resourceRevision,omitempty"`
+	ResourceIDs                 *[]string            `json:"resourceIds,omitempty"`
+	ResourcePreferences         *ResourcePreferences `json:"resourcePreferences,omitempty"`
+	ResourcePreferencesRevision *int64               `json:"resourcePreferencesRevision,omitempty"`
+	SkillSelectionVersion       *int64               `json:"skillSelectionVersion,omitempty"`
+	SkillSelectionNeedsReview   *bool                `json:"skillSelectionNeedsReview,omitempty"`
+	Mode                        string               `json:"mode"`
+	ConfigurationRevision       uint64               `json:"configurationRevision,omitempty"`
+	Status                      string               `json:"status"`
+	ExecutionID                 string               `json:"executionId,omitempty"`
+	CreatedAt                   string               `json:"createdAt"`
+	UpdatedAt                   string               `json:"updatedAt"`
 	// ReadAt 是最近一次有客户端看过这个会话最新一轮的时刻；只前进不后退，且不参与活动时间。
 	// 它由客户端显式上报，runtime 只当事实保存，不据此推断谁读过。
-	ReadAt string `json:"readAt,omitempty"`
-	Context                     *Context                   `json:"context,omitempty"`
-	LastError                   string                     `json:"lastError,omitempty"`
-	LastErrorInTranscript       *bool                      `json:"lastErrorInTranscript,omitempty"`
-	Plan                        *[]PlanItem                `json:"plan,omitempty"`
-	Files                       []FileChange               `json:"files"`
-	Parent                      *Parent                    `json:"parent,omitempty"`
-	Agent                       *Agent                     `json:"agent,omitempty"`
-	Tasks                       *[]Task                    `json:"tasks,omitempty"`
-	Capabilities                *map[string]map[string]any `json:"capabilities,omitempty"`
+	ReadAt                string                     `json:"readAt,omitempty"`
+	Context               *Context                   `json:"context,omitempty"`
+	LastError             string                     `json:"lastError,omitempty"`
+	LastErrorInTranscript *bool                      `json:"lastErrorInTranscript,omitempty"`
+	Plan                  *[]PlanItem                `json:"plan,omitempty"`
+	Files                 []FileChange               `json:"files"`
+	Parent                *Parent                    `json:"parent,omitempty"`
+	Agent                 *Agent                     `json:"agent,omitempty"`
+	Tasks                 *[]Task                    `json:"tasks,omitempty"`
+	Capabilities          *map[string]map[string]any `json:"capabilities,omitempty"`
 	// Relocations 是数据目录搬家前普通对话用过的工作目录，按时间先后；每条只管它作为工作目录期间的事件
 	Relocations []Relocation `json:"relocations,omitempty"`
 	// MediaImageModelID / MediaVideoModelID 是本会话选用的生图、生视频模型；空表示按目录第一个回落。
@@ -233,6 +233,7 @@ type Part struct {
 	TargetTokens  *int64  `json:"targetTokens,omitempty"`
 	TargetReached *bool   `json:"targetReached,omitempty"`
 	Reason        string  `json:"reason,omitempty"`
+	RawError      string  `json:"rawError,omitempty"`
 	ID            string  `json:"id,omitempty"`
 	Title         string  `json:"title,omitempty"`
 	NodeType      string  `json:"nodeType,omitempty"`

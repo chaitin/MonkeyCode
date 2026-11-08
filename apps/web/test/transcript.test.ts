@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖会话投影纯函数、ACP 更新和历史样例。
- * [OUTPUT]: 验证消息合并、队列衔接与完整文件引用的保留。
+ * [OUTPUT]: 验证消息合并、队列衔接与完整文件引用的保留。 验证实时错误原文保留与非法详情字段忽略。
  * [POS]: 转录状态回归；无宿主或网络依赖。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -402,6 +402,15 @@ test('a batch summary attaches to the tool cards it names and ignores ids that h
   // 后续的工具更新不能把小结抹掉
   const after = applyUpdate(next, toolUpdate('t1', { status: 'completed', rawOutput: 'done' }, { messageId: 'a1' }), i)
   assert.equal(after.toolCalls.t1.summary, '检查了认证实现')
+})
+
+test('live errors preserve the original response in a separate part and reject malformed details', () => {
+  for (const rawError of ['API error 502: original response\n', undefined, '', '  ', { message: 'not a string' }]) {
+    const failure = { sessionId: 's', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'fallback' }, _meta: { reason: 'upstream_rejected', rawError } }, _meta: { messageId: 'a1' } } as unknown as SessionNotification
+    const view = applyUpdate(emptyView('s', '/w'), failure, ids())
+    const details = typeof rawError === 'string' && rawError.trim() ? { rawError } : {}
+    assert.deepEqual(view.messages[0].parts, [{ type: 'error', reason: 'upstream_rejected', ...details }])
+  }
 })
 
 test('an engine error becomes its own part instead of being appended to the reply text', () => {
