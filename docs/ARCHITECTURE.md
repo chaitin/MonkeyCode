@@ -219,6 +219,14 @@ main 不在会话数据路径上。它另开一条 ACP 连接，以能力进程�
 
 会话的 `readAt` 是唯一跨端共享的「看过」事实：客户端**由用户自己**把正文拉到底（程序自动贴底不算）、这一轮已经结束（idle／interrupted／error）、并在底部停留约 500ms 后，用 `_monkeyai/session/flags` 的 `read: true` 上报；只是打开页面、停在历史中间或任务仍在运行都不算，时刻由运行时用服务端时间盖章并持久化在 meta 里，随 `session/list` 的 `_meta` 与 `_monkeyai/session/state` 摘要广播给其它连接。规则：只向前推进（重复、乱序上报幂等，不早于已有值）；不推进 `updatedAt`，因此查看不会把任务顶到列表最前；已覆盖最新一轮时不重写也不重复广播。客户端用它抑制未读提示——别的端看过了，本端就不再标。这仍然符合「客户端无持久状态」：已读是会话 meta 的一部分，由运行时持有，客户端只上报事实。
 
+### 待回答的交互（等你确认）
+
+审批与提问有两种可见性。**要作答的端**必须成为会话观察者：运行时的投递目标只取 `Registry.Controllers`（watcher ∩ 在线 ∩ 有控制权限），客户端用 `session/load` 或列表页的 `_monkeyai/session/subscribe` 登记；后者只 Watch 并补发已挂着的待决请求，不走 `ensureActive`，因此不会把一条只是在跑的任务重新拉进引擎。断开连接不视为拒绝：`ApprovalQueue.Retarget` 释放旧投递、重新 watch 时由 `Deliver` 换一个新的 `deliveryId` 补发，`interactionVersion` 保持不变。
+
+**没打开过会话的端**靠摘要里的 `pendingInteraction`（`permission`／`question`／null）识别：`session/list` 的 `_meta` 与 `_monkeyai/session/state` 广播都带它，由 `ApprovalQueue.PendingKind` 汇总（审批优先于提问），待决增删后重新广播。摘要只给种类不给正文——它广播给所有端，审批正文仍按投递引用单独读。因此列表页的「等你确认」由两个来源取并集：本地的实时集合（打开过这条会话）与摘要字段（冷启动、从没打开过）。
+
+客户端必须应答每一条服务端请求，否则那一轮会在引擎里永远等待；但「有没有界面接手」不等于「用户拒绝」。手机端在没有订阅者时把请求压进缓冲区（上限 16，超出取消最老的），订阅者一出现整份补派；断线或换账号时清空，不替用户作答。
+
 ### 上下文压缩
 
 引擎在每轮前自动压缩超过水位的上下文，也接受手动的 `session/compact`。客户端经 `_monkeyai/session/compact` 触发手动压缩：会话运行中或有未完成轮次时拒绝（`session_running`），压缩期间新输入排在配置操作之后；引擎低于压缩目标时不改历史，结果以 `skipped` 返回。请求记入会话原始日志。引擎的 `compaction` 事件（手动、自动、溢出触发、本地截断回退）投影为消息里的 `compaction` 块，实时以 ACP `compaction_update` 下发并把规模放在更新的 `_meta` 里：轮次中的自动压缩留在当前回复里，空闲时的手动压缩自成一条记录；微压缩（只替换旧工具输出）不展示。压缩后的用量经 `usage` 事件与请求结果回写会话 meta。
