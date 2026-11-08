@@ -21,6 +21,7 @@ import {
   CHAT_PROTOCOL_ORDER,
   OUTPUT_PRESETS,
   CONTEXT_PRESETS,
+  TOKEN_UNIT,
   resolveEndpoint,
   validateModelDraftIssue,
   type ChatProtocol,
@@ -30,6 +31,7 @@ import { SettingsSection } from '../ui/settings/SettingsSection';
 import { SettingsPage } from '../ui/settings/SettingsPage';
 import { ApiError } from '../api/http';
 import { errorTextOf } from '../lib/error-text';
+import { formatContextWindow } from '../lib/model-text';
 import { loadUserModel, removeModel, saveModel } from '../store/models';
 import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
@@ -37,7 +39,7 @@ import { showToast } from '../ui/toast';
 import { requestSettings, type ModelTestResult } from '../api/settings';
 import { useUI } from '../store/ui';
 
-/** token 数 → 档位文字：8000 → 「8K」，6000 → 「6K」。换算与上下文输入共用一套。 */
+/** 最大输出档位文字：8000 → 「8K」，6000 → 「6K」。上下文走 formatContextWindow。 */
 function kOf(tokens: string | number): string {
   const value = Number(tokens);
   if (!Number.isFinite(value) || value <= 0) return '0';
@@ -76,10 +78,11 @@ export function ModelFormScreen({
   const [baseUrl, setBaseUrl] = useState('');
   const [apiKey, setApiKey] = useState('');
   // Keep exact saved token counts until the user explicitly selects a preset.
-  const [contextWindow, setContextWindow] = useState(192_000);
+  // 上下文按 1024 折算（T32）：192K 档是 196608，和上游给的二进制值一致
+  const [contextWindow, setContextWindow] = useState(192 * TOKEN_UNIT);
   const [maxOutput, setMaxOutput] = useState(8_000);
   const [supportsVision, setSupportsVision] = useState(false);
-  const contextSteps = CONTEXT_PRESETS.map(k => k * 1000);
+  const contextSteps = CONTEXT_PRESETS.map(k => k * TOKEN_UNIT);
   const outputSteps = OUTPUT_PRESETS.map(k => k * 1000);
 
   const [loading, setLoading] = useState(Boolean(modelId));
@@ -409,11 +412,12 @@ export function ModelFormScreen({
                     steps={contextSteps}
                     value={contextWindow}
                     onChange={index => setContextWindow(contextSteps[index])}
-                    formatStep={kOf}
+                    formatStep={formatContextWindow}
                   />
                   {!contextSteps.includes(contextWindow) ? (
                     <Text style={styles.sliderNote}>
-                      当前 {kOf(contextWindow)} 不在预设档位中，调整前保留原值。
+                      当前 {formatContextWindow(contextWindow)}{' '}
+                      不在预设档位中，调整前保留原值。
                     </Text>
                   ) : null}
                 </View>

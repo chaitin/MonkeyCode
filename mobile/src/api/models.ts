@@ -479,15 +479,18 @@ export function resolveEndpoint(
   return result;
 }
 
+/** 上下文窗口按 1024 折算，与上游的二进制写法一致（T32）。 */
+export const TOKEN_UNIT = 1024;
+
 /**
  * token 数 → 界面上的 K 值。
  *
- * 上下文窗口以千为单位显示：200000 → `200`，128500 → `128.5`。
- * 非整千保留一位小数，避免用户看到 128 却实际存着 128500 这种对不上的情况。
+ * 按 1024 进制：131072 → `128`，102400 → `100`，1048576 → `1024`。
+ * 非整 K 保留一位小数，避免用户看到 128 却实际存着 131072 这种对不上的情况。
  */
 export function tokensToK(tokens: number): string {
   if (!Number.isFinite(tokens) || tokens <= 0) return '';
-  const k = tokens / 1000;
+  const k = tokens / TOKEN_UNIT;
   if (Number.isInteger(k)) return String(k);
   // 一位小数足够；再多的精度在输入框里读不出来
   const rounded = Math.round(k * 10) / 10;
@@ -498,7 +501,7 @@ export function tokensToK(tokens: number): string {
 export function kToTokens(text: string): number {
   const value = Number(text.replace(/[^0-9.]/g, ''));
   if (!Number.isFinite(value) || value <= 0) return 0;
-  return Math.round(value * 1000);
+  return Math.round(value * TOKEN_UNIT);
 }
 
 /**
@@ -507,9 +510,12 @@ export function kToTokens(text: string): number {
  * 服务端只要求非负整数、没有上限也没有枚举（见 api/agent.yaml 的
  * `max_output_tokens`），所以档位纯属界面约定：给常见值，不让人手打 8192 这类数字。
  * 手机表单使用固定档位；编辑原有非标准值时保留原值，用户调整后才吸附到预设。
+ *
+ * 档位单位是 K，按 1024 折算（见 TOKEN_UNIT）：128 档就是 131072，
+ * 1024 档正好是 1M。档位值本身保持不变，只是换算口径从 1000 改成 1024。
  */
 export const OUTPUT_PRESETS = [4, 8, 16, 32, 64, 128, 256, 384] as const;
-export const CONTEXT_PRESETS = [32, 64, 128, 192, 384, 1000] as const;
+export const CONTEXT_PRESETS = [32, 64, 128, 192, 384, 1024] as const;
 
 /** 本地校验：返回第一条中文错误，全部通过返回 null。 */
 export interface ModelDraftIssue {

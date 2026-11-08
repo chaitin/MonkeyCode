@@ -444,6 +444,98 @@ describe('过程折叠块', () => {
     );
   });
 
+  it('最新且未执行完的过程展开后不给收起入口（T31）', () => {
+    const message: ChatMessage = {
+      id: 'live',
+      role: 'assistant',
+      at: 0,
+      streaming: true,
+      parts: [
+        { type: 'tool_call', toolCallId: 'call-1' },
+        { type: 'tool_call', toolCallId: 'call-2' },
+      ],
+    };
+    const rendered = render(
+      <AssistantMessage
+        message={message}
+        toolCalls={toolCalls}
+        turnRunning
+        lockProcess
+      />,
+    );
+    const outer = () =>
+      rendered.root.find(
+        node =>
+          node.props.testID === 'process-toggle' &&
+          typeof node.props.onPress === 'function',
+      );
+    const batch = () =>
+      rendered.root
+        .findAll(
+          node =>
+            node.props.testID === 'tool-batch-toggle' &&
+            typeof node.props.onPress === 'function',
+        )
+        .at(-1)!;
+    // 收起态仍可点开看进度：只藏「收起」，不藏「展开」
+    expect(outer().props.accessibilityState.expanded).toBe(false);
+    expect(outer().props.accessibilityState.disabled).toBe(false);
+    press(rendered, 'process-toggle');
+    // 展开后：外层与最新工具卡片都没有收起入口
+    expect(outer().props.accessibilityState.expanded).toBe(true);
+    expect(outer().props.accessibilityState.disabled).toBe(true);
+    expect(outer().props.accessibilityLabel).toBe('执行过程进行中');
+    expect(batch().props.accessibilityState.expanded).toBe(true);
+    expect(batch().props.accessibilityState.disabled).toBe(true);
+    /*
+      入口本身被禁用（disabled=true + 没有箭头），真实点击不会触发；
+      测试里直接调 props.onPress 会绕过 Pressable，所以这里只断言禁用态。
+    */
+  });
+
+  it('这一轮结束后收起入口恢复，仍可正常收起（T31）', () => {
+    const message: ChatMessage = {
+      id: 'done',
+      role: 'assistant',
+      at: 0,
+      parts: [
+        { type: 'tool_call', toolCallId: 'call-1' },
+        { type: 'text', text: '做完了' },
+      ],
+    };
+    const element = (lock: boolean) => (
+      <SettingsScope>
+        <AssistantMessage
+          message={message}
+          toolCalls={toolCalls}
+          turnRunning={lock}
+          lockProcess={lock}
+        />
+      </SettingsScope>
+    );
+    let rendered!: ReactTestRenderer.ReactTestRenderer;
+    ReactTestRenderer.act(() => {
+      rendered = ReactTestRenderer.create(element(true));
+    });
+    tree = rendered;
+    const toggle = () =>
+      rendered.root.find(
+        node =>
+          node.props.testID === 'process-toggle' &&
+          typeof node.props.onPress === 'function',
+      );
+    // 先点开：收起态本来就没有「收起」可言
+    press(rendered, 'process-toggle');
+    expect(toggle().props.accessibilityState.expanded).toBe(true);
+    expect(toggle().props.accessibilityState.disabled).toBe(true);
+    // 这一轮结束后解锁，收起重新可用
+    ReactTestRenderer.act(() => rendered.update(element(false)));
+    expect(toggle().props.accessibilityState.disabled).toBe(false);
+    expect(toggle().props.accessibilityState.expanded).toBe(true);
+    press(rendered, 'process-toggle');
+    expect(toggle().props.accessibilityState.expanded).toBe(false);
+  });
+
   it('只有工具调用时文案去掉「已思考」', () => {
     const message: ChatMessage = {
       id: 'a3',

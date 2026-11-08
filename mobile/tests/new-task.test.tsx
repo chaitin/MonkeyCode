@@ -328,11 +328,15 @@ afterEach(() => {
 });
 
 describe('纯函数', () => {
-  it('上下文窗口按 K 取整', () => {
-    expect(formatContextWindow(200_000)).toBe('200K');
-    // 1M tokens 的真实值是 1048576，不能显示成「1049K」或「1.0M」
+  it('上下文窗口按 1024 折算（T32）', () => {
+    // 上游写的 128K / 200K 是二进制值，显示要能对上模型卡
+    expect(formatContextWindow(131_072)).toBe('128K');
+    expect(formatContextWindow(204_800)).toBe('200K');
+    // 1M tokens 的真实值是 1048576，不能显示成「1.0M」
     expect(formatContextWindow(1_048_576)).toBe('1M');
-    expect(formatContextWindow(1_300_000)).toBe('1.3M');
+    // 1.24M：1_300_000 / 1024 / 1024 ≈ 1.24 → 一位小数
+    expect(formatContextWindow(1_300_000)).toBe('1.2M');
+    // 小于 1024 原样取整
     expect(formatContextWindow(512)).toBe('512');
     expect(formatContextWindow(0)).toBe('');
     expect(formatContextWindow(undefined)).toBe('');
@@ -344,7 +348,7 @@ describe('纯函数', () => {
       modelSubtitle({
         id: 'm',
         displayName: 'M',
-        contextWindow: 200_000,
+        contextWindow: 204_800,
         supportsVision: false,
         ownership: 'system',
         source: 'system',

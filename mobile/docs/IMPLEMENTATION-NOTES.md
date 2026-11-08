@@ -417,7 +417,7 @@ tests/
 
 | 导出 | 值 | 依据 |
 |---|---|---|
-| `DEFAULT_SERVER_URL` | `http://115.159.57.250` | 用户指定 |
+| （无默认服务端地址） | — | T30：登录页 / 欢迎页留空，只回填上次登录成功保存的地址 |
 | `OAUTH_CLIENT_ID` | `monkeyai-mobile` | 服务端唯一登记的移动端 client |
 | `OAUTH_REDIRECT_URI` | `monkeyai-mobile://oauth/callback` | 服务端登记的 scheme + 路径 |
 | `OAUTH_SCOPES` | `device:connect session:read session:control files:read files:write` | 实测取票所需最小集合 |

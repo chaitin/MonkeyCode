@@ -201,6 +201,8 @@ interface ProcessBlockProps {
   collapseIntermediate: boolean;
   serverUrl?: string;
   latestBatch?: string;
+  /** 外层过程正在执行且不可收起：最新那张工具卡片同步不给收起入口（T31） */
+  locked?: boolean;
 }
 
 /** The outer process has natural height. Only its nested tool cards are bounded. */
@@ -211,6 +213,7 @@ function ProcessBlock({
   collapseIntermediate,
   serverUrl,
   latestBatch,
+  locked = false,
 }: ProcessBlockProps): React.JSX.Element {
   const styles = useStyles(makeStyles);
   const blocks = splitProcessEntries(entries);
@@ -231,6 +234,7 @@ function ProcessBlock({
               toolCalls={toolCalls}
               collapseIntermediate={collapseIntermediate}
               latest={block.key === latestBatch}
+              locked={locked}
             />
           )}
         </MessageFlow>
@@ -246,15 +250,24 @@ function ToolBatchCard({
   toolCalls,
   collapseIntermediate,
   latest,
+  locked = false,
 }: Omit<ProcessBlockProps, 'entries' | 'serverUrl'> & {
   entries: ToolEntry[];
   latest: boolean;
+  locked?: boolean;
 }): React.JSX.Element {
   const motionReduced = useMotionReduced();
   const bulkClosing = useProcessBulkClosing();
   const theme = useTheme();
   const styles = useStyles(makeStyles);
   const { open, setOpen, controlled } = useProcessGroup(groupId, latest);
+  /*
+    本轮还没执行完的最新卡片：展开后不给收起入口（T31）。
+    只锁「已展开」这一态：收起时仍要能点开看进度，
+    展开后用户在中途折起来就只能看「执行了 N 次操作」这行字，
+    正在跑的东西反而不见了；等这一轮结束，收起入口自己回来。
+  */
+  const live = latest && locked && open;
   useEffect(() => {
     if (controlled || latest) return;
     const timer = setTimeout(() => setOpen(false), 3000);
@@ -315,8 +328,11 @@ function ToolBatchCard({
         <View>
           <Accordion.Trigger
             accessibilityRole="button"
-            accessibilityState={{ expanded: open }}
-            accessibilityLabel={open ? '收起工具调用' : '展开工具调用'}
+            accessibilityState={{ expanded: open, disabled: live }}
+            accessibilityLabel={
+              live ? '执行过程进行中' : open ? '收起工具调用' : '展开工具调用'
+            }
+            isDisabled={live}
             testID="tool-batch-toggle"
             style={styles.aggRow}
           >
@@ -324,11 +340,14 @@ function ToolBatchCard({
             <Text numberOfLines={1} style={styles.aggLabel}>
               {label}
             </Text>
-            <Icon
-              name={open ? 'chevron-up' : 'chevron-down'}
-              size={10}
-              color={theme.color.textFaint}
-            />
+            {/* 进行中不给「收起」箭头：这一轮结束前没有可收起的东西 */}
+            {live ? null : (
+              <Icon
+                name={open ? 'chevron-up' : 'chevron-down'}
+                size={10}
+                color={theme.color.textFaint}
+              />
+            )}
           </Accordion.Trigger>
 
           <Accordion.Content className="p-0" style={styles.toolBatchBody}>
@@ -579,6 +598,11 @@ export interface AssistantMessageProps {
   collapseIntermediate?: boolean;
   /** All responses after the current user message wait for the turn to finish before showing copy. */
   turnRunning?: boolean;
+  /**
+   * 本条响应的执行过程是本轮最新、且还没执行完：展开后不给收起入口（T31）。
+   * 不传时按 turnRunning 推断，保持旧调用方的行为。
+   */
+  lockProcess?: boolean;
   /*
     模型短名与 token 用量已不再展示，但调用方仍在传：保留这两个可选字段
     只为不在本次改动里牵动 ChatScreen 的入参，界面不再读取它们。
@@ -600,6 +624,7 @@ export function AssistantMessage({
   turnRunning = Boolean(
     message.streaming && !message.endedAt && !collapseIntermediate,
   ),
+  lockProcess,
   role,
   resolveLink,
 }: AssistantMessageProps): React.JSX.Element | null {
@@ -610,6 +635,13 @@ export function AssistantMessage({
   const segments = groupParts(message.parts);
   const processId = processGroupId(message.id, 'process');
   const { open, setOpen, controlled } = useProcessGroup(processId);
+  /**
+   * 最新执行过程还在跑且已展开：不再提供「收起执行过程」（T31）。
+   * 只藏收起，不藏展开：收起状态下仍要能点开看进度，
+   * 也不主动折叠——把正在进行的过程藏起来对用户没有好处。
+   */
+  const running = lockProcess ?? turnRunning;
+  const locked = running && open;
   useEffect(() => {
     if (!controlled && collapseIntermediate) setOpen(false);
   }, [collapseIntermediate, controlled, setOpen]);
@@ -645,17 +677,26 @@ export function AssistantMessage({
             <Accordion.Trigger
               testID="process-toggle"
               accessibilityRole="button"
-              accessibilityState={{ expanded: open }}
-              accessibilityLabel={open ? '收起执行过程' : '展开执行过程'}
+              accessibilityState={{ expanded: open, disabled: locked }}
+              accessibilityLabel={
+                locked
+                  ? '执行过程进行中'
+                  : open
+                  ? '收起执行过程'
+                  : '展开执行过程'
+              }
+              isDisabled={locked}
               hitSlop={10}
               style={styles.processToggle}
             >
               <Text style={styles.processToggleText}>执行过程</Text>
-              <Icon
-                name={open ? 'chevron-up' : 'chevron-down'}
-                size={10}
-                color={theme.color.textFaint}
-              />
+              {locked ? null : (
+                <Icon
+                  name={open ? 'chevron-up' : 'chevron-down'}
+                  size={10}
+                  color={theme.color.textFaint}
+                />
+              )}
             </Accordion.Trigger>
           ) : undefined
         }
@@ -678,6 +719,7 @@ export function AssistantMessage({
               collapseIntermediate={collapseIntermediate}
               serverUrl={serverUrl}
               latestBatch={latestBatch}
+              locked={locked}
             />
           ) : (
             renderPart(segment.part, styles, resolveLink, serverUrl)

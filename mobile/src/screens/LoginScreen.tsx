@@ -24,7 +24,6 @@ import { useSettingsFooterPadding } from '../ui/settings/SettingsPage';
 
 import { openSheet } from '../store/sheets';
 import { Avatar } from '../components/Avatar';
-import { DEFAULT_SERVER_URL } from '../config';
 import { auth } from '../auth/session';
 import { ScanLoginButton } from '../components/ScanLoginButton';
 import type { PairPayload } from '../lib/qr-payload';
@@ -191,8 +190,9 @@ export function LoginScreen({
   const styles = useStyles(makeStyles);
   const [phase, setPhase] = useState<LoginPhase>('idle');
   const [accounts, setAccounts] = useState<AccountSummary[]>([]);
-  const [serverUrl, setServerUrl] = useState(DEFAULT_SERVER_URL);
-  const [draft, setDraft] = useState(DEFAULT_SERVER_URL);
+  // 首启不预填地址（T30）；只有本机保存过上次登录成功的那台服务器才回填
+  const [serverUrl, setServerUrl] = useState('');
+  const [draft, setDraft] = useState('');
   const [message, setMessage] = useState('');
   const [pendingKey, setPendingKey] = useState<string | null>(null);
   /**

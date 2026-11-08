@@ -3,6 +3,8 @@
  * [OUTPUT]: Latest-group and visit-entry expansion, delayed folding, bulk folding and scroll anchors.
  * [POS]: Task-local disclosure state; timers never redraw the transcript itself.
  * [PROTOCOL]: See docs/UI-COMPOSITION.md, conversation turns and execution cards.
+ *            Locked groups（本轮还没跑完的最新过程）既不计入 openCount，
+ *            也不被 collapseAll 关闭：正在执行的过程不给「收起」（T31）。
  */
 export interface ProcessGroupRef {
   id: string;
@@ -22,6 +24,7 @@ export class ProcessDisclosure {
   private groups = new Set<string>();
   private references = new Map<string, ProcessGroupRef>();
   private eligible = new Set<string>();
+  private locked = new Set<string>();
   private latest: string | undefined;
   private focused: string | undefined;
   private open = new Set<string>();
@@ -39,7 +42,13 @@ export class ProcessDisclosure {
     };
   };
   isOpen = (id: string) => this.open.has(id);
-  openCount = () => this.open.size;
+  isLocked = (id: string) => this.locked.has(id);
+  /** 可收起的分组数量：锁定中的最新过程不算，避免只因为它就冒出收起入口。 */
+  openCount = () => {
+    let count = 0;
+    for (const id of this.open) if (!this.locked.has(id)) count += 1;
+    return count;
+  };
   bulkClosing = () => this.bulk;
   private emit() {
     this.listeners.forEach(listener => listener());
@@ -70,11 +79,21 @@ export class ProcessDisclosure {
     return changed;
   }
 
-  /** Eligible IDs drive disclosure only: running turns and abnormal stops may expand. */
-  sync(groups: ProcessGroupRef[], eligibleIds: string[]) {
+  /**
+   * Eligible IDs drive disclosure only: running turns and abnormal stops may expand.
+   *
+   * lockedIds 是本轮还没执行完的最新过程：展开后没有收起入口，
+   * 批量收起也跳着它们走（T31）。
+   */
+  sync(
+    groups: ProcessGroupRef[],
+    eligibleIds: string[],
+    lockedIds: string[] = [],
+  ) {
     const references = new Map(groups.map(group => [group.id, group]));
     const nextGroups = new Set(groups.map(group => group.id));
     const nextEligible = new Set(eligibleIds);
+    this.locked = new Set(lockedIds.filter(id => nextGroups.has(id)));
     eligibleIds.forEach(id => {
       let parent = references.get(id)?.parentId;
       while (parent) {
@@ -129,6 +148,8 @@ export class ProcessDisclosure {
 
   toggle(id: string, value: boolean) {
     if (!this.groups.has(id)) return;
+    // 执行中的最新过程不允许收起：入口本来就不显示，这里再兜一层
+    if (!value && this.locked.has(id)) return;
     this.cancel(id);
     if (value) {
       this.focused = id;
@@ -154,6 +175,7 @@ export class ProcessDisclosure {
     const owners = [
       ...new Set(
         [...this.open]
+          .filter(id => !this.locked.has(id))
           .map(id => this.references.get(id)?.messageId)
           .filter((id): id is string => Boolean(id)),
       ),
@@ -175,7 +197,9 @@ export class ProcessDisclosure {
   collapseAll() {
     this.timers.forEach(timer => clearTimeout(timer));
     this.timers.clear();
-    this.open.clear();
+    // 锁定中的过程保持展开：它们正在执行，收起只会让人看不到当前进度
+    for (const id of [...this.open])
+      if (!this.locked.has(id)) this.open.delete(id);
     this.bulk = true;
     this.emit();
   }
@@ -211,6 +235,7 @@ export class ProcessDisclosure {
     this.groups.clear();
     this.references.clear();
     this.eligible.clear();
+    this.locked.clear();
     this.open.clear();
     this.latest = undefined;
     this.focused = undefined;

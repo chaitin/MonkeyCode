@@ -100,9 +100,10 @@ describe('模型表单的单位与档位', () => {
     return AsyncStorage.clear();
   });
 
-  it('上下文使用固定档位，提交完整 Token 数', async () => {
+  it('上下文使用固定档位，按 1024 折算后提交完整 Token 数（T32）', async () => {
     const tree = await render();
-    expect(byTestID(tree, 'model-form-context').props.value).toBe(192_000);
+    // 192K 档按 1024 折算：192 × 1024 = 196608
+    expect(byTestID(tree, 'model-form-context').props.value).toBe(196_608);
 
     await fillRequired(tree);
     // 改值与点保存必须分两次 act：同一次里点保存拿到的是改值前的闭包
@@ -115,7 +116,7 @@ describe('模型表单的单位与档位', () => {
     });
 
     expect(mockSaveModel).toHaveBeenCalledTimes(1);
-    expect(mockSaveModel.mock.calls[0][1].contextWindow).toBe(128_000);
+    expect(mockSaveModel.mock.calls[0][1].contextWindow).toBe(131_072);
   });
 
   it('输出默认是 8K，能用滑块换到 32K', async () => {
@@ -153,19 +154,20 @@ describe('模型表单的单位与档位', () => {
     const context = byTestID(tree, 'model-form-context').findByType(Slider);
     const output = byTestID(tree, 'model-form-output').findByType(Slider);
     await ReactTestRenderer.act(async () => {
-      // 128K is log2(128/32) / log2(1000/32) along the context track.
+      // 128K is log2(128/32) / log2(1024/32) along the 1024-based context track.
       context.props.onChange(
-        (Math.log2(128 / 32) / Math.log2(1000 / 32)) * 1000,
+        (Math.log2(128 / 32) / Math.log2(1024 / 32)) * 1000,
       );
       output.props.onChange((Math.log2(32 / 4) / Math.log2(384 / 4)) * 1000);
     });
-    expect(byTestID(tree, 'model-form-context').props.value).toBe(128_000);
+    expect(byTestID(tree, 'model-form-context').props.value).toBe(131_072);
     expect(byTestID(tree, 'model-form-output').props.value).toBe(32_000);
     await ReactTestRenderer.act(async () => {
       context.props.onChange(1000);
       output.props.onChange(0);
     });
-    expect(byTestID(tree, 'model-form-context').props.value).toBe(1_000_000);
+    // 最高档 1024K = 1M tokens
+    expect(byTestID(tree, 'model-form-context').props.value).toBe(1_048_576);
     expect(byTestID(tree, 'model-form-output').props.value).toBe(4_000);
   });
 
@@ -173,12 +175,10 @@ describe('模型表单的单位与档位', () => {
     const tree = await render();
     await fillRequired(tree);
     await ReactTestRenderer.act(async () =>
-      tree.root
-        .findByType(Select)
-        .props.onValueChange({
-          value: 'openai_responses',
-          label: 'OpenAI Responses',
-        }),
+      tree.root.findByType(Select).props.onValueChange({
+        value: 'openai_responses',
+        label: 'OpenAI Responses',
+      }),
     );
     expect(texts(tree)).not.toContain('获取型号');
     expect(texts(tree)).not.toContain('通过当前选择的执行设备检查上游连接。');

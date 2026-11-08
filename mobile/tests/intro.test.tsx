@@ -141,7 +141,7 @@ describe('IntroScreen 文案与结构', () => {
     }
   });
 
-  it('服务器地址只在共用 sheet 中输入，并预填默认地址', async () => {
+  it('服务器地址只在共用 sheet 中输入，首次打开是空输入框', async () => {
     const tree = await render();
     const all = texts(tree).join('|');
 
@@ -150,8 +150,9 @@ describe('IntroScreen 文案与结构', () => {
     expect(all).not.toContain(
       '填你所在团队的服务器地址，只填域名也行，会自动补 https。',
     );
-    // 预填默认地址：首次安装的用户多数直接用团队的默认服务器
-    expect(input(tree).props.value).toBeTruthy();
+    // 不预填任何服务器（T30）：地址由用户自己声明，或回填上次登录成功的那台
+    expect(input(tree).props.value).toBe('');
+    expect(input(tree).props.placeholder).toBeTruthy();
   });
 });
 
@@ -223,6 +224,9 @@ describe('IntroScreen 自己发起登录', () => {
     );
     const tree = await render();
 
+    await ReactTestRenderer.act(async () => {
+      input(tree).props.onChangeText('relay.example.com');
+    });
     await ReactTestRenderer.act(async () => {
       continueButton(tree).props.onPress();
       await Promise.resolve();

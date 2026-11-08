@@ -2238,8 +2238,18 @@ describe('ChatScreen', () => {
           node => node.props.accessibilityState.expanded,
         ),
       ).toEqual([false, true]);
+      // running 时最新卡片不给收起入口（T31）：点了也不会折叠
+      if (status === 'running') {
+        expect(latest().props.accessibilityState.disabled).toBe(true);
+        await ReactTestRenderer.act(async () => latest().props.onPress());
+        expect(latest().props.accessibilityState.expanded).toBe(true);
+      } else {
+        expect(latest().props.accessibilityState.disabled).toBe(false);
+      }
       // Manual changes during this visit survive a new snapshot of the same group.
-      await ReactTestRenderer.act(async () => latest().props.onPress());
+      await ReactTestRenderer.act(async () =>
+        controls('tool-batch-toggle')[0].props.onPress(),
+      );
       await ReactTestRenderer.act(async () => {
         emit(fake, '_monkeyai/session/message', {
           sessionId: SESSION,
@@ -2247,7 +2257,11 @@ describe('ChatScreen', () => {
         });
         await flush();
       });
-      expect(latest().props.accessibilityState.expanded).toBe(false);
+      expect(
+        controls('tool-batch-toggle').map(
+          node => node.props.accessibilityState.expanded,
+        ),
+      ).toEqual([true, true]);
       await ReactTestRenderer.act(async () => {
         emit(fake, '_monkeyai/session/state', {
           sessionId: SESSION,
@@ -2400,8 +2414,10 @@ describe('ChatScreen', () => {
           node.props.testID === 'process-toggle' &&
           typeof node.props.onPress === 'function',
       );
+    // 运行中：最新执行过程已展开且不给收起入口（T31），点了也不会折叠
+    expect(toggle().props.accessibilityState.disabled).toBe(true);
     await ReactTestRenderer.act(async () => toggle().props.onPress());
-    expect(toggle().props.accessibilityState.expanded).toBe(false);
+    expect(toggle().props.accessibilityState.expanded).toBe(true);
     await ReactTestRenderer.act(async () => {
       rendered.root.findByType(Composer).props.onCancel();
       await flush();
@@ -2429,7 +2445,7 @@ describe('ChatScreen', () => {
     expect(toggle().props.accessibilityState.expanded).toBe(false);
   });
 
-  it('新工具组自动展开，旧组在三秒后收起；收起按钮可同时关闭所有组', async () => {
+  it('新工具组自动展开，旧组在三秒后收起；收起按钮关闭可收起的分组，执行中的最新组保持展开（T31）', async () => {
     jest.useFakeTimers();
     try {
       const rendered = await renderChat();
@@ -2485,7 +2501,24 @@ describe('ChatScreen', () => {
             typeof node.props.onPress === 'function',
         ).props.accessibilityState.expanded,
       ).toBe(true);
+      // 手动展开旧卡片：三秒自动收起已被手动操作取消
       ReactTestRenderer.act(() => toggles()[0].props.onPress());
+      expect(
+        toggles().map(node => node.props.accessibilityState.expanded),
+      ).toEqual([true, true]);
+      /*
+        T31：本轮还在跑，最新的外层过程与最新工具卡片不给收起入口。
+        批量收起只关掉旧的卡片，正在执行的那一组保持展开。
+      */
+      expect(
+        rendered.root.find(
+          node =>
+            node.props.testID === 'process-toggle' &&
+            typeof node.props.onPress === 'function',
+        ).props.accessibilityState.expanded,
+      ).toBe(true);
+      expect(toggles()[0].props.accessibilityState.disabled).toBe(false);
+      expect(toggles()[1].props.accessibilityState.disabled).toBe(true);
       const collapse = rendered.root.find(
         node =>
           node.props.testID === 'collapse-processes' &&
@@ -2493,15 +2526,16 @@ describe('ChatScreen', () => {
       );
       ReactTestRenderer.act(() => collapse.props.onPress());
       expect(
+        toggles().map(node => node.props.accessibilityState.expanded),
+      ).toEqual([false, true]);
+      expect(
         rendered.root.find(
           node =>
             node.props.testID === 'process-toggle' &&
             typeof node.props.onPress === 'function',
         ).props.accessibilityState.expanded,
-      ).toBe(false);
-      expect(
-        toggles().every(node => !node.props.accessibilityState.expanded),
       ).toBe(true);
+      // 没有可收起的分组了，入口随之消失
       expect(
         rendered.root.findAll(
           node => node.props.testID === 'collapse-processes',

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 React Native Linking、最小依赖集合与 src/build 的构建信息。
- * [OUTPUT]: 提供服务端默认地址、OAuth 客户端标识与协议常量。
+ * [OUTPUT]: 提供 OAuth 客户端标识与协议常量（服务端地址已无内置默认值，见 T30）。
  * [POS]: 全应用唯一的配置来源；不读取环境变量，也不从界面写入。
  * [PROTOCOL]: 常量取值依据 docs/REMOTE-DEVICE-CONNECT-RESEARCH.md；
  *             版本号由构建脚本注入，见 scripts/build.mjs 与 src/build.ts。
@@ -8,8 +8,14 @@
 
 import { APP_VERSION } from './build';
 
-/** 控制面地址。用户可在登录页覆盖，保存在偏好里。 */
-export const DEFAULT_SERVER_URL = 'http://115.159.57.250';
+/*
+  控制面地址不再有内置默认值（T30）。
+
+  以前这里写着测试环境地址，登录页 / 欢迎页把它填进输入框：用户看到
+  「已经填好了」就直接点继续，装到别的团队机器上会连到一台不认识的服务器；
+  地址框本来是用来声明「我要连哪台」的，预填等于替用户做了这个决定。
+  现在首启留空，地址只来自用户输入或上次登录成功的记录（secure-store）。
+*/
 
 /**
  * 客户端版本号。设备上报与轮次上报里的 client_version / runtime_version

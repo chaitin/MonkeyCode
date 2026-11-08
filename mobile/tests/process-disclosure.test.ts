@@ -67,6 +67,55 @@ it('bulk collapse cancels deadlines and keeps existing groups folded until a new
   expect(store.openCount()).toBe(1);
 });
 
+it('locked live groups cannot be folded and survive bulk closing (T31)', () => {
+  const parent = {
+    id: 'process',
+    messageId: 'reply',
+    kind: 'process' as const,
+  };
+  const batch = {
+    id: 'batch',
+    messageId: 'reply',
+    parentId: parent.id,
+    kind: 'tools' as const,
+  };
+  // 只有最后出现的那一组是「正在执行」的
+  store.sync([parent, batch], ['batch'], [parent.id, batch.id]);
+  expect(store.isOpen(parent.id)).toBe(true);
+  expect(store.isOpen(batch.id)).toBe(true);
+  expect(store.isLocked(batch.id)).toBe(true);
+  // 锁定组不计入可收起数量：只剩它展开时不该出现收起入口
+  expect(store.openCount()).toBe(0);
+
+  store.toggle(batch.id, false);
+  expect(store.isOpen(batch.id)).toBe(true);
+  store.collapseAll();
+  expect(store.isOpen(parent.id)).toBe(true);
+  expect(store.isOpen(batch.id)).toBe(true);
+
+  // 这一轮结束后解锁：既不再被锁，也恢复正常的展开 / 收起语义
+  store.finishBulkClose();
+  store.sync([parent, batch], [], []);
+  expect(store.isLocked(batch.id)).toBe(false);
+  // 空 eligible 会把上一轮的展开资格收回
+  expect(store.openCount()).toBe(0);
+  store.toggle(batch.id, true);
+  expect(store.isOpen(batch.id)).toBe(true);
+  expect(store.openCount()).toBe(1);
+  store.toggle(batch.id, false);
+  expect(store.isOpen(batch.id)).toBe(false);
+  store.collapseAll();
+  expect(store.openCount()).toBe(0);
+});
+
+it('locked ids outside the current group set are ignored', () => {
+  store.sync(groups('a'), ['a'], ['gone']);
+  expect(store.isLocked('gone')).toBe(false);
+  expect(store.openCount()).toBe(1);
+  store.collapseAll();
+  expect(store.isOpen('a')).toBe(false);
+});
+
 it('scope disposal cancels delayed changes', () => {
   const listener = jest.fn();
   store.subscribe(listener);

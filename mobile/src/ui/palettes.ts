@@ -31,6 +31,7 @@ export interface Palette {
   /** Markdown 专用表面：表格染色减半，引用与正文背景保持区分。 */
   markdownTableHeader: string;
   markdownTableStripe: string;
+  /** 引用块底色：半透明，让对话背景透出来（T33）。 */
   markdownQuoteBg: string;
 
   /**
@@ -102,7 +103,20 @@ export interface Palette {
    * 浅色主题里主文字是深色所以变暗，不用在组件里判断 mode。
    */
   chipBg: string;
-  /** Pure, untinted execution-group surface. */
+  /**
+   * 浮在对话列表上的胶囊底（「加载更多历史消息」「收起执行过程」）。
+   *
+   * 必须不透明：它盖在滚动的正文上，半透明会与背后的字叠在一起。
+   * 沿用改造前的纯黑 / 纯白。
+   */
+  floatingControlBg: string;
+
+  /**
+   * 执行过程卡片底（T33）。
+   *
+   * 半透明是必须的：对话可能铺了自定义背景图，实心卡片会把图整块盖住。
+   * 深色下压一层黑、浅色下提一层白，靠明暗差区分卡片而不是靠不透明。
+   */
   processCardBg: string;
 
   /* 主色 */
@@ -172,10 +186,11 @@ export const darkPalette: Palette = {
   selected: '#1e1e1e',
   sidebarBg: '#171a18',
   searchBg: '#000000',
-  processCardBg: '#000000',
+  processCardBg: 'rgba(0,0,0,0.55)',
+  floatingControlBg: '#000000',
   markdownTableHeader: '#1e1e1e',
   markdownTableStripe: '#1a1a1a',
-  markdownQuoteBg: '#232724',
+  markdownQuoteBg: 'rgba(255,255,255,0.06)',
   card: '#1e1e1e',
   cardPressed: '#272727',
 
@@ -243,10 +258,11 @@ export const lightPalette: Palette = {
   selected: '#f1efeb',
   sidebarBg: '#fdfdfc',
   searchBg: '#ffffff',
-  processCardBg: '#ffffff',
+  processCardBg: 'rgba(255,255,255,0.72)',
+  floatingControlBg: '#ffffff',
   markdownTableHeader: '#f8f7f5',
   markdownTableStripe: '#ffffff',
-  markdownQuoteBg: '#f2f4f1',
+  markdownQuoteBg: 'rgba(28,27,25,0.05)',
   // 白卡在暖白底上差 5/255，去掉边框就看不见了；卡片改成一档暖灰
   card: '#f1efeb',
   cardPressed: '#e6e2da',
@@ -359,6 +375,19 @@ function parseHex(value: string): Rgb | null {
   };
 }
 
+/**
+ * `#rrggbb` → 同色、指定透明度的 `rgba(...)`。
+ *
+ * 只给「要求透出背景」的表面用（引用块、执行过程卡片）。与 `mix` 相反：
+ * 这里不做合成，把透明度交给渲染层，底下是背景图时才能真的透出来。
+ */
+export function withAlpha(color: string, alpha: number): string {
+  const rgb = parseHex(color);
+  if (!rgb) return color;
+  const value = Math.max(0, Math.min(1, alpha));
+  return `rgba(${rgb.r},${rgb.g},${rgb.b},${value})`;
+}
+
 function toHex({ r, g, b }: Rgb): string {
   const part = (value: number): string =>
     Math.max(0, Math.min(255, Math.round(value)))
@@ -457,7 +486,8 @@ export function withPrimary(
     ...palette,
     markdownTableHeader: mix(card, pressed, 0.5),
     markdownTableStripe: mix(card, subtle, 0.5),
-    markdownQuoteBg: mix(bg, primary, dark ? 0.08 : 0.045),
+    // 引用块与执行过程卡片一样保持半透明，叠在背景图上时仍能透出底图
+    markdownQuoteBg: withAlpha(primary, dark ? 0.12 : 0.06),
     dockGlass: dock
       ? `rgba(${dock.r},${dock.g},${dock.b},0.68)`
       : palette.dockGlass,

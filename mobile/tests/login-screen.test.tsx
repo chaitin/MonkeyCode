@@ -118,10 +118,24 @@ async function render(
   return result;
 }
 
-/** 找到登录按钮并按下。 */
+/**
+ * 填地址并按下登录按钮。
+ *
+ * 地址框不再预填默认服务器（T30），空地址时按钮是禁用的，
+ * 所以这里必须先写一个地址，再点继续登录。
+ */
 async function pressLogin(
   tree: ReactTestRenderer.ReactTestRenderer,
+  address = 'relay.example.com',
 ): Promise<void> {
+  const input = tree.root.find(
+    node =>
+      node.props.testID === 'login-server-input' &&
+      typeof node.props.onChangeText === 'function',
+  );
+  await ReactTestRenderer.act(async () => {
+    input.props.onChangeText(address);
+  });
   const button = tree.root.find(
     node =>
       node.props.testID === 'login-submit' &&
@@ -133,20 +147,20 @@ async function pressLogin(
 }
 
 describe('LoginScreen', () => {
-  it('无账号时复用欢迎页，长按在共用 sheet 输入地址', async () => {
+  it('无账号时复用欢迎页，长按在共用 sheet 输入空地址', async () => {
     const tree = await render(fakeService(async () => SESSION));
     const all = texts(tree);
 
     expect(all).toContain('MonkeyAI');
     expect(all).toContain('添加服务器');
     expect(all.join('')).toContain('继续登录');
-    // 服务器地址现在在输入框的 value 上，不再是展示文本
+    // 服务器地址在输入框的 value 上，且不再预填任何默认服务器（T30）
     const input = tree.root.find(
       node =>
         node.props.testID === 'login-server-input' &&
         typeof node.props.onChangeText === 'function',
     );
-    expect(String(input.props.value)).toContain('115.159.57.250');
+    expect(String(input.props.value)).toBe('');
   });
 
   it('登录成功后回调 onSignedIn，不显示错误', async () => {
@@ -168,6 +182,14 @@ describe('LoginScreen', () => {
     });
     const tree = await render(fakeService(() => pending));
 
+    const input = tree.root.find(
+      node =>
+        node.props.testID === 'login-server-input' &&
+        typeof node.props.onChangeText === 'function',
+    );
+    await ReactTestRenderer.act(async () => {
+      input.props.onChangeText('115.159.57.250');
+    });
     const button = tree.root.find(
       node =>
         node.props.testID === 'login-submit' &&
@@ -184,6 +206,7 @@ describe('LoginScreen', () => {
     ).toBeGreaterThan(0);
     const all = texts(tree).join('|');
     expect(all).toContain('登录服务器');
+    // 等待卡片显示用户刚填的地址（输入框不再预填，T30）
     expect(all).toContain('115.159.57.250');
     expect(all).toContain('已在系统浏览器打开');
     expect(all).toContain('凭据不会保存在本机');

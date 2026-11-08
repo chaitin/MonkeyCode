@@ -133,6 +133,35 @@ describe('调色板', () => {
     }
   });
 
+  it('执行过程卡片与引用块是半透明表面，透出背后的对话背景（T33）', () => {
+    /** rgba 里的 alpha 分量（0–1） */
+    const alphaOf = (value: string): number => {
+      const match = /^rgba\([^)]*?([\d.]+)\)$/.exec(value);
+      return match ? Number(match[1]) : 1;
+    };
+    for (const [name, palette] of [
+      ['dark', darkPalette],
+      ['light', lightPalette],
+    ] as const) {
+      for (const key of ['processCardBg', 'markdownQuoteBg'] as const) {
+        const alpha = alphaOf(palette[key]);
+        // 既有颜色又能透出底图：太不透明等于实心板，太低就等于没画
+        expect([name, key, alpha > 0.03 && alpha < 0.95]).toEqual([
+          name,
+          key,
+          true,
+        ]);
+      }
+    }
+  });
+
+  it('换主题色后引用块仍保持同样的半透明度', () => {
+    const themed = withAccent(darkPalette, 'dark', 'blue');
+    const alpha = /^rgba\([^)]*?([\d.]+)\)$/.exec(themed.markdownQuoteBg);
+    expect(alpha).not.toBeNull();
+    expect(Number(alpha![1])).toBeCloseTo(0.12, 2);
+  });
+
   it('所有色值都是可解析的十六进制或 rgba', () => {
     for (const value of Object.values(darkPalette)) {
       expect(value).toMatch(/^(#[0-9a-fA-F]{3,8}|rgba?\([\d.,\s]+\))$/);

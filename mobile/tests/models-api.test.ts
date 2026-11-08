@@ -12,6 +12,7 @@ import {
   fetchModelCatalog,
   fetchUserModel,
   kToTokens,
+  TOKEN_UNIT,
   normalizeModelCatalog,
   normalizeRemoteModel,
   tokensToK,
@@ -352,27 +353,31 @@ describe('validateModelDraft', () => {
 });
 
 describe('上下文与输出的展示换算', () => {
-  it('token → K：整千不带小数，非整千保留一位', () => {
-    expect(tokensToK(200_000)).toBe('200');
-    expect(tokensToK(128_000)).toBe('128');
-    expect(tokensToK(128_500)).toBe('128.5');
-    expect(tokensToK(1_000_000)).toBe('1000');
-    // 小于 1000 时是小数，界面照实显示
+  it('token → K 按 1024 折算（T32）：整 K 不带小数，非整 K 保留一位', () => {
+    expect(TOKEN_UNIT).toBe(1024);
+    // 上游写的 128K 就是 131072，必须显示成 128 而不是 131
+    expect(tokensToK(131_072)).toBe('128');
+    expect(tokensToK(204_800)).toBe('200');
+    expect(tokensToK(192_000)).toBe('187.5');
+    // 1M tokens 的二进制写法
+    expect(tokensToK(1_048_576)).toBe('1024');
+    // 小于 1K 时是小数，界面照实显示
     expect(tokensToK(500)).toBe('0.5');
     expect(tokensToK(0)).toBe('');
     expect(tokensToK(Number.NaN)).toBe('');
   });
 
-  it('K → token：四舍五入到整 token，非法值给 0', () => {
-    expect(kToTokens('200')).toBe(200_000);
-    expect(kToTokens('128.5')).toBe(128_500);
+  it('K → token：按 1024 折算并四舍五入，非法值给 0', () => {
+    expect(kToTokens('200')).toBe(204_800);
+    expect(kToTokens('128')).toBe(131_072);
+    expect(kToTokens('128.5')).toBe(131_584);
     expect(kToTokens('0')).toBe(0);
     expect(kToTokens('')).toBe(0);
     expect(kToTokens('abc')).toBe(0);
   });
 
   it('来回换算不丢精度', () => {
-    for (const tokens of [8_000, 32_000, 128_500, 200_000]) {
+    for (const tokens of [8_192, 32_768, 131_072, 204_800]) {
       expect(kToTokens(tokensToK(tokens))).toBe(tokens);
     }
   });
@@ -380,15 +385,15 @@ describe('上下文与输出的展示换算', () => {
   it('输出档位从小到大，且都是整 K', () => {
     // 档位是界面约定：最小 4K，最大 384K，按确认的档位提供选择
     expect(OUTPUT_PRESETS).toEqual([4, 8, 16, 32, 64, 128, 256, 384]);
-    for (const k of OUTPUT_PRESETS) expect(k * 1000).toBeGreaterThan(0);
+    for (const k of OUTPUT_PRESETS) expect(k * TOKEN_UNIT).toBeGreaterThan(0);
     // 顺序必须严格递增，否则下拉里会出现「先大后小」
     for (let i = 1; i < OUTPUT_PRESETS.length; i += 1) {
       expect(OUTPUT_PRESETS[i]).toBeGreaterThan(OUTPUT_PRESETS[i - 1]);
     }
   });
 
-  it('1000K 就是 1M，显示时不带小数点', () => {
-    expect(kToTokens('1000')).toBe(1_000_000);
-    expect(tokensToK(1_000_000)).toBe('1000');
+  it('1024K 就是 1M，显示时不带小数点', () => {
+    expect(kToTokens('1024')).toBe(1_048_576);
+    expect(tokensToK(1_048_576)).toBe('1024');
   });
 });

@@ -1116,13 +1116,31 @@ export function ChatScreen({
       });
       if (eligible && hasProcess && !hasTools) automatic.push(id);
     });
-    return { all, automatic };
+    /*
+      锁定范围只有「本轮最新响应的执行过程及其最后一张工具卡片」：
+      那是自动展开、正在执行的那一块。同一响应里更早的工具卡片和更早的
+      响应仍可手动收起；中断 / 报错已经结束，整体都不锁（T31）。
+    */
+    const latestGroup = runActive ? automatic.at(-1) : undefined;
+    const liveMessageId = latestGroup
+      ? all.find(group => group.id === latestGroup)?.messageId
+      : undefined;
+    const locked =
+      latestGroup && liveMessageId
+        ? [processGroupId(liveMessageId, 'process'), latestGroup]
+        : [];
+    return { all, automatic, locked, liveMessageId };
   }, [activeTurnFloor, messages, runActive, endedAbnormally]);
   useLayoutEffect(() => {
     if (active) disclosure.enter();
   }, [active, disclosure, endedAbnormally]);
   useLayoutEffect(
-    () => disclosure.sync(processGroups.all, processGroups.automatic),
+    () =>
+      disclosure.sync(
+        processGroups.all,
+        processGroups.automatic,
+        processGroups.locked,
+      ),
     [active, disclosure, processGroups],
   );
   const observedRunStart = useMemo(
@@ -1171,6 +1189,7 @@ export function ChatScreen({
           toolCalls={toolCalls}
           collapseIntermediate={!(runActive && index > activeTurnFloor)}
           turnRunning={runActive && index > activeTurnFloor}
+          lockProcess={item.id === processGroups.liveMessageId}
           modelLabel={modelLabel}
           totalTokens={usage?.totalTokens}
           role={role}
@@ -1185,6 +1204,7 @@ export function ChatScreen({
       serverUrl,
       activeTurnFloor,
       runActive,
+      processGroups.liveMessageId,
       toolCalls,
       usage?.totalTokens,
       styles.turnStart,

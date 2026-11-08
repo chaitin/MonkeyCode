@@ -56,7 +56,11 @@ const makeStyles = (theme: Theme) =>
       gap: theme.space.xs,
       paddingHorizontal: theme.space.md,
       borderRadius: theme.radius.pill,
-      backgroundColor: theme.color.processCardBg,
+      /*
+        浮在列表上的胶囊保持不透明：它不是对话内容的一部分，
+        半透明会和背后滚过的正文叠在一起（T33 只改执行过程卡片与引用块）。
+      */
+      backgroundColor: theme.color.floatingControlBg,
       ...theme.elevation.floatingControl,
     },
     text: { ...theme.typography.caption, color: theme.color.textSecondary },

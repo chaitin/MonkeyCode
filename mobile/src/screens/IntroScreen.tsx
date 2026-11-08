@@ -18,7 +18,6 @@ import type { PairPayload } from '../lib/qr-payload';
 import { SettingsScope } from '../ui/settings/controls';
 import { useSettingsFooterPadding } from '../ui/settings/SettingsPage';
 import { beginServerLogin } from '../auth/login-flow';
-import { DEFAULT_SERVER_URL } from '../config';
 import { createLogger } from '../lib/log';
 import { saveServerUrl } from '../lib/secure-store';
 import type { AuthService } from '../services';
@@ -84,7 +83,8 @@ export function IntroScreen({
   const styles = useStyles(makeStyles);
   const insets = useSafeAreaInsets();
   const footerPadding = useSettingsFooterPadding();
-  const [server, setServer] = useState(DEFAULT_SERVER_URL);
+  // 首启不预填地址（T30）：只回填上次登录成功保存的那台服务器
+  const [server, setServer] = useState('');
   const [phase, setPhase] = useState<IntroPhase>('idle');
   const [message, setMessage] = useState('');
   /** 卸载后不再写 state：登录是长事务，用户可能中途离开 */

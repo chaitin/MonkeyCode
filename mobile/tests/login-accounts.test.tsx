@@ -158,6 +158,21 @@ function texts(tree: ReactTestRenderer.ReactTestRenderer): string[] {
   return out;
 }
 
+/** 服务器输入框。TextInput 的 value 在 props 上，不在文本节点里。 */
+function serverInput(
+  tree: ReactTestRenderer.ReactTestRenderer,
+): ReactTestRenderer.ReactTestInstance {
+  return tree.root.find(
+    node =>
+      node.props.testID === 'login-server-input' &&
+      typeof node.props.onChangeText === 'function',
+  );
+}
+
+function serverValue(tree: ReactTestRenderer.ReactTestRenderer): string {
+  return String(serverInput(tree).props.value ?? '');
+}
+
 function tappable(
   tree: ReactTestRenderer.ReactTestRenderer,
   testID: string,
@@ -434,16 +449,6 @@ describe('账号列表', () => {
 });
 
 describe('服务地址编辑', () => {
-  /** 取服务器输入框的当前值。TextInput 的 value 在 props 上，不在文本节点里。 */
-  function serverValue(tree: ReactTestRenderer.ReactTestRenderer): string {
-    const input = tree.root.find(
-      node =>
-        node.props.testID === 'login-server-input' &&
-        typeof node.props.onChangeText === 'function',
-    );
-    return String(input.props.value ?? '');
-  }
-
   it('无账号时长按打开共用服务器 sheet，底层保留欢迎页', async () => {
     const tree = await settle(
       await render(<LoginScreen service={fakeService()} />),
@@ -581,7 +586,7 @@ describe('服务地址编辑', () => {
 });
 
 describe('新账号登录', () => {
-  it('没有账号时可直接用默认地址登录', async () => {
+  it('没有账号时填完地址即可登录，空地址不发请求（T30）', async () => {
     const signIn = jest.fn(async () => SESSION);
     const onSignedIn = jest.fn();
     const tree = await settle(
@@ -593,6 +598,25 @@ describe('新账号登录', () => {
       ),
     );
 
+    // 地址框不再预填默认服务器：空地址时按钮禁用，点不动
+    expect(serverValue(tree)).toBe('');
+    const empty = tree.root.findAll(
+      node =>
+        node.props.testID === 'login-submit' &&
+        typeof node.props.onPress === 'function',
+    );
+    expect(empty.length === 0 || empty[0].props.disabled === true).toBe(true);
+    expect(signIn).not.toHaveBeenCalled();
+
+    await ReactTestRenderer.act(async () => {
+      tree.root
+        .find(
+          node =>
+            node.props.testID === 'login-server-input' &&
+            typeof node.props.onChangeText === 'function',
+        )
+        .props.onChangeText('115.159.57.250');
+    });
     await ReactTestRenderer.act(async () => {
       await tappable(tree, 'login-submit').props.onPress();
     });
