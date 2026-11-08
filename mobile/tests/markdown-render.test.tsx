@@ -18,6 +18,7 @@ import type { ChatMessage, ToolCallDetail } from '../src/types';
 import { Icon } from '../src/ui/Icon';
 import { ThemeProvider } from '../src/ui/ThemeProvider';
 import { makeTheme } from '../src/ui/theme';
+import { resetUIForTests, setChatBackground } from '../src/store/ui';
 
 function flatten(value: unknown, out: string[]): void {
   if (typeof value === 'string') {
@@ -96,6 +97,7 @@ let tree: ReactTestRenderer.ReactTestRenderer | null = null;
 let warnSpy: jest.SpyInstance;
 
 beforeEach(() => {
+  resetUIForTests();
   warnSpy = jest
     .spyOn(console, 'warn')
     .mockImplementation((...args: unknown[]) => {
@@ -246,6 +248,37 @@ describe('Markdown 渲染', () => {
     );
   });
 
+  it('表格面与表头 / 斑马纹都是半透明，能透出对话背景（T33）', () => {
+    const rendered = render(
+      <Markdown text={'| a | b |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |'} />,
+    );
+    const alphaOf = (value: string | undefined): number => {
+      const match = /^rgba\([^)]*?([\d.]+)\)$/.exec(String(value));
+      return match ? Number(match[1]) : 1;
+    };
+    const tableStyle = StyleSheet.flatten(
+      found(rendered, 'markdown-table')[0].props.style,
+    );
+    // 表格底是半透明面，不是纯色卡片
+    expect(alphaOf(tableStyle.backgroundColor)).toBeLessThan(0.95);
+    expect(alphaOf(tableStyle.backgroundColor)).toBeGreaterThan(0);
+    // 表头与斑马纹只在表格底上再叠一层更淡的半透明色，行分界不靠实心底
+    const rowStyles = rendered.root.findAll(
+      node =>
+        typeof node.type === 'string' &&
+        StyleSheet.flatten(node.props.style)?.flexDirection === 'row' &&
+        StyleSheet.flatten(node.props.style)?.backgroundColor !== undefined,
+    );
+    expect(rowStyles.length).toBeGreaterThan(1);
+    for (const row of rowStyles) {
+      const alpha = alphaOf(
+        StyleSheet.flatten(row.props.style).backgroundColor,
+      );
+      expect(alpha).toBeGreaterThan(0);
+      expect(alpha).toBeLessThan(0.5);
+    }
+  });
+
   it('空文本不渲染任何东西', () => {
     const rendered = render(<Markdown text="" />);
     expect(rendered.toJSON()).toBeNull();
@@ -280,6 +313,31 @@ describe('用户消息', () => {
       ? Object.assign({}, ...row.props.style)
       : row.props.style;
     expect(style.justifyContent).toBe('flex-end');
+  });
+
+  it('没有自定义背景时气泡不降透明度', () => {
+    const rendered = render(<UserMessage message={message} />);
+    const bubble = rendered.root.find(
+      node =>
+        node.props.testID === 'user-message-bubble' &&
+        typeof node.type === 'string',
+    );
+    expect(StyleSheet.flatten(bubble.props.style).opacity).toBeUndefined();
+  });
+
+  it('设置自定义背景后气泡整块降到 70% 不透明度', () => {
+    setChatBackground('file:///bg.jpg');
+    try {
+      const rendered = render(<UserMessage message={message} />);
+      const bubble = rendered.root.find(
+        node =>
+          node.props.testID === 'user-message-bubble' &&
+          typeof node.type === 'string',
+      );
+      expect(StyleSheet.flatten(bubble.props.style).opacity).toBe(0.7);
+    } finally {
+      setChatBackground(null);
+    }
   });
 
   it('多个 text part 用换行拼接', () => {

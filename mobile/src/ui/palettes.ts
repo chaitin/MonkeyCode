@@ -28,8 +28,17 @@ export interface Palette {
   /** 侧栏底色只带极淡主色；搜索框保持纯白或纯黑。 */
   sidebarBg: string;
   searchBg: string;
-  /** Markdown 专用表面：表格染色减半，引用与正文背景保持区分。 */
+  /**
+   * Markdown 表格底色（半透明，与执行过程卡片同一口径）。
+   *
+   * 表格是压在对话背景上的内容面，不能实心：铺了自定义背景图时
+   * 一整块白/黑会把图切掉。表头与斑马纹在它之上再叠一层极淡的主色，
+   * 行与列的分界只靠这一层 alpha 差，不画边框。
+   */
+  markdownTableBg: string;
+  /** 表头叠色：在 markdownTableBg 之上的半透明主色。 */
   markdownTableHeader: string;
+  /** 斑马纹叠色：比表头更淡，避免与表头抢注意力。 */
   markdownTableStripe: string;
   /** 引用块底色：半透明，让对话背景透出来（T33）。 */
   markdownQuoteBg: string;
@@ -188,8 +197,9 @@ export const darkPalette: Palette = {
   searchBg: '#000000',
   processCardBg: 'rgba(0,0,0,0.55)',
   floatingControlBg: '#000000',
-  markdownTableHeader: '#1e1e1e',
-  markdownTableStripe: '#1a1a1a',
+  markdownTableBg: 'rgba(30,30,30,0.55)',
+  markdownTableHeader: 'rgba(255,255,255,0.10)',
+  markdownTableStripe: 'rgba(255,255,255,0.05)',
   markdownQuoteBg: 'rgba(255,255,255,0.06)',
   card: '#1e1e1e',
   cardPressed: '#272727',
@@ -260,8 +270,9 @@ export const lightPalette: Palette = {
   searchBg: '#ffffff',
   processCardBg: 'rgba(255,255,255,0.72)',
   floatingControlBg: '#ffffff',
-  markdownTableHeader: '#f8f7f5',
-  markdownTableStripe: '#ffffff',
+  markdownTableBg: 'rgba(255,255,255,0.72)',
+  markdownTableHeader: 'rgba(28,27,25,0.05)',
+  markdownTableStripe: 'rgba(28,27,25,0.025)',
   markdownQuoteBg: 'rgba(28,27,25,0.05)',
   // 白卡在暖白底上差 5/255，去掉边框就看不见了；卡片改成一档暖灰
   card: '#f1efeb',
@@ -479,13 +490,13 @@ export function withPrimary(
     dark ? mix(surface, palette.text, 0.12) : mix(surface, primary, 0.12);
 
   const card = dark ? mix(palette.bg, primary, 0.12) : '#ffffff';
-  const subtle = dark ? mix(palette.bg, primary, 0.08) : bg;
-  const pressed = dark ? mix(palette.bg, primary, 0.15) : pressOn(bg);
 
   return {
     ...palette,
-    markdownTableHeader: mix(card, pressed, 0.5),
-    markdownTableStripe: mix(card, subtle, 0.5),
+    // 表格与执行过程卡片同一口径：底是半透明卡片面，表头/斑马纹再叠淡主色
+    markdownTableBg: withAlpha(card, dark ? 0.55 : 0.72),
+    markdownTableHeader: withAlpha(primary, dark ? 0.1 : 0.05),
+    markdownTableStripe: withAlpha(primary, dark ? 0.05 : 0.025),
     // 引用块与执行过程卡片一样保持半透明，叠在背景图上时仍能透出底图
     markdownQuoteBg: withAlpha(primary, dark ? 0.12 : 0.06),
     dockGlass: dock

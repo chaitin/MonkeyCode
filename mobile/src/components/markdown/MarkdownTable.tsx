@@ -197,10 +197,15 @@ const makeStyles = (theme: Theme) =>
       opacity: 0,
       alignItems: 'flex-start',
     },
+    /*
+      表格面与执行过程卡片同一口径：半透明底，让自定义对话背景透出来。
+      表头和斑马纹是叠在它上面的淡主色，不是另两种实心底——
+      实心底会把底下那层半透明弄得没有意义。
+    */
     table: {
       borderRadius: theme.radius.md,
       overflow: 'hidden',
-      backgroundColor: theme.color.card,
+      backgroundColor: theme.color.markdownTableBg,
     },
     row: { flexDirection: 'row', alignItems: 'stretch' },
     header: { backgroundColor: theme.color.markdownTableHeader },

@@ -80,7 +80,7 @@ export function UserMessage({
 }: UserMessageProps): React.JSX.Element {
   const styles = useStyles(makeStyles);
   const role = useUserRole();
-  const { userMarkdown } = useUI();
+  const { userMarkdown, chatBackground } = useUI();
   const text = message.parts
     .filter(part => part.type === 'text')
     .map(part => (part.type === 'text' ? part.text : ''))
@@ -119,7 +119,20 @@ export function UserMessage({
           </View>
         ) : null}
 
-        <View style={[styles.bubble, userMarkdown && styles.markdownBubble]}>
+        <View
+          style={[
+            styles.bubble,
+            userMarkdown && styles.markdownBubble,
+            /*
+              铺了自定义对话背景时，用户气泡降到 70% 不透明度：
+              气泡原本是实心块，会把背景整块盖住，一眼看去像「只有我的消息
+              没有背景」。整块降透明度（含文字与附件），保持气泡是一层半透明
+              的玻璃，而不是底半透明、字实心。
+            */
+            chatBackground ? styles.translucentBubble : null,
+          ]}
+          testID="user-message-bubble"
+        >
           {text && userMarkdown ? (
             <Markdown text={text} />
           ) : text ? (
@@ -209,6 +222,8 @@ const makeStyles = (theme: Theme) =>
       paddingHorizontal: 13,
       paddingVertical: theme.space.sm,
     },
+    /** 有自定义对话背景时的气泡透明度（需求值 70%）。 */
+    translucentBubble: { opacity: 0.7 },
     time: {
       marginTop: theme.space.xxs + 1,
       ...theme.typography.caption,
