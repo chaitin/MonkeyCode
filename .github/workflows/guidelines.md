@@ -7,7 +7,7 @@ desktop 在两项 Electron 冒烟前先跑 desktop-session.mjs：macOS 无 GUI �
 
 成员清单：
 
-- `build.yml`：PR 与 main 推送的 self-hosted 测试包构建；fork PR 跳过。Android 生成临时调试签名的 ARM64 prod/release APK，iOS 在 `[self-hosted, macOS, ARM64]` 上构建 Release archive（有签名材料才导出 IPA），鸿蒙镜像构建桌面/手机 HAP 与双端 unsigned .app，desktop job 在现代四目标（mac-arm64、mac-x64、win-x64、linux-x64）与 win7-x64 上出桌面安装包。WebDAV 必须配置，凭据只给上传步骤；目录按 `builds/pr-<number>|main|tag/<tag>/<run_id>-<attempt>/<version>/<platform>/<arch>/` 隔离，不覆盖 tag 发行。
+- `build.yml`：PR 与 main 推送的 self-hosted 测试包构建；fork PR 跳过。Android 生成临时调试签名的 ARM64 prod/release APK，iOS 在 `[self-hosted, macOS, ARM64]` 上构建 Release archive（有签名材料才导出 IPA），鸿蒙镜像构建桌面/手机 HAP 与双端 unsigned .app，desktop job 在现代四目标（mac-arm64、mac-x64、win-x64、linux-x64）与 win7-x64 上出桌面安装包。WebDAV 必须配置，凭据只给上传步骤；目录按 `builds/pr-<number>|main|tag/<tag>/<version>/<platform>/<arch>/` 存放，同一 PR / 分支 / tag 只留最新一份，重跑直接覆盖（不再按 run 分目录），也不覆盖 desktop.yml 的发行目录。
 
 build.yml 也接受 `v*` tag：只有 tag 构建才把签名凭据交给脚本，PR/main 一律出未签名包（Android 用临时调试签名，产物名带 `-ci`；tag 上用正式密钥库时去掉该后缀）。Android 的正式签名走 `ANDROID_KEYSTORE_BASE64` / `ANDROID_KEYSTORE_PASSWORD` / `ANDROID_KEY_ALIAS` / `ANDROID_KEY_PASSWORD` 四个 Secret，解码到 `$RUNNER_TEMP` 后经 `-Pandroid.injected.signing.*` 交给 AGP；缺任一项时 tag 构建退回临时调试签名并打 warning。判定写在步骤内（`github.ref_type == 'tag'`）而不是 job 级 `if`，因为同一套 job 两种构建都要跑；非 tag 时凭据表达式取空串，等同于未配置。WebDAV 目录相应分成 `builds/tag/<tag>/`、`builds/pr-<n>/`、`builds/main/`，不覆盖桌面发行目录。
 

@@ -194,7 +194,7 @@ signature/
 | --- | --- |
 | `ARTIFACTS_WEBDAV` | WebDAV 根地址；为空则回退 `actions/upload-artifact` |
 | `ARTIFACTS_WEBDAV_INSECURE` | `1` 时跳过 WebDAV 的 TLS 校验；工作流默认注入 `1`（内网自签），本地未设置时按严格校验 |
-| `ARTIFACTS_WEBDAV_PREFIX` | 目录前缀，工作流自动生成：`builds/pr-<n>/`、`builds/main/`、`builds/tag/<tag>/` |
+| `ARTIFACTS_WEBDAV_PREFIX` | 目录前缀，工作流自动生成：`builds/pr-<n>/`、`builds/main/`、`builds/tag/<tag>/`；同一目标只留最新一份，重跑覆盖 |
 | `MONKEYAI_UPDATE_BASE_URL` | 更新根地址，写进应用与更新索引 |
 | `MONKEYAI_RUNTIME_PUBLIC_KEY` | Ed25519 公钥，随包内嵌，用于验证 runtime 发行包 |
 | `MONKEYAI_RUNTIME_SIGNING_KEY` | 对应私钥，仅 runtime 发行任务使用 |

@@ -108,13 +108,25 @@ test('工作流仅 PR/main/tag、自托管构建，fork 不执行，签名凭据
       : new RegExp(`--os ${platform} --arch arm64`)
     assert.match(uploads[0].run, osPattern)
     assert.match(uploads[0].run, /webdavConfiguration\(\)/)
-    assert.match(uploads[0].env.ARTIFACTS_WEBDAV_PREFIX, /builds\/.*pr-.*github.run_id.*github.run_attempt/)
+    // 同一 PR / 分支 / tag 只保留一份最新产物，重跑直接覆盖，不再按 run 分目录。
+    assert.match(uploads[0].env.ARTIFACTS_WEBDAV_PREFIX, /builds\/.*pr-.*github.event.pull_request.number/)
+    assert.doesNotMatch(uploads[0].env.ARTIFACTS_WEBDAV_PREFIX, /github\.run_id|github\.run_attempt/)
     for (const step of job.steps) {
       if (step.uses) assert.match(step.uses, /@[a-f0-9]{40}$/)
       if (step.uses?.startsWith('actions/checkout@')) assert.equal(step.with['persist-credentials'], false)
     }
   }
   const android = workflow.jobs.android
+  // 镜像构建，但 SDK/NDK/CMake 挂宿主机持久目录，避免每次重下 1–2 GB。
+  assert.match(android.container.image, /monkeyai-ci/)
+  assert.ok(android.container.volumes.includes('/opt/android-sdk:/opt/android-sdk'))
+  assert.equal(android.env.ANDROID_HOME, '/opt/android-sdk')
+  assert.equal(android.env.ANDROID_SDK_ROOT, '/opt/android-sdk')
+  assert.equal(android.env.GRADLE_USER_HOME, '/ci-cache/gradle')
+  const sdkDir = android.steps.find(step => step.name === '准备 Android 构建目录')
+  assert.match(sdkDir.run, /for dir in \/opt\/android-sdk \/ci-cache\/gradle/)
+  assert.match(sdkDir.run, /sudo -n install -d -m 0775 "\$dir"/)
+  assert.match(sdkDir.run, /sudo -n chown -R "\$\(id -u\):\$\(id -g\)" "\$dir"/)
   // 预热步骤也会调 ./gradlew，按 assembleRelease 认真正的构建步骤。
   const build = android.steps.find(step => step.run?.includes('assembleRelease'))
   assert.equal(build.env.APP_BUILD_MODE, 'prod')
@@ -138,7 +150,7 @@ test('工作流仅 PR/main/tag、自托管构建，fork 不执行，签名凭据
   const warmup = android.steps.find(step => step.name === '预热 Gradle 发行包')
   assert.ok(android.steps.indexOf(warmup) < android.steps.indexOf(build), '预热步骤应在构建之前')
   assert.match(warmup.run, /for attempt in 1 2 3/)
-  assert.match(warmup.run, /rm -rf "\$HOME\/\.gradle\/wrapper\/dists\/gradle-9\.0\.0-bin"/)
+  assert.match(warmup.run, /rm -rf "\$GRADLE_USER_HOME\/wrapper\/dists\/gradle-9\.0\.0-bin"/)
   assert.match(warmup.run, /::error::Gradle 发行包连续 3 次下载失败/)
   const cleanup = android.steps.find(step => step.name === '清理临时签名')
   assert.equal(cleanup.if, '${{ always() }}')

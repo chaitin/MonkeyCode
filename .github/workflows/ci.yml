@@ -305,6 +305,9 @@ jobs:
           node scripts/runtime-go.mjs --os ohos --arch arm64
 
       - name: Build office preview server
+        env:
+          # 与 build.yml 的 ohos job 同口径：cargo 默认按核数并行会起二十多个 clang++。
+          CARGO_BUILD_JOBS: '8'
         run: node scripts/office-preview-server.mjs --os ohos --arch arm64
 
       # 三个自编 N-API 模块：deviceinfo、fileshare 与 vectorizer；没有可用的官方 OHOS 预编译产物。

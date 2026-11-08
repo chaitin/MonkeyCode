@@ -32,12 +32,38 @@ jobs:
     if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: [self-hosted, linux, x64]
     timeout-minutes: 90
+    container:
+      # 与 ci.yml 的 Linux job 同一个镜像；JDK 由 setup-java 装进 toolcache，Node 镜像自带。
+      image: ghcr.io/chaitin/monkeyai-ci:latest
+      options: --init
+      volumes:
+        # SDK/NDK/CMake 全在 $ANDROID_HOME 下面，挂宿主机持久目录，首次为空时由 setup-android 下载。
+        - /opt/android-sdk:/opt/android-sdk
+        - /opt/monkeyai-ci-cache:/ci-cache
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
     env:
       ANDROID_CI_KEYSTORE: monkeyai-android-${{ github.run_id }}-${{ github.run_attempt }}.keystore
+      ANDROID_HOME: /opt/android-sdk
+      ANDROID_SDK_ROOT: /opt/android-sdk
+      # 容器每次重建，~/.gradle 不保留；指到持久目录，发行包与依赖只下一次。
+      GRADLE_USER_HOME: /ci-cache/gradle
     defaults:
       run:
         shell: bash
     steps:
+      # 宿主机目录不存在时 Docker 会建一个 root 所有的空目录，容器用户写不进去；
+      # 镜像带免密 sudo（ci.yml 也是这么处理 /ci-cache 的）。
+      - name: 准备 Android 构建目录
+        run: |
+          for dir in /opt/android-sdk /ci-cache/gradle; do
+            sudo -n install -d -m 0775 "$dir"
+            if [ ! -w "$dir" ]; then
+              sudo -n chown -R "$(id -u):$(id -g)" "$dir"
+            fi
+          done
+
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
@@ -128,7 +154,7 @@ jobs:
               exit 0
             fi
             echo "::warning::Gradle 发行包下载或校验失败（第 $attempt 次），清理缓存后重试"
-            rm -rf "$HOME/.gradle/wrapper/dists/gradle-9.0.0-bin"
+            rm -rf "$GRADLE_USER_HOME/wrapper/dists/gradle-9.0.0-bin"
           done
           echo "::error::Gradle 发行包连续 3 次下载失败"
           exit 1
@@ -152,7 +178,7 @@ jobs:
         env:
           ARTIFACTS_WEBDAV: ${{ secrets.ARTIFACTS_WEBDAV || vars.ARTIFACTS_WEBDAV }}
           ARTIFACTS_WEBDAV_INSECURE: ${{ secrets.ARTIFACTS_WEBDAV_INSECURE || vars.ARTIFACTS_WEBDAV_INSECURE || '1' }}
-          ARTIFACTS_WEBDAV_PREFIX: builds/${{ github.ref_type == 'tag' && format('tag/{0}', github.ref_name) || (github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || 'main') }}/${{ github.run_id }}-${{ github.run_attempt }}
+          ARTIFACTS_WEBDAV_PREFIX: builds/${{ github.ref_type == 'tag' && format('tag/{0}', github.ref_name) || (github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || 'main') }}
         run: |
           node --input-type=module -e "import { webdavConfiguration } from './scripts/artifact-webdav.mjs'; webdavConfiguration();"
           node scripts/artifact-webdav.mjs --os android --arch arm64
@@ -338,7 +364,7 @@ jobs:
         env:
           ARTIFACTS_WEBDAV: ${{ secrets.ARTIFACTS_WEBDAV || vars.ARTIFACTS_WEBDAV }}
           ARTIFACTS_WEBDAV_INSECURE: ${{ secrets.ARTIFACTS_WEBDAV_INSECURE || vars.ARTIFACTS_WEBDAV_INSECURE || '1' }}
-          ARTIFACTS_WEBDAV_PREFIX: builds/${{ github.ref_type == 'tag' && format('tag/{0}', github.ref_name) || (github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || 'main') }}/${{ github.run_id }}-${{ github.run_attempt }}
+          ARTIFACTS_WEBDAV_PREFIX: builds/${{ github.ref_type == 'tag' && format('tag/{0}', github.ref_name) || (github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || 'main') }}
         run: |
           node --input-type=module -e "import { webdavConfiguration } from './scripts/artifact-webdav.mjs'; webdavConfiguration();"
           node scripts/artifact-webdav.mjs --os ios --arch arm64
@@ -400,6 +426,10 @@ jobs:
           node scripts/runtime-go.mjs --os ohos --arch arm64
 
       - name: 构建 Office 服务及原生模块
+        env:
+          # cargo 默认按核数并行，容器里会同时起二十多个 BiSheng clang++，把内存和 CPU 挤爆；
+          # 压到 8 个。对 office-preview-server 与 vectorizer 的 cargo build 都生效。
+          CARGO_BUILD_JOBS: '8'
         run: |
           node scripts/office-preview-server.mjs --os ohos --arch arm64
           node scripts/ohos-native-node-bin.mjs
@@ -443,7 +473,7 @@ jobs:
         env:
           ARTIFACTS_WEBDAV: ${{ secrets.ARTIFACTS_WEBDAV || vars.ARTIFACTS_WEBDAV }}
           ARTIFACTS_WEBDAV_INSECURE: ${{ secrets.ARTIFACTS_WEBDAV_INSECURE || vars.ARTIFACTS_WEBDAV_INSECURE || '1' }}
-          ARTIFACTS_WEBDAV_PREFIX: builds/${{ github.ref_type == 'tag' && format('tag/{0}', github.ref_name) || (github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || 'main') }}/${{ github.run_id }}-${{ github.run_attempt }}
+          ARTIFACTS_WEBDAV_PREFIX: builds/${{ github.ref_type == 'tag' && format('tag/{0}', github.ref_name) || (github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || 'main') }}
         run: |
           node --input-type=module -e "import { webdavConfiguration } from './scripts/artifact-webdav.mjs'; webdavConfiguration();"
           node scripts/artifact-webdav.mjs --os ohos --arch arm64
@@ -620,7 +650,7 @@ jobs:
         env:
           ARTIFACTS_WEBDAV: ${{ secrets.ARTIFACTS_WEBDAV || vars.ARTIFACTS_WEBDAV }}
           ARTIFACTS_WEBDAV_INSECURE: ${{ secrets.ARTIFACTS_WEBDAV_INSECURE || vars.ARTIFACTS_WEBDAV_INSECURE || '1' }}
-          ARTIFACTS_WEBDAV_PREFIX: builds/${{ github.ref_type == 'tag' && format('tag/{0}', github.ref_name) || (github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || 'main') }}/${{ github.run_id }}-${{ github.run_attempt }}
+          ARTIFACTS_WEBDAV_PREFIX: builds/${{ github.ref_type == 'tag' && format('tag/{0}', github.ref_name) || (github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || 'main') }}
         run: |
           node --input-type=module -e "import { webdavConfiguration } from './scripts/artifact-webdav.mjs'; webdavConfiguration();"
           node scripts/artifact-webdav.mjs --os ${{ matrix.platform }} --arch ${{ matrix.arch }} ${{ matrix.flavor == 'win7' && '--win7' || '' }}
