@@ -665,6 +665,9 @@ export function ChatScreen({
       }
       // 发送是一档中等力度：与长按同一档，区别于切页的轻反馈
       haptic('medium');
+      // prompt 要等整轮结束才返回；输入交互必须在发送时结束，不能迟到后收掉别页键盘。
+      Keyboard.dismiss();
+      setAnswered(null);
       await send(
         text,
         ready.map(entry => ({
@@ -672,16 +675,9 @@ export function ChatScreen({
           name: entry.name,
         })),
       );
-      setAttachments([]);
-      // 用户开始下一轮，上一轮的回执该收起来了
-      setAnswered(null);
-      /*
-        发完就收起键盘。
-
-        不收起的话输入框会一直顶着交互卡片，剩下的选项要滚才能看全；
-        而且这一轮的回复马上开始流式输出，用户此刻想看的是内容不是键盘。
-      */
-      Keyboard.dismiss();
+      // 延迟完成只清理本次已发送的附件，不清掉随后添加的内容。
+      const sentKeys = new Set(ready.map(item => item.key));
+      setAttachments(current => current.filter(item => !sentKeys.has(item.key)));
     },
     [
       attachments,

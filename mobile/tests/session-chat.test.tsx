@@ -723,6 +723,33 @@ describe('先渲染缓存，再从缓存位置往后加载', () => {
 });
 
 describe('ChatScreen', () => {
+  it('发送立即收键盘，整轮延迟结束时不再影响后续输入', async () => {
+    const rendered = await renderChat();
+    let finish!: (value: unknown) => void;
+    (fake.client.request as jest.Mock).mockImplementation((method: string) =>
+      method === 'session/prompt'
+        ? new Promise(resolve => { finish = resolve; })
+        : Promise.resolve({}),
+    );
+    const dismiss = jest.spyOn(Keyboard, 'dismiss').mockImplementation(() => {});
+    try {
+      let sending!: Promise<void>;
+      await ReactTestRenderer.act(async () => {
+        sending = rendered.root.findByType(Composer).props.onSend('测试及时收键盘');
+        await flush();
+      });
+      expect(dismiss).toHaveBeenCalledTimes(1);
+      dismiss.mockClear();
+      await ReactTestRenderer.act(async () => {
+        finish({ stopReason: 'end_turn' });
+        await sending;
+      });
+      expect(dismiss).not.toHaveBeenCalled();
+    } finally {
+      dismiss.mockRestore();
+    }
+  });
+
   it.each(['completed', 'legacy', 'output', 'turn_end', 'idle'])(
     '精简状态在 %s 后消失，只有进行中显示临时文案',
     async ending => {

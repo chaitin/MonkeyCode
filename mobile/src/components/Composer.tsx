@@ -5,8 +5,8 @@
  * [PROTOCOL]: 槽位为空时不占位；发送键在空白、断开、上传中三种情况禁用。
  */
 
-import React, { useCallback, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import React, { useCallback, useRef, useState } from 'react';
+import { StyleSheet, View, type TextInput } from 'react-native';
 import {
   AppInput,
   AppButton,
@@ -77,6 +77,7 @@ export function Composer({
   const styles = useStyles(makeStyles);
   const [text, setText] = useScopedState(scopeKey, '');
   const [focused, setFocused] = useState(false);
+  const input = useRef<TextInput>(null);
   const expanded = focused;
   const trimmed = text.trim();
   /*
@@ -99,6 +100,8 @@ export function Composer({
   const submit = useCallback(() => {
     if (!canSend && !canQueue) return;
     setText('');
+    input.current?.blur();
+    setFocused(false);
     // 不 await：服务端整轮结束才返回，界面靠通知渲染
     Promise.resolve(onSend(trimmed)).catch(() => undefined);
   }, [canQueue, canSend, onSend, trimmed, setText]);
@@ -121,6 +124,7 @@ export function Composer({
             </ComposerReveal>
 
             <AppInput
+              ref={input}
               value={text}
               onChangeText={setText}
               editable={!disabled}
