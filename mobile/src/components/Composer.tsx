@@ -316,7 +316,6 @@ export function Composer({
 
 const makeStyles = (theme: Theme) =>
   StyleSheet.create({
-    hidden: { display: 'none' },
     /*
       浮动输入区：整块离屏幕左右与底部都留出空白，不再通栏贴底。
 
