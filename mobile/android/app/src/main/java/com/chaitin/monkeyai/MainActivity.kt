@@ -3,6 +3,8 @@ package com.chaitin.monkeyai
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.view.MotionEvent
+import android.view.ViewConfiguration
 import androidx.core.view.WindowCompat
 import com.facebook.react.ReactActivity
 import com.facebook.react.ReactActivityDelegate
@@ -10,6 +12,15 @@ import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint.fabricEnable
 import com.facebook.react.defaults.DefaultReactActivityDelegate
 
 class MainActivity : ReactActivity() {
+  private val horizontalDragGuard by lazy {
+    HorizontalDragLongPressGuard(ViewConfiguration.get(this).scaledTouchSlop.toFloat())
+  }
+
+  override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+    horizontalDragGuard.observe(window.decorView, event)
+    return super.dispatchTouchEvent(event)
+  }
+
   // screens 原生 Fragment 不从旧 Activity 状态恢复，避免重建后引用旧 React 树。
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(null)
