@@ -101,6 +101,7 @@ import {
 import { errorTextOf } from '../lib/error-text';
 import { relativeFromMs } from '../lib/time';
 import { haptic } from '../lib/haptics';
+import { scheduleScrollFrame } from '../lib/scroll-frame';
 import { fileTransferSupported } from '../native/file-transfer';
 import { toModelOption } from '../api/models';
 import { useChat } from '../store/chat';
@@ -822,6 +823,7 @@ export function ChatScreen({
   const scrollAuditAt = useRef(0);
   const auditScroll = useCallback((source: string, extra = {}) => {
     const geometry = scrollGeometry.current;
+    if (!__DEV__) return;
     console.info('[ChatScrollAudit]', JSON.stringify({
       at: Date.now(), source, ...geometry,
       distance: geometry.contentHeight - geometry.viewportHeight - geometry.offset,
@@ -850,10 +852,8 @@ export function ChatScreen({
 
   const scrollToBottom = useCallback((animated: boolean, source = 'unspecified') => {
     auditScroll('request', { sourceOfRequest: source, animated });
-    if (scrollFrame.current !== null) cancelAnimationFrame(scrollFrame.current);
     // Coalesce geometry changes; native measurements include padding and the animated footer.
-    scrollFrame.current = requestAnimationFrame(() => {
-      scrollFrame.current = null;
+    scheduleScrollFrame(scrollFrame, () => {
       if (!stickToBottom.current) return;
       const { contentHeight, viewportHeight } = scrollGeometry.current;
       auditScroll('command', { sourceOfRequest: source, animated });
@@ -913,7 +913,7 @@ export function ChatScreen({
       return;
     }
     if (initial || stickToBottom.current) {
-      scrollToBottom(!initial, 'messages');
+      scrollToBottom(false, 'messages');
     }
   }, [messages, scrollToBottom]);
 
