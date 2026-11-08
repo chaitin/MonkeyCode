@@ -43,7 +43,10 @@ type ApprovalDeps struct {
 	InteractionHTTP   func(Client) bool
 	RespondPermission func(context.Context, string, bool, bool) error
 	RespondQuestion   func(context.Context, string, []json.RawMessage, bool, bool) error
-	Log               func(string)
+	// PendingChanged 在待决交互增删后调用：列表摘要要跟着变，否则别的端看不到
+	// 「等你确认」出现和消失。调用时不得持有任何队列或管理器锁。
+	PendingChanged func(sessionID string)
+	Log            func(string)
 }
 
 type ApprovalQueue struct {
@@ -71,6 +74,35 @@ func (q *ApprovalQueue) Enqueue(sessionID string, entry *Interaction) {
 	}
 	q.mu.Unlock()
 	q.Deliver(sessionID)
+	q.pendingChanged(sessionID)
+}
+
+/*
+PendingKind 返回这条会话最该展示的待回答交互种类，没有则空串。
+
+审批优先于提问：行内只有一个位置，审批通常卡着更危险的下一步。
+列表页靠它标出「等你确认」，不必等客户端打开过这条会话。
+*/
+func (q *ApprovalQueue) PendingKind(sessionID string) string {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	kind := ""
+	for _, entry := range q.pending[sessionID] {
+		if entry.Kind == "permission" {
+			return "permission"
+		}
+		if entry.Kind == "question" {
+			kind = "question"
+		}
+	}
+	return kind
+}
+
+// pendingChanged 在队列增删之后通知观察端刷新摘要；调用方不得持有 q.mu 或 Manager 锁。
+func (q *ApprovalQueue) pendingChanged(sessionID string) {
+	if q.deps.PendingChanged != nil {
+		q.deps.PendingChanged(sessionID)
+	}
 }
 
 // Deliver 包含后来打开会话的控制端；不会重新分配已有投递的所有权。
@@ -152,6 +184,7 @@ func (q *ApprovalQueue) Cancel(sessionID, requestID string) *Interaction {
 	for _, delivery := range deliveries {
 		delivery.cancel()
 	}
+	q.pendingChanged(sessionID)
 	return entry
 }
 
@@ -172,6 +205,11 @@ func (q *ApprovalQueue) Clear(sessionID string) {
 	for _, delivery := range deliveries {
 		delivery.cancel()
 	}
+	/*
+	  这里不调 pendingChanged：Clear 的唯一调用方是引擎退出，那条路径正持有
+	  Manager 锁，再进去会死锁。它紧接着会 writeState/finishTurn，摘要照样会
+	  带着新的（空的）待决状态广播出去。
+	*/
 }
 
 // Retarget 释放断线投递并补发给当前观察者，不把断线当作拒绝。
@@ -281,6 +319,8 @@ func (q *ApprovalQueue) answer(ctx context.Context, sessionID, requestID, versio
 		}
 	}
 	q.deps.Flush(sessionID)
+	// 队列里已经没有这条了，摘要要立刻反映「不再等你确认」。
+	q.pendingChanged(sessionID)
 	// Answer 的 context 属于已受理任务，dispatch 不传连接 context。
 	err = q.respond(ctx, entry.Kind, requestID, normalized)
 	state := "resolved"
@@ -462,4 +502,5 @@ func (q *ApprovalQueue) Drain(ctx context.Context, sessionID string) {
 		}
 		_, _ = q.answer(ctx, sessionID, entry.RequestID, entry.Version, uuid.NewString(), response, nil, false)
 	}
+	q.pendingChanged(sessionID)
 }

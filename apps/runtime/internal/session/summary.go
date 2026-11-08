@@ -12,6 +12,17 @@ func readAtValue(at string) any {
 	return at
 }
 
+// pendingInteractionValue 把待决交互折成摘要里的单个字段。
+//
+// 列表只需要「有没有、是审批还是提问」，正文仍按引用单独读：
+// 摘要在没有打开会话的端也会收到，塞进整份审批正文既浪费也不安全。
+func pendingInteractionValue(kind string) any {
+	if kind == "" {
+		return nil
+	}
+	return kind
+}
+
 func (m *Manager) notifySummary(s *LiveSession, source map[string]any) {
 	info := s.stored
 	state := map[string]any{
@@ -21,6 +32,8 @@ func (m *Manager) notifySummary(s *LiveSession, source map[string]any) {
 		"expertId": info.ExpertID, "configurationRevision": info.ConfigurationRevision,
 		// 已读时刻随摘要广播：打开着这条会话的窗口也要知道别处已经看过了。
 		"readAt": readAtValue(info.ReadAt),
+		// 等你确认：没有它，没打开过这条会话的端就只能靠"碰巧有 watcher"才知道。
+		"pendingInteraction": pendingInteractionValue(m.PendingKind(info.ID)),
 	}
 	if info.Title != nil {
 		state["title"] = *info.Title

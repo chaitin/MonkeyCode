@@ -98,7 +98,8 @@ func NewManager(deps Deps) *Manager {
 		RespondQuestion: func(ctx context.Context, requestID string, answers []json.RawMessage, cancelled, invalidated bool) error {
 			return deps.Engine.RespondQuestion(ctx, requestID, answers, cancelled, invalidated)
 		},
-		Log: deps.Log,
+		PendingChanged: m.notifyPendingChange,
+		Log:            deps.Log,
 	})
 	m.resources = newResources(resourcesDeps{
 		engine:     deps.Engine,
@@ -262,6 +263,67 @@ func (m *Manager) Touch(id string, client Client) {
 func (m *Manager) watch(s *LiveSession, client Client) {
 	m.deps.Clients.Watch(s.stored.ID, client)
 	m.approvals.Deliver(s.stored.ID)
+}
+
+/*
+Subscribe 只登记观察者，不激活会话。
+
+列表页要知道「哪条任务在等我确认」，而审批只投给观察者；用 session/load
+订阅的代价是 ensureActive 会把引擎会话拉起来、重新排队资源，对一个只是
+想在侧栏标个点的动作太重。这里只 watch，顺手把已经挂着的待决补发一次。
+*/
+func (m *Manager) Subscribe(id string, client Client) error {
+	if err := m.deps.Store.Prepare(id); err != nil {
+		return err
+	}
+	if err := m.requireSession(id); err != nil {
+		return err
+	}
+	m.deps.Clients.Watch(id, client)
+	m.approvals.Deliver(id)
+	return nil
+}
+
+func (m *Manager) requireSession(id string) error {
+	info, err := m.deps.Store.Get(id)
+	if err != nil {
+		return err
+	}
+	if info == nil {
+		return jsonrpc.ResourceNotFound(id)
+	}
+	return nil
+}
+
+/*
+PendingKind 是列表摘要里的「等你确认」标记。
+
+空串表示没有待回答的交互。审批优先于提问：摘要里只有一个字段，
+审批通常卡着更危险的那一步。
+*/
+func (m *Manager) PendingKind(id string) string {
+	// 只有审批队列存在时才有待决交互；测试与早期初始化会构造没有它的 Manager。
+	if m.approvals == nil {
+		return ""
+	}
+	return m.approvals.PendingKind(id)
+}
+
+/*
+notifyPendingChange 把待决状态的变化推给所有端。
+
+只能发摘要字段，不能发请求本身：审批请求要求每个观察者应答，
+而这里的目标是"让没在看的人知道有事"。真正要作答的端会在
+watch 之后由 Deliver 收到完整请求。
+*/
+func (m *Manager) notifyPendingChange(sessionID string) {
+	m.mu.Lock()
+	s := m.sessions[sessionID]
+	m.mu.Unlock()
+	if s == nil {
+		return
+	}
+	m.notifySummary(s, nil)
 }
 
 // must 找会话（必要时从磁盘恢复到内存）；锁内。

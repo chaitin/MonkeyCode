@@ -168,6 +168,9 @@ var methodFields = map[string][]fieldRule{
 	"_monkeyai/session/compact": {
 		{Key: "sessionId", Type: "string"},
 	},
+	"_monkeyai/session/subscribe": {
+		{Key: "sessionId", Type: "string"},
+	},
 	"_monkeyai/session/flags": {
 		{Key: "sessionId", Type: "string"},
 		{Key: "pinned", Type: "boolean", Optional: true},

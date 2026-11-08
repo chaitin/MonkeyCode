@@ -205,6 +205,22 @@ func (a *App) registerACP() {
 }
 
 func (a *App) registerSessionWrites() {
+	/*
+		只订阅会话更新，不激活它。
+
+		列表页要给所有运行中的任务登记观察者，才能收到审批投递；而 session/load
+		会顺带把引擎会话拉起来、重排资源，代价远超"在侧栏标个点"。这里只登记。
+	*/
+	a.withParams("_monkeyai/session/subscribe", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
+		id, err := p.requireString("sessionId")
+		if err != nil {
+			return nil, err
+		}
+		if err := a.sessions.Subscribe(id, conn); err != nil {
+			return nil, err
+		}
+		return map[string]any{"sessionId": id, "pendingInteraction": a.sessions.PendingKind(id)}, nil
+	})
 	a.withParams("_monkeyai/session/goal", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		raw, err := json.Marshal(p)
 		if err != nil {
