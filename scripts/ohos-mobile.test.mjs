@@ -16,6 +16,11 @@ function fixture(t) {
   writeFileSync(join(root, 'apps/desktop/package.json'), JSON.stringify({ version: '26.1031.1' }))
   writeFileSync(join(root, 'mobile/package.json'), JSON.stringify({ version: '1.0.0' }))
   for (const dir of ['harmony', 'mobile/harmony']) writeFileSync(join(root, dir, 'AppScope/app.json5'), '{"versionName":"1.0.0","versionCode":1}')
+  // 发版同步会一并写 ohpm 清单；缺一份就报错，夹具要和真实工程同构。
+  for (const file of ['harmony/oh-package.json5', 'harmony/electron/oh-package.json5', 'mobile/harmony/oh-package.json5', 'mobile/harmony/entry/oh-package.json5']) {
+    mkdirSync(join(root, file, '..'), { recursive: true })
+    writeFileSync(join(root, file), '{\n  "name": "fixture",\n  "version": "1.0.0",\n}\n')
+  }
   return root
 }
 

@@ -24,6 +24,11 @@ function fixture(t) {
   }
   writeFileSync(join(desktop, 'package.json'), JSON.stringify({ name: 'fixture-desktop', version: '26.1029.2', scripts: { build: 'node build.mjs' } }))
   writeFileSync(join(root, 'harmony/AppScope/app.json5'), JSON.stringify({ app: { bundleName: 'fixture.app', versionName: '0.0.0', versionCode: 1 } }))
+  // 桌面壳的 applyVersion 会同步 ohpm 清单；缺一份就报错，所以夹具要和真实工程同构。
+  for (const file of ['harmony/oh-package.json5', 'harmony/electron/oh-package.json5']) {
+    mkdirSync(join(root, file, '..'), { recursive: true })
+    writeFileSync(join(root, file), '{\n  "name": "fixture",\n  "version": "1.0.0",\n}\n')
+  }
   writeFileSync(join(desktop, 'out/main/old.js'), 'compiled without a public key')
   writeFileSync(join(desktop, 'build.mjs'), `
     import { mkdirSync, writeFileSync } from 'node:fs';
