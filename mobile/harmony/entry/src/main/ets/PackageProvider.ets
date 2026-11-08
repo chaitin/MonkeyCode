@@ -57,6 +57,7 @@ import NativeNavigationPackage from './navigation/NativeNavigationPackage';
   相机不是配对的前置条件，模块不可用时 JS 会退到系统相机深链或粘贴链接。
 */
 import MonkeyQrScannerPackage from './qrscanner/MonkeyQrScannerPackage';
+import MonkeyHoldingHandPackage from './holdinghand/MonkeyHoldingHandPackage';
 
 export function getRNOHPackages(ctx: RNPackageContext): RNOHPackage[] {
   return [
@@ -71,5 +72,6 @@ export function getRNOHPackages(ctx: RNPackageContext): RNOHPackage[] {
     new MonkeySystemBarsPackage(ctx),
     new NativeNavigationPackage(ctx),
     new MonkeyQrScannerPackage(ctx),
+    new MonkeyHoldingHandPackage(ctx),
   ];
 }

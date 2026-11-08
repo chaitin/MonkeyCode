@@ -125,9 +125,20 @@ class MonkeyNativeNavigationTurboModule : public ArkTSTurboModule {
   }
 };
 
+class MonkeyHoldingHandTurboModule : public ArkTSTurboModule {
+ public:
+  MonkeyHoldingHandTurboModule(const ArkTSTurboModule::Context ctx, const std::string name)
+      : ArkTSTurboModule(ctx, name) {
+    methodMap_ = { ARK_METHOD_METADATA(start, 0), ARK_METHOD_METADATA(stop, 0) };
+  }
+};
+
 class MonkeyTurboModuleFactoryDelegate : public TurboModuleFactoryDelegate {
  public:
   SharedTurboModule createTurboModule(Context ctx, const std::string& name) const override {
+    if (name == "MonkeyHoldingHand") {
+      return std::make_shared<MonkeyHoldingHandTurboModule>(ctx, name);
+    }
     if (name == "MonkeyNativeNavigation") {
       return std::make_shared<MonkeyNativeNavigationTurboModule>(ctx, name);
     }

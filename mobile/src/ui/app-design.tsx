@@ -38,6 +38,7 @@ import { useStyles, useTheme } from './ThemeProvider';
 import type { Theme } from './theme';
 import { DrawerPanBoundary } from '../components/ConversationDrawer';
 import { HapticPressable } from './HapticPressable';
+import { holdingHandAlignment, useHoldingHand } from '../lib/holding-hand';
 
 export {
   SettingsScope as AppUIScope,
@@ -136,9 +137,31 @@ export function ComposerBackdropFrame({ style, ...props }: ViewProps) {
 }
 
 /** Shared gutters only; animating this ancestor would move the pinned surface twice. */
-export function ComposerFrame({ style, ...props }: ViewProps) {
+export function ComposerFrame({
+  style,
+  onLayout,
+  followHoldingHand = false,
+  ...props
+}: ViewProps & { followHoldingHand?: boolean }) {
   const styles = useStyles(makeStyles);
-  return <View {...props} style={[style, styles.frame]} />;
+  const [width, setWidth] = useState(0);
+  const hand = useHoldingHand(
+    followHoldingHand && width - COMPOSER_SIDE_INSET * 2 > COMPOSER_MAX_WIDTH,
+  );
+  return (
+    <View
+      {...props}
+      onLayout={event => {
+        setWidth(event.nativeEvent.layout.width);
+        onLayout?.(event);
+      }}
+      style={[
+        style,
+        styles.frame,
+        followHoldingHand && { alignItems: holdingHandAlignment(hand) },
+      ]}
+    />
+  );
 }
 
 type ComposerSurfaceProps = Omit<ViewProps, 'children'> & {
@@ -290,82 +313,99 @@ export function useComposerBottomInset(): number {
   return Platform.OS === 'ios' ? Math.max(0, inset - 12) : inset;
 }
 
-export const AppInput = React.forwardRef<TextInput, TextInputProps>(function AppInputRender(
-  { onFocus, onBlur, onChangeText, style, ...props },
-  ref,
-) {
-  const input = useRef<TextInput>(null);
-  const [uncontrolledValue, setUncontrolledValue] = useState(props.defaultValue ?? '');
-  const value = props.value ?? uncontrolledValue;
-  const setInputRef = useCallback((node: TextInput | null) => {
-    input.current = node;
-    if (typeof ref === 'function') ref(node);
-    else if (ref) ref.current = node;
-  }, [ref]);
-  const { fontScale } = useWindowDimensions();
-  const theme = useTheme();
-  const expandedMinHeight =
-    3 * theme.typography.input.lineHeight * (fontScale || 1) +
-    theme.space.xs +
-    theme.space.sm;
-  const setFocused = useContext(ComposerFocusContext);
-  const compact = useComposerCompact();
-  const styles = useStyles(makeStyles);
-  return (
-    <View style={styles.inputShell}>
-    <SettingsInput
-      {...props}
-      ref={setInputRef}
-      embedded
-      accessibilityElementsHidden={compact || props.accessibilityElementsHidden}
-      importantForAccessibility={compact ? 'no-hide-descendants' : props.importantForAccessibility}
-      textAlignVertical={compact ? 'center' : props.textAlignVertical}
-      style={[
-        style,
-        !compact && {
-          minHeight: expandedMinHeight,
-          maxHeight: Math.max(120 * theme.scale, expandedMinHeight),
-        },
-        compact && styles.compactInput,
-        compact && styles.compactNativeInput,
-      ]}
-      onChangeText={text => {
-        if (props.value === undefined) setUncontrolledValue(text);
-        onChangeText?.(text);
-      }}
-      onFocus={event => {
-        setFocused?.(true);
-        onFocus?.(event);
-      }}
-      onBlur={event => {
-        setFocused?.(false);
-        onBlur?.(event);
-      }}
-    />
-    {compact ? (
-      <HapticPressable
-        testID={props.testID ? `${props.testID}-preview` : undefined}
-        accessibilityRole="button"
-        accessibilityLabel={value || props.placeholder || '描述任务'}
-        accessibilityHint="展开输入区，编辑完整内容"
-        accessibilityState={{ disabled: props.editable === false }}
-        disabled={props.editable === false}
-        onPress={() => input.current?.focus()}
-        style={[styles.compactPreview, { opacity: StyleSheet.flatten(style)?.opacity }]}
-      >
-        <Text
-          testID={props.testID ? `${props.testID}-preview-text` : undefined}
-          numberOfLines={1}
-          ellipsizeMode="tail"
-          style={[styles.compactPreviewText, !value && styles.placeholderText]}
-        >
-          {value ? value.replace(/[\r\n]+/g, ' ') : props.placeholder}
-        </Text>
-      </HapticPressable>
-    ) : null}
-    </View>
-  );
-});
+export const AppInput = React.forwardRef<TextInput, TextInputProps>(
+  function AppInputRender(
+    { onFocus, onBlur, onChangeText, style, ...props },
+    ref,
+  ) {
+    const input = useRef<TextInput>(null);
+    const [uncontrolledValue, setUncontrolledValue] = useState(
+      props.defaultValue ?? '',
+    );
+    const value = props.value ?? uncontrolledValue;
+    const setInputRef = useCallback(
+      (node: TextInput | null) => {
+        input.current = node;
+        if (typeof ref === 'function') ref(node);
+        else if (ref) ref.current = node;
+      },
+      [ref],
+    );
+    const { fontScale } = useWindowDimensions();
+    const theme = useTheme();
+    const expandedMinHeight =
+      3 * theme.typography.input.lineHeight * (fontScale || 1) +
+      theme.space.xs +
+      theme.space.sm;
+    const setFocused = useContext(ComposerFocusContext);
+    const compact = useComposerCompact();
+    const styles = useStyles(makeStyles);
+    return (
+      <View style={styles.inputShell}>
+        <SettingsInput
+          {...props}
+          ref={setInputRef}
+          embedded
+          accessibilityElementsHidden={
+            compact || props.accessibilityElementsHidden
+          }
+          importantForAccessibility={
+            compact ? 'no-hide-descendants' : props.importantForAccessibility
+          }
+          textAlignVertical={compact ? 'center' : props.textAlignVertical}
+          style={[
+            style,
+            !compact && {
+              minHeight: expandedMinHeight,
+              maxHeight: Math.max(120 * theme.scale, expandedMinHeight),
+            },
+            compact && styles.compactInput,
+            compact && styles.compactNativeInput,
+          ]}
+          onChangeText={text => {
+            if (props.value === undefined) setUncontrolledValue(text);
+            onChangeText?.(text);
+          }}
+          onFocus={event => {
+            setFocused?.(true);
+            onFocus?.(event);
+          }}
+          onBlur={event => {
+            setFocused?.(false);
+            onBlur?.(event);
+          }}
+        />
+        {compact ? (
+          <HapticPressable
+            testID={props.testID ? `${props.testID}-preview` : undefined}
+            accessibilityRole="button"
+            accessibilityLabel={value || props.placeholder || '描述任务'}
+            accessibilityHint="展开输入区，编辑完整内容"
+            accessibilityState={{ disabled: props.editable === false }}
+            disabled={props.editable === false}
+            onPress={() => input.current?.focus()}
+            style={[
+              styles.compactPreview,
+              { opacity: StyleSheet.flatten(style)?.opacity },
+            ]}
+          >
+            <Text
+              testID={props.testID ? `${props.testID}-preview-text` : undefined}
+              numberOfLines={1}
+              ellipsizeMode="tail"
+              style={[
+                styles.compactPreviewText,
+                !value && styles.placeholderText,
+              ]}
+            >
+              {value ? value.replace(/[\r\n]+/g, ' ') : props.placeholder}
+            </Text>
+          </HapticPressable>
+        ) : null}
+      </View>
+    );
+  },
+);
 
 const makeStyles = (theme: Theme) =>
   StyleSheet.create({
@@ -392,7 +432,10 @@ const makeStyles = (theme: Theme) =>
       right: 44,
       justifyContent: 'center',
     },
-    compactPreviewText: { ...theme.typography.inputSingleLine, color: theme.color.text },
+    compactPreviewText: {
+      ...theme.typography.inputSingleLine,
+      color: theme.color.text,
+    },
     placeholderText: { color: theme.color.textFaint },
     compact: {
       height: 48,

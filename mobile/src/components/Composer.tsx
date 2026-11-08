@@ -104,7 +104,7 @@ export function Composer({
   }, [canQueue, canSend, onSend, trimmed, setText]);
 
   return (
-    <ComposerFrame style={styles.composer} testID="chat-composer">
+    <ComposerFrame followHoldingHand style={styles.composer} testID="chat-composer">
       {/*
         浮动卡片：四周留白、圆角、阴影，不再通栏贴底。
         卡片是最外层可见边界，输入框与工具条都在它内部。
