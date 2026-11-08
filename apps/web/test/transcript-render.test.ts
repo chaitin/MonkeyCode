@@ -19,6 +19,35 @@ import type { QuestionCardProps } from '../src/features/sessions/InteractionCard
 const DWELL_EARLY = 200
 const DWELL_WAIT = 700
 
+/**
+ * 假的滚动容器：已读要求「用户自己滚到底」，所以测试必须能伪造滚动输入。
+ *
+ * 传 true 时把视口摆到最底部并派发一次滚轮 + scroll，模拟用户滚到底；
+ * 传 false 只保留内容更高的状态，对应"程序把视口留在顶部"。
+ */
+function fakeScroller(atBottom = true): HTMLElement {
+  const element = document.createElement('div')
+  const metrics = { scrollHeight: 1000, clientHeight: 400 }
+  Object.defineProperties(element, {
+    scrollHeight: { get: () => metrics.scrollHeight, configurable: true },
+    clientHeight: { get: () => metrics.clientHeight, configurable: true },
+    scrollTop: { value: atBottom ? 600 : 0, writable: true, configurable: true },
+  })
+  return element
+}
+
+/**
+ * 模拟一次用户滚动：先给输入事件，再给 scroll（hook 要求两者相邻）。
+ *
+ * Event 必须取自该元素所属的 window：测试里的元素来自 jsdom，而全局 Event
+ * 是 Node 的，混用会被 dispatchEvent 拒绝（"not of type 'Event'"）。
+ */
+function userScrolls(element: HTMLElement): void {
+  const EventCtor = element.ownerDocument.defaultView!.Event
+  element.dispatchEvent(new EventCtor('wheel'))
+  element.dispatchEvent(new EventCtor('scroll'))
+}
+
 test('standalone compaction records show brief notices and tokens without footers in live and replayed history', async t => {
   const dom = createMarkdownDom()
   const { createRoot } = await import('react-dom/client')
@@ -210,6 +239,7 @@ test('reaching the bottom of a finished turn reports read; a running turn or old
   const { create } = createRequire(import.meta.url)('zustand')
   const reads: string[] = []
   let atBottom = true
+  const scroller = fakeScroller(true)
   const useSessions = create(() => ({
     dismissQuestion: async () => {},
     markRead: (id: string) => { reads.push(id) },
@@ -225,7 +255,7 @@ test('reaching the bottom of a finished turn reports read; a running turn or old
     '@monkeyai/ui/components/spinner': { Spinner: () => null },
     'use-stick-to-bottom': {
       StickToBottom: Object.assign(Passthrough, { Content: Passthrough }),
-      useStickToBottomContext: () => ({ scrollRef: { current: null }, isAtBottom: atBottom }),
+      useStickToBottomContext: () => ({ scrollRef: { current: scroller }, isAtBottom: atBottom }),
     },
     './store': { useSessions },
     '@/entities/tool-call/ToolDetails': { ToolDetails: () => null },
@@ -261,12 +291,18 @@ test('reaching the bottom of a finished turn reports read; a running turn or old
     assert.deepEqual(reads, [], 'running, paged-back and empty turns are not read')
   }
 
-  // 结束 + 停在最新 + 在底部停满：报一次
+  // 程序自动贴底不算：没出现过用户滚动输入时，即使贴近底部也不报
   reads.length = 0
+  await render({ ...emptyView('s', '/w'), status: 'idle' as const, messages })
+  assert.deepEqual(reads, [], 'automatic stick-to-bottom is not a read')
+
+  // 用户自己滚到底 + 这一轮已结束 + 停满：报一次
+  reads.length = 0
+  await React.act(async () => { userScrolls(scroller) })
   await render({ ...emptyView('s', '/w'), status: 'idle' as const, messages })
   assert.deepEqual(reads, ['s'])
 
-  // 同样结束，但用户正在上翻：不算读完
+  // 用户滚上去看历史：即使之前认过底，也不再算读完
   atBottom = false
   reads.length = 0
   await render({ ...emptyView('s', '/w'), status: 'interrupted' as const, messages })
@@ -279,6 +315,7 @@ test('a brief pass through the bottom does not mark the turn read', async t => {
   const { create } = createRequire(import.meta.url)('zustand')
   const reads: string[] = []
   let atBottom = true
+  const scroller = fakeScroller(true)
   const useSessions = create(() => ({
     dismissQuestion: async () => {},
     markRead: (id: string) => { reads.push(id) },
@@ -294,7 +331,7 @@ test('a brief pass through the bottom does not mark the turn read', async t => {
     '@monkeyai/ui/components/spinner': { Spinner: () => null },
     'use-stick-to-bottom': {
       StickToBottom: Object.assign(Passthrough, { Content: Passthrough }),
-      useStickToBottomContext: () => ({ scrollRef: { current: null }, isAtBottom: atBottom }),
+      useStickToBottomContext: () => ({ scrollRef: { current: scroller }, isAtBottom: atBottom }),
     },
     './store': { useSessions },
     '@/entities/tool-call/ToolDetails': { ToolDetails: () => null },
@@ -317,7 +354,8 @@ test('a brief pass through the bottom does not mark the turn read', async t => {
   const render = () => React.act(async () => root.render(React.createElement(TranscriptView, { view, onOpenFile() {} })))
 
   // 短暂路过底部：计时在离开时被清掉，不算读完
-  atBottom = true
+  await render()
+  await React.act(async () => { userScrolls(scroller) })
   await render()
   await React.act(async () => { await new Promise(resolve => setTimeout(resolve, DWELL_EARLY)) })
   atBottom = false
