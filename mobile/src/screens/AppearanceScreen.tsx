@@ -218,9 +218,11 @@ export function AppearanceScreen({ onBack }: AppearanceScreenProps) {
               )
             }
           >
-            <Slider.Track>
-              <Slider.Fill />
+            <Slider.Track style={styles.sliderTrack}>
+              <Slider.Fill style={styles.sliderTrack} />
               <Slider.Thumb
+                style={styles.sliderThumb}
+                styles={{ thumbKnob: styles.sliderTrack }}
                 accessibilityLabel="背景浓度"
                 accessibilityRole="adjustable"
                 accessibilityValue={{
@@ -347,6 +349,8 @@ const makeStyles = (t: Theme) =>
       overflow: 'hidden',
     },
     backgroundControl: { marginTop: t.space.md, gap: t.space.sm },
+    sliderTrack: { borderRadius: t.radius.pill },
+    sliderThumb: { borderRadius: t.radius.pill },
     backgroundLabel: {
       flexDirection: 'row',
       justifyContent: 'space-between',

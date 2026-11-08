@@ -770,6 +770,7 @@ export function SettingsStepSlider({
   const positions = logarithmic
     ? steps.map(stepValue => Math.log2(Math.max(1, stepValue)))
     : steps.map((_, stepIndex) => stepIndex);
+  const sliderTrackStyle = { borderRadius: theme.radius.pill };
   const firstPosition = positions[0] ?? 0;
   const span = Math.max(0.001, (positions[last] ?? 0) - firstPosition);
   const positionAt = (stepIndex: number) =>
@@ -804,9 +805,11 @@ export function SettingsStepSlider({
           onChange(nearest);
         }}
       >
-        <Slider.Track>
-          <Slider.Fill />
+        <Slider.Track style={sliderTrackStyle}>
+          <Slider.Fill style={sliderTrackStyle} />
           <Slider.Thumb
+            style={sliderTrackStyle}
+            styles={{ thumbKnob: sliderTrackStyle }}
             accessibilityRole="adjustable"
             accessibilityLabel={label}
             accessibilityValue={{

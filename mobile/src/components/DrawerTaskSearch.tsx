@@ -175,7 +175,6 @@ const makeStyles = (theme: Theme) =>
       minHeight: 44,
       paddingLeft: 40,
       paddingRight: 44,
-      // HeroUI uses logical padding; Android prioritizes it over left/right.
       paddingStart: 40,
       paddingEnd: 44,
       paddingTop: 0,

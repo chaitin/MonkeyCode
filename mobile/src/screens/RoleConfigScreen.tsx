@@ -26,6 +26,7 @@ import {
   saveRoleConfig,
   type RoleProfile,
 } from '../store/role';
+import { useUI } from '../store/ui';
 import { Icon } from '../ui/Icon';
 import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
@@ -200,6 +201,34 @@ function RoleEditor({
   );
 }
 
+/**
+ * 预览框：像输入框一样无边框、同底色，铺一层用户配置的对话背景（含透明度），
+ * 让这里看到的就是真实对话页的效果。
+ */
+function PreviewFrame({
+  testID,
+  children,
+}: {
+  testID: string;
+  children: React.ReactNode;
+}): React.JSX.Element {
+  const styles = useStyles(makeStyles);
+  const { chatBackground, chatBackgroundOpacity } = useUI();
+  return (
+    <View style={styles.preview} testID={testID}>
+      {chatBackground ? (
+        <Image
+          testID={`${testID}-background`}
+          source={{ uri: chatBackground }}
+          resizeMode="cover"
+          style={[styles.previewImage, { opacity: chatBackgroundOpacity }]}
+        />
+      ) : null}
+      {children}
+    </View>
+  );
+}
+
 export function RoleConfigScreen({
   onBack,
   onDone,
@@ -283,8 +312,7 @@ export function RoleConfigScreen({
           defaultName={DEFAULT_USER_ROLE_NAME}
           onChange={setUser}
         />
-        <View style={styles.preview} testID="role-user-preview">
-          <Text style={styles.previewLabel}>消息预览</Text>
+        <PreviewFrame testID="role-user-preview">
           <View style={styles.userPreview}>
             {userConfigured ? (
               <View style={styles.userWho}>
@@ -302,7 +330,7 @@ export function RoleConfigScreen({
               <Text style={styles.userBubbleText}>这是你发出的消息</Text>
             </View>
           </View>
-        </View>
+        </PreviewFrame>
       </SettingsSection>
       <SettingsSection label="助手形象" padded testID="role-assistant-form">
         <RoleEditor
@@ -311,16 +339,15 @@ export function RoleConfigScreen({
           defaultName={DEFAULT_ROLE_NAME}
           onChange={setAssistant}
         />
-        <View style={styles.preview} testID="role-assistant-preview">
-          <Text style={styles.previewLabel}>消息预览</Text>
-          <View style={styles.assistantPreview}>
+        <PreviewFrame testID="role-assistant-preview">
+          <View style={styles.assistantWho}>
             <RoleAvatar uri={assistant.avatarUri} size={22} brand />
             <Text numberOfLines={1} style={styles.previewName}>
               {assistantPreviewName}
             </Text>
           </View>
           <Text style={styles.assistantMessage}>有什么可以帮你？</Text>
-        </View>
+        </PreviewFrame>
       </SettingsSection>
     </SettingsPage>
   );
@@ -330,16 +357,13 @@ const makeStyles = (theme: Theme) =>
   StyleSheet.create({
     footerActions: { flexDirection: 'row', gap: 12 },
     preview: {
-      marginTop: 20,
-      paddingTop: 16,
-      borderTopWidth: 0,
-      borderTopColor: theme.color.border,
+      marginTop: theme.space.md,
+      padding: theme.space.gap,
+      borderRadius: theme.radius.md,
+      backgroundColor: theme.color.bgSubtle,
+      overflow: 'hidden',
     },
-    previewLabel: {
-      ...theme.typography.section,
-      color: theme.color.textMuted,
-      marginBottom: 12,
-    },
+    previewImage: { ...StyleSheet.absoluteFillObject },
     assistantMessage: {
       marginTop: 8,
       ...theme.typography.body,
@@ -372,7 +396,7 @@ const makeStyles = (theme: Theme) =>
       color: theme.color.primaryForeground,
     },
 
-    assistantPreview: {
+    assistantWho: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: theme.space.sm - 1,
