@@ -86,6 +86,13 @@ export interface SessionSummary {
   status: SessionStatus;
   isDefaultWorkspace: boolean;
   /**
+   * 最近一次有任意客户端看过这个会话最新一轮的时刻（ISO 串）。
+   *
+   * 由 runtime 记录并随列表/状态通知下发；旧运行时没有这个字段。
+   * 用它抑制本机未读：别的端看过了，这里就不再标。
+   */
+  readAt?: string;
+  /**
    * 所属项目 id；App 早期建的任务没有这个字段。
    *
    * 项目视图按它过滤，缺失时用 cwd 落在项目目录里兜底

@@ -208,6 +208,33 @@ it('轮次结束才出现未读：同一个会话在运行中不亮，收尾后�
   ]).toEqual(['live']);
 });
 
+it('别的端已读的时刻也会压掉本机未读，与本机游标取更晚的那个', () => {
+  const reads = { baseline: now - 2 * 3_600_000, read: {} };
+  // updatedAt = now（这一轮刚结束），用 readAt 早于/晚于它来区分
+  const session = (readAt?: string) =>
+    task('shared', 0, {
+      status: 'idle',
+      ...(readAt ? { readAt } : {}),
+    });
+  // 别处看过更新的一轮：本机没看过也不再标未读
+  expect([
+    ...unreadTaskIds([session(new Date(now + 60_000).toISOString())], reads),
+  ]).toEqual([]);
+  // 别处只看到更早的一轮：最新一轮仍然算未读
+  expect([
+    ...unreadTaskIds([session(new Date(now - 60_000).toISOString())], reads),
+  ]).toEqual(['shared']);
+  // 本机游标更晚时以本机为准：不会被一条更旧的 readAt 顶回去
+  expect([
+    ...unreadTaskIds([session(new Date(now - 60_000).toISOString())], {
+      baseline: now - 2 * 3_600_000,
+      read: { shared: now + 60_000 },
+    }),
+  ]).toEqual([]);
+  // 旧运行时没有这个字段：行为与只有本机游标时完全一致
+  expect([...unreadTaskIds([session()], reads)]).toEqual(['shared']);
+});
+
 it('turnEnded 只认三个结束态，running 与 created 都不算', () => {
   expect(turnEnded('idle')).toBe(true);
   expect(turnEnded('interrupted')).toBe(true);

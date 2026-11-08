@@ -455,6 +455,7 @@ export function patchSessionSummary(
     title?: string | null;
     titleSource?: string | null;
     status?: SessionStatus;
+    readAt?: string | null;
   },
   machineId?: string,
 ): void {
@@ -467,10 +468,31 @@ export function patchSessionSummary(
     if (patch.titleSource !== undefined)
       next.titleSource = patch.titleSource ?? undefined;
     if (patch.status !== undefined) next.status = patch.status;
+    if (patch.readAt !== undefined)
+      next.readAt = patch.readAt ?? undefined;
     changed = true;
     return next;
   });
   if (changed) emit();
+}
+
+/**
+ * 把「这个任务我看过了」报给 runtime，让别的端不再标未读。
+ *
+ * 用一条临时连接：已读只是一次小写入，没必要因此把整条列表连接常驻。
+ * 失败静默——它只影响提示，不能挡住用户正在做的事情。
+ */
+export function reportTaskRead(
+  machineId: string,
+  sessionId: string,
+): Promise<void> {
+  const runtime = acquireRuntime(machineId);
+  return (async () => {
+    await ensureConnected(runtime);
+    await runtime.writer.markRead(sessionId);
+  })()
+    .catch(() => undefined)
+    .finally(() => releaseRuntime(machineId));
 }
 
 /* ---------------- 批量操作（多选） ---------------- */

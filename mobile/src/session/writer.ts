@@ -304,6 +304,21 @@ export class SessionWriter {
   }
 
   /**
+   * 告诉 runtime「这个任务最新一轮我已经看过了」。
+   *
+   * 已读是跨端共享的事实：写进去之后，别的端（桌面、平板）就不再把它标成未读。
+   * 时刻由服务端盖章，这里只表达「看过」这件事，不带时间戳，避免多设备时钟打架。
+   * 失败静默——已读只是提示，不能因为一次写失败就挡住读消息。
+   */
+  async markRead(sessionId: string): Promise<void> {
+    await this.client.request('_monkeyai/session/flags', {
+      sessionId,
+      read: true,
+      _meta: { operationId: uuidV4() },
+    });
+  }
+
+  /**
    * 批量删除会话。
    *
    * 一次请求删多个：逐个发 `session/delete` 在中途失败时会留下一半删掉、

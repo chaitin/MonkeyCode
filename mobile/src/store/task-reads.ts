@@ -103,6 +103,18 @@ export function turnEnded(status: SessionStatus): boolean {
   return TURN_ENDED_STATUSES.has(status);
 }
 
+/**
+ * 这条任务的未读基准时刻：本机游标与其他端已读时刻取更晚的那个。
+ *
+ * 本机没看过（或只看过更早的一轮）而别的端已经看过最新一轮时，这条就不再算未读。
+ * readAt 缺失（旧运行时）或时间非法时退回本机游标，不影响原有判定。
+ */
+function readBaseline(task: SessionSummary, reads: TaskReads): number {
+  const local = reads.read[task.sessionId] ?? reads.baseline;
+  const remote = task.readAt ? Date.parse(task.readAt) : NaN;
+  return Number.isFinite(remote) ? Math.max(local, remote) : local;
+}
+
 export function unreadTaskIds(
   sessions: readonly SessionSummary[],
   reads: TaskReads,
@@ -114,8 +126,7 @@ export function unreadTaskIds(
           !task.archivedAt &&
           // 至少一轮结束了才算：运行中的 updatedAt 变化不是「有新动态」
           turnEnded(task.status) &&
-          Date.parse(task.updatedAt) >
-            (reads.read[task.sessionId] ?? reads.baseline),
+          Date.parse(task.updatedAt) > readBaseline(task, reads),
       )
       .map(task => task.sessionId),
   );
@@ -153,11 +164,21 @@ export function useUnreadTasks(
     [sessions, value],
   );
 }
+/**
+ * 已经上报给 runtime 的修订号，按作用域和会话记。
+ *
+ * 只用来去重：同一个 revision 反复渲染、切前后台、重进页面都不重复写服务端。
+ * 不落盘——重装或重启后再报一次是幂等的，服务端只前进不后退。
+ */
+const reportedReads = new Map<string, number>();
+
 export function useMarkTaskRead(
   scope: string | null,
   sessionId: string,
   revision: number | null,
   enabled: boolean,
+  /** 把「我看过了」告诉 runtime；缺省时只维护本机游标（旧服务端） */
+  report?: (sessionId: string) => void,
 ): void {
   useEffect(() => {
     const read = () => {
@@ -166,13 +187,24 @@ export function useMarkTaskRead(
         enabled &&
         revision !== null &&
         AppState.currentState === 'active'
-      )
+      ) {
         markTaskRead(scope, sessionId, revision).catch(() => undefined);
+        const key = `${scope}\n${sessionId}`;
+        if (report && (reportedReads.get(key) ?? 0) < revision) {
+          reportedReads.set(key, revision);
+          report(sessionId);
+        }
+      }
     };
     read();
     const subscription = AppState.addEventListener('change', state => {
       if (state === 'active') read();
     });
     return () => subscription.remove();
-  }, [scope, sessionId, revision, enabled]);
+  }, [scope, sessionId, revision, enabled, report]);
+}
+
+/** 退出登录、换账号时清空上报去重记录。 */
+export function resetReportedReads(): void {
+  reportedReads.clear();
 }

@@ -551,6 +551,9 @@ export function normalizeSessionSummary(raw: unknown): SessionSummary | null {
   if (meta.pinned === true) summary.pinned = true;
   const archivedAt = asString(meta.archivedAt);
   if (archivedAt) summary.archivedAt = archivedAt;
+  // 其他端的已读时刻；旧运行时不给，缺失时按「没人读过」处理
+  const readAt = asString(meta.readAt);
+  if (readAt) summary.readAt = readAt;
   return summary;
 }
 

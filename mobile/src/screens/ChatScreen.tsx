@@ -105,6 +105,7 @@ import { fileTransferSupported } from '../native/file-transfer';
 import { toModelOption } from '../api/models';
 import { useChat } from '../store/chat';
 import { useMarkTaskRead } from '../store/task-reads';
+import { reportTaskRead } from '../store/sessions';
 import {
   archiveScopeFor,
   deviceOnlineState,
@@ -768,11 +769,22 @@ export function ChatScreen({
     knownRemoteDisabled === true;
   /** 横幅文案；没有故障时为 null */
   const deferTaskContent = useTaskSelectionPending();
+  /*
+    已读同时写两处：本机游标（离线也能判未读）+ runtime（别的端据此不再标未读）。
+    上报只在同一份 revision 上做一次，切前后台、重渲染都不会重复写服务端。
+  */
+  const reportRead = useCallback(
+    (id: string) => {
+      reportTaskRead(machineId, id).catch(() => undefined);
+    },
+    [machineId],
+  );
   useMarkTaskRead(
     archiveScopeFor(machineId),
     sessionId,
     updatedAt,
     active && !loading && !deferTaskContent,
+    reportRead,
   );
   const failureText = failure
     ? linkFailureText(failure, {

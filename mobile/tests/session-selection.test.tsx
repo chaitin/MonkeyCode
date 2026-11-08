@@ -36,6 +36,7 @@ import {
   archiveSessions,
   useSessions,
   deleteSessions,
+  reportTaskRead,
   resetSessionsForTests,
   setSessionRuntimeDeps,
 } from '../src/store/sessions';
@@ -213,6 +214,39 @@ describe('写操作', () => {
       archived: boolean;
     };
     expect(params).toMatchObject({ sessionId: 'a', archived: true });
+  });
+
+  it('上报已读只发 session/flags 的 read:true，不改置顶或归档', async () => {
+    const request: jest.Mock = jest.fn(async () => ({}));
+    install([summary({ sessionId: 'a' })], request);
+    await ReactTestRenderer.act(async () => {
+      loader = ReactTestRenderer.create(<SessionLoader />);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    await reportTaskRead(MACHINE, 'a');
+    const flags = request.mock.calls.filter(
+      call => call[0] === '_monkeyai/session/flags',
+    );
+    expect(flags).toHaveLength(1);
+    expect(flags[0][1]).toMatchObject({ sessionId: 'a', read: true });
+    // 克制写法：不顺手带 pinned/archived，避免把别人的置顶一起清掉
+    expect(flags[0][1]).not.toHaveProperty('pinned');
+    expect(flags[0][1]).not.toHaveProperty('archived');
+  });
+
+  it('上报已读失败不抛错：它只影响提示，不能挡住读消息', async () => {
+    const request: jest.Mock = jest.fn(async () => {
+      throw new Error('device offline');
+    });
+    install([summary({ sessionId: 'a' })], request);
+    await ReactTestRenderer.act(async () => {
+      loader = ReactTestRenderer.create(<SessionLoader />);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    await expect(reportTaskRead(MACHINE, 'a')).resolves.toBeUndefined();
   });
 
   it('批量删除走一次 sessions/delete，并按服务端回执汇报半成功', async () => {
