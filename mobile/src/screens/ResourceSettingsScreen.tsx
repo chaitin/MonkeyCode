@@ -21,12 +21,14 @@ import {
   SettingsControlField,
   SettingsField,
   SettingsInput,
+  SettingsSwitch,
 } from '../ui/settings/controls';
 import { useStyles } from '../ui/ThemeProvider';
 import type { Theme } from '../ui/theme';
 import { showToast } from '../ui/toast';
 import { Markdown } from '../components/markdown/Render';
 import { ResourceLoading } from '../ui/settings/ResourceLoading';
+import { useDeferredMount } from '../ui/settings/use-deferred-mount';
 import { useResourceDetail } from '../store/resource-details';
 import {
   settingsResourceLists,
@@ -93,6 +95,10 @@ export function ResourceSettingsScreen({
   const styles = useStyles(makeStyles);
   const accountKey = accountIdentity();
   const query = useSettingsConfig(machineId, accountKey);
+  // 列表页可能一次挂几十上百行 HeroUI 列表项；先出页头与指示器，下一帧再挂列表。
+  // 详情页内容很少，不必多等一帧。
+  const deferred = useDeferredMount();
+  const mounted = Boolean(resourceId) || deferred;
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const config = query.value;
@@ -232,6 +238,10 @@ export function ResourceSettingsScreen({
   };
   const prefKey = (x: SettingsResource) =>
     page === 'rules' ? `rule/server/${x.id}` : x.resourceId || x.id;
+  const scopeHint =
+    page === 'rules'
+      ? `每个规则右侧的开关用于控制这条规则在现在连接的设备 ${deviceName} 是否默认启用。仅对这台设备的新任务生效。`
+      : `每个技能右侧的开关用于控制这个技能在现在连接的设备 ${deviceName} 是否默认启用。仅对这台设备的新任务生效。`;
   return (
     <SettingsPage
       title={
@@ -251,7 +261,7 @@ export function ResourceSettingsScreen({
       refreshing={resourceId ? detail.loading : query.loading}
       description={
         !resourceId && (page === 'skills' || page === 'rules')
-          ? `新任务默认启用 · ${deviceName}。不改变已有任务。`
+          ? scopeHint
           : undefined
       }
       footer={
@@ -280,14 +290,14 @@ export function ResourceSettingsScreen({
         loading={
           resourceId
             ? (detail.loading && !detail.value) || (!config && query.loading)
-            : !config && query.loading
+            : !mounted || (!config && query.loading)
         }
         error={
           saveError || (resourceId ? detail.error || query.error : query.error)
         }
         reload={resourceId ? detail.reload : query.refresh}
       />
-      {editRule && canEdit ? (
+      {!mounted ? null : editRule && canEdit ? (
         <SettingsSection label="规则内容" padded>
           <SettingsField label="名称">
             <SettingsInput
@@ -361,45 +371,46 @@ export function ResourceSettingsScreen({
               testID={`resources-group-${group.source}`}
             >
               {group.items.map(x => (
-                <React.Fragment key={x.id}>
-                  <SettingsRow
-                    label={x.name}
-                    subtitle={resourceSubtitle(x, userId)}
-                    subtitleLines={page === 'skills' ? 1 : undefined}
-                    testID={`resource-row-${x.id}`}
-                    value={x.required ? '必选' : undefined}
-                    icon={
-                      page === 'experts'
-                        ? 'bot'
-                        : page === 'skills'
-                        ? 'puzzle'
-                        : page === 'rules'
-                        ? 'shield'
-                        : 'link'
-                    }
-                    onPress={
-                      page === 'connectors' ||
-                      (page === 'rules' &&
-                        (!canEditResource(x, userId) || x.required))
-                        ? undefined
-                        : () => onSelect(x.id)
-                    }
-                  />
-                  {(page === 'rules' || page === 'skills') &&
-                  !x.required &&
-                  config ? (
-                    <SettingsControlField
-                      testID={`resource-default-${x.id}`}
-                      label="新任务默认启用"
-                      description={deviceName}
-                      value={
-                        config.resourcePreferences.enabled[prefKey(x)] === true
-                      }
-                      disabled={saving}
-                      onValueChange={v => changeDefault(prefKey(x), v)}
-                    />
-                  ) : null}
-                </React.Fragment>
+                <SettingsRow
+                  key={x.id}
+                  label={x.name}
+                  subtitle={resourceSubtitle(x, userId)}
+                  subtitleLines={page === 'skills' ? 1 : undefined}
+                  testID={`resource-row-${x.id}`}
+                  value={x.required ? '必选' : undefined}
+                  icon={
+                    page === 'experts'
+                      ? 'bot'
+                      : page === 'skills'
+                      ? 'puzzle'
+                      : page === 'rules'
+                      ? 'shield'
+                      : 'link'
+                  }
+                  onPress={
+                    page === 'connectors' ||
+                    (page === 'rules' &&
+                      (!canEditResource(x, userId) || x.required))
+                      ? undefined
+                      : () => onSelect(x.id)
+                  }
+                  trailing={
+                    (page === 'rules' || page === 'skills') &&
+                    !x.required &&
+                    config ? (
+                      <SettingsSwitch
+                        testID={`resource-default-${x.id}`}
+                        accessibilityLabel={`${x.name} 新任务默认启用`}
+                        accessibilityHint={scopeHint}
+                        value={
+                          config.resourcePreferences.enabled[prefKey(x)] === true
+                        }
+                        disabled={saving}
+                        onValueChange={v => changeDefault(prefKey(x), v)}
+                      />
+                    ) : null
+                  }
+                />
               ))}
             </SettingsSection>
           ))}

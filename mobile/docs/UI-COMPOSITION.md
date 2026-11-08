@@ -14,6 +14,7 @@
 | 表单字段   | `SettingsField` 内组合 `SettingsInput`                                                                    | 模型参数、用户和助手昵称                 |
 | 带单位输入 | `SettingsInputGroup.Input` + `.Suffix`                                                                    | 模型上下文窗口的 K 单位                  |
 | 整行开关   | `SettingsControlField` + 库内 `ControlField.Indicator`                                                    | 视觉能力、精简动效、触觉反馈             |
+| 行内尾随开关 | `SettingsRow` 的 `trailing` + `SettingsSwitch`，位于展开箭头左侧                                       | 技能与可选规则的默认启用                 |
 | 搜索       | `SearchField` 的图标、输入与清空按钮 + `Popover`                                                          | 侧栏任务搜索                             |
 
 普通的头像点击区、返回按钮、主题色选项等保留通用点击组件。不要为了调用组件库，把它们都伪装成列表行。

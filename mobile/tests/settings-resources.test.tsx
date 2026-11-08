@@ -71,6 +71,18 @@ import { SettingsDetailScreen } from '../src/screens/SettingsDetailScreen';
 import { SettingsSection } from '../src/ui/settings/SettingsSection';
 import { SettingsRow } from '../src/ui/settings/SettingsRow';
 
+/** 资源列表首帧只画页头和指示器，下一帧才挂列表；这里把那帧推完再断言。 */
+async function mountScreen(element: React.ReactElement) {
+  let tree!: ReactTestRenderer.ReactTestRenderer;
+  await act(async () => {
+    tree = ReactTestRenderer.create(element);
+  });
+  await act(async () => {
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+  return tree;
+}
+
 test.each<ResourcePage>(['experts', 'skills', 'rules', 'connectors'])(
   '%s aggregates each source into a single card',
   async page => {
@@ -92,19 +104,17 @@ test.each<ResourcePage>(['experts', 'skills', 'rules', 'connectors'])(
         user: { id: 'me', name: '我' },
       },
     ];
-    let tree!: ReactTestRenderer.ReactTestRenderer;
+    let tree: ReactTestRenderer.ReactTestRenderer | undefined;
     try {
-      await act(async () => {
-        tree = ReactTestRenderer.create(
-          <ResourceSettingsScreen
-            page={page}
-            machineId="machine"
-            deviceName="电脑"
-            onBack={() => {}}
-            onSelect={() => {}}
-          />,
-        );
-      });
+      tree = await mountScreen(
+        <ResourceSettingsScreen
+          page={page}
+          machineId="machine"
+          deviceName="电脑"
+          onBack={() => {}}
+          onSelect={() => {}}
+        />,
+      );
       const groups = tree.root
         .findAllByType(SettingsSection)
         .filter(n => n.props.testID?.startsWith('resources-group-'));
@@ -126,12 +136,71 @@ test.each<ResourcePage>(['experts', 'skills', 'rules', 'connectors'])(
       ).not.toContain('团队资源');
     } finally {
       mockConfig.server[page] = previous;
-      if (tree) await act(async () => tree.unmount());
+      const mounted = tree;
+      if (mounted) await act(async () => mounted.unmount());
     }
   },
 );
 
 test('mandatory rules have a required label and no default switch, optional rules can be changed', async () => {
+  const tree = await mountScreen(
+    <ResourceSettingsScreen
+      page="rules"
+      machineId="machine"
+      deviceName="电脑"
+      onBack={() => {}}
+      onSelect={() => {}}
+    />,
+  );
+  expect(tree.root.findAllByType(Text).map(n => n.props.children)).toContain(
+    '必选',
+  );
+  expect(
+    tree.root.findAll(n => n.props.testID === 'resource-default-required'),
+  ).toHaveLength(0);
+  expect(
+    tree.root.findAll(n => n.props.testID === 'resource-default-mine').length,
+  ).toBeGreaterThan(0);
+  await act(async () => tree.unmount());
+});
+
+test('the scope note names the connected device and each optional switch sits inside its own row', async () => {
+  const tree = await mountScreen(
+    <ResourceSettingsScreen
+      page="rules"
+      machineId="machine"
+      deviceName="电脑"
+      onBack={() => {}}
+      onSelect={() => {}}
+    />,
+  );
+  const texts = tree.root.findAllByType(Text).map(n => n.props.children);
+  expect(texts).toContain(
+    '每个规则右侧的开关用于控制这条规则在现在连接的设备 电脑 是否默认启用。仅对这台设备的新任务生效。',
+  );
+  // 旧实现把开关放在单独一行并带自己的「新任务默认启用」标题，现在只保留行内开关。
+  expect(texts).not.toContain('新任务默认启用');
+  const rows = tree.root.findAllByType(SettingsRow);
+  const row = rows.find(n => n.props.testID === 'resource-row-mine')!;
+  const ownSwitch = row.findAll(
+    n => n.props.accessibilityLabel === '个人规则 新任务默认启用',
+  );
+  expect(ownSwitch.length).toBeGreaterThan(0);
+  // 开关在展开箭头左侧：同一行的图标里箭头必须排在开关之后。
+  const order = row.findAll(
+    n =>
+      n.props.accessibilityLabel === '个人规则 新任务默认启用' ||
+      (n.type === Icon && n.props.name === 'chevron-right'),
+  );
+  expect(order[order.length - 1].type).toBe(Icon);
+  // 必选规则的开关仍然不出现。
+  expect(
+    tree.root.findAll(n => n.props.testID === 'resource-default-required'),
+  ).toHaveLength(0);
+  await act(async () => tree.unmount());
+});
+
+test('the catalog mounts its rows only after the page itself is on screen', async () => {
   let tree!: ReactTestRenderer.ReactTestRenderer;
   await act(async () => {
     tree = ReactTestRenderer.create(
@@ -144,15 +213,17 @@ test('mandatory rules have a required label and no default switch, optional rule
       />,
     );
   });
-  expect(tree.root.findAllByType(Text).map(n => n.props.children)).toContain(
-    '必选',
-  );
+  // 首帧只画页头、说明和底部操作，列表留到下一帧：原生推入转场不被长列表阻塞。
+  expect(tree.root.findAllByType(SettingsSection)).toHaveLength(0);
+  expect(tree.root.findAllByType(SettingsRow)).toHaveLength(0);
+  // 等待这一帧时给出 HeroUI Spinner，而不是一片空白。
   expect(
-    tree.root.findAll(n => n.props.testID === 'resource-default-required'),
-  ).toHaveLength(0);
-  expect(
-    tree.root.findAll(n => n.props.testID === 'resource-default-mine').length,
+    tree.root.findAll(n => n.props.accessibilityLabel === '正在读取资源').length,
   ).toBeGreaterThan(0);
+  await act(async () => {
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+  expect(tree.root.findAllByType(SettingsRow).length).toBeGreaterThan(0);
   await act(async () => tree.unmount());
 });
 
