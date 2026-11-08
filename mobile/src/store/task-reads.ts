@@ -1,8 +1,13 @@
-/** Local read cursors, isolated by server, account and execution device. */
+/**
+ * Local read cursors, isolated by server, account and execution device.
+ *
+ * 未读口径：会话至少结束过一轮，且这一轮的更新时刻晚于本地已读游标。
+ * 运行中的进度变化不算动态——那只是过程，用户可以等它跑完再看。
+ */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
-import type { SessionSummary } from '../types';
+import type { SessionStatus, SessionSummary } from '../types';
 
 export interface TaskReads {
   baseline: number;
@@ -79,6 +84,25 @@ export function loadTaskReads(scope: string): Promise<void> {
   })();
   return bucket.loading;
 }
+/**
+ * 一轮对话已经结束的状态。
+ *
+ * - `created`：刚建出来还没跑过，没有可看的结果；
+ * - `running`：还在跑，中途 updatedAt 往前走只代表过程；
+ * - 其余三种都是结束：`idle` 正常完成、`interrupted` 被中断、`error` 出错。
+ *   异常结束同样需要用户知道，所以一并算作「有新动态」。
+ */
+const TURN_ENDED_STATUSES: ReadonlySet<SessionStatus> = new Set([
+  'idle',
+  'interrupted',
+  'error',
+]);
+
+/** 这一轮是否已经结束（不看时间，只看状态）。 */
+export function turnEnded(status: SessionStatus): boolean {
+  return TURN_ENDED_STATUSES.has(status);
+}
+
 export function unreadTaskIds(
   sessions: readonly SessionSummary[],
   reads: TaskReads,
@@ -88,6 +112,8 @@ export function unreadTaskIds(
       .filter(
         task =>
           !task.archivedAt &&
+          // 至少一轮结束了才算：运行中的 updatedAt 变化不是「有新动态」
+          turnEnded(task.status) &&
           Date.parse(task.updatedAt) >
             (reads.read[task.sessionId] ?? reads.baseline),
       )

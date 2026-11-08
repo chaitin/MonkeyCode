@@ -7,6 +7,7 @@ import {
 } from '../src/lib/task-home';
 import { HOME_GREETINGS } from '../src/lib/task-home-copy';
 import {
+  turnEnded,
   unreadTaskIds,
   loadTaskReads,
   markTaskRead,
@@ -175,6 +176,44 @@ it('unread means a newer revision than the last read cursor, not a running or wa
       read: { read: now },
     }),
   ]).toEqual(['updated']);
+});
+
+it('只把「至少一轮已结束」的会话算成有新动态，运行中与刚建的都不算', () => {
+  const sessions = [
+    // 已经结束一轮的三种收尾都算：正常完成、被中断、出错都要让用户知道
+    task('idle', 1, { status: 'idle' }),
+    task('interrupted', 1, { status: 'interrupted' }),
+    task('error', 1, { status: 'error' }),
+    // 还在跑：中途 updatedAt 往前走只是过程，不算新动态
+    task('running', 1, { status: 'running' }),
+    // 刚建出来没跑过，没有可看的结果
+    task('created', 1, { status: 'created' }),
+  ];
+  expect([
+    ...unreadTaskIds(sessions, {
+      baseline: now - 2 * 3_600_000,
+      read: {},
+    }),
+  ]).toEqual(['idle', 'interrupted', 'error']);
+});
+
+it('轮次结束才出现未读：同一个会话在运行中不亮，收尾后才亮', () => {
+  const reads = { baseline: now - 2 * 3_600_000, read: {} };
+  expect([
+    ...unreadTaskIds([task('live', 0.1, { status: 'running' })], reads),
+  ]).toEqual([]);
+  // 结束时刻的 updatedAt 通常就是运行中最后那个时间；状态一变就该亮
+  expect([
+    ...unreadTaskIds([task('live', 0.1, { status: 'idle' })], reads),
+  ]).toEqual(['live']);
+});
+
+it('turnEnded 只认三个结束态，running 与 created 都不算', () => {
+  expect(turnEnded('idle')).toBe(true);
+  expect(turnEnded('interrupted')).toBe(true);
+  expect(turnEnded('error')).toBe(true);
+  expect(turnEnded('running')).toBe(false);
+  expect(turnEnded('created')).toBe(false);
 });
 it('persists read cursors within each account/device scope and never moves them backwards', async () => {
   const scope = 'https://example.test#user-a#machine-a';

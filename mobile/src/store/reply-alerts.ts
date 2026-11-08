@@ -4,7 +4,8 @@
  * [POS]: 未读提示的读侧；唯一的写方是 components/ReplyBanner（它手上有会话列表与未读游标）。
  * [PROTOCOL]:
  *   1. 这里只存结论（sessionId 集合），不重新算未读。未读口径在 store/task-reads：
- *      updatedAt 晚于本地已读游标即未读，冷启动基线由 task-reads 自己兜。
+ *      至少一轮已结束（idle / interrupted / error）且 updatedAt 晚于本地已读游标即未读，
+ *      运行中的进度变化不算；冷启动基线由 task-reads 自己兜。
  *   2. 按 machineId 隔离：换设备不能沿用上一台设备的未读。
  *   3. 侧栏高亮、标题左侧小红点、气泡通知都读这一份，避免三处各算一遍口径不一（T22）。
  */
