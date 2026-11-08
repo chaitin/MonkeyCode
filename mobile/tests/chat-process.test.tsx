@@ -654,9 +654,15 @@ describe('消息操作行', () => {
     expect(spy).toHaveBeenCalledWith(first + '\n\n' + final);
   });
 
-  it('没有正文时保留按钮但禁用复制', () => {
+  it('只有过程没有正文时保留按钮但禁用复制', () => {
     const rendered = render(
-      <AssistantMessage message={{ ...message, parts: [] }} toolCalls={{}} />,
+      <AssistantMessage
+        message={{
+          ...message,
+          parts: [{ type: 'tool_call', toolCallId: 'call-1' }],
+        }}
+        toolCalls={{}}
+      />,
     );
     const button = rendered.root.find(
       node =>
@@ -956,6 +962,10 @@ describe('思考内容隐藏', () => {
       );
       expect(groupParts(message.parts)).toEqual([]);
       expect(found(rendered, 'process-group')).toBeUndefined();
+      // 只有 thought 的消息不生成空壳：没有名行、复制操作，也没有容器。
+      expect(found(rendered, 'assistant-header')).toBeUndefined();
+      expect(found(rendered, 'assistant-actions')).toBeUndefined();
+      expect(found(rendered, `assistant-message-${message.id}`)).toBeUndefined();
       expect(texts(rendered)).not.toContain('这段思考不应显示');
       // 只在展示分组时过滤，不改动原始消息或持久化内容。
       expect(message.parts).toEqual([
@@ -963,6 +973,38 @@ describe('思考内容隐藏', () => {
       ]);
     },
   );
+
+  it('空 parts 不生成名行、空白行或复制操作', () => {
+    const message: ChatMessage = {
+      id: 'empty-parts',
+      role: 'assistant',
+      at: 1,
+      parts: [],
+    };
+    const rendered = render(
+      <AssistantMessage message={message} toolCalls={{}} />,
+    );
+    expect(found(rendered, 'assistant-header')).toBeUndefined();
+    expect(found(rendered, 'assistant-actions')).toBeUndefined();
+    expect(found(rendered, 'assistant-message-empty-parts')).toBeUndefined();
+    expect(texts(rendered)).toEqual([]);
+  });
+
+  it('只有空白正文的助手消息不生成名行、空白行或复制操作', () => {
+    const message: ChatMessage = {
+      id: 'blank-text',
+      role: 'assistant',
+      at: 1,
+      parts: [{ type: 'text', text: '   ' }],
+    };
+    const rendered = render(
+      <AssistantMessage message={message} toolCalls={{}} />,
+    );
+    expect(found(rendered, 'assistant-header')).toBeUndefined();
+    expect(found(rendered, 'assistant-actions')).toBeUndefined();
+    expect(found(rendered, 'assistant-message-blank-text')).toBeUndefined();
+    expect(texts(rendered)).toEqual([]);
+  });
 
   it.each([false, true])(
     'collapseIntermediate=%s 时展开、收起和再次展开都不显示 thought',

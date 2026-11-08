@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 Markdown 渲染、ToolCallCard、Clipboard / showToast 与 theme token。
- * [OUTPUT]: 助手消息：名行、不限高的执行过程及其内层限高工具卡片、正文与结束后的复制原文；隐藏 thought。
+ * [OUTPUT]: 助手消息：名行、不限高的执行过程及其内层限高工具卡片、正文与结束后的复制原文；隐藏 thought，无可展示内容的消息不生成空壳。
  * [POS]: 聊天页助手侧的唯一渲染点；按 part 类型分派，未知类型已在归一阶段丢弃。
  * [PROTOCOL]: 聚合与最终正文推断见 docs/UI-COMPOSITION.md「对话轮次与执行过程」。
  */
@@ -654,12 +654,13 @@ export function AssistantMessage({
     undefined,
   );
 
-  // Historical compaction-only records have no visible row, avatar or copy action.
-  if (
-    message.parts.length > 0 &&
-    message.parts.every(part => part.type === 'compaction')
-  )
-    return null;
+  /*
+    没有任何可展示的内容（空 parts、只有 thought / compaction、空白正文）时，
+    不生成名行、空白行或复制动作。
+    移动端隐藏 thought，若这里只拦 compaction，历史里那种「turn 已建立但只写了
+    思考或什么都没写」的 assistant 记录就会留下一个空的 MonkeyAI 块。
+  */
+  if (segments.length === 0) return null;
 
   // 复制保留全部正文（包括已折叠的中途正文），不包含思考和工具输出。
   const plainText = message.parts
