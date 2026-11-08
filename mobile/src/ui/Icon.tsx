@@ -42,7 +42,8 @@ import Pencil from 'lucide-react-native/icons/pencil';
 import Plus from 'lucide-react-native/icons/plus';
 import Pointer from 'lucide-react-native/icons/pointer';
 import Puzzle from 'lucide-react-native/icons/puzzle';
-import CircleQuestionMark from 'lucide-react-native/icons/circle-question-mark';
+import FolderKanban from 'lucide-react-native/icons/folder-kanban';
+import { createLucideIcon } from 'lucide-react-native';
 import RefreshCw from 'lucide-react-native/icons/refresh-cw';
 import RotateCw from 'lucide-react-native/icons/rotate-cw';
 import ScanQrCode from 'lucide-react-native/icons/scan-qr-code';
@@ -60,6 +61,19 @@ import UserRound from 'lucide-react-native/icons/user-round';
 import Wrench from 'lucide-react-native/icons/wrench';
 import X from 'lucide-react-native/icons/x';
 import { useTheme } from './ThemeProvider';
+
+/*
+  只有问号、没有外圈的问号标识。
+
+  侧栏用它标「等你确认」，外面已经有一块实心底色：再套一个圆圈会变成
+  「圆环里一个问号」，在 28pt 的徽标里两层几何挤在一起，看着像个靶子。
+  Lucide 没有独立的 question-mark 图标，用它的 createLucideIcon 按同一套
+  24 单位网格与描边参数自建（几何取自 circle-question-mark，去掉 circle）。
+*/
+const QuestionMark = createLucideIcon('question-mark', [
+  ['path', { d: 'M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3', key: 'q-arc' }],
+  ['path', { d: 'M12 17h.01', key: 'q-dot' }],
+]);
 
 const ICONS = {
   bot: Bot,
@@ -100,7 +114,8 @@ const ICONS = {
   plus: Plus,
   pointer: Pointer,
   puzzle: Puzzle,
-  question: CircleQuestionMark,
+  'folder-kanban': FolderKanban,
+  question: QuestionMark,
   refresh: RefreshCw,
   retry: RotateCw,
   'scan-qr-code': ScanQrCode,
