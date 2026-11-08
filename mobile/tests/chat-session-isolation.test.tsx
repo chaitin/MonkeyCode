@@ -47,6 +47,8 @@ interface Harness {
   requests: { method: string; params: unknown }[];
   /** 触发一次服务端请求 */
   emitRequest(method: string, params: unknown, rpcId: number | string): void;
+  /** 派发一条服务端通知（例如 _monkeyai/session/request_cancelled） */
+  emitNotification(method: string, params: unknown): void;
   /** 收到的 JSON-RPC 应答（respond / cancelServerRequest） */
   responded: { rpcId: number | string; result: unknown }[];
 }
@@ -58,6 +60,11 @@ function createHarness(): Harness {
   const prompts: Deferred[] = [];
   const requests: { method: string; params: unknown }[] = [];
   const responded: { rpcId: number | string; result: unknown }[] = [];
+  const listeners = new Map<string, Set<(m: string, p: unknown) => void>>();
+  /** 派发一条服务端通知；没有订阅者时什么都不做。 */
+  const emitNotification = (method: string, params: unknown) => {
+    for (const handler of listeners.get(method) ?? []) handler(method, params);
+  };
 
   const client = {
     connect: jest.fn(async () => undefined),
@@ -75,7 +82,12 @@ function createHarness(): Harness {
       }
       return {};
     }) as unknown as AcpClient['request'],
-    on: () => () => undefined,
+    on: (method: string, handler: (m: string, p: unknown) => void) => {
+      const set = listeners.get(method) ?? new Set();
+      set.add(handler);
+      listeners.set(method, set);
+      return () => set.delete(handler);
+    },
     onServerRequest: (handler: typeof serverHandler) => {
       serverHandler = handler;
       return () => {
@@ -112,6 +124,7 @@ function createHarness(): Harness {
     requests,
     responded,
     emitRequest: (method, params, rpcId) => serverHandler?.(method, params, rpcId),
+    emitNotification,
   };
 }
 
@@ -281,6 +294,69 @@ describe('审批按会话保留', () => {
       await flush();
     });
     expect(latest!.pendingInteraction).toBeNull();
+  });
+
+  /*
+    别的端把这条请求答了（或切到免审批模式让引擎撤回）：运行时只把这个
+    通知发给观察者，不处理它卡片就会一直留在界面上，点下去只会拿到
+    already_resolved。
+  */
+  it('请求在别处结束后收掉卡片', async () => {
+    await mount(SESSION_A);
+    await ReactTestRenderer.act(async () => {
+      harness.emitRequest('session/request_permission', permissionParams, 31);
+      await flush();
+    });
+    expect(latest!.pendingInteraction?.kind).toBe('permission');
+
+    await ReactTestRenderer.act(async () => {
+      harness.emitNotification('_monkeyai/session/request_cancelled', {
+        sessionId: SESSION_A,
+        requestId: 'req-1',
+        interactionVersion: 'v-1',
+        reason: 'answered_elsewhere',
+      });
+      await flush();
+    });
+    expect(latest!.pendingInteraction).toBeNull();
+  });
+
+  it('版本不同的撤销通知不误伤当前的卡片', async () => {
+    await mount(SESSION_A);
+    await ReactTestRenderer.act(async () => {
+      harness.emitRequest('session/request_permission', permissionParams, 41);
+      await flush();
+    });
+
+    await ReactTestRenderer.act(async () => {
+      harness.emitNotification('_monkeyai/session/request_cancelled', {
+        sessionId: SESSION_A,
+        requestId: 'req-1',
+        interactionVersion: 'v-old',
+        reason: 'answered_elsewhere',
+      });
+      await flush();
+    });
+    expect(latest!.pendingInteraction?.kind).toBe('permission');
+  });
+
+  it('别的会话的撤销通知不影响当前会话', async () => {
+    await mount(SESSION_A);
+    await ReactTestRenderer.act(async () => {
+      harness.emitRequest('session/request_permission', permissionParams, 51);
+      await flush();
+    });
+
+    await ReactTestRenderer.act(async () => {
+      harness.emitNotification('_monkeyai/session/request_cancelled', {
+        sessionId: SESSION_B,
+        requestId: 'req-1',
+        interactionVersion: 'v-1',
+        reason: 'answered_elsewhere',
+      });
+      await flush();
+    });
+    expect(latest!.pendingInteraction?.kind).toBe('permission');
   });
 
   it('回答审批时先关掉原 JSON-RPC 请求，再提交答案', async () => {

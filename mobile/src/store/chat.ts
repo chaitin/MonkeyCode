@@ -1537,7 +1537,10 @@ function sessionIdOf(params: unknown): string | null {
  * 现在桥挂在 runtime 上（WeakMap 以 runtime 为键，连接回收后自然失效），
  * 页面切来切去不影响它。ACP 层也改成先压住、等桥起来再派发。
  */
-let bridges = new WeakMap<SessionRuntime, InteractionBridge>();
+let bridges = new WeakMap<
+  SessionRuntime,
+  { bridge: InteractionBridge; stopCancellations: () => void }
+>();
 
 function ensureInteractionBridge(runtime: SessionRuntime): void {
   if (bridges.has(runtime)) return;
@@ -1584,8 +1587,57 @@ function ensureInteractionBridge(runtime: SessionRuntime): void {
       emit();
     },
   });
+  /*
+    请求已在别处结束：另一台设备先答了、切到免审批模式、引擎撤回。
+
+    运行时只把这条通知发给观察者（`notifyRequestClosed` → approvalTargets），
+    所以能收到就说明本端确实还挂着这张卡。不处理它，卡片会一直留在界面上——
+    用户点下去只会拿到 already_resolved。
+
+    挂在桥这一层而不是页面上：待决状态本来就按会话存在 scratch 里，
+    用户切到别的任务时那条也还挂着，按当前会话过滤会漏掉它。
+
+    匹配规则与桌面端一致：给了 interactionVersion 就按版本对，否则按
+    requestId；审批还要兼容 toolCallId（标准方法不带 _meta 时只有它）。
+  */
+  const stopCancellations = client.on(
+    '_monkeyai/session/request_cancelled',
+    (_method, params) => {
+      const raw = asRecord(params);
+      const owner = sessionIdOf(params);
+      if (!raw || !owner) return;
+      const current = scratchOf(owner).pendingInteraction;
+      if (!current) return;
+      const request = current.request;
+      const requestId = raw.requestId;
+      const version = raw.interactionVersion;
+      const toolCallId = raw.toolCallId;
+      const sameVersion =
+        typeof version !== 'string' ||
+        !version ||
+        request.interactionVersion === version;
+      if (!sameVersion) return;
+      const matchesRequest =
+        typeof requestId !== 'string' ||
+        !requestId ||
+        request.requestId === requestId;
+      const matchesToolCall =
+        current.kind === 'permission' &&
+        typeof toolCallId === 'string' &&
+        current.request.toolCall.toolCallId === toolCallId;
+      if (!matchesRequest && !matchesToolCall) return;
+      log.info('交互已在别处结束', {
+        sessionId: owner,
+        requestId: request.requestId,
+        reason: raw.reason,
+      });
+      clearInteractionTimer(owner, request.requestId);
+      setScopedPending(owner, null);
+      emit();
+    },
+  );
   bridge.start();
-  bridges.set(runtime, bridge);
+  bridges.set(runtime, { bridge, stopCancellations });
 }
 
 /*
