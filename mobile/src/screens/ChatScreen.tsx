@@ -696,6 +696,7 @@ export function ChatScreen({
   const answerPermissionInline = useCallback(
     (optionId: string): void => {
       if (pendingInteraction?.kind !== 'permission') return;
+      Keyboard.dismiss();
       const option = pendingInteraction.request.options.find(
         item => item.optionId === optionId,
       );
@@ -718,6 +719,7 @@ export function ChatScreen({
     (
       answers: { header: string; question: string; selected: string[] }[],
     ): void => {
+      Keyboard.dismiss();
       setAnswered({
         at: Date.now(),
         kind: 'question',
@@ -732,6 +734,7 @@ export function ChatScreen({
   );
 
   const dismissInline = useCallback((): void => {
+    Keyboard.dismiss();
     setAnswered({ kind: 'dismissed', at: Date.now() });
     dismissInteraction().catch(() => undefined);
   }, [dismissInteraction, setAnswered]);
@@ -939,11 +942,15 @@ export function ChatScreen({
     卡片本身固定可见，但「它问的是哪一段」得让用户看到，
     所以这一下滚到底，避免提问和它引用的内容分处两屏。
   */
+  const interactionIdentity = pendingInteraction
+    ? `${taskScope}:${pendingInteraction.kind}:${pendingInteraction.request.requestId}:${pendingInteraction.request.interactionVersion}`
+    : undefined;
   useEffect(() => {
-    if (!pendingInteraction) return;
+    if (!active || !interactionIdentity) return;
+    Keyboard.dismiss();
     stickToBottom.current = true;
     scrollToBottom(true, 'interaction');
-  }, [pendingInteraction, scrollToBottom]);
+  }, [active, interactionIdentity, scrollToBottom]);
 
   const offline = error !== null && OFFLINE_CODES.has(error.code);
 
@@ -1575,7 +1582,7 @@ export function ChatScreen({
             }}
           />
         </View>
-        <HeaderBackdrop
+        {!pendingInteraction ? <HeaderBackdrop
           edge="bottom"
           BottomFrame={ComposerBackdropFrame}
           topInset={0}
@@ -1583,7 +1590,7 @@ export function ChatScreen({
           fadeHeight={composerFadeHeight}
           fadeTopOffset={-composerFadeHeight}
           sourceNativeID="chat-blur-source"
-        />
+        /> : null}
         {/* The card owns its bottom-pinned morph; ancestors must follow layout immediately. */}
         <View
           testID="chat-composer-overlay"
@@ -1596,7 +1603,11 @@ export function ChatScreen({
           }}
         >
           {interactionBar ? (
-            <View style={styles.interactionBar} testID="chat-interaction-bar">
+            <View
+              style={[styles.interactionBar, pendingInteraction && { paddingBottom: barInset }]}
+              testID="chat-interaction-bar"
+              onTouchStart={event => event.stopPropagation()}
+            >
               <ScrollView
                 style={styles.interactionScroll}
                 contentContainerStyle={styles.interactionScrollBody}
@@ -1610,7 +1621,11 @@ export function ChatScreen({
           <CollapseProcessesButton onPress={collapseAndJump} />
           <View
             testID="chat-composer-dock"
-            style={[styles.composerDock, { paddingBottom: barInset }]}
+            style={[
+              styles.composerDock,
+              { paddingBottom: barInset },
+              pendingInteraction && { display: 'none' },
+            ]}
             onLayout={event => {
               const height = event.nativeEvent.layout.height;
               if (Number.isFinite(height) && height > 0)
@@ -1618,6 +1633,7 @@ export function ChatScreen({
             }}
           >
             <Composer
+              hidden={Boolean(pendingInteraction)}
               scopeKey={taskScope}
               // 运行中也算「忙」：按钮是停止，输入框仍可用（内容会排队，T23）
               sending={sending || status === 'running' || stopping}

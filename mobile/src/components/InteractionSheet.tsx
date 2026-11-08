@@ -8,6 +8,7 @@
 import React, { useCallback, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { HapticPressable } from '../ui/HapticPressable';
+import { SettingsInput } from '../ui/settings/controls';
 
 import type { PermissionRequest, QuestionRequest } from '../types';
 import { Icon } from '../ui/Icon';
@@ -159,6 +160,13 @@ export function PermissionCard({
  */
 export function QuestionCard({
   request,
+  ...props
+}: QuestionCardProps): React.JSX.Element {
+  return <QuestionForm key={`${request.sessionId}:${request.requestId}:${request.interactionVersion}`} request={request} {...props} />;
+}
+
+function QuestionForm({
+  request,
   onAnswer,
   onCancel,
 }: QuestionCardProps): React.JSX.Element {
@@ -166,12 +174,16 @@ export function QuestionCard({
   const styles = useStyles(makeStyles);
   /** index → 已选中的 label 列表 */
   const [selected, setSelected] = useState<Record<number, string[]>>({});
+  const [custom, setCustom] = useState<Record<number, string>>({});
+  const [other, setOther] = useState<Record<number, boolean>>({});
 
   const singleShot =
-    request.questions.length === 1 && !request.questions[0].multiSelect;
+    request.questions.length === 1 && !request.questions[0].multiSelect && !other[0];
 
   const allAnswered = request.questions.every(
-    (_, index) => (selected[index] ?? []).length > 0,
+    (_, index) => other[index]
+      ? Boolean(custom[index]?.trim())
+      : (selected[index] ?? []).length > 0,
   );
 
   const emit = useCallback(
@@ -180,16 +192,19 @@ export function QuestionCard({
         request.questions.map((question, index) => ({
           header: question.header,
           question: question.question,
-          selected: picked[index] ?? [],
+          selected: other[index]
+            ? [...(question.multiSelect ? picked[index] ?? [] : []), custom[index].trim()]
+            : picked[index] ?? [],
         })),
       );
     },
-    [onAnswer, request.questions],
+    [custom, other, onAnswer, request.questions],
   );
 
   const pick = useCallback(
     (index: number, label: string, multi: boolean) => {
       if (!multi) {
+        setOther(previous => ({ ...previous, [index]: false }));
         // 单选：直接替换这一题的选择。用当前表算，不依赖异步的 setState 结果
         const picked: Record<number, string[]> = {
           ...selected,
@@ -197,7 +212,9 @@ export function QuestionCard({
         };
         setSelected(picked);
         // 单题单选：这一下就是完整答案，直接交出去
-        if (singleShot) emit(picked);
+        if (request.questions.length === 1) {
+          onAnswer([{ header: request.questions[0].header, question: request.questions[0].question, selected: [label] }]);
+        }
         return;
       }
 
@@ -220,7 +237,7 @@ export function QuestionCard({
         return picked;
       });
     },
-    [emit, selected, singleShot],
+    [onAnswer, request.questions, selected],
   );
 
   return (
@@ -296,6 +313,25 @@ export function QuestionCard({
                   </HapticPressable>
                 );
               })}
+              <HapticPressable
+                testID={`question-other-${index}`}
+                accessibilityRole={question.multiSelect ? 'checkbox' : 'radio'}
+                accessibilityState={{ checked: Boolean(other[index]) }}
+                onPress={() => setOther(previous => ({ ...previous, [index]: !previous[index] }))}
+                style={[styles.option, styles.choice, other[index] && styles.optionPrimary]}
+              >
+                <Text style={[styles.optionText, other[index] && styles.optionTextOnPrimary]}>其他</Text>
+              </HapticPressable>
+              {other[index] ? (
+                <SettingsInput
+                  testID={`question-other-input-${index}`}
+                  accessibilityLabel={`${question.header || `问题 ${index + 1}`}：其他回答`}
+                  placeholder="输入自定义回答…"
+                  multiline
+                  value={custom[index] ?? ''}
+                  onChangeText={text => setCustom(previous => ({ ...previous, [index]: text }))}
+                />
+              ) : null}
             </View>
           </View>
         );
@@ -307,7 +343,7 @@ export function QuestionCard({
           accessibilityState={{ disabled: !allAnswered }}
           testID="question-submit"
           disabled={!allAnswered}
-          onPress={() => emit(selected)}
+          onPress={() => { if (allAnswered) emit(selected); }}
           style={({ pressed }) => [
             styles.submit,
             !allAnswered && styles.submitDisabled,

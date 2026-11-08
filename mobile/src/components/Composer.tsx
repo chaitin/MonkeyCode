@@ -5,7 +5,7 @@
  * [PROTOCOL]: 槽位为空时不占位；发送键在空白、断开、上传中三种情况禁用。
  */
 
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { StyleSheet, View, type TextInput } from 'react-native';
 import {
   AppInput,
@@ -34,6 +34,8 @@ export interface ComposerProps {
   /** 正在等本轮结束；此时按钮变成「停止」 */
   sending: boolean;
   stopping?: boolean;
+  /** 交互卡片临时替代消息输入区，保留原生编辑器和当前草稿。 */
+  hidden?: boolean;
   /** 连接不可用时禁止发送 */
   disabled?: boolean;
   disabledHint?: string;
@@ -61,6 +63,7 @@ export function Composer({
   scopeKey = 'default',
   sending,
   stopping = false,
+  hidden = false,
   disabled = false,
   disabledHint = '当前不可发送',
   blocked = false,
@@ -78,6 +81,11 @@ export function Composer({
   const [text, setText] = useScopedState(scopeKey, '');
   const [focused, setFocused] = useState(false);
   const input = useRef<TextInput>(null);
+  useEffect(() => {
+    if (!hidden) return;
+    input.current?.blur();
+    setFocused(false);
+  }, [hidden]);
   const expanded = focused;
   const trimmed = text.trim();
   /*
@@ -98,16 +106,23 @@ export function Composer({
     : '继续追问，或让 Agent 接着做…';
 
   const submit = useCallback(() => {
-    if (!canSend && !canQueue) return;
+    if (hidden || (!canSend && !canQueue)) return;
     setText('');
     input.current?.blur();
     setFocused(false);
     // 不 await：服务端整轮结束才返回，界面靠通知渲染
     Promise.resolve(onSend(trimmed)).catch(() => undefined);
-  }, [canQueue, canSend, onSend, trimmed, setText]);
+  }, [canQueue, canSend, hidden, onSend, trimmed, setText]);
 
   return (
-    <ComposerFrame followHoldingHand style={styles.composer} testID="chat-composer">
+    <ComposerFrame
+      followHoldingHand
+      style={[styles.composer, hidden && { display: 'none' }]}
+      pointerEvents={hidden ? 'none' : 'auto'}
+      accessibilityElementsHidden={hidden}
+      importantForAccessibility={hidden ? 'no-hide-descendants' : 'auto'}
+      testID="chat-composer"
+    >
       {/*
         浮动卡片：四周留白、圆角、阴影，不再通栏贴底。
         卡片是最外层可见边界，输入框与工具条都在它内部。
@@ -127,7 +142,7 @@ export function Composer({
               ref={input}
               value={text}
               onChangeText={setText}
-              editable={!disabled}
+              editable={!disabled && !hidden}
               multiline
               placeholder={
                 surfaceCompact && !disabled && !blocked

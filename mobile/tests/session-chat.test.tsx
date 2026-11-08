@@ -2612,6 +2612,7 @@ describe('ChatScreen', () => {
           request(1);
           await flush();
         });
+        expect(rendered.root.findByType(Composer).props.hidden).toBe(true);
         await ReactTestRenderer.act(async () => {
           if (kind === 'permission')
             rendered.root
@@ -2633,6 +2634,7 @@ describe('ChatScreen', () => {
           rendered.root.findAll(
             node => node.props.testID === 'interaction-answered',
           );
+        expect(rendered.root.findByType(Composer).props.hidden).toBe(false);
         expect(receipt().length).toBeGreaterThan(0);
         ReactTestRenderer.act(() => jest.advanceTimersByTime(2999));
         expect(receipt().length).toBeGreaterThan(0);

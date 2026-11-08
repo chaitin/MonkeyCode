@@ -55,6 +55,22 @@ async function render(element: React.ReactElement) {
 }
 
 describe('Composer', () => {
+  it('交互卡片期间隐藏输入但不丢草稿，恢复时不自动聚焦', async () => {
+    const props = { sending: false, onSend: jest.fn(), onCancel: jest.fn() };
+    const tree = await render(<Composer {...props} />);
+    await ReactTestRenderer.act(async () => {
+      byTestId(tree, 'chat-composer-input').props.onChangeText('卡片前的草稿');
+      byTestId(tree, 'chat-composer-input').props.onFocus({ nativeEvent: {} });
+      tree.update(<SettingsScope><Composer {...props} hidden /></SettingsScope>);
+    });
+    expect(byTestId(tree, 'chat-composer-input').props.value).toBe('卡片前的草稿');
+    expect(byTestId(tree, 'chat-composer-input').props.editable).toBe(false);
+    expect(StyleSheet.flatten(byTestId(tree, 'chat-composer').props.style).display).toBe('none');
+    await ReactTestRenderer.act(async () => tree.update(<SettingsScope><Composer {...props} /></SettingsScope>));
+    expect(byTestId(tree, 'chat-composer-input').props.value).toBe('卡片前的草稿');
+    expect(StyleSheet.flatten(byTestId(tree, 'composer-expanded-actions').props.style).display).toBe('none');
+    await ReactTestRenderer.act(async () => tree.unmount());
+  });
   it('失焦后收起，聚焦不重挂输入框，草稿保留且再次展开可发送', async () => {
     const tree = await render(
       <Composer
@@ -417,6 +433,35 @@ describe('QuestionCard', () => {
       },
     ],
   };
+
+  it('其他回答不能为空，去空白后作为当前问题答案提交', async () => {
+    const onAnswer = jest.fn();
+    const tree = await render(<QuestionCard request={request} onAnswer={onAnswer} onCancel={jest.fn()} />);
+    await ReactTestRenderer.act(async () => tappable(tree, 'question-other-0').props.onPress());
+    expect(onAnswer).not.toHaveBeenCalled();
+    expect(byTestId(tree, 'question-submit').props.accessibilityState.disabled).toBe(true);
+    await ReactTestRenderer.act(async () => byTestId(tree, 'question-other-input-0').props.onChangeText('  只改测试文件  '));
+    await ReactTestRenderer.act(async () => tappable(tree, 'question-submit').props.onPress());
+    expect(onAnswer).toHaveBeenCalledWith([{ header: '范围', question: '要改哪些文件？', selected: ['只改测试文件'] }]);
+    await ReactTestRenderer.act(async () => tree.unmount());
+  });
+
+  it('多选支持现有选项和其他回答一起提交，新请求不继承答案', async () => {
+    const multi = { ...request, questions: [{ ...request.questions[0], multiSelect: true }] };
+    const onAnswer = jest.fn();
+    const tree = await render(<QuestionCard request={multi} onAnswer={onAnswer} onCancel={jest.fn()} />);
+    await ReactTestRenderer.act(async () => {
+      tappable(tree, 'question-option-0-全部').props.onPress();
+      tappable(tree, 'question-other-0').props.onPress();
+    });
+    await ReactTestRenderer.act(async () => byTestId(tree, 'question-other-input-0').props.onChangeText('新增用例'));
+    await ReactTestRenderer.act(async () => tappable(tree, 'question-submit').props.onPress());
+    expect(onAnswer.mock.calls[0][0][0].selected).toEqual(['全部', '新增用例']);
+    await ReactTestRenderer.act(async () => tree.update(<SettingsScope><QuestionCard request={{ ...multi, requestId: '新请求' }} onAnswer={onAnswer} onCancel={jest.fn()} /></SettingsScope>));
+    expect(tree.root.findAllByProps({ testID: 'question-other-input-0' })).toHaveLength(0);
+    expect(byTestId(tree, 'question-submit').props.accessibilityState.disabled).toBe(true);
+    await ReactTestRenderer.act(async () => tree.unmount());
+  });
 
   it('单题单选：点一下就是答案，不需要再按提交', async () => {
     const onAnswer = jest.fn();
