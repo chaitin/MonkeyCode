@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖宿主版本与更新状态、统一更新入口、自动下载选项、共享产品地址与 SupportContacts。
+ * [INPUT]: 依赖宿主版本与更新状态、宿主平台、统一更新入口、自动下载选项、共享产品地址与 SupportContacts。
  * [OUTPUT]: 展示版本卡片（可复制的应用版本、更新操作、更新偏好与日志入口）、联系格子（微信群、咨询购买、官网、仓库）、第三方素材许可。
  * [POS]: 设置的更新分区，同时承担「关于」的内容；版本日志由独立更新弹窗承载，官网与咨询来源仍标为 about。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -19,6 +19,7 @@ import { useUpdateStatus } from '@/features/updates/useUpdateStatus'
 import { useUpdateDialog } from '@/features/updates/dialog-store'
 import { AutoDownloadOption } from '@/features/updates/AutoDownloadOption'
 import { UpdateAction } from '@/features/updates/UpdateAction'
+import { unavailableMessage } from '@/features/updates/unavailable'
 import { SectionHint } from '../shared'
 
 // 许可原文都放在权利人自己的站点上，随应用分发的副本在 public/licenses/ 里。
@@ -73,6 +74,7 @@ export function UpdatesSection() {
   }, [])
 
   const unavailable = status.state === 'unsupported' || status.state === 'unconfigured'
+  const unavailableKey = unavailableMessage(status, host.platform)
   return (
     <div className="flex min-w-0 flex-col gap-6">
       {/* 版本卡片：上面是应用与更新入口，分隔线下是自动下载、不支持说明和日志入口，更新相关的都在这一张里 */}
@@ -87,7 +89,7 @@ export function UpdatesSection() {
           <UpdateAction status={status} check={check} />
         </div>
         <div className="space-y-3 border-t p-4">
-          {unavailable ? <SectionHint>{t(`settings.updates.${status.state}`)}</SectionHint> : (
+          {unavailableKey ? <SectionHint>{t(unavailableKey)}</SectionHint> : (
             <div className="space-y-2">
               <AutoDownloadOption enabled={status.autoDownload ?? false} onError={setError} />
               <SectionHint>{t(status.autoDownload ? 'settings.updates.autoDownloadHint' : 'settings.updates.askBeforeDownloadHint')}</SectionHint>

@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖随包的 fileshare.node（HarmonyOS libohfileshare 的 persist/activate/check）与 runtime 的项目/会话列表。
- * [OUTPUT]: 提供 persistFileAccess() 与 restoreProjectAccess()：前者在 picker 返回后固定授权，
- *           后者在启动后把所有已选目录的持久授权重新激活。
+ * [OUTPUT]: 提供 persistFileAccess()、activatePersistedAccess() 与 restoreProjectAccess()：
+ *           前者在 picker 返回后固定授权，后两者在启动后把已选目录的持久授权重新激活。
  * [POS]: 鸿蒙专属的权限恢复层。dialog.showOpenDialog 选的目录只是临时授权，C++ 层的
  *        DialogAdapter 会 persistPermission，但重启后没有任何人调 activatePermission
  *        —— Electron 只在下载/书签/扩展三个内置场景做，应用自己的目录不在其中。
@@ -179,6 +179,14 @@ async function run(): Promise<void> {
   } catch (error) {
     note(fileshare, 'warn', `读取目录列表失败，稍后重试：${String(error)}`)
   }
+}
+
+/** 启动后重新激活指定目录。扩展导出目录不在项目列表里，不能只靠 restoreProjectAccess */
+export function activatePersistedAccess(directories: string[]): void {
+  if (!isOhos() || !app.isPackaged || directories.length === 0) return
+  const fileshare = loadModule()
+  if (!fileshare) return
+  activateAll(fileshare, directories)
 }
 
 /** picker 刚返回时补一次持久化：web_engine 侧那次是异步的，失败也无人可见 */

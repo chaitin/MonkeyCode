@@ -13,6 +13,8 @@ export interface BrowserControlHost {
   openExtension(): Promise<void>
   /** Puts the extension folder on the clipboard and returns it. */
   copyExtensionPath(): Promise<string>
+  /** Harmony only: copy the extension into a user-chosen folder. Empty path means the picker was canceled. */
+  exportExtension(browser?: 'haitai' | 'huawei'): Promise<{ path: string; remembered: boolean }>
   resetSitePermissions(accountId: string): Promise<void>
   chooseUploadFiles(scope: BrowserScope, tabId: string): Promise<BrowserUploadFile[]>
   pause(scope: BrowserScope, tabId: string): Promise<void>

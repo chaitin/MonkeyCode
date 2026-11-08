@@ -191,6 +191,7 @@ export function exposeHostApi(getPathForFile: (file: File) => string, features?:
       unregisterNativeHost: () => ipcRenderer.invoke('browser-control:unregister'),
       openExtension: () => ipcRenderer.invoke('browser-control:open-extension'),
       copyExtensionPath: () => ipcRenderer.invoke('browser-control:copy-extension-path'),
+      exportExtension: browser => ipcRenderer.invoke('browser-control:export-extension', browser),
       resetSitePermissions: accountId => ipcRenderer.invoke('browser-control:reset-site-permissions', accountId),
       chooseUploadFiles: (scope, tabId) => ipcRenderer.invoke('browser-control:choose-files', scope, tabId),
       pause: (scope, tabId) => ipcRenderer.invoke('browser-control:control', scope, tabId, 'pause'),

@@ -1,0 +1,12 @@
+{
+  "crossAppSharedConfig": [
+    {
+      "uri": "datashareproxy://com.chaitin.monkeyai/browserNativeMessagingHosts",
+      "value": "{\"name\":\"com.chaitin.monkeyai\",\"description\":\"MonkeyAI browser connection\",\"abilityName\":\"WebNativeMessagingExtension\",\"allowed_origins\":[\"chrome-extension://libpbmcohgkicjmbieofcjgkkgpdgfje/\"]}",
+      "allowList": [
+        "5765880207855263683",
+        "1230215522310701824"
+      ]
+    }
+  ]
+}

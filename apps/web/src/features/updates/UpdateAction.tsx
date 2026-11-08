@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖调用方的更新状态与检查动作、共享菜单 / 按钮、更新弹窗和翻译。
- * [OUTPUT]: 统一检查 / 查看更新的刷新图标、文案、红点和点击行为；检查时旋转，已有结果直接打开弹窗。菜单项在有新版本时于行尾写出版本号。
+ * [OUTPUT]: 统一检查 / 查看更新的刷新图标、文案、红点和点击行为；检查时旋转，已有结果直接打开弹窗；菜单项在有新版本时于行尾写出版本号；安装包未配置更新服务时不渲染入口。
  * [POS]: 账号菜单与设置页共用的更新入口，调用方只选择菜单项或普通按钮。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -23,6 +23,8 @@ interface UpdateActionProps {
 export function UpdateAction({ status, check, variant = 'button' }: UpdateActionProps) {
   const { t } = useTranslation()
   const show = useUpdateDialog(state => state.show)
+  // 安装包没有配置更新服务：宿主只会回一句「尚未配置」，没有可点的入口，菜单和设置页都不出现
+  if (status.state === 'unconfigured') return null
   const checking = status.state === 'checking'
   const installing = status.state === 'installing'
   const available = updateIndicator(status)

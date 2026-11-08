@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * [INPUT]: 依赖桌面包版本、日期参数与 version-format 的版本规则。
- * [OUTPUT]: 提供版本计算与命令入口，同步现代与兼容桌面的同一发行版本号；新版本永远高于当前版本。
+ * [OUTPUT]: 提供版本计算与命令入口，同步现代与兼容桌面、鸿蒙 app.json5 与 ohpm 清单的同一发行版本号；新版本永远高于当前版本。
  * [POS]: 发布准备的版本写入方；版本格式与发行校验共用，release.mjs 复用它算版本。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -87,7 +87,7 @@ export function runVersionCommand(argv, root = ROOT) {
   return `${previous} -> ${version}  (${file.replace(root + '/', '')})`
 }
 
-/** 所有存在的宿主包先读完再写；仅修改发行版本字段。鸿蒙的 app.json5 一并更新。 */
+/** 所有存在的宿主包先读完再写；仅修改发行版本字段。鸿蒙的 app.json5 与 ohpm 清单一并更新。 */
 export function writeDesktopVersions(root, version) {
   const files = ['apps/desktop/package.json', 'apps/desktop-win7/package.json'].filter(file => existsSync(join(root, file)))
   const packages = files.map(file => ({ file, pkg: JSON.parse(readFileSync(join(root, file), 'utf8')) }))
@@ -97,12 +97,29 @@ export function writeDesktopVersions(root, version) {
     writeFileSync(join(root, file), JSON.stringify(pkg, null, 2) + '\n')
   }
   const harmony = writeHarmonyVersion(root, version)
-  return harmony ? [...files, harmony] : files
+  return harmony ? [...files, ...harmony] : files
+}
+
+/** 审核会看 ohpm 清单。只改 app.json5 会把模板版本 1.0.0 留在包里。 */
+export const HARMONY_OHPM_MANIFESTS = ['harmony/oh-package.json5', 'harmony/electron/oh-package.json5']
+
+export function writeHarmonyOhpmVersions(root, version) {
+  for (const file of HARMONY_OHPM_MANIFESTS) {
+    const path = join(root, file)
+    if (!existsSync(path)) throw new Error(`${file} 不存在，无法同步 ohpm 版本`)
+    const text = readFileSync(path, 'utf8')
+    if (!/"version"\s*:/.test(text)) throw new Error(`${file} 里没有 version`)
+    const next = text.replace(/("version"\s*:\s*)"[^"]*"/, `$1"${version}"`)
+    if (!next.includes(`"${version}"`)) throw new Error(`${file} 的 version 没有写成 ${version}`)
+    writeFileSync(path, next)
+  }
+  return [...HARMONY_OHPM_MANIFESTS]
 }
 
 /**
  * 鸿蒙的版本写在 harmony/AppScope/app.json5，与 desktop 的 version 必须一致：
  * versionName 直接用，versionCode 由 versionCodeOf 映射（YYMMDD + 两位序号）。
+ * 同一版本也写入 harmony/ 与 harmony/electron/ 的 oh-package.json5。
  *
  * 发版时就改掉，而不是等 package-ohos 临时重写 —— 否则发版提交里的 app.json5 还停在上个版本，
  * 签个已有产物时按 app.json5 命名就会错版本（sign-ohos 为此改成以 HAP 内的 module.json 为准，
@@ -119,7 +136,7 @@ export function writeHarmonyVersion(root, version) {
     text = text.replace(pattern, `$1${value}`)
   }
   writeFileSync(path, text)
-  return file
+  return [file, ...writeHarmonyOhpmVersions(root, version)]
 }
 
 if (isMain(import.meta.url)) {

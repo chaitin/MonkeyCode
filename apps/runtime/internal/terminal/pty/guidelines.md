@@ -9,7 +9,8 @@
 - `close.go`：回收尝试串行化、失败重试及部分创建的所有权交回。
 - `close_test.go`：并发关闭、取消等待和失败重试的资源所有权回归。
 - `output_test.go`：跨环边界字节保真、无人读取和输出截断回归。
-- `unix.go`：Unix 控制终端、可取消写入、退出等待和同一终端会话内的进程回收。
+- `unix.go`：Unix 控制终端、可取消写入、退出等待和同一终端会话内的进程回收；按 uname sysname 识别鸿蒙，读 master 改走轮询。
+- `harmony_linux.go` / `harmony_other.go`：鸿蒙默认 shell 路径；与读取路径共用同一个内核判断。
 - `processes_darwin.go`：通过内核进程表枚举存活进程，不启动外部 ps。
 - `processes_linux.go`：通过 procfs 枚举存活进程，不把僵尸当作仍在运行的任务。
 - `unsupported.go`：未支持平台拒绝创建，不用普通管道伪装 PTY。

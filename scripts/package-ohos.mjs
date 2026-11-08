@@ -19,6 +19,7 @@ import { assertReleaseGate } from './release-gate.mjs'
 import { runtimeInstallerConfig } from './runtime-installer-config.mjs'
 import { buildEnvironment } from './package-config.mjs'
 import { versionCodeOf } from './version-format.mjs'
+import { writeHarmonyOhpmVersions } from './version.mjs'
 import { resolveSigningMode } from './signing-mode.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -29,6 +30,8 @@ export { versionCodeOf }
 /**
  * 把版本写进 app.json5。包名可选由 OHOS_BUNDLE_NAME 覆盖（默认用仓库里的值）；
  * 版本号一律从 desktop 的 version 推导，避免两个平台发不同版本。
+ * 快捷方式里的包名必须和 app.json5 一致，否则长按图标点进去没有响应。
+ * ohpm 清单的版本由 writeHarmonyOhpmVersions 写入，与发版脚本同一处。
  */
 export function applyVersion(project, environment = process.env) {
   const { version } = JSON.parse(readFileSync(join(project, 'apps/desktop/package.json'), 'utf8'))
@@ -47,6 +50,11 @@ export function applyVersion(project, environment = process.env) {
   }
   writeFileSync(file, text)
   const bundle = /"bundleName"\s*:\s*"([^"]+)"/.exec(text)?.[1]
+  const shortcuts = join(project, 'harmony/electron/src/main/resources/base/profile/shortcuts_config.json')
+  const shortcutText = readFileSync(shortcuts, 'utf8')
+  if (!/"bundleName"\s*:/.test(shortcutText)) throw new Error(`${shortcuts} 里没有 bundleName，快捷方式点不开`)
+  writeFileSync(shortcuts, shortcutText.replace(/("bundleName"\s*:\s*)"[^"]*"/, `$1"${bundle}"`))
+  writeHarmonyOhpmVersions(project, values.versionName)
   console.log(`  包名 ${bundle}，版本 ${values.versionName}（versionCode ${values.versionCode}）`)
   return { bundle, versionCode: Number(values.versionCode), versionName: values.versionName }
 }

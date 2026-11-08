@@ -11,7 +11,7 @@ interface Grant { id: string; tabId: number; state: string }
 interface Status { connected?: boolean; error?: string; reason?: string; locale?: string; grants?: Grant[] }
 
 const zh = {
-  title: '百智办公浏览器',
+  title: '百智办公浏览器助手',
   connected: '已连接百智办公', offline: '未连接桌面应用',
   offlineBody: '打开百智办公桌面应用，在「设置 → 浏览器」里完成连接。', reconnect: '重新连接',
   idleBody: '百智办公可以使用这个浏览器里的所有页面。它用到哪个页面，这里就会显示哪个。',

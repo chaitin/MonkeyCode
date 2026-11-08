@@ -29,6 +29,7 @@
  
 import { WebNodeHandleWindow } from 'web_engine';
 import CustomChildProcess from '../process/CustomChildProcess';
+import { PrivacyOverlay } from './PrivacyOverlay';
 import { KeyCode } from '@kit.InputKit';
 import { uiObserver } from '@kit.ArkUI';
 import LogUtil from 'web_engine/src/main/ets/utils/LogUtil';
@@ -60,6 +61,11 @@ struct NodeHandleWindow {
   };
   @LocalStorageLink('xcomponentId') xComponentId: string = '';
   @LocalStorageProp('statusBarHeight') statusBarHeight: number = 0;
+  /**
+   * 首次启动的隐私政策拦截。未同意时渲染 PrivacyOverlay，WebNodeHandleWindow 不创建，
+   * Electron 主进程也就不会被拉起；同意后 @StorageLink 变化切到正常界面。
+   */
+  @StorageLink('privacyAccepted') agreed: boolean = false;
   @State density: number = 0;
   private nativeContext: NativeContext =
     JsBindingUtils.getNativeContext(ContextType.kMainProcess);
@@ -88,13 +94,18 @@ struct NodeHandleWindow {
   }
 
   onBackPress(): boolean {
-    this.nativeContext.OnBackToLastPage(this.xComponentId);
+    // 隐私政策页还没有 Electron 进程，别往不存在的页面栈里退
+    if (this.agreed) this.nativeContext.OnBackToLastPage(this.xComponentId);
     return true;
   }
 
   build() {
     Row() {
-      WebNodeHandleWindow()
+      if (this.agreed) {
+        WebNodeHandleWindow()
+      } else {
+        PrivacyOverlay()
+      }
     }.onKeyEvent((event?: KeyEvent) => {
       if (event) {
         if (event.type == KeyType.Down && event.keyCode == KeyCode.KEYCODE_ESCAPE) {

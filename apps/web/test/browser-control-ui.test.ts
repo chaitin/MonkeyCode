@@ -52,6 +52,7 @@ async function fixture(t: TestContext, options: { settings?: boolean; registered
       onState: (listener: (next: BrowserHostStatus) => void) => { hostListeners.add(listener); return () => hostListeners.delete(listener) },
       registerNativeHost: async () => { calls.push(['register']); status.registered = true; publish(); return structuredClone(status) },
       copyExtensionPath: async () => { calls.push(['copy-path']); return status.extensionPath },
+      exportExtension: async () => { calls.push(['export-extension']); return { path: status.extensionPath ?? '', remembered: Boolean(status.extensionPath) } },
       resetSitePermissions: control('reset-site-permissions'),
       focus: control('focus'), pause: control('pause', 'paused'), resume: control('resume', 'ready'), revoke: control('revoke', 'revoked'),
       chooseUploadFiles: control('upload'), resolveUnknown: control('resolve', 'ready'),

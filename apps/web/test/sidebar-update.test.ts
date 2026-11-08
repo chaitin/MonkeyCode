@@ -52,6 +52,7 @@ test('account menu and Settings share update actions and badges without a duplic
     await React.act(async () => subscribers.forEach(listener => listener(status)))
   }
   const host = {
+    platform: 'linux',
     getAppInfo: async () => ({ version: '26.922.0', packaged: true }),
     getUpdateStatus: async () => status,
     checkForUpdates: async () => { checks++; return status },
@@ -102,11 +103,12 @@ test('account menu and Settings share update actions and badges without a duplic
   })
   await React.act(async () => { root.render(React.createElement(RouterProvider, { router })); await new Promise(resolve => setImmediate(resolve)) })
 
-  const menuEntry = () => [...container.querySelectorAll<HTMLButtonElement>('.sidebar-user button[aria-haspopup="dialog"]')].find(button => button.textContent?.startsWith('settings.updates.'))!
-  const settingsEntry = () => container.querySelector<HTMLButtonElement>('[data-updates-settings] button[aria-haspopup="dialog"]')!
+  const menuEntry = () => [...container.querySelectorAll<HTMLButtonElement>('.sidebar-user button[aria-haspopup="dialog"]')].find(button => button.textContent?.startsWith('settings.updates.'))
+  const settingsEntry = () => container.querySelector<HTMLButtonElement>('[data-updates-settings] button[aria-haspopup="dialog"]') ?? undefined
   const avatar = () => container.querySelector('.sidebar-user-button')!
   const expectActions = (key: string, hasUpdate: boolean, disabled = false) => {
     for (const button of [menuEntry(), settingsEntry()]) {
+      assert.ok(button, `both entries are present when the update service is configured`)
       assert.ok(button.textContent?.startsWith(`settings.updates.${key}`), `both entries use ${key}`)
       assert.equal(button.getAttribute('aria-haspopup'), 'dialog')
       assert.equal(button.disabled, disabled)
@@ -119,7 +121,7 @@ test('account menu and Settings share update actions and badges without a duplic
   }
   const openBoth = async () => {
     for (const entry of [menuEntry, settingsEntry]) {
-      await React.act(async () => entry().click())
+      await React.act(async () => entry()!.click())
       assert.equal(useUpdateDialog.getState().open, true)
       assert.equal(useUpdateDialog.getState().mode, 'update')
       assert.equal(router.state.location.search, '', 'opening updates never navigates to Settings')
@@ -148,11 +150,11 @@ test('account menu and Settings share update actions and badges without a duplic
   expectActions('checking', false)
   await openBoth()
   assert.equal(checks, 2, 'a running check can be reopened without starting another one')
-  assert.equal(menuEntry().getAttribute('aria-busy'), 'true')
+  assert.equal(menuEntry()!.getAttribute('aria-busy'), 'true')
 
   await publish({ ...available, state: 'installing' })
   expectActions('installing', false, true)
-  await React.act(async () => { menuEntry().click(); settingsEntry().click() })
+  await React.act(async () => { menuEntry()!.click(); settingsEntry()!.click() })
   assert.equal(useUpdateDialog.getState().open, false)
   assert.equal(checks, 2, 'installation disables both entries')
 
@@ -161,8 +163,15 @@ test('account menu and Settings share update actions and badges without a duplic
   await openBoth()
   assert.equal(checks, 4, 'both entries still allow manual checks after skipping a version')
 
-  for (const state of ['none', 'error', 'unsupported', 'unconfigured']) {
+  for (const state of ['none', 'error', 'unsupported']) {
     await publish({ state })
     expectActions('check', false)
   }
+
+  // 安装包没有配置更新服务：宿主只能回一句「尚未配置」，菜单和设置页都不留没有结果的入口
+  await publish({ state: 'unconfigured' })
+  assert.equal(menuEntry(), undefined, 'the account menu hides the update entry without an update service')
+  assert.equal(settingsEntry(), undefined, 'Settings hides the update entry without an update service')
+  assert.equal(Boolean(avatar().querySelector('.bg-destructive')), false, 'no badge points at an update entry that is not there')
+  assert.equal(checks, 4, 'no hidden entry can start a check')
 })

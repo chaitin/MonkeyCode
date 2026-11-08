@@ -102,7 +102,10 @@ test('发版时鸿蒙的 app.json5 跟着一起改', t => {
   t.after(() => rmSync(root, { recursive: true, force: true }))
   mkdirSync(join(root, 'apps/desktop'), { recursive: true })
   mkdirSync(join(root, 'harmony/AppScope'), { recursive: true })
+  mkdirSync(join(root, 'harmony/electron'), { recursive: true })
   writeFileSync(join(root, 'apps/desktop/package.json'), JSON.stringify({ version: '26.1019.4' }, null, 2) + '\n')
+  writeFileSync(join(root, 'harmony/oh-package.json5'), '{\n  "name": "monkeyai",\n  // 版本由 scripts/version.mjs 统一写\n  "version": "1.0.0",\n}\n')
+  writeFileSync(join(root, 'harmony/electron/oh-package.json5'), '{\n  "name": "electron",\n  "version": "1.0.0",\n  "dependencies": { "web_engine": "file:../web_engine" },\n}\n')
   // 带注释的 JSON5：只能按字段名替换，整体解析再写回会把注释丢掉
   writeFileSync(join(root, 'harmony/AppScope/app.json5'), [
     '{',
@@ -116,11 +119,17 @@ test('发版时鸿蒙的 app.json5 跟着一起改', t => {
     '',
   ].join('\n'))
   const files = writeDesktopVersions(root, '26.1019.5')
-  assert.deepEqual(files, ['apps/desktop/package.json', 'harmony/AppScope/app.json5'])
+  assert.deepEqual(files, ['apps/desktop/package.json', 'harmony/AppScope/app.json5', 'harmony/oh-package.json5', 'harmony/electron/oh-package.json5'])
   const app = readFileSync(join(root, 'harmony/AppScope/app.json5'), 'utf8')
   assert.match(app, /"versionName": "26\.1019\.5"/)
   assert.match(app, /"versionCode": 26101905/)
   assert.match(app, /版本由 scripts\/version\.mjs 统一写/, '注释要保留')
+  const rootManifest = readFileSync(join(root, 'harmony/oh-package.json5'), 'utf8')
+  const moduleManifest = readFileSync(join(root, 'harmony/electron/oh-package.json5'), 'utf8')
+  assert.match(rootManifest, /"version": "26\.1019\.5"/)
+  assert.match(rootManifest, /版本由 scripts\/version\.mjs 统一写/, 'ohpm 清单的注释要保留')
+  assert.match(moduleManifest, /"version": "26\.1019\.5"/)
+  assert.match(moduleManifest, /"web_engine": "file:\.\.\/web_engine"/, '依赖不能被版本替换改掉')
   assert.equal(JSON.parse(readFileSync(join(root, 'apps/desktop/package.json'), 'utf8')).version, '26.1019.5')
 })
 

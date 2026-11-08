@@ -8,6 +8,7 @@ import AbilityConstant from '@ohos.app.ability.AbilityConstant';
 import { Configuration } from '@ohos.app.ability.Configuration';
 
 import { WebAbility } from 'web_engine';
+import { privacyAccepted } from '../util/Privacy';
 
 export default class EntryAbility extends WebAbility {
   onConfigurationUpdate(config: Configuration) {
@@ -15,6 +16,9 @@ export default class EntryAbility extends WebAbility {
   }
 
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam) {
+    // 必须在页面创建前写进 AppStorage：@StorageLink 的初值取自它，
+    // 放到页面的 aboutToAppear 里再读，已同意的用户会先闪一下隐私页。
+    AppStorage.setOrCreate('privacyAccepted', privacyAccepted(this.context));
     super.onCreate(want, launchParam);
   }
 

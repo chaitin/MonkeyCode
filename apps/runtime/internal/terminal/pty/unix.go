@@ -1,7 +1,7 @@
 //go:build darwin || linux
 
 // [INPUT]: 依赖 creack/pty、Unix 会话和进程枚举，及单写入者调用约束。
-// [OUTPUT]: 提供 Unix Backend 和真实控制终端的 Process。
+// [OUTPUT]: 提供 Unix Backend 和真实控制终端的 Process；鸿蒙上读主端改为轮询。
 // [POS]: 平台适配；I/O 取消只影响本次写入，关闭回收仍属于本终端会话的进程。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package pty
@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"strings"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -54,7 +55,10 @@ func (unixBackend) Start(ctx context.Context, cfg Config) (Process, error) {
 	unix.CloseOnExec(fd)
 	master := os.NewFile(uintptr(fd), "terminal-master")
 	_ = raw.Close()
+	// 鸿蒙的 pty master 不会把可读事件投给 epoll（libuv 调 uv_tty_init/uv_pipe_open 同样失败），
+	// os.File.Read 会永远等不到唤醒。读写分开取道：读改用直接 poll，写仍走 netpoll。
 	p := newUnixProcess(master, cmd)
+	p.fd, p.pollRead = fd, IsHarmonyOS()
 	if err := ctx.Err(); err != nil {
 		return abortStart(p, err)
 	}
@@ -62,16 +66,21 @@ func (unixBackend) Start(ctx context.Context, cfg Config) (Process, error) {
 }
 
 type unixProcess struct {
-	file    *os.File
-	output  *outputStream
-	cmd     *exec.Cmd
-	pid     int
-	exited  chan struct{}
-	code    int
-	waitErr error
-	closing atomic.Bool
-	closer  closeTracker
+	file     *os.File
+	output   *outputStream
+	cmd      *exec.Cmd
+	pid      int
+	exited   chan struct{}
+	code     int
+	waitErr  error
+	closing  atomic.Bool
+	closer   closeTracker
+	fd       int
+	pollRead bool
 }
+
+// ReadPollInterval 是鸿蒙上读 master 的轮询间隔：pty 没有可用的就绪通知，只能主动取。
+const ReadPollInterval = 10 * time.Millisecond
 
 func newUnixProcess(master *os.File, cmd *exec.Cmd) *unixProcess {
 	p := &unixProcess{file: master, cmd: cmd, pid: cmd.Process.Pid, exited: make(chan struct{})}
@@ -99,11 +108,53 @@ func (p *unixProcess) wait() {
 func (p *unixProcess) Read(data []byte) (int, error) { return p.output.Read(data) }
 
 func (p *unixProcess) readNative(data []byte) (int, error) {
+	if p.pollRead {
+		return p.readPolled(data)
+	}
 	n, err := p.file.Read(data)
 	if errors.Is(err, unix.EIO) {
 		err = io.EOF
 	}
 	return n, err
+}
+
+// IsHarmonyOS 按内核 sysname 判断。鸿蒙内核对 uname -s 返回 HarmonyOS 而不是 Linux，
+// 所以 linux/arm64 的二进制仍能在运行时分辨平台。
+// 终端配置与读取路径共用这一个判断，避免两处结论不一致。
+func IsHarmonyOS() bool {
+	var uts unix.Utsname
+	if err := unix.Uname(&uts); err != nil {
+		return false
+	}
+	name := make([]byte, 0, len(uts.Sysname))
+	for _, char := range uts.Sysname {
+		if char == 0 {
+			break
+		}
+		name = append(name, byte(char))
+	}
+	return strings.EqualFold(string(name), "HarmonyOS")
+}
+
+// readPolled 直接对 master 描述符做非阻塞读，绕开 netpoll。
+// 不能在关闭标志置位时提前返回：退出前还要把尾部输出排空，描述符关闭后的 EBADF
+// 才是读取的终点。
+func (p *unixProcess) readPolled(data []byte) (int, error) {
+	for {
+		n, err := unix.Read(p.fd, data)
+		switch {
+		case err == nil:
+			return n, nil
+		case errors.Is(err, unix.EAGAIN), errors.Is(err, unix.EINTR):
+			time.Sleep(ReadPollInterval)
+		case errors.Is(err, unix.EIO):
+			return n, io.EOF
+		case errors.Is(err, unix.EBADF):
+			return n, os.ErrClosed
+		default:
+			return n, err
+		}
+	}
 }
 
 func (p *unixProcess) Write(ctx context.Context, data []byte) (int, error) {

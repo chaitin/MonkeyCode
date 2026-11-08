@@ -12,7 +12,7 @@
 harmony/
 ├── hvigorfile.ts            工程根，DevEco 直接打开这个目录
 ├── build-profile.json5      三个模块：electron（HAP）、web_engine（HAR）
-├── oh-package.json5         ohpm 依赖（当前无第三方依赖）
+├── oh-package.json5         ohpm 工程清单；version 随 desktop 版本写入
 ├── AppScope/                包名、版本、图标、应用级配置
 ├── electron/                入口模块：7 个 Ability、7 个页面、module.json5
 ├── web_engine/              官方 Electron OHOS 适配层（49 adapter + 48 jsbinding）
@@ -50,12 +50,15 @@ Electron 主进程上报给服务端的 `device.platform` / `device.os_version` 
 `bundleName` 可由 `OHOS_BUNDLE_NAME` 覆盖，默认用仓库里的 `com.chaitin.monkeyai`。
 
 版本号不手工维护，也不由 CI 单独设置：`scripts/version.mjs` 的 `writeDesktopVersions`
-在发版时（`pnpm release:prepare`）同时写 `apps/desktop/package.json`、`apps/desktop-win7/package.json`
-与 `harmony/AppScope/app.json5`；`package-ohos.mjs` 打包时再按同一来源重算一遍。
+在发版时（`pnpm release:prepare`）同时写 `apps/desktop/package.json`、`apps/desktop-win7/package.json`、
+`harmony/AppScope/app.json5`，以及 `harmony/oh-package.json5` 和 `harmony/electron/oh-package.json5` 的 `version`。
+`package-ohos.mjs` 打包时再按同一来源重算一遍，ohpm 清单走 `writeHarmonyOhpmVersions`，避免两处各写一份。
 
 `app.json5` 是带注释的 JSON5，所以 `writeHarmonyVersion` 按字段名逐个替换，不整体解析重写。
-两边必须一致 —— 只改 `package.json` 会让发版提交里的 `app.json5` 停在上个版本，
+ohpm 清单同样只替换 `version` 字符串，不重排文件。
+这些文件必须和 desktop 的 version 一致 —— 只改 `package.json` 会让发版提交里的 `app.json5` 停在上个版本，
 签一个已有产物时按它命名就会错版本（`sign-ohos.mjs` 因此改成以 HAP 内的 `module.json` 为准）。
+ohpm 清单若留着模板版本 `1.0.0`，审核看到的也不是这次发布的版本。
 
 `app.json5` 里的两项由 `apps/desktop/package.json` 的 `version`
 （格式 `YY.MDD.N`）推导 ——
@@ -78,6 +81,41 @@ desktop 的 `MDD` 不补零（9 月 4 日是 `904`），但 versionCode 里必�
 
 `compatibleSdkVersion`（`build-profile.json5` 的 `6.0.0(20)`）与签名脚本的
 `-compatibleVersion 20` 必须一致，改一处就要同步改另一处。
+
+## 应用名称
+
+用户在桌面、终端、任务管理器里看到的名称来自资源 `app_name`，中文叫「百智办公」，
+英文叫 MonkeyAI —— 与界面里的产品名（`apps/desktop/src/main/locale.ts` 的 `productName`）一致。
+
+| 位置 | base（英文） | zh_CN |
+|---|---|---|
+| `AppScope/resources/*/element/string.json` 的 `app_name` | MonkeyAI | 百智办公 |
+| `electron/src/main/resources/*/element/string.json` 的 `EntryAbility_label` | MonkeyAI | 百智办公 |
+| 同上，`StatusBarEntryAbility_label`（托盘） | Application status bar | 百智办公 |
+
+以前只有 `base`，`app_name` 写死 MonkeyAI，中文系统里桌面图标与界面里的名字对不上。
+`en_US` 目录不是必需的：系统找不到对应语言就回落到 `base`。
+
+## 隐私政策
+
+上架审核要求首次启动或登录界面明确提示用户阅读隐私政策。实现方式是
+`pages/Index.ets` 的条件渲染：
+
+```
+privacyAccepted（preferences: monkeyai_privacy/accepted）
+├── false → PrivacyOverlay：ArkWeb 加载隐私政策全文 + 「同意并继续」
+└── true  → WebWindow：正常界面
+```
+
+关键点：未同意时 `WebWindow` 根本不创建，它的 `XComponent` 也就没有 `onLoad`，
+**Electron 主进程不会被拉起**。同意后 `@StorageLink` 变化驱动条件渲染切到主界面，
+不需要重启 ability。
+
+- 政策地址在 `electron/src/main/ets/util/Privacy.ets` 的 `PRIVACY_URL`
+- 状态存在应用级 preferences，卸载才清除
+- 隐私页用 **ArkWeb 的 `Web` 组件**渲染（应用市场对「渲染打开网页」的要求），
+  与本应用自身的 Electron 内容区分开
+- 隐私页没有 web 内容，自绘标题栏的拖动用 `PanGesture` + `moveWindowToAsync` 自己接
 
 ## 权限说明
 
@@ -196,7 +234,11 @@ activate 会返回 `code 4`（`PERMISSION_NOT_PERSISTED`），只能让用户重
 
 覆盖安装只换了磁盘上的包，旧进程还在跑旧代码——`hdc install -r` 不会杀掉正在运行的实例。
 `sign-ohos.mjs --install` 装完会自动 `aa force-stop` + `aa start`，
-手动操作时这两条不能漏：
+白名单用 `hdc shell bm get --udid` 的结果比对（`hdc list targets` 给的是连接序列号）
+手动操作时这两条不能漏。`--mode targeted` 用 Targeted-Release Profile
+（AGC 的 targeted Profile，`app-distribution-type` 为 `internaltesting`）才能 `--install`；
+`--mode release` 只用上架 Profile，签出来的包装不进设备。
+没有白名单的 Profile 签出来的包装上去会报 9568322：
 
 ```sh
 hdc shell aa force-stop com.chaitin.monkeyai

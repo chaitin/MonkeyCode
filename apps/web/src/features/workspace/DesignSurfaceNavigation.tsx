@@ -28,13 +28,15 @@ function SurfaceButton({ label, reason, disabled, pressed, count, onClick, child
   return <ExpandableIconButton className="design-surface-button" label={label} reason={reason} aria-label={label + (count ? ', ' + t('files.changed', { count }) : '')} aria-pressed={pressed} disabled={disabled} onClick={onClick}>{children}{count != null && count > 0 && <span className="workspace-change-badge" aria-label={t('files.changed', { count })}>{count > 999 ? '999+' : count}</span>}</ExpandableIconButton>
 }
 
-export function DesignSurfaceNavigation({ active, deck, changeCount, previewActive = false, previewAction, terminalAvailable, onCanvas, onBrowser, onPreview, onWorkspace }: {
+export function DesignSurfaceNavigation({ active, deck, changeCount, previewActive = false, previewAction, terminalAvailable, browser = true, onCanvas, onBrowser, onPreview, onWorkspace }: {
   active: 'canvas' | WorkspaceTab
   deck: boolean
   changeCount?: number | null
   previewActive?: boolean
   previewAction?: DeliveryPreviewAction
   terminalAvailable: boolean
+  /** 鸿蒙没有应用内浏览器，只保留设计预览 */
+  browser?: boolean
   onCanvas(): void
   onBrowser(): void
   onPreview?(): void
@@ -52,9 +54,9 @@ export function DesignSurfaceNavigation({ active, deck, changeCount, previewActi
     ...(deck ? [{ id: 'preview', button: <ExpandableIconButton key="preview" className="design-surface-button" label={previewAction?.label ?? '预览'} aria-label="预览" aria-pressed={current === 'preview'} disabled={previewAction?.disabled} onClick={current === 'preview' ? undefined : previewAction?.onClick ?? onPreview}>
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></svg>
     </ExpandableIconButton> }] : []),
-    { id: 'browser', button: <SurfaceButton key="browser" label={t('workspace.tabs.browser')} pressed={current === 'browser'} onClick={onBrowser}>
+    ...(browser ? [{ id: 'browser', button: <SurfaceButton key="browser" label={t('workspace.tabs.browser')} pressed={current === 'browser'} onClick={onBrowser}>
       <HugeiconsIcon icon={Globe02Icon} size={15} />
-    </SurfaceButton> },
+    </SurfaceButton> }] : []),
     ...(onWorkspace ? (['files', 'changes', 'terminal'] as const).map(id => {
       const unavailable = id === 'terminal' && !terminalAvailable
       const name = t(`workspace.tabs.${id}`)
