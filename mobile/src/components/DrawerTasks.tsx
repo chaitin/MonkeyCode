@@ -239,13 +239,25 @@ export function DrawerTasks({
                 ]}
               />
               <SettingsListGroup.ItemDescription
-                style={[styles.taskMeta, attention && styles.attentionText]}
+                style={[
+                  styles.taskMeta,
+                  attention && styles.attentionText,
+                  !attention && hasUnread && styles.unreadMeta,
+                ]}
               >
                 {attention ? '等你确认' : STATUS_TEXT[item.status]}
               </SettingsListGroup.ItemDescription>
-              <Text style={styles.taskMeta}>
+              <Text
+                style={[
+                  styles.taskMeta,
+                  !attention && hasUnread && styles.unreadMeta,
+                ]}
+              >
                 · {relativeTime(item.updatedAt)}
               </Text>
+              {!attention && hasUnread ? (
+                <Text style={[styles.taskMeta, styles.unreadMeta]}>· 未读</Text>
+              ) : null}
             </View>
           </SettingsListGroup.ItemContent>
         </SettingsListGroup.Item>
@@ -481,6 +493,8 @@ const makeStyles = (theme: Theme) =>
     /* 未读用主色的淡底 + 主色标题：比「等你确认」的黄色更轻，但扫一眼能挑出来 */
     unread: { backgroundColor: theme.color.selected },
     unreadTitle: { color: theme.color.primary },
+    /* 未读时第二行整体跟着标题走主色，并补一个「未读」标签，光有底色不够明确 */
+    unreadMeta: { color: theme.color.primary },
     empty: {
       padding: theme.space.sm,
       ...theme.typography.description,

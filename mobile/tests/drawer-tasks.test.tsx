@@ -92,6 +92,23 @@ it('有新回复的任务在侧栏里高亮，且与「等你确认」互不覆�
   expect(row().props.accessibilityLabel).toContain('有新回复');
   const style = StyleSheet.flatten(row().props.style({ pressed: false }));
   expect(style.backgroundColor).toBeTruthy();
+  // 第二行小字也跟着走主色，并在末尾补上「· 未读」
+  const texts = () =>
+    tree.root.findAll(node => typeof node.props.children === 'string');
+  const unreadLabel = texts().find(node =>
+    String(node.props.children).includes('未读'),
+  )!;
+  expect(unreadLabel).toBeDefined();
+  // 与标题同一个主色：两行一深一浅说明只有标题被染色
+  const title = tree.root.findAll(
+    node =>
+      node.props.numberOfLines === 2 &&
+      String(node.props.children) === '检查设置页',
+  )[0];
+  expect(title).toBeDefined();
+  const titleColor = StyleSheet.flatten(title.props.style).color;
+  expect(titleColor).toBeTruthy();
+  expect(StyleSheet.flatten(unreadLabel.props.style).color).toBe(titleColor);
 
   // 同时「等你确认」时，黄底优先（更紧急），未读只保留标题色
   act(() => setTaskAttention('mac', 'project-task', true));
