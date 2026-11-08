@@ -51,6 +51,8 @@ const NO_TOOLS: Record<string, ViewToolCall> = {}
 const PREFETCH_PX = 240
 /** 跳转后消息顶部离容器边缘的空隙 */
 const JUMP_OFFSET_PX = 12
+/** 在底部停满这么久才算读完这一轮；挡住"路过底部"与点开瞬间的自动贴底。 */
+const READ_DWELL_MS = 500
 
 /** 只有系统注记的一条记录：展示压缩和错误，不展示气泡和空的复制按钮。 */
 const isSystemRecord = (message: ViewMessage) => !message.files?.length && message.parts.length > 0 && message.parts.every((part) => part.type === 'compaction' || part.type === 'error')
@@ -86,6 +88,7 @@ export function TranscriptView({ view, onOpenFile, onOpenWorkspaceFile, onOpenBr
     <StickToBottom key={view.id} className="relative min-h-0 flex-1" resize={streaming ? 'smooth' : 'instant'} initial="instant">
       <TranscriptContent view={view} onOpenFile={onOpenFile} onOpenWorkspaceFile={onOpenWorkspaceFile} onOpenBrowser={onOpenBrowser} onReuseMessage={onReuseMessage} questionShownElsewhere={questionShownElsewhere} renderQuestionDetails={renderQuestionDetails} renderQuestionCard={renderQuestionCard} />
       <LatestPill view={view} />
+      <MarkReadOnEnd view={view} />
     </StickToBottom>
   )
 }
@@ -334,6 +337,53 @@ function TranscriptContent({ view, onOpenFile, onOpenWorkspaceFile, onOpenBrowse
       <div ref={bottomRef} className="chat-sentinel" aria-hidden="true" />
     </StickToBottom.Content>
   )
+}
+
+/**
+ * 读完这一轮才把「看过了」报给运行时，让别的端不再标未读。
+ *
+ * 三个条件缺一不可：
+ *   1. 区间在最新一页——停在上翻的历史里，说明还没看到这一轮的结尾；
+ *   2. 真的停在底部——用户还在往上翻，就不算看完；
+ *   3. 这一轮已经结束——运行中 updatedAt 还在变，这时上报会把后面才产生的
+ *      内容也一并算作已读，别的端就再也收不到这一轮的完成提醒。
+ *
+ * 打开会话时贴底库会直接落到最底部，所以"点开就已经在末尾"同样算读完，
+ * 与产品预期一致；任务中途结束而用户正停在底部时，下面的 deps 变化会补报一次。
+ */
+function MarkReadOnEnd({ view }: { view: SessionView }) {
+  const { isAtBottom } = useStickToBottomContext()
+  const markRead = useSessions((s) => s.markRead)
+  /*
+    活动时刻既是「哪一轮」的标识，也决定现在能不能报：列表还没刷到这条时
+    不知道用户读到的是哪一轮，报上去只会白白推进别人的已读时刻。
+    它在列表到达后会变，effect 随之补报一次。
+  */
+  const revision = useSessions(
+    (s) => s.sessions?.find((item) => item.id === view.id)?.updatedAt,
+  )
+  // 与「有新动态」同一套结束态：刚建出来（created）没有结果可读，不算看过
+  const settled =
+    view.newerCursor === null &&
+    !view.loading &&
+    (view.status === 'idle' ||
+      view.status === 'interrupted' ||
+      view.status === 'error')
+  useEffect(() => {
+    // 测试替身可能只有 views，没有 markRead
+    if (!settled || !isAtBottom || !revision) return
+    if (typeof markRead !== 'function') return
+    /*
+      在底部停满 500ms 才算读完。
+
+      贴底库在挂载瞬间就会落到最底部，直接上报等于"点开即已读"——用户往里
+      扫一眼、往下滑两下再上翻，这一轮其实没看完。停满这段时间再由 isAtBottom
+      变化取消计时，能挡住"路过一次底部"。
+    */
+    const timer = setTimeout(() => markRead(view.id), READ_DWELL_MS)
+    return () => clearTimeout(timer)
+  }, [settled, isAtBottom, markRead, revision, view.id])
+  return null
 }
 
 /** 离开最新位置时浮出的入口：滚上去了就滚回底部，区间不在最新或有新消息就先回到最新页 */

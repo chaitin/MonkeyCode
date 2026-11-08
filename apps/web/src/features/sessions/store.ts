@@ -61,7 +61,17 @@ interface SessionsState {
   /** 页头的子代理列表是否展开 */
   subagentList: boolean
   takeNotifications(): SessionNotice[]
+  /** 只看本窗口的未读标记：打开会话、点系统通知都走它，不通知别的端。 */
   acknowledge(id: string): void
+  /**
+   * 真的读完了这一轮：把「看过了」报给运行时，别的端据此不再标未读。
+   *
+   * 由会话正文在「已到最新一页 + 已滚到底 + 这一轮已结束」时调用，
+   * 不用"打开了页面"当判据——停在历史中间、或任务还在跑，都不算读完。
+   */
+  markRead(id: string): void
+  /** 其他端已读之后的本地收尾；列表合并与状态通知共用。 */
+  applyReadAt(id: string, readAt: string | null | undefined): void
   init(scope?: SessionNotificationScope): Promise<void>
   /** 用户手动重试：清掉退避计时，立刻重连 */
   retryConnect(): Promise<void>
@@ -160,7 +170,18 @@ export const useSessions = create<SessionsState>((set, get) => {
     })
   }
   const connection = createConnection({ setReconnectAt: (at) => set({ reconnectAt: at }), retry: () => void get().init() })
-  const list = createSessionList({ get: () => get().sessions, set: sessions => set({ sessions }), connection })
+  /*
+    列表每次合并都要再看一眼 readAt：别的端在我们开着的时候看过了，
+    这里只有整份列表回来才会发现，因此必须在合入口顺手收掉提醒。
+  */
+  const list = createSessionList({
+    get: () => get().sessions,
+    set: sessions => {
+      set({ sessions })
+      for (const s of sessions) if (s.readAt) applyReadAt(s.id, s.readAt)
+    },
+    connection,
+  })
   const patchSummary = list.patch
   const historyRefresh = createHistoryRefresh({
     visible: id => Boolean(get().views[id]), latest: id => get().views[id]?.newerCursor === null,
@@ -273,7 +294,59 @@ export const useSessions = create<SessionsState>((set, get) => {
     queue: (id, seq) => { void queueReader.read(id, seq).catch(() => {}) },
     refresh: id => { void loadHistory(id, 'refresh', null) },
   })
-  const onSessionState = (notification: SessionStateNotification, replay = false) => stateEvents(stateReader.notice(notification), replay)
+  /**
+   * 其他端已经看过这一轮：把本窗口对应的未读提醒收掉。
+   *
+   * 判据是 readAt 不早于会话最后的活动时刻——只有"看过最新一轮"才算数，
+   * 早些时候看过的旧轮次不该压掉之后新产生的完成提醒。
+   * 正在等用户处理的请求不属于已读范围，不能被别的端顺手清掉。
+   */
+  const applyReadAt = (id: string, readAt: string | null | undefined) => {
+    if (!readAt) return
+    const at = Date.parse(readAt)
+    if (!Number.isFinite(at)) return
+    /*
+      只在"这条已读确实覆盖了最新一轮"时收掉提醒。
+      拿不到活动时间（列表还没刷到这条、刚点进去）时不拦——服务端盖章的 readAt
+      本来就只前进，宁可少标一个未读，也不要留一颗假红点。
+    */
+    const summary = get().sessions.find((s) => s.id === id)
+    const updated = Date.parse(summary?.updatedAt ?? '')
+    if (Number.isFinite(updated) && at < updated) return
+    if (get().attention[id]?.kind === 'request') return
+    attention.clear(id)
+  }
+
+  /**
+   * 本窗口已经上报过已读的「任务 + 那一轮」。
+   *
+   * 必须带上修订：同一条任务后面还有新的轮次，那时要再报一次，否则第二次以后
+   * 的完成通知永远传不到别的端。
+   */
+  const reportedReads = new Set<string>()
+  /**
+   * 告诉运行时「这条任务我看过了」。
+   *
+   * 只表达"看过"这件事，时刻由服务端盖章——多设备时钟不一致时，谁的 now 更大
+   * 会变成竞态。失败静默：已读只是提示，不该影响读消息本身。
+   */
+  const reportRead = (id: string, revision: string) => {
+    const key = id + '\n' + revision
+    if (reportedReads.has(key)) return
+    reportedReads.add(key)
+    const current = connection.epoch()
+    void connect()
+      .then((agent) => {
+        if (!connection.current(current)) { reportedReads.delete(key); return }
+        return agent.request('_monkeyai/session/flags', { sessionId: id, read: true })
+      })
+      .catch(() => { reportedReads.delete(key) })
+  }
+
+  const onSessionState = (notification: SessionStateNotification, replay = false) => {
+    stateEvents(stateReader.notice(notification), replay)
+    if (!replay && notification.state.readAt !== undefined) applyReadAt(notification.sessionId, notification.state.readAt)
+  }
 
   /** 置顶与归档：列表先按乐观值更新，运行时答复后以它为准，失败恢复原值 */
   const setFlags = async (id: string, request: { pinned?: boolean; archived?: boolean }, optimistic: Partial<SessionSummary>) => {
@@ -467,8 +540,15 @@ export const useSessions = create<SessionsState>((set, get) => {
       return notifications
     },
     acknowledge: (id) => {
-      if (get().attention[id]?.kind !== 'request') attention.clear(id)
+      if (get().attention[id]?.kind === 'request') return
+      attention.clear(id)
     },
+    markRead: (id) => {
+      // 用最后活动时刻当修订：同一轮重复上报合并，新一轮结束后能再报一次
+      reportRead(id, get().sessions.find((s) => s.id === id)?.updatedAt ?? '')
+    },
+    /** 别的端已读：同步消息摘要并收起本窗口提醒；由列表合并与状态通知共用。 */
+    applyReadAt,
 
     init: async (scope) => {
       if (scope) set({ notificationScope: scope })
@@ -531,6 +611,8 @@ export const useSessions = create<SessionsState>((set, get) => {
       historyLoads.clear()
       recentViews.length = 0
       attention.running.clear()
+      // 换账号或重连后要能重新上报：不清的话同一个 id 会被旧记录永久挡住
+      reportedReads.clear()
       sessionsHooks.onReset()
       useDesignCanvas.getState().reset()
       set({ ready: false, connectError: null, reconnectAt: null, sessions: [], views: {}, attention: {}, notifications: [], notificationScope: null, subagent: null, subagentList: false })

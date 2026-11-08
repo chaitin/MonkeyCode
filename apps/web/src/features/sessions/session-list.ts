@@ -27,6 +27,7 @@ function fromList(s: SessionInfo): SessionSummary {
     ...(typeof meta?.agentsRunning === 'boolean' ? { agentsRunning: meta.agentsRunning } : {}),
     ...(typeof meta?.createdAt === 'string' ? { createdAt: meta.createdAt } : {}),
     updatedAt: s.updatedAt ?? '',
+    ...(typeof meta?.readAt === 'string' ? { readAt: meta.readAt } : {}),
     ...(meta?.pinned === true ? { pinned: true } : {}),
     ...(typeof meta?.archivedAt === 'string' ? { archivedAt: meta.archivedAt } : {}),
     ...(meta?.parent ? { parent: meta.parent as SessionParent } : {}),

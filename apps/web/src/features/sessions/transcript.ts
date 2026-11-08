@@ -387,7 +387,8 @@ export function applyState(view: SessionView, notification: SessionStateNotifica
 export function summaryFromState(notification: SessionStateNotification): Partial<SessionSummary> | null {
   const { state } = notification
   const agentsRunning = notification.taskSummary?.agentsRunning ?? (state.tasks ? hasRunningAgents(state) : undefined)
-  if (!state.status && state.cwd === undefined && state.title === undefined && state.updatedAt === undefined && state.pinned === undefined && state.archivedAt === undefined && !state.parent && agentsRunning === undefined && !Object.hasOwn(state, 'expertId')) return null
+  // readAt 也算值得合并的字段：已读通知只带它，不然整条摘要会被当成无关内容丢掉。
+  if (!state.status && state.cwd === undefined && state.title === undefined && state.updatedAt === undefined && state.readAt === undefined && state.pinned === undefined && state.archivedAt === undefined && !state.parent && agentsRunning === undefined && !Object.hasOwn(state, 'expertId')) return null
   const design = designFromPayload(state.capabilities?.design, notification.sessionId)
   return {
     ...(Object.hasOwn(state, 'expertId') ? { expertId: state.expertId, configurationRevision: state.configurationRevision } : {}),
@@ -402,6 +403,7 @@ export function summaryFromState(notification: SessionStateNotification): Partia
     ...(state.agent ? { agent: state.agent } : {}),
     ...(state.title === undefined ? {} : { title: state.title, titleSource: state.titleSource }),
     ...(state.updatedAt === undefined ? {} : { updatedAt: state.updatedAt }),
+    ...(state.readAt === undefined ? {} : { readAt: state.readAt ?? undefined }),
     // 取消置顶/归档在通知里是 false / null；摘要里统一用 undefined
     ...(state.pinned === undefined ? {} : { pinned: state.pinned || undefined }),
     ...(state.archivedAt === undefined ? {} : { archivedAt: state.archivedAt ?? undefined }),

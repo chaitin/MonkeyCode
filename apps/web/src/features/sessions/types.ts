@@ -39,6 +39,12 @@ export interface SessionSummary {
   /** 建立时间；项目可以按它排任务。旧运行时不带这个字段，排序时按 0 处理 */
   createdAt?: string
   updatedAt: string
+  /**
+   * 最近一次有任意客户端看过这个任务最新一轮的时刻。
+   *
+   * 跨端共享：别处看过后侧栏的完成/出错提醒就该消除。旧运行时不给这个字段。
+   */
+  readAt?: string
   /** 置顶：侧栏排在最前 */
   pinned?: boolean
   /** 归档时间；有值表示收在侧栏底部的归档组里 */
