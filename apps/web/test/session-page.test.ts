@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖真实 SessionPage，替换会话、工作区与设置投影。
+ * [INPUT]: 依赖真实 SessionPage，替换会话、工作区、设置投影与宿主平台。
  * [OUTPUT]: 验证远程设计只读恢复与未知状态读回、普通任务保留画布不查询本机设计；验证首条提交门禁仍保留进度；验证设计执行角色与画布归属独立及实际写入时每轮只展开画布一次；验证文件预览固定在右侧且不改写画布停靠偏好，验证交付预览与文件列表导航回调、文稿流程直接发送与草稿隔离、独立工程导航、输入布局及画布选区提示、叉掉选中容器只取消选中、快照、待响应状态、媒体生成失败提示与会话隔离及浏览器前后台同步；选区替身按协议类型声明并核对会话身份。
  * [POS]: 页面组合层回归入口，检查传给输入框与风格卡片的状态。
  * 删除提示接收已确认专家，任务报错结束后仍通过原专家入口提交用户选择。
@@ -417,7 +417,7 @@ test('design writes reveal the canvas once per turn without replacing panels or 
     '@/entities/design-canvas/store': { useDesignCanvas },
     '@/entities/design-canvas/activity': activity,
     '@/features/sessions/session-status': { isDesignExecutor, hasPendingStyleChoice: () => false },
-    '@/services/host': { windowTarget: () => remote ? { transport: 'relay' } : undefined },
+    '@/services/host': { host: { platform: 'darwin' }, windowTarget: () => remote ? { transport: 'relay' } : undefined },
   }
   const ui = new Proxy({}, { get: () => () => null })
   const module = { exports: {} as { SessionPage?: () => unknown } }
