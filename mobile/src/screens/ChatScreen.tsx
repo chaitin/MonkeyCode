@@ -1230,6 +1230,7 @@ export function ChatScreen({
         : topInset + headerHeight + theme.space.gap,
       stopFollowing,
       getScrollOffset: () => scrollGeometry.current.offset,
+      getScrollGeometry: () => scrollGeometry.current,
       onCollapseStart: () => {
         collapseBoundsHeight.current = scrollGeometry.current.contentHeight;
       },
@@ -1413,6 +1414,8 @@ export function ChatScreen({
                       minHeight: bulkClosing
                         ? collapseBoundsHeight.current
                         : undefined,
+                      // 临时撑高只保留滚动范围，不把收缩后的所有消息重新向下对齐。
+                      justifyContent: bulkClosing ? 'flex-start' : 'flex-end',
                       paddingTop: hasTopPanels
                         ? theme.space.gap
                         : topInset + headerHeight + theme.space.gap,

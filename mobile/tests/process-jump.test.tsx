@@ -182,3 +182,28 @@ it('cancels the pending native jump when leaving the task', () => {
   expect(native.scrollToOffset).not.toHaveBeenCalled();
   expect(native.scrollToIndex).not.toHaveBeenCalled();
 });
+
+it('撤掉临时高度后重新读取目标并校正落点，末尾目标受真实滚动范围约束', () => {
+  const geometry = { contentHeight: 2000, viewportHeight: 500, offset: 1000 };
+  scrollOffset = 1000;
+  native.scrollToOffset.mockImplementation(({ offset }) => { geometry.offset = offset; });
+  function SettlingHarness() {
+    controls = useProcessJump({
+      disclosure, messages,
+      list: { current: native as unknown as FlatList<ChatMessage> },
+      viewOffset: 80, stopFollowing,
+      getScrollOffset: () => geometry.offset,
+      getScrollGeometry: () => geometry,
+    });
+    return null;
+  }
+  act(() => tree.update(<SettlingHarness />));
+  disclosure.recordLayout('a2', { index: 3, y: 900, height: 500 });
+  act(() => controls.collapseAndJump());
+  act(() => jest.advanceTimersByTime(PROCESS_COLLAPSE_DURATION_MS + 20));
+  expect(disclosure.bulkClosing()).toBe(false);
+  geometry.contentHeight = 950;
+  disclosure.recordLayout('a2', { index: 3, y: 800, height: 150 });
+  act(() => jest.advanceTimersByTime(150));
+  expect(native.scrollToOffset).toHaveBeenLastCalledWith({ offset: 450, animated: false });
+});
