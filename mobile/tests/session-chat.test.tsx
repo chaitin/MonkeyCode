@@ -536,6 +536,11 @@ function captureFrames() {
   };
 }
 
+// 这个 suite 要渲染完整的 ChatScreen（会话、消息列表、动画），CI 容器里比本地慢一个数量级：
+// 本地整个文件约 10 s，CI 上 100 s 出头，默认 5 s 的单个测试超时会偶发失败。
+// 只放宽这个文件，其它测试仍按默认超时，真的挂住不会被掩盖。
+jest.setTimeout(30_000);
+
 describe('先渲染缓存，再从缓存位置往后加载', () => {
   const SERVER = 'https://work.chaitin.net';
   const USER = 'user-cache';
