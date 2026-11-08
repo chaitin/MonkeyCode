@@ -409,20 +409,56 @@ describe('服务端请求', () => {
     });
   });
 
-  it('没有订阅者时自动兜底应答，避免整轮挂死', async () => {
+  /*
+    以前这里会自动回 cancelled：没人接就当作用户拒绝。
+
+    但那正是「切出去一会儿审批就被自动拒」的来源——列表页卸载聊天页后订阅摘了、
+    连接还在，这段时间到达的审批会被悄悄拒掉，且不可恢复。现在改成先压住，
+    等订阅者起来再派发。
+  */
+  it('没有订阅者时先压住，等订阅者出现再派发', async () => {
     const harness = makeHarness();
     const ws = await connectReady(harness);
     ws.clearSent();
+    const params = { sessionId: 's1', requestId: 'r1' };
     ws.receive({
       jsonrpc: '2.0',
       id: 77,
       method: 'session/request_permission',
-      params: {},
+      params,
     });
     await flush();
+    // 没有订阅者：不发任何应答，把请求留在缓冲区里
+    expect(ws.frames().length).toBe(0);
+
+    const seen: unknown[] = [];
+    const off = harness.client.onServerRequest((_method, received, rpcId) => {
+      seen.push({ received, rpcId });
+    });
+    await flush();
+    // 订阅者一出现就补派
+    expect(seen).toEqual([{ received: params, rpcId: 77 }]);
+    expect(ws.frames().length).toBe(0);
+    off();
+  });
+
+  it('压住的请求超过上限时取消最老的一条', async () => {
+    const harness = makeHarness();
+    const ws = await connectReady(harness);
+    ws.clearSent();
+    for (let index = 0; index < 17; index += 1) {
+      ws.receive({
+        jsonrpc: '2.0',
+        id: 100 + index,
+        method: 'session/request_permission',
+        params: { sessionId: 's1', requestId: `r${index}` },
+      });
+    }
+    await flush();
+    // 只取消最老的 100，其余仍在等
     expect(ws.lastFrame()).toEqual({
       jsonrpc: '2.0',
-      id: 77,
+      id: 100,
       result: { outcome: { outcome: 'cancelled' } },
     });
   });

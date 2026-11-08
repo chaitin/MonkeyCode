@@ -52,6 +52,7 @@ import { archiveScopeFor } from './devices';
 import { AppState } from 'react-native';
 
 import { patchSessionSummary } from './sessions';
+import { setBridgeFactory } from './bridge-registry';
 import { setTaskAttention, resetTaskAttention } from './attention';
 import type { SessionRuntime } from './sessions';
 import { acquireRuntime, ensureConnected, releaseRuntime } from './sessions';
@@ -767,10 +768,13 @@ function consumeQueuedChunk(sessionId: string, chunk: string): boolean {
  * 待回答请求的最长等待时间。
  *
  * 服务端在等这条 JSON-RPC 请求的响应，用户要是一直不回来处理
- * （切走、锁屏、忘了），整轮就永远停在那儿。两分钟足够看清并作答，
- * 到点用 cancelled 收场，任务变成「已中断」而不是无声挂死。
+ * （切走、锁屏、忘了），整轮就永远停在那儿。
+ *
+ * 原来的两分钟太短：把手机放下、或者根本没打开这个 App 的时候，
+ * 到点自动 cancelled 等于替用户拒了这一步，任务白白中断。现在放宽到
+ * 30 分钟——足够覆盖"人离开一会儿"，又不至于让一个忘了的任务挂上一整天。
  */
-export const INTERACTION_TIMEOUT_MS = 120_000;
+export const INTERACTION_TIMEOUT_MS = 30 * 60_000;
 
 /** 每个待回答请求的兜底定时器，键是「会话#请求」。 */
 const interactionTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -830,19 +834,18 @@ function armInteractionTimeout(
   const timer = setTimeout(() => {
     interactionTimers.delete(interactionKey(sessionId, request.requestId));
     const current = scratchOf(sessionId).pendingInteraction;
-    // 期间已经答过或换成别的请求了，什么都不做
+    /*
+      期间已经答过、或这条请求已经被服务端撤回（切到免审批模式、其它端先答了），
+      什么都不做——此时再 respond cancel 会打在一个已经关闭的 rpcId 上。
+
+      真正没处理过的那条也不在这里自动应答：runtime 会一直等着，
+      用户处理其它任务之后再回来还能看到这张卡。只在控制台留一条线索。
+    */
     if (!current || current.request.requestId !== request.requestId) return;
-    log.warn('交互超时未回答，兜底取消', {
+    log.warn('交互长时间未回答，保持等待', {
       sessionId,
       requestId: request.requestId,
     });
-    setScopedPending(sessionId, null);
-    try {
-      client.respond(request.rpcId, { outcome: { outcome: 'cancelled' } });
-    } catch (error) {
-      log.warn('超时兜底应答失败', describeError(error));
-    }
-    emit();
   }, INTERACTION_TIMEOUT_MS);
   interactionTimers.set(interactionKey(sessionId, request.requestId), timer);
 }
@@ -1524,14 +1527,25 @@ function sessionIdOf(params: unknown): string | null {
 }
 
 /** 挂载期间订阅全部会话相关通知；返回退订函数。 */
-function subscribe(runtime: SessionRuntime, sessionId: string): () => void {
+/**
+ * 每条运行时只挂一个交互桥，跟着连接活，不跟着页面活。
+ *
+ * 以前桥是随 useChat 挂载/卸载的：从对话页退回列表页就把订阅摘了，而连接
+ * 还在（列表页持有 runtime）。这期间到达的审批没人接，ACP 层以前会直接回
+ * cancelled——等于"切出去一会儿"就替用户拒了一步。
+ *
+ * 现在桥挂在 runtime 上（WeakMap 以 runtime 为键，连接回收后自然失效），
+ * 页面切来切去不影响它。ACP 层也改成先压住、等桥起来再派发。
+ */
+let bridges = new WeakMap<SessionRuntime, InteractionBridge>();
+
+function ensureInteractionBridge(runtime: SessionRuntime): void {
+  if (bridges.has(runtime)) return;
   const client = runtime.client;
-  const unsubscribers: (() => void)[] = [];
-
   /*
-    审批与提问：服务端发起的是请求，必须在有限时间内应答，否则整轮挂死。
+    审批与提问：服务端发起的是请求，必须应答，否则整轮挂死。
 
-    不按当前会话过滤：用户可能正切在别的任务上，这时把 A 的审批直接
+    不按当前会话过滤：用户可能正看在别的任务上，这时把 A 的审批直接
     cancelled 等于替用户拒了。改为按会话记下来，切回 A 时再弹出来问。
   */
   const bridge = new InteractionBridge({
@@ -1571,7 +1585,21 @@ function subscribe(runtime: SessionRuntime, sessionId: string): () => void {
     },
   });
   bridge.start();
-  unsubscribers.push(() => bridge.stop());
+  bridges.set(runtime, bridge);
+}
+
+/*
+  登记到 bridge-registry：列表页拿到运行时也会建桥。
+  sessions.ts 不能直接 import 本模块（会形成循环），所以走这层注入。
+*/
+setBridgeFactory(ensureInteractionBridge);
+
+function subscribe(runtime: SessionRuntime, sessionId: string): () => void {
+  const client = runtime.client;
+  const unsubscribers: (() => void)[] = [];
+
+  // 交互桥是连接级的：同一设备的多个会话共用，只在页面卸载时不摘
+  ensureInteractionBridge(runtime);
 
   /** 只处理当前会话的通知；其他会话（例如列表页同时开着）一律忽略。 */
   const scoped = (
@@ -1711,6 +1739,20 @@ function subscribe(runtime: SessionRuntime, sessionId: string): () => void {
           )
         ) {
           refreshSessionActivity(runtime, sessionId).catch(() => undefined);
+        }
+        /*
+          待决交互由 runtime 折成摘要里的一个字段。它覆盖了"这一端还没订阅、
+          但别处确实在等"的情况：客户端自己的 pendingInteraction 只在收到
+          请求后才有，冷启动时是空的。
+        */
+        // 显式 null 表示「不再等」，不能用 ?? 回退——否则清除永远落空
+        const pending = Object.hasOwn(params, 'pendingInteraction')
+          ? params.pendingInteraction
+          : nested.pendingInteraction;
+        if (pending === 'permission' || pending === 'question') {
+          patchSessionSummary(sessionId, { pendingInteraction: pending });
+        } else if (pending === null) {
+          patchSessionSummary(sessionId, { pendingInteraction: undefined });
         }
         /*
           executionId 在 `state.executionId` 里（runtime 侧 writeState 把增量放进
@@ -2561,6 +2603,7 @@ export async function renameSessionTitle(
 /** 测试与调试用：清空状态与订阅登记。 */
 export function resetChatForTests(): void {
   listeners.clear();
+  bridges = new WeakMap();
   for (const timer of interactionTimers.values()) clearTimeout(timer);
   interactionTimers.clear();
   scratch.clear();

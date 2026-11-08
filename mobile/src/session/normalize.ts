@@ -554,6 +554,17 @@ export function normalizeSessionSummary(raw: unknown): SessionSummary | null {
   // 其他端的已读时刻；旧运行时不给，缺失时按「没人读过」处理
   const readAt = asString(meta.readAt);
   if (readAt) summary.readAt = readAt;
+  /*
+    等你确认：runtime 把待决交互折成 'permission' / 'question' 放进摘要。
+
+    旧运行时不给这个字段，缺失时按「没有待确认」处理——不要把缺失当成
+    "可能有"，否则老服务端上每条任务都会挂一颗假问号。
+  */
+  const pending = asString(meta.pendingInteraction);
+  if (pending === 'permission' || pending === 'question') {
+    summary.pendingInteraction = pending;
+  }
+  if (meta.agentsRunning === true) summary.agentsRunning = true;
   return summary;
 }
 

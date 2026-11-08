@@ -237,6 +237,32 @@ it('当前打开的任务不在列表里标未读或等你确认', () => {
   ).toContain('有新回复');
 });
 
+it('摘要里报告待确认时，即使本地没收到请求也标出来', () => {
+  /*
+    冷启动、或从没打开过这条会话时，本地集合是空的——但 runtime 在
+    session/list 的 _meta 里已经告诉我们有人在等。侧栏必须认这个来源，
+    否则「等你确认」只会在打开过之后才出现。
+  */
+  mockSessions.list = defaultSessions().map(item =>
+    item.sessionId === 'ordinary'
+      ? { ...item, pendingInteraction: 'permission' }
+      : item,
+  );
+  act(() => {
+    tree = create(<DrawerTasks machineId="mac" onOpenSession={jest.fn()} />);
+  });
+  const row = tree.root.findAll(
+    node =>
+      node.props.testID === 'drawer-task-ordinary' &&
+      typeof node.props.style === 'function',
+  )[0];
+  expect(row.props.accessibilityLabel).toContain('等你确认');
+  expect(
+    tree.root.findAll(node => node.props.testID === 'drawer-task-question')
+      .length,
+  ).toBeGreaterThan(0);
+});
+
 it('没有普通任务时一个时间分组都不画', () => {
   // 只剩项目内的任务与被归档任务：项目外为空
   mockSessions.list = defaultSessions().slice(0, 1).concat({

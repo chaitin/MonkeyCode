@@ -178,7 +178,9 @@ export function TaskHomeContent({
             </Text>
             {visibleRecent.map((task, index) => {
               const isUnread = unread.has(task.sessionId);
-              const pending = waiting.has(task.sessionId);
+              // 本地集合覆盖"打开过"，摘要字段覆盖"冷启动／从没打开过"
+              const pending =
+                waiting.has(task.sessionId) || Boolean(task.pendingInteraction);
               const title = task.title?.trim() || '未命名任务';
               const status = pending ? '等你确认' : statusText[task.status];
               const meta = [

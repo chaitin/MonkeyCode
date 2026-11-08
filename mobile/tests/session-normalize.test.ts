@@ -329,6 +329,33 @@ describe('会话列表归一', () => {
         ?.status,
     ).toBe('created');
   });
+
+  it('待确认与后台子代理从 _meta 透出，旧端缺失时不伪造', () => {
+    const summary = normalizeSessionSummary({
+      ...sample,
+      _meta: {
+        ...sample._meta,
+        pendingInteraction: 'permission',
+        agentsRunning: true,
+      },
+    });
+    expect(summary?.pendingInteraction).toBe('permission');
+    expect(summary?.agentsRunning).toBe(true);
+
+    // 旧运行时不给这两个字段：不能因为缺失就按「可能在等」处理，否则
+    // 每条老任务都会挂一颗假问号。
+    expect(normalizeSessionSummary(sample)?.pendingInteraction).toBeUndefined();
+    expect(normalizeSessionSummary(sample)?.agentsRunning).toBeUndefined();
+  });
+
+  it('未知的待确认种类忽略', () => {
+    expect(
+      normalizeSessionSummary({
+        ...sample,
+        _meta: { ...sample._meta, pendingInteraction: 'something-else' },
+      })?.pendingInteraction,
+    ).toBeUndefined();
+  });
 });
 
 describe('权限模式归一', () => {

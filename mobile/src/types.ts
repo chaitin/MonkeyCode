@@ -93,6 +93,21 @@ export interface SessionSummary {
    */
   readAt?: string;
   /**
+   * 待回答的交互：'permission' 表示等你确认，'question' 表示等你回答。
+   *
+   * 由 runtime 在列表摘要里给出，所以**没打开过这条会话也能知道**——
+   * 客户端自己的 pendingInteraction 只在订阅过之后才有，冷启动时是空的。
+   * 旧运行时没有这个字段。
+   */
+  pendingInteraction?: 'permission' | 'question';
+  /**
+   * 主轮次结束了但派出去的子代理还在跑。
+   *
+   * 这种任务仍可能弹审批，所以列表页也要给它登记观察者。
+   * 旧运行时没有这个字段。
+   */
+  agentsRunning?: boolean;
+  /**
    * 所属项目 id；App 早期建的任务没有这个字段。
    *
    * 项目视图按它过滤，缺失时用 cwd 落在项目目录里兜底

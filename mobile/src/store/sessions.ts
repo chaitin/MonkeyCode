@@ -20,6 +20,7 @@ import {
   loadSessions as loadArchivedSessions,
   saveSessions as saveArchivedSessions,
 } from './archive';
+import { ensureRuntimeBridge } from './bridge-registry';
 import {
   archiveScopeFor,
   deviceOnlineState,
@@ -375,6 +376,9 @@ export function refreshSessions(silent = false): Promise<void> {
       if (state.machineId !== machineId || active !== runtime) return;
       log.info('会话列表已更新', { count: sessions.length });
       state.sessions = sessions;
+      // 连接级的交互桥：列表页也要建，否则退回列表后到达的审批没人接
+      ensureRuntimeBridge(runtime);
+      subscribeRunningTasks(runtime, sessions);
       state.error = null;
       state.updatedAt = Date.now();
       state.fromCache = false;
@@ -402,6 +406,59 @@ export function refreshSessions(silent = false): Promise<void> {
     })
     .catch(() => undefined);
   return done;
+}
+
+/**
+ * 已经订阅过的会话，按设备分开。
+ *
+ * 订阅是幂等的，但每次列表刷新都发一遍 N 个 RPC 没必要；这里只记"发过"，
+ * 连接重建（runtime 对象换了）时清空重发——新连接在运行时那边是新的 watcher。
+ */
+const subscribed = new WeakMap<SessionRuntime, Set<string>>();
+
+/**
+ * 给所有运行中（或后台子代理还在跑）的任务登记观察者。
+ *
+ * 不订阅就拿不到审批投递：runtime 只投给打开过这条会话的连接
+ * （Registry.Controllers 只认 watcher）。列表页不订阅，退回列表后
+ * 到达的审批就没有接收方。
+ *
+ * 用 `_monkeyai/session/subscribe` 而不是 `session/load`：后者会
+ * ensureActive，把一个只是在跑的任务重新拉进引擎、重排资源，代价太大。
+ */
+function subscribeRunningTasks(
+  runtime: SessionRuntime,
+  sessions: readonly SessionSummary[],
+): void {
+  let seen = subscribed.get(runtime);
+  if (!seen) {
+    seen = new Set();
+    subscribed.set(runtime, seen);
+  }
+  for (const item of sessions) {
+    if (item.archivedAt) continue;
+    /*
+      只看"可能产生审批"的：运行中、有后台子代理、或摘要里已经报告待确认。
+      最后一类必须包含——冷启动时任务可能处于等待状态，status 已经不是
+      running 了，但审批还挂着。
+    */
+    const needsWatcher =
+      item.status === 'running' ||
+      Boolean(item.pendingInteraction) ||
+      item.agentsRunning === true;
+    if (!needsWatcher || seen.has(item.sessionId)) continue;
+    seen.add(item.sessionId);
+    runtime.client
+      .request('_monkeyai/session/subscribe', { sessionId: item.sessionId })
+      .catch(error => {
+        // 旧运行时没有这个方法：退回不订阅，列表仍靠摘要里的字段标注
+        seen.delete(item.sessionId);
+        log.info('订阅任务更新失败', {
+          sessionId: item.sessionId,
+          error: describeError(error),
+        });
+      });
+  }
 }
 
 /** 记录连接阶段；从非 ready 变 ready 时重拉，保证断线重连后数据回来。 */
@@ -456,6 +513,8 @@ export function patchSessionSummary(
     titleSource?: string | null;
     status?: SessionStatus;
     readAt?: string | null;
+    /** 传 undefined 表示"没有待确认"；传种类表示有人在等 */
+    pendingInteraction?: SessionSummary['pendingInteraction'];
   },
   machineId?: string,
 ): void {
@@ -470,6 +529,8 @@ export function patchSessionSummary(
     if (patch.status !== undefined) next.status = patch.status;
     if (patch.readAt !== undefined)
       next.readAt = patch.readAt ?? undefined;
+    if (patch.pendingInteraction !== undefined)
+      next.pendingInteraction = patch.pendingInteraction;
     changed = true;
     return next;
   });

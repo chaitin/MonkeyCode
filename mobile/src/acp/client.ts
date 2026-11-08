@@ -38,6 +38,14 @@ const LONG_METHODS = new Set(['session/prompt']);
 /** 慢请求：默认 60 秒不够，但远不到一轮对话的 30 分钟。 */
 const SLOW_METHODS = new Set(['_monkeyai/sessions/delete']);
 
+/**
+ * 没有订阅者时最多压住多少个服务端请求。
+ *
+ * 正常运行时同时待决的审批/提问只有个位数；这个上限只用来防止订阅者
+ * 永远不出现时的无界增长，超出的按"最老的先取消"处理。
+ */
+const MAX_BUFFERED_SERVER_REQUESTS = 16;
+
 /** 重连退避：起始 1 秒，每次翻倍，上限 30 秒。 */
 export const RECONNECT_BASE_MS = 1_000;
 export const RECONNECT_MAX_MS = 30_000;
@@ -131,6 +139,19 @@ export class WebSocketAcpClient implements AcpClient {
     (method: string, params: unknown, rpcId: number | string) => void
   >();
   private readonly serverRequests = new Map<number | string, PendingServerRequest>();
+  /**
+   * 没有订阅者时先压住的请求。
+   *
+   * 以前这里直接回 cancelled：列表页卸载聊天页后 bridge 就停了，但连接还在，
+   * 于是"切出去一会儿"期间到达的审批会被自动拒绝——用户回来发现任务被拒了
+   * 一步，而且不可恢复。改成压住，等 bridge 起来再派发；真的一直没人接，
+   * 由运行时那头等待（引擎本来就会一直等）。
+   */
+  private readonly bufferedRequests: {
+    method: string;
+    params: unknown;
+    rpcId: number | string;
+  }[] = [];
 
   private failures = 0;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
@@ -237,6 +258,8 @@ export class WebSocketAcpClient implements AcpClient {
     handler: (method: string, params: unknown, rpcId: number | string) => void,
   ): () => void {
     this.serverHandlers.add(handler);
+    // 先把没人接时压住的请求补派给这个订阅者
+    this.flushBufferedRequests();
     return () => {
       this.serverHandlers.delete(handler);
     };
@@ -391,6 +414,7 @@ export class WebSocketAcpClient implements AcpClient {
     this.transport = null;
     this.rejectAllPending(new AcpError(AcpClientErrorCode.closed, info.reason || 'socket closed'));
     this.serverRequests.clear();
+    this.dropBufferedRequests();
     if (this.machineId === null) {
       this.currentPhase = 'idle';
       return;
@@ -414,6 +438,7 @@ export class WebSocketAcpClient implements AcpClient {
     this.transport = null;
     this.rejectAllPending(new AcpError(AcpClientErrorCode.closed));
     this.serverRequests.clear();
+    this.dropBufferedRequests();
     this.currentPhase = finalPhase;
     if (finalPhase === 'idle') this.currentReason = undefined;
   }
@@ -465,13 +490,43 @@ export class WebSocketAcpClient implements AcpClient {
   private acceptServerRequest(rpcId: number | string, method: string, params: unknown): void {
     this.serverRequests.set(rpcId, { method, params });
     if (this.serverHandlers.size === 0) {
-      // 没人接就立刻取消，宁可这轮被跳过，也不能让它挂到超时
-      this.cancelServerRequest(rpcId);
+      /*
+        没人接就压住，等订阅者起来。
+
+        这个缓冲区只装"还没有界面接手"的请求：一旦有 handler，先把它整份
+        派发掉再清空。上限只是防止订阅者始终不来时无限增长——真到了这个
+        数量，说明连运行时都没在等这些请求了。
+      */
+      if (this.bufferedRequests.length >= MAX_BUFFERED_SERVER_REQUESTS) {
+        const dropped = this.bufferedRequests.shift();
+        if (dropped) this.cancelServerRequest(dropped.rpcId);
+      }
+      this.bufferedRequests.push({ method, params, rpcId });
       return;
     }
     for (const handler of this.serverHandlers) {
       handler(method, params, rpcId);
     }
+    this.flushBufferedRequests();
+  }
+
+  /** 把压住的请求交给新订阅者；调用方保证此刻已经有 handler。 */
+  private flushBufferedRequests(): void {
+    if (this.serverHandlers.size === 0 || this.bufferedRequests.length === 0)
+      return;
+    const pending = this.bufferedRequests.splice(0);
+    for (const item of pending) {
+      // 期间已经被别处应答（例如断线重连后服务端撤回）的不再派发
+      if (!this.serverRequests.has(item.rpcId)) continue;
+      for (const handler of this.serverHandlers) {
+        handler(item.method, item.params, item.rpcId);
+      }
+    }
+  }
+
+  /** 清掉压住的请求（断线或换账号时用；不替用户作答）。 */
+  private dropBufferedRequests(): void {
+    this.bufferedRequests.length = 0;
   }
 
   private settle(id: number, frame: { result?: unknown; error?: unknown }): void {

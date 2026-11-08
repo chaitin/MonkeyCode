@@ -175,7 +175,13 @@ export function DrawerTasks({
       「已经到过」处理。切走之后如果仍未读/未确认，标注会自然回来。
     */
     const isOpen = activeSessionId === item.sessionId;
-    const attention = !isOpen && waiting.has(item.sessionId);
+    /*
+      两个来源合并：本地集合（打开过这条会话时的实时状态）和摘要字段
+      （runtime 直接给的，冷启动、从没打开过也能知道）。任一成立就算等确认。
+    */
+    const pending = item.pendingInteraction;
+    const attention =
+      !isOpen && (waiting.has(item.sessionId) || Boolean(pending));
     const hasUnread = !isOpen && unread.has(item.sessionId);
     const selected = selection.ids.includes(item.sessionId);
     return (
