@@ -376,9 +376,6 @@ export function refreshSessions(silent = false): Promise<void> {
       if (state.machineId !== machineId || active !== runtime) return;
       log.info('会话列表已更新', { count: sessions.length });
       state.sessions = sessions;
-      // 连接级的交互桥：列表页也要建，否则退回列表后到达的审批没人接
-      ensureRuntimeBridge(runtime);
-      subscribeRunningTasks(runtime, sessions);
       state.error = null;
       state.updatedAt = Date.now();
       state.fromCache = false;
@@ -396,6 +393,15 @@ export function refreshSessions(silent = false): Promise<void> {
       state.loading = false;
       state.phase = runtime.client.phase();
       if (state.machineId === machineId) emit();
+      /*
+        订阅放在 finally 里、且不 await：它是列表刷新的副作用，不是刷新的
+        一部分。放进 try 里会多出 N 个 request，把同一个 act 周期里的
+        布局回调挤掉（new-task 的 T25 就是这样被影响的）。
+      */
+      if (state.machineId === machineId && active === runtime) {
+        ensureRuntimeBridge(runtime);
+        subscribeRunningTasks(runtime, state.sessions);
+      }
     }
   })();
 
