@@ -296,7 +296,6 @@ it.each([
   ['iPhone', 'ios', 'phone', true],
   ['iPad', 'ios', 'pad', false],
   ['Android', 'android', undefined, false],
-  ['HarmonyOS', 'harmony', undefined, false],
 ] as const)(
   '%s 展开侧栏时应用对应的模糊或淡出效果',
   async (_label, os, idiom, blur) => {
@@ -392,13 +391,13 @@ it('iPhone 原生模糊不可用时仍可正常展开及收回侧栏', async () 
   expect(changed).toHaveBeenLastCalledWith(false);
 });
 
-it('鸿蒙共用抽屉双向手势，移动缩放对话且保留草稿，不再使用 Modal', async () => {
+it('鸿蒙侧栏改为点击开合：移动缩放对话、保留草稿、不使用 Modal', async () => {
   jest.replaceProperty(Platform, 'OS', 'harmony' as typeof Platform.OS);
-  await mount();
+  // 鸿蒙端没有拖拽入口，打开态直接用 initialOpen 进入。
+  await mount({ initialOpen: true });
   await act(async () =>
     tree.root.findByProps({ testID: 'draft' }).props.onPress(),
   );
-  await swipe(250);
   const style = StyleSheet.flatten(
     tree.root.findByProps({ testID: 'conversation-surface' }).props.style,
   );
@@ -407,12 +406,45 @@ it('鸿蒙共用抽屉双向手势，移动缩放对话且保留草稿，不再�
   expect(style.transform).toContainEqual({ scale: 0.9 });
   expect(style.borderRadius).toBe(36);
   expect(tree.root.findAllByType(Modal)).toHaveLength(0);
-  await swipe(-250);
+  // 关闭走点击遮罩——这是鸿蒙端唯一的收起入口。
+  const close = tree.root.findAll(
+    node =>
+      node.props.testID === 'conversation-surface-close' &&
+      typeof node.props.onPress === 'function',
+  )[0];
+  await act(async () => close.props.onPress());
   expect(changed).toHaveBeenLastCalledWith(false);
   expect(tree.root.findByProps({ testID: 'draft' }).props.children).toBe(
     '编辑后的草稿',
   );
   expect(mounted).toHaveBeenCalledTimes(1);
+});
+
+it('鸿蒙展开侧栏时应用淡出而非模糊', async () => {
+  jest.replaceProperty(Platform, 'OS', 'harmony' as typeof Platform.OS);
+  const opacity = () =>
+    Number(
+      StyleSheet.flatten(
+        tree.root.findByProps({ testID: 'conversation-surface' }).props.style,
+      ).opacity,
+    );
+  await mount({ initialOpen: true });
+  expect(
+    tree.root.findByProps({ testID: 'conversation-surface' }).props
+      .needsOffscreenAlphaCompositing,
+  ).toBe(true);
+  expect(opacity()).toBeCloseTo(0.3);
+  expect(UIManager.hasViewManagerConfig).not.toHaveBeenCalledWith(
+    'MonkeyConversationBlur',
+  );
+  const close = tree.root.findAll(
+    node =>
+      node.props.testID === 'conversation-surface-close' &&
+      typeof node.props.onPress === 'function',
+  )[0];
+  await act(async () => close.props.onPress());
+  expect(opacity()).toBe(1);
+  expect(changed).toHaveBeenLastCalledWith(false);
 });
 
 it('switches tasks only after loading is painted, before closing, and ignores repeated taps', async () => {
@@ -624,3 +656,50 @@ it.each([
     }
   },
 );
+
+/*
+  鸿蒙端不做拖拽：RNGH 的手势状态事件在 RN 0.84 上注册不上，
+  按事件派发会抛 Unsupported top level event。改为点击开合后，
+  这里必须确认两件事：没有 pan 手势，也没有每个代码块/表格上的边界手势节点。
+*/
+describe('鸿蒙：侧栏改为点击开合', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('不注册拖拽手势，侧栏仍可由点击收回', async () => {
+    jest.replaceProperty(Platform, 'OS', 'harmony' as typeof Platform.OS);
+    await mount({ initialOpen: true });
+    expect(() =>
+      getByGestureTestId('conversation-drawer-pan'),
+    ).toThrow();
+    // 打开态下遮罩必须能点击收回，这是鸿蒙端唯一的关闭入口。
+    const close = tree.root.findAll(
+      node =>
+        node.props.testID === 'conversation-surface-close' &&
+        typeof node.props.onPress === 'function',
+    )[0];
+    expect(close).toBeTruthy();
+    await act(async () => close.props.onPress());
+    expect(changed).toHaveBeenLastCalledWith(false);
+  });
+
+  it('没有可拖拽侧栏时，边界组件不产生原生手势节点', async () => {
+    jest.replaceProperty(Platform, 'OS', 'harmony' as typeof Platform.OS);
+    let local!: Renderer.ReactTestRenderer;
+    await act(async () => {
+      local = Renderer.create(
+        <DrawerPanBoundary>
+          <View testID="plain-child" />
+        </DrawerPanBoundary>,
+      );
+    });
+    expect(local.root.findByProps({ testID: 'plain-child' })).toBeTruthy();
+    expect(
+      local.root.findAll(
+        node => node.props.gesture?.handlerName === 'NativeViewGestureHandler',
+      ),
+    ).toHaveLength(0);
+    await act(async () => local.unmount());
+  });
+});

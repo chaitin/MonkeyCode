@@ -12,6 +12,7 @@ import {
   Gesture,
   GestureDetector,
   GestureHandlerRootView,
+  type PanGesture,
 } from 'react-native-gesture-handler';
 import Animated, {
   cancelAnimation,
@@ -27,8 +28,11 @@ import {
   drawerSpringConfig,
   drawerUsesBlur,
 } from '../ui/drawer-motion';
-import { DrawerPanContext, useDrawerGestureSource } from '../ui/drawer-gesture';
-import { useTheme } from '../ui/ThemeProvider';
+import {
+  DrawerPanContext,
+  drawerDragSupported,
+  useDrawerGestureSource,
+} from '../ui/drawer-gesture';import { useTheme } from '../ui/ThemeProvider';
 import { HapticPressable } from '../ui/HapticPressable';
 import { ConversationBlur } from './ConversationBlur';
 import {
@@ -61,33 +65,57 @@ export function DrawerPanBoundary({
     [touchOwner, owner],
   );
   const native = useMemo(() => {
-    const gesture = Gesture.Native().enabled(drawer !== null);
-    if (!drawer) return gesture;
+    if (!drawer) return null;
     const { pan, touchOwner: ownership } = drawer;
     const release = () => {
       'worklet';
       if (ownership.value === owner) ownership.value = 0;
     };
-    return (
-      gesture
-        // Native pages may use a different RNGH arena. Claim on the UI thread
-        // before movement; do not depend solely on cross-arena failure relations.
-        .onTouchesDown(() => {
-          'worklet';
-          ownership.value = owner;
-        })
-        .onTouchesUp(release)
-        .onTouchesCancelled(release)
-        .onFinalize(release)
-        .blocksExternalGesture(pan)
-        .disallowInterruption(true)
-    );
+    return Gesture.Native()
+      // 显式 enabled(true)：默认值是 undefined，下游（含测试与组合逻辑）
+      // 都按布尔读，少写一次就会让「是否可交互」变成三态。
+      .enabled(true)
+      // Native pages may use a different RNGH arena. Claim on the UI thread
+      // before movement; do not depend solely on cross-arena failure relations.
+      .onTouchesDown(() => {
+        'worklet';
+        ownership.value = owner;
+      })
+      .onTouchesUp(release)
+      .onTouchesCancelled(release)
+      .onFinalize(release)
+      .blocksExternalGesture(pan)
+      .disallowInterruption(true);
   }, [drawer, owner]);
+  /*
+    没有可拖拽的侧栏（鸿蒙）时这块没有任何事要做：它存在的唯一目的是
+    把手势从侧栏拖拽手里抢过来。仍然挂 GestureDetector 只会让每个代码块、
+    每个表格、每个标题菜单各多一个原生手势节点，在长对话里是几十个。
+  */
+  if (!native) return children;
   return <GestureDetector gesture={native}>{children}</GestureDetector>;
 }
 
-export function drawerShouldOpen(
-  progress: number,
+/**
+ * 只在支持拖拽的平台挂手势。
+ *
+ * 鸿蒙端整块不渲染 GestureDetector：手势即使 `.enabled(false)`，
+ * RNGH 仍然会创建原生手势节点，而它的事件注册在 RN 0.84 上是坏的。
+ */
+function DrawerPanShell({
+  gesture,
+  enabled,
+  children,
+}: {
+  gesture: PanGesture;
+  enabled: boolean;
+  children: React.ReactNode;
+}): React.JSX.Element {
+  if (!enabled) return <>{children}</>;
+  return <GestureDetector gesture={gesture}>{children}</GestureDetector>;
+}
+
+export function drawerShouldOpen(  progress: number,
   velocityX: number,
   width: number,
 ): boolean {
@@ -294,7 +322,12 @@ export function ConversationDrawer({
     const gesture = Gesture.Pan()
       .withTestId('conversation-drawer-pan')
       .enabled(
-        enabled && swipeEnabled && !busy && !switchingTask && panelWidth > 0,
+        drawerDragSupported() &&
+          enabled &&
+          swipeEnabled &&
+          !busy &&
+          !switchingTask &&
+          panelWidth > 0,
       )
       .maxPointers(1)
       .manualActivation(true)
@@ -413,7 +446,7 @@ export function ConversationDrawer({
   return (
     <GestureHandlerRootView style={styles.root}>
       <DrawerPanContext.Provider value={gestureScope}>
-        <GestureDetector gesture={pan}>
+        <DrawerPanShell gesture={pan} enabled={drawerDragSupported()}>
           <View
             collapsable={false}
             testID="conversation-drawer-shell"
@@ -474,7 +507,7 @@ export function ConversationDrawer({
               </Animated.View>
             </Animated.View>
           </View>
-        </GestureDetector>
+        </DrawerPanShell>
       </DrawerPanContext.Provider>
     </GestureHandlerRootView>
   );
