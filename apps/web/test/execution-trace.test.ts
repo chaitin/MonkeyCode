@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实消息分组、工具摘要，以及隔离 Hook 状态的 AssistantMessage。
- * [OUTPUT]: 验证纯思考与混合思考均使用 18px Y 形灯丝矢量灯泡、思考默认不展示内容、运行中与历史均可点击展开全文、工具活动可随时收起且更新不重开，工作流标题使用真实名称且缺失时回退通用标签，以及程序批次优先操作说明、单操作直接显示对象、多操作批次默认收起且点击后才显示子步骤；执行箭头位于完整标题后，不展示冗余状态文字，执行过程总览与步骤标题均不显示操作次数角标；操作图标区分真实工具类型与批次子操作，失败保留警告；通用工具行按图标、工具调用、工具原名展示且不附参数；读取和写入行仅展示文件名且保留路径提示与原文件导航，单操作批次不重复标题、合并唯一技术详情并保留完整调用记录和导航；有无导航回调均优先保留说明，文件与网址独立导航并保留来源和详情。
+ * [OUTPUT]: 验证纯思考与混合思考均使用 18px Y 形灯丝矢量灯泡、思考默认不展示内容、运行中与历史均可点击展开全文、工具活动可随时收起且更新不重开，工作流标题使用真实名称且缺失时回退通用标签，以及程序批次优先操作说明、单操作直接显示对象、多操作批次默认收起且点击后才显示子步骤；执行箭头位于完整标题后，不展示冗余状态文字，执行过程总览与步骤标题均不显示操作次数角标；操作图标区分真实工具类型与批次子操作，失败保留警告；通用工具行按图标、工具调用、工具原名展示且不附参数；读取和写入行仅展示文件名且保留路径提示与原文件导航，单工具与单操作批次点击后只展示实际工具的完整调用记录，不附参数、结果或技术详情入口，ExecuteCode 批次不再提供额外详情，并保留完整调用记录和导航；有无导航回调均优先保留说明，文件与网址独立导航并保留来源和详情。
  * [POS]: 会话执行过程的组件回归，压缩信息按原位置展示并保留释放量；不连接运行时或执行工具。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -207,6 +207,11 @@ test('tool expansion arrows follow the visible title without redundant status te
     const label = nodes.findIndex(node => ['execution-tool-name', 'execution-tool-identity'].includes(node.props.className))
     const arrow = nodes.findIndex(node => node.props.className === 'execution-chevron')
     assert.equal(nodes.some(node => node.props.className === 'execution-step-status'), false)
+    if (call.name === 'ExecuteCode') {
+      assert.equal(arrow, -1, '没有子工具的脚本不展示空展开箭头')
+      assert.equal(trigger.props.disabled, true)
+      continue
+    }
     assert.ok(label >= 0 && label < arrow, call.name)
     const summary = nodes.findIndex(node => node.props.className?.startsWith('execution-tool-summary'))
     if (summary >= 0) assert.ok(summary < arrow, '完整可见说明之后才是展开箭头')
@@ -279,7 +284,7 @@ test('operation rows omit status text and count badges for any batch size', () =
       assert.equal(nodes.some(node => node.props.className === 'execution-step-status'), false)
       assert.equal(nodes.some(node => node.props.className === 'execution-operation-count'), false, '步骤标题不展示操作次数角标')
       assert.equal(nodes.some(node => node.props.title === 'tools.operationCount'), false, '不残留数量提示')
-      assert.ok(nodes.find(node => node.props.className === 'execution-chevron'), '展开箭头仍保留')
+      assert.equal(nodes.some(node => node.props.className === 'execution-chevron'), count > 0, '只有可展开子工具的批次保留箭头')
       const marker = nodes.find(node => node.props.className === 'execution-marker')
       assert.equal(marker.props['data-status'], 'completed')
       assert.equal(marker.props.role, 'img')
@@ -447,7 +452,12 @@ test('single file operations expose their targets before expansion with or witho
     assert.equal(target.props.title, 'src/App.tsx', '悬停仍能区分同名文件的目录')
     const label = rows.find(node => node.props.className?.includes('execution-tool-name'))
     assert.equal(label.props.children, summary || 'tools.actions.' + name.toLowerCase())
-    if (navigation) assert.equal(target.type, 'button')
+    if (navigation) {
+      assert.equal(target.type, 'button')
+      assert.equal(typeof target.props.onClick, 'function')
+      assert.equal(label.props.className?.includes('execution-tool-link'), false, '前面的说明不打开文件')
+      assert.equal(label.props.onClick, undefined)
+    }
   }
 })
 
@@ -472,7 +482,8 @@ test('program groups use real child descriptions, retain nested navigation and k
   const details = nodes.filter(node => node.type === 'ToolDetails')
   assert.equal(details[0].props.call.input.command, 'pwd && ls')
   assert.equal(details.length, 1, '单操作只挂一个技术详情入口')
-  assert.equal(details[0].props.recordCall.id, 'program', '原始批次技术信息合并到完整调用记录')
+  assert.equal(details[0].props.recordCall, undefined, '完整记录只包含实际工具，不混入父脚本')
+  assert.equal(details[0].props.recordOnly, true)
   open.props.onOpenChange(false)
   trace.props.toolCalls = { ...toolCalls, program: { ...toolCalls.program, summary: '检查目录', status: 'completed' } }
   assert.equal(f.renderer(program())().props.open, false, '小结和状态更新不重开批次')
@@ -499,7 +510,8 @@ test('a single write has one heading and expands directly to its original detail
   const details = elements(rendered).filter(node => node.type === 'ToolDetails')
   assert.equal(details[0].props.call, toolCalls.child)
   assert.equal(details.length, 1)
-  assert.equal(details[0].props.recordCall, toolCalls.parent)
+  assert.equal(details[0].props.recordCall, undefined)
+  assert.equal(details[0].props.recordOnly, true, '点击工具后只展示完整调用记录')
   trace.props.toolCalls = { ...toolCalls, child: { ...toolCalls.child, status: 'failed' } }
   assert.equal(elements(f.renderer(parent())()).find(node => node.props.className === 'execution-marker').props['data-status'], 'failed', '精简后仍展示子操作失败')
   trace.props.toolCalls = { ...toolCalls, child: { ...toolCalls.child, name: 'Agent' } }
@@ -510,6 +522,32 @@ test('a single write has one heading and expands directly to its original detail
   trace.props.block.steps = [...trace.props.block.steps, { index: 2, part: { type: 'tool_call', toolCallId: 'late' } }]
   assert.equal(f.renderer(parent())().props.open, true, '新增第二项操作不丢失用户详情展开选择')
   assert.equal(elements(f.renderer(parent())()).filter(node => node.type?.name === 'ToolStep').length, 2)
+  assert.equal(elements(f.renderer(parent())()).some(node => node.type === 'ToolDetails'), false, '批次只有子步骤，不附父调用技术详情')
+})
+
+test('standalone tools open only their complete record while scripts have no extra detail entry', () => {
+  for (const name of ['Read', 'ExecuteCode']) {
+    const f = fixture()
+    const toolCalls = { read: { id: 'read', name, status: 'completed', input: name === 'Read' ? { file_path: '/repo/package.json' } : { code: 'fixture source' }, output: 'fixture output' } }
+    const trace = elements(f.assistant({
+      parts: [{ type: 'tool_call', toolCallId: 'read' }], toolCalls, running: true, streaming: true,
+    })).find(node => node.type?.name === 'ExecutionTrace')
+    const renderTrace = f.renderer(trace)
+    const step = () => elements(renderTrace()).find(node => node.type?.name === 'ToolStep')
+    const render = name === 'ExecuteCode' ? () => f.renderer(step())() : f.renderer(step())
+    assert.equal(elements(render()).some(node => node.type === 'ToolDetails'), false)
+    if (name === 'ExecuteCode') {
+      assert.equal(elements(render()).find(node => node.type === 'CollapsibleTrigger').props.disabled, true)
+      assert.equal(elements(render()).some(node => node.props.className === 'execution-chevron'), false)
+      continue
+    }
+    render().props.onOpenChange(true)
+    const details = elements(render()).find(node => node.type === 'ToolDetails')
+    assert.equal(details.props.call, toolCalls.read)
+    assert.equal(details.props.recordOnly, true)
+    render().props.onOpenChange(false)
+    assert.equal(elements(render()).some(node => node.type === 'ToolDetails'), false)
+  }
 })
 
 test('nested file steps retain workspace navigation with the original source session', () => {

@@ -53,6 +53,9 @@
   scrollbar-width: thin;
   scrollbar-color: var(--border) transparent;
 }
+.execution-viewport[data-active][data-released] {
+  max-height: none;
+}
 .execution-viewport:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;

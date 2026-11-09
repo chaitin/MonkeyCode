@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 ACP 差异、设备文件引用、文件服务与原生预览组件。
- * [OUTPUT]: 按来源切换本机/鉴权远程视频、文档、源码与差异；视频独占可用预览区，已有画布导航的PPTX可隐藏重复工具栏。
+ * [OUTPUT]: 按来源切换本机/鉴权远程视频、文档、源码与差异，工具来源仅展示完整调用记录，不附技术详情入口；视频独占可用预览区，已有画布导航的PPTX可隐藏重复工具栏。
  * [POS]: workspace 文件查看入口；按引用的来源会话读取，源码支持行号定位。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -122,7 +122,7 @@ export function FileViewer({ scope, file, cwd, active, hideToolbar = false }: { 
           {mode === 'changes' && diff ? (
             <GitDiff diff={diff} content={data.content} />
           ) : mode === 'changes' && data.tool ? (
-            <ToolDetails call={data.tool} cwd={cwd} sessionId={sourceScope.sessionId} />
+            <ToolDetails call={data.tool} cwd={cwd} sessionId={sourceScope.sessionId} recordOnly />
           ) : mode === 'content' ? (
             <FileSource content={data.content ?? ''} position={file.position} />
           ) : mode === 'preview' && hasVideoPreview && loaded.current === requestKey ? (
