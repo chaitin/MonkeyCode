@@ -1,7 +1,7 @@
 /*
  * [INPUT]: 共享主题的字号与控件高度，以及会话步骤和工具详情的 DOM 结构。
- * [OUTPUT]: 可随时收起的执行摘要、扫光标题与工具的 208px 跟随视口、按操作分组的批次，以及 26px 步骤、18px 图标与 2px 行间留白、图标间中心共轴、固定两段且两端各留 2px 空隙的淡虚线，磨砂灰单独增强可见度、思考灯泡、左侧操作类型图标、总览、步骤、结果与技术详情统一悬浮渐显的文字后置展开箭头、操作说明优先、路径按剩余宽度省略的独立文件/网址导航按钮、通用工具行按图标、工具调用、工具原名展示且不附参数、单操作直接展开详情、查看工具详情时执行结果默认展开并可独立收起，图标表示状态且步骤标题不显示操作次数角标。
- * [POS]: 会话执行过程的样式入口，由 AssistantMessage 引入，供思考、工具和子代理步骤共用；压缩结果用左对齐 14px 拉链文件图标，视觉大小与 18px 思考灯泡一致，图标下边缘与文字下边缘齐平，不再用圆点。
+ * [OUTPUT]: 可随时收起的执行摘要、扫光标题与工具的 208px 跟随视口（点开后加上展开长度，详情滚轮交给这条滚动条）、按操作分组的批次，以及 26px 步骤、18px 图标与 2px 行间留白、图标间中心共轴、固定两段且两端各留 2px 空隙的淡虚线，磨砂灰单独增强可见度、思考灯泡、左侧操作类型图标、总览、步骤、结果与技术详情统一悬浮渐显的文字后置展开箭头；执行过程、思考和工具按网格行从收起过渡到展开、操作说明优先、路径按剩余宽度省略的独立文件/网址导航按钮、通用工具行按图标、工具调用、工具原名展示且不附参数、单操作直接展开详情、查看工具详情时执行结果默认展开并可独立收起，图标表示状态且步骤标题不显示操作次数角标。
+ * [POS]: 会话执行过程的样式入口，由 AssistantMessage 引入，供思考、工具和子代理步骤共用；压缩结果用左对齐 14px 拉链文件图标，视觉大小与 18px 思考灯泡一致，图标下边缘与文字下边缘齐平，不再用圆点。执行过程使用会话过程墨，思考正文不再额外降透明度。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 .execution-trace {
@@ -11,7 +11,7 @@
   font-size: var(--text-sm);
   /* 与 .markdown 正文同字重，避免次要信息比主回答更重 */
   font-weight: var(--weight-normal);
-  color: var(--muted-foreground);
+  color: var(--chat-process-color, var(--muted-foreground));
   letter-spacing: normal;
 }
 .execution-summary {
@@ -35,7 +35,7 @@
     background 120ms;
 }
 .execution-summary:hover {
-  color: var(--foreground);
+  color: var(--chat-prose-color, var(--foreground));
   background: color-mix(in oklab, var(--muted) 65%, transparent);
 }
 .execution-summary-label {
@@ -48,7 +48,7 @@
 .execution-viewport[data-active] {
   max-height: 208px;
   overflow-y: auto;
-  overscroll-behavior-y: contain;
+  scrollbar-gutter: stable;
   scrollbar-width: thin;
   scrollbar-color: var(--border) transparent;
 }
@@ -81,7 +81,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   font-size: var(--text-xs);
-  opacity: 0.75;
   white-space: nowrap;
 }
 .execution-chevron {
@@ -90,6 +89,24 @@
 }
 .execution-chevron[data-open] {
   transform: rotate(90deg);
+}
+/* 展开层保持内容宽度不变；手动查看时由消息流暂停贴底，不用滚动抵消高度过渡。 */
+.execution-motion {
+  display: grid;
+  grid-template-rows: 0fr;
+  min-width: 0;
+  overflow-anchor: none;
+  transition: grid-template-rows 240ms cubic-bezier(0.33, 0, 0.2, 1);
+}
+.execution-motion.is-open {
+  grid-template-rows: 1fr;
+}
+/* clip 不建立滚动容器，详情里的滚轮才能滚到执行过程；hidden 会把滚轮吃掉。0fr 收起仍靠它裁切。 */
+.execution-motion > .execution-reveal {
+  min-width: 0;
+  min-height: 0;
+  overflow: clip;
+  overflow-anchor: none;
 }
 .execution-summary:focus-visible,
 .execution-tool-trigger:focus-visible {
@@ -130,7 +147,7 @@
   /* 节点中心为 -19px；减去连线宽度的一半，让线的中心而非左边缘与图标共轴。 */
   left: -19.5px;
   width: 1px;
-  background: repeating-linear-gradient(to bottom, var(--muted-foreground) 0, var(--muted-foreground) 2px, transparent 2px, transparent 4px);
+  background: repeating-linear-gradient(to bottom, currentColor 0, currentColor 2px, transparent 2px, transparent 4px);
   opacity: 0.4;
   pointer-events: none;
 }
@@ -145,7 +162,7 @@
   place-items: center;
   width: 18px;
   height: 18px;
-  color: var(--muted-foreground);
+  color: inherit;
 }
 .execution-marker > svg {
   width: 18px;
@@ -183,7 +200,6 @@
   padding: 2px 0 5px;
   font-size: var(--text-sm);
   line-height: 1.7;
-  opacity: 0.9;
   overflow-wrap: anywhere;
 }
 .execution-tool {
@@ -668,6 +684,23 @@
   flex-shrink: 0;
   color: var(--muted-foreground);
 }
+.tool-section-copy-only {
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+}
+.tool-section-copy-only > .tool-section-heading {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 1;
+  min-height: 0;
+  margin: 0;
+  justify-content: flex-end;
+}
+.tool-section-copy-only > .tool-text {
+  padding-right: 28px;
+}
 
 .tool-command .tool-text {
   padding: 7px 9px;
@@ -790,8 +823,6 @@
   }
 }
 .execution-tool-details pre {
-  max-height: 240px;
-  overflow: auto;
   margin: 0;
   font-family: var(--font-mono);
   font-size: var(--text-sm);
@@ -807,16 +838,20 @@
 @media (prefers-reduced-motion: reduce) {
   .execution-summary,
   .execution-toggle-hint,
-  .execution-chevron {
+  .execution-chevron,
+  .execution-motion {
     transition: none;
+    grid-template-rows: 1fr;
   }
 }
 
 /* 上下文压缩记录：左对齐拉链文件图标，下边缘与文字下边缘齐平，不画贯穿对话的分隔线。 */
 .message-compaction {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+  row-gap: 2px;
   min-width: 0;
   padding: 2px 0;
   font-size: var(--text-sm);
@@ -836,6 +871,51 @@
 }
 .message-compaction-detail {
   font-variant-numeric: tabular-nums;
+}
+.message-compaction-toggle {
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.message-compaction-toggle:hover,
+.message-compaction-toggle:focus-visible {
+  color: var(--foreground);
+}
+.message-compaction-toggle:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.message-compaction-details {
+  flex-basis: 100%;
+  min-width: 0;
+  margin: 4px 0 0;
+}
+.message-compaction-details > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.message-compaction-details dt,
+.message-compaction-details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.message-compaction-details dd,
+.message-compaction-warning {
+  font-variant-numeric: tabular-nums;
+}
+.message-compaction-warning {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* 压缩后仍高于目标：用警示色明说，别让用户以为已经腾出空间。 */
+.message-compaction-warning {
+  color: var(--destructive);
 }
 
 /* 消息流里的错误记录：保留居中分隔线和警示色。 */

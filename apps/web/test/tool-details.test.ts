@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实工具详情、翻译、输出转换与隔离复制环境。
- * [OUTPUT]: 验证结果和技术详情箭头紧跟文字、查看工具详情时执行结果默认展开且手动收起后更新不重开、审批输入直接可见、单操作唯一技术详情的三组内容与同名批次技术详情按需显示，浏览器操作记录（含回退、错误与产物）默认展开并复用通用结果样式，以及完整输出、复制、错误与结构化结果保留。
+ * [OUTPUT]: 验证 recordOnly 仅展示原始完整调用记录、保留复制和全文补读入口，其余普通结果和错误仅出现在默认收起的技术详情内，更新保留选择；内部结果保留结构化展示、复制与手动折叠，审批输入直接可见；单操作可由外层步骤直接展开正文，批次仍保留唯一技术详情入口，ExecuteCode 不单列结果或异常但原始记录完整保留，浏览器操作记录保留通用结果样式。
  * [POS]: 工具详情组件回归，不执行真实工具。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -30,7 +30,7 @@ function load(url: URL, dependencies: Record<string, unknown> = {}, navigator?: 
   new Function('require', 'exports', 'module', 'navigator', code)((name: string) => {
     if (name in dependencies) return dependencies[name]
     if (name.endsWith('.css')) return {}
-    if (name === './ToolName' || name === './ToolCopyButton') return load(new URL(name + '.tsx', url), dependencies, navigator)
+    if (name === './ToolName' || name === './ToolCopyButton' || name === './disclosure-motion') return load(new URL(name + '.tsx', url), dependencies, navigator)
     return localRequire(name)
   }, module.exports, module, navigator)
   return module.exports
@@ -117,13 +117,12 @@ test('result and technical disclosure arrows follow their labels', async () => {
   assert.ok(technical.indexOf(i18n.t('tools.callDetails')) < technical.indexOf('tool-disclosure-chevron'))
 })
 
-test('output sections start expanded without hiding approval inputs or dropping their content', async () => {
+test('output sections stay inside closed technical details without hiding approval inputs or dropping their content', async () => {
   const i18n = await locale()
   for (const tool of [
     call('WebFetch', { url: 'https://example.test/source' }, '完整网页结果'),
     call('Bash', { command: 'pwd' }, '完整命令结果'),
     call('Read', { file_path: '/repo/a.ts' }, '1\t完整文件结果'),
-    call('ExecuteCode', { code: 'fixture' }, JSON.stringify({ output: '完整批次结果' })),
     call('Read', { file_path: '/repo/a.ts' }, '读取失败', 'failed'),
     call('Read', { file_path: '/repo/a.ts' }, '未编号的文件结果'),
     call('Glob', { pattern: '*.ts' }, 'a.ts (20 bytes)'),
@@ -133,14 +132,13 @@ test('output sections start expanded without hiding approval inputs or dropping 
     call('ToolSearch', {}, '{"results":[{"id":"Read","name":"Read","description":"读取文件"}]}'),
     call('mcp__canvas__schema', {}, '{"source":{"type":"string"}}'),
     call('Agent', { prompt: 'Review' }, '{"content":"任务结果"}'),
-    call('ExecuteCode', { code: 'fixture' }, '{"error":"批次错误"}'),
-    call('ExecuteCode', { code: 'fixture' }, '旧格式批次结果'),
   ]) {
     const html = renderToStaticMarkup(React.createElement(I18nextProvider, { i18n }, React.createElement(ToolDetails, { call: tool })))
     const sections = html.match(/<details class="[^"]*tool-result-details"[^>]*>/g) ?? []
     assert.ok(sections.length > 0, tool.name)
-    assert.ok(sections.every(section => /\sopen(?:[=\s>])/.test(section)), '查看工具详情时结果默认展开')
-    assert.match(html, /<details class="tool-call-details">/, '技术详情仍默认收起')
+    assert.ok(sections.every(section => /\sopen(?:[=\s>])/.test(section)), '打开技术详情后结果默认展开')
+    assert.match(html, /<details class="tool-call-details">/, '技术详情默认收起')
+    assert.ok(html.indexOf('tool-result-details') > html.indexOf('<details class="tool-call-details"'), '所有结果与错误都在技术详情内')
     assert.ok(html.includes('tool-result-chevron'))
   }
 })
@@ -180,6 +178,78 @@ test('manual result toggles survive output updates and browser operation loading
   await exercise(BrowserOperationDetails,
     { call: browserCall, operation: null },
     { call: browserCall, operation: { tool: 'browser_tabs', input: {}, data: [] } })
+})
+
+test('record-only tools show one complete record without extra result, parameter or technical sections', async () => {
+  const dom = createMarkdownDom()
+  try {
+    const i18n = await locale()
+    for (const name of ['Read', 'Bash', 'mcp__docs__search', 'Agent']) {
+      const original = {
+        ...call(name, { file_path: '/repo/package.json', active: false, offset: 0, nested: { values: [], cursor: null } }, '<script>literal</script>\noriginal output', 'failed'),
+        outputTruncated: true, outputLength: 100_000,
+      }
+      const html = renderToStaticMarkup(React.createElement(I18nextProvider, { i18n }, React.createElement(ToolDetails, {
+        call: original, recordOnly: true, sessionId: 'source',
+      })))
+      const container = document.createElement('div')
+      container.innerHTML = html
+      assert.equal(container.querySelectorAll('.tool-section').length, 1)
+      assert.deepEqual(JSON.parse(container.querySelector('.tool-text')!.textContent!), original)
+      assert.equal(container.querySelector('details, .tool-input-fields, .tool-fields, .tool-error, script'), null)
+      assert.ok(!html.includes(i18n.t('tools.callDetails')) && !html.includes(i18n.t('tools.rawResult')))
+      assert.ok(!html.includes(i18n.t('tools.fullCallRecord')) && html.includes(i18n.t('tools.loadFullOutput')))
+      assert.ok(html.includes('tool-section-copy-only'), '没有标题时复制按钮贴在记录右上角')
+      assert.equal(container.querySelectorAll('.tool-truncated').length, 1)
+    }
+  } finally {
+    dom.close()
+  }
+})
+
+test('parent-owned disclosure exposes the detail body without another technical-details entry', async () => {
+  const i18n = await locale()
+  const child = call('Read', { file_path: '/repo/package.json' }, '1\tfile contents')
+  const parent = call('ExecuteCode', { code: 'read package' }, '{"output":"read done"}')
+  for (const recordCall of [undefined, parent]) {
+    const html = renderToStaticMarkup(React.createElement(I18nextProvider, { i18n }, React.createElement(ToolDetails, {
+      call: child, recordCall, disclosure: false,
+    })))
+    assert.ok(!html.includes('tool-call-details') && !html.includes(i18n.t('tools.callDetails')))
+    assert.ok(html.includes('file contents') && html.includes('tool-line-number'))
+    assert.ok(html.includes(i18n.t('tools.rawResult')) && html.includes(i18n.t('tools.fullCallRecord')))
+    if (recordCall) assert.ok(html.includes('read package') && html.includes('read done'))
+  }
+})
+
+test('technical details stay closed during output updates and preserve the user choice through failures', async (t) => {
+  const dom = createMarkdownDom()
+  const { createRoot } = require('react-dom/client')
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  const i18n = await locale()
+  const render = async (output?: string, status = 'in_progress') => {
+    await React.act(async () => root.render(React.createElement(I18nextProvider, { i18n }, React.createElement(ToolDetails, {
+      call: call('Bash', { command: 'pnpm test' }, output, status), running: status === 'in_progress',
+    }))))
+    return container.querySelector<HTMLDetailsElement>('.tool-call-details')!
+  }
+  let details = await render()
+  assert.equal(details.open, false)
+  details = await render('running tests')
+  assert.equal(details.open, false, '流式输出不自动打开技术详情')
+  assert.equal(container.querySelectorAll('.tool-details-compact > .tool-result-details').length, 0)
+  await React.act(async () => details.querySelector('summary')!.click())
+  assert.equal(details.open, true)
+  details = await render('test failed', 'failed')
+  assert.equal(details.open, true, '用户打开后更新仍保持打开')
+  assert.ok(details.querySelector('.tool-error')?.textContent?.includes('test failed'))
+  await React.act(async () => details.querySelector('summary')!.click())
+  details = await render('retry failed', 'failed')
+  assert.equal(details.open, false, '失败也不强制打开已收起的详情')
+  assert.equal(container.querySelector('.tool-error')?.closest('.tool-call-details'), details)
 })
 
 test('details preserve errors, unfamiliar tools, empty results, and long or incomplete output', async () => {
@@ -425,7 +495,7 @@ test('program code, parameters and raw response share one closed technical secti
     assert.equal((html.match(/<details class="tool-call-details"/g) ?? []).length, 1)
     assert.ok(!html.includes('<details class="tool-call-details" open'))
     assert.equal((html.match(/const unique_source = 42/g) ?? []).length, 1)
-    assert.ok(html.indexOf('unique batch conclusion') < html.indexOf('<details class="tool-call-details"'))
+    assert.ok(html.indexOf('unique batch conclusion') > html.indexOf('<details class="tool-call-details"'))
     assert.ok(html.indexOf(source) > html.indexOf('<details class="tool-call-details"'))
     assert.ok(html.indexOf(i18n.t('tools.rawResult')) > html.indexOf('<details class="tool-call-details"'))
     assert.ok(html.includes(i18n.t('tools.callDetails')))
@@ -433,28 +503,29 @@ test('program code, parameters and raw response share one closed technical secti
   }
 })
 
-test('program results suppress exact child echoes but preserve additional conclusions, errors and truncated child output', async () => {
+test('program output and script errors exist only in raw technical records, with or without child tools', async () => {
   const i18n = await locale()
-  const render = (printed: string, nestedCalls: unknown[], error?: string) => renderToStaticMarkup(React.createElement(I18nextProvider, { i18n }, React.createElement(ToolDetails, {
-    call: call('ExecuteCode', { code: 'await tools.Read({file_path:"a"})' }, JSON.stringify({ output: printed, ...(error ? { error } : {}) })),
-    nestedCalls,
-  })))
-  const children = [{ ...call('Read', { file_path: 'a' }, 'file contents'), id: 'child' }]
-  const main = (html: string) => html.slice(0, html.indexOf('<details class="tool-call-details"'))
-  assert.ok(!main(render('file contents\n', children)).includes('file contents'))
-  assert.ok(main(render('Additional conclusion', children)).includes('Additional conclusion'))
-  assert.ok(main(render('file contents', [{ ...children[0], outputTruncated: true }])).includes('file contents'))
-  assert.ok(main(render('', children, 'script failed')).includes('script failed'))
-  assert.ok(!main(render('', children)).includes(i18n.t('session.executionNoOutput')))
-  assert.ok(main(render('', [])).includes(i18n.t('session.executionNoOutput')))
-  const combined = [...children, { ...children[0], id: 'second', output: 'second output' }]
-  assert.ok(!main(render('file contents\nsecond output', combined)).includes('second output'))
-  assert.ok(!main(render('file contents\nsecond output', [...combined, { ...children[0], id: 'third', output: 'third output' }])).includes('second output'), '仅回显前几个完整子步骤也不重复展示')
-  assert.ok(main(render('file contents\nsec', combined)).includes('sec'), '不能把部分输出或整理后的结论误当完整回显')
-  const pending = renderToStaticMarkup(React.createElement(I18nextProvider, { i18n }, React.createElement(ToolDetails, {
-    call: call('ExecuteCode', { code: 'text("pending")' }, undefined, 'in_progress'), running: true, nestedCalls: children,
-  })))
-  assert.ok(!main(pending).includes(i18n.t('tools.waitingOutput')))
+  const child = { ...call('Read', { file_path: 'a' }, 'file contents'), id: 'child' }
+  for (const nestedCalls of [[], [child], [{ ...child, outputTruncated: true }]]) {
+    for (const output of [
+      JSON.stringify({ output: 'Additional conclusion', error: 'script failed' }),
+      JSON.stringify({ output: 'file contents' }),
+      'legacy script result',
+      '',
+      undefined,
+    ]) {
+      const html = renderToStaticMarkup(React.createElement(I18nextProvider, { i18n }, React.createElement(ToolDetails, {
+        call: call('ExecuteCode', { code: 'fixture source' }, output), nestedCalls,
+      })))
+      assert.match(html, /<details class="tool-call-details"/)
+      assert.ok(!html.includes('tool-result-details') && !html.includes('tool-error'), '脚本不再单列执行结果或异常')
+      assert.ok(!html.includes(i18n.t('session.executionNoOutput')), '脚本不再单列空输出提示')
+      const beforeRaw = html.slice(0, html.indexOf(i18n.t('tools.rawResult')))
+      assert.ok(!beforeRaw.includes('Additional conclusion') && !beforeRaw.includes('script failed'))
+      if (output) assert.ok(html.includes(output.startsWith('{') ? 'output' : output), '原始输出仍可查看')
+      if (output?.includes('script failed')) assert.ok(html.includes('Additional conclusion') && html.includes('script failed'))
+    }
+  }
   const approval = renderToStaticMarkup(React.createElement(I18nextProvider, { i18n }, React.createElement(ToolDetails, {
     call: call('ExecuteCode', { code: 'text("approval source")' }, undefined, 'pending'), approval: true,
   })))
@@ -477,7 +548,7 @@ test('single-operation technical details merge command parameters, raw output an
     assert.ok(technical.indexOf(i18n.t('tools.rawResult')) < technical.indexOf(i18n.t('tools.fullCallRecord')))
     assert.ok(technical.includes('command_record') && technical.includes('parent'))
     assert.ok(technical.includes('5000') && technical.includes('false'))
-    assert.equal((technical.match(/<details/g) ?? []).length, 1, '完整记录不再嵌套相同入口')
+    assert.equal((technical.match(/<details class="tool-call-details"/g) ?? []).length, 1, '完整记录不再嵌套相同入口')
     assert.ok(!technical.includes('>tools.'), '分组标题必须有译文，脚本里的 tools.Bash 不受影响')
   }
 })
@@ -488,9 +559,14 @@ test('merged details preserve parent-only results and errors without repeating c
     call: call('Bash', { command: 'pwd' }, '/repo'),
     recordCall: call('ExecuteCode', { code: 'wrapper' }, JSON.stringify({ output, error })),
   })))
-  assert.ok(render('额外结论', '批次错误').split('<details class="tool-call-details"')[0].includes('额外结论'))
-  assert.ok(render('额外结论', '批次错误').split('<details class="tool-call-details"')[0].includes('批次错误'))
-  assert.equal((render('/repo').split('<details class="tool-call-details"')[0].match(/<pre[^>]*>\/repo<\/pre>/g) ?? []).length, 1)
+  const html = render('额外结论', '批次错误')
+  const beforeDetails = html.split('<details class="tool-call-details"')[0]
+  assert.ok(!beforeDetails.includes('额外结论') && !beforeDetails.includes('批次错误'))
+  assert.ok(html.includes('额外结论') && html.includes('批次错误'))
+  assert.ok(!html.includes('tool-error'), '父脚本报错不再单列为工具异常')
+  assert.ok(!html.split(i18n.t('tools.fullCallRecord'))[0].includes('额外结论'), '父调用结果只留在完整记录')
+  const results = render('/repo').split(i18n.t('tools.rawResult'))[0]
+  assert.equal((results.match(/<pre[^>]*>\/repo<\/pre>/g) ?? []).length, 1)
 })
 
 test('batches use the same technical-details label only when they add information', async () => {
@@ -536,7 +612,7 @@ test('MCP details keep original parameter keys, nested values, false, zero, null
   for (const value of ['false', '0', 'null', '[]', '&quot;&quot;']) assert.ok(html.includes('>' + value + '</pre>'), value)
   assert.ok(html.includes('&lt;script&gt;literal&lt;/script&gt;'))
   assert.ok(!html.includes('<script>'))
-  assert.ok(html.indexOf('result first') < html.indexOf('<details class="tool-call-details"'))
+  assert.ok(html.indexOf('result first') > html.indexOf('<details class="tool-call-details"'))
   assert.ok(!html.includes('<details class="tool-call-details" open'))
   assert.deepEqual(input, original)
 })

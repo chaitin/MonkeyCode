@@ -1,5 +1,7 @@
 # apps/runtime/internal/store/
 
+`localconfig.go` 的 `display` 同时保存独立的 `tool_summaries` 展示开关和 `tool_use_summaries` 生成开关，旧配置均默认开启；部分修改保留另一项。`display_preferences_test.go` 验证默认、持久化和独立修改。
+
 > L2 | 父级: [guidelines.md](../../guidelines.md)
 
 成员清单：
@@ -14,8 +16,9 @@
 - `attachments_test.go`：覆盖全部节点类型、混合多选和附件关联、非法引用保留、实时投影及旧检查点重建后的标签与正文分离。
 - `connectorkeys.go`：服务端连接器在资源选择里的服务键（server/<id>），以及把旧版按服务名记的连接器选择迁到服务键。
 - `connectorkeys_test.go`：验证旧选择按已知 ID 精确迁移、新旧并存时旧键优先、认不出的旧键不动，迁移后写回 prefs.json。
-- `display.go`：引擎事件的展示投影：工具标题与类别、任务通知文案、压缩记录、错误原因码、批次小结；压缩开始仅临时通知客户端，历史只保存最终结果与失败状态。
+- `display.go`：引擎事件的展示投影：工具标题与类别、任务通知文案、压缩记录、错误原因码、批次小结；压缩开始仅临时通知客户端，历史保存成功、失败、停止与跳过的最终状态，只有成功携带规模、阈值与目标达成情况。
 - `compaction_status_test.go`：验证压缩开始不进入历史，成功、失败和停止各只保存一条结果。
+- `compaction_details_test.go`：验证历史重开保留成功详情与 false 达标结果，跳过、失败和停止不携带成功规模。
 - `display_test.go`：验证网关把请求被拒包成 5xx 时仍归为请求被拒，工具名被拒单独成码。
 - `filechanges.go`：投影与统计共同使用的文件变更规则；成功文件改动的统一提取，旧工作目录下的绝对路径换到当前目录。
 - `files.go`：JSON 编码与读写；文件替换与 JSON 读取委托 atomicfile（Windows 上替换瞬间的共享冲突会重试），WriteDurable 为统计提交提供可确认落盘。

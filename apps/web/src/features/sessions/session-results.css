@@ -23,6 +23,7 @@
   text-overflow: ellipsis;
 }
 .reply-files {
+  overflow-anchor: none;
   padding-top: 7px;
   margin-top: 5px;
   border-top: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
@@ -41,6 +42,10 @@
 }
 .reply-files-trigger:hover {
   color: var(--foreground);
+}
+.reply-files-body {
+  display: flow-root;
+  min-width: 0;
 }
 .reply-file-previews {
   display: flex;

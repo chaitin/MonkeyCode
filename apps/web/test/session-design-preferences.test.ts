@@ -51,7 +51,7 @@ for (const [language, locale] of [['zh-CN', zh], ['en-US', en]] as const) test(`
     '@hugeicons/core-free-icons': {},
     '@/services/design': { designCall: async () => { throw new Error('preview URL already has a token') } },
     '@/services/host': { host: { kind: 'electron', browser: {} }, windowTarget: () => undefined },
-    '@/features/sessions/store': { useSessions: (select: (state: typeof sessions) => unknown) => select(sessions) },
+    '@/features/sessions/store': { useSessions: Object.assign((select: (state: typeof sessions) => unknown) => select(sessions), { getState: () => sessions }) },
     '@/entities/design-canvas/store': { useDesignCanvas: useCanvas },
     '@/features/settings/store': { useSettings: (select: (state: any) => unknown) => select({ config: { models: { all: [] } }, load: async () => {} }) },
     '@/features/projects/store': { useProjects: (select: (state: any) => unknown) => select({ projects: [] }) },

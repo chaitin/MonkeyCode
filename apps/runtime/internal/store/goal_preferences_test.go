@@ -18,7 +18,7 @@ func TestGoalPreferencesPersistAndClearWithoutChangingOtherSettings(t *testing.T
 		t.Fatalf("unexpected default: %+v %v", initial, err)
 	}
 	disabled := false
-	if _, err := local.SetDisplayPreferences(&disabled); err != nil {
+	if _, err := local.SetDisplayPreferences(&disabled, nil); err != nil {
 		t.Fatal(err)
 	}
 	budget := int64(50_000)

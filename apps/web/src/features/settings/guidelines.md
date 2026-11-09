@@ -1,5 +1,7 @@
 # apps/web/src/features/settings/
 
+`ConfigView.display` 和 `saveDisplay` 支持独立的 `tool_use_summaries`，沿执行设备配置回执刷新，不与 `tool_summaries` 联动。
+
 > L2 | 父级: [guidelines.md](../../../guidelines.md)
 
 成员清单：

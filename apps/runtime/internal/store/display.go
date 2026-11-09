@@ -1,5 +1,5 @@
 // [INPUT]: 依赖引擎事件字段和共享文本规则。
-// [OUTPUT]: 提供工具标题、任务通知、保留生命周期状态的压缩展示和批次摘要投影。
+// [OUTPUT]: 提供工具标题、任务通知、保留生命周期状态、成功规模与目标达成情况的压缩展示和批次摘要投影。
 // [POS]: 实时会话与历史投影共用的展示规则，避免重载前后语义分叉。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
@@ -172,12 +172,12 @@ func count(value any) *int64 {
 	return &v
 }
 
-// CompactionPart 只保存压缩结果；开始提示由客户端临时展示，跳过和微压缩不产生记录。
+// CompactionPart 保存最终状态；开始提示由客户端临时展示，微压缩不产生记录。
 func CompactionPart(data map[string]any) *Part {
 	if microKinds[stringify(data["kind"])] {
 		return nil
 	}
-	if data["status"] == "skipped" || data["status"] == "starting" {
+	if data["status"] == "starting" || data["status"] == "in_progress" {
 		return nil
 	}
 	kind := "auto"
@@ -186,12 +186,24 @@ func CompactionPart(data map[string]any) *Part {
 	}
 	status := ""
 	switch data["status"] {
-	case "failed":
-		status = "failed"
-	case "interrupted":
+	case "failed", "skipped":
+		status = stringify(data["status"])
+	case "interrupted", "cancelled":
 		status = "cancelled"
 	}
-	return &Part{Type: "compaction", Kind: kind, Status: status, TokensSaved: count(data["tokens_saved"]), BeforeTokens: count(data["before_tokens"]), AfterTokens: count(data["after_tokens"])}
+	part := &Part{Type: "compaction", Kind: kind, Status: status}
+	if status != "" {
+		return part
+	}
+	part.TokensSaved = count(data["tokens_saved"])
+	part.BeforeTokens = count(data["before_tokens"])
+	part.AfterTokens = count(data["after_tokens"])
+	part.TriggerTokens = count(data["trigger_tokens"])
+	part.TargetTokens = count(data["target_tokens"])
+	if reached, ok := data["target_reached"].(bool); ok {
+		part.TargetReached = &reached
+	}
+	return part
 }
 
 var errorPatterns = []struct {

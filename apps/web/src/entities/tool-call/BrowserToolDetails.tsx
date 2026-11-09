@@ -9,6 +9,7 @@ import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { ArrowRight01Icon, Globe02Icon, LinkSquare01Icon, Search01Icon, Tick02Icon } from '@hugeicons/core-free-icons'
 import { Button } from '@monkeyai/ui/components/button'
+import { MotionBody, revealDetails } from './disclosure-motion'
 import type { BrowserArtifactContent, BrowserOperation, BrowserTab } from '@monkeyai/protocol/browser'
 import { browserArtifact, browserOperation } from '@/services/browser'
 import type { ToolCallView } from './types'
@@ -161,14 +162,14 @@ export function BrowserOperationDetails({ call, operation, artifact = null, load
   const data = operation && !tabs && !research && !openedPage && operation.data !== undefined && operation.data !== null && !ARTIFACT_TOOLS.has(operation.tool) ? JSON.stringify(operation.data, null, 2) : ''
   const heading = t(research || openedPage ? 'tools.result' : 'browserControl.history')
   return <div className="execution-tool-details tool-details-compact">
-    <details className="tool-section tool-result-details" open>
+    <details className="tool-section tool-result-details" open onToggle={revealDetails}>
       <summary className="tool-section-heading">
         <span className="tool-result-title">
           <span className="tool-call-label whitespace-nowrap" title={heading}>{heading}</span>
           <HugeiconsIcon icon={ArrowRight01Icon} size={12} className="tool-result-chevron tool-disclosure-chevron" aria-hidden="true" />
         </span>
       </summary>
-      <div className="tool-call-body">
+      <MotionBody open><div className="tool-call-body">
         {!research && !openedPage && <code className="tool-full-name select-text" tabIndex={0} title={call.name}>{call.name}</code>}
     {operation ? <>
       {!!fields.length && !research && !openedPage && <dl className="tool-fields [&_dd]:select-text">{fields.map(([key, value]) => <div key={key}><dt>{t('browserControl.fields.' + key, { defaultValue: key })}</dt><dd title={describe(value)}>{describe(value)}</dd></div>)}</dl>}
@@ -188,7 +189,7 @@ export function BrowserOperationDetails({ call, operation, artifact = null, load
       {error && <p className="text-xs text-muted-foreground">{t('browserControl.expired')}</p>}
       {loading && <p className="text-xs text-muted-foreground" role="status">{t('browserControl.loading')}</p>}
     </> : research ? <BrowserResearchDetails results={research} /> : openedPage ? <BrowserReadDetails page={openedPage} /> : call.output ? <pre className="whitespace-pre-wrap break-words text-xs select-text">{call.output}</pre> : null}
-      </div>
+      </div></MotionBody>
     </details>
   </div>
 }

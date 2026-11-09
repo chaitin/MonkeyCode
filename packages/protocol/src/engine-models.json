@@ -1,5 +1,5 @@
 {
-  "revision": "ac30388be24a103e4ba43e89c747b1bf8ec0dfa5",
+  "revision": "baad4c03e760fc4aa546f951ac2cac02f1fd6cd6",
   "models": {
     "gpt-4o": {
       "context_window": 128000,
@@ -57,6 +57,22 @@
       "protocols": {
         "anthropic": {},
         "openai-responses": {}
+      }
+    },
+    "model:*gpt-6.1-terra*": {
+      "context_window": 1050000,
+      "max_output": 128000,
+      "supports_images": true,
+      "thinking_control": "binary",
+      "thinking_efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "protocols": {
+        "anthropic": {}
       }
     },
     "model:*gpt-6-luna*": {
@@ -393,10 +409,21 @@
     "model:*kimi-k2.5*": {
       "thinking_control": "binary"
     },
-    "model:*mimo-v2.6*": {},
+    "model:*mimo-v2.6*": {
+      "context_window": 1048576,
+      "max_output": 131072,
+      "supports_images": true,
+      "thinking_control": "binary"
+    },
     "model:*agnes-3.0-flash*": {
       "context_window": 512000,
-      "max_output": 65536
+      "max_output": 65536,
+      "supports_images": true,
+      "thinking_control": "binary",
+      "protocols": {
+        "anthropic": {},
+        "openai-responses": {}
+      }
     },
     "model:*grok-4.7*": {},
     "model:*mimo-v2.5-pro*": {
@@ -413,6 +440,7 @@
     },
     "model:*minimax-m3.1-flash*": {
       "context_window": 1000000,
+      "max_output": 524288,
       "supports_images": true,
       "thinking_control": "always",
       "thinking_efforts": [
@@ -528,6 +556,15 @@
     },
     "model:*glm-5*": {
       "thinking_control": "binary"
+    },
+    "model:*hy4*": {
+      "context_window": 1048576,
+      "max_output": 65536,
+      "supports_images": true,
+      "thinking_control": "binary",
+      "thinking_efforts": [
+        "high"
+      ]
     },
     "model:*hy3*": {
       "thinking_control": "binary"

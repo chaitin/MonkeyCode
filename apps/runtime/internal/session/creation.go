@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖引擎、资源协调器、能力生命周期与会话存储。
- * [OUTPUT]: 按客户端当前展示语言提供普通和单轮会话创建；操作请求先持久登记预分配 ID，各阶段共享截止时间；建成前保存资源引用，失败回收实例；持久会话建成后通知其他界面，并记住所用模型与凭证。 正常会话协商目标能力并在创建回执中返回快照，单轮会话不启用目标。
+ * [OUTPUT]: 按本机偏好传入摘要生成开关；按客户端当前展示语言提供普通和单轮会话创建；操作请求先持久登记预分配 ID，各阶段共享截止时间；建成前保存资源引用，失败回收实例；持久会话建成后通知其他界面，并记住所用模型与凭证。 正常会话协商目标能力并在创建回执中返回快照，单轮会话不启用目标。
  * [POS]: session 的创建边界；Manager 继续承担已建会话的调度与恢复。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -135,7 +135,7 @@ func (m *Manager) newOneShot(ctx context.Context, cwd string, meta map[string]an
 	scope := CapabilityScope{ID: preparedID, Cwd: cwd, Capabilities: capabilities, NamedOnly: true}
 	empty := &engine.ResourceConfig{Revision: 1, Rules: []engine.ResourceRef{}, Skills: []engine.ResourceRef{}, Experts: []engine.ResourceRef{}, BuiltinTools: engine.ToolFilter{}, MCPConfig: engine.MCPConfig{Servers: []engine.MCPServer{}}}
 	resourceConfig := m.resources.decorate(empty, store.ResourcePreferences{Enabled: map[string]bool{}, ToolStates: map[string]map[string]bool{}, ConnectorBindings: map[string]string{}}, scope, nil, m.deps.Clients.Language(client))
-	sessionID, err := m.oneShots.create(ctx, engine.CreateSessionParams{SessionID: preparedID, Cwd: cwd, Model: configuration.Model, ModelConfig: configuration.ModelConfig, PermissionMode: mode, ResourceConfig: resourceConfig, PreloadTools: m.resources.preloadTools(resourceConfig, scope)}, client)
+	sessionID, err := m.oneShots.create(ctx, engine.CreateSessionParams{ToolUseSummaries: boolPtr(m.deps.Local.DisplayPreferences().ToolUseSummaries), SessionID: preparedID, Cwd: cwd, Model: configuration.Model, ModelConfig: configuration.ModelConfig, PermissionMode: mode, ResourceConfig: resourceConfig, PreloadTools: m.resources.preloadTools(resourceConfig, scope)}, client)
 	if err != nil {
 		return nil, err
 	}
@@ -404,7 +404,7 @@ func (m *Manager) newSession(ctx context.Context, cwd string, meta map[string]an
 	scope := CapabilityScope{ID: preparedID, Cwd: cwd, Capabilities: capabilities}
 	resourceConfig := m.resources.decorate(prepared.Config, prepared.Preferences, scope, prepared.Expert, m.deps.Clients.Language(client))
 	engineStarted = true
-	created, err := m.deps.Engine.CreateSession(ctx, engine.CreateSessionParams{GoalMode: true, SessionID: preparedID, Cwd: cwd, Model: configuration.Model, ModelConfig: configuration.ModelConfig, PermissionMode: mode, ExpertID: expertID, ResourceConfig: resourceConfig, PreloadTools: m.resources.preloadTools(resourceConfig, scope)})
+	created, err := m.deps.Engine.CreateSession(ctx, engine.CreateSessionParams{ToolUseSummaries: boolPtr(m.deps.Local.DisplayPreferences().ToolUseSummaries), GoalMode: true, SessionID: preparedID, Cwd: cwd, Model: configuration.Model, ModelConfig: configuration.ModelConfig, PermissionMode: mode, ExpertID: expertID, ResourceConfig: resourceConfig, PreloadTools: m.resources.preloadTools(resourceConfig, scope)})
 	if err != nil {
 		abandon("")
 		return nil, err

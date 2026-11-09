@@ -264,6 +264,8 @@ export const settingsZh = {
     toolSummaries: '工具小结',
     toolSummariesLabel: '显示工具批次小结与执行进度',
     toolSummariesHint: '开启后，每批工具会带一句小结作为标题，输入框上方显示执行进度。小结由内置 Agent 生成，关闭只是不再显示，不影响已有记录。',
+    generateToolSummariesLabel: '生成工具批次小结与执行进度摘要',
+    generateToolSummariesHint: '立即对当前和后续会话生效。关闭后，不再生成这两类摘要，工具执行和已有记录不受影响。',
     linuxDesktopEntry: {
       title: 'Linux Wayland 特性',
       action: '创建应用菜单入口 (.desktop)',

@@ -26,8 +26,8 @@ test('tool summaries describe the action and target without changing protocol in
   assert.equal(describeTool({ name: 'Read', title: 'Read', kind: 'read', input: { file_path: '/repo/a.ts', run_in_background: true } }).action, 'read')
 })
 
-test('read and write summaries show only the filename while keeping safe paths and navigation targets', () => {
-  for (const name of ['Read', 'Write']) for (const [path, cwd, filename, fullSummary] of [
+test('read, write and edit summaries show only the filename while keeping safe paths and navigation targets', () => {
+  for (const name of ['Read', 'Write', 'Edit']) for (const [path, cwd, filename, fullSummary] of [
     ['/repo/.monkeyai/design/project/assets/设计 稿.html', '/repo', '设计 稿.html', '.monkeyai/design/project/assets/设计 稿.html'],
     ['src/index.ts', '/repo', 'index.ts', 'src/index.ts'],
     ['C:\\Work\\App\\src\\Main.ts', 'c:\\work\\app', 'Main.ts', 'src/Main.ts'],
@@ -45,9 +45,6 @@ test('read and write summaries show only the filename while keeping safe paths a
   const second = describeTool({ name: 'Read', title: 'Read', input: { file_path: '/repo/b/index.ts' } }, '/repo')
   assert.equal(first.summary, second.summary)
   assert.notDeepEqual(first.target, second.target, '同名文件仍导航至各自目录')
-  for (const name of ['Edit']) {
-    assert.equal(describeTool({ name, title: name, input: { file_path: '/repo/src/index.ts' } }, '/repo').summary, 'src/index.ts')
-  }
 })
 
 test('code mode programs show only received summaries, never source code or legacy titles', () => {

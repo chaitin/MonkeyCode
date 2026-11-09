@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖引擎 JSON-RPC 数据契约。
- * [OUTPUT]: 提供模型与 MCP 的直连地址、显式 TLS 开关、客户端身份、输出语言与本地化专家展示信息、资源、轮次与事件类型。 包含目标快照、能力协商与目标变更回调。
+ * [OUTPUT]: 提供会话摘要生成开关、模型与 MCP 的直连地址、显式 TLS 开关、客户端身份、输出语言与本地化专家展示信息、资源、轮次与事件类型。 包含目标快照、能力协商与目标变更回调。
  * [POS]: 引擎适配层的共享数据边界。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -158,16 +158,17 @@ type MCPConfig struct {
 
 // CreateSessionParams 是 session/create 的输入。
 type CreateSessionParams struct {
-	GoalMode       bool
-	SessionID      string
-	Cwd            string
-	Model          string
-	ModelConfig    *ModelConfig
-	ResourceConfig *ResourceConfig
-	PreloadTools   []string
-	PermissionMode string
-	Resume         string
-	ExpertID       string
+	GoalMode         bool
+	SessionID        string
+	Cwd              string
+	Model            string
+	ModelConfig      *ModelConfig
+	ResourceConfig   *ResourceConfig
+	PreloadTools     []string
+	PermissionMode   string
+	ToolUseSummaries *bool
+	Resume           string
+	ExpertID         string
 }
 
 // Session 是 session/create 的结果。

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖OhMyAgent 子进程公开 JSON-RPC 协议。
- * [OUTPUT]: 提供有界的引擎调用与类型化事件；资源快照先比较配置修订，再比较执行器内状态版本；取消预算为引擎等待收尾留出余量；预分配会话 ID 与创建分摊整次新建的预算，迟到的预分配回复会被回收；支持异步会话标题及独立返回容器标题，新建与恢复共享初始化预算；手动停止后台任务只更新宿主状态，不触发模型续跑；审批与提问撤回时清理请求索引。 新建和恢复显式协商 Goal 与确认恢复，转发目标更新及轮次快照。
+ * [OUTPUT]: 新建和恢复透传统一摘要生成开关，补齐并发实时更新并跟踪活动会话；提供有界的引擎调用与类型化事件；资源快照先比较配置修订，再比较执行器内状态版本；取消预算为引擎等待收尾留出余量；预分配会话 ID 与创建分摊整次新建的预算，迟到的预分配回复会被回收；支持异步会话标题及独立返回容器标题，新建与恢复共享初始化预算；手动停止后台任务只更新宿主状态，不触发模型续跑；审批与提问撤回时清理请求索引。 新建和恢复显式协商 Goal 与确认恢复，转发目标更新及轮次快照。
  * [POS]: 客户端引擎适配器；不属于 vendor 引擎实现。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -92,13 +92,17 @@ func FindBin(explicit string) (string, error) {
 
 // OhMyAgent 是引擎适配器。
 type OhMyAgent struct {
-	opts      Options
-	Bin       string
-	EngineDir string
-	mu        sync.Mutex
-	info      *Info
-	rpc       *rpc
-	handlers  Handlers
+	toolSummaryMu       sync.Mutex
+	toolSummaryRPC      *rpc
+	toolSummarySessions map[string]bool
+	toolSummaryOverride *bool
+	opts                Options
+	Bin                 string
+	EngineDir           string
+	mu                  sync.Mutex
+	info                *Info
+	rpc                 *rpc
+	handlers            Handlers
 	// interactions：审批/提问 request id → 会话 id
 	interactions map[string]string
 	snapshots    map[string]*ResourceSnapshot
@@ -476,6 +480,13 @@ func (e *OhMyAgent) CreateSession(ctx context.Context, params CreateSessionParam
 		return nil, err
 	}
 	request := map[string]any{"resource_config": params.ResourceConfig, "interactive": true, "execution_mode": "interactive"}
+	e.toolSummaryMu.Lock()
+	if e.toolSummaryOverride != nil {
+		request["tool_use_summaries"] = *e.toolSummaryOverride
+	} else if params.ToolUseSummaries != nil {
+		request["tool_use_summaries"] = *params.ToolUseSummaries
+	}
+	e.toolSummaryMu.Unlock()
 	if params.GoalMode && e.Info().Has("goalMode") {
 		request["host_capabilities"] = []string{"goalMode"}
 		request["goal_resume_policy"] = "confirm"
@@ -524,6 +535,7 @@ func (e *OhMyAgent) CreateSession(ctx context.Context, params CreateSessionParam
 		return nil, err
 	}
 	var value struct {
+		ToolUseSummaries  *bool             `json:"tool_use_summaries"`
 		Goal              json.RawMessage   `json:"goal"`
 		GoalModeAvailable bool              `json:"goal_mode_available"`
 		SessionID         string            `json:"session_id"`
@@ -535,6 +547,16 @@ func (e *OhMyAgent) CreateSession(ctx context.Context, params CreateSessionParam
 	}
 	if err := json.Unmarshal(result, &value); err != nil {
 		return nil, err
+	}
+	actualSummaries := true
+	if setting, ok := request["tool_use_summaries"].(bool); ok {
+		actualSummaries = setting
+	}
+	if value.ToolUseSummaries != nil {
+		actualSummaries = *value.ToolUseSummaries
+	}
+	if err := e.finishSummaryCreation(ctx, current, value.SessionID, actualSummaries); err != nil {
+		return nil, errors.Join(err, e.DestroySession(context.Background(), value.SessionID))
 	}
 	session := &Session{Goal: value.Goal, GoalModeAvailable: value.GoalModeAvailable, SessionID: value.SessionID, Model: value.Model, Resumed: value.Resumed, ExpertID: value.ExpertID}
 	if value.ContextWindow != nil {
@@ -755,11 +777,16 @@ func (e *OhMyAgent) Cancel(ctx context.Context, sessionID string) (bool, error) 
 
 // DestroySession 销毁引擎里的会话实例。
 func (e *OhMyAgent) DestroySession(ctx context.Context, sessionID string) error {
+	e.toolSummaryMu.Lock()
+	defer e.toolSummaryMu.Unlock()
 	current, err := e.live()
 	if err != nil {
 		return err
 	}
 	_, err = current.call(ctx, "session/destroy", map[string]any{"session_id": sessionID}, sessionID, callOptions{timeout: quickTimeout})
+	if err == nil {
+		delete(e.toolSummarySessions, sessionID)
+	}
 	e.mu.Lock()
 	delete(e.snapshots, sessionID)
 	e.mu.Unlock()
@@ -768,6 +795,8 @@ func (e *OhMyAgent) DestroySession(ctx context.Context, sessionID string) error 
 
 // DeleteSession 永久删除引擎自己的会话数据；引擎没有 sessionDelete 能力时返回 false。
 func (e *OhMyAgent) DeleteSession(ctx context.Context, sessionID string) (bool, error) {
+	e.toolSummaryMu.Lock()
+	defer e.toolSummaryMu.Unlock()
 	if !e.Info().Has("sessionDelete") {
 		return false, nil
 	}
@@ -781,6 +810,7 @@ func (e *OhMyAgent) DeleteSession(ctx context.Context, sessionID string) (bool, 
 	e.mu.Lock()
 	delete(e.snapshots, sessionID)
 	e.mu.Unlock()
+	delete(e.toolSummarySessions, sessionID)
 	return true, nil
 }
 

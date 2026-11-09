@@ -1,25 +1,170 @@
 /**
- * [INPUT]: 真实活动内容、执行状态，以及系统减少动态效果偏好。
- * [OUTPUT]: 限高并自动跟随的新活动视口；用户上翻时暂停跟随，历史展开后完整呈现。
+ * [INPUT]: 真实活动内容与执行状态。
+ * [OUTPUT]: 活动中默认限高 208px 并跟随；点开工具后窗口高度为限高加上展开内容，调用记录仍跟在工具后面；刚点开时也不把滚动条拉回底部。光标在记录上滚动时，动的是执行过程滚动条；这条已经到头才继续滚对话。收起后回到限高跟随。历史展开不限高。
  * [POS]: AssistantMessage 的活动流容器，复用消息流已有的滚动实现。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useSyncExternalStore, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { useStickToBottom } from 'use-stick-to-bottom'
 
-const motionQuery = '(prefers-reduced-motion: reduce)'
-const subscribeMotion = (notify: () => void) => {
-  const query = window.matchMedia(motionQuery)
-  query.addEventListener('change', notify)
-  return () => query.removeEventListener('change', notify)
+const LIMIT = 208
+
+function openTools(root: HTMLElement) {
+  return [...root.querySelectorAll<HTMLElement>('.execution-tool')].filter(tool =>
+    tool.querySelector(':scope > [data-slot="collapsible-trigger"][aria-expanded="true"]')
+    && !tool.parentElement?.closest('.execution-tool'),
+  )
 }
-const reducedMotion = () => window.matchMedia(motionQuery).matches
+
+function expandedLength(root: HTMLElement) {
+  return openTools(root).reduce((sum, tool) => {
+    const content = tool.querySelector(':scope > [data-slot="collapsible-content"]')
+    return sum + (content?.getBoundingClientRect().height ?? 0)
+  }, 0)
+}
+
+function wheelDelta(event: WheelEvent, viewport: HTMLElement) {
+  if (event.deltaMode === 1) return event.deltaY * 16
+  if (event.deltaMode === 2) return event.deltaY * viewport.clientHeight
+  return event.deltaY
+}
+
+function nestedCanScroll(target: EventTarget | null, viewport: HTMLElement, deltaY: number) {
+  let node = target instanceof Element ? target : null
+  while (node && node !== viewport) {
+    const overflow = getComputedStyle(node).overflowY
+    if ((overflow === 'auto' || overflow === 'scroll') && node.scrollHeight > node.clientHeight + 1) {
+      if (deltaY < 0 && node.scrollTop > 0) return true
+      if (deltaY > 0 && node.scrollTop + node.clientHeight < node.scrollHeight - 1) return true
+    }
+    node = node.parentElement
+  }
+  return false
+}
 
 export function ActivityViewport({ active, label, children }: { active: boolean; label: string; children: ReactNode }) {
-  const reduce = useSyncExternalStore(subscribeMotion, reducedMotion, () => true)
-  const { scrollRef, contentRef } = useStickToBottom({ initial: active ? 'instant' : false, resize: active && !reduce ? 'smooth' : 'instant' })
+  const { scrollRef, contentRef, stopScroll, scrollToBottom, state } = useStickToBottom({ initial: active ? 'instant' : false, resize: 'instant' })
+  const [extra, setExtra] = useState(0)
+  const activeRef = useRef(active)
+  const extraRef = useRef(0)
+  const syncRef = useRef(() => {})
+  const holdRef = useRef(0)
+  activeRef.current = active
+
+  const disarm = () => {
+    state.isAtBottom = false
+    state.escapedFromLock = true
+    state.resizeDifference = 0
+    state.animation = undefined
+  }
+  const holdWhileOpen = () => {
+    if (holdRef.current) return
+    const tick = () => {
+      const root = scrollRef.current
+      if (!root || !activeRef.current || !openTools(root).length) {
+        holdRef.current = 0
+        return
+      }
+      disarm()
+      holdRef.current = requestAnimationFrame(tick)
+    }
+    holdRef.current = requestAnimationFrame(tick)
+  }
+
+  syncRef.current = () => {
+    const root = scrollRef.current
+    if (!root || !activeRef.current) return
+    if (!openTools(root).length) {
+      if (holdRef.current) cancelAnimationFrame(holdRef.current)
+      holdRef.current = 0
+      if (!extraRef.current) return
+      extraRef.current = 0
+      setExtra(0)
+      void scrollToBottom()
+      return
+    }
+    disarm()
+    holdWhileOpen()
+    const length = Math.ceil(expandedLength(root))
+    if (length === extraRef.current) return
+    extraRef.current = length
+    setExtra(length)
+  }
+
+  useEffect(() => {
+    if (active) return
+    if (holdRef.current) cancelAnimationFrame(holdRef.current)
+    holdRef.current = 0
+    extraRef.current = 0
+    setExtra(0)
+  }, [active])
+
+  useLayoutEffect(() => {
+    const content = contentRef.current
+    if (!content || !active) return
+    const observer = new ResizeObserver(() => syncRef.current())
+    observer.observe(content)
+    syncRef.current()
+    return () => observer.disconnect()
+  }, [active, contentRef])
+
+  useEffect(() => {
+    const viewport = scrollRef.current
+    if (!viewport) return
+    const release = () => {
+      if (!activeRef.current) return
+      disarm()
+      stopScroll()
+      holdWhileOpen()
+    }
+    const onWheel = (event: WheelEvent) => {
+      if (!activeRef.current || event.ctrlKey || event.deltaY === 0 || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return
+      if (nestedCanScroll(event.target, viewport, event.deltaY)) return
+      const delta = wheelDelta(event, viewport)
+      const max = Math.max(0, viewport.scrollHeight - viewport.clientHeight)
+      const next = Math.min(max, Math.max(0, viewport.scrollTop + delta))
+      if (next !== viewport.scrollTop) {
+        event.preventDefault()
+        release()
+        viewport.scrollTop = next
+        return
+      }
+      const page = viewport.closest('.chat-scroll')
+      if (!page) return
+      const pageMax = page.scrollHeight - page.clientHeight
+      const pageNext = Math.min(pageMax, Math.max(0, page.scrollTop + delta))
+      if (pageNext === page.scrollTop) return
+      event.preventDefault()
+      page.scrollTop = pageNext
+    }
+    viewport.addEventListener('wheel', onWheel, { passive: false, capture: true })
+    viewport.addEventListener('pointerdown', release)
+    return () => {
+      viewport.removeEventListener('wheel', onWheel, true)
+      viewport.removeEventListener('pointerdown', release)
+    }
+  }, [scrollRef, stopScroll])
+
   return (
-    <div ref={scrollRef} className="execution-viewport" data-active={active || undefined} tabIndex={active ? 0 : undefined} role={active ? 'region' : undefined} aria-label={active ? label : undefined}>
+    <div
+      ref={scrollRef}
+      className="execution-viewport"
+      data-active={active || undefined}
+      style={active && extra > 0 ? { maxHeight: LIMIT + extra } satisfies CSSProperties : undefined}
+      onClickCapture={event => {
+        const target = event.target as Element
+        if (target.closest('[data-slot="collapsible-trigger"], summary')) {
+          disarm()
+          stopScroll()
+          holdWhileOpen()
+        }
+        if (!target.closest('.execution-tool [data-slot="collapsible-trigger"]')) return
+        requestAnimationFrame(() => requestAnimationFrame(() => syncRef.current()))
+      }}
+      tabIndex={active ? 0 : undefined}
+      role={active ? 'region' : undefined}
+      aria-label={active ? label : undefined}
+    >
       <div ref={contentRef} className="execution-viewport-content">{children}</div>
     </div>
   )

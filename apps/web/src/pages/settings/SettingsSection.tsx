@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖设置分区组件、用户外观偏好与语言切换入口。
- * [OUTPUT]: 导出 SettingsSection，按分区标识渲染设置内容；外观提供主题、预设/自定义主题色、背景、界面大小和语言。切换主题时从按下的按钮圆形揭开。 持续目标分区配置新目标默认 Token 预算。
+ * [OUTPUT]: 外观仅保留工具摘要生成开关；导出 SettingsSection，按分区标识渲染设置内容；外观提供主题、预设/自定义主题色、背景、界面大小和语言。切换主题时从按下的按钮圆形揭开。 持续目标分区配置新目标默认 Token 预算。
  * [POS]: 设置页的分区路由；设备分区自带标题、工具栏与手机配对入口，外观按主题、主题色、背景、界面大小和语言排列。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -44,7 +44,7 @@ function AppearanceSection() {
   const theme = usePrefs((s) => s.theme)
   const locale = usePrefs((s) => s.locale)
   const update = usePrefs((s) => s.update)
-  // 主题和语言是本机偏好，工具小结开关落在运行时配置里（运行时自己也要读它来决定发不发）
+  // 生成偏好保存在执行设备，立即同步当前和后续会话。
   const { config } = useSettingsData()
   const saveDisplay = useSettings((s) => s.saveDisplay)
   const [savingDisplay, setSavingDisplay] = useState(false)
@@ -90,18 +90,18 @@ function AppearanceSection() {
         <h3 className="text-sm font-medium">{t('settings.appearance.toolSummaries')}</h3>
         <label className="flex w-fit cursor-pointer items-center gap-2.5 text-sm text-muted-foreground">
           <Checkbox
-            checked={config?.display.tool_summaries ?? true}
+            checked={config?.display.tool_use_summaries ?? true}
             disabled={!config || savingDisplay}
             onCheckedChange={(checked) => {
               setSavingDisplay(true)
-              void saveDisplay({ tool_summaries: checked === true })
+              void saveDisplay({ tool_use_summaries: checked === true })
                 .catch((error) => toast.error(errorMessage(error)))
                 .finally(() => setSavingDisplay(false))
             }}
           />
-          {t('settings.appearance.toolSummariesLabel')}
+          {t('settings.appearance.generateToolSummariesLabel')}
         </label>
-        <p className="text-sm text-muted-foreground">{t('settings.appearance.toolSummariesHint')}</p>
+        <p className="text-sm text-muted-foreground">{t('settings.appearance.generateToolSummariesHint')}</p>
       </section>
       <LinuxDesktopEntrySection />
     </div>

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖协议方法表与运行时子系统。
- * [OUTPUT]: 注册 ACP 握手并提供当前界面语言提取、会话配置和同任务专家切换路由；切换请求核对观察版本并拒绝远程进入设计执行，容器提示词支持独立标题。 暴露会话目标控制、Goal 模式能力与新目标默认 Token 预算设置。
+ * [OUTPUT]: 保存独立的摘要生成偏好；注册 ACP 握手并提供当前界面语言提取、会话配置和同任务专家切换路由；切换请求核对观察版本并拒绝远程进入设计执行，容器提示词支持独立标题。 暴露会话目标控制、Goal 模式能力与新目标默认 Token 预算设置。
  * [POS]: 对客户端暴露经过校验的运行时能力；握手实现交给 initialize.go。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -613,10 +613,24 @@ func (a *App) registerConfig() {
 		if err != nil {
 			return nil, err
 		}
-		if _, err := a.local.SetDisplayPreferences(toolSummaries); err != nil {
+		toolUseSummaries, err := p.optionalBool("tool_use_summaries")
+		if err != nil {
 			return nil, err
 		}
-		a.sessions.RefreshDisplayPreferences()
+		a.summaryPrefsMu.Lock()
+		defer a.summaryPrefsMu.Unlock()
+		previous := a.local.DisplayPreferences()
+		if toolUseSummaries != nil {
+			if err := a.engine.SetToolSummaries(ctx, *toolUseSummaries); err != nil {
+				return nil, err
+			}
+		}
+		if _, err := a.local.SetDisplayPreferences(toolSummaries, toolUseSummaries); err != nil {
+			if toolUseSummaries != nil {
+				err = errors.Join(err, a.engine.SetToolSummaries(context.Background(), previous.ToolUseSummaries))
+			}
+			return nil, err
+		}
 		a.broadcast("_monkeyai/config/changed", map[string]any{})
 		return a.configReply(ctx, conn), nil
 	})

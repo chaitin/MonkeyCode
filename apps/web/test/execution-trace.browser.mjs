@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实会话页、生产样式、隔离会话数据、独立构建缓存且关闭热更新的 Chromium 夹具。
- * [OUTPUT]: 验证思考灯泡与18px 图标及图标间固定两段淡虚线且中心共轴、两端各留 2px 空隙、磨砂灰虚线可见度与2px 步骤留白、思考默认隐藏、运行中点击与键盘展开、全文流式更新、完整历史展开、完成折叠、单操作对象直接可见、批次子步骤仅点击后展开、思考与执行标题对齐、操作说明优先、路径先省略、后置展开箭头与长标题省略、总览、步骤、执行结果与技术详情的文字后置箭头悬浮渐显及键盘/触屏提示、无状态文字与操作次数角标、紧跟标题或文件/网址的展开箭头、操作类型图标及失败标记、单操作无重复标题、唯一技术入口和三组记录、多操作分步详情与同名的批次技术详情、执行结果与浏览器操作记录默认收起、点击/键盘展开及更新保留选择、复制不展开且更新保留选择、工作流真实名称与缺失回退、工具详情、文件/网址点击与键盘导航和减少动态效果，截图保存到临时目录。
+ * [OUTPUT]: 验证思考灯泡与18px 图标及图标间固定两段淡虚线且中心共轴、两端各留 2px 空隙、磨砂灰虚线可见度与2px 步骤留白、思考默认隐藏、运行中点击与键盘展开、全文流式更新、完整历史展开、完成折叠、单操作对象直接可见、批次子步骤仅点击后展开、思考与执行标题对齐、操作说明优先、路径先省略、后置展开箭头与长标题省略、总览、步骤、执行结果与技术详情的文字后置箭头悬浮渐显及键盘/触屏提示、无状态文字与操作次数角标、紧跟标题或文件/网址的展开箭头、操作类型图标及失败标记、单操作无重复标题、唯一技术入口和三组记录、多操作分步详情与同名的批次技术详情、执行结果与浏览器操作记录默认收起、点击/键盘展开及更新保留选择、复制不展开且更新保留选择、工作流动作与真实名称空格分隔及缺失回退、工具详情、文件/网址点击与键盘导航和减少动态效果，截图保存到临时目录。
  * [POS]: 手动界面回归：node apps/web/test/execution-trace.browser.mjs；EXECUTION_TRACE_SCENE=workflows 仅验收工作流标题，EXECUTION_TRACE_SCENE=count-badges 仅验收移除次数角标及展开交互，EXECUTION_TRACE_SCENE=connectors 仅验收图标与虚线居中及间距；不连接账号或执行示例命令。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -206,10 +206,10 @@ try {
     if (theme) await page.waitForFunction(value => document.documentElement.dataset.theme === value, theme)
     const verifyWorkflowNames = async () => {
       await setPhase(page, 'workflows')
-      await page.getByText('canvas-workflow', { exact: true }).waitFor()
+      await page.getByText((lang === 'en' ? 'Run workflow' : '执行工作流') + ' canvas-workflow', { exact: true }).waitFor()
       await page.evaluate(() => document.fonts.ready)
       assert.deepEqual(await page.locator('.execution-tool-trigger > .execution-tool-name').allTextContents(), [
-        'canvas-workflow', '网页原型工作流', lang === 'en' ? 'Run workflow' : '执行工作流',
+        ...['canvas-workflow', '网页原型工作流'].map(workflow => (lang === 'en' ? 'Run workflow' : '执行工作流') + ' ' + workflow), lang === 'en' ? 'Run workflow' : '执行工作流',
       ])
       assert.equal(await page.locator('.execution-tool-summary').count(), 0, '工作流名称直接作为标题，不重复补一份摘要')
       const namedWorkflow = page.locator('.execution-tool-trigger').filter({ hasText: 'canvas-workflow' })

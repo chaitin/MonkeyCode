@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖历史页、会话事件、后台任务判定与工具视图转换。
- * [OUTPUT]: 合并消息、队列、执行标识和版本化专家/媒体选择，独立保留任务画布与设备文件引用；投影含专家身份、配置版本、设计类型和后台运行标记的跨窗口任务摘要，给出队列尚未记录的本地提交；消息复用共用正文与附件转换，从最新已加载区间提取由新到旧的输入历史，读取失败时暂停召回。压缩开始提示由最终结果原位替换。 目标快照按引擎持久版本合并。
+ * [OUTPUT]: 合并消息、队列、执行标识和版本化专家/媒体选择，独立保留任务画布与设备文件引用；投影含专家身份、配置版本、设计类型和后台运行标记的跨窗口任务摘要，给出队列尚未记录的本地提交；消息复用共用正文与附件转换，从最新已加载区间提取由新到旧的输入历史，读取失败时暂停召回。压缩开始提示由最终结果原位替换，保留跳过、停止及成功记录的阈值与目标结果。 目标快照按引擎持久版本合并。
  * [POS]: 会话状态的纯转换层；不发出请求或修改持久数据。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -269,14 +269,20 @@ function reduceUpdate(view: SessionView, notification: SessionNotification, ids:
       // 开始提示是临时占位；同一会话的压缩串行执行，结果替换最近的占位。
       const meta = (u._meta ?? {}) as Record<string, unknown>
       const count = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : undefined)
+      const status: CompactionPart['status'] = u.status === 'starting' || u.status === 'in_progress' ? 'in_progress'
+        : u.status === 'interrupted' ? 'cancelled'
+        : u.status === 'failed' || u.status === 'cancelled' || u.status === 'skipped' ? u.status : undefined
       const part: CompactionPart = {
         type: 'compaction',
         kind: typeof meta.kind === 'string' && meta.kind ? meta.kind : 'auto',
-        ...(u.status === 'in_progress' ? { status: 'in_progress' as const } : {}),
-        ...(u.status === 'failed' || u.status === 'cancelled' ? { status: u.status } : {}),
-        ...(count(meta.tokensSaved) !== undefined ? { tokensSaved: count(meta.tokensSaved) } : {}),
-        ...(count(meta.beforeTokens) !== undefined ? { beforeTokens: count(meta.beforeTokens) } : {}),
-        ...(count(meta.afterTokens) !== undefined ? { afterTokens: count(meta.afterTokens) } : {}),
+        ...(status ? { status } : {
+          ...(count(meta.tokensSaved) !== undefined ? { tokensSaved: count(meta.tokensSaved) } : {}),
+          ...(count(meta.beforeTokens) !== undefined ? { beforeTokens: count(meta.beforeTokens) } : {}),
+          ...(count(meta.afterTokens) !== undefined ? { afterTokens: count(meta.afterTokens) } : {}),
+          ...(count(meta.triggerTokens) !== undefined ? { triggerTokens: count(meta.triggerTokens) } : {}),
+          ...(count(meta.targetTokens) !== undefined ? { targetTokens: count(meta.targetTokens) } : {}),
+          ...(typeof meta.targetReached === 'boolean' ? { targetReached: meta.targetReached } : {}),
+        }),
       }
       const pending = v.messages.flatMap((message, messageIndex) => message.parts.flatMap((previous, partIndex) =>
         previous.type === 'compaction' && previous.status === 'in_progress' ? [{ messageIndex, partIndex }] : [],

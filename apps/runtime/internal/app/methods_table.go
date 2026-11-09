@@ -407,6 +407,7 @@ var methodFields = map[string][]fieldRule{
 	},
 	"_monkeyai/config/display/set": {
 		{Key: "tool_summaries", Type: "boolean", Optional: true},
+		{Key: "tool_use_summaries", Type: "boolean", Optional: true},
 	},
 	"_monkeyai/config/goals/set": {
 		{Key: "default_token_budget", Type: "number", Nullable: true},

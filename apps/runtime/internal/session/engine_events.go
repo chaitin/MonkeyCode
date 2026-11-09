@@ -1,6 +1,6 @@
 // [INPUT]: 依赖引擎事件、资源发现、会话投影和客户端通知。
 // [OUTPUT]: 订阅资源发现并交给统计适配层；投影执行与文件事件，发送有界正文通知；标题变化与子会话创建同步列表摘要；发送确认关联执行标识并释放提交位。 接受引擎自主 Goal 轮次并同步目标状态；目标创建先回显真实目标输入，不回显内部续跑指令。
-// [POS]: 引擎到会话状态的接缝。
+// [POS]: 引擎到会话状态的接缝；已有摘要和进度不受旧显示偏好过滤。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
 
@@ -117,36 +117,12 @@ func stopAllTasks(info *store.SessionInfo, at int64) bool {
 	return changed
 }
 
-// RefreshDisplayPreferences：展示偏好改了，下次用到时重新读盘。
-func (m *Manager) RefreshDisplayPreferences() {
-	m.mu.Lock()
-	m.toolSummaries = nil
-	m.mu.Unlock()
-}
-
-func (m *Manager) showToolSummaries() bool {
-	if m.toolSummaries == nil {
-		value := m.deps.Local.DisplayPreferences().ToolSummaries
-		m.toolSummaries = &value
-	}
-	return *m.toolSummaries
-}
-
-// clientTool：发给客户端的工具卡，输出截断，关掉展示开关时连带摘掉批次小结。
+// clientTool：发给客户端的工具卡，输出截断并保留已有批次小结。
 func (m *Manager) clientTool(tool *store.ToolCall) *store.ToolCall {
-	preview := previewToolCall(tool)
-	if preview.Summary == "" || m.showToolSummaries() {
-		return preview
-	}
-	stripped := *preview
-	stripped.Summary = ""
-	return &stripped
+	return previewToolCall(tool)
 }
 
 func (m *Manager) notifyToolSummary(s *LiveSession, outcome Outcome) {
-	if !m.showToolSummaries() {
-		return
-	}
 	for _, client := range m.deps.Clients.Targets(s.stored.ID) {
 		if outcome.Progress != nil {
 			params := map[string]any{"sessionId": s.stored.ID}
