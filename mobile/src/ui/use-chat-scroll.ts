@@ -1,5 +1,11 @@
 /** 对话贴底的唯一入口：几何变化不重置用户意图，隐藏页面暂停所有跟随。 */
-import { useCallback, useLayoutEffect, useRef, type RefObject } from 'react';
+import {
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type RefObject,
+} from 'react';
 import type {
   FlatList,
   NativeScrollEvent,
@@ -20,6 +26,7 @@ export function useChatScroll(
   list: RefObject<FlatList<ChatMessage> | null>,
 ) {
   const stickToBottom = useRef(true);
+  const [awayFromBottom, setAwayFromBottom] = useState(false);
   const scrollingByTouch = useRef(false);
   const scrollGeometry = useRef({
     contentHeight: 0,
@@ -57,6 +64,12 @@ export function useChatScroll(
     stickToBottom.current = false;
     cancelFrame();
   }, [cancelFrame]);
+  const updateBottomControl = useCallback(() => {
+    const { contentHeight, viewportHeight, offset } = scrollGeometry.current;
+    setAwayFromBottom(
+      !stickToBottom.current && contentHeight - viewportHeight - offset > 120,
+    );
+  }, []);
   const scrollToBottom = useCallback(
     (animated: boolean, source = 'explicit') => {
       if (!enabled.current || !stickToBottom.current) return;
@@ -83,6 +96,7 @@ export function useChatScroll(
   useLayoutEffect(() => {
     cancelFrame();
     stickToBottom.current = true;
+    setAwayFromBottom(false);
     scrollingByTouch.current = false;
     scrollGeometry.current = { contentHeight: 0, viewportHeight: 0, offset: 0 };
     return cancelFrame;
@@ -112,28 +126,32 @@ export function useChatScroll(
         });
       }
       onScrollTracking(event);
+      updateBottomControl();
     },
-    [auditScroll, onScrollTracking],
+    [auditScroll, onScrollTracking, updateBottomControl],
   );
   const onViewport = useCallback(
     (height: number) => {
       const previous = scrollGeometry.current.viewportHeight;
       scrollGeometry.current.viewportHeight = height;
+      updateBottomControl();
       auditScroll('viewport');
       if (!previous || height < previous) scrollToBottom(false, 'viewport');
     },
-    [auditScroll, scrollToBottom],
+    [auditScroll, scrollToBottom, updateBottomControl],
   );
   const onContent = useCallback(
     (height: number) => {
       const previous = scrollGeometry.current.contentHeight;
       scrollGeometry.current.contentHeight = height;
+      updateBottomControl();
       auditScroll('content');
       if (height > previous) scrollToBottom(false, 'content');
     },
-    [auditScroll, scrollToBottom],
+    [auditScroll, scrollToBottom, updateBottomControl],
   );
   return {
+    awayFromBottom: active && awayFromBottom,
     stickToBottom,
     scrollingByTouch,
     scrollGeometry,

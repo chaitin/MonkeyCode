@@ -13,6 +13,7 @@ export function TranscriptPill({
   testID,
   disabled = false,
   loading = false,
+  iconOnly = false,
   onPress,
 }: {
   label: string;
@@ -20,6 +21,7 @@ export function TranscriptPill({
   testID: string;
   disabled?: boolean;
   loading?: boolean;
+  iconOnly?: boolean;
   onPress(): void;
 }) {
   const theme = useTheme();
@@ -33,14 +35,14 @@ export function TranscriptPill({
         accessibilityState={{ disabled: disabled || loading, busy: loading }}
         disabled={disabled || loading}
         onPress={onPress}
-        style={styles.button}
+        style={[styles.button, iconOnly && styles.iconButton]}
       >
         {loading ? (
           <ActivityGlyph />
         ) : (
           <Icon name={icon} size={14} color={theme.color.textSecondary} />
         )}
-        <Text style={styles.text}>{label}</Text>
+        {!iconOnly ? <Text style={styles.text}>{label}</Text> : null}
       </HapticPressable>
     </View>
   );
@@ -48,6 +50,7 @@ export function TranscriptPill({
 const makeStyles = (theme: Theme) =>
   StyleSheet.create({
     wrap: { alignItems: 'center', marginBottom: theme.space.sm },
+    iconButton: { width: 36, paddingHorizontal: 0 },
     button: {
       minHeight: 36,
       flexDirection: 'row',

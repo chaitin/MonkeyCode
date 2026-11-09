@@ -58,9 +58,11 @@ it('合并几何更新，用户浏览和隐藏页面都不能被流式更新抢�
     act(() => controls.onContent(2000));
     flush();
     expect(native.scrollToOffset).not.toHaveBeenCalled();
+    expect(controls.awayFromBottom).toBe(true);
     act(() => {
       tree.update(<Harness active={false} />);
     });
+    expect(controls.awayFromBottom).toBe(false);
     act(() => controls.onContent(2100));
     flush();
     act(() => {
@@ -71,6 +73,7 @@ it('合并几何更新，用户浏览和隐藏页面都不能被流式更新抢�
     act(() => {
       tree.update(<Harness scope="b" />);
     });
+    expect(controls.awayFromBottom).toBe(false);
     act(() => {
       controls.onViewport(500);
       controls.onContent(1200);
@@ -80,6 +83,37 @@ it('合并几何更新，用户浏览和隐藏页面都不能被流式更新抢�
       offset: 700,
       animated: false,
     });
+    const scroll = (y: number) =>
+      ({
+        nativeEvent: {
+          contentOffset: { x: 0, y },
+          contentSize: { width: 400, height: 1200 },
+          layoutMeasurement: { width: 400, height: 500 },
+          contentInset: { top: 0, left: 0, bottom: 0, right: 0 },
+          zoomScale: 1,
+        },
+      } as Parameters<typeof controls.onScroll>[0]);
+    act(() => {
+      controls.scrollingByTouch.current = true;
+      controls.onScroll(scroll(579));
+    });
+    expect(controls.awayFromBottom).toBe(true);
+    act(() => controls.onScroll(scroll(580)));
+    expect(controls.awayFromBottom).toBe(false);
+    act(() => controls.onScroll(scroll(400)));
+    expect(controls.awayFromBottom).toBe(true);
+    act(() => {
+      controls.scrollingByTouch.current = false;
+      controls.stickToBottom.current = true;
+      controls.scrollToBottom(true, 'back-to-bottom');
+    });
+    flush();
+    expect(native.scrollToOffset).toHaveBeenLastCalledWith({
+      offset: 700,
+      animated: true,
+    });
+    act(() => controls.onScroll(scroll(700)));
+    expect(controls.awayFromBottom).toBe(false);
     act(() => {
       controls.onContent(1400);
       tree.unmount();

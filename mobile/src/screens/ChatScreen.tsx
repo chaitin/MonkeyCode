@@ -459,6 +459,7 @@ export function ChatScreen({
   const listRef = useRef<FlatList<ChatMessage>>(null);
   const {
     stickToBottom,
+    awayFromBottom,
     scrollingByTouch,
     scrollGeometry,
     cancelFrame,
@@ -1550,7 +1551,15 @@ export function ChatScreen({
             </View>
           ) : null}
 
-          <CollapseProcessesButton onPress={collapseAndJump} />
+          <CollapseProcessesButton
+            onPress={collapseAndJump}
+            showScrollToBottom={awayFromBottom}
+            onScrollToBottom={() => {
+              scrollingByTouch.current = false;
+              stickToBottom.current = true;
+              scrollToBottom(true, 'back-to-bottom');
+            }}
+          />
           <View
             testID="chat-composer-dock"
             style={[

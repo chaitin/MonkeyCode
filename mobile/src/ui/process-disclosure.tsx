@@ -13,6 +13,7 @@ import React, {
 } from 'react';
 import { ProcessDisclosure } from '../lib/process-disclosure';
 import { TranscriptPill } from './TranscriptPill';
+import { View } from 'react-native';
 
 export { ProcessDisclosure, processGroupId } from '../lib/process-disclosure';
 const Context = createContext<ProcessDisclosure | null>(null);
@@ -54,20 +55,48 @@ export function useProcessBulkClosing() {
   );
 }
 
-export function CollapseProcessesButton({ onPress }: { onPress(): void }) {
+export function CollapseProcessesButton({
+  onPress,
+  showScrollToBottom = false,
+  onScrollToBottom,
+}: {
+  onPress(): void;
+  showScrollToBottom?: boolean;
+  onScrollToBottom?(): void;
+}) {
   const store = useProcessDisclosure();
   const count = useSyncExternalStore(
     store?.subscribe ?? subscribeNone,
     store?.openCount ?? getZero,
     store?.openCount ?? getZero,
   );
-  if (!count) return null;
+  if (!count && !showScrollToBottom) return null;
   return (
-    <TranscriptPill
-      testID="collapse-processes"
-      label="收起执行过程"
-      icon="chevron-up"
-      onPress={onPress}
-    />
+    <View
+      style={{
+        flexDirection: 'row',
+        justifyContent: 'center',
+        alignItems: 'center',
+        gap: 8,
+      }}
+    >
+      {count ? (
+        <TranscriptPill
+          testID="collapse-processes"
+          label="收起执行过程"
+          icon="chevron-up"
+          onPress={onPress}
+        />
+      ) : null}
+      {showScrollToBottom && onScrollToBottom ? (
+        <TranscriptPill
+          testID="scroll-to-bottom"
+          label="回到底部"
+          icon="chevron-down"
+          iconOnly
+          onPress={onScrollToBottom}
+        />
+      ) : null}
+    </View>
   );
 }
