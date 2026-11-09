@@ -79,14 +79,11 @@ jobs:
     # 注意：job 级 env 里不能引用 runner 上下文（GitHub 会判整个 workflow 无效），
     # aliyun CLI 的安装目录因此在安装步骤里现算。
     container:
-      image: ${{ matrix.platform == 'linux' && 'ghcr.io/chaitin/monkeyai-ci:latest' || '' }}
+      image: ${{ matrix.platform == 'linux' && 'chaitin-registry.cn-hangzhou.cr.aliyuncs.com/monkeyai/ubuntu-ci-runner:latest' || '' }}
       options: --init
       # 容器里的 /ci-cache 对应宿主机的持久缓存目录，让 CLI 在多次 job 之间复用
       volumes:
         - /opt/monkeyai-ci-cache:/ci-cache
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:

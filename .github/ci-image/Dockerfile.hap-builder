@@ -4,14 +4,14 @@
 # [OUTPUT]: 一个能交叉编译 aarch64-unknown-linux-ohos 原生模块与 Go/Rust 随包二进制、
 #           并用 hvigor 打出签名 HAP/APP 的镜像；Electron 运行时与 web_engine 以固定路径预置，
 #           仓库只保存 electron 入口模块与构建脚本。
-# [POS]: 鸿蒙构建专用镜像，与 monkeyai-ci 分开；日常 Linux CI 不需要 3.6 GB 的 HarmonyOS SDK。
+# [POS]: 鸿蒙构建专用镜像，与 ubuntu-ci-runner 分开；日常 Linux CI 不需要 3.6 GB 的 HarmonyOS SDK。
 # [PROTOCOL]: 变更时更新此头部，然后检查 .github/workflows/guidelines.md
 #
 # 构建（上下文是 .github/ci-image）：
 #   docker build -f .github/ci-image/Dockerfile.hap-builder -t chaitin-registry.cn-hangzhou.cr.aliyuncs.com/monkeyai/ohos-hap-builder:latest .github/ci-image
 #   docker push chaitin-registry.cn-hangzhou.cr.aliyuncs.com/monkeyai/ohos-hap-builder:latest
 #
-# 容器以 ci（uid 1001）运行，与 runner 用户和 monkeyai-ci 镜像一致：runner 会挂载 workspace 到容器里，
+# 容器以 ci（uid 1001）运行，与 runner 用户和 ubuntu-ci-runner 镜像一致：runner 会挂载 workspace 到容器里，
 # 以 root 跑会把 pnpm store、node_modules 写成 root 属主，同一台 runner 上后续 job 的 git clean 会失败。
 # 华为的 command-line-tools 与运行时归档解出来是 root:root 的 0750/0700，必须显式放宽读权限，
 # 否则非 root 进程连 clang、hvigorw、hap-sign-tool.jar 都打不开（表现为 existsSync 为 false）。
@@ -46,7 +46,7 @@
 FROM portus.in.chaitin.net/library/ubuntu:24.04
 
 ARG DEBIAN_FRONTEND=noninteractive
-# 容器运行用户与 runner 用户对齐（monkeyai-ci 用的也是这两个默认值）。
+# 容器运行用户与 runner 用户对齐（ubuntu-ci-runner 用的也是这两个默认值）。
 # runner 不注入 --user，容器身份由镜像的 USER 决定；改成 root 会污染共享 workspace 的属主。
 ARG RUNNER_UID=1001
 ARG RUNNER_GID=1001
@@ -181,7 +181,7 @@ RUN set -eux; \
     test -f "${HARMONY_RUNTIME_DIR}/web_engine/src/main/module.json5"; \
     du -sh "${DEVECO_HOME}" "${HARMONY_RUNTIME_DIR}"
 
-# Node 与 pnpm 不装进镜像：沿用 monkeyai-ci 的做法由 workflow 的 setup-node + pnpm/action-setup
+# Node 与 pnpm 不装进镜像：沿用 ubuntu-ci-runner 的做法由 workflow 的 setup-node + pnpm/action-setup
 # 装进 runner 工具缓存，避免镜像里出现两套 Node（DevEco 的 tool/node 与 CI 用的那份）。
 
 # 非 root 用户：runner 不注入 --user，容器身份就是这里定的。以 root 跑会把挂载进来的

@@ -36,13 +36,10 @@ jobs:
     needs: [quality, integration, ohos, windows, win7]
     runs-on: [self-hosted, linux, x64]
     container: &linux_container
-      image: ghcr.io/chaitin/monkeyai-ci:latest
+      image: chaitin-registry.cn-hangzhou.cr.aliyuncs.com/monkeyai/ubuntu-ci-runner:latest
       options: --init
       volumes:
         - /opt/monkeyai-ci-cache:/ci-cache
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ secrets.GITHUB_TOKEN }}
     timeout-minutes: 5
     steps:
       - name: Require every job to pass
@@ -151,7 +148,7 @@ jobs:
           revision="$(node scripts/engine-source.mjs)"
           printf 'sha=%s\n' "$revision" >> "$GITHUB_OUTPUT"
 
-      # Go 与 Node 都内置在 monkeyai-ci 镜像里，不再由 setup-* 从 github.com/actions 下载；
+      # Go 与 Node 都内置在 ubuntu-ci-runner 镜像里，不再由 setup-* 从 github.com/actions 下载；
       # 编译版本仍由 apps/runtime/go.mod 的 toolchain 行经 GOTOOLCHAIN 固定成 go1.26.9。
       - name: Test the Go runtime
         run: pnpm test:runtime-go

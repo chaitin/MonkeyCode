@@ -91,7 +91,8 @@ test('工作流仅 PR/main/tag、自托管构建，fork 不执行，签名凭据
   assert.deepEqual(Object.keys(workflow.on).sort(), ['pull_request', 'push'])
   assert.deepEqual(workflow.on.push.branches, ['main'])
   assert.deepEqual(workflow.on.push.tags, ['v*'])
-  // desktop 的 linux 目标跑在 ghcr.io 的私有镜像里，拉镜像要 packages: read。
+  // desktop 的 linux 目标跑在阿里云的 ubuntu-ci-runner 里；凭据由 runner 的 docker login 提供。
+  // packages: read 仍留着，其他步骤还要从 GHCR 取产物。
   assert.deepEqual(workflow.permissions, { contents: 'read', packages: 'read' })
   assert.deepEqual(Object.keys(workflow.jobs).sort(), ['android', 'desktop', 'ios', 'ohos'])
   // 手机端 job 只有 iOS 跑在 macOS runner 上，其余是 Linux；desktop 由 matrix 决定。
@@ -118,7 +119,7 @@ test('工作流仅 PR/main/tag、自托管构建，fork 不执行，签名凭据
   }
   const android = workflow.jobs.android
   // 镜像构建，但 SDK/NDK/CMake 挂宿主机持久目录，避免每次重下 1–2 GB。
-  assert.match(android.container.image, /monkeyai-ci/)
+  assert.match(android.container.image, /ubuntu-ci-runner/)
   assert.ok(android.container.volumes.includes('/opt/android-sdk:/opt/android-sdk'))
   assert.equal(android.env.ANDROID_HOME, '/opt/android-sdk')
   assert.equal(android.env.ANDROID_SDK_ROOT, '/opt/android-sdk')
@@ -257,12 +258,12 @@ test('工作流仅 PR/main/tag、自托管构建，fork 不执行，签名凭据
   assert.match(desktop.env.ELECTRON_MIRROR, /^https:\/\/mirrors\.huaweicloud\.com\/electron\/$/)
   // electron-builder 的辅助二进制（nsis、winCodeSign 等）也走同一站点，否则仍要从 GitHub release 拉。
   assert.match(desktop.env.ELECTRON_BUILDER_BINARIES_MIRROR, /^https:\/\/mirrors\.huaweicloud\.com\/electron-builder-binaries\/$/)
-  // rustup 走中科大镜像：清华只镜像 stable，1.89.0 的 channel 文件是 404。
-  assert.equal(desktop.env.RUSTUP_DIST_SERVER, 'https://mirrors.ustc.edu.cn/rust-static')
-  assert.equal(desktop.env.RUSTUP_UPDATE_ROOT, 'https://mirrors.ustc.edu.cn/rust-static/rustup')
+  // rustup 与 crates 都走 rsproxy：中科大的镜子只同步了 channel manifest，实际 tar.xz 返回 403。
+  assert.equal(desktop.env.RUSTUP_DIST_SERVER, 'https://rsproxy.cn')
+  assert.equal(desktop.env.RUSTUP_UPDATE_ROOT, 'https://rsproxy.cn/rustup')
   // crates 也只能靠配置文件换源；已配过的 runner 不要被覆盖。
   const rustStep = desktop.steps.find(step => step.name === '安装固定的 Rust 工具链')
-  assert.match(rustStep.run, /sparse\+https:\/\/mirrors\.ustc\.edu\.cn\/crates\.io-index\//)
+  assert.match(rustStep.run, /sparse\+https:\/\/rsproxy\.cn\/index\//)
   assert.match(rustStep.run, /grep -q 'replace-with'/)
   // linux 在容器里，家目录不持久：两处 electron 下载缓存放到 workspace 上一级。
   const electronCache = desktop.steps.find(step => step.name === '准备 electron 下载缓存')

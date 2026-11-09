@@ -13,7 +13,8 @@ on:
 
 permissions:
   contents: read
-  # desktop job 的 Linux 目标跑在 ghcr.io/chaitin/monkeyai-ci 容器里，拉私有镜像要 packages: read。
+  # desktop job 的 Linux 目标跑在阿里云的 ubuntu-ci-runner 容器里，凭据由 runner 上的 docker login 提供，
+  # 不用 GITHUB_TOKEN；packages: read 仍留给 GHCR 上其他产物。
   packages: read
 
 concurrency:
@@ -34,15 +35,12 @@ jobs:
     timeout-minutes: 90
     container:
       # 与 ci.yml 的 Linux job 同一个镜像；JDK 由 setup-java 装进 toolcache，Node 镜像自带。
-      image: ghcr.io/chaitin/monkeyai-ci:latest
+      image: chaitin-registry.cn-hangzhou.cr.aliyuncs.com/monkeyai/ubuntu-ci-runner:latest
       options: --init
       volumes:
         # SDK/NDK/CMake 全在 $ANDROID_HOME 下面，挂宿主机持久目录，首次为空时由 setup-android 下载。
         - /opt/android-sdk:/opt/android-sdk
         - /opt/monkeyai-ci-cache:/ci-cache
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ secrets.GITHUB_TOKEN }}
     env:
       ANDROID_CI_KEYSTORE: monkeyai-android-${{ github.run_id }}-${{ github.run_attempt }}.keystore
       ANDROID_HOME: /opt/android-sdk
@@ -530,7 +528,7 @@ jobs:
           node scripts/artifact-webdav.mjs --os ohos --arch arm64
 
   # 桌面端：步骤与 desktop.yml 的 build job 同源，但只保留构建，不搬类型检查、单测、Electron 冒烟与 Win7 验收工具包。
-  # 五个目标各自一台 runner，linux-x64 跑在 monkeyai-ci 容器里（Node 与 Go 都由镜像提供）。
+  # 五个目标各自一台 runner，linux-x64 跑在 ubuntu-ci-runner 容器里（Node 与 Go 都由镜像提供）。
   desktop:
     if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
     timeout-minutes: 90
@@ -582,18 +580,17 @@ jobs:
       # 与 winCodeSign 都按 `<release>/<file>` 布局（如 nsis-3.0.4.1/nsis-3.0.4.1.7z）。
       # 校验照旧：工具集版本带的 sha256 由 @electron/get 核对，sha512 由 electron-builder 自行核对。
       ELECTRON_BUILDER_BINARIES_MIRROR: https://mirrors.huaweicloud.com/electron-builder-binaries/
-      # rustup 默认从 static.rust-lang.org 下工具链，跨境很慢。中科大镜像完整镜像了
-      # 所有版本；清华的 rustup 只留 stable，1.89.0 的 channel 文件是 404。
-      RUSTUP_DIST_SERVER: https://mirrors.ustc.edu.cn/rust-static
-      RUSTUP_UPDATE_ROOT: https://mirrors.ustc.edu.cn/rust-static/rustup
+      # rustup 默认从 static.rust-lang.org 下工具链，跨境很慢。走 rsproxy：中科大的镜子
+      # 只同步了 channel manifest，实际 tar.xz 返回 403（Cloudflare 拦），装不上工具链。
+      # DIST_SERVER 不带 /rustup 后缀（rustup 自己拼 dist/），UPDATE_ROOT 才是装脚本目录。
+      # 与 .github/ci-image 两个 Dockerfile 保持同一套源。
+      RUSTUP_DIST_SERVER: https://rsproxy.cn
+      RUSTUP_UPDATE_ROOT: https://rsproxy.cn/rustup
     container:
-      image: ${{ matrix.platform == 'linux' && 'ghcr.io/chaitin/monkeyai-ci:latest' || '' }}
+      image: ${{ matrix.platform == 'linux' && 'chaitin-registry.cn-hangzhou.cr.aliyuncs.com/monkeyai/ubuntu-ci-runner:latest' || '' }}
       options: --init
       volumes:
         - /opt/monkeyai-ci-cache:/ci-cache
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -679,10 +676,10 @@ jobs:
             cat >> "$cargo_config" <<'TOML'
 
           [source.crates-io]
-          replace-with = "ustc"
+          replace-with = "rsproxy-sparse"
 
-          [source.ustc]
-          registry = "sparse+https://mirrors.ustc.edu.cn/crates.io-index/"
+          [source.rsproxy-sparse]
+          registry = "sparse+https://rsproxy.cn/index/"
           TOML
           fi
 
