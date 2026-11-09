@@ -10,6 +10,8 @@ import ReactTestRenderer from 'react-test-renderer';
 import { AttachmentView, attachmentImageBox } from '../src/components/AttachmentView';
 import UserMessage from '../src/components/UserMessage';
 import type { ChatMessage, DeviceFileRef } from '../src/types';
+import { HapticPressable } from '../src/ui/HapticPressable';
+import { Modal } from 'react-native';
 
 jest.mock('react-native-safe-area-context', () =>
   require('react-native-safe-area-context/jest/mock').default,
@@ -55,6 +57,25 @@ function byTestId(
 }
 
 describe('AttachmentView', () => {
+  it('点击附件打开原图预览，支持关闭按钮与系统返回', async () => {
+    const tree = render(<AttachmentView source={{ name: 'photo.png', uri: 'file:///photo.png' }} />);
+    await settle();
+    const open = () => ReactTestRenderer.act(() => {
+      tree.root.findAllByType(HapticPressable).find(node => node.props.testID === 'attachment-image-open-photo.png')!.props.onPress();
+    });
+    expect(byTestId(tree, 'image-preview-image')).toHaveLength(0);
+    open();
+    expect(byTestId(tree, 'image-preview-image')[0].props.source.uri).toBe('file:///photo.png');
+    expect(byTestId(tree, 'image-preview-image')[0].props.resizeMode).toBe('contain');
+    ReactTestRenderer.act(() => {
+      tree.root.findAllByType(HapticPressable).find(node => node.props.testID === 'image-preview-close')!.props.onPress();
+    });
+    expect(byTestId(tree, 'image-preview-image')).toHaveLength(0);
+    open();
+    ReactTestRenderer.act(() => tree.root.findByType(Modal).props.onRequestClose());
+    expect(byTestId(tree, 'image-preview-image')).toHaveLength(0);
+    ReactTestRenderer.act(() => tree.unmount());
+  });
   /*
     容器必须按原图比例给宽高：之前固定 180×180 + cover，
     横图上下被裁、竖图左右被裁，用户永远看不到完整画面。

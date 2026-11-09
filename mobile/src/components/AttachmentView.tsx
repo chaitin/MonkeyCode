@@ -25,6 +25,7 @@ import { Icon } from '../ui/Icon';
 import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 import type { DeviceFileRef } from '../types';
+import { ImagePreview } from './ImagePreview';
 
 /** 能内联预览的图片后缀。 */
 const IMAGE_SUFFIX = /\.(png|jpe?g|gif|webp|heic|bmp)$/i;
@@ -104,6 +105,7 @@ export function AttachmentView({
   const name = attachmentName(source);
 
   const [url, setUrl] = useState<string | null>(source.uri ?? null);
+  const [preview, setPreview] = useState(false);
   const [pending, setPending] = useState(
     Boolean(source.fileRef && !source.uri),
   );
@@ -217,6 +219,14 @@ export function AttachmentView({
 
   if (isImageName(name) && url && !failed) {
     return (
+      <>
+      <HapticPressable
+        testID={`attachment-image-open-${name}`}
+        accessibilityRole="button"
+        accessibilityLabel={`查看图片：${name}`}
+        onPress={() => setPreview(true)}
+        style={{ alignSelf: 'flex-start' }}
+      >
       <Image
         testID={`attachment-image-${name}`}
         source={{ uri: url }}
@@ -234,6 +244,10 @@ export function AttachmentView({
         }}
         onError={handleImageError}
       />
+      </HapticPressable>
+      {preview ? <ImagePreview uri={url} name={name}
+        onClose={() => setPreview(false)} onError={handleImageError} /> : null}
+      </>
     );
   }
 
