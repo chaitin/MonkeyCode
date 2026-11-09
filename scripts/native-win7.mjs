@@ -49,13 +49,18 @@ export function inspectRuntimeWinpty(directory, options) {
 /**
  * 国内 runner 直连 registry.npmjs.org 会超时（120 s 也不够）。有 npm 镜像时只换 origin：
  * 路径与官方一致，integrity 仍然按锁文件里的 sha512 校验，镜像给错文件会直接失败。
+ *
+ * 不能写成 `new URL(source.pathname, base)`：以 / 开头的 pathname 会替换掉 base 的整个路径，
+ * 带前缀的镜像（华为云 `.../repository/npm/`、腾讯云 `.../npm/`）会丢掉前缀，请求落到站点首页，
+ * 拿到 200 + HTML 而不是 tarball。这里按字符串拼接，保留 base 的路径前缀。
  */
 export function nativeTarballUrl(environment = process.env) {
   const registry = (environment.NPM_CONFIG_REGISTRY || environment.npm_config_registry || '').trim()
   if (!registry) return nativeLock.tarball
   try {
+    const source = new URL(nativeLock.tarball)
     const base = new URL(registry.endsWith('/') ? registry : registry + '/')
-    return new URL(new URL(nativeLock.tarball).pathname, base).href
+    return new URL(base.href + source.pathname.replace(/^\//, '') + source.search).href
   } catch {
     return nativeLock.tarball
   }
