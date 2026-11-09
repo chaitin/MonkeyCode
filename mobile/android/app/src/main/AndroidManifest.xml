@@ -20,6 +20,13 @@
       android:usesCleartextTraffic="${usesCleartextTraffic}"
       android:networkSecurityConfig="@xml/network_security_config"
       android:supportsRtl="true">
+      <provider
+        android:name="androidx.core.content.FileProvider"
+        android:authorities="${applicationId}.crashlogs"
+        android:exported="false"
+        android:grantUriPermissions="true">
+        <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/crash_log_paths" />
+      </provider>
       <!--
         强制竖屏：整套界面都是按竖屏窄屏排的（底部胶囊、对话 composer、
         26 号大标题），横屏后每行只剩很窄的高度，列表与输入框都会挤。
