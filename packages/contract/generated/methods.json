@@ -1757,10 +1757,14 @@
       "name": "_monkeyai/config/display/set",
       "direction": "client→runtime",
       "kind": "request",
-      "summary": "保存展示偏好；tool_summaries 关掉后不再下发工具批次小结与执行进度条",
+      "summary": "保存摘要偏好；tool_summaries 控制展示，tool_use_summaries 控制新建和恢复会话的摘要生成，均默认开启",
       "params": {
         "fields": {
           "tool_summaries": {
+            "type": "boolean",
+            "optional": true
+          },
+          "tool_use_summaries": {
             "type": "boolean",
             "optional": true
           }

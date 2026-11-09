@@ -1,5 +1,7 @@
 # apps/runtime/internal/app/
 
+`_monkeyai/config/display/set` 独立接受 `tool_summaries` 和 `tool_use_summaries` 两个可选布尔值，先完整校验再一次保存。`summary_generation_test.go` 验证生成设置不会改动展示设置，非法参数不产生部分写入。
+
 > L2 | 父级: [guidelines.md](../../guidelines.md)
 
 成员清单：

@@ -1,5 +1,5 @@
 // [INPUT]: 依赖 profile 文件、引擎配置类型与 identity 的数据密钥加解密。
-// [OUTPUT]: 提供 LocalConfig、资源路径及偏好和 MCP 配置校验函数，持久保存并严格读取新目标默认预算，未自定义时使用 2 亿 Token。
+// [OUTPUT]: 提供 LocalConfig、独立的摘要展示和生成偏好、资源路径及偏好和 MCP 配置校验函数，持久保存并严格读取新目标默认预算，未自定义时使用 2 亿 Token。
 // [POS]: runtime 的本机配置读写边界；串行保存执行偏好与草稿，并加密本机 MCP 凭据；读出资源选择时迁移旧版连接器键；会话用过的凭证记成新会话的默认绑定。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
@@ -55,9 +55,10 @@ func ResourceID(value string) (string, error) {
 	return strings.ToLower(value), nil
 }
 
-// DisplayPreferences 是纯展示偏好。
+// DisplayPreferences 保存摘要展示与生成偏好。
 type DisplayPreferences struct {
-	ToolSummaries bool `json:"tool_summaries"`
+	ToolSummaries    bool `json:"tool_summaries"`
+	ToolUseSummaries bool `json:"tool_use_summaries"`
 }
 
 const DefaultGoalTokenBudget int64 = 200_000_000
@@ -290,25 +291,31 @@ func (l *LocalConfig) RememberConnectorBindings(bindings map[string]string) (boo
 	return true, l.patch(map[string]any{"resources": current})
 }
 
-// DisplayPreferences 是展示偏好；缺省开启工具小结。
+// DisplayPreferences 缺省开启工具小结的展示与生成。
 func (l *LocalConfig) DisplayPreferences() DisplayPreferences {
 	prefs, _ := l.preferences()
-	out := DisplayPreferences{ToolSummaries: true}
+	out := DisplayPreferences{ToolSummaries: true, ToolUseSummaries: true}
 	if display, ok := prefs["display"].(map[string]any); ok {
 		if value, ok := display["tool_summaries"].(bool); ok {
 			out.ToolSummaries = value
+		}
+		if value, ok := display["tool_use_summaries"].(bool); ok {
+			out.ToolUseSummaries = value
 		}
 	}
 	return out
 }
 
-// SetDisplayPreferences 修改展示偏好。
-func (l *LocalConfig) SetDisplayPreferences(toolSummaries *bool) (DisplayPreferences, error) {
+// SetDisplayPreferences 独立修改摘要展示和生成偏好。
+func (l *LocalConfig) SetDisplayPreferences(toolSummaries, toolUseSummaries *bool) (DisplayPreferences, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	current := l.DisplayPreferences()
 	if toolSummaries != nil {
 		current.ToolSummaries = *toolSummaries
+	}
+	if toolUseSummaries != nil {
+		current.ToolUseSummaries = *toolUseSummaries
 	}
 	return current, l.patch(map[string]any{"display": current})
 }

@@ -1,5 +1,7 @@
 # apps/runtime/internal/engine/
 
+`CreateSessionParams.ToolUseSummaries` 通过 `session/create.tool_use_summaries` 原样传入引擎，新建和恢复都保留显式 false；nil 时不覆盖引擎默认值。
+
 > L2 | 父级: [guidelines.md](../../guidelines.md)
 
 成员清单：

@@ -264,6 +264,8 @@ export const settingsEn = {
     toolSummaries: 'Tool summaries',
     toolSummariesLabel: 'Show tool batch summaries and execution progress',
     toolSummariesHint: 'Each batch of tools gets a one-line summary as its heading, and progress appears above the composer. Summaries come from the built-in agent; turning this off only hides them and leaves existing records untouched.',
+    generateToolSummariesLabel: 'Generate tool batch summaries and execution progress summaries',
+    generateToolSummariesHint: 'When off, the engine stops requesting these summaries. Tool execution and existing records are unchanged. Applies to new or restored sessions; restart the engine to apply it to already loaded sessions.',
     linuxDesktopEntry: {
       title: 'Linux Wayland integration',
       action: 'Create application menu entry (.desktop)',

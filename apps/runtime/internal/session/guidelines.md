@@ -1,5 +1,7 @@
 # apps/runtime/internal/session/
 
+普通、单轮会话创建和恢复激活均显式传入当前 `display.tool_use_summaries`，不从展示开关推导；引擎仅在创建实例时读取，已加载会话不热切换。`summary_generation_test.go` 验证三个入口及恢复时重读偏好。
+
 > L2 | 父级: [guidelines.md](../../guidelines.md)
 
 成员清单：

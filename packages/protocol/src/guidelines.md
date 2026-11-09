@@ -1,5 +1,7 @@
 # packages/protocol/src/
 
+`configDisplaySet` 的两个可选布尔字段分别控制工具摘要展示和生成，生成设置用于新建或恢复的引擎会话；修改后同步生成方法表。
+
 > L2 | 父级: [guidelines.md](../guidelines.md)
 
 成员清单：
