@@ -7,6 +7,9 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 
 成员清单：
 
+- `mobile-artifacts.mjs`：Android 按统一版本和 Gradle release 元数据校验 APK，iOS 按调用方从 archive 读出的 `CFBundleShortVersionString` 校验 IPA / 未签名 archive；归档到 `mobile/dist/updates/<platform>/arm64` 并生成 SHA256 清单，重复归档先清旧产物。
+- `mobile-build.test.mjs`：测试 APK 归档、版本拒绝、PR/main 工作流及上传凭据作用域；`pnpm test:build` 同时运行 WebDAV 回归。
+- `artifact-webdav.mjs`：支持 Android 与 iOS 的 `mobile/dist` 来源、桌面端各自的 `dist`，以及可选 `ARTIFACTS_WEBDAV_PREFIX` 安全路径前缀；PR/main 构建不覆盖 tag 发行目录。
 - `package-runtime.mjs`：--arch 选择 Linux x64/arm64，默认 x64；单文件在私有暂存目录编译并校验，再替换目标平台输出；正式构建先校验下载根和签名密钥，再检查锁定引擎与发行门禁；只保留本次版本，构建失败保留原输出，私钥不进入子进程。
 - `runtime-release.mjs`：统一 x64/arm64 目标映射、发行路径和 ELF 架构校验；签名与 release.json 均随平台目录隔离；暂存输出完整后替换本地平台目录，不删除其他平台和远端历史版本。
 - `runtime-release.test.mjs`：验证两种架构的版本产物、单公钥验签、架构错配拒绝、本地旧包清理与失败保留；隔离目录未检出引擎时优先拒绝缺失配置和密钥不匹配，配置通过仍拒绝缺失引擎且不创建构建输入；真实打包入口拒绝引擎覆盖。
@@ -92,7 +95,7 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `engine.mjs`：把 ohmyagent 从源码编成当前（或指定）平台的静态二进制，放到 apps/desktop/resources/bin/<os>-<arch>/。
 - `gen-go-methods.mjs`：维护 TypeScript 方法表与 Go 路由的一致性；Go 方法参数校验表生成器。
 - `harmony-hap-dep-seed.mjs`：把镜像里的 Electron OHOS 运行时、编译好的随包二进制、web/dist 与 desktop/out 铺进 harmony/，展开生产依赖并应用 harmony/patches 的补丁；打包前核对 libs 清单。
-- `harmony-hap-sign.mjs`：鸿蒙签名：HAP 与 .app 各自签名（缺一层 AGC 报 991）；unsigned 模式只改名输出未签名 HAP。
+- `harmony-hap-sign.mjs`：鸿蒙签名；保留单 HAP 模板签名，双 HAP 使用官方 multiApp 组包并签外层；unsigned 双端模式仍生成 .app。
 - `is-main.mjs`：按真实路径判断模块是否作为命令入口执行；各脚本共用，经软链调用也不会静默跳过。
 - `layer-allowlist.json`：本目录的配置或资源文件。
 - `model-brand-icons.mjs`：把用到的品牌图标从 @lobehub/icons-static-svg 抽成内联字符串。
@@ -113,7 +116,7 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `package-manifest.mjs`：按现代/Win7 flavor 区分的安装包唯一清单：Resources/bin 的精确文件（Windows 目标含 runtime 的 winpty/ 子目录）、electron-builder 的 bin 过滤器与各平台 Resources 顶层白名单。
 - `package-manifest.test.mjs`：验证 bin 过滤器与清单一致、真实过滤器只放行清单文件、Resources 与 bin 的核验结果。
 - `package-native.mjs`：二进制架构判断，sharp/vectorizer 各平台的 files 排除规则与打包后核验；不编译原生模块。
-- `package-ohos.mjs`：鸿蒙正式入口先校验下载根、公钥和发行门禁，再用本次环境重建桌面壳；编译不接收签名凭据，随后 stage、assemble 和签名。
+- `package-ohos.mjs`：鸿蒙正式编排入口先校验下载根、公钥和发行门禁，再调用 desktop/mobile 独立构建、双 HAP 签名合包和校验和；编译不接收签名凭据。
 - `package-ohos.test.mjs`：真实 Node 构建子进程验证旧壳重建、公钥进入产物、签名凭据隔离及编译失败停止；不执行鸿蒙 SDK。
 - `package.mjs`：安装包构建与产物校验；两版 Windows 共用现代宿主的 publisherName，发行模式先过门禁并定下签名计划，核对磁盘空间，清空构建输入后逐个构建，核对清单、工具链、构建信息、图标、fuses、macOS 签名公证与 Windows 签名者后整理更新目录。
 - `package.test.mjs`：验证打包输入、凭据隔离、构建输入清理、清单与工具链核对、构建信息读回、公证核对、资源完整性与 ICNS 兼容性；覆盖 YAML 的 LF/CRLF 与宿主路径语义。
@@ -135,9 +138,18 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `verify-release.mjs`：实现 verify-release 的模块边界；入口 verifyRelease。
 - `verify-release.test.mjs`：验证 verify-release 的行为。
 - `version-format.mjs`：版本号 YY.MDD.N 的唯一解析与校验：version.mjs 生成、verify-release.mjs 校验 tag，两边共用一套规则；日期按 Asia/Shanghai。另含 HarmonyOS versionCode 的映射（versionCodeOf：YYMMDD + 两位当天序号）。
-- `version.mjs`：同步各宿主的版本号：YY.MDD.N —— 年（两位）. 月日（月不补零、日补零）. 当天第几个包；同时写 harmony/AppScope/app.json5（JSON5，按字段名替换以保留注释），以及 harmony/oh-package.json5 与 harmony/electron/oh-package.json5 的 version；新版本必须高于当前版本。打包时 package-ohos.mjs 复用 writeHarmonyOhpmVersions，不再各写一份。
+- `version.mjs`：同步各宿主与手机原生的版本号：YY.MDD.N —— 年（两位）. 月日（月不补零、日补零）. 当天第几个包；写 apps/desktop/package.json、apps/desktop-win7/package.json、mobile/package.json，两端鸿蒙 AppScope/app.json5（JSON5，按字段名替换以保留注释）与 ohpm 清单（harmony/oh-package.json5、harmony/electron/oh-package.json5），以及 mobile 的 Android versionName/versionCode 与 iOS 全部 MARKETING_VERSION/CURRENT_PROJECT_VERSION；保留注释，返回完整文件清单供发版提交；新版本必须高于当前版本。手机原生清单缺字段时整次拒绝，不写一半。打包时 package-ohos.mjs 复用 writeHarmonyOhpmVersions，不再各写一份。
 - `version.test.mjs`：验证 version 的行为。
 - `win-sign.mjs`：Windows Authenticode 签名的唯一实现；electron-builder 的 `win.signtoolOptions.sign` 钩子是两个 `scripts/win-sign.cjs`：`apps/desktop/scripts/` 里那份含实现，`apps/desktop-win7/scripts/` 里那份只转发过去。Win7 不能直接写 `../desktop/scripts/win-sign.cjs`——electron-builder 26 的 `resolveFunction` 只接受 workspace root 内的钩子路径，而 pnpm workspace 根在上两级，且它 `getWorkspaceRoot()` 在 workspace 探测失败时会退化成 projectDir，于是跨包路径必被判越界。读签名时 `Get-AuthenticodeSignature` 只负责信任链状态，签名者证书在它返回 `$null` 时用 `X509Certificate.CreateFromSignedFile` 兜底（实测 pwsh.exe 在资源管理器里签名有效，cmdlet 却给出空 Status 与空 Subject），状态为空时不判定为无效签名。其余内容：签名平台配置、上传签名并原子替换、PE 签名表解析、签名者识别与发布者核对；跨平台读取签名者未签名属性中的 RFC 3161/传统时间戳，补足 Windows 未返回时间戳证书的情况；附 inspect/sign 命令行。
 - `win-sign.test.mjs`：用本机 http 服务验证上传、轮询取回与失败不改文件；验证 PE 与时间戳解析、Windows 漏判回退、主题解析、签名者识别与发布者匹配。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+# 手机端与双端鸿蒙构建
+
+签名模式：release 排除文件名包含 targeted 的 .p7b；targeted 只选此类 Profile（不区分大小写），共享 signature/release 的证书和密钥库，缺少匹配文件时不回退。
+
+- `build-ohos-desktop.mjs`：独立桌面 HAP 构建，版本注入、壳重建、stage 和 release assemble；不签名。
+- `build-ohos-mobile.mjs`：独立手机 HAP 构建，复用上游版本编码，固定 prod + release，隔离签名环境。
+- `package-ohos.mjs`：编排两个构建入口与双 HAP 签名，生成同时包含两端的 .app 和校验和。
+- `sign-ohos.mjs`：默认收集两端已构建的全部 HAP（仅一端也出 .app）；官方 multiApp 统一 pack.info，再签各 HAP、原样装回模板并签外层；显式 --hap 保留单包用法。
+- `harmony-hap-sign.mjs`：包含包内元数据一致性检查与官方多工程组包；unsigned 模式也输出双端 .app。

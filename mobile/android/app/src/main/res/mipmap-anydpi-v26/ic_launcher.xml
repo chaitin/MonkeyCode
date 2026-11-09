@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  自适应图标（Android 8.0+）。前景是内容缩到 66.7% 的透明画布，
+  背景取源图主色的纯色。系统按设备形状裁切外圈。
+  低于 v26 的设备回落到 mipmap-*dpi/ic_launcher.png。
+-->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@mipmap/ic_launcher_background" />
+    <foreground android:drawable="@mipmap/ic_launcher_foreground" />
+</adaptive-icon>

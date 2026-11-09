@@ -54,7 +54,7 @@ func (s *Store) summary(id string) *Summary {
 		status = "interrupted"
 	}
 	agentsRunning, _ := info.TaskSummary()
-	return &Summary{ID: id, ExpertID: info.ExpertID, ConfigurationRevision: info.ConfigurationRevision, Cwd: info.Cwd, IsDefaultWorkspace: info.IsDefaultWorkspace, ProjectID: info.ProjectID, Title: info.Title, TitleSource: info.TitleSource, Status: status, AgentsRunning: isCached && agentsRunning, CreatedAt: info.CreatedAt, UpdatedAt: info.UpdatedAt, Pinned: info.Pinned, ArchivedAt: info.ArchivedAt, Parent: info.Parent, Agent: info.Agent, Capabilities: info.Capabilities}
+	return &Summary{ID: id, ExpertID: info.ExpertID, ConfigurationRevision: info.ConfigurationRevision, Cwd: info.Cwd, IsDefaultWorkspace: info.IsDefaultWorkspace, ProjectID: info.ProjectID, Title: info.Title, TitleSource: info.TitleSource, Status: status, AgentsRunning: isCached && agentsRunning, CreatedAt: info.CreatedAt, UpdatedAt: info.UpdatedAt, ReadAt: info.ReadAt, Pinned: info.Pinned, ArchivedAt: info.ArchivedAt, Parent: info.Parent, Agent: info.Agent, Capabilities: info.Capabilities}
 }
 
 // List 列出全部会话：置顶的在前，其余按最近活动；归档的不过滤，客户端自己分区。

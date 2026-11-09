@@ -128,6 +128,9 @@ type SessionInfo struct {
 	ExecutionID                 string                     `json:"executionId,omitempty"`
 	CreatedAt                   string                     `json:"createdAt"`
 	UpdatedAt                   string                     `json:"updatedAt"`
+	// ReadAt 是最近一次有客户端看过这个会话最新一轮的时刻；只前进不后退，且不参与活动时间。
+	// 它由客户端显式上报，runtime 只当事实保存，不据此推断谁读过。
+	ReadAt string `json:"readAt,omitempty"`
 	Context                     *Context                   `json:"context,omitempty"`
 	LastError                   string                     `json:"lastError,omitempty"`
 	LastErrorInTranscript       *bool                      `json:"lastErrorInTranscript,omitempty"`
@@ -388,6 +391,7 @@ type Summary struct {
 	AgentsRunning         bool
 	CreatedAt             string
 	UpdatedAt             string
+	ReadAt                string
 	Pinned                bool
 	ArchivedAt            string
 	Parent                *Parent

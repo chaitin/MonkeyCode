@@ -51,6 +51,8 @@ const NO_TOOLS: Record<string, ViewToolCall> = {}
 const PREFETCH_PX = 240
 /** 跳转后消息顶部离容器边缘的空隙 */
 const JUMP_OFFSET_PX = 12
+/** 在底部停满这么久才算读完这一轮；挡住"路过底部"与点开瞬间的自动贴底。 */
+const READ_DWELL_MS = 500
 
 /** 只有系统注记的一条记录：展示压缩和错误，不展示气泡和空的复制按钮。 */
 const isSystemRecord = (message: ViewMessage) => !message.files?.length && message.parts.length > 0 && message.parts.every((part) => part.type === 'compaction' || part.type === 'error')
@@ -86,6 +88,7 @@ export function TranscriptView({ view, onOpenFile, onOpenWorkspaceFile, onOpenBr
     <StickToBottom key={view.id} className="relative min-h-0 flex-1" resize={streaming ? 'smooth' : 'instant'} initial="instant">
       <TranscriptContent view={view} onOpenFile={onOpenFile} onOpenWorkspaceFile={onOpenWorkspaceFile} onOpenBrowser={onOpenBrowser} onReuseMessage={onReuseMessage} questionShownElsewhere={questionShownElsewhere} renderQuestionDetails={renderQuestionDetails} renderQuestionCard={renderQuestionCard} />
       <LatestPill view={view} />
+      <MarkReadOnEnd view={view} />
     </StickToBottom>
   )
 }
@@ -334,6 +337,103 @@ function TranscriptContent({ view, onOpenFile, onOpenWorkspaceFile, onOpenBrowse
       <div ref={bottomRef} className="chat-sentinel" aria-hidden="true" />
     </StickToBottom.Content>
   )
+}
+
+/**
+ * 用户自己把正文滚到过底部没有。
+ *
+ * 贴底库会自动跟随，光看 isAtBottom 分不清「用户在看」和「程序把它拽下来」：
+ * 任务在后台跑完时贴底库会跟着不断变高的内容一路滚到底，用户可能早就不在
+ * 这个标签页了。所以只有出现过真实滚动输入（滚轮、触摸、键盘、拖滚动条）
+ * 并把视口带到接近底部，才承认用户看过。
+ *
+ * 一旦承认过就一直算数：之后每轮结束时只要仍停在底部，就说明用户是在这一页
+ * 看着它结束的，不必每轮都再滚一次。
+ */
+const USER_SCROLLED_BOTTOM_PX = 4
+/** 滚动输入之后多久内的 scroll 事件算用户滚动；程序滚动不会伴随输入事件。 */
+const USER_SCROLL_WINDOW_MS = 400
+
+function useUserReachedBottom(): boolean {
+  const { scrollRef } = useStickToBottomContext()
+  const [reached, setReached] = useState(false)
+  useEffect(() => {
+    const element = scrollRef.current
+    if (!element || reached) return
+    if (typeof element.addEventListener !== 'function') return
+    let lastInputAt = 0
+    const input = () => {
+      lastInputAt = Date.now()
+    }
+    const scroll = () => {
+      if (Date.now() - lastInputAt > USER_SCROLL_WINDOW_MS) return
+      const distance =
+        element.scrollHeight - element.scrollTop - element.clientHeight
+      if (distance <= USER_SCROLLED_BOTTOM_PX) setReached(true)
+    }
+    // pointerdown 覆盖拖动滚动条：拖动本身不产生 wheel / touch 事件
+    for (const type of ['wheel', 'touchmove', 'keydown', 'pointerdown'])
+      element.addEventListener(type, input, { passive: true })
+    element.addEventListener('scroll', scroll, { passive: true })
+    return () => {
+      for (const type of ['wheel', 'touchmove', 'keydown', 'pointerdown'])
+        element.removeEventListener(type, input)
+      element.removeEventListener('scroll', scroll)
+    }
+  }, [reached, scrollRef])
+  return reached
+}
+
+/**
+ * 读完这一轮才把「看过了」报给运行时，让别的端不再标未读。
+ *
+ * 四个条件缺一不可：
+ *   1. 区间在最新一页——停在上翻的历史里，说明还没看到这一轮的结尾；
+ *   2. 真的停在底部——用户还在往上翻，就不算看完；
+ *   3. 这一轮已经结束——运行中 updatedAt 还在变，这时上报会把后面才产生的
+ *      内容也一并算作已读，别的端就再也收不到这一轮的完成提醒；
+ *   4. 底部是用户自己滚到的——程序自动跟随不算（见 useUserReachedBottom）。
+ *
+ * 因此「打开会话就自动落到底」和「看着它跑完、贴底库一路跟到底」都不上报；
+ * 用户手动滚到末尾后才算读过这一轮。
+ */
+function MarkReadOnEnd({ view }: { view: SessionView }) {
+  const { isAtBottom } = useStickToBottomContext()
+  const userReachedBottom = useUserReachedBottom()
+  const markRead = useSessions((s) => s.markRead)
+  /*
+    活动时刻既是「哪一轮」的标识，也决定现在能不能报：列表还没刷到这条时
+    不知道用户读到的是哪一轮，报上去只会白白推进别人的已读时刻。
+    它在列表到达后会变，effect 随之补报一次。
+  */
+  const revision = useSessions(
+    (s) => s.sessions?.find((item) => item.id === view.id)?.updatedAt,
+  )
+  // 与「有新动态」同一套结束态：刚建出来（created）没有结果可读，不算看过
+  const settled =
+    view.newerCursor === null &&
+    !view.loading &&
+    (view.status === 'idle' ||
+      view.status === 'interrupted' ||
+      view.status === 'error')
+  useEffect(() => {
+    // 测试替身可能只有 views，没有 markRead
+    if (!settled || !isAtBottom || !revision) return
+    if (typeof markRead !== 'function') return
+    /*
+      必须是用户自己滚到的底部。贴底库在挂载瞬间就会落到底、流式输出时也会
+      一路跟随，这两种"到底"都不代表有人在看。
+    */
+    if (!userReachedBottom) return
+    /*
+      在底部停满 500ms 才算读完：滚过头再回弹、快速滑过一遍都不算。
+
+      停留期间离开底部（isAtBottom 变化）会取消计时。
+    */
+    const timer = setTimeout(() => markRead(view.id), READ_DWELL_MS)
+    return () => clearTimeout(timer)
+  }, [settled, isAtBottom, markRead, revision, userReachedBottom, view.id])
+  return null
 }
 
 /** 离开最新位置时浮出的入口：滚上去了就滚回底部，区间不在最新或有新消息就先回到最新页 */

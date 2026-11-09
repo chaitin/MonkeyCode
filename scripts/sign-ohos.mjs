@@ -8,11 +8,12 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 harmony/docs/guidelines.md
  *
  * 用法：
- *   node scripts/sign-ohos.mjs                       # 自动找未签名 HAP，按材料决定签名模式
+ *   node scripts/sign-ohos.mjs                       # 默认收集两端已有 HAP 并生成 .app
  *   node scripts/sign-ohos.mjs --mode debug          # 用 signature/debug/ 下的调试材料
  *   node scripts/sign-ohos.mjs --mode release        # 用 signature/release/ 里的上架 Profile
  *   node scripts/sign-ohos.mjs --mode targeted       # 用 signature/release/ 里的 Targeted-Release Profile
- *   node scripts/sign-ohos.mjs --hap path/to.hap     # 指定输入
+ *   node scripts/sign-ohos.mjs --hap path/to.hap     # 指定输入（单包模式，不再自动合包）
+ *   node scripts/sign-ohos.mjs --hap path/to.hap --mode debug --install # 指定单包签名安装
  *   node scripts/sign-ohos.mjs --profile path.p7b    # 指定 Profile，绕开自动挑选
  *   node scripts/sign-ohos.mjs --install             # 签完装到设备并重启应用（需带设备白名单的 Profile）
  *   node scripts/sign-ohos.mjs --unsigned            # 只改名输出未签名 HAP
@@ -30,7 +31,7 @@ import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { isMain } from './is-main.mjs'
-import { signOhosArtifacts } from './harmony-hap-sign.mjs'
+import { signOhosArtifacts, signOhosBundle } from './harmony-hap-sign.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -203,7 +204,20 @@ function deviceUdid(serial) {
   }
 }
 
+/** 默认收集所有已构建端；显式 --hap 保留单包操作，--bundle 可显式恢复自动收集。 */
+export function resolveLocalInputs(project, options = {}) {
+  if (options.hap && !options.bundle && !options.mobileHap) return { haps: [options.hap], bundle: false }
+  const haps = [
+    options.hap ?? newestArtifact(join(project, 'harmony/electron/build/default/outputs/default'), '-unsigned.hap'),
+    options.mobileHap ?? newestArtifact(join(project, 'mobile/harmony/entry/build/default/outputs/default'), '-unsigned.hap'),
+  ].filter(Boolean)
+  if (!haps.length) throw new Error('找不到 HAP：先构建手机端或桌面端，或用 --hap 指定')
+  return { haps, bundle: true }
+}
+
 export function signLocal(project, options) {
+  const inputs = resolveLocalInputs(project, options)
+  if (inputs.bundle && options.install) throw new Error('自动合包不选择安装目标；请用 --hap 指定设备对应 HAP 后单独签名安装')
   const mode = options.mode
   const material = options.unsigned
     ? undefined
@@ -212,11 +226,11 @@ export function signLocal(project, options) {
       : discoverMaterial(mode, project)
   if (material?.profile && !existsSync(material.profile)) throw new Error(`找不到 Profile：${material.profile}`)
 
-  const hap = options.hap ?? newestArtifact(join(project, 'harmony/electron/build/default/outputs/default'), '-unsigned.hap')
+  const hap = inputs.haps[0]
   if (!hap) throw new Error('找不到未签名 HAP：先跑一次 pnpm package:ohos（或 hvigorw assembleHap），或用 --hap 指定')
   if (!existsSync(hap)) throw new Error(`找不到 ${hap}`)
 
-  const appTemplate = options.app ?? newestArtifact(join(project, 'harmony/build/outputs/default'), '-unsigned.app')
+  const appTemplate = options.app
 
   // 产物名跟 package-ohos 保持一致：MonkeyAI-<版本>-ohos-arm64-<mode>。
   // 版本以 HAP 内的 module.json 为准；app.json5 只作兜底并用于发现两边不同步。
@@ -232,8 +246,8 @@ export function signLocal(project, options) {
   const basename = `MonkeyAI-${versionName}-ohos-arm64-${mode}`
 
   const outDir = options.outDir ?? join(project, 'apps/desktop/dist/updates/ohos/arm64')
-  console.log(`签名模式：${options.unsigned ? 'unsigned（只改名）' : mode}`)
-  console.log(`  输入 HAP   ${relative(project, hap)}`)
+  console.log(`签名模式：${options.unsigned ? 'unsigned（不签名）' : mode}`)
+  for (const input of inputs.haps) console.log(`  输入 HAP   ${relative(project, input)}`)
   if (appTemplate) console.log(`  .app 模板  ${relative(project, appTemplate)}`)
   if (material) {
     console.log(`  证书       ${relative(project, material.cert)}`)
@@ -254,7 +268,8 @@ export function signLocal(project, options) {
     ...(material ? { OHOS_CERT_PATH: material.cert, OHOS_PROFILE_PATH: material.profile, OHOS_KEYSTORE_PATH: material.keystore } : {}),
   }
 
-  const artifacts = signOhosArtifacts({
+  const artifacts = (inputs.bundle ? signOhosBundle : signOhosArtifacts)({
+    haps: inputs.haps,
     hap,
     appTemplate,
     outDir,
@@ -316,6 +331,8 @@ if (isMain(import.meta.url)) {
   const { values } = parseArgs({ options: {
     mode: { type: 'string', default: 'release' },
     hap: { type: 'string' },
+    'mobile-hap': { type: 'string' },
+    bundle: { type: 'boolean' },
     app: { type: 'string' },
     'out-dir': { type: 'string' },
     profile: { type: 'string' },
@@ -326,6 +343,8 @@ if (isMain(import.meta.url)) {
   const artifacts = signLocal(root, {
     mode: values.mode,
     hap: values.hap,
+    mobileHap: values['mobile-hap'],
+    bundle: values.bundle,
     app: values.app,
     outDir: values['out-dir'],
     profile: values.profile,
@@ -333,5 +352,5 @@ if (isMain(import.meta.url)) {
     unsigned: Boolean(values.unsigned),
   })
   console.log('\n产物：')
-  for (const file of [artifacts.hap, artifacts.app].filter(Boolean)) console.log(`  ${file}`)
+  for (const file of [...(artifacts.haps ?? [artifacts.hap]), artifacts.app].filter(Boolean)) console.log(`  ${file}`)
 }

@@ -3,6 +3,7 @@
 > L2 | 父级: [guidelines.md](../guidelines.md)
 
 成员清单：
+- `MOBILE.md`：手机端结构、共享类型、统一版本与鸿蒙双 HAP 合包边界。
 
 - `CLOUD-COMPUTERS.md`：云电脑客户端的接口基线、账号权限、生命周期、未知请求恢复与联调边界。
 
@@ -15,6 +16,7 @@
 - `BROWSER-CONTROL-PLAN.md`：内置与扩展浏览器的现行架构；协议 4、页面引用、密码/文件/脚本、弹窗权限、未知结果恢复与验收入口。
 - `BROWSER-CONTROL.md`：浏览器控制的使用入口、父子代理授权与记录隔离、能力边界及辅助进程重启、停用生命周期。
 - `BUILDING.md`：本地构建准备、发布文件白名单、引擎版本与平台核验；包含打 tag 前的 Web 测试与 Win7 构建检查、发行必填配置、runtime x64/arm64 构建和 WebDAV 上传步骤。
+- `BUILD-ENV.md`：打包相关环境变量总表。按通用 / 桌面端（Windows 签名平台、macOS 证书与公证）/ 手机端（Android、iOS、鸿蒙 HAP）/ 上传与更新分组，列出本地变量名与 CI Secret 的对应关系、tag 才读签名材料的触发规则，以及降级与装机相关的错误码。
 - `CREATIVE-WORKFLOW-DECOUPLING.md`：文稿、分镜、视频与工程的独立操作设计；已确认产品方向，分批实施中（进度见第12节），规定来源版本、局部任务、授权恢复与开发验收；不承担旧制作模型兼容，要求删除被替代实现与死代码。
 - `CREDITS-INTEGRATION-PLAN.md`：积分及消费记录的接口与页面接入方案。
 - `DATA-LOCATION-PLAN.md`：自定义数据存储位置、整体迁移与普通对话工作目录修正的方案。
@@ -34,6 +36,7 @@
 - `OHMYAGENT-INTEGRATION-PLAN.md`：OhMyAgent 接入原则、接口与资源模型。
 - `OHMYAGENT-CANCEL-EXECUTION-REQUIREMENTS.md`：远端停止的引擎契约；上游已合入，当前锁定版本通过真实引擎和远程 ACP 接入回归，执行设备安装包与双机 UI 仍待验收。
 - `OHMYAGENT-MCP-INSECURE-REQUIREMENTS.md`：已交付的 MCP insecure 契约；明确 resource_config 的 stdio RPC 字段位置、HTTP/SSE 接线和真实引擎验证边界。
+- `OHOS-HAP-PACKAGING.md`：鸿蒙双端 HAP 的完整打包流程；工具链锁定关系、镜像内的本地手动打包、按端增量重打、签名模式与材料布局、PR/main 与 tag 两条 CI 路径、验证清单与排错。
 - `PACKAGING-RELEASE-PLAN.md`：打包与发布流水线的根因分析、封闭发行方案、分阶段实施与验收。
 - `PENDING-MESSAGES-PLAN.md`：待发送列表的行为与职责划分。
 - `PPTX-VISUAL-RELEVANCE-BACKLOG.md`：PPTX 配图与官方页面、真实产品相关性的待改进项；记录已验证的规则冲突、来源校验缺口、改进方向和验收标准，尚未实施。

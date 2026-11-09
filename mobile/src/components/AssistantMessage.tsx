@@ -1,0 +1,912 @@
+/**
+ * [INPUT]: 依赖 Markdown 渲染、ToolCallCard、Clipboard / showToast 与 theme token。
+ * [OUTPUT]: 助手消息：正文始终按源顺序保留在主层，工具可折叠；首个工具、完成和错误不重挂已有正文；隐藏 thought，无可展示内容不生成空壳。
+ * [POS]: 聊天页助手侧的唯一渲染点；按 part 类型分派，未知类型已在归一阶段丢弃。
+ * [PROTOCOL]: 稳定分段见 docs/UI-COMPOSITION.md「对话轮次与执行过程」，不推断 commentary / final。
+ */
+
+import React, { memo, useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Clipboard,
+  Image,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { Accordion } from 'heroui-native/accordion';
+import {
+  MessageFlow,
+  MESSAGE_LAYOUT_TRANSITION,
+  PROCESS_COLLAPSE_TRANSITION,
+} from '../ui/message-motion';
+import { useMotionReduced } from '../ui/motion';
+import {
+  processGroupId,
+  useProcessGroup,
+  useProcessBulkClosing,
+} from '../ui/process-disclosure';
+import { HapticPressable } from '../ui/HapticPressable';
+
+import { type Theme } from '../ui/theme';
+import { useStyles, useTheme } from '../ui/ThemeProvider';
+import { Icon } from '../ui/Icon';
+import { showToast } from '../ui/toast';
+import { roleDisplayName, type AssistantRole } from '../store/role';
+import type {
+  ChatMessage,
+  DeviceFileRef,
+  MessagePart,
+  ToolCallDetail,
+} from '../types';
+import { AttachmentView } from './AttachmentView';
+import { Markdown } from './markdown/Render';
+import ToolCallCard from './ToolCallCard';
+import { sameToolActivity } from '../lib/tool-presentation';
+import { messageClock } from '../lib/time';
+
+/* ---------------- 稳定分段：正文 + 连续工具调用 ---------------- */
+
+/** 聚合块里的一条：中途正文或工具调用；thought 不进入展示分段。 */
+export type ProcessEntry =
+  | { kind: 'message'; text: string }
+  | { kind: 'tool'; toolCallId: string };
+
+/** 一条消息切成若干段：聚合块（过程）或单独渲染的 part（正文等）。 */
+export type AssistantSegment =
+  | { kind: 'process'; key: string; entries: ProcessEntry[] }
+  | { kind: 'part'; key: string; part: MessagePart };
+
+/**
+ * 把 parts 切成段。
+ *
+ * thought 与压缩记录始终隐藏。每段正文、文件和错误按源位置单独显示；
+ * 仅相邻工具聚合为过程。后续追加不会重新分类或搬移已显示正文。
+ *
+ * key 用「这一组的起始下标」，不能用 parts.length 或切断处：
+ * 流式追加时长度每来一个 part 就变一次，尾部过程组的 key 跟着变，
+ * React 会把它当成新组件卸载重建——用户展开的「执行过程」就被收起了（T24）。
+ */
+export function groupParts(parts: readonly MessagePart[]): AssistantSegment[] {
+  const segments: AssistantSegment[] = [];
+  let current: ProcessEntry[] | null = null;
+  /** 过程组的起始下标：key 用它，不能用「切断处」或 parts.length */
+  let startIndex = 0;
+
+  const flush = (): void => {
+    if (current && current.length > 0) {
+      segments.push({
+        kind: 'process',
+        key: `process-${startIndex}`,
+        entries: current,
+      });
+    }
+    current = null;
+  };
+
+  parts.forEach((part, index) => {
+    // XXX: thought 仅保留在原始消息中；运行中、收起和展开后都不显示思考内容。
+    if (part.type === 'thought' || part.type === 'compaction') return;
+    // 空白分片不单独生成一个没有内容的「执行过程」。
+    if (part.type === 'text' && !part.text.trim()) {
+      return;
+    }
+    if (part.type === 'tool_call') {
+      if (!current) {
+        current = [];
+        startIndex = index;
+      }
+      current = [...current, { kind: 'tool', toolCallId: part.toolCallId }];
+      return;
+    }
+    flush();
+    segments.push({ kind: 'part', key: `part-${index}`, part });
+  });
+  flush();
+
+  return segments;
+}
+
+export { shortToolDuration as shortDuration } from '../lib/tool-presentation';
+
+type ToolEntry = Extract<ProcessEntry, { kind: 'tool' }>;
+export type ProcessContent =
+  | { kind: 'message'; key: string; text: string }
+  | { kind: 'tools'; key: string; entries: ToolEntry[] };
+
+/** Only adjacent calls share a card. Prose stays between cards in the outer process. */
+export function splitProcessEntries(entries: ProcessEntry[]): ProcessContent[] {
+  const blocks: ProcessContent[] = [];
+  entries.forEach((entry, index) => {
+    if (entry.kind === 'message') {
+      blocks.push({ ...entry, key: `message-${index}` });
+      return;
+    }
+    const last = blocks.at(-1);
+    if (last?.kind === 'tools') last.entries.push(entry);
+    else
+      blocks.push({
+        kind: 'tools',
+        key: `tools-${entry.toolCallId}`,
+        entries: [entry],
+      });
+  });
+  return blocks;
+}
+
+type ProcessRow =
+  | { kind: 'message'; key: string; text: string }
+  | { kind: 'tools'; key: string; calls: ToolCallDetail[] }
+  | { kind: 'missing'; key: string; toolCallId: string };
+
+/** Merge adjacent activity only; prose, missing details and status changes remain boundaries. */
+export function groupProcessEntries(
+  entries: ProcessEntry[],
+  toolCalls: Record<string, ToolCallDetail>,
+): ProcessRow[] {
+  const rows: ProcessRow[] = [];
+  entries.forEach((entry, index) => {
+    if (entry.kind === 'message') {
+      rows.push({ ...entry, key: `entry-${index}` });
+      return;
+    }
+    const detail = toolCalls[entry.toolCallId];
+    if (!detail) {
+      rows.push({
+        kind: 'missing',
+        key: entry.toolCallId,
+        toolCallId: entry.toolCallId,
+      });
+      return;
+    }
+    const last = rows[rows.length - 1];
+    if (last?.kind === 'tools' && sameToolActivity(last.calls[0], detail))
+      last.calls.push(detail);
+    else rows.push({ kind: 'tools', key: detail.id, calls: [detail] });
+  });
+  return rows;
+}
+
+/* ---------------- 过程折叠块 ---------------- */
+
+interface ProcessBlockProps {
+  groupId: string;
+  entries: ProcessEntry[];
+  toolCalls: Record<string, ToolCallDetail>;
+  collapseIntermediate: boolean;
+  serverUrl?: string;
+  latestBatch?: string;
+  /** 外层过程正在执行且不可收起：最新那张工具卡片同步不给收起入口（T31） */
+  locked?: boolean;
+}
+
+/** The outer process has natural height. Only its nested tool cards are bounded. */
+function ProcessBlock({
+  groupId,
+  entries,
+  toolCalls,
+  collapseIntermediate,
+  serverUrl,
+  latestBatch,
+  locked = false,
+}: ProcessBlockProps): React.JSX.Element {
+  const styles = useStyles(makeStyles);
+  const blocks = splitProcessEntries(entries);
+  return (
+    <Accordion.Content
+      className="p-0"
+      testID="process-body"
+      style={styles.processBody}
+    >
+      {blocks.map(block => (
+        <MessageFlow key={block.key} style={styles.processEntry}>
+          {block.kind === 'message' ? (
+            <Markdown text={block.text} serverUrl={serverUrl} />
+          ) : (
+            <ToolBatchCard
+              groupId={processGroupId(groupId, block.key)}
+              entries={block.entries}
+              toolCalls={toolCalls}
+              collapseIntermediate={collapseIntermediate}
+              latest={block.key === latestBatch}
+              locked={locked}
+            />
+          )}
+        </MessageFlow>
+      ))}
+    </Accordion.Content>
+  );
+}
+
+/** A single contiguous batch: at most six tool rows, following its newest calls. */
+function ToolBatchCard({
+  groupId,
+  entries,
+  toolCalls,
+  collapseIntermediate,
+  latest,
+  locked = false,
+}: Omit<ProcessBlockProps, 'entries' | 'serverUrl'> & {
+  entries: ToolEntry[];
+  latest: boolean;
+  locked?: boolean;
+}): React.JSX.Element {
+  const motionReduced = useMotionReduced();
+  const bulkClosing = useProcessBulkClosing();
+  const theme = useTheme();
+  const styles = useStyles(makeStyles);
+  const { open, setOpen, controlled } = useProcessGroup(groupId, latest);
+  /*
+    本轮还没执行完的最新卡片：展开后不给收起入口（T31）。
+    只锁「已展开」这一态：收起时仍要能点开看进度，
+    展开后用户在中途折起来就只能看「执行了 N 次操作」这行字，
+    正在跑的东西反而不见了；等这一轮结束，收起入口自己回来。
+  */
+  const live = latest && locked && open;
+  useEffect(() => {
+    if (controlled || latest) return;
+    const timer = setTimeout(() => setOpen(false), 3000);
+    return () => clearTimeout(timer);
+  }, [controlled, latest, setOpen]);
+  const tools = entries;
+
+  const label = tools.length ? `执行了 ${tools.length} 次操作` : '执行过程';
+  const rows = groupProcessEntries(entries, toolCalls);
+  const rowHeight =
+    theme.typography.description.lineHeight + theme.space.xs * 2;
+  const maxHeight = rowHeight * 6;
+  const [bodyHeight, setBodyHeight] = useState<number | undefined>(undefined);
+  const scroll = useRef<ScrollView>(null);
+  const frame = useRef<number | null>(null);
+  const following = useRef(true);
+  const followLatest = useCallback(() => {
+    if (!open || !following.current) return;
+    if (frame.current !== null) cancelAnimationFrame(frame.current);
+    frame.current = requestAnimationFrame(() => {
+      frame.current = null;
+      scroll.current?.scrollToEnd({ animated: false });
+    });
+  }, [open]);
+  const lastToolId = tools.at(-1)?.toolCallId;
+  useEffect(() => {
+    following.current = true;
+    followLatest();
+  }, [open, followLatest]);
+  useEffect(() => {
+    followLatest();
+  }, [tools.length, lastToolId, followLatest]);
+  useEffect(
+    () => () => {
+      if (frame.current !== null) cancelAnimationFrame(frame.current);
+    },
+    [],
+  );
+
+  return (
+    <Accordion
+      selectionMode="single"
+      value={open ? 'tools' : undefined}
+      onValueChange={(value: string | undefined) => setOpen(value === 'tools')}
+      hideSeparator
+      animation={
+        motionReduced
+          ? 'disable-all'
+          : {
+              layout: {
+                value: bulkClosing
+                  ? PROCESS_COLLAPSE_TRANSITION
+                  : MESSAGE_LAYOUT_TRANSITION,
+              },
+            }
+      }
+      style={styles.toolBatch}
+      testID="tool-batch"
+    >
+      <Accordion.Item value="tools" style={styles.processItem}>
+        <View>
+          <Accordion.Trigger
+            accessibilityRole="button"
+            accessibilityState={{ expanded: open, disabled: live }}
+            accessibilityLabel={
+              live ? '执行过程进行中' : open ? '收起工具调用' : '展开工具调用'
+            }
+            isDisabled={live}
+            testID="tool-batch-toggle"
+            style={styles.aggRow}
+          >
+            <Icon name="layers" size={14} color={theme.color.textMuted} />
+            <Text numberOfLines={1} style={styles.aggLabel}>
+              {label}
+            </Text>
+            {/* 进行中不给「收起」箭头：这一轮结束前没有可收起的东西 */}
+            {live ? null : (
+              <Icon
+                name={open ? 'chevron-up' : 'chevron-down'}
+                size={10}
+                color={theme.color.textFaint}
+              />
+            )}
+          </Accordion.Trigger>
+
+          <Accordion.Content className="p-0" style={styles.toolBatchBody}>
+            <ScrollView
+              ref={scroll}
+              testID="process-scroll"
+              nestedScrollEnabled
+              keyboardShouldPersistTaps="handled"
+              style={[
+                styles.processScroll,
+                {
+                  height: Math.min(
+                    bodyHeight ?? rows.length * rowHeight,
+                    maxHeight,
+                  ),
+                },
+              ]}
+              onTouchStart={() => {
+                following.current = false;
+              }}
+              onScrollBeginDrag={() => {
+                following.current = false;
+              }}
+              onContentSizeChange={(_width, height) => {
+                setBodyHeight(height);
+                followLatest();
+              }}
+            >
+              {rows.map(entry => {
+                if (entry.kind === 'message') return null;
+                return entry.kind === 'tools' ? (
+                  <ToolCallCard
+                    key={entry.key}
+                    detail={entry.calls[0]}
+                    groupedCalls={entry.calls}
+                    isLive={!collapseIntermediate}
+                  />
+                ) : (
+                  <Text
+                    key={entry.key}
+                    style={styles.placeholder}
+                    numberOfLines={1}
+                  >
+                    {`工具调用 ${entry.toolCallId}`}
+                  </Text>
+                );
+              })}
+            </ScrollView>
+          </Accordion.Content>
+        </View>
+      </Accordion.Item>
+    </Accordion>
+  );
+}
+
+/* ---------------- 非过程 part ---------------- */
+
+/** 把一条非过程 part 转成界面元素。 */
+function renderPart(
+  part: MessagePart,
+  styles: ReturnType<typeof makeStyles>,
+  resolveLink?: (ref: DeviceFileRef) => Promise<string | null>,
+  serverUrl?: string,
+): React.ReactNode {
+  switch (part.type) {
+    case 'text':
+      return <Markdown text={part.text} serverUrl={serverUrl} />;
+    case 'file':
+      /*
+        远端附件带 fileRef（设备上的路径），本地 uri 是空的。
+        交给 AttachmentView：它有 fileRef 就去换链接，是图片就内联显示，
+        否则退化成一行文件名。之前这里只画「文件 · 名字」，图片永远看不到。
+      */
+      return (
+        <AttachmentView
+          source={{
+            name: part.name,
+            uri: part.uri || undefined,
+            fileRef: part.fileRef,
+          }}
+          resolveLink={resolveLink}
+        />
+      );
+    case 'compaction':
+      return null;
+    case 'error':
+      return <Text style={styles.error}>{part.reason}</Text>;
+    default:
+      return null;
+  }
+}
+
+/* ---------------- 名行 ---------------- */
+
+/**
+ * 名字左边的头像。
+ *
+ * 优先用助手角色里上传的图片；没设置或图片加载失败（相册里的原图被删）
+ * 就回落到三竖条品牌块，不留一块空白。
+ */
+function WhoAvatar({ uri }: { uri?: string }): React.JSX.Element {
+  const styles = useStyles(makeStyles);
+  const [failed, setFailed] = useState(false);
+
+  // 换图后要清失败标记，否则新图会被上一张的失败状态挡住
+  useEffect(() => {
+    setFailed(false);
+  }, [uri]);
+
+  if (uri && !failed) {
+    return (
+      <Image
+        testID="assistant-avatar-image"
+        source={{ uri }}
+        style={styles.avatar}
+        onError={() => setFailed(true)}
+      />
+    );
+  }
+  return (
+    <View testID="assistant-avatar-brand" style={styles.avatar}>
+      <View style={[styles.avatarBar, styles.avatarBarShort]} />
+      <View style={[styles.avatarBar, styles.avatarBarTall]} />
+      <View style={[styles.avatarBar, styles.avatarBarMid]} />
+    </View>
+  );
+}
+
+/** 助手名行：头像 + 名称 + 时间，对应原型 .who；名称与头像来自助手角色。 */
+function WhoRow({
+  at,
+  role,
+  processControl,
+}: {
+  at: number;
+  /** 未设置时显示默认名与品牌块 */
+  role?: AssistantRole | null;
+  processControl?: React.ReactNode;
+}): React.JSX.Element {
+  const styles = useStyles(makeStyles);
+  const clock = messageClock(at);
+  return (
+    <View style={styles.who} testID="assistant-header">
+      <WhoAvatar uri={role?.avatarUri} />
+      <Text numberOfLines={1} style={styles.whoName}>
+        {roleDisplayName(role ?? null)}
+      </Text>
+      {clock ? <Text style={styles.whoTime}>{clock}</Text> : null}
+      {processControl ? (
+        <View style={styles.processControl}>{processControl}</View>
+      ) : null}
+    </View>
+  );
+}
+
+/*
+  时间行改用 lib/time 的 messageClock：今天只给时分，跨天补「昨天」或日期（T8）。
+  这里保留一个薄封装只是为了不把图标、布局与时间格式搅在一起。
+*/
+
+/* ---------------- 底部操作行 ---------------- */
+
+interface ActionRowProps {
+  /** 本条消息的正文，复制时写进剪贴板 */
+  text: string;
+}
+
+/**
+ * 消息底部操作。
+ *
+ * 只保留复制：编辑与重试当时只是「待接入」占位，模型名与 token 用量
+ * 也一起撤掉——这三样都在分走正文的注意力，而正文才是要读的东西。
+ */
+function ActionRow({ text }: ActionRowProps): React.JSX.Element {
+  const styles = useStyles(makeStyles);
+  const theme = useTheme();
+  const [copied, setCopied] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // 卸载时清计时器，避免测试与热重载留下悬挂句柄
+  useEffect(
+    () => () => {
+      if (timer.current !== null) clearTimeout(timer.current);
+    },
+    [],
+  );
+
+  const copy = useCallback(() => {
+    if (!text) {
+      showToast('这条回答还没有正文');
+      return;
+    }
+    /*
+      Clipboard 已从 RN 核心标记废弃，但仍是三端唯一零依赖的实现；
+      鸿蒙端 RNOH 不保证提供它，所以取不到时退回提示「手动选择文本」，
+      而不是让整条消息因为一次复制崩掉。
+    */
+    try {
+      if (!Clipboard || typeof Clipboard.setString !== 'function') {
+        throw new Error('clipboard_unavailable');
+      }
+      Clipboard.setString(text);
+    } catch {
+      showToast('这台设备暂不支持一键复制，可长按选择文本');
+      return;
+    }
+    setCopied(true);
+    showToast('已复制');
+    if (timer.current !== null) clearTimeout(timer.current);
+    timer.current = setTimeout(() => setCopied(false), 1600);
+  }, [text]);
+
+  return (
+    <View style={styles.acts} testID="assistant-actions">
+      <HapticPressable
+        accessibilityRole="button"
+        accessibilityLabel="复制原文"
+        accessibilityHint="复制这条回答的 Markdown 原文"
+        accessibilityState={{ disabled: !text.trim() }}
+        disabled={!text.trim()}
+        testID="assistant-copy"
+        onPress={copy}
+        hitSlop={6}
+        style={({ pressed }) => [styles.act, pressed && styles.pressed]}
+      >
+        <Icon
+          name="copy"
+          size={13}
+          color={copied ? theme.color.success : theme.color.textMuted}
+        />
+        <Text style={[styles.actText, copied && styles.actDone]}>
+          {copied ? '已复制' : '复制原文'}
+        </Text>
+      </HapticPressable>
+    </View>
+  );
+}
+
+/* ---------------- 消息 ---------------- */
+
+export interface AssistantMessageProps {
+  serverUrl?: string;
+  message: ChatMessage;
+  toolCalls: Record<string, ToolCallDetail>;
+  /** @deprecated 已结束轮次的每条响应均可复制；保留旧调用方的参数兼容。 */
+  isLast?: boolean;
+  /** 已结束或被后续输入接替的轮次：中途正文与工具调用默认收起。 */
+  collapseIntermediate?: boolean;
+  /** All responses after the current user message wait for the turn to finish before showing copy. */
+  turnRunning?: boolean;
+  /**
+   * 本条响应的执行过程是本轮最新、且还没执行完：展开后不给收起入口（T31）。
+   * 不传时按 turnRunning 推断，保持旧调用方的行为。
+   */
+  lockProcess?: boolean;
+  /*
+    模型短名与 token 用量已不再展示，但调用方仍在传：保留这两个可选字段
+    只为不在本次改动里牵动 ChatScreen 的入参，界面不再读取它们。
+  */
+  modelLabel?: string;
+  totalTokens?: number;
+  /** 助手角色（昵称 + 头像）；未传则显示默认名与品牌块 */
+  role?: AssistantRole | null;
+  /** 换取远端附件链接；没有这个通道时附件只显示文件名 */
+  resolveLink?: (ref: DeviceFileRef) => Promise<string | null>;
+}
+
+/** 助手消息：名行、过程与正文；当前 turn 结束后提供本条响应的复制原文操作。 */
+function AssistantMessageContent({
+  serverUrl,
+  message,
+  toolCalls,
+  collapseIntermediate = false,
+  turnRunning = Boolean(
+    message.streaming && !message.endedAt && !collapseIntermediate,
+  ),
+  lockProcess,
+  role,
+  resolveLink,
+}: AssistantMessageProps): React.JSX.Element | null {
+  const styles = useStyles(makeStyles);
+  const theme = useTheme();
+  const reduced = useMotionReduced();
+  const bulkClosing = useProcessBulkClosing();
+  const segments = groupParts(message.parts);
+  const processId = processGroupId(message.id, 'process');
+  const { open, setOpen, controlled } = useProcessGroup(processId);
+  /**
+   * 最新执行过程还在跑且已展开：不再提供「收起执行过程」（T31）。
+   * 只藏收起，不藏展开：收起状态下仍要能点开看进度，
+   * 也不主动折叠——把正在进行的过程藏起来对用户没有好处。
+   */
+  const running = lockProcess ?? turnRunning;
+  const locked = running && open;
+  useEffect(() => {
+    if (!controlled && collapseIntermediate) setOpen(false);
+  }, [collapseIntermediate, controlled, setOpen]);
+  const processBlocks = segments.flatMap(segment =>
+    segment.kind === 'process' ? splitProcessEntries(segment.entries) : [],
+  );
+  const hasProcess = processBlocks.length > 0;
+  const latestBatch = processBlocks.reduce<string | undefined>(
+    (key, block) => (block.kind === 'tools' ? block.key : key),
+    undefined,
+  );
+
+  /*
+    没有任何可展示的内容（空 parts、只有 thought / compaction、空白正文）时，
+    不生成名行、空白行或复制动作。
+    移动端隐藏 thought，若这里只拦 compaction，历史里那种「turn 已建立但只写了
+    思考或什么都没写」的 assistant 记录就会留下一个空的 MonkeyAI 块。
+  */
+  if (segments.length === 0) return null;
+
+  // 复制保留全部正文，不包含思考和工具输出。
+  const plainText = message.parts
+    .map(part => (part.type === 'text' ? part.text : ''))
+    .filter(Boolean)
+    .join('\n\n');
+
+  const transcript = (
+    <>
+      <WhoRow
+        at={message.at}
+        role={role}
+        processControl={
+          hasProcess ? (
+            <Accordion.Trigger
+              testID="process-toggle"
+              accessibilityRole="button"
+              accessibilityState={{ expanded: open, disabled: locked }}
+              accessibilityLabel={
+                locked
+                  ? '执行过程进行中'
+                  : open
+                  ? '收起执行过程'
+                  : '展开执行过程'
+              }
+              isDisabled={locked}
+              hitSlop={10}
+              style={styles.processToggle}
+            >
+              <Text style={styles.processToggleText}>执行过程</Text>
+              {locked ? null : (
+                <Icon
+                  name={open ? 'chevron-up' : 'chevron-down'}
+                  size={10}
+                  color={theme.color.textFaint}
+                />
+              )}
+            </Accordion.Trigger>
+          ) : undefined
+        }
+      />
+      {segments.map(segment => (
+        <MessageFlow
+          key={segment.key}
+          style={
+            segment.kind === 'process'
+              ? [styles.segment, styles.processClip]
+              : styles.segment
+          }
+          testID={`assistant-segment-${message.id}-${segment.key}`}
+        >
+          {segment.kind === 'process' ? (
+            <ProcessBlock
+              groupId={processId}
+              entries={segment.entries}
+              toolCalls={toolCalls}
+              collapseIntermediate={collapseIntermediate}
+              serverUrl={serverUrl}
+              latestBatch={latestBatch}
+              locked={locked}
+            />
+          ) : (
+            renderPart(segment.part, styles, resolveLink, serverUrl)
+          )}
+        </MessageFlow>
+      ))}
+    </>
+  );
+
+  return (
+    <View style={styles.container} testID={`assistant-message-${message.id}`}>
+      {/* 容器不随首个工具到来切换，已有正文保持同一父链。纯文字时不显示过程入口。 */}
+      <Accordion
+        selectionMode="single"
+        value={open ? 'process' : undefined}
+        onValueChange={(value: string | undefined) =>
+          setOpen(value === 'process')
+        }
+        hideSeparator
+        animation={
+          reduced
+            ? 'disable-all'
+            : {
+                layout: {
+                  value: bulkClosing
+                    ? PROCESS_COLLAPSE_TRANSITION
+                    : MESSAGE_LAYOUT_TRANSITION,
+                },
+              }
+        }
+        style={styles.process}
+        testID={hasProcess ? 'process-group' : undefined}
+      >
+        <Accordion.Item value="process" style={styles.processItem}>
+          {transcript}
+        </Accordion.Item>
+      </Accordion>
+
+      {!turnRunning ? (
+        <MessageFlow>
+          <ActionRow text={plainText} />
+        </MessageFlow>
+      ) : null}
+    </View>
+  );
+}
+
+const makeStyles = (theme: Theme) =>
+  StyleSheet.create({
+    /*
+      左右留白由列表的 contentContainerStyle 统一给（ChatScreen 的 listContent）。
+      这里再留一层会和用户气泡的缩进口径不一致。
+    */
+    container: {
+      alignSelf: 'stretch',
+      marginBottom: theme.space.gap,
+    },
+
+    /* 名行 */
+    who: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: theme.space.sm - 1,
+      marginBottom: theme.space.sm - theme.space.xxs,
+    },
+    avatar: {
+      width: 20,
+      height: 20,
+      borderRadius: 6,
+      backgroundColor: theme.color.bgPressed,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 1.5,
+    },
+    avatarBar: {
+      width: 2.5,
+      borderRadius: 1.5,
+      backgroundColor: theme.color.textSecondary,
+    },
+    avatarBarShort: { height: 6 },
+    avatarBarTall: { height: 11 },
+    avatarBarMid: { height: 8 },
+    whoName: {
+      flexShrink: 1,
+      ...theme.typography.caption,
+      color: theme.color.textSecondary,
+    },
+    whoTime: {
+      ...theme.typography.caption,
+      color: theme.color.textFaint,
+    },
+
+    process: {
+      backgroundColor: 'transparent',
+    },
+    processControl: { marginLeft: 'auto', flexShrink: 0 },
+    processToggle: {
+      flexGrow: 0,
+      flexShrink: 0,
+      minHeight: 24,
+      paddingHorizontal: 0,
+      paddingVertical: 0,
+      gap: theme.space.xs,
+      flexDirection: 'row',
+      alignItems: 'center',
+    },
+    processToggleText: {
+      ...theme.typography.caption,
+      color: theme.color.textMuted,
+    },
+    toolBatch: {
+      paddingHorizontal: theme.space.gap,
+      backgroundColor: theme.color.processCardBg,
+      borderRadius: theme.radius.card,
+      overflow: 'hidden',
+    },
+    processItem: { backgroundColor: 'transparent', padding: 0, borderWidth: 0 },
+    aggRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: theme.space.sm - 1,
+      paddingVertical: theme.space.xs + 1,
+      paddingHorizontal: 0,
+      minHeight: 44,
+    },
+    aggLabel: {
+      flex: 1,
+      textAlign: 'left',
+      ...theme.typography.description,
+      color: theme.color.textMuted,
+    },
+    processBody: {
+      paddingTop: theme.space.xs,
+    },
+    processEntry: { marginBottom: theme.space.sm },
+    toolBatchBody: {
+      paddingBottom: theme.space.sm,
+    },
+    processScroll: { flexGrow: 0 },
+    /* 段 */
+    segment: { marginBottom: theme.space.xs },
+    // Layout transitions animate this existing zero-height host. Clip the newly
+    // mounted content to its in-between height so expansion cannot appear instant.
+    processClip: { overflow: 'hidden' },
+    placeholder: {
+      ...theme.typography.description,
+      color: theme.color.textMuted,
+      paddingVertical: theme.space.xs,
+    },
+    error: {
+      ...theme.typography.messageBody,
+      color: theme.color.danger,
+    },
+    streaming: {
+      ...theme.typography.messageBody,
+      color: theme.color.textMuted,
+    },
+    pressed: { opacity: 0.7 },
+
+    /* 操作行 */
+    /*
+      只留一个复制按钮：不再有顶部分割线、编辑 / 重试、模型名。
+      这三个都在抢正文的注意力，而且编辑与重试当时只是占位提示（点了只弹「待接入」）。
+    */
+    acts: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      marginTop: theme.space.sm,
+    },
+    act: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: theme.space.xs + 1,
+      minHeight: 32,
+      // 左对齐到正文边缘，去掉内距避免图标比正文往右缩进
+      paddingRight: theme.space.sm,
+      borderRadius: 8,
+    },
+    actText: {
+      ...theme.typography.caption,
+      color: theme.color.textMuted,
+    },
+    actDone: { color: theme.color.success },
+  });
+
+/**
+ * 一条定稿的助手消息，正文不变就不该重算。
+ *
+ * 为什么必须 memo：聊天页一次 emit 会重建整棵消息树，而内容层内部要把
+ * parts 切段、解析 markdown、排代码高亮。不 memo 的话，流式输出期间每来
+ * 一个 chunk，所有历史消息都要陪跑一遍；切换会话时列表整体重建，
+ * 代价更集中（真机实测单次 91~185ms JS 线程）。
+ *
+ * props 都是不可变快照（message 对象只在真正变更时换引用），所以浅比较足够。
+ * 上下文（主题、执行过程展开态）不走 props，memo 不会挡住它们。
+ *
+ * 为什么不直接把 memo 结果当对外组件：React 19 的测试渲染器按**内层函数**
+ * 记录节点类型，`findAllByType(memo 包装后的组件)` 会返回空。保留一层同名
+ * 外壳，既让 memo 生效，又让既有测试继续按组件类型取节点。
+ */
+const AssistantMessageMemo = memo(AssistantMessageContent);
+
+/** 对外组件：只做一层转发，真正的重活在上面的 memo 里。 */
+export function AssistantMessage(
+  props: AssistantMessageProps,
+): React.JSX.Element | null {
+  return <AssistantMessageMemo {...props} />;
+}
+
+export default AssistantMessage;

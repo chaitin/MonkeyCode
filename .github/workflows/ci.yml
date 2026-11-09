@@ -22,13 +22,13 @@ concurrency:
 
 # 国内 runner 到官方源不稳：proxy.golang.org 超时、registry.npmjs.org 经常断流。
 # 放在顶层对所有 job 生效；cargo 没有等价的环境变量（[source] 表不支持），由各 job 自己写 config.toml。
-# 校验保持默认开启：goproxy.cn 代理 sumdb，npmmirror 同步上游 tarball 的 integrity，关闭只会掩盖投毒。
+# 校验保持默认开启：goproxy.cn 代理 sumdb，华为云镜像同步上游 tarball 的 integrity，关闭只会掩盖投毒。
 # pnpm 11 起不再读 npm_config_，只认 pnpm_config_/PNPM_CONFIG_；npm CLI（ohos-sharp-wasm 用 npm pack）仍读 npm_config_，两者都要。
 env:
   GOPROXY: https://goproxy.cn,direct
   GOSUMDB: sum.golang.google.cn
-  PNPM_CONFIG_REGISTRY: https://registry.npmmirror.com
-  NPM_CONFIG_REGISTRY: https://registry.npmmirror.com
+  PNPM_CONFIG_REGISTRY: https://repo.huaweicloud.com/repository/npm/
+  NPM_CONFIG_REGISTRY: https://repo.huaweicloud.com/repository/npm/
 
 jobs:
   check:
@@ -36,13 +36,10 @@ jobs:
     needs: [quality, integration, ohos, windows, win7]
     runs-on: [self-hosted, linux, x64]
     container: &linux_container
-      image: ghcr.io/chaitin/monkeyai-ci:latest
+      image: chaitin-registry.cn-hangzhou.cr.aliyuncs.com/monkeyai/ubuntu-ci-runner:latest
       options: --init
       volumes:
         - /opt/monkeyai-ci-cache:/ci-cache
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ secrets.GITHUB_TOKEN }}
     timeout-minutes: 5
     steps:
       - name: Require every job to pass
@@ -151,7 +148,7 @@ jobs:
           revision="$(node scripts/engine-source.mjs)"
           printf 'sha=%s\n' "$revision" >> "$GITHUB_OUTPUT"
 
-      # Go 与 Node 都内置在 monkeyai-ci 镜像里，不再由 setup-* 从 github.com/actions 下载；
+      # Go 与 Node 都内置在 ubuntu-ci-runner 镜像里，不再由 setup-* 从 github.com/actions 下载；
       # 编译版本仍由 apps/runtime/go.mod 的 toolchain 行经 GOTOOLCHAIN 固定成 go1.26.9。
       - name: Test the Go runtime
         run: pnpm test:runtime-go
@@ -286,6 +283,15 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       # SDK 组件、Electron OHOS 运行时、两套 Rust 工具链与 OHOS target、Go 固定版本、hvigor/ohpm 一次核对完。
+      - name: 安装并验证手机端
+        run: |
+          npx --yes pnpm@10.32.1 --dir mobile install --frozen-lockfile
+          npx --yes pnpm@10.32.1 --dir mobile typecheck
+          npx --yes pnpm@10.32.1 --dir mobile lint
+          npx --yes pnpm@10.32.1 --dir mobile test --runInBand --forceExit
+          pnpm test:ohos
+          pnpm build:ohos:mobile
+
       - name: Verify the HarmonyOS build environment
         run: node scripts/ohos-env.mjs
 
@@ -296,6 +302,9 @@ jobs:
           node scripts/runtime-go.mjs --os ohos --arch arm64
 
       - name: Build office preview server
+        env:
+          # 与 build.yml 的 ohos job 同口径：cargo 默认按核数并行会起二十多个 clang++。
+          CARGO_BUILD_JOBS: '8'
         run: node scripts/office-preview-server.mjs --os ohos --arch arm64
 
       # 三个自编 N-API 模块：deviceinfo、fileshare 与 vectorizer；没有可用的官方 OHOS 预编译产物。

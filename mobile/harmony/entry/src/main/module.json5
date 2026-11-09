@@ -1,0 +1,135 @@
+{
+  "module": {
+    "name": "entry",
+    "type": "entry",
+    "description": "$string:module_desc",
+    "mainElement": "EntryAbility",
+    "deviceTypes": [
+      "phone"
+    ],
+    "deliveryWithInstall": true,
+    "installationFree": false,
+    "pages": "$profile:main_pages",
+    // This is needed by bundleManager.canOpenLink to check if the app can open some url
+    "querySchemes": [
+      "maps",
+      "http",
+      "https",
+      "customDomain",
+      /*
+        OAuth 回调要能查自己这个 scheme：canOpenURL 的判定依赖这里
+        （见 @rnoh LinkingManagerTurboModule.canOpenURL 的注释）。
+      */
+      "monkeyai-mobile"
+    ],
+    "requestPermissions": [
+      {
+        "name": "ohos.permission.DETECT_GESTURE"
+      },
+      {
+        "name": "ohos.permission.INTERNET"
+      },
+      {
+        "name": "ohos.permission.VIBRATE"
+      },
+      {
+        /*
+          扫码配对。相机不是配对的前置条件：系统相机深链与粘贴链接都不需要它，
+          所以权限被拒时 JS 只是把粘贴入口顶出来，不阻断流程。
+        */
+        "name": "ohos.permission.CAMERA",
+        "reason": "$string:camera_reason",
+        "usedScene": {
+          "abilities": ["EntryAbility"],
+          "when": "inuse"
+        }
+      }
+    ],
+    "metadata": [
+      {
+        "name": "OPTLazyForEach",
+        "value": "true",
+      },
+      {
+        "name": "can_preview_text",
+        "value": "true",
+      },
+      {
+        "name": "halfLeading",
+        "value": "true",
+      },
+    ],
+    "abilities": [
+      {
+        "name": "EntryAbility",
+        "srcEntry": "./ets/entryability/EntryAbility.ets",
+        "description": "$string:EntryAbility_desc",
+        /*
+          分层图标，与 AppScope/app.json5 一致（应用市场标准 2.1.4.3.1）。
+
+          注意 module.json5 优先级高于 app.json5：入口 UIAbility 只要自己配了
+          icon，桌面就用这里的，改 AppScope 那边不生效，所以两处必须一致。
+          资源在 AppScope/resources/base/media/：
+          foreground.png（RGBA，主体满画布、不预切圆角）、
+          background.png（RGB，无 alpha）、layered_image.json。
+        */
+        "icon": "$media:layered_image",
+        "label": "$string:app_name",
+        "startWindowIcon": "$media:startIcon",
+        "startWindowBackground": "$color:start_window_background",
+        "visible": true,
+        /*
+          强制竖屏：整套界面只按竖屏窄屏排（底部胶囊、对话 composer、
+          26 号大标题），横屏后行高不够，列表与输入框都会挤。
+          写在这里而不是运行时 setPreferredOrientation：系统在创建窗口前
+          就按竖屏布局，不会先转一次再锁回。
+        */
+        "orientation": "portrait",
+        "skills": [
+          {
+            "entities": [
+              "entity.system.home"
+            ],
+            "actions": [
+              "action.system.home"
+            ],
+          },
+          /*
+            OAuth 回调：浏览器授权完成后跳到 monkeyai-mobile://oauth/callback，
+            系统按这里的 scheme/host 找到本应用。
+
+            没有这一段时，浏览器打开该 URL 只会提示「无法打开」，
+            表现就是「授权页回来了但 App 没被唤起」。三个平台里只有鸿蒙
+            需要在清单里显式声明（Android 写在 intent-filter、iOS 写 CFBundleURLTypes）。
+
+            actions / entities 是鸿蒙打开自定义 scheme 的标准组合，缺一不可：
+            viewData 表示「查看一个 URI」，browsable 让系统把它列进可处理方。
+          */
+          {
+            "actions": [
+              "ohos.want.action.viewData"
+            ],
+            "entities": [
+              "entity.system.browsable"
+            ],
+            "uris": [
+              {
+                "scheme": "monkeyai-mobile",
+                "host": "oauth",
+              },
+              /*
+                扫码配对：二维码里的 host 是 pair、路径是 /scan。
+                与上面的 oauth 分成两个 uris 项，各自独立匹配。
+              */
+              {
+                "scheme": "monkeyai-mobile",
+                "host": "pair",
+                "pathStartWith": "/scan",
+              }
+            ],
+          }
+        ]
+      }
+    ]
+  }
+}

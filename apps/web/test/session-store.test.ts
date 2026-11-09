@@ -25,6 +25,8 @@ const page = (text: string, olderCursor: string | null, eventSeq = 10, newerCurs
   eventSeq,
 })
 const flushStream = () => new Promise(resolve => setTimeout(resolve, 40))
+// 源码加载器返回 any，回调参数在这里显式标注，避免 noImplicitAny 报错
+type SessionRow = { id: string; updatedAt: string }
 
 function fixture() {
   let handlers: any
@@ -751,6 +753,94 @@ test('live completion emits one scoped success for both state events and the pro
   assert.equal(f.store.getState().attention.s.id, notices[0].id, 'opening history does not lose unread completion')
   f.store.getState().acknowledge('s')
   assert.equal(f.store.getState().attention.s, undefined)
+})
+
+/** 让侧栏进入「未读完成」：先跑起来，再结束一轮。 */
+async function settleSuccess(f: ReturnType<typeof fixture>) {
+  f.store.setState({ sessions: [{ id: 's', title: 'Session', status: 'running', cwd: '/workspace', updatedAt: '2026-11-08T10:00:00Z' }] })
+  await f.store.getState().open('s')
+  f.handlers.onSessionState({ sessionId: 's', state: { status: 'running' }, eventSeq: 11, finish: false })
+  f.handlers.onSessionState({ sessionId: 's', state: { status: 'idle' }, eventSeq: 12, finish: true })
+  assert.equal(f.store.getState().attention.s?.kind, 'success')
+}
+
+test('reading to the end reports read so other clients stop marking the task unread', async () => {
+  const f = fixture()
+  await settleSuccess(f)
+  f.store.getState().markRead('s')
+  await new Promise(resolve => setImmediate(resolve))
+  const reads = f.requests.filter(r => r.method === '_monkeyai/session/flags')
+  assert.deepEqual(reads.map(r => r.params), [{ sessionId: 's', read: true }])
+  // 同一轮重复上报合并：不重复写服务端
+  f.store.getState().markRead('s')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(f.requests.filter(r => r.method === '_monkeyai/session/flags').length, 1)
+})
+
+test('opening a conversation alone does not report read; only reaching the end does', async () => {
+  const f = fixture()
+  await settleSuccess(f)
+  // 打开（进入会话）只清本窗口的标记，不该替用户宣布"看完了"
+  f.store.getState().acknowledge('s')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(
+    f.requests.filter(r => r.method === '_monkeyai/session/flags').length,
+    0,
+    'acknowledge must stay local',
+  )
+  f.store.getState().markRead('s')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(
+    f.requests.filter(r => r.method === '_monkeyai/session/flags').length,
+    1,
+  )
+})
+
+test('a later turn reports read again instead of being swallowed by the previous one', async () => {
+  const f = fixture()
+  await settleSuccess(f)
+  f.store.getState().markRead('s')
+  await new Promise(resolve => setImmediate(resolve))
+  const first = f.store.getState().sessions.find((s: SessionRow) => s.id === 's')!.updatedAt
+
+  // 新一轮结束后活动时刻变了，必须能再报一次
+  f.store.setState((state: { sessions: SessionRow[] }) => ({ sessions: state.sessions.map(s => (s.id === 's' ? { ...s, updatedAt: '2026-11-08T11:00:00.000Z' } : s)) }))
+  assert.notEqual(first, '2026-11-08T11:00:00.000Z')
+  f.store.getState().markRead('s')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(
+    f.requests.filter(r => r.method === '_monkeyai/session/flags').length,
+    2,
+  )
+})
+
+test('a newer readAt from another client clears this window while a stale one does not', async () => {
+  const f = fixture()
+  await settleSuccess(f)
+  // 固定一个更新时间，避免依赖测试夹具里空串的历史页字段
+  const updatedAt = '2026-11-08T10:00:00.000Z'
+  f.store.setState((state: { sessions: SessionRow[] }) => ({ sessions: state.sessions.map(s => (s.id === 's' ? { ...s, updatedAt } : s)) }))
+
+  // 更早的已读只覆盖旧轮次：不该压掉这一轮的完成提醒
+  f.store.getState().applyReadAt('s', '2026-11-08T09:59:00.000Z')
+  assert.equal(f.store.getState().attention.s?.kind, 'success')
+
+  // 覆盖最新一轮的已读：别处看过了，这里就不该再标
+  f.store.getState().applyReadAt('s', updatedAt)
+  assert.equal(f.store.getState().attention.s, undefined)
+  // 清完之后再收到新的一轮，提醒照常出现
+  f.handlers.onSessionState({ sessionId: 's', state: { status: 'running' }, eventSeq: 13, finish: false })
+  f.handlers.onSessionState({ sessionId: 's', state: { status: 'idle' }, eventSeq: 14, finish: true })
+  assert.equal(f.store.getState().attention.s?.kind, 'success')
+})
+
+test('readAt from another client never clears a pending request', async () => {
+  const f = fixture()
+  f.store.setState({ sessions: [{ id: 's', title: 'Session', status: 'running', cwd: '/workspace', updatedAt: '2026-11-08T10:00:00Z' }] })
+  f.handlers.onPermission({ sessionId: 's', toolCall: { toolCallId: 'tool' }, options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }] })
+  assert.equal(f.store.getState().attention.s.kind, 'request')
+  f.store.getState().applyReadAt('s', '2026-11-08T10:00:00Z')
+  assert.equal(f.store.getState().attention.s?.kind, 'request', 'unanswered approvals stay visible')
 })
 
 test('requests work before opening a session and remain pending until answered or cancelled', async () => {

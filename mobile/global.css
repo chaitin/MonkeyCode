@@ -1,0 +1,6 @@
+@import 'tailwindcss';
+@import 'uniwind';
+@import 'heroui-native/styles';
+
+@source './src';
+@source './node_modules/heroui-native/lib';

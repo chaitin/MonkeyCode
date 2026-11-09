@@ -1,0 +1,78 @@
+/**
+ * [INPUT]: 依赖无。纯字符串解析，不发起网络请求。
+ * [OUTPUT]: 解析 monkeyai-mobile://pair/scan 配对链接，失败返回 null。
+ * [POS]: 二维码、系统相机深链、手工粘贴三种输入的统一入口。
+ * [PROTOCOL]:
+ *   1. scheme 必须是 App 已注册的 `monkeyai-mobile`，否则系统相机唤不起 App。
+ *   2. 不能用 RN 的 URL polyfill：它只把 http/https 当 host，自定义 scheme 的
+ *      host 会解析成空串。这里按字符串拆分，规则与 src/lib/oauth-url.ts 一致。
+ *   3. 只认四个参数；出现未知参数直接拒绝，避免把任意深链当成配对请求。
+ */
+
+export const PAIR_SCHEME = 'monkeyai-mobile://pair/scan';
+
+const UUID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+/** base64url 32 字节是 43 字符；留出余量但不接受任意长度。 */
+const SECRET = /^[A-Za-z0-9_-]{43,64}$/;
+const ALLOWED = ['v', 'server', 'id', 'secret'];
+
+export interface PairPayload {
+  /** 已去掉尾斜杠的服务端地址。 */
+  serverUrl: string;
+  pairingId: string;
+  secret: string;
+}
+
+export function parsePairPayload(value: string): PairPayload | null {
+  const raw = value.trim();
+  const prefix = `${PAIR_SCHEME}?`;
+  if (!raw.startsWith(prefix)) return null;
+
+  const params = new Map<string, string>();
+  for (const pair of raw.slice(prefix.length).split('&')) {
+    if (!pair) continue;
+    const eq = pair.indexOf('=');
+    if (eq <= 0) return null;
+    let key: string;
+    let item: string;
+    try {
+      key = decodeURIComponent(pair.slice(0, eq));
+      item = decodeURIComponent(pair.slice(eq + 1));
+    } catch {
+      return null;
+    }
+    // 重复参数也不接受：Map 会静默覆盖，等于允许后一个值盖掉前一个。
+    if (!ALLOWED.includes(key) || params.has(key)) return null;
+    params.set(key, item);
+  }
+
+  if (params.get('v') !== '1') return null;
+
+  const server = params.get('server') ?? '';
+  const id = params.get('id') ?? '';
+  const secret = params.get('secret') ?? '';
+
+  if (!isServerUrl(server)) return null;
+  if (!UUID.test(id) || !SECRET.test(secret)) return null;
+
+  return { serverUrl: server.replace(/\/+$/, ''), pairingId: id, secret };
+}
+
+/**
+ * 服务端地址只接受 http(s) 且必须是纯 origin + 可选路径前缀。
+ * 带用户信息、查询串或片段的地址一律拒绝：它们不可能是服务端的 public_url，
+ * 却可能被用来伪造「看起来像我们服务器」的链接。
+ */
+function isServerUrl(value: string): boolean {
+  if (!/^https?:\/\/[^\s]+$/.test(value)) return false;
+  if (value.includes('@')) return false;
+  if (value.includes('?') || value.includes('#')) return false;
+  const afterScheme = value.replace(/^https?:\/\//, '');
+  return afterScheme.length > 0 && !afterScheme.startsWith('/');
+}
+
+/** 判断一条深链是不是配对链接；只用于分流，解析失败仍按「不是配对」处理。 */
+export function isPairLink(value: string): boolean {
+  return value.trim().startsWith(`${PAIR_SCHEME}?`);
+}

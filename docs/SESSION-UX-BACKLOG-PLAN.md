@@ -53,7 +53,7 @@ sessionDisplayStatus(s.status, !!views[s.id]?.ask, !!views[s.id]?.question, atte
 ### 取舍
 
 - 重启后 `interrupted` 会话不再显示黄点：与"已完成"绿点一致（内存态），用户没有丢失信息，会话页头部仍显示"已中断"。
-- 不做"把已读写回 meta"的方案：把查看行为写进运行时状态违反"客户端没有持久状态"的方向，且要为一次性视觉提醒引入新字段。
+- ~~不做"把已读写回 meta"的方案~~（已改）：跨端共享已读是产品要求，最终按会话 meta 的 `readAt` 实现——运行时持有事实、客户端只上报「看过」，不改变"客户端无持久状态"这条不变量。见 [ARCHITECTURE.md](ARCHITECTURE.md) 的「跨端已读」。
 
 ### 测试
 

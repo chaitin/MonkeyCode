@@ -331,6 +331,11 @@ export interface SessionInfo {
   status: SessionStatus
   createdAt: string
   updatedAt: string
+  /**
+   * 最近一次有客户端看过这个会话最新一轮的时刻。跨端共享：任何一端看过，
+   * 其它端就不再把它标成未读。只向前推进，服务端盖章；不参与活动时间排序。
+   */
+  readAt?: string | null
   context?: { used: number; window: number }
   lastError?: string
   /**

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * [INPUT]: 依赖桌面包版本、日期参数与 version-format 的版本规则。
- * [OUTPUT]: 提供版本计算与命令入口，同步现代与兼容桌面、鸿蒙 app.json5 与 ohpm 清单的同一发行版本号；新版本永远高于当前版本。
+ * [OUTPUT]: 提供版本计算与命令入口，同步现代与兼容桌面、手机包，以及鸿蒙/Android/iOS 全部原生清单的同一发行版本号；新版本永远高于当前版本。
  * [POS]: 发布准备的版本写入方；版本格式与发行校验共用，release.mjs 复用它算版本。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -87,24 +87,40 @@ export function runVersionCommand(argv, root = ROOT) {
   return `${previous} -> ${version}  (${file.replace(root + '/', '')})`
 }
 
-/** 所有存在的宿主包先读完再写；仅修改发行版本字段。鸿蒙的 app.json5 与 ohpm 清单一并更新。 */
+/** 所有存在的宿主包和手机原生清单先读取校验；仅修改发行版本字段。鸿蒙 app.json5 与 ohpm 清单一并更新。 */
 export function writeDesktopVersions(root, version) {
-  const files = ['apps/desktop/package.json', 'apps/desktop-win7/package.json'].filter(file => existsSync(join(root, file)))
+  const files = ['apps/desktop/package.json', 'apps/desktop-win7/package.json', 'mobile/package.json'].filter(file => existsSync(join(root, file)))
   const packages = files.map(file => ({ file, pkg: JSON.parse(readFileSync(join(root, file), 'utf8')) }))
+  // 先校验并准备原生清单；字段缺失时不能先把 package.json 升到新版本。
+  const nativeFiles = prepareMobileNativeVersions(root, version)
   for (const { file, pkg } of packages) {
     pkg.version = version
     delete pkg.buildVersion
     writeFileSync(join(root, file), JSON.stringify(pkg, null, 2) + '\n')
   }
   const harmony = writeHarmonyVersion(root, version)
-  return harmony ? [...files, ...harmony] : files
+  const mobile = writeHarmonyVersion(root, version, MOBILE_HARMONY_APP, MOBILE_HARMONY_OHPM_MANIFESTS)
+  for (const { file, text } of nativeFiles) writeFileSync(join(root, file), text)
+  // writeHarmonyVersion 返回该端写入的全部文件；两端各自可能不存在，缺了就跳过。
+  return [...files, ...(harmony ?? []), ...(mobile ?? []), ...nativeFiles.map(({ file }) => file)]
 }
 
-/** 审核会看 ohpm 清单。只改 app.json5 会把模板版本 1.0.0 留在包里。 */
+/**
+ * 审核会看 ohpm 清单。只改 AppScope/app.json5 会把模板版本 1.0.0 留在包里。
+ * 桌面与手机是两套独立工程，清单路径不同，各自随自己的 AppScope 一起写。
+ */
 export const HARMONY_OHPM_MANIFESTS = ['harmony/oh-package.json5', 'harmony/electron/oh-package.json5']
+export const MOBILE_HARMONY_APP = 'mobile/harmony/AppScope/app.json5'
+export const MOBILE_HARMONY_OHPM_MANIFESTS = ['mobile/harmony/oh-package.json5', 'mobile/harmony/entry/oh-package.json5']
 
-export function writeHarmonyOhpmVersions(root, version) {
-  for (const file of HARMONY_OHPM_MANIFESTS) {
+/**
+ * ohpm 清单缺一份就是工程结构变了，直接报错而不是跳过：
+ * 漏写会让包里留着模板版本 1.0.0，而发版提交看起来「成功」。
+ * 调用方先确认该端 AppScope/app.json5 存在（writeHarmonyVersion 已处理），
+ * 所以「没有这个工程」不会被误判成「清单缺失」。
+ */
+export function writeHarmonyOhpmVersions(root, version, manifests = HARMONY_OHPM_MANIFESTS) {
+  for (const file of manifests) {
     const path = join(root, file)
     if (!existsSync(path)) throw new Error(`${file} 不存在，无法同步 ohpm 版本`)
     const text = readFileSync(path, 'utf8')
@@ -113,7 +129,37 @@ export function writeHarmonyOhpmVersions(root, version) {
     if (!next.includes(`"${version}"`)) throw new Error(`${file} 的 version 没有写成 ${version}`)
     writeFileSync(path, next)
   }
-  return [...HARMONY_OHPM_MANIFESTS]
+  return [...manifests]
+}
+
+/** 保留格式与注释，同时更新 Android 和 iOS 所有构建配置的版本。 */
+function prepareMobileNativeVersions(root, version) {
+  if (!existsSync(join(root, 'mobile/android/app/build.gradle')) && !existsSync(join(root, 'mobile/ios/MonkeyAI.xcodeproj/project.pbxproj'))) return []
+  const targets = [
+    {
+      file: 'mobile/android/app/build.gradle',
+      fields: [
+        [/\bversionCode\s+\d+/g, `versionCode ${versionCodeOf(version)}`],
+        [/\bversionName\s+"[^"]*"/g, `versionName "${version}"`],
+      ],
+    },
+    {
+      file: 'mobile/ios/MonkeyAI.xcodeproj/project.pbxproj',
+      fields: [
+        [/\bCURRENT_PROJECT_VERSION\s*=\s*[^;]+;/g, `CURRENT_PROJECT_VERSION = ${versionCodeOf(version)};`],
+        [/\bMARKETING_VERSION\s*=\s*[^;]+;/g, `MARKETING_VERSION = ${version};`],
+      ],
+    },
+  ]
+  return targets.filter(({ file }) => existsSync(join(root, file))).map(({ file, fields }) => {
+    let text = readFileSync(join(root, file), 'utf8')
+    for (const [pattern, replacement] of fields) {
+      if (!pattern.test(text)) throw new Error(`${file} 缺少版本字段 ${pattern.source}，拒绝部分更新版本号`)
+      pattern.lastIndex = 0
+      text = text.replace(pattern, replacement)
+    }
+    return { file, text }
+  })
 }
 
 /**
@@ -125,8 +171,7 @@ export function writeHarmonyOhpmVersions(root, version) {
  * 签个已有产物时按 app.json5 命名就会错版本（sign-ohos 为此改成以 HAP 内的 module.json 为准，
  * 但根因是这里没同步）。app.json5 是 JSON5（带注释），按字段名逐个替换，不整体解析重写。
  */
-export function writeHarmonyVersion(root, version) {
-  const file = 'harmony/AppScope/app.json5'
+export function writeHarmonyVersion(root, version, file = 'harmony/AppScope/app.json5', manifests = HARMONY_OHPM_MANIFESTS) {
   const path = join(root, file)
   if (!existsSync(path)) return undefined
   let text = readFileSync(path, 'utf8')
@@ -136,7 +181,7 @@ export function writeHarmonyVersion(root, version) {
     text = text.replace(pattern, `$1${value}`)
   }
   writeFileSync(path, text)
-  return [file, ...writeHarmonyOhpmVersions(root, version)]
+  return [file, ...writeHarmonyOhpmVersions(root, version, manifests)]
 }
 
 if (isMain(import.meta.url)) {

@@ -1,0 +1,288 @@
+/**
+ * [INPUT]: APK 归档脚本、构建工作流与临时产物夹具。
+ * [OUTPUT]: 验证统一版本、校验和、触发条件、self-hosted 与凭据作用域。
+ * [POS]: PR/main 构建回归，不访问真实签名材料或 WebDAV。
+ * [PROTOCOL]: 变更时检查 scripts/guidelines.md。
+ */
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { stageAndroidArtifacts, stageIosArtifacts } from './mobile-artifacts.mjs'
+
+const require = createRequire(new URL('../apps/desktop/package.json', import.meta.url))
+const { load } = require('js-yaml')
+
+function fixture(t) {
+  const root = mkdtempSync(join(tmpdir(), 'monkeyai-mobile-build-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const release = join(root, 'mobile/android/app/build/outputs/apk/release')
+  mkdirSync(join(root, 'apps/desktop'), { recursive: true })
+  mkdirSync(release, { recursive: true })
+  writeFileSync(join(root, 'apps/desktop/package.json'), JSON.stringify({ version: '26.1031.1' }))
+  writeFileSync(join(release, 'app-release.apk'), Buffer.from([0, 1, 2, 255]))
+  const metadata = { variantName: 'release', elements: [{ outputFile: 'app-release.apk', versionName: '26.1031.1', versionCode: 26103101 }] }
+  const save = () => writeFileSync(join(release, 'output-metadata.json'), JSON.stringify(metadata))
+  save()
+  return { root, release, metadata, save }
+}
+
+test('APK 按统一版本归档并生成 SHA256，重复归档清除旧产物', t => {
+  const { root } = fixture(t)
+  const file = stageAndroidArtifacts(root)
+  assert.equal(file, join(root, 'mobile/dist/updates/android/arm64/MonkeyAI-26.1031.1-android-arm64-ci.apk'))
+  const bytes = readFileSync(file)
+  assert.deepEqual(bytes, Buffer.from([0, 1, 2, 255]))
+  assert.equal(readFileSync(join(root, 'mobile/dist/SHA256SUMS-android-arm64.txt'), 'utf8'), `${createHash('sha256').update(bytes).digest('hex')}  MonkeyAI-26.1031.1-android-arm64-ci.apk\n`)
+  writeFileSync(join(root, 'mobile/dist/updates/android/arm64/old.apk'), 'old')
+  stageAndroidArtifacts(root)
+  assert.throws(() => readFileSync(join(root, 'mobile/dist/updates/android/arm64/old.apk')), /ENOENT/)
+})
+
+test('IPA 与未签名 archive 按统一版本归档，版本不一致时拒绝上传', t => {
+  const { root } = fixture(t)
+  const input = join(root, 'export/MonkeyAI.ipa')
+  mkdirSync(join(root, 'export'), { recursive: true })
+  writeFileSync(input, Buffer.from([7, 8, 9]))
+  const file = stageIosArtifacts(root, { input, bundleVersion: '26.1031.1' })
+  assert.equal(file, join(root, 'mobile/dist/updates/ios/arm64/MonkeyAI-26.1031.1-ios-arm64-ci.ipa'))
+  assert.equal(readFileSync(join(root, 'mobile/dist/SHA256SUMS-ios-arm64.txt'), 'utf8'), `${createHash('sha256').update(Buffer.from([7, 8, 9])).digest('hex')}  MonkeyAI-26.1031.1-ios-arm64-ci.ipa\n`)
+
+  const archive = join(root, 'MonkeyAI.xcarchive.zip')
+  writeFileSync(archive, Buffer.from([1, 2]))
+  const unsigned = stageIosArtifacts(root, { input: archive, bundleVersion: '26.1031.1' })
+  assert.equal(unsigned, join(root, 'mobile/dist/updates/ios/arm64/MonkeyAI-26.1031.1-ios-arm64-unsigned.zip'))
+
+  assert.throws(() => stageIosArtifacts(root, { input, bundleVersion: '26.1030.1' }), /拒绝上传旧包/)
+  assert.throws(() => stageIosArtifacts(root, { input, bundleVersion: undefined }), /拒绝上传旧包/)
+  assert.throws(() => stageIosArtifacts(root, { input: join(root, 'missing.ipa'), bundleVersion: '26.1031.1' }), /不存在或为空/)
+  assert.throws(() => stageIosArtifacts(root, { input: join(root, 'apps/desktop/package.json'), bundleVersion: '26.1031.1' }), /不支持的 iOS 产物格式/)
+})
+
+test('正式签名的 APK 归档不带 -ci 后缀', t => {
+  const { root } = fixture(t)
+  const file = stageAndroidArtifacts(root, { signed: true })
+  assert.equal(file, join(root, 'mobile/dist/updates/android/arm64/MonkeyAI-26.1031.1-android-arm64.apk'))
+  assert.match(readFileSync(join(root, 'mobile/dist/SHA256SUMS-android-arm64.txt'), 'utf8'), /MonkeyAI-26\.1031\.1-android-arm64\.apk$/m)
+})
+
+test('APK 拒绝旧版本、错误 variant、错误文件及缺失元数据', t => {
+  const { root, release, metadata, save } = fixture(t)
+  for (const [key, value] of [['versionName', '26.1030.1'], ['versionCode', 26103001], ['outputFile', '../other.apk']]) {
+    const previous = metadata.elements[0][key]
+    metadata.elements[0][key] = value
+    save()
+    assert.throws(() => stageAndroidArtifacts(root), /拒绝上传旧包/)
+    metadata.elements[0][key] = previous
+  }
+  metadata.variantName = 'debug'
+  save()
+  assert.throws(() => stageAndroidArtifacts(root), /拒绝上传旧包/)
+  rmSync(join(release, 'output-metadata.json'))
+  assert.throws(() => stageAndroidArtifacts(root), /ENOENT/)
+})
+
+test('工作流仅 PR/main/tag、自托管构建，fork 不执行，签名凭据只在 tag 构建注入', () => {
+  const source = readFileSync(new URL('../.github/workflows/build.yml', import.meta.url), 'utf8')
+  const workflow = load(source)
+  assert.deepEqual(Object.keys(workflow.on).sort(), ['pull_request', 'push'])
+  assert.deepEqual(workflow.on.push.branches, ['main'])
+  assert.deepEqual(workflow.on.push.tags, ['v*'])
+  // desktop 的 linux 目标跑在阿里云的 ubuntu-ci-runner 里；凭据由 runner 的 docker login 提供。
+  // packages: read 仍留着，其他步骤还要从 GHCR 取产物。
+  assert.deepEqual(workflow.permissions, { contents: 'read', packages: 'read' })
+  assert.deepEqual(Object.keys(workflow.jobs).sort(), ['android', 'desktop', 'ios', 'ohos'])
+  // 手机端 job 只有 iOS 跑在 macOS runner 上，其余是 Linux；desktop 由 matrix 决定。
+  const runners = { android: ['self-hosted', 'linux', 'x64'], ios: ['self-hosted', 'macOS', 'ARM64'], ohos: ['self-hosted', 'linux', 'x64'], desktop: '${{ matrix.os }}' }
+  for (const [platform, job] of Object.entries(workflow.jobs)) {
+    assert.deepEqual(job['runs-on'], runners[platform])
+    assert.match(job.if, /head.repo.full_name == github.repository/)
+    assert.ok(!JSON.stringify({ ...workflow.env, ...job.env }).includes('ARTIFACTS_WEBDAV'))
+    const uploads = job.steps.filter(step => step.env?.ARTIFACTS_WEBDAV)
+    assert.equal(uploads.length, 1)
+    // desktop 一台 job 覆盖四个平台，平台与架构来自 matrix。
+    const osPattern = platform === 'desktop'
+      ? /--os \$\{\{ matrix\.platform \}\} --arch \$\{\{ matrix\.arch \}\}/
+      : new RegExp(`--os ${platform} --arch arm64`)
+    assert.match(uploads[0].run, osPattern)
+    assert.match(uploads[0].run, /webdavConfiguration\(\)/)
+    // 同一 PR / 分支 / tag 只保留一份最新产物，重跑直接覆盖，不再按 run 分目录。
+    assert.match(uploads[0].env.ARTIFACTS_WEBDAV_PREFIX, /builds\/.*pr-.*github.event.pull_request.number/)
+    assert.doesNotMatch(uploads[0].env.ARTIFACTS_WEBDAV_PREFIX, /github\.run_id|github\.run_attempt/)
+    for (const step of job.steps) {
+      if (step.uses) assert.match(step.uses, /@[a-f0-9]{40}$/)
+      if (step.uses?.startsWith('actions/checkout@')) assert.equal(step.with['persist-credentials'], false)
+    }
+  }
+  const android = workflow.jobs.android
+  // 镜像构建，但 SDK/NDK/CMake 挂宿主机持久目录，避免每次重下 1–2 GB。
+  assert.match(android.container.image, /ubuntu-ci-runner/)
+  assert.ok(android.container.volumes.includes('/opt/android-sdk:/opt/android-sdk'))
+  assert.equal(android.env.ANDROID_HOME, '/opt/android-sdk')
+  assert.equal(android.env.ANDROID_SDK_ROOT, '/opt/android-sdk')
+  assert.equal(android.env.GRADLE_USER_HOME, '/ci-cache/gradle')
+  const sdkDir = android.steps.find(step => step.name === '准备 Android 构建目录')
+  assert.match(sdkDir.run, /for dir in \/opt\/android-sdk \/ci-cache\/gradle/)
+  assert.match(sdkDir.run, /sudo -n install -d -m 0775 "\$dir"/)
+  assert.match(sdkDir.run, /sudo -n chown -R "\$\(id -u\):\$\(id -g\)" "\$dir"/)
+  // 预热步骤也会调 ./gradlew，按 assembleRelease 认真正的构建步骤。
+  const build = android.steps.find(step => step.run?.includes('assembleRelease'))
+  assert.equal(build.env.APP_BUILD_MODE, 'prod')
+  assert.equal(build.env.APP_VERSION, '${{ steps.version.outputs.version }}')
+  assert.match(build.run, /assembleRelease.*arm64-v8a/)
+  assert.match(build.run, /android.injected.signing.store.file/)
+
+  // RN 0.84 固定 jvmToolchain(17)：CI 必须装 17，并禁止 Gradle 自动下载 JDK。
+  const javaStep = android.steps.find(step => step.uses?.startsWith('actions/setup-java@'))
+  assert.equal(javaStep.with['java-version'], '17')
+  // setup-java 自己下 temurin 只会走 GitHub release；CI 改为先从清华 Adoptium 镜像取、
+  // 核对 Adoptium 公布的 sha256，再以 jdkfile 交给 setup-java。
+  assert.equal(javaStep.with.distribution, 'jdkfile')
+  const jdkStep = android.steps.find(step => step.id === 'jdk')
+  assert.match(jdkStep.run, /mirrors\.tuna\.tsinghua\.edu\.cn\/Adoptium\/17\/jdk\/x64\/linux\//)
+  assert.match(jdkStep.run, /sha256sum -c -/)
+  assert.equal(javaStep.with.jdkFile, '${{ steps.jdk.outputs.path }}')
+  const gradleProperties = readFileSync(new URL('../mobile/android/gradle.properties', import.meta.url), 'utf8')
+  assert.match(gradleProperties, /^org\.gradle\.java\.installations\.auto-download=false$/m)
+
+  // Gradle 发行包走镜像并写死官方 sha256：直连 services.gradle.org 会下到截断的 zip。
+  const wrapper = readFileSync(new URL('../mobile/android/gradle/wrapper/gradle-wrapper.properties', import.meta.url), 'utf8')
+  assert.match(wrapper, /^distributionUrl=https\\:\/\/mirrors\.huaweicloud\.com\/gradle\/gradle-9\.0\.0-bin\.zip$/m)
+  assert.match(wrapper, /^distributionSha256Sum=[a-f0-9]{64}$/m)
+  const gradleTimeout = Number(/^networkTimeout=(\d+)$/m.exec(wrapper)?.[1])
+  assert.ok(gradleTimeout >= 30000, `Gradle 发行包的 networkTimeout 太短：${gradleTimeout}`)
+  // 下载失败只清缓存重试，构建失败不重试。
+  const warmup = android.steps.find(step => step.name === '预热 Gradle 发行包')
+  assert.ok(android.steps.indexOf(warmup) < android.steps.indexOf(build), '预热步骤应在构建之前')
+  assert.match(warmup.run, /for attempt in 1 2 3/)
+  assert.match(warmup.run, /rm -rf "\$GRADLE_USER_HOME\/wrapper\/dists\/gradle-9\.0\.0-bin"/)
+  assert.match(warmup.run, /::error::Gradle 发行包连续 3 次下载失败/)
+  const cleanup = android.steps.find(step => step.name === '清理临时签名')
+  assert.equal(cleanup.if, '${{ always() }}')
+  assert.match(cleanup.run, /rm -f -- "\$RUNNER_TEMP\/\$ANDROID_CI_KEYSTORE" "\$RUNNER_TEMP\/monkeyai-release\.keystore"/)
+  // Android 与鸿蒙、iOS 同口径：只有 tag 构建读取正式密钥库，PR/main 退回临时调试签名。
+  const androidSigning = android.steps.find(step => step.id === 'signing')
+  assert.match(androidSigning.run, /github\.ref_type.*= tag/)
+  for (const value of Object.values(androidSigning.env)) assert.match(value, /github\.ref_type == 'tag'/)
+  assert.match(androidSigning.run, /keytool -genkeypair/)
+  assert.match(androidSigning.run, /::warning::/)
+  assert.match(build.run, /ANDROID_SIGNING_STORE_FILE/)
+  const ios = workflow.jobs.ios
+  // checkout 会清掉 Pods；RN 的预编译 framework 要在 checkout 前后挪进挪出持久目录。
+  const stash = ios.steps.find(step => step.name === '暂存 RN 预编译产物')
+  const restore = ios.steps.find(step => step.name === '恢复 RN 预编译产物')
+  const checkoutStep = ios.steps.find(step => step.uses?.startsWith('actions/checkout@'))
+  assert.ok(ios.steps.indexOf(stash) < ios.steps.indexOf(checkoutStep), '暂存要在 checkout 之前')
+  assert.ok(ios.steps.indexOf(restore) > ios.steps.indexOf(checkoutStep), '恢复要在 checkout 之后')
+  for (const step of [stash, restore]) {
+    assert.match(step.run, /ReactNativeCore-artifacts/)
+    assert.match(step.run, /ReactNativeDependencies-artifacts/)
+    assert.match(step.run, /\$HOME\/\.cache\/monkeyai-rn-artifacts/)
+  }
+  // 系统 Ruby 2.6 装不了 Gemfile.lock 要求的 bundler 4.0.23，必须先换一份 Ruby。
+  // RN 的 prebuilt framework 走国内 Maven 镜像，不然 95 MB 跨境要几分钟。
+  const pods = ios.steps.find(step => step.name === '安装 Pods')
+  assert.equal(pods.env.ENTERPRISE_REPOSITORY, 'https://repo.huaweicloud.com/repository/maven')
+  assert.match(pods.run, /bundle config set --global mirror\.https:\/\/rubygems\.org https:\/\/mirrors\.tuna\.tsinghua\.edu\.cn\/rubygems\//)
+  const ruby = ios.steps.find(step => step.uses?.startsWith('ruby/setup-ruby@'))
+  assert.match(ruby.uses, /@[a-f0-9]{40}$/)
+  assert.equal(ruby.with['ruby-version'], '3.3')
+  assert.equal(ruby.with.bundler, '4.0.23')
+  assert.ok(ios.steps.indexOf(ruby) < ios.steps.findIndex(step => step.name === '安装 Pods'), 'Ruby 要在安装 Pods 之前就位')
+  // 预编译 Ruby 把 /Users/runner/hostedtoolcache 写死进二进制，不认 RUNNER_TOOL_CACHE；
+  // 目录由运维在 runner 上一次性建好，CI 只检查可写，不跑 sudo。
+  const rubyCache = ios.steps.find(step => step.name === '检查 setup-ruby 的安装目录')
+  assert.ok(ios.steps.indexOf(rubyCache) < ios.steps.indexOf(ruby), '目录要先于 setup-ruby 准备好')
+  assert.match(rubyCache.run, /\/Users\/runner\/hostedtoolcache/)
+  assert.match(rubyCache.run, /\[ ! -w "\$cache" \]/)
+  assert.match(rubyCache.run, /::error::/)
+  assert.doesNotMatch(rubyCache.run, /^\s*sudo /m, 'CI 里不执行 sudo，只在报错里提示命令')
+  assert.equal(ruby.env?.RUNNER_TOOL_CACHE, undefined, 'setup-ruby 不认 RUNNER_TOOL_CACHE，别再设')
+  const signing = ios.steps.find(step => step.id === 'signing')
+  assert.match(signing.run, /IOS_CERT_P12_BASE64/)
+  assert.match(signing.run, /::warning::/)
+  const archive = ios.steps.find(step => step.name === '构建 Release archive')
+  assert.match(archive.run, /generic\/platform=iOS/)
+  assert.match(archive.run, /CODE_SIGNING_ALLOWED=NO/)
+  assert.equal(ios.steps.find(step => step.name === '导出 IPA').if, "${{ steps.signing.outputs.mode == 'signed' }}")
+  const stage = ios.steps.find(step => step.name === '归档 iOS 产物并生成校验和')
+  assert.match(stage.run, /mobile-artifacts\.mjs --ios/)
+  assert.match(stage.run, /ditto -c -k/)
+  assert.equal(ios.steps.find(step => step.name === '清理签名材料').if, '${{ always() }}')
+  const ohos = workflow.jobs.ohos
+  assert.match(ohos.container.image, /ohos-hap-builder/)
+  // --unsigned 只在判定为未签名时传，否则由 package-ohos 自己按凭据签名。
+  const ohosBuild = ohos.steps.find(step => step.name === '构建桌面和手机 HAP 及双端 APP')
+  assert.match(ohosBuild.run, /package-ohos\.mjs --skip-gate \$\{\{ steps\.signing\.outputs\.unsigned == 'true' && '--unsigned' \|\| '' \}\}/)
+  // 鸿蒙凭据只在 tag 构建读取：PR/main 的判定步骤把 unsigned 写死。
+  const ohosSigning = ohos.steps.find(step => step.id === 'signing')
+  assert.match(ohosSigning.run, /github\.ref_type.*!= "tag"/)
+  for (const value of Object.values(ohosSigning.env)) assert.match(value, /github\.ref_type == 'tag'/)
+  for (const value of Object.values(ohosBuild.env)) assert.match(value, /steps\.signing\.outputs\.unsigned != 'true'/)
+
+  // iOS 同理：非 tag 直接判未签名，不读 secret。
+  const iosSigning = workflow.jobs.ios.steps.find(step => step.id === 'signing')
+  assert.match(iosSigning.run, /github\.ref_type.*!= "tag"/)
+  for (const value of Object.values(iosSigning.env)) assert.match(value, /github\.ref_type == 'tag'/)
+
+  // desktop job 搬的是 desktop.yml 的构建段落：现代四目标 + Win7，不带类型检查、单测、冒烟与验收工具包。
+  const desktop = workflow.jobs.desktop
+  assert.deepEqual(desktop.strategy.matrix.include.map(entry => entry.artifact), ['mac-arm64', 'mac-x64', 'win-x64', 'win7-x64', 'linux-x64'])
+  const win7 = desktop.strategy.matrix.include.find(entry => entry.artifact === 'win7-x64')
+  assert.deepEqual(win7, { os: ['self-hosted', 'windows', 'x64'], target: '--win7', platform: 'win', artifact: 'win7-x64', flavor: 'win7', arch: 'x64' })
+  const desktopBuild = desktop.steps.find(step => step.name === '构建安装包')
+  // tag 走 package-ci（公证密钥落盘、发行环境校验、发行门禁）；PR/main 走带占位更新地址的未签名测试包。
+  assert.match(desktopBuild.run, /package-ci\.mjs \$\{\{ matrix\.target \}\}/)
+  assert.match(desktopBuild.run, /package\.mjs \$\{\{ matrix\.target \}\} --unsigned --no-update/)
+  assert.match(desktopBuild.run, /github\.ref_type.*= tag/)
+  for (const value of Object.values(desktopBuild.env)) {
+    if (value.includes('secrets.')) assert.match(value, /github\.ref_type == 'tag'/)
+  }
+  // Win7 的构建前奏只有 MSVC 激活：验收工具包与 Electron 22 冒烟留在 desktop.yml，不搬。
+  const msvc = desktop.steps.find(step => step.name === '激活 Win7 原生 MSVC')
+  assert.equal(msvc.if, "matrix.flavor == 'win7'")
+  assert.equal(msvc.shell, 'pwsh')
+  assert.match(msvc.run, /activate-msvc\.ps1/)
+  const desktopSigning = desktop.steps.find(step => step.id === 'signing')
+  assert.match(desktopSigning.run, /github\.ref_type.*!= "tag"/)
+  // Win7 不参与缺凭据降级：tag 上缺签名平台直接失败。
+  assert.match(desktopSigning.run, /matrix\.flavor.*= "win7".*WIN_SIGN_SERVER/)
+  assert.match(desktopSigning.run, /::error::/)
+  for (const value of Object.values(desktopSigning.env)) assert.match(value, /github\.ref_type == 'tag'/)
+  const desktopUpload = desktop.steps.find(step => step.env?.ARTIFACTS_WEBDAV)
+  assert.match(desktopUpload.run, /matrix\.flavor == 'win7' && '--win7'/)
+  // electron 走华为云镜像：直连 GitHub release 会中途断流，@electron/get 报 ReadError。
+  assert.match(desktop.env.ELECTRON_MIRROR, /^https:\/\/mirrors\.huaweicloud\.com\/electron\/$/)
+  // electron-builder 的辅助二进制（nsis、winCodeSign 等）也走同一站点，否则仍要从 GitHub release 拉。
+  assert.match(desktop.env.ELECTRON_BUILDER_BINARIES_MIRROR, /^https:\/\/mirrors\.huaweicloud\.com\/electron-builder-binaries\/$/)
+  // rustup 与 crates 都走 rsproxy：中科大的镜子只同步了 channel manifest，实际 tar.xz 返回 403。
+  assert.equal(desktop.env.RUSTUP_DIST_SERVER, 'https://rsproxy.cn')
+  assert.equal(desktop.env.RUSTUP_UPDATE_ROOT, 'https://rsproxy.cn/rustup')
+  // crates 也只能靠配置文件换源；已配过的 runner 不要被覆盖。
+  const rustStep = desktop.steps.find(step => step.name === '安装固定的 Rust 工具链')
+  assert.match(rustStep.run, /sparse\+https:\/\/rsproxy\.cn\/index\//)
+  assert.match(rustStep.run, /grep -q 'replace-with'/)
+  // cargo 的 crate 缓存不能落在镜像里的 /usr/local/cargo：那是 root 建的，ci 用户写不进去，
+  // cargo zigbuild 会 Permission denied。指到 workspace 上一级的持久盘。
+  assert.match(desktop.env.CARGO_HOME, /\.cargo-home/)
+  assert.match(desktop.env.CARGO_HOME, /matrix\.platform == 'linux'/)
+  // linux 在容器里，家目录不持久：两处 electron 下载缓存放到 workspace 上一级。
+  const electronCache = desktop.steps.find(step => step.name === '准备 electron 下载缓存')
+  assert.equal(electronCache.if, "matrix.platform == 'linux'")
+  assert.match(electronCache.run, /dirname "\$GITHUB_WORKSPACE"/)
+  assert.match(electronCache.run, /electron_config_cache=\$cache\/electron/)
+  assert.match(electronCache.run, /ELECTRON_BUILDER_CACHE=\$cache\/electron-builder/)
+  for (const step of desktop.steps) {
+    assert.doesNotMatch(step.run ?? '', /(^|\s)pnpm (typecheck|lint|test)/, `desktop job 不该带测试步骤：${step.name}`)
+    assert.doesNotMatch(step.name ?? '', /smoke|冒烟/i)
+  }
+
+  // 相同目标已经并进 build.yml，desktop.yml 的两个 job 临时停用，避免 tag 推送时重复构建。
+  const desktopWorkflow = load(readFileSync(new URL('../.github/workflows/desktop.yml', import.meta.url), 'utf8'))
+  for (const name of ['build', 'ohos']) {
+    assert.equal(desktopWorkflow.jobs[name].if, '${{ false }}', `desktop.yml 的 ${name} job 应处于停用状态`)
+  }
+})

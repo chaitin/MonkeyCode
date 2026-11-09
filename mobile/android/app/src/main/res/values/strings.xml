@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  默认（非中文语言）应用名称。
+  Android 按系统语言选择 values-<语言>/strings.xml；
+  简体与繁体分别放在 values-zh-rCN 和 values-zh-rTW 下。
+-->
+<resources>
+    <string name="app_name">MonkeyAI</string>
+</resources>

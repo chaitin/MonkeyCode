@@ -15,6 +15,39 @@ import type { SessionQueueSnapshot } from '@monkeyai/protocol'
 import type { SessionView } from '../src/features/sessions/types.ts'
 import type { QuestionCardProps } from '../src/features/sessions/InteractionCards.tsx'
 
+/** 已读的停留判定是 500ms：早于它一点停下、晚于它一点检查 */
+const DWELL_EARLY = 200
+const DWELL_WAIT = 700
+
+/**
+ * 假的滚动容器：已读要求「用户自己滚到底」，所以测试必须能伪造滚动输入。
+ *
+ * 传 true 时把视口摆到最底部并派发一次滚轮 + scroll，模拟用户滚到底；
+ * 传 false 只保留内容更高的状态，对应"程序把视口留在顶部"。
+ */
+function fakeScroller(atBottom = true): HTMLElement {
+  const element = document.createElement('div')
+  const metrics = { scrollHeight: 1000, clientHeight: 400 }
+  Object.defineProperties(element, {
+    scrollHeight: { get: () => metrics.scrollHeight, configurable: true },
+    clientHeight: { get: () => metrics.clientHeight, configurable: true },
+    scrollTop: { value: atBottom ? 600 : 0, writable: true, configurable: true },
+  })
+  return element
+}
+
+/**
+ * 模拟一次用户滚动：先给输入事件，再给 scroll（hook 要求两者相邻）。
+ *
+ * Event 必须取自该元素所属的 window：测试里的元素来自 jsdom，而全局 Event
+ * 是 Node 的，混用会被 dispatchEvent 拒绝（"not of type 'Event'"）。
+ */
+function userScrolls(element: HTMLElement): void {
+  const EventCtor = element.ownerDocument.defaultView!.Event
+  element.dispatchEvent(new EventCtor('wheel'))
+  element.dispatchEvent(new EventCtor('scroll'))
+}
+
 test('standalone compaction records show brief notices and tokens without footers in live and replayed history', async t => {
   const dom = createMarkdownDom()
   const { createRoot } = await import('react-dom/client')
@@ -198,6 +231,137 @@ test('prototype style question is not rendered as a second question card', async
   // 页面没能把它显示成风格卡片（设计状态还没拿到、画布上已经有页面）：问题卡照常出现，一个提问不能哪儿都看不见
   await React.act(async () => root.render(React.createElement(TranscriptView, { view, onOpenFile() {} })))
   assert.ok(container.querySelector('[data-interaction="question"]'), 'the question card is the fallback')
+})
+
+test('reaching the bottom of a finished turn reports read; a running turn or older history does not', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = await import('react-dom/client')
+  const { create } = createRequire(import.meta.url)('zustand')
+  const reads: string[] = []
+  let atBottom = true
+  const scroller = fakeScroller(true)
+  const useSessions = create(() => ({
+    dismissQuestion: async () => {},
+    markRead: (id: string) => { reads.push(id) },
+    views: {} as Record<string, SessionView>,
+    sessions: [{ id: 's', cwd: '/w', title: 't', status: 'idle', updatedAt: '2026-11-08T10:00:00.000Z' }],
+  }))
+  const Passthrough = ({ children }: { children?: React.ReactNode }) => React.createElement('div', null, children)
+  const loader = createSourceLoader({
+    'react-i18next': fakeTranslation(),
+    '@hugeicons/react': { HugeiconsIcon: () => null },
+    '@hugeicons/core-free-icons': {},
+    '@monkeyai/ui/components/button': { Button: ({ children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement>) => React.createElement('button', props, children) },
+    '@monkeyai/ui/components/spinner': { Spinner: () => null },
+    'use-stick-to-bottom': {
+      StickToBottom: Object.assign(Passthrough, { Content: Passthrough }),
+      useStickToBottomContext: () => ({ scrollRef: { current: scroller }, isAtBottom: atBottom }),
+    },
+    './store': { useSessions },
+    '@/entities/tool-call/ToolDetails': { ToolDetails: () => null },
+    '@/entities/tool-call/presentation': { describeTool: () => ({ action: 'command' }) },
+    '@/entities/tool-call/server-labels': { useServerLabels: () => new Map() },
+    './AssistantMessage': { AssistantMessage: () => null },
+    './MessageMetadata': { messageDay: () => undefined, MessageDateSeparator: () => null, MessageFooter: () => null, MessageActivity: () => null },
+  })
+  const { TranscriptView } = loader.load(loader.source('features/sessions/TranscriptView.tsx'))
+  const { emptyView } = loader.load(loader.source('features/sessions/transcript.ts'))
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); container.remove(); dom.close() })
+  const messages = [
+    { id: 'u', role: 'user' as const, at: 1, parts: [{ type: 'text' as const, text: 'hi' }] },
+    { id: 'a', role: 'assistant' as const, at: 2, parts: [{ type: 'text' as const, text: 'yo' }] },
+  ]
+  // 停留计时到点才上报：等它跑完再看结果
+  const render = async (view: SessionView) => {
+    await React.act(async () => root.render(React.createElement(TranscriptView, { view, onOpenFile() {} })))
+    await React.act(async () => { await new Promise(resolve => setTimeout(resolve, DWELL_WAIT)) })
+  }
+
+  // 任务还在跑：即使停在底部也不算读完，否则后面产生的内容会被一并算作已读
+  for (const view of [
+    { ...emptyView('s', '/w'), status: 'running' as const, messages },
+    { ...emptyView('s', '/w'), status: 'idle' as const, newerCursor: 'history', messages },
+    { ...emptyView('s', '/w'), status: 'created' as const, messages },
+  ]) {
+    reads.length = 0
+    await render(view)
+    assert.deepEqual(reads, [], 'running, paged-back and empty turns are not read')
+  }
+
+  // 程序自动贴底不算：没出现过用户滚动输入时，即使贴近底部也不报
+  reads.length = 0
+  await render({ ...emptyView('s', '/w'), status: 'idle' as const, messages })
+  assert.deepEqual(reads, [], 'automatic stick-to-bottom is not a read')
+
+  // 用户自己滚到底 + 这一轮已结束 + 停满：报一次
+  reads.length = 0
+  await React.act(async () => { userScrolls(scroller) })
+  await render({ ...emptyView('s', '/w'), status: 'idle' as const, messages })
+  assert.deepEqual(reads, ['s'])
+
+  // 用户滚上去看历史：即使之前认过底，也不再算读完
+  atBottom = false
+  reads.length = 0
+  await render({ ...emptyView('s', '/w'), status: 'interrupted' as const, messages })
+  assert.deepEqual(reads, [], 'scrolled-up reader has not finished the turn')
+})
+
+test('a brief pass through the bottom does not mark the turn read', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = await import('react-dom/client')
+  const { create } = createRequire(import.meta.url)('zustand')
+  const reads: string[] = []
+  let atBottom = true
+  const scroller = fakeScroller(true)
+  const useSessions = create(() => ({
+    dismissQuestion: async () => {},
+    markRead: (id: string) => { reads.push(id) },
+    views: {} as Record<string, SessionView>,
+    sessions: [{ id: 's', cwd: '/w', title: 't', status: 'idle', updatedAt: '2026-11-08T10:00:00.000Z' }],
+  }))
+  const Passthrough = ({ children }: { children?: React.ReactNode }) => React.createElement('div', null, children)
+  const loader = createSourceLoader({
+    'react-i18next': fakeTranslation(),
+    '@hugeicons/react': { HugeiconsIcon: () => null },
+    '@hugeicons/core-free-icons': {},
+    '@monkeyai/ui/components/button': { Button: ({ children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement>) => React.createElement('button', props, children) },
+    '@monkeyai/ui/components/spinner': { Spinner: () => null },
+    'use-stick-to-bottom': {
+      StickToBottom: Object.assign(Passthrough, { Content: Passthrough }),
+      useStickToBottomContext: () => ({ scrollRef: { current: scroller }, isAtBottom: atBottom }),
+    },
+    './store': { useSessions },
+    '@/entities/tool-call/ToolDetails': { ToolDetails: () => null },
+    '@/entities/tool-call/presentation': { describeTool: () => ({ action: 'command' }) },
+    '@/entities/tool-call/server-labels': { useServerLabels: () => new Map() },
+    './AssistantMessage': { AssistantMessage: () => null },
+    './MessageMetadata': { messageDay: () => undefined, MessageDateSeparator: () => null, MessageFooter: () => null, MessageActivity: () => null },
+  })
+  const { TranscriptView } = loader.load(loader.source('features/sessions/TranscriptView.tsx'))
+  const { emptyView } = loader.load(loader.source('features/sessions/transcript.ts'))
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); container.remove(); dom.close() })
+  const view = {
+    ...emptyView('s', '/w'),
+    status: 'idle' as const,
+    messages: [{ id: 'a', role: 'assistant' as const, at: 2, parts: [{ type: 'text' as const, text: 'yo' }] }],
+  }
+  const render = () => React.act(async () => root.render(React.createElement(TranscriptView, { view, onOpenFile() {} })))
+
+  // 短暂路过底部：计时在离开时被清掉，不算读完
+  await render()
+  await React.act(async () => { userScrolls(scroller) })
+  await render()
+  await React.act(async () => { await new Promise(resolve => setTimeout(resolve, DWELL_EARLY)) })
+  atBottom = false
+  await render()
+  await React.act(async () => { await new Promise(resolve => setTimeout(resolve, DWELL_WAIT)) })
+  assert.deepEqual(reads, [], 'a quick pass through the bottom is not a read')
 })
 
 test('the activity line is the last thing in the running turn, after a pending question card', async t => {

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 深色模式未实现，夜间沿用同一底色，见 values-night/styles.xml 的说明。 -->
+    <color name="app_background">#FFFFFF</color>
+</resources>

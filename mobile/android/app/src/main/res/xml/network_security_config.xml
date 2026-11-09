@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  网络安全配置。
+
+  两件事：
+
+  1. 允许明文 HTTP。内网自建服务器常常只有 http，而 Android 9 起默认禁止。
+     manifest 里的 usesCleartextTraffic 已经放开，这里同样声明一次——
+     一旦引用了本文件，usesCleartextTraffic 就不再生效，判定权全部交给它。
+
+  2. 信任用户安装的 CA。团队自签证书（insecure TLS）的唯一可行办法：
+     管理员把 CA 装到设备上（设置 → 安全 → 加密与凭据 → 安装证书），
+     应用才认。**不写成 trust-all**：那等于关掉整条链的校验，
+     任何中间人都能扮演服务器；装 CA 至少把信任范围限定在团队自己那张证书上。
+
+  自签证书的前提是「用户先把 CA 装到设备上」，不是应用单方面能给的。
+-->
+<network-security-config>
+  <base-config cleartextTrafficPermitted="true">
+    <trust-anchors>
+      <certificates src="system" />
+      <!-- 团队自签 CA：由用户在系统设置里安装 -->
+      <certificates src="user" />
+    </trust-anchors>
+  </base-config>
+</network-security-config>

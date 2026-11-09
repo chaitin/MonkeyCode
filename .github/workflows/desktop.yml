@@ -8,6 +8,8 @@
 # Linux 安装包只认 self-hosted runner，不回退 ubuntu-latest；job 容器需支持 xvfb-run，测试开关不影响发行 sandbox。
 # Windows 安装器的原生升级烟测设了 continue-on-error：共享 runner 上弹窗确认会超时，失败只记 warning，回归由 ci.yml 的 windows job 守。
 # Electron 冒烟需要 GUI 会话：macOS 无人登录 GUI 时 Electron 连不上 WindowServer 会崩溃。scripts/desktop-session.mjs 探测后写 available；无 GUI 时冒烟以 rc=1 明确失败但 continue-on-error 放行，有 GUI 时失败照常让 job 失败。
+# 当前 build 与 ohos 两个 job 都用 `if: false` 临时停用：同样的目标已由 build.yml 在 PR/main/tag 上统一构建，
+# 避免 tag 推送时两边重复跑。恢复时删掉两个 job 的 if 行，并同步去掉 build.yml 的 desktop/ohos job。
 name: desktop
 
 on:
@@ -28,6 +30,9 @@ env:
 
 jobs:
   build:
+    # 临时停用：现代四目标与 Win7 的构建已迁到 build.yml 的 desktop job，避免 tag 上重复跑一遍。
+    # 恢复时删掉下面这行 if，并同步去掉 build.yml 里对应的目标。
+    if: ${{ false }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -74,14 +79,11 @@ jobs:
     # 注意：job 级 env 里不能引用 runner 上下文（GitHub 会判整个 workflow 无效），
     # aliyun CLI 的安装目录因此在安装步骤里现算。
     container:
-      image: ${{ matrix.platform == 'linux' && 'ghcr.io/chaitin/monkeyai-ci:latest' || '' }}
+      image: ${{ matrix.platform == 'linux' && 'chaitin-registry.cn-hangzhou.cr.aliyuncs.com/monkeyai/ubuntu-ci-runner:latest' || '' }}
       options: --init
       # 容器里的 /ci-cache 对应宿主机的持久缓存目录，让 CLI 在多次 job 之间复用
       volumes:
         - /opt/monkeyai-ci-cache:/ci-cache
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -400,6 +402,9 @@ jobs:
   # 官方 Electron OHOS 运行时（$HARMONY_RUNTIME_DIR），不再需要 setup-go 或 rustup：
   # 两套 Rust 工具链也预装在镜像里。Node 与 pnpm 仍由 workflow 提供，避免镜像里有两份 Node。
   ohos:
+    # 临时停用：鸿蒙双端 HAP 与 .app 已由 build.yml 的 ohos job 在同一个镜像里构建，避免 tag 上重复。
+    # 恢复时删掉下面这行 if。
+    if: ${{ false }}
     runs-on: [self-hosted, linux, x64]
     timeout-minutes: 90
     container:
@@ -459,6 +464,14 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       # 打包 job 也跑静态检查：鸿蒙的适配改动会同时落在 apps/desktop 与 apps/web 上，
+      - name: 安装并验证手机端独立依赖
+        run: |
+          npx --yes pnpm@10.32.1 --dir mobile install --frozen-lockfile
+          npx --yes pnpm@10.32.1 --dir mobile typecheck
+          npx --yes pnpm@10.32.1 --dir mobile lint
+          npx --yes pnpm@10.32.1 --dir mobile test --runInBand --forceExit
+          pnpm test:ohos
+
       # 类型或 lint 出错时应该在出包前失败，而不是等装到设备上才发现。
       - name: Typecheck
         run: pnpm typecheck

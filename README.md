@@ -219,3 +219,7 @@ pnpm brand new-logo.png --radius 0.22            # 圆角自动测量不准时�
 应用图标要 `pnpm package` 重新打包才会更新；macOS 替换 app 后图标缓存可能要 `killall Dock` 才刷新。
 
 前端的 Vite 配置在 `apps/web/vite.config.ts`；测试使用 Node.js 内置的 test runner，入口见各 package 的 `test` 脚本。
+## 手机端
+
+Android / iOS / HarmonyOS 控制端位于 [`mobile/`](mobile/README.md)，只连接远端执行设备。
+开发、共享类型与鸿蒙双端 `.app` 构建流程见 [手机端说明](docs/MOBILE.md)。

@@ -85,7 +85,7 @@ _monkeyai/session/outline _monkeyai/session/tool_output _monkeyai/session/state/
 		access.SessionControl: `session/new session/prompt session/cancel session/set_mode session/close session/delete _monkeyai/directories/list
 _monkeyai/terminal/get _monkeyai/terminal/list _monkeyai/terminal/open _monkeyai/terminal/close
 _monkeyai/projects/create _monkeyai/projects/update _monkeyai/projects/remove _monkeyai/projects/move
-_monkeyai/session/rename _monkeyai/sessions/delete _monkeyai/session/compact _monkeyai/session/flags
+_monkeyai/session/rename _monkeyai/sessions/delete _monkeyai/session/compact _monkeyai/session/flags _monkeyai/session/subscribe
 _monkeyai/session/resources/set _monkeyai/session/expert/set _monkeyai/session/model/set _monkeyai/session/media-models/set _monkeyai/session/thinking/set _monkeyai/draft/set
 _monkeyai/preferences/model-thinking/set _monkeyai/session/interaction/answer`,
 		access.FilesRead: `_monkeyai/workspace/list _monkeyai/workspace/read _monkeyai/workspace/stat _monkeyai/workspace/resolve

@@ -5,14 +5,21 @@
     "srcEntry": "./ets/Application/AbilityStage.ets",
     "description": "$string:module_desc",
     "mainElement": "EntryAbility",
+    /*
+      只声明 2in1。executableBinaryPaths 官方限定「仅在 PC/2in1 设备上生效」；
+      实测把 tablet 一起声明时，平板安装阶段直接报 9568449 check bin file failed
+      （即使 compressNativeLibs=true）。要支持平板得改用「可执行文件落到
+      resources/rawfile、首启解压并 chmod」的方案，而不是继续挂在这个目录里。
+    */
     "deviceTypes": [
-      "2in1",
-      "tablet"
+      "2in1"
     ],
-    // 配了 executableBinaryPaths 却不设解压模式时，非 PC/2in1 的安装检测会在解析阶段
-    // 直接失败：BusinessError 17700010 / 8522711。本机 2in1 能装上，不能代表审核通过。
-    // 见 modulecheck schema：compressNativeLibs 默认 false（libs 不压缩、安装时直接加载）。
-    "compressNativeLibs": true,
+    /*
+      动态库以未压缩形式进入 HAP，满足签名后的 abc/so STORED 校验。
+      HAP 体积会增加，.app 外层仍可压缩；保留 executableBinaryPaths 的可执行文件声明。
+      此配置仅面向 2in1，安装与 AGC 准入仍需实际验证。
+    */
+    "compressNativeLibs": false,
     "executableBinaryPaths": [
       {
         // MonkeyAI 的 Go 运行时（scripts/runtime-go.mjs --os ohos --arch arm64）
@@ -55,8 +62,13 @@
         "name": "EntryAbility",
         "srcEntry": "./ets/entryability/EntryAbility.ets",
         "description": "$string:EntryAbility_desc",
-        "icon": "$media:app_icon",
-        "label": "$string:EntryAbility_label",
+        /*
+          分层图标，与 AppScope/app.json5 一致（应用市场标准 2.1.4.3.1）。
+          module.json5 优先级高于 app.json5，两处必须都指向分层资源，
+          否则桌面显示的是这里的单层 app_icon。
+        */
+        "icon": "$media:layered_image",
+        "label": "$string:app_name",
         "startWindowIcon": "$media:icon",
         "startWindowBackground": "$color:start_window_background",
         "launchType": "specified",

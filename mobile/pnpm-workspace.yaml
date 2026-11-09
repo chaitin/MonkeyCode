@@ -1,0 +1,4 @@
+patchedDependencies:
+  '@react-native-ohos/react-native-screens@4.9.1': patches/@react-native-ohos__react-native-screens@4.9.1.patch
+  react-native-reanimated@4.5.3: patches/react-native-reanimated@4.5.3.patch
+  react-native-screens@4.17.1: patches/react-native-screens@4.17.1.patch

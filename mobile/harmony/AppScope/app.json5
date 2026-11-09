@@ -1,0 +1,21 @@
+{
+  "app": {
+    "bundleName": "com.chaitin.monkeyai",
+    "vendor": "chaitin",
+    "versionCode": 26110802,
+    "versionName": "26.1108.2",
+    /*
+      分层图标（前景 + 背景），应用市场审核标准 2.1.4.3.1 要求：
+      两层都必须是 1024×1024，禁止自行切圆角、禁止在资源内加内边距，
+      背景层不允许有透明像素。三份资源在 resources/base/media/ 下：
+      foreground.png（RGBA）、background.png（RGB）、layered_image.json。
+    */
+    "icon": "$media:layered_image",
+    "label": "$string:app_name",
+    // 与桌面 HAP 的应用级声明一致；multiInstance 仅在 2in1 生效。
+    "multiAppMode": {
+      "multiAppModeType": "multiInstance",
+      "maxCount": 1
+    },
+  }
+}

@@ -12,6 +12,12 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { packageOhos } from './package-ohos.mjs'
 
+test('桌面 HAP 配置禁止压缩动态库，保留可执行文件声明', () => {
+  const manifest = readFileSync(new URL('../harmony/electron/src/main/module.json5', import.meta.url), 'utf8')
+  assert.match(manifest, /"compressNativeLibs"\s*:\s*false/)
+  assert.match(manifest, /"executableBinaryPaths"\s*:\s*\[/)
+})
+
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), 'ohos-desktop-build-')), desktop = join(root, 'apps/desktop')
   t.after(() => rmSync(root, { recursive: true, force: true }))
@@ -24,6 +30,11 @@ function fixture(t) {
   }
   writeFileSync(join(desktop, 'package.json'), JSON.stringify({ name: 'fixture-desktop', version: '26.1029.2', scripts: { build: 'node build.mjs' } }))
   writeFileSync(join(root, 'harmony/AppScope/app.json5'), JSON.stringify({ app: { bundleName: 'fixture.app', versionName: '0.0.0', versionCode: 1 } }))
+  // 桌面壳的 applyVersion 会同步 ohpm 清单；缺一份就报错，所以夹具要和真实工程同构。
+  for (const file of ['harmony/oh-package.json5', 'harmony/electron/oh-package.json5']) {
+    mkdirSync(join(root, file, '..'), { recursive: true })
+    writeFileSync(join(root, file), '{\n  "name": "fixture",\n  "version": "1.0.0",\n}\n')
+  }
   writeFileSync(join(desktop, 'out/main/old.js'), 'compiled without a public key')
   writeFileSync(join(desktop, 'build.mjs'), `
     import { mkdirSync, writeFileSync } from 'node:fs';
@@ -54,7 +65,11 @@ test('HAP staging rebuilds the shell with current public configuration and no si
   const shortcuts = JSON.parse(readFileSync(join(f.root, 'harmony/electron/src/main/resources/base/profile/shortcuts_config.json'), 'utf8'))
   assert.equal(shortcuts.shortcuts[0].wants[0].bundleName, 'fixture.fresh')
   for (const file of ['harmony/oh-package.json5', 'harmony/electron/oh-package.json5']) {
-    assert.equal(JSON.parse(readFileSync(join(f.root, file), 'utf8')).version, '26.1029.2')
+    // 夹具按 .json5 的习惯带尾逗号，writeHarmonyOhpmVersions 只替换 version 的值、不重排格式，
+    // 所以这里按文本核对；JSON.parse 会被尾逗号拒绝，那是夹具的写法而不是写回逻辑的问题。
+    const text = readFileSync(join(f.root, file), 'utf8')
+    assert.match(text, /"version"\s*:\s*"26\.1029\.2"/, `${file} 的 version 没有写成 26.1029.2`)
+    assert.match(text, /,\n}\n$/, `${file} 的原有格式不该被重写`)
   }
   assert.deepEqual(report.privateNames, [])
   assert.equal(readFileSync(join(f.desktop, 'out/main/index.js'), 'utf8'), 'export default ' + JSON.stringify(report.config))

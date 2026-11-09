@@ -1,0 +1,172 @@
+jest.mock('../src/auth/session', () => ({
+  auth: {
+    current: () => mockSession,
+    accessToken: async () => 'account-token',
+  },
+}));
+jest.mock('../src/store/ui', () => ({
+  uiSnapshot: () => ({ activeMachineId: mockTarget }),
+}));
+jest.mock('../src/store/devices', () => ({
+  deviceService: {
+    ticket: async () => ({
+      httpBase: 'https://runtime.example/proxy/',
+      ticket: 'ticket',
+    }),
+  },
+}));
+jest.mock('../src/store/sessions', () => ({
+  acquireRuntime: () => ({ client: mockClient }),
+  ensureConnected: async () => undefined,
+  releaseRuntime: jest.fn(),
+}));
+jest.mock('../src/lib/id', () => ({
+  uuidV4: () => '6abbc632-1ae8-4221-adfa-c721b66398dd',
+}));
+jest.mock('../src/api/http', () => ({
+  ...jest.requireActual('../src/api/http'),
+  requestJson: jest.fn(),
+}));
+import { requestJson } from '../src/api/http';
+import {
+  fetchCreditAccount,
+  fetchTodayConsumption,
+  requestSettings,
+  setResourceDefault,
+  formatCredit,
+} from '../src/api/settings';
+const mockRequest = requestJson as jest.Mock;
+let mockSession = { serverUrl: 'https://server.example', userId: 'me' };
+let mockTarget = 'machine';
+const mockClient = {
+  phase: () => 'ready',
+  capabilities: () => ({
+    configReads: { version: 1 },
+    resourceWrites: { version: 1 },
+  }),
+  request: jest.fn(),
+};
+const config = {
+  viewRevision: 1,
+  display: { tool_summaries: true },
+  server: {
+    rules: [{ id: 'required', required: true }],
+    skills: [],
+    experts: [],
+    connectors: [],
+  },
+  resourcePreferences: {
+    enabled: { other: true },
+    tool_states: { retained: { read: true } },
+    builtin_tools: { blacklist: ['tool'] },
+    connector_bindings: { c: 'credential' },
+  },
+};
+const envelope = (result: unknown, target = 'machine') => ({
+  target: { machineId: target, userId: 'me' },
+  result,
+});
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockTarget = 'machine';
+  mockSession = { serverUrl: 'https://server.example', userId: 'me' };
+});
+test('billing account rejects mismatched users rather than showing zero', async () => {
+  mockRequest.mockResolvedValue({
+    user_id: 'other',
+    balance: '2580',
+    quota: '10000',
+    period_end_at: '2026-11-08T00:00:00+08:00',
+  });
+  await expect(fetchCreditAccount()).rejects.toThrow('积分数据格式');
+  expect(formatCredit('-0.123400')).toBe('-0.12');
+  expect(formatCredit('NaN')).toBe('—');
+});
+test.each([
+  ['0', '0.00'],
+  ['128', '128.00'],
+  ['14985.419136', '14985.42'],
+  ['15000', '15000.00'],
+  ['1.005', '1.01'],
+  ['9.999999', '10.00'],
+  ['-1.005', '-1.01'],
+  ['-0.000001', '0.00'],
+  ['999999999999999999.995', '1000000000000000000.00'],
+])('credit %s rounds to exactly two decimal places (%s)', (value, expected) => {
+  expect(formatCredit(value)).toBe(expected);
+});
+test('today consumption includes every page and calculates decimal charges/refunds exactly', async () => {
+  mockRequest
+    .mockResolvedValueOnce({
+      items: [{ credit_delta: '-0.1' }, { credit_delta: '-0.2' }],
+      total: 3,
+    })
+    .mockResolvedValueOnce({ items: [{ credit_delta: '0.05' }], total: 3 });
+  expect(
+    await fetchTodayConsumption(undefined, new Date('2026-11-07T12:00:00Z')),
+  ).toBe('0.25');
+  expect(mockRequest).toHaveBeenCalledTimes(2);
+  expect(mockRequest.mock.calls[1][0]).toContain('page=2');
+});
+test('today consumption rounds the final sum, rather than rounding each charge', async () => {
+  mockRequest.mockResolvedValue({
+    items: [{ credit_delta: '-0.004' }, { credit_delta: '-0.004' }],
+    total: 2,
+  });
+  expect(
+    await fetchTodayConsumption(undefined, new Date('2026-11-07T12:00:00Z')),
+  ).toBe('0.01');
+});
+test('device config uses HTTP config read and rejects another target', async () => {
+  mockRequest.mockResolvedValue(envelope(config, 'other'));
+  await expect(
+    requestSettings('machine', '_monkeyai/config/get'),
+  ).rejects.toThrow('其他设备');
+  expect(mockClient.request).not.toHaveBeenCalled();
+});
+test('defaults preserve unrelated preferences and mandatory rules cannot be disabled', async () => {
+  mockRequest.mockResolvedValue(envelope(config));
+  mockClient.request.mockResolvedValue({});
+  await expect(
+    setResourceDefault('machine', 'rule/server/required', false),
+  ).rejects.toThrow('必选');
+  expect(mockClient.request).not.toHaveBeenCalled();
+  await setResourceDefault('machine', 'rule/server/optional', true);
+  expect(mockClient.request).toHaveBeenCalledWith(
+    '_monkeyai/resources/preferences/set',
+    expect.objectContaining({
+      enabled: { other: true, 'rule/server/optional': true },
+      tool_states: config.resourcePreferences.tool_states,
+      connector_bindings: config.resourcePreferences.connector_bindings,
+    }),
+  );
+});
+test('an in-flight response cannot populate another account', async () => {
+  mockRequest.mockImplementationOnce(async () => {
+    mockSession = { serverUrl: 'https://other.example', userId: 'other' };
+    return envelope(config);
+  });
+  await expect(
+    requestSettings('machine', '_monkeyai/config/get'),
+  ).rejects.toThrow('账号已切换');
+});
+test('rule text uses the resource data channel and validates the confirmed receipt', async () => {
+  const resourceId = '211fce86-8f85-4878-9c51-7c1d1b85d9ca';
+  mockRequest.mockResolvedValue(
+    envelope({
+      version: 1,
+      state: 'completed',
+      result: { kind: 'rule', resourceId, etag: '"2"' },
+    }),
+  );
+  await expect(
+    requestSettings(
+      'machine',
+      '_monkeyai/resources/save',
+      { kind: 'rule', input: { name: '规则', content: '正文' } },
+      true,
+    ),
+  ).resolves.toMatchObject({ resourceId });
+  expect(mockRequest.mock.calls[0][0]).toContain('/write/resource');
+  expect(mockClient.request).not.toHaveBeenCalled();
+});

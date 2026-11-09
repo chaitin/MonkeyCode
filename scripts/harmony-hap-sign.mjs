@@ -6,8 +6,9 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 harmony/docs/guidelines.md
  */
 import { execFileSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { basename as fileBasename, dirname, join } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import { isMain } from './is-main.mjs'
 import { ohosNativeDir } from './toolchains.mjs'
 
@@ -200,6 +201,161 @@ export function signOhosArtifacts(options) {
     rmSync(workDir, { recursive: true, force: true })
   }
 }
+
+/** 校验实际包内契约，拒绝旧版本混用、debug 包和不同 API 的 HAP。 */
+export function inspectHaps(haps) {
+  if (!haps.length) throw new Error('至少提供一个 HAP')
+  const rows = haps.map(hap => JSON.parse(execFileSync('unzip', ['-p', hap, 'module.json'], { encoding: 'utf8', maxBuffer: 1 << 20 })))
+  const names = new Set()
+  for (const row of rows) {
+    if (names.has(row.module.name)) throw new Error('HAP 模块名重复')
+    names.add(row.module.name)
+    for (const key of ['bundleName', 'bundleType', 'versionCode', 'versionName', 'debug', 'minAPIVersion', 'targetAPIVersion', 'buildVersion', 'multiAppMode']) {
+      if (!isDeepStrictEqual(row.app[key], rows[0].app[key])) throw new Error(`HAP 的 ${key} 不一致`)
+    }
+    if (row.app.debug !== false || row.app.buildMode !== 'release') throw new Error('只允许合入 release HAP')
+    if (row.app.minAPIVersion !== 60000020 || row.app.targetAPIVersion !== 260000026) throw new Error('双端 HAP 必须使用 minAPI 20 / targetAPI 26')
+  }
+  return rows
+}
+
+/** 官方多工程组包会重建 pack.info，不手工修改已签 HAP。 */
+export function packMultiApp({ haps, output, environment = process.env }) {
+  inspectHaps(haps)
+  const tool = join(dirname(signToolPath(environment)), 'app_packing_tool.jar')
+  execFileSync('java', ['-jar', tool, '--mode', 'multiApp', '--hap-list', haps.join(','), '--out-path', output, '--force', 'true'], { stdio: 'inherit' })
+  if (!existsSync(output)) throw new Error('官方工具未产出 App Pack')
+}
+
+/** 先由官方工具统一 pack.info，再签内层 HAP 并原样装回模板，最后签外层。 */
+export function signOhosBundle({ haps, outDir, basename, unsigned = false, workDir, environment = process.env }) {
+  if (haps.length < 1 || haps.length > 2) throw new Error('提供一到两个 HAP；默认收集当前已构建端')
+  const rows = inspectHaps(haps)
+  mkdirSync(outDir, { recursive: true })
+  const staging = workDir ?? join(outDir, '.bundle-staging')
+  mkdirSync(staging, { recursive: true })
+  try {
+    const inputs = haps.map((input, i) => {
+      // App Pack 的条目名必须匹配 pack.info 的 packages.name，不能用对外下载文件名。
+      const info = JSON.parse(execFileSync('unzip', ['-p', input, 'pack.info'], { encoding: 'utf8', maxBuffer: 1 << 20 }))
+      const packages = info.packages.filter(p => p.deviceType?.some(type => rows[i].module.deviceTypes.includes(type)))
+      if (packages.length !== 1 || !/^[\w.-]+$/.test(packages[0].name)) throw new Error('无法唯一确定 HAP 的 pack.info 包名')
+      const output = join(staging, `${packages[0].name}.hap`)
+      copyFileSync(input, output)
+      // multiApp 会把「整个 App 的」pack.info 写回每个 HAP，dist 里的 -unsigned.hap
+      // 因此带着多模块清单。再拿它当输入就会二次叠加（2 → 4 个模块），AGC 解析失败。
+      // 这里把 staging 副本还原成「只描述自己」的 pack.info，输入来源就不重要了。
+      execFileSync('python3', ['-c', NORMALIZE_PACK_INFO_SCRIPT, output, rows[i].module.name])
+      return output
+    })
+    if (new Set(inputs).size !== inputs.length) throw new Error('HAP 的 pack.info 包名重复')
+    const template = join(staging, 'template.app')
+    packMultiApp({ haps: inputs, output: template, environment })
+    // multiApp 会重写 HAP 的 pack.info，不能对已经签名的 HAP 再执行该步骤。
+    execFileSync('python3', ['-c', 'import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); [open(p,"wb").write(z.read(p.rsplit("/",1)[-1])) for p in sys.argv[2:]]', template, ...inputs])
+    // multiApp 会把「整个 App 的」pack.info 写回每个 HAP。hvigor 自己产出的模板不是
+    // 这样：.app 顶层是全局清单，内层 HAP 只描述自己。带着全局清单去签名时，
+    // hap-sign-tool 会重打包 HAP，把 ets/*.abc 与 libs/*.so 一起压成 DEFLATED，
+    // AGC 的「abc 文件压缩检测」因此不通过。签名前恢复成 hvigor 的形状。
+    inputs.forEach((input, i) =>
+      execFileSync('python3', ['-c', NORMALIZE_PACK_INFO_SCRIPT, input, rows[i].module.name]))
+    const tool = unsigned ? undefined : signToolPath(environment)
+    const material = unsigned ? undefined : materialize(staging, environment)
+    const signed = inputs.map((input, i) => {
+      const output = join(outDir, `${basename}-${rows[i].module.name}${unsigned ? '-unsigned' : ''}.hap`)
+      if (unsigned) copyFileSync(input, output)
+      else {
+        signApp({ tool, material, input, output, alias: environment.OHOS_KEY_ALIAS || 'monkeyai', isHap: true })
+        verifyApp({ tool, input: output, outDir: staging, prefix: rows[i].module.name })
+        // 签名工具一旦重打包就会压缩 abc/so，AGC 的准入检测会直接判不通过。
+        // 在这里拦下来，比上传后被拒省一轮排查。
+        execFileSync('python3', ['-c', CHECK_STORED_SCRIPT, output], { stdio: 'inherit' })
+      }
+      return output
+    })
+    const app = join(outDir, `${basename}${unsigned ? '-unsigned' : ''}.app`)
+    const staged = unsigned ? app : join(staging, 'bundle.app')
+    const replacements = Object.fromEntries(inputs.map((input, i) => [fileBasename(input), signed[i]]))
+    execFileSync('python3', ['-c', MULTI_PACK_SCRIPT, template, staged, JSON.stringify(replacements)], { stdio: 'inherit' })
+    if (!unsigned) {
+      signApp({ tool, material, input: staged, output: app, alias: environment.OHOS_KEY_ALIAS || 'monkeyai', isHap: false })
+      verifyApp({ tool, input: app, outDir: staging, prefix: 'bundle' })
+    }
+    return { hap: signed[0], haps: signed, app }
+  } finally {
+    rmSync(staging, { recursive: true, force: true })
+  }
+}
+
+/**
+ * 签名后自检：`.abc` 与 `.so` 必须保持 STORED。
+ *
+ * 鸿蒙要求 ArkTS 字节码与动态库在包内不压缩（AGC 的「abc 文件压缩检测」会拒收）。
+ * hap-sign-tool 正常是追加签名块，但输入结构不符合预期时会重打包并全部压缩，
+ * 这里把那种情况直接变成构建失败，避免打出一个上传必被拒的包。
+ */
+const CHECK_STORED_SCRIPT = String.raw`
+import sys, zipfile
+with zipfile.ZipFile(sys.argv[1]) as z:
+    bad = [n for n in z.namelist()
+           if (n.endswith('.abc') or n.endswith('.so')) and z.getinfo(n).compress_type != 0]
+if bad:
+    sys.exit('签名后这些条目被压缩了（AGC 准入检测会判不通过）：' + ', '.join(sorted(bad)[:5]))
+`
+
+const MULTI_PACK_SCRIPT = String.raw`
+import json, sys, zipfile
+template, output, mapping = sys.argv[1:]
+replacements = json.loads(mapping)
+with zipfile.ZipFile(template) as source, zipfile.ZipFile(output, 'w', zipfile.ZIP_DEFLATED) as target:
+    expected = {n for n in source.namelist() if n.endswith('.hap')}
+    if expected != set(replacements):
+        sys.exit('HAP 与官方模板条目不一致')
+    for name in source.namelist():
+        if name in replacements:
+            target.write(replacements[name], arcname=name)
+        else:
+            target.writestr(name, source.read(name))
+`
+
+/**
+ * 把一个 HAP 的 pack.info 收缩到「只描述自己」。
+ *
+ * multiApp 会把整个 App 的清单写回每个 HAP，因此 dist 里那份 `-unsigned.hap`
+ * 的 pack.info 已经是多模块的。把它再当输入跑一次 multiApp，模块条目就会翻倍
+ * （electron, entry → electron, entry, electron, entry），AGC 上传报
+ * 996「软件包解析失败」。这里按模块名过滤，保证无论输入来自 hvigor 还是 dist，
+ * 进入 multiApp 的每个 HAP 都只描述自己。
+ *
+ * 过滤结果不是恰好一项时保持原样，交给 multiApp 自己的校验报错，不吞掉异常结构。
+ */
+const NORMALIZE_PACK_INFO_SCRIPT = String.raw`
+import json, os, sys, zipfile
+hap, module_name = sys.argv[1], sys.argv[2]
+with zipfile.ZipFile(hap) as source:
+    names = source.namelist()
+    if 'pack.info' not in names:
+        sys.exit(0)
+    info = json.loads(source.read('pack.info'))
+    packages = [p for p in info.get('packages', []) if str(p.get('name', '')).split('-')[0] == module_name]
+    modules = [m for m in info.get('summary', {}).get('modules', [])
+               if m.get('distro', {}).get('moduleName') == module_name]
+    if len(packages) != 1 or len(modules) != 1:
+        sys.exit(0)
+    if len(info.get('packages', [])) == 1 and len(info['summary']['modules']) == 1:
+        sys.exit(0)
+    info['packages'] = packages
+    info['summary']['modules'] = modules
+    payload = json.dumps(info, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+    tmp = hap + '.packinfo'
+    # 保留原有压缩方式：.abc/.so 在包里必须是 STORED，重写 zip 时用默认的
+    # DEFLATED 会把它们压掉，AGC 准入检测直接判不通过。
+    with zipfile.ZipFile(tmp, 'w') as target:
+        for name in names:
+            source_info = source.getinfo(name)
+            target.writestr(source_info, payload if name == 'pack.info' else source.read(name))
+os.replace(tmp, hap)
+`
 
 if (isMain(import.meta.url)) {
   console.error('这个模块只由 package-ohos.mjs 调用，不单独运行')

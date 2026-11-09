@@ -7,6 +7,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./models": "./src/models.ts",
+    "./billing": "./src/billing.ts",
+    "./resource-writes": "./src/resource-writes.ts",
     "./devices": "./src/devices.ts",
     "./device-tunnel": "./src/device-tunnel.ts",
     "./thinking": "./src/thinking.ts",

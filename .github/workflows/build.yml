@@ -1,0 +1,733 @@
+# [INPUT]: PR/main 源码、self-hosted Linux/macOS/Windows runner、Android SDK、鸿蒙构建镜像与 WebDAV 配置。
+# [OUTPUT]: ARM64 prod/release APK、桌面和手机 release HAP、双端未签名 .app、四平台加 Win7 桌面安装包及 SHA256 清单。
+# [POS]: 日常可下载测试包构建，只在 v tag 上使用正式签名；不覆盖 desktop.yml 的 tag 发行目录。
+# [PROTOCOL]: 变更时检查 .github/workflows/guidelines.md。
+name: build
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    # tag 只在正式签名时用；PR/main 一律出未签名测试包。
+    tags: ['v*']
+
+permissions:
+  contents: read
+  # desktop job 的 Linux 目标跑在阿里云的 ubuntu-ci-runner 容器里，凭据由 runner 上的 docker login 提供，
+  # 不用 GITHUB_TOKEN；packages: read 仍留给 GHCR 上其他产物。
+  packages: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GOPROXY: https://goproxy.cn,direct
+  GOSUMDB: sum.golang.google.cn
+  PNPM_CONFIG_REGISTRY: https://repo.huaweicloud.com/repository/npm/
+  NPM_CONFIG_REGISTRY: https://repo.huaweicloud.com/repository/npm/
+
+jobs:
+  android:
+    # 不在持久 self-hosted runner 上自动执行来自 fork 的代码或暴露上传凭据。
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: [self-hosted, linux, x64]
+    timeout-minutes: 90
+    container:
+      # 与 ci.yml 的 Linux job 同一个镜像；JDK 由 setup-java 装进 toolcache，Node 镜像自带。
+      image: chaitin-registry.cn-hangzhou.cr.aliyuncs.com/monkeyai/ubuntu-ci-runner:latest
+      options: --init
+      volumes:
+        # SDK/NDK/CMake 全在 $ANDROID_HOME 下面，挂宿主机持久目录，首次为空时由 setup-android 下载。
+        - /opt/android-sdk:/opt/android-sdk
+        - /opt/monkeyai-ci-cache:/ci-cache
+    env:
+      ANDROID_CI_KEYSTORE: monkeyai-android-${{ github.run_id }}-${{ github.run_attempt }}.keystore
+      ANDROID_HOME: /opt/android-sdk
+      ANDROID_SDK_ROOT: /opt/android-sdk
+      # 容器每次重建，~/.gradle 不保留；指到持久目录，发行包与依赖只下一次。
+      GRADLE_USER_HOME: /ci-cache/gradle
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # 宿主机目录不存在时 Docker 会建一个 root 所有的空目录，容器用户写不进去；
+      # 镜像带免密 sudo（ci.yml 也是这么处理 /ci-cache 的）。
+      - name: 准备 Android 构建目录
+        run: |
+          for dir in /opt/android-sdk /ci-cache/gradle; do
+            sudo -n install -d -m 0775 "$dir"
+            if [ ! -w "$dir" ]; then
+              sudo -n chown -R "$(id -u):$(id -g)" "$dir"
+            fi
+          done
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+
+      # setup-java 的 temurin 没有镜像开关：它按版本问 Adoptium API，拿到的 link 就是
+      # github.com/adoptium/temurin17-binaries 的 release，国内 runner 下这 190 MB 很慢。
+      # 改成自己从清华的 Adoptium 镜像取（实测 40 MB/s 上下），再用 jdkfile 交给 setup-java
+      # 装进 toolcache；签名换成核对 Adoptium API 公布的 sha256，镜像没同步到新补丁时回退官方链接。
+      - name: 准备 JDK 17 归档
+        id: jdk
+        run: |
+          set -euo pipefail
+          meta=$(curl -fsSL 'https://api.adoptium.net/v3/assets/latest/17/hotspot?architecture=x64&image_type=jdk&os=linux&vendor=eclipse')
+          mapfile -t pkg < <(echo "$meta" | jq -r '.[0].binary.package | .name, .checksum, .link')
+          archive="$RUNNER_TEMP/${pkg[0]}"
+          curl -fsSL -o "$archive" "https://mirrors.tuna.tsinghua.edu.cn/Adoptium/17/jdk/x64/linux/${pkg[0]}" \
+            || curl -fsSL -o "$archive" "${pkg[2]}"
+          echo "${pkg[1]}  $archive" | sha256sum -c -
+          echo "path=$archive" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          # jdkfile 是 setup-java 装本地压缩包的入口，toolcache 与 JAVA_HOME/PATH 照旧由它设置。
+          distribution: jdkfile
+          jdkFile: ${{ steps.jdk.outputs.path }}
+          # RN 0.84 的 gradle-plugin 固定 jvmToolchain(17)；装 17 才能直接命中，
+          # 不触发下载（Gradle 9 上那把下载器已经坏了，见 gradle.properties 的说明）。
+          java-version: '17'
+
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          log-accepted-android-sdk-licenses: false
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0 ndk;27.1.12297006 cmake;3.22.1'
+
+      - name: 安装并检查手机依赖
+        run: |
+          npx --yes pnpm@10.32.1 --dir mobile install --frozen-lockfile
+          npx --yes pnpm@10.32.1 --dir mobile typecheck
+          npx --yes pnpm@10.32.1 --dir mobile lint
+          npx --yes pnpm@10.32.1 --dir mobile test --runInBand --forceExit
+
+      - name: 同步统一版本
+        id: version
+        run: |
+          node --input-type=module <<'NODE'
+          import { appendFileSync, readFileSync } from 'node:fs';
+          import { writeDesktopVersions } from './scripts/version.mjs';
+          const { version } = JSON.parse(readFileSync('apps/desktop/package.json', 'utf8'));
+          writeDesktopVersions(process.cwd(), version);
+          appendFileSync(process.env.GITHUB_OUTPUT, `version=${version}\n`);
+          NODE
+
+      - name: 准备 Android 签名材料
+        id: signing
+        env:
+          # 只有 tag 构建才把正式密钥库交给这一步；PR/main 拿到空串，退回临时调试签名。
+          ANDROID_KEYSTORE_BASE64: ${{ github.ref_type == 'tag' && secrets.ANDROID_KEYSTORE_BASE64 || '' }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ github.ref_type == 'tag' && secrets.ANDROID_KEYSTORE_PASSWORD || '' }}
+          ANDROID_KEY_ALIAS: ${{ github.ref_type == 'tag' && secrets.ANDROID_KEY_ALIAS || '' }}
+          ANDROID_KEY_PASSWORD: ${{ github.ref_type == 'tag' && secrets.ANDROID_KEY_PASSWORD || '' }}
+        run: |
+          set -euo pipefail
+          umask 077
+          if [ "${{ github.ref_type }}" = tag ] \
+            && [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] \
+            && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/monkeyai-release.keystore"
+            {
+              echo "ANDROID_SIGNING_STORE_FILE=$RUNNER_TEMP/monkeyai-release.keystore"
+              echo "ANDROID_SIGNING_STORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD"
+              echo "ANDROID_SIGNING_KEY_ALIAS=$ANDROID_KEY_ALIAS"
+              echo "ANDROID_SIGNING_KEY_PASSWORD=$ANDROID_KEY_PASSWORD"
+            } >> "$GITHUB_ENV"
+            echo "mode=release" >> "$GITHUB_OUTPUT"
+            echo "tag 构建：使用正式签名密钥库"
+          else
+            keytool -genkeypair -noprompt -keystore "$RUNNER_TEMP/$ANDROID_CI_KEYSTORE" \
+              -storepass android -keypass android -alias androiddebugkey \
+              -keyalg RSA -keysize 2048 -validity 30 \
+              -dname 'CN=Android CI Debug,O=MonkeyAI,C=CN'
+            {
+              echo "ANDROID_SIGNING_STORE_FILE=$RUNNER_TEMP/$ANDROID_CI_KEYSTORE"
+              echo "ANDROID_SIGNING_STORE_PASSWORD=android"
+              echo "ANDROID_SIGNING_KEY_ALIAS=androiddebugkey"
+              echo "ANDROID_SIGNING_KEY_PASSWORD=android"
+            } >> "$GITHUB_ENV"
+            echo "mode=ci-debug" >> "$GITHUB_OUTPUT"
+            if [ "${{ github.ref_type }}" = tag ]; then
+              echo "::warning::tag 构建缺少 ANDROID_KEYSTORE_BASE64 / ANDROID_KEYSTORE_PASSWORD / ANDROID_KEY_ALIAS / ANDROID_KEY_PASSWORD：退回 CI 临时调试签名，不能对外分发"
+            else
+              echo "非 tag 构建：使用 CI 临时调试签名"
+            fi
+          fi
+
+      # 发行包从镜像下载并校验 sha256：直连 services.gradle.org 时多次下到截断的 zip，
+      # 报 "zip END header not found" 与 checksum 不符。只对下载阶段重试，构建失败不重试。
+      - name: 预热 Gradle 发行包
+        working-directory: mobile/android
+        run: |
+          for attempt in 1 2 3; do
+            if ./gradlew --version; then
+              exit 0
+            fi
+            echo "::warning::Gradle 发行包下载或校验失败（第 $attempt 次），清理缓存后重试"
+            rm -rf "$GRADLE_USER_HOME/wrapper/dists/gradle-9.0.0-bin"
+          done
+          echo "::error::Gradle 发行包连续 3 次下载失败"
+          exit 1
+
+      - name: 构建 ARM64 prod release APK
+        working-directory: mobile/android
+        env:
+          APP_BUILD_MODE: prod
+          APP_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a \
+            "-Pandroid.injected.signing.store.file=$ANDROID_SIGNING_STORE_FILE" \
+            "-Pandroid.injected.signing.store.password=$ANDROID_SIGNING_STORE_PASSWORD" \
+            "-Pandroid.injected.signing.key.alias=$ANDROID_SIGNING_KEY_ALIAS" \
+            "-Pandroid.injected.signing.key.password=$ANDROID_SIGNING_KEY_PASSWORD"
+
+      - name: 归档 APK 并生成校验和
+        run: node scripts/mobile-artifacts.mjs ${{ steps.signing.outputs.mode == 'release' && '--release' || '' }}
+
+      - name: 上传 Android 产物到 WebDAV
+        env:
+          ARTIFACTS_WEBDAV: ${{ secrets.ARTIFACTS_WEBDAV || vars.ARTIFACTS_WEBDAV }}
+          ARTIFACTS_WEBDAV_INSECURE: ${{ secrets.ARTIFACTS_WEBDAV_INSECURE || vars.ARTIFACTS_WEBDAV_INSECURE || '1' }}
+          ARTIFACTS_WEBDAV_PREFIX: builds/${{ github.ref_type == 'tag' && format('tag/{0}', github.ref_name) || (github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || 'main') }}
+        run: |
+          node --input-type=module -e "import { webdavConfiguration } from './scripts/artifact-webdav.mjs'; webdavConfiguration();"
+          node scripts/artifact-webdav.mjs --os android --arch arm64
+
+      - name: 清理临时签名
+        if: ${{ always() }}
+        run: rm -f -- "$RUNNER_TEMP/$ANDROID_CI_KEYSTORE" "$RUNNER_TEMP/monkeyai-release.keystore"
+
+  ios:
+    # 与 android / ohos 同一条：fork PR 不在持久 self-hosted runner 上执行。
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: [self-hosted, macOS, ARM64]
+    timeout-minutes: 90
+    env:
+      IOS_BUNDLE_ID: com.chaitin.monkeyai
+      IOS_TEAM_ID: 8Z56KX83T3
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # checkout 的 git clean -ffdx 会把 mobile/ios/Pods 一起清掉，而 RN 的两个预编译
+      # framework（dependencies 17 MB + core 77 MB，debug/release 各一份）就放在
+      # Pods/*-artifacts 下。RN 的下载脚本是幂等的：文件在就直接跳过。所以 checkout 前
+      # 挪到持久目录、checkout 后放回去，只有版本变化（文件名带版本号）才会重下。
+      - name: 暂存 RN 预编译产物
+        run: |
+          cache="$HOME/.cache/monkeyai-rn-artifacts"
+          mkdir -p "$cache"
+          for dir in ReactNativeCore-artifacts ReactNativeDependencies-artifacts; do
+            rm -rf "$cache/$dir"
+            if [ -d "mobile/ios/Pods/$dir" ]; then
+              mv "mobile/ios/Pods/$dir" "$cache/$dir"
+            fi
+          done
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: 恢复 RN 预编译产物
+        run: |
+          cache="$HOME/.cache/monkeyai-rn-artifacts"
+          mkdir -p mobile/ios/Pods
+          for dir in ReactNativeCore-artifacts ReactNativeDependencies-artifacts; do
+            if [ -d "$cache/$dir" ]; then
+              mv "$cache/$dir" "mobile/ios/Pods/$dir"
+            fi
+          done
+
+      - name: 准备产物路径
+        # runner 上下文只在步骤里可用，不能写进 job 级 env。
+        run: |
+          {
+            echo "IOS_ARCHIVE=$RUNNER_TEMP/MonkeyAI.xcarchive"
+            echo "IOS_EXPORT_DIR=$RUNNER_TEMP/ios-export"
+            echo "IOS_KEYCHAIN=$RUNNER_TEMP/monkeyai-ios.keychain-db"
+            echo "IOS_PROFILE_PATH=$RUNNER_TEMP/monkeyai-ci.mobileprovision"
+          } >> "$GITHUB_ENV"
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+
+      - name: 安装手机依赖
+        run: npx --yes pnpm@10.32.1 --dir mobile install --frozen-lockfile
+
+      # macOS 自带 Ruby 2.6，而 mobile/Gemfile.lock 锁的是 bundler 4.0.23（要求 Ruby >= 3.2），
+      # CocoaPods 1.15 也要求 >= 2.7，系统 Ruby 两样都做不到。这里装一份独立的 3.3：
+      # 只把它的 bin 前置进 PATH，系统 Ruby 与 /usr/bin/bundle 保持原样。
+      #
+      # setup-ruby 的预编译 Ruby 把 /Users/runner/hostedtoolcache 写死进二进制（它不认
+      # RUNNER_TOOL_CACHE），而这台机器的用户是 monkey、/Users 又归 root。目录由运维在 runner
+      # 上一次性建好，CI 只检查可写，不在这里跑 sudo：
+      #   sudo mkdir -p /Users/runner/hostedtoolcache
+      #   sudo chown -R "$(id -u):$(id -g)" /Users/runner/hostedtoolcache
+      - name: 检查 setup-ruby 的安装目录
+        run: |
+          cache=/Users/runner/hostedtoolcache
+          if [ ! -w "$cache" ]; then
+            echo "::error::$cache 不存在或当前用户不可写。setup-ruby 的预编译 Ruby 只能装在这里（路径写死在二进制里），请在 runner 上执行：sudo mkdir -p $cache && sudo chown -R \$(id -u):\$(id -g) $cache"
+            exit 1
+          fi
+
+      - uses: ruby/setup-ruby@b3aaceaef7e0ee231b499e7b5f49c03fc1d32199 # v1
+        with:
+          ruby-version: '3.3'
+          bundler: 4.0.23
+
+      - name: 安装 Pods
+        working-directory: mobile
+        env:
+          # RN 的 prebuilt framework 从 Maven Central 拉（dependencies 17 MB + core 77 MB），
+          # 跨境要几分钟。RN 官方留了 ENTERPRISE_REPOSITORY 覆盖 Maven 根地址，
+          # 镜像的目录结构必须与 Maven Central 一致（华为云满足）。
+          ENTERPRISE_REPOSITORY: https://repo.huaweicloud.com/repository/maven
+        run: |
+          # rubygems 同样跨境；Gemfile 里的 source 保持官方，只改 runner 的本机配置，
+          # 之后同一台机器上的 bundle 都走镜像。
+          bundle config set --global mirror.https://rubygems.org https://mirrors.tuna.tsinghua.edu.cn/rubygems/
+          bundle install --jobs 4
+          bundle exec pod install --project-directory=ios
+
+      - name: 判断 iOS 签名模式
+        id: signing
+        env:
+          # 只有 tag 构建才把凭据交给脚本；PR/main 拿到的是空串，等同未配置。
+          IOS_CERT_P12_BASE64: ${{ github.ref_type == 'tag' && secrets.IOS_CERT_P12_BASE64 || '' }}
+          IOS_PROVISIONING_PROFILE_BASE64: ${{ github.ref_type == 'tag' && secrets.IOS_PROVISIONING_PROFILE_BASE64 || '' }}
+        run: |
+          if [ "${{ github.ref_type }}" != "tag" ]; then
+            echo "mode=unsigned" >> "$GITHUB_OUTPUT"
+            echo "非 tag 构建：不注入 iOS 签名材料，产物为未签名 archive"
+          elif [ -n "$IOS_CERT_P12_BASE64" ] && [ -n "$IOS_PROVISIONING_PROFILE_BASE64" ]; then
+            echo "mode=signed" >> "$GITHUB_OUTPUT"
+          else
+            echo "mode=unsigned" >> "$GITHUB_OUTPUT"
+            echo "::warning::tag 构建缺少 IOS_CERT_P12_BASE64 或 IOS_PROVISIONING_PROFILE_BASE64：只产出未签名 archive，装不到设备"
+          fi
+
+      - name: 导入签名材料
+        if: ${{ steps.signing.outputs.mode == 'signed' }}
+        id: keychain
+        env:
+          IOS_CERT_P12_BASE64: ${{ secrets.IOS_CERT_P12_BASE64 }}
+          IOS_CERT_PASSWORD: ${{ secrets.IOS_CERT_PASSWORD }}
+          IOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+        run: |
+          set -euo pipefail
+          keychain_password="$(uuidgen)"
+          echo "$IOS_CERT_P12_BASE64" | base64 --decode > "$RUNNER_TEMP/ios-cert.p12"
+          security create-keychain -p "$keychain_password" "$IOS_KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$IOS_KEYCHAIN"
+          security unlock-keychain -p "$keychain_password" "$IOS_KEYCHAIN"
+          security import "$RUNNER_TEMP/ios-cert.p12" -k "$IOS_KEYCHAIN" -P "$IOS_CERT_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$IOS_KEYCHAIN"
+          security list-keychains -d user -s "$IOS_KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          echo "$IOS_PROVISIONING_PROFILE_BASE64" | base64 --decode > "$IOS_PROFILE_PATH"
+          security cms -D -i "$IOS_PROFILE_PATH" > "$RUNNER_TEMP/ios-profile.plist"
+          echo "uuid=$(/usr/libexec/PlistBuddy -c 'Print :UUID' "$RUNNER_TEMP/ios-profile.plist")" >> "$GITHUB_OUTPUT"
+
+      - name: 构建 Release archive
+        working-directory: mobile
+        env:
+          MODE: ${{ steps.signing.outputs.mode }}
+          PROFILE_UUID: ${{ steps.keychain.outputs.uuid }}
+        run: |
+          set -o pipefail
+          args=(
+            -workspace ios/MonkeyAI.xcworkspace
+            -scheme MonkeyAI
+            -configuration Release
+            -destination 'generic/platform=iOS'
+            -archivePath "$IOS_ARCHIVE"
+          )
+          if [ "$MODE" = signed ]; then
+            # 手动签名：Profile 用 UUID 指定，避免依赖 runner 上的 Xcode 账号。
+            args+=(CODE_SIGN_STYLE=Manual "PROVISIONING_PROFILE_SPECIFIER=$PROFILE_UUID")
+          else
+            args+=(CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" CODE_SIGN_ENTITLEMENTS="")
+          fi
+          xcodebuild "${args[@]}" archive
+
+      - name: 导出 IPA
+        if: ${{ steps.signing.outputs.mode == 'signed' }}
+        env:
+          PROFILE_UUID: ${{ steps.keychain.outputs.uuid }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$IOS_EXPORT_DIR"
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>${{ vars.IOS_EXPORT_METHOD || 'ad-hoc' }}</string>
+            <key>signingStyle</key><string>manual</string>
+            <key>teamID</key><string>${IOS_TEAM_ID}</string>
+            <key>stripSwiftSymbols</key><true/>
+            <key>provisioningProfiles</key>
+            <dict><key>${IOS_BUNDLE_ID}</key><string>${PROFILE_UUID}</string></dict>
+          </dict>
+          </plist>
+          PLIST
+          xcodebuild -exportArchive -archivePath "$IOS_ARCHIVE" -exportPath "$IOS_EXPORT_DIR" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist"
+
+      - name: 校验包内版本
+        id: version
+        run: |
+          set -euo pipefail
+          expected="$(node -p "require('./apps/desktop/package.json').version")"
+          built="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$IOS_ARCHIVE/Products/Applications/MonkeyAI.app/Info.plist")"
+          if [ "$built" != "$expected" ]; then
+            echo "::error::iOS 产物版本 $built 与统一版本 $expected 不一致"
+            exit 1
+          fi
+          echo "version=$built" >> "$GITHUB_OUTPUT"
+
+      - name: 归档 iOS 产物并生成校验和
+        env:
+          MODE: ${{ steps.signing.outputs.mode }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          ipa="$(find "$IOS_EXPORT_DIR" -maxdepth 1 -name '*.ipa' -print -quit 2>/dev/null || true)"
+          if [ "$MODE" = signed ] && [ -n "$ipa" ]; then
+            input="$ipa"
+          else
+            # 没有签名只能留 archive：它验证了 Release 编译与设备切片，但不能安装。
+            input="$RUNNER_TEMP/MonkeyAI.xcarchive.zip"
+            ditto -c -k --sequesterRsrc --keepParent "$IOS_ARCHIVE" "$input"
+          fi
+          node scripts/mobile-artifacts.mjs --ios "$input" --bundle-version "$VERSION"
+
+      - name: 上传 iOS 产物到 WebDAV
+        env:
+          ARTIFACTS_WEBDAV: ${{ secrets.ARTIFACTS_WEBDAV || vars.ARTIFACTS_WEBDAV }}
+          ARTIFACTS_WEBDAV_INSECURE: ${{ secrets.ARTIFACTS_WEBDAV_INSECURE || vars.ARTIFACTS_WEBDAV_INSECURE || '1' }}
+          ARTIFACTS_WEBDAV_PREFIX: builds/${{ github.ref_type == 'tag' && format('tag/{0}', github.ref_name) || (github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || 'main') }}
+        run: |
+          node --input-type=module -e "import { webdavConfiguration } from './scripts/artifact-webdav.mjs'; webdavConfiguration();"
+          node scripts/artifact-webdav.mjs --os ios --arch arm64
+
+      - name: 清理签名材料
+        if: ${{ always() }}
+        run: |
+          security delete-keychain "$IOS_KEYCHAIN" 2>/dev/null || true
+          rm -f "$RUNNER_TEMP/ios-cert.p12" "$RUNNER_TEMP/ios-profile.plist" "$IOS_PROFILE_PATH"
+
+  ohos:
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: [self-hosted, linux, x64]
+    timeout-minutes: 90
+    container:
+      # 与 desktop.yml 的 SDK/API/Electron 运行时版本保持一致；runner 需预先 docker login。
+      image: chaitin-registry.cn-hangzhou.cr.aliyuncs.com/monkeyai/ohos-hap-builder:latest
+      options: --init
+    env:
+      OHOS_BUNDLE_NAME: com.chaitin.monkeyai
+      MONKEYAI_UPDATE_BASE_URL: ${{ secrets.MONKEYAI_UPDATE_BASE_URL || vars.MONKEYAI_UPDATE_BASE_URL }}
+      MONKEYAI_RUNTIME_PUBLIC_KEY: ${{ vars.MONKEYAI_RUNTIME_PUBLIC_KEY }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: recursive
+          token: ${{ secrets.OHMYAGENT_TOKEN || github.token }}
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: 信任工作区
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
+        with:
+          cache: false
+
+      - name: 安装依赖
+        run: |
+          pnpm install --frozen-lockfile
+          npx --yes pnpm@10.32.1 --dir mobile install --frozen-lockfile
+
+      - name: 检查鸿蒙环境与构建脚本
+        run: |
+          node scripts/ohos-env.mjs
+          pnpm test:ohos
+          pnpm test:build
+
+      - name: 构建 Go 引擎与 runtime
+        run: |
+          node scripts/engine.mjs --os ohos --arch arm64
+          node scripts/runtime-go.mjs --os ohos --arch arm64
+
+      - name: 构建 Office 服务及原生模块
+        env:
+          # cargo 默认按核数并行，容器里会同时起二十多个 BiSheng clang++，把内存和 CPU 挤爆；
+          # 压到 8 个。对 office-preview-server 与 vectorizer 的 cargo build 都生效。
+          CARGO_BUILD_JOBS: '8'
+        run: |
+          node scripts/office-preview-server.mjs --os ohos --arch arm64
+          node scripts/ohos-native-node-bin.mjs
+          node scripts/ohos-ripgrep.mjs
+          node scripts/ohos-sharp-wasm.mjs
+          node scripts/ohos-env.mjs --artifacts
+
+      - name: 构建浏览器扩展及 Web
+        run: |
+          pnpm browser:prepare
+          pnpm --filter @monkeyai/web build
+
+      - name: 判定鸿蒙签名模式
+        id: signing
+        env:
+          # 只有 tag 构建才把凭据交给脚本；PR/main 拿到的是空串，等同未配置。
+          OHOS_CERT_BASE64: ${{ github.ref_type == 'tag' && secrets.OHOS_CERT_BASE64 || '' }}
+          OHOS_PROFILE_BASE64: ${{ github.ref_type == 'tag' && secrets.OHOS_PROFILE_BASE64 || '' }}
+          OHOS_KEYSTORE_BASE64: ${{ github.ref_type == 'tag' && secrets.OHOS_KEYSTORE_BASE64 || '' }}
+          OHOS_KEY_PWD: ${{ github.ref_type == 'tag' && secrets.OHOS_KEY_PWD || '' }}
+          OHOS_STORE_PWD: ${{ github.ref_type == 'tag' && secrets.OHOS_STORE_PWD || '' }}
+        run: |
+          if [ "${{ github.ref_type }}" != "tag" ]; then
+            echo "unsigned=true" >> "$GITHUB_OUTPUT"
+            echo "非 tag 构建：不注入鸿蒙签名材料，产物为 unsigned"
+          else
+            node scripts/signing-mode.mjs ohos false ohos-arm64
+          fi
+
+      - name: 构建桌面和手机 HAP 及双端 APP
+        # --unsigned 是强制开关：只在判定为 unsigned时传，否则由 package-ohos 自己按凭据签名。
+        env:
+          OHOS_CERT_BASE64: ${{ steps.signing.outputs.unsigned != 'true' && secrets.OHOS_CERT_BASE64 || '' }}
+          OHOS_PROFILE_BASE64: ${{ steps.signing.outputs.unsigned != 'true' && secrets.OHOS_PROFILE_BASE64 || '' }}
+          OHOS_KEYSTORE_BASE64: ${{ steps.signing.outputs.unsigned != 'true' && secrets.OHOS_KEYSTORE_BASE64 || '' }}
+          OHOS_KEY_PWD: ${{ steps.signing.outputs.unsigned != 'true' && secrets.OHOS_KEY_PWD || '' }}
+          OHOS_STORE_PWD: ${{ steps.signing.outputs.unsigned != 'true' && secrets.OHOS_STORE_PWD || '' }}
+        run: node scripts/package-ohos.mjs --skip-gate ${{ steps.signing.outputs.unsigned == 'true' && '--unsigned' || '' }}
+
+      - name: 上传鸿蒙产物到 WebDAV
+        env:
+          ARTIFACTS_WEBDAV: ${{ secrets.ARTIFACTS_WEBDAV || vars.ARTIFACTS_WEBDAV }}
+          ARTIFACTS_WEBDAV_INSECURE: ${{ secrets.ARTIFACTS_WEBDAV_INSECURE || vars.ARTIFACTS_WEBDAV_INSECURE || '1' }}
+          ARTIFACTS_WEBDAV_PREFIX: builds/${{ github.ref_type == 'tag' && format('tag/{0}', github.ref_name) || (github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || 'main') }}
+        run: |
+          node --input-type=module -e "import { webdavConfiguration } from './scripts/artifact-webdav.mjs'; webdavConfiguration();"
+          node scripts/artifact-webdav.mjs --os ohos --arch arm64
+
+  # 桌面端：步骤与 desktop.yml 的 build job 同源，但只保留构建，不搬类型检查、单测、Electron 冒烟与 Win7 验收工具包。
+  # 五个目标各自一台 runner，linux-x64 跑在 ubuntu-ci-runner 容器里（Node 与 Go 都由镜像提供）。
+  desktop:
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: [self-hosted, macOS, ARM64]
+            target: --mac --arm64
+            platform: mac
+            artifact: mac-arm64
+            arch: arm64
+          - os: [self-hosted, macOS, ARM64]
+            target: --mac --x64
+            platform: mac
+            artifact: mac-x64
+            arch: x64
+          - os: [self-hosted, windows, x64]
+            target: --win --x64
+            platform: win
+            artifact: win-x64
+            arch: x64
+          - os: [self-hosted, windows, x64]
+            target: --win7
+            platform: win
+            artifact: win7-x64
+            flavor: win7
+            arch: x64
+          - os: [self-hosted, linux, x64]
+            target: --linux --x64
+            platform: linux
+            artifact: linux-x64
+            arch: x64
+    runs-on: ${{ matrix.os }}
+    # Windows 的默认 shell 是 pwsh，而签名判定与打包分支都是 bash 语法；四个目标统一用 bash。
+    defaults:
+      run:
+        shell: bash
+    env:
+      # 三个平台统一显式指定 store，不依赖各自的家目录默认值：Linux 跑在容器里、
+      # Windows 的 %LOCALAPPDATA% 不跨 job 保留，macOS 的 ~/Library/pnpm/store 实测
+      # 也没有复用。放在 workspace 上一级的持久盘，checkout 的 git clean 只清仓库目录。
+      PNPM_CONFIG_STORE_DIR: ${{ format('{0}/../.pnpm-store', github.workspace) }}
+      # 国内 runner 直连 GitHub release 下 electron，连接会中途被掐：@electron/get 报
+      # "ReadError: The server aborted pending request"（got 的 TLS socket 提前关闭）。
+      # 三个平台统一走华为云的 electron 镜像，版本与官方一致，SHASUMS256.txt 也同步。
+      ELECTRON_MIRROR: https://mirrors.huaweicloud.com/electron/
+      # electron-builder 自己下的辅助二进制同理由 GitHub release 换成同一站点的镜像：nsis、nsis-resources
+      # 与 winCodeSign 都按 `<release>/<file>` 布局（如 nsis-3.0.4.1/nsis-3.0.4.1.7z）。
+      # 校验照旧：工具集版本带的 sha256 由 @electron/get 核对，sha512 由 electron-builder 自行核对。
+      ELECTRON_BUILDER_BINARIES_MIRROR: https://mirrors.huaweicloud.com/electron-builder-binaries/
+      # rustup 默认从 static.rust-lang.org 下工具链，跨境很慢。走 rsproxy：中科大的镜子
+      # 只同步了 channel manifest，实际 tar.xz 返回 403（Cloudflare 拦），装不上工具链。
+      # DIST_SERVER 不带 /rustup 后缀（rustup 自己拼 dist/），UPDATE_ROOT 才是装脚本目录。
+      # 与 .github/ci-image 两个 Dockerfile 保持同一套源。
+      RUSTUP_DIST_SERVER: https://rsproxy.cn
+      RUSTUP_UPDATE_ROOT: https://rsproxy.cn/rustup
+      # cargo 的索引与 crate 缓存放到 workspace 上一级的持久盘，与 PNPM_CONFIG_STORE_DIR 同一处。
+      # 不设的话用镜像里的 /usr/local/cargo：那是构建镜像时以 root 建的，容器以 ci（uid 1001）
+      # 运行，cargo zigbuild 往里写 crate 会 Permission denied（镜像里 cargo-zigbuild 已装好，
+      # 缺的只是这个可写目录）。非 Linux 平台不用 cargo，多设一个变量无影响。
+      CARGO_HOME: ${{ matrix.platform == 'linux' && format('{0}/../.cargo-home', github.workspace) || '' }}
+    container:
+      image: ${{ matrix.platform == 'linux' && 'chaitin-registry.cn-hangzhou.cr.aliyuncs.com/monkeyai/ubuntu-ci-runner:latest' || '' }}
+      options: --init
+      volumes:
+        - /opt/monkeyai-ci-cache:/ci-cache
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: recursive
+          token: ${{ secrets.OHMYAGENT_TOKEN || github.token }}
+          persist-credentials: false
+          # 发行门禁要比对全部 tag 和 origin/main，非 tag 构建也照拉，保持两条路径一致。
+          fetch-depth: 0
+          fetch-tags: true
+
+      # linux 跑在容器里，家目录不跨 job 保留，electron 每次都要重下 100 MB。这里把两处下载缓存
+      # 放到 workspace 上一级的持久目录（和 PNPM_CONFIG_STORE_DIR 同一位置），checkout 的
+      # git clean 只清仓库目录，扫不到它。环境变量名由各自实现决定：electron 的 postinstall 读
+      # electron_config_cache，electron-builder 读 ELECTRON_BUILDER_CACHE（必须是绝对路径，否则忽略）。
+      - name: 准备 electron 下载缓存
+        if: matrix.platform == 'linux'
+        run: |
+          cache="$(dirname "$GITHUB_WORKSPACE")/.electron-cache"
+          mkdir -p "$cache/electron" "$cache/electron-builder"
+          {
+            echo "electron_config_cache=$cache/electron"
+            echo "ELECTRON_BUILDER_CACHE=$cache/electron-builder"
+          } >> "$GITHUB_ENV"
+
+      # linux-x64 跑在 monkeyai-ci 容器里，Node 与 Go 都在镜像内；其余平台仍用 runner 的 toolcache。
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        if: matrix.platform != 'linux'
+        with:
+          node-version-file: .nvmrc
+
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
+        with:
+          cache: false
+
+      - name: 判定桌面端签名模式
+        id: signing
+        env:
+          # 只有 tag 构建才把凭据交给脚本；PR/main 拿到的是空串，等同于未配置。
+          CSC_LINK: ${{ github.ref_type == 'tag' && matrix.platform == 'mac' && secrets.MAC_CSC_LINK || '' }}
+          WIN_SIGN_SERVER: ${{ github.ref_type == 'tag' && matrix.platform == 'win' && secrets.WIN_SIGN_SERVER || '' }}
+          WIN_SIGN_TOKEN: ${{ github.ref_type == 'tag' && matrix.platform == 'win' && secrets.WIN_SIGN_TOKEN || '' }}
+        run: |
+          if [ "${{ github.ref_type }}" != "tag" ]; then
+            echo "unsigned=true" >> "$GITHUB_OUTPUT"
+            echo "非 tag 构建：不注入桌面端签名材料，产物为 unsigned"
+            exit 0
+          fi
+          # Win7 兼容版不参与降级：它只出严格签名的发行包，缺凭据直接失败，不静默产出未签名包。
+          if [ "${{ matrix.flavor }}" = "win7" ] && { [ -z "$WIN_SIGN_SERVER" ] || [ -z "$WIN_SIGN_TOKEN" ]; }; then
+            echo "::error::Win7 发行包必须签名：缺少 WIN_SIGN_SERVER 或 WIN_SIGN_TOKEN"
+            exit 1
+          fi
+          node scripts/signing-mode.mjs "${{ matrix.platform }}" false "${{ matrix.artifact }}"
+
+      - name: 安装依赖
+        run: pnpm install --frozen-lockfile
+
+      # Go 版本来自 apps/runtime/go.mod 的 toolchain 行，与桌面端打包用同一个编译器；
+      # linux-x64 的 Go 在镜像内，其余平台由 setup-go 装进 runner 的 toolcache。
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        if: matrix.platform != 'linux'
+        with:
+          go-version-file: apps/runtime/go.mod
+          check-latest: true
+          cache: false
+
+      # office 预览服务是 Rust 程序：按 crate 里的 rust-toolchain.toml 装固定版本，和本机出包用同一个编译器
+      - name: 安装固定的 Rust 工具链
+        run: |
+          channel="$(sed -nE 's/^channel *= *"([^"]+)".*/\1/p' vendor/docserver/office-preview-server/rust-toolchain.toml)"
+          test -n "$channel"
+          rustup toolchain install "$channel" --profile minimal --no-self-update
+          if [[ "${{ matrix.artifact }}" == "mac-x64" ]]; then
+            rustup target add x86_64-apple-darwin --toolchain "$channel"
+          fi
+          rustup run "$channel" cargo --version
+
+          # crates 依赖同样跨境，而 [source] 表只能写在配置文件里、没有等价环境变量。
+          # 写进 CARGO_HOME；runner 上已经配过别的源时不覆盖（判据是有没有 replace-with）。
+          cargo_config="${CARGO_HOME:-$HOME/.cargo}/config.toml"
+          mkdir -p "$(dirname "$cargo_config")"
+          if ! grep -q 'replace-with' "$cargo_config" 2>/dev/null; then
+            cat >> "$cargo_config" <<'TOML'
+
+          [source.crates-io]
+          replace-with = "rsproxy-sparse"
+
+          [source.rsproxy-sparse]
+          registry = "sparse+https://rsproxy.cn/index/"
+          TOML
+          fi
+
+      # Win7 兼容版的原生模块（PTY、VT、生命周期）要用 MSVC 现编，先激活 x64 MSVC 与 Windows SDK。
+      - name: 激活 Win7 原生 MSVC
+        if: matrix.flavor == 'win7'
+        shell: pwsh
+        run: ./scripts/activate-msvc.ps1
+
+      # 有更新根地址才是发行包（走 tag 门禁、签名与公证）；没有就是带占位更新地址的测试包，
+      # 与本地 --no-update 同一条路径。
+      - name: 构建安装包
+        env:
+          MONKEYAI_UPDATE_BASE_URL: ${{ github.ref_type == 'tag' && (secrets.MONKEYAI_UPDATE_BASE_URL || vars.MONKEYAI_UPDATE_BASE_URL) || '' }}
+          MONKEYAI_RUNTIME_PUBLIC_KEY: ${{ vars.MONKEYAI_RUNTIME_PUBLIC_KEY }}
+          CSC_IDENTITY_AUTO_DISCOVERY: ${{ github.ref_type == 'tag' && steps.signing.outputs.unsigned != 'true' && matrix.platform == 'mac' && secrets.MAC_CSC_LINK != '' && 'true' || 'false' }}
+          CSC_LINK: ${{ github.ref_type == 'tag' && steps.signing.outputs.unsigned != 'true' && matrix.platform == 'mac' && secrets.MAC_CSC_LINK || '' }}
+          CSC_KEY_PASSWORD: ${{ github.ref_type == 'tag' && steps.signing.outputs.unsigned != 'true' && matrix.platform == 'mac' && secrets.MAC_CSC_KEY_PASSWORD || '' }}
+          # Windows 签名由公司签名平台完成（scripts/win-sign.mjs）：runner 要能访问平台地址；令牌只进 electron-builder 的环境
+          WIN_SIGN_SERVER: ${{ github.ref_type == 'tag' && steps.signing.outputs.unsigned != 'true' && matrix.platform == 'win' && secrets.WIN_SIGN_SERVER || '' }}
+          WIN_SIGN_TOKEN: ${{ github.ref_type == 'tag' && steps.signing.outputs.unsigned != 'true' && matrix.platform == 'win' && secrets.WIN_SIGN_TOKEN || '' }}
+          WIN_SIGN_INSECURE: ${{ github.ref_type == 'tag' && steps.signing.outputs.unsigned != 'true' && matrix.platform == 'win' && vars.WIN_SIGN_INSECURE || '' }}
+          WIN_SIGN_BLOB: ${{ github.ref_type == 'tag' && steps.signing.outputs.unsigned != 'true' && matrix.platform == 'win' && vars.WIN_SIGN_BLOB || '' }}
+          APPLE_ID: ${{ github.ref_type == 'tag' && steps.signing.outputs.unsigned != 'true' && matrix.platform == 'mac' && secrets.APPLE_ID || '' }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ github.ref_type == 'tag' && steps.signing.outputs.unsigned != 'true' && matrix.platform == 'mac' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ github.ref_type == 'tag' && steps.signing.outputs.unsigned != 'true' && matrix.platform == 'mac' && secrets.APPLE_TEAM_ID || '' }}
+          APPLE_API_KEY_P8: ${{ github.ref_type == 'tag' && steps.signing.outputs.unsigned != 'true' && matrix.platform == 'mac' && secrets.APPLE_API_KEY_P8 || '' }}
+          APPLE_API_KEY_ID: ${{ github.ref_type == 'tag' && steps.signing.outputs.unsigned != 'true' && matrix.platform == 'mac' && secrets.APPLE_API_KEY_ID || '' }}
+          APPLE_API_ISSUER: ${{ github.ref_type == 'tag' && steps.signing.outputs.unsigned != 'true' && matrix.platform == 'mac' && secrets.APPLE_API_ISSUER || '' }}
+        run: |
+          if [ "${{ github.ref_type }}" = tag ]; then
+            # package-ci 负责公证密钥落地、发行环境校验与发行门禁。
+            pnpm exec node scripts/package-ci.mjs ${{ matrix.target }} ${{ steps.signing.outputs.unsigned == 'true' && '--unsigned' || '' }}
+          else
+            # 测试包：强制未签名，不带更新地址，产物名带 -unsigned。
+            pnpm exec node scripts/package.mjs ${{ matrix.target }} --unsigned --no-update
+          fi
+
+      - name: 上传桌面端产物到 WebDAV
+        env:
+          ARTIFACTS_WEBDAV: ${{ secrets.ARTIFACTS_WEBDAV || vars.ARTIFACTS_WEBDAV }}
+          ARTIFACTS_WEBDAV_INSECURE: ${{ secrets.ARTIFACTS_WEBDAV_INSECURE || vars.ARTIFACTS_WEBDAV_INSECURE || '1' }}
+          ARTIFACTS_WEBDAV_PREFIX: builds/${{ github.ref_type == 'tag' && format('tag/{0}', github.ref_name) || (github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || 'main') }}
+        run: |
+          node --input-type=module -e "import { webdavConfiguration } from './scripts/artifact-webdav.mjs'; webdavConfiguration();"
+          node scripts/artifact-webdav.mjs --os ${{ matrix.platform }} --arch ${{ matrix.arch }} ${{ matrix.flavor == 'win7' && '--win7' || '' }}

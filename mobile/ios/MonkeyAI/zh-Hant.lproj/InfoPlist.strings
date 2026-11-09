@@ -1,0 +1,7 @@
+/*
+ * 简体（zh-Hans）与繁体（zh-Hant）系统的应用显示名。
+ * 英文及其他语言回落到 Info.plist 里的 MonkeyAI。
+ * 包名、Bundle ID、数据目录与钥匙串标识都不受这里影响。
+ */
+"CFBundleDisplayName" = "百智办公";
+"CFBundleName" = "百智办公";

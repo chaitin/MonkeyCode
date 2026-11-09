@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  原生启动背景：从点图标到 JS 首帧之间露出的那一层。
+  必须与 JS 侧 SplashScreen 的底色（深色主题的 bg #0a0a0a）接近，
+  否则会看到「深灰 → 白 → 深灰」的闪烁。渐变只保留极淡的方向感。
+  这是 JS 加载前的最后一道兜底，JS 一旦画出 SplashScreen 就覆盖它。
+-->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <gradient
+        android:type="linear"
+        android:angle="270"
+        android:startColor="#141414"
+        android:endColor="#0a0a0a" />
+</shape>

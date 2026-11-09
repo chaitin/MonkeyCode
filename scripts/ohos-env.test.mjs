@@ -9,7 +9,7 @@ import assert from 'node:assert/strict'
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { RUNTIME_FILES, OHOS_ARTIFACTS, artifactProblems, compatibleApi, elfTargetProblems, sdkApi, sdkProblems, tlsDescCount, toolchainProblems } from './ohos-env.mjs'
+import { RUNTIME_FILES, RUNTIME_BINARIES, MIN_RUNTIME_BINARY_BYTES, OHOS_ARTIFACTS, artifactProblems, compatibleApi, elfTargetProblems, sdkApi, sdkProblems, tlsDescCount, toolchainProblems } from './ohos-env.mjs'
 
 function temporaryProject() {
   const project = mkdtempSync(join(tmpdir(), 'monkeyai-ohos-env-'))
@@ -43,6 +43,10 @@ function fakeSdk(project) {
 
   const runtime = join(deveco, 'electron-runtime')
   for (const relative of RUNTIME_FILES) touch(join(runtime, relative))
+  // 二进制类文件要过体积下限，否则预检会判成「不是完整运行时」
+  for (const relative of RUNTIME_BINARIES) {
+    writeFileSync(join(runtime, relative), Buffer.alloc(MIN_RUNTIME_BINARY_BYTES))
+  }
   return { DEVECO_HOME: deveco, HARMONY_RUNTIME_DIR: runtime }
 }
 
@@ -68,6 +72,23 @@ test('环境齐全时不报问题，缺一项就点名具体文件', () => {
   const native = join(environment.DEVECO_HOME, 'sdk/default/openharmony/native')
   rmSync(join(native, 'llvm/bin/clang'))
   assert.deepEqual(sdkProblems(project, environment), [`缺少 clang：${join(native, 'llvm/bin/clang')}（检查 DEVECO_HOME 与镜像内的读权限）`])
+})
+
+test('运行时文件存在但不足 1 MB 时判成不完整运行时', () => {
+  const project = temporaryProject()
+  const environment = fakeSdk(project)
+  const runtime = environment.HARMONY_RUNTIME_DIR
+  // 8 个文件都还在，只把其中一个二进制截成 0 字节：这是解包失败留下的空壳形态
+  writeFileSync(join(runtime, 'libs/libelectron.so'), '')
+
+  const problems = sdkProblems(project, environment)
+  assert.equal(problems.length, 1)
+  assert.match(problems[0], /libs\/libelectron\.so 只有 0 字节/)
+  assert.match(problems[0], /重新解包 electron-runtime\.tar\.gz/)
+
+  // 刚好到下限就通过：判据是「< 1 MB」，不是「<= 1 MB」
+  writeFileSync(join(runtime, 'libs/libelectron.so'), Buffer.alloc(MIN_RUNTIME_BINARY_BYTES))
+  assert.deepEqual(sdkProblems(project, environment), [])
 })
 
 test('SDK API 低于兼容级别或签名版本不一致都会被拒绝', () => {

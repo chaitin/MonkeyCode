@@ -1,0 +1,15 @@
+<resources>
+
+    <!--
+      夜间配置。
+      真正的深色主题由 JS 的 ThemeProvider 切换，原生侧不需要另一套配色；
+      这里显式声明一份，只是告诉系统「本应用已处理夜间配置」，
+      否则 Flyme 等系统会对未适配的应用做整体反相：白底变黑底、
+      深色文字变白字，JS 调好的层次全部失效。
+
+      只继承 AppThemeBase，不复制 item，避免与 values/styles.xml 漂移。
+      forceDarkAllowed 由 values-v29 提供（29 以下没有这个属性）。
+    -->
+    <style name="AppTheme" parent="AppThemeBase" />
+
+</resources>
