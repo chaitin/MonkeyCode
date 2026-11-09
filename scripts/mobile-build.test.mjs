@@ -137,6 +137,13 @@ test('工作流仅 PR/main/tag、自托管构建，fork 不执行，签名凭据
   // RN 0.84 固定 jvmToolchain(17)：CI 必须装 17，并禁止 Gradle 自动下载 JDK。
   const javaStep = android.steps.find(step => step.uses?.startsWith('actions/setup-java@'))
   assert.equal(javaStep.with['java-version'], '17')
+  // setup-java 自己下 temurin 只会走 GitHub release；CI 改为先从清华 Adoptium 镜像取、
+  // 核对 Adoptium 公布的 sha256，再以 jdkfile 交给 setup-java。
+  assert.equal(javaStep.with.distribution, 'jdkfile')
+  const jdkStep = android.steps.find(step => step.id === 'jdk')
+  assert.match(jdkStep.run, /mirrors\.tuna\.tsinghua\.edu\.cn\/Adoptium\/17\/jdk\/x64\/linux\//)
+  assert.match(jdkStep.run, /sha256sum -c -/)
+  assert.equal(javaStep.with.jdkFile, '${{ steps.jdk.outputs.path }}')
   const gradleProperties = readFileSync(new URL('../mobile/android/gradle.properties', import.meta.url), 'utf8')
   assert.match(gradleProperties, /^org\.gradle\.java\.installations\.auto-download=false$/m)
 
