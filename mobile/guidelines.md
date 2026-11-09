@@ -4,6 +4,8 @@
 
 手机远程控制端；开发和出包命令见 [README.md](README.md)。不运行本机 runtime、设备执行服务或 Electron。
 
+Android／iOS 本机崩溃日志由原生 `MonkeyCrashLogs` 管理，反馈页只列出和分享 ZIP，最多保留 10 份；不自动上传、不吞掉原错误处理。平台覆盖、隐私边界与验收见 [CRASH-LOGS.md](docs/CRASH-LOGS.md)。
+
 `BootstrapApp` 与 `App` 的窗口根 `SafeAreaProvider` 使用 `initialWindowMetrics` 初始化，首次布局通知未送达也能渲染启动页和主界面；后续变化仍由 provider 更新。独立 sheet 保持宿主自己的安全区坐标。
 
 ## 模块边界
