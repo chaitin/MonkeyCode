@@ -25,6 +25,8 @@ const page = (text: string, olderCursor: string | null, eventSeq = 10, newerCurs
   eventSeq,
 })
 const flushStream = () => new Promise(resolve => setTimeout(resolve, 40))
+// 源码加载器返回 any，回调参数在这里显式标注，避免 noImplicitAny 报错
+type SessionRow = { id: string; updatedAt: string }
 
 function fixture() {
   let handlers: any
@@ -799,10 +801,10 @@ test('a later turn reports read again instead of being swallowed by the previous
   await settleSuccess(f)
   f.store.getState().markRead('s')
   await new Promise(resolve => setImmediate(resolve))
-  const first = f.store.getState().sessions.find(s => s.id === 's')!.updatedAt
+  const first = f.store.getState().sessions.find((s: SessionRow) => s.id === 's')!.updatedAt
 
   // 新一轮结束后活动时刻变了，必须能再报一次
-  f.store.setState(state => ({ sessions: state.sessions.map(s => (s.id === 's' ? { ...s, updatedAt: '2026-11-08T11:00:00.000Z' } : s)) }))
+  f.store.setState((state: { sessions: SessionRow[] }) => ({ sessions: state.sessions.map(s => (s.id === 's' ? { ...s, updatedAt: '2026-11-08T11:00:00.000Z' } : s)) }))
   assert.notEqual(first, '2026-11-08T11:00:00.000Z')
   f.store.getState().markRead('s')
   await new Promise(resolve => setImmediate(resolve))
@@ -817,7 +819,7 @@ test('a newer readAt from another client clears this window while a stale one do
   await settleSuccess(f)
   // 固定一个更新时间，避免依赖测试夹具里空串的历史页字段
   const updatedAt = '2026-11-08T10:00:00.000Z'
-  f.store.setState(state => ({ sessions: state.sessions.map(s => (s.id === 's' ? { ...s, updatedAt } : s)) }))
+  f.store.setState((state: { sessions: SessionRow[] }) => ({ sessions: state.sessions.map(s => (s.id === 's' ? { ...s, updatedAt } : s)) }))
 
   // 更早的已读只覆盖旧轮次：不该压掉这一轮的完成提醒
   f.store.getState().applyReadAt('s', '2026-11-08T09:59:00.000Z')
