@@ -12,6 +12,12 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { packageOhos } from './package-ohos.mjs'
 
+test('桌面 HAP 配置禁止压缩动态库，保留可执行文件声明', () => {
+  const manifest = readFileSync(new URL('../harmony/electron/src/main/module.json5', import.meta.url), 'utf8')
+  assert.match(manifest, /"compressNativeLibs"\s*:\s*false/)
+  assert.match(manifest, /"executableBinaryPaths"\s*:\s*\[/)
+})
+
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), 'ohos-desktop-build-')), desktop = join(root, 'apps/desktop')
   t.after(() => rmSync(root, { recursive: true, force: true }))

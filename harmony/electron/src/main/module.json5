@@ -15,13 +15,11 @@
       "2in1"
     ],
     /*
-      配了 executableBinaryPaths 就是解压模式：libs 以压缩方式进 HAP，安装时解压。
-      关掉这一项 HAP 会从 340 MB 涨到 490 MB（.app 外层压缩后基本不变）；
-      反过来，不设解压模式时非 PC/2in1 的安装检测会在解析阶段直接失败
-      （BusinessError 17700010 / 8522711）。本机 2in1 能装上，不能代表审核通过。
-      见 modulecheck schema：compressNativeLibs 默认 false（libs 不压缩、安装时直接加载）。
+      动态库以未压缩形式进入 HAP，满足签名后的 abc/so STORED 校验。
+      HAP 体积会增加，.app 外层仍可压缩；保留 executableBinaryPaths 的可执行文件声明。
+      此配置仅面向 2in1，安装与 AGC 准入仍需实际验证。
     */
-    "compressNativeLibs": true,
+    "compressNativeLibs": false,
     "executableBinaryPaths": [
       {
         // MonkeyAI 的 Go 运行时（scripts/runtime-go.mjs --os ohos --arch arm64）
