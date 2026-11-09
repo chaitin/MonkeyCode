@@ -107,7 +107,6 @@ class NativePageFragment : Fragment() {
    * 于是既没有「点了半天不动」，也没有「空白页滑进来再突然出现」。
    */
   private fun revealContent() {
-    android.util.Log.d("PageTiming", "reveal ${'$'}pageKey at ${'$'}{android.os.SystemClock.uptimeMillis()}")
     val target = contentView ?: return
     if (target.alpha >= 1f) return
     target.animate().cancel()
@@ -131,11 +130,9 @@ class NativePageFragment : Fragment() {
     entering = requireArguments().getBoolean("animatedEntry", false)
     val host = (requireActivity().application as ReactApplication).reactHost!!
     val props = Bundle().apply { putString("pageKey", requireArguments().getString("pageKey")) }
-    val t0 = android.os.SystemClock.uptimeMillis()
     val created = host.createSurface(requireActivity(), "MonkeyNativePage", props)
     surface = created
     created.start()
-    android.util.Log.d("PageTiming", "surface ${'$'}{pageKey} start=${'$'}{android.os.SystemClock.uptimeMillis() - t0}ms")
     val surfaceView = requireNotNull(created.view)
     /*
       弹层与整页共用同一个 Surface，但内容不同：
@@ -150,7 +147,12 @@ class NativePageFragment : Fragment() {
       遮罩仍留在宿主里（NativePageHost.scrim）：它是独立一层，
       能单独淡入淡出，不会跟着面板一起滑动。
     */
-    return NativePageContainer(requireActivity()).apply {
+    // 整页内容自己让出导航区，弹层不自行让位，仍按整段键盘处理。
+    val isSheet = requireArguments().getBoolean("sheet", false)
+    return NativePageContainer(
+      requireActivity(),
+      reserveNavigationInset = !isSheet,
+    ).apply {
       layoutParams = ViewGroup.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
       )
@@ -329,9 +331,12 @@ class NativePageHost(private val reactContext: ThemedReactContext) : FrameLayout
     }
     pages.add(Page(key, name, fragment))
     transaction.add(if (isSheet) sheetContainer.id else pageContainer.id, fragment, "monkey-page-$key-${if (isSheet) sheetContainer.id else pageContainer.id}")
-    val tc = android.os.SystemClock.uptimeMillis()
     transaction.commit()
-    android.util.Log.d("PageTiming", "commit ${'$'}key at ${'$'}tc")
+    /*
+      弹层的遮罩在面板退场时才隐藏。这次提交曾把这一行换成调试日志，
+      结果模型／设备弹层直接压在正文上，看起来像没有遮罩。
+    */
+    if (isSheet) showScrim()
   }
   fun dispose() {
     disposed = true

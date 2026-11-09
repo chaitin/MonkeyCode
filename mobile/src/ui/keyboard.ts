@@ -5,7 +5,7 @@
  * [PROTOCOL]: 见 docs/UI-REFACTOR-PLAN.md 的键盘一节。
  */
 
-import { useContext, useEffect, useState } from 'react';
+import { useContext, useEffect, useState, createContext } from 'react';
 import {
   Dimensions,
   Keyboard,
@@ -118,17 +118,33 @@ export function useBottomInset(): number {
 }
 
 /**
+ * 键盘让位由谁负责。
+ *
+ * `root`：页面根按键盘高度整体让位，贴底元素在键盘收起时补回导航区。
+ * `native`：Android 原生页面容器按 IME 动画让位，并且已经减去页面恒定让出的
+ * 导航区；此时 JS 不能再按键盘事件切换底部安全区，否则动画结束后会多跳一格。
+ */
+export type ImeOwner = 'root' | 'native';
+const ImeOwnerContext = createContext<ImeOwner>('root');
+export const ImeOwnerProvider = ImeOwnerContext.Provider;
+
+/**
  * 贴底控件 / 滚动内容要额外让出的系统导航区。
  *
  * 根容器只让键盘，不再统一让导航栏——否则页面底部会留出一条与内容断开、
  * 只涂页面底色的色带，看起来像多了一条不透明的导航栏（内容不能滚到它下面）。
  * 现在内容一直铺到屏幕底（导航栏本身透明），由每个贴底元素自己让出这一截。
  *
- * 键盘弹起时根容器已经按「屏幕底到键盘顶」让位（那一段含导航栏），
- * 这里必须归零，否则输入框与键盘之间会多出一条空白。
+ * 根容器负责键盘让位的页面，键盘弹起时这一截已被键盘盖住，必须归零，
+ * 否则输入框与键盘之间会多出一条空白；键盘收起时再补回来，就出现了
+ * 「动画结束再跳一下」。原生页面容器自己处理 IME 时，导航区恒定保留，
+ * 容器只补剩下的键盘高度，两端对齐，全程不需要切换。
  */
 export function useBottomBarInset(): number {
   const insets = useContext(SafeAreaInsetsContext);
+  const owner = useContext(ImeOwnerContext);
   const keyboard = useKeyboardHeight();
-  return keyboard > 0 ? 0 : insets?.bottom ?? 0;
+  const bottom = insets?.bottom ?? 0;
+  if (owner === 'native') return bottom;
+  return keyboard > 0 ? 0 : bottom;
 }

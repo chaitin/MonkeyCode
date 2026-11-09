@@ -34,7 +34,7 @@ import {
   subscribeNativePages,
 } from './native-page-store';
 import { harmonyNativeNavigation } from './harmony-native-navigation';
-import { useKeyboardHeight } from './keyboard';
+import { ImeOwnerProvider, useKeyboardHeight } from './keyboard';
 import { nativePageBottomInset } from './native-page-inset';
 import { createLogger } from '../lib/log';
 import { SheetHeightContext } from './sheet-height';
@@ -95,6 +95,12 @@ function Content({ pageKey }: { pageKey: string }) {
       cancelAnimationFrame(outer);
     };
   }, [pageKey]);
+  /*
+    Android 整页的键盘让位由原生容器负责：它按 IME 动画逐帧让位，并已减去
+    页面恒定让出的导航区。声明给贴底元素，避免它们等 keyboardDidShow 之后
+    再切一次底部安全区，造成动画结束时回跳。
+  */
+  const imeOwner = !isSheetPage && Platform.OS === 'android' ? 'native' : 'root';
   return (
     <View
       onLayout={event => setPageHeight(event.nativeEvent.layout.height)}
@@ -105,32 +111,34 @@ function Content({ pageKey }: { pageKey: string }) {
         harmonyPad,
       ]}
     >
-      <HeaderEffectsContext.Provider value={ready}>
-        {ready ? (
-          isSheetPage ? (
-            <SheetPanel
-              pageKey={pageKey}
-              /*
-            授权页不接关闭：那是浏览器授权流程，点空白误关会让 signIn 一直挂起。
-          */
-              onDismiss={
-                pageKey.endsWith(':webauth') ? undefined : requestSheetDismiss
-              }
-            >
-              {nativePageContent(pageKey)}
-            </SheetPanel>
+      <ImeOwnerProvider value={imeOwner}>
+        <HeaderEffectsContext.Provider value={ready}>
+          {ready ? (
+            isSheetPage ? (
+              <SheetPanel
+                pageKey={pageKey}
+                /*
+              授权页不接关闭：那是浏览器授权流程，点空白误关会让 signIn 一直挂起。
+            */
+                onDismiss={
+                  pageKey.endsWith(':webauth') ? undefined : requestSheetDismiss
+                }
+              >
+                {nativePageContent(pageKey)}
+              </SheetPanel>
+            ) : (
+              nativePageContent(pageKey)
+            )
           ) : (
-            nativePageContent(pageKey)
-          )
-        ) : (
-          <View testID="native-chat-loading" style={styles.loading}>
-            <ActivityIndicator
-              color={theme.color.textMuted}
-              accessibilityLabel="正在加载对话"
-            />
-          </View>
-        )}
-      </HeaderEffectsContext.Provider>
+            <View testID="native-chat-loading" style={styles.loading}>
+              <ActivityIndicator
+                color={theme.color.textMuted}
+                accessibilityLabel="正在加载对话"
+              />
+            </View>
+          )}
+        </HeaderEffectsContext.Provider>
+      </ImeOwnerProvider>
     </View>
   );
 }

@@ -9,9 +9,18 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsAnimationCompat
 import androidx.core.view.WindowInsetsCompat
 
-/** Each Fabric Surface follows its own IME insets, including after a page is shown again. */
-internal class NativePageContainer(context: Context) : FrameLayout(context) {
+/**
+ * Each Fabric Surface follows its own IME insets, including after a page is shown again.
+ *
+ * reserveNavigationInset：页面内容自己恒定让出系统导航区。此时容器只补键盘与
+ * 导航区之差，避免 JS 在动画结束后再切一次底部安全区而导致位置回跳。
+ */
+internal class NativePageContainer(
+  context: Context,
+  private val reserveNavigationInset: Boolean = false,
+) : FrameLayout(context) {
   private var imeBottom = 0
+  private var navigationBottom = 0
   private val animations = mutableSetOf<WindowInsetsAnimationCompat>()
   private val location = IntArray(2)
   private val visibleFrame = Rect()
@@ -53,6 +62,11 @@ internal class NativePageContainer(context: Context) : FrameLayout(context) {
 
   private fun applyInsets(insets: WindowInsetsCompat) {
     imeBottom = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+    navigationBottom = if (reserveNavigationInset) {
+      insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
+    } else {
+      0
+    }
     updatePadding()
   }
 
@@ -67,7 +81,10 @@ internal class NativePageContainer(context: Context) : FrameLayout(context) {
       getWindowVisibleDisplayFrame(visibleFrame)
       visibleFrame.bottom + imeBottom
     }
-    val required = remainingImeInset(imeBottom, containerBottom, windowBottom, height)
+    val required = imePagePadding(
+      remainingImeInset(imeBottom, containerBottom, windowBottom, height),
+      navigationBottom,
+    )
     if (paddingBottom != required) setPadding(paddingLeft, paddingTop, paddingRight, required)
   }
 }
