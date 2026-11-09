@@ -13,6 +13,7 @@ jest.mock('@react-native-async-storage/async-storage', () =>
 );
 
 import AssistantMessage from '../src/components/AssistantMessage';
+import { SettingsScope } from '../src/ui/settings/controls';
 import {
   DEFAULT_ROLE_NAME,
   NICKNAME_MAX,
@@ -60,8 +61,12 @@ function assistantMessage(): ChatMessage {
 
 describe('角色键', () => {
   it('按服务器 + 用户隔离，服务器归一成小写并去掉尾斜杠', () => {
-    expect(roleKey(SERVER, USER)).toBe('ui.assistantRole.https://work.chaitin.net#user-1');
-    expect(roleKey('https://work.chaitin.net', USER)).toBe(roleKey(SERVER, USER));
+    expect(roleKey(SERVER, USER)).toBe(
+      'ui.assistantRole.https://work.chaitin.net#user-1',
+    );
+    expect(roleKey('https://work.chaitin.net', USER)).toBe(
+      roleKey(SERVER, USER),
+    );
   });
 
   it('不同账号不共用一条记录', () => {
@@ -72,9 +77,11 @@ describe('角色键', () => {
 describe('normalizeRole', () => {
   it('去首尾空白、截断超长昵称、丢掉空图片', () => {
     const long = 'x'.repeat(NICKNAME_MAX + 10);
-    expect(normalizeRole({ nickname: `  ${long}  `, avatarUri: '  ' })).toEqual({
-      nickname: long.slice(0, NICKNAME_MAX),
-    });
+    expect(normalizeRole({ nickname: `  ${long}  `, avatarUri: '  ' })).toEqual(
+      {
+        nickname: long.slice(0, NICKNAME_MAX),
+      },
+    );
   });
 
   it('两项都空时视为未设置', () => {
@@ -142,7 +149,9 @@ describe('AssistantMessage 名行', () => {
     let tree: ReactTestRenderer.ReactTestRenderer | null = null;
     await ReactTestRenderer.act(async () => {
       tree = ReactTestRenderer.create(
-        <AssistantMessage message={assistantMessage()} toolCalls={{}} />,
+        <SettingsScope>
+          <AssistantMessage message={assistantMessage()} toolCalls={{}} />
+        </SettingsScope>,
       );
     });
     expect(texts(tree!)).toContain(DEFAULT_ROLE_NAME);
@@ -159,11 +168,13 @@ describe('AssistantMessage 名行', () => {
     let tree: ReactTestRenderer.ReactTestRenderer | null = null;
     await ReactTestRenderer.act(async () => {
       tree = ReactTestRenderer.create(
-        <AssistantMessage
-          message={assistantMessage()}
-          toolCalls={{}}
-          role={{ nickname: '审稿人' }}
-        />,
+        <SettingsScope>
+          <AssistantMessage
+            message={assistantMessage()}
+            toolCalls={{}}
+            role={{ nickname: '审稿人' }}
+          />
+        </SettingsScope>,
       );
     });
     const all = texts(tree!);
@@ -177,11 +188,13 @@ describe('AssistantMessage 名行', () => {
     let tree: ReactTestRenderer.ReactTestRenderer | null = null;
     await ReactTestRenderer.act(async () => {
       tree = ReactTestRenderer.create(
-        <AssistantMessage
-          message={assistantMessage()}
-          toolCalls={{}}
-          role={{ nickname: '小猴', avatarUri: 'content://img/1' }}
-        />,
+        <SettingsScope>
+          <AssistantMessage
+            message={assistantMessage()}
+            toolCalls={{}}
+            role={{ nickname: '小猴', avatarUri: 'content://img/1' }}
+          />
+        </SettingsScope>,
       );
     });
     expect(

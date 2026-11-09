@@ -728,14 +728,20 @@ describe('ChatScreen', () => {
     let finish!: (value: unknown) => void;
     (fake.client.request as jest.Mock).mockImplementation((method: string) =>
       method === 'session/prompt'
-        ? new Promise(resolve => { finish = resolve; })
+        ? new Promise(resolve => {
+            finish = resolve;
+          })
         : Promise.resolve({}),
     );
-    const dismiss = jest.spyOn(Keyboard, 'dismiss').mockImplementation(() => {});
+    const dismiss = jest
+      .spyOn(Keyboard, 'dismiss')
+      .mockImplementation(() => {});
     try {
       let sending!: Promise<void>;
       await ReactTestRenderer.act(async () => {
-        sending = rendered.root.findByType(Composer).props.onSend('测试及时收键盘');
+        sending = rendered.root
+          .findByType(Composer)
+          .props.onSend('测试及时收键盘');
         await flush();
       });
       expect(dismiss).toHaveBeenCalledTimes(1);
@@ -793,7 +799,7 @@ describe('ChatScreen', () => {
     },
   );
 
-  it('已结束轮次默认折叠；新轮次运行时显示中途内容，结束通知先于请求返回也立即收起', async () => {
+  it('纯文字轮次始终保留全部正文，结束通知先于请求返回也立即结束活动状态', async () => {
     const assistant = (id: string, at: number): ChatMessage => ({
       id,
       role: 'assistant',
@@ -827,9 +833,9 @@ describe('ChatScreen', () => {
         .find(node => node.props.message.id === id)!;
     expect(message('old').props.collapseIntermediate).toBe(true);
     expect(message('latest').props.collapseIntermediate).toBe(true);
-    expect(texts(rendered)).not.toContain('old 中途正文');
+    expect(texts(rendered)).toContain('old 中途正文');
     expect(texts(rendered)).toContain('old 最终正文');
-    expect(texts(rendered)).not.toContain('latest 中途正文');
+    expect(texts(rendered)).toContain('latest 中途正文');
     expect(texts(rendered)).toContain('latest 最终正文');
 
     let finish!: (value: unknown) => void;
@@ -846,7 +852,7 @@ describe('ChatScreen', () => {
       await flush();
     });
     expect(message('latest').props.collapseIntermediate).toBe(true);
-    expect(texts(rendered)).not.toContain('latest 中途正文');
+    expect(texts(rendered)).toContain('latest 中途正文');
     expect(texts(rendered)).toContain('latest 最终正文');
     expect(rendered.root.findAllByType(ActivityText)).toHaveLength(1);
     expect(
@@ -917,7 +923,7 @@ describe('ChatScreen', () => {
     });
     expect(latestAssistant().props.message.streaming).toBe(true);
     expect(latestAssistant().props.collapseIntermediate).toBe(true);
-    expect(texts(rendered)).not.toContain('新一轮正文');
+    expect(texts(rendered)).toContain('新一轮正文');
     expect(texts(rendered)).toContain('新一轮最终正文');
     expect(texts(rendered)).not.toContain('正在思考...');
     await ReactTestRenderer.act(async () => {
@@ -1144,7 +1150,7 @@ describe('ChatScreen', () => {
       expect(texts(rendered)).not.toContain('运行中的思考');
       expect(rendered.root.findAllByType(ActivityText)).toHaveLength(0);
       if (endStatus === 'idle') {
-        expect(texts(rendered)).not.toContain('运行中途正文');
+        expect(texts(rendered)).toContain('运行中途正文');
         ReactTestRenderer.act(() => toggle().props.onPress());
         expect(texts(rendered)).toContain('运行中途正文');
       } else {

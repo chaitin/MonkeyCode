@@ -670,7 +670,7 @@ export function ChatScreen({
       if (attachments.length > 0 && ready.length !== attachments.length) return;
       if (text.trim() || ready.length) stickToBottom.current = true;
       // XXX: 用新输入接替上一条助手消息近似 turn 边界；不等网络回显，排队不接替。
-      // 与 groupParts 的最终正文推断配套，见 docs/UI-COMPOSITION.md。
+      // 这里只控制工具过程的展开资格，不重新分类已有正文。
       if (text.trim() && !sending && status !== 'running') {
         const last = messages[messages.length - 1];
         if (last?.role === 'assistant') setSupersededAssistantId(last.id);
@@ -1040,7 +1040,7 @@ export function ChatScreen({
 
   // XXX: 用最后一条用户消息和会话状态近似当前 turn；正常结束折叠，异常终止保留最新过程。
   // 不用 sending / streaming 判断结束，避免请求未返回或流式标记残留而迟迟不收起。
-  // 最终正文仍由 groupParts 推断，见 docs/UI-COMPOSITION.md。
+  // 正文由 groupParts 按源位置保留，不推断最终回答。
   const latestMessage = messages[messages.length - 1];
   const runActive =
     status === 'running' ||

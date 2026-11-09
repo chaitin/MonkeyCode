@@ -1,8 +1,8 @@
 /**
  * [INPUT]: 依赖 Markdown 渲染、ToolCallCard、Clipboard / showToast 与 theme token。
- * [OUTPUT]: 助手消息：名行、不限高的执行过程及其内层限高工具卡片、正文与结束后的复制原文；隐藏 thought，无可展示内容的消息不生成空壳。
+ * [OUTPUT]: 助手消息：正文始终按源顺序保留在主层，工具可折叠；首个工具、完成和错误不重挂已有正文；隐藏 thought，无可展示内容不生成空壳。
  * [POS]: 聊天页助手侧的唯一渲染点；按 part 类型分派，未知类型已在归一阶段丢弃。
- * [PROTOCOL]: 聚合与最终正文推断见 docs/UI-COMPOSITION.md「对话轮次与执行过程」。
+ * [PROTOCOL]: 稳定分段见 docs/UI-COMPOSITION.md「对话轮次与执行过程」，不推断 commentary / final。
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -45,7 +45,7 @@ import ToolCallCard from './ToolCallCard';
 import { sameToolActivity } from '../lib/tool-presentation';
 import { messageClock } from '../lib/time';
 
-/* ---------------- 聚合：中途正文 + 工具调用 ---------------- */
+/* ---------------- 稳定分段：正文 + 连续工具调用 ---------------- */
 
 /** 聚合块里的一条：中途正文或工具调用；thought 不进入展示分段。 */
 export type ProcessEntry =
@@ -60,32 +60,15 @@ export type AssistantSegment =
 /**
  * 把 parts 切成段。
  *
- * thought 与压缩记录始终隐藏。中途正文和工具共同组成外层执行过程，内部再按
- * 连续工具分卡片；最后一次工具之后的末段正文留在外面。错误与文件单独显示。
+ * thought 与压缩记录始终隐藏。每段正文、文件和错误按源位置单独显示；
+ * 仅相邻工具聚合为过程。后续追加不会重新分类或搬移已显示正文。
  *
  * key 用「这一组的起始下标」，不能用 parts.length 或切断处：
  * 流式追加时长度每来一个 part 就变一次，尾部过程组的 key 跟着变，
  * React 会把它当成新组件卸载重建——用户展开的「执行过程」就被收起了（T24）。
  */
-export function groupParts(parts: MessagePart[]): AssistantSegment[] {
+export function groupParts(parts: readonly MessagePart[]): AssistantSegment[] {
   const segments: AssistantSegment[] = [];
-  // XXX: runtime 未提供 commentary / final 或模型消息边界；最后一个非空 text
-  // 只是展示层的最终回答推断。协议补齐后应替换，规则见 docs/UI-COMPOSITION.md。
-  let finalTextIndex = -1;
-  if (!parts.some(part => part.type === 'error')) {
-    let lastToolIndex = -1;
-    parts.forEach((part, index) => {
-      if (part.type === 'tool_call') lastToolIndex = index;
-    });
-    for (let index = parts.length - 1; index >= 0; index -= 1) {
-      const part = parts[index];
-      if (part.type === 'text' && part.text.trim()) {
-        // Prose before a later operation is intermediate, even if no final reply arrived.
-        if (index > lastToolIndex) finalTextIndex = index;
-        break;
-      }
-    }
-  }
   let current: ProcessEntry[] | null = null;
   /** 过程组的起始下标：key 用它，不能用「切断处」或 parts.length */
   let startIndex = 0;
@@ -106,14 +89,6 @@ export function groupParts(parts: MessagePart[]): AssistantSegment[] {
     if (part.type === 'thought' || part.type === 'compaction') return;
     // 空白分片不单独生成一个没有内容的「执行过程」。
     if (part.type === 'text' && !part.text.trim()) {
-      return;
-    }
-    if (part.type === 'text' && index !== finalTextIndex) {
-      if (!current) {
-        current = [];
-        startIndex = index;
-      }
-      current = [...current, { kind: 'message', text: part.text }];
       return;
     }
     if (part.type === 'tool_call') {
@@ -665,7 +640,7 @@ export function AssistantMessage({
   */
   if (segments.length === 0) return null;
 
-  // 复制保留全部正文（包括已折叠的中途正文），不包含思考和工具输出。
+  // 复制保留全部正文，不包含思考和工具输出。
   const plainText = message.parts
     .map(part => (part.type === 'text' ? part.text : ''))
     .filter(Boolean)
@@ -735,35 +710,32 @@ export function AssistantMessage({
 
   return (
     <View style={styles.container} testID={`assistant-message-${message.id}`}>
-      {hasProcess ? (
-        <Accordion
-          selectionMode="single"
-          value={open ? 'process' : undefined}
-          onValueChange={(value: string | undefined) =>
-            setOpen(value === 'process')
-          }
-          hideSeparator
-          animation={
-            reduced
-              ? 'disable-all'
-              : {
-                  layout: {
-                    value: bulkClosing
-                      ? PROCESS_COLLAPSE_TRANSITION
-                      : MESSAGE_LAYOUT_TRANSITION,
-                  },
-                }
-          }
-          style={styles.process}
-          testID={hasProcess ? 'process-group' : undefined}
-        >
-          <Accordion.Item value="process" style={styles.processItem}>
-            {transcript}
-          </Accordion.Item>
-        </Accordion>
-      ) : (
-        transcript
-      )}
+      {/* 容器不随首个工具到来切换，已有正文保持同一父链。纯文字时不显示过程入口。 */}
+      <Accordion
+        selectionMode="single"
+        value={open ? 'process' : undefined}
+        onValueChange={(value: string | undefined) =>
+          setOpen(value === 'process')
+        }
+        hideSeparator
+        animation={
+          reduced
+            ? 'disable-all'
+            : {
+                layout: {
+                  value: bulkClosing
+                    ? PROCESS_COLLAPSE_TRANSITION
+                    : MESSAGE_LAYOUT_TRANSITION,
+                },
+              }
+        }
+        style={styles.process}
+        testID={hasProcess ? 'process-group' : undefined}
+      >
+        <Accordion.Item value="process" style={styles.processItem}>
+          {transcript}
+        </Accordion.Item>
+      </Accordion>
 
       {!turnRunning ? (
         <MessageFlow>

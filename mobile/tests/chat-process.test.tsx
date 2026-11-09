@@ -1,8 +1,8 @@
 /**
  * [INPUT]: 依赖 AssistantMessage 的聚合纯函数与渲染、ToolCallCard、Clipboard 与 toast。
- * [OUTPUT]: 覆盖实时过程分组、历史中途正文折叠与顺序、切换轮次重新收起、耗时与操作行。
+ * [OUTPUT]: 覆盖正文稳定分段、工具折叠与顺序、切换轮次重新收起、耗时与操作行。
  * [POS]: 对话过程折叠的回归；thought 始终隐藏，展开后正文与工具按顺序出现。
- * [PROTOCOL]: 聚合与最终正文推断见 docs/UI-COMPOSITION.md「对话轮次与执行过程」。
+ * [PROTOCOL]: 稳定分段见 docs/UI-COMPOSITION.md「对话轮次与执行过程」。
  */
 
 import React from 'react';
@@ -19,7 +19,6 @@ import ReactTestRenderer from 'react-test-renderer';
 import AssistantMessage, {
   groupParts,
   groupProcessEntries,
-  splitProcessEntries,
   shortDuration,
 } from '../src/components/AssistantMessage';
 import ToolCallCard from '../src/components/ToolCallCard';
@@ -161,7 +160,7 @@ function processMessage(): ChatMessage {
 /* ---------------- 聚合规则 ---------------- */
 
 describe('groupParts', () => {
-  it('历史轮次保留最后一个非空正文，其他正文与工具折叠且 thought 始终隐藏', () => {
+  it('所有非空正文都保留在源位置，只有工具可折叠且 thought 始终隐藏', () => {
     const segments = groupParts([
       { type: 'text', text: '先查看文件' },
       { type: 'thought', text: '需要定位入口' },
@@ -171,21 +170,29 @@ describe('groupParts', () => {
       { type: 'text', text: '已修复' },
       { type: 'text', text: '  ' },
     ]);
-    expect(segments[0]).toMatchObject({
-      kind: 'process',
-      entries: [
-        { kind: 'message', text: '先查看文件' },
-        { kind: 'tool', toolCallId: 'call-1' },
-        { kind: 'message', text: '已经定位，继续验证' },
-        { kind: 'tool', toolCallId: 'call-2' },
-      ],
-    });
+    expect(segments.map(segment => segment.kind)).toEqual([
+      'part',
+      'process',
+      'part',
+      'process',
+      'part',
+    ]);
     expect(segments.filter(segment => segment.kind === 'part')).toEqual([
+      {
+        kind: 'part',
+        key: 'part-0',
+        part: { type: 'text', text: '先查看文件' },
+      },
+      {
+        kind: 'part',
+        key: 'part-3',
+        part: { type: 'text', text: '已经定位，继续验证' },
+      },
       { kind: 'part', key: 'part-5', part: { type: 'text', text: '已修复' } },
     ]);
   });
 
-  it('保留错误与附件，隐藏压缩记录，不把失败前正文当最终响应', () => {
+  it('错误不改变已有正文的类别，附件仍保留而压缩记录隐藏', () => {
     const segments = groupParts([
       { type: 'text', text: '正在处理' },
       { type: 'file', name: '结果.txt', uri: 'file:///结果.txt' },
@@ -193,8 +200,9 @@ describe('groupParts', () => {
       { type: 'error', reason: '执行失败' },
     ]);
     expect(segments[0]).toMatchObject({
-      kind: 'process',
-      entries: [{ kind: 'message', text: '正在处理' }],
+      kind: 'part',
+      key: 'part-0',
+      part: { type: 'text', text: '正在处理' },
     });
     expect(
       segments
@@ -223,7 +231,7 @@ describe('groupParts', () => {
     });
   });
 
-  it('中途正文和前后工具属于同一个外层执行过程，内层工具卡片按正文切开', () => {
+  it('正文留在两批工具之间，不进入任一工具折叠块', () => {
     const parts: MessagePart[] = [
       { type: 'thought', text: '前' },
       { type: 'tool_call', toolCallId: 'c0' },
@@ -231,20 +239,16 @@ describe('groupParts', () => {
       { type: 'tool_call', toolCallId: 'c1' },
     ];
     const segments = groupParts(parts);
-    expect(segments).toHaveLength(1);
-    const process = segments[0];
-    expect(process.kind).toBe('process');
-    if (process.kind !== 'process') throw new Error('missing process');
-    expect(splitProcessEntries(process.entries)).toEqual([
+    expect(segments).toEqual([
       {
-        kind: 'tools',
-        key: 'tools-c0',
+        kind: 'process',
+        key: 'process-1',
         entries: [{ kind: 'tool', toolCallId: 'c0' }],
       },
-      { kind: 'message', key: 'message-1', text: '正文' },
+      { kind: 'part', key: 'part-2', part: { type: 'text', text: '正文' } },
       {
-        kind: 'tools',
-        key: 'tools-c1',
+        kind: 'process',
+        key: 'process-3',
         entries: [{ kind: 'tool', toolCallId: 'c1' }],
       },
     ]);
@@ -303,7 +307,7 @@ describe('groupParts', () => {
 /* ---------------- 折叠块 ---------------- */
 
 describe('过程折叠块', () => {
-  it('历史轮次默认只显示执行过程和最终正文，展开恢复中途内容的顺序', () => {
+  it('历史轮次始终显示全部正文，展开后工具插回原始顺序', () => {
     const message = processMessage();
     message.parts = [
       { type: 'text', text: '先查看代码' },
@@ -322,7 +326,7 @@ describe('过程折叠块', () => {
     );
     expect(texts(rendered)).toContain('执行过程');
     expect(texts(rendered)).toContain('找到原因了。');
-    expect(texts(rendered)).not.toContain('先查看代码');
+    expect(texts(rendered)).toContain('先查看代码');
     expect(texts(rendered)).not.toContain('工具调用 missing-call');
     press(rendered, 'process-toggle');
     const firstBatch = rendered.root.findAll(
@@ -965,7 +969,9 @@ describe('思考内容隐藏', () => {
       // 只有 thought 的消息不生成空壳：没有名行、复制操作，也没有容器。
       expect(found(rendered, 'assistant-header')).toBeUndefined();
       expect(found(rendered, 'assistant-actions')).toBeUndefined();
-      expect(found(rendered, `assistant-message-${message.id}`)).toBeUndefined();
+      expect(
+        found(rendered, `assistant-message-${message.id}`),
+      ).toBeUndefined();
       expect(texts(rendered)).not.toContain('这段思考不应显示');
       // 只在展示分组时过滤，不改动原始消息或持久化内容。
       expect(message.parts).toEqual([
@@ -1061,12 +1067,20 @@ it('the unlimited outer process contains separate bounded tool cards and interve
       ),
     ).toHaveLength(1);
     press(rendered, 'process-toggle');
-    const body = rendered.root.findByProps({ testID: 'process-body' });
-    expect(StyleSheet.flatten(body.props.style).height).toBeUndefined();
-    expect(StyleSheet.flatten(body.props.style).maxHeight).toBeUndefined();
-    expect(
-      body.findAll(node => node.props.text === '中间正文').length,
-    ).toBeGreaterThan(0);
+    const bodies = rendered.root
+      .findAllByType(Accordion.Content)
+      .filter(node => node.props.testID === 'process-body');
+    expect(bodies).toHaveLength(2);
+    for (const body of bodies) {
+      expect(StyleSheet.flatten(body.props.style).height).toBeUndefined();
+      expect(StyleSheet.flatten(body.props.style).maxHeight).toBeUndefined();
+      expect(body.findAll(node => node.props.text === '中间正文')).toHaveLength(
+        0,
+      );
+    }
+    const prose = rendered.root.findByProps({
+      testID: 'assistant-segment-flow-part-1',
+    });
     const batches = () =>
       rendered.root
         .findAllByType(Accordion)
@@ -1082,7 +1096,7 @@ it('the unlimited outer process contains separate bounded tool cards and interve
         typeof node.props.onPress === 'function',
     );
     ReactTestRenderer.act(() => firstBatch.props.onPress());
-    expect(body.findAllByType(ScrollView)).toHaveLength(2);
+    expect(rendered.root.findAllByType(ScrollView)).toHaveLength(2);
     expect(texts(rendered)).toContain('中间正文');
     for (const flow of rendered.root.findAllByType(MessageFlow))
       expect(
@@ -1099,7 +1113,10 @@ it('the unlimited outer process contains separate bounded tool cards and interve
     ).toBe(true);
     press(rendered, 'process-toggle');
     expect(batches()).toHaveLength(0);
-    expect(texts(rendered)).not.toContain('中间正文');
+    expect(texts(rendered)).toContain('中间正文');
+    expect(
+      rendered.root.findByProps({ testID: 'assistant-segment-flow-part-1' }),
+    ).toBe(prose);
     expect(
       rendered.root.findByProps({ testID: 'assistant-segment-flow-part-3' }),
     ).toBe(final);
@@ -1133,7 +1150,7 @@ it('reduced motion disables accordion and surrounding prose movement together', 
 });
 
 describe('工具活动合并', () => {
-  it('隐藏压缩记录后前后执行过程合为一组，最终正文保持在外面', () => {
+  it('压缩记录不参与分组，正文仍分隔前后工具批次且原始记录不变', () => {
     const parts: MessagePart[] = [
       { type: 'tool_call', toolCallId: 'before' },
       { type: 'compaction', kind: 'auto' },
@@ -1146,11 +1163,17 @@ describe('工具活动合并', () => {
       {
         kind: 'process',
         key: 'process-0',
-        entries: [
-          { kind: 'tool', toolCallId: 'before' },
-          { kind: 'message', text: '正在进行最后一轮检查' },
-          { kind: 'tool', toolCallId: 'after' },
-        ],
+        entries: [{ kind: 'tool', toolCallId: 'before' }],
+      },
+      {
+        kind: 'part',
+        key: 'part-3',
+        part: { type: 'text', text: '正在进行最后一轮检查' },
+      },
+      {
+        kind: 'process',
+        key: 'process-4',
+        entries: [{ kind: 'tool', toolCallId: 'after' }],
       },
       {
         kind: 'part',
