@@ -443,7 +443,7 @@ test('single file operations expose their targets before expansion with or witho
     assert.equal(rendered.props.open, false)
     assert.equal(rows.some(node => node.type === 'ToolDetails'), false)
     const target = rows.find(node => node.props.className?.includes('execution-tool-summary'))
-    assert.equal(target.props.children, name === 'Edit' ? 'src/App.tsx' : 'App.tsx', name + ' 的对象不被小结替代')
+    assert.equal(target.props.children, 'App.tsx', name + ' 的对象不被小结替代')
     assert.equal(target.props.title, 'src/App.tsx', '悬停仍能区分同名文件的目录')
     const label = rows.find(node => node.props.className?.includes('execution-tool-name'))
     assert.equal(label.props.children, summary || 'tools.actions.' + name.toLowerCase())
