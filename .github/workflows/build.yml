@@ -23,8 +23,8 @@ concurrency:
 env:
   GOPROXY: https://goproxy.cn,direct
   GOSUMDB: sum.golang.google.cn
-  PNPM_CONFIG_REGISTRY: https://registry.npmmirror.com
-  NPM_CONFIG_REGISTRY: https://registry.npmmirror.com
+  PNPM_CONFIG_REGISTRY: https://repo.huaweicloud.com/repository/npm/
+  NPM_CONFIG_REGISTRY: https://repo.huaweicloud.com/repository/npm/
 
 jobs:
   android:
@@ -558,8 +558,12 @@ jobs:
       PNPM_CONFIG_STORE_DIR: ${{ format('{0}/../.pnpm-store', github.workspace) }}
       # 国内 runner 直连 GitHub release 下 electron，连接会中途被掐：@electron/get 报
       # "ReadError: The server aborted pending request"（got 的 TLS socket 提前关闭）。
-      # 三个平台统一走 npmmirror 的 electron 镜像，版本与官方一致，SHASUMS256.txt 也同步。
-      ELECTRON_MIRROR: https://npmmirror.com/mirrors/electron/
+      # 三个平台统一走华为云的 electron 镜像，版本与官方一致，SHASUMS256.txt 也同步。
+      ELECTRON_MIRROR: https://mirrors.huaweicloud.com/electron/
+      # electron-builder 自己下的辅助二进制同理由 GitHub release 换成同一站点的镜像：nsis、nsis-resources
+      # 与 winCodeSign 都按 `<release>/<file>` 布局（如 nsis-3.0.4.1/nsis-3.0.4.1.7z）。
+      # 校验照旧：工具集版本带的 sha256 由 @electron/get 核对，sha512 由 electron-builder 自行核对。
+      ELECTRON_BUILDER_BINARIES_MIRROR: https://mirrors.huaweicloud.com/electron-builder-binaries/
       # rustup 默认从 static.rust-lang.org 下工具链，跨境很慢。中科大镜像完整镜像了
       # 所有版本；清华的 rustup 只留 stable，1.89.0 的 channel 文件是 404。
       RUSTUP_DIST_SERVER: https://mirrors.ustc.edu.cn/rust-static

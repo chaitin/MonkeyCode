@@ -22,13 +22,13 @@ concurrency:
 
 # 国内 runner 到官方源不稳：proxy.golang.org 超时、registry.npmjs.org 经常断流。
 # 放在顶层对所有 job 生效；cargo 没有等价的环境变量（[source] 表不支持），由各 job 自己写 config.toml。
-# 校验保持默认开启：goproxy.cn 代理 sumdb，npmmirror 同步上游 tarball 的 integrity，关闭只会掩盖投毒。
+# 校验保持默认开启：goproxy.cn 代理 sumdb，华为云镜像同步上游 tarball 的 integrity，关闭只会掩盖投毒。
 # pnpm 11 起不再读 npm_config_，只认 pnpm_config_/PNPM_CONFIG_；npm CLI（ohos-sharp-wasm 用 npm pack）仍读 npm_config_，两者都要。
 env:
   GOPROXY: https://goproxy.cn,direct
   GOSUMDB: sum.golang.google.cn
-  PNPM_CONFIG_REGISTRY: https://registry.npmmirror.com
-  NPM_CONFIG_REGISTRY: https://registry.npmmirror.com
+  PNPM_CONFIG_REGISTRY: https://repo.huaweicloud.com/repository/npm/
+  NPM_CONFIG_REGISTRY: https://repo.huaweicloud.com/repository/npm/
 
 jobs:
   check:

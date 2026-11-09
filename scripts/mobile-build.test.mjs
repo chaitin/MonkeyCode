@@ -246,8 +246,10 @@ test('工作流仅 PR/main/tag、自托管构建，fork 不执行，签名凭据
   for (const value of Object.values(desktopSigning.env)) assert.match(value, /github\.ref_type == 'tag'/)
   const desktopUpload = desktop.steps.find(step => step.env?.ARTIFACTS_WEBDAV)
   assert.match(desktopUpload.run, /matrix\.flavor == 'win7' && '--win7'/)
-  // electron 走 npmmirror：直连 GitHub release 会中途断流，@electron/get 报 ReadError。
-  assert.match(desktop.env.ELECTRON_MIRROR, /^https:\/\/npmmirror\.com\/mirrors\/electron\/$/)
+  // electron 走华为云镜像：直连 GitHub release 会中途断流，@electron/get 报 ReadError。
+  assert.match(desktop.env.ELECTRON_MIRROR, /^https:\/\/mirrors\.huaweicloud\.com\/electron\/$/)
+  // electron-builder 的辅助二进制（nsis、winCodeSign 等）也走同一站点，否则仍要从 GitHub release 拉。
+  assert.match(desktop.env.ELECTRON_BUILDER_BINARIES_MIRROR, /^https:\/\/mirrors\.huaweicloud\.com\/electron-builder-binaries\/$/)
   // rustup 走中科大镜像：清华只镜像 stable，1.89.0 的 channel 文件是 404。
   assert.equal(desktop.env.RUSTUP_DIST_SERVER, 'https://mirrors.ustc.edu.cn/rust-static')
   assert.equal(desktop.env.RUSTUP_UPDATE_ROOT, 'https://mirrors.ustc.edu.cn/rust-static/rustup')

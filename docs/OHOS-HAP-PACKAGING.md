@@ -154,8 +154,8 @@ podman run --rm --userns=keep-id --user "$(id -u):$(id -g)" \
   -e HOME=/tmp/home \
   -e COREPACK_HOME=/tmp/corepack \
   -e CI=true \
-  -e PNPM_CONFIG_REGISTRY=https://registry.npmmirror.com \
-  -e NPM_CONFIG_REGISTRY=https://registry.npmmirror.com \
+  -e PNPM_CONFIG_REGISTRY=https://repo.huaweicloud.com/repository/npm/ \
+  -e NPM_CONFIG_REGISTRY=https://repo.huaweicloud.com/repository/npm/ \
   -e PNPM_CONFIG_STORE_DIR="$HOME/.local/share/pnpm/store/v11" \
   -e ELECTRON_CACHE="$HOME/.cache/electron" \
   -e PATH=/tmp/home/bin:/opt/harmonyos/command-line-tools/tool/node/bin:/usr/local/cargo/bin:/usr/local/go/bin:/opt/harmonyos/command-line-tools/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin \
@@ -198,7 +198,7 @@ podman run --rm --userns=keep-id --user "$(id -u):$(id -g)" \
 - `CI=true`：容器里没有 TTY。`mobile/` 的 `node_modules` 若与镜像内的 pnpm 记录不一致，
   非 TTY 下 pnpm 拒绝删除并报 `ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY`，
   加上它才会自动重建。
-- `PNPM_CONFIG_REGISTRY` / `NPM_CONFIG_REGISTRY`：都指向 `registry.npmmirror.com`。
+- `PNPM_CONFIG_REGISTRY` / `NPM_CONFIG_REGISTRY`：都指向 `repo.huaweicloud.com/repository/npm/`。
   两个都要：**pnpm 11 起不再读 `npm_config_` 前缀**，只认 `PNPM_CONFIG_`，所以 pnpm 安装依赖
   必须用 `PNPM_CONFIG_REGISTRY`；`NPM_CONFIG_REGISTRY` 是给 `ohos-sharp-wasm.mjs` 里
   `npm pack` 之类的 npm CLI 用的。只设后者时 pnpm 仍走官方源，表现为下载 1000+ 个包、

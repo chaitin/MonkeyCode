@@ -37,7 +37,8 @@
 | `PNPM_CONFIG_REGISTRY` / `NPM_CONFIG_REGISTRY` | npm 镜像。pnpm 11 起只认 `PNPM_CONFIG_*`，`NPM_CONFIG_*` 留给 npm CLI | 官方源 |
 | `electron_config_cache` | `electron` 包 postinstall 的下载缓存；`install.js` 读的就是这个全小写名字 | `~/.cache/electron` |
 | `ELECTRON_BUILDER_CACHE` | electron-builder 下载 electron 与辅助二进制的缓存；必须是绝对路径，否则被忽略 | 平台默认缓存目录 |
-| `ELECTRON_MIRROR` | electron 二进制镜像根地址；国内 runner 用 `https://npmmirror.com/mirrors/electron/` | 官方 GitHub release |
+| `ELECTRON_MIRROR` | electron 二进制镜像根地址；国内 runner 用 `https://mirrors.huaweicloud.com/electron/` | 官方 GitHub release |
+| `ELECTRON_BUILDER_BINARIES_MIRROR` | electron-builder 辅助二进制（nsis、nsis-resources、winCodeSign 等）的镜像根地址；国内 runner 用 `https://mirrors.huaweicloud.com/electron-builder-binaries/` | 官方 GitHub release |
 
 ## 三、桌面端
 
