@@ -52,29 +52,28 @@ const COMPOSER_COMPACT_RADIUS = 24;
 const MORPH_DURATION = 240;
 const MORPH_EASING = Easing.out(Easing.cubic);
 
-/** 键盘与宽度变化即时跟随；握姿导致的水平位移及卡片高度变化使用独立缓动。 */
+/**
+ * 输入卡布局动画：只负责高度（展开 / 收起）与纵向贴底。
+ *
+ * 横向位移**不在这里**：它由 ComposerSurface 的 `translateX` 显式完成。
+ * 之前这里靠比较 originX 的差值来做横向插值，那要求父级先重新布局、
+ * 再由 Reanimated 比对前后位置；这条链在鸿蒙上时灵时不灵，
+ * 表现就是握姿切换有时平滑、有时瞬移。
+ */
 export const composerPinnedLayout: LayoutAnimationFunction = values => {
   'worklet';
   const heightChanged = values.currentHeight !== values.targetHeight;
-  const slideHorizontally =
-    values.currentWidth === values.targetWidth &&
-    values.currentOriginX !== values.targetOriginX;
   const timing = { duration: MORPH_DURATION, easing: MORPH_EASING };
   return {
     initialValues: {
-      originX: slideHorizontally ? values.currentOriginX : values.targetOriginX,
+      originX: values.targetOriginX,
       originY:
         values.targetOriginY + values.targetHeight - values.currentHeight,
       width: values.targetWidth,
       height: values.currentHeight,
     },
     animations: {
-      originX: slideHorizontally
-        ? withTiming(values.targetOriginX, {
-            duration: MORPH_DURATION,
-            easing: Easing.inOut(Easing.cubic),
-          })
-        : values.targetOriginX,
+      originX: values.targetOriginX,
       originY: heightChanged
         ? withTiming(values.targetOriginY, timing)
         : values.targetOriginY,
@@ -153,24 +152,61 @@ export function ComposerFrame({
 }: ViewProps & { followHoldingHand?: boolean }) {
   const styles = useStyles(makeStyles);
   const [width, setWidth] = useState(0);
-  const hand = useHoldingHand(
-    followHoldingHand && width - COMPOSER_SIDE_INSET * 2 > COMPOSER_MAX_WIDTH,
-  );
+  /*
+    订阅与否看测量后的宽度（太窄就没有余量可推）；
+    但**对齐**只看 followHoldingHand：它和宽度无关，首帧就该是居中，
+    否则会先靠右、量完再跳到中间。位移本身由宽度算，宽度没量到时自然是 0。
+  */
+  const follows =
+    followHoldingHand && width - COMPOSER_SIDE_INSET * 2 > COMPOSER_MAX_WIDTH;
+  const hand = useHoldingHand(follows);
+  const offset = composerHandOffset(hand, width);
   return (
-    <View
-      {...props}
-      onLayout={event => {
-        setWidth(event.nativeEvent.layout.width);
-        onLayout?.(event);
-      }}
-      style={[
-        style,
-        styles.frame,
-        followHoldingHand && { alignItems: holdingHandAlignment(hand) },
-      ]}
-    />
+    <ComposerHandOffsetContext.Provider value={offset}>
+      <View
+        {...props}
+        onLayout={event => {
+          setWidth(event.nativeEvent.layout.width);
+          onLayout?.(event);
+        }}
+        /*
+          alignItems 恒为 center，握姿只改子组件的 translateX。
+          不能改成 flex-start / flex-end：那样每一侧都依赖父级重新布局，
+          而 Reanimated 的 layout 插值在鸿蒙上时灵时不灵，表现就是
+          「有时平滑、有时瞬移」。位移显式做，才每次都走同一条路。
+        */
+        style={[
+          style,
+          styles.frame,
+          followHoldingHand && styles.frameFollow,
+        ]}
+      />
+    </ComposerHandOffsetContext.Provider>
   );
 }
+
+/**
+ * 握姿对应的水平位移（pt）。
+ *
+ * 输入卡在可用宽度里居中摆放（`alignItems: center`），左右手只是把它
+ * 从中心往一侧推 slack/2。这样位移是一个数值，可以显式做动画，
+ * 不依赖父级重新布局，也就不会时灵时不灵。
+ *
+ * @param hand        握姿状态；只有明确的单手才偏移
+ * @param frameWidth  输入卡外层容器的宽度（含两侧留白）
+ */
+export function composerHandOffset(hand: number, frameWidth: number): number {
+  const inner = frameWidth - COMPOSER_SIDE_INSET * 2;
+  if (inner <= COMPOSER_MAX_WIDTH) return 0;
+  const slack = inner - COMPOSER_MAX_WIDTH;
+  const alignment = holdingHandAlignment(hand);
+  if (alignment === 'flex-start') return -slack / 2;
+  if (alignment === 'flex-end') return slack / 2;
+  return 0;
+}
+
+/** 握姿位移，供输入卡读取；不在 ComposerFrame 里时为 0。 */
+const ComposerHandOffsetContext = createContext(0);
 
 type ComposerSurfaceProps = Omit<ViewProps, 'children'> & {
   compact?: boolean;
@@ -201,6 +237,8 @@ export function ComposerSurface({
   const radius = useSharedValue(
     compact ? COMPOSER_COMPACT_RADIUS : COMPOSER_EXPANDED_RADIUS,
   );
+  const handOffset = useContext(ComposerHandOffsetContext);
+  const handShift = useSharedValue(handOffset);
   const finishFold = useCallback(() => {
     if (requested.current) setFolded(true);
   }, []);
@@ -231,6 +269,25 @@ export function ComposerSurface({
   useLayoutEffect(() => {
     onPresentationChange?.(presentedCompact);
   }, [onPresentationChange, presentedCompact]);
+
+  /*
+    握姿位移：显式 translateX。
+    用 withTiming 而不是 layout 插值——后者要求父级先重新布局、
+    再让 Reanimated 比较前后差值，这条链在鸿蒙上不稳定，
+    同一段代码会时而插值、时而是瞬移。
+  */
+  useEffect(() => {
+    cancelAnimation(handShift);
+    handShift.value = motionReduced
+      ? handOffset
+      : withTiming(handOffset, {
+          duration: MORPH_DURATION,
+          easing: Easing.inOut(Easing.cubic),
+        });
+  }, [handOffset, handShift, motionReduced]);
+  const handStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: handShift.value }],
+  }));
   useEffect(() => {
     const target = presentedCompact
       ? COMPOSER_COMPACT_RADIUS
@@ -260,6 +317,7 @@ export function ComposerSurface({
                     styles.surface,
                     presentedCompact && styles.compact,
                     cornerStyle,
+                    handStyle,
                     (focused || hovered) && styles.active,
                   ]}
                   onPointerEnter={event => {
@@ -423,6 +481,11 @@ const makeStyles = (theme: Theme) =>
       alignItems: 'flex-end',
       paddingHorizontal: COMPOSER_SIDE_INSET,
     },
+    /**
+     * 跟随握姿时恒为居中：横向位移改由子组件 translateX 完成，
+     * 父级布局保持不变，动画才不会时灵时不灵。
+     */
+    frameFollow: { alignItems: 'center' },
     surface: {
       ...theme.elevation.field,
       width: '100%',
