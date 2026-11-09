@@ -7,7 +7,7 @@
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import type { ClientContext } from '@agentclientprotocol/sdk'
-import { TERMINAL_PROFILE, TERMINAL_SUBPROTOCOL, type TerminalOpen, type TerminalState } from '@monkeyai/protocol'
+import { TERMINAL_PROFILE, TERMINAL_SUBPROTOCOL, parseTerminalList, type TerminalOpen, type TerminalState } from '@monkeyai/protocol'
 import { TerminalClient } from '../src/services/terminal/client.ts'
 import { installFakeWebSocket, type FakeWebSocket } from './helpers/fake-websocket.ts'
 
@@ -235,4 +235,109 @@ test('the old cursor profile is not accepted as compatible', () => {
   fixture.client.attach(fixture.agent, endpoint, { ...capability, profile: 'xterm6-unicode15-v1' })
   assert.equal(fixture.client.snapshot(), null)
   fixture.client.detach()
+})
+
+test('terminal tabs create independent slots, restore selection and close only their own process', async t => {
+  memoryStorage(t)
+  const states = new Map<number, TerminalState>()
+  const closed: string[] = []
+  const agent = { request: async (method: string, input: any) => {
+    const slot = input.slot ?? 0
+    if (method.endsWith('/get')) return structuredClone(states.get(slot) ?? { ...empty(), slot })
+    if (method.endsWith('/list')) {
+      const items = [...states.values()].filter(state => state.state === 'running')
+      return { runtimeInstanceId: runtime, activeCount: items.length, maxTerminals: 8, items }
+    }
+    if (method.endsWith('/open')) {
+      const state = { ...empty(), ...input, state: 'running', slotRevision: input.expectedRevision + 1, initialSize: { cols: input.cols, rows: input.rows } }
+      states.set(slot, state); return state
+    }
+    if (method.endsWith('/close')) {
+      const state = [...states.values()].find(state => state.terminalId === input.terminalId)!
+      closed.push(state.terminalId!); state.state = 'closed'; state.slotRevision++; return state
+    }
+    throw new Error(method)
+  } } as unknown as ClientContext
+  const client = new TerminalClient(async () => endpoint)
+  client.attach(agent, endpoint, { ...capability, multiplePerSession: true })
+  t.after(() => client.detach())
+  const tabs = client.workspace(scope)
+  await tabs.firstOpen()
+  const original = states.get(0)!.terminalId
+  await Promise.all([tabs.create(), tabs.create()])
+  assert.deepEqual(tabs.snapshot().slots, [0, 1])
+  assert.equal(tabs.snapshot().active, 1)
+  assert.notEqual(states.get(1)!.terminalId, original)
+  assert.notEqual(tabs.entry(0), tabs.entry(1))
+  tabs.select(0)
+  const restored = new TerminalClient(async () => endpoint)
+  restored.attach(agent, endpoint, { ...capability, multiplePerSession: true })
+  t.after(() => restored.detach())
+  assert.deepEqual(restored.workspace(scope).snapshot(), { slots: [0, 1], active: 0, creating: false })
+  await tabs.close(1)
+  assert.deepEqual(closed, [states.get(1)!.terminalId])
+  assert.equal(states.get(0)!.state, 'running')
+  await tabs.create()
+  assert.deepEqual(tabs.snapshot().slots, [0, 1])
+  assert.equal(states.get(0)!.terminalId, original)
+  assert.notEqual(states.get(1)!.terminalId, closed[0])
+  states.set(2, { ...states.get(0)!, slot: 2, terminalId: crypto.randomUUID() })
+  await tabs.refresh()
+  assert.deepEqual(tabs.snapshot().slots, [0, 1, 2], 'discovers terminals created in another window')
+  const previousTerminal = states.get(2)!.terminalId!
+  states.set(2, { ...states.get(2)!, terminalId: crypto.randomUUID(), slotRevision: states.get(2)!.slotRevision + 1 })
+  await assert.rejects(tabs.close(2, previousTerminal), /terminal_conflict/)
+  assert.equal(states.get(2)!.state, 'running', 'stale close cannot end a replacement process')
+  await tabs.close(0); await tabs.close(1); await tabs.close(2)
+  assert.deepEqual(tabs.snapshot().slots, [])
+  assert.equal(tabs.snapshot().active, null)
+  await tabs.create()
+  assert.deepEqual(tabs.snapshot().slots, [0])
+})
+
+test('terminal list accepts independent slots but rejects duplicate slots and invalid indexes', () => {
+  const running = { ...empty(), terminalId: crypto.randomUUID(), state: 'running', cols: 80, rows: 24, initialSize: { cols: 80, rows: 24 } }
+  const list = (slot: number) => ({ runtimeInstanceId: runtime, activeCount: 2, maxTerminals: 8, items: [running, { ...running, terminalId: crypto.randomUUID(), slot }] })
+  assert.ok(parseTerminalList(list(1)))
+  assert.equal(parseTerminalList(list(0)), null)
+  assert.equal(parseTerminalList(list(8)), null)
+  assert.equal(parseTerminalList(list(-1)), null)
+})
+
+test('closing during first open waits for creation and does not leave a hidden running shell', async t => {
+  memoryStorage(t)
+  const fixture = setup()
+  t.after(() => fixture.client.detach())
+  const request = fixture.agent.request.bind(fixture.agent)
+  let release!: () => void, opening = false
+  const gate = new Promise<void>(resolve => { release = resolve })
+  fixture.agent.request = (async (method: string, params: unknown) => {
+    if (method.endsWith('/list')) {
+      const state = fixture.state(), items = state.state === 'running' ? [state] : []
+      return { runtimeInstanceId: runtime, activeCount: items.length, maxTerminals: 8, items }
+    }
+    if (method.endsWith('/open')) { opening = true; await gate }
+    if (method.endsWith('/close')) { fixture.setState({ ...fixture.state(), state: 'closed', slotRevision: 2 }); return fixture.state() }
+    return request(method, params)
+  }) as ClientContext['request']
+  const tabs = fixture.client.workspace(scope)
+  const opened = tabs.firstOpen()
+  await waitFor(() => opening)
+  const closed = tabs.close(0)
+  assert.equal(tabs.snapshot().slots.length, 1)
+  release()
+  await Promise.all([opened, closed])
+  assert.equal(fixture.state().state, 'closed')
+  assert.deepEqual(tabs.snapshot().slots, [])
+})
+
+test('an older runtime cannot receive a second terminal creation', async t => {
+  memoryStorage(t)
+  const fixture = setup()
+  t.after(() => fixture.client.detach())
+  fixture.client.list = async () => ({ runtimeInstanceId: runtime, activeCount: 0, maxTerminals: 8, items: [] })
+  const tabs = fixture.client.workspace(scope)
+  await assert.rejects(tabs.create(), /terminal_limit_reached/)
+  assert.equal(fixture.opens(), 0)
+  assert.equal(tabs.snapshot().creating, false)
 })

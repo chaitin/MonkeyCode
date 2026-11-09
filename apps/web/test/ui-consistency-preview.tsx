@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实统一模型菜单与 UI 组件、生产 CSS 与隔离的预览运行时。
- * [OUTPUT]: 提供变更范围菜单、普通目录文件列表、逐题问答、审批、普通/设计会话面板及原位切换和媒体工程的隔离验收；工作台工具菜单位于会话标题旁；workbench-session 使用 SessionWorkspace 挂载真实 SessionPage、消息流与输入框，使用隔离状态且不连接真实账号。
+ * [OUTPUT]: 提供旧变更入口迁移、统一文件目录树、逐题问答、审批、普通/设计会话面板及原位切换和媒体工程的隔离验收；工作台工具菜单位于会话标题旁；workbench-session 使用 SessionWorkspace 挂载真实 SessionPage、消息流与输入框，使用隔离状态且不连接真实账号。
  * [POS]: 仅测试夹具；fields 场景对照真实字段控件的焦点与错误样式；不登录账号，不调用模型，不写真实工作区。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -141,13 +141,13 @@ function DesignNavigationPreview() {
   useEffect(() => {
     workspace.restore(true)
     if (params.get('surface') === 'files') {
-      for (const tool of ['canvas', 'browser', 'changes', 'terminal'] as const) workspace.closeTool(tool)
+      for (const tool of ['canvas', 'browser', 'terminal'] as const) workspace.closeTool(tool)
       workspace.showTool('files')
     }
   }, [workspace.restore, workspace.closeTool, workspace.showTool])
   return <div style={{ height: '100svh', padding: 12 }}><div className="session-workspace-tools is-workbench" style={{ height: '100%', display: 'flex', flexDirection: 'column', border: '1px solid var(--border)', borderRadius: 14, overflow: 'hidden' }}>
     <SessionTools design cwd="/preview" sessionId={workspace.scope.sessionId} scope={workspace.scope} navigation={null} deck={deck}
-      panels={workspace.panels} onOpenPanel={workspace.showTool} onReplacePanel={workspace.replaceTool} onClosePanel={workspace.closeTool} onReorder={workspace.reorder}
+      panels={workspace.panels} onOpenPanel={workspace.showTool} onReplacePanel={workspace.replaceTool} onClosePanel={workspace.closeTool}
       files={[]}>
       <DesignNavigationCanvas />
     </SessionTools>
@@ -158,13 +158,13 @@ function WorkbenchPreview() {
   const workspace = useContextPanel()
   useEffect(() => {
     workspace.restore(true)
-    if (params.get('all') === 'true') for (const tool of ['browser', 'files', 'changes', 'terminal'] as const) workspace.showTool(tool)
+    if (params.get('all') === 'true') for (const tool of ['browser', 'files', 'terminal'] as const) workspace.showTool(tool)
   }, [workspace.restore, workspace.showTool])
   const session = { id: workspace.scope.sessionId, title: '我的工作台', cwd: '/preview', isDefaultWorkspace: true, status: 'interrupted' as const, ask: null, question: null, files: [], tasks: [] }
   return <div className="flex" style={{ height: '100svh' }}>
     <aside className="preview-session-sidebar" style={{ width: 'min(180px, 16vw)', flex: 'none', padding: 'min(16px, 2vw)', background: 'var(--sidebar)' }}><p className="mb-5 text-sm">我的会话</p><p className="text-sm text-muted-foreground">我的工作台</p></aside>
     <SessionWorkspace scope={workspace.scope} visible={workspace.visible} tools={
-      <WorkbenchTools scope={workspace.scope} panels={workspace.panels} onReplace={workspace.replaceTool} onClose={workspace.closeTool} onReorder={workspace.reorder}
+      <WorkbenchTools scope={workspace.scope} panels={workspace.panels} onReplace={workspace.replaceTool} onClose={workspace.closeTool}
         renderCanvas={() => <div style={{ flex: 1, padding: 24, background: 'var(--muted)' }}><h2 style={{ marginBottom: 16 }}>自由安排你的创作空间</h2><textarea aria-label="画布草稿" defaultValue="保留未保存的画布内容" style={{ width: '100%', minHeight: 100, padding: 12, border: '1px solid var(--border)', borderRadius: 8, background: 'var(--background)' }} /></div>}
         renderPanel={(tool, active) => <WorkspacePanel cwd="/preview" files={[]} fixedTab={tool} active={active} />} />
     }>
@@ -183,7 +183,7 @@ function ChangesPreview() {
   const files = params.get('empty') === 'true' ? [] : [{ path: '/preview/index.html', operation: 'created' as const, toolCallId: 'write', messageId: 'm' }]
   return <main style={{ height: '100svh', padding: 12 }}>
     {params.get('layout') === 'design' ? <div className="session-workspace-tools is-workbench" style={{ height: '100%' }}><SessionTools design cwd="/preview" sessionId={workspace.scope.sessionId} scope={workspace.scope} navigation={null}
-      panels={workspace.panels} onOpenPanel={workspace.showTool} onReplacePanel={workspace.replaceTool} onClosePanel={workspace.closeTool} onReorder={workspace.reorder}
+      panels={workspace.panels} onOpenPanel={workspace.showTool} onReplacePanel={workspace.replaceTool} onClosePanel={workspace.closeTool}
       files={files}>
       <div />
     </SessionTools></div> : <WorkspacePanel cwd="/preview" files={files} />}

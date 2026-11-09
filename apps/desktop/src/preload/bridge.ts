@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 Electron IPC、注入的文件路径函数、宿主能力与 HostApi 契约。
- * [OUTPUT]: 暴露 window.monkeyai，包含按请求隔离的临时登录链接与取消、读取与 ACP 超时诊断、目标 Linux 架构选择、安装下载与别名写入、手机配对、独立 PPTX 另存、工作台、账号、偏好、浏览器权限和上传订阅。
+ * [OUTPUT]: 暴露 window.monkeyai，包含按请求隔离的临时登录链接与取消、读取与 ACP 超时诊断、目标 Linux 架构选择、安装下载与别名写入、手机配对、独立 PPTX 另存、本机目录打开、工作台、账号、偏好、浏览器权限和上传订阅。
  * [POS]: 隔离渲染进程与主进程；请求参数由主进程校验。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -57,6 +57,7 @@ export function exposeHostApi(getPathForFile: (file: File) => string, features?:
     removeAccount: (id: string, options?: RemoveAccountOptions) => ipcRenderer.invoke('accounts:remove', id, options?.deleteData === true),
     openExternal: (url: string) => ipcRenderer.invoke('shell:openExternal', url),
     revealInFolder: (path: string) => ipcRenderer.invoke('shell:revealInFolder', path),
+    openDirectory: (path: string) => ipcRenderer.invoke('shell:openDirectory', path),
     setDesignMediaOrigins: (origins: string[]) => ipcRenderer.invoke('design:media-origins', origins),
     exportSlideDeck: (scope, request) => ipcRenderer.invoke('workspace:export-pptx', scope, request),
     saveSlideDeck: (scope, fileName) => ipcRenderer.invoke('workspace:save-pptx', scope, fileName),

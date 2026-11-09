@@ -70,7 +70,7 @@ func (m *Manager) start(t *instance) {
 		close(t.writeDone)
 	}
 	close(t.started)
-	if err != nil || t.ctx.Err() != nil || m.closed || m.slots[t.session.ID].deleting || t.state == "closing" {
+	if err != nil || t.ctx.Err() != nil || m.closed || m.slots[slotKey(t.session.ID, t.request.Slot)].deleting || t.state == "closing" {
 		reason := t.reason
 		if reason == "" {
 			reason = "closed"
@@ -88,7 +88,7 @@ func (m *Manager) closeLocked(t *instance, reason string) {
 		return
 	}
 	if t.state != "closing" {
-		m.slots[t.session.ID].revision++
+		m.slots[slotKey(t.session.ID, t.request.Slot)].revision++
 		t.state = "closing"
 	}
 	if t.reason == "" {
@@ -170,7 +170,7 @@ func (m *Manager) finishCleanup(t *instance, attempt chan struct{}, err error) {
 	if t.lastError == "terminal_cleanup_failed" {
 		t.lastError = ""
 	}
-	m.slots[t.session.ID].revision++
+	m.slots[slotKey(t.session.ID, t.request.Slot)].revision++
 	m.append(t, Event{Type: "exit", ExitCode: t.exitCode, Reason: t.reason, OutputTruncated: t.truncated})
 	close(attempt)
 	m.expire()
@@ -180,8 +180,10 @@ func (m *Manager) Close(identity Identity) (State, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if identity.RuntimeInstanceID == m.id {
-		if s := m.slots[identity.SessionID]; s != nil && s.last != nil && s.last.request.TerminalID == identity.TerminalID {
-			return s.retiredState(), nil
+		for i := uint32(0); i < MaxTerminals; i++ {
+			if s := m.slots[slotKey(identity.SessionID, i)]; s != nil && s.last != nil && s.last.request.TerminalID == identity.TerminalID {
+				return s.retiredState(), nil
+			}
 		}
 	}
 	t, err := m.find(identity)
@@ -211,6 +213,11 @@ func (m *Manager) BeginDelete(ctx context.Context, sessionID string) error {
 		}
 	}
 	s.deleting = true
+	for i := uint32(1); i < MaxTerminals; i++ {
+		if other := m.slots[slotKey(sessionID, i)]; other != nil {
+			other.deleting = true
+		}
+	}
 	var attempts []struct {
 		t    *instance
 		done <-chan struct{}
@@ -251,11 +258,13 @@ func (m *Manager) Forget(sessionID string) {
 			delete(m.instances, id)
 		}
 	}
-	if s := m.slots[sessionID]; s != nil {
-		s.current = nil
-		s.last = nil
-		s.deleting = true
-		s.revision++
+	for i := uint32(0); i < MaxTerminals; i++ {
+		if s := m.slots[slotKey(sessionID, i)]; s != nil {
+			s.current = nil
+			s.last = nil
+			s.deleting = true
+			s.revision++
+		}
 	}
 }
 

@@ -1,6 +1,6 @@
 /**
- * [INPUT]: SessionWorkspace、WorkspaceChatDock 的尺寸约束与共享主题变量。
- * [OUTPUT]: 提供所有会话共用的四边分栏、缩放、停靠提示及窄窗口布局。
+ * [INPUT]: SessionWorkspace、WorkspaceChatDock 的尺寸约束；app/styles.css 的 --workspace-divider 与侧栏的 --sidebar-rail-grip。
+ * [OUTPUT]: 提供所有会话共用的四边分栏、缩放、停靠提示及窄窗口布局；缩放手柄与侧栏、工作台统一为居中圆角短条。
  * [POS]: 工作区几何的唯一来源；画布和其他工具只定义各自内容。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -117,7 +117,7 @@
   margin: 0;
   padding-left: 56px;
   border: 0;
-  border-bottom: 1px solid color-mix(in oklab, var(--border) 72%, transparent);
+  border-bottom: 1px solid var(--workspace-divider);
   border-radius: 0;
   background: var(--background);
   box-shadow: none;
@@ -177,32 +177,29 @@ body.is-chat-resizing webview {
 
 .session-workspace.is-chat-top .workspace-chat-resize-handle::after,
 .session-workspace.is-chat-bottom .workspace-chat-resize-handle::after {
-  top: 4px;
-  left: 50%;
-  width: 42px;
-  height: 2px;
-  transform: translateX(-50%);
+  width: 32px;
+  height: 4px;
 }
 
 .workspace-chat-resize-handle::after {
   content: '';
   position: absolute;
   top: 50%;
-  left: 4px;
-  width: 2px;
-  height: 42px;
+  left: 50%;
+  width: 4px;
+  height: 32px;
   border-radius: 999px;
-  background: var(--border);
+  background: var(--sidebar-rail-grip, var(--muted-foreground));
   opacity: 0;
-  transform: translateY(-50%);
-  transition: opacity 120ms ease, background-color 120ms ease;
+  transform: translate(-50%, -50%);
+  transition: opacity 150ms;
+  pointer-events: none;
 }
 
 .workspace-chat-resize-handle:hover::after,
 .workspace-chat-resize-handle:focus-visible::after,
 body.is-chat-resizing .workspace-chat-resize-handle::after {
-  background: var(--muted-foreground);
-  opacity: 0.75;
+  opacity: 1;
 }
 
 .workspace-chat-resize-handle:focus-visible {

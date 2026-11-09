@@ -86,6 +86,7 @@ async function fixture(language = 'zh-CN') {
     'react/jsx-runtime': require('react/jsx-runtime'),
     'react-i18next': { useTranslation: () => ({ t: i18n.t }) },
     '@hugeicons/react': { HugeiconsIcon: 'Icon' },
+    '@/shared/FileTypeIcon': { FileTypeIcon: 'FileTypeIcon' },
     '@hugeicons/core-free-icons': {},
     '@monkeyai/ui/components/collapsible': new Proxy({}, { get: (_, key) => String(key) }),
     '@monkeyai/ui/components/button': { Button: 'Button' },
@@ -118,6 +119,7 @@ async function fixture(language = 'zh-CN') {
     './HtmlPreview': { HtmlPreview: 'HtmlPreview' },
     './MarkdownPreview': { MarkdownPreview: 'MarkdownPreview' },
     './FileSource': { FileSource: 'FileSource' },
+    './FileChanges': { FileChanges: 'FileChanges' },
     './OfficePreview': { OfficePreview: 'OfficePreview' },
     './VideoFilePreview': { VideoFilePreview: 'VideoFilePreview' },
     './office-preview.css': {},
@@ -195,7 +197,7 @@ test('workspace orders frequent tools first and file view mode changes keep the 
   Object.assign(f.panel, { visible: true, scope: { accountId: 'account', sessionId: 's' }, view: { tab: 'changes', files: null, changes: null, navigation: null } })
   f.dependencies['@/features/sessions/store'] = { useSessions: (select: any) => select({ views: { s: { cwd: '/project', files: [] } } }) }
   f.dependencies['@monkeyai/ui/components/tabs'] = new Proxy({}, { get: (_, key) => String(key) })
-  for (const name of ['BrowserPane', 'TerminalPane', 'FilesPane', 'ChangesPane', 'FileViewer']) f.dependencies['./' + name] = { [name]: name }
+  for (const name of ['BrowserPane', 'TerminalPane', 'FilesWorkspace']) f.dependencies['./' + name] = { [name]: name }
   f.dependencies['../sessions/session-results.css'] = {}
   f.dependencies['./workspace.css'] = {}
   const { WorkspacePanel } = f.load('features/workspace/WorkspacePanel.tsx')
@@ -208,20 +210,21 @@ test('workspace orders frequent tools first and file view mode changes keep the 
     elements(initial)
       .filter((node) => node.type === 'TabsTrigger')
       .map((node) => node.props.value),
-    ['changes', 'files', 'terminal'],
+    ['files', 'terminal'],
   )
   assert.deepEqual(
     elements(initial)
       .filter((node) => node.type === 'TabsTrigger')
       .map((node) => text(node).trim()),
-    ['变更', '文件', '终端'],
+    ['文件', '终端'],
   )
-  assert.equal(elements(initial).find((node) => node.type === 'ChangesPane').props.active, true)
+  assert.equal(elements(initial).find((node) => node.type === 'FilesWorkspace').props.active, true)
   f.panel.view.tab = 'files'
   f.panel.view.files = { source: 'workspace', path: file.path, mode: 'content' }
-  const first = elements(render()).find((node) => node.type === 'FileViewer')
+  const first = elements(render()).find(node => node.type === 'FilesWorkspace')
   f.panel.view.files = { ...f.panel.view.files, mode: 'preview' }
-  assert.equal(elements(render()).find((node) => node.type === 'FileViewer').key, first.key)
+  assert.equal(elements(render()).find(node => node.type === 'FilesWorkspace').key, first.key)
+
 })
 
 test('the composer plan starts compact, shows the current step, and expands without struck-through completed items', async () => {
@@ -287,14 +290,14 @@ test('reply file summaries remain visible with the side panel closed and open th
   assert.ok(text(quick).includes('snake.html'))
   quick.props.onClick()
   assert.equal(useContextPanel().visible, true, '预览按钮必须打开面板，不能只更新隐藏的文件选择')
-  assert.deepEqual(useContextPanel().panels, ['changes'])
-  assert.deepEqual(useContextPanel().view.changes, { source: 'session', path: file.path, fileRef: undefined, toolCallId: 'write', messageId: 'reply', mode: 'preview' })
+  assert.deepEqual(useContextPanel().panels, ['files'])
+  assert.deepEqual(useContextPanel().view.files, { source: 'session', path: file.path, fileRef: undefined, toolCallId: 'write', messageId: 'reply', mode: 'preview' })
   useContextPanel().hide()
   useContextPanel().showTool('canvas')
   useContextPanel().showTool('browser')
   quick.props.onClick()
   quick.props.onClick()
-  assert.deepEqual(useContextPanel().panels, ['canvas', 'browser', 'changes'], '重新打开与重复点击不替换已有工具，也不重复追加面板')
+  assert.deepEqual(useContextPanel().panels, ['canvas', 'browser', 'files'], '重新打开与重复点击不替换已有工具，也不重复追加面板')
   useContextPanel().hide()
   closed.props.onOpenChange(true)
   assert.equal(
@@ -306,12 +309,12 @@ test('reply file summaries remain visible with the side panel closed and open th
   assert.ok(text(rows[0]).includes('snake.html') && text(rows[0]).includes('games'))
   rows[1].props.onClick()
   assert.equal(useContextPanel().visible, true, '展开列表里的文件也能打开已关闭的面板')
-  assert.deepEqual(useContextPanel().panels, ['changes'])
-  assert.equal(useContextPanel().view.changes.path, '/project/removed.html')
-  assert.equal(useContextPanel().view.changes.mode, 'changes')
+  assert.deepEqual(useContextPanel().panels, ['files'])
+  assert.equal(useContextPanel().view.files.path, '/project/removed.html')
+  assert.equal(useContextPanel().view.files.mode, 'changes')
 })
 
-test('workspace selection preserves all four tabs and is scoped to the current account and conversation', async () => {
+test('workspace selection merges legacy changes and retains the other tools and is scoped to the current account and conversation', async () => {
   const f = await fixture()
   f.dependencies.zustand = require('zustand')
   const { useWorkspacePanel, EMPTY_WORKSPACE } = f.load('features/workspace/store.ts')
@@ -324,19 +327,19 @@ test('workspace selection preserves all four tabs and is scoped to the current a
   const { useContextPanel } = f.load('features/workspace/useContextPanel.ts')
   assert.equal(useContextPanel().visible, false)
   useContextPanel().show()
-  assert.equal(useContextPanel().view.tab, 'changes')
+  assert.equal(useContextPanel().view.tab, 'files')
   for (const tab of ['terminal', 'files', 'changes']) {
     useContextPanel().show(tab)
-    assert.equal(useContextPanel().view.tab, tab)
+    assert.equal(useContextPanel().view.tab, tab === 'changes' ? 'files' : tab)
   }
   useContextPanel().openFile(file, 'preview')
   assert.equal(useContextPanel().visible, true)
-  assert.equal(useContextPanel().view.changes.path, file.path)
+  assert.equal(useContextPanel().view.files.path, file.path)
   useContextPanel().show('terminal')
   useContextPanel().hide()
   useContextPanel().show()
   assert.equal(useContextPanel().view.tab, 'terminal')
-  assert.equal(useContextPanel().view.changes.path, file.path)
+  assert.equal(useContextPanel().view.files.path, file.path)
   useContextPanel().showBrowser('embedded')
   assert.equal(useContextPanel().view.tab, 'browser')
   assert.equal(useContextPanel().view.browserBackend, 'embedded')
@@ -349,8 +352,8 @@ test('workspace selection preserves all four tabs and is scoped to the current a
   account = 'two'
   assert.equal(useContextPanel().visible, false)
   useContextPanel().show()
-  assert.equal(useContextPanel().view.tab, 'changes')
-  assert.equal(useContextPanel().view.changes, null)
+  assert.equal(useContextPanel().view.tab, 'files')
+  assert.equal(useContextPanel().view.files, null)
 })
 
 test('workspace file and directory entry points open their panel while preserving reference metadata and scope', async () => {
@@ -399,13 +402,13 @@ test('workspace file and directory entry points open their panel while preservin
   session = 'other'
   assert.equal(useContextPanel().visible, false)
   useContextPanel().openFile(file)
-  assert.deepEqual(useContextPanel().panels, ['changes'])
+  assert.deepEqual(useContextPanel().panels, ['files'])
   assert.equal(useWorkspacePanel.getState().views['account:s'].files, null)
   account = 'two'
   assert.equal(useContextPanel().visible, false)
   useContextPanel().openWorkspaceFile('two.md')
   assert.deepEqual(useContextPanel().panels, ['files'])
-  assert.equal(useWorkspacePanel.getState().views['account:other'].changes.path, file.path)
+  assert.equal(useWorkspacePanel.getState().views['account:other'].files.path, file.path)
   session = undefined
   const before = useWorkspacePanel.getState()
   useContextPanel().openFile(file)
@@ -437,7 +440,7 @@ test('file previews load through ACP, delegate HTML rendering, and reuse content
   assert.deepEqual(f.requests[0], { sessionId: 's', path: file.path, toolCallId: 'write', messageId: undefined })
   mounted.props.file = { ...mounted.props.file, mode: 'changes' }
   assert.equal(
-    elements(mounted.render()).some((node) => node.type === 'ToolDetails'),
+    elements(mounted.render()).some((node) => node.type === 'FileChanges'),
     true,
   )
   assert.equal(f.requests.length, 1)

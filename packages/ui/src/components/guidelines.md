@@ -49,6 +49,6 @@
 - `textarea.tsx`：多行输入和 ref 透传；旧浏览器补齐内容高度。
 - `toggle-group.tsx`：切换按钮组。
 - `toggle.tsx`：切换按钮。
-- `tooltip.tsx`：悬停提示。
+- `tooltip.tsx`：Base UI 悬停提示与 Portal 定位；内容保留 tooltip-content 标记，原生预览按此识别无 role 的可见浮层。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

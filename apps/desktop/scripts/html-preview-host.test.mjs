@@ -233,7 +233,7 @@ test('a window keeps at most the limit of previews and evicts the oldest hidden 
   assert.equal(alive(f.views), f.limit)
   assert.equal(f.views[0].destroyed, true, 'the oldest hidden preview is gone')
   assert.equal(f.views[1].destroyed, false, 'the preview on screen survives')
-  assert.deepEqual(window.removed, [f.views[0]])
+  assert.deepEqual(window.removed, [f.views[0].parent.parent])
   assert.throws(() => f.host.show(window, urls[0], { x: 0, y: 0, width: 10, height: 10 }), /html_preview_unavailable/)
   urls.push(await f.host.create(window, scope, '/project/more.html', '<p>more</p>'))
   assert.equal(f.views[2].destroyed, true, 'eviction skips the visible preview and takes the next oldest')

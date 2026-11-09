@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖实际工作区组件、文件协议、设备目标与可控宿主边界。
- * [OUTPUT]: 验证变更范围菜单、单一数量角标、普通目录直出文件，以及文件导航、PPTX交付预览去除重复工具栏而保留画布入口、目标终端能力与远程浏览器隔离。
+ * [OUTPUT]: 验证目录树调宽与取消、对话新文件自动刷新、范围切换与空筛选恢复、空目录打开与远程隔离、收起保留读取器、分页与差异，以及文件名相对路径提示、完整路径复制、来源会话、PPTX、目标终端能力与远程浏览器隔离。
  * [POS]: 工作区界面回归；保留目标文件访问，显式隔离不支持的原生交互。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -12,7 +12,7 @@ import { dirname, extname, resolve } from 'node:path'
 import * as React from 'react'
 import { createInstance } from 'i18next'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
-import { workspaceBreadcrumbs, workspaceRelativePath, parentDirectory } from '../src/features/workspace/workspace-path.ts'
+import { workspaceAbsolutePath, workspaceBreadcrumbs, workspaceRelativePath, parentDirectory } from '../src/features/workspace/workspace-path.ts'
 import zhCN from '../src/shared/i18n/locales/zh-CN.ts'
 import { WORKSPACE_IMAGE_DRAG_TYPE } from '../src/shared/workspace-image-drag.ts'
 import { TerminalClient } from '../src/services/terminal/client.ts'
@@ -34,10 +34,16 @@ test('workspace paths produce clickable ancestors and retain workspace boundarie
   assert.equal(workspaceRelativePath('/a.md', '/'), 'a.md')
   // 消息附件的引用是 file: URI：解码后按工作区相对路径处理，面包屑才不显示编码串
   assert.equal(workspaceRelativePath('file:///project/.monkeyai/uploads/attachment-1/1-%E8%8F%9C.xlsx', '/project'), '.monkeyai/uploads/attachment-1/1-菜.xlsx')
+  assert.equal(workspaceAbsolutePath('docs/说明.md', '/project'), '/project/docs/说明.md')
+  assert.equal(workspaceAbsolutePath('file:///tmp/%E8%8F%9C.xlsx', '/project'), '/tmp/菜.xlsx')
+  assert.equal(workspaceAbsolutePath('file:///C:/Docs/a%20b.txt', '/project'), 'C:/Docs/a b.txt')
+  assert.equal(workspaceAbsolutePath('file://server/share/a%20b.txt', '/project'), '//server/share/a b.txt')
+  assert.equal(workspaceRelativePath('file://server/share/work/a.txt', '//server/share/work'), 'a.txt')
+  assert.equal(workspaceAbsolutePath('docs/a.md', ''), 'docs/a.md', '没有来源目录时不能虚构根路径')
   for (const path of ['/outside/a.md', '/project-copy/a.md', '../private.txt', '/']) assert.equal(workspaceRelativePath(path, '/project'), null)
 })
 
-async function fixture(t: TestContext, options: { git?: boolean; gitCount?: number; emptySession?: boolean; content?: string; paginated?: boolean; office?: boolean; remote?: boolean; terminal?: boolean; design?: boolean; deck?: boolean; previewActive?: boolean; onShowCanvas?(): void } = {}) {
+async function fixture(t: TestContext, options: { git?: boolean; gitCount?: number; emptySession?: boolean; emptyWorkspace?: boolean; content?: string; paginated?: boolean; office?: boolean; remote?: boolean; terminal?: boolean; design?: boolean; deck?: boolean; previewActive?: boolean; onShowCanvas?(): void } = {}) {
   const dom = createMarkdownDom()
   const window = document.defaultView!
   const keys = ['HTMLInputElement', 'HTMLButtonElement', 'HTMLDivElement', 'HTMLAnchorElement', 'SVGElement', 'Document', 'ShadowRoot']
@@ -49,24 +55,28 @@ async function fixture(t: TestContext, options: { git?: boolean; gitCount?: numb
   await i18n.init({ lng: 'zh-CN', resources: { 'zh-CN': { translation: zhCN } }, interpolation: { escapeValue: false } })
   const scope = { accountId: 'account', sessionId: 's' }
   let terminalState: TerminalState = { runtimeInstanceId: crypto.randomUUID(), sessionId: 's', state: 'empty', deleting: false, slotRevision: 0, cols: 0, rows: 0, initialSize: { cols: 0, rows: 0 }, firstSeq: 1, lastSeq: 0, controlGeneration: 0 }
+  const openedDirectories: string[] = []
   const requests: { method: string; params: any }[] = []
   const errors: unknown[] = []
+  const notices: { kind: string; text: string }[] = []
   const nativeMounts: string[] = []
   let failList = false, failRead = false, failChanges = false, holdPath: string | null = null
   let release: (() => void) | undefined
-  const sessionFiles = options.emptySession ? [] : [{ path: '/project/docs/session.md', operation: 'updated', toolCallId: 'write', messageId: 'm' }]
+  let sessionFiles = options.emptySession ? [] : [{ path: '/project/docs/session.md', operation: 'updated', toolCallId: 'write', messageId: 'm' }]
+  const addedFiles: { name: string; kind: string }[] = []
   const listing = (path: string, offset: number) => {
-    const entries = offset ? [{ name: 'tail.md', kind: 'file' }]
+    const entries = options.emptyWorkspace ? [] : offset ? [{ name: 'tail.md', kind: 'file' }]
       : path ? [{ name: 'Architecture.md', kind: 'file' }, { name: 'nested', kind: 'directory' }]
         : [{ name: 'docs', kind: 'directory' }, { name: 'poster.png', kind: 'file' }, { name: 'README.md', kind: 'file' }, ...(options.office ? [{ name: 'report.docx', kind: 'file' }] : [])]
     return {
       path: '/canonical/project/' + path,
-      entries: entries.map(item => ({ ...item, path: '/canonical/project/' + (path ? path + '/' : '') + item.name })),
+      entries: [...entries, ...(!path ? addedFiles : [])].map(item => ({ ...item, path: '/canonical/project/' + (path ? path + '/' : '') + item.name })),
       nextOffset: options.paginated && path && !offset ? 2 : null,
     }
   }
   const agent = { request: async (method: string, params: any) => {
     requests.push({ method, params })
+    if (method === '_monkeyai/terminal/list') return { runtimeInstanceId: terminalState.runtimeInstanceId, activeCount: terminalState.state === 'running' ? 1 : 0, maxTerminals: 8, items: terminalState.state === 'running' ? [terminalState] : [] }
     if (method === '_monkeyai/terminal/get') return structuredClone(terminalState)
     if (method === '_monkeyai/terminal/open') {
       terminalState = { ...terminalState, ...params, state: 'running', slotRevision: params.expectedRevision + 1, initialSize: { cols: params.cols, rows: params.rows } }
@@ -85,7 +95,7 @@ async function fixture(t: TestContext, options: { git?: boolean; gitCount?: numb
     if (method === '_monkeyai/workspace/read' || method === '_monkeyai/session/files/preview') {
       if (failRead) { failRead = false; throw new Error('Refresh failed') }
       if (options.office && /\.(docx|pptx)$/i.test(params.path)) return { path: params.path, kind: 'unavailable', reason: 'binary' }
-      return { path: params.path, kind: 'markdown', content: options.content ?? '# Document content', ...(method.includes('/session/') ? { tool: { id: 'write', name: 'Write', status: 'completed' } } : {}) }
+      return { path: params.path, kind: 'markdown', content: options.content ?? '# Document content', ...(method.includes('/session/') ? { tool: { id: 'write', name: 'Write', status: 'completed', input: { file_path: params.path, content: 'Recorded change' } } } : {}) }
     }
     throw new Error('Unexpected request: ' + method)
   } }
@@ -95,9 +105,10 @@ async function fixture(t: TestContext, options: { git?: boolean; gitCount?: numb
   const dependencies: Record<string, any> = {
     '@hugeicons/core-free-icons': await import('@hugeicons/core-free-icons'),
     'react-i18next': { useTranslation: () => ({ t: i18n.t }) },
+    'sonner': { toast: { success: (text: string) => notices.push({ kind: 'success', text }), error: (text: string) => notices.push({ kind: 'error', text }) } },
     '@/services/acp': { connect: async () => agent },
     '@/services/terminal/index.ts': { clientTerminals: terminals },
-    '@/services/host': { windowTarget: () => options.remote ? { transport: 'relay' } : null, host: { kind: 'electron', revealInFolder: async () => { throw new Error('Could not open folder') } } },
+    '@/services/host': { windowTarget: () => options.remote ? { transport: 'relay' } : null, host: { kind: 'electron', openDirectory: async (path: string) => { openedDirectories.push(path) }, revealInFolder: async () => { throw new Error('Could not open folder') } } },
     '@/shared/notify-error': { notifyError: (error: unknown) => errors.push(error) },
     '@/features/sessions/store': { useSessions: (select: any) => select({ views: { s: { cwd: '/project', files: sessionFiles } } }) },
     '@/shared/markdown/Markdown': { Markdown: ({ text }: any) => React.createElement('article', null, text) },
@@ -153,7 +164,7 @@ async function fixture(t: TestContext, options: { git?: boolean; gitCount?: numb
   await dom.settle()
   const visible = <T extends Element>(elements: T[]) => elements.filter(element => !element.closest('[hidden]'))
   const button = (name: string) => {
-    const result = visible([...document.querySelectorAll<HTMLButtonElement>('button')]).find(element => element.getAttribute('aria-label') === name || element.textContent?.trim() === name)
+    const result = visible([...document.querySelectorAll<HTMLButtonElement>('button')]).find(element => element.getAttribute('aria-label') === name || element.textContent?.trim() === name || element.querySelector('.files-tree-name')?.textContent === name)
     assert.ok(result, 'Missing button: ' + name)
     return result
   }
@@ -161,38 +172,51 @@ async function fixture(t: TestContext, options: { git?: boolean; gitCount?: numb
   const current = () => useWorkspacePanel.getState().views['account:s']
   const refresh = () => button('刷新')
   const show = async (tab: string) => { await React.act(async () => useWorkspacePanel.getState().show(scope, tab)); await dom.settle() }
-  return { container, dom, current, requests, errors, nativeMounts, scope, store: useWorkspacePanel, button, click, show, refresh,
+  return { container, dom, current, requests, openedDirectories, errors, notices, nativeMounts, scope, store: useWorkspacePanel, button, click, show, refresh,
+    addFile: async (name: string) => {
+      addedFiles.push({ name, kind: 'file' })
+      sessionFiles = [...sessionFiles, { path: '/project/' + name, operation: 'created', toolCallId: 'new-write', messageId: 'new-message' }]
+      await React.act(async () => root.render(React.createElement(WorkspacePanel, { cwd: '/project', files: sessionFiles, navigation, navigationOnly: options.deck })))
+      await dom.settle()
+    },
     active: (selector: string) => visible([...container.querySelectorAll<HTMLElement>(selector)])[0],
     failList: () => { failList = true }, failRead: () => { failRead = true }, failChanges: () => { failChanges = true }, hold: (path: string) => { holdPath = path }, release: async () => { await React.act(async () => release?.()); await dom.settle() },
   }
 }
 
-test('files navigate by directory and breadcrumbs; returning from a file preserves the listing and scroll position', async t => {
+test('the tree stays beside the reader; collapsing preserves selection, preview and scroll', async t => {
   const f = await fixture(t)
-  assert.equal(f.current().directory, '')
-  assert.equal(f.button('上一级目录').disabled, true)
-  assert.ok(f.refresh().querySelector('svg'))
-  assert.equal(f.refresh().textContent, '')
   await f.click('docs')
-  assert.equal(f.current().directory, 'docs')
-  const scroller = f.active('.workspace-pane-scroll')
+  assert.equal(f.current().directory, '', '展开目录不改变文件位置')
+  const scroller = f.active('.files-tree-scroll')
   scroller.scrollTop = 120
-  await React.act(async () => scroller.dispatchEvent(new document.defaultView!.Event('scroll', { bubbles: true })))
   const before = f.requests.filter(request => request.method.endsWith('/list')).length
   await f.click('Architecture.md')
-  assert.equal(f.current().files.path, 'docs/Architecture.md', 'navigation uses the visible relative path, not a symlink-resolved absolute path')
-  assert.ok(f.active('.workspace-file-view').textContent?.includes('Document content'))
-  assert.equal(f.button('打开目录 docs').disabled, false)
-  await f.click('返回所在目录')
-  assert.equal(f.current().directory, 'docs')
-  assert.equal(f.active('.workspace-pane-scroll').scrollTop, 120)
+  assert.equal(f.current().files.path, 'docs/Architecture.md')
+  const reader = f.active('.workspace-file-view')
+  assert.ok(reader.textContent?.includes('Document content'))
+  assert.equal(f.active('[role="treeitem"][aria-selected="true"]')?.dataset.path, 'docs/Architecture.md')
+  await f.click('收起目录树')
+  assert.equal(f.active('.files-tree-scroll'), undefined)
+  assert.equal(f.active('.workspace-file-view'), reader)
+  await f.click('展开目录树')
+  assert.equal(f.active('.files-tree-scroll'), scroller)
+  assert.equal(scroller.scrollTop, 120)
   assert.equal(f.requests.filter(request => request.method.endsWith('/list')).length, before)
-  await f.click('nested')
-  assert.equal(f.current().directory, 'docs/nested')
-  await f.click('打开目录 docs')
-  assert.equal(f.current().directory, 'docs')
-  await f.click('上一级目录')
-  assert.equal(f.current().directory, '')
+  await f.click('docs')
+  assert.equal(f.active('.workspace-file-view'), reader, '折叠文件夹不关闭右侧文件')
+})
+
+test('new conversation files refresh the tree while keeping expanded directories and the reader', async t => {
+  const f = await fixture(t, { emptySession: true })
+  await f.click('docs')
+  await f.click('README.md')
+  const reader = f.active('.workspace-file-view')
+  await f.addFile('new.ts')
+  assert.ok(f.button('new.ts'))
+  assert.equal(f.button('docs').getAttribute('aria-expanded'), 'true')
+  assert.equal(f.current().files.path, 'README.md')
+  assert.equal(f.active('.workspace-file-view'), reader, '刷新目录不重挂当前预览')
 })
 
 test('workspace images expose their session-relative path for internal canvas dragging', async t => {
@@ -210,20 +234,97 @@ test('workspace images expose their session-relative path for internal canvas dr
   assert.deepEqual(JSON.parse(values.get(WORKSPACE_IMAGE_DRAG_TYPE)!), { sessionId: 's', path: 'poster.png', name: 'poster.png' })
 })
 
+test('file tree resizing commits on release, cancels cleanly and keeps the reader mounted', async t => {
+  const f = await fixture(t)
+  await f.click('README.md')
+  const reader = f.active('.workspace-file-view'), container = f.active('.files-workspace'), tree = f.active('.files-tree')
+  const window = document.defaultView!
+  let extent = 900
+  container.getBoundingClientRect = () => new window.DOMRect(0, 0, extent, 600)
+  tree.getBoundingClientRect = () => new window.DOMRect(0, 0, Math.min(parseFloat(container.style.getPropertyValue('--files-tree-width')), extent - 320), 600)
+  const handle = () => f.active('.files-tree-resize')
+  const pointer = async (type: string, x: number, target: EventTarget = window) => {
+    const event = new window.MouseEvent(type, { bubbles: true, clientX: x, button: 0 })
+    Object.defineProperty(event, 'pointerId', { value: 1 })
+    await React.act(async () => target.dispatchEvent(event))
+  }
+  await pointer('pointerdown', 208, handle())
+  await pointer('pointermove', 308)
+  assert.equal(container.style.getPropertyValue('--files-tree-width'), '308px')
+  assert.equal(f.current().treeWidth, undefined, '拖动期间不逐帧保存偏好')
+  assert.ok(document.querySelector('.files-tree-resize-shield'))
+  await pointer('pointercancel', 308)
+  assert.equal(container.style.getPropertyValue('--files-tree-width'), '208px')
+  assert.equal(document.querySelector('.files-tree-resize-shield'), null)
+  await pointer('pointerdown', 208, handle())
+  await pointer('pointermove', 308)
+  await pointer('pointerup', 308)
+  assert.equal(f.current().treeWidth, 308)
+  assert.equal(f.active('.workspace-file-view'), reader)
+  await f.click('收起目录树')
+  assert.equal(handle(), undefined)
+  await f.click('展开目录树')
+  assert.equal(container.style.getPropertyValue('--files-tree-width'), '308px')
+  assert.equal(f.active('.workspace-file-view'), reader)
+  const key = async (key: string) => React.act(async () => handle().dispatchEvent(new window.KeyboardEvent('keydown', { key, bubbles: true })))
+  await key('End')
+  assert.equal(f.current().treeWidth, 480)
+  extent = 700
+  await key('ArrowLeft')
+  assert.equal(f.current().treeWidth, 356, '窗口缩小时按实际显示宽度调节，给正文保留空间')
+  await key('Home')
+  assert.equal(f.current().treeWidth, 180)
+  await React.act(async () => handle().dispatchEvent(new window.MouseEvent('dblclick', { bubbles: true })))
+  assert.equal(f.current().treeWidth, 208)
+  await pointer('pointerdown', 208, handle())
+  await pointer('pointermove', 320)
+  await React.act(async () => window.dispatchEvent(new window.Event('blur')))
+  assert.equal(container.style.getPropertyValue('--files-tree-width'), '208px')
+  assert.equal(document.querySelector('.files-tree-resize-shield'), null)
+  await pointer('pointerdown', 208, handle())
+  await pointer('pointermove', 320)
+  await React.act(async () => f.store.getState().close())
+  assert.equal(document.querySelector('.files-tree-resize-shield'), null, '关闭工具必须清理拖动遮罩')
+})
+
 test('chat references use the source session for reading and keep it while navigating the containing directory', async t => {
   const f = await fixture(t)
+  const copied: string[] = []
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => { copied.push(text) } } })
   const origin = { sessionId: 'child-session', cwd: '/child-project' }
   await React.act(async () => f.store.getState().selectFile(f.scope, { source: 'workspace', path: 'docs/child.md', mode: 'content', origin, position: { line: 1 } }))
   await f.dom.settle()
   assert.deepEqual(f.requests.filter(request => request.method.endsWith('/read')).at(-1)?.params, { sessionId: 'child-session', path: 'docs/child.md' })
   assert.equal(f.active('.file-panel-source [data-line="1"]')?.textContent, '# Document content')
   assert.equal(f.active('.file-panel-source')?.textContent, '# Document content')
-  await f.click('返回所在目录')
+  await React.act(async () => f.active('.workspace-file-title').focus())
+  await f.dom.settle()
+  assert.equal(document.querySelector('.workspace-file-path-tooltip')?.textContent, 'docs/child.md', '提示相对于文件来源会话的工作区')
+  await React.act(async () => f.active('.workspace-file-title').blur())
+  await f.click('复制完整路径')
+  assert.deepEqual(copied, ['/child-project/docs/child.md'], '复制文件来源会话的路径，不使用当前会话目录')
+  assert.ok(f.button('已复制'))
+  assert.deepEqual(f.notices, [{ kind: 'success', text: '路径已复制' }])
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => { throw new Error('denied') } } })
+  await f.click('已复制')
+  assert.deepEqual(f.notices.at(-1), { kind: 'error', text: '复制失败，请重试' })
   assert.deepEqual(f.current().directoryOrigin, origin)
   assert.deepEqual(f.requests.filter(request => request.method.endsWith('/list')).at(-1)?.params, { sessionId: 'child-session', path: 'docs', offset: 0 })
   await f.click('Architecture.md')
   assert.deepEqual(f.current().files.origin, origin)
   assert.equal(f.requests.filter(request => request.method.endsWith('/read')).at(-1)?.params.sessionId, 'child-session')
+})
+
+test('reselecting a file in the tree preserves its exact device reference and source position', async t => {
+  const f = await fixture(t)
+  const fileRef = { serverId: '10000000-0000-4000-8000-000000000001', userId: '10000000-0000-4000-8000-000000000002', machineId: '10000000-0000-4000-8000-000000000003', sessionId: 's', path: 'README.md' }
+  const selection = { source: 'workspace', path: 'README.md', mode: 'content', fileRef, label: '说明文档', position: { line: 1 } }
+  await React.act(async () => f.store.getState().selectFile(f.scope, selection))
+  await f.dom.settle()
+  const before = f.requests.filter(request => request.method.endsWith('/read')).length
+  await f.click('README.md')
+  assert.deepEqual(f.current().files, selection)
+  assert.equal(f.requests.filter(request => request.method.endsWith('/read')).length, before)
 })
 
 test('source line navigation preserves the complete file including empty lines and updates without rereading', async t => {
@@ -247,7 +348,7 @@ test('a workspace hosted on the design surface uses the shared left navigation w
   await f.click('docs')
   await f.click('Architecture.md')
   assert.ok(f.active('.workspace-file-view'))
-  assert.deepEqual([...f.container.querySelectorAll('.workspace-header .design-surface-navigation button')].map(button => button.textContent?.trim()), ['画布', '浏览器', '文件', '变更', '终端'])
+  assert.deepEqual([...f.container.querySelectorAll('.workspace-header .design-surface-navigation button')].map(button => button.textContent?.trim()), ['画布', '浏览器', '文件', '终端'])
   assert.equal(f.container.querySelector('.workspace-collapse'), null)
   assert.equal(f.container.querySelector('.workspace-tab-list'), null)
   await f.click('画布')
@@ -255,7 +356,7 @@ test('a workspace hosted on the design surface uses the shared left navigation w
   assert.equal(f.current().files.path, 'docs/Architecture.md', '返回画布不清空文件选择或改写工作区文件')
 })
 
-test('PPTX delivery preview removes the duplicate toolbar while preserving native preview and canvas navigation', async t => {
+test('PPTX delivery preview shares the file workspace while preserving native preview and canvas navigation', async t => {
   let returned = 0
   const f = await fixture(t, { design: true, deck: true, previewActive: true, office: true, onShowCanvas: () => { returned++ } })
   await React.act(async () => f.store.getState().selectFile(f.scope, { source: 'workspace', path: 'presentation.pptx', mode: 'preview', label: '交付预览' }))
@@ -263,13 +364,13 @@ test('PPTX delivery preview removes the duplicate toolbar while preserving nativ
   assert.ok(f.active('[data-office-preview="presentation.pptx"]'))
   const navigation = f.container.querySelector('.workspace-header .design-surface-navigation')!
   assert.deepEqual([...navigation.querySelectorAll(':scope > button')].map(button => button.textContent?.trim()), ['画布'])
-  assert.deepEqual([...navigation.querySelectorAll('.design-surface-secondary button')].map(button => button.textContent?.trim()), ['预览', '浏览器', '文件', '变更', '终端'])
+  assert.deepEqual([...navigation.querySelectorAll('.design-surface-secondary button')].map(button => button.textContent?.trim()), ['预览', '浏览器', '文件', '终端'])
   assert.equal(navigation.querySelector('[aria-label="画布"]')?.getAttribute('aria-pressed'), 'false')
   assert.equal(navigation.querySelector('[aria-label="预览"]')?.getAttribute('aria-pressed'), 'true')
   assert.ok(navigation.querySelector('[aria-label="预览"] svg circle'), '预览沿用画布页的眼睛图标')
   await f.click('预览')
   assert.equal(f.current().files.path, 'presentation.pptx', '点击已选中的预览不重开或修改当前文件')
-  assert.equal(f.active('.workspace-file-view .workspace-toolbar'), undefined, '去掉产生遮挡提示的返回、路径及刷新行')
+  assert.ok(f.active('.workspace-file-view .workspace-toolbar'), '交付预览沿用统一文件工具栏')
   assert.equal(f.active('.workspace-file-view [aria-label="返回所在目录"]'), undefined)
   await f.click('画布')
   assert.equal(returned, 1, '统一画布导航仍然可以返回')
@@ -283,15 +384,15 @@ test('ordinary workspace PPTX previews retain file navigation and refresh withou
   assert.ok(f.active('[data-office-preview="presentation.pptx"]'))
   assert.ok(f.active('.workspace-file-view .workspace-toolbar'))
   assert.ok(f.refresh())
-  await f.click('返回所在目录')
-  assert.equal(f.current().files, null)
+  await f.click('README.md')
+  assert.equal(f.current().files.path, 'README.md')
 })
 
 test('a PPT workspace keeps full shared navigation while preserving the actual file viewer', async t => {
   const f = await fixture(t, { design: true, deck: true, office: true })
   await f.click('report.docx')
   assert.ok(f.active('[data-office-preview]'))
-  assert.deepEqual([...f.container.querySelectorAll('.workspace-header button')].map(button => button.textContent?.trim()), ['画布', '预览', '浏览器', '文件', '变更', '终端'])
+  assert.deepEqual([...f.container.querySelectorAll('.workspace-header button')].map(button => button.textContent?.trim()), ['画布', '预览', '浏览器', '文件', '终端'])
   assert.equal(f.container.querySelector('.workspace-header [aria-label="文件"]')?.getAttribute('aria-pressed'), 'true')
   assert.equal(f.container.querySelector('.workspace-tab-list'), null)
   assert.equal(f.container.querySelector('.workspace-collapse'), null)
@@ -302,10 +403,10 @@ test('one refresh action reloads the current folder/file, retains content on fai
   const f = await fixture(t)
   await f.click('docs')
   f.failList()
-  await f.click('刷新')
-  assert.equal(f.current().directory, 'docs')
-  assert.ok(f.active('.workspace-pane-scroll').textContent?.includes('无法读取这个目录'))
-  assert.equal(f.refresh().disabled, false)
+  await f.click('刷新文件列表')
+  assert.equal(f.current().directory, '')
+  assert.ok(f.active('.files-tree-scroll').textContent?.includes('无法读取这个目录'))
+  assert.equal(f.button('刷新文件列表').disabled, false)
   await f.click('Architecture.md')
   const before = f.requests.length
   await f.click('内容')
@@ -323,140 +424,112 @@ test('one refresh action reloads the current folder/file, retains content on fai
   assert.equal(f.current().files.path, 'docs/Architecture.md')
 })
 
-test('changes return to the selected source, while path navigation opens the containing folder in Files', async t => {
+test('Git and conversation scopes use one file selection and retain exact operation references', async t => {
   const f = await fixture(t)
   await f.show('changes')
-  const scroller = f.active('.workspace-pane-scroll')
-  scroller.scrollTop = 80
-  await React.act(async () => scroller.dispatchEvent(new document.defaultView!.Event('scroll', { bubbles: true })))
-  const before = f.requests.filter(request => request.method.endsWith('/changes')).length
-  await React.act(async () => f.active('.changed-file-row').click())
-  await f.dom.settle()
-  assert.equal(f.current().changes.mode, 'changes')
-  await f.click('返回变更列表')
-  assert.equal(f.current().changesSource, 'git')
-  assert.equal(f.active('.workspace-pane-scroll').scrollTop, 80)
-  assert.equal(f.requests.filter(request => request.method.endsWith('/changes')).length, before)
-  await f.click(zhCN.workspace.changes.source)
-  const source = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find(item => item.textContent?.includes(zhCN.workspace.changes.session))!
-  assert.ok(source)
-  await React.act(async () => source.click())
-  await f.dom.settle()
-  assert.equal(f.current().changesSource, 'session')
-  assert.equal(f.active('.workspace-pane-scroll').scrollTop, 0, 'each changes source retains its own scroll position')
-  const row = f.active('.changed-file-row')
-  await React.act(async () => row.click())
-  await f.dom.settle()
-  assert.equal(f.current().changes.mode, 'changes')
-  assert.ok(f.active('.workspace-file-view').textContent?.includes('Recorded change'))
-  await f.click('返回变更列表')
-  assert.equal(f.current().changesSource, 'session')
-  await React.act(async () => f.active('.changed-file-row').click())
-  await f.dom.settle()
-  await f.click('打开目录 docs')
-  assert.equal(f.current().tab, 'files')
-  assert.equal(f.current().directory, 'docs')
-  await f.show('changes')
-  assert.equal(f.current().changes.path, '/project/docs/session.md')
-})
-
-test('Git changes use an inline scope menu and keep the file count only on navigation', async t => {
-  const f = await fixture(t, { gitCount: 2 })
-  await f.show('changes')
-  assert.equal(f.active('.workspace-view-modes, .workspace-view-caption'), undefined)
-  assert.equal(f.active('.workspace-toolbar')?.nextElementSibling?.className, 'workspace-pane-scroll')
-  assert.equal(f.active('.workspace-tab-count')?.textContent, '2')
-  assert.equal(f.current().changeCount, 2)
-  assert.ok(f.active('.workspace-toolbar-actions .workspace-changes-scope'))
-  await f.click(zhCN.workspace.changes.source)
+  assert.equal(f.current().tab, 'files', '旧入口迁入文件工具')
+  await f.click('git.md')
+  assert.equal(f.current().files.mode, 'changes')
+  assert.ok(f.active('.workspace-diff [data-diff="add"] code')?.textContent?.includes('new'))
+  assert.ok(f.active('.files-diff-basis')?.textContent?.includes('Git HEAD'))
+  await f.click('文件范围')
   const choices = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')]
-  assert.deepEqual(choices.map(item => item.textContent), [zhCN.workspace.changes.workingTree, zhCN.workspace.changes.session])
-  assert.equal(choices[0].getAttribute('aria-checked'), 'true')
+  assert.deepEqual(choices.map(item => item.querySelector('.files-scope-option > span')?.textContent), ['工作区文件', '本次对话改动', 'Git 未提交改动'])
   await React.act(async () => choices[1].click())
   await f.dom.settle()
-  assert.equal(f.button(zhCN.workspace.changes.source).getAttribute('aria-expanded'), 'false')
-  assert.equal(f.button(zhCN.workspace.changes.source).textContent, zhCN.workspace.changes.conversationChanges)
-  assert.equal(f.current().changesSource, 'session')
-  assert.equal(f.active('.workspace-tab-count')?.textContent, '1')
-  assert.equal(f.current().changeCount, 1)
-  assert.equal(f.active('.changed-file-list')?.textContent?.includes('session.md'), true)
-  await f.click(zhCN.workspace.changes.source)
-  const all = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find(item => item.textContent === zhCN.workspace.changes.workingTree)!
-  await React.act(async () => all.click())
-  await f.dom.settle()
-  assert.equal(f.current().changeCount, 2)
-  assert.equal(f.active('.workspace-tab-count')?.textContent, '2')
+  assert.equal(f.current().fileScope, 'session')
+  assert.equal(f.current().files.path, '/project/docs/git.md', '范围筛选不改右侧选择')
+  await f.click('session.md')
+  assert.ok(f.active('.workspace-file-view').textContent?.includes('Recorded change'))
+  assert.equal(f.current().files.toolCallId, 'write')
+  assert.equal(f.current().files.messageId, 'm')
+  assert.equal(f.current().changes, undefined)
+  await f.click('内容')
+  assert.equal(f.current().files.mode, 'content')
+  await f.click('收起目录树')
+  assert.equal(f.current().files.path, '/project/docs/session.md')
 })
 
-test('ordinary folders show conversation files without a scope row, menu or Git notice', async t => {
+test('ordinary folders retain all files and conversation scopes but omit Git', async t => {
   const f = await fixture(t, { git: false })
   await f.show('changes')
-  assert.equal(f.active('.workspace-view-modes, .workspace-view-caption, .workspace-changes-scope, .workspace-pane-notice'), undefined)
-  assert.equal(f.active('.workspace-toolbar')?.nextElementSibling?.className, 'workspace-pane-scroll')
-  assert.equal(f.active('.changed-file-list')?.textContent?.includes('session.md'), true)
-  assert.equal(f.active('.workspace-tab-count')?.textContent, '1')
-  assert.equal(f.current().changeCount, 1)
+  assert.equal(f.current().fileScope, 'all')
+  assert.ok(f.button('README.md'))
+  await f.click('文件范围')
+  const choices = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')]
+  assert.deepEqual(choices.map(item => item.querySelector('.files-scope-option > span')?.textContent), ['工作区文件', '本次对话改动'])
+  await React.act(async () => choices[0].click())
+  await f.dom.settle()
+  assert.ok(f.button('README.md'))
+  assert.equal(f.active('.workspace-tab-count'), undefined)
 })
 
-test('empty ordinary folders omit the count and Git lookup errors retain a working refresh', async t => {
-  const f = await fixture(t, { git: false, emptySession: true })
-  f.failChanges()
+test('a failed Git refresh keeps the selected file and supports retry', async t => {
+  const f = await fixture(t)
   await f.show('changes')
-  assert.equal(f.active('[role="alert"]')?.textContent?.trim(), zhCN.workspace.changes.error)
-  assert.equal(f.active('.workspace-changes-scope, .workspace-tab-count'), undefined)
-  await f.click('刷新')
-  assert.equal(f.active('[role="alert"], .workspace-changes-scope, .workspace-tab-count'), undefined)
-  assert.equal(f.current().changeCount, 0)
-  assert.equal(f.active('.file-panel-empty')?.textContent, zhCN.files.empty)
-  const scope = f.store.getState().scope
-  f.store.getState().setChangeCount({ accountId: 'other', sessionId: 's' }, 7)
-  assert.equal(f.current().changeCount, 0, '数量按账号与对话隔离')
-  assert.deepEqual(f.store.getState().scope, scope, '后台数量更新不抢当前工作区')
+  await f.click('git.md')
+  f.failChanges()
+  await f.click('刷新文件列表')
+  assert.ok(f.active('[role="alert"]'))
+  assert.equal(f.current().fileScope, 'git')
+  assert.ok(f.active('.workspace-diff'))
+  await f.click('刷新文件列表')
+  assert.equal(f.active('[role="alert"]'), undefined)
 })
 
-test('paginated folders retain loaded entries after viewing a file and refresh from the first page', async t => {
+test('pagination survives collapsing and refresh reveals the selected later-page file', async t => {
   const f = await fixture(t, { paginated: true })
   await f.click('docs')
   await f.click(zhCN.workspace.files.more)
   assert.equal(f.requests.at(-1)?.params.offset, 2)
-  assert.ok(f.active('.workspace-directory-list').textContent?.includes('Architecture.md'))
-  const before = f.requests.filter(request => request.method.endsWith('/list')).length
   await f.click('tail.md')
-  await f.click('返回所在目录')
-  assert.equal(f.current().directory, 'docs')
-  assert.ok(f.active('.workspace-directory-list').textContent?.includes('tail.md'))
+  const before = f.requests.filter(request => request.method.endsWith('/list')).length
+  await f.click('收起目录树'); await f.click('展开目录树')
+  assert.ok(f.button('tail.md'))
   assert.equal(f.requests.filter(request => request.method.endsWith('/list')).length, before)
-  await f.click('刷新')
-  assert.equal(f.requests.at(-1)?.params.offset, 0)
-  assert.equal(f.active('.workspace-directory-list').textContent?.includes('tail.md'), false)
-  assert.ok(f.button(zhCN.workspace.files.more))
+  await f.click('刷新文件列表')
+  assert.equal(f.current().files.path, 'docs/tail.md')
+  assert.ok(f.button('tail.md'), '刷新后加载到当前文件所在分页')
 })
 
-test('deep paths expose omitted ancestors in a menu and navigate to the chosen directory', async t => {
+test('deep files keep a compact title and reveal their path in the tree', async t => {
   const f = await fixture(t)
-  await React.act(async () => f.store.getState().openDirectory(f.scope, 'one/two/three'))
+  await React.act(async () => f.store.getState().selectFile(f.scope, { source: 'workspace', path: 'one/two/three/Architecture.md', mode: 'content' }))
   await f.dom.settle()
-  await f.click('Architecture.md')
-  await f.click('查看上级目录')
-  const ancestor = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(item => item.textContent === 'one/two')
-  assert.ok(ancestor)
-  await React.act(async () => ancestor.click())
+  const title = f.active('.workspace-file-title')
+  assert.equal(title.textContent, 'Architecture.md')
+  assert.equal(title.querySelector('svg'), null, '文件名前不保留重复的通用图标')
+  assert.equal(title.hasAttribute('title'), false, '共享提示不叠加系统原生提示')
+  await React.act(async () => title.focus())
   await f.dom.settle()
-  assert.equal(f.current().directory, 'one/two')
-  assert.equal(f.current().files, null)
-  assert.equal(f.requests.at(-1)?.params.path, 'one/two')
+  assert.equal(document.querySelector('.workspace-file-path-tooltip')?.textContent, 'one/two/three/Architecture.md')
+  assert.equal(f.active('[role="treeitem"][aria-selected="true"]')?.dataset.path, 'one/two/three/Architecture.md')
 })
 
-test('late directory responses cannot replace the current folder and browsing state is isolated by account', async t => {
+test('files outside the workspace form a separate group and are never enumerated', async t => {
+  const f = await fixture(t)
+  await React.act(async () => f.store.getState().selectFile(f.scope, { source: 'workspace', path: '/tmp/mc-doc.json', mode: 'content' }))
+  await f.dom.settle()
+  assert.equal(f.active('.files-tree-section')?.textContent, '工作区外')
+  assert.equal(f.active('[role="treeitem"][aria-selected="true"]')?.dataset.path, '/tmp/mc-doc.json')
+  assert.equal(f.requests.some(request => request.method.endsWith('/list') && request.params.path.startsWith('/tmp')), false)
+  assert.equal(f.active('.workspace-file-title')?.textContent, 'mc-doc.json')
+  await React.act(async () => f.active('.workspace-file-title').focus())
+  await f.dom.settle()
+  assert.equal(document.querySelector('.workspace-file-path-tooltip')?.textContent, '/tmp/mc-doc.json', '工作区外文件保留完整路径')
+})
+
+test('late directory replies remain cached behind collapsed folders and isolate accounts', async t => {
   const f = await fixture(t)
   f.hold('docs')
   await f.click('docs')
-  assert.equal(f.refresh().disabled, true)
-  await f.click('打开目录 project')
+  assert.equal(f.button('刷新文件列表').disabled, true)
+  await f.click('docs')
   await f.release()
-  assert.equal(f.current().directory, '')
-  assert.ok(f.active('.workspace-directory-list').textContent?.includes('README.md'))
-  assert.equal(f.active('.workspace-directory-list').textContent?.includes('Architecture.md'), false)
+  assert.ok(f.button('README.md'))
+  assert.equal(f.container.querySelector('[data-path="docs/Architecture.md"]'), null)
+  await f.click('docs')
+  assert.ok(f.button('Architecture.md'))
   await React.act(async () => f.store.getState().openDirectory({ accountId: 'another', sessionId: 's' }, 'private'))
   assert.equal(f.current().directory, '')
 })
@@ -501,3 +574,31 @@ test('negotiated remote terminal restores without creating and an explicit tab c
   assert.equal(f.nativeMounts.includes('browser'), false)
 })
 
+
+
+test('an empty conversation filter explains missing files and returns to the complete workspace', async t => {
+  const f = await fixture(t, { emptySession: true })
+  await React.act(async () => f.store.getState().setFileScope(f.scope, 'session'))
+  await f.dom.settle()
+  assert.match(f.active('.files-tree-empty').textContent!, /本次对话还没有改动文件/)
+  await f.click('查看全部文件')
+  assert.equal(f.current().fileScope, 'all')
+  assert.ok(f.button('README.md'))
+  await React.act(async () => f.store.getState().selectFile(f.scope, { source: 'session', path: '/project/docs/session.md', mode: 'content' }))
+  await f.dom.settle()
+  assert.equal(f.current().fileScope, 'all', '从对话打开文件不应隐式过滤其他文件')
+  assert.ok(f.button('README.md'))
+})
+
+test('the workspace folder can be opened when the tree is empty, but never on a remote controller', async t => {
+  const f = await fixture(t, { emptyWorkspace: true, emptySession: true, git: false })
+  assert.match(f.active('.files-tree-empty').textContent!, /空/)
+  await f.click('打开工作区目录')
+  assert.deepEqual(f.openedDirectories, ['/project'])
+  assert.equal(f.current().files, null)
+})
+
+test('a remote workspace does not offer a local folder action', async t => {
+  const f = await fixture(t, { remote: true, emptyWorkspace: true, emptySession: true })
+  assert.equal(f.container.querySelector('[aria-label="打开工作区目录"]'), null)
+})

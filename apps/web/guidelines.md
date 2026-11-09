@@ -17,7 +17,7 @@
 - `tsconfig.test.json`：测试 TypeScript 配置。
 - `vite.config.ts`：win7 模式使用独立入口、chrome108 目标与带配方指纹的 JS/CSS 名称；绝对根路径：app://monkeyai/ 是带 host 的标准协议，深链接（/sessions/x）下资源仍从根解析；Web 版同样按根部署。
 
-演示文稿预览和主动校对交给宿主按真实导出输入校验复用，不再用整张画布的 updatedAt 或前端内存记录判定是否重做；缩略图、画布布局和刷新页面不会单独触发 PPTX 重新生成，缓存检查期间不把按钮状态误报为正在生成。`src/features/design-canvas/delivery-preview.ts` 只协调当前画布的预览入口。PPT 设计任务运行中或仍有 draft 页面时，预览入口仅提示等待或继续完成任务，不触发整稿导出；任务结束且页面提交后恢复正常预览。导出发现文字越界等问题时说明具体页码和处理办法，不直接显示内部校验码。回归见 `test/pptx-preview-actions.test.ts`、`test/browser-export-pptx.test.ts`。PPT 左上角在画布、预览及工作区各表面复用 `DesignSurfaceNavigation`，工具常驻，顺序固定为画布、预览、浏览器、文件、变更、终端，选中项文字常显；左上角和右上角图标按钮的名称在按钮内展开，不再在上方另弹工具名；预览仍用眼睛图标，切换选中项不重排，底部不重复显示；画布通过渲染回调传入真实导出进度和禁用状态，预览页选中预览，返回画布保留编辑；文件列表和其他文档不误标为 PPTX 预览。
+演示文稿预览和主动校对交给宿主按真实导出输入校验复用，不再用整张画布的 updatedAt 或前端内存记录判定是否重做；缩略图、画布布局和刷新页面不会单独触发 PPTX 重新生成，缓存检查期间不把按钮状态误报为正在生成。`src/features/design-canvas/delivery-preview.ts` 只协调当前画布的预览入口。PPT 设计任务运行中或仍有 draft 页面时，预览入口仅提示等待或继续完成任务，不触发整稿导出；任务结束且页面提交后恢复正常预览。导出发现文字越界等问题时说明具体页码和处理办法，不直接显示内部校验码。回归见 `test/pptx-preview-actions.test.ts`、`test/browser-export-pptx.test.ts`。PPT 左上角在画布、预览及工作区各表面复用 `DesignSurfaceNavigation`，工具常驻，顺序固定为画布、预览、浏览器、文件、终端，选中项文字常显；左上角和右上角图标按钮的名称在按钮内展开，不再在上方另弹工具名；预览仍用眼睛图标，切换选中项不重排，底部不重复显示；画布通过渲染回调传入真实导出进度和禁用状态，预览页选中预览，返回画布保留编辑；文件列表和其他文档不误标为 PPTX 预览。
 
 Logo 概念板等 Agent 新建且尚未提交的 HTML 产物读取持久 draft 状态，当前会话运行时在原容器显示生成动效，类型不明确时写「产物生成中」，不依赖单次生图/裁剪/写文件工具忙闲，也不读取尚未提交的入口；停止或失败后保留「产物尚未完成」，提交后立即加载内容。已提交文件真正缺失仍报错，用户预建空容器不伪装生成中，PPT 草稿隐藏与导出门禁保持不变。图片、视频、网页和文档容器真正在生成或更新时，框内使用同一块细点阵表面，文案仍写各自在生成什么；读已有文件时的「加载中」不伪装成生成。回归见 `test/design-canvas-image-load.test.ts`。
 
@@ -76,6 +76,7 @@ SessionPage 经 WorkspaceToolsPortal 提供唯一的 SessionTools；启用设计
 - [src/features/sessions/guidelines.md](src/features/sessions/guidelines.md)
 - [src/features/projects/guidelines.md](src/features/projects/guidelines.md)
 - [src/features/workspace/guidelines.md](src/features/workspace/guidelines.md)
+- [src/entities/session-file/guidelines.md](src/entities/session-file/guidelines.md)：会话正文与工作区共用的改动文件列表。
 - [src/widgets/capabilities/guidelines.md](src/widgets/capabilities/guidelines.md)
 - [src/widgets/session-controls/guidelines.md](src/widgets/session-controls/guidelines.md)
 - [src/pages/guidelines.md](src/pages/guidelines.md)
@@ -182,5 +183,9 @@ SessionPage 经 WorkspaceToolsPortal 提供唯一的 SessionTools；启用设计
 画布创建菜单仅在真正空白处双击时打开：除检查事件目标外，还按当前平移/缩放与图片旋转命中可见节点，避免指针捕获将双击重定向到视口后误开菜单；锁定和处理中节点同样阻止创建。创建菜单开放图片容器、视频容器、视频工程、音频工程、文本容器与网页原型容器（HTML），点击后关闭菜单并调用对应创建路径。
 
 界面字重由 `packages/ui/src/styles/theme.css` 定义。正文强调与表头使用语义档位；Markdown 文档和聊天共用阅读字重。`app/styles.css` 将 markstream 的控件字重映射到主题。画布的 `design-canvas.css`、`canvas-groups.css`、`media-project-export-status.css` 和 `text-whiteboard.css` 中的界面文字按角色选择档位。白板作品继续读取节点的字体与字重，保留原有的 bold 强调档和 600 标题字重；空白提示、编辑与预览使用应用字重。
+
+- [src/entities/workspace-search/guidelines.md](src/entities/workspace-search/guidelines.md)：输入框与文件树共用工作区搜索。
+
+文件工具统一展示可收起目录树与内容/预览/差异。旧变更工具迁入文件；范围区分全部文件、会话操作与 Git 未提交改动。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

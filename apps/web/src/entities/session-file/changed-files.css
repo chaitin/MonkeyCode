@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 ChangedFileList 的类名、操作类型与主题变量。
+ * [OUTPUT]: 定义改动文件列表的排版、操作颜色及悬停和焦点样式。
+ * [POS]: 会话正文与工作区共用的文件列表样式，不定义面板布局。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 .changed-file-list {
   font-family: var(--font-sans);
   letter-spacing: normal;

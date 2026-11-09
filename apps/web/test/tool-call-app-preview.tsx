@@ -33,14 +33,13 @@ const { ToolDetails } = await import('../src/entities/tool-call/ToolDetails')
 const { ToolCatalogItem } = await import('../src/entities/tool-call/ToolCatalogItem')
 const { ServerLabelsContext } = await import('../src/entities/tool-call/server-labels')
 const { Button } = await import('@monkeyai/ui/components/button')
-const { FileViewer } = await import('../src/features/workspace/FileViewer')
-const { FilesPane } = await import('../src/features/workspace/FilesPane')
-const { useWorkspacePanel } = await import('../src/features/workspace/store')
+const { FilesWorkspace } = await import('../src/features/workspace/FilesWorkspace')
+const { useWorkspacePanel, EMPTY_WORKSPACE } = await import('../src/features/workspace/store')
 const videoScope = { accountId: 'preview', sessionId: 'preview-video' }
 function VideoFileScene() {
-  const file = useWorkspacePanel(state => state.views['preview:preview-video']?.files)
+  const view = useWorkspacePanel(state => state.views['preview:preview-video'] ?? EMPTY_WORKSPACE)
   return <section style={{ height: 450 }} aria-label="视频文件查看区">
-    {file ? <FileViewer scope={videoScope} cwd="/preview" file={file} active /> : <FilesPane scope={videoScope} cwd="/preview" active />}
+    <FilesWorkspace scope={videoScope} cwd="/preview" files={[]} view={view} active />
   </section>
 }
 

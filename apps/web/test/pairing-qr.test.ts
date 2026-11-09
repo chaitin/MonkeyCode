@@ -2,6 +2,7 @@
  * [INPUT]: 依赖 qrcode-generator 的纯函数层。
  * [OUTPUT]: 验证二维码 SVG 的形状与可缩放属性。
  * [POS]: 二维码渲染回归；不依赖浏览器或 canvas。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 Base UI Tooltip 的定位、交互与无障碍关联，以及 cn 样式组合。
+ * [OUTPUT]: 导出 Tooltip、TooltipProvider、TooltipTrigger、TooltipContent；浮层使用 tooltip-content 标记。
+ * [POS]: 共享悬浮提示入口；原生预览按 data-slot 识别可见浮层，不依赖 Base UI 是否输出 role。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 "use client"
 
 import { Tooltip as TooltipPrimitive } from "@base-ui/react/tooltip"

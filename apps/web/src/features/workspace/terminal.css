@@ -1,0 +1,64 @@
+/**
+ * [INPUT]: 依赖终端面板、运行列表弹窗、xterm 类名和共享浏览器标签样式。
+ * [OUTPUT]: 提供终端标签、运行列表、行内错误和结束确认、空状态及字符显示布局；长目录只在 Tooltip 展示。
+ * [POS]: workspace 终端样式，由 TerminalPane 引入。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+.workspace-terminal-pane { display: flex; flex-direction: column; height: 100%; min-height: 0; min-width: 0; }
+.workspace-terminal-pane > .workspace-terminal { flex: 1; height: auto; }
+.workspace-terminal-tabs { height: 42px; border-bottom-color: var(--workspace-divider); }
+.workspace-terminal-tabs .design-browser-tab { min-width: 100px; gap: 12px; }
+.workspace-terminal-tabs .design-browser-tab-main { flex: 1; }
+.workspace-terminal-tabs .design-browser-tab-main small { color: var(--muted-foreground); font-size: var(--text-xs); white-space: nowrap; }
+.workspace-terminal-actions { display: flex; flex: none; align-items: center; gap: 2px; margin-left: auto; }
+.workspace-terminal-empty { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 12px; color: var(--muted-foreground); font-size: var(--text-sm); }
+.workspace-terminal { background: #ffffff; }
+.workspace-terminal[data-dark] { background: #151515; }
+.workspace-terminal-screen {
+  border: 0;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 4px 5px;
+}
+.workspace-terminal-content { height: 100%; min-height: 0; }
+.workspace-terminal-screen .xterm {
+  height: 100%;
+}
+.workspace-terminal-screen .xterm .xterm-viewport {
+  background-color: transparent;
+}
+.workspace-terminal-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  flex-shrink: 0;
+  color: var(--muted-foreground);
+  font-size: var(--text-xs);
+}
+
+/* -- 当前设备的终端列表 ------------------------------------------------- */
+.terminal-list-dialog { width: min(480px, calc(100vw - 32px)); max-width: 480px; padding: 0; gap: 0; overflow: hidden; }
+.terminal-list-heading { padding: 24px 54px 20px 24px; gap: 6px; }
+.terminal-list-heading [data-slot="dialog-description"] { font-size: var(--text-xs); color: var(--muted-foreground); }
+.terminal-list-toolbar { display: flex; align-items: center; justify-content: space-between; padding: 0 20px 8px 24px; font-size: 11px; color: var(--muted-foreground); border-bottom: 1px solid var(--workspace-divider); }
+.terminal-list { list-style: none; margin: 0; padding: 6px 12px 12px; overflow-y: auto; min-height: 0; max-height: min(420px, 60vh); }
+.terminal-list-row { border-radius: 10px; }
+.terminal-list-row:hover, .terminal-list-row[data-confirming] { background: color-mix(in oklab, var(--foreground) 3%, transparent); }
+.terminal-list-entry { display: flex; align-items: center; gap: 8px; padding: 12px 8px; }
+.terminal-list-icon { display: grid; place-items: center; flex-shrink: 0; width: 34px; height: 34px; border-radius: 9px; color: var(--muted-foreground); background: color-mix(in oklab, var(--foreground) 4%, transparent); margin-right: 4px; }
+.terminal-list-target { flex: 1; min-width: 0; text-align: left; border: 0; background: transparent; cursor: pointer; }
+.terminal-list-target:focus-visible { outline: 2px solid var(--ring); outline-offset: 4px; border-radius: 3px; }
+.terminal-list-name { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: var(--text-sm); font-weight: var(--weight-medium); }
+.terminal-list-phase { display: inline-flex; align-items: center; gap: 4px; color: var(--muted-foreground); font-size: 10px; font-weight: var(--weight-regular); }
+.terminal-list-phase i { width: 5px; height: 5px; border-radius: 50%; background: var(--color-amber-500); }
+.terminal-list-phase[data-phase="running"] i { background: var(--color-green-500); }
+.terminal-list-session { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-xs); color: var(--muted-foreground); margin-top: 3px; }
+.terminal-list-stop { color: var(--muted-foreground); }
+.terminal-list-stop:hover { color: var(--destructive); }
+.terminal-list-row-error { padding: 0 12px 10px 54px; color: var(--destructive); font-size: var(--text-xs); }
+.terminal-list-confirm { padding: 0 12px 12px 54px; font-size: var(--text-xs); color: var(--muted-foreground); }
+.terminal-list-confirm > div { display: flex; gap: 6px; justify-content: flex-end; margin-top: 10px; }
+.terminal-list-empty { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 36px 16px; color: var(--muted-foreground); font-size: var(--text-xs); text-align: center; }
+.terminal-list-error { padding: 12px 24px; color: var(--destructive); font-size: var(--text-xs); border-top: 1px solid var(--workspace-divider); }

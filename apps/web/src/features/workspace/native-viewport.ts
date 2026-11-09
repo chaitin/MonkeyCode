@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 DOM 布局、含祖先透明度的计算样式和命中测试；使用宿主的 BrowserBounds 契约。
- * [OUTPUT]: 导出含输入框展开、拖动遮罩、Toast 和登录导入气泡的遮挡来源、命中规则、动画目标筛选与穿透嵌套面板并跟随工具卡片的原生视图圆角边界。
+ * [OUTPUT]: 导出含无 role 悬浮提示、文件树抽屉本体与遮罩、调宽遮罩、输入框展开、拖动遮罩、Toast 和登录导入气泡的遮挡来源、命中规则、动画目标筛选与原生视图圆角边界；工具栏下方的顶边保留直角。
  * [POS]: workspace 原生视图的几何判断；供 NativeViewport 同步遮挡和裁切边界。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -14,7 +14,9 @@ export interface NativeViewportObstruction {
   style: CSSStyleDeclaration
 }
 
-const OVERLAYS = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="tooltip"], [data-slot="popover-content"], [data-slot="dialog-overlay"], [data-slot="alert-dialog-overlay"], [data-slot="sheet-overlay"], [data-sonner-toast], .workspace-chat-drag-shield, .workspace-chat-resize-shield, .composer-scrim, .conversation-composer[data-expanded] .composer-stack, .design-browser-login'
+// Base UI 的悬浮提示不一定输出 role，使用共享组件的稳定标记识别。
+// 文件树可能盖住遮罩的命中点，抽屉本体也参与判断；宽面板的并排目录不属于浮层。
+const OVERLAYS = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="tooltip"], [data-slot="tooltip-content"], [data-slot="popover-content"], [data-slot="dialog-overlay"], [data-slot="alert-dialog-overlay"], [data-slot="sheet-overlay"], [data-sonner-toast], .workspace-chat-drag-shield, .workspace-chat-resize-shield, .composer-scrim, .conversation-composer[data-expanded] .composer-stack, .design-browser-login, .files-tree-scrim, .files-workspace[data-narrow="true"] .files-tree, .files-tree-resize-shield'
 /** 悬停展开的侧栏是固定浮层，原生预览画在它上面；贴边的 1px 误差不算挡住。 */
 const SIDEBARS = '[data-slot="sidebar-container"], [data-slot="sidebar"][data-mobile="true"]'
 const SIDEBAR_OVERLAP = 8
@@ -101,19 +103,20 @@ export function nativeViewportBounds(viewport: HTMLElement): BrowserBounds {
     if (bar.height > 0 && top < bar.bottom) top = bar.bottom
   }
   if (bottom < top) bottom = top
-  let radius = 0
+  let radius = 0, touchesTop = false
   for (let panel = viewport.closest<HTMLElement>(PANEL); panel; panel = panel.parentElement?.closest<HTMLElement>(PANEL) ?? null) {
     const box = panel.getBoundingClientRect()
     const style = getComputedStyle(panel)
     const corner = Math.max(cssPx(style.borderTopLeftRadius), cssPx(style.borderTopRightRadius), cssPx(style.borderBottomRightRadius), cssPx(style.borderBottomLeftRadius), cssPx(style.borderRadius))
     const near = (a: number, b: number) => Math.abs(a - b) <= CORNER_SLACK
+    const topCorner = corner > 0 && near(top, box.top) && (near(rect.left, box.left) || near(rect.right, box.right))
+    touchesTop ||= topCorner
     const touches = corner > 0 && (
-      (near(rect.left, box.left) && near(rect.top, box.top)) ||
-      (near(rect.right, box.right) && near(rect.top, box.top)) ||
+      topCorner ||
       (near(rect.right, box.right) && near(bottom, box.bottom)) ||
       (near(rect.left, box.left) && near(bottom, box.bottom))
     )
     if (touches) radius = Math.max(radius, corner)
   }
-  return { x: rect.left, y: top, width: rect.width, height: bottom - top, radius }
+  return { x: rect.left, y: top, width: rect.width, height: bottom - top, radius, ...(radius > 0 && !touchesTop ? { squareTop: true } : {}) }
 }

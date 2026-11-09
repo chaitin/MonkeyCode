@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖协议类型、工作区宿主契约和公开品牌读取函数。
- * [OUTPUT]: 提供 HostApi、LoginRequest 的临时授权链接与取消归属、设备别名写入、手机配对、Linux x64/arm64 安装选择与下载命令回执、读取与 ACP 超时诊断、共享缩放与背景校验及可选宿主能力；PPTX 原样另存与生成校验分离。
+ * [OUTPUT]: 提供 HostApi、可选的本机目录打开接口、LoginRequest 的临时授权链接与取消归属、设备别名写入、手机配对、Linux x64/arm64 安装选择与下载命令回执、读取与 ACP 超时诊断、共享缩放与背景校验及可选宿主能力；PPTX 原样另存与生成校验分离。
  * [POS]: 前端与 Electron preload 的宿主边界；会话数据另走 ACP 与 HTTP。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -399,6 +399,8 @@ export interface HostApi {
   openExternal(url: string): Promise<void>
   /** 在系统文件管理器里定位到这个文件或目录；浏览器版无事发生 */
   revealInFolder(path: string): Promise<void>
+  /** 在系统文件管理器中打开目录；旧宿主可省略，不能用于执行文件。 */
+  openDirectory?(path: string): Promise<void>
   /** 设计资源媒体的可信 origin：宿主据此生成响应头 CSP，其它地址不放行 */
   setDesignMediaOrigins(origins: string[]): Promise<void>
   /** 立即检查更新，返回检查后的状态；开发版返回 unsupported */

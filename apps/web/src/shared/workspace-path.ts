@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖工作区根路径、相对路径与 file URI 字符串。
- * [OUTPUT]: 提供跨平台路径换算、目录名称与面包屑。
+ * [OUTPUT]: 提供跨平台路径换算、目录名称与面包屑；完整路径解码 file URI 并保留 UNC 主机。
  * [POS]: 界面路径展示的纯函数；实际文件访问仍由目标 runtime 校验。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -15,7 +15,7 @@ function fromFileUri(path: string): string {
     const url = new URL(path)
     let decoded = decodeURIComponent(url.pathname)
     if (/^\/[a-z]:/i.test(decoded)) decoded = decoded.slice(1)
-    return decoded
+    return url.hostname ? `//${url.hostname}${decoded}` : decoded
   } catch {
     return path
   }
@@ -47,7 +47,10 @@ export function workspaceRelativePath(path: string, cwd: string): string | null 
 
 export const parentDirectory = (path: string) => path.split('/').slice(0, -1).join('/')
 export const workspaceName = (cwd: string) => normalize(cwd).split('/').at(-1) || cwd
-export const workspaceAbsolutePath = (path: string, cwd: string) => absolute(path.replaceAll('\\', '/')) ? path : `${normalize(cwd)}/${path}`
+export function workspaceAbsolutePath(path: string, cwd: string): string {
+  const resolved = fromFileUri(path)
+  return absolute(resolved.replaceAll('\\', '/')) || !cwd ? resolved : `${normalize(cwd)}/${resolved}`
+}
 
 export function workspaceBreadcrumbs(path: string, cwd: string) {
   const relative = workspaceRelativePath(path, cwd)

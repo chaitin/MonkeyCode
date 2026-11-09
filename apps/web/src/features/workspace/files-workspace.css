@@ -1,0 +1,78 @@
+/**
+ * [INPUT]: 依赖 FilesWorkspace 和 FilesPane 的结构、共享主题变量；目录分割线复用 app/styles.css 的 --workspace-divider。
+ * [OUTPUT]: 固定左上目录开关、可收起和调宽的目录树；滚动条空闲时透明且保留占位，路径提示支持长路径换行；窄面板目录覆盖正文，拖动边界不新增沟槽。
+ * [POS]: 文件工具内部布局，不随专家类型变化；不覆盖工作台外层几何。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+.files-workspace { position: relative; display: flex; flex: 1; min-height: 0; min-width: 0; height: 100%; overflow: hidden; }
+.files-tree { position: relative; display: flex; flex-direction: column; width: var(--files-tree-width); flex: 0 0 auto; min-width: var(--files-tree-min-width); max-width: min(var(--files-tree-max-width), calc(100% - var(--files-reader-min-width))); min-height: 0; background: var(--background); border-right: 1px solid var(--workspace-divider); }
+.files-tree-resize { position: absolute; inset: 0 -4px 0 auto; width: 8px; z-index: 5; cursor: col-resize; touch-action: none; outline: none; }
+.files-tree-resize::after { content: ''; position: absolute; inset: 0 auto 0 3px; width: 2px; }
+.files-tree-resize:hover::after, .files-tree-resize:focus-visible::after, [data-tree-resizing] .files-tree-resize::after { background: var(--border); }
+.files-tree-resize:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.files-tree-resize-shield { position: fixed; inset: 0; z-index: 2147483646; cursor: col-resize; touch-action: none; user-select: none; }
+.files-tree[hidden] { display: none; }
+.files-tree-toggle { position: absolute; left: 10px; top: 10px; z-index: 4; width: 28px; height: 28px; }
+.files-tree-toggle svg { transform: scaleX(-1); }
+.files-tree-header { display: flex; align-items: center; gap: 2px; min-height: 48px; padding: 0 10px 0 44px; }
+.files-tree-scope { flex: 1; min-width: 0; justify-content: space-between; }
+.files-tree-scope > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.files-tree-search { display: flex; align-items: center; gap: 6px; margin: 0 10px 8px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; color: var(--muted-foreground); }
+.files-tree-search input { width: 100%; min-width: 0; border: 0; outline: 0; font-size: var(--text-xs); background: transparent; color: var(--foreground); }
+.files-tree-search:focus-within { outline: 2px solid var(--ring); outline-offset: 1px; }
+.files-tree-scroll { flex: 1; min-height: 0; overflow: auto; margin-right: 4px; padding: 0 6px 10px; }
+.files-tree-scroll ul { list-style: none; margin: 0; padding: 0; }
+.files-tree-row { width: 100%; height: 32px; gap: 5px; justify-content: flex-start; padding-right: 7px; border-radius: 6px; font-size: var(--text-xs); }
+.files-tree-row > svg { flex-shrink: 0; }
+.files-tree-row[aria-expanded="true"]:not(:hover):not(:focus-visible) { background: transparent; }
+.files-tree-row[aria-selected="true"] { background: var(--accent); color: var(--accent-foreground); }
+.files-tree-name { min-width: 0; flex: 1; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.files-tree-operation { flex-shrink: 0; font-size: 10px; color: var(--muted-foreground); }
+.files-tree-operation[data-operation="created"] { color: var(--color-green-600); }
+.files-tree-operation[data-operation="deleted"] { color: var(--destructive); }
+.files-tree-loading { display: flex; align-items: center; gap: 6px; padding: 8px; font-size: var(--text-xs); color: var(--muted-foreground); }
+.files-tree-more { margin: 4px 6px; max-width: calc(100% - 12px); white-space: normal; height: auto; min-height: 28px; }
+.files-tree-empty { padding: 14px 8px; color: var(--muted-foreground); font-size: var(--text-xs); }
+.files-reader { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
+.files-reader > .workspace-file-view { flex: 1; min-width: 0; }
+.files-reader .workspace-toolbar { min-height: 48px; }
+.files-reader-empty-header { height: 48px; flex-shrink: 0; padding: 14px; font-size: var(--text-sm); color: var(--muted-foreground); }
+.files-workspace[data-tree-open="false"] .files-reader .workspace-toolbar,
+.files-workspace[data-tree-open="false"] .files-reader-empty-header,
+.files-workspace[data-narrow="true"] .files-reader .workspace-toolbar,
+.files-workspace[data-narrow="true"] .files-reader-empty-header { padding-left: 46px; }
+.files-reader .workspace-toolbar .workspace-view-modes { border: 0; padding: 0; flex-shrink: 0; min-height: 0; gap: 2px; }
+.files-reader .workspace-toolbar-actions { flex-shrink: 0; }
+.files-reader .workspace-toolbar-actions > .workspace-toolbar-action { width: 26px; }
+.files-diff-basis { margin: 0 0 12px; color: var(--muted-foreground); font-size: var(--text-xs); }
+.files-workspace[data-narrow="true"] .files-tree { position: absolute; inset: 0 auto 0 0; z-index: 3; width: min(260px, calc(100% - 40px)); min-width: 0; max-width: none; box-shadow: 8px 0 24px #0001; }
+.files-tree-scrim { position: absolute; inset: 0; z-index: 2; border: 0; background: #0002; }
+@media (prefers-reduced-motion: no-preference) { .files-tree-row { transition: background 100ms; } }
+/* -- 文件工具的视觉层级 ------------------------------------------------- */
+.files-tree-toggle[aria-expanded="true"] { background: transparent; }
+.files-tree-toggle:hover { background: var(--accent); }
+.files-tree-header { padding-right: 12px; }
+.files-tree-scope { font-weight: var(--weight-medium); }
+.files-tree-search { margin: 0 12px 10px; border-color: transparent; background: color-mix(in oklab, var(--foreground) 3%, transparent); border-radius: 7px; padding-block: 5px; }
+.files-tree-search:focus-within { background: var(--background); }
+.files-tree-row { height: 30px; border-radius: 5px; }
+.files-tree-row > svg { color: var(--muted-foreground); }
+.files-tree-row[aria-selected="true"] { background: color-mix(in oklab, var(--foreground) 7%, transparent); }
+.files-tree-current-dot { width: 4px; height: 4px; border-radius: 50%; background: var(--muted-foreground); flex-shrink: 0; }
+.files-tree-section { margin: 16px 6px 6px; padding-top: 12px; border-top: 1px solid color-mix(in oklab, var(--border) 40%, transparent); font-size: 11px; color: var(--muted-foreground); }
+.files-reader .workspace-toolbar { padding: 8px 12px; gap: 12px; border-bottom-color: color-mix(in oklab, var(--border) 35%, transparent); }
+.workspace-file-title { display: flex; align-items: center; min-width: 0; color: var(--foreground); }
+.workspace-file-title:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: 3px; }
+.workspace-file-title > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--weight-medium); }
+.workspace-file-path-tooltip { max-width: min(320px, calc(100vw - 24px)); overflow-wrap: anywhere; }
+.files-reader .workspace-toolbar .workspace-view-modes { padding: 3px; border-radius: 8px; background: color-mix(in oklab, var(--foreground) 4%, transparent); margin-right: 6px; gap: 1px; }
+.files-reader .workspace-view-modes > button { height: 25px; padding: 2px 9px; border-radius: 5px; font-weight: var(--weight-regular); }
+.files-reader .workspace-view-modes > button[aria-pressed="true"] { background: var(--background); box-shadow: 0 1px 3px #0000000a; color: var(--foreground); }
+.files-reader .workspace-toolbar-action { opacity: .7; }
+.files-reader .workspace-toolbar-action:hover { opacity: 1; }
+.files-reader .workspace-toolbar-action > svg { width: 14px; height: 14px; }
+
+.files-scope-option { display: flex; flex-direction: column; gap: 3px; padding-block: 3px; }
+.files-scope-option small { color: var(--muted-foreground); font-size: 11px; font-weight: var(--weight-regular); }
+.files-tree-filter { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px; padding: 0 10px 8px; font-size: 11px; color: var(--muted-foreground); }
+.files-tree-filter button { font-size: 11px; color: var(--foreground); }

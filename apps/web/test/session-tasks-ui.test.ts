@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 真实会话任务组件、会话页与隔离 DOM；状态替身保留共享布局常量。
+ * [OUTPUT]: 验证任务分组、子会话入口、后台活动提示与任务按钮样式。
+ * [POS]: 会话任务界面回归；不启动真实子代理或后台进程。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -5,6 +11,7 @@ import { createElement, act } from 'react'
 import type { SessionTask } from '@monkeyai/protocol'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
+import { FILE_TREE_WIDTH } from '../src/shared/session-ui-state.ts'
 
 // 页头的子代理列表和执行过程里的 Agent 步骤：都从父会话的任务记录取状态，子代理的过程从子会话视图取。
 
@@ -95,7 +102,7 @@ test('a resumed background agent is visible in the composer even when an old pla
     '@/entities/account/store': { useAuth: (select: (state: unknown) => unknown) => select({ account: { id: 'account' } }) },
     '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show() {} }) },
     '@/features/workspace/useContextPanel': { useContextPanel: () => ({ visible: true, panels: ['files'], openFile() {}, show() {}, showBrowser() {}, restore() {}, scope: { accountId: '', sessionId: 's' }, view: { navigation: null } }) },
-    '@/shared/session-ui-state': { readSessionUiState: () => ({}), writeSessionUiState() {} },
+    '@/shared/session-ui-state': { FILE_TREE_WIDTH, readSessionUiState: () => ({}), writeSessionUiState() {} },
     '@/shared/prefs/store': { usePrefs: (select: (state: any) => unknown) => select({ designChatSide: 'right', designChatWidth: 420, update() {} }) },
     '@/widgets/capabilities/useSessionSkillCommands': { useSessionSkillCommands: () => [] },
     '@/features/sessions/ConversationComposer': { ConversationComposer: ({ activitySlot }: { activitySlot: React.ReactNode }) => createElement('div', null, activitySlot) },

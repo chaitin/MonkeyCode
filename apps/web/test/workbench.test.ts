@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 真实工具状态、工作台面板、宿主能力替身与隔离 DOM。
- * [OUTPUT]: 验证纯图标工具入口、无会话标题的菜单与显式会话归属、独立勾选、不显示文件数量及数量不落盘、多工具共存、独立关闭、账号隔离、刷新恢复、对话框内排列菜单的共享状态、拖动/键盘排序、缩放与终端显式创建；预览工具上方不增加会话名或工具标题。
- * [POS]: 可组合工作台交互回归；Win7 关闭设计能力后菜单、导航与布局恢复均不出现画布；导航按钮不作为拖动手柄，排序仍保留独立拖动与键盘入口。
+ * [OUTPUT]: 验证纯图标工具入口、无会话标题的菜单与显式会话归属、独立勾选、不显示文件数量、多工具共存、独立关闭、账号隔离、刷新恢复、对话框内排列菜单的共享状态、单实例交换、排列切换、缩放与终端显式创建；预览工具上方不增加会话名或工具标题。
+ * [POS]: 可组合工作台交互回归；Win7 关闭设计能力后菜单、导航与布局恢复均不出现画布；导航交换已打开的工具，页头不提供拖动与前后移动按钮。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
@@ -26,23 +26,23 @@ test('tools coexist, close independently, and restore by account without startin
   const { useWorkspacePanel: store } = loader.load(loader.source('features/workspace/store.ts'))
   const scope = { accountId: 'a', sessionId: 's' }, other = { accountId: 'b', sessionId: 's' }
   store.getState().restore(scope, true)
-  for (const tool of ['browser', 'files', 'changes', 'terminal']) store.getState().showTool(scope, tool)
-  assert.deepEqual(store.getState().views['a:s'].panels, ['canvas', 'browser', 'files', 'changes', 'terminal'])
+  for (const tool of ['browser', 'files', 'terminal']) store.getState().showTool(scope, tool)
+  assert.deepEqual(store.getState().views['a:s'].panels, ['canvas', 'browser', 'files', 'terminal'])
   store.getState().replaceTool(scope, 'canvas', 'files')
-  assert.deepEqual(store.getState().views['a:s'].panels, ['browser', 'files', 'changes', 'terminal'], '画布内切换替换当前画布，不追加窗口')
+  assert.deepEqual(store.getState().views['a:s'].panels, ['files', 'browser', 'canvas', 'terminal'], '目标已打开时交换位置，不关闭或追加面板')
   store.getState().showTool(scope, 'canvas')
   store.getState().replaceTool(scope, 'canvas', 'browser')
-  assert.equal(store.getState().views['a:s'].panels.filter((id: string) => id === 'browser').length, 1, '目标已经打开时只收起画布')
+  assert.equal(store.getState().views['a:s'].panels.filter((id: string) => id === 'browser').length, 1, '交换后每种工具仍只有一个实例')
   store.getState().closeTool(scope, 'files')
   store.getState().showTool(scope, 'canvas')
-  store.getState().reorder(scope, ['canvas', 'browser', 'changes', 'terminal'])
-  assert.deepEqual(store.getState().views['a:s'].panels, ['canvas', 'browser', 'changes', 'terminal'])
+  store.getState().reorder(scope, ['canvas', 'browser', 'terminal'])
+  assert.deepEqual(store.getState().views['a:s'].panels, ['canvas', 'browser', 'terminal'])
   store.getState().restore(other)
   assert.equal(store.getState().visible, false)
   assert.deepEqual(store.getState().views['b:s'].panels, [])
   store.setState({ views: {}, visible: false, scope: null })
   store.getState().restore(scope, true)
-  assert.deepEqual(store.getState().views['a:s'].panels, ['canvas', 'browser', 'changes', 'terminal'])
+  assert.deepEqual(store.getState().views['a:s'].panels, ['canvas', 'browser', 'terminal'])
   const beforeFolder = store.getState().views['a:s'].panels
   store.getState().openDirectory(scope, 'docs')
   store.getState().selectFile(scope, { source: 'workspace', path: 'a.md', mode: 'preview' })
@@ -50,10 +50,10 @@ test('tools coexist, close independently, and restore by account without startin
   store.getState().selectFile(scope, { source: 'git', path: 'b.md', mode: 'changes' })
   store.getState().fileMode(scope, 'content', 'files')
   assert.equal(store.getState().views['a:s'].files.mode, 'content')
-  assert.equal(store.getState().views['a:s'].changes.mode, 'changes')
+  assert.equal(store.getState().views['a:s'].files.path, 'b.md')
   store.getState().fileList(scope, 'changes')
-  assert.equal(store.getState().views['a:s'].files.path, 'a.md')
-  assert.equal(store.getState().views['a:s'].changes, null)
+  assert.equal(store.getState().views['a:s'].files, null)
+  assert.equal(store.getState().views['a:s'].changes, undefined)
   const order = [...store.getState().views['a:s'].panels].reverse()
   store.getState().reorder(scope, order)
   store.getState().reorder(scope, ['browser', 'browser'])
@@ -68,12 +68,25 @@ test('tools coexist, close independently, and restore by account without startin
   store.getState().restore(scope, true)
   assert.deepEqual(store.getState().views['a:s'].panels, [], '关闭所有面板后刷新不能重新打开默认画布')
   assert.equal(store.getState().views['a:s'].layout, 'rows', '排列方式从对话框菜单修改后可以恢复，且不主动打开工具')
-  const saved = JSON.stringify(localStorage.getItem('monkeyai.session-ui.a:s'))
-  store.getState().setChangeCount(scope, 4)
-  assert.equal(JSON.stringify(localStorage.getItem('monkeyai.session-ui.a:s')), saved, '查询数量不落盘')
+
+})
+
+test('file tree width restores by account and session without opening a tool', t => {
+  storage(t)
+  const loader = createSourceLoader({ '@/services/host': { host: {} } })
+  const { useWorkspacePanel: store } = loader.load(loader.source('features/workspace/store.ts'))
+  const scope = { accountId: 'a', sessionId: 's' }, other = { accountId: 'b', sessionId: 's' }
+  store.getState().setTreeWidth(scope, 336)
+  store.getState().setTreeOpen(scope, false)
   store.setState({ views: {} })
-  store.getState().restore(scope, true)
-  assert.equal(store.getState().views['a:s'].changeCount, undefined, '刷新后不恢复过期数量')
+  store.getState().restore(scope)
+  assert.equal(store.getState().views['a:s'].treeWidth, 336)
+  assert.equal(store.getState().views['a:s'].treeOpen, false)
+  assert.equal(store.getState().visible, false)
+  store.getState().restore(other)
+  assert.equal(store.getState().views['b:s'].treeWidth, undefined)
+  store.getState().setTreeWidth(scope, Number.NaN)
+  assert.equal(store.getState().views['a:s'].treeWidth, 336)
 })
 
 test('hosts without design remove saved canvases and reject canvas opens without replacing other tools', t => {
@@ -133,11 +146,11 @@ test('hosts without design hide canvas in the tool menu, surface navigation and 
   t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
   await React.act(async () => root.render(React.createElement(Workspace)))
   const nav = container.querySelector('nav')!
-  assert.deepEqual([...nav.querySelectorAll('button')].map(button => button.getAttribute('aria-label')), ['workspace.tabs.browser', 'workspace.tabs.files', 'workspace.tabs.changes', 'workspace.tabs.terminal'])
+  assert.deepEqual([...nav.querySelectorAll('button')].map(button => button.getAttribute('aria-label')), ['workspace.tabs.browser', 'workspace.tabs.files', 'workspace.tabs.terminal'])
   assert.equal(container.querySelector('[data-tool="canvas"]'), null)
   await React.act(async () => container.querySelector<HTMLButtonElement>('.workbench-tool-button')!.click())
   const items = [...document.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]')]
-  assert.deepEqual(items.map(item => item.getAttribute('aria-label')), ['workbench.browser', 'workbench.files', 'workbench.changes', 'workbench.terminal'])
+  assert.deepEqual(items.map(item => item.getAttribute('aria-label')), ['workbench.browser', 'workbench.files', 'workbench.terminal'])
   await React.act(async () => items[0].click())
   assert.deepEqual(store.getState().views['a:s'].panels, ['files', 'browser'])
   assert.equal(container.querySelector('[data-tool="canvas"]'), null)
@@ -148,7 +161,7 @@ test('layout preferences sanitize unsupported tools and invalid split sizes', t 
   const loader = createSourceLoader({})
   const state = loader.load(loader.source('shared/session-ui-state.ts'))
   data.set('monkeyai.session-ui.a:s', JSON.stringify({ workbenchPanels: ['canvas', 'browser', 'canvas', 'unknown'], workbenchLayout: 'floating', workbenchColumnSizes: [0, 100], workbenchRowSizes: [30, 70] }))
-  assert.deepEqual(state.readSessionUiState('a:s'), { workbenchPanels: ['canvas', 'browser'], workbenchRowSizes: [30, 70] })
+  assert.deepEqual(state.readSessionUiState('a:s'), { workbenchPanels: ['canvas', 'browser'] })
 })
 
 test('session tool menu keeps independent state and only an explicit terminal open creates intent', async t => {
@@ -161,7 +174,7 @@ test('session tool menu keeps independent state and only an explicit terminal op
   const loader = createSourceLoader({
     '@hugeicons/core-free-icons': icons,
     'react-i18next': fakeTranslation(),
-    '@/services/terminal/index.ts': { clientTerminals: { subscribe: () => () => {}, snapshot: () => terminalAvailable, session: (target: unknown) => { terminalScopes.push(target); return { firstOpen: async () => { intents++ }, report() {} } } } },
+    '@/services/terminal/index.ts': { clientTerminals: { subscribe: () => () => {}, snapshot: () => terminalAvailable, workspace: (target: unknown) => { terminalScopes.push(target); return { firstOpen: async () => { intents++ }, report() {} } } } },
   })
   const { useWorkspacePanel: store } = loader.load(loader.source('features/workspace/store.ts'))
   store.getState().restore(scope, true)
@@ -184,15 +197,14 @@ test('session tool menu keeps independent state and only an explicit terminal op
   const openMenu = async () => { await React.act(async () => trigger().click()) }
   const item = (tool: string) => document.querySelector<HTMLElement>('[role="menuitemcheckbox"][aria-controls$="-' + tool + '"]')!
   await openMenu()
-  assert.equal(document.querySelectorAll('[role="menuitemcheckbox"][aria-controls^="workbench-"]').length, 5)
-  assert.ok(document.querySelector('.workbench-tools-menu')?.textContent?.trim().startsWith('workbench.browser'), '工具菜单直接从浏览器开始，不重复显示会话标题')
+  assert.equal(document.querySelectorAll('[role="menuitemcheckbox"][aria-controls^="workbench-"]').length, 4)
+  assert.ok(document.querySelector('.workbench-tools-menu')?.textContent?.trim().startsWith('workbench.canvas'), '工具菜单直接从画布开始，不重复显示会话标题')
   assert.equal(intents, 0)
   assert.equal(trigger().getAttribute('aria-label'), 'workbench.forSession title=s')
   assert.equal(trigger().textContent?.trim(), '', '工具入口不展示文字')
   assert.equal(trigger().querySelectorAll('svg').length, 1, '只显示一个工具图标，不带下拉箭头')
-  await React.act(async () => store.getState().setChangeCount(scope, 3))
   assert.equal(document.querySelector('.workspace-change-badge'), null, '工具菜单不显示文件数量')
-  assert.equal(item('changes').textContent, 'workbench.changes')
+  assert.equal(item('files').textContent, 'workbench.files')
   await React.act(async () => store.getState().restore(other))
   await React.act(async () => item('browser').click())
   assert.deepEqual(store.getState().views['a:s'].panels, ['canvas', 'terminal', 'browser'])
@@ -223,7 +235,7 @@ test('session tool menu keeps independent state and only an explicit terminal op
   assert.deepEqual(store.getState().views['a:other'].panels, ['files'])
 })
 
-test('injected five-tool navigation remains separate from the dedicated reorder handle', async t => {
+test('injected navigation has no panel drag handles or reorder arrows', async t => {
   const dom = createMarkdownDom()
   storage(t)
   const { createRoot } = await import('react-dom/client')
@@ -231,7 +243,7 @@ test('injected five-tool navigation remains separate from the dedicated reorder 
   const { WorkbenchPanels } = loader.load(loader.source('features/workspace/WorkbenchPanels.tsx'))
   const { DesignSurfaceNavigation } = loader.load(loader.source('features/workspace/DesignSurfaceNavigation.tsx'))
   const scope = { accountId: 'a', sessionId: 's' }
-  let panels: WorkbenchTool[] = ['changes']
+  let panels: WorkbenchTool[] = ['browser']
   const container = document.body.appendChild(document.createElement('div')), root = createRoot(container)
   const replacements: string[][] = []
   const replace = (from: WorkbenchTool, to: WorkbenchTool) => { replacements.push([from, to]); panels = panels.map(tool => tool === from ? to : tool); render() }
@@ -246,27 +258,24 @@ test('injected five-tool navigation remains separate from the dedicated reorder 
   t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
   await React.act(async () => render())
   const nav = container.querySelector('.design-surface-navigation')!
-  assert.equal(nav.querySelectorAll('button').length, 5)
+  assert.equal(nav.querySelectorAll('button').length, 4)
   for (const button of nav.querySelectorAll('button')) {
     assert.equal(button.getAttribute('draggable'), null)
     assert.equal(button.closest('.workbench-pane-drag'), null)
   }
-  assert.equal(container.querySelector<HTMLElement>('.workbench-pane-drag')!.hidden, true)
+  assert.equal(container.querySelector('.workbench-pane-drag'), null)
   assert.equal(nav.querySelector<HTMLButtonElement>('[aria-label="workspace.tabs.terminal"]')!.disabled, true)
   await React.act(async () => nav.querySelector<HTMLButtonElement>('[aria-label="workspace.tabs.files"]')!.click())
-  assert.deepEqual(replacements, [['changes', 'files']])
+  assert.deepEqual(replacements, [['browser', 'files']])
   assert.deepEqual(panels, ['files'], '切换替换当前面板，不追加面板')
   panels = ['files', 'browser']
   await React.act(async () => render())
-  const handle = container.querySelector<HTMLButtonElement>('[data-tool="files"] .workbench-pane-drag')!
-  assert.equal(handle.hidden, false)
-  assert.equal(handle.draggable, true)
-  assert.equal(handle.querySelectorAll('svg').length, 1, '独立手柄只放抓手，不重复工具入口')
-  await React.act(async () => handle.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })))
-  assert.deepEqual(panels, ['browser', 'files'])
+  assert.equal(container.querySelector('.workbench-pane-drag'), null)
+  assert.equal(container.querySelector('.workbench-move-button'), null)
+  assert.equal(container.querySelectorAll('.workbench-pane-actions button').length, 2, '每个面板只保留关闭按钮')
 })
 
-test('pane close/reopen, reorder, layout changes and keyboard resizing preserve mounted content', async t => {
+test('pane close/reopen and layout changes and keyboard resizing preserve mounted content', async t => {
   const dom = createMarkdownDom()
   storage(t)
   const { createRoot } = await import('react-dom/client')
@@ -274,7 +283,7 @@ test('pane close/reopen, reorder, layout changes and keyboard resizing preserve 
   const { useWorkspacePanel: workspaceStore } = loader.load(loader.source('features/workspace/store.ts'))
   const { WorkbenchPanels, normalizedTracks, resizeTracks } = loader.load(loader.source('features/workspace/WorkbenchPanels.tsx'))
   const scope = { accountId: 'a', sessionId: 's' }
-  let panels: WorkbenchTool[] = ['canvas', 'browser', 'files', 'changes', 'terminal'], mounts = 0
+  let panels: WorkbenchTool[] = ['canvas', 'browser', 'files', 'terminal'], mounts = 0
   function Content({ tool, active }: { tool: string; active: boolean }) {
     React.useEffect(() => { mounts++ }, [])
     return React.createElement('textarea', { 'data-tool': tool, 'data-active': String(active), defaultValue: tool })
@@ -296,9 +305,6 @@ test('pane close/reopen, reorder, layout changes and keyboard resizing preserve 
   await React.act(async () => render())
   assert.equal(draft.closest('[hidden]'), null)
   assert.equal(draft.value, '未保存的编辑')
-  const handle = container.querySelector<HTMLButtonElement>('[aria-label^="workbench.canvas ·"]')!
-  await React.act(async () => handle.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })))
-  assert.equal(panels[1], 'canvas')
   await React.act(async () => workspaceStore.getState().setLayout(scope, 'rows'))
   assert.equal(container.querySelector('.workbench')?.getAttribute('data-layout'), 'rows')
   const separator = container.querySelector<HTMLElement>('[role="separator"]')!
@@ -306,7 +312,7 @@ test('pane close/reopen, reorder, layout changes and keyboard resizing preserve 
   await React.act(async () => separator.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })))
   assert.equal(Number(separator.getAttribute('aria-valuenow')), before + 3)
   assert.equal(container.querySelector('[data-tool="canvas"]'), draft)
-  assert.equal(mounts, 5)
+  assert.equal(mounts, 4)
   panels = ['canvas']
   await React.act(async () => render())
   assert.equal(container.querySelector('.workbench-layout-toolbar'), null, '单个工具不显示排列工具条')

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖可信 RuntimeEndpoint、设备 UUID 规则及终端版本常量。
- * [OUTPUT]: 提供终端能力、固定滚动历史、生命周期、数据帧、入口地址与格式校验。
+ * [OUTPUT]: 提供终端能力、会话内槽位、固定滚动历史、生命周期、数据帧与格式校验；省略槽位兼容默认终端。
  * [POS]: Web、宿主和 Go 终端共用的业务契约；不暴露本机进程句柄。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -21,6 +21,7 @@ export const TERMINAL_MAX_ROWS = 300
 
 export interface TerminalCapabilities {
   version: 1
+  multiplePerSession?: boolean
   profile: typeof TERMINAL_PROFILE
   runtimeInstanceId: string
   maxTerminals: number
@@ -29,12 +30,13 @@ export interface TerminalCapabilities {
 }
 export interface TerminalSize { cols: number; rows: number }
 export interface TerminalIdentity { sessionId: string; runtimeInstanceId: string; terminalId: string }
-export interface TerminalOpen extends TerminalIdentity, TerminalSize { expectedRevision: number }
+export interface TerminalOpen extends TerminalIdentity, TerminalSize { expectedRevision: number; slot?: number }
 export interface TerminalController { attachmentId: string; name: string }
 export type TerminalPhase = 'empty' | 'starting' | 'running' | 'closing' | 'exited' | 'closed' | 'failed'
 export interface TerminalState extends TerminalSize {
   runtimeInstanceId: string
   sessionId: string
+  slot?: number
   slotRevision: number
   state: TerminalPhase
   deleting: boolean
@@ -81,19 +83,20 @@ export type TerminalServerFrame =
 
 const record = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 const integer = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+const slot = (value: unknown): boolean => value === undefined || integer(value) && value < 8
 const uuidPattern = new RegExp(DEVICE_UUID_PATTERN)
 const uuid = (value: unknown): value is string => typeof value === 'string' && uuidPattern.test(value) && value === value.toLowerCase()
 export function isTerminalSize(value: unknown): value is TerminalSize {
   return record(value) && integer(value.cols) && value.cols >= 2 && value.cols <= TERMINAL_MAX_COLS && integer(value.rows) && value.rows >= 1 && value.rows <= TERMINAL_MAX_ROWS
 }
 export function parseTerminalCapabilities(value: unknown): TerminalCapabilities | null {
-  if (!record(value) || value.version !== TERMINAL_VERSION || value.profile !== TERMINAL_PROFILE || !uuid(value.runtimeInstanceId)) return null
+  if (!record(value) || value.multiplePerSession !== undefined && typeof value.multiplePerSession !== 'boolean' || value.version !== TERMINAL_VERSION || value.profile !== TERMINAL_PROFILE || !uuid(value.runtimeInstanceId)) return null
   if (!integer(value.maxTerminals) || value.maxTerminals < 1 || value.maxTerminals > 8 || !integer(value.maxAttachmentsPerTerminal) || value.maxAttachmentsPerTerminal < 1 || value.maxAttachmentsPerTerminal > 4) return null
   if (!integer(value.maxInputBytes) || value.maxInputBytes < 1 || value.maxInputBytes > TERMINAL_INPUT_BYTES) return null
   return value as unknown as TerminalCapabilities
 }
 export function isTerminalOpen(value: unknown): value is TerminalOpen {
-  return record(value) && isTerminalSize(value) && typeof value.sessionId === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(value.sessionId) && uuid(value.runtimeInstanceId) && uuid(value.terminalId) && integer(value.expectedRevision)
+  return record(value) && slot(value.slot) && isTerminalSize(value) && typeof value.sessionId === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(value.sessionId) && uuid(value.runtimeInstanceId) && uuid(value.terminalId) && integer(value.expectedRevision)
 }
 export function runtimeTerminalTarget(endpoint: RuntimeEndpoint, reattach = false): { url: string; protocols: string[] } {
   const url = new URL(TERMINAL_PATH.slice(1), endpoint.httpBase.endsWith('/') ? endpoint.httpBase : endpoint.httpBase + '/')
@@ -103,7 +106,7 @@ export function runtimeTerminalTarget(endpoint: RuntimeEndpoint, reattach = fals
 }
 
 export function isTerminalState(value: unknown): value is TerminalState {
-  if (!record(value) || !uuid(value.runtimeInstanceId) || typeof value.sessionId !== 'string' || !integer(value.slotRevision) || typeof value.deleting !== 'boolean') return false
+  if (!record(value) || !slot(value.slot) || !uuid(value.runtimeInstanceId) || typeof value.sessionId !== 'string' || !integer(value.slotRevision) || typeof value.deleting !== 'boolean') return false
   if (!['empty', 'starting', 'running', 'closing', 'exited', 'closed', 'failed'].includes(String(value.state))) return false
   if (value.state !== 'empty' && (!uuid(value.terminalId) || !isTerminalSize(value) || !isTerminalSize(value.initialSize))) return false
   if (!integer(value.firstSeq) || !integer(value.lastSeq) || value.firstSeq > value.lastSeq + 1 || !integer(value.controlGeneration)) return false
@@ -118,8 +121,8 @@ export function parseTerminalList(value: unknown): TerminalList | null {
     || !integer(value.activeCount) || value.activeCount > value.maxTerminals || !Array.isArray(value.items) || value.items.length !== value.activeCount) return null
   const sessions = new Set<string>(), terminals = new Set<string>()
   for (const item of value.items) {
-    if (!isTerminalState(item) || item.runtimeInstanceId !== value.runtimeInstanceId || !item.terminalId || !['starting', 'running', 'closing'].includes(item.state) || sessions.has(item.sessionId) || terminals.has(item.terminalId)) return null
-    sessions.add(item.sessionId); terminals.add(item.terminalId)
+    if (!isTerminalState(item) || item.runtimeInstanceId !== value.runtimeInstanceId || !item.terminalId || !['starting', 'running', 'closing'].includes(item.state) || sessions.has(JSON.stringify([item.sessionId, item.slot ?? 0])) || terminals.has(item.terminalId)) return null
+    sessions.add(JSON.stringify([item.sessionId, item.slot ?? 0])); terminals.add(item.terminalId)
   }
   return value as unknown as TerminalList
 }

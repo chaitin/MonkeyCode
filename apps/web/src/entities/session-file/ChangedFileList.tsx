@@ -1,14 +1,18 @@
+/**
+ * [INPUT]: 依赖会话文件改动、路径展示、视频预览判断、共享文件类型图标与按钮。
+ * [OUTPUT]: 导出 ChangedFileList、FileOpenMode、isPreviewable 和 preferredMode；向调用方返回文件及建议查看方式。
+ * [POS]: 会话正文与工作区共用的改动文件列表；面板选择和文件读取由调用方负责。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { ArrowRight01Icon, File01Icon } from '@hugeicons/core-free-icons'
+import { ArrowRight01Icon } from '@hugeicons/core-free-icons'
 import type { SessionFileChange } from '@monkeyai/protocol'
 import { Button } from '@monkeyai/ui/components/button'
 import { displayPath } from '@/entities/tool-call/presentation'
+import { FileTypeIcon } from '@/shared/FileTypeIcon'
 import { isVideoPreviewPath } from '@/shared/file-preview'
 import './changed-files.css'
-
-// 会话改动文件的列表：会话正文的成果摘要和工作区的变更页共用。点击时把文件和建议的查看方式交给调用方，
-// 这里不知道右栏的存在。
 
 export type FileOpenMode = 'content' | 'preview' | 'changes'
 
@@ -34,7 +38,7 @@ export function ChangedFileList({ files, cwd, selected, onSelect }: { files: Ses
               title={file.path}
               onClick={() => onSelect(file, preferredMode(file))}
             >
-              <HugeiconsIcon icon={File01Icon} size={15} className="changed-file-icon" aria-hidden="true" />
+              <span className="changed-file-icon"><FileTypeIcon path={file.path} /></span>
               <span className="changed-file-name">
                 <span>{path.slice(split + 1)}</span>
                 {split >= 0 && <small>{path.slice(0, split)}</small>}

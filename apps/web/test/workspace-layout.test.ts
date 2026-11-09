@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖工作台壳、真实面板注册、品牌 hook 与 DOM 替身。
  * [OUTPUT]: 验证远程画布启用可见但禁用且不影响本机，验证创建中与普通会话交接共用稳定圆角容器、工作区开关保留草稿，首页/设计会话不重复套框，标题同步。
- * [POS]: 工作台组合层回归；普通任务注入五工具导航且终端仅显式切换时创建；会话、退出弹窗与原生视图由替身隔离。
+ * [POS]: 工作台组合层回归；普通任务注入四工具导航且终端仅显式切换时创建；会话、退出弹窗与原生视图由替身隔离。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { after, test } from 'node:test'
@@ -92,8 +92,8 @@ const dependencies: Record<string, unknown> = {
   '@/features/workspace/DesignSurfaceNavigation': { DesignSurfaceNavigation: ({ active, onCanvas, onBrowser, onWorkspace }: any) => React.createElement('nav', { 'data-navigation': active },
     React.createElement('button', { 'data-tool': 'canvas', onClick: onCanvas }),
     React.createElement('button', { 'data-tool': 'browser', onClick: onBrowser }),
-    ...['files', 'changes', 'terminal'].map(tool => React.createElement('button', { key: tool, 'data-tool': tool, onClick: () => onWorkspace(tool) }))) },
-  '@/services/terminal/index.ts': { clientTerminals: { subscribe: () => () => {}, snapshot: () => true, session: (scope: unknown) => { terminalScopes.push(scope); return { firstOpen: async () => { terminalIntents++ }, report() {} } } } },
+    ...['files', 'terminal'].map(tool => React.createElement('button', { key: tool, 'data-tool': tool, onClick: () => onWorkspace(tool) }))) },
+  '@/services/terminal/index.ts': { clientTerminals: { subscribe: () => () => {}, snapshot: () => true, workspace: (scope: unknown) => { terminalScopes.push(scope); return { firstOpen: async () => { terminalIntents++ }, report() {} } } } },
   '@/features/workspace/WorkspaceCanvasEntry': { WorkspaceCanvasEntry },
   '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show() {} }) },
   '@/pages/settings/SettingsDialog': { SettingsDialog: Empty },
@@ -175,12 +175,12 @@ test('remote canvas activation stays visible but disabled without blocking local
 
 test('ordinary task navigation replaces the current panel and only explicit terminal selection creates intent', async t => {
   const container = document.body.appendChild(document.createElement('div')), root = createRoot(container)
-  visible = true; sessionId = 's'; designSession = false; remote = false; workspaceTool = 'changes'
+  visible = true; sessionId = 's'; designSession = false; remote = false; workspaceTool = 'files'
   terminalIntents = 0; terminalScopes.length = 0
   t.after(async () => { visible = false; workspaceTool = 'browser'; await React.act(async () => root.unmount()); container.remove() })
   const render = () => React.act(async () => root.render(React.createElement(module.exports.AppShell)))
   await render()
-  assert.equal(container.querySelectorAll('[data-navigation] button').length, 5)
+  assert.equal(container.querySelectorAll('[data-navigation] button').length, 4)
   assert.equal(terminalIntents, 0)
   await React.act(async () => container.querySelector<HTMLButtonElement>('[data-tool="files"]')!.click())
   await render()

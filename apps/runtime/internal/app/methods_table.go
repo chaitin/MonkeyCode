@@ -74,6 +74,7 @@ var methodFields = map[string][]fieldRule{
 	},
 	"_monkeyai/terminal/get": {
 		{Key: "sessionId", Type: "string"},
+		{Key: "slot", Type: "number", Optional: true},
 	},
 	"_monkeyai/terminal/list": {},
 	"_monkeyai/terminal/open": {
@@ -83,6 +84,7 @@ var methodFields = map[string][]fieldRule{
 		{Key: "expectedRevision", Type: "number"},
 		{Key: "cols", Type: "number"},
 		{Key: "rows", Type: "number"},
+		{Key: "slot", Type: "number", Optional: true},
 	},
 	"_monkeyai/terminal/close": {
 		{Key: "sessionId", Type: "string"},

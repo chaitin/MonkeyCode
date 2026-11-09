@@ -1,5 +1,5 @@
 // [INPUT]: 依赖会话查询、runtime 生命周期、PTY 后端与内存终端工厂。
-// [OUTPUT]: 提供默认终端查询、幂等创建和活动列表；后端不可用时记一行日志，只为已存在会话登记槽位。
+// [OUTPUT]: 提供会话内独立槽位的查询、幂等创建和活动列表；后端不可用时记一行日志，只为已存在会话登记槽位。
 // [POS]: 每个 profile 的终端所有者；磁盘查询不持全局锁，断线不结束进程。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package terminal
@@ -9,6 +9,7 @@ import (
 	"errors"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"sync"
 	"time"
 
@@ -147,12 +148,12 @@ func validUUID(id string) bool {
 }
 
 func (m *Manager) state(t *instance) State {
-	s := m.slots[t.session.ID]
+	s := m.slots[slotKey(t.session.ID, t.request.Slot)]
 	shell := ""
 	if t.config.Shell != "" {
 		shell = filepath.Base(t.config.Shell)
 	}
-	value := State{RuntimeInstanceID: m.id, SessionID: t.session.ID, TerminalID: t.request.TerminalID, SlotRevision: s.revision, Deleting: s.deleting, State: t.state,
+	value := State{RuntimeInstanceID: m.id, SessionID: t.session.ID, TerminalID: t.request.TerminalID, Slot: t.request.Slot, SlotRevision: s.revision, Deleting: s.deleting, State: t.state,
 		Title: t.session.Title, Cwd: t.session.Cwd, Shell: shell, Size: t.size, InitialSize: t.request.Size, CreatedAt: t.created.UTC().Format(time.RFC3339Nano), LastError: t.lastError,
 		FirstSeq: t.sequence + 1, LastSeq: t.sequence, ControlGeneration: t.generation, OutputTruncated: t.truncated}
 	if len(t.cache) > 0 {
@@ -170,15 +171,31 @@ func (m *Manager) state(t *instance) State {
 	return value
 }
 
-func (m *Manager) Get(sessionID string) (State, error) {
+// 槽位零兼容旧客户端；固定八个槽位避免反复开关标签增长墓碑。
+func slotKey(sessionID string, index uint32) string {
+	if index == 0 {
+		return sessionID
+	}
+	return sessionID + "\x00" + strconv.FormatUint(uint64(index), 10)
+}
+
+func (m *Manager) Get(sessionID string, indexes ...uint32) (State, error) {
+	var index uint32
+	if len(indexes) > 0 {
+		index = indexes[0]
+	}
+	if index >= MaxTerminals {
+		return State{}, failure("invalid_terminal_attachment")
+	}
+	key := slotKey(sessionID, index)
 	m.mu.Lock()
 	m.expire()
-	if s := m.slots[sessionID]; s != nil && s.current != nil {
+	if s := m.slots[key]; s != nil && s.current != nil {
 		state := m.state(s.current)
 		m.mu.Unlock()
 		return state, nil
 	}
-	if s := m.slots[sessionID]; s != nil && s.last != nil {
+	if s := m.slots[key]; s != nil && s.last != nil {
 		state := s.retiredState()
 		m.mu.Unlock()
 		return state, nil
@@ -189,10 +206,10 @@ func (m *Manager) Get(sessionID string) (State, error) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	s := m.slots[sessionID]
+	s := m.slots[key]
 	if s == nil {
-		s = &slot{}
-		m.slots[sessionID] = s
+		s = &slot{deleting: m.slots[sessionID] != nil && m.slots[sessionID].deleting}
+		m.slots[key] = s
 	}
 	if s.current != nil {
 		return m.state(s.current), nil
@@ -200,7 +217,7 @@ func (m *Manager) Get(sessionID string) (State, error) {
 	if s.last != nil {
 		return s.retiredState(), nil
 	}
-	return State{RuntimeInstanceID: m.id, SessionID: sessionID, SlotRevision: s.revision, State: "empty", Deleting: s.deleting, FirstSeq: 1}, nil
+	return State{RuntimeInstanceID: m.id, SessionID: sessionID, Slot: index, SlotRevision: s.revision, State: "empty", Deleting: s.deleting, FirstSeq: 1}, nil
 }
 
 func (m *Manager) List() List {
@@ -221,7 +238,7 @@ func (m *Manager) Open(request OpenRequest) (State, error) {
 	if request.RuntimeInstanceID != m.id {
 		return State{}, failure("terminal_stale_instance")
 	}
-	if !validUUID(request.TerminalID) || request.ExpectedRevision > MaxSafeInteger {
+	if request.Slot >= MaxTerminals || !validUUID(request.TerminalID) || request.ExpectedRevision > MaxSafeInteger {
 		return State{}, failure("invalid_terminal_attachment")
 	}
 	if !request.Size.Valid() {
@@ -246,11 +263,11 @@ func (m *Manager) Open(request OpenRequest) (State, error) {
 		}
 		return m.state(existing), nil
 	}
-	s := m.slots[request.SessionID]
+	s := m.slots[slotKey(request.SessionID, request.Slot)]
 	if s == nil {
 		s = &slot{}
 	}
-	if s.deleting {
+	if s.deleting || m.slots[request.SessionID] != nil && m.slots[request.SessionID].deleting {
 		return State{}, conflict("session_deleting")
 	}
 	if s.last != nil && s.last.request.TerminalID == request.TerminalID {
@@ -271,7 +288,7 @@ func (m *Manager) Open(request OpenRequest) (State, error) {
 	s.revision++
 	s.last = nil
 	s.current = t
-	m.slots[request.SessionID] = s
+	m.slots[slotKey(request.SessionID, request.Slot)] = s
 	m.active++
 	m.instances[request.TerminalID] = t
 	go m.start(t)

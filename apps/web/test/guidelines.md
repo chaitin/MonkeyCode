@@ -4,6 +4,11 @@
 
 > L2 | 父级: [guidelines.md](../guidelines.md)
 
+- `compaction-status.test.ts`：验证一次上下文压缩只显示一条提示，期间插入消息也不重复。
+- `pairing-qr.test.ts`：验证配对二维码 SVG 的尺寸、缩放属性和内容差异。
+- `updates-unavailable.test.ts`：验证只有无侧载更新通道的平台显示应用商店更新说明。
+- `task-stop-notices.test.ts`：验证用户停止记录按历史区间展示；实时与恢复的消息流不重复提示、不伪造回复。
+
 专家标识回归同时验证无关回调变化不触发布局测量。
 尺寸通知合并到一帧，卸载取消尚未执行的测量。
 
@@ -15,6 +20,16 @@ ui-consistency 的 fields 场景使用真实字段控件。
 - `session-creation-refresh.browser.mjs`：恢复真实历史读取入口和 ACP 消息通知，逐帧核对首条提交解锁与首次回复不重读历史、不重挂滚动区、不插入加载提示、不移动用户气泡；宽窄屏与减少动态效果均覆盖，重连与重开仍读取历史。
 
 - `disclosure-motion.browser.mjs`：真实会话逐帧验证单文件、多文件预览切换、技术详情的连续动画，手动展开后不贴底、标题不漂移、结束时间随内容移动，覆盖宽窄屏、键盘与减少动态效果；记录和截图写临时目录。
+- `terminal-list-preview.html`：运行中终端弹窗的浏览器入口。
+- `terminal-list-preview.tsx`：真实弹窗与内存终端列表，验收结束确认、刷新、空列表与窄窗口；不触及真实进程。
+
+- `file-reader.test.ts`：覆盖文件类型、实际语法 token 文本保真、明暗主题与大文件降级；验证 JSON 字面值保真、写入不伪造基线、跨文件补丁隔离和 Git 差异行号。
+
+- `unified-files-preview.html`：统一文件入口的独立交互稿页面，不进入正式路由。
+- `unified-files-preview.tsx`：复用共享按钮、菜单和图标展开控件；演示目录、对话文件与 Git 改动共用一个工具。目录左上角的图标按钮与范围筛选同行，收起后仍原位展开，保留目录、搜索和右侧文件视图；宽窗默认展开，窄窗默认收起且选文件后关闭抽屉。状态只在页面内保存。
+- `unified-files-data.ts`：文件交互稿的静态样本；覆盖新增、修改、删除及未改动文件，内嵌预览资源，不访问真实工作区。
+- `unified-files-preview.css`：交互稿的深浅色、可收起目录与窄窗抽屉样式；开关贴齐目录左上角，隐藏目录后内容占满宽度且文件标题让开按钮；工具固定顺序，选中名称常显，布局和类名不影响正式应用。
+
 - `workspace-chat-dock.test.ts`：共用四边停靠、指针缩放、高度恢复和抓手居中回归。
 
 工具装配回归由 `design-surface-switch.test.ts` 与 `workspace-layout.test.ts` 覆盖：共用页头、排序与关闭、PPT 实时预览状态、终端显式创建和内容保留。
@@ -65,9 +80,9 @@ ui-consistency 的 fields 场景使用真实字段控件。
 图片模型选择回归见 `design-canvas-image.test.ts`：使用真实画布 store 验证切换图片、输入框卸载重开、跨画布隔离、目录刷新及模型下线后的显式重新选择；提交模型与显示一致，账号重置清空选择。`dropdown-preview.tsx` 的图片输入框提供独立预览画布标识。
 
 - `session-list-sync.test.ts`：验证跨窗口创建、摘要更新、后台运行标记与完成提醒；创建回执不得覆盖已确认状态；列表读取保留专家身份与配置版本，读取期间重放增删改通知时旧版本不覆盖新专家，切回通用可清空身份，并合并并发读取；覆盖账号切换与失败重试。
-- `changes.browser.mjs`：验证真实变更面板四主题及窄窗口的同排范围菜单、键盘选择与关闭、数量更新、普通目录直出文件及真实设计导航角标；截图写临时目录，不连接真实账号。
-- `workbench.test.ts`：验证宿主关闭设计能力后菜单、导航与恢复布局不出现画布，拒绝画布切换时保留其他面板；验证注入五工具导航与独立排序手柄分离，切换替换当前面板且保留键盘排序；验证纯图标工具入口、无额外标题的菜单与显式会话归属、切换会话关闭旧菜单、独立勾选且不显示文件数量、数量不落盘、五个工具独立开关、关闭重开保留内容、顺序及布局保存、账号隔离、键盘排序和缩放；终端恢复不创建，显式打开才创建。
-- `workbench.browser.mjs`：真实浏览器验收普通任务五工具常驻可见、无拖拽光标、切换替换当前工具，以及桌面与窄屏导航；验收对话常驻、28px 工具按钮与 16px 图标位于会话标题旁且无文字、箭头或浮雕外框、预览工具上方不增加会话名或工具标题、四主题与窄屏，以及多面板共存、拖动排序、鼠标/键盘缩放和刷新恢复；截图写临时目录。
+- `changes.browser.mjs`：验证统一文件工作区的四主题、窄面板、目录显隐、预览实例保留、Git 差异与非 Git 范围菜单。使用隔离运行时，截图写临时目录。
+- `workbench.test.ts`：验证四个工具独立开关、单实例交换、草稿保留、尺寸和布局恢复，合并文件选择与旧入口兼容；关闭工具保留内容，只有显式打开终端创建进程。
+- `workbench.browser.mjs`：真实浏览器验收普通任务四工具常驻可见、无拖拽光标、切换替换当前工具，以及桌面与窄屏导航；验收对话常驻、28px 工具按钮与 16px 图标位于会话标题旁且无文字、箭头或浮雕外框、预览工具上方不增加会话名或工具标题、四主题与窄屏，以及多面板共存、导航交换、鼠标/键盘缩放和刷新恢复；截图写临时目录。
 
 - `ui-precision.browser.mjs`：隔离 Electron 的四主题视觉回归；覆盖六档应用缩放和四档模拟设备缩放，检查画布/对话占比、工具条可达、页头居中、图片输入紧凑与展开、长描述保留、冰川蓝画布与外壳分层及小字样式；报告和截图写临时目录，不能代替反馈设备实机验收。
 
@@ -140,7 +155,7 @@ ui-consistency 的 fields 场景使用真实字段控件。
 - `tool-call-preview.html` / `tool-call-preview.tsx` / `tool-call-preview.css`：工具调用展示的独立交互 demo；共享字体、主题与折叠组件。工具条目在所有宽度下保持单行，长名中间省略并保留操作尾部，完整原名用于悬停、详情与复制，不生成翻译或调用别名；详情内的原名也保持单行，可横向滚动。展开优先显示命令与结果，输出区提供一个图标复制入口，来源、耗时、说明与原始参数放进次级「调用详情」。授权前直接展示完整命令和工作目录。支持 `?open=test` 定位展开、`?scene=names` 查看截图中的长工具名、复杂参数、模拟重试/授权/停止及深浅主题和窄屏预览；所有数据与操作仅在页面内，不连接真实账号或执行工具。
 
 - `add-device.test.ts`：覆盖架构切换后的迟到查询隔离与下载目标一致性；验证安装与 ID 接入分步、配置缺失出口和恢复；下载后使用宿主实际文件名对应的命令，版本与代次隔离迟到回应。
-- `terminal-client.test.ts`：明确创建、恢复及重启隔离；旧解析配置不可协商，接管后的迟到拒绝不能确认新输入。
+- `terminal-client.test.ts`：多槽位创建、标签恢复、关闭隔离与旧槽位复用；明确创建、恢复及重启隔离；旧解析配置不可协商，接管后的迟到拒绝不能确认新输入。
 - `terminal-display.test.ts`：真实 xterm 的 Unicode 和自动应答隔离；与 Go VT 共用历史淘汰、补屏、列重排及备用屏幕样例。
 - `terminal-preview.html`：真实终端组件的隔离浏览器入口。
 - `terminal-preview.tsx`：连接实际 ACP 与终端服务，提供隐藏、主题和只读断言状态；样式与产品入口一致加载 emboss.css，Win7 转换的浮雕回退才有变量可求值。
@@ -364,7 +379,7 @@ ui-consistency 的 fields 场景使用真实字段控件。
 - `mermaid-rendering.test.ts`：测试入口；与同名源码能力共同验证。
 - `mermaid.test.ts`：回归场景包括：viewer SVG keeps the entire viewBox and gives markers, labels and styles independent IDs。
 - `message-blocks.test.ts`：相邻思考与工具合并且正文保留时间顺序；所有压缩种类按原位置形成信息块，保留释放量且不改原始记录，错误仍独立成块。
-- `native-viewport.test.ts`：验证遮挡来源、重叠区域、透明度过滤、动画目标筛选与原生视口裁切；覆盖 14px/22px 外层圆角、矩形中间层、内外裁切合并及不贴角时不误裁。
+- `native-viewport.test.ts`：覆盖工具栏下方保留顶部直角，完整贴外框时保留四角；验证文件树抽屉盖住遮罩命中点时仍暂停预览、收起与并排目录不遮挡，以及无 role 的 Tooltip、Toast、重叠区域、透明度过滤、动画目标筛选与原生视口裁切；覆盖 14px/22px 外层圆角、矩形中间层、内外裁切合并及不贴角时不误裁。
 - `native-viewport-diagnostics.test.ts`：验证去重、内容排除、同步与异步失败重试，以及 A → B → A 状态下的迟到失败隔离。
 - `navigation-geometry.test.ts`：验证不同视口下网页高度增长保持首屏位置与宽度、短页面居中、多页面宽度、空/极小视口及节点尺寸不变；回归场景包括：navigation bounds include negative coordinates and rotated images；非幻灯片落到缩放下限时仍总览，单个失控超大节点不把短节点放大到铺满视口。
 - `pending-messages.browser.mjs`：复用真实会话预览，验证四种主题、宽窄窗口的长队列滚动条贴右、操作避让、末尾可达和折叠；截图写临时目录。
@@ -379,7 +394,7 @@ ui-consistency 的 fields 场景使用真实字段控件。
 - `session-controls.browser.mjs`：真实首页与会话在四主题、宽窄窗口中验证统一模型分类、搜索聚焦无内框且尺寸稳定、键盘选择、独立媒体保存、视口边界；命名主题不套 320px 菜单上限，空间足够时没有外层滚动条，深度选中底色与底板、未选项区分；分类页签关联面板，模型与深度共用导航且高亮互不串用，调深度后弹窗保留；延迟保存时模型行节点、明度和弹层位置不变，交互仍禁用；真实帧采样核对选中底板滑动和最终对齐，同一模型刷新档位后重新对齐；真实滚轮可将各分类长列表滚到底，切换分类后滚动归零且弹层位置不变；四主题矮窗包含上下文和只看提示时，列表不覆盖底部设置，整窗滚轮可达底部，压缩与管理不被遮挡；截图写临时目录。
 - `session-controls.test.ts`：验证分组排序、共享所有者与倍率、默认模型图标、键盘选择和思考偏好恢复；入口只放模型名，深度分段聚焦与保存不高亮模型行，调完不关闭；异步保存期间菜单忙碌、不插入只看提示且压缩禁用；上下文用量、进度条、压缩与 80%/用满告警小点，执行中只看态能打开但不能修改；搜不到模型时 ↓ 落到当前深度。
 - `session-controls-preview.html`：模型控件与真实任务页面的浏览器预览入口。
-- `session-controls-preview.ts`：`long-history` 注入 120 轮含表格、长回复和代码块的历史；使用 `?scene=session&idle&sidebar&long-history` 验收输入，去掉 idle 验收运行态；保留中文组合输入、换行、展开、向上滚动与大纲跳转。media-models 注入媒体目录，idle 切换空闲会话，选择只写隔离状态。装配控件、首页、普通和设计会话；工作区目录使用完整空目录协议以验收真实五工具切换；`session-creation` 场景保留同一首条消息，通过预览事件完成创建以核对真实交接布局；devices/device=win、platform、device-name、single-device、device-list-failure、many-devices 与 installer=ready 使用合成的多系统目录、本机开关、别名保存和按所选 x64/arm64 返回的安装包，另支持 sidebar、accent、队列及设置场景。
+- `session-controls-preview.ts`：`long-history` 注入 120 轮含表格、长回复和代码块的历史；使用 `?scene=session&idle&sidebar&long-history` 验收输入，去掉 idle 验收运行态；保留中文组合输入、换行、展开、向上滚动与大纲跳转。media-models 注入媒体目录，idle 切换空闲会话，选择只写隔离状态。装配控件、首页、普通和设计会话；工作区目录使用完整空目录协议以验收真实四工具切换；`session-creation` 场景保留同一首条消息，通过预览事件完成创建以核对真实交接布局；devices/device=win、platform、device-name、single-device、device-list-failure、many-devices 与 installer=ready 使用合成的多系统目录、本机开关、别名保存和按所选 x64/arm64 返回的安装包，另支持 sidebar、accent、队列及设置场景。
 - `search-dialog.test.ts`：验证搜索弹窗的默认最近列表与时间分组、按名字和路径搜会话与项目（归档标记、默认工作区路径不匹配、路径命中显示目录名）、方向键循环与回车/点击打开、输入法回车不打开、无结果与超过 50 个的提示，以及每次打开都是空的搜索框。
 - `session-groups.test.ts`：回归场景包括：pinned sessions lead regardless of project, archived ones trail by archive time, and the rest bucket by recency。
 - `session-navigation.test.ts`：回归场景包括：sidebar navigation commits before the click returns while another session keeps streaming。
@@ -393,7 +408,7 @@ ui-consistency 的 fields 场景使用真实字段控件。
 - `session-create.test.ts`：验证创建回执先于首条提交确认、初始化门禁与失败释放；验证宿主关闭设计能力时普通任务与首条消息可提交；现代版保留媒体、设计 profile 和能力缺失报错。
 - `session-store.test.ts`：验证切换超过缓存容量后返回设计任务，以及未缓存设计任务读取等待、成功及失败均保留已知画布身份，账号重置后不串用同名会话；验证模式失败后重读已确认值且不重发变更；文件摘要在分页和实时变化期间保留，输入入队前占位持续到运行时确认。
 - `session-tasks-ui.test.ts`：回归场景包括：the task list groups running and finished work, opens sub-agent transcripts, stops commands and shows their live output；页头子任务入口在冰川蓝和磨砂灰不套用弹出按钮凸起，悬停铺实色，键盘焦点保留描边；回到最新不套用描边按钮凸起，只留细边和向下淡阴影。
-- `session-ui-state.test.ts`：验证会话独立保存聊天、画布与工作区视图状态。
+- `session-ui-state.test.ts`：验证会话布局、非法偏好过滤及 changes → files 去重迁移；保存文件范围、树显隐和宽度，布局合并后丢弃旧分栏尺寸。
 - `session-views-lru.test.ts`：回归场景包括：opening many sessions keeps the current one plus the most recent few and reloads evicted ones on return。
 - `settings-editors.test.ts`：验证普通团队规则在设置页和会话菜单默认关闭，默认启用筛选仅包含必选与显式启用的规则；源码加载器将内置 WebP 头像作为图片地址处理，不将二进制编译为代码；专家菜单只展示名称与一行简介，固定通用助理在前，再把其余已选专家置前，连接器仍按已选置前；专家与技能通过共享创建向导分流，技能手动编辑、ZIP 和文件夹导入沿用预览与确认链路；更多操作里的 Markdown 排版开关默认勾选，点一下关掉且菜单不收起，并把布尔值交给宿主。回归场景包括：capability skills offer only additional skills and omit expert metadata and native supplied skills；共享弹窗分组标签页不输入关键词即按树列出分组（根组置顶且可共享给全部成员、子组嵌套并按名称排序、上级已共享的下级有标记）、切换标签不重复加载、关键词搜索平铺与清空恢复树，以及旧服务端不支持列出时的提示与重试；技能导入结果将无摘要的 skill_package_rejected 明确提示为未取得具体原因；专家依赖列表的查找框按标识、命令名、slug、显示名和各语言名称/描述过滤，只影响当前列表，无匹配有提示，收起后保留筛选以便直接勾选结果，重新打开保留检索词，清空才恢复全部行；技能与连接器显示名被翻译时括号里补命令名或服务端 slug，未翻译或缺 slug 时不补；专家信息弹窗按本地化描述显示头部，空规则整块隐藏，技能两列卡片、连接器三列无边框图标墙，角色设定限高 480px 并在卡片内滚动；该版式与导入预览共用（导入预览保留逐 slug 的映射下拉）。
 - `sidebar-context-menu.test.ts`：回归场景包括：right-clicking a session or project opens the shared row menu, other spots pass through, and a long press does not also click；鼠标移到另一条对话时，已打开的三个点或右键菜单收起；长标题保留行内滚动结构和减少动态效果约束，不挂载悬停卡。
@@ -418,7 +433,8 @@ ui-consistency 的 fields 场景使用真实字段控件。
 - `storage-section.test.ts`：验证平台、能力与窗口目标共同筛选分区；回归场景包括：存储分区只在 Windows 上列出，展示位置、占用与上次迁移结果，Windows 上的凭据提示不提钥匙串，确认只回传计划 token，默认迁移并保留旧数据、勾选后才删除，选重新开始时不删且说明数据留在哪里，放不下现有数据时只能重新开始，直接使用已有数据时不提供删除，环境变量锁定与浏览器版无入口。远程窗口隐藏存储入口，深链接回到账户，直接渲染也不调用本机接口。
 - `style-card.test.ts`：回归场景包括：a style question from the engine always shows the card, even while the design state is still being fetched。
 - `terminal-clipboard.test.ts`：回归场景包括：macOS copies and pastes with Cmd and leaves everything else to xterm；macOS 的 ⌘K 清屏，其他平台的 Ctrl+K 留给 shell，清屏的菜单标签只在 macOS 有。
-- `terminal-pane.test.ts`：验证浅色容器和字符层同为纯白，切换壁纸后透明并可恢复；实际终端服务、传输和 xterm 验证显示缓存、标题、焦点、剪贴板与 ⌘K 清屏（吃掉按键、不落到全局快捷键）；恢复不启动 shell。隔离 DOM 提供 JSDOM 的真实 MutationObserver，结束后恢复全局对象。
+- `terminal-pane.test.ts`：通过 TerminalSessionPane 验证浅色容器和字符层同为纯白，切换壁纸后透明并可恢复；实际终端服务、传输和 xterm 验证显示缓存、标题、焦点、剪贴板与 ⌘K 清屏（吃掉按键、不落到全局快捷键）；恢复不启动 shell。隔离 DOM 提供 JSDOM 的真实 MutationObserver，结束后恢复全局对象。
+- `terminal-list.test.ts`：列表跳转恢复目标会话面板并选中终端标签；清理失败允许确认重试，清理中避免重复结束。
 - `thinking-preferences.test.ts`：通过共享加载器验证偏好串行保存、配置版本保护与账号切换后的响应隔离。
 - `tool-details.test.ts`：回归命令与结果复制、文件/搜索/编辑专用视图、未知 MCP 完整原始参数及空值类型、结果优先且调用详情默认收起；后台命令审批直接显示完整命令与目录。
 - `tool-output.test.ts`：验证截断输出按需补全、不改投影；合并记录中的父调用只有一个全文加载入口，失败可重试，迟到响应及同一预览的全文长度更新不会串入旧全文。
@@ -431,8 +447,8 @@ ui-consistency 的 fields 场景使用真实字段控件。
 - `transcript.test.ts`：回归场景包括：user message shows selected canvas node once and keeps same-named manual attachments；状态通知的消息用时只补到对应消息、不动其他行，通知里的回复起点留在消息上；文本白板/音频/媒体工程引用在用户消息投影中保留，未知节点类型忽略。覆盖消息、队列与分页合并，保留增量中的设备文件身份；实时错误保留原文并忽略非字符串详情。
 - `updates.test.ts`：验证更新推送优先于迟到查询，以及真实弹窗与设置交互；按宿主策略展示退出或手动安装说明，稍后保留已下载状态，仅点击重启并安装才请求安装。
 - `websocket-stream.test.ts`：回归场景包括：opening resolves once the runtime selects the ACP subprotocol。
-- `workspace-files.test.ts`：验证变更范围只在 Git 项目显示为工具栏内菜单，普通目录不显示来源行或 Git 提示；切换范围更新单一导航数量，空列表、读取失败与刷新、账号隔离仍可用；跨平台文件导航与读取恢复，设计主区统一左侧导航保留文件选择，移除独立返回动作；PPTX交付预览去掉重复文件工具栏但保留真实预览与画布返回，普通工作区PPTX和其他Office文件仍有目录/刷新操作；目标终端按协商开放，恢复不创建，缺能力时不挂载，远程浏览器仍隔离。
-- `workspace-layout.test.ts`：验证普通任务注入五工具导航，切换替换当前工具，终端只在显式选择时创建；远程画布启用入口可见但禁用，并保留本机启用；验证本机设计工作区不展开第三栏、远程设计历史保留右栏；验证关闭宿主控制能力时不挂载控制面板；验证创建中页面已使用正式对话的圆角和边距、交接真实会话不替换外框；验证普通会话始终保留同一圆角容器、面板切换不重挂草稿、抓手只在双栏出现，侧栏未挂载时窗口标题仍跟随账号服务器；侧栏宽度偏好以 `--sidebar-width` 传给 Provider，手柄拖完的宽度存回偏好；退出弹窗用空组件隔离。
+- `workspace-files.test.ts`：覆盖空改动范围恢复全部文件、外部打开文件不隐式筛选、对话新文件自动刷新、空目录打开与远程隔离；验证目录树与读取器共存、调宽提交与取消、按实际宽度键盘调整、收起保留选择和预览、分页定位、Git 与会话范围、差异来源、文件名聚焦显示来源工作区相对路径、工作区外保留完整路径、完整路径复制与成功/失败通知及 file URI、失败刷新、账号与来源隔离；覆盖 PPTX、Office 和远程终端能力。
+- `workspace-layout.test.ts`：验证普通任务注入四工具导航，切换替换当前工具，终端只在显式选择时创建；远程画布启用入口可见但禁用，并保留本机启用；验证本机设计工作区不展开第三栏、远程设计历史保留右栏；验证关闭宿主控制能力时不挂载控制面板；验证创建中页面已使用正式对话的圆角和边距、交接真实会话不替换外框；验证普通会话始终保留同一圆角容器、面板切换不重挂草稿、抓手只在双栏出现，侧栏未挂载时窗口标题仍跟随账号服务器；侧栏宽度偏好以 `--sidebar-width` 传给 Provider，手柄拖完的宽度存回偏好；退出弹窗用空组件隔离。
 
 [helpers/guidelines.md](helpers/guidelines.md) 提供源码加载、DOM 和 ACP/MCP 运行时替身。
 
@@ -453,6 +469,8 @@ ui-consistency 的 fields 场景使用真实字段控件。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 
-统一工作区边界回归：`workspace-chat-dock.test.ts` 验证四边缩放扣除内边距及窗口缩小后的即时按键响应；`native-viewport.test.ts` 验证矩形工作区内工具卡片的圆角及输入框展开、缩放遮罩；`design-surface-switch.test.ts` 验证首次启用设计保留普通工具实例和滚动位置。`workspace-chat-dock.browser.mjs` 另验证真实 CSS 的尺寸上下限、保存值及 220px 停靠栏内的全工作区输入框展开。
+统一工作区边界回归：`workspace-chat-dock.test.ts` 验证拖动启动阈值、取消恢复及四边缩放扣除内边距及窗口缩小后的即时按键响应；`native-viewport.test.ts` 验证矩形工作区内工具卡片的圆角及输入框展开、缩放遮罩；`design-surface-switch.test.ts` 验证首次启用设计保留普通工具实例和滚动位置。`workspace-chat-dock.browser.mjs` 另验证真实 CSS 的尺寸上下限、保存值及 220px 停靠栏内的全工作区输入框展开。
 
 `design-surface-navigation.browser.mjs` 同时验证鼠标移出后所有工具入口仍可见，键盘焦点不触发整组隐藏；选中项名称常显，其他工具名称继续在按钮内展开。
+
+- `unified-files-app-preview.html` / `unified-files-app-preview.tsx`：真实 WorkbenchTools、FilesWorkspace 和 FileViewer 的浏览器验收页；隔离 ACP 运行时，与交互稿共用数据。支持目录调宽与恢复、搜索、范围、差异、深浅主题与窄面板；scene=record 复现工作区外 JSON 写入记录。

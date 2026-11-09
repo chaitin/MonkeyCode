@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖浏览器存储、会话标识和视图尺寸。
- * [OUTPUT]: 提供会话界面、多面板布局状态读写与画布视图偏移换算。
+ * [OUTPUT]: 提供会话界面与布局缓存、文件树宽度约束；旧变更面板合入文件，合并重复面板时丢弃旧网格尺寸。
  * [POS]: 本机界面布局的缓存；会话执行数据由 runtime 保存。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -8,9 +8,11 @@ export type SessionChatSide = 'left' | 'right' | 'top' | 'bottom'
 export type SessionWorkspaceChatSide = SessionChatSide
 export type SessionSurface = 'canvas' | 'browser'
 export type SessionWorkspaceTab = 'browser' | 'terminal' | 'files' | 'changes'
+export type SessionFileScope = 'all' | 'session' | 'git'
 export type SessionBrowserBackend = 'personal' | 'embedded'
 export type WorkbenchTool = SessionWorkspaceTab | 'canvas'
 export type WorkbenchLayout = 'grid' | 'columns' | 'rows'
+export const FILE_TREE_WIDTH = { default: 208, min: 180, max: 480 } as const
 
 export interface SessionCanvasView {
   mode: 'fit' | 'custom'
@@ -32,6 +34,9 @@ export interface SessionUiState {
   canvasView?: SessionCanvasView
   workspaceOpen?: boolean
   workspaceTab?: SessionWorkspaceTab
+  workspaceFileScope?: SessionFileScope
+  workspaceFileTreeOpen?: boolean
+  workspaceFileTreeWidth?: number
   browserBackend?: SessionBrowserBackend
   browserUrl?: string
   workbenchPanels?: WorkbenchTool[]
@@ -65,6 +70,9 @@ export function readSessionUiState(sessionId: string): SessionUiState {
     const height = finite(value.designChatHeight)
     const workspaceWidth = finite(value.workspaceChatWidth)
     const workspaceHeight = finite(value.workspaceChatHeight)
+    const treeWidth = finite(value.workspaceFileTreeWidth)
+    const panels = Array.isArray(value.workbenchPanels) ? [...new Set(value.workbenchPanels.filter(tool => tool === 'canvas' || TABS.has(tool)).map(tool => tool === 'changes' ? 'files' as const : tool))] : undefined
+    const resized = panels && panels.length !== value.workbenchPanels?.length
     return {
       ...(value.designChatSide === 'left' || value.designChatSide === 'right' || value.designChatSide === 'top' || value.designChatSide === 'bottom' ? { designChatSide: value.designChatSide } : {}),
       ...(value.workspaceChatSide === 'left' || value.workspaceChatSide === 'right' || value.workspaceChatSide === 'top' || value.workspaceChatSide === 'bottom' ? { workspaceChatSide: value.workspaceChatSide } : {}),
@@ -76,12 +84,15 @@ export function readSessionUiState(sessionId: string): SessionUiState {
       ...(value.designSurface === 'canvas' || value.designSurface === 'browser' ? { designSurface: value.designSurface } : {}),
       ...(canvas?.mode === 'fit' || canvas?.mode === 'custom' ? { canvasView: { mode: canvas.mode, ...(scale !== undefined && scale > 0 && scale <= 4 ? { scale } : {}), ...(centerX !== undefined ? { centerX } : {}), ...(centerY !== undefined ? { centerY } : {}) } } : {}),
       ...(typeof value.workspaceOpen === 'boolean' ? { workspaceOpen: value.workspaceOpen } : {}),
-      ...(TABS.has(value.workspaceTab as SessionWorkspaceTab) ? { workspaceTab: value.workspaceTab } : {}),
+      ...(TABS.has(value.workspaceTab as SessionWorkspaceTab) ? { workspaceTab: value.workspaceTab === 'changes' ? 'files' : value.workspaceTab } : {}),
+      ...(['all', 'session', 'git'].includes(value.workspaceFileScope ?? '') ? { workspaceFileScope: value.workspaceFileScope } : value.workspaceTab === 'changes' ? { workspaceFileScope: 'git' as const } : {}),
+      ...(typeof value.workspaceFileTreeOpen === 'boolean' ? { workspaceFileTreeOpen: value.workspaceFileTreeOpen } : {}),
+      ...(treeWidth !== undefined && treeWidth >= FILE_TREE_WIDTH.min && treeWidth <= FILE_TREE_WIDTH.max ? { workspaceFileTreeWidth: Math.round(treeWidth) } : {}),
       ...(value.browserBackend === 'personal' || value.browserBackend === 'embedded' ? { browserBackend: value.browserBackend } : {}),
-      ...(Array.isArray(value.workbenchPanels) ? { workbenchPanels: [...new Set(value.workbenchPanels.filter(tool => tool === 'canvas' || TABS.has(tool)))] } : {}),
+      ...(panels ? { workbenchPanels: panels } : {}),
       ...(['grid', 'columns', 'rows'].includes(value.workbenchLayout ?? '') ? { workbenchLayout: value.workbenchLayout } : {}),
-      ...(Array.isArray(value.workbenchColumnSizes) && value.workbenchColumnSizes.length <= 5 && value.workbenchColumnSizes.every(size => typeof size === 'number' && Number.isFinite(size) && size >= 10 && size <= 90) ? { workbenchColumnSizes: value.workbenchColumnSizes } : {}),
-      ...(Array.isArray(value.workbenchRowSizes) && value.workbenchRowSizes.length <= 5 && value.workbenchRowSizes.every(size => typeof size === 'number' && Number.isFinite(size) && size >= 10 && size <= 90) ? { workbenchRowSizes: value.workbenchRowSizes } : {}),
+      ...(!resized && Array.isArray(value.workbenchColumnSizes) && value.workbenchColumnSizes.length <= 5 && value.workbenchColumnSizes.every(size => typeof size === 'number' && Number.isFinite(size) && size >= 10 && size <= 90) ? { workbenchColumnSizes: value.workbenchColumnSizes } : {}),
+      ...(!resized && Array.isArray(value.workbenchRowSizes) && value.workbenchRowSizes.length <= 5 && value.workbenchRowSizes.every(size => typeof size === 'number' && Number.isFinite(size) && size >= 10 && size <= 90) ? { workbenchRowSizes: value.workbenchRowSizes } : {}),
       ...(typeof value.browserUrl === 'string' && /^https?:/i.test(value.browserUrl) ? { browserUrl: value.browserUrl } : {}),
     }
   } catch {

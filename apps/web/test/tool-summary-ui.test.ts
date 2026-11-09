@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 真实工具摘要与会话页，隔离的会话状态、输入框插槽和 DOM。
+ * [INPUT]: 真实工具摘要与会话页，隔离的会话状态、输入框插槽和 DOM；状态替身保留共享布局常量。
  * [OUTPUT]: 使用完整面板状态验证摘要与等待提示、计划的优先级，以及回复活动行存在时的去重与历史回退。
  * [POS]: 会话页与输入框状态插槽的集成回归，不连接运行时。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -9,6 +9,7 @@ import assert from 'node:assert/strict'
 import { createElement, act } from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
+import { FILE_TREE_WIDTH } from '../src/shared/session-ui-state.ts'
 
 // 回复末尾已有活动行时不重复显示输入框摘要；历史区间和等待状态保留回退。
 
@@ -65,7 +66,7 @@ test('the composer keeps plans and waiting states, and only falls back to progre
     '@/entities/account/store': { useAuth: (select: (state: unknown) => unknown) => select({ account: { id: 'account' } }) },
     '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show() {} }) },
     '@/features/workspace/useContextPanel': { useContextPanel: () => ({ visible: true, panels: ['files'], openFile() {}, show() {}, showBrowser() {}, restore() {}, scope: { accountId: '', sessionId: 's' }, view: { navigation: null } }) },
-    '@/shared/session-ui-state': { readSessionUiState: () => ({}), writeSessionUiState() {} },
+    '@/shared/session-ui-state': { FILE_TREE_WIDTH, readSessionUiState: () => ({}), writeSessionUiState() {} },
     '@/shared/prefs/store': { usePrefs: (select: (state: any) => unknown) => select({ designChatSide: 'right', designChatWidth: 420, update() {} }) },
     '@/widgets/capabilities/useSessionSkillCommands': { useSessionSkillCommands: () => [] },
     '@/features/sessions/ConversationComposer': { ConversationComposer: ({ activitySlot }: { activitySlot: React.ReactNode }) => createElement('div', null, activitySlot ?? 'DEFAULT ACTIVITY') },

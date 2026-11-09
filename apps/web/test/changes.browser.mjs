@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 真实变更面板、共享菜单、生产样式与隔离预览运行时。
- * [OUTPUT]: 验证四主题及窄窗口里工具栏内切换范围、数量更新、普通目录不显示来源行或提示；覆盖真实设计导航角标，截图写临时目录。
+ * [INPUT]: 真实统一文件面板、共享菜单、生产样式与隔离预览运行时。
+ * [OUTPUT]: 验证四主题及窄面板中的目录显隐、范围切换、Git 差异与预览实例保留；普通目录隐藏 Git 范围。
  * [POS]: 手动浏览器回归：node apps/web/test/changes.browser.mjs；不连接真实账号。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -25,75 +25,40 @@ try {
   const page = await browser.newPage()
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
-  async function open(theme, git, extra = '') {
-    await page.goto(new URL('/test/ui-consistency-preview.html?scene=changes&theme=' + theme + '&git=' + git + extra, server.resolvedUrls.local[0]).href)
-    await page.locator('.changed-file-row').first().waitFor()
-  }
-  async function checkToolbar() {
-    assert.equal(await page.locator('.workspace-files .workspace-view-modes, .workspace-files .workspace-view-caption, .workspace-files .workspace-pane-notice').count(), 0)
-    assert.ok(await page.locator('.workspace-files:visible .workspace-toolbar').evaluate(node => node.nextElementSibling.classList.contains('workspace-pane-scroll')), '工具栏下直接接文件列表')
-    assert.ok(await page.locator('.workspace-toolbar:visible').evaluate(node => {
-      const bounds = node.getBoundingClientRect()
-      return [...node.querySelectorAll('button')].every(button => {
-        const rect = button.getBoundingClientRect()
-        return rect.left >= bounds.left && rect.right <= bounds.right + 1 && rect.top >= bounds.top && rect.bottom <= bounds.bottom
-      })
-    }), '路径和操作保持同一行且不超出面板')
-  }
   for (const theme of ['light', 'dark', 'century-blue', 'textured-gray']) {
-    for (const width of [727, 320]) {
-      await page.setViewportSize({ width, height: 400 })
-      await open(theme, true)
-      await page.locator('.workspace-tab-count').filter({ hasText: '2' }).waitFor()
-      await checkToolbar()
-      const trigger = page.getByRole('button', { name: '查看范围', exact: true })
-      assert.equal(await trigger.textContent(), '全部改动')
-      assert.equal(await page.locator('.workspace-toolbar-actions .workspace-changes-scope').count(), 1)
-      await trigger.click()
-      assert.equal(await page.getByRole('menuitemradio', { name: '项目未提交的改动', exact: true }).getAttribute('aria-checked'), 'true')
-      await page.screenshot({ path: join(output, theme + '-' + width + '-menu.png'), fullPage: true })
-      await page.getByRole('menuitemradio', { name: '这次对话的改动', exact: true }).click()
-      await page.locator('.workspace-changes-scope[aria-expanded="false"]').waitFor()
-      await page.locator('[data-slot="dropdown-menu-content"]').waitFor({ state: 'detached' })
-      assert.equal(await trigger.textContent(), '对话改动')
-      assert.equal(await page.locator('.workspace-tab-count').textContent(), '1')
-      assert.equal(await page.locator('.changed-file-row').count(), 1)
-      await checkToolbar()
-      await page.screenshot({ path: join(output, theme + '-' + width + '-conversation.png'), fullPage: true })
-      await trigger.focus()
-      await page.keyboard.press('ArrowDown')
-      await page.getByRole('menuitemradio', { name: '项目未提交的改动', exact: true }).focus()
-      await page.keyboard.press('Enter')
-      await page.locator('.workspace-changes-scope[aria-expanded="false"]').waitFor()
-      assert.equal(await page.locator('.workspace-tab-count').textContent(), '2')
-      await page.evaluate(() => localStorage.clear())
-      await open(theme, false)
-      assert.equal(await page.locator('.workspace-changes-scope').count(), 0)
-      assert.equal(await page.locator('.workspace-tab-count').textContent(), '1')
-      await checkToolbar()
-      await page.screenshot({ path: join(output, theme + '-' + width + '-folder.png'), fullPage: true })
-      await page.evaluate(() => localStorage.clear())
+    for (const width of [1100, 390]) {
+      await page.setViewportSize({ width, height: 844 })
+      await page.goto(new URL('/test/unified-files-app-preview.html?theme=' + theme, server.resolvedUrls.local[0]).href)
+      await page.locator('.file-panel-body iframe').waitFor()
+      if (width < 600) await page.getByRole('button', { name: '展开目录树', exact: true }).click()
+      const preview = page.locator('.file-panel-body iframe')
+      await preview.evaluate(node => { node.dataset.retained = 'yes' })
+      const toggle = page.locator('.files-tree-toggle')
+      const before = await toggle.boundingBox()
+      await page.getByRole('button', { name: '收起目录树', exact: true }).first().click()
+      await page.locator('[data-tree-open="false"]').waitFor()
+      assert.equal(await preview.getAttribute('data-retained'), 'yes')
+      const after = await toggle.boundingBox()
+      assert.equal(after.x, before.x)
+      assert.equal(after.y, before.y)
+      await page.getByRole('button', { name: '展开目录树', exact: true }).click()
+      await page.getByRole('button', { name: '文件范围', exact: true }).click()
+      assert.equal(await page.getByRole('menuitemradio').count(), 3)
+      await page.getByRole('menuitemradio', { name: '项目未提交改动', exact: true }).click()
+      await page.getByRole('treeitem', { name: 'old-draft.md', exact: true }).click()
+      await page.locator('.workspace-diff').waitFor()
+      assert.ok((await page.locator('.files-diff-basis').textContent()).includes('Git HEAD'))
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+      await page.screenshot({ path: join(output, theme + '-' + width + '-diff.png'), fullPage: true })
+      await page.goto(new URL('/test/unified-files-app-preview.html?git=false&theme=' + theme, server.resolvedUrls.local[0]).href)
+      await page.locator('.file-panel-body iframe').waitFor()
+      if (width < 600) await page.getByRole('button', { name: '展开目录树', exact: true }).click()
+      await page.getByRole('button', { name: '文件范围', exact: true }).click()
+      assert.equal(await page.getByRole('menuitemradio').count(), 2)
+      await page.getByRole('menuitemradio', { name: '本次对话', exact: true }).click()
+      assert.equal(await page.locator('.workspace-change-badge, .workspace-tab-count').count(), 0)
     }
-    await page.setViewportSize({ width: 727, height: 400 })
-    await open(theme, true, '&layout=design')
-    await page.locator('.design-surface-button .workspace-change-badge').filter({ hasText: '2' }).waitFor()
-    await page.getByRole('button', { name: '查看范围', exact: true }).click()
-    await page.getByRole('menuitemradio', { name: '这次对话的改动', exact: true }).click()
-    await page.locator('.design-surface-button .workspace-change-badge').filter({ hasText: '1' }).waitFor()
-    await page.locator('[data-slot="dropdown-menu-content"]').waitFor({ state: 'detached' })
-    await checkToolbar()
-    await page.locator('.session-workspace-tools').screenshot({ path: join(output, theme + '-design.png') })
-    await page.evaluate(() => localStorage.clear())
-    await open(theme, false, '&layout=design')
-    await page.locator('.design-surface-button .workspace-change-badge').filter({ hasText: '1' }).waitFor()
-    assert.equal(await page.locator('.workspace-changes-scope').count(), 0)
-    await checkToolbar()
-    await page.locator('.session-workspace-tools').screenshot({ path: join(output, theme + '-design-folder.png') })
-    await page.evaluate(() => localStorage.clear())
   }
-  await page.goto(new URL('/test/ui-consistency-preview.html?scene=changes&git=false&empty=true', server.resolvedUrls.local[0]).href)
-  await page.locator('.workspace-files .file-panel-empty').waitFor()
-  assert.equal(await page.locator('.workspace-changes-scope, .workspace-tab-count').count(), 0)
   assert.deepEqual(errors, [])
   console.log(JSON.stringify({ ok: true, output }))
 } finally {

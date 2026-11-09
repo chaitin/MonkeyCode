@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 ExpandableIconButton 的按钮和文字结构及共享主题变量。
+ * [OUTPUT]: 图标名称在悬浮或键盘焦点时展开，减少动态效果时关闭过渡。
+ * [POS]: 共享按钮的基础样式；工作区可按选中状态与面板宽度保持文字展开。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 /* 收起时文字宽度为 0，按钮保持图标尺寸；悬浮或键盘焦点才把这一格撑开。 */
 .expandable-icon-button {
   box-sizing: border-box;

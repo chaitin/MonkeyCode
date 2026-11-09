@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 接收账号、会话、标签和视图边界；不依赖具体宿主实现。
- * [OUTPUT]: 导出浏览器跨进程页面恢复、普通页签标记、一次性选中及关闭通知、导航消费记录、HTML/Office 预览及视口诊断；HTML 缓存截图要求可见预览，后台导出使用独立渲染。
+ * [OUTPUT]: 导出浏览器跨进程页面恢复、普通页签标记、一次性选中及关闭通知、导航消费记录、HTML/Office 预览及视口诊断与顶部直角裁切标记；HTML 缓存截图要求可见预览，后台导出使用独立渲染。
  * [POS]: host-bridge 的工作区协议；前端与 preload 共用，原生资源由桌面宿主持有。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -41,6 +41,8 @@ export interface BrowserBounds {
   height: number
   /** 视图贴着圆角面板时，用同一半径裁切原生层。原生视图不吃 CSS overflow。 */
   radius?: number
+  /** 顶边位于工具栏下方时保持直角，仅裁切底部外框圆角。 */
+  squareTop?: boolean
 }
 export type NativeViewportSurface = 'browser' | 'html' | 'office'
 export type NativeViewportVisibility = 'visible' | 'obscured' | 'hidden' | 'released'

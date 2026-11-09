@@ -1,11 +1,12 @@
 /**
  * [INPUT]: 依赖 ACP、目标能力、端点供给、统一错误解包与界面显示器。
- * [OUTPUT]: 提供明确创建、按实例隔离的恢复、活动列表与有限显示缓存。
+ * [OUTPUT]: 提供会话内槽位和标签入口、明确创建、按实例隔离的恢复与有限显示缓存。
  * [POS]: 终端业务服务；组件挂载只查询，用户动作才创建或结束进程。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { ClientContext } from '@agentclientprotocol/sdk'
 import { DEVICE_UUID_PATTERN, ErrorCode, deviceKey, errorCode, isTerminalOpen, isTerminalState, parseTerminalCapabilities, parseTerminalList, type RuntimeEndpoint, type TerminalCapabilities, type TerminalIdentity, type TerminalList, type TerminalOpen, type TerminalServerFrame, type TerminalSize, type TerminalState } from '@monkeyai/protocol'
+import { TerminalWorkspace } from './workspace.ts'
 import { TerminalConnection } from './connection.ts'
 import { errorMessage } from '../../shared/errors.ts'
 
@@ -27,7 +28,7 @@ export interface TerminalViewState {
 }
 interface Binding { agent: ClientContext; endpoint: RuntimeEndpoint; support: TerminalCapabilities }
 interface Saved { runtimeInstanceId?: string; terminalId?: string; viewId: string; viewGeneration: number; pending?: TerminalOpen; inputUnconfirmed?: boolean }
-export interface TerminalScope { accountId: string; sessionId: string }
+export interface TerminalScope { accountId: string; sessionId: string; slot?: number }
 
 const uuidPattern = new RegExp(DEVICE_UUID_PATTERN)
 const validID = (value: unknown): value is string => typeof value === 'string' && value === value.toLowerCase() && uuidPattern.test(value)
@@ -38,7 +39,7 @@ function savedView(value: unknown, scope: TerminalScope): Saved | null {
   const hasIdentity = data.runtimeInstanceId !== undefined || data.terminalId !== undefined
   if (hasIdentity && (!validID(data.runtimeInstanceId) || !validID(data.terminalId))) return null
   if (data.inputUnconfirmed !== undefined && typeof data.inputUnconfirmed !== 'boolean') return null
-  if (data.pending !== undefined && (!isTerminalOpen(data.pending) || data.pending.sessionId !== scope.sessionId || data.pending.runtimeInstanceId !== data.runtimeInstanceId || data.pending.terminalId !== data.terminalId)) return null
+  if (data.pending !== undefined && (!isTerminalOpen(data.pending) || data.pending.sessionId !== scope.sessionId || (data.pending.slot ?? 0) !== (scope.slot ?? 0) || data.pending.runtimeInstanceId !== data.runtimeInstanceId || data.pending.terminalId !== data.terminalId)) return null
   return { viewId: data.viewId, viewGeneration: data.viewGeneration,
     ...(hasIdentity ? { runtimeInstanceId: data.runtimeInstanceId as string, terminalId: data.terminalId as string } : {}),
     ...(data.pending !== undefined ? { pending: data.pending as TerminalOpen } : {}), ...(data.inputUnconfirmed === true ? { inputUnconfirmed: true } : {}) }
@@ -49,6 +50,7 @@ export class TerminalClient {
   binding: Binding | null = null
   private support: TerminalCapabilities | null = null
   private readonly listeners = new Set<() => void>()
+  private readonly workspaces = new Map<string, TerminalWorkspace>()
   private readonly entries = new Map<string, TerminalSession>()
   constructor(getEndpoint: (rejectedToken?: string) => Promise<RuntimeEndpoint | null>) { this.getEndpoint = getEndpoint }
   readonly subscribe = (listener: () => void): (() => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener) } }
@@ -59,6 +61,7 @@ export class TerminalClient {
     if (endpoint && this.support) this.binding = { agent, endpoint, support: this.support }
     else this.support = null
     for (const entry of this.entries.values()) entry.rebind()
+    for (const workspace of this.workspaces.values()) workspace.rebind()
     for (const listener of this.listeners) listener()
   }
   detach(): void {
@@ -67,10 +70,16 @@ export class TerminalClient {
     for (const listener of this.listeners) listener()
   }
   session(scope: TerminalScope): TerminalSession {
-    const key = JSON.stringify([scope.accountId, scope.sessionId])
+    const key = JSON.stringify([scope.accountId, scope.sessionId, scope.slot ?? 0])
     let entry = this.entries.get(key)
     if (!entry) { entry = new TerminalSession(this, scope); this.entries.set(key, entry) }
     return entry
+  }
+  workspace(scope: TerminalScope): TerminalWorkspace {
+    const key = JSON.stringify([scope.accountId, scope.sessionId])
+    let workspace = this.workspaces.get(key)
+    if (!workspace) { workspace = new TerminalWorkspace(this, scope); this.workspaces.set(key, workspace) }
+    return workspace
   }
   async list(): Promise<TerminalList> {
     const binding = this.requireBinding()
@@ -130,7 +139,7 @@ export class TerminalSession {
 
   private storageKey(): string {
     const endpoint = this.client.binding?.endpoint
-    return 'monkeyai.terminal.' + JSON.stringify([endpoint?.target ? deviceKey(endpoint.target) : 'local', this.scope.accountId, this.scope.sessionId])
+    return 'monkeyai.terminal.' + JSON.stringify([endpoint?.target ? deviceKey(endpoint.target) : 'local', this.scope.accountId, this.scope.sessionId, ...(this.scope.slot ? [this.scope.slot] : [])])
   }
   private loadSaved(): void {
     const key = this.storageKey()
@@ -188,8 +197,8 @@ export class TerminalSession {
   async refresh(): Promise<TerminalState> {
     const binding = this.client.requireBinding()
     this.loadSaved()
-    const value: unknown = await binding.agent.request('_monkeyai/terminal/get', { sessionId: this.scope.sessionId })
-    if (this.client.binding !== binding || !isTerminalState(value) || value.sessionId !== this.scope.sessionId || value.runtimeInstanceId !== binding.support.runtimeInstanceId) throw new Error(ErrorCode.terminalStaleInstance)
+    const value: unknown = await binding.agent.request('_monkeyai/terminal/get', { sessionId: this.scope.sessionId, ...(this.scope.slot ? { slot: this.scope.slot } : {}) })
+    if (this.client.binding !== binding || !isTerminalState(value) || value.sessionId !== this.scope.sessionId || (value.slot ?? 0) !== (this.scope.slot ?? 0) || value.runtimeInstanceId !== binding.support.runtimeInstanceId) throw new Error(ErrorCode.terminalStaleInstance)
     const previous = this.state.info
     if (previous?.runtimeInstanceId === value.runtimeInstanceId && previous.slotRevision > value.slotRevision) return previous
     this.update({ info: value }); return value
@@ -218,6 +227,7 @@ export class TerminalSession {
   private async createTerminal(size: TerminalSize): Promise<void> {
     this.update({ phase: 'loading', error: null, activeLimitReached: false })
     const binding = this.client.requireBinding()
+    if (this.scope.slot && !binding.support.multiplePerSession) throw new Error(ErrorCode.terminalUnavailable)
     const info = await this.refresh()
     if (this.client.binding !== binding) return
     this.update({ stale: false })
@@ -225,7 +235,7 @@ export class TerminalSession {
     if (info.deleting) throw new Error(ErrorCode.terminalConflict)
     const pending = this.saved.pending
     const request: TerminalOpen = pending && pending.runtimeInstanceId === info.runtimeInstanceId && pending.expectedRevision === info.slotRevision
-      ? pending : { sessionId: this.scope.sessionId, runtimeInstanceId: info.runtimeInstanceId, terminalId: crypto.randomUUID(), expectedRevision: info.slotRevision, ...size }
+      ? pending : { sessionId: this.scope.sessionId, runtimeInstanceId: info.runtimeInstanceId, terminalId: crypto.randomUUID(), expectedRevision: info.slotRevision, ...(this.scope.slot ? { slot: this.scope.slot } : {}), ...size }
     this.bindIdentity(request.runtimeInstanceId, request.terminalId)
     this.saved.pending = request
     this.save()
@@ -347,5 +357,9 @@ export class TerminalSession {
   input(data: Uint8Array): void { if (!this.state.controlling) return; try { this.connection?.write(data) } catch (error) { this.update({ error: errorCode(error) ?? ErrorCode.terminalLimitReached }) } }
   resize(size: TerminalSize): void { if (this.state.controlling) this.connection?.resize(size) }
   claim(): void { this.connection?.claim() }
+  async settleCreation(): Promise<void> {
+    if (this.intent) await this.intent.catch(() => {})
+    if (this.creation) await this.creation.catch(() => {})
+  }
   async end(): Promise<void> { const info = this.state.info; if (info?.terminalId) await this.client.end({ sessionId: this.scope.sessionId, runtimeInstanceId: info.runtimeInstanceId, terminalId: info.terminalId }) }
 }

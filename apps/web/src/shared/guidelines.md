@@ -7,6 +7,10 @@
 
 成员清单：
 
+- `file-type.ts`：按文件名和扩展名集中判定图标类别与语法语言，未知文件保留普通类型。
+- `FileTypeIcon.tsx`：目录树与会话改动列表共用类型图标，沿用 Hugeicons，不增加图标依赖。
+- `scroll-activity.ts`：为滚动元素登记被动监听，停止滚动 600ms 后清除活动标记，卸载清理计时器。
+
 - `ui/PickerSearchInput.tsx`：模型、能力菜单与设计资源选择器共用的搜索框；透传输入属性，containerClassName 指定外壳位置，检索与键盘导航由调用方控制。
 - `ui/picker-search-input.css`：搜索外壳固定 28px 高、8px 圆角；内层 Input 不重复绘制边框和底色，主题层统一覆盖外壳。
 
@@ -36,9 +40,9 @@
 - `ui/GeneratedVideoControls.tsx` 与 `ui/message-video.css`：对话与文件视频共用的播放菜单和展示样式，外框按同一视频比例同时约束 520px 宽和 420px 高，避免竖屏/方形画面缩小后留下宽外框；元数据加载后用真实比例同步纠正。保留下载、音量、倍速与画中画；来源读取和下载由调用方负责。
 - `ui/prompt-keys.ts`：画布里图片、视频生成输入框和图片处理提示框共用的回车规则：Enter 提交所在表单，Shift+Enter 换行，Windows（含浏览器）上 Ctrl+Enter 也换行，和对话输入框一致；输入法候选中的回车不算。
 - `ui/activity.css`：运行指示样式——进行中节点 running-node、活动行的九宫格 activity-glyph（4px 圆点、1px 间隔、整组 14px，3×3 外圈绕亮，正中心不参与）与文字扫光 activity-shine（色调可用变量换）；关闭动效时都退回静态。由 app/providers 全局引入。
-- `session-ui-state.ts`：共用 workspaceChatSide/Width/Height 保存四边停靠和尺寸；SessionWorkspace 使用账号与会话组合键，旧 designChat 字段保留迁移读取；按会话保存本机布局，含设计对话栏四边停靠、宽度和高度；媒体模型等执行配置由 runtime 的会话投影提供，不再从布局缓存回显。
+- `session-ui-state.ts`：旧变更面板迁入文件并去重，丢弃不再匹配的网格尺寸；缓存文件范围、树显隐和宽度，输出统一的目录宽度约束。共用 workspaceChatSide/Width/Height 保存四边停靠和尺寸；SessionWorkspace 使用账号与会话组合键，旧 designChat 字段保留迁移读取；按会话保存本机布局，含设计对话栏四边停靠、宽度和高度；媒体模型等执行配置由 runtime 的会话投影提供，不再从布局缓存回显。
 - `workspace-image-drag.ts`：工作区图片拖动到消息输入区的元数据约定。
-- `workspace-path.ts`：跨平台工作区路径和 file URI 的显示与解析。
+- `workspace-path.ts`：跨平台工作区路径和 file URI 的显示与解析；复制完整路径时解码 URI、保留 UNC 主机，没有来源目录时不虚构根路径。
 - `workspace-reference.ts`：聊天与工作区共用的打开回调，携带来源会话、设备引用、文件类型和代码位置。
 
 子模块：

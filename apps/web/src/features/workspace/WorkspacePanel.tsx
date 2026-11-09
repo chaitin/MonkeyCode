@@ -4,28 +4,26 @@
  * [POS]: workspace 组合入口；终端按目标能力开放，只有用户切入页签产生创建意图。鸿蒙不提供应用内浏览器。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useSyncExternalStore, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { BrowserIcon, CloudIcon, ComputerTerminal01Icon, Folder01Icon, GitCompareIcon, Globe02Icon, SidebarRight01Icon } from '@hugeicons/core-free-icons'
+import { BrowserIcon, CloudIcon, ComputerTerminal01Icon, Folder01Icon, Globe02Icon, SidebarRight01Icon } from '@hugeicons/core-free-icons'
 import type { SessionFileChange } from '@monkeyai/protocol'
 import { Button } from '@monkeyai/ui/components/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@monkeyai/ui/components/tabs'
 import { useContextPanel } from '@/features/workspace/useContextPanel'
 import { host, windowTarget } from '@/services/host'
+import { notifyError } from '@/shared/notify-error'
 import { clientTerminals } from '@/services/terminal/index.ts'
 import { BrowserPane } from './BrowserPane'
 import { TerminalPane } from './TerminalPane'
-import { FilesPane } from './FilesPane'
-import { ChangesPane } from './ChangesPane'
-import { FileViewer } from './FileViewer'
+import { FilesWorkspace } from './FilesWorkspace'
 import { WorkspaceViewModes } from './WorkspaceToolbar'
-import type { FileSelection, WorkspaceTab } from './store'
+import type { WorkspaceTab } from './store'
 import { useEmbeddedBrowserHolder } from './embedded-browser-lease'
 import './workspace.css'
 
 const TABS = [
-  { id: 'changes', icon: GitCompareIcon },
   { id: 'files', icon: Folder01Icon },
   { id: 'terminal', icon: ComputerTerminal01Icon },
 ] as const
@@ -42,17 +40,13 @@ export function WorkspacePanel({ cwd, files = NO_FILES, browserControl, navigati
 function WorkspaceBody({ panel, cwd, files, browserControl, navigation, navigationOnly = false, fixedTab, active }: { panel: ReturnType<typeof useContextPanel>; cwd: string; files: SessionFileChange[]; browserControl?: ReactNode; navigation?: ReactNode; navigationOnly?: boolean; fixedTab?: WorkspaceTab; active: boolean }) {
   const { t } = useTranslation()
   const { scope } = panel
-  const view = fixedTab ? { ...panel.view, tab: fixedTab } : panel.view
+  const view = { ...panel.view, tab: (fixedTab ?? panel.view.tab) === 'changes' ? 'files' : fixedTab ?? panel.view.tab }
   const terminalSupport = useSyncExternalStore(clientTerminals.subscribe, clientTerminals.snapshot)
   const remote = windowTarget()?.transport === 'relay'
   const unavailable = t('errors.codes.remote_host_unsupported')
   const canvasOwnsBrowser = useEmbeddedBrowserHolder() === `canvas:${scope.sessionId}`
   const embeddedBrowser = host.platform !== 'ohos'
-  const [changeCount, setChangeCount] = useState<number | null>(null)
   const browserBackend = embeddedBrowser && browserControl ? view.browserBackend : browserControl ? 'personal' : 'embedded'
-  const changesSource = view.changesSource ?? (view.changes?.source === 'session' ? 'session' : 'git')
-  const count = changesSource === 'session' ? files.length : changeCount
-  const selectionKey = (value: FileSelection) => JSON.stringify([scope, value.origin, value.source, value.path, value.toolCallId, value.messageId])
   const showBrowserModes = Boolean(browserControl && !navigationOnly)
   const showBrowser = (backend: string) => panel.showBrowser(backend as 'personal' | 'embedded')
   // 设计主展示区把模式切换塞在地址栏一行，用紧凑的切换
@@ -86,17 +80,16 @@ function WorkspaceBody({ panel, cwd, files, browserControl, navigation, navigati
   const modeHeader = (browserModeTabs || collapseButton) && <div className="workspace-header browser-workspace-mode-row">{browserModeTabs}{collapseButton}</div>
   return (
     <aside className="workspace-panel" aria-label={t('workspace.title')}>
-      <Tabs value={view.tab} onValueChange={(tab) => { panel.show(tab as WorkspaceTab); if (tab === 'terminal') { const entry = clientTerminals.session(scope); void entry.firstOpen().catch(error => entry.report(error)) } }} className="workspace-tabs">
+      <Tabs value={view.tab} onValueChange={(tab) => { panel.show(tab as WorkspaceTab); if (tab === 'terminal') { const entry = clientTerminals.workspace(scope); void entry.firstOpen().catch(error => notifyError(error)) } }} className="workspace-tabs">
         {!fixedTab && (view.tab !== 'browser' || remote || navigation && (browserBackend !== 'embedded' || canvasOwnsBrowser)) && <div className={`workspace-header${navigation ? ' design-surface-header' : ''}`}>
           {navigation ?? <TabsList className="workspace-tab-list" aria-label={t('workspace.title')}>
             {TABS.map((tab) => (
               <TabsTrigger key={tab.id} value={tab.id} className="workspace-tab"
                 disabled={tab.id === 'terminal' && !terminalSupport}
                 title={tab.id === 'terminal' && !terminalSupport ? t('errors.codes.terminal_unavailable') : t('workspace.tabs.' + tab.id)}
-                aria-label={t('workspace.tabs.' + tab.id) + (tab.id === 'changes' && count ? ', ' + t('files.changed', { count }) : '')}>
+                aria-label={t('workspace.tabs.' + tab.id)}>
                 <HugeiconsIcon icon={tab.icon} size={15} />
                 <span className="workspace-tab-label">{t('workspace.tabs.' + tab.id)}</span>
-                {tab.id === 'changes' && count !== null && count > 0 && <span className="workspace-tab-count" aria-hidden="true">{count > 999 ? '999+' : count}</span>}
               </TabsTrigger>
             ))}
           </TabsList>}
@@ -126,21 +119,8 @@ function WorkspaceBody({ panel, cwd, files, browserControl, navigation, navigati
         {(!fixedTab || fixedTab === 'terminal') && <TabsContent value="terminal" keepMounted className="workspace-tab-body">
           {terminalSupport ? <TerminalPane scope={scope} active={active && view.tab === 'terminal'} /> : <p role="status" className="p-4 text-sm text-muted-foreground">{t('errors.codes.terminal_unavailable')}</p>}
         </TabsContent>}
-        {(!fixedTab || fixedTab === 'files') && <TabsContent value="files" keepMounted className="workspace-tab-body">
-          <div className="workspace-pane-page" hidden={Boolean(view.files)}>
-            <FilesPane scope={scope} cwd={cwd} directory={view.directory ?? ''} origin={view.directoryOrigin} active={active && view.tab === 'files' && !view.files} />
-          </div>
-          {view.files && (
-            <FileViewer key={selectionKey(view.files)} scope={scope} file={view.files} cwd={cwd} active={active && view.tab === 'files'} hideToolbar={Boolean(navigation && navigationOnly && view.files.mode === 'preview' && /\.pptx$/i.test(view.files.path))} />
-          )}
-        </TabsContent>}
-        {(!fixedTab || fixedTab === 'changes') && <TabsContent value="changes" keepMounted className="workspace-tab-body">
-          <div className="workspace-pane-page" hidden={Boolean(view.changes)}>
-            <ChangesPane scope={scope} cwd={cwd} files={files} source={changesSource} active={active && view.tab === 'changes' && !view.changes} onCountChange={setChangeCount} />
-          </div>
-          {view.changes && (
-            <FileViewer key={selectionKey(view.changes)} scope={scope} file={view.changes} cwd={cwd} active={active && view.tab === 'changes'} />
-          )}
+        {(!fixedTab || fixedTab === 'files' || fixedTab === 'changes') && <TabsContent value="files" keepMounted className="workspace-tab-body">
+          <FilesWorkspace scope={scope} cwd={cwd} files={files} view={view} active={active && view.tab === 'files'} />
         </TabsContent>}
       </Tabs>
     </aside>

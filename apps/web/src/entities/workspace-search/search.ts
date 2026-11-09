@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 ACP 工作区搜索协议及可取消请求。
+ * [OUTPUT]: 按会话或目录搜索文件；不缓存结果、不修改工作区选择。
+ * [POS]: 输入框文件引用与文件目录树共用的搜索入口。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import type { WorkspaceSearchRequest, WorkspaceSearchResult } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { connect } from '@/services/acp'

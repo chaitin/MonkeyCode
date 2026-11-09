@@ -94,6 +94,7 @@ test('remote image actions reach the native handlers through the real preload', 
     { channel: 'edit:copyImage', args: [100, 200] },
   ])
   await assert.rejects(host.revealInFolder('C:\\remote\\result.png'), /remote_host_unsupported/)
+  await assert.rejects(host.openDirectory('C:\\remote'), /remote_host_unsupported/)
   await assert.rejects(host.remoteAccess.setEnabled(false), /remote_host_unsupported/)
   assert.equal(calls.length, 3, 'image actions do not enable unrelated host operations')
 })

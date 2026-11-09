@@ -87,7 +87,7 @@ func (m *Manager) expire() {
 }
 
 func (m *Manager) retire(t *instance) {
-	if s := m.slots[t.session.ID]; s.current == t {
+	if s := m.slots[slotKey(t.session.ID, t.request.Slot)]; s.current == t {
 		s.last = &retired{request: t.request, state: m.state(t)}
 		s.last.state.FirstSeq = t.sequence + 1
 		s.current = nil

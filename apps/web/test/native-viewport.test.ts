@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 node:test、JSDOM 与 native-viewport 的遮挡和边界判断。
- * [OUTPUT]: 验证弹窗、Toast 和登录导入气泡的遮挡来源、动画目标筛选、透明节点过滤、嵌套面板及独立工具卡片的圆角裁切。
+ * [OUTPUT]: 验证无 role 悬浮提示、压住遮罩中心的文件树抽屉与调宽遮罩、弹窗、Toast 和登录导入气泡的遮挡来源、动画目标筛选、透明节点过滤、嵌套面板及独立工具卡片的圆角裁切。
  * [POS]: web/test 中的原生预览几何回归；组件生命周期由 session-results.test.ts 验证。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -57,7 +57,7 @@ test('overlay detection checks geometry, stacking, transparent blockers, and anc
   hits = [backdrop, viewport]
   assert.equal(nativeViewportObscured(viewport), true, 'a full-window backdrop covers the preview even if its dialog is elsewhere')
   backdrop.removeAttribute('data-slot')
-  for (const className of ['composer-scrim', 'workspace-chat-resize-shield']) {
+  for (const className of ['composer-scrim', 'workspace-chat-resize-shield', 'files-tree-scrim', 'files-tree-resize-shield']) {
     backdrop.className = className
     assert.equal(nativeViewportObscured(viewport), true, `${className} 盖住原生预览时让出绘制与指针命中`)
   }
@@ -120,20 +120,53 @@ test('overlay detection checks geometry, stacking, transparent blockers, and anc
   assert.equal(nativeViewportObscured(viewport), false, 'an invisible sidebar does not obscure the preview')
 })
 
-test('Sonner toast without a dialog role yields the native preview only while visibly overlapping', t => {
-  const dom = new JSDOM('<!doctype html><body><div id="viewport"></div><ol data-sonner-toaster><li data-sonner-toast data-mounted="true"><span>提示</span></li></ol></body>')
+test('file tree drawer obscures the native preview when it covers the scrim hit-test point', t => {
+  const dom = new JSDOM('<!doctype html><body><div class="files-workspace" data-narrow="true"><button class="files-tree-scrim"></button><aside class="files-tree"><button id="row">index.html</button></aside><section><div id="viewport"></div></section></div></body>')
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'getComputedStyle')
+  Object.defineProperty(globalThis, 'getComputedStyle', { configurable: true, value: dom.window.getComputedStyle.bind(dom.window) })
+  t.after(() => { if (previous) Object.defineProperty(globalThis, 'getComputedStyle', previous); else Reflect.deleteProperty(globalThis, 'getComputedStyle'); dom.window.close() })
+  const document = dom.window.document
+  const workspace = document.querySelector('.files-workspace') as HTMLElement
+  const tree = document.querySelector('.files-tree') as HTMLElement
+  const scrim = document.querySelector('.files-tree-scrim') as HTMLElement
+  const row = document.querySelector('#row') as HTMLElement
+  const viewport = document.querySelector('#viewport') as HTMLElement
+  let width = 580
+  viewport.getBoundingClientRect = () => new dom.window.DOMRect(0, 48, width, 600)
+  scrim.getClientRects = () => (scrim.hidden ? [] : [new dom.window.DOMRect(0, 0, width, 648)]) as unknown as DOMRectList
+  tree.getClientRects = () => (tree.hidden ? [] : [new dom.window.DOMRect(0, 0, 260, 648)]) as unknown as DOMRectList
+  document.elementsFromPoint = (x: number) => !tree.hidden && x < 260 ? [row, tree, scrim, viewport] : scrim.hidden ? [viewport] : [scrim, viewport]
+  assert.equal(nativeViewportObstruction(viewport)?.element, scrim, '抽屉未覆盖预览中心时可命中遮罩')
+  width = 380
+  const obstruction = nativeViewportObstruction(viewport)
+  assert.equal(obstruction?.element, tree, '抽屉压住遮罩命中点时仍识别文件树本身')
+  assert.equal(obstruction?.reason, 'hit-test')
+  assert.deepEqual(obstruction?.overlap, { x: 0, y: 48, width: 260, height: 600 })
+  assert.equal(nativeViewportMotionTarget(tree, viewport), true)
+  tree.hidden = true
+  scrim.hidden = true
+  assert.equal(nativeViewportObscured(viewport), false, '收起目录后恢复原生预览')
+  tree.hidden = false
+  workspace.dataset.narrow = 'false'
+  viewport.getBoundingClientRect = () => new dom.window.DOMRect(260, 48, 740, 600)
+  assert.equal(nativeViewportObscured(viewport), false, '宽面板的并排目录不暂停预览')
+  assert.equal(nativeViewportMotionTarget(tree, viewport), false)
+})
+
+for (const [name, attribute] of [['Sonner toast', 'data-sonner-toast'], ['Base UI tooltip', 'data-slot="tooltip-content"']] as const) test(`${name} without an ARIA role yields the native preview only while visibly overlapping`, t => {
+  const dom = new JSDOM(`<!doctype html><body><div id="viewport"></div><div id="portal"><div ${attribute} data-open><span>提示</span></div></div></body>`)
   const previous = Object.getOwnPropertyDescriptor(globalThis, 'getComputedStyle')
   Object.defineProperty(globalThis, 'getComputedStyle', { configurable: true, value: dom.window.getComputedStyle.bind(dom.window) })
   t.after(() => { if (previous) Object.defineProperty(globalThis, 'getComputedStyle', previous); else Reflect.deleteProperty(globalThis, 'getComputedStyle'); dom.window.close() })
   const document = dom.window.document
   const viewport = document.querySelector('#viewport') as HTMLElement
-  const toast = document.querySelector('[data-sonner-toast]') as HTMLElement
+  const toast = document.querySelector(`[${attribute}]`) as HTMLElement
   const toaster = toast.parentElement!
   viewport.getBoundingClientRect = () => new dom.window.DOMRect(500, 100, 500, 600)
   let rect = new dom.window.DOMRect(650, 550, 300, 100)
   toast.getClientRects = () => [rect] as unknown as DOMRectList
   document.elementsFromPoint = () => [toast.firstElementChild!, toast, viewport]
-  assert.equal(nativeViewportObstruction(viewport)?.element, toast, 'toast 没有 dialog role 也应识别')
+  assert.equal(nativeViewportObstruction(viewport)?.element, toast, '提示没有 ARIA role 也应识别')
   assert.equal(nativeViewportMotionTarget(toast, viewport), true)
   assert.equal(nativeViewportMotionTarget(toaster, viewport), true, 'toast 容器动画同样需要跟踪')
   rect = new dom.window.DOMRect(100, 550, 300, 100)
@@ -230,6 +263,7 @@ test('native view stays under the browser chrome and clips to a rounded panel co
     assert.equal(covered.y, 97)
     assert.equal(covered.height, 510)
     assert.equal(covered.radius, 14)
+    assert.equal(covered.squareTop, true, '工具栏下沿保持直角，底部继续沿外框裁切')
     viewport.getBoundingClientRect = () => new dom.window.DOMRect(197, 97, 400, 400)
     assert.equal(nativeViewportBounds(viewport).radius, 0)
     panel.className = 'workspace-panel'
@@ -255,6 +289,9 @@ test('native previews follow the rounded workbench card inside a square workspac
   card.getBoundingClientRect = () => new dom.window.DOMRect(324, 36, 1108, 628)
   viewport.getBoundingClientRect = () => new dom.window.DOMRect(325, 127, 1106, 536)
   assert.equal(nativeViewportBounds(viewport).radius, 22, '浏览器、HTML 和 Office 贴卡片底边时沿用外框圆角')
+  assert.equal(nativeViewportBounds(viewport).squareTop, true)
+  viewport.getBoundingClientRect = () => new dom.window.DOMRect(325, 37, 1106, 626)
+  assert.equal(nativeViewportBounds(viewport).squareTop, undefined, '贴着完整外框时保留顶部圆角')
   viewport.getBoundingClientRect = () => new dom.window.DOMRect(325, 127, 1106, 400)
   assert.equal(nativeViewportBounds(viewport).radius, 0, '离开圆角处不额外裁切正文')
 })

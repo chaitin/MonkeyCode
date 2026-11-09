@@ -36,7 +36,7 @@ export function useContextPanel() {
     if (!sessionId) return
     const workspace = useWorkspacePanel.getState()
     workspace.selectFile(scope, { source: 'session', path: file.path, fileRef: file.fileRef, toolCallId: file.toolCallId, messageId: file.messageId, mode })
-    workspace.showTool(scope, 'changes')
+    workspace.showTool(scope, 'files')
   }, [sessionId, scope])
   const openWorkspaceFile = useCallback((path: string, options?: WorkspaceFileOptions) => {
     if (!sessionId) return

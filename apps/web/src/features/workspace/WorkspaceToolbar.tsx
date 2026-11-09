@@ -1,19 +1,21 @@
 /**
- * [INPUT]: 依赖共享 UI、工作区路径函数与宿主文件定位接口。
- * [OUTPUT]: 提供路径导航、同一行的扩展操作与展示模式切换。
+ * [INPUT]: 依赖共享 UI、完整值复制按钮、Sonner 通知、工作区路径函数与宿主文件定位接口。
+ * [OUTPUT]: 提供路径导航或紧凑文件标题；悬停或聚焦标题显示工作区相对路径，工作区外保留完整路径；标题旁复制完整路径并通知结果。
  * [POS]: workspace 文件及改动页共用工具栏；读取和刷新动作由调用方注入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { ComponentProps, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { ArrowLeft01Icon, ArrowRight01Icon, Download04Icon, Folder01Icon, FolderOpenIcon, MoreHorizontalIcon, RefreshIcon } from '@hugeicons/core-free-icons'
 import { Button } from '@monkeyai/ui/components/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components/tooltip'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
 import { host } from '@/services/host'
+import { ToolCopyButton } from '@/entities/tool-call/ToolCopyButton'
 import { notifyError } from '@/shared/notify-error'
-import { workspaceAbsolutePath, workspaceBreadcrumbs } from './workspace-path'
+import { workspaceAbsolutePath, workspaceBreadcrumbs, workspaceRelativePath } from './workspace-path'
 
 function IconAction({ label, icon, onClick, disabled, busy }: { label: string; icon: ComponentProps<typeof HugeiconsIcon>['icon']; onClick(): void; disabled?: boolean; busy?: boolean }) {
   return <Tooltip>
@@ -24,8 +26,9 @@ function IconAction({ label, icon, onClick, disabled, busy }: { label: string; i
   </Tooltip>
 }
 
-export function WorkspaceToolbar({ cwd, path = '', current = true, currentLabel, onNavigate, onBack, backLabel, backDisabled, onRefresh, loading = false, revealPath, onDownload, downloading, actions }: {
+export function WorkspaceToolbar({ cwd, path = '', current = true, currentLabel, onNavigate, onBack, backLabel, backDisabled, onRefresh, loading = false, revealPath, copyPath, onDownload, downloading, actions, compact = false }: {
   cwd: string
+  compact?: boolean
   actions?: ReactNode
   onDownload?(): void
   downloading?: boolean
@@ -41,8 +44,11 @@ export function WorkspaceToolbar({ cwd, path = '', current = true, currentLabel,
   onRefresh(): void
   loading?: boolean
   revealPath?: string
+  copyPath?: string
 }) {
   const { t } = useTranslation()
+  const absolutePath = workspaceAbsolutePath(copyPath ?? path, cwd)
+  const displayPath = workspaceRelativePath(absolutePath, cwd) ?? absolutePath
   const parts = workspaceBreadcrumbs(path, cwd)
   const hidden = parts && parts.length > 4 ? parts.slice(1, -2) : []
   const visible = hidden.length ? [parts![0], ...parts!.slice(-2)] : parts
@@ -50,7 +56,10 @@ export function WorkspaceToolbar({ cwd, path = '', current = true, currentLabel,
   return <div className="workspace-toolbar">
     {onBack && <IconAction icon={ArrowLeft01Icon} label={backLabel || t('workspace.files.up')} disabled={backDisabled} onClick={onBack} />}
     <nav className="workspace-breadcrumb" aria-label={t('workspace.files.location')}>
-      {visible ? <ol>
+      {compact ? <Tooltip>
+        <TooltipTrigger render={<span className="workspace-file-title" tabIndex={0} />}><span>{currentLabel || path.replaceAll('\\', '/').split('/').at(-1)}</span></TooltipTrigger>
+        <TooltipContent side="bottom" align="start" className="workspace-file-path-tooltip"><span className="min-w-0">{displayPath}</span></TooltipContent>
+      </Tooltip> : visible ? <ol>
         {visible.map((part, index) => <li key={part.path}>
           {index > 0 && <HugeiconsIcon icon={ArrowRight01Icon} size={10} className="workspace-breadcrumb-separator" aria-hidden="true" />}
           {current && part === parts!.at(-1)
@@ -67,11 +76,13 @@ export function WorkspaceToolbar({ cwd, path = '', current = true, currentLabel,
           </>}
         </li>)}
       </ol> : <span className="workspace-breadcrumb-current" title={path}><span>{path}</span></span>}
+      {copyPath !== undefined && <ToolCopyButton key={absolutePath} className="workspace-toolbar-action" tooltipSide="bottom" text={absolutePath} label={t('files.copyFullPath')}
+        onCopyResult={copied => { if (copied) toast.success(t('files.pathCopied')); else toast.error(t('files.reference.copyFailed')) }} />}
     </nav>
     <div className="workspace-toolbar-actions">
+      {actions}
       {onDownload && <IconAction icon={Download04Icon} label={t('files.download')} disabled={downloading} onClick={onDownload} />}
       {host.kind === 'electron' && revealPath !== undefined && <IconAction icon={FolderOpenIcon} label={t('files.reveal')} onClick={() => void host.revealInFolder(workspaceAbsolutePath(revealPath, cwd)).catch(error => notifyError(error))} />}
-      {actions}
       <IconAction icon={RefreshIcon} label={t('files.refresh')} busy={loading} disabled={loading} onClick={onRefresh} />
     </div>
   </div>

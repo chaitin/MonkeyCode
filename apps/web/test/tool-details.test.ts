@@ -36,7 +36,8 @@ function load(url: URL, dependencies: Record<string, unknown> = {}, navigator?: 
   return module.exports
 }
 const button = load(new URL('../../../packages/ui/src/components/button.tsx', import.meta.url))
-const dependencies = { './presentation': presentation, './server-labels': { useServerLabels: () => new Map() }, './output': { fetchToolOutput: async () => '' }, './BrowserToolDetails': { BrowserToolDetails: () => null }, '@hugeicons/core-free-icons': icons, 'react-i18next': reactI18next, '@monkeyai/ui/components/button': button }
+const tooltip = load(new URL('../../../packages/ui/src/components/tooltip.tsx', import.meta.url))
+const dependencies = { './presentation': presentation, './server-labels': { useServerLabels: () => new Map() }, './output': { fetchToolOutput: async () => '' }, './BrowserToolDetails': { BrowserToolDetails: () => null }, '@hugeicons/core-free-icons': icons, 'react-i18next': reactI18next, '@monkeyai/ui/components/button': button, '@monkeyai/ui/components/tooltip': tooltip }
 const { ToolDetails } = load(new URL('../src/entities/tool-call/ToolDetails.tsx', import.meta.url), dependencies)
 const call = (name: string, input: unknown, output?: string, status = 'completed') => ({ id: 'test', name, title: name, kind: 'other', status, input, output })
 

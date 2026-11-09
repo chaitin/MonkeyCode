@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实工作台组件、生产样式管线与本机 Chromium。
- * [OUTPUT]: 验证普通任务悬浮展开五工具且导航不参与拖拽；验证四主题、窄屏、独立开关、排序缩放和刷新恢复；额外使用真实 SessionPage 核对无工具铺满主区、顶边对齐、会话标题 28px 按钮与 16px 图标的工具入口、无会话标题的菜单与预览区及真实输入草稿保留；截图存临时目录。
+ * [OUTPUT]: 验证普通任务四工具常驻且导航不参与拖拽；验证四主题、窄屏、独立开关、单实例交换、缩放和刷新恢复；额外使用真实 SessionPage 核对无工具铺满主区、顶边对齐、会话标题 28px 按钮与 16px 图标的工具入口、无会话标题的菜单与预览区及真实输入草稿保留；截图存临时目录。
  * [POS]: 手动浏览器回归：node apps/web/test/workbench.browser.mjs。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -52,12 +52,12 @@ try {
       const style = getComputedStyle(button)
       return button.textContent.trim() === '' && button.querySelectorAll('svg').length === 1 && style.width === '28px' && style.height === '28px' && style.boxShadow === 'none' && getComputedStyle(button.querySelector('svg')).width === '16px' && getComputedStyle(button.querySelector('svg')).height === '16px'
     }), theme + ': 工具入口只保留一个无文字、无箭头、无浮雕外框的图标')
-    for (const name of ['浏览器', '文件', '变更']) await toggleTool(name)
-    assert.equal(await page.locator('.workbench-pane:not([hidden])').count(), 4)
+    for (const name of ['浏览器', '文件']) await toggleTool(name)
+    assert.equal(await page.locator('.workbench-pane:not([hidden])').count(), 3)
     const draft = page.getByRole('textbox', { name: '画布草稿' })
     await draft.fill('保留我的编辑')
     await toggleTool('画布')
-    assert.equal(await page.locator('.workbench-pane:not([hidden])').count(), 3)
+    assert.equal(await page.locator('.workbench-pane:not([hidden])').count(), 2)
     await toggleTool('画布')
     assert.equal(await draft.inputValue(), '保留我的编辑')
     await setLayout('左右排列')
@@ -74,9 +74,10 @@ try {
     await page.mouse.move(rect.x + rect.width / 2 + 60, rect.y + 50, { steps: 8 })
     await page.mouse.up()
     assert.ok(Number(await separator.getAttribute('aria-valuenow')) > before + 3)
-    const browserHandle = page.locator('.workbench-pane').filter({ has: page.locator('.workbench-pane-drag[aria-label^="浏览器 ·"]') }).locator('.workbench-pane-drag')
-    const canvasHandle = page.locator('.workbench-pane-drag[aria-label^="画布 ·"]')
-    await browserHandle.dragTo(canvasHandle)
+    assert.equal(await page.locator('.workbench-pane-drag, .workbench-move-button').count(), 0)
+    await page.locator('.workbench-pane[data-tool="canvas"] nav button[aria-label="浏览器"]').click()
+    assert.equal(await draft.inputValue(), '保留我的编辑')
+    assert.equal(await page.locator('.workbench-pane:not([hidden])').count(), 3, '交换工具保留两个面板')
     const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('monkeyai.session-ui.:workbench-preview')))
     assert.ok(saved.workbenchPanels.indexOf('browser') > 0)
     await page.screenshot({ path: join(output, theme + '.png'), fullPage: true, animations: 'disabled' })
@@ -121,7 +122,7 @@ try {
     await tools.locator('button').focus()
     await page.keyboard.press('ArrowDown')
     await page.getByRole('menuitemcheckbox', { name: '浏览器', exact: true }).waitFor()
-    assert.equal(await page.getByRole('menuitemcheckbox').count(), 5)
+    assert.equal(await page.getByRole('menuitemcheckbox').count(), 4)
     assert.ok((await page.locator('.workbench-tools-menu').innerText()).trim().startsWith('浏览器'), '工具菜单顶部不重复显示会话标题')
     await page.screenshot({ path: join(output, 'session-' + theme + '-menu.png'), fullPage: true, animations: 'disabled' })
     await page.keyboard.press('Escape')
@@ -131,7 +132,7 @@ try {
     assert.equal(await page.locator('.session-workspace-tools').isVisible(), true)
     assert.equal(await page.locator('.workbench-layout-toolbar').count(), 0, '单个工具不展示排列按钮')
     assert.equal(await tools.isVisible(), true)
-    await toggleTool('变更')
+    await toggleTool('画布')
     assert.equal(await page.locator('.workbench-layout-toolbar').count(), 0, '不生成独立工作台栏')
     assert.equal(await tools.locator('button').count(), 1, '排列选项与工具共用一个入口')
     assert.equal(await page.locator('.workbench').evaluate(node => node.firstElementChild?.className), 'workbench-grid-scroll', '预览工具上方不增加会话名或工具标题行')
@@ -142,7 +143,7 @@ try {
     assert.ok(Math.abs((await page.locator('.workbench').boundingBox()).y - (await chat.boundingBox()).y) < 2, '工具面板与对话面板顶边对齐')
     assert.equal(await composer.inputValue(), '保留真正对话输入框的草稿')
     await page.screenshot({ path: join(output, 'session-' + theme + '-tools.png'), fullPage: true, animations: 'disabled' })
-    for (const name of ['文件', '变更']) await toggleTool(name)
+    for (const name of ['文件', '画布']) await toggleTool(name)
     assert.ok((await chat.boundingBox()).x + (await chat.boundingBox()).width > 1400, '关闭工具后对话重新铺满侧栏右侧')
     assert.equal(await composer.inputValue(), '保留真正对话输入框的草稿')
     for (const [width, height] of [[960, 600], [390, 844]]) {
@@ -162,11 +163,11 @@ try {
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto(new URL('/test/session-controls-preview.html?scene=session', server.resolvedUrls.local[0]).href)
   await page.locator('.session-page-header .workbench-tool-button').waitFor()
-  await toggleTool('变更')
+  await toggleTool('画布')
   const ordinaryNavigation = () => page.locator('.workbench-pane:not([hidden]) .workbench-pane-header .design-surface-navigation')
   await page.mouse.move(0, 0)
   await page.waitForFunction(() => getComputedStyle(document.querySelector('.workbench-pane:not([hidden]) .design-surface-secondary')).visibility === 'visible')
-  assert.equal(await ordinaryNavigation().getByRole('button').count(), 5)
+  assert.equal(await ordinaryNavigation().getByRole('button').count(), 4)
   assert.ok(await ordinaryNavigation().getByRole('button').evaluateAll(buttons => buttons.every(button => !button.draggable && !button.closest('[draggable="true"]') && getComputedStyle(button).cursor !== 'grab')))
   assert.equal(await page.locator('.workbench-pane-drag:visible').count(), 0, '单工具不显示排序抓手')
   await ordinaryNavigation().getByRole('button', { name: '文件', exact: true }).click()
@@ -177,7 +178,7 @@ try {
     await page.mouse.move(0, 0)
     await page.waitForFunction(() => getComputedStyle(document.querySelector('.workbench-pane:not([hidden]) .design-surface-secondary')).visibility === 'visible')
     assert.equal(await ordinaryNavigation().getByRole('button', { name: '文件', exact: true }).getAttribute('aria-pressed'), 'true')
-    assert.equal(await ordinaryNavigation().getByRole('button').count(), 5)
+    assert.equal(await ordinaryNavigation().getByRole('button').count(), 4)
     await page.screenshot({ path: join(output, 'ordinary-navigation-' + width + '.png'), fullPage: true, animations: 'disabled' })
   }
   await page.evaluate(() => localStorage.clear())

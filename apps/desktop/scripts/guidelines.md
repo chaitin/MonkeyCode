@@ -2,6 +2,8 @@
 
 > L2 | 父级: [guidelines.md](../guidelines.md)
 
+- `pairing.test.mjs`：配对 IPC 参数与 runtime 方法映射；非法参数不发送到 runtime。
+
 成员清单：
 
 - `os-info.test.mjs`：以纯解析函数和 Electron 桩验证鸿蒙版本串与回退顺序。
@@ -18,16 +20,16 @@
 
 - `modern-platform-fixture.mjs`：加载真实现代适配器，向宿主测试注入原生替身；向烟测临时目录写入同一平台实现。
 - `platform-boundary.test.mjs`：按 TypeScript 符号禁止业务直用版本敏感 API，含 WebFrameMain.isDestroyed；验证两版工作台的预览归属、移动、捕获计数和回收；嵌套截图失败与销毁仍释放各自状态。被主进程 fork 出来的实例（IPC 通道加 ELECTRON_RUN_AS_NODE）直接退出，以同名结尾的深链不受影响。
-- `platform-smoke.mjs`：真实 Electron 验证协议、网络、分区、导航、frame 规则和异步视图释放。
+- `platform-smoke.mjs`：验证顶部直角时裁切层延伸而网页尺寸不变，恢复四角裁切；真实 Electron 验证协议、网络、分区、导航、frame 规则和异步视图释放。
 
-- `device-workbenches.test.mjs`：工作台切换、页面移动、应用设置返回、通知定位、账号清理及 IPC 来源隔离。
+- `device-workbenches.test.mjs`：工作台切换及含裁切层的原生预览复用、页面移动、应用设置返回、通知定位、账号清理及 IPC 来源隔离。
 - `device-workbenches-smoke.mjs`：真实 Electron 验证本机设置、远程设置往返、页面移动、存储恢复及 IPC 隔离；macOS 可启用原生鼠标点击，捕捉原生视图遮挡。
 - `account-requests.test.mjs`：账号代理白名单、执行方法拒绝和业务错误信封。
 
 - `branding.test.mjs`：验证公开品牌路径、根对象、无凭据请求、超时、响应大小、错误响应取消及证书错误透传；按语言的默认品牌与产品名留空时的兜底。
 - `branding-http-smoke.mjs`：真实 Electron 网络回归；验证改名绕过 HTTP 缓存、Cookie 隔离与错误响应取消，仅使用临时 profile。
 - `accounts-state.test.mjs`：账号索引与登录态常驻内存：热路径不读盘，数据密钥的迁移只在启动和登录时发生，退出登录不覆盖并发的账号切换。
-- `accounts.test.mjs`：验证账号凭据生命周期、确认返回及窗口恢复；授权链接与取消按请求及主 frame 隔离，覆盖排队取消、旧请求迟到取消及导航失效；浏览器同步或异步打开失败仍可回传，preload 请求结束后退订；登录发现失败显示中英文提示且不建立登录态；地址变化使用真实设备绑定模块验证监督器重启，后台密钥重试静默。证书错误保留共享原因码。
+- `accounts.test.mjs`：覆盖目录打开与普通文件、相对路径拒绝；验证账号凭据生命周期、确认返回及窗口恢复；授权链接与取消按请求及主 frame 隔离，覆盖排队取消、旧请求迟到取消及导航失效；浏览器同步或异步打开失败仍可回传，preload 请求结束后退订；登录发现失败显示中英文提示且不建立登录态；地址变化使用真实设备绑定模块验证监督器重启，后台密钥重试静默。证书错误保留共享原因码。
 - `app-menu.test.mjs`：应用菜单保留 Electron 默认结构与 role，带产品名的项按语言换文案；Windows / Linux 只留快捷键用的几组。全选打到当前焦点页面，不用默认 role 退回主窗口。装配比较结构与回调类型，不要求新建函数引用相等；官网回调通过 shell 打开带 Help 来源的入口。
 - `app-links.test.mjs`：验证安装版与开发版的独立协议、固定入口和冷启动；核对 Go 页面与启动包声明。
 - `attachments.test.mjs`：验证 attachments 的行为。

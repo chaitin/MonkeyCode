@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖真实会话投影、压缩通知和提示组件。
+ * [OUTPUT]: 验证一次上下文压缩只显示一条提示，期间插入消息也不重复。
+ * [POS]: 会话压缩状态回归，不连接模型。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import * as React from 'react'

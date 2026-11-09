@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖工作台宿主、本机文件或获准远程源、缓存、Office 转换服务和平台隔离视图。
- * [OUTPUT]: 提供跟随界面缩放的 Office 预览视图，以及文件读取与转换请求的生命周期。
+ * [OUTPUT]: 提供跟随界面缩放的 Office 预览视图，以及文件读取与转换请求的生命周期。 原生视口保留工具栏下方直角与底部圆角。
  * [POS]: 桌面文档预览宿主；从工作区读取获准文件，在本机服务转换并展示。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -250,7 +250,7 @@ export class OfficePreviewHost {
     const [width, height] = owner.getContentSize()
     const x = Math.max(0, Math.min(width, Math.round(bounds.x * zoom))), y = Math.max(0, Math.min(height, Math.round(bounds.y * zoom)))
     preview.view.setBounds({ x, y, width: Math.max(0, Math.min(width - x, Math.round(bounds.width * zoom))), height: Math.max(0, Math.min(height - y, Math.round(bounds.height * zoom))) })
-    preview.view.setBorderRadius(Math.max(0, Math.round((bounds.radius ?? 0) * zoom)))
+    preview.view.setBorderRadius(Math.max(0, Math.round((bounds.radius ?? 0) * zoom)), bounds.squareTop === true)
     preview.visible = bounds.width > 0 && bounds.height > 0
     this.setPreviewVisible(preview, preview.visible)
   }

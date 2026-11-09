@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实终端服务、传输、xterm 解析器及 JSDOM 的 DOM 与 MutationObserver。
- * [OUTPUT]: 验证浅色字符层与终端容器白底一致及壁纸透明恢复，验证恢复、显示缓存、剪贴板和退出；打开外部链接失败不改变终端连接。
+ * [OUTPUT]: 验证浅色字符层与终端容器白底一致及壁纸透明恢复，验证恢复、显示缓存、剪贴板和退出；本机链接展开浏览器，打开外部链接失败不改变终端连接。
  * [POS]: 终端界面迁移回归；只替换网络、字体布局与菜单外壳。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -9,6 +9,8 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import * as React from 'react'
+import { HugeiconsIcon } from '@hugeicons/react'
+import * as icons from '@hugeicons/core-free-icons'
 import type { ClientContext } from '@agentclientprotocol/sdk'
 import * as protocol from '@monkeyai/protocol'
 import { TerminalClient } from '../src/services/terminal/client.ts'
@@ -90,6 +92,7 @@ function setup(t: TestContext, platform: string, failure?: string, remote = fals
   const terminals: ParsingTerminal[] = []
   const counters = { opens: 0 }
   const external: string[] = [], notifications: unknown[] = []
+  const workspaceActions: unknown[][] = []
   const agent = { request: async (method: string) => {
     if (method.endsWith('/get')) return structuredClone(state)
     if (method.endsWith('/open')) { counters.opens++; throw new Error('restoring the pane must not open a shell') }
@@ -108,6 +111,7 @@ function setup(t: TestContext, platform: string, failure?: string, remote = fals
   }
   const dependencies: Record<string, unknown> = {
     react: React, 'react/jsx-runtime': require('react/jsx-runtime'), '@monkeyai/protocol': protocol,
+    '@hugeicons/react': { HugeiconsIcon }, '@hugeicons/core-free-icons': icons,
     'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
     '@monkeyai/ui/components/button': { Button: ({ variant: _variant, size: _size, ...props }: any) => React.createElement('button', props) },
     '@monkeyai/ui/components/spinner': { Spinner: () => null },
@@ -128,14 +132,14 @@ function setup(t: TestContext, platform: string, failure?: string, remote = fals
     '@/shared/notify-error': { notifyError: (error: unknown) => notifications.push(error) },
     '@/shared/theme/ThemeProvider': { useIsDark: () => false },
     './TerminalListDialog': { TerminalListDialog: () => null },
-    './store': { useWorkspacePanel: { getState: () => ({ browse() {} }) } },
+    './store': { useWorkspacePanel: { getState: () => ({ browse: (...args: unknown[]) => workspaceActions.push(['browse', ...args]), showTool: (...args: unknown[]) => workspaceActions.push(['showTool', ...args]) }) } },
     './terminal-clipboard': terminalClipboard,
     '@xterm/xterm': { Terminal: TrackedTerminal }, '@xterm/addon-fit': { FitAddon: LayoutAddon },
     '@xterm/addon-unicode-graphemes': require('@xterm/addon-unicode-graphemes'),
     '@xterm/addon-web-links': { WebLinksAddon: LayoutAddon }, '@xterm/xterm/css/xterm.css': {},
   }
   dependencies['./terminal-display'] = evaluate(compile('../src/features/workspace/terminal-display.ts'), dependencies)
-  const module = evaluate(compile('../src/features/workspace/TerminalPane.tsx'), dependencies)
+  const module = evaluate(compile('../src/features/workspace/TerminalSessionPane.tsx'), dependencies)
   const container = document.createElement('div')
   document.body.append(container)
   const root = createRoot(container)
@@ -161,7 +165,7 @@ function setup(t: TestContext, platform: string, failure?: string, remote = fals
   }
   const render = async (active: boolean) => {
     const before = sockets.length
-    await React.act(async () => root.render(React.createElement(module.TerminalPane, { scope, active })))
+    await React.act(async () => root.render(React.createElement(module.TerminalSessionPane, { scope, active, entry })))
     if (active && !failure) await React.act(async () => { await until(() => sockets.length > before); await accept(sockets.at(-1)!) })
     else if (active) await React.act(async () => until(() => entry.snapshot().info !== null))
   }
@@ -175,7 +179,7 @@ function setup(t: TestContext, platform: string, failure?: string, remote = fals
   }
   const send = (data: string) => emit({ type: 'output', seq: state.lastSeq + 1, data: protocol.terminalBase64(new TextEncoder().encode(data)) })
   const exit = () => emit({ type: 'exit', seq: state.lastSeq + 1, reason: 'exited', exitCode: 0 })
-  return { entry, terminals, counters, written, container, sockets, render, send, exit, external, notifications }
+  return { entry, terminals, counters, written, container, sockets, render, send, exit, external, notifications, workspaceActions }
 }
 
 test('light terminal background matches the white panel and wallpaper stays transparent', async t => {
@@ -183,7 +187,7 @@ test('light terminal background matches the white panel and wallpaper stays tran
   await f.render(true)
   const term = f.terminals[0]!
   assert.equal(term.options.theme.background, '#ffffff')
-  const css = readFileSync(new URL('../src/features/workspace/workspace.css', import.meta.url), 'utf8')
+  const css = readFileSync(new URL('../src/features/workspace/terminal.css', import.meta.url), 'utf8')
   assert.match(css, /\.workspace-terminal\s*\{\s*background:\s*#ffffff;/)
   try {
     await React.act(async () => {
@@ -202,18 +206,17 @@ test('light terminal background matches the white panel and wallpaper stays tran
 
 test('titles survive hiding and continuous replay without creating another shell or display', async t => {
   const f = setup(t, 'darwin')
-  const title = () => f.container.querySelector('.workspace-pane-toolbar > span')!
+  const title = () => (f.entry.display as { title?: string } | null)?.title
   await f.render(true)
-  assert.equal(title().textContent, '/project')
+  assert.equal(title(), '/project')
   await f.send('\x1b]0;npm run build\x07')
-  assert.equal(title().textContent, 'npm run build')
-  assert.equal(title().getAttribute('title'), 'npm run build')
+  assert.equal(title(), 'npm run build')
   await f.send('\x1b]2;node server.js')
-  assert.equal(title().textContent, 'npm run build', 'incomplete OSC leaves the last title')
+  assert.equal(title(), 'npm run build', 'incomplete OSC leaves the last title')
   await f.send('\x1b\\')
-  assert.equal(title().textContent, 'node server.js')
+  assert.equal(title(), 'node server.js')
   await f.send('\x1b]2;\x07')
-  assert.equal(title().textContent, 'zsh')
+  assert.equal(title(), '')
   await f.send('\x1b]2;/project\x07')
   const old = f.sockets[0], firstView = old.sent.find(frame => frame.type === 'attach')
   await f.render(false)
@@ -221,7 +224,7 @@ test('titles survive hiding and continuous replay without creating another shell
   await f.render(true)
   assert.equal(f.counters.opens, 0)
   assert.equal(f.terminals.length, 1, 'continuous restore reuses the original display')
-  assert.equal(title().textContent, '/project')
+  assert.equal(title(), '/project')
   assert.equal(f.sockets[1].sent.find(frame => frame.type === 'attach').viewId, firstView.viewId)
 })
 
@@ -278,8 +281,19 @@ test('a failed startup displays the runtime error instead of a successful zero e
   await f.render(true)
   assert.match(f.container.querySelector('[role="alert"]')?.textContent ?? '', /terminal_protocol_failed/)
   assert.equal(f.container.textContent?.includes('workspace.terminal.exited'), false)
-  assert.ok([...f.container.querySelectorAll('button')].some(button => button.textContent === 'workspace.terminal.new'))
+  assert.ok([...f.container.querySelectorAll('button')].some(button => button.textContent === 'workspace.terminal.retry'))
   assert.equal(f.sockets.length, 0)
+})
+
+test('local terminal links reveal the browser panel and preserve the terminal connection', async t => {
+  const f = setup(t, 'darwin')
+  await f.render(true)
+  const activate = f.terminals[0]!.options.linkHandler.activate
+  await React.act(async () => activate(new dom.window.MouseEvent('click'), 'http://localhost:3000'))
+  const scope = { accountId: 'account', sessionId: 'session' }
+  assert.deepEqual(f.workspaceActions, [['browse', scope, 'http://localhost:3000/'], ['showTool', scope, 'browser']])
+  assert.equal(f.entry.snapshot().phase, 'ready')
+  assert.equal(f.counters.opens, 0)
 })
 
 test('remote loopback links stay on the target and an external browser failure does not disconnect the terminal', async t => {

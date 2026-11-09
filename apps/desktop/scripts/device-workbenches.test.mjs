@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实工作台协调器、现代平台、页面宿主、IPC 和 Electron 视图替身。
- * [OUTPUT]: 验证单窗口切换、页面移动、设置返回、通知定位及账号清理的隔离。
+ * [OUTPUT]: 验证单窗口切换、含裁切层的原生预览复用、页面移动、设置返回、通知定位及账号清理的隔离。
  * [POS]: 工作台显示与原生权限边界回归；复用实际协调代码，不重建业务实现。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -103,7 +103,8 @@ test('switching devices reuses the exact page and its native preview container',
   assert.equal(f.windows.length, 1)
   assert.equal(win.webContents.mainFrame, frame)
   assert.equal(win.webContents.draft, 'unfinished input')
-  assert.ok(f.container(win).children.some(view => view.webContents === nativePreview.webContents))
+  const containsPreview = view => view.webContents === nativePreview.webContents || view.children?.some(containsPreview)
+  assert.ok(containsPreview(f.container(win)))
   assert.equal(win.isFocused(), true)
   assert.equal(f.pages[1].isFocused(), false)
   assert.notEqual(win.id, f.pages[1].id)

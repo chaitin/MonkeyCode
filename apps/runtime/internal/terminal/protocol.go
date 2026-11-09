@@ -1,5 +1,5 @@
 // [INPUT]: 依赖平台尺寸、可取消的终端解析接口与安全整数约束。
-// [OUTPUT]: 提供终端状态、创建请求、事件、控制者及资源限制。
+// [OUTPUT]: 提供终端状态、创建请求、事件、控制者及资源限制；可选槽位 0–7，默认 0。
 // [POS]: Go 终端业务契约；由跨语言测试与 packages/protocol 对照。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package terminal
@@ -51,6 +51,7 @@ type OpenRequest struct {
 	SessionID         string `json:"sessionId"`
 	RuntimeInstanceID string `json:"runtimeInstanceId"`
 	TerminalID        string `json:"terminalId"`
+	Slot              uint32 `json:"slot,omitempty"`
 	ExpectedRevision  uint64 `json:"expectedRevision"`
 	pty.Size
 }
@@ -70,6 +71,7 @@ type State struct {
 	ControlPending    bool   `json:"controlPending,omitempty"`
 	RuntimeInstanceID string `json:"runtimeInstanceId"`
 	SessionID         string `json:"sessionId"`
+	Slot              uint32 `json:"slot,omitempty"`
 	SlotRevision      uint64 `json:"slotRevision"`
 	State             string `json:"state"`
 	Deleting          bool   `json:"deleting"`

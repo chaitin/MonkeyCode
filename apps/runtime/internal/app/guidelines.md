@@ -6,6 +6,9 @@
 
 成员清单：
 
+- `pairing.go`：注册仅本机能力连接可调用的配对方法；远程工作台拒绝访问。
+- `pairing_test.go`：验证配对方法的连接权限与配对码校验，非法请求不发送到控制面。
+
 - `initialize.go`：ACP 握手和连接能力协商；声明 Goal 模式版本 1；本机、远程均声明头像保存版本，仅本机声明 ZIP 头像导入；服务端可用性仍在写入前检查。
 - `initialize_test.go`：真实本机与远程 ACP 验证头像保存能力及本机 ZIP 头像能力。
 
@@ -21,7 +24,7 @@
 - `product_identity.go`：客户端生成身份说明字符串；服务端 workspace_name 映射为 team_name，JSON 转义标签并保留专家和子代理职责；引擎只注入原文。
 - `product_identity_test.go`：验证团队字段、危险标记转义、空团队名及空产品名行为。
 - `workspace_errors_windows.go` / `workspace_errors_unix.go`：按系统错误码识别非空目录，不依赖操作系统错误文本语言。
-- `terminal.go`：终端能力、四项 ACP 方法及独立 HTTP 接线；固定目标身份与实时控制权限。
+- `terminal.go`：终端能力（含 multiplePerSession）、四项 ACP 方法及独立 HTTP 接线；get/open 传递可选槽位；固定目标身份与实时控制权限。
 - `client_language_test.go`：验证界面语言在持久操作摘要前提取，切换语言不产生操作冲突，业务元数据保持不变。
 - `methods.go`：注册握手、连接展示语言提取、同任务专家切换、配置和能力路由；专家切换核对配置观察版本，远程调用另需会话控制权限且拒绝切入设计执行；容器提示词可独立生成标题，会话媒体模型保留到元数据。`_monkeyai/session/flags` 同时承载已读上报：`read: true` 由服务端盖章写入 meta，只前进不后退、不推进 `updatedAt`，已是最新一轮的已读时不再重写也不重复广播。媒体模型写入沿会话配置版本校验并广播结果。 默认目标预算接受正安全整数或 null，null 恢复 2 亿 Token 系统默认值，持久保存并广播配置变更，不重启引擎。
 - `methods_test.go`：验证队列接受全部画布节点类型，仍拒绝未知类型、缺失标识、空/超长标题、重复标识和超量引用。

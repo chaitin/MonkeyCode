@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 多面板工作台类名与现有主题变量。
- * [OUTPUT]: 会话页头显示 28px 工具按钮与 16px 图标；普通与设计工具共用 48px 导航行、圆角、细边和关闭入口，工具打开态使用中性灰；仅使用 Chromium 108 支持的布局。
- * [POS]: WorkbenchPanels 的共享样式；五工具导航与右侧专用排序手柄分开。对话的停靠和裁切由 session-workspace.css 定义。
+ * [INPUT]: 多面板工作台类名与现有主题变量；分割线复用 app/styles.css 的 --workspace-divider，调宽颜色复用侧栏的 --sidebar-rail-grip。
+ * [OUTPUT]: 会话页头显示 28px 工具按钮与 16px 图标；普通与设计工具共用 48px 导航行、对话同款底部分割线、圆角、细边和关闭入口；宽面板常显工具名称，窄面板保留选中项名称；工具打开态使用中性灰，面板缩放沿用左侧侧栏的居中短手柄。
+ * [POS]: WorkbenchPanels 的共享样式；四工具导航在左，关闭入口在右；面板交换由导航触发，不绘制拖动和前后移动控件。对话的停靠和裁切由 session-workspace.css 定义。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 .workbench-tool-buttons { display: flex; align-items: center; flex: none; min-width: 0; }
@@ -59,20 +59,17 @@ html.dark:not([data-theme='textured-gray']) .workbench .workspace-terminal[data-
   background: var(--background);
 }
 .workbench-pane[hidden] { display: none; }
-.workbench-pane.is-drop-target { outline: 2px solid var(--ring); outline-offset: -2px; }
-.workbench-pane-header { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 4px; height: 36px; padding: 0 4px 0 8px; border-bottom: 1px solid var(--border); }
-.workbench-pane-drag { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; height: 28px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--muted-foreground); font-size: var(--text-sm); text-align: left; cursor: grab; }
-.workbench-pane-drag > span { display: none; }
-.workbench-pane-header.has-navigation { height: 48px; padding: 0 8px 0 12px; border-bottom: 0; }
+.workbench-pane-header { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 4px; height: 36px; padding: 0 4px 0 8px; border-bottom: 1px solid var(--workspace-divider); }
+.workbench-pane-header.has-navigation { container: workbench-header / inline-size; height: 48px; padding: 0 8px 0 12px; }
+/* 按单个面板页头的宽度展开名称；旧宿主不支持容器查询时保留紧凑导航。 */
+@container workbench-header (min-width: 480px) {
+  .design-surface-navigation .design-surface-button .expandable-icon-label { grid-template-columns: 1fr; }
+  .design-surface-navigation .design-surface-button .expandable-icon-label > span { opacity: 1; filter: blur(0); }
+}
 .workbench-navigation-slot { display: flex; min-width: 0; }
 /* 画布准备好实时预览操作后，由 portal 替换同一页头里的占位导航。 */
 .workbench-navigation-slot > nav:not(:last-child) { display: none; }
-.workbench-pane-header.has-navigation > .workbench-pane-drag { flex: none; justify-content: center; width: 24px; margin-left: auto; }
-.workbench-pane-header.has-navigation > .workbench-pane-drag .workbench-grip { margin-left: 0; }
-.workbench-pane-header.has-navigation > .workbench-pane-actions { margin-left: auto; }
-.workbench-pane-drag[hidden] { display: none; }
-.workbench-grip { margin-left: auto; font-size: 16px; opacity: .5; }
-.workbench-pane-actions { display: flex; flex: none; gap: 0; }
+.workbench-pane-actions { display: flex; flex: none; gap: 4px; margin-left: auto; }
 .workbench-pane-actions button { width: 24px; }
 .workbench-pane-actions button:disabled { opacity: .3; cursor: default; }
 .workbench-pane-content { position: relative; display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; overflow: auto; }
@@ -82,14 +79,12 @@ html.dark:not([data-theme='textured-gray']) .workbench .workspace-terminal[data-
 .workbench-resize { position: absolute; z-index: 5; touch-action: none; outline: none; }
 .workbench-resize.is-columns { top: 0; bottom: 0; width: 8px; transform: translateX(-50%); cursor: col-resize; }
 .workbench-resize.is-rows { left: 0; right: 0; height: 8px; transform: translateY(-50%); cursor: row-resize; }
-.workbench-resize:hover, .workbench-resize:focus-visible { background: var(--border); border-radius: 4px; }
+/* -- 与左侧侧栏调宽手柄一致：整条间隙可拖，只绘制居中的短手柄 --------- */
+.workbench-resize::after { content: ''; position: absolute; top: 50%; left: 50%; width: 4px; height: 32px; border-radius: 999px; background: var(--sidebar-rail-grip, var(--muted-foreground)); opacity: 0; transform: translate(-50%, -50%); transition: opacity 150ms; pointer-events: none; }
+.workbench-resize.is-rows::after { width: 32px; height: 4px; }
+.workbench-resize:hover::after, .workbench-resize:focus-visible::after, .workbench-resize:active::after { opacity: 1; }
 .workbench-empty { display: flex; align-items: center; justify-content: center; grid-area: 1 / 1 / -1 / -1; padding: 24px; text-align: center; color: var(--muted-foreground); font-size: var(--text-sm); }
 .workbench-canvas-entry { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 24px; text-align: center; font-size: var(--text-sm); color: var(--muted-foreground); }
 .workbench-canvas-entry p { max-width: 28em; }
 .session-workspace-tools > .workbench { flex: 1; }
 .workbench-pane-actions > button[hidden] { display: none; }
-.workbench-move-button, .workbench-grip { opacity: 0; }
-.workbench-pane-header:hover .workbench-move-button,
-.workbench-pane-header:focus-within .workbench-move-button,
-.workbench-pane-header:hover .workbench-grip,
-.workbench-pane-header:focus-within .workbench-grip { opacity: 1; }

@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖现代 Electron 的视图、导航、协议与网络 API，以及共用的手动跳转适配。
  * [OUTPUT]: 提供 modernPlatform，按工作台组合页面与预览；接入 Chromium 新页保留 opener，页面销毁后仍可安全重复回收；网络请求可指定 session。
- * [POS]: 现代桌面适配器；工作台整体移动且保留主 frame；后台浏览器摘下以保留宿主焦点。
+ * [POS]: 现代桌面适配器；工作台整体移动且保留主 frame；原生视图用独立裁切层保持顶部直角，内容尺寸不变；后台浏览器摘下以保留宿主焦点。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { BrowserWindow, View, WebContentsView, net, protocol, session, webContents } from 'electron'
@@ -15,24 +15,40 @@ function nativeView(owner: () => BrowserWindow, container: View, partition: stri
   const view = new WebContentsView({ ...options?.windowOptions, webPreferences: { ...options?.windowOptions?.webPreferences, partition, sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true } })
   // 页面自行关闭后，原生 view.webContents 可能已被清空；保留同一引用完成回收。
   const contents = view.webContents
+  // Electron 只提供四角同半径。圆角层向上延伸，内容仍保持原尺寸和坐标。
+  // 最外层限定命中与裁切范围，扩出的圆角层不会覆盖工具栏。
+  const frame = new View(), clip = new View()
+  frame.addChildView(clip)
+  clip.addChildView(view)
+  let area = { x: 0, y: 0, width: 0, height: 0 }, radius = 0, squareTop = false
+  const layout = () => {
+    const rounded = Math.min(radius, Math.floor(area.width / 2), Math.floor(area.height / 2))
+    const inset = squareTop ? rounded : 0
+    frame.setBounds(area)
+    clip.setBounds({ x: 0, y: -inset, width: area.width, height: area.height + inset })
+    clip.setBorderRadius(rounded)
+    view.setBounds({ x: 0, y: inset, width: area.width, height: area.height })
+  }
   let attached = !options?.detachWhenHidden, disposed = false
-  if (attached) container.addChildView(view)
+  if (attached) container.addChildView(frame)
+  frame.setVisible(false)
   view.setVisible(false)
   return {
     webContents: contents,
     withFrameCapture: capture => capture(),
-    setBounds: bounds => view.setBounds(bounds),
-    setBorderRadius: radius => view.setBorderRadius(radius),
+    setBounds: bounds => { area = bounds; layout() },
+    setBorderRadius: (value, top) => { radius = Number.isFinite(value) ? Math.max(0, Math.round(value)) : 0; squareTop = top === true; layout() },
     setVisible: visible => {
       if (disposed) return
-      if (options?.detachWhenHidden && visible && !attached) { container.addChildView(view); attached = true }
+      if (options?.detachWhenHidden && visible && !attached) { container.addChildView(frame); attached = true }
+      frame.setVisible(visible)
       view.setVisible(visible)
-      if (options?.detachWhenHidden && !visible && attached) { container.removeChildView(view); attached = false }
+      if (options?.detachWhenHidden && !visible && attached) { container.removeChildView(frame); attached = false }
     },
     dispose: () => {
       if (disposed) return
       disposed = true
-      if (attached && !owner().isDestroyed()) container.removeChildView(view)
+      if (attached && !owner().isDestroyed()) container.removeChildView(frame)
       attached = false
       if (!contents.isDestroyed()) contents.close({ waitForBeforeUnload: false })
     },

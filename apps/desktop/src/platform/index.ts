@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 Electron 类型、宿主能力契约与 Web 请求类型。
- * [OUTPUT]: 定义宿主身份、原生新页接入能力、视图创建参数、标题栏背景策略、传输、截图作用域与工作台接口。
+ * [OUTPUT]: 定义宿主身份、原生新页接入能力、视图创建参数、标题栏背景策略、传输、截图作用域与工作台接口；圆角可指定保留顶部直角。
  * [POS]: 桌面版本差异边界；业务只能读取已安装实现，平台不依赖主进程业务。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -18,7 +18,7 @@ export interface NativeView {
   /** 维持平台所需的捕获状态；调用方负责可见性与期限，完成或失败后释放状态。 */
   withFrameCapture<T>(capture: () => Promise<T>): Promise<T>
   setBounds(bounds: Rectangle): void
-  setBorderRadius(radius: number): void
+  setBorderRadius(radius: number, squareTop?: boolean): void
   setVisible(visible: boolean): void
   dispose(): void
   canGoBack(): boolean

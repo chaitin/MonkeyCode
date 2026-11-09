@@ -20,7 +20,7 @@ PTY 是向 shell 提供真实终端行为的伪终端。macOS/Linux 使用 Unix 
 
 已确定的行为：
 
-- 每个会话最多有一个活动的默认终端。多个控制端看到同一终端；创建会话本身不启动 shell。
+- 每个会话支持 0–7 共八个独立终端槽位。整个 profile 仍最多八个活动终端。槽位 0 兼容默认终端；创建会话本身不启动 shell。
 - 多端可同时观看，同时只允许一端输入和调整尺寸。
 - 光标位置等终端协议查询由 runtime 持续应答，不依赖当前控制者或客户端是否在线。
 - 首个附着的控制端取得空闲的输入控制权。其他端可明确点击“接管输入”。
@@ -92,7 +92,7 @@ flowchart LR
 | --- | --- |
 | runtimeInstanceId | 终端服务随 App 启动生成的随机标识；隧道重连不改变它 |
 | sessionId | 终端所属的既有会话 |
-| slotRevision | 会话默认终端槽位版本；创建、失败、退出和关闭时推进 |
+| slotRevision | 会话内指定终端槽位的版本；创建、失败、退出和关闭时推进 |
 | terminalId | 一次终端实例的 UUID，退出后不复用 |
 | attachmentId | 一条已鉴权 WebSocket 的附着标识，断线后失效 |
 | viewId | 工作台生成并在该页面恢复时保留的随机标识；仅定位重连，不能代替鉴权 |
@@ -272,9 +272,9 @@ Web 不读取发现文档，只校验 `_meta.terminal` 的版本、解析配置�
 
 | 方法 | 参数 | 行为 |
 | --- | --- | --- |
-| `_monkeyai/terminal/get` | sessionId | 返回 runtimeInstanceId、slotRevision 和当前终端状态；不创建进程、不返回输出正文 |
+| `_monkeyai/terminal/get` | sessionId、slot（可选，0–7） | 返回 runtimeInstanceId、slotRevision 和当前终端状态；不创建进程、不返回输出正文 |
 | `_monkeyai/terminal/list` | 无 | 返回当前 profile 占用活动名额的全部终端及配额，不需要会话已在客户端打开 |
-| `_monkeyai/terminal/open` | sessionId、runtimeInstanceId、terminalId、expectedRevision、cols、rows | 消费一次明确创建意图，原子检查槽位版本并启动 shell |
+| `_monkeyai/terminal/open` | sessionId、runtimeInstanceId、terminalId、expectedRevision、cols、rows、slot（可选，0–7） | 消费一次明确创建意图，原子检查槽位版本并启动 shell |
 | `_monkeyai/terminal/close` | sessionId、runtimeInstanceId、terminalId | 只关闭指定实例；重复关闭不作用于后来创建的实例 |
 
 get 返回槽位状态 empty/starting/running/closing/exited/closed/failed，并独立返回 deleting 标记；非空槽位另含 terminalId、cwd、shell 名称、cols、rows、退出码和输出范围。删除期间禁用新建；open 返回 terminal_conflict，并以原因 session_deleting 区分槽位版本冲突。cwd 只展示启动目录，不假装它随 shell 中的 cd 自动更新。
@@ -285,7 +285,7 @@ list 返回 runtimeInstanceId、activeCount、maxTerminals 和 items。每项包
 
 ### 6.3 首次创建与恢复
 
-“默认终端”表示每个会话的唯一活动槽位，不表示创建会话时预先启动 shell。
+“默认终端”表示会话的槽位 0。其他槽位拥有独立进程和版本；创建会话不预先启动 shell。
 
 | 触发方式与查询结果 | 客户端动作 |
 | --- | --- |
@@ -303,6 +303,10 @@ list 返回 runtimeInstanceId、activeCount、maxTerminals 和 items。每项包
 open 的参数在发出前保存于当前工作台。实例记录仍在时，相同 terminalId 和参数返回当前状态或原启动失败，不重新启动；参数冲突拒绝。每会话末次槽位摘要保留到会话删除或 runtime 结束。较旧实例按 10 分钟有效期、每 profile 256 个的上限清理；仍附着的退出记录受连接名额约束，正文到期仍清空。淘汰后旧 open 依靠 expectedRevision 拒绝，旧 close 返回找不到实例，不能影响后继终端。失败、关闭和缓存淘汰均不把槽位版本重置为 0。
 
 终端属于本次 runtime 生命周期，不加入跨重启持久操作重放。请求结果丢失时先 get；runtimeInstanceId 不同则结束原恢复流程，绝不自动重启 shell。这与消息发送的持久受理有意区分。
+
+终端能力增加 `multiplePerSession: true`。缺少此能力时，新客户端只开放默认槽位。
+
+标签归当前会话；`+` 显式创建新槽位进程。标签关闭结束对应实例，关闭面板只解除附着。退出状态保留在标签中，输出继续可读。标签顺序及选中项按设备、账号、会话保存在 sessionStorage；恢复时合并设备端的活动槽位。关闭时保留槽位版本，重复创建不复活旧实例。
 
 ## 7. 终端数据协议
 
@@ -430,7 +434,7 @@ Ctrl+C 是发往当前 PTY 的控制字符，与聊天停止、后台命令停�
 
 | 项目 | 初始限制 |
 | --- | --- |
-| 活动终端 | 每会话 1 个，每 profile 最多 8 个；starting、running、closing 均占名额 |
+| 活动终端 | 每会话最多 8 个槽位，每 profile 最多 8 个活动实例；starting、running、closing 均占名额 |
 | 常规附着 | 每终端最多 4 个；每 profile 最多 8 条，含普通未完成握手 |
 | 重连候选 | 每 profile 额外 1 条、最多 5 秒；只用于替换旧附着，物理终端连接最多 9 条 |
 | 数据通道占用 | 总上限仍为 16，常规请求合计最多 15；保留 1 条给终端候选，终端合计最多 9 条 |
@@ -555,7 +559,7 @@ UI 展示执行设备、shell、连接状态和输入控制者。观察模式禁
 | --- | --- | --- |
 | 平台 PTY | macOS 及隔离 Linux 容器通过真实 PTY 与 race 回归；2026-10-20 在 Windows 10 22H2（19045.6466，装有 360 安全卫士、EDR agent 与深信服 VPN）上，ConPTY 的输入、中文回显、尺寸、退出码、Job 回收与端到端用例在可见和隐藏控制台（CREATE_NO_WINDOW 加管道 stdio，即桌面端拉起方式）各通过 10 轮，此前的标准句柄继承缺陷与 resize 探针竞态已修复；WinPTY 经 Win7 兼容包在现代 Windows 上确认可用 | 1809、LTSC 2019 与 Server 2019 上普通包自动选用 WinPTY；真实桌面端整包运行；CI 的 Windows job 执行记录 |
 | VT 状态 | v2 统一 2000 行历史；与 Web 共用的补屏、淘汰、列重排、备用屏幕样例通过；初始化与重排可取消；满历史、复杂属性及八状态堆探针通过 | 旧硬件性能、持续负载、完整终端应用兼容与 Win7 执行 |
-| runtime 业务 | 四项 ACP、默认槽位、并发删除、活动列表、独立 WS 与预算已实现；115 项方法表已同步；附着按 256 KiB/128 个事件限流；被拒输入后的再次接管和关闭中断重排已通过 race 回归 | 目标机故障组合与最终安装包验收 |
+| runtime 业务 | 四项 ACP、独立槽位、并发删除、活动列表、独立 WS 与预算已实现；115 项方法表已同步；附着按 256 KiB/128 个事件限流；被拒输入后的再次接管和关闭中断重排已通过 race 回归 | 目标机故障组合与最终安装包验收 |
 | 测试中转 | WSS/yamux、真实 Web 客户端及并发传输延迟通过；审批经过独立引擎、真实队列和持久操作，70 次回执均对应已落盘完成状态及一次引擎回答 | 物理双机网络与部署环境代理故障 |
 | Web | 当前 1445 项全量、类型检查及本轮改动的 lint 通过；v2 在 macOS 上的 Chromium 155、Electron 44.1.1 和 Electron 22.3.27 通过小帧回放与完整终端交互；两版 Electron 的实际工作台移动、Vim 中文/emoji 落盘与 top 交互通过 | Windows/Win7 实机、系统输入法和平台终端应用 |
 | 正式服务端 | 历史 `0c2f7d16` 工作树的 PostgreSQL/runtime/Web 隔离测试与满额替换 race 回归通过；2026-10-19 只读发现确认 115 未声明 `terminal_ws` | 终端代理部署、能力声明及实际网络/路由故障组合；历史后端全量测试还有基线账单统计 404，不能标为全绿 |
@@ -621,7 +625,7 @@ UI 展示执行设备、shell、连接状态和输入控制者。观察模式禁
 | 能力声明与权限 | 本机后端可用但中转不支持时仅本机开放；布尔位缺失或 false 时远程不声明；只有 session:read 时不能取得终端能力；解析配置不兼容时客户端拒绝附着 |
 | 本机和远程入口 | 本机正确子协议可升级，跨路径子协议拒绝；四条 ACP 方法均经过参数与权限检查 |
 | 首次打开与自动恢复 | 首次主动打开空槽位只创建一次；挂载、刷新、恢复页签不创建；退出或已知重启后需点“新建终端” |
-| 两端同时打开同一会话 | 只启动一个 shell，另一端附着既有终端 |
+| 两端同时打开同一槽位 | 只启动一个 shell，另一端附着既有终端；不同槽位独立创建 |
 | 创建响应丢失、旧创建重试 | 查询原状态，不重复启动；关闭后旧请求不能复活终端 |
 | 新建实例与旧恢复记录 | terminalId 或 runtimeInstanceId 改变后重建视图绑定，先走普通附着；损坏的页面恢复记录不能发起错误目标或错误候选连接 |
 | 创建与删除、关闭或退出并发 | 在进程启动前后分别设置屏障；删除先禁止新建，迟到进程回收后才删除工作区；回收失败保留可查询状态与配额 |

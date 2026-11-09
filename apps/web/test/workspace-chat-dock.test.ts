@@ -1,6 +1,6 @@
 /**
  * [INPUT]: WorkspaceChatDock、共用分栏样式与隔离 DOM 夹具。
- * [OUTPUT]: 验证四边停靠、宽高调整、指针结束后的尺寸提交、内边距约束、窗口缩小后的按键响应与拖动遮罩清理。
+ * [OUTPUT]: 验证拖动启动阈值、单击保持布局、Esc/取消/失焦恢复、四边停靠、宽高调整、指针结束后的尺寸提交、内边距约束、窗口缩小后的按键响应与拖动遮罩清理。
  * [POS]: 统一工作区分栏交互回归；真实浏览器另外验证抓手的可见范围和命中区域。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -17,7 +17,7 @@ test('the chat width resize grip is vertically centered on the full panel', () =
   const top = Number(handle.match(/\btop:\s*([\d.]+)px/)![1])
   const bottom = Number(handle.match(/\bbottom:\s*([\d.]+)px/)![1])
   assert.equal(top, bottom, 'unequal vertical insets shift the grip away from the panel midpoint')
-  assert.match(css, /\.workspace-chat-resize-handle::after\s*\{[^}]*top:\s*50%[^}]*transform:\s*translateY\(-50%\)/)
+  assert.match(css, /\.workspace-chat-resize-handle::after\s*\{[^}]*top:\s*50%[^}]*transform:\s*translate\(-50%,\s*-50%\)/)
 })
 
 test('the visible chat grip moves the panel without remounting it', async (t) => {
@@ -62,6 +62,51 @@ test('the visible chat grip moves the panel without remounting it', async (t) =>
   assert.equal(document.querySelector('.workspace-chat-drag-shield'), null)
   assert.equal(container.querySelector<HTMLElement>('.session-workspace-chat')?.style.position, '')
   assert.ok(container.querySelector('.workspace-chat-dock-handle'), '拖动后保留六个点抓手')
+})
+
+test('pressing the chat grip keeps the layout until movement crosses the threshold, and cancellation restores it', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = await import('react-dom/client')
+  const loader = createSourceLoader({})
+  const { WorkspaceChatDock } = loader.load(loader.source('features/workspace/WorkspaceChatDock.tsx'))
+  const sides: string[] = []
+  const container = document.body.appendChild(document.createElement('div'))
+  container.className = 'session-workspace'
+  container.getBoundingClientRect = () => new window.DOMRect(0, 0, 1000, 800)
+  const chat = container.appendChild(document.createElement('div'))
+  chat.className = 'session-workspace-chat'
+  chat.style.width = '420px'
+  chat.getBoundingClientRect = () => new window.DOMRect(580, 0, 420, 800)
+  const root = createRoot(chat)
+  t.after(async () => { await act(async () => root.unmount()); dom.close() })
+  await act(async () => root.render(createElement(WorkspaceChatDock, { side: 'right', width: 420, onSideChange: (side: string) => sides.push(side), onWidthChange() {} })))
+  const handle = container.querySelector('.workspace-chat-dock-handle')!
+  const pointer = async (type: string, x: number, y: number) => {
+    const event = new window.Event(type, { bubbles: true })
+    Object.defineProperties(event, { button: { value: 0 }, pointerId: { value: 1 }, clientX: { value: x }, clientY: { value: y } })
+    await act(async () => { handle.dispatchEvent(event) })
+  }
+  const initial = chat.getAttribute('style')
+  await pointer('pointerdown', 600, 20)
+  await pointer('pointermove', 602, 22)
+  assert.equal(chat.getAttribute('style'), initial, '按住或轻微抖动不改变对话的定位及尺寸')
+  assert.equal(document.querySelector('.workspace-chat-drag-shield'), null)
+  assert.equal(container.classList.contains('is-docking'), false)
+  await pointer('pointerup', 602, 22)
+  assert.deepEqual(sides, [])
+  assert.equal(chat.getAttribute('style'), initial, '单击结束也不改布局')
+  for (const cancel of ['Escape', 'pointercancel', 'blur']) {
+    await pointer('pointerdown', 600, 20)
+    await pointer('pointermove', 100, 30)
+    assert.equal(chat.style.position, 'fixed')
+    assert.ok(document.querySelector('.workspace-chat-drag-shield'))
+    if (cancel === 'pointercancel') await pointer(cancel, 100, 30)
+    else await act(async () => { window.dispatchEvent(cancel === 'Escape' ? new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }) : new window.Event('blur')) })
+    await pointer('pointerup', 100, 30)
+    assert.equal(chat.getAttribute('style'), initial)
+    assert.equal(document.querySelector('.workspace-chat-drag-shield'), null)
+    assert.deepEqual(sides, [], '取消或失焦不提交预览方向')
+  }
 })
 
 test('dragging the panel edge resizes and commits the chat width', async (t) => {

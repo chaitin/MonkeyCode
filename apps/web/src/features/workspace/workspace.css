@@ -1,9 +1,10 @@
 /**
  * [INPUT]: 依赖WorkspacePanel 及各工作区子面板的类名和主题变量。
- * [OUTPUT]: 提供工作区页签、工具栏、目录、改动列表与浏览器布局样式，站点 Logo 使用固定对比衬底；导航工具入口常驻，选中项文字常显，其余按钮名在悬浮或聚焦时展开。登录导入提示是右下角气泡，点进浏览器时从右侧滑入，不铺满一行，不画边。改动范围合并进目录工具栏，数量显示在变更入口旁，不单独占一行。终端状态栏用浅灰和纯白正文分开，不画实线；浅色正文与面板白底一致，避免底部圆角融进外壳。
+ * [OUTPUT]: 提供工作区页签、工具栏、目录、改动列表与浏览器布局样式，站点 Logo 使用固定对比衬底；导航工具入口常驻，选中项文字常显，其余按钮名在悬浮或聚焦时展开。登录导入提示是右下角气泡，点进浏览器时从右侧滑入，不铺满一行，不画边。改动范围合并进目录工具栏，数量显示在变更入口旁，不单独占一行。终端独立样式在 terminal.css；标签复用本文件的浏览器标签规则。
  * [POS]: workspace 样式入口，由 WorkspacePanel 引入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+@import './browser-start.css';
 .workspace-panel {
   container: workspace / inline-size;
   height: 100%;
@@ -180,16 +181,6 @@
   flex-shrink: 0;
   font-size: var(--text-xs);
   color: var(--muted-foreground);
-}
-/* 终端标题是 user@host:长路径，从尾部截会把唯一有用的工作目录切掉，留一串前缀。
-   容器设成 rtl 让省略号落在开头，里面的 bdi 各自判定方向，路径本身仍按正常顺序显示。 */
-.workspace-pane-toolbar > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
-  direction: rtl;
-  text-align: left;
 }
 .workspace-pane-scroll {
   overflow: auto;
@@ -519,225 +510,6 @@
   font-size: var(--text-xs);
   overflow-wrap: anywhere;
 }
-.design-browser-start {
-  display: flex;
-  min-height: 100%;
-  overflow: auto;
-  flex-direction: column;
-  align-items: center;
-  padding: clamp(72px, 14vh, 156px) 42px 64px;
-  background: var(--background);
-  color: var(--foreground);
-}
-.design-browser-start-search-wrap {
-  display: flex;
-  width: min(576px, 70vw);
-  flex-direction: column;
-  align-items: center;
-  gap: 30px;
-}
-.design-browser-start-mark {
-  display: block;
-  width: 64px;
-  height: 64px;
-  object-fit: contain;
-}
-.design-browser-start-search {
-  width: 100%;
-}
-.design-browser-start-search input {
-  width: 100%;
-  height: 44px;
-  padding: 0 18px;
-  border: 1px solid color-mix(in oklab, var(--border) 76%, transparent);
-  border-radius: 999px;
-  outline: none;
-  background: var(--background);
-  color: var(--foreground);
-  font: inherit;
-  font-size: 13px;
-  box-shadow: 0 1px 2px rgb(0 0 0 / 2%);
-}
-.design-browser-start-search input::placeholder { color: var(--muted-foreground); }
-.design-browser-start-search input:focus {
-  border-color: color-mix(in oklab, #8b71ff 58%, var(--border));
-  box-shadow: 0 0 0 3px rgb(139 113 255 / 10%);
-}
-.design-browser-inspiration {
-  width: min(960px, 100%);
-  margin-top: clamp(64px, 10vh, 104px);
-}
-.design-browser-inspiration > header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px 24px;
-  margin-bottom: 24px;
-}
-.design-browser-inspiration h2 {
-  margin: 0;
-  font-size: var(--text-sm);
-  font-weight: var(--weight-demibold);
-}
-.design-browser-inspiration-actions {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 8px;
-}
-.design-browser-inspiration-shuffle {
-  min-height: var(--control-height-compact);
-  padding: 0 8px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--muted-foreground);
-  font: inherit;
-  font-size: var(--text-xs);
-  font-weight: var(--weight-regular);
-  cursor: pointer;
-}
-.design-browser-inspiration-shuffle:hover { color: var(--foreground); background: var(--muted); }
-.design-browser-region-switch {
-  display: flex;
-  flex: none;
-  gap: 2px;
-}
-.design-browser-region-switch button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: var(--control-height-compact);
-  padding: 0 8px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--muted-foreground);
-  font: inherit;
-  font-size: var(--text-xs);
-  font-weight: var(--weight-regular);
-  cursor: pointer;
-}
-.design-browser-region-switch button:hover { color: var(--foreground); }
-.design-browser-region-switch button[aria-pressed="true"] {
-  background: var(--muted);
-  color: var(--foreground);
-}
-.design-browser-region-switch button > span {
-  color: var(--muted-foreground);
-  font-variant-numeric: tabular-nums;
-}
-.design-browser-inspiration-shuffle:focus-visible,
-.design-browser-region-switch button:focus-visible,
-.design-browser-site:focus-visible {
-  outline: 1px solid var(--ring);
-  outline-offset: 2px;
-}
-.design-browser-inspiration-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 24px;
-  align-items: start;
-}
-.design-browser-inspiration-category h3 {
-  margin: 0 8px 8px;
-  color: var(--muted-foreground);
-  font-size: var(--text-xs);
-  font-weight: var(--weight-medium);
-}
-.design-browser-site {
-  display: flex;
-  width: 100%;
-  min-width: 0;
-  min-height: var(--control-height-sm);
-  align-items: center;
-  gap: 8px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--foreground);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.design-browser-site:hover { background: color-mix(in oklab, var(--muted) 72%, transparent); }
-.design-browser-site img {
-  width: 16px;
-  height: 16px;
-  flex: none;
-  object-fit: contain;
-  border-radius: 4px;
-  /* 品牌图标不反色，固定衬底让透明黑标在深色主题下仍然可见。 */
-  background: #fff;
-}
-.design-browser-site img[data-logo-background="dark"] { background: #181818; }
-.design-browser-site-mark {
-  display: grid;
-  flex: none;
-  width: 16px;
-  height: 16px;
-  place-items: center;
-  border-radius: 4px;
-  background: var(--muted);
-  color: var(--muted-foreground);
-  font-size: var(--text-xs);
-  font-weight: var(--weight-medium);
-}
-.design-browser-site-title {
-  overflow: hidden;
-  font-size: var(--text-sm);
-  font-weight: var(--weight-regular);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-@media (max-width: 900px) {
-  .design-browser-start { padding-inline: 24px; }
-  .design-browser-inspiration-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-@media (max-width: 560px) {
-  .design-browser-start { align-items: stretch; padding: 48px 16px 32px; }
-  .design-browser-start-search-wrap { width: 100%; }
-  .design-browser-inspiration { margin-top: 52px; }
-  .design-browser-inspiration-grid { grid-template-columns: 1fr; }
-}
-.workspace-terminal {
-  background: #ffffff;
-}
-.workspace-terminal[data-dark] {
-  background: #151515;
-}
-.workspace-terminal .workspace-pane-toolbar {
-  border: 0;
-  background: #f2f2f2;
-}
-.workspace-terminal[data-dark] .workspace-pane-toolbar {
-  background: #1c1c1c;
-}
-.workspace-terminal-screen {
-  border: 0;
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  padding: 4px 5px;
-}
-.workspace-terminal-content { height: 100%; min-height: 0; }
-.workspace-terminal-screen .xterm {
-  height: 100%;
-}
-.workspace-terminal-screen .xterm .xterm-viewport {
-  background-color: transparent;
-}
-.workspace-terminal-notice {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 5px 10px;
-  flex-shrink: 0;
-  color: var(--muted-foreground);
-  font-size: var(--text-xs);
-}
 @container workspace (max-width: 430px) {
   .workspace-tab:not([data-active]) > span {
     display: none;
@@ -801,6 +573,9 @@
   font-variant-numeric: tabular-nums;
 }
 .workspace-breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 4px;
   flex: 1;
   min-width: 0;
   color: var(--muted-foreground);

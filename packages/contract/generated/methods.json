@@ -294,13 +294,18 @@
       "name": "_monkeyai/terminal/get",
       "direction": "client→runtime",
       "kind": "request",
-      "summary": "读取会话默认终端，不创建进程",
+      "summary": "读取会话指定槽位终端，不创建进程",
       "params": {
         "fields": {
           "sessionId": {
             "type": "string"
+          },
+          "slot": {
+            "type": "number",
+            "optional": true
           }
-        }
+        },
+        "checks": "槽位为 0–7，省略使用默认槽位 0"
       }
     },
     {
@@ -336,9 +341,13 @@
           },
           "rows": {
             "type": "number"
+          },
+          "slot": {
+            "type": "number",
+            "optional": true
           }
         },
-        "checks": "固定 runtime 实例与终端 UUID；槽位版本为安全整数；列数 2–500、行数 1–300"
+        "checks": "固定 runtime 实例与终端 UUID；槽位为 0–7（默认 0），版本为安全整数；列数 2–500、行数 1–300"
       }
     },
     {

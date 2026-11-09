@@ -157,7 +157,7 @@ const sessionsDeleteParams = described({ sessionIds: 'string[]', deleteWorkspace
 })
 const byId = { id: 'string' } as const
 
-const terminalOpenParams = described({ sessionId: 'string', runtimeInstanceId: 'string', terminalId: 'string', expectedRevision: 'number', cols: 'number', rows: 'number' }, '固定 runtime 实例与终端 UUID；槽位版本为安全整数；列数 2–500、行数 1–300', value => {
+const terminalOpenParams = described({ sessionId: 'string', runtimeInstanceId: 'string', terminalId: 'string', expectedRevision: 'number', cols: 'number', rows: 'number', slot: 'number?' }, '固定 runtime 实例与终端 UUID；槽位为 0–7（默认 0），版本为安全整数；列数 2–500、行数 1–300', value => {
   if (!isTerminalOpen(value)) throw new InvalidParams('invalid_terminal_attachment')
   return value
 })
@@ -326,7 +326,11 @@ export const MONKEYAI_METHODS = {
   // ---------- 用户反馈 ----------
   feedbackSubmit: request<FeedbackSubmitRequest>('_monkeyai/feedback/submit', '以当前账号提交一条反馈：分类、正文、评分和最多 3 张截图；运行时补上客户端版本与平台后经 OAuth 上传', feedbackSubmitParams),
   // ---------- 项目与会话 ----------
-  terminalGet: request<{ sessionId: string }>('_monkeyai/terminal/get', '读取会话默认终端，不创建进程', shape(session)),
+  terminalGet: request<{ sessionId: string; slot?: number }>('_monkeyai/terminal/get', '读取会话指定槽位终端，不创建进程', described({ ...session, slot: 'number?' }, '槽位为 0–7，省略使用默认槽位 0', value => {
+    const input = shape<{ sessionId: string; slot?: number }>({ ...session, slot: 'number?' })(value)
+    if (input.slot !== undefined && (!Number.isInteger(input.slot) || input.slot < 0 || input.slot >= 8)) throw new InvalidParams('invalid_terminal_attachment')
+    return input
+  })),
   terminalList: request<Record<string, never>>('_monkeyai/terminal/list', '列出执行设备占用活动名额的终端', shape({})),
   terminalOpen: request<TerminalOpen>('_monkeyai/terminal/open', '按明确用户意图与槽位版本创建终端', terminalOpenParams),
   terminalClose: request<TerminalIdentity>('_monkeyai/terminal/close', '只结束指定 runtime 实例中的指定终端', shape({ ...session, runtimeInstanceId: 'string', terminalId: 'string' })),

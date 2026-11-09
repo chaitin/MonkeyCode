@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖工作台宿主、平台隔离视图、网站权限、弹窗和下载通知能力。
- * [OUTPUT]: 提供 BrowserHost、网页链接的新标签、页面销毁通知、全局显示缩放、跨进程页签恢复、会话隔离枚举、导航消费记录、焦点保护及下载文件名去重与授权下载跟踪。
+ * [OUTPUT]: 提供 BrowserHost、网页链接的新标签、页面销毁通知、全局显示缩放、跨进程页签恢复、会话隔离枚举、导航消费记录、焦点保护及下载文件名去重与授权下载跟踪。 原生视口保留工具栏下方直角与底部圆角。
  * [POS]: 主进程按工作台、账号与会话托管浏览器视图；仅可见页面挂入所属容器，后台页面保留非零视口且不抢键盘输入；原生弹窗保留 opener，网站权限按账号和来源保存选择。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -368,7 +368,7 @@ export class BrowserHost {
       width: Math.max(0, Math.min(width - x, Math.round(bounds.width * zoom))),
       height: Math.max(0, Math.min(height - y, Math.round(bounds.height * zoom))),
     })
-    page.view.setBorderRadius(Math.max(0, Math.round((bounds.radius ?? 0) * zoom)))
+    page.view.setBorderRadius(Math.max(0, Math.round((bounds.radius ?? 0) * zoom)), bounds.squareTop === true)
     page.visible = bounds.width > 0 && bounds.height > 0
     if (page.visible) { page.userOpened = true; page.lastShown = ++this.shownSequence }
     const visible = page.visible && page.state.url !== 'about:blank' && !page.state.error

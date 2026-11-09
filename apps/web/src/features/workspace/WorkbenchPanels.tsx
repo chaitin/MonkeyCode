@@ -1,22 +1,23 @@
 /**
  * [INPUT]: 依赖显式会话归属、独立工具开关、真实面板渲染回调、工作区工具能力判断、终端能力、按账号/会话保存的布局与 Hugeicons 图标。
- * [OUTPUT]: 会话标题旁 28px 按钮与 16px 图标的工具菜单入口及可排序、双向缩放的多面板工作台；菜单直接从工具选项开始，不额外展示标题，宿主支持的工具独立勾选，不挂载不支持的面板，排列选项仅在多面板时出现；预览区不额外显示会话名或工具标题，关闭不销毁内容。
- * [POS]: 工作台布局层；可注入共用五工具导航，拖拽仅由独立手柄承担；恢复布局不创建终端，不持有画布业务，显式点击终端入口才产生创建意图。
+ * [OUTPUT]: 会话标题旁 28px 按钮与 16px 图标的工具菜单入口及单实例、双向缩放的多面板工作台；菜单直接从工具选项开始，不额外展示标题，宿主支持的工具独立勾选，不挂载不支持的面板，排列选项仅在多面板时出现；预览区不额外显示会话名或工具标题，关闭不销毁内容。
+ * [POS]: 工作台布局层；每种工具只挂载一个实例，改变位置不重挂内容。页头只保留导航与关闭，排列方式由对话工具菜单选择。恢复布局不创建终端，不持有画布业务。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { WorkspaceScope } from '@monkeyai/host-bridge'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { AiDrawingIcon, ComputerTerminal01Icon, Folder01Icon, GitCompareIcon, Globe02Icon, ToolsIcon } from '@hugeicons/core-free-icons'
+import { AiDrawingIcon, ComputerTerminal01Icon, Folder01Icon, Globe02Icon, ToolsIcon } from '@hugeicons/core-free-icons'
+import { notifyError } from '@/shared/notify-error'
 import { clientTerminals } from '@/services/terminal/index.ts'
 import { readSessionUiState, writeSessionUiState, type WorkbenchLayout, type WorkbenchTool } from '@/shared/session-ui-state'
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuGroup, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
 import { supportsWorkbenchTool, useWorkspacePanel } from './store'
 import './workbench.css'
 
-export const WORKBENCH_TOOLS: WorkbenchTool[] = ['browser', 'files', 'canvas', 'changes', 'terminal']
-const icons = { browser: Globe02Icon, files: Folder01Icon, canvas: AiDrawingIcon, changes: GitCompareIcon, terminal: ComputerTerminal01Icon }
+export const WORKBENCH_TOOLS: WorkbenchTool[] = ['canvas', 'browser', 'files', 'terminal']
+const icons = { browser: Globe02Icon, files: Folder01Icon, canvas: AiDrawingIcon, changes: Folder01Icon, terminal: ComputerTerminal01Icon }
 export const workbenchPanelId = (scope: WorkspaceScope, tool: WorkbenchTool) => `workbench-${encodeURIComponent(scope.accountId)}-${encodeURIComponent(scope.sessionId)}-${tool}`
 
 export function WorkbenchIcon({ tool }: { tool: WorkbenchTool }) {
@@ -54,7 +55,7 @@ export function WorkbenchToolButtons({ scope, sessionTitle, panels, layout, onOp
                 if (!checked) onClose(tool)
                 else {
                   onOpen(tool)
-                  if (tool === 'terminal') { const entry = clientTerminals.session(scope); void entry.firstOpen().catch(error => entry.report(error)) }
+                  if (tool === 'terminal') { const entry = clientTerminals.workspace(scope); void entry.firstOpen().catch(error => notifyError(error)) }
                 }
               }}>
               <WorkbenchIcon tool={tool} /><span className="workbench-tool-copy"><span>{name}</span>{unavailable && <span className="workbench-tool-unavailable">{t('errors.codes.terminal_unavailable')}</span>}</span>
@@ -98,11 +99,10 @@ export function resizeTracks(sizes: number[], index: number, delta: number): num
   return next
 }
 
-export function WorkbenchPanels({ scope, panels, onClose, onReorder, renderPanel, renderNavigation }: {
+export function WorkbenchPanels({ scope, panels, onClose, renderPanel, renderNavigation }: {
   scope: WorkspaceScope
   panels: WorkbenchTool[]
   onClose(tool: WorkbenchTool): void
-  onReorder(panels: WorkbenchTool[]): void
   renderPanel(tool: WorkbenchTool, active: boolean): ReactNode
   renderNavigation?(tool: WorkbenchTool): ReactNode
 }) {
@@ -111,8 +111,6 @@ export function WorkbenchPanels({ scope, panels, onClose, onReorder, renderPanel
   const [saved, setSaved] = useState(() => readSessionUiState(storageKey))
   const [visited, setVisited] = useState<WorkbenchTool[]>(panels)
   const [narrow, setNarrow] = useState(false)
-  const [dragging, setDragging] = useState<WorkbenchTool | null>(null)
-  const [dropTarget, setDropTarget] = useState<WorkbenchTool | null>(null)
   const grid = useRef<HTMLDivElement>(null)
   const resizing = useRef<{ axis: 'columns' | 'rows'; index: number; start: number; extent: number; sizes: number[] } | null>(null)
   useLayoutEffect(() => {
@@ -136,11 +134,6 @@ export function WorkbenchPanels({ scope, panels, onClose, onReorder, renderPanel
   const rows = Math.max(1, Math.ceil(panels.length / columns))
   const columnSizes = normalizedTracks(saved.workbenchColumnSizes, columns)
   const rowSizes = normalizedTracks(saved.workbenchRowSizes, rows)
-  const move = (tool: WorkbenchTool, to: number) => {
-    const next = panels.filter(id => id !== tool)
-    next.splice(Math.max(0, Math.min(next.length, to)), 0, tool)
-    onReorder(next)
-  }
   const setTracks = (axis: 'columns' | 'rows', sizes: number[]) => remember(axis === 'columns' ? { workbenchColumnSizes: sizes } : { workbenchRowSizes: sizes })
   const beginResize = (event: PointerEvent<HTMLDivElement>, axis: 'columns' | 'rows', index: number) => {
     if (event.button !== 0 || !grid.current) return
@@ -173,20 +166,11 @@ export function WorkbenchPanels({ scope, panels, onClose, onReorder, renderPanel
         const index = panels.indexOf(tool), active = index !== -1
         const name = t('workbench.' + tool)
         const style: CSSProperties = active ? { gridColumn: index === panels.length - 1 && columns === 2 && panels.length % 2 ? '1 / -1' : index % columns + 1, gridRow: Math.floor(index / columns) + 1 } : {}
-        return <section key={tool} id={workbenchPanelId(scope, tool)} data-tool={tool} className={`workbench-pane${dropTarget === tool ? ' is-drop-target' : ''}`} style={style} hidden={!active}
-          aria-label={name} onPointerDownCapture={() => { if (grid.current) grid.current.dataset.activeTool = tool }} onFocusCapture={() => { if (grid.current) grid.current.dataset.activeTool = tool }} onDragOver={event => { if (dragging && dragging !== tool) { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; setDropTarget(tool) } }}
-          onDrop={event => { if (dragging && dragging !== tool) { event.preventDefault(); move(dragging, index) }; setDragging(null); setDropTarget(null) }}>
+        return <section key={tool} id={workbenchPanelId(scope, tool)} data-tool={tool} className="workbench-pane" style={style} hidden={!active}
+          aria-label={name} onPointerDownCapture={() => { if (grid.current) grid.current.dataset.activeTool = tool }} onFocusCapture={() => { if (grid.current) grid.current.dataset.activeTool = tool }}>
           <div className={`workbench-pane-header${renderNavigation ? ' has-navigation' : ''}`}>
             {renderNavigation?.(tool)}
-            <button type="button" className="workbench-pane-drag" hidden={Boolean(renderNavigation) && panels.length < 2} draggable aria-label={name + ' · ' + t('workbench.move')} title={t('workbench.move')}
-              onDragStart={event => { setDragging(tool); event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/x-monkeyai-workbench', tool) }}
-              onDragEnd={() => { setDragging(null); setDropTarget(null) }}
-              onKeyDown={event => { if (['ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowDown'].includes(event.key)) { event.preventDefault(); move(tool, index + (event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 1)) } }}>
-              {!renderNavigation && <><WorkbenchIcon tool={tool} /><span>{name}</span></>}<svg className="workbench-grip" width="12" height="16" viewBox="0 0 12 16" fill="currentColor" aria-hidden="true"><circle cx="4" cy="4" r="1" /><circle cx="8" cy="4" r="1" /><circle cx="4" cy="8" r="1" /><circle cx="8" cy="8" r="1" /><circle cx="4" cy="12" r="1" /><circle cx="8" cy="12" r="1" /></svg>
-            </button>
             <div className="workbench-pane-actions">
-              <button type="button" className="workbench-move-button" hidden={panels.length < 2} disabled={index <= 0} aria-label={t('workbench.previous', { name })} title={t('workbench.previous', { name })} onClick={() => move(tool, index - 1)}>‹</button>
-              <button type="button" className="workbench-move-button" hidden={panels.length < 2} disabled={index === panels.length - 1} aria-label={t('workbench.next', { name })} title={t('workbench.next', { name })} onClick={() => move(tool, index + 1)}>›</button>
               <button type="button" aria-label={t('workbench.close', { name })} title={t('workbench.close', { name })} onClick={() => onClose(tool)}><svg width="14" height="14" viewBox="0 0 14 14" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m3.5 3.5 7 7m0-7-7 7" /></svg></button>
             </div>
           </div>

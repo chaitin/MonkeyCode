@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖任务停止记录、消息流与隔离 DOM。
+ * [OUTPUT]: 验证停止提示的历史区间、双语文案及实时和恢复后的去重。
+ * [POS]: 用户停止操作的展示回归，不从任务状态推断用户行为。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'

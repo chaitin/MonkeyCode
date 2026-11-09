@@ -60,7 +60,7 @@ func (a *App) terminalCapabilities(ctx context.Context) map[string]any {
 			return nil
 		}
 	}
-	return map[string]any{"version": terminal.Version, "profile": vt.Profile, "runtimeInstanceId": a.terminals.InstanceID(), "maxTerminals": terminal.MaxTerminals, "maxAttachmentsPerTerminal": terminal.MaxPerTerminal, "maxInputBytes": terminal.MaxInputBytes}
+	return map[string]any{"version": terminal.Version, "multiplePerSession": true, "profile": vt.Profile, "runtimeInstanceId": a.terminals.InstanceID(), "maxTerminals": terminal.MaxTerminals, "maxAttachmentsPerTerminal": terminal.MaxPerTerminal, "maxInputBytes": terminal.MaxInputBytes}
 }
 
 func terminalError(err error) error {
@@ -89,8 +89,15 @@ func (a *App) registerTerminals() {
 			}
 			switch method {
 			case "get":
-				id, _ := p.requireString("sessionId")
-				state, err := a.terminals.Get(id)
+				data, _ := json.Marshal(p)
+				var request struct {
+					SessionID string `json:"sessionId"`
+					Slot      uint32 `json:"slot"`
+				}
+				if json.Unmarshal(data, &request) != nil {
+					return nil, jsonrpc.InvalidParams("invalid_terminal_attachment")
+				}
+				state, err := a.terminals.Get(request.SessionID, request.Slot)
 				return state, terminalError(err)
 			case "list":
 				return a.terminals.List(), nil

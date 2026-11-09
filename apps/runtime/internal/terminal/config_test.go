@@ -1,3 +1,7 @@
+// [INPUT]: 依赖 shell 解析、PTY 平台默认值与进程环境。
+// [OUTPUT]: 验证 shell 路径、鸿蒙默认值优先级和宿主变量过滤。
+// [POS]: 终端启动配置回归，不启动实际终端进程。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package terminal
 
 import (

@@ -26,7 +26,18 @@ export function modernPlatformFixture(electron) {
     wc.id ??= contents.size + 1
     contents.set(wc.id, wc)
   }
-  const native = { ...electron }
+  // 普通 View 只保存层级；窗口归属沿层级传给原生页面替身。
+  class View {
+    children = []; visible = true
+    get owner() { return this.parent?.owner ?? this.window }
+    set owner(value) { this.window = value; for (const child of this.children) child.owner = value }
+    addChildView(child) { this.children.push(child); child.parent = this; child.owner = this.owner }
+    removeChildView(child) { this.children = this.children.filter(item => item !== child); child.parent = null; child.owner = undefined }
+    setBounds(bounds) { this.bounds = bounds }
+    setBorderRadius(radius) { this.radius = radius }
+    setVisible(visible) { this.visible = visible }
+  }
+  const native = { View, ...electron }
   if (electron.WebContentsView) native.WebContentsView = class extends electron.WebContentsView {
     constructor(options) { super(options); track(this) }
   }

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 Zustand、宿主能力、WorkspaceScope、设备文件引用及会话界面偏好。
- * [OUTPUT]: 工作区状态、导航、工具能力判断与不落盘的改动数量；宿主关闭设计能力时不打开或恢复画布。只有显式打开工具才追加面板，画布内切换替换当前面板。打开目录和选择文件只改当前面板里的位置，不新开组件。排列方式按账号与会话保存，文件和目录保留来源。
+ * [OUTPUT]: 工作区状态、导航、工具能力判断；宿主关闭设计能力时不打开或恢复画布。只有显式打开工具才追加面板，目标工具已打开时交换位置，未打开时替换当前面板。打开目录和选择文件只改当前面板里的位置，不新开组件。排列方式按账号与会话保存，文件和目录保留来源；旧变更入口归一到文件，范围、目录开关与宽度按会话保存。外部打开文件默认显示工作区文件，树内选择保留显式筛选。
  * [POS]: workspace 页签、文件选择和导航状态；按账号与会话隔离内存视图。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,11 +10,12 @@ import type { DeviceFileRef } from '@monkeyai/protocol'
 import { host } from '@/services/host'
 import type { FileOrigin } from '@/shared/workspace-reference'
 import type { FilePosition } from '@/shared/markdown/file-reference'
-import { readSessionUiState, writeSessionUiState, type WorkbenchLayout, type WorkbenchTool } from '@/shared/session-ui-state'
+import { FILE_TREE_WIDTH, readSessionUiState, writeSessionUiState, type WorkbenchLayout, type WorkbenchTool, type SessionFileScope } from '@/shared/session-ui-state'
 
 export type WorkspaceTab = 'browser' | 'terminal' | 'files' | 'changes'
 export type BrowserBackend = 'personal' | 'embedded'
 export type FileMode = 'preview' | 'content' | 'changes'
+export type FileScope = SessionFileScope
 export type ChangesSource = 'git' | 'session'
 export interface FileSelection {
   source: 'workspace' | 'session' | 'git'
@@ -33,15 +34,18 @@ export interface WorkspaceView {
   panels?: WorkbenchTool[]
   layout?: WorkbenchLayout
   files: FileSelection | null
-  changes: FileSelection | null
+  /** 仅兼容迁移旧内存视图；新选择统一写入 files。 */
+  changes?: FileSelection | null
+  fileScope?: FileScope
+  treeOpen?: boolean
+  treeWidth?: number
   directory: string
   directoryOrigin?: FileOrigin
-  changesSource: ChangesSource
-  changeCount?: number | null
+  changesSource?: ChangesSource
   browserBackend: BrowserBackend
   navigation: { id: number; url: string } | null
 }
-export const EMPTY_WORKSPACE: WorkspaceView = { tab: 'changes', files: null, changes: null, directory: '', changesSource: 'git', browserBackend: 'embedded', navigation: null }
+export const EMPTY_WORKSPACE: WorkspaceView = { tab: 'files', files: null, directory: '', fileScope: 'all', browserBackend: 'embedded', navigation: null }
 const key = (scope: WorkspaceScope) => `${scope.accountId}:${scope.sessionId}`
 
 export function supportsWorkbenchTool(tool: WorkbenchTool): boolean {
@@ -62,25 +66,28 @@ export const useWorkspacePanel = create<{
   setLayout(scope: WorkspaceScope, layout: WorkbenchLayout): void
   /** 切回会话时恢复上次是否打开，不改写别的会话已经记住的开关。 */
   restore(scope: WorkspaceScope, design?: boolean): void
-  selectFile(scope: WorkspaceScope, file: FileSelection): void
+  selectFile(scope: WorkspaceScope, file: FileSelection, fileScope?: FileScope): void
+  setFileScope(scope: WorkspaceScope, fileScope: FileScope): void
+  setTreeOpen(scope: WorkspaceScope, treeOpen: boolean): void
+  setTreeWidth(scope: WorkspaceScope, treeWidth: number): void
   fileMode(scope: WorkspaceScope, mode: FileMode, tab?: 'files' | 'changes'): void
   fileList(scope: WorkspaceScope, tab?: 'files' | 'changes'): void
   openDirectory(scope: WorkspaceScope, path: string, origin?: FileOrigin): void
-  changeSource(scope: WorkspaceScope, source: ChangesSource): void
-  setChangeCount(scope: WorkspaceScope, count: number | null): void
   selectBrowser(scope: WorkspaceScope, backend: BrowserBackend): void
   browse(scope: WorkspaceScope, url: string): void
 }>((set, get) => {
   const save = (scope: WorkspaceScope, view: WorkspaceView) => {
-    const next = { ...view, panels: view.panels?.filter(supportsWorkbenchTool) }
+    const { changes, changesSource, ...current } = view
+    const next: WorkspaceView = { ...current, tab: view.tab === 'changes' ? 'files' : view.tab, files: view.tab === 'changes' && changes ? changes : view.files, fileScope: view.tab === 'changes' ? changesSource ?? 'git' : view.fileScope ?? 'all', panels: view.panels ? [...new Set(view.panels.map(tool => tool === 'changes' ? 'files' as const : tool).filter(supportsWorkbenchTool))] : undefined }
     const visible = Boolean(next.panels?.length)
     set(state => ({ visible, scope, views: { ...state.views, [key(scope)]: next } }))
-    const state = { workspaceOpen: visible, workspaceTab: next.tab, browserBackend: next.browserBackend, ...(next.navigation?.url ? { browserUrl: next.navigation.url } : {}) }
+    const state = { workspaceOpen: visible, workspaceTab: next.tab, workspaceFileScope: next.fileScope, workspaceFileTreeOpen: next.treeOpen, workspaceFileTreeWidth: next.treeWidth, browserBackend: next.browserBackend, ...(next.navigation?.url ? { browserUrl: next.navigation.url } : {}) }
     writeSessionUiState(key(scope), { ...state, workbenchPanels: next.panels ?? [], ...(next.layout ? { workbenchLayout: next.layout } : {}) })
   }
   const patch = (scope: WorkspaceScope, change: Partial<WorkspaceView>) =>
     save(scope, { ...EMPTY_WORKSPACE, ...get().views[key(scope)], ...change })
   const openTool = (scope: WorkspaceScope, tool: WorkbenchTool, change: Partial<WorkspaceView> = {}) => {
+    if (tool === 'changes') tool = 'files'
     if (!supportsWorkbenchTool(tool)) return
     const view = get().views[key(scope)]
     const panels = view?.panels ?? []
@@ -99,12 +106,16 @@ export const useWorkspacePanel = create<{
       else set({ visible: false })
     },
     showTool: (scope, tool) => { if (tool === 'canvas') openTool(scope, tool); else openTool(scope, tool, { tab: tool }) },
-    closeTool: (scope, tool) => setPanels(scope, (get().views[key(scope)]?.panels ?? []).filter(id => id !== tool)),
+    closeTool: (scope, tool) => setPanels(scope, (get().views[key(scope)]?.panels ?? []).filter(id => id !== (tool === 'changes' ? 'files' : tool))),
     replaceTool: (scope, from, to) => {
+      if (from === 'changes') from = 'files'
+      if (to === 'changes') to = 'files'
       if (from === to || !supportsWorkbenchTool(to)) return
       const view = get().views[key(scope)]
       const panels = view?.panels ?? []
-      const next = panels.includes(to) ? panels.filter(id => id !== from) : panels.map(id => id === from ? to : id)
+      if (!panels.includes(from)) return
+      // 目标已打开时交换位置，保留两边的唯一实例和内容。
+      const next = panels.map(id => id === from ? to : id === to ? from : id)
       const unique = [...new Set(next)]
       if (!unique.length || unique.join() === panels.join()) return
       save(scope, { ...EMPTY_WORKSPACE, ...view, ...(to === 'canvas' ? {} : { tab: to }), panels: unique })
@@ -120,33 +131,22 @@ export const useWorkspacePanel = create<{
       const existing = get().views[key(scope)]
       const panels = existing?.panels ?? saved.workbenchPanels ?? [
         ...(design ? ['canvas' as const] : []),
-        ...(saved.workspaceOpen ? [saved.workspaceTab ?? 'changes'] : []),
+        ...(saved.workspaceOpen ? [saved.workspaceTab ?? 'files'] : []),
       ]
-      save(scope, { ...EMPTY_WORKSPACE, ...(saved.workbenchLayout ? { layout: saved.workbenchLayout } : {}), ...(saved.workspaceTab ? { tab: saved.workspaceTab } : {}), ...(saved.browserBackend ? { browserBackend: saved.browserBackend } : {}), ...existing, panels,
+      save(scope, { ...EMPTY_WORKSPACE, fileScope: saved.workspaceFileScope ?? 'all', treeOpen: saved.workspaceFileTreeOpen, treeWidth: saved.workspaceFileTreeWidth, ...(saved.workbenchLayout ? { layout: saved.workbenchLayout } : {}), ...(saved.workspaceTab ? { tab: saved.workspaceTab } : {}), ...(saved.browserBackend ? { browserBackend: saved.browserBackend } : {}), ...existing, panels,
         ...(!existing?.navigation && panels.includes('browser') && saved.browserBackend === 'embedded' && saved.browserUrl ? { navigation: { id: 1, url: saved.browserUrl } } : {}),
       })
     },
-    selectFile: (scope, file) => {
-      const tab = file.source === 'workspace' ? 'files' : 'changes'
-      patch(scope, { tab, [tab]: file, ...(file.source === 'workspace' ? {} : { changesSource: file.source }) })
+    selectFile: (scope, file, fileScope) => patch(scope, { tab: 'files', files: file, directoryOrigin: file.origin, fileScope: fileScope ?? 'all' }),
+    fileMode: (scope, mode) => {
+      const file = get().views[key(scope)]?.files
+      if (file) patch(scope, { tab: 'files', files: { ...file, mode } })
     },
-    fileMode: (scope, mode, target) => {
-      const view = get().views[key(scope)]
-      const tab = target ?? view?.tab
-      if (tab !== 'files' && tab !== 'changes') return
-      const file = view?.[tab]
-      if (file) patch(scope, { tab, [tab]: { ...file, mode } })
-    },
-    fileList: (scope, target) => {
-      const tab = target ?? get().views[key(scope)]?.tab
-      if (tab === 'files' || tab === 'changes') patch(scope, { tab, [tab]: null })
-    },
-    openDirectory: (scope, path, origin) => patch(scope, { tab: 'files', directory: path, directoryOrigin: origin, files: null }),
-    changeSource: (scope, source) => patch(scope, { tab: 'changes', changesSource: source, changes: null }),
-    setChangeCount: (scope, changeCount) => set(state => {
-      const view = state.views[key(scope)]
-      return view?.changeCount === changeCount ? state : { views: { ...state.views, [key(scope)]: { ...EMPTY_WORKSPACE, ...view, changeCount } } }
-    }),
+    fileList: scope => patch(scope, { tab: 'files', files: null }),
+    openDirectory: (scope, path, origin) => patch(scope, { tab: 'files', directory: path, directoryOrigin: origin, fileScope: 'all', treeOpen: true, files: null }),
+    setFileScope: (scope, fileScope) => patch(scope, { fileScope }),
+    setTreeOpen: (scope, treeOpen) => patch(scope, { treeOpen }),
+    setTreeWidth: (scope, treeWidth) => { if (Number.isFinite(treeWidth)) patch(scope, { treeWidth: Math.round(Math.max(FILE_TREE_WIDTH.min, Math.min(FILE_TREE_WIDTH.max, treeWidth))) }) },
     selectBrowser: (scope, browserBackend) => patch(scope, { tab: 'browser', browserBackend }),
     browse: (scope, url) => patch(scope, { tab: 'browser', browserBackend: 'embedded', navigation: { id: (get().views[key(scope)]?.navigation?.id ?? 0) + 1, url } }),
   }

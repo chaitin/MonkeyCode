@@ -153,7 +153,7 @@ for (const backend of ['modern', 'legacy']) test(`${backend} 工作台按逻辑�
   workbench.setVisible(true)
   assert.equal(main.contentView.children.length, 0)
   assert.equal(visible(pages[1]), true)
-  assert.deepEqual(pages[1].bounds, { x: 100, y: 50, width: 200, height: 150 })
+  assert.deepEqual(backend === 'modern' ? pages[1].parent.parent.bounds : pages[1].bounds, { x: 100, y: 50, width: 200, height: 150 })
   assert.equal(pages.length, 2, 'moving a workbench does not recreate its pages')
   const expectedCount = backend === 'legacy' ? 1 : 0
   await preview.withFrameCapture(async () => {

@@ -1,11 +1,12 @@
 /**
  * [INPUT]: 依赖账号索引、数据密钥封装、runtime-cli、系统唤起能力与公开品牌读取函数与内置 CA 验证。
- * [OUTPUT]: 提供账号状态、数据密钥与其可读性检查、账号与品牌 IPC、按请求及页面隔离的登录链接与取消、安全存储故障通知及登录发现失败文案。
+ * [OUTPUT]: 提供账号状态、数据密钥与其可读性检查、账号与品牌 IPC、校验绝对目录后用系统文件管理器打开、按请求及页面隔离的登录链接与取消、安全存储故障通知及登录发现失败文案。
  * [POS]: 串行协调宿主账号变更；通过回调通知 runtime，不反向导入运行时监督模块。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { randomBytes } from 'node:crypto'
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { stat } from 'node:fs/promises'
 import { dirname, isAbsolute, join } from 'node:path'
 import { app, BrowserWindow, shell, type IpcMainInvokeEvent, type WebContents } from 'electron'
 import type { Account, AccountList, AuthStatus, AuthUser, ServerConfig } from '@monkeyai/host-bridge'
@@ -513,6 +514,15 @@ export function setupAccounts(): void {
     if (!/^https?:\/\//.test(url)) throw new Error(ErrorCode.invalidUrl)
     return [url]
   }, (_event, url) => shell.openExternal(url))
+  handle('shell:openDirectory', (args): [string] => {
+    const target = text(args[0], ErrorCode.invalidPath, 8192)
+    if (!isAbsolute(target)) throw new Error(ErrorCode.invalidPath)
+    return [target]
+  }, async (_event, target) => {
+    if (!(await stat(target)).isDirectory()) throw new Error(ErrorCode.invalidPath)
+    const failure = await shell.openPath(target)
+    if (failure) throw new Error(failure)
+  })
   handle('shell:revealInFolder', (args): [string] => {
     const target = text(args[0], ErrorCode.invalidPath, 8192)
     if (!isAbsolute(target)) throw new Error(ErrorCode.invalidPath)

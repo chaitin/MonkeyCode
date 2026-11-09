@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实工具装配、导航、浏览器工具栏与画布内容替身。
- * [OUTPUT]: 验证工具固定顺序、共用页头、面板排序关闭、预览状态、显式终端创建及面板内容保留。
+ * [OUTPUT]: 验证工具固定顺序、共用页头、单实例交换与关闭、预览状态、显式终端创建及面板内容保留。
  * [POS]: 设计内容接入统一工具面板的组合回归，不依赖原生视图。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -34,7 +34,7 @@ test('PPT navigation keeps every tool mounted through pointer and keyboard focus
   })))
   const nav = container.querySelector('nav')!
   assert.deepEqual([...nav.querySelectorAll(':scope > button')].map(button => button.textContent?.trim()), ['画布'])
-  assert.deepEqual([...nav.querySelectorAll('.design-surface-secondary button')].map(button => button.textContent?.trim()), ['预览', '浏览器', '文件', '变更', '终端'])
+  assert.deepEqual([...nav.querySelectorAll('.design-surface-secondary button')].map(button => button.textContent?.trim()), ['预览', '浏览器', '文件', '终端'])
   const buttons = [...nav.querySelectorAll('button')]
   const preview = nav.querySelector<HTMLButtonElement>('[aria-label="预览"]')!
   await act(async () => preview.focus())
@@ -68,7 +68,7 @@ async function surfaceFixture(t: { after(fn: () => Promise<void>): void }, optio
     '@/features/workspace/useContextPanel': {},
     '@/services/terminal/index.ts': { clientTerminals: {
       subscribe: () => () => {}, snapshot: () => options.terminalAvailable ?? false,
-      session: () => ({ firstOpen: async () => { terminalOpens++ }, report() {} }),
+      workspace: () => ({ firstOpen: async () => { terminalOpens++ }, report() {} }),
     } },
     '@/features/workspace/BrowserPane': { BrowserPane: (props: BrowserProps) => renderBrowser(props, 'data-research-browser') },
     './DesignBrowserSurface': { DesignBrowserSurface: (props: BrowserProps) => renderBrowser(props, 'data-design-preview') },
@@ -97,10 +97,9 @@ async function surfaceFixture(t: { after(fn: () => Promise<void>): void }, optio
   const scope = { accountId: 'a', sessionId: 's' }
   const open = (tool: string) => { if (!panels.includes(tool)) panels = [...panels, tool]; render() }
   const close = (tool: string) => { panels = panels.filter(id => id !== tool); render() }
-  const replace = (from: string, to: string) => { panels = panels.includes(to) ? panels.filter(tool => tool !== from || tool === to) : panels.map(tool => tool === from ? to : tool); render() }
-  const reorder = (next: string[]) => { panels = next; render() }
+  const replace = (from: string, to: string) => { panels = panels.map(tool => tool === from ? to : tool === to ? from : tool); render() }
   const render = () => root.render(createElement(SessionTools, { design,
-    sessionId: 's', scope, navigation: null, deck: options.deck ?? false, panels, onOpenPanel: open, onReplacePanel: replace, onClosePanel: close, onReorder: reorder,
+    sessionId: 's', scope, navigation: null, deck: options.deck ?? false, panels, onOpenPanel: open, onReplacePanel: replace, onClosePanel: close,
     ...(options.preview ? { preview: { designPath: '.monkeyai/design/s', nodes: [], revision, deck: Boolean(options.deck) } } : {}),
     children: createElement(Canvas),
   }))
@@ -171,33 +170,33 @@ test('late research and canvas updates never reopen a closed panel or replace th
 
 for (const deck of [false, true]) for (const mode of ['plain', 'preview', 'research']) {
   test(`${deck ? 'PPT' : 'ordinary'} panels retain navigation and browser close in ${mode} mode`, async t => {
-    const f = await surfaceFixture(t, { deck, preview: mode === 'preview', terminalAvailable: true, panels: ['canvas', 'files', 'changes', 'terminal', 'browser'] })
+    const f = await surfaceFixture(t, { deck, preview: mode === 'preview', terminalAvailable: true, panels: ['canvas', 'files', 'terminal', 'browser'] })
     if (mode === 'research') await f.research('show')
     const pane = (tool: string) => f.container.querySelector<HTMLElement>(`section[data-tool="${tool}"]`)!
-    const labels = { files: '文件', changes: '变更', terminal: '终端', browser: '浏览器' }
+    const labels = { files: '文件', terminal: '终端', browser: '浏览器' }
     for (const [tool, label] of Object.entries(labels)) {
       const nav = pane(tool).querySelector('nav')!
       assert.ok(nav, `${label}不能因 PPT 精简模式丢掉导航`)
-      const base = ['画布', ...(deck ? ['预览'] : []), '浏览器', '文件', '变更', '终端']
+      const base = ['画布', ...(deck ? ['预览'] : []), '浏览器', '文件', '终端']
       assert.deepEqual([...nav.querySelectorAll('button')].map(button => button.textContent?.trim()), base, '切换选中项不改变工具顺序')
       assert.deepEqual([...nav.querySelectorAll(':scope > button')].map(button => button.textContent?.trim()), ['画布'])
       assert.equal(nav.querySelector(`button[aria-label="${label}"]`)?.getAttribute('aria-pressed'), 'true')
       assert.equal(pane(tool).querySelectorAll('.workbench-pane-header [aria-label^="关闭"]').length, 1, `${label}只保留一个共用面板关闭按钮`)
       assert.equal(pane(tool).querySelectorAll('.workbench-pane-content nav, .design-tool-close').length, 0, '内容区不重复导航或关闭入口')
-      assert.equal(pane(tool).querySelector<HTMLButtonElement>('.workbench-pane-drag')!.hidden, false, '设计工具也保留独立排序入口')
+      assert.equal(pane(tool).querySelector('.workbench-pane-drag'), null, '面板用导航交换内容，不再提供拖动入口')
     }
     assert.equal(f.terminalOpens(), 0, '恢复终端面板和展示导航不创建进程')
     assert.equal(pane('browser').querySelectorAll('[aria-label="新建标签"]').length, deck ? 0 : 1, 'PPT 仍保留精简浏览器模式')
     await act(async () => pane('browser').querySelector<HTMLButtonElement>('.workbench-pane-actions [aria-label^="关闭"]')!.click())
-    assert.deepEqual(f.panels(), ['canvas', 'files', 'changes', 'terminal'], '右上角只关闭浏览器')
+    assert.deepEqual(f.panels(), ['canvas', 'files', 'terminal'], '右上角只关闭浏览器')
     assert.ok(pane('browser').hidden)
     await act(async () => pane('files').querySelector<HTMLButtonElement>('nav [aria-label="浏览器"]')!.click())
-    assert.deepEqual(f.panels(), ['canvas', 'browser', 'changes', 'terminal'], '左上角切换替换当前面板，不追加窗口')
+    assert.deepEqual(f.panels(), ['canvas', 'browser', 'terminal'], '左上角切换替换当前面板，不追加窗口')
     await act(async () => pane('browser').querySelector<HTMLButtonElement>('nav [aria-label="终端"]')!.click())
-    assert.deepEqual(f.panels(), ['canvas', 'changes', 'terminal'], '目标已打开时不重复面板')
-    assert.equal(f.terminalOpens(), 1, '只有显式选择终端才创建意图')
+    assert.deepEqual(f.panels(), ['canvas', 'terminal', 'browser'], '目标已打开时交换位置，不关闭其他面板')
+    assert.equal(f.terminalOpens(), 0, '交换已经打开的终端不创建新的终端意图')
     await act(async () => pane('terminal').querySelector<HTMLButtonElement>('nav [aria-label="画布"]')!.click())
-    assert.deepEqual(f.panels(), ['canvas', 'changes'])
+    assert.deepEqual(f.panels(), ['terminal', 'canvas', 'browser'])
     assert.equal(f.mounts(), 1, '切换不重挂画布')
   })
 }
@@ -220,27 +219,25 @@ test('PPT preview keeps its actual action and delivery files can remain beside t
   assert.deepEqual(f.panels(), ['canvas', 'files'], '预览动作不关闭交付文件面板')
 })
 
-test('design tools use shared keyboard ordering without remounting the canvas', async t => {
-  const f = await surfaceFixture(t, { panels: ['canvas', 'files', 'browser'] })
+test('design tool navigation swaps existing panels and keeps the canvas draft', async t => {
+  const f = await surfaceFixture(t, { panels: ['canvas', 'files'] })
   const draft = f.container.querySelector<HTMLTextAreaElement>('.canvas-draft')!
-  draft.value = '排序后仍保留'
-  const handle = f.container.querySelector<HTMLButtonElement>('section[data-tool="canvas"] .workbench-pane-drag')!
-  await act(async () => handle.dispatchEvent(new document.defaultView!.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })))
-  assert.deepEqual(f.panels(), ['files', 'canvas', 'browser'])
+  draft.value = '未保存的画布'
+  await act(async () => f.container.querySelector<HTMLButtonElement>('section[data-tool="canvas"] nav [aria-label="文件"]')!.click())
+  assert.deepEqual(f.panels(), ['files', 'canvas'])
   assert.equal(f.container.querySelector('.canvas-draft'), draft)
-  assert.equal(draft.value, '排序后仍保留')
-  assert.equal(f.mounts(), 1)
+  assert.equal(draft.value, '未保存的画布')
 })
 
 
 test('enabling design retains ordinary tool instances and their local scroll state', async t => {
-  const f = await surfaceFixture(t, { design: false, panels: ['files', 'changes', 'terminal'], terminalAvailable: true })
-  const tools = ['files', 'changes', 'terminal'].map(tool => f.container.querySelector<HTMLElement>(`[data-workspace-tool="${tool}"]`)!)
+  const f = await surfaceFixture(t, { design: false, panels: ['files', 'terminal'], terminalAvailable: true })
+  const tools = ['files', 'terminal'].map(tool => f.container.querySelector<HTMLElement>(`[data-workspace-tool="${tool}"]`)!)
   tools.forEach((node, index) => { node.scrollTop = 100 + index })
   for (const design of [true, false, true]) {
     await f.setDesign(design)
     tools.forEach((node, index) => {
-      assert.equal(f.container.querySelector(`[data-workspace-tool="${['files', 'changes', 'terminal'][index]}"]`), node)
+      assert.equal(f.container.querySelector(`[data-workspace-tool="${['files', 'terminal'][index]}"]`), node)
       assert.equal(node.scrollTop, 100 + index)
     })
   }

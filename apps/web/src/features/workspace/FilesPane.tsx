@@ -1,103 +1,115 @@
 /**
- * [INPUT]: 依赖ACP 目录分页查询、workspace/store 与共享图片拖动协议。
- * [OUTPUT]: 展示来源会话的目录，保留来源与滚动位置，视频文件默认打开预览。
- * [POS]: workspace 文件入口；选中文件交给 store，内容由 FileViewer 展示。
+ * [INPUT]: 依赖共享文件图标、滚动监听、目录树节点、分页状态与调用方的选择、范围、搜索和展开状态。
+ * [OUTPUT]: 展示可键盘导航的目录树、文件类型图标、范围说明与分页重试；工作区目录入口不依赖文件数量，滚动条空闲时隐藏，图片拖动保留来源会话。
+ * [POS]: FilesWorkspace 的左栏；不读取文件正文，不用目录切换替换右侧预览。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { ArrowRight01Icon, File01Icon, Folder01Icon } from '@hugeicons/core-free-icons'
+import { ArrowDown01Icon, ArrowRight01Icon, Folder01Icon, FolderOpenIcon, RefreshIcon, Search01Icon } from '@hugeicons/core-free-icons'
 import { Button } from '@monkeyai/ui/components/button'
 import { Spinner } from '@monkeyai/ui/components/spinner'
-import type { WorkspaceDirectory } from '@monkeyai/protocol'
-import type { WorkspaceScope } from '@monkeyai/host-bridge'
-import type { FileOrigin } from '@/shared/workspace-reference'
-import { connect } from '@/services/acp'
-import { isVideoPreviewPath } from '@/shared/file-preview'
-import { useWorkspacePanel } from './store'
-import { WorkspaceToolbar } from './WorkspaceToolbar'
-import { parentDirectory } from './workspace-path'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components/tooltip'
+import { FileTypeIcon } from '@/shared/FileTypeIcon'
+import { observeScrollActivity } from '@/shared/scroll-activity'
 import { isWorkspaceImagePath, serializeWorkspaceImageDrag, WORKSPACE_IMAGE_DRAG_TYPE } from '@/shared/workspace-image-drag'
+import type { FileScope } from './store'
+import type { FileTreeNode } from './file-tree'
+import type { DirectoryState } from './useWorkspaceFiles'
 
-export function FilesPane({ scope, cwd, active, directory = '', origin }: { scope: WorkspaceScope; cwd: string; active: boolean; directory?: string; origin?: FileOrigin }) {
+export function FilesPane({ nodes, outsideNodes = [], directories, fileScope, git, query, expanded, selected, sessionId, loading, error, truncated, onScope, onQuery, onToggle, onSelect, onLoad, onRefresh, onOpenWorkspace }: {
+  nodes: FileTreeNode[]; outsideNodes?: FileTreeNode[]; directories: Record<string, DirectoryState>; fileScope: FileScope; git: boolean
+  query: string; expanded: Set<string>; selected?: string; sessionId: string; loading: boolean; error: boolean; truncated?: boolean
+  onScope(scope: FileScope): void; onQuery(query: string): void; onToggle(path: string): void
+  onSelect(node: FileTreeNode): void; onLoad(path: string, offset?: number): void; onRefresh(): void; onOpenWorkspace?(): void
+}) {
   const { t } = useTranslation()
-  const sessionId = origin?.sessionId ?? scope.sessionId
-  cwd = origin?.cwd ?? cwd
-  const locationKey = JSON.stringify([scope.accountId, sessionId, directory])
-  const [cache, setCache] = useState<Record<string, WorkspaceDirectory>>({})
-  const cacheRef = useRef(cache)
-  const [loadingKey, setLoadingKey] = useState<string | null>(null)
-  const [errorKey, setErrorKey] = useState<string | null>(null)
-  const request = useRef(0)
-  const scroll = useRef<HTMLDivElement>(null)
-  const positions = useRef(new Map<string, number>())
-  const data = cache[locationKey]
-  const loading = loadingKey === locationKey
-  const error = errorKey === locationKey
-  const navigate = (path: string) => useWorkspacePanel.getState().openDirectory(scope, path, origin)
-
-  const load = async (offset = 0) => {
-    const id = ++request.current
-    setLoadingKey(locationKey)
-    setErrorKey(null)
-    try {
-      const agent = await connect()
-      if (id !== request.current) return
-      const next = await agent.request<WorkspaceDirectory>('_monkeyai/workspace/list', { sessionId, path: directory, offset })
-      if (id !== request.current) return
-      const previous = cacheRef.current[locationKey]
-      const listing = offset && previous ? { ...next, entries: [...previous.entries, ...next.entries] } : next
-      cacheRef.current = { ...cacheRef.current, [locationKey]: listing }
-      setCache(cacheRef.current)
-    } catch {
-      if (id === request.current) setErrorKey(locationKey)
-    } finally {
-      if (id === request.current) setLoadingKey(null)
-    }
+  const tree = useRef<HTMLUListElement>(null)
+  const scroller = useRef<HTMLDivElement>(null)
+  useEffect(() => observeScrollActivity(scroller.current!), [])
+  const [focused, setFocused] = useState<string | undefined>(undefined)
+  const visiblePaths: string[] = []
+  const collect = (items: FileTreeNode[]) => { for (const node of items) { if (node.kind !== 'symlink') visiblePaths.push(node.path); if (expanded.has(node.path)) collect(node.children) } }
+  collect(nodes)
+  collect(outsideNodes)
+  const focusPath = focused && visiblePaths.includes(focused) ? focused : selected && visiblePaths.includes(selected) ? selected : visiblePaths[0]
+  const scopeLabel = (value: FileScope) => t('workspace.fileTree.' + value)
+  const keyboard = (event: KeyboardEvent<HTMLButtonElement>, node: FileTreeNode) => {
+    const rows = [...tree.current!.querySelectorAll<HTMLButtonElement>('[role="treeitem"]')].filter(row => !row.disabled)
+    const index = rows.indexOf(event.currentTarget)
+    let target: HTMLButtonElement | undefined
+    if (event.key === 'ArrowDown') target = rows[index + 1]
+    else if (event.key === 'ArrowUp') target = rows[index - 1]
+    else if (event.key === 'Home') target = rows[0]
+    else if (event.key === 'End') target = rows.at(-1)
+    else if (event.key === 'ArrowRight' && node.kind === 'directory') {
+      if (!expanded.has(node.path)) onToggle(node.path)
+      else if (Number(rows[index + 1]?.getAttribute('aria-level')) > Number(event.currentTarget.getAttribute('aria-level'))) target = rows[index + 1]
+    } else if (event.key === 'ArrowLeft') {
+      if (expanded.has(node.path)) onToggle(node.path)
+      else target = rows.slice(0, index).reverse().find(row => Number(row.getAttribute('aria-level')) < Number(event.currentTarget.getAttribute('aria-level')))
+    } else return
+    event.preventDefault()
+    target?.focus()
   }
-
-  useEffect(() => {
-    setLoadingKey(null)
-    if (active && !cacheRef.current[locationKey]) void load()
-    return () => { request.current++ }
-  }, [locationKey, active])
-  useLayoutEffect(() => {
-    if (active && scroll.current) scroll.current.scrollTop = positions.current.get(locationKey) ?? 0
-  }, [locationKey, active, Boolean(data)])
-
-  return <div className="workspace-files">
-    <WorkspaceToolbar cwd={cwd} path={directory} onNavigate={navigate}
-      onBack={() => navigate(parentDirectory(directory))} backDisabled={!directory} backLabel={t('workspace.files.up')}
-      onRefresh={() => void load()} loading={loading} revealPath={directory} />
-    <div ref={scroll} className="workspace-pane-scroll" onScroll={event => { if (active) positions.current.set(locationKey, event.currentTarget.scrollTop) }} aria-busy={loading}>
-      {error && <div className="workspace-pane-notice" role="alert"><span>{t('workspace.files.loadError')}</span><Button variant="ghost" size="xs" onClick={() => void load()}>{t('session.retry')}</Button></div>}
-      {data && <ul className="workspace-directory-list" aria-label={t('workspace.files.location')}>
-        {data.entries.map(entry => {
-          const folder = entry.kind === 'directory'
-          // Use relative paths for navigation, even if the runtime resolves the cwd through a symlink.
-          const path = directory ? `${directory}/${entry.name}` : entry.name
-          const draggableImage = !folder && entry.kind !== 'symlink' && isWorkspaceImagePath(path)
-          return <li key={entry.path}>
-            <Button variant="ghost" className="workspace-file-entry" data-kind={entry.kind}
-              disabled={entry.kind === 'symlink'} title={entry.kind === 'symlink' ? t('workspace.files.symlink') : entry.path}
-              draggable={draggableImage}
-              onDragStart={event => {
-                if (!draggableImage) return
-                event.dataTransfer.effectAllowed = 'copy'
-                event.dataTransfer.setData(WORKSPACE_IMAGE_DRAG_TYPE, serializeWorkspaceImageDrag({ sessionId, path, name: entry.name }))
-              }}
-              onClick={() => folder ? navigate(path) : useWorkspacePanel.getState().selectFile(scope, { source: 'workspace', path, origin, mode: isVideoPreviewPath(path) || /\.(html?|md|markdown|svg|png|jpe?g|gif|webp)$/i.test(path) ? 'preview' : 'content' })}>
-              <HugeiconsIcon icon={folder ? Folder01Icon : File01Icon} size={16} />
-              <span>{entry.name}</span>
-              {folder && <HugeiconsIcon icon={ArrowRight01Icon} size={12} className="workspace-directory-chevron" aria-hidden="true" />}
-            </Button>
-          </li>
-        })}
-      </ul>}
-      {loading && !data && <div className="file-panel-empty" role="status"><Spinner className="size-4" />{t('session.loading')}</div>}
-      {data && !data.entries.length && !loading && !error && <p className="file-panel-empty">{t('workspace.files.empty')}</p>}
-      {data?.nextOffset != null && <Button variant="ghost" size="sm" className="workspace-load-more" disabled={loading} onClick={() => void load(data.nextOffset!)}>{loading ? <Spinner className="size-3" /> : null}{t('workspace.files.more')}</Button>}
+  const pageStatus = (path: string) => {
+    const state = directories[path]
+    return <>
+      {state?.loading && <span className="files-tree-loading" role="status"><Spinner className="size-3" />{t('session.loading')}</span>}
+      {state?.error && <Button variant="ghost" size="xs" className="files-tree-more" onClick={() => onLoad(path)}>{t('workspace.files.loadError')} · {t('session.retry')}</Button>}
+      {state?.data?.nextOffset != null && <Button variant="ghost" size="xs" className="files-tree-more" disabled={state.loading} onClick={() => onLoad(path, state.data!.nextOffset!)}>{t('workspace.files.more')}</Button>}
+    </>
+  }
+  const render = (items: FileTreeNode[], depth = 1) => items.map(node => {
+    const folder = node.kind === 'directory'
+    const open = folder && expanded.has(node.path)
+    const draggable = !folder && node.kind !== 'symlink' && isWorkspaceImagePath(node.file?.path ?? node.path)
+    return <li key={node.path} role="none">
+      <Button variant="ghost" className="files-tree-row" role="treeitem" aria-label={node.name} tabIndex={node.path === focusPath ? 0 : -1} onFocus={() => setFocused(node.path)} aria-level={depth} aria-expanded={folder ? open : undefined} aria-selected={!folder && selected === node.path} data-path={node.path} data-current-branch={folder && selected?.startsWith(node.path + '/') || undefined}
+        style={{ paddingLeft: 8 + (depth - 1) * 14 }} disabled={node.kind === 'symlink'} title={node.kind === 'symlink' ? t('workspace.files.symlink') : node.path}
+        draggable={draggable} onDragStart={event => {
+          if (!draggable) return
+          event.dataTransfer.effectAllowed = 'copy'
+          event.dataTransfer.setData(WORKSPACE_IMAGE_DRAG_TYPE, serializeWorkspaceImageDrag({ sessionId, path: node.file?.path ?? node.path, name: node.name }))
+        }} onKeyDown={event => keyboard(event, node)} onClick={() => folder ? onToggle(node.path) : onSelect(node)}>
+        <HugeiconsIcon icon={open ? ArrowDown01Icon : ArrowRight01Icon} size={11} className={folder ? undefined : 'invisible'} aria-hidden="true" />
+        {folder ? <HugeiconsIcon icon={Folder01Icon} size={15} aria-hidden="true" /> : <FileTypeIcon path={node.name} />}
+        <span className="files-tree-name">{node.name}</span>
+        {folder && !open && selected?.startsWith(node.path + '/') && <span className="files-tree-current-dot" title={t('workspace.fileTree.containsCurrent')} />}
+        {node.operation && <span className="files-tree-operation" data-operation={node.operation} title={t('workspace.changes.operation.' + node.operation)}>{t('workspace.changes.operation.' + node.operation)}</span>}
+        {node.staged && <span title={t('workspace.changes.staged')}>●</span>}
+      </Button>
+      {open && <ul role="group">{render(node.children, depth + 1)}{fileScope === 'all' && !query && <li role="none">{pageStatus(node.path)}</li>}</ul>}
+    </li>
+  })
+  return <>
+    <div className="files-tree-header">
+      <DropdownMenu>
+        <DropdownMenuTrigger render={<Button variant="ghost" size="xs" className="files-tree-scope" aria-label={t('workspace.fileTree.scope')} />}>
+          <span>{scopeLabel(fileScope)}</span><HugeiconsIcon icon={ArrowDown01Icon} size={12} />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" className="w-max">
+          <DropdownMenuRadioGroup value={fileScope} onValueChange={value => onScope(value as FileScope)}>
+            {(['all', 'session', ...(git ? ['git' as const] : [])] as const).map(value => <DropdownMenuRadioItem key={value} value={value} closeOnClick><span className="files-scope-option"><span>{scopeLabel(value)}</span><small>{t('workspace.fileTree.description.' + value)}</small></span></DropdownMenuRadioItem>)}
+          </DropdownMenuRadioGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {onOpenWorkspace && <Tooltip>
+        <TooltipTrigger render={<Button variant="ghost" size="icon-xs" aria-label={t('workspace.fileTree.openWorkspace')} onClick={onOpenWorkspace} />}><HugeiconsIcon icon={FolderOpenIcon} size={14} /></TooltipTrigger>
+        <TooltipContent side="bottom">{t('workspace.fileTree.openWorkspace')}</TooltipContent>
+      </Tooltip>}
+      <Button variant="ghost" size="icon-xs" aria-label={t('workspace.fileTree.refresh')} disabled={loading} onClick={onRefresh}><HugeiconsIcon icon={RefreshIcon} size={14} /></Button>
     </div>
-  </div>
+    <label className="files-tree-search"><HugeiconsIcon icon={Search01Icon} size={14} /><input type="search" value={query} onChange={event => onQuery(event.target.value)} aria-label={t('workspace.fileTree.search')} placeholder={t('workspace.fileTree.search')} /></label>
+    {fileScope !== 'all' && <div className="files-tree-filter"><span>{t('workspace.fileTree.filtered')}</span><Button variant="ghost" size="xs" onClick={() => { onQuery(''); onScope('all') }}>{t('workspace.fileTree.viewAll')}</Button></div>}
+    <div ref={scroller} className="files-tree-scroll auto-hide-scrollbar" aria-busy={loading}>
+      {error && <div className="workspace-pane-notice" role="alert"><span>{t('workspace.files.loadError')}</span><Button variant="ghost" size="xs" onClick={onRefresh}>{t('session.retry')}</Button></div>}
+      <ul ref={tree} role="tree" aria-label={scopeLabel(fileScope)}>{render(nodes)}{outsideNodes.length > 0 && <><li role="none" className="files-tree-section">{t('workspace.fileTree.outside')}</li>{render(outsideNodes)}</>}</ul>
+      {fileScope === 'all' && !query && pageStatus('')}
+      {!nodes.length && !outsideNodes.length && (loading ? <span className="files-tree-loading" role="status"><Spinner className="size-3" />{t('session.loading')}</span> : !error && <p className="files-tree-empty">{t(query ? 'workspace.fileTree.noResults' : fileScope === 'session' ? 'workspace.fileTree.noSessionChanges' : fileScope === 'git' ? 'workspace.fileTree.noGitChanges' : 'workspace.files.empty')}</p>)}
+      {truncated && <p className="files-tree-empty">{t('workspace.fileTree.truncated')}</p>}
+    </div>
+  </>
 }

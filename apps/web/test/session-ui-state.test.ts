@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖真实会话偏好读写与隔离存储。
+ * [OUTPUT]: 验证布局缓存、非法值过滤与旧变更工具合并迁移。
+ * [POS]: shared/session-ui-state 的持久化兼容性回归。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createSourceLoader } from './helpers/load-source.ts'
@@ -12,6 +18,21 @@ test('session ui state keeps the last chat, canvas, and workspace for that sessi
   })
   try {
     writeSessionUiState('left-session', { designChatSide: 'left', designChatWidth: 480.4, designChatCollapsed: true, designSurface: 'browser', canvasView: { mode: 'custom', scale: 1.5, centerX: 40, centerY: -20 }, workspaceOpen: true, workspaceTab: 'browser', browserBackend: 'embedded', browserUrl: 'https://baike.baidu.com' })
+    writeSessionUiState('legacy-files', { workspaceTab: 'changes', workbenchPanels: ['browser', 'changes', 'files', 'terminal'], workbenchColumnSizes: [50, 50], workspaceFileTreeOpen: false })
+    const migrated = readSessionUiState('legacy-files')
+    assert.equal(migrated.workspaceTab, 'files')
+    assert.equal(migrated.workspaceFileScope, 'git')
+    assert.equal(migrated.workspaceFileTreeOpen, false)
+    writeSessionUiState('tree-width', { workspaceFileTreeWidth: 340.4 })
+    assert.equal(readSessionUiState('tree-width').workspaceFileTreeWidth, 340)
+    for (const width of [0, -1, 900, Number.NaN, Number.POSITIVE_INFINITY]) {
+      writeSessionUiState('tree-width', { workspaceFileTreeWidth: width })
+      assert.equal(readSessionUiState('tree-width').workspaceFileTreeWidth, undefined)
+    }
+    assert.deepEqual(migrated.workbenchPanels, ['browser', 'files', 'terminal'])
+    assert.equal(migrated.workbenchColumnSizes, undefined)
+    writeSessionUiState('legacy-files', { workspaceFileScope: 'session' })
+    assert.equal(readSessionUiState('legacy-files').workspaceFileScope, 'session')
     writeSessionUiState('other', { designChatSide: 'right', workspaceOpen: false })
     assert.deepEqual(readSessionUiState('left-session'), {
       designChatSide: 'left',

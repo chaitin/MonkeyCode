@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 对话栏当前停靠边、保存的宽高与布局提交回调。
- * [OUTPUT]: 提供 WorkspaceChatDock 与统一尺寸约束，支持四边停靠、缩放和键盘调节；按实际尺寸报告无障碍值。
+ * [OUTPUT]: 提供 WorkspaceChatDock 与统一尺寸约束，支持四边停靠、缩放和键盘调节；移动达到 5px 才进入拖动，单击不改变布局，Esc、取消或失焦恢复原位；按实际尺寸报告无障碍值。
  * [POS]: SessionWorkspace 的统一对话布局交互；拖动期间直接更新栏尺寸，结束时交回容器保存，预览与缩放都扣除内边距和面板间隙。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -31,6 +31,7 @@ const MAX_CHAT_HEIGHT = 720
 const MIN_CANVAS_HEIGHT = 240
 const DEFAULT_CHAT_HEIGHT = 320
 const PANEL_GAP = 8
+const DRAG_THRESHOLD = 5
 
 // -- CSS 与指针、键盘共用尺寸约束，预留另一侧工具的最小空间。 --
 export const workspaceChatConstraints = {
@@ -132,11 +133,10 @@ export function WorkspaceChatDock({ side, width, height, onSideChange, onWidthCh
     }
     const shield = document.createElement('div')
     shield.className = 'workspace-chat-drag-shield'
-    document.body.append(shield)
-    document.body.classList.add('is-chat-dragging')
     dragRef.current = drag
-    previewRef.current = moveChat(chat, body, event.clientX, event.clientY, drag, side, width, height)
-    setDragging(true)
+    previewRef.current = side
+    const startX = event.clientX, startY = event.clientY
+    let active = false
     try { event.currentTarget.setPointerCapture?.(event.pointerId) } catch { /* synthetic test events have no capture */ }
 
     let settled = false
@@ -150,9 +150,11 @@ export function WorkspaceChatDock({ side, width, height, onSideChange, onWidthCh
       window.removeEventListener('pointercancel', end, true)
       window.removeEventListener('mouseup', endMouse, true)
       window.removeEventListener('blur', endBlur)
+      window.removeEventListener('keydown', cancelWithEscape, true)
       shield.remove()
+      if (!active) return
       document.body.classList.remove('is-chat-dragging')
-      const nextSide = previewRef.current
+      const nextSide = commit ? previewRef.current : sideRef.current
       clearDockPreview(rootRef.current)
       clearChatPlacement(chatOf(rootRef.current))
       if (nextSide === 'top' || nextSide === 'bottom') {
@@ -167,24 +169,35 @@ export function WorkspaceChatDock({ side, width, height, onSideChange, onWidthCh
       const activeChat = chatOf(rootRef.current)
       const activeBody = rootRef.current?.closest('.session-workspace')
       if (!current || !samePointer(next) || !activeChat || !(activeBody instanceof HTMLElement)) return
+      if (!active) {
+        if (Math.hypot(next.clientX - startX, next.clientY - startY) < DRAG_THRESHOLD) return
+        active = true
+        document.body.append(shield)
+        document.body.classList.add('is-chat-dragging')
+        setDragging(true)
+      }
       next.preventDefault()
       previewRef.current = moveChat(activeChat, activeBody, next.clientX, next.clientY, current, sideRef.current, widthRef.current, heightRef.current)
     }
     const end = (next: PointerEvent) => {
       if (!samePointer(next)) return
-      finish(true)
+      finish(next.type !== 'pointercancel')
     }
     const endMouse = (next: MouseEvent) => {
       if (next.buttons !== 0) return
       finish(true)
     }
-    const endBlur = () => finish(true)
+    const endBlur = () => finish(false)
+    const cancelWithEscape = (next: KeyboardEvent) => {
+      if (next.key === 'Escape') { next.preventDefault(); finish(false) }
+    }
     stopDragRef.current = () => finish(false)
     window.addEventListener('pointermove', move, true)
     window.addEventListener('pointerup', end, true)
     window.addEventListener('pointercancel', end, true)
     window.addEventListener('mouseup', endMouse, true)
     window.addEventListener('blur', endBlur)
+    window.addEventListener('keydown', cancelWithEscape, true)
   }
 
   const clampSize = (next: number, body: HTMLElement, axis: 'x' | 'y') => Math.round(Math.min(limitFor(body, axis), Math.max(axis === 'y' ? MIN_CHAT_HEIGHT : MIN_CHAT_WIDTH, next)))

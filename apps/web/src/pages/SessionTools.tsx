@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 WorkbenchTools、WorkspacePanel、画布内容、浏览器及显式工具开关。
- * [OUTPUT]: 为所有会话装配同一棵工具树，启用画布不重挂文件、变更和终端；PPT 实时预览操作注入共用页头，全部关闭时隐藏工具区并保留内容。
+ * [OUTPUT]: 为所有会话装配同一棵工具树，启用画布或交换面板不重挂文件与终端；PPT 实时预览操作注入共用页头，全部关闭时隐藏工具区并保留内容。
  * [POS]: SessionPage 的工具组合层；设计能力只扩展画布和浏览器内容；只在浏览器可见时持有原生浏览器，保留设计通知与重同步，检索不抢面板开关。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -22,7 +22,7 @@ import { requestDeliveryPreview } from '@/features/design-canvas/delivery-previe
 import { DesignBrowserSurface } from './DesignBrowserSurface'
 import '@/features/workspace/workspace.css'
 
-export function SessionTools({ sessionId, scope, navigation, preview, deck = Boolean(preview?.deck), panels, onOpenPanel, onReplacePanel, onClosePanel, onReorder, cwd, files, canvasDisabled, onEnableCanvas, design = false, children }: {
+export function SessionTools({ sessionId, scope, navigation, preview, deck = Boolean(preview?.deck), panels, onOpenPanel, onReplacePanel, onClosePanel, cwd, files, canvasDisabled, onEnableCanvas, design = false, children }: {
   sessionId: string
   scope: WorkspaceScope
   navigation: { id: number; url: string } | null
@@ -32,7 +32,6 @@ export function SessionTools({ sessionId, scope, navigation, preview, deck = Boo
   onOpenPanel(tool: WorkbenchTool): void
   onReplacePanel(from: WorkbenchTool, to: WorkbenchTool): void
   onClosePanel(tool: WorkbenchTool): void
-  onReorder(panels: WorkbenchTool[]): void
   cwd?: string
   files?: SessionFileChange[]
   canvasDisabled?: boolean
@@ -82,7 +81,7 @@ export function SessionTools({ sessionId, scope, navigation, preview, deck = Boo
     setResearchHold(false)
     onReplacePanel('canvas', 'browser')
   }
-  return <WorkbenchTools key={JSON.stringify(scope)} scope={scope} panels={panels} onReplace={onReplacePanel} onClose={onClosePanel} onReorder={onReorder} deck={deck} browser={!design || embeddedBrowser}
+  return <WorkbenchTools key={JSON.stringify(scope)} scope={scope} panels={panels} onReplace={onReplacePanel} onClose={onClosePanel} deck={deck} browser={!design || embeddedBrowser}
       renderCanvas={renderSurfaceNavigation => !design
         ? <WorkspaceCanvasEntry unavailable={windowTarget()?.transport === 'relay'} disabled={canvasDisabled || !onEnableCanvas} onEnable={onEnableCanvas ?? (async () => {})} />
         : <div className="design-surface-pane">{isValidElement(children)

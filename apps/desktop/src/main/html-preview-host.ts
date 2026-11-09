@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖工作台宿主、平台隔离视图、HTML 资源协议和快捷键转发。
- * [OUTPUT]: 导出 HtmlPreviewHost，预览跟随界面缩放，仅为可见预览采集缓存画面并在原生截图前复查状态；离屏截图使用独立分区，各截图路径限时回退，保留海报字体核验、全程超时/取消回收、独立浏览器备用截图与关联阶段诊断。
+ * [OUTPUT]: 导出 HtmlPreviewHost，预览跟随界面缩放，仅为可见预览采集缓存画面并在原生截图前复查状态；离屏截图使用独立分区，各截图路径限时回退，保留海报字体核验、全程超时/取消回收、独立浏览器备用截图与关联阶段诊断。 原生视口保留工具栏下方直角与底部圆角。
  * [POS]: 主进程 HTML 预览宿主；离屏截图按目标像素尺寸输出，不透明图编码 JPEG，透明图保留 PNG。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -205,7 +205,7 @@ export class HtmlPreviewHost {
     const [width, height] = owner.getContentSize()
     const x = Math.max(0, Math.min(width, Math.round(bounds.x * zoom))), y = Math.max(0, Math.min(height, Math.round(bounds.y * zoom)))
     preview.view.setBounds({ x, y, width: Math.max(0, Math.min(width - x, Math.round(bounds.width * zoom))), height: Math.max(0, Math.min(height - y, Math.round(bounds.height * zoom))) })
-    preview.view.setBorderRadius(Math.max(0, Math.round((bounds.radius ?? 0) * zoom)))
+    preview.view.setBorderRadius(Math.max(0, Math.round((bounds.radius ?? 0) * zoom)), bounds.squareTop === true)
     preview.visible = bounds.width > 0 && bounds.height > 0
     preview.pageTurns = pageTurns
     this.setPreviewVisible(preview, preview.visible)

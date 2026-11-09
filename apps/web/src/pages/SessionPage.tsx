@@ -250,7 +250,7 @@ export function SessionPage() {
       <SubagentDialog onOpenFile={workspace.openFile} onOpenWorkspaceFile={workspace.openWorkspaceFile} onOpenBrowser={workspace.openBrowser} />
       <WorkspaceToolsPortal key="tools">
         <SessionTools key={JSON.stringify(workspace.scope)} sessionId={view.id} scope={workspace.scope} cwd={view.cwd} files={view.files} navigation={workspace.view.navigation}
-          panels={workspace.panels} onOpenPanel={workspace.showTool} onReplacePanel={workspace.replaceTool} onClosePanel={workspace.closeTool} onReorder={workspace.reorder} />
+          panels={workspace.panels} onOpenPanel={workspace.showTool} onReplacePanel={workspace.replaceTool} onClosePanel={workspace.closeTool} />
       </WorkspaceToolsPortal>
     </div>
   }
@@ -483,7 +483,7 @@ export function SessionPage() {
       {sessionHeader}{conversation}
       <WorkspaceToolsPortal key="tools">
         <SessionTools key={JSON.stringify(workspace.scope)} design={Boolean(view.design)} cwd={view.cwd} files={view.files} canvasDisabled={expertDisabled} onEnableCanvas={async () => { try { await setExpert(view.id, 'monkeyai-design') } catch (error) { throw new Error(errorMessage(error)) } }} sessionId={view.id} scope={workspace.scope} navigation={workspace.view.navigation}
-          deck={isDeck} panels={workspace.panels} onOpenPanel={workspace.showTool} onReplacePanel={workspace.replaceTool} onClosePanel={workspace.closeTool} onReorder={workspace.reorder}
+          deck={isDeck} panels={workspace.panels} onOpenPanel={workspace.showTool} onReplacePanel={workspace.replaceTool} onClosePanel={workspace.closeTool}
           preview={view.design && showsBrowserPreview ? {
             designPath: view.design.localDesignPath,
             nodes: browserPreviewArtifacts,

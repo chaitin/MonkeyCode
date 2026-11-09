@@ -563,3 +563,70 @@ func TestConfigurationFailureRetainsTheAcceptedTerminalIdentity(t *testing.T) {
 	}
 	awaitState(t, m, "session", "running")
 }
+
+func TestMultipleTerminalSlotsShareSessionButNotLifecycle(t *testing.T) {
+	m := newTestManager(t, &fakeBackend{})
+	first, second := request(m, "same-session", 0), request(m, "same-session", 0)
+	second.Slot = 1
+	for _, r := range []OpenRequest{first, second} {
+		if _, err := m.Open(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	waitSlot := func(index uint32, phase string) State {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			state, err := m.Get("same-session", index)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if state.State == phase {
+				return state
+			}
+			time.Sleep(time.Millisecond)
+		}
+		t.Fatalf("slot %d did not reach %s", index, phase)
+		return State{}
+	}
+	waitSlot(0, "running")
+	waitSlot(1, "running")
+	if list := m.List(); list.ActiveCount != 2 || len(list.Items) != 2 {
+		t.Fatalf("independent terminals missing: %+v", list)
+	}
+	if _, err := m.Close(identity(m, second)); err != nil {
+		t.Fatal(err)
+	}
+	closed := waitSlot(1, "closed")
+	waitSlot(0, "running")
+	second = request(m, "same-session", closed.SlotRevision)
+	second.Slot = 1
+	if _, err := m.Open(second); err != nil {
+		t.Fatal(err)
+	}
+	waitSlot(1, "running")
+	if _, err := m.Open(second); err != nil {
+		t.Fatal(err)
+	}
+	if m.List().ActiveCount != 2 {
+		t.Fatal("idempotent open duplicated terminal")
+	}
+	if err := m.BeginDelete(context.Background(), "same-session"); err != nil {
+		t.Fatal(err)
+	}
+	if m.List().ActiveCount != 0 {
+		t.Fatal("session deletion leaked a terminal")
+	}
+	third := request(m, "same-session", 0)
+	third.Slot = 2
+	if _, err := m.Open(third); err == nil {
+		t.Fatal("new slot bypassed deletion gate")
+	}
+	third.Slot = MaxTerminals
+	if _, err := m.Open(third); err == nil {
+		t.Fatal("out-of-range slot accepted")
+	}
+	if _, err := m.Get("same-session", MaxTerminals); err == nil {
+		t.Fatal("out-of-range lookup accepted")
+	}
+}

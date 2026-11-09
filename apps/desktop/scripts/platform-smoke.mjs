@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实 Electron、现代平台与本机 HTTP 夹具。
- * [OUTPUT]: 验证协议响应、网络、视图生命周期、导航与分区隔离。
+ * [OUTPUT]: 验证协议响应、网络、视图生命周期、顶部直角裁切尺寸与恢复、导航与分区隔离。
  * [POS]: 平台原生烟测；只使用临时 profile，不加载用户账号。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -50,12 +50,21 @@ app.whenReady().then(async () => {
   await assert.rejects(platform.fetch(base, { signal: AbortSignal.abort() }));
   owner = new BrowserWindow({ show: false });
   const view = platform.createView(owner.id, 'browser-a');
-  const native = owner.contentView.children.find(child => child.webContents === view.webContents);
+  const native = owner.contentView.children.find(child => child.children?.some(clip => clip.children?.some(page => page.webContents === view.webContents)));
+  const clip = native.children[0], page = clip.children[0];
   assert.equal(native.getVisible(), false);
   const prefs = view.webContents.getLastWebPreferences();
   assert.equal(prefs.sandbox, true); assert.equal(prefs.contextIsolation, true); assert.equal(prefs.nodeIntegration, false); assert.equal(prefs.webSecurity, true); assert.ok(!prefs.preload);
   view.setBounds({ x: 12, y: 15, width: 200, height: 150 }); view.setBorderRadius(8); view.setVisible(true);
   assert.deepEqual(native.getBounds(), { x: 12, y: 15, width: 200, height: 150 }); assert.equal(native.getVisible(), true);
+  view.setBorderRadius(22, true);
+  assert.deepEqual(clip.getBounds(), { x: 0, y: -22, width: 200, height: 172 });
+  assert.deepEqual(page.getBounds(), { x: 0, y: 22, width: 200, height: 150 });
+  view.setBounds({ x: 24, y: 30, width: 300, height: 220 });
+  assert.deepEqual(page.getBounds(), { x: 0, y: 22, width: 300, height: 220 });
+  view.setBorderRadius(8);
+  assert.deepEqual(clip.getBounds(), { x: 0, y: 0, width: 300, height: 220 });
+  assert.deepEqual(page.getBounds(), { x: 0, y: 0, width: 300, height: 220 });
   await view.webContents.loadURL(base + '/alpha');
   await view.webContents.loadURL(base + '/beta');
   assert.equal(view.canGoBack(), true);

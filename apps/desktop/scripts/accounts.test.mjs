@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖账号索引、主进程监督器与宿主替身。
- * [OUTPUT]: 验证账号切换、凭据生命周期、登录链接与取消的请求及主 frame 隔离、浏览器打开失败回退、登录失败文案及迁移后的密钥确认。
+ * [OUTPUT]: 验证绝对目录打开与文件拒绝、账号切换、凭据生命周期、登录链接与取消的请求及主 frame 隔离、浏览器打开失败回退、登录失败文案及迁移后的密钥确认。
  * [POS]: 桌面账号边界测试；提供设备偏好替身。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -54,7 +54,7 @@ function fixture(t, { desktopReturn = undefined, browserFailure = false, beforeA
     app: { getPath: () => dir, on: () => {}, getLocale: () => 'en-US', focus: () => {} },
     ipcMain: { handle: (name, handler) => handlers.set(name, (...args) => handler(event, ...args.slice(1))) },
     BrowserWindow: { fromWebContents: contents => (contents === webContents ? window : null), getAllWindows: () => [window] },
-    shell: { openExternal: url => {
+    shell: { openPath: async path => { opened.push(path); return '' }, openExternal: url => {
       opened.push(url)
       if (browserFailure === 'sync') throw new Error('browser unavailable')
       return browserFailure ? Promise.reject(new Error('browser unavailable')) : Promise.resolve()
@@ -627,4 +627,16 @@ test('runtime 证书错误保留原因码，不创建已登录账号', async t =
   f.setLoginFailure(Object.assign(new Error('TLS failed'), { name: 'LoginError', reason: ErrorCode.certificateUntrusted }))
   await assert.rejects(f.login(oldServer), { code: ErrorCode.certificateUntrusted })
   assert.equal(f.accounts.currentAccount(), null)
+})
+
+
+test('打开工作区只接受绝对目录，文件路径不会被执行', async t => {
+  const f = fixture(t)
+  await f.handlers.get('shell:openDirectory')({}, f.dir)
+  assert.deepEqual(f.opened, [f.dir])
+  const file = join(f.dir, 'document.txt')
+  writeFileSync(file, 'fixture')
+  await assert.rejects(f.handlers.get('shell:openDirectory')({}, file), /invalid_path/)
+  assert.throws(() => f.handlers.get('shell:openDirectory')({}, 'relative'), /invalid_path/)
+  assert.deepEqual(f.opened, [f.dir])
 })
