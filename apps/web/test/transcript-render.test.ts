@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实转录、页脚、活动行组件与隔离 DOM、会话状态替身。
- * [OUTPUT]: 验证消息交互和渲染隔离；压缩记录前面是拉链文件图标，显示简短信息和释放量，独立记录不带页脚，错误与文件仍可见；补充消息分段不隐藏运行提示或伪装整轮结束。
+ * [OUTPUT]: 验证消息交互和渲染隔离；压缩记录前面是拉链文件图标，显示对应触发方式的结论和释放量，独立记录不带页脚，错误与文件仍可见；补充消息分段不隐藏运行提示或伪装整轮结束。
  * [POS]: 会话转录组件回归。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -69,7 +69,7 @@ test('standalone compaction records show brief notices and tokens without footer
     for (const id of ['compact-auto', 'compact-manual']) {
       const record = container.querySelector('[data-message-id="' + id + '"]')!
       assert.equal(record.getAttribute('data-role'), 'system')
-      assert.match(record.querySelector('.message-compaction')!.textContent!, /session.compaction.manual · session.compaction.saved tokens=168,460/)
+      assert.equal(record.querySelector('.message-compaction')!.textContent, 'session.compaction.' + id.replace('compact-', '') + ' · session.compaction.saved tokens=168,460')
       assert.equal(record.querySelector('[data-footer]'), null)
     }
     assert.deepEqual([...container.querySelectorAll('.chat-message')].map(node => node.getAttribute('data-message-id')), ['u', 'compact-auto', 'compact-manual', 'reply', 'failure', 'files'])

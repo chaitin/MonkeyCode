@@ -872,15 +872,46 @@
 .message-compaction-detail {
   font-variant-numeric: tabular-nums;
 }
-/* 规模说明比结果更淡，弱化到辅助层级；窄栏放不下时整段换到下一行，不把结果挤成两截。 */
-.message-compaction-scale,
+.message-compaction-toggle {
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.message-compaction-toggle:hover,
+.message-compaction-toggle:focus-visible {
+  color: var(--foreground);
+}
+.message-compaction-toggle:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.message-compaction-details {
+  flex-basis: 100%;
+  min-width: 0;
+  margin: 4px 0 0;
+}
+.message-compaction-details > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.message-compaction-details dt,
+.message-compaction-details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.message-compaction-details dd,
+.message-compaction-warning {
+  font-variant-numeric: tabular-nums;
+}
 .message-compaction-warning {
   min-width: 0;
   overflow-wrap: anywhere;
-  font-variant-numeric: tabular-nums;
-}
-.message-compaction-scale {
-  filter: opacity(0.75);
 }
 /* 压缩后仍高于目标：用警示色明说，别让用户以为已经腾出空间。 */
 .message-compaction-warning {

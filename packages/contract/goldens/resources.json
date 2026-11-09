@@ -622,7 +622,8 @@
           "last_workspace": ""
         },
         "display": {
-          "tool_summaries": true
+          "tool_summaries": true,
+          "tool_use_summaries": true
         },
         "experts": [
           {

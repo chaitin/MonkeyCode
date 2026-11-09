@@ -140,6 +140,7 @@ async function fixture(language = 'zh-CN') {
     './changed-files.css': {},
     './file-panel.css': {},
   }
+  dependencies.react.useLayoutEffect = dependencies.react.useEffect
   const fileLoader = createSourceLoader({ '@/services/host': dependencies['@/services/host'] })
   dependencies['@/services/acp/files'] = fileLoader.load(fileLoader.source('services/acp/files.ts'))
   const load = (name: string) => {

@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖真实引擎、runtime、模型剧本与 MCP 能力替身。
- * [OUTPUT]: 通过默认代码模式验证专家展示语言进入真实模型请求、原始提示词与执行清单隔离、资源与工具白名单、Logo 可选参考分支、显式退出后同轮生图与写入门禁、原生制作 workflow 规划加载/暂缓/再启动及恢复身份。
+ * [INPUT]: 依赖真实引擎、runtime、含独立技能指令消息的模型剧本与 MCP 能力替身。
+ * [OUTPUT]: 通过默认代码模式验证专家展示语言进入真实模型请求、原始提示词与执行清单隔离、资源与工具白名单、Logo 可选参考分支、真实确认退出后同轮生图与写入门禁、原生制作 workflow 规划加载/暂缓/再启动及恢复身份。
  * [POS]: 专家发布与实际执行的端到端契约；生产生命周期测试不提交媒体任务。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,13 +10,23 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { startMcpServer } from '../src/mcp-server.ts'
-import { codeCall, codeCatalog, codeSearch, lastCodeResult, liveRuntime, newSession, prompt, registerCapability, requireEngine, resourceItems, toolNames, type ToolCall } from './harness.ts'
+import { codeCall, codeCatalog, codeSearch, lastCodeResult, liveRuntime, newSession, prompt, registerCapability, requireEngine, resourceItems, toolNames, type ModelRequest, type ToolCall } from './harness.ts'
 
 // 专家包在真引擎里：能力带来的专家包（内置设计专家）和本机编出来的专家都要被引擎接受，
 // 专家的提示词、规则、技能与内置工具白名单真的到模型那一轮，普通会话不受影响，重开后身份还在。
 
 const DESIGN_EXPERT = fileURLToPath(new URL('../../design-expert/', import.meta.url))
 const DESIGN_EXPERT_ID = 'monkeyai-design'
+
+function scriptOutput(request: ModelRequest, call: ToolCall): string {
+  const result = lastCodeResult(request)
+  if (call.name === 'Skill' && !result.error) {
+    const { skill } = call.arguments as { skill: string }
+    const instructions = JSON.stringify(request.messages.filter(message => message.role === 'user'))
+    assert.ok(instructions.includes(`# Skill: ${skill}`), 'full skill instructions reach the model separately from the code result')
+  }
+  return result.error ?? result.output
+}
 
 test('an expert package brought by a capability (the bundled design expert) is accepted by the real engine', { timeout: 120_000 }, async (t) => {
   if (!requireEngine(t)) return
@@ -86,7 +96,7 @@ test('native logo workflow asks for optional references and continues in the sam
     let questionCount = 0
     const advance = (outcome: string): ToolCall => ({ name: 'Workflow', arguments: { action: 'complete_step', outcome, evidence: 'Logo reference branch contract; tools are loopback-only stubs and generate no real media.' } })
     const script: Array<{ call: ToolCall; result: RegExp }> = [
-      { call: { name: 'Skill', arguments: { skill: 'canvas-workflow' } }, result: /action=select_route/ },
+      { call: { name: 'Skill', arguments: { skill: 'canvas-workflow' } }, result: /Skill instructions loaded into the conversation/ },
       { call: { name: 'Workflow', arguments: { action: 'select_route', route: 'logo' } }, result: /current_step=brand-brief/ },
       { call: advance('ready'), result: /current_step=analyze-logo-reference/ },
       { call: advance('missing_reference'), result: /outcome "missing_reference" is not allowed/ },
@@ -117,8 +127,7 @@ test('native logo workflow asks for optional references and continues in the sam
     const results: string[] = []
     const live = await liveRuntime(t, { turn: (body, step) => {
       if (step > 1) {
-        const result = lastCodeResult(body)
-        results.push(result.error ?? result.output)
+        results.push(scriptOutput(body, script[step - 2]!.call))
       }
       const entry = script[step - 1]
       return entry ? [entry.call.name === 'ExecuteCode' ? entry.call : codeCall(entry.call)] : 'Logo reference branches verified with loopback-only tools.'
@@ -160,9 +169,10 @@ test('native logo workflow asks for optional references and continues in the sam
 test('explicit logo cancellation releases same-turn image generation and stays released after reload', { timeout: 120_000 }, async t => {
   if (!requireEngine(t)) return
   for (const mode of ['before_route', 'deleted_preview', 'already_cancelled'] as const) await t.test(mode, async t => {
+    const userRequest = '只要生图就行，不要走 logo 的流程。生成两张头像。仅验证本地替身，不生成真实媒体。'
     const advance = (outcome: string): ToolCall => ({ name: 'Workflow', arguments: { action: 'complete_step', outcome, evidence: 'Branch-only cancellation fixture; old preview is intentionally absent and no real media is generated.' } })
     const script: Array<{ call: ToolCall; result: RegExp }> = [
-      { call: { name: 'Skill', arguments: { skill: 'canvas-workflow' } }, result: /action=select_route/ },
+      { call: { name: 'Skill', arguments: { skill: 'canvas-workflow' } }, result: /Skill instructions loaded into the conversation/ },
       ...(mode === 'before_route' ? [] : [
         { call: { name: 'Workflow', arguments: { action: 'select_route', route: 'logo' } }, result: /current_step=brand-brief/ },
         { call: advance('ready'), result: /current_step=analyze-logo-reference/ },
@@ -174,9 +184,9 @@ test('explicit logo cancellation releases same-turn image generation and stays r
         { call: advance('committed'), result: /current_step=review-round-1/ },
       ]),
       ...(mode === 'already_cancelled' ? [{ call: advance('cancelled'), result: /Workflow is cancelled/ }] : []),
-      { call: { name: 'Workflow', arguments: { action: 'cancel', evidence: '用户明确要求：只要生图就行，不要走 logo 的流程；生成两张头像。' } }, result: /Workflow cancelled.*guards are released/ },
+      { call: { name: 'Workflow', arguments: { action: 'cancel', evidence: userRequest } }, result: /Workflow cancelled.*guards are released/ },
       { call: { name: 'Workflow', arguments: { action: 'status' } }, result: /No active workflow/ },
-      { call: { name: 'Skill', arguments: { skill: 'image-generation' } }, result: /Image Generation/ },
+      { call: { name: 'Skill', arguments: { skill: 'image-generation' } }, result: /Skill instructions loaded into the conversation/ },
       { call: codeSearch('mcp__monkeyai-media__media_generate_image', 1), result: /mcp__monkey_media__connect/ },
       { call: { name: 'mcp__monkeyai-media__connect', arguments: {} }, result: /Connected to MCP server monkeyai-media/ },
       { call: codeSearch('mcp__monkeyai-media__media_generate_image', 1), result: /mcp__monkey_media__media_generate_image/ },
@@ -193,8 +203,7 @@ test('explicit logo cancellation releases same-turn image generation and stays r
     let expectedResult = false
     const live = await liveRuntime(t, { turn: body => {
       if (expectedResult) {
-        const result = lastCodeResult(body)
-        results.push(result.error ?? result.output)
+        results.push(scriptOutput(body, script[cursor - 1]!.call))
       }
       const entry = script[cursor++]
       expectedResult = !!entry
@@ -216,8 +225,17 @@ test('explicit logo cancellation releases same-turn image generation and stays r
     })
     await live.page.request('_monkeyai/config/sync', {})
     const { sessionId } = await newSession(live.page, live.rt, { profile: DESIGN_EXPERT_ID, capabilities: { design: {} } })
-    const first = await prompt(live.page, sessionId, '只要生图就行，不要走 logo 的流程。生成两张头像。仅验证本地替身，不生成真实媒体。')
+    let confirmations = 0
+    live.page.handle('_monkeyai/session/question', params => {
+      const [question] = params.questions as Array<{ header: string; question: string }>
+      assert.equal(question?.header, '确认流程操作')
+      assert.match(question!.question, /是否取消任务/)
+      confirmations += 1
+      return { answers: [{ header: question!.header, question: question!.question, selected: ['取消任务'] }] }
+    })
+    const first = await prompt(live.page, sessionId, userRequest)
     assert.equal(first.stopReason, 'end_turn')
+    assert.equal(confirmations, 1, 'cancellation requires a fresh confirmation through the real question channel')
     const calls = () => mcp.requests.filter(request => request.method === 'tools/call').map(request => (request.params as { name: string }).name)
     assert.deepEqual(calls(), ['media_generate_image', 'canvas_create_image', 'media_generate_image', 'canvas_create_image'], 'two image requests finish in the same turn with no preview, vectorization or jury calls')
     await live.page.request('session/close', { sessionId })
@@ -252,7 +270,7 @@ test('native logo selection preserves all candidates and rerolls templates or fa
       ],
     }
     const script: Array<{ call: ToolCall; result: RegExp }> = [
-      { call: { name: 'Skill', arguments: { skill: 'canvas-workflow' } }, result: /action=select_route/ },
+      { call: { name: 'Skill', arguments: { skill: 'canvas-workflow' } }, result: /Skill instructions loaded into the conversation/ },
       { call: { name: 'Workflow', arguments: { action: 'select_route', route: 'logo' } }, result: /current_step=brand-brief/ },
       { call: advance('ready'), result: /current_step=analyze-logo-reference/ },
       { call: advance('no_reference'), result: /current_step=inspect-canvas/ },
@@ -269,8 +287,7 @@ test('native logo selection preserves all candidates and rerolls templates or fa
     const results: string[] = []
     const live = await liveRuntime(t, { turn: (body, step) => {
       if (step > 1) {
-        const result = lastCodeResult(body)
-        results.push(result.error ?? result.output)
+        results.push(scriptOutput(body, script[step - 2]!.call))
       }
       return script[step - 1] ? [codeCall(script[step - 1]!.call)] : 'Logo reroll contract verified without real generation.'
     } })
@@ -324,8 +341,7 @@ test('bundled storyboard workflow starts through native Skill and Workflow tools
   const live = await liveRuntime(t, {
     turn: (body, step) => {
       if (step > 1) {
-        const result = lastCodeResult(body)
-        results.push(result.error ?? result.output)
+        results.push(scriptOutput(body, calls[step - 2]!))
       }
       const call = calls[step - 1]
       return call ? [codeCall(call)] : 'Workflow lifecycle verified; no manuscript or media was generated.'
@@ -353,7 +369,7 @@ test('bundled storyboard workflow starts through native Skill and Workflow tools
   assert.equal(results.length, calls.length)
   for (const [index, { route }] of runs.entries()) {
     const offset = index * 5
-    assert.match(results[offset]!, /action=select_route/, 'Skill must actually activate the workflow, not just publish its files')
+    assert.match(results[offset]!, /Skill instructions loaded into the conversation/)
     assert.match(results[offset + 1]!, new RegExp(`route=${route} current_step=inspect`))
     assert.match(results[offset + 1]!, /# Skill: short-drama-production-protocol/, 'the shared protocol is automatically loaded for storyboard steps')
     assert.doesNotMatch(results[offset + 1]!, /failed to load|cannot load internal skill/)
