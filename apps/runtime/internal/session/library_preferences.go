@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖本机默认选择、账号资源目录、专家依赖和 store 的偏好校验。
  * [OUTPUT]: 提供资源选择捕获与变更校验；新建重试固定默认值，仍按最新目录和专家约束校验；凭证拒绝带连接器名称。
- * [POS]: Library 的资源选择边界；编目与解析由 library.go 承担，新建与会话内变更共用校验。
+ * [POS]: Library 的资源选择边界；编目由 library.go 驱动，连接器解析由 library_connectors 承担，新建与会话内变更共用校验。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 package session

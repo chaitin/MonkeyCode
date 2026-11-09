@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖账号资源目录、引擎、能力与管理器的状态锁。
  * [OUTPUT]: 定义资源协调依赖、目录快照和配置采用标记；资源快照先比较配置修订再比较执行器内版本，接收快照与配置后同步工具身份；展示清单原子写入并记录错误，部署身份与客户端展示及输出语言纳入热更新指纹，采用凭证记为新会话默认绑定。
- * [POS]: 资源协调器的组合边界；准备、激活、选择及状态投影由职责文件承接。
+ * [POS]: 资源协调器的组合边界；共用目录重试规则覆盖删除、凭证失效和不支持绑定的授权方式变更；准备、激活、选择及状态投影由职责文件承接。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 package session
@@ -125,13 +125,17 @@ func staleCatalog(err error) (int, bool) {
 }
 
 // needsCatalogSync 判断解析失败是否值得同步一次目录再试：404 是目录过期；403 要求重新认证时，
-// 同步后的目录才能点出是哪个凭证，用户若已重新授权也能直接成功。
+// 同步后的目录才能点出是哪个凭证；400 拒绝独立绑定时，按最新授权方式清掉不再适用的绑定。
 func needsCatalogSync(err error) bool {
 	if _, stale := staleCatalog(err); stale {
 		return true
 	}
 	var apiErr *controlplane.Error
-	return errors.As(err, &apiErr) && apiErr.Status == 403 && apiErr.Code == "authorization_required"
+	if !errors.As(err, &apiErr) {
+		return false
+	}
+	return apiErr.Status == 403 && apiErr.Code == "authorization_required" ||
+		apiErr.Status == 400 && apiErr.Code == "credential_binding_unsupported"
 }
 
 // connectorResolutionMessage 把连接器解析失败说成用户能处理的话：404 是所选资源已不在服务端，

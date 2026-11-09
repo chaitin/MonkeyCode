@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实会话创建入口、resources_test 的管理器与 library_test 的可控连接器目录。
- * [OUTPUT]: 验证新建重试固定默认凭证，手动选择按刷新后的目录校验；持续拒绝时点名连接器，普通 403 不推断资源类型，失败释放准备引用。
+ * [OUTPUT]: 验证新建重试固定默认凭证，手动选择按刷新后的目录校验；凭证失效或不支持绑定时最多同步一次，普通 400 不重试，普通 403 不推断资源类型，失败释放准备引用。
  * [POS]: 新建会话资源准备的回归测试；与恢复会话共用目录替身，不连接模型服务。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -94,6 +94,8 @@ func TestNewSessionReportsResolutionFailureWithoutChangingChoices(t *testing.T) 
 		{"forbidden", &controlplane.Error{Status: 403, Code: "forbidden", Message: "HTTP 403"}, "无权使用", 0, false},
 		{"unknown-forbidden", &controlplane.Error{Status: 403, Message: "HTTP 403"}, "无权使用", 0, false},
 		{"not-found", &controlplane.Error{Status: 404, Message: "HTTP 404"}, "所选资源已在服务端删除或变更", 1, false},
+		{"unsupported-binding", &controlplane.Error{Status: 400, Code: "credential_binding_unsupported", Message: "此连接不使用独立凭证绑定"}, "此连接不使用独立凭证绑定", 1, true},
+		{"invalid-binding", &controlplane.Error{Status: 400, Code: "credential_binding_invalid", Message: "凭证绑定无效"}, "凭证绑定无效", 0, true},
 		{"login-required", &controlplane.Error{Status: 401, Message: "需要重新登录"}, "需要重新登录", 0, true},
 		{"server-unavailable", &controlplane.Error{Status: 503, Message: "HTTP 503"}, "HTTP 503", 0, true},
 		{"cancelled", context.Canceled, "context canceled", 0, true},

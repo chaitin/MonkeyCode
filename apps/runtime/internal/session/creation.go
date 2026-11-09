@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖引擎、资源协调器、能力生命周期与会话存储。
  * [OUTPUT]: 按本机偏好传入摘要生成开关；按客户端当前展示语言提供普通和单轮会话创建；操作请求先持久登记预分配 ID，各阶段共享截止时间；建成前保存资源引用，失败回收实例；持久会话建成后通知其他界面，并记住所用模型与凭证。 正常会话协商目标能力并在创建回执中返回快照，单轮会话不启用目标。
- * [POS]: session 的创建边界；Manager 继续承担已建会话的调度与恢复。
+ * [POS]: session 的创建边界；只将本次实际解析使用的独立凭证记为默认，关闭工具的历史选择仍留在会话；Manager 继续承担已建会话的调度与恢复。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 package session
@@ -465,7 +465,18 @@ func (m *Manager) newSession(ctx context.Context, cwd string, meta map[string]an
 	m.mu.Unlock()
 	m.resources.queue(ctx, live)
 	m.rememberModel(modelID)
-	m.resources.rememberBindings(prepared.Resolved.Bindings)
+	// 关闭工具的历史绑定不是本次使用的凭证，不能覆盖其他会话刚改过的默认选择。
+	usedBindings := map[string]string{}
+	for _, connector := range prepared.Resolved.Connectors {
+		if connector["authorization_mode"] != "independent" {
+			continue
+		}
+		id, _ := connector["id"].(string)
+		if credential := prepared.Resolved.Bindings[id]; credential != "" {
+			usedBindings[id] = credential
+		}
+	}
+	m.resources.rememberBindings(usedBindings)
 	response := map[string]any{"goal": created.Goal, "goalModeAvailable": created.GoalModeAvailable, "cwd": cwd, "isDefaultWorkspace": isDefaultWorkspace, "model": modelID, "thinking": selectedThinking, "contextWindow": nil}
 	if info.MediaImageModelID != "" {
 		response["mediaImageModelId"] = info.MediaImageModelID

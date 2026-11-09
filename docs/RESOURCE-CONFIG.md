@@ -19,7 +19,11 @@
 
 | 文件 | 职责 |
 |---|---|
-| `apps/runtime/internal/session/library.go` | 账号资源目录 → 物化文件 → 生成 `resource_config`；资源包租约与 GC |
+| `apps/runtime/internal/session/library.go` | 账号、本机与能力资源编目，目录快照、专家与规则选择 |
+| `apps/runtime/internal/session/library_packages.go` | 本机资源读写与校验，技能与专家包按内容版本发布 |
+| `apps/runtime/internal/session/library_connectors.go` | 连接器解析、凭证绑定清理与专家工具范围 |
+| `apps/runtime/internal/session/library_configuration.go` | 编目与解析结果 → 引擎 `resource_config` |
+| `apps/runtime/internal/session/library_lifetime.go` | 资源包租约、持久会话引用与版本回收 |
 | `apps/runtime/internal/session/resources.go` | 会话级协调：激活时下发、变化时热更新、快照合并、状态广播 |
 
 ## 1. 磁盘布局
@@ -422,6 +426,8 @@ skills/<n>/…       专家自带技能，整包拷入
 - **本机**：`connectors/user/local.enc.json`，AES 加密。客户端看到的是遮蔽视图——`headers` / `env` 的值一律空串，`maskedKeys` 告诉编辑器哪些键在磁盘上有值（不变量 5）。
 - **服务端 connector**：先经 `POST /api/v1/resources/resolve` 解析，再拼成 streamable-http server。只有同时满足「有网关调用密钥」和 `isCallableConnector()`（`mcp_gateway.authentication = api_key`、`transport = streamable_http`、`required_scope = mcp:invoke`、`capabilities` 含 `invoke`、`authorization_status ∈ {authorized, not_required}`、URL 是 http(s)）才会进入 `servers`。
 
+`connector_bindings` 只用于 `authorization_mode = independent`。目录就绪后，`none`（免授权）和 `centralized`（统一授权）连接的旧绑定会被移除；连接器仍按会话选择和专家依赖参与解析。目录未就绪时保留原绑定。先读取就绪状态，再读取目录，避免首次发布期间误删绑定。关闭全部 MCP 仍保留有效凭证选择，解析请求只发送启用连接的绑定。若服务端返回 `400/credential_binding_unsupported`，新建、恢复、热更新和专家切换各自最多刷新目录并重试一次，再按最新授权方式清理绑定。其他 400 不触发这次重试。专家切换重新校验目标；成功后启用目标必需 MCP，失败保留原选择。
+
 `X-MonkeyAI-Resource-Version` = `sha256([credential_id, credential.revision, credential.config_revision, connector.tools_version, connector.tools])`。OMA 在只有 tool_filter 变化时会复用旧连接，这个头变了才会重连并重新发现工具——重新授权或 schema 变更靠它生效。
 
 `enabled` 的最终值 = `!policyDisabled && (prefs.enabled['mcp/' + 服务键] ?? 默认值)`，其中 `policyDisabled` 表示解析结果里这个 connector 一个可用工具都没有。白名单只放只含字母、数字、`_`、`-` 的工具；会话模型是 Chat Completions 时，完整名 `mcp__<name>__<工具>` 还要在 64 以内（超过 128 字节的由引擎缩成别名，其余协议不用运行时管）。被去掉的工具同时进黑名单，全部被去掉的连接器停用，专家必需的连接器因此不可用时拦住发送；它们在会话资源状态里列为 `tool_name_unsupported`，换模型后按新上限重算。
@@ -605,7 +611,7 @@ revision 越过"已发出过"的值，而不只是"已生效"的值：一次失�
 | 关注点 | 位置 |
 |---|---|
 | `resource_config` / 快照类型 | `apps/runtime/internal/engine/types.go`、`packages/protocol/src/runtime-resources.ts` |
-| 目录 → 物化 → 组装 | `apps/runtime/internal/session/library.go` |
+| 目录 → 物化 → 组装 | `apps/runtime/internal/session/library.go`、`library_packages.go`、`library_connectors.go`、`library_configuration.go` |
 | 会话协调、热更新、广播 | `apps/runtime/internal/session/resources.go` |
 | 服务端目录拉取与技能下载 | `apps/runtime/internal/sync/resources.go`、`apps/runtime/internal/sync/skillpackages.go` |
 | ETag 轮询与网关密钥 | `apps/runtime/internal/sync/configsync.go` |
@@ -613,7 +619,7 @@ revision 越过"已发出过"的值，而不只是"已生效"的值：一次失�
 | 会话资源引用、租约与回收 | `apps/runtime/internal/session/library_lifetime.go` |
 | 本机 MCP / 偏好 / 遮蔽 | `apps/runtime/internal/store/localconfig.go`、`packages/protocol/src/mcp.ts` |
 | 本机 MCP 连接测试 | `apps/runtime/internal/discovery/`、`apps/web/src/pages/settings/sections/ConnectionTest.tsx` |
-| 本机技能与专家定义 | `apps/runtime/internal/session/library.go` |
+| 本机技能与专家定义 | `apps/runtime/internal/session/library_packages.go` |
 | 引擎 RPC 与事件分发 | `apps/runtime/internal/engine/ohmyagent.go`、`apps/runtime/internal/engine/rpc.go` |
 | ACP 扩展方法表 | `packages/protocol/src/methods.ts` |
 | 快照 → 界面选择项 | `apps/web/src/widgets/capabilities/capability-choices.ts` |

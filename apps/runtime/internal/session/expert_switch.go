@@ -1,5 +1,6 @@
 // [INPUT]: 依赖显式专家选择、同会话引擎切换、资源目录和持久切换意图。
 // [OUTPUT]: 按客户端展示语言原位双向切换专家，保持画布身份，串行输入和资源更新；旧专家不可用时临时恢复后切换，失败销毁恢复实例；中断提交按引擎身份读回，不因目录删除阻塞后续选择。
+// 目标资源解析复用目录重试规则，最多同步一次并重新校验目标；成功切换启用目标专家的必需 MCP，失败保留原专家选择。
 // [POS]: 专家切换事务边界；画布属于任务，专家仅决定当前执行规则。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
@@ -146,24 +147,36 @@ func (m *Manager) SetExpert(ctx context.Context, id, target string, client Clien
 		if err != nil {
 			return err
 		}
-		changed, err := m.resources.prepareSelected(ctx, preferences, target, nil)
-		if err != nil {
-			return err
-		}
-		if changed {
-			m.resources.RefreshCatalogs()
-		}
-		expert, err := m.resources.library().Expert(target)
-		if err != nil {
-			return err
-		}
-		if target == designExpertID {
-			if err := m.ensureDesignWorkspace(ctx, s); err != nil {
+		var expert *CompiledExpert
+		var resolved *Resolved
+		syncedCatalogs := false
+		for {
+			if ctx.Err() != nil {
+				return context.Cause(ctx)
+			}
+			changed, err := m.resources.prepareSelected(ctx, preferences, target, nil)
+			if err != nil {
 				return err
 			}
-		}
-		resolved, err := m.resources.library().ResolveConnectors(ctx, preferences, expert)
-		if err != nil {
+			if changed {
+				m.resources.RefreshCatalogs()
+			}
+			expert, err = m.resources.library().Expert(target)
+			if err != nil {
+				return err
+			}
+			resolved, err = m.resources.library().ResolveConnectors(ctx, preferences, expert)
+			if err == nil {
+				break
+			}
+			if ctx.Err() != nil {
+				return context.Cause(ctx)
+			}
+			if needsCatalogSync(err) && !syncedCatalogs && m.resources.deps.syncCatalogs != nil {
+				syncedCatalogs = true
+				m.resources.deps.syncCatalogs(ctx)
+				continue
+			}
 			return err
 		}
 		if problem := m.resources.connectorProblem(resolved.Issues); problem != "" {
@@ -173,6 +186,18 @@ func (m *Manager) SetExpert(ctx context.Context, id, target string, client Clien
 			return errors.New(resolved.Problem)
 		}
 		preferences.ConnectorBindings = resolved.Bindings
+		if expert != nil {
+			for _, dependency := range expert.Definition.Connectors {
+				if dependency.Required {
+					preferences.Enabled[store.ConnectorEnabledKey(dependency.ConnectorID)] = true
+				}
+			}
+		}
+		if target == designExpertID {
+			if err := m.ensureDesignWorkspace(ctx, s); err != nil {
+				return err
+			}
+		}
 		var recovered *engine.Session
 		adopted := false
 		if !active {

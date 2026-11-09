@@ -98,7 +98,7 @@ func (s *connectorSource) requests() []map[string]any {
 
 func (s *connectorSource) Resolve(_ context.Context, input map[string]any) (*resourcesync.ExpertManifest, error) {
 	// 真实请求在发送时已序列化；这里拷一份，免得解析后对绑定的改写污染记录
-	recorded := map[string]any{"connector_ids": append([]string{}, input["connector_ids"].([]string)...)}
+	recorded := map[string]any{"connector_ids": append([]string{}, input["connector_ids"].([]string)...), "expert_id": input["expert_id"]}
 	bindings := map[string]string{}
 	for id, credential := range input["connector_bindings"].(map[string]string) {
 		bindings[id] = credential
