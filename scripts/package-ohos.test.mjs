@@ -65,7 +65,11 @@ test('HAP staging rebuilds the shell with current public configuration and no si
   const shortcuts = JSON.parse(readFileSync(join(f.root, 'harmony/electron/src/main/resources/base/profile/shortcuts_config.json'), 'utf8'))
   assert.equal(shortcuts.shortcuts[0].wants[0].bundleName, 'fixture.fresh')
   for (const file of ['harmony/oh-package.json5', 'harmony/electron/oh-package.json5']) {
-    assert.equal(JSON.parse(readFileSync(join(f.root, file), 'utf8')).version, '26.1029.2')
+    // 夹具按 .json5 的习惯带尾逗号，writeHarmonyOhpmVersions 只替换 version 的值、不重排格式，
+    // 所以这里按文本核对；JSON.parse 会被尾逗号拒绝，那是夹具的写法而不是写回逻辑的问题。
+    const text = readFileSync(join(f.root, file), 'utf8')
+    assert.match(text, /"version"\s*:\s*"26\.1029\.2"/, `${file} 的 version 没有写成 26.1029.2`)
+    assert.match(text, /,\n}\n$/, `${file} 的原有格式不该被重写`)
   }
   assert.deepEqual(report.privateNames, [])
   assert.equal(readFileSync(join(f.desktop, 'out/main/index.js'), 'utf8'), 'export default ' + JSON.stringify(report.config))
