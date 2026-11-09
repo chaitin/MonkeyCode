@@ -21,6 +21,19 @@ it('keyboard-only movement immediately follows the new available bottom edge', (
   expect(value.initialValues.originY).toBe(420);
   expect(value.animations.originY).toBe(420);
 });
+it.each([12, 100, 200])('握姿移动从当前横坐标 %s 开始缓动，不延迟键盘避让', currentOriginX => {
+    const value = composerPinnedLayout({
+      currentOriginX, targetOriginX: 300,
+      currentOriginY: 700, targetOriginY: 420,
+      currentWidth: 620, targetWidth: 620,
+      currentHeight: 100, targetHeight: 100,
+    } as Parameters<typeof composerPinnedLayout>[0]);
+    expect(value.initialValues.originX).toBe(currentOriginX);
+    // Jest 的 Reanimated mock 将 timing 立即结算至终值。
+    expect(value.animations.originX).toBe(300);
+    expect(value.initialValues.originY).toBe(420);
+    expect(value.animations.originY).toBe(420);
+});
 it('composer expansion starts and ends on the same bottom edge', () => {
   const value = layout(48, 136, 650);
   expect(

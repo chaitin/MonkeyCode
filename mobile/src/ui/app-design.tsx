@@ -52,21 +52,29 @@ const COMPOSER_COMPACT_RADIUS = 24;
 const MORPH_DURATION = 240;
 const MORPH_EASING = Easing.out(Easing.cubic);
 
-/** Follow parent/keyboard movement immediately; animate only the card's own height change. */
+/** 键盘与宽度变化即时跟随；握姿导致的水平位移及卡片高度变化使用独立缓动。 */
 export const composerPinnedLayout: LayoutAnimationFunction = values => {
   'worklet';
   const heightChanged = values.currentHeight !== values.targetHeight;
+  const slideHorizontally =
+    values.currentWidth === values.targetWidth &&
+    values.currentOriginX !== values.targetOriginX;
   const timing = { duration: MORPH_DURATION, easing: MORPH_EASING };
   return {
     initialValues: {
-      originX: values.targetOriginX,
+      originX: slideHorizontally ? values.currentOriginX : values.targetOriginX,
       originY:
         values.targetOriginY + values.targetHeight - values.currentHeight,
       width: values.targetWidth,
       height: values.currentHeight,
     },
     animations: {
-      originX: values.targetOriginX,
+      originX: slideHorizontally
+        ? withTiming(values.targetOriginX, {
+            duration: MORPH_DURATION,
+            easing: Easing.inOut(Easing.cubic),
+          })
+        : values.targetOriginX,
       originY: heightChanged
         ? withTiming(values.targetOriginY, timing)
         : values.targetOriginY,
