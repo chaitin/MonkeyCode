@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实 BrowserPane、React 生命周期和保留原生页面的宿主替身。
- * [OUTPUT]: 验证前台链接选中、原生关闭及批次关闭、恢复期间增删合并、重挂载及导航消费记录恢复，不刷新用户页面。
+ * [OUTPUT]: 验证真实标签的键盘切换与数量上限、当前标签导航、前台链接选中、原生关闭及恢复合并，不刷新用户页面。
  * [POS]: 浏览器面板状态恢复回归；不访问用户账号或外部网站。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -71,12 +71,6 @@ async function fixture(t: TestContext) {
     '@monkeyai/host-bridge': { browserUrl },
     '@/services/host': { host: { kind: 'electron', browser } },
     '@/shared/errors': { errorMessage: (error: unknown) => String(error) },
-    './DesignBrowserChrome': {
-      BrowserLoginOffer: () => null,
-      BrowserTabs: ({ tabs, activeTabId, onSelectTab, onNewTab }: { tabs: { id: string; title: string }[]; activeTabId: string; onSelectTab(id: string): void; onNewTab(): void }) => React.createElement('div', null,
-        ...tabs.map(tab => React.createElement('button', { key: tab.id, 'data-tab': tab.id, 'aria-selected': tab.id === activeTabId, onClick: () => onSelectTab(tab.id) }, tab.title || tab.id)),
-        React.createElement('button', { 'data-new-tab': '', onClick: onNewTab }, 'new')),
-    },
     './NativeViewport': { NativeViewport: Viewport },
   })
   const { BrowserPane } = loader.load(loader.source('features/workspace/BrowserPane.tsx'))
@@ -120,17 +114,17 @@ test('reopening a remounted browser restores the live page without replaying its
 test('agent-opened normal tabs appear without stealing selection; research pages stay out of the tab strip', async t => {
   const f = await fixture(t)
   await f.render({ navigation: { id: 1, url: 'https://example.test/form' } })
-  const tabs = () => f.container.querySelectorAll('[data-tab]').length
-  assert.equal(tabs(), 0, 'a single normal tab has no tab strip')
+  const tabs = () => f.container.querySelectorAll('[data-browser-tab]').length
+  assert.equal(tabs(), 1, 'a single tab keeps the tab strip visible')
   await f.emit({ ...f.scope, tabId: 'agent-background' }, 'https://example.test/search')
-  assert.equal(tabs(), 0)
+  assert.equal(tabs(), 1)
   const normal: BrowserState = { ...f.scope, tabId: 'tab-agent', url: 'https://example.test/article', title: 'Article', loading: false, canGoBack: false, canGoForward: false, userOpened: true }
   f.pages.set(JSON.stringify([f.scope.accountId, f.scope.sessionId, normal.tabId]), normal)
   await f.emit({ ...f.scope, tabId: normal.tabId }, normal.url)
   assert.equal(tabs(), 2)
-  assert.equal(f.container.querySelector<HTMLButtonElement>('[aria-selected="true"]')!.dataset.tab, 'main')
+  assert.equal(f.container.querySelector<HTMLButtonElement>('[aria-selected="true"]')!.closest<HTMLElement>('[data-browser-tab]')!.dataset.browserTab, 'main')
   assert.equal(f.address().value, 'https://example.test/form')
-  await React.act(async () => f.container.querySelector<HTMLButtonElement>('[data-tab="tab-agent"]')!.click())
+  await React.act(async () => f.container.querySelector<HTMLButtonElement>('[data-browser-tab="tab-agent"] .design-browser-tab-main')!.click())
   assert.equal(f.address().value, normal.url)
   assert.equal(f.navigations.length, 1, 'selecting the already loaded tab must not reload it')
 })
@@ -153,16 +147,16 @@ test('foreground page links select their already loaded tab once, without replay
   const normal: BrowserState = { ...f.scope, tabId: 'tab-link', url: 'https://example.test/article', title: 'Article', loading: false, canGoBack: false, canGoForward: false, userOpened: true }
   f.pages.set(JSON.stringify([f.scope.accountId, f.scope.sessionId, normal.tabId]), normal)
   await f.emit(normal, normal.url, true)
-  assert.equal(f.container.querySelector<HTMLButtonElement>('[aria-selected="true"]')!.dataset.tab, normal.tabId)
+  assert.equal(f.container.querySelector<HTMLButtonElement>('[aria-selected="true"]')!.closest<HTMLElement>('[data-browser-tab]')!.dataset.browserTab, normal.tabId)
   assert.equal(f.address().value, normal.url)
   assert.equal(f.navigations.length, 1)
-  await React.act(async () => f.container.querySelector<HTMLButtonElement>('[data-tab="main"]')!.click())
+  await React.act(async () => f.container.querySelector<HTMLButtonElement>('[data-browser-tab="main"] .design-browser-tab-main')!.click())
   await f.emit(normal, normal.url + '#updated')
-  assert.equal(f.container.querySelector<HTMLButtonElement>('[aria-selected="true"]')!.dataset.tab, 'main')
+  assert.equal(f.container.querySelector<HTMLButtonElement>('[aria-selected="true"]')!.closest<HTMLElement>('[data-browser-tab]')!.dataset.browserTab, 'main')
   assert.equal(f.address().value, navigation.url)
   assert.equal(f.navigations.length, 1)
   await f.emit({ ...normal, sessionId: 'other' }, normal.url, true)
-  assert.equal(f.container.querySelector<HTMLButtonElement>('[aria-selected="true"]')!.dataset.tab, 'main')
+  assert.equal(f.container.querySelector<HTMLButtonElement>('[aria-selected="true"]')!.closest<HTMLElement>('[data-browser-tab]')!.dataset.browserTab, 'main')
 })
 
 test('native closure removes foreground and background tabs without reloading the survivor or reviving closed pages', async t => {
@@ -176,14 +170,14 @@ test('native closure removes foreground and background tabs without reloading th
   }
   const foreground = await open('foreground', true), background = await open('background', false)
   await f.closed(background)
-  assert.equal(f.container.querySelector<HTMLButtonElement>('[aria-selected="true"]')!.dataset.tab, 'foreground')
+  assert.equal(f.container.querySelector<HTMLButtonElement>('[aria-selected="true"]')!.closest<HTMLElement>('[data-browser-tab]')!.dataset.browserTab, 'foreground')
   assert.equal(f.address().value, foreground.url)
   await f.closed(foreground)
-  assert.equal(f.container.querySelectorAll('[data-tab]').length, 0)
+  assert.equal(f.container.querySelectorAll('[data-browser-tab]').length, 1)
   assert.equal(f.address().value, navigation.url)
   assert.equal(f.navigations.length, 1)
   await f.remount({ navigation })
-  assert.equal(f.container.querySelectorAll('[data-tab]').length, 0)
+  assert.equal(f.container.querySelectorAll('[data-browser-tab]').length, 1)
   assert.equal(f.address().value, navigation.url)
   const first = await open('first', true), second = await open('second', true)
   await f.closed(first, second)
@@ -210,8 +204,8 @@ test('late restoration merges new links and closure without losing selection or 
   await f.emit(next, next.url, true)
   await f.closed(old)
   await React.act(async () => finish(saved))
-  assert.deepEqual([...f.container.querySelectorAll<HTMLElement>('[data-tab]')].map(tab => tab.dataset.tab), ['main', 'new'])
-  assert.equal(f.container.querySelector<HTMLButtonElement>('[aria-selected="true"]')!.dataset.tab, 'new')
+  assert.deepEqual([...f.container.querySelectorAll<HTMLElement>('[data-browser-tab]')].map(tab => tab.closest<HTMLElement>('[data-browser-tab]')!.dataset.browserTab), ['main', 'new'])
+  assert.equal(f.container.querySelector<HTMLButtonElement>('[aria-selected="true"]')!.closest<HTMLElement>('[data-browser-tab]')!.dataset.browserTab, 'new')
   assert.equal(f.address().value, next.url)
   assert.equal(f.navigations.length, 1)
 })
@@ -221,17 +215,17 @@ test('restoration preserves all tabs and the selected tab while a hidden page ca
   const navigation = { id: 1, url: 'https://example.test/admin' }
   await f.render({ navigation })
   await React.act(async () => f.container.querySelector<HTMLButtonElement>('button[aria-label="workspace.browser.newTab"]')!.click())
-  const selected = f.container.querySelector<HTMLButtonElement>('[data-tab][aria-selected="true"]')!.dataset.tab!
+  const selected = f.container.querySelector<HTMLButtonElement>('[data-browser-tab] [aria-selected="true"]')!.closest<HTMLElement>('[data-browser-tab]')!.dataset.browserTab!
   await f.emit({ ...f.scope, tabId: selected }, 'https://example.test/second')
   const count = f.navigations.length
   await f.render({ active: false, navigation })
   await f.emit({ ...f.scope, tabId: selected }, 'https://example.test/second/agent-updated')
   await f.remount({ navigation })
-  assert.equal(f.container.querySelectorAll('[data-tab]').length, 2)
-  assert.equal(f.container.querySelector<HTMLButtonElement>('[aria-selected="true"]')!.dataset.tab, selected)
+  assert.equal(f.container.querySelectorAll('[data-browser-tab]').length, 2)
+  assert.equal(f.container.querySelector<HTMLButtonElement>('[aria-selected="true"]')!.closest<HTMLElement>('[data-browser-tab]')!.dataset.browserTab, selected)
   assert.equal(f.address().value, 'https://example.test/second/agent-updated')
   assert.equal(f.navigations.length, count)
-  await React.act(async () => f.container.querySelector<HTMLButtonElement>('[data-tab="main"]')!.click())
+  await React.act(async () => f.container.querySelector<HTMLButtonElement>('[data-browser-tab="main"] .design-browser-tab-main')!.click())
   assert.equal(f.address().value, navigation.url)
   assert.equal(f.navigations.length, count, 'switching restored native tabs must not reload them')
 })
@@ -263,4 +257,41 @@ test('failed restoration offers a read-only retry instead of reopening a stale U
   await React.act(async () => [...f.container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'session.retry')!.click())
   assert.equal(f.address().value, 'https://example.test/admin/unsaved-form')
   assert.equal(f.navigations.length, 1)
+})
+
+test('browser tabs support keyboard selection and enforce the new-tab limit', async t => {
+  const f = await fixture(t)
+  await f.render()
+  const add = () => f.container.querySelector<HTMLButtonElement>('[aria-label="workspace.browser.newTab"]')!
+  await React.act(async () => add().click())
+  const tabButtons = () => [...f.container.querySelectorAll<HTMLButtonElement>('[role="tab"]')]
+  const press = async (key: string) => React.act(async () => {
+    f.container.querySelector('[role="tab"][aria-selected="true"]')!.dispatchEvent(new window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+  })
+  await press('ArrowLeft')
+  assert.equal(document.activeElement, tabButtons()[0])
+  assert.equal(tabButtons()[0].getAttribute('aria-selected'), 'true')
+  await press('End')
+  assert.equal(document.activeElement, tabButtons()[1])
+  await press('ArrowRight')
+  assert.equal(document.activeElement, tabButtons()[0], 'arrow navigation wraps around')
+  await press('Home')
+  assert.equal(document.activeElement, tabButtons()[0])
+  for (let i = 2; i < 16; i++) await React.act(async () => add().click())
+  assert.equal(tabButtons().length, 16)
+  assert.equal(add().disabled, true)
+  const count = f.navigations.length
+  await React.act(async () => add().click())
+  assert.equal(f.navigations.length, count, 'disabled plus does not create another native page')
+})
+
+test('ordinary browser navigation follows the selected tab without overwriting the main page', async t => {
+  const f = await fixture(t)
+  await f.render({ navigation: { id: 1, url: 'https://example.test/main' } })
+  await React.act(async () => f.container.querySelector<HTMLButtonElement>('[aria-label="workspace.browser.newTab"]')!.click())
+  const tabId = f.container.querySelector('[role="tab"][aria-selected="true"]')!.closest<HTMLElement>('[data-browser-tab]')!.dataset.browserTab!
+  await f.render({ navigation: { id: 2, url: 'https://example.test/selected' } })
+  assert.deepEqual(f.navigations.at(-1), { tabId, url: 'https://example.test/selected', navigationId: 2 })
+  const main = f.saved(f.scope).tabs.find(tab => tab.tabId === 'main')!
+  assert.equal(main.url, 'https://example.test/main')
 })

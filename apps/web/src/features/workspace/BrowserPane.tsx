@@ -1,29 +1,30 @@
 /**
  * [INPUT]: 依赖宿主 browser 接口与能力范围、React 状态和 NativeViewport。
- * [OUTPUT]: 提供 BrowserPane，恢复标签且不重放旧导航；消费宿主前台新页的选中通知，后台新页只加入标签栏；同步原生关闭，并合并恢复期间的标签增删；设计浏览器注入统一左上角导航，PPT 隐藏浏览器页签。登录导入气泡默认不出现，用户提交新地址且该页加载完成后才出现，关掉后不再自动出现。地址栏加号后的三点菜单可手动导入本机 Cookie，菜单按内容撑宽且选项不折行。只剩一个标签时关闭它会清回起始页，不拒绝关闭。
- * [POS]: workspace 浏览器入口；展示动作交给宿主，工具栏交给 DesignBrowserChrome，空白页以紧凑目录展示 browser-inspiration 站点。
+ * [OUTPUT]: 提供 BrowserPane，恢复标签且不重放旧导航；消费宿主前台新页的选中通知，后台新页只加入标签栏；同步原生关闭，并合并恢复期间的标签增删；普通浏览与设计预览共用标签和地址栏，PPT 显式隐藏浏览器页签。登录导入气泡默认不出现，用户提交新地址且该页加载完成后才出现，关掉后不再自动出现。地址栏的更多菜单可手动导入本机 Cookie，菜单按内容撑宽且选项不折行。只剩一个标签时关闭它会清回起始页，不拒绝关闭。
+ * [POS]: workspace 浏览器入口；展示动作交给宿主，工具栏交给 BrowserChrome，空白页以紧凑目录展示 browser-inspiration 站点。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { Add01Icon, ArrowLeft01Icon, ArrowRight01Icon, Cancel01Icon, Globe02Icon, LinkSquare01Icon, MoreHorizontalIcon, RefreshIcon } from '@hugeicons/core-free-icons'
+import { Globe02Icon } from '@hugeicons/core-free-icons'
 import { Button } from '@monkeyai/ui/components/button'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
-import { Input } from '@monkeyai/ui/components/input'
 import { browserUrl, type BrowserState, type BrowserTarget, type WorkspaceScope } from '@monkeyai/host-bridge'
 import { host } from '@/services/host'
 import { errorMessage } from '@/shared/errors'
 import { inspirationLogo, inspirationLogoBackground, inspirationRegion, inspirationSiteMark, inspirationSites, inspirationWindow, INSPIRATION_CATEGORY_ORDER, INSPIRATION_VISIBLE_COUNT, type InspirationCategoryId, type InspirationRegion, type InspirationSite } from './browser-inspiration'
-import { BrowserLoginOffer, BrowserTabs, DesignBrowserChrome } from './DesignBrowserChrome'
+import { BrowserLoginOffer, BrowserChrome } from './BrowserChrome'
 import { NativeViewport } from './NativeViewport'
 
-export function BrowserPane({ scope, active, navigation, variant = 'workspace', onShowCanvas, sidebar, letterbox = false, pageTurnUrl, content, contentTitle, onReloadContent, toolbarStart, toolbarEnd, surfaceNavigation, navigationOnly = false, onClosePanel }: {
+const MAX_BROWSER_TABS = 16
+
+export function BrowserPane({ scope, active, navigation, navigationTarget = 'active', onShowCanvas, sidebar, letterbox = false, pageTurnUrl, content, contentTitle, onReloadContent, toolbarStart, toolbarEnd, surfaceNavigation, navigationOnly = false, onClosePanel }: {
   scope: WorkspaceScope
   active: boolean
   navigation: { id: number; url: string } | null
-  variant?: 'workspace' | 'design'
+  /** 产物更新固定投递主标签；普通导航跟随当前标签。 */
+  navigationTarget?: 'active' | 'main'
   onShowCanvas?(): void
   sidebar?: ReactNode
   /** 幻灯片信箱是深色，圆角裁切露出来的底要跟着变，避免白边。 */
@@ -64,10 +65,9 @@ export function BrowserPane({ scope, active, navigation, variant = 'workspace', 
   const tabStates = useRef(new Map<string, BrowserState>())
   const pendingFocus = useRef(false)
   const separateTabs = useRef(false)
-  const design = variant === 'design'
   const canImportCookies = host.features?.chromeImport !== false && !!host.browser?.importChromeCookies
-  const visibleContent = !design || activeTab === 'main' ? content : undefined
-  const visibleSidebar = !design || activeTab === 'main' ? sidebar : undefined
+  const visibleContent = activeTab === 'main' ? content : undefined
+  const visibleSidebar = activeTab === 'main' ? sidebar : undefined
   const displayTabs = content ? tabs.map(tab => tab.id === 'main' ? { ...tab, title: contentTitle?.trim() || '设计预览' } : tab) : tabs
   activeTabRef.current = activeTab
   const targetRef = useRef<BrowserTarget>(scope)
@@ -256,9 +256,9 @@ export function BrowserPane({ scope, active, navigation, variant = 'workspace', 
     if (!active || !navigation || navigated.current === navigation.id) return
     navigated.current = navigation.id
     dismissLoginOffer()
-    if (design) void loadTab('main', navigation.url, navigation.id)
+    if (navigationTarget === 'main') void loadTab('main', navigation.url, navigation.id)
     else void navigate(navigation.url, navigation.id)
-  }, [active, navigation?.id, scope.accountId, scope.sessionId, visibleContent, design, activeTab, restored])
+  }, [active, navigation?.id, scope.accountId, scope.sessionId, visibleContent, navigationTarget, activeTab, restored])
   const action = (action: 'back' | 'forward' | 'reload' | 'stop' | 'download') => {
     address.current?.blur()
     if (visibleContent) {
@@ -326,7 +326,7 @@ export function BrowserPane({ scope, active, navigation, variant = 'workspace', 
     if (!separateTabs.current) void loadTab(id, cached?.url && cached.url !== 'about:blank' ? cached.url : 'about:blank')
   }
   const newTab = () => {
-    if (tabsRef.current.length >= 16) return
+    if (tabsRef.current.length >= MAX_BROWSER_TABS) return
     dismissLoginOffer()
     rememberTab()
     const id = `tab-${crypto.randomUUID()}`
@@ -391,74 +391,19 @@ export function BrowserPane({ scope, active, navigation, variant = 'workspace', 
       ) : null)}
     </NativeViewport>
   )
-  // 右栏里只有一个标签页时不显示标签行，新建标签放在地址栏这一行；设计主展示区的标签行还放着页面导航，照旧常驻
-  const plainTabs = !surfaceNavigation && !navigationOnly
   if (!hydrated) return <div className="workspace-browser">{surfaceNavigation && <div className="design-browser-tabs">{surfaceNavigation}</div>}<div className="workspace-placeholder" role="status">{t('session.loading')}</div></div>
   return (
     <div className="workspace-browser">
-      {variant === 'design' ? <DesignBrowserChrome state={visibleContent ? null : state} url={url} addressRef={address} tabs={displayTabs} activeTabId={activeTab} onUrl={setUrl} onNavigate={() => void navigate(url, undefined, true)} onAction={action} onShowCanvas={onShowCanvas} surfaceNavigation={surfaceNavigation} navigationOnly={navigationOnly} onNewTab={newTab} onFocusHost={() => host.browser.focusHost?.()} onSelectTab={showTab} onCloseTab={closeTab} onClosePanel={onClosePanel} onCapture={capture} onOpenExternal={openExternal} onCopy={copyUrl} bookmarked={bookmarked} onImportCookies={canImportCookies ? importChrome : undefined} importCookiesLabel={t('workspace.browser.importCookies')} importing={importing} /> : <>
-        {navigationOnly ? <div className="design-browser-tabs">{surfaceNavigation}</div> : (!plainTabs || displayTabs.length > 1) && <BrowserTabs className={'workspace-browser-tabs' + (plainTabs ? ' workspace-browser-tab-strip' : '')} tabs={displayTabs} activeTabId={activeTab} activeTitle={state?.title} onNewTab={newTab} onSelectTab={showTab} onCloseTab={closeTab} onClosePanel={onClosePanel} surfaceNavigation={surfaceNavigation} bare={plainTabs} />}
-        <form
-        className="workspace-browser-toolbar"
-        onSubmit={(event) => {
-          event.preventDefault()
-          void navigate(url, undefined, true)
-        }}
-      >
-        {toolbarStart && <div className="browser-workspace-toolbar-start">{toolbarStart}</div>}
-        <Button type="button" variant="ghost" size="icon-xs" aria-label={t('workspace.browser.back')} disabled={!state?.canGoBack} onClick={() => action('back')}>
-          <HugeiconsIcon icon={ArrowLeft01Icon} size={14} />
-        </Button>
-        <Button type="button" variant="ghost" size="icon-xs" aria-label={t('workspace.browser.forward')} disabled={!state?.canGoForward} onClick={() => action('forward')}>
-          <HugeiconsIcon icon={ArrowRight01Icon} size={14} />
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-xs"
-          aria-label={t(state?.loading ? 'workspace.browser.stop' : 'workspace.browser.reload')}
-          onClick={() => action(state?.loading ? 'stop' : 'reload')}
-        >
-          <HugeiconsIcon icon={state?.loading ? Cancel01Icon : RefreshIcon} size={13} />
-        </Button>
-        <Input
-          ref={address}
-          className="workspace-address"
-          value={url}
-          onChange={(event) => setUrl(event.target.value)}
-          placeholder={t('workspace.browser.address')}
-          aria-label={t('workspace.browser.address')}
-          onFocus={(event) => event.currentTarget.select()}
-          onKeyDown={(event) => {
-            if (event.key === 'Escape') {
-              setUrl(state?.url === 'about:blank' ? '' : (state?.url ?? ''))
-              address.current?.blur()
-            }
-          }}
-        />
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-xs"
-          aria-label={t('workspace.browser.external')}
-          disabled={!state?.url || state.url === 'about:blank'}
-          onClick={() => void host.openExternal(state!.url).catch(() => setError('load'))}
-        >
-          <HugeiconsIcon icon={LinkSquare01Icon} size={13} />
-        </Button>
-        {plainTabs && <Button type="button" variant="ghost" size="icon-xs" aria-label={t('workspace.browser.newTab')} title={t('workspace.browser.newTab')} disabled={displayTabs.length >= 16} onClick={newTab}>
-          <HugeiconsIcon icon={Add01Icon} size={14} />
-        </Button>}
-        {canImportCookies && <DropdownMenu>
-          <DropdownMenuTrigger render={<Button type="button" variant="ghost" size="icon-xs" aria-label={t('workspace.browser.more')} title={t('workspace.browser.more')} />}>
-            <HugeiconsIcon icon={MoreHorizontalIcon} size={14} />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-max min-w-48 whitespace-nowrap">
-            <DropdownMenuItem disabled={!state?.url || state.url === 'about:blank' || importing} onClick={importChrome}>{t('workspace.browser.importCookies')}</DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>}
-        {toolbarEnd}
-      </form></>}
+      <BrowserChrome
+        state={visibleContent ? null : state} url={url} addressRef={address} tabs={displayTabs} activeTabId={activeTab}
+        onUrl={setUrl} onNavigate={() => void navigate(url, undefined, true)} onAction={action}
+        onShowCanvas={onShowCanvas} surfaceNavigation={surfaceNavigation} navigationOnly={navigationOnly}
+        onNewTab={newTab} canNewTab={tabs.length < MAX_BROWSER_TABS} onFocusHost={() => host.browser.focusHost?.()}
+        onSelectTab={showTab} onCloseTab={closeTab} onClosePanel={onClosePanel}
+        onCapture={capture} onOpenExternal={openExternal} onCopy={copyUrl} bookmarked={bookmarked}
+        onImportCookies={canImportCookies ? importChrome : undefined} importCookiesLabel={t('workspace.browser.importCookies')} importing={importing}
+        toolbarStart={toolbarStart} toolbarEnd={toolbarEnd}
+      />
       {chromeOffer && active && <BrowserLoginOffer
         canImport={Boolean(state?.url && state.url !== 'about:blank')}
         importing={importing}

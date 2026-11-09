@@ -1,0 +1,132 @@
+/*
+ * [INPUT]: 依赖 BrowserChrome 的结构及共享主题变量。
+ * [OUTPUT]: 提供常驻标签栏、当前标签与地址栏衔接、窄栏收缩及横向滚动样式。
+ * [POS]: workspace 的浏览器外观；由 BrowserChrome 引入，不依赖设计画布样式，也不改变终端标签。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+.design-browser-chrome {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  background: var(--background);
+  color: var(--foreground);
+}
+.browser-surface-navigation {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 8px;
+}
+.browser-surface-navigation .design-surface-switch { position: static; z-index: auto; }
+.browser-panel-close { margin-left: auto; }
+.design-browser-tabs {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  height: 38px;
+  padding: 4px 8px 0;
+  background: color-mix(in oklab, var(--foreground) 4%, var(--background));
+}
+.design-browser-chrome .design-browser-tab-list {
+  display: flex;
+  flex: 0 1 auto;
+  align-self: stretch;
+  min-width: 0;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.design-browser-chrome .design-browser-tab-list::-webkit-scrollbar { display: none; }
+.design-browser-chrome .design-browser-tab {
+  position: relative;
+  display: flex;
+  flex: 0 1 200px;
+  align-items: center;
+  width: 200px;
+  min-width: 100px;
+  max-width: 220px;
+  padding: 0 6px 0 10px;
+  border-radius: 8px 8px 0 0;
+  color: var(--muted-foreground);
+  font-size: var(--text-sm);
+}
+.design-browser-chrome .design-browser-tab:hover { background: color-mix(in oklab, var(--background) 55%, transparent); }
+.design-browser-chrome .design-browser-tab.is-active { background: var(--background); color: var(--foreground); }
+.design-browser-chrome .design-browser-tab:not(.is-active) + .design-browser-tab:not(.is-active)::before {
+  content: '';
+  position: absolute;
+  top: 9px;
+  bottom: 9px;
+  left: -2px;
+  width: 1px;
+  background: var(--workspace-divider);
+}
+.design-browser-chrome .design-browser-tab-main {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.design-browser-chrome .design-browser-tab-main svg { flex: none; }
+.design-browser-chrome .design-browser-tab-main span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.design-browser-chrome .design-browser-tab-close,
+.design-browser-chrome .design-browser-tab-add {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.design-browser-chrome .design-browser-tab-close { margin-left: 4px; }
+.design-browser-chrome .design-browser-tab-add { width: 28px; height: 28px; margin-bottom: 3px; }
+.design-browser-chrome .design-browser-tab-close:hover,
+.design-browser-chrome .design-browser-tab-add:hover { background: color-mix(in oklab, var(--foreground) 8%, transparent); }
+.design-browser-chrome .design-browser-tab-add:disabled { opacity: .35; cursor: default; }
+.design-browser-chrome :is(.design-browser-tab-main, .design-browser-tab-close, .design-browser-tab-add):focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.design-browser-nav {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 44px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--workspace-divider);
+  background: var(--background);
+}
+.design-browser-nav-group { display: inline-flex; flex: none; align-items: center; gap: 2px; }
+.design-browser-address,
+.design-browser-address:focus,
+.design-browser-address:focus-visible {
+  border: 0;
+  background: color-mix(in oklab, var(--foreground) 6%, var(--background));
+  box-shadow: none;
+  --tw-ring-shadow: 0 0 #0000;
+  --tw-ring-offset-shadow: 0 0 #0000;
+}
+.design-browser-address { flex: 1; min-width: 0; width: 0; height: 30px; border-radius: 8px; color: var(--muted-foreground); font-size: var(--text-sm); text-align: left; }
+.design-browser-address:focus { color: var(--foreground); outline: 1px solid var(--ring); outline-offset: -1px; }
+.design-browser-address:focus::placeholder { color: transparent; }

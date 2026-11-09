@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖WorkspacePanel 及各工作区子面板的类名和主题变量。
- * [OUTPUT]: 提供工作区页签、工具栏、目录、改动列表与浏览器布局样式，站点 Logo 使用固定对比衬底；导航工具入口常驻，选中项文字常显，其余按钮名在悬浮或聚焦时展开。登录导入提示是右下角气泡，点进浏览器时从右侧滑入，不铺满一行，不画边。改动范围合并进目录工具栏，数量显示在变更入口旁，不单独占一行。终端独立样式在 terminal.css；标签复用本文件的浏览器标签规则。
+ * [OUTPUT]: 提供工作区页签、工具栏、目录、改动列表与浏览器布局样式，站点 Logo 使用固定对比衬底；导航工具入口常驻，选中项文字常显，其余按钮名在悬浮或聚焦时展开。登录导入提示是右下角气泡，点进浏览器时从右侧滑入，不铺满一行，不画边。改动范围合并进目录工具栏，数量显示在变更入口旁，不单独占一行。终端独立样式在 terminal.css；终端标签基础规则保留在本文件，浏览器工具栏归 browser-chrome.css。
  * [POS]: workspace 样式入口，由 WorkspacePanel 引入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -246,15 +246,6 @@
   color: var(--muted-foreground);
   background: var(--muted);
 }
-.workspace-browser-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  height: 42px;
-  padding: 0 8px;
-  border-bottom: 1px solid color-mix(in oklab, var(--border) 50%, transparent);
-  flex-shrink: 0;
-}
 .workspace-browser-tabs {
   display: flex;
   flex: none;
@@ -359,32 +350,6 @@
 /* + 跟在最后一个标签后面，关闭留在行尾 */
 .workspace-browser-tabs .design-browser-tab-add { margin-right: auto; }
 .workspace-browser-tabs .design-browser-tab-add svg { pointer-events: none; }
-/* 右栏的标签行只在有多个标签时出现：标签平分宽度、一起缩窄，标题靠左、关闭在右，非当前标签之间一道竖线；
-   放不下才横向滚动，当前标签自动滚进视野 */
-.workspace-browser-tab-strip {
-  height: 36px;
-}
-.workspace-browser-tab-strip .design-browser-tab-list {
-  flex: 1;
-}
-.workspace-browser-tab-strip .design-browser-tab {
-  position: relative;
-  flex: 1 1 0;
-  min-width: 72px;
-  justify-content: space-between;
-}
-.workspace-browser-tab-strip .design-browser-tab-main {
-  flex: 1;
-}
-.workspace-browser-tab-strip .design-browser-tab:not(.is-active) + .design-browser-tab:not(.is-active)::before {
-  content: '';
-  position: absolute;
-  top: 8px;
-  bottom: 8px;
-  left: -2.5px;
-  width: 1px;
-  background: color-mix(in oklab, var(--border) 85%, transparent);
-}
 .browser-workspace-toolbar-start {
   display: flex;
   flex: none;
@@ -403,31 +368,6 @@
 .browser-workspace-toolbar-start .workspace-view-modes > button {
   height: 28px;
   padding-inline: 7px;
-}
-.workspace-address {
-  flex: 1;
-  min-width: 0;
-  width: auto;
-  height: 28px;
-  margin: 0 4px;
-  padding: 3px 8px;
-  border: 0;
-  background: color-mix(in oklab, var(--foreground) 6%, var(--background));
-  box-shadow: none;
-  text-align: center;
-  color: var(--muted-foreground);
-  font-size: 13px;
-}
-.workspace-address:focus,
-.workspace-address:focus-visible {
-  color: var(--foreground);
-  border: 0;
-  outline: none;
-  background: color-mix(in oklab, var(--foreground) 6%, var(--background));
-  box-shadow: none;
-}
-.workspace-address:focus::placeholder {
-  color: transparent;
 }
 .workspace-browser-viewport {
   flex: 1;

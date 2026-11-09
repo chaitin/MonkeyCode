@@ -5,7 +5,7 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useRef, useState } from 'react'
-import { DesignBrowserChrome } from '../src/features/workspace/DesignBrowserChrome'
+import { BrowserChrome } from '../src/features/workspace/BrowserChrome'
 import { createRoot } from 'react-dom/client'
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@monkeyai/ui/components/select'
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSub, DropdownMenuSubTrigger, DropdownMenuSubContent, DropdownMenuItem } from '@monkeyai/ui/components/dropdown-menu'
@@ -63,7 +63,7 @@ function Preview() {
   if (params.has('browser-menu')) {
     const noop = () => {}
     return <ThemeProvider><main style={{ padding: 12 }}>
-      <DesignBrowserChrome state={{ accountId: 'preview', sessionId: 'preview', url: 'https://example.invalid', title: '预览', loading: false, canGoBack: false, canGoForward: false }}
+      <BrowserChrome state={{ accountId: 'preview', sessionId: 'preview', url: 'https://example.invalid', title: '预览', loading: false, canGoBack: false, canGoForward: false }}
         url="" addressRef={addressRef} tabs={[]} activeTabId="" onUrl={noop} onNavigate={noop} onAction={noop} onShowCanvas={noop} onNewTab={noop} onSelectTab={noop} onCloseTab={noop}
         onCapture={noop} onOpenExternal={noop} onCopy={noop} bookmarked={false} onImportCookies={noop} importCookiesLabel={params.get('label') ?? '导入本机 Cookie'} />
     </main></ThemeProvider>

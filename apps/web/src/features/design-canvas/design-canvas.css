@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖画布节点、工具栏、属性面板与共享主题变量；外层几何由 workspace/session-workspace.css 定义。
- * [OUTPUT]: 提供画布和媒体工程界面样式；新增结果提示按内容展开并在窄画布换行；界面文字使用主题字重，底部工具条按组换行，图片输入区默认紧凑并保留展开。浏览器标签行与地址行同一底色，中间和底边不再各画一条细线；地址栏不描边，底色比纸面略灰。当前画布左上角入口不被后面挂着的浏览器或文件页关掉。
+ * [OUTPUT]: 提供画布和媒体工程界面样式；新增结果提示按内容展开并在窄画布换行；界面文字使用主题字重，底部工具条按组换行，图片输入区默认紧凑并保留展开。浏览器工具栏样式归 workspace/browser-chrome.css。当前画布左上角入口不被后面挂着的浏览器或文件页关掉。
  * [POS]: 设计画布样式入口；用户作品的字体由内容数据决定。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -337,34 +337,7 @@
   flex: 1;
   min-width: 0;
 }
-.design-browser-chrome {
-  display: flex;
-  flex: none;
-  flex-direction: column;
-  width: 100%;
-  background: var(--background);
-  color: var(--foreground);
-}
-.design-browser-tabs,
-.design-browser-nav {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-  min-width: 0;
-}
-.design-browser-tabs {
-  height: 48px;
-  padding: 0 8px 0 12px;
-}
-.design-browser-tabs .design-surface-switch,
-.design-tool-row .design-surface-switch {
-  position: static;
-  z-index: auto;
-  display: flex;
-  flex: none;
-}
+.design-tool-row .design-surface-switch { position: static; z-index: auto; display: flex; flex: none; }
 .session-workspace-tools.is-workbench .design-surface-pane {
   display: flex;
   flex: 1;
@@ -408,147 +381,6 @@
   cursor: pointer;
 }
 .design-tool-close:hover { color: var(--foreground); background: var(--muted); }
-.design-browser-tab-list {
-  display: flex;
-  flex: 1;
-  min-width: 0;
-  align-items: center;
-  gap: 4px;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.design-browser-tab-list::-webkit-scrollbar { display: none; }
-.design-browser-canvas,
-.design-browser-globe,
-.design-browser-tab-add { flex: none; }
-.design-browser-tab-add {
-  position: relative;
-  z-index: 2;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--foreground);
-  cursor: pointer;
-}
-.design-browser-tab-add:hover { background: var(--muted); }
-.design-browser-tab-add svg { pointer-events: none; }
-.design-browser-chrome { position: relative; z-index: 3; }
-.design-browser-canvas,
-.design-browser-globe,
-.design-browser-tab {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  height: 32px;
-  border: 0;
-  border-radius: 10px;
-  background: transparent;
-  color: var(--foreground);
-  font-size: var(--text-sm);
-  line-height: 1;
-  cursor: pointer;
-}
-.design-browser-canvas {
-  padding: 0 10px 0 8px;
-  background: color-mix(in oklab, var(--muted) 70%, white);
-}
-.design-browser-globe {
-  width: 32px;
-  color: var(--muted-foreground);
-}
-.design-browser-tab {
-  flex: none;
-  max-width: 240px;
-  gap: 2px;
-  padding: 0 4px 0 10px;
-  background: color-mix(in oklab, var(--muted) 42%, transparent);
-  color: var(--muted-foreground);
-  cursor: default;
-}
-.design-browser-tab.is-active {
-  background: color-mix(in oklab, var(--muted) 78%, white);
-  color: var(--foreground);
-}
-.design-browser-tab-main {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  height: 28px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
-.design-browser-tab-main span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.design-browser-tab-close {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  height: 18px;
-  padding: 0;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-}
-.design-browser-tab-close:hover { background: color-mix(in oklab, var(--foreground) 8%, transparent); }
-.design-browser-nav {
-  position: relative;
-  height: 40px;
-  padding: 0 8px;
-  background: var(--background);
-}
-.design-browser-nav-group {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-}
-.design-browser-nav-group.is-end { margin-left: auto; }
-.design-browser-address,
-.design-browser-address:focus,
-.design-browser-address:focus-visible {
-  border: 0;
-  outline: none;
-  background: color-mix(in oklab, var(--foreground) 6%, var(--background));
-  box-shadow: none;
-  --tw-ring-shadow: 0 0 #0000;
-  --tw-ring-offset-shadow: 0 0 #0000;
-}
-.design-browser-address {
-  position: absolute;
-  left: 132px;
-  right: 196px;
-  width: auto;
-  height: 28px;
-  text-align: center;
-  color: var(--muted-foreground);
-  font-size: var(--text-sm);
-}
-.design-browser-address:focus {
-  color: var(--foreground);
-}
-.design-browser-address:focus::placeholder { color: transparent; }
-.design-browser-more {
-  border: 1px solid var(--border);
-  border-radius: 999px;
-}
 .design-artifact-preview-pages li + li { margin-top: 10px; }
 .design-artifact-preview-pages button {
   display: grid;

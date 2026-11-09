@@ -75,8 +75,8 @@ async function surfaceFixture(t: { after(fn: () => Promise<void>): void }, optio
   })
   type BrowserProps = { active: boolean; surfaceNavigation?: ReactNode; navigationOnly?: boolean; onClosePanel?(): void }
   function renderBrowser({ active, surfaceNavigation, navigationOnly, onClosePanel }: BrowserProps, marker: string) {
-    const { DesignBrowserChrome } = loader.load(loader.source('features/workspace/DesignBrowserChrome.tsx'))
-    return createElement('div', { 'data-browser-active': String(active), [marker]: true }, createElement(DesignBrowserChrome, {
+    const { BrowserChrome } = loader.load(loader.source('features/workspace/BrowserChrome.tsx'))
+    return createElement('div', { 'data-browser-active': String(active), [marker]: true }, createElement(BrowserChrome, {
       state: null, url: '', addressRef: { current: null }, tabs: [{ id: 'tab', title: '新标签页' }], activeTabId: 'tab',
       surfaceNavigation, navigationOnly, onClosePanel, bookmarked: false,
       onUrl() {}, onNavigate() {}, onAction() {}, onNewTab() {}, onSelectTab() {}, onCloseTab() {}, onCapture() {}, onOpenExternal() {}, onCopy() {},
@@ -186,7 +186,7 @@ for (const deck of [false, true]) for (const mode of ['plain', 'preview', 'resea
       assert.equal(pane(tool).querySelector('.workbench-pane-drag'), null, '面板用导航交换内容，不再提供拖动入口')
     }
     assert.equal(f.terminalOpens(), 0, '恢复终端面板和展示导航不创建进程')
-    assert.equal(pane('browser').querySelectorAll('[aria-label="新建标签"]').length, deck ? 0 : 1, 'PPT 仍保留精简浏览器模式')
+    assert.equal(pane('browser').querySelectorAll('[aria-label="新建标签页"]').length, deck ? 0 : 1, 'PPT 仍保留精简浏览器模式')
     await act(async () => pane('browser').querySelector<HTMLButtonElement>('.workbench-pane-actions [aria-label^="关闭"]')!.click())
     assert.deepEqual(f.panels(), ['canvas', 'files', 'terminal'], '右上角只关闭浏览器')
     assert.ok(pane('browser').hidden)

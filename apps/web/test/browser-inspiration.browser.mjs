@@ -29,7 +29,7 @@ const loader = createSourceLoader({
     restore: async () => ({ tabs: [], activeTabId: 'main' }), onState: () => () => {}, onFocusAddress: () => () => {},
   } } },
   '@/shared/errors': { errorMessage: String },
-  './DesignBrowserChrome': { DesignBrowserChrome: () => null, BrowserTabs: () => null },
+  './BrowserChrome': { BrowserChrome: () => null, BrowserTabs: () => null },
   './NativeViewport': { NativeViewport: ({ children }) => React.createElement('div', null, children) },
 })
 const { BrowserPane } = loader.load(loader.source('features/workspace/BrowserPane.tsx'))
@@ -52,7 +52,7 @@ try {
     for (const locale of ['zh-CN', 'en-US']) {
       language = locale
       translations = loader.load(loader.source(`shared/i18n/locales/${locale}.ts`)).default
-      await React.act(async () => root.render(React.createElement(BrowserPane, { scope: { accountId: 'preview', sessionId: `${theme}-${locale}` }, active: true, variant: 'design', navigation: null })))
+      await React.act(async () => root.render(React.createElement(BrowserPane, { scope: { accountId: 'preview', sessionId: `${theme}-${locale}` }, active: true, navigationTarget: 'main', navigation: null })))
       const region = catalog.inspirationRegion(locale)
       const maxSites = Math.max(...catalog.INSPIRATION_CATEGORY_ORDER.map(category => catalog.inspirationSites(region, category).length))
       for (let offset = 0; offset < maxSites; offset += catalog.INSPIRATION_VISIBLE_COUNT) {

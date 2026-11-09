@@ -79,18 +79,6 @@ test('design preview refreshes stay on the preview tab while the user edits a ne
     '@monkeyai/host-bridge': { browserUrl: (input: string) => input === 'about:blank' || /^https?:\/\//.test(input) ? input : `https://${input}` },
     '@/services/host': { host: { kind: 'electron', browser } },
     '@/shared/errors': { errorMessage: (error: unknown) => error instanceof Error ? error.message : String(error) },
-    './DesignBrowserChrome': {
-      DesignBrowserChrome: ({ url, addressRef, tabs, activeTabId, onUrl, onNewTab, onAction }: { url: string; addressRef: React.Ref<HTMLInputElement>; tabs: { id: string; title: string }[]; activeTabId: string; onUrl(value: string): void; onNewTab(): void; onAction(action: 'reload'): void }) => React.createElement(React.Fragment, null,
-        React.createElement('span', { 'data-testid': 'tab-title' }, tabs.find(tab => tab.id === activeTabId)?.title),
-        React.createElement('button', { type: 'button', 'data-testid': 'new-tab', onClick: onNewTab }),
-        React.createElement('button', { type: 'button', 'data-testid': 'reload', onClick: () => onAction('reload') }),
-        React.createElement('input', { ref: addressRef, 'data-testid': 'address', value: url, onChange: (event: React.ChangeEvent<HTMLInputElement>) => onUrl(event.target.value) }),
-      ),
-      BrowserTabs: ({ tabs, onNewTab }: { tabs: unknown[]; onNewTab(): void }) => React.createElement(React.Fragment, null,
-        React.createElement('span', { 'data-testid': 'workspace-tab-count' }, String(tabs.length)),
-        React.createElement('button', { type: 'button', 'data-testid': 'workspace-new-tab', onClick: onNewTab }),
-      ),
-    },
     './NativeViewport': { NativeViewport: ({ children }: { children?: React.ReactNode }) => React.createElement('div', null, children) },
   })
   const { BrowserPane } = loader.load(loader.source('features/workspace/BrowserPane.tsx'))
@@ -100,36 +88,36 @@ test('design preview refreshes stay on the preview tab while the user edits a ne
   const root = createRoot(container)
   t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
 
-  await React.act(async () => root.render(React.createElement(BrowserPane, { scope, active: true, variant: 'design', navigation: { id: 1, url: 'http://preview/one' } })))
+  await React.act(async () => root.render(React.createElement(BrowserPane, { scope, active: true, navigationTarget: 'main', navigation: { id: 1, url: 'http://preview/one' } })))
   assert.deepEqual(navigations.at(-1), { tabId: 'main', url: 'http://preview/one' })
   let contentRefreshes = 0
-  await React.act(async () => root.render(React.createElement(BrowserPane, { scope, active: true, variant: 'design', navigation: { id: 2, url: 'http://preview/two' }, content: React.createElement('div', null, 'slide'), contentTitle: '季度汇报', onReloadContent: () => { contentRefreshes++ } })))
-  assert.equal(container.querySelector<HTMLElement>('[data-testid="tab-title"]')!.textContent, '季度汇报')
-  await React.act(async () => container.querySelector<HTMLButtonElement>('[data-testid="reload"]')!.click())
-  assert.equal(container.querySelector<HTMLInputElement>('[data-testid="address"]')!.value, 'http://preview/two')
+  await React.act(async () => root.render(React.createElement(BrowserPane, { scope, active: true, navigationTarget: 'main', navigation: { id: 2, url: 'http://preview/two' }, content: React.createElement('div', null, 'slide'), contentTitle: '季度汇报', onReloadContent: () => { contentRefreshes++ } })))
+  assert.equal(container.querySelector<HTMLElement>('[role="tab"][aria-selected="true"] span')!.textContent, '季度汇报')
+  await React.act(async () => container.querySelector<HTMLButtonElement>('[aria-label="workspace.browser.reload"]')!.click())
+  assert.equal(container.querySelector<HTMLInputElement>('.design-browser-address')!.value, 'http://preview/two')
   assert.equal(contentRefreshes, 1)
   assert.deepEqual(actions, [], 'DOM preview refresh must not reload the blank native browser tab')
-  await React.act(async () => container.querySelector<HTMLButtonElement>('[data-testid="new-tab"]')!.click())
+  await React.act(async () => container.querySelector<HTMLButtonElement>('[aria-label="workspace.browser.newTab"]')!.click())
   assert.equal(container.textContent?.includes('slide'), false, 'a new tab must not retain the main preview content')
-  const address = container.querySelector<HTMLInputElement>('[data-testid="address"]')!
+  const address = container.querySelector<HTMLInputElement>('.design-browser-address')!
   await React.act(async () => {
     Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(address, 'https://example.test')
     address.dispatchEvent(new window.Event('input', { bubbles: true }))
   })
-  await React.act(async () => root.render(React.createElement(BrowserPane, { scope, active: true, variant: 'design', navigation: { id: 3, url: 'http://preview/three' }, content: React.createElement('div', null, 'slide'), onReloadContent: () => { contentRefreshes++ } })))
+  await React.act(async () => root.render(React.createElement(BrowserPane, { scope, active: true, navigationTarget: 'main', navigation: { id: 3, url: 'http://preview/three' }, content: React.createElement('div', null, 'slide'), onReloadContent: () => { contentRefreshes++ } })))
 
   assert.deepEqual(navigations.at(-1), { tabId: 'main', url: 'http://preview/three' })
-  assert.equal(container.querySelector<HTMLInputElement>('[data-testid="address"]')!.value, 'https://example.test')
+  assert.equal(container.querySelector<HTMLInputElement>('.design-browser-address')!.value, 'https://example.test')
   address.focus()
   assert.equal(document.activeElement, address)
-  await React.act(async () => container.querySelector<HTMLButtonElement>('[data-testid="reload"]')!.click())
+  await React.act(async () => container.querySelector<HTMLButtonElement>('[aria-label="workspace.browser.reload"]')!.click())
   assert.notEqual(document.activeElement, address, 'browser actions must release address focus so its placeholder can return')
   assert.deepEqual(actions, ['reload'], 'a new tab reload must target its native browser tab')
   assert.equal(contentRefreshes, 1, 'a new tab reload must not refresh the main preview')
 
-  await React.act(async () => root.render(React.createElement(BrowserPane, { scope: { accountId: 'a', sessionId: 's2' }, active: true, variant: 'design', navigation: null })))
-  assert.equal(container.querySelector<HTMLInputElement>('[data-testid="address"]')!.value, '', 'a new conversation must not inherit the previous browser address')
-  assert.equal(container.querySelector<HTMLElement>('[data-testid="tab-title"]')!.textContent, '', 'a new conversation starts with its own main tab')
+  await React.act(async () => root.render(React.createElement(BrowserPane, { scope: { accountId: 'a', sessionId: 's2' }, active: true, navigationTarget: 'main', navigation: null })))
+  assert.equal(container.querySelector<HTMLInputElement>('.design-browser-address')!.value, '', 'a new conversation must not inherit the previous browser address')
+  assert.equal(container.querySelector<HTMLElement>('[role="tab"][aria-selected="true"] span')!.textContent, 'workspace.browser.emptyTab', 'a new conversation starts with its own main tab')
   assert.equal(container.querySelectorAll('.design-browser-site').length, 20, 'each of the four categories shows five sites')
   assert.equal(container.querySelector('[data-site-id="xinpianchang.com"] img')?.getAttribute('src'), '/browser-sites/inspiration/xinpianchang.com.ico')
   assert.equal(container.querySelector('[data-site-id="site.frameset.app"]'), null, 'the sixth film site stays out of the first window')
@@ -152,7 +140,7 @@ test('design preview refreshes stay on the preview tab while the user edits a ne
   })
   await React.act(async () => startSearch.form!.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })))
   assert.deepEqual(navigations.at(-1), { tabId: 'main', url: 'https://www.baidu.com/s?wd=%E5%93%81%E7%89%8C%E8%AE%BE%E8%AE%A1' })
-  await React.act(async () => root.render(React.createElement(BrowserPane, { scope: { accountId: 'a', sessionId: 's2b' }, active: true, variant: 'design', navigation: null })))
+  await React.act(async () => root.render(React.createElement(BrowserPane, { scope: { accountId: 'a', sessionId: 's2b' }, active: true, navigationTarget: 'main', navigation: null })))
   await React.act(async () => container.querySelector<HTMLButtonElement>('[data-site-id="zcool.com.cn"]')!.click())
   assert.deepEqual(navigations.at(-1), { tabId: 'main', url: 'https://www.zcool.com.cn/' })
 
@@ -170,10 +158,9 @@ test('design preview refreshes stay on the preview tab while the user edits a ne
   assert.equal(container.querySelector('[data-site-id="film-grab.com"] img')?.getAttribute('src'), '/browser-sites/inspiration/film-grab.com.png')
   await React.act(async () => container.querySelector<HTMLButtonElement>('[data-inspiration-shuffle]')!.click())
   assert.equal(container.querySelector('[data-site-id="savee.it"] img')?.getAttribute('data-logo-background'), 'dark')
-  // 右栏里只有一个标签页时没有标签行，新建标签在地址栏这一行；有了第二个标签，标签行才出现
-  assert.equal(container.querySelector('[data-testid="workspace-tab-count"]'), null)
+  assert.equal(container.querySelectorAll('[role="tab"]').length, 1)
   await React.act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="workspace.browser.newTab"]')!.click())
-  assert.equal(container.querySelector<HTMLElement>('[data-testid="workspace-tab-count"]')!.textContent, '2')
+  assert.equal(container.querySelectorAll('[role="tab"]').length, 2)
   assert.match(navigations.at(-1)!.tabId!, /^tab-/)
   assert.equal(navigations.at(-1)!.url, 'about:blank')
 })
@@ -220,14 +207,6 @@ test('workspace browser offers Chrome cookie import only after a newly entered a
     '@monkeyai/host-bridge': { browserUrl: (input: string) => input },
     '@/services/host': { host: { kind: 'electron', browser } },
     '@/shared/errors': { errorMessage: (error: unknown) => error instanceof Error ? error.message : String(error) },
-    './DesignBrowserChrome': {
-      DesignBrowserChrome: () => null,
-      BrowserTabs: () => null,
-      BrowserLoginOffer: ({ canImport, onImport, onDismiss }: { canImport: boolean; onImport(): void; onDismiss(): void }) => React.createElement(React.Fragment, null,
-        React.createElement('button', { type: 'button', disabled: !canImport, 'data-testid': 'cookie-import', onClick: onImport }, '导入'),
-        React.createElement('button', { type: 'button', 'data-testid': 'cookie-dismiss', onClick: onDismiss }, '关闭'),
-      ),
-    },
     './NativeViewport': { NativeViewport: ({ children }: { children?: React.ReactNode }) => React.createElement('div', null, children) },
   })
   const { BrowserPane } = loader.load(loader.source('features/workspace/BrowserPane.tsx'))
@@ -242,7 +221,7 @@ test('workspace browser offers Chrome cookie import only after a newly entered a
     navigation: { id: 1, url: 'https://example.test' },
   })))
   await React.act(async () => emitState(loaded('https://example.test')))
-  assert.equal(container.querySelector('[data-testid="cookie-import"]'), null, 'opening or restoring a page must not show the cookie import offer')
+  assert.equal(container.querySelector('.design-browser-login-import'), null, 'opening or restoring a page must not show the cookie import offer')
 
   await React.act(async () => root.render(React.createElement(BrowserPane, {
     scope: { accountId: 'a', sessionId: 'blank' },
@@ -251,29 +230,29 @@ test('workspace browser offers Chrome cookie import only after a newly entered a
   })))
   await React.act(async () => container.querySelector<HTMLButtonElement>('[data-site-id="zcool.com.cn"]')!.click())
   await React.act(async () => emitState(loaded('https://www.zcool.com.cn/', { accountId: 'a', sessionId: 'blank' })))
-  assert.equal(container.querySelector('[data-testid="cookie-import"]'), null, 'clicking an inspiration site is not entering an address')
+  assert.equal(container.querySelector('.design-browser-login-import'), null, 'clicking an inspiration site is not entering an address')
 
   const sameAddress = await fillAddress('https://www.zcool.com.cn/')
   await React.act(async () => sameAddress.form!.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })))
   await React.act(async () => emitState(loaded('https://www.zcool.com.cn/', { accountId: 'a', sessionId: 'blank' })))
-  assert.equal(container.querySelector('[data-testid="cookie-import"]'), null, 'submitting the current address must not show the cookie import offer')
+  assert.equal(container.querySelector('.design-browser-login-import'), null, 'submitting the current address must not show the cookie import offer')
 
   const address = await fillAddress('https://login.test')
   await React.act(async () => address.form!.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })))
-  assert.equal(container.querySelector('[data-testid="cookie-import"]'), null, 'the offer waits until the newly entered page finishes loading')
+  assert.equal(container.querySelector('.design-browser-login-import'), null, 'the offer waits until the newly entered page finishes loading')
   await React.act(async () => emitState(loaded('https://login.test', { accountId: 'a', sessionId: 'blank' })))
 
-  const button = container.querySelector<HTMLButtonElement>('[data-testid="cookie-import"]')
+  const button = container.querySelector<HTMLButtonElement>('.design-browser-login-import')
   assert.ok(button, 'a newly entered address should show the Chrome import offer after the page loads')
   assert.equal(button.disabled, false)
   assert.ok(container.querySelector('button[aria-label="workspace.browser.more"]'), 'the address bar ends with a more menu')
-  await React.act(async () => container.querySelector<HTMLButtonElement>('[data-testid="cookie-dismiss"]')!.click())
-  assert.equal(container.querySelector('[data-testid="cookie-import"]'), null, 'closing the offer hides it')
+  await React.act(async () => container.querySelector<HTMLButtonElement>('.design-browser-login button[aria-label="关闭"]')!.click())
+  assert.equal(container.querySelector('.design-browser-login-import'), null, 'closing the offer hides it')
 
   const again = await fillAddress('https://other.test')
   await React.act(async () => again.form!.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })))
   await React.act(async () => emitState(loaded('https://other.test', { accountId: 'a', sessionId: 'blank' })))
-  assert.equal(container.querySelector('[data-testid="cookie-import"]'), null, 'closing the offer must keep it from appearing on the next address')
+  assert.equal(container.querySelector('.design-browser-login-import'), null, 'closing the offer must keep it from appearing on the next address')
   const importItem = [...container.querySelectorAll('button')].find(item => item.textContent === 'workspace.browser.importCookies')
   assert.ok(importItem, 'the more menu keeps a manual cookie import')
   assert.equal(importItem.disabled, false)
@@ -321,7 +300,7 @@ test('the only browser tab can be closed back to the start page', async t => {
     './NativeViewport': { NativeViewport: ({ children }: { children?: React.ReactNode }) => React.createElement('div', null, children) },
   })
   const { BrowserPane } = loader.load(loader.source('features/workspace/BrowserPane.tsx'))
-  const { BrowserTabs } = loader.load(loader.source('features/workspace/DesignBrowserChrome.tsx'))
+  const { BrowserTabs } = loader.load(loader.source('features/workspace/BrowserChrome.tsx'))
   const container = document.createElement('div')
   document.body.append(container)
   const root = createRoot(container)
@@ -336,12 +315,12 @@ test('the only browser tab can be closed back to the start page', async t => {
     tabs: [{ id: 'main', title: '含情社区' }], activeTabId: 'main', activeTitle: '含情社区',
     onNewTab() {}, onSelectTab() {}, onCloseTab() {},
   })))
-  assert.equal(tabs.querySelectorAll('button[aria-label="关闭标签"]').length, 1, 'a single tab still has a close button')
+  assert.equal(tabs.querySelectorAll('button[aria-label="workspace.browser.closeTab"]').length, 1, 'a single tab still has a close button')
 
   await React.act(async () => root.render(React.createElement(BrowserPane, {
-    scope: { accountId: 'a', sessionId: 's' }, active: true, variant: 'design', navigation: { id: 1, url: 'https://hanqing.example/topic' },
+    scope: { accountId: 'a', sessionId: 's' }, active: true, navigationTarget: 'main', navigation: { id: 1, url: 'https://hanqing.example/topic' },
   })))
-  const chrome = container.querySelector<HTMLButtonElement>('button[aria-label="关闭标签"]')
+  const chrome = container.querySelector<HTMLButtonElement>('button[aria-label="workspace.browser.closeTab"]')
   assert.ok(chrome, 'the open page shows a close button on its only tab')
   await React.act(async () => chrome.click())
   assert.deepEqual(closed, ['main'])
@@ -349,14 +328,14 @@ test('the only browser tab can be closed back to the start page', async t => {
   assert.ok(container.querySelector('.design-browser-start'), 'closing the only tab returns to the start page')
   assert.equal(container.querySelector<HTMLInputElement>('.design-browser-address')?.value, '')
 
-  await React.act(async () => container.querySelector<HTMLButtonElement>('[aria-label="新建标签"]')!.click())
-  assert.equal(container.querySelectorAll('button[aria-label="关闭标签"]').length, 2)
-  await React.act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="关闭标签"]')!.click())
-  assert.equal(container.querySelectorAll('button[aria-label="关闭标签"]').length, 1)
-  await React.act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="关闭标签"]')!.click())
+  await React.act(async () => container.querySelector<HTMLButtonElement>('[aria-label="workspace.browser.newTab"]')!.click())
+  assert.equal(container.querySelectorAll('button[aria-label="workspace.browser.closeTab"]').length, 2)
+  await React.act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="workspace.browser.closeTab"]')!.click())
+  assert.equal(container.querySelectorAll('button[aria-label="workspace.browser.closeTab"]').length, 1)
+  await React.act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="workspace.browser.closeTab"]')!.click())
   assert.equal(closed.length, 3)
   assert.match(closed.at(-1)!, /^tab-/)
-  assert.equal(container.querySelectorAll('button[aria-label="关闭标签"]').length, 1, 'closing the last non-main tab must leave only a blank main tab')
+  assert.equal(container.querySelectorAll('button[aria-label="workspace.browser.closeTab"]').length, 1, 'closing the last non-main tab must leave only a blank main tab')
   assert.ok(container.querySelector('.design-browser-start'))
   assert.equal(container.querySelector<HTMLInputElement>('.design-browser-address')?.value, '')
 })

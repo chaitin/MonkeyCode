@@ -91,9 +91,9 @@ export function SessionTools({ sessionId, scope, navigation, preview, deck = Boo
         if (tool !== 'browser' || !design) return <WorkspacePanel cwd={cwd} files={files} fixedTab={tool} active={active} navigationOnly={deck}
           browserControl={host.features?.browserControl !== false && <BrowserControlPanel scope={scope} active={active && tool === 'browser'} />} />
         return <div className={`design-surface-pane ${preview ? 'is-preview' : 'is-browser'}`}>
-          {researchHold ? <BrowserPane scope={scope} active={active} navigation={null} variant="design" navigationOnly={deck} />
+          {researchHold ? <BrowserPane scope={scope} active={active} navigation={null} navigationOnly={deck} />
             : preview ? <DesignBrowserSurface scope={scope} {...preview} focusedNodeId={previewNodeId} active={active} navigation={navigation} navigationOnly={deck} />
-            : <BrowserPane scope={scope} active={active} navigation={navigation} variant="design" navigationOnly={deck} />}
+            : <BrowserPane scope={scope} active={active} navigation={navigation} navigationOnly={deck} />}
         </div>
       }} />
 }
