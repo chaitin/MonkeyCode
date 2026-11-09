@@ -61,12 +61,10 @@ export function DrawerTasks({
   machineId,
   activeSessionId,
   onOpenSession,
-  onManageProjects,
 }: {
   machineId: string;
   activeSessionId?: string;
   onOpenSession(id: string, cwd: string, title?: string): void;
-  onManageProjects?(): void;
 }) {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
@@ -369,17 +367,6 @@ export function DrawerTasks({
             <Text style={[styles.sectionTitle, styles.sectionTitleStrong]}>
               项目
             </Text>
-            {onManageProjects ? (
-              <HapticPressable
-                testID="drawer-projects"
-                accessibilityRole="button"
-                accessibilityLabel="管理项目"
-                onPress={onManageProjects}
-                style={styles.manage}
-              >
-                <Icon name="plus" size={15} color={theme.color.textMuted} />
-              </HapticPressable>
-            ) : null}
           </View>
           {loadingProjects && !projects.length ? (
             <ActivityIndicator size="small" color={theme.color.textMuted} />
@@ -427,7 +414,7 @@ export function DrawerTasks({
             );
           })}
           {!projects.length && !loadingProjects && !projectsError ? (
-            <Text style={styles.empty}>暂无项目</Text>
+            <Text style={styles.empty}>暂无项目，请在电脑端创建。</Text>
           ) : null}
           {/*
             普通任务按时间分组，组标题只在有任务时出现；因此这里不再有
@@ -484,12 +471,6 @@ const makeStyles = (theme: Theme) =>
       往往落到常规字形；改用 700 的角色才会真的渲染成粗体。
     */
     sectionTitleStrong: { ...theme.typography.sectionStrong },
-    manage: {
-      width: 44,
-      height: 40,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
     project: { marginBottom: theme.space.xs },
     folder: {
       minHeight: 44,

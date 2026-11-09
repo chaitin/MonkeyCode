@@ -1602,7 +1602,6 @@ function AppShell({
             }
             onCreate={onPressCreate}
             onSettings={() => setRoute({ name: 'settings' })}
-            onProjects={() => setRoute({ name: 'projectsManage' })}
             onManageAccounts={openAccountManagement}
             onAccountSwitched={onAccountSwitched}
             onDevice={openDevicePicker}

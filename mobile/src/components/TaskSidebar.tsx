@@ -35,7 +35,6 @@ export interface SidebarContentProps {
   onOpenSession(sessionId: string, cwd: string, title?: string): void;
   onCreate(): void;
   onSettings(): void;
-  onProjects?: () => void;
   onDevice(): void;
   onManageAccounts?(): void;
   onAccountSwitched?(session: AuthSession): void;
@@ -59,7 +58,6 @@ export function TaskSidebar({
   busy = false,
   onOpenSession,
   onSettings,
-  onProjects,
   onDevice,
   onManageAccounts,
   onAccountSwitched,
@@ -150,7 +148,6 @@ export function TaskSidebar({
                 close();
               }
             }}
-            onManageProjects={onProjects ? () => close(onProjects) : undefined}
           />
         ) : (
           <View style={styles.listPlaceholder} />
