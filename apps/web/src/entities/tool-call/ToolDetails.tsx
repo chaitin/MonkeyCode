@@ -31,13 +31,14 @@ function MoreButton({ onClick }: { onClick: () => void }) {
 }
 
 function Section({ title, copy, children, className = '', collapsible = false }: { title?: ReactNode; copy?: string; children: ReactNode; className?: string; collapsible?: boolean }) {
+  const floatingCopy = title == null && copy !== undefined
   const heading = title == null && copy === undefined ? null : (
     <div className="tool-section-heading">
       {title != null && <span>{title}</span>}
       {copy !== undefined && <CopyButton text={copy} />}
     </div>
   )
-  if (!collapsible) return <section className={'tool-section ' + className}>{heading}{children}</section>
+  if (!collapsible) return <section className={'tool-section ' + className + (floatingCopy ? ' tool-section-copy-only' : '')}>{heading}{children}</section>
   return (
     <details className={'tool-section ' + className + ' tool-result-details'} open onToggle={revealDetails}>
       <summary className="tool-section-heading">

@@ -199,6 +199,7 @@ test('record-only tools show one complete record without extra result, parameter
       assert.equal(container.querySelector('details, .tool-input-fields, .tool-fields, .tool-error, script'), null)
       assert.ok(!html.includes(i18n.t('tools.callDetails')) && !html.includes(i18n.t('tools.rawResult')))
       assert.ok(!html.includes(i18n.t('tools.fullCallRecord')) && html.includes(i18n.t('tools.loadFullOutput')))
+      assert.ok(html.includes('tool-section-copy-only'), '没有标题时复制按钮贴在记录右上角')
       assert.equal(container.querySelectorAll('.tool-truncated').length, 1)
     }
   } finally {
