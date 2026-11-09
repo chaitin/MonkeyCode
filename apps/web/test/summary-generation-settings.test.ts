@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实外观设置组件与配置 store，隔离的保存请求及 React DOM。
- * [OUTPUT]: 验证生成与展示独立、旧配置默认、保存中禁用、失败回显和配置请求接线。
+ * [OUTPUT]: 验证仅保留生成开关、旧配置默认、保存中禁用、失败回显和配置请求接线。
  * [POS]: 工具摘要生成开关的设置回归。
  * [PROTOCOL]: 变更时检查 guidelines.md。
  */
@@ -56,28 +56,28 @@ async function fixture(t: TestContext) {
   return { requests, errors, state, refresh, boxes, setSave: (value: typeof save) => { save = value } }
 }
 
-test('外观页分别保存生成和显示，旧配置默认开启生成', async t => {
+test('外观页仅保留生成开关，旧显示配置不影响生成开关的默认值', async t => {
   const f = await fixture(t)
-  assert.deepEqual(f.boxes().map(box => box.checked), [false, true])
-  await React.act(async () => f.boxes()[1]!.click())
-  await f.refresh()
-  assert.deepEqual(f.requests, [{ tool_use_summaries: false }])
-  assert.deepEqual(f.boxes().map(box => box.checked), [false, false])
+  assert.deepEqual(f.boxes().map(box => box.checked), [true])
   await React.act(async () => f.boxes()[0]!.click())
   await f.refresh()
-  assert.deepEqual(f.requests.at(-1), { tool_summaries: true })
-  assert.deepEqual(f.boxes().map(box => box.checked), [true, false])
+  assert.deepEqual(f.requests, [{ tool_use_summaries: false }])
+  assert.deepEqual(f.boxes().map(box => box.checked), [false])
+  await React.act(async () => f.boxes()[0]!.click())
+  await f.refresh()
+  assert.deepEqual(f.requests.at(-1), { tool_use_summaries: true })
+  assert.deepEqual(f.boxes().map(box => box.checked), [true])
 })
 
-test('保存中禁用两个开关，失败后保留原值并提示错误，未加载配置不允许修改', async t => {
+test('保存中禁用开关，失败后保留原值并提示错误，未加载配置不允许修改', async t => {
   const f = await fixture(t)
   let reject!: (error: Error) => void
   f.setSave(() => new Promise((_, fail) => { reject = fail }))
-  await React.act(async () => f.boxes()[1]!.click())
+  await React.act(async () => f.boxes()[0]!.click())
   assert.ok(f.boxes().every(box => box.disabled))
   await React.act(async () => reject(new Error('save_failed')))
   assert.deepEqual(f.errors, ['save_failed'])
-  assert.deepEqual(f.boxes().map(box => box.checked), [false, true])
+  assert.deepEqual(f.boxes().map(box => box.checked), [true])
   assert.ok(f.boxes().every(box => !box.disabled))
   f.state.config = null
   await f.refresh()

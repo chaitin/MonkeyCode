@@ -1,5 +1,5 @@
 // [INPUT]: 依赖真实存储投影、消息发送入口和可控 JSON-RPC 连接。
-// [OUTPUT]: 验证正文和工具摘要分流、历史原文保真，以及内层工具事件的参数和父调用字段隔离。
+// [OUTPUT]: 验证正文和工具摘要分流、历史原文保真、旧显示偏好不隐藏小结与进度，以及内层工具事件的参数和父调用字段隔离。
 // [POS]: 实时正文预算回归；普通增量和未协商连接继续使用原通知。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
@@ -110,8 +110,15 @@ func TestLargeContentUsesHistoryRefreshWithoutLosingText(t *testing.T) {
 	if tool := page.ToolCalls["tool"]; tool == nil || json.Unmarshal(tool.Input, &input) != nil || input["content"] != large {
 		t.Fatal("history lost tool input")
 	}
-	show := true
-	m.toolSummaries = &show
+	local := store.NewLocalConfig(t.TempDir(), nil, true)
+	hidden := false
+	if _, err := local.SetDisplayPreferences(&hidden, nil); err != nil {
+		t.Fatal(err)
+	}
+	m.deps.Local = local
+	if got := m.clientTool(&store.ToolCall{Summary: "existing summary"}); got.Summary != "existing summary" {
+		t.Fatal("legacy display preference hid the tool summary")
+	}
 	progress := map[string]any{"summary": strings.Repeat("<&\n👋", 100_000), "sequence": 2}
 	m.notifyToolSummary(s, Outcome{Progress: progress})
 	bounded := next("_monkeyai/session/tool_progress")

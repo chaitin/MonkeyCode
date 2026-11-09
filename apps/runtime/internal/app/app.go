@@ -120,6 +120,7 @@ type App struct {
 	defaultSkillPreparations map[string]*skillPreparation
 	mu                       sync.Mutex
 	deleting                 sync.Mutex
+	summaryPrefsMu           sync.Mutex
 	closing                  bool
 	engineOnce               *engineStart
 	viewRev                  int64

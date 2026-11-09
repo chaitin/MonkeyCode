@@ -134,7 +134,7 @@ export interface ConfigView {
   /** 服务器返回的团队、自有或与我共享的资源，只读 */
   server: { rules: ServerRule[]; skills: ServerSkill[]; experts: ServerExpert[]; connectors: ServerConnector[] }
   workspace: { additional_directories: string[]; last_workspace: string }
-  /** 摘要显示独立于生成；生成偏好在新建和恢复会话时下发引擎 */
+  /** 保留旧显示字段；生成偏好即时更新当前会话，并用于新建和恢复会话 */
   display: { tool_summaries: boolean; tool_use_summaries?: boolean }
   goals?: GoalPreferences | null
   experts: Expert[]

@@ -617,10 +617,20 @@ func (a *App) registerConfig() {
 		if err != nil {
 			return nil, err
 		}
+		a.summaryPrefsMu.Lock()
+		defer a.summaryPrefsMu.Unlock()
+		previous := a.local.DisplayPreferences()
+		if toolUseSummaries != nil {
+			if err := a.engine.SetToolSummaries(ctx, *toolUseSummaries); err != nil {
+				return nil, err
+			}
+		}
 		if _, err := a.local.SetDisplayPreferences(toolSummaries, toolUseSummaries); err != nil {
+			if toolUseSummaries != nil {
+				err = errors.Join(err, a.engine.SetToolSummaries(context.Background(), previous.ToolUseSummaries))
+			}
 			return nil, err
 		}
-		a.sessions.RefreshDisplayPreferences()
 		a.broadcast("_monkeyai/config/changed", map[string]any{})
 		return a.configReply(ctx, conn), nil
 	})

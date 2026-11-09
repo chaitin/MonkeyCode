@@ -1,6 +1,6 @@
 # apps/runtime/internal/engine/
 
-`CreateSessionParams.ToolUseSummaries` 通过 `session/create.tool_use_summaries` 原样传入引擎，新建和恢复都保留显式 false；nil 时不覆盖引擎默认值。
+`CreateSessionParams.ToolUseSummaries` 仅通过 `session/create.tool_use_summaries` 统一控制两类摘要，新建和恢复保留显式 false。`tool_summaries.go` 通过正式 `session/setToolUseSummaries` 逐个更新已加载会话并严格核对回执；部分失败回滚已尝试的会话，最新成功偏好覆盖并发创建及恢复时捕获的旧值，关闭和删除移除跟踪。引擎未运行时只保存偏好，不为切换启动引擎。`tool_summaries_test.go` 验证回执、部分失败回滚、并发创建补齐、未来恢复及销毁回收。
 
 > L2 | 父级: [guidelines.md](../../guidelines.md)
 

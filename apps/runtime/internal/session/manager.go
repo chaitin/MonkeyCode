@@ -72,14 +72,12 @@ type Deps struct {
 
 // Manager 管理内存里的会话。
 type Manager struct {
-	deps      Deps
-	mu        sync.Mutex
-	sessions  map[string]*LiveSession
-	approvals *ApprovalQueue
-	resources *Resources
-	oneShots  *OneShots
-	// toolSummaries 是工具小结展示开关的缓存
-	toolSummaries  *bool
+	deps           Deps
+	mu             sync.Mutex
+	sessions       map[string]*LiveSession
+	approvals      *ApprovalQueue
+	resources      *Resources
+	oneShots       *OneShots
 	restartPending bool
 }
 
