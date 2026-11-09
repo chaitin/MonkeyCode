@@ -1,33 +1,45 @@
+/**
+ * [INPUT]: WorkspaceChatDock、共用分栏样式与隔离 DOM 夹具。
+ * [OUTPUT]: 验证四边停靠、宽高调整、指针结束后的尺寸提交、内边距约束、窗口缩小后的按键响应与拖动遮罩清理。
+ * [POS]: 统一工作区分栏交互回归；真实浏览器另外验证抓手的可见范围和命中区域。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { createElement, act } from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader } from './helpers/load-source.ts'
 
-test('the workspace chat grip drags the conversation card to the other side', async (t) => {
+test('the chat width resize grip is vertically centered on the full panel', () => {
+  const css = readFileSync(new URL('../src/features/workspace/session-workspace.css', import.meta.url), 'utf8')
+  const handle = css.match(/\.workspace-chat-resize-handle\s*\{([^}]+)\}/)![1]!
+  const top = Number(handle.match(/\btop:\s*([\d.]+)px/)![1])
+  const bottom = Number(handle.match(/\bbottom:\s*([\d.]+)px/)![1])
+  assert.equal(top, bottom, 'unequal vertical insets shift the grip away from the panel midpoint')
+  assert.match(css, /\.workspace-chat-resize-handle::after\s*\{[^}]*top:\s*50%[^}]*transform:\s*translateY\(-50%\)/)
+})
+
+test('the visible chat grip moves the panel without remounting it', async (t) => {
   const dom = createMarkdownDom()
   const { createRoot } = await import('react-dom/client')
   const loader = createSourceLoader({})
-  const { WorkspaceChatDock } = loader.load(loader.source('app/shell/WorkspaceChatDock.tsx'))
+  const { WorkspaceChatDock } = loader.load(loader.source('features/workspace/WorkspaceChatDock.tsx'))
   const sides: string[] = []
-  const stage = document.createElement('div')
-  stage.className = 'workspace-stage'
-  stage.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 800, right: 1000, bottom: 800, x: 0, y: 0, toJSON() {} })
-  const panel = document.createElement('div')
-  panel.id = 'conversation'
-  panel.getBoundingClientRect = () => ({ left: 8, top: 8, width: 400, height: 784, right: 408, bottom: 792, x: 8, y: 8, toJSON() {} })
-  const card = document.createElement('div')
-  card.className = 'workspace-stage-card'
-  panel.append(card)
-  stage.append(panel)
-  document.body.append(stage)
-  const root = createRoot(card)
+  const container = document.createElement('div')
+  container.className = 'session-workspace'
+  container.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 800, right: 1000, bottom: 800, x: 0, y: 0, toJSON() {} })
+  const chat = document.createElement('div')
+  chat.className = 'session-workspace-chat'
+  container.append(chat)
+  document.body.append(container)
+  const root = createRoot(chat)
   t.after(async () => {
     await act(async () => root.unmount())
     dom.close()
   })
-  await act(async () => root.render(createElement(WorkspaceChatDock, { side: 'left', onSideChange: (side: string) => sides.push(side) })))
-  const handle = stage.querySelector<HTMLButtonElement>('.workspace-chat-dock-handle')
+  await act(async () => root.render(createElement(WorkspaceChatDock, { side: 'right', onSideChange: (side: string) => sides.push(side), onWidthChange: () => {} })))
+  const handle = container.querySelector<HTMLButtonElement>('.workspace-chat-dock-handle')
   assert.ok(handle, '六个点抓手直接显示')
 
   const pointer = (type: string, x: number, y: number) => {
@@ -36,16 +48,175 @@ test('the workspace chat grip drags the conversation card to the other side', as
     return event
   }
   await act(async () => {
-    handle.dispatchEvent(pointer('pointerdown', 24, 24))
-    window.dispatchEvent(pointer('pointermove', 800, 40))
-    assert.equal(stage.classList.contains('is-docking'), true)
-    assert.equal(stage.getAttribute('data-dock-preview'), 'right')
-    assert.equal(panel.style.position, 'fixed')
-    window.dispatchEvent(pointer('pointerup', 800, 40))
+    handle.dispatchEvent(pointer('pointerdown', 800, 20))
+    handle.dispatchEvent(pointer('pointermove', 120, 40))
+    const chat = container.querySelector<HTMLElement>('.session-workspace-chat')
+    assert.equal(container.classList.contains('is-docking'), true)
+    assert.equal(container.style.getPropertyValue('--workspace-chat-dock-preview-x'), '120px')
+    assert.equal(chat?.style.position, 'fixed')
+    assert.equal(handle.style.position, '')
+    handle.dispatchEvent(pointer('pointerup', 120, 40))
   })
-  assert.deepEqual(sides, ['right'])
-  assert.equal(stage.classList.contains('is-docking'), false)
-  assert.equal(document.querySelector('.design-chat-drag-shield'), null)
-  assert.equal(panel.style.position, '')
-  assert.ok(stage.querySelector('.workspace-chat-dock-handle'), '拖动后保留六个点抓手')
+  assert.deepEqual(sides, ['left'])
+  assert.equal(container.classList.contains('is-docking'), false)
+  assert.equal(document.querySelector('.workspace-chat-drag-shield'), null)
+  assert.equal(container.querySelector<HTMLElement>('.session-workspace-chat')?.style.position, '')
+  assert.ok(container.querySelector('.workspace-chat-dock-handle'), '拖动后保留六个点抓手')
 })
+
+test('dragging the panel edge resizes and commits the chat width', async (t) => {
+  const dom = createMarkdownDom()
+  const { createRoot } = await import('react-dom/client')
+  const loader = createSourceLoader({})
+  const { WorkspaceChatDock } = loader.load(loader.source('features/workspace/WorkspaceChatDock.tsx'))
+  const widths: number[] = []
+  const container = document.createElement('div')
+  container.className = 'session-workspace'
+  container.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1200, height: 800, right: 1200, bottom: 800, x: 0, y: 0, toJSON() {} })
+  const chat = document.createElement('div')
+  chat.className = 'session-workspace-chat'
+  chat.getBoundingClientRect = () => ({ left: 700, top: 0, width: 500, height: 800, right: 1200, bottom: 800, x: 700, y: 0, toJSON() {} })
+  container.append(chat)
+  document.body.append(container)
+  const root = createRoot(chat)
+  t.after(async () => {
+    await act(async () => root.unmount())
+    dom.close()
+  })
+  await act(async () => root.render(createElement(WorkspaceChatDock, { side: 'right', width: 500, onSideChange: () => {}, onWidthChange: (width: number) => widths.push(width) })))
+  const handle = container.querySelector<HTMLElement>('.workspace-chat-resize-handle')
+  assert.ok(handle)
+  const pointer = (type: string, x: number) => {
+    const event = new window.Event(type, { bubbles: true })
+    Object.defineProperties(event, { button: { value: 0 }, pointerId: { value: 2 }, clientX: { value: x }, clientY: { value: 200 } })
+    return event
+  }
+  await act(async () => {
+    handle.dispatchEvent(pointer('pointerdown', 700))
+    handle.dispatchEvent(pointer('pointermove', 620))
+    assert.equal(chat.style.width, '580px')
+    handle.dispatchEvent(pointer('pointerup', 620))
+  })
+  assert.deepEqual(widths, [580])
+  assert.equal(document.querySelector('.workspace-chat-resize-shield'), null)
+})
+
+test('dragging the grip toward the top or bottom docks a full-width band', async (t) => {
+  const dom = createMarkdownDom()
+  const { createRoot } = await import('react-dom/client')
+  const loader = createSourceLoader({})
+  const { WorkspaceChatDock } = loader.load(loader.source('features/workspace/WorkspaceChatDock.tsx'))
+  const sides: string[] = []
+  const container = document.createElement('div')
+  container.className = 'session-workspace'
+  container.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 800, right: 1000, bottom: 800, x: 0, y: 0, toJSON() {} })
+  const chat = document.createElement('div')
+  chat.className = 'session-workspace-chat'
+  chat.getBoundingClientRect = () => ({ left: 580, top: 8, width: 400, height: 760, right: 980, bottom: 768, x: 580, y: 8, toJSON() {} })
+  container.append(chat)
+  document.body.append(container)
+  const root = createRoot(chat)
+  t.after(async () => {
+    await act(async () => root.unmount())
+    dom.close()
+  })
+  await act(async () => root.render(createElement(WorkspaceChatDock, { side: 'right', width: 400, height: 360, onSideChange: (side: string) => sides.push(side), onWidthChange: () => {} })))
+  const handle = container.querySelector<HTMLButtonElement>('.workspace-chat-dock-handle')
+  assert.ok(handle)
+  const pointer = (type: string, x: number, y: number) => {
+    const event = new window.Event(type, { bubbles: true })
+    Object.defineProperties(event, { button: { value: 0 }, pointerId: { value: 3 }, clientX: { value: x }, clientY: { value: y } })
+    return event
+  }
+  await act(async () => {
+    handle.dispatchEvent(pointer('pointerdown', 800, 30))
+    handle.dispatchEvent(pointer('pointermove', 160, 36))
+    assert.equal(container.getAttribute('data-dock-preview'), 'left', '抓手贴着顶边横拖，仍应预览左侧')
+    handle.dispatchEvent(pointer('pointerup', 160, 36))
+  })
+  assert.deepEqual(sides, ['left'])
+
+  await act(async () => {
+    handle.dispatchEvent(pointer('pointerdown', 800, 30))
+    handle.dispatchEvent(pointer('pointermove', 500, -200))
+    assert.equal(container.getAttribute('data-dock-preview'), 'top')
+    assert.equal(container.style.getPropertyValue('--workspace-chat-dock-preview-band'), '360px')
+    handle.dispatchEvent(pointer('pointerup', 500, -200))
+  })
+  assert.deepEqual(sides, ['left', 'top'])
+
+  await act(async () => {
+    handle.dispatchEvent(pointer('pointerdown', 800, 30))
+    handle.dispatchEvent(pointer('pointermove', 500, 340))
+    assert.equal(container.getAttribute('data-dock-preview'), 'bottom')
+    handle.dispatchEvent(pointer('pointerup', 500, 340))
+  })
+  assert.deepEqual(sides, ['left', 'top', 'bottom'])
+  assert.equal(container.hasAttribute('data-dock-preview'), false)
+})
+
+test('dragging the lower edge of a top-docked chat changes its height', async (t) => {
+  const dom = createMarkdownDom()
+  const { createRoot } = await import('react-dom/client')
+  const loader = createSourceLoader({})
+  const { WorkspaceChatDock } = loader.load(loader.source('features/workspace/WorkspaceChatDock.tsx'))
+  const heights: number[] = []
+  const container = document.createElement('div')
+  container.className = 'session-workspace'
+  container.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 800, right: 1000, bottom: 800, x: 0, y: 0, toJSON() {} })
+  const chat = document.createElement('div')
+  chat.className = 'session-workspace-chat'
+  chat.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 360, right: 1000, bottom: 360, x: 0, y: 0, toJSON() {} })
+  container.append(chat)
+  document.body.append(container)
+  const root = createRoot(chat)
+  t.after(async () => {
+    await act(async () => root.unmount())
+    dom.close()
+  })
+  await act(async () => root.render(createElement(WorkspaceChatDock, { side: 'top', width: 400, height: 360, onSideChange: () => {}, onWidthChange: () => {}, onHeightChange: (height: number) => heights.push(height) })))
+  const handle = container.querySelector<HTMLElement>('.workspace-chat-resize-handle')
+  assert.equal(handle?.getAttribute('aria-orientation'), 'horizontal')
+  const pointer = (type: string, y: number) => {
+    const event = new window.Event(type, { bubbles: true })
+    Object.defineProperties(event, { button: { value: 0 }, pointerId: { value: 4 }, clientX: { value: 200 }, clientY: { value: y } })
+    return event
+  }
+  await act(async () => {
+    handle?.dispatchEvent(pointer('pointerdown', 360))
+    handle?.dispatchEvent(pointer('pointermove', 440))
+    assert.equal(chat.style.height, '440px')
+    handle?.dispatchEvent(pointer('pointerup', 440))
+  })
+  assert.deepEqual(heights, [440])
+  assert.equal(document.querySelector('.workspace-chat-resize-shield'), null)
+})
+
+
+for (const [side, axis, shrink] of [['left', 'x', 'ArrowLeft'], ['right', 'x', 'ArrowRight'], ['top', 'y', 'ArrowUp'], ['bottom', 'y', 'ArrowDown']]) {
+  test(`${side} resize starts from the displayed size after a viewport shrink and reserves workspace padding`, async t => {
+    const dom = createMarkdownDom()
+    const { createRoot } = await import('react-dom/client')
+    const loader = createSourceLoader({})
+    const { WorkspaceChatDock } = loader.load(loader.source('features/workspace/WorkspaceChatDock.tsx'))
+    const saved: number[] = []
+    const container = document.body.appendChild(document.createElement('div'))
+    container.className = `session-workspace is-chat-${side}`
+    container.style.padding = '12px 8px 8px'
+    container.getBoundingClientRect = () => new window.DOMRect(0, 0, 1124, 864)
+    const chat = container.appendChild(document.createElement('div'))
+    chat.className = 'session-workspace-chat'
+    chat.getBoundingClientRect = () => new window.DOMRect(0, 0, parseFloat(chat.style.width) || 549, parseFloat(chat.style.height) || 300)
+    const root = createRoot(chat)
+    t.after(async () => { await act(async () => root.unmount()); dom.close() })
+    await act(async () => root.render(createElement(WorkspaceChatDock, { side, width: 796, height: 720, onSideChange() {}, onWidthChange: (size: number) => saved.push(size), onHeightChange: (size: number) => saved.push(size) })))
+    const handle = chat.querySelector<HTMLElement>('.workspace-chat-resize-handle')!
+    await act(async () => handle.dispatchEvent(new window.KeyboardEvent('keydown', { key: shrink, bubbles: true })))
+    assert.equal(saved.at(-1), axis === 'x' ? 525 : 276, '按键以当前可见尺寸起算，不从旧偏好值逐步减')
+    const grow = shrink === 'ArrowLeft' ? 'ArrowRight' : shrink === 'ArrowRight' ? 'ArrowLeft' : shrink === 'ArrowUp' ? 'ArrowDown' : 'ArrowUp'
+    for (let i = 0; i < 40; i++) await act(async () => handle.dispatchEvent(new window.KeyboardEvent('keydown', { key: grow, bubbles: true })))
+    assert.equal(saved.at(-1), axis === 'x' ? 780 : 596, '上限扣除内边距、8px 间隙和工具最小尺寸')
+    await act(async () => handle.dispatchEvent(new window.KeyboardEvent('keydown', { key: shrink, bubbles: true })))
+    assert.equal(saved.at(-1), axis === 'x' ? 756 : 572, '到达上限后一次反向按键立即生效')
+  })
+}

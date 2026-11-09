@@ -63,8 +63,8 @@ for (const [language, locale] of [['zh-CN', zh], ['en-US', en]] as const) test(`
     '@/widgets/capabilities/useSessionSkillCommands': { useSessionSkillCommands: () => [] },
     '@/widgets/capabilities/usePrepareSkillCommand': { usePrepareSkillCommand: () => async () => {} },
     '@/features/sessions/ConversationComposer': { ConversationComposer: (props: any) => { composer = props; return React.createElement('div', null, props.designControls) } },
-    '@/pages/DesignChatDock': { DesignChatDock: ({ children }: any) => React.createElement('div', null, children) },
-    '@/pages/DesignSessionCanvas': { DesignSessionCanvas: empty },
+    '@/features/workspace/WorkspaceChatDock': { WorkspaceChatDock: ({ children }: any) => React.createElement('div', null, children) },
+    '@/pages/SessionTools': { SessionTools: empty },
     './audio-extraction': { extractAudioFromVideo: empty },
   }
   for (const [path, name] of [

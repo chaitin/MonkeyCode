@@ -15,7 +15,7 @@ function page() {
   const dom = new JSDOM(`<!doctype html><body>
     <section class="chat-page"><p class="select-text">对话正文</p><div class="conversation-composer"><textarea class="composer-input">输入框里的字</textarea></div><button type="button">发送</button></section>
     <aside class="workspace-panel"><div class="workspace-terminal"><span class="select-text">终端说明</span></div><pre class="select-text">预览正文</pre></aside>
-    <div class="design-session-canvas"><aside class="workspace-panel"><p class="select-text">画布旁的预览</p></aside><p class="select-text">画布说明</p></div>
+    <div class="session-workspace-tools"><aside class="workspace-panel"><p class="select-text">画布旁的预览</p></aside><p class="select-text">画布说明</p></div>
     <div role="dialog"><p class="select-text">弹窗正文</p></div>
   </body>`, { pretendToBeVisual: true })
   return dom.window.document
@@ -24,7 +24,7 @@ function page() {
 test('点击落在最内层区域，区域外的点击不改变上次范围', () => {
   const doc = page()
   assert.equal(selectionRegion(doc.querySelector('.workspace-terminal .select-text'))?.className, 'workspace-terminal')
-  assert.equal(selectionRegion(doc.querySelector('.design-session-canvas .workspace-panel .select-text'))?.className, 'workspace-panel')
+  assert.equal(selectionRegion(doc.querySelector('.session-workspace-tools .workspace-panel .select-text'))?.className, 'workspace-panel')
   assert.equal(selectionRegion(doc.querySelector('[role="dialog"] .select-text'))?.getAttribute('role'), 'dialog')
   assert.equal(selectionRegion(doc.querySelector('button')), doc.querySelector('.chat-page'))
   assert.equal(selectionRegion(doc.querySelector('textarea'))?.className, 'conversation-composer')

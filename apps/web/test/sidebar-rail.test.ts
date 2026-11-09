@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 @monkeyai/ui 的侧栏组件、React DOM 与隔离 DOM。
- * [OUTPUT]: 验证侧栏右缘手柄拖动调宽并在松手时保存、单击不切换折叠、折叠态拖动先钉开、取消时回退。
+ * [OUTPUT]: 验证 rail 插槽不受内容层裁切；手柄拖动调宽并在松手时保存、单击不切换折叠、折叠态拖动先钉开、取消时回退。
  * [POS]: 侧栏手柄交互回归；布局几何由替身给定，样式不参与。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -54,7 +54,7 @@ test('侧栏手柄：拖动调宽并在松手时保存，单击不切换折叠�
     return React.createElement(
       SidebarProvider,
       { open, onOpenChange: (next: boolean) => { opens.push(next); setOpen(next) } },
-      React.createElement(Sidebar, { collapsible: 'icon' }, React.createElement(SidebarTrigger), React.createElement(SidebarRail, resizable ? { onResize: (width: number) => widths.push(width), minWidth: 200, maxWidth: 480 } : {})),
+      React.createElement(Sidebar, { collapsible: 'icon', rail: React.createElement(SidebarRail, resizable ? { onResize: (width: number) => widths.push(width), minWidth: 200, maxWidth: 480 } : {}) }, React.createElement(SidebarTrigger)),
     )
   }
   const container = document.body.appendChild(document.createElement('div'))
@@ -67,6 +67,7 @@ test('侧栏手柄：拖动调宽并在松手时保存，单击不切换折叠�
     const sidebar = container.querySelector<HTMLElement>('[data-slot="sidebar"]')!
     const panel = container.querySelector<HTMLElement>('[data-slot="sidebar-container"]')!
     const rail = container.querySelector<HTMLElement>('[data-slot="sidebar-rail"]')!
+    assert.equal(rail.parentElement, panel, '手柄挂在侧栏定位层，不进入内容和壁纸裁切层')
     // jsdom 不算布局：侧栏当前 256px 宽
     panel.getBoundingClientRect = () => ({ width: 256, height: 800, left: 0, top: 0, right: 256, bottom: 800, x: 0, y: 0, toJSON() {} }) as DOMRect
     return { wrapper, sidebar, rail }

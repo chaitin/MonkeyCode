@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 同任务专家切换、窗口设备目标、主/子会话文件和浏览器打开回调、会话投影与共享活动行可见条件、设计画布、工作区面板和账号设置。
- * [OUTPUT]: 提供 SessionPage，会话标题旁提供带明确归属的工具菜单，对话始终常驻且无收起操作，设计区使用可组合面板，挂载后回收创建交接以免旧页误回首页；首条消息提交完成前禁用新发送与配置，继续展示上传进度；创建交接沿用实时投影，提交完成不重新读取历史，重开与重连仍刷新；注入交付文件预览回调，设计工作区共用多面板状态，文件入口恢复原文件或目录视图，文件面板固定在右侧、对话在左侧以保留完整阅读高度；设计会话从标题工具打开时，上下停靠改为右侧并排，左或右保持，拖回上下后再次从工具菜单打开会回到右侧，组合消息流与独立修订确认卡片、任务、队列和输入；普通任务生成的图片留在对话里，不再自动打开文件预览；文稿流程不改聊天草稿，提供媒体工程及 PPT 排版修复入口，同步浏览器可见状态，并在输入框实时展示将随消息发送的画布内容选区。叉掉某一容器时从选区移除；若它因分组被选中，则改为选中同组其余成员，不删除容器。 目标创建和控制保留在同一会话。
+ * [OUTPUT]: 提供 SessionPage，会话标题旁提供带明确归属的工具菜单，对话始终常驻且无收起操作，所有工具通过 WorkspaceToolsPortal 接入壳层，SessionTools 在启用设计能力时保持普通工具挂载，挂载后回收创建交接以免旧页误回首页；首条消息提交完成前禁用新发送与配置，继续展示上传进度；创建交接沿用实时投影，提交完成不重新读取历史，重开与重连仍刷新；注入交付文件预览回调，设计工作区共用多面板状态，文件入口恢复原文件或目录视图，打开工具不改变对话停靠位置；页面不再持有分栏和尺寸偏好；组合消息流与独立修订确认卡片、任务、队列和输入；普通任务生成的图片留在对话里，不再自动打开文件预览；文稿流程不改聊天草稿，提供媒体工程及 PPT 排版修复入口，同步浏览器可见状态，并在输入框实时展示将随消息发送的画布内容选区。叉掉某一容器时从选区移除；若它因分组被选中，则改为选中同组其余成员，不删除容器。 目标创建和控制保留在同一会话。
  * [POS]: 对话与媒体模型共用分类菜单，上下文用量与压缩也交给它，任务执行中只看不改；输入 /compact 与弹窗里的压缩共用同一动作。会话页面组合层；执行专家切换不卸载任务画布，设计专家实际写画布时每轮只自动展开一次，设计问答门禁仅约束设计执行器；画布输入框直连媒体生成，进度由画布容器呈现，只在失败时补原因且不回放到已切走的会话，聊天输入框交给 Agent。设计专家的风格和设计系统入口不依赖任务类型。设计偏好消息携带原任务说明的绝对位置，切换工作区后仍读取原资源，不按 ID 拼目录。 远程设计执行仅展示历史、审批与文件并可切回通用；普通执行保留输入，即使任务有画布也不查询本机设计服务；复用附件保留文件身份。
  * 消息复用与方向键召回共用正文、附件转换；仅最新区间且无待提交输入时提供已加载的输入历史。
  * 偏好入口、系统写回和消息附加共用同一启用条件；未定设计类型仍携带选择，切回普通专家后停止写回及附加。
@@ -33,7 +33,6 @@ import { DesignNextStep } from '@/features/sessions/DesignNextStep'
 import type { DesignCatalogItem } from '@monkeyai/protocol'
 import { sessionDraftKey } from '@/features/sessions/drafts'
 import { finishSessionCreation } from '@/features/sessions/creation'
-import { readSessionUiState, writeSessionUiState, type WorkbenchTool } from '@/shared/session-ui-state'
 import { ConversationOutline } from '@/features/sessions/ConversationOutline'
 import { PendingMessages } from '@/features/sessions/PendingMessages'
 import { useSessionSkillCommands } from '@/widgets/capabilities/useSessionSkillCommands'
@@ -53,16 +52,14 @@ import { hasPendingStyleChoice, isDesignExecutor } from '@/features/sessions/ses
 import { submissionUpload, userInputHistory, userMessageDraft } from '@/features/sessions/transcript'
 import { designPreferencesKey, designTaskFilePath, saveDesignPreferences, withDesignPreferences } from '@/features/sessions/initial-design-preferences'
 import { useContextPanel } from '@/features/workspace/useContextPanel'
-import { WorkspacePanel } from '@/features/workspace/WorkspacePanel'
 import { DesignCanvas } from '@/features/design-canvas/DesignCanvas'
 import { canvasSelectedContentNodes, canvasSelectionWithoutContentNode } from '@/features/design-canvas/canvas-groups'
 import { previewableArtifacts, supportsBrowserPreview } from '@/features/design-canvas/browser-preview'
 import { useDesignCanvas } from '@/entities/design-canvas/store'
 import { agentHtmlNodeIds, agentWritesCanvas } from '@/entities/design-canvas/activity'
-import { DesignChatDock } from '@/pages/DesignChatDock'
-import { DesignSessionCanvas } from '@/pages/DesignSessionCanvas'
+import { WorkspaceToolsPortal } from '@/features/workspace/SessionWorkspace'
+import { SessionTools } from '@/pages/SessionTools'
 import { errorMessage } from '@/shared/errors'
-import { usePrefs } from '@/shared/prefs/store'
 import { searchWorkspaceFiles } from '@/entities/workspace-search/search'
 import { host, windowTarget } from '@/services/host'
 
@@ -150,37 +147,6 @@ export function SessionPage() {
     }
     try { saveDesignPreferences(localStorage, accountId, id, saved) } catch { /* Storage may be unavailable. */ }
   }
-  const prefChatSide = usePrefs(s => s.designChatSide)
-  const prefChatWidth = usePrefs(s => s.designChatWidth)
-  const prefChatHeight = usePrefs(s => s.designChatHeight)
-  const savedUi = readSessionUiState(id)
-  const savedChatSide = savedUi.designChatSide ?? prefChatSide
-  const keepBand = useRef(false)
-  // 工具打开时不要把对话压成上下一条。用户刚拖到上下则保留，直到再次从工具菜单打开。
-  const designChatSide = workspace.panels.length > 0 && (savedChatSide === 'top' || savedChatSide === 'bottom') && !keepBand.current ? 'right' : savedChatSide
-  const designChatWidth = savedUi.designChatWidth ?? prefChatWidth
-  const designChatHeight = savedUi.designChatHeight ?? prefChatHeight
-  const designChatBand = designChatSide === 'top' || designChatSide === 'bottom'
-  const updatePrefs = usePrefs(s => s.update)
-  const placeChatBesideTools = useCallback(() => {
-    keepBand.current = false
-    const side = readSessionUiState(id).designChatSide ?? prefChatSide
-    if (side !== 'top' && side !== 'bottom') return
-    writeSessionUiState(id, { designChatSide: 'right' })
-    updatePrefs({ designChatSide: 'right' })
-  }, [id, prefChatSide, updatePrefs])
-  const openSessionTool = useCallback((tool: WorkbenchTool) => {
-    placeChatBesideTools()
-    workspace.showTool(tool)
-  }, [placeChatBesideTools, workspace.showTool])
-  useEffect(() => {
-    if (!workspace.panels.length) {
-      keepBand.current = false
-      return
-    }
-    if (keepBand.current) return
-    placeChatBesideTools()
-  }, [workspace.panels.length, placeChatBesideTools])
   useLayoutEffect(() => {
     if (view) workspace.restore(Boolean(view.design))
   }, [id, workspace.restore, Boolean(view), Boolean(view?.design)])
@@ -265,7 +231,7 @@ export function SessionPage() {
 
   const sessionTitle = view.title || (view.isDefaultWorkspace ? '' : view.cwd.split(/[\\/]/).filter(Boolean).pop()) || t('nav.newSession')
   const tools = <WorkbenchToolButtons key={JSON.stringify(workspace.scope)} scope={workspace.scope} sessionTitle={sessionTitle}
-    panels={workspace.panels} layout={workspace.layout} onOpen={openSessionTool} onClose={workspace.closeTool} onLayoutChange={workspace.setLayout} />
+    panels={workspace.panels} layout={workspace.layout} onOpen={workspace.showTool} onClose={workspace.closeTool} onLayoutChange={workspace.setLayout} />
   const running = view.status === 'running' || Boolean(view.queue?.submittingId)
   const expertDisabled = !ready || running || view.configuring || Boolean(view.compacting || view.sending || view.submission || view.pendingExpertSwitch) || Boolean(view.ask || view.question)
   if (remote && isDesignExecutor(view)) {
@@ -282,6 +248,10 @@ export function SessionPage() {
         <TranscriptView view={historyView} onOpenFile={workspace.openFile} onOpenWorkspaceFile={workspace.openWorkspaceFile} onOpenBrowser={workspace.openBrowser} />
       </div></div>
       <SubagentDialog onOpenFile={workspace.openFile} onOpenWorkspaceFile={workspace.openWorkspaceFile} onOpenBrowser={workspace.openBrowser} />
+      <WorkspaceToolsPortal key="tools">
+        <SessionTools key={JSON.stringify(workspace.scope)} sessionId={view.id} scope={workspace.scope} cwd={view.cwd} files={view.files} navigation={workspace.view.navigation}
+          panels={workspace.panels} onOpenPanel={workspace.showTool} onReplacePanel={workspace.replaceTool} onClosePanel={workspace.closeTool} onReorder={workspace.reorder} />
+      </WorkspaceToolsPortal>
     </div>
   }
 
@@ -509,20 +479,19 @@ export function SessionPage() {
     tools={tools} sidebarTrigger={false} />
 
   return (
-    <div className={`chat-page flex h-full flex-col${view.design ? ' design-chat-page' : ''}`} data-composer-region data-workbench-state={workspace.panels.length ? 'tools' : 'conversation'}>
-      {!view.design && sessionHeader}
-      {view.design ? <div className={`design-session-body${designChatSide === 'right' ? '' : ` is-chat-${designChatSide}`}${workspace.panels.length ? '' : ' is-workbench-empty'}`}>
-        <DesignSessionCanvas key={view.id} sessionId={view.id} scope={workspace.scope} navigation={workspace.view.navigation}
+    <div className="chat-page flex h-full flex-col">
+      {sessionHeader}{conversation}
+      <WorkspaceToolsPortal key="tools">
+        <SessionTools key={JSON.stringify(workspace.scope)} design={Boolean(view.design)} cwd={view.cwd} files={view.files} canvasDisabled={expertDisabled} onEnableCanvas={async () => { try { await setExpert(view.id, 'monkeyai-design') } catch (error) { throw new Error(errorMessage(error)) } }} sessionId={view.id} scope={workspace.scope} navigation={workspace.view.navigation}
           deck={isDeck} panels={workspace.panels} onOpenPanel={workspace.showTool} onReplacePanel={workspace.replaceTool} onClosePanel={workspace.closeTool} onReorder={workspace.reorder}
-          workspace={(tab, active) => <WorkspacePanel cwd={view.cwd} files={view.files} fixedTab={tab} active={active} navigationOnly={isDeck} />}
-          preview={showsBrowserPreview ? {
+          preview={view.design && showsBrowserPreview ? {
             designPath: view.design.localDesignPath,
             nodes: browserPreviewArtifacts,
             focusedNodeId: canvasSelection?.focusedNodeId,
             revision: canvasDocument?.updatedAt,
             deck: isDeck,
           } : undefined}>
-          <DesignCanvas sessionId={view.id} onOpenDeliveryPreview={path => workspace.openWorkspaceFile(path, { mode: 'preview', label: '交付预览' })} onOpenMediaProject={nodeId => { void navigate(`/sessions/${encodeURIComponent(view.id)}/media-projects/${encodeURIComponent(nodeId)}`) }} cwd={view.cwd} designPath={view.design.localDesignPath} models={allModels} designType={view.design.designType} agentRunning={running} onOpenSettings={settingsDialog.show} onOpenFeedback={showFeedback} textWorkflowDisabled={!ready || awaitingUserChoice || running || Boolean(view.sending)} productionRequestDisabled={!ready || Boolean(view.sending) || Boolean(view.queue?.submittingId)} onSendProductionRequest={async prompt => {
+          {view.design && <DesignCanvas sessionId={view.id} onOpenDeliveryPreview={path => workspace.openWorkspaceFile(path, { mode: 'preview', label: '交付预览' })} onOpenMediaProject={nodeId => { void navigate(`/sessions/${encodeURIComponent(view.id)}/media-projects/${encodeURIComponent(nodeId)}`) }} cwd={view.cwd} designPath={view.design.localDesignPath} models={allModels} designType={view.design.designType} agentRunning={running} onOpenSettings={settingsDialog.show} onOpenFeedback={showFeedback} textWorkflowDisabled={!ready || awaitingUserChoice || running || Boolean(view.sending)} productionRequestDisabled={!ready || Boolean(view.sending) || Boolean(view.queue?.submittingId)} onSendProductionRequest={async prompt => {
             const current = useSessions.getState(), session = current.views[view.id]
             if (!current.ready || !session || session.sending || session.queue?.submittingId) throw new Error('会话尚未就绪，请稍后重试')
             if (session.queue?.messages.some(message => message.text === prompt)) return
@@ -557,12 +526,9 @@ export function SessionPage() {
               if (activeGenerationScope.current === generationScope) toast.error(errorMessage(error))
               throw error
             }
-          }} />
-        </DesignSessionCanvas>
-        <div id="design-session-chat" className="design-session-chat" style={workspace.panels.length ? (designChatBand ? { width: '100%', ...(designChatHeight ? { height: designChatHeight } : {}) } : (designChatWidth ? { width: designChatWidth } : undefined)) : undefined}>
-          {workspace.panels.length > 0 && <DesignChatDock side={designChatSide} width={designChatWidth} height={designChatHeight} onSideChange={side => { keepBand.current = side === 'top' || side === 'bottom'; writeSessionUiState(id, { designChatSide: side }); updatePrefs({ designChatSide: side }) }} onWidthChange={width => { writeSessionUiState(id, { designChatWidth: width }); updatePrefs({ designChatWidth: width }) }} onHeightChange={height => { writeSessionUiState(id, { designChatHeight: height }); updatePrefs({ designChatHeight: height }) }} />}{sessionHeader}{conversation}
-        </div>
-      </div> : conversation}
+          }} />}
+        </SessionTools>
+      </WorkspaceToolsPortal>
     </div>
   )
 }

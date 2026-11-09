@@ -37,7 +37,7 @@ try {
       const page = await context.newPage()
       page.on('pageerror', error => errors.push(error.message))
       await page.goto(`${server.resolvedUrls.local[0]}test/session-controls-preview.html?background&scene=design-session&theme=${theme}`)
-      const canvas = page.locator('.design-session-canvas')
+      const canvas = page.locator('.session-workspace-tools')
       const sidebar = page.locator('.app-sidebar[data-slot="sidebar-container"]')
       const inner = sidebar.locator('[data-slot="sidebar-inner"]')
       const gap = page.locator('[data-slot="sidebar-gap"]')

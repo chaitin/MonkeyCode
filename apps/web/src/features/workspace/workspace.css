@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖WorkspacePanel 及各工作区子面板的类名和主题变量。
- * [OUTPUT]: 提供工作区页签、工具栏、目录、改动列表与浏览器布局样式，站点 Logo 使用固定对比衬底；导航按钮名在按钮内展开。登录导入提示是右下角气泡，点进浏览器时从右侧滑入，不铺满一行，不画边。改动范围合并进目录工具栏，数量显示在变更入口旁，不单独占一行。终端状态栏用浅灰和纯白正文分开，不画实线；浅色正文与面板白底一致，避免底部圆角融进外壳。
+ * [OUTPUT]: 提供工作区页签、工具栏、目录、改动列表与浏览器布局样式，站点 Logo 使用固定对比衬底；导航工具入口常驻，选中项文字常显，其余按钮名在悬浮或聚焦时展开。登录导入提示是右下角气泡，点进浏览器时从右侧滑入，不铺满一行，不画边。改动范围合并进目录工具栏，数量显示在变更入口旁，不单独占一行。终端状态栏用浅灰和纯白正文分开，不画实线；浅色正文与面板白底一致，避免底部圆角融进外壳。
  * [POS]: workspace 样式入口，由 WorkspacePanel 引入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -47,34 +47,12 @@
   scrollbar-width: none;
 }
 .design-surface-navigation::-webkit-scrollbar { display: none; }
-/* PPT 的展开组比普通设计多一个浏览器入口，预留完整宽度。 */
-.design-surface-navigation.is-deck { --design-surface-secondary-width: 420px; }
+/* 工具入口常驻；窄面板沿用导航行的横向滚动，不因悬停或焦点变化隐藏。 */
 .design-surface-secondary {
   display: flex;
   flex: none;
   align-items: center;
   gap: 6px;
-  max-width: 0;
-  overflow: hidden;
-  opacity: 0;
-  visibility: hidden;
-  transition: max-width 160ms ease, opacity 120ms ease, visibility 0s linear 160ms;
-}
-.design-surface-navigation:hover .design-surface-secondary,
-.design-surface-navigation.is-keyboard-expanded .design-surface-secondary {
-  max-width: var(--design-surface-secondary-width, 320px);
-  opacity: 1;
-  visibility: visible;
-  transition-delay: 0s;
-}
-/* 键盘展开立即完成，避免快速 Tab 跳过仍被裁剪的入口。 */
-.design-surface-navigation.is-keyboard-expanded .design-surface-secondary { transition: none; }
-/* 触屏没有悬浮，保持全部入口可达。 */
-@media (hover: none) {
-  .design-surface-secondary { max-width: var(--design-surface-secondary-width, 320px); opacity: 1; visibility: visible; transition: none; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .design-surface-secondary { transition: none; }
 }
 .design-surface-navigation .design-surface-button {
   display: inline-flex;
@@ -106,6 +84,14 @@
   background: color-mix(in oklab, var(--foreground) 12%, var(--background));
   color: var(--foreground);
   box-shadow: none;
+}
+/* 选中项持续展示名称，离开指针或焦点后仍保留。 */
+.design-surface-navigation .design-surface-button[aria-pressed="true"] .expandable-icon-label {
+  grid-template-columns: 1fr;
+}
+.design-surface-navigation .design-surface-button[aria-pressed="true"] .expandable-icon-label > span {
+  opacity: 1;
+  filter: blur(0);
 }
 .design-surface-navigation .design-surface-button:disabled { opacity: 0.45; cursor: not-allowed; }
 .design-surface-navigation .design-surface-button:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }

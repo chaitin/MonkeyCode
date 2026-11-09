@@ -11,7 +11,7 @@ export const SELECT_REGION_SELECTOR = [
   '.chat-page',
   '.workspace-terminal',
   '.workspace-panel',
-  '.design-session-canvas',
+  '.session-workspace-tools',
   '.app-sidebar',
   '.media-project-preview',
   '.media-project-library',

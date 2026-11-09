@@ -1,8 +1,8 @@
 /**
- * [INPUT]: 依赖 app/styles.css 的 --workspace-top-gap 对齐品牌区与会话卡片。依赖共享侧栏组件结构、壳层类名与主题令牌。
+ * [INPUT]: 依赖 app/styles.css 的 --workspace-top-gap 对齐品牌区与会话卡片，--workspace-side-gap 定位间隙内的调宽手柄。依赖共享侧栏 rail 插槽、壳层类名与主题令牌。
  * 关系选择器以 sidebar-title-text 为目标，避免正文 span 随输入重算。
- * [OUTPUT]: 品牌行按内容撑高，顶部复用工作台留白、底部保留 8px，展开与收起的 Logo 均与会话卡片顶边对齐。任务列表仅滚动时显示细滚动条，停止后隐藏且不改变列表宽度，兼容旧内核与窄屏抽屉。定义右缘居中、仅悬停和拖动时显示的短圆角调宽手柄、品牌图标与产品名、团队名对齐、侧栏折叠、悬停浮层边界、项目操作、菜单与账号行布局。浅色手柄用辅助字色；冰川蓝用同一档中灰。深色和磨砂灰不用浅字色，避免在深底上铺一层灰白，改用比侧栏底亮一截的中灰。不弹系统提示。产品名 16px、团队名 11px，缺少团队名时产品名字号不变；导航和项目行 15px，会话标题 14px、行高 30px，分组标题 13px，账号名 13px、邮箱 11px，会话行之间不留空隙，长标题悬停时在行内滚动。新建会话和工具入口展开后图标与文字各成一列。归档行右侧按时间实际宽度占位，标题只保留 8px 渐隐，宽屏下三个点只在时间被指到时出现。账号头像展开后仍是 28px，头像左缘与会话头像同一列；会话头像槽位收到 20px 后，账号文字不再与会话标题同列，收起时头像居中，底部账号行的外扩高亮与右侧面板底边对齐，四种主题共用 12px 底部内边距。账号行悬停和打开时的高亮是圆角矩形，四边都比这一行多 4px，文字和头像外面都有一圈。
- * [POS]: 工作台侧栏样式；业务状态由壳层组件传入。
+ * [OUTPUT]: 品牌行按内容撑高，顶部复用工作台留白、底部保留 8px，展开与收起的 Logo 均与会话卡片顶边对齐。任务列表仅滚动时显示细滚动条，停止后隐藏且不改变列表宽度，兼容旧内核与窄屏抽屉。定义两栏间隙正中、沿主区高度居中且仅悬停和拖动时显示的短圆角调宽手柄、品牌图标与产品名、团队名对齐、侧栏折叠、悬停浮层边界、项目操作、菜单与账号行布局。浅色手柄用辅助字色；冰川蓝用同一档中灰。深色和磨砂灰不用浅字色，避免在深底上铺一层灰白，改用比侧栏底亮一截的中灰。不弹系统提示。产品名 16px、团队名 11px，缺少团队名时产品名字号不变；导航和项目行 15px，会话标题 14px、行高 30px，分组标题 13px，账号名 13px、邮箱 11px，会话行之间不留空隙，长标题悬停时在行内滚动。新建会话和工具入口展开后图标与文字各成一列。归档行右侧按时间实际宽度占位，标题只保留 8px 渐隐，宽屏下三个点只在时间被指到时出现。账号头像展开后仍是 28px，头像左缘与会话头像同一列；会话头像槽位收到 20px 后，账号文字不再与会话标题同列，收起时头像居中，底部账号行的外扩高亮与右侧面板底边对齐，四种主题共用 12px 底部内边距。账号行悬停和打开时的高亮是圆角矩形，四边都比这一行多 4px，文字和头像外面都有一圈。
+ * [POS]: 工作台侧栏样式；固定侧栏不向间隙投影，悬停展开的浮层单独保留阴影。业务状态由壳层组件传入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 .app-sidebar,
@@ -12,7 +12,7 @@
 }
 
 .app-sidebar[data-slot='sidebar-container'] {
-  overflow: hidden;
+  overflow: visible;
   /* 组件用 border-r。新工具类写逻辑边，只清 border-right 时，磨砂灰和冰川蓝会留一条通高浅边。物理边和逻辑边一起清。 */
   border-style: none;
   border-width: 0;
@@ -31,7 +31,7 @@
   border-inline-end-width: 0;
   border-inline-end-style: none;
 }
-/* 固定侧栏靠底色区分；悬停浮层另加边界和阴影，不改变画布占位。 */
+/* 固定侧栏不向拖动间隙投影；悬停浮层另加边界和阴影，不改变画布占位。 */
 .app-sidebar [data-slot='sidebar-inner'] {
   box-sizing: border-box;
   overflow: hidden;
@@ -39,10 +39,10 @@
   border: 0;
   border-radius: 0;
   background: color-mix(in oklab, var(--sidebar) 94%, var(--muted));
-  box-shadow: 6px 0 18px -16px rgb(0 0 0 / 0.3);
+  box-shadow: none;
 }
 
-/* 整条右缘都能拖动，只有居中的短竖条负责提示；拖动区域留在容器内，避免被 overflow 裁掉。
+/* 手柄独立于内容裁切层，短竖条居于两栏间隙正中；透明热区向侧栏内扩展，不遮挡主区面板。
    浅色竖条是中灰。深色和磨砂灰如果借用浅字色，会在深底上铺一层灰白。
    这两档改用比侧栏底亮一截的中灰，不跟白字。冰川蓝的辅助字更暗，单独写成和浅色一样的中灰。 */
 html.dark:not([data-theme]) {
@@ -55,11 +55,11 @@ html.dark:not([data-theme]) {
   --sidebar-rail-grip: oklch(0.5 0 0);
 }
 .app-sidebar [data-slot='sidebar-rail'] {
-  top: 0;
-  bottom: 0;
-  right: 0;
+  top: calc(var(--titlebar-height) + var(--workspace-top-gap));
+  bottom: 8px;
+  right: calc(-1 * var(--workspace-side-gap));
   left: auto;
-  width: 12px;
+  width: calc(var(--workspace-side-gap) + 4px);
   height: auto;
   transform: none;
   translate: none;
@@ -69,6 +69,7 @@ html.dark:not([data-theme]) {
   box-shadow: none;
   appearance: none;
   cursor: col-resize;
+  pointer-events: auto;
   transition: none;
 }
 .app-sidebar [data-slot='sidebar-rail']::after {
@@ -80,7 +81,7 @@ html.dark:not([data-theme]) {
   max-height: 32px;
   transform: translateY(-50%);
   inset-inline-start: auto;
-  inset-inline-end: 3px;
+  inset-inline-end: calc((var(--workspace-side-gap) - 4px) / 2);
   width: 4px;
   border-radius: 999px;
   background: var(--sidebar-rail-grip, var(--muted-foreground));

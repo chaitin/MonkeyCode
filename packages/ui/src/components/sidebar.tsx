@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 React、Base UI、共享组件、sidebar-menu-variants 与共享关系样式。
- * [OUTPUT]: 提供侧栏布局、折叠上下文、菜单与调宽手柄。
+ * [OUTPUT]: 提供侧栏布局、折叠上下文、菜单与调宽手柄；rail 插槽在桌面可折叠侧栏中独立于内容裁切层。
  * [POS]: 共享侧栏组件；按钮配方与交互分离，关系样式限定到具体控件。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -36,8 +36,7 @@ import { SidebarLeftIcon } from "@hugeicons/core-free-icons"
 const SIDEBAR_WIDTH = "16rem"
 const SIDEBAR_WIDTH_MOBILE = "18rem"
 const SIDEBAR_WIDTH_ICON = "3rem"
-// shadcn 自带的 ⌘B 监听已移除：全局快捷键统一由 apps/web 的 useHotkey 注册（可在设置页改键），
-// 两套监听并存时失效条件不一致（那份不看 defaultPrevented，也按 event.key 判断，Caps Lock 开着就失灵）。
+// ⌘B 由 apps/web 的 useHotkey 统一注册，避免重复监听的失效条件与按键匹配不同。
 
 type SidebarContextProps = {
   state: "expanded" | "collapsed"
@@ -145,6 +144,7 @@ function Sidebar({
   expandOnHover = false,
   className,
   children,
+  rail,
   dir,
   ...props
 }: React.ComponentProps<"div"> & {
@@ -152,6 +152,7 @@ function Sidebar({
   variant?: "sidebar" | "floating" | "inset"
   collapsible?: "offcanvas" | "icon" | "none"
   expandOnHover?: boolean
+  rail?: React.ReactNode
 }) {
   const { isMobile, state, openMobile, setOpenMobile } = useSidebar()
   const [hovered, setHovered] = React.useState(false)
@@ -219,7 +220,6 @@ function Sidebar({
       onPointerEnter={expandOnHover ? () => { if (!hoverSuppressed) setHovered(true) } : undefined}
       onPointerLeave={expandOnHover ? () => { setHovered(false); setHoverSuppressed(false) } : undefined}
     >
-      {/* This is what handles the sidebar gap on desktop */}
       {/* 拖手柄调宽时（data-resizing）占位和容器都不做宽度过渡，跟手 */}
       <div
         data-slot="sidebar-gap"
@@ -237,7 +237,6 @@ function Sidebar({
         data-side={side}
         className={cn(
           "fixed inset-y-0 z-10 hidden h-svh w-(--sidebar-width) transition-[left,right,width] duration-200 ease-linear group-data-[resizing]:transition-none data-[side=left]:left-0 data-[side=left]:group-data-[collapsible=offcanvas]:left-[calc(var(--sidebar-width)*-1)] data-[side=right]:right-0 data-[side=right]:group-data-[collapsible=offcanvas]:right-[calc(var(--sidebar-width)*-1)] md:flex",
-          // Adjust the padding for floating and inset variants.
           variant === "floating" || variant === "inset"
             ? "p-2 group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4))+2px)]"
             : "group-data-[collapsible=icon]:w-(--sidebar-width-icon) group-data-[side=left]:border-r group-data-[side=right]:border-l",
@@ -252,6 +251,7 @@ function Sidebar({
         >
           {children}
         </div>
+        {rail}
       </div>
     </div>
   )

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖真实画布、制作流程、协议节点与隔离 DOM。
+ * [OUTPUT]: 验证制作请求、进度恢复、失败提示和工作区切换时的内容保留。
+ * [POS]: 画布制作交互回归；服务调用由可观察的替身承接。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as React from 'react'
@@ -42,6 +48,8 @@ async function setup(t: { after(fn: () => Promise<void>): void }, options: { pro
   if (options.mediaStatus) state.documents.s.nodes.push({ id: 'video', type: 'video', empty: true, x: 500, y: 0, width: 640, height: 360, zIndex: 1 })
   const useDesignCanvas = Object.assign((selector: (value: any) => unknown) => selector(state), { getState: () => state })
   const loader = createSourceLoader({
+    '@/features/browser-control/BrowserControl': { BrowserControlPanel: () => null },
+    '@/features/workspace/WorkspacePanel': { WorkspacePanel: () => null },
     'react-i18next': fakeTranslation(),
     '@/entities/tool-call/ToolDetails': { ToolDetails: () => null },
     '@/entities/design-canvas/store': { useDesignCanvas },
@@ -54,7 +62,7 @@ async function setup(t: { after(fn: () => Promise<void>): void }, options: { pro
     './HtmlElementEditor': { HtmlElementEditor: () => null, installBundledFonts: () => {} }, './ImageTools': { ImagePromptComposer: () => null }, './audio-extraction': { extractAudioFromVideo: async () => {} },
     '@hugeicons/react': { HugeiconsIcon: () => null }, '@hugeicons/core-free-icons': {},
   })
-  const { DesignSessionCanvas } = loader.load(loader.source('pages/DesignSessionCanvas.tsx'))
+  const { SessionTools } = loader.load(loader.source('pages/SessionTools.tsx'))
   const { DesignCanvas } = loader.load(loader.source('features/design-canvas/DesignCanvas.tsx'))
   const { TaskProgress } = loader.load(loader.source('shared/ui/TaskProgress.tsx'))
   const container = document.createElement('div'); document.body.append(container)
@@ -64,9 +72,9 @@ async function setup(t: { after(fn: () => Promise<void>): void }, options: { pro
   let panels = ['canvas']
   const openPanel = (tool: string) => { if (!panels.includes(tool)) panels = [...panels, tool]; render() }
   const closePanel = (tool: string) => { panels = panels.filter(id => id !== tool); render() }
-  const render = () => root.render(React.createElement('div', { className: 'design-session-body' },
-    React.createElement(DesignSessionCanvas, { sessionId: 's', scope: { accountId: 'a', sessionId: 's' }, navigation: null, panels, onOpenPanel: openPanel, onClosePanel: closePanel, onReorder: (next: string[]) => { panels = next; render() } }, React.createElement(DesignCanvas, props)),
-    React.createElement('div', { className: 'design-session-chat' }, React.createElement(TaskProgress, { plan: [{ content: '核对用户要求', status: 'completed' }, { content: '整理本次交付', status: 'in_progress' }], running: props.agentRunning }), React.createElement('textarea', { 'aria-label': '聊天输入框', defaultValue: '保留我的草稿' }))))
+  const render = () => root.render(React.createElement('div', { className: 'session-workspace' },
+    React.createElement(SessionTools, { design: true, sessionId: 's', scope: { accountId: 'a', sessionId: 's' }, navigation: null, panels, onOpenPanel: openPanel, onClosePanel: closePanel, onReorder: (next: string[]) => { panels = next; render() } }, React.createElement(DesignCanvas, props)),
+    React.createElement('div', { className: 'session-workspace-chat' }, React.createElement(TaskProgress, { plan: [{ content: '核对用户要求', status: 'completed' }, { content: '整理本次交付', status: 'in_progress' }], running: props.agentRunning }), React.createElement('textarea', { 'aria-label': '聊天输入框', defaultValue: '保留我的草稿' }))))
   await React.act(async () => render())
   await dom.settle()
   return { container, prompts, requests, opened, mutations, productionCalls, note, state, render, props, openPanel, closePanel }

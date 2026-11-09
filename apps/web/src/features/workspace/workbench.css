@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 多面板工作台类名与现有主题变量。
- * [OUTPUT]: 会话页头显示 28px 工具按钮与 16px 图标，无文字、下拉箭头或胶囊外框，菜单不额外展示会话标题，预览区不额外加标题，所有宽度保持同一图标入口；仅使用 Chromium 108 支持的布局。浅色画布面板使用白底、22px 圆角与浅灰细边，深色画布面板保留圆角细边，工具打开态使用中性灰，不随主题色染色。
- * [POS]: WorkbenchPanels 的共享样式；五工具导航与右侧专用排序手柄分开。设计对话的边缘抓手留在卡片间隙，圆角裁切只约束页头和正文。
+ * [OUTPUT]: 会话页头显示 28px 工具按钮与 16px 图标；普通与设计工具共用 48px 导航行、圆角、细边和关闭入口，工具打开态使用中性灰；仅使用 Chromium 108 支持的布局。
+ * [POS]: WorkbenchPanels 的共享样式；五工具导航与右侧专用排序手柄分开。对话的停靠和裁切由 session-workspace.css 定义。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 .workbench-tool-buttons { display: flex; align-items: center; flex: none; min-width: 0; }
@@ -42,29 +42,31 @@ html.dark:not([data-theme='textured-gray']) .workbench-tool-button:focus-visible
 .workbench-grid-scroll { display: flex; flex: 1; min-width: 0; min-height: 0; overflow: auto; }
 .workbench-grid { position: relative; display: grid; flex: 1; min-width: 0; min-height: 0; gap: 8px; }
 .workbench-pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; border: 0; border-radius: 12px; background: var(--background); box-shadow: none; }
-html:root:not(.dark) .design-session-canvas.is-workbench .workbench-pane:not([hidden]) {
+html:root:not(.dark) .workbench-pane:not([hidden]) {
   overflow: hidden;
   border: 1px solid rgb(0 0 0 / 0.12);
   border-radius: 22px;
   background: #fff;
 }
 /* 深色里外壳和画布几乎同色，12px 圆角没有边就看不出卡片。跟对话用同一档圆角和细边。 */
-html.dark:not([data-theme='textured-gray']) .design-session-canvas.is-workbench .workbench-pane:not([hidden]) {
+html.dark:not([data-theme='textured-gray']) .workbench-pane:not([hidden]) {
   overflow: hidden;
   border: 1px solid oklch(1 0 0 / 0.16);
   border-radius: 16px;
   background: var(--background);
 }
-html.dark:not([data-theme='textured-gray']) .design-session-canvas.is-workbench .workspace-terminal[data-dark] {
+html.dark:not([data-theme='textured-gray']) .workbench .workspace-terminal[data-dark] {
   background: var(--background);
 }
 .workbench-pane[hidden] { display: none; }
 .workbench-pane.is-drop-target { outline: 2px solid var(--ring); outline-offset: -2px; }
 .workbench-pane-header { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 4px; height: 36px; padding: 0 4px 0 8px; border-bottom: 1px solid var(--border); }
-.design-session-canvas.is-workbench .workbench-pane > .workbench-pane-header { display: none; }
 .workbench-pane-drag { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; height: 28px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--muted-foreground); font-size: var(--text-sm); text-align: left; cursor: grab; }
 .workbench-pane-drag > span { display: none; }
 .workbench-pane-header.has-navigation { height: 48px; padding: 0 8px 0 12px; border-bottom: 0; }
+.workbench-navigation-slot { display: flex; min-width: 0; }
+/* 画布准备好实时预览操作后，由 portal 替换同一页头里的占位导航。 */
+.workbench-navigation-slot > nav:not(:last-child) { display: none; }
 .workbench-pane-header.has-navigation > .workbench-pane-drag { flex: none; justify-content: center; width: 24px; margin-left: auto; }
 .workbench-pane-header.has-navigation > .workbench-pane-drag .workbench-grip { margin-left: 0; }
 .workbench-pane-header.has-navigation > .workbench-pane-actions { margin-left: auto; }
@@ -75,7 +77,7 @@ html.dark:not([data-theme='textured-gray']) .design-session-canvas.is-workbench 
 .workbench-pane-actions button:disabled { opacity: .3; cursor: default; }
 .workbench-pane-content { position: relative; display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; overflow: auto; }
 .workbench-pane-content > .workspace-panel, .workbench-pane-content > .design-surface-pane { flex: 1; min-height: 0; }
-.workbench-pane-content > .workspace-panel { border: 0; border-radius: 0; }
+.workbench-pane-content > .workspace-panel { border: 0; border-radius: 0; box-shadow: none; }
 .workbench-pane-content .design-surface-pane > .design-canvas { height: 100%; }
 .workbench-resize { position: absolute; z-index: 5; touch-action: none; outline: none; }
 .workbench-resize.is-columns { top: 0; bottom: 0; width: 8px; transform: translateX(-50%); cursor: col-resize; }
@@ -84,29 +86,10 @@ html.dark:not([data-theme='textured-gray']) .design-session-canvas.is-workbench 
 .workbench-empty { display: flex; align-items: center; justify-content: center; grid-area: 1 / 1 / -1 / -1; padding: 24px; text-align: center; color: var(--muted-foreground); font-size: var(--text-sm); }
 .workbench-canvas-entry { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 24px; text-align: center; font-size: var(--text-sm); color: var(--muted-foreground); }
 .workbench-canvas-entry p { max-width: 28em; }
-.design-session-canvas > .workbench { flex: 1; }
-:root .design-session-body > .design-session-canvas.is-workbench { border: 0; border-radius: 0; background: transparent; box-shadow: none; }
-:root .design-session-body > .design-session-canvas[hidden] { display: none; }
-/* 卡片只裁切内容，不裁掉伸到两栏间隙里的缩放抓手。 */
-:root .design-session-body > .design-session-chat { overflow: visible; }
-:root .design-session-chat > .session-page-header { border-top-left-radius: inherit; border-top-right-radius: inherit; }
-.design-session-chat > .chat-body { overflow: hidden; border-bottom-left-radius: inherit; border-bottom-right-radius: inherit; }
-/* 卡片边框 1px + 间隙 8px：10px 命中区的中心位于间隙正中。 */
-:root .design-chat-resize-handle { left: -10px; }
-:root .design-session-body.is-chat-left .design-chat-resize-handle { right: -10px; }
-:root .design-session-body.is-chat-top .design-chat-resize-handle { bottom: -10px; }
-:root .design-session-body.is-chat-bottom .design-chat-resize-handle { top: -10px; }
+.session-workspace-tools > .workbench { flex: 1; }
 .workbench-pane-actions > button[hidden] { display: none; }
 .workbench-move-button, .workbench-grip { opacity: 0; }
 .workbench-pane-header:hover .workbench-move-button,
 .workbench-pane-header:focus-within .workbench-move-button,
 .workbench-pane-header:hover .workbench-grip,
 .workbench-pane-header:focus-within .workbench-grip { opacity: 1; }
-:root .design-chat-page[data-workbench-state='conversation'] > .design-session-body > .design-session-chat { flex: 1; width: 100%; height: 100%; min-width: 0; max-width: none; max-height: none; }
-:root .design-chat-page[data-workbench-state='conversation'] .design-session-chat > .session-page-header { padding-left: 20px; }
-:root .design-session-chat .design-chat-dock-handle { border: 0; background: transparent; box-shadow: none; }
-:root .workspace-stage .workbench-pane .workbench-pane-content > .workspace-panel { border: 0; border-radius: 0; box-shadow: none; }
-.design-chat-page > .design-session-body.is-workbench-empty > .design-session-canvas { display: none; }
-.design-chat-page > .design-session-body.is-workbench-empty > .design-session-chat { flex: 1; width: 100% !important; height: 100% !important; min-width: 0; max-width: none; max-height: none; }
-.design-chat-page > .design-session-body.is-workbench-empty .design-chat-dock,
-.design-chat-page > .design-session-body.is-workbench-empty .design-chat-resize-handle { display: none; }

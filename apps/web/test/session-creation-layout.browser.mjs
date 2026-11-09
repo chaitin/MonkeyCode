@@ -18,7 +18,7 @@ const web = fileURLToPath(new URL('../', import.meta.url))
 const output = mkdtempSync(join(tmpdir(), 'monkeyai-creation-layout-'))
 const server = await createServer({ root: web, configFile: join(web, 'vite.config.ts'), logLevel: 'error', server: { host: '127.0.0.1', port: 0, strictPort: false } })
 const selectors = [
-  '.workspace-stage-card',
+  '.session-workspace-chat',
   '[data-slot="page-header"]',
   '.chat-body',
   '.chat-main',
@@ -55,7 +55,7 @@ try {
         await page.goto(new URL('/test/session-controls-preview.html?scene=session-creation&theme=' + theme + (sidebar ? '&sidebar' : ''), server.resolvedUrls.local[0]).href)
         await page.getByRole('status').filter({ hasText: '正在创建任务' }).waitFor()
         const before = await metrics()
-        assert.ok(parseFloat(before['.workspace-stage-card'].radius) > 0)
+        assert.ok(parseFloat(before['.session-workspace-chat'].radius) > 0)
         await page.screenshot({ path: join(output, name + '-creating.png'), animations: 'disabled' })
         await page.evaluate(() => window.dispatchEvent(new Event('preview:finish-session-creation')))
         await page.locator('.session-page-header').waitFor()

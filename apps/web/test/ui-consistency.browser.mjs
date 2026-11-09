@@ -52,7 +52,7 @@ try {
     })
     assert.equal(metrics.height, 48, `${label}: 页头高度`)
     assert.ok(metrics.top === 0 && metrics.side === 0 && metrics.bottom === 1 && metrics.radius === 0, `${label}: 页头应内嵌完整圆角面板`)
-    const surface = await page.locator('.workspace-stage-card').evaluate(node => {
+    const surface = await page.locator('.session-workspace-chat').evaluate(node => {
       const r = node.getBoundingClientRect(), s = getComputedStyle(node)
       return { x: r.x, y: r.y, right: r.right, bottom: r.bottom, radius: parseFloat(s.borderTopLeftRadius), border: parseFloat(s.borderTopWidth) }
     })
@@ -91,7 +91,7 @@ try {
       const dockHeader = page.locator('[data-slot="page-header"]')
       await dockHeader.waitFor()
       const frame = await dockHeader.evaluate(node => {
-        const style = getComputedStyle(node), outer = getComputedStyle(node.closest('.workspace-stage-card, .design-session-chat'))
+        const style = getComputedStyle(node), outer = getComputedStyle(node.closest('.session-workspace-chat, .session-workspace-chat'))
         return { height: parseFloat(style.height), radius: parseFloat(style.borderTopLeftRadius), top: parseFloat(style.borderTopWidth), side: parseFloat(style.borderLeftWidth), bottom: parseFloat(style.borderBottomWidth), margin: parseFloat(style.marginTop), outerRadius: parseFloat(outer.borderTopLeftRadius) }
       })
       assert.ok(frame.height === 48 && frame.radius === 0 && frame.top === 0 && frame.side === 0 && frame.bottom === 1 && frame.margin === 0 && frame.outerRadius === 14, `${label}-${dock}: 外层圆角、内层分隔的层级应一致 ${JSON.stringify(frame)}`)
@@ -164,7 +164,7 @@ try {
   for (const theme of ['light', 'dark', 'century-blue', 'textured-gray']) {
     await page.setViewportSize({ width: 1280, height: 720 })
     const readConversationStyle = () => page.evaluate(() => {
-      const panel = document.querySelector('.workspace-stage-card, .design-session-chat')
+      const panel = document.querySelector('.session-workspace-chat, .session-workspace-chat')
       const reading = panel.querySelector('.chat-page') ?? panel
       const header = panel.querySelector('[data-slot="page-header"]')
       const pick = (node, props) => {
@@ -192,7 +192,7 @@ try {
     if (theme === 'textured-gray' || theme === 'century-blue') {
       assert.equal(ordinary.panel.borderRadius, '22px')
       assert.notEqual(ordinary.reading.backgroundImage, 'none')
-      const canvas = await page.locator('.design-session-canvas').evaluate(node => {
+      const canvas = await page.locator('.session-workspace-tools').evaluate(node => {
         const rect = node.getBoundingClientRect(), style = getComputedStyle(node)
         return { top: rect.top, bottom: innerHeight - rect.bottom, radius: style.borderRadius, backgroundImage: style.backgroundImage }
       })

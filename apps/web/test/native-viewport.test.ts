@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 node:test、JSDOM 与 native-viewport 的遮挡和边界判断。
- * [OUTPUT]: 验证弹窗、Toast 和登录导入气泡的遮挡来源、动画目标筛选、透明节点过滤和嵌套面板圆角裁切。
+ * [OUTPUT]: 验证弹窗、Toast 和登录导入气泡的遮挡来源、动画目标筛选、透明节点过滤、嵌套面板及独立工具卡片的圆角裁切。
  * [POS]: web/test 中的原生预览几何回归；组件生命周期由 session-results.test.ts 验证。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -56,7 +56,23 @@ test('overlay detection checks geometry, stacking, transparent blockers, and anc
   document.body.append(backdrop)
   hits = [backdrop, viewport]
   assert.equal(nativeViewportObscured(viewport), true, 'a full-window backdrop covers the preview even if its dialog is elsewhere')
-  backdrop.remove()
+  backdrop.removeAttribute('data-slot')
+  for (const className of ['composer-scrim', 'workspace-chat-resize-shield']) {
+    backdrop.className = className
+    assert.equal(nativeViewportObscured(viewport), true, `${className} 盖住原生预览时让出绘制与指针命中`)
+  }
+  const composer = document.createElement('div')
+  composer.className = 'conversation-composer'
+  composer.setAttribute('data-expanded', 'true')
+  const stack = document.createElement('div')
+  stack.className = 'composer-stack'
+  stack.getClientRects = () => [new dom.window.DOMRect(400, 150, 500, 400)] as unknown as DOMRectList
+  composer.append(backdrop, stack)
+  document.body.append(composer)
+  backdrop.className = 'composer-scrim'
+  hits = [stack, viewport]
+  assert.equal(nativeViewportObstruction(viewport)?.element, stack, '输入框压住遮罩中心时仍识别展开面板，而非让原生预览盖住输入框')
+  composer.remove()
   const dialog = document.createElement('div')
   dialog.setAttribute('role', 'dialog')
   dialog.getClientRects = () => [new dom.window.DOMRect(0, 0, 1200, 800)] as unknown as DOMRectList
@@ -166,11 +182,11 @@ test('motion tracking covers overlays and their ancestors but skips unrelated an
 })
 
 test('nested square workspace panels do not hide an outer rounded preview corner', t => {
-  const dom = new JSDOM('<!doctype html><body><div class="design-session-canvas"><aside class="workspace-panel"><div id="viewport"></div></aside></div></body>')
+  const dom = new JSDOM('<!doctype html><body><div class="session-workspace-tools"><aside class="workspace-panel"><div id="viewport"></div></aside></div></body>')
   const previous = Object.getOwnPropertyDescriptor(globalThis, 'getComputedStyle')
   Object.defineProperty(globalThis, 'getComputedStyle', { configurable: true, value: dom.window.getComputedStyle.bind(dom.window) })
   t.after(() => { if (previous) Object.defineProperty(globalThis, 'getComputedStyle', previous); else Reflect.deleteProperty(globalThis, 'getComputedStyle'); dom.window.close() })
-  const outer = dom.window.document.querySelector('.design-session-canvas') as HTMLElement
+  const outer = dom.window.document.querySelector('.session-workspace-tools') as HTMLElement
   const inner = dom.window.document.querySelector('.workspace-panel') as HTMLElement
   const viewport = dom.window.document.querySelector('#viewport') as HTMLElement
   outer.getBoundingClientRect = inner.getBoundingClientRect = () => new dom.window.DOMRect(8, 8, 800, 600)
@@ -196,7 +212,7 @@ test('native view stays under the browser chrome and clips to a rounded panel co
   Object.defineProperty(globalThis, 'getComputedStyle', { configurable: true, value: dom.window.getComputedStyle.bind(dom.window) })
   try {
     const panel = dom.window.document.createElement('div')
-    panel.className = 'design-session-canvas'
+    panel.className = 'session-workspace-tools'
     panel.style.borderRadius = '14px'
     const browser = dom.window.document.createElement('div')
     browser.className = 'workspace-browser'
@@ -225,4 +241,20 @@ test('native view stays under the browser chrome and clips to a rounded panel co
     else Reflect.deleteProperty(globalThis, 'getComputedStyle')
     dom.window.close()
   }
+})
+
+
+test('native previews follow the rounded workbench card inside a square workspace', t => {
+  const dom = new JSDOM('<!doctype html><body><div class="session-workspace-tools"><section class="workbench-pane"><aside class="workspace-panel"><div id="viewport"></div></aside></section></div></body>')
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'getComputedStyle')
+  Object.defineProperty(globalThis, 'getComputedStyle', { configurable: true, value: dom.window.getComputedStyle.bind(dom.window) })
+  t.after(() => { if (previous) Object.defineProperty(globalThis, 'getComputedStyle', previous); else Reflect.deleteProperty(globalThis, 'getComputedStyle'); dom.window.close() })
+  const card = dom.window.document.querySelector('.workbench-pane') as HTMLElement
+  const viewport = dom.window.document.querySelector('#viewport') as HTMLElement
+  card.style.borderRadius = '22px'
+  card.getBoundingClientRect = () => new dom.window.DOMRect(324, 36, 1108, 628)
+  viewport.getBoundingClientRect = () => new dom.window.DOMRect(325, 127, 1106, 536)
+  assert.equal(nativeViewportBounds(viewport).radius, 22, '浏览器、HTML 和 Office 贴卡片底边时沿用外框圆角')
+  viewport.getBoundingClientRect = () => new dom.window.DOMRect(325, 127, 1106, 400)
+  assert.equal(nativeViewportBounds(viewport).radius, 0, '离开圆角处不额外裁切正文')
 })

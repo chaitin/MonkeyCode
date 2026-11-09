@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖画布产物、会话作用域、浏览器发布导航与宿主预览能力。
+ * [OUTPUT]: 提供 DesignBrowserSurface，组合产物预览、幻灯片列表和翻页操作。
+ * [POS]: 设计内容与 BrowserPane 的适配层；工具面板外框由 WorkbenchTools 提供。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { CanvasNode, HtmlCanvasNode, ImageCanvasNode, SessionFilePreview } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'

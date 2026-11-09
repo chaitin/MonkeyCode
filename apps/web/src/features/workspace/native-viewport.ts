@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 DOM 布局、含祖先透明度的计算样式和命中测试；使用宿主的 BrowserBounds 契约。
- * [OUTPUT]: 导出含 Toast 和登录导入气泡的遮挡来源、命中规则、动画目标筛选与穿透嵌套面板的原生视图圆角边界。
+ * [OUTPUT]: 导出含输入框展开、拖动遮罩、Toast 和登录导入气泡的遮挡来源、命中规则、动画目标筛选与穿透嵌套面板并跟随工具卡片的原生视图圆角边界。
  * [POS]: workspace 原生视图的几何判断；供 NativeViewport 同步遮挡和裁切边界。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -14,7 +14,7 @@ export interface NativeViewportObstruction {
   style: CSSStyleDeclaration
 }
 
-const OVERLAYS = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="tooltip"], [data-slot="popover-content"], [data-slot="dialog-overlay"], [data-slot="alert-dialog-overlay"], [data-slot="sheet-overlay"], [data-sonner-toast], .design-chat-drag-shield, .design-browser-login'
+const OVERLAYS = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="tooltip"], [data-slot="popover-content"], [data-slot="dialog-overlay"], [data-slot="alert-dialog-overlay"], [data-slot="sheet-overlay"], [data-sonner-toast], .workspace-chat-drag-shield, .workspace-chat-resize-shield, .composer-scrim, .conversation-composer[data-expanded] .composer-stack, .design-browser-login'
 /** 悬停展开的侧栏是固定浮层，原生预览画在它上面；贴边的 1px 误差不算挡住。 */
 const SIDEBARS = '[data-slot="sidebar-container"], [data-slot="sidebar"][data-mobile="true"]'
 const SIDEBAR_OVERLAP = 8
@@ -81,7 +81,7 @@ export function nativeViewportObscured(viewport: HTMLElement, bounds = viewport.
   return nativeViewportObstruction(viewport, bounds) !== null
 }
 
-const PANEL = '.design-session-canvas, .design-session-chat, .workspace-panel'
+const PANEL = '.workbench-pane, .session-workspace-tools, .session-workspace-chat, .workspace-panel'
 const CHROME = '.design-browser-chrome, .workspace-browser-toolbar'
 const CORNER_SLACK = 4
 

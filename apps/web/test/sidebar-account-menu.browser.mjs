@@ -54,7 +54,7 @@ try {
     const menu = page.locator('.sidebar-account-card[role="menu"]')
     const alignment = await trigger.evaluate(node => {
       const highlight = getComputedStyle(node, '::before')
-      const panel = document.querySelector('.workspace-stage-card')
+      const panel = document.querySelector('.session-workspace-chat')
       return {
         accountBottom: node.getBoundingClientRect().bottom - parseFloat(highlight.bottom),
         panelBottom: panel.getBoundingClientRect().bottom,

@@ -62,6 +62,8 @@ test('after the notification stream comes back the page reads the canvas the age
   const connection = new Set<(connected: boolean) => void>()
   const reloads: string[] = []
   const loader = createSourceLoader({
+    '@/features/browser-control/BrowserControl': { BrowserControlPanel: () => null },
+    '@/features/workspace/WorkspacePanel': { WorkspacePanel: () => null },
     '@hugeicons/core-free-icons': await import('@hugeicons/core-free-icons'),
     '@modelcontextprotocol/sdk/client/index.js': { Client: capability.Client },
     '@modelcontextprotocol/sdk/client/streamableHttp.js': { StreamableHTTPClientTransport: class {} },
@@ -72,7 +74,7 @@ test('after the notification stream comes back the page reads the canvas the age
     '@/features/workspace/BrowserPane': { BrowserPane: () => null },
     './DesignBrowserSurface': { DesignBrowserSurface: () => null },
   })
-  const { DesignSessionCanvas } = loader.load(loader.source('pages/DesignSessionCanvas.tsx'))
+  const { SessionTools } = loader.load(loader.source('pages/SessionTools.tsx'))
   const { useDesignCanvas } = loader.load(loader.source('entities/design-canvas/store.ts'))
   useDesignCanvas.getState().reset()
   const container = document.createElement('div')
@@ -85,7 +87,7 @@ test('after the notification stream comes back the page reads the canvas the age
   const connected = async (value: boolean) => { for (const listener of connection) listener(value); await settle() }
   const nodes = () => useDesignCanvas.getState().documents.s?.nodes.map((item: CanvasNode) => item.id)
 
-  await act(async () => root.render(createElement(DesignSessionCanvas, { sessionId: 's', scope: { accountId: 'a', sessionId: 's' }, navigation: null, panels: ['canvas'], onOpenPanel() {}, onClosePanel() {}, onReorder() {}, children: createElement('div', null, 'canvas') })))
+  await act(async () => root.render(createElement(SessionTools, { design: true, sessionId: 's', scope: { accountId: 'a', sessionId: 's' }, navigation: null, panels: ['canvas'], onOpenPanel() {}, onClosePanel() {}, onReorder() {}, children: createElement('div', null, 'canvas') })))
   await settle()
   await useDesignCanvas.getState().load('s')
   useDesignCanvas.getState().select('s', ['a'], 'a')

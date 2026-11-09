@@ -4,7 +4,7 @@
 
 成员清单：
 
-- `src/features/design-canvas/design-canvas.css`：画布、设计会话和媒体工程界面样式。设计面板与左右、上方停靠提示复用 app/styles.css 的 --workspace-top-gap，与侧栏 Logo 顶边对齐；四种主题的面板间距、两侧与底部留白统一为 8px。
+- `src/features/design-canvas/design-canvas.css`：画布、设计会话和媒体工程界面样式。会话外层几何由 features/workspace/session-workspace.css 统一定义，切换专家时侧栏手柄到面板的距离不变；左右、上方停靠提示复用 --workspace-top-gap，与侧栏 Logo 顶边对齐；四种主题的面板间距、两侧与底部留白统一为 8px。
 
 - `src/features/design-canvas/VideoAudioDialog.tsx` / `VideoAudioOverlay.tsx` / `video-audio.css`：视频容器独立音轨编辑与私有草稿预览；从画布、本地或工作区选择音频，保存挂载位置、入出点、0–200% 音量和静音；位置以原视频时间持久化，裁剪前后不改写音轨；保存前核对源视频、裁剪和音轨快照并保护锁定状态。预览跟随真实 video 的播放、暂停、跳转、速率、静音和缓冲，多个音轨共享一个 Web Audio 上下文，卸载释放资源，悬浮预览不发声。
 - `src/features/design-canvas/video-audio-export.ts` / `video-watermark.ts`：视频带音轨下载复用工程离线混音、逐帧导出和原片尺寸，保留原声、调色、字幕和水印，不创建临时画布节点或覆盖原文件；`media-project-sources.ts` 在导入工程时按视频素材区间拆出独立音轨并保留静音/音量，容量不足时整个视频及音轨均不添加；视频片段保存源音轨快照供重开后的素材库再次添加。
@@ -17,7 +17,7 @@
 - `tsconfig.test.json`：测试 TypeScript 配置。
 - `vite.config.ts`：win7 模式使用独立入口、chrome108 目标与带配方指纹的 JS/CSS 名称；绝对根路径：app://monkeyai/ 是带 host 的标准协议，深链接（/sessions/x）下资源仍从根解析；Web 版同样按根部署。
 
-演示文稿预览和主动校对交给宿主按真实导出输入校验复用，不再用整张画布的 updatedAt 或前端内存记录判定是否重做；缩略图、画布布局和刷新页面不会单独触发 PPTX 重新生成，缓存检查期间不把按钮状态误报为正在生成。`src/features/design-canvas/delivery-preview.ts` 只协调当前画布的预览入口。PPT 设计任务运行中或仍有 draft 页面时，预览入口仅提示等待或继续完成任务，不触发整稿导出；任务结束且页面提交后恢复正常预览。导出发现文字越界等问题时说明具体页码和处理办法，不直接显示内部校验码。回归见 `test/pptx-preview-actions.test.ts`、`test/browser-export-pptx.test.ts`。PPT 左上角在画布、预览及工作区各表面复用 `DesignSurfaceNavigation`，当前项提到最前，其余按画布、预览、浏览器、文件、变更、终端的相对顺序展开；左上角和右上角图标按钮的名称在按钮内展开，不再在上方另弹工具名；预览仍用眼睛图标，切换后只把当前项提到最前，不另排第二位，底部不重复显示；画布通过渲染回调传入真实导出进度和禁用状态，预览页选中预览，返回画布保留编辑；文件列表和其他文档不误标为 PPTX 预览。
+演示文稿预览和主动校对交给宿主按真实导出输入校验复用，不再用整张画布的 updatedAt 或前端内存记录判定是否重做；缩略图、画布布局和刷新页面不会单独触发 PPTX 重新生成，缓存检查期间不把按钮状态误报为正在生成。`src/features/design-canvas/delivery-preview.ts` 只协调当前画布的预览入口。PPT 设计任务运行中或仍有 draft 页面时，预览入口仅提示等待或继续完成任务，不触发整稿导出；任务结束且页面提交后恢复正常预览。导出发现文字越界等问题时说明具体页码和处理办法，不直接显示内部校验码。回归见 `test/pptx-preview-actions.test.ts`、`test/browser-export-pptx.test.ts`。PPT 左上角在画布、预览及工作区各表面复用 `DesignSurfaceNavigation`，工具常驻，顺序固定为画布、预览、浏览器、文件、变更、终端，选中项文字常显；左上角和右上角图标按钮的名称在按钮内展开，不再在上方另弹工具名；预览仍用眼睛图标，切换选中项不重排，底部不重复显示；画布通过渲染回调传入真实导出进度和禁用状态，预览页选中预览，返回画布保留编辑；文件列表和其他文档不误标为 PPTX 预览。
 
 Logo 概念板等 Agent 新建且尚未提交的 HTML 产物读取持久 draft 状态，当前会话运行时在原容器显示生成动效，类型不明确时写「产物生成中」，不依赖单次生图/裁剪/写文件工具忙闲，也不读取尚未提交的入口；停止或失败后保留「产物尚未完成」，提交后立即加载内容。已提交文件真正缺失仍报错，用户预建空容器不伪装生成中，PPT 草稿隐藏与导出门禁保持不变。图片、视频、网页和文档容器真正在生成或更新时，框内使用同一块细点阵表面，文案仍写各自在生成什么；读已有文件时的「加载中」不伪装成生成。回归见 `test/design-canvas-image-load.test.ts`。
 
@@ -33,13 +33,13 @@ Logo 概念板等 Agent 新建且尚未提交的 HTML 产物读取持久 draft �
 
 ## UI 一致性
 
-- 设计对话栏宽度拖动柄以整栏中线为准，上下拖动区域各留 12px，不再只在顶部避开标题栏而导致抓手偏下；左右停靠保持垂直居中，上下停靠保持水平居中。回归见 `test/design-chat-dock.test.ts`。
+- 设计对话栏宽度拖动柄以整栏中线为准，上下拖动区域各留 12px，不再只在顶部避开标题栏而导致抓手偏下；左右停靠保持垂直居中，上下停靠保持水平居中。回归见 `test/workspace-chat-dock.test.ts`。
 
 - 自定义选色统一复用 `src/shared/ui/ColorField.tsx` 与完整 beUI 调色盘，不再使用系统颜色输入；保留色域、色相、可选透明度、HEX/RGB/HSL、屏幕取色、常用色和原版动效。设置仍即时保存，HTML/水印仍显式保存，标注区分实时预览与提交，媒体工程一次连续操作只增加一个撤销步骤；原有业务预设独立保留。原生顶层属性面板必须指定调色盘挂载容器，浮层不能被滚动区域裁切。回归见 `test/color-field.test.ts`、`test/color-picker.browser.mjs`、`test/custom-accent.browser.mjs` 与 `test/html-element-editor.browser.mjs`。
 
 - 设置快捷键由 `src/pages/settings/sections/ShortcutsSection.tsx` 用平面列表展示应用绑定和终端按键，点击组合键直接修改；外观与快捷键沿用设置页统一内容宽度。画布与媒体操作不重复列入设置；画布帮助继续使用 `src/features/design-canvas/canvas-shortcuts.ts`，删除容器和回退钢笔锚点同时列出 Backspace 与 Delete。
 - 画布图片和视频生成输入框复用对话输入框的 `conversation-composer` / `composer-frame`、附件按钮、发送按钮与图标；左上角素材入口在首尾帧模式下也排在附件之前，发送使用同一金属圈、禁用态和主题样式，不再另写一套。消除背景、图像分层、修复的描述框也复用同一外框、字号和发送按钮，保持留空自动处理，不添加无实际用途的附件入口；重命名、字幕、水印、标注、白板和 HTML/媒体属性保留专用编辑方式。视频脚本参考绑定状态在独立换行区域展示，不复用绝对定位的字数栏。画布生成点阵不展示组件默认的示例尺寸，不把固定的 1024×1024 冒充真实尺寸。视频生成点阵关闭组件自带的状态文字，任务标题与进度在同一个状态区纵向排列，避免重复提示叠在一起。回归见 `test/design-canvas-image.test.ts`、`test/design-canvas-video.test.ts`、`test/video-script-composer.test.ts`；真实浏览器运行 `node apps/web/test/canvas-composers.browser.mjs`。
-- 视觉基础沿用 `packages/ui/src/styles/theme.css`：MiSans 与 JetBrains Mono、五档字号、用户强调色。常规/辅助/紧凑控件高度分别用 `--control-height` / `--control-height-sm` / `--control-height-compact`（36/32/28px），同级并排页头用 `--panel-header-height`。外层工作台容器保持14px圆角；普通会话始终由完整面板承载，不随工作区开关退回裸页面。页头作为面板内部的一行只保留底部分隔线，不独立套框。首页和设计会话保留自身容器，避免重复包裹。页头操作用32px按钮、14px文字和16px图标。
+- 视觉基础沿用 `packages/ui/src/styles/theme.css`：MiSans 与 JetBrains Mono、五档字号、用户强调色。常规/辅助/紧凑控件高度分别用 `--control-height` / `--control-height-sm` / `--control-height-compact`（36/32/28px），同级并排页头用 `--panel-header-height`。外层工作台容器保持14px圆角；普通会话始终由完整面板承载，不随工作区开关退回裸页面。页头作为面板内部的一行只保留底部分隔线，不独立套框。首页保留自身容器，设计会话与普通会话共用工作区外框。页头操作用32px按钮、14px文字和16px图标。
 - 应用控件正文与说明不靠缩到 9–11px 塞布局，使用已有字号与字重变量；等宽读数维持标准字重。画布内用户作品的字体、颜色、字号，以及媒体预览的黑底不属于 UI 令牌改写范围。
 - 主操作与页面主色分别用 `primary` / `primary-text`；控件、弹窗遵循深浅主题，不自行写死白底。固定区域用边线，浮层与模态阴影分别用 `--shadow-floating` / `--shadow-dialog`。
 - 模态和菜单优先使用公共 Dialog / DropdownMenu，保留 Tab、Escape、焦点恢复及方向键导航。全局快捷键尊重输入、模态、菜单、已处理事件，空格不抢占原生按钮。
@@ -48,7 +48,16 @@ Logo 概念板等 Agent 新建且尚未提交的 HTML 产物读取持久 draft �
 - 媒体调整栏的文字选项不得套用固定宽图标按钮：适配/对齐、文字定位、色键预设及蒙版操作按内容自适应，分组标签独占一行，按钮文字不拆行，空间不足时整项换行；32px辅助控件与28px紧凑读数沿用高度令牌。属性正文只在内部纵向滚动，不能横向溢出或压扁分区；画中画标签与速度图说明不缩至8px，速度说明放在图下而非压住图形。真实浏览器运行 `node apps/web/test/media-project-adjust.browser.mjs`，覆盖280/330/380px栏宽、矮窗口、明暗主题及视频/图片/文字/字幕/音频全部属性页，校验文字换行、边界、滚动可达性、对齐操作和菜单，截图只写临时目录。
 - 行为回归见 `test/ui-consistency.test.ts`、`test/media-model-picker.test.ts`、`test/media-project-export-ui.test.ts`、`test/design-canvas-audio.test.ts`。真实组件与生产 CSS 验收运行 `node apps/web/test/ui-consistency.browser.mjs`，覆盖深浅主题、桌面/矮桌面/窄窗口、模态焦点和菜单边界，截图只写临时目录。
 
+普通与设计会话的工具均由 `features/workspace/WorkbenchTools.tsx` 装配。
+工具页头、外框、排序与关闭共用，画布与设计预览由页面注入。
+AppShell 使用唯一的 SessionWorkspace 承载普通、设计和创建中会话。
+SessionPage 经 WorkspaceToolsPortal 提供唯一的 SessionTools；启用设计只扩展画布与预览，不替换文件、变更和终端实例。
+输入框展开范围为整个工作区，四边停靠不缩小展开编辑区域。
+对话支持四边停靠，打开工具或切换专家不改位置；旧宽高和停靠迁入账号与会话作用域。
+
 子模块：
+
+- [src/features/design-canvas/guidelines.md](src/features/design-canvas/guidelines.md)
 
 - [src/app/guidelines.md](src/app/guidelines.md)
 - [src/services/guidelines.md](src/services/guidelines.md)

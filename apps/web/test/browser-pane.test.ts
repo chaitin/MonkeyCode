@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖真实 BrowserPane、浏览器工具栏与宿主替身。
+ * [OUTPUT]: 验证标签关闭、预览刷新、登录导入和灵感目录，不创建原生视图。
+ * [POS]: workspace 浏览器行为回归；共用工具页头不改变标签操作。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
@@ -343,7 +349,7 @@ test('the only browser tab can be closed back to the start page', async t => {
   assert.ok(container.querySelector('.design-browser-start'), 'closing the only tab returns to the start page')
   assert.equal(container.querySelector<HTMLInputElement>('.design-browser-address')?.value, '')
 
-  await React.act(async () => container.querySelector<HTMLButtonElement>('.design-browser-tab-add')!.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, button: 0 })))
+  await React.act(async () => container.querySelector<HTMLButtonElement>('[aria-label="新建标签"]')!.click())
   assert.equal(container.querySelectorAll('button[aria-label="关闭标签"]').length, 2)
   await React.act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="关闭标签"]')!.click())
   assert.equal(container.querySelectorAll('button[aria-label="关闭标签"]').length, 1)

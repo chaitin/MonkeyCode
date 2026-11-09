@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 Electron 设备目录、可信工作台列表与原子文件替换。
- * [OUTPUT]: 提供设备偏好、缩放、自定义主题色与本地背景校验、工作台偏好广播和稳定 machine_id。
+ * [OUTPUT]: 校验并广播共用工作区的四边停靠与宽高；提供设备偏好、缩放、自定义主题色与本地背景校验、工作台偏好广播和稳定 machine_id。
  * [POS]: 宿主设备身份来源；renderer 不可改写机器标识。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -36,9 +36,11 @@ const RENDERER_KEYS: Record<string, (value: unknown) => boolean> = {
   // 侧栏手柄拖出的宽度，范围与 apps/web 的 SIDEBAR_WIDTH_MIN / MAX 一致
   sidebarWidth: value => typeof value === 'number' && Number.isFinite(value) && value >= 200 && value <= 480,
   designChatSide: value => value === 'left' || value === 'right' || value === 'top' || value === 'bottom',
-  workspaceChatSide: value => value === 'left' || value === 'right',
+  workspaceChatSide: value => value === 'left' || value === 'right' || value === 'top' || value === 'bottom',
+  workspaceChatWidth: value => typeof value === 'number' && Number.isFinite(value) && value >= 320 && value <= 960,
+  workspaceChatHeight: value => typeof value === 'number' && Number.isFinite(value) && value >= 220 && value <= 720,
   designChatWidth: value => typeof value === 'number' && Number.isFinite(value) && value >= 320 && value <= 960,
-  // 贴顶/贴底时的对话栏高度，范围与 apps/web 的 DesignChatDock 一致
+  // 贴顶/贴底时的对话栏高度，范围与 apps/web 的 WorkspaceChatDock 一致
   designChatHeight: value => typeof value === 'number' && Number.isFinite(value) && value >= 220 && value <= 720,
   // 改过的全局快捷键：动作 ID → 组合键，写法由 host-bridge 统一判定
   shortcuts: value =>

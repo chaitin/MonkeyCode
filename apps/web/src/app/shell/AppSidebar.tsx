@@ -2,7 +2,7 @@
  * [INPUT]: 依赖会话与项目投影、SidebarBrand、SidebarUserMenu、名称表单、搜索弹窗开关和壳层传入的宽度保存回调。
  * [OUTPUT]: 任务列表滚动时显示滚动条，停止 600ms 后隐藏；提供搜索与会话导航，展示执行中、待处理请求与未读结果，折叠项目按优先级汇总文字提醒，远程设计执行置灰但允许只读查看；会话工具由各自页头承载；新建入口仅展示图标与名称，点击请求聚焦输入框；SessionSidebarItem 在 20px 槽位内展示当前执行专家，标题与新建会话的文字对齐，通用助理头像 20px，设计与用户头像 16px，兜底不铺底色，悬停时长标题在行内向左滚动，不展示悬浮信息卡，鼠标移到另一条对话上时之前打开的菜单收起；归档行右侧按时间实际宽度占位，鼠标停在时间上才换成三个点；提供项目操作、批量选择、底部账号卡片与侧栏调宽。调宽手柄只留无障碍名称，不挂 title，避免系统提示盖住主题。
  * 标题文字使用 sidebar-title-text，将关系样式限定到标题节点。
- * [POS]: 工作台侧栏组合层；品牌展示、底部账号卡片与项目名称表单由子组件承担，搜索本身在 SearchDialog 弹窗里。
+ * [POS]: 工作台侧栏组合层；调宽手柄通过 rail 插槽挂在内容裁切层外，位于侧栏与主区间隙。品牌、账号卡片与名称表单由子组件承担，搜索在 SearchDialog 弹窗里。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
@@ -410,7 +410,8 @@ export function AppSidebar({ onResize }: { onResize?: (width: number) => void } 
   const menuProject = rowMenu?.kind === 'project' ? projects.find((project) => project.id === rowMenu.id) : undefined
 
   return (
-    <Sidebar collapsible="icon" expandOnHover className="app-sidebar">
+    <Sidebar collapsible="icon" expandOnHover className="app-sidebar"
+      rail={<SidebarRail onResize={onResize} minWidth={SIDEBAR_WIDTH_MIN} maxWidth={SIDEBAR_WIDTH_MAX} aria-label={t('nav.sidebarRail')} />}>
       <SidebarBrand>
         {searchable && (
           <Button variant="ghost" size="icon-sm" className="sidebar-search-toggle" aria-label={t('nav.search')} aria-haspopup="dialog" title={searchKeys ? `${t('nav.search')} (${searchKeys})` : t('nav.search')} onClick={() => setSearchOpen(true)}>
@@ -597,8 +598,6 @@ export function AppSidebar({ onResize }: { onResize?: (width: number) => void } 
         {/* 积分入口不再放在侧栏；积分页仍在设置对话框里 */}
         <SidebarUserMenu />
       </SidebarFooter>
-      {/* 右缘手柄：仅拖动调宽，折叠交给专门的按钮；宽度范围和偏好校验用同一对常量。不传 title，避免系统提示。 */}
-      <SidebarRail onResize={onResize} minWidth={SIDEBAR_WIDTH_MIN} maxWidth={SIDEBAR_WIDTH_MAX} aria-label={t('nav.sidebarRail')} />
       <DropdownMenu open={rowMenuOpen && Boolean(menuSession || menuProject)} onOpenChange={(open) => setRowMenuOpen(open)}>
         <DropdownMenuContent anchor={rowMenu ? pointAnchor(rowMenu.x, rowMenu.y) : undefined} side="bottom" align="start" sideOffset={2} className="sidebar-popup">
           {menuSession ? sessionMenu(menuSession) : menuProject ? projectMenu(menuProject) : null}

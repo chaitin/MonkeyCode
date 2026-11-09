@@ -1,10 +1,10 @@
 /**
  * [INPUT]: 依赖当前展示区、设计类型、预览操作、工作区工具能力判断、目标终端能力、切换回调与 Hugeicons 图标。
- * [OUTPUT]: 提供共用左上角导航与变更数量角标；宿主关闭设计能力时隐藏画布，固定顺序为画布、预览、浏览器、文件、变更、终端，当前项提到最前，其余保持相对顺序，悬浮或键盘展开。鼠标或键盘停在哪个按钮，哪个按钮向右展开自己的文字，不再在上方另弹工具名。
- * [POS]: 设计主展示区导航；不持有文件选择、不创建终端或原生视图。
+ * [OUTPUT]: 提供共用左上角导航与变更数量角标；宿主关闭设计能力时隐藏画布，固定顺序为画布、预览、浏览器、文件、变更、终端，所有工具入口常驻且不随选中项重排。选中项常显文字，其余按钮在悬浮或键盘聚焦时展开文字，不在上方另弹工具名。
+ * [POS]: WorkbenchTools 共用的工具导航；不判断专家，不持有文件选择、不创建终端或原生视图。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useState, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { AiDrawingIcon, ComputerTerminal01Icon, Folder01Icon, GitCompareIcon, Globe02Icon } from '@hugeicons/core-free-icons'
@@ -43,8 +43,6 @@ export function DesignSurfaceNavigation({ active, deck, changeCount, previewActi
   onWorkspace?(tab: WorkspaceTab): void
 }) {
   const { t } = useTranslation()
-  // Tab 在组内转移时保持展开，避免焦点切换瞬间隐藏后续入口。
-  const [keyboardExpanded, setKeyboardExpanded] = useState(false)
   const current = previewActive ? 'preview' : active
   const icons = { files: Folder01Icon, changes: GitCompareIcon, terminal: ComputerTerminal01Icon }
   const entries = [
@@ -68,14 +66,8 @@ export function DesignSurfaceNavigation({ active, deck, changeCount, previewActi
       }
     }) : []),
   ]
-  const ordered = entries.some(entry => entry.id === current)
-    ? [entries.find(entry => entry.id === current)!, ...entries.filter(entry => entry.id !== current)]
-    : entries
-  const [first, ...rest] = ordered
-  return <nav className={`design-surface-navigation${deck ? ' is-deck' : ''}${keyboardExpanded ? ' is-keyboard-expanded' : ''}`} aria-label={t('workspace.surfaces')}
-    onPointerDownCapture={() => setKeyboardExpanded(false)}
-    onFocusCapture={event => { if (event.target.matches(':focus-visible')) setKeyboardExpanded(true) }}
-    onBlurCapture={event => { if (!event.currentTarget.contains(event.relatedTarget)) setKeyboardExpanded(false) }}>
+  const [first, ...rest] = entries
+  return <nav className="design-surface-navigation" aria-label={t('workspace.surfaces')}>
     {first.button}
     {rest.length > 0 && <div className="design-surface-secondary">{rest.map(entry => entry.button)}</div>}
   </nav>

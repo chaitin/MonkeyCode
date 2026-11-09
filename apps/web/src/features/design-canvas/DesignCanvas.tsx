@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖画布实体状态、设计服务、媒体与节点编辑组件，以及页面注入的会话操作。
+ * [OUTPUT]: 提供 DesignCanvas，展示和编辑节点，执行预览、导出与媒体操作；向调用方提供实时交付预览导航。
+ * [POS]: design-canvas 的画布组合入口；会话发送与工具面板开关由页面提供，工具外框由 workspace 承载。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type FormEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type WheelEvent } from 'react'
 import type { AudioCanvasNode, CanvasBezierAnchor, CanvasCompositeMode, CanvasNode, CanvasOperation, DesignType, HtmlCanvasNode, ImageCanvasNode, MediaProjectCanvasNode, ModelListing, SessionFilePreview, TextCanvasNode, VideoCanvasNode, VideoGenerationParameters, VideoSequenceCanvas, VideoTimelineClip, VideoAudioTrack, VideoSubtitle, VideoWatermark } from '@monkeyai/protocol'
 import { productionState } from '@monkeyai/protocol'
@@ -523,7 +529,7 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
       setBreadcrumbAvoidance(current => current === null ? current : null)
       return
     }
-    const scope = crumb.closest('.design-session-canvas') ?? crumb.closest('.design-canvas') ?? crumb.ownerDocument
+    const scope = crumb.closest('.session-workspace-tools') ?? crumb.closest('.design-canvas') ?? crumb.ownerDocument
     const apply = () => {
       const nav = breadcrumb.current
       const box = viewport.current

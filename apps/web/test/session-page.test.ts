@@ -101,7 +101,7 @@ test('text workflow, delivery preview and file list navigation preserve the comp
     '@/features/settings/store': { useSettings: (select: (state: unknown) => unknown) => select({ config: { models: { all: [] } } }) },
     '@/entities/design-canvas/store': { useDesignCanvas },
     '@/features/design-canvas/DesignCanvas': { DesignCanvas: Canvas },
-    '@/pages/DesignSessionCanvas': { DesignSessionCanvas: Surface },
+    '@/pages/SessionTools': { SessionTools: Surface },
     '@/features/sessions/SessionHeader': { SessionHeader: Header },
     '@/features/workspace/WorkbenchPanels': { WorkbenchToolButtons: Tools },
     '@/features/design-canvas/canvas-groups': { canvasSelectedContentNodes: (nodes: any[], ids: string[]) => nodes.filter(node => ids.includes(node.id)) },
@@ -118,52 +118,14 @@ test('text workflow, delivery preview and file list navigation preserve the comp
   const render = () => findElement(module.exports.SessionPage!(), Canvas)!.props
   const props = render()
   const page = module.exports.SessionPage!()
-  const chat = (() => {
-    const findChat = (node: ReactNode): ReactElement<any> | undefined => {
-      if (!isValidElement<{ className?: string; children?: ReactNode }>(node)) return
-      if (node.props.className === 'design-session-chat') return node
-      return Children.toArray(node.props.children).map(findChat).find(Boolean)
-    }
-    return findChat(page)!
-  })()
-  assert.ok(chat, '对话框始终存在')
-  assert.equal(chat.props.hidden, undefined, '不提供关闭或隐藏对话框的状态')
+  const chat = page as ReactElement<any>
+  assert.ok(chat.props.className.includes('chat-page'), '页面只提供对话内容，布局由壳层承载')
   const header = findElement(chat, Header)!
   assert.ok(header, '对话框顶栏仍然展示子任务')
   assert.equal(header.props.tools.type, Tools, '会话标题旁展示工具菜单')
   assert.equal(header.props.tools.props.scope, workspace.scope, '工具入口显式绑定当前会话')
   assert.equal(typeof header.props.tools.props.onOpen, 'function', '会话标题旁的工具菜单可以打开工具')
   assert.equal(header.props.designChat, undefined, '不渲染关闭对话按钮')
-  workspace.panels = []
-  const onlyChat = module.exports.SessionPage!()
-  assert.ok(isValidElement<{ 'data-workbench-state': string; children: ReactNode }>(onlyChat))
-  assert.equal(onlyChat.props['data-workbench-state'], 'conversation')
-  const findOnlyChat = (node: ReactNode): ReactElement<{ className?: string; style?: unknown; children?: ReactNode }> | undefined => {
-    if (!isValidElement<{ className?: string; style?: unknown; children?: ReactNode }>(node)) return
-    if (node.props.className === 'design-session-chat') return node
-    return Children.toArray(node.props.children).map(findOnlyChat).find(Boolean)
-  }
-  assert.equal(findOnlyChat(onlyChat)!.props.style, undefined, '只剩对话时忽略历史保存的窄栏尺寸')
-  for (const side of ['top', 'bottom', 'left', 'right']) {
-    savedUi.designChatSide = side
-    const beside = side === 'left' ? 'left' : 'right'
-    for (const panels of [['browser'], ['files'], ['changes'], ['terminal'], ['browser', 'files'], ['canvas', 'changes']]) {
-      workspace.panels = panels
-      const filePage = module.exports.SessionPage!() as ReactElement<any>
-      const body = Children.toArray(filePage.props.children)[0] as ReactElement<any>
-      for (const position of ['top', 'bottom', 'left']) {
-        assert.equal(body.props.className.includes('is-chat-' + position), beside === position, '打开工具后上下改为右侧，左右保持原侧')
-      }
-      const style = findOnlyChat(filePage)!.props.style as { height?: unknown; width?: unknown }
-      assert.equal(style.height, undefined, '打开工具后不把对话压成上下一条')
-      assert.equal(style.width, 420, '左右停靠保留原宽度')
-      assert.equal(savedUi.designChatSide, side, '渲染不改写停靠偏好')
-    }
-    workspace.panels = ['canvas']
-    const canvasPage = module.exports.SessionPage!() as ReactElement<any>
-    const canvasBody = Children.toArray(canvasPage.props.children)[0] as ReactElement<any>
-    assert.equal(canvasBody.props.className.includes('is-chat-left'), beside === 'left', '画布打开后上下改为右侧，左侧保持左侧')
-  }
   savedUi.designChatSide = 'left'
   workspace.panels = ['canvas']
   props.onOpenDeliveryPreview('presentation.pptx')
@@ -182,8 +144,8 @@ test('text workflow, delivery preview and file list navigation preserve the comp
   assert.deepEqual(tabs, ['files', 'files', 'changes', 'terminal'], '工具只改变自己的开关')
   savedUi.designChatSide = 'top'
   header.props.tools.props.onOpen('browser')
-  assert.equal(savedUi.designChatSide, 'right', '从工具菜单打开时把上下停靠记到右侧')
-  assert.equal(tabs.at(-1), 'browser', '记到右侧后仍然打开所选工具')
+  assert.equal(savedUi.designChatSide, 'top', '打开工具不再改变用户选定的停靠位置')
+  assert.equal(tabs.at(-1), 'browser', '只打开所选工具')
   savedUi.designChatSide = 'left'
   header.props.tools.props.onOpen('files')
   assert.equal(savedUi.designChatSide, 'left', '已经在左侧时不改写')

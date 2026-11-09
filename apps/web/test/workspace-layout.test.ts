@@ -21,6 +21,7 @@ const previous = new Map<string, PropertyDescriptor | undefined>()
 for (const [key, value] of Object.entries({
   window: dom.window,
   document: dom.window.document,
+  localStorage: dom.window.localStorage,
   navigator: dom.window.navigator,
   HTMLElement: dom.window.HTMLElement,
   Element: dom.window.Element,
@@ -75,14 +76,14 @@ const brandingLoader = createSourceLoader({
 const hostFeatures = { browserControl: true }
 // 偏好可改、写入可查：侧栏宽度那条测试要看壳层读了什么、存了什么
 const prefWrites: Record<string, unknown>[] = []
-const prefs: Record<string, unknown> = { sidebarOpen: true, update(patch: Record<string, unknown>) { prefWrites.push(patch) } }
+const prefs: Record<string, unknown> = { sidebarOpen: true, hydrated: true, workspaceChatSide: 'left', workspaceChatWidth: 420, update(patch: Record<string, unknown>) { prefWrites.push(patch); Object.assign(prefs, patch) } }
 let sidebarProps: { onResize?: (width: number) => void } = {}
 const dependencies: Record<string, unknown> = {
-  '@/services/host': { host: { features: hostFeatures }, windowTarget: () => remote ? { transport: 'relay' } : null },
+  '@/services/host': { host: { features: hostFeatures, browser: {} }, windowTarget: () => remote ? { transport: 'relay' } : null },
   react: React,
   'react/jsx-runtime': require('react/jsx-runtime'),
   'react-resizable-panels': panels,
-  'react-router': { useNavigate: () => () => {}, useMatch: (pattern: string) => { assert.equal(pattern, '/sessions/creating/:id'); return creatingId ? { params: { id: creatingId } } : null }, Outlet: () => React.createElement('textarea', { defaultValue: 'Draft' }) },
+  'react-router': { useNavigate: () => () => {}, useMatch: (pattern: string) => { assert.equal(pattern, '/sessions/creating/:id'); return creatingId ? { params: { id: creatingId } } : null }, Outlet: SessionRoute },
   // Provider 替身只保留 style：侧栏宽度是以 CSS 变量传下去的
   '@monkeyai/ui/components/sidebar': { SidebarProvider: ({ children, style }: React.PropsWithChildren<{ style?: React.CSSProperties }>) => React.createElement('div', { 'data-shell': true, style }, children), SidebarInset: Wrapper },
   '@/features/auth/LogoutDialog': { LogoutDialog: Empty },
@@ -97,7 +98,7 @@ const dependencies: Record<string, unknown> = {
   '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show() {} }) },
   '@/pages/settings/SettingsDialog': { SettingsDialog: Empty },
   '@/pages/settings/sections/ConnectorSetupDialog': { ConnectorSetupDialog: Empty },
-  '@/shared/prefs/store': { usePrefs: (select: any) => select(prefs) },
+  '@/shared/prefs/store': { usePrefs: Object.assign((select: any) => select(prefs), { getState: () => prefs }) },
   '@/shared/session-ui-state': { readSessionUiState: () => ({}), writeSessionUiState() {} },
   '@/entities/branding/useBranding': brandingLoader.load(brandingLoader.source('entities/branding/useBranding.ts')),
   './GlobalHotkeys': { GlobalHotkeys: Empty },
@@ -108,10 +109,36 @@ const dependencies: Record<string, unknown> = {
   '@/features/sessions/store': { useSessions: Object.assign((select: any) => select({ ready: true, sessions: [], views: { s: { cwd: '/project', files: [], design: designSession ? { designType: 'image' } : undefined } } }), { getState: () => ({ setExpert: async (_id: string, expert: string) => { enabledCanvases.push(expert) } }) }) },
   './AppSidebar': { AppSidebar: (props: typeof sidebarProps) => { sidebarProps = props; return null } },
   './DeviceSwitcher': { DeviceSwitcher: Empty },
-  './WorkspaceChatDock': { WorkspaceChatDock: () => React.createElement('div', { className: 'workspace-chat-dock' }) },
   '@/features/workspace/WorkspacePanel': { WorkspacePanel: ({ browserControl }: { browserControl?: React.ReactNode }) => React.createElement('div', null, 'Workspace', browserControl) },
   '@/features/updates/UpdateNotice': { UpdateNotice: Empty },
   '@/features/sessions/SessionNotifications': { SessionNotifications: Empty },
+}
+const toolsLoader = createSourceLoader({
+  ...dependencies,
+  './WorkbenchPanels': dependencies['@/features/workspace/WorkbenchPanels'],
+  './DesignSurfaceNavigation': dependencies['@/features/workspace/DesignSurfaceNavigation'],
+  './store': { useWorkspacePanel: (select: (state: { views: object }) => unknown) => select({ views: {} }) },
+})
+dependencies['@/features/workspace/WorkbenchTools'] = toolsLoader.load(toolsLoader.source('features/workspace/WorkbenchTools.tsx'))
+const layoutLoader = createSourceLoader({ ...dependencies, '@/shared/session-ui-state': toolsLoader.load(toolsLoader.source('shared/session-ui-state.ts')) })
+dependencies['@/features/workspace/SessionWorkspace'] = layoutLoader.load(layoutLoader.source('features/workspace/SessionWorkspace.tsx'))
+const sessionToolsLoader = createSourceLoader({
+  ...dependencies,
+  '@/services/design': { onDesignNotification: () => () => {} },
+  '@/features/workspace/BrowserPane': { BrowserPane: () => React.createElement('div', null, 'Design browser') },
+  './DesignBrowserSurface': { DesignBrowserSurface: Empty },
+})
+const { SessionTools } = sessionToolsLoader.load(sessionToolsLoader.source('pages/SessionTools.tsx'))
+function SessionRoute() {
+  const { WorkspaceToolsPortal } = dependencies['@/features/workspace/SessionWorkspace'] as { WorkspaceToolsPortal: React.ComponentType<React.PropsWithChildren> }
+  const context = (dependencies['@/features/workspace/useContextPanel'] as any).useContextPanel()
+  return React.createElement(React.Fragment, null, React.createElement('textarea', { defaultValue: 'Draft' }),
+    sessionId && React.createElement(WorkspaceToolsPortal, null, React.createElement(SessionTools, {
+      sessionId, scope: context.scope, navigation: null, cwd: '/project', files: [], design: designSession && !remote,
+      panels: context.panels, onOpenPanel() {}, onReplacePanel: context.replaceTool, onClosePanel() {}, onReorder() {},
+      onEnableCanvas: async () => { enabledCanvases.push('monkeyai-design') },
+    }))
+  )
 }
 const ts = require('typescript')
 const code = ts.transpileModule(readFileSync(new URL('../src/app/shell/AppShell.tsx', import.meta.url), 'utf8'), {
@@ -173,7 +200,7 @@ test('application content stays below an expanded sidebar', () => {
 })
 
 for (const initiallyVisible of [false, true]) {
-  test(`real panel registration supports repeated workspace toggles (initially ${initiallyVisible ? 'open' : 'closed'})`, async (t) => {
+  test(`shared layout preserves conversation through repeated workspace toggles (initially ${initiallyVisible ? 'open' : 'closed'})`, async (t) => {
     const container = document.createElement('div')
     document.body.append(container)
     const root = createRoot(container)
@@ -185,39 +212,39 @@ for (const initiallyVisible of [false, true]) {
       visible = next
       await React.act(async () => root.render(React.createElement(React.StrictMode, null, React.createElement(module.exports.AppShell))))
     }
-    const layout = () => Object.fromEntries([...container.querySelectorAll<HTMLElement>('[data-panel]')].map((panel) => [panel.id, Number(panel.style.flexGrow)]))
+    const layout = () => ({ hidden: container.querySelector<HTMLElement>('.session-workspace-tools')!.hidden, width: container.querySelector<HTMLElement>('.session-workspace-chat')!.style.width })
     await render(initiallyVisible)
-    assert.deepEqual(layout(), initiallyVisible ? { conversation: 40, workspace: 60 } : { conversation: 100 })
-    assert.ok(container.querySelector('.workspace-stage'), '普通会话始终使用完整外层面板')
-    assert.equal(Boolean(container.querySelector('.workspace-stage.is-single')), !initiallyVisible)
+    assert.equal(layout().hidden, !initiallyVisible)
+    assert.ok(container.querySelector('.session-workspace'), '普通会话始终使用完整外层面板')
+    assert.equal(Boolean(container.querySelector('.session-workspace.is-workbench-empty')), !initiallyVisible)
     assert.equal(Boolean(container.querySelector('.workspace-chat-dock')), initiallyVisible)
-    const card = container.querySelector('.workspace-stage-card')!
+    const card = container.querySelector('.session-workspace-chat')!
     assert.ok(card)
     const draft = container.querySelector('textarea')!
     draft.value = 'Keep this unsent message'
     for (let i = 0; i < 3; i++) {
       await render(false)
-      assert.deepEqual(layout(), { conversation: 100 })
-      assert.ok(container.querySelector('.workspace-stage.is-single'))
-      assert.equal(container.querySelector('.workspace-stage-card'), card, '关闭工作区不替换对话外层容器')
+      assert.equal(layout().hidden, true)
+      assert.ok(container.querySelector('.session-workspace.is-workbench-empty'))
+      assert.equal(container.querySelector('.session-workspace-chat'), card, '关闭工作区不替换对话外层容器')
       assert.equal(container.querySelector('.workspace-chat-dock'), null)
       await render(true)
-      assert.deepEqual(layout(), { conversation: 40, workspace: 60 })
-      assert.ok(container.querySelector('.workspace-stage'))
-      assert.equal(container.querySelector('.workspace-stage.is-single'), null)
-      assert.equal(container.querySelector('.workspace-stage-card'), card)
+      assert.equal(layout().hidden, false)
+      assert.ok(container.querySelector('.session-workspace'))
+      assert.equal(container.querySelector('.session-workspace.is-workbench-empty'), null)
+      assert.equal(container.querySelector('.session-workspace-chat'), card)
       assert.ok(container.querySelector('.workspace-chat-dock'))
       const separator = container.querySelector('[role="separator"]')!
       await React.act(async () => separator.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true })))
       const resized = layout()
-      assert.ok(resized.workspace > 60, 'the workspace can still be resized by the user')
+      assert.ok(Number.parseInt(resized.width) >= 320, 'the conversation keeps a valid user width')
       await render(true)
       assert.deepEqual(layout(), resized, 'ordinary updates must preserve the user’s split')
       assert.equal(container.querySelector('textarea'), draft, 'toggling must not remount the conversation')
       assert.equal(draft.value, 'Keep this unsent message')
     }
     await render(false)
-    assert.deepEqual(layout(), { conversation: 100 })
+    assert.equal(layout().hidden, true)
   })
 }
 
@@ -236,8 +263,8 @@ test('创建中页面与真实会话共用圆角容器，交接时不改变外�
   })
   const render = () => React.act(async () => root.render(React.createElement(module.exports.AppShell)))
   await render()
-  const stage = container.querySelector('.workspace-stage.is-single')
-  const card = container.querySelector('.workspace-stage-card')
+  const stage = container.querySelector('.session-workspace.is-workbench-empty')
+  const card = container.querySelector('.session-workspace-chat')
   assert.ok(stage, '创建中页面也使用正式对话的边距')
   assert.ok(card, '创建中页面也使用正式对话的圆角外框')
   assert.equal(container.querySelector('.workspace-chat-dock'), null, '创建中不显示工作区抓手')
@@ -245,13 +272,13 @@ test('创建中页面与真实会话共用圆角容器，交接时不改变外�
   creatingId = ''
   sessionId = 's'
   await render()
-  assert.equal(container.querySelector('.workspace-stage.is-single'), stage)
-  assert.equal(container.querySelector('.workspace-stage-card'), card, '交接只替换页面，不替换外框')
+  assert.equal(container.querySelector('.session-workspace.is-workbench-empty'), stage)
+  assert.equal(container.querySelector('.session-workspace-chat'), card, '交接只替换页面，不替换外框')
   assert.equal(container.querySelector('textarea'), content)
 })
 
 for (const kind of ['home', 'design'] as const) {
-  test(`${kind} keeps its own surface without an extra conversation frame`, async t => {
+  test(`${kind} uses the expected shared frame without nesting another frame`, async t => {
     const container = document.body.appendChild(document.createElement('div'))
     const root = createRoot(container)
     sessionId = kind === 'home' ? '' : 's'
@@ -264,8 +291,8 @@ for (const kind of ['home', 'design'] as const) {
       designSession = false
     })
     await React.act(async () => root.render(React.createElement(module.exports.AppShell)))
-    assert.equal(container.querySelector('.workspace-stage'), null)
-    assert.equal(container.querySelector('.workspace-stage-card'), null)
+    assert.equal(container.querySelectorAll('.session-workspace').length, kind === 'design' ? 1 : 0)
+    assert.equal(container.querySelectorAll('.session-workspace-chat').length, kind === 'design' ? 1 : 0)
     assert.equal(container.querySelector('.workspace-chat-dock'), null)
     assert.ok(container.querySelector('textarea'), '页面内容仍存在')
   })
@@ -287,8 +314,9 @@ for (const isRemote of [false, true]) {
       visible = false
     })
     await React.act(async () => root.render(React.createElement(module.exports.AppShell)))
-    assert.equal(Boolean(container.querySelector('#workspace')), isRemote, '本机设计不能再挤出第三栏，远程历史仍需文件右栏')
-    assert.equal(container.querySelector('.workspace-stage-card'), null)
+    assert.equal(container.querySelectorAll('.session-workspace').length, 1, '本机和远程都只有一个工作区')
+    assert.equal(container.querySelector('.session-workspace-tools')!.textContent!.includes('Workspace'), isRemote, '远程使用普通工具内容，本机设计由页面注入')
+    assert.ok(container.querySelector('.session-workspace-chat'))
     assert.ok(container.querySelector('textarea'), '设计页不能随工作区切换卸载')
   })
 }
@@ -312,7 +340,7 @@ test('关闭浏览器控制能力时保留工作区而不挂载控制面板', as
   t.after(async () => { hostFeatures.browserControl = true; await React.act(async () => root.unmount()); container.remove() })
   hostFeatures.browserControl = false
   await React.act(async () => root.render(React.createElement(module.exports.AppShell)))
-  assert.ok(container.querySelector('[data-panel-id="workspace"], #workspace'))
+  assert.ok(container.querySelector('.session-workspace-tools'))
   assert.equal(container.querySelector('[data-browser-control]'), null)
   hostFeatures.browserControl = true
   await React.act(async () => root.render(React.createElement(module.exports.AppShell)))
@@ -333,4 +361,46 @@ test('侧栏宽度偏好写进 --sidebar-width，手柄拖完的宽度存回偏�
   prefs.sidebarWidth = 333
   await React.act(async () => root.render(React.createElement(module.exports.AppShell)))
   assert.equal(shell.style.getPropertyValue('--sidebar-width'), '333px')
+})
+
+test('ordinary and design sessions retain the same frame, draft and chosen docking side', async t => {
+  const container = document.body.appendChild(document.createElement('div')), root = createRoot(container)
+  sessionId = 's'; visible = true; remote = false; designSession = false
+  t.after(async () => { await React.act(async () => root.unmount()); container.remove(); designSession = false; visible = false })
+  const render = () => React.act(async () => root.render(React.createElement(module.exports.AppShell)))
+  await render()
+  const frame = container.querySelector('.session-workspace')!, chat = container.querySelector('.session-workspace-chat')!
+  const draft = container.querySelector('textarea')!; draft.value = '切换专家后保留'
+  for (const [key, side] of [['ArrowUp', 'top'], ['ArrowRight', 'right'], ['ArrowDown', 'bottom'], ['ArrowLeft', 'left']]) {
+    await React.act(async () => container.querySelector<HTMLButtonElement>('.workspace-chat-dock-handle')!.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key, bubbles: true })))
+    for (const design of [true, false]) {
+      designSession = design
+      await render()
+      assert.equal(container.querySelector('.session-workspace'), frame)
+      assert.equal(container.querySelector('.session-workspace-chat'), chat)
+      assert.ok(frame.classList.contains('is-chat-' + side))
+      assert.equal(container.querySelector('textarea'), draft)
+      assert.equal(draft.value, '切换专家后保留')
+    }
+  }
+})
+
+test('legacy docking migrates once into account-scoped state and keeps width separate from height', async t => {
+  const { SessionWorkspace } = dependencies['@/features/workspace/SessionWorkspace'] as { SessionWorkspace: React.ComponentType<any> }
+  localStorage.setItem('monkeyai.session-ui.legacy', JSON.stringify({ designChatSide: 'top', designChatWidth: 504, designChatHeight: 360 }))
+  localStorage.setItem('monkeyai.session-ui.other:legacy', JSON.stringify({ workspaceChatSide: 'right', workspaceChatWidth: 380, workspaceChatHeight: 280 }))
+  const container = document.body.appendChild(document.createElement('div')), root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); container.remove(); for (const key of ['legacy', 'a:legacy', 'other:legacy']) localStorage.removeItem('monkeyai.session-ui.' + key) })
+  const render = (accountId: string) => React.act(async () => root.render(React.createElement(SessionWorkspace, { scope: { accountId, sessionId: 'legacy' }, visible: true, tools: '工具' }, React.createElement('textarea'))))
+  await render('a')
+  assert.ok(container.querySelector('.session-workspace.is-chat-top'))
+  assert.equal(container.querySelector<HTMLElement>('.session-workspace-chat')!.style.height, '360px')
+  const migrated = JSON.parse(localStorage.getItem('monkeyai.session-ui.a:legacy')!)
+  assert.deepEqual(migrated, { workspaceChatSide: 'top', workspaceChatWidth: 504, workspaceChatHeight: 360 })
+  await render('other')
+  assert.ok(container.querySelector('.session-workspace.is-chat-right'))
+  assert.equal(container.querySelector<HTMLElement>('.session-workspace-chat')!.style.width, '380px')
+  await render('a')
+  assert.ok(container.querySelector('.session-workspace.is-chat-top'))
+  assert.equal(container.querySelector<HTMLElement>('.session-workspace-chat')!.style.height, '360px')
 })

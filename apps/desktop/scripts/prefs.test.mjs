@@ -19,6 +19,20 @@ const compile = file => ts.transpileModule(readFileSync(new URL(file, import.met
 const code = compile('../src/main/prefs.ts')
 const ipcCode = compile('../src/main/ipc.ts')
 
+test('shared workspace docking and dimensions persist with bounded values', t => {
+  const f = fixture(t, {})
+  for (const workspaceChatSide of ['left', 'right', 'top', 'bottom']) {
+    f.set({ workspaceChatSide, workspaceChatWidth: 480, workspaceChatHeight: 360 })
+    assert.equal(f.read().workspaceChatSide, workspaceChatSide)
+    assert.equal(fixture(t, f.read()).get().workspaceChatHeight, 360)
+  }
+  const saved = f.read()
+  for (const patch of [{ workspaceChatSide: 'middle' }, { workspaceChatWidth: 319 }, { workspaceChatWidth: 961 }, { workspaceChatHeight: 219 }, { workspaceChatHeight: 721 }]) {
+    assert.throws(() => f.set({ theme: 'dark', ...patch }), /invalid_prefs/)
+    assert.deepEqual(f.read(), saved, 'invalid dimensions reject the entire patch')
+  }
+})
+
 test('custom accent colors persist across restarts and broadcast only safe hex values', t => {
   const f = fixture(t, { theme: 'dark' })
   for (const customAccent of ['#12AbEF', '#ffffff', '#000000']) {
@@ -133,7 +147,7 @@ test('missing or invalid theme values fall back to system appearance', t => {
 test('renderer preference patches accept only known keys with the right types', t => {
   const f = fixture(t, { theme: 'dark', locale: 'zh-CN', updates: { autoDownload: true } })
   // 侧栏手柄拖出的宽度只收 200–480 像素，与 apps/web 的范围一致
-  for (const patch of [null, [], 'dark', { theme: 1 }, { locale: 42 }, { locale: 'zh CN' }, { sidebarOpen: 'yes' }, { sidebarWidth: 199 }, { sidebarWidth: 481 }, { sidebarWidth: '300' }, { sidebarWidth: Number.NaN }, { updates: { autoDownload: false } }, { theme: 'light', extra: true }, { workspaceChatSide: 'top' }, { accent: 1 }, { accent: '' }, { accent: 'Blue' }, { accent: '#ff0000' }]) {
+  for (const patch of [null, [], 'dark', { theme: 1 }, { locale: 42 }, { locale: 'zh CN' }, { sidebarOpen: 'yes' }, { sidebarWidth: 199 }, { sidebarWidth: 481 }, { sidebarWidth: '300' }, { sidebarWidth: Number.NaN }, { updates: { autoDownload: false } }, { theme: 'light', extra: true }, { workspaceChatSide: 'middle' }, { accent: 1 }, { accent: '' }, { accent: 'Blue' }, { accent: '#ff0000' }]) {
     assert.throws(() => f.set(patch), /invalid_prefs/)
   }
   assert.deepEqual(f.read(), { theme: 'dark', locale: 'zh-CN', updates: { autoDownload: true } }, 'rejected patches leave the file untouched')

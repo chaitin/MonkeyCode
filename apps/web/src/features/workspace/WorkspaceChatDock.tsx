@@ -1,11 +1,11 @@
 /**
  * [INPUT]: 对话栏当前停靠边、保存的宽高与布局提交回调。
- * [OUTPUT]: 提供 DesignChatDock，支持指针四边停靠、边缘缩放和键盘调节。
- * [POS]: SessionPage 的设计对话布局交互；拖动期间直接更新栏尺寸，结束时交回页面保存。
+ * [OUTPUT]: 提供 WorkspaceChatDock 与统一尺寸约束，支持四边停靠、缩放和键盘调节；按实际尺寸报告无障碍值。
+ * [POS]: SessionWorkspace 的统一对话布局交互；拖动期间直接更新栏尺寸，结束时交回容器保存，预览与缩放都扣除内边距和面板间隙。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
-import type { DesignChatSide } from '@/shared/prefs/store'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import type { SessionChatSide } from '@/shared/session-ui-state'
 
 interface DragSession {
   pointerId: number
@@ -30,21 +30,51 @@ const MIN_CHAT_HEIGHT = 220
 const MAX_CHAT_HEIGHT = 720
 const MIN_CANVAS_HEIGHT = 240
 const DEFAULT_CHAT_HEIGHT = 320
+const PANEL_GAP = 8
+
+// -- CSS 与指针、键盘共用尺寸约束，预留另一侧工具的最小空间。 --
+export const workspaceChatConstraints = {
+  '--workspace-chat-min-width': `${MIN_CHAT_WIDTH}px`,
+  '--workspace-chat-max-width': `${MAX_CHAT_WIDTH}px`,
+  '--workspace-tools-min-width': `${MIN_CANVAS_WIDTH}px`,
+  '--workspace-chat-min-height': `${MIN_CHAT_HEIGHT}px`,
+  '--workspace-chat-max-height': `${MAX_CHAT_HEIGHT}px`,
+  '--workspace-tools-min-height': `${MIN_CANVAS_HEIGHT}px`,
+  '--workspace-panel-gap': `${PANEL_GAP}px`,
+} as CSSProperties
+
+function contentSize(body: HTMLElement) {
+  const rect = body.getBoundingClientRect()
+  const style = window.getComputedStyle(body)
+  const px = (value: string) => Number.parseFloat(value) || 0
+  return {
+    width: rect.width - px(style.paddingLeft) - px(style.paddingRight) - px(style.borderLeftWidth) - px(style.borderRightWidth),
+    height: rect.height - px(style.paddingTop) - px(style.paddingBottom) - px(style.borderTopWidth) - px(style.borderBottomWidth),
+  }
+}
+
+function limitFor(body: HTMLElement, axis: 'x' | 'y') {
+  const rect = contentSize(body)
+  return axis === 'y'
+    ? Math.max(MIN_CHAT_HEIGHT, Math.min(MAX_CHAT_HEIGHT, Math.floor(rect.height - MIN_CANVAS_HEIGHT - PANEL_GAP)))
+    : Math.max(MIN_CHAT_WIDTH, Math.min(MAX_CHAT_WIDTH, Math.floor(rect.width - MIN_CANVAS_WIDTH - PANEL_GAP)))
+}
 
 // 六个点固定在对话栏左上角。按住后整块对话栏跟着指针走，松手停到离对话栏中心最近的一边。
-export function DesignChatDock({ side, width, height, onSideChange, onWidthChange, onHeightChange }: {
-  side: DesignChatSide
+export function WorkspaceChatDock({ side, width, height, onSideChange, onWidthChange, onHeightChange }: {
+  side: SessionChatSide
   width?: number
   height?: number
-  onSideChange(side: DesignChatSide): void
+  onSideChange(side: SessionChatSide): void
   onWidthChange(width: number): void
   onHeightChange?(height: number): void
 }) {
   const [dragging, setDragging] = useState(false)
+  const [measured, setMeasured] = useState<{ size: number; max: number } | null>(null)
   const rootRef = useRef<HTMLDivElement>(null)
   const dragRef = useRef<DragSession | null>(null)
   const resizeRef = useRef<ResizeSession | null>(null)
-  const previewRef = useRef<DesignChatSide>(side)
+  const previewRef = useRef<SessionChatSide>(side)
   const sideRef = useRef(side)
   const widthRef = useRef(width)
   const heightRef = useRef(height)
@@ -61,6 +91,23 @@ export function DesignChatDock({ side, width, height, onSideChange, onWidthChang
   onHeightChangeRef.current = onHeightChange
   const band = side === 'top' || side === 'bottom'
 
+  useLayoutEffect(() => {
+    const chat = chatOf(rootRef.current)
+    const body = chat?.closest<HTMLElement>('.session-workspace')
+    if (!chat || !body) return
+    const measure = () => {
+      const rect = chat.getBoundingClientRect()
+      const size = Math.round(band ? rect.height : rect.width)
+      const max = limitFor(body, band ? 'y' : 'x')
+      if (size > 0) setMeasured(previous => previous?.size === size && previous.max === max ? previous : { size, max })
+    }
+    measure()
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
+    observer?.observe(chat)
+    observer?.observe(body)
+    return () => observer?.disconnect()
+  }, [band, width, height])
+
   useEffect(() => () => {
     stopDragRef.current?.()
     stopResizeRef.current?.()
@@ -68,10 +115,10 @@ export function DesignChatDock({ side, width, height, onSideChange, onWidthChang
 
   const startDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
     if (event.button !== 0) return
-    // A missed pointerup used to leave the previous drag permanently active until refresh.
+    // 开始下一次拖动前清理旧监听，避免丢失 pointerup 后抓手卡住。
     stopDragRef.current?.()
     const chat = chatOf(event.currentTarget)
-    const body = event.currentTarget.closest('.design-session-body')
+    const body = event.currentTarget.closest('.session-workspace')
     if (!chat || !(body instanceof HTMLElement)) return
     event.preventDefault()
     event.stopPropagation()
@@ -84,7 +131,7 @@ export function DesignChatDock({ side, width, height, onSideChange, onWidthChang
       height: rect.height,
     }
     const shield = document.createElement('div')
-    shield.className = 'design-chat-drag-shield'
+    shield.className = 'workspace-chat-drag-shield'
     document.body.append(shield)
     document.body.classList.add('is-chat-dragging')
     dragRef.current = drag
@@ -118,7 +165,7 @@ export function DesignChatDock({ side, width, height, onSideChange, onWidthChang
     const move = (next: PointerEvent) => {
       const current = dragRef.current
       const activeChat = chatOf(rootRef.current)
-      const activeBody = rootRef.current?.closest('.design-session-body')
+      const activeBody = rootRef.current?.closest('.session-workspace')
       if (!current || !samePointer(next) || !activeChat || !(activeBody instanceof HTMLElement)) return
       next.preventDefault()
       previewRef.current = moveChat(activeChat, activeBody, next.clientX, next.clientY, current, sideRef.current, widthRef.current, heightRef.current)
@@ -140,15 +187,10 @@ export function DesignChatDock({ side, width, height, onSideChange, onWidthChang
     window.addEventListener('blur', endBlur)
   }
 
-  const limitFor = (body: HTMLElement, axis: 'x' | 'y') => {
-    const rect = body.getBoundingClientRect()
-    if (axis === 'y') return Math.max(MIN_CHAT_HEIGHT, Math.min(MAX_CHAT_HEIGHT, rect.height - MIN_CANVAS_HEIGHT - 8))
-    return Math.max(MIN_CHAT_WIDTH, Math.min(MAX_CHAT_WIDTH, rect.width - MIN_CANVAS_WIDTH - 8))
-  }
   const clampSize = (next: number, body: HTMLElement, axis: 'x' | 'y') => Math.round(Math.min(limitFor(body, axis), Math.max(axis === 'y' ? MIN_CHAT_HEIGHT : MIN_CHAT_WIDTH, next)))
   const setChatWidth = (next: number) => {
     const chat = chatOf(rootRef.current)
-    const body = rootRef.current?.closest('.design-session-body')
+    const body = rootRef.current?.closest('.session-workspace')
     if (!chat || !(body instanceof HTMLElement)) return widthRef.current ?? MIN_CHAT_WIDTH
     const value = clampSize(next, body, 'x')
     chat.style.width = `${value}px`
@@ -156,7 +198,7 @@ export function DesignChatDock({ side, width, height, onSideChange, onWidthChang
   }
   const setChatHeight = (next: number) => {
     const chat = chatOf(rootRef.current)
-    const body = rootRef.current?.closest('.design-session-body')
+    const body = rootRef.current?.closest('.session-workspace')
     if (!chat || !(body instanceof HTMLElement)) return heightRef.current ?? MIN_CHAT_HEIGHT
     const value = clampSize(next, body, 'y')
     chat.style.height = `${value}px`
@@ -175,7 +217,7 @@ export function DesignChatDock({ side, width, height, onSideChange, onWidthChang
     resizeRef.current = { pointerId: event.pointerId, axis, start: axis === 'y' ? event.clientY : event.clientX, startSize, size: startSize }
     document.body.classList.add('is-chat-resizing')
     const shield = document.createElement('div')
-    shield.className = axis === 'y' ? 'design-chat-resize-shield is-row' : 'design-chat-resize-shield'
+    shield.className = axis === 'y' ? 'workspace-chat-resize-shield is-row' : 'workspace-chat-resize-shield'
     document.body.append(shield)
 
     let settled = false
@@ -231,30 +273,30 @@ export function DesignChatDock({ side, width, height, onSideChange, onWidthChang
     const panelDirection = side === 'left' || side === 'top' ? direction : -direction
     event.preventDefault()
     const chat = chatOf(event.currentTarget)
-    if (vertical) onHeightChangeRef.current?.(setChatHeight((heightRef.current ?? chat?.getBoundingClientRect().height ?? MIN_CHAT_HEIGHT) + panelDirection * 24))
-    else onWidthChangeRef.current(setChatWidth((widthRef.current ?? chat?.getBoundingClientRect().width ?? MIN_CHAT_WIDTH) + panelDirection * 24))
+    if (vertical) onHeightChangeRef.current?.(setChatHeight((chat?.getBoundingClientRect().height || heightRef.current || MIN_CHAT_HEIGHT) + panelDirection * 24))
+    else onWidthChangeRef.current(setChatWidth((chat?.getBoundingClientRect().width || widthRef.current || MIN_CHAT_WIDTH) + panelDirection * 24))
   }
 
   return (
     <>
       <div
-        className="design-chat-resize-handle"
+        className="workspace-chat-resize-handle"
         role="separator"
         tabIndex={0}
         aria-label={band ? '调整对话栏高度' : '调整对话栏宽度'}
         aria-orientation={band ? 'horizontal' : 'vertical'}
         aria-valuemin={band ? MIN_CHAT_HEIGHT : MIN_CHAT_WIDTH}
-        aria-valuemax={band ? MAX_CHAT_HEIGHT : MAX_CHAT_WIDTH}
-        aria-valuenow={band ? (height ? Math.round(height) : undefined) : (width ? Math.round(width) : undefined)}
+        aria-valuemax={measured?.max ?? (band ? MAX_CHAT_HEIGHT : MAX_CHAT_WIDTH)}
+        aria-valuenow={measured?.size ?? (band ? height : width)}
         title={band ? '拖动调整对话栏高度' : '拖动调整对话栏宽度'}
         onKeyDown={resizeWithKeyboard}
         onPointerDown={startResize}
       />
-      <div ref={rootRef} className="design-chat-dock">
+      <div ref={rootRef} className="workspace-chat-dock">
         <button
-        id="design-chat-dock-handle"
+        id="workspace-chat-dock-handle"
         type="button"
-        className={'design-chat-dock-handle' + (dragging ? ' is-dragging' : '')}
+        className={'workspace-chat-dock-handle' + (dragging ? ' is-dragging' : '')}
         aria-label="拖动对话栏到上、下、左或右"
         title="拖到上、下、左或右"
         onKeyDown={event => {
@@ -273,11 +315,11 @@ export function DesignChatDock({ side, width, height, onSideChange, onWidthChang
 }
 
 function chatOf(node: Element | null) {
-  const chat = node?.closest('.design-session-chat')
+  const chat = node?.closest('.session-workspace-chat')
   return chat instanceof HTMLElement ? chat : null
 }
 
-function moveChat(chat: HTMLElement, body: HTMLElement, x: number, y: number, drag: DragSession, fallback: DesignChatSide, savedWidth?: number, savedHeight?: number) {
+function moveChat(chat: HTMLElement, body: HTMLElement, x: number, y: number, drag: DragSession, fallback: SessionChatSide, savedWidth?: number, savedHeight?: number) {
   const preview = sideFromPointer(body, x, y, drag, fallback)
   chat.style.position = 'fixed'
   chat.style.zIndex = '2147483645'
@@ -295,7 +337,7 @@ function clearChatPlacement(chat: HTMLElement | null) {
   for (const property of ['position', 'z-index', 'left', 'top', 'width', 'height', 'max-height']) chat.style.removeProperty(property)
 }
 
-function sideFromPointer(body: Element | null, x: number, y: number, drag: DragSession, fallback: DesignChatSide): DesignChatSide {
+function sideFromPointer(body: Element | null, x: number, y: number, drag: DragSession, fallback: SessionChatSide): SessionChatSide {
   if (!body) return fallback
   const rect = body.getBoundingClientRect()
   if (rect.width <= 0 || rect.height <= 0) return fallback
@@ -315,40 +357,41 @@ function sideFromPointer(body: Element | null, x: number, y: number, drag: DragS
   return fallback
 }
 
-function paintDockPreview(body: HTMLElement, preview: DesignChatSide, x: number, drag: DragSession, savedWidth?: number, savedHeight?: number) {
+function paintDockPreview(body: HTMLElement, preview: SessionChatSide, x: number, drag: DragSession, savedWidth?: number, savedHeight?: number) {
   const bodyRect = body.getBoundingClientRect()
+  const content = contentSize(body)
   const horizontal = preview === 'top' || preview === 'bottom'
   if (horizontal) {
-    const band = clampTo(savedHeight ?? DEFAULT_CHAT_HEIGHT, bodyRect.height, MIN_CHAT_HEIGHT, MAX_CHAT_HEIGHT, MIN_CANVAS_HEIGHT)
-    body.style.setProperty('--design-chat-dock-preview-band', `${band}px`)
-    body.style.setProperty('--design-chat-dock-preview-height', `${band}px`)
-    body.style.setProperty('--design-chat-dock-preview-width', `${Math.max(0, bodyRect.width - 16)}px`)
+    const band = clampTo(savedHeight ?? DEFAULT_CHAT_HEIGHT, content.height, MIN_CHAT_HEIGHT, MAX_CHAT_HEIGHT, MIN_CANVAS_HEIGHT)
+    body.style.setProperty('--workspace-chat-dock-preview-band', `${band}px`)
+    body.style.setProperty('--workspace-chat-dock-preview-height', `${band}px`)
+    body.style.setProperty('--workspace-chat-dock-preview-width', `${Math.max(0, content.width)}px`)
   } else {
-    const column = clampTo(savedWidth ?? (drag.width > 0 && drag.width <= MAX_CHAT_WIDTH ? drag.width : 420), bodyRect.width, MIN_CHAT_WIDTH, MAX_CHAT_WIDTH, MIN_CANVAS_WIDTH)
-    body.style.setProperty('--design-chat-dock-preview-width', `${column}px`)
-    body.style.setProperty('--design-chat-dock-preview-height', `${Math.max(0, bodyRect.height - 16)}px`)
-    body.style.removeProperty('--design-chat-dock-preview-band')
+    const column = clampTo(savedWidth ?? (drag.width > 0 && drag.width <= MAX_CHAT_WIDTH ? drag.width : 420), content.width, MIN_CHAT_WIDTH, MAX_CHAT_WIDTH, MIN_CANVAS_WIDTH)
+    body.style.setProperty('--workspace-chat-dock-preview-width', `${column}px`)
+    body.style.setProperty('--workspace-chat-dock-preview-height', `${Math.max(0, content.height)}px`)
+    body.style.removeProperty('--workspace-chat-dock-preview-band')
   }
-  body.style.setProperty('--design-chat-dock-preview-x', `${x}px`)
-  body.style.setProperty('--design-chat-dock-preview-top', `${bodyRect.top + 8}px`)
+  body.style.setProperty('--workspace-chat-dock-preview-x', `${x}px`)
+  body.style.setProperty('--workspace-chat-dock-preview-top', `${bodyRect.top + 8}px`)
   body.classList.add('is-docking')
   body.setAttribute('data-dock-preview', preview)
 }
 
 function clampTo(next: number, span: number, min: number, max: number, reserve: number) {
-  return Math.round(Math.min(Math.max(min, span - reserve - 8), max, Math.max(min, next)))
+  return Math.round(Math.min(Math.max(min, Math.floor(span - reserve - PANEL_GAP)), max, Math.max(min, next)))
 }
 
 function clearDockPreview(node: Element | null) {
-  const body = node?.closest('.design-session-body') ?? node
+  const body = node?.closest('.session-workspace') ?? node
   body?.classList.remove('is-docking')
   body?.removeAttribute('data-dock-preview')
   if (body instanceof HTMLElement) {
-    body.style.removeProperty('--design-chat-dock-preview-width')
-    body.style.removeProperty('--design-chat-dock-preview-x')
-    body.style.removeProperty('--design-chat-dock-preview-top')
-    body.style.removeProperty('--design-chat-dock-preview-height')
-    body.style.removeProperty('--design-chat-dock-preview-band')
+    body.style.removeProperty('--workspace-chat-dock-preview-width')
+    body.style.removeProperty('--workspace-chat-dock-preview-x')
+    body.style.removeProperty('--workspace-chat-dock-preview-top')
+    body.style.removeProperty('--workspace-chat-dock-preview-height')
+    body.style.removeProperty('--workspace-chat-dock-preview-band')
   }
 }
 

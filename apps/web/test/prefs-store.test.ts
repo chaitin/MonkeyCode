@@ -50,11 +50,18 @@ test('design chat side accepts four edges and height stays in range', async () =
   }
 })
 
-test('workspace chat side only accepts left or right', async () => {
-  for (const [value, expected] of [['left', 'left'], ['right', 'right'], ['top', 'left'], [1, 'left']] as const) {
+test('workspace chat side accepts four edges for every expert', async () => {
+  for (const [value, expected] of [['left', 'left'], ['right', 'right'], ['top', 'top'], ['bottom', 'bottom'], [1, 'left']] as const) {
     const { store } = fixture({ workspaceChatSide: value })
     await store.getState().hydrate()
     assert.equal(store.getState().workspaceChatSide, expected)
+  }
+  for (const [key, values] of [['workspaceChatWidth', [320, 480, 960]], ['workspaceChatHeight', [220, 360, 720]]] as const) {
+    for (const value of [...values, -1, 2000, NaN, '480']) {
+      const { store } = fixture({ [key]: value })
+      await store.getState().hydrate()
+      assert.equal(store.getState()[key], values.includes(value as never) ? value : undefined)
+    }
   }
 })
 

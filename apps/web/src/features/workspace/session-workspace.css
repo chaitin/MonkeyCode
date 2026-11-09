@@ -1,0 +1,302 @@
+/**
+ * [INPUT]: SessionWorkspace、WorkspaceChatDock 的尺寸约束与共享主题变量。
+ * [OUTPUT]: 提供所有会话共用的四边分栏、缩放、停靠提示及窄窗口布局。
+ * [POS]: 工作区几何的唯一来源；画布和其他工具只定义各自内容。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+.session-workspace-shell { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; container-type: inline-size; container-name: session-workspace; }
+
+.session-workspace {
+  --workspace-panel-radius: 14px;
+  padding: var(--workspace-top-gap) var(--workspace-side-gap) 8px;
+  min-width: 0;
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  gap: var(--workspace-panel-gap);
+  background: color-mix(in oklab, var(--sidebar) 82%, var(--background));
+}
+
+.session-workspace:not(.is-chat-top):not(.is-chat-bottom) .session-workspace-chat {
+  max-width: max(var(--workspace-chat-min-width), min(var(--workspace-chat-max-width), calc(100% - var(--workspace-tools-min-width) - var(--workspace-panel-gap))));
+}
+
+.session-workspace.is-chat-left .session-workspace-chat {
+  order: -1;
+}
+
+.session-workspace.is-chat-top,
+.session-workspace.is-chat-bottom {
+  flex-direction: column;
+}
+
+.session-workspace.is-chat-top .session-workspace-chat {
+  order: -1;
+}
+
+.session-workspace.is-chat-top .session-workspace-chat,
+.session-workspace.is-chat-bottom .session-workspace-chat {
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  height: clamp(280px, 36vh, 420px);
+  min-height: var(--workspace-chat-min-height);
+  max-height: max(var(--workspace-chat-min-height), min(var(--workspace-chat-max-height), calc(100% - var(--workspace-tools-min-height) - var(--workspace-panel-gap))));
+  flex: none;
+}
+
+.session-workspace.is-chat-top .session-workspace-tools,
+.session-workspace.is-chat-bottom .session-workspace-tools {
+  min-width: 0;
+  min-height: 0;
+}
+
+.session-workspace.is-docking::after {
+  content: '';
+  position: absolute;
+  z-index: 4;
+  top: var(--workspace-top-gap);
+  bottom: 8px;
+  width: var(--workspace-chat-dock-preview-width, clamp(360px, 34vw, 520px));
+  border: 1.5px dashed color-mix(in oklab, var(--foreground) 32%, transparent);
+  border-radius: var(--workspace-panel-radius);
+  background: color-mix(in oklab, var(--foreground) 4%, transparent);
+  pointer-events: none;
+}
+
+.session-workspace.is-docking[data-dock-preview='left']::after { left: var(--workspace-side-gap); }
+.session-workspace.is-docking[data-dock-preview='right']::after { right: var(--workspace-side-gap); }
+
+.session-workspace.is-docking[data-dock-preview='top']::after,
+.session-workspace.is-docking[data-dock-preview='bottom']::after {
+  right: var(--workspace-side-gap);
+  left: var(--workspace-side-gap);
+  width: auto;
+  height: var(--workspace-chat-dock-preview-band, clamp(280px, 36vh, 420px));
+}
+
+.session-workspace.is-docking[data-dock-preview='top']::after { bottom: auto; }
+.session-workspace.is-docking[data-dock-preview='bottom']::after { top: auto; bottom: 8px; }
+
+.session-workspace-tools,
+.session-workspace-chat {
+  overflow: hidden;
+  border: 1px solid color-mix(in oklab, var(--border) 82%, transparent);
+  border-radius: var(--workspace-panel-radius);
+  background: var(--background);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 8px 24px -20px rgb(0 0 0 / 0.28);
+}
+
+.session-workspace-tools {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+}
+
+.session-workspace-chat {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  width: clamp(360px, 34vw, 520px);
+  min-width: var(--workspace-chat-min-width);
+  flex-shrink: 0;
+  min-height: 0;
+  flex-direction: column;
+}
+/* 聊天栏里的输入框展开成浮层时，聊天栏要压在画布卡片之上：聊天栏停靠左侧时画布在后绘制，会把浮层盖掉一半。 */
+.session-workspace:has(.conversation-composer[data-expanded]) .session-workspace-chat {
+  z-index: 2;
+}
+.session-workspace-chat > .chat-page > [data-slot='page-header'] {
+  height: var(--panel-header-height);
+  flex-shrink: 0;
+  margin: 0;
+  padding-left: 56px;
+  border: 0;
+  border-bottom: 1px solid color-mix(in oklab, var(--border) 72%, transparent);
+  border-radius: 0;
+  background: var(--background);
+  box-shadow: none;
+}
+
+/* 必须相对对话栏定位。会话区也是定位包含块，抓手会跑到画布左上角，盖住视图切换。 */
+body.is-chat-dragging iframe,
+body.is-chat-dragging webview,
+body.is-chat-resizing iframe,
+body.is-chat-resizing webview {
+  pointer-events: none !important;
+}
+
+.workspace-chat-drag-shield,
+.workspace-chat-resize-shield {
+  position: fixed;
+  z-index: 2147483646;
+  inset: 0;
+  touch-action: none;
+}
+
+.workspace-chat-drag-shield { cursor: grabbing; }
+.workspace-chat-resize-shield { cursor: col-resize; }
+.workspace-chat-resize-shield.is-row { cursor: row-resize; }
+
+.workspace-chat-resize-handle {
+  position: absolute;
+  z-index: 9;
+  top: 12px;
+  bottom: 12px;
+  left: -5px;
+  width: 10px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.session-workspace.is-chat-left .workspace-chat-resize-handle {
+  right: -5px;
+  left: auto;
+}
+
+.session-workspace.is-chat-top .workspace-chat-resize-handle,
+.session-workspace.is-chat-bottom .workspace-chat-resize-handle {
+  top: auto;
+  right: 12px;
+  bottom: -5px;
+  left: 12px;
+  width: auto;
+  height: 10px;
+  cursor: row-resize;
+}
+
+.session-workspace.is-chat-bottom .workspace-chat-resize-handle {
+  top: -5px;
+  bottom: auto;
+}
+
+.session-workspace.is-chat-top .workspace-chat-resize-handle::after,
+.session-workspace.is-chat-bottom .workspace-chat-resize-handle::after {
+  top: 4px;
+  left: 50%;
+  width: 42px;
+  height: 2px;
+  transform: translateX(-50%);
+}
+
+.workspace-chat-resize-handle::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 4px;
+  width: 2px;
+  height: 42px;
+  border-radius: 999px;
+  background: var(--border);
+  opacity: 0;
+  transform: translateY(-50%);
+  transition: opacity 120ms ease, background-color 120ms ease;
+}
+
+.workspace-chat-resize-handle:hover::after,
+.workspace-chat-resize-handle:focus-visible::after,
+body.is-chat-resizing .workspace-chat-resize-handle::after {
+  background: var(--muted-foreground);
+  opacity: 0.75;
+}
+
+.workspace-chat-resize-handle:focus-visible {
+  outline: none;
+}
+
+.workspace-chat-dock {
+  position: absolute;
+  z-index: 8;
+  /* 页头下沿 1px 分隔线不参与内容居中。 */
+  top: calc((var(--panel-header-height) - 33px) / 2);
+  left: 10px;
+  width: 32px;
+  height: 32px;
+}
+
+.workspace-chat-dock-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid color-mix(in oklab, var(--border) 72%, transparent);
+  background: color-mix(in oklab, var(--background) 96%, white);
+  color: var(--muted-foreground);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 6px 16px rgb(0 0 0 / 0.06);
+}
+
+.workspace-chat-dock-handle:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.workspace-chat-dock-handle {
+  position: relative;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 9px;
+  cursor: grab;
+  touch-action: none;
+}
+
+.workspace-chat-dock-handle.is-dragging {
+  cursor: grabbing;
+  box-shadow: 0 8px 20px rgb(0 0 0 / 0.16);
+}
+
+.session-workspace-chat[hidden] {
+  display: none;
+}
+
+@container session-workspace (max-width: 680px) {
+  /* 工作区左右并排放不下时仍上下堆叠，但抓手留着，方便改贴顶或贴底。已经选了上下的，按所选边排，不被这里改回去。 */
+  .session-workspace:not(.is-chat-top):not(.is-chat-bottom) {
+    flex-direction: column;
+    overflow: auto;
+  }
+
+  .session-workspace:not(.is-chat-top):not(.is-chat-bottom) .session-workspace-chat {
+    order: 0;
+    width: 100%;
+    min-width: 100%;
+    max-width: 100%;
+    height: 45vh;
+    flex: 0 0 45vh;
+    min-height: 45vh;
+  }
+
+  .session-workspace:not(.is-chat-top):not(.is-chat-bottom) .session-workspace-tools {
+    flex: 0 0 45vh;
+    min-height: 45vh;
+  }
+
+  .session-workspace:not(.is-chat-top):not(.is-chat-bottom) .workspace-chat-resize-handle {
+    display: none;
+  }
+}
+
+/* 路由内容保持原位，打开工具只改变分配给对话的尺寸。 */
+.session-workspace-chat > .chat-page { flex: 1; min-height: 0; border-radius: inherit; }
+.session-workspace.is-workbench-empty > .session-workspace-chat { flex: 1; width: 100%; height: 100%; min-width: 0; max-width: none; max-height: none; }
+.session-workspace.is-workbench-empty .session-workspace-chat > .chat-page > [data-slot='page-header'] { padding-left: 20px; }
+:root .session-workspace > .session-workspace-tools.is-workbench { border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+:root .session-workspace > .session-workspace-tools[hidden] { display: none; }
+/* 卡片只裁切内容，不裁掉伸到两栏间隙里的缩放抓手。 */
+:root .session-workspace > .session-workspace-chat { overflow: visible; }
+:root .session-workspace-chat > .chat-page > .session-page-header { border-top-left-radius: inherit; border-top-right-radius: inherit; }
+.session-workspace-chat > .chat-page > .chat-body { overflow: hidden; border-bottom-left-radius: inherit; border-bottom-right-radius: inherit; }
+/* 卡片边框 1px + 间隙 8px：10px 命中区的中心位于间隙正中。 */
+:root .workspace-chat-resize-handle { left: -10px; }
+:root .session-workspace.is-chat-left .workspace-chat-resize-handle { right: -10px; }
+:root .session-workspace.is-chat-top .workspace-chat-resize-handle { bottom: -10px; }
+:root .session-workspace.is-chat-bottom .workspace-chat-resize-handle { top: -10px; }
+:root .session-workspace-chat .workspace-chat-dock-handle { border: 0; background: transparent; box-shadow: none; }
+.session-workspace-shell > .session-workspace.is-workbench-empty > .session-workspace-tools { display: none; }
+.session-workspace-shell > .session-workspace.is-workbench-empty > .session-workspace-chat { flex: 1; width: 100% !important; height: 100% !important; min-width: 0; max-width: none; max-height: none; }
+.session-workspace-shell > .session-workspace.is-workbench-empty .workspace-chat-dock,
+.session-workspace-shell > .session-workspace.is-workbench-empty .workspace-chat-resize-handle { display: none; }

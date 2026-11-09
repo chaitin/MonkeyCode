@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖真实文稿组件、画布状态、输入框与共用工作区样式。
+ * [OUTPUT]: 提供隔离文稿编辑、制作进度与画布对话布局预览。
+ * [POS]: 浏览器验收夹具；模型调用由拒绝执行的替身隔离。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import React, { useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { TextCanvasNode } from '@monkeyai/protocol'
@@ -6,6 +12,7 @@ import { productionPrompt } from '../src/features/design-canvas/production-workf
 import { DesignCanvas } from '../src/features/design-canvas/DesignCanvas'
 import { useDesignCanvas } from '../src/entities/design-canvas/store'
 import '../src/app/styles.css'
+import '../src/features/workspace/session-workspace.css'
 import { ConversationComposer } from '../src/features/sessions/ConversationComposer'
 import { initI18n } from '../src/shared/i18n'
 
@@ -63,13 +70,13 @@ function LayoutPreview() {
   const [browser, setBrowser] = useState(false)
   const [collapsed, setCollapsed] = useState(new URLSearchParams(location.search).has('collapsed'))
   return <div style={{ height: '100dvh', display: 'flex', background: 'var(--sidebar)' }}>
-    <div className={`design-session-body${collapsed ? ' is-chat-collapsed' : ''}`}>
-      <div className="design-session-canvas">
+    <div className={`session-workspace${collapsed ? ' is-chat-collapsed' : ''}`}>
+      <div className="session-workspace-tools">
         <div className="design-surface-switch"><button type="button" aria-label={browser ? '画布' : '浏览器'} onClick={() => setBrowser(!browser)}>{browser ? '画布' : '浏览器'}</button></div>
         <div className="design-surface-pane" hidden={browser}><DesignCanvas sessionId="production-layout-preview" cwd="/preview" designPath=".monkeyai/design/layout" designType="video" onOpenSettings={() => {}} onOpenFeedback={() => {}} onOpenProduction={() => setCollapsed(false)} onSendTextPrompt={async () => { throw new Error('布局预览不调用模型；制作进度保留') }} /></div>
         <div className="design-surface-pane" hidden={!browser} style={{ padding: 80 }}>浏览器预览 · 创作任务由用户主动发起</div>
       </div>
-      <div className="design-session-chat" hidden={collapsed} style={{ width: 360, padding: 20, display: 'flex', flexDirection: 'column' }}><button type="button" onClick={() => setCollapsed(true)}>收起对话</button><h2 style={{ marginTop: 30 }}>文稿已保存</h2><p style={{ marginTop: 12, flex: 1 }}>可继续编辑文稿，也可主动生成分镜；无需继续制作视频。</p><ConversationComposer draftKey="production-layout-preview" modelControl={<span>模型</span>} mode="ask" onModeChange={() => {}} onSubmit={async () => {}} placeholder="输入消息…" /></div>
+      <div className="session-workspace-chat" hidden={collapsed} style={{ width: 360, padding: 20, display: 'flex', flexDirection: 'column' }}><button type="button" onClick={() => setCollapsed(true)}>收起对话</button><h2 style={{ marginTop: 30 }}>文稿已保存</h2><p style={{ marginTop: 12, flex: 1 }}>可继续编辑文稿，也可主动生成分镜；无需继续制作视频。</p><ConversationComposer draftKey="production-layout-preview" modelControl={<span>模型</span>} mode="ask" onModeChange={() => {}} onSubmit={async () => {}} placeholder="输入消息…" /></div>
     </div>
   </div>
 }

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 React、共享 UI、Hugeicons 图标、BrowserState 与调用方注入的浏览器动作。
- * [OUTPUT]: 提供 DesignBrowserChrome、BrowserTabs 与 BrowserLoginOffer；页签行接入统一主区导航，PPT 精简模式保留导航入口和面板关闭按钮；加号后不放标签列表下拉，关闭仍在行尾。只剩一个标签也显示关闭，点关闭由面板清回起始页。登录导入气泡由浏览器面板挂到右下角，不放进工具栏；三点菜单可导入本机 Cookie，菜单按内容撑宽且选项不折行。
+ * [OUTPUT]: 提供 DesignBrowserChrome、BrowserTabs 与 BrowserLoginOffer；工具导航由外层提供时只展示浏览器操作，PPT 精简模式不保留空导航行；独立调用仍可注入导航和关闭按钮。只剩一个标签也可关闭并回到起始页；登录导入气泡由面板展示，更多菜单保持单行。
  * [POS]: workspace 浏览器工具栏；只展示状态和触发回调，不创建原生视图。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -21,7 +21,7 @@ export function DesignBrowserChrome({ state, url, addressRef, tabs, activeTabId,
   onUrl(value: string): void
   onNavigate(): void
   onAction(action: 'back' | 'forward' | 'reload' | 'stop' | 'download'): void
-  onShowCanvas(): void
+  onShowCanvas?(): void
   surfaceNavigation?: ReactNode
   navigationOnly?: boolean
   onNewTab(): void
@@ -38,8 +38,11 @@ export function DesignBrowserChrome({ state, url, addressRef, tabs, activeTabId,
   importing?: boolean
 }) {
   const canLeave = Boolean(state?.url && state.url !== 'about:blank')
+  const standalone = Boolean(surfaceNavigation || onShowCanvas || onClosePanel)
   return <div className="design-browser-chrome" onPointerEnter={onFocusHost}>
-    {navigationOnly ? <div className="design-browser-tabs">{surfaceNavigation}{onClosePanel && <button type="button" className="design-tool-close" aria-label="关闭" title="关闭" onClick={onClosePanel}><svg width="14" height="14" viewBox="0 0 14 14" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m3.5 3.5 7 7m0-7-7 7" /></svg></button>}</div> : <BrowserTabs tabs={tabs} activeTabId={activeTabId} activeTitle={state?.title} onShowCanvas={onShowCanvas} onNewTab={onNewTab} onSelectTab={onSelectTab} onCloseTab={onCloseTab} onClosePanel={onClosePanel} surfaceNavigation={surfaceNavigation} />}
+    {navigationOnly
+      ? (surfaceNavigation || onClosePanel) && <div className="design-browser-tabs">{surfaceNavigation}{onClosePanel && <button type="button" className="design-tool-close" aria-label="关闭" title="关闭" onClick={onClosePanel}><svg width="14" height="14" viewBox="0 0 14 14" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m3.5 3.5 7 7m0-7-7 7" /></svg></button>}</div>
+      : <BrowserTabs tabs={tabs} activeTabId={activeTabId} activeTitle={state?.title} onShowCanvas={onShowCanvas} onNewTab={onNewTab} onSelectTab={onSelectTab} onCloseTab={onCloseTab} onClosePanel={onClosePanel} surfaceNavigation={surfaceNavigation} bare={!standalone} />}
     <form className="design-browser-nav" onSubmit={event => { event.preventDefault(); onNavigate() }}>
       <span className="design-browser-nav-group">
         <IconButton label="后退" disabled={!state?.canGoBack} onClick={() => onAction('back')} icon={ArrowLeft01Icon} />
@@ -62,6 +65,7 @@ export function DesignBrowserChrome({ state, url, addressRef, tabs, activeTabId,
         }}
       />
       <span className="design-browser-nav-group is-end">
+        {!standalone && !navigationOnly && <IconButton label="新建标签" onClick={onNewTab} icon={Add01Icon} />}
         <IconButton label={bookmarked ? '已复制链接' : '复制链接'} disabled={!canLeave} pressed={bookmarked} onClick={onCopy} icon={Bookmark02Icon} />
         <IconButton label="截图" disabled={!canLeave} onClick={onCapture} icon={Camera01Icon} />
         <IconButton label="在系统浏览器中打开" disabled={!canLeave} onClick={onOpenExternal} icon={LinkSquare01Icon} />

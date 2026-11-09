@@ -18,7 +18,7 @@ const styles = (name: string) => readFileSync(new URL(`../../../packages/ui/src/
 test('light canvas keeps a rounded white panel on the actual workbench surface', () => {
   const css = readFileSync(new URL('../src/features/workspace/workbench.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
   const boundary = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([, selectors]) =>
-    selectors!.trim() === 'html:root:not(.dark) .design-session-canvas.is-workbench .workbench-pane:not([hidden])')
+    selectors!.trim() === 'html:root:not(.dark) .workbench-pane:not([hidden])')
   assert.ok(boundary)
   assert.match(boundary[2]!, /border:\s*1px solid rgb\(0 0 0 \/ 0.12\);/)
   assert.match(boundary[2]!, /border-radius:\s*22px;/)

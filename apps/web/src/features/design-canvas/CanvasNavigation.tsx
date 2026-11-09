@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖画布节点与视口、navigation-geometry、外观设置及共享按钮。
+ * [OUTPUT]: 提供 CanvasNavigation，展示缩放、小地图与设置，并通过回调更新视口。
+ * [POS]: 画布内部的视图操作；不切换工作台工具，共用面板的关闭入口由外层负责。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useId, useMemo, useRef, useState, type PointerEvent, type RefObject } from 'react'
 import type { CanvasNode } from '@monkeyai/protocol'
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut } from '@monkeyai/ui/components/dropdown-menu'

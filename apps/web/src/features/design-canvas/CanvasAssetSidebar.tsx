@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖画布图层、ACP 工作目录查询、图片预览与工作区拖动契约。
+ * [OUTPUT]: 提供 CanvasAssetSidebar、图层转换和素材筛选；通过回调选择、排序、移动或放置素材。
+ * [POS]: 画布内部的素材侧栏；只读取目录与图片，节点变更由画布执行。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useState } from 'react'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { ArrowLeft01Icon, Cancel01Icon, File01Icon, Folder01Icon, Image01Icon, Upload01Icon } from '@hugeicons/core-free-icons'

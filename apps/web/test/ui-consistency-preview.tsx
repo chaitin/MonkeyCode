@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实统一模型菜单与 UI 组件、生产 CSS 与隔离的预览运行时。
- * [OUTPUT]: 提供变更范围菜单、普通目录文件列表、逐题问答、审批、普通/设计会话面板及原位切换和媒体工程的隔离验收；工作台工具菜单位于会话标题旁；workbench-session 直接挂载真实 SessionPage、消息流与输入框，使用隔离状态且不连接真实账号。
+ * [OUTPUT]: 提供变更范围菜单、普通目录文件列表、逐题问答、审批、普通/设计会话面板及原位切换和媒体工程的隔离验收；工作台工具菜单位于会话标题旁；workbench-session 使用 SessionWorkspace 挂载真实 SessionPage、消息流与输入框，使用隔离状态且不连接真实账号。
  * [POS]: 仅测试夹具；fields 场景对照真实字段控件的焦点与错误样式；不登录账号，不调用模型，不写真实工作区。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -43,9 +43,11 @@ const { DesignTaskPicker, DesignCategoryPicker, DesignExamples } = await import(
 const { SessionControls } = await import('../src/widgets/session-controls/SessionControls')
 const { SelectField } = await import('../src/shared/ui/SelectField')
 const { SessionHeader } = await import('../src/features/sessions/SessionHeader')
-const { DesignSessionCanvas } = await import('../src/pages/DesignSessionCanvas')
+const { SessionTools } = await import('../src/pages/SessionTools')
 const { WorkspacePanel } = await import('../src/features/workspace/WorkspacePanel')
-const { WorkbenchPanels, WorkbenchToolButtons } = await import('../src/features/workspace/WorkbenchPanels')
+const { WorkbenchToolButtons } = await import('../src/features/workspace/WorkbenchPanels')
+const { SessionWorkspace } = await import('../src/features/workspace/SessionWorkspace')
+const { WorkbenchTools } = await import('../src/features/workspace/WorkbenchTools')
 const { useContextPanel } = await import('../src/features/workspace/useContextPanel')
 const { PermissionCard, QuestionCard } = await import('../src/features/sessions/InteractionCards')
 const { PermissionControl } = await import('../src/features/sessions/ComposerControls')
@@ -69,6 +71,11 @@ if (FullSessionPage) {
   useSessions.setState({ ready: true, views: { [session.id]: session }, open: async () => {}, queue: async () => {} })
   useSettings.setState({ load: async () => {} })
   if (!readSessionUiState(':' + session.id).workbenchPanels) writeSessionUiState(':' + session.id, { workbenchPanels: [] })
+}
+
+function FullSessionPreview() {
+  const workspace = useContextPanel()
+  return <SessionWorkspace scope={workspace.scope} visible={workspace.visible}>{FullSessionPage && <FullSessionPage />}</SessionWorkspace>
 }
 
 function QuestionPreview() {
@@ -131,13 +138,19 @@ function DesignNavigationCanvas({ renderSurfaceNavigation }: { renderSurfaceNavi
 function DesignNavigationPreview() {
   const workspace = useContextPanel()
   const deck = params.get('deck') === 'true'
-  useEffect(() => { workspace.restore(true); if (params.get('surface') === 'files') workspace.replaceTool('canvas', 'files') }, [workspace.restore, workspace.replaceTool])
-  return <div style={{ height: '100svh', padding: 12 }}><div style={{ height: '100%', display: 'flex', flexDirection: 'column', border: '1px solid var(--border)', borderRadius: 14, overflow: 'hidden' }}>
-    <DesignSessionCanvas sessionId={workspace.scope.sessionId} scope={workspace.scope} navigation={null} deck={deck}
+  useEffect(() => {
+    workspace.restore(true)
+    if (params.get('surface') === 'files') {
+      for (const tool of ['canvas', 'browser', 'changes', 'terminal'] as const) workspace.closeTool(tool)
+      workspace.showTool('files')
+    }
+  }, [workspace.restore, workspace.closeTool, workspace.showTool])
+  return <div style={{ height: '100svh', padding: 12 }}><div className="session-workspace-tools is-workbench" style={{ height: '100%', display: 'flex', flexDirection: 'column', border: '1px solid var(--border)', borderRadius: 14, overflow: 'hidden' }}>
+    <SessionTools design cwd="/preview" sessionId={workspace.scope.sessionId} scope={workspace.scope} navigation={null} deck={deck}
       panels={workspace.panels} onOpenPanel={workspace.showTool} onReplacePanel={workspace.replaceTool} onClosePanel={workspace.closeTool} onReorder={workspace.reorder}
-      workspace={(tab, active) => <WorkspacePanel cwd="/preview" files={[]} fixedTab={tab} active={active} navigationOnly={deck} />}>
+      files={[]}>
       <DesignNavigationCanvas />
-    </DesignSessionCanvas>
+    </SessionTools>
   </div></div>
 }
 
@@ -150,20 +163,17 @@ function WorkbenchPreview() {
   const session = { id: workspace.scope.sessionId, title: '我的工作台', cwd: '/preview', isDefaultWorkspace: true, status: 'interrupted' as const, ask: null, question: null, files: [], tasks: [] }
   return <div className="flex" style={{ height: '100svh' }}>
     <aside className="preview-session-sidebar" style={{ width: 'min(180px, 16vw)', flex: 'none', padding: 'min(16px, 2vw)', background: 'var(--sidebar)' }}><p className="mb-5 text-sm">我的会话</p><p className="text-sm text-muted-foreground">我的工作台</p></aside>
-    <div className="chat-page design-chat-page flex h-full min-w-0 flex-1 flex-col" data-workbench-state={workspace.panels.length ? 'tools' : 'conversation'}>
-    <div className={'design-session-body' + (workspace.panels.length ? '' : ' is-workbench-empty')}>
-    <div className="design-session-canvas" hidden={!workspace.panels.length}>
-      <WorkbenchPanels scope={workspace.scope} panels={workspace.panels} onClose={workspace.closeTool} onReorder={workspace.reorder} renderPanel={(tool, active) => tool === 'canvas'
-        ? <div style={{ flex: 1, padding: 24, background: 'var(--muted)' }}><h2 style={{ marginBottom: 16 }}>自由安排你的创作空间</h2><textarea aria-label="画布草稿" defaultValue="保留未保存的画布内容" style={{ width: '100%', minHeight: 100, padding: 12, border: '1px solid var(--border)', borderRadius: 8, background: 'var(--background)' }} /></div>
-        : <WorkspacePanel cwd="/preview" files={[]} fixedTab={tool} active={active} />} />
-    </div>
-    <div className="design-session-chat" style={workspace.panels.length ? { width: 420, minWidth: 300 } : undefined}>
-      <SessionHeader session={session} sidebarTrigger={false} tools={<WorkbenchToolButtons scope={workspace.scope} sessionTitle={session.title} panels={workspace.panels} layout={workspace.layout} onOpen={workspace.showTool} onClose={workspace.closeTool} onLayoutChange={workspace.setLayout} />} />
-      <div className="chat-body"><div className="chat-main chat-column" style={{ padding: 24 }}><p>你可以在这里继续对话。</p><p>从上方打开需要的工具。</p></div></div>
-      <div style={{ padding: 16 }}><textarea aria-label="对话草稿" defaultValue="对话始终保留" style={{ width: '100%', padding: 12, border: '1px solid var(--border)', borderRadius: 8 }} /></div>
-    </div>
-    </div>
-    </div>
+    <SessionWorkspace scope={workspace.scope} visible={workspace.visible} tools={
+      <WorkbenchTools scope={workspace.scope} panels={workspace.panels} onReplace={workspace.replaceTool} onClose={workspace.closeTool} onReorder={workspace.reorder}
+        renderCanvas={() => <div style={{ flex: 1, padding: 24, background: 'var(--muted)' }}><h2 style={{ marginBottom: 16 }}>自由安排你的创作空间</h2><textarea aria-label="画布草稿" defaultValue="保留未保存的画布内容" style={{ width: '100%', minHeight: 100, padding: 12, border: '1px solid var(--border)', borderRadius: 8, background: 'var(--background)' }} /></div>}
+        renderPanel={(tool, active) => <WorkspacePanel cwd="/preview" files={[]} fixedTab={tool} active={active} />} />
+    }>
+      <div className="chat-page flex h-full min-h-0 flex-col">
+        <SessionHeader session={session} sidebarTrigger={false} tools={<WorkbenchToolButtons scope={workspace.scope} sessionTitle={session.title} panels={workspace.panels} layout={workspace.layout} onOpen={workspace.showTool} onClose={workspace.closeTool} onLayoutChange={workspace.setLayout} />} />
+        <div className="chat-body"><div className="chat-main chat-column" style={{ padding: 24 }}><p>你可以在这里继续对话。</p><p>从上方打开需要的工具。</p></div></div>
+        <div style={{ padding: 16 }}><textarea aria-label="对话草稿" defaultValue="对话始终保留" style={{ width: '100%', padding: 12, border: '1px solid var(--border)', borderRadius: 8 }} /></div>
+      </div>
+    </SessionWorkspace>
   </div>
 }
 
@@ -172,11 +182,11 @@ function ChangesPreview() {
   useEffect(() => workspace.showTool('changes'), [workspace.showTool])
   const files = params.get('empty') === 'true' ? [] : [{ path: '/preview/index.html', operation: 'created' as const, toolCallId: 'write', messageId: 'm' }]
   return <main style={{ height: '100svh', padding: 12 }}>
-    {params.get('layout') === 'design' ? <DesignSessionCanvas sessionId={workspace.scope.sessionId} scope={workspace.scope} navigation={null}
+    {params.get('layout') === 'design' ? <div className="session-workspace-tools is-workbench" style={{ height: '100%' }}><SessionTools design cwd="/preview" sessionId={workspace.scope.sessionId} scope={workspace.scope} navigation={null}
       panels={workspace.panels} onOpenPanel={workspace.showTool} onReplacePanel={workspace.replaceTool} onClosePanel={workspace.closeTool} onReorder={workspace.reorder}
-      workspace={(tab, active) => <WorkspacePanel cwd="/preview" files={files} fixedTab={tab} active={active} />}>
+      files={files}>
       <div />
-    </DesignSessionCanvas> : <WorkspacePanel cwd="/preview" files={files} />}
+    </SessionTools></div> : <WorkspacePanel cwd="/preview" files={files} />}
   </main>
 }
 
@@ -194,10 +204,8 @@ function HeaderPreview() {
     <div className="chat-column py-4"><textarea aria-label="验收草稿" defaultValue="保留未发送的文字" className="w-full rounded-lg border border-border p-3 text-sm" /></div>
   </>
   const conversation = <div className="chat-page flex h-full min-h-0 flex-col">{header}{content}</div>
-  const surface = params.get('dock') === 'design'
-    ? <div className="chat-page design-chat-page flex h-full min-w-0 flex-1 flex-col"><div className="design-session-body"><div className="design-session-canvas" aria-label="画布面板" /><div className="design-session-chat">{header}{content}</div></div></div>
-    : <div className={`workspace-stage${params.get('dock') === 'workspace' ? '' : ' is-single'}`}><div className="workspace-stage-card h-full min-w-0 flex-1">{conversation}</div></div>
-  return <div className="flex" style={{ height: '100svh' }}>{surface}</div>
+  const visible = params.get('dock') === 'design' || params.get('dock') === 'workspace'
+  return <div className="flex" style={{ height: '100svh' }}><SessionWorkspace scope={{ accountId: '', sessionId: 'header-preview' }} visible={visible} tools={<div aria-label="画布面板" />}>{conversation}</SessionWorkspace></div>
 }
 
 const models: ModelListing[] = (['image', 'video'] as const).map(kind => ({ id: kind, model: 'preview', kind, display_name: kind === 'image' ? '预览生图模型' : '预览视频模型', ready: true, source: 'system', protocol: kind === 'image' ? 'image_generation' : 'video_generation', ownership_type: 'system', user: { id: 'preview', name: 'Preview' }, credit_multiplier: 1, context_window_tokens: 0, max_output_tokens: 0, supports_vision: false }))
@@ -228,7 +236,7 @@ function Preview() {
   if (params.get('scene') === 'typography') return <TypographyPreview />
   if (params.get('scene') === 'fields') return <FieldRelationsPreview />
   if (params.get('scene') === 'design-navigation') return <MemoryRouter initialEntries={['/sessions/navigation-preview']}><DesignNavigationPreview /></MemoryRouter>
-  if (FullSessionPage) return <div className="flex" style={{ height: '100svh' }}><MemoryRouter initialEntries={['/sessions/workbench-full']}><aside className="preview-session-sidebar" style={{ width: 'min(180px, 16vw)', flex: 'none', padding: 'min(16px, 2vw)', background: 'var(--sidebar)' }}><p className="mb-5 text-sm">我的会话</p><p className="text-sm text-muted-foreground">我的工作台</p></aside><div className="min-w-0 flex-1"><Routes><Route path="/sessions/:id" element={<FullSessionPage />} /></Routes></div></MemoryRouter></div>
+  if (FullSessionPage) return <div className="flex" style={{ height: '100svh' }}><MemoryRouter initialEntries={['/sessions/workbench-full']}><aside className="preview-session-sidebar" style={{ width: 'min(180px, 16vw)', flex: 'none', padding: 'min(16px, 2vw)', background: 'var(--sidebar)' }}><p className="mb-5 text-sm">我的会话</p><p className="text-sm text-muted-foreground">我的工作台</p></aside><div className="flex min-w-0 flex-1"><Routes><Route path="/sessions/:id" element={<FullSessionPreview />} /></Routes></div></MemoryRouter></div>
   if (params.get('scene') === 'workbench') return <MemoryRouter initialEntries={['/sessions/workbench-preview']}><WorkbenchPreview /></MemoryRouter>
   if (params.get('scene') === 'changes') return <MemoryRouter initialEntries={['/sessions/changes-preview']}><ChangesPreview /></MemoryRouter>
   if (params.get('scene') === 'header') return <HeaderPreview />

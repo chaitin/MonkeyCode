@@ -101,7 +101,7 @@ async function appearance(page, before, after, theme) {
     const region = document.querySelector('[data-composer-region]')
     const rect = region.getBoundingClientRect()
     const scrim = getComputedStyle(document.querySelector('.composer-scrim'))
-    const card = region.closest('.workspace-stage-card')
+    const card = region.closest('.session-workspace-chat')
     return { viewport: { width: innerWidth, height: innerHeight }, rect: rect.toJSON(),
       radius: scrim.borderRadius, cardRadius: card ? getComputedStyle(card).borderRadius : null,
       blur: scrim.backdropFilter,

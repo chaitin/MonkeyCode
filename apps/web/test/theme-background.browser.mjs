@@ -45,7 +45,7 @@ try {
     await page.goto(`${server.resolvedUrls.local[0]}test/session-controls-preview.html?background&scene=${scene}&sidebar&theme=${theme}&lang=${lang}`)
     await page.locator('.conversation-composer').waitFor()
     const tokens = await page.evaluate(() => ['--background', '--foreground', '--primary'].map(key => getComputedStyle(document.documentElement).getPropertyValue(key)))
-    const canvas = scene === 'design-session' ? page.locator('.design-session-canvas') : null
+    const canvas = scene === 'design-session' ? page.locator('.session-workspace-tools') : null
     const canvasBefore = canvas ? await canvas.screenshot({ path: join(output, `${name}-canvas-before.png`), animations: 'disabled' }) : null
     const open = async () => {
       await page.keyboard.press('Meta+,')

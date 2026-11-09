@@ -2,6 +2,7 @@
  * [INPUT]: 真实页面与生产样式、本机 Electron、隔离数据及 Vite 预览。
  * [OUTPUT]: 复核四主题、六档应用缩放及四档模拟设备缩放下的比例、工具可达、页头对齐、冰川蓝画布与外壳分层和输入框展开；截图及报告写临时目录。
  * [POS]: node apps/web/test/ui-precision.browser.mjs；本机模拟不代替反馈设备实机验收，不连接真实账号或模型。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
@@ -50,12 +51,12 @@ app.whenReady().then(() => { app.dock?.hide(); const win = new BrowserWindow({ s
           await page.locator('.design-canvas-global-toolbar').waitFor()
           const layout = await page.evaluate(() => {
             const rect = e => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height, right: r.right, bottom: r.bottom } }
-            const canvas = document.querySelector('.design-session-canvas')
-            const chat = document.querySelector('.design-session-chat')
+            const canvas = document.querySelector('.session-workspace-tools')
+            const chat = document.querySelector('.session-workspace-chat')
             const toolbar = document.querySelector('.design-canvas-global-toolbar')
-            const grip = rect(document.querySelector('.design-chat-dock'))
+            const grip = rect(document.querySelector('.workspace-chat-dock'))
             const close = rect([...chat.querySelectorAll('button')].find(e => e.getAttribute('aria-label') === '收起对话'))
-            return { canvas: rect(canvas), chat: rect(chat), toolbar: rect(toolbar), direction: getComputedStyle(document.querySelector('.design-session-body')).flexDirection, gripCenter: grip.y + grip.height / 2, closeCenter: close.y + close.height / 2, buttons: [...toolbar.querySelectorAll('button')].map(rect), dpr: devicePixelRatio, viewport: [innerWidth, innerHeight] }
+            return { canvas: rect(canvas), chat: rect(chat), toolbar: rect(toolbar), direction: getComputedStyle(document.querySelector('.session-workspace')).flexDirection, gripCenter: grip.y + grip.height / 2, closeCenter: close.y + close.height / 2, buttons: [...toolbar.querySelectorAll('button')].map(rect), dpr: devicePixelRatio, viewport: [innerWidth, innerHeight] }
           })
           assert.ok(Math.abs(layout.dpr - deviceScale * scale / 100) < 0.001, name + ': 设备与应用缩放必须实际生效，实际 DPR=' + layout.dpr)
           assert.ok(Math.abs(layout.gripCenter - layout.closeCenter) <= 0.75, name + ': 页头控件垂直居中')
@@ -67,9 +68,9 @@ app.whenReady().then(() => { app.dock?.hide(); const win = new BrowserWindow({ s
           }
           if (theme === 'century-blue') {
             const surfaces = await page.evaluate(() => ({
-              shell: getComputedStyle(document.querySelector('.design-chat-page')).backgroundColor,
+              shell: getComputedStyle(document.querySelector('.session-workspace-shell')).backgroundColor,
               canvas: getComputedStyle(document.querySelector('.design-canvas-viewport')).backgroundColor,
-              paper: getComputedStyle(document.querySelector('.design-session-chat')).backgroundColor,
+              paper: getComputedStyle(document.querySelector('.session-workspace-chat')).backgroundColor,
             }))
             assert.notEqual(surfaces.canvas, surfaces.shell, name + ': 画布与外壳不能同色')
             assert.notEqual(surfaces.canvas, surfaces.paper, name + ': 默认画布比对话阅读面更白')

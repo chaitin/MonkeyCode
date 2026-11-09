@@ -133,7 +133,7 @@ test('hosts without design hide canvas in the tool menu, surface navigation and 
   t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
   await React.act(async () => root.render(React.createElement(Workspace)))
   const nav = container.querySelector('nav')!
-  assert.deepEqual([...nav.querySelectorAll('button')].map(button => button.getAttribute('aria-label')), ['workspace.tabs.files', 'workspace.tabs.browser', 'workspace.tabs.changes', 'workspace.tabs.terminal'])
+  assert.deepEqual([...nav.querySelectorAll('button')].map(button => button.getAttribute('aria-label')), ['workspace.tabs.browser', 'workspace.tabs.files', 'workspace.tabs.changes', 'workspace.tabs.terminal'])
   assert.equal(container.querySelector('[data-tool="canvas"]'), null)
   await React.act(async () => container.querySelector<HTMLButtonElement>('.workbench-tool-button')!.click())
   const items = [...document.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]')]

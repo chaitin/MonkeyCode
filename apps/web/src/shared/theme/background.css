@@ -30,9 +30,8 @@ html[data-custom-background] #root {
 /* 用足够高的壳层作用域覆盖内置浮雕主题，但不触及弹窗、作品、终端和预览底色。 */
 html[data-custom-background] .app-shell,
 html[data-custom-background] .app-shell .app-viewport,
-html[data-custom-background] .app-shell .workspace-stage,
-html[data-custom-background] .app-shell .chat-page,
-html[data-custom-background] .app-shell .design-session-body {
+html[data-custom-background] .app-shell .session-workspace,
+html[data-custom-background] .app-shell .chat-page {
   background: transparent;
 }
 
@@ -62,13 +61,9 @@ html[data-custom-background] .app-shell .app-sidebar [data-slot='sidebar-inner']
     pointer-events: none;
   }
 
-  /* 顶部空白仍命中标题栏，侧栏内容保持交互；调宽手柄也不占标题栏拖动区。 */
+  /* 顶部空白仍命中标题栏，侧栏内容保持交互；独立调宽手柄由 sidebar.css 定位并启用交互。 */
   html[data-custom-background] .app-shell .app-sidebar [data-slot='sidebar-inner'] > * {
     pointer-events: auto;
-  }
-
-  html[data-custom-background] .app-shell .app-sidebar [data-slot='sidebar-rail'] {
-    top: var(--titlebar-height);
   }
 }
 
@@ -221,10 +216,9 @@ html:root[data-custom-background] {
    也不再往卡片、页头、浏览器铺 fixed 图：fixed 不吃圆角，还会越过留白把浏览器和对话框连成一块。
    圆角靠卡片自己的圆角和边框，圆角外露出的就是同一张背景。 */
 html:root[data-custom-background] .app-shell :is(
-  .workspace-stage-card,
-  .workspace-stage .workspace-panel,
-  .design-session-chat,
-  .design-session-canvas
+  .session-workspace-chat,
+  .session-workspace .workspace-panel,
+  .session-workspace-tools
 ) {
   background-color: transparent;
   background-image: none;
@@ -232,14 +226,13 @@ html:root[data-custom-background] .app-shell :is(
 }
 
 /* 对话框仍透出动态壁纸。淡色跟着滑杆：默认这一点，拉低才回到纸色，拉高则更透。画布不加。 */
-html:root[data-custom-background] .app-shell .design-session-body .design-session-chat,
-html:root[data-custom-background] .app-shell .workspace-stage .workspace-stage-card {
+html:root[data-custom-background] .app-shell .session-workspace .session-workspace-chat {
   background-color: var(--theme-surface-veil);
 }
 
 html:root[data-custom-background] .app-shell :is(
   .chat-page [data-slot='page-header'],
-  .design-session-chat [data-slot='page-header'],
+  .session-workspace-chat [data-slot='page-header'],
   .workspace-browser,
   .design-browser-start,
   .design-browser-chrome,
@@ -252,7 +245,7 @@ html:root[data-custom-background] .app-shell :is(
 
 /* 浏览器只罩一层，和对话框同一点淡色，并跟着滑杆。起始页、工具栏不再自己铺底，否则会叠深。 */
 html:root[data-custom-background] .app-shell .design-surface-pane.is-browser,
-html:root[data-custom-background] .app-shell .workspace-stage .workspace-browser {
+html:root[data-custom-background] .app-shell .session-workspace .workspace-browser {
   background-color: var(--theme-surface-veil);
 }
 
@@ -263,8 +256,6 @@ html:root[data-custom-background] .app-shell .design-surface-pane.is-browser :is
 
 /* 壁纸上的小按钮不能铺实色纸。实色在亮底上发白，在暗底上发黑。改成一点前景色透出壁纸。 */
 html:root[data-custom-background] .app-shell :is(
-  .design-chat-dock-handle,
-  .design-chat-dock-button,
   .workspace-chat-dock-handle,
   .design-surface-navigation .design-surface-button,
   .design-canvas-navigation-bar button,
@@ -277,9 +268,6 @@ html:root[data-custom-background] .app-shell :is(
 }
 
 html:root[data-custom-background] .app-shell :is(
-  .design-chat-dock-handle:hover,
-  .design-chat-dock-button:hover,
-  .design-chat-dock-button[aria-expanded='true'],
   .workspace-chat-dock-handle:hover,
   .design-surface-navigation .design-surface-button:hover,
   .design-surface-navigation .design-surface-button[aria-pressed='true'],
@@ -316,7 +304,7 @@ html:root[data-custom-background] .app-shell :is(.design-canvas-image-toolbar, .
 
 /* 变更、文件夹、终端共用工作区这块底。淡色跟着滑杆。
    终端自己的纸色让开，否则会在淡色上再叠一层。 */
-html:root[data-custom-background] .app-shell :is(.design-surface-pane.is-workspace, .workspace-stage) .workspace-panel {
+html:root[data-custom-background] .app-shell :is(.design-surface-pane.is-workspace, .session-workspace) .workspace-panel {
   background-color: var(--theme-surface-veil);
   background-image: none;
 }

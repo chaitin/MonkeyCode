@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖设计产物预览、SessionTools、DOM 与宿主替身。
+ * [OUTPUT]: 验证产物发布、浏览器预览和关闭重开后的页面状态保留。
+ * [POS]: 页面设计预览回归；真实工具组合复用公共工作区，外部读取与原生视图由替身隔离。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
@@ -319,6 +325,8 @@ test('design preview pauses without remounting so browser tabs survive panel clo
   let mounts = 0
   const focusedTargets: Array<string | undefined> = []
   const loader = createSourceLoader({
+    '@/features/browser-control/BrowserControl': { BrowserControlPanel: () => null },
+    '@/features/workspace/WorkspacePanel': { WorkspacePanel: () => null },
     '@/services/design': { onDesignNotification: () => () => {} },
     '@/services/host': { host: { browser: {} } },
     '@hugeicons/core-free-icons': await import('@hugeicons/core-free-icons'),
@@ -333,10 +341,10 @@ test('design preview pauses without remounting so browser tabs survive panel clo
     } },
     '@/features/workspace/embedded-browser-lease': { claimEmbeddedBrowser: () => {}, releaseEmbeddedBrowser: () => {} },
   })
-  const { DesignSessionCanvas } = loader.load(loader.source('pages/DesignSessionCanvas.tsx'))
+  const { SessionTools } = loader.load(loader.source('pages/SessionTools.tsx'))
   const container = document.body.appendChild(document.createElement('div')), root = createRoot(container)
   t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
-  const render = (panels: string[]) => root.render(React.createElement(DesignSessionCanvas, {
+  const render = (panels: string[]) => root.render(React.createElement(SessionTools, { design: true,
     sessionId: 'session', scope, navigation: null, panels, onOpenPanel() {}, onReplacePanel() {}, onClosePanel() {}, onReorder() {},
     preview: { designPath: '.monkeyai/design/1', nodes, focusedNodeId: 'page', deck: false },
   }, React.createElement('div', { 'data-testid': 'canvas' })))
