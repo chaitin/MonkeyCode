@@ -49,6 +49,7 @@ import { useStyles } from '../ui/ThemeProvider';
 import type { Theme } from '../ui/theme';
 import { showToast } from '../ui/toast';
 import { uuidV4 } from '../lib/id';
+import { CrashLogsSection } from '../components/CrashLogsSection';
 import {
   QueryState,
   ResourceSettingsScreen,
@@ -498,6 +499,7 @@ function FeedbackForm() {
           </SettingsButton.Label>
         </SettingsButton>
       </View>
+      <CrashLogsSection />
     </>
   );
 }
