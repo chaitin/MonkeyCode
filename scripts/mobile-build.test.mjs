@@ -265,6 +265,10 @@ test('工作流仅 PR/main/tag、自托管构建，fork 不执行，签名凭据
   const rustStep = desktop.steps.find(step => step.name === '安装固定的 Rust 工具链')
   assert.match(rustStep.run, /sparse\+https:\/\/rsproxy\.cn\/index\//)
   assert.match(rustStep.run, /grep -q 'replace-with'/)
+  // cargo 的 crate 缓存不能落在镜像里的 /usr/local/cargo：那是 root 建的，ci 用户写不进去，
+  // cargo zigbuild 会 Permission denied。指到 workspace 上一级的持久盘。
+  assert.match(desktop.env.CARGO_HOME, /\.cargo-home/)
+  assert.match(desktop.env.CARGO_HOME, /matrix\.platform == 'linux'/)
   // linux 在容器里，家目录不持久：两处 electron 下载缓存放到 workspace 上一级。
   const electronCache = desktop.steps.find(step => step.name === '准备 electron 下载缓存')
   assert.equal(electronCache.if, "matrix.platform == 'linux'")

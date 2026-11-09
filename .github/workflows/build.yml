@@ -586,6 +586,11 @@ jobs:
       # 与 .github/ci-image 两个 Dockerfile 保持同一套源。
       RUSTUP_DIST_SERVER: https://rsproxy.cn
       RUSTUP_UPDATE_ROOT: https://rsproxy.cn/rustup
+      # cargo 的索引与 crate 缓存放到 workspace 上一级的持久盘，与 PNPM_CONFIG_STORE_DIR 同一处。
+      # 不设的话用镜像里的 /usr/local/cargo：那是构建镜像时以 root 建的，容器以 ci（uid 1001）
+      # 运行，cargo zigbuild 往里写 crate 会 Permission denied（镜像里 cargo-zigbuild 已装好，
+      # 缺的只是这个可写目录）。非 Linux 平台不用 cargo，多设一个变量无影响。
+      CARGO_HOME: ${{ matrix.platform == 'linux' && format('{0}/../.cargo-home', github.workspace) || '' }}
     container:
       image: ${{ matrix.platform == 'linux' && 'chaitin-registry.cn-hangzhou.cr.aliyuncs.com/monkeyai/ubuntu-ci-runner:latest' || '' }}
       options: --init
