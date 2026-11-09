@@ -1,11 +1,13 @@
 /**
  * [INPUT]: 依赖 src/components/markdown/parse 的纯解析函数。
- * [OUTPUT]: 覆盖段落、标题、粗体、行内代码、代码块(带语言)、列表、表格与不闭合标记的容错。
+ * [OUTPUT]: 覆盖段落、标题、粗体、行内代码、代码块(带语言)、列表、表格与不闭合标记的容错；
+ *           以及 parseMarkdown 的跨调用缓存身份。
  * [POS]: Markdown 子集的语法回归；不渲染组件，只断言 token。
  * [PROTOCOL]: 支持范围见 parse.ts 头部；未知语法原样保留为文本。
  */
 
 import {
+  clearMarkdownCache,
   inlineText,
   parseInline,
   parseMarkdown,
@@ -355,5 +357,41 @@ describe('容错', () => {
   it('CRLF 换行等价于 LF', () => {
     const blocks = parseMarkdown('```js\r\ncode\r\n```');
     expect(blocks[0]).toEqual({ type: 'code', lang: 'js', code: 'code' });
+  });
+});
+
+/*
+  解析缓存：切换会话时列表整体重建，组件 memo 全部失效，
+  只有这层按源文本的缓存还能命中。断言「同一段文本返回同一个数组」，
+  命中与内容无关（内容由上面的用例覆盖）。
+*/
+describe('解析缓存', () => {
+  beforeEach(() => clearMarkdownCache());
+
+  it('同一段文本返回同一个数组实例', () => {
+    const source = '# 标题\n\n正文 **粗体**';
+    expect(parseMarkdown(source)).toBe(parseMarkdown(source));
+  });
+
+  it('不同文本各自独立', () => {
+    const a = parseMarkdown('甲');
+    const b = parseMarkdown('乙');
+    expect(a).not.toBe(b);
+    expect(inlineText((a[0] as Extract<BlockToken, { type: 'paragraph' }>).spans)).toBe('甲');
+    expect(inlineText((b[0] as Extract<BlockToken, { type: 'paragraph' }>).spans)).toBe('乙');
+  });
+
+  it('空白文本不进缓存，也不会互相污染', () => {
+    expect(parseMarkdown('   ')).toEqual([]);
+    expect(parseMarkdown('   ')).toEqual([]);
+  });
+
+  it('清空缓存后重新解析，内容不变', () => {
+    const source = '- 一\n- 二';
+    const first = parseMarkdown(source);
+    clearMarkdownCache();
+    const again = parseMarkdown(source);
+    expect(again).not.toBe(first);
+    expect(again).toEqual(first);
   });
 });

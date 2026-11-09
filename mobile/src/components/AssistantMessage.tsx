@@ -5,7 +5,7 @@
  * [PROTOCOL]: 稳定分段见 docs/UI-COMPOSITION.md「对话轮次与执行过程」，不推断 commentary / final。
  */
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { memo, useCallback, useEffect, useRef, useState } from 'react';
 import {
   Clipboard,
   Image,
@@ -594,7 +594,7 @@ export interface AssistantMessageProps {
 }
 
 /** 助手消息：名行、过程与正文；当前 turn 结束后提供本条响应的复制原文操作。 */
-export function AssistantMessage({
+function AssistantMessageContent({
   serverUrl,
   message,
   toolCalls,
@@ -884,5 +884,29 @@ const makeStyles = (theme: Theme) =>
     },
     actDone: { color: theme.color.success },
   });
+
+/**
+ * 一条定稿的助手消息，正文不变就不该重算。
+ *
+ * 为什么必须 memo：聊天页一次 emit 会重建整棵消息树，而内容层内部要把
+ * parts 切段、解析 markdown、排代码高亮。不 memo 的话，流式输出期间每来
+ * 一个 chunk，所有历史消息都要陪跑一遍；切换会话时列表整体重建，
+ * 代价更集中（真机实测单次 91~185ms JS 线程）。
+ *
+ * props 都是不可变快照（message 对象只在真正变更时换引用），所以浅比较足够。
+ * 上下文（主题、执行过程展开态）不走 props，memo 不会挡住它们。
+ *
+ * 为什么不直接把 memo 结果当对外组件：React 19 的测试渲染器按**内层函数**
+ * 记录节点类型，`findAllByType(memo 包装后的组件)` 会返回空。保留一层同名
+ * 外壳，既让 memo 生效，又让既有测试继续按组件类型取节点。
+ */
+const AssistantMessageMemo = memo(AssistantMessageContent);
+
+/** 对外组件：只做一层转发，真正的重活在上面的 memo 里。 */
+export function AssistantMessage(
+  props: AssistantMessageProps,
+): React.JSX.Element | null {
+  return <AssistantMessageMemo {...props} />;
+}
 
 export default AssistantMessage;

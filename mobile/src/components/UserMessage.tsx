@@ -8,7 +8,7 @@
  *             border-radius: 16px 16px 5px 16px（右下角收窄）、max-width 86%。
  */
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { memo, useEffect, useMemo, useState } from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
 
 import { messageClock } from '../lib/time';
@@ -84,7 +84,7 @@ function UserAvatar({
  * 附件确实发出去了，只是这一层没画。工具类 part 在用户侧不会出现，
  * 仍然忽略。
  */
-export function UserMessage({
+function UserMessageContent({
   message,
   resolveLink,
 }: UserMessageProps): React.JSX.Element {
@@ -256,5 +256,18 @@ const makeStyles = (theme: Theme) =>
       color: theme.color.text,
     },
   });
+
+/**
+ * 用户气泡同样要 memo：一次 emit 会重建整棵消息树，
+ * 而气泡内容只取决于 message 与 resolveLink，都是不可变快照。
+ *
+ * 与 AssistantMessage 一致，保留一层同名外壳，让测试仍能按类型取到节点。
+ */
+const UserMessageMemo = memo(UserMessageContent);
+
+/** 对外组件：只做一层转发。 */
+export function UserMessage(props: UserMessageProps): React.JSX.Element {
+  return <UserMessageMemo {...props} />;
+}
 
 export default UserMessage;

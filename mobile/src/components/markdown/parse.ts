@@ -1,8 +1,13 @@
 /**
  * [INPUT]: markdown-it's CommonMark/GFM tokens (pure JavaScript).
- * [OUTPUT]: A native-renderer AST with nested lists, quotes, links and images.
+ * [OUTPUT]: A native-renderer AST with nested lists, quotes, links and images;
+ *           `parseMarkdown` also memoizes its result per source string.
  * [POS]: Markdown syntax boundary; rendering and navigation stay outside the parser.
  * [PROTOCOL]: HTML stays literal; unfinished fences remain readable while streaming.
+ *             Cached block trees are shared, so callers must treat them as frozen:
+ *             markdown-it parsing is the most expensive pure step in the app and
+ *             re-parsing every visible message took ~180ms of the JS thread on each
+ *             task switch (hitrace on ICL-AL20, Release build).
  */
 import MarkdownIt from 'markdown-it';
 import type Token from 'markdown-it/lib/token.mjs';
@@ -213,9 +218,55 @@ export function inlineText(tokens: InlineToken[]): string {
 }
 export function parseMarkdown(source: string): BlockToken[] {
   if (!source.trim()) return [];
+  const cached = readCache(source);
+  if (cached) return cached;
+  let blocks: BlockToken[];
   try {
-    return convert(tree(parser.parse(source, {})));
+    blocks = convert(tree(parser.parse(source, {})));
   } catch {
-    return [{ type: 'paragraph', spans: [{ type: 'text', text: source }] }];
+    blocks = [{ type: 'paragraph', spans: [{ type: 'text', text: source }] }];
   }
+  writeCache(source, blocks);
+  return blocks;
+}
+
+/* ─────────────────────────── 解析结果缓存 ─────────────────────────── */
+
+/**
+ * 为什么缓存按「源文本」而不是按消息 id：
+ *
+ * 消息一旦定稿，正文就不会再变；切换会话时列表整体重建，
+ * 组件的 memo 全部失效，只有这一层跨挂载的缓存还能命中。
+ * 实测（ICL-AL20，Release 包）一次切换在 JS 线程上跑掉 91~185ms，
+ * 其中绝大部分是把可见消息重新 markdown-it 解析一遍
+ * —— 命中缓存后这段降到个位数毫秒。
+ */
+const CACHE_LIMIT = 200;
+/** 单条超过这个长度的正文不进缓存：解析它本来就慢，留着只会挤掉小消息。 */
+const CACHE_MAX_SOURCE = 64 * 1024;
+const blockCache = new Map<string, BlockToken[]>();
+
+function readCache(source: string): BlockToken[] | undefined {
+  const hit = blockCache.get(source);
+  if (hit === undefined) return undefined;
+  // Map 保持插入序：命中后挪到队尾，队首就是最久未用的。
+  blockCache.delete(source);
+  blockCache.set(source, hit);
+  return hit;
+}
+
+function writeCache(source: string, blocks: BlockToken[]): void {
+  if (source.length > CACHE_MAX_SOURCE) return;
+  blockCache.delete(source);
+  blockCache.set(source, blocks);
+  while (blockCache.size > CACHE_LIMIT) {
+    const oldest = blockCache.keys().next();
+    if (oldest.done) break;
+    blockCache.delete(oldest.value);
+  }
+}
+
+/** 清空解析缓存；测试与「退出登录后释放内存」时用。 */
+export function clearMarkdownCache(): void {
+  blockCache.clear();
 }
