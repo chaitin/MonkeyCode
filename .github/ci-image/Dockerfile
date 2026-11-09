@@ -146,6 +146,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3-pip \
  && cargo zigbuild --help >/dev/null \
  && zig version
 
+# 上面几步都以 root 跑，cargo install 在 $CARGO_HOME/registry 下留下的是 root:root 的索引与
+# crate 缓存；容器以 ci（uid 1001）运行，CI 里的 cargo zigbuild 还要往里写新 crate，
+# 只读会报 Permission denied。装在 rustup 后面那次的 chmod 覆盖不到这些后建目录，
+# 所以在 USER 之前统一放开一次。
+RUN chmod -R a+w "$RUSTUP_HOME" "$CARGO_HOME"
+
 # 数字 USER 不会带上家目录，显式给一个。
 ENV HOME=/home/ci
 USER ${RUNNER_UID}:${RUNNER_GID}
