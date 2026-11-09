@@ -43,8 +43,10 @@ export function SettingsRow({
       </SettingsListGroup.ItemPrefix>
     ) : null;
   const content = (
-    <SettingsListGroup.ItemContent style={styles.body}>
-      <SettingsListGroup.ItemTitle style={styles.label}>
+    <SettingsListGroup.ItemContent
+      style={[styles.body, value != null && styles.bodyWithValue]}
+    >
+      <SettingsListGroup.ItemTitle style={styles.label} numberOfLines={1}>
         {label}
       </SettingsListGroup.ItemTitle>
       {subtitle ? (
@@ -60,7 +62,9 @@ export function SettingsRow({
   );
   const valueSlot =
     typeof value === 'string' || typeof value === 'number' ? (
-      <Text style={styles.value}>{value}</Text>
+      <Text style={styles.value} numberOfLines={1} ellipsizeMode="tail">
+        {value}
+      </Text>
     ) : (
       value
     );
@@ -140,6 +144,8 @@ const makeStyles = (t: Theme) =>
       gap: t.space.gap,
     },
     body: { flex: 1, minWidth: 0 },
+    // 字段名保留自然宽度，右侧值只使用剩余空间。
+    bodyWithValue: { flex: 0, flexShrink: 0 },
     label: { ...t.typography.listTitle, color: t.color.text },
     subtitle: {
       ...t.typography.description,
@@ -149,6 +155,8 @@ const makeStyles = (t: Theme) =>
     value: {
       ...t.typography.description,
       color: t.color.textMuted,
+      flex: 1,
+      minWidth: 0,
       flexShrink: 1,
       textAlign: 'right',
     },
