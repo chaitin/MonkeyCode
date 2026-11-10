@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 助手消息分片、工具调用投影、来源会话和文件、浏览器打开回调。
- * [OUTPUT]: 带已验证文件引用的正文与实时活动流；思考用 18px Y 形灯丝矢量灯泡标记，与执行步骤同级展示，操作图标占用原标记位置并表示状态，总览与步骤的展开箭头均紧跟标题且悬浮或键盘聚焦才显示，执行过程总览与步骤标题均不显示操作次数角标；通用工具行按图标、工具调用、工具原名展示，参数只留在详情；工具动作与对象以空格分隔，不插入分隔点；工作流步骤显示动作与真实工作流名称，缺失时保留通用标签；多操作批次按真实动作汇总文件名、搜索词或命令说明，同类对象去重且悬停保留安全路径，小结不能遮掉操作对象；单操作批次用操作说明展示，点击单个工具只展示该工具的完整调用记录，不合并父脚本，不再展示“查看技术详情”；ExecuteCode 批次只展示子工具列表，不附自己的结果或技术入口，操作说明不打开文件或网页，只有文件名和网址可以打开预览；优先展示操作说明并在剩余空间露出对象，读取和写入文件仅显示文件名且悬停保留路径，开启摘要时多操作批次默认收起；关闭摘要时只显示“批次调用”并默认展开子操作，手动选择不随追加或开关变化重置，单操作仍不自动展开正文。生成图片跟在对应生成步骤后并横排，一排放不下时滚轮翻看，不集中接到回复末尾。
+ * [OUTPUT]: 带已验证文件引用的正文与实时活动流；思考用 18px Y 形灯丝矢量灯泡标记，与执行步骤同级展示，操作图标占用原标记位置并表示状态，总览与步骤的展开箭头均紧跟标题且悬浮或键盘聚焦才显示，执行过程总览与步骤标题均不显示操作次数角标；通用工具行按图标、工具调用、工具原名展示，参数只留在详情；工具动作与对象以空格分隔，不插入分隔点；工作流步骤显示动作与真实工作流名称，缺失时保留通用标签；多操作批次按真实动作汇总文件名、搜索词或命令说明，同类对象去重且悬停保留安全路径，开启摘要时优先展示真实批次小结，无小结才汇总操作对象；单操作批次用操作说明展示，点击单个工具只展示该工具的完整调用记录，不合并父脚本，不再展示“查看技术详情”；ExecuteCode 有子工具时只展示子工具列表，没有子工具时可展开自身完整调用记录，操作说明不打开文件或网页，只有文件名和网址可以打开预览；优先展示操作说明并在剩余空间露出对象，执行脚本的命令同时展示实际脚本文件名，读取和写入文件仅显示文件名且悬停保留路径，开启摘要时多操作批次默认收起；关闭摘要时只显示“批次调用”并默认展开子操作，手动选择不随追加或开关变化重置，单操作仍不自动展开正文。生成图片跟在对应生成步骤后并横排，一排放不下时滚轮翻看，不集中接到回复末尾。
  * [POS]: 会话消息展示；压缩完成以简短信息行展示，活动与历史均可手动收起，用户选择不随流式更新重置，整轮阶段与耗时仍由回复末尾活动行提供。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -211,6 +211,7 @@ function ExecutionTrace({
                       onOpenWorkspaceFile={onOpenWorkspaceFile} onOpenBrowser={onOpenBrowser}
                       programOpen={program ? programs[call.id] ?? (!summariesEnabled && children.length > 1) : undefined}
                       summariesEnabled={summariesEnabled}
+                      programAutoExpanded={program && programs[call.id] === undefined && !summariesEnabled && children.length > 1}
                       onProgramOpenChange={program ? next => setPrograms({ ...programs, [call.id]: next }) : undefined}
                       nestedCalls={children}
                     />
@@ -251,19 +252,19 @@ function ThoughtStep({ text, streaming }: { text: string; streaming: boolean }) 
   )
 }
 
-function ToolStep({ call, running, cwd, sessionId, onOpenWorkspaceFile, onOpenBrowser, programOpen, onProgramOpenChange, nestedCalls = [], summariesEnabled = true }: { call: ViewToolCall; running: boolean; cwd: string; sessionId?: string; onOpenWorkspaceFile?: OpenWorkspaceFile; onOpenBrowser?: (url: string) => void; programOpen?: boolean; onProgramOpenChange?: (open: boolean) => void; nestedCalls?: ViewToolCall[]; summariesEnabled?: boolean }) {
+function ToolStep({ call, running, cwd, sessionId, onOpenWorkspaceFile, onOpenBrowser, programOpen, programAutoExpanded = false, onProgramOpenChange, nestedCalls = [], summariesEnabled = true }: { call: ViewToolCall; running: boolean; cwd: string; sessionId?: string; onOpenWorkspaceFile?: OpenWorkspaceFile; onOpenBrowser?: (url: string) => void; programOpen?: boolean; programAutoExpanded?: boolean; onProgramOpenChange?: (open: boolean) => void; nestedCalls?: ViewToolCall[]; summariesEnabled?: boolean }) {
   const { t } = useTranslation()
   const [expanded, setExpanded] = useState(false)
   const open = programOpen ?? expanded
   const setOpen = onProgramOpenChange ?? setExpanded
   const active = running && (call.status === 'in_progress' || call.status === 'pending')
   const labels = useServerLabels()
-  const { action, summary, fullSummary, code, isPath, target } = describeTool(call, cwd, labels)
+  const { action, summary, fullSummary, code, isPath, target, scriptName } = describeTool(call, cwd, labels)
   const identity = action === 'other' && call.name ? toolIdentity(call.name, labels) : null
   const program = action === 'executeCode'
   const hasChildren = nestedCalls.length > 0
   const singleChild = nestedCalls.length === 1 && nestedCalls[0].name !== 'Agent' && !continuedAgentId(nestedCalls[0]) ? nestedCalls[0] : undefined
-  const hasDetail = !program && (call.input !== undefined || call.output !== undefined)
+  const hasDetail = (!program || !hasChildren) && (call.input !== undefined || call.output !== undefined)
   const commandDescription = action === 'command' || action === 'commandBackground' ? inputText(inputRecord(call.input), 'description').trim() : ''
   const operationNames = nestedCalls.map(child => {
     const described = describeTool(child, cwd, labels)
@@ -273,11 +274,11 @@ function ToolStep({ call, running, cwd, sessionId, onOpenWorkspaceFile, onOpenBr
   const batchOperations = describeToolBatch(nestedCalls, cwd, labels, t('tools.targetSeparator'))
   const batchLabel = (full: boolean) => batchOperations.map(item => [t('tools.actions.' + item.action), full ? item.fullSummary : item.summary].filter(Boolean).join(' ')).join(' / ')
   const plainBatch = !summariesEnabled && operationNames.length > 1
-  const programLabel = plainBatch ? t('tools.batchCall') : operationNames.length > 1 ? batchLabel(false)
-    : summary || (operationNames[0]?.label ?? t(active ? 'tools.preparing' : 'tools.runScript'))
-  const programFullSummary = plainBatch ? programLabel : operationNames.length > 1 ? batchLabel(true) : fullSummary
+  const programLabel = plainBatch ? t('tools.batchCall') : summary || (operationNames.length > 1 ? batchLabel(false)
+    : (operationNames[0]?.label ?? t(active ? 'tools.preparing' : 'tools.runScript')))
+  const programFullSummary = plainBatch ? programLabel : operationNames.length > 1 ? [summary, batchLabel(true)].filter(Boolean).join(' / ') : fullSummary
   const singlePresentation = singleChild ? describeTool(singleChild, cwd, labels) : undefined
-  const singleObject = singlePresentation?.isPath || singlePresentation?.target?.kind === 'url' || singlePresentation?.action === 'patch' ? singlePresentation.summary : ''
+  const singleObject = singlePresentation?.scriptName || (singlePresentation?.isPath || singlePresentation?.target?.kind === 'url' || singlePresentation?.action === 'patch' ? singlePresentation.summary : '')
   const workflowName = action === 'workflow' ? summary : singlePresentation?.action === 'workflow' ? singlePresentation.summary : ''
   const label = (workflowName ? [t('tools.actions.workflow'), workflowName].join(' ') : '') || (program ? singleObject ? summary || operationNames[0].description || t('tools.actions.' + singlePresentation!.action) : programLabel : commandDescription || t('tools.actions.' + action))
   const showSingleObject = Boolean(singleObject && !label.includes(singleObject))
@@ -293,7 +294,7 @@ function ToolStep({ call, running, cwd, sessionId, onOpenWorkspaceFile, onOpenBr
   const status = failed ? 'failed' : call.status === 'completed' ? 'completed' : active ? 'running' : 'unfinished'
 
   return (
-    <Collapsible open={open} onOpenChange={setOpen} className="execution-tool" data-active={active || undefined} data-program={program || undefined}>
+    <Collapsible open={open} onOpenChange={setOpen} className="execution-tool" data-active={active || undefined} data-program={program || undefined} data-viewport-expanded={open && !programAutoExpanded || undefined}>
       <span className="execution-marker" role="img" data-status={status} title={t('session.executionStatus.' + status)} aria-label={t('session.executionStatus.' + status)}>
         <HugeiconsIcon icon={failed ? Alert02Icon : operationIcon} size={18} strokeWidth={1.6} aria-hidden="true" />
       </span>
@@ -312,9 +313,9 @@ function ToolStep({ call, running, cwd, sessionId, onOpenWorkspaceFile, onOpenBr
         </CollapsibleTrigger>}
       </div> : <CollapsibleTrigger className="execution-tool-trigger" data-object={hasObjectSummary || undefined} disabled={!hasDetail && !hasChildren} title={[identity?.source, call.name, identity ? '' : program ? programFullSummary : fullSummary].filter(Boolean).join(' ')}>
         <span className="execution-tool-name">{identity ? t('session.executionTool') : label}</span>
-        {identity ? <ToolName name={identity.name} title={[identity.source, call.name].filter(Boolean).join(' ')} className="execution-tool-identity" /> : (program ? showSingleObject : !commandDescription && !workflowName && summary) && (
+        {identity ? <ToolName name={identity.name} title={[identity.source, call.name].filter(Boolean).join(' ')} className="execution-tool-identity" /> : (program ? showSingleObject : scriptName || !commandDescription && !workflowName && summary) && (
           <span className="execution-tool-summary" data-code={(program ? singlePresentation?.code : code) || undefined} title={program ? singlePresentation?.fullSummary : undefined}>
-            {program ? singleObject : isPath && summary === '.' ? t('tools.currentFolder') : summary}
+            {program ? singleObject : scriptName || (isPath && summary === '.' ? t('tools.currentFolder') : summary)}
           </span>
         )}
         {(hasDetail || hasChildren) && <HugeiconsIcon icon={ArrowRight01Icon} size={11} strokeWidth={1.6} className="execution-chevron" data-open={open || undefined} aria-hidden="true" />}

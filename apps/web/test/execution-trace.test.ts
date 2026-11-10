@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实消息分组、工具摘要，以及隔离 Hook 状态的 AssistantMessage。
- * [OUTPUT]: 验证纯思考与混合思考均使用 18px Y 形灯丝矢量灯泡、思考默认不展示内容、运行中与历史均可点击展开全文、工具活动可随时收起且更新不重开，工作流标题使用真实名称且缺失时回退通用标签，以及多操作批次按动作汇总真实对象且小结不能遮掉文件名、单操作直接显示对象、开启摘要时多操作批次默认收起，关闭摘要时简短标题且默认展开子操作，手动选择不随开关、历史或追加重置；执行箭头位于完整标题后，不展示冗余状态文字，执行过程总览与步骤标题均不显示操作次数角标；操作图标区分真实工具类型与批次子操作，失败保留警告；通用工具行按图标、工具调用、工具原名展示且不附参数；读取和写入行仅展示文件名且保留路径提示与原文件导航，单工具与单操作批次点击后只展示实际工具的完整调用记录，不附参数、结果或技术详情入口，ExecuteCode 批次不再提供额外详情，并保留完整调用记录和导航；有无导航回调均优先保留说明，文件与网址独立导航并保留来源和详情。
+ * [OUTPUT]: 验证纯思考与混合思考均使用 18px Y 形灯丝矢量灯泡、思考默认不展示内容、运行中与历史均可点击展开全文、工具活动可随时收起且更新不重开，工作流标题使用真实名称且缺失时回退通用标签，以及多操作批次优先展示收到的摘要，无摘要时按动作汇总真实对象，关闭摘要默认展开不撑高视口、单操作直接显示对象、开启摘要时多操作批次默认收起，关闭摘要时简短标题且默认展开子操作，手动选择不随开关、历史或追加重置；执行箭头位于完整标题后，不展示冗余状态文字，执行过程总览与步骤标题均不显示操作次数角标；操作图标区分真实工具类型与批次子操作，失败保留警告；通用工具行按图标、工具调用、工具原名展示且不附参数；读取和写入行仅展示文件名且保留路径提示与原文件导航，单工具与单操作批次点击后只展示实际工具的完整调用记录，不附参数、结果或技术详情入口，ExecuteCode 有子工具时不提供额外详情，无子工具时可展开实际脚本记录，并保留完整调用记录和导航；有无导航回调均优先保留说明，文件与网址独立导航并保留来源和详情。
  * [POS]: 会话执行过程的组件回归，压缩信息按原位置展示并保留释放量；不连接运行时或执行工具。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -139,7 +139,7 @@ test('tool paths stay workspace-relative and redact external host paths', () => 
   assert.equal(described.fullSummary, 'research.md')
 })
 
-test('批次标题汇总读取、写入、修改、搜索与命令对象，不被笼统小结替代', () => {
+test('批次无摘要时汇总真实对象，收到摘要后优先显示摘要且不重置展开', () => {
   for (const [calls, expected] of [
     [[['Read', { file_path: '/repo/src/a.ts' }], ['Read', { file_path: '/repo/src/b.ts' }]], 'tools.actions.read a.ts，b.ts'],
     [[['Edit', { file_path: '/repo/src/a.ts' }], ['Edit', { file_path: '/repo/src/b.ts' }]], 'tools.actions.edit a.ts，b.ts'],
@@ -150,7 +150,7 @@ test('批次标题汇总读取、写入、修改、搜索与命令对象，不�
   ] as const) {
     const f = fixture({ 'react-i18next': { useTranslation: () => ({ t: (key: string) => key === 'tools.targetSeparator' ? '，' : key }) } })
     const toolCalls = {
-      batch: { id: 'batch', name: 'ExecuteCode', title: 'ExecuteCode', status: 'in_progress', summary: '执行操作' },
+      batch: { id: 'batch', name: 'ExecuteCode', title: 'ExecuteCode', status: 'in_progress' },
       ...Object.fromEntries(calls.map(([name, input], index) => [String(index), { id: String(index), name, title: name, input, status: 'completed', parentToolCallId: 'batch' }])),
     }
     const tree = f.assistant({
@@ -173,7 +173,7 @@ test('批次标题汇总读取、写入、修改、搜索与命令对象，不�
     trace.props.toolCalls = { ...toolCalls, batch: { ...toolCalls.batch, summary: '迟到的小结' } }
     const updated = f.renderer(batch())()
     assert.equal(updated.props.open, true, '小结更新保留用户选择')
-    assert.equal(elements(updated).find(node => node.props.className === 'execution-tool-name').props.children, expected)
+    assert.equal(elements(updated).find(node => node.props.className === 'execution-tool-name').props.children, '迟到的小结')
     assert.equal(elements(updated).filter(node => node.type?.name === 'ToolStep').length, calls.length)
   }
 })
@@ -198,6 +198,7 @@ test('关闭摘要时多操作批次使用简短标题并默认展开，手动�
     const renderBatch = () => f.renderer(batch())()
     const opened = renderBatch()
     assert.equal(opened.props.open, true)
+    assert.equal(opened.props['data-viewport-expanded'], undefined, '默认展开批次不能撑高视口')
     assert.equal(elements(opened).find(node => node.props.className === 'execution-tool-name').props.children, 'tools.batchCall')
     const children = elements(opened).filter(node => node.type?.name === 'ToolStep')
     assert.equal(children.length, 2)
@@ -212,6 +213,8 @@ test('关闭摘要时多操作批次使用简短标题并默认展开，手动�
     assert.equal(renderBatch().props.open, false)
     settings.config.display.tool_use_summaries = true
     assert.equal(renderBatch().props.open, false)
+    const enabledLabel = elements(renderBatch()).find(node => node.props.className === 'execution-tool-name').props.children
+    assert.equal(enabledLabel, summary || 'tools.actions.read a.tstools.targetSeparatorc.ts / tools.actions.edit b.ts')
     settings.config.display.tool_use_summaries = false
     assert.equal(renderBatch().props.open, false, '开关切换保留手动收起')
     trace.props.running = false
@@ -219,6 +222,7 @@ test('关闭摘要时多操作批次使用简短标题并默认展开，手动�
     renderTrace().props.onOpenChange(true)
     assert.equal(renderBatch().props.open, false, '历史与外层重新展开同样保留选择')
     renderBatch().props.onOpenChange(true)
+    assert.equal(renderBatch().props['data-viewport-expanded'], true, '手动展开仍可为详情增加高度')
     assert.equal(elements(renderBatch()).filter(node => node.type?.name === 'ToolStep').length, 3)
   }
 })
@@ -315,11 +319,6 @@ test('tool expansion arrows follow the visible title without redundant status te
     const label = nodes.findIndex(node => ['execution-tool-name', 'execution-tool-identity'].includes(node.props.className))
     const arrow = nodes.findIndex(node => node.props.className === 'execution-chevron')
     assert.equal(nodes.some(node => node.props.className === 'execution-step-status'), false)
-    if (call.name === 'ExecuteCode') {
-      assert.equal(arrow, -1, '没有子工具的脚本不展示空展开箭头')
-      assert.equal(trigger.props.disabled, true)
-      continue
-    }
     assert.ok(label >= 0 && label < arrow, call.name)
     const summary = nodes.findIndex(node => node.props.className?.startsWith('execution-tool-summary'))
     if (summary >= 0) assert.ok(summary < arrow, '完整可见说明之后才是展开箭头')
@@ -392,7 +391,7 @@ test('operation rows omit status text and count badges for any batch size', () =
       assert.equal(nodes.some(node => node.props.className === 'execution-step-status'), false)
       assert.equal(nodes.some(node => node.props.className === 'execution-operation-count'), false, '步骤标题不展示操作次数角标')
       assert.equal(nodes.some(node => node.props.title === 'tools.operationCount'), false, '不残留数量提示')
-      assert.equal(nodes.some(node => node.props.className === 'execution-chevron'), count > 0, '只有可展开子工具的批次保留箭头')
+      assert.equal(nodes.some(node => node.props.className === 'execution-chevron'), true, '有子工具或自身脚本记录时均可展开')
       const marker = nodes.find(node => node.props.className === 'execution-marker')
       assert.equal(marker.props['data-status'], 'completed')
       assert.equal(marker.props.role, 'img')
@@ -601,6 +600,54 @@ test('program groups use real child descriptions, retain nested navigation and k
   assert.equal(renderTrace().props.open, false, '子步骤输出更新不重开外层过程')
 })
 
+test('真实脚本文件名在普通命令、单操作及多操作批次标题中可见', () => {
+  for (const mode of ['direct', 'single', 'multiple']) {
+    const f = fixture()
+    const command = { id: 'command', name: 'Bash', status: 'completed', input: { command: 'node scripts/build.mjs', description: '构建项目' }, ...(mode === 'direct' ? {} : { parentToolCallId: 'program' }) }
+    const toolCalls = {
+      command,
+      ...(mode === 'direct' ? {} : { program: { id: 'program', name: 'ExecuteCode', status: 'completed', summary: mode === 'multiple' ? undefined : '执行构建' } }),
+      ...(mode === 'multiple' ? { other: { id: 'other', name: 'Read', status: 'completed', parentToolCallId: 'program', input: { file_path: '/repo/config.json' } } } : {}),
+    }
+    const trace = elements(f.assistant({ parts: Object.keys(toolCalls).map(toolCallId => ({ type: 'tool_call', toolCallId })), toolCalls, running: true, streaming: true })).find(node => node.type?.name === 'ExecutionTrace')
+    const step = elements(f.renderer(trace)()).find(node => node.type?.name === 'ToolStep')
+    const rendered = f.renderer(step)()
+    const visible = elements(rendered).filter(node => ['execution-tool-name', 'execution-tool-summary'].includes(node.props.className)).map(node => node.props.children).join(' ')
+    assert.ok(visible.includes('build.mjs'), mode)
+    assert.equal(visible.includes('node scripts/'), false, '标题只展示文件名，不回显整条命令')
+    assert.equal(elements(rendered).some(node => node.props.className?.includes('execution-tool-link')), false, '脚本名不变成导航按钮')
+  }
+})
+
+test('standalone scripts expand their own record without inventing a script name', () => {
+  for (const data of [
+    { input: { code: 'text("检查结果")' }, status: 'in_progress' },
+    { input: 'text("检查结果")', output: '检查结果', status: 'completed' },
+    { output: '脚本执行失败', status: 'failed' },
+    { status: 'pending' },
+  ]) {
+    const f = fixture()
+    const call = { id: 'program', name: 'ExecuteCode', ...data }
+    const trace = elements(f.assistant({ parts: [{ type: 'tool_call', toolCallId: call.id }], toolCalls: { program: call }, running: true, streaming: true })).find(node => node.type?.name === 'ExecutionTrace')
+    const renderTrace = f.renderer(trace)
+    const step = () => elements(renderTrace()).find(node => node.type?.name === 'ToolStep')
+    const rendered = f.renderer(step())()
+    const trigger = elements(rendered).find(node => node.type === 'CollapsibleTrigger')
+    const hasRecord = 'input' in data || 'output' in data
+    assert.equal(trigger.props.disabled, !hasRecord)
+    assert.equal(elements(rendered).some(node => node.type === 'ToolDetails'), false)
+    if (!hasRecord) continue
+    rendered.props.onOpenChange(true)
+    const details = elements(f.renderer(step())()).filter(node => node.type === 'ToolDetails')
+    assert.equal(details.length, 1)
+    assert.equal(details[0].props.call, call)
+    assert.equal(details[0].props.recordOnly, true)
+    assert.equal(details[0].props.recordCall, undefined)
+    f.renderer(step())().props.onOpenChange(false)
+    assert.equal(elements(f.renderer(step())()).some(node => node.type === 'ToolDetails'), false)
+  }
+})
+
 test('a single write has one heading and expands directly to its original details', () => {
   const f = fixture()
   const toolCalls = {
@@ -633,7 +680,7 @@ test('a single write has one heading and expands directly to its original detail
   assert.equal(elements(f.renderer(parent())()).some(node => node.type === 'ToolDetails'), false, '批次只有子步骤，不附父调用技术详情')
 })
 
-test('standalone tools open only their complete record while scripts have no extra detail entry', () => {
+test('standalone tools and scripts open only their own complete record', () => {
   for (const name of ['Read', 'ExecuteCode']) {
     const f = fixture()
     const toolCalls = { read: { id: 'read', name, status: 'completed', input: name === 'Read' ? { file_path: '/repo/package.json' } : { code: 'fixture source' }, output: 'fixture output' } }
@@ -644,11 +691,6 @@ test('standalone tools open only their complete record while scripts have no ext
     const step = () => elements(renderTrace()).find(node => node.type?.name === 'ToolStep')
     const render = name === 'ExecuteCode' ? () => f.renderer(step())() : f.renderer(step())
     assert.equal(elements(render()).some(node => node.type === 'ToolDetails'), false)
-    if (name === 'ExecuteCode') {
-      assert.equal(elements(render()).find(node => node.type === 'CollapsibleTrigger').props.disabled, true)
-      assert.equal(elements(render()).some(node => node.props.className === 'execution-chevron'), false)
-      continue
-    }
     render().props.onOpenChange(true)
     const details = elements(render()).find(node => node.type === 'ToolDetails')
     assert.equal(details.props.call, toolCalls.read)

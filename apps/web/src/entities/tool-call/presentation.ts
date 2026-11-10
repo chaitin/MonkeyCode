@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 ToolCallView 与工具的原始输入、输出。
- * [OUTPUT]: 提供真实工具身份、单行参数摘要、路径展示（文件操作摘要仅留文件名）、按动作归类且保留真实对象的批次摘要、安全导航目标、工作流真实名称和结构化输出解析；代码模式程序仅展示收到的批次小结，不回显源码或旧标题，结果按 output/error 拆分。
+ * [OUTPUT]: 提供真实工具身份、实际执行脚本文件名、单行参数摘要、路径展示（文件操作摘要仅留文件名）、按动作归类且保留真实对象的批次摘要、安全导航目标、工作流真实名称和结构化输出解析；代码模式程序仅展示收到的批次小结，不回显源码或旧标题，结果按 output/error 拆分。
  * [POS]: 工具展示的纯转换层，不翻译或修改引擎原始数据。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -175,6 +175,32 @@ export function isWorkspacePath(path: string, cwd = ''): boolean {
   return target === base || target.startsWith(base + '/')
 }
 
+/** 只识别命令位置的脚本，不把 echo、读取文件、内联代码或参数中的文件名当成执行目标。 */
+function commandScriptName(command: string): string {
+  const tokens = command.match(/"(?:\\.|[^"\\])*"|'[^']*'|&&|\|\||[;|\n]|[^\s;&|]+/g) ?? []
+  const names: string[] = []
+  let start = true
+  for (let index = 0; index < tokens.length; index++) {
+    const token = tokens[index]
+    if (/^(?:&&|\|\||[;|\n])$/.test(token)) { start = true; continue }
+    if (!start) continue
+    start = false
+    const unquote = (value: string) => /^(['"]).*\1$/.test(value) ? value.slice(1, -1) : value
+    const executable = unquote(token).split(/[\\/]/).at(-1) ?? ''
+    let candidate = unquote(token)
+    if (/^(?:node(?:js)?|python(?:\d+(?:\.\d+)*)?|bash|sh|zsh|pwsh|powershell|bun|deno)(?:\.exe)?$/i.test(executable)) {
+      let next = index + 1
+      while (/^(?:--no-warnings|--test|--experimental-strip-types|-u|-B|-NoProfile|-NonInteractive|-File)$/i.test(tokens[next] ?? '')) next++
+      if (/^(?:bun|deno)$/i.test(executable) && tokens[next] === 'run') next++
+      candidate = unquote(tokens[next] ?? '')
+    }
+    if (!candidate || /^-/.test(candidate) || /[$`*?<>\r\n]/.test(candidate) || !/\.(?:[cm]?js|tsx?|py|sh|bash|zsh|ps1|cmd|bat)$/i.test(candidate)) continue
+    const name = candidate.split(/[\\/]/).at(-1)!
+    if (!names.includes(name)) names.push(name)
+  }
+  return names.join(', ')
+}
+
 export function describeTool(call: Pick<ToolCallView, 'name' | 'kind' | 'title' | 'input' | 'summary' | 'output'>, cwd = '', labels?: ReadonlyMap<string, string>) {
   const input = inputRecord(call.input)
   const name = call.name ?? ''
@@ -182,6 +208,7 @@ export function describeTool(call: Pick<ToolCallView, 'name' | 'kind' | 'title' 
   // 后台运行的命令和子代理在这里只是启动，结果另行经任务通知送达，标签要能和前台调用区分
   const action = input.run_in_background === true && (base === 'command' || base === 'agent') ? base + 'Background' : base
   let summary = ''
+  const scriptName = base === 'command' ? commandScriptName(inputText(input, 'command')) : ''
   let code = false
   let path = false
   let patchPaths: string[] = []
@@ -252,7 +279,7 @@ export function describeTool(call: Pick<ToolCallView, 'name' | 'kind' | 'title' 
   }
   const filenameOnly = base === 'read' || base === 'write' || base === 'edit' || base === 'editNotebook'
   const fullSummary = patchPaths.length ? patchPaths.join(', ') : filenameOnly && target?.kind === 'file' ? target.path : path ? displayPath(summary, cwd) : summary
-  return { action, summary: patchPaths.length ? summary : filenameOnly ? fullSummary.split(/[\\/]/).filter(Boolean).at(-1) ?? fullSummary : fullSummary, fullSummary, code, isPath: path, ...(target ? { target } : {}) }
+  return { ...(scriptName ? { scriptName } : {}), action, summary: patchPaths.length ? summary : filenameOnly ? fullSummary.split(/[\\/]/).filter(Boolean).at(-1) ?? fullSummary : fullSummary, fullSummary, code, isPath: path, ...(target ? { target } : {}) }
 }
 
 /** 批次标题只汇总真实子操作；未知工具沿用工具名，不把任意参数或父程序当作对象。 */
@@ -262,7 +289,8 @@ export function describeToolBatch(calls: readonly ToolCallView[], cwd = '', labe
     const described = describeTool(call, cwd, labels)
     const description = described.action === 'command' || described.action === 'commandBackground'
       ? inputText(inputRecord(call.input), 'description').trim() : ''
-    const item = { summary: description || described.summary, fullSummary: description || described.fullSummary }
+    const commandLabel = described.scriptName ? [description, described.scriptName].filter(Boolean).join(' ') : ''
+    const item = { summary: commandLabel || description || described.summary, fullSummary: commandLabel || description || described.fullSummary }
     const objects = groups.get(described.action) ?? []
     if (item.summary && !objects.some(object => object.fullSummary === item.fullSummary)) objects.push(item)
     groups.set(described.action, objects)

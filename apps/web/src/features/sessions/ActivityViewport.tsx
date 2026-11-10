@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实活动内容与执行状态。
- * [OUTPUT]: 活动中默认限高 208px 并跟随；点开工具后窗口高度为限高加上展开内容，调用记录仍跟在工具后面；刚点开时也不把滚动条拉回底部。光标在记录上滚动时，动的是执行过程滚动条；这条已经到头才继续滚对话。收起后回到限高跟随。历史展开不限高。
+ * [OUTPUT]: 活动中默认限高 208px 并跟随，关闭摘要导致的批次默认展开仍保持限高与跟随；点开工具后窗口高度为限高加上展开内容，调用记录仍跟在工具后面；刚点开时也不把滚动条拉回底部。光标在记录上滚动时，动的是执行过程滚动条；这条已经到头才继续滚对话。收起后回到限高跟随。历史展开不限高。
  * [POS]: AssistantMessage 的活动流容器，复用消息流已有的滚动实现。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,9 +10,8 @@ import { useStickToBottom } from 'use-stick-to-bottom'
 const LIMIT = 208
 
 function openTools(root: HTMLElement) {
-  return [...root.querySelectorAll<HTMLElement>('.execution-tool')].filter(tool =>
-    tool.querySelector(':scope > [data-slot="collapsible-trigger"][aria-expanded="true"]')
-    && !tool.parentElement?.closest('.execution-tool'),
+  return [...root.querySelectorAll<HTMLElement>('.execution-tool[data-viewport-expanded]')].filter(tool =>
+    !tool.parentElement?.closest('.execution-tool[data-viewport-expanded]'),
   )
 }
 
