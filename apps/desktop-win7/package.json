@@ -18,6 +18,7 @@
     "smoke:runtime": "node scripts/ensure-electron.mjs && node scripts/runtime-ipc-smoke.mjs",
     "smoke:platform": "node scripts/ensure-electron.mjs && node scripts/platform-smoke.mjs",
     "smoke:css": "node scripts/css-smoke.mjs",
+    "smoke:activity": "node scripts/activity-smoke.mjs",
     "smoke:layout": "node scripts/layout-smoke.mjs",
     "smoke:installer": "node scripts/installer-smoke.mjs"
   },

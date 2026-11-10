@@ -1,6 +1,6 @@
 /*
- * [INPUT]: 依赖全局设计变量；蓝色取页头"执行中"状态点同一个色值。
- * [OUTPUT]: 提供 running-node（正在进行的那一项）、activity-glyph（14px 细点九宫格）与 activity-shine（文字扫光）三种运行指示。
+ * [INPUT]: 依赖全局设计变量与系统动效偏好；蓝色取页头"执行中"状态点同一个色值。
+ * [OUTPUT]: 提供 running-node（正在进行的那一项）、activity-glyph（14px 细点九宫格）与 activity-shine（文字扫光）；减少动效时保留九宫格运行反馈，文字静止。
  * [POS]: 会话界面的运行指示约定：执行过程里正在跑的那一步用静态节点标出；运行中在动的是回复末尾的活动行（九宫格绕圈 + 扫光动词），
  *        没有活动行的状态（后台任务、创建会话等）由输入框上方的状态行扫光。转圈（Spinner）只留给真正在等加载的地方。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -63,11 +63,10 @@
   to { background-position: -120% 0; }
 }
 
+/* -- 减少动效 ---------------------------------------------------------------
+   Windows 关闭系统动画也会进入此分支。只关闭装饰性文字扫光，
+   九宫格仍逐点绕亮以表明任务在运行；等用户时由 message-metadata.css 停止。 */
 @media (prefers-reduced-motion: reduce) {
-  .activity-glyph > i {
-    animation: none;
-    opacity: 0.55;
-  }
   .activity-shine {
     animation: none;
     background: none;

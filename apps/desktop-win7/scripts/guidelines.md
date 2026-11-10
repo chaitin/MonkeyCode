@@ -11,6 +11,7 @@
 - `installer-probe.test.mjs`：各平台静态核对安装器在合并输出里找探针打印的同一个就绪标记、探针先关进度再调用命令；Windows 上用全新的模块分析缓存验证 PowerShell 探针的版本、架构、退出码，且 stderr 没有 CLIXML。
 
 - `css-smoke.mjs`：在真实 Electron 44/22 比较主题、强调色、普通深色子树与 Markdown 的混色像素。
+- `activity-smoke.mjs`：读取兼容版构建 CSS，在 Electron 22 / Chromium 108 中切换普通与减少动效偏好。覆盖默认与软件绘制，采样明暗主题下的运行、等待模型和等待用户状态；运行时每个外圈圆点均有明显高亮，连续截图核对实际像素变化，中心与等用户状态静止，文字扫光按偏好停止；往返切换偏好仍保留逐点绕亮。
 - `layout-smoke.mjs`：在三种缩放下验证网格、图片边框与 Textarea 增高；测试窗口后台继续推进动画帧并保存截图。
 
 - `compat-smoke.mjs`：真实 Electron 22 加载当前 MCP SDK，验证工具往返与 Node 16 兼容接口。
