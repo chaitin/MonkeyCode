@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 助手消息分片、工具调用投影、来源会话和文件、浏览器打开回调。
+ * [INPUT]: 助手消息分片、工具调用投影、来源会话和文件、浏览器打开回调与页面传入的摘要开关。
  * [OUTPUT]: 带已验证文件引用及搜索文字定位标记的正文与实时活动流；本地化卡片标题提供独立搜索定位标记；工具搜索只展开目标执行段、父批次和卡片，匹配父脚本时可查看其自身记录；思考用 18px Y 形灯丝矢量灯泡标记，与执行步骤同级展示，操作图标占用原标记位置并表示状态，总览与步骤的展开箭头均紧跟标题且悬浮或键盘聚焦才显示，执行过程总览与步骤标题均不显示操作次数角标；通用工具行按图标、工具调用、工具原名展示，参数只留在详情；工具动作与对象以空格分隔，不插入分隔点；工作流步骤显示动作与真实工作流名称，缺失时保留通用标签；多操作批次按真实动作汇总文件名、搜索词或命令说明，同类对象去重且悬停保留安全路径，开启摘要时优先展示真实批次小结，无小结才汇总操作对象；单操作批次用操作说明展示，点击单个工具只展示该工具的完整调用记录，不合并父脚本，不再展示“查看技术详情”；ExecuteCode 有子工具时只展示子工具列表，没有子工具时可展开自身完整调用记录，操作说明不打开文件或网页，只有文件名和网址可以打开预览；优先展示操作说明并在剩余空间露出对象，执行脚本的命令同时展示实际脚本文件名，读取和写入文件仅显示文件名且悬停保留路径，开启摘要时多操作批次默认收起；关闭摘要时只显示“批次调用”并默认展开子操作，手动选择不随追加或开关变化重置，单操作仍不自动展开正文。生成图片跟在对应生成步骤后并横排，一排放不下时滚轮翻看，不集中接到回复末尾。
  * [POS]: 会话消息展示；压缩完成以简短信息行展示，活动与历史均可手动收起，用户选择不随流式更新重置，整轮阶段与耗时仍由回复末尾活动行提供。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -20,7 +20,6 @@ import { ToolSearchContext, useToolSearchOpen } from '@/entities/tool-call/ToolS
 import { ToolDetails } from '@/entities/tool-call/ToolDetails'
 import { ToolName } from '@/entities/tool-call/ToolName'
 import type { ViewToolCall } from './store'
-import { useSettings } from '@/features/settings/store'
 import { groupAssistantParts, type ProcessBlock } from './message-blocks'
 import { CompactionNotice } from './CompactionNotice'
 import { ErrorNotice } from './ErrorNotice'
@@ -68,6 +67,7 @@ export const AssistantMessage = memo(function AssistantMessage({
   onOpenWorkspaceFile,
   onOpenBrowser,
   inlineGeneratedImages = true,
+  summariesEnabled = true,
 }: {
   sessionId?: string
   parts: MessagePart[]
@@ -80,6 +80,7 @@ export const AssistantMessage = memo(function AssistantMessage({
   onOpenBrowser?: (url: string) => void
   /** 设计任务的图落在画布上，不再在对话里重复贴一张。 */
   inlineGeneratedImages?: boolean
+  summariesEnabled?: boolean
 }) {
   const fileReferences = useMessageFiles(sessionId, cwd, files, running, onOpenWorkspaceFile)
   const copy = useGenerationCopy()
@@ -118,6 +119,7 @@ export const AssistantMessage = memo(function AssistantMessage({
             sessionId={sessionId}
             onOpenWorkspaceFile={onOpenWorkspaceFile}
             onOpenBrowser={onOpenBrowser}
+            summariesEnabled={summariesEnabled}
           />,
           pictures.length ? <GeneratedImageRow key={`${block.index}-images`} label={copy('row', 'imageGeneration.row')}>{pictures.map(call => <GeneratedImage key={call.id} sessionId={sessionId!} call={call} />)}</GeneratedImageRow> : null,
         ]
@@ -147,6 +149,7 @@ function ExecutionTrace({
   running,
   current,
   lastPartIndex,
+  summariesEnabled,
   cwd,
   sessionId,
   onOpenWorkspaceFile,
@@ -157,13 +160,13 @@ function ExecutionTrace({
   running: boolean
   current: boolean
   lastPartIndex: number
+  summariesEnabled: boolean
   cwd: string
   sessionId?: string
   onOpenWorkspaceFile?: OpenWorkspaceFile
   onOpenBrowser?: (url: string) => void
 }) {
   const { t } = useTranslation()
-  const summariesEnabled = useSettings(state => state.config?.display.tool_use_summaries ?? true)
   const executing = running && current
   // 思考长出工具时保留同一个组件；后续工具追加复用视口，避免滚动位置重置。
   const pureThought = block.steps.every(({ part }) => part.type === 'thought')

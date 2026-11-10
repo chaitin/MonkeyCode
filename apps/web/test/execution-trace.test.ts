@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 真实消息分组、工具摘要，以及隔离 Hook 状态的 AssistantMessage。
+ * [INPUT]: 真实消息分组、工具摘要、搜索上下文与隔离 Hook 状态的 AssistantMessage。
  * [OUTPUT]: 验证纯思考与混合思考均使用 18px Y 形灯丝矢量灯泡、思考默认不展示内容、运行中与历史均可点击展开全文、工具活动可随时收起且更新不重开，工作流标题使用真实名称且缺失时回退通用标签，以及多操作批次优先展示收到的摘要，无摘要时按动作汇总真实对象，关闭摘要默认展开不撑高视口、单操作直接显示对象、开启摘要时多操作批次默认收起，关闭摘要时简短标题且默认展开子操作，手动选择不随开关、历史或追加重置；执行箭头位于完整标题后，不展示冗余状态文字，执行过程总览与步骤标题均不显示操作次数角标；操作图标区分真实工具类型与批次子操作，失败保留警告；通用工具行按图标、工具调用、工具原名展示且不附参数；读取和写入行仅展示文件名且保留路径提示与原文件导航，单工具与单操作批次点击后只展示实际工具的完整调用记录，不附参数、结果或技术详情入口，ExecuteCode 有子工具时不提供额外详情，无子工具时可展开实际脚本记录，并保留完整调用记录和导航；有无导航回调均优先保留说明，文件与网址独立导航并保留来源和详情。
  * [POS]: 会话执行过程的组件回归，压缩信息按原位置展示并保留释放量；不连接运行时或执行工具。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -21,6 +21,9 @@ const ts = require('typescript')
 const code = ts.transpileModule(readFileSync(new URL('../src/features/sessions/AssistantMessage.tsx', import.meta.url), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
 }).outputText
+const searchCode = ts.transpileModule(readFileSync(new URL('../src/entities/tool-call/ToolSearchContext.ts', import.meta.url), 'utf8'), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+}).outputText
 
 function fixture(extra: Record<string, unknown> = {}) {
   let cells: unknown[] = []
@@ -29,6 +32,8 @@ function fixture(extra: Record<string, unknown> = {}) {
   const dependencies: Record<string, unknown> = {
     react: {
       memo: (component: unknown) => component,
+      createContext: (value: unknown) => ({ value }),
+      useContext: (context: { value: unknown }) => context.value,
       useMemo: (compute: () => unknown) => compute(),
       useEffect: (effect: () => void, deps: unknown[]) => {
         const values = cells,
@@ -76,22 +81,21 @@ function fixture(extra: Record<string, unknown> = {}) {
     '@/entities/image-preview/AttachmentImage': { AttachmentImage: 'AttachmentImage' },
     '@/entities/tool-call/presentation': presentation,
     '@/entities/tool-call/server-labels': { useServerLabels: () => new Map() },
-    '@/features/settings/store': { useSettings: (select: (state: { config: null }) => unknown) => select({ config: null }) },
     '@/entities/tool-call/ToolDetails': { ToolDetails: 'ToolDetails' },
     '@/entities/tool-call/ToolName': { ToolName: 'ToolName' },
     './execution-trace.css': {},
     ...extra,
   }
+  const load = (name: string) => {
+    if (name === '@monkeyai/protocol') return protocol
+    if (!(name in dependencies)) throw new Error('Unexpected dependency: ' + name)
+    return dependencies[name]
+  }
+  const search = { exports: {} as Record<string, unknown> }
+  new Function('require', 'exports', 'module', searchCode)(load, search.exports, search)
+  dependencies['@/entities/tool-call/ToolSearchContext'] = search.exports
   const module = { exports: {} as any }
-  new Function('require', 'exports', 'module', code)(
-    (name: string) => {
-      if (name === '@monkeyai/protocol') return protocol
-      if (!(name in dependencies)) throw new Error('Unexpected dependency: ' + name)
-      return dependencies[name]
-    },
-    module.exports,
-    module,
-  )
+  new Function('require', 'exports', 'module', code)(load, module.exports, module)
   return {
     assistant: module.exports.AssistantMessage,
     renderer: (component: any) => {
@@ -180,8 +184,7 @@ test('批次无摘要时汇总真实对象，收到摘要后优先显示摘要�
 
 test('关闭摘要时多操作批次使用简短标题并默认展开，手动收起后追加和切换开关不重开', () => {
   for (const summary of [undefined, '已有的批次小结']) {
-    const settings = { config: { display: { tool_use_summaries: false, tool_summaries: true } } }
-    const f = fixture({ '@/features/settings/store': { useSettings: (select: (state: typeof settings) => unknown) => select(settings) } })
+    const f = fixture()
     const toolCalls = {
       batch: { id: 'batch', name: 'ExecuteCode', status: 'in_progress', summary },
       first: { id: 'first', name: 'Read', title: 'Read', status: 'completed', parentToolCallId: 'batch', input: { file_path: '/repo/a.ts' }, output: '文件正文不应自动展开' },
@@ -193,6 +196,7 @@ test('关闭摘要时多操作批次使用简短标题并默认展开，手动�
     })
     const traceElement = elements(tree).find(node => node.type?.name === 'ExecutionTrace')
     const trace = { ...traceElement, props: { ...traceElement.props } }
+    trace.props.summariesEnabled = false
     const renderTrace = f.renderer(trace)
     const batch = () => elements(renderTrace()).find(node => node.type?.name === 'ToolStep')
     const renderBatch = () => f.renderer(batch())()
@@ -211,11 +215,11 @@ test('关闭摘要时多操作批次使用简短标题并默认展开，手动�
     trace.props.block.steps.push({ index: 3, part: { type: 'tool_call', toolCallId: 'third' } })
     trace.props.toolCalls = { ...toolCalls, third: { ...toolCalls.first, id: 'third', input: { file_path: '/repo/c.ts' } } }
     assert.equal(renderBatch().props.open, false)
-    settings.config.display.tool_use_summaries = true
+    trace.props.summariesEnabled = true
     assert.equal(renderBatch().props.open, false)
     const enabledLabel = elements(renderBatch()).find(node => node.props.className === 'execution-tool-name').props.children
     assert.equal(enabledLabel, summary || 'tools.actions.read a.tstools.targetSeparatorc.ts / tools.actions.edit b.ts')
-    settings.config.display.tool_use_summaries = false
+    trace.props.summariesEnabled = false
     assert.equal(renderBatch().props.open, false, '开关切换保留手动收起')
     trace.props.running = false
     trace.props.current = false
@@ -228,8 +232,7 @@ test('关闭摘要时多操作批次使用简短标题并默认展开，手动�
 })
 
 test('关闭摘要不自动打开单操作正文，新增第二项后才默认展开批次', () => {
-  const settings = { config: { display: { tool_use_summaries: false } } }
-  const f = fixture({ '@/features/settings/store': { useSettings: (select: (state: typeof settings) => unknown) => select(settings) } })
+  const f = fixture()
   const toolCalls = {
     batch: { id: 'batch', name: 'ExecuteCode', status: 'in_progress' },
     child: { id: 'child', name: 'Read', status: 'completed', parentToolCallId: 'batch', input: { file_path: '/repo/a.ts' } },
@@ -237,6 +240,7 @@ test('关闭摘要不自动打开单操作正文，新增第二项后才默认�
   const tree = f.assistant({ toolCalls, running: true, streaming: true, parts: Object.keys(toolCalls).map(toolCallId => ({ type: 'tool_call', toolCallId })) })
   const traceElement = elements(tree).find(node => node.type?.name === 'ExecutionTrace')
   const trace = { ...traceElement, props: { ...traceElement.props } }
+  trace.props.summariesEnabled = false
   const renderTrace = f.renderer(trace)
   const renderBatch = () => f.renderer(elements(renderTrace()).find(node => node.type?.name === 'ToolStep'))()
   assert.equal(renderBatch().props.open, false)
@@ -244,9 +248,9 @@ test('关闭摘要不自动打开单操作正文，新增第二项后才默认�
   trace.props.block.steps.push({ index: 2, part: { type: 'tool_call', toolCallId: 'second' } })
   trace.props.toolCalls = { ...toolCalls, second: { ...toolCalls.child, id: 'second', input: { file_path: '/repo/b.ts' } } }
   assert.equal(renderBatch().props.open, true)
-  settings.config.display.tool_use_summaries = true
+  trace.props.summariesEnabled = true
   assert.equal(renderBatch().props.open, false, '未手动选择时默认值跟随摘要开关')
-  settings.config.display.tool_use_summaries = false
+  trace.props.summariesEnabled = false
   assert.equal(renderBatch().props.open, true)
 })
 

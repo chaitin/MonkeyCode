@@ -1766,7 +1766,11 @@
       "result": {
         "cwd": "<root>/workspace",
         "model": "model",
-        "supportsImages": false
+        "supportsImages": false,
+        "branch": null,
+        "git": false,
+        "isDefaultWorkspace": false,
+        "projectId": ""
       }
     }
   ],
