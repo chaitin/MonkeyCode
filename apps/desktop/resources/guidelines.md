@@ -6,7 +6,8 @@
 
 - `icon-mac.png`：1024px macOS 图标源图；透明画布内居中放置品牌图，electron-builder 转换为 ICNS。
 - `icon-mac-smile.png`：1024px 备选 macOS 图标源图；当前打包配置未引用。
-- `icon.png`：1024px Windows、Linux 图标源图；同时复制到 Resources 供 Linux 窗口读取。
+- `icon.png`：1024px Windows 图标源图；同时复制到 Resources 供 Linux 窗口读取。
+- `icon-linux.png`：256px Linux 安装包（deb、AppImage）图标源图；electron-builder 只切不超过源图的档位，所以 hicolor 最高 256，不产出 512/1024。
 
 子模块：
 

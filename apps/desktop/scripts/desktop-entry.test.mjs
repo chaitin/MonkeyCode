@@ -147,11 +147,13 @@ test('安装写入入口与各档图标，并刷新桌面与图标缓存', async
   assert.equal(status.installed, true)
   assert.equal(status.path, f.entry)
   assert.equal(readFileSync(f.entry, 'utf8'), f.api.desktopEntryContents(appImage))
-  for (const size of [16, 32, 64, 256, 1024]) {
+  for (const size of [16, 32, 64, 256]) {
     assert.equal(existsSync(f.icon(size)), true, `缺 ${size} 档图标`)
     assert.equal(readFileSync(f.icon(size), 'utf8'), `png-${size}`)
   }
   assert.deepEqual(f.commands.map(([command]) => command), ['update-desktop-database', 'gtk-update-icon-cache'])
+  assert.equal(existsSync(f.icon(512)), false, '512 档已去掉')
+  assert.equal(existsSync(f.icon(1024)), false, '1024 档已去掉')
 })
 
 test('源图缺失时仍写入口，只记一条告警；不适用平台拒绝安装', async () => {

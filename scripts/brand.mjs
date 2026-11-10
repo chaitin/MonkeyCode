@@ -29,7 +29,10 @@ const DEFAULT_SOURCE = join(ROOT, 'packages/ui/src/assets/brand/logo-1024.png')
 const TARGETS = [
   { file: 'packages/ui/src/assets/brand/logo-1024.png', kind: 'tile', size: 1024, note: '品牌原图' },
   { file: 'packages/ui/src/assets/logo.png', kind: 'tile', size: 512, note: '界面 logo' },
-  { file: 'apps/desktop/resources/icon.png', kind: 'tile', size: 1024, note: 'Windows / Linux 应用图标' },
+  { file: 'apps/desktop/resources/icon.png', kind: 'tile', size: 1024, note: 'Windows 应用图标 / Linux 窗口图标' },
+  // Linux 安装包的图标集由 electron-builder 从源图按档位切出，最高一档等于源图尺寸；
+  // 用 256 的源图，deb 与 AppImage 的 hicolor 就只到 256。
+  { file: 'apps/desktop/resources/icon-linux.png', kind: 'tile', size: 256, note: 'Linux 打包图标源图（hicolor 最高 256 档）' },
   { file: 'apps/desktop/resources/icon-mac.png', kind: 'mac', canvas: 1024, content: 824, note: 'macOS 应用图标' },
   { file: 'apps/desktop/resources/tray/tray.png', kind: 'tile', size: 18, note: '托盘 1x' },
   { file: 'apps/desktop/resources/tray/tray@2x.png', kind: 'tile', size: 36, note: '托盘 2x' },
