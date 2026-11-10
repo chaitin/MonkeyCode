@@ -160,7 +160,9 @@ nsis:
   shortcutName: $(monkeyaiName)
   uninstallDisplayName: $(monkeyaiName) ${version}
 linux:
-  icon: resources/icon.png
+  # 源图给 256：electron-builder 按 "不超源图尺寸" 的档位集出图，deb 与 AppImage 共用这一份，
+  # 所以 hicolor 最高只到 256 档，不产出 512/1024。窗口图标仍用随包的 1024 icon.png。
+  icon: resources/icon-linux.png
   files:
     - *app_output
     - '!node_modules/@img/sharp-!(linux-${arch}|libvips-linux-${arch})/**/*'

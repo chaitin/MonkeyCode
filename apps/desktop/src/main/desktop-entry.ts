@@ -35,8 +35,9 @@ const NAME_ZH = 'Name[zh]=百智办公'
 const LOCALIZED_KEY = 'linuxDesktopEntryLocalized'
 // .desktop 的 Comment 是应用菜单里的副标题，按 XDG 规范给 zh_CN 一份本地化文本
 const COMMENT = { en: 'MonkeyAI - Enterprise AI Workbench', zh: '百智办公 · 企业 AI 办公工作台' }
-// hicolor 的尺寸档位；源图是 1024 的 icon.png，按档位缩放，避免 16px 时拿大图硬缩
-const ICON_SIZES = [16, 24, 32, 48, 64, 128, 256, 512, 1024] as const
+// hicolor 的尺寸档位；源图是 1024 的 icon.png，按档位缩放，避免 16px 时拿大图硬缩。
+// 最高 256 档与打包产物一致（electron-builder.yml 的 linux.icon 用 256 源图）。
+const ICON_SIZES = [16, 24, 32, 48, 64, 128, 256] as const
 
 /** Wayland 会话：X11 下合成器直接读窗口属性里的图标，不需要 .desktop */
 export function isWaylandSession(env: NodeJS.ProcessEnv): boolean {

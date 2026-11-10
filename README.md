@@ -200,7 +200,8 @@ logo 是一个自带黑色圆角底的方块，浅色和深色界面通用，只
 
 - `packages/ui/src/assets/logo.png`：512，圆角外透明，界面用。
 - `packages/ui/src/assets/brand/logo-1024.png`：1024 原图（从源图裁出方块并做透明圆角）。
-- `apps/desktop/resources/icon.png`：Windows / Linux 应用图标，1024 整幅。
+- `apps/desktop/resources/icon.png`：Windows 应用图标和 Linux 窗口图标，1024 整幅。
+- `apps/desktop/resources/icon-linux.png`：Linux 安装包（deb / AppImage）的图标源图，256；electron-builder 按不超源图的档位切图，hicolor 最高 256 档。
 - `apps/desktop/resources/icon-mac.png`：macOS 应用图标，1024 画布、824 内容居中、四周透明。
 - `apps/desktop/resources/tray/tray.png` 与 `tray@2x.png`：托盘图标，18 与 36，彩色，三平台共用，不走 macOS template 反色。打包时经 extraResources 复制到 Resources/。
 
