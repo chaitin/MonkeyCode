@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖共享文件图标、滚动监听、目录树节点、分页状态与调用方的选择、范围、搜索和展开状态。
+ * [INPUT]: 依赖共享按钮、组合搜索框、文件图标、滚动监听、目录树节点、分页状态与调用方的选择、范围、搜索和展开状态。
  * [OUTPUT]: 展示可键盘导航的目录树、文件类型图标、范围说明与分页重试；工作区目录入口不依赖文件数量，滚动条空闲时隐藏，图片拖动保留来源会话。
  * [POS]: FilesWorkspace 的左栏；不读取文件正文，不用目录切换替换右侧预览。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -9,6 +9,7 @@ import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { ArrowDown01Icon, ArrowRight01Icon, Folder01Icon, FolderOpenIcon, RefreshIcon, Search01Icon } from '@hugeicons/core-free-icons'
 import { Button } from '@monkeyai/ui/components/button'
+import { InputGroup, InputGroupAddon, InputGroupInput } from '@monkeyai/ui/components/input-group'
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components/tooltip'
@@ -102,7 +103,10 @@ export function FilesPane({ nodes, outsideNodes = [], directories, fileScope, gi
       </Tooltip>}
       <Button variant="ghost" size="icon-xs" aria-label={t('workspace.fileTree.refresh')} disabled={loading} onClick={onRefresh}><HugeiconsIcon icon={RefreshIcon} size={14} /></Button>
     </div>
-    <label className="files-tree-search"><HugeiconsIcon icon={Search01Icon} size={14} /><input type="search" value={query} onChange={event => onQuery(event.target.value)} aria-label={t('workspace.fileTree.search')} placeholder={t('workspace.fileTree.search')} /></label>
+    <InputGroup data-search-field className="files-tree-search">
+      <InputGroupAddon><HugeiconsIcon icon={Search01Icon} size={14} /></InputGroupAddon>
+      <InputGroupInput type="search" className="h-full text-xs" value={query} onChange={event => onQuery(event.target.value)} aria-label={t('workspace.fileTree.search')} placeholder={t('workspace.fileTree.search')} />
+    </InputGroup>
     {fileScope !== 'all' && <div className="files-tree-filter"><span>{t('workspace.fileTree.filtered')}</span><Button variant="ghost" size="xs" onClick={() => { onQuery(''); onScope('all') }}>{t('workspace.fileTree.viewAll')}</Button></div>}
     <div ref={scroller} className="files-tree-scroll auto-hide-scrollbar" aria-busy={loading}>
       {error && <div className="workspace-pane-notice" role="alert"><span>{t('workspace.files.loadError')}</span><Button variant="ghost" size="xs" onClick={onRefresh}>{t('session.retry')}</Button></div>}

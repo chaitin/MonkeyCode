@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 FilesWorkspace 和 FilesPane 的结构、共享主题变量；目录分割线复用 app/styles.css 的 --workspace-divider。
  * [OUTPUT]: 固定左上目录开关、可收起和调宽的目录树；滚动条空闲时透明且保留占位，路径提示支持长路径换行；窄面板目录覆盖正文，拖动边界不新增沟槽。
- * [POS]: 文件工具内部布局，不随专家类型变化；不覆盖工作台外层几何。
+ * [POS]: 文件工具内部布局，不随专家类型变化；搜索外观由共享 InputGroup 与主题定义，本文件只约束其布局，不覆盖工作台外层几何。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 .files-workspace { position: relative; display: flex; flex: 1; min-height: 0; min-width: 0; height: 100%; overflow: hidden; }
@@ -17,9 +17,7 @@
 .files-tree-header { display: flex; align-items: center; gap: 2px; min-height: 48px; padding: 0 10px 0 44px; }
 .files-tree-scope { flex: 1; min-width: 0; justify-content: space-between; }
 .files-tree-scope > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.files-tree-search { display: flex; align-items: center; gap: 6px; margin: 0 10px 8px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; color: var(--muted-foreground); }
-.files-tree-search input { width: 100%; min-width: 0; border: 0; outline: 0; font-size: var(--text-xs); background: transparent; color: var(--foreground); }
-.files-tree-search:focus-within { outline: 2px solid var(--ring); outline-offset: 1px; }
+.files-tree-search { flex-shrink: 0; width: auto; height: var(--control-height-compact); margin: 0 12px 10px; }
 .files-tree-scroll { flex: 1; min-height: 0; overflow: auto; margin-right: 4px; padding: 0 6px 10px; }
 .files-tree-scroll ul { list-style: none; margin: 0; padding: 0; }
 .files-tree-row { width: 100%; height: 32px; gap: 5px; justify-content: flex-start; padding-right: 7px; border-radius: 6px; font-size: var(--text-xs); }
@@ -53,8 +51,6 @@
 .files-tree-toggle:hover { background: var(--accent); }
 .files-tree-header { padding-right: 12px; }
 .files-tree-scope { font-weight: var(--weight-medium); }
-.files-tree-search { margin: 0 12px 10px; border-color: transparent; background: color-mix(in oklab, var(--foreground) 3%, transparent); border-radius: 7px; padding-block: 5px; }
-.files-tree-search:focus-within { background: var(--background); }
 .files-tree-row { height: 30px; border-radius: 5px; }
 .files-tree-row > svg { color: var(--muted-foreground); }
 .files-tree-row[aria-selected="true"] { background: color-mix(in oklab, var(--foreground) 7%, transparent); }

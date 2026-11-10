@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 Base UI 的按钮交互、CVA 变体与共享类名合并。
+ * [OUTPUT]: 导出 Button 与 buttonVariants；data-variant 向主题暴露按钮类型。
+ * [POS]: 共享按钮基元；页面选择变体，主题据此保留主次和轻量操作的视觉语义。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { Button as ButtonPrimitive } from "@base-ui/react/button"
 import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "cn"
@@ -48,6 +54,7 @@ function Button({
   return (
     <ButtonPrimitive
       data-slot="button"
+      data-variant={variant}
       className={cn(buttonVariants({ variant, size, className }))}
       {...props}
     />

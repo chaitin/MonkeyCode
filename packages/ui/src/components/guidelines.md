@@ -12,7 +12,7 @@
 - `alert.tsx`：警示内容。
 - `avatar.tsx`：头像与缺省内容。
 - `badge.tsx`：标记。
-- `button.tsx`：按钮变体。
+- `button.tsx`：按钮交互与变体；通过 data-variant 向主题暴露主次和轻量操作的视觉语义，弹层组合保留此属性。
 - `card.tsx`：卡片区块。
 - `checkbox.tsx`：复选框。
 - `collapsible.tsx`：折叠内容。
