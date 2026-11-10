@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖全局快捷键目录、用户偏好、组合键录制与校验、终端平台标签和界面翻译。
- * [OUTPUT]: 提供 ShortcutsSection，点击按键修改应用绑定，按平台列出终端快捷键。
- * [POS]: 设置页的快捷键分区，沿用设置页内容宽度；应用绑定可修改，终端清单只读，场景内操作留在所属界面。
+ * [OUTPUT]: 提供 ShortcutsSection，点击按键修改应用绑定，只读说明当前对话搜索操作，按平台列出终端快捷键。
+ * [POS]: 设置页的快捷键分区，沿用设置页内容宽度；应用绑定可修改，对话搜索和终端清单只读，场景内操作留在所属界面。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useState } from 'react'
@@ -18,6 +18,7 @@ import { checkBinding, DEFAULT_HOTKEYS, HOTKEYS, type BindingError, type HotkeyI
 import { isMac, useHotkeyBindings } from '@/shared/hotkeys/useHotkey'
 import { usePrefs } from '@/shared/prefs/store'
 
+const CONVERSATION_ACTIONS = [['open', 'mod+f'], ['next', 'enter'], ['previous', 'shift+enter'], ['close', 'escape']] as const
 const TERMINAL_ACTIONS: TerminalKeyAction[] = ['copy', 'paste', 'selectAll', 'clear']
 
 export function ShortcutsSection() {
@@ -105,6 +106,18 @@ export function ShortcutsSection() {
         <p className={error ? 'text-sm text-destructive' : 'text-xs text-muted-foreground'} role={error ? 'alert' : undefined}>
           {error ? t(`settings.shortcuts.errors.${error}`, { modifier }) : t('settings.shortcuts.hint', { modifier })}
         </p>
+      </section>
+      <section className="flex flex-col gap-3 border-t pt-6">
+        <h3 className="text-sm font-medium">{t('settings.shortcuts.conversation.title')}</h3>
+        <ul>
+          {CONVERSATION_ACTIONS.map(([action, combo]) => (
+            <li key={action} className="flex min-h-9 items-center gap-3 py-1.5 pr-10">
+              <span className="min-w-0 flex-1 text-sm">{t(`settings.shortcuts.conversation.${action}`)}</span>
+              <Shortcut combo={combo} className="min-w-20 shrink-0 justify-center" />
+            </li>
+          ))}
+        </ul>
+        <p className="text-xs text-muted-foreground">{t('settings.shortcuts.conversation.hint')}</p>
       </section>
       <section className="flex flex-col gap-3 border-t pt-6">
         <h3 className="text-sm font-medium">{t('settings.shortcuts.terminal.title')}</h3>

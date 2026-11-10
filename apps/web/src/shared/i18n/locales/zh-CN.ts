@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖浏览器、计费与设置模块的中文文案。
- * [OUTPUT]: 提供中文界面资源和活动行的阶段、准备与等待文案、用户长消息展开收起文案、单操作技术详情分组、批次记录名称、批次调用简短标题及多对象分隔符、内置专家悬停名称；专家切换保留任务，未知结果提供恢复说明，提供带会话归属的工具菜单与工作台布局操作，以及输入历史位置、前后浏览与返回空草稿提示；输入框快捷键提示统一用「 · 」分隔；模型弹窗提供思考深度说明、上下文压缩说明与快满提示、压缩短按钮和执行中只看提示。 目标入口使用简名，模式标签随客户端语言显示，包含目标模式状态、停止原因、下一步操作、控制及预算与耗时统计文案。 会话错误提供详情展开、原始报错和复制入口文案。
+ * [OUTPUT]: 提供中文界面资源和活动行的阶段、准备与等待文案、用户长消息展开收起文案、单操作技术详情分组、批次记录名称、批次调用简短标题及多对象分隔符、内置专家悬停名称；专家切换保留任务，未知结果提供恢复说明，提供带会话归属及搜索入口的工具菜单与工作台布局操作，以及输入历史位置、前后浏览与返回空草稿提示；输入框快捷键提示统一用「 · 」分隔；模型弹窗提供思考深度说明、上下文压缩说明与快满提示、压缩短按钮和执行中只看提示。 目标入口使用简名，模式标签随客户端语言显示，包含目标模式状态、停止原因、下一步操作、控制及预算与耗时统计文案。 会话错误提供详情展开、原始报错和复制入口文案。
  * [POS]: 全局中文界面文案，聚合浏览器、计费与设置模块文本。
  * 专家删除提示只陈述删除事实，不指定替换角色。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -57,7 +57,7 @@ export default {
     states: { active: '正在推进目标', paused: '目标已暂停', blocked: '目标受阻', usage_limited: '用量受限', budget_limited: '达到运行上限', complete: '目标已完成', waiting: '等待外部任务', pausing: '正在暂停目标…', ending: '正在结束目标…' },
   },
   workbench: {
-    title: '工作台', tools: '工具', forSession: '{{title}}的工具', browser: '浏览器', files: '文件', canvas: '画布', changes: '变更', terminal: '终端',
+    title: '工作台', tools: '工具', search: '搜索', forSession: '{{title}}的工具', browser: '浏览器', files: '文件', canvas: '画布', changes: '变更', terminal: '终端',
     open: '打开{{name}}', close: '关闭{{name}}', layout: '面板布局', grid: '网格排列', columns: '左右排列', rows: '上下排列',
     resize: '调整面板大小',
     empty: '从右上角选择工具，组合你的工作台', enableCanvas: '启用设计画布', enablingCanvas: '正在启用…',
@@ -403,6 +403,13 @@ export default {
     thinkingHint: '越深越慢，考虑越周全',
     modelLocked: '任务执行中，结束后才能切换模型和思考深度',
     expandMessage: '展开全文', collapseMessage: '收起',
+    search: {
+      label: '搜索当前对话', placeholder: '搜索当前对话…', hint: '搜索全部消息和工具调用，选择结果后跳转',
+      previous: '上一处（Shift+Enter）', next: '下一处（Enter）', close: '关闭搜索（Esc）',
+      count: '共找到 {{count}} 处', partial: '已找到 {{count}} 处', position: '第 {{index}} / {{count}} 处',
+      searching: '仍在搜索…', results: '搜索结果', previousResults: '上一页', nextResults: '下一页', window: '{{start}}–{{end}} / {{count}}', user: '你', assistant: '助手', tool: '工具调用',
+      offline: '连接后可搜索完整历史', unavailable: '搜索结果已失效，请重新搜索',
+    },
     endedAt: '结束于 {{time}}',
     segmentEndedAt: '本段结束于 {{time}}',
     duration: { label: '用时 {{duration}}', hours: '{{count}}小时', minutes: '{{count}}分钟', seconds: '{{count}}秒', underSecond: '不到 1 秒' },

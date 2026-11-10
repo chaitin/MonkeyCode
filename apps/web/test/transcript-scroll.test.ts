@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖真实会话 store、发送编排和转录组件，以及可控 ACP、DOM 与贴底边界。
+ * [INPUT]: 依赖真实会话 store、发送编排和转录组件，以及可控 ACP 及连接订阅、DOM 与贴底边界。
  * [OUTPUT]: 验证快速提交、历史加载、上传等待、导航替换与后台更新的滚动语义。
  * [POS]: 发送到转录的接线回归；浏览器几何由 transcript-scroll.browser.mjs 验证。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -30,7 +30,7 @@ async function fixture(t: TestContext) {
   const scrollToBottom = async (mode: string) => { scrolls.push(mode); return true }
   const loader = createSourceLoader({
     '@/services/host': { host: {}, windowTarget: () => null },
-    '@/services/acp': { methods, setHandlers() {}, disconnect() {}, connect: async () => ({ request: async (method: string) => {
+    '@/services/acp': { methods, onConnection: () => () => {}, setHandlers() {}, disconnect() {}, connect: async () => ({ request: async (method: string) => {
       requests.push(method)
       return method === '_monkeyai/session/messages' ? read() : enqueue()
     } }) },

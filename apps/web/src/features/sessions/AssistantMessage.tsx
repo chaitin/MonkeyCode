@@ -1,10 +1,10 @@
 /**
  * [INPUT]: 助手消息分片、工具调用投影、来源会话和文件、浏览器打开回调。
- * [OUTPUT]: 带已验证文件引用的正文与实时活动流；思考用 18px Y 形灯丝矢量灯泡标记，与执行步骤同级展示，操作图标占用原标记位置并表示状态，总览与步骤的展开箭头均紧跟标题且悬浮或键盘聚焦才显示，执行过程总览与步骤标题均不显示操作次数角标；通用工具行按图标、工具调用、工具原名展示，参数只留在详情；工具动作与对象以空格分隔，不插入分隔点；工作流步骤显示动作与真实工作流名称，缺失时保留通用标签；多操作批次按真实动作汇总文件名、搜索词或命令说明，同类对象去重且悬停保留安全路径，开启摘要时优先展示真实批次小结，无小结才汇总操作对象；单操作批次用操作说明展示，点击单个工具只展示该工具的完整调用记录，不合并父脚本，不再展示“查看技术详情”；ExecuteCode 有子工具时只展示子工具列表，没有子工具时可展开自身完整调用记录，操作说明不打开文件或网页，只有文件名和网址可以打开预览；优先展示操作说明并在剩余空间露出对象，执行脚本的命令同时展示实际脚本文件名，读取和写入文件仅显示文件名且悬停保留路径，开启摘要时多操作批次默认收起；关闭摘要时只显示“批次调用”并默认展开子操作，手动选择不随追加或开关变化重置，单操作仍不自动展开正文。生成图片跟在对应生成步骤后并横排，一排放不下时滚轮翻看，不集中接到回复末尾。
+ * [OUTPUT]: 带已验证文件引用及搜索文字定位标记的正文与实时活动流；本地化卡片标题提供独立搜索定位标记；工具搜索只展开目标执行段、父批次和卡片，匹配父脚本时可查看其自身记录；思考用 18px Y 形灯丝矢量灯泡标记，与执行步骤同级展示，操作图标占用原标记位置并表示状态，总览与步骤的展开箭头均紧跟标题且悬浮或键盘聚焦才显示，执行过程总览与步骤标题均不显示操作次数角标；通用工具行按图标、工具调用、工具原名展示，参数只留在详情；工具动作与对象以空格分隔，不插入分隔点；工作流步骤显示动作与真实工作流名称，缺失时保留通用标签；多操作批次按真实动作汇总文件名、搜索词或命令说明，同类对象去重且悬停保留安全路径，开启摘要时优先展示真实批次小结，无小结才汇总操作对象；单操作批次用操作说明展示，点击单个工具只展示该工具的完整调用记录，不合并父脚本，不再展示“查看技术详情”；ExecuteCode 有子工具时只展示子工具列表，没有子工具时可展开自身完整调用记录，操作说明不打开文件或网页，只有文件名和网址可以打开预览；优先展示操作说明并在剩余空间露出对象，执行脚本的命令同时展示实际脚本文件名，读取和写入文件仅显示文件名且悬停保留路径，开启摘要时多操作批次默认收起；关闭摘要时只显示“批次调用”并默认展开子操作，手动选择不随追加或开关变化重置，单操作仍不自动展开正文。生成图片跟在对应生成步骤后并横排，一排放不下时滚轮翻看，不集中接到回复末尾。
  * [POS]: 会话消息展示；压缩完成以简短信息行展示，活动与历史均可手动收起，用户选择不随流式更新重置，整轮阶段与耗时仍由回复末尾活动行提供。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { memo, useEffect, useMemo, useState } from 'react'
+import { memo, useContext, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Alert02Icon, ArrowRight01Icon, BookOpen01Icon, CodeIcon, ComputerTerminal01Icon, File01Icon, FileEditIcon, Globe02Icon, Search01Icon, Settings02Icon } from '@hugeicons/core-free-icons'
@@ -16,6 +16,7 @@ import { Markdown, type MarkdownImages } from '@/shared/markdown/Markdown'
 import { AttachmentImage } from '@/entities/image-preview/AttachmentImage'
 import { continuedAgentId, describeTool, describeToolBatch, inputRecord, inputText, toolIdentity } from '@/entities/tool-call/presentation'
 import { useServerLabels } from '@/entities/tool-call/server-labels'
+import { ToolSearchContext, useToolSearchOpen } from '@/entities/tool-call/ToolSearchContext'
 import { ToolDetails } from '@/entities/tool-call/ToolDetails'
 import { ToolName } from '@/entities/tool-call/ToolName'
 import type { ViewToolCall } from './store'
@@ -101,7 +102,7 @@ export const AssistantMessage = memo(function AssistantMessage({
   return (
     <>
       {blocks.map((block, index) => {
-        if (block.type === 'text') return <Markdown key={block.index} variant="chat" text={block.text} streaming={streaming && block.index === parts.length - 1} images={images} files={fileReferences} />
+        if (block.type === 'text') return <Markdown key={block.index} className="conversation-search-text" variant="chat" text={block.text} streaming={streaming && block.index === parts.length - 1} images={images} files={fileReferences} />
         if (block.type === 'compaction') return <CompactionNotice key={block.index} part={block.part} />
         if (block.type === 'error') return <ErrorNotice key={block.index} part={block.part} />
         const pictures = sessionId ? imageCallsIn(block, toolCalls, inlineGeneratedImages, running) : []
@@ -168,9 +169,10 @@ function ExecutionTrace({
   const pureThought = block.steps.every(({ part }) => part.type === 'thought')
   const [expanded, setExpanded] = useState<boolean | undefined>(undefined)
   const [programs, setPrograms] = useState<Record<string, boolean>>({})
-  const open = expanded ?? (executing && !pureThought)
+  const manualOpen = expanded ?? (executing && !pureThought)
   useEffect(() => { if (!executing && pureThought) setExpanded(undefined) }, [executing, pureThought])
   const calls = block.steps.flatMap(({ part }) => (part.type === 'tool_call' && toolCalls[part.toolCallId] ? [toolCalls[part.toolCallId]] : []))
+  const [open, setOpen] = useToolSearchOpen(manualOpen, setExpanded, calls.map(call => call.id))
   const thoughts = pureThought ? block.steps.map(({ part }) => (part.type === 'thought' ? part.text : '')).join('') : null
   const label = t(pureThought ? 'session.thought' : 'session.executionProcess')
   const heading = <>
@@ -181,7 +183,7 @@ function ExecutionTrace({
   </>
 
   return (
-    <Collapsible open={open} onOpenChange={setExpanded} className="execution-trace" data-working={executing || undefined} aria-busy={executing}>
+    <Collapsible open={open} onOpenChange={setOpen} className="execution-trace" data-working={executing || undefined} aria-busy={executing}>
       <CollapsibleTrigger className="execution-summary" data-thought={pureThought || undefined} title={t(pureThought ? (open ? 'session.thoughtCollapse' : 'session.thoughtExpand') : open ? 'session.executionCollapse' : 'session.executionExpand')}>
         {pureThought && <ThoughtIcon />}
         {heading}
@@ -255,8 +257,11 @@ function ThoughtStep({ text, streaming }: { text: string; streaming: boolean }) 
 function ToolStep({ call, running, cwd, sessionId, onOpenWorkspaceFile, onOpenBrowser, programOpen, programAutoExpanded = false, onProgramOpenChange, nestedCalls = [], summariesEnabled = true }: { call: ViewToolCall; running: boolean; cwd: string; sessionId?: string; onOpenWorkspaceFile?: OpenWorkspaceFile; onOpenBrowser?: (url: string) => void; programOpen?: boolean; programAutoExpanded?: boolean; onProgramOpenChange?: (open: boolean) => void; nestedCalls?: ViewToolCall[]; summariesEnabled?: boolean }) {
   const { t } = useTranslation()
   const [expanded, setExpanded] = useState(false)
-  const open = programOpen ?? expanded
-  const setOpen = onProgramOpenChange ?? setExpanded
+  const selection = useContext(ToolSearchContext)
+  const searching = selection?.target.toolCallId === call.id
+  const [recordShown, setRecordShown] = useState(false)
+  useEffect(() => { if (searching) setRecordShown(true) }, [searching])
+  const [open, setOpen] = useToolSearchOpen(programOpen ?? expanded, onProgramOpenChange ?? setExpanded, [call.id])
   const active = running && (call.status === 'in_progress' || call.status === 'pending')
   const labels = useServerLabels()
   const { action, summary, fullSummary, code, isPath, target, scriptName } = describeTool(call, cwd, labels)
@@ -264,7 +269,7 @@ function ToolStep({ call, running, cwd, sessionId, onOpenWorkspaceFile, onOpenBr
   const program = action === 'executeCode'
   const hasChildren = nestedCalls.length > 0
   const singleChild = nestedCalls.length === 1 && nestedCalls[0].name !== 'Agent' && !continuedAgentId(nestedCalls[0]) ? nestedCalls[0] : undefined
-  const hasDetail = (!program || !hasChildren) && (call.input !== undefined || call.output !== undefined)
+  const hasDetail = searching || recordShown || (!program || !hasChildren) && (call.input !== undefined || call.output !== undefined)
   const commandDescription = action === 'command' || action === 'commandBackground' ? inputText(inputRecord(call.input), 'description').trim() : ''
   const operationNames = nestedCalls.map(child => {
     const described = describeTool(child, cwd, labels)
@@ -303,7 +308,7 @@ function ToolStep({ call, running, cwd, sessionId, onOpenWorkspaceFile, onOpenBr
           {caption && <CollapsibleTrigger className="execution-tool-name" disabled={!hasDetail && !hasChildren} title={fullSummary}>{caption}</CollapsibleTrigger>}
           <button type="button" className="execution-tool-summary execution-tool-link" data-code={singlePresentation?.code || undefined} title={singlePresentation?.fullSummary || fullSummary} onClick={openTarget}>{singleObject}</button>
         </> : <>
-          <CollapsibleTrigger className="execution-tool-name" disabled={!hasDetail && !hasChildren} title={call.name}>{t('tools.actions.' + action)}</CollapsibleTrigger>
+          <CollapsibleTrigger className="execution-tool-name" data-search-tool-label={call.id} disabled={!hasDetail && !hasChildren} title={call.name}>{t('tools.actions.' + action)}</CollapsibleTrigger>
           <button type="button" className="execution-tool-summary execution-tool-link" data-code={code || undefined} title={fullSummary} onClick={openTarget}>
             {isPath && summary === '.' ? t('tools.currentFolder') : summary}
           </button>
@@ -312,7 +317,7 @@ function ToolStep({ call, running, cwd, sessionId, onOpenWorkspaceFile, onOpenBr
           <HugeiconsIcon icon={ArrowRight01Icon} size={11} strokeWidth={1.6} className="execution-chevron" data-open={open || undefined} aria-hidden="true" />
         </CollapsibleTrigger>}
       </div> : <CollapsibleTrigger className="execution-tool-trigger" data-object={hasObjectSummary || undefined} disabled={!hasDetail && !hasChildren} title={[identity?.source, call.name, identity ? '' : program ? programFullSummary : fullSummary].filter(Boolean).join(' ')}>
-        <span className="execution-tool-name">{identity ? t('session.executionTool') : label}</span>
+        <span className="execution-tool-name" data-search-tool-label={call.id}>{identity ? t('session.executionTool') : label}</span>
         {identity ? <ToolName name={identity.name} title={[identity.source, call.name].filter(Boolean).join(' ')} className="execution-tool-identity" /> : (program ? showSingleObject : scriptName || !commandDescription && !workflowName && summary) && (
           <span className="execution-tool-summary" data-code={(program ? singlePresentation?.code : code) || undefined} title={program ? singlePresentation?.fullSummary : undefined}>
             {program ? singleObject : scriptName || (isPath && summary === '.' ? t('tools.currentFolder') : summary)}
@@ -328,7 +333,7 @@ function ToolStep({ call, running, cwd, sessionId, onOpenWorkspaceFile, onOpenBr
               : <ToolStep call={child} running={running} cwd={cwd} sessionId={sessionId} onOpenWorkspaceFile={onOpenWorkspaceFile} onOpenBrowser={onOpenBrowser} summariesEnabled={summariesEnabled} />}
           </li>)}
         </ol>}
-        {hasDetail && !singleChild && <ToolDetails call={call} cwd={cwd} running={running} sessionId={sessionId} recordOnly />}
+        {hasDetail && (!singleChild || searching || recordShown) && <ToolDetails call={call} cwd={cwd} running={running} sessionId={sessionId} recordOnly />}
       </ExecutionReveal>}</CollapsibleContent>
     </Collapsible>
   )

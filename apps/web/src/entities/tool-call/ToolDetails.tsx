@@ -1,15 +1,17 @@
 /**
- * [INPUT]: 依赖工具投影、展示转换、全文读取和浏览器工具详情。
- * [OUTPUT]: 会话、子代理和文件调用记录使用 recordOnly，只显示调用记录正文与按需补读提示，不显示“完整调用记录”标题，不附参数、格式化结果、原始返回或技术详情入口；其他独立详情和额外批次记录保留默认收起的“查看技术详情”入口，ExecuteCode 不再单列结果或错误，原始打印与异常只保留在技术记录内，保留结构化结果、复制与全文读取；审批仍直接展示输入，内容更新保留展开选择。
+ * [INPUT]: 依赖工具投影、展示转换、全文读取、搜索字段位置和浏览器工具详情。
+ * [OUTPUT]: 会话、子代理和文件调用记录使用 recordOnly，只显示调用记录正文与按需补读提示，不显示“完整调用记录”标题，不附参数、格式化结果、原始返回或技术详情入口；其他独立详情和额外批次记录保留默认收起的“查看技术详情”入口，ExecuteCode 不再单列结果或错误，原始打印与异常只保留在技术记录内，保留结构化结果、复制与全文读取；审批仍直接展示输入，内容更新保留展开选择；搜索选中时显示完整匹配记录并补读截断输出；切换搜索词保留已揭示的长记录，避免收缩触发自动翻页。
  * [POS]: 通用工具详情入口；全文按需读取，浏览器工具交给专用组件。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useMemo, useState, type ReactNode } from 'react'
+import { useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Button } from '@monkeyai/ui/components/button'
 import { ArrowRight01Icon, File01Icon } from '@hugeicons/core-free-icons'
 import type { ToolCallView } from './types'
+import { ToolSearchContext } from './ToolSearchContext'
+import { toolRecordRange } from './tool-search'
 import { BrowserToolDetails } from './BrowserToolDetails'
 import { fetchToolOutput } from './output'
 import { useServerLabels } from './server-labels'
@@ -70,14 +72,15 @@ function ToolParameters({ input, title }: { input: unknown; title?: ReactNode })
   )
 }
 
-function ToolText({ text, prose = false }: { text: string; prose?: boolean }) {
+function ToolText({ text, prose = false, search }: { text: string; prose?: boolean; search?: { callId: string; range?: [number, number] } }) {
   const { t } = useTranslation()
   const [expanded, setExpanded] = useState(false)
-  const preview = expanded ? text : text.slice(0, PREVIEW_CHARS).split('\n').slice(0, PREVIEW_LINES).join('\n')
+  useEffect(() => { if (search && !expanded) setExpanded(true) }, [search, expanded])
+  const preview = expanded || search ? text : text.slice(0, PREVIEW_CHARS).split('\n').slice(0, PREVIEW_LINES).join('\n')
   if (!text) return <p className="tool-empty">{t('tools.emptyContent')}</p>
   return (
     <>
-      <pre className={'tool-text select-text' + (prose ? ' tool-prose' : '')}>{preview}</pre>
+      <pre className={'tool-text select-text' + (prose ? ' tool-prose' : '')} data-search-tool-call={search?.callId} data-search-start={search?.range?.[0]} data-search-end={search?.range?.[1]}>{preview}</pre>
       {preview.length < text.length && <MoreButton onClick={() => setExpanded(true)} />}
     </>
   )
@@ -200,17 +203,21 @@ function CallRecord({ call, full, recordCall, recordFull, titled = true }: { cal
     ...source, output: result.output,
     ...(source.outputTruncated !== undefined ? { outputTruncated: result.truncated } : {}),
   })
+  const selection = useContext(ToolSearchContext)
   const operation = snapshot(call, full)
   const record = JSON.stringify(recordCall ? { call: snapshot(recordCall, recordFull), operation } : operation, null, 2)
   return <Section title={titled ? t('tools.fullCallRecord') : undefined} copy={record}>
-    <ToolText text={record} />
+    <ToolText text={record} search={selection?.target.toolCallId === call.id && selection.target.partKey !== 'label' && !recordCall ? { callId: call.id, range: toolRecordRange(operation, record, selection) } : undefined} />
     {recordCall && <OutputNotice call={recordCall} full={recordFull} />}
   </Section>
 }
 
 export function ToolDetails({ call, cwd = '', running = false, approval = false, sessionId, actions, nestedCalls = [], recordCall, disclosure = true, recordOnly = false }: { call: ToolCallView; cwd?: string; running?: boolean; approval?: boolean; sessionId?: string; actions?: ReactNode; nestedCalls?: ToolCallView[]; recordCall?: ToolCallView; disclosure?: boolean; recordOnly?: boolean }) {
   const { t } = useTranslation()
+  const selection = useContext(ToolSearchContext)
+  const searching = selection?.target.toolCallId === call.id && selection.target.partKey !== 'label'
   const full = useFullOutput(call, sessionId)
+  useEffect(() => { if (searching && full.truncated && full.state === 'idle') full.load() }, [searching, full.truncated, full.state, full.load])
   const recordFull = useFullOutput(recordCall, sessionId)
   const output = full.output
   const input = inputRecord(call.input)

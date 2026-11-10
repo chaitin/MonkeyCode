@@ -8,6 +8,7 @@ import { createMarkdownDom } from './helpers/markdown-dom.ts'
 // 被测模块经共享错误码模块依赖 protocol 包，直接用真实实现
 import * as protocol from '@monkeyai/protocol'
 import * as fileReference from '../src/shared/markdown/file-reference.ts'
+import * as parser from '../src/shared/markdown/parser.ts'
 import * as workspacePath from '../src/shared/workspace-path.ts'
 import type { MarkdownFiles } from '../src/shared/markdown/MarkdownFile'
 
@@ -28,6 +29,7 @@ const dependencies: Record<string, unknown> = {
   '@/services/host': { host: { openExternal: async (url: string) => { opened.push(url) } } },
   '@/shared/theme/ThemeProvider': { useIsDark: () => false },
   '@/shared/workspace-path': workspacePath,
+  './parser': parser,
   'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
   '@hugeicons/react': { HugeiconsIcon: () => null },
   '@hugeicons/core-free-icons': {},

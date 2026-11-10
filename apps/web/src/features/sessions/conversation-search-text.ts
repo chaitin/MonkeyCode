@@ -1,0 +1,155 @@
+/**
+ * [INPUT]: 依赖正文共享解析器、用户气泡解析器与已显示的正文节点。
+ * [OUTPUT]: 提取一致的可搜索文字，将规范化位置映射到显示节点；文件入口按已验证显示名索引，跨节点树匹配返回多段高亮；工具命中只映射目标记录的语义字段，翻译名称只在该卡片标题上高亮。
+ * [POS]: 只解析文字，不为历史记录创建或渲染 DOM；行内格式不打断短语。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { getMarkdown, parseMarkdownToStructure, tokenizeHtml, type ParsedNode } from 'stream-markdown-parser'
+import { renderToString } from 'katex'
+import type { ToolSearchTarget } from '@/entities/tool-call/tool-search'
+import { fileBlockCandidates, fileReferenceLabel, resolveCandidate } from '@/shared/markdown/file-reference'
+import type { MarkdownFiles } from '@/shared/markdown/MarkdownFile'
+import { configureParser } from '@/shared/markdown/parser'
+import { parseUserMarkdown, type UserMarkdownInline } from './user-markdown'
+
+const markdown = configureParser(getMarkdown('conversation-search'))
+export const normalizeSearchText = (text: string) => text.replace(/\s+/gu, ' ').trim()
+export const searchExpression = (query: string) => new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu')
+
+function nodeText(node: ParsedNode, fileText?: Map<ParsedNode, string>): string {
+  if (fileText?.has(node)) return fileText.get(node)!
+  const value = node as ParsedNode & { content?: string; text?: string; code?: string; children?: ParsedNode[]; items?: ParsedNode[]; header?: ParsedNode; rows?: ParsedNode[]; cells?: ParsedNode[]; term?: ParsedNode[]; definition?: ParsedNode[] }
+  if (value.type === 'image' || value.type === 'thematic_break' || value.type === 'checkbox_input' || value.type === 'footnote_anchor') return ''
+  if (value.type === 'html_inline' || value.type === 'html_block') return value.raw || value.content || ''
+  if (value.type === 'text') return value.content ?? ''
+  if (value.type === 'inline_code') return value.code ?? ''
+  if (value.type === 'code_block') return (value.code ?? '').replace(/\n$/, '') + '\n'
+  if (value.type === 'math_inline' || value.type === 'math_block') {
+    // 与实际公式相同地提取可视 HTML 的文字，不把隐藏的 MathML/TeX 再算一遍。
+    const html = renderToString(value.content ?? '', { output: 'html', displayMode: value.type === 'math_block', throwOnError: false, strict: 'ignore' })
+    const entities: Record<string, string> = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#x27;': "'" }
+    return tokenizeHtml(html).filter(token => token.type === 'text').map(token => token.content ?? '').join('').replace(/&(?:amp|lt|gt|quot|#x27);/g, entity => entities[entity]!)
+  }
+  if (value.type === 'hardbreak') return '\n'
+  if (value.type === 'table') return [value.header, ...(value.rows ?? [])].filter((row): row is ParsedNode => Boolean(row)).map(node => nodeText(node, fileText)).join('\n') + '\n'
+  if (value.type === 'table_row') return (value.cells ?? []).map(node => nodeText(node, fileText)).join('\t')
+  if (value.type === 'definition_item') return [...(value.term ?? []), ...(value.definition ?? [])].map(node => nodeText(node, fileText)).join('\n')
+  const children = value.children ?? value.items
+  if (children) {
+    const text = children.map(node => nodeText(node, fileText)).join('')
+    return ['paragraph', 'heading', 'list_item', 'blockquote', 'list', 'definition_list', 'footnote'].includes(value.type) ? text + '\n' : text
+  }
+  return value.content ?? value.text ?? ''
+}
+
+const inlineText = (inline: UserMarkdownInline): string => inline.type === 'strong' ? inline.children.map(inlineText).join('') : inline.text
+
+export function visibleSearchText(source: string, role: 'user' | 'assistant', userMarkdown = true): string {
+  if (role === 'user') {
+    if (!userMarkdown) return normalizeSearchText(source)
+    return normalizeSearchText(parseUserMarkdown(source).map(block => block.type === 'code' ? block.text
+      : block.type === 'heading' ? block.children.map(inlineText).join('')
+      : block.lines.map(line => line.map(inlineText).join('')).join('\n')).join('\n'))
+  }
+  return normalizeSearchText(parseMarkdownToStructure(source, markdown, { final: true }).map(node => nodeText(node)).join('\n'))
+}
+
+/** 只验证纯路径代码块，不为历史消息创建 DOM；整块成功才与入口使用同一显示名。 */
+export function resolveSearchFileText(source: string, files: Pick<MarkdownFiles, 'resolve' | 'paths'>, workspace: string, final = true): Promise<string> | undefined {
+  if (!/`{3}|~{3}|^(?: {4}|\t)/m.test(source)) return
+  const nodes = parseMarkdownToStructure(source, markdown, { final })
+  const replacements = new Map<ParsedNode, string>()
+  const pending: Promise<void>[] = []
+  const visit = (node: ParsedNode) => {
+    const value = node as ParsedNode & { code?: string; language?: string; loading?: boolean; diff?: boolean }
+    if (value.type === 'code_block' && !value.loading && !value.diff) {
+      const rows = fileBlockCandidates((value.code ?? '').replace(/\n$/, ''), value.language, files.paths)
+      const candidates = rows?.flatMap(row => row.candidate ? [row.candidate] : [])
+      if (candidates?.length) pending.push(Promise.all(candidates.map(candidate => resolveCandidate(files, candidate))).then(values => {
+        if (values.every(value => value.status === 'resolved')) replacements.set(node, values.map((value, index) => fileReferenceLabel(candidates[index]!, value.path, workspace)).join('\n') + '\n')
+      }, () => {}))
+    }
+    for (const child of Object.values(node)) {
+      if (Array.isArray(child)) for (const item of child) if (item && typeof item === 'object' && 'type' in item) visit(item as ParsedNode)
+      if (child && typeof child === 'object' && !Array.isArray(child) && 'type' in child) visit(child as ParsedNode)
+    }
+  }
+  nodes.forEach(visit)
+  if (!pending.length) return
+  return Promise.all(pending).then(() => normalizeSearchText(nodes.map(node => nodeText(node, replacements)).join('\n')))
+}
+
+/** 代码面板在开放的 Shadow DOM 中；同时观察正文和这些独立的节点树。 */
+export function watchSearchText(row: HTMLElement, changed: () => void): () => void {
+  const roots = new Set<Node>()
+  const watch = (root: HTMLElement | ShadowRoot) => {
+    if (!roots.has(root)) {
+      roots.add(root)
+      observer.observe(root, { childList: true, characterData: true, subtree: true })
+    }
+    for (const element of root.querySelectorAll('*')) if (element.shadowRoot) watch(element.shadowRoot)
+  }
+  const observer = new MutationObserver(() => { watch(row); changed() })
+  watch(row)
+  return () => observer.disconnect()
+}
+
+interface TextSpan { start: number; end: number; node: Text; offset: number }
+export interface SearchLocation { query: string; start: number; end: number; tool?: ToolSearchTarget }
+
+/** 与文字提取一致地折叠空白；保留每一段文字对应的节点和偏移，不按命中次数猜位置。 */
+export function searchRanges(row: HTMLElement, location: SearchLocation): Range[] {
+  if (location.tool && location.tool.partKey !== 'label') {
+    const element = [...row.querySelectorAll<HTMLElement>('[data-search-tool-call]')].find(element => element.dataset.searchToolCall === location.tool!.toolCallId)
+    const node = element?.firstChild
+    const start = Number(element?.dataset.searchStart), end = Number(element?.dataset.searchEnd)
+    if (!node || node.nodeType !== 3 || !Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end <= start || end > (node.textContent?.length ?? 0)) return []
+    const range = row.ownerDocument.createRange()
+    range.setStart(node, start); range.setEnd(node, end)
+    return [range]
+  }
+  const label = location.tool ? [...row.querySelectorAll<HTMLElement>('[data-search-tool-label]')].find(element => element.dataset.searchToolLabel === location.tool!.toolCallId) : undefined
+  if (location.tool && !label) return []
+  const spans: TextSpan[] = []
+  let text = ''
+  const space = () => { if (text && !text.endsWith(' ')) text += ' ' }
+  const visit = (node: Node) => {
+    if (node.nodeType === 3) {
+      const content = node.textContent ?? ''
+      for (const match of content.matchAll(/\s+|[^\s]+/gu)) {
+        const start = text.length
+        if (/^\s/u.test(match[0])) space()
+        else text += match[0]
+        if (text.length > start) spans.push({ start, end: text.length, node: node as Text, offset: match.index })
+      }
+      return
+    }
+    if (!(node instanceof Element)) return
+    if (node.matches('button:not(.markdown-file-reference):not([data-mention]), svg, style, script, [hidden], .sr-only, .code-block-header, .katex-mathml, [data-gutter], [data-line-number-content], [data-search-ignore]')) return
+    const block = node.matches('p, pre, li, h1, h2, h3, h4, h5, h6, blockquote, tr, td, th, [role="heading"], .user-message-content > div, [data-line], .markdown-file-row')
+    if (block || node.tagName === 'BR') space()
+    for (const child of (node.shadowRoot ?? node).childNodes) visit(child)
+    if (block) space()
+  }
+  for (const body of label ? [label] : row.querySelectorAll('.conversation-search-text, .user-message-content')) {
+    space()
+    for (const child of body.childNodes) visit(child)
+  }
+  const query = normalizeSearchText(location.query)
+  if (!query || location.end <= location.start || searchExpression(query).exec(text.slice(location.start, location.end))?.[0].length !== location.end - location.start) return []
+  const ranges: Range[] = []
+  let root: Node | undefined
+  for (const span of spans) {
+    const from = Math.max(location.start, span.start), to = Math.min(location.end, span.end)
+    if (from >= to) continue
+    // 同一匹配跨正文和代码的独立节点树时，按连续片段分别创建范围。
+    if (span.node.getRootNode() !== root) {
+      root = span.node.getRootNode()
+      const range = row.ownerDocument.createRange()
+      range.setStart(span.node, span.offset + from - span.start)
+      ranges.push(range)
+    }
+    ranges.at(-1)!.setEnd(span.node, span.offset + to - span.start)
+  }
+  return ranges
+}

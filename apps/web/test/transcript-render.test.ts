@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖真实转录、页脚、活动行组件与隔离 DOM、会话状态替身。
+ * [INPUT]: 依赖真实转录、页脚、活动行组件与隔离 DOM、连接订阅与会话状态替身。
  * [OUTPUT]: 验证消息交互和渲染隔离；压缩记录前面是拉链文件图标，显示对应触发方式的结论和释放量，独立记录不带页脚，错误与文件仍可见；补充消息分段不隐藏运行提示或伪装整轮结束。
  * [POS]: 会话转录组件回归。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -635,7 +635,7 @@ test('streaming chunks re-render only the message they belong to', async (t) => 
     zustand: { create },
     'zustand/react/shallow': await import('zustand/react/shallow'),
     'use-stick-to-bottom': { StickToBottom: Object.assign(Passthrough, { Content: Passthrough }), useStickToBottomContext: () => ({ scrollRef: { current: null }, isAtBottom: true, scrollToBottom: () => true }) },
-    '@/services/acp': { connect: async () => ({ request: async () => ({}) }), disconnect() {}, methods, setHandlers: (value: any) => { handlers = value } },
+    '@/services/acp': { onConnection: () => () => {}, connect: async () => ({ request: async () => ({}) }), disconnect() {}, methods, setHandlers: (value: any) => { handlers = value } },
     '@/shared/errors': errors,
     '@/entities/tool-call/ToolDetails': { ToolDetails: () => null },
     '@/entities/tool-call/presentation': { describeTool: () => ({ action: 'command' }) },
@@ -761,7 +761,7 @@ test('a scroll target is honoured by the transcript after unlocking stick-to-bot
       StickToBottom: Object.assign(Scroller, { Content: Passthrough }),
       useStickToBottomContext: () => ({ scrollRef, isAtBottom: true, escapedFromLock: false, scrollToBottom: () => true, stopScroll: () => { stops.push(Date.now()) } }),
     },
-    '@/services/acp': { connect: async () => ({ request: async (method: string, params: unknown) => { requests.push({ method, params }); return { session: { id: 's', cwd: '/w', mode: 'auto', status: 'idle', createdAt: '', updatedAt: '' }, messages: [], toolCalls: {}, olderCursor: null, newerCursor: null, eventSeq: 1 } } }), disconnect() {}, methods, setHandlers() {} },
+    '@/services/acp': { onConnection: () => () => {}, connect: async () => ({ request: async (method: string, params: unknown) => { requests.push({ method, params }); return { session: { id: 's', cwd: '/w', mode: 'auto', status: 'idle', createdAt: '', updatedAt: '' }, messages: [], toolCalls: {}, olderCursor: null, newerCursor: null, eventSeq: 1 } } }), disconnect() {}, methods, setHandlers() {} },
     '@/shared/errors': errors,
     '@/entities/tool-call/ToolDetails': { ToolDetails: () => null },
     '@/entities/tool-call/presentation': { describeTool: () => ({ action: 'command' }) },

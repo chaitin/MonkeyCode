@@ -1,6 +1,6 @@
 /**
  * [INPUT]: Markdown 节点和上层注入的会话文件验证/打开通道。
- * [OUTPUT]: 未确认的自动推断保持原文；显式或已验证引用可选择复制，暂不可用时可重试，裸名按根目录优先解析，每次打开重新验证。
+ * [OUTPUT]: 共用纯函数验证回退；未确认的自动推断保持原文；显式或已验证引用可选择复制，暂不可用时可重试，裸名按根目录优先解析，每次打开重新验证。
  * [POS]: 共享 Markdown 文件呈现，不依赖会话或工作区 store。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -8,7 +8,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { InlineCodeNode, LinkNode } from 'markstream-react'
 import { useTranslation } from 'react-i18next'
 import type { WorkspaceReference } from '@monkeyai/protocol'
-import { fileCandidate, type FileCandidate, type FilePosition } from './file-reference'
+import { fileCandidate, resolveCandidate, type FileCandidate, type FilePosition } from './file-reference'
 import './file-reference.css'
 
 export interface MarkdownFiles {
@@ -21,11 +21,6 @@ export interface MarkdownFiles {
 }
 export const MarkdownFileContext = createContext<MarkdownFiles | null>(null)
 const WithinLink = createContext(false)
-
-export async function resolveCandidate(files: MarkdownFiles, candidate: FileCandidate, refresh?: boolean) {
-  const result = await files.resolve(candidate.path, refresh)
-  return result.status === 'missing' && candidate.fallbackPath ? files.resolve(candidate.fallbackPath, refresh) : result
-}
 
 export function FileReference({ candidate, inferred = false, initialResult, onResolved, children }: { candidate: FileCandidate; inferred?: boolean; initialResult?: WorkspaceReference; onResolved?(value: Extract<WorkspaceReference, { status: 'resolved' }>): void; children: ReactNode | ((reference: WorkspaceReference | null) => ReactNode) }) {
   const files = useContext(MarkdownFileContext)!

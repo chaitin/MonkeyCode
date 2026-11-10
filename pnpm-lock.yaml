@@ -344,6 +344,9 @@ importers:
       stream-diffs:
         specifier: ^0.0.2
         version: 0.0.2(@shikijs/themes@3.23.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+      stream-markdown-parser:
+        specifier: 1.2.14
+        version: 1.2.14
       use-stick-to-bottom:
         specifier: ^1.1.6
         version: 1.1.6(react@19.2.8)
