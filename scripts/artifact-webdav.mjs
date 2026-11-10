@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 package-config 的宿主路径与目标、产物版本、WebDAV 环境变量及 Node HTTP/HTTPS、文件流。
- * [OUTPUT]: 校验 WebDAV URL 和可选构建前缀，递归创建目录并流式上传产物；输出 configured 供发行 CI 选择 GitHub artifact。
- * [POS]: 桌面、鸿蒙与 Android 的 WebDAV 上传入口；Win7/mobile 来源独立，凭据仅用于 Basic Auth 且不写日志。
+ * [OUTPUT]: 校验 WebDAV URL、可选构建前缀与版本目录，递归创建目录并流式上传产物；输出 configured 供发行 CI 选择 GitHub artifact。
+ * [POS]: 桌面、鸿蒙与 Android 的 WebDAV 上传入口；tag 发行落在 release/<tag>/<平台>/<架构>，PR/main 落在 builds/ 前缀下；Win7/mobile 来源独立，凭据仅用于 Basic Auth 且不写日志。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { appendFileSync, createReadStream, existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
@@ -47,13 +47,15 @@ export function webdavConfiguration(environment = process.env) {
   }
 }
 
-export function webdavDestination(version, target, base, prefix = '') {
+/** 版本目录默认取包版本；tag 发行传入 v tag 名，使安装包统一落在 release/<tag>/<平台>/<架构>/。 */
+export function webdavDestination(version, target, base, prefix = '', versionDirectory = version) {
   if (!/^\d+\.\d+\.\d+$/.test(version) || !['mac', 'win', 'linux', 'ohos', 'android', 'ios'].includes(target.os) || !['x64', 'arm64'].includes(target.arch)) {
     throw new Error('WebDAV 目标版本、平台或架构无效')
   }
   if (target.flavor && (target.flavor !== 'win7' || target.os !== 'win' || target.arch !== 'x64')) throw new Error('Win7 WebDAV 产物只支持 Windows x64')
+  if (!/^v?\d+\.\d+\.\d+$/.test(versionDirectory)) throw new Error('WebDAV 版本目录无效')
   if (prefix && prefix.split('/').some(segment => !/^[a-zA-Z0-9_-]+$/.test(segment))) throw new Error('WebDAV 目录前缀无效')
-  return new URL(`${prefix ? prefix + '/' : ''}${version}/${artifactPlatform(target)}/${target.arch}/`, base).href
+  return new URL(`${prefix ? prefix + '/' : ''}${versionDirectory}/${artifactPlatform(target)}/${target.arch}/`, base).href
 }
 
 /** 手机端（Android / iOS）产物在 mobile/dist，桌面端在各自的 dist。 */
@@ -111,7 +113,7 @@ export function webdavRequest(url, { method, authorization, file, headers = {}, 
 export async function uploadArtifacts(project, target, { environment = process.env, request = webdavRequest, sleep = wait, attempts = 3, log = console.log } = {}) {
   const config = webdavConfiguration(environment)
   const version = JSON.parse(readFileSync(join(desktopDirectory(project, target), 'package.json'), 'utf8')).version
-  const destination = webdavDestination(version, target, config.base, environment.ARTIFACTS_WEBDAV_PREFIX?.trim() ?? '')
+  const destination = webdavDestination(version, target, config.base, environment.ARTIFACTS_WEBDAV_PREFIX?.trim() ?? '', environment.ARTIFACTS_WEBDAV_VERSION_DIR?.trim() || version)
   const files = artifactFiles(artifactSources(project, target))
   const send = async (url, method, file) => {
     for (let attempt = 1; ; attempt++) {

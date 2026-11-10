@@ -84,7 +84,7 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `check-layers.mjs`：层间依赖检查（含 Win7 宿主）：把 docs/ARCHITECTURE.md 第 9 节和 docs/UI-ARCHITECTURE.md 第 6 节的规则变成 CI 门禁。
 - `contract-race.mjs`：用 -race 编一个 Go 运行时，让起真运行时的测试对着它跑：契约场景（假引擎）、真引擎场景（引擎编好了才跑）、设计能力的集成测试。
 - `dpapi.mjs`：把 DPAPI 解密程序（apps/dpapi）编成 Windows 目标平台的 monkeyai-dpapi.exe，放到 apps/desktop/resources/bin/win-<arch>/；其它平台跳过，用固定的 Go 工具链。
-- `artifact-webdav.mjs`：按 flavor 隔离的 desktop WebDAV 上传，Win7 使用独立宿主与 win7/x64 目录；ARTIFACTS_WEBDAV 为空时输出 configured=false，沿用 GitHub artifact；配置后通过 MKCOL/流式 PUT 上传到 `<WebDAV 根 URL>/<版本>/<平台>/<架构>/`，URL 凭据转 Basic Auth 且不进入日志；ARTIFACTS_WEBDAV_INSECURE=1 仅对 WebDAV 请求跳过 TLS 校验，默认严格校验；内置有限重试，更新索引最后上传，无额外 CLI 依赖。
+- `artifact-webdav.mjs`：按 flavor 隔离的 desktop WebDAV 上传，Win7 使用独立宿主与 win7/x64 目录；ARTIFACTS_WEBDAV 为空时输出 configured=false，沿用 GitHub artifact；配置后通过 MKCOL/流式 PUT 上传到 `<WebDAV 根 URL>/[<前缀>/]<版本目录>/<平台>/<架构>/`，tag 发行固定前缀 `release` 且版本目录取 tag 名（`release/v26.1110.1/<平台>/<架构>/`），PR/main 用 `builds/` 前缀且版本目录取包版本；URL 凭据转 Basic Auth 且不进入日志；ARTIFACTS_WEBDAV_INSECURE=1 仅对 WebDAV 请求跳过 TLS 校验，默认严格校验；内置有限重试，更新索引最后上传，无额外 CLI 依赖。
 - `artifact-webdav.test.mjs`：验证 Win7 目录隔离，并用本地 HTTP/自签名 HTTPS 服务验证 TLS 开关隔离、目录创建、Basic Auth、编码路径、上传内容和重试；覆盖凭据脱敏、配置校验、本地产物缺失拦截与 GitHub 回退。
 - `desktop-session.mjs`：探测当前机器有无 GUI 登录会话（macOS 看 /dev/console 属主）；默认写 available 并告警，`--require` 在无 GUI 时以退出码 1 失败，供 workflow 的 continue-on-error 决定是否放行需要 WindowServer 的 Electron 冒烟；Linux 与 Windows 恒为可用，查询失败也按可用处理以免掩盖真实崩溃。
 - `desktop-session.test.mjs`：验证有／无 GUI 的判定、非 macOS 放行、查询失败不静默跳过、探测与 --require 的告警文案差异，以及命令入口只在 --require 时以退出码表态。

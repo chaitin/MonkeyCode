@@ -71,6 +71,19 @@ test('Android 从 mobile/dist 上传，PR/main 前缀隔离且不改变正式发
   }
 })
 
+test('tag 发行统一落在 release/<tag>/<平台>/<架构>，PR/main 仍按包版本隔离', async t => {
+  const { root, target } = fixture(t)
+  const remote = await server(t)
+  const environment = { ARTIFACTS_WEBDAV: remote.base + '/dav/', ARTIFACTS_WEBDAV_PREFIX: 'release', ARTIFACTS_WEBDAV_VERSION_DIR: 'v26.1016.5' }
+  const result = await uploadArtifacts(root, target, { environment, log: () => {} })
+  assert.equal(result.destination, remote.base + '/dav/release/v26.1016.5/win/x64/')
+  assert.ok(remote.requests.filter(request => request.method === 'PUT').every(request => request.path.startsWith('/dav/release/v26.1016.5/win/x64/')))
+  assert.equal(webdavDestination('26.1016.5', { os: 'ohos', arch: 'arm64' }, remote.base + '/dav/', 'release', 'v26.1016.5'), remote.base + '/dav/release/v26.1016.5/ohos/arm64/')
+  for (const directory of ['../v26.1016.5', 'v26.1016', '26.1016.5.1', '/v26.1016.5', 'v26.1016.5/x']) {
+    assert.throws(() => webdavDestination('26.1016.5', target, remote.base, 'release', directory), /版本目录无效/)
+  }
+})
+
 test('ARTIFACTS_WEBDAV 是唯一开关，支持带编码凭据和端口的 HTTP/HTTPS URL', () => {
   for (const value of [undefined, '', '  ']) assert.equal(webdavConfigured({ ARTIFACTS_WEBDAV: value }), false)
   assert.equal(webdavConfigured({ ARTIFACT_OSS_ENDPOINT: 'old.example' }), false)
