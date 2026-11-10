@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 真实设计入口、目录 hook 与共享浮层，使用隔离的目录和翻译替身。
+ * [INPUT]: 真实设计入口、目录 hook 与共享浮层，使用隔离的目录、翻译替身与桌面侧栏上下文。
  * [OUTPUT]: 验证目录状态、模板柱面导航与减少动态效果、主操作配色、分类排只铺已开放类型的短名按钮且未开放类型收进「更多」并说明原因，以及页头稳定入口和面板展开反馈。
  * [POS]: UI 一致性行为回归；不请求网络或生成媒体。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -22,6 +22,7 @@ function fixture(loadCatalog: () => Promise<unknown> = async () => ({ templates:
     '@/features/sessions/store': { useSessions: (selector: (state: unknown) => unknown) => selector(state) },
     '@hugeicons/react': { HugeiconsIcon: () => null }, '@hugeicons/core-free-icons': {},
     'react-i18next': fakeTranslation(),
+    '@monkeyai/ui/components/sidebar': { useSidebar: () => ({ open: true, isMobile: false }), SidebarTrigger: () => null },
     'motion/react': { ...motion, useMotionValue: (initial: number) => { const value = motion.useMotionValue(initial); motionValues.push(value); return value }, useReducedMotion: () => window.matchMedia('(prefers-reduced-motion: reduce)').matches },
     '@/shared/prefs/store': { usePrefs: (selector: (state: { sidebarOpen: boolean }) => unknown) => selector({ sidebarOpen: true }) },
     './SubagentMenu': { SubagentMenu: () => null },

@@ -25,6 +25,8 @@
 - `turn-queue.json`：排队消息的协议期望，准备和提交期间保留同一 preparationId。
 - `workspace.json`：目录与文件查询期望。
 
+终端能力快照包含 multiplePerSession: true，与同一会话的多终端支持保持一致。
+
 错误记录和错误通知携带可选 rawError；旧冻结事件仍要求可读，金样反映恢复后的完整错误详情。
 
 只在契约变化已经核对后显式更新金样。Goal 协商版本为 1，普通会话显式保留 goal: null 与 goalModeAvailable: false，新目标默认预算为 200000000 Token。助手消息带 startedAt / endedAt，轮次收尾时多一条带 messageTimings 的状态通知。
