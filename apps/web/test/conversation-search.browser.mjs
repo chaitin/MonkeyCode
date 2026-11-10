@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实会话页、搜索面板、贴底库与隔离预览运行时。
- * [OUTPUT]: 验证菜单唤起、重复打开的焦点与关键词全选、快捷键说明，以及后台文件显示名索引、隐藏前缀排除、工作区别名、跨正文/代码多段高亮，工具命中展开、截断输出补读及可见高亮，以及原有键盘和有界结果交互。
+ * [OUTPUT]: 验证不展示快捷键的菜单唤起、重复打开的焦点与关键词全选、快捷键说明，以及后台文件显示名索引、隐藏前缀排除、工作区别名、跨正文/代码多段高亮，工具命中展开、截断输出补读及可见高亮，以及原有键盘和有界结果交互。
  * [POS]: node apps/web/test/conversation-search.browser.mjs；只使用假历史，不调用模型或真实工作区。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -109,7 +109,7 @@ try {
     const panelCount = await page.locator('.workbench-pane').count()
     await tools.click()
     const searchAction = page.getByRole('menuitem', { name: '搜索', exact: true })
-    assert.match(await searchAction.textContent(), /F/)
+    assert.equal(await searchAction.locator('kbd').count(), 0, '菜单不展示快捷键')
     await page.screenshot({ path: join(output, width + '-search-menu.png'), animations: 'disabled' })
     await searchAction.click()
     await page.waitForFunction(() => document.activeElement?.matches('.conversation-search-input'))
