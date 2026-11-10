@@ -315,6 +315,44 @@ describe('Composer', () => {
     );
   });
 
+  it('收起且有排队消息时，placeholder 说明还有几条在等', async () => {
+    const tree = await render(
+      <Composer
+        sending
+        queuedCount={3}
+        hasPendingContent
+        onSend={jest.fn()}
+        onCancel={jest.fn()}
+      />,
+    );
+    expect(byTestId(tree, 'chat-composer-input').props.placeholder).toBe(
+      '处理中，3 条消息正在排队，可继续追加',
+    );
+
+    // 展开后换成「输入的内容会排队发送」：这时候要讲的是按下去会发生什么
+    await ReactTestRenderer.act(async () => {
+      byTestId(tree, 'chat-composer-input').props.onFocus();
+    });
+    expect(byTestId(tree, 'chat-composer-input').props.placeholder).toBe(
+      '本轮进行中，输入的内容会排队发送',
+    );
+  });
+
+  it('只有附件没有排队消息时仍是「查看待发送内容」', async () => {
+    const tree = await render(
+      <Composer
+        sending={false}
+        hasPendingContent
+        queuedCount={0}
+        onSend={jest.fn()}
+        onCancel={jest.fn()}
+      />,
+    );
+    expect(byTestId(tree, 'chat-composer-input').props.placeholder).toBe(
+      '查看待发送内容…',
+    );
+  });
+
   it('模型与权限模式控件内联在工具条里', async () => {
     const tree = await render(
       <Composer

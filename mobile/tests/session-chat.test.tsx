@@ -411,6 +411,14 @@ function createFake(): FakeRuntime {
       newerCursor: null,
     })),
     setMode: jest.fn(async () => 'default'),
+    queue: jest.fn(async () => ({
+      eventSeq: 1,
+      paused: false,
+      messages: [],
+      submittingId: null,
+      preparationId: null,
+      editingIds: [],
+    })),
   };
 
   return {
@@ -2871,6 +2879,92 @@ describe('停止本轮', () => {
     expect(cancelCalls()).toHaveLength(0);
     expect(texts(rendered).join('')).toContain('执行标识');
   });
+
+  it('别的状态通知不会抹掉已拿到的执行标识', async () => {
+    const rendered = await renderChat();
+
+    await ReactTestRenderer.act(async () => {
+      emit(fake, '_monkeyai/session/state', {
+        sessionId: SESSION,
+        state: { executionId: 'exec-keep', status: 'running' },
+      });
+      await flush();
+    });
+
+    /*
+      通知只带变化的字段：标题、用量、队列这些通知里没有 executionId。
+      之前无条件写 null，点一次排队（会触发 queueChanged 回读）之后
+      停止就回到「拿不到执行标识」。
+    */
+    await ReactTestRenderer.act(async () => {
+      emit(fake, '_monkeyai/session/state', {
+        sessionId: SESSION,
+        queueChanged: true,
+        eventSeq: 5,
+        state: {},
+        finish: false,
+      });
+      await flush();
+      emit(fake, '_monkeyai/session/state', {
+        sessionId: SESSION,
+        state: { title: '改了个标题' },
+      });
+      await flush();
+    });
+
+    const stop = rendered.root.find(
+      node =>
+        node.props.testID === 'chat-stop' &&
+        typeof node.props.onPress === 'function',
+    );
+    await ReactTestRenderer.act(async () => {
+      stop.props.onPress();
+      await flush();
+    });
+
+    const calls = cancelCalls();
+    expect(calls).toHaveLength(1);
+    expect((calls[0]._meta as { executionId: string }).executionId).toBe(
+      'exec-keep',
+    );
+  });
+
+  it('没有执行标识但队列给了 preparationId 时取消这次准备', async () => {
+    (fake.service.queue as jest.Mock).mockResolvedValue({
+      eventSeq: 9,
+      paused: false,
+      messages: [],
+      submittingId: 'q1',
+      preparationId: 'prep-7',
+      editingIds: [],
+    });
+    const rendered = await renderChat();
+    await ReactTestRenderer.act(async () => {
+      emit(fake, '_monkeyai/session/state', {
+        sessionId: SESSION,
+        state: { status: 'running' },
+      });
+      await flush();
+      await flush();
+    });
+
+    const stop = rendered.root.find(
+      node =>
+        node.props.testID === 'chat-stop' &&
+        typeof node.props.onPress === 'function',
+    );
+    await ReactTestRenderer.act(async () => {
+      stop.props.onPress();
+      await flush();
+      await flush();
+    });
+
+    const calls = cancelCalls();
+    expect(calls).toHaveLength(1);
+    const meta = calls[0]._meta as Record<string, unknown>;
+    expect(meta.preparationId).toBe('prep-7');
+    expect(meta).not.toHaveProperty('executionId');
+  });
 });
 
 describe('T23 本轮执行中继续输入会排队', () => {
@@ -2963,6 +3057,505 @@ describe('T23 本轮执行中继续输入会排队', () => {
     expect(
       rendered.root.findAll(node => node.props.testID === 'queued-bar'),
     ).toHaveLength(0);
+  });
+});
+
+/* ---------------- 队列以服务端为准 ---------------- */
+
+describe('队列增删改', () => {
+  /** 可变的“服务端队列”：request mock 直接改它，回读就能反映真实结果。 */
+  let server: {
+    eventSeq: number;
+    paused: boolean;
+    messages: { id: string; text: string; attachments: never[] }[];
+    submittingId: string | null;
+    preparationId: string | null;
+    editingIds: string[];
+  };
+
+  const install = (rows: [string, string][]): void => {
+    server = {
+      eventSeq: 20,
+      paused: false,
+      messages: rows.map(([id, text]) => ({ id, text, attachments: [] })),
+      submittingId: null,
+      preparationId: null,
+      editingIds: [],
+    };
+    (fake.service.queue as jest.Mock).mockImplementation(async () => ({
+      ...server,
+      messages: server.messages.map(message => ({ ...message })),
+    }));
+  };
+
+  const requestCalls = (action: string): Record<string, unknown>[] =>
+    (fake.client.request as jest.Mock).mock.calls
+      .filter(([method, params]) => {
+        const row = params as { action?: string };
+        return method === '_monkeyai/session/queue' && row?.action === action;
+      })
+      .map(([, params]) => params as Record<string, unknown>);
+
+  const tap = async (
+    rendered: ReactTestRenderer.ReactTestRenderer,
+    testID: string,
+  ): Promise<void> => {
+    const node = rendered.root.find(
+      item =>
+        item.props.testID === testID && typeof item.props.onPress === 'function',
+    );
+    await ReactTestRenderer.act(async () => {
+      node.props.onPress();
+      await flush();
+      await flush();
+    });
+  };
+
+  it('撤销走服务端，不带 operationId，回读后不会再冒出来', async () => {
+    install([
+      ['q1', '改成浅色背景'],
+      ['q2', '再补一条'],
+    ]);
+    (fake.client.request as jest.Mock).mockImplementation(
+      async (method: string, params: Record<string, unknown>) => {
+        if (method === '_monkeyai/session/queue' && params.action === 'remove') {
+          server.messages = server.messages.filter(
+            message => message.id !== params.id,
+          );
+          server.eventSeq += 1;
+        }
+        return {};
+      },
+    );
+
+    const rendered = await renderChat();
+    await ReactTestRenderer.act(async () => {
+      await flush();
+      await flush();
+    });
+    expect(texts(rendered)).toEqual(
+      expect.arrayContaining(['排队中 · 2 条', '改成浅色背景']),
+    );
+
+    await tap(rendered, 'queued-remove-q1');
+
+    const calls = requestCalls('remove');
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toEqual({ sessionId: SESSION, action: 'remove', id: 'q1' });
+    // 关键：不能带 operationId，带了服务端回 unsupported_operation
+    expect(calls[0]).not.toHaveProperty('_meta');
+
+    expect(texts(rendered)).toEqual(
+      expect.arrayContaining(['排队中 · 1 条', '再补一条']),
+    );
+    expect(texts(rendered)).not.toContain('改成浅色背景');
+  });
+
+  it('撤销失败时回读服务端，把那条重新显示出来而不是假装删掉了', async () => {
+    install([['q1', '撤不掉的这条']]);
+    (fake.client.request as jest.Mock).mockImplementation(async () => {
+      throw new Error('invalid_queue_item');
+    });
+
+    const rendered = await renderChat();
+    await ReactTestRenderer.act(async () => {
+      await flush();
+      await flush();
+    });
+
+    await tap(rendered, 'queued-remove-q1');
+
+    expect(texts(rendered)).toEqual(
+      expect.arrayContaining(['排队中 · 1 条', '撤不掉的这条']),
+    );
+  });
+
+  it('上移 / 下移按 beforeId 发 move，界面顺序同步变化', async () => {
+    install([
+      ['q1', '第一条'],
+      ['q2', '第二条'],
+    ]);
+    (fake.client.request as jest.Mock).mockImplementation(
+      async (method: string, params: Record<string, unknown>) => {
+        if (method === '_monkeyai/session/queue' && params.action === 'move') {
+          const id = params.id as string;
+          const beforeId = params.beforeId as string | null;
+          const moving = server.messages.find(message => message.id === id);
+          server.messages = server.messages.filter(
+            message => message.id !== id,
+          );
+          const at =
+            beforeId === null
+              ? server.messages.length
+              : server.messages.findIndex(message => message.id === beforeId);
+          server.messages.splice(at, 0, moving!);
+          server.eventSeq += 1;
+        }
+        return {};
+      },
+    );
+
+    const rendered = await renderChat();
+    await ReactTestRenderer.act(async () => {
+      await flush();
+      await flush();
+    });
+
+    const disabled = (testID: string): boolean => {
+      const node = rendered.root.find(
+        item => item.props.testID === testID,
+      );
+      return node.props.disabled === true;
+    };
+    // 第一条不能再上移、最后一条不能再下移
+    expect(disabled('queued-up-q1')).toBe(true);
+    expect(disabled('queued-down-q2')).toBe(true);
+    expect(disabled('queued-down-q1')).toBe(false);
+
+    await tap(rendered, 'queued-up-q2');
+
+    expect(requestCalls('move')[0]).toEqual({
+      sessionId: SESSION,
+      action: 'move',
+      id: 'q2',
+      beforeId: 'q1',
+    });
+    // View 的复合层与宿主层都会带同一个 testID，去重后才是视觉顺序
+    const rows = [
+      ...new Set(
+        rendered.root
+          .findAll(item => String(item.props.testID).startsWith('queued-item-'))
+          .map(item => item.props.testID as string),
+      ),
+    ];
+    expect(rows).toEqual(['queued-item-q2', 'queued-item-q1']);
+  });
+
+  it('立即发送走 sendNow，回读把开始执行的那条让给正文', async () => {
+    install([
+      ['q1', '排在前面的'],
+      ['q2', '要插队的'],
+    ]);
+    (fake.client.request as jest.Mock).mockImplementation(
+      async (method: string, params: Record<string, unknown>) => {
+        if (
+          method === '_monkeyai/session/queue' &&
+          params.action === 'sendNow'
+        ) {
+          server.messages = server.messages.filter(
+            message => message.id !== params.id,
+          );
+          server.submittingId = params.id as string;
+          server.eventSeq += 1;
+        }
+        return {};
+      },
+    );
+
+    const rendered = await renderChat();
+    await ReactTestRenderer.act(async () => {
+      await flush();
+      await flush();
+    });
+
+    await tap(rendered, 'queued-send-now-q2');
+
+    expect(requestCalls('sendNow')[0]).toEqual({
+      sessionId: SESSION,
+      action: 'sendNow',
+      id: 'q2',
+    });
+    /*
+      交互与桌面端一致：点完立刻把正文放进对话列表、从排队条移除，
+      不等服务端回显——否则用户看到的是「那条消失了，什么都没发生」。
+    */
+    expect(texts(rendered)).toEqual(
+      expect.arrayContaining(['排在前面的', '要插队的', '已插队，等待执行…']),
+    );
+    expect(
+      rendered.root.findAll(node => node.props.testID === 'queued-item-q2'),
+    ).toHaveLength(0);
+    expect(
+      rendered.root.findAll(
+        node => node.props.testID === 'user-message-local-queued-q2',
+      ).length,
+    ).toBeGreaterThan(0);
+  });
+
+  it('插队的正文被服务端回显认领，不会出现两条', async () => {
+    install([
+      ['q1', '排在前面的'],
+      ['q2', '插队这条'],
+    ]);
+    (fake.client.request as jest.Mock).mockImplementation(
+      async (method: string, params: Record<string, unknown>) => {
+        if (
+          method === '_monkeyai/session/queue' &&
+          params.action === 'sendNow'
+        ) {
+          server.messages = server.messages.filter(
+            message => message.id !== params.id,
+          );
+          server.eventSeq += 1;
+        }
+        return {};
+      },
+    );
+
+    const rendered = await renderChat();
+    await ReactTestRenderer.act(async () => {
+      await flush();
+      await flush();
+    });
+    await tap(rendered, 'queued-send-now-q2');
+    expect(texts(rendered)).toEqual(expect.arrayContaining(['已插队，等待执行…']));
+
+    // 服务端把这条用户消息推回来：按 queueMessageId 认领本地占位
+    await ReactTestRenderer.act(async () => {
+      emit(fake, 'session/update', {
+        sessionId: SESSION,
+        queueMessageId: 'q2',
+        messageId: 'u-q2',
+        update: {
+          sessionUpdate: 'user_message_chunk',
+          content: { type: 'text', text: '插队这条' },
+        },
+      });
+      await flush();
+    });
+
+    const bodies = [
+      ...new Set(
+        rendered.root
+          .findAll(
+            node =>
+              typeof node.props.testID === 'string' &&
+              node.props.testID.startsWith('user-message-') &&
+              !node.props.testID.includes('bubble') &&
+              !node.props.testID.includes('time') &&
+              !node.props.testID.includes('pending') &&
+              !node.props.testID.includes('identity'),
+          )
+          .map(node => node.props.testID as string),
+      ),
+    ];
+    // 本地占位换成服务端 id，撞队的那条也在，只剩两条
+    expect(bodies).toEqual(['user-message-u1', 'user-message-u-q2']);
+    expect(texts(rendered)).not.toContain('已插队，等待执行…');
+  });
+
+  it('插队失败时把那条放回队列原位置，并说明原因', async () => {
+    install([
+      ['q1', '第一条'],
+      ['q2', '会失败的那条'],
+    ]);
+    (fake.client.request as jest.Mock).mockImplementation(async () => {
+      throw new Error('正在提交另一条消息，请稍后再试');
+    });
+
+    const rendered = await renderChat();
+    await ReactTestRenderer.act(async () => {
+      await flush();
+      await flush();
+    });
+    await tap(rendered, 'queued-send-now-q2');
+
+    expect(
+      rendered.root.findAll(
+        node => node.props.testID === 'user-message-local-queued-q2',
+      ),
+    ).toHaveLength(0);
+    const rows = [
+      ...new Set(
+        rendered.root
+          .findAll(item => String(item.props.testID).startsWith('queued-item-'))
+          .map(item => item.props.testID as string),
+      ),
+    ];
+    expect(rows).toEqual(['queued-item-q1', 'queued-item-q2']);
+    expect(texts(rendered).join('')).toContain('提交');
+  });
+});
+
+describe('队列镜像与服务端对齐', () => {
+  const snapshot = (
+    eventSeq: number,
+    messages: { id: string; text: string; attachments?: string[] }[],
+  ) => ({
+    eventSeq,
+    paused: false,
+    messages: messages.map(message => ({
+      attachments: [],
+      ...message,
+    })),
+    submittingId: null,
+    preparationId: null,
+    editingIds: [],
+  });
+
+  it('进会话主动读一次：电脑端排的、重启前排的都能看见', async () => {
+    (fake.service.queue as jest.Mock).mockResolvedValue(
+      snapshot(30, [{ id: 'q1', text: '电脑端排的那条' }]),
+    );
+
+    const rendered = await renderChat();
+    await ReactTestRenderer.act(async () => {
+      await flush();
+      await flush();
+    });
+
+    expect(fake.service.queue).toHaveBeenCalledWith(SESSION);
+    expect(texts(rendered)).toEqual(
+      expect.arrayContaining(['排队中 · 1 条', '电脑端排的那条']),
+    );
+  });
+
+  it('queueChanged 只带变更标记时自己 get 一次正文', async () => {
+    const rendered = await renderChat();
+    (fake.service.queue as jest.Mock).mockResolvedValue(
+      snapshot(40, [{ id: 'q-remote', text: '轮次结束后自动发的那条' }]),
+    );
+
+    await ReactTestRenderer.act(async () => {
+      emit(fake, '_monkeyai/session/state', {
+        sessionId: SESSION,
+        queueChanged: true,
+        eventSeq: 40,
+        state: {},
+        finish: false,
+      });
+      await flush();
+      await flush();
+    });
+
+    expect(fake.service.queue).toHaveBeenCalled();
+    expect(texts(rendered)).toEqual(
+      expect.arrayContaining(['排队中 · 1 条', '轮次结束后自动发的那条']),
+    );
+  });
+
+  it('通知直接带完整快照时不再回读', async () => {
+    const rendered = await renderChat();
+    const calls = (fake.service.queue as jest.Mock).mock.calls.length;
+
+    await ReactTestRenderer.act(async () => {
+      emit(fake, '_monkeyai/session/state', {
+        sessionId: SESSION,
+        eventSeq: 50,
+        queue: {
+          paused: false,
+          messages: [{ id: 'q-local', text: '本机连接直接给的快照', attachments: [] }],
+        },
+        state: {},
+        finish: false,
+      });
+      await flush();
+    });
+
+    expect((fake.service.queue as jest.Mock).mock.calls.length).toBe(calls);
+    expect(texts(rendered)).toEqual(
+      expect.arrayContaining(['排队中 · 1 条', '本机连接直接给的快照']),
+    );
+  });
+
+  it('旧修订的快照晚到不会把队列盖回去', async () => {
+    const rendered = await renderChat();
+
+    await ReactTestRenderer.act(async () => {
+      emit(fake, '_monkeyai/session/state', {
+        sessionId: SESSION,
+        eventSeq: 60,
+        queue: {
+          paused: false,
+          messages: [
+            { id: 'q1', text: '第一条', attachments: [] },
+            { id: 'q2', text: '第二条', attachments: [] },
+          ],
+        },
+        state: {},
+        finish: false,
+      });
+      await flush();
+    });
+
+    await ReactTestRenderer.act(async () => {
+      emit(fake, '_monkeyai/session/state', {
+        sessionId: SESSION,
+        eventSeq: 55,
+        queue: {
+          paused: false,
+          messages: [{ id: 'q1', text: '第一条', attachments: [] }],
+        },
+        state: {},
+        finish: false,
+      });
+      await flush();
+    });
+
+    expect(texts(rendered)).toEqual(
+      expect.arrayContaining(['排队中 · 2 条', '第二条']),
+    );
+  });
+
+  it('排队请求还在途时，不含这条的快照不能把它顶掉', async () => {
+    const rendered = await renderChat();
+    await ReactTestRenderer.act(async () => {
+      emit(fake, '_monkeyai/session/state', {
+        sessionId: SESSION,
+        status: 'running',
+      });
+      await flush();
+    });
+
+    // 让 add 挂起：模拟「请求已发出、服务端还没回」
+    let release: (() => void) | null = null;
+    (fake.client.request as jest.Mock).mockImplementation(
+      () =>
+        new Promise(resolve => {
+          release = () => resolve({});
+        }),
+    );
+
+    const input = rendered.root.find(
+      node => node.props.testID === 'chat-composer-input',
+    );
+    await ReactTestRenderer.act(async () => {
+      input.props.onChangeText('在途的那条');
+      await flush();
+    });
+    const queueButton = rendered.root.find(
+      node =>
+        node.props.testID === 'chat-queue' &&
+        typeof node.props.onPress === 'function',
+    );
+    await ReactTestRenderer.act(async () => {
+      queueButton.props.onPress();
+      await flush();
+    });
+    expect(texts(rendered)).toEqual(
+      expect.arrayContaining(['排队中 · 1 条', '在途的那条']),
+    );
+
+    // 路上来了一份还没有这条的快照
+    await ReactTestRenderer.act(async () => {
+      emit(fake, '_monkeyai/session/state', {
+        sessionId: SESSION,
+        eventSeq: 70,
+        queue: { paused: false, messages: [] },
+        state: {},
+        finish: false,
+      });
+      await flush();
+    });
+    expect(texts(rendered)).toEqual(
+      expect.arrayContaining(['排队中 · 1 条', '在途的那条']),
+    );
+
+    await ReactTestRenderer.act(async () => {
+      release?.();
+      await flush();
+      await flush();
+    });
   });
 });
 

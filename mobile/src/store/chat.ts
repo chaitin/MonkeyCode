@@ -2,8 +2,10 @@
  * [INPUT]: 依赖 store/sessions 的设备运行时、session/update 等 ACP 通知、src/types 的消息契约。
  * [OUTPUT]: 提供单会话 hook useChat：载入历史、累积流式片段、整条替换、翻页、通知驱动的刷新，
  *           以及上传附件与带附件发送（走 _monkeyai/session/queue）；只读恢复与实时同步清单、上下文、后台任务及工作位置。
+ *           队列以执行设备为权威：`queueChanged` 与进会话/回前台/重连时主动 get 对齐本地镜像。
  * [POS]: 聊天页状态的唯一来源；通知的增量规则集中在本文件，界面只读快照。
- * [PROTOCOL]: 通知语义见 IMPLEMENTATION-NOTES 4.5/4.7；historyHTTP 下历史必须走 HTTP。
+ * [PROTOCOL]: 通知语义见 IMPLEMENTATION-NOTES 4.5/4.7；historyHTTP 下历史必须走 HTTP；
+ *             queueHTTP 下队列正文只能走数据通道的 get。
  *            进会话的顺序是「先铺缓存 → 再拉增量」：缓存只用于立刻出内容，
  *            网络结果一律以服务端为准合并进来（见 openSession / loadHistory）。
  */
@@ -26,6 +28,7 @@ import {
   type SessionDetails,
 } from '../session/normalize';
 import type { SessionTask } from '@monkeyai/protocol';
+import { normalizeQueueSnapshot, type QueueSnapshotView } from '../session/queue';
 import {
   uploadAttachment as uploadOne,
   type UploadedAttachment,
@@ -103,11 +106,13 @@ export interface ChatSnapshot {
   /**
    * 排队等待发出的消息（T23）。
    *
-   * 本轮还在跑时用户继续输入的那些走 `_monkeyai/session/queue`，
-   * 由服务端按顺序在轮次结束后发出。这里只保留「已受理、还没开始跑」的几条，
-   * 用于在输入框上方显示与撤销。
+   * 队列由执行设备持有并按顺序在轮次结束后发出，本地只是镜像：
+   * 除了本机刚排进去的，还包括电脑端排的、上次没发完的。
+   * 内容靠 `queueChanged` 与进会话/回前台/重连时的主动 get 对齐。
    */
   queued: QueuedMessage[];
+  /** 服务端把队列停住了（占位存不上、等待确认）；界面据此解释为什么不动 */
+  queuePaused: boolean;
   /** 有待回答的审批或提问 */
   pendingInteraction: PendingInteraction | null;
   /** 任务清单；长任务的进度靠它展示 */
@@ -173,6 +178,8 @@ export interface QueuedMessage {
   text: string;
   /** 排进来的时刻（毫秒）；界面上按插入顺序显示，不再排序 */
   at: number;
+  /** 带进队列的附件名；服务端已复制进工作区，这里只用于提示 */
+  attachments: string[];
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -297,11 +304,15 @@ export interface UpdateResult {
  * - `tool_call_update` 只更新详情，不改变 part 位置（part 顺序由首次出现决定）；
  * - `user_message_chunk` 累积到末尾用户消息；
  * - 其余 sessionUpdate（plan/usage 等）本阶段忽略，不影响消息列表。
+ *
+ * `meta` 是通知外层带的定位信息：`queueMessageId` 用来认领本地占位，
+ * `messageId` 是服务端为这条用户消息分配的 id。
  */
 export function applySessionUpdate(
   messages: ChatMessage[],
   toolCalls: Record<string, ToolCallDetail>,
   update: unknown,
+  meta: { queueMessageId?: string; messageId?: string } = {},
 ): UpdateResult {
   const record = asRecord(update);
   if (!record) return { messages, toolCalls, turnEnded: false };
@@ -313,6 +324,41 @@ export function applySessionUpdate(
     case 'agent_thought_chunk': {
       const chunk = textFromContent(record.content);
       if (!chunk) return { messages, toolCalls, turnEnded: false };
+      /*
+        错误记录借 `agent_message_chunk` 的壳：正文是 `\n\n⚠️ <reason>`，
+        真正的载荷在 `_meta.reason`（见 runtime 的 errorUpdate）。
+        不拆的话界面上就是一行「⚠️ engine_cancelled」——用户看不懂，
+        也没有原文可查。这里把它换成一个 error part，交给界面翻译。
+      */
+      const chunkMeta = asRecord(record._meta);
+      const reason =
+        typeof chunkMeta?.reason === 'string' ? chunkMeta.reason.trim() : '';
+      if (kind === 'agent_message_chunk' && reason) {
+        const assistant = ensureAssistant(messages);
+        const next = [...assistant.messages];
+        const current = next[assistant.index];
+        /*
+          壳里是「正文 + \n\n⚠️ reason」（纯错误时没有前半段）。
+          把尾部这段剪掉，正文里既不留 emoji 也不留原始码。
+        */
+        const body = chunk.replace(/\s*⚠️\s*\S*\s*$/, '').trim();
+        const base = body ? appendTextPart(current, 'text', body) : current;
+        next[assistant.index] = {
+          ...base,
+          parts: [
+            ...base.parts,
+            {
+              type: 'error',
+              reason,
+              ...(typeof chunkMeta?.rawError === 'string' &&
+              chunkMeta.rawError.trim()
+                ? { rawError: chunkMeta.rawError }
+                : {}),
+            },
+          ],
+        };
+        return { messages: next, toolCalls, turnEnded: false };
+      }
       const assistant = ensureAssistant(messages);
       const next = [...assistant.messages];
       next[assistant.index] = appendTextPart(
@@ -325,6 +371,33 @@ export function applySessionUpdate(
     case 'user_message_chunk': {
       const chunk = textFromContent(record.content);
       if (!chunk) return { messages, toolCalls, turnEnded: false };
+      /*
+        本地占位先认领：点「立即发送」时正文已经摆进对话列表了，
+        这里不能再补一条一模一样的。命中同一个队列项就续写它、清掉 pending。
+      */
+      const claimedIndex = messages.findIndex(
+        message =>
+          message.role === 'user' &&
+          message.pending === true &&
+          (meta.queueMessageId
+            ? message.queueMessageId === meta.queueMessageId
+            : message.parts.some(
+                part =>
+                  part.type === 'text' &&
+                  !!part.text &&
+                  part.text.trim().startsWith(chunk.trim()),
+              )),
+      );
+      if (claimedIndex !== -1) {
+        const next = [...messages];
+        const claimed = next[claimedIndex]!;
+        next[claimedIndex] = {
+          ...appendTextPart(claimed, 'text', chunk),
+          id: meta.messageId ?? claimed.id,
+          pending: false,
+        };
+        return { messages: next, toolCalls, turnEnded: false };
+      }
       const last = messages[messages.length - 1];
       if (last && last.role === 'user' && last.streaming) {
         const next = [...messages];
@@ -337,6 +410,7 @@ export function applySessionUpdate(
         at: Date.now(),
         parts: [{ type: 'text', text: chunk }],
         streaming: true,
+        ...(meta.queueMessageId ? { queueMessageId: meta.queueMessageId } : {}),
       };
       return { messages: [...messages, message], toolCalls, turnEnded: false };
     }
@@ -689,6 +763,28 @@ interface SessionScratch {
   pendingInteraction: PendingInteraction | null;
   /** 排队等待发出的消息；与 sending 一样属于会话，不随切页消失 */
   queued: QueuedMessage[];
+  /**
+   * 已经应用过的服务端队列修订号。
+   *
+   * get 是异步的，同一会话可能同时有两次在飞；回包顺序不保证，
+   * 旧修订晚到会把新状态盖回去。null 表示还没读到过任何快照。
+   */
+  queueSeq: number | null;
+  /**
+   * 有在途写入（add / remove）的条目 id。
+   *
+   * 请求还没回来时路上那份快照必然与本地不一致：add 的那条它还没有，
+   * remove 的那条它还在。这些 id 一律以本地为准，等响应回来再交给快照。
+   */
+  queuePending: Set<string>;
+  /**
+   * 正在准备提交的那条（服务端 `queue.preparationId`）。
+   *
+   * 停止按钮的兜底：本轮还没拿到 executionId 时，用它可以取消这次准备。
+   */
+  preparationId: string | null;
+  /** 服务端暂停标记；只用于界面解释，不影响本地动作 */
+  queuePaused: boolean;
 }
 
 const scratch = new Map<string, SessionScratch>();
@@ -702,6 +798,10 @@ function scratchOf(sessionId: string): SessionScratch {
       executionId: null,
       pendingInteraction: null,
       queued: [],
+      queueSeq: null,
+      queuePending: new Set(),
+      preparationId: null,
+      queuePaused: false,
     };
     scratch.set(sessionId, item);
   }
@@ -752,16 +852,122 @@ function setScopedPending(
  * 两者同时存在就是「发出去了还写着未发送」。所以第一个能对上的片段一到，
  * 就把占位撤掉——正文由消息流接管。
  */
-function consumeQueuedChunk(sessionId: string, chunk: string): boolean {
+function consumeQueuedChunk(
+  sessionId: string,
+  chunk: string,
+  queueMessageId?: string,
+): boolean {
   const item = scratchOf(sessionId);
+  if (item.queued.length === 0) return false;
+  // 服务端给了队列项 id 就精确删：两条排队文本互为前缀时不会删错
+  if (queueMessageId) {
+    const index = item.queued.findIndex(entry => entry.id === queueMessageId);
+    if (index === -1) return false;
+    item.queued = item.queued.filter((_, position) => position !== index);
+    return true;
+  }
   const text = chunk.trim();
-  if (item.queued.length === 0 || !text) return false;
+  if (!text) return false;
   const index = item.queued.findIndex(entry =>
     entry.text.trim().startsWith(text),
   );
   if (index === -1) return false;
   item.queued = item.queued.filter((_, position) => position !== index);
   return true;
+}
+
+/** 队列内容指纹：只有真的变了才让界面重渲染（状态通知很频繁）。 */
+function queueKey(list: QueuedMessage[]): string {
+  return list
+    .map(
+      entry => `${entry.id}\u0000${entry.text}\u0000${entry.attachments.join('\u0001')}`,
+    )
+    .join('\u0002');
+}
+
+/**
+ * 把服务端队列快照并进本地镜像。
+ *
+ * 两条规则缺一不可：
+ * - 修订号不新的快照直接丢：并发 get 的回包顺序不保证，旧回包会把队列盖回去；
+ * - 有在途写入的条目以本地为准：add 的请求还没回来时，路上那份快照必然还没有它。
+ *
+ * 返回是否真的改了，调用方据此决定要不要 emit。
+ */
+function applyQueueSnapshot(
+  sessionId: string,
+  incoming: QueueSnapshotView,
+): boolean {
+  const item = scratchOf(sessionId);
+  if (
+    incoming.eventSeq !== null &&
+    item.queueSeq !== null &&
+    incoming.eventSeq <= item.queueSeq
+  )
+    return false;
+  if (incoming.eventSeq !== null) item.queueSeq = incoming.eventSeq;
+  // 停止按钮的兜底标识：准备阶段用它可以取消这次提交
+  item.preparationId = incoming.preparationId;
+
+  const known = new Map(item.queued.map(entry => [entry.id, entry]));
+  const next: QueuedMessage[] = [];
+  for (const entry of incoming.messages) {
+    // 服务端还没确认本地那次写入：这条以本地为准，别让快照顶掉
+    if (item.queuePending.has(entry.id)) continue;
+    /*
+      已经插进本轮（steer）的那条不再出现在排队条：它的正文已经在对话列表里，
+      服务端把它留在队列里只是为了在引擎回显前记住「提交未确认」。
+    */
+    if (entry.steer) continue;
+    next.push({
+      id: entry.id,
+      text: entry.text,
+      // 本地记过入队时刻就沿用，界面上的顺序与用时不会因为一次刷新而跳
+      at: known.get(entry.id)?.at ?? Date.now(),
+      attachments: entry.attachments,
+    });
+  }
+  // 在途的本地条目在服务端快照里可能还没有，补回队尾
+  for (const entry of item.queued) {
+    if (item.queuePending.has(entry.id) && !next.some(row => row.id === entry.id))
+      next.push(entry);
+  }
+
+  const pausedChanged = item.queuePaused !== incoming.paused;
+  item.queuePaused = incoming.paused;
+  if (queueKey(next) === queueKey(item.queued)) return pausedChanged;
+  item.queued = next;
+  return true;
+}
+
+/**
+ * 主动读一次服务端队列。
+ *
+ * 手机端只是镜像：进会话、回到前台、重连、以及收到 `queueChanged` 时都要
+ * 向执行设备取一次。不读的话，电脑端排的、App 重启前排的、轮次结束自动发走的
+ * 都不会反映到界面上——队列看着空，其实还在跑。
+ */
+export async function refreshQueue(
+  runtime: SessionRuntime,
+  sessionId: string,
+  options: { force?: boolean } = {},
+): Promise<void> {
+  if (!runtime.service.queue) return;
+  const incoming = await runtime.service.queue(sessionId).catch(error => {
+    log.info('读队列失败', describeError(error));
+    return null;
+  });
+  if (!incoming) return;
+  /*
+    动作失败后要按服务端真实结果纠正本地：此时修订号往往没变
+    （服务端压根没改成），照常去重会把这次回读丢掉，界面上留着错误的样子。
+  */
+  if (options.force) scratchOf(sessionId).queueSeq = null;
+  if (
+    applyQueueSnapshot(sessionId, incoming) &&
+    bindingMatches(runtime.machineId, sessionId)
+  )
+    emit();
 }
 
 /**
@@ -886,6 +1092,7 @@ function snapshot(): ChatSnapshot {
     linkReason: state.linkReason,
     sending: state.sending,
     queued: state.sessionId ? scratchOf(state.sessionId).queued : [],
+    queuePaused: state.sessionId ? scratchOf(state.sessionId).queuePaused : false,
     pendingInteraction: state.pendingInteraction,
     plan: state.plan,
     tasks: state.tasks,
@@ -916,6 +1123,7 @@ function emptyChatSnapshot(): ChatSnapshot {
     linkReason: undefined,
     sending: false,
     queued: [],
+    queuePaused: false,
     pendingInteraction: null,
     plan: [],
     tasks: [],
@@ -961,11 +1169,17 @@ function archiveNow(): void {
   const { machineId, sessionId } = state;
   if (!machineId || !sessionId) return;
   if (state.messages.length === 0) return;
+  /*
+    本地占位不进缓存：它还没被服务端确认（可能提交失败），
+    写进去下次进会话会冒出一条根本没发出去的消息。
+  */
+  const confirmed = state.messages.filter(message => !message.pending);
+  if (confirmed.length === 0) return;
   // scope = 服务器 + 用户 + 设备：只带 machineId 会让换账号后读到别人的任务
   saveArchivedChat(
     archiveScopeFor(machineId),
     sessionId,
-    state.messages,
+    confirmed,
     state.toolCalls,
     {
       newerCursor: state.newerCursor,
@@ -1676,6 +1890,15 @@ function subscribe(runtime: SessionRuntime, sessionId: string): () => void {
         log.info('通知 session/update', {
           kind: (update as { sessionUpdate?: string })?.sessionUpdate,
         });
+        const updateRecord = asRecord(update);
+        // 定位信息可能在外层，也可能挂在 update 的 _meta 上
+        const updateMeta = asRecord(updateRecord?._meta);
+        const queueMessageId =
+          typeof params.queueMessageId === 'string'
+            ? params.queueMessageId
+            : typeof updateMeta?.queueMessageId === 'string'
+            ? updateMeta.queueMessageId
+            : undefined;
         if (
           (update as { sessionUpdate?: string })?.sessionUpdate ===
           'user_message_chunk'
@@ -1684,12 +1907,19 @@ function subscribe(runtime: SessionRuntime, sessionId: string): () => void {
           const chunk = textFromContent(
             (update as { content?: unknown }).content,
           );
-          if (consumeQueuedChunk(sessionId, chunk)) emit();
+          if (consumeQueuedChunk(sessionId, chunk, queueMessageId)) emit();
         }
+        const messageId =
+          typeof params.messageId === 'string'
+            ? params.messageId
+            : typeof updateMeta?.messageId === 'string'
+            ? updateMeta.messageId
+            : undefined;
         const result = applySessionUpdate(
           state.messages,
           state.toolCalls,
           update,
+          { queueMessageId, messageId },
         );
         state.messages = result.messages;
         state.toolCalls = result.toolCalls;
@@ -1760,7 +1990,25 @@ function subscribe(runtime: SessionRuntime, sessionId: string): () => void {
           'snapshot',
         );
         if (!incoming) return;
-        state.messages = mergeMessages(state.messages, [incoming]);
+        /*
+          快照路径（协商 messageSnapshots）会整条给消息：命中本地占位就替换它，
+          否则同一条用户消息会以两个 id 各出现一次。
+        */
+        const claimIndex = incoming.queueMessageId
+          ? state.messages.findIndex(
+              message =>
+                message.role === 'user' &&
+                message.pending === true &&
+                message.queueMessageId === incoming.queueMessageId,
+            )
+          : -1;
+        if (claimIndex !== -1) {
+          const next = [...state.messages];
+          next[claimIndex] = { ...incoming, pending: false };
+          state.messages = next;
+        } else {
+          state.messages = mergeMessages(state.messages, [incoming]);
+        }
         emit();
       }),
     ),
@@ -1783,6 +2031,29 @@ function subscribe(runtime: SessionRuntime, sessionId: string): () => void {
         if (Object.keys(details).length) {
           detailsRevision += 1;
           applyStatusDetails(details);
+        }
+        /*
+          队列：本机连接直接收到完整快照；协商 queueHTTP 的远程连接只收到
+          `queueChanged: true`，正文得自己再 get 一次。
+          不做这一步，电脑端排的消息、轮次结束自动发走的条目都不会反映到界面。
+        */
+        const queueEnvelope =
+          params.queue !== undefined || nested.queue !== undefined
+            ? {
+                queue: params.queue ?? nested.queue,
+                eventSeq: params.eventSeq ?? nested.eventSeq,
+              }
+            : null;
+        const queueSnapshot = queueEnvelope
+          ? normalizeQueueSnapshot(queueEnvelope)
+          : null;
+        if (queueSnapshot) {
+          applyQueueSnapshot(sessionId, queueSnapshot);
+        } else if (
+          params.queueChanged === true ||
+          nested.queueChanged === true
+        ) {
+          refreshQueue(runtime, sessionId).catch(() => undefined);
         }
         if (
           Array.isArray(params.stateDeferred) &&
@@ -1812,12 +2083,21 @@ function subscribe(runtime: SessionRuntime, sessionId: string): () => void {
           于是取消时带不出标识——远程访问要求「operationId + executionId」，
           服务端直接回 Invalid params（missing_execution_id），
           用户看到的就是「点停止没反应」。
+
+          但通知只带**变化的字段**：标题、用量、队列这些通知里没有 executionId。
+          无条件写 null 会把刚拿到的标识抹掉，点停止立刻又回到「拿不到执行标识」。
+          所以只在通知真的提到它时才更新；显式 null 才算「这一轮结束了」。
         */
-        const execId = params.executionId ?? nested.executionId;
-        setExecutionId(
-          sessionId,
-          typeof execId === 'string' && execId ? execId : null,
-        );
+        if (
+          Object.hasOwn(params, 'executionId') ||
+          Object.hasOwn(nested, 'executionId')
+        ) {
+          const execId = params.executionId ?? nested.executionId;
+          setExecutionId(
+            sessionId,
+            typeof execId === 'string' && execId ? execId : null,
+          );
+        }
         const status = params.status ?? nested.status;
         if (typeof status === 'string') {
           const next = normalizeChatStatus(status);
@@ -1952,6 +2232,10 @@ export function useChat(
   ) => Promise<UploadedAttachment>;
   /** 撤销一条还没发出的排队消息（T23） */
   removeQueued: (id: string) => Promise<void>;
+  /** 把一条排队消息上移 / 下移一位 */
+  moveQueued: (id: string, direction: 'up' | 'down') => Promise<void>;
+  /** 立即发送某一条，不等前面的（插队） */
+  sendQueuedNow: (id: string) => Promise<void>;
   /**
    * 把远端附件换成一个可渲染的地址；拿不到时返回 null。
    *
@@ -2024,7 +2308,13 @@ export function useChat(
       只查一次：之后的轮询仍按原策略，只在 running 时才问。
     */
     openSession(runtime, sessionId, resolveCwd)
-      .then(() => refreshSessionStatus(runtime, sessionId))
+      .then(() =>
+        // 队列是服务端的：进会话先读一次，才不会漏掉电脑端排的、上次没发完的
+        Promise.allSettled([
+          refreshSessionStatus(runtime, sessionId),
+          refreshQueue(runtime, sessionId),
+        ]),
+      )
       .catch(() => undefined);
 
     /*
@@ -2057,6 +2347,8 @@ export function useChat(
           async () => cwdRef.current ?? null,
         ).catch(() => undefined);
         refreshSessionActivity(runtime, sessionId).catch(() => undefined);
+        // 断线期间的队列变化没有通知，重连后补一次
+        refreshQueue(runtime, sessionId).catch(() => undefined);
       }
     };
     syncPhase();
@@ -2078,6 +2370,8 @@ export function useChat(
         return;
       refreshSessionStatus(runtime, sessionId).catch(() => undefined);
       refreshSessionActivity(runtime, sessionId).catch(() => undefined);
+      // 队列通知可能丢：运行中本来就每 15 秒问一次状态，顺带把队列也对齐
+      refreshQueue(runtime, sessionId).catch(() => undefined);
     }, CHAT_STATUS_POLL_MS);
 
     const appState = AppState.addEventListener('change', next => {
@@ -2097,6 +2391,8 @@ export function useChat(
           async () => cwdRef.current ?? null,
         ).then(() => refreshSessionStatus(runtime, sessionId)),
         refreshSessionActivity(runtime, sessionId),
+        // 后台期间排进队列的消息在这条连接上没有通知，回来补一次
+        refreshQueue(runtime, sessionId),
       ]).finally(() => {
         if (
           binding !== bindingRevision ||
@@ -2123,6 +2419,7 @@ export function useChat(
     const runtime = active;
     if (!runtime) return;
     await openSession(runtime, sessionId, async () => cwdRef.current ?? null);
+    await refreshQueue(runtime, sessionId).catch(() => undefined);
   }, [sessionId]);
 
   /**
@@ -2157,8 +2454,15 @@ export function useChat(
         const id = uuidV4();
         scratchItem.queued = [
           ...scratchItem.queued,
-          { id, text: body, at: Date.now() },
+          {
+            id,
+            text: body,
+            at: Date.now(),
+            attachments: (attachments ?? []).map(item => item.name),
+          },
         ];
+        // 请求在途期间别让路上的快照把这条顶掉
+        scratchItem.queuePending.add(id);
         state.error = null;
         emit();
         try {
@@ -2175,6 +2479,8 @@ export function useChat(
           }
           emit();
           throw error;
+        } finally {
+          scratchItem.queuePending.delete(id);
         }
         return;
       }
@@ -2224,6 +2530,8 @@ export function useChat(
    *
    * 服务端可能已经把它发出去了（回 invalid_queue_item），这时不能装成撤销成功：
    * 本地照样移除占位——它已经在正文里出现了——但错误要挂出来。
+   * 失败后立刻回读一次队列：用户看到的列表必须与服务端一致，
+   * 不能停在「表面删掉了、其实还在」的状态。
    */
   const removeQueued = useCallback(
     async (id: string): Promise<void> => {
@@ -2232,6 +2540,8 @@ export function useChat(
       const target = item.queued.find(entry => entry.id === id);
       if (!runtime || !target) return;
       item.queued = item.queued.filter(entry => entry.id !== id);
+      // 撤销请求在途时，路上的快照里还有这条：别让它被加回来
+      item.queuePending.add(id);
       emit();
       try {
         await runtime.writer.queueRemove(sessionId, id);
@@ -2241,7 +2551,133 @@ export function useChat(
           state.error = toError(error);
           emit();
         }
+      } finally {
+        item.queuePending.delete(id);
       }
+      await refreshQueue(runtime, sessionId, { force: true }).catch(
+        () => undefined,
+      );
+    },
+    [sessionId],
+  );
+
+  /**
+   * 把一条排队消息上移 / 下移一位。
+   *
+   * 协议是「挪到 beforeId 前面」，null 表示队尾：
+   * 上移就是挪到前一条之前，下移是挪到后一条之后（没有后一条就队尾）。
+   */
+  const moveQueued = useCallback(
+    async (id: string, direction: 'up' | 'down'): Promise<void> => {
+      const runtime = active;
+      const item = scratchOf(sessionId);
+      const index = item.queued.findIndex(entry => entry.id === id);
+      if (!runtime || index === -1) return;
+
+      let beforeId: string | null;
+      if (direction === 'up') {
+        if (index === 0) return;
+        beforeId = item.queued[index - 1]!.id;
+      } else {
+        const after = item.queued[index + 2];
+        beforeId = index + 1 >= item.queued.length ? null : after?.id ?? null;
+      }
+
+      // 先按新顺序排好本地，请求失败再回读服务端纠正
+      const next = [...item.queued];
+      const [moving] = next.splice(index, 1);
+      const insertAt =
+        beforeId === null
+          ? next.length
+          : Math.max(0, next.findIndex(entry => entry.id === beforeId));
+      next.splice(insertAt, 0, moving!);
+      item.queued = next;
+      item.queuePending.add(id);
+      emit();
+      try {
+        await runtime.writer.queueMove(sessionId, id, beforeId);
+      } catch (error) {
+        log.warn('调整排队顺序失败', describeError(error));
+        if (bindingMatches(runtime.machineId, sessionId)) {
+          state.error = toError(error);
+          emit();
+        }
+      } finally {
+        item.queuePending.delete(id);
+      }
+      await refreshQueue(runtime, sessionId, { force: true }).catch(
+        () => undefined,
+      );
+    },
+    [sessionId],
+  );
+
+  /**
+   * 立即发送某一条（插队）。
+   *
+   * 交互与桌面端一致：正文**立刻**进入对话列表，同时从排队条移除，
+   * 不等服务端确认。这样点完之后用户看到的就是「我说了这句话」，
+   * 而不是「那条从列表里消失了、什么都没发生」。
+   *
+   * 真实回显到达时由 `queueMessageId` 认领这条占位（见 applySessionUpdate）；
+   * 提交失败就把占位撤掉、把队列项放回原位，并把错误挂出来。
+   *
+   * 本轮还在跑时服务端把它插进这一轮，空闲时直接开新一轮。
+   */
+  const sendQueuedNow = useCallback(
+    async (id: string): Promise<void> => {
+      const runtime = active;
+      const item = scratchOf(sessionId);
+      const index = item.queued.findIndex(entry => entry.id === id);
+      if (!runtime || index === -1) return;
+      const target = item.queued[index]!;
+
+      // 先把它摆进对话列表，再从排队条拿走
+      item.queued = item.queued.filter(entry => entry.id !== id);
+      item.queuePending.add(id);
+      const localId = `local-queued-${id}`;
+      const placeholder: ChatMessage = {
+        id: localId,
+        role: 'user',
+        at: Date.now(),
+        parts: [
+          ...(target.text ? [{ type: 'text' as const, text: target.text }] : []),
+          // 附件在手机上没有实体，只留一个名字供回显，真实文件由服务端管
+          ...target.attachments.map(name => ({
+            type: 'file' as const,
+            name,
+            uri: '',
+          })),
+        ],
+        pending: true,
+        queueMessageId: id,
+      };
+      state.messages = [...state.messages, placeholder];
+      state.error = null;
+      emit();
+
+      try {
+        await runtime.writer.queueSendNow(sessionId, id);
+      } catch (error) {
+        log.warn('立即发送排队消息失败', describeError(error));
+        // 没发出去：占位撤掉，那条放回队列原来的位置
+        state.messages = state.messages.filter(
+          message => message.id !== localId,
+        );
+        const restored = [...item.queued];
+        restored.splice(Math.min(index, restored.length), 0, target);
+        item.queued = restored;
+        if (bindingMatches(runtime.machineId, sessionId)) {
+          state.error = toError(error);
+        }
+        emit();
+      } finally {
+        item.queuePending.delete(id);
+      }
+      // 顺带对齐其余条目；这一条在途时已由 queuePending 挡住
+      await refreshQueue(runtime, sessionId, { force: true }).catch(
+        () => undefined,
+      );
     },
     [sessionId],
   );
@@ -2278,8 +2714,35 @@ export function useChat(
   const cancel = useCallback(async (): Promise<void> => {
     const runtime = active;
     if (!runtime) return;
-    const executionId = scratchOf(sessionId).executionId;
+    const item = scratchOf(sessionId);
+    const executionId = item.executionId;
     if (!executionId) {
+      /*
+        还没拿到 executionId 时先补一次队列：准备阶段的 preparationId
+        也能取消（服务端接受 executionId 或 preparationId 之一）。
+        状态通知可能只是还没到，问一次比直接报错好。
+      */
+      await refreshQueue(runtime, sessionId).catch(() => undefined);
+      const preparationId = item.preparationId;
+      if (preparationId) {
+        try {
+          await runtime.writer.cancelPreparation(sessionId, preparationId);
+          log.info('已请求取消准备', { preparationId });
+          if (bindingMatches(runtime.machineId, sessionId)) {
+            markCompleted();
+            state.status = 'interrupted';
+            patchSessionSummary(sessionId, { status: 'interrupted' });
+            emit();
+          }
+        } catch (error) {
+          log.error('取消准备失败', describeError(error));
+          if (bindingMatches(runtime.machineId, sessionId)) {
+            state.error = toError(error);
+            emit();
+          }
+        }
+        return;
+      }
       // 状态通知还没到（刚发出第一轮时最常见），本轮标识就还没确定
       if (bindingMatches(runtime.machineId, sessionId)) {
         state.error = toError(
@@ -2613,6 +3076,8 @@ export function useChat(
     loadOlder,
     send,
     removeQueued,
+    moveQueued,
+    sendQueuedNow,
     resolveFileLink,
     uploadAttachment,
     cancel,

@@ -174,6 +174,82 @@ const TABLE: Record<string, ErrorText> = {
     hint: '刷新一下会话状态再操作。',
     retryable: true,
   },
+
+  /*
+    引擎与上游的报错。
+    这些码由执行设备在边界归一（runtime `store/display.go` 的 errorPatterns），
+    认不出的原文会原样透传——所以码表要覆盖常见的那些，剩下的交给组件显示原文。
+  */
+  engine_cancelled: {
+    message: '这一轮已停止',
+    hint: '如果是你点的停止，忽略这条即可；否则重新发送。',
+    retryable: true,
+  },
+  engine_timeout: {
+    message: '等待模型响应超时',
+    hint: '模型服务响应太慢，重试一次通常就好。',
+    retryable: true,
+  },
+  engine_no_result: {
+    message: '这一轮没有产出结果',
+    hint: '执行中断了，重新发送一次。',
+    retryable: true,
+  },
+  engine_internal: {
+    message: '执行引擎内部出错',
+    hint: '重试一次；反复出现请更新电脑端的 MonkeyAI。',
+    retryable: true,
+  },
+  engine_no_response: {
+    message: '模型没有响应',
+    hint: '稍后重试，或换一个模型。',
+    retryable: true,
+  },
+  session_running: {
+    message: '任务正在运行中',
+    hint: '等这一轮结束再改这个设置。',
+    retryable: true,
+  },
+  session_missing: {
+    message: '这个任务在执行设备上已经不存在',
+    hint: '可能是电脑端删掉了它，重新新建一个任务。',
+    retryable: false,
+  },
+  context_overflow: {
+    message: '这一轮的内容超出模型上下文上限',
+    hint: '压缩一下上文，或把长内容作为附件再发。',
+    retryable: false,
+  },
+  upstream_unauthorized: {
+    message: '模型服务拒绝了这次请求（鉴权失败）',
+    hint: '到电脑端检查模型配置里的密钥。',
+    retryable: false,
+  },
+  upstream_rate_limited: {
+    message: '模型服务限流了',
+    hint: '等一两分钟再试。',
+    retryable: true,
+  },
+  upstream_unavailable: {
+    message: '模型服务暂时不可用',
+    hint: '稍后重试，或换一个模型。',
+    retryable: true,
+  },
+  upstream_rejected: {
+    message: '模型服务拒绝了这次请求',
+    hint: '重试不会改变结果；检查模型设置，或换一个模型。',
+    retryable: false,
+  },
+  tool_name_rejected: {
+    message: '当前模型不接受某个工具的名字',
+    hint: '到电脑端关掉相关连接后重试。',
+    retryable: false,
+  },
+  reporting_turn_pending: {
+    message: '上一条记录还没写完',
+    hint: '稍等几秒再发。',
+    retryable: true,
+  },
   invalid_cancel_target: {
     message: '要停止的这一轮已不存在',
     hint: '刷新一下会话状态。',

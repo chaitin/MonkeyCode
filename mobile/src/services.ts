@@ -15,6 +15,7 @@ import type {
   ChatMessage,
 } from './types';
 import type { SessionDetails } from './session/normalize';
+import type { QueueSnapshotView } from './session/queue';
 
 /* ---------------- M2：登录态 ---------------- */
 
@@ -192,6 +193,15 @@ export interface SessionService {
     modeId: string,
     expectedRevision?: number,
   ): Promise<string | null>;
+  /**
+   * 读会话的待发送队列（`_monkeyai/session/queue` 的 get）。
+   *
+   * 队列由执行设备持有并落盘，客户端只能镜像。远程连接协商了 queueHTTP 后，
+   * 状态通知只带 `queueChanged`，正文必须到这里取一次。
+   *
+   * 可选：旧服务端没有这条读取通道时缺席，调用方按「不刷新」处理。
+   */
+  queue?(sessionId: string): Promise<QueueSnapshotView>;
   /**
    * 把设备文件引用换成有时效的下载链接（`_monkeyai/files/link`）。
    *

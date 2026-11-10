@@ -40,6 +40,7 @@ import type {
   ToolCallDetail,
 } from '../types';
 import { AttachmentView } from './AttachmentView';
+import { ErrorNotice } from './ErrorNotice';
 import { Markdown } from './markdown/Render';
 import ToolCallCard from './ToolCallCard';
 import { sameToolActivity } from '../lib/tool-presentation';
@@ -412,7 +413,8 @@ function renderPart(
     case 'compaction':
       return null;
     case 'error':
-      return <Text style={styles.error}>{part.reason}</Text>;
+      // 原始码在这里翻成一句人话；引擎原文留在「详情」里，报障时能复制
+      return <ErrorNotice reason={part.reason} rawError={part.rawError} />;
     default:
       return null;
   }

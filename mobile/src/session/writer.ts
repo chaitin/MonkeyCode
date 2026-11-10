@@ -179,13 +179,48 @@ export class SessionWriter {
    *
    * 只能撤自己刚排进去的：已经开跑的那条服务端会回 invalid_queue_item，
    * 界面上应当把它当成「已经发出去了」处理。
+   *
+   * **不带 `_meta.operationId`**：运行时只对 add / sendNow 记录持久操作，
+   * 其余动作带了 operationId 会直接回 unsupported_operation——撤销表面成功、
+   * 队列其实没动，下次读快照那条又回来了。
    */
   async queueRemove(sessionId: string, id: string): Promise<void> {
     await this.client.request('_monkeyai/session/queue', {
       sessionId,
       action: 'remove',
       id,
-      _meta: { operationId: uuidV4() },
+    });
+  }
+
+  /**
+   * 调整排队顺序：把 id 挪到 beforeId 前面，null 表示挪到队尾。
+   *
+   * 同 queueRemove，不能带 operationId。
+   */
+  async queueMove(
+    sessionId: string,
+    id: string,
+    beforeId: string | null,
+  ): Promise<void> {
+    await this.client.request('_monkeyai/session/queue', {
+      sessionId,
+      action: 'move',
+      id,
+      beforeId,
+    });
+  }
+
+  /**
+   * 立即发送某一条，不等排在前面的。
+   *
+   * 本轮还在跑时服务端把它插进这一轮（steer），空闲时直接开新一轮。
+   * 这是手机上唯一「插队」的入口。
+   */
+  async queueSendNow(sessionId: string, id: string): Promise<void> {
+    await this.client.request('_monkeyai/session/queue', {
+      sessionId,
+      action: 'sendNow',
+      id,
     });
   }
 
@@ -249,6 +284,22 @@ export class SessionWriter {
         operationId: uuidV4(),
         ...(executionId ? { executionId } : {}),
       },
+    });
+  }
+
+  /**
+   * 取消一次还没开始的准备（`preparationId`）。
+   *
+   * 与 cancel 同一条 `session/cancel`，只是 _meta 里换成 preparationId：
+   * 服务端要求两者二选一，同时给会回 invalid_cancel_target。
+   */
+  async cancelPreparation(
+    sessionId: string,
+    preparationId: string,
+  ): Promise<void> {
+    await this.client.request('session/cancel', {
+      sessionId,
+      _meta: { operationId: uuidV4(), preparationId },
     });
   }
 

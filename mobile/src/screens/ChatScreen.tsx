@@ -507,6 +507,7 @@ export function ChatScreen({
     error,
     sending,
     queued,
+    queuePaused,
     pendingInteraction,
     plan,
     compaction,
@@ -527,6 +528,8 @@ export function ChatScreen({
     loadOlder,
     send,
     removeQueued,
+    moveQueued,
+    sendQueuedNow,
     resolveFileLink,
     uploadAttachment,
     cancel,
@@ -1629,9 +1632,16 @@ export function ChatScreen({
                 addAttachment().catch(() => undefined);
               }}
               hasPendingContent={attachments.length > 0 || queued.length > 0}
+              queuedCount={queued.length}
               attachments={
                 <>
-                  <QueuedBar items={queued} onRemove={removeQueued} />
+                  <QueuedBar
+                    items={queued}
+                    paused={queuePaused}
+                    onRemove={removeQueued}
+                    onMove={moveQueued}
+                    onSendNow={sendQueuedNow}
+                  />
                   <AttachmentBar
                     items={attachments}
                     onRemove={removeAttachment}

@@ -1,9 +1,11 @@
 /**
  * [INPUT]: 依赖排队消息列表（store/chat 的 QueuedMessage）、Icon 与主题 token。
- * [OUTPUT]: 输入框上方的一行「排队待发」清单：每条一行文字 + 右侧撤销按钮。
+ * [OUTPUT]: 输入框上方的「排队待发」清单：每条一行，序号 + 正文 + 上移 / 下移 / 立即发送 / 撤销。
  * [POS]: 对话页 Composer 的附件条之上；只在有排队消息时出现。
  * [PROTOCOL]: 队列由服务端持有（`_monkeyai/session/queue`），这里只是镜像；
- *             撤销走 queueRemove，不能只从界面删掉——那样消息照样会发出去。
+ *             四个动作都走服务端（remove / move / sendNow），不能只改界面——
+ *             只改界面的话，下次读快照服务端状态会把改动顶回来。
+ *             内容由 store/chat 主动 get 与 `queueChanged` 通知对齐。
  */
 
 import React from 'react';
@@ -18,12 +20,20 @@ import { useStyles, useTheme } from '../ui/ThemeProvider';
 export interface QueuedBarProps {
   /** 排队消息；缺省按空处理，调用方不必为「没有队列」多写一层判断 */
   items?: QueuedMessage[];
+  /** 服务端暂停（占位存不上时会停住）：给出解释，避免用户以为卡死了 */
+  paused?: boolean;
   onRemove(id: string): void;
+  onMove(id: string, direction: 'up' | 'down'): void;
+  /** 立即发送这一条：本轮还在跑时就是插进这一轮 */
+  onSendNow(id: string): void;
 }
 
 export function QueuedBar({
   items,
+  paused = false,
   onRemove,
+  onMove,
+  onSendNow,
 }: QueuedBarProps): React.JSX.Element | null {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
@@ -31,35 +41,106 @@ export function QueuedBar({
 
   return (
     <View style={styles.bar} testID="queued-bar">
-      <Text style={styles.head}>{`排队中 · ${items.length} 条`}</Text>
-      {items.map((item, index) => (
-        <View
-          key={item.id}
-          style={styles.row}
-          testID={`queued-item-${item.id}`}
-        >
-          <Text style={styles.order}>{`${index + 1}`}</Text>
-          <Text numberOfLines={1} style={styles.text}>
-            {item.text}
-          </Text>
-          <HapticPressable
-            accessibilityRole="button"
-            accessibilityLabel={`撤销排队消息：${item.text}`}
-            testID={`queued-remove-${item.id}`}
-            onPress={() => onRemove(item.id)}
-            hitSlop={6}
-            style={({ pressed }) => [styles.remove, pressed && styles.pressed]}
+      <Text style={styles.head}>
+        {paused
+          ? `排队中 · ${items.length} 条（已暂停，发送流程需要确认）`
+          : `排队中 · ${items.length} 条`}
+      </Text>
+      {items.map((item, index) => {
+        const first = index === 0;
+        const last = index === items.length - 1;
+        return (
+          <View
+            key={item.id}
+            style={styles.row}
+            testID={`queued-item-${item.id}`}
           >
-            <Icon
-              name="close"
-              size={11}
-              color={theme.color.textMuted}
-              strokeWidth={2}
+            <Text style={styles.order}>{`${index + 1}`}</Text>
+            {item.attachments.length > 0 ? (
+              <Icon
+                name="file"
+                size={11}
+                color={theme.color.textFaint}
+                strokeWidth={1.8}
+              />
+            ) : null}
+            <Text numberOfLines={1} style={styles.text}>
+              {item.text}
+            </Text>
+
+            <RowAction
+              testID={`queued-up-${item.id}`}
+              label={`上移排队消息：${item.text}`}
+              icon="chevron-up"
+              disabled={first}
+              onPress={() => onMove(item.id, 'up')}
             />
-          </HapticPressable>
-        </View>
-      ))}
+            <RowAction
+              testID={`queued-down-${item.id}`}
+              label={`下移排队消息：${item.text}`}
+              icon="chevron-down"
+              disabled={last}
+              onPress={() => onMove(item.id, 'down')}
+            />
+            <RowAction
+              testID={`queued-send-now-${item.id}`}
+              label={`立即发送排队消息：${item.text}`}
+              icon="arrow-up"
+              onPress={() => onSendNow(item.id)}
+            />
+            <RowAction
+              testID={`queued-remove-${item.id}`}
+              label={`撤销排队消息：${item.text}`}
+              icon="close"
+              onPress={() => onRemove(item.id)}
+            />
+          </View>
+        );
+      })}
+      <Text style={styles.hint}>
+        ‹ › 调整顺序 · ↑ 立即发送（插队）
+      </Text>
     </View>
+  );
+}
+
+function RowAction({
+  testID,
+  label,
+  icon,
+  disabled = false,
+  onPress,
+}: {
+  testID: string;
+  label: string;
+  icon: 'chevron-up' | 'chevron-down' | 'arrow-up' | 'close';
+  disabled?: boolean;
+  onPress(): void;
+}): React.JSX.Element {
+  const theme = useTheme();
+  const styles = useStyles(makeStyles);
+  return (
+    <HapticPressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled }}
+      testID={testID}
+      disabled={disabled}
+      onPress={onPress}
+      hitSlop={4}
+      style={({ pressed }) => [
+        styles.action,
+        disabled && styles.actionOff,
+        pressed && styles.pressed,
+      ]}
+    >
+      <Icon
+        name={icon}
+        size={12}
+        color={disabled ? theme.color.textFaint : theme.color.textMuted}
+        strokeWidth={2}
+      />
+    </HapticPressable>
   );
 }
 
@@ -76,7 +157,7 @@ const makeStyles = (theme: Theme) =>
     row: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 8,
+      gap: 6,
       paddingHorizontal: theme.space.gap,
       paddingVertical: 6,
       borderRadius: theme.radius.md,
@@ -93,11 +174,16 @@ const makeStyles = (theme: Theme) =>
       ...theme.typography.description,
       color: theme.color.textSecondary,
     },
-    remove: {
-      width: 18,
-      height: 18,
+    action: {
+      width: 22,
+      height: 22,
       alignItems: 'center',
       justifyContent: 'center',
+    },
+    actionOff: { opacity: 0.35 },
+    hint: {
+      ...theme.typography.caption,
+      color: theme.color.textFaint,
     },
     pressed: { opacity: 0.6 },
   });

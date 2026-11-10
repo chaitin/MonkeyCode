@@ -288,6 +288,69 @@ describe('SessionWriter.queueAdd', () => {
   });
 });
 
+describe('SessionWriter 队列增删改', () => {
+  /*
+    运行时只对 add / sendNow 记录持久操作；remove / move 带 operationId
+    会直接回 unsupported_operation，界面看着删了、服务端没动。
+    这几条用例就是在钉这个边界。
+  */
+  it('remove 不带 operationId', async () => {
+    const { client, calls } = fakeClient({});
+    const writer = new SessionWriter({ client });
+
+    await writer.queueRemove('s1', 'q1');
+
+    expect(calls[0]).toEqual({
+      method: '_monkeyai/session/queue',
+      params: { sessionId: 's1', action: 'remove', id: 'q1' },
+    });
+  });
+
+  it('move 带 beforeId，队尾用 null，同样不带 operationId', async () => {
+    const { client, calls } = fakeClient({});
+    const writer = new SessionWriter({ client });
+
+    await writer.queueMove('s1', 'q2', 'q1');
+    await writer.queueMove('s1', 'q2', null);
+
+    expect(calls[0]).toEqual({
+      method: '_monkeyai/session/queue',
+      params: { sessionId: 's1', action: 'move', id: 'q2', beforeId: 'q1' },
+    });
+    expect(calls[1].params).toEqual({
+      sessionId: 's1',
+      action: 'move',
+      id: 'q2',
+      beforeId: null,
+    });
+  });
+
+  it('sendNow 只带 id', async () => {
+    const { client, calls } = fakeClient({});
+    const writer = new SessionWriter({ client });
+
+    await writer.queueSendNow('s1', 'q3');
+
+    expect(calls[0]).toEqual({
+      method: '_monkeyai/session/queue',
+      params: { sessionId: 's1', action: 'sendNow', id: 'q3' },
+    });
+  });
+
+  it('取消准备用 preparationId，不与 executionId 同时出现', async () => {
+    const { client, calls } = fakeClient({});
+    const writer = new SessionWriter({ client });
+
+    await writer.cancelPreparation('s1', 'prep-1');
+
+    expect(calls[0].method).toBe('session/cancel');
+    const meta = (calls[0].params as { _meta: Record<string, unknown> })._meta;
+    expect(meta.preparationId).toBe('prep-1');
+    expect(meta).not.toHaveProperty('executionId');
+    expect(meta.operationId).toEqual(expect.any(String));
+  });
+});
+
 describe('SessionWriter.rename', () => {
   it('与桌面端共用 rename 方法；提交去空白的标题并保留来源', async () => {
     const { client, calls } = fakeClient({

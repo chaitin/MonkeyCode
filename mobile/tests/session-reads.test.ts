@@ -328,4 +328,65 @@ describe('SessionService', () => {
       code: 'read_too_large',
     });
   });
+
+  it('queue 走数据通道的 get，并归一出快照', async () => {
+    const { service } = makeService(stubClient());
+    const mock = installFetch(() =>
+      jsonResponse({
+        result: {
+          sessionId: SESSION_ID,
+          eventSeq: 42,
+          queue: {
+            paused: true,
+            messages: [
+              {
+                id: 'q1',
+                text: '电脑端排的那条',
+                attachments: [{ name: 'log.txt', path: 'uploads/log.txt', isImage: false }],
+              },
+            ],
+          },
+        },
+      }),
+    );
+
+    const snapshot = await service.queue!(SESSION_ID);
+
+    expect(lastCall(mock).body).toEqual({
+      method: '_monkeyai/session/queue',
+      params: { sessionId: SESSION_ID, action: 'get' },
+    });
+    expect(snapshot).toMatchObject({
+      eventSeq: 42,
+      paused: true,
+      messages: [{ id: 'q1', text: '电脑端排的那条', attachments: ['log.txt'] }],
+    });
+  });
+
+  it('queue 读不到正文时退回 ACP 的 get', async () => {
+    installFetch(() => jsonResponse({ error: { code: 'session_reads_unavailable' } }));
+    const client = stubClient(
+      {},
+      {
+        sessionId: SESSION_ID,
+        eventSeq: 7,
+        queue: { paused: false, messages: [{ id: 'q2', text: '本地回落', attachments: [] }] },
+      },
+    );
+    const { service } = makeService(client);
+
+    const snapshot = await service.queue!(SESSION_ID);
+
+    expect(client.request).toHaveBeenCalledWith('_monkeyai/session/queue', {
+      sessionId: SESSION_ID,
+      action: 'get',
+    });
+    expect(snapshot.messages.map(message => message.text)).toEqual(['本地回落']);
+  });
+
+  it('queue 响应缺 messages 时抛错，不把队列当成空的', async () => {
+    installFetch(() => jsonResponse({ result: { sessionId: SESSION_ID, eventSeq: 1 } }));
+    const { service } = makeService(stubClient({}, {}));
+    await expect(service.queue!(SESSION_ID)).rejects.toThrow('queue.messages');
+  });
 });
