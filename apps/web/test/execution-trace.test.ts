@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实消息分组、工具摘要，以及隔离 Hook 状态的 AssistantMessage。
- * [OUTPUT]: 验证纯思考与混合思考均使用 18px Y 形灯丝矢量灯泡、思考默认不展示内容、运行中与历史均可点击展开全文、工具活动可随时收起且更新不重开，工作流标题使用真实名称且缺失时回退通用标签，以及程序批次优先操作说明、单操作直接显示对象、多操作批次默认收起且点击后才显示子步骤；执行箭头位于完整标题后，不展示冗余状态文字，执行过程总览与步骤标题均不显示操作次数角标；操作图标区分真实工具类型与批次子操作，失败保留警告；通用工具行按图标、工具调用、工具原名展示且不附参数；读取和写入行仅展示文件名且保留路径提示与原文件导航，单工具与单操作批次点击后只展示实际工具的完整调用记录，不附参数、结果或技术详情入口，ExecuteCode 批次不再提供额外详情，并保留完整调用记录和导航；有无导航回调均优先保留说明，文件与网址独立导航并保留来源和详情。
+ * [OUTPUT]: 验证纯思考与混合思考均使用 18px Y 形灯丝矢量灯泡、思考默认不展示内容、运行中与历史均可点击展开全文、工具活动可随时收起且更新不重开，工作流标题使用真实名称且缺失时回退通用标签，以及多操作批次按动作汇总真实对象且小结不能遮掉文件名、单操作直接显示对象、开启摘要时多操作批次默认收起，关闭摘要时简短标题且默认展开子操作，手动选择不随开关、历史或追加重置；执行箭头位于完整标题后，不展示冗余状态文字，执行过程总览与步骤标题均不显示操作次数角标；操作图标区分真实工具类型与批次子操作，失败保留警告；通用工具行按图标、工具调用、工具原名展示且不附参数；读取和写入行仅展示文件名且保留路径提示与原文件导航，单工具与单操作批次点击后只展示实际工具的完整调用记录，不附参数、结果或技术详情入口，ExecuteCode 批次不再提供额外详情，并保留完整调用记录和导航；有无导航回调均优先保留说明，文件与网址独立导航并保留来源和详情。
  * [POS]: 会话执行过程的组件回归，压缩信息按原位置展示并保留释放量；不连接运行时或执行工具。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -76,6 +76,7 @@ function fixture(extra: Record<string, unknown> = {}) {
     '@/entities/image-preview/AttachmentImage': { AttachmentImage: 'AttachmentImage' },
     '@/entities/tool-call/presentation': presentation,
     '@/entities/tool-call/server-labels': { useServerLabels: () => new Map() },
+    '@/features/settings/store': { useSettings: (select: (state: { config: null }) => unknown) => select({ config: null }) },
     '@/entities/tool-call/ToolDetails': { ToolDetails: 'ToolDetails' },
     '@/entities/tool-call/ToolName': { ToolName: 'ToolName' },
     './execution-trace.css': {},
@@ -136,6 +137,113 @@ test('tool paths stay workspace-relative and redact external host paths', () => 
   const described = presentation.describeTool({ name: 'Write', kind: 'edit', title: 'Write research.md', input: { file_path: '/Users/alice/Library/Application Support/MonkeyAI/research.md' } }, '/workspace')
   assert.equal(described.summary, 'research.md')
   assert.equal(described.fullSummary, 'research.md')
+})
+
+test('批次标题汇总读取、写入、修改、搜索与命令对象，不被笼统小结替代', () => {
+  for (const [calls, expected] of [
+    [[['Read', { file_path: '/repo/src/a.ts' }], ['Read', { file_path: '/repo/src/b.ts' }]], 'tools.actions.read a.ts，b.ts'],
+    [[['Edit', { file_path: '/repo/src/a.ts' }], ['Edit', { file_path: '/repo/src/b.ts' }]], 'tools.actions.edit a.ts，b.ts'],
+    [[['Write', { file_path: '/repo/src/a.ts' }], ['Write', { file_path: '/repo/src/b.ts' }]], 'tools.actions.write a.ts，b.ts'],
+    [[['Read', { file_path: '/repo/src/a.ts' }], ['Edit', { file_path: '/repo/src/b.ts' }]], 'tools.actions.read a.ts / tools.actions.edit b.ts'],
+    [[['Grep', { pattern: 'useState' }], ['Grep', { pattern: 'useEffect' }]], 'tools.actions.grep useState，useEffect'],
+    [[['Bash', { command: 'pnpm test', description: '运行测试' }], ['Bash', { command: 'pnpm build', description: '构建前端' }]], 'tools.actions.command 运行测试，构建前端'],
+  ] as const) {
+    const f = fixture({ 'react-i18next': { useTranslation: () => ({ t: (key: string) => key === 'tools.targetSeparator' ? '，' : key }) } })
+    const toolCalls = {
+      batch: { id: 'batch', name: 'ExecuteCode', title: 'ExecuteCode', status: 'in_progress', summary: '执行操作' },
+      ...Object.fromEntries(calls.map(([name, input], index) => [String(index), { id: String(index), name, title: name, input, status: 'completed', parentToolCallId: 'batch' }])),
+    }
+    const tree = f.assistant({
+      cwd: '/repo', running: true, streaming: true, toolCalls,
+      parts: ['batch', ...calls.map((_, index) => String(index))].map(toolCallId => ({ type: 'tool_call', toolCallId })),
+    })
+    const traceElement = elements(tree).find(node => node.type?.name === 'ExecutionTrace')
+    const trace = { ...traceElement, props: { ...traceElement.props } }
+    const renderTrace = f.renderer(trace)
+    const batch = () => elements(renderTrace()).find(node => node.type?.name === 'ToolStep')
+    const collapsed = f.renderer(batch())()
+    const label = elements(collapsed).find(node => node.props.className === 'execution-tool-name')
+    assert.equal(label.props.children, expected)
+    assert.equal(collapsed.props.open, false)
+    assert.equal(elements(collapsed).some(node => node.type?.name === 'ToolStep'), false)
+    const title = elements(collapsed).find(node => node.type === 'CollapsibleTrigger').props.title
+    if (calls[0][0] === 'Read') assert.match(title, /src\/a\.ts/)
+    assert.doesNotMatch(title, /执行操作|\/repo\//)
+    collapsed.props.onOpenChange(true)
+    trace.props.toolCalls = { ...toolCalls, batch: { ...toolCalls.batch, summary: '迟到的小结' } }
+    const updated = f.renderer(batch())()
+    assert.equal(updated.props.open, true, '小结更新保留用户选择')
+    assert.equal(elements(updated).find(node => node.props.className === 'execution-tool-name').props.children, expected)
+    assert.equal(elements(updated).filter(node => node.type?.name === 'ToolStep').length, calls.length)
+  }
+})
+
+test('关闭摘要时多操作批次使用简短标题并默认展开，手动收起后追加和切换开关不重开', () => {
+  for (const summary of [undefined, '已有的批次小结']) {
+    const settings = { config: { display: { tool_use_summaries: false, tool_summaries: true } } }
+    const f = fixture({ '@/features/settings/store': { useSettings: (select: (state: typeof settings) => unknown) => select(settings) } })
+    const toolCalls = {
+      batch: { id: 'batch', name: 'ExecuteCode', status: 'in_progress', summary },
+      first: { id: 'first', name: 'Read', title: 'Read', status: 'completed', parentToolCallId: 'batch', input: { file_path: '/repo/a.ts' }, output: '文件正文不应自动展开' },
+      second: { id: 'second', name: 'Edit', title: 'Edit', status: 'completed', parentToolCallId: 'batch', input: { file_path: '/repo/b.ts' } },
+    }
+    const tree = f.assistant({
+      cwd: '/repo', running: true, streaming: true, toolCalls,
+      parts: Object.keys(toolCalls).map(toolCallId => ({ type: 'tool_call', toolCallId })),
+    })
+    const traceElement = elements(tree).find(node => node.type?.name === 'ExecutionTrace')
+    const trace = { ...traceElement, props: { ...traceElement.props } }
+    const renderTrace = f.renderer(trace)
+    const batch = () => elements(renderTrace()).find(node => node.type?.name === 'ToolStep')
+    const renderBatch = () => f.renderer(batch())()
+    const opened = renderBatch()
+    assert.equal(opened.props.open, true)
+    assert.equal(elements(opened).find(node => node.props.className === 'execution-tool-name').props.children, 'tools.batchCall')
+    const children = elements(opened).filter(node => node.type?.name === 'ToolStep')
+    assert.equal(children.length, 2)
+    for (const child of children) {
+      const rendered = f.renderer(child)()
+      assert.equal(rendered.props.open, false, '只展开批次，不自动展开文件或修改正文')
+      assert.equal(elements(rendered).some(node => node.type === 'ToolDetails'), false)
+    }
+    opened.props.onOpenChange(false)
+    trace.props.block.steps.push({ index: 3, part: { type: 'tool_call', toolCallId: 'third' } })
+    trace.props.toolCalls = { ...toolCalls, third: { ...toolCalls.first, id: 'third', input: { file_path: '/repo/c.ts' } } }
+    assert.equal(renderBatch().props.open, false)
+    settings.config.display.tool_use_summaries = true
+    assert.equal(renderBatch().props.open, false)
+    settings.config.display.tool_use_summaries = false
+    assert.equal(renderBatch().props.open, false, '开关切换保留手动收起')
+    trace.props.running = false
+    trace.props.current = false
+    renderTrace().props.onOpenChange(true)
+    assert.equal(renderBatch().props.open, false, '历史与外层重新展开同样保留选择')
+    renderBatch().props.onOpenChange(true)
+    assert.equal(elements(renderBatch()).filter(node => node.type?.name === 'ToolStep').length, 3)
+  }
+})
+
+test('关闭摘要不自动打开单操作正文，新增第二项后才默认展开批次', () => {
+  const settings = { config: { display: { tool_use_summaries: false } } }
+  const f = fixture({ '@/features/settings/store': { useSettings: (select: (state: typeof settings) => unknown) => select(settings) } })
+  const toolCalls = {
+    batch: { id: 'batch', name: 'ExecuteCode', status: 'in_progress' },
+    child: { id: 'child', name: 'Read', status: 'completed', parentToolCallId: 'batch', input: { file_path: '/repo/a.ts' } },
+  }
+  const tree = f.assistant({ toolCalls, running: true, streaming: true, parts: Object.keys(toolCalls).map(toolCallId => ({ type: 'tool_call', toolCallId })) })
+  const traceElement = elements(tree).find(node => node.type?.name === 'ExecutionTrace')
+  const trace = { ...traceElement, props: { ...traceElement.props } }
+  const renderTrace = f.renderer(trace)
+  const renderBatch = () => f.renderer(elements(renderTrace()).find(node => node.type?.name === 'ToolStep'))()
+  assert.equal(renderBatch().props.open, false)
+  assert.equal(elements(renderBatch()).some(node => node.type === 'ToolDetails'), false)
+  trace.props.block.steps.push({ index: 2, part: { type: 'tool_call', toolCallId: 'second' } })
+  trace.props.toolCalls = { ...toolCalls, second: { ...toolCalls.child, id: 'second', input: { file_path: '/repo/b.ts' } } }
+  assert.equal(renderBatch().props.open, true)
+  settings.config.display.tool_use_summaries = true
+  assert.equal(renderBatch().props.open, false, '未手动选择时默认值跟随摘要开关')
+  settings.config.display.tool_use_summaries = false
+  assert.equal(renderBatch().props.open, true)
 })
 
 test('program labels prefer received summaries and never expose source or legacy titles', () => {

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 ToolCallView 与工具的原始输入、输出。
- * [OUTPUT]: 提供真实工具身份、单行参数摘要、路径展示（读取、写入和修改文件摘要仅留文件名）、安全导航目标、工作流真实名称和结构化输出解析；代码模式程序仅展示收到的批次小结，不回显源码或旧标题，结果按 output/error 拆分。
+ * [OUTPUT]: 提供真实工具身份、单行参数摘要、路径展示（文件操作摘要仅留文件名）、按动作归类且保留真实对象的批次摘要、安全导航目标、工作流真实名称和结构化输出解析；代码模式程序仅展示收到的批次小结，不回显源码或旧标题，结果按 output/error 拆分。
  * [POS]: 工具展示的纯转换层，不翻译或修改引擎原始数据。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -184,6 +184,7 @@ export function describeTool(call: Pick<ToolCallView, 'name' | 'kind' | 'title' 
   let summary = ''
   let code = false
   let path = false
+  let patchPaths: string[] = []
   switch (base) {
     case 'command':
       summary = inputText(input, 'command', 'description')
@@ -196,6 +197,11 @@ export function describeTool(call: Pick<ToolCallView, 'name' | 'kind' | 'title' 
     case 'code':
       summary = inputText(input, 'file_path', 'notebook_path', 'path')
       path = code = true
+      break
+    case 'patch':
+      patchPaths = [...new Set([...inputText(input, 'patch').matchAll(/^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)\r?$/gm)].map(match => match[1].trim()).filter(Boolean))]
+      patchPaths = patchPaths.map(path => workspaceRelativePath(path, cwd) ?? displayPath(path, cwd))
+      summary = patchPaths.map(path => path.split(/[\\/]/).filter(Boolean).at(-1) ?? path).join(', ')
       break
     case 'glob':
     case 'grep':
@@ -244,9 +250,28 @@ export function describeTool(call: Pick<ToolCallView, 'name' | 'kind' | 'title' 
       if (url.protocol === 'http:' || url.protocol === 'https:') target = { kind: 'url', url: url.href }
     } catch { /* 流式未完成或非网页地址保持普通文字。 */ }
   }
-  const filenameOnly = base === 'read' || base === 'write' || base === 'edit'
-  const fullSummary = filenameOnly && target?.kind === 'file' ? target.path : path ? displayPath(summary, cwd) : summary
-  return { action, summary: filenameOnly ? fullSummary.split(/[\\/]/).filter(Boolean).at(-1) ?? fullSummary : fullSummary, fullSummary, code, isPath: path, ...(target ? { target } : {}) }
+  const filenameOnly = base === 'read' || base === 'write' || base === 'edit' || base === 'editNotebook'
+  const fullSummary = patchPaths.length ? patchPaths.join(', ') : filenameOnly && target?.kind === 'file' ? target.path : path ? displayPath(summary, cwd) : summary
+  return { action, summary: patchPaths.length ? summary : filenameOnly ? fullSummary.split(/[\\/]/).filter(Boolean).at(-1) ?? fullSummary : fullSummary, fullSummary, code, isPath: path, ...(target ? { target } : {}) }
+}
+
+/** 批次标题只汇总真实子操作；未知工具沿用工具名，不把任意参数或父程序当作对象。 */
+export function describeToolBatch(calls: readonly ToolCallView[], cwd = '', labels?: ReadonlyMap<string, string>, separator = ', ') {
+  const groups = new Map<string, { summary: string; fullSummary: string }[]>()
+  for (const call of calls) {
+    const described = describeTool(call, cwd, labels)
+    const description = described.action === 'command' || described.action === 'commandBackground'
+      ? inputText(inputRecord(call.input), 'description').trim() : ''
+    const item = { summary: description || described.summary, fullSummary: description || described.fullSummary }
+    const objects = groups.get(described.action) ?? []
+    if (item.summary && !objects.some(object => object.fullSummary === item.fullSummary)) objects.push(item)
+    groups.set(described.action, objects)
+  }
+  return [...groups].map(([action, objects]) => ({
+    action,
+    summary: objects.map(object => object.summary).join(separator),
+    fullSummary: objects.map(object => object.fullSummary).join(separator),
+  }))
 }
 
 export interface FileLine {

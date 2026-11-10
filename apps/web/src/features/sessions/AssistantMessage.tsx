@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 助手消息分片、工具调用投影、来源会话和文件、浏览器打开回调。
- * [OUTPUT]: 带已验证文件引用的正文与实时活动流；思考用 18px Y 形灯丝矢量灯泡标记，与执行步骤同级展示，操作图标占用原标记位置并表示状态，总览与步骤的展开箭头均紧跟标题且悬浮或键盘聚焦才显示，执行过程总览与步骤标题均不显示操作次数角标；通用工具行按图标、工具调用、工具原名展示，参数只留在详情；工具动作与对象以空格分隔，不插入分隔点；工作流步骤显示动作与真实工作流名称，缺失时保留通用标签；工具批次用操作说明展示，点击单个工具只展示该工具的完整调用记录，不合并父脚本，不再展示“查看技术详情”；ExecuteCode 批次只展示子工具列表，不附自己的结果或技术入口，操作说明不打开文件或网页，只有文件名和网址可以打开预览；优先展示操作说明并在剩余空间露出对象，读取和写入文件仅显示文件名且悬停保留路径，多操作批次默认只显示标题，用户点击后才显示子操作与详情。生成图片跟在对应生成步骤后并横排，一排放不下时滚轮翻看，不集中接到回复末尾。
+ * [OUTPUT]: 带已验证文件引用的正文与实时活动流；思考用 18px Y 形灯丝矢量灯泡标记，与执行步骤同级展示，操作图标占用原标记位置并表示状态，总览与步骤的展开箭头均紧跟标题且悬浮或键盘聚焦才显示，执行过程总览与步骤标题均不显示操作次数角标；通用工具行按图标、工具调用、工具原名展示，参数只留在详情；工具动作与对象以空格分隔，不插入分隔点；工作流步骤显示动作与真实工作流名称，缺失时保留通用标签；多操作批次按真实动作汇总文件名、搜索词或命令说明，同类对象去重且悬停保留安全路径，小结不能遮掉操作对象；单操作批次用操作说明展示，点击单个工具只展示该工具的完整调用记录，不合并父脚本，不再展示“查看技术详情”；ExecuteCode 批次只展示子工具列表，不附自己的结果或技术入口，操作说明不打开文件或网页，只有文件名和网址可以打开预览；优先展示操作说明并在剩余空间露出对象，读取和写入文件仅显示文件名且悬停保留路径，开启摘要时多操作批次默认收起；关闭摘要时只显示“批次调用”并默认展开子操作，手动选择不随追加或开关变化重置，单操作仍不自动展开正文。生成图片跟在对应生成步骤后并横排，一排放不下时滚轮翻看，不集中接到回复末尾。
  * [POS]: 会话消息展示；压缩完成以简短信息行展示，活动与历史均可手动收起，用户选择不随流式更新重置，整轮阶段与耗时仍由回复末尾活动行提供。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -14,11 +14,12 @@ import { useMessageFiles } from './useMessageFiles'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@monkeyai/ui/components/collapsible'
 import { Markdown, type MarkdownImages } from '@/shared/markdown/Markdown'
 import { AttachmentImage } from '@/entities/image-preview/AttachmentImage'
-import { continuedAgentId, describeTool, inputRecord, inputText, toolIdentity } from '@/entities/tool-call/presentation'
+import { continuedAgentId, describeTool, describeToolBatch, inputRecord, inputText, toolIdentity } from '@/entities/tool-call/presentation'
 import { useServerLabels } from '@/entities/tool-call/server-labels'
 import { ToolDetails } from '@/entities/tool-call/ToolDetails'
 import { ToolName } from '@/entities/tool-call/ToolName'
 import type { ViewToolCall } from './store'
+import { useSettings } from '@/features/settings/store'
 import { groupAssistantParts, type ProcessBlock } from './message-blocks'
 import { CompactionNotice } from './CompactionNotice'
 import { ErrorNotice } from './ErrorNotice'
@@ -161,6 +162,7 @@ function ExecutionTrace({
   onOpenBrowser?: (url: string) => void
 }) {
   const { t } = useTranslation()
+  const summariesEnabled = useSettings(state => state.config?.display.tool_use_summaries ?? true)
   const executing = running && current
   // 思考长出工具时保留同一个组件；后续工具追加复用视口，避免滚动位置重置。
   const pureThought = block.steps.every(({ part }) => part.type === 'thought')
@@ -196,6 +198,7 @@ function ExecutionTrace({
                 if (parent) return null
                 const nested = Boolean(call?.parentToolCallId && toolCalls[call.parentToolCallId])
                 const program = call?.name === 'ExecuteCode'
+                const children = program ? calls.filter(child => child.parentToolCallId === call.id) : []
                 return (
                 <li key={index} className="execution-step" data-nested={nested || undefined}>
                   {part.type === 'thought' ? (
@@ -206,9 +209,10 @@ function ExecutionTrace({
                     <ToolStep
                       call={toolCalls[part.toolCallId]} running={running} cwd={cwd} sessionId={sessionId}
                       onOpenWorkspaceFile={onOpenWorkspaceFile} onOpenBrowser={onOpenBrowser}
-                      programOpen={program ? Boolean(programs[call.id]) : undefined}
+                      programOpen={program ? programs[call.id] ?? (!summariesEnabled && children.length > 1) : undefined}
+                      summariesEnabled={summariesEnabled}
                       onProgramOpenChange={program ? next => setPrograms({ ...programs, [call.id]: next }) : undefined}
-                      nestedCalls={program ? calls.filter(child => child.parentToolCallId === call.id) : undefined}
+                      nestedCalls={children}
                     />
                   )}
                 </li>
@@ -247,7 +251,7 @@ function ThoughtStep({ text, streaming }: { text: string; streaming: boolean }) 
   )
 }
 
-function ToolStep({ call, running, cwd, sessionId, onOpenWorkspaceFile, onOpenBrowser, programOpen, onProgramOpenChange, nestedCalls = [] }: { call: ViewToolCall; running: boolean; cwd: string; sessionId?: string; onOpenWorkspaceFile?: OpenWorkspaceFile; onOpenBrowser?: (url: string) => void; programOpen?: boolean; onProgramOpenChange?: (open: boolean) => void; nestedCalls?: ViewToolCall[] }) {
+function ToolStep({ call, running, cwd, sessionId, onOpenWorkspaceFile, onOpenBrowser, programOpen, onProgramOpenChange, nestedCalls = [], summariesEnabled = true }: { call: ViewToolCall; running: boolean; cwd: string; sessionId?: string; onOpenWorkspaceFile?: OpenWorkspaceFile; onOpenBrowser?: (url: string) => void; programOpen?: boolean; onProgramOpenChange?: (open: boolean) => void; nestedCalls?: ViewToolCall[]; summariesEnabled?: boolean }) {
   const { t } = useTranslation()
   const [expanded, setExpanded] = useState(false)
   const open = programOpen ?? expanded
@@ -266,13 +270,14 @@ function ToolStep({ call, running, cwd, sessionId, onOpenWorkspaceFile, onOpenBr
     const description = inputText(inputRecord(child.input), 'description').trim()
     return { action: described.action, description, label: described.action === 'workflow' && described.summary ? [t('tools.actions.workflow'), described.summary].join(' ') : description || [t('tools.actions.' + described.action), described.summary].filter(Boolean).join(' ') }
   })
-  const programLabel = summary || (operationNames.length === 1 ? operationNames[0].label
-    : operationNames.length > 1 ? operationNames.every(item => item.description) && operationNames.length <= 2
-      ? operationNames.map(item => item.description).join(' / ')
-      : [...new Set(operationNames.map(item => t('tools.actions.' + item.action)))].join(' / ')
-    : t(active ? 'tools.preparing' : 'tools.runScript'))
+  const batchOperations = describeToolBatch(nestedCalls, cwd, labels, t('tools.targetSeparator'))
+  const batchLabel = (full: boolean) => batchOperations.map(item => [t('tools.actions.' + item.action), full ? item.fullSummary : item.summary].filter(Boolean).join(' ')).join(' / ')
+  const plainBatch = !summariesEnabled && operationNames.length > 1
+  const programLabel = plainBatch ? t('tools.batchCall') : operationNames.length > 1 ? batchLabel(false)
+    : summary || (operationNames[0]?.label ?? t(active ? 'tools.preparing' : 'tools.runScript'))
+  const programFullSummary = plainBatch ? programLabel : operationNames.length > 1 ? batchLabel(true) : fullSummary
   const singlePresentation = singleChild ? describeTool(singleChild, cwd, labels) : undefined
-  const singleObject = singlePresentation?.isPath || singlePresentation?.target?.kind === 'url' ? singlePresentation.summary : ''
+  const singleObject = singlePresentation?.isPath || singlePresentation?.target?.kind === 'url' || singlePresentation?.action === 'patch' ? singlePresentation.summary : ''
   const workflowName = action === 'workflow' ? summary : singlePresentation?.action === 'workflow' ? singlePresentation.summary : ''
   const label = (workflowName ? [t('tools.actions.workflow'), workflowName].join(' ') : '') || (program ? singleObject ? summary || operationNames[0].description || t('tools.actions.' + singlePresentation!.action) : programLabel : commandDescription || t('tools.actions.' + action))
   const showSingleObject = Boolean(singleObject && !label.includes(singleObject))
@@ -305,7 +310,7 @@ function ToolStep({ call, running, cwd, sessionId, onOpenWorkspaceFile, onOpenBr
         {(hasDetail || hasChildren) && <CollapsibleTrigger className="execution-tool-expand" aria-label={t('tools.actions.' + action)} title={call.name}>
           <HugeiconsIcon icon={ArrowRight01Icon} size={11} strokeWidth={1.6} className="execution-chevron" data-open={open || undefined} aria-hidden="true" />
         </CollapsibleTrigger>}
-      </div> : <CollapsibleTrigger className="execution-tool-trigger" data-object={hasObjectSummary || undefined} disabled={!hasDetail && !hasChildren} title={[identity?.source, call.name, identity ? '' : fullSummary].filter(Boolean).join(' ')}>
+      </div> : <CollapsibleTrigger className="execution-tool-trigger" data-object={hasObjectSummary || undefined} disabled={!hasDetail && !hasChildren} title={[identity?.source, call.name, identity ? '' : program ? programFullSummary : fullSummary].filter(Boolean).join(' ')}>
         <span className="execution-tool-name">{identity ? t('session.executionTool') : label}</span>
         {identity ? <ToolName name={identity.name} title={[identity.source, call.name].filter(Boolean).join(' ')} className="execution-tool-identity" /> : (program ? showSingleObject : !commandDescription && !workflowName && summary) && (
           <span className="execution-tool-summary" data-code={(program ? singlePresentation?.code : code) || undefined} title={program ? singlePresentation?.fullSummary : undefined}>
@@ -319,7 +324,7 @@ function ToolStep({ call, running, cwd, sessionId, onOpenWorkspaceFile, onOpenBr
         {!singleChild && hasChildren && <ol className="execution-steps execution-program-steps">
           {nestedCalls.map(child => <li key={child.id} className="execution-step">
             {child.name === 'Agent' || continuedAgentId(child) ? <SubagentStep call={child} running={running} cwd={cwd} sessionId={sessionId} />
-              : <ToolStep call={child} running={running} cwd={cwd} sessionId={sessionId} onOpenWorkspaceFile={onOpenWorkspaceFile} onOpenBrowser={onOpenBrowser} />}
+              : <ToolStep call={child} running={running} cwd={cwd} sessionId={sessionId} onOpenWorkspaceFile={onOpenWorkspaceFile} onOpenBrowser={onOpenBrowser} summariesEnabled={summariesEnabled} />}
           </li>)}
         </ol>}
         {hasDetail && !singleChild && <ToolDetails call={call} cwd={cwd} running={running} sessionId={sessionId} recordOnly />}
