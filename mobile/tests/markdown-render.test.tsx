@@ -481,6 +481,18 @@ describe('助手消息', () => {
     );
   });
 
+  it.each<ChatMessage['parts']>([
+    [{ type: 'tool_call', toolCallId: 'call-1' }],
+    [{ type: 'file', name: 'result.txt', uri: 'file:///result.txt' }],
+    [{ type: 'error', reason: 'engine_cancelled' }],
+    [{ type: 'text', text: ' \n ' }, { type: 'tool_call', toolCallId: 'call-1' }],
+  ])('没有可复制正文时不显示复制按钮（%j）', (...parts) => {
+    const rendered = render(
+      <AssistantMessage message={{ ...message, parts }} toolCalls={toolCalls} turnRunning={false} />,
+    );
+    expect(found(rendered, 'assistant-copy')).toHaveLength(0);
+  });
+
   it('流式消息正文不单独渲染思考状态，由 ChatScreen 为当前轮次统一显示', () => {
     const rendered = render(
       <AssistantMessage

@@ -2177,6 +2177,38 @@ describe('ChatScreen', () => {
     }
   });
 
+  it('跨助手记录的连续 44 次和 6 次工具操作合成一个块，无正文时不显示复制', async () => {
+    const calls = Array.from({ length: 50 }, (_, index) => ({
+      type: 'tool_call' as const,
+      toolCallId: `batch-${index}`,
+    }));
+    (fake.service.history as jest.Mock).mockResolvedValueOnce({
+      messages: [
+        { id: 'batch-user', role: 'user', at: 1, parts: [{ type: 'text', text: '继续任务' }] },
+        { id: 'batch-first', role: 'assistant', at: 2, parts: calls.slice(0, 44) },
+        { id: 'batch-second', role: 'assistant', at: 3, parts: calls.slice(44) },
+      ],
+      toolCalls: {},
+      olderCursor: null,
+      newerCursor: null,
+      eventSeq: 0,
+    });
+    const rendered = await renderChat();
+    const responses = rendered.root.findAllByType(AssistantMessage);
+    expect(responses).toHaveLength(1);
+    expect(responses[0].props.message.id).toBe('batch-first');
+    expect(responses[0].props.message.parts).toHaveLength(50);
+    expect(texts(rendered)).not.toContain('复制原文');
+    const toggle = responses[0].find(
+      node => node.props.testID === 'process-toggle' && typeof node.props.onPress === 'function',
+    );
+    await ReactTestRenderer.act(async () => toggle.props.onPress());
+    expect(texts(rendered)).toContain('执行了 50 次操作');
+    // One display row owns both disclosure and FlatList scroll anchors.
+    const list = rendered.root.findByType(FlatList);
+    expect(list.props.data.map((item: ChatMessage) => item.id)).toEqual(['batch-user', 'batch-first']);
+  });
+
   it('助手消息提供复制原文操作', async () => {
     const rendered = await renderChat();
     const all = texts(rendered);

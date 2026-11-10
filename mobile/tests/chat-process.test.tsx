@@ -658,7 +658,7 @@ describe('消息操作行', () => {
     expect(spy).toHaveBeenCalledWith(first + '\n\n' + final);
   });
 
-  it('只有过程没有正文时保留按钮但禁用复制', () => {
+  it('只有过程没有正文时不显示复制按钮和操作行', () => {
     const rendered = render(
       <AssistantMessage
         message={{
@@ -668,12 +668,13 @@ describe('消息操作行', () => {
         toolCalls={{}}
       />,
     );
-    const button = rendered.root.find(
+    const buttons = rendered.root.findAll(
       node =>
         node.props.testID === 'assistant-copy' &&
         typeof node.props.onPress === 'function',
     );
-    expect(button.props.disabled).toBe(true);
+    expect(buttons).toHaveLength(0);
+    expect(found(rendered, 'assistant-actions')).toBeUndefined();
   });
 
   it('操作行里已经没有编辑与重试入口', () => {

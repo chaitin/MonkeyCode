@@ -98,6 +98,7 @@ import {
 } from '../lib/link-failure';
 import { errorTextOf } from '../lib/error-text';
 import { relativeFromMs } from '../lib/time';
+import { chatTranscript } from '../lib/chat-transcript';
 import { haptic } from '../lib/haptics';
 import { useChatScroll } from '../ui/use-chat-scroll';
 import { fileTransferSupported } from '../native/file-transfer';
@@ -497,7 +498,7 @@ export function ChatScreen({
   const {
     phase,
     modelId,
-    messages,
+    messages: sourceMessages,
     toolCalls,
     title,
     status,
@@ -543,6 +544,8 @@ export function ChatScreen({
     modes,
     selectMode,
   } = useChat(machineId, sessionId, cwd);
+  // Rendering, disclosure IDs and scroll targets share the same projected rows.
+  const messages = useMemo(() => chatTranscript(sourceMessages), [sourceMessages]);
   const headerHeight =
     theme.navHeight +
     chatMetadataHeight(

@@ -2,7 +2,7 @@
  * [INPUT]: 依赖 src/types 的 ChatMessage、src/store/role 的用户角色与主题 token。
  * [OUTPUT]: 把用户消息渲染成右侧气泡（主题色底、反白字、右下角收窄）；
  *           配置了用户角色时，气泡上方多一行右对齐的头像 + 昵称；
- *           本地占位（点「立即发送」后还没被服务端确认）在下方补一行「等待执行」。
+ *           本地占位的发送／等待状态以静态文字放在时间左侧，不显示 spinner。
  * [POS]: 聊天页里用户侧的唯一样式来源；不含任何发送逻辑。
  * [PROTOCOL]: 气泡规格对照 .monkeyai 原型 07 的 .bubble：
  *             background: var(--primary) / color: var(--on-primary)、
@@ -10,13 +10,7 @@
  */
 
 import React, { memo, useEffect, useMemo, useState } from 'react';
-import {
-  ActivityIndicator,
-  Image,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { Image, StyleSheet, Text, View } from 'react-native';
 
 import { messageClock } from '../lib/time';
 import { useUI } from '../store/ui';
@@ -183,17 +177,21 @@ function UserMessageContent({
             />
           ))}
         </View>
-        {clock ? (
-          <Text testID="user-message-time" style={styles.time}>
-            {clock}
-          </Text>
-        ) : null}
-        {message.pending ? (
-          <View style={styles.pendingRow} testID="user-message-pending">
-            <ActivityIndicator size="small" color={theme.color.textFaint} />
-            <Text style={styles.pendingText}>
-              {message.queueMessageId ? '已插队，等待执行…' : '发送中…'}
-            </Text>
+        {clock || message.pending ? (
+          <View style={styles.metadata}>
+            {message.pending ? (
+              <Text
+                testID="user-message-pending"
+                style={[styles.time, styles.pendingText]}
+              >
+                {message.queueMessageId ? '已插队，等待执行…' : '发送中…'}
+              </Text>
+            ) : null}
+            {clock ? (
+              <Text testID="user-message-time" style={styles.time}>
+                {clock}
+              </Text>
+            ) : null}
           </View>
         ) : null}
       </View>
@@ -260,20 +258,19 @@ const makeStyles = (theme: Theme) =>
       paddingHorizontal: 13,
       paddingVertical: theme.space.sm,
     },
-    time: {
-      marginTop: theme.space.xxs + 1,
-      ...theme.typography.caption,
-      color: theme.color.textFaint,
-    },
-    pendingRow: {
+    metadata: {
       flexDirection: 'row',
-      alignItems: 'center',
+      alignItems: 'baseline',
+      justifyContent: 'flex-end',
       gap: theme.space.xxs + 1,
       marginTop: theme.space.xxs + 1,
     },
-    pendingText: {
+    time: {
       ...theme.typography.caption,
       color: theme.color.textFaint,
+    },
+    pendingText: {
+      flexShrink: 1,
     },
     text: {
       ...theme.typography.messageBody,

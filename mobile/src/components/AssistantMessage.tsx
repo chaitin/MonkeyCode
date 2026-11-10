@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 Markdown 渲染、ToolCallCard、Clipboard / showToast 与 theme token。
- * [OUTPUT]: 助手消息：正文始终按源顺序保留在主层，工具可折叠；首个工具、完成和错误不重挂已有正文；隐藏 thought，无可展示内容不生成空壳。
+ * [OUTPUT]: 助手消息：正文始终按源顺序保留在主层，工具可折叠；首个工具、完成和错误不重挂已有正文；隐藏 thought，无可展示内容不生成空壳，无正文不显示复制。
  * [POS]: 聊天页助手侧的唯一渲染点；按 part 类型分派，未知类型已在归一阶段丢弃。
  * [PROTOCOL]: 稳定分段见 docs/UI-COMPOSITION.md「对话轮次与执行过程」，不推断 commentary / final。
  */
@@ -739,7 +739,7 @@ function AssistantMessageContent({
         </Accordion.Item>
       </Accordion>
 
-      {!turnRunning ? (
+      {!turnRunning && plainText.trim() ? (
         <MessageFlow>
           <ActionRow text={plainText} />
         </MessageFlow>
