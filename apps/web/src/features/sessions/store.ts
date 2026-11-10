@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖宿主能力、窗口目标、ACP、会话列表同步、持久操作、有界历史回放、会话投影、发送编排和能力服务。
- * [OUTPUT]: 创建回执先交给页面，首条消息确认前保留初始化门禁；提供独立于显示区间的历史搜索读取、正文、工具及带内容的小结变更订阅与按需定位、连接、会话视图、输入提交、配置操作与同任务专家切换，列表摘要保留已确认专家，远程设计创建和切换在发请求前拒绝；未知切换结果只恢复身份，不重发用户输入；发送编排记录本地提交和贴底请求，媒体选择仅采用确认回执和状态投影，审批返回持久提交状态。 通过真实引擎控制目标，失败后只读校准而不自动重放。
+ * [OUTPUT]: 创建回执先交给页面，首条消息确认前保留初始化门禁；提供独立于显示区间的历史搜索读取、正文、工具及带内容的小结变更订阅与按需定位、连接、会话视图、输入提交、配置操作与同任务专家切换，列表摘要保留已确认专家，远程设计创建和切换在发请求前拒绝；未知切换结果只恢复身份，不重发用户输入；发送编排记录本地提交和贴底请求，媒体选择仅采用确认回执和状态投影，审批返回持久提交状态。 通过真实引擎控制目标，失败后只读校准而不自动重放。 重连从列表恢复目标收尾等待，账号重置清理通知修订。
  * [POS]: 未缓存会话读取前沿用摘要身份，等待与失败保留画布布局。会话功能的编排层；远程输入先记录，断线保留执行状态，界面消费确认后清理恢复记录；新建请求遵循宿主设计能力开关。
  * 搜索菜单仅递增本会话的唤起请求，不持久化或联动工具布局。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -220,7 +220,7 @@ export const useSessions = create<SessionsState>((set, get) => {
   const setStatus = (id: string, status: SessionStatus) => {
     patchView(id, (v) => ({ ...v, status }))
     patchSummary(id, { status, updatedAt: new Date().toISOString() })
-    attention.trackStatus(id, status, false, hasRunningAgents(get().views[id]) || Boolean(get().views[id]?.goal?.is_current && get().views[id]?.goal?.status === 'active'))
+    attention.trackStatus(id, status, { agentsRunning: hasRunningAgents(get().views[id]), goal: get().views[id]?.goal })
   }
   const ensureView = (id: string) => {
     if (get().views[id]) return
@@ -382,7 +382,8 @@ export const useSessions = create<SessionsState>((set, get) => {
     if (!gone.size) return
     for (const id of gone) {
       interactions.cancelAll(id)
-      attention.running.delete(id)
+      attention.active.delete(id)
+      stateEvents.forget(id)
       attention.clear(id)
       forgetView(id)
       forgetSessionDrafts(id)
@@ -410,8 +411,9 @@ export const useSessions = create<SessionsState>((set, get) => {
     historyLoads.clear()
     // 远程断线只失去观察能力，保留最近确认的执行状态；横幅说明状态等待同步。
     // 本机 runtime 退出继续沿用中断投影。
-    if (!remote) for (const id of attention.running) attention.mark(id, 'interrupted')
-    attention.running.clear()
+    if (!remote) for (const id of attention.active.keys()) attention.mark(id, 'interrupted')
+    attention.active.clear()
+    stateEvents.clear()
     sessionsHooks.onReset()
     set((st) => ({
       ready: false,
@@ -633,7 +635,8 @@ export const useSessions = create<SessionsState>((set, get) => {
       historyBuffers.clear()
       historyLoads.clear()
       recentViews.length = 0
-      attention.running.clear()
+      attention.active.clear()
+      stateEvents.clear()
       // 换账号或重连后要能重新上报：不清的话同一个 id 会被旧记录永久挡住
       reportedReads.clear()
       sessionsHooks.onReset()
@@ -650,7 +653,10 @@ export const useSessions = create<SessionsState>((set, get) => {
 
     refresh: async () => {
       await list.refresh()
-      for (const session of get().sessions) if ((session.status === 'running' || session.agentsRunning) && !session.parent) attention.running.add(session.id)
+      for (const session of get().sessions) {
+        if (session.parent) continue
+        attention.restore(session.id, session.status, { agentsRunning: session.agentsRunning, goal: session.goalSummary })
+      }
     },
 
     open: async (id) => {

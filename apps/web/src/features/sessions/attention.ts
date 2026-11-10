@@ -1,10 +1,11 @@
 /**
- * [INPUT]: 依赖会话投影、宿主通知作用域和注入的状态读写。
- * [OUTPUT]: 提供后台子代理运行判定，跟踪执行结束及待响应交互，维护侧栏标记与提醒队列。
+ * [INPUT]: 依赖会话投影、精简目标状态、宿主通知作用域和注入的状态读写。
+ * [OUTPUT]: 区分准备、执行与收尾，保留本轮目标归属；准备就绪与目标停止不报完成。等待后台子代理，维护交互提醒、侧栏标记与通知队列。
  * [POS]: 会话提醒协调器；执行状态判定由调用方提供。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { SessionNotificationScope } from '@monkeyai/host-bridge'
+import type { SessionGoalSummary } from '@monkeyai/protocol'
 import type { SessionNotice, SessionStatus, SessionView } from './types'
 
 /**
@@ -32,10 +33,19 @@ export interface AttentionOptions {
   cancelInteractions(sessionId: string): void
 }
 
+interface Activity { phase: 'preparing' | 'running' | 'settling'; goal: boolean }
+interface StatusUpdate {
+  continuing?: boolean
+  agentsRunning?: boolean
+  finished?: boolean
+  goal?: SessionGoalSummary | null
+}
+const hasActiveGoal = (goal: StatusUpdate['goal']) => Boolean(goal?.is_current && goal.status === 'active')
+
 export function createAttention(options: AttentionOptions) {
   const { get, set, nextId } = options
-  /** 正在运行的会话；轮次结束时据此决定是否通知 */
-  const running = new Set<string>()
+  /** 输入准备也要跟踪失败；只有实际进入执行的会话才能报完成。 */
+  const active = new Map<string, Activity>()
   const clear = (id: string) =>
     set((state) => {
       const attention = { ...state.attention }
@@ -59,26 +69,59 @@ export function createAttention(options: AttentionOptions) {
     if (request && get().attention[id]?.requestId !== requestId) notify(id, 'request', request, requestId)
     else if (!request && get().attention[id]?.kind === 'request') clear(id)
   }
-  /** 状态变化：开始运行时清掉旧提醒，结束时按结果通知 */
-  const trackStatus = (id: string, status: SessionStatus, continuing = false, agentsRunning = false) => {
+  /** 提交占位只开启准备；占位消失不结束已开始的执行。 */
+  const trackPreparation = (id: string, pending: boolean) => {
+    if (pending && !active.has(id)) {
+      active.set(id, { phase: 'preparing', goal: false })
+      clear(id)
+    } else if (!pending && active.get(id)?.phase === 'preparing') active.delete(id)
+  }
+  /** 列表补缺失活动或确认准备已进入执行；保留本轮已确认的目标归属。 */
+  const restore = (id: string, status: SessionStatus, { agentsRunning, goal }: Pick<StatusUpdate, 'agentsRunning' | 'goal'>) => {
+    const activity = active.get(id)
+    if (activity && activity.phase !== 'preparing') {
+      activity.goal ||= hasActiveGoal(goal)
+      return
+    }
+    if (status === 'running') active.set(id, { phase: 'running', goal: hasActiveGoal(goal) })
+    else if (!activity && status === 'idle' && (agentsRunning || hasActiveGoal(goal))) active.set(id, { phase: 'settling', goal: hasActiveGoal(goal) })
+  }
+  /** 状态变化：开始运行时清掉旧提醒，结束时按结果通知。 */
+  const trackStatus = (id: string, status: SessionStatus, { continuing = false, agentsRunning = false, finished = false, goal }: StatusUpdate = {}) => {
+    const activity = active.get(id)
+    const goalActive = hasActiveGoal(goal)
+    if (goalActive && activity && activity.phase !== 'preparing') activity.goal = true
     if (status === 'running') {
-      if (!running.has(id)) {
-        running.add(id)
+      if (activity?.phase !== 'running') {
+        active.set(id, { phase: 'running', goal: goalActive })
         clear(id)
       }
       return
     }
-    // 会话能收新输入了，但派出去的后台子代理还没回来。留在 running 里，等最后一个收尾时再报完成；
+    // 空闲快照也可能来自拒收回滚。只有真实结束事件才能进入收尾。
+    if (status === 'created' && activity?.phase === 'preparing') return
+    if (status === 'idle') {
+      if (!activity || activity.phase === 'preparing') return
+      if (finished) activity.phase = 'settling'
+      if (activity.phase !== 'settling' || goalActive) return
+      // 本轮属于目标时，暂停、受阻、额度耗尽和清除都不能冒充目标完成。
+      if (activity.goal && (!goal?.is_current || goal.status !== 'complete')) {
+        active.delete(id)
+        options.cancelInteractions(id)
+        return
+      }
+    }
+    // 会话能收新输入了，但派出去的后台子代理还没回来。保留执行记录，等最后一个收尾时再报完成；
     // 出错和中断不等：那是已经定性的结果，拖着只会让用户更晚知道。
-    if (status === 'idle' && !continuing && agentsRunning && running.has(id)) return
-    if (!running.delete(id)) return
+    if (status === 'idle' && !continuing && agentsRunning && active.has(id)) return
+    if (!active.delete(id)) return
     options.cancelInteractions(id)
     if (status === 'idle' && !continuing) notify(id, 'success')
     else if (status === 'error') notify(id, 'error')
     else if (status === 'interrupted') mark(id, 'interrupted')
     else clear(id)
   }
-  return { running, clear, notify, mark, syncRequest, trackStatus }
+  return { active, clear, notify, mark, syncRequest, restore, trackPreparation, trackStatus }
 }
 
 export type Attention = ReturnType<typeof createAttention>

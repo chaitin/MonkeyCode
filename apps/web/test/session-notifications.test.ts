@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实会话状态、通知组件和受控宿主及审批。
- * [OUTPUT]: 验证设置遮挡当前会话时保留完成和出错的未读状态，关闭后消除；验证提醒去重、导航、未读状态和有效回答后的通知回收。
+ * [OUTPUT]: 验证准备期间切换会话不会在启动就绪时报完成；验证设置遮挡时保留未读状态、提醒去重、导航及有效回答后的通知回收。
  * [POS]: 会话通知生命周期回归；使用实际可选答案并限制异步等待。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -109,7 +109,21 @@ test('real notification lifecycle deduplicates toasts, navigates, acknowledges u
   await React.act(async () => root.render(React.createElement(React.StrictMode, null, React.createElement(router.MemoryRouter, null,
     React.createElement(Location), React.createElement(SessionNotifications)))))
   assert.equal(listeners.size, 1)
-  const state = async (sessionId: string, status: string) => React.act(async () => handlers.onSessionState({ sessionId, state: { status }, eventSeq: 1, finish: false }))
+  let eventSeq = 0
+  const state = async (sessionId: string, status: string) => React.act(async () => handlers.onSessionState({ sessionId, state: { status }, eventSeq: ++eventSeq, finish: status === 'idle' }))
+  // 冷会话先公布提交占位，激活后同步 goal:null；切换页面不能让这次同步冒充完成。
+  const { emptyView } = load('transcript.ts')
+  useSessions.setState({ views: { one: { ...emptyView('one', '/workspace'), status: 'idle' } } })
+  focused = true
+  await React.act(async () => navigate('/sessions/one'))
+  await React.act(async () => handlers.onSessionState({ sessionId: 'one', state: {}, eventSeq: ++eventSeq, finish: false,
+    queue: { paused: false, submittingId: 'input', preparing: true, inputStage: 'session', messages: [{ id: 'input', text: '继续', attachments: [] }] },
+  }))
+  await React.act(async () => navigate('/sessions/two'))
+  await React.act(async () => handlers.onSessionState({ sessionId: 'one', state: { goal: null, goalModeAvailable: true }, eventSeq: ++eventSeq, finish: false }))
+  assert.equal(toasts.length, 0, '启动成功后，后台会话仍在准备，不能弹完成提示')
+  assert.equal(native.length, 0, '启动成功不能发送系统完成通知')
+  assert.equal(useSessions.getState().attention.one, undefined, '侧栏不能留下虚假的完成标记')
   await state('one', 'running')
   await state('one', 'idle')
   await state('one', 'idle')

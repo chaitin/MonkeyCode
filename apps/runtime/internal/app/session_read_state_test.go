@@ -1,5 +1,5 @@
 // [INPUT]: 依赖真实远程 ACP、会话存储与 session/list 摘要投影。
-// [OUTPUT]: 验证跨端已读时刻的服务端盖章、只前进不后退、持久化与广播。
+// [OUTPUT]: 验证跨端已读时刻的服务端盖章、只前进不后退、持久化与广播。 验证列表透出精简目标状态。
 // [POS]: 已读状态的跨端回归；不改动会话活动时间，也不产生正文流量。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -135,5 +135,34 @@ func TestSessionReadAtRequiresWritableSession(t *testing.T) {
 	reply := wire.call(t, "_monkeyai/session/flags", map[string]any{"sessionId": "any", "read": true})
 	if reply.Error == nil || reply.Error.Data.(map[string]any)["reason"] != "permission_denied" {
 		t.Fatalf("read-only controller admitted: %+v", reply)
+	}
+}
+
+func TestSessionListIncludesCompactGoalState(t *testing.T) {
+	a, auth, _ := operationApp(t)
+	a.registerSessionReads()
+	if _, err := a.store.Create(&store.SessionInfo{ID: "goal-list", Cwd: t.TempDir(), Mode: "auto", Status: "idle", Goal: json.RawMessage(`{"status":"active","is_current":true,"state_version":7,"objective":"目标正文不进摘要"}`)}); err != nil {
+		t.Fatal(err)
+	}
+	wire := newRemoteTestTransport()
+	conn, err := a.ConnectRemote(context.Background(), wire, auth)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(conn.Close)
+	reply := wire.call(t, "session/list", map[string]any{})
+	var page struct {
+		Sessions []struct {
+			Meta struct {
+				Goal *store.GoalSummary `json:"goalSummary"`
+			} `json:"_meta"`
+		} `json:"sessions"`
+	}
+	if reply.Error != nil || json.Unmarshal(reply.Result, &page) != nil || len(page.Sessions) != 1 {
+		t.Fatalf("invalid list: %+v", reply)
+	}
+	goal := page.Sessions[0].Meta.Goal
+	if goal == nil || goal.Status != "active" || !goal.IsCurrent || goal.StateVersion != 7 {
+		t.Fatalf("lost goal summary: %+v", goal)
 	}
 }

@@ -1,5 +1,5 @@
 // [INPUT]: 依赖真实状态写入、会话存储和观察端、侧栏、能力进程连接。
-// [OUTPUT]: 验证侧栏专家身份与配置版本、执行、后台任务及活动时间同步；正文只给观察端，重启不恢复运行标记。
+// [OUTPUT]: 验证侧栏专家身份与配置版本、执行、后台任务及活动时间同步；正文只给观察端，重启不恢复运行标记。 验证目标状态独立广播、清除与摘要体积边界。
 // [POS]: 列表通知的边界回归；覆盖大任务正文与队列连续执行。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
@@ -92,6 +92,28 @@ func TestSidebarStateKeepsTaskAndQueueSummaryWithoutDetails(t *testing.T) {
 	state = notice["state"].(map[string]any)
 	if state["expertId"] != "" || state["configurationRevision"] != float64(info.ConfigurationRevision) {
 		t.Fatalf("lost general expert reset: %+v", state)
+	}
+	// 目标在轮次之间仍活跃。未打开正文的端也要收到目标变化，且不附带长正文。
+	for version, status := range []string{"active", "paused", "complete"} {
+		raw, err := json.Marshal(map[string]any{"status": status, "is_current": true, "state_version": version + 1, "objective": large, "final_response": large})
+		if err != nil {
+			t.Fatal(err)
+		}
+		notice = write(store.StatePatch{"goal": json.RawMessage(raw)}, false)
+		goal, ok := notice["goalSummary"].(map[string]any)
+		if !ok || goal["status"] != status || goal["is_current"] != true || goal["state_version"] != float64(version+1) || len(goal) != 3 {
+			t.Fatalf("lost compact goal state: %+v", goal)
+		}
+		if encoded, _ := json.Marshal(notice); len(encoded) > 2048 {
+			t.Fatalf("goal summary contains body: %d bytes", len(encoded))
+		}
+		if listed := disk.List(); len(listed) != 1 || listed[0].GoalSummary == nil || listed[0].GoalSummary.Status != status {
+			t.Fatalf("list lost goal state: %+v", listed)
+		}
+	}
+	notice = write(store.StatePatch{"goal": nil}, false)
+	if value, exists := notice["goalSummary"]; !exists || value != nil {
+		t.Fatalf("goal clear was not broadcast: %+v", notice)
 	}
 	queue, err := disk.Queue("s")
 	if err != nil {

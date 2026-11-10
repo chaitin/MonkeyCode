@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实会话 store、控制通知和可延迟的状态详情。
- * [OUTPUT]: 验证后台任务完成提醒、执行标识保护、失败重试与账号隔离。
+ * [OUTPUT]: 验证后台任务完成提醒、迟到详情不覆盖控制摘要、执行标识保护与账号隔离。
  * [POS]: 状态详情到界面的集成回归；异步正文不会重放结束事件。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -50,6 +50,28 @@ test('large task details cannot announce completion early or restore an old exec
   f.handlers.onSessionState({ sessionId: 's', eventSeq: 4, state: { tasks: [] }, finish: false, taskSummary: { agentsRunning: false, settled: true } })
   assert.equal(f.store.getState().notifications.length, 1)
   assert.equal(f.store.getState().notifications[0].kind, 'success')
+})
+
+test('delayed task details cannot override a newer running-agent summary', async t => {
+  const f = fixture()
+  t.after(() => f.store.getState().reset())
+  await f.store.getState().open('s')
+  f.handlers.onSessionState({ sessionId: 's', eventSeq: 2, state: { cwd: '/w', status: 'running' }, finish: false })
+  f.handlers.onSessionState({ sessionId: 's', eventSeq: 3, state: {}, stateDeferred: ['tasks'], finish: false })
+  await tick()
+  f.handlers.onSessionState({ sessionId: 's', eventSeq: 4, state: { status: 'idle' }, taskSummary: { agentsRunning: true }, finish: true })
+  f.pending[0].resolve(details(3))
+  await tick()
+  assert.equal(f.pending.length, 2, 'task details must catch up with the control summary')
+  const fresh = details(4)
+  fresh.state.tasks = [{ id: 'agent', type: 'agent', status: 'running', subject: 'work', background: true, toolCallId: 't', startedAt: 1 }]
+  f.pending[1].resolve(fresh)
+  await tick()
+  f.handlers.onSessionState({ sessionId: 's', eventSeq: 5, state: { goal: null }, finish: false })
+  assert.deepEqual(f.store.getState().notifications, [], 'the parent must keep waiting for the running agent')
+  assert.equal(f.store.getState().sessions.find(session => session.id === 's')?.agentsRunning, true)
+  f.handlers.onSessionState({ sessionId: 's', eventSeq: 6, state: { tasks: [] }, taskSummary: { agentsRunning: false, settled: true }, finish: false })
+  assert.deepEqual(f.store.getState().notifications.map(notice => notice.kind), ['success'])
 })
 
 test('failed details retain the current view; history retry clears the error and covers old packets', async t => {

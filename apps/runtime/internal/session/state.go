@@ -1,5 +1,5 @@
 // [INPUT]: 依赖会话存储、队列与客户端订阅。
-// [OUTPUT]: 保存状态和配置版本，返回落盘错误；输入确认、状态、任务和专家变化同步列表摘要，大正文通过修订补读。 目标清除以显式空值同步观察端。
+// [OUTPUT]: 保存状态和配置版本，返回落盘错误；输入确认、状态、任务和专家变化同步列表摘要，大正文通过修订补读。 目标清除以显式空值同步观察端。 目标变化也向未订阅正文的窗口广播摘要。
 // [POS]: 内存会话与持久投影的同步边界。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
@@ -132,7 +132,8 @@ func (m *Manager) writeState(s *LiveSession, patch store.StatePatch, finish bool
 	_, statusChanged := patch["status"]
 	_, tasksChanged := patch["tasks"]
 	_, expertChanged := patch["expertId"]
-	if finish || statusChanged || tasksChanged || expertChanged {
+	_, goalChanged := patch["goal"]
+	if finish || statusChanged || tasksChanged || expertChanged || goalChanged {
 		m.notifySummary(s, params)
 	}
 	return nil

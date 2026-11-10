@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实会话 store、可控 ACP 通知与延迟列表响应。
- * [OUTPUT]: 验证跨窗口新任务、后台执行标记、专家身份与版本保序、创建回执保序及读取期间的增删同步与账号隔离。
+ * [OUTPUT]: 验证跨窗口新任务、后台执行标记、专家身份与版本保序、创建回执保序及读取期间的增删同步与账号隔离。目标摘要拒绝旧版本，列表刷新保留本轮目标归属。
  * [POS]: 侧栏数据同步回归；不加载任务正文，不依赖页面刷新。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -54,6 +54,58 @@ test('列表读取同时保留当前专家、配置版本和后台运行标记',
   assert.equal(summary.configurationRevision, 7)
   assert.equal(summary.agentsRunning, true)
   assert.deepEqual(f.store.getState().views, {})
+})
+
+test('重连列表保留轮次间的活跃目标，旧目标快照不提前报完成', async t => {
+  const f = fixture()
+  t.after(() => f.store.getState().reset())
+  const goal = { status: 'active', is_current: true, state_version: 5 }
+  f.respond(() => ({ sessions: [{ sessionId: 'remote', cwd: '/workspace', _meta: { status: 'idle', goalSummary: goal } }] }))
+  await f.store.getState().refresh()
+  assert.deepEqual(f.store.getState().sessions[0].goalSummary, goal)
+  f.handlers.onSessionState({ ...created(), state: { status: 'idle' }, eventSeq: 10, finish: true, goalSummary: { ...goal, status: 'complete', state_version: 4 } })
+  assert.equal(f.store.getState().notifications.length, 0)
+  f.handlers.onSessionState({ ...created(), state: {}, eventSeq: 11, goalSummary: { ...goal, status: 'complete', state_version: 6 } })
+  assert.equal(f.store.getState().notifications.length, 1)
+  assert.equal(f.store.getState().notifications[0].kind, 'success')
+  assert.deepEqual(f.store.getState().views, {})
+})
+
+test('账号重置同时清理执行修订，不阻止新账号的较小序号', t => {
+  const f = fixture()
+  t.after(() => f.store.getState().reset())
+  f.handlers.onSessionState({ ...created(), eventSeq: 100, state: { ...created().state, status: 'running' } })
+  f.store.getState().reset()
+  f.handlers.onSessionState({ ...created(), eventSeq: 1, state: { ...created().state, status: 'running' } })
+  f.handlers.onSessionState({ ...created(), eventSeq: 2, state: { status: 'idle' }, finish: true })
+  assert.equal(f.store.getState().notifications[0]?.kind, 'success')
+})
+
+test('目标暂停后的列表刷新保留本轮归属，之后的普通对话仍正常完成', async t => {
+  const f = fixture()
+  t.after(() => f.store.getState().reset())
+  const active = { status: 'active', is_current: true, state_version: 1 }
+  const paused = { ...active, status: 'paused', state_version: 2 }
+  f.handlers.onSessionState({ ...created(), state: { ...created().state, status: 'running' }, goalSummary: active })
+  f.handlers.onSessionState({ ...created(), eventSeq: 2, state: { status: 'running' }, goalSummary: paused })
+  f.respond(() => ({ sessions: [{ sessionId: 'remote', cwd: '/workspace', _meta: { status: 'running', goalSummary: paused } }] }))
+  await f.store.getState().refresh()
+  f.handlers.onSessionState({ ...created(), eventSeq: 3, state: { status: 'idle' }, goalSummary: paused, finish: true })
+  assert.deepEqual(f.store.getState().notifications, [])
+  f.handlers.onSessionState({ ...created(), eventSeq: 4, state: { status: 'running' }, goalSummary: paused })
+  f.handlers.onSessionState({ ...created(), eventSeq: 5, state: { status: 'idle' }, goalSummary: paused, finish: true })
+  assert.equal(f.store.getState().notifications[0]?.kind, 'success')
+})
+
+test('列表确认输入已经开始执行时，准备记录仍能升级并报告真正完成', async t => {
+  const f = fixture()
+  t.after(() => f.store.getState().reset())
+  f.handlers.onSessionState(created())
+  f.handlers.onSessionState({ ...created(), eventSeq: 2, state: {}, queue: { paused: false, submittingId: 'input', preparing: true, messages: [{ id: 'input', text: '开始', attachments: [] }] } })
+  f.respond(() => ({ sessions: [{ sessionId: 'remote', cwd: '/workspace', _meta: { status: 'running' } }] }))
+  await f.store.getState().refresh()
+  f.handlers.onSessionState({ ...created(), eventSeq: 3, state: { status: 'idle' }, finish: true })
+  assert.equal(f.store.getState().notifications[0]?.kind, 'success')
 })
 
 test('列表读取重放旧通知时保留新专家，其他摘要字段仍同步，切回通用专家可清空身份', async t => {

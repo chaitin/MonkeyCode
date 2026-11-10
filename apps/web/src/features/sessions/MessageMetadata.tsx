@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖消息时间、会话活动、界面语言、翻译资源和 duration 的时长格式化。
- * [OUTPUT]: 展示消息元信息；区分回复分段与最终结束，正文未到时仍能显示运行反馈；活动行只展示状态和整轮用时，等待模型时变黄，省略文本可悬停查看。
+ * [OUTPUT]: 展示消息元信息；区分回复分段与最终结束，正文未到时仍能显示运行反馈；活动行只展示状态和整轮用时，等待模型时变黄，省略文本可悬停查看。 准备阶段不沿用旧回复用时，进入模型调用时重新计算等待时间。
  * [POS]: 会话消息页脚与唯一运行活动行。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -75,7 +75,7 @@ export function MessageActivity({ message, activity, attention, stage }: {
   const at = message?.at
   const seen = useMemo(() => ({ at, client: Date.now() }), [at])
   // 安静从什么时候算起：新内容、工具跑完、用户回应完都重新算
-  const quietSince = useMemo(() => Date.now(), [at, activity.busy, attention])
+  const quietSince = useMemo(() => Date.now(), [at, message?.id, stage, activity.busy, attention])
   const [, tick] = useReducer((n: number) => n + 1, 0)
   useEffect(() => {
     const timer = setInterval(tick, 1000)
@@ -90,7 +90,7 @@ export function MessageActivity({ message, activity, attention, stage }: {
     : phase.kind === 'tool' ? t('session.activity.tool', { action: t('tools.actions.' + phase.action) })
     : t('session.activity.' + phase.kind)
   // 正在跑就至少显示 1 秒，不说“不到 1 秒”
-  const elapsed = message?.startedAt === undefined || seen.at === undefined ? undefined : Math.max(1000, Math.max(0, seen.at - message.startedAt) + Math.max(0, now - seen.client))
+  const elapsed = stage || message?.endedAt !== undefined || message?.startedAt === undefined || seen.at === undefined ? undefined : Math.max(1000, Math.max(0, seen.at - message.startedAt) + Math.max(0, now - seen.client))
   return (
     <div className="message-footer message-activity" data-role="assistant" data-stalled={stalled || undefined} data-paused={attention ? '' : undefined} role="status">
       <span className="activity-glyph" aria-hidden="true"><i /><i /><i /><i /><i data-hole="" /><i /><i /><i /><i /></span>

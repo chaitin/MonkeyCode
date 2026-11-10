@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖协议中的会话资源与技能包变更类型。
+ * [OUTPUT]: 提供会话协作回调及组合根注册入口，默认回调不执行动作。
+ * [POS]: sessions 向其他 feature 发布变化的边界，由 app 组合根接线。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import type { SessionResourceState, SkillPackagesChanged } from '@monkeyai/protocol'
 
 // sessions 与其它 feature 的联动只经这些回调：默认什么都不做，由 app 层的组合根接线。

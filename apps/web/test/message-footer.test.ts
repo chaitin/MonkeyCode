@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖消息页脚组件、翻译替身与浏览器 DOM。
- * [OUTPUT]: 验证分段与结束页脚的语义、中文计时与用时连续显示、活动行始终只展示状态和用时，以及活动行细点尺寸与对齐、正文未到时的计时、阶段与等待判定。
+ * [OUTPUT]: 验证分段与结束页脚的语义、中文计时与用时连续显示、活动行始终只展示状态和用时，以及活动行细点尺寸与对齐、正文未到时的计时、阶段与等待判定。 准备阶段不继承旧用时，模型等待从准备结束后计时。
  * [POS]: 助手消息用时回归；用 Node 的假时钟推进秒数。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -100,6 +100,16 @@ test('the activity line remains available before any assistant content arrives',
   assert.equal(container.querySelector('.message-activity-verb')?.textContent, 'session.activity.stage.skill', '客户端还在等技能时要说这一步，不能写成正在处理')
   await React.act(async () => { t.mock.timers.tick(20_000) })
   assert.equal(container.querySelector('.message-activity-verb')?.textContent, 'session.activity.stage.skill', '准备步骤还在进行，不能改口说在等模型')
+  await render(React.createElement(MessageActivity, { activity }))
+  assert.equal(container.querySelector('.message-activity-verb')?.textContent, 'session.activity.working', '准备耗时不能算进模型等待时间')
+})
+
+test('preparation never borrows elapsed time from the previous completed reply', async t => {
+  const { MessageActivity } = load()
+  const { container, render } = await mount(t)
+  const message: ViewMessage = { id: 'previous', role: 'assistant', at: 90_000, startedAt: 1_000, endedAt: 90_000, parts: [{ type: 'text', text: '上一轮已完成' }] }
+  await render(React.createElement(MessageActivity, { message, activity: { phase: { kind: 'working' }, busy: false }, stage: 'session' }))
+  assert.equal(Boolean(container.querySelector('.message-activity-time')), false)
 })
 
 test('the activity line counts the whole turn from the runtime start and keeps ticking without double counting new chunks', async (t) => {

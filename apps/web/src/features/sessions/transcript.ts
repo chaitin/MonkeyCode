@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖历史页、会话事件、后台任务判定与工具视图转换。
- * [OUTPUT]: 合并消息、队列、执行标识和版本化专家/媒体选择，独立保留任务画布与设备文件引用；投影含专家身份、配置版本、设计类型和后台运行标记的跨窗口任务摘要，给出队列尚未记录的本地提交；消息复用共用正文与附件转换，从最新已加载区间提取由新到旧的输入历史，读取失败时暂停召回。压缩开始提示由最终结果原位替换，保留跳过、停止及成功记录的阈值与目标结果。 目标快照按引擎持久版本合并。 实时错误同时保留原因码与原始报错，旧通知可省略原文。
+ * [OUTPUT]: 合并消息、队列、执行标识和版本化专家/媒体选择，独立保留任务画布与设备文件引用；投影含专家身份、配置版本、设计类型和后台运行标记的跨窗口任务摘要，给出队列尚未记录的本地提交；消息复用共用正文与附件转换，从最新已加载区间提取由新到旧的输入历史，读取失败时暂停召回。压缩开始提示由最终结果原位替换，保留跳过、停止及成功记录的阈值与目标结果。 目标快照按引擎持久版本合并。 实时错误同时保留原因码与原始报错，旧通知可省略原文。 历史与实时状态均提取精简目标摘要，供正文回收后的通知使用。
  * [POS]: 会话状态的纯转换层；不发出请求或修改持久数据。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -391,9 +391,10 @@ export function summaryFromState(notification: SessionStateNotification): Partia
   const { state } = notification
   const agentsRunning = notification.taskSummary?.agentsRunning ?? (state.tasks ? hasRunningAgents(state) : undefined)
   // readAt 也算值得合并的字段：已读通知只带它，不然整条摘要会被当成无关内容丢掉。
-  if (!state.status && state.cwd === undefined && state.title === undefined && state.updatedAt === undefined && state.readAt === undefined && state.pinned === undefined && state.archivedAt === undefined && !state.parent && agentsRunning === undefined && !Object.hasOwn(state, 'expertId')) return null
+  if (!state.status && state.cwd === undefined && state.title === undefined && state.updatedAt === undefined && state.readAt === undefined && state.pinned === undefined && state.archivedAt === undefined && !state.parent && agentsRunning === undefined && !Object.hasOwn(state, 'expertId') && !Object.hasOwn(state, 'goal') && notification.goalSummary === undefined) return null
   const design = designFromPayload(state.capabilities?.design, notification.sessionId)
   return {
+    ...(notification.goalSummary !== undefined ? { goalSummary: notification.goalSummary } : Object.hasOwn(state, 'goal') ? { goalSummary: summarizeGoal(state.goal) } : {}),
     ...(Object.hasOwn(state, 'expertId') ? { expertId: state.expertId, configurationRevision: state.configurationRevision } : {}),
     ...(state.cwd === undefined ? {} : { cwd: state.cwd }),
     ...(state.projectId === undefined ? {} : { projectId: state.projectId || undefined }),
@@ -545,8 +546,10 @@ export function applyPage(view: SessionView, page: SessionHistoryPage, mode: His
   }
 }
 
+const summarizeGoal = (goal: SessionView['goal']): SessionSummary['goalSummary'] => goal ? { status: goal.status, is_current: goal.is_current, state_version: goal.state_version } : null
+
 export function summaryFromPage(page: SessionHistoryPage): Partial<SessionSummary> {
   const info = page.session
   const design = designFromPayload(info.capabilities?.design, info.id)
-  return { expertId: info.expertId, configurationRevision: info.configurationRevision, title: info.title ?? '', status: info.status, agentsRunning: hasRunningAgents(info), updatedAt: info.updatedAt, ...(info.parent ? { parent: info.parent } : {}), ...(info.agent ? { agent: info.agent } : {}), ...(design ? { design } : {}) }
+  return { goalSummary: summarizeGoal(info.goal), expertId: info.expertId, configurationRevision: info.configurationRevision, title: info.title ?? '', status: info.status, agentsRunning: hasRunningAgents(info), updatedAt: info.updatedAt, ...(info.parent ? { parent: info.parent } : {}), ...(info.agent ? { agent: info.agent } : {}), ...(design ? { design } : {}) }
 }

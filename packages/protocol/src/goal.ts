@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖引擎版本化目标协议。
- * [OUTPUT]: 新目标默认预算与恢复系统默认值语义、会话目标快照和控制请求；快照字段保留引擎原名。
+ * [OUTPUT]: 新目标默认预算与恢复系统默认值语义、会话目标快照和控制请求；快照字段保留引擎原名。 提供不含目标正文的 SessionGoalSummary。
  * [POS]: 客户端与执行设备共用的 Goal 契约。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -28,6 +28,9 @@ export interface SessionGoal {
   current_execution_id?: string
   wait?: { reason: string; kind: string; task_ids?: string[]; next_check_at?: string }
 }
+/** 列表与控制通知只携带终态判定字段，不传目标正文或验收证据。 */
+export type SessionGoalSummary = Pick<SessionGoal, 'status' | 'is_current' | 'state_version'>
+
 export interface SessionGoalRequest {
   sessionId: string
   action: 'get' | 'create' | 'edit' | 'pause' | 'resume' | 'clear'

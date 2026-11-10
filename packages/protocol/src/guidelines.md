@@ -7,7 +7,7 @@
 成员清单：
 
 - `environments.ts`：云电脑账号、分页、幂等变更和状态契约；连接同时要求 machine_id、当前观察代次及就绪标志，名称使用 128 UTF-8 字节上限。
-- `goal.ts`：新目标默认 Token 预算与 null 恢复系统默认额度的语义、引擎目标快照、版本化控制和回执契约；持久版本在同一会话跨目标递增，不用流式事件序号排序。
+- `goal.ts`：新目标默认 Token 预算与 null 恢复系统默认额度的语义、引擎目标快照、版本化控制和回执契约；持久版本在同一会话跨目标递增，不用流式事件序号排序。SessionGoalSummary 只保留状态、当前标记和持久版本。
 
 - `video-audio.ts`：附加音轨上限 8；`videoAudioProjectTracks` 将原视频时间上的音轨与片段裁剪区间取交集，映射为工程中独立音频轨并保留音量/静音。`design-canvas.ts` 的 `VideoAudioTrack` 同时保存视频挂载位置和音频素材入出点/可用时长；视频节点和历史版本非破坏性持久化，工程视频片段的同名字段仅作再次导入的源快照，不能重复播放。
 
@@ -31,7 +31,7 @@
 - `feedback.ts`：用户反馈：取值与上限和服务端 POST /api/v1/feedback 一致。客户端先按同样的规则拦下。
 - `html-artifact.ts`：共享原始 HTML 字节预算（2 MiB 减 16 KiB 预览加工预留）与工具超限指引；界面和截图共用基于 parse5 节点与源码位置的图片引用处理，仅改写真实图片属性、模板内容及 CSS；忽略注释、脚本和 CSS 示例字符串，不重排文档且正确转义属性；缺失资源显式失败，大图可回退受保护本机 /files/ 链接，CSP 图片来源限定该路径（docs/RUNTIME-ARCHITECTURE.md 第 6 节）。
 - `files.ts`：文件链接、用途和消费边界校验；签发链接校验 origin、设备、会话、路径和用途后，统一归一到可信 httpBase 的 files/；保留服务器路径前缀，返回链接不含 ticket。
-- `index.ts`：各客户端共享的协议入口；协议公共导出。
+- `index.ts`：各客户端共享的协议入口；协议公共导出。导出 SessionGoalSummary。
 - `interactions.ts`：交互正文与投递校验；答案按 Go JSON 转义规则计量，限制提交字节。
 - `mcp.ts`：实现 mcp 的模块边界；入口 MaskedMcpKeys、LocalMcpServer、LocalMcpTestFailure、LocalMcpTestTool。本机 MCP 配置包含显式 tls_insecure_skip_verify 与凭据遮蔽标记。
 - `methods.ts`：客户端和 runtime 方法契约的唯一来源；ACP 方法表及导出描述，设备别名写入携带完整账号身份；包含容器提示词的独立标题生成，contentOnly 可选布尔字段请求返回独立摘要标题。媒体模型设置接受配置观察版本。
@@ -49,7 +49,7 @@
 - `runtime-endpoint.ts`：运行时地址与子协议；远程请求按 JSON-RPC 信封的 UTF-8 大小限制为 1 MiB，与 Go 入口一致。
 - `terminal.ts`：终端能力、会话内槽位生命周期与独立 WebSocket 帧；槽位 0–7、默认 0，列表允许同会话不同槽位；固定解析配置、2000 行滚动历史、尺寸与字节预算。
 - `runtime-resources.ts`：资源偏好、工具筛选、连接器服务键与会话快照；配置版本随观察到的资源选择返回。
-- `sessions.ts`：会话、消息、队列和工作区契约；ErrorPart.rawError 可选，独立保留原始报错供详情和复制，兼容旧运行时；压缩记录携带可选展示状态（含跳过），缺省仍表示成功；成功记录保留用量、触发阈值、目标及达标结果；聊天文件引用按批次返回状态、规范路径、类型与远程设备引用。队列与历史修订通知不携带正文，准备步骤只出现在不落盘的队列快照里，远程文件携带完整设备引用。媒体选择随会话配置版本进入历史和状态通知。助手消息带起止时间，状态通知在轮次收尾时按 id 补发用时；SessionTask.userStops 保存已确认的手动停止时间，客户端据此展示分隔提示，不从 stopped 状态猜测操作者。
+- `sessions.ts`：会话、消息、队列和工作区契约；ErrorPart.rawError 可选，独立保留原始报错供详情和复制，兼容旧运行时；压缩记录携带可选展示状态（含跳过），缺省仍表示成功；成功记录保留用量、触发阈值、目标及达标结果；聊天文件引用按批次返回状态、规范路径、类型与远程设备引用。队列与历史修订通知不携带正文，准备步骤只出现在不落盘的队列快照里，远程文件携带完整设备引用。媒体选择随会话配置版本进入历史和状态通知。助手消息带起止时间，状态通知在轮次收尾时按 id 补发用时；SessionTask.userStops 保存已确认的手动停止时间，客户端据此展示分隔提示，不从 stopped 状态猜测操作者。状态通知通过可选 goalSummary 向未订阅正文的窗口同步目标状态，null 表示没有目标。
 - `text.ts`：跨实现一致的字符串规则（docs/RUNTIME-ARCHITECTURE.md 11.1 的移植约定）。TS 与 Go 内核都按这里的定义做。
 - `thinking.ts`：实现 thinking 的模块边界；入口 ThinkingCapabilities、thinkingCapabilities、thinkingPreference。
 - `video-sequence.ts`：视频图片序列转 GIF 的画幅与裁剪计算；节点未设 sequenceCanvas 时按长边上限 800 归一并居中，cover 先按画幅比例裁剪再缩放，避免极宽/极高素材放大出巨型中间位图。

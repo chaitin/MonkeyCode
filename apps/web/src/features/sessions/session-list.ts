@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 ACP 列表查询、连接代次、设计负载转换与摘要读写入口。
- * [OUTPUT]: 提供含专家身份与后台运行标记的会话摘要增删改与合并读取，重放读取期间的变更并按配置版本保护专家身份；创建回执仅补缺项。
+ * [OUTPUT]: 提供含专家身份与后台运行标记的会话摘要增删改与合并读取，重放读取期间的变更并按配置版本保护专家身份；创建回执仅补缺项。 精简目标状态按持久版本合并。
  * [POS]: 侧栏列表同步边界；并发读取共用请求，断线与账号切换丢弃旧快照。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -24,6 +24,7 @@ function fromList(s: SessionInfo): SessionSummary {
     title: s.title ?? '',
     ...(meta?.titleSource === 'user' || meta?.titleSource === 'agent' || meta?.titleSource === 'prompt' ? { titleSource: meta.titleSource } : {}),
     status: (meta?.status ?? 'idle') as SessionStatus,
+    goalSummary: meta?.goalSummary as SessionSummary['goalSummary'],
     ...(typeof meta?.agentsRunning === 'boolean' ? { agentsRunning: meta.agentsRunning } : {}),
     ...(typeof meta?.createdAt === 'string' ? { createdAt: meta.createdAt } : {}),
     updatedAt: s.updatedAt ?? '',
@@ -48,8 +49,9 @@ export function createSessionList({ get, set, connection }: Options) {
   return {
     patch: (id: string, patch: Partial<SessionSummary>) => change(sessions => sessions.map(s => {
       if (s.id !== id) return s
-      const { expertId, configurationRevision, ...rest } = patch
-      return { ...s, ...rest, ...((configurationRevision ?? 0) >= (s.configurationRevision ?? 0) && Object.hasOwn(patch, 'expertId') ? { expertId, configurationRevision } : {}) }
+      const { expertId, configurationRevision, goalSummary, ...rest } = patch
+      const goal = Object.hasOwn(patch, 'goalSummary') && (!goalSummary || !s.goalSummary || goalSummary.state_version >= s.goalSummary.state_version) ? { goalSummary } : {}
+      return { ...s, ...rest, ...goal, ...((configurationRevision ?? 0) >= (s.configurationRevision ?? 0) && Object.hasOwn(patch, 'expertId') ? { expertId, configurationRevision } : {}) }
     })),
     ensure: (summary: SessionSummary) => change(sessions => sessions.some(s => s.id === summary.id) ? sessions : [summary, ...sessions]),
     remove: (ids: Set<string>) => change(sessions => sessions.filter(s => !ids.has(s.id))),

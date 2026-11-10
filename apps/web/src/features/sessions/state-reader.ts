@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖大状态字段、修订通知和数据读取回调。
- * [OUTPUT]: 合并详情读取，按字段拒绝迟到值，保留控制通知的结束与任务摘要。
+ * [OUTPUT]: 合并详情读取，按字段拒绝迟到值；在途任务详情追上控制摘要的修订，不覆盖较新的运行标记。
  * [POS]: 会话状态的数据同步边界；详情响应不产生执行完成事件。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -66,6 +66,8 @@ export function createStateReader(options: Options) {
       if (!SESSION_STATE_DETAIL_FIELDS.includes(field) || seq <= (value.covered.get(field) ?? -1)) continue
       value.wanted.set(field, Math.max(value.wanted.get(field) ?? -1, seq))
     }
+    // 摘要也确认了任务修订；在途正文必须追上它，不能用旧任务列表清掉运行标记。
+    if (notification.taskSummary && value.wanted.has('tasks')) value.wanted.set('tasks', Math.max(value.wanted.get('tasks')!, seq))
     start(id, value)
     return { ...notification, state }
   }
