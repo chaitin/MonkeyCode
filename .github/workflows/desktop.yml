@@ -367,6 +367,9 @@ jobs:
         env:
           ARTIFACTS_WEBDAV: ${{ secrets.ARTIFACTS_WEBDAV || vars.ARTIFACTS_WEBDAV }}
           ARTIFACTS_WEBDAV_INSECURE: ${{ secrets.ARTIFACTS_WEBDAV_INSECURE || vars.ARTIFACTS_WEBDAV_INSECURE || '1' }}
+          # tag 发行统一落在 <WebDAV 根>/release/<tag>/<平台>/<架构>/。
+          ARTIFACTS_WEBDAV_PREFIX: release
+          ARTIFACTS_WEBDAV_VERSION_DIR: ${{ github.ref_name }}
         run: node scripts/artifact-webdav.mjs --os ${{ matrix.platform }} --arch ${{ matrix.arch }} ${{ matrix.flavor == 'win7' && '--win7' || '' }}
 
       # 上传更新目录（含 latest*.yml）和 SHA256 校验清单。
@@ -533,6 +536,9 @@ jobs:
         env:
           ARTIFACTS_WEBDAV: ${{ secrets.ARTIFACTS_WEBDAV || vars.ARTIFACTS_WEBDAV }}
           ARTIFACTS_WEBDAV_INSECURE: ${{ secrets.ARTIFACTS_WEBDAV_INSECURE || vars.ARTIFACTS_WEBDAV_INSECURE || '1' }}
+          # tag 发行统一落在 <WebDAV 根>/release/<tag>/<平台>/<架构>/。
+          ARTIFACTS_WEBDAV_PREFIX: release
+          ARTIFACTS_WEBDAV_VERSION_DIR: ${{ github.ref_name }}
         run: node scripts/artifact-webdav.mjs --os ohos --arch arm64
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

@@ -194,7 +194,8 @@ jobs:
         env:
           ARTIFACTS_WEBDAV: ${{ secrets.ARTIFACTS_WEBDAV || vars.ARTIFACTS_WEBDAV }}
           ARTIFACTS_WEBDAV_INSECURE: ${{ secrets.ARTIFACTS_WEBDAV_INSECURE || vars.ARTIFACTS_WEBDAV_INSECURE || '1' }}
-          ARTIFACTS_WEBDAV_PREFIX: builds/${{ github.ref_type == 'tag' && format('tag/{0}', github.ref_name) || (github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || 'main') }}
+          ARTIFACTS_WEBDAV_PREFIX: ${{ github.ref_type == 'tag' && 'release' || (github.event_name == 'pull_request' && format('builds/pr-{0}', github.event.pull_request.number) || 'builds/main') }}
+          ARTIFACTS_WEBDAV_VERSION_DIR: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
         run: |
           node --input-type=module -e "import { webdavConfiguration } from './scripts/artifact-webdav.mjs'; webdavConfiguration();"
           node scripts/artifact-webdav.mjs --os android --arch arm64
@@ -413,7 +414,8 @@ jobs:
         env:
           ARTIFACTS_WEBDAV: ${{ secrets.ARTIFACTS_WEBDAV || vars.ARTIFACTS_WEBDAV }}
           ARTIFACTS_WEBDAV_INSECURE: ${{ secrets.ARTIFACTS_WEBDAV_INSECURE || vars.ARTIFACTS_WEBDAV_INSECURE || '1' }}
-          ARTIFACTS_WEBDAV_PREFIX: builds/${{ github.ref_type == 'tag' && format('tag/{0}', github.ref_name) || (github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || 'main') }}
+          ARTIFACTS_WEBDAV_PREFIX: ${{ github.ref_type == 'tag' && 'release' || (github.event_name == 'pull_request' && format('builds/pr-{0}', github.event.pull_request.number) || 'builds/main') }}
+          ARTIFACTS_WEBDAV_VERSION_DIR: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
         run: |
           node --input-type=module -e "import { webdavConfiguration } from './scripts/artifact-webdav.mjs'; webdavConfiguration();"
           node scripts/artifact-webdav.mjs --os ios --arch arm64
@@ -522,7 +524,8 @@ jobs:
         env:
           ARTIFACTS_WEBDAV: ${{ secrets.ARTIFACTS_WEBDAV || vars.ARTIFACTS_WEBDAV }}
           ARTIFACTS_WEBDAV_INSECURE: ${{ secrets.ARTIFACTS_WEBDAV_INSECURE || vars.ARTIFACTS_WEBDAV_INSECURE || '1' }}
-          ARTIFACTS_WEBDAV_PREFIX: builds/${{ github.ref_type == 'tag' && format('tag/{0}', github.ref_name) || (github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || 'main') }}
+          ARTIFACTS_WEBDAV_PREFIX: ${{ github.ref_type == 'tag' && 'release' || (github.event_name == 'pull_request' && format('builds/pr-{0}', github.event.pull_request.number) || 'builds/main') }}
+          ARTIFACTS_WEBDAV_VERSION_DIR: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
         run: |
           node --input-type=module -e "import { webdavConfiguration } from './scripts/artifact-webdav.mjs'; webdavConfiguration();"
           node scripts/artifact-webdav.mjs --os ohos --arch arm64
@@ -727,7 +730,8 @@ jobs:
         env:
           ARTIFACTS_WEBDAV: ${{ secrets.ARTIFACTS_WEBDAV || vars.ARTIFACTS_WEBDAV }}
           ARTIFACTS_WEBDAV_INSECURE: ${{ secrets.ARTIFACTS_WEBDAV_INSECURE || vars.ARTIFACTS_WEBDAV_INSECURE || '1' }}
-          ARTIFACTS_WEBDAV_PREFIX: builds/${{ github.ref_type == 'tag' && format('tag/{0}', github.ref_name) || (github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || 'main') }}
+          ARTIFACTS_WEBDAV_PREFIX: ${{ github.ref_type == 'tag' && 'release' || (github.event_name == 'pull_request' && format('builds/pr-{0}', github.event.pull_request.number) || 'builds/main') }}
+          ARTIFACTS_WEBDAV_VERSION_DIR: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
         run: |
           node --input-type=module -e "import { webdavConfiguration } from './scripts/artifact-webdav.mjs'; webdavConfiguration();"
           node scripts/artifact-webdav.mjs --os ${{ matrix.platform }} --arch ${{ matrix.arch }} ${{ matrix.flavor == 'win7' && '--win7' || '' }}

@@ -7,9 +7,9 @@ desktop 在两项 Electron 冒烟前先跑 desktop-session.mjs：macOS 无 GUI �
 
 成员清单：
 
-- `build.yml`：PR 与 main 推送的 self-hosted 测试包构建；fork PR 跳过。Android 生成临时调试签名的 ARM64 prod/release APK，iOS 在 `[self-hosted, macOS, ARM64]` 上构建 Release archive（有签名材料才导出 IPA），鸿蒙镜像构建桌面/手机 HAP 与双端 unsigned .app，desktop job 在现代四目标（mac-arm64、mac-x64、win-x64、linux-x64）与 win7-x64 上出桌面安装包。WebDAV 必须配置，凭据只给上传步骤；目录按 `builds/pr-<number>|main|tag/<tag>/<version>/<platform>/<arch>/` 存放，同一 PR / 分支 / tag 只留最新一份，重跑直接覆盖（不再按 run 分目录），也不覆盖 desktop.yml 的发行目录。
+- `build.yml`：PR 与 main 推送的 self-hosted 测试包构建；fork PR 跳过。Android 生成临时调试签名的 ARM64 prod/release APK，iOS 在 `[self-hosted, macOS, ARM64]` 上构建 Release archive（有签名材料才导出 IPA），鸿蒙镜像构建桌面/手机 HAP 与双端 unsigned .app，desktop job 在现代四目标（mac-arm64、mac-x64、win-x64、linux-x64）与 win7-x64 上出桌面安装包。WebDAV 必须配置，凭据只给上传步骤；tag 发行统一落在 `release/<tag>/<平台>/<架构>/`，PR/main 落在 `builds/pr-<number>|<main>/<包版本>/<平台>/<架构>/`，同一 PR / 分支 / tag 只留最新一份，重跑直接覆盖（不再按 run 分目录）。
 
-build.yml 也接受 `v*` tag：只有 tag 构建才把签名凭据交给脚本，PR/main 一律出未签名包（Android 用临时调试签名，产物名带 `-ci`；tag 上用正式密钥库时去掉该后缀）。Android 的正式签名走 `ANDROID_KEYSTORE_BASE64` / `ANDROID_KEYSTORE_PASSWORD` / `ANDROID_KEY_ALIAS` / `ANDROID_KEY_PASSWORD` 四个 Secret，解码到 `$RUNNER_TEMP` 后经 `-Pandroid.injected.signing.*` 交给 AGP；缺任一项时 tag 构建退回临时调试签名并打 warning。判定写在步骤内（`github.ref_type == 'tag'`）而不是 job 级 `if`，因为同一套 job 两种构建都要跑；非 tag 时凭据表达式取空串，等同于未配置。WebDAV 目录相应分成 `builds/tag/<tag>/`、`builds/pr-<n>/`、`builds/main/`，不覆盖桌面发行目录。
+build.yml 也接受 `v*` tag：只有 tag 构建才把签名凭据交给脚本，PR/main 一律出未签名包（Android 用临时调试签名，产物名带 `-ci`；tag 上用正式密钥库时去掉该后缀）。Android 的正式签名走 `ANDROID_KEYSTORE_BASE64` / `ANDROID_KEYSTORE_PASSWORD` / `ANDROID_KEY_ALIAS` / `ANDROID_KEY_PASSWORD` 四个 Secret，解码到 `$RUNNER_TEMP` 后经 `-Pandroid.injected.signing.*` 交给 AGP；缺任一项时 tag 构建退回临时调试签名并打 warning。判定写在步骤内（`github.ref_type == 'tag'`）而不是 job 级 `if`，因为同一套 job 两种构建都要跑；非 tag 时凭据表达式取空串，等同于未配置。WebDAV 目录相应分成 `release/<tag>/`（tag 发行，与 desktop.yml 同目录）、`builds/pr-<n>/`、`builds/main/`。
 
 build.yml 的 desktop job 与 desktop.yml 的 build job 同源，但只保留构建：checkout（递归子模块 + 完整历史和 tag）、setup-node/pnpm、固定 Rust 工具链、Win7 的 MSVC 激活、打包入口与 WebDAV 上传，不搬类型检查、`test:package`、引擎契约测试、Electron 冒烟与 Win7 验收工具包。矩阵覆盖现代四目标与 win7-x64，Win7 的产物来自 `apps/desktop-win7/dist`，上传时加 `--win7`。非 tag 构建不注入 `MONKEYAI_UPDATE_BASE_URL`，打包脚本因此按 `--unsigned --no-update` 出带占位更新地址的测试包，产物名带 `-unsigned`；只有 tag 才有更新根地址，走 `package-ci.mjs` 的公证密钥落地、发行环境校验与发行门禁。Win7 不参与缺凭据降级：tag 上缺 `WIN_SIGN_SERVER`/`WIN_SIGN_TOKEN` 直接失败，与 desktop.yml 的严格签名口径一致；现代目标仍按 signing-mode 降级并打 warning。job 级 `defaults.run.shell` 固定 bash：Windows 的默认 shell 是 pwsh，而签名判定与打包分支都是 bash 语法。Linux 目标跑在 monkeyai-ci 容器里，因此 workflow 申请 `packages: read` 拉私有镜像。
 
@@ -45,7 +45,7 @@ quality 构建 Web 后执行 check:win7-css 并保存 JSON 报告；报告与归
 quality 的 lint 单独设置 4096 MiB 的 Node 老生代堆上限。
 check 使用 always 条件，任何依赖失败或跳过都不能通过。
 浏览器烟测失败时才上传截图，保留 7 天；诊断归档失败不改变测试结果。
-tag 安装包上传仍为必过步骤：scripts/artifact-webdav.mjs 只在上传步骤接收 ARTIFACTS_WEBDAV（Secret 优先，兼容同名 Variable），配置后将更新目录内容与校验清单上传到 `<WebDAV 根 URL>/<版本>/<平台>/<架构>/`，自动 MKCOL 并流式 PUT，URL 内凭据转为 Basic Auth 且日志不回显。脚本输出 configured；只有未配置时才执行 actions/upload-artifact，上传失败直接阻断，不切换后端。无需额外上传 CLI。
+tag 安装包上传仍为必过步骤：scripts/artifact-webdav.mjs 只在上传步骤接收 ARTIFACTS_WEBDAV（Secret 优先，兼容同名 Variable），配置后将更新目录内容与校验清单上传到 `<WebDAV 根 URL>/release/<tag>/<平台>/<架构>/`（PR/main 为 `builds/.../<包版本>/...`），自动 MKCOL 并流式 PUT，URL 内凭据转为 Basic Auth 且日志不回显。脚本输出 configured；只有未配置时才执行 actions/upload-artifact，上传失败直接阻断，不切换后端。无需额外上传 CLI。
 ARTIFACTS_WEBDAV_INSECURE 从同名 Secret 优先读取，兼容 Variable，只注入上传步骤；未配置时默认 `1`，即跳过 WebDAV HTTPS 证书校验（内网 WebDAV 常用自签证书）。要重新校验，把它显式设成 `0` 或其他非 1 的值。该开关不注入构建步骤，也不修改全局 TLS 设置。
 ci 的 Linux 任务（check、quality、integration、ohos）和 desktop 的 linux-x64 只跑带 linux/x64 标签的 self-hosted runner，不回退 ubuntu-latest。
 上述 Linux 任务使用 chaitin-registry.cn-hangzhou.cr.aliyuncs.com/monkeyai/ubuntu-ci-runner:latest 的 job 容器，凭据由 runner 上的 `docker login` 提供，container 不带 credentials——用 GITHUB_TOKEN 登录阿里云 registry 会直接失败；ohos 改用 ohos-hap-builder 镜像，ci-image 构建任务仍在宿主机执行。

@@ -14,7 +14,7 @@ OhMyAgent 源码位于 `vendor/ohmyagent` Git submodule，主仓库记录经过�
 
 产物包含 ARM64 Android prod/release APK、鸿蒙桌面/手机 release HAP、双端 unsigned `.app` 和 SHA256 清单。Android 每次临时生成调试签名并在结束时清理，因此不同构建及已有安装之间可能无法直接覆盖安装；鸿蒙需另行签名才能安装。
 
-WebDAV 路径：`builds/pr-<number>/<run_id>-<attempt>/<version>/<android|ohos>/arm64/`，main 使用 `builds/main/`。不改变 desktop.yml 原有 tag 发行目录。执行 `pnpm test:build` 验证归档、工作流结构与本地模拟 WebDAV 上传。
+WebDAV 路径：PR 为 `builds/pr-<number>/<version>/<android|ohos>/arm64/`，main 使用 `builds/main/`，tag 发行统一 `release/<tag>/<平台>/<架构>/`（与 desktop.yml 同目录）。执行 `pnpm test:build` 验证归档、工作流结构与本地模拟 WebDAV 上传。
 
 ## 本地准备
 
@@ -168,7 +168,7 @@ https://user:password@dav.example.com:8443/releases/
 
 HTTPS 默认验证服务端证书。内网自签名证书需要跳过校验时，设置 Actions Secret 或 Variable `ARTIFACTS_WEBDAV_INSECURE=1`，两者同时配置时 Secret 优先；本地使用同名环境变量。该开关只作用于 WebDAV 的 HTTPS 请求，不修改 Node 全局 TLS 设置；它会一并跳过信任链、有效期和域名校验，连接仍加密但无法确认服务端身份。未设置或设为 `0` 时恢复严格校验。
 
-产物目标为 `<WebDAV 根 URL>/<版本>/<平台>/<架构>/...`，例如 `https://dav.example.com:8443/releases/26.1016.5/win/x64/`。配置的根目录须已存在，脚本只在其下创建版本、平台、架构及产物子目录，不对 WebDAV 服务的路由前缀执行建目录操作。上传内容为更新目录中的文件（保留相对路径）及 `SHA256SUMS-win-x64.txt`，服务器需允许 `MKCOL` 和 `PUT`。安装包和校验清单先上传，更新索引最后上传。没有额外 CLI 依赖。
+产物目标为 `<WebDAV 根 URL>/<版本>/<平台>/<架构>/...`，例如 `https://dav.example.com:8443/releases/26.1016.5/win/x64/`。tag 发行统一带 `release` 前缀并用 tag 名作版本目录，即 `https://dav.example.com:8443/releases/release/v26.1110.1/win/x64/`（`ARTIFACTS_WEBDAV_PREFIX=release`、`ARTIFACTS_WEBDAV_VERSION_DIR=v26.1110.1`，本地上传可同样设置）。配置的根目录须已存在，脚本只在其下创建版本、平台、架构及产物子目录，不对 WebDAV 服务的路由前缀执行建目录操作。上传内容为更新目录中的文件（保留相对路径）及 `SHA256SUMS-win-x64.txt`，服务器需允许 `MKCOL` 和 `PUT`。安装包和校验清单先上传，更新索引最后上传。没有额外 CLI 依赖。
 
 未配置或值为空白时沿用 GitHub artifact；配置错误、认证失败或上传失败会让 job 失败，不自动回退。原来的 `ARTIFACT_OSS_*` 配置不再使用。`ARTIFACTS_WEBDAV` 只注入上传步骤。
 
