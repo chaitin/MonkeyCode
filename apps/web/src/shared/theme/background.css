@@ -215,7 +215,7 @@ html:root[data-custom-background] {
 /* 壁纸只有壳层那一张，亮度只由滑杆决定。
    卡片不再盖深色纸：壳层已经按滑杆淡过一次，再盖一层 --background 会把对话框压黑。
    也不再往卡片、页头、浏览器铺 fixed 图：fixed 不吃圆角，还会越过留白把浏览器和对话框连成一块。
-   圆角靠卡片自己的圆角和边框，圆角外露出的就是同一张背景。 */
+   卡片按自身圆角裁切，圆角外露出的就是同一张背景。 */
 html:root[data-custom-background] .app-shell :is(
   .session-workspace-chat,
   .workbench-pane:not([hidden])

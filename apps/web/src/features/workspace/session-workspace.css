@@ -1,6 +1,6 @@
 /**
  * [INPUT]: SessionWorkspace、WorkspaceChatDock 的尺寸约束；app/styles.css 的 --workspace-divider 与侧栏的 --sidebar-rail-grip。
- * [OUTPUT]: 提供所有会话共用的四边分栏、缩放、停靠提示及窄窗口布局；创建、加载与正式会话的页头统一继承外框圆角；缩放手柄与侧栏、工作台统一为居中圆角短条。
+ * [OUTPUT]: 提供所有会话共用的四边分栏、缩放、停靠提示及窄窗口布局；创建、加载与正式会话面板不绘制外侧边框，页头统一继承面板圆角；缩放手柄与侧栏、工作台统一为居中圆角短条。
  * [POS]: 工作区几何的唯一来源；画布和其他工具只定义各自内容。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -82,13 +82,13 @@
 .session-workspace-tools,
 .session-workspace-chat {
   overflow: hidden;
-  border: 1px solid color-mix(in oklab, var(--border) 82%, transparent);
   border-radius: var(--workspace-panel-radius);
   background: var(--background);
   box-shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 8px 24px -20px rgb(0 0 0 / 0.28);
 }
 
 .session-workspace-tools {
+  border: 1px solid color-mix(in oklab, var(--border) 82%, transparent);
   position: relative;
   isolation: isolate;
   display: flex;
@@ -98,6 +98,7 @@
 }
 
 .session-workspace-chat {
+  border: 0;
   position: relative;
   isolation: isolate;
   display: flex;
@@ -287,11 +288,11 @@ body.is-chat-resizing .workspace-chat-resize-handle::after {
 :root .session-workspace > .session-workspace-chat { overflow: visible; }
 :root .session-workspace-chat > .chat-page > [data-slot='page-header'] { border-top-left-radius: inherit; border-top-right-radius: inherit; }
 .session-workspace-chat > .chat-page > .chat-body { overflow: hidden; border-bottom-left-radius: inherit; border-bottom-right-radius: inherit; }
-/* 卡片边框 1px + 间隙 8px：10px 命中区的中心位于间隙正中。 */
-:root .workspace-chat-resize-handle { left: -10px; }
-:root .session-workspace.is-chat-left .workspace-chat-resize-handle { right: -10px; }
-:root .session-workspace.is-chat-top .workspace-chat-resize-handle { bottom: -10px; }
-:root .session-workspace.is-chat-bottom .workspace-chat-resize-handle { top: -10px; }
+/* 对话栏无外侧边框；10px 命中区向外延伸 9px，中心落在 8px 间隙正中。 */
+:root .workspace-chat-resize-handle { left: -9px; }
+:root .session-workspace.is-chat-left .workspace-chat-resize-handle { right: -9px; }
+:root .session-workspace.is-chat-top .workspace-chat-resize-handle { bottom: -9px; }
+:root .session-workspace.is-chat-bottom .workspace-chat-resize-handle { top: -9px; }
 :root .session-workspace-chat .workspace-chat-dock-handle { border: 0; background: transparent; box-shadow: none; }
 .session-workspace-shell > .session-workspace.is-workbench-empty > .session-workspace-tools { display: none; }
 .session-workspace-shell > .session-workspace.is-workbench-empty > .session-workspace-chat { flex: 1; width: 100% !important; height: 100% !important; min-width: 0; max-width: none; max-height: none; }
