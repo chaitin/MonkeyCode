@@ -1,6 +1,6 @@
 // [INPUT]: 依赖引擎共享类型、JSON、时间校验与 Unicode 兼容转换。
 // [OUTPUT]: 提供会话元信息、含后台运行标记及当前专家的列表摘要、专家切换恢复意图、资源偏好、事件元信息校验及克隆规范化类型；工具记录保留代码模式的父调用 id，任务保存用户手动停止的确认时间；检查点重建移除任务停止回执产生的思考消息；压缩记录保留展示状态、触发阈值和目标达成情况。 持久保存完整目标快照与会话目标能力。 检查点重建 Goal 输入并排除内部续跑指令。 错误记录独立保存原始报错；检查点升级从事件补回旧历史详情。
-// [POS]: store 的持久化数据形状，与共享会话协议对应。
+// [POS]: store 的持久化数据形状，与共享会话协议对应；事件的 native 标记只供内存中的兼容投影使用。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
 
@@ -322,6 +322,8 @@ type Event struct {
 	Message        json.RawMessage `json:"message"`
 	RequestMethod  string          `json:"requestMethod,omitempty"`
 	QueueMessageID string          `json:"queueMessageId,omitempty"`
+	// native 由历史解码设置，不落盘；区分旧原生输入与当前格式的请求回声。
+	native bool
 }
 
 // parsed 解析消息视图；解析失败时返回空视图。

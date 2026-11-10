@@ -26,7 +26,7 @@
 - `DESIGN-RESPUB-PERFORMANCE.md`：Desktop 设计资源代理、目录合并与搜索防抖的修复、fixture 性能证据及取消边界。
 - `DEVICE-RUNTIME-DEFINITIONS.md`：设备目标、工作台、窗口、runtime 与连接的定义；区分设备来源、运行方式和后续云资源生命周期。
 - `FILE-MENTIONS-PLAN.md`：输入框引用工作区文件的实现方案。
-- `LOCAL-STORAGE.md`：本机配置、存储路径和各文件的写入方。
+- `LOCAL-STORAGE.md`：本机配置、存储路径和各文件的写入方；定义旧原生事件与新版信封混存时的读取兼容及严格校验边界。
 - `MCP-TOOL-NAME-PLAN.md`：MCP 工具名的完整链路、服务身份拆分、偏好迁移与超长工具处理方案。
 - `MEDIA-MCP.md`：媒体 MCP 的本地配置、启动与端到端验证。
 - `MEDIA-MODEL-CONFIG-PLAN.md`：生图/生视频模型可配置、可选用、可分享的功能点与实现方案。
@@ -57,7 +57,7 @@
 - `SESSION-REPORTING-PLAN.md`：会话上报和使用统计的方案决策。
 - `SESSION-REPORTING-REVIEW.md`：会话上报方案的架构审查意见。
 - `SESSION-REPORTING-SPEC.md`：会话上报规格、常量和限制；标明当前后端缺少设备登记及桥接实现。
-- `SESSION-STORAGE-AUDIT.md`：会话存储链路与长会话性能排查。
+- `SESSION-STORAGE-AUDIT.md`：会话存储链路与长会话性能排查；记录旧原生事件混存导致升级重建失败的根因和真实副本验证。
 - `SESSION-UX-BACKLOG-PLAN.md`：会话和侧栏体验的待办方案与实施状态。
 - `SKILL-LIBRARY-ON-DEMAND-PLAN.md`：技能库展示与按需准备的技术方案。
 - `UI-ARCHITECTURE.md`：应用级页面、设备工作台和添加向导；保留侧栏默认独立窗口及宿主同窗口显示能力，区分现状与后续接入。

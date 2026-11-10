@@ -1,11 +1,10 @@
-// [INPUT]: 依赖原始引擎事件、meta 检查点及 JSONL 倒读和尾部边界定位。
+// [INPUT]: 依赖兼容旧原生事件的日志解码、meta 检查点及 JSONL 倒读和尾部边界定位。
 // [OUTPUT]: 统一活动时间规则，恢复被旧版会话销毁事件覆盖的 updatedAt。
 // [POS]: store 的活动时间投影；列表与会话加载共用，保留日志和其他元信息。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
 
 import (
-	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"time"
@@ -51,8 +50,8 @@ func savedActivityAt(path string, saved *savedMeta) (string, error) {
 	expected := *saved.LastEventSeq
 	var at string
 	err := readLinesReverse(path, before, options, func(line Line) error {
-		var event Event
-		if err := json.Unmarshal(line.Raw, &event); err != nil {
+		event, err := decodeEvent(line.Raw)
+		if err != nil {
 			return fmt.Errorf("Invalid session event sequence at %d", line.Start)
 		}
 		method, valid := event.validatedMethod()

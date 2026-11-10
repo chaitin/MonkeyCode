@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖本机事件日志、投影、活动时间恢复与原子文件写入。
+ * [INPUT]: 依赖兼容旧原生事件的日志解码、投影、活动时间恢复与原子文件写入。
  * [OUTPUT]: 提供会话存取、历史投影及持久化游标；读取时恢复活动时间并修正随数据目录搬家的普通对话工作目录；检查点保留已投影的 Goal 标识，恢复不重复目标输入。
  * [POS]: 会话存储入口；上报队列不进入 meta.json。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -327,8 +327,8 @@ func (s *Store) fromCheckpoint(plan *loadPlan) *state {
 func (s *Store) replayEvents(st *state, eventPath, replayPath string) (int64, error) {
 	completeBytes := st.eventBytes
 	_, err := readLines(eventPath, st.eventBytes, func(line Line) error {
-		var event Event
-		if err := json.Unmarshal(line.Raw, &event); err != nil {
+		event, err := decodeEvent(line.Raw)
+		if err != nil {
 			return fmt.Errorf("Invalid session event sequence at %d", line.Start)
 		}
 		_, valid := event.validatedMethod()
@@ -337,7 +337,7 @@ func (s *Store) replayEvents(st *state, eventPath, replayPath string) (int64, er
 		}
 		st.lastSeq = event.Seq
 		st.eventBytes = line.End
-		if _, err := s.project(st, &event, replayPath); err != nil {
+		if _, err := s.project(st, event, replayPath); err != nil {
 			return err
 		}
 		completeBytes = line.End

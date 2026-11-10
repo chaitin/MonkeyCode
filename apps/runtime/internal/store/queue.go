@@ -1,4 +1,4 @@
-// [INPUT]: 依赖会话存储锁、JSON 编码、队列文件和事件投影。
+// [INPUT]: 依赖会话存储锁、JSON 编码、队列文件和兼容旧原生事件的日志解码。
 // [OUTPUT]: 提供队列快照、写入与恢复，以及活动消息、工具和标题查询。
 // [POS]: 会话队列的持久边界；首次加载识别重启遗留的提交占位。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -311,11 +311,11 @@ func (s *Store) GeneratedTitle(id string) (title, source string, ok bool) {
 	path := filepath.Join(st.path, "events.jsonl")
 	return titleFromEvents(st.info, func(yield func(*Event) bool) {
 		_ = readLinesReverse(path, st.eventBytes, reverseOptions{}, func(line Line) error {
-			var event Event
-			if err := json.Unmarshal(line.Raw, &event); err != nil {
+			event, err := decodeEvent(line.Raw)
+			if err != nil {
 				return err
 			}
-			if !yield(&event) {
+			if !yield(event) {
 				return errStop
 			}
 			return nil
