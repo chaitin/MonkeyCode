@@ -1,6 +1,6 @@
 /*
- * [INPUT]: 依赖 shadcn.css 基础色值、Tailwind 主题指令与 dark/data-accent 状态。
- * [OUTPUT]: 提供应用字体、字号、控件尺寸及八种强调色的明暗变量；普通强调统一字重，嵌套强调保持标题、表头或外层强调的字重。
+ * [INPUT]: 依赖 shadcn.css 基础色值、Tailwind 主题指令与 dark/data-theme/data-accent 状态。
+ * [OUTPUT]: 提供应用字体、字号、控件尺寸、浅色侧栏底色及八种强调色的明暗变量；普通强调统一字重，嵌套强调保持标题、表头或外层强调的字重。
  * [POS]: 共享样式的产品主题层；在生成的 preset 后加载，供工作台与命名主题复用。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -95,6 +95,11 @@ pre,
     --text-base: 1rem; /* 16px 阅读正文：聊天回复与文档 */
     --text-lg: 1.125rem; /* 18px 标题 */
     --text-3xl: 1.875rem; /* 30px 余额、首页大标题 */
+}
+
+/* -- 浅色侧栏底色 -- */
+:root:not(.dark):not([data-theme]) {
+  --sidebar: #f8f8f8;
 }
 
 /* -- 控件密度与层级：常规工作台 / 辅助入口 / 专业工具 -- */
