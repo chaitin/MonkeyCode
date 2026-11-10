@@ -1,7 +1,7 @@
 /*
  * [INPUT]: 依赖本机背景偏好生成的 CSS 变量、根主题状态与工作台布局。
  * [OUTPUT]: 绘制窗口、标题栏和侧栏的壁纸及遮罩；控件按不同比例跟着界面透明度，会话输入区保留承托底色、轮廓与聚焦环，候选浮层保持绝对定位，并提供背景预览样式。新建会话在壁纸下的轮廓画在盒子上，选择器压过描边按钮的外扩阴影。
- * [POS]: 共享主题的背景层；只改变外壳，不覆盖画布作品与文件预览。
+ * [POS]: 共享主题的背景层；会话壳层保持透明，工具仅由 workbench-pane 绘制外框；只改变外壳，不覆盖画布作品与文件预览。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 /* 壳层壁纸统一衔接；仅创建页的收起侧栏叠加少量白色，不改变其他页面。 */
@@ -30,6 +30,7 @@ html[data-custom-background] #root {
 /* 用足够高的壳层作用域覆盖内置浮雕主题，但不触及弹窗、作品、终端和预览底色。 */
 html[data-custom-background] .app-shell,
 html[data-custom-background] .app-shell .app-viewport,
+html[data-custom-background] .app-shell .session-workspace-shell,
 html[data-custom-background] .app-shell .session-workspace,
 html[data-custom-background] .app-shell .chat-page {
   background: transparent;
@@ -217,12 +218,11 @@ html:root[data-custom-background] {
    圆角靠卡片自己的圆角和边框，圆角外露出的就是同一张背景。 */
 html:root[data-custom-background] .app-shell :is(
   .session-workspace-chat,
-  .session-workspace .workspace-panel,
-  .session-workspace-tools
+  .workbench-pane:not([hidden])
 ) {
   background-color: transparent;
   background-image: none;
-  border: 1px solid color-mix(in oklab, var(--border) 55%, transparent);
+  border-color: color-mix(in oklab, var(--border) 55%, transparent);
 }
 
 /* 对话框仍透出动态壁纸。淡色跟着滑杆：默认这一点，拉低才回到纸色，拉高则更透。画布不加。 */

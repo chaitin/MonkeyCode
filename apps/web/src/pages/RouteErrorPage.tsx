@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 React Router 的路由错误、共享错误文案与按钮。
+ * [OUTPUT]: 提供 RouteErrorPage 与 describeRouteError，展示错误并提供首页和刷新入口。
+ * [POS]: pages 的路由错误边界内容；子路由失败时由 AppShell 保留侧栏和会话外框。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useTranslation } from 'react-i18next'
 import { isRouteErrorResponse, Link, useRouteError } from 'react-router'
 import { Button } from '@monkeyai/ui/components/button'

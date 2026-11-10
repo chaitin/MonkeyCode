@@ -1,6 +1,6 @@
 /**
  * [INPUT]: SessionWorkspace、WorkspaceChatDock 的尺寸约束；app/styles.css 的 --workspace-divider 与侧栏的 --sidebar-rail-grip。
- * [OUTPUT]: 提供所有会话共用的四边分栏、缩放、停靠提示及窄窗口布局；缩放手柄与侧栏、工作台统一为居中圆角短条。
+ * [OUTPUT]: 提供所有会话共用的四边分栏、缩放、停靠提示及窄窗口布局；创建、加载与正式会话的页头统一继承外框圆角；缩放手柄与侧栏、工作台统一为居中圆角短条。
  * [POS]: 工作区几何的唯一来源；画布和其他工具只定义各自内容。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -40,7 +40,7 @@
   width: 100%;
   min-width: 0;
   max-width: none;
-  height: clamp(280px, 36vh, 420px);
+  height: var(--workspace-chat-default-height);
   min-height: var(--workspace-chat-min-height);
   max-height: max(var(--workspace-chat-min-height), min(var(--workspace-chat-max-height), calc(100% - var(--workspace-tools-min-height) - var(--workspace-panel-gap))));
   flex: none;
@@ -58,7 +58,7 @@
   z-index: 4;
   top: var(--workspace-top-gap);
   bottom: 8px;
-  width: var(--workspace-chat-dock-preview-width, clamp(360px, 34vw, 520px));
+  width: var(--workspace-chat-dock-preview-width, var(--workspace-chat-default-width));
   border: 1.5px dashed color-mix(in oklab, var(--foreground) 32%, transparent);
   border-radius: var(--workspace-panel-radius);
   background: color-mix(in oklab, var(--foreground) 4%, transparent);
@@ -73,7 +73,7 @@
   right: var(--workspace-side-gap);
   left: var(--workspace-side-gap);
   width: auto;
-  height: var(--workspace-chat-dock-preview-band, clamp(280px, 36vh, 420px));
+  height: var(--workspace-chat-dock-preview-band, var(--workspace-chat-default-height));
 }
 
 .session-workspace.is-docking[data-dock-preview='top']::after { bottom: auto; }
@@ -101,7 +101,7 @@
   position: relative;
   isolation: isolate;
   display: flex;
-  width: clamp(360px, 34vw, 520px);
+  width: var(--workspace-chat-default-width);
   min-width: var(--workspace-chat-min-width);
   flex-shrink: 0;
   min-height: 0;
@@ -285,7 +285,7 @@ body.is-chat-resizing .workspace-chat-resize-handle::after {
 :root .session-workspace > .session-workspace-tools[hidden] { display: none; }
 /* 卡片只裁切内容，不裁掉伸到两栏间隙里的缩放抓手。 */
 :root .session-workspace > .session-workspace-chat { overflow: visible; }
-:root .session-workspace-chat > .chat-page > .session-page-header { border-top-left-radius: inherit; border-top-right-radius: inherit; }
+:root .session-workspace-chat > .chat-page > [data-slot='page-header'] { border-top-left-radius: inherit; border-top-right-radius: inherit; }
 .session-workspace-chat > .chat-page > .chat-body { overflow: hidden; border-bottom-left-radius: inherit; border-bottom-right-radius: inherit; }
 /* 卡片边框 1px + 间隙 8px：10px 命中区的中心位于间隙正中。 */
 :root .workspace-chat-resize-handle { left: -10px; }

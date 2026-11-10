@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实会话预览、设计/普通会话投影、工作台样式与 Chromium 命中检测。
- * [OUTPUT]: 验证切换设计投影后，四边缩放抓手仍居中且完整可点；对话栏拉到 320/360/420px 时输入框工具栏的按钮整颗可见、不重叠、不跑出卡片；验证尺寸上限、保存值、窗口缩小后的即时响应，以及最小停靠栏内输入框展开仍覆盖工作区且不裁工具栏。
+ * [OUTPUT]: 验证真实四主题的四边抓手、默认尺寸的停靠预览、壁纸切换的单层外框与窄屏侧栏入口；对话栏拉到 320/360/420px 时工具栏完整可见；验证尺寸上下限、键盘响应及输入框展开。
  * [POS]: 手动浏览器回归：node apps/web/test/workspace-chat-dock.browser.mjs；截图写临时目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { listenViteServer } from './helpers/vite-server.mjs'
+import { verifyDefaultDockPreview, verifyWorkspaceWallpaper } from './helpers/workspace-layout.mjs'
 
 const require = createRequire(import.meta.url), { chromium } = require('playwright')
 const root = fileURLToPath(new URL('..', import.meta.url))
@@ -45,10 +46,10 @@ async function inspectGrip(page, side = 'left') {
     }
   }, { selector, side })
   assert.ok(Math.abs(metrics.center - (metrics.gap[0] + metrics.gap[1]) / 2) <= 1, `${side} 抓手应位于两栏间隙中点：${JSON.stringify(metrics)}`)
-  assert.ok(metrics.center - 1 >= metrics.gap[0] && metrics.center + 1 <= metrics.gap[1], `${side} 的 2px 抓手应完整位于间隙内`)
+  assert.ok(metrics.center - 2 >= metrics.gap[0] && metrics.center + 2 <= metrics.gap[1], `${side} 的 4px 抓手应完整位于间隙内`)
   assert.deepEqual(metrics.hits, [true, true, true], `${side} 抓手两侧的命中区均可拖动，不能被卡片裁切`)
-  assert.equal(metrics.markWidth, side === 'left' || side === 'right' ? '2px' : '42px')
-  assert.equal(metrics.markHeight, side === 'left' || side === 'right' ? '42px' : '2px')
+  assert.equal(metrics.markWidth, side === 'left' || side === 'right' ? '4px' : '32px')
+  assert.equal(metrics.markHeight, side === 'left' || side === 'right' ? '32px' : '4px')
   return handle
 }
 
@@ -62,7 +63,7 @@ try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, deviceScaleFactor: 2, reducedMotion: 'reduce' })
     page.setDefaultTimeout(15_000)
     page.on('pageerror', error => errors.push(error.message))
-    await page.goto(`http://127.0.0.1:${server.port}/test/session-controls-preview.html?scene=design-session&idle&theme=${theme}`)
+    await page.goto(`http://127.0.0.1:${server.port}/test/session-controls-preview.html?scene=design-session&idle&background&theme=${theme}`)
     await page.locator('.session-workspace-chat').waitFor()
     await page.evaluate(() => document.fonts.ready)
     const design = await page.evaluate(async () => {
@@ -76,6 +77,10 @@ try {
     await page.locator('.workspace-chat-dock-handle').focus()
     await page.keyboard.press('ArrowLeft')
     await inspectGrip(page)
+    await verifyWorkspaceWallpaper(page)
+    await verifyDefaultDockPreview(page)
+    await page.locator('.workspace-chat-dock-handle').focus()
+    await page.keyboard.press('ArrowLeft')
 
     // 同一会话第一次切入设计专家时获得设计投影，共享工作区及对话节点保持不变。
     await page.evaluate(async design => {
@@ -171,6 +176,8 @@ try {
     await inspectGrip(page)
     await page.setViewportSize({ width: 390, height: 844 })
     await page.locator('.workspace-chat-resize-handle').waitFor({ state: 'hidden' })
+    await page.locator('[data-slot="page-header"] [data-slot="sidebar-trigger"]').click()
+    await page.locator('[data-slot="sidebar"][data-mobile="true"]').waitFor({ state: 'visible' })
     await page.close()
   }
   assert.deepEqual(errors, [])

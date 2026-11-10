@@ -1,7 +1,13 @@
+/**
+ * [INPUT]: 依赖侧栏上下文、共享 SidebarTrigger、翻译与调用方提供的标题和操作。
+ * [OUTPUT]: 提供 PageHeader，以 data-slot="page-header" 标记统一页头；窄屏始终保留抽屉入口，桌面入口由调用方控制。
+ * [POS]: shared/layout 的页面标题行；会话圆角由 workspace 样式继承，组件不区分创建与加载状态。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import type { ReactNode } from 'react'
-import { SidebarTrigger } from '@monkeyai/ui/components/sidebar'
+import { useTranslation } from 'react-i18next'
+import { SidebarTrigger, useSidebar } from '@monkeyai/ui/components/sidebar'
 import { cn } from '@monkeyai/ui/lib/utils'
-import { usePrefs } from '@/shared/prefs/store'
 
 interface PageHeaderProps {
   title?: ReactNode
@@ -13,17 +19,18 @@ interface PageHeaderProps {
   /** 右侧内容（操作） */
   right?: ReactNode
   className?: string
-  /** 侧栏收起后，是否在页头放回收起聊天列表的按钮。设计对话栏不需要这个入口。 */
+  /** 桌面侧栏收起后是否显示入口；窄屏抽屉始终保留入口。 */
   sidebarTrigger?: boolean
 }
 
 // 每个页面的头部行。左端可展开导航，右侧操作由具体页面提供。
 export function PageHeader({ title, breadcrumb, subtitle, children, right, className, sidebarTrigger = true }: PageHeaderProps) {
-  const sidebarOpen = usePrefs((s) => s.sidebarOpen)
+  const { open, isMobile } = useSidebar()
+  const { t } = useTranslation()
 
   return (
     <header data-slot="page-header" className={cn('flex h-12 min-w-0 shrink-0 items-center gap-3 border-b border-border/50 px-4', subtitle && 'h-14', className)}>
-      {sidebarTrigger && !sidebarOpen && <SidebarTrigger className="-ml-1.5" />}
+      {(isMobile || sidebarTrigger && !open) && <SidebarTrigger className="-ml-1.5" aria-label={t('nav.showSidebar')} title={t('nav.showSidebar')} />}
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 items-center gap-2 text-sm">
           {title && (

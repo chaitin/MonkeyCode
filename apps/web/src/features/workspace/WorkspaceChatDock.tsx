@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 对话栏当前停靠边、保存的宽高与布局提交回调。
- * [OUTPUT]: 提供 WorkspaceChatDock 与统一尺寸约束，支持四边停靠、缩放和键盘调节；移动达到 5px 才进入拖动，单击不改变布局，Esc、取消或失焦恢复原位；按实际尺寸报告无障碍值。
+ * [OUTPUT]: 提供 WorkspaceChatDock 与统一尺寸约束，CSS 布局和停靠预览共用响应式默认宽高；支持四边停靠、缩放和键盘调节；移动达到 5px 才进入拖动，单击不改变布局，Esc、取消或失焦恢复原位；按实际尺寸报告无障碍值。
  * [POS]: SessionWorkspace 的统一对话布局交互；拖动期间直接更新栏尺寸，结束时交回容器保存，预览与缩放都扣除内边距和面板间隙。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -29,12 +29,15 @@ const MIN_CANVAS_WIDTH = 320
 const MIN_CHAT_HEIGHT = 220
 const MAX_CHAT_HEIGHT = 720
 const MIN_CANVAS_HEIGHT = 240
-const DEFAULT_CHAT_HEIGHT = 320
+const DEFAULT_CHAT_WIDTH = { min: 360, viewport: 34, max: 520 }
+const DEFAULT_CHAT_HEIGHT = { min: 280, viewport: 36, max: 420 }
 const PANEL_GAP = 8
 const DRAG_THRESHOLD = 5
 
 // -- CSS 与指针、键盘共用尺寸约束，预留另一侧工具的最小空间。 --
 export const workspaceChatConstraints = {
+  '--workspace-chat-default-width': `clamp(${DEFAULT_CHAT_WIDTH.min}px, ${DEFAULT_CHAT_WIDTH.viewport}vw, ${DEFAULT_CHAT_WIDTH.max}px)`,
+  '--workspace-chat-default-height': `clamp(${DEFAULT_CHAT_HEIGHT.min}px, ${DEFAULT_CHAT_HEIGHT.viewport}vh, ${DEFAULT_CHAT_HEIGHT.max}px)`,
   '--workspace-chat-min-width': `${MIN_CHAT_WIDTH}px`,
   '--workspace-chat-max-width': `${MAX_CHAT_WIDTH}px`,
   '--workspace-tools-min-width': `${MIN_CANVAS_WIDTH}px`,
@@ -341,7 +344,7 @@ function moveChat(chat: HTMLElement, body: HTMLElement, x: number, y: number, dr
   chat.style.width = `${drag.width}px`
   chat.style.height = `${drag.height}px`
   chat.style.maxHeight = `${drag.height}px`
-  paintDockPreview(body, preview, x, drag, savedWidth, savedHeight)
+  paintDockPreview(body, preview, x, savedWidth, savedHeight)
   return preview
 }
 
@@ -370,17 +373,19 @@ function sideFromPointer(body: Element | null, x: number, y: number, drag: DragS
   return fallback
 }
 
-function paintDockPreview(body: HTMLElement, preview: SessionChatSide, x: number, drag: DragSession, savedWidth?: number, savedHeight?: number) {
+function paintDockPreview(body: HTMLElement, preview: SessionChatSide, x: number, savedWidth?: number, savedHeight?: number) {
   const bodyRect = body.getBoundingClientRect()
   const content = contentSize(body)
   const horizontal = preview === 'top' || preview === 'bottom'
   if (horizontal) {
-    const band = clampTo(savedHeight ?? DEFAULT_CHAT_HEIGHT, content.height, MIN_CHAT_HEIGHT, MAX_CHAT_HEIGHT, MIN_CANVAS_HEIGHT)
+    const defaultHeight = Math.min(DEFAULT_CHAT_HEIGHT.max, Math.max(DEFAULT_CHAT_HEIGHT.min, window.innerHeight * DEFAULT_CHAT_HEIGHT.viewport / 100))
+    const band = clampTo(savedHeight ?? defaultHeight, content.height, MIN_CHAT_HEIGHT, MAX_CHAT_HEIGHT, MIN_CANVAS_HEIGHT)
     body.style.setProperty('--workspace-chat-dock-preview-band', `${band}px`)
     body.style.setProperty('--workspace-chat-dock-preview-height', `${band}px`)
     body.style.setProperty('--workspace-chat-dock-preview-width', `${Math.max(0, content.width)}px`)
   } else {
-    const column = clampTo(savedWidth ?? (drag.width > 0 && drag.width <= MAX_CHAT_WIDTH ? drag.width : 420), content.width, MIN_CHAT_WIDTH, MAX_CHAT_WIDTH, MIN_CANVAS_WIDTH)
+    const defaultWidth = Math.min(DEFAULT_CHAT_WIDTH.max, Math.max(DEFAULT_CHAT_WIDTH.min, window.innerWidth * DEFAULT_CHAT_WIDTH.viewport / 100))
+    const column = clampTo(savedWidth ?? defaultWidth, content.width, MIN_CHAT_WIDTH, MAX_CHAT_WIDTH, MIN_CANVAS_WIDTH)
     body.style.setProperty('--workspace-chat-dock-preview-width', `${column}px`)
     body.style.setProperty('--workspace-chat-dock-preview-height', `${Math.max(0, content.height)}px`)
     body.style.removeProperty('--workspace-chat-dock-preview-band')
