@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 依赖当前账号与本机账号列表、账号头像、登录流程及退出弹窗开关、设置 / 主题 / 反馈 / 更新入口、外观偏好、宿主外链、官网地址。
+ * [INPUT]: 依赖当前账号与本机账号列表、账号头像、共享 Badge、登录流程及退出弹窗开关、设置 / 主题 / 反馈 / 更新入口、外观偏好、宿主外链、官网地址。
  * [OUTPUT]: 提供侧栏账号行与加宽的账户卡片；不展示或读取积分概览；账号与设置直接打开弹窗，不显示子菜单箭头；主题悬停列出浅色、深色、冰川蓝、磨砂灰和跟随系统，点选后按设置页同一套圆形揭开写入偏好；切换先确认，退出交给 LogoutDialog。
- * [POS]: 侧栏底部唯一的常驻区块，和顶部品牌区对称：上面是产品，下面是人；收起态只剩头像，卡片不重复名字和邮箱。
+ * [POS]: 侧栏底部唯一的常驻区块，和顶部品牌区对称：上面是产品，下面是人；收起态只剩头像，卡片不重复名字和邮箱。切换列表保留当前账号，名称旁复用账号设置的「当前」标签，只有选择其他账号才进入确认。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useState } from 'react'
@@ -12,6 +12,7 @@ import type { AccountSummary } from '@monkeyai/host-bridge'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Comment01Icon, Globe02Icon, LinkSquare01Icon, Logout01Icon, PaintBoardIcon, Settings02Icon, UserIcon, UserSwitchIcon } from '@hugeicons/core-free-icons'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@monkeyai/ui/components/alert-dialog'
+import { Badge } from '@monkeyai/ui/components/badge'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from '@monkeyai/ui/components/sidebar'
 import { cn } from '@monkeyai/ui/lib/utils'
@@ -125,13 +126,17 @@ export function SidebarUserMenu() {
                   {t('nav.switchAccount')}
                 </DropdownMenuSubTrigger>
                 <DropdownMenuSubContent className="sidebar-popup">
-                  {others.map((a) => {
+                  {accounts.map((a) => {
                     const item = accountLabel(a)
+                    const current = a.id === account?.id
                     return (
-                      <DropdownMenuItem key={a.id} disabled={signIn.busy} onClick={() => setSwitching(a)}>
+                      <DropdownMenuItem key={a.id} aria-current={current ? 'true' : undefined} disabled={signIn.busy} closeOnClick={!current} onClick={() => { if (!current) setSwitching(a) }}>
                         <AccountAvatar user={masked ? null : a.user} className="sidebar-user-avatar sidebar-user-avatar-sm" aria-hidden="true" />
-                        <span className="flex min-w-0 flex-col">
-                          <span className="truncate">{displayName(item.name)}</span>
+                        <span className="flex min-w-0 flex-1 flex-col">
+                          <span className="flex items-center gap-2">
+                            <span className="truncate">{displayName(item.name)}</span>
+                            {current && <Badge variant="secondary">{t('settings.account.current')}</Badge>}
+                          </span>
                           <span className="truncate text-xs text-muted-foreground">{a.loggedIn ? item.host : t('settings.account.signedOut')}</span>
                         </span>
                       </DropdownMenuItem>

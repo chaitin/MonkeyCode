@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖账号列表、当前账号标识、登录状态、共享 Badge 及调用方的账号操作。
+ * [OUTPUT]: 展示本机账号选择列表；名称旁标识当前账号与需重新登录状态。
+ * [POS]: 登录页与账号设置共用的账号列表；当前行不可切换，附加操作由调用方注入。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'

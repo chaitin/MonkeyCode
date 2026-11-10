@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖账号身份打码模块与侧栏账号行源码、React DOM 与宿主、账号、登录流程替身。
- * [OUTPUT]: 验证打码规则，以及侧栏账号行按偏好或临时持有打码、账号页里的开关写入偏好。
+ * [OUTPUT]: 验证打码规则，以及侧栏账号行与切换列表按偏好或临时持有打码、当前账号标签保留、账号页里的开关写入偏好。
  * [POS]: 身份信息遮蔽的回归；不碰真实网络与宿主。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -35,7 +35,7 @@ test('the sidebar row masks on the preference or while a capture holds it, and t
   const other = account('u2', 'yawei.li', 'yawei.li@demo.com', 'https://demo.example.com')
   const host = { openExternal: async () => {}, getPrefs: async () => ({}), setPrefs: async (patch: unknown) => { patches.push(patch) }, fetchRemoteImage: async () => ({ kind: 'image', dataUrl: PICTURE }) }
   const Pass = ({ children, className }: any) => React.createElement('div', { className }, children)
-  const Button = ({ children, render, isActive, showOnHover, variant, size, ...props }: any) => React.isValidElement(render)
+  const Button = ({ children, render, isActive, showOnHover, variant, size, closeOnClick, ...props }: any) => React.isValidElement(render)
     ? React.cloneElement(render as React.ReactElement<any>, { children, ...props })
     : React.createElement('button', props, children)
   const CheckboxItem = ({ children, checked, onCheckedChange, ...props }: any) => React.createElement('button', { ...props, 'data-checked': String(checked), onClick: () => onCheckedChange(!checked) }, children)
@@ -91,6 +91,8 @@ test('the sidebar row masks on the preference or while a capture holds it, and t
   const otherName = () => [...container.querySelectorAll('span.truncate')].map(node => node.textContent).find(value => value?.startsWith('y'))
 
   assert.deepEqual(row(), ['李亚伟', 'yawei.li@chaitin.com'])
+  assert.equal(container.querySelectorAll('[aria-current="true"]').length, 1)
+  assert.match(text('[aria-current="true"]') ?? '', /李亚伟settings\.account\.current/)
   assert.equal(otherName(), 'yawei.li')
   assert.equal(avatar(), PICTURE)
   assert.equal(container.querySelector('.sidebar-user-button')?.getAttribute('title'), 'yawei.li@chaitin.com')
@@ -98,6 +100,7 @@ test('the sidebar row masks on the preference or while a capture holds it, and t
   // 偏好勾上：名字留首字，邮箱留首字和域名，列表里的其他账号一样
   await React.act(async () => usePrefs.setState({ hideIdentity: true }))
   assert.deepEqual(row(), ['李***', 'y***@chaitin.com'])
+  assert.match(text('[aria-current="true"]') ?? '', /李\*\*\*settings\.account\.current/)
   assert.equal(avatar(), DEFAULT, 'the photo goes too')
   assert.equal(otherName(), 'y***')
   assert.equal(container.querySelector('.sidebar-user-button')?.getAttribute('title'), 'y***@chaitin.com')
