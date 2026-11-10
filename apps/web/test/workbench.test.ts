@@ -139,19 +139,19 @@ test('hosts without design hide canvas in the tool menu, surface navigation and 
         onOpen: (tool: WorkbenchTool) => store.getState().showTool(scope, tool), onClose() {}, onLayoutChange() {},
       }),
       React.createElement(WorkbenchPanels, { scope, panels: view.panels, onClose() {}, onReorder() {}, renderPanel: (tool: WorkbenchTool) => tool,
-        renderNavigation: (tool: WorkbenchTool) => React.createElement(DesignSurfaceNavigation, { active: tool, deck: false, terminalAvailable: false, onCanvas() {}, onBrowser() {}, onWorkspace() {} }),
+        renderNavigation: (tool: WorkbenchTool) => React.createElement(DesignSurfaceNavigation, { active: tool, terminalAvailable: false, onCanvas() {}, onBrowser() {}, onWorkspace() {} }),
       }))
   }
   const container = document.body.appendChild(document.createElement('div')), root = createRoot(container)
   t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
   await React.act(async () => root.render(React.createElement(Workspace)))
   const nav = container.querySelector('nav')!
-  assert.deepEqual([...nav.querySelectorAll('button')].map(button => button.getAttribute('aria-label')), ['workspace.tabs.browser', 'workspace.tabs.files', 'workspace.tabs.terminal'])
+  assert.deepEqual([...nav.querySelectorAll('button')].map(button => button.getAttribute('aria-label')), ['workspace.tabs.files', 'workspace.tabs.browser', 'workspace.tabs.terminal'])
   assert.equal(container.querySelector('[data-tool="canvas"]'), null)
   await React.act(async () => container.querySelector<HTMLButtonElement>('.workbench-tool-button')!.click())
   const items = [...document.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]')]
-  assert.deepEqual(items.map(item => item.getAttribute('aria-label')), ['workbench.browser', 'workbench.files', 'workbench.terminal'])
-  await React.act(async () => items[0].click())
+  assert.deepEqual(items.map(item => item.getAttribute('aria-label')), ['workbench.files', 'workbench.browser', 'workbench.terminal'])
+  await React.act(async () => items.find(item => item.getAttribute('aria-label') === 'workbench.browser')!.click())
   assert.deepEqual(store.getState().views['a:s'].panels, ['files', 'browser'])
   assert.equal(container.querySelector('[data-tool="canvas"]'), null)
 })
@@ -198,7 +198,7 @@ test('session tool menu keeps independent state and only an explicit terminal op
   const item = (tool: string) => document.querySelector<HTMLElement>('[role="menuitemcheckbox"][aria-controls$="-' + tool + '"]')!
   await openMenu()
   assert.equal(document.querySelectorAll('[role="menuitemcheckbox"][aria-controls^="workbench-"]').length, 4)
-  assert.ok(document.querySelector('.workbench-tools-menu')?.textContent?.trim().startsWith('workbench.canvas'), '工具菜单直接从画布开始，不重复显示会话标题')
+  assert.ok(document.querySelector('.workbench-tools-menu')?.textContent?.trim().startsWith('workbench.files'), '工具菜单直接从文件开始，不重复显示会话标题')
   assert.equal(intents, 0)
   assert.equal(trigger().getAttribute('aria-label'), 'workbench.forSession title=s')
   assert.equal(trigger().textContent?.trim(), '', '工具入口不展示文字')
@@ -251,7 +251,7 @@ test('injected navigation has no panel drag handles or reorder arrows', async t 
     scope, panels, onClose() {}, onReorder: (next: WorkbenchTool[]) => { panels = next; render() },
     renderPanel: () => React.createElement('textarea', { defaultValue: 'draft' }),
     renderNavigation: (tool: WorkbenchTool) => React.createElement(DesignSurfaceNavigation, {
-      active: tool, deck: false, terminalAvailable: false,
+      active: tool, terminalAvailable: false,
       onCanvas: () => replace(tool, 'canvas'), onBrowser: () => replace(tool, 'browser'), onWorkspace: (tab: WorkbenchTool) => replace(tool, tab),
     }),
   }))

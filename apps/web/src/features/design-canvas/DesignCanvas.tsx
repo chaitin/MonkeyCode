@@ -1,10 +1,10 @@
 /**
  * [INPUT]: 依赖画布实体状态、设计服务、媒体与节点编辑组件，以及页面注入的会话操作。
- * [OUTPUT]: 提供 DesignCanvas，展示和编辑节点，执行预览、导出与媒体操作；向调用方提供实时交付预览导航。
+ * [OUTPUT]: 提供 DesignCanvas，展示和编辑节点，执行预览、导出与媒体操作；底部工具栏集中提供整份 PPT 的校对、预览与下载。
  * [POS]: design-canvas 的画布组合入口；会话发送与工具面板开关由页面提供，工具外框由 workspace 承载。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type FormEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type WheelEvent } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type FormEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type WheelEvent } from 'react'
 import type { AudioCanvasNode, CanvasBezierAnchor, CanvasCompositeMode, CanvasNode, CanvasOperation, DesignType, HtmlCanvasNode, ImageCanvasNode, MediaProjectCanvasNode, ModelListing, SessionFilePreview, TextCanvasNode, VideoCanvasNode, VideoGenerationParameters, VideoSequenceCanvas, VideoTimelineClip, VideoAudioTrack, VideoSubtitle, VideoWatermark } from '@monkeyai/protocol'
 import { productionState } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
@@ -16,7 +16,6 @@ import { SelectField } from '@/shared/ui/SelectField'
 import { designCall } from '@/services/design'
 import { toast } from 'sonner'
 import { useDesignCanvas } from '@/entities/design-canvas/store'
-import type { DeliveryPreviewAction } from '@/shared/delivery-preview'
 import { canvasFrameDocument, hydrateHtmlAssets } from '@/entities/design-canvas/html-artifact'
 import './design-canvas.css'
 import '@/shared/ui/composer.css'
@@ -37,7 +36,6 @@ import { canvasBackgroundVars, readCanvasAppearance, writeCanvasAppearance, type
 import { canvasOffsetForView, readSessionUiState, writeSessionUiState, type SessionCanvasView } from '@/shared/session-ui-state'
 import { bounds, centerRect, fitView, fitSideEditorView, iframeViewportPoint, nodeBounds, sideEditorPanelPlacement } from './navigation-geometry'
 import { canDownloadSvg, downloadCanvasImage, type ImageExportFormat } from './download-image'
-import { registerDeliveryPreview } from './delivery-preview'
 import { repairSlideLayout } from './pptx-layout-repair'
 import { canExportSlideDeck, DELIVERY_PPTX, downloadSlideDeck, exportSlideDeck, pptxDownloadError, pptxExportError, type PptxExportMode, type PptxExportProgress } from './export-pptx'
 import { cropRatios, fitCrop, type CropRatio } from './crop-geometry'
@@ -450,7 +448,6 @@ interface DesignCanvasProps extends CanvasHelpMenuProps {
   onRegenerateVideo?(node: VideoCanvasNode, prompt: string, parameters: VideoGenerationParameters, generation?: VideoGenerationRequest): Promise<void>
   onPreview?(nodeId: string): void
   onOpenDeliveryPreview?(path: string): void
-  renderSurfaceNavigation?(previewAction: DeliveryPreviewAction): ReactNode
   onOpenMediaProject?(nodeId: string): void
   onSendTextPrompt?(prompt: string): Promise<void>
   onPptxRepairBatch?(prompt: string, signal: AbortSignal): Promise<void>
@@ -461,7 +458,7 @@ interface DesignCanvasProps extends CanvasHelpMenuProps {
   onClose?(): void
 }
 
-export function DesignCanvas({ sessionId, cwd, designPath, models = [], designType, agentRunning = false, allowComposition = true, onComposeSelection, onRegenerateImage, onRegenerateVideo, onPreview, onOpenDeliveryPreview, renderSurfaceNavigation, onOpenMediaProject, onSendTextPrompt, onPptxRepairBatch, onSendProductionRequest, productionRequestDisabled = false, onOpenProduction, textWorkflowDisabled = false, onOpenSettings, onOpenFeedback, onClose }: DesignCanvasProps) {
+export function DesignCanvas({ sessionId, cwd, designPath, models = [], designType, agentRunning = false, allowComposition = true, onComposeSelection, onRegenerateImage, onRegenerateVideo, onPreview, onOpenDeliveryPreview, onOpenMediaProject, onSendTextPrompt, onPptxRepairBatch, onSendProductionRequest, productionRequestDisabled = false, onOpenProduction, textWorkflowDisabled = false, onOpenSettings, onOpenFeedback, onClose }: DesignCanvasProps) {
   const viewport = useRef<HTMLDivElement>(null)
   const breadcrumb = useRef<HTMLElement>(null)
   const composerElement = useRef<HTMLElement>(null)
@@ -1033,9 +1030,6 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
       if (pptxRepair.current === controller) { pptxRepair.current = null; setRepairingPptx(false); setPptxRepairStatus(null) }
     }
   }
-  const previewDeliveryRef = useRef(previewDelivery)
-  previewDeliveryRef.current = previewDelivery
-  useEffect(() => deckMode ? registerDeliveryPreview(() => { void previewDeliveryRef.current() }) : undefined, [deckMode])
   const downloadPptx = async (mode: PptxExportMode) => {
     if (downloading || pptxRepair.current || !deckMode) return
     setDownloading(true)
@@ -2767,7 +2761,7 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
         {toolbarNode && !multiSelection && toolbarNode.type === 'html' && containerToolbarStyle && <div className={'design-canvas-editing-toolbar' + (containerToolbarBelow ? ' is-below' : '') } style={containerToolbarStyle} role="toolbar" aria-label="容器工具" onPointerDown={event => event.stopPropagation()}>
           <ToolbarIdentity node={toolbarNode} />
           <span className="design-canvas-image-toolbar-divider" />
-          {deckMode ? <button type="button" title="打开当前可编辑 PPTX；页面内容未变时复用已有文件" disabled={downloading || repairingPptx || !canExportSlideDeck} onClick={() => void previewDelivery()}>{deliveryBusy ? '准备预览…' : '预览'}</button> : onPreview && <button type="button" title={supportsBrowserPreview(designType, [toolbarNode]) ? '在浏览器中预览当前画布' : '暂不支持'} disabled={!supportsBrowserPreview(designType, [toolbarNode])} onClick={() => onPreview(toolbarNode.id)}>预览</button>}
+          {!deckMode && onPreview && <button type="button" title={supportsBrowserPreview(designType, [toolbarNode]) ? '在浏览器中预览当前画布' : '暂不支持'} disabled={!supportsBrowserPreview(designType, [toolbarNode])} onClick={() => onPreview(toolbarNode.id)}>预览</button>}
           {designType === 'image' && toolbarNode.preview && !toolbarNode.passThrough && <button type="button" title="从旧海报的预览图生成可独立移动的图层" disabled={selectedNodeProcessing} onClick={() => splitImage(toolbarNode.id)}><HugeiconsIcon icon={Layers01Icon} size={16} strokeWidth={1.7} aria-hidden="true" /><span>图像分层</span></button>}
           {editingHtmlId === toolbarNode.id
             ? <button type="button" className="is-exit" onClick={() => exitEditing()}>完成</button>
@@ -2817,9 +2811,6 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
         {subtitlingVideo && subtitleEditor && <VideoSubtitleTimeline key={`timeline:${sessionId}:${subtitlingVideo.id}:${subtitlingVideo.source}`} node={subtitlingVideo} editor={subtitleEditor} videoRoot={viewport} style={subtitleTimelineStyle} onClose={() => { if (!subtitleSaving) setSubtitleDraft(undefined) }} onConfirm={saveVideoSubtitles} />}
         {subtitlingVideo && subtitleEditor && <VideoSubtitlePanel key={`${sessionId}:${subtitlingVideo.id}:${subtitlingVideo.source}`} node={subtitlingVideo} editor={subtitleEditor} style={subtitleDialogStyle} onClose={() => { if (!subtitleSaving) setSubtitleDraft(undefined) }} />}
         {compositionMode && <div className={'design-canvas-compose-hint' + (canCompose ? ' is-ready' : '')} role="status">{selectedNodes.length === 0 ? '请选择要合成的图片和文字容器，可点击或框选' : compositionHint}<span>Esc 取消</span></div>}
-        {deckMode && renderSurfaceNavigation && <div className="design-surface-switch" onPointerDown={event => event.stopPropagation()}>
-          {renderSurfaceNavigation({ onClick: () => void previewDelivery(), disabled: downloading || repairingPptx || !canExportSlideDeck, label: deliveryBusy ? (pptxProgressLabel ?? '正在准备预览…') : '预览' })}
-        </div>}
         {assetPanel && <CanvasAssetSidebar sessionId={sessionId} designType={deckMode ? 'slide_deck' : designType} mode={assetPanel} layers={canvasLayerItems} selectedId={selected} refreshKey={document?.updatedAt ?? 0} onModeChange={setAssetPanel} onFocus={nodeId => { const node = document?.nodes.find(item => item.id === nodeId); if (node) focusLayer(node) }} onReorder={reorderLayer} onMove={moveLayer} onPlace={(path, name) => void placeAsset(path, name)} onUpload={files => void importLocalFiles(files, viewCenter())} onClose={() => setAssetPanel(null)} />}
         <div className="design-canvas-global-toolbar" role="toolbar" aria-label="画布工具" onPointerDown={event => event.stopPropagation()}>
           <div className="design-global-toolbar-group">
@@ -2858,8 +2849,12 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
           </div>}
           {deckMode && <div className="design-global-toolbar-group">
           <button type="button" disabled={downloading || repairingPptx || textWorkflowDisabled || agentRunning || !onPptxRepairBatch || !canExportSlideDeck} title="检查整稿并批量修正排版问题，每轮统一复检，最多 3 轮" onClick={() => void repairPptxLayout()}><HugeiconsIcon icon={TextCheckIcon} size={16} strokeWidth={1.5} aria-hidden="true" /><span>{repairingPptx ? (pptxRepairStatus ?? '校对排版中…') : '校对排版'}</span></button>
+          <button type="button" aria-label="预览 PPT" title="预览整份可编辑 PPTX；页面内容未变时复用已有文件" disabled={downloading || repairingPptx || !canExportSlideDeck} onClick={() => void previewDelivery()}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></svg>
+            <span>{deliveryBusy ? (pptxProgressLabel ?? '正在准备预览…') : '预览 PPT'}</span>
+          </button>
           <DropdownMenu>
-            <DropdownMenuTrigger disabled={downloading || repairingPptx || !canExportSlideDeck} title="另存已有 PPTX；图片版单独生成"><HugeiconsIcon icon={Download01Icon} size={16} strokeWidth={1.5} aria-hidden="true" /><span>{!deliveryBusy && (pptxProgressLabel ?? (downloading ? '正在导出…' : '下载'))}</span></DropdownMenuTrigger>
+            <DropdownMenuTrigger disabled={downloading || repairingPptx || !canExportSlideDeck} title="另存已有 PPTX；图片版单独生成"><HugeiconsIcon icon={Download01Icon} size={16} strokeWidth={1.5} aria-hidden="true" /><span>{deliveryBusy ? '下载' : (pptxProgressLabel ?? (downloading ? '正在导出…' : '下载'))}</span></DropdownMenuTrigger>
             <DropdownMenuContent align="end" side="top" sideOffset={10} className="design-container-menu design-compose-mode-menu">
               <DropdownMenuItem title="将已导出的 PPTX 复制到所选位置，不重新生成或校对" onClick={() => void downloadPptx('editable')}><span><strong>可编辑 PPTX</strong><small>保存当前交付文件，不重复生成</small></span></DropdownMenuItem>
               <DropdownMenuItem title="每页以整张图片导出，不可编辑，但可保证格式" onClick={() => void downloadPptx('image')}><span><strong>不可编辑版本（图片）</strong><small>不可单独编辑，可保证格式</small></span></DropdownMenuItem>

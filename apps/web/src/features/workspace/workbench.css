@@ -66,9 +66,6 @@ html.dark:not([data-theme='textured-gray']) .workbench .workspace-terminal[data-
   .design-surface-navigation .design-surface-button .expandable-icon-label { grid-template-columns: 1fr; }
   .design-surface-navigation .design-surface-button .expandable-icon-label > span { opacity: 1; filter: blur(0); }
 }
-.workbench-navigation-slot { display: flex; min-width: 0; }
-/* 画布准备好实时预览操作后，由 portal 替换同一页头里的占位导航。 */
-.workbench-navigation-slot > nav:not(:last-child) { display: none; }
 .workbench-pane-actions { display: flex; flex: none; gap: 4px; margin-left: auto; }
 .workbench-pane-actions button { width: 24px; }
 .workbench-pane-actions button:disabled { opacity: .3; cursor: default; }

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖真实画布、隔离 DOM 与可控的 PPT 导出和保存接口。
+ * [OUTPUT]: 验证底部整稿预览、生成门禁、进度与重复点击保护，以及校对和下载相互独立。
+ * [POS]: PPT 交付操作的组件回归；不执行真实导出或文件写入。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
@@ -5,7 +11,6 @@ import * as React from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader } from './helpers/load-source.ts'
 import zhCN from '../src/shared/i18n/locales/zh-CN.ts'
-import type { DeliveryPreviewAction } from '../src/features/workspace/DesignSurfaceNavigation.tsx'
 
 for (const scenario of ['success', 'preview-failed', 'repair-failed', 'unavailable', 'unchanged', 'running', 'draft', 'download-cancelled', 'download-missing'] as const) test(`PPT ${scenario} 下载只另存已有文件，预览与校对独立`, async t => {
   const dom = createMarkdownDom()
@@ -51,14 +56,12 @@ for (const scenario of ['success', 'preview-failed', 'repair-failed', 'unavailab
     '@monkeyai/ui/components/dropdown-menu': { DropdownMenu: wrapper, DropdownMenuTrigger: button, DropdownMenuContent: wrapper, DropdownMenuRadioGroup: wrapper, DropdownMenuRadioItem: wrapper, DropdownMenuItem: button, DropdownMenuSeparator: () => null },
   })
   const { DesignCanvas } = loader.load(loader.source('features/design-canvas/DesignCanvas.tsx'))
-  const { DesignSurfaceNavigation } = loader.load(loader.source('features/workspace/DesignSurfaceNavigation.tsx'))
   const container = document.createElement('div'); document.body.append(container)
   const root = createRoot(container)
   t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
-  const render = async (running = scenario === 'running') => React.act(async () => root.render(React.createElement(DesignCanvas, {
-    sessionId: 's', cwd: '/workspace', designPath: '.monkeyai/design/s', designType: 'slide_deck', agentRunning: running,
+  const render = async (running = scenario === 'running', designType = 'slide_deck') => React.act(async () => root.render(React.createElement(DesignCanvas, {
+    sessionId: 's', cwd: '/workspace', designPath: '.monkeyai/design/s', designType, agentRunning: running,
     onOpenDeliveryPreview: (path: string, options?: unknown) => opened.push({ path, options }),
-    renderSurfaceNavigation: (action: DeliveryPreviewAction) => React.createElement(DesignSurfaceNavigation, { active: 'canvas', deck: true, terminalAvailable: false, previewAction: action, onCanvas() {}, onBrowser() {} }),
     onPptxRepairBatch: async (prompt: string) => {
       prompts.push(prompt)
       if (scenario === 'repair-failed') throw new Error('聊天区还有待发送消息，请先发送或移除这些消息，再校对排版。')
@@ -67,13 +70,13 @@ for (const scenario of ['success', 'preview-failed', 'repair-failed', 'unavailab
   })))
   await render()
   const action = (text: string) => [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === text)!
-  const preview = () => container.querySelector<HTMLButtonElement>('.design-surface-switch [aria-label="预览"]')!
+  const preview = () => container.querySelector<HTMLButtonElement>('[aria-label="画布工具"] [aria-label="预览 PPT"]')!
   const download = () => [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent?.includes('可编辑 PPTX'))!
   assert.ok(action('校对排版'))
   assert.equal(action('校验报告'), undefined)
-  assert.ok(preview(), 'PPT 预览入口位于左上角')
-  assert.equal(preview().getAttribute('aria-pressed'), 'false')
-  assert.equal(container.querySelector('[aria-label="画布工具"]')!.contains(preview()), false)
+  assert.ok(preview(), '未选中任何页面也能从底部工具栏预览整份 PPT')
+  assert.equal(preview().previousElementSibling, action('校对排版'))
+  assert.ok(preview().nextElementSibling?.textContent?.includes('下载'))
   if (scenario === 'draft') state.documents.s.nodes.push({ id: 'draft-slide', type: 'html', slideIndex: 1, draft: true })
 
   await React.act(async () => download().click())
@@ -131,8 +134,12 @@ for (const scenario of ['success', 'preview-failed', 'repair-failed', 'unavailab
   if (scenario === 'success') {
     assert.ok(requests.slice(1).every(input => !input.reuseExisting))
     holdPreview = true
-    await React.act(async () => action('预览').click())
-    assert.ok(action('正在准备预览…'))
+    await React.act(async () => preview().click())
+    assert.equal(preview().textContent, '正在准备预览…')
+    assert.ok(preview().disabled)
+    const pendingRequests = requests.length
+    await React.act(async () => preview().click())
+    assert.equal(requests.length, pendingRequests, '准备期间不能重复发起预览')
     await React.act(async () => finishPreview!())
     holdPreview = false
   }
@@ -143,4 +150,6 @@ for (const scenario of ['success', 'preview-failed', 'repair-failed', 'unavailab
   assert.equal(saves.length, 2)
   assert.equal(preview().disabled, false)
   assert.equal(container.querySelector('.design-pptx-feedback'), null)
+  await render(false, 'image')
+  assert.equal(preview(), null, '普通画布不显示整份 PPT 的预览入口')
 })

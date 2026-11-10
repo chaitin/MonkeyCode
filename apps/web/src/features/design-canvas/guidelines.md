@@ -17,7 +17,7 @@
 - `CanvasRecentResults.tsx`：展示新增结果并定位对应节点。
 - `CanvasSettings.tsx`：画布外观设置入口与面板。
 - `CropSelection.tsx`：画布裁剪选区交互。
-- `DesignCanvas.tsx`：画布组合入口，连接节点状态、编辑工具与页面操作；工具外框交给 WorkbenchTools。
+- `DesignCanvas.tsx`：画布组合入口，连接节点状态、编辑工具与页面操作；底部工具栏按校对排版、预览 PPT、下载排列整稿操作，不依赖节点选区；工具外框交给 WorkbenchTools。
 - `GridSizePicker.tsx`：网格切片行列数选择。
 - `GridSliceSelection.tsx`：网格切片选区交互。
 - `HtmlElementEditor.tsx`：HTML 元素属性编辑与字体安装。
@@ -66,7 +66,6 @@
 - `composer-geometry.ts`：画布输入框位置与视口避让尺寸。
 - `container-placement.ts`：新节点落点和标签排布。
 - `crop-geometry.ts`：裁剪比例、适配和拖动计算。
-- `delivery-preview.ts`：注册当前画布预览命令，注销时保护后续注册者。
 - `design-canvas.css`：画布及编辑界面样式；工作区几何由 workspace/session-workspace.css 定义，工具外框与导航行由 workbench.css 定义；浏览器标签和地址栏由 workspace/browser-chrome.css 定义。
 - `download-image.ts`：画布图片与 SVG 下载。
 - `export-pptx.ts`：幻灯片导出能力判断、下载和错误转换。

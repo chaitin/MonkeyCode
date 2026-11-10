@@ -5,7 +5,6 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useState, type ReactNode } from 'react'
-import type { DeliveryPreviewAction } from '../src/features/workspace/DesignSurfaceNavigation'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import type { SessionView } from '../src/features/sessions/types'
 import { createRoot } from 'react-dom/client'
@@ -124,13 +123,12 @@ function PermissionPreview() {
   </main>
 }
 
-function DesignNavigationCanvas({ renderSurfaceNavigation }: { renderSurfaceNavigation?: (action: DeliveryPreviewAction) => ReactNode }) {
+function DesignNavigationCanvas({ deck }: { deck: boolean }) {
   const workspace = useContextPanel()
   return <div style={{ height: '100%', padding: '90px 24px' }}>
-    {renderSurfaceNavigation && <div className="design-surface-switch">{renderSurfaceNavigation({
-      label: '预览', disabled: false,
-      onClick: () => workspace.openWorkspaceFile('presentation.pptx', { mode: 'preview' }),
-    })}</div>}
+    {deck && <div className="design-canvas-global-toolbar" role="toolbar" aria-label="画布工具">
+      <button type="button" onClick={() => workspace.openWorkspaceFile('presentation.pptx', { mode: 'preview' })}>预览 PPT</button>
+    </div>}
     <textarea aria-label="画布草稿" defaultValue="保留我的画布草稿" />
   </div>
 }
@@ -149,7 +147,7 @@ function DesignNavigationPreview() {
     <SessionTools design cwd="/preview" sessionId={workspace.scope.sessionId} scope={workspace.scope} navigation={null} deck={deck}
       panels={workspace.panels} onOpenPanel={workspace.showTool} onReplacePanel={workspace.replaceTool} onClosePanel={workspace.closeTool}
       files={[]}>
-      <DesignNavigationCanvas />
+      <DesignNavigationCanvas deck={deck} />
     </SessionTools>
   </div></div>
 }

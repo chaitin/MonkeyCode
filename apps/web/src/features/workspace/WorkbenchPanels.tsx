@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖显式会话归属、独立工具开关、真实面板渲染回调、工作区工具能力判断、终端能力、按账号/会话保存的布局与 Hugeicons 图标。
  * [OUTPUT]: 会话标题旁 28px 按钮与 16px 图标的工具菜单入口及单实例、双向缩放的多面板工作台；菜单直接从工具选项开始，不额外展示标题，宿主支持的工具独立勾选，不挂载不支持的面板，排列选项仅在多面板时出现；预览区不额外显示会话名或工具标题，关闭不销毁内容。
- * [POS]: 工作台布局层；每种工具只挂载一个实例，改变位置不重挂内容。页头只保留导航与关闭，排列方式由对话工具菜单选择。恢复布局不创建终端，不持有画布业务。
+ * [POS]: 工作台布局层；工具菜单按文件、画布、浏览器、终端排序，每种工具只挂载一个实例，改变位置不重挂内容。页头只保留导航与关闭，排列方式由对话工具菜单选择。恢复布局不创建终端，不持有画布业务。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent, type ReactNode } from 'react'
@@ -16,7 +16,7 @@ import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMe
 import { supportsWorkbenchTool, useWorkspacePanel } from './store'
 import './workbench.css'
 
-export const WORKBENCH_TOOLS: WorkbenchTool[] = ['canvas', 'browser', 'files', 'terminal']
+export const WORKBENCH_TOOLS: WorkbenchTool[] = ['files', 'canvas', 'browser', 'terminal']
 const icons = { browser: Globe02Icon, files: Folder01Icon, canvas: AiDrawingIcon, changes: Folder01Icon, terminal: ComputerTerminal01Icon }
 export const workbenchPanelId = (scope: WorkspaceScope, tool: WorkbenchTool) => `workbench-${encodeURIComponent(scope.accountId)}-${encodeURIComponent(scope.sessionId)}-${tool}`
 

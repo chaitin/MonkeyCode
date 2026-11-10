@@ -43,7 +43,7 @@ test('workspace paths produce clickable ancestors and retain workspace boundarie
   for (const path of ['/outside/a.md', '/project-copy/a.md', '../private.txt', '/']) assert.equal(workspaceRelativePath(path, '/project'), null)
 })
 
-async function fixture(t: TestContext, options: { git?: boolean; gitCount?: number; emptySession?: boolean; emptyWorkspace?: boolean; content?: string; paginated?: boolean; office?: boolean; remote?: boolean; terminal?: boolean; design?: boolean; deck?: boolean; previewActive?: boolean; onShowCanvas?(): void } = {}) {
+async function fixture(t: TestContext, options: { git?: boolean; gitCount?: number; emptySession?: boolean; emptyWorkspace?: boolean; content?: string; paginated?: boolean; office?: boolean; remote?: boolean; terminal?: boolean; design?: boolean; deck?: boolean; onShowCanvas?(): void } = {}) {
   const dom = createMarkdownDom()
   const window = document.defaultView!
   const keys = ['HTMLInputElement', 'HTMLButtonElement', 'HTMLDivElement', 'HTMLAnchorElement', 'SVGElement', 'Document', 'ShadowRoot']
@@ -145,7 +145,7 @@ async function fixture(t: TestContext, options: { git?: boolean; gitCount?: numb
   const { WorkspacePanel } = load(resolve(import.meta.dirname, '../src/features/workspace/WorkspacePanel.tsx'))
   const { DesignSurfaceNavigation } = load(resolve(import.meta.dirname, '../src/features/workspace/DesignSurfaceNavigation.tsx'))
   const navigation = options.design || options.onShowCanvas ? React.createElement(DesignSurfaceNavigation, {
-    active: 'files', deck: Boolean(options.deck), previewActive: options.previewActive, terminalAvailable: Boolean(options.terminal), onCanvas: options.onShowCanvas ?? (() => {}),
+    active: 'files', terminalAvailable: Boolean(options.terminal), onCanvas: options.onShowCanvas ?? (() => {}),
     onBrowser: () => useWorkspacePanel.getState().show(scope, 'browser'), onWorkspace: (tab: any) => useWorkspacePanel.getState().show(scope, tab),
   }) : undefined
   useWorkspacePanel.getState().show(scope, 'files')
@@ -348,7 +348,7 @@ test('a workspace hosted on the design surface uses the shared left navigation w
   await f.click('docs')
   await f.click('Architecture.md')
   assert.ok(f.active('.workspace-file-view'))
-  assert.deepEqual([...f.container.querySelectorAll('.workspace-header .design-surface-navigation button')].map(button => button.textContent?.trim()), ['画布', '浏览器', '文件', '终端'])
+  assert.deepEqual([...f.container.querySelectorAll('.workspace-header .design-surface-navigation button')].map(button => button.textContent?.trim()), ['文件', '画布', '浏览器', '终端'])
   assert.equal(f.container.querySelector('.workspace-collapse'), null)
   assert.equal(f.container.querySelector('.workspace-tab-list'), null)
   await f.click('画布')
@@ -358,18 +358,18 @@ test('a workspace hosted on the design surface uses the shared left navigation w
 
 test('PPTX delivery preview shares the file workspace while preserving native preview and canvas navigation', async t => {
   let returned = 0
-  const f = await fixture(t, { design: true, deck: true, previewActive: true, office: true, onShowCanvas: () => { returned++ } })
+  const f = await fixture(t, { design: true, deck: true, office: true, onShowCanvas: () => { returned++ } })
   await React.act(async () => f.store.getState().selectFile(f.scope, { source: 'workspace', path: 'presentation.pptx', mode: 'preview', label: '交付预览' }))
   await f.dom.settle()
   assert.ok(f.active('[data-office-preview="presentation.pptx"]'))
   const navigation = f.container.querySelector('.workspace-header .design-surface-navigation')!
-  assert.deepEqual([...navigation.querySelectorAll(':scope > button')].map(button => button.textContent?.trim()), ['画布'])
-  assert.deepEqual([...navigation.querySelectorAll('.design-surface-secondary button')].map(button => button.textContent?.trim()), ['预览', '浏览器', '文件', '终端'])
+  assert.deepEqual([...navigation.querySelectorAll(':scope > button')].map(button => button.textContent?.trim()), ['文件'])
+  assert.deepEqual([...navigation.querySelectorAll('.design-surface-secondary button')].map(button => button.textContent?.trim()), ['画布', '浏览器', '终端'])
   assert.equal(navigation.querySelector('[aria-label="画布"]')?.getAttribute('aria-pressed'), 'false')
-  assert.equal(navigation.querySelector('[aria-label="预览"]')?.getAttribute('aria-pressed'), 'true')
-  assert.ok(navigation.querySelector('[aria-label="预览"] svg circle'), '预览沿用画布页的眼睛图标')
-  await f.click('预览')
-  assert.equal(f.current().files.path, 'presentation.pptx', '点击已选中的预览不重开或修改当前文件')
+  assert.equal(navigation.querySelector('[aria-label="文件"]')?.getAttribute('aria-pressed'), 'true')
+  assert.equal(navigation.querySelector('[aria-label="预览"]'), null, 'PPTX 预览归属于文件工具')
+  await f.click('文件')
+  assert.equal(f.current().files.path, 'presentation.pptx', '点击已选中的文件工具不重开或修改当前文件')
   assert.ok(f.active('.workspace-file-view .workspace-toolbar'), '交付预览沿用统一文件工具栏')
   assert.equal(f.active('.workspace-file-view [aria-label="返回所在目录"]'), undefined)
   await f.click('画布')
@@ -392,7 +392,7 @@ test('a PPT workspace keeps full shared navigation while preserving the actual f
   const f = await fixture(t, { design: true, deck: true, office: true })
   await f.click('report.docx')
   assert.ok(f.active('[data-office-preview]'))
-  assert.deepEqual([...f.container.querySelectorAll('.workspace-header button')].map(button => button.textContent?.trim()), ['画布', '预览', '浏览器', '文件', '终端'])
+  assert.deepEqual([...f.container.querySelectorAll('.workspace-header button')].map(button => button.textContent?.trim()), ['文件', '画布', '浏览器', '终端'])
   assert.equal(f.container.querySelector('.workspace-header [aria-label="文件"]')?.getAttribute('aria-pressed'), 'true')
   assert.equal(f.container.querySelector('.workspace-tab-list'), null)
   assert.equal(f.container.querySelector('.workspace-collapse'), null)
