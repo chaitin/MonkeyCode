@@ -66,7 +66,7 @@
 - `composer-geometry.ts`：画布输入框位置与视口避让尺寸。
 - `container-placement.ts`：新节点落点和标签排布。
 - `crop-geometry.ts`：裁剪比例、适配和拖动计算。
-- `design-canvas.css`：画布及编辑界面样式；工作区几何由 workspace/session-workspace.css 定义，工具外框与导航行由 workbench.css 定义；浏览器标签和地址栏由 workspace/browser-chrome.css 定义。
+- `design-canvas.css`：画布及编辑界面样式；工作区几何由 workspace/session-workspace.css 定义，工具外框与导航行由 workbench.css 定义；浏览器标签和地址栏由 workspace/browser-chrome.css 定义。容器右键、图片更多、新建容器、添加轨道、选素材、转场、裁剪比例、导出、片段菜单和画布小下拉左右留白加大，图文间距 12px，分隔线收到行内容两侧、不贴边贯穿。
 - `download-image.ts`：画布图片与 SVG 下载。
 - `export-pptx.ts`：幻灯片导出能力判断、下载和错误转换。
 - `image-markups.ts`：图片标注尺寸、拖动、缩放和擦除计算。

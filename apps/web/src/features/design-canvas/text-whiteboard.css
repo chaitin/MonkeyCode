@@ -116,7 +116,7 @@
 .text-whiteboard-history-trigger .text-whiteboard-icon { width:14px; height:14px; stroke-width:1.5; opacity:.7; }
 .text-whiteboard-history-trigger .text-whiteboard-icon:last-child { width:10px; height:10px; margin-left:1px; stroke-width:1.8; opacity:.5; transition:transform .15s; }
 .text-whiteboard-history-trigger[data-popup-open] .text-whiteboard-icon:last-child { transform:rotate(180deg); }
-.text-whiteboard-history-menu { width:240px; max-width:calc(100vw - 32px); padding:5px; border-radius:10px; background:var(--popover,var(--background)); color:var(--popover-foreground,var(--foreground)); box-shadow:0 8px 30px rgb(0 0 0 / .10),0 2px 6px rgb(0 0 0 / .04); }
+.text-whiteboard-history-menu { width:max-content; min-width:200px; max-width:calc(100vw - 32px); padding:8px 10px; border-radius:10px; background:var(--popover,var(--background)); color:var(--popover-foreground,var(--foreground)); box-shadow:0 8px 30px rgb(0 0 0 / .10),0 2px 6px rgb(0 0 0 / .04); }
 .text-whiteboard-history-heading { display:flex; flex-direction:column; gap:4px; margin:0 5px 4px; padding:9px 5px 11px; border-bottom:1px solid var(--border); font-size:12px; font-weight:var(--weight-medium); }
 .text-whiteboard-history-heading small { color:var(--muted-foreground); font-size:11px; font-weight:var(--weight-regular); }
 .text-whiteboard-history-list { max-height:240px; overflow-y:auto; overscroll-behavior:contain; }
