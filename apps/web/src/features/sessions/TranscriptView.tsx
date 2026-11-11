@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖会话投影、分页状态、共享滚动活动监听、活动行可见条件、交互卡片、连接与会话模式、文件和浏览器打开回调、页面传入的摘要开关与本机 Markdown 展示偏好。
- * [OUTPUT]: 导出复用的本机用户气泡供创建页显示；展示消息、本地提交与上传进度、交互和运行提示；首条上传与提交占位保留日期分隔，避免创建交接时气泡跳动；按任务停止时间展示用户手动停止分隔提示；提供正文与工具后台历史搜索、选择结果后的目标工具展开、避开搜索浮层的按需定位与可随异步正文更新并跨独立节点树的多段文字高亮；消费消息定位或主动发送的贴底请求，手动展开详情时退出贴底，结束时间随文档流自然移动；正文滚动条空闲 600ms 后隐藏；用户气泡按偏好排版标题、加粗和代码，长正文交给 UserMessageBubble 折叠；文件引用边框跟随气泡字色；保留历史和状态读取重试入口。 活动行只取未结束的助手回复，准备阶段不复用历史正文。
+ * [OUTPUT]: 导出复用的本机用户气泡供创建页显示；展示消息、本地提交与上传进度、交互和运行提示；首条上传与提交占位保留日期分隔，避免创建交接时气泡跳动；按任务停止时间展示用户手动停止分隔提示；提供正文与工具后台历史搜索、选择结果后的目标工具展开、避开搜索浮层的按需定位与可随异步正文更新并跨独立节点树的多段文字高亮；消费消息定位或主动发送的贴底请求，手动展开详情时退出贴底，结束时间随文档流自然移动；正文滚动条空闲 600ms 后隐藏；用户气泡按偏好排版标题、加粗和代码，长正文交给 UserMessageBubble 折叠；文件引用边框跟随气泡字色；保留历史和状态读取重试入口；回到最新仅显示圆形向下箭头，保留读屏名称。 活动行只取未结束的助手回复，准备阶段不复用历史正文。
  * [POS]: 会话转录视图；压缩记录使用无气泡和页脚的信息行，审批不等待无关配置，仅断线禁用；正文可选择复制，操作与元信息禁选；每行独立订阅消息，正文保留文件验证与打开入口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -11,7 +11,7 @@ import { useTranslation } from 'react-i18next'
 import { useShallow } from 'zustand/react/shallow'
 import { StickToBottom, useStickToBottomContext } from 'use-stick-to-bottom'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { Alert02Icon, ArrowDown01Icon, File01Icon, Layers01Icon } from '@hugeicons/core-free-icons'
+import { Alert02Icon, ArrowDown02Icon, File01Icon, Layers01Icon } from '@hugeicons/core-free-icons'
 import { isImageFile, type DesignCatalogItem, type MessagePart, type SessionFileChange } from '@monkeyai/protocol'
 import { Alert, AlertDescription } from '@monkeyai/ui/components/alert'
 import { Badge } from '@monkeyai/ui/components/badge'
@@ -510,16 +510,16 @@ function LatestPill({ view }: { view: SessionView }) {
     <div className="chat-latest">
       <Button
         type="button"
-        variant="outline"
-        size="sm"
+        variant="ghost"
+        size="icon-lg"
         className="chat-latest-button"
+        aria-label={t(view.newMessages ? 'session.newMessages' : 'session.latest')}
         onClick={() => {
           const ready = away ? showLatest(view.id) : Promise.resolve()
           void ready.then(() => scrollToBottom('smooth'))
         }}
       >
-        <HugeiconsIcon icon={ArrowDown01Icon} size={14} />
-        {t(view.newMessages ? 'session.newMessages' : 'session.latest')}
+        <HugeiconsIcon icon={ArrowDown02Icon} size={16} aria-hidden="true" />
       </Button>
     </div>
   )
