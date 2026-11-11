@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖全局快捷键目录、用户偏好、组合键录制与校验、终端平台标签和界面翻译。
- * [OUTPUT]: 提供 ShortcutsSection，点击按键修改应用绑定，只读说明当前对话搜索操作，按平台列出终端快捷键。
+ * [OUTPUT]: 提供 ShortcutsSection，点击按键修改应用绑定，只读说明当前对话搜索操作，按平台列出终端快捷键；三组共用逐键浅底标记、按键列宽和行间距。
  * [POS]: 设置页的快捷键分区，沿用设置页内容宽度；应用绑定可修改，对话搜索和终端清单只读，场景内操作留在所属界面。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,7 +10,7 @@ import { strokeCombo } from '@monkeyai/host-bridge'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { RotateLeft01Icon } from '@hugeicons/core-free-icons'
 import { Button } from '@monkeyai/ui/components/button'
-import { Kbd } from '@monkeyai/ui/components/kbd'
+import { Kbd, KbdGroup } from '@monkeyai/ui/components/kbd'
 import { terminalShortcutLabel, type TerminalKeyAction } from '@/features/workspace/terminal-clipboard'
 import { host } from '@/services/host'
 import { Shortcut } from '@/shared/hotkeys/Shortcut'
@@ -82,7 +82,7 @@ export function ShortcutsSection() {
               <Button
                 size="sm"
                 variant={recording === id ? 'secondary' : 'ghost'}
-                className="min-w-20 shrink-0 border border-border/70 px-2.5 font-normal [&_kbd]:min-w-0 [&_kbd]:bg-transparent [&_kbd]:px-0 [&_kbd]:text-sm [&_kbd]:font-normal [&_kbd]:text-foreground"
+                className="min-w-28 shrink-0 px-2 font-normal"
                 title={t(recording === id ? 'settings.shortcuts.cancel' : 'settings.shortcuts.edit')}
                 aria-label={`${t(recording === id ? 'settings.shortcuts.cancel' : 'settings.shortcuts.edit')} ${t(`settings.shortcuts.actions.${id}`)}`}
                 aria-pressed={recording === id}
@@ -109,11 +109,11 @@ export function ShortcutsSection() {
       </section>
       <section className="flex flex-col gap-3 border-t pt-6">
         <h3 className="text-sm font-medium">{t('settings.shortcuts.conversation.title')}</h3>
-        <ul>
+        <ul className="divide-y divide-border/60">
           {CONVERSATION_ACTIONS.map(([action, combo]) => (
-            <li key={action} className="flex min-h-9 items-center gap-3 py-1.5 pr-10">
+            <li key={action} className="flex min-h-11 items-center gap-3 py-1.5 pr-10">
               <span className="min-w-0 flex-1 text-sm">{t(`settings.shortcuts.conversation.${action}`)}</span>
-              <Shortcut combo={combo} className="min-w-20 shrink-0 justify-center" />
+              <Shortcut combo={combo} className="min-w-28 shrink-0 justify-center px-2" />
             </li>
           ))}
         </ul>
@@ -121,11 +121,13 @@ export function ShortcutsSection() {
       </section>
       <section className="flex flex-col gap-3 border-t pt-6">
         <h3 className="text-sm font-medium">{t('settings.shortcuts.terminal.title')}</h3>
-        <ul>
+        <ul className="divide-y divide-border/60">
           {TERMINAL_ACTIONS.map(action => [action, terminalShortcutLabel(action, host.platform)] as const).filter(([, label]) => label).map(([action, label]) => (
-            <li key={action} className="flex min-h-9 items-center gap-3 py-1.5 pr-10">
+            <li key={action} className="flex min-h-11 items-center gap-3 py-1.5 pr-10">
               <span className="min-w-0 flex-1 text-sm">{t(`settings.shortcuts.terminal.${action}`)}</span>
-              <span className="inline-flex min-w-20 shrink-0 justify-center"><Kbd className="h-auto bg-transparent px-0 text-sm font-normal">{label}</Kbd></span>
+              <KbdGroup className="min-w-28 shrink-0 justify-center px-2">
+                {label!.replace('⌘', '⌘+').split('+').map(key => <Kbd key={key}>{key}</Kbd>)}
+              </KbdGroup>
             </li>
           ))}
         </ul>
