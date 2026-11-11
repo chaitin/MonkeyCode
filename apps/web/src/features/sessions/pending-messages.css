@@ -1,3 +1,9 @@
+/*
+ * [INPUT]: 依赖 PendingMessages 的队列结构、拖动状态与全局设计变量。
+ * [OUTPUT]: 提供待发送队列、附件摘要和行内操作样式，支持键盘聚焦与触屏操作。
+ * [POS]: sessions 的队列展示样式；正文对齐由共享 composer-layout.css 定义。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 .pending-messages {
   width: 100%; min-width: 0; padding: 9px 0 7px;
   border-bottom: 1px solid color-mix(in oklch, var(--foreground) 7%, transparent);

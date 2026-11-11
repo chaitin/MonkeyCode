@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖输入框的显式 appearance、展开与历史浏览状态、换算到 fixed 包含块的内容区边界与圆角，以及全局设计变量。
- * [OUTPUT]: 提供顶部内容行、实时画布选区提示、选区叉按钮不收缩、选中容器条单行外框高 28px，画布外观、展开浮层和缩略图布局，新建任务保留项目选择底栏，工具栏按卡片宽度适配。所有输入框都没有顶部回形针，附件由加号菜单添加，顶部内容行只在有附件、类型标签、画布选区或编辑提示时出现；首页细节由 home.css 覆盖。已有对话（普通与设计会话）和创建任务同一张卡片：默认主题 20px 圆角、柔和投影、浅色失焦细边与聚焦加深边线；正文两行起、左缘 20px 与加号图标成一列，编辑待发送消息的提示和待发送队列（「待发送」与拖动把手）也落在这一列；展开按钮只在悬停、键盘聚焦或已展开时出现（触屏常显）；加号、设计风格、设计系统统一 32px 点击区和 16px 图标，专家常规字重、20px 头像；设计风格和设计系统（创建任务与已有对话共用）未选时只留图标，选好后显示缩略图或色板；工具栏左侧图标任何宽度都整颗保留，模型名不设上限、放不下才截断；窄栏（卡片 420px 以下）图标按钮收到 28px，300px 以下去掉模型箭头；快捷键提示仍在卡片外。附件缩略图另起一行并与正文左对齐。 展开时目标浮条与输入框共同定位但保留独立外观。
+ * [OUTPUT]: 提供输入卡片、顶部附件、画布选区、展开浮层和按卡片宽度收缩的工具栏。创建任务与已有对话共用默认主题的 24px 圆角、淡边线和宽投影，聚焦只加深边线；命名主题与自定义背景保留自己的表面。宽栏正文左缘 24px，与加号图标、附件和待发送队列对齐。工具栏统一 36px 点击区、14px 文字和 16px 图标，金属发送按钮为 40px；卡片不宽于 600px 时缩到 32px 控件与 36px 发送，不宽于 420px 时缩到 28px 控件与 32px 发送，420px 以下缩紧色板，目标模式只显示图标并保留读屏名称，最窄时隐藏模型箭头。专家名按原断点收起，模型名最后截断；设计入口未选时只留图标，选后显示缩略图或色板。附件由加号菜单添加，有附件、标签、画布选区或编辑提示时才占顶部内容行。附件缩略图保持 36px，选中画布容器条单行外框高 28px。展开按钮悬停、键盘聚焦或展开时显示，触屏常显；展开时目标浮条与输入框共同定位，首页底栏仍保留项目和权限。
  * [POS]: 共享 composer.css 导入的输入区域布局；队列独立于展开和附件按钮的定位区域。历史浏览提示在画布和窄栏中保持可见，长文案允许换行。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -147,14 +147,14 @@
   top: var(--composer-canvas-inset);
   right: var(--composer-canvas-inset);
 }
-/* -- 已有对话：和创建任务同一张卡片，数值与 home.css 一致。添加附件在加号菜单里，顶部内容行只在有附件、
+/* -- 已有对话：和创建任务同一张卡片，表面与工具栏在此统一定义。添加附件在加号菜单里，顶部内容行只在有附件、
       画布选区或编辑提示时出现；正文两行起，左缘与加号图标成一列，右侧给悬停才出现的展开按钮留位。
-      快捷键提示仍在卡片外。命名主题保留自己的内边距和浮雕卡片。 -- */
-.chat-column > .conversation-composer:not([data-new-session]) {
-  --composer-canvas-inset: 20px;
+      快捷键提示仍在卡片外。命名主题保留自己的浮雕卡片。 -- */
+:is(.new-session-entry, .chat-column) > .conversation-composer {
+  --composer-canvas-inset: 24px;
 }
 .chat-column > .conversation-composer:not([data-new-session]) .composer-input {
-  padding: 18px calc(20px + 2rem) 6px 20px;
+  padding: 20px calc(var(--composer-canvas-inset) + 2rem) 8px var(--composer-canvas-inset);
   font-size: var(--text-base);
   line-height: 1.6;
 }
@@ -162,7 +162,7 @@
   padding-top: 0;
 }
 .chat-column > .conversation-composer:not([data-new-session]) .composer-header {
-  padding: 14px calc(20px + 2.5rem) 8px 20px;
+  padding: 16px calc(var(--composer-canvas-inset) + 2.5rem) 8px var(--composer-canvas-inset);
 }
 .chat-column > .conversation-composer:not([data-new-session]) .composer-expand {
   top: 10px;
@@ -180,73 +180,106 @@
 @media (hover: none) {
   .chat-column > .conversation-composer:not([data-new-session]) .composer-frame .composer-editor > .composer-expand { opacity: 1; }
 }
-/* 卡片：20px 圆角和柔和投影。浅色失焦仍看得清边界，聚焦只加深边线，不叠外圈；自定义背景沿用自己的面纱、边线和投影。 */
+/* -- 卡片：创建任务与已有对话共用柔和边线和宽投影；命名主题与自定义背景保留自己的表面。 -- */
+:root:not([data-theme]) .new-session-entry .conversation-composer[data-canvas-layout]:not([data-expanded]) .composer-frame,
 :root:not([data-theme]) .chat-column > .conversation-composer:not([data-new-session]):not([data-canvas-layout]):not([data-expanded]) .composer-surface,
 :root:not([data-theme]) .chat-column > .conversation-composer[data-canvas-layout]:not([data-new-session]):not([data-expanded]) .composer-frame {
-  border-radius: 20px;
+  border-radius: 24px;
 }
+:root:not([data-theme]):not([data-custom-background]) .new-session-entry .conversation-composer[data-canvas-layout]:not([data-expanded]) .composer-frame,
 :root:not([data-theme]):not([data-custom-background]) .chat-column > .conversation-composer:not([data-new-session]):not([data-canvas-layout]):not([data-expanded]) .composer-surface,
 :root:not([data-theme]):not([data-custom-background]) .chat-column > .conversation-composer[data-canvas-layout]:not([data-new-session]):not([data-expanded]) .composer-frame {
-  border-color: color-mix(in oklab, var(--ring) 14%, var(--border));
+  border-color: color-mix(in oklab, var(--border) 72%, transparent);
   background: var(--card);
-  box-shadow: 0 1px 3px rgb(0 0 0 / 4%), 0 6px 16px -10px rgb(0 0 0 / 12%);
+  box-shadow: 0 4px 16px -4px rgb(0 0 0 / 4%), 0 16px 48px -20px rgb(0 0 0 / 10%);
 }
+:root:not([data-theme]):not([data-custom-background]) .new-session-entry .conversation-composer[data-canvas-layout]:not([data-expanded]) .composer-frame:focus-within,
 :root:not([data-theme]):not([data-custom-background]) .chat-column > .conversation-composer:not([data-new-session]):not([data-canvas-layout]):not([data-expanded]) .composer-surface:focus-within,
 :root:not([data-theme]):not([data-custom-background]) .chat-column > .conversation-composer[data-canvas-layout]:not([data-new-session]):not([data-expanded]) .composer-frame:focus-within {
-  border-color: color-mix(in oklab, var(--ring) 42%, var(--border));
+  border-color: color-mix(in oklab, var(--ring) 24%, var(--border));
 }
+:root.dark:not([data-theme]):not([data-custom-background]) .new-session-entry .conversation-composer[data-canvas-layout]:not([data-expanded]) .composer-frame,
 :root.dark:not([data-theme]):not([data-custom-background]) .chat-column > .conversation-composer:not([data-new-session]):not([data-canvas-layout]):not([data-expanded]) .composer-surface,
 :root.dark:not([data-theme]):not([data-custom-background]) .chat-column > .conversation-composer[data-canvas-layout]:not([data-new-session]):not([data-expanded]) .composer-frame {
   border-color: rgb(255 255 255 / 14%);
   box-shadow: 0 16px 40px -24px rgb(0 0 0 / 70%);
 }
+:root.dark:not([data-theme]):not([data-custom-background]) .new-session-entry .conversation-composer[data-canvas-layout]:not([data-expanded]) .composer-frame:focus-within,
 :root.dark:not([data-theme]):not([data-custom-background]) .chat-column > .conversation-composer:not([data-new-session]):not([data-canvas-layout]):not([data-expanded]) .composer-surface:focus-within,
 :root.dark:not([data-theme]):not([data-custom-background]) .chat-column > .conversation-composer[data-canvas-layout]:not([data-new-session]):not([data-expanded]) .composer-frame:focus-within {
   border-color: rgb(255 255 255 / 22%);
 }
-/* 工具栏：加号图标左缘和正文第一个字对齐，发送按钮离右边与底边同为 10px。
+/* -- 工具栏：加号图标左缘与正文对齐，文字统一 14px，金属发送按钮留作视觉重点。
    左侧图标任何宽度都整颗保留；模型名不设固定上限，宽栏完整显示，只在真的放不下时才截断。 */
-.chat-column > .conversation-composer:not([data-new-session]) .composer-toolbar {
-  padding: 4px 10px 10px;
+:is(.new-session-entry, .chat-column) > .conversation-composer .composer-toolbar {
+  --composer-control-size: var(--control-height);
+  --composer-control-font: var(--text-sm);
+  --composer-send-size: 40px;
+  gap: 8px;
+  padding: 6px 14px 8px;
 }
-.chat-column > .conversation-composer:not([data-new-session]) .composer-tools {
+:is(.new-session-entry, .chat-column) > .conversation-composer .composer-tools {
   flex: 0 0 auto;
+  gap: 4px;
 }
-.chat-column > .conversation-composer:not([data-new-session]) .composer-actions {
+:is(.new-session-entry, .chat-column) > .conversation-composer .composer-actions {
   flex: 0 1 auto;
+  gap: 6px;
   min-width: 0;
   margin-left: auto;
 }
-.chat-column > .conversation-composer:not([data-new-session]) .composer-model-context {
-  min-width: 0;
+:is(.new-session-entry, .chat-column) > .conversation-composer .composer-model-context {
+  min-width: 3em;
+  padding: 0;
+  font-size: var(--composer-control-font);
 }
-.chat-column > .conversation-composer:not([data-new-session]) .composer-toolbar .composer-model {
+:is(.new-session-entry, .chat-column) > .conversation-composer .composer-toolbar .composer-model {
   flex-shrink: 1;
   min-width: 3em;
   max-width: none;
 }
-/* 编辑待发送消息的提示与正文同一左缘：顶部内容行已有 20px 内边距，不再叠加提示自带的缩进。 */
+:is(.new-session-entry, .chat-column) > .conversation-composer .composer-toolbar :is(.composer-model, .composer-permission, .composer-goal-chip) {
+  height: var(--composer-control-size);
+  border-radius: 10px;
+  font-size: var(--composer-control-font);
+  font-weight: var(--weight-regular);
+}
+:is(.new-session-entry, .chat-column) > .conversation-composer .composer-permission-label {
+  font-size: inherit;
+}
+:is(.new-session-entry, .chat-column) > .conversation-composer .composer-goal-chip > svg {
+  width: 16px;
+  height: 16px;
+}
+:is(.new-session-entry, .chat-column) > .conversation-composer .composer-send {
+  width: var(--composer-send-size);
+  height: var(--composer-send-size);
+  border-radius: 14px;
+}
+/* 编辑提示和队列对齐正文；缩进随窄栏一起收紧。 */
 .chat-column > .conversation-composer:not([data-new-session]) .composer-editing {
   padding: 0;
 }
-/* 待发送队列：「待发送」的字和拖动把手的点都落在正文那一列（20px）。 */
-.chat-column > .conversation-composer:not([data-new-session]) .pending-list {
-  padding-left: 17px;
+.chat-column > .conversation-composer:not([data-new-session]) .pending-header {
+  padding-left: calc(var(--composer-canvas-inset) - 6px);
 }
-/* 线条图标统一 16px：加号、设计风格、设计系统同一尺寸，点击区域 32px。 */
-.chat-column > .conversation-composer:not([data-new-session]) .composer-toolbar .composer-options {
-  width: 32px;
-  height: 32px;
+.chat-column > .conversation-composer:not([data-new-session]) .pending-list {
+  padding-left: calc(var(--composer-canvas-inset) - 3px);
+}
+/* 图标统一 16px，点击区域与文字按钮等高。 */
+:is(.new-session-entry, .chat-column) > .conversation-composer .composer-toolbar .composer-options {
+  width: var(--composer-control-size);
+  height: var(--composer-control-size);
   padding: 0;
 }
-.chat-column > .conversation-composer:not([data-new-session]) .composer-toolbar :is(.composer-options-icon, .design-resource-compact-icon) {
+:is(.new-session-entry, .chat-column) > .conversation-composer .composer-toolbar :is(.composer-options-icon, .design-resource-compact-icon) {
   width: 16px;
   height: 16px;
 }
 /* 谁来做：常规字重和次级文字色，只比模型深一档；放不下时仍按窄栏规则只留头像。 */
-.chat-column > .conversation-composer:not([data-new-session]) .composer-toolbar .composer-expert {
+:is(.new-session-entry, .chat-column) > .conversation-composer .composer-toolbar .composer-expert {
   gap: 6px;
-  height: 32px;
+  height: var(--composer-control-size);
   max-width: 12em;
   padding: 0 8px 0 6px;
   border-radius: 10px;
@@ -254,7 +287,7 @@
   font-size: var(--text-sm);
   font-weight: var(--weight-regular);
 }
-.chat-column > .conversation-composer:not([data-new-session]) .composer-toolbar .composer-expert-avatar {
+:is(.new-session-entry, .chat-column) > .conversation-composer .composer-toolbar .composer-expert-avatar {
   width: 20px;
   height: 20px;
   margin-left: 0;
@@ -263,14 +296,14 @@
    还没选时只留 16px 图标；选好后显示风格缩略图或系统色板，一眼看得到用了哪套。没有缩略图或色板时仍显示图标，
    不在挤的工具栏里塞文字名称，名称留在悬停提示和读屏标签里。 */
 :is(.new-session-entry, .chat-column) > .conversation-composer .composer-tools .design-resource-picker[data-compact] .design-resource-trigger {
-  height: 32px;
-  min-width: 32px;
+  height: var(--composer-control-size);
+  min-width: var(--composer-control-size);
   justify-content: center;
   padding: 0 6px;
   border-radius: 10px;
 }
 :is(.new-session-entry, .chat-column) > .conversation-composer .composer-tools .design-resource-picker[data-compact]:not([data-selected]) .design-resource-trigger {
-  width: 32px;
+  width: var(--composer-control-size);
   padding: 0;
 }
 :is(.new-session-entry, .chat-column) > .conversation-composer .design-resource-picker[data-compact]:not([data-selected]) .design-resource-summary,
@@ -281,42 +314,101 @@
 :is(.new-session-entry, .chat-column) > .conversation-composer .design-resource-picker[data-compact][data-selected] .design-resource-trigger:not(:has(.design-resource-selected-preview, .design-resource-selected-colors)) .design-resource-compact-icon {
   display: block;
 }
-/* 窄栏（设计侧栏拉到最窄）接着 composer.css 的收缩阶梯：专家名已收起、设计入口已是图标后，图标按钮收到 28px；
-   最窄时去掉模型的下拉箭头和多余间距，模型名仍放不下才截断。 */
+/* -- 按卡片宽度收缩：首页窄窗和会话窄栏共用同一阶梯，展开后恢复宽栏尺寸。 -- */
+@container composer (max-width: 600px) {
+  :is(.new-session-entry, .chat-column) > .conversation-composer .composer-toolbar {
+    --composer-control-size: var(--control-height-sm);
+    --composer-control-font: var(--text-xs);
+    --composer-send-size: 36px;
+    padding: 6px 12px 8px;
+  }
+  :is(.new-session-entry, .chat-column) > .conversation-composer :is(.composer-editor, .composer-pending) {
+    --composer-canvas-inset: 20px;
+  }
+  :is(.new-session-entry, .chat-column) > .conversation-composer :is(.composer-tools, .composer-actions) {
+    gap: 2px;
+  }
+  .new-session-entry .conversation-composer .composer-footnote {
+    padding-left: 11px;
+  }
+}
 @container composer (max-width: 420px) {
-  .chat-column > .conversation-composer:not([data-new-session]) .composer-toolbar {
+  :is(.new-session-entry, .chat-column) > .conversation-composer .composer-toolbar {
+    --composer-control-size: var(--control-height-compact);
+    --composer-send-size: 32px;
     padding: 4px 8px 8px;
   }
-  .chat-column > .conversation-composer:not([data-new-session]) .composer-toolbar :is(.composer-options, .composer-permission) {
-    width: 28px;
+  :is(.new-session-entry, .chat-column) > .conversation-composer :is(.composer-editor, .composer-pending) {
+    --composer-canvas-inset: 14px;
   }
-  .chat-column > .conversation-composer:not([data-new-session]) .composer-toolbar .composer-expert {
+  :is(.new-session-entry, .chat-column) > .conversation-composer .composer-toolbar .composer-permission {
+    width: var(--composer-control-size);
+  }
+  :is(.new-session-entry, .chat-column) > .conversation-composer .composer-toolbar .composer-expert {
     margin-left: 0;
-    padding: 0 4px;
+    padding: 0 3px;
   }
-  .chat-column > .conversation-composer:not([data-new-session]) .composer-tools .design-resource-picker[data-compact]:not([data-selected]) .design-resource-trigger {
-    width: 28px;
-    min-width: 28px;
-  }
-  .chat-column > .conversation-composer:not([data-new-session]) .composer-actions {
-    gap: 2px;
-  }
-  .chat-column > .conversation-composer:not([data-new-session]) .composer-model-context {
-    gap: 2px;
+  :is(.new-session-entry, .chat-column) > .conversation-composer .composer-tools .design-resource-picker[data-compact][data-selected] .design-resource-trigger {
+    width: var(--composer-control-size);
     padding: 0;
   }
-  .chat-column > .conversation-composer:not([data-new-session]) .composer-toolbar .composer-model {
+  :is(.new-session-entry, .chat-column) > .conversation-composer .design-resource-selected-colors {
+    gap: 1px;
+  }
+  :is(.new-session-entry, .chat-column) > .conversation-composer .design-resource-selected-colors > i {
+    width: 6px;
+  }
+  :is(.new-session-entry, .chat-column) > .conversation-composer .composer-goal-chip {
+    width: var(--composer-control-size);
+    padding: 0;
+    justify-content: center;
+  }
+  /* 目标名称保留给读屏，切换按钮仍有名称、提示与按下状态。 */
+  :is(.new-session-entry, .chat-column) > .conversation-composer .composer-goal-chip > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  :is(.new-session-entry, .chat-column) > .conversation-composer .composer-goal-chip > svg:last-child:not(:first-child) {
+    display: none;
+  }
+  :is(.new-session-entry, .chat-column) > .conversation-composer .composer-model-context {
+    gap: 2px;
+  }
+  :is(.new-session-entry, .chat-column) > .conversation-composer .composer-toolbar .composer-model {
     padding-inline: 6px;
+  }
+  :is(.new-session-entry, .chat-column) > .conversation-composer .composer-send {
+    border-radius: 10px;
+  }
+  .new-session-entry .conversation-composer .composer-footnote {
+    padding-left: 5px;
   }
 }
 @container composer (max-width: 300px) {
-  .chat-column > .conversation-composer:not([data-new-session]) .composer-toolbar {
+  :is(.new-session-entry, .chat-column) > .conversation-composer .composer-toolbar {
+    gap: 0;
     padding-inline: 6px;
   }
-  .chat-column > .conversation-composer:not([data-new-session]) .composer-toolbar .composer-model {
+  :is(.new-session-entry, .chat-column) > .conversation-composer .composer-tools {
+    gap: 0;
+  }
+  :is(.new-session-entry, .chat-column) > .conversation-composer .composer-actions {
+    gap: 0;
+  }
+  :is(.new-session-entry, .chat-column) > .conversation-composer :is(.composer-editor, .composer-pending) {
+    --composer-canvas-inset: 12px;
+  }
+  .new-session-entry .conversation-composer .composer-footnote {
+    padding-left: 3px;
+  }
+  :is(.new-session-entry, .chat-column) > .conversation-composer .composer-toolbar .composer-model {
     padding-inline: 4px;
   }
-  .chat-column > .conversation-composer:not([data-new-session]) .composer-model-chevron {
+  :is(.new-session-entry, .chat-column) > .conversation-composer .composer-model-chevron {
     display: none;
   }
 }

@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖首页的任务模式、输入框结构与全局设计变量。
- * [OUTPUT]: 提供首页标题、任务卡片与分类快捷入口的布局。页面自上而下只有三块：标题、任务卡片、分类；标题到卡片 32px，卡片到分类 24px，设计案例出现在分类下方，不改变标题和卡片位置。卡片是唯一容器：输入区两行起，正文、加号与卡片底边的项目图标左缘对齐，发送按钮与权限箭头右缘对齐；底边用一条细分隔线承载项目和执行权限，不铺底色，键盘提示只留给读屏。展开按钮只在悬停或键盘聚焦时出现。专家显示 20px 头像和常规字重的名字，只比模型深一档；加号、设计风格、设计系统的线条图标统一 16px，设计风格和设计系统选好后显示缩略图或色板（与已有对话共用 composer-layout.css 的规则），图片模型只留图标；模型名完整显示，思考深度在模型弹窗里。发送沿用各输入框共用的金属圈样式。浅色卡片保留清晰细边，聚焦只加深边线；暗色上沿短光仍随聚焦增强。
+ * [OUTPUT]: 提供首页标题、任务卡片与分类入口布局。标题到卡片 32px，卡片到分类 24px，设计案例跟在分类后，不改变标题和卡片位置。卡片表面与工具栏由共享 composer-layout.css 定义，首页增加两行输入、悬停展开入口和项目/权限底栏。底栏用淡分隔线，不铺底色；项目图标与正文左缘对齐，键盘提示保留给读屏。暗色卡片上沿短光随聚焦增强，命名主题与自定义背景继续使用各自的表面规则。
  * [POS]: pages 的新建任务样式；复用会话阅读列，输入高度由两行文字与实际内容撑开。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -80,11 +80,7 @@
 
 /* -- 任务卡片：唯一的容器。谁来做、做什么、用什么模型在上，执行环境在底边。 -- */
 .new-session-entry {
-  --composer-home-inset: 20px;
   margin-top: 32px;
-}
-.new-session-entry .conversation-composer[data-canvas-layout] {
-  --composer-canvas-inset: var(--composer-home-inset);
 }
 .new-session-entry .composer-frame {
   display: flex;
@@ -92,35 +88,21 @@
   border: 1px solid var(--border);
   background: var(--card);
 }
-/* 画布外观的通用卡片规则更具体，这里压过它；展开浮层保留自己的圆角和投影，命名主题沿用自己的浮雕卡片。 */
-:root:not([data-theme]) .new-session-entry .conversation-composer[data-canvas-layout]:not([data-expanded]) .composer-frame {
-  border-radius: 20px;
-  box-shadow: 0 1px 3px rgb(0 0 0 / 4%), 0 6px 16px -10px rgb(0 0 0 / 12%);
-}
+/* 卡片外观与工具栏共用 composer-layout.css；首页只增加执行环境底栏。 */
 .new-session-entry .composer-surface {
   flex: 1;
   border: 0;
-  border-radius: 19px 19px 0 0;
+  border-radius: 23px 23px 0 0;
   box-shadow: none;
   background: transparent;
 }
 .new-session-entry .composer-surface:focus-within {
   border-color: transparent;
 }
-/* 浅色失焦仍看得清边界，聚焦只加深边线，不叠外圈。 */
-:root:not(.dark):not([data-theme]) .new-session-entry .composer-frame {
-  border-color: color-mix(in oklab, var(--ring) 14%, var(--border));
-}
-:root:not(.dark):not([data-theme]) .new-session-entry .composer-frame:focus-within {
-  border-color: color-mix(in oklab, var(--ring) 42%, var(--border));
-}
 /* 暗色只在上沿吃一束冷白光。整圈转会和胶囊、发送按钮抢，光走到左右边还会掉进余光。 */
 .dark .new-session-entry .conversation-composer .composer-frame {
   --composer-edge-peak: .62;
   border-color: rgb(255 255 255 / 14%);
-}
-:root.dark:not([data-theme]) .new-session-entry .conversation-composer[data-canvas-layout]:not([data-expanded]) .composer-frame {
-  box-shadow: 0 16px 40px -24px rgb(0 0 0 / 70%);
 }
 .dark .new-session-entry .conversation-composer .composer-frame::before {
   content: '';
@@ -155,10 +137,10 @@
 /* -- 正文：两行起步，没有顶部内容行时从卡片顶部开始；右侧给悬停出现的展开按钮留位。 -- */
 .new-session-entry .conversation-composer .composer-input {
   --composer-input-padding: 12px;
-  padding-top: 18px;
-  padding-bottom: 6px;
-  padding-left: var(--composer-home-inset);
-  padding-right: calc(var(--composer-home-inset) + 2rem);
+  padding-top: 20px;
+  padding-bottom: 8px;
+  padding-left: var(--composer-canvas-inset);
+  padding-right: calc(var(--composer-canvas-inset) + 2rem);
   font-size: var(--text-base);
   line-height: 1.6;
 }
@@ -167,7 +149,7 @@
 }
 /* 只有附件缩略图时才出现顶部内容行。 */
 .new-session-entry .conversation-composer[data-canvas-layout] .composer-header {
-  padding-top: 14px;
+  padding-top: 16px;
 }
 .new-session-entry .conversation-composer[data-canvas-layout] .composer-frame .composer-editor > .composer-expand {
   top: 10px;
@@ -184,56 +166,14 @@
   .new-session-entry .conversation-composer[data-canvas-layout] .composer-frame .composer-editor > .composer-expand { opacity: 1; }
 }
 
-/* -- 工具栏：加号图标左缘和正文第一个字对齐，发送按钮离右边与底边同为 10px；发送沿用各输入框共用的金属圈样式。 -- */
-.new-session-entry .conversation-composer[data-canvas-layout] .composer-toolbar {
-  padding: 4px 10px 10px 10px;
-}
-/* 线条图标统一 16px：加号和设计风格、设计系统同一尺寸，不再比旁边的头像和文字小一圈。 */
-.new-session-entry .composer-toolbar .composer-options {
-  width: 32px;
-  height: 32px;
-  padding: 0;
-}
-.new-session-entry .composer-toolbar :is(.composer-options-icon, .design-resource-compact-icon) {
-  width: 16px;
-  height: 16px;
-}
-
-/* 谁来做：工具栏里唯一常显名字的配置，用常规字重和次级文字色，只比模型深一档，不压过正文；放不下时仍按原规则只留头像。 */
-.new-session-entry .composer-toolbar .composer-expert {
-  gap: 6px;
-  height: 32px;
-  max-width: 12em;
-  padding: 0 8px 0 6px;
-  border-radius: 10px;
-  color: color-mix(in oklab, var(--foreground) 55%, var(--muted-foreground));
-  font-size: var(--text-sm);
-  font-weight: var(--weight-regular);
-}
-.new-session-entry .composer-toolbar .composer-expert-avatar {
-  width: 20px;
-  height: 20px;
-  margin-left: 0;
-}
-/* 设计风格和设计系统与已有对话共用 composer-layout.css 的规则：未选只留图标，选好显示缩略图或色板。 */
-.new-session-entry .composer-model {
-  max-width: none;
-  flex-shrink: 0;
-}
-.new-session-entry .composer-model-name {
-  overflow: visible;
-  text-overflow: clip;
-  min-width: max-content;
-}
-
 /* -- 卡片底边：执行环境。左项目、右权限，细线分隔、不铺底色；图标与正文、发送按钮对齐。 -- */
 .new-session-entry .composer-footnote {
   justify-content: space-between;
   gap: 12px;
   min-height: 40px;
-  padding: 0 0 0 11px;
-  border-top: 1px solid color-mix(in srgb, var(--border) 72%, transparent);
-  border-radius: 0 0 19px 19px;
+  padding: 0 8px 0 15px;
+  border-top: 1px solid color-mix(in srgb, var(--border) 48%, transparent);
+  border-radius: 0 0 23px 23px;
   background: transparent;
 }
 .new-session-entry .composer-project {
@@ -280,9 +220,6 @@
   .new-session-intro h1 { font-size: 26px; }
   .new-session-suggestions { gap: 8px; margin-top: 20px; }
   .new-session-suggestions > button { height: 32px; padding-inline: 12px; font-size: 12px; }
-  .new-session-entry { --composer-home-inset: 16px; }
-  .new-session-entry .conversation-composer[data-canvas-layout] .composer-toolbar { padding-left: 7px; }
-  .new-session-entry .composer-footnote { padding-left: 7px; }
   .new-session-entry .conversation-composer .composer-input { padding-top: 14px; font-size: var(--text-sm); }
 }
 @media (prefers-reduced-motion: reduce) {
