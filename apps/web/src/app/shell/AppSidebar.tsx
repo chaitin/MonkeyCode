@@ -2,6 +2,7 @@
  * [INPUT]: 依赖会话与项目投影、SidebarBrand、SidebarUserMenu、名称表单、搜索弹窗开关和壳层传入的宽度保存回调。
  * [OUTPUT]: 任务列表滚动时显示滚动条，停止 600ms 后隐藏；提供搜索与会话导航，展示执行中、待处理请求与未读结果，折叠项目按优先级汇总文字提醒，远程设计执行置灰但允许只读查看；会话工具由各自页头承载；新建入口仅展示图标与名称，整行导航入口共用 32px 高、7px 圆角的矩形高亮，点击请求聚焦输入框；SessionSidebarItem 在 20px 槽位内展示当前执行专家，标题与新建会话的文字对齐，通用助理头像 20px，设计与用户头像 16px，兜底不铺底色，悬停时长标题在行内向左滚动，不展示悬浮信息卡，鼠标移到另一条对话上时之前打开的菜单收起；归档行右侧按时间实际宽度占位，鼠标停在时间上才换成三个点；提供项目操作、批量选择、底部账号卡片与侧栏调宽。调宽手柄只留无障碍名称，不挂 title，避免系统提示盖住主题。
  * 标题使用 SidebarTitle，按实际距离加减速滚动，并将关系样式限定到标题节点。
+ * 折叠列表的留白放在无内边距的裁切层内部，收起后高度归零，不露出首行高亮。
  * [POS]: 工作台侧栏组合层；调宽手柄通过 rail 插槽挂在内容裁切层外，位于侧栏与主区间隙。品牌、账号卡片与名称表单由子组件承担，搜索在 SearchDialog 弹窗里。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -364,7 +365,7 @@ export function AppSidebar({ onResize }: { onResize?: (width: number) => void } 
               <SidebarTitle>{project.name}</SidebarTitle>
               {badge && <SidebarReminder status={badge.status} count={badge.count} />}
             </SidebarMenuButton>
-            {items.length > 0 && <div className="sidebar-list-clip" data-expanded={open || undefined}><SidebarMenu className="sidebar-folder-tasks w-auto">{items.map((session) => renderSession(session))}</SidebarMenu></div>}
+            {items.length > 0 && <div className="sidebar-list-clip" data-expanded={open || undefined}><div className="sidebar-list-clip-body"><SidebarMenu className="sidebar-folder-tasks w-auto">{items.map((session) => renderSession(session))}</SidebarMenu></div></div>}
           </SidebarMenuItem>
         )
       })}
@@ -539,7 +540,7 @@ export function AppSidebar({ onResize }: { onResize?: (width: number) => void } 
                         {t('projects.missingAction')}
                       </button>
                     )}
-                    {tasks.length > 0 && <div className="sidebar-list-clip" data-expanded={expanded || undefined}><SidebarMenu className="sidebar-project-tasks w-auto" data-position={position}>{tasks.map((session) => renderSession(session))}</SidebarMenu></div>}
+                    {tasks.length > 0 && <div className="sidebar-list-clip" data-expanded={expanded || undefined}><div className="sidebar-list-clip-body"><SidebarMenu className="sidebar-project-tasks w-auto" data-position={position}>{tasks.map((session) => renderSession(session))}</SidebarMenu></div></div>}
                   </SidebarMenuItem>
               ))}
             </SidebarMenu>
