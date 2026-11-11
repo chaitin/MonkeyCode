@@ -3,7 +3,7 @@
   "version": "1.12.4",
   "private": true,
   "scripts": {
-    "test": "node --test test/prototype-workflow.test.mjs"
+    "test": "node --test test/*.test.mjs"
   },
   "description": "Versioned MonkeyAI Design Expert bundle for local and remote agent runtimes"
 }

@@ -21,9 +21,66 @@
     },
     "canvas-product": {
       "product": true
+    },
+    "style-observe": {
+      "block_tools": ["Write", "Edit", "Bash", "Cmd", "PowerShell", "NotebookEdit", "apply_patch", "Agent", "Task"],
+      "allow_tools": ["mcp__monkeyai-canvas__canvas_get_document", "mcp__monkeyai-canvas__canvas_get_selection"]
+    },
+    "style-template": {
+      "allow_write_paths": ["image-styles/**"],
+      "block_tools": ["Bash", "Cmd", "PowerShell", "NotebookEdit", "apply_patch", "Agent", "Task"]
+    },
+    "style-check": {
+      "block_tools": ["Write", "Edit", "NotebookEdit", "apply_patch", "Agent", "Task"]
     }
   },
   "routes": [
+    {
+      "id": "extract-image-style",
+      "description": "独立提取参考图风格并保存可复用提示词模板，不生成图片或创建画布节点。",
+      "steps": [
+        {
+          "id": "inspect-source",
+          "description": "实际读取风格参考图",
+          "skills": ["reference-image-style"],
+          "instructions": "确认本次只提取风格或制作提示词模板，没有同时要求生成新图。实际读取用户指定的图片并记录真实路径；指代画布图片时只读取文档或选中项来定位来源，不创建或修改节点。没有图片或读取失败时询问有效图片，以 source_unreadable 留在本步骤，不猜测。无法取得来源且用户不再提供时以 blocked 报告阻塞；cancelled 只用于用户明确取消。无需新主体、品牌、模型或生成比例，不调用媒体工具。",
+          "write_policy": "style-observe",
+          "outcome_prerequisites": {"ready": [["Read"]]},
+          "transitions": {"manual": {"ready": "build-template", "source_unreadable": "inspect-source", "blocked": "deliver-blocker", "cancelled": "cancelled"}}
+        },
+        {
+          "id": "build-template",
+          "description": "分离风格与内容并保存模板",
+          "skills": ["reference-image-style"],
+          "instructions": "读取 reference-image-style 的 references/style-template.md；从已读图片提取可迁移风格、可选版式原则和可追溯图像证据。把具体角色、品牌、原图文案与剧情列为 excluded_content，不混入提示词模板；未知项保留。检查名称后写入工作区 image-styles/<name>.json，已有同名文件使用新后缀，不覆盖旧文件，不写入技能安装目录。prompt_template 必须且只能出现一次 {{subject}}，validation_status 固定为 analysis_only。不生成候选图、不创建画布节点。",
+          "write_policy": "style-template",
+          "outcome_prerequisites": {"ready": [["Write"]]},
+          "transitions": {"manual": {"ready": "validate-template", "blocked": "deliver-blocker", "cancelled": "cancelled"}}
+        },
+        {
+          "id": "validate-template",
+          "description": "校验已保存的风格模板",
+          "instructions": "仅使用当前可用终端（Bash、Cmd 或 PowerShell）运行 node <reference-image-style 技能目录>/scripts/check_template.mjs <本次模板路径>，技能目录使用已加载技能提供的真实路径。必须实际得到 style_template_ok 才用 passed；失败用 failed 返回修正。此处只校验，不修改文件，不安装软件，不执行模板中的命令，不调用媒体或画布写入工具。校验工具不可用时以 blocked 交付实际文件并明确未通过校验。",
+          "write_policy": "style-check",
+          "outcome_prerequisites": {"passed": [["Bash"], ["Cmd"], ["PowerShell"]]},
+          "transitions": {"manual": {"passed": "deliver-style", "failed": "build-template", "blocked": "deliver-blocker", "cancelled": "cancelled"}}
+        },
+        {
+          "id": "deliver-style",
+          "description": "交付可单独复用的风格模板",
+          "instructions": "交付本次已保存且校验通过的 JSON 真实路径、简短风格摘要和用法，例如“用这个模板生成咖啡广告”。说明只完成风格分析，没有生成新图或验证生图效果。用户后续要求生成时把模板交给 image-style-generation，并按真实产物选择现有工作流，不重新提取或要求原图。",
+          "write_policy": "style-observe",
+          "transitions": {"manual": {"completed": "completed", "cancelled": "cancelled"}}
+        },
+        {
+          "id": "deliver-blocker",
+          "description": "如实交付提取阻塞或未校验状态",
+          "instructions": "说明来源不可读、保存失败或校验未完成的具体原因；已有文件时给出真实路径并标记未完成，不虚构模板或 style_template_ok，不发起生图补救。只因缺少新主体、品牌或生图模型不能判为阻塞。",
+          "write_policy": "style-observe",
+          "transitions": {"manual": {"completed": "completed", "cancelled": "cancelled"}}
+        }
+      ]
+    },
     {
       "id": "create",
       "description": "从 Brief 和当前画布创建新的 HTML 或图片设计节点，并按最多三轮评审契约收敛。",
@@ -169,7 +226,7 @@
           "description": "按需规划、制作并提交当前图片",
           "skills": ["image-production","poster-design"],
           "allow_additional_skills": true,
-          "instructions": "当前步骤已自动提供 poster-design 的专项方法，直接采用，不加载 image-design，不重新进行 SkillSearch 或外部方法发现。HTML 只在需要编辑真实文字时按需加载 html-design；参考技能只在用户提供参考且要求采用时加载。每个制作阶段最多一次文生图请求；成功后复用文件，导入失败不重新生成，失败或提交状态不明不自动重交付费请求。按 image-production 复用已有容器和实际素材，确认提交后立即用 committed 进入评审；本阶段不得提交 design_jury_submit。工具失败时保留已有结果，用 unverified 如实交付，不虚构路径、成功或取消。",
+          "instructions": "当前步骤已自动提供 poster-design 的专项方法，直接采用，不加载 image-design，不重新进行 SkillSearch 或外部方法发现。HTML 只在需要编辑真实文字时按需加载 html-design；参考技能只在用户提供参考且要求采用时加载。有已保存风格模板时按需加载 image-style-generation，直接读取并复用模板，不要求原图或重复提取；用户要求仿参考图生成时，在本步骤组合 reference-image-style 与 image-style-generation，不启动另一份根工作流，不要求先保存或确认模板。两者只补风格方法，不替代当前专项、主体确认、交付方式或评审。每个制作阶段最多一次文生图请求；成功后复用文件，导入失败不重新生成，失败或提交状态不明不自动重交付费请求。按 image-production 复用已有容器和实际素材，确认提交后立即用 committed 进入评审；本阶段不得提交 design_jury_submit。工具失败时保留已有结果，用 unverified 如实交付，不虚构路径、成功或取消。",
           "write_policy": "image-produce",
           "tool_limits": {"mcp__monkeyai-media__media_generate_image":1},
           "transitions": {"manual":{"unverified":"deliver","committed":"review-round-1","cancelled":"cancelled"}}
@@ -262,7 +319,7 @@
           "description": "按需规划、制作并提交当前图片",
           "skills": ["image-production","greeting-card-design"],
           "allow_additional_skills": true,
-          "instructions": "当前步骤已自动提供 greeting-card-design 的专项方法，直接采用，不加载 image-design，不重新进行 SkillSearch 或外部方法发现。HTML 只在需要编辑真实文字时按需加载 html-design；参考技能只在用户提供参考且要求采用时加载。每个制作阶段最多一次文生图请求；成功后复用文件，导入失败不重新生成，失败或提交状态不明不自动重交付费请求。按 image-production 复用已有容器和实际素材，确认提交后立即用 committed 进入评审；本阶段不得提交 design_jury_submit。工具失败时保留已有结果，用 unverified 如实交付，不虚构路径、成功或取消。",
+          "instructions": "当前步骤已自动提供 greeting-card-design 的专项方法，直接采用，不加载 image-design，不重新进行 SkillSearch 或外部方法发现。HTML 只在需要编辑真实文字时按需加载 html-design；参考技能只在用户提供参考且要求采用时加载。有已保存风格模板时按需加载 image-style-generation，直接读取并复用模板，不要求原图或重复提取；用户要求仿参考图生成时，在本步骤组合 reference-image-style 与 image-style-generation，不启动另一份根工作流，不要求先保存或确认模板。两者只补风格方法，不替代当前专项、主体确认、交付方式或评审。每个制作阶段最多一次文生图请求；成功后复用文件，导入失败不重新生成，失败或提交状态不明不自动重交付费请求。按 image-production 复用已有容器和实际素材，确认提交后立即用 committed 进入评审；本阶段不得提交 design_jury_submit。工具失败时保留已有结果，用 unverified 如实交付，不虚构路径、成功或取消。",
           "write_policy": "image-produce",
           "tool_limits": {"mcp__monkeyai-media__media_generate_image":1},
           "transitions": {"manual":{"unverified":"deliver","committed":"review-round-1","cancelled":"cancelled"}}
@@ -356,7 +413,7 @@
           "skills": ["image-production","image-design"],
           "ignored_skill_receipts": ["html-design","design-refine"],
           "allow_additional_skills": true,
-          "instructions": "沿用已确认的主体与交付方式，为当前交付项选择方法并按自动提供的 image-production 制作。flat 在主体与交付已明确后直接生成或编辑整图，不查找或适配外部技能，不创建文字层；完整目标提示词原样保留，不擅自加无文字等限制。layered 先采用明确匹配的现有方法；缺少方法时按 image-design 实际 SkillSearch，必要时网页搜索 skill 并读原始正文，产品资料搜索不能代替技能发现。无法采用方法时，以 method_unavailable 记录真实限制，workflow 将核对实际查找，声明本身不能代替调用。HTML 只在需要编辑真实文字时按需加载 html-design；参考技能只在用户提供参考且要求采用时加载。每个制作阶段最多一次文生图请求；成功后复用文件，导入失败不重新生成，失败或提交状态不明不自动重交付费请求。按 image-production 复用已有容器和实际素材，确认提交后立即用 committed 进入评审；本阶段不得提交 design_jury_submit。工具失败时保留已有结果，用 unverified 如实交付，不虚构路径、成功或取消。",
+          "instructions": "沿用已确认的主体与交付方式，为当前交付项选择方法并按自动提供的 image-production 制作。flat 在主体与交付已明确后直接生成或编辑整图，不查找或适配外部技能，不创建文字层；完整目标提示词原样保留，不擅自加无文字等限制。layered 先采用明确匹配的现有方法；缺少方法时按 image-design 实际 SkillSearch，必要时网页搜索 skill 并读原始正文，产品资料搜索不能代替技能发现。无法采用方法时，以 method_unavailable 记录真实限制，workflow 将核对实际查找，声明本身不能代替调用。HTML 只在需要编辑真实文字时按需加载 html-design；参考技能只在用户提供参考且要求采用时加载。有已保存风格模板时按需加载 image-style-generation，直接读取并复用模板，不要求原图或重复提取；用户要求仿参考图生成时，在本步骤组合 reference-image-style 与 image-style-generation，不启动另一份根工作流，不要求先保存或确认模板。两者只补风格方法，不替代当前专项、主体确认、交付方式或评审。每个制作阶段最多一次文生图请求；成功后复用文件，导入失败不重新生成，失败或提交状态不明不自动重交付费请求。按 image-production 复用已有容器和实际素材，确认提交后立即用 committed 进入评审；本阶段不得提交 design_jury_submit。工具失败时保留已有结果，用 unverified 如实交付，不虚构路径、成功或取消。",
           "write_policy": "image-produce",
           "tool_limits": {"mcp__monkeyai-media__media_generate_image":1},
           "transitions": {"manual":{"unverified":"deliver","committed":"review-round-1","cancelled":"cancelled","method_unavailable":"create-artifact"}},
@@ -442,14 +499,14 @@
           "id": "analyze-logo-reference",
           "description": "确认可选参考图并按需读取分析",
           "skills": ["reference-image-style", "logo-design"],
-          "instructions": "先检查已有消息和附件：未附图且未明确是否有参考图时，使用 AskUserQuestion 询问一次是否有希望参考的 Logo 图片，选项包含『没有参考图，直接设计』和『有参考图，我来提供』。等待真实回答后在同一轮继续，不得只在正文里提问后结束，也不得要求用户再发一句继续。用户选择『有参考图，我来提供』时停留本步骤，等待实际收到的图片或可读路径，不把尚未提供的图片当作无参考，不提前生成。已提供参考图、用户明确没有参考图或要求立即开始时不重复询问；明确无参考或问答选择直接设计后，记录用户选择，以 outcome=no_reference 直接推进到 inspect-canvas。有用户提供的 Logo 参考图时，实际读取图片，复用 reference-image-style 的视觉反推提示词及 Logo 适配维度，记录 reference_role、visible_evidence、style_profile、structure_profile、text_evidence、retain_or_avoid、logo_prompt_constraints 和 uncertainties；区分用户自有旧标、外部参考与未确认来源，不把画面推断当品牌事实。来源不明且影响延续或原创方式时先问；无法读取已提供的图片时，调用 AskUserQuestion 索取有效图片，以 outcome=reference_unreadable 停留在本步骤，得到有效图片后重新读取，不靠文件名猜测；不得把读取失败或未提供图片当成 cancelled，只有用户明确取消任务才用 cancelled。自有旧标仅按用户要求保留特征，外部参考只迁移通用视觉语言，不复制具体轮廓、字形或负空间，更不得把参考图直接当生图原稿矢量化。没有参考图也能继续设计，不强制补图、不虚构图像分析；成功读取并分析参考图后以 outcome=ready 推进。始终保持 logo route，不切换到 reference route。",
+          "instructions": "已提供风格模板时视为明确方向，不再询问有无参考图；没有待分析图片时用 no_reference 继续，模板在 plan-user-direction 读取。其他情况先检查已有消息和附件：未附图且未明确是否有参考图时，使用 AskUserQuestion 询问一次是否有希望参考的 Logo 图片，选项包含『没有参考图，直接设计』和『有参考图，我来提供』。等待真实回答后在同一轮继续，不得只在正文里提问后结束，也不得要求用户再发一句继续。用户选择『有参考图，我来提供』时停留本步骤，等待实际收到的图片或可读路径，不把尚未提供的图片当作无参考，不提前生成。已提供参考图、用户明确没有参考图或要求立即开始时不重复询问；明确无参考或问答选择直接设计后，记录用户选择，以 outcome=no_reference 直接推进到 inspect-canvas。有用户提供的 Logo 参考图时，实际读取图片，复用 reference-image-style 的视觉反推提示词及 Logo 适配维度，记录 reference_role、visible_evidence、style_profile、structure_profile、text_evidence、retain_or_avoid、logo_prompt_constraints 和 uncertainties；区分用户自有旧标、外部参考与未确认来源，不把画面推断当品牌事实。来源不明且影响延续或原创方式时先问；无法读取已提供的图片时，调用 AskUserQuestion 索取有效图片，以 outcome=reference_unreadable 停留在本步骤，得到有效图片后重新读取，不靠文件名猜测；不得把读取失败或未提供图片当成 cancelled，只有用户明确取消任务才用 cancelled。自有旧标仅按用户要求保留特征，外部参考只迁移通用视觉语言，不复制具体轮廓、字形或负空间，更不得把参考图直接当生图原稿矢量化。没有参考图也能继续设计，不强制补图、不虚构图像分析；成功读取并分析参考图后以 outcome=ready 推进。始终保持 logo route，不切换到 reference route。",
           "write_policy": "observe",
           "transitions": {"manual": {"ready": "inspect-canvas", "no_reference": "inspect-canvas", "reference_unreadable": "analyze-logo-reference", "cancelled": "cancelled"}}
         },
         {
           "id": "inspect-canvas",
           "description": "读取画布并确定 Logo 概念板位置",
-          "instructions": "调用 canvas_get_document 识别现有节点和放置约束；仅在用户指代当前 Logo 时调用 canvas_get_selection。不得读取后直接改写 canvas.json。用户指定 Logo 风格或提供样例图要求照其生成时以 user_direction 进入直接设计；两者都没有时以 explore 进入模版探索。",
+          "instructions": "调用 canvas_get_document 识别现有节点和放置约束；仅在用户指代当前 Logo 时调用 canvas_get_selection。不得读取后直接改写 canvas.json。用户指定 Logo 风格、提供风格模板或提供样例图要求照其生成时以 user_direction 进入直接设计；这些都没有时以 explore 进入模版探索。",
           "write_policy": "observe",
           "transitions": {"manual": {"user_direction": "plan-user-direction", "explore": "search-logo-templates", "cancelled": "cancelled"}}
         },
@@ -457,7 +514,8 @@
           "id": "plan-user-direction",
           "description": "直接规划用户指定的 Logo 方向",
           "skills": ["logo-design", "visual-direction", "craft-typography", "craft-color"],
-          "instructions": "用户明确指定 Logo 风格，或提供样例图并要求按它生成 Logo 时，必须先在 canvas-workflow 选定 logo route，再按用户方向与品牌事实规划一个目标 Logo，不搜索 OhMyInspire，也不强制四方向概念板或等待选案。样例图须已实际读取；文字先分流：用户给出的提示词若已完整描述要生成的目标 Logo（含不加文字、颜色、主体及禁用项），且不含需要替换的旧品牌，且当前轮用户消息只有该提示词时，调用 media_generate_user_prompt，由媒体工具读取原消息逐字送入模型，Agent 不填写 prompt；不能重写、翻译、删减、附加几何或否定约束。若消息还含请求前缀或解释，不能把整条消息冒充纯提示词送给这个工具，应厘清文本边界或按旧品牌风格参考处理。旧品牌/旧品类的文字提示词才作为风格参考保留原文，并另写新品牌要求；不能把原品牌副标题改成未经用户指定的新副标题，也不能把原行业的材质/比喻当成新主体的身体结构。外部参考提取可迁移的图样、字标、图文融合关系而不复制独特图形，自有旧标按用户要求保留。仅对风格参考路径另外组织准确品牌名、图案、图文关系、色彩和必要禁用项；默认 1:1 方形生图画布（用户另指定比例除外），标志自身比例保持自然；用户明确指定的风格优先于通用模版规则，缺失且影响构形时才问。下一步创建独立最终节点，先生成并审看位图，再矢量化。",
+          "allow_additional_skills": true,
+          "instructions": "已有风格模板或本次已提取的 style_template 时，按需加载 image-style-generation，只规划新品牌的目标提示词，保持 logo route，下一制作步骤才生成；已有模板不要求补原图或重做提取，不复制参考中的独特图形。用户明确指定 Logo 风格，或提供样例图并要求按它生成 Logo 时，必须先在 canvas-workflow 选定 logo route，再按用户方向与品牌事实规划一个目标 Logo，不搜索 OhMyInspire，也不强制四方向概念板或等待选案。样例图须已实际读取；文字先分流：用户给出的提示词若已完整描述要生成的目标 Logo（含不加文字、颜色、主体及禁用项），且不含需要替换的旧品牌，且当前轮用户消息只有该提示词时，调用 media_generate_user_prompt，由媒体工具读取原消息逐字送入模型，Agent 不填写 prompt；不能重写、翻译、删减、附加几何或否定约束。若消息还含请求前缀或解释，不能把整条消息冒充纯提示词送给这个工具，应厘清文本边界或按旧品牌风格参考处理。旧品牌/旧品类的文字提示词才作为风格参考保留原文，并另写新品牌要求；不能把原品牌副标题改成未经用户指定的新副标题，也不能把原行业的材质/比喻当成新主体的身体结构。外部参考提取可迁移的图样、字标、图文融合关系而不复制独特图形，自有旧标按用户要求保留。仅对风格参考路径另外组织准确品牌名、图案、图文关系、色彩和必要禁用项；默认 1:1 方形生图画布（用户另指定比例除外），标志自身比例保持自然；用户明确指定的风格优先于通用模版规则，缺失且影响构形时才问。下一步创建独立最终节点，先生成并审看位图，再矢量化。",
           "write_policy": "observe",
           "transitions": {"manual": {"ready": "create-final-artifact", "cancelled": "cancelled"}}
         },

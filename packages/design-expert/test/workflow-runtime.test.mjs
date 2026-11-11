@@ -43,6 +43,11 @@ func (x *designAliasTool) Execute(context.Context,json.RawMessage,*tools.ToolCon
  return &tools.ToolResult{Content:x.content,IsError:x.fail},nil
 }
 
+type designQuestionAsker struct{}
+func (designQuestionAsker) AskQuestions(_ context.Context, questions []tools.UserQuestion)([]tools.UserAnswer,error){
+ if len(questions)!=1||len(questions[0].Options)!=2{return nil,fmt.Errorf("unexpected control confirmation")}
+ return []tools.UserAnswer{{Header:questions[0].Header,Question:questions[0].Question,Selected:[]string{questions[0].Options[0].Label}}},nil
+}
 type designAnswerProvider struct { calls int; cancel context.CancelFunc }
 func (p *designAnswerProvider) ID() string { return "design-answer" }
 func (p *designAnswerProvider) ModelID() string { return "design-answer" }
@@ -96,6 +101,7 @@ func newDesignFlow(t *testing.T, route, mode string, browser bool) *designFlow {
   if !browser&&(e.name==designResearch||e.name==designOpen){continue}
   x:=&designAliasTool{name:e.name,policy:e.policy,content:e.body};f.mocks[e.name]=x;f.registry.RegisterDynamic(x)
  }
+ f.registry.Register(tools.NewAskUserQuestionTool(designQuestionAsker{}))
  f.registry.Register(tools.NewSkillTool(f.catalog,f.runtime))
  f.registry.Register(tools.NewSkillSearchTool(f.catalog))
  f.registry.Register(tools.NewWorkflowTool(f.runtime,f.registry))
@@ -123,11 +129,99 @@ func (f *designFlow) ok(t *testing.T,name string,args map[string]any)*tools.Tool
 func (f *designFlow) denied(t *testing.T,name string,args map[string]any){
  t.Helper();if _,err:=f.call(name,args);err==nil{t.Fatalf("%s unexpectedly allowed",name)}
 }
+func (f *designFlow) step() string {
+ snapshot:=f.runtime.WorkflowStepSnapshot()
+ return snapshot[strings.LastIndex(snapshot,":")+1:]
+}
+func (f *designFlow) control(t *testing.T, action, request string){
+ t.Helper()
+ f.runtime.SetUserRequest(request,true)
+ f.ok(t,"Workflow",map[string]any{"action":action,"evidence":request})
+}
 func (f *designFlow) complete(t *testing.T,outcome string){
  t.Helper();f.ok(t,"Workflow",map[string]any{"action":"complete_step","outcome":outcome,"evidence":"用户资料已明确主体、交付方式或当前实际结果"})
 }
 func (f *designFlow) search(t *testing.T){
  t.Helper();f.ok(t,"SkillSearch",map[string]any{"query":"no-such-banner-method"})
+}
+func newDesignExtractionFlow(t *testing.T) *designFlow {
+ t.Helper()
+ f:=newDesignFlow(t,"image","flat",true)
+ f.control(t,"cancel","取消图片创作，改为只提取参考图风格")
+ f.ok(t,"Skill",map[string]any{"skill":"canvas-workflow"})
+ f.ok(t,"Workflow",map[string]any{"action":"select_route","route":"extract-image-style"})
+ for _,name:=range []string{"Read","Write","Bash"} {
+  x:=&designAliasTool{name:name,policy:name,content:"style_template_ok"}
+  f.mocks[name]=x
+  f.registry.RegisterDynamic(x)
+ }
+ return f
+}
+func TestDesignStyleExtractionIsolation(t *testing.T){
+ f:=newDesignExtractionFlow(t)
+ if !strings.Contains(f.runtime.Guidance(),"# Skill: reference-image-style\n"){t.Fatal("missing extraction method")}
+ f.denied(t,designGenerate,nil)
+ f.denied(t,"mcp__monkey_canvas__canvas_create_image",nil)
+ f.denied(t,"mcp__monkey_media__media_get_image_model",nil)
+ f.denied(t,"Write",map[string]any{"file_path":filepath.Join(f.cwd,"image-styles","test.json")})
+ f.denied(t,"Workflow",map[string]any{"action":"complete_step","outcome":"ready","evidence":"声称看过图不能替代读取"})
+ f.complete(t,"source_unreadable")
+ if f.step()!="inspect-source"{t.Fatal("unreadable source advanced")}
+ f.ok(t,"Read",map[string]any{"file_path":filepath.Join(f.cwd,"reference.png")})
+ f.complete(t,"ready")
+ f.denied(t,designGenerate,nil)
+ f.denied(t,"mcp__monkey_canvas__canvas_create_image",nil)
+ f.denied(t,"Bash",map[string]any{"command":"node unsafe.js"})
+ f.denied(t,"Write",map[string]any{"file_path":filepath.Join(f.cwd,"outside.json")})
+ f.denied(t,"Write",map[string]any{"file_path":filepath.Join(f.cwd,"..","outside.json")})
+ f.denied(t,"Workflow",map[string]any{"action":"complete_step","outcome":"ready","evidence":"没有保存文件"})
+ f.ok(t,"Write",map[string]any{"file_path":filepath.Join(f.cwd,"image-styles","test.json"),"content":"{}"})
+ f.complete(t,"ready")
+ f.denied(t,"Write",map[string]any{"file_path":filepath.Join(f.cwd,"image-styles","test.json")})
+ f.denied(t,"Workflow",map[string]any{"action":"complete_step","outcome":"passed","evidence":"没有运行校验"})
+ f.ok(t,"Bash",map[string]any{"command":"node check_template.mjs image-styles/test.json"})
+ f.complete(t,"failed")
+ if f.step()!="build-template"{t.Fatal("failed validation did not return to template")}
+ f.ok(t,"Write",map[string]any{"file_path":filepath.Join(f.cwd,"image-styles","test.json"),"content":"{}"})
+ f.complete(t,"ready")
+ f.ok(t,"Bash",map[string]any{"command":"node check_template.mjs image-styles/test.json"})
+ f.complete(t,"passed")
+ f.denied(t,designGenerate,nil)
+ f.denied(t,"mcp__monkey_canvas__canvas_create_image",nil)
+ f.complete(t,"completed")
+ if err:=f.runtime.GuardComplete();err!=nil{t.Fatal(err)}
+ if f.mocks[designGenerate].calls!=0{t.Fatal("extraction incurred generation")}
+}
+func TestDesignStyleMethodsComposeWithoutRootSwitch(t *testing.T){
+ for _,route:=range []string{"poster","greeting-card","image"}{
+  for _,reference:=range []bool{false,true}{
+   t.Run(fmt.Sprintf("%s/reference=%v",route,reference),func(t *testing.T){
+    f:=newDesignFlow(t,route,"ready",true)
+    if reference { f.ok(t,"Skill",map[string]any{"skill":"reference-image-style"}) }
+    f.ok(t,"Skill",map[string]any{"skill":"image-style-generation"})
+    if f.step()!="create-artifact"{t.Fatal("method changed root flow")}
+    f.ok(t,designGenerate,nil)
+    f.denied(t,designGenerate,nil)
+    f.complete(t,"committed")
+    f.ok(t,designJury,nil)
+    if f.step()!="next-image"{t.Fatal("style generation skipped review")}
+   })
+  }
+ }
+}
+func TestDesignLogoStyleTemplateUsesDirectPlan(t *testing.T){
+ f:=newDesignFlow(t,"image","flat",true)
+ f.control(t,"cancel","取消旧创作，改为用已有风格模板做 Logo")
+ f.ok(t,"Skill",map[string]any{"skill":"canvas-workflow"})
+ f.ok(t,"Workflow",map[string]any{"action":"select_route","route":"logo"})
+ f.complete(t,"ready")
+ f.complete(t,"no_reference")
+ f.complete(t,"user_direction")
+ if f.step()!="plan-user-direction"{t.Fatal("template did not reach direct logo plan")}
+ f.ok(t,"Skill",map[string]any{"skill":"image-style-generation"})
+ if f.step()!="plan-user-direction"{t.Fatal("logo method changed route")}
+ f.complete(t,"ready")
+ if f.step()!="create-final-artifact"{t.Fatal("logo entered template search")}
 }
 func TestDesignSpecialistLoading(t *testing.T){
  for _,e:=range []struct{route,skill string}{{"poster","poster-design"},{"greeting-card","greeting-card-design"},{"image","image-design"}}{
@@ -203,7 +297,7 @@ func TestDesignReviewAndCancellation(t *testing.T){
     f.ok(t,designJury,nil)
     if pass||round==3{break}
    }
-   if f.runtime.WorkflowStepSnapshot()!="next-image"{t.Fatal("review did not stop",f.runtime.Guidance())}
+   if f.step()!="next-image"{t.Fatal("review did not stop",f.runtime.Guidance())}
    f.denied(t,designJury,nil);f.denied(t,designGenerate,nil)
    f.complete(t,"complete");f.complete(t,"completed")
    if err:=f.runtime.GuardComplete();err!=nil{t.Fatal(err)}
@@ -213,7 +307,7 @@ func TestDesignReviewAndCancellation(t *testing.T){
  f.complete(t,"cancelled")
  f.denied(t,designGenerate,nil)
  g:=newDesignFlow(t,"image","flat",true)
- g.ok(t,"Workflow",map[string]any{"action":"cancel","evidence":"退出旧流程，改为只快速生图"})
+ g.control(t,"cancel","退出旧流程，改为只快速生图")
  g.ok(t,"Skill",map[string]any{"skill":"image-generation"})
  g.ok(t,designGenerate,nil)
 }
@@ -229,7 +323,7 @@ func TestDesignOfflineFlatDoesNotRequireMethodDiscovery(t *testing.T){
     }
     f.complete(t,"committed")
     f.ok(t,designJury,nil)
-    if f.runtime.WorkflowStepSnapshot()!="next-image"{t.Fatal("offline flat task did not finish review")}
+    if f.step()!="next-image"{t.Fatal("offline flat task did not finish review")}
    })
   }
  }
@@ -253,7 +347,7 @@ func TestDesignPauseQuestionAndResume(t *testing.T){
  if err!=nil||result.StopReason!=StopComplete||f.provider.calls!=1||f.runtime.Status()!="paused"{t.Fatalf("question resumed workflow: %+v err=%v calls=%d",result,err,f.provider.calls)}
  f.denied(t,designGenerate,nil)
  f.denied(t,"Workflow",map[string]any{"action":"resume"})
- f.ok(t,"Workflow",map[string]any{"action":"resume","evidence":"继续刚才的设计"})
+ f.control(t,"resume","继续刚才的设计")
  f.denied(t,designGenerate,nil)
  if f.mocks[designGenerate].calls!=1{t.Fatal("resume regenerated existing paid image")}
  f.complete(t,"committed")

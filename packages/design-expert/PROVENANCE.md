@@ -17,7 +17,8 @@ OpenDesign 上游仓库：`/Users/caiqj/project/company/baizhiyun/open-design/od
 | `skills/ppt-designer/assets/dom-to-pptx.bundle.js.gz`、`dom-to-pptx.LICENSE` | OpenDesign 内置的 dom-to-pptx v2.0.1 浏览器 UMD bundle | 第三方 MIT 授权；许可证随 bundle 保存，发布时须保留。 |
 | `skills/canvas-workflow/SKILL.md` | `plugins/_official/scenarios/od-new-generation/`、`od-design-refine/`；MonkeyAI 架构文档 | 重写新建、样例图仿制、Logo、海报与精修任务的执行边界和工具约束；未迁移插件 Runtime。 |
 | `skills/canvas-workflow/workflow.json` | 同上；OMA `internal/skills/workflow.go` | 保留 `create`/`image`/`logo`/`refine` routes；图片共用流程保留主体消歧与完整评审，将资料、技能、版式和分层制作合并为按需制作阶段。交付方式未明确时确认一次，整图直接生成评审；按真实类型选择方法，仅在制作/修正步骤按需查找与加载，不预装海报和 HTML；外部方法可部分借鉴且失败不阻塞，不要求完整适配正文或技能文件。制作与评审工具隔离，首个可用版本立即进入评审，通过即停且由 Host 结果自动推进，三轮为上限。 |
-| `skills/reference-image-style/SKILL.md` | MonkeyAI 产品设计决策 | 为样例图仿制提取可执行的风格证据、内容结构和图片类型；要求区分底图内容与独立文字层。 |
+| `skills/reference-image-style/` | MonkeyAI 产品设计决策；参考 uyoujian/style-prompt-extractor 的风格/主体分离思路与 OOMOL GPT Image Reverse Prompt 的结构化视觉描述思路 | 独立编写风格模板契约、视觉证据与校验脚本，支持只提取或组合生成；未复制外部技能正文或代码。 |
+| `skills/image-style-generation/SKILL.md` | 同上；MonkeyAI 现有图片制作和 Logo 协议 | 独立编写已有模板复用、内容替换、专项流程组合和真实成品检查，不安装外部技能或引入其运行时。 |
 | `skills/design-discovery/SKILL.md` | `apps/daemon/src/prompts/discovery.ts`、`core-slim.ts` | 提取“只问阻塞问题”和参考资料优先。 |
 | `skills/visual-direction/SKILL.md` | `plugins/_official/atoms/direction-picker/`、`apps/daemon/src/prompts/directions.ts` | 提取先收敛、显式请求时才发散的原则。 |
 | `skills/html-design/SKILL.md` | `core-slim.ts`、`official-system.ts` | 仅保留 HTML 设计和完成度规则，替换为 MonkeyAI Artifact 契约。 |
@@ -35,6 +36,10 @@ OpenDesign 上游仓库：`/Users/caiqj/project/company/baizhiyun/open-design/od
 ## 网页原型流程补强
 
 参考 https://github.com/pbakaus/impeccable 的页面任务分类、精修与重设计区分、视觉判断与确定性检测分离的思路，在现有 discovery、state coverage、review 与 canvas-workflow 内独立重写：页面成功条件、允许修改/必须保留、可触发状态用例与跨页任务走查。未复制上游提示词或引擎，未引入其安装器、遥测、审美禁令或双 Agent 强制编排；保留 MonkeyAI 的五视角与 Host 通过协议。
+
+## 图片风格方法参考
+
+方法参考：https://github.com/uyoujian/style-prompt-extractor 与 https://oomol.com/ru/skills/@zjxuyunshi/gpt-image-reverse-prompt/ 。仅借鉴可复用风格与具体内容分离、结构化字段和生成约束这些通用思路，按 MonkeyAI 契约独立编写；没有复制外部 Prompt、代码或专有素材，也没有采纳批量生图验证、统一柔光等强制规则。
 
 ## 内置 Drama Skills
 
