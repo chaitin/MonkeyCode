@@ -408,6 +408,6 @@ test('back to latest stays a borderless circle in glacier and frosted themes', t
   assert.doesNotMatch(flat[2], /emboss-raise|emboss-inset|inset/)
   const pressed = rules.find(match => match[1].includes('button.chat-latest-button:not(:disabled):is(:hover, :active)'))
   assert.ok(pressed)
-  assert.match(pressed[2], /background-color:\s*var\(--emboss-hover\)/)
+  assert.match(pressed[2], /background-color:\s*color-mix\(in srgb, var\(--background\) 76%, var\(--foreground\)\)/)
   assert.doesNotMatch(pressed[2], /emboss-inset|inset/)
 })

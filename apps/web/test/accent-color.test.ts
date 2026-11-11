@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 @monkeyai/ui 的 shadcn.css 与 theme.css、emboss.css、真实偏好仓库、外观设置分区与 ThemeProvider。
- * [OUTPUT]: 验证预设色值、文案、对比度和主题隔离，以及自定义取色、色号、草稿、跨主题切换与根变量清理。浅色和深色的自定义用户气泡保留所选原色并翻转字色，不描边、不加阴影，切回预设时清除气泡变量。浮雕主题下设置弹窗内部控件保持平面，磨砂灰外框浮雕不因此取消。冰川蓝设置里未勾选的勾选框和单选框改用实色中性细线并去掉浅阴影，勾选后仍填主题色。冰川蓝正文是不带色相的中性灰，并关闭液晶亚像素，避免重影；深度不压成近黑，设置弹窗打开时正文和说明比外壳更深，仍不带色相，侧栏不跟随；新建会话比任务标题浅一档，任务标题只比正文浅一点；带选择按钮的组合框聚焦时仍保留和普通输入槽同一档凹槽；冰川蓝账户卡片不套紧凑列表的 3px 内边距，查看积分用菜单浅边；冰川蓝和磨砂灰账户卡片按窗口可用高度展开，不套紧凑列表的 320px 高度上限；冰川蓝浮雕变量不再带模糊半径，用户气泡不描边，比阅读面略浅，靠一点向下的阴影分开。创建任务的底角覆盖必须直接挂在根节点上，不能再写一层 html，否则纸色会从左右下角露出来。冰川蓝创建任务卡片常驻一条很淡的实色边，悬浮和输入时加深，选择器同样直接挂在根节点上。磨砂灰和深色侧栏打开的工具选中不用主题色，底和字都是不带色相的灰，也不画主题色焦点框；共享悬停浅底排除调宽手柄，选中规则仍写在它后面；按钮自己的样式在主题覆盖之后仍保持这一档，图标和名称不再单独留主题色。
+ * [OUTPUT]: 验证预设色值、文案、对比度和主题隔离，以及自定义取色、色号、草稿、跨主题切换与根变量清理。浅色和深色的自定义用户气泡保留所选原色并翻转字色，不描边、不加阴影，切回预设时清除气泡变量。浮雕主题下设置弹窗内部控件保持平面，磨砂灰外框浮雕不因此取消。冰川蓝设置里未勾选的勾选框和单选框改用实色中性细线并去掉浅阴影，勾选后仍填主题色。冰川蓝正文是不带色相的中性灰，并关闭液晶亚像素，避免重影；深度不压成近黑，设置弹窗打开时正文和说明比外壳更深，仍不带色相，侧栏不跟随；新建会话比任务标题浅一档，任务标题只比正文浅一点；带选择按钮的组合框聚焦时仍保留和普通输入槽同一档凹槽；冰川蓝账户卡片不套紧凑列表的 3px 内边距，查看积分用菜单浅边；冰川蓝和磨砂灰账户卡片按窗口可用高度展开，不套紧凑列表的 320px 高度上限；冰川蓝浮雕变量不再带模糊半径，用户气泡不描边，比阅读面略浅，靠一点向下的阴影分开。创建任务的底角覆盖必须直接挂在根节点上，不能再写一层 html，否则纸色会从左右下角露出来。冰川蓝创建任务卡片常驻一条很淡的实色边，悬浮和输入时加深，选择器同样直接挂在根节点上。磨砂灰和深色侧栏打开的工具选中不用主题色，底和字都是不带色相的灰，也不画主题色焦点框；共享悬停浅底排除调宽手柄及共用导航行，选中规则仍写在它后面；按钮自己的样式在主题覆盖之后仍保持这一档，图标和名称不再单独留主题色。
  * [POS]: 主题色与冰川蓝画布外框细边的回归测试；改色值或增删颜色后都要跑。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -202,7 +202,7 @@ test('frosted gray sidebar tool selection stays neutral gray instead of the acce
   assert.doesNotMatch(rule[2]!, /primary|264/, 'selected tool must not use the accent or the blue-gray hue')
   assert.equal(oklch('oklch(0.36 0 0)')[1], 0)
   assert.equal(oklch('oklch(0.92 0 0)')[1], 0)
-  const wash = css.indexOf(".app-sidebar [data-slot='sidebar-inner'] :is(button, a):not([data-slot='sidebar-rail']):not(:disabled):is(:hover, [aria-expanded='true'])")
+  const wash = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([, selectors]) => selectors!.includes(".app-sidebar [data-slot='sidebar-inner'] :is(button, a)") && selectors!.includes(":not([data-slot='sidebar-rail']):not(:disabled):is(:hover, [aria-expanded='true'])"))?.index ?? -1
   const selected = css.indexOf("button.workbench-tool-button[aria-pressed='true']")
   assert.ok(wash >= 0 && selected > wash, 'the neutral selection must come after the shared sidebar wash so equal specificity still wins')
   const buttonCss = readFileSync(new URL('../src/features/workspace/workbench.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')

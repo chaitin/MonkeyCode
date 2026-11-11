@@ -29,6 +29,6 @@
 
 错误记录和错误通知携带可选 rawError；旧冻结事件仍要求可读，金样反映恢复后的完整错误详情。
 
-只在契约变化已经核对后显式更新金样。Goal 协商版本为 1，普通会话显式保留 goal: null 与 goalModeAvailable: false，新目标默认预算为 200000000 Token。助手消息带 startedAt / endedAt，轮次收尾时多一条带 messageTimings 的状态通知。
+只在契约变化已经核对后显式更新金样。Goal 协商版本为 1，普通会话显式保留 goal: null 与 goalModeAvailable: false，新目标默认预算为 200000000 Token。列表与轻量状态通知显式保留 goalSummary: null，会话恢复时先广播空闲摘要再进入运行态。助手消息带 startedAt / endedAt，轮次收尾时多一条带 messageTimings 的状态通知。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

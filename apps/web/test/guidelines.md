@@ -426,7 +426,7 @@ ui-consistency 的 fields 场景使用真实字段控件。
 - `session-creation-page.test.ts`：验证创建页沿用正式会话的导航占位、页头入口、日期分隔与消息留白；创建前即展示原文附件与状态，真实共享输入框固定在独立滚动区外并整组禁用，回显权限和模型、原文不重复填入，创建成功替换真实路由、交接未卸载时不回首页、真实路由落地后回收及返回历史正确、重复清理不影响其他任务，失败返回原稿，离开后不抢导航，刷新不重放请求。
 - `session-create.test.ts`：验证创建回执先于首条提交确认、初始化门禁与失败释放；验证宿主关闭设计能力时普通任务与首条消息可提交；现代版保留媒体、设计 profile 和能力缺失报错。
 - `session-store.test.ts`：验证切换超过缓存容量后返回设计任务，以及未缓存设计任务读取等待、成功及失败均保留已知画布身份，账号重置后不串用同名会话；验证模式失败后重读已确认值且不重发变更；文件摘要在分页和实时变化期间保留，输入入队前占位持续到运行时确认。
-- `session-tasks-ui.test.ts`：回归场景包括：the task list groups running and finished work, opens sub-agent transcripts, stops commands and shows their live output；页头子任务入口在冰川蓝和磨砂灰不套用弹出按钮凸起，悬停铺实色，键盘焦点保留描边；回到最新为无描边圆形按钮，不套用描边按钮凸起，只留向下淡阴影。
+- `session-tasks-ui.test.ts`：回归场景包括：the task list groups running and finished work, opens sub-agent transcripts, stops commands and shows their live output；页头子任务入口在冰川蓝和磨砂灰不套用弹出按钮凸起，悬停铺实色，键盘焦点保留描边；回到最新为无描边圆形按钮，不套用描边按钮凸起；柔和灰底与阅读背景适度区分，箭头保持高对比，悬停及按下进一步增强层次，只留向下淡阴影。
 - `session-ui-state.test.ts`：验证会话布局、非法偏好过滤及 changes → files 去重迁移；保存文件范围、树显隐和宽度，布局合并后丢弃旧分栏尺寸。
 - `session-views-lru.test.ts`：回归场景包括：opening many sessions keeps the current one plus the most recent few and reloads evicted ones on return。
 - `settings-editors.test.ts`：验证普通团队规则在设置页和会话菜单默认关闭，默认启用筛选仅包含必选与显式启用的规则；源码加载器将内置 WebP 头像作为图片地址处理，不将二进制编译为代码；专家菜单只展示名称与一行简介，固定通用助理在前，再把其余已选专家置前，连接器仍按已选置前；专家与技能通过共享创建向导分流，技能手动编辑、ZIP 和文件夹导入沿用预览与确认链路；更多操作里的 Markdown 排版开关默认勾选，点一下关掉且菜单不收起，并把布尔值交给宿主。回归场景包括：capability skills offer only additional skills and omit expert metadata and native supplied skills；共享弹窗分组标签页不输入关键词即按树列出分组（根组置顶且可共享给全部成员、子组嵌套并按名称排序、上级已共享的下级有标记）、切换标签不重复加载、关键词搜索平铺与清空恢复树，以及旧服务端不支持列出时的提示与重试；技能导入结果将无摘要的 skill_package_rejected 明确提示为未取得具体原因；专家依赖列表的查找框按标识、命令名、slug、显示名和各语言名称/描述过滤，只影响当前列表，无匹配有提示，收起后保留筛选以便直接勾选结果，重新打开保留检索词，清空才恢复全部行；技能与连接器显示名被翻译时括号里补命令名或服务端 slug，未翻译或缺 slug 时不补；专家信息弹窗按本地化描述显示头部，空规则整块隐藏，技能两列卡片、连接器三列无边框图标墙，角色设定限高 480px 并在卡片内滚动；该版式与导入预览共用（导入预览保留逐 slug 的映射下拉）。
@@ -434,7 +434,7 @@ ui-consistency 的 fields 场景使用真实字段控件。
 - `session-status.test.ts`：验证明确专家与配置版本优先于保留画布，旧设计记录保守只读；回归场景包括：折叠项目按待确认、待回复、未读出错、执行中、未读完成的优先级汇总并统计同类数量。
 - `session-expert-icon.test.ts`：验证 20px 槽位不被压缩、通用助理头像 20px、设计小图与用户头像 16px，居中留白且标题位置不变、设计专家使用与输入框共用的小图、图片完整适配、当前专家头像、内置助理头像、未打开的会话、已有头像与固定配色回退、切回通用、保留画布不影响身份、旧快照与旧视图不能覆盖新选择；缺少专家身份时不按历史画布猜角色，点开历史和刷新保持一致，缺失或失败的资源详情不清空专家；悬停名称覆盖中英文内置名称、资源本地化、默认头像与未知专家回退，并随确认切换更新。
 - `archived-time.test.ts`：验证归档列表时间的分钟、小时、月日和跨年档位，空时间与无效时间不编造。
-- `sidebar-groups.test.ts`：验证文字提醒的优先级、同类数量、展开后不重复显示及无障碍名称；回归场景包括：pinned sessions lead, archived ones collapse at the bottom, and projects reorder from the keyboard（含已确认的通用与设计专家保留各自内置头像，保留画布不单独换成设计头像、主轮次及后台子代理保留执行中，中断不显示侧栏提醒、折叠项目的文字提醒汇总，展开后的归档时间在行内按内容占位，以及放大镜打开搜索弹窗、侧栏自身不过滤）。
+- `sidebar-groups.test.ts`：验证文字提醒的优先级、同类数量、展开后不重复显示及无障碍名称；回归场景包括：pinned sessions lead, archived ones collapse at the bottom, and projects reorder from the keyboard（含已确认的通用与设计专家保留各自内置头像，保留画布不单独换成设计头像、主轮次及后台子代理保留执行中，中断不显示侧栏提醒、折叠项目的文字提醒汇总，收起时保留 DOM 但不计为可见会话，展开后的归档时间在行内按内容占位，以及放大镜打开搜索弹窗、侧栏自身不过滤）。
 - `session-hover-card.test.ts`：验证悬停卡片优先用项目名，否则用设计类型，都没有才写普通任务；时间用本地的年月日时分秒，无效时间不编造；右侧放不下就改到左侧或行外，不压住会话行；卡片同时画出完整标题、设备、分类和更新时间；菜单打开时卡片立刻收起，开着期间不再弹出。
 - `sidebar-rail.test.ts`：用真实 `@monkeyai/ui` 侧栏组件验证独立 rail 插槽不进入内容裁切层；手柄拖过阈值才调宽、夹在范围内、松手只保存一次且补上来的 click 不折叠；折叠态拖动先钉开；失焦取消回退；单击和轻微抖动不切换折叠，专门按钮仍可收起和展开。
 - `sidebar-archived-layout.browser.mjs`：四主题、固定侧栏和窄屏抽屉下验证归档时间按实际宽度占位、标题仅保留 8px 渐隐，悬停不缩短标题，指向时间、键盘聚焦和打开菜单时正确切换时间与三个点。
