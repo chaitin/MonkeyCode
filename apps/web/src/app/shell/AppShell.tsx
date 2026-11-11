@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖会话路由、工作区作用域、操作恢复、品牌状态、顶部设备入口、导航、工作区面板、搜索、退出与凭证配置弹窗。
- * [OUTPUT]: 所有会话共用 SessionWorkspace 的对话容器、四边停靠与工具插槽；路由页面通过同一工具插槽提供普通工具与设计内容；提供设备入口与窗口标题。
+ * [INPUT]: 依赖会话路由、工作区作用域、操作恢复、品牌状态、导航、工作区面板、搜索、退出与凭证配置弹窗。
+ * [OUTPUT]: 所有会话共用 SessionWorkspace 的对话容器、四边停靠与工具插槽；路由页面通过同一工具插槽提供普通工具与设计内容；提供窗口标题，不展示顶部设备入口。
  * [POS]: 已登录页面的组合根；标题与退出等待生命周期独立于侧栏、设置是否挂载。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -14,7 +14,6 @@ import { ConnectorSetupDialog } from '@/pages/settings/sections/ConnectorSetupDi
 import { usePrefs } from '@/shared/prefs/store'
 import { useContextPanel } from '@/features/workspace/useContextPanel'
 import { AppSidebar } from './AppSidebar'
-import { DeviceSwitcher } from './DeviceSwitcher'
 import { GlobalHotkeys } from './GlobalHotkeys'
 import { SearchDialog } from './SearchDialog'
 import { SessionWorkspace } from '@/features/workspace/SessionWorkspace'
@@ -45,7 +44,6 @@ export function AppShell() {
       onOpenChange={(open) => update({ sidebarOpen: open })}
     >
       <GlobalHotkeys />
-      <DeviceSwitcher />
       <AppSidebar onResize={(width) => update({ sidebarWidth: width })} />
       <SidebarInset className="app-viewport flex min-w-0 flex-col overflow-hidden">
         <OperationRecovery />
