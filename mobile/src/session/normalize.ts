@@ -572,6 +572,21 @@ export function normalizeSessionSummary(raw: unknown): SessionSummary | null {
     summary.pendingInteraction = pending;
   }
   if (meta.agentsRunning === true) summary.agentsRunning = true;
+  /*
+    子会话标记：由哪个父会话的哪次 Agent 调用发起。
+
+    列表页要靠它把子代理会话排掉；老运行时没有这个字段，缺失就当独立任务。
+    形状不对（缺 sessionId）时也当独立任务，不要造一个半截 parent——
+    否则会误把一条正常任务藏起来。
+  */
+  const parent = asRecord(meta.parent);
+  const parentSessionId = asString(parent?.sessionId);
+  if (parentSessionId) {
+    summary.parent = {
+      sessionId: parentSessionId,
+      toolCallId: asString(parent?.toolCallId) ?? '',
+    };
+  }
   return summary;
 }
 

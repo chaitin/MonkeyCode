@@ -321,6 +321,17 @@ describe('groupSessionsByDay 分组', () => {
     expect(groupSessionsByDay([archived], NOW)).toEqual([]);
   });
 
+  it('子会话不出现在任何分组：它属于父会话的子任务面板', () => {
+    const child = session({
+      sessionId: 'child',
+      parent: { sessionId: 'parent', toolCallId: 'call-1' },
+    });
+    const parent = session({ sessionId: 'parent' });
+    const groups = groupSessionsByDay([parent, child], NOW);
+    expect(groups.map(group => group.kind)).toEqual(['today']);
+    expect(ids(groups[0])).toEqual(['parent']);
+  });
+
   it('非法时间戳落到更早组，并排在组尾', () => {
     const items = [
       session({ sessionId: 'valid', updatedAt: local(2026, 10, 20, 9) }),
@@ -349,6 +360,20 @@ describe('groupSessions（旧的按项目分组，保留兼容）', () => {
     const groups = groupSessions(items);
     expect(groups.map(group => group.kind)).toEqual(['recent']);
     expect(groups[0].sessions.map(item => item.sessionId)).toEqual(['a']);
+  });
+
+  it('子会话同样被丢弃', () => {
+    const items = [
+      session({ sessionId: 'a' }),
+      session({
+        sessionId: 'child',
+        parent: { sessionId: 'a', toolCallId: 'call-1' },
+      }),
+    ];
+    const shown = groupSessions(items).flatMap(group =>
+      group.sessions.map(item => item.sessionId),
+    );
+    expect(shown).toEqual(['a']);
   });
 
   it('空列表返回空数组', () => {

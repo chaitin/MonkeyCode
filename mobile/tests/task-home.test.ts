@@ -54,6 +54,17 @@ it('keeps unread tasks regardless of age, excludes archived tasks and limits the
   ]);
   expect(sessions).toHaveLength(9);
 });
+it('excludes subagent sessions from recent tasks even when unread', () => {
+  const sessions = [
+    task('child', 0, { parent: { sessionId: 'parent', toolCallId: 'c1' } }),
+    task('parent', 1),
+  ];
+  expect(
+    recentHomeTasks(sessions, new Set(['child']), now).map(
+      item => item.sessionId,
+    ),
+  ).toEqual(['parent']);
+});
 it('uses the three-hour activity boundary and ignores invalid or future timestamps', () => {
   expect(
     recentHomeTasks(

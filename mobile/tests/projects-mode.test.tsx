@@ -241,6 +241,21 @@ describe('项目归属与统计（多目录）', () => {
     });
   });
 
+  it('子会话不算项目任务，也不进统计', () => {
+    // 子代理会话由父会话的 Agent 调用发起，计入项目概览会把一个任务算两次
+    const child = {
+      ...mockSessions[0],
+      sessionId: 's-1-child',
+      parent: { sessionId: 's-1', toolCallId: 'call-1' },
+    };
+    const list = sessionsOfProject(
+      [...(mockSessions as never[]), child as never],
+      project,
+    );
+    expect(list.map(item => item.sessionId)).toEqual(['s-1', 's-2']);
+    expect(projectTaskStats(list).total).toBe(2);
+  });
+
   it('目录摘要：单目录给路径，多目录给数量', () => {
     expect(projectDirectoryLabel(project)).toBe('2 个目录 · /work/api');
     expect(projectDirectoryLabel(normalizeProject(mockProjects[1]))).toBe(

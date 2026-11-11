@@ -43,6 +43,8 @@ export function recentHomeTasks(
   return sessions
     .filter(task => {
       if (task.archivedAt) return false;
+      // 子会话不是独立任务：它从父会话的子任务面板进入
+      if (task.parent) return false;
       const age = now - Date.parse(task.updatedAt);
       return (
         unread.has(task.sessionId) || (age >= 0 && age <= RECENT_TASK_WINDOW_MS)

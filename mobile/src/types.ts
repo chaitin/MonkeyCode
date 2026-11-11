@@ -78,6 +78,16 @@ export interface DeviceConnectionState {
 export type { SessionStatus } from '@monkeyai/protocol';
 import type { SessionStatus } from '@monkeyai/protocol';
 
+/**
+ * 子会话的来源：由哪个会话的哪次 Agent 调用发起。
+ * 与桌面端同一形状（packages/protocol 的 SessionParent），用于把子代理会话
+ * 从任务列表里排掉——它们属于父会话的任务面板，不是独立任务。
+ */
+export interface SessionParent {
+  sessionId: string;
+  toolCallId: string;
+}
+
 export interface SessionSummary {
   sessionId: string;
   title: string | null;
@@ -117,6 +127,14 @@ export interface SessionSummary {
   titleSource?: string;
   pinned?: boolean;
   archivedAt?: string;
+  /**
+   * 子会话：由父会话的一次 Agent 调用发起。
+   *
+   * 有值就不是独立任务——列表、分组、项目计数、首页最近任务都要跳过它，
+   * 入口在父会话的子任务面板和工具卡里。旧运行时没有这个字段，
+   * 缺失时按「独立任务」处理。
+   */
+  parent?: SessionParent;
 }
 
 /** 权限模式：session/load 与 session/new 都返回 availableModes。 */

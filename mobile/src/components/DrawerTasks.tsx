@@ -79,7 +79,8 @@ export function DrawerTasks({
     refresh,
   } = useSessions(machineId);
   const sessions = useMemo(
-    () => allSessions.filter(item => !item.archivedAt),
+    // 子会话不进列表：搜索、选择、项目分组都以这一份为准
+    () => allSessions.filter(item => !item.archivedAt && !item.parent),
     [allSessions],
   );
   const {
