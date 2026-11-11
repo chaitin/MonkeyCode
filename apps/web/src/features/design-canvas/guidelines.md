@@ -10,7 +10,7 @@
 成员清单：
 
 - `AudioNodeContent.tsx`：音频节点、波形与剪辑对话框。
-- `CanvasAssetSidebar.tsx`：画布图层与目录素材选择，节点写入交给回调。
+- `CanvasAssetSidebar.tsx`：画布图层与目录素材选择，节点写入交给回调。来源页签的选中底板滑动。
 - `CanvasGroupCard.tsx`：分组卡片展示与进入组内视图。
 - `CanvasHelpMenu.tsx`：画布帮助菜单，共用快捷键目录。
 - `CanvasNavigation.tsx`：缩放、小地图与外观设置，不切换工作台工具。
@@ -33,9 +33,9 @@
 - `MediaProjectInspectorEffects.tsx`：检查器中的效果参数编辑。
 - `MediaProjectMaskControls.tsx`：媒体工程蒙版参数编辑。
 - `MediaProjectMediaDialog.tsx`：媒体工程素材导入对话框。
-- `MediaProjectSourcePicker.tsx`：选择和导入媒体工程素材。
+- `MediaProjectSourcePicker.tsx`：选择和导入媒体工程素材。网格和列表切换的选中底板滑动。
 - `MediaProjectSpeedPanel.tsx`：播放速度与变速曲线编辑。
-- `MediaProjectTools.tsx`：媒体工程节点与独立编辑器，草稿保存和导出分离。
+- `MediaProjectTools.tsx`：媒体工程节点与独立编辑器，草稿保存和导出分离。轨道高度切换的选中底板滑动。
 - `MediaProjectTransitionBoundary.tsx`：时间轴转场边界交互。
 - `MediaProjectTransitionPanel.tsx`：转场类型与参数选择。
 - `MediaProjectVideoSubtitles.tsx`：媒体工程字幕展示。
@@ -49,7 +49,7 @@
 - `VideoColorTools.tsx`：视频调色预览与参数对话框。
 - `VideoSubtitleTimeline.tsx`：视频字幕时间轴编辑。
 - `VideoSubtitleTools.tsx`：视频字幕叠加预览与属性面板。
-- `VideoTools.tsx`：视频节点、生成参数、剪辑和水印交互。
+- `VideoTools.tsx`：视频节点、生成参数、剪辑和水印交互。生成方式、序列分段和水印分段的选中底板滑动。
 - `audio-extraction.ts`：从视频提取音频并生成文件名。
 - `audio-extraction.worker.ts`：在 Worker 中执行音频提取。
 - `browser-export-pptx.ts`：浏览器环境的幻灯片导出。

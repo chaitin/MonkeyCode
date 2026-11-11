@@ -6,6 +6,7 @@ import { designCall } from '@/services/design'
 import { MEDIA_PROJECT_IMAGE_CLIP_MS, MEDIA_PROJECT_MAX_TRACKS, type MediaProjectSource } from './media-project-sources'
 import { projectFileKind, isSvgFile, projectLocalFileMime, readProjectFileDataUrl, readProjectFileDuration } from './media-project-files'
 import { withCanvasMediaFile } from './media-project-canvas-export'
+import { SlidingTrack } from '@monkeyai/ui/components/sliding-indicator'
 import { MediaProjectIcon, MediaProjectThumbnail } from './MediaProjectVisuals'
 
 interface MediaCandidate {
@@ -167,7 +168,7 @@ export function MediaProjectMediaDialog({ sessionId, designPath, node, sources, 
         else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus() }
       }
     }}>
-      <header className="media-project-media-header"><div className="media-project-view-switch" role="group" aria-label="素材浏览方式"><button type="button" aria-label="网格视图" title="网格视图" aria-pressed={view === 'grid'} onClick={() => setView('grid')}><MediaProjectIcon name="grid" size={15} /></button><button type="button" aria-label="列表视图" title="列表视图" aria-pressed={view === 'list'} onClick={() => setView('list')}><MediaProjectIcon name="list" size={15} /></button></div><button type="button" className="media-project-media-available" aria-label="仅显示可用" aria-pressed={onlyAvailable} onClick={() => setOnlyAvailable(value => !value)}><span className="media-project-media-available-check">{onlyAvailable && <MediaProjectIcon name="check" size={12} />}</span>仅显示可用</button><button type="button" className="media-project-icon-button" aria-label="关闭添加媒体资源" onClick={close}><MediaProjectIcon name="close" size={15} /></button></header>
+      <header className="media-project-media-header"><SlidingTrack className="media-project-view-switch" role="group" aria-label="素材浏览方式"><button type="button" aria-label="网格视图" title="网格视图" aria-pressed={view === 'grid'} onClick={() => setView('grid')}><MediaProjectIcon name="grid" size={15} /></button><button type="button" aria-label="列表视图" title="列表视图" aria-pressed={view === 'list'} onClick={() => setView('list')}><MediaProjectIcon name="list" size={15} /></button></SlidingTrack><button type="button" className="media-project-media-available" aria-label="仅显示可用" aria-pressed={onlyAvailable} onClick={() => setOnlyAvailable(value => !value)}><span className="media-project-media-available-check">{onlyAvailable && <MediaProjectIcon name="check" size={12} />}</span>仅显示可用</button><button type="button" className="media-project-icon-button" aria-label="关闭添加媒体资源" onClick={close}><MediaProjectIcon name="close" size={15} /></button></header>
       <div className="media-project-media-content">{directory && <div className="media-project-media-breadcrumb"><button type="button" aria-label="返回上级文件夹" disabled={!!progress} onClick={() => openDirectory(directory.includes('/') ? directory.slice(0, directory.lastIndexOf('/')) : '')}><MediaProjectIcon name="back" size={13} /></button><span title={directory}>{directory}</span></div>}
         <div className={`media-project-media-grid is-${view}`} aria-busy={loading || !!progress}>
           <button type="button" className="media-project-media-upload" disabled={!!progress} onClick={() => upload.current?.click()}><MediaProjectIcon name="export" size={24} /><strong>本地上传</strong></button>

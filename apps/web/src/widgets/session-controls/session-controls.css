@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖全局设计变量、命名主题的 emboss 表面与阴影变量、composer 菜单基础样式、共享搜索外壳与 SessionControls 的状态属性。
- * [OUTPUT]: 提供模型入口的 32px 基础样式，高度由共享 composer 布局按卡片宽度覆盖；提供用途页签、归属列表、共享所有者列与团队倍率；工具栏只显示模型名，上下文到 80% 亮警示色小点、用满变红。弹窗 340px：列表在上独立滚动，空间不足时整窗滚动，底部设置不与列表重叠；依次提供思考深度、上下文与压缩、管理模型；只看态顶部说明原因；保存期间可用项不随禁用状态闪烁；深度选中底板以位置与宽度过渡反馈选择，尊重减少动态效果设置。
+ * [OUTPUT]: 提供模型入口的 32px 基础样式，高度由共享 composer 布局按卡片宽度覆盖；提供用途页签、归属列表、共享所有者列与团队倍率；工具栏只显示模型名，上下文到 80% 亮警示色小点、用满变红。弹窗 340px：列表在上独立滚动，空间不足时整窗滚动，底部设置不与列表重叠；依次提供思考深度、上下文与压缩、管理模型；只看态顶部说明原因；保存期间可用项不随禁用状态闪烁；深度选中底板复用共享滑板，只保留浮起外观。
  * [POS]: widgets/session-controls 的专属样式，由 SessionControls 导入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -363,17 +363,7 @@
 
 /* -- 共享选中底板：只改变绝对定位层，不参与弹窗布局。 -- */
 .composer-thinking-indicator {
-  position: absolute;
-  z-index: -1;
-  pointer-events: none;
-  left: 0;
-  top: 2px;
-  bottom: 2px;
   border-radius: 7px;
   background: var(--emboss-control, var(--background));
   box-shadow: var(--emboss-raise-sm, 0 1px 2px rgb(0 0 0 / 8%));
-  transition: transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1), width 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-@media (prefers-reduced-motion: reduce) {
-  .composer-thinking-indicator { transition: none; }
 }
