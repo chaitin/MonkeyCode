@@ -355,6 +355,14 @@ function SettingsInputRender(
   const theme = useTheme();
   const field = useContext(SettingsFieldContext);
   const InputComponent = grouped ? InputGroup.Input : Input;
+  /*
+    纵向对齐必须同时写进 style。
+    鸿蒙（RNOH）的 TextInput viewConfig 没有声明 textAlignVertical 这个原生属性，
+    只当 prop 传时会被 JS 侧按 validAttributes 过滤掉，文字退回原生默认的纵向居中；
+    而 ReactNativeStyleAttributes 里收录了它，走 style 才到得了原生。
+    Android / iOS 两条通道映射到同一个原生属性，结果一致，因此统一在这里补一份。
+  */
+  const { textAlignVertical } = props;
   const fieldRef = field?.inputRef;
   const setInputRef = useCallback(
     (node: TextInput | null) => {
@@ -389,6 +397,7 @@ function SettingsInputRender(
             ? theme.typography.input
             : theme.typography.inputSingleLine),
         },
+        textAlignVertical ? { textAlignVertical } : null,
         style,
         embedded && styles.embeddedInput,
       ])}
