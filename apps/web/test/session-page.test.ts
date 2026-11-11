@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖真实 SessionPage，替换会话、工作区、设置投影与宿主平台。
+ * [INPUT]: 依赖真实 SessionPage，替换会话、工作区、含摘要开关的设置投影与宿主平台。
  * [OUTPUT]: 验证远程设计只读恢复与未知状态读回、普通任务保留画布不查询本机设计；验证首条提交门禁仍保留进度；验证设计执行角色与画布归属独立及实际写入时每轮只展开画布一次；验证文件预览固定在右侧且不改写画布停靠偏好，验证交付预览与文件列表导航回调、文稿流程直接发送与草稿隔离、独立工程导航、输入布局及画布选区提示、叉掉选中容器只取消选中、快照、待响应状态、媒体生成失败提示与会话隔离及浏览器前后台同步；选区替身按协议类型声明并核对会话身份。
  * [POS]: 页面组合层回归入口，检查传给输入框与风格卡片的状态。
  * 删除提示接收已确认专家，任务报错结束后仍通过原专家入口提交用户选择。
@@ -23,7 +23,7 @@ const code = ts.transpileModule(source, {
 }).outputText
 
 test('conversation subscriptions keep snapshots stable while configuration loads and resets', () => {
-  const settings: { config: { models: { all: unknown[] } } | null; loading: boolean } = { config: null, loading: false }
+  const settings: { config: { models: { all: unknown[] }; display: { tool_use_summaries: boolean } } | null; loading: boolean } = { config: null, loading: false }
   const dependencies: Record<string, unknown> = {
     react: { useCallback: (callback: unknown) => callback, useEffect() {}, useLayoutEffect() {}, useMemo: (factory: () => unknown) => factory(), useRef: () => ({ current: null }), useState: () => [null, () => {}] },
     'react/jsx-runtime': require('react/jsx-runtime'),
@@ -52,7 +52,7 @@ test('conversation subscriptions keep snapshots stable while configuration loads
   render()
   settings.loading = true
   render()
-  settings.config = { models: { all: [] } }
+  settings.config = { models: { all: [] }, display: { tool_use_summaries: true } }
   render()
   settings.config = null
   settings.loading = false
@@ -98,7 +98,7 @@ test('text workflow, delivery preview and file list navigation preserve the comp
     '@/entities/account/store': { useAuth: (select: (state: unknown) => unknown) => select({ account: null }) },
     '@/features/projects/store': { useProjects: (select: (state: unknown) => unknown) => select({ projects: [] }) },
     '@/features/sessions/store': { useSessions },
-    '@/features/settings/store': { useSettings: (select: (state: unknown) => unknown) => select({ config: { models: { all: [] } } }) },
+    '@/features/settings/store': { useSettings: (select: (state: unknown) => unknown) => select({ config: { models: { all: [] }, display: { tool_use_summaries: true } } }) },
     '@/entities/design-canvas/store': { useDesignCanvas },
     '@/features/design-canvas/DesignCanvas': { DesignCanvas: Canvas },
     '@/pages/SessionTools': { SessionTools: Surface },
@@ -219,7 +219,7 @@ test('canvas media generation keeps progress on the canvas and only reports fail
       '@/entities/account/store': { useAuth: (select: (state: unknown) => unknown) => select({ account: null }) },
       '@/features/projects/store': { useProjects: (select: (state: unknown) => unknown) => select({ projects: [] }) },
       '@/features/sessions/store': { useSessions: (select: (state: unknown) => unknown) => select({ views: { [id]: { ...view, id } }, sessions: [], ready: true }) },
-      '@/features/settings/store': { useSettings: (select: (state: unknown) => unknown) => select({ config: { models: { all: [] } } }) },
+      '@/features/settings/store': { useSettings: (select: (state: unknown) => unknown) => select({ config: { models: { all: [] }, display: { tool_use_summaries: true } } }) },
       '@/entities/design-canvas/store': { useDesignCanvas: canvasStore },
       '@/features/design-canvas/DesignCanvas': { DesignCanvas: Canvas },
       '@/shared/errors': { errorMessage: (error: Error) => error.message },
@@ -375,7 +375,7 @@ test('design writes reveal the canvas once per turn without replacing panels or 
     '@/entities/account/store': { useAuth: (select: (state: any) => unknown) => select({ account: { id: accountId } }) },
     '@/features/projects/store': { useProjects: (select: (state: any) => unknown) => select({ projects: [] }) },
     '@/features/sessions/store': { useSessions: (select: (state: any) => unknown) => select({ views: { [id]: view }, sessions: [], ready: true }) },
-    '@/features/settings/store': { useSettings: (select: (state: any) => unknown) => select({ config: { models: { all: [] } } }) },
+    '@/features/settings/store': { useSettings: (select: (state: any) => unknown) => select({ config: { models: { all: [] }, display: { tool_use_summaries: true } } }) },
     '@/entities/design-canvas/store': { useDesignCanvas },
     '@/entities/design-canvas/activity': activity,
     '@/features/sessions/session-status': { isDesignExecutor, hasPendingStyleChoice: () => false },
@@ -508,7 +508,7 @@ test('approval and question prompts take priority while the send acknowledgement
     '@/entities/account/store': { useAuth: (select: (state: unknown) => unknown) => select({ account: null }) },
     '@/features/projects/store': { useProjects: (select: (state: unknown) => unknown) => select({ projects: [] }) },
     '@/features/sessions/store': { useSessions: (select: (state: unknown) => unknown) => select({ views: { s: view }, sessions: [], ready: true, send: async (...args: unknown[]) => { sent.push(args) }, setExpert: async (_id: string, id: string) => { expertChanges.push(id); Object.assign(view, { expertId: id }) }, recoverExpert: async () => { recoveries++; Object.assign(view, { expertId: '', pendingExpertSwitch: false }) } }) },
-    '@/features/settings/store': { useSettings: (select: (state: unknown) => unknown) => select({ config: { models: { all: [] } }, loading: false }) },
+    '@/features/settings/store': { useSettings: (select: (state: unknown) => unknown) => select({ config: { models: { all: [] }, display: { tool_use_summaries: true } }, loading: false }) },
     '@/features/sessions/ConversationComposer': { ConversationComposer: Composer },
     '@/widgets/capabilities/ExpertChip': { ExpertChip: Expert, ExpertDeletedNotice: DeletedNotice },
     '@/features/design-canvas/canvas-groups': {

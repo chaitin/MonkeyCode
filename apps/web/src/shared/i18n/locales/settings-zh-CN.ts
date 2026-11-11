@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 cloud-computers 的云电脑词表、device-install 的 deviceInstallZh、phone-pairing 的 phonePairingZh、experts 的专家词表；其余为静态文案。
- * [OUTPUT]: 提供 settingsZh；设备安装的目标架构选择、手机 APP 配对弹窗与设备接入、待命与合盖、账号与退出等待、技能校验与拒绝原因、更新安装策略、外观和快捷键文案。 提供目标分区已保存默认预算及未自定义状态文案。
+ * [OUTPUT]: 提供 settingsZh；设备安装的目标架构选择、手机 APP 配对弹窗与设备接入、待命与合盖、账号与退出等待、技能校验与拒绝原因、更新安装策略、外观和快捷键文案，含当前对话搜索的固定按键说明。 提供目标分区已保存默认预算及未自定义状态文案。
  * [POS]: locales 的设置文案模块，由 zh-CN.ts 合并到 settings 命名空间。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -293,6 +293,10 @@ export const settingsZh = {
       invalid: '这个按键不能用作快捷键，换一个试试。',
       needsModifier: '组合键必须带 {{modifier}}，不然会影响正常输入。',
       conflict: '这个组合已经分配给别的动作了。',
+    },
+    conversation: {
+      title: '对话搜索', open: '搜索当前对话', next: '下一处匹配', previous: '上一处匹配', close: '关闭搜索',
+      hint: '在当前对话中使用；搜索输入框聚焦时，用 Enter 和 Shift+Enter 切换匹配。',
     },
     terminal: {
       title: '终端快捷键', copy: '复制选中文字', paste: '粘贴', selectAll: '全选', clear: '清屏',

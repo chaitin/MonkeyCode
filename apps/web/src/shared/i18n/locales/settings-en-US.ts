@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 cloud-computers 的云电脑词表、device-install 的 deviceInstallEn、phone-pairing 的 phonePairingEn、experts 的专家词表；其余为静态文案。
- * [OUTPUT]: 提供 settingsEn；设备安装的目标架构选择、手机 APP 配对弹窗与设备接入、待命与合盖、账号与退出等待、技能校验与拒绝原因、更新安装策略、外观和快捷键文案。 提供目标分区已保存默认预算及未自定义状态文案。
+ * [OUTPUT]: 提供 settingsEn；设备安装的目标架构选择、手机 APP 配对弹窗与设备接入、待命与合盖、账号与退出等待、技能校验与拒绝原因、更新安装策略、外观和快捷键文案，含当前对话搜索的固定按键说明。 提供目标分区已保存默认预算及未自定义状态文案。
  * [POS]: locales 的设置文案模块，由 en-US.ts 合并到 settings 命名空间。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -293,6 +293,10 @@ export const settingsEn = {
       invalid: 'That key cannot be used as a shortcut. Try another one.',
       needsModifier: 'Shortcuts must include {{modifier}}, otherwise they would swallow normal typing.',
       conflict: 'That combination is already assigned to another action.',
+    },
+    conversation: {
+      title: 'Conversation search', open: 'Search current conversation', next: 'Next match', previous: 'Previous match', close: 'Close search',
+      hint: 'Available in the current conversation. Use Enter and Shift+Enter while the search input is focused to move between matches.',
     },
     terminal: {
       title: 'Terminal shortcuts', copy: 'Copy selected text', paste: 'Paste', selectAll: 'Select all', clear: 'Clear',

@@ -1793,8 +1793,8 @@
   text-align: left;
 }
 
-.design-canvas-create-menu > button:hover,
-.design-canvas-create-menu > button:focus-visible { background: var(--accent); }
+.design-canvas-create-menu > button:not(:disabled):hover,
+.design-canvas-create-menu > button:not(:disabled):focus-visible { background: var(--emboss-hover, var(--accent)); }
 .design-canvas-create-menu > button:disabled {
   cursor: not-allowed;
   opacity: 0.42;

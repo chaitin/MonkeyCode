@@ -1,13 +1,14 @@
 /**
  * [INPUT]: 依赖宿主能力、窗口目标、ACP、会话列表同步、持久操作、有界历史回放、会话投影、发送编排和能力服务。
- * [OUTPUT]: 创建回执先交给页面，首条消息确认前保留初始化门禁；提供连接、会话视图、输入提交、配置操作与同任务专家切换，列表摘要保留已确认专家，远程设计创建和切换在发请求前拒绝；未知切换结果只恢复身份，不重发用户输入；发送编排记录本地提交和贴底请求，媒体选择仅采用确认回执和状态投影，审批返回持久提交状态。 通过真实引擎控制目标，失败后只读校准而不自动重放。
+ * [OUTPUT]: 创建回执先交给页面，首条消息确认前保留初始化门禁；提供独立于显示区间的历史搜索读取、正文、工具及带内容的小结变更订阅与按需定位、连接、会话视图、输入提交、配置操作与同任务专家切换，列表摘要保留已确认专家，远程设计创建和切换在发请求前拒绝；未知切换结果只恢复身份，不重发用户输入；发送编排记录本地提交和贴底请求，媒体选择仅采用确认回执和状态投影，审批返回持久提交状态。 通过真实引擎控制目标，失败后只读校准而不自动重放。
  * [POS]: 未缓存会话读取前沿用摘要身份，等待与失败保留画布布局。会话功能的编排层；远程输入先记录，断线保留执行状态，界面消费确认后清理恢复记录；新建请求遵循宿主设计能力开关。
+ * 搜索菜单仅递增本会话的唤起请求，不持久化或联动工具布局。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { create } from 'zustand'
 import i18next from 'i18next'
 import { toast } from 'sonner'
-import type { SessionGoalRequest, SessionGoalResult, DraftBook, SessionCompactResult, SessionHistoryPage, SessionMessageNotification, SessionOutline, SessionStateNotification, SessionDeleteOptions, SessionsDeleteResult, SessionTaskResponse, SessionInfo, ModelThinking, NewSessionOptions, SessionQueueRequest, SessionQueueResponse, DesignTaskSelection, DesignTaskState, DesignCatalog, DesignCatalogItem, DesignCatalogRequest, DesignResourceRef } from '@monkeyai/protocol'
+import type { SessionGoalRequest, SessionGoalResult, DraftBook, SessionCompactResult, SessionHistoryPage, SessionToolSummaryNotification, SessionMessageNotification, SessionOutline, SessionStateNotification, SessionDeleteOptions, SessionsDeleteResult, SessionTaskResponse, SessionInfo, ModelThinking, NewSessionOptions, SessionQueueRequest, SessionQueueResponse, DesignTaskSelection, DesignTaskState, DesignCatalog, DesignCatalogItem, DesignCatalogRequest, DesignResourceRef } from '@monkeyai/protocol'
 import type { FileAttachment, SessionNotificationScope } from '@monkeyai/host-bridge'
 import type { SessionNotification, NewSessionResponse } from '@agentclientprotocol/sdk'
 import { connect, methods, setHandlers, type Answer } from '@/services/acp'
@@ -89,7 +90,12 @@ interface SessionsState {
   /** 跳到某一轮：从大纲条目的游标往后读一页作为新的区间；cursor 为 null 表示最新页 */
   showTurn(id: string, cursor: string | null): Promise<void>
   /** 让消息流滚到某条消息；不在已加载区间里就先按游标换区间，滚动由消息流完成后清掉目标 */
-  revealMessage(id: string, messageId: string, cursor: string | null): void
+  revealMessage(id: string, messageId: string, cursor: string | null, options?: { direction?: 'older' | 'newer'; search?: Omit<NonNullable<SessionView['searchMatch']>, 'messageId'> }): void
+  openSearch(id: string): void
+  clearSearchMatch(id: string): void
+  readSearchPage(id: string, cursor: string | null): Promise<SessionHistoryPage>
+  /** 仅通知搜索缓存补读，不把新消息加载进当前阅读区间。 */
+  watchSearch(id: string, changed: (eventSeq: number, summary?: SessionToolSummaryNotification) => void): () => void
   clearScrollTarget(id: string): void
   /** 加载整个会话的用户轮次；失败保留上一次的列表 */
   loadOutline(id: string): Promise<void>
@@ -144,6 +150,8 @@ export const MAX_INACTIVE_VIEWS = 6
 export const useSessions = create<SessionsState>((set, get) => {
   const historyBuffers = new HistoryBuffers()
   const historyLoads = new Map<string, { mode: HistoryLoad; promise: Promise<void> }>()
+  const searchWatchers = new Map<string, Set<(eventSeq: number, summary?: SessionToolSummaryNotification) => void>>()
+  const searchChanged = (id: string, eventSeq: number, summary?: SessionToolSummaryNotification) => { for (const changed of searchWatchers.get(id) ?? []) changed(eventSeq, summary) }
   // 立即发送的消息进入对话后定位过去。插入本轮的消息等待期间已固定在消息流末尾，读入时正值新一段输出，
   // 定位会解除贴底并把它顶到视口上沿，画面跳一下且不再跟随输出，所以不定位。
   const revealQueued = new Set<string>()
@@ -239,6 +247,7 @@ export const useSessions = create<SessionsState>((set, get) => {
   }
   const forgetView = (id: string) => {
     historyRefresh.forget(id)
+    searchWatchers.delete(id)
     stateReader.forget(id)
     queueReader.forget(id)
     const index = recentViews.indexOf(id)
@@ -266,6 +275,7 @@ export const useSessions = create<SessionsState>((set, get) => {
     if (!accepted) return
     notification = accepted
     const { sessionId, update, _meta } = notification
+    if (update.sessionUpdate === 'tool_call' || update.sessionUpdate === 'tool_call_update' || (update.sessionUpdate === 'agent_message_chunk' || update.sessionUpdate === 'user_message_chunk') && update.content.type === 'text') searchChanged(sessionId, typeof _meta?.eventSeq === 'number' ? _meta.eventSeq : 0)
     if (update.sessionUpdate === 'tool_call_update' && (update.status === 'completed' || update.status === 'failed')) sessionsHooks.onActivitySettled()
     if (historyLoads.get(sessionId)?.mode !== 'older') historyBuffers.get(sessionId)?.push({ type: 'update', value: notification, seq: typeof _meta?.eventSeq === 'number' ? _meta.eventSeq : 0 })
     if ((update.sessionUpdate === 'agent_message_chunk' || update.sessionUpdate === 'agent_thought_chunk') && update.content.type === 'text' && !_meta?.files && !_meta?.messageFiles) {
@@ -282,6 +292,7 @@ export const useSessions = create<SessionsState>((set, get) => {
 
   const onMessage = (notification: SessionMessageNotification) => {
     const { sessionId, message, eventSeq } = notification
+    searchChanged(sessionId, eventSeq)
     if (historyLoads.get(sessionId)?.mode !== 'older') historyBuffers.get(sessionId)?.push({ type: 'message', value: notification, seq: eventSeq })
     patchView(sessionId, view => applyMessage(view, notification))
     if (message.queueMessageId && revealQueued.delete(sessionId + ':' + message.queueMessageId) && !isSteer(message.origin)) get().revealMessage(sessionId, message.id, null)
@@ -345,6 +356,7 @@ export const useSessions = create<SessionsState>((set, get) => {
 
   const onSessionState = (notification: SessionStateNotification, replay = false) => {
     stateEvents(stateReader.notice(notification), replay)
+    if (!replay && notification.finish) searchChanged(notification.sessionId, notification.eventSeq)
     if (!replay && notification.state.readAt !== undefined) applyReadAt(notification.sessionId, notification.state.readAt)
   }
 
@@ -391,6 +403,7 @@ export const useSessions = create<SessionsState>((set, get) => {
     list.clear()
     queueReader.clear()
     historyRefresh.clear()
+    searchWatchers.clear()
     stateReader.clear()
     revealQueued.clear()
     historyBuffers.clear()
@@ -419,6 +432,7 @@ export const useSessions = create<SessionsState>((set, get) => {
     onMessage,
     onHistoryChanged: change => {
       historyRefresh.changed(change)
+      searchChanged(change.sessionId, change.eventSeq)
       if (change.messageId && change.queueMessageId && revealQueued.delete(change.sessionId + ':' + change.queueMessageId) && !change.steer) get().revealMessage(change.sessionId, change.messageId, null)
     },
     onSessionState,
@@ -428,7 +442,7 @@ export const useSessions = create<SessionsState>((set, get) => {
     onInteractionRequest: interactions.onReference,
     onRequestCancelled: interactions.onRequestCancelled,
     onToolProgress: (progress) => patchView(progress.sessionId, (v) => applyToolProgress(v, progress)),
-    onToolSummary: (summary) => patchView(summary.sessionId, (v) => applyToolSummary(v, summary)),
+    onToolSummary: (summary) => { patchView(summary.sessionId, (v) => applyToolSummary(v, summary)); searchChanged(summary.sessionId, 0, summary) },
     onDisconnect,
     onConfigChanged: () => sessionsHooks.onConfigChanged(),
     onResourcesChanged: (value) => sessionsHooks.onResourcesChanged(value),
@@ -453,14 +467,14 @@ export const useSessions = create<SessionsState>((set, get) => {
    * 读一页历史并落进 view。单个会话同一时间只有一个历史请求：滚动触发的拼接在忙时直接放弃（哨兵还会再触发），
    * 换页、刷新和回到最新等前一个结束再做。只有会替换尾部的加载需要缓冲实时事件：往前拼接时区间仍在最新，实时事件直接落进 view。
    */
-  const loadHistory = async (id: string, mode: HistoryLoad, cursor: string | null): Promise<void> => {
+  const loadHistory = async (id: string, mode: HistoryLoad, cursor: string | null, readDirection?: 'older' | 'newer', messageId?: string): Promise<void> => {
     const current = connection.epoch()
     const pending = historyLoads.get(id)
     if (pending) {
       if (mode === 'older' || mode === 'newer') return
       await pending.promise
       if (!connection.current(current) || !get().views[id]) return
-      return loadHistory(id, mode, cursor)
+      return loadHistory(id, mode, cursor, readDirection, messageId)
     }
     const loading = { mode, promise: Promise.resolve() }
     historyLoads.set(id, loading)
@@ -474,14 +488,22 @@ export const useSessions = create<SessionsState>((set, get) => {
     loading.promise = (async () => {
       try {
         const agent = await connect()
-        const direction = mode === 'older' || mode === 'newer' ? mode : mode === 'jump' ? 'newer' : undefined
+        const direction = readDirection ?? (mode === 'older' || mode === 'newer' ? mode : mode === 'jump' ? 'newer' : undefined)
         for (let attempt = 0; attempt < HISTORY_READ_ATTEMPTS; attempt++) {
-          const page = await clientSessionReads.request<SessionHistoryPage>(agent, '_monkeyai/session/messages', {
+          let page = await clientSessionReads.request<SessionHistoryPage>(agent, '_monkeyai/session/messages', {
             sessionId: id,
             limit: HISTORY_PAGE_SIZE,
             ...(cursor ? { cursor } : {}),
             ...(direction ? { direction } : {}),
           })
+          // 最新页可能因新消息而前移；选中旧结果时继续向前读，找到目标后才替换显示区间。
+          const visited = new Set<string>()
+          while (messageId && !page.messages.some(message => message.id === messageId)) {
+            if (!connection.current(current) || !get().views[id] || historyBuffers.get(id) !== buffer) return
+            if (page.olderCursor === null || visited.has(page.olderCursor)) throw new Error(i18next.t('session.search.unavailable'))
+            visited.add(page.olderCursor)
+            page = await clientSessionReads.request<SessionHistoryPage>(agent, '_monkeyai/session/messages', { sessionId: id, limit: HISTORY_PAGE_SIZE, cursor: page.olderCursor, direction: 'older' })
+          }
           if (!connection.current(current) || !get().views[id] || historyBuffers.get(id) !== buffer) return
           if (!buffer.coveredBy(page.eventSeq)) { if (attempt + 1 < HISTORY_READ_ATTEMPTS) continue; throw new Error(ErrorCode.historySyncOverflow) }
           const buffered = buffer.events()
@@ -601,6 +623,7 @@ export const useSessions = create<SessionsState>((set, get) => {
       list.clear()
       queueReader.clear()
       historyRefresh.clear()
+      searchWatchers.clear()
       stateReader.clear()
       setDraftWriter(null)
       revealQueued.clear()
@@ -655,11 +678,26 @@ export const useSessions = create<SessionsState>((set, get) => {
     },
     showLatest: (id) => loadHistory(id, 'latest', null),
     showTurn: (id, cursor) => loadHistory(id, cursor === null ? 'latest' : 'jump', cursor),
-    revealMessage: (id, messageId, cursor) => {
+    revealMessage: (id, messageId, cursor, options) => {
       const view = get().views[id]
       if (!view) return
-      patchView(id, (v) => ({ ...v, scrollTarget: { messageId, token: (v.scrollTarget?.token ?? 0) + 1 } }))
-      if (!view.messages.some((m) => m.id === messageId)) void loadHistory(id, cursor === null ? 'latest' : 'jump', cursor)
+      patchView(id, (v) => ({ ...v, searchMatch: options?.search ? { messageId, ...options.search } : undefined, scrollTarget: { messageId, token: (v.scrollTarget?.token ?? 0) + 1 } }))
+      if (!view.messages.some((m) => m.id === messageId)) void loadHistory(id, options?.search ? 'jump' : cursor === null ? 'latest' : 'jump', cursor, options?.direction, options?.search ? messageId : undefined)
+    },
+    openSearch: id => patchView(id, view => ({ ...view, searchRequest: (view.searchRequest ?? 0) + 1 })),
+    clearSearchMatch: id => patchView(id, view => view.searchMatch ? { ...view, searchMatch: undefined } : view),
+    watchSearch: (id, changed) => {
+      let watchers = searchWatchers.get(id)
+      if (!watchers) { watchers = new Set(); searchWatchers.set(id, watchers) }
+      watchers.add(changed)
+      return () => { watchers.delete(changed); if (!watchers.size && searchWatchers.get(id) === watchers) searchWatchers.delete(id) }
+    },
+    readSearchPage: async (id, cursor) => {
+      const current = connection.epoch()
+      const agent = await connect()
+      const page = await clientSessionReads.request<SessionHistoryPage>(agent, '_monkeyai/session/messages', { sessionId: id, limit: HISTORY_PAGE_SIZE, direction: 'older', ...(cursor ? { cursor } : {}) })
+      if (!connection.current(current)) throw new Error(ErrorCode.deviceTargetChanged)
+      return page
     },
     clearScrollTarget: (id) => patchView(id, (v) => (v.scrollTarget ? { ...v, scrollTarget: undefined } : v)),
     loadOutline,

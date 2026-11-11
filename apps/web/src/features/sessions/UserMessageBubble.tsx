@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖用户原文、正文节点、Markdown 偏好、共享 Collapsible 与 Button、翻译和贴底解除回调。
- * [OUTPUT]: 提供 UserMessageBubble；长消息预览保留换行和缩进，提供链接式展开入口，展开后恢复完整正文排版。
+ * [OUTPUT]: 提供 UserMessageBubble；长消息预览保留换行和缩进，提供链接式展开入口，展开后恢复完整正文排版；选择搜索结果时展开目标正文。
  * [POS]: UserMessage 的正文外壳；采用 shadcn Bubble 的 Show More 组合，附件和原文复制由调用方保留。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -15,12 +15,13 @@ import './user-message-bubble.css'
 const PREVIEW_LENGTH = 180
 const PREVIEW_LINES = 6
 
-export function UserMessageBubble({ text, markdown, onBeforeToggle, children }: { text: string; markdown: boolean; onBeforeToggle?: () => void; children: ReactNode }) {
+export function UserMessageBubble({ text, markdown, onBeforeToggle, revealKey, children }: { text: string; markdown: boolean; onBeforeToggle?: () => void; revealKey?: unknown; children: ReactNode }) {
   const { t } = useTranslation()
   const contentId = useId()
   const bubble = useRef<HTMLDivElement>(null)
   const restorePosition = useRef(false)
   const [expanded, setExpanded] = useState(false)
+  useLayoutEffect(() => { if (revealKey) setExpanded(true) }, [revealKey])
   const characters = Array.from(text)
   const isLong = characters.length > PREVIEW_LENGTH || text.split(/\r?\n/).length > PREVIEW_LINES
   // 预览保留原始换行、空行和缩进；按 Unicode 码点截断，不拆开代理对。

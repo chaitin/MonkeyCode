@@ -18,6 +18,7 @@
               "maxAttachmentsPerTerminal": 4,
               "maxInputBytes": 16384,
               "maxTerminals": 8,
+              "multiplePerSession": true,
               "profile": "xterm6-unicode15-v2",
               "runtimeInstanceId": "<runtime:1>",
               "version": 1
@@ -428,7 +429,8 @@
       "reply": 8,
       "result": {
         "archivedAt": null,
-        "pinned": true
+        "pinned": true,
+        "readAt": null
       }
     },
     {
@@ -499,7 +501,9 @@
           "status": "running",
           "title": "改个名字 🎉",
           "titleSource": "user",
-          "updatedAt": "<time>"
+          "updatedAt": "<time>",
+          "pendingInteraction": null,
+          "readAt": null
         },
         "taskSummary": {
           "agentsRunning": false,
@@ -524,7 +528,9 @@
           "status": "running",
           "title": "改个名字 🎉",
           "titleSource": "user",
-          "updatedAt": "<time>"
+          "updatedAt": "<time>",
+          "pendingInteraction": null,
+          "readAt": null
         },
         "taskSummary": {
           "agentsRunning": false,
@@ -547,6 +553,35 @@
           "expertId": "",
           "pinned": true,
           "projectId": "",
+          "status": "idle",
+          "title": "改个名字 🎉",
+          "titleSource": "user",
+          "updatedAt": "<time>",
+          "pendingInteraction": null,
+          "readAt": null
+        },
+        "taskSummary": {
+          "agentsRunning": false,
+          "settled": false
+        }
+      }
+    },
+    {
+      "recv": "_monkeyai/session/state",
+      "params": {
+        "sessionId": "<id:1>",
+        "eventSeq": 30,
+        "finish": false,
+        "state": {
+          "archivedAt": null,
+          "configurationRevision": 1,
+          "createdAt": "<time>",
+          "cwd": "<root>/workspace",
+          "expertId": "",
+          "pendingInteraction": null,
+          "pinned": true,
+          "projectId": "",
+          "readAt": null,
           "status": "idle",
           "title": "改个名字 🎉",
           "titleSource": "user",

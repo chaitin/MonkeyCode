@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 已闭合纯路径代码块、候选行和 Markdown 文件验证通道。
- * [OUTPUT]: 验证成功后显示紧凑入口，刷新期间保持布局并暂停打开；验证失败保留原代码块，复制实际目标。
+ * [OUTPUT]: 验证成功后显示与后台搜索一致的紧凑入口，刷新期间保持布局并暂停打开；验证失败保留原代码块，复制实际目标。
  * [POS]: 代码块中的路径列表呈现；普通程序代码继续使用原高亮组件。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -11,8 +11,8 @@ import { Alert02Icon, Copy01Icon, File01Icon, Folder01Icon, Tick02Icon } from '@
 import { Button } from '@monkeyai/ui/components/button'
 import type { WorkspaceReference } from '@monkeyai/protocol'
 import { workspaceAbsolutePath } from '@/shared/workspace-path'
-import { FileReference, MarkdownFileContext, resolveCandidate, type MarkdownFiles } from './MarkdownFile'
-import type { FileCandidate, fileBlockCandidates } from './file-reference'
+import { FileReference, MarkdownFileContext, type MarkdownFiles } from './MarkdownFile'
+import { fileReferenceLabel, resolveCandidate, type FileCandidate, type fileBlockCandidates } from './file-reference'
 
 type Resolved = Extract<WorkspaceReference, { status: 'resolved' }>
 
@@ -33,15 +33,13 @@ function FileRow({ candidate, reference, verified }: { candidate: FileCandidate;
     catch { setState('failed') }
   }
   const label = t(`files.reference.${state === 'idle' ? 'copy' : state === 'copied' ? 'copied' : 'copyFailed'}`)
-  const location = candidate.position ? `:${candidate.position.line}${candidate.position.column ? `:${candidate.position.column}` : ''}` : ''
   return <div className="markdown-file-row" role="listitem">
     <FileReference candidate={candidate} initialResult={verified ? reference : undefined} onResolved={setTarget}>{value => {
       const resolved = value?.status === 'resolved' ? value : reference
-      const workspace = resolved.path === '.'
       const directory = resolved.kind === 'directory'
       return <>
         <HugeiconsIcon icon={directory ? Folder01Icon : File01Icon} size={16} aria-hidden="true" />
-        <span className="markdown-file-name">{workspace ? t('files.reference.workspace') : resolved.path + location}</span>
+        <span className="markdown-file-name">{fileReferenceLabel(candidate, resolved.path, t('files.reference.workspace'))}</span>
       </>
     }}</FileReference>
     <Button type="button" variant="ghost" size="icon-xs" className="markdown-file-copy" aria-label={label} title={label} onClick={() => void copy()}>

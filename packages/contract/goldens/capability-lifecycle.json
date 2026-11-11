@@ -258,7 +258,11 @@
         },
         "cwd": "<root>/workspace",
         "model": "model",
-        "supportsImages": false
+        "supportsImages": false,
+        "branch": null,
+        "git": false,
+        "isDefaultWorkspace": false,
+        "projectId": ""
       }
     },
     {
@@ -355,6 +359,7 @@
               "maxAttachmentsPerTerminal": 4,
               "maxInputBytes": 16384,
               "maxTerminals": 8,
+              "multiplePerSession": true,
               "profile": "xterm6-unicode15-v2",
               "runtimeInstanceId": "<runtime:1>",
               "version": 1

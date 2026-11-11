@@ -1,11 +1,24 @@
 /**
  * [INPUT]: Markdown 链接、行内代码、纯路径代码块及会话已记录的文件路径。
- * [OUTPUT]: 文件候选与独立行列位置；排除 PATH 列表、星号/问号模式和变量前缀，歧义文件名的存在性由 runtime 决定。
+ * [OUTPUT]: 文件候选、独立行列位置、共享验证回退和显示名称；歧义文件名的存在性由 runtime 决定。
  * [POS]: Markdown 文件引用纯函数；显式链接目标优先于显示名称。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import type { WorkspaceReference } from '@monkeyai/protocol'
+
 export interface FilePosition { line: number; column?: number }
 export interface FileCandidate { path: string; position?: FilePosition; fallbackPath?: string }
+export async function resolveCandidate(files: { resolve(path: string, refresh?: boolean): Promise<WorkspaceReference> }, candidate: FileCandidate, refresh?: boolean) {
+  const result = await files.resolve(candidate.path, refresh)
+  return result.status === 'missing' && candidate.fallbackPath ? files.resolve(candidate.fallbackPath, refresh) : result
+}
+
+export function fileReferenceLabel(candidate: FileCandidate, path: string, workspace: string): string {
+  if (path === '.') return workspace
+  const position = candidate.position
+  return path + (position ? `:${position.line}${position.column ? `:${position.column}` : ''}` : '')
+}
+
 const SCHEME = /^[a-z][a-z\d+.-]*:/i
 const WINDOWS = /^[a-z]:[\\/]/i
 const utf8 = new TextEncoder()

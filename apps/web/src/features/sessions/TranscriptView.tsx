@@ -1,11 +1,11 @@
 /**
- * [INPUT]: 依赖会话投影、分页状态、共享滚动活动监听、活动行可见条件、交互卡片、连接与会话模式、文件和浏览器打开回调与本机 Markdown 展示偏好。
- * [OUTPUT]: 导出复用的本机用户气泡供创建页显示；展示消息、本地提交与上传进度、交互和运行提示；首条上传与提交占位保留日期分隔，避免创建交接时气泡跳动；按任务停止时间展示用户手动停止分隔提示；消费消息定位或主动发送的贴底请求，手动展开详情时退出贴底，结束时间随文档流自然移动；正文滚动条空闲 600ms 后隐藏；用户气泡按偏好排版标题、加粗和代码，长正文交给 UserMessageBubble 折叠；文件引用边框跟随气泡字色；保留历史和状态读取重试入口。
+ * [INPUT]: 依赖会话投影、分页状态、共享滚动活动监听、活动行可见条件、交互卡片、连接与会话模式、文件和浏览器打开回调、页面传入的摘要开关与本机 Markdown 展示偏好。
+ * [OUTPUT]: 导出复用的本机用户气泡供创建页显示；展示消息、本地提交与上传进度、交互和运行提示；首条上传与提交占位保留日期分隔，避免创建交接时气泡跳动；按任务停止时间展示用户手动停止分隔提示；提供正文与工具后台历史搜索、选择结果后的目标工具展开、避开搜索浮层的按需定位与可随异步正文更新并跨独立节点树的多段文字高亮；消费消息定位或主动发送的贴底请求，手动展开详情时退出贴底，结束时间随文档流自然移动；正文滚动条空闲 600ms 后隐藏；用户气泡按偏好排版标题、加粗和代码，长正文交给 UserMessageBubble 折叠；文件引用边框跟随气泡字色；保留历史和状态读取重试入口。
  * [POS]: 会话转录视图；压缩记录使用无气泡和页脚的信息行，审批不等待无关配置，仅断线禁用；正文可选择复制，操作与元信息禁选；每行独立订阅消息，正文保留文件验证与打开入口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useDesignMedia } from './design-resource-media'
-import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { observeScrollActivity } from '@/shared/scroll-activity'
 import { useTranslation } from 'react-i18next'
 import { useShallow } from 'zustand/react/shallow'
@@ -23,9 +23,13 @@ import type { FileOpenMode } from '@/entities/session-file/ChangedFileList'
 import { friendlyError } from '@/shared/errors'
 import { formatBytes } from '@/shared/bytes'
 import type { OpenWorkspaceFile } from '@/shared/workspace-reference'
+import { ToolSearchContext } from '@/entities/tool-call/ToolSearchContext'
 import { useServerLabels } from '@/entities/tool-call/server-labels'
 import { useSessions, type SessionView, type ViewMessage, type ViewToolCall } from './store'
 import { AssistantMessage } from './AssistantMessage'
+import { useMessageFiles } from './useMessageFiles'
+import { ConversationSearch } from './ConversationSearch'
+import { searchRanges, watchSearchText } from './conversation-search'
 import { PermissionCard, QuestionCard, type QuestionCardProps, type QuestionDetailsRenderer } from './InteractionCards'
 import { ContinuationNotice } from './ContinuationNotice'
 import { taskStopNotices } from './task-stop-notices'
@@ -80,21 +84,26 @@ export type { OpenWorkspaceFile } from '@/shared/workspace-reference'
 
 type QuestionCardRenderer = (props: QuestionCardProps) => ReactNode
 
-export function TranscriptView({ view, onOpenFile, onOpenWorkspaceFile, onOpenBrowser, onReuseMessage, questionShownElsewhere = false, renderQuestionDetails, renderQuestionCard }: { renderQuestionDetails?: QuestionDetailsRenderer; renderQuestionCard?: QuestionCardRenderer; view: SessionView; onOpenFile: (file: SessionFileChange, mode: FileOpenMode) => void; onOpenWorkspaceFile?: OpenWorkspaceFile; onOpenBrowser?: (url: string) => void; onReuseMessage?: ReuseMessage; /** 页面正以别的形式（设计会话的风格卡片）显示这个提问，这里就不再出问题卡 */ questionShownElsewhere?: boolean }) {
+export function TranscriptView({ view, onOpenFile, onOpenWorkspaceFile, onOpenBrowser, onReuseMessage, summariesEnabled = true, questionShownElsewhere = false, renderQuestionDetails, renderQuestionCard }: { renderQuestionDetails?: QuestionDetailsRenderer; renderQuestionCard?: QuestionCardRenderer; summariesEnabled?: boolean; view: SessionView; onOpenFile: (file: SessionFileChange, mode: FileOpenMode) => void; onOpenWorkspaceFile?: OpenWorkspaceFile; onOpenBrowser?: (url: string) => void; onReuseMessage?: ReuseMessage; /** 页面正以别的形式（设计会话的风格卡片）显示这个提问，这里就不再出问题卡 */ questionShownElsewhere?: boolean }) {
   // 按会话重挂滚动容器：库里 initial 只对容器第一次长高生效，复用容器会让之后每次打开都走 resize 的弹簧动画，从顶部滑到底。
   // 历史内容挂载后不应再变高（代码块高亮前后同高），只有流式输出才持续增长：流式用 smooth 滑着跟，其它情况 instant，
   // 这样挂载后若还有什么在长高会直接以跳动暴露出来，而不是被动画盖住。
   const streaming = view.newerCursor === null && view.status === 'running'
+  const files = useMessageFiles(view.id, view.cwd, view.files, view.status === 'running', onOpenWorkspaceFile)
+  const toolSelection = useMemo(() => view.searchMatch?.tool ? { target: view.searchMatch.tool, query: view.searchMatch.query, start: view.searchMatch.start, end: view.searchMatch.end } : undefined, [view.searchMatch])
   return (
-    <StickToBottom key={view.id} className="relative min-h-0 flex-1" resize={streaming ? 'smooth' : 'instant'} initial="instant">
-      <TranscriptContent view={view} onOpenFile={onOpenFile} onOpenWorkspaceFile={onOpenWorkspaceFile} onOpenBrowser={onOpenBrowser} onReuseMessage={onReuseMessage} questionShownElsewhere={questionShownElsewhere} renderQuestionDetails={renderQuestionDetails} renderQuestionCard={renderQuestionCard} />
+    <StickToBottom key={view.id} className="conversation-transcript relative min-h-0 flex-1" resize={streaming ? 'smooth' : 'instant'} initial="instant">
+      <ToolSearchContext.Provider value={toolSelection}>
+      <TranscriptContent view={view} summariesEnabled={summariesEnabled} onOpenFile={onOpenFile} onOpenWorkspaceFile={onOpenWorkspaceFile} onOpenBrowser={onOpenBrowser} onReuseMessage={onReuseMessage} questionShownElsewhere={questionShownElsewhere} renderQuestionDetails={renderQuestionDetails} renderQuestionCard={renderQuestionCard} />
+      <ConversationSearch sessionId={view.id} files={files} streamingId={streaming ? view.messages.at(-1)?.id : undefined} />
       <LatestPill view={view} />
       <MarkReadOnEnd view={view} />
+      </ToolSearchContext.Provider>
     </StickToBottom>
   )
 }
 
-function TranscriptContent({ view, onOpenFile, onOpenWorkspaceFile, onOpenBrowser, onReuseMessage, questionShownElsewhere, renderQuestionDetails, renderQuestionCard }: { renderQuestionDetails?: QuestionDetailsRenderer; renderQuestionCard?: QuestionCardRenderer; view: SessionView; onOpenFile: (file: SessionFileChange, mode: FileOpenMode) => void; onOpenWorkspaceFile?: OpenWorkspaceFile; onOpenBrowser?: (url: string) => void; onReuseMessage?: ReuseMessage; questionShownElsewhere: boolean }) {
+function TranscriptContent({ view, onOpenFile, onOpenWorkspaceFile, onOpenBrowser, onReuseMessage, summariesEnabled = true, questionShownElsewhere, renderQuestionDetails, renderQuestionCard }: { renderQuestionDetails?: QuestionDetailsRenderer; renderQuestionCard?: QuestionCardRenderer; summariesEnabled?: boolean; view: SessionView; onOpenFile: (file: SessionFileChange, mode: FileOpenMode) => void; onOpenWorkspaceFile?: OpenWorkspaceFile; onOpenBrowser?: (url: string) => void; onReuseMessage?: ReuseMessage; questionShownElsewhere: boolean }) {
   const { t } = useTranslation()
   const { scrollRef, escapedFromLock, stopScroll, scrollToBottom } = useStickToBottomContext()
   useEffect(() => { if (scrollRef.current) return observeScrollActivity(scrollRef.current) }, [scrollRef])
@@ -198,12 +207,24 @@ function TranscriptContent({ view, onOpenFile, onOpenWorkspaceFile, onOpenBrowse
   // 换区间后内容可能变短，浏览器把滚动位置夹到新的底部，贴底库会在下一帧的 ResizeObserver 回调里判定"在底部"重新上锁；
   // 解锁和滚动推迟两帧，等它处理完这次尺寸变化再做，否则后面每拼一页都会被拉回底部。
   // 目标要等滚完再清：清掉会触发重渲染并执行这个 effect 的清理，把还没跑的那两帧一起取消掉。
+  const searchCleanup = useRef<(() => void) | undefined>(undefined)
+  useEffect(() => () => {
+    searchCleanup.current?.()
+    searchCleanup.current = undefined
+  }, [view.searchMatch])
   const target = view.scrollTarget
   useEffect(() => {
     const scroller = scrollRef.current
     if (!target || !scroller || view.loading) return
     const reduceMotion = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
     const messageId = target.messageId
+    const jumpTop = (bounds: DOMRect) => {
+      const viewport = scroller.getBoundingClientRect()
+      const panel = view.searchMatch?.messageId === messageId ? scroller.closest('.conversation-transcript')?.querySelector('.conversation-search')?.getBoundingClientRect() : undefined
+      const overlaps = panel && bounds.right > panel.left && bounds.left < panel.right
+      const offset = overlaps ? Math.max(JUMP_OFFSET_PX, panel.bottom - viewport.top + 12) : JUMP_OFFSET_PX
+      return scroller.scrollTop + bounds.top - viewport.top - offset
+    }
     if (messageId === null) {
       void scrollToBottom(reduceMotion ? 'instant' : 'smooth')
       clearScrollTarget(view.id)
@@ -218,14 +239,52 @@ function TranscriptContent({ view, onOpenFile, onOpenWorkspaceFile, onOpenBrowse
         const row = rowOf(scroller, messageId)
         if (row) {
           stopScroll()
-          const top = scroller.scrollTop + row.getBoundingClientRect().top - scroller.getBoundingClientRect().top - JUMP_OFFSET_PX
+          let bounds = row.getBoundingClientRect()
+          const match = view.searchMatch
+          if (match?.messageId === messageId) {
+            searchCleanup.current?.()
+            row.setAttribute('data-search-match', '')
+            let highlight: Highlight | undefined
+            let located = false
+            const updateHighlight = (deferred = false) => {
+              const ranges = searchRanges(row, match)
+              if (!ranges.length) {
+                if (highlight && CSS.highlights.get('conversation-search') === highlight) CSS.highlights.delete('conversation-search')
+                highlight = undefined
+                return
+              }
+              // 自定义高亮不拆写正文节点；异步代码高亮和流式重建节点后重新映射。
+              if (typeof CSS !== 'undefined' && CSS.highlights && typeof Highlight === 'function') {
+                highlight = new Highlight(...ranges)
+                CSS.highlights.set('conversation-search', highlight)
+              }
+              const range = ranges[0]!
+              if (typeof range.getBoundingClientRect === 'function' && !located) {
+                bounds = range.getBoundingClientRect()
+                if (deferred) {
+                  stopScroll()
+                  const top = jumpTop(bounds)
+                  scroller.scrollTo({ top: Math.max(0, top), behavior: reduceMotion ? 'auto' : 'smooth' })
+                }
+                located = true
+              }
+            }
+            updateHighlight()
+            const unwatch = watchSearchText(row, () => updateHighlight(true))
+            searchCleanup.current = () => {
+              unwatch()
+              row.removeAttribute('data-search-match')
+              if (highlight && CSS.highlights.get('conversation-search') === highlight) CSS.highlights.delete('conversation-search')
+            }
+          }
+          const top = jumpTop(bounds)
           scroller.scrollTo({ top: Math.max(0, top), behavior: reduceMotion ? 'auto' : 'smooth' })
         }
         clearScrollTarget(view.id)
       })
     })
     return () => cancelAnimationFrame(frame)
-  }, [target, view.loading, view.id, scrollRef, stopScroll, scrollToBottom, clearScrollTarget])
+  }, [target, view.loading, view.id, view.searchMatch, scrollRef, stopScroll, scrollToBottom, clearScrollTarget])
   useEffect(() => {
     const scroller = scrollRef.current
     if (!scroller || typeof IntersectionObserver !== 'function') return
@@ -281,6 +340,7 @@ function TranscriptContent({ view, onOpenFile, onOpenWorkspaceFile, onOpenBrowse
             onOpenWorkspaceFile={onOpenWorkspaceFile}
             onOpenBrowser={onOpenBrowser}
             inlineGeneratedImages={!view.design}
+            summariesEnabled={summariesEnabled}
             onReuseMessage={onReuseMessage}
             onBeforeToggle={stopScroll}
           />
@@ -480,6 +540,7 @@ interface MessageRowProps {
   onOpenBrowser?: (url: string) => void
   /** 设计任务的图只出现在画布，不在对话里再贴一张。 */
   inlineGeneratedImages?: boolean
+  summariesEnabled?: boolean
   /** 稳定引用：行是 memo 的，每次渲染换一个函数会让所有行重画 */
   onReuseMessage?: ReuseMessage
   onBeforeToggle?: () => void
@@ -510,6 +571,7 @@ function TemplateChipPreview({ previewUrl }: { previewUrl?: string }) {
 export function UserMessage({ sessionId, id, parts, template, pending, local, onOpenWorkspaceFile, onBeforeToggle, children }: { sessionId: string; id: string; parts: ViewMessage['parts']; template?: { name: string; previewUrl?: string }; pending?: boolean; local?: boolean; onOpenWorkspaceFile?: OpenWorkspaceFile; onBeforeToggle?: () => void; children: ReactNode }) {
   const { t } = useTranslation()
   const renderMarkdown = usePrefs(s => s.renderUserMarkdown)
+  const searchMatch = useSessions(state => { const match = state.views[sessionId]?.searchMatch; return match?.messageId === id ? match : undefined })
   const visible = visibleUserParts(parts)
   const preference = visible.flatMap(part => part.type === 'text' ? [splitDesignPreference(part.text).preference] : []).filter(Boolean).join('\n')
   const preferenceTags = preference ? splitDesignPreferenceTags(preference) : []
@@ -554,7 +616,7 @@ export function UserMessage({ sessionId, id, parts, template, pending, local, on
         ))}
       </div>}
     </div>}
-    {text.length > 0 && <UserMessageBubble key={`${sessionId}:${id}`} text={text.join('\n\n')} markdown={renderMarkdown} onBeforeToggle={onBeforeToggle}>
+    {text.length > 0 && <UserMessageBubble key={`${sessionId}:${id}`} text={text.join('\n\n')} markdown={renderMarkdown} onBeforeToggle={onBeforeToggle} revealKey={searchMatch}>
       {text.map((body, index) => renderMarkdown
         ? <UserMarkdownBody key={index} text={body} onOpen={onOpenWorkspaceFile} />
         : <span key={index}><MentionText text={body} onOpen={onOpenWorkspaceFile} /></span>)}
@@ -637,7 +699,7 @@ function PendingSteers({ view, onOpenWorkspaceFile }: { view: SessionView; onOpe
   </UserMessage>)
 }
 
-const MessageRow = memo(function MessageRow({ sessionId, index, messageId, template, previousAt, continued, streaming, submitting, running, cwd, onOpenFile, onOpenWorkspaceFile, onOpenBrowser, inlineGeneratedImages, onReuseMessage, onBeforeToggle }: MessageRowProps) {
+const MessageRow = memo(function MessageRow({ sessionId, index, messageId, template, previousAt, continued, streaming, submitting, running, cwd, onOpenFile, onOpenWorkspaceFile, onOpenBrowser, inlineGeneratedImages, summariesEnabled, onReuseMessage, onBeforeToggle }: MessageRowProps) {
   const { t } = useTranslation()
   // 按位置取消息并核对 id：分页替换整页时位置会变，但那时行本身也会被重建
   const message = useSessions((s) => {
@@ -675,7 +737,7 @@ const MessageRow = memo(function MessageRow({ sessionId, index, messageId, templ
           {message.origin?.type === 'notification' && <ContinuationNotice tasks={message.origin.tasks} />}
           <div className="flex min-w-0 flex-col gap-2">
             <AssistantMessageBoundary messageId={message.id} parts={message.parts} streaming={streaming}>
-              <AssistantMessage sessionId={sessionId} parts={message.parts} toolCalls={toolCalls} streaming={streaming} running={running} cwd={cwd} files={sessionFiles?.length ? sessionFiles : message.files} onOpenWorkspaceFile={onOpenWorkspaceFile} onOpenBrowser={onOpenBrowser} inlineGeneratedImages={inlineGeneratedImages} />
+              <AssistantMessage sessionId={sessionId} parts={message.parts} toolCalls={toolCalls} streaming={streaming} running={running} cwd={cwd} files={sessionFiles?.length ? sessionFiles : message.files} onOpenWorkspaceFile={onOpenWorkspaceFile} onOpenBrowser={onOpenBrowser} inlineGeneratedImages={inlineGeneratedImages} summariesEnabled={summariesEnabled} />
               {!streaming && message.files?.length ? <ReplyFiles files={message.files} cwd={cwd} onOpenFile={onOpenFile} /> : null}
             </AssistantMessageBoundary>
           </div>

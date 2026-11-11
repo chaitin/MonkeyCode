@@ -1765,5 +1765,19 @@
         "reason": "missing_default_token_budget"
       }
     }
+  },
+  "_monkeyai/session/subscribe": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "missing_sessionId"
+      }
+    }
   }
 }

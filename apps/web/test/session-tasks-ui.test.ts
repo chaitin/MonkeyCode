@@ -97,7 +97,7 @@ test('a resumed background agent is visible in the composer even when an old pla
     '@monkeyai/ui/components/spinner': { Spinner: () => createElement('span', { className: 'spinner' }) },
     '@/shared/layout/PageHeader': { PageHeader: () => null },
     '@/features/sessions/store': { useSessions: Object.assign((select: (state: typeof sessions) => unknown) => select(sessions), { getState: () => sessions }) },
-    '@/features/settings/store': { useSettings: (select: (state: unknown) => unknown) => select({ config: { models: { all: [] } }, load: async () => {} }) },
+    '@/features/settings/store': { useSettings: (select: (state: unknown) => unknown) => select({ config: { models: { all: [] }, display: { tool_use_summaries: true } }, load: async () => {} }) },
     '@/features/projects/store': { useProjects: (select: (state: unknown) => unknown) => select({ projects: [] }) },
     '@/entities/account/store': { useAuth: (select: (state: unknown) => unknown) => select({ account: { id: 'account' } }) },
     '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show() {} }) },

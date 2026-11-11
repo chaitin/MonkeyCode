@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 真实会话页、设计资源选择器和可控的会话与画布边界。
+ * [INPUT]: 真实会话页、设计资源选择器、含摘要开关的设置投影和可控的会话与画布边界。
  * [OUTPUT]: 验证未定类型及所有设计类型的选择、清除和发送一致；切出后不附加或写回偏好，重开后恢复选择；旧设计会话沿用身份回退规则。
  * [POS]: 会话页设计配置入口的交互回归，不连接运行时。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -53,7 +53,7 @@ for (const [language, locale] of [['zh-CN', zh], ['en-US', en]] as const) test(`
     '@/services/host': { host: { kind: 'electron', browser: {} }, windowTarget: () => undefined },
     '@/features/sessions/store': { useSessions: Object.assign((select: (state: typeof sessions) => unknown) => select(sessions), { getState: () => sessions }) },
     '@/entities/design-canvas/store': { useDesignCanvas: useCanvas },
-    '@/features/settings/store': { useSettings: (select: (state: any) => unknown) => select({ config: { models: { all: [] } }, load: async () => {} }) },
+    '@/features/settings/store': { useSettings: (select: (state: any) => unknown) => select({ config: { models: { all: [] }, display: { tool_use_summaries: true } }, load: async () => {} }) },
     '@/features/projects/store': { useProjects: (select: (state: any) => unknown) => select({ projects: [] }) },
     '@/entities/account/store': { useAuth: (select: (state: any) => unknown) => select({ account: { id: 'account' } }) },
     '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show() {} }) },

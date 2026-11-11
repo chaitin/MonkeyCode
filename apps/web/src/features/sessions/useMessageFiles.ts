@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 消息所属会话、跨轮次的文件记录与页面注入的打开入口。
- * [OUTPUT]: 复用现有连接的文件验证适配器与去重的工作区相对路径；重连和一轮结束刷新验证，打开保留来源会话。
+ * [OUTPUT]: 正文与搜索共用稳定的现有连接文件验证适配器与去重的工作区相对路径；重连和一轮结束刷新验证，打开保留来源会话。
  * [POS]: 会话正文与 ACP 文件元数据的接线，不直接依赖工作区 feature。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -26,5 +26,5 @@ export function useMessageFiles(sessionId: string | undefined, cwd: string, know
       return clientFileReferences.resolveCurrent(sessionId, path, refresh)
     },
     open: (file, position) => open(file.path, { fileRef: file.fileRef, kind: file.kind, origin: { sessionId, cwd }, position, ...(position && file.kind === 'file' ? { mode: 'content' } : {}) }),
-  } : undefined, [sessionId, cwd, knownFiles, running, open, connection])
+  } : undefined, [sessionId, cwd, knownFiles, open, connection])
 }

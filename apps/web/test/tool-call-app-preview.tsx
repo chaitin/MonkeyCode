@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 真实会话、工具详情、目录组件与生产样式，隔离的运行时与示例数据。
+ * [INPUT]: 真实会话、工具详情、目录组件与生产样式，隔离的运行时、示例数据与页面注入的摘要开关。
  * [OUTPUT]: 实际组件的批次小结、单行操作对象、多步骤直出与流式更新、技术详情及视频交互预览。
  * [POS]: 本地验收入口；不登录账号，不调用模型或执行命令。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -29,6 +29,7 @@ window.monkeyai = { ...createBrowserHost(), kind: ['video', 'file-video'].includ
 const { initI18n } = await import('../src/shared/i18n')
 await initI18n(params.get('lang') === 'en' ? 'en-US' : 'zh-CN')
 const { AssistantMessage } = await import('../src/features/sessions/AssistantMessage')
+const { useSettings } = await import('../src/features/settings/store')
 const { ToolDetails } = await import('../src/entities/tool-call/ToolDetails')
 const { ToolCatalogItem } = await import('../src/entities/tool-call/ToolCatalogItem')
 const { ServerLabelsContext } = await import('../src/entities/tool-call/server-labels')
@@ -65,6 +66,7 @@ const labels = new Map([['directory', '企业通讯录'], ['zhiyong', '致用']]
 const videoCalls = [makeCall('video', 'mcp__monkeyai-media__media_generate_video', { prompt: '本地播放器样本' }, JSON.stringify({ source_path: '.monkeyai/media/generated/preview.webm', mime_type: 'video/webm', ...videoMetadata, duration_ms: 4000 }))]
 
 function Preview() {
+  const summariesEnabled = useSettings(state => state.config?.display.tool_use_summaries ?? true)
   const [scene, setScene] = useState(params.get('scene') ?? 'workflow')
   const [dark, setDark] = useState(params.get('theme') === 'dark')
   const [videoRevision, setVideoRevision] = useState(0)
@@ -100,7 +102,7 @@ function Preview() {
       </nav>
       {scene === 'file-video' ? <VideoFileScene /> : scene === 'catalog' ? <section className="divide-y" aria-label="致用工具列表">{toolNames.map(name => <ToolCatalogItem key={name} name={name} description={'Release.Release_ALL.Release_ALL/' + name.slice(name.lastIndexOf('__') + 2)} />)}</section>
         : scene === 'approval' ? <ToolDetails approval call={makeCall('approval', 'Bash', { command: 'pnpm install\npnpm build', description: '安装依赖并构建项目。', run_in_background: true, timeout: 120000 }, undefined, 'pending')} cwd="/preview" />
-        : <AssistantMessage key={scene} sessionId={scene === 'video' ? 'preview-video' : undefined} parts={calls.map(call => ({ type: 'tool_call', toolCallId: call.id }))} toolCalls={Object.fromEntries(calls.map(call => [call.id, call]))} streaming={scene !== 'video' && !(scene === 'batches' && batchFinished)} running={scene !== 'video' && !(scene === 'batches' && batchFinished)} cwd="/preview" />}
+        : <AssistantMessage summariesEnabled={summariesEnabled} key={scene} sessionId={scene === 'video' ? 'preview-video' : undefined} parts={calls.map(call => ({ type: 'tool_call', toolCallId: call.id }))} toolCalls={Object.fromEntries(calls.map(call => [call.id, call]))} streaming={scene !== 'video' && !(scene === 'batches' && batchFinished)} running={scene !== 'video' && !(scene === 'batches' && batchFinished)} cwd="/preview" />}
     </main>
   </ServerLabelsContext>
 }

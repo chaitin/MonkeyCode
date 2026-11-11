@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖品牌实体、侧栏品牌组件、可控宿主与 DOM 替身。
- * [OUTPUT]: 验证服务器隔离、请求合并、防抖、失败重试、网络恢复及侧栏团队名展示与空值隐藏。
+ * [OUTPUT]: 验证服务器隔离、请求合并、防抖、失败重试、网络恢复及侧栏 32px 品牌标识、团队名展示与空值隐藏。
  * [POS]: 桌面品牌前端回归；用迟到响应覆盖切换账号的竞态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -64,7 +64,7 @@ test('侧栏显示当前团队，图标与双行文字使用一致高度', async
   await React.act(async () => f.requests[0]!.resolve(brandA))
   assert.ok(f.header().textContent?.includes('百智办公'))
   assert.ok(f.header().textContent?.includes('长亭科技'))
-  assert.match(f.header().querySelector('img')!.className, /size-9/)
+  assert.match(f.header().querySelector('img')!.className, /size-8/)
   const lines = f.header().querySelectorAll('header > span > span')
   assert.match(lines[0]!.className, /leading-5/)
   assert.match(lines[1]!.className, /leading-4/)

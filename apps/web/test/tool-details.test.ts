@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 真实工具详情、翻译、输出转换与隔离复制环境。
+ * [INPUT]: 真实工具详情、搜索上下文、翻译、输出转换与隔离复制环境。
  * [OUTPUT]: 验证 recordOnly 仅展示原始完整调用记录、保留复制和全文补读入口，其余普通结果和错误仅出现在默认收起的技术详情内，更新保留选择；内部结果保留结构化展示、复制与手动折叠，审批输入直接可见；单操作可由外层步骤直接展开正文，批次仍保留唯一技术详情入口，ExecuteCode 不单列结果或异常但原始记录完整保留，浏览器操作记录保留通用结果样式。
  * [POS]: 工具详情组件回归，不执行真实工具。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -30,6 +30,7 @@ function load(url: URL, dependencies: Record<string, unknown> = {}, navigator?: 
   new Function('require', 'exports', 'module', 'navigator', code)((name: string) => {
     if (name in dependencies) return dependencies[name]
     if (name.endsWith('.css')) return {}
+    if (name === './ToolSearchContext' || name === './tool-search') return load(new URL(name + '.ts', url), dependencies, navigator)
     if (name === './ToolName' || name === './ToolCopyButton' || name === './disclosure-motion') return load(new URL(name + '.tsx', url), dependencies, navigator)
     return localRequire(name)
   }, module.exports, module, navigator)
@@ -327,6 +328,8 @@ test('expanding long output preserves content; copying uses the full original va
     {
       ...dependencies,
       react: {
+        createContext: React.createContext,
+        useContext: () => undefined,
         useEffect() {},
         useMemo: (compute: () => unknown) => compute(),
         useState(initial: unknown) {
