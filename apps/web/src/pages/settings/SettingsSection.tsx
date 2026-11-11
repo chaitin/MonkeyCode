@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖设置分区组件、用户外观偏好与语言切换入口。
- * [OUTPUT]: 外观仅保留工具摘要生成开关；导出 SettingsSection，按分区标识渲染设置内容；外观提供主题、预设/自定义主题色、背景、界面大小和语言。切换主题时从按下的按钮圆形揭开。 持续目标分区配置新目标默认 Token 预算。
+ * [OUTPUT]: 外观仅保留默认关闭的工具摘要生成开关；导出 SettingsSection，按分区标识渲染设置内容；外观提供主题、预设/自定义主题色、背景、界面大小和语言。切换主题时从按下的按钮圆形揭开。 持续目标分区配置新目标默认 Token 预算。
  * [POS]: 设置页的分区路由；设备分区自带标题、工具栏与手机配对入口，外观按主题、主题色、背景、界面大小和语言排列。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -90,7 +90,7 @@ function AppearanceSection() {
         <h3 className="text-sm font-medium">{t('settings.appearance.toolSummaries')}</h3>
         <label className="flex w-fit cursor-pointer items-center gap-2.5 text-sm text-muted-foreground">
           <Checkbox
-            checked={config?.display.tool_use_summaries ?? true}
+            checked={config?.display.tool_use_summaries ?? false}
             disabled={!config || savingDisplay}
             onCheckedChange={(checked) => {
               setSavingDisplay(true)

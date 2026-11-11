@@ -1,6 +1,6 @@
 # apps/web/test/
 
-`summary-generation-settings.test.ts` 验证外观页的摘要生成与显示独立、旧配置默认、保存期间禁用、失败回显及执行设备配置接线。
+`summary-generation-settings.test.ts` 验证外观页的摘要生成与显示独立、旧配置默认关闭、保存期间禁用、失败回显及执行设备配置接线。
 
 > L2 | 父级: [guidelines.md](../guidelines.md)
 
