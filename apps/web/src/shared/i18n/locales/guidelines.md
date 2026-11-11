@@ -85,6 +85,8 @@ composer.recallHint、composer.historyHint 与 composer.historyNewestHint 同步
 
 变更面板的查看范围菜单使用「项目未提交的改动 / 这次对话的改动」，紧凑入口使用「全部改动 / 对话改动」；中英文同步，不把文件数量拼在会话名称后。
 
+侧栏新建会话下方的远程连接入口使用 nav.remoteConnection，中文为「远程连接」，英文为「Remote connection」。行尾本机短名称使用 nav.thisMachine，中文为「本机」，英文为「Local」；远程用窗口目标名。
+
 会话悬停卡片的更新时间使用 nav.sessionUpdated，中文为「更新于 {{time}}」，英文为「Updated {{time}}」。设备名沿用「这台电脑 / This computer」，不另写「本地电脑」。
 
 浏览器地址栏三点菜单使用 workspace.browser.more 与 workspace.browser.importCookies，中文为「更多 / 导入本机 Cookie」，英文为「More / Import local cookies」。

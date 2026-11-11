@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖资源列表状态与共享分类、检索控件。
- * [OUTPUT]: 导出 ResourceGroup，组合来源切换、检索、团队资源的标签筛选、默认启用筛选与分页入口。
+ * [OUTPUT]: 导出 ResourceGroup，组合来源切换、检索、团队资源的标签筛选、默认启用筛选与分页入口。来源下划线跟着选项滑动。
  * [POS]: 设置资源分组的视图框架；查询和分页交给 useResourceLibrary。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -35,7 +35,7 @@ export function ResourceGroup({ library, searchLabel, defaults = false, loadTags
       if (RESOURCE_CATEGORIES.includes(value as ResourceCategory)) library.changeCategory(value as ResourceCategory)
     }}>
       <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-2">
-        <TabsList variant="line" aria-label={t('settings.resources.categoriesLabel')} className="gap-3 px-0">
+        <TabsList variant="line" aria-label={t('settings.resources.categoriesLabel')} className="gap-3 px-0 [--tabs-line:var(--primary-text)]">
           {RESOURCE_CATEGORIES.map(category => <TabsTrigger key={category} value={category} aria-label={t('settings.resources.categories.' + category)} className="gap-2 px-3 after:bg-primary-text data-active:text-primary-text dark:data-active:text-primary-text">
             {t('settings.resources.categories.' + category)}
             <span aria-hidden="true" className="text-xs tabular-nums text-muted-foreground">{library.counts[category]}</span>

@@ -1,6 +1,7 @@
 /*
  * [INPUT]: 依赖本机背景偏好生成的 CSS 变量、根主题状态与工作台布局。
  * [OUTPUT]: 绘制窗口、标题栏和侧栏的壁纸及遮罩；控件按不同比例跟着界面透明度，会话输入区保留承托底色、轮廓与聚焦环，候选浮层保持绝对定位，并提供背景预览样式。新建会话在壁纸下的轮廓画在盒子上，选择器压过描边按钮的外扩阴影。
+ * 侧栏整行入口在壁纸下共用高亮底色，覆盖新建会话、项目、任务、文件夹、归档展开与添加项目，尺寸仍由侧栏统一控制。
  * [POS]: 共享主题的背景层；会话壳层保持透明，工具仅由 workbench-pane 绘制外框；只改变外壳，不覆盖画布作品与文件预览。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -633,7 +634,7 @@ html:root[data-custom-background] .app-sidebar [data-slot='button'].sidebar-comp
    悬停一档、当前会话和多选再深一档：壁纸下三种状态得能分开。 */
 html:root[data-custom-background] .app-sidebar .sidebar-session > [data-sidebar='menu-button']:is(:hover, :focus-visible),
 html:root[data-custom-background] .app-sidebar .sidebar-session[data-menu-open] > [data-sidebar='menu-button'],
-html:root[data-custom-background] .app-sidebar .sidebar-project-toggle:is(:hover, [data-menu-open]),
+html:root[data-custom-background] :is(.app-sidebar, [data-mobile='true']) :is(.sidebar-section [data-sidebar='menu-button'], .sidebar-archived-toggle, .sidebar-add-project):is(:hover, :focus-visible, :active, [data-menu-open]),
 html:root[data-custom-background] .app-sidebar .sidebar-user[data-menu-open] .sidebar-user-button,
 html:root[data-custom-background] .app-sidebar .sidebar-user-settings:is(:hover, :focus-visible, .is-active),
 html:root[data-custom-background] .app-sidebar .sidebar-project-missing:hover,

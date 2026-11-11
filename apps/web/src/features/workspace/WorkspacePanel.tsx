@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖设备目标、终端能力、带来源会话的文件/目录状态、浏览器占用与各面板。
- * [OUTPUT]: 提供工作区与独立工具内容；fixedTab 固定面板身份，active 控制后台副作用，多个工具不再互相替换。
+ * [OUTPUT]: 提供工作区与独立工具内容；fixedTab 固定面板身份，active 控制后台副作用，多个工具不再互相替换。工作区页签保持瞬间换色，不使用分段滑板。
  * [POS]: workspace 组合入口；终端按目标能力开放，只有用户切入页签产生创建意图。鸿蒙不提供应用内浏览器。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -56,7 +56,7 @@ function WorkspaceBody({ panel, cwd, files, browserControl, navigation, navigati
   // 其余情况浏览器的第一行就是页头：和改动、文件、终端同一套页签（图标加文字）、同样的行高和边距，从别的空间切过来收起按钮不挪位。
   // 百智办公浏览器的标签行和地址栏在页头下面；没有系统浏览器可选时页头没东西可放，收起留在地址栏一行
   const browserModeTabs = showBrowserModes ? <Tabs value={browserBackend} onValueChange={showBrowser}>
-    <TabsList className="workspace-tab-list" aria-label={t('workspace.tabs.browser')}>
+    <TabsList indicator={false} className="workspace-tab-list" aria-label={t('workspace.tabs.browser')}>
       <TabsTrigger value="personal" className="workspace-tab" title={t('browserControl.title')}>
         <HugeiconsIcon icon={BrowserIcon} size={15} />
         <span className="workspace-tab-label">{t('browserControl.title')}</span>
@@ -82,7 +82,7 @@ function WorkspaceBody({ panel, cwd, files, browserControl, navigation, navigati
     <aside className="workspace-panel" aria-label={t('workspace.title')}>
       <Tabs value={view.tab} onValueChange={(tab) => { panel.show(tab as WorkspaceTab); if (tab === 'terminal') { const entry = clientTerminals.workspace(scope); void entry.firstOpen().catch(error => notifyError(error)) } }} className="workspace-tabs">
         {!fixedTab && (view.tab !== 'browser' || remote || navigation && (browserBackend !== 'embedded' || canvasOwnsBrowser)) && <div className={`workspace-header${navigation ? ' design-surface-header' : ''}`}>
-          {navigation ?? <TabsList className="workspace-tab-list" aria-label={t('workspace.title')}>
+          {navigation ?? <TabsList indicator={false} className="workspace-tab-list" aria-label={t('workspace.title')}>
             {TABS.map((tab) => (
               <TabsTrigger key={tab.id} value={tab.id} className="workspace-tab"
                 disabled={tab.id === 'terminal' && !terminalSupport}

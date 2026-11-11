@@ -379,7 +379,7 @@ test('header subtask trigger stays flat in glacier and frosted themes', t => {
   assert.match(hover[2], /transition-duration:\s*0s/)
 })
 
-test('back to latest stays a flat pill in glacier and frosted themes', t => {
+test('back to latest stays a borderless circle in glacier and frosted themes', t => {
   const dom = createMarkdownDom()
   t.after(() => dom.close())
   const css = readFileSync(new URL('../src/app/emboss.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
@@ -402,12 +402,12 @@ test('back to latest stays a flat pill in glacier and frosted themes', t => {
   }
   const flat = rules.find(match => match[1].includes('button.chat-latest-button,') || match[1].trim().endsWith('button.chat-latest-button'))
   assert.ok(flat, 'back to latest needs an explicit flat rule')
-  assert.match(flat[2], /border-color:\s*var\(--border\)/)
+  assert.match(flat[2], /border-color:\s*transparent/)
   assert.match(flat[2], /border-radius:\s*999px/)
   assert.match(flat[2], /box-shadow:\s*0 6px 18px -8px/)
   assert.doesNotMatch(flat[2], /emboss-raise|emboss-inset|inset/)
   const pressed = rules.find(match => match[1].includes('button.chat-latest-button:not(:disabled):is(:hover, :active)'))
   assert.ok(pressed)
-  assert.match(pressed[2], /background-color:\s*var\(--emboss-hover\)/)
+  assert.match(pressed[2], /background-color:\s*color-mix\(in srgb, var\(--background\) 76%, var\(--foreground\)\)/)
   assert.doesNotMatch(pressed[2], /emboss-inset|inset/)
 })

@@ -1,6 +1,9 @@
 /*
  * [INPUT]: 依赖共享主题变量、根节点的 data-theme/data-accent、Button 的 data-variant、组合搜索框的 data-search-field 和工作台组件选择器。
- * [OUTPUT]: 普通与设计工具共用阅读面主题选择器；通过 --workspace-divider 统一对话页头、工具页头与文件树的主题分割线。会话外层间距、面板间距与停靠提示沿用公共布局，不按主题覆盖。保留主题圆角与视觉样式。提供冰川蓝与磨砂灰的外壳、控件、阅读面与展开输入框的深色模糊遮罩；冰川蓝不用带模糊的浮雕，控件改用实色细线，用户气泡不描边，比阅读面略浅，靠一点向下的阴影分开，弹窗外框改用比遮罩更深的实色边并压暗遮罩，不再靠会被滚动裁掉的外扩细线，阅读面无颗粒。会话正文改用软黑，执行过程改用一档浅灰，仍不带蓝，避免笔画边缘出重影；外壳字色不跟着压黑；设置弹窗打开时，弹窗和菜单里的正文、说明改用更深的中性灰，浅灰边收成细线，不调回偏蓝，侧栏不跟随；新建会话比任务标题浅一档，任务标题只比正文浅一点；带选择按钮的组合框外层用和普通输入槽同一档凹槽，聚焦也不抹掉边缘；右键和选择列表用阅读面浅底和比控件更浅的细边，不用凹槽深灰；账户卡片按窗口可用高度展开，不套紧凑列表的 320px 高度上限；模型菜单的高度由组件决定，深度分段不套普通菜单行的尺寸、透明选中底色和悬停覆盖；冰川蓝账户卡片不套紧凑列表的 3px 内边距和 10px 圆角，高亮收成圆角条，查看积分改用菜单浅边，不用控件那条重线；并提高辅助小字的字重与不透明度；审批按钮保持平整，完全信任适配右侧按钮与整宽底栏。顶部设备入口、会话页头子任务和纯图标工具入口保持平整，悬停和展开铺实色浅底。会话页头底部分隔线在冰川蓝和磨砂灰都保留；冰川蓝用比创建任务卡片更浅的实色，不沿用控件灰边；磨砂灰只比阅读面再亮一点，不要画成硬边。回到最新不套用描边按钮的凸起，只留细边和向下淡阴影。设置弹窗打开时内部按钮、输入、下拉、开关和分段改成平面，冰川蓝外框用实色细线，未勾选的勾选框和单选框不用透明输入边和浅阴影，改成不带蓝的实色细线，选中后仍填主题色，磨砂灰仍留外框浮雕。磨砂灰设置页按钮在悬停、按下、焦点和打开的下拉里也不再凸起，打开时不做阴影过渡，焦点圈和边分开，不贴成一圈凸起。创建任务页保持浅阅读面，输入区用更浅的白，项目栏和底角用同一档略深冷白，整张卡片常驻一条很淡的实色边，悬浮和输入时再深一档，仍不画分隔线。这组覆盖直接写在根节点上，不能再写一层 html，否则匹配不到，底角会露出纸色。侧栏新建会话不再套描边按钮的外扩阴影框，改回平整，悬停才铺浅底。调宽手柄不吃这层悬停浅底，否则通高按钮会在冰川蓝和磨砂灰刷成一长条。分类胶囊默认浅边，选中后改用输入框同色深边。会话没有顶部回形针行，添加附件在加号菜单里，正文从卡片顶部开始，展开入口只显示图标，不画边框或常驻底色。浅边直接写在根节点上，不能再写一层 html，否则仍是输入框那档灰边。浅色默认画布比对话阅读面再白一点，实际工具面板保留圆角和浅灰细边，与外壳区分；工作台圆角变量与面板 22px 一致，壁纸裁切不再沿用 14px。浏览器地址栏用比阅读面略深的中性灰，不偏蓝，不画内凹细线；改动来源行用同一档中性灰和路径、列表分开，不靠上下两条细线，也不把文件区刷成外壳蓝；导入登录提示是小悬浮卡片，不描边，靠略浅底色和向下阴影分开，不再铺成上下带线的整行。冰川蓝账号行用独立浅灰蓝悬停底色，保留外扩圆角高亮，不叠加按钮内层底色。磨砂灰侧栏打开的工具不用主题色，选中底和字都是不带色相的灰，只比侧栏底亮一档。 磨砂灰目标卡片的按钮保持平面，悬停、按下和禁用均不恢复浮雕，键盘焦点使用描边。
+ * [OUTPUT]: 普通与设计工具共用阅读面主题选择器；通过 --workspace-divider 统一对话页头、工具页头与文件树的主题分割线。会话外层间距、面板间距与停靠提示沿用公共布局，不按主题覆盖。保留主题圆角与视觉样式。提供冰川蓝与磨砂灰的外壳、控件、阅读面与展开输入框的深色模糊遮罩；冰川蓝不用带模糊的浮雕，控件改用实色细线，用户气泡不描边，比阅读面略浅，靠一点向下的阴影分开，弹窗外框改用比遮罩更深的实色边并压暗遮罩，不再靠会被滚动裁掉的外扩细线，阅读面无颗粒。会话正文改用软黑，执行过程改用一档浅灰，仍不带蓝，避免笔画边缘出重影；外壳字色不跟着压黑；设置弹窗打开时，弹窗和菜单里的正文、说明改用更深的中性灰，浅灰边收成细线，不调回偏蓝，侧栏不跟随；新建会话比任务标题浅一档，任务标题只比正文浅一点；带选择按钮的组合框外层用和普通输入槽同一档凹槽，聚焦也不抹掉边缘；右键和选择列表用阅读面浅底和比控件更浅的细边，不用凹槽深灰；账户卡片按窗口可用高度展开，不套紧凑列表的 320px 高度上限；模型菜单的高度由组件决定，深度分段不套普通菜单行的尺寸、透明选中底色和悬停覆盖；冰川蓝账户卡片不套紧凑列表的 3px 内边距和 10px 圆角，高亮收成圆角条，查看积分改用菜单浅边，不用控件那条重线；并提高辅助小字的字重与不透明度；审批按钮保持平整，完全信任适配右侧按钮与整宽底栏。顶部设备入口、会话页头子任务和纯图标工具入口保持平整，悬停和展开铺实色浅底。会话页头底部分隔线在冰川蓝和磨砂灰都保留；冰川蓝用比创建任务卡片更浅的实色，不沿用控件灰边；磨砂灰只比阅读面再亮一点，不要画成硬边。回到最新使用无描边圆形按钮，以柔和灰色实心底和高对比箭头与阅读面分层，悬停及按下时增强层次。设置弹窗打开时内部按钮、输入、下拉、开关和分段改成平面，冰川蓝外框用实色细线，未勾选的勾选框和单选框不用透明输入边和浅阴影，改成不带蓝的实色细线，选中后仍填主题色，磨砂灰仍留外框浮雕。磨砂灰设置页按钮在悬停、按下、焦点和打开的下拉里也不再凸起，打开时不做阴影过渡，焦点圈和边分开，不贴成一圈凸起。创建任务页保持浅阅读面，输入区用更浅的白，项目栏和底角用同一档略深冷白，整张卡片常驻一条很淡的实色边，悬浮和输入时再深一档，仍不画分隔线。这组覆盖直接写在根节点上，不能再写一层 html，否则匹配不到，底角会露出纸色。侧栏新建会话不再套描边按钮的外扩阴影框，改回平整，悬停才铺浅底。调宽手柄不吃这层悬停浅底，否则通高按钮会在冰川蓝和磨砂灰刷成一长条。分类胶囊默认浅边，选中后改用输入框同色深边。会话没有顶部回形针行，添加附件在加号菜单里，正文从卡片顶部开始，展开入口只显示图标，不画边框或常驻底色。浅边直接写在根节点上，不能再写一层 html，否则仍是输入框那档灰边。浅色默认画布比对话阅读面再白一点，实际工具面板保留圆角和浅灰细边，与外壳区分；工作台圆角变量与面板 22px 一致，壁纸裁切不再沿用 14px。浏览器地址栏用比阅读面略深的中性灰，不偏蓝，不画内凹细线；改动来源行用同一档中性灰和路径、列表分开，不靠上下两条细线，也不把文件区刷成外壳蓝；导入登录提示是小悬浮卡片，不描边，靠略浅底色和向下阴影分开，不再铺成上下带线的整行。冰川蓝账号行用独立浅灰蓝悬停底色，保留外扩圆角高亮，不叠加按钮内层底色。磨砂灰侧栏打开的工具不用主题色，选中底和字都是不带色相的灰，只比侧栏底亮一档。 磨砂灰目标卡片的按钮保持平面，悬停、按下和禁用均不恢复浮雕，键盘焦点使用描边。
+ * 项目与任务共用侧栏的文字和高亮规则，新建会话、置顶与归档项目文件夹、归档展开和添加项目入口同样使用平面圆角矩形高亮，展开项目不因通用按钮样式常驻铺底。
+ * 设置中的普通按钮与下拉框使用无硬边浅底，导航选中用中性浅底；形状保留统一方圆矩形，输入框、校验和焦点仍保留边界。
+ * 底色页签、素材视图、水印分段和生成方式的选中浮起改由滑板承担，选中按钮本身保持透明；设置弹窗里的页签滑板用平面悬停色。
  * [POS]: app 的命名主题覆盖层；工作区圆角仅用于外层面板，工作台内部内容沿用直角；在共享样式后加载，保留画布节点装饰。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -263,9 +266,8 @@
   opacity: 1;
 }
 
-/* 任务标题比正文浅一点，但比「新建会话」深，避免整栏都像加粗。
-   不再掺七成辅助灰，否则 13px 笔画又发虚。悬停和选中不另换字色。 */
-:root[data-theme='century-blue'] .app-sidebar .sidebar-session > [data-sidebar='menu-button'] {
+/* 项目与任务标题同色，比正文浅一点、比「新建会话」深；悬停和选中不另换字色。 */
+:root[data-theme='century-blue'] :is(.app-sidebar, [data-mobile='true']) :is(.sidebar-session > [data-sidebar='menu-button'], .sidebar-project-toggle) {
   color: var(--emboss-ink-quiet);
 }
 
@@ -414,18 +416,18 @@
 }
 
 /* 回到最新浮在滚动文字上，不是贴在面板上的控件。左上高光和右下暗边会看成塑料片。
-   底色和阅读面几乎一样，留一条细边；两个主题都只留一层往下的淡阴影，按下也不改成内凹。 */
+   柔和灰底与阅读面适度区分，箭头保持清晰；不画描边，只留往下的淡阴影，按下也不改成内凹。 */
 :root:is([data-theme='century-blue'], [data-theme='textured-gray']) button.chat-latest-button,
 :root:is([data-theme='century-blue'], [data-theme='textured-gray']) button.chat-latest-button:is(:hover, :active, :focus-visible){
-  border-color: var(--border);
+  border-color: transparent;
   border-radius: 999px;
-  background: var(--emboss-paper);
-  color: var(--emboss-ink);
+  background: color-mix(in srgb, var(--background) 85%, var(--foreground));
+  color: var(--foreground);
   box-shadow: 0 6px 18px -8px rgb(0 0 0 / 0.3);
 }
 
 :root:is([data-theme='century-blue'], [data-theme='textured-gray']) button.chat-latest-button:not(:disabled):is(:hover, :active){
-  background-color: var(--emboss-hover);
+  background-color: color-mix(in srgb, var(--background) 76%, var(--foreground));
   box-shadow: 0 6px 18px -8px rgb(0 0 0 / 0.3);
   transition-duration: 0s;
 }
@@ -734,7 +736,7 @@
 
 /* 关闭钮和设置左侧条目都是 ghost，悬浮底色走 --muted，和纸面同色。
    不用 oklab 混色：按钮从透明底做颜色过渡时，Windows 会停在透明，Mac 仍能看见。直接铺实色。
-   选中条目保持主题色浅底，不盖成这块灰。 */
+   设置当前分区的中性浅底由 settings.css 提供，不盖成这块悬停灰。 */
 :root:is([data-theme='century-blue'], [data-theme='textured-gray']) [data-slot='dialog-close']:not(:disabled):is(:hover, [aria-expanded='true']),
 :root:is([data-theme='century-blue'], [data-theme='textured-gray']) .settings-nav [data-slot='button']:not(:disabled):not([aria-current='page']):is(:hover, [aria-expanded='true']){
   background-color: var(--emboss-hover);
@@ -1084,6 +1086,19 @@
 
 :root[data-theme='century-blue'] [data-slot='tabs-trigger'][data-active],
 :root[data-theme='textured-gray'] [data-slot='tabs-trigger'][data-active]{
+  border-color: transparent;
+  background: var(--emboss-control);
+  box-shadow: var(--emboss-raise-sm);
+}
+
+:root[data-theme='century-blue'] [data-slot='tabs-list'][data-sliding] [data-slot='tabs-trigger'][data-active],
+:root[data-theme='textured-gray'] [data-slot='tabs-list'][data-sliding] [data-slot='tabs-trigger'][data-active]{
+  background: transparent;
+  box-shadow: none;
+}
+
+:root[data-theme='century-blue'] [data-slot='tabs-list'][data-sliding] [data-sliding-indicator],
+:root[data-theme='textured-gray'] [data-slot='tabs-list'][data-sliding] [data-sliding-indicator]{
   border-color: transparent;
   background: var(--emboss-control);
   box-shadow: var(--emboss-raise-sm);
@@ -1494,8 +1509,21 @@
 :root[data-theme='textured-gray'] .media-project-view-switch button[aria-pressed='true'],
 :root[data-theme='century-blue'] .video-watermark-segment button[aria-pressed='true'],
 :root[data-theme='textured-gray'] .video-watermark-segment button[aria-pressed='true']{
-  background: var(--emboss-control);
+  background: transparent;
   color: var(--emboss-ink);
+  box-shadow: none;
+}
+
+:root[data-theme='century-blue'] .design-canvas-asset-tabs [data-sliding-indicator],
+:root[data-theme='textured-gray'] .design-canvas-asset-tabs [data-sliding-indicator],
+:root[data-theme='century-blue'] .design-video-mode-tabs [data-sliding-indicator],
+:root[data-theme='textured-gray'] .design-video-mode-tabs [data-sliding-indicator],
+:root[data-theme='century-blue'] .media-project-view-switch [data-sliding-indicator],
+:root[data-theme='textured-gray'] .media-project-view-switch [data-sliding-indicator],
+:root[data-theme='century-blue'] .video-watermark-segment [data-sliding-indicator],
+:root[data-theme='textured-gray'] .video-watermark-segment [data-sliding-indicator]{
+  border-color: transparent;
+  background: var(--emboss-control);
   box-shadow: var(--emboss-raise-sm);
 }
 
@@ -1723,14 +1751,13 @@
 }
 
 :root:is([data-theme='century-blue'], [data-theme='textured-gray']) .conversation-composer .composer-frame button:not(:where(.composer-send, .bg-primary)),
-:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .app-sidebar [data-slot='sidebar-inner'] :is(button, a){
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .app-sidebar [data-slot='sidebar-inner'] :is(button, a):not(:where(.sidebar-section [data-sidebar='menu-button'], .sidebar-archived-toggle, .sidebar-add-project)){
   background: transparent;
 }
 
-/* 调宽手柄是通高按钮。吃到这层悬停底，冰川蓝和磨砂灰的右缘会刷出一长条。浅色和深色没有这条规则。 */
+/* 调宽手柄不铺通高悬停底；项目与任务由侧栏共用规则铺底，不把展开项目当成打开的菜单。 */
 :root:is([data-theme='century-blue'], [data-theme='textured-gray']) .conversation-composer .composer-frame button:not(:where(.composer-send, .bg-primary)):not(.design-selection-chip > button):not(.composer-options):not(:disabled):is(:hover, [aria-expanded='true']),
-:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .app-sidebar [data-slot='sidebar-inner'] :is(button, a):not([data-slot='sidebar-rail']):not(:disabled):is(:hover, [aria-expanded='true']),
-:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .app-sidebar .sidebar-session[data-menu-open] > [data-sidebar='menu-button']{
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .app-sidebar [data-slot='sidebar-inner'] :is(button, a):not(:where(.sidebar-section [data-sidebar='menu-button'], .sidebar-archived-toggle, .sidebar-add-project)):not([data-slot='sidebar-rail']):not(:disabled):is(:hover, [aria-expanded='true']){
   background: color-mix(in oklab, var(--emboss-ink) 7%, transparent);
 }
 
@@ -1857,7 +1884,7 @@
 /* 设置页控件太密，不能每颗按钮和每个输入槽再做一层浮雕。
    外框仍用弹窗浮雕。打开设置时根节点带 data-settings-open，门户到 body 的编辑弹窗、确认框和筛选浮层也去掉内部浮雕。
    悬停铺实色，不用 muted，也不用 oklab 混色，否则 Windows 上从透明过渡会停住。
-   左侧选中项保持主题色浅底。主操作保留实心主题色，不再收成胶囊。 */
+   左侧选中项使用中性浅底。次级按钮与下拉框取消硬边，主操作保留实心主题色，不再收成胶囊。 */
 :root:is([data-theme='century-blue'], [data-theme='textured-gray'])[data-settings-open] :is(
   [data-slot='dialog-content'],
   [data-slot='alert-dialog-content'],
@@ -1907,8 +1934,8 @@
   [data-slot='alert-dialog-content'],
   [data-slot='popover-content']
 ) [data-slot='button'].border-border{
-  border-color: var(--border);
-  background: transparent;
+  border-color: transparent;
+  background: var(--emboss-control);
   color: var(--emboss-ink);
 }
 
@@ -1980,7 +2007,7 @@
   [data-slot='dialog-content'],
   [data-slot='alert-dialog-content'],
   [data-slot='popover-content']
-) :is([data-slot='input'], [data-slot='textarea'], [data-slot='select-trigger'], [data-search-field], input[type='search']),
+) :is([data-slot='input'], [data-slot='textarea'], [data-search-field], input[type='search']),
 :root:is([data-theme='century-blue'], [data-theme='textured-gray'])[data-settings-open] :is(
   [data-slot='dialog-content'],
   [data-slot='alert-dialog-content'],
@@ -1989,6 +2016,17 @@
   border-color: var(--border);
   border-radius: min(var(--radius-md), 10px);
   background: transparent;
+  color: var(--emboss-ink);
+  box-shadow: none;
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray'])[data-settings-open] :is(
+  [data-slot='dialog-content'],
+  [data-slot='alert-dialog-content'],
+  [data-slot='popover-content']
+) [data-slot='select-trigger']:not([aria-invalid='true']){
+  border-color: transparent;
+  background: var(--emboss-control);
   color: var(--emboss-ink);
   box-shadow: none;
 }
@@ -2075,6 +2113,25 @@
   box-shadow: none;
 }
 
+:root:is([data-theme='century-blue'], [data-theme='textured-gray'])[data-settings-open] :is(
+  [data-slot='dialog-content'],
+  [data-slot='alert-dialog-content'],
+  [data-slot='popover-content']
+) [data-slot='tabs-list'][data-sliding] [data-slot='tabs-trigger'][data-active]{
+  background: transparent;
+  box-shadow: none;
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray'])[data-settings-open] :is(
+  [data-slot='dialog-content'],
+  [data-slot='alert-dialog-content'],
+  [data-slot='popover-content']
+) [data-slot='tabs-list'][data-sliding] [data-sliding-indicator]{
+  border-color: transparent;
+  background: var(--emboss-hover);
+  box-shadow: none;
+}
+
 /* 勾选框的边色走输入框变量。冰川蓝把这个变量设成透明，方框只剩组件自带的浅阴影。
    标签筛选里「未标记」前面的空框就是这样，16px 的方框糊进白底。
    未勾选改成不带蓝的实色细线，去掉阴影。勾上后仍填主题色，不要把边刷回灰线。
@@ -2155,9 +2212,9 @@
   [data-slot='button'].border-border,
   [data-slot='select-trigger'],
   button:is([data-slot='dropdown-menu-trigger'], [data-slot='popover-trigger'], [aria-haspopup='menu'], [aria-haspopup='listbox'])
-):not(.bg-primary):not([aria-current='page']):not([class*='bg-destructive']){
-  border-color: var(--border);
-  background: transparent;
+):not(.bg-primary):not([aria-current='page']):not([class*='bg-destructive']):not([aria-invalid='true']){
+  border-color: transparent;
+  background: var(--emboss-control);
   box-shadow: none;
 }
 

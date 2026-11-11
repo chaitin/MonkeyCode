@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖侧栏组件、项目投影、本机窗口目标与 DOM 替身。
- * [OUTPUT]: 验证已确认的通用与设计专家保留各自内置头像、置顶、归档、主轮次和后台子代理保留执行状态，中断不显示提醒、折叠项目的文字提醒优先级与数量、项目键盘排序，以及放大镜打开搜索弹窗和它的显隐。保留画布不单独换成设计头像；归档时间在行内按内容占位。
+ * [OUTPUT]: 验证已确认的通用与设计专家保留各自内置头像、置顶、归档、主轮次和后台子代理保留执行状态，中断不显示提醒、折叠项目的文字提醒优先级与数量、项目键盘排序，以及放大镜打开搜索弹窗和它的显隐。保留画布不单独换成设计头像；收起动画保留子项 DOM 时按展开状态判断可见会话，归档时间在行内按内容占位。
  * [POS]: 宿主与界面边界的行为回归；依赖由测试替身注入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -87,7 +87,8 @@ test('pinned sessions lead, archived ones collapse at the bottom, and projects r
     dom.close()
   })
   await React.act(async () => { loader.load(loader.source('app/main.tsx')); await new Promise(resolve => setImmediate(resolve)) })
-  const link = (id: string) => container.querySelector<HTMLAnchorElement>(`a[href="/sessions/${id}"]`)
+  // 收起动画会保留子项 DOM，只把展开区域中的链接视为可见会话。
+  const link = (id: string) => [...container.querySelectorAll<HTMLAnchorElement>(`a[href="/sessions/${id}"]`)].find(node => !node.closest('.sidebar-list-clip:not([data-expanded])')) ?? null
   // 普通分组标题是只含一个文本节点的 div；归档组的标题是带 class 的开关按钮
   const label = (text: string) => [...container.querySelectorAll<HTMLElement>('div, button')].find(node => node.firstChild?.nodeType === 3 && node.firstChild.textContent === text)
   const archivedToggle = () => container.querySelector<HTMLButtonElement>('button.sidebar-archived-toggle')!

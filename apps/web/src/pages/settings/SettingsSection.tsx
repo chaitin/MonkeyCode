@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖设置分区组件、用户外观偏好与语言切换入口。
- * [OUTPUT]: 外观仅保留工具摘要生成开关；导出 SettingsSection，按分区标识渲染设置内容；外观提供主题、预设/自定义主题色、背景、界面大小和语言。切换主题时从按下的按钮圆形揭开。 持续目标分区配置新目标默认 Token 预算。
- * [POS]: 设置页的分区路由；设备分区自带标题、工具栏与手机配对入口，外观按主题、主题色、背景、界面大小和语言排列。
+ * [OUTPUT]: 外观仅保留默认关闭的工具摘要生成开关；导出 SettingsSection，按分区标识渲染设置内容；外观提供主题、预设/自定义主题色、背景、界面大小和语言。切换主题时从按下的按钮圆形揭开。 持续目标分区配置新目标默认 Token 预算。
+ * [POS]: 设置页的分区路由；设备分区自带标题、工具栏与手机配对入口，外观按主题、主题色、背景、界面大小和语言排列，使用沿用主题轮廓的浅底方圆矩形分组。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useState } from 'react'
@@ -50,7 +50,7 @@ function AppearanceSection() {
   const [savingDisplay, setSavingDisplay] = useState(false)
 
   return (
-    <div className="flex w-full min-w-0 flex-col gap-6">
+    <div className="settings-appearance flex w-full min-w-0 flex-col gap-6">
       <section className="flex flex-col gap-3">
         <h3 className="text-sm font-medium">{t('settings.appearance.theme')}</h3>
         <div className="flex flex-wrap gap-2" role="group" aria-label={t('settings.appearance.theme')}>
@@ -90,7 +90,7 @@ function AppearanceSection() {
         <h3 className="text-sm font-medium">{t('settings.appearance.toolSummaries')}</h3>
         <label className="flex w-fit cursor-pointer items-center gap-2.5 text-sm text-muted-foreground">
           <Checkbox
-            checked={config?.display.tool_use_summaries ?? true}
+            checked={config?.display.tool_use_summaries ?? false}
             disabled={!config || savingDisplay}
             onCheckedChange={(checked) => {
               setSavingDisplay(true)
@@ -136,7 +136,7 @@ export function SettingsSection({ section }: { section: SettingsSectionId }) {
     <div className={cn('flex w-full min-w-0 flex-col gap-6', isResourceSection && 'gap-4')}>
       <div className="space-y-2">
         <div className="flex items-center justify-between gap-3">
-          <h2 className="text-lg font-semibold">{t(`settings.sections.${section}`)}</h2>
+          <h2 className="settings-section-title text-lg font-semibold">{t(`settings.sections.${section}`)}</h2>
           {isResourceSection && <RefreshResources />}
           {section === 'billing' && <BillingRefresh />}
         </div>

@@ -1,5 +1,5 @@
 {
-  "revision": "18cc3e148209071b0dcbd61465e4821a997839a8",
+  "revision": "a2317607d3a527bf0e1c2b809611347ef1a1e1c6",
   "models": {
     "gpt-4o": {
       "context_window": 128000,
@@ -201,12 +201,131 @@
         "openai-chat": {}
       }
     },
+    "host:token-plan.maas.qianwenaiapi.com": {
+      "protocols": {
+        "openai-chat": {},
+        "openai-responses": {},
+        "anthropic": {}
+      }
+    },
+    "host:dashscope.aliyuncs.com": {
+      "protocols": {
+        "openai-chat": {
+          "thinking_efforts": [
+            "low",
+            "medium",
+            "xhigh"
+          ]
+        },
+        "openai-responses": {
+          "thinking_efforts": [
+            "low",
+            "medium",
+            "xhigh"
+          ]
+        },
+        "anthropic": {
+          "thinking_efforts": [
+            "low",
+            "medium",
+            "xhigh"
+          ]
+        }
+      }
+    },
+    "host:dashscope-intl.aliyuncs.com": {
+      "protocols": {
+        "openai-chat": {
+          "thinking_efforts": [
+            "low",
+            "medium",
+            "xhigh"
+          ]
+        },
+        "openai-responses": {
+          "thinking_efforts": [
+            "low",
+            "medium",
+            "xhigh"
+          ]
+        },
+        "anthropic": {
+          "thinking_efforts": [
+            "low",
+            "medium",
+            "xhigh"
+          ]
+        }
+      }
+    },
+    "host:*.cn-beijing.maas.aliyuncs.com": {
+      "protocols": {
+        "openai-chat": {
+          "thinking_efforts": [
+            "low",
+            "medium",
+            "xhigh"
+          ]
+        },
+        "openai-responses": {
+          "thinking_efforts": [
+            "low",
+            "medium",
+            "xhigh"
+          ]
+        },
+        "anthropic": {
+          "thinking_efforts": [
+            "low",
+            "medium",
+            "xhigh"
+          ]
+        }
+      }
+    },
+    "host:*.ap-southeast-1.maas.aliyuncs.com": {
+      "protocols": {
+        "openai-chat": {
+          "thinking_efforts": [
+            "low",
+            "medium",
+            "xhigh"
+          ]
+        },
+        "openai-responses": {
+          "thinking_efforts": [
+            "low",
+            "medium",
+            "xhigh"
+          ]
+        },
+        "anthropic": {
+          "thinking_efforts": [
+            "low",
+            "medium",
+            "xhigh"
+          ]
+        }
+      }
+    },
     "host:ai-api-gateway.app.baizhi.cloud": {
       "protocols": {
         "openai-responses": {}
       }
     },
     "host:api.openai.com": {},
+    "host:open.bigmodel.cn": {
+      "protocols": {
+        "openai-chat": {},
+        "openai-responses": {
+          "thinking_efforts": [
+            "low",
+            "high",
+            "max"
+          ]
+        }
+      }
+    },
     "deepseek-v4-flash": {
       "context_window": 1048576,
       "max_output": 393216,
@@ -363,6 +482,34 @@
         "openai-responses": {}
       }
     },
+    "profile:deepseek": {
+      "protocols": {
+        "openai-chat": {
+          "thinking_control": "binary",
+          "thinking_efforts": [
+            "low",
+            "high",
+            "max"
+          ]
+        },
+        "openai-responses": {
+          "thinking_control": "binary",
+          "thinking_efforts": [
+            "low",
+            "high",
+            "max"
+          ]
+        },
+        "anthropic": {
+          "thinking_control": "binary",
+          "thinking_efforts": [
+            "low",
+            "high",
+            "max"
+          ]
+        }
+      }
+    },
     "model:*kimi-k3*": {
       "context_window": 1048576,
       "max_output": 131072,
@@ -438,6 +585,20 @@
       "supports_images": true,
       "thinking_control": "binary"
     },
+    "host:api.minimaxi.com": {
+      "protocols": {
+        "openai-chat": {},
+        "openai-responses": {},
+        "anthropic": {}
+      }
+    },
+    "host:api.minimax.io": {
+      "protocols": {
+        "openai-chat": {},
+        "openai-responses": {},
+        "anthropic": {}
+      }
+    },
     "model:*minimax-m3.1-flash*": {
       "context_window": 1000000,
       "max_output": 524288,
@@ -457,7 +618,10 @@
     "model:*minimax-m3*": {
       "context_window": 1000000,
       "supports_images": true,
-      "thinking_control": "binary"
+      "thinking_control": "binary",
+      "protocols": {
+        "openai-responses": {}
+      }
     },
     "model:*minimax-m2.7*": {
       "thinking_control": "always"
@@ -518,6 +682,18 @@
         "max"
       ]
     },
+    "model:*qwen3.7-max*": {
+      "supports_images": false
+    },
+    "model:*qwen3.7*": {
+      "supports_images": true
+    },
+    "model:*qwen3.6*": {
+      "supports_images": true,
+      "protocols": {
+        "anthropic": {}
+      }
+    },
     "model:*qwen3.5*": {
       "thinking_control": "binary"
     },
@@ -530,7 +706,10 @@
         "low",
         "high",
         "max"
-      ]
+      ],
+      "protocols": {
+        "openai-chat": {}
+      }
     },
     "model:*glm-5.3*": {
       "context_window": 1000000,
@@ -541,7 +720,10 @@
         "low",
         "high",
         "max"
-      ]
+      ],
+      "protocols": {
+        "openai-chat": {}
+      }
     },
     "model:*glm-5.2*": {
       "thinking_control": "binary",
@@ -552,7 +734,10 @@
         "high",
         "xhigh",
         "max"
-      ]
+      ],
+      "protocols": {
+        "openai-chat": {}
+      }
     },
     "model:*glm-5*": {
       "thinking_control": "binary"

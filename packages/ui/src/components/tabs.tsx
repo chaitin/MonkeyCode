@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 Base UI Tabs、样式变体和共享类名合并工具。
- * [OUTPUT]: 提供页签容器、列表、触发器与内容面板，支持底色和下划线样式。
+ * [OUTPUT]: 提供页签容器、列表、触发器与内容面板，支持底色和下划线样式。底色页签滑一块选中底板，下划线页签滑同一条下划线，时长相同。
  * [POS]: 共享页签组件；焦点、方向键导航和选中语义由 Base UI 提供。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -44,15 +44,41 @@ const tabsListVariants = cva(
 function TabsList({
   className,
   variant = "default",
+  indicator,
+  children,
   ...props
-}: TabsPrimitive.List.Props & VariantProps<typeof tabsListVariants>) {
+}: TabsPrimitive.List.Props & VariantProps<typeof tabsListVariants> & {
+  /** 关掉后选中态不再滑动。工作区页签使用。 */
+  indicator?: boolean
+}) {
+  const enabled = indicator !== false
+  const line = variant === "line"
+  const sliding = enabled && !line
   return (
     <TabsPrimitive.List
       data-slot="tabs-list"
       data-variant={variant}
-      className={cn(tabsListVariants({ variant }), className)}
+      data-sliding={sliding ? "" : undefined}
+      data-sliding-line={enabled && line ? "" : undefined}
+      className={cn(tabsListVariants({ variant }), enabled && "relative", sliding && "isolate", className)}
       {...props}
-    />
+    >
+      {sliding && (
+        <TabsPrimitive.Indicator
+          data-sliding-indicator=""
+          aria-hidden="true"
+          className="sliding-indicator rounded-md bg-background shadow-sm dark:border dark:border-input dark:bg-input/30"
+        />
+      )}
+      {enabled && line && (
+        <TabsPrimitive.Indicator
+          data-sliding-line=""
+          aria-hidden="true"
+          className="sliding-line"
+        />
+      )}
+      {children}
+    </TabsPrimitive.List>
   )
 }
 

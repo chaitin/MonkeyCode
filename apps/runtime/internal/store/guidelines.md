@@ -1,6 +1,6 @@
 # apps/runtime/internal/store/
 
-`localconfig.go` 的 `display` 同时保存独立的 `tool_summaries` 展示开关和 `tool_use_summaries` 生成开关，旧配置均默认开启；部分修改保留另一项。`display_preferences_test.go` 验证默认、持久化和独立修改。
+`localconfig.go` 的 `display` 同时保存独立的 `tool_summaries` 展示开关和 `tool_use_summaries` 生成开关；缺省开启展示、关闭生成，已保存的布尔值保持不变；部分修改保留另一项。`display_preferences_test.go` 验证默认、持久化和独立修改。
 
 > L2 | 父级: [guidelines.md](../../guidelines.md)
 

@@ -623,7 +623,7 @@
         },
         "display": {
           "tool_summaries": true,
-          "tool_use_summaries": true
+          "tool_use_summaries": false
         },
         "experts": [
           {

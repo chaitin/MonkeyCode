@@ -14,6 +14,13 @@
         "agentCapabilities": {
           "_meta": {
             "capabilities": {},
+            "goalMode": {
+              "version": 1
+            },
+            "resourceSupport": {
+              "expertAvatar": 1,
+              "expertImportAvatar": 1
+            },
             "terminal": {
               "maxAttachmentsPerTerminal": 4,
               "maxInputBytes": 16384,
@@ -22,13 +29,6 @@
               "profile": "xterm6-unicode15-v2",
               "runtimeInstanceId": "<runtime:1>",
               "version": 1
-            },
-            "goalMode": {
-              "version": 1
-            },
-            "resourceSupport": {
-              "expertAvatar": 1,
-              "expertImportAvatar": 1
             }
           },
           "loadSession": true,
@@ -66,14 +66,14 @@
         "_meta": {
           "contextWindow": 2000,
           "cwd": "<root>/workspace",
+          "goal": null,
+          "goalModeAvailable": false,
           "isDefaultWorkspace": false,
           "model": "model",
           "thinking": {
             "enabled": true,
             "effort": "medium"
-          },
-          "goal": null,
-          "goalModeAvailable": false
+          }
         },
         "modes": {
           "availableModes": [
@@ -268,6 +268,7 @@
               "configurationRevision": 0,
               "createdAt": "<time>",
               "expertId": "",
+              "goalSummary": null,
               "status": "idle",
               "titleSource": "prompt"
             },
@@ -291,6 +292,8 @@
       "reply": 5,
       "result": {
         "session": {
+          "goal": null,
+          "goalModeAvailable": false,
           "id": "<id:1>",
           "cwd": "<root>/workspace",
           "title": "echo:hello world",
@@ -321,9 +324,7 @@
             "used": 37,
             "window": 2000
           },
-          "files": [],
-          "goal": null,
-          "goalModeAvailable": false
+          "files": []
         },
         "messages": [
           {
@@ -487,8 +488,9 @@
     {
       "recv": "_monkeyai/session/state",
       "params": {
-        "eventSeq": 21,
+        "eventSeq": 20,
         "finish": false,
+        "goalSummary": null,
         "sessionId": "<id:1>",
         "state": {
           "archivedAt": null,
@@ -496,14 +498,42 @@
           "createdAt": "<time>",
           "cwd": "<root>/workspace",
           "expertId": "",
+          "pendingInteraction": null,
           "pinned": true,
           "projectId": "",
+          "readAt": null,
+          "status": "idle",
+          "title": "改个名字 🎉",
+          "titleSource": "user",
+          "updatedAt": "<time>"
+        },
+        "taskSummary": {
+          "agentsRunning": false,
+          "settled": false
+        }
+      }
+    },
+    {
+      "recv": "_monkeyai/session/state",
+      "params": {
+        "eventSeq": 21,
+        "finish": false,
+        "goalSummary": null,
+        "sessionId": "<id:1>",
+        "state": {
+          "archivedAt": null,
+          "configurationRevision": 1,
+          "createdAt": "<time>",
+          "cwd": "<root>/workspace",
+          "expertId": "",
+          "pendingInteraction": null,
+          "pinned": true,
+          "projectId": "",
+          "readAt": null,
           "status": "running",
           "title": "改个名字 🎉",
           "titleSource": "user",
-          "updatedAt": "<time>",
-          "pendingInteraction": null,
-          "readAt": null
+          "updatedAt": "<time>"
         },
         "taskSummary": {
           "agentsRunning": false,
@@ -516,6 +546,7 @@
       "params": {
         "eventSeq": 23,
         "finish": false,
+        "goalSummary": null,
         "sessionId": "<id:1>",
         "state": {
           "archivedAt": null,
@@ -523,14 +554,14 @@
           "createdAt": "<time>",
           "cwd": "<root>/workspace",
           "expertId": "",
+          "pendingInteraction": null,
           "pinned": true,
           "projectId": "",
+          "readAt": null,
           "status": "running",
           "title": "改个名字 🎉",
           "titleSource": "user",
-          "updatedAt": "<time>",
-          "pendingInteraction": null,
-          "readAt": null
+          "updatedAt": "<time>"
         },
         "taskSummary": {
           "agentsRunning": false,
@@ -543,6 +574,7 @@
       "params": {
         "eventSeq": 30,
         "finish": true,
+        "goalSummary": null,
         "queueContinues": false,
         "sessionId": "<id:1>",
         "state": {
@@ -551,14 +583,14 @@
           "createdAt": "<time>",
           "cwd": "<root>/workspace",
           "expertId": "",
+          "pendingInteraction": null,
           "pinned": true,
           "projectId": "",
+          "readAt": null,
           "status": "idle",
           "title": "改个名字 🎉",
           "titleSource": "user",
-          "updatedAt": "<time>",
-          "pendingInteraction": null,
-          "readAt": null
+          "updatedAt": "<time>"
         },
         "taskSummary": {
           "agentsRunning": false,
@@ -569,9 +601,10 @@
     {
       "recv": "_monkeyai/session/state",
       "params": {
-        "sessionId": "<id:1>",
         "eventSeq": 30,
         "finish": false,
+        "goalSummary": null,
+        "sessionId": "<id:1>",
         "state": {
           "archivedAt": null,
           "configurationRevision": 1,
@@ -617,10 +650,10 @@
         "finish": false,
         "sessionId": "<id:1>",
         "state": {
-          "resourceIds": [],
-          "resourceRevision": 2,
           "goal": null,
-          "goalModeAvailable": false
+          "goalModeAvailable": false,
+          "resourceIds": [],
+          "resourceRevision": 2
         }
       }
     },
@@ -827,6 +860,7 @@
               "configurationRevision": 1,
               "createdAt": "<time>",
               "expertId": "",
+              "goalSummary": null,
               "pinned": true,
               "status": "idle",
               "titleSource": "user"

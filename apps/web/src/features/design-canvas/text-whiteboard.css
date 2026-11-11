@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖文本白板卡片、Tiptap 文档结构与共享主题变量。
- * [OUTPUT]: 提供白板卡片、编辑页、文档排版和历史操作样式。
+ * [OUTPUT]: 提供白板卡片、编辑页、文档排版和历史操作样式；编辑窗口外缘复用公共淡描边与柔和阴影。
  * [POS]: 白板的界面与阅读样式；卡片文稿保留节点字体刻度，元信息、空白提示、编辑与预览使用应用字体。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -36,7 +36,7 @@
 .text-whiteboard-empty-copy strong { font-size:1.14em; font-weight:var(--weight-strong); letter-spacing:-.02em; }
 .text-whiteboard-empty-copy p { margin:.45em 0 0; color:var(--muted-foreground); font-size:.8em; line-height:1.65; }
 .text-whiteboard-backdrop { position:fixed; inset:0; z-index:2147483647; display:flex; align-items:center; justify-content:center; padding:32px; background:rgb(15 17 20 / .22); backdrop-filter:blur(5px); }
-.text-whiteboard-dialog { display:flex; flex-direction:column; width:min(780px,100%); height:min(800px,calc(100dvh - 64px)); overflow:hidden; border:1px solid color-mix(in srgb,var(--foreground) 10%,transparent); border-radius:18px; background:var(--background); color:var(--foreground); box-shadow:0 36px 100px rgb(0 0 0 / .15),0 4px 16px rgb(0 0 0 / .04); outline:none; font-size:13px; }
+.text-whiteboard-dialog { display:flex; flex-direction:column; width:min(780px,100%); height:min(800px,calc(100dvh - 64px)); overflow:hidden; border:1px solid var(--border-floating); border-radius:18px; background:var(--background); color:var(--foreground); box-shadow:var(--shadow-dialog); outline:none; font-size:13px; }
 .text-whiteboard-dialog.whiteboard-preview { width:min(1080px,calc(100vw - 64px)); max-width:none; height:min(840px,calc(100svh - var(--titlebar-height,0px) - 64px)); max-height:none; padding:0; gap:0; border-radius:14px; }
 .text-whiteboard-dialog.whiteboard-preview > header { gap:24px; padding:20px 80px 20px 32px; border-bottom:1px solid var(--border); }
 .text-whiteboard-dialog.whiteboard-preview > .whiteboard-preview-close { position:absolute; top:24px; right:24px; width:32px; height:32px; padding:7px; color:var(--muted-foreground); font-size:16px; }
@@ -116,7 +116,7 @@
 .text-whiteboard-history-trigger .text-whiteboard-icon { width:14px; height:14px; stroke-width:1.5; opacity:.7; }
 .text-whiteboard-history-trigger .text-whiteboard-icon:last-child { width:10px; height:10px; margin-left:1px; stroke-width:1.8; opacity:.5; transition:transform .15s; }
 .text-whiteboard-history-trigger[data-popup-open] .text-whiteboard-icon:last-child { transform:rotate(180deg); }
-.text-whiteboard-history-menu { width:240px; max-width:calc(100vw - 32px); padding:5px; border-radius:10px; background:var(--popover,var(--background)); color:var(--popover-foreground,var(--foreground)); box-shadow:0 8px 30px rgb(0 0 0 / .10),0 2px 6px rgb(0 0 0 / .04); }
+.text-whiteboard-history-menu { width:max-content; min-width:200px; max-width:calc(100vw - 32px); padding:8px 10px; border-radius:10px; background:var(--popover,var(--background)); color:var(--popover-foreground,var(--foreground)); box-shadow:0 8px 30px rgb(0 0 0 / .10),0 2px 6px rgb(0 0 0 / .04); }
 .text-whiteboard-history-heading { display:flex; flex-direction:column; gap:4px; margin:0 5px 4px; padding:9px 5px 11px; border-bottom:1px solid var(--border); font-size:12px; font-weight:var(--weight-medium); }
 .text-whiteboard-history-heading small { color:var(--muted-foreground); font-size:11px; font-weight:var(--weight-regular); }
 .text-whiteboard-history-list { max-height:240px; overflow-y:auto; overscroll-behavior:contain; }

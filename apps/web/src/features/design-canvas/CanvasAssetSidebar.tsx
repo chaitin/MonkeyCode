@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖画布图层、ACP 工作目录查询、图片预览与工作区拖动契约。
- * [OUTPUT]: 提供 CanvasAssetSidebar、图层转换和素材筛选；通过回调选择、排序、移动或放置素材。
+ * [OUTPUT]: 提供 CanvasAssetSidebar、图层转换和素材筛选；通过回调选择、排序、移动或放置素材。来源页签的选中底板滑动。
  * [POS]: 画布内部的素材侧栏；只读取目录与图片，节点变更由画布执行。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -11,6 +11,7 @@ import type { CanvasNode, DesignType, WorkspaceDirectory } from '@monkeyai/proto
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { connect } from '@/services/acp'
 import { serializeWorkspaceImageDrag, WORKSPACE_IMAGE_DRAG_TYPE } from '@/shared/workspace-image-drag'
+import { SlidingTrack } from '@monkeyai/ui/components/sliding-indicator'
 import { loadImagePreview } from '@/entities/image-preview/preview'
 
 export type AssetPanelMode = 'canvas' | 'workspace'
@@ -130,10 +131,10 @@ export function CanvasAssetSidebar({ sessionId, designType, mode, layers, select
 
   return <aside className="design-canvas-asset-sidebar" role="dialog" aria-label={mode === 'canvas' ? labels.title : '设计素材'} onPointerDown={event => event.stopPropagation()} onWheel={event => event.stopPropagation()}>
     <header>
-      <div className="design-canvas-asset-tabs" role="tablist" aria-label="文件来源">
+      <SlidingTrack className="design-canvas-asset-tabs" role="tablist" aria-label="文件来源">
         <button type="button" role="tab" aria-selected={mode === 'canvas'} onClick={() => onModeChange('canvas')}>{labels.tab}</button>
         <button type="button" role="tab" aria-selected={mode === 'workspace'} onClick={() => onModeChange('workspace')}>素材</button>
-      </div>
+      </SlidingTrack>
       <button type="button" aria-label="关闭" onClick={onClose}><HugeiconsIcon icon={Cancel01Icon} size={14} strokeWidth={1.8} /></button>
     </header>
     <label className="design-canvas-asset-search">

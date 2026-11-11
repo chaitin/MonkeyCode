@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖设计任务选择器、示例卡片与共享主题变量。
- * [OUTPUT]: 提供任务入口、分类、示例卡片与输入框的样式。分类按钮为 32px 短名按钮，未选中时描边比卡片边框淡一档，悬停回到常规描边，选中加深，居中换行、不横向滚动，「更多」只留图标并展开未开放类型；进场由下向上淡入。设计案例不作为滚动锚点。
+ * [OUTPUT]: 提供任务入口、分类、示例卡片与输入框的样式。分类按钮为 32px 短名按钮，未选中、悬停和选中都不画描边，靠浅底分开，选中再加深底色，居中换行、不横向滚动，「更多」只留图标并展开未开放类型；进场由下向上淡入。设计案例不作为滚动锚点。
  * [POS]: 首页和设计会话共用的任务入口外观。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -124,7 +124,7 @@
 .design-task-modes button[aria-pressed="true"]:hover { color: var(--background); }
 .design-task-modes button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .design-task-modes button:disabled { cursor: not-allowed; opacity: .55; }
-/* 分类在输入框下方，是发现层：单色细描边、短名，描边比卡片淡一档，不和卡片抢存在感；整排明显窄于卡片并居中，放不下时换行，不横向滚动。 */
+/* 分类在输入框下方，是发现层：短名浅底、不画描边，不和卡片抢存在感；整排明显窄于卡片并居中，放不下时换行，不横向滚动。 */
 .design-category-row {
   display: flex;
   flex-wrap: wrap;
@@ -139,9 +139,9 @@
   gap: 6px;
   height: var(--control-height-sm);
   padding: 0 12px 0 10px;
-  border: 1px solid color-mix(in srgb, var(--border) 58%, transparent);
+  border: 1px solid transparent;
   border-radius: 10px;
-  background: transparent;
+  background: var(--muted);
   color: var(--muted-foreground);
   font: inherit;
   font-size: var(--text-sm);
@@ -166,8 +166,8 @@
 .design-category-row button:nth-child(8) { animation-delay: 384ms; }
 .design-category-row button:nth-child(9) { animation-delay: 436ms; }
 .design-category-row button:nth-child(n + 10) { animation-delay: 488ms; }
-.design-category-row button:is(:hover, [aria-expanded="true"]):not(:disabled) { border-color: var(--border); background: color-mix(in srgb, var(--muted) 64%, transparent); color: var(--foreground); }
-.design-category-row button[aria-pressed="true"] { border-color: color-mix(in srgb, var(--foreground) 26%, var(--border)); background: color-mix(in srgb, var(--muted) 64%, transparent); color: var(--foreground); }
+.design-category-row button:is(:hover, [aria-expanded="true"]):not(:disabled) { border-color: transparent; background: color-mix(in oklab, var(--foreground) 4%, var(--muted)); color: var(--foreground); }
+.design-category-row button[aria-pressed="true"] { border-color: transparent; background: color-mix(in oklab, var(--foreground) 8%, var(--muted)); color: var(--foreground); }
 .design-category-row button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .design-category-row button:disabled { cursor: not-allowed; opacity: .55; }
 .design-category-menu { min-width: 180px; }

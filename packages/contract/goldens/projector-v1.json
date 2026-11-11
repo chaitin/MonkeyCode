@@ -8,6 +8,7 @@
             "configurationRevision": 0,
             "createdAt": "2026-10-07T15:21:32.758Z",
             "expertId": "",
+            "goalSummary": null,
             "pinned": true,
             "status": "interrupted",
             "titleSource": "user"
@@ -21,6 +22,8 @@
     },
     "messages": {
       "session": {
+        "goal": null,
+        "goalModeAvailable": false,
         "id": "8f3cad25-4ffc-4411-807b-9a62f7d435ae",
         "cwd": "/nonexistent/monkeyai-projector/workspace",
         "title": "投影金样",
@@ -92,9 +95,7 @@
             "finishedAt": 1791386493425,
             "exitCode": 0
           }
-        ],
-        "goal": null,
-        "goalModeAvailable": false
+        ]
       },
       "messages": [
         {

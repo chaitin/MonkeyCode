@@ -2,33 +2,35 @@
   "list": {
     "sessions": [
       {
-        "sessionId": "d717e504-59b3-4b10-af52-7d60a7788467",
-        "cwd": "/nonexistent/monkeyai-fixture/workspace",
-        "title": "echo:第二个会话",
-        "updatedAt": "2026-10-07T10:38:49.548Z",
         "_meta": {
-          "status": "idle",
+          "agentsRunning": false,
+          "configurationRevision": 0,
           "createdAt": "2026-10-07T10:38:49.501Z",
           "expertId": "",
-          "configurationRevision": 0,
-          "titleSource": "prompt",
+          "goalSummary": null,
           "pinned": true,
-          "agentsRunning": false
-        }
+          "status": "idle",
+          "titleSource": "prompt"
+        },
+        "cwd": "/nonexistent/monkeyai-fixture/workspace",
+        "sessionId": "d717e504-59b3-4b10-af52-7d60a7788467",
+        "title": "echo:第二个会话",
+        "updatedAt": "2026-10-07T10:38:49.548Z"
       },
       {
-        "sessionId": "d4d40964-b5b3-434e-80df-859bfe00a2e8",
-        "cwd": "/nonexistent/monkeyai-fixture/workspace",
-        "title": "旧会话",
-        "updatedAt": "2026-10-07T10:38:49.475Z",
         "_meta": {
-          "status": "idle",
+          "agentsRunning": false,
+          "configurationRevision": 0,
           "createdAt": "2026-10-07T10:38:49.357Z",
           "expertId": "",
-          "configurationRevision": 0,
-          "titleSource": "user",
-          "agentsRunning": false
-        }
+          "goalSummary": null,
+          "status": "idle",
+          "titleSource": "user"
+        },
+        "cwd": "/nonexistent/monkeyai-fixture/workspace",
+        "sessionId": "d4d40964-b5b3-434e-80df-859bfe00a2e8",
+        "title": "旧会话",
+        "updatedAt": "2026-10-07T10:38:49.475Z"
       }
     ]
   },
@@ -52,28 +54,30 @@
   },
   "messages d4d40964-b5b3-434e-80df-859bfe00a2e8": {
     "session": {
+      "goal": null,
+      "goalModeAvailable": false,
       "id": "d4d40964-b5b3-434e-80df-859bfe00a2e8",
       "cwd": "/nonexistent/monkeyai-fixture/workspace",
       "title": "旧会话",
       "titleSource": "user",
       "model": "model",
+      "thinking": {
+        "enabled": true,
+        "effort": "medium"
+      },
       "resourceRevision": 1,
       "resourceIds": [],
       "resourcePreferences": {
         "enabled": {},
         "tool_states": {},
         "builtin_tools": {
-          "whitelist": [],
-          "blacklist": []
+          "blacklist": [],
+          "whitelist": []
         },
         "connector_bindings": {}
       },
       "resourcePreferencesRevision": 1,
       "skillSelectionVersion": 2,
-      "thinking": {
-        "enabled": true,
-        "effort": "medium"
-      },
       "mode": "default",
       "status": "idle",
       "createdAt": "2026-10-07T10:38:49.357Z",
@@ -82,11 +86,8 @@
         "used": 64,
         "window": 2000
       },
-      "files": [],
-      "goal": null,
-      "goalModeAvailable": false
+      "files": []
     },
-    "eventSeq": 66,
     "messages": [
       {
         "id": "u-turn-3",
@@ -103,14 +104,14 @@
         "id": "a-turn-3",
         "role": "assistant",
         "at": 1791369529422,
+        "startedAt": 1791369529411,
+        "endedAt": 1791369529422,
         "parts": [
           {
             "type": "text",
             "text": "第一轮 👋"
           }
-        ],
-        "startedAt": 1791369529411,
-        "endedAt": 1791369529422
+        ]
       },
       {
         "id": "u-turn-12",
@@ -127,6 +128,8 @@
         "id": "a-turn-12",
         "role": "assistant",
         "at": 1791369529475,
+        "startedAt": 1791369529440,
+        "endedAt": 1791369529475,
         "parts": [
           {
             "type": "tool_call",
@@ -136,9 +139,7 @@
             "type": "text",
             "text": "tool finished"
           }
-        ],
-        "startedAt": 1791369529440,
-        "endedAt": 1791369529475
+        ]
       }
     ],
     "toolCalls": {
@@ -151,14 +152,15 @@
         "input": {
           "command": "fake Read"
         },
-        "startedAt": 1791369529452,
-        "isError": false,
         "output": "文件内容",
+        "isError": false,
+        "startedAt": 1791369529452,
         "endedAt": 1791369529474
       }
     },
     "olderCursor": null,
-    "newerCursor": null
+    "newerCursor": null,
+    "eventSeq": 66
   },
   "outline d4d40964-b5b3-434e-80df-859bfe00a2e8": {
     "eventSeq": 66,
@@ -181,29 +183,31 @@
   },
   "messages d717e504-59b3-4b10-af52-7d60a7788467": {
     "session": {
+      "goal": null,
+      "goalModeAvailable": false,
       "id": "d717e504-59b3-4b10-af52-7d60a7788467",
       "cwd": "/nonexistent/monkeyai-fixture/workspace",
       "title": "echo:第二个会话",
       "titleSource": "prompt",
       "pinned": true,
       "model": "model",
+      "thinking": {
+        "enabled": true,
+        "effort": "medium"
+      },
       "resourceRevision": 1,
       "resourceIds": [],
       "resourcePreferences": {
         "enabled": {},
         "tool_states": {},
         "builtin_tools": {
-          "whitelist": [],
-          "blacklist": []
+          "blacklist": [],
+          "whitelist": []
         },
         "connector_bindings": {}
       },
       "resourcePreferencesRevision": 1,
       "skillSelectionVersion": 2,
-      "thinking": {
-        "enabled": true,
-        "effort": "medium"
-      },
       "mode": "auto",
       "status": "idle",
       "createdAt": "2026-10-07T10:38:49.501Z",
@@ -212,11 +216,8 @@
         "used": 25,
         "window": 2000
       },
-      "files": [],
-      "goal": null,
-      "goalModeAvailable": false
+      "files": []
     },
-    "eventSeq": 23,
     "messages": [
       {
         "id": "u-turn-1",
@@ -233,19 +234,20 @@
         "id": "a-turn-1",
         "role": "assistant",
         "at": 1791369529547,
+        "startedAt": 1791369529534,
+        "endedAt": 1791369529548,
         "parts": [
           {
             "type": "text",
             "text": "第二个会话"
           }
-        ],
-        "startedAt": 1791369529534,
-        "endedAt": 1791369529548
+        ]
       }
     ],
     "toolCalls": {},
     "olderCursor": null,
-    "newerCursor": null
+    "newerCursor": null,
+    "eventSeq": 23
   },
   "outline d717e504-59b3-4b10-af52-7d60a7788467": {
     "eventSeq": 23,

@@ -1,11 +1,12 @@
 /**
  * [INPUT]: 媒体工程草稿、预览时钟、共享导出任务和公共菜单。
- * [OUTPUT]: 多轨工程编辑与播放，图片页支持画布图片与 SVG；容器字幕随视频片段预览，音频分离原子静音原片，音频条可点音量线，锁定时保留只读预览和导出。
+ * [OUTPUT]: 多轨工程编辑与播放，图片页支持画布图片与 SVG；容器字幕随视频片段预览，音频分离原子静音原片，音频条可点音量线，锁定时保留只读预览和导出。轨道高度切换的选中底板滑动。
  * [POS]: 画布媒体工程内容与独立工程编辑器；修改先进入草稿，保存与导出分离。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
 import { MEDIA_PROJECT_VOLUME_KEYFRAME_LIMIT, type CanvasNode, type MediaProjectTextStyle, type MediaProjectCanvasNode, type MediaProjectClip, type MediaProjectMediaClip, type MediaProjectTrack, type MediaProjectTrackKind, type MediaProjectVolumeKeyframe } from '@monkeyai/protocol'
+import { SlidingTrack } from '@monkeyai/ui/components/sliding-indicator'
 import { SelectField } from '@/shared/ui/SelectField'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
 import { AudioClipWaveform } from './AudioNodeContent'
@@ -1544,10 +1545,10 @@ export function MediaProjectEditor({ sessionId, designPath, node, nodes, onClose
           </span>}
           <span className="media-project-actions-spacer" />
           <button type="button" className="media-project-icon-button media-project-snap-toggle" aria-label={snap ? '关闭吸附' : '开启吸附'} aria-pressed={snap} title={snap ? '吸附已开启：片段会对齐其他片段边界和播放头' : '吸附已关闭'} onClick={() => setSnap(value => !value)}><MediaProjectIcon name="magnet" size={15} /></button>
-          <div className="media-project-view-switch media-project-track-density" role="group" aria-label="轨道高度">
+          <SlidingTrack className="media-project-view-switch media-project-track-density" role="group" aria-label="轨道高度">
             <button type="button" aria-label="大轨道" title="大轨道：每条轨道更高" aria-pressed={trackDensity === 'large'} onClick={() => setTrackDensity('large')}><MediaProjectIcon name="tracksLarge" size={15} /></button>
             <button type="button" aria-label="紧凑轨道" title="紧凑轨道：一屏放下更多轨道" aria-pressed={trackDensity === 'compact'} onClick={() => setTrackDensity('compact')}><MediaProjectIcon name="tracksCompact" size={15} /></button>
-          </div>
+          </SlidingTrack>
           <MediaProjectTimelineDuration clock={clock} durationMs={durationMs} />
           <button type="button" className="media-project-icon-button" aria-label="缩小时间轴" title="缩小时间轴" disabled={timelineZoom <= 1} onClick={() => setTimelineZoom(value => Math.max(1, value - .25))}><MediaProjectIcon name="zoomOut" size={15} /></button>
           <input className="media-project-timeline-zoom-range" aria-label="时间轴缩放" type="range" min="1" max="4" step="0.25" value={timelineZoom} onChange={event => setTimelineZoom(Number(event.target.value))} />

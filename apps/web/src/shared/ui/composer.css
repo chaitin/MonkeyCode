@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖输入行数变量、composer-layout.css 的区域布局与全局设计变量；菜单搜索外观由 PickerSearchInput 自带样式提供。
- * [OUTPUT]: 提供输入框、能力菜单（专家项固定两行、设计小图居中留白）、20px 设计头像与 24px 其他专家头像与默认头像标识及附件样式，操作栏统一靠左，发送按钮统一靠右并带一圈克制的金属高光；更多操作固定为图标，权限在输入框宽于 600px 时显示模式文字，窄栏只留图标；加号在菜单打开时转 45 度变成叉，不铺灰圆；创建任务底边的权限下拉逐档带说明；窄栏再按信息价值收缩专家名；模型分类由统一入口承载。 包含仅目标启动后出现的与输入框叠接、随主题轻微加灰且保持文字对比的窄背板、自下向上露出、详情、编辑及常驻 Goal 入口，展开时仍保留目标控制；目标编辑复用共享输入组件，不叠加焦点外框；所有目标默认收起，收起时头部摘要单行省略；展开后头部只留状态和操作，说明最多四行，验收要求单独列开，超出部分在卡片内滚动，无验收结果时不渲染空报告，停止或等待原因、下一步与验收详情共用一层折叠，默认收起，文字恢复按钮保留在摘要行，窄栏允许控件换行，耗时与 Token 用量始终并列显示；有结果时只保留一层折叠；目标耗时与右侧按钮统一 24px 行高，保持视觉中心对齐。
+ * [OUTPUT]: 提供输入框、能力菜单（专家项固定两行、设计小图居中留白）、20px 设计头像与 24px 其他专家头像与默认头像标识及附件样式，操作栏统一靠左，发送按钮统一靠右并带一圈克制的金属高光；更多操作固定为图标，权限在输入框宽于 600px 时显示模式文字，窄栏只留图标；加号在菜单打开时转 45 度变成叉，不铺灰圆；加号菜单左右留白加大，图文间距 12px，分隔线收到行内容两侧、不贴边贯穿；创建任务底边的权限下拉逐档带说明；窄栏再按信息价值收缩专家名；模型分类由统一入口承载。 包含仅目标启动后出现的与输入框叠接、随主题轻微加灰且保持文字对比的无描边窄背板、自下向上露出、详情、编辑及常驻 Goal 入口，展开时仍保留目标控制；目标编辑复用共享输入组件，不叠加焦点外框；所有目标默认收起，收起时头部摘要单行省略；展开后头部只留状态和操作，说明最多四行，验收要求单独列开，超出部分在卡片内滚动，无验收结果时不渲染空报告，停止或等待原因、下一步与验收详情共用一层折叠，默认收起，文字恢复按钮保留在摘要行，窄栏允许控件换行，耗时与 Token 用量始终并列显示；有结果时只保留一层折叠；目标耗时与右侧按钮统一 24px 行高，保持视觉中心对齐。
  * [POS]: 会话与画布共用的输入区域样式入口，不依赖业务 feature。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -18,8 +18,7 @@
   min-width: 0;
   margin-bottom: -8px;
   padding-bottom: 8px;
-  border: 1px solid var(--border);
-  border-bottom: 0;
+  border: 0;
   border-radius: 12px 12px 0 0;
   background: color-mix(in srgb, var(--card) 95%, var(--foreground));
   color: color-mix(in srgb, var(--muted-foreground) 80%, var(--foreground));
@@ -103,9 +102,26 @@
 button.composer-options:is(:hover, [aria-expanded='true'], [data-popup-open]) {
   background: transparent;
 }
-.composer-menu.composer-options-menu {
-  width: 188px;
+html:root .composer-menu.composer-options-menu {
+  width: max-content;
+  min-width: 196px;
+  max-width: calc(100vw - 24px);
+  padding-inline: 10px;
   overflow: hidden;
+}
+.composer-menu.composer-options-menu :is(
+  [data-slot='dropdown-menu-sub-trigger'],
+  [data-slot='dropdown-menu-checkbox-item'],
+  [data-slot='dropdown-menu-item']
+) {
+  gap: 12px;
+  padding-inline: 12px;
+}
+.composer-menu.composer-options-menu [data-slot='dropdown-menu-checkbox-item'] {
+  padding-right: 36px;
+}
+.composer-menu.composer-options-menu [data-slot='dropdown-menu-separator'] {
+  margin-inline: 12px;
 }
 .capability-back {
   flex-shrink: 0;
@@ -807,8 +823,8 @@ button.composer-expert > .composer-expert-avatar {
 .composer-menu [data-slot='dropdown-menu-radio-item'],
 .composer-menu [data-slot='dropdown-menu-item'] {
   min-height: 32px;
-  padding: 6px 9px;
-  gap: 7px;
+  padding: 6px 12px;
+  gap: 12px;
   border-radius: 10px;
   font-size: var(--text-sm);
   line-height: 1.4;

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实模型菜单、思考能力表、隔离 DOM 与账号设置替身。
- * [OUTPUT]: 验证分组模型展示、默认图标、弹窗内思考选择及偏好恢复；深度与模型项的焦点高亮互不串用；异步保存期间菜单忙碌、提示不插入且压缩禁用。
+ * [OUTPUT]: 验证分组模型展示、默认图标、弹窗内思考选择及偏好恢复；深度与模型项的焦点高亮互不串用；异步保存期间菜单忙碌、提示不插入且压缩禁用。滑板组件在这个替身里不测量。
  * [POS]: 会话控件的回归入口；能力目录升级时核对可选项与旧偏好回退。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -43,6 +43,7 @@ function fixture(modelId = 'team', preference: ModelThinking | null = { enabled:
     '@monkeyai/ui/components/button': { Button: 'Button' },
     '@/shared/ui/PickerSearchInput': { PickerSearchInput: 'PickerSearchInput' },
     '@monkeyai/ui/components/tabs': new Proxy({}, { get: (_, name) => String(name) }),
+    '@monkeyai/ui/components/sliding-indicator': { useSlidingIndicator: () => null, slidingIndicatorVars: () => ({}) },
     '@monkeyai/protocol/models': protocol,
     '@/features/sessions/useMediaModels': { useMediaModels: () => ({ groups: [], saving: false }) },
     '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show: (section: string) => calls.push({ kind: 'manage', args: [section] }) }) },

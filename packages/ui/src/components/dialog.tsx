@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 Base UI Dialog、共享按钮、图标、样式合并及弹层挂载登记。
  * [OUTPUT]: 导出 Dialog 及触发器、遮罩、内容、标题、说明、页头、页脚和关闭组件。
- * [POS]: 共享 UI 的模态适配层；Base UI 负责焦点与开关状态，Portal 内登记实际挂载供通知定位。
+ * [POS]: 共享 UI 的模态适配层；Base UI 负责焦点与开关状态，主题统一动效，Portal 内登记实际挂载供通知定位。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 "use client"
@@ -52,7 +52,7 @@ function DialogOverlay({
       data-slot="dialog-overlay"
       forceRender
       className={cn(
-        "fixed inset-x-0 bottom-0 top-(--titlebar-height) isolate z-50 bg-black/20 duration-100 supports-backdrop-filter:backdrop-blur-xs data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0",
+        "fixed inset-x-0 bottom-0 top-(--titlebar-height) isolate z-50 bg-black/20 supports-backdrop-filter:backdrop-blur-xs",
         className
       )}
       {...props}
@@ -77,7 +77,7 @@ function DialogContent({
       <DialogPrimitive.Popup
         data-slot="dialog-content"
         className={cn(
-          "fixed top-[calc(50%+var(--titlebar-height)/2)] left-1/2 z-50 grid max-h-[calc(100svh-var(--titlebar-height)-2rem)] w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-6 overflow-y-auto overscroll-contain rounded-xl bg-popover p-6 text-sm wrap-anywhere text-popover-foreground ring-1 ring-foreground/10 duration-100 outline-none sm:max-w-md data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+          "fixed top-[calc(50%+var(--titlebar-height)/2)] left-1/2 z-50 grid max-h-[calc(100svh-var(--titlebar-height)-2rem)] w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-6 overflow-y-auto overscroll-contain rounded-xl bg-popover p-6 text-sm wrap-anywhere text-popover-foreground shadow-(--shadow-dialog) ring-1 ring-(--border-floating) outline-none sm:max-w-md",
           className
         )}
         {...props}

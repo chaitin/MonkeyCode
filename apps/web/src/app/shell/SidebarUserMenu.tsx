@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖当前账号与本机账号列表、账号头像、共享 Badge、登录流程及退出弹窗开关、设置 / 主题 / 反馈 / 更新入口、外观偏好、宿主外链、官网地址。
- * [OUTPUT]: 提供侧栏账号行与加宽的账户卡片；不展示或读取积分概览；账号与设置直接打开弹窗，不显示子菜单箭头；主题悬停列出浅色、深色、冰川蓝、磨砂灰和跟随系统，点选后按设置页同一套圆形揭开写入偏好；切换先确认，退出交给 LogoutDialog。
+ * [INPUT]: 依赖当前账号与本机账号列表、账号头像、共享 Badge、登录流程及退出弹窗开关、设备子菜单、设置 / 主题 / 反馈 / 更新入口、外观偏好、宿主外链、官网地址。
+ * [OUTPUT]: 提供侧栏账号行与加宽的账户卡片；不展示或读取积分概览；账号与设置直接打开弹窗，不显示子菜单箭头；设备子菜单列出可切换设备并勾选当前设备；主题悬停列出浅色、深色、冰川蓝、磨砂灰和跟随系统，点选后按设置页同一套圆形揭开写入偏好；切换先确认，退出交给 LogoutDialog。
  * [POS]: 侧栏底部唯一的常驻区块，和顶部品牌区对称：上面是产品，下面是人；收起态只剩头像，卡片不重复名字和邮箱。切换列表保留当前账号，名称旁复用账号设置的「当前」标签，只有选择其他账号才进入确认。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -32,6 +32,7 @@ import { WEBSITE_URL, websiteUrl } from '@/shared/links'
 import { usePrefs, type Theme } from '@/shared/prefs/store'
 import { revealTheme, themeRevealOrigin } from '@/shared/theme/theme-transition'
 import { notifyError } from '@/shared/notify-error'
+import { DeviceSwitcher } from './DeviceSwitcher'
 
 const ACCOUNT_THEMES: Theme[] = ['light', 'dark', 'century-blue', 'textured-gray', 'system']
 
@@ -100,6 +101,7 @@ export function SidebarUserMenu() {
               <HugeiconsIcon icon={Settings02Icon} size={16} strokeWidth={1.6} />
               {t('nav.settings')}
             </DropdownMenuItem>
+            <DeviceSwitcher key={account?.id} />
             <DropdownMenuSub>
               <DropdownMenuSubTrigger>
                 <HugeiconsIcon icon={PaintBoardIcon} size={16} strokeWidth={1.6} />

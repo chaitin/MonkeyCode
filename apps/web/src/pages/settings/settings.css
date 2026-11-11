@@ -1,0 +1,120 @@
+/**
+ * [INPUT]: 依赖设置弹窗标记、共享控件插槽和现有主题变量。
+ * [OUTPUT]: 设置页采用浅底分组、无硬边的次级按钮和下拉框、平面导航；形状沿用现有主题的方圆矩形，主操作、危险操作、校验和键盘焦点保持独立。
+ * [POS]: SettingsDialog 的局部视觉层；门户控件只在设置打开期间生效，不改变工作台或设计画布。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+.settings-dialog {
+  --settings-surface: var(--background);
+  --settings-group: var(--muted);
+  --settings-control: var(--secondary);
+  --settings-text: var(--foreground);
+  --settings-muted-text: var(--muted-foreground);
+  --settings-divider: var(--border);
+  background: var(--settings-surface);
+  color: var(--settings-text);
+}
+
+/* 独立中性色不改写基础主题变量，避免影响 Win7 对主题混色的预计算。 */
+:root:not(.dark):not([data-theme]) .settings-dialog {
+  --settings-surface: #fff;
+  --settings-group: #f7f7f7;
+  --settings-control: #f0f0f0;
+  --settings-text: #141414;
+  --settings-muted-text: #8c8c8c;
+  --settings-divider: #eee;
+}
+
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) .settings-dialog {
+  --settings-group: var(--emboss-control);
+  --settings-control: var(--emboss-control);
+}
+
+.settings-dialog .text-muted-foreground {
+  color: var(--settings-muted-text);
+}
+
+.settings-dialog .settings-nav {
+  border-color: var(--settings-divider);
+  background: transparent;
+}
+
+.settings-dialog .settings-nav [data-slot='button'] {
+  gap: 10px;
+  border-color: transparent;
+  color: var(--settings-text);
+  font-weight: var(--weight-regular);
+  box-shadow: none;
+}
+
+.settings-dialog .settings-nav [data-slot='button'][aria-current='page'] {
+  background: var(--settings-control);
+  color: var(--settings-text);
+  font-weight: var(--weight-medium);
+}
+
+.settings-dialog .settings-section-title {
+  font-size: 24px;
+  line-height: 32px;
+  font-weight: var(--weight-demibold);
+}
+
+.settings-dialog .settings-appearance {
+  gap: 12px;
+}
+
+.settings-dialog .settings-appearance > section {
+  gap: 12px;
+  padding: 20px;
+  border-radius: var(--radius-xl);
+  background: var(--settings-group);
+}
+
+.settings-dialog .settings-appearance > section h3 {
+  color: var(--settings-text);
+}
+
+.settings-dialog [data-slot='card'] {
+  border-color: transparent;
+  background: var(--settings-group);
+  box-shadow: none;
+}
+
+:root[data-settings-open] :is([data-slot='dialog-content'], [data-slot='alert-dialog-content'], [data-slot='popover-content']) [data-slot='button']:is([data-variant='outline'], [data-variant='secondary']):not([aria-invalid='true']) {
+  border-color: transparent;
+  background: var(--settings-control, var(--secondary));
+  color: var(--secondary-foreground);
+  box-shadow: none;
+}
+
+:root[data-settings-open] :is([data-slot='dialog-content'], [data-slot='alert-dialog-content'], [data-slot='popover-content']) [data-slot='button']:is([data-variant='outline'], [data-variant='secondary']):not(:disabled):is(:hover, [aria-expanded='true']) {
+  background: color-mix(in oklab, var(--foreground) 5%, var(--secondary));
+  color: var(--foreground);
+}
+
+:root[data-settings-open] :is([data-slot='dialog-content'], [data-slot='alert-dialog-content'], [data-slot='popover-content']) [data-slot='select-trigger']:not([aria-invalid='true']) {
+  border-color: transparent;
+  background: var(--settings-surface, var(--background));
+  box-shadow: none;
+}
+
+:root[data-settings-open] :is([data-slot='dialog-content'], [data-slot='alert-dialog-content'], [data-slot='popover-content']) [data-slot='select-trigger']:not(:disabled):is(:hover, [data-popup-open]) {
+  background: var(--settings-control, var(--secondary));
+}
+
+:root[data-settings-open] :is([data-slot='dialog-content'], [data-slot='alert-dialog-content'], [data-slot='popover-content']) :is([data-slot='button'], [data-slot='select-trigger']):not([aria-invalid='true']):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+
+@media (max-width: 639px) {
+  .settings-dialog .settings-section-title {
+    font-size: 20px;
+    line-height: 28px;
+  }
+
+  .settings-dialog .settings-appearance > section {
+    padding: 16px;
+  }
+}

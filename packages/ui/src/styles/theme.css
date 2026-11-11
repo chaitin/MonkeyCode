@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖 shadcn.css 基础色值、Tailwind 主题指令与 dark/data-theme/data-accent 状态。
- * [OUTPUT]: 提供应用字体、字号、控件尺寸、浅色侧栏底色及八种强调色的明暗变量；普通强调统一字重，嵌套强调保持标题、表头或外层强调的字重。
+ * [OUTPUT]: 提供字体、字号、控件尺寸、浅色主背景与侧栏底色、浮层淡描边与提示、菜单、对话框三级柔和阴影、弹层动效及八种强调色；统一强调字重，并保留嵌套语义字重。
  * [POS]: 共享样式的产品主题层；在生成的 preset 后加载，供工作台与命名主题复用。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -97,8 +97,9 @@ pre,
     --text-3xl: 1.875rem; /* 30px 余额、首页大标题 */
 }
 
-/* -- 浅色侧栏底色 -- */
+/* -- 默认浅色底色 -- */
 :root:not(.dark):not([data-theme]) {
+  --background: #fcfcfc;
   --sidebar: #f8f8f8;
 }
 
@@ -108,12 +109,82 @@ pre,
   --control-height-sm: 32px;
   --control-height-compact: 28px;
   --panel-header-height: 48px;
-  --shadow-floating: 0 8px 24px rgb(0 0 0 / .12);
-  --shadow-dialog: 0 24px 64px rgb(0 0 0 / .22);
+  --border-floating: rgb(0 0 0 / .05);
+  --shadow-floating: 0 4px 24px rgb(0 0 0 / .08);
+  --shadow-dialog: 0 12px 48px rgb(0 0 0 / .10);
+  --shadow-tooltip: 0 2px 10px rgb(0 0 0 / .06);
+}
+
+.dark {
+  --border-floating: rgb(255 255 255 / .08);
+  --shadow-floating: 0 4px 24px rgb(0 0 0 / .20);
+  --shadow-dialog: 0 12px 48px rgb(0 0 0 / .25);
+  --shadow-tooltip: 0 2px 10px rgb(0 0 0 / .16);
+}
+
+/* -- 弹层动效：尺寸与渐显分开，结束后不保留缩放合成层。 -- */
+:root {
+  --motion-duration-dialog: 200ms;
+  --motion-duration-menu: 300ms;
+  --motion-duration-fade: 200ms;
+  --motion-ease-invoke: cubic-bezier(0, 0, 0, 1);
+  --motion-ease-dismiss: cubic-bezier(1, 0, 1, 1);
+  --motion-ease-menu: cubic-bezier(.6, 1.32, 0, 1);
+}
+
+@keyframes surface-fade-in {
+  from { opacity: 0; }
+}
+@keyframes surface-fade-out {
+  to { opacity: 0; }
+}
+@keyframes dialog-scale-in {
+  from { scale: .75; }
+  to { scale: 1; }
+}
+@keyframes dialog-scale-out {
+  from { scale: 1; }
+  to { scale: .75; }
+}
+@keyframes menu-scale-in {
+  from { scale: .5; }
+  to { scale: 1; }
+}
+
+@layer components {
+  :is([data-slot='dialog-overlay'], [data-slot='alert-dialog-overlay'])[data-open] {
+    animation: surface-fade-in var(--motion-duration-fade) linear backwards;
+  }
+  :is([data-slot='dialog-overlay'], [data-slot='alert-dialog-overlay'])[data-closed] {
+    animation: surface-fade-out var(--motion-duration-fade) linear both;
+  }
+  :is([data-slot='dialog-content'], [data-slot='alert-dialog-content'])[data-open] {
+    animation: dialog-scale-in var(--motion-duration-dialog) var(--motion-ease-invoke) backwards;
+  }
+  :is([data-slot='dialog-content'], [data-slot='alert-dialog-content'])[data-open] > :not(style) {
+    animation: surface-fade-in var(--motion-duration-fade) linear backwards;
+  }
+  :is([data-slot='dialog-content'], [data-slot='alert-dialog-content'])[data-closed] {
+    animation: dialog-scale-out var(--motion-duration-dialog) var(--motion-ease-dismiss) both,
+      surface-fade-out var(--motion-duration-fade) linear both;
+  }
+  :is([data-slot='dropdown-menu-content'], [data-slot='dropdown-menu-sub-content'], [data-slot='context-menu-content'], [data-slot='popover-content'])[data-open] {
+    animation: menu-scale-in var(--motion-duration-menu) var(--motion-ease-menu) backwards,
+      surface-fade-in var(--motion-duration-fade) linear backwards;
+  }
+  :is([data-slot='dropdown-menu-content'], [data-slot='dropdown-menu-sub-content'], [data-slot='context-menu-content'], [data-slot='popover-content'])[data-closed] {
+    animation: surface-fade-out 150ms linear both;
+  }
+  :is([data-slot='dropdown-menu-content'], [data-slot='dropdown-menu-sub-content'], [data-slot='context-menu-content'])[data-open] [role^='menuitem'] {
+    animation: surface-fade-in var(--motion-duration-fade) var(--motion-ease-invoke)
+      calc(25ms + var(--menu-item-index, 0) * 10ms) backwards;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :is([data-slot='button'], [data-slot='dialog-content'], [data-slot='dialog-overlay'], [data-slot='dropdown-menu-content'], [data-slot='dropdown-menu-sub-content'], [data-slot='select-content'], [data-slot='tooltip-content']) {
+  :is([data-slot='button'], [data-slot='dialog-content'], [data-slot='alert-dialog-content'], [data-slot='dialog-overlay'], [data-slot='alert-dialog-overlay'], [data-slot='dropdown-menu-content'], [data-slot='dropdown-menu-sub-content'], [data-slot='context-menu-content'], [data-slot='popover-content'], [data-slot='select-content'], [data-slot='tooltip-content']),
+  :is([data-slot='dialog-content'], [data-slot='alert-dialog-content']) > :not(style),
+  :is([data-slot='dropdown-menu-content'], [data-slot='dropdown-menu-sub-content'], [data-slot='context-menu-content']) [role^='menuitem'] {
     animation: none;
     transition: none;
   }

@@ -79,7 +79,7 @@
   width: min(264px, calc(100cqw - 48px));
   max-height: min(360px, calc(100% - 16px));
   overflow: hidden;
-  border: 1px solid color-mix(in oklab, var(--border) 70%, transparent);
+  border: 1px solid var(--border-floating);
   border-radius: 12px;
   background: var(--popover);
   color: var(--popover-foreground);

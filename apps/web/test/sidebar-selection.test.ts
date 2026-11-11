@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖侧栏组件、会话 store 与 DOM 替身。
+ * [INPUT]: 依赖侧栏组件、会话 store、完整设备目标与 DOM 替身。
  * [OUTPUT]: 验证组合键选择、范围选择与批量删除；验证远程设计任务置灰仍可打开历史，保留画布的普通任务不置灰。
  * [POS]: 宿主与界面边界的行为回归；依赖由测试替身注入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -8,6 +8,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import * as React from 'react'
+import type { DeviceTarget } from '@monkeyai/protocol'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
 import * as errors from '../src/shared/errors.ts'
@@ -23,6 +24,7 @@ test('modifier clicks select sessions without navigating, Shift selects a range,
   const { createMemoryRouter, Outlet, useParams } = require('react-router')
   let router: any
   let remote = false
+  const remoteTarget: DeviceTarget = { serverId: '10000000-0000-4000-8000-000000000001', userId: '10000000-0000-4000-8000-000000000002', machineId: '10000000-0000-4000-8000-000000000003', transport: 'relay', name: '远程测试设备' }
   const roots: ReturnType<typeof createRoot>[] = []
   const requests: { method: string; params: any }[] = []
   const Pass = ({ children }: any) => React.createElement('div', null, children)
@@ -42,7 +44,7 @@ test('modifier clicks select sessions without navigating, Shift selects a range,
       connect: async () => ({ request: async (method: string, params: any) => { requests.push({ method, params }); return method === '_monkeyai/sessions/delete' ? { deleted: params.sessionIds, failed: [] } : {} } }),
       disconnect() {}, methods, setHandlers() {},
     },
-    '@/services/host': { windowTarget: () => remote ? { transport: 'relay' } : null, host: {}, initializeWindowTarget: async () => {} },
+    '@/services/host': { windowTarget: () => remote ? remoteTarget : null, host: {}, initializeWindowTarget: async () => {} },
     '@/shared/errors': errors,
     '@/shared/hotkeys/Shortcut': { Shortcut: () => null, HotkeyHint: () => null },
     '@/shared/notify-error': { notifyError: (error: unknown) => { throw error } },

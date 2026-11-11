@@ -1,5 +1,5 @@
 // [INPUT]: 本机偏好文件及独立的摘要生成和展示开关。
-// [OUTPUT]: 验证旧配置默认、独立修改、重读持久化及其他偏好不丢失。
+// [OUTPUT]: 验证旧配置默认关闭摘要生成、独立修改、重读持久化及其他偏好不丢失。
 // [POS]: 摘要偏好存储回归，不调用模型。
 // [PROTOCOL]: 变更时检查 guidelines.md。
 package store
@@ -17,7 +17,7 @@ func TestDisplaySummaryPreferencesAreIndependentAndPersistent(t *testing.T) {
 		t.Fatal(err)
 	}
 	local := NewLocalConfig(dir, nil, true)
-	if got := local.DisplayPreferences(); got.ToolSummaries || !got.ToolUseSummaries {
+	if got := local.DisplayPreferences(); got.ToolSummaries || got.ToolUseSummaries {
 		t.Fatalf("old display preference changed generation default: %+v", got)
 	}
 	disabled, enabled := false, true
@@ -43,7 +43,7 @@ func TestDisplaySummaryPreferencesAreIndependentAndPersistent(t *testing.T) {
 	}
 }
 
-func TestDisplaySummaryPreferencesDefaultOnWithoutRewriting(t *testing.T) {
+func TestDisplaySummaryPreferencesDefaultGenerationOffWithoutRewriting(t *testing.T) {
 	for _, raw := range []string{`{}`, `{"display":{}}`, `{"display":{"tool_use_summaries":null}}`} {
 		t.Run(raw, func(t *testing.T) {
 			dir := t.TempDir()
@@ -52,7 +52,7 @@ func TestDisplaySummaryPreferencesDefaultOnWithoutRewriting(t *testing.T) {
 				t.Fatal(err)
 			}
 			got := NewLocalConfig(dir, nil, true).DisplayPreferences()
-			if !got.ToolSummaries || !got.ToolUseSummaries {
+			if !got.ToolSummaries || got.ToolUseSummaries {
 				t.Fatalf("missing default: %+v", got)
 			}
 			data, err := os.ReadFile(path)

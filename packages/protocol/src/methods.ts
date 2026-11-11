@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖共享协议类型与参数校验规则。
- * [OUTPUT]: 独立的摘要生成与展示开关契约；ACP 方法表和参数校验，包含账号归属的云电脑查询与幂等变更、设备别名、文件引用预算和会话配置。 登记会话目标控制与默认预算设置的方法形状。
+ * [OUTPUT]: 独立的摘要生成与展示开关契约，生成默认关闭；ACP 方法表和参数校验，包含账号归属的云电脑查询与幂等变更、设备别名、文件引用预算和会话配置。 登记会话目标控制与默认预算设置的方法形状。
  * [POS]: 客户端和 runtime 方法契约的唯一来源。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -416,7 +416,7 @@ export const MONKEYAI_METHODS = {
   configMcpTest: request<{ server: LocalMcpServer }>('_monkeyai/config/mcp/test', '测试一条本机 MCP 配置：值为空串的 header/env 键用同名服务器已保存的值补齐，握手并列出工具；不保存，结果不含凭据', shape({ server: 'object' })),
   configRulesSet: request<{ content?: string }>('_monkeyai/config/rules/set', '保存本机规则', shape({ content: 'string?' })),
   configWorkspaceSet: request<{ additional_directories?: string[] }>('_monkeyai/config/workspace/set', '保存额外工作目录；引擎只在启动时读取它，返回值的 requiresRestart 为 true 时需重启引擎才生效', shape({ additional_directories: 'string[]?' })),
-  configDisplaySet: request<{ tool_summaries?: boolean; tool_use_summaries?: boolean }>('_monkeyai/config/display/set', '保存摘要偏好；tool_summaries 控制展示，tool_use_summaries 控制新建和恢复会话的摘要生成，均默认开启', shape({ tool_summaries: 'boolean?', tool_use_summaries: 'boolean?' })),
+  configDisplaySet: request<{ tool_summaries?: boolean; tool_use_summaries?: boolean }>('_monkeyai/config/display/set', '保存摘要偏好；tool_summaries 控制展示，tool_use_summaries 控制新建和恢复会话的摘要生成；展示默认开启，生成默认关闭', shape({ tool_summaries: 'boolean?', tool_use_summaries: 'boolean?' })),
   configGoalsSet: request<GoalPreferences>('_monkeyai/config/goals/set', '保存新建持续目标的默认 Token 预算；正安全整数，null 恢复系统默认的 200000000 Token，不改变已有目标', shape({ default_token_budget: 'number|null' })),
   configExpertsSet: request<{ experts?: unknown[] }>('_monkeyai/config/experts/set', '保存本机专家', shape({ experts: 'array?' })),
   configSkillsImport: request<{ path: string }>('_monkeyai/config/skills/import', '导入本机技能', shape({ path: 'string' })),

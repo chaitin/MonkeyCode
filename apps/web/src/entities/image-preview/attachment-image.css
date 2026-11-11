@@ -1,15 +1,19 @@
 /*
  * [INPUT]: 依赖 AttachmentImage 的展示形态、读取状态与全局设计变量。
- * [OUTPUT]: 提供缩略图、正文图片和文件名入口的基础样式。
+ * [OUTPUT]: 提供缩略图、正文图片和文件名入口的基础样式；缩略图从加载到成功或失败共用固定宽高，避免消息交接和多图换行抖动。
  * [POS]: image-preview 的共享样式；输入框按自身布局覆盖缩略图尺寸。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-/* 消息流里的缩略图：固定高度的小块，按比例裁切；读不到时是带图标的文件名 chip */
+/* 加载、成功和失败共用同一个占位；固定宽度也避免多图加载后重新换行。 */
 .attachment-image[data-variant='thumb'] {
   display: inline-flex;
+  flex-shrink: 0;
+  width: 98px;
+  height: 74px;
   max-width: 100%;
   min-width: 0;
   align-items: center;
+  justify-content: center;
   padding: 0;
   border: 1px solid color-mix(in oklab, currentColor 15%, transparent);
   border-radius: 8px;
@@ -29,10 +33,9 @@
 }
 .attachment-image[data-variant='thumb'] > img {
   display: block;
-  height: 72px;
-  width: auto;
-  max-width: 200px;
-  object-fit: cover;
+  height: 100%;
+  width: 100%;
+  object-fit: contain;
 }
 .attachment-image-fallback {
   display: inline-flex;

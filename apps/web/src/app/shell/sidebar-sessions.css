@@ -1,26 +1,58 @@
 /**
  * [INPUT]: 依赖侧栏按钮结构、SidebarReminder 的执行状态与四类提醒和主题令牌。
- * [OUTPUT]: 会话标题统一为 14px，普通与归档会话行高为 32px，行尾操作按钮垂直居中；执行中复用 20px 槽位内的蓝色脉冲圆点；文字提醒按实际宽度占位，悬停、键盘聚焦或菜单展开时原位换成操作按钮；项目标题为排序和更多操作让位，兼容窄屏抽屉。
+ * [OUTPUT]: 项目与会话标题统一为 15px 常规字重、20px 文字行高、32px 行高和7px 圆角矩形，相邻同类行留 2px 空隙，共用中性浅底高亮，置顶与归档项目文件夹同为 15px 字号，高亮同样固定为 32px 高，不随大小写或字形变化，当前会话不额外加粗；默认浅色沿用 QwenWork 的八成黑字及悬停、当前和按下灰底，深色与命名主题保留原配色；行尾操作按钮垂直居中；执行中复用 20px 槽位内的蓝色脉冲圆点；文字提醒按实际宽度占位，悬停、键盘聚焦或菜单展开时原位换成操作按钮；项目标题为排序和更多操作让位，兼容窄屏抽屉。
+ * 整行入口统一覆盖新建会话、项目、任务、置顶和归档文件夹、归档展开与空列表添加项目，固定 32px 高、20px 文字行高与7px 圆角矩形；图标操作和账号卡片不在此范围。
  * [POS]: AppSidebar 在 sidebar.css 后引入；统一固定侧栏与窄屏抽屉的行尾提醒和归档时间；提醒底色使用继承色伪元素与透明度，兼容 Chromium 108。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 
-/* ---------- 行尾文字 ---------- */
-:is(.app-sidebar, [data-mobile='true']) .sidebar-session > [data-sidebar='menu-button'] {
+/* 项目与任务共用文字和高亮，层级由缩进与展开箭头表达。 */
+:is(.app-sidebar, [data-mobile='true']) :is(.sidebar-session + .sidebar-session, .sidebar-project + .sidebar-project) {
+  margin-top: 2px;
+}
+/* 整行入口共用尺寸和状态，避免新建会话、归档分组或全小写名称漏用另一套高亮。 */
+:is(.app-sidebar, [data-mobile='true']) :is(.sidebar-section [data-sidebar='menu-button'], .sidebar-archived-toggle, .sidebar-add-project) {
   height: 32px;
+  padding-block: 6px;
+  border: 0;
+  border-radius: 7px;
+  line-height: 20px;
+}
+:is(.app-sidebar, [data-mobile='true']) :is(.sidebar-session > [data-sidebar='menu-button'], .sidebar-project-toggle) {
+  font-size: 15px;
+  font-weight: var(--weight-regular);
+  color: color-mix(in oklab, var(--sidebar-foreground) 70%, var(--muted-foreground));
+}
+:is(.app-sidebar, [data-mobile='true']) .sidebar-session > [data-sidebar='menu-button'] {
   gap: 4px;
-  font-size: 14px;
-  color: color-mix(in oklab, var(--sidebar-foreground) 30%, var(--muted-foreground));
 }
-:is(.app-sidebar, [data-mobile='true']) .sidebar-session > [data-sidebar='menu-button']:is(:hover, :focus-visible, [data-active], [data-selected]),
-:is(.app-sidebar, [data-mobile='true']) .sidebar-session > [data-sidebar='menu-button']:has(~ [data-sidebar='menu-action']:is(:hover, :focus-visible, [aria-expanded='true'])) {
+:is(.app-sidebar, [data-mobile='true']) :is(.sidebar-section [data-sidebar='menu-button'], .sidebar-archived-toggle, .sidebar-add-project):is(:hover, :focus-visible, :active, [data-active], [data-menu-open]):where(:not([data-selected])),
+:is(.app-sidebar, [data-mobile='true']) :is(.sidebar-section [data-sidebar='menu-button'], .sidebar-archived-toggle, .sidebar-add-project):has(~ [data-sidebar='menu-action']:is(:hover, :focus-visible, [aria-expanded='true'])):where(:not([data-selected])),
+:is(.app-sidebar, [data-mobile='true']) .sidebar-session[data-menu-open] > [data-sidebar='menu-button']:where(:not([data-selected])) {
+  background: color-mix(in oklab, var(--sidebar-foreground) 6%, transparent);
   color: var(--sidebar-accent-foreground);
 }
-:is(.app-sidebar, [data-mobile='true']) .sidebar-session[data-menu-open] > [data-sidebar='menu-button'],
-:is(.app-sidebar, [data-mobile='true']) .sidebar-project-toggle[data-menu-open] {
-  background: var(--sidebar-accent);
+:is(.app-sidebar, [data-mobile='true']) .sidebar-session > [data-sidebar='menu-button'][data-selected] {
   color: var(--sidebar-accent-foreground);
 }
+
+/* 默认浅色沿用 QwenWork：标题保持八成黑，悬停不加深；多选仍用主题色。 */
+:root:not(.dark):not([data-theme]) :is(.app-sidebar, [data-mobile='true']) :is(.sidebar-session > [data-sidebar='menu-button'], .sidebar-project-toggle):where(:not([data-selected])) {
+  color: #000c;
+}
+:root:not(.dark):not([data-theme]) :is(.app-sidebar, [data-mobile='true']) :is(.sidebar-section [data-sidebar='menu-button'], .sidebar-archived-toggle, .sidebar-add-project):is(:hover, :focus-visible, [data-menu-open]):where(:not([data-selected])),
+:root:not(.dark):not([data-theme]) :is(.app-sidebar, [data-mobile='true']) :is(.sidebar-session > [data-sidebar='menu-button'], .sidebar-project-toggle):where(:has(~ [data-sidebar='menu-action']:is(:hover, :focus-visible, [aria-expanded='true']))):where(:not([data-selected])),
+:root:not(.dark):not([data-theme]) :is(.app-sidebar, [data-mobile='true']) .sidebar-session[data-menu-open] > [data-sidebar='menu-button']:where(:not([data-selected])) {
+  background: #0000000a;
+}
+:root:not(.dark):not([data-theme]) :is(.app-sidebar, [data-mobile='true']) .sidebar-session > [data-sidebar='menu-button'][data-active]:where(:not([data-selected])) {
+  background: #0000000f;
+}
+:root:not(.dark):not([data-theme]) :is(.app-sidebar, [data-mobile='true']) :is(.sidebar-section [data-sidebar='menu-button'], .sidebar-archived-toggle, .sidebar-add-project):active:where(:not([data-selected])) {
+  background: #00000014;
+}
+
+/* ---------- 行尾文字 ---------- */
 :is(.app-sidebar, [data-mobile='true']) :is(.sidebar-project, .sidebar-folder) > [data-sidebar='menu-button'] {
   padding-right: 26px;
 }
@@ -80,6 +112,10 @@
   top: 50%;
   transform: translateY(-50%);
 }
+/* 项目容器包含子任务，不能用整个容器的 50% 定位行尾按钮。 */
+:is(.app-sidebar, [data-mobile='true']) .sidebar-project > [data-sidebar='menu-action'] {
+  top: 6px;
+}
 /* 项目同时展示排序和更多操作；窄屏抽屉也要分开两个按钮。
    右键菜单打开后即使鼠标移开，长标题仍需在排序按钮之前淡出。 */
 :is(.app-sidebar, [data-mobile='true']) :is(.sidebar-project-sort, .sidebar-project-action) {
@@ -129,7 +165,7 @@
   }
 }
 
-/* 归档会话沿用相同的字号和行高，文件夹行不变。
+/* 归档会话与项目文件夹统一为 15px 字号，高亮同样固定为 32px 高。
    行尾常驻归档时间。三个点不跟整行悬停出现，只在鼠标停到时间上、键盘落到这一行或菜单展开时顶上来，时间让开。 */
 :is(.app-sidebar, [data-mobile='true']) .sidebar-archived [data-slot='sidebar-menu'] {
   gap: 0;

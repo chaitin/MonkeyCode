@@ -1,7 +1,7 @@
 "use client";
 // beui.dev/components/motion/color-picker
 
-// 原版交互与动效保留；浮层交由 Base UI 定位、避让和管理焦点。
+// 原版交互与动效保留；Base UI 管理定位与焦点，外层表面沿用公共浮窗的淡边与阴影。
 import { Popover } from "@base-ui/react/popover";
 import {
   AnimatePresence,
@@ -1227,7 +1227,7 @@ export function ColorPickerContent({ align = "start", portalContainer, className
               {/* The surface fades on its own layer so the morphing area is never faded with it. */}
               <motion.div
                 aria-hidden="true"
-                className="absolute inset-0 -z-10 rounded-2xl border border-border bg-background shadow-[0_12px_32px_-8px_rgb(0_0_0/0.25)]"
+                className="absolute inset-0 -z-10 rounded-2xl border border-(--border-floating) bg-background shadow-(--shadow-floating)"
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}

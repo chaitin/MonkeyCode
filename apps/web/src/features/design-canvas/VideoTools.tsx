@@ -4,6 +4,7 @@ import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { ArrowUp02Icon, Cancel01Icon, Maximize01Icon, Minimize01Icon, PlusSignIcon } from '@hugeicons/core-free-icons'
 import { Button } from '@monkeyai/ui/components/button'
+import { SlidingTrack } from '@monkeyai/ui/components/sliding-indicator'
 import { Popover, PopoverContent, PopoverTrigger } from '@monkeyai/ui/components/popover'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@monkeyai/ui/components/select'
 import { connect } from '@/services/acp'
@@ -438,12 +439,12 @@ export function VideoWatermarkDialog({ node, style, onClose, onPreview, onConfir
           <label className="video-watermark-rotation is-wide"><span>旋转 <b>{draft.rotation}°</b></span><input className="video-watermark-slider" aria-label="水印旋转" aria-valuetext={`${draft.rotation}°`} type="range" min="-180" max="180" step="1" value={draft.rotation} onChange={event => update('rotation', Number(event.target.value))} /></label>
         </div>
         <div className="video-watermark-layout is-wide">
-          <div className="video-watermark-row"><span>位置布局</span><div className="video-watermark-segment video-watermark-layout-segment" role="group" aria-label="水印布局"><button type="button" aria-pressed={draft.layout === 'single'} onClick={() => update('layout', 'single')}>单个</button><button type="button" aria-pressed={draft.layout === 'tiled'} onClick={() => update('layout', 'tiled')}>平铺</button></div></div>
+          <div className="video-watermark-row"><span>位置布局</span><SlidingTrack className="video-watermark-segment video-watermark-layout-segment" role="group" aria-label="水印布局"><button type="button" aria-pressed={draft.layout === 'single'} onClick={() => update('layout', 'single')}>单个</button><button type="button" aria-pressed={draft.layout === 'tiled'} onClick={() => update('layout', 'tiled')}>平铺</button></SlidingTrack></div>
           {draft.layout === 'single' ? <div className="video-watermark-position-grid" role="group" aria-label="水印位置">
             {WATERMARK_POSITIONS.map(position => <button key={position.value} type="button" aria-label={position.label} title={position.label} aria-pressed={(draft.position ?? 'center') === position.value} onClick={() => update('position', position.value)}><span aria-hidden="true" /></button>)}
           </div> : <label className="video-watermark-spacing"><span>平铺间距</span><input className="video-watermark-slider" aria-label="平铺间距" aria-valuetext={`${draft.spacing}px`} type="range" min="0" max="240" step="4" value={draft.spacing} onChange={event => update('spacing', Number(event.target.value))} /></label>}
         </div>
-        <div className="video-watermark-row is-wide"><span>阴影</span><div className="video-watermark-segment"><button type="button" aria-pressed={!draft.shadow} onClick={() => update('shadow', false)}>关</button><button type="button" aria-pressed={draft.shadow} onClick={() => update('shadow', true)}>开</button></div></div>
+        <div className="video-watermark-row is-wide"><span>阴影</span><SlidingTrack className="video-watermark-segment"><button type="button" aria-pressed={!draft.shadow} onClick={() => update('shadow', false)}>关</button><button type="button" aria-pressed={draft.shadow} onClick={() => update('shadow', true)}>开</button></SlidingTrack></div>
       </div>
       <footer>{node.watermark && <button type="button" className="is-remove" onClick={onRemove}>移除水印</button>}<span /><button type="button" onClick={onClose}>取消</button><button type="button" className="is-primary" disabled={!draft.text.trim()} onClick={() => onConfirm({ ...draft, text: draft.text.trim() })}>应用</button></footer>
     </section>
@@ -546,7 +547,7 @@ export function VideoTimelineDialog({ sessionId, designPath, node, onClose, onCo
         </div>
         <fieldset className="image-sequence-settings" disabled={saving}>
           <legend className="sr-only">序列设置</legend>
-          <div className="image-sequence-settings-tabs" role="group" aria-label="序列设置面板"><button type="button" aria-pressed={settingsPanel === 'canvas'} onClick={() => setSettingsPanel('canvas')}>画幅与裁剪</button><button type="button" aria-pressed={settingsPanel === 'playback'} onClick={() => setSettingsPanel('playback')}>播放设置</button></div>
+          <SlidingTrack className="image-sequence-settings-tabs" role="group" aria-label="序列设置面板"><button type="button" aria-pressed={settingsPanel === 'canvas'} onClick={() => setSettingsPanel('canvas')}>画幅与裁剪</button><button type="button" aria-pressed={settingsPanel === 'playback'} onClick={() => setSettingsPanel('playback')}>播放设置</button></SlidingTrack>
           {settingsPanel === 'canvas' ? <>
             <div className="image-sequence-setting-field"><span>画幅比例</span><div className="image-sequence-ratios">{['original', '1:1', '4:3', '3:4', '16:9', '9:16', 'custom'].map(value => <button type="button" key={value} aria-pressed={ratioKey === value} onClick={() => {
               setRatioKey(value)
@@ -559,7 +560,7 @@ export function VideoTimelineDialog({ sessionId, designPath, node, onClose, onCo
               const ratio = ratioKey === 'custom' ? undefined : ratioKey === 'original' ? initialCanvas.width / initialCanvas.height : width! / height!
               setCanvas(current => sequenceCanvasSize(current, dimension, value, ratio))
             }} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() } }} /></label>)}</div></div>
-            <div className="image-sequence-setting-field"><span>图片适配</span><div className="image-sequence-fit" role="group" aria-label="图片适配方式"><button type="button" aria-pressed={canvas.fit === 'contain'} onClick={() => setCanvas(current => ({ ...current, fit: 'contain' }))}>完整显示</button><button type="button" aria-pressed={canvas.fit === 'cover'} onClick={() => setCanvas(current => ({ ...current, fit: 'cover' }))}>裁剪填满</button></div></div>
+            <div className="image-sequence-setting-field"><span>图片适配</span><SlidingTrack className="image-sequence-fit" role="group" aria-label="图片适配方式"><button type="button" aria-pressed={canvas.fit === 'contain'} onClick={() => setCanvas(current => ({ ...current, fit: 'contain' }))}>完整显示</button><button type="button" aria-pressed={canvas.fit === 'cover'} onClick={() => setCanvas(current => ({ ...current, fit: 'cover' }))}>裁剪填满</button></SlidingTrack></div>
             {canvas.fit === 'cover' && <div className="image-sequence-crop-controls">{(['positionX', 'positionY'] as const).map(position => <label key={position}>{position === 'positionX' ? '水平位置' : '垂直位置'}<input aria-label={position === 'positionX' ? '水平裁剪位置' : '垂直裁剪位置'} type="range" min={0} max={100} value={canvas[position] * 100} onChange={event => setCanvas(current => ({ ...current, [position]: Number(event.target.value) / 100 }))} /></label>)}<button type="button" onClick={() => setCanvas(current => ({ ...current, positionX: .5, positionY: .5 }))}>重置裁剪位置</button><p>统一应用于所有帧；仅在有溢出的方向裁剪，不改动原图。</p></div>}
           </> : <>
             <label>统一帧率<div><input aria-label="统一帧率" type="number" min={1} max={50} value={frameRate} onChange={event => setFrameRate(event.target.value)} /><span>fps</span><button type="button" disabled={!clips.length || !Number.isFinite(Number(frameRate)) || Number(frameRate) < 1 || Number(frameRate) > 50} onClick={() => setClips(current => sequenceClips(current.map(clip => ({ ...clip, durationMs: sequenceFrameDuration(1000 / Number(frameRate)) }))))}>应用全部</button></div></label>
@@ -1245,9 +1246,9 @@ export function VideoPromptComposer({ sessionId, node, models = [], disabled, fr
     })}</div></section>}
     {settingsOpen && <section ref={settingsPanel} className="design-video-settings" role="dialog" aria-label="视频生成设置">
       {tabModes.length > 0 && <span className="design-video-settings-label">生成方式</span>}
-      {tabModes.length > 0 && <div className="design-video-mode-tabs" role="tablist" aria-label="生成方式">
+      {tabModes.length > 0 && <SlidingTrack className="design-video-mode-tabs" role="tablist" aria-label="生成方式">
         {tabModes.map(mode => <button type="button" role="tab" aria-selected={generationMode === mode || mode === frameTabMode && isKeyframeMode} key={mode} disabled={disabled || submitting} onClick={() => selectMode(mode)}>{COMPOSER_MODE_LABELS[mode]}</button>)}
-      </div>}
+      </SlidingTrack>}
       {generationMode === 'reference' && <div className="design-video-reference-limits" aria-label="参考素材数量"><span>图片 {referenceFrames.length}/{maxReferences}</span>{mediaSpecs.map(spec => <span key={spec.role}>{spec.role === 'reference_audio' ? '音频' : '视频'} {selectedMedia.filter(option => option.role === spec.role).length}/{spec.max_count}</span>)}</div>}
       <span className="design-video-settings-label">比例</span>
       <div className="design-video-ratio-grid">

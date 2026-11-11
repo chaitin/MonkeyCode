@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖会话投影、分页状态、共享滚动活动监听、活动行可见条件、交互卡片、连接与会话模式、文件和浏览器打开回调、页面传入的摘要开关与本机 Markdown 展示偏好。
- * [OUTPUT]: 导出复用的本机用户气泡供创建页显示；展示消息、本地提交与上传进度、交互和运行提示；首条上传与提交占位保留日期分隔，避免创建交接时气泡跳动；按任务停止时间展示用户手动停止分隔提示；提供正文与工具后台历史搜索、选择结果后的目标工具展开、避开搜索浮层的按需定位与可随异步正文更新并跨独立节点树的多段文字高亮；消费消息定位或主动发送的贴底请求，手动展开详情时退出贴底，结束时间随文档流自然移动；正文滚动条空闲 600ms 后隐藏；用户气泡按偏好排版标题、加粗和代码，长正文交给 UserMessageBubble 折叠；文件引用边框跟随气泡字色；保留历史和状态读取重试入口。 活动行只取未结束的助手回复，准备阶段不复用历史正文。
+ * [OUTPUT]: 导出复用的本机用户气泡供创建页显示；展示消息、本地提交与上传进度、交互和运行提示；首条上传与提交占位保留日期分隔，避免创建交接时气泡跳动；切换会话等待历史加载与初始滚动稳定后整块淡入，首条创建交接无论是否已经提交均直接显示，后续分页和流式更新不重播；按任务停止时间展示用户手动停止分隔提示；提供正文与工具后台历史搜索、选择结果后的目标工具展开、避开搜索浮层的按需定位与可随异步正文更新并跨独立节点树的多段文字高亮；消费消息定位或主动发送的贴底请求，手动展开详情时退出贴底，结束时间随文档流自然移动；正文滚动条空闲 600ms 后隐藏；用户气泡按偏好排版标题、加粗和代码，长正文交给 UserMessageBubble 折叠；文件引用边框跟随气泡字色；保留历史和状态读取重试入口；回到最新仅显示圆形向下箭头，保留读屏名称。 活动行只取未结束的助手回复，准备阶段不复用历史正文；收到助手结束时间后默认折叠最终答复之前的过程，补充指令前的分段不冒充整轮结束。
  * [POS]: 会话转录视图；压缩记录使用无气泡和页脚的信息行，审批不等待无关配置，仅断线禁用；正文可选择复制，操作与元信息禁选；每行独立订阅消息，正文保留文件验证与打开入口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -11,7 +11,7 @@ import { useTranslation } from 'react-i18next'
 import { useShallow } from 'zustand/react/shallow'
 import { StickToBottom, useStickToBottomContext } from 'use-stick-to-bottom'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { Alert02Icon, ArrowDown01Icon, File01Icon, Layers01Icon } from '@hugeicons/core-free-icons'
+import { Alert02Icon, ArrowDown02Icon, File01Icon, Layers01Icon } from '@hugeicons/core-free-icons'
 import { isImageFile, type DesignCatalogItem, type MessagePart, type SessionFileChange } from '@monkeyai/protocol'
 import { Alert, AlertDescription } from '@monkeyai/ui/components/alert'
 import { Badge } from '@monkeyai/ui/components/badge'
@@ -45,6 +45,7 @@ import { mentionSegments } from './mention-query'
 import { parseUserMarkdown, type UserMarkdownInline } from './user-markdown'
 import { usePrefs } from '@/shared/prefs/store'
 import { pendingSteers, steerWaitReason } from './steer-wait'
+import { hasSessionCreation } from './creation'
 
 // 消息流。每条消息是一个 memo 过的行，只订阅自己的消息对象和用到的工具卡片；
 // 流式期间一个 chunk 只让正在生成的那条重渲染，其它行的 props 和订阅结果都不变。
@@ -84,17 +85,25 @@ export type { OpenWorkspaceFile } from '@/shared/workspace-reference'
 
 type QuestionCardRenderer = (props: QuestionCardProps) => ReactNode
 
-export function TranscriptView({ view, onOpenFile, onOpenWorkspaceFile, onOpenBrowser, onReuseMessage, summariesEnabled = true, questionShownElsewhere = false, renderQuestionDetails, renderQuestionCard }: { renderQuestionDetails?: QuestionDetailsRenderer; renderQuestionCard?: QuestionCardRenderer; summariesEnabled?: boolean; view: SessionView; onOpenFile: (file: SessionFileChange, mode: FileOpenMode) => void; onOpenWorkspaceFile?: OpenWorkspaceFile; onOpenBrowser?: (url: string) => void; onReuseMessage?: ReuseMessage; /** 页面正以别的形式（设计会话的风格卡片）显示这个提问，这里就不再出问题卡 */ questionShownElsewhere?: boolean }) {
+type TranscriptViewProps = { renderQuestionDetails?: QuestionDetailsRenderer; renderQuestionCard?: QuestionCardRenderer; summariesEnabled?: boolean; view: SessionView; onOpenFile: (file: SessionFileChange, mode: FileOpenMode) => void; onOpenWorkspaceFile?: OpenWorkspaceFile; onOpenBrowser?: (url: string) => void; onReuseMessage?: ReuseMessage; /** 页面正以别的形式（设计会话的风格卡片）显示这个提问，这里就不再出问题卡 */ questionShownElsewhere?: boolean }
+
+export function TranscriptView(props: TranscriptViewProps) {
+  return <SessionTranscript key={props.view.id} {...props} />
+}
+
+function SessionTranscript({ view, onOpenFile, onOpenWorkspaceFile, onOpenBrowser, onReuseMessage, summariesEnabled = true, questionShownElsewhere = false, renderQuestionDetails, renderQuestionCard }: TranscriptViewProps) {
   // 按会话重挂滚动容器：库里 initial 只对容器第一次长高生效，复用容器会让之后每次打开都走 resize 的弹簧动画，从顶部滑到底。
-  // 历史内容挂载后不应再变高（代码块高亮前后同高），只有流式输出才持续增长：流式用 smooth 滑着跟，其它情况 instant，
-  // 这样挂载后若还有什么在长高会直接以跳动暴露出来，而不是被动画盖住。
+  // 初始定位始终 instant，历史可见后才允许流式输出平滑跟随。
+  // 创建中页面已经显示首条输入，交接时不能再次隐藏它。
+  const [revealed, setRevealed] = useState(() => Boolean(view.initializing) || hasSessionCreation(view.id))
+  const reveal = useCallback(() => setRevealed(true), [])
   const streaming = view.newerCursor === null && view.status === 'running'
   const files = useMessageFiles(view.id, view.cwd, view.files, view.status === 'running', onOpenWorkspaceFile)
   const toolSelection = useMemo(() => view.searchMatch?.tool ? { target: view.searchMatch.tool, query: view.searchMatch.query, start: view.searchMatch.start, end: view.searchMatch.end } : undefined, [view.searchMatch])
   return (
-    <StickToBottom key={view.id} className="conversation-transcript relative min-h-0 flex-1" resize={streaming ? 'smooth' : 'instant'} initial="instant">
+    <StickToBottom key={view.id} className="conversation-transcript relative min-h-0 flex-1" resize={revealed && streaming ? 'smooth' : 'instant'} initial="instant">
       <ToolSearchContext.Provider value={toolSelection}>
-      <TranscriptContent view={view} summariesEnabled={summariesEnabled} onOpenFile={onOpenFile} onOpenWorkspaceFile={onOpenWorkspaceFile} onOpenBrowser={onOpenBrowser} onReuseMessage={onReuseMessage} questionShownElsewhere={questionShownElsewhere} renderQuestionDetails={renderQuestionDetails} renderQuestionCard={renderQuestionCard} />
+      <TranscriptContent view={view} revealed={revealed} onReveal={reveal} summariesEnabled={summariesEnabled} onOpenFile={onOpenFile} onOpenWorkspaceFile={onOpenWorkspaceFile} onOpenBrowser={onOpenBrowser} onReuseMessage={onReuseMessage} questionShownElsewhere={questionShownElsewhere} renderQuestionDetails={renderQuestionDetails} renderQuestionCard={renderQuestionCard} />
       <ConversationSearch sessionId={view.id} files={files} streamingId={streaming ? view.messages.at(-1)?.id : undefined} />
       <LatestPill view={view} />
       <MarkReadOnEnd view={view} />
@@ -103,10 +112,37 @@ export function TranscriptView({ view, onOpenFile, onOpenWorkspaceFile, onOpenBr
   )
 }
 
-function TranscriptContent({ view, onOpenFile, onOpenWorkspaceFile, onOpenBrowser, onReuseMessage, summariesEnabled = true, questionShownElsewhere, renderQuestionDetails, renderQuestionCard }: { renderQuestionDetails?: QuestionDetailsRenderer; renderQuestionCard?: QuestionCardRenderer; summariesEnabled?: boolean; view: SessionView; onOpenFile: (file: SessionFileChange, mode: FileOpenMode) => void; onOpenWorkspaceFile?: OpenWorkspaceFile; onOpenBrowser?: (url: string) => void; onReuseMessage?: ReuseMessage; questionShownElsewhere: boolean }) {
+function TranscriptContent({ view, revealed, onReveal, onOpenFile, onOpenWorkspaceFile, onOpenBrowser, onReuseMessage, summariesEnabled = true, questionShownElsewhere, renderQuestionDetails, renderQuestionCard }: { revealed: boolean; onReveal: () => void; renderQuestionDetails?: QuestionDetailsRenderer; renderQuestionCard?: QuestionCardRenderer; summariesEnabled?: boolean; view: SessionView; onOpenFile: (file: SessionFileChange, mode: FileOpenMode) => void; onOpenWorkspaceFile?: OpenWorkspaceFile; onOpenBrowser?: (url: string) => void; onReuseMessage?: ReuseMessage; questionShownElsewhere: boolean }) {
   const { t } = useTranslation()
   const { scrollRef, escapedFromLock, stopScroll, scrollToBottom } = useStickToBottomContext()
   useEffect(() => { if (scrollRef.current) return observeScrollActivity(scrollRef.current) }, [scrollRef])
+  useEffect(() => {
+    if (revealed || view.loading || view.scrollTarget) return
+    const scroller = scrollRef.current
+    if (!scroller) return
+    let frame = 0
+    let lastTop = -1
+    let lastHeight = -1
+    let lastViewport = -1
+    let stableFrames = 0
+    const started = performance.now()
+    const settle = () => {
+      const { scrollTop, scrollHeight, clientHeight } = scroller
+      const stable = Math.abs(scrollTop - lastTop) <= 1 && scrollHeight === lastHeight && clientHeight === lastViewport
+      stableFrames = stable ? stableFrames + 1 : 0
+      lastTop = scrollTop
+      lastHeight = scrollHeight
+      lastViewport = clientHeight
+      // 留出完整绘制帧，让贴底库与 ResizeObserver 先完成定位；持续输出时不无限等高度稳定。
+      if (stableFrames >= 2 || performance.now() - started >= 500) {
+        onReveal()
+        return
+      }
+      frame = requestAnimationFrame(settle)
+    }
+    frame = requestAnimationFrame(settle)
+    return () => cancelAnimationFrame(frame)
+  }, [revealed, view.loading, view.scrollTarget, scrollRef, onReveal])
   const answer = useSessions((s) => s.answer)
   const setMode = useSessions((s) => s.setMode)
   const connected = useSessions((s) => s.ready)
@@ -297,7 +333,9 @@ function TranscriptContent({ view, onOpenFile, onOpenWorkspaceFile, onOpenBrowse
 
   const questionProps: QuestionCardProps | undefined = view.question ? { ask: view.question, renderQuestionDetails, onSubmit: answers => answerQuestion(view.id, answers), onSkip: () => dismissQuestion(view.id) } : undefined
   return (
-    <StickToBottom.Content scrollClassName="chat-scroll auto-hide-scrollbar" className="chat-column flex flex-col gap-4 py-6" onClickCapture={event => {
+    <>
+    {!revealed && view.loading && <div className="chat-history-status pointer-events-none absolute inset-0 flex items-center justify-center" role="status" aria-label={t('session.loading')}><Spinner /></div>}
+    <StickToBottom.Content scrollClassName="chat-scroll auto-hide-scrollbar" className="chat-history-reveal chat-column flex flex-col gap-4 py-6" data-transcript-revealed={revealed} aria-busy={!revealed || undefined} onClickCapture={event => {
       // 手动查看内容时退出贴底，不能把列表的高度动画抵消成整页向上滚动。
       if ((event.target as Element).closest('[data-slot="collapsible-trigger"], summary')) stopScroll()
     }}>
@@ -399,6 +437,7 @@ function TranscriptContent({ view, onOpenFile, onOpenWorkspaceFile, onOpenBrowse
       )}
       <div ref={bottomRef} className="chat-sentinel" aria-hidden="true" />
     </StickToBottom.Content>
+    </>
   )
 }
 
@@ -510,16 +549,16 @@ function LatestPill({ view }: { view: SessionView }) {
     <div className="chat-latest">
       <Button
         type="button"
-        variant="outline"
-        size="sm"
+        variant="ghost"
+        size="icon-lg"
         className="chat-latest-button"
+        aria-label={t(view.newMessages ? 'session.newMessages' : 'session.latest')}
         onClick={() => {
           const ready = away ? showLatest(view.id) : Promise.resolve()
           void ready.then(() => scrollToBottom('smooth'))
         }}
       >
-        <HugeiconsIcon icon={ArrowDown01Icon} size={14} />
-        {t(view.newMessages ? 'session.newMessages' : 'session.latest')}
+        <HugeiconsIcon icon={ArrowDown02Icon} size={16} aria-hidden="true" />
       </Button>
     </div>
   )
@@ -708,6 +747,7 @@ const MessageRow = memo(function MessageRow({ sessionId, index, messageId, templ
     return m && m.id === messageId ? m : undefined
   })
   const sessionFiles = useSessions(s => s.views[sessionId]?.files)
+  const searchSelection = useSessions(s => s.views[sessionId]?.searchMatch?.messageId === messageId ? s.views[sessionId]?.searchMatch : undefined)
   const toolCalls = useSessions(
     useShallow((s) => {
       const v = s.views[sessionId]
@@ -738,7 +778,7 @@ const MessageRow = memo(function MessageRow({ sessionId, index, messageId, templ
           {message.origin?.type === 'notification' && <ContinuationNotice tasks={message.origin.tasks} />}
           <div className="flex min-w-0 flex-col gap-2">
             <AssistantMessageBoundary messageId={message.id} parts={message.parts} streaming={streaming}>
-              <AssistantMessage sessionId={sessionId} parts={message.parts} toolCalls={toolCalls} streaming={streaming} running={running} cwd={cwd} files={sessionFiles?.length ? sessionFiles : message.files} onOpenWorkspaceFile={onOpenWorkspaceFile} onOpenBrowser={onOpenBrowser} inlineGeneratedImages={inlineGeneratedImages} summariesEnabled={summariesEnabled} />
+              <AssistantMessage sessionId={sessionId} parts={message.parts} toolCalls={toolCalls} streaming={streaming} running={running} completed={!streaming && message.endedAt !== undefined && !continued} searchSelection={searchSelection} cwd={cwd} files={sessionFiles?.length ? sessionFiles : message.files} onOpenWorkspaceFile={onOpenWorkspaceFile} onOpenBrowser={onOpenBrowser} inlineGeneratedImages={inlineGeneratedImages} summariesEnabled={summariesEnabled} />
               {!streaming && message.files?.length ? <ReplyFiles files={message.files} cwd={cwd} onOpenFile={onOpenFile} /> : null}
             </AssistantMessageBoundary>
           </div>

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 多面板工作台类名与现有主题变量；分割线复用 app/styles.css 的 --workspace-divider，调宽颜色复用侧栏的 --sidebar-rail-grip。
- * [OUTPUT]: 会话页头显示 28px 工具按钮与 16px 图标；普通与设计工具共用 48px 导航行、对话同款底部分割线、圆角、细边和关闭入口；宽面板常显工具名称，窄面板保留选中项名称；工具打开态使用中性灰，面板缩放沿用左侧侧栏的居中短手柄。
+ * [OUTPUT]: 会话页头显示 28px 工具按钮与 16px 图标，工具菜单按最长选项收窄、左对齐，并保留两侧留白、勾选位置和 12px 图文间距，分隔线收到行内容两侧、不贴边贯穿；普通与设计工具共用 48px 导航行、对话同款底部分割线、圆角、细边和关闭入口；宽面板常显工具名称，窄面板保留选中项名称；工具打开态使用中性灰，面板缩放沿用左侧侧栏的居中短手柄。
  * [POS]: WorkbenchPanels 的共享样式；四工具导航在左，关闭入口在右；面板交换由导航触发，不绘制拖动和前后移动控件。对话的停靠和裁切由 session-workspace.css 定义。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -36,7 +36,9 @@ html.dark:not([data-theme='textured-gray']) .workbench-tool-button:focus-visible
 .workbench-pane-actions button { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted-foreground); cursor: pointer; }
 .workbench-pane-actions button:hover:not(:disabled) { color: var(--foreground); background: var(--muted); }
 .workbench button:focus-visible, .workbench-tool-button:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
-.workbench-tools-menu { width: 240px; max-width: calc(100vw - 24px); }
+html:root .workbench-tools-menu[data-slot='dropdown-menu-content'] { width: max-content; min-width: 0; max-width: min(220px, calc(100vw - 24px)); padding: 8px; }
+.workbench-tools-menu :is(.workbench-tool-item, [data-slot='dropdown-menu-radio-item']) { gap: 12px; padding-left: 12px; padding-right: 32px; }
+.workbench-tools-menu [data-slot='dropdown-menu-separator'] { margin-inline: 12px; }
 .workbench-tool-copy { display: flex; flex-direction: column; min-width: 0; }
 .workbench-tool-unavailable { font-size: var(--text-xs); white-space: normal; color: var(--muted-foreground); }
 .workbench-grid-scroll { display: flex; flex: 1; min-width: 0; min-height: 0; overflow: auto; }

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实输入框、工作台、首页和会话页及活动动效样式，以及隔离的模型与运行时夹具。
- * [OUTPUT]: goal 参数通过真实首页、会话和 ACP 控制装配目标设置、暂停、编辑与清除；uncertain 展示部分用量及默认折叠的验收记录，数据为隔离夹具，不连接真实模型；提供控件、home、session、session-creation、design-session 场景；recall 演示三条输入的方向键浏览与编辑保护，发送只追加本机示例消息，attachment 可附普通文件；media-models 提供媒体分类目录，idle 提供空闲会话；session-creation 用同一首条消息核对交接位置并通过预览事件完成创建；devices 支持 platform 宿主平台、device-name 长名称、single-device 单设备、device-list-failure 目录失败、开关、别名保存、many-devices 密集列表与 installer=ready（按目标架构返回安装包），保留主题、语言、侧栏和 background 偏好恢复。 budgeted、budget-complete、budget-uncertain 提供预算用量夹具；blocked 提供用量缺失停止原因与恢复操作，long-objective 验证多段长目标的单行摘要与下方滚动正文；goal-settings 提供默认预算配置预览，未自定义或留空恢复 2 亿 Token。
+ * [OUTPUT]: goal 参数通过真实首页、会话和 ACP 控制装配目标设置、暂停、编辑与清除；uncertain 展示部分用量及默认折叠的验收记录，数据为隔离夹具，不连接真实模型；提供控件、home、session、session-creation、design-session 场景；reply-fold 提供已结束回复的过程默认折叠预览；recall 演示三条输入的方向键浏览与编辑保护，发送只追加本机示例消息，attachment 可附普通文件；media-models 提供媒体分类目录，idle 提供空闲会话；session-creation 用同一首条消息核对交接位置并通过预览事件完成创建；devices 支持 platform 宿主平台、device-name 长名称、single-device 单设备、device-list-failure 目录失败、开关、别名保存、many-devices 密集列表与 installer=ready（按目标架构返回安装包），保留主题、语言、侧栏和 background 偏好恢复。 budgeted、budget-complete、budget-uncertain 提供预算用量夹具；blocked 提供用量缺失停止原因与恢复操作，long-objective 验证多段长目标的单行摘要与下方滚动正文；goal-settings 提供默认预算配置预览，未自定义或留空恢复 2 亿 Token。
  * [POS]: test 的浏览器验收入口；long-history 注入 120 轮含表格、长回复与代码块的历史，供真实输入性能回归。工作区目录返回完整空目录协议以支持真实五工具切换；真实页面只替换数据与宿主，背景验收在隔离浏览器中持久化。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -184,6 +184,22 @@ if (scene === 'home' || scene === 'session' || scene === 'session-creation' || s
     view.status = 'idle'
     view.messages = view.messages.slice(0, 1)
     view.queue = { paused: false, messages: [] }
+  } else if (params.has('reply-fold')) {
+    view.title = '对话结束后折叠预览'
+    view.status = 'idle'
+    view.queue = { paused: false, messages: [] }
+    view.toolCalls = { inspect: { id: 'inspect', name: 'Read', title: 'Read', kind: 'read', status: 'completed', input: { file_path: '/workspace/说明.md' }, output: '检查完成。' } }
+    view.messages = [
+      { id: 'user', role: 'user', at: Date.now() - 60_000, parts: [{ type: 'text', text: '你折叠一下我看看效果' }] },
+      { id: 'assistant', role: 'assistant', at: Date.now(), startedAt: Date.now() - 30_000, endedAt: Date.now(), parts: [
+        { type: 'text', text: '我先检查现有的对话展示方式。' },
+        { type: 'thought', text: '保留最终答复，把检查和操作过程放进可展开的入口。' },
+        { type: 'tool_call', toolCallId: 'inspect' },
+        { type: 'text', text: '检查完成，准备收起前面的过程内容。' },
+        { type: 'thought', text: '确认收起后仍可查看完整过程。' },
+        { type: 'text', text: '已经折叠。现在默认只显示最后这条回复。\n\n点击上方「执行过程」可以展开查看。' },
+      ] },
+    ]
   } else if (params.has('recall')) {
     view.title = '↑↓ 浏览三条输入 · 交互演示'
     view.status = 'interrupted'

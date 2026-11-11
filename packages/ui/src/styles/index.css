@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖 shadcn 基础样式、字体注册、产品主题与组件关系样式。
- * [OUTPUT]: 按基础样式、字体、主题、组件关系的顺序导入，声明应用与共享 UI 的 Tailwind 扫描范围。
+ * [OUTPUT]: 按基础样式、字体、主题、组件关系、分段滑板的顺序导入，声明应用与共享 UI 的 Tailwind 扫描范围。
  * [POS]: 共享样式的统一入口；产品主题在 preset 后加载。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -13,6 +13,7 @@
 @import "./fonts.css";
 @import "./theme.css";
 @import "./component-relations.css";
+@import "./sliding-indicator.css";
 
 /* Tailwind 扫描范围：所有 app 与本包的源码。路径相对本文件。 */
 @source "../../../../apps/**/src/**/*.{ts,tsx}";

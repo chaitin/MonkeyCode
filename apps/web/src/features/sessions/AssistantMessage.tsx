@@ -1,10 +1,10 @@
 /**
  * [INPUT]: 助手消息分片、工具调用投影、来源会话和文件、浏览器打开回调与页面传入的摘要开关。
- * [OUTPUT]: 带已验证文件引用及搜索文字定位标记的正文与实时活动流；本地化卡片标题提供独立搜索定位标记；工具搜索只展开目标执行段、父批次和卡片，匹配父脚本时可查看其自身记录；思考用 18px Y 形灯丝矢量灯泡标记，与执行步骤同级展示，操作图标占用原标记位置并表示状态，总览与步骤的展开箭头均紧跟标题且悬浮或键盘聚焦才显示，执行过程总览与步骤标题均不显示操作次数角标；通用工具行按图标、工具调用、工具原名展示，参数只留在详情；工具动作与对象以空格分隔，不插入分隔点；工作流步骤显示动作与真实工作流名称，缺失时保留通用标签；多操作批次按真实动作汇总文件名、搜索词或命令说明，同类对象去重且悬停保留安全路径，开启摘要时优先展示真实批次小结，无小结才汇总操作对象；单操作批次用操作说明展示，点击单个工具只展示该工具的完整调用记录，不合并父脚本，不再展示“查看技术详情”；ExecuteCode 有子工具时只展示子工具列表，没有子工具时可展开自身完整调用记录，操作说明不打开文件或网页，只有文件名和网址可以打开预览；优先展示操作说明并在剩余空间露出对象，执行脚本的命令同时展示实际脚本文件名，读取和写入文件仅显示文件名且悬停保留路径，开启摘要时多操作批次默认收起；关闭摘要时只显示“批量执行”并默认展开子操作，手动选择不随追加或开关变化重置，单操作仍不自动展开正文。生成图片跟在对应生成步骤后并横排，一排放不下时滚轮翻看，不集中接到回复末尾。
+ * [OUTPUT]: 带已验证文件引用及搜索文字定位标记的正文与实时活动流；本地化卡片标题提供独立搜索定位标记；工具搜索只展开目标执行段、父批次和卡片，匹配父脚本时可查看其自身记录；思考用 18px Y 形灯丝矢量灯泡标记，与执行步骤同级展示，操作图标占用原标记位置并表示状态，总览与步骤的展开箭头均紧跟标题且悬浮或键盘聚焦才显示，执行过程总览与步骤标题均不显示操作次数角标；通用工具行按图标、工具调用、工具原名展示，参数只留在详情；工具动作与对象以空格分隔，不插入分隔点；工作流步骤显示动作与真实工作流名称，缺失时保留通用标签；多操作批次按真实动作汇总文件名、搜索词或命令说明，同类对象去重且悬停保留安全路径，开启摘要时优先展示真实批次小结，无小结才汇总操作对象；单操作批次用操作说明展示，点击单个工具只展示该工具的完整调用记录，不合并父脚本，不再展示“查看技术详情”；ExecuteCode 有子工具时只展示子工具列表，没有子工具时可展开自身完整调用记录，操作说明不打开文件或网页，只有文件名和网址可以打开预览；优先展示操作说明并在剩余空间露出对象，执行脚本的命令同时展示实际脚本文件名，读取和写入文件仅显示文件名且悬停保留路径，摘要生成缺省关闭，开启摘要时多操作批次默认收起；关闭摘要时只显示“批量执行”并默认展开子操作，手动选择不随追加或开关变化重置，单操作仍不自动展开正文。生成图片跟在对应生成步骤后并横排，一排放不下时滚轮翻看，不集中接到回复末尾。消息确认结束后将最终正文之前的过程收进一个默认折叠入口，面板保留挂载且每次开合均按真实高度过渡，搜索定位会揭示该入口，压缩和错误提示保持可见。
  * [POS]: 会话消息展示；压缩完成以简短信息行展示，活动与历史均可手动收起，用户选择不随流式更新重置，整轮阶段与耗时仍由回复末尾活动行提供。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { memo, useContext, useEffect, useMemo, useState } from 'react'
+import { memo, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Alert02Icon, ArrowRight01Icon, BookOpen01Icon, CodeIcon, ComputerTerminal01Icon, File01Icon, FileEditIcon, Globe02Icon, Search01Icon, Settings02Icon } from '@hugeicons/core-free-icons'
@@ -68,6 +68,8 @@ export const AssistantMessage = memo(function AssistantMessage({
   onOpenBrowser,
   inlineGeneratedImages = true,
   summariesEnabled = true,
+  completed = false,
+  searchSelection,
 }: {
   sessionId?: string
   parts: MessagePart[]
@@ -81,6 +83,8 @@ export const AssistantMessage = memo(function AssistantMessage({
   /** 设计任务的图落在画布上，不再在对话里重复贴一张。 */
   inlineGeneratedImages?: boolean
   summariesEnabled?: boolean
+  completed?: boolean
+  searchSelection?: object
 }) {
   const fileReferences = useMessageFiles(sessionId, cwd, files, running, onOpenWorkspaceFile)
   const copy = useGenerationCopy()
@@ -100,9 +104,11 @@ export const AssistantMessage = memo(function AssistantMessage({
         : undefined,
     [sessionId],
   )
-  return (
-    <>
-      {blocks.map((block, index) => {
+  const finalIndex = blocks.map(block => block.type).lastIndexOf('text')
+  // 停止在工具中间时没有最终答复，不能把前一段进度说明冒充结果。
+  const history = blocks.slice(0, finalIndex)
+  const foldHistory = completed && finalIndex > 0 && history.some(block => block.type === 'text' || block.type === 'process') && !blocks.slice(finalIndex + 1).some(block => block.type === 'process')
+  const renderBlock = (block: (typeof blocks)[number], index: number) => {
         if (block.type === 'text') return <Markdown key={block.index} className="conversation-search-text" variant="chat" text={block.text} streaming={streaming && block.index === parts.length - 1} images={images} files={fileReferences} />
         if (block.type === 'compaction') return <CompactionNotice key={block.index} part={block.part} />
         if (block.type === 'error') return <ErrorNotice key={block.index} part={block.part} />
@@ -123,12 +129,49 @@ export const AssistantMessage = memo(function AssistantMessage({
           />,
           pictures.length ? <GeneratedImageRow key={`${block.index}-images`} label={copy('row', 'imageGeneration.row')}>{pictures.map(call => <GeneratedImage key={call.id} sessionId={sessionId!} call={call} />)}</GeneratedImageRow> : null,
         ]
-      })}
+      }
+  return (
+    <>
+      {foldHistory ? <>
+        <CompletedHistory searchSelection={searchSelection}>
+          <div className="flex min-w-0 flex-col gap-2">
+            {history.filter(block => block.type !== 'error' && block.type !== 'compaction').map(renderBlock)}
+          </div>
+        </CompletedHistory>
+        {history.filter(block => block.type === 'error' || block.type === 'compaction').map(renderBlock)}
+        {blocks.slice(finalIndex).map((block, index) => renderBlock(block, finalIndex + index))}
+      </> : blocks.map(renderBlock)}
       {sessionId && pendingVideos.map(call => <GeneratingVideo key={call.id} call={call} />)}
       {sessionId && videos.map(call => <GeneratedVideo key={call.id} sessionId={sessionId} call={call} />)}
     </>
   )
 })
+
+function CompletedHistory({ searchSelection, children }: { searchSelection?: object; children: ReactNode }) {
+  const { t } = useTranslation()
+  const [expanded, setExpanded] = useState(false)
+  const [revealed, setRevealed] = useState<object>()
+  const reveal = Boolean(searchSelection && searchSelection !== revealed)
+  useEffect(() => {
+    if (!reveal) return
+    setRevealed(searchSelection)
+    setExpanded(true)
+  }, [reveal, searchSelection])
+  const open = expanded || reveal
+  const label = t('session.executionProcess')
+  return (
+    <Collapsible open={open} onOpenChange={setExpanded} className="execution-trace completed-reply-history">
+      <CollapsibleTrigger className="execution-summary" title={t(open ? 'session.executionCollapse' : 'session.executionExpand')}>
+        <span className="execution-summary-label">{label}</span>
+        <HugeiconsIcon icon={ArrowRight01Icon} size={11} strokeWidth={1.6} className="execution-chevron" data-open={open || undefined} aria-hidden="true" />
+        <span className="execution-toggle-hint" aria-hidden="true">{t(open ? 'session.executionCollapseAction' : 'session.executionExpandAction')}</span>
+      </CollapsibleTrigger>
+      <CollapsibleContent keepMounted className="completed-reply-history-panel" role="region" aria-label={label}>
+        {children}
+      </CollapsibleContent>
+    </Collapsible>
+  )
+}
 
 /** 图片跟在包含这次生成的执行段后面，后续正文仍留在原位；同一调用只出现一次。 */
 function imageCallsIn(block: ProcessBlock, toolCalls: Record<string, ViewToolCall>, inlineGeneratedImages: boolean, running: boolean) {

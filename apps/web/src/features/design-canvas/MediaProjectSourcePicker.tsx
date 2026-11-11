@@ -4,6 +4,7 @@ import type { MediaProjectCanvasNode } from '@monkeyai/protocol'
 import { MEDIA_PROJECT_SOURCE_DRAG_TYPE, mediaProjectSourceLabel, projectSourceAccepted, type MediaProjectSource } from './media-project-sources'
 import { isSvgFile } from './media-project-files'
 import { MediaProjectAudition, MediaProjectIcon, MediaProjectThumbnail } from './MediaProjectVisuals'
+import { SlidingTrack } from '@monkeyai/ui/components/sliding-indicator'
 import { MediaProjectMediaDialog } from './MediaProjectMediaDialog'
 
 /** 素材库的两种浏览方式：网格是默认的两列卡片，列表占一整行。 */
@@ -55,7 +56,7 @@ export function MediaProjectSourcePicker({ sessionId, designPath, node, sources,
     }}>
     <div className="media-project-source-toolbar">
       <label className="media-project-source-search"><MediaProjectIcon name="search" size={14} /><input aria-label="搜索素材" placeholder={imageOnly ? '搜索图片素材' : '搜索媒体'} value={query} onChange={event => setQuery(event.target.value)} /></label>
-      <div className="media-project-view-switch" role="group" aria-label="素材浏览方式">{views.map(item => <button type="button" key={item.id} aria-label={item.label} title={item.label} aria-pressed={view === item.id} onClick={() => setView(item.id)}><MediaProjectIcon name={item.icon} size={15} /></button>)}</div>
+      <SlidingTrack className="media-project-view-switch" role="group" aria-label="素材浏览方式">{views.map(item => <button type="button" key={item.id} aria-label={item.label} title={item.label} aria-pressed={view === item.id} onClick={() => setView(item.id)}><MediaProjectIcon name={item.icon} size={15} /></button>)}</SlidingTrack>
     </div>
     <div className={`media-project-source-list is-${view}`}>
       {visible.length > 0 && <button type="button" className="media-project-add-media media-project-source-import" disabled={node.locked} onClick={() => setOpen(true)}><MediaProjectIcon name="plus" size={19} /><strong>{importLabel}</strong></button>}

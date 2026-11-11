@@ -1,6 +1,6 @@
 ---
 name: canvas-workflow
-description: 在 MonkeyAI 本地画布中执行网页、共用图片设计、Logo 或精修，并复用真实预览与设计评审。
+description: 执行独立图片风格提取、按风格生成、网页、图片、Logo 或精修；方法可组合，生成复用真实预览与设计评审。
 ---
 
 # Canvas Workflow
@@ -9,7 +9,9 @@ description: 在 MonkeyAI 本地画布中执行网页、共用图片设计、Log
 
 用户暂停后只回答当前问题，不自动续作；只有明确要求继续时才用 Workflow action=resume，并在 evidence 引用用户请求。
 
-先读取画布上下文和当前任务规则，再判断本轮是继续当前产物还是开始新产物，然后选择一条 route：
+先读取当前任务规则并判断本轮意图；只有创作或引用画布对象时才读取画布。风格提取是独立任务，不受首轮产物类型影响。判断本轮是继续当前产物还是开始新任务，然后选择一条 route：
+
+- `extract-image-style`：仅提取参考图风格、反推可复用提示词或保存模板；实际读图后分离风格与主体，保存并校验工作区 JSON。无需生图主体、品牌、编辑层或比例，不生成图片、不创建画布节点。
 
 - `create`：创建网页原型或通用 HTML 节点。网页原型预览必须按模板技能里的资源渲染页面，禁止把 `preview.mp4` 当成主视觉，也禁止 `controls` 和播放器控制条。`designType=prototype` 的网页原型只创建可交互 HTML 节点。多页原型必须先建立有序 page manifest，为每页指定唯一 `page_key`、route、目标、核心内容、主要交互和 `main_content_signature`，再逐页执行创建、提交、预览和评审循环；先锁定并贯穿复用全站 visual foundation，包括栅格、导航、字体、颜色、间距和组件。页面差异只由真实内容与功能驱动，相同布局和共享组件不是重复；不得原样复制页面专属主体内容或把同一节点冒充多个页面。`designType=slide_deck` 的 PPTX 不得进入本工作流，必须交回 `ppt-designer` 生成真实 `.pptx`；选了模板也只是该技能的起点。若已按宿主要求为预览调用 `canvas_create_html`，每一页必须传入与 `.pptx` 一致的 `slide_index`（从 1 开始，封面是 1）。画布 HTML 是可编辑 PPTX 的页面来源，但仍需由 `ppt-designer` 导出并验证真实 `.pptx`；不能仅交付画布预览。这两种任务都不得选择 `image`，不得传 `include_node_ids`，不得生成「合成海报」。
 - `poster`：海报、活动主视觉或宣传图；制作步骤自动提供 poster-design。
@@ -31,6 +33,8 @@ description: 在 MonkeyAI 本地画布中执行网页、共用图片设计、Log
 
 ## 长对话中的产物路由
 
+以下产物类型约束只针对创建或修改产物；用户仅要求提取图片风格时优先使用 extract-image-style，不被首轮 Logo、图片或 PPTX 选择覆盖。
+
 - 首轮先读取 `DESIGN_TASK.md` 或 `design-context.json`：`designType=slide_deck` 不得进入本工作流，交回 `ppt-designer`。`designType=image` 是能力范围。`initialArtifactType=image` 是图片能力范围；按当前真实产物选择 route：海报选择 poster，贺卡选择 greeting-card，Logo 保持 logo；Banner、品牌图、封面等没有内置专项技能时才选择 image 兜底。根据编辑需要选整图或分层；只有用户明确要求跳过设计流程/评审时才交回 `image-generation`。`initialArtifactType=logo` 才是用户选定的 Logo 产物。选择 Logo 必须走 `logo` route，用户指定风格或样例图时优先直接设计，否则优先走四模版一批流程，目录实际不可用时退回六方向；即使提示词描述的是标牌、图标或插画，也不能静默走单图 `create`。首轮粘贴的插画或标牌描述只作为 Logo 视觉线索，不能覆盖分类选择；缺少品牌名等会改变 Logo 构形的资料时先问。用户未指定方向时不用一张栅格图代替四模版或六方向探索；要求按参考图设计时直接遵循参考而不搜索模版，route 仍为 logo。
 - 后续每轮重新判断：仅修改当前产物时保持原 route；明确出现新的产物名称或交付目标时切换 route，并以当前轮意图为准。切换时先用 `Workflow action=cancel` 退出旧流程，成功后用 `Skill` 重新加载 `canvas-workflow`，再调用 `Workflow action=select_route`，不能在已选 route 上直接再次选择。
 - 当前处于 refine route 时，仅当用户明确要求新方向或全面重做时，先调用 Workflow 的 action=cancel，并在 evidence 记录用户原话；确认成功后用 Skill 重新加载 canvas-workflow，再调用 Workflow 的 action=select_route，图片兜底选择 image，海报选择 poster，贺卡选择 greeting-card，网页原型选择 create，在同一轮继续。不得用 complete_step 的 cancelled outcome 切换 route；不得因工具失败或评审未通过自行退出来绕过门禁。退出不删除已有产物，不要求新建会话。
@@ -38,7 +42,7 @@ description: 在 MonkeyAI 本地画布中执行网页、共用图片设计、Log
 - `logo` 服务 Logo、品牌标志、字标、Monogram 和品牌符号任务；用户指定风格或提供样例图要求照其设计时，直接按用户方向生成并审看一张位图，不搜索 OhMyInspire、不强制四案。否则调用 `design_catalog_logo_batch` 从 Logo 二级分类免费池随机取四个未使用模版与完整提示词，生成四张位图供选择或换批；接口实际失败或可用完整提示词不足四份时，自动按品牌简报探索六个无模版位图方向供选案/换批，不虚构模版。直接路径在位图质量成立后、探索路径在用户选中且位图成立后，才用 `media_vectorize_image` 转为真实 SVG 路径并重建字标；位图不得作为最终矢量交付。
 - 专项优先，通用兜底。海报选择 poster，贺卡选择 greeting-card，Logo 保持 logo；Banner、品牌图、封面等没有内置专项技能时才选择 image 兜底。不预加载其他类型的正文。image-design 仅维护兜底方法发现，image-production 维护共用制作协议，design-review 维护评审。flat 直接生成评审，不查找或适配外部技能；整图与禁止联网同时成立时在 understand 记录 flat_offline，不用 offline 覆盖整图方式，主体只按用户材料确认，缺少必要资料时询问，不联网补查；需要补方法时按 workflow 的实际调用检查完成 SkillSearch 和必要网页读取。方法可完整采用或部分借鉴，不创建或改写技能文件，不要求完整适配正文。查找失败记录真实限制，不另设用户确认关卡。
 
-除 Logo 外，只有用户实际提供图片且明确要求参考其风格、构图或视觉语言创作，才在 `image` 制作阶段按需加载 reference-image-style 并 分析参考图。仅上传素材、识图、分析或 OCR 不触发创作。没有参考图时正常继续；用户指定的参考读取失败时不猜测。Logo 始终留在 `logo` route 内分析参考，不直接描摹外部参考或冒充原创。
+reference-image-style 与 image-style-generation 是可组合的方法技能，不带另一份根 workflow。只有提取请求走独立 extract-image-style；已有模板生成按真实产物走 poster、greeting-card、image 或 logo，不要求原图、不重复提取；“仿这张图生成 xxx”在当前专项制作/规划步骤顺序组合两技能，不要求先保存或确认模板，不取消当前流程。仅上传素材、识图、普通内容分析或 OCR 不触发风格提取或创作。没有参考图时正常继续；用户指定的必要参考读取失败时不猜测。Logo 始终留在 logo route，风格模板视为明确方向，不搜索随机模版，不直接描摹外部参考或冒充原创。
 
 Logo 的 `analyze-logo-reference` 是可选参考分析，不是必须补图的门禁：未附图且未明确是否有参考时，使用 `AskUserQuestion` 询问一次，提供「没有参考图，直接设计」与「有参考图，我来提供」两个选项；等待真实回答，选择「没有参考图，直接设计」后在同一轮继续，以 `outcome=no_reference` 进入 `inspect-canvas`，不得只在正文提问后结束或要求再发一句继续。已提供参考图、已明确没有参考图或要求立即开始时不重复询问；已提供且成功分析时用 `outcome=ready`。选择提供参考图时保留当前步骤，等实际收到图片或可读路径后读取，不把待上传当作无参考。提供了图片但读取失败时，通过 `AskUserQuestion` 索取有效图片，用 `outcome=reference_unreadable` 留在本步骤等待重读，不取消整个工作流；`outcome=cancelled` 只表示用户明确取消任务。概念探索必须先生成、提交并展示真实四案或六案位图，之后用 `AskUserQuestion` 同时列出全部方案和独立的「换一批」（四案共 5 项、六案共 7 项），不能把文字方向表当作可选作品，也不能用「其他」代替换批。文稿问答的 2–4 项建议不适用于这个完整候选列表。
 
