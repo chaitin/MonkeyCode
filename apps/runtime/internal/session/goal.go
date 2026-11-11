@@ -1,5 +1,5 @@
 // [INPUT]: 依赖会话实例、引擎目标控制和持久状态。
-// [OUTPUT]: 查询和修改目标，按引擎持久版本同步所有观察端；新建时从执行设备读取默认 Token 预算，未自定义使用 2 亿 Token，其他操作不改预算。
+// [OUTPUT]: 查询和修改目标，按引擎持久版本同步所有观察端；新建时从执行设备读取默认 Token 预算，未自定义使用 2 亿 Token，其他操作不改预算；已结束的压缩结果不阻止创建目标。
 // [POS]: 会话目标的控制边界；普通消息不自动变为目标工作。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
@@ -112,7 +112,8 @@ func (m *Manager) Goal(ctx context.Context, p GoalRequest, client Client) (*engi
 		m.mu.Unlock()
 		return nil, jsonrpc.InvalidParams("session_closed")
 	}
-	if p.Action == "create" && (s.stored.Status == "running" || s.submission != nil || s.compaction != nil) {
+	// compaction 保存已结束的压缩结果，不是忙碌标记；手动压缩与这里共用 configuring 锁。
+	if p.Action == "create" && (s.stored.Status == "running" || s.submission != nil) {
 		m.mu.Unlock()
 		return nil, jsonrpc.InvalidParams("session_busy")
 	}
