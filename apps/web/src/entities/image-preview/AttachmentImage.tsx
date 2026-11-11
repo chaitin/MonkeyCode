@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖宿主图片能力、共享预览缓存、可见性检测与 ZoomViewer。
- * [OUTPUT]: 提供 AttachmentImage 与 absoluteImagePath；远程文件不提供本机定位。
+ * [OUTPUT]: 提供 AttachmentImage 与 absoluteImagePath；缩略图重挂时同步复用已完成预览，不闪回文件名占位；远程文件不提供本机定位。
  * [POS]: 图片预览的渲染入口；缩略图和正文图片进入视口时读取，文件名入口点击时读取。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -14,7 +14,7 @@ import { Dialog } from '@monkeyai/ui/components/dialog'
 import { ZoomViewer } from '@/shared/ui/ZoomViewer'
 import { host } from '@/services/host'
 import { notifyError } from '@/shared/notify-error'
-import { loadImagePreview, type ImageSource, type ImagePreview } from './preview'
+import { cachedImagePreview, loadImagePreview, type ImageSource, type ImagePreview } from './preview'
 import './attachment-image.css'
 
 // 图片的三种形态：thumb 用于消息流与输入框缩略图，inline 用于回复正文图片，都进入视口才读取、点击放大；
@@ -55,11 +55,14 @@ export function AttachmentImage({ source, name, variant = 'thumb', deferred = fa
   const { t } = useTranslation()
   const [element, setElement] = useState<HTMLElement | null>(null)
   const visible = useVisible(element, variant !== 'chip')
-  const [state, setState] = useState<State>({ status: 'idle' })
+  const [state, setState] = useState<State>(() => {
+    const preview = variant === 'thumb' && !deferred ? cachedImagePreview(source) : undefined
+    return preview ? { status: 'done', ...preview } : { status: 'idle' }
+  })
   const [open, setOpen] = useState(false)
   const [natural, setNatural] = useState<{ width: number; height: number } | null>(null)
   const key = source.kind === 'workspace' ? JSON.stringify([source.sessionId, source.path, source.fileRef]) : source.kind === 'host' ? source.uri : source.url
-  const loaded = useRef('')
+  const loaded = useRef(state.status === 'done' ? key : '')
   // StrictMode 会先卸载再重新挂载：挂载时必须重新置真，否则第一次读取回来的结果会被丢掉
   const mounted = useRef(true)
   useEffect(() => {

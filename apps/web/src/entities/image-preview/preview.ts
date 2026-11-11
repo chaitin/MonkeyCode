@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖本机 ACP、完整文件引用、远程文件协调器和宿主图片读取。
- * [OUTPUT]: 提供图片来源类型、imageSourceKey、loadImagePreview 与 resetImagePreviews。
+ * [OUTPUT]: 提供图片来源类型、imageSourceKey、cachedImagePreview、loadImagePreview 与 resetImagePreviews；已完成的预览可同步复用，避免消息交接时退回占位。
  * [POS]: 图片预览的数据入口；统一来源键并限制内存缓存容量。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -20,7 +20,8 @@ export type ImageSource =
 export type ImagePreview = { kind: 'image'; url: string } | { kind: 'unavailable'; reason: string }
 
 const MAX_ENTRIES = 48
-const cache = new Map<string, Promise<ImagePreview>>()
+type CachedPreview = { pending: Promise<ImagePreview>; preview?: ImagePreview }
+const cache = new Map<string, CachedPreview>()
 
 export const imageSourceKey = (source: ImageSource): string => {
   const key = source.kind === 'workspace' ? JSON.stringify(['workspace', source.sessionId, source.path, source.fileRef ? deviceFileKey(source.fileRef) : null]) : source.kind === 'host' ? `host:${source.uri}` : `remote:${source.url}`
@@ -38,6 +39,11 @@ async function fetchPreview(source: ImageSource): Promise<ImagePreview> {
   return { kind: 'unavailable', reason: result?.kind === 'unavailable' && result.reason ? result.reason : 'unsupported' }
 }
 
+/** 只读已完成的结果，不触发读取；来源与设备隔离规则和异步缓存相同。 */
+export function cachedImagePreview(source: ImageSource): ImagePreview | undefined {
+  return cache.get(imageSourceKey(source))?.preview
+}
+
 /** 同一来源复用请求和结果；调用抛错不缓存，达到上限时淘汰最久未用的项。 */
 export function loadImagePreview(source: ImageSource): Promise<ImagePreview> {
   const key = imageSourceKey(source)
@@ -45,19 +51,24 @@ export function loadImagePreview(source: ImageSource): Promise<ImagePreview> {
   if (cached) {
     cache.delete(key)
     cache.set(key, cached)
-    return cached
+    return cached.pending
   }
-  const pending = fetchPreview(source).catch((error: unknown) => {
-    cache.delete(key)
-    throw error
-  })
-  cache.set(key, pending)
+  const entry: CachedPreview = {
+    pending: fetchPreview(source).then(preview => {
+      entry.preview = preview
+      return preview
+    }).catch((error: unknown) => {
+      if (cache.get(key) === entry) cache.delete(key)
+      throw error
+    }),
+  }
+  cache.set(key, entry)
   while (cache.size > MAX_ENTRIES) {
     const oldest = cache.keys().next().value
     if (oldest === undefined) break
     cache.delete(oldest)
   }
-  return pending
+  return entry.pending
 }
 
 /** 账号切换或测试之间清空 */

@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖真实图片组件、可见性 DOM、宿主与异步读取替身。
+ * [INPUT]: 依赖真实图片组件、可见性 DOM、宿主、同步缓存未命中与异步读取替身。
  * [OUTPUT]: 验证按需读取、缩放保存与文件身份变化后的迟到结果隔离。
  * [POS]: 图片交互回归；执行设备文件不暴露控制端文件夹定位。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -24,7 +24,7 @@ test('a changed file identity reloads a chip and ignores the previous device res
     '@/shared/ui/ZoomViewer': { ZoomViewer: ({ actions, children }: { actions: React.ReactNode; children: React.ReactNode }) => React.createElement('div', null, actions, children) },
     '@/services/host': { host: {} },
     '@/shared/notify-error': { notifyError: () => {} },
-    './preview': { loadImagePreview: () => new Promise(resolve => replies.push(resolve)) },
+    './preview': { cachedImagePreview: () => undefined, loadImagePreview: () => new Promise(resolve => replies.push(resolve)) },
   })
   const { AttachmentImage } = loader.load(loader.source('entities/image-preview/AttachmentImage.tsx'))
   const container = document.createElement('div')
@@ -69,6 +69,7 @@ test('thumbnails load once revealed and open the viewer; chips read on click and
     '@/services/host': { host: { saveImage: async (dataUrl: string, name: string) => { saves.push([dataUrl, name]); return { saved: true, path: '/Users/me/Downloads/' + name } }, revealInFolder: async (path: string) => { revealed.push(path) } } },
     sonner: { toast: { success: (message: string) => toasts.push(message) } },
     './preview': {
+      cachedImagePreview: () => undefined,
       loadImagePreview: async (source: { kind: string; uri?: string; path?: string }) => {
         loads.push(source)
         return (source.uri ?? source.path ?? '').endsWith('bad.png') ? { kind: 'unavailable', reason: 'too_large' } : { kind: 'image', url: 'data:image/png;base64,AAA' }
