@@ -1,6 +1,13 @@
+/**
+ * [INPUT]: 依赖 Base UI 上下文菜单、共享样式与菜单条目动效 hook。
+ * [OUTPUT]: 导出指针定位的菜单、分组与菜单项。
+ * [POS]: 公共右键菜单；主题统一回弹与错峰渐显，保留 Base UI 定位和焦点行为。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import * as React from "react"
 import { ContextMenu as ContextMenuPrimitive } from "@base-ui/react/context-menu"
 import { cn } from "cn"
+import { useMenuItemMotion } from "../hooks/use-menu-item-motion"
 
 function ContextMenu({ ...props }: ContextMenuPrimitive.Root.Props) {
   return <ContextMenuPrimitive.Root data-slot="context-menu" {...props} />
@@ -12,6 +19,7 @@ function ContextMenuTrigger({ ...props }: ContextMenuPrimitive.Trigger.Props) {
 
 function ContextMenuContent({
   className,
+  ref,
   align,
   alignOffset,
   side,
@@ -22,6 +30,7 @@ function ContextMenuContent({
     ContextMenuPrimitive.Positioner.Props,
     "align" | "alignOffset" | "side" | "sideOffset"
   >) {
+  const attach = useMenuItemMotion(ref)
   // Base UI anchors context menus at the pointer; leaving side/align undefined keeps that default.
   return (
     <ContextMenuPrimitive.Portal>
@@ -34,7 +43,8 @@ function ContextMenuContent({
       >
         <ContextMenuPrimitive.Popup
           data-slot="context-menu-content"
-          className={cn("z-50 max-h-(--available-height) min-w-32 origin-(--transform-origin) overflow-x-hidden overflow-y-auto rounded-md bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10 duration-100 outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:overflow-hidden data-closed:fade-out-0 data-closed:zoom-out-95", className )}
+          ref={attach}
+          className={cn("z-50 max-h-(--available-height) min-w-32 origin-(--transform-origin) overflow-x-hidden overflow-y-auto rounded-md bg-popover p-1 text-popover-foreground shadow-(--shadow-floating) ring-1 ring-(--border-floating) outline-none data-closed:overflow-hidden", className )}
           {...props}
         />
       </ContextMenuPrimitive.Positioner>

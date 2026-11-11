@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖宿主更新操作与平台、useUpdateStatus、弹窗状态与发行日志渲染。
  * [OUTPUT]: 导出 UpdateDialog，展示检查、下载、安装及日志，并保存跳过与提醒偏好。
- * [POS]: 全局更新弹窗；手动入口和宿主提醒共用，更新状态不写入设置路由。
+ * [POS]: 全局更新弹窗；边缘样式沿用公共弹窗主题，手动入口和宿主提醒共用，更新状态不写入设置路由。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useRef, useState } from 'react'
@@ -104,7 +104,7 @@ export function UpdateDialog() {
 
   return (
     <Dialog open={open} onOpenChange={next => { if (!next) dismiss() }}>
-      <DialogContent showCloseButton={false} initialFocus={primary} className="update-dialog flex flex-col gap-0 overflow-hidden p-0 shadow-2xl sm:max-w-[540px]">
+      <DialogContent showCloseButton={false} initialFocus={primary} className="update-dialog flex flex-col gap-0 overflow-hidden p-0 sm:max-w-[540px]">
         <div className="flex shrink-0 items-center gap-4 px-6 pt-6 pb-5">
           <BrandLogo alt="" className="size-14 shrink-0 rounded-xl" />
           <div className="min-w-0 space-y-1.5">

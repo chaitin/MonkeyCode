@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 Base UI Popover、React 类型和共享类名合并工具。
  * [OUTPUT]: 提供浮层、触发器、内容、标题、描述与关闭入口。
- * [POS]: 共享非模态浮层；定位、焦点与关闭行为由 Base UI 提供。
+ * [POS]: 共享非模态浮层；Base UI 提供定位、焦点与关闭行为，主题提供回弹与渐显。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 "use client"
@@ -41,7 +41,7 @@ function PopoverContent({
         <PopoverPrimitive.Popup
           data-slot="popover-content"
           className={cn(
-            "z-50 max-h-(--available-height) w-72 origin-(--transform-origin) overflow-y-auto rounded-md bg-popover p-4 text-sm text-popover-foreground shadow-md ring-1 ring-foreground/10 duration-100 outline-none data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+            "z-50 max-h-(--available-height) w-72 origin-(--transform-origin) overflow-y-auto rounded-md bg-popover p-4 text-sm text-popover-foreground shadow-(--shadow-floating) ring-1 ring-(--border-floating) outline-none",
             className
           )}
           {...props}

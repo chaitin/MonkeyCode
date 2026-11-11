@@ -1,12 +1,13 @@
 /**
  * [INPUT]: 依赖 Base UI Menu 的交互与定位、cn 样式合并及共享图标。
  * [OUTPUT]: 导出下拉菜单、触发器、浮层、菜单项、子菜单与分组组件。
- * [POS]: 共享 UI 的下拉菜单封装；浮层默认跟随触发器宽度，调用方可通过 className 调整。
+ * [POS]: 共享 UI 的下拉菜单封装；主题统一回弹与错峰渐显，浮层默认跟随触发器宽度，调用方可通过 className 调整。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import * as React from "react"
 import { Menu as MenuPrimitive } from "@base-ui/react/menu"
 import { cn } from "cn"
+import { useMenuItemMotion } from "../hooks/use-menu-item-motion"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { ArrowRight01Icon, Tick02Icon } from "@hugeicons/core-free-icons"
 
@@ -32,12 +33,14 @@ function DropdownMenuContent({
   // 与选择列表一致，顶层容器内的菜单使用视口坐标，避免重复叠加容器偏移。
   positionMethod = portalContainer ? "fixed" : undefined,
   className,
+  ref,
   ...props
 }: MenuPrimitive.Popup.Props &
   Pick<
     MenuPrimitive.Positioner.Props,
     "align" | "alignOffset" | "side" | "sideOffset" | "anchor" | "positionMethod"
   > & { portalContainer?: MenuPrimitive.Portal.Props["container"] }) {
+  const attach = useMenuItemMotion(ref)
   // anchor lets a menu open at an arbitrary point (a right-click position) instead of a trigger element.
   return (
     <MenuPrimitive.Portal container={portalContainer}>
@@ -52,7 +55,8 @@ function DropdownMenuContent({
       >
         <MenuPrimitive.Popup
           data-slot="dropdown-menu-content"
-          className={cn("z-50 max-h-(--available-height) w-(--anchor-width) min-w-32 origin-(--transform-origin) overflow-x-hidden overflow-y-auto rounded-md bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10 duration-100 outline-none data-[side=bottom]:slide-in-from-top-2 data-[side=inline-end]:slide-in-from-left-2 data-[side=inline-start]:slide-in-from-right-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:overflow-hidden data-closed:fade-out-0 data-closed:zoom-out-95", className )}
+          ref={attach}
+          className={cn("z-50 max-h-(--available-height) w-(--anchor-width) min-w-32 origin-(--transform-origin) overflow-x-hidden overflow-y-auto rounded-md bg-popover p-1 text-popover-foreground shadow-(--shadow-floating) ring-1 ring-(--border-floating) outline-none data-closed:overflow-hidden", className )}
           {...props}
         />
       </MenuPrimitive.Positioner>
@@ -146,7 +150,7 @@ function DropdownMenuSubContent({
   return (
     <DropdownMenuContent
       data-slot="dropdown-menu-sub-content"
-      className={cn("w-auto min-w-[96px] rounded-md bg-popover p-1 text-popover-foreground shadow-lg ring-1 ring-foreground/10 duration-100 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95", className )}
+      className={cn("w-auto min-w-[96px] rounded-md bg-popover p-1 text-popover-foreground shadow-(--shadow-floating) ring-1 ring-(--border-floating)", className )}
       align={align}
       alignOffset={alignOffset}
       side={side}

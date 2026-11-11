@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 Base UI AlertDialog、Button 与共享关系样式。
  * [OUTPUT]: 提供确认对话框的触发器、遮罩、内容和操作。
- * [POS]: 共享确认弹窗；媒体与标题列通过 component-relations.css 协调。
+ * [POS]: 共享确认弹窗；主题统一缩放与渐显，媒体与标题列通过 component-relations.css 协调。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import * as React from "react"
@@ -36,7 +36,7 @@ function AlertDialogOverlay({
       data-slot="alert-dialog-overlay"
       forceRender
       className={cn(
-        "fixed inset-x-0 bottom-0 top-(--titlebar-height) isolate z-50 bg-black/20 duration-100 supports-backdrop-filter:backdrop-blur-xs data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0",
+        "fixed inset-x-0 bottom-0 top-(--titlebar-height) isolate z-50 bg-black/20 supports-backdrop-filter:backdrop-blur-xs",
         className
       )}
       {...props}
@@ -60,7 +60,7 @@ function AlertDialogContent({
         data-slot="alert-dialog-content"
         data-size={size}
         className={cn(
-          "group/alert-dialog-content fixed top-[calc(50%+var(--titlebar-height)/2)] left-1/2 z-50 grid max-h-[calc(100svh-var(--titlebar-height)-2rem)] w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-6 overflow-y-auto overscroll-contain rounded-xl bg-popover p-6 wrap-anywhere text-popover-foreground ring-1 ring-foreground/10 duration-100 outline-none data-[size=default]:max-w-xs data-[size=sm]:max-w-xs data-[size=default]:sm:max-w-lg data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+          "group/alert-dialog-content fixed top-[calc(50%+var(--titlebar-height)/2)] left-1/2 z-50 grid max-h-[calc(100svh-var(--titlebar-height)-2rem)] w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-6 overflow-y-auto overscroll-contain rounded-xl bg-popover p-6 wrap-anywhere text-popover-foreground shadow-(--shadow-dialog) ring-1 ring-(--border-floating) outline-none data-[size=default]:max-w-xs data-[size=sm]:max-w-xs data-[size=default]:sm:max-w-lg",
           className
         )}
         {...props}
