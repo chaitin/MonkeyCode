@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 共享主题的字号与控件高度，以及会话步骤和工具详情的 DOM 结构。
- * [OUTPUT]: 可随时收起的执行摘要、扫光标题与工具的 208px 跟随视口（点开后加上展开长度，详情滚轮交给这条滚动条）、按操作分组的批次，以及 26px 步骤、18px 图标与 2px 行间留白、图标间中心共轴、固定两段且两端各留 2px 空隙的淡虚线，磨砂灰单独增强可见度、思考灯泡、左侧操作类型图标、总览、步骤、结果与技术详情统一悬浮渐显的文字后置展开箭头；执行过程、思考和工具按网格行从收起过渡到展开、操作说明优先、路径按剩余宽度省略的独立文件/网址导航按钮、通用工具行按图标、工具调用、工具原名展示且不附参数、单操作直接展开详情、查看工具详情时执行结果默认展开并可独立收起，图标表示状态且步骤标题不显示操作次数角标。
+ * [OUTPUT]: 可随时收起的执行摘要、扫光标题与工具的 208px 跟随视口（点开后加上展开长度，详情滚轮交给这条滚动条）、按操作分组的批次，以及 26px 步骤、18px 图标与 2px 行间留白、图标间中心共轴、固定两段且两端各留 2px 空隙的淡虚线，磨砂灰单独增强可见度、思考灯泡、左侧操作类型图标、总览、步骤、结果与技术详情统一悬浮渐显的文字后置展开箭头；执行过程、思考和工具按网格行从收起过渡到展开、操作说明优先、路径按剩余宽度省略的独立文件/网址导航按钮、通用工具行按图标、工具调用、工具原名展示且不附参数、单操作直接展开详情、查看工具详情时执行结果默认展开并可独立收起，图标表示状态且步骤标题不显示操作次数角标；已结束回复的外层过程面板每次开合都使用真实高度过渡，保留内部状态，减少动态效果时直接切换。
  * [POS]: 会话执行过程的样式入口，由 AssistantMessage 引入，供思考、工具和子代理步骤共用；压缩结果用左对齐 14px 拉链文件图标，视觉大小与 18px 思考灯泡一致，图标下边缘与文字下边缘齐平，不再用圆点。执行过程使用会话过程墨，思考正文不再额外降透明度。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -13,6 +13,16 @@
   font-weight: var(--weight-normal);
   color: var(--chat-process-color, var(--muted-foreground));
   letter-spacing: normal;
+}
+/* 内容保留挂载时，动画跟随面板开合，不复用只在挂载时播放的 ExecutionReveal。 */
+.completed-reply-history-panel {
+  height: var(--collapsible-panel-height);
+  overflow: clip;
+  transition: height 240ms cubic-bezier(0.33, 0, 0.2, 1);
+}
+.completed-reply-history-panel[data-starting-style],
+.completed-reply-history-panel[data-ending-style] {
+  height: 0;
 }
 .execution-summary {
   display: flex;
@@ -839,6 +849,7 @@
   .execution-summary,
   .execution-toggle-hint,
   .execution-chevron,
+  .completed-reply-history-panel,
   .execution-motion {
     transition: none;
     grid-template-rows: 1fr;
