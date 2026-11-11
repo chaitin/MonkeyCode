@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖设置仓库、skill-library 检索、默认排序快照、创建向导、导入与替换弹窗及宿主文件选择。
- * [OUTPUT]: 导出 SkillsSection，提供技能检索、预览、个人技能编辑与导入、新会话默认启用开关。
+ * [OUTPUT]: 导出 SkillsSection，提供技能检索、预览、个人技能编辑与导入、新会话默认启用开关。来源下划线跟着选项滑动。
  * [POS]: 设置页的技能分区；向导分流 ZIP、文件夹导入与手动创建，有成功项时显示未筛选的个人目录。
  *        本次停留期间开关留在原位，重进分区按最新默认值排序；筛选始终读取实时状态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -134,7 +134,7 @@ export function SkillsSection() {
         if (RESOURCE_CATEGORIES.includes(value as SkillQuery['source'])) filter({ ...emptySkillQuery(value as SkillQuery['source']), defaultOnly: query.defaultOnly })
       }}>
         <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-2">
-          <TabsList variant="line" aria-label={t('settings.skills.categoriesLabel')} className="gap-3 px-0">
+          <TabsList variant="line" aria-label={t('settings.skills.categoriesLabel')} className="gap-3 px-0 [--tabs-line:var(--primary-text)]">
             {RESOURCE_CATEGORIES.map(category => <TabsTrigger key={category} value={category} aria-label={t('settings.skills.categories.' + category)} className="gap-2 px-3 after:bg-primary-text data-active:text-primary-text dark:data-active:text-primary-text">
               {t('settings.skills.categories.' + category)}
               <span aria-hidden="true" className="text-xs tabular-nums text-muted-foreground">{counts[category]}</span>

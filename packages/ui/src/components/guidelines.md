@@ -46,7 +46,7 @@
 - `switch.tsx`：开关。
 - `table.tsx`：表格结构。
 - `sliding-indicator.tsx`：手写分段的选中底板。按选中项真实边框写入共享滑板变量，和页签 Indicator 用同一套 220ms 滑动。
-- `tabs.tsx`：标签页。底色页签默认滑一块选中底板，下划线页签不滑；调用方可用 indicator 关掉。
+- `tabs.tsx`：标签页。底色页签滑一块选中底板，下划线页签滑同一条下划线，时长相同；调用方可用 indicator 关掉。
 - `textarea.tsx`：多行输入和 ref 透传；旧浏览器补齐内容高度。
 - `toggle-group.tsx`：切换按钮组。
 - `toggle.tsx`：切换按钮。

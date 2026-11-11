@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖选中项写入的 --active-tab-left、--active-tab-top、--active-tab-width、--active-tab-height。
- * [OUTPUT]: 提供分段选中底板的定位，以及位置、宽度、高度的 220ms 滑动；减少动态效果时直接到位。外观由各控件自己写。
+ * [OUTPUT]: 提供分段选中底板和下划线的定位，以及 220ms 滑动；减少动态效果时直接到位。底板外观由各控件自己写，下划线颜色读 --tabs-line。
  * [POS]: 由共享样式入口引入。页签 Indicator 与手写分段共用这一块底板，避免各写一套时长。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -26,8 +26,30 @@
     height 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
+/* 下划线页签：一条线跟着选中项滑，不再让旧线消失、新线出现。位置对齐原来的 after：底边在按钮下方 5px，高 2px。 */
+.sliding-line {
+  position: absolute;
+  z-index: 1;
+  left: 0;
+  top: 0;
+  height: 2px;
+  width: var(--active-tab-width);
+  border-radius: 999px;
+  background: var(--tabs-line, var(--foreground));
+  transform: translate(var(--active-tab-left), calc(var(--active-tab-top) + var(--active-tab-height) + 3px));
+  pointer-events: none;
+  transition:
+    transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    width 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+[data-slot='tabs-list'][data-sliding-line] [data-slot='tabs-trigger']::after {
+  content: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .sliding-indicator {
+  .sliding-indicator,
+  .sliding-line {
     transition: none;
   }
 }
