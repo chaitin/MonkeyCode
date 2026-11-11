@@ -59,7 +59,7 @@ export function DeviceSwitcher() {
       {busy ? <Spinner className="size-4" /> : <HugeiconsIcon icon={ComputerIcon} size={16} strokeWidth={1.6} />}
       {t('settings.sections.devices')}
     </DropdownMenuSubTrigger>
-    <DropdownMenuSubContent className="sidebar-popup w-64">
+    <DropdownMenuSubContent className="sidebar-popup sidebar-device-menu w-64">
       <DropdownMenuRadioGroup value={selected} onValueChange={value => { void open(String(value)) }}>
         <DropdownMenuRadioItem value="local" disabled={busy} closeOnClick={remote}>
           <DevicePlatformIcon platform={localPlatform} size={16} />

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖会话与项目投影、SidebarBrand、SidebarUserMenu、名称表单、搜索弹窗与设备设置入口和壳层传入的宽度保存回调。
- * [OUTPUT]: 任务列表滚动时显示滚动条，停止 600ms 后隐藏；提供搜索与会话导航，展示执行中、待处理请求与未读结果，折叠项目按优先级汇总文字提醒，远程设计执行置灰但允许只读查看；会话工具由各自页头承载；新建入口仅展示图标与名称，下方远程连接入口直达设备设置，整行导航入口共用 32px 高、7px 圆角的矩形高亮，点击请求聚焦输入框；SessionSidebarItem 在 20px 槽位内展示当前执行专家，标题与新建会话的文字对齐，通用助理头像 20px，设计与用户头像 16px，兜底不铺底色，悬停时长标题在行内向左滚动，不展示悬浮信息卡，鼠标移到另一条对话上时之前打开的菜单收起；归档行右侧按时间实际宽度占位，鼠标停在时间上才换成三个点；提供项目操作、批量选择、底部账号卡片与侧栏调宽。调宽手柄只留无障碍名称，不挂 title，避免系统提示盖住主题。
+ * [OUTPUT]: 任务列表滚动时显示滚动条，停止 600ms 后隐藏；提供搜索与会话导航，展示执行中、待处理请求与未读结果，折叠项目按优先级汇总文字提醒，远程设计执行置灰但允许只读查看；会话工具由各自页头承载；新建入口仅展示图标与名称，下方远程连接入口直达设备设置，行尾用系统图标加短名称标出当前设备，本机写「本机」，远程写窗口目标名，认不出系统时只留文字，过长截断并保留完整提示；整行导航入口共用 32px 高、7px 圆角的矩形高亮，点击请求聚焦输入框；SessionSidebarItem 在 20px 槽位内展示当前执行专家，标题与新建会话的文字对齐，通用助理头像 20px，设计与用户头像 16px，兜底不铺底色，悬停时长标题在行内向左滚动，不展示悬浮信息卡，鼠标移到另一条对话上时之前打开的菜单收起；归档行右侧按时间实际宽度占位，鼠标停在时间上才换成三个点；提供项目操作、批量选择、底部账号卡片与侧栏调宽。调宽手柄只留无障碍名称，不挂 title，避免系统提示盖住主题。
  * 标题使用 SidebarTitle，按实际距离加减速滚动，并将关系样式限定到标题节点。
  * 折叠列表的留白放在无内边距的裁切层内部，收起后高度归零，不露出首行高亮。
  * [POS]: 工作台侧栏组合层；调宽手柄通过 rail 插槽挂在内容裁切层外，位于侧栏与主区间隙。品牌、账号卡片与名称表单由子组件承担，搜索在 SearchDialog 弹窗里。
@@ -73,7 +73,8 @@ import { useSettingsDialog } from '@/features/settings/useSettingsDialog'
 import { CreateProjectDialog } from '@/features/projects/CreateProjectDialog'
 import { ProjectSortMenu } from '@/features/projects/ProjectSortMenu'
 import { RelocateProjectDialog } from '@/features/projects/RelocateProjectDialog'
-import { host } from '@/services/host'
+import { host, windowTarget } from '@/services/host'
+import { DevicePlatformIcon } from '@/shared/DevicePlatformIcon'
 import { isMac, shortcutKeys, useHotkeyBinding } from '@/shared/hotkeys/useHotkey'
 import { notifyError } from '@/shared/notify-error'
 import { SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN } from '@/shared/prefs/store'
@@ -84,6 +85,32 @@ import './sidebar.css'
 import './sidebar-sessions.css'
 
 const EMPTY_SELECTION: ReadonlySet<string> = new Set()
+
+const KNOWN_PLATFORM = /^(macos|darwin|mac|windows|win32|linux|harmonyos|ohos)$/i
+
+function RemoteDeviceMark() {
+  const { t } = useTranslation()
+  const target = windowTarget()
+  const remoteName = target?.transport === 'relay' ? target.name.trim() : ''
+  const [remotePlatform, setRemotePlatform] = useState('')
+  useEffect(() => {
+    if (!remoteName || host.kind !== 'electron') return
+    let cancelled = false
+    void host.devices.list().then(directory => {
+      if (cancelled) return
+      setRemotePlatform(directory.devices.find(device => device.target.machineId === target?.machineId)?.platform ?? '')
+    }).catch(() => {})
+    return () => { cancelled = true }
+  }, [remoteName, target?.machineId])
+  const platform = remoteName ? remotePlatform : host.platform
+  const label = remoteName || t('nav.thisMachine')
+  return (
+    <span className="sidebar-remote-device" title={label}>
+      {KNOWN_PLATFORM.test(platform) && <DevicePlatformIcon platform={platform} size={14} />}
+      <span>{label}</span>
+    </span>
+  )
+}
 
 // 侧栏宽度由壳层保存：右缘手柄拖完把像素宽度交给 onResize，壳层写偏好并通过 --sidebar-width 应用回来
 export function AppSidebar({ onResize }: { onResize?: (width: number) => void } = {}) {
@@ -435,9 +462,10 @@ export function AppSidebar({ onResize }: { onResize?: (width: number) => void } 
               </SidebarMenuButton>
             </SidebarMenuItem>
             <SidebarMenuItem>
-              <SidebarMenuButton className="sidebar-compose" aria-haspopup="dialog" onClick={() => openSettings('devices')}>
+              <SidebarMenuButton className="sidebar-compose sidebar-remote" aria-haspopup="dialog" onClick={() => openSettings('devices')}>
                 <HugeiconsIcon icon={ComputerIcon} size={16} strokeWidth={1.6} />
-                <span>{t('nav.remoteConnection')}</span>
+                <span className="sidebar-remote-label">{t('nav.remoteConnection')}</span>
+                <RemoteDeviceMark />
               </SidebarMenuButton>
             </SidebarMenuItem>
           </SidebarMenu>

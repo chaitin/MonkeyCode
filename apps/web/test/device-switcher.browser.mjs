@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实工作台预览、Vite、生产样式与 Chromium。
- * [OUTPUT]: 验证新建会话下方的远程连接直达设备设置、账号菜单内的设备子菜单、可切换设备筛选、当前设备勾选与无操作、独立窗口与返回本机、目录刷新及原位重试、长名称、键盘和四主题；保留状态、改名与 x64/ARM64 安装选择回归。
+ * [OUTPUT]: 验证新建会话下方的远程连接直达设备设置、行尾的系统图标与短名称、账号菜单内的设备子菜单、可切换设备筛选、当前设备勾选与无操作、独立窗口与返回本机、目录刷新及原位重试、长名称、键盘和四主题；保留状态、改名与 x64/ARM64 安装选择回归。
  * [POS]: 手动界面回归：node apps/web/test/device-switcher.browser.mjs；仅使用合成账号和设备。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -43,6 +43,11 @@ try {
   }
   await account.waitFor()
   assert.equal(await page.locator('.device-switcher-trigger').count(), 0, '顶部不再展示设备入口')
+  const remoteRow = page.locator('.sidebar-remote')
+  await remoteRow.waitFor()
+  assert.equal((await remoteRow.locator('.sidebar-remote-device').innerText()).trim(), '本机')
+  assert.equal(await remoteRow.locator('.sidebar-remote-device').getAttribute('title'), '本机')
+  assert.equal(await remoteRow.getByRole('img', { name: 'macOS', exact: true }).count(), 1, '本机行尾展示系统图标')
   await openDevices()
   const windows = page.getByRole('menuitemradio', { name: /Windows 工作站/ })
   await windows.waitFor()
@@ -59,8 +64,8 @@ try {
   await page.screenshot({ animations: 'disabled', path: join(output, 'device-menu.png') })
   await windows.click()
   assert.deepEqual(await page.evaluate(() => JSON.parse(document.documentElement.dataset.deviceAction)), { open: '10000000-0000-4000-8000-000000000004', newWindow: true })
-  const remoteConnection = page.getByRole('button', { name: '远程连接', exact: true })
-  assert.equal(await page.getByRole('button', { name: '新建会话', exact: true }).evaluate(node => node.closest('li').nextElementSibling?.textContent), '远程连接', '远程连接紧跟在新建会话下方')
+  const remoteConnection = page.locator('.sidebar-remote')
+  assert.match(await page.getByRole('button', { name: '新建会话', exact: true }).evaluate(node => node.closest('li').nextElementSibling?.textContent ?? ''), /^远程连接/, '远程连接紧跟在新建会话下方')
   await remoteConnection.click()
   await page.getByRole('dialog').waitFor()
   await page.getByRole('heading', { name: '设备', exact: true }).waitFor()
@@ -144,6 +149,12 @@ try {
   assert.equal(await page.getByRole('dialog').count(), 1, 'finishing installation returns to the device list')
 
   await page.goto(base + '&sidebar&device=win')
+  await page.evaluate(() => { delete document.documentElement.dataset.deviceAction })
+  const remoteMark = page.locator('.sidebar-remote-device')
+  await remoteMark.getByText('Windows 工作站', { exact: true }).waitFor()
+  assert.equal(await remoteMark.getByRole('img', { name: 'Windows', exact: true }).count(), 1, '远程行尾展示那台机器的系统图标')
+  await page.locator('.sidebar-remote').click()
+  assert.deepEqual(await page.evaluate(() => JSON.parse(document.documentElement.dataset.deviceAction)), { settings: 'devices' })
   await openDevices()
   assert.equal(await windows.getAttribute('aria-checked'), 'true')
   await windows.click()
@@ -160,6 +171,10 @@ try {
   for (const platform of ['darwin', 'win32', 'linux']) {
     await page.setViewportSize({ width: 800, height: 700 })
     await page.goto(base + '&sidebar&device=win&platform=' + platform + '&device-name=' + encodeURIComponent(longName))
+    const remoteMark = page.locator('.sidebar-remote-device')
+    await remoteMark.waitFor()
+    assert.equal(await remoteMark.getAttribute('title'), longName)
+    assert.equal(await remoteMark.evaluate(node => node.scrollWidth > node.clientWidth), true, '远程连接行尾的长设备名截断')
     await openDevices()
     const name = submenu.locator('[title]').filter({ hasText: longName })
     await name.waitFor()
