@@ -287,7 +287,11 @@ export function normalizePart(raw: unknown): MessagePart | null {
     case 'error': {
       const reason =
         asString(record.reason) ?? asString(record.message) ?? 'unknown_error';
-      return { type: 'error', reason };
+      // 原文留着：界面在「详情」里给，报障时可以直接复制
+      const rawError = asString(record.rawError);
+      return rawError
+        ? { type: 'error', reason, rawError }
+        : { type: 'error', reason };
     }
     case 'canvas_node': {
       // 没有专用类型：降级成一行文件占位，M6 再设计画布卡片
@@ -484,6 +488,9 @@ export function normalizeMessage(
   if (startedAt !== undefined) message.startedAt = startedAt;
   if (endedAt !== undefined) message.endedAt = endedAt;
   if (record.streaming === true) message.streaming = true;
+  // 队列项 id：本地占位靠它被服务端回显认领，避免同一条消息出现两遍
+  const queueMessageId = asString(record.queueMessageId);
+  if (queueMessageId) message.queueMessageId = queueMessageId;
   return message;
 }
 

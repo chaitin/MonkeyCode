@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 src/api/http 的请求层、src/lib/contract 的读取结果解包与 messageTime 兜底。
- * [OUTPUT]: 提供 POST {httpBase}read/session 的读取入口：历史分页与会话大状态。
+ * [OUTPUT]: 提供 POST {httpBase}read/session 的读取入口：历史分页、会话大状态与待发送队列。
  * [POS]: 会话读取的唯一 HTTP 出口；store 与界面不自己拼 URL，也不解外层 result。
  * [PROTOCOL]: 响应外层多包一层 {"result":…}，失败为 {"error":{…}}；见 IMPLEMENTATION-NOTES 4.5。
  */
@@ -27,7 +27,8 @@ export const SESSION_READ_TIMEOUT_MS = 120_000;
 /** 本通道支持的方法白名单。 */
 export type SessionReadMethod =
   | '_monkeyai/session/messages'
-  | '_monkeyai/session/state/get';
+  | '_monkeyai/session/state/get'
+  | '_monkeyai/session/queue';
 
 /** 一次读取所需的连接参数；票据来自 deviceService.ticket。 */
 export interface SessionReadTransport {
@@ -162,6 +163,31 @@ export async function readSessionState(
       200,
       '会话状态响应不是对象',
     );
+  }
+  return record;
+}
+
+/* ---------------- 待发送队列 ---------------- */
+
+/**
+ * 读一次会话的待发送队列（`action: 'get'`）。
+ *
+ * 队列正文走数据通道而不是控制连接：附件与长正文会把 ACP 帧撑大，
+ * 而且协商 queueHTTP 之后远程连接的状态通知里只有 `queueChanged`，
+ * 正文只能从这里拿。写操作（add / remove）仍走 ACP，见 src/session/writer。
+ */
+export async function readSessionQueue(
+  transport: SessionReadTransport,
+  sessionId: string,
+): Promise<Record<string, unknown>> {
+  const result = await readSession<unknown>(
+    transport,
+    '_monkeyai/session/queue',
+    { sessionId, action: 'get' },
+  );
+  const record = asRecord(result);
+  if (!record) {
+    throw new ApiError(ClientError.invalidResponse, 200, '会话队列响应不是对象');
   }
   return record;
 }

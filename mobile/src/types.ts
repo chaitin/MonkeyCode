@@ -152,7 +152,13 @@ export type MessagePart =
   | { type: 'tool_call'; toolCallId: string }
   | { type: 'file'; name: string; uri: string; fileRef?: DeviceFileRef }
   | { type: 'compaction'; kind: string; tokensSaved?: number }
-  | { type: 'error'; reason: string };
+  | {
+      type: 'error';
+      /** 归一后的原因码（engine_cancelled / upstream_rate_limited …） */
+      reason: string;
+      /** 引擎原文；界面在「详情」里给，报障时可以直接复制 */
+      rawError?: string;
+    };
 
 export interface ChatMessage {
   id: string;
@@ -164,6 +170,15 @@ export interface ChatMessage {
   parts: MessagePart[];
   /** 流式进行中 */
   streaming?: boolean;
+  /**
+   * 本地已发出、还没等到服务端回显的用户消息。
+   *
+   * 点「立即发送」时先把正文放进对话列表，等真实的 user message 到达后再认领：
+   * 认领成功就清掉这个标记，服务端确认失败就把这条拿掉。
+   */
+  pending?: boolean;
+  /** 本地占位对应的队列项 id；服务端回显用它认领，避免出现两条一样的消息 */
+  queueMessageId?: string;
 }
 
 /** 工具调用详情，按 toolCallId 索引；与 ChatMessage 分开存放。 */

@@ -29,6 +29,8 @@ PODS:
     - React-Core
   - MonkeyConversationBlur (1.0.0):
     - React-Core
+  - MonkeyCrashLogs (1.0.0):
+    - React-Core
   - MonkeyDeviceInfo (1.0.0):
     - React-Core
   - MonkeyFileTransfer (1.0.0):
@@ -2288,6 +2290,7 @@ DEPENDENCIES:
   - hermes-engine (from `../node_modules/react-native/sdks/hermes-engine/hermes-engine.podspec`)
   - MonkeyContextMenu (from `./MonkeyContextMenu`)
   - MonkeyConversationBlur (from `./MonkeyConversationBlur`)
+  - MonkeyCrashLogs (from `./MonkeyCrashLogs`)
   - MonkeyDeviceInfo (from `./MonkeyDeviceInfo`)
   - MonkeyFileTransfer (from `./MonkeyFileTransfer`)
   - MonkeyQrScanner (from `./MonkeyQrScanner`)
@@ -2387,6 +2390,8 @@ EXTERNAL SOURCES:
     :path: "./MonkeyContextMenu"
   MonkeyConversationBlur:
     :path: "./MonkeyConversationBlur"
+  MonkeyCrashLogs:
+    :path: "./MonkeyCrashLogs"
   MonkeyDeviceInfo:
     :path: "./MonkeyDeviceInfo"
   MonkeyFileTransfer:
@@ -2561,9 +2566,10 @@ EXTERNAL SOURCES:
 SPEC CHECKSUMS:
   AsyncStorage: b1af8208aba0429d02dd74d24f1d07f14df49d1c
   FBLazyVector: e97c19a5a442429d1988f182a1940fb08df514da
-  hermes-engine: c3c52a04a71acc07f339e77fb37fbe2f67c6cfe9
+  hermes-engine: a3c3b6ee9e7d0f7ca4fdb0b7fae6705590998a7f
   MonkeyContextMenu: 7d94dcf3231d5587a0caa81f139b8957dc947084
   MonkeyConversationBlur: ad7655b78d84d5c6e5561736c3e80ac758231a0c
+  MonkeyCrashLogs: 90d7cd0eb2dedf94c4391657f67728fe39e64fb0
   MonkeyDeviceInfo: 88047585386c42d70d5be4677d2bc307ecb93ffb
   MonkeyFileTransfer: f5b3eeef1c027297ea6465913d533d98963c57c0
   MonkeyQrScanner: 0c81644560d9df9acfe3a0568d0f6a5c1b987aa7
@@ -2575,7 +2581,7 @@ SPEC CHECKSUMS:
   React: 1ba7d364ade7d883a1ec055bfc3606f35fdee17b
   React-callinvoker: bc2a26f8d84fb01f003fc6de6c9337b64715f95b
   React-Core: 7840d3a80b43a95c5e80ef75146bd70925ebab0f
-  React-Core-prebuilt: 73ae56cb2507d2ed4cda446cef02f4e4dcc841d1
+  React-Core-prebuilt: 72565aa6d2029219a6e54c2059f807d6610ab18f
   React-CoreModules: 2eb010400b63b89e53a324ffb3c112e4c7c3ce42
   React-cxxreact: a558e92199d26f145afa9e62c4233cf8e7950efe
   React-debug: 755200a6e7f5e6e0a40ff8d215493d43cce285fc
@@ -2640,7 +2646,7 @@ SPEC CHECKSUMS:
   ReactAppDependencyProvider: e96e93b493d8d86eeaee3e590ba0be53f6abe46f
   ReactCodegen: e65e5ec3d5ac6f721644824ee9b23a2431e6c882
   ReactCommon: 07572bf9e687c8a52fbe4a3641e9e3a1a477c78e
-  ReactNativeDependencies: 5a9f86f39025e79f5ccb5acf38d23173a02a6f1c
+  ReactNativeDependencies: af14df5c106d15ee0763cba4174858011f360ae0
   RNCMaskedView: d2578d41c59b936db122b2798ba37e4722d21035
   RNGestureHandler: 1e791cd6c02c467d59d143a3e3fe35c5310cdb52
   RNKeychain: 667b7bd224f14055ae4cb52b41a82ad0ad70574f
@@ -2650,6 +2656,6 @@ SPEC CHECKSUMS:
   RNWorklets: 86ed3e831983de01f7cbada982008109ff35b51d
   Yoga: c0b3f2c7e8d3e327e450223a2414ca3fa296b9a2
 
-PODFILE CHECKSUM: 977437a13dd852bdeb203a760ca0286625ba8a50
+PODFILE CHECKSUM: f905f2b5faa813f9ec2e67f0ebba0b59768359c6
 
 COCOAPODS: 1.15.2

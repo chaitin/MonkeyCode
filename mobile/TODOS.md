@@ -21,10 +21,10 @@
   ① **没有「立即发送」**：本轮进行中用户排了一条又想马上插进去，手机只能等这轮结束，或者撤销后重发。桌面端是 `sendNow`，运行中语义是插入本轮（steer），空闲时才是开新一轮。
   ② **不能调整顺序**：`move` + `beforeId` 没接，队列只能按插入顺序发；用户排错顺序时唯一的办法是全部撤销重排。
   ③ **不能编辑**：`beginEdit / update / endEdit` 没接。错别字只能撤销重打，而撤销会把附件一起丢掉（`removeQueued` 只按 id 删占位）。
-  ④ **队列不是服务端镜像**：手机从不调 `get`，`queued` 只是 `scratchOf(sessionId)` 的内存数组（`store/chat.ts:96-100`、`:1892`）。杀掉进程 / 切设备重进后列表空着，但服务端队列照样会在轮次结束后发出——用户看到的是「我明明没排队，怎么自己发了一条」。切到别的会话再回来同理。
+  ④ **队列不是服务端镜像**（**已修**）：原实现里手机从不调 `get`，`queued` 只是 `scratchOf(sessionId)` 的内存数组，杀掉进程 / 切设备重进后列表空着，服务端队列照样会在轮次结束后发出。现在 `session/state` 的 `queueChanged` 会触发一次 `get`，并在进会话、回前台、重连、运行中轮询时主动对齐；快照按 `eventSeq` 去重，add / remove 在途的条目以本地为准（`src/store/chat.ts` 的 `refreshQueue` / `applyQueueSnapshot`，读取走 `read/session` 数据通道）。
   ⑤ **撤销失败时界面先斩后奏**：`removeQueued`（`store/chat.ts:1960-1980`）先从本地列表删掉再打请求，服务端回 `invalid_queue_item`（已经开跑）时只在 `state.error` 挂一条错误，那条消息之后出现在正文里。方向是对的（本地不能装作还在排队），但用户在下一条消息出现前看不到任何「这条已经发出去了」的提示，只看到一条毫不相关的报错。
   ⑥ **视觉与入口**：`QueuedBar` 每行高度固定、正文 `numberOfLines={1}`，长消息只能看到开头；没有折叠，排三五条就把输入卡顶得很高；交叉 18×18 的撤销热区偏小（`QueuedBar.tsx:96-101`）。另外运行中按钮是「发送键原地变成排队键」（`Composer.tsx:196-220`），同一个位置两种语义，按错一次就是「本以为要立即发，结果排到了队尾」。
-  要改的话，桌面端那份 `PendingMessages` 可以直接当参照（折叠、拖拽/键盘排序、编辑、删除、立即发送、paused/resume、`submittingId`/`dispatchingId`/`unconfirmed` 三种在途态），但要先把 ④ 补上——不做 `get` 同步，其余交互都建立在会过期的本地数组上。可拆成「先补同步与立即发送 / 撤销反馈」「再补排序与编辑」两步做。
+  要改的话，桌面端那份 `PendingMessages` 可以直接当参照（折叠、拖拽/键盘排序、编辑、删除、立即发送、paused/resume、`submittingId`/`dispatchingId`/`unconfirmed` 三种在途态）。④ 已补上，其余交互可以在此基础上做。可拆成「立即发送与撤销反馈」「排序与编辑」两步。
 - **T6｜输出内容与输入区伸缩时对话列表会跳**：现象是流式输出时列表上下抖，输入区展开 / 收起时整段消息跟着弹一下。根因是**四条独立的定位逻辑同时在改同一个 ScrollView**，谁都不知道别人刚改过：
   〔代码核对〕上面四条都已按代码确认存在（行号取自当前 HEAD）；其中 ② 与 ④ 的**相对贡献**未实测，需要真机逐帧录屏或打点日志区分。另有一个容易被忽略的点：`scrollToOffset` 的落点是按 `contentHeight - viewportHeight` 算的（`ChatScreen.tsx:809-814`），而 `contentHeight` 来自 `onContentSizeChange`、`viewportHeight` 来自 `onLayout`，两者都不是同帧更新的——footer 动画期间这两个值会各自滞后不同的帧数。
   ① **三个触发器各自要求贴底**：`messages` 变化（`ChatScreen.tsx:848-868`）、最后一条正文长度变化（:876-888）、`onContentSizeChange` 里内容变高（:1446-1452）。三者都调 `scrollToBottom`，而它自己也只在 rAF 里合并一次（:803-819），所以同一帧内多个来源只会合并成一次、但跨帧的连续变化会各滚一次。
@@ -380,3 +380,13 @@
 - 2026-11-08：新增 T33｜执行过程卡片与 Markdown 引用块改为半透明。
 - 2026-11-08：处理 T30 / T31 / T32 / T33，移入「已完成」。地址框去掉默认值，只回填上次登录保存的地址；本轮未完成的最新执行过程与最新工具卡片展开后不再给收起入口，批量收起与可收起计数跳过该组；上下文展示与模型表单档位统一按 1024 折算（1024K 档 = 1M tokens）；执行过程卡片与 Markdown 引用块改半透明，浮层胶囊另设不透明底色。161 个套件 / 1981 个用例通过，类型检查通过，lint 0 errors（3 条既有 warnings）。
 - 2026-11-08：技能／规则默认开关移入行内展开箭头左侧，去掉单独一行；页头说明改为「作用于当前连接的设备，仅对这台设备的新任务生效」；AI 资源目录改为进页面后挂载列表并显示 Spinner，避免点击设置项时卡顿。
+
+- 2026-11-10：处理 T5 ④ 队列镜像：`session/state` 的 `queueChanged` 触发一次数据通道 `get`，进会话、回前台、重连与运行中轮询也主动对齐；快照按 `eventSeq` 去重，add / remove 在途条目以本地为准；排队条带附件时显示文件图标。171 个套件 / 2067 个用例通过，类型检查通过，lint 0 errors（5 条既有 warnings）。
+
+- 2026-11-10：修 T5 队列的三处硬伤并补交互。①撤销失效的根因是 `queueRemove` 带了 `_meta.operationId`——运行时只对 add / sendNow 记录持久操作，其余动作带它会回 `unsupported_operation`，界面表面删掉、服务端没动；现改为不带，失败时强制回读服务端把那条显示回来。②新增上移 / 下移（`move` + `beforeId`）与立即发送（`sendNow`，运行中即插进本轮），排队条每行四个动作。③停止报「拿不到本轮的执行标识」：状态通知只带变化字段，代码无条件把 `executionId` 写成 null，队列 / 标题通知一到标识就没了；改为只在通知真的提到时更新，并补 `preparationId` 兜底取消。2077 个用例通过，类型检查通过，lint 0 errors。
+
+- 2026-11-10：插队交互对齐桌面端。点「立即发送」后正文立刻进入对话列表（带「已插队，等待执行…」脚注）并从排队条移除，不等回显；服务端 `user_message_chunk` / `session/message` 按 `queueMessageId` 认领本地占位，不会出现两条；提交失败则撤掉占位、把那条放回队列原位置并给出错误。steer 状态（pending / unconfirmed）的队列项不再占排队条。本地占位不写入本机缓存。
+
+- 2026-11-10：错误记录改成可读形态。runtime 借 `agent_message_chunk` 的壳推错误（正文 `⚠️ reason`、载荷在 `_meta.reason` / `_meta.rawError`），手机端之前把壳当正文显示成「⚠️ engine_cancelled」、历史里的 error part 又直接摆原始码。现在实时路径把它拆成 error part，`mobile/src/components/ErrorNotice.tsx` 显示中文说明 + 一句怎么办，`详情` 展开给引擎原文与错误码；理由本身就是人话时直接显示。码表补齐 engine_* / session_* / upstream_* / context_overflow / tool_name_rejected。172 套件 / 2089 用例通过。
+
+- 2026-11-10：错误记录只留一行说明。「怎么办」不再单独占一行（连续几条错误会把正文顶开），挪进「详情」；有建议或引擎原文时才给详情入口，两者都没有就只剩一行结论。

@@ -55,6 +55,7 @@ import Sparkles from 'lucide-react-native/icons/sparkles';
 import Square from 'lucide-react-native/icons/square';
 import SquarePen from 'lucide-react-native/icons/square-pen';
 import Sun from 'lucide-react-native/icons/sun';
+import TriangleExclamationPoint from 'lucide-react-native/icons/triangle-exclamation-point';
 import Terminal from 'lucide-react-native/icons/square-terminal';
 import Trash from 'lucide-react-native/icons/trash';
 import UserRound from 'lucide-react-native/icons/user-round';
@@ -129,6 +130,7 @@ const ICONS = {
   swap: ArrowRightLeft,
   trash: Trash,
   user: UserRound,
+  warning: TriangleExclamationPoint,
   wrench: Wrench,
 } as const;
 

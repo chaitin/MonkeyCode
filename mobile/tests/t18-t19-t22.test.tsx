@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 store/account-groups 的落盘缓存、ReplyBanner 与 store/reply-alerts。
- * [OUTPUT]: 覆盖 T18（团队名启动预取 + 落盘）与 T22（未读共享集合 + 带「查看」的气泡）。
+ * [OUTPUT]: 覆盖 T18（团队名启动预取 + 落盘）与 T22（完成通知的未读共享集合）。
  *           T19（新建页预填设备默认模型）的回归在 tests/new-task.test.tsx。
  * [POS]: 这两条都要读 store 的模块级状态，所以每个用例前 reset。
  * [PROTOCOL]: 未读口径只有一份（task-reads），其它地方读 reply-alerts 的广播结果。

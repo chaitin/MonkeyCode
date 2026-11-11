@@ -53,6 +53,8 @@ export interface ComposerProps {
   attachments?: ReactNode;
   /** Pending attachments or queued messages inform the collapsed placeholder. */
   hasPendingContent?: boolean;
+  /** 排队待发的条数；收起时用它把「还有几条在等」说清楚 */
+  queuedCount?: number;
   /** 「＋」的点击；不传则不显示该按钮 */
   onOpenActions?(): void;
   onSend(text: string): void | Promise<void>;
@@ -72,6 +74,7 @@ export function Composer({
   modeControl,
   attachments,
   hasPendingContent = false,
+  queuedCount = 0,
   onOpenActions,
   onSend,
   onCancel,
@@ -146,7 +149,9 @@ export function Composer({
               multiline
               placeholder={
                 surfaceCompact && !disabled && !blocked
-                  ? hasPendingContent
+                  ? queuedCount > 0
+                    ? `处理中，${queuedCount} 条消息正在排队，可继续追加`
+                    : hasPendingContent
                     ? '查看待发送内容…'
                     : sending
                     ? '排队补充消息…'

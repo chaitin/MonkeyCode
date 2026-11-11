@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖注入的 AcpClient、取票函数与 src/api/session-reads、src/session/normalize。
- * [OUTPUT]: 实现 SessionService：会话列表、session/load 取模式、HTTP 历史与上翻页；activity 只读恢复工作位置、Git 与大状态，旧端通过 changes 补 Git 判断。
+ * [OUTPUT]: 实现 SessionService：会话列表、session/load 取模式、HTTP 历史与上翻页、队列读取；activity 只读恢复工作位置、Git 与大状态，旧端通过 changes 补 Git 判断。
  * [POS]: 会话数据的唯一编排层；store 只调这四个方法，不感知 ACP 帧与 HTTP 的解包细节。
  * [PROTOCOL]: 历史一律走 POST read/session；session/load 在 historyHTTP 下不回放消息（实测）。
  */
@@ -8,6 +8,7 @@
 import {
   readInteraction,
   readSessionMessages,
+  readSessionQueue,
   readSessionState,
   type InteractionReference,
 } from '../api/session-reads';
@@ -29,6 +30,7 @@ import {
   normalizeSessionDetails,
   type SessionDetails,
 } from './normalize';
+import { normalizeQueueSnapshot, type QueueSnapshotView } from './queue';
 
 /** 默认一页消息条数。太少看不出上下文，太多一次拉几 MB。 */
 export const DEFAULT_HISTORY_LIMIT = 30;
@@ -202,6 +204,29 @@ export class AcpSessionService implements SessionService {
         : {}),
       ...(git === undefined ? {} : { git }),
     };
+  }
+
+  /**
+   * 读一次待发送队列。
+   *
+   * 先走数据通道（协商 queueHTTP 后这是唯一能拿到正文的地方）；
+   * 本机连接没有 HTTP 通道时退回 ACP 的 `get`，两者返回同一个投影。
+   * 两次都拿不到才抛错，调用方按「这次没刷新」处理。
+   */
+  async queue(sessionId: string): Promise<QueueSnapshotView> {
+    const viaHTTP = await this.transport()
+      .then(transport => readSessionQueue(transport, sessionId))
+      .catch(() => null);
+    const snapshot = viaHTTP ? normalizeQueueSnapshot(viaHTTP) : null;
+    if (snapshot) return snapshot;
+
+    const viaACP = await this.client.request<unknown>(
+      '_monkeyai/session/queue',
+      { sessionId, action: 'get' },
+    );
+    const fallback = normalizeQueueSnapshot(viaACP);
+    if (!fallback) throw new Error('会话队列响应缺少 queue.messages');
+    return fallback;
   }
 
   /** 最新一页历史；limit 缺省用 defaultLimit。 */
