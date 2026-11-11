@@ -343,17 +343,21 @@ html.dark:not([data-theme]) {
 
 .app-sidebar .sidebar-project-toggle {
   gap: 7px;
+  background: transparent;
 }
-.app-sidebar .sidebar-project-toggle > svg {
-  color: var(--muted-foreground);
+.app-sidebar .sidebar-project-toggle:is(:hover, :focus-visible) {
+  background: color-mix(in oklab, var(--foreground) 4%, transparent);
 }
-.app-sidebar .sidebar-project-toggle > svg:first-child {
+.app-sidebar .sidebar-project-toggle > .sidebar-project-chevron,
+.app-sidebar .sidebar-project-toggle > .sidebar-project-chevron > svg {
   width: 11px;
   height: 11px;
+  color: var(--muted-foreground);
 }
-.app-sidebar .sidebar-project-toggle > svg:nth-child(2) {
+.app-sidebar .sidebar-project-toggle > svg {
   width: 15px;
   height: 15px;
+  color: var(--muted-foreground);
 }
 /* 文件夹不在了：图标要显眼，不能和普通项目一样是灰的 */
 .app-sidebar .sidebar-project-toggle.is-missing > svg:nth-child(2) {
@@ -375,10 +379,37 @@ html.dark:not([data-theme]) {
 .app-sidebar .sidebar-project-missing:hover {
   background: var(--sidebar-accent);
 }
-/* 项目下的会话只靠缩进表示层级，字号与其它会话行一致：它们是同一类东西，小一号反而像次要内容 */
+/* 项目下的会话只靠缩进表示层级。展开和收起用网格行高过渡，避免任务一下子冒出来；上下留白放在被裁切的列表里，收起后不留空档。 */
+.app-sidebar .sidebar-project-chevron {
+  display: inline-flex;
+  transform: rotate(0deg);
+  transition: transform 220ms ease;
+}
+.app-sidebar .sidebar-project-chevron[data-expanded] {
+  transform: rotate(90deg);
+}
+:is(.app-sidebar, [data-mobile='true']) .sidebar-list-clip {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 220ms ease;
+}
+:is(.app-sidebar, [data-mobile='true']) .sidebar-list-clip[data-expanded] {
+  grid-template-rows: 1fr;
+}
+:is(.app-sidebar, [data-mobile='true']) .sidebar-list-clip > * {
+  min-height: 0;
+  overflow: hidden;
+}
 .app-sidebar .sidebar-project-tasks {
-  margin: 2px 0 4px 16px;
-  padding-left: 17px;
+  margin: 0 0 0 16px;
+  padding: 2px 0 4px 17px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .app-sidebar .sidebar-project-chevron,
+  :is(.app-sidebar, [data-mobile='true']) .sidebar-list-clip,
+  :is(.app-sidebar, [data-mobile='true']) .sidebar-archived-toggle > svg {
+    transition: none;
+  }
 }
 
 .app-sidebar [data-slot='sidebar-footer'] {
@@ -500,18 +531,36 @@ html.dark:not([data-theme]) {
 .sidebar-popup {
   min-width: 156px;
 }
+.sidebar-popup:not(.sidebar-account-card) {
+  width: max-content;
+  min-width: 180px;
+  max-width: calc(100vw - 24px);
+  padding: 8px;
+}
+.sidebar-popup:not(.sidebar-account-card) [data-slot='dropdown-menu-item'] {
+  gap: 12px;
+  white-space: nowrap;
+}
+.sidebar-popup:not(.sidebar-account-card) [data-slot='dropdown-menu-separator'] {
+  margin-inline: 8px;
+}
 /* 账户卡片不跟侧栏那一行等宽。名字和邮箱留在行上，这里只放余额和去处。
    选择器压过菜单默认的锚点宽度，避免窄行把两个数字挤成两行。 */
 .sidebar-account-card[data-slot='dropdown-menu-content'] {
-  width: min(18rem, calc(100vw - 24px));
-  min-width: min(18rem, calc(100vw - 24px));
-  padding: 8px;
+  width: min(16rem, calc(100vw - 24px));
+  min-width: min(16rem, calc(100vw - 24px));
+  padding: 8px 14px;
   border-radius: 12px;
 }
 .sidebar-account-card [data-slot='dropdown-menu-item'],
 .sidebar-account-card [data-slot='dropdown-menu-sub-trigger'] {
+  gap: 12px;
   min-height: 36px;
   border-radius: 8px;
+  white-space: nowrap;
+}
+.sidebar-account-card [data-slot='dropdown-menu-separator'] {
+  margin-inline: 8px;
 }
 .sidebar-account-status {
   display: flex;
@@ -640,7 +689,7 @@ html.dark:not([data-theme]) {
 :is(.app-sidebar, [data-mobile='true']) .sidebar-archived-toggle > svg {
   width: 11px;
   height: 11px;
-  transition: transform 120ms;
+  transition: transform 220ms ease;
 }
 :is(.app-sidebar, [data-mobile='true']) .sidebar-archived-toggle[aria-expanded='true'] > svg {
   transform: rotate(90deg);
@@ -665,7 +714,8 @@ html.dark:not([data-theme]) {
   flex-shrink: 0;
 }
 .app-sidebar .sidebar-folder-tasks {
-  margin: 0 0 2px 12px;
+  margin: 0 0 0 12px;
+  padding-bottom: 2px;
 }
 
 /* 会话悬停信息卡：挂在行外，用弹出层底色，不跟侧栏底混在一起。左侧或右侧的透明桥盖住间隙，鼠标移进卡片时不会中途收起。 */

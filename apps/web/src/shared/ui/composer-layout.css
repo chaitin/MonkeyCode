@@ -189,14 +189,14 @@
 :root:not([data-theme]):not([data-custom-background]) .new-session-entry .conversation-composer[data-canvas-layout]:not([data-expanded]) .composer-frame,
 :root:not([data-theme]):not([data-custom-background]) .chat-column > .conversation-composer:not([data-new-session]):not([data-canvas-layout]):not([data-expanded]) .composer-surface,
 :root:not([data-theme]):not([data-custom-background]) .chat-column > .conversation-composer[data-canvas-layout]:not([data-new-session]):not([data-expanded]) .composer-frame {
-  border-color: color-mix(in oklab, var(--border) 72%, transparent);
+  border-color: var(--card);
   background: var(--card);
   box-shadow: 0 4px 16px -4px rgb(0 0 0 / 4%), 0 16px 48px -20px rgb(0 0 0 / 10%);
 }
 :root:not([data-theme]):not([data-custom-background]) .new-session-entry .conversation-composer[data-canvas-layout]:not([data-expanded]) .composer-frame:focus-within,
 :root:not([data-theme]):not([data-custom-background]) .chat-column > .conversation-composer:not([data-new-session]):not([data-canvas-layout]):not([data-expanded]) .composer-surface:focus-within,
 :root:not([data-theme]):not([data-custom-background]) .chat-column > .conversation-composer[data-canvas-layout]:not([data-new-session]):not([data-expanded]) .composer-frame:focus-within {
-  border-color: color-mix(in oklab, var(--ring) 24%, var(--border));
+  border-color: var(--card);
 }
 :root.dark:not([data-theme]):not([data-custom-background]) .new-session-entry .conversation-composer[data-canvas-layout]:not([data-expanded]) .composer-frame,
 :root.dark:not([data-theme]):not([data-custom-background]) .chat-column > .conversation-composer:not([data-new-session]):not([data-canvas-layout]):not([data-expanded]) .composer-surface,

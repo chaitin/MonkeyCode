@@ -13,7 +13,6 @@ import {
   Alert02Icon,
   Archive02Icon,
   ArchiveRestoreIcon,
-  ArrowDown01Icon,
   ArrowRight01Icon,
   Cancel01Icon,
   CheckmarkSquare02Icon,
@@ -365,7 +364,7 @@ export function AppSidebar({ onResize }: { onResize?: (width: number) => void } 
               <SidebarTitle>{project.name}</SidebarTitle>
               {badge && <SidebarReminder status={badge.status} count={badge.count} />}
             </SidebarMenuButton>
-            {open && <SidebarMenu className="sidebar-folder-tasks w-auto">{items.map((session) => renderSession(session))}</SidebarMenu>}
+            {items.length > 0 && <div className="sidebar-list-clip" data-expanded={open || undefined}><SidebarMenu className="sidebar-folder-tasks w-auto">{items.map((session) => renderSession(session))}</SidebarMenu></div>}
           </SidebarMenuItem>
         )
       })}
@@ -515,7 +514,7 @@ export function AppSidebar({ onResize }: { onResize?: (width: number) => void } 
                       onClick={() => void setExpanded(project.id, !expanded).catch((err: unknown) => notifyError(err))}
                       className={cn('sidebar-project-toggle', active && 'font-medium', project.missing && 'is-missing')}
                     >
-                      <HugeiconsIcon icon={expanded ? ArrowDown01Icon : ArrowRight01Icon} size={12} strokeWidth={1.6} />
+                      <span className="sidebar-project-chevron" data-expanded={expanded || undefined}><HugeiconsIcon icon={ArrowRight01Icon} size={12} strokeWidth={1.6} /></span>
                       {/* 文件夹是在应用之外消失的，侧栏照常可点就只会让人一路点到发消息才失败 */}
                       <HugeiconsIcon icon={project.missing ? Alert02Icon : FolderOpenIcon} size={15} strokeWidth={1.5} />
                       <SidebarTitle className={project.missing ? 'text-muted-foreground' : undefined}>{project.name}</SidebarTitle>
@@ -540,7 +539,7 @@ export function AppSidebar({ onResize }: { onResize?: (width: number) => void } 
                         {t('projects.missingAction')}
                       </button>
                     )}
-                    {expanded && tasks.length > 0 && <SidebarMenu className="sidebar-project-tasks w-auto border-l border-sidebar-border" data-position={position}>{tasks.map((session) => renderSession(session))}</SidebarMenu>}
+                    {tasks.length > 0 && <div className="sidebar-list-clip" data-expanded={expanded || undefined}><SidebarMenu className="sidebar-project-tasks w-auto" data-position={position}>{tasks.map((session) => renderSession(session))}</SidebarMenu></div>}
                   </SidebarMenuItem>
               ))}
             </SidebarMenu>
@@ -564,11 +563,7 @@ export function AppSidebar({ onResize }: { onResize?: (width: number) => void } 
               <HugeiconsIcon icon={ArrowRight01Icon} size={11} strokeWidth={1.6} aria-hidden="true" />
               <span className="ml-1.5">{t('nav.archived')}</span>
             </SidebarGroupLabel>
-            {archivedOpen && (
-              <SidebarGroupContent>
-                {renderArchived(archivedTree)}
-              </SidebarGroupContent>
-            )}
+            <div className="sidebar-list-clip" data-expanded={archivedOpen || undefined}><div className="sidebar-list-clip-body"><SidebarGroupContent>{renderArchived(archivedTree)}</SidebarGroupContent></div></div>
           </SidebarGroup>
         )}
       </SidebarContent>
