@@ -19,9 +19,8 @@ test('sidebar titles restore inline scrolling without mounting hover cards', () 
   const css = readFileSync(new URL('../src/app/shell/sidebar.css', import.meta.url), 'utf8')
   assert.doesNotMatch(sidebar, /SessionHoverCard|useSessionHoverCard|aria-describedby/)
   assert.match(css, /container-type: inline-size/)
-  assert.match(css, /@media \(prefers-reduced-motion: no-preference\)/)
-  assert.ok(css.includes('translateX(min(0px, calc(100cqw - 100% - var(--sidebar-title-fade))))'))
-  assert.ok(css.includes('transition: transform 1.6s linear 320ms'))
+  assert.match(sidebar, /<SidebarTitle[ >]/)
+  assert.doesNotMatch(css, /transition: transform 1\.6s linear 320ms/)
 })
 
 // 侧栏右键：会话行和项目标题弹整栏共用的那份菜单，条目和 ⋯ 一样；别处放行给全局编辑菜单；触屏长按后松手的那次点击不算数。

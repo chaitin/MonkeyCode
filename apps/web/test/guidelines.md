@@ -4,6 +4,8 @@
 
 > L2 | 父级: [guidelines.md](../guidelines.md)
 
+- `sidebar-title-motion.test.ts`：验证长标题按 40px/s 阅读速度与首尾加减速滚动，覆盖等待期间离开、短标题、菜单展开、键盘聚焦、尺寸变化、不重复启动、减少动态效果及卸载清理。
+
 - `compaction-status.test.ts`：验证一次上下文压缩只显示一条提示，期间插入消息也不重复。
 - `compaction-visibility.test.ts`：验证压缩开始、用量与结果共用记录，实时投影和历史回放保留结论、释放量与目标警告。
 - `compaction-interaction.test.ts`：验证压缩详情开合及可访问关联，未知和零用量不混淆，警告不随详情折叠。

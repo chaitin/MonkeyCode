@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖会话投影、当前专家头像、提醒选择器、路由及父侧栏传入的选择和菜单动作。
  * [OUTPUT]: 提供会话行、可批量选择判定、只读提示、归档时间及文字提醒；菜单状态由父侧栏统一协调。
- * 标题文字使用 sidebar-title-text，将关系样式限定到标题节点。
+ * 标题使用 SidebarTitle，按实际距离加减速滚动，并将关系样式限定到标题节点。
  * [POS]: AppSidebar 的会话行；提醒与菜单共用行尾位置，归档无提醒时保留时间。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -18,6 +18,7 @@ import { isArchived, sessionLabel } from '@/features/sessions/session-groups'
 import { windowTarget } from '@/services/host'
 import { archivedListTimeLabel } from './archived-time'
 import { SessionExpertIcon } from './SessionExpertIcon'
+import { SidebarTitle } from './SidebarTitle'
 import { badgeOf, SidebarReminder } from './SidebarReminder'
 
 /** 执行中的会话不能删除，也不能被批量选中。 */
@@ -80,7 +81,7 @@ export function SessionSidebarItem({ session: s, pathname, selected, selecting, 
         <span className="inline-flex size-5 shrink-0 items-center justify-center" aria-hidden="true">
           <SessionExpertIcon session={s} />
         </span>
-        <span className="sidebar-title"><span className="sidebar-title-text">{label}</span></span>
+        <SidebarTitle>{label}</SidebarTitle>
         {remoteReadOnly && <span className="shrink-0 text-xs">{t('design.remoteReadOnly')}</span>}
         {status ? <SidebarReminder status={status} /> : archivedTime && <span className="sidebar-archived-time">{archivedTime}</span>}
       </SidebarMenuButton>
