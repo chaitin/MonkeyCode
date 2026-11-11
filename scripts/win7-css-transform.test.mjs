@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖纯颜色求值、主题转换、P1 扫描器与应用中的用户 Markdown 样式。
- * [OUTPUT]: 验证百分比运算、alpha、主题级联、局部覆盖与继承，以及构建生成的混色能力探测和未知条件的拒绝；滚动条 auto 颜色重置不保留祖先的兼容颜色。用户气泡代码和文件引用（含关闭排版后的引用与悬停）按前景色保留透明度。
+ * [INPUT]: 依赖纯颜色求值、主题转换、P1 扫描器与应用中的默认侧栏和用户 Markdown 样式。
+ * [OUTPUT]: 验证百分比运算、alpha、主题级联、默认浅色根规则、局部覆盖与继承，以及构建生成的混色能力探测和未知条件的拒绝；滚动条 auto 颜色重置不保留祖先的兼容颜色。用户气泡代码和文件引用（含关闭排版后的引用与悬停）按前景色保留透明度。
  * [POS]: Win7 CSS 转换回归；比较颜色数值与作用域，不只匹配源码字符串。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -212,6 +212,44 @@ test('根级深色声明按双重优先级覆盖，不能混入普通深色子�
   close(subtree.b, 1); close(subtree.alpha, .5)
   const dark = rgb(valuesAt(result.css, ':root.dark')[id])
   close(dark.b, 1); close(dark.alpha, .2)
+})
+
+test('默认浅色侧栏按根条件与优先级求值，深色、命名主题和动态强调色不串色', () => {
+  const theme = readFileSync(new URL('../packages/ui/src/styles/theme.css', import.meta.url), 'utf8')
+  const sidebarRule = postcss.parse(theme).nodes.find(node => node.type === 'rule' && node.selector === ':root:not(.dark):not([data-theme])')
+  assert.ok(sidebarRule)
+  const result = transformWin7Css(`
+    :root{--sidebar:#eee;--muted:#ddd;--primary:red}
+    ${sidebarRule.toString()}
+    :root{--sidebar:#eee}
+    .dark{--sidebar:#222;--muted:#333;--primary:blue}
+    [data-accent=green]{--primary:green}
+    .dark[data-accent=green],.dark [data-accent=green]{--primary:lime}
+    :root[data-theme=paper]{--muted:#ccc}
+    html:root[data-custom-background]{--sidebar:#bbb;--muted:#ccc}
+    .sample{background:color-mix(in oklab,var(--sidebar) 94%,var(--muted));color:color-mix(in srgb,var(--primary),var(--sidebar))}
+  `, { runtimeVariables: ['--primary'] })
+  const mixes = Object.entries(result.report.mixes)
+  const sidebarId = mixes.find(([, expression]) => expression.includes('94%'))[0]
+  const accentId = mixes.find(([, expression]) => expression.includes('var(--primary)'))[0]
+  for (const accent of ['', '[data-accent=green]']) {
+    for (const [scope, sidebar, muted] of [
+      [':root', '#f8f8f8', '#ddd'],
+      [':root.dark', '#222', '#333'],
+      [':root[data-theme=paper]', '#eee', '#ccc'],
+      [':root.dark[data-theme=paper]', '#222', '#ccc'],
+      [':root[data-custom-background]', '#f8f8f8', '#ccc'],
+      [':root.dark[data-custom-background]', '#bbb', '#ccc'],
+      [':root[data-theme=paper][data-custom-background]', '#bbb', '#ccc'],
+    ]) {
+      const selector = scope.replace(/^:root(\.dark)?/, '$&' + accent)
+      assert.equal(valuesAt(result.css, selector)[sidebarId], evaluateColor(`color-mix(in oklab,${sidebar} 94%,${muted})`), selector)
+      const runtimeSelector = selector.replace(':root', ':root[data-win7-colors-active]')
+      const runtime = result.runtime.rules.find(rule => rule.selector === runtimeSelector)
+      assert.ok(runtime, runtimeSelector)
+      assert.equal(evaluateColor(runtime.declarations[accentId], () => '#336699'), evaluateColor(`color-mix(in srgb,#336699,${sidebar})`), runtimeSelector)
+    }
+  }
 })
 
 test('子树混色同时使用本地底色与已求值的父级别名，强调色不丢失', () => {

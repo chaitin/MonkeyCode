@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 PostCSS、P1 变量来源索引、颜色求值与已审查的回退策略。
- * [OUTPUT]: 转换 Chromium 108 样式，组合根主题与深浅色壁纸状态，并保留命名主题内局部变量的静态与运行时混色。
+ * [OUTPUT]: 转换 Chromium 108 样式，组合默认浅色根规则、命名主题与深浅色壁纸状态，并保留命名主题内局部变量的静态与运行时混色。
  * [POS]: 构建后转换核心；保留根选择器优先级与变量继承，动态值采用显式默认值，未知级联仍拒绝。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -29,7 +29,10 @@ function themeContexts(root, options, rootOverrides = new Map()) {
     if (!values.size) return
     const selector = rule.selector
     if (globalSelector(selector)) rootRules.push({ specificity: 1, values })
-    else if (selector === '.dark' || selector === ':root.dark') {
+    else if (selector === ':root:not(.dark):not([data-theme])') {
+      // :not 的参数计入优先级；该根规则只在未选命名主题的浅色模式生效。
+      rootRules.push({ specificity: 3, defaultLight: true, values })
+    } else if (selector === '.dark' || selector === ':root.dark') {
       if (selector === '.dark') for (const [name, value] of values) dark.set(name, value)
       rootRules.push({ specificity: selector === '.dark' ? 1 : 2, dark: true, values })
     } else if (accentName(selector)) {
@@ -69,7 +72,7 @@ function themeContexts(root, options, rootOverrides = new Map()) {
   // 命名主题与深色强调色优先级相同，不能固定让其中一方最后覆盖。
   rootRules.sort((a, b) => a.specificity - b.specificity || (a.types ?? 0) - (b.types ?? 0))
   const rootValues = ({ dark: night = false, accent, theme, wallpaper = false } = {}) => values(merge(...rootRules
-    .filter(rule => (!rule.dark || night) && (!rule.accent || rule.accent === accent) && (!rule.theme || rule.theme === theme) && (!rule.wallpaper || wallpaper))
+    .filter(rule => (!rule.defaultLight || (!night && !theme)) && (!rule.dark || night) && (!rule.accent || rule.accent === accent) && (!rule.theme || rule.theme === theme) && (!rule.wallpaper || wallpaper))
     .map(rule => rule.values), rootOverrides))
   const lightRoot = rootValues(), darkRoot = rootValues({ dark: true })
   const darkScope = { selector: '.dark', values: values(dark, lightRoot), changed: dark }
