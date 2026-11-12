@@ -118,7 +118,7 @@ apps/web → ACP → Runtime → OhMyAgent → MCP（monkeyai_browser）→ Brow
 
 `pnpm package` 编译目标平台的 helper、构建扩展并复制到安装包，验证文件完整性、架构和扩展身份匹配。发行包排除开发版 helper。原有 Electron fuses 保持关闭 RunAsNode 等能力，helper 是独立 Go 程序。
 
-macOS / Linux 注册到用户级 Chrome 和 Edge NativeMessagingHosts；Windows 使用 HKCU 注册表键。AppImage 将 helper 复制到稳定的用户目录，避免引用卸载后消失的挂载路径。已经注册的安装实例会在下次启动时修复移动或更新后的路径。
+macOS / Linux 注册到用户级 Chrome 和 Edge NativeMessagingHosts；Windows 使用 HKCU 注册表键。逐个浏览器登记：某个浏览器写不进去（例如目录权限不允许）时只在连接状态里回传警告，其余浏览器照常完成安装与连接，全部失败才报错；未写成功的那个会在下次启动重试。AppImage 将 helper 复制到稳定的用户目录，避免引用卸载后消失的挂载路径。已经注册的安装实例会在下次启动时修复移动或更新后的路径。
 
 扩展商店为项目分配签名身份后，应更新发行版 `manifest.json` 的 public key，再重新构建扩展和 helper，使 `allowed_origins` 与商店扩展 ID 一致。私钥、商店凭证不进入仓库。
 

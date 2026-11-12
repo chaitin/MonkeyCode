@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖账号状态、HostApi、浏览器会话能力和 steps 的连接判断。
- * [OUTPUT]: 提供 BrowserConnectionSettings 与 BrowserControlPanel，展示连接、页面控制与网站权限重置。
+ * [OUTPUT]: 提供 BrowserConnectionSettings 与 BrowserControlPanel，展示连接、个别浏览器登记失败的警告、页面控制与网站权限重置。
  * [POS]: 浏览器的用户控制入口；设置经本机宿主调用，会话状态经能力服务订阅。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -9,7 +9,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Globe02Icon } from '@hugeicons/core-free-icons'
-import { BROWSER_BUILTIN_CONNECTION_ID, type BrowserHostStatus, type BrowserScope, type BrowserSessionState, type BrowserTab } from '@monkeyai/protocol/browser'
+import { BROWSER_BUILTIN_CONNECTION_ID, type BrowserHostStatus, type BrowserHostWarning, type BrowserScope, type BrowserSessionState, type BrowserTab } from '@monkeyai/protocol/browser'
 import { Button } from '@monkeyai/ui/components/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components/tooltip'
 import { host } from '@/services/host'
@@ -68,7 +68,7 @@ function useBrowserAction() {
       if (feedback && mounted.current) toast.success(feedback.success)
     } catch (error) {
       if (mounted.current) {
-        const message = String(error), match = message.match(/\b(?:native_host_unavailable|native_host_registration_changed|browser_extension_missing|extension_directory_not_empty|extension_directory_root|extension_directory_huawei|extension_directory_app_data|extension_directory_unwritable|extension_not_exported|tab_in_use|browser_tools_disabled|browser_disconnected|session_not_registered|origin_not_granted|stale_ref|outcome_unknown|browser_mcp_name_conflict|model_vision_unavailable|version_mismatch|unsupported_capability|upload_file_limit|upload_file_changed|upload_not_granted|invalid_browser_url|download_permission_required|upload_cleanup_failed)\b/)
+        const message = String(error), match = message.match(/\b(?:native_host_unavailable|native_host_registration_failed|native_host_registration_changed|browser_extension_missing|extension_directory_not_empty|extension_directory_root|extension_directory_huawei|extension_directory_app_data|extension_directory_unwritable|extension_not_exported|tab_in_use|browser_tools_disabled|browser_disconnected|session_not_registered|origin_not_granted|stale_ref|outcome_unknown|browser_mcp_name_conflict|model_vision_unavailable|version_mismatch|unsupported_capability|upload_file_limit|upload_file_changed|upload_not_granted|invalid_browser_url|download_permission_required|upload_cleanup_failed)\b/)
         const detail = match ? t(browserCopy('browserControl.errors.' + match[0])) : t('browserControl.failure')
         if (feedback) toast.error(feedback.failure, { description: detail, closeButton: true, duration: 8000 })
         else setError(detail)
@@ -79,6 +79,13 @@ function useBrowserAction() {
 }
 
 type Action = ReturnType<typeof useBrowserAction>
+
+/** A browser that could not be registered; the others still connect, so this is not an error. */
+function BrowserWarnings({ warnings }: { warnings?: BrowserHostWarning[] }) {
+  const { t } = useTranslation()
+  if (!warnings?.length) return null
+  return <>{warnings.map(warning => <p className="browser-control-hint" role="status" key={warning.code + warning.browser}>{t('browserControl.warnings.' + warning.code, { browser: warning.browser })}</p>)}</>
+}
 
 function BrowserInstallGuide({ status, action }: { status: BrowserHostStatus; action: Action }) {
   const { t } = useTranslation()
@@ -211,6 +218,7 @@ export function BrowserConnectionSettings() {
     {loading ? <p className="browser-control-hint" role="status">{t('browserControl.checking')}</p>
       : browserBlockingStep(status) ? <BrowserSetup status={status} action={action} refresh={refresh} />
         : <><BrowserConnected status={status} /><p className="browser-control-hint">{t('browserControl.connectedHint')}</p></>}
+    {!loading && <BrowserWarnings warnings={status.warnings} />}
     {status.registered && <details className="browser-connection-help">
       <summary role="button">{t('browserControl.manage')}</summary>
       <p className="browser-control-hint">{t(browserCopy('browserControl.unregisterHint'))}</p>
@@ -268,6 +276,7 @@ export function BrowserControlPanel({ scope, active }: { scope: BrowserScope; ac
             </div>)
           : null}
       </>}
+      {!loading && <BrowserWarnings warnings={connection.warnings} />}
 
       {((!blocking && state?.enabled) || !!state?.tabs.length) && <div className="browser-shared-pages">
         <div className="browser-pages-heading">
