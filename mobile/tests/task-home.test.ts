@@ -33,36 +33,39 @@ const task = (
   ...extra,
 });
 
-it('keeps unread tasks regardless of age, excludes archived tasks and limits the result to five', () => {
+it('keeps only tasks updated within three hours, newest first, and limits the result to five', () => {
   const sessions = [
-    task('old-unread', 24),
     task('old', 4),
     task('archived', 0, { archivedAt: 'yes' }),
     ...Array.from({ length: 6 }, (_, i) => task(`recent-${i}`, i / 10)),
   ];
-  const recent = recentHomeTasks(
-    sessions,
-    new Set(['old-unread', 'archived']),
-    now,
-  );
+  const recent = recentHomeTasks(sessions, now);
   expect(recent.map(item => item.sessionId)).toEqual([
-    'old-unread',
     'recent-0',
     'recent-1',
     'recent-2',
     'recent-3',
+    'recent-4',
   ]);
-  expect(sessions).toHaveLength(9);
+  expect(sessions).toHaveLength(8);
 });
-it('excludes subagent sessions from recent tasks even when unread', () => {
+it('orders by update time regardless of read state', () => {
+  const sessions = [
+    task('older-unread', 2.5, { status: 'idle' }),
+    task('newer-read', 0.2, { status: 'idle' }),
+  ];
+  expect(recentHomeTasks(sessions, now).map(item => item.sessionId)).toEqual([
+    'newer-read',
+    'older-unread',
+  ]);
+});
+it('excludes subagent sessions from recent tasks', () => {
   const sessions = [
     task('child', 0, { parent: { sessionId: 'parent', toolCallId: 'c1' } }),
     task('parent', 1),
   ];
   expect(
-    recentHomeTasks(sessions, new Set(['child']), now).map(
-      item => item.sessionId,
-    ),
+    recentHomeTasks(sessions, now).map(item => item.sessionId),
   ).toEqual(['parent']);
 });
 it('uses the three-hour activity boundary and ignores invalid or future timestamps', () => {
@@ -74,7 +77,6 @@ it('uses the three-hour activity boundary and ignores invalid or future timestam
         task('future', -1),
         task('invalid', 1, { updatedAt: 'bad' }),
       ],
-      new Set(),
       now,
     ).map(item => item.sessionId),
   ).toEqual(['edge']);

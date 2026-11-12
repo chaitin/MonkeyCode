@@ -16,8 +16,6 @@ import {
   recentHomeTasks,
 } from '../lib/task-home';
 import { relativeTime } from '../lib/time';
-import { archiveScopeFor } from '../store/devices';
-import { useUnreadTasks } from '../store/task-reads';
 import { useTaskAttention } from '../store/attention';
 import { HapticPressable } from '../ui/HapticPressable';
 import { Icon, type IconName } from '../ui/Icon';
@@ -79,7 +77,6 @@ export function TaskHomeContent({
   const theme = useTheme();
   const styles = useStyles(makeStyles);
   const reduced = useMotionReduced();
-  const unread = useUnreadTasks(archiveScopeFor(machineId), sessions);
   const waiting = useTaskAttention(machineId);
   const [now, setNow] = useState(Date.now);
   const [recommendations, setRecommendations] = useState(
@@ -99,8 +96,8 @@ export function TaskHomeContent({
     };
   }, []);
   const recent = useMemo(
-    () => recentHomeTasks(sessions, unread, Math.max(now, Date.now())),
-    [sessions, unread, now],
+    () => recentHomeTasks(sessions, Math.max(now, Date.now())),
+    [sessions, now],
   );
   const availableRows =
     availableHeight === undefined ||
@@ -177,17 +174,12 @@ export function TaskHomeContent({
               近期任务
             </Text>
             {visibleRecent.map((task, index) => {
-              const isUnread = unread.has(task.sessionId);
               // 本地集合覆盖"打开过"，摘要字段覆盖"冷启动／从没打开过"
               const pending =
                 waiting.has(task.sessionId) || Boolean(task.pendingInteraction);
               const title = task.title?.trim() || '未命名任务';
               const status = pending ? '等你确认' : statusText[task.status];
-              const meta = [
-                status,
-                relativeTime(task.updatedAt, now),
-                isUnread ? '未读' : '',
-              ]
+              const meta = [status, relativeTime(task.updatedAt, now)]
                 .filter(Boolean)
                 .join(' · ');
               return (
@@ -217,9 +209,7 @@ export function TaskHomeContent({
                         name={pending ? 'shield' : statusIcon[task.status]}
                         size={18}
                         color={
-                          isUnread || pending
-                            ? theme.color.primary
-                            : theme.color.textMuted
+                          pending ? theme.color.primary : theme.color.textMuted
                         }
                       />
                     )}
@@ -229,18 +219,12 @@ export function TaskHomeContent({
                       <Text numberOfLines={1} style={styles.taskTitle}>
                         {title}
                       </Text>
-                      {isUnread ? (
-                        <View
-                          testID={`new-task-unread-${task.sessionId}`}
-                          style={styles.unreadDot}
-                        />
-                      ) : null}
                     </View>
                     <Text
                       numberOfLines={1}
                       style={[
                         styles.taskMeta,
-                        (isUnread || pending) && styles.unreadText,
+                        pending && styles.pendingText,
                       ]}
                     >
                       {meta}
@@ -380,13 +364,7 @@ const makeStyles = (theme: Theme) =>
       flexShrink: 1,
     },
     taskMeta: { ...theme.typography.caption, color: theme.color.textMuted },
-    unreadDot: {
-      width: 5 * theme.scale,
-      height: 5 * theme.scale,
-      borderRadius: theme.radius.pill,
-      backgroundColor: theme.color.primary,
-    },
-    unreadText: { color: theme.color.primary },
+    pendingText: { color: theme.color.primary },
     shuffle: {
       minHeight: 44,
       flexDirection: 'row',
