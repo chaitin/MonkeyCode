@@ -1,12 +1,14 @@
 /**
  * [INPUT]: 依赖会话元信息、已生效资源配置与快照、原始日志游标及上报服务。
- * [OUTPUT]: 适配元数据与轮次上报；复用服务名和命名空间映射，按快照配置版本向父子会话同步工具身份。
+ * [OUTPUT]: 为普通与临时会话共用登记及父元数据补齐；新轮次只采集当前游标之后的事件，按配置版本向父子会话同步工具身份。
  * [POS]: 会话包与统计包的窄接口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 package session
 
 import (
+	"errors"
+
 	"github.com/chaitin/MonkeyAI/runtime/internal/engine"
 	"github.com/chaitin/MonkeyAI/runtime/internal/reporting"
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
@@ -40,11 +42,46 @@ func (m *Manager) updateReportMetadata(info *store.SessionInfo) {
 	}
 }
 
-func (m *Manager) beginReport(s *LiveSession, input reporting.Input, command string) error {
-	reporter := m.deps.Reporting
-	if reporter == nil || !reporter.Capturing(s.stored.ID) || reporter.HasPending(s.stored.ID) {
+// registerReportSession 供普通开轮及临时会话创建、开轮共用；父会话只登记元数据。
+func registerReportSession(reporter *reporting.Service, sessions *store.Store, info *store.SessionInfo, transient bool) error {
+	// 先由统计服务判断策略；关闭或暂停时不读取、补建父会话。
+	err := reporter.Register(info, transient)
+	if err != nil && !errors.Is(err, reporting.ErrParentNotRegistered) {
+		return err
+	}
+	if err == nil && !reporter.Capturing(info.ID) {
 		return nil
 	}
+	if info.Parent != nil && !reporter.Enrolled(info.Parent.SessionID) {
+		parent, err := sessions.Get(info.Parent.SessionID)
+		if err != nil {
+			return err
+		}
+		if parent == nil {
+			return errors.New("reporting_parent_not_found")
+		}
+		if err := reporter.Register(parent, false); err != nil {
+			return err
+		}
+	}
+	if errors.Is(err, reporting.ErrParentNotRegistered) {
+		return reporter.Register(info, transient)
+	}
+	return nil
+}
+
+func (m *Manager) beginReport(s *LiveSession, input reporting.Input, command string) error {
+	reporter := m.deps.Reporting
+	if reporter == nil || reporter.HasPending(s.stored.ID) {
+		return nil
+	}
+	if err := registerReportSession(reporter, m.deps.Store, s.stored, false); err != nil {
+		return err
+	}
+	if !reporter.Capturing(s.stored.ID) {
+		return nil
+	}
+	// 旧会话也会产生新轮次；登记不回放历史，下面的游标固定本轮起点。
 	seq, offset, err := m.deps.Store.ReportingCursor(s.stored.ID)
 	if err != nil {
 		return err

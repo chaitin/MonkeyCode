@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖引擎、能力连接与上报服务。
- * [OUTPUT]: 提供单轮临时会话执行与释放；保留配置中的服务名及模型命名空间，供开轮与工具发现使用。
+ * [INPUT]: 依赖引擎、能力连接、上报服务及会话存储中的父元数据。
+ * [OUTPUT]: 提供单轮临时会话执行与释放；创建和开轮共用补父登记，开轮明确临时日志归属；保留配置的服务名及模型命名空间。
  * [POS]: 设计任务的隐式子会话；不进入普通会话列表。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -36,6 +36,7 @@ type oneShot struct {
 // OneShots 管理一次性会话。
 type OneShots struct {
 	reporting *reporting.Service
+	store     *store.Store
 	mu        sync.Mutex
 	engine    *engine.OhMyAgent
 	log       func(string)
@@ -126,7 +127,11 @@ func (o *OneShots) prompt(ctx context.Context, id, message string, client Client
 		return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidRequest, Message: "Invalid request", Data: map[string]any{"reason": "run_once_session_used"}}
 	}
 	if session.info != nil {
-		if err := o.reporting.Begin(reporting.Begin{Info: session.info, Resources: session.resources, Servers: session.servers, Input: reporting.Input{Kind: "agent"}}); err != nil {
+		if err := registerReportSession(o.reporting, o.store, session.info, true); err != nil {
+			o.mu.Unlock()
+			return nil, err
+		}
+		if err := o.reporting.Begin(reporting.Begin{Info: session.info, Transient: true, Resources: session.resources, Servers: session.servers, Input: reporting.Input{Kind: "agent"}}); err != nil {
 			o.mu.Unlock()
 			return nil, err
 		}
@@ -235,7 +240,7 @@ func (o *OneShots) onEvent(ev *engine.Event) {
 }
 
 func (o *OneShots) attachReporting(id string, info *store.SessionInfo) error {
-	if err := o.reporting.Register(info, true); err != nil {
+	if err := registerReportSession(o.reporting, o.store, info, true); err != nil {
 		return err
 	}
 	o.mu.Lock()

@@ -1,5 +1,5 @@
 // [INPUT]: 依赖引擎、会话存储、资源与上报依赖。
-// [OUTPUT]: 组装 Manager，维护会话与客户端的生命周期索引，输入前刷新部署身份与专家展示语言。
+// [OUTPUT]: 组装 Manager，向临时会话注入父元数据存储；维护会话与客户端索引，输入前刷新部署身份与专家展示语言。
 // [POS]: session 的组合层，业务实现按职责分布在同包文件。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
@@ -151,6 +151,7 @@ func NewManager(deps Deps) *Manager {
 	})
 	m.oneShots = newOneShots(deps.Engine, deps.Log)
 	m.oneShots.reporting = deps.Reporting
+	m.oneShots.store = deps.Store
 	m.bindEngine()
 	return m
 }

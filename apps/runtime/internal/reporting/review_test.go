@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖上报服务、HTTP 替身和可控的持久化故障。
- * [OUTPUT]: 验证暂停、首次策略、报告边界、恢复与积压告警的审查回归。
+ * [OUTPUT]: 验证暂停、首次策略、报告边界、恢复与积压告警；补登记不得覆盖损坏状态或重置缺失状态的遗留报告编号。
  * [POS]: 覆盖正常流程测试遗漏的失败与并发路径。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -11,12 +11,76 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/engine"
 )
+
+func TestBeginRegistersMissingSession(t *testing.T) {
+	for _, transient := range []bool{false, true} {
+		s, info := fixture(t, nil)
+		delete(s.states, sessionID)
+		if err := os.RemoveAll(s.folder(sessionID)); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Begin(Begin{Info: info, Transient: transient}); err != nil {
+			t.Fatal(err)
+		}
+		if !s.HasPending(sessionID) || s.states[sessionID].Transient != transient {
+			t.Fatal("turn opening silently skipped missing registration")
+		}
+		finished(t, s)
+		if s.states[sessionID].BuiltThrough != 1 {
+			t.Fatal("late registration lost the new turn")
+		}
+	}
+}
+
+func TestRegistrationPreservesUnreadableState(t *testing.T) {
+	s, info := fixture(t, nil)
+	start(t, s, info)
+	finished(t, s)
+	path := filepath.Join(s.folder(sessionID), "state.json")
+	damaged := []byte(`{"version":2,"next_turn":`)
+	if err := os.WriteFile(path, damaged, 0600); err != nil {
+		t.Fatal(err)
+	}
+	reopened := reopen(t, s)
+	if err := reopened.Register(info, false); err == nil {
+		t.Fatal("registration overwrote an unreadable existing state")
+	}
+	actual, err := os.ReadFile(path)
+	if err != nil || string(actual) != string(damaged) {
+		t.Fatal("registration discarded recovery evidence")
+	}
+	if _, err := os.Stat(s.reportPath(sessionID, 1)); err != nil {
+		t.Fatal("registration removed the unacknowledged report")
+	}
+}
+
+func TestRegistrationPreservesReportsWithoutState(t *testing.T) {
+	s, info := fixture(t, nil)
+	start(t, s, info)
+	finished(t, s)
+	previous, err := os.ReadFile(s.reportPath(sessionID, 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(s.folder(sessionID), "state.json")); err != nil {
+		t.Fatal(err)
+	}
+	reopened := reopen(t, s)
+	if err := reopened.Register(info, false); err == nil {
+		t.Fatal("missing state silently reset turn numbering over existing reports")
+	}
+	actual, err := os.ReadFile(s.reportPath(sessionID, 1))
+	if err != nil || string(actual) != string(previous) {
+		t.Fatal("registration overwrote an unacknowledged report")
+	}
+}
 
 func TestReviewPausePreventsAnyUpload(t *testing.T) {
 	var calls atomic.Int64

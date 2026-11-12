@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖后台生成器、上传队列与 HTTP 替身。
- * [OUTPUT]: 验证元数据发送不等待报告构建，以及错误作用域的隔离；被拒报告按最大退避重试并在重启后自愈；被拒快照自愈、健康会话优先与限速保留。
+ * [OUTPUT]: 验证元数据与构建及轮次故障隔离；拒绝按退避重试，服务端恢复接收后自动补传，明确归属冲突停止；健康会话优先与限速保留。
  * [POS]: 覆盖标题、轮次和确认游标之间的传输边界。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -384,7 +384,9 @@ func TestRejectedSnapshotsRetryButOwnershipConflictsStop(t *testing.T) {
 		{"reporting_invalid_response", 200, `<html>captive portal</html>`, true},
 		{"not_host", 409, `{"error":{"code":"not_host"}}`, false},
 		{"session_owned_by_other", 403, `{"error":{"code":"session_owned_by_other"}}`, false},
-		{"forbidden", 403, `{}`, false},
+		{"device_identity_required", 403, `{"error":{"code":"device_identity_required"}}`, true},
+		{"permission_denied", 403, `{"error":{"code":"permission_denied"}}`, true},
+		{"forbidden", 403, `{}`, true},
 	} {
 		t.Run(tc.code, func(t *testing.T) {
 			var puts atomic.Int64

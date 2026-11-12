@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖控制面 OAuth 客户端、会话快照、已生成报告与封存时间。
- * [OUTPUT]: 提供设置轮询、设备登记、独立调度的元数据与轮次上传；被拒的快照与轮次按最大退避重试，归属冲突停止，健康会话优先。
+ * [OUTPUT]: 提供设置轮询、设备登记和独立调度的元数据与轮次上传；HTTP 403 保留原因并自动退避重试，明确归属冲突永久停止，健康会话优先。
  * [POS]: 后台传输层；不等待报告构建，按请求职责保留确认、错误和退避。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -46,9 +46,9 @@ type uploadKey struct {
 	kind uploadKind
 }
 
-// blockingHold 是服务端裁定的宿主或归属冲突，重试不会改变结果；其余拒绝按退避重试。
+// blockingHold 只接受明确的宿主或归属冲突；其他 403 由后台自动重试。
 func blockingHold(code string) bool {
-	return code == "not_host" || code == "session_owned_by_other" || code == "forbidden"
+	return code == "not_host" || code == "session_owned_by_other"
 }
 
 // shelvedLocally 是本机报告文件缺损或体积超限，重试不会自行恢复，只在 runtime 重启后再试。
@@ -57,7 +57,7 @@ var shelvedLocally = map[string]bool{"reporting_missing_report": true, "reportin
 // workDue 在 mu 内检查两类请求；首次登记前不发送轮次，报告故障不阻止 PUT。
 func (s *Service) workDue(id string, now time.Time) (metadata, turns bool) {
 	st := s.states[id]
-	if !s.enabled || s.paused || s.ctx.Err() != nil || now.Before(s.globalRetry) || st == nil || st.Purged || st.Excluded || st.Candidate || blockingHold(st.Held) {
+	if !s.enabled || s.paused || s.ctx.Err() != nil || now.Before(s.globalRetry) || st == nil || st.Purged || st.Excluded || st.Candidate || st.PolicyPending != nil || blockingHold(st.Held) {
 		return false, false
 	}
 	if st.Session.ParentSessionID != "" {
@@ -556,12 +556,15 @@ func (s *Service) failed(id string, kind uploadKind, err error) {
 		case failure.Status == 401:
 			code = "unauthorized"
 			s.globalRetry = time.Now().Add(time.Minute)
-		case failure.Code == "not_host" || failure.Status == 403:
-			// 宿主或归属冲突由服务端裁定，不重试；没有错误码的 403 也按冲突记录。
-			if !blockingHold(code) {
+		case blockingHold(code):
+			st.Held = code
+		case failure.Status == 403:
+			// 403 不能证明归属冲突；保留原因和报告，按退避时间自动重试。
+			if code == "unavailable" {
 				code = "forbidden"
 			}
-			st.Held = code
+			*held = code
+			rejected = true
 		case kind == uploadTurns && failure.Code == "cursor_mismatch" && failure.AckedTurn != nil:
 			if *failure.AckedTurn >= st.AckedTurn && *failure.AckedTurn <= readyTurn(st) {
 				if e := s.accept(id, uploadTurns, st, *failure.AckedTurn); e == nil {

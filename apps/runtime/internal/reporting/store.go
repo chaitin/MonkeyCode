@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖本机文件系统与上报协议类型。
- * [OUTPUT]: 提供原子落盘与轮次封存；冻结前合并待保存工具身份，固定标题和日志区间。
+ * [OUTPUT]: 提供原子落盘与轮次封存；保存策略待确认边界，恢复已决定的丢弃；固定工具身份、标题和日志区间，旧 forbidden 恢复时重新校验登记。
  * [POS]: 上报持久化边界；先封存日志范围，再允许后台生成。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -20,25 +20,26 @@ import (
 )
 
 type diskState struct {
-	BuiltThrough  int64     `json:"built_through"`
-	Candidate     bool      `json:"candidate,omitempty"`
-	Excluded      bool      `json:"excluded,omitempty"`
-	OldestPending string    `json:"oldest_pending,omitempty"`
-	Version       int       `json:"version"`
-	Session       Session   `json:"session"`
-	AckedState    int64     `json:"acked_state"`
-	AckedTurn     int64     `json:"acked_turn"`
-	NextTurn      int64     `json:"next_turn"`
-	Pending       *pending  `json:"pending,omitempty"`
-	Terminal      *terminal `json:"terminal,omitempty"`
-	Cwd           string    `json:"cwd"` // 仅本机使用，用于合并文件改动。
-	Transient     bool      `json:"transient,omitempty"`
-	Held          string    `json:"held,omitempty"`
-	TurnHeld      string    `json:"turn_held,omitempty"`
-	BuildError    string    `json:"build_error,omitempty"`
-	Purged        bool      `json:"purged,omitempty"`
-	Bytes         int64     `json:"bytes"`
-	LastSuccess   string    `json:"last_success,omitempty"`
+	BuiltThrough  int64          `json:"built_through"`
+	Candidate     bool           `json:"candidate,omitempty"`
+	PolicyPending *policyPending `json:"policy_pending,omitempty"`
+	Excluded      bool           `json:"excluded,omitempty"`
+	OldestPending string         `json:"oldest_pending,omitempty"`
+	Version       int            `json:"version"`
+	Session       Session        `json:"session"`
+	AckedState    int64          `json:"acked_state"`
+	AckedTurn     int64          `json:"acked_turn"`
+	NextTurn      int64          `json:"next_turn"`
+	Pending       *pending       `json:"pending,omitempty"`
+	Terminal      *terminal      `json:"terminal,omitempty"`
+	Cwd           string         `json:"cwd"` // 仅本机使用，用于合并文件改动。
+	Transient     bool           `json:"transient,omitempty"`
+	Held          string         `json:"held,omitempty"`
+	TurnHeld      string         `json:"turn_held,omitempty"`
+	BuildError    string         `json:"build_error,omitempty"`
+	Purged        bool           `json:"purged,omitempty"`
+	Bytes         int64          `json:"bytes"`
+	LastSuccess   string         `json:"last_success,omitempty"`
 }
 
 func (st *diskState) holdReason() string {
@@ -50,9 +51,12 @@ func (st *diskState) holdReason() string {
 	return ""
 }
 
-// migrateHold 只迁移可确定来源的旧错误；归属与含义不明的错误仍暂停整个会话。
+// migrateHold 迁移可确定来源的报告错误；旧 forbidden 丢失原始原因，须重新校验登记。
 func (st *diskState) migrateHold() {
 	switch st.Held {
+	case "forbidden":
+		// 旧版把任意 403 都永久挂起，PUT/POST 来源已丢失；保留快照原样重试，确认后再上传轮次。
+		st.AckedState = 0
 	case "local_build_failed", "local_recovery_failed", "reporting_invalid_sealed_turn", "reporting_report_index_mismatch", "reporting_invalid_event_range", "reporting_invalid_event_log", "reporting_invalid_engine_message":
 		st.BuildError, st.Held = st.Held, ""
 	case "report_conflict", "cursor_mismatch", "unknown_resources_snapshot", "reporting_missing_report", "reporting_invalid_report", "reporting_missing_snapshot", "reporting_payload_too_large":
@@ -137,6 +141,10 @@ func (s *Service) load() error {
 			s.corrupt++
 			continue
 		}
+		if p := st.PolicyPending; p != nil && (p.From < 1 || p.From > st.NextTurn || st.BuiltThrough >= p.From) {
+			s.corrupt++
+			continue
+		}
 		st.migrateHold()
 		s.states[id] = &st
 		if st.Session.Client.MachineID != s.opts.Device.MachineID {
@@ -145,6 +153,14 @@ func (s *Service) load() error {
 		}
 		if st.Excluded {
 			continue
+		}
+		if st.PolicyPending != nil && st.PolicyPending.Discard {
+			if err := s.resolvePendingPolicyLocked(id, false); err != nil {
+				s.states[id].BuildError = "local_policy_failed"
+				s.log("reporting policy cleanup failed: " + id)
+				continue
+			}
+			st = *s.states[id]
 		}
 		if st.Pending != nil {
 			if err := s.sealLocked(id, nil, true); err != nil {
@@ -180,6 +196,9 @@ func (s *Service) sealLocked(id string, end *terminal, recovered bool) error {
 	original := s.states[id]
 	if original == nil || original.Pending == nil {
 		return nil
+	}
+	if original.PolicyPending != nil && original.PolicyPending.Discard {
+		return s.resolvePendingPolicyLocked(id, false)
 	}
 	st := cloneState(original)
 	if st.Transient {

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖已封存的轮次上下文、固定日志区间和统计聚合器。
- * [OUTPUT]: 后台重试工具身份保存并生成不可变报告，支持崩溃后的幂等续建。
+ * [OUTPUT]: 后台重试工具身份保存并生成不可变报告；旧会话待确认策略的新轮次只封存，确认后再生成，支持崩溃续建。
  * [POS]: 独立生成轮次报告；构建故障不暂停元数据上传，本机删除仍等待生成完成。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -54,7 +54,7 @@ func (s *Service) buildLoop() {
 		for _, id := range ids {
 			s.mu.Lock()
 			st := s.states[id]
-			due := st != nil && !st.Excluded && !st.Purged && st.BuiltThrough < readyTurn(st) && !time.Now().Before(s.buildRetry[id])
+			due := st != nil && !st.Excluded && !st.Purged && st.BuiltThrough < buildLimit(st) && !time.Now().Before(s.buildRetry[id])
 			s.mu.Unlock()
 			if !due {
 				continue
@@ -93,7 +93,7 @@ func (s *Service) buildThrough(ctx context.Context, id string) error {
 		}
 		s.mu.Lock()
 		current := s.states[id]
-		if current == nil || current.Excluded || current.Purged || current.BuiltThrough >= readyTurn(current) {
+		if current == nil || current.Excluded || current.Purged || current.BuiltThrough >= buildLimit(current) {
 			s.mu.Unlock()
 			return nil
 		}

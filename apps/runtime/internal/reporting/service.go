@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖上报存储、引擎类型与控制面客户端。
- * [OUTPUT]: 提供登记、开启、轮次封存、删除与同步状态接口；保留开轮版本并隔离各轮的工具身份重试。
+ * [OUTPUT]: 提供登记、开启、轮次封存、删除与同步状态接口；开轮兜底登记，不覆盖旧文件，未知策略下保存新轮次边界，原始日志删除等待策略确认及报告生成。
  * [POS]: 会话生命周期与后台上传之间的协调层；分别保留元数据与轮次的退避。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -28,6 +28,10 @@ type Options struct {
 	EngineVersion func() string
 	Log           func(string)
 }
+
+// ErrParentNotRegistered 允许会话层先补父元数据，再重试子会话登记。
+var ErrParentNotRegistered = errors.New("reporting_parent_not_registered")
+
 type Service struct {
 	opts             Options
 	root             string
@@ -156,13 +160,17 @@ func (s *Service) Resume() {
 	s.notify()
 }
 
-// Register 只在组织开启统计时登记新会话，不回填历史会话。
+// Register 在会话创建或新轮次开始时登记；未知策略暂存候选，已关闭时跳过，不回填历史轮次。
 func (s *Service) Register(info *store.SessionInfo, transient bool) error {
 	if s == nil {
 		return nil
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.registerLocked(info, transient)
+}
+
+func (s *Service) registerLocked(info *store.SessionInfo, transient bool) error {
 	if (s.known && !s.enabled) || s.paused {
 		return nil
 	}
@@ -172,9 +180,18 @@ func (s *Service) Register(info *store.SessionInfo, transient bool) error {
 	if s.states[info.ID] != nil {
 		return nil
 	}
+	// load 会跳过损坏或丢失的状态；目录仍有报告时不能从轮次 1 重新登记。
+	if entries, err := os.ReadDir(s.folder(info.ID)); err == nil && len(entries) > 0 {
+		return errors.New("reporting_state_unreadable")
+	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
 	if info.Parent != nil {
 		parent := s.states[info.Parent.SessionID]
-		if parent == nil || parent.Purged || parent.Excluded || parent.Session.Client.MachineID != s.opts.Device.MachineID {
+		if parent == nil {
+			return ErrParentNotRegistered
+		}
+		if parent.Purged || parent.Excluded || parent.Session.Client.MachineID != s.opts.Device.MachineID {
 			return nil
 		}
 	}
@@ -229,6 +246,7 @@ type Begin struct {
 	CommandName string
 	Seq         int64
 	Offset      int64
+	Transient   bool
 }
 
 func (s *Service) Begin(in Begin) error {
@@ -237,9 +255,19 @@ func (s *Service) Begin(in Begin) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// 每个开轮入口都兜底登记，普通输入、单轮会话及未来调用方不会因漏调 Register 静默丢失。
+	if err := s.registerLocked(in.Info, in.Transient); err != nil {
+		return err
+	}
 	prev := s.states[in.Info.ID]
 	if !s.capturingLocked(prev) {
 		return nil
+	}
+	if prev.PolicyPending != nil && (s.known || prev.PolicyPending.Discard) {
+		if err := s.resolvePendingPolicyLocked(in.Info.ID, s.enabled); err != nil {
+			return err
+		}
+		prev = s.states[in.Info.ID]
 	}
 	if prev.Pending != nil {
 		return errors.New("reporting_turn_pending")
@@ -252,6 +280,9 @@ func (s *Service) Begin(in Begin) error {
 		return err
 	}
 	st := cloneState(prev)
+	if !s.known && !st.Candidate && st.PolicyPending == nil {
+		st.PolicyPending = &policyPending{From: st.NextTurn}
+	}
 	c := s.client()
 	if in.Input.Kind == "" {
 		in.Input.Kind = "prompt"
@@ -355,6 +386,10 @@ func (s *Service) Deleted(id string) error {
 	if st.Pending != nil {
 		s.mu.Unlock()
 		return errors.New("reporting_turn_pending")
+	}
+	if !st.Transient && st.PolicyPending != nil {
+		s.mu.Unlock()
+		return errors.New("reporting_policy_pending")
 	}
 	transient := st.Transient
 	s.mu.Unlock()
