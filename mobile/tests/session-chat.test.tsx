@@ -2832,6 +2832,36 @@ describe('ChatScreen', () => {
   });
 });
 
+  it('轮次结束的 messageTimings 按 id 补到助手消息上并显示结束时间与用时', async () => {
+    const endedAt = Date.now();
+    const startedAt = endedAt - 90_000;
+    const rendered = await renderChat();
+    await ReactTestRenderer.act(async () => {
+      emit(fake, '_monkeyai/session/state', {
+        sessionId: SESSION,
+        state: { status: 'idle' },
+        messageTimings: [
+          { id: 'a1', startedAt, endedAt },
+          // 找不到的消息不能凭空造出来
+          { id: 'missing', startedAt: 1, endedAt: 2 },
+        ],
+      });
+      await flush();
+    });
+    const assistant = rendered.root
+      .findAllByType(AssistantMessage)
+      .find(node => node.props.message.id === 'a1')!;
+    expect(assistant.props.message.startedAt).toBe(startedAt);
+    expect(assistant.props.message.endedAt).toBe(endedAt);
+    const meta = texts(rendered).find(text => text.startsWith('结束于'));
+    expect(meta).toBeDefined();
+    expect(meta).toContain('· 用时 1分钟 30秒');
+    // 找不到的 id 不凭空造出消息
+    const responses = rendered.root.findAllByType(AssistantMessage);
+    expect(responses).toHaveLength(1);
+    expect(responses[0].props.message.id).toBe('a1');
+  });
+
 describe('标题栏状态回查', () => {
   it('回查只更新运行中会话的状态与标题', async () => {
     /*

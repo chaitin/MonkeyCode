@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 Markdown 渲染、ToolCallCard、Clipboard / showToast 与 theme token。
- * [OUTPUT]: 助手消息：正文始终按源顺序保留在主层，工具可折叠；首个工具、完成和错误不重挂已有正文；隐藏 thought，无可展示内容不生成空壳，无正文不显示复制。
+ * [OUTPUT]: 助手消息：正文始终按源顺序保留在主层，工具可折叠；首个工具、完成和错误不重挂已有正文；隐藏 thought，无可展示内容不生成空壳，无正文不显示复制；名行只留头像与名称，轮次结束后操作行右侧显示「结束于 X · 用时 Y」。
  * [POS]: 聊天页助手侧的唯一渲染点；按 part 类型分派，未知类型已在归一阶段丢弃。
  * [PROTOCOL]: 稳定分段见 docs/UI-COMPOSITION.md「对话轮次与执行过程」，不推断 commentary / final。
  */
@@ -44,7 +44,8 @@ import { ErrorNotice } from './ErrorNotice';
 import { Markdown } from './markdown/Render';
 import ToolCallCard from './ToolCallCard';
 import { sameToolActivity } from '../lib/tool-presentation';
-import { messageClock } from '../lib/time';
+import { finishedClock } from '../lib/time';
+import { formatActivityDuration } from '../lib/reply-activity';
 
 /* ---------------- 稳定分段：正文 + 连续工具调用 ---------------- */
 
@@ -456,26 +457,27 @@ function WhoAvatar({ uri }: { uri?: string }): React.JSX.Element {
   );
 }
 
-/** 助手名行：头像 + 名称 + 时间，对应原型 .who；名称与头像来自助手角色。 */
+/**
+ * 助手名行：头像 + 名称，对应原型 .who；名称与头像来自助手角色。
+ *
+ * 不在这里放时间：结束时刻和用时都归操作行右侧的「结束于 X · 用时 Y」，
+ * 一行只留一个时间口径，也避免同一个时刻在上下两处各写一遍。
+ */
 function WhoRow({
-  at,
   role,
   processControl,
 }: {
-  at: number;
   /** 未设置时显示默认名与品牌块 */
   role?: AssistantRole | null;
   processControl?: React.ReactNode;
 }): React.JSX.Element {
   const styles = useStyles(makeStyles);
-  const clock = messageClock(at);
   return (
     <View style={styles.who} testID="assistant-header">
       <WhoAvatar uri={role?.avatarUri} />
       <Text numberOfLines={1} style={styles.whoName}>
         {roleDisplayName(role ?? null)}
       </Text>
-      {clock ? <Text style={styles.whoTime}>{clock}</Text> : null}
       {processControl ? (
         <View style={styles.processControl}>{processControl}</View>
       ) : null}
@@ -483,25 +485,28 @@ function WhoRow({
   );
 }
 
-/*
-  时间行改用 lib/time 的 messageClock：今天只给时分，跨天补「昨天」或日期（T8）。
-  这里保留一个薄封装只是为了不把图标、布局与时间格式搅在一起。
-*/
-
 /* ---------------- 底部操作行 ---------------- */
 
 interface ActionRowProps {
   /** 本条消息的正文，复制时写进剪贴板 */
   text: string;
+  /** runtime 记录的结束时刻；旧记录没有就不显示右侧元信息 */
+  endedAt?: number;
+  /** runtime 记录的回复用时；起止缺一端时不传 */
+  durationMs?: number;
 }
 
 /**
  * 消息底部操作。
  *
- * 只保留复制：编辑与重试当时只是「待接入」占位，模型名与 token 用量
- * 也一起撤掉——这三样都在分走正文的注意力，而正文才是要读的东西。
+ * 左侧只保留复制，右侧是「结束于 X · 用时 Y」：编辑与重试当时只是「待接入」占位，
+ * 模型名与 token 用量也一起撤掉——它们都在分走正文的注意力，而正文才是要读的东西。
  */
-function ActionRow({ text }: ActionRowProps): React.JSX.Element {
+function ActionRow({
+  text,
+  endedAt,
+  durationMs,
+}: ActionRowProps): React.JSX.Element {
   const styles = useStyles(makeStyles);
   const theme = useTheme();
   const [copied, setCopied] = useState(false);
@@ -540,6 +545,13 @@ function ActionRow({ text }: ActionRowProps): React.JSX.Element {
     timer.current = setTimeout(() => setCopied(false), 1600);
   }, [text]);
 
+  const ended = endedAt === undefined ? '' : finishedClock(endedAt);
+  const meta = ended
+    ? durationMs === undefined
+      ? `结束于 ${ended}`
+      : `结束于 ${ended} · 用时 ${formatActivityDuration(durationMs)}`
+    : '';
+
   return (
     <View style={styles.acts} testID="assistant-actions">
       <HapticPressable
@@ -562,6 +574,15 @@ function ActionRow({ text }: ActionRowProps): React.JSX.Element {
           {copied ? '已复制' : '复制原文'}
         </Text>
       </HapticPressable>
+      {meta ? (
+        <Text
+          testID="assistant-meta"
+          numberOfLines={1}
+          style={styles.actMeta}
+        >
+          {meta}
+        </Text>
+      ) : null}
     </View>
   );
 }
@@ -648,10 +669,23 @@ function AssistantMessageContent({
     .filter(Boolean)
     .join('\n\n');
 
+  /*
+    结束时刻与用时都只取 runtime 落盘的值。本机时钟与服务端可能不同步，
+    用 Date.now() 补算会随每次渲染漂移；旧记录没有 endedAt 就不显示右侧元信息，
+    不拿消息的 at 冒充「结束于」，也不把首条记录的 at 当成结束时间。
+  */
+  const endedAt =
+    typeof message.endedAt === 'number' && message.endedAt > 0
+      ? message.endedAt
+      : undefined;
+  const durationMs =
+    endedAt !== undefined && typeof message.startedAt === 'number'
+      ? Math.max(0, endedAt - message.startedAt)
+      : undefined;
+
   const transcript = (
     <>
       <WhoRow
-        at={message.at}
         role={role}
         processControl={
           hasProcess ? (
@@ -741,7 +775,11 @@ function AssistantMessageContent({
 
       {!turnRunning && plainText.trim() ? (
         <MessageFlow>
-          <ActionRow text={plainText} />
+          <ActionRow
+            text={plainText}
+            endedAt={endedAt}
+            durationMs={durationMs}
+          />
         </MessageFlow>
       ) : null}
     </View>
@@ -789,11 +827,6 @@ const makeStyles = (theme: Theme) =>
       ...theme.typography.caption,
       color: theme.color.textSecondary,
     },
-    whoTime: {
-      ...theme.typography.caption,
-      color: theme.color.textFaint,
-    },
-
     process: {
       backgroundColor: 'transparent',
     },
@@ -885,6 +918,15 @@ const makeStyles = (theme: Theme) =>
       color: theme.color.textMuted,
     },
     actDone: { color: theme.color.success },
+    actMeta: {
+      ...theme.typography.caption,
+      color: theme.color.textFaint,
+      // 右对齐到正文右缘：复制在左，元信息独占右侧剩余的整段空间
+      marginLeft: 'auto',
+      paddingLeft: theme.space.sm,
+      flexShrink: 1,
+      textAlign: 'right',
+    },
   });
 
 /**

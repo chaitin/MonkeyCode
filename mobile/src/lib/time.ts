@@ -1,7 +1,8 @@
 /**
  * [INPUT]: 无外部依赖。
  * [OUTPUT]: 把 ISO 时间戳转成「刚刚 / 5 分钟前 / 3 天前 / 2026-10-20」，
- *           以及本机时区自然日的零点（任务列表按天分组用）。
+ *           以及本机时区自然日的零点（任务列表按天分组用）、
+ *           消息底部「结束于 昨天 13:09」这类带日期前缀的时钟。
  * [POS]: 相对时间的唯一实现；任务列表与登录页共用，避免两处口径不一致。
  * [PROTOCOL]: 解析失败返回空串，由调用方决定是否显示占位。
  */
@@ -61,6 +62,29 @@ export function messageClock(at: number, now: number = Date.now()): string {
     ? `${date.getMonth() + 1}月${date.getDate()}日`
     : `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日`;
   return `${dayText} ${clock}`;
+}
+
+/**
+ * 消息底部的「结束于」时间：时分固定给，日期只在非今天时前置。
+ *
+ * 今天只写「13:09」，昨天写「昨天 13:09」，再往前按自然日照写「3 天前 13:09」。
+ * 不沿用 messageClock 的具体日期：这一行后面紧跟「用时」，
+ * 两种日期格式并排会把一小段元信息挤成两套口径。
+ */
+export function finishedClock(at: number, now: number = Date.now()): string {
+  if (!Number.isFinite(at) || at <= 0) return '';
+  const date = new Date(at);
+  const clock = `${String(date.getHours()).padStart(2, '0')}:${String(
+    date.getMinutes(),
+  ).padStart(2, '0')}`;
+  // 用日期差而不是 24 小时差：夏令时那天只有 23 小时，减法会算错一天
+  const dayDiff = Math.round(
+    (startOfLocalDay(now) - startOfLocalDay(at)) / 86_400_000,
+  );
+  // 未来时刻（两端时钟偏差）按今天处理，不出现「-1 天前」
+  if (dayDiff <= 0) return clock;
+  if (dayDiff === 1) return `昨天 ${clock}`;
+  return `${dayDiff} 天前 ${clock}`;
 }
 
 export function startOfLocalDay(at: number): number {

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 src/types 的 ChatMessage / MessagePart / ToolCallDetail / SessionSummary 契约与 messageTime。
- * [OUTPUT]: 把 read/session 与 session/list 的原始响应归一成界面直接可用的领域对象。
+ * [OUTPUT]: 把 read/session 与 session/list 的原始响应归一成界面直接可用的领域对象；轮次结束后补发的消息用时按 id 合并。
  * [POS]: 协议形状到领域模型的唯一转换点；界面与 store 不直接读原始字段。
  * [PROTOCOL]: 时间字段是毫秒数字；未知 part 类型丢弃；见 IMPLEMENTATION-NOTES 4.4 / 4.5。
  */
@@ -707,4 +707,32 @@ export function normalizeModes(raw: unknown): SessionModes {
   const currentModeId =
     asString(modes.currentModeId) ?? availableModes[0]?.id ?? '';
   return { currentModeId, availableModes };
+}
+
+/** 轮次结束时 runtime 补发的一条助手消息起止时间（毫秒）。 */
+export interface MessageTiming {
+  id: string;
+  startedAt: number;
+  endedAt: number;
+}
+
+/**
+ * 轮次结束通知里的 messageTimings。
+ *
+ * 它不是正文，只是已有消息的元信息：缺 id、非数字或负数都丢弃，
+ * 避免旧服务端或半截数据把界面上的用时算成负数。
+ */
+export function normalizeMessageTimings(raw: unknown): MessageTiming[] {
+  if (!Array.isArray(raw)) return [];
+  const timings: MessageTiming[] = [];
+  for (const item of raw) {
+    const record = asRecord(item);
+    if (!record) continue;
+    const id = asString(record.id);
+    const startedAt = nonNegativeNumber(record.startedAt);
+    const endedAt = nonNegativeNumber(record.endedAt);
+    if (!id || startedAt === undefined || endedAt === undefined) continue;
+    timings.push({ id, startedAt, endedAt: Math.max(startedAt, endedAt) });
+  }
+  return timings;
 }
