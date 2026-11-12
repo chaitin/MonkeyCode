@@ -1,5 +1,5 @@
 {
-  "revision": "ebd1d1f442df66554164ff1e9701daa7469ad177",
+  "revision": "26bdde4242a64afccb9e5e92984b57bfe16e846e",
   "models": {
     "gpt-4o": {
       "context_window": 128000,
@@ -39,6 +39,7 @@
         "max"
       ],
       "protocols": {
+        "openai-chat": {},
         "anthropic": {}
       }
     },
@@ -94,17 +95,26 @@
     "o3": {
       "context_window": 200000,
       "max_output": 100000,
-      "supports_images": true
+      "supports_images": true,
+      "protocols": {
+        "openai-responses": {}
+      }
     },
     "o3-mini": {
       "context_window": 200000,
       "max_output": 100000,
-      "supports_images": false
+      "supports_images": false,
+      "protocols": {
+        "openai-responses": {}
+      }
     },
     "o4-mini": {
       "context_window": 200000,
       "max_output": 100000,
-      "supports_images": true
+      "supports_images": true,
+      "protocols": {
+        "openai-responses": {}
+      }
     },
     "claude-sonnet-4-20250514": {
       "context_window": 200000,
@@ -138,7 +148,41 @@
         "anthropic": {}
       }
     },
+    "model:*claude-fable-5-2*": {
+      "context_window": 1000000,
+      "max_output": 128000,
+      "supports_images": true,
+      "thinking_control": "always",
+      "thinking_efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "protocols": {
+        "openai-chat": {},
+        "anthropic": {}
+      }
+    },
     "model:*claude-fable-5-1*": {
+      "context_window": 1000000,
+      "max_output": 128000,
+      "supports_images": true,
+      "thinking_control": "always",
+      "thinking_efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "protocols": {
+        "openai-chat": {},
+        "anthropic": {}
+      }
+    },
+    "model:*claude-mythos-5-2*": {
       "context_window": 1000000,
       "max_output": 128000,
       "supports_images": true,
@@ -319,6 +363,21 @@
       }
     },
     "host:api.openai.com": {
+      "protocols": {
+        "openai-responses": {}
+      }
+    },
+    "host:api.anthropic.com": {
+      "protocols": {
+        "anthropic": {}
+      }
+    },
+    "host:api.x.ai": {
+      "protocols": {
+        "openai-responses": {}
+      }
+    },
+    "host:us.api.x.ai": {
       "protocols": {
         "openai-responses": {}
       }
@@ -569,7 +628,12 @@
       "context_window": 1048576,
       "max_output": 131072,
       "supports_images": true,
-      "thinking_control": "binary"
+      "thinking_control": "binary",
+      "protocols": {
+        "openai-chat": {},
+        "openai-responses": {},
+        "anthropic": {}
+      }
     },
     "model:*agnes-3.0-flash*": {
       "context_window": 512000,
@@ -577,11 +641,17 @@
       "supports_images": true,
       "thinking_control": "binary",
       "protocols": {
+        "openai-chat": {},
         "anthropic": {},
         "openai-responses": {}
       }
     },
-    "model:*grok-4.7*": {},
+    "model:*grok-4.7*": {
+      "protocols": {
+        "openai-chat": {},
+        "openai-responses": {}
+      }
+    },
     "model:*mimo-v2.5-pro*": {
       "context_window": 1048576,
       "max_output": 131072,
@@ -758,10 +828,34 @@
       "thinking_control": "binary",
       "thinking_efforts": [
         "high"
-      ]
+      ],
+      "protocols": {
+        "openai-chat": {},
+        "openai-responses": {},
+        "anthropic": {}
+      }
+    },
+    "hy4-preview": {
+      "context_window": 1048576,
+      "max_output": 65536,
+      "supports_images": true,
+      "thinking_control": "binary",
+      "thinking_efforts": [
+        "high"
+      ],
+      "protocols": {
+        "openai-chat": {},
+        "openai-responses": {},
+        "anthropic": {}
+      }
     },
     "model:*hy3*": {
-      "thinking_control": "binary"
+      "thinking_control": "binary",
+      "protocols": {
+        "openai-chat": {},
+        "openai-responses": {},
+        "anthropic": {}
+      }
     },
     "MiniMax-Text-01": {
       "context_window": 1000000,
@@ -813,59 +907,179 @@
       "max_output": 8192,
       "supports_images": false
     },
+    "gemini-4-carbon": {
+      "context_window": 1048576,
+      "max_output": 65536,
+      "supports_images": true,
+      "protocols": {
+        "gemini": {
+          "thinking_control": "always",
+          "thinking_efforts": [
+            "low",
+            "medium",
+            "high"
+          ]
+        }
+      }
+    },
+    "gemini-4-argon": {
+      "context_window": 1048576,
+      "max_output": 65536,
+      "supports_images": true,
+      "protocols": {
+        "gemini": {
+          "thinking_control": "always",
+          "thinking_efforts": [
+            "low",
+            "medium",
+            "high"
+          ]
+        }
+      }
+    },
+    "gemini-3.8-flash": {
+      "context_window": 1048576,
+      "max_output": 65536,
+      "supports_images": true,
+      "protocols": {
+        "gemini": {
+          "thinking_control": "always",
+          "thinking_efforts": [
+            "low",
+            "medium",
+            "high"
+          ]
+        }
+      }
+    },
+    "gemini-3.6-flash": {
+      "context_window": 1048576,
+      "max_output": 65536,
+      "supports_images": true,
+      "protocols": {
+        "gemini": {
+          "thinking_control": "always",
+          "thinking_efforts": [
+            "minimal",
+            "low",
+            "medium",
+            "high"
+          ]
+        }
+      }
+    },
+    "gemini-3.5-flash-lite": {
+      "context_window": 1048576,
+      "max_output": 65536,
+      "supports_images": true,
+      "protocols": {
+        "gemini": {
+          "thinking_control": "always",
+          "thinking_efforts": [
+            "minimal",
+            "low",
+            "medium",
+            "high"
+          ]
+        }
+      }
+    },
+    "gemini-3.1-pro-preview": {
+      "context_window": 1048576,
+      "max_output": 65536,
+      "supports_images": true,
+      "protocols": {
+        "gemini": {
+          "thinking_control": "always",
+          "thinking_efforts": [
+            "low",
+            "medium",
+            "high"
+          ]
+        }
+      }
+    },
+    "gemini-3.1-flash-lite": {
+      "context_window": 1048576,
+      "max_output": 65536,
+      "supports_images": true,
+      "protocols": {
+        "gemini": {
+          "thinking_control": "always",
+          "thinking_efforts": [
+            "minimal",
+            "low",
+            "medium",
+            "high"
+          ]
+        }
+      }
+    },
+    "gemini-3-flash-preview": {
+      "context_window": 1048576,
+      "max_output": 65536,
+      "supports_images": true,
+      "protocols": {
+        "gemini": {
+          "thinking_control": "always",
+          "thinking_efforts": [
+            "minimal",
+            "low",
+            "medium",
+            "high"
+          ]
+        }
+      }
+    },
+    "gemini-2.5-pro": {
+      "context_window": 1048576,
+      "max_output": 65536,
+      "supports_images": true,
+      "protocols": {
+        "gemini": {
+          "thinking_control": "always",
+          "thinking_efforts": [
+            "low",
+            "medium",
+            "high"
+          ]
+        }
+      }
+    },
+    "gemini-2.5-flash": {
+      "context_window": 1048576,
+      "max_output": 65536,
+      "supports_images": true,
+      "protocols": {
+        "gemini": {
+          "thinking_control": "always",
+          "thinking_efforts": [
+            "low",
+            "medium",
+            "high"
+          ]
+        }
+      }
+    },
+    "gemini-2.5-flash-lite": {
+      "context_window": 1048576,
+      "max_output": 65536,
+      "supports_images": true,
+      "protocols": {
+        "gemini": {
+          "thinking_control": "binary",
+          "thinking_efforts": [
+            "low",
+            "medium",
+            "high"
+          ]
+        }
+      }
+    },
     "yi-large": {
       "context_window": 32768,
       "max_output": 4096,
       "supports_images": false
-    },
-    "model:*claude-fable-5-2*": {
-      "context_window": 1000000,
-      "max_output": 128000,
-      "supports_images": true,
-      "thinking_control": "always",
-      "thinking_efforts": [
-        "low",
-        "medium",
-        "high",
-        "xhigh",
-        "max"
-      ],
-      "protocols": {
-        "openai-chat": {},
-        "anthropic": {}
-      }
-    },
-    "model:*claude-mythos-5-2*": {
-      "context_window": 1000000,
-      "max_output": 128000,
-      "supports_images": true,
-      "thinking_control": "always",
-      "thinking_efforts": [
-        "low",
-        "medium",
-        "high",
-        "xhigh",
-        "max"
-      ],
-      "protocols": {
-        "openai-chat": {},
-        "anthropic": {}
-      }
-    },
-    "host:api.anthropic.com": {
-      "protocols": {
-        "anthropic": {}
-      }
-    },
-    "host:api.x.ai": {
-      "protocols": {
-        "openai-responses": {}
-      }
-    },
-    "host:us.api.x.ai": {
-      "protocols": {
-        "openai-responses": {}
-      }
     }
   }
 }
