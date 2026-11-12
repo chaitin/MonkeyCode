@@ -9,7 +9,9 @@ desktop 在两项 Electron 冒烟前先跑 desktop-session.mjs：macOS 无 GUI �
 
 移动端 APP_RELEASE_URL Variable 使用公开 HTTPS 目录地址（如 `https://download.example.com/mobile/`），不带 release.json 或 release-<platform>.json 文件名；Babel 补末尾斜杠。Android/iOS 分别读取 release-android.json/release-ios.json，单文件内嵌版本详情；更改地址或协议需重编安装包。
 
-- `build.yml`：PR 与 main 推送的 self-hosted 测试包构建；fork PR 跳过。Android 生成临时调试签名的 ARM64 prod/release APK，iOS 在 `[self-hosted, macOS, ARM64]` 上构建 Release archive（有签名材料才导出 IPA），鸿蒙镜像构建桌面/手机 HAP 与双端 unsigned .app，desktop job 在现代四目标（mac-arm64、mac-x64、win-x64、linux-x64）与 win7-x64 上出桌面安装包。WebDAV 必须配置，凭据只给上传步骤；tag 发行统一落在 `release/<tag>/<平台>/<架构>/`，PR/main 落在 `builds/pr-<number>|<main>/<包版本>/<平台>/<架构>/`，同一 PR / 分支 / tag 只留最新一份，重跑直接覆盖（不再按 run 分目录）。
+- `build.yml`：PR 与 main 推送的 self-hosted 测试包构建；fork PR 跳过。Android 生成临时调试签名的 ARM64 prod/release APK，iOS 在 `[self-hosted, macOS, ARM64]` 上构建 Release archive（有签名材料才导出 IPA），鸿蒙镜像构建桌面/手机 HAP 与双端 unsigned .app（默认跳过，需手动 `workflow_dispatch` 勾选 `build-ohos`），desktop job 在现代四目标（mac-arm64、mac-x64、win-x64、linux-x64）与 win7-x64 上出桌面安装包。WebDAV 必须配置，凭据只给上传步骤；tag 发行统一落在 `release/<tag>/<平台>/<架构>/`，PR/main 落在 `builds/pr-<number>|<main>/<包版本>/<平台>/<架构>/`，同一 PR / 分支 / tag 只留最新一份，重跑直接覆盖（不再按 run 分目录）。
+
+鸿蒙 job 的 `if` 只放行手动触发且 `inputs.build-ohos` 为真，PR/main/tag 一律 skipped，不再按 fork 判断（`workflow_dispatch` 只跑默认分支或指定 ref 的代码）。手动触发会让整条 workflow 重跑，因此 Android/iOS/desktop 也会跟着出包；只想看鸿蒙构建时可接受这一浪费。build.yml 内没有 job 依赖 ohos，跳过不会连带阻塞其他 job。
 
 build.yml 也接受 `v*` tag：只有 tag 构建才把签名凭据交给脚本，PR/main 一律出未签名包（Android 用临时调试签名，产物名带 `-ci`；tag 上用正式密钥库时去掉该后缀）。Android 的正式签名走 `ANDROID_KEYSTORE_BASE64` / `ANDROID_KEYSTORE_PASSWORD` / `ANDROID_KEY_ALIAS` / `ANDROID_KEY_PASSWORD` 四个 Secret，解码到 `$RUNNER_TEMP` 后经 `-Pandroid.injected.signing.*` 交给 AGP；缺任一项时 tag 构建退回临时调试签名并打 warning。判定写在步骤内（`github.ref_type == 'tag'`）而不是 job 级 `if`，因为同一套 job 两种构建都要跑；非 tag 时凭据表达式取空串，等同于未配置。WebDAV 目录相应分成 `release/<tag>/`（tag 发行，与 desktop.yml 同目录）、`builds/pr-<n>/`、`builds/main/`。
 
