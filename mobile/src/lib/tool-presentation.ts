@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 原始工具身份、参数与状态；行标题可另外读取 runtime summary。
- * [OUTPUT]: 由 payload 确定的简短调用信息（不重复工具名）、文件增删行数、相邻活动匹配与时间文案。
+ * [OUTPUT]: 由 payload 确定的简短调用信息（不重复工具名）、文件增删行数、相邻活动匹配、批次标题与时间文案。
  * [POS]: 手机工具行的纯格式化层；展开信息不读取模型 summary / description / title，也不回显完整参数或输出。
  * [PROTOCOL]: 变更时更新此头部，然后检查 mobile/guidelines.md。
  */
@@ -322,6 +322,20 @@ export function toolRowLabel(call: ToolCallDetail, cwd = ''): string {
       describeToolAction(call, cwd) ||
       fallback,
   );
+}
+
+/**
+ * 带内层调用的 ExecuteCode 行标题。
+ *
+ * 有引擎可读摘要就用摘要（与桌面一致），否则统一说「批量执行」：
+ * 这一行下面还要列出具体操作，再写「执行了一些代码」等于什么也没说。
+ */
+export function toolBatchLabel(call: ToolCallDetail): string {
+  const readable = (label?: string) => {
+    const line = oneLine(label ?? '');
+    return line && line.toLowerCase() !== call.name.toLowerCase() ? line : '';
+  };
+  return readable(call.summary) || readable(call.description) || '批量执行';
 }
 
 /** Only offer expansion when the formatted payload adds information to the row. */

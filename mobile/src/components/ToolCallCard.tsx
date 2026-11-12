@@ -55,6 +55,8 @@ export interface ToolCallCardProps {
   groupedCalls?: readonly ToolCallDetail[];
   durationMs?: number;
   isLive?: boolean;
+  /** 覆盖默认行标题：带内层调用的 ExecuteCode 行用「批量执行」 */
+  labelOverride?: string;
 }
 
 export function ToolCallCard({
@@ -62,6 +64,7 @@ export function ToolCallCard({
   groupedCalls,
   durationMs,
   isLive = true,
+  labelOverride,
 }: ToolCallCardProps): React.JSX.Element {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
@@ -73,7 +76,7 @@ export function ToolCallCard({
     setExpanded(value => !value);
   }, [disclosure]);
   const calls = groupedCalls ?? [detail];
-  const label = toolRowLabel(detail);
+  const label = labelOverride ?? toolRowLabel(detail);
   const information = calls.flatMap(call => {
     const text = toolCallInformation(call, label);
     return text ? [{ id: call.id, text }] : [];

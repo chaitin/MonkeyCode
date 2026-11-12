@@ -43,7 +43,7 @@ import { AttachmentView } from './AttachmentView';
 import { ErrorNotice } from './ErrorNotice';
 import { Markdown } from './markdown/Render';
 import ToolCallCard from './ToolCallCard';
-import { sameToolActivity } from '../lib/tool-presentation';
+import { sameToolActivity, toolBatchLabel } from '../lib/tool-presentation';
 import { finishedClock } from '../lib/time';
 import { formatActivityDuration } from '../lib/reply-activity';
 
@@ -138,15 +138,69 @@ export function splitProcessEntries(entries: ProcessEntry[]): ProcessContent[] {
 
 type ProcessRow =
   | { kind: 'message'; key: string; text: string }
-  | { kind: 'tools'; key: string; calls: ToolCallDetail[] }
+  | {
+      kind: 'tools';
+      key: string;
+      calls: ToolCallDetail[];
+      /** 两个以上的内层调用：挂在发起它的 ExecuteCode 行下，缩进展示 */
+      children?: ToolCallDetail[];
+      /**
+       * 自己的父调用不在这块里（翻页切开、或父调用不是 ExecuteCode）：
+       * 只缩进一档表示层级，不补一个父行。
+       */
+      nested?: boolean;
+    }
   | { kind: 'missing'; key: string; toolCallId: string };
 
-/** Merge adjacent activity only; prose, missing details and status changes remain boundaries. */
+/** 代码模式的执行外壳：它的内层调用要收进这一行，不再平铺。 */
+function isProgramCall(call: ToolCallDetail): boolean {
+  return call.name === 'ExecuteCode' || call.name === 'execute_code';
+}
+
+/**
+ * Merge adjacent activity only; prose, missing details and status changes remain boundaries.
+ *
+ * 内层调用（parentToolCallId 指向本块里已有的 ExecuteCode）不单独成行，
+ * 而是挂到父行下。桌面端同样先过滤掉这些 part，再按父调用取 children。
+ */
 export function groupProcessEntries(
   entries: ProcessEntry[],
   toolCalls: Record<string, ToolCallDetail>,
 ): ProcessRow[] {
   const rows: ProcessRow[] = [];
+  const present = new Set<string>();
+  for (const entry of entries) {
+    if (entry.kind === 'tool' && toolCalls[entry.toolCallId])
+      present.add(entry.toolCallId);
+  }
+  /** 父调用是同块里的 ExecuteCode：这一条要收进父行，不占顶层 */
+  const attached = new Set<string>();
+  /** 有父调用、但父调用不在本块的代码模式调用：只缩进，不补父行 */
+  const orphanNested = new Set<string>();
+  for (const entry of entries) {
+    if (entry.kind !== 'tool') continue;
+    const detail = toolCalls[entry.toolCallId];
+    const parent = detail?.parentToolCallId;
+    if (!detail || !parent || parent === detail.id) continue;
+    const owner = toolCalls[parent];
+    if (owner && present.has(parent) && isProgramCall(owner)) {
+      attached.add(detail.id);
+      continue;
+    }
+    // 父调用不是 ExecuteCode，或父调用在本块里找不到：保留缩进，不补父行
+    orphanNested.add(detail.id);
+  }
+  const childrenOf = (id: string): ToolCallDetail[] => {
+    const children: ToolCallDetail[] = [];
+    for (const entry of entries) {
+      if (entry.kind !== 'tool') continue;
+      const child = toolCalls[entry.toolCallId];
+      if (child && child.parentToolCallId === id && attached.has(child.id))
+        children.push(child);
+    }
+    return children;
+  };
+
   entries.forEach((entry, index) => {
     if (entry.kind === 'message') {
       rows.push({ ...entry, key: `entry-${index}` });
@@ -161,10 +215,41 @@ export function groupProcessEntries(
       });
       return;
     }
+    // 内层调用由父行带出，不占顶层行
+    if (attached.has(detail.id)) return;
+    const children = isProgramCall(detail) ? childrenOf(detail.id) : [];
+    /*
+      只有一个内层调用时不铺「批量执行 + 一行子项」两级：
+      直接把这次调用显示成一行，标题和展开详情都取自它。
+      桌面端同样把 singleChild 提上来（ToolStep 里只保留它的详情）。
+    */
+    if (children.length === 1) {
+      rows.push({ kind: 'tools', key: detail.id, calls: [children[0]] });
+      return;
+    }
+    const orphan = orphanNested.has(detail.id);
     const last = rows[rows.length - 1];
-    if (last?.kind === 'tools' && sameToolActivity(last.calls[0], detail))
+    /*
+      有内层调用的行必须独占：合并会把两组父子关系挤进同一行，
+      子行也没有确定的归属。缩进行同理，不跟相邻行合并。
+    */
+    if (
+      children.length === 0 &&
+      !orphan &&
+      last?.kind === 'tools' &&
+      !last.children?.length &&
+      !last.nested &&
+      sameToolActivity(last.calls[0], detail)
+    )
       last.calls.push(detail);
-    else rows.push({ kind: 'tools', key: detail.id, calls: [detail] });
+    else
+      rows.push({
+        kind: 'tools',
+        key: detail.id,
+        calls: [detail],
+        ...(children.length ? { children } : {}),
+        ...(orphan ? { nested: true } : {}),
+      });
   });
   return rows;
 }
@@ -217,6 +302,51 @@ function ProcessBlock({
         </MessageFlow>
       ))}
     </Accordion.Content>
+  );
+}
+
+/** 执行过程里的一步：竖向虚线与上一行相连，内层调用缩进一档。 */
+function ToolStep({
+  children,
+  nested = false,
+  last = false,
+}: {
+  children: React.ReactNode;
+  nested?: boolean;
+  last?: boolean;
+}): React.JSX.Element {
+  const styles = useStyles(makeStyles);
+  return (
+    <View
+      testID={nested ? 'tool-step-nested' : 'tool-step'}
+      style={[styles.step, nested && styles.stepNested]}
+    >
+      {last ? null : <StepRail />}
+      {children}
+    </View>
+  );
+}
+
+/**
+ * 图标列中心的竖向虚线。
+ *
+ * 按实测高度铺 2pt 短线、间隔 4pt，不用 borderStyle: 'dashed'——Android 上
+ * 虚线边框在不等宽或圆角下会退化成实线，干脆不画。最后一步不画线，
+ * 所以线只出现在节点之间，首尾都不冒头。
+ */
+function StepRail(): React.JSX.Element {
+  const styles = useStyles(makeStyles);
+  const [height, setHeight] = useState(0);
+  return (
+    <View
+      pointerEvents="none"
+      style={styles.rail}
+      onLayout={event => setHeight(event.nativeEvent.layout.height)}
+    >
+      {Array.from({ length: Math.floor(height / 6) }, (_, index) => (
+        <View key={index} style={styles.railDash} />
+      ))}
+    </View>
   );
 }
 
@@ -356,23 +486,48 @@ function ToolBatchCard({
                 followLatest();
               }}
             >
-              {rows.map(entry => {
+              {rows.map((entry, index) => {
                 if (entry.kind === 'message') return null;
-                return entry.kind === 'tools' ? (
-                  <ToolCallCard
+                if (entry.kind === 'missing') {
+                  return (
+                    <ToolStep key={entry.key} last={index === rows.length - 1}>
+                      <Text style={styles.placeholder} numberOfLines={1}>
+                        {`工具调用 ${entry.toolCallId}`}
+                      </Text>
+                    </ToolStep>
+                  );
+                }
+                const children = entry.children ?? [];
+                return (
+                  <ToolStep
                     key={entry.key}
-                    detail={entry.calls[0]}
-                    groupedCalls={entry.calls}
-                    isLive={!collapseIntermediate}
-                  />
-                ) : (
-                  <Text
-                    key={entry.key}
-                    style={styles.placeholder}
-                    numberOfLines={1}
+                    nested={entry.nested}
+                    // 带内层调用时连线要穿过子行，只有最后一个叶子步骤才不画
+                    last={index === rows.length - 1 && children.length === 0}
                   >
-                    {`工具调用 ${entry.toolCallId}`}
-                  </Text>
+                    <ToolCallCard
+                      detail={entry.calls[0]}
+                      groupedCalls={entry.calls}
+                      isLive={!collapseIntermediate}
+                      labelOverride={
+                        children.length
+                          ? toolBatchLabel(entry.calls[0])
+                          : undefined
+                      }
+                    />
+                    {children.map((child, childIndex) => (
+                      <ToolStep
+                        key={child.id}
+                        nested
+                        last={childIndex === children.length - 1}
+                      >
+                        <ToolCallCard
+                          detail={child}
+                          isLive={!collapseIntermediate}
+                        />
+                      </ToolStep>
+                    ))}
+                  </ToolStep>
                 );
               })}
             </ScrollView>
@@ -827,6 +982,7 @@ const makeStyles = (theme: Theme) =>
       ...theme.typography.caption,
       color: theme.color.textSecondary,
     },
+
     process: {
       backgroundColor: 'transparent',
     },
@@ -874,6 +1030,23 @@ const makeStyles = (theme: Theme) =>
       paddingBottom: theme.space.sm,
     },
     processScroll: { flexGrow: 0 },
+    /* 执行步骤：节点之间一条虚线，内层调用缩进一档 */
+    step: { position: 'relative' },
+    stepNested: { marginLeft: theme.space.md },
+    rail: {
+      position: 'absolute',
+      left: 6,
+      top: theme.space.xs + theme.typography.description.lineHeight / 2,
+      bottom: 0,
+      width: 1,
+    },
+    railDash: {
+      width: 1,
+      height: 2,
+      marginBottom: 4,
+      backgroundColor: theme.color.textFaint,
+      opacity: 0.7,
+    },
     /* 段 */
     segment: { marginBottom: theme.space.xs },
     // Layout transitions animate this existing zero-height host. Clip the newly

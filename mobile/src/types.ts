@@ -205,6 +205,8 @@ export interface ToolCallDetail {
   name: string;
   title: string;
   kind: string;
+  /** 代码模式里发起这次内层调用的 ExecuteCode；普通调用没有 */
+  parentToolCallId?: string;
   status: 'pending' | 'in_progress' | 'completed' | 'failed';
   input?: unknown;
   /** Runtime-provided human description and completed-call summary. */

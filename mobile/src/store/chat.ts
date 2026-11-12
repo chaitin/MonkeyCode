@@ -434,9 +434,19 @@ export function applySessionUpdate(
         next[assistant.index] = withToolPart(next[assistant.index], toolCallId);
       }
 
+      const updateMeta = asRecord(record._meta);
       const detail = normalizeToolCall(toolCallId, {
         ...toolCalls[toolCallId],
         ...record,
+        // 内层调用的父 id 在实时通知里挂在 _meta 上，历史里是顶层字段
+        parentToolCallId:
+          (typeof record.parentToolCallId === 'string'
+            ? record.parentToolCallId
+            : undefined) ??
+          (typeof updateMeta?.parentToolCallId === 'string'
+            ? updateMeta.parentToolCallId
+            : undefined) ??
+          toolCalls[toolCallId]?.parentToolCallId,
         // Legacy live deltas omit the runtime start time; preserve first observed start.
         startedAt:
           record.startedAt ??

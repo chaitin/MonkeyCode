@@ -377,6 +377,9 @@ export function normalizeToolCall(id: string, raw: unknown): ToolCallDetail {
   const endedAt = optionalTime(record.endedAt);
   if (startedAt !== undefined) detail.startedAt = startedAt;
   if (endedAt !== undefined) detail.endedAt = endedAt;
+  // 代码模式的内层调用带父调用 id；没有就不设字段，界面据此判断是否缩进
+  const parentToolCallId = asString(record.parentToolCallId);
+  if (parentToolCallId) detail.parentToolCallId = parentToolCallId;
   if (output !== undefined) detail.output = output;
   // 失败与取消都标 isError，界面统一按红色状态处理
   if (record.isError === true || status === 'failed') detail.isError = true;
@@ -508,6 +511,34 @@ export function normalizeMessages(raw: unknown): ChatMessage[] {
     if (message) messages.push(message);
   }
   return messages;
+}
+
+/** 轮次结束时 runtime 补发的一条助手消息起止时间（毫秒）。 */
+export interface MessageTiming {
+  id: string;
+  startedAt: number;
+  endedAt: number;
+}
+
+/**
+ * 轮次结束通知里的 messageTimings。
+ *
+ * 它不是正文，只是已有消息的元信息：缺 id、非数字或负数都丢弃，
+ * 避免旧服务端或半截数据把界面上的用时算成负数。
+ */
+export function normalizeMessageTimings(raw: unknown): MessageTiming[] {
+  if (!Array.isArray(raw)) return [];
+  const timings: MessageTiming[] = [];
+  for (const item of raw) {
+    const record = asRecord(item);
+    if (!record) continue;
+    const id = asString(record.id);
+    const startedAt = nonNegativeNumber(record.startedAt);
+    const endedAt = nonNegativeNumber(record.endedAt);
+    if (!id || startedAt === undefined || endedAt === undefined) continue;
+    timings.push({ id, startedAt, endedAt: Math.max(startedAt, endedAt) });
+  }
+  return timings;
 }
 
 /** read/session 的 `_monkeyai/session/messages` 结果。 */
@@ -707,32 +738,4 @@ export function normalizeModes(raw: unknown): SessionModes {
   const currentModeId =
     asString(modes.currentModeId) ?? availableModes[0]?.id ?? '';
   return { currentModeId, availableModes };
-}
-
-/** 轮次结束时 runtime 补发的一条助手消息起止时间（毫秒）。 */
-export interface MessageTiming {
-  id: string;
-  startedAt: number;
-  endedAt: number;
-}
-
-/**
- * 轮次结束通知里的 messageTimings。
- *
- * 它不是正文，只是已有消息的元信息：缺 id、非数字或负数都丢弃，
- * 避免旧服务端或半截数据把界面上的用时算成负数。
- */
-export function normalizeMessageTimings(raw: unknown): MessageTiming[] {
-  if (!Array.isArray(raw)) return [];
-  const timings: MessageTiming[] = [];
-  for (const item of raw) {
-    const record = asRecord(item);
-    if (!record) continue;
-    const id = asString(record.id);
-    const startedAt = nonNegativeNumber(record.startedAt);
-    const endedAt = nonNegativeNumber(record.endedAt);
-    if (!id || startedAt === undefined || endedAt === undefined) continue;
-    timings.push({ id, startedAt, endedAt: Math.max(startedAt, endedAt) });
-  }
-  return timings;
 }
