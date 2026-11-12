@@ -1,9 +1,10 @@
 import { useMotionReduced } from './src/ui/motion';
 /**
- * [INPUT]: 依赖登录态、设备目录、偏好 store 与各屏组件。
- * [OUTPUT]: 装配主题、登录态、页面状态机与左侧任务抽屉；登录后后台预取会话缓存，主界面默认新建任务。
+ * [INPUT]: 依赖登录态、设备目录、偏好 store、更新服务与各屏组件。
+ * [OUTPUT]: 装配主题、登录态、页面状态机与任务抽屉；预取会话缓存，协调更新提醒和页面返回路径。
  * [POS]: 应用根组件；集中处理任务抽屉、路由、设备与账号上下文，不再渲染底部 dock。
- * [PROTOCOL]: 路由与返回路径见 docs/UI-REFACTOR-PLAN.md §P1；视觉基座见 §P0。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ * 路由与返回路径见 docs/UI-REFACTOR-PLAN.md §P1；视觉基座见 §P0。
  */
 
 import React, {

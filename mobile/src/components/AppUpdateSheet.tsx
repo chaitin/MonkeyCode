@@ -1,4 +1,9 @@
-/** 自动更新提醒复用统一原生 sheet；此处只展示，不自动下载或安装。 */
+/**
+ * [INPUT]: 依赖版本日志、关闭与跳转回调，以及统一原生弹层和设置组件。
+ * [OUTPUT]: 导出 AppUpdateSheet，展示新版本提醒并提供稍后或查看更新入口。
+ * [POS]: App 装配的更新提醒弹层；不触发下载或安装。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import React, { useContext } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { SheetHeightContext } from '../ui/sheet-height';

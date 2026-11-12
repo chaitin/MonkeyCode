@@ -1,4 +1,9 @@
-/** 更新页复用设置组件；只展示公共分发状态，不依赖已登录账号。 */
+/**
+ * [INPUT]: 依赖 update/service 的更新状态与操作、构建版本及统一设置组件。
+ * [OUTPUT]: 导出 AppUpdateSection，展示版本日志、下载进度和平台更新入口。
+ * [POS]: 设置更新页的内容；只读取公共分发状态，不依赖已登录账号。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import React, { useEffect, useState } from 'react';
 import { Linking, Platform, StyleSheet, Text, View } from 'react-native';
 import { APP_VERSION } from '../build';
