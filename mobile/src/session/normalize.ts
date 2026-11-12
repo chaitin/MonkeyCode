@@ -590,6 +590,80 @@ export function normalizeSessionSummary(raw: unknown): SessionSummary | null {
   return summary;
 }
 
+/**
+ * `_monkeyai/session/state` 通知里属于列表摘要的那部分。
+ *
+ * runtime 只在轮次结束、状态/任务/专家/目标变化时广播摘要，流式 delta 不触发，
+ * 所以列表的状态与顺序不会被输出过程带着抖。
+ *
+ * 按「字段出现才更新」归一化：没出现的键不设，调用方合并时保留原值。
+ * 显式 null／false 是有效信息（取消归档、清掉待确认、不再置顶），不能当成缺失。
+ * 返回 null 表示这条通知没有列表用得上的内容，调用方据此跳过重渲染。
+ */
+export function normalizeSessionSummaryPatch(
+  raw: unknown,
+): Partial<SessionSummary> | null {
+  const envelope = asRecord(raw) ?? {};
+  const row = asRecord(envelope.state) ?? asRecord(envelope.session) ?? envelope;
+  const patch: Partial<SessionSummary> = {};
+  const has = (key: string) => Object.hasOwn(row, key);
+
+  if (has('title') && (row.title === null || typeof row.title === 'string')) {
+    patch.title = typeof row.title === 'string' ? row.title : null;
+  }
+  if (has('cwd') && typeof row.cwd === 'string') patch.cwd = row.cwd;
+  if (has('status')) patch.status = normalizeStatus(row.status);
+  if (has('updatedAt') && typeof row.updatedAt === 'string') {
+    patch.updatedAt = row.updatedAt;
+  }
+  if (has('titleSource') && typeof row.titleSource === 'string') {
+    patch.titleSource = row.titleSource;
+  }
+  if (has('isDefaultWorkspace') && typeof row.isDefaultWorkspace === 'boolean') {
+    patch.isDefaultWorkspace = row.isDefaultWorkspace;
+  }
+  if (
+    has('projectId') &&
+    (row.projectId === null || typeof row.projectId === 'string')
+  ) {
+    patch.projectId = row.projectId || undefined;
+  }
+  // 已读时刻：显式 null 表示还没人读过，退回本地游标口径
+  if (has('readAt') && (row.readAt === null || typeof row.readAt === 'string')) {
+    patch.readAt = row.readAt || undefined;
+  }
+  if (has('pendingInteraction')) {
+    patch.pendingInteraction =
+      row.pendingInteraction === 'permission' ||
+      row.pendingInteraction === 'question'
+        ? row.pendingInteraction
+        : undefined;
+  }
+  if (
+    has('archivedAt') &&
+    (row.archivedAt === null || typeof row.archivedAt === 'string')
+  ) {
+    patch.archivedAt = row.archivedAt || undefined;
+  }
+  if (has('pinned') && typeof row.pinned === 'boolean') {
+    patch.pinned = row.pinned;
+  }
+  const parent = asRecord(row.parent);
+  const parentSessionId = asString(parent?.sessionId);
+  if (parentSessionId) {
+    patch.parent = {
+      sessionId: parentSessionId,
+      toolCallId: asString(parent?.toolCallId) ?? '',
+    };
+  }
+  // agentsRunning 不在 state 里，runtime 把它放在 taskSummary 里
+  const taskSummary = asRecord(envelope.taskSummary);
+  if (typeof taskSummary?.agentsRunning === 'boolean') {
+    patch.agentsRunning = taskSummary.agentsRunning;
+  }
+  return Object.keys(patch).length > 0 ? patch : null;
+}
+
 /** session/list 的顶层 `{ sessions: [...] }`；实测没有分页字段。 */
 export function normalizeSessionList(raw: unknown): SessionSummary[] {
   const record = asRecord(raw) ?? {};
