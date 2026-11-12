@@ -43,6 +43,16 @@ jest.mock('../src/store/models', () => ({
   }),
 }));
 
+/*
+  未读集合直接给：本用例只关心「标注是否显示、是否影响顺序」，
+  真实游标口径由 tests/task-home.test.ts 覆盖。
+*/
+const mockUnread = { ids: new Set<string>() };
+jest.mock('../src/store/task-reads', () => {
+  const actual = jest.requireActual('../src/store/task-reads');
+  return { ...actual, useUnreadTasks: () => mockUnread.ids };
+});
+
 // 设备名来自设备目录；测试里直接给一台固定的机器，避免走网络
 jest.mock('../src/store/devices', () => {
   const actual = jest.requireActual('../src/store/devices');
@@ -312,6 +322,7 @@ async function render(
 
 beforeEach(() => {
   resetSessionsForTests();
+  mockUnread.ids = new Set();
   // Entry-point tests that do not override install() still must never use a real runtime.
   install();
   (showToast as jest.Mock).mockClear();
@@ -398,8 +409,53 @@ describe('NewTaskScreen 基础渲染', () => {
     expect(calls.some(call => call.method === 'session/new')).toBe(false);
   });
 
-  it('空间不足时整块隐藏近期任务，键盘收起或内容尺寸变小后恢复（T25）', async () => {
-    install(
+  it('未读只做标注、不改变顺序：更老的未读任务仍排在更新的已读任务之后', async () => {
+    const now = Date.now();
+    install(false, [
+      {
+        sessionId: 'older-unread',
+        cwd: '/work',
+        title: '较早的未读任务',
+        status: 'idle',
+        updatedAt: new Date(now - 90 * 60 * 1000).toISOString(),
+        isDefaultWorkspace: false,
+      },
+      {
+        sessionId: 'newer-read',
+        cwd: '/work',
+        title: '较新的已读任务',
+        status: 'running',
+        updatedAt: new Date(now - 60 * 1000).toISOString(),
+        isDefaultWorkspace: false,
+      },
+    ]);
+    mockUnread.ids = new Set(['older-unread']);
+    await render();
+
+    const rows = [
+      ...new Set(
+        tree!.root
+          .findAll(
+            node =>
+              typeof node.props.testID === 'string' &&
+              node.props.testID.startsWith('new-task-recent-') &&
+              typeof node.props.onPress === 'function',
+          )
+          .map(node => node.props.testID as string),
+      ),
+    ];
+    // 顺序纯按更新时间：较新的「进行中」在前，较老的未读在后
+    expect(rows).toEqual([
+      'new-task-recent-newer-read',
+      'new-task-recent-older-unread',
+    ]);
+    // 未读仍要标注：只有那条未读带圆点
+    expect(byTestId('new-task-unread-older-unread').length).toBeGreaterThan(0);
+    expect(byTestId('new-task-unread-newer-read')).toHaveLength(0);
+    expect(texts().some(text => text.includes('未读'))).toBe(true);
+  });
+
+  it('空间不足时整块隐藏近期任务，键盘收起或内容尺寸变小后恢复（T25）', async () => {    install(
       false,
       Array.from({ length: 5 }, (_, index) => ({
         sessionId: `recent-${index}`,

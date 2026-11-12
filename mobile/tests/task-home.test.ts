@@ -58,8 +58,7 @@ it('orders by update time regardless of read state', () => {
     'newer-read',
     'older-unread',
   ]);
-});
-it('excludes subagent sessions from recent tasks', () => {
+});it('excludes subagent sessions from recent tasks', () => {
   const sessions = [
     task('child', 0, { parent: { sessionId: 'parent', toolCallId: 'c1' } }),
     task('parent', 1),
