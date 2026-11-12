@@ -712,17 +712,13 @@ test('embossed account cards use the available height without disabling overflow
   assert.match(dropdown, /overflow-y-auto/, 'the shared menu keeps scrolling when the viewport is too short')
 })
 
-test('glacier blue account card does not inherit the compact list skin', () => {
+test('sidebar menus keep shared geometry and only inherit the theme colors', () => {
   const css = readFileSync(new URL('../src/app/emboss.css', import.meta.url), 'utf8')
-  const card = ":root[data-theme='century-blue'] .sidebar-account-card[data-slot='dropdown-menu-content']{"
-  const compact = 'padding: 3px;'
-  assert.ok(css.includes(card), 'account card must keep its own padding')
-  const cardBody = css.slice(css.indexOf(card), css.indexOf('}', css.indexOf(card)))
-  assert.ok(cardBody.includes('padding: 8px;'))
-  assert.ok(cardBody.includes('border-radius: 12px;'))
-  assert.ok(cardBody.includes('background: var(--emboss-paper);'))
-  assert.ok(cardBody.includes('border-color: var(--emboss-menu-border);'))
-  assert.ok(css.indexOf(compact) < css.indexOf(card), 'card padding must come after the compact list skin')
+  const popup = ":root:is([data-theme='century-blue'], [data-theme='textured-gray']) .sidebar-popup {"
+  const popupBody = css.slice(css.indexOf(popup), css.indexOf('}', css.indexOf(popup)))
+  assert.ok(css.includes(popup), 'both named themes share the sidebar menu skin')
+  assert.ok(popupBody.includes('outline: 1px solid var(--emboss-menu-border);'), 'the menu edge must not consume layout space')
+  assert.doesNotMatch(popupBody, /(?:padding|border-radius|min-height):/, 'theme colors must not override shared geometry')
   const action = ":root[data-theme='century-blue'] .sidebar-account-card [data-slot='dropdown-menu-item'].sidebar-account-action:not(.is-solid){"
   const actionBody = css.slice(css.indexOf(action), css.indexOf('}', css.indexOf(action)))
   assert.ok(actionBody.includes('border-color: var(--emboss-menu-border);'))
