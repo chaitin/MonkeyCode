@@ -1,5 +1,5 @@
 {
-  "revision": "a2317607d3a527bf0e1c2b809611347ef1a1e1c6",
+  "revision": "ebd1d1f442df66554164ff1e9701daa7469ad177",
   "models": {
     "gpt-4o": {
       "context_window": 128000,
@@ -134,7 +134,8 @@
         "max"
       ],
       "protocols": {
-        "openai-chat": {}
+        "openai-chat": {},
+        "anthropic": {}
       }
     },
     "model:*claude-fable-5-1*": {
@@ -150,7 +151,8 @@
         "max"
       ],
       "protocols": {
-        "openai-chat": {}
+        "openai-chat": {},
+        "anthropic": {}
       }
     },
     "model:*claude-mythos-5-1*": {
@@ -166,7 +168,8 @@
         "max"
       ],
       "protocols": {
-        "openai-chat": {}
+        "openai-chat": {},
+        "anthropic": {}
       }
     },
     "model:*claude-sonnet-5-5*": {
@@ -182,7 +185,8 @@
         "max"
       ],
       "protocols": {
-        "openai-chat": {}
+        "openai-chat": {},
+        "anthropic": {}
       }
     },
     "model:*claude-haiku-5-5*": {
@@ -198,7 +202,8 @@
         "max"
       ],
       "protocols": {
-        "openai-chat": {}
+        "openai-chat": {},
+        "anthropic": {}
       }
     },
     "host:token-plan.maas.qianwenaiapi.com": {
@@ -313,7 +318,11 @@
         "openai-responses": {}
       }
     },
-    "host:api.openai.com": {},
+    "host:api.openai.com": {
+      "protocols": {
+        "openai-responses": {}
+      }
+    },
     "host:open.bigmodel.cn": {
       "protocols": {
         "openai-chat": {},
@@ -808,6 +817,55 @@
       "context_window": 32768,
       "max_output": 4096,
       "supports_images": false
+    },
+    "model:*claude-fable-5-2*": {
+      "context_window": 1000000,
+      "max_output": 128000,
+      "supports_images": true,
+      "thinking_control": "always",
+      "thinking_efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "protocols": {
+        "openai-chat": {},
+        "anthropic": {}
+      }
+    },
+    "model:*claude-mythos-5-2*": {
+      "context_window": 1000000,
+      "max_output": 128000,
+      "supports_images": true,
+      "thinking_control": "always",
+      "thinking_efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "protocols": {
+        "openai-chat": {},
+        "anthropic": {}
+      }
+    },
+    "host:api.anthropic.com": {
+      "protocols": {
+        "anthropic": {}
+      }
+    },
+    "host:api.x.ai": {
+      "protocols": {
+        "openai-responses": {}
+      }
+    },
+    "host:us.api.x.ai": {
+      "protocols": {
+        "openai-responses": {}
+      }
     }
   }
 }
