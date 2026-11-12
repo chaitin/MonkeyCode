@@ -108,8 +108,13 @@ const ThemeFade = React.memo(function ThemeFadeContent({
   );
 });
 
-/** Repaint only the stationary wallpaper, so scrolling text stays behind the header. */
-function WallpaperBackdrop({
+/**
+ * Repaint only the stationary wallpaper, so scrolling text stays behind the header.
+ *
+ * memo：这张 SVG 有 64 段渐变停靠点 + 蒙版，父层因为滚动量、流式分片重渲染时
+ * 只要背景和高度没变就不该重画——重画的代价直接体现在键盘弹起、正文滚动时。
+ */
+const WallpaperBackdrop = React.memo(function WallpaperBackdropContent({
   source,
   height,
   fadeHeight,
@@ -171,7 +176,7 @@ function WallpaperBackdrop({
       </G>
     </Svg>
   );
-}
+});
 
 type NativeLayers = {
   Blur: React.ComponentType<any>;
