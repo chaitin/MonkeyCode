@@ -44,12 +44,19 @@ export function sessionBelongsToProject(
   return projectDirectories(project).includes(cwd);
 }
 
-/** 项目下的任务，按原顺序（调用方通常已排好序）。 */
+/**
+ * 项目下的任务，按原顺序（调用方通常已排好序）。
+ *
+ * 子会话（`parent` 有值）不算项目任务：它们由父会话的 Agent 调用发起，
+ * 从父会话的子任务面板进入。桌面端项目列表同样按这个口径过滤。
+ */
 export function sessionsOfProject(
   sessions: readonly SessionSummary[],
   project: Project,
 ): SessionSummary[] {
-  return sessions.filter(session => sessionBelongsToProject(session, project));
+  return sessions.filter(
+    session => !session.parent && sessionBelongsToProject(session, project),
+  );
 }
 
 /** 概览卡的三档统计；「全部」是四项加总。 */

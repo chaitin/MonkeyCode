@@ -26,6 +26,7 @@
 - 应用颜色来自 `theme.color`，由 `SettingsScope` 映射到 HeroUI 的 background、surface、overlay、field、accent 等角色，状态颜色也读取主题。
 - 文字遵循 [文字规范](TYPOGRAPHY.md)。样式放在文本子组件上；`FieldError` 的文字通过 `styles.text` 设置，不给容器添加字号。
 - 按钮与字段圆角读取主题；自定义输入卡片共用 `theme.elevation.field` 和 `.fieldFocused`，由卡片这一层绘制阴影。内层文本框保持透明、无独立描边。收缩态使用系统自然行高，文字与 placeholder 共用对齐规则，避免段落行高把基线向下推。
+- `textAlignVertical` 必须同时写进 `style`（由 `SettingsInput` 统一补齐）。鸿蒙的 `TextInput` viewConfig 没有声明这个原生属性，只传 prop 会被 JS 侧按 validAttributes 过滤掉，多行输入的文字与 placeholder 退回原生默认的纵向居中；`ReactNativeStyleAttributes` 收录了它，走 style 才能到达原生。Android / iOS 两条通道映射同一个原生属性。
 - 搜索结果等 HeroUI 浮层使用组件自带阴影，避免再叠加一层自定义阴影。
 
 ## 字段与点击行为

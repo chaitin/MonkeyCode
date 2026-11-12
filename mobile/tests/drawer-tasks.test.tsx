@@ -162,6 +162,34 @@ it('shows project and ordinary groups, hides archived tasks, and preserves navig
   act(() => task.props.onPress());
   expect(open).toHaveBeenCalledWith('project-task', '/repo', '检查设置页');
 });
+it('子会话不出现在任务列表和搜索里', () => {
+  mockSessions.list = [
+    ...defaultSessions(),
+    {
+      sessionId: 'child',
+      title: '子代理任务',
+      cwd: '/repo',
+      status: 'running',
+      updatedAt: '2026-11-04T00:00:00Z',
+      parent: { sessionId: 'project-task', toolCallId: 'call-1' },
+    },
+  ];
+  act(() => {
+    tree = create(<DrawerTasks machineId="mac" onOpenSession={jest.fn()} />);
+  });
+  expect(
+    tree.root.findAllByProps({ testID: 'drawer-task-child' }),
+  ).toHaveLength(0);
+  expect(
+    tree.root
+      .findByType(DrawerTaskSearch)
+      .props.tasks.map((entry: { id: string }) => entry.id),
+  ).not.toContain('child');
+  // 父任务照常出现
+  expect(
+    tree.root.findAllByProps({ testID: 'drawer-task-project-task' }).length,
+  ).toBeGreaterThan(0);
+});
 it('普通任务按今天/昨天/本周/上周/这个月/很久以前分组，空组不出现，标题加粗', () => {
   act(() => {
     tree = create(<DrawerTasks machineId="mac" onOpenSession={jest.fn()} />);

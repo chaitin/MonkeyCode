@@ -99,12 +99,13 @@ export function startOfLocalMonth(at: number): number {
  *
  * 规则：
  * 1. 归档的会话（archivedAt 有值）直接丢弃，不参与任何分组；
- * 2. 边界按本机时区：今天 00:00、昨天 00:00、本周一 00:00、
+ * 2. 子会话（parent 有值）同样丢弃：它们从父会话的子任务面板进入，不是独立任务；
+ * 3. 边界按本机时区：今天 00:00、昨天 00:00、本周一 00:00、
  *    上周一 00:00、本月 1 日 00:00；
- * 3. 判定是从上往下「第一个命中即止」，所以组与组严格互斥——
+ * 4. 判定是从上往下「第一个命中即止」，所以组与组严格互斥——
  *    本月 1 日落在本周里时它属于「本周」，「本周」优先，不会同时出现在两处；
  *    「上周」同理优先于「本月」，所以跨月的那一周不会被拆到两组；
- * 4. 组内按 updatedAt 倒序；空组不返回，组顺序固定。
+ * 5. 组内按 updatedAt 倒序；空组不返回，组顺序固定。
  *
  * 这里刻意不按 pinned 提前：原型的分组语义是「什么时候做的」，
  * 一条置顶的旧任务被拉到今天的组里会让分组名说谎。
@@ -151,6 +152,11 @@ export function groupSessionsByDay(
 
   for (const session of sessions) {
     if (session.archivedAt) continue;
+    /*
+      子代理会话不进任务列表：它属于父会话的子任务面板和工具卡，
+      和桌面端侧栏同一口径，否则列表里会多出一堆读不懂的「子任务」行。
+    */
+    if (session.parent) continue;
     const at = timeOf(session);
     if (at >= startToday) buckets.today.push(session);
     else if (at >= startYesterday) buckets.yesterday.push(session);
@@ -259,7 +265,7 @@ export function groupSessions(
   const limit = options.recentLimit ?? RECENT_LIMIT;
 
   const sorted = [...sessions]
-    .filter(session => !session.archivedAt)
+    .filter(session => !session.archivedAt && !session.parent)
     .sort((a, b) => {
       if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
       return timeOf(b) - timeOf(a);

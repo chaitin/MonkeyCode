@@ -356,6 +356,37 @@ describe('会话列表归一', () => {
       })?.pendingInteraction,
     ).toBeUndefined();
   });
+
+  it('子会话的 parent 从 _meta 透出，列表据此筛掉它', () => {
+    const summary = normalizeSessionSummary({
+      ...sample,
+      _meta: {
+        ...sample._meta,
+        parent: { sessionId: 'parent-1', toolCallId: 'call-9' },
+      },
+    });
+    expect(summary?.parent).toEqual({
+      sessionId: 'parent-1',
+      toolCallId: 'call-9',
+    });
+  });
+
+  it('parent 缺 sessionId 或形状不对时按独立任务处理', () => {
+    // 半截 parent 会把一条正常任务从列表里藏掉，宁可当成独立任务
+    expect(normalizeSessionSummary(sample)?.parent).toBeUndefined();
+    expect(
+      normalizeSessionSummary({
+        ...sample,
+        _meta: { ...sample._meta, parent: { toolCallId: 'call-9' } },
+      })?.parent,
+    ).toBeUndefined();
+    expect(
+      normalizeSessionSummary({
+        ...sample,
+        _meta: { ...sample._meta, parent: 'oops' },
+      })?.parent,
+    ).toBeUndefined();
+  });
 });
 
 describe('权限模式归一', () => {
