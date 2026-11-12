@@ -65,8 +65,8 @@ function SelectContent({
   className,
   positionerClassName,
   portalContainer,
-  // 顶层挂载容器本身有偏移，不能把视口坐标再当成容器内的绝对坐标。
-  positionMethod = portalContainer ? "fixed" : undefined,
+  // 弹窗用 translate 居中后，absolute 会把视口坐标再叠一次偏移。固定用视口定位。
+  positionMethod = "fixed",
   children,
   side = "bottom",
   sideOffset = 4,
@@ -85,8 +85,9 @@ function SelectContent({
     portalContainer?: React.ComponentProps<typeof SelectPrimitive.Portal>["container"]
   }) {
   const defaults = React.useContext(SelectContentDefaults)
-  const resolvedAlign = align ?? defaults.align ?? "center"
-  const resolvedAlignItemWithTrigger = alignItemWithTrigger ?? defaults.alignItemWithTrigger ?? true
+  // 贴着触发器左缘展开。把选中项盖到触发器上会按文字再平移，弹窗的 transform 会让这个视口坐标错位。
+  const resolvedAlign = align ?? defaults.align ?? "start"
+  const resolvedAlignItemWithTrigger = alignItemWithTrigger ?? defaults.alignItemWithTrigger ?? false
   return (
     <SelectPrimitive.Portal container={portalContainer}>
       <SelectPrimitive.Positioner
@@ -100,8 +101,7 @@ function SelectContent({
       >
         <SelectPrimitive.Popup
           data-slot="select-content"
-          data-align-trigger={resolvedAlignItemWithTrigger}
-          className={cn("relative isolate z-50 max-h-(--available-height) w-(--anchor-width) min-w-36 origin-(--transform-origin) overflow-x-hidden overflow-y-auto rounded-md bg-popover text-popover-foreground shadow-(--shadow-floating) ring-1 ring-(--border-floating) duration-100 data-[align-trigger=true]:animate-none data-[side=bottom]:slide-in-from-top-2 data-[side=inline-end]:slide-in-from-left-2 data-[side=inline-start]:slide-in-from-right-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95", className )}
+          className={cn("relative isolate z-50 max-h-(--available-height) w-(--anchor-width) min-w-36 overflow-x-hidden overflow-y-auto rounded-md border border-transparent bg-popover text-popover-foreground shadow-(--shadow-floating) ring-1 ring-(--border-floating) data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0", className )}
           {...props}
         >
           <SelectScrollUpButton />
@@ -135,7 +135,7 @@ function SelectItem({
     <SelectPrimitive.Item
       data-slot="select-item"
       className={cn(
-        "relative flex w-full cursor-default items-center gap-3 rounded-sm py-1.5 pr-8 pl-2 text-sm outline-hidden select-none focus:bg-accent focus:text-accent-foreground not-data-[variant=destructive]:focus:**:text-accent-foreground data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 *:[span]:last:flex *:[span]:last:items-center *:[span]:last:gap-2",
+        "relative flex w-full cursor-default items-center gap-3 rounded-sm py-1.5 pr-8 pl-2.5 text-sm outline-hidden select-none data-[highlighted]:bg-[color-mix(in_oklab,var(--foreground)_9%,var(--popover))] data-[highlighted]:text-foreground data-[selected]:bg-[color-mix(in_oklab,var(--foreground)_6%,var(--popover))] hover:bg-[color-mix(in_oklab,var(--foreground)_9%,var(--popover))] hover:text-foreground data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 *:[span]:last:flex *:[span]:last:items-center *:[span]:last:gap-2",
         className
       )}
       {...props}

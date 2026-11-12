@@ -34,7 +34,7 @@
 - `range-slider-inline.tsx`：完整 beUI 内嵌滑块；保留点状刻度、文字避让、跟手拖动和弹簧反馈，支持精细步进、键盘及手势结束单次提交；工具栏紧凑款使用 24px 高度、6px 圆角和常规字重，鼠标聚焦不绘制键盘焦点圈。
 - `radio-group.tsx`：单选组；`RadioGroupItem` 先渲染传入的内容再画选中圆点，圆点不再把子节点吞掉。
 - `scroll-area.tsx`：Base UI 滚动区域和滚动条。
-- `select.tsx`：选择列表；分隔线收到选项两侧、不贴边贯穿；主题统一淡描边与柔和阴影；应用可通过 SelectContentDefaultsProvider 指定默认对齐方式，调用方显式参数优先；支持 portalContainer，让原生顶层 popover 内的菜单留在同一顶层子树，未指定时保持 body 挂载；自定义挂载容器默认使用 fixed 定位，避免顶层浮层重复叠加坐标偏移，可显式传 positionMethod。
+- `select.tsx`：选择列表；默认贴着触发器左缘向下展开，菜单用视口固定定位，不把选中项盖到触发器上，避免弹窗 translate 把菜单挪偏；选项文字和触发器文字同一左缘（都是 1px 边加 10px 内边距）；悬停和当前项用能看出来的灰底，不靠几乎发白的强调色；分隔线收到选项两侧、不贴边贯穿；主题统一淡描边与柔和阴影；应用可通过 SelectContentDefaultsProvider 指定默认对齐方式，调用方显式参数优先；支持 portalContainer，让原生顶层 popover 内的菜单留在同一顶层子树，未指定时保持 body 挂载；可显式传 positionMethod。
 - `separator.tsx`：分隔线。
 - `sheet.tsx`：基于 Dialog 的边缘抽屉；复用公共淡描边与浮窗阴影，保留侧滑动效。
 - `sidebar-menu-variants.ts`：侧栏菜单按钮的外观与尺寸配方；折叠优先级保持不变。

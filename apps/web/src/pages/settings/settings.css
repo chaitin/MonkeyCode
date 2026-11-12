@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖设置弹窗标记、共享控件插槽和现有主题变量。
- * [OUTPUT]: 设置页采用浅底分组、无硬边的次级按钮和下拉框、平面导航；形状沿用现有主题的方圆矩形，主操作、危险操作、校验和键盘焦点保持独立。
+ * [OUTPUT]: 设置页采用浅底分组、无硬边的次级按钮和下拉框、平面导航；下拉框用中性浅底，不和阅读面同色。打开的下拉选项与框内文字左缘对齐，并有浅灰悬停和当前项。形状沿用现有主题的方圆矩形，主操作、危险操作、校验和键盘焦点保持独立。
  * [POS]: SettingsDialog 的局部视觉层；门户控件只在设置打开期间生效，不改变工作台或设计画布。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -94,18 +94,61 @@
 
 :root[data-settings-open] :is([data-slot='dialog-content'], [data-slot='alert-dialog-content'], [data-slot='popover-content']) [data-slot='select-trigger']:not([aria-invalid='true']) {
   border-color: transparent;
-  background: var(--settings-surface, var(--background));
+  background: var(--settings-control);
   box-shadow: none;
 }
 
 :root[data-settings-open] :is([data-slot='dialog-content'], [data-slot='alert-dialog-content'], [data-slot='popover-content']) [data-slot='select-trigger']:not(:disabled):is(:hover, [data-popup-open]) {
-  background: var(--settings-control, var(--secondary));
+  background: color-mix(in oklab, var(--foreground) 6%, var(--settings-control));
 }
 
 :root[data-settings-open] :is([data-slot='dialog-content'], [data-slot='alert-dialog-content'], [data-slot='popover-content']) :is([data-slot='button'], [data-slot='select-trigger']):not([aria-invalid='true']):focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
   box-shadow: none;
+}
+
+/* 菜单挂到弹窗外，读不到 .settings-dialog 上的变量。菜单自己有 1px 边，选项再留 10px，和关闭时框里的文字同一左缘。 */
+:root[data-settings-open] {
+  --settings-control: var(--secondary);
+  --settings-menu: var(--popover);
+  --settings-menu-ink: var(--popover-foreground);
+  --settings-menu-hover: color-mix(in oklab, var(--foreground) 10%, var(--popover));
+  --settings-menu-selected: color-mix(in oklab, var(--foreground) 7%, var(--popover));
+}
+
+:root[data-settings-open]:not(.dark):not([data-theme]) {
+  --settings-control: #f0f0f0;
+  --settings-menu: #fff;
+  --settings-menu-ink: #141414;
+  --settings-menu-hover: #f0f0f0;
+  --settings-menu-selected: #e8e8e8;
+}
+
+:root[data-settings-open]:is([data-theme='century-blue'], [data-theme='textured-gray']) {
+  --settings-control: var(--emboss-control);
+}
+
+:root[data-settings-open] [data-slot='select-content'] {
+  border-color: var(--settings-divider, #eee);
+  background: var(--settings-menu);
+  color: var(--settings-menu-ink);
+}
+
+:root[data-settings-open] [data-slot='select-item'] {
+  padding-left: 0.625rem;
+  color: var(--settings-menu-ink);
+}
+
+:root[data-settings-open] [data-slot='select-item']:is(:hover, [data-highlighted], :focus, :focus-visible),
+:root[data-settings-open] [data-slot='select-item'][data-selected],
+:root[data-settings-open] :is([data-slot='dropdown-menu-item'], [data-slot='dropdown-menu-checkbox-item'], [data-slot='dropdown-menu-radio-item'], [data-slot='dropdown-menu-sub-trigger']):not([data-variant='destructive']):is(:hover, :focus, :focus-visible, [data-highlighted], [data-selected]) {
+  background: var(--settings-menu-hover);
+  color: var(--settings-menu-ink);
+}
+
+:root[data-settings-open] [data-slot='select-item'][data-selected]:not(:hover):not([data-highlighted]) {
+  background: var(--settings-menu-selected);
 }
 
 @media (max-width: 639px) {
