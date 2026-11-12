@@ -19,7 +19,7 @@ test('调宽竖条在深色、冰川蓝、磨砂灰另写实色，不弹系统�
   assert.match(css, /:root\[data-theme='textured-gray'\] \{\s*--sidebar-rail-grip: oklch\(0\.5 0 0\);/)
   assert.match(css, /\.app-sidebar \[data-slot='sidebar-rail'\] \{[^}]*background: transparent;/)
   assert.match(css, /border-inline-end-width: 0;/)
-  assert.match(css, /inset-block: auto;/)
+  assert.match(css, /inset: 50% auto auto;/)
   assert.match(emboss, /sidebar-inner'] :is\(button, a\)[^{]*:not\(\[data-slot='sidebar-rail'\]\):not\(:disabled\):is\(:hover/)
   assert.match(css, /background: var\(--sidebar-rail-grip, var\(--muted-foreground\)\);/)
   assert.doesNotMatch(sidebar, /SidebarRail[\s\S]*title=\{t\('nav\.sidebarRail'\)\}/)
