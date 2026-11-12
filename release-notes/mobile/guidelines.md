@@ -10,4 +10,8 @@
 - CI 只读 tag 快照中的本目录版本文件，转换为 `changelog.items: string[]` 并保存 WebDAV `.mobile-release-info/` 候选。
 - OSS 日志勘误不自动回写本目录；操作说明见 [OTA.md](../../mobile/docs/OTA.md)。
 
-[PROTOCOL]: 变更时更新此说明并检查父级 guidelines.md。
+成员清单：
+
+- `26.1112.1.md`：安卓与 iOS 更新入口和提醒、执行设备的模型兼容与长对话压缩，以及子任务列表、鸿蒙输入、目标创建和会话统计修复。
+
+[PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
