@@ -37,6 +37,8 @@ import { useStyles } from '../ui/ThemeProvider';
 import type { Theme } from '../ui/theme';
 import { showToast } from '../ui/toast';
 import { ResourceLoading } from '../ui/settings/ResourceLoading';
+import { openSheet } from '../store/sheets';
+import { checkForUpdates, useAppUpdate } from '../update/service';
 import { themeModeLabel } from './AppearanceScreen';
 import type { SettingsDetailPage } from './SettingsDetailScreen';
 
@@ -163,6 +165,7 @@ export function SettingsScreen({
   onOpenPage,
 }: SettingsScreenProps) {
   const ui = useUI();
+  const styles = useStyles(makeStyles);
   const communityLink = useCommunityLink();
   const cache = useAccountArchiveSize(session?.serverUrl, session?.userId);
   const runtimeStatus = useRuntimeConnectionStatus(
@@ -184,6 +187,30 @@ export function SettingsScreen({
       '暂不可用'
     );
   const open = (page: SettingsDetailPage) => () => onOpenPage?.(page);
+  const update = useAppUpdate();
+  const updating = Boolean(update.available);
+  /*
+    更新不再有二级页：有候选就直接弹提示；没有就先手动检查一次，
+    查到再弹，查不到只提示已是最新。手动检查不受 12 小时提示限频影响。
+  */
+  const checkUpdates = () => {
+    if (!update.enabled) {
+      showToast('此安装包未配置应用内更新');
+      return;
+    }
+    if (update.available) {
+      openSheet({ kind: 'app-update', info: update.available });
+      return;
+    }
+    checkForUpdates(true, true)
+      .then(info => {
+        if (info) openSheet({ kind: 'app-update', info });
+        else showToast('当前已是最新版本');
+      })
+      .catch((error: unknown) =>
+        showToast(error instanceof Error ? error.message : '检查更新失败'),
+      );
+  };
   return (
     <SettingsPage
       title="设置"
@@ -303,9 +330,23 @@ export function SettingsScreen({
       <SettingsSection label="关于与更新" testID="settings-about">
         <SettingsRow
           icon="info"
-          label="当前版本"
-          value={APP_VERSION}
-          onPress={open('updates')}
+          testID="settings-update"
+          label="检查更新"
+          value={
+            updating && update.available ? (
+              <View testID="settings-update-badge" style={styles.updateValue}>
+                <View style={styles.updateDot} />
+                <Text style={styles.updateText} numberOfLines={1}>
+                  新版本 {update.available.version}
+                </Text>
+              </View>
+            ) : update.checking ? (
+              '正在检查…'
+            ) : (
+              APP_VERSION
+            )
+          }
+          onPress={checkUpdates}
         />
         <SettingsRow
           icon="globe"
@@ -323,6 +364,27 @@ export function SettingsScreen({
 }
 const makeStyles = (t: Theme) =>
   StyleSheet.create({
+    // 有更新时行尾显示「小红点 + 新版本号」；小红点与侧栏设置图标共用同一颜色。
+    updateValue: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'flex-end',
+      flex: 1,
+      minWidth: 0,
+      gap: 6,
+    },
+    updateDot: {
+      width: 6,
+      height: 6,
+      borderRadius: 3,
+      backgroundColor: t.color.danger,
+    },
+    updateText: {
+      ...t.typography.description,
+      color: t.color.textMuted,
+      flexShrink: 1,
+      textAlign: 'right',
+    },
     identity: {
       marginHorizontal: t.gutter,
       marginTop: t.space.sm,

@@ -39,7 +39,7 @@ function setup() {
 beforeEach(() => { jest.resetModules(); });
 afterEach(() => { jest.restoreAllMocks(); });
 
-it('Android 合并重复更新动作，原生下载接收根目录 URL 与完整校验信息', async () => {
+it('Android 合并重复下载动作，第一次只下载，第二次才交给原生安装器', async () => {
   const { native, service } = setup();
   await service.checkForUpdates(true, true);
   const first = service.beginUpdate();
@@ -47,8 +47,13 @@ it('Android 合并重复更新动作，原生下载接收根目录 URL 与完整
   await first;
   expect(native.download).toHaveBeenCalledTimes(1);
   expect(native.download).toHaveBeenCalledWith({ requestId: 'android-test-request', url: 'https://download.example.invalid/mobile/apk/app.apk', size: 42, sha256: 'a'.repeat(64), version: info.version, versionCode: 26111101 });
+  // 下载完成不等于开始安装：安装由用户再点一次「安装新版本」触发。
+  expect(native.installDownloaded).not.toHaveBeenCalled();
+  await service.beginUpdate();
   expect(native.installDownloaded).toHaveBeenCalledWith('downloaded-apk');
-  expect(native.fetchMetadata.mock.calls.map(([url]: [string]) => url)).toEqual(Array(3).fill('https://download.example.invalid/mobile/release-android.json'));
+  expect(native.download).toHaveBeenCalledTimes(1);
+  // 下载前一次 + 安装前一次，都只读本平台单文件。
+  expect(native.fetchMetadata.mock.calls.map(([url]: [string]) => url)).toEqual(Array(4).fill('https://download.example.invalid/mobile/release-android.json'));
 });
 
 it('已撤回的版本在下载前被拒绝，不使用上次检查的候选', async () => {
@@ -63,6 +68,7 @@ it('已撤回的版本在下载前被拒绝，不使用上次检查的候选', a
 it('未知来源授权返回前台后复用已校验的下载，不重复下载 APK', async () => {
   const { native, service, AppState } = setup();
   native.installDownloaded.mockResolvedValueOnce('permission');
+  await service.beginUpdate();
   await service.beginUpdate();
   const stop = service.startAutomaticUpdates(() => {});
   // 等待前台授权核验与安装前的三层元数据读取。

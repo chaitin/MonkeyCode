@@ -107,3 +107,27 @@ it('latest 必须内嵌正确详情、发布时间及本平台下载元数据', 
   expect(Object.keys(decodeRelease(feed, 'ios')).sort()).toEqual(['latest', 'platform', 'updatedAt', 'versions']);
   expect(decodeVersionInfo(info, info.version)).not.toHaveProperty('platforms');
 });
+
+it('鸿蒙详情必须带可用的应用市场链接，latest 也要求该平台下载信息', () => {
+  const harmonyos = { downloadUrl: 'https://appgallery.huawei.com/app/C123' };
+  const decoded = decodeVersionInfo({ ...info, harmonyos }, info.version);
+  expect(decoded.harmonyos).toEqual(harmonyos);
+  // 字段可以整体缺省（只有 iOS 包），但一旦出现就必须是可信的 https 商店链接。
+  expect(decodeVersionInfo(info, info.version).harmonyos).toBeUndefined();
+  for (const value of [
+    { downloadUrl: 'http://appgallery.huawei.com/app/C123' },
+    { downloadUrl: 'https://u:p@appgallery.huawei.com/app/C123' },
+    {},
+  ]) {
+    expect(() => decodeVersionInfo({ ...info, harmonyos: value }, info.version)).toThrow();
+  }
+  const feedHarmony = {
+    platform: 'harmonyos', updatedAt: info.publishedAt,
+    latest: { version: info.version, versionCode: 26111101 },
+    versions: { [info.version]: { ...info, harmonyos } },
+  };
+  expect(decodeRelease(feedHarmony, 'harmonyos').latest?.version).toBe(info.version);
+  expect(() =>
+    decodeRelease({ ...feedHarmony, versions: { [info.version]: info } }, 'harmonyos'),
+  ).toThrow('发布信息不完整');
+});

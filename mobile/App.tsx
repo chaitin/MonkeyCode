@@ -513,16 +513,10 @@ function AppShell({
   const routeRef = useRef(route);
   routeRef.current = route;
   const settingsOrigin = useRef<Route>({ name: 'tasks' });
-  const updatesOrigin = useRef<Route | null>(null);
   const sheetOrigin = useRef<Route | null>(null);
 
   const setRoute = useCallback((next: Route) => {
     const current = routeRef.current;
-    if (next.name === 'settingsDetail' && next.page === 'updates' && !(current.name === 'settingsDetail' && current.page === 'updates')) {
-      updatesOrigin.current = current.name === 'sheet'
-        ? sheetOrigin.current ?? { name: 'tasks' }
-        : current;
-    }
     if (
       next.name === 'settings' &&
       [
@@ -551,9 +545,8 @@ function AppShell({
     if (splash !== 'off') return;
     return startAutomaticUpdates(info => {
       const current = routeRef.current;
-      // 不覆盖登录授权、设备选择等已有 sheet，也不打断正在查看更新的页面。
-      if (sheetRequest() || current.name === 'sheet' || current.name === 'boot' ||
-          (current.name === 'settingsDetail' && current.page === 'updates')) return false;
+      // 不覆盖登录授权、设备选择等已有 sheet，也不打断正在下载或安装的更新弹层。
+      if (sheetRequest() || current.name === 'sheet' || current.name === 'boot') return false;
       openSheet({ kind: 'app-update', info });
       return true;
     }, appVersion);
@@ -785,12 +778,11 @@ function AppShell({
           而且退不回去，只能杀进程重来。这条路上唯一正确的行为是：
           没有登录态时，返回就是「是否退出应用」。
         */
-        if (!session && !(route.name === 'settingsDetail' && route.page === 'updates')) {
+        if (!session) {
           return exitGuard.current.handle();
         }
         const previous =
           route.name === 'settings' ? settingsOrigin.current
-          : route.name === 'settingsDetail' && route.page === 'updates' ? updatesOrigin.current ?? backRoute(route)
           : backRoute(route);
         if (previous) {
           haptic('light');
@@ -1345,7 +1337,7 @@ function AppShell({
             page={r.page}
             resourceId={r.resourceId}
             machineId={currentMachineId ?? null}
-            onBack={() => setRoute(r.page === 'updates' ? updatesOrigin.current ?? backRoute(r) ?? { name: 'settings' } : backRoute(r) ?? { name: 'settings' })}
+            onBack={() => setRoute(backRoute(r) ?? { name: 'settings' })}
             onOpen={(page, resourceId) =>
               setRoute({ name: 'settingsDetail', page, resourceId })
             }
@@ -1416,11 +1408,7 @@ function AppShell({
             onClose={dismissSheet}
           />
         ) : shownSheet?.kind === 'app-update' ? (
-          <AppUpdateSheet
-            info={shownSheet.info}
-            onClose={dismissSheet}
-            onViewUpdates={() => setRoute({ name: 'settingsDetail', page: 'updates' })}
-          />
+          <AppUpdateSheet info={shownSheet.info} onClose={dismissSheet} />
         ) : shownSheet?.kind === 'settings-choices' ? (
           <SettingsChoicesSheet request={shownSheet} onClose={dismissSheet} />
         ) : shownSheet?.kind === 'model' ? (

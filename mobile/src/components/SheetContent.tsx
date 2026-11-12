@@ -17,6 +17,8 @@ import { SheetCloseButton } from './SheetControls';
 export function SheetContent({
   title,
   description,
+  descriptionVariant = 'body',
+  bodyInset = 'default',
   testID,
   closeTestID,
   onClose,
@@ -24,6 +26,10 @@ export function SheetContent({
 }: {
   title: string;
   description: string;
+  /** 分组标题样式：与卡片分组标题一致，用于「更新说明」这类小节。 */
+  descriptionVariant?: 'body' | 'section';
+  /** 内容左右留白：header 与标题对齐；default 沿用既有弹层。 */
+  bodyInset?: 'default' | 'header';
   testID: string;
   closeTestID: string;
   onClose(): void;
@@ -74,14 +80,25 @@ export function SheetContent({
       >
         <View style={styles.headerBody}>
           <Text style={styles.title}>{title}</Text>
-          <Text style={styles.description}>{description}</Text>
+          <Text
+            style={[
+              styles.description,
+              descriptionVariant === 'section' ? styles.descriptionSection : null,
+            ]}
+          >
+            {description}
+          </Text>
         </View>
         <SheetCloseButton onPress={onClose} testID={closeTestID} />
       </View>
       <ScrollView
         testID={`${testID}-scroll`}
         style={styles.scroll}
-        contentContainerStyle={[styles.body, { paddingBottom: bottomPadding }]}
+        contentContainerStyle={[
+          styles.body,
+          bodyInset === 'header' ? styles.bodyHeaderInset : null,
+          { paddingBottom: bottomPadding },
+        ]}
         automaticallyAdjustContentInsets={false}
         contentInsetAdjustmentBehavior="never"
         onContentSizeChange={(_width, contentHeight) =>
@@ -112,6 +129,13 @@ const makeStyles = (theme: Theme) =>
       ...theme.typography.description,
       color: theme.color.textMuted,
     },
+    // 分组标题：字号更小、用次级文字色，与大标题拉开一档间距。
+    descriptionSection: {
+      marginTop: theme.space.md,
+      ...theme.typography.section,
+      color: theme.color.textSecondary,
+    },
     scroll: { flexGrow: 0, flexShrink: 1 },
     body: { paddingHorizontal: theme.space.gap + 2 },
+    bodyHeaderInset: { paddingHorizontal: theme.space.md + 4 },
   });
