@@ -74,6 +74,9 @@ describe('浮动输入卡片', () => {
     // 四周留白是「浮动」的关键；通栏面板不会有左右内距
     expect(outer.paddingHorizontal).toBeGreaterThan(0);
     expect(outer.paddingBottom).toBeGreaterThan(0);
+    // 左右与底部同为一档 lg：与正文、思考状态条的左缘落在同一条竖线上。
+    expect(outer.paddingHorizontal).toBe(makeTheme('dark').space.lg);
+    expect(outer.paddingBottom).toBe(makeTheme('dark').space.lg);
     expect(outer.backgroundColor).toBeUndefined();
     expect(outer.borderTopLeftRadius).toBeUndefined();
 

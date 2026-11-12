@@ -1,4 +1,7 @@
 import { composerHandOffset, composerPinnedLayout } from '../src/ui/app-design';
+import { makeTheme } from '../src/ui/theme';
+
+const SIDE_INSET = makeTheme('dark').space.lg;
 
 function layout(
   currentHeight: number,
@@ -44,7 +47,7 @@ it.each([12, 100, 200])(
 );
 
 describe('握姿位移', () => {
-  // 单侧留白 12，卡片上限 620。
+  // 单侧留白与正文同宽（标准档 24），卡片上限 620。
   it.each([
     // [hand, frameWidth, offset]
     [1, 402, 0], // 窄屏：永远不偏移
@@ -52,15 +55,15 @@ describe('握姿位移', () => {
     [16, 1000, 0], // 未知握姿：居中
     [0, 1000, 0],
     [3, 1000, 0], // 双手：居中
-    [1, 1000, -178], // (1000-24-620)/2 = 178
-    [2, 1000, 178],
-    [1, 644, 0], // 刚好没有余量
-    [2, 644, 0],
-    [1, 760, -58], // (760-24-620)/2 = 58
+    [1, 1000, -166], // (1000-48-620)/2 = 166
+    [2, 1000, 166],
+    [1, 668, 0], // 刚好没有余量
+    [2, 668, 0],
+    [1, 760, -46], // (760-48-620)/2 = 46
   ])('握姿 %s、容器宽 %s 时位移 %s', (hand, frameWidth, offset) => {
-    expect(composerHandOffset(hand as number, frameWidth as number)).toBe(
-      offset,
-    );
+    expect(
+      composerHandOffset(hand as number, frameWidth as number, SIDE_INSET),
+    ).toBe(offset);
   });
 });
 it('composer expansion starts and ends on the same bottom edge', () => {

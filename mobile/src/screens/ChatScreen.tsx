@@ -1570,7 +1570,10 @@ export function ChatScreen({
             testID="chat-composer-dock"
             style={[
               styles.composerDock,
-              { paddingBottom: barInset },
+              // 输入卡自己留出设计间距，系统导航区只补超出那一档的部分。
+              {
+                paddingBottom: Math.max(0, barInset - theme.space.lg),
+              },
               pendingInteraction && styles.hidden,
             ]}
             onLayout={event => {

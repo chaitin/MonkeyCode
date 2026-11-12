@@ -32,7 +32,6 @@ import {
   ComposerFrame,
   ComposerBackdropFrame,
   COMPOSER_MAX_WIDTH,
-  COMPOSER_SIDE_INSET,
   ComposerModelSlot,
   ComposerReveal,
   useComposerBottomInset,
@@ -571,7 +570,8 @@ export function NewTaskScreen({
         }}
         style={[
           styles.compactFooter,
-          { paddingBottom: theme.space.sm + barInset },
+          // 与左右留白同一档：输入卡到屏幕底的距离和它到屏幕左边的距离一致。
+          { paddingBottom: Math.max(theme.space.lg, barInset) },
         ]}
       >
         {/* 返回任务入口随输入区排版，键盘展开时一起上移。 */}
@@ -957,8 +957,7 @@ const makeStyles = (theme: Theme) =>
     unavailableHint: {
       width: '100%',
       maxWidth: COMPOSER_MAX_WIDTH,
-      // ComposerFrame already contributes its fixed outer inset.
-      paddingHorizontal: Math.max(0, theme.space.lg - COMPOSER_SIDE_INSET),
+      // ComposerFrame 的左右内距已经与正文同宽，这里不再补。
       ...theme.typography.description,
       color: theme.color.textMuted,
       marginBottom: 12,

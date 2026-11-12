@@ -46,7 +46,6 @@ export {
 } from './settings/controls';
 
 export const COMPOSER_MAX_WIDTH = 620;
-export const COMPOSER_SIDE_INSET = 12;
 export const COMPOSER_EXPANDED_RADIUS = 32;
 const COMPOSER_COMPACT_RADIUS = 24;
 const MORPH_DURATION = 240;
@@ -150,6 +149,7 @@ export function ComposerFrame({
   followHoldingHand = false,
   ...props
 }: ViewProps & { followHoldingHand?: boolean }) {
+  const theme = useTheme();
   const styles = useStyles(makeStyles);
   const [width, setWidth] = useState(0);
   /*
@@ -157,10 +157,11 @@ export function ComposerFrame({
     但**对齐**只看 followHoldingHand：它和宽度无关，首帧就该是居中，
     否则会先靠右、量完再跳到中间。位移本身由宽度算，宽度没量到时自然是 0。
   */
+  const sideInset = theme.space.lg;
   const follows =
-    followHoldingHand && width - COMPOSER_SIDE_INSET * 2 > COMPOSER_MAX_WIDTH;
+    followHoldingHand && width - sideInset * 2 > COMPOSER_MAX_WIDTH;
   const hand = useHoldingHand(follows);
-  const offset = composerHandOffset(hand, width);
+  const offset = composerHandOffset(hand, width, sideInset);
   return (
     <ComposerHandOffsetContext.Provider value={offset}>
       <View
@@ -194,9 +195,14 @@ export function ComposerFrame({
  *
  * @param hand        握姿状态；只有明确的单手才偏移
  * @param frameWidth  输入卡外层容器的宽度（含两侧留白）
+ * @param sideInset   单侧留白，与 ComposerFrame 实际使用的内距一致
  */
-export function composerHandOffset(hand: number, frameWidth: number): number {
-  const inner = frameWidth - COMPOSER_SIDE_INSET * 2;
+export function composerHandOffset(
+  hand: number,
+  frameWidth: number,
+  sideInset: number,
+): number {
+  const inner = frameWidth - sideInset * 2;
   if (inner <= COMPOSER_MAX_WIDTH) return 0;
   const slack = inner - COMPOSER_MAX_WIDTH;
   const alignment = holdingHandAlignment(hand);
@@ -479,7 +485,11 @@ const makeStyles = (theme: Theme) =>
       width: '100%',
       flexShrink: 0,
       alignItems: 'flex-end',
-      paddingHorizontal: COMPOSER_SIDE_INSET,
+      /*
+        与消息内容的左右内距同为一档 lg（标准档 24pt）：思考状态条、正文和
+        输入卡片落在同一条竖线上，收起与展开都不变。
+      */
+      paddingHorizontal: theme.space.lg,
     },
     /**
      * 跟随握姿时恒为居中：横向位移改由子组件 translateX 完成，
