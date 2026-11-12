@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖设置弹窗标记、共享控件插槽和现有主题变量。
+ * [INPUT]: 依赖设置弹窗标记、共享控件插槽和现有主题变量；下拉悬停混色在根主题中预计算，兼容 Win7。
  * [OUTPUT]: 设置页采用浅底分组、无硬边的次级按钮和下拉框、平面导航；下拉框用中性浅底，不和阅读面同色。打开的下拉选项与框内文字左缘对齐，并有浅灰悬停和当前项。形状沿用现有主题的方圆矩形，主操作、危险操作、校验和键盘焦点保持独立。
  * [POS]: SettingsDialog 的局部视觉层；门户控件只在设置打开期间生效，不改变工作台或设计画布。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -99,7 +99,7 @@
 }
 
 :root[data-settings-open] :is([data-slot='dialog-content'], [data-slot='alert-dialog-content'], [data-slot='popover-content']) [data-slot='select-trigger']:not(:disabled):is(:hover, [data-popup-open]) {
-  background: color-mix(in oklab, var(--foreground) 6%, var(--settings-control));
+  background: var(--settings-control-hover);
 }
 
 :root[data-settings-open] :is([data-slot='dialog-content'], [data-slot='alert-dialog-content'], [data-slot='popover-content']) :is([data-slot='button'], [data-slot='select-trigger']):not([aria-invalid='true']):focus-visible {
@@ -111,6 +111,7 @@
 /* 菜单挂到弹窗外，读不到 .settings-dialog 上的变量。菜单自己有 1px 边，选项再留 10px，和关闭时框里的文字同一左缘。 */
 :root[data-settings-open] {
   --settings-control: var(--secondary);
+  --settings-control-hover: color-mix(in oklab, var(--foreground) 6%, var(--secondary));
   --settings-menu: var(--popover);
   --settings-menu-ink: var(--popover-foreground);
   --settings-menu-hover: color-mix(in oklab, var(--foreground) 10%, var(--popover));
@@ -119,6 +120,7 @@
 
 :root[data-settings-open]:not(.dark):not([data-theme]) {
   --settings-control: #f0f0f0;
+  --settings-control-hover: color-mix(in oklab, var(--foreground) 6%, #f0f0f0);
   --settings-menu: #fff;
   --settings-menu-ink: #141414;
   --settings-menu-hover: #f0f0f0;
@@ -127,6 +129,12 @@
 
 :root[data-settings-open]:is([data-theme='century-blue'], [data-theme='textured-gray']) {
   --settings-control: var(--emboss-control);
+  --settings-control-hover: color-mix(in oklab, var(--foreground) 6%, var(--emboss-control));
+}
+
+/* 冰川蓝设置弹窗的局部正文是 0.22，比外壳更深；根主题预计算必须沿用这支墨色。 */
+:root[data-theme='century-blue'][data-settings-open] {
+  --settings-control-hover: color-mix(in oklab, oklch(0.22 0 0) 6%, var(--emboss-control));
 }
 
 :root[data-settings-open] [data-slot='select-content'] {
