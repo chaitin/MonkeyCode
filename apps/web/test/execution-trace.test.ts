@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 真实消息分组、工具摘要、搜索上下文与隔离 Hook 状态的 AssistantMessage。
  * [OUTPUT]: 验证纯思考与混合思考均使用 18px Y 形灯丝矢量灯泡、思考默认不展示内容、运行中与历史均可点击展开全文、工具活动可随时收起且更新不重开，工作流标题使用真实名称且缺失时回退通用标签，以及多操作批次优先展示收到的摘要，无摘要时按动作汇总真实对象，关闭摘要默认展开不撑高视口、单操作直接显示对象、开启摘要时多操作批次默认收起，关闭摘要时简短标题且默认展开子操作，手动选择不随开关、历史或追加重置；执行箭头位于完整标题后，不展示冗余状态文字，执行过程总览与步骤标题均不显示操作次数角标；操作图标区分真实工具类型与批次子操作，失败保留警告；通用工具行按图标、工具调用、工具原名展示且不附参数；读取和写入行仅展示文件名且保留路径提示与原文件导航，单工具与单操作批次点击后只展示实际工具的完整调用记录，不附参数、结果或技术详情入口，ExecuteCode 有子工具时不提供额外详情，无子工具时可展开实际脚本记录，并保留完整调用记录和导航；有无导航回调均优先保留说明，文件与网址独立导航并保留来源和详情。
- * [POS]: 会话执行过程的组件回归，压缩信息按原位置展示并保留释放量；不连接运行时或执行工具。
+ * [POS]: 会话执行过程的组件回归，已结束回复只保留外层执行入口、内部直接展示步骤且最终正文独立显示，压缩信息按原位置展示并保留释放量；不连接运行时或执行工具。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
@@ -131,6 +131,62 @@ test('assistant messages show compacted-context notices with token counts betwee
   assert.equal(nodes.filter(node => node.type === 'ErrorNotice').length, 1)
   assert.deepEqual(nodes.filter(node => node.type === 'CompactionNotice').map(node => node.props.part.tokensSaved), [168460, 168460])
   assert.equal(elements(f.assistant({ parts: [compact, compact], toolCalls: {}, running: false, streaming: false })).filter(node => node.type === 'CompactionNotice').length, 2)
+})
+
+test('已结束回复仅保留外层执行过程入口，多个执行段直接显示步骤且最终正文独立', () => {
+  const f = fixture()
+  const tree = f.assistant({
+    completed: true, running: false, streaming: false, cwd: '/repo',
+    parts: [
+      { type: 'text', text: '开始检查。' },
+      { type: 'thought', text: '先读取规范。' },
+      { type: 'tool_call', toolCallId: 'read' },
+      { type: 'text', text: '接着检查引用。' },
+      { type: 'tool_call', toolCallId: 'grep' },
+      { type: 'text', text: '最终答复。' },
+    ],
+    toolCalls: {
+      read: { id: 'read', name: 'Read', status: 'completed', input: { file_path: '/repo/说明.md' }, output: '规范正文' },
+      grep: { id: 'grep', name: 'Grep', status: 'completed', input: { pattern: 'reference' }, output: '匹配记录' },
+    },
+  })
+  const history = elements(tree).find(node => node.type?.name === 'CompletedHistory')
+  const renderHistory = f.renderer(history)
+  assert.equal(renderHistory().props.open, false, '默认收起历史过程')
+  renderHistory().props.onOpenChange(true)
+  assert.equal(renderHistory().props.open, true)
+  assert.deepEqual(elements(history).filter(node => node.type === 'Markdown').map(node => node.props.text), ['开始检查。', '接着检查引用。'])
+  assert.equal(elements(tree).filter(node => node.type === 'Markdown' && node.props.text === '最终答复。').length, 1, '最终答复留在外层')
+  const traces = elements(history).filter(node => node.type?.name === 'ExecutionTrace')
+  assert.equal(traces.length, 2)
+  const rendered = traces.map(trace => f.renderer(trace)())
+  assert.equal(rendered.flatMap(elements).filter(node => node.props.className === 'execution-summary').length, 0, '各执行段不再嵌套同名折叠')
+  const steps = rendered.flatMap(elements).filter(node => node.type?.name === 'ToolStep')
+  assert.deepEqual(steps.map(step => step.props.call.id), ['read', 'grep'], '一次展开直接显示全部执行段的步骤')
+  const thought = rendered.flatMap(elements).find(node => node.type?.name === 'ThoughtStep')
+  assert.equal(f.renderer(thought)().props.open, false, '思考正文仍按需展开')
+  const renderTool = f.renderer(steps[0])
+  assert.equal(renderTool().props.open, false)
+  renderTool().props.onOpenChange(true)
+  assert.equal(elements(renderTool()).find(node => node.type === 'ToolDetails').props.call.id, 'read', '工具详情仍可独立展开')
+})
+
+test('运行中或没有最终答复时保留原执行段入口', () => {
+  for (const completed of [false, true]) {
+    const f = fixture()
+    const tree = f.assistant({
+      completed, running: !completed, streaming: !completed,
+      parts: [
+        { type: 'text', text: '开始检查。' },
+        { type: 'tool_call', toolCallId: 'read' },
+        ...(!completed ? [{ type: 'text', text: '正在回答。' }] : []),
+      ],
+      toolCalls: { read: { id: 'read', name: 'Read', status: 'completed' } },
+    })
+    assert.equal(elements(tree).some(node => node.type?.name === 'CompletedHistory'), false)
+    const trace = elements(tree).find(node => node.type?.name === 'ExecutionTrace')
+    assert.equal(elements(f.renderer(trace)()).filter(node => node.props.className === 'execution-summary').length, 1)
+  }
 })
 
 test('tool paths stay workspace-relative and redact external host paths', () => {

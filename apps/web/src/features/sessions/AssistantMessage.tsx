@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 助手消息分片、工具调用投影、来源会话和文件、浏览器打开回调与页面传入的摘要开关。
- * [OUTPUT]: 带已验证文件引用及搜索文字定位标记的正文与实时活动流；本地化卡片标题提供独立搜索定位标记；工具搜索只展开目标执行段、父批次和卡片，匹配父脚本时可查看其自身记录；思考用 18px Y 形灯丝矢量灯泡标记，与执行步骤同级展示，操作图标占用原标记位置并表示状态，总览与步骤的展开箭头均紧跟标题且悬浮或键盘聚焦才显示，执行过程总览与步骤标题均不显示操作次数角标；通用工具行按图标、工具调用、工具原名展示，参数只留在详情；工具动作与对象以空格分隔，不插入分隔点；工作流步骤显示动作与真实工作流名称，缺失时保留通用标签；多操作批次按真实动作汇总文件名、搜索词或命令说明，同类对象去重且悬停保留安全路径，开启摘要时优先展示真实批次小结，无小结才汇总操作对象；单操作批次用操作说明展示，点击单个工具只展示该工具的完整调用记录，不合并父脚本，不再展示“查看技术详情”；ExecuteCode 有子工具时只展示子工具列表，没有子工具时可展开自身完整调用记录，操作说明不打开文件或网页，只有文件名和网址可以打开预览；优先展示操作说明并在剩余空间露出对象，执行脚本的命令同时展示实际脚本文件名，读取和写入文件仅显示文件名且悬停保留路径，摘要生成缺省关闭，开启摘要时多操作批次默认收起；关闭摘要时只显示“批量执行”并默认展开子操作，手动选择不随追加或开关变化重置，单操作仍不自动展开正文。生成图片跟在对应生成步骤后并横排，一排放不下时滚轮翻看，不集中接到回复末尾。消息确认结束后将最终正文之前的过程收进一个默认折叠入口，面板保留挂载且每次开合均按真实高度过渡，搜索定位会揭示该入口，压缩和错误提示保持可见。
+ * [OUTPUT]: 带已验证文件引用及搜索文字定位标记的正文与实时活动流；本地化卡片标题提供独立搜索定位标记；工具搜索只展开目标执行段、父批次和卡片，匹配父脚本时可查看其自身记录；思考用 18px Y 形灯丝矢量灯泡标记，与执行步骤同级展示，操作图标占用原标记位置并表示状态，总览与步骤的展开箭头均紧跟标题且悬浮或键盘聚焦才显示，执行过程总览与步骤标题均不显示操作次数角标；通用工具行按图标、工具调用、工具原名展示，参数只留在详情；工具动作与对象以空格分隔，不插入分隔点；工作流步骤显示动作与真实工作流名称，缺失时保留通用标签；多操作批次按真实动作汇总文件名、搜索词或命令说明，同类对象去重且悬停保留安全路径，开启摘要时优先展示真实批次小结，无小结才汇总操作对象；单操作批次用操作说明展示，点击单个工具只展示该工具的完整调用记录，不合并父脚本，不再展示“查看技术详情”；ExecuteCode 有子工具时只展示子工具列表，没有子工具时可展开自身完整调用记录，操作说明不打开文件或网页，只有文件名和网址可以打开预览；优先展示操作说明并在剩余空间露出对象，执行脚本的命令同时展示实际脚本文件名，读取和写入文件仅显示文件名且悬停保留路径，摘要生成缺省关闭，开启摘要时多操作批次默认收起；关闭摘要时只显示“批量执行”并默认展开子操作，手动选择不随追加或开关变化重置，单操作仍不自动展开正文。生成图片跟在对应生成步骤后并横排，一排放不下时滚轮翻看，不集中接到回复末尾。消息确认结束后将最终正文之前的过程收进一个默认折叠入口，内部执行段直接展示步骤而不重复同名折叠，思考和工具详情仍独立展开；面板保留挂载且每次开合均按真实高度过渡，搜索定位会揭示该入口，压缩和错误提示保持可见。
  * [POS]: 会话消息展示；压缩完成以简短信息行展示，活动与历史均可手动收起，用户选择不随流式更新重置，整轮阶段与耗时仍由回复末尾活动行提供。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -126,6 +126,7 @@ export const AssistantMessage = memo(function AssistantMessage({
             onOpenWorkspaceFile={onOpenWorkspaceFile}
             onOpenBrowser={onOpenBrowser}
             summariesEnabled={summariesEnabled}
+            embedded={foldHistory}
           />,
           pictures.length ? <GeneratedImageRow key={`${block.index}-images`} label={copy('row', 'imageGeneration.row')}>{pictures.map(call => <GeneratedImage key={call.id} sessionId={sessionId!} call={call} />)}</GeneratedImageRow> : null,
         ]
@@ -193,6 +194,7 @@ function ExecutionTrace({
   current,
   lastPartIndex,
   summariesEnabled,
+  embedded,
   cwd,
   sessionId,
   onOpenWorkspaceFile,
@@ -204,6 +206,7 @@ function ExecutionTrace({
   current: boolean
   lastPartIndex: number
   summariesEnabled: boolean
+  embedded: boolean
   cwd: string
   sessionId?: string
   onOpenWorkspaceFile?: OpenWorkspaceFile
@@ -228,6 +231,42 @@ function ExecutionTrace({
     )}
   </>
 
+  const content = <ActivityViewport active={executing} label={label}>
+    {thoughts !== null ? <Markdown variant="chat" text={thoughts} streaming={executing} className="execution-thought-text" /> : (
+      <ol className="execution-steps">
+        {block.steps.map(({ part, index }) => {
+          const call = part.type === 'tool_call' ? toolCalls[part.toolCallId] : undefined
+          const parent = calls.find(parent => parent.id === call?.parentToolCallId && parent.name === 'ExecuteCode')
+          if (parent) return null
+          const nested = Boolean(call?.parentToolCallId && toolCalls[call.parentToolCallId])
+          const program = call?.name === 'ExecuteCode'
+          const children = program ? calls.filter(child => child.parentToolCallId === call.id) : []
+          return (
+          <li key={index} className="execution-step" data-nested={nested || undefined}>
+            {part.type === 'thought' ? (
+              <ThoughtStep text={part.text} streaming={executing && index === lastPartIndex} />
+            ) : toolCalls[part.toolCallId]?.name === 'Agent' || continuedAgentId(toolCalls[part.toolCallId]) ? (
+              <SubagentStep call={toolCalls[part.toolCallId]} running={running} cwd={cwd} sessionId={sessionId} />
+            ) : (
+              <ToolStep
+                call={toolCalls[part.toolCallId]} running={running} cwd={cwd} sessionId={sessionId}
+                onOpenWorkspaceFile={onOpenWorkspaceFile} onOpenBrowser={onOpenBrowser}
+                programOpen={program ? programs[call.id] ?? (!summariesEnabled && children.length > 1) : undefined}
+                summariesEnabled={summariesEnabled}
+                programAutoExpanded={program && programs[call.id] === undefined && !summariesEnabled && children.length > 1}
+                onProgramOpenChange={program ? next => setPrograms({ ...programs, [call.id]: next }) : undefined}
+                nestedCalls={children}
+              />
+            )}
+          </li>
+          )
+        })}
+      </ol>
+    )}
+  </ActivityViewport>
+
+  if (embedded && !pureThought) return <div className="execution-trace">{content}</div>
+
   return (
     <Collapsible open={open} onOpenChange={setOpen} className="execution-trace" data-working={executing || undefined} aria-busy={executing}>
       <CollapsibleTrigger className="execution-summary" data-thought={pureThought || undefined} title={t(pureThought ? (open ? 'session.thoughtCollapse' : 'session.thoughtExpand') : open ? 'session.executionCollapse' : 'session.executionExpand')}>
@@ -237,39 +276,7 @@ function ExecutionTrace({
         <span className="execution-toggle-hint" aria-hidden="true">{t(open ? 'session.executionCollapseAction' : 'session.executionExpandAction')}</span>
       </CollapsibleTrigger>
       <CollapsibleContent role="region" aria-label={label}>
-        {open && <ExecutionReveal><ActivityViewport active={executing} label={label}>
-          {thoughts !== null ? <Markdown variant="chat" text={thoughts} streaming={executing} className="execution-thought-text" /> : (
-            <ol className="execution-steps">
-              {block.steps.map(({ part, index }) => {
-                const call = part.type === 'tool_call' ? toolCalls[part.toolCallId] : undefined
-                const parent = calls.find(parent => parent.id === call?.parentToolCallId && parent.name === 'ExecuteCode')
-                if (parent) return null
-                const nested = Boolean(call?.parentToolCallId && toolCalls[call.parentToolCallId])
-                const program = call?.name === 'ExecuteCode'
-                const children = program ? calls.filter(child => child.parentToolCallId === call.id) : []
-                return (
-                <li key={index} className="execution-step" data-nested={nested || undefined}>
-                  {part.type === 'thought' ? (
-                    <ThoughtStep text={part.text} streaming={executing && index === lastPartIndex} />
-                  ) : toolCalls[part.toolCallId]?.name === 'Agent' || continuedAgentId(toolCalls[part.toolCallId]) ? (
-                    <SubagentStep call={toolCalls[part.toolCallId]} running={running} cwd={cwd} sessionId={sessionId} />
-                  ) : (
-                    <ToolStep
-                      call={toolCalls[part.toolCallId]} running={running} cwd={cwd} sessionId={sessionId}
-                      onOpenWorkspaceFile={onOpenWorkspaceFile} onOpenBrowser={onOpenBrowser}
-                      programOpen={program ? programs[call.id] ?? (!summariesEnabled && children.length > 1) : undefined}
-                      summariesEnabled={summariesEnabled}
-                      programAutoExpanded={program && programs[call.id] === undefined && !summariesEnabled && children.length > 1}
-                      onProgramOpenChange={program ? next => setPrograms({ ...programs, [call.id]: next }) : undefined}
-                      nestedCalls={children}
-                    />
-                  )}
-                </li>
-                )
-              })}
-            </ol>
-          )}
-        </ActivityViewport></ExecutionReveal>}
+        {open && <ExecutionReveal>{content}</ExecutionReveal>}
       </CollapsibleContent>
     </Collapsible>
   )
