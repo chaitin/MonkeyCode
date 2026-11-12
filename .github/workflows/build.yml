@@ -1,6 +1,6 @@
 # [INPUT]: PR/main 源码、self-hosted Linux/macOS/Windows runner、Android SDK、鸿蒙构建镜像与 WebDAV 配置。
-# [OUTPUT]: ARM64 prod/release APK、桌面和手机 release HAP、双端未签名 .app、四平台加 Win7 桌面安装包及 SHA256 清单。
-# [POS]: 日常可下载测试包构建，只在 v tag 上使用正式签名；不覆盖 desktop.yml 的 tag 发行目录。
+# [OUTPUT]: ARM64 prod/release APK、桌面和手机 release HAP（鸿蒙需手动勾选）、双端未签名 .app、四平台加 Win7 桌面安装包及 SHA256 清单。
+# [POS]: 日常可下载测试包构建，只在 v tag 上使用正式签名；不覆盖 desktop.yml 的 tag 发行目录。鸿蒙 job 默认跳过。
 # [PROTOCOL]: 变更时检查 .github/workflows/guidelines.md。
 name: build
 
@@ -10,6 +10,13 @@ on:
     branches: [main]
     # tag 只在正式签名时用；PR/main 一律出未签名测试包。
     tags: ['v*']
+  # 鸿蒙包默认不构建（镜像和原生工具链最重）；需要时在 Actions 页面手动 Run workflow 并勾选。
+  workflow_dispatch:
+    inputs:
+      build-ohos:
+        description: '同时构建鸿蒙 HAP'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -442,7 +449,8 @@ jobs:
           rm -f "$RUNNER_TEMP/ios-cert.p12" "$RUNNER_TEMP/ios-profile.plist" "$IOS_PROFILE_PATH"
 
   ohos:
-    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    # 默认跳过，只有手动 Run workflow 并勾选 build-ohos 才构建（workflow_dispatch 不含 fork PR 代码）。
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.build-ohos }}
     runs-on: [self-hosted, linux, x64]
     timeout-minutes: 90
     container:
