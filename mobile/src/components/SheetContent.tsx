@@ -43,10 +43,16 @@ export function SheetContent({
   const nativeFit = Platform.OS === 'ios' && !customHost;
   const bottom = insets?.bottom ?? 0;
   const gap = Math.max(16, theme.space.md);
+  /*
+    Android 的自绘面板没有系统给的上下留白：标题几乎贴着圆角，底部按钮也贴
+    着面板下沿。这里在顶部和底部各补一档，让标题与主操作都有呼吸；iOS 原生
+    formSheet 由系统拖拽条和 detent 安全区让位，维持原值。
+  */
+  const androidExtra = Platform.OS === 'android' ? theme.space.sm : 0;
   // UIKit adds the home-indicator inset to a content detent. Other hosts need it here.
   const bottomPadding = nativeFit
     ? Math.max(0, gap - bottom)
-    : Math.max(gap, bottom);
+    : Math.max(gap, bottom) + androidExtra;
   const availableHeight = Math.max(
     1,
     height - (insets?.top ?? 0) - bottom - 32,
@@ -75,7 +81,7 @@ export function SheetContent({
     >
       <View
         testID={`${testID}-header`}
-        style={styles.header}
+        style={[styles.header, androidExtra > 0 && styles.headerAndroidExtra]}
         onLayout={event => setHeaderHeight(event.nativeEvent.layout.height)}
       >
         <View style={styles.headerBody}>
@@ -122,6 +128,8 @@ const makeStyles = (theme: Theme) =>
       paddingHorizontal: theme.space.md + 4,
       paddingBottom: theme.space.sm,
     },
+    /** Android 自绘面板的标题上方留白：比默认多一档，避免标题贴着圆角。 */
+    headerAndroidExtra: { paddingTop: theme.space.md - 2 + theme.space.sm },
     headerBody: { flex: 1 },
     title: { ...theme.typography.title, color: theme.color.text },
     description: {
