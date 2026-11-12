@@ -29,7 +29,11 @@ import {
   sessionBelongsToProject,
   sessionsOfProject,
 } from '../lib/project-tasks';
-import { groupSessionsByDay } from '../lib/session-groups';
+import {
+  groupSessionsByDay,
+  pinnedSessions,
+  unpinnedSessions,
+} from '../lib/session-groups';
 import { relativeTime } from '../lib/time';
 import { HapticPressable } from '../ui/HapticPressable';
 import { Icon } from '../ui/Icon';
@@ -81,6 +85,12 @@ export function DrawerTasks({
     () => allSessions.filter(item => !item.archivedAt && !item.parent),
     [allSessions],
   );
+  /*
+    置顶任务跨项目单列在最前，其余分组只看 unpinned：同一条会话只能出现一次。
+    桌面端侧栏也按这个口径分层，项目文件夹里不会再重复画出置顶行。
+  */
+  const pinned = useMemo(() => pinnedSessions(sessions), [sessions]);
+  const unpinned = useMemo(() => unpinnedSessions(sessions), [sessions]);
   const {
     projects,
     loading: loadingProjects,
@@ -165,11 +175,11 @@ export function DrawerTasks({
   };
   const ordinary = useMemo(
     () =>
-      sessions.filter(
+      unpinned.filter(
         item =>
           !projects.some(project => sessionBelongsToProject(item, project)),
       ),
-    [projects, sessions],
+    [projects, unpinned],
   );
   /*
     普通任务再按时间分组：今天 / 昨天 / 本周 / 上周 / 这个月 / 很久以前。
@@ -363,6 +373,20 @@ export function DrawerTasks({
               <Text style={styles.notice}>{error.message} · 重试</Text>
             </HapticPressable>
           ) : null}
+          {/*
+            置顶跨项目排最前，与桌面端侧栏一致。
+            没有置顶任务时整块不画，避免出现一个空标题。
+          */}
+          {pinned.length ? (
+            <View testID="drawer-pinned-group">
+              <View style={styles.section}>
+                <Text style={[styles.sectionTitle, styles.sectionTitleStrong]}>
+                  置顶
+                </Text>
+              </View>
+              {pinned.map(renderTask)}
+            </View>
+          ) : null}
           <View style={styles.section}>
             <Text style={[styles.sectionTitle, styles.sectionTitleStrong]}>
               项目
@@ -379,7 +403,7 @@ export function DrawerTasks({
             </HapticPressable>
           ) : null}
           {projects.map(project => {
-            const tasks = sessionsOfProject(sessions, project),
+            const tasks = sessionsOfProject(unpinned, project),
               open = !collapsed[project.id];
             return (
               <View key={project.id} style={styles.project}>
