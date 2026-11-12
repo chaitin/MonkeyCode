@@ -40,6 +40,7 @@ apps/runtime/go.mod - Go 运行时依赖。
 
 模块地图：
 - [手机端](mobile/guidelines.md)：原生适配、共享协议与 prod/release 打包；使用入口见 [README](mobile/README.md)。
+- [手机 OTA 分发](mobile/docs/OTA.md)：独立移动端发布日志、tag-only 更新入口、WebDAV 候选及阿里云 OSS 人工发布与平台状态。
 - [GitHub Actions](.github/guidelines.md)：校验入口、发行预检与安装包构建。
 - [架构与方案](docs/guidelines.md)：职责边界、存储协议和实施规格。
 - [Go runtime](apps/runtime/guidelines.md)：会话、持久操作、设备身份、控制面和可靠上报。

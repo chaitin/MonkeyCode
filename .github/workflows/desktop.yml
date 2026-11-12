@@ -522,6 +522,8 @@ jobs:
       # 发行门禁（干净工作区 / v tag / 在 origin/main 上）由脚本内部校验。
       - name: Package HAP and APP
         env:
+          APP_RELEASE_URL: ${{ github.ref_type == 'tag' && vars.APP_RELEASE_URL || '' }}
+          APP_OTA_REQUIRED: ${{ github.ref_type == 'tag' && '1' || '' }}
           OHOS_CERT_BASE64: ${{ secrets.OHOS_CERT_BASE64 }}
           OHOS_PROFILE_BASE64: ${{ secrets.OHOS_PROFILE_BASE64 }}
           OHOS_KEYSTORE_BASE64: ${{ steps.signing.outputs.unsigned != 'true' && secrets.OHOS_KEYSTORE_BASE64 || '' }}

@@ -4,7 +4,7 @@
  * [POS]: 发版准备的一步入口；tag 推送后由 desktop.yml 出包，本地出包同样要过发行门禁。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -12,6 +12,7 @@ import { parseArgs } from 'node:util'
 import { isMain } from './is-main.mjs'
 import { newerReleaseTags, runGit } from './release-gate.mjs'
 import { nextVersion, writeDesktopVersions } from './version.mjs'
+import { changelogItems } from './mobile-release-info.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -47,12 +48,21 @@ export function prepareRelease(project, { argument, build, push = false, git = r
   if (tags.includes(tag)) throw new Error(`${tag} 已经存在；发过的版本号不能复用`)
   const newer = newerReleaseTags(tag, tags)
   if (newer.length) throw new Error(`已存在更高的版本 tag：${newer.slice(-3).join('、')}；请指定更晚的日期或更大的序号`)
-  const notes = join(project, notesPath)
-  if (!existsSync(notes)) {
-    writeFileSync(notes, NOTES_TEMPLATE)
-    return { status: 'notes-needed', version, notes: notesPath, created: true }
+  const mobileNotesPath = `release-notes/mobile/${version}.md`
+  mkdirSync(join(project, 'release-notes/mobile'), { recursive: true })
+  const pending = []
+  for (const path of [notesPath, mobileNotesPath]) {
+    const file = join(project, path)
+    const created = !existsSync(file)
+    if (created) writeFileSync(file, NOTES_TEMPLATE)
+    const contents = readFileSync(file, 'utf8')
+    let ready = notesReady(contents) || (path === mobileNotesPath && !contents.trim())
+    if (ready && path === mobileNotesPath) {
+      try { changelogItems(contents) } catch { ready = false }
+    }
+    if (!ready) pending.push({ path, created })
   }
-  if (!notesReady(readFileSync(notes, 'utf8'))) return { status: 'notes-needed', version, notes: notesPath, created: false }
+  if (pending.length) return { status: 'notes-needed', version, notes: pending[0].path, created: pending[0].created }
   // 复用 CI 的真实 Web 测试与兼容构建；任一步失败都不能留下版本提交或 tag。
   for (const script of ['test', 'build:win7']) {
     try {

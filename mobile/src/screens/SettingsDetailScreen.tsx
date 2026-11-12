@@ -3,7 +3,6 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Clipboard,
-  Linking,
   StyleSheet,
   Text,
   View,
@@ -50,6 +49,7 @@ import type { Theme } from '../ui/theme';
 import { showToast } from '../ui/toast';
 import { uuidV4 } from '../lib/id';
 import { CrashLogsSection } from '../components/CrashLogsSection';
+import { AppUpdateSection } from '../components/AppUpdateSection';
 import {
   QueryState,
   ResourceSettingsScreen,
@@ -179,33 +179,7 @@ export function SettingsDetailScreen({
       ) : null}
       {page === 'feedback' ? <FeedbackForm /> : null}
       {page === 'updates' ? (
-        <>
-          <SettingsSection label="当前版本">
-            <SettingsRow
-              label="版本"
-              value={APP_VERSION}
-              onPress={() => {
-                Clipboard.setString(APP_VERSION);
-                showToast('版本号已复制');
-              }}
-            />
-          </SettingsSection>
-          <Text style={styles.note}>
-            当前平台暂不支持应用内检查更新，可在官网下载页面获取最新版本。
-          </Text>
-          <View style={styles.actions}>
-            <SettingsButton
-              variant="secondary"
-              onPress={() =>
-                Linking.openURL('https://work.baizhi.cloud/#clients').catch(
-                  () => showToast('无法打开下载页面'),
-                )
-              }
-            >
-              <SettingsButton.Label>前往下载页面</SettingsButton.Label>
-            </SettingsButton>
-          </View>
-        </>
+        <AppUpdateSection />
       ) : null}
     </SettingsPage>
   );

@@ -25,7 +25,7 @@ function fixture(t) {
   git(temporary, ['clone', '-q', origin, root])
   git(root, ['checkout', '-q', '-b', 'main'])
   mkdirSync(join(root, 'apps/desktop'), { recursive: true })
-  mkdirSync(join(root, 'release-notes'))
+  mkdirSync(join(root, 'release-notes/mobile'), { recursive: true })
   writeFileSync(join(root, 'apps/desktop/package.json'), JSON.stringify({ name: '@monkeyai/desktop', version: '26.910.4' }, null, 2) + '\n')
   writeFileSync(join(root, 'release-notes/README.md'), '# 日志\n')
   writeFileSync(join(root, 'release-notes/26.910.4.md'), '### 修复\n\n- 修复登录。\n')
@@ -43,16 +43,43 @@ test('release notes must be filled in: blank, template or an empty bullet are no
   assert.equal(notesReady('### 新增\n\n- 支持导出。\n'), true)
 })
 
+test('移动端日志结构必须在打 tag 前校验，不支持的内容不能推迟到 CI 才失败', t => {
+  const { root, run } = fixture(t)
+  writeFileSync(join(root, 'release-notes/26.912.1.md'), '- 桌面说明。\n')
+  writeFileSync(join(root, 'release-notes/mobile/26.912.1.md'), '- 手机说明。\n  - 嵌套列表不支持。\n')
+  const result = prepareRelease(root, { git, run, now: at('2026-09-12') })
+  assert.equal(result.status, 'notes-needed')
+  assert.equal(result.notes, 'release-notes/mobile/26.912.1.md')
+  assert.equal(run.mock.callCount(), 0)
+  assert.equal(git(root, ['tag', '--list', 'v26.912.1']), '')
+})
+
+test('没有手机变化时移动日志可为空，仍随桌面发版提交；未填写模板不能冒充完成', t => {
+  const { root, run } = fixture(t)
+  writeFileSync(join(root, 'release-notes/26.912.1.md'), '- 仅桌面变化。\n')
+  writeFileSync(join(root, 'release-notes/mobile/26.912.1.md'), NOTES_TEMPLATE)
+  assert.equal(prepareRelease(root, { git, run, now: at('2026-09-12') }).status, 'notes-needed')
+  assert.equal(run.mock.callCount(), 0)
+  writeFileSync(join(root, 'release-notes/mobile/26.912.1.md'), '')
+  assert.equal(prepareRelease(root, { git, run, now: at('2026-09-12') }).status, 'tagged')
+  assert.equal(git(root, ['show', 'v26.912.1:release-notes/mobile/26.912.1.md']), '')
+  assert.equal(run.mock.callCount(), 2)
+})
+
 test('the first run creates the notes template and stops; a filled note bumps the version, commits and tags', t => {
   const { root, origin, run } = fixture(t)
   const first = prepareRelease(root, { git, run, now: at('2026-09-12') })
   assert.deepEqual(first, { status: 'notes-needed', version: '26.912.1', notes: 'release-notes/26.912.1.md', created: true })
   assert.equal(readFileSync(join(root, 'release-notes/26.912.1.md'), 'utf8'), NOTES_TEMPLATE)
+  assert.equal(readFileSync(join(root, 'release-notes/mobile/26.912.1.md'), 'utf8'), NOTES_TEMPLATE)
   assert.equal(JSON.parse(readFileSync(join(root, 'apps/desktop/package.json'), 'utf8')).version, '26.910.4', '日志没写好之前不改版本')
   // 模板原样再跑一次：仍然等日志，不重复创建
   assert.deepEqual(prepareRelease(root, { git, run, now: at('2026-09-12') }), { status: 'notes-needed', version: '26.912.1', notes: 'release-notes/26.912.1.md', created: false })
   assert.equal(run.mock.callCount(), 0, '日志未完成时不启动构建')
   writeFileSync(join(root, 'release-notes/26.912.1.md'), '### 新增\n\n- 支持一键发版。\n')
+  assert.equal(prepareRelease(root, { git, run, now: at('2026-09-12') }).notes, 'release-notes/mobile/26.912.1.md')
+  assert.equal(run.mock.callCount(), 0, '移动端日志未就绪也不能先改版本或运行构建')
+  writeFileSync(join(root, 'release-notes/mobile/26.912.1.md'), '### 修复\n\n- 修复手机登录。\n')
   const tagged = prepareRelease(root, { git, run, now: at('2026-09-12') })
   assert.deepEqual(run.mock.calls.map(call => call.arguments), ['test', 'build:win7'].map(script =>
     [process.execPath, ['--run', script], { cwd: join(root, 'apps/web'), stdio: 'inherit' }]))
@@ -66,6 +93,7 @@ test('the first run creates the notes template and stops; a filled note bumps th
   assert.throws(() => prepareRelease(root, { git, run, now: at('2026-09-13') }), /与 origin\/main 不一致/)
   git(root, ['push', '-q', 'origin', 'main', 'v26.912.1'])
   writeFileSync(join(root, 'release-notes/26.913.1.md'), '### 修复\n\n- 修复推送。\n')
+  writeFileSync(join(root, 'release-notes/mobile/26.913.1.md'), '解决了一些已知问题。\n')
   const pushed = prepareRelease(root, { git, run, now: at('2026-09-13'), push: true })
   assert.deepEqual(pushed, { status: 'tagged', version: '26.913.1', tag: 'v26.913.1', pushed: true })
   assert.equal(git(origin, ['tag', '--list', 'v26.913.1']), 'v26.913.1')
@@ -75,6 +103,7 @@ test('the first run creates the notes template and stops; a filled note bumps th
 test('releases are refused off main, with unrelated changes, with an existing or higher tag, and never go backwards', t => {
   const { root, run } = fixture(t)
   writeFileSync(join(root, 'release-notes/26.912.1.md'), '### 修复\n\n- 修复。\n')
+  writeFileSync(join(root, 'release-notes/mobile/26.912.1.md'), '解决了一些已知问题。\n')
   writeFileSync(join(root, 'apps/desktop/scratch.txt'), 'wip\n')
   assert.throws(() => prepareRelease(root, { git, run, now: at('2026-09-12') }), /发版之外的改动.*scratch\.txt/)
   rmSync(join(root, 'apps/desktop/scratch.txt'))
@@ -104,6 +133,7 @@ for (const failed of ['test', 'build:win7']) {
     const file = join(root, 'apps/desktop/package.json')
     const previous = readFileSync(file, 'utf8')
     writeFileSync(join(root, 'release-notes/26.912.1.md'), '### 修复\n\n- 修复侧栏。\n')
+    writeFileSync(join(root, 'release-notes/mobile/26.912.1.md'), '解决了一些已知问题。\n')
     const run = t.mock.fn((_command, args) => {
       assert.equal(readFileSync(file, 'utf8'), previous, '检查开始前版本尚未修改')
       assert.equal(git(root, ['rev-parse', 'HEAD']), head, '检查开始前没有新提交')

@@ -19,6 +19,7 @@ class MainApplication : Application(), ReactApplication {
           // 系统文件选择、SHA-256 与分块上传：RN 没有选择器，字节也不该经 JS 中转
           add(FileTransferPackage())
           add(CrashLogsPackage())
+          add(AppUpdatePackage())
           // 触觉反馈：Vibration 只能控时长，系统的手感常量要原生拿
           add(HapticsPackage())
           // 设备信息：客户端上报要真实 ABI 与机型，RN 的 Platform 常量里都没有

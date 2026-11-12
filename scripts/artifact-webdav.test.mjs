@@ -12,7 +12,7 @@ import { createServer } from 'node:http'
 import { createServer as createHttpsServer } from 'node:https'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { artifactFiles, artifactSources, uploadArtifacts, webdavConfiguration, webdavConfigured, webdavDestination, webdavRequest } from './artifact-webdav.mjs'
+import { artifactFiles, artifactSources, uploadArtifacts, uploadMobileReleaseInfo, webdavConfiguration, webdavConfigured, webdavDestination, webdavRequest } from './artifact-webdav.mjs'
 
 import { tlsFixture } from './fixtures/tls.mjs'
 
@@ -82,6 +82,22 @@ test('tag 发行统一落在 release/<tag>/<平台>/<架构>，PR/main 仍按包
   for (const directory of ['../v26.1016.5', 'v26.1016', '26.1016.5.1', '/v26.1016.5', 'v26.1016.5/x']) {
     assert.throws(() => webdavDestination('26.1016.5', target, remote.base, 'release', directory), /版本目录无效/)
   }
+})
+
+test('移动候选写入 tag 下的 .mobile-release-info，Markdown 先于候选 JSON 上传', async t => {
+  const { root } = fixture(t, { os: 'android', arch: 'arm64' })
+  const directory = join(root, 'mobile/dist/.mobile-release-info')
+  mkdirSync(directory, { recursive: true })
+  writeFileSync(join(directory, 'changelog.md'), '解决了一些已知问题。\n')
+  writeFileSync(join(directory, 'release-entry.json'), '{"schemaVersion":1}\n')
+  const remote = await server(t)
+  const environment = { ARTIFACTS_WEBDAV: remote.base + '/dav/', ARTIFACTS_WEBDAV_PREFIX: 'release', ARTIFACTS_WEBDAV_VERSION_DIR: 'v26.1016.5' }
+  await uploadMobileReleaseInfo(root, { environment, log() {} })
+  assert.deepEqual(remote.requests.filter(request => request.method === 'PUT').map(request => request.path), [
+    '/dav/release/v26.1016.5/.mobile-release-info/changelog.md',
+    '/dav/release/v26.1016.5/.mobile-release-info/release-entry.json',
+  ])
+  await assert.rejects(uploadMobileReleaseInfo(root, { environment: { ...environment, ARTIFACTS_WEBDAV_PREFIX: 'builds/main' } }), /正式 tag/)
 })
 
 test('ARTIFACTS_WEBDAV 是唯一开关，支持带编码凭据和端口的 HTTP/HTTPS URL', () => {

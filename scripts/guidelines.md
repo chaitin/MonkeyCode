@@ -8,6 +8,12 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 成员清单：
 
 - `mobile-artifacts.mjs`：Android 按统一版本和 Gradle release 元数据校验 APK，iOS 按调用方从 archive 读出的 `CFBundleShortVersionString` 校验 IPA / 未签名 archive；归档到 `mobile/dist/updates/<platform>/arm64` 并生成 SHA256 清单，重复归档先清旧产物。
+- `mobile-release-info.mjs`：读取 tag 内独立手机日志并严格转换 string[]；空文件表示无手机变更，转换为 []，模板/空条目仍拒绝。通过 SDK aapt/apksigner 校验正式 APK，生成 WebDAV `.mobile-release-info/` 候选，Markdown 与 APK 均绑定摘要。
+- `publish-mobile-release.mjs`、`mobile-oss.mjs`：人工同步、平台标注/撤回、日志 list/alter；sync 读取 WebDAV tag 候选并验证真实 APK；完整历史、平台状态和人工日志存 WebDAV，不存 OSS 版本归档。OSS 仅 APK、三个公共快照和私有锁，不读写 versions/*.json，也不再需要 oss:ListObjects。默认同步不发布、APK 不覆盖、勘误保留；CLI --published-platforms 不变，不扫描本机凭据。
+- `mobile-webdav-state.mjs`：按规范化公开根的 SHA256 隔离单份 `.mobile-release-state/<scope>.json`，保存 publicBase/updatedAt/versions；原始候选保持不可变。所有命令需 WebDAV，读写限 32 MiB；新文件 If-None-Match:*、已有文件强 ETag/If-Match，写后读回校验。OSS 共享锁内先保存 WebDAV，再更新快照，冲突/读取失败不降级空状态；中断重跑。OSS 已发布而 WebDAV 状态缺失时拒绝写入，迁移需受控进行，禁止用五版公开日志还原完整历史。
+- 平台快照含 platform/updatedAt/latest/versions，无 recentVersions 或详情 platforms；latest 为最高版 {version,versionCode} 或 null。WebDAV 完整状态先过滤本平台发布，再数值降序取五版，不删除完整历史。快照预检 ≤4 MiB、匿名校验，三平台不保证原子同步；OSS 旧归档/索引不读写、不自动删除。list-changelog 的 ETag 按该版本原始记录生成；整个 WebDAV 状态另做服务器 ETag 条件更新。
+- platformRelease 对所有平台统一合并跳版日志：完整归档中「上一平台发布版 < 版本 ≤ 本次平台发布版」的原始条目按数值版本升序串接，跳版条目在本版日志之前；首次发布汇总此前归档，无后续发布的日志不倒灌。先按完整历史分段合并，再截取最近五版。只生成公开投影，不修改私有原始日志或擅自去重；重复生成幂等，勘误、补标、撤回自动重算区间。
+- `mobile-release-info.test.mjs`、`mobile-webdav-state.test.mjs`、`publish-mobile-release.test.mjs`：移动日志、真实工具输出解析、WebDAV ETag/条件请求、发布顺序、平台状态、幂等编辑、dry-run 与锁边界；纳入 test:mobile-ota。
 - `mobile-build.test.mjs`：测试 APK 归档、版本拒绝、PR/main 工作流及上传凭据作用域；`pnpm test:build` 同时运行 WebDAV 回归。
 - `artifact-webdav.mjs`：支持 Android 与 iOS 的 `mobile/dist` 来源、桌面端各自的 `dist`，以及可选 `ARTIFACTS_WEBDAV_PREFIX` 安全路径前缀；PR/main 构建不覆盖 tag 发行目录。
 - `package-runtime.mjs`：--arch 选择 Linux x64/arm64，默认 x64；单文件在私有暂存目录编译并校验，再替换目标平台输出；正式构建先校验下载根和签名密钥，再检查锁定引擎与发行门禁；只保留本次版本，构建失败保留原输出，私钥不进入子进程。
@@ -122,7 +128,7 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `package.test.mjs`：验证打包输入、凭据隔离、构建输入清理、清单与工具链核对、构建信息读回、公证核对、资源完整性与 ICNS 兼容性；覆盖 YAML 的 LF/CRLF 与宿主路径语义。
 - `release-gate.mjs`：发行门禁：工作区干净、HEAD 打着对应版本 tag、tag 最高、提交在 origin/main 上、不接受引擎源码覆盖。
 - `release-gate.test.mjs`：用临时 git 仓库验证门禁的每一条拦截。
-- `release.mjs`：一键发版准备：算下一个版本、生成并要求填好日志；Web 测试与完整 Win7 前端构建通过后才更新版本、提交并打 tag，可选推送。
+- `release.mjs`：一键发版准备：算下一个版本，同时准备桌面及 release-notes/mobile 的手机日志；桌面沿用非空要求，手机允许清空文件表示无变更，但未填写模板不通过。Web 测试与完整 Win7 前端构建通过后才更新统一版本、提交两份日志并打 tag，可选推送。
 - `release.test.mjs`：用临时 origin 仓库验证发版准备流程、Web 检查顺序，以及测试或兼容构建失败时不修改版本、不提交、不打 tag、不推送。
 - `runtime-go.mjs`：用固定工具链编译当前或指定平台的 runtime，向 Desktop 平台资源目录写入二进制与第三方许可；Windows 目标另准备锁定的 WinPTY 资源目录。
 - `release-preflight.mjs`：在安装依赖前检查 tag、发行门禁、更新地址、签名和公证配置；不构建或发布产物。

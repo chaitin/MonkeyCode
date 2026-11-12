@@ -17,6 +17,12 @@ import { useEffect, useState } from 'react';
 import { Keyboard } from 'react-native';
 
 import type { ModelOption } from '../session/models';
+import type { VersionInfo } from '../update/protocol';
+
+export interface AppUpdateSheetRequest {
+  kind: 'app-update';
+  info: VersionInfo;
+}
 
 export interface ModelSheetRequest {
   kind: 'model';
@@ -81,6 +87,7 @@ export type SheetRequest =
   | ModelSheetRequest
   | DeviceSheetRequest
   | ServerSheetRequest
+  | AppUpdateSheetRequest
   | WebAuthSheetRequest
   | ChatStatusSheetRequest;
 

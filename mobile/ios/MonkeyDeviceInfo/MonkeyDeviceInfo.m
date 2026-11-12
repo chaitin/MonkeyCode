@@ -1,6 +1,7 @@
 // Read-only device identity, shared by settings diagnostics and endpoint reporting.
 // iOS can return a generic user-assigned name; retain the real hardware identifier
 // in that case rather than inventing a marketing model or requesting entitlement.
+// 同时提供包内 CFBundleVersion，更新服务不从营销版本推测实际安装版本码。
 #import <React/RCTBridgeModule.h>
 #import <UIKit/UIKit.h>
 #import <sys/utsname.h>
@@ -29,6 +30,7 @@ RCT_EXPORT_MODULE(MonkeyDeviceInfo)
     @"osVersion": device.systemVersion,
     @"systemName": device.systemName,
     @"arch": hardware ?: @"unknown",
+    @"appVersionCode": [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleVersion"] ?: @"",
   };
 }
 @end

@@ -99,6 +99,9 @@ jobs:
       - name: Test packaging scripts
         run: pnpm test:package
 
+      - name: 移动端 OTA 发布脚本回归
+        run: pnpm test:mobile-ota
+
       - name: Test web
         run: pnpm --filter @monkeyai/web test
 

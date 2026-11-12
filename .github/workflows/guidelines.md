@@ -7,13 +7,17 @@ desktop 在两项 Electron 冒烟前先跑 desktop-session.mjs：macOS 无 GUI �
 
 成员清单：
 
+移动端 APP_RELEASE_URL Variable 使用公开 HTTPS 目录地址（如 `https://download.example.com/mobile/`），不带 release.json 或 release-<platform>.json 文件名；Babel 补末尾斜杠。Android/iOS 分别读取 release-android.json/release-ios.json，单文件内嵌版本详情；更改地址或协议需重编安装包。
+
 - `build.yml`：PR 与 main 推送的 self-hosted 测试包构建；fork PR 跳过。Android 生成临时调试签名的 ARM64 prod/release APK，iOS 在 `[self-hosted, macOS, ARM64]` 上构建 Release archive（有签名材料才导出 IPA），鸿蒙镜像构建桌面/手机 HAP 与双端 unsigned .app，desktop job 在现代四目标（mac-arm64、mac-x64、win-x64、linux-x64）与 win7-x64 上出桌面安装包。WebDAV 必须配置，凭据只给上传步骤；tag 发行统一落在 `release/<tag>/<平台>/<架构>/`，PR/main 落在 `builds/pr-<number>|<main>/<包版本>/<平台>/<架构>/`，同一 PR / 分支 / tag 只留最新一份，重跑直接覆盖（不再按 run 分目录）。
 
 build.yml 也接受 `v*` tag：只有 tag 构建才把签名凭据交给脚本，PR/main 一律出未签名包（Android 用临时调试签名，产物名带 `-ci`；tag 上用正式密钥库时去掉该后缀）。Android 的正式签名走 `ANDROID_KEYSTORE_BASE64` / `ANDROID_KEYSTORE_PASSWORD` / `ANDROID_KEY_ALIAS` / `ANDROID_KEY_PASSWORD` 四个 Secret，解码到 `$RUNNER_TEMP` 后经 `-Pandroid.injected.signing.*` 交给 AGP；缺任一项时 tag 构建退回临时调试签名并打 warning。判定写在步骤内（`github.ref_type == 'tag'`）而不是 job 级 `if`，因为同一套 job 两种构建都要跑；非 tag 时凭据表达式取空串，等同于未配置。WebDAV 目录相应分成 `release/<tag>/`（tag 发行，与 desktop.yml 同目录）、`builds/pr-<n>/`、`builds/main/`。
 
+Android/iOS/鸿蒙手机端构建步骤仅在 tag 注入公开 Variable `APP_RELEASE_URL` 并设置 `APP_OTA_REQUIRED=1`；缺地址使 tag bundle 失败，PR/main 为空且不启用 OTA。鸿蒙组包通过 buildEnvironment → mobile/scripts/build.mjs 透传两个变量；暂时停用的 desktop.yml 鸿蒙步骤同样保留映射，不启用 job，且不增加鸿蒙安装能力。Android checkout 获取完整历史与 tags；仅正式签名 tag 用 mobile-release-info.mjs 读取 release-notes/mobile/<version>.md 生成候选，无手机变更可为空文件/[]，APK/Markdown 先上传，`release/<tag>/.mobile-release-info/release-entry.json` 最后上传。CI 不写 OSS、不自动标注公开平台；人工阿里云分发说明见 mobile/docs/OTA.md。
+
 build.yml 的 desktop job 与 desktop.yml 的 build job 同源，但只保留构建：checkout（递归子模块 + 完整历史和 tag）、setup-node/pnpm、固定 Rust 工具链、Win7 的 MSVC 激活、打包入口与 WebDAV 上传，不搬类型检查、`test:package`、引擎契约测试、Electron 冒烟与 Win7 验收工具包。矩阵覆盖现代四目标与 win7-x64，Win7 的产物来自 `apps/desktop-win7/dist`，上传时加 `--win7`。非 tag 构建不注入 `MONKEYAI_UPDATE_BASE_URL`，打包脚本因此按 `--unsigned --no-update` 出带占位更新地址的测试包，产物名带 `-unsigned`；只有 tag 才有更新根地址，走 `package-ci.mjs` 的公证密钥落地、发行环境校验与发行门禁。Win7 不参与缺凭据降级：tag 上缺 `WIN_SIGN_SERVER`/`WIN_SIGN_TOKEN` 直接失败，与 desktop.yml 的严格签名口径一致；现代目标仍按 signing-mode 降级并打 warning。job 级 `defaults.run.shell` 固定 bash：Windows 的默认 shell 是 pwsh，而签名判定与打包分支都是 bash 语法。Linux 目标跑在 monkeyai-ci 容器里，因此 workflow 申请 `packages: read` 拉私有镜像。
 
-iOS job 与 Android 同口径：日常包不做正式签名。iOS 在「安装 Pods」之前先用 `ruby/setup-ruby` 装 Ruby 3.3 与 bundler 4.0.23（系统 Ruby 2.6 装不了锁文件要求的 4.x，CocoaPods 1.15 也要求 >= 2.7）；预编译 Ruby 的安装目录固定是 `/Users/runner/hostedtoolcache`，需要运维在 runner 上一次性建好，缺失时 job 直接报错并给出命令。`IOS_CERT_P12_BASE64` + `IOS_PROVISIONING_PROFILE_BASE64` 齐全时导入临时钥匙串、按 Profile UUID 走手动签名并导出 IPA（`vars.IOS_EXPORT_METHOD`，默认 `ad-hoc`）；缺任一项只产出未签名 archive 并打 warning，产物名带 `-unsigned`。版本以 archive 内 `CFBundleShortVersionString` 为准，与 `apps/desktop/package.json` 不一致直接失败——iOS 的版本写在 pbxproj 的 `MARKETING_VERSION` 里，漏同步不会让编译失败，只会安静地发出旧版本包。签名材料与钥匙串在 `always()` 步骤里清除。
+iOS job 与 Android 同口径：日常包不做正式签名。iOS 在「安装 Pods」之前先用 `ruby/setup-ruby` 装 Ruby 3.3 与 bundler 4.0.23（系统 Ruby 2.6 装不了锁文件要求的 4.x，CocoaPods 1.15 也要求 >= 2.7）；预编译 Ruby 的安装目录固定是 `/Users/runner/hostedtoolcache`，需要运维在 runner 上一次性建好，缺失时 job 直接报错并给出命令。`IOS_CERT_P12_BASE64` + `IOS_PROVISIONING_PROFILE_BASE64` 齐全时导入临时钥匙串、按 Profile UUID 走手动签名并导出 IPA（`vars.IOS_EXPORT_METHOD`，默认 `ad-hoc`）；缺任一项只产出未签名 archive 并打 warning，产物名带 `-unsigned`。归档后核对 `CFBundleShortVersionString` 与 `apps/desktop/package.json` 统一版本、`CFBundleVersion` 与 `versionCodeOf` 推导的 YYMMDDNN 整数一致，任一不符直接失败；pbxproj 中的 `MARKETING_VERSION` 与 `CURRENT_PROJECT_VERSION` 必须同步，避免编译成功却发出旧版本或错误 build code。签名材料与钥匙串在 `always()` 步骤里清除。
 
 - `runtime.yml`：Linux 单文件的 tag 发行与手动测试构建，隔离 systemd 验收后发布，并验证用户下载地址。
 
