@@ -299,6 +299,7 @@ function updaterFixture(t, f) {
   const host = loadModule(join(desktop, 'updater.ts'), {
     electron, 'electron-updater': { autoUpdater: updater },
     './windows-updater': { WindowsUpdater: class { constructor() { return updater } } },
+    './mac-updater': {},
     'node:fs': { existsSync: file => file.endsWith('app-update.yml'), readFileSync: () => 'provider: generic\nurl: https://updates.example.test/win/x64\n' },
     './prefs': { readPrefs: () => ({}), writePrefsPatch() {} },
     './ipc': loadModule(join(desktop, 'ipc.ts'), { electron }),

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖原生菜单与启动恢复文案的纯数据模块。
- * [OUTPUT]: 验证语言选择、更新入口和安全存储指引动作。
+ * [OUTPUT]: 验证语言选择、更新入口和安全存储指引动作；安装复检期间不提供重复操作。
  * [POS]: 原生托盘的行为回归；不启动 Electron 窗口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -77,6 +77,9 @@ test('the tray exposes the whole update flow without the renderer', () => {
   assert.equal(item({ state: 'downloading' }).enabled, false)
   assert.equal(item({ state: 'downloaded', version: '26.917.4' }).label, '重启并安装 26.917.4')
   assert.equal(item({ state: 'installing' }).enabled, false)
+  for (const state of ['checking', 'downloaded', 'available', 'error']) {
+    assert.deepEqual(item({ state, version: '26.917.4', installPending: true }), { label: '正在安装更新…', enabled: false })
+  }
   assert.equal(item({ state: 'error', message: 'network' }).label, '检查更新…')
   item({ state: 'idle' }).click()
   item({ state: 'available', version: '26.917.4', canDownload: true }).click()

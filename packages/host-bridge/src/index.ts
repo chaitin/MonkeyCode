@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖协议类型、工作区宿主契约和公开品牌读取函数。
  * [OUTPUT]: 提供 HostApi、可选的本机目录打开接口、LoginRequest 的临时授权链接与取消归属、设备别名写入、手机配对、Linux x64/arm64 安装选择与下载命令回执、读取与 ACP 超时诊断、共享缩放与背景校验及可选宿主能力；PPTX 原样另存与生成校验分离。
- * [POS]: 前端与 Electron preload 的宿主边界；会话数据另走 ACP 与 HTTP。
+ * [POS]: 前端与 Electron preload 的宿主边界；更新状态包含安装复检与调度等待，会话数据另走 ACP 与 HTTP。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 // 宿主能力接口。前端只依赖这个接口；Electron 的 preload 实现它并挂到 window.monkeyai，
@@ -235,6 +235,8 @@ export interface UpdateStatus {
   revision?: number
   progress?: { percent: number; transferred: number; total: number; bytesPerSecond: number }
   installOnQuit?: boolean
+  /** 主动安装已受理，正在复检或等待宿主调度；界面不得提供取消或稍后安装。 */
+  installPending?: boolean
   requiresElevation?: boolean
   autoDownload?: boolean
   canDownload?: boolean

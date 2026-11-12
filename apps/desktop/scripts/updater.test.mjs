@@ -2,7 +2,7 @@
  * [INPUT]: 依赖更新控制器、宿主装配源码、SDK 退出安装钩子与隔离的 Electron、IPC、定时器和偏好存储替身。
  * [OUTPUT]: 验证更新状态、提醒策略、可信入口、安装调度与更新源覆盖配置；宿主拒绝安装时保留已下载的状态；
  *           Windows 稍后安装、退出与会话结束均不自动安装；取消使旧回调失效，宽限期后可重试；
- *           迁移排定时拒绝安装且托盘入口弹原生说明。
+ *           迁移排定时拒绝安装且托盘入口弹原生说明；下载和安装前复检，待安装时持续检查。
  * [POS]: 桌面更新单元回归；真实 HTTP 与文件校验由 updater-http-smoke.mjs 覆盖。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -46,6 +46,7 @@ test('checking does not download; explicit downloads coalesce, stream progress, 
   assert.equal(f.controller.getStatus().prompt, true)
   assert.equal(downloads, 0)
   assert.equal(f.updater.autoDownload, false)
+  f.updater.checkForUpdates = async () => { checks++; f.updater.emit('update-available', f.release); return { updateInfo: f.release } }
   const downloading = f.controller.download(f.release.version)
   assert.equal(f.controller.download(f.release.version), downloading)
   await tick()
@@ -53,7 +54,7 @@ test('checking does not download; explicit downloads coalesce, stream progress, 
   assert.equal(f.controller.getStatus().progress.percent, 42.5)
   assert.equal(f.controller.getStatus().releaseNotes, f.release.releaseNotes)
   await f.controller.check()
-  assert.equal(checks, 1)
+  assert.equal(checks, 2)
   f.updater.emit('update-downloaded', { version: f.release.version })
   download.resolve([])
   await downloading
@@ -220,7 +221,7 @@ test('remind later survives restart, waits 24 hours, and does not suppress a new
   assert.equal((await restart.controller.check()).prompt, true)
 })
 
-test('downloaded updates can be reminded later without checking or downloading again', async t => {
+test('downloaded updates keep checking while reminders never download the same package again', async t => {
   let now = 1_000_000
   const f = fixture(t, { now: () => now })
   await f.controller.check()
@@ -229,7 +230,7 @@ test('downloaded updates can be reminded later without checking or downloading a
   assert.equal((await f.controller.check()).prompt, false)
   now += REMIND_LATER_MS
   assert.equal((await f.controller.check()).prompt, true)
-  assert.equal(f.checks(), 1)
+  assert.equal(f.checks(), 4)
   assert.equal(f.downloads(), 1)
 })
 
@@ -261,7 +262,8 @@ test('a tray check opens the update UI right away and keeps it through the resul
   assert.equal(latest.state, 'none')
   assert.equal(latest.prompt, true, '“已是最新版本”也是回执')
   assert.equal(latest.promptId, id, '同一次检查只打开一次，中途关掉不会被结果顶回来')
-  // 已经下载好时不必再联网，但入口照样要把弹窗叫出来
+  // 已经下载好时仍检查索引，同一安装包保留就绪状态。
+  f.updater.checkForUpdates = async () => { checks++; f.updater.emit('update-available', f.release); return { updateInfo: f.release } }
   f.updater.emit('update-available', f.release)
   await f.controller.download(f.release.version)
   const ready = f.controller.getStatus()
@@ -270,7 +272,7 @@ test('a tray check opens the update UI right away and keeps it through the resul
   assert.equal(f.controller.getStatus().state, 'downloaded')
   assert.equal(f.controller.getStatus().prompt, true)
   assert.ok(f.controller.getStatus().promptId > ready.promptId, '重新点过就要重新打开')
-  assert.equal(checks, 1, '已经下载好的更新不必为了打开弹窗再联网检查一次')
+  assert.equal(checks, 3, '下载前与待安装时均刷新索引')
 })
 
 test('failed checks and downloads can retry; checksum failures never become installable', async t => {
@@ -409,6 +411,7 @@ test('IPC distinguishes manual checks and persists choices; reminder and interva
       electron,
       'electron-updater': { autoUpdater: updater }, 'js-yaml': require('js-yaml'), './update-controller': { createUpdateController, readUpdatePreferences },
       './windows-updater': {},
+      './mac-updater': { MacUpdater: class { constructor() { return updater } } },
       './prefs': { readPrefs: () => prefs, writePrefsPatch: patch => { prefs = { ...prefs, ...patch } } },
       './ipc': ipc.exports,
       '@monkeyai/protocol': require('@monkeyai/protocol'),
@@ -456,6 +459,7 @@ test('IPC distinguishes manual checks and persists choices; reminder and interva
   assert.equal(live.handle.active, true)
   await tick()
   assert.equal(live.emitted.at(-1).prompt, true)
+  assert.equal(live.emitted.at(-1).installOnQuit, false, 'macOS 下载不能提前交给系统安装')
   live.handlers.get('update:skip')(null, '26.909.1')
   assert.equal(live.prefs().updates.skippedVersion, '26.909.1')
   assert.equal((await live.handlers.get('update:check')()).prompt, false)
@@ -535,6 +539,7 @@ function windowsHost(t, setupOptions, preferences = {}, cache = { downloaded: fa
     electron,
     'electron-updater': { autoUpdater: updater }, 'js-yaml': require('js-yaml'), './update-controller': { createUpdateController, readUpdatePreferences },
     './windows-updater': { WindowsUpdater: class { constructor() { return updater } } },
+    './mac-updater': {},
     './prefs': { readPrefs: () => prefs, writePrefsPatch: patch => { prefs = { ...prefs, ...patch } } },
     './ipc': ipc.exports,
     '@monkeyai/protocol': require('@monkeyai/protocol'),

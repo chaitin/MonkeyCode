@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖调用方的更新状态与检查动作、共享菜单 / 按钮、更新弹窗和翻译。
  * [OUTPUT]: 统一检查 / 查看更新的刷新图标、文案、红点和点击行为；检查时旋转，已有结果直接打开弹窗；菜单项在有新版本时于行尾写出版本号；安装包未配置更新服务时不渲染入口。
- * [POS]: 账号菜单与设置页共用的更新入口，调用方只选择菜单项或普通按钮。
+ * [POS]: 账号菜单与设置页共用的更新入口，安装复检至安装结束禁用；调用方只选择菜单项或普通按钮。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useTranslation } from 'react-i18next'
@@ -26,7 +26,7 @@ export function UpdateAction({ status, check, variant = 'button' }: UpdateAction
   // 安装包没有配置更新服务：宿主只会回一句「尚未配置」，没有可点的入口，菜单和设置页都不出现
   if (status.state === 'unconfigured') return null
   const checking = status.state === 'checking'
-  const installing = status.state === 'installing'
+  const installing = status.state === 'installing' || Boolean(status.installPending)
   const available = updateIndicator(status)
   const view = Boolean(available) || ['downloading', 'downloaded'].includes(status.state)
   const label = t(installing ? 'settings.updates.installing' : checking ? 'settings.updates.checking' : view ? 'settings.updates.view' : 'settings.updates.check')

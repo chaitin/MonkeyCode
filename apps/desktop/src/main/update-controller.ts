@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 electron-updater、版本比较与宿主注入的偏好存取、缓存恢复、退出安装策略、安装调度与安装前置条件。
- * [OUTPUT]: 提供更新控制器、偏好校验与发行说明归一函数；取消或拒绝安装保留已下载状态，旧安装回调失效。
+ * [OUTPUT]: 提供更新控制器、偏好校验与发行说明归一函数；下载和安装前刷新索引，安装请求独占复检至调度，并广播等待状态。
  * [POS]: 桌面更新状态、提醒与安装策略；宿主决定安装时机，安装器解释 Windows 重启参数。
  * 偏好由宿主持久化，runtime 不参与更新决策。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -11,6 +11,12 @@ import { valid, gt, lte, rcompare } from 'semver'
 import { ErrorCode } from '@monkeyai/protocol'
 
 export const REMIND_LATER_MS = 24 * 60 * 60 * 1000
+
+/** 发行说明可独立修订；只有版本与安装包身份一致，才能保留已下载状态。 */
+function artifactKey(info: UpdateCheckResult['updateInfo']): string {
+  const { version, files, path, sha512 } = info
+  return JSON.stringify({ version, files, path, sha512 })
+}
 
 /**
  * 检查的来源决定结果怎么呈现：
@@ -94,6 +100,9 @@ export function createUpdateController(
   let status: UpdateStatus = { state: 'idle', revision: 0, autoDownload: prefs.autoDownload, ...base }
   let checking: Promise<UpdateStatus> | null = null
   let downloading: Promise<UpdateStatus> | null = null
+  let downloadVersion: string | undefined
+  let downloadedArtifact: string | undefined
+  let resumeInstallOnQuit = false
   let restoring = false
   let pendingInstallation: object | undefined
   let manualCheck = false
@@ -121,24 +130,35 @@ export function createUpdateController(
     status = {
       ...base, ...release, ...next, revision: (status.revision ?? 0) + 1,
       autoDownload: prefs.autoDownload,
-      canDownload: available && ['available', 'error'].includes(next.state),
+      installPending: Boolean(pendingInstallation),
+      canDownload: !pendingInstallation && available && ['available', 'error'].includes(next.state),
       skipped: Boolean(release.version && prefs.skippedVersion === release.version),
       remindAt: prefs.remindVersion === release.version ? prefs.remindAt : undefined,
       prompt, promptId,
     }
     notify(status)
   }
-  const fail = (error: unknown) => publish({ state: 'error', message: error instanceof Error ? error.message : String(error) })
+  const invalidateDownloaded = () => {
+    downloadedArtifact = undefined
+    // SDK 可能仍持有旧安装包；新版就绪前不能由退出钩子安装它。
+    resumeInstallOnQuit ||= updater.autoInstallOnAppQuit
+    updater.autoInstallOnAppQuit = false
+  }
+  const fail = (error: unknown) => {
+    const keepDownloaded = Boolean(checking && !downloading && downloadedArtifact)
+    if (!keepDownloaded) invalidateDownloaded()
+    publish({ state: keepDownloaded ? 'downloaded' : 'error', message: error instanceof Error ? error.message : String(error) })
+  }
   const cancelInstall = () => {
     if (!pendingInstallation) return
     pendingInstallation = undefined
-    publish({ state: 'downloaded' })
+    publish(downloadedArtifact ? { state: 'downloaded' } : status)
   }
   const offer = () => {
     if (disposed || !release.version || !['available', 'downloaded'].includes(status.state)) return
     if (prefs.skippedVersion === release.version || (prefs.remindVersion === release.version && (prefs.remindAt ?? 0) > now())) return
     if (status.state === 'available' && prefs.autoDownload) {
-      void download(release.version).catch(fail)
+      void download(release.version, false).catch(fail)
       return
     }
     const key = `${release.version}:${status.state}`
@@ -153,10 +173,16 @@ export function createUpdateController(
     ['update-available', info => {
       available = true
       captureRelease(info)
+      if (downloadedArtifact === artifactKey(info)) {
+        available = false
+        publish({ state: 'downloaded' })
+        return
+      }
+      invalidateDownloaded()
       // 缓存校验结束前保持 checking，避免手动下载与缓存恢复同时改写 SDK 的下载记录。
       if (!options.restoreDownloadedUpdate) publish({ state: 'available' })
     }],
-    ['update-not-available', info => { available = false; captureRelease(info); publish({ state: 'none' }) }],
+    ['update-not-available', info => { available = false; invalidateDownloaded(); captureRelease(info); publish({ state: 'none' }) }],
     ['download-progress', progress => {
       if (status.state !== 'downloading') return
       publish({
@@ -165,8 +191,11 @@ export function createUpdateController(
       })
     }],
     ['update-downloaded', info => {
-      if (status.state === 'installing') return
+      if (status.state === 'installing' || info.version !== release.version) return
       available = false
+      downloadedArtifact = artifactKey(info)
+      if (resumeInstallOnQuit && !options.canInstall?.()) updater.autoInstallOnAppQuit = base.installOnQuit
+      resumeInstallOnQuit = false
       captureRelease(info, true)
       publish({ state: 'downloaded' })
       if (!restoring) offer()
@@ -179,55 +208,78 @@ export function createUpdateController(
   updater.allowDowngrade = false
   listeners.forEach(([event, listener]) => updater.on(event, listener))
 
-  function download(version: string): Promise<UpdateStatus> {
-    if (downloading && version === release.version) return downloading
+  function download(version: string, refresh = true): Promise<UpdateStatus> {
+    if (downloading && (version === downloadVersion || version === release.version)) return downloading
     if (disposed || version !== release.version || !status.canDownload) return Promise.reject(new Error(ErrorCode.updateNotAvailable))
-    save({ ...prefs, skippedVersion: undefined, remindVersion: undefined, remindAt: undefined })
+    try { save({ ...prefs, skippedVersion: undefined, remindVersion: undefined, remindAt: undefined }) }
+    catch (error) { fail(error); return Promise.resolve(status) }
     prompt = false
-    publish({ state: 'downloading', progress: { percent: 0, transferred: 0, total: 0, bytesPerSecond: 0 } })
-    downloading = Promise.resolve().then(() => updater.downloadUpdate()).then(() => status, error => { fail(error); return status })
-      .finally(() => { downloading = null })
+    downloadVersion = version
+    // 先占住整个检查与下载操作；重复点击及后台检查不能替换 SDK 的下载目标。
+    const checked = refresh ? check('manual') : Promise.resolve(status)
+    downloading = checked.then(async () => {
+      if (disposed || !status.canDownload || (refresh && status.state !== 'available')) return status
+      invalidateDownloaded()
+      publish({ state: 'downloading', progress: { percent: 0, transferred: 0, total: 0, bytesPerSecond: 0 } })
+      await updater.downloadUpdate()
+      return status
+    }).catch(error => { fail(error); return status })
+      .finally(() => { downloading = null; downloadVersion = undefined })
     return downloading
+  }
+
+  function check(mode: UpdateCheckMode = 'auto', installation?: object): Promise<UpdateStatus> {
+    // 托盘点完“检查更新”时界面不在用户眼前：提醒从“正在检查”就立起来，弹窗跟着这一次检查走到结果
+    //（已是最新、出错也一样要有回执）。提醒记在状态里而不是发一次性事件，窗口刚建出来的渲染进程也能读到。
+    const reveal = () => { if (mode !== 'reveal') return false; prompt = true; promptId++; return true }
+    const manual = mode !== 'auto'
+    if (installation && (disposed || pendingInstallation !== installation)) return Promise.resolve(status)
+    // 复检结束到安装入队之间仍属于同一次安装，其他入口只能加入，不能改写结果。
+    if (pendingInstallation && pendingInstallation !== installation) {
+      if (reveal()) publish(status)
+      return checking ?? Promise.resolve(status)
+    }
+    if (disposed || downloading || ['downloading', 'installing'].includes(status.state)) {
+      if (!manual) offer()
+      else if (reveal()) publish(status)
+      return Promise.resolve(status)
+    }
+    if (checking) {
+      manualCheck ||= manual
+      if (reveal()) publish(status)
+      return checking
+    }
+    manualCheck = manual
+    prompt = false
+    available = false
+    reveal()
+    publish({ state: 'checking' })
+    checking = Promise.resolve().then(async () => {
+      try {
+        const result = await updater.checkForUpdates()
+        if (disposed) return status
+        if (!result) { available = false; invalidateDownloaded(); publish({ state: 'unsupported' }) }
+        else if (available && options.restoreDownloadedUpdate && !disposed) {
+          restoring = true
+          try { await options.restoreDownloadedUpdate(result) } finally { restoring = false }
+          if (available) publish({ state: 'available' })
+        }
+        if (!manualCheck) offer()
+      } catch (error) {
+        fail(error)
+        // 已下载的包不依赖联网才能提醒；复检失败仍应兑现到期的稍后提醒。
+        if (!manualCheck && status.state === 'downloaded') offer()
+      }
+      return status
+    }).finally(() => { checking = null })
+    return checking
   }
 
   return {
     getStatus: () => status,
     getReleaseHistory: () => history,
-    check(mode: UpdateCheckMode = 'auto'): Promise<UpdateStatus> {
-      // 托盘点完“检查更新”时界面不在用户眼前：提醒从“正在检查”就立起来，弹窗跟着这一次检查走到结果
-      //（已是最新、出错也一样要有回执）。提醒记在状态里而不是发一次性事件，窗口刚建出来的渲染进程也能读到。
-      const reveal = () => { if (mode !== 'reveal') return false; prompt = true; promptId++; return true }
-      const manual = mode !== 'auto'
-      if (disposed || ['downloading', 'downloaded', 'installing'].includes(status.state)) {
-        if (!manual) offer()
-        else if (reveal()) publish(status)
-        return Promise.resolve(status)
-      }
-      if (checking) {
-        manualCheck ||= manual
-        if (reveal()) publish(status)
-        return checking
-      }
-      manualCheck = manual
-      prompt = false
-      reveal()
-      publish({ state: 'checking' })
-      checking = Promise.resolve().then(async () => {
-        try {
-          const result = await updater.checkForUpdates()
-          if (!result) { available = false; publish({ state: 'unsupported' }) }
-          else if (available && options.restoreDownloadedUpdate && !disposed) {
-            restoring = true
-            try { await options.restoreDownloadedUpdate(result) } finally { restoring = false }
-            if (available) publish({ state: 'available' })
-          }
-          if (!manualCheck) offer()
-        } catch (error) { fail(error) }
-        return status
-      }).finally(() => { checking = null })
-      return checking
-    },
-    download,
+    check: (mode: UpdateCheckMode = 'auto') => check(mode),
+    download: (version: string) => download(version),
     skip(version: string) {
       if (disposed || version !== release.version || !status.canDownload) throw new Error(ErrorCode.updateNotAvailable)
       save({ ...prefs, skippedVersion: version, remindVersion: undefined, remindAt: undefined })
@@ -236,7 +288,7 @@ export function createUpdateController(
       return status
     },
     remindLater(version: string) {
-      if (disposed || version !== release.version || !(status.canDownload || status.state === 'downloaded')) throw new Error(ErrorCode.updateNotAvailable)
+      if (disposed || pendingInstallation || version !== release.version || !(status.canDownload || status.state === 'downloaded')) throw new Error(ErrorCode.updateNotAvailable)
       save({ ...prefs, skippedVersion: undefined, remindVersion: version, remindAt: now() + REMIND_LATER_MS })
       lastOffer = ''
       prompt = false
@@ -250,7 +302,7 @@ export function createUpdateController(
       return status
     },
     install() {
-      if (status.state === 'installing') return
+      if (pendingInstallation || status.state === 'installing') return
       if (status.state !== 'downloaded') throw new Error(ErrorCode.updateNotReady)
       // 宿主此刻不能退出安装（数据位置迁移已排定）：拒绝这一次，保留已下载的状态，之后还能再装
       const blocked = options.canInstall?.()
@@ -258,7 +310,9 @@ export function createUpdateController(
       const request = {}
       pendingInstallation = request
       prompt = false
-      publish({ state: 'installing' })
+      publish(status)
+      // “立即更新”可能比后台定时器早到；先刷新索引，发现新版则留在应用中展示或下载新版。
+      const validation = downloading ? downloading.then(() => check('manual', request)) : check('manual', request)
       const canStart = () => {
         if (disposed || pendingInstallation !== request || status.state !== 'installing') return false
         if (!options.canInstall?.()) return true
@@ -266,19 +320,30 @@ export function createUpdateController(
         return false
       }
       setImmediate(() => {
-        const install = () => {
-          // 保留现代安装器的主动更新参数：静默安装，装完自动打开
+        void validation.then(() => {
+          if (disposed || pendingInstallation !== request) return
+          if (status.state !== 'downloaded') {
+            pendingInstallation = undefined
+            publish(status)
+            offer()
+            return
+          }
+          publish({ state: 'installing' })
+          const install = () => {
+            // 保留现代安装器的主动更新参数：静默安装，装完自动打开
+            try {
+              if (!canStart()) return
+              pendingInstallation = undefined
+              publish({ state: 'installing' })
+              updater.quitAndInstall(true, true)
+            } catch (error) { pendingInstallation = undefined; fail(error) }
+          }
           try {
             if (!canStart()) return
-            pendingInstallation = undefined
-            updater.quitAndInstall(true, true)
+            if (options.scheduleInstall) options.scheduleInstall(install)
+            else install()
           } catch (error) { pendingInstallation = undefined; fail(error) }
-        }
-        try {
-          if (!canStart()) return
-          if (options.scheduleInstall) options.scheduleInstall(install)
-          else install()
-        } catch (error) { pendingInstallation = undefined; fail(error) }
+        })
       })
     },
     cancelInstall,

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖宿主更新操作与平台、useUpdateStatus、弹窗状态与发行日志渲染。
- * [OUTPUT]: 导出 UpdateDialog，展示检查、下载、安装及日志，并保存跳过与提醒偏好。
+ * [OUTPUT]: 导出 UpdateDialog，展示检查、下载、安装及日志，并保存跳过与提醒偏好；安装复检与调度期间禁止关闭和重复操作。
  * [POS]: 全局更新弹窗；边缘样式沿用公共弹窗主题，手动入口和宿主提醒共用，更新状态不写入设置路由。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -32,6 +32,7 @@ export function UpdateDialog() {
   const choosing = useRef(false)
   const notified = useRef(0)
   const primary = useRef<HTMLButtonElement>(null)
+  const content = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     let active = true
@@ -54,11 +55,15 @@ export function UpdateDialog() {
     return () => { active = false }
   }, [open, mode])
 
-  const canDownload = !notesOnly && status.canDownload && Boolean(status.version)
-  const ready = !notesOnly && status.state === 'downloaded'
-  const downloading = !notesOnly && status.state === 'downloading'
-  const checking = !notesOnly && ['idle', 'checking'].includes(status.state)
-  const installing = !notesOnly && status.state === 'installing'
+  const installing = !notesOnly && (status.state === 'installing' || Boolean(status.installPending))
+  const canDownload = !notesOnly && !installing && status.canDownload && Boolean(status.version)
+  const ready = !notesOnly && !installing && status.state === 'downloaded'
+  const downloading = !notesOnly && !installing && status.state === 'downloading'
+  const checking = !notesOnly && !installing && ['idle', 'checking'].includes(status.state)
+  useEffect(() => {
+    // 操作按钮即将消失或禁用，焦点留在当前弹窗，避免 Escape 落到下层设置。
+    if (open && installing) content.current?.focus({ preventScroll: true })
+  }, [open, installing])
   const hasRelease = mode === 'history' || (Boolean(status.version) && (notesOnly || canDownload || ready || downloading))
   const notes = mode === 'history' ? history && formatReleaseNotes(history) : status.releaseNotes
   const title = mode === 'history' ? t('settings.updates.historyTitle')
@@ -103,8 +108,11 @@ export function UpdateDialog() {
   const size = status.progress?.total ? `${(status.progress.transferred / 1048576).toFixed(1)} / ${(status.progress.total / 1048576).toFixed(1)} MB` : ''
 
   return (
-    <Dialog open={open} onOpenChange={next => { if (!next) dismiss() }}>
-      <DialogContent showCloseButton={false} initialFocus={primary} className="update-dialog flex flex-col gap-0 overflow-hidden p-0 sm:max-w-[540px]">
+    <Dialog open={open} onOpenChange={(next, event) => {
+      if (choosing.current || installing) event.cancel()
+      else if (!next) dismiss()
+    }}>
+      <DialogContent ref={content} showCloseButton={false} initialFocus={primary} className="update-dialog flex flex-col gap-0 overflow-hidden p-0 sm:max-w-[540px]">
         <div className="flex shrink-0 items-center gap-4 px-6 pt-6 pb-5">
           <BrandLogo alt="" className="size-14 shrink-0 rounded-xl" />
           <div className="min-w-0 space-y-1.5">
@@ -157,7 +165,7 @@ export function UpdateDialog() {
               <Button variant="outline" size="sm" disabled={busy} onClick={dismiss}>{t('settings.updates.installLater')}</Button>
               <Button ref={primary} size="sm" disabled={busy} onClick={install}>{t('settings.updates.install')}</Button>
             </>
-          ) : !notesOnly && status.state === 'error' ? (
+          ) : !notesOnly && !installing && status.state === 'error' ? (
             <>
               <Button variant="outline" size="sm" onClick={dismiss}>{t('settings.updates.close')}</Button>
               <Button ref={primary} size="sm" onClick={() => { setError(''); void check() }}>{t('settings.updates.retry')}</Button>

@@ -21,6 +21,9 @@
 - `runtime-install.ts`：Linux x64/arm64 目标类型、安装可用状态和下载摘要；成功下载回执携带按实际名称生成的离线命令，不传控制端文件路径或长期凭据。
 - `files.ts`：签名文件、保存计划、可撤销媒体代理及原生链接请求；链接保留资源/下载用途，界面不能指定原生保存路径。
 
+UpdateStatus.installPending 表示主动安装已受理、正在复检或等待宿主调度。
+界面在该阶段禁用取消和稍后安装，避免关闭弹窗却继续安装。
+
 `getRuntimeEndpoint` 允许在远程建连前核验当前票据及文件域名，核验失败不回退缓存端点。
 
 `index.ts` 的 login 与 switchAccount 可接收 LoginRequest。

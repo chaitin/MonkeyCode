@@ -478,7 +478,7 @@ ui-consistency 的 fields 场景使用真实字段控件。
 - `transcript-render.test.ts`：验证实时与历史的独立压缩记录只显示简短信息行及释放量，不带页脚；中英文使用真实文案，覆盖千位分组、已知为零、用量未知和本地截断回退，错误、文件、日期与运行提示保留，原始记录不变。验证追问继承会话文件记录且流式增量只重绘对应消息；回归场景包括：prototype style question is not rendered as a second question card；a local submission is shown with upload progress until the queue records it。另覆盖真实页脚与活动行的补充消息、空助手占位、多个运行终态及历史窗口；运行提示不卸载，收到补充消息后不显示等待详情，分段时间不伪装整轮结束。
 - `user-markdown.test.ts`：验证用户气泡排版行首标题、一个或两个星号的加粗、行内代码和围栏代码块，单个换行、下划线、行中井号和 HTML 保持原文，代码块内的路径不画成文件引用；开关关闭后星号和标题记号回到原文，文件引用仍可点。
 - `transcript.test.ts`：回归场景包括：user message shows selected canvas node once and keeps same-named manual attachments；状态通知的消息用时只补到对应消息、不动其他行，通知里的回复起点留在消息上；文本白板/音频/媒体工程引用在用户消息投影中保留，未知节点类型忽略。覆盖消息、队列与分页合并，保留增量中的设备文件身份；实时错误保留原文并忽略非字符串详情。
-- `updates.test.ts`：验证更新推送优先于迟到查询，以及真实弹窗与设置交互；按宿主策略展示退出或手动安装说明，稍后保留已下载状态，仅点击重启并安装才请求安装。
+- `updates.test.ts`：验证更新推送优先于迟到查询，以及真实弹窗与设置交互；按宿主策略展示退出或手动安装说明，稍后保留已下载状态，仅点击重启并安装才请求安装。安装复检与调度期间禁止取消、稍后和 Escape 关闭；sidebar-update.test.ts 同时验证菜单与设置入口禁用。
 - `websocket-stream.test.ts`：回归场景包括：opening resolves once the runtime selects the ACP subprotocol。
 - `workspace-files.test.ts`：覆盖空改动范围恢复全部文件、外部打开文件不隐式筛选、对话新文件自动刷新、空目录打开与远程隔离；验证目录树与读取器共存、调宽提交与取消、按实际宽度键盘调整、收起保留选择和预览、分页定位、Git 与会话范围、差异来源、文件名聚焦显示来源工作区相对路径、工作区外保留完整路径、完整路径复制与成功/失败通知及 file URI、失败刷新、账号与来源隔离；覆盖 PPTX、Office 和远程终端能力。
 - `workspace-layout.test.ts`：验证普通任务注入四工具导航，切换替换当前工具，终端只在显式选择时创建；远程画布启用入口可见但禁用，并保留本机启用；验证本机设计工作区不展开第三栏、远程设计历史保留右栏；验证关闭宿主控制能力时不挂载控制面板；验证创建中页面已使用正式对话的圆角和边距、交接真实会话不替换外框；验证普通会话始终保留同一圆角容器、面板切换不重挂草稿、抓手只在双栏出现，侧栏未挂载时窗口标题仍跟随账号服务器；侧栏宽度偏好以 `--sidebar-width` 传给 Provider，手柄拖完的宽度存回偏好；退出弹窗用空组件隔离。

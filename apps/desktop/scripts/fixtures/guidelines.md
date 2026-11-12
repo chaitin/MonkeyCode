@@ -22,6 +22,6 @@
 - `large-video.ts`：真实 Electron/preload/主进程文件入口的完整大视频保存、并发和取消夹具；临时选址、账号作用域与磁盘/网络故障注入，不连接用户账号。
 - `remote-files.ts`：真实 Electron 平台与 RemoteFiles 读取仅开放 /api/v1 文件代理的 HTTP 服务；验证 ticket、中文路径、预览、下载、HEAD、Range、断连与拒绝重定向；只写临时目录。
 - `remote-mcp.mjs`：真实 MCP SDK 的提供方和控制端；验证只读代理、会话别名、通知及终止。
-- `updater-http.cjs`：真实 Electron 更新下载夹具；验证 AppImage 差分、macOS 独立 blockmap 与全量回退。Windows 以新 SDK 实例验证缓存恢复，文件或元数据缺失、损坏与版本变化不擅自下载，主动下载仍可恢复；不调用安装器。
+- `updater-http.cjs`：真实 Electron 更新下载夹具；验证 AppImage 差分、macOS 独立 blockmap 与全量回退。Windows 以新 SDK 实例验证缓存恢复，文件或元数据缺失、损坏与版本变化不擅自下载；同进程索引换版替换旧缓存，旧下载按钮直接下载最新包；覆盖索引失败、包 404、校验失败和恢复重试，不调用安装器。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

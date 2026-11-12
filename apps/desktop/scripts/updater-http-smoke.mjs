@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖更新控制器、Windows 缓存恢复适配、发行配置、Electron 与本地 HTTP 夹具。
- * [OUTPUT]: 验证 Windows 缓存恢复与损坏后不擅自下载、AppImage 差分；macOS 加验独立 blockmap 与全量回退。
+ * [OUTPUT]: 验证 Windows 缓存恢复、同进程换版与旧按钮追新、AppImage 差分；macOS 加验独立 blockmap 与全量回退。
  * [POS]: 桌面更新的网络验证入口；夹具只下载临时文件，不调用安装器。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */

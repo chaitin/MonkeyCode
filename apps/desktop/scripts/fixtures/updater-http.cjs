@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 Electron 网络栈、electron-updater、更新控制器、Windows 缓存恢复适配与启动器注入的发行配置。
- * [OUTPUT]: 提供本地更新源，验证差分下载、文件校验与 Windows 缓存重启恢复；无效缓存不得自动下载。
+ * [OUTPUT]: 提供本地更新源，验证差分下载、文件校验、Windows 缓存恢复与同进程换版；无效缓存不得自动下载。
  * [POS]: updater-http-smoke.mjs 的隔离子进程；模拟单段 Range 与不支持 Range 的源，不运行安装器。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -22,6 +22,7 @@ const { WindowsUpdater } = require('./windows-updater.cjs')
 app.setPath('userData', join(__dirname, 'electron-profile'))
 const payload = Buffer.from('A non-executable update fixture.\n'.repeat(16384))
 let windowsPayload = payload
+let windowsFailure = ''
 const notes = '### 新增\n\n- 应用内版本更新日志\n- 下载进度'
 const requests = []
 const transfers = []
@@ -49,6 +50,15 @@ const server = createServer((request, response) => {
   requests.push(path)
   const mode = path.split('/')[1]
   const data = mode === 'windows' ? windowsPayload : mode.startsWith('mac-') ? newImageData.data : mode === 'differential' ? newImageData.payload : payload
+  if (mode === 'windows' && ((windowsFailure === 'index' && path.endsWith('.yml')) || (windowsFailure === 'package' && path.endsWith('.exe')))) {
+    response.writeHead(404)
+    response.end('Temporarily unavailable fixture')
+    return
+  }
+  if (mode === 'windows' && windowsFailure === 'checksum' && path.endsWith('.exe')) {
+    response.end('Corrupt fixture')
+    return
+  }
   if (path.endsWith('.blockmap')) {
     response.end(path.includes(versions.current) ? oldImageData.blockmap : newImageData.blockmap)
   } else if (path.endsWith('.yml')) {
@@ -162,7 +172,7 @@ async function scenario(mode, url) {
 
 // --- Windows：真实 SDK 写缓存，以新实例模拟重启；退出事件也沿用 SDK 钩子 ---
 async function windowsCacheScenario(base) {
-  for (const mode of ['valid', 'missing-file', 'corrupt-file', 'missing-metadata', 'corrupt-metadata', 'new-version']) {
+  for (const mode of ['valid', 'missing-file', 'corrupt-file', 'missing-metadata', 'corrupt-metadata', 'new-version', 'live-new-version', 'stale-download-button', 'network-retry']) {
     versions.windows = '26.909.5'
     windowsPayload = payload
     const folder = join(__dirname, `windows-${mode}`)
@@ -195,11 +205,67 @@ async function windowsCacheScenario(base) {
     const beforeCheck = exeRequests()
     assert.equal((await first.controller.check()).state, 'available')
     assert.equal(exeRequests(), beforeCheck, '缓存不存在时不能擅自下载')
-    await first.controller.download(versions.windows)
+    const offeredVersion = versions.windows
+    if (mode === 'stale-download-button') {
+      versions.windows = '26.909.6'
+      windowsPayload = Buffer.from('Newest non-executable fixture')
+    }
+    await first.controller.download(offeredVersion)
+    assert.equal(first.controller.getStatus().version, versions.windows)
+    if (mode === 'stale-download-button') {
+      assert.equal(exeRequests(), beforeCheck + 1, '下载前追新只传输一个安装包')
+      assert.equal(requests.filter(path => path.endsWith('.exe')).at(-1), '/windows/fixture-26.909.6.exe')
+      assert.deepEqual(readFileSync(first.updater.installerPath), windowsPayload)
+      first.exit()
+      console.log(JSON.stringify({ scenario: mode, state: 'downloaded', installationAttempted: false }))
+      continue
+    }
     first.controller.remindLater(versions.windows)
     const saved = structuredClone(preferences)
     const installer = first.updater.installerPath
     const metadata = join(folder, 'cache', 'pending', 'update-info.json')
+    if (mode === 'network-retry') {
+      versions.windows = '26.909.6'
+      windowsPayload = Buffer.from('Replacement after failed downloads')
+      windowsFailure = 'index'
+      assert.equal((await first.controller.check('manual')).state, 'downloaded', '索引请求失败保留已下载状态')
+      windowsFailure = ''
+      assert.equal((await first.controller.check('manual')).state, 'available')
+      for (const failure of ['package', 'checksum']) {
+        windowsFailure = failure
+        const failed = await first.controller.download(versions.windows)
+        assert.equal(failed.state, 'error')
+        assert.equal(failed.canDownload, true)
+        assert.throws(() => first.controller.install(), /update_not_ready/)
+        assert.equal(first.updater.autoInstallOnAppQuit, false)
+      }
+      windowsFailure = ''
+      const beforeRetry = exeRequests()
+      assert.equal((await first.controller.download(versions.windows)).state, 'downloaded')
+      assert.equal(exeRequests(), beforeRetry + 1)
+      assert.deepEqual(readFileSync(first.updater.installerPath), windowsPayload)
+      first.exit()
+      console.log(JSON.stringify({ scenario: mode, state: 'downloaded', installationAttempted: false }))
+      continue
+    }
+    if (mode === 'live-new-version') {
+      const beforeRefresh = exeRequests()
+      assert.equal((await first.controller.check()).state, 'downloaded', '同一包保持就绪')
+      assert.equal(exeRequests(), beforeRefresh)
+      versions.windows = '26.909.6'
+      windowsPayload = Buffer.from('Replacement non-executable fixture')
+      assert.equal((await first.controller.check()).state, 'available', '同进程发现新版必须撤销旧包就绪状态')
+      assert.equal(exeRequests(), beforeRefresh, '未开启自动下载时只更新索引')
+      assert.throws(() => first.controller.install(), /update_not_ready/)
+      await first.controller.download(versions.windows)
+      assert.equal(exeRequests(), beforeRefresh + 1)
+      assert.notEqual(first.updater.installerPath, installer)
+      assert.deepEqual(readFileSync(first.updater.installerPath), windowsPayload)
+      assert.equal(first.controller.getStatus().version, versions.windows)
+      first.exit()
+      console.log(JSON.stringify({ scenario: mode, state: 'downloaded', installationAttempted: false }))
+      continue
+    }
     first.exit()
     assert.equal(existsSync(installer), true, '退出保留安装包')
     if (mode === 'missing-file') unlinkSync(installer)

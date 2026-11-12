@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实源码与隔离测试替身。
- * [OUTPUT]: 验证更新状态推送、迟到回应和真实对话框交互；手动安装提示与稍后选择不触发安装。
+ * [OUTPUT]: 验证更新状态推送、迟到回应和真实对话框交互；稍后选择不触发安装，已受理安装的复检与调度等待禁止关闭。
  * [POS]: 客户端行为回归边界。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -82,7 +82,7 @@ test('real update dialogs handle download, background progress, skip, reminders,
     skipUpdate: async (version: string) => { calls.push(['skip', version]); if (failSkip) throw new Error('disk full'); return publish({ ...release, skipped: true, prompt: false }) },
     remindUpdateLater: async (version: string) => { calls.push(['remind', version]); return publish({ ...status, prompt: false, remindAt: Date.now() + 86400000 }) },
     setUpdateAutoDownload: async (enabled: boolean) => { calls.push(['auto', enabled]); return publish({ ...status, autoDownload: enabled }) },
-    installUpdate: async () => { calls.push(['install']); publish({ ...status, state: 'installing' }) },
+    installUpdate: async () => { calls.push(['install']); publish({ ...status, state: 'checking', installPending: true }) },
   }
   const strings = require('../src/shared/i18n/locales/en-US.ts').default.settings.updates
   const dependencies: Record<string, any> = {
@@ -177,6 +177,18 @@ test('real update dialogs handle download, background progress, skip, reminders,
   await click('Restart and install', popup()!)
   assert.deepEqual(calls.at(-1), ['install'])
   assert.match(popup()!.textContent!, /Restarting/)
+  for (const state of ['checking', 'downloaded', 'available', 'error', 'installing']) {
+    await React.act(async () => publish({ ...release, state, installPending: true }))
+    await dom.settle()
+    const buttons = [...popup()!.querySelectorAll('button')]
+    assert.equal(buttons.length, 1, `${state} 等待安装时不提供取消、稍后或重试操作`)
+    assert.equal(buttons[0].disabled, true)
+    await React.act(async () => document.activeElement!.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+    await dom.settle()
+    assert.equal(useUpdateDialog.getState().open, true, 'Escape 不得关闭已受理的安装')
+    assert.equal(settingsClosed, false, '被拦截的 Escape 不得关闭下层设置')
+    assert.deepEqual(calls.at(-1), ['install'])
+  }
 
   await offer()
   failSkip = true

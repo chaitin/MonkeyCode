@@ -1,10 +1,10 @@
 /**
- * [INPUT]: 依赖 Electron、更新控制器、Windows 缓存恢复适配与宿主的安装前置条件。
+ * [INPUT]: 依赖 Electron、更新控制器、Windows 缓存恢复、macOS 原生交接适配与宿主的安装前置条件。
  * [OUTPUT]: 导出 setupUpdater 与 UpdaterHandle，供主进程启动更新并接入原生入口；skipInstallOnQuit 供迁移数据位置的重启跳过退出安装；
  * sessionEnding 供 Windows 会话结束时撤掉排队的主动安装，过一阵进程还在就允许重新请求安装。
  * [POS]: 桌面更新的宿主装配层；校验更新源，通用源逐段下载差分块，连接检查与通知。两版 Windows 都走 electron-updater 的标准下载与安装；
  * 兼容版在 Win7 上不核对安装包签名（electron-updater 自己会跳过），只靠 HTTPS 与更新源里的 sha512。
- * Windows 仅在明确请求安装后，于 will-quit 启动安装器；普通退出保留更新包。
+ * Windows 与 macOS 仅在明确请求后安装；Windows 于 will-quit 启动安装器，macOS 此时才交给原生更新器。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { existsSync, readFileSync } from 'node:fs'
@@ -15,12 +15,13 @@ import { load } from 'js-yaml'
 import type { UpdateStatus } from '@monkeyai/host-bridge'
 import { createUpdateController, readUpdatePreferences } from './update-controller'
 import { WindowsUpdater } from './windows-updater'
+import { MacUpdater } from './mac-updater'
 import { flag, handle, liveWindows, none, text } from './ipc'
 import { readPrefs, writePrefsPatch } from './prefs'
 import { ErrorCode } from '@monkeyai/protocol'
 
 const windowsUpdater = process.platform === 'win32' ? new WindowsUpdater() : undefined
-const autoUpdater = windowsUpdater ?? defaultUpdater
+const autoUpdater = windowsUpdater ?? (process.platform === 'darwin' ? new MacUpdater() : defaultUpdater)
 const CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000
 /** 会话真的结束时，进程在这之内就被系统结束了；过了还在运行，说明会话没有结束 */
 export const SESSION_END_GRACE_MS = 60 * 1000
@@ -153,8 +154,8 @@ export function setupUpdater(onStatus: (status: UpdateStatus) => void = () => {}
     }
   }, requiresElevation, {
     preferences,
-    // Windows 退出后常紧接关机；只有用户明确请求安装才启动 NSIS，稍后安装只保留更新包。
-    installOnQuit: process.platform !== 'win32',
+    // Windows 避免关机中途安装；macOS 避免把可能被新版替代的包提前交给无法撤销的原生更新器。
+    installOnQuit: process.platform === 'linux',
     restoreDownloadedUpdate: windowsUpdater ? result => windowsUpdater.restoreDownloadedUpdate(result) : undefined,
     // 会话正在结束时同样拒绝：已下载的状态不变，过了宽限期还能再装
     canInstall: () => sessionEnded ? ErrorCode.updateSessionEnding : options.canInstall?.(),

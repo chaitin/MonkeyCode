@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖侧栏源码、React 路由和本机窗口宿主替身。
  * [OUTPUT]: 验证账号菜单与设置共用更新动作，状态文案、红点和手动检查一致，账号行尾只保留设置；未配置更新时隐藏入口，不将联系二维码按钮误认成更新操作。
- * [POS]: 本机侧栏行为回归，宿主替身明确声明窗口目标。
+ * [POS]: 本机侧栏行为回归，覆盖安装复检期间的入口禁用；宿主替身明确声明窗口目标。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
@@ -153,11 +153,13 @@ test('account menu and Settings share update actions and badges without a duplic
   assert.equal(checks, 2, 'a running check can be reopened without starting another one')
   assert.equal(menuEntry()!.getAttribute('aria-busy'), 'true')
 
-  await publish({ ...available, state: 'installing' })
-  expectActions('installing', false, true)
-  await React.act(async () => { menuEntry()!.click(); settingsEntry()!.click() })
-  assert.equal(useUpdateDialog.getState().open, false)
-  assert.equal(checks, 2, 'installation disables both entries')
+  for (const next of [{ state: 'checking', installPending: true }, { ...available, state: 'installing' }]) {
+    await publish(next)
+    expectActions('installing', false, true)
+    await React.act(async () => { menuEntry()!.click(); settingsEntry()!.click() })
+    assert.equal(useUpdateDialog.getState().open, false)
+    assert.equal(checks, 2, 'installation and its preflight disable both entries')
+  }
 
   await publish({ ...available, skipped: true })
   expectActions('check', false)

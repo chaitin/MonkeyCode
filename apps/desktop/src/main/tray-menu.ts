@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 接收语言、宿主动作、更新状态及可选的安全存储指引入口。
- * [OUTPUT]: 生成原生托盘菜单和更新动作的纯数据模板。
+ * [OUTPUT]: 生成原生托盘菜单和更新动作的纯数据模板；主动安装的复检与调度期间禁用更新入口。
  * [POS]: 主进程菜单文案与状态映射；入口可在登录失败或 renderer 不可用时使用。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -69,6 +69,7 @@ export function trayUpdateItem(locale: Locale, actions: TrayActions, status?: Up
   if (!status || status.state === 'unsupported' || status.state === 'unconfigured') return null
   const labels = TRAY_LABELS[locale]
   const version = status.version ?? ''
+  if (status.installPending) return { label: labels.installing, enabled: false }
   switch (status.state) {
     case 'checking':
       return { label: labels.checking, enabled: false }
