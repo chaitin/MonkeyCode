@@ -10,6 +10,7 @@ import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
 import { secureStorageHelp, parseOsRelease } from '../src/main/secure-storage-help.ts'
+import * as secureStorageBackend from '../src/main/secure-storage-backend.ts'
 
 const require = createRequire(import.meta.url)
 const ts = require('typescript')
@@ -59,6 +60,7 @@ function fixture({ platform = 'linux', available = false, responses = [3], env =
     './locale': { resolveLocale: value => value },
     './logging': { writeLog: (...args) => logs.push(args) },
     './secure-storage-help': { secureStorageHelp },
+    './secure-storage-backend': secureStorageBackend,
     'node:path': require('node:path').posix,
     'node:child_process': {
       execFile: (bin, args, options, callback) => {
@@ -136,6 +138,14 @@ test('the copied launch command preserves spaces, quotes and shell syntax in exe
   const launch = guide.detail.split('\n').find(line => line.startsWith("'/home/user/"))
   const parsed = execFileSync('/bin/sh', ['-c', `set -- ${launch}; printf '%s\\0' "$@"`]).toString().split('\0').slice(0, -1)
   assert.deepEqual(parsed, [...launchArgs, '--password-store=gnome-libsecret'])
+})
+
+test('the menu-entry backend decision reuses the same component probe', () => {
+  const installed = fixture({ files: ['/usr/bin/gnome-keyring-daemon'] })
+  assert.equal(installed.launchPasswordStore(), 'gnome-libsecret', '后端落到 basic_text 且装有密钥库时才需要显式参数')
+  assert.equal(fixture({ files: ['/usr/bin/gnome-keyring-daemon'], backend: 'gnome_libsecret' }).launchPasswordStore(), null, '自动选择成功就不加')
+  assert.equal(fixture({ files: ['/usr/bin/kwalletd6'] }).launchPasswordStore(), 'kwallet6')
+  assert.equal(fixture({}).launchPasswordStore(), null, '组件没装时交给指引先安装')
 })
 
 test('automatic help is silent for healthy storage and never probes Linux on other platforms', async () => {

@@ -175,6 +175,8 @@ WSL 中的 AppImage 使用 Linux 密钥库，不会使用 Windows 的 DPAPI。WS
 
 MonkeyAI 启动时会为没有桌面会话的 WSL 默认选择 `gnome-libsecret`。显式的 `--password-store` 参数及已有 GNOME/KDE 等桌面会话保留原来的选择规则；此处理仍要求系统已安装并解锁密钥库。
 
+AppImage 没有自定义 AppRun，启动时也不执行额外的 shell 脚本，所以后端判定放在主进程 ready 之前的 `configureSecureStorage` 里：那里补上的参数与手动传参等价，不需要为同一份安装再重启一次。Chromium 认得 GNOME、KDE/Plasma、Unity、LXDE、X-Cinnamon、Pantheon、Deepin 等桌面并自行选择后端，这些环境不干预。其它环境（Hyprland、sway、i3 等）它只按 `XDG_CURRENT_DESKTOP` 判断，认不出就落到 `basic_text`，此时才由 MonkeyAI 指定后端：只看本用户正在运行的密钥库进程（`kwalletd6/5` 或 `gnome-keyring-daemon`，进程名读 `/proc/<pid>/comm`，属主必须是自己），正在跑的是哪个就指定哪个，KWallet 优先；没有任何运行证据时不猜，避免把用户已有密钥库加密的数据密钥切到另一套库上。之后写 `.desktop` 时沿用本次实际生效的后端，从应用菜单启动同样不需要额外参数。
+
 Linux 主窗口就绪后检查安全存储。
 不可用时显示原生分页指引，说明组件、解锁和重启步骤。
 用户可复制安装命令或完整步骤，也可直接退出应用。
@@ -207,6 +209,7 @@ WSL 指引要求密钥库和应用从同一 D-Bus 会话启动。
 只有没有发现总线地址、用户总线 socket 和控制 socket 时，才提供新建会话步骤。
 用户从组件安装页进入下一步时，指引重新检测环境。
 AppImage 启动命令使用原安装文件路径，并对路径单独作 shell 引用。
+Wayland 上的用户级 .desktop 入口只在确认 Chromium 自动选择拿不到密钥库时才把 --password-store 写进 Exec：本次启动已带可用后端就照抄；已自动选到密钥库后端则不加，避免把菜单启动固定在当前会话的选择上；落到 basic_text 或未知且机器上装有密钥库时显式指定 GNOME Keyring 或对应版本的 KWallet。入口缺少当前需要的参数会被当成需要更新，组件都没装时留给指引先安装。
 
 Ubuntu / Debian WSL 可按以下步骤处理。先从托盘菜单**退出 MonkeyAI**，仅关闭窗口不会结束进程；否则新的启动参数只会唤起旧实例。
 

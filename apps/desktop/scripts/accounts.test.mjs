@@ -63,7 +63,7 @@ function fixture(t, { desktopReturn = undefined, browserFailure = false, beforeA
     safeStorage: { isEncryptionAvailable: () => storageAvailable, getSelectedStorageBackend: () => 'gnome_libsecret', encryptString: value => Buffer.from(value), decryptString: bytes => bytes.toString('utf8') },
   }
   const ipc = loadModule(join(desktop, 'ipc.ts'), { electron })
-  const credentials = loadModule(join(desktop, 'credentials.ts'), { electron })
+  const credentials = loadModule(join(desktop, 'credentials.ts'), { electron, './secure-storage-backend': loadModule(join(desktop, 'secure-storage-backend.ts')) })
   let user = { id: userId, name: 'User' }
   let loginFailure = null
   const logins = [], logouts = []

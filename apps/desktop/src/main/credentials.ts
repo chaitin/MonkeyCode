@@ -1,14 +1,15 @@
 /**
  * [INPUT]: 依赖 Electron safeStorage、系统环境和本机 auth.json。
- * [OUTPUT]: 提供数据密钥封装、旧凭据迁移、环境检测及安全存储前置检查。
+ * [OUTPUT]: 提供数据密钥封装、旧凭据迁移、启动时的密钥库后端选择、环境检测及安全存储前置检查。
  * [POS]: 桌面账号与运行时之间的数据密钥边界；OAuth 凭据由 runtime 保管。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { randomBytes } from 'node:crypto'
-import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { release } from 'node:os'
 import { app, safeStorage } from 'electron'
 import { CodedError, ErrorCode } from '@monkeyai/protocol'
+import { KEYRING_BACKENDS, startupPasswordStore } from './secure-storage-backend'
 
 // main 只保管每个 profile 的数据密钥：系统安全存储加密后放在 auth.json。OAuth token 与网关密钥归运行时（credentials.enc.json）。
 // 旧格式在安全存储可用时原子迁移，保留原有数据密钥；旧版本暂存在 auth.json 里、还没交给运行时的 token 一并丢掉。
@@ -23,18 +24,59 @@ export function isWsl(): boolean {
   return process.platform === 'linux' && Boolean(process.env.WSL_DISTRO_NAME || process.env.WSL_INTEROP || /microsoft/i.test(release()))
 }
 
-/** 必须在 app ready 前调用；WSLg 没有桌面会话时 Chromium 可能选 basic_text，无法使用已安装的 Keyring。 */
-export function configureSecureStorage(): void {
-  if (!isWsl() || app.commandLine.hasSwitch('password-store')) return
-  // 完整桌面会话仍由 Chromium 选择后端，避免把已有 KWallet 凭据切到另一个密钥库。
-  if (process.env.XDG_CURRENT_DESKTOP || process.env.DESKTOP_SESSION || process.env.KDE_FULL_SESSION || process.env.GNOME_DESKTOP_SESSION_ID) return
-  app.commandLine.appendSwitch('password-store', 'gnome-libsecret')
+/** 桌面标识：Chromium 只按这些变量判断桌面环境，KDE / GNOME 另有会话变量兜底 */
+export function desktopMarkers(env: NodeJS.ProcessEnv = process.env): string[] {
+  const markers = [env.XDG_CURRENT_DESKTOP, env.XDG_SESSION_DESKTOP, env.DESKTOP_SESSION].filter(Boolean) as string[]
+  if (env.KDE_FULL_SESSION === 'true') markers.push('KDE')
+  if (env.GNOME_DESKTOP_SESSION_ID) markers.push('GNOME')
+  return markers
+}
+
+/**
+ * 本用户正在运行的密钥库进程；只看进程名与属主，不读命令行，也不读环境。
+ * 有运行证据才敢替 Chromium 指定后端：密钥库没在跑时选错，会让已加密的数据密钥解不开。
+ */
+export function runningKeyring(proc = '/proc', uid = process.getuid?.()): string | null {
+  let entries: string[]
+  try { entries = readdirSync(proc) } catch { return null }
+  let gnome = false
+  for (const entry of entries) {
+    if (!/^\d+$/.test(entry)) continue
+    const directory = `${proc}/${entry}`
+    try {
+      if (uid !== undefined && statSync(directory).uid !== uid) continue
+      const command = readFileSync(`${directory}/comm`, 'utf8').trim()
+      // 内核把进程名截到 15 个字符：gnome-keyring-daemon 显示成 gnome-keyring-d
+      if (command.startsWith('gnome-keyring')) gnome = true
+      else if (command === 'kwalletd6') return 'kwallet6'
+      else if (command === 'kwalletd5') return 'kwallet5'
+      else if (command === 'kwalletd') return 'kwallet'
+    } catch { /* 进程刚退出或无权读取：跳过 */ }
+  }
+  return gnome ? 'gnome-libsecret' : null
+}
+
+export interface KeyringProbe {
+  desktops: string[]
+  running: string | null
+}
+
+/**
+ * 必须在 app ready 前调用：Chromium 在 ready 时定下 safeStorage 后端，之后再改参数就要重启。
+ * 桌面环境认得时交给 Chromium 自己选；认不出（Hyprland、sway、i3 等）且确实有密钥库在跑时，
+ * 在这里补上 --password-store，从菜单、自启动或终端打开的 AppImage 都能直接用上系统密钥库。
+ */
+export function configureSecureStorage(probe?: KeyringProbe): void {
+  if (process.platform !== 'linux' || app.commandLine.hasSwitch('password-store')) return
+  const { desktops, running } = probe ?? { desktops: desktopMarkers(), running: runningKeyring() }
+  const backend = startupPasswordStore({ wsl: isWsl(), desktops, running })
+  if (backend) app.commandLine.appendSwitch('password-store', backend)
 }
 
 export function isSecureStorageAvailable(): boolean {
   try {
     if (!safeStorage.isEncryptionAvailable()) return false
-    return process.platform !== 'linux' || ['gnome_libsecret', 'kwallet', 'kwallet5', 'kwallet6'].includes(safeStorage.getSelectedStorageBackend())
+    return process.platform !== 'linux' || KEYRING_BACKENDS.includes(safeStorage.getSelectedStorageBackend())
   } catch {
     return false
   }

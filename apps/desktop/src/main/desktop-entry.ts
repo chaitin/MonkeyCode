@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 Node 文件 API 的原生路径解析与原子替换、随机临时文件名、Electron 图标缩放、XDG 目录约定和进程环境。
- * [OUTPUT]: 导出入口检测、.desktop 内容生成、旧入口补中文名、安装函数与原生提示；写入保留链接和已有权限位。
+ * [OUTPUT]: 导出入口检测、.desktop 内容生成（按需带 --password-store）、旧入口补中文名、安装函数与原生提示；写入保留链接和已有权限位。
  * [POS]: Linux Wayland 的窗口图标来源；AppImage 不自带系统菜单入口，合成器按 app_id 找不到图标。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -59,8 +59,13 @@ export function desktopEntryPath(env: NodeJS.ProcessEnv = process.env, home: str
   return join(xdgDataHome(env, home), 'applications', DESKTOP_ENTRY_FILE)
 }
 
-/** 生成的入口与 electron-builder 给 deb 装的那份保持同样的名字（含中文名）、图标和 WM_CLASS */
-export function desktopEntryContents(executable: string): string {
+/**
+ * 生成的入口与 electron-builder 给 deb 装的那份保持同样的名字（含中文名）、图标和 WM_CLASS。
+ * passwordStore 只在确认自动选择拿不到密钥库时才给：从菜单启动时 Chromium 的会话探测可能落到 basic_text，
+ * 显式后端才能和当前这份配置用同一个密钥库。
+ */
+export function desktopEntryContents(executable: string, passwordStore: string | null = null): string {
+  const exec = [`"${executable}"`, ...(passwordStore ? [`--password-store=${passwordStore}`] : []), '%U'].join(' ')
   return [
     '[Desktop Entry]',
     'Type=Application',
@@ -68,8 +73,8 @@ export function desktopEntryContents(executable: string): string {
     NAME_ZH,
     `Comment=${COMMENT.en}`,
     `Comment[zh_CN]=${COMMENT.zh}`,
-    // 路径可能带空格，按 spec 加引号，%U 交给应用处理
-    `Exec="${executable}" %U`,
+    // 路径可能带空格，按 spec 加引号；后端参数只接受固定取值，%U 交给应用处理
+    `Exec=${exec}`,
     `Icon=${ICON_NAME}`,
     `StartupWMClass=${WM_CLASS}`,
     'Terminal=false',
@@ -99,6 +104,13 @@ export function localizedDesktopEntry(contents: string): string {
   return lines.join('\n')
 }
 
+/** 从已有的入口里读出 --password-store 的取值；没有或读不出来返回 null */
+export function readDesktopEntryPasswordStore(contents: string): string | null {
+  const line = contents.split('\n').find((entry) => entry.startsWith('Exec='))
+  if (!line) return null
+  return /--password-store=([^\s"']+)/.exec(line.slice('Exec='.length))?.[1] ?? null
+}
+
 /** 从已有的入口里取出 Exec 指向的可执行文件；读不出来返回 null（当成需要重写） */
 export function desktopEntryExecutable(contents: string): string | null {
   const line = contents.split('\n').find((entry) => entry.startsWith('Exec='))
@@ -120,14 +132,22 @@ function sameExecutable(written: string, running: string): boolean {
   }
 }
 
-export function linuxDesktopEntryStatus(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform | string = process.platform, home: string = homedir()): LinuxDesktopEntryStatus {
+export function linuxDesktopEntryStatus(
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform | string = process.platform,
+  home: string = homedir(),
+  passwordStore: string | null = null,
+): LinuxDesktopEntryStatus {
   const path = desktopEntryPath(env, home)
   const applicable = needsDesktopEntry(platform, env)
   const running = env.APPIMAGE
   let written: string | null = null
+  let backend: string | null = null
   if (existsSync(path)) {
     try {
-      written = desktopEntryExecutable(readFileSync(path, 'utf8'))
+      const contents = readFileSync(path, 'utf8')
+      written = desktopEntryExecutable(contents)
+      backend = readDesktopEntryPasswordStore(contents)
     } catch (error) {
       writeLog('warn', 'main', `could not read the desktop entry: ${String(error)}`)
     }
@@ -135,7 +155,8 @@ export function linuxDesktopEntryStatus(env: NodeJS.ProcessEnv = process.env, pl
   return {
     applicable,
     installed: written !== null,
-    current: Boolean(applicable && written && running && sameExecutable(written, running)),
+    // 入口还要带上当前确实需要的后端参数：缺了它从菜单打开仍回到用不了的安全存储
+    current: Boolean(applicable && written && running && sameExecutable(written, running) && (!passwordStore || backend === passwordStore)),
     path,
   }
 }
@@ -297,18 +318,18 @@ function replaceFile(path: string, contents: string): void {
 }
 
 /** 写入用户级菜单入口并安装图标；已存在时整个覆盖，所以创建和更新是同一条路径 */
-export async function installLinuxDesktopEntry(run: RunCommand = runQuietly): Promise<LinuxDesktopEntryStatus> {
+export async function installLinuxDesktopEntry(run: RunCommand = runQuietly, passwordStore: string | null = null): Promise<LinuxDesktopEntryStatus> {
   const executable = process.env.APPIMAGE
   if (!needsDesktopEntry(process.platform, process.env) || !executable) throw new Error(ErrorCode.desktopEntryUnavailable)
   const path = desktopEntryPath()
   mkdirSync(dirname(path), { recursive: true })
-  replaceFile(path, desktopEntryContents(executable))
+  replaceFile(path, desktopEntryContents(executable, passwordStore))
   installIcons()
   const dataHome = xdgDataHome(process.env, homedir())
   run('update-desktop-database', [join(dataHome, 'applications')])
   run('gtk-update-icon-cache', ['-f', '-t', join(dataHome, 'icons', 'hicolor')])
   writeLog('info', 'main', `installed the desktop entry at ${path}`)
-  return linuxDesktopEntryStatus()
+  return linuxDesktopEntryStatus(process.env, process.platform, homedir(), passwordStore)
 }
 
 /** 入口已指向当前 AppImage 但还是没有中文名的旧格式：静默补上，不弹窗；成功后只做这一次，读写失败下次启动再试 */
@@ -337,9 +358,14 @@ function refreshDesktopEntryName(path: string, run: RunCommand, env: NodeJS.Proc
  * 启动时提示一次：缺入口或入口指向旧的 AppImage 时出现；入口已是当前的只补中文名。调用方在窗口可见后再调。
  * “不再提示”按具体可执行文件记：换了一份 AppImage 就是新的情况，不再被之前的勾选压掉。
  */
-export async function promptLinuxDesktopEntry(window: BrowserWindow | null, locale: Locale, options: { env?: NodeJS.ProcessEnv; run?: RunCommand } = {}): Promise<void> {
+export async function promptLinuxDesktopEntry(
+  window: BrowserWindow | null,
+  locale: Locale,
+  options: { env?: NodeJS.ProcessEnv; run?: RunCommand; passwordStore?: string | null } = {},
+): Promise<void> {
   const env = options.env ?? process.env
-  const status = linuxDesktopEntryStatus(env)
+  const passwordStore = options.passwordStore ?? null
+  const status = linuxDesktopEntryStatus(env, process.platform, homedir(), passwordStore)
   if (!status.applicable) return
   if (status.current) {
     refreshDesktopEntryName(status.path, options.run ?? runQuietly, env)
@@ -364,7 +390,7 @@ export async function promptLinuxDesktopEntry(window: BrowserWindow | null, loca
     return
   }
   try {
-    await installLinuxDesktopEntry(options.run)
+    await installLinuxDesktopEntry(options.run, passwordStore)
   } catch (error) {
     writeLog('error', 'main', `could not install the desktop entry: ${String(error)}`)
     const failed = locale === 'zh-CN'

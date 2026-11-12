@@ -9,6 +9,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { delimiter, isAbsolute, join } from 'node:path'
 import { app, clipboard, dialog, safeStorage } from 'electron'
 import { isSecureStorageAvailable, isWsl } from './credentials'
+import { desktopEntryPasswordStore } from './secure-storage-backend'
 import { resolveLocale } from './locale'
 import { writeLog } from './logging'
 import { readPrefs } from './prefs'
@@ -29,6 +30,9 @@ function hasCommand(name: string): boolean {
 }
 
 const BUS_PROBE_TIMEOUT_MS = 1_500
+
+// 只有装了的 KWallet 版本才给出对应的 --password-store；新的优先
+const KWALLET_COMMANDS = [['kwalletd6', 'kwallet6'], ['kwalletd5', 'kwallet5'], ['kwalletd', 'kwallet']] as const
 
 /** 指定已有总线地址，查询服务名是否存在；不使用 --session，避免自动启动新总线。 */
 function probeSessionBus(address: string): Promise<boolean | null> {
@@ -68,6 +72,19 @@ async function wslSessionBus(): Promise<StorageSessionBus> {
   if (reachable) return { state: 'existing', address: reachable.address, hasSecretService: false }
   // 已有地址但不可达（或没有探测工具）不代表没有总线，保留原配置供用户排查。
   return { state: candidates.length ? 'unknown' : 'missing' }
+}
+
+/**
+ * 从应用菜单启动是否必须显式指定密钥库后端；与应用内指引共用同一套组件探测。
+ * 只读判断，不改当前进程的后端选择。
+ */
+export function launchPasswordStore(): string | null {
+  let backend = ''
+  try { backend = safeStorage.getSelectedStorageBackend() } catch { /* 取不到后端时按未知处理 */ }
+  return desktopEntryPasswordStore(backend, app.commandLine.getSwitchValue('password-store'), {
+    gnomeKeyring: hasCommand('gnome-keyring-daemon'),
+    kwallet: KWALLET_COMMANDS.find(([command]) => hasCommand(command))?.[1] ?? null,
+  })
 }
 
 async function environment(): Promise<StorageHelpEnvironment> {
