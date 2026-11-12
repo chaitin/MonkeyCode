@@ -1,7 +1,8 @@
 /**
- * [INPUT]: 依赖 ConversationBackground 的几何 hook 与背景图层、store/ui 的本地偏好。
- * [OUTPUT]: 覆盖「背景几何与键盘无关」：高度被压矮时不重算、宽变时重算、source 引用稳定、图层按冻结尺寸绘制。
- * [POS]: 对话背景的回归；键盘开合不再触发整页重渲染与整图重裁。
+ * [INPUT]: 依赖 ConversationBackground 的几何函数与背景图层、store/ui 的本地偏好。
+ * [OUTPUT]: 覆盖「背景几何与键盘/页面布局无关」：只取物理屏幕、开合键盘不重算、
+ *           旋转才更新、对话页与新对话页得到同一份几何、图层按该尺寸绘制。
+ * [POS]: 对话背景的回归；键盘开合不再让背景缩放，两页之间也不再有大小差。
  * [PROTOCOL]: 几何规则见 mobile/docs/UI-COMPOSITION.md「外观与对话背景」。
  */
 jest.mock('@react-native-async-storage/async-storage', () =>
@@ -9,11 +10,12 @@ jest.mock('@react-native-async-storage/async-storage', () =>
 );
 import React from 'react';
 import ReactTestRenderer, { act } from 'react-test-renderer';
-import { Image, StyleSheet, type LayoutChangeEvent } from 'react-native';
+import { Dimensions, Image, StyleSheet } from 'react-native';
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   ConversationBackground,
+  backgroundGeometry,
   useConversationBackground,
   type ConversationBackgroundSource,
 } from '../src/components/ConversationBackground';
@@ -24,26 +26,37 @@ import {
 } from '../src/store/ui';
 
 let sources: (ConversationBackgroundSource | undefined)[] = [];
-let layout: ((event: LayoutChangeEvent) => void) | undefined;
 
 function Probe(): React.ReactElement {
-  const { background, onLayout } = useConversationBackground();
+  const { background } = useConversationBackground();
   sources.push(background);
-  layout = onLayout;
   return <ConversationBackground source={background} />;
 }
 
-/** 布局事件的最小形状：hook 只读 nativeEvent.layout 的宽高 */
-const frame = (width: number, height: number) =>
-  ({ nativeEvent: { layout: { x: 0, y: 0, width, height } } }) as LayoutChangeEvent;
+/** 屏幕 393×850；窗口先给一个被输入法压矮的值，确保几何不取它 */
+const SCREEN = { width: 393, height: 850 };
+const WINDOW_WITH_IME = { width: 393, height: 500 };
+
+let emitChange: ((size: { screen: { width: number; height: number }; window: { width: number; height: number } }) => void) | undefined;
 
 beforeEach(async () => {
   await AsyncStorage.clear();
   resetUIForTests();
   sources = [];
-  layout = undefined;
+  emitChange = undefined;
   setChatBackground('file:///app/background.jpg');
   setChatBackgroundOpacity(0.37);
+  jest.spyOn(Dimensions, 'get').mockImplementation(name =>
+    name === 'screen' ? { ...SCREEN, scale: 1, fontScale: 1 } : { ...WINDOW_WITH_IME, scale: 1, fontScale: 1 },
+  );
+  jest.spyOn(Dimensions, 'addEventListener').mockImplementation((_event, handler) => {
+    emitChange = handler as never;
+    return { remove: () => {} } as never;
+  });
+});
+
+afterEach(() => {
+  jest.restoreAllMocks();
 });
 
 async function mount(): Promise<ReactTestRenderer.ReactTestRenderer> {
@@ -54,45 +67,53 @@ async function mount(): Promise<ReactTestRenderer.ReactTestRenderer> {
   return tree;
 }
 
-it('键盘弹出压矮可视区时不改变背景几何，也不产生新的 source', async () => {
+it('几何只取物理屏幕：输入法的窗口高度不参与', async () => {
   const tree = await mount();
-  await act(async () => layout?.(frame(393, 850)));
-  const settled = sources.at(-1)!;
-  expect(settled).toMatchObject({ width: 393, height: 850 });
-  const image = () =>
-    tree.root
-      .findAllByType(Image)
-      .find(node => node.props.testID === 'conversation-background')!;
-  const renderedBefore = image();
-
-  // 键盘弹起：宽不变、高被压到 500
-  await act(async () => layout?.(frame(393, 500)));
-  expect(sources.at(-1)).toBe(settled);
-  // source 引用不变，memo 化的背景图层不重挂、图片也不重裁
-  expect(image()).toBe(renderedBefore);
-
-  // 收起键盘长回原高度：仍不重算
-  await act(async () => layout?.(frame(393, 850)));
-  expect(sources.at(-1)).toBe(settled);
-
-  await act(async () => tree.unmount());
-});
-
-it('比上次更高或宽度变化（旋转）时重新取几何', async () => {
-  const tree = await mount();
-  await act(async () => layout?.(frame(393, 600)));
-  expect(sources.at(-1)).toMatchObject({ width: 393, height: 600 });
-  await act(async () => layout?.(frame(393, 850)));
+  // 窗口被输入法压到 500，几何仍是整屏 850
   expect(sources.at(-1)).toMatchObject({ width: 393, height: 850 });
-  // 横屏：宽变了就按当前尺寸重算，不受「只增不减」影响
-  await act(async () => layout?.(frame(850, 393)));
-  expect(sources.at(-1)).toMatchObject({ width: 850, height: 393 });
   await act(async () => tree.unmount());
 });
 
-it('背景图层按冻结尺寸绘制，父层只负责裁切', async () => {
+it('屏幕尺寸没就绪时退回窗口尺寸', () => {
+  expect(backgroundGeometry({ width: 0, height: 0 }, SCREEN)).toEqual(SCREEN);
+  expect(backgroundGeometry(undefined, SCREEN)).toEqual(SCREEN);
+  expect(backgroundGeometry(SCREEN, WINDOW_WITH_IME)).toEqual(SCREEN);
+  expect(backgroundGeometry(undefined, undefined)).toEqual({
+    width: 0,
+    height: 0,
+  });
+});
+
+it('旋转后按新的屏幕尺寸重算，同一尺寸则复用原 source', async () => {
   const tree = await mount();
-  await act(async () => layout?.(frame(393, 850)));
+  const portrait = sources.at(-1)!;
+  // 同一个尺寸再报一次：不产生新对象，memo 化的图层不重画
+  await act(async () => emitChange?.({ screen: SCREEN, window: SCREEN }));
+  expect(sources.at(-1)).toBe(portrait);
+  // 横屏：屏幕宽高互换
+  const landscape = { width: 850, height: 393 };
+  await act(async () => emitChange?.({ screen: landscape, window: landscape }));
+  expect(sources.at(-1)).toMatchObject(landscape);
+  expect(sources.at(-1)).not.toBe(portrait);
+  await act(async () => tree.unmount());
+});
+
+it('对话页与新对话页拿到同一份几何，切换页面不跳', async () => {
+  // 两个页面各自挂载一次 hook（父容器不同），几何必须完全一致
+  const first = await mount();
+  const fromChat = sources.at(-1)!;
+  await act(async () => first.unmount());
+  const second = await mount();
+  const fromNewTask = sources.at(-1)!;
+  expect(fromNewTask).toMatchObject({
+    width: fromChat.width,
+    height: fromChat.height,
+  });
+  await act(async () => second.unmount());
+});
+
+it('背景图层按屏幕尺寸绘制，父层只负责裁切', async () => {
+  const tree = await mount();
   const image = tree.root
     .findAllByType(Image)
     .find(node => node.props.testID === 'conversation-background')!;

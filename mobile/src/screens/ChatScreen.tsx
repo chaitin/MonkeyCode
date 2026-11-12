@@ -450,8 +450,7 @@ export function ChatScreen({
   );
   useEffect(() => () => disclosure.dispose(), [disclosure]);
   const [stopping, setStopping] = useScopedState(taskScope, false);
-  const { background, onLayout: onBackgroundLayout } =
-    useConversationBackground();
+  const { background } = useConversationBackground();
   const styles = useStyles(makeStyles);
   // useSafeAreaInsets 在 Provider 外会抛错（测试直接渲染本页），这里按上下文取值并退回 0
   const insets = useContext(SafeAreaInsetsContext);
@@ -1290,11 +1289,7 @@ export function ChatScreen({
         }
       : undefined;
   return (
-    <AppUIScope
-      style={styles.screen}
-      onTouchStart={Keyboard.dismiss}
-      onLayout={onBackgroundLayout}
-    >
+    <AppUIScope style={styles.screen} onTouchStart={Keyboard.dismiss}>
       <ProcessDisclosureProvider value={disclosure}>
         <ChatHeader
           machineId={machineId}

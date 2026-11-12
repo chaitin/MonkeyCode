@@ -487,16 +487,11 @@ export function NewTaskScreen({
     : directory
     ? 'directory'
     : 'none';
-  const { background, onLayout: onBackgroundLayout } =
-    useConversationBackground();
+  const { background } = useConversationBackground();
   const resumeTaskTitle = resumeTask?.title?.trim() || '未命名任务';
 
   return (
-    <AppUIScope
-      style={styles.screen}
-      onTouchStart={Keyboard.dismiss}
-      onLayout={onBackgroundLayout}
-    >
+    <AppUIScope style={styles.screen} onTouchStart={Keyboard.dismiss}>
       <View
         nativeID="new-task-blur-source"
         collapsable={false}

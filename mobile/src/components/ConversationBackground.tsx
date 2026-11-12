@@ -1,18 +1,14 @@
 /**
- * [INPUT]: 本机偏好里的对话背景图与透明度、页面实际宽高（宽 + 不被键盘压矮的完整高度）。
- * [OUTPUT]: 稳定的背景几何（首帧即可用、开合键盘时不重算）、顶栏复刻同一处裁切用的 source，以及按冻结尺寸绘制的背景图层。
- * [POS]: 对话背景的唯一几何来源；顶栏背景采样靠它复刻同一张裁切。
- * [PROTOCOL]: Android 用 adjustResize，键盘弹出只压矮可视区。背景几何必须与键盘无关：
- *             宽不变时高度只增不减，图层按冻结尺寸绘制、超出部分裁掉，不开合一次就重裁整张图。
+ * [INPUT]: 本机偏好里的对话背景图与透明度、物理屏幕尺寸。
+ * [OUTPUT]: 稳定的背景几何（首帧即可用、开合键盘不变）、顶栏复刻同一处裁切用的 source，以及按该尺寸绘制的背景图层。
+ * [POS]: 对话背景的唯一几何来源；对话页与新对话页共用同一份口径，顶栏背景采样靠它复刻同一张裁切。
+ * [PROTOCOL]: 几何只取物理屏幕（Dimensions.screen），不取页面布局、也不取 Dimensions.window：
+ *             布局高度会被输入法压矮（Android adjustResize / 原生页面逐帧让位），
+ *             而且对话页与新对话页的父容器不同，同一个开关会在两页画出不同大小的图；
+ *             window 同样随输入法变化。图层按该尺寸绘制、父层只裁切。
  */
-import React, { useCallback, useMemo, useState } from 'react';
-import {
-  Dimensions,
-  Image,
-  View,
-  StyleSheet,
-  type LayoutChangeEvent,
-} from 'react-native';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Dimensions, Image, View, StyleSheet } from 'react-native';
 import { useUI } from '../store/ui';
 
 export type ConversationBackgroundSource = {
@@ -22,35 +18,57 @@ export type ConversationBackgroundSource = {
   opacity: number;
 };
 
+type Size = { width: number; height: number };
+
 /**
- * 首帧兜底尺寸。
+ * 背景几何：优先物理屏幕，屏幕尺寸还没就绪时退回窗口尺寸。
  *
- * 这里刻意用一次性的 `Dimensions.get` 而不是 `useWindowDimensions`：
- * 后者会在键盘弹出把窗口压矮时触发重渲染，而背景几何恰恰不能被键盘影响。
- * 首帧之后一律以 `onLayout` 的冻结尺寸为准。
+ * 屏幕尺寸只在旋转、折叠、分屏这类真实变化时更新，键盘开合不影响它——
+ * 这正是「输入法弹出时背景不缩放」与「两页背景一致」的共同前提。
  */
-function initialSize(): { width: number; height: number } {
-  const { width, height } = Dimensions.get('window');
-  return width > 0 && height > 0 ? { width, height } : { width: 0, height: 0 };
+export function backgroundGeometry(
+  screen: Size | undefined,
+  window: Size | undefined,
+): Size {
+  if (screen && screen.width > 0 && screen.height > 0) {
+    return { width: screen.width, height: screen.height };
+  }
+  if (window && window.width > 0 && window.height > 0) {
+    return { width: window.width, height: window.height };
+  }
+  return { width: 0, height: 0 };
+}
+
+function currentGeometry(): Size {
+  return backgroundGeometry(
+    Dimensions.get('screen'),
+    Dimensions.get('window'),
+  );
 }
 
 export function useConversationBackground() {
   const { chatBackground, chatBackgroundOpacity } = useUI();
-  const [size, setSize] = useState(initialSize);
-  const onLayout = useCallback((event: LayoutChangeEvent) => {
-    const { width, height } = event.nativeEvent.layout;
-    if (width <= 0 || height <= 0) return;
-    setSize(previous => {
-      /*
-        键盘弹出（Android adjustResize）会把可视区压矮，收起又长回来。
-        高度跟着变的话，每次开合都要重算背景几何、重裁整张图，还会带着
-        整个对话页重渲染——真机上就是输入法一弹就卡。
-        宽不变时高度只增不减：只有真正比上次更高（首次布局、旋转）才更新，
-        其余情况返回同一个对象，React 直接跳过后续渲染。
-      */
-      if (previous.width !== width) return { width, height };
-      return height > previous.height ? { width, height } : previous;
-    });
+  const [size, setSize] = useState<Size>(currentGeometry);
+  /*
+    只跟尺寸变化事件走（旋转、折叠、分屏）。
+
+    刻意不订阅 onLayout：页面布局会被输入法压矮，而两个页面的父容器并不相同
+    （对话页是消息区，新对话页是原生页面根），按布局取几何会让同一张背景
+    在开合键盘时缩放、在两页之间大小不一致。
+  */
+  useEffect(() => {
+    const subscription = Dimensions.addEventListener(
+      'change',
+      ({ screen, window }) => {
+        const next = backgroundGeometry(screen, window);
+        setSize(previous =>
+          previous.width === next.width && previous.height === next.height
+            ? previous
+            : next,
+        );
+      },
+    );
+    return () => subscription.remove();
   }, []);
   /*
     只在背景或冻结尺寸变化时重建 source：对话页每次流式分片都会重渲染，
@@ -68,14 +86,14 @@ export function useConversationBackground() {
         : undefined,
     [chatBackground, chatBackgroundOpacity, size],
   );
-  return { background, onLayout };
+  return { background };
 }
 
 /**
  * 按冻结的几何尺寸铺背景图，父层只负责裁切。
  *
- * 用显式宽高而不是 absoluteFill：键盘弹出时父层变矮，这里只多裁掉底部，
- * 图片本身不重新缩放，也就不会每次开合键盘都重算一次整图。
+ * 用显式宽高而不是 absoluteFill：父层变矮（键盘弹出、页面裁剪）时这里只多裁掉
+ * 一部分，图片本身不重新缩放，也就不会每次开合键盘都重算一次整图。
  * 尺寸与顶栏背景采样共用同一份 source，两处裁切始终对齐。
  *
  * memo 是必要的：对话页每来一个流式分片都会重建整棵树，
