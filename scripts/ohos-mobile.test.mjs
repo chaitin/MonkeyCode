@@ -24,9 +24,9 @@ function fixture(t) {
   return root
 }
 
-test('手机构建固定 prod、日期编码并隔离签名变量', t => {
+test('手机构建固定 prod、日期编码，透传 OTA 配置并隔离签名变量', t => {
   const root = fixture(t)
-  const result = buildOhosMobile(root, { environment: { PATH: process.env.PATH, OHOS_KEY_PWD: '测试值' }, run(command, args, options) {
+  const result = buildOhosMobile(root, { environment: { PATH: process.env.PATH, OHOS_KEY_PWD: '测试值', APP_RELEASE_URL: 'https://download.example.invalid/mobile/', APP_OTA_REQUIRED: '1' }, run(command, args, options) {
     if (command === 'unzip') {
       assert.equal(args.at(-1), 'resources/rawfile/hermes_bundle.hbc')
       return Buffer.from('c61fbc03c103191f', 'hex')
@@ -35,6 +35,8 @@ test('手机构建固定 prod、日期编码并隔离签名变量', t => {
     assert.deepEqual(args, ['scripts/build.mjs', '--mode', 'prod', '--version', '26.1031.1', '--version-code', '26103101'])
     assert.equal(options.cwd, join(root, 'mobile'))
     assert.equal(options.env.OHOS_KEY_PWD, undefined)
+    assert.equal(options.env.APP_RELEASE_URL, 'https://download.example.invalid/mobile/')
+    assert.equal(options.env.APP_OTA_REQUIRED, '1')
     const dir = join(root, 'mobile/harmony/entry/build/default/outputs/default')
     mkdirSync(dir, { recursive: true })
     writeFileSync(join(dir, 'entry-default-unsigned.hap'), '')

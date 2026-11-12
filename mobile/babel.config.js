@@ -13,10 +13,11 @@
 
 const pkg = require('../apps/desktop/package.json');
 
-function inlineAppBuildEnv(types, APP_BUILD_MODE, APP_VERSION) {
+function inlineAppBuildEnv(types, APP_BUILD_MODE, APP_VERSION, APP_RELEASE_URL) {
   const values = {
     APP_BUILD_MODE,
     APP_VERSION,
+    APP_RELEASE_URL,
   };
 
   return {
@@ -63,13 +64,24 @@ module.exports = function configureBabel(api) {
     process.env.APP_VERSION && process.env.APP_VERSION.trim().length > 0
       ? process.env.APP_VERSION.trim()
       : pkg.version;
+  let APP_RELEASE_URL = (process.env.APP_RELEASE_URL || '').trim();
+  if (APP_RELEASE_URL) {
+    const url = new URL(APP_RELEASE_URL);
+    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash || /\/release(?:-(?:android|ios|harmonyos))?\.json\/?$/.test(url.pathname)) {
+      throw new Error('APP_RELEASE_URL 必须是无凭据、查询参数或片段的 HTTPS 目录地址，不要带更新文件名');
+    }
+    APP_RELEASE_URL = url.href.endsWith('/') ? url.href : `${url.href}/`;
+  }
+  if (process.env.APP_OTA_REQUIRED === '1' && !APP_RELEASE_URL) {
+    throw new Error('正式 tag 构建必须配置 APP_RELEASE_URL');
+  }
 
-  api.cache.invalidate(() => `${APP_BUILD_MODE}:${APP_VERSION}`);
+  api.cache.invalidate(() => `${APP_BUILD_MODE}:${APP_VERSION}:${APP_RELEASE_URL}`);
 
   return {
     presets: ['module:@react-native/babel-preset'],
     plugins: [
-      props => inlineAppBuildEnv(props.types, APP_BUILD_MODE, APP_VERSION),
+      props => inlineAppBuildEnv(props.types, APP_BUILD_MODE, APP_VERSION, APP_RELEASE_URL),
       // Must be last: transforms HeroUI's UI-thread animation callbacks.
       'react-native-worklets/plugin',
     ],

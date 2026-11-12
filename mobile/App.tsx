@@ -31,6 +31,7 @@ import {
 
 import { auth } from './src/auth/session';
 import { IS_PROD_BUILD } from './src/build';
+import { startAutomaticUpdates } from './src/update/service';
 import { createLogger, describeError } from './src/lib/log';
 import { haptic, setHapticsEnabled } from './src/lib/haptics';
 import {
@@ -91,6 +92,7 @@ import { TaskSidebar } from './src/components/TaskSidebar';
 import { ConversationDrawer } from './src/components/ConversationDrawer';
 import { DeviceSheet } from './src/components/DeviceSheet';
 import { ServerSheet } from './src/components/ServerSheet';
+import { AppUpdateSheet } from './src/components/AppUpdateSheet';
 import { SettingsChoicesSheet } from './src/components/SettingsChoicesSheet';
 import { ModelSheet } from './src/components/ModelSheet';
 import { WebAuthSheet } from './src/components/WebAuthSheet';
@@ -510,9 +512,16 @@ function AppShell({
   const routeRef = useRef(route);
   routeRef.current = route;
   const settingsOrigin = useRef<Route>({ name: 'tasks' });
+  const updatesOrigin = useRef<Route | null>(null);
+  const sheetOrigin = useRef<Route | null>(null);
 
   const setRoute = useCallback((next: Route) => {
     const current = routeRef.current;
+    if (next.name === 'settingsDetail' && next.page === 'updates' && !(current.name === 'settingsDetail' && current.page === 'updates')) {
+      updatesOrigin.current = current.name === 'sheet'
+        ? sheetOrigin.current ?? { name: 'tasks' }
+        : current;
+    }
     if (
       next.name === 'settings' &&
       [
@@ -536,6 +545,18 @@ function AppShell({
     routeRef.current = next;
     setRouteState(next);
   }, []);
+
+  useEffect(() => {
+    if (splash !== 'off') return;
+    return startAutomaticUpdates(info => {
+      const current = routeRef.current;
+      // 不覆盖登录授权、设备选择等已有 sheet，也不打断正在查看更新的页面。
+      if (sheetRequest() || current.name === 'sheet' || current.name === 'boot' ||
+          (current.name === 'settingsDetail' && current.page === 'updates')) return false;
+      openSheet({ kind: 'app-update', info });
+      return true;
+    }, appVersion);
+  }, [appVersion, setRoute, splash]);
 
   const openAccountManagement = useCallback(() => {
     const current = routeRef.current;
@@ -571,7 +592,6 @@ function AppShell({
   const lastSheet = useRef<ReturnType<typeof sheetRequest>>(null);
   if (sheet) lastSheet.current = sheet;
   const shownSheet = sheet ?? lastSheet.current;
-  const sheetOrigin = useRef<Route | null>(null);
   const dismissSheet = useCallback(() => {
     setRoute(sheetOrigin.current ?? { name: 'tasks' });
   }, [setRoute]);
@@ -764,11 +784,13 @@ function AppShell({
           而且退不回去，只能杀进程重来。这条路上唯一正确的行为是：
           没有登录态时，返回就是「是否退出应用」。
         */
-        if (!session) {
+        if (!session && !(route.name === 'settingsDetail' && route.page === 'updates')) {
           return exitGuard.current.handle();
         }
         const previous =
-          route.name === 'settings' ? settingsOrigin.current : backRoute(route);
+          route.name === 'settings' ? settingsOrigin.current
+          : route.name === 'settingsDetail' && route.page === 'updates' ? updatesOrigin.current ?? backRoute(route)
+          : backRoute(route);
         if (previous) {
           haptic('light');
           setRoute(previous);
@@ -1322,7 +1344,7 @@ function AppShell({
             page={r.page}
             resourceId={r.resourceId}
             machineId={currentMachineId ?? null}
-            onBack={() => setRoute(backRoute(r) ?? { name: 'settings' })}
+            onBack={() => setRoute(r.page === 'updates' ? updatesOrigin.current ?? backRoute(r) ?? { name: 'settings' } : backRoute(r) ?? { name: 'settings' })}
             onOpen={(page, resourceId) =>
               setRoute({ name: 'settingsDetail', page, resourceId })
             }
@@ -1391,6 +1413,12 @@ function AppShell({
               request.onSubmit(serverUrl);
             }}
             onClose={dismissSheet}
+          />
+        ) : shownSheet?.kind === 'app-update' ? (
+          <AppUpdateSheet
+            info={shownSheet.info}
+            onClose={dismissSheet}
+            onViewUpdates={() => setRoute({ name: 'settingsDetail', page: 'updates' })}
           />
         ) : shownSheet?.kind === 'settings-choices' ? (
           <SettingsChoicesSheet request={shownSheet} onClose={dismissSheet} />

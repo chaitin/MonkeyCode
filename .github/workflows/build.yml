@@ -65,6 +65,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+          fetch-depth: 0
+          fetch-tags: true
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -180,6 +182,8 @@ jobs:
         env:
           APP_BUILD_MODE: prod
           APP_VERSION: ${{ steps.version.outputs.version }}
+          APP_RELEASE_URL: ${{ github.ref_type == 'tag' && vars.APP_RELEASE_URL || '' }}
+          APP_OTA_REQUIRED: ${{ github.ref_type == 'tag' && '1' || '' }}
         run: |
           ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a \
             "-Pandroid.injected.signing.store.file=$ANDROID_SIGNING_STORE_FILE" \
@@ -190,6 +194,12 @@ jobs:
       - name: 归档 APK 并生成校验和
         run: node scripts/mobile-artifacts.mjs ${{ steps.signing.outputs.mode == 'release' && '--release' || '' }}
 
+      - name: 生成移动端 tag 候选信息
+        if: ${{ github.ref_type == 'tag' && steps.signing.outputs.mode == 'release' }}
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: node scripts/mobile-release-info.mjs --tag "$RELEASE_TAG"
+
       - name: 上传 Android 产物到 WebDAV
         env:
           ARTIFACTS_WEBDAV: ${{ secrets.ARTIFACTS_WEBDAV || vars.ARTIFACTS_WEBDAV }}
@@ -198,7 +208,7 @@ jobs:
           ARTIFACTS_WEBDAV_VERSION_DIR: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
         run: |
           node --input-type=module -e "import { webdavConfiguration } from './scripts/artifact-webdav.mjs'; webdavConfiguration();"
-          node scripts/artifact-webdav.mjs --os android --arch arm64
+          node scripts/artifact-webdav.mjs --os android --arch arm64 ${{ github.ref_type == 'tag' && steps.signing.outputs.mode == 'release' && '--mobile-release-info' || '' }}
 
       - name: 清理临时签名
         if: ${{ always() }}
@@ -341,6 +351,9 @@ jobs:
         env:
           MODE: ${{ steps.signing.outputs.mode }}
           PROFILE_UUID: ${{ steps.keychain.outputs.uuid }}
+          APP_BUILD_MODE: prod
+          APP_RELEASE_URL: ${{ github.ref_type == 'tag' && vars.APP_RELEASE_URL || '' }}
+          APP_OTA_REQUIRED: ${{ github.ref_type == 'tag' && '1' || '' }}
         run: |
           set -o pipefail
           args=(
@@ -387,9 +400,11 @@ jobs:
         run: |
           set -euo pipefail
           expected="$(node -p "require('./apps/desktop/package.json').version")"
+          expected_code="$(node --input-type=module -e "import { versionCodeOf } from './scripts/version-format.mjs'; console.log(versionCodeOf(process.argv[1]));" "$expected")"
           built="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$IOS_ARCHIVE/Products/Applications/MonkeyAI.app/Info.plist")"
-          if [ "$built" != "$expected" ]; then
-            echo "::error::iOS 产物版本 $built 与统一版本 $expected 不一致"
+          built_code="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$IOS_ARCHIVE/Products/Applications/MonkeyAI.app/Info.plist")"
+          if [ "$built" != "$expected" ] || [ "$built_code" != "$expected_code" ]; then
+            echo "::error::iOS 产物版本 $built ($built_code) 与统一版本 $expected ($expected_code) 不一致"
             exit 1
           fi
           echo "version=$built" >> "$GITHUB_OUTPUT"
@@ -513,6 +528,8 @@ jobs:
       - name: 构建桌面和手机 HAP 及双端 APP
         # --unsigned 是强制开关：只在判定为 unsigned时传，否则由 package-ohos 自己按凭据签名。
         env:
+          APP_RELEASE_URL: ${{ github.ref_type == 'tag' && vars.APP_RELEASE_URL || '' }}
+          APP_OTA_REQUIRED: ${{ github.ref_type == 'tag' && '1' || '' }}
           OHOS_CERT_BASE64: ${{ steps.signing.outputs.unsigned != 'true' && secrets.OHOS_CERT_BASE64 || '' }}
           OHOS_PROFILE_BASE64: ${{ steps.signing.outputs.unsigned != 'true' && secrets.OHOS_PROFILE_BASE64 || '' }}
           OHOS_KEYSTORE_BASE64: ${{ steps.signing.outputs.unsigned != 'true' && secrets.OHOS_KEYSTORE_BASE64 || '' }}

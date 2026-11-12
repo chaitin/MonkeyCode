@@ -115,6 +115,24 @@ export async function uploadArtifacts(project, target, { environment = process.e
   const version = JSON.parse(readFileSync(join(desktopDirectory(project, target), 'package.json'), 'utf8')).version
   const destination = webdavDestination(version, target, config.base, environment.ARTIFACTS_WEBDAV_PREFIX?.trim() ?? '', environment.ARTIFACTS_WEBDAV_VERSION_DIR?.trim() || version)
   const files = artifactFiles(artifactSources(project, target))
+  return uploadWebdavFiles(config, destination, files, { request, sleep, attempts, log }).then(result => ({ ...result, version }))
+}
+
+/** 独立候选目录与 APK 分开上传，JSON 最后提交。 */
+export async function uploadMobileReleaseInfo(project, { environment = process.env, ...options } = {}) {
+  const config = webdavConfiguration(environment)
+  const tag = environment.ARTIFACTS_WEBDAV_VERSION_DIR?.trim()
+  if (environment.ARTIFACTS_WEBDAV_PREFIX !== 'release' || !/^v\d+\.\d+\.\d+$/.test(tag ?? '')) throw new Error('移动端候选元数据仅允许上传到正式 tag 的 release 目录')
+  const directory = join(project, 'mobile/dist/.mobile-release-info')
+  const files = ['changelog.md', 'release-entry.json'].map(name => {
+    const path = join(directory, name)
+    if (!existsSync(path) || !statSync(path).isFile()) throw new Error('移动端候选文件缺失')
+    return { path, relative: [name] }
+  })
+  return uploadWebdavFiles(config, new URL(`release/${tag}/.mobile-release-info/`, config.base).href, files, options)
+}
+
+async function uploadWebdavFiles(config, destination, files, { request = webdavRequest, sleep = wait, attempts = 3, log = console.log } = {}) {
   const send = async (url, method, file) => {
     for (let attempt = 1; ; attempt++) {
       let status
@@ -149,12 +167,12 @@ export async function uploadArtifacts(project, target, { environment = process.e
     log(`[artifact-webdav] 上传 ${file.relative.join('/')} → ${destination}`)
     await send(url.href, 'PUT', file.path)
   }
-  return { version, destination, count: files.length }
+  return { destination, count: files.length }
 }
 
 if (isMain(import.meta.url)) {
   try {
-    const { values } = parseArgs({ args: process.argv.slice(2), options: { os: { type: 'string' }, arch: { type: 'string' }, win7: { type: 'boolean' } } })
+    const { values } = parseArgs({ args: process.argv.slice(2), options: { os: { type: 'string' }, arch: { type: 'string' }, win7: { type: 'boolean' }, 'mobile-release-info': { type: 'boolean' } } })
     if (!values.os || !values.arch) throw new Error('用法：node scripts/artifact-webdav.mjs --os <mac|win|linux|ohos|android> --arch <x64|arm64>')
     const configured = webdavConfigured()
     if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `configured=${configured}\n`)
@@ -162,6 +180,10 @@ if (isMain(import.meta.url)) {
     else {
       if (values.win7 && (values.os !== 'win' || values.arch !== 'x64')) throw new Error('Win7 WebDAV 产物只支持 Windows x64')
       const result = await uploadArtifacts(root, { os: values.os, arch: values.arch, ...(values.win7 ? { flavor: 'win7' } : {}) })
+      if (values['mobile-release-info']) {
+        if (values.os !== 'android') throw new Error('候选元数据由 Android tag 构建统一上传')
+        await uploadMobileReleaseInfo(root)
+      }
       console.log(`[artifact-webdav] 完成：${result.count} 个文件 → ${result.destination}`)
     }
   } catch (error) {

@@ -4,6 +4,8 @@
 
 手机远程控制端；开发和出包命令见 [README.md](README.md)。不运行本机 runtime、设备执行服务或 Electron。
 
+推送 tag 的三端构建行为、产物检查与人工阿里云 OSS 发布步骤见 [RELEASE.md](docs/RELEASE.md)；协议和安全约束见 [OTA.md](docs/OTA.md)，两份文档分别维护操作流程与实现契约。
+
 Android／iOS 本机崩溃日志由原生 `MonkeyCrashLogs` 管理，反馈页只列出和分享 ZIP，最多保留 10 份；不自动上传、不吞掉原错误处理。平台覆盖、隐私边界与验收见 [CRASH-LOGS.md](docs/CRASH-LOGS.md)。
 
 `BootstrapApp` 与 `App` 的窗口根 `SafeAreaProvider` 使用 `initialWindowMetrics` 初始化，首次布局通知未送达也能渲染启动页和主界面；后续变化仍由 provider 更新。独立 sheet 保持宿主自己的安全区坐标。
@@ -109,6 +111,18 @@ release:prepare 自动提交全部版本文件；不得要求先构建鸿蒙再�
 设置产品官网行右侧显示 work.baizhi.cloud。「加入交流群」从公开 https://work.baizhi.cloud/wecom-community-qr.png 异步获取图片，经现有原生二维码模块的 decodeImage 静态解析（无相机界面或权限请求），只在点击入口时 Linking.openURL 打开解析出的 HTTP(S) 或企业微信／钉钉等应用链接。成功 URL 与时间按公共来源缓存本机 48 小时；有效期内不下载或解码，过期后仅在设置页打开时重新读取；获取、解析或链接校验失败则隐藏入口，不使用过期缓存。页面退出取消请求并忽略迟到结果。
 
 设置不再提供独立「检查更新」行，点击「当前版本」进入原更新页；首页版本号不再以点击执行复制。
+
+Android 元数据请求失败时由 `UpdateDiagnostics` 生成阶段、HTTP 状态与异常类型诊断码，并通过 `MonkeyAppUpdate` 日志输出有限代码位置；不记录异常消息、地址、ETag、头部或正文，不改变系统根证书 TLS 策略。定位 `bridge`/HTTP=200 错误时不能直接归因网络；诊断功能需重编原生包。
+
+APP_RELEASE_URL 表示 HTTPS 公开目录，不带任何更新文件名；Babel 补末尾斜杠并拒绝 release.json/release-<platform>.json 文件地址。客户端只从此 base 读取自己平台的 release-android.json 或 release-ios.json，一份快照包含全部日志与安装元数据。APK 继续追加白名单路径，不使用不兼容的 RN 相对 URL 解析。测试覆盖 Node 和 RN 的真实实现。
+
+自动更新提示同一版本每 12 小时最多一次，本机记录跨重启保留；通过 store/sheets 的 app-update 请求与 AppUpdateSheet 复用统一原生 sheet，不使用 Alert。已有弹层或更新页时不抢占、不消耗提示额度；稍后／关闭回原页面，查看更新进入更新页并保留原页面返回目标，不自动下载安装。
+
+公开快照仅含 platform/updatedAt/latest/versions，无 recentVersions 或详情 platforms。发布器按 WebDAV 完整状态中的 platforms 筛选本平台发布，再数值降序取五版；不单列其他平台、未发布或撤回版本。latest 为最高版 {version,versionCode}，无记录则 latest=null、versions={}。客户端只读本平台快照，不请求 WebDAV 或独立版本 JSON，不以 publishedAt 推断状态。完整原始历史、平台状态与勘误在 WebDAV 单份 .mobile-release-state/<scope>.json，CI tag 候选不改；OSS 仅 APK、三快照与私有锁，旧 versions/*.json 不再读写。此次后台迁移无需重打 APK，旧六版快照解析兼容保留。
+
+各平台跳版 changelog 均由发布器合并：当前平台上次发布版之后至本次发布版的原始日志，按版本升序串接到本次详情；首次发布汇总此前归档。先按完整历史划定区间再截取五版，原归档不改，重复生成不叠加。未在本平台发布的版本只贡献条目，不单独出现在 versions；没有后续发布的日志暂不公开。客户端直接消费合并后的 items，无需重打 APK。
+
+更新实现见 [OTA.md](docs/OTA.md)：构建时通过 Babel 内联 APP_RELEASE_URL，Babel/Metro/Android bundle 缓存包含 URL；Android/iOS/鸿蒙手机构建仅 tag 注入 APP_RELEASE_URL 和 APP_OTA_REQUIRED，PR/main 为空。鸿蒙仅内嵌并校验配置，本期仍无安装更新能力。`src/update/` 独立于账号管理检查和发布状态校验；`AppUpdateSection` 复用原更新页展示日志、历史和下载进度。无手机变更允许空日志文件及 changelog.items=[]，仅影响文案，不影响按平台 latest/已安装版本判断更新。Android `MonkeyAppUpdate` 使用仅系统根 TLS、私有窄路径 FileProvider、APK 大小/SHA256/身份/ABI 校验和系统确认安装，不复用业务证书豁免或聊天上传模块。签名兼容校验当前由 `VERIFY_SIGNATURE_COMPATIBILITY=false` 临时关闭（部分 ROM 读不到归档包 signers），恢复前不承诺拦截不同证书覆盖安装。latest.android/ios 均提供 YYMMDDNN 整数 versionCode；iOS 通过 MonkeyDeviceInfo 读取实际 CFBundleVersion，缺失或无效时停止推荐，不从营销版本推测，此原生变更需重编安装包。iOS 只有历史索引已标注 ios 的版本才能通知并跳转官方 App Store。临时调试签名包不能作为正式 OTA 候选。
 
 iOS 静态二维码使用 Core Image 软件解码，不依赖 Vision 的设备推理计划（模拟器会失败）；相机扫码仍沿用 Vision。原生无识别结果时桥接可能给 null 或 undefined，JS 均按无结果处理。问题反馈页直接放 HeroUI 文字输入，不再套分组卡片。
 

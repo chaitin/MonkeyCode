@@ -4,6 +4,8 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 仅官网/企业分发的用户确认 APK 更新；Play 渠道需移除此能力。 -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!--
       引用 networkSecurityConfig 之后 usesCleartextTraffic 不再生效，
@@ -20,6 +22,13 @@
       android:usesCleartextTraffic="${usesCleartextTraffic}"
       android:networkSecurityConfig="@xml/network_security_config"
       android:supportsRtl="true">
+      <provider
+        android:name="androidx.core.content.FileProvider"
+        android:authorities="${applicationId}.appupdates"
+        android:exported="false"
+        android:grantUriPermissions="true">
+        <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/app_update_paths" />
+      </provider>
       <provider
         android:name="androidx.core.content.FileProvider"
         android:authorities="${applicationId}.crashlogs"

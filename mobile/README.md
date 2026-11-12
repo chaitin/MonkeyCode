@@ -9,6 +9,8 @@ React Native 0.84.1 + RNOH 0.84.4，覆盖 Android、iOS 和 HarmonyOS。
 
 同仓 PR 和 main 推送会由 `.github/workflows/build.yml` 自动构建 Android ARM64 APK 与鸿蒙双端未签名包，上传 WebDAV 的 `builds/pr-<number>|main/<版本>/` 目录，tag 发行落到 `release/<tag>/`。Android 使用每次新建的临时调试签名，不保证能覆盖已有安装；鸿蒙需另行签名。runner 与 WebDAV 配置见 [构建文档](../docs/BUILDING.md#prmain-自动测试包)。
 
+正式发版按 [移动端发版操作手册](docs/RELEASE.md) 执行：说明推送 tag 后 Android/iOS/鸿蒙的构建与产物、WebDAV 候选检查，以及人工同步阿里云 OSS、按平台开放更新和撤回的完整步骤。协议与安全约束见 [OTA.md](docs/OTA.md)。
+
 从仓库根目录运行。手机端独立管理依赖和锁文件，不加入根 pnpm workspace：
 
 ```sh

@@ -13,6 +13,9 @@ dist-win7/
 .eslintcache
 coverage/
 
+# 本地 OSS mock 数据与安装包
+/mock-oss/
+
 # 运行时与日志
 *.log
 logs/

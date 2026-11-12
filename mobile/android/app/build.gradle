@@ -54,6 +54,16 @@ react {
     autolinkLibrariesWithApp()
 }
 
+// Gradle 自身也需感知构建配置变化，才能重新执行 JS bundle 任务。
+tasks.configureEach { task ->
+    if (task.name.startsWith("createBundle") && task.name.endsWith("JsAndAssets")) {
+        task.inputs.property("appReleaseUrl", System.getenv("APP_RELEASE_URL") ?: "")
+        task.inputs.property("appBuildMode", System.getenv("APP_BUILD_MODE") ?: "")
+        task.inputs.property("appVersion", System.getenv("APP_VERSION") ?: "")
+        task.inputs.property("appOtaRequired", System.getenv("APP_OTA_REQUIRED") ?: "")
+    }
+}
+
 /**
  * Set this to true to Run Proguard on Release builds to minify the Java bytecode.
  */

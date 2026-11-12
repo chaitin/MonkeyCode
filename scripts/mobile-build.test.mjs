@@ -132,6 +132,9 @@ test('工作流仅 PR/main/tag、自托管构建，fork 不执行，签名凭据
   const build = android.steps.find(step => step.run?.includes('assembleRelease'))
   assert.equal(build.env.APP_BUILD_MODE, 'prod')
   assert.equal(build.env.APP_VERSION, '${{ steps.version.outputs.version }}')
+  assert.equal(build.env.APP_RELEASE_URL, "${{ github.ref_type == 'tag' && vars.APP_RELEASE_URL || '' }}")
+  assert.equal(build.env.APP_OTA_REQUIRED, "${{ github.ref_type == 'tag' && '1' || '' }}")
+  assert.equal(workflow.env.APP_RELEASE_URL, undefined)
   assert.match(build.run, /assembleRelease.*arm64-v8a/)
   assert.match(build.run, /android.injected.signing.store.file/)
 
@@ -205,10 +208,16 @@ test('工作流仅 PR/main/tag、自托管构建，fork 不执行，签名凭据
   assert.match(signing.run, /IOS_CERT_P12_BASE64/)
   assert.match(signing.run, /::warning::/)
   const archive = ios.steps.find(step => step.name === '构建 Release archive')
+  assert.equal(archive.env.APP_RELEASE_URL, "${{ github.ref_type == 'tag' && vars.APP_RELEASE_URL || '' }}")
+  assert.equal(archive.env.APP_OTA_REQUIRED, "${{ github.ref_type == 'tag' && '1' || '' }}")
   assert.match(archive.run, /generic\/platform=iOS/)
   assert.match(archive.run, /CODE_SIGNING_ALLOWED=NO/)
   assert.equal(ios.steps.find(step => step.name === '导出 IPA').if, "${{ steps.signing.outputs.mode == 'signed' }}")
   const stage = ios.steps.find(step => step.name === '归档 iOS 产物并生成校验和')
+  const verifyIos = ios.steps.find(step => step.name === '校验包内版本')
+  assert.match(verifyIos.run, /CFBundleVersion/)
+  assert.match(verifyIos.run, /versionCodeOf/)
+  assert.match(verifyIos.run, /"\$built_code" != "\$expected_code"/)
   assert.match(stage.run, /mobile-artifacts\.mjs --ios/)
   assert.match(stage.run, /ditto -c -k/)
   assert.equal(ios.steps.find(step => step.name === '清理签名材料').if, '${{ always() }}')
@@ -216,12 +225,20 @@ test('工作流仅 PR/main/tag、自托管构建，fork 不执行，签名凭据
   assert.match(ohos.container.image, /ohos-hap-builder/)
   // --unsigned 只在判定为未签名时传，否则由 package-ohos 自己按凭据签名。
   const ohosBuild = ohos.steps.find(step => step.name === '构建桌面和手机 HAP 及双端 APP')
+  assert.equal(ohosBuild.env.APP_RELEASE_URL, "${{ github.ref_type == 'tag' && vars.APP_RELEASE_URL || '' }}")
+  assert.equal(ohosBuild.env.APP_OTA_REQUIRED, "${{ github.ref_type == 'tag' && '1' || '' }}")
+  const releaseWorkflow = load(readFileSync(new URL('../.github/workflows/desktop.yml', import.meta.url), 'utf8'))
+  const releaseOhos = releaseWorkflow.jobs.ohos
+  assert.equal(releaseOhos.if, '${{ false }}', '同步配置不能意外启用备用鸿蒙发行 job')
+  const releaseOhosBuild = releaseOhos.steps.find(step => step.name === 'Package HAP and APP')
+  assert.equal(releaseOhosBuild.env.APP_RELEASE_URL, ohosBuild.env.APP_RELEASE_URL)
+  assert.equal(releaseOhosBuild.env.APP_OTA_REQUIRED, ohosBuild.env.APP_OTA_REQUIRED)
   assert.match(ohosBuild.run, /package-ohos\.mjs --skip-gate \$\{\{ steps\.signing\.outputs\.unsigned == 'true' && '--unsigned' \|\| '' \}\}/)
   // 鸿蒙凭据只在 tag 构建读取：PR/main 的判定步骤把 unsigned 写死。
   const ohosSigning = ohos.steps.find(step => step.id === 'signing')
   assert.match(ohosSigning.run, /github\.ref_type.*!= "tag"/)
   for (const value of Object.values(ohosSigning.env)) assert.match(value, /github\.ref_type == 'tag'/)
-  for (const value of Object.values(ohosBuild.env)) assert.match(value, /steps\.signing\.outputs\.unsigned != 'true'/)
+  for (const [key, value] of Object.entries(ohosBuild.env)) if (key.startsWith('OHOS_')) assert.match(value, /steps\.signing\.outputs\.unsigned != 'true'/)
 
   // iOS 同理：非 tag 直接判未签名，不读 secret。
   const iosSigning = workflow.jobs.ios.steps.find(step => step.id === 'signing')

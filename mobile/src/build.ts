@@ -30,3 +30,6 @@ export const APP_VERSION: string =
   process.env.APP_VERSION && process.env.APP_VERSION.trim().length > 0
     ? process.env.APP_VERSION.trim()
     : '0.0.0-dev';
+
+/** 公开更新目录（不含 release.json）；Babel 补末尾斜杠，空值表示未启用 OTA。 */
+export const APP_RELEASE_URL: string = process.env.APP_RELEASE_URL || '';

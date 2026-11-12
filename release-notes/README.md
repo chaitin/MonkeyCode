@@ -1,6 +1,6 @@
 # 版本更新日志
 
-每次发版用 `pnpm release:prepare`：第一次运行算出下一个版本并生成 `release-notes/<版本>.md` 的模板，填好面向用户的新增、改进和修复（删掉用不到的小节）后再运行一次。脚本先运行 Web 测试和完整 Win7 前端构建，包含类型检查、打包与 CSS 兼容转换；通过后才提交版本号和日志并打 tag。任一步失败都保留当前版本和日志，不创建发布提交或 tag。运行前须安装工作区依赖。
+每次发版用 `pnpm release:prepare`：第一次运行算出下一个版本，同时生成桌面 `release-notes/<版本>.md` 和移动端 `release-notes/mobile/<版本>.md` 的模板。分别按用户可见的变化整理（删掉用不到的小节）；桌面日志仍需非空，**没有手机端变化时可清空手机日志并保留文件**，生成空 `changelog.items` 数组，不必编写维护说明。未填写模板、空条目及不支持的手机文档结构仍会拦截发版。确认后再运行一次，脚本先执行 Web 测试和完整 Win7 前端构建，包含类型检查、打包与 CSS 兼容转换；通过后才提交统一版本号和两份日志并打 tag。任一步失败都保留当前版本和日志，不创建发布提交或 tag。运行前须安装工作区依赖。
 
 手工发版也须先通过 `pnpm --filter @monkeyai/web test` 与 `pnpm --filter @monkeyai/web build:win7`，再运行 `pnpm version:date`，新建与 `apps/desktop/package.json` 版本一致的日志文件并提交。
 
@@ -14,3 +14,5 @@
 特殊流程可用 `MONKEYAI_RELEASE_NOTES=/path/to/notes.md` 覆盖本次版本的日志，历史版本仍读取各自存档。
 
 保留旧版本对应的日志；每次发版使用新的版本号和独立的日志文件。
+
+手机 CI 从 tag 内 `mobile/<版本>.md` 转换 JSON 条目，不读取桌面正文；桌面更新索引不递归扫描子目录。WebDAV 候选与 OSS 人工发布、平台审核状态和日志编辑说明见 [移动端 OTA](../mobile/docs/OTA.md)。

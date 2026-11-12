@@ -1,0 +1,211 @@
+/** 更新检查独立于账号/业务服务器；网络结果必须通过 protocol 的运行时校验。 */
+import { useSyncExternalStore } from 'react';
+import { AppState, DeviceEventEmitter, Linking, NativeModules, Platform } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { APP_RELEASE_URL, APP_VERSION } from '../build';
+import { uuidV4 } from '../lib/id';
+import { readIOSAppVersionCode } from '../lib/ios-device-info';
+import {
+  decodeRelease, releaseFileUrl, selectArtifact, versionCode,
+  type ApkArtifact, type VersionInfo, type UpdatePlatform,
+} from './protocol';
+
+interface AndroidUpdater {
+  version: string;
+  versionCode: number;
+  sdkVersion: number;
+  abis: string[];
+  fetchMetadata(url: string, etag: string): Promise<{ status: number; body: string; etag: string }>;
+  download(options: { requestId: string; url: string; size: number; sha256: string; version: string; versionCode: number }): Promise<string>;
+  cancelDownload(requestId: string): void;
+  canInstall(): Promise<boolean>;
+  installDownloaded(id: string): Promise<'permission' | 'installer'>;
+}
+const native: AndroidUpdater | undefined = NativeModules.MonkeyAppUpdate;
+const platform: UpdatePlatform | null = Platform.OS === 'android' ? 'android' : Platform.OS === 'ios' ? 'ios' : null;
+const CHECK_INTERVAL = 6 * 60 * 60 * 1000;
+const PROMPT_INTERVAL = 12 * 60 * 60 * 1000;
+const STORAGE_KEY = 'mobile-ota-v1';
+
+export interface UpdateState {
+  enabled: boolean;
+  checking: boolean;
+  available: VersionInfo | null;
+  upgradeNotes: VersionInfo[];
+  artifact: ApkArtifact | null;
+  downloading: boolean;
+  progress: number;
+  downloadedId: string | null;
+  permissionPending: boolean;
+  error: string | null;
+  notice: string | null;
+  lastCheckedAt: number;
+}
+let state: UpdateState = { enabled: Boolean(APP_RELEASE_URL && platform), checking: false, available: null, upgradeNotes: [], artifact: null, downloading: false, progress: 0, downloadedId: null, permissionPending: false, error: null, notice: null, lastCheckedAt: 0 };
+const listeners = new Set<() => void>();
+const cache = new Map<string, { etag: string; body: string }>();
+let inFlight: Promise<VersionInfo | null> | null = null;
+let activeDownload: string | null = null;
+let lastPrompt: Record<string, number> = {};
+let loaded = false;
+let installedVersion = APP_VERSION;
+let updateOperation: Promise<void> | null = null;
+function set(patch: Partial<UpdateState>) { state = { ...state, ...patch }; listeners.forEach(listener => listener()); }
+export function useAppUpdate(): UpdateState {
+  return useSyncExternalStore(callback => { listeners.add(callback); return () => { listeners.delete(callback); }; }, () => state);
+}
+async function load() {
+  if (loaded) return;
+  loaded = true;
+  try {
+    const raw: unknown = JSON.parse((await AsyncStorage.getItem(STORAGE_KEY)) || '{}');
+    if (raw && typeof raw === 'object' && 'lastCheckedAt' in raw && typeof raw.lastCheckedAt === 'number' && raw.lastCheckedAt <= Date.now()) set({ lastCheckedAt: raw.lastCheckedAt });
+    if (raw && typeof raw === 'object' && 'lastPrompt' in raw && raw.lastPrompt && typeof raw.lastPrompt === 'object') {
+      for (const [version, at] of Object.entries(raw.lastPrompt)) if (typeof at === 'number' && Number.isFinite(at)) lastPrompt[version] = at;
+    }
+  } catch { /* 缓存损坏不阻塞启动。 */ }
+}
+async function persist() { await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify({ lastCheckedAt: state.lastCheckedAt, lastPrompt })).catch(() => undefined); }
+
+async function json(url: string): Promise<unknown> {
+  const cached = cache.get(url);
+  let result: { status: number; body: string; etag: string };
+  if (Platform.OS === 'android') {
+    if (!native) throw new Error('此安装包缺少更新模块，请重新安装正式版本');
+    result = await native.fetchMetadata(url, cached?.etag || '');
+  } else {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    try {
+      const response = await fetch(url, { signal: controller.signal, headers: { 'Cache-Control': 'no-cache', ...(cached?.etag ? { 'If-None-Match': cached.etag } : {}) } });
+      if (response.url && response.url !== url) throw new Error('更新服务不允许重定向');
+      result = { status: response.status, etag: response.headers.get('etag') || '', body: response.status === 304 ? '' : await response.text() };
+    } finally { clearTimeout(timer); }
+  }
+  if (result.status === 304 && cached) return JSON.parse(cached.body);
+  if (result.status !== 200 || result.body.length > 4 * 1024 * 1024) throw new Error('更新服务暂时不可用，请重试');
+  const value: unknown = JSON.parse(result.body);
+  if (cache.size > 40) cache.clear();
+  cache.set(url, { etag: result.etag, body: result.body });
+  return value;
+}
+async function release() {
+  if (!platform) throw new Error('当前平台不支持应用内更新');
+  return decodeRelease(await json(releaseFileUrl(APP_RELEASE_URL, `release-${platform}.json`)), platform);
+}
+
+async function check(): Promise<VersionInfo | null> {
+  const index = await release();
+  const latest = index.latest;
+  const current = Platform.OS === 'android' && native ? native.versionCode : Platform.OS === 'ios' ? readIOSAppVersionCode() : versionCode(installedVersion);
+  if (current === null) throw new Error('无法读取 iOS 包内 CFBundleVersion，请重新安装正式版本');
+  if (!latest || latest.versionCode <= current) {
+    set({ available: null, upgradeNotes: [], artifact: null, notice: '当前已是最新可用版本', downloadedId: null, permissionPending: false });
+    return null;
+  }
+  const info = index.versions[latest.version];
+  const artifact = Platform.OS === 'android' && native ? selectArtifact(info, native.abis, native.sdkVersion) : null;
+  if (Platform.OS === 'android' && (!artifact || info.android?.versionCode !== latest.versionCode)) {
+    set({ available: null, upgradeNotes: [], artifact: null, downloadedId: null, notice: '有新版本，但当前系统或设备架构暂不支持', permissionPending: false });
+    return null;
+  }
+  if (Platform.OS === 'ios' && !info.ios) throw new Error('此版本尚未提供 App Store 下载信息');
+  const upgradeNotes = [info];
+  for (const version of Object.keys(index.versions).sort((a, b) => versionCode(b) - versionCode(a)).slice(0, 5)) {
+    const code = versionCode(version);
+    if (code > current && code < latest.versionCode) upgradeNotes.push(index.versions[version]);
+  }
+  const sameVersion = state.available?.version === info.version;
+  set({ available: info, upgradeNotes, artifact, notice: null, ...(sameVersion ? {} : { downloadedId: null, permissionPending: false }) });
+  return info;
+}
+
+export async function checkForUpdates(manual = false, force = false): Promise<VersionInfo | null> {
+  await load();
+  if (!state.enabled) return null;
+  if (inFlight) return inFlight;
+  if (!force && Date.now() - state.lastCheckedAt < (manual ? 30000 : CHECK_INTERVAL)) {
+    if (manual) set({ notice: '最近已检查过，请稍后再试' });
+    return state.available;
+  }
+  set({ checking: true, error: null, notice: null });
+  inFlight = check().then(async info => {
+    set({ lastCheckedAt: Date.now() });
+    await persist();
+    return info;
+  }).catch(error => {
+    set({ error: error instanceof Error ? error.message : '检查更新失败，请重试' });
+    if (manual) throw error;
+    return null;
+  }).finally(() => { set({ checking: false }); inFlight = null; });
+  return inFlight;
+}
+
+export async function installDownloadedUpdate(): Promise<void> {
+  if (!native || !state.downloadedId) return;
+  // 安装动作前重新核验发布状态，避免使用已经撤回的缓存。
+  const version = state.available?.version;
+  const info = await check();
+  if (!info || info.version !== version || !state.downloadedId) throw new Error('目标版本已变化，请重新检查更新');
+  const result = await native.installDownloaded(state.downloadedId);
+  set({ permissionPending: result === 'permission', notice: result === 'permission' ? '请允许此应用安装更新；返回应用后继续' : '已打开系统安装器，请在系统界面确认安装' });
+}
+
+export function beginUpdate(): Promise<void> {
+  if (updateOperation) return updateOperation;
+  updateOperation = performUpdate().finally(() => { updateOperation = null; });
+  return updateOperation;
+}
+async function performUpdate(): Promise<void> {
+  if (state.downloading) return;
+  set({ error: null, notice: null });
+  const previousVersion = state.available?.version;
+  const info = await check();
+  if (!info || (previousVersion && info.version !== previousVersion)) throw new Error('目标版本已变化，请查看最新更新信息后重试');
+  if (Platform.OS === 'ios' && info.ios) { await Linking.openURL(info.ios.appStoreUrl); return; }
+  const artifact = state.artifact;
+  if (!native || !artifact || !info.android) throw new Error('当前平台不支持下载此更新');
+  if (state.downloadedId) { await installDownloadedUpdate(); return; }
+  const requestId = uuidV4();
+  activeDownload = requestId;
+  set({ downloading: true, progress: 0 });
+  const progress = DeviceEventEmitter.addListener('MonkeyAppUpdateProgress', (event: { requestId: string; received: number; total: number }) => {
+    if (event.requestId === requestId && Number.isFinite(event.received) && event.total > 0) set({ progress: Math.min(1, event.received / event.total) });
+  });
+  try {
+    const id = await native.download({ requestId, url: releaseFileUrl(APP_RELEASE_URL, artifact.path), size: artifact.size, sha256: artifact.sha256, version: info.version, versionCode: info.android.versionCode });
+    set({ downloadedId: id, progress: 1 });
+    await installDownloadedUpdate();
+  } catch (error) {
+    set({ error: error instanceof Error ? error.message : '更新下载或安装失败，请重试' });
+    throw error;
+  } finally { progress.remove(); activeDownload = null; set({ downloading: false }); }
+}
+export function cancelUpdateDownload() { if (activeDownload && native) native.cancelDownload(activeDownload); }
+
+export async function loadVersionHistory(): Promise<VersionInfo[]> {
+  if (!platform || !state.enabled) return [];
+  const index = await release();
+  return Object.values(index.versions).sort((a, b) => versionCode(b.version) - versionCode(a.version)).slice(0, 5);
+}
+
+/** AppShell 首屏就绪后注册；自动失败静默，手动页保留可见错误。 */
+export function startAutomaticUpdates(onPrompt: (info: VersionInfo) => boolean | void, actualVersion?: string): () => void {
+  installedVersion = actualVersion || APP_VERSION;
+  let disposed = false;
+  const run = async (force = false) => {
+    if (state.permissionPending && native && await native.canInstall()) {
+      await installDownloadedUpdate().catch(error => set({ error: error instanceof Error ? error.message : '无法打开安装器' }));
+      return;
+    }
+    const info = await checkForUpdates(false, force);
+    if (disposed || AppState.currentState !== 'active' || !info || state.downloading || Date.now() - (lastPrompt[info.version] || 0) < PROMPT_INTERVAL) return;
+    // 展示交给应用的统一 sheet；其他弹层占用时返回 false，不消耗提示额度。
+    if (onPrompt(info) === false) return;
+    lastPrompt[info.version] = Date.now();
+    await persist();
+  };
+  run(true).catch(() => undefined);
+  const subscription = AppState.addEventListener('change', value => { if (value === 'active') run().catch(() => undefined); });
+  return () => { disposed = true; subscription.remove(); };
+}
