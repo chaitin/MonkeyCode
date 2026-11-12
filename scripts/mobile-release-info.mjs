@@ -84,12 +84,17 @@ export function stageMobileReleaseInfo(project, tag, { environment = process.env
   const sourceFile = `release-notes/mobile/${version}.md`
   let markdown
   try { markdown = run('git', ['-C', project, 'show', `${tag}:${sourceFile}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }) } catch { throw new Error(`tag 中缺少移动端日志：${sourceFile}`) }
+  /*
+    tag 提交时间即首次可用时间：由 tag 决定，重跑 CI 不变，也不需要人工维护发布时刻。
+    各平台真正标注发布/撤回只体现在 OSS 的 release-<platform>.json 里。
+  */
+  const publishedAt = new Date(git(['log', '-1', '--format=%cI', tag])).toISOString()
   const apk = join(project, `mobile/dist/updates/android/arm64/MonkeyAI-${version}-android-arm64.apk`)
   const android = inspect(apk, { environment })
   if (android.version !== version || android.versionCode !== versionCodeOf(version) || android.applicationId !== 'com.chaitin.monkeyai' || !android.abis.includes('arm64-v8a')) throw new Error('APK 与 tag 的版本、包名或架构不一致')
   const bytes = readFileSync(apk)
   const entry = {
-    version, tag, commit, previousTag: fromTag,
+    version, tag, commit, previousTag: fromTag, publishedAt,
     changelog: { items: changelogItems(markdown), sourceFile, path: '.mobile-release-info/changelog.md', sha256: sha256(markdown) },
     android: { applicationId: android.applicationId, versionCode: android.versionCode, minSdk: android.minSdk, certificateSha256: android.certificateSha256,
       artifacts: [{ abi: 'arm64-v8a', path: `android/arm64/${basename(apk)}`, size: bytes.length, sha256: sha256(bytes) }] },

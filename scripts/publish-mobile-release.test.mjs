@@ -15,42 +15,65 @@ function fixture(t) {
   t.after(() => rmSync(directory, { recursive: true, force: true }))
   const objects = new Map()
   const writes = []
-  const privateObjects = new Set()
-  let webdavState = null
-  let sourceWrites = 0
-  const source = {
-    async load() { return webdavState ? { state: structuredClone(webdavState), etag: `"${sha256(Buffer.from(JSON.stringify(webdavState)))}"` } : null },
-    async save(state, etag) {
-      assert.equal(etag, webdavState ? `"${sha256(Buffer.from(JSON.stringify(webdavState)))}"` : null)
-      sourceWrites++
-      webdavState = structuredClone(state)
-    },
-  }
+  // WebDAV 侧只模拟 tag 目录与候选文件，没有独立发布状态。
+  const candidates = new Map()
+  const published = new Map()
   let locks = 0
   const store = {
-    async get(path) { assert.ok(!path.startsWith('versions/'), '不得从 OSS 读取旧版本归档'); const bytes = objects.get(path); return bytes ? { bytes: Buffer.from(bytes), etag: '"' + sha256(bytes) + '"' } : null },
-    async list() { throw new Error('发布器不得再列举 OSS 版本归档') },
-    async put(path, input, options = {}) { assert.ok(!path.startsWith('versions/'), '不得向 OSS 写独立版本 JSON'); writes.push(path); if (options.private) privateObjects.add(path); else privateObjects.delete(path); objects.set(path, Buffer.isBuffer(input) ? input : readFileSync(input)) },
+    async get(path) {
+      assert.ok(!path.startsWith('versions/'), '不得读写 OSS 独立版本归档')
+      const bytes = objects.get(path)
+      return bytes ? { bytes: Buffer.from(bytes), etag: '"' + sha256(bytes) + '"' } : null
+    },
+    async list() { throw new Error('发布器不得列举 OSS 对象') },
+    async put(path, input, options = {}) {
+      assert.ok(!path.startsWith('versions/'), '不得向 OSS 写独立版本 JSON')
+      writes.push(path)
+      objects.set(path, Buffer.isBuffer(input) ? input : readFileSync(input))
+    },
     async lock(action) { locks++; return action() },
   }
   const apk = Buffer.from('已正式签名的测试 APK 占位（本测试不伪造真实签名验证）')
   const file = join(directory, 'fixture.apk')
   writeFileSync(file, apk)
+  // setNotes 可在 prepare 之前调用：覆盖优先于默认文案。
+  const notesOverride = new Map()
   const candidate = version => ({
     version, tag: `v${version}`, commit: 'a'.repeat(40),
-    changelog: { items: ['手机变化。'] },
+    publishedAt: '2026-11-11T08:00:00Z',
+    changelog: { items: notesOverride.get(version) ?? [`${version} 的 CI 日志。`] },
     android: { applicationId: 'com.chaitin.monkeyai', versionCode: versionCodeOf(version), minSdk: 24, certificateSha256: 'b'.repeat(64), artifacts: [{ abi: 'arm64-v8a', path: `apk/MonkeyAI-${version}-android-arm64.apk`, size: apk.length, sha256: sha256(apk) }] },
     ios: { bundleId: 'com.chaitin.monkeyai', appStoreUrl: 'https://apps.apple.com/cn/app/id123456' },
   })
   const dependencies = {
-    store, source, environment: { OTA_PUBLIC_BASE_URL: 'https://download.example.invalid/mobile/' }, log() {}, now: () => '2026-11-11T08:00:00Z',
-    async prepare(tag) { const info = candidate(tag.slice(1)); return { info, previousTag: 'v26.1110.1', files: [{ file, artifact: info.android.artifacts[0] }], cleanup() {} } },
-    async publicRead(url) { const path = new URL(url).pathname.replace('/mobile/', ''); if (privateObjects.has(path)) throw new Error('不允许匿名读取私有归档'); const bytes = objects.get(path); if (!bytes) throw new Error('公开文件不存在'); return { bytes, size: bytes.length, sha256: sha256(bytes) } },
+    store, environment: { OTA_PUBLIC_BASE_URL: 'https://download.example.invalid/mobile/' }, log() {}, now: () => '2026-11-11T08:00:00Z',
+    // 真实流程里 CI 先上传候选，sync 才读得到；这里由 prepare 同步落盘。
+    async prepare(tag) {
+      const info = candidate(tag.slice(1))
+      candidates.set(tag, structuredClone(info))
+      return { info, previousTag: 'v26.1110.1', files: [{ file, artifact: info.android.artifacts[0] }], cleanup() {} }
+    },
+    async publicRead(url) { const path = new URL(url).pathname.replace('/mobile/', ''); const bytes = objects.get(path); if (!bytes) throw new Error('公开文件不存在'); return { bytes, size: bytes.length, sha256: sha256(bytes) } },
+    async listTags() { return [...candidates.keys()].map(tag => ({ tag, lastModified: '2026-11-11T08:00:00Z' })) },
+    async readCandidate(tag) { return candidates.has(tag) ? structuredClone(candidates.get(tag)) : null },
+    // 每个 tag 一份发布标记，替代中心状态文件。
+    async readPublished(tag) { return [...(published.get(tag) ?? [])] },
+    async writePublished(tag, platforms) { published.set(tag, [...platforms]) },
   }
+  const seedCandidate = info => candidates.set(info.tag, structuredClone(info))
+  const setNotes = (version, items) => { notesOverride.set(version, [...items]); const c = candidates.get(`v${version}`); if (c) c.changelog = { ...c.changelog, items } }
+  const dropCandidate = tag => candidates.delete(tag)
   const run = (command, options) => publishMobileRelease(command, options, dependencies)
-  const json = path => path.startsWith('versions/') ? structuredClone(webdavState.versions[path.slice(9, -5)]) : JSON.parse(objects.get(path).toString())
-  const seed = info => { webdavState ??= { updatedAt: '2026-11-11T08:00:00Z', versions: {} }; webdavState.versions[info.version] = structuredClone(info) }
-  return { run, objects, writes, privateObjects, json, seed, state: () => structuredClone(webdavState), sourceWrites: () => sourceWrites, release: (platform = 'android') => json(`release-${platform}.json`), dependencies, candidate, file, directory, locks: () => locks }
+  const json = path => JSON.parse(objects.get(path).toString())
+  return {
+    run, objects, writes, json, candidate, file, directory, dependencies,
+    seedCandidate, setNotes, dropCandidate,
+    release: (platform = 'android') => JSON.parse(objects.get(`release-${platform}.json`).toString()),
+    locks: () => locks,
+    candidateOf: tag => structuredClone(candidates.get(tag)),
+    publishedOf: tag => [...(published.get(tag) ?? [])],
+    seedPublished: (tag, platforms) => published.set(tag, [...platforms]),
+  }
 }
 
 test('同步不默认发布；索引最后提交，Android 和 iOS 发布状态独立推进', async t => {
@@ -58,10 +81,8 @@ test('同步不默认发布；索引最后提交，Android 和 iOS 发布状态�
   await f.run('sync', { tag: 'v26.1111.1' })
   assert.equal(f.release().latest, null)
   for (const platform of ['android', 'ios', 'harmonyos']) assert.deepEqual(f.release(platform).versions, {})
-  assert.equal(f.json('versions/26.1111.1.json').publishedAt, null)
+  assert.equal(f.candidateOf('v26.1111.1').publishedAt, '2026-11-11T08:00:00Z')
   assert.deepEqual(f.writes.slice(-3), ['release-android.json', 'release-ios.json', 'release-harmonyos.json'])
-  assert.equal(f.objects.has('versions/26.1111.1.json'), false)
-  assert.equal(f.sourceWrites(), 1)
   assert.equal(f.objects.has('release.json'), false)
   assert.equal(f.objects.has('version-history.json'), false)
   await f.run('alter-platforms', { version: '26.1111.1', add: 'android' })
@@ -70,9 +91,10 @@ test('同步不默认发布；索引最后提交，Android 和 iOS 发布状态�
   assert.deepEqual(f.release('ios').versions, {})
   f.dependencies.now = () => '2026-11-12T08:00:00Z'
   await f.run('alter-platforms', { version: '26.1111.1', add: 'ios' })
-  const record = f.json('versions/26.1111.1.json')
-  assert.deepEqual(record.platforms, ['android', 'ios'])
-  assert.equal(record.publishedAt, '2026-11-11T08:00:00Z')
+  // 发布状态只体现在快照里：两个平台都含该版本，publishedAt 来自 CI 候选的 tag 时间。
+  assert.deepEqual(Object.keys(f.release().versions), ['26.1111.1'])
+  assert.deepEqual(Object.keys(f.release('ios').versions), ['26.1111.1'])
+  assert.equal(f.release('ios').versions['26.1111.1'].publishedAt, '2026-11-11T08:00:00Z')
   assert.equal(f.release('ios').latest.version, '26.1111.1')
   assert.equal(f.release('ios').latest.versionCode, 26111101)
   await f.run('alter-platforms', { version: '26.1111.1', remove: 'ios' })
@@ -81,7 +103,7 @@ test('同步不默认发布；索引最后提交，Android 和 iOS 发布状态�
   assert.deepEqual(Object.keys(f.release().versions), ['26.1111.1'])
 })
 
-test('每个平台一份自含快照，latest 无详情路径，原始历史与平台状态只存 WebDAV', async t => {
+test('每个平台一份自含快照，latest 无详情路径，状态只存发布元数据而 changelog 来自 CI', async t => {
   const f = fixture(t)
   await f.run('sync', { tag: 'v26.1111.1', 'published-platforms': 'android' })
   const firstAt = f.release().updatedAt
@@ -90,9 +112,11 @@ test('每个平台一份自含快照，latest 无详情路径，原始历史与�
   assert.deepEqual(Object.keys(release).sort(), ['latest', 'platform', 'updatedAt', 'versions'])
   assert.equal(release.platform, 'android')
   assert.equal(release.latest.versionInfo, undefined)
-  const { platforms, ...publicInfo } = f.json('versions/26.1111.1.json')
-  assert.deepEqual(platforms, ['android', 'ios'])
-  assert.deepEqual(release.versions['26.1111.1'], publicInfo)
+  // 没有独立状态文件：版本出现在两个平台快照里，即为已发布到这两个平台。
+  assert.deepEqual(Object.keys(f.release('ios').versions), ['26.1111.1'])
+  assert.equal(release.versions['26.1111.1'].changelog.items[0], '26.1111.1 的 CI 日志。')
+  assert.equal(release.versions['26.1111.1'].tag, 'v26.1111.1')
+  assert.equal(release.versions['26.1111.1'].publishedAt, '2026-11-11T08:00:00Z')
   for (const platform of ['android', 'ios', 'harmonyos']) {
     assert.doesNotMatch(JSON.stringify(f.release(platform)), /"(?:recentVersions|platforms)"/)
   }
@@ -124,30 +148,28 @@ test('先按平台筛选已发布版本再数值降序截取五版，撤回只�
   assert.equal(f.release('ios').versions['26.1111.1'].version, '26.1111.1')
   assert.deepEqual(Object.keys(f.release('ios').versions), ['26.1111.1'])
   assert.deepEqual(f.release('harmonyos').versions, {})
-  assert.equal(Object.keys(f.state().versions).length, 7)
   await f.run('alter-platforms', { version: '26.1111.10', remove: 'android' })
   assert.equal(f.release().latest.version, '26.1111.6')
   assert.deepEqual(Object.keys(f.release().versions), ['26.1111.6', '26.1111.5', '26.1111.4', '26.1111.3', '26.1111.2'])
-  const publishedAt = f.json('versions/26.1111.6.json').publishedAt
   await f.run('alter-platforms', { version: '26.1111.6', remove: 'android' })
   assert.equal(f.release().latest.version, '26.1111.5')
-  assert.equal(f.json('versions/26.1111.6.json').publishedAt, publishedAt)
   assert.deepEqual(Object.keys(f.release().versions), ['26.1111.5', '26.1111.4', '26.1111.3', '26.1111.2'])
   await f.run('alter-platforms', { version: '26.1111.2', add: 'ios' })
   assert.deepEqual(Object.keys(f.release('ios').versions), ['26.1111.2', '26.1111.1'])
   assert.equal(f.release('ios').latest.version, '26.1111.2')
-  assert.deepEqual(f.json('versions/26.1111.2.json').platforms, ['android', 'ios'])
-  assert.equal(Object.keys(f.state().versions).length, 7)
+  assert.deepEqual(Object.keys(f.release('ios').versions), ['26.1111.2', '26.1111.1'])
+  assert.deepEqual(Object.keys(f.release().versions).includes('26.1111.2'), true)
 })
 
-test('WebDAV 状态先写，OSS 平台文件中断后可由 WebDAV 完整历史重建', async t => {
+test('平台标记先写，OSS 快照写入中断后重跑即可恢复', async t => {
   const f = fixture(t)
   await f.run('sync', { tag: 'v26.1111.1', 'published-platforms': 'android' })
   const before = f.objects.get('release-android.json')
   const put = f.dependencies.store.put
   f.dependencies.store.put = async (path, ...args) => { if (path === 'release-android.json') throw new Error('平台入口写入暂时失败'); return put(path, ...args) }
   await assert.rejects(f.run('alter-platforms', { version: '26.1111.1', remove: 'android' }), /暂时失败/)
-  assert.deepEqual(f.json('versions/26.1111.1.json').platforms, [])
+  // 标记已经生效，快照还是旧的：重跑即可收敛，不需要额外状态。
+  assert.deepEqual(f.publishedOf('v26.1111.1'), [])
   assert.equal(f.objects.get('release-android.json'), before)
   f.dependencies.store.put = put
   await f.run('alter-platforms', { version: '26.1111.1', remove: 'android' })
@@ -177,22 +199,17 @@ test('所有平台跳版均把中间日志按数值版本升序前置到下一�
 
 test('跳版日志勘误、补标与撤回会重算合并区间，连续发布的平台仍保留独立日志', async t => {
   const f = fixture(t)
-  const prepare = f.dependencies.prepare
-  f.dependencies.prepare = async tag => {
-    const candidate = await prepare(tag)
-    candidate.info.changelog.items = [tag.slice(1)]
-    return candidate
-  }
+  // 每版日志由 CI 各自给出，状态不保存副本。
+  for (const suffix of [1, 2, 3]) f.setNotes(`26.1111.${suffix}`, [`26.1111.${suffix}`])
   for (const suffix of [1, 2, 3]) await f.run('sync', { tag: `v26.1111.${suffix}`, 'published-platforms': 'android' })
   await f.run('alter-platforms', { version: '26.1111.1', add: 'ios' })
   await f.run('alter-platforms', { version: '26.1111.3', add: 'ios' })
   assert.deepEqual(f.release('ios').versions['26.1111.3'].changelog.items, ['26.1111.2', '26.1111.3'])
   assert.deepEqual(f.release().versions['26.1111.3'].changelog.items, ['26.1111.3'])
-  await f.run('alter-changelog', { version: '26.1111.2', add: '补充说明' })
-  assert.deepEqual(f.release('ios').versions['26.1111.3'].changelog.items, ['26.1111.2', '补充说明', '26.1111.3'])
+  // CI 重跑改写了中间版本文案：发布状态不动，重新生成快照即生效。
+  f.setNotes('26.1111.2', ['26.1111.2', '补充说明'])
   await f.run('sync', { tag: 'v26.1111.3' })
   assert.deepEqual(f.release('ios').versions['26.1111.3'].changelog.items, ['26.1111.2', '补充说明', '26.1111.3'])
-  assert.deepEqual(f.json('versions/26.1111.3.json').changelog.items, ['26.1111.3'])
   await f.run('alter-platforms', { version: '26.1111.2', add: 'ios' })
   assert.deepEqual(f.release('ios').versions['26.1111.2'].changelog.items, ['26.1111.2', '补充说明'])
   assert.deepEqual(f.release('ios').versions['26.1111.3'].changelog.items, ['26.1111.3'])
@@ -217,11 +234,10 @@ test('首次平台发布汇总此前归档日志，五版窗口的边界仍以�
   assert.deepEqual(firstRelease.versions['26.1111.2'].changelog.items, ['1', '2'])
 })
 
-test('缺少迁移后的发布状态时拒绝发布，不从废弃历史猜测或覆盖状态', async t => {
+test('WebDAV 没有任何 tag 目录时拒绝发布，不猜测历史', async t => {
   const f = fixture(t)
-  const legacy = f.candidate('26.1111.1')
-  f.seed(legacy)
-  await assert.rejects(f.run('sync', { tag: 'v26.1111.1' }), /先迁移/)
+  f.dependencies.prepare = async () => ({ info: f.candidate('26.1111.1'), previousTag: 'v26.1110.1', files: [], cleanup() {} })
+  await assert.rejects(f.run('sync', { tag: 'v26.1111.1' }), /没有可比对的 tag 目录/)
   assert.equal(f.writes.length, 0)
 })
 
@@ -242,8 +258,10 @@ test('快照匿名校验失败不误报成功，且不会尝试匿名获取私�
 test('所有平台快照在写入前预检大小，不向客户端发布超过 4 MiB 的文件', async t => {
   const f = fixture(t)
   for (const suffix of [1, 2, 3, 4]) {
-    const info = { ...f.candidate(`26.1111.${suffix}`), platforms: ['android'], publishedAt: '2026-11-11T08:00:00Z', changelog: { items: Array(300).fill('x'.repeat(4000)) } }
-    f.seed(info)
+    // 超大日志通过 CI 候选注入，仍应被大小限制挡住。
+    f.setNotes(`26.1111.${suffix}`, Array(300).fill('x'.repeat(4000)))
+    f.seedCandidate(f.candidate(`26.1111.${suffix}`))
+    f.seedPublished(`v26.1111.${suffix}`, ['android'])
   }
   await assert.rejects(f.run('sync', { tag: 'v26.1111.5' }), /快照超过客户端大小限制/)
   assert.equal(f.writes.some(path => path.startsWith('release-')), false)
@@ -252,64 +270,63 @@ test('所有平台快照在写入前预检大小，不向客户端发布超过 4
 test('跳版合并后的单份日志超过 4 MiB 时也拒绝发布，不因原始单版本较小而绕过限制', async t => {
   const f = fixture(t)
   for (const suffix of [1, 2, 3, 4]) {
-    const info = { ...f.candidate(`26.1111.${suffix}`), platforms: [], publishedAt: null, changelog: { items: Array(300).fill('x'.repeat(4000)) } }
-    f.seed(info)
+    f.setNotes(`26.1111.${suffix}`, Array(300).fill('x'.repeat(4000)))
+    f.seedCandidate(f.candidate(`26.1111.${suffix}`))
   }
+  // 本次 sync 把 .5 发布到 android，跳版合并后单份日志超过 4 MiB。
   await assert.rejects(f.run('sync', { tag: 'v26.1111.5', 'published-platforms': 'android' }), /快照超过客户端大小限制/)
   assert.equal(f.writes.some(path => path.startsWith('release-')), false)
 })
 
-test('线上已有发布而 WebDAV 状态缺失时停止，不借用公开五版或 OSS 旧归档猜测状态', async t => {
+test('OSS 已有发布记录但对应 tag 没有 CI 候选时停止，不猜发布元数据', async t => {
   const f = fixture(t)
-  f.objects.set('release-android.json', Buffer.from(JSON.stringify({ platform: 'android', updatedAt: '2026-11-11T08:00:00Z', latest: { version: '26.1111.1', versionCode: 26111101 }, versions: {} })))
-  f.objects.set('versions/26.1111.1.json', Buffer.from('废弃 OSS 归档不可作为新真源'))
-  await assert.rejects(f.run('sync', { tag: 'v26.1111.2' }), /WebDAV 发布状态缺失/)
+  f.seedCandidate(f.candidate('26.1111.1'))
+  f.seedPublished('v26.1111.1', ['android'])
+  // 让 v26.1111.1 的候选读不到，模拟只有 APK 没有候选元数据的旧 tag。
+  f.dependencies.readCandidate = async tag => (tag === 'v26.1111.1' ? null : f.candidateOf(tag))
+  await assert.rejects(f.run('sync', { tag: 'v26.1111.2' }), /缺少 CI 候选/)
   assert.equal(f.writes.length, 0)
-  assert.equal(f.sourceWrites(), 0)
 })
 
-test('WebDAV 读写失败或条件冲突时不重写 OSS 平台文件，alter 不读取 WebDAV APK', async t => {
+test('发布标记写入失败时不重写 OSS 快照，alter 不读取候选 APK', async t => {
   const f = fixture(t)
-  await f.run('sync', { tag: 'v26.1111.1' })
+  await f.run('sync', { tag: 'v26.1111.1', 'published-platforms': 'android' })
   const before = f.writes.length
   f.dependencies.prepare = async () => { throw new Error('alter 不应读取候选或 APK') }
-  f.dependencies.source.save = async () => { throw new Error('WebDAV 412') }
-  await assert.rejects(f.run('alter-platforms', { version: '26.1111.1', add: 'android' }), /WebDAV 412/)
+  f.dependencies.writePublished = async () => { throw new Error('WebDAV 发布标记写入失败') }
+  await assert.rejects(f.run('alter-platforms', { version: '26.1111.1', remove: 'android' }), /发布标记写入失败/)
   assert.equal(f.writes.length, before)
-  assert.deepEqual(f.state().versions['26.1111.1'].platforms, [])
-  f.dependencies.source.load = async () => { throw new Error('WebDAV 读取失败') }
-  await assert.rejects(f.run('alter-platforms', { version: '26.1111.1', add: 'android' }), /WebDAV 读取失败/)
+  assert.deepEqual(f.publishedOf('v26.1111.1'), ['android'])
+  f.dependencies.readPublished = async () => { throw new Error('WebDAV 读取失败') }
+  await assert.rejects(f.run('alter-platforms', { version: '26.1111.1', remove: 'android' }), /WebDAV 读取失败/)
   assert.equal(f.writes.length, before)
 })
 
-test('同步保留详情内的文案、发布时间和平台；旧历史文件既不读取也不写入', async t => {
+test('同步只写三份公开快照，不产生独立版本文件或废弃历史文件', async t => {
   const f = fixture(t)
   await f.run('sync', { tag: 'v26.1111.1', 'published-platforms': 'android' })
   const obsolete = Buffer.from('旧历史已废弃且不再是发布真源')
   f.objects.set('version-history.json', obsolete)
   f.objects.set('release.json', obsolete)
-  const info = f.json('versions/26.1111.1.json')
-  info.schemaVersion = 1
-  info.revision = 7
-  info.changelog = { fromTag: 'v26.1110.1', toTag: info.tag, items: ['人工修改的日志。'] }
-  f.seed(info)
-  f.objects.set('versions/26.1111.1.json', obsolete)
+  f.setNotes('26.1111.1', ['CI 重跑后的文案。'])
   await f.run('sync', { tag: 'v26.1111.1' })
-  assert.deepEqual(f.json('versions/26.1111.1.json').changelog, { items: ['人工修改的日志。'] })
-  assert.deepEqual(f.json('versions/26.1111.1.json').android, info.android)
-  assert.equal(f.json('versions/26.1111.1.json').publishedAt, info.publishedAt)
-  assert.deepEqual(f.json('versions/26.1111.1.json').platforms, ['android'])
+  // 线上只写 release-*.json 和 APK，没有版本归档。
+  assert.deepEqual([...f.objects.keys()].filter(path => !path.startsWith('apk/') && !path.startsWith('release-')).sort(), ['release.json', 'version-history.json'])
+  assert.deepEqual(f.release().versions['26.1111.1'].changelog.items, ['CI 重跑后的文案。'])
+  for (const platform of ['android', 'ios', 'harmonyos']) {
+    const value = f.release(platform)
+    assert.deepEqual(Object.keys(value).sort(), ['latest', 'platform', 'updatedAt', 'versions'])
+    assert.doesNotMatch(JSON.stringify(value), /"(?:schemaVersion|revision|previousTag|published_platforms)"/)
+  }
   assert.equal(f.objects.get('version-history.json'), obsolete)
   assert.equal(f.objects.get('release.json'), obsolete)
-  assert.equal(f.objects.get('versions/26.1111.1.json'), obsolete)
-  assert.equal(f.json('versions/26.1111.1.json').revision, undefined)
 })
 
 for (const legacy of [false, true]) test(`WebDAV ${legacy ? '旧' : '新'}候选溯源只在内部使用，公开 changelog 不带 tag 字段`, async t => {
   const f = fixture(t)
   const info = f.candidate('26.1111.1')
   const markdown = Buffer.from('- 手机变化。\n')
-  Object.assign(info.changelog, { path: '.mobile-release-info/changelog.md', sha256: sha256(markdown) })
+  Object.assign(info.changelog, { items: ['手机变化。'], path: '.mobile-release-info/changelog.md', sha256: sha256(markdown) })
   if (legacy) {
     info.schemaVersion = 1
     info.changelog.fromTag = 'v26.1110.1'
@@ -333,53 +350,7 @@ for (const legacy of [false, true]) test(`WebDAV ${legacy ? '旧' : '新'}候选
   assert.equal(prepared.info.changelog.toTag, undefined)
 })
 
-test('日志查看、改写、追加与整表替换仅修改正文；重同步保留人工编辑', async t => {
-  const f = fixture(t)
-  await f.run('sync', { tag: 'v26.1111.1', 'published-platforms': 'android' })
-  const before = f.json('versions/26.1111.1.json')
-  const list = await f.run('list-changelog', { version: '26.1111.1', json: true })
-  await f.run('alter-changelog', { version: '26.1111.1', set: '1', text: '改好的手机说明。', 'if-match': list.etag })
-  await assert.rejects(f.run('alter-changelog', { version: '26.1111.1', remove: '1', 'if-match': list.etag }), /ETag/)
-  await f.run('alter-changelog', { version: '26.1111.1', add: '第二项。' })
-  await f.run('sync', { tag: 'v26.1111.1' })
-  assert.deepEqual(f.json('versions/26.1111.1.json').changelog.items, ['改好的手机说明。', '第二项。'])
-  assert.deepEqual(f.release().versions['26.1111.1'].changelog.items, ['改好的手机说明。', '第二项。'])
-  assert.equal(f.json('versions/26.1111.1.json').publishedAt, before.publishedAt)
-  const itemsFile = join(f.directory, 'items.json')
-  writeFileSync(itemsFile, JSON.stringify(['第二项。', '第一项。']))
-  const current = await f.run('list-changelog', { version: '26.1111.1' })
-  await f.run('alter-changelog', { version: '26.1111.1', 'items-file': itemsFile, 'if-match': current.etag })
-  const reordered = await f.run('list-changelog', { version: '26.1111.1' })
-  await f.run('alter-changelog', { version: '26.1111.1', remove: '2', 'if-match': reordered.etag })
-  assert.deepEqual(f.json('versions/26.1111.1.json').changelog.items, ['第二项。'])
-  const last = await f.run('list-changelog', { version: '26.1111.1' })
-  await f.run('alter-changelog', { version: '26.1111.1', remove: '1', 'if-match': last.etag })
-  assert.deepEqual(f.json('versions/26.1111.1.json').changelog.items, [])
-  await assert.rejects(f.run('alter-changelog', { version: '26.1111.1', add: '   ' }), /字符串数组/)
-})
-
-test('无手机变更的空日志可同步并标注发布，整表替换为空仍要求 ETag', async t => {
-  const f = fixture(t)
-  const prepare = f.dependencies.prepare
-  f.dependencies.prepare = async tag => {
-    const candidate = await prepare(tag)
-    candidate.info.changelog.items = []
-    return candidate
-  }
-  await f.run('sync', { tag: 'v26.1111.1' })
-  await f.run('alter-platforms', { version: '26.1111.1', add: 'android' })
-  assert.deepEqual(f.json('versions/26.1111.1.json').changelog.items, [])
-  assert.equal(f.release().latest.version, '26.1111.1')
-  const file = join(f.directory, 'empty-items.json')
-  writeFileSync(file, '[]')
-  await assert.rejects(f.run('alter-changelog', { version: '26.1111.1', 'items-file': file }), /ETag/)
-  const { etag } = await f.run('list-changelog', { version: '26.1111.1' })
-  await f.run('alter-changelog', { version: '26.1111.1', 'items-file': file, 'if-match': etag })
-  await f.run('sync', { tag: 'v26.1111.1' })
-  assert.deepEqual(f.json('versions/26.1111.1.json').changelog.items, [])
-})
-
-test('所有 dry-run 与 list 不取写锁、不写任何对象；非法平台与无下载信息被拒绝', async t => {
+test('所有 dry-run 不取写锁、不写任何对象；非法平台与无下载信息被拒绝', async t => {
   const f = fixture(t)
   await f.run('sync', { tag: 'v26.1111.1', 'dry-run': true })
   assert.equal(f.writes.length, 0)
@@ -388,12 +359,10 @@ test('所有 dry-run 与 list 不取写锁、不写任何对象；非法平台�
   const writes = f.writes.length
   const locks = f.locks()
   await f.run('alter-platforms', { version: '26.1111.1', add: 'ios', 'dry-run': true })
-  await f.run('alter-changelog', { version: '26.1111.1', add: '预演。', 'dry-run': true })
-  await f.run('list-changelog', { version: '26.1111.1' })
   assert.equal(f.writes.length, writes)
-  const previousSourceWrites = f.sourceWrites()
+  const previousPublished = f.publishedOf('v26.1111.1')
   await f.run('alter-platforms', { version: '26.1111.1', add: 'android', 'dry-run': true })
-  assert.equal(f.sourceWrites(), previousSourceWrites)
+  assert.deepEqual(f.publishedOf('v26.1111.1'), previousPublished)
   assert.equal(f.locks(), locks)
   await assert.rejects(f.run('alter-platforms', { version: '26.1111.1', add: 'harmonyos' }), /下载元数据/)
   assert.throws(() => platformList('android|ios'))
@@ -427,40 +396,28 @@ test('阿里云发布锁拒绝已启用版本控制的 bucket，并用防覆盖�
   await assert.rejects(store.lock(() => {}), /版本控制/)
 })
 
-test('较旧版本补标不覆盖较新 latest；跳过 tag 独立归档日志，重同步和补齐 APK 均不重复合并', async t => {
+test('较旧版本补标不覆盖较新 latest；中间 tag 未发布时日志仍并入下一发布版', async t => {
   const f = fixture(t)
   await f.run('sync', { tag: 'v26.1111.1', 'published-platforms': 'android' })
-  f.dependencies.prepare = async tag => {
-    const info = f.candidate(tag.slice(1))
-    info.changelog.items = ['最新变化。']
-    return { info, previousTag: 'v26.1112.1', files: [{ file: f.file, artifact: info.android.artifacts[0] }], cleanup() {}, async readPrevious() {
-      const previous = f.candidate('26.1112.1')
-      previous.changelog.items = ['中间变化。']
-      return { info: previous, previousTag: 'v26.1111.1' }
-    } }
-  }
+  f.setNotes('26.1113.1', ['最新变化。'])
+  f.setNotes('26.1112.1', ['中间变化。'])
+  // CI 已上传 v26.1112.1 候选，但尚未发布到任何平台。
+  f.seedCandidate(f.candidate('26.1112.1'))
   await f.run('sync', { tag: 'v26.1113.1', 'published-platforms': 'android' })
-  assert.deepEqual(f.json('versions/26.1113.1.json').changelog.items, ['最新变化。'])
-  assert.deepEqual(f.json('versions/26.1112.1.json').changelog.items, ['中间变化。'])
-  assert.deepEqual(f.json('versions/26.1112.1.json').platforms, [])
-  assert.equal(f.json('versions/26.1112.1.json').android, undefined)
-  await f.run('sync', { tag: 'v26.1113.1' })
+  assert.deepEqual(f.publishedOf('v26.1112.1'), [])
+  assert.deepEqual(f.release().versions['26.1113.1'].changelog.items, ['中间变化。', '最新变化。'])
+  // 26.1111.1 已发布，26.1112.1 未发布：只有已发布的进快照。
+  assert.deepEqual(Object.keys(f.release().versions), ['26.1113.1', '26.1111.1'])
+  // 较旧版本补标不覆盖较新 latest。
   await f.run('alter-platforms', { version: '26.1111.1', add: 'android,ios' })
   assert.equal(f.release().latest.version, '26.1113.1')
   assert.equal(f.release('ios').latest.version, '26.1111.1')
-  const middle = f.json('versions/26.1112.1.json')
-  middle.changelog.items = ['人工勘误的中间变化。']
-  f.seed(middle)
-  f.dependencies.prepare = async tag => {
-    const info = f.candidate(tag.slice(1))
-    return { info, previousTag: 'v26.1111.1', files: [{ file: f.file, artifact: info.android.artifacts[0] }], cleanup() {} }
-  }
+  // CI 重跑改文案：重新 sync 后快照更新，发布标记不变。
+  f.setNotes('26.1112.1', ['中间变化（CI 重跑后）。'])
   await f.run('sync', { tag: 'v26.1112.1' })
-  assert.ok(f.json('versions/26.1112.1.json').android)
-  assert.deepEqual(f.json('versions/26.1112.1.json').changelog.items, ['人工勘误的中间变化。'])
-  assert.deepEqual(f.json('versions/26.1113.1.json').changelog.items, ['最新变化。'])
+  assert.deepEqual(f.publishedOf('v26.1112.1'), [])
+  assert.deepEqual(f.release().versions['26.1113.1'].changelog.items, ['中间变化（CI 重跑后）。', '最新变化。'])
   assert.equal(f.release().latest.version, '26.1113.1')
-  assert.deepEqual(f.json('versions/26.1112.1.json').platforms, [])
 })
 
 test('分发 JSON/APK 的 PUT 显式公共读，锁保持私有；写入 404 不能误报成功', async () => {
