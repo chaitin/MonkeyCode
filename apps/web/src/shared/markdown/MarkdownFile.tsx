@@ -2,6 +2,7 @@
  * [INPUT]: Markdown 节点和上层注入的会话文件验证/打开通道。
  * [OUTPUT]: 显式失效引用展示原因和路径；共用纯函数验证回退；未确认的自动推断保持原文；显式或已验证引用可拖选复制且不误开，单击和键盘打开保持可用，暂不可用时可重试，裸名按根目录优先解析，每次打开重新验证。
  * [POS]: 共享 Markdown 文件呈现，不依赖会话或工作区 store。
+ * 网页链接显式传入主题文字色，不沿用组件默认蓝色。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
@@ -100,6 +101,6 @@ export function MarkdownLink(props: ComponentProps<typeof LinkNode>) {
   return <WithinLink.Provider value={true}>
     {candidate
       ? files && !props.node.loading ? <FileReference candidate={candidate}>{content}</FileReference> : <span>{content}</span>
-      : <LinkNode {...props} />}
+      : <LinkNode {...props} color="var(--primary-text)" />}
   </WithinLink.Provider>
 }

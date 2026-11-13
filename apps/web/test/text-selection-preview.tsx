@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实正文、工具审批、文件、问答、终端显示器与生产样式，隔离预览运行时。
- * [OUTPUT]: 验证默认禁选与正文例外、嵌套控件和原生编辑；记录文件打开次数以核对拖选不误开；临时报告用合成元数据与正文验证失效说明，终端只写合成输出，不运行命令。另放对话和预览两块，核对全选不跨区。
+ * [OUTPUT]: accent-links 使用真实 Markdown 与主题 Provider 对照浅色主题填充、文件链接、网页链接和普通代码；验证默认禁选与正文例外、嵌套控件和原生编辑；记录文件打开次数以核对拖选不误开；临时报告用合成元数据与正文验证失效说明，终端只写合成输出，不运行命令。另放对话和预览两块，核对全选不跨区。
  * [POS]: text-selection.browser.mjs 的本地夹具；工作台、设置、账单和白板另用各自真实页面夹具。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -18,7 +18,8 @@ import '@xterm/xterm/css/xterm.css'
 
 installPreviewRuntime(request => request.method === 'initialize' ? { protocolVersion: PROTOCOL_VERSION, agentCapabilities: {} } : {})
 window.monkeyai = { ...createBrowserHost(), kind: 'electron', platform: 'darwin', getRuntimeEndpoint: async () => PREVIEW_ENDPOINT }
-document.documentElement.classList.toggle('dark', new URLSearchParams(location.search).has('dark'))
+const params = new URLSearchParams(location.search)
+document.documentElement.classList.toggle('dark', params.has('dark'))
 installSelectScope()
 const { initI18n } = await import('../src/shared/i18n')
 await initI18n('zh-CN')
@@ -76,4 +77,32 @@ function Preview() {
     <section className="workspace-panel" data-select-fixture="preview"><p className="select-text">预览正文可全选</p></section>
   </main>
 }
-createRoot(document.getElementById('root')!).render(<Preview />)
+if (params.has('accent-links')) {
+  const { ThemeProvider } = await import('../src/shared/theme/ThemeProvider')
+  const { usePrefs } = await import('../src/shared/prefs/store')
+  const theme = params.get('theme')
+  usePrefs.setState({
+    theme: theme === 'dark' || theme === 'century-blue' || theme === 'textured-gray' ? theme : 'light',
+    accent: 'custom', customAccent: params.get('color') ?? '#D9C7F5',
+  })
+  window.addEventListener('preview:accent-color', event => usePrefs.getState().update({ customAccent: (event as CustomEvent<string>).detail }))
+  const text = [
+    '已经整理好了。',
+    '笔记：`meeting_notes_outline.md`',
+    '清单：[`meeting_notes_links.md`](notes/meeting_notes_links.md)',
+    '[查看网页说明](https://github.com/Simon-He95/markstream-vue)',
+    '普通代码：`const answer = 42`',
+  ].join('\n\n')
+  const files: MarkdownFiles = {
+    resolve: async input => ({ input, path: input, status: 'resolved', kind: 'file' }),
+    open() { document.documentElement.dataset.fileOpenCount = String(Number(document.documentElement.dataset.fileOpenCount ?? 0) + 1) },
+  }
+  createRoot(document.getElementById('root')!).render(<ThemeProvider>
+    <main data-accent-preview className="mx-auto max-w-3xl space-y-6 p-8" style={{ minHeight: '100svh', background: 'var(--card)' }}>
+      <Button data-accent-fill>核对主题色</Button>
+      <Markdown variant="chat" files={files} text={text} />
+    </main>
+  </ThemeProvider>)
+} else {
+  createRoot(document.getElementById('root')!).render(<Preview />)
+}

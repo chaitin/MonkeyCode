@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖文件验证状态、MarkdownFile/MarkdownFileBlock 结构及主题变量。
- * [OUTPUT]: 提供文件引用、失效路径与原因、目录入口及复制按钮的状态样式。
+ * [OUTPUT]: 提供文件引用、失效路径与原因、目录入口及复制按钮的状态样式；可点击文件名的代码底色使用 6% 文字强调色，保留轻量提示而不叠灰底。
  * [POS]: Markdown 的文件交互外观；成功或检查中保持行内布局，失效原因另起一行。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -17,6 +17,7 @@
 }
 button.markdown-file-reference { color: var(--primary-text); cursor: pointer; }
 button.markdown-file-reference > code { color: inherit; }
+button.markdown-file-reference > code.inline-code { background: color-mix(in srgb, var(--primary-text) 6%, transparent); }
 button.markdown-file-reference:hover { text-decoration: underline; }
 button.markdown-file-reference:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: 3px; }
 .markdown-file-reference[data-file-status="unavailable"] { text-decoration: underline dotted; }

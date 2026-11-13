@@ -22,6 +22,9 @@ ui-consistency 的 fields 场景使用真实字段控件。
 
 成员清单：
 
+- `custom-accent-text.test.ts`：验证自定义文字强调色保持 HSL 色相与饱和度、明暗背景至少 4.5:1、可读原色不变，以及按钮和气泡原色不受影响。
+- `accent-links.browser.mjs`：复用 `text-selection-preview.html?accent-links`，用真实 Markdown 与主题 Provider 验证网页、自动识别和显式文件链接在四主题、宽窄屏下同色可读，文件名仅铺 6% 强调色底，普通代码不变，按钮保留原色，鼠标与键盘仍可打开；`--electron22` 使用转换后的兼容产物，不代替 Win7 真机。
+
 - `knowledge-bases-preview.html`：知识库预览入口，使用真实设置列表、独立详情页面与生产样式。
 - `knowledge-bases-preview.tsx`：隔离账号内存夹具；原生测试保留 preload 窗口入口，浏览器预览按路由或查询参数展示知识库；挂载真实全局 Provider；提供嵌套目录、长正文与长目录、明暗和命名主题、中英文、空目录、空库、加载与失败场景，新增编辑删除不写真实服务器。
 - `knowledge-bases.test.ts`：账号隔离、UTF-8 导入和真实资源页面回归；覆盖缺失或不准确的 MIME 不改变扩展名对应的正文格式、库分页、目录跨页与中止、搜索保留祖先、原生窗口入口与整页目录、只读正文、原 ETag 保存、内置连接器零额外请求、轮询终止、获焦刷新保留分页和内容。

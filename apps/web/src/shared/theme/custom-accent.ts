@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖六位十六进制色号和解析后的明暗状态。
- * [OUTPUT]: 生成自定义主题色的填充、悬停、文字和焦点变量。按钮与用户气泡优先保留所选原色，按对比度翻转字色，只有两种字色都不够时才微调填充；页面文字与焦点独立适配明暗底色。
+ * [OUTPUT]: 生成自定义主题色的填充、悬停、文字和焦点变量。按钮与用户气泡优先保留所选原色，按对比度翻转字色，只有两种字色都不够时才微调填充；页面文字与焦点保留 HSL 色相和饱和度，只调明度以适配明暗底色，避免浅紫混黑后发灰。
  * [POS]: 外观自定义颜色与全局主题之间的纯函数接缝。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -37,6 +37,23 @@ function readable(color: RGB, target: RGB, background: RGB, ratio: number): RGB 
   return target
 }
 
+function readableText(color: RGB, dark: boolean): RGB {
+  // 使用比实际浅色外壳稍暗、比深色卡片稍亮的参照底色，给不同主题留出余量。
+  const background: RGB = dark ? [64, 64, 68] : [232, 234, 238]
+  if (contrast(color, background) >= 4.5) return color
+  const channels = color.map(value => value / 255)
+  const lightness = (Math.max(...channels) + Math.min(...channels)) / 2
+  const span = Math.min(lightness, 1 - lightness)
+  // 同比例缩放通道到明度的距离，可固定 HSL 色相与饱和度，不把浅色直接混成灰色。
+  for (let step = 1; step <= 100; step++) {
+    const next = lightness + ((dark ? 1 : 0) - lightness) * step / 100
+    const scale = span ? Math.min(next, 1 - next) / span : 0
+    const candidate = channels.map(value => Math.round((next + (value - lightness) * scale) * 255)) as RGB
+    if (contrast(candidate, background) >= 4.5) return candidate
+  }
+  return dark ? WHITE : BLACK
+}
+
 export function customAccentVars(value: string, dark: boolean): Record<string, string> {
   const color = rgb(value)
   const { fill, foreground } = readableFill(color, 5)
@@ -44,8 +61,7 @@ export function customAccentVars(value: string, dark: boolean): Record<string, s
   const hoverTarget = foreground === WHITE ? BLACK : WHITE
   let hover = mix(fill, hoverTarget, 0.12)
   if (hex(hover) === hex(fill)) hover = readable(mix(fill, foreground, 0.08), hoverTarget, foreground, 5)
-  // 使用比实际浅色外壳稍暗、比深色卡片稍亮的参照底色，给不同主题留出余量。
-  const text = readable(color, dark ? WHITE : BLACK, dark ? [64, 64, 68] : [232, 234, 238], 4.5)
+  const text = readableText(color, dark)
   const primary = hex(fill)
   const label = hex(foreground)
   const ring = hex(text)
