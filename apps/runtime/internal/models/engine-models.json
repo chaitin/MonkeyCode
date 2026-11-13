@@ -1,5 +1,5 @@
 {
-  "revision": "997b3aef9b9a5cbcd164f1b02d814899b59ec5a1",
+  "revision": "cfe7dcd065a13b707096cb38c57283ba9b22054e",
   "models": {
     "profile:kimi-k3": {
       "thinking_control": "effort",
@@ -66,27 +66,42 @@
     "gpt-4o": {
       "context_window": 128000,
       "max_output": 16384,
-      "supports_images": true
+      "supports_images": true,
+      "protocols": {
+        "anthropic": {}
+      }
     },
     "gpt-4o-mini": {
       "context_window": 128000,
       "max_output": 16384,
-      "supports_images": true
+      "supports_images": true,
+      "protocols": {
+        "anthropic": {}
+      }
     },
     "gpt-4.1": {
       "context_window": 1047576,
       "max_output": 32768,
-      "supports_images": true
+      "supports_images": true,
+      "protocols": {
+        "anthropic": {}
+      }
     },
     "gpt-4.1-mini": {
       "context_window": 1047576,
       "max_output": 32768,
-      "supports_images": true
+      "supports_images": true,
+      "protocols": {
+        "anthropic": {}
+      }
     },
     "gpt-4.1-nano": {
       "context_window": 1047576,
       "max_output": 32768,
-      "supports_images": true
+      "supports_images": true,
+      "protocols": {
+        "anthropic": {}
+      }
     },
     "model:*gpt-6-astra*": {
       "context_window": 1050000,
@@ -159,6 +174,7 @@
       "max_output": 100000,
       "supports_images": true,
       "protocols": {
+        "anthropic": {},
         "openai-responses": {}
       }
     },
@@ -167,6 +183,7 @@
       "max_output": 100000,
       "supports_images": false,
       "protocols": {
+        "anthropic": {},
         "openai-responses": {}
       }
     },
@@ -175,6 +192,7 @@
       "max_output": 100000,
       "supports_images": true,
       "protocols": {
+        "anthropic": {},
         "openai-responses": {}
       }
     },
@@ -1046,6 +1064,7 @@
       "max_output": 65536,
       "supports_images": true,
       "protocols": {
+        "anthropic": {},
         "gemini": {
           "thinking_control": "always",
           "thinking_efforts": [
@@ -1061,6 +1080,7 @@
       "max_output": 65536,
       "supports_images": true,
       "protocols": {
+        "anthropic": {},
         "gemini": {
           "thinking_control": "always",
           "thinking_efforts": [
@@ -1076,6 +1096,7 @@
       "max_output": 65536,
       "supports_images": true,
       "protocols": {
+        "anthropic": {},
         "gemini": {
           "thinking_control": "always",
           "thinking_efforts": [
@@ -1091,6 +1112,7 @@
       "max_output": 65536,
       "supports_images": true,
       "protocols": {
+        "anthropic": {},
         "gemini": {
           "thinking_control": "always",
           "thinking_efforts": [
@@ -1107,6 +1129,7 @@
       "max_output": 65536,
       "supports_images": true,
       "protocols": {
+        "anthropic": {},
         "gemini": {
           "thinking_control": "always",
           "thinking_efforts": [
@@ -1123,6 +1146,7 @@
       "max_output": 65536,
       "supports_images": true,
       "protocols": {
+        "anthropic": {},
         "gemini": {
           "thinking_control": "always",
           "thinking_efforts": [
@@ -1138,6 +1162,7 @@
       "max_output": 65536,
       "supports_images": true,
       "protocols": {
+        "anthropic": {},
         "gemini": {
           "thinking_control": "always",
           "thinking_efforts": [
@@ -1154,6 +1179,7 @@
       "max_output": 65536,
       "supports_images": true,
       "protocols": {
+        "anthropic": {},
         "gemini": {
           "thinking_control": "always",
           "thinking_efforts": [
@@ -1170,6 +1196,7 @@
       "max_output": 65536,
       "supports_images": true,
       "protocols": {
+        "anthropic": {},
         "gemini": {
           "thinking_control": "always",
           "thinking_efforts": [
@@ -1185,6 +1212,7 @@
       "max_output": 65536,
       "supports_images": true,
       "protocols": {
+        "anthropic": {},
         "gemini": {
           "thinking_control": "always",
           "thinking_efforts": [
@@ -1200,6 +1228,7 @@
       "max_output": 65536,
       "supports_images": true,
       "protocols": {
+        "anthropic": {},
         "gemini": {
           "thinking_control": "binary",
           "thinking_efforts": [
