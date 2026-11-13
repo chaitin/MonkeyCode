@@ -1,14 +1,40 @@
-// [INPUT]: 依赖账号连接器目录的服务端知识库调用能力。
-// [OUTPUT]: 校验当前服务器可执行知识库工具。
-// [POS]: 会话知识库的准备边界；库权限由 knowledge.Gateway 校验。
+// [INPUT]: 依赖账号连接器目录、知识库权限校验与控制面 HTTP 错误。
+// [OUTPUT]: 校验知识库工具能力与所选库；忽略已删除、撤权或停用的默认库。
+// [POS]: 会话知识库准备边界；显式选择严格校验，临时失败不冒充授权失效。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
 
 import (
+	"context"
 	"errors"
+	"github.com/chaitin/MonkeyAI/runtime/internal/controlplane"
+	"github.com/chaitin/MonkeyAI/runtime/internal/knowledge"
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 	resourcesync "github.com/chaitin/MonkeyAI/runtime/internal/sync"
 )
+
+func (r *Resources) validateKnowledgeSelection(ctx context.Context, preferences *store.ResourcePreferences, explicit bool) error {
+	if len(preferences.KnowledgeBaseIDs) == 0 {
+		return nil
+	}
+	if r.deps.knowledge == nil {
+		return errors.New("当前运行时不支持会话知识库选择")
+	}
+	if explicit {
+		return r.deps.knowledge.Validate(ctx, preferences.KnowledgeBaseIDs)
+	}
+	available := make([]string, 0, len(preferences.KnowledgeBaseIDs))
+	for _, id := range preferences.KnowledgeBaseIDs {
+		err := r.deps.knowledge.Validate(ctx, []string{id})
+		if err == nil {
+			available = append(available, id)
+		} else if !errors.Is(err, knowledge.ErrUnavailable) && !controlplane.IsStatus(err, 403) && !controlplane.IsStatus(err, 404) {
+			return err
+		}
+	}
+	preferences.KnowledgeBaseIDs = available
+	return nil
+}
 
 func (l *Library) validateKnowledgeService() error {
 	if l.source != nil {

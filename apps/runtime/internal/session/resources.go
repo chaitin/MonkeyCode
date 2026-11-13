@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖账号资源目录、引擎、能力与管理器的状态锁。
  * [OUTPUT]: 定义资源协调依赖、目录快照和配置采用标记；下发知识库配置前绑定会话范围；资源快照先比较配置修订再比较执行器内版本，接收快照与配置后同步工具身份；展示清单原子写入并记录错误，部署身份与客户端展示及输出语言纳入热更新指纹，采用凭证记为新会话默认绑定。
- * [POS]: 资源协调器的组合边界；共用目录重试规则覆盖删除、凭证失效和不支持绑定的授权方式变更；准备、激活、选择及状态投影由职责文件承接。
+ * [POS]: 资源协调器的组合边界；旧会话迁移不继承默认知识库；共用目录重试规则覆盖删除、凭证失效和不支持绑定的授权方式变更；准备、激活、选择及状态投影由职责文件承接。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 package session
@@ -474,6 +474,8 @@ func (r *Resources) Apply(ctx context.Context) {
 func (r *Resources) preferences(s *LiveSession) store.ResourcePreferences {
 	if s.stored.ResourcePreferences == nil {
 		prefs := r.library().CapturePreferences(nil)
+		// 旧会话没有选过知识库，新对话默认值不能扩大其资料范围。
+		prefs.KnowledgeBaseIDs = nil
 		for id := range prefs.Enabled {
 			if hasPrefix(id, "skill/") {
 				delete(prefs.Enabled, id)

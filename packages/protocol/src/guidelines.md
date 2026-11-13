@@ -6,7 +6,7 @@
 
 成员清单：
 
-知识库查询支持 all 权限范围；会话通过独立 knowledge_selection 保存 knowledge_base_ids，缺省不启用。
+知识库查询支持 all 权限范围；资源默认偏好保存 knowledge_base_ids，新会话继承，未配置时不启用；会话通过独立 knowledge_selection 覆盖，空数组清空。
 
 
 - `knowledge-bases.ts`：目录节点包含父节点、类型和同级位置；缺省兼容平铺旧服务端。账号知识库、文档学习状态、分页、排序移动及批量逐项回执契约（单次最多 200 项）；内置连接器 ID 与文本导入预算由客户端共用。

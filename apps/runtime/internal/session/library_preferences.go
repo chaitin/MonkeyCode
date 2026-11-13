@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖本机默认选择、账号资源目录、专家依赖和 store 的偏好校验。
- * [OUTPUT]: 提供资源选择捕获与变更校验；知识库范围不继承默认值；新建重试固定默认值，仍按最新目录和专家约束校验；凭证拒绝带连接器名称。
+ * [OUTPUT]: 提供资源选择捕获与变更校验；新会话继承显式默认知识库，新建重试固定默认值，仍按最新目录和专家约束校验。
  * [POS]: Library 的资源选择边界；编目由 library.go 驱动，连接器解析由 library_connectors 承担，新建与会话内变更共用校验。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -24,8 +24,7 @@ func (l *Library) capturePreferences(expert *CompiledExpert, defaults store.Reso
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	result := defaults.Clone()
-	// 知识库按会话点名，不继承旧连接器总开关或其他会话的范围。
-	result.KnowledgeBaseIDs = nil
+	// 知识库继承独立的默认库 ID，旧连接器总开关不决定知识库范围。
 	delete(result.Enabled, store.ConnectorEnabledKey(store.KnowledgeBaseConnectorID))
 	// 先用目录和专家依赖的 ID 迁移旧选择，再补默认值；
 	// 目录尚未同步时，也能保留按旧服务名保存的显式开关。

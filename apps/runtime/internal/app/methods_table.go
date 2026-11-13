@@ -427,6 +427,7 @@ var methodFields = map[string][]fieldRule{
 		{Key: "tool_states", Type: "object"},
 		{Key: "builtin_tools", Type: "object", Optional: true},
 		{Key: "connector_bindings", Type: "object"},
+		{Key: "knowledge_base_ids", Type: "string[]", Optional: true},
 	},
 	"_monkeyai/config/models/get": {
 		{Key: "id", Type: "string"},

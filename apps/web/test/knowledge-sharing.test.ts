@@ -90,7 +90,7 @@ test('knowledge owners share with users and groups; recipients remain read-only 
     '@/features/settings/ResourceAvatar': { ResourceAvatar: () => null },
     '@/features/settings/ExpertAvatarFallback': { ExpertAvatarFallback: () => null },
     '@/shared/errors': { errorMessage: (error: unknown) => String(error), friendlyError: (error: unknown) => String(error) },
-    '../shared': { SectionHint: ({ children }: { children: React.ReactNode }) => React.createElement('p', null, children) },
+    '../shared': { useSettingsData: () => ({ config: null }), SectionHint: ({ children }: { children: React.ReactNode }) => React.createElement('p', null, children) },
     sonner: { toast: { success() {}, error() {} } },
   })
   const { KnowledgeBasesSection } = loader.load(loader.source('pages/settings/sections/KnowledgeBasesSection.tsx'))

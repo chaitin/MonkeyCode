@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖当前账号、知识库客户端、分类标签、知识库资料卡片及共享资源分享弹窗。
- * [OUTPUT]: 提供知识库分类、搜索分页、个人库编辑与分享；服务端未开放时收起操作并显示空态，卡片交给宿主打开原生窗口。
+ * [INPUT]: 依赖账号知识库客户端、执行设备默认偏好、分类标签、资料卡片及共享资源分享弹窗。
+ * [OUTPUT]: 提供知识库分类总数、搜索分页、新对话默认启用、个人库编辑与分享；服务端未开放时显示空态，卡片交给宿主打开原生窗口。
  * [POS]: 设置中的账号资源分区；切换账号重建视图，执行设备离线不影响查询。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -17,8 +17,10 @@ import { useNavigate } from 'react-router'
 import { useKnowledgeClient } from '@/features/settings/useKnowledgeClient'
 import { useKnowledgeQuery } from '@/features/settings/useKnowledgeQuery'
 import { RESOURCE_CATEGORIES } from '@/features/settings/resources'
+import { useSettings } from '@/features/settings/store'
+import { ResourceSwitch } from '@/features/settings/ResourceToggle'
 import { ResourceCreateButton } from '../ResourceList'
-import { SectionHint } from '../shared'
+import { SectionHint, useSettingsData } from '../shared'
 import { KnowledgeBaseCard } from './KnowledgeBaseCard'
 import { KnowledgeBaseDialog } from './KnowledgeBaseDialogs'
 import { ResourceSharingDialog } from './ResourceSharingDialog'
@@ -36,18 +38,27 @@ export function KnowledgeBasesSection() {
 function KnowledgeBases({ userId, serverUrl }: { userId: string; serverUrl: string }) {
   const { t } = useTranslation()
   const client = useKnowledgeClient(userId, serverUrl)
+  const { config } = useSettingsData()
+  const setDefault = useSettings(s => s.setKnowledgeBaseEnabled)
   const navigate = useNavigate()
   const [owner, setOwner] = useState<ResourceCategory>('team'), [q, setQ] = useState(''), [page, setPage] = useState(1)
   const query = useDeferredValue(q)
   const load = useCallback(() => client.list({ owner, q: query, page, page_size: KNOWLEDGE_PAGE_SIZE }), [client, owner, query, page])
   const state = useKnowledgeQuery(load, learning)
+  // 分类总数不受搜索和翻页影响；服务端分页统计只需每类读取一条摘要。
+  const loadCounts = useCallback(async () => Object.fromEntries(await Promise.all(RESOURCE_CATEGORIES.map(async owner => {
+    const result = await client.list({ owner, page: 1, page_size: 1 })
+    return [owner, result.total_count]
+  }))) as Record<ResourceCategory, number>, [client])
+  const counts = useKnowledgeQuery(loadCounts)
+  const refresh = useCallback(() => { state.refresh(); counts.refresh() }, [state.refresh, counts.refresh])
   const unavailable = errorMessage(state.error) === 'knowledge_unavailable'
   const [editing, setEditing] = useState<{ id?: string; remove?: boolean } | null>(null)
   const [sharing, setSharing] = useState<{ id: string; name: string } | null>(null)
   useEffect(() => {
-    window.addEventListener('focus', state.refresh)
-    return () => window.removeEventListener('focus', state.refresh)
-  }, [state.refresh])
+    window.addEventListener('focus', refresh)
+    return () => window.removeEventListener('focus', refresh)
+  }, [refresh])
   async function open(id: string) {
     try {
       if (host.knowledgeBases) await host.knowledgeBases.open({ userId, serverUrl }, id)
@@ -58,24 +69,26 @@ function KnowledgeBases({ userId, serverUrl }: { userId: string; serverUrl: stri
   return <div className="knowledge-page">
     <header className="knowledge-header">
       <div><h2 className="settings-section-title">{t('settings.sections.knowledgeBases')}</h2>{!unavailable && <p>{t('settings.knowledgeBases.hint')}</p>}</div>
-      {!unavailable && <div className="knowledge-header-actions"><KnowledgeRefresh loading={state.loading} onRefresh={state.refresh} /><ResourceCreateButton disabled={!state.data || Boolean(state.error)} label={t('settings.knowledgeBases.create')} onClick={() => setEditing({})} /></div>}
+      {!unavailable && <div className="knowledge-header-actions"><KnowledgeRefresh loading={state.loading || counts.loading} onRefresh={refresh} /><ResourceCreateButton disabled={!state.data || Boolean(state.error)} label={t('settings.knowledgeBases.create')} onClick={() => setEditing({})} /></div>}
     </header>
     {!unavailable && <div className="knowledge-toolbar">
-      <Tabs value={owner} onValueChange={value => { setOwner(value as ResourceCategory); setQ(''); setPage(1) }}><TabsList variant="line" aria-label={t('settings.resources.categoriesLabel')}>{RESOURCE_CATEGORIES.map(category => <TabsTrigger key={category} value={category}>{t('settings.resources.categories.' + category)}</TabsTrigger>)}</TabsList></Tabs>
+      <Tabs value={owner} onValueChange={value => { setOwner(value as ResourceCategory); setQ(''); setPage(1) }}><TabsList variant="line" aria-label={t('settings.resources.categoriesLabel')}>{RESOURCE_CATEGORIES.map(category => <TabsTrigger key={category} value={category} aria-label={t('settings.resources.categories.' + category)} className="gap-2">{t('settings.resources.categories.' + category)}<span aria-hidden="true" className="text-xs tabular-nums text-muted-foreground">{counts.data?.[category] ?? '—'}</span></TabsTrigger>)}</TabsList></Tabs>
       <KnowledgeSearch label={t('settings.knowledgeBases.search')} value={q} onChange={value => { setQ(value); setPage(1) }} />
     </div>}
     {state.loading && !state.data && <KnowledgeLoading />}
-    {Boolean(state.error) && <KnowledgeError error={state.error} onRetry={state.refresh} />}
+    {Boolean(state.error) && <KnowledgeError error={state.error} onRetry={refresh} />}
     {!unavailable && state.data && <>
       {state.data.knowledge_bases.length ? <ul className="knowledge-grid" aria-label={t('settings.sections.knowledgeBases')}>
         {state.data.knowledge_bases.map(kb => {
           const writable = kb.ownership_type === 'user' && kb.user?.id === userId && !state.error
-          return <KnowledgeBaseCard key={kb.id} kb={kb} onOpen={() => { void open(kb.id) }} onEdit={writable ? () => setEditing({ id: kb.id }) : undefined} onShare={writable ? () => setSharing(kb) : undefined} onDelete={writable ? () => setEditing({ id: kb.id, remove: true }) : undefined} />
+          const selected = config?.resourcePreferences.knowledge_base_ids?.includes(kb.id) ?? false
+          return <KnowledgeBaseCard key={kb.id} kb={kb} onOpen={() => { void open(kb.id) }} onEdit={writable ? () => setEditing({ id: kb.id }) : undefined} onShare={writable ? () => setSharing(kb) : undefined} onDelete={writable ? () => setEditing({ id: kb.id, remove: true }) : undefined}
+            defaultUse={<ResourceSwitch name={kb.name} label={t('settings.liveResources.defaultToggle', { name: kb.name })} checked={selected} disabled={!config || Boolean(state.error) || (kb.enabled === false && !selected)} save={enabled => setDefault(kb.id, enabled)} />} />
         })}
       </ul> : <KnowledgeEmpty filtered={Boolean(q)} title={t(q ? 'settings.resources.noMatches' : 'settings.knowledgeBases.empty')} hint={t(q ? 'settings.knowledgeBases.searchHint' : 'settings.knowledgeBases.emptyHint')} onClear={q ? () => { setQ(''); setPage(1) } : undefined} />}
       <KnowledgePagination page={page} total={state.data.total_count} onPage={setPage} />
     </>}
-    {editing && <KnowledgeBaseDialog key={editing.id ?? 'new'} client={client} {...editing} onClose={() => setEditing(null)} onSaved={() => { if (!editing.id) { setOwner('mine'); setQ('') } setPage(1); state.refresh() }} />}
-    {sharing && <ResourceSharingDialog key={sharing.id} resource={{ kind: 'kb', id: sharing.id, name: sharing.name }} onClose={() => { setSharing(null); state.refresh() }} />}
+    {editing && <KnowledgeBaseDialog key={editing.id ?? 'new'} client={client} {...editing} onClose={() => setEditing(null)} onSaved={() => { if (!editing.id) { setOwner('mine'); setQ('') } setPage(1); refresh() }} />}
+    {sharing && <ResourceSharingDialog key={sharing.id} resource={{ kind: 'kb', id: sharing.id, name: sharing.name }} onClose={() => { setSharing(null); refresh() }} />}
   </div>
 }

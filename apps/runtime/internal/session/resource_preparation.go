@@ -1,6 +1,6 @@
 // [INPUT]: 依赖资源目录、Library 解析、知识库权限校验、共享的目录重试与错误提示规则、技能包和会话准备期限。
 // [OUTPUT]: 按模型工具名上限准备专家、技能与资源配置；新建重试固定默认选择并按最新目录校验，目录过期、凭证失效或授权方式不再支持绑定时同步一次，持续凭证失效时点名连接器；维护会话采用结果。
-// [POS]: 创建与输入准备的资源阶段，为后续引擎激活提供配置。
+// [POS]: 创建与输入准备的资源阶段；默认库失效时跳过，显式选库严格校验，为后续引擎激活提供配置。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
 
@@ -175,11 +175,13 @@ func (r *Resources) prepare(ctx context.Context, expertID string, changes []stor
 			}
 		}
 	}
+	explicitKnowledge := false
 	if hasChanges {
 		if len(changes) > 1000 {
 			return nil, invalidParams("invalid_resource_choices")
 		}
 		for _, change := range changes {
+			explicitKnowledge = explicitKnowledge || change.Kind == "knowledge_selection"
 			next, err := store.ChangeResourcePreferences(preferences, change)
 			if err != nil {
 				return nil, err
@@ -190,15 +192,12 @@ func (r *Resources) prepare(ctx context.Context, expertID string, changes []stor
 			}
 		}
 	}
+	if err := r.validateKnowledgeSelection(ctx, &preferences, explicitKnowledge); err != nil {
+		return nil, err
+	}
 	if len(preferences.KnowledgeBaseIDs) > 0 {
-		if r.deps.knowledge == nil {
-			return nil, errors.New("当前运行时不支持会话知识库选择")
-		}
 		if source != nil && !source.Ready("connectors") {
 			source.Refresh(ctx, "connectors")
-		}
-		if err := r.deps.knowledge.Validate(ctx, preferences.KnowledgeBaseIDs); err != nil {
-			return nil, err
 		}
 		if err := r.library().validateKnowledgeService(); err != nil {
 			return nil, err

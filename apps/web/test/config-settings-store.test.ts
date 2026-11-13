@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实设置 store、配置回执和可延迟的正文读取。
- * [OUTPUT]: 验证资源和配置保存后的读取失败、后续偏好修改、批量结果、默认目标预算保存及账号切换。
+ * [OUTPUT]: 验证配置保存后的读取失败、后续偏好修改、并发默认选库、批量结果、默认目标预算及账号切换。
  * [POS]: 配置回执到界面的接线回归；不将显示同步失败当作写入失败。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -39,6 +39,28 @@ function fixture() {
   const operations = loader.load(loader.source('services/acp/operations.ts')) as typeof import('../src/services/acp/operations')
   return { store: useSettings, requests, reads, results, fresh, operations, agent: agent as unknown as ClientContext, resource: (value: unknown) => { resourceResult = value }, server: () => server, setRead: (value: typeof read) => { read = value } }
 }
+
+test('knowledge defaults serialize with other preferences, deduplicate and preserve unrelated choices', async () => {
+  const f = fixture()
+  await f.store.getState().load()
+  await Promise.all([
+    f.store.getState().setKnowledgeBaseEnabled('kb-a', true),
+    f.store.getState().setKnowledgeBaseEnabled('kb-b', true),
+    f.store.getState().setResourceEnabled('rule/first', true),
+  ])
+  assert.deepEqual(f.server().resourcePreferences.knowledge_base_ids, ['kb-a', 'kb-b'])
+  assert.deepEqual(f.server().resourcePreferences.enabled, { 'rule/first': true })
+  const count = f.requests.length
+  await f.store.getState().setKnowledgeBaseEnabled('kb-a', true)
+  assert.equal(f.requests.length, count, 'enabling an existing default is a no-op')
+  await f.store.getState().setKnowledgeBaseEnabled('kb-a', false)
+  assert.deepEqual(f.server().resourcePreferences.knowledge_base_ids, ['kb-b'])
+  await f.store.getState().setKnowledgeBaseEnabled('kb-b', false)
+  assert.deepEqual(f.server().resourcePreferences.knowledge_base_ids, [])
+  assert.deepEqual(f.store.getState().config?.resourcePreferences.enabled, { 'rule/first': true })
+  assert.equal(f.store.getState().needsRestart, false)
+  assert.ok(f.requests.every(request => request.method === '_monkeyai/resources/preferences/set'))
+})
 
 test('a confirmed save survives read failure and dependent preference writes refresh their base first', async () => {
   const f = fixture()

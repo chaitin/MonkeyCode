@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实知识库菜单、草稿投影和隔离账号查询。
- * [OUTPUT]: 验证多选、停用库取消、分页缩减、保存失败、功能缺失空态、网络重试与连接器隐藏。
+ * [OUTPUT]: 验证默认库继承与单次覆盖、多选、停用库取消、分页缩减、保存失败、功能缺失和连接器隐藏。
  * [POS]: 会话知识库选择的交互回归；不访问真实账号。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -27,13 +27,19 @@ test('knowledge choices are independent from connector defaults and snapshots', 
   })
   const { draftPreferences, replaceDraftChange, toolChoices } = loader.load(loader.source('widgets/capabilities/capability-choices.ts'))
   const connector = { id: knowledge.KNOWLEDGE_BASE_CONNECTOR_ID, name: '知识库', runtimeName: 'server_kb', tools: [], authorization_mode: 'none' }
-  const config = { resourcePreferences: { enabled: { ['mcp/' + resources.connectorServerKey(connector.id)]: true }, knowledge_base_ids: ['other-conversation'], tool_states: {}, builtin_tools: {}, connector_bindings: {} }, mcp: [], server: { connectors: [connector] } }
-  assert.deepEqual(draftPreferences(config, []).knowledge_base_ids ?? [], [])
+  const config = { resourcePreferences: { enabled: { ['mcp/' + resources.connectorServerKey(connector.id)]: true }, knowledge_base_ids: ['default-kb'], tool_states: {}, builtin_tools: {}, connector_bindings: {} }, mcp: [], server: { connectors: [connector] } }
+  const inherited = draftPreferences(config, [])
+  assert.deepEqual(inherited.knowledge_base_ids, ['default-kb'])
+  inherited.knowledge_base_ids?.push('draft-only')
+  assert.deepEqual(config.resourcePreferences.knowledge_base_ids, ['default-kb'], 'draft changes cannot mutate defaults')
+  assert.deepEqual(draftPreferences(config, [{ kind: 'knowledge_selection', ids: [] }]).knowledge_base_ids, [], 'explicit clearing overrides defaults')
   const changes = replaceDraftChange([{ kind: 'resource', id: 'rule/a', enabled: true }, { kind: 'knowledge_selection', ids: ['a'] }], { kind: 'knowledge_selection', ids: ['a', 'b'] })
   assert.equal(changes.length, 2)
   assert.deepEqual(draftPreferences(config, changes).knowledge_base_ids, ['a', 'b'])
   const state = { connectors: [connector], snapshot: { items: [{ kind: 'mcp_server', name: 'server_kb', enabled: true }, { id: 'mcp-tool/kb_search', kind: 'tool', name: 'kb_search', parent_id: 'mcp-server/server_kb' }] } }
   assert.deepEqual(toolChoices(config, draftPreferences(config, changes), state).connections, [])
+  assert.deepEqual(config.resourcePreferences.knowledge_base_ids, ['default-kb'])
+  assert.deepEqual(draftPreferences({ ...config, resourcePreferences: { ...config.resourcePreferences, knowledge_base_ids: undefined } }, []).knowledge_base_ids ?? [], [], 'legacy connector toggle cannot choose a knowledge base')
 })
 
 test('knowledge picker keeps selections across pages and reports save failures without checking the row', { timeout: UI_TEST_TIMEOUT }, async () => {

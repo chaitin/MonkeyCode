@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖设置目录、资源偏好、会话快照、内置服务标识和连接器凭证解析规则。
- * [OUTPUT]: 导出能力选择投影、独立知识库草稿偏好与技能命令推导函数；普通规则默认关闭，保留显式选择与专家引用；按注册来源标记内置连接器，供视图本地化。
+ * [OUTPUT]: 导出能力选择投影、继承默认知识库的草稿偏好与技能命令推导函数；单次选库覆盖默认值，普通规则保留显式选择与专家引用。
  * [POS]: composer 的纯数据层；新建会话不预列内置连接器；服务端连接器默认关闭，知识库从连接器投影移除，专家必需依赖强制开启；凭证只决定工具目录，失效绑定保持未解决；连接以服务键为身份，快照按引擎服务名对齐。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -59,7 +59,6 @@ const ruleDefault = (rule: ConversationRule, expert?: ExpertSummary): boolean =>
 /** Draft choices remain local until session/new; explicit selection may prepare a package without changing defaults. */
 export function draftPreferences(config: ConfigView, changes: ResourcePreferenceChange[], expert?: ExpertSummary): ResourcePreferences {
   let prefs = structuredClone(config.resourcePreferences)
-  delete prefs.knowledge_base_ids
   for (const rule of config.resourceRules ?? []) if (!rule.required) prefs.enabled[rule.id] ??= ruleDefault(rule, expert)
   for (const server of config.mcp) {
     prefs.enabled['mcp/' + server.name] ??= server.enabled !== false

@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖共享输入、按钮、图标、错误文案和知识库分页大小。
  * [OUTPUT]: 提供搜索、刷新、骨架、空态、分页和可重试的读取错误提示。
- * [POS]: 库与文档共用的无状态视图；功能缺失使用中性空态，读取失败不显示原始错误码。
+ * [POS]: 库与文档共用的无状态视图；骨架与紧凑卡片同布局，创建者与默认开关同行；分页只在多页时显示按钮。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useTranslation } from 'react-i18next'
@@ -34,14 +34,14 @@ export function KnowledgeLoading({ documents = false }: { documents?: boolean })
       : <div key={index} className="knowledge-card knowledge-card-skeleton" aria-hidden="true">
         <div className="knowledge-card-top">
           <span className="knowledge-book" />
-          <div className="knowledge-card-title"><div className="knowledge-skeleton-title"><i /></div><div className="knowledge-retrieval"><i /></div></div>
+          <div className="knowledge-card-title"><div className="knowledge-skeleton-title"><i /></div><div className="knowledge-card-subtitle"><div className="knowledge-retrieval"><i /></div></div></div>
         </div>
-        <div className="knowledge-description"><i /><i /></div>
+        <div className="knowledge-description"><i /></div>
         <div className="knowledge-card-progress">
           <div className="knowledge-progress-label"><i /></div>
           <div className="knowledge-progress-track" />
         </div>
-        <div className="knowledge-card-footer"><i /></div>
+        <div className="knowledge-card-footer"><i /><div className="knowledge-card-default"><i /><i /></div></div>
       </div>)}
   </div>
 }
@@ -65,6 +65,6 @@ export function KnowledgeError({ error, onRetry }: { error: unknown; onRetry(): 
 }
 export function KnowledgePagination({ page, total, onPage }: { page: number; total: number; onPage(page: number): void }) {
   const { t } = useTranslation()
-  if (!total && page === 1) return null
-  return <div className="knowledge-pagination"><span>{t('settings.knowledgeBases.page', { page, total })}</span>{(total > KNOWLEDGE_PAGE_SIZE || page > 1) && <div><Button size="sm" variant="outline" disabled={page === 1} onClick={() => onPage(page - 1)}>{t('settings.knowledgeBases.previous')}</Button><Button size="sm" variant="outline" disabled={page * KNOWLEDGE_PAGE_SIZE >= total} onClick={() => onPage(page + 1)}>{t('settings.knowledgeBases.next')}</Button></div>}</div>
+  if (total <= KNOWLEDGE_PAGE_SIZE && page === 1) return null
+  return <div className="knowledge-pagination"><div><Button size="sm" variant="outline" disabled={page === 1} onClick={() => onPage(page - 1)}>{t('settings.knowledgeBases.previous')}</Button><Button size="sm" variant="outline" disabled={page * KNOWLEDGE_PAGE_SIZE >= total} onClick={() => onPage(page + 1)}>{t('settings.knowledgeBases.next')}</Button></div></div>
 }

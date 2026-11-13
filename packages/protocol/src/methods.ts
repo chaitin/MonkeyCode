@@ -413,7 +413,7 @@ export const MONKEYAI_METHODS = {
   preferencesModelThinkingSet: request<{ model: string; thinking: ModelThinking }>('_monkeyai/preferences/model-thinking/set', '记住某模型下次的思考深度', shape({ model: 'string', thinking: 'thinking' })),
   drafts: request<Record<string, never>>('_monkeyai/drafts', '本机所有未发送的输入草稿，客户端连上后读一次', shape({})),
   draftSet: request<{ target: DraftTarget; draft: ComposerDraft | null }>('_monkeyai/draft/set', '保存或清除一个输入框的草稿；draft 为 null 表示清除', shape({ target: 'object', draft: 'object|null' })),
-  resourcesPreferencesSet: request<ResourcePreferences>('_monkeyai/resources/preferences/set', '新会话的资源默认选择', shape({ enabled: 'object', tool_states: 'object', builtin_tools: 'object?', connector_bindings: 'object' })),
+  resourcesPreferencesSet: request<ResourcePreferences>('_monkeyai/resources/preferences/set', '新会话的资源默认选择', shape({ enabled: 'object', tool_states: 'object', builtin_tools: 'object?', connector_bindings: 'object', knowledge_base_ids: 'string[]?' })),
   configModelsGet: request<{ id: string }>('_monkeyai/config/models/get', '读取个人模型', shape(byId)),
   configModelsRecipients: request<{ id: string }>('_monkeyai/config/models/recipients', '模型的共享对象', shape(byId)),
   configModelsShare: request<{ id: string; user_ids: string[] }>('_monkeyai/config/models/share', '共享模型', shape({ ...byId, user_ids: 'string[]' })),

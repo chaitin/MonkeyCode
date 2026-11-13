@@ -1,5 +1,5 @@
 // [INPUT]: 依赖服务端 MCP 配置、知识库详情查询与会话显式选择。
-// [OUTPUT]: 提供 Gateway；签发会话凭据、撤销旧范围、校验 MCP 请求并转发。
+// [OUTPUT]: 提供 Gateway 与知识库停用错误；签发会话凭据、撤销旧范围、校验 MCP 请求并转发。
 // [POS]: 只约束知识库访问范围；服务端继续执行鉴权、检索和文档操作。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package knowledge
@@ -24,6 +24,8 @@ import (
 
 const Path = "/knowledge/mcp"
 const maxResponseBytes = 16 << 20
+
+var ErrUnavailable = errors.New("所选知识库已停用或无权访问，请重新选择")
 
 type Lookup func(context.Context, string) (map[string]any, error)
 
@@ -66,7 +68,7 @@ func (g *Gateway) Validate(ctx context.Context, ids []string) error {
 			return err
 		}
 		if item["id"] != id || item["enabled"] != true {
-			return errors.New("所选知识库已停用或无权访问，请重新选择")
+			return ErrUnavailable
 		}
 	}
 	return nil

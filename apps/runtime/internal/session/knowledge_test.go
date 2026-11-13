@@ -1,5 +1,5 @@
 // [INPUT]: 依赖真实资源库、知识库连接器目录夹具和资源偏好。
-// [OUTPUT]: 验证独立选库、旧开关失效、会话网关与七项工具配置。
+// [OUTPUT]: 验证默认库继承与失效过滤、显式覆盖、旧会话隔离、旧开关失效、会话网关与七项工具配置。
 // [POS]: 知识库执行接入回归；服务端继续执行工具，runtime 限制会话范围。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/chaitin/MonkeyAI/runtime/internal/controlplane"
 	"github.com/chaitin/MonkeyAI/runtime/internal/knowledge"
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 )
@@ -121,5 +122,134 @@ func TestKnowledgeCreationAndSelectionUseSessionScope(t *testing.T) {
 	info, _ = m.deps.Store.Get(id)
 	if len(info.ResourcePreferences.KnowledgeBaseIDs) != 0 {
 		t.Fatal("clear did not persist")
+	}
+}
+
+func TestKnowledgeDefaultsApplyOnlyToNewSessions(t *testing.T) {
+	const kbID = "10000000-0000-4000-8000-000000000001"
+	source := &connectorSource{ready: true, connectors: []map[string]any{knowledgeConnectorFixture()}}
+	m, _ := resourcesManager(t, source)
+	g := knowledge.New(func(_ context.Context, id string) (map[string]any, error) {
+		return map[string]any{"id": id, "enabled": true}, nil
+	}, "me")
+	g.Attach("http://127.0.0.1:12345")
+	m.deps.Knowledge, m.resources.deps.knowledge = g, g
+	defaults := m.deps.Local.ResourcePreferences()
+	defaults.KnowledgeBaseIDs = []string{kbID}
+	if _, err := m.deps.Local.SetResourcePreferences(defaults); err != nil {
+		t.Fatal(err)
+	}
+	create := func(params map[string]any) *store.SessionInfo {
+		t.Helper()
+		params["model"] = "fixture"
+		created, err := m.NewSession(t.Context(), t.TempDir(), params, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		info, err := m.deps.Store.Get(created["sessionId"].(string))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return info
+	}
+	inherited := create(map[string]any{})
+	if !reflect.DeepEqual(inherited.ResourcePreferences.KnowledgeBaseIDs, []string{kbID}) {
+		t.Fatal("new session did not inherit knowledge defaults")
+	}
+	prepare := func(changes []store.PreferenceChange) store.ResourcePreferences {
+		t.Helper()
+		prepared, err := m.resources.prepare(t.Context(), "", changes, len(changes) > 0, m.deps.Local.ResourcePreferences())
+		if err != nil {
+			t.Fatal(err)
+		}
+		m.resources.library().Release(prepared.PreparationID)
+		return prepared.Preferences
+	}
+	cleared := prepare([]store.PreferenceChange{{Kind: "knowledge_selection", IDs: []string{}}})
+	if len(cleared.KnowledgeBaseIDs) != 0 || !reflect.DeepEqual(m.deps.Local.ResourcePreferences().KnowledgeBaseIDs, []string{kbID}) {
+		t.Fatal("explicit clearing changed global defaults or was ignored")
+	}
+	defaults.KnowledgeBaseIDs = nil
+	if _, err := m.deps.Local.SetResourcePreferences(defaults); err != nil {
+		t.Fatal(err)
+	}
+	unchanged, _ := m.deps.Store.Get(inherited.ID)
+	if !reflect.DeepEqual(unchanged.ResourcePreferences.KnowledgeBaseIDs, []string{kbID}) {
+		t.Fatal("changing defaults changed an existing session")
+	}
+	if next := prepare(nil); len(next.KnowledgeBaseIDs) != 0 {
+		t.Fatal("disabled defaults remained in a new session")
+	}
+}
+
+func TestExistingSessionsNeverAdoptKnowledgeDefaults(t *testing.T) {
+	const defaultID = "10000000-0000-4000-8000-000000000001"
+	const selectedID = "10000000-0000-4000-8000-000000000002"
+	profile := t.TempDir()
+	local := store.NewLocalConfig(profile, make([]byte, 32), false)
+	defaults := local.ResourcePreferences()
+	defaults.KnowledgeBaseIDs = []string{defaultID}
+	if _, err := local.SetResourcePreferences(defaults); err != nil {
+		t.Fatal(err)
+	}
+	r := newResources(resourcesDeps{
+		library: NewLibrary(profile, local, nil, func(string) {}),
+		writeState: func(s *LiveSession, patch store.StatePatch) error {
+			if prefs, ok := patch["resourcePreferences"].(store.ResourcePreferences); ok {
+				s.stored.ResourcePreferences = &prefs
+			}
+			if version, ok := patch["skillSelectionVersion"].(int); ok {
+				storedVersion := int64(version)
+				s.stored.SkillSelectionVersion = &storedVersion
+			}
+			return nil
+		},
+	})
+	for _, tc := range []struct {
+		name  string
+		prefs *store.ResourcePreferences
+		want  []string
+	}{
+		{name: "legacy"},
+		{name: "empty", prefs: &store.ResourcePreferences{}},
+		{name: "selected", prefs: &store.ResourcePreferences{KnowledgeBaseIDs: []string{selectedID}}, want: []string{selectedID}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := &LiveSession{stored: &store.SessionInfo{ResourcePreferences: tc.prefs}}
+			prefs := r.preferences(s)
+			if !reflect.DeepEqual(prefs.KnowledgeBaseIDs, tc.want) || !reflect.DeepEqual(s.stored.ResourcePreferences.KnowledgeBaseIDs, tc.want) {
+				t.Fatal("existing session adopted knowledge defaults", prefs.KnowledgeBaseIDs)
+			}
+		})
+	}
+}
+
+func TestUnavailableKnowledgeDefaultsAreSkippedButExplicitChoicesAndTransientErrorsFail(t *testing.T) {
+	const available = "10000000-0000-4000-8000-000000000001"
+	const missing = "10000000-0000-4000-8000-000000000002"
+	for _, status := range []int{0, 403, 404, 401, 503} {
+		g := knowledge.New(func(_ context.Context, id string) (map[string]any, error) {
+			if id == available {
+				return map[string]any{"id": id, "enabled": true}, nil
+			}
+			if status == 0 {
+				return map[string]any{"id": id, "enabled": false}, nil
+			}
+			return nil, &controlplane.Error{Status: status}
+		}, "me")
+		r := newResources(resourcesDeps{knowledge: g})
+		defaults := store.ResourcePreferences{KnowledgeBaseIDs: []string{available, missing}}
+		err := r.validateKnowledgeSelection(t.Context(), &defaults, false)
+		if status == 401 || status == 503 {
+			if err == nil || len(defaults.KnowledgeBaseIDs) != 2 {
+				t.Fatalf("temporary failure erased defaults: status=%d ids=%v err=%v", status, defaults.KnowledgeBaseIDs, err)
+			}
+		} else if err != nil || !reflect.DeepEqual(defaults.KnowledgeBaseIDs, []string{available}) {
+			t.Fatalf("unavailable default not filtered: status=%d ids=%v err=%v", status, defaults.KnowledgeBaseIDs, err)
+		}
+		explicit := store.ResourcePreferences{KnowledgeBaseIDs: []string{available, missing}}
+		if err := r.validateKnowledgeSelection(t.Context(), &explicit, true); err == nil || len(explicit.KnowledgeBaseIDs) != 2 {
+			t.Fatal("explicit selection silently lost unavailable knowledge", status)
+		}
 	}
 }

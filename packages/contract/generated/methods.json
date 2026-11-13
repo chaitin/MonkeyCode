@@ -1807,6 +1807,10 @@
           },
           "connector_bindings": {
             "type": "object"
+          },
+          "knowledge_base_ids": {
+            "type": "string[]",
+            "optional": true
           }
         }
       }

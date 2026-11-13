@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖知识库客户端、真实 React 页面与隔离 DOM，替换账号传输。
- * [OUTPUT]: 验证账号隔离、文本导入、只读权限、分页、原生窗口与目录、原 ETag，以及功能缺失空态、网络重试和轮询刷新。
+ * [OUTPUT]: 验证账号隔离、分类总数与分页、文本导入、只读权限、原生窗口与目录、原 ETag，以及功能缺失空态、网络重试和轮询刷新。
  * [POS]: 桌面知识库资源接入回归；不写真实服务器。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -68,7 +68,7 @@ test('knowledge UI opens a native window, preserves the catalog and reads docume
   const team = { id: 'team-kb', name: '团队资料', description: '团队文档', ownership_type: 'system', user: { id: 'admin', name: '管理员' }, document_count: 1, learned_count: 1, tags: [], index_job_summary: { pending: 0, running: 0 }, embedding_configured: false }
   const mine = { ...team, id: 'my-kb', name: '个人资料', ownership_type: 'user', user: { id: 'me', name: '我' } }
   const client = {
-    list: async (query: Record<string, unknown>) => { requests.push(query); return { knowledge_bases: [query.owner === 'mine' ? mine : team], total_count: 21, page: query.page, page_size: 20 } },
+    list: async (query: Record<string, unknown>) => { if (query.page_size !== 1) requests.push(query); return { knowledge_bases: [query.owner === 'mine' ? mine : team], total_count: query.owner === 'mine' ? 3 : query.owner === 'shared' ? 7 : 21, page: query.page, page_size: query.page_size } },
     get: async () => ({ resource: mine, etag: '"3"' }),
     save: async (...args: unknown[]) => { writes.push(args); return { resource: mine, etag: '"4"' } },
     directory: async () => [{ id: 'doc', kb_id: team.id, title: '指南', status: 'learned', parent_id: 'folder' }, { id: 'folder', title: '参考', node_type: 'folder' }],
@@ -85,7 +85,7 @@ test('knowledge UI opens a native window, preserves the catalog and reads docume
     '@/shared/markdown/Markdown': { Markdown: ({ text }: { text: string }) => React.createElement('div', null, text) },
     '@/services/knowledge-bases': { knowledgeClient: () => client },
     '@/features/settings/store': { useSettings: () => undefined },
-    '../shared': { SectionLoading: () => React.createElement('span', null, 'loading'), SectionHint: ({ children }: { children: React.ReactNode }) => React.createElement('p', null, children) },
+    '../shared': { useSettingsData: () => ({ config: null }), SectionLoading: () => React.createElement('span', null, 'loading'), SectionHint: ({ children }: { children: React.ReactNode }) => React.createElement('p', null, children) },
     '@/features/settings/resources': { RESOURCE_CATEGORIES: ['team', 'mine', 'shared'], resourceSharingSummary: () => '', resourceOwnerSummary: () => '' },
     '@/features/settings/ResourceAvatar': { ResourceAvatar: () => null },
     '@/features/settings/ExpertAvatarFallback': { ExpertAvatarFallback: () => null },
@@ -96,13 +96,15 @@ test('knowledge UI opens a native window, preserves the catalog and reads docume
   const container = document.createElement('div'); document.body.append(container)
   const root = createRoot(container)
   async function click(text: string) {
-    const node = Array.from(document.querySelectorAll('button')).find(button => button.textContent?.trim() === text)
+    const node = Array.from(document.querySelectorAll('button')).find(button => button.getAttribute('aria-label') === text || button.textContent?.trim() === text)
     assert.ok(node, `missing button: ${text}`)
     await React.act(async () => { node.click() })
   }
   try {
     await React.act(async () => { root.render(React.createElement(KnowledgeBasesSection)) })
-    assert.equal(requests.at(-1)?.owner, 'team')
+    assert.equal(requests.find(request => request.page_size === 20)?.owner, 'team')
+    assert.deepEqual([...container.querySelectorAll('[role="tab"] > span')].map(node => node.textContent), ['21', '3', '7'])
+    assert.doesNotMatch(container.querySelector('.knowledge-pagination')!.textContent!, /settings\.knowledgeBases\.page/)
     await click('settings.knowledgeBases.next')
     assert.equal(requests.at(-1)?.page, 2)
     const card = document.querySelector('[data-knowledge-id]')
@@ -111,9 +113,10 @@ test('knowledge UI opens a native window, preserves the catalog and reads docume
     assert.deepEqual(opened, [[{ userId: 'me', serverUrl: 'https://server.test' }, team.id]])
     assert.equal(document.querySelector('[role=tree]'), null, 'the catalog must not mount a knowledge dialog')
     await React.act(async () => { window.dispatchEvent(new window.Event('focus')) })
-    assert.equal(requests.at(-1)?.page, 2, 'refocusing preserves pagination')
+    assert.equal(requests.filter(request => request.page_size === 20).at(-1)?.page, 2, 'refocusing preserves pagination')
     await click('settings.resources.categories.mine')
     assert.equal(requests.at(-1)?.page, 1)
+    assert.equal(container.querySelector('.knowledge-pagination'), null, 'single-page categories have no footer statistics')
     const { KnowledgeBaseDetails } = loader.load(loader.source('pages/settings/sections/KnowledgeBaseDetails.tsx'))
     await React.act(async () => { root.render(React.createElement(KnowledgeBaseDetails, { client, kb: team, userId: 'me' })) })
     assert.equal(document.querySelector('[role=dialog]'), null, 'the whole knowledge base is a page')
@@ -147,7 +150,7 @@ test('knowledge settings hide unsupported actions and stale cards, but retain re
       return { knowledge_bases: [kb], total_count: 1, page: 1, page_size: 20 }
     } }) },
     '@/features/settings/store': { useSettings: () => undefined },
-    '../shared': { SectionHint: ({ children }: { children: React.ReactNode }) => React.createElement('p', null, children) },
+    '../shared': { useSettingsData: () => ({ config: null }), SectionHint: ({ children }: { children: React.ReactNode }) => React.createElement('p', null, children) },
     '@/features/settings/resources': { RESOURCE_CATEGORIES: ['team', 'mine', 'shared'], resourceSharingSummary: () => '', resourceOwnerSummary: () => '' },
     '@/features/settings/ResourceAvatar': { ResourceAvatar: () => null },
     '@/features/settings/ExpertAvatarFallback': { ExpertAvatarFallback: () => null },

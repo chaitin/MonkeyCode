@@ -1,6 +1,6 @@
 // [INPUT]: 依赖 profile 文件、引擎配置类型与 identity 的数据密钥加解密。
 // [OUTPUT]: 提供 LocalConfig、独立的摘要展示和默认关闭的生成偏好、资源路径与 MCP 配置校验函数；资源偏好校验交给 resource_preferences，持久保存并严格读取新目标默认预算，未自定义时使用 2 亿 Token。
-// [POS]: runtime 的本机配置读写边界；串行保存执行偏好与草稿，并加密本机 MCP 凭据；读出资源选择时迁移旧版连接器键；会话用过的凭证记成新会话的默认绑定。
+// [POS]: runtime 的本机配置读写边界；串行保存执行偏好与草稿，读取时保留默认知识库并迁移旧连接器键；加密本机 MCP 凭据，会话用过的凭证记为默认绑定。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
 
@@ -237,6 +237,7 @@ func (l *LocalConfig) storedResourcePreferences() ResourcePreferences {
 		data, _ := json.Marshal(raw)
 		var value ResourcePreferences
 		if json.Unmarshal(data, &value) == nil {
+			out.KnowledgeBaseIDs = value.KnowledgeBaseIDs
 			if value.Enabled != nil {
 				out.Enabled = value.Enabled
 			}

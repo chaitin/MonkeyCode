@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实会话输入框、能力菜单与知识库预览的隔离账号。
- * [OUTPUT]: 提供会话选库、多选提交回显和连接器隔离的浏览器夹具。
+ * [OUTPUT]: 提供继承默认库的会话多选、提交回显和连接器隔离的浏览器夹具。
  * [POS]: 复用知识库预览页面；只在内存保存草稿，不调用真实执行端。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -12,7 +12,7 @@ import { ConversationCapabilities } from '../src/widgets/capabilities/Conversati
 import { replaceDraftChange } from '../src/widgets/capabilities/capability-choices'
 
 useSettings.setState({ config: {
-  resourcePreferences: { enabled: {}, tool_states: {}, builtin_tools: {}, connector_bindings: {} },
+  resourcePreferences: useSettings.getState().config?.resourcePreferences ?? { enabled: {}, tool_states: {}, builtin_tools: {}, connector_bindings: {} },
   resourceSkills: [], resourceRules: [], expertSummaries: [], experts: [], mcp: [], capabilities: {},
   server: { rules: [], skills: [], experts: [], connectors: [{ id: KNOWLEDGE_BASE_CONNECTOR_ID, name: '知识库', runtimeName: 'server_kb', authorization_mode: 'none', tools: [] }] },
 } as unknown as ConfigView })

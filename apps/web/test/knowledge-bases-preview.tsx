@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖真实设置与知识库整页、原生窗口入口、全局 Provider 和隔离账号内存资料。
+ * [INPUT]: 依赖真实设置与知识库整页、默认资源偏好、原生窗口入口、全局 Provider 和隔离账号内存资料。
  * [OUTPUT]: 提供中英文、嵌套目录、明暗主题、空态、功能缺失、网络失败及用户和分组共享的可操作预览。
  * [POS]: 知识库浏览器夹具；新增、编辑、删除、移动、批量与共享仅修改内存，不访问真实账号。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -8,6 +8,7 @@ import { createRoot } from 'react-dom/client'
 import { MemoryRouter, Routes, Route } from 'react-router'
 import { createBrowserHost, type HostApi } from '@monkeyai/host-bridge'
 import type { Theme } from '../src/shared/prefs/store'
+import type { ConfigView } from '../src/features/settings/store'
 import { ROOT_GROUP_ID, type KnowledgeBase, type KnowledgeBaseInput, type KnowledgeDocument, type KnowledgeDocumentInput, type ShareTargets, type KnowledgeDocumentMove, type KnowledgeDocumentBatch } from '@monkeyai/protocol'
 import '../src/app/styles.css'
 import '../src/app/emboss.css'
@@ -130,6 +131,18 @@ const { initI18n } = await import('../src/shared/i18n')
 await initI18n(en ? 'en-US' : 'zh-CN')
 const { useAuth } = await import('../src/entities/account/store')
 useAuth.setState({ status: 'authenticated', account: { id: userId, user: { id: userId, name: '预览账号' }, server: { kind: 'private', url: serverUrl }, lastUsedAt: '' } })
+const { useSettings } = await import('../src/features/settings/store')
+useSettings.setState({ config: {
+  resourcePreferences: { enabled: {}, tool_states: {}, builtin_tools: {}, connector_bindings: {}, knowledge_base_ids: params.has('defaults') ? [uuid(10)] : [] },
+  resourceSkills: [], resourceRules: [], expertSummaries: [], experts: [], mcp: [], capabilities: {},
+  server: { rules: [], skills: [], experts: [], connectors: [] },
+} as unknown as ConfigView, setKnowledgeBaseEnabled: async (id, enabled) => {
+  if (params.has('fail-default')) throw new Error(en ? 'Could not save default selection' : '暂时无法保存默认选择')
+  const config = useSettings.getState().config!
+  const ids = new Set(config.resourcePreferences.knowledge_base_ids)
+  if (enabled) ids.add(id); else ids.delete(id)
+  useSettings.setState({ config: { ...config, resourcePreferences: { ...config.resourcePreferences, knowledge_base_ids: [...ids] } } })
+} })
 const { SettingsDialog } = await import('../src/pages/settings/SettingsDialog')
 const { KnowledgeBasePage } = await import('../src/pages/KnowledgeBasePage')
 const { Providers } = await import('../src/app/providers')
