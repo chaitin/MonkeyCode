@@ -40,7 +40,7 @@ export function KnowledgeDocumentDialog({ client, id, documentId, parentId, onCl
   const { t } = useTranslation()
   const load = useCallback(() => documentId ? client.document(id, documentId) : Promise.resolve(null), [client, id, documentId])
   const state = useKnowledgeQuery(load)
-  const [draft, setDraft] = useState<KnowledgeDocumentInput>({ title: '', content: '', source_type: 'text' })
+  const [draft, setDraft] = useState<KnowledgeDocumentInput>({ title: '', content: '', source_type: 'text', mime_type: 'text/markdown' })
   const [importing, setImporting] = useState(false), [fileError, setFileError] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null), alive = useRef(true)
   useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])

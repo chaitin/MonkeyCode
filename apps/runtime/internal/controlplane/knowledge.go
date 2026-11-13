@@ -1,5 +1,5 @@
 // [INPUT]: 依赖账号 API、资源所有权校验和强 ETag 校验。
-// [OUTPUT]: 提供知识库及目录节点的分页读取与个人资源写入，保留文档父节点。
+// [OUTPUT]: 提供知识库及目录节点的分页读取与个人资源写入，保留文档父节点，移动与批量写入透传独立接口。
 // [POS]: 知识库控制面适配；正文不进入配置目录，写入不自动重放。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package controlplane
@@ -183,7 +183,7 @@ func (c *ResourceClient) Knowledge(ctx context.Context, action string, p map[str
 	id, _ := p["id"].(string)
 	documentID, _ := p["documentId"].(string)
 	documents := strings.HasPrefix(action, "documents/")
-	if (action != "list" && action != "save" && id == "") || (slices.Contains([]string{"documents/get", "documents/delete"}, action) && documentID == "") {
+	if (action != "list" && action != "save" && id == "") || (slices.Contains([]string{"documents/get", "documents/delete", "documents/move"}, action) && documentID == "") {
 		return nil, ErrKnowledgeInput
 	}
 	path, err := knowledgePath(id, documentID)
@@ -223,7 +223,24 @@ func (c *ResourceClient) Knowledge(ctx context.Context, action string, p map[str
 		return out, err
 	}
 	options := RequestOptions{Method: http.MethodGet}
-	if strings.HasSuffix(action, "save") {
+	if action == "documents/move" || action == "documents/batch" {
+		input, inputErr := knowledgeOperationInput(p["input"], action == "documents/batch")
+		if inputErr != nil {
+			return nil, inputErr
+		}
+		path, _ = knowledgePath(id, "")
+		if action == "documents/move" {
+			input["id"] = documentID
+			path += "/documents/move"
+		} else {
+			path += "/documents/batch"
+		}
+		options.Method = http.MethodPost
+		options.Body, err = json.Marshal(input)
+		if err != nil {
+			return nil, err
+		}
+	} else if strings.HasSuffix(action, "save") {
 		input, err := knowledgeInput(p["input"], documents)
 		if err != nil {
 			return nil, err
@@ -263,7 +280,7 @@ func (c *ResourceClient) Knowledge(ctx context.Context, action string, p map[str
 		return c.knowledgeDetail(ctx, id, options)
 	}
 	out, _, err := c.knowledgeJSON(ctx, path, options)
-	if err == nil && documents && options.Method != http.MethodDelete && (out["kb_id"] != id || (documentID != "" && out["id"] != documentID)) {
+	if err == nil && documents && action != "documents/batch" && options.Method != http.MethodDelete && (out["kb_id"] != id || (documentID != "" && out["id"] != documentID)) {
 		return nil, errors.New("invalid_knowledge_response")
 	}
 	return out, err

@@ -5,7 +5,7 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { GoalPreferences, SessionGoalRequest } from './goal'
-import type { KnowledgeBaseInput, KnowledgeBaseQuery, KnowledgeDocumentInput, KnowledgeDocumentQuery } from './knowledge-bases'
+import type { KnowledgeBaseInput, KnowledgeBaseQuery, KnowledgeDocumentInput, KnowledgeDocumentQuery, KnowledgeDocumentMove, KnowledgeDocumentBatch } from './knowledge-bases'
 import type { CreateUserModelInput, DiscoverModelsInput, ModelTestRequest, ModelThinking, TestModelInput, UserModelInput } from './models'
 import { CHAT_PROTOCOLS } from './models.ts'
 import { BILLING_CATEGORIES, BILLING_MODES, CREDIT_ENTRY_TYPES, isBillingTimestamp, type CreditEntriesQuery } from './billing.ts'
@@ -311,6 +311,8 @@ export const MONKEYAI_METHODS = {
   knowledgeDocumentsList: request<EnvironmentScope & KnowledgeDocumentQuery>('_monkeyai/kb/documents/list', '分页查询文档学习状态，不读取正文', shape({ serverUrl: 'string', userId: 'string', id: 'string', page: 'number', page_size: 'number', q: 'string?', status: 'string?' })),
   knowledgeDocumentsGet: request<EnvironmentScope & { id: string; documentId: string }>('_monkeyai/kb/documents/get', '读取指定知识库中的文档正文', shape({ serverUrl: 'string', userId: 'string', id: 'string', documentId: 'string' })),
   knowledgeDocumentsSave: request<EnvironmentScope & { id: string; documentId?: string; input: KnowledgeDocumentInput }>('_monkeyai/kb/documents/save', '新增或修改个人知识库文档并入队学习', shape({ serverUrl: 'string', userId: 'string', id: 'string', documentId: 'string?', input: 'object' })),
+  knowledgeDocumentsMove: request<EnvironmentScope & { id: string; documentId: string; input: KnowledgeDocumentMove }>('_monkeyai/kb/documents/move', '移动个人知识库节点并调整同级顺序', shape({ serverUrl: 'string', userId: 'string', id: 'string', documentId: 'string', input: 'object' })),
+  knowledgeDocumentsBatch: request<EnvironmentScope & { id: string; input: KnowledgeDocumentBatch }>('_monkeyai/kb/documents/batch', '批量移动或递归删除个人知识库节点，返回逐项结果', shape({ serverUrl: 'string', userId: 'string', id: 'string', input: 'object' })),
   knowledgeDocumentsDelete: request<EnvironmentScope & { id: string; documentId: string }>('_monkeyai/kb/documents/delete', '删除个人知识库文档', shape({ serverUrl: 'string', userId: 'string', id: 'string', documentId: 'string' })),
   directories: { name: '_monkeyai/directories/list', direction: 'client→runtime', kind: 'request', summary: '浏览执行设备目录，供新会话或项目选择工作区', params: shape<DirectoryRequest>({ path: 'string?', offset: 'number?', revision: 'string?' }) },
   directoryCreate: request<DirectoryCreateRequest>('_monkeyai/directories/create', '在执行设备的已有目录下新建一个文件夹，不覆盖已有路径', shape({ path: 'string', name: 'string' })),

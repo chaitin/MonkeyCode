@@ -206,6 +206,53 @@
       }
     },
     {
+      "name": "_monkeyai/kb/documents/move",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "移动个人知识库节点并调整同级顺序",
+      "params": {
+        "fields": {
+          "serverUrl": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "documentId": {
+            "type": "string"
+          },
+          "input": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/kb/documents/batch",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "批量移动或递归删除个人知识库节点，返回逐项结果",
+      "params": {
+        "fields": {
+          "serverUrl": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "input": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    {
       "name": "_monkeyai/kb/documents/delete",
       "direction": "client→runtime",
       "kind": "request",

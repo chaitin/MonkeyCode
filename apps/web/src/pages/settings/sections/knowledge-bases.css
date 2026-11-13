@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖设置表面、主题文字与动效变量，以及知识库组件语义类名。
- * [OUTPUT]: 提供资料卡片及同布局骨架、功能缺失空态、学习状态、固定窗口页面与独立滚动的目录及正文。
- * [POS]: 只作用于知识库；选中项仅背景高亮，滚动条复用共享显隐，减少动态效果时关闭动画。
+ * [OUTPUT]: 提供资料卡片及同布局骨架、功能缺失空态、学习状态、固定窗口页面、顶部操作栏、两行批量选择工具栏及独立滚动的目录与正文。
+ * [POS]: 只作用于知识库；选中项背景高亮，拖放使用插入线和目标描边，滚动条复用共享显隐，减少动态效果时关闭动画。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 
@@ -141,7 +141,7 @@
 .knowledge-detail-heading p { margin-top: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--knowledge-muted); }
 .knowledge-detail-layout { display: grid; grid-template-columns: 268px minmax(0, 1fr); min-height: 0; flex: 1; overflow: hidden; }
 .knowledge-directory { display: flex; flex-direction: column; gap: 10px; min-height: 0; min-width: 0; padding: 16px 12px 12px; background: var(--settings-group); border-right: 1px solid var(--settings-divider); }
-.knowledge-directory-heading { display: flex; justify-content: space-between; align-items: center; padding-left: 10px; }
+.knowledge-directory-heading { display: flex; justify-content: space-between; align-items: center; padding-left: 10px; min-height: var(--control-height-sm); flex-shrink: 0; }
 .knowledge-directory-heading h2 { color: var(--knowledge-muted); font-size: 11px; font-weight: 500; letter-spacing: .08em; }
 .knowledge-directory .knowledge-search { width: 100%; flex-shrink: 0; background: var(--settings-surface); }
 .knowledge-directory-filter { width: 100%; flex-shrink: 0; box-shadow: none; font-size: 12px; background: transparent; }
@@ -175,7 +175,6 @@
 .knowledge-reader-header > p { font-size: 12px; color: var(--knowledge-muted); }
 .knowledge-reader-meta { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; color: var(--knowledge-muted); font-size: 11px; }
 .knowledge-reader-meta > span { overflow-wrap: anywhere; }
-.knowledge-reader-actions { display: flex; gap: 6px; margin-top: 18px; }
 .knowledge-reader-content { padding-top: 24px; border-top: 1px solid var(--settings-divider); font-size: 14px; line-height: 1.9; }
 .knowledge-reader-content .markdown { font-size: 14px; line-height: 1.9; }
 .knowledge-reader-content .markdown h1 { font-size: 22px; }
@@ -197,16 +196,46 @@
 @media (max-width: 760px) {
   .knowledge-detail-header { padding: 16px; gap: 12px; }
   .knowledge-detail-heading h1 { font-size: 18px; }
-  .knowledge-detail-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(180px, 35%) minmax(0, 1fr); }
-  .knowledge-directory { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto minmax(0, 1fr) auto; gap: 8px; padding: 10px 12px; border-right: 0; border-bottom: 1px solid var(--settings-divider); }
-  .knowledge-directory-heading { display: none; }
-  .knowledge-directory-filter { width: auto; max-width: 140px; }
-  .knowledge-directory-scroll { grid-column: 1 / -1; }
-  .knowledge-directory-footer { grid-column: 1 / -1; padding-top: 6px; justify-content: flex-end; }
+  .knowledge-detail-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(280px, 45%) minmax(0, 1fr); }
+  .knowledge-directory { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto auto minmax(48px, 1fr) auto; gap: 8px; padding: 10px 12px; border-right: 0; border-bottom: 1px solid var(--settings-divider); }
+  .knowledge-directory-heading { grid-column: 1 / -1; grid-row: 1; }
+  .knowledge-directory .knowledge-search { grid-column: 1; grid-row: 2; }
+  .knowledge-directory .knowledge-selection-toolbar { grid-column: 1 / -1; grid-row: 3; }
+  .knowledge-directory-filter { grid-column: 2; grid-row: 2; width: auto; max-width: 140px; }
+  .knowledge-directory-scroll { grid-column: 1 / -1; grid-row: 4; }
+  .knowledge-directory-footer { grid-column: 1 / -1; grid-row: 5; padding-top: 6px; justify-content: flex-end; }
   .knowledge-directory-footer .knowledge-readonly { padding: 0; font-size: 10px; }
   .knowledge-breadcrumb { min-height: 40px; padding: 8px 20px; }
   .knowledge-detail-scroll { padding: 24px 20px; }
   .knowledge-reader-header h2 { font-size: 22px; }
   .knowledge-folder-list .knowledge-status { display: none; }
   .knowledge-folder-list button { gap: 10px; padding-block: 14px; }
+}
+
+/* ---- 目录写入与固定操作栏 ---- */
+.knowledge-document-toolbar { display: flex; align-items: center; flex-shrink: 0; min-width: 0; border-bottom: 1px solid var(--settings-divider); }
+.knowledge-document-toolbar .knowledge-breadcrumb { flex: 1; min-width: 0; border-bottom: 0; }
+.knowledge-document-actions { display: flex; align-items: center; gap: 4px; padding-right: 20px; flex-shrink: 0; }
+.knowledge-tree-row { display: flex; align-items: center; gap: 4px; }
+.knowledge-tree-row > [data-slot=checkbox] { flex-shrink: 0; margin-left: 6px; }
+.knowledge-tree-node { position: relative; }
+.knowledge-tree-node[data-dragging] { opacity: .45; }
+.knowledge-tree-node[data-drop=inside], .knowledge-tree-root[data-drop=inside] { background: var(--settings-control); outline: 2px solid var(--ring); outline-offset: -2px; }
+.knowledge-tree-node[data-drop=before]::before, .knowledge-tree-node[data-drop=after]::after { content: ''; position: absolute; left: 8px; right: 8px; height: 2px; background: var(--ring); pointer-events: none; }
+.knowledge-tree-node[data-drop=before]::before { top: 0; }
+.knowledge-tree-node[data-drop=after]::after { bottom: 0; }
+/* 侧栏固定 268px；摘要与动作各占一行，不靠折行分配按钮。 */
+.knowledge-selection-toggle { color: var(--knowledge-muted); }
+.knowledge-selection-toolbar { display: flex; flex-direction: column; flex-shrink: 0; gap: 6px; grid-column: 1 / -1; padding-bottom: 10px; border-bottom: 1px solid var(--settings-divider); font-size: 12px; }
+.knowledge-selection-summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: var(--control-height-sm); padding-left: 10px; }
+.knowledge-selection-summary > span { white-space: nowrap; color: var(--knowledge-muted); font-variant-numeric: tabular-nums; }
+.knowledge-selection-summary > button { font-size: 12px; }
+.knowledge-selection-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.knowledge-selection-actions > button { min-width: 0; gap: 6px; font-size: 12px; box-shadow: none; background: var(--settings-surface); }
+.knowledge-selection-actions > button:hover:not(:disabled) { background: var(--settings-control); }
+.knowledge-selection-actions .knowledge-batch-delete:not(:disabled) { color: var(--knowledge-danger); }
+.knowledge-operation-items, .knowledge-operation-failures { max-height: 200px; overflow-y: auto; overflow-wrap: anywhere; font-size: 14px; line-height: 1.8; }
+.knowledge-operation-failures { color: var(--destructive); }
+@media (max-width: 760px) {
+  .knowledge-document-actions { padding-right: 8px; }
 }

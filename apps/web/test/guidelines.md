@@ -30,11 +30,13 @@ ui-consistency 的 fields 场景使用真实字段控件。
 - `file-entry.test.ts`：从真实 reducer、助手组件和文件协调器验证临时文件与两个附件的入口、设备会话身份、同事件去重、拖选、删除和迟到响应隔离；历史附件不收入执行过程。
 - `file-entry.browser.mjs`、`file-entry-preview.html`、`file-entry-preview.tsx`：实际 ACP 通知到助手消息、工作区选择和 FileViewer 的隔离接线；覆盖本机和远程读取、实时与历史、单击和键盘、拖选、失效和断线，以及深浅、宽窄、输入和滚动；`--electron22` 使用兼容构建，不代替 Win7 真机。
 
+- `knowledge-operations.test.ts`：排序邻居、循环拒绝、批量祖先合并、历史 MIME、移动与批量账号链路、真实弹窗部分失败重试、工具栏与只读权限回归。
+
 - `knowledge-selection.test.ts`：真实菜单验证知识库多选、停用库取消、列表缩减后的翻页、清空、写入失败保留旧选择及连接器快照隐藏；功能缺失隐藏无效操作但仍可清空旧选择，网络失败支持重试恢复。
 - `knowledge-selection-preview.tsx`：mode=selection 挂载真实输入框与会话知识库菜单，内存提交回显用于浏览器验收。
 
 - `knowledge-bases-preview.html`：知识库预览入口，使用真实设置列表、独立详情页面与生产样式。
-- `knowledge-bases-preview.tsx`：隔离账号内存夹具；原生测试保留 preload 窗口入口，浏览器预览按路由或查询参数展示知识库；挂载真实全局 Provider；提供嵌套目录、长正文与长目录、明暗和命名主题、中英文、空目录、空库、加载、功能缺失与 network-error 网络失败场景；支持用户和分组共享及 fail-share 失败保留选择，新增编辑删除和授权变更不写真实服务器。
+- `knowledge-bases-preview.tsx`：隔离账号内存夹具；原生测试保留 preload 窗口入口，浏览器预览按路由或查询参数展示知识库；挂载真实全局 Provider；提供嵌套目录、长正文与长目录、明暗和命名主题、中英文、空目录、空库、加载、功能缺失与 network-error 网络失败场景；支持用户和分组共享及 fail-share 失败保留选择，新增编辑删除、拖放排序、批量操作和授权变更不写真实服务器；旧 plain MIME 文档覆盖 Markdown 渲染，fail-batch 覆盖逐项失败。
 - `knowledge-bases.test.ts`：账号隔离、UTF-8 导入和真实资源页面回归；覆盖功能缺失隐藏操作与旧资料、网络失败重试恢复、缺失或不准确的 MIME 不改变扩展名对应的正文格式、库分页、目录跨页与中止、搜索保留祖先、原生窗口入口与整页目录、只读正文、原 ETag 保存、内置连接器零额外请求、轮询终止、获焦刷新保留分页和内容。
 - `knowledge-sharing.test.ts`：真实知识库卡片与共享弹窗验证创建者入口、团队和收到的库只读、用户及分组共享、精确撤销、失败保留授权状态与选择、错误详情折叠、重试不重复、关闭后摘要刷新，以及切账号关闭旧弹窗；真实设置仓库与账号通道验证执行设备离线仍可共享、搜索和查看接收者，不覆盖执行配置并拒绝旧账号回执。
 

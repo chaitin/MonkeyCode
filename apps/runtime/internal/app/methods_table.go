@@ -58,6 +58,19 @@ var methodFields = map[string][]fieldRule{
 		{Key: "documentId", Type: "string", Optional: true},
 		{Key: "input", Type: "object"},
 	},
+	"_monkeyai/kb/documents/move": {
+		{Key: "serverUrl", Type: "string"},
+		{Key: "userId", Type: "string"},
+		{Key: "id", Type: "string"},
+		{Key: "documentId", Type: "string"},
+		{Key: "input", Type: "object"},
+	},
+	"_monkeyai/kb/documents/batch": {
+		{Key: "serverUrl", Type: "string"},
+		{Key: "userId", Type: "string"},
+		{Key: "id", Type: "string"},
+		{Key: "input", Type: "object"},
+	},
 	"_monkeyai/kb/documents/delete": {
 		{Key: "serverUrl", Type: "string"},
 		{Key: "userId", Type: "string"},

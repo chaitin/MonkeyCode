@@ -147,7 +147,7 @@ func TestKnowledgeAccountScopeAndOldServer(t *testing.T) {
 	if reply := wire.call(t, "_monkeyai/kb/list", p); reply.Error == nil || reply.Error.Data.(map[string]any)["reason"] != "knowledge_unavailable" {
 		t.Fatal(reply.Error)
 	}
-	for _, action := range []string{"list", "get", "save", "delete", "documents/list", "documents/get", "documents/save", "documents/delete"} {
+	for _, action := range []string{"list", "get", "save", "delete", "documents/list", "documents/get", "documents/save", "documents/delete", "documents/move", "documents/batch"} {
 		if _, allowed := remoteScope("_monkeyai/kb/"+action, nil); allowed {
 			t.Fatal("remote execution can access account knowledge")
 		}

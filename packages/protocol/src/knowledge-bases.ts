@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖资源归属、标签与带版本详情契约。
- * [OUTPUT]: 提供知识库、目录节点、文档、分页查询和写入类型，以及内置连接器标识。
+ * [OUTPUT]: 提供知识库、目录节点、文档、分页查询、移动、批量回执和写入类型，以及内置连接器标识。
  * [POS]: 独立账号资源契约；会话按库选择，runtime 收窄服务端 MCP 的访问范围。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -61,3 +61,9 @@ export interface KnowledgeDocumentInput {
   mime_type?: string
   size_bytes?: number
 }
+
+/** 服务端单次批量操作上限；文件夹删除包含全部后代。 */
+export const KNOWLEDGE_BATCH_LIMIT = 200
+export interface KnowledgeDocumentMove { parent_id: string | null; prev_id?: string; next_id?: string }
+export interface KnowledgeDocumentBatch { action: 'move' | 'delete'; ids: string[]; parent_id?: string | null }
+export interface KnowledgeDocumentBatchResult { succeeded: string[]; failed: { id: string; reason: string }[] }

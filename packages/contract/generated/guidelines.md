@@ -4,7 +4,7 @@
 
 成员清单：
 
-- `methods.json`：由协议方法表生成的 ACP 扩展参数与方向约定，包含账号知识库与文档的八项方法及全部可访问库的 all 查询、会话目标控制、可清除的默认 Token 预算、已读标记及只登记观察者的会话订阅。
+- `methods.json`：由协议方法表生成的 ACP 扩展参数与方向约定，包含账号知识库与文档的十项方法（含移动与批量操作）及全部可访问库的 all 查询、会话目标控制、可清除的默认 Token 预算、已读标记及只登记观察者的会话订阅。
 - `capability-manifest.schema.json`：生成的能力清单 JSON Schema。
 - `device-identity.schema.json`：生成的设备身份结构，要求 server/user/machine 完整。
 - `device-target.schema.json`：生成的窗口目标结构，包含本机或中转传输类型。

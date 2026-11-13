@@ -1,14 +1,14 @@
 /**
  * [INPUT]: 依赖真实设置与知识库整页、原生窗口入口、全局 Provider 和隔离账号内存资料。
  * [OUTPUT]: 提供中英文、嵌套目录、明暗主题、空态、功能缺失、网络失败及用户和分组共享的可操作预览。
- * [POS]: 知识库浏览器夹具；新增、编辑、删除与共享仅修改内存，不访问真实账号。
+ * [POS]: 知识库浏览器夹具；新增、编辑、删除、移动、批量与共享仅修改内存，不访问真实账号。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { createRoot } from 'react-dom/client'
 import { MemoryRouter, Routes, Route } from 'react-router'
 import { createBrowserHost, type HostApi } from '@monkeyai/host-bridge'
 import type { Theme } from '../src/shared/prefs/store'
-import { ROOT_GROUP_ID, type KnowledgeBase, type KnowledgeBaseInput, type KnowledgeDocument, type KnowledgeDocumentInput, type ShareTargets } from '@monkeyai/protocol'
+import { ROOT_GROUP_ID, type KnowledgeBase, type KnowledgeBaseInput, type KnowledgeDocument, type KnowledgeDocumentInput, type ShareTargets, type KnowledgeDocumentMove, type KnowledgeDocumentBatch } from '@monkeyai/protocol'
 import '../src/app/styles.css'
 import '../src/app/emboss.css'
 
@@ -38,7 +38,7 @@ let documents: KnowledgeDocument[] = bases.flatMap(kb => Array.from({ length: 6 
   title: (en ? ['Product design principles', 'Interaction & motion guidelines', 'Component usage and accessibility', 'Research insights — November', 'Design review checklist', 'Long-form content and editorial guidelines for multilingual teams'] : ['产品设计原则', '交互与动效规范', '组件使用与无障碍指南', '用户研究洞察 · 十一月', '设计评审检查清单', '多语言团队的长篇内容编辑规范与写作参考资料'])[i],
   node_type: 'document', parent_id: i < 3 ? uuid(Number(kb.id.slice(-2)) * 100 + 20) : i < 5 ? uuid(Number(kb.id.slice(-2)) * 100 + 21) : null, position: i,
   source_type: i % 2 ? 'file' : 'text', file_name: i % 2 ? `design-reference-${i}.md` : null,
-  mime_type: 'text/markdown', size_bytes: 2400 + i * 512, revision: 1, updated_at: '2026-11-12T05:00:00Z',
+  mime_type: 'text/plain', size_bytes: 2400 + i * 512, revision: 1, updated_at: '2026-11-12T05:00:00Z',
   status: i === 3 ? 'learning' : i === 4 ? 'pending' : i === 5 ? 'failed' : 'learned',
   error_message: i === 5 ? (en ? 'Learning was interrupted. Check the document content and save again.' : '学习暂时中断，请检查文档内容后重新保存。') : null,
   chunk_count: i < 3 ? 12 : 0,
@@ -50,6 +50,7 @@ documents.push(...bases.flatMap(kb => Array.from({ length: 3 }, (_, i): Knowledg
   node_type: 'folder', parent_id: i === 2 ? uuid(Number(kb.id.slice(-2)) * 100 + 21) : null, position: i,
   source_type: 'text', file_name: null, content: '', status: 'learned', error_message: null,
 }))))
+for (const doc of documents.filter(doc => doc.node_type === 'document')) doc.content += '\n\n> **重点说明**\n\n| 场景 | 能力 |\n| --- | --- |\n| 办公 | 文档 |\n\n```ts\nconst ready = true\n```'
 if (params.get('scene') === 'empty-directory') documents = []
 if (params.get('scene') === 'long') {
   const first = documents[0]
@@ -61,7 +62,7 @@ window.monkeyai = {
   ...createBrowserHost(), kind: 'electron', platform: 'darwin',
   knowledgeBases: nativeKnowledge ?? { open: async (_scope, id) => { const url = new URL(location.href); url.searchParams.set('kb', id); location.assign(url) } },
   accountRequest: async (method, input) => {
-    const p = input as ShareTargets & { remove?: boolean; id?: string; documentId?: string; page: number; page_size: number; owner?: string; q?: string; status?: string; etag?: string; input: KnowledgeBaseInput & KnowledgeDocumentInput }
+    const p = input as ShareTargets & { remove?: boolean; id?: string; documentId?: string; page: number; page_size: number; owner?: string; q?: string; status?: string; etag?: string; input: KnowledgeBaseInput & KnowledgeDocumentInput & Partial<KnowledgeDocumentMove> & KnowledgeDocumentBatch }
     await new Promise(resolve => setTimeout(resolve, params.get('scene') === 'loading' ? 60000 : 160))
     if (params.get('scene') === 'error') return { error: { code: -32600, message: 'Invalid request', data: { reason: 'knowledge_unavailable' } } }
     if (params.get('scene') === 'network-error') return { error: { code: -32603, message: 'connection_refused' } }
@@ -83,6 +84,28 @@ window.monkeyai = {
     } else if (method.endsWith('/documents/list')) {
       const items = documents.filter(doc => doc.kb_id === p.id && (!p.status || doc.status === p.status) && (!p.q || [doc.title, doc.file_name].join(' ').toLowerCase().includes(p.q.toLowerCase())))
       result = { items: items.slice((p.page - 1) * p.page_size, p.page * p.page_size).map(({ content: _content, ...summary }) => summary), total_count: items.length, page: p.page, page_size: p.page_size }
+    } else if (method.endsWith('/documents/move')) {
+      const doc = documents.find(doc => doc.id === p.documentId)!
+      const prev = documents.find(doc => doc.id === p.input.prev_id), next = documents.find(doc => doc.id === p.input.next_id)
+      doc.parent_id = p.input.parent_id
+      doc.position = prev && next ? (prev.position! + next.position!) / 2 : prev ? prev.position! + 1000 : next ? next.position! - 1000 : Math.max(0, ...documents.filter(item => item.kb_id === p.id && item.parent_id === doc.parent_id).map(item => item.position ?? 0)) + 1000
+      result = doc
+    } else if (method.endsWith('/documents/batch')) {
+      const succeeded: string[] = [], failed: { id: string; reason: string }[] = []
+      for (const id of p.input.ids) {
+        if (params.has('fail-batch') && id === p.input.ids.at(-1)) { failed.push({ id, reason: '预览失败：请重试' }); continue }
+        const node = documents.find(doc => doc.id === id)
+        if (!node) { failed.push({ id, reason: '内容不存在' }); continue }
+        if (p.input.action === 'move') { node.parent_id = p.input.parent_id; node.position = Math.max(0, ...documents.map(item => item.position ?? 0)) + 1000 }
+        else {
+          const removed = new Set([id])
+          let size = 0
+          while (size !== removed.size) { size = removed.size; for (const doc of documents) if (doc.parent_id && removed.has(doc.parent_id)) removed.add(doc.id) }
+          documents = documents.filter(doc => !removed.has(doc.id))
+        }
+        succeeded.push(id)
+      }
+      result = { succeeded, failed }
     } else if (method.endsWith('/documents/get')) result = documents.find(doc => doc.id === p.documentId)
     else if (method.endsWith('/documents/save')) {
       const previous = documents.find(doc => doc.id === p.documentId)

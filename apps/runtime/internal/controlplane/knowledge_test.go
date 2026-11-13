@@ -1,5 +1,5 @@
 // [INPUT]: 依赖真实 HTTP 替身、账号知识库客户端和版本冲突。
-// [OUTPUT]: 验证分页、只读权限、原 ETag、文档归属、父节点和文件夹输入及入队回执。
+// [OUTPUT]: 验证分页、只读权限、原 ETag、文档归属、父节点、文件夹输入、移动排序、批量部分失败与上限及入队回执。
 // [POS]: 知识库控制面契约回归；不连接真实账号或提交真实文档。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package controlplane
@@ -208,5 +208,83 @@ func TestKnowledgeFolderAndParentContract(t *testing.T) {
 		if _, err := knowledgeInput(input, true); err == nil {
 			t.Fatalf("invalid directory input accepted: %#v", input)
 		}
+	}
+}
+
+func TestKnowledgeMoveAndBatch(t *testing.T) {
+	user, kb, doc, parent, prev, next := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
+	owned, writes := true, 0
+	var path string
+	var body map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			owner := user
+			if !owned {
+				owner = uuid.NewString()
+			}
+			w.Header().Set("ETag", `"1"`)
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": kb, "revision": 1, "ownership_type": "user", "user": map[string]any{"id": owner}})
+			return
+		}
+		writes++
+		path = r.URL.Path
+		if r.Method != http.MethodPost {
+			t.Error(r.Method)
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if strings.HasSuffix(path, "/batch") {
+			_ = json.NewEncoder(w).Encode(map[string]any{"succeeded": []string{doc}, "failed": []any{map[string]any{"id": parent, "reason": "内容不存在"}}})
+		} else {
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": doc, "kb_id": kb, "parent_id": parent})
+		}
+	}))
+	defer server.Close()
+	api := New(server.URL, func(context.Context) (string, error) { return "oauth", nil })
+	defer api.Stop()
+	client := NewResourceClient(api, user)
+	p := map[string]any{"id": kb, "documentId": doc, "input": map[string]any{"parent_id": parent, "prev_id": prev, "next_id": next}}
+	if _, err := client.Knowledge(t.Context(), "documents/move", p); err != nil {
+		t.Fatal(err)
+	}
+	if path != "/api/v1/kb/"+kb+"/documents/move" || body["id"] != doc || body["parent_id"] != parent || body["prev_id"] != prev || body["next_id"] != next {
+		t.Fatal(path, body)
+	}
+	p = map[string]any{"id": kb, "input": map[string]any{"action": "delete", "ids": []any{doc, parent}}}
+	result, err := client.Knowledge(t.Context(), "documents/batch", p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if path != "/api/v1/kb/"+kb+"/documents/batch" || len(result.(map[string]any)["failed"].([]any)) != 1 {
+		t.Fatal(path, result)
+	}
+	owned = false
+	if _, err := client.Knowledge(t.Context(), "documents/batch", p); err == nil || writes != 2 {
+		t.Fatal("non-owner mutation", writes, err)
+	}
+	for _, input := range []map[string]any{
+		{"action": "move", "ids": []any{doc}},
+		{"action": "delete", "ids": []any{}},
+		{"action": "delete", "ids": []any{doc, doc}},
+		{"action": "delete", "ids": []any{"../escape"}},
+		{"action": "restudy", "ids": []any{doc}},
+		{"action": "move", "ids": []any{doc}, "parent_id": 123},
+		{"action": "move", "ids": []any{doc}, "parent_id": nil, "extra": true},
+	} {
+		if _, err := knowledgeOperationInput(input, true); err == nil {
+			t.Fatal(input)
+		}
+	}
+	if _, err := knowledgeOperationInput(map[string]any{"parent_id": nil}, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := knowledgeOperationInput(map[string]any{"parent_id": nil, "next_id": "../escape"}, false); err == nil {
+		t.Fatal("invalid sibling accepted")
+	}
+	ids := make([]any, 201)
+	for i := range ids {
+		ids[i] = uuid.NewString()
+	}
+	if _, err := knowledgeOperationInput(map[string]any{"action": "delete", "ids": ids}, true); err == nil {
+		t.Fatal("batch limit not enforced")
 	}
 }

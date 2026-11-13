@@ -1,10 +1,16 @@
 /**
  * [INPUT]: 依赖知识库的权限、文本导入和异步学习契约。
- * [OUTPUT]: 提供知识库设置、学习进度、功能缺失、加载失败和文档编辑的中英文文案。
+ * [OUTPUT]: 提供知识库设置、学习进度、功能缺失、加载失败和文档编辑、移动与批量操作的中英文文案。
  * [POS]: 设置词表的知识库分区；不把入队成功表述为学习完成。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 export const knowledgeBasesZh = {
+  batch: '批量操作', selectNode: '选择 {{name}}', selectVisible: '选择筛选结果', checkedCount: '已选 {{count}} 项', selectAll: '全选', clearChecked: '清空', batchLimit: '最多选择 {{count}} 项',
+  move: '移动', moveSelected: '移动所选资料', deleteSelected: '删除所选资料', destination: '目标文件夹',
+  batchMoveHint: '将移动 {{count}} 项资料。选中文件夹时，其内容会一起移动。',
+  batchDeleteHint: '将永久删除 {{count}} 项资料及其检索索引。选中文件夹内的全部内容也会删除，即使内容未单独勾选。',
+  batchPartial: '{{succeeded}} 项成功，{{failed}} 项失败。请核对下方原因，重试只提交失败项。', operationComplete: '操作完成',
+
   hint: '集中保存参考资料。开始会话时选择一个或多个知识库，助理即可检索其中的已学习文档。',
   selectionHint: '选择本次会话可使用的知识库，支持多选。', selectedCount: '本次会话已选择 {{count}} 个知识库',
   clearSelection: '清空选择', manage: '管理知识库', selectionLimit: '每次会话最多选择 {{count}} 个知识库。',
@@ -34,6 +40,12 @@ export const knowledgeBasesZh = {
   documentEditHint: '保存将替换当前正文并重新学习。多人或助理同时编辑时，请先核对最新正文。',
 }
 export const knowledgeBasesEn: Record<keyof typeof knowledgeBasesZh, string> = {
+  batch: 'Select items', selectNode: 'Select {{name}}', selectVisible: 'Select filtered results', checkedCount: '{{count}} selected', selectAll: 'Select all', clearChecked: 'Clear', batchLimit: 'Select up to {{count}} items',
+  move: 'Move', moveSelected: 'Move selected items', deleteSelected: 'Delete selected items', destination: 'Destination folder',
+  batchMoveHint: 'Move {{count}} items. Contents of selected folders move with them.',
+  batchDeleteHint: 'Permanently delete {{count}} items and their search indexes. All contents of selected folders will also be deleted, even if not individually selected.',
+  batchPartial: '{{succeeded}} succeeded, {{failed}} failed. Review the reasons below. Retrying submits only failed items.', operationComplete: 'Operation completed',
+
   hint: 'Keep reference material together. Select one or more knowledge bases when starting a conversation to search their learned documents.',
   selectionHint: 'Choose the knowledge bases for this conversation. You can select more than one.', selectedCount: '{{count}} knowledge bases selected for this conversation',
   clearSelection: 'Clear selection', manage: 'Manage knowledge bases', selectionLimit: 'Select up to {{count}} knowledge bases per conversation.',
