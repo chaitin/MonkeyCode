@@ -27,6 +27,7 @@ const code = ts.transpileModule(readFileSync(new URL('../../src/features/session
 export const composerCss = ['composer-layout.css', 'composer.css'].map(name => readFileSync(new URL('../../src/shared/ui/' + name, import.meta.url), 'utf8')).join('\n')
 const controlsCode = ts.transpileModule(readFileSync(new URL('../../src/features/sessions/ComposerControls.tsx', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText
 const layoutCode = ts.transpileModule(readFileSync(new URL('../../src/features/sessions/useComposerLayout.ts', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+const queueActionsCode = ts.transpileModule(readFileSync(new URL('../../src/features/sessions/queue-actions.ts', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
 export const tick = () => new Promise((resolve) => setImmediate(resolve))
 // @ 搜索有 100ms 防抖，等它发出请求并拿到结果
 export const settle = async () => { await new Promise((resolve) => setTimeout(resolve, 150)); await tick() }
@@ -101,6 +102,7 @@ export function fixture({ platform = 'darwin', browserPlatform = '' } = {}) {
   }
   dependencies['./ComposerControls'] = load(controlsCode)
   dependencies['./useComposerLayout'] = load(layoutCode)
+  dependencies['./queue-actions'] = load(queueActionsCode)
   const module = { exports: load(code) }
   return {
     notifications,

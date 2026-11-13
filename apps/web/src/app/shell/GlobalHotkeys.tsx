@@ -1,11 +1,10 @@
 /**
  * [INPUT]: 依赖路由、侧栏上下文、设置与搜索弹窗、工作区面板、快捷键绑定和宿主转发能力。
- * [OUTPUT]: 导出 GlobalHotkeys，注册工作台快捷键并同步宿主转发清单。
+ * [OUTPUT]: 导出 GlobalHotkeys，注册工作台快捷键并同步宿主转发清单；新建会话沿用上一个对话所属项目。
  * [POS]: SidebarProvider 内的全局快捷键接线层；按键行为独立于入口提示的显示。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useCallback, useEffect } from 'react'
-import { useNavigate } from 'react-router'
 import { useSidebar } from '@monkeyai/ui/components/sidebar'
 import { useSettingsDialog } from '@/features/settings/useSettingsDialog'
 import { useContextPanel } from '@/features/workspace/useContextPanel'
@@ -13,11 +12,12 @@ import { host } from '@/services/host'
 import { forwardedCombos } from '@/shared/hotkeys/registry'
 import { useHotkey, useHotkeyBindings } from '@/shared/hotkeys/useHotkey'
 import { useSearchable, useSearchDialog } from './search-dialog'
+import { useNewSession } from './useNewSession'
 
 // 全局快捷键都在这里注册：一个地方能看全，也就不会出现两套监听各有各的失效条件。
 // 必须在 SidebarProvider 里面才能用 useSidebar（移动端抽屉和桌面侧栏是两个状态）。
 export function GlobalHotkeys() {
-  const navigate = useNavigate()
+  const newSession = useNewSession()
   const { show: openSettings } = useSettingsDialog()
   const { toggleSidebar } = useSidebar()
   const setSearchOpen = useSearchDialog((s) => s.setOpen)
@@ -31,7 +31,7 @@ export function GlobalHotkeys() {
     void host.setHotkeys(forwardedCombos(bindings)).catch(() => {})
   }, [bindings])
 
-  useHotkey('newSession', useCallback(() => { void navigate('/', { flushSync: true }) }, [navigate]))
+  useHotkey('newSession', newSession)
   // 搜索是个弹窗，侧栏收着也不用展开；没东西可搜时不占这个键
   useHotkey('searchSessions', useCallback(() => setSearchOpen(true), [setSearchOpen]), searchable)
   useHotkey('settings', useCallback(() => openSettings(), [openSettings]))
