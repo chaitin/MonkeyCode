@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
-import { browserExtensionId, browserHostRegistered, nativeManifestPaths, registerBrowserHost, unregisterBrowserHost } from '../src/main/browser/native-registration.ts'
+import { browserExtensionId, browserHostRegistered, hasBrowserHostRegistration, nativeManifestPaths, registerBrowserHost, unregisterBrowserHost } from '../src/main/browser/native-registration.ts'
 
 const extensionDirectory = fileURLToPath(new URL('../../browser-extension', import.meta.url))
 function fixture(t, platform = 'darwin') {
@@ -30,6 +30,22 @@ test('native registration uses exact extension origins and repairs an applicatio
   assert.equal(browserHostRegistered(moved), false)
   registerBrowserHost(moved)
   assert.equal(browserHostRegistered(moved), true)
+})
+
+test('a browser whose manifest cannot be written warns instead of failing the whole registration', t => {
+  const options = fixture(t)
+  const browsers = join(options.homeDir, 'Library/Application Support')
+  mkdirSync(browsers, { recursive: true })
+  writeFileSync(join(browsers, 'Microsoft Edge'), 'not a directory')
+  assert.deepEqual(registerBrowserHost(options), [{ code: 'native_host_registration_failed', browser: 'Microsoft Edge' }])
+  const [chrome, edge] = nativeManifestPaths(options)
+  assert.ok(existsSync(chrome))
+  assert.equal(existsSync(edge), false)
+  assert.equal(browserHostRegistered(options), true, 'the browser that was written can still connect')
+  assert.equal(hasBrowserHostRegistration(options), true, 'the marker makes the next start retry the missing browser')
+  unregisterBrowserHost(options)
+  assert.equal(existsSync(chrome), false)
+  assert.equal(browserHostRegistered(options), false)
 })
 
 test('development registration cannot overwrite production hosts', t => {
@@ -101,11 +117,16 @@ test('Windows status checks the registry and unregister preserves keys redirecte
   }
   registerBrowserHost(options, run)
   assert.equal(browserHostRegistered(options, run), true)
-  const foreignKey = [...values.keys()][0]
-  values.set(foreignKey, 'C:\\Other Installation\\native.json')
-  assert.equal(browserHostRegistered(options, run), false)
+  const [chromeKey, edgeKey] = [...values.keys()]
+  const foreign = 'C:\\Other Installation\\native.json'
+  values.set(edgeKey, foreign)
+  assert.equal(browserHostRegistered(options, run), true, 'a browser still pointing here keeps the host registered')
   unregisterBrowserHost(options, run)
-  assert.equal(values.get(foreignKey), 'C:\\Other Installation\\native.json')
+  assert.equal(values.get(edgeKey), foreign)
   assert.equal(values.size, 1)
   assert.ok(!existsSync(nativeManifestPaths(options)[0]))
+  assert.equal(browserHostRegistered(options, run), false)
+  registerBrowserHost(options, run)
+  for (const key of [chromeKey, edgeKey]) values.set(key, foreign)
+  assert.equal(browserHostRegistered(options, run), false, 'no browser points at this installation any more')
 })

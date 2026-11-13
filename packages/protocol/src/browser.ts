@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖标准 URL、JSON 与文本编码 API，无运行时宿主依赖。
- * [OUTPUT]: 导出内置与扩展浏览器工具及准确参数、等待条件与截图恢复、标签页 ID 来源指引、共享 URL 长度上限、分页、内置/扩展下载、浏览器续接与交互恢复契约；面板可见性仍由用户控制。
+ * [OUTPUT]: 导出内置与扩展浏览器工具及准确参数、等待条件与截图恢复、标签页 ID 来源指引、共享 URL 长度上限、分页、内置/扩展下载、浏览器续接与交互恢复契约、个别浏览器登记失败的警告；面板可见性仍由用户控制。
  * [POS]: 桌面宿主、runtime 与扩展共用的协议边界；工具名称与参数在此统一定义。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -77,10 +77,15 @@ export interface BrowserHostStatus {
   connections: BrowserConnection[]
   extensionId: string
   extensionPath?: string
+  /** 至少一个浏览器已登记，可继续安装扩展并连接。 */
   registered: boolean
+  /** 逐个浏览器登记时写不进去的那个；其余浏览器不受影响。 */
+  warnings?: BrowserHostWarning[]
   helperVersion?: string
   reason?: string
 }
+/** 某个浏览器无法登记本机宿主；同一安装的其他浏览器仍然可用。 */
+export interface BrowserHostWarning { code: string; browser: string }
 /** A tab observed in the connected browser. Only enumerated under full control. */
 export interface BrowserListedTab { tabId: number; url: string; title: string; active: boolean; windowId: number }
 export interface BrowserSessionState {

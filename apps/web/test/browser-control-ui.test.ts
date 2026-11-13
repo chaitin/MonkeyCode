@@ -105,6 +105,16 @@ test('connecting opens installation, and checking queries the host without claim
   assert.equal(f.container.querySelector('.browser-install-guide'), null)
 })
 
+test('a browser that could not be registered shows a warning without blocking the others', async t => {
+  const f = await fixture(t, { settings: true, connected: false })
+  f.status.warnings = [{ code: 'native_host_registration_failed', browser: 'Microsoft Edge' }]
+  await f.publish()
+  assert.ok(f.container.querySelector('.browser-setup'), 'the other browser stays registered, so setup continues')
+  assert.ok(f.container.textContent?.includes('browserControl.warnings.native_host_registration_failed browser=Microsoft Edge'))
+  await f.click('install.start')
+  assert.ok(f.container.querySelector('.browser-install-guide'), 'the installation steps still open')
+})
+
 test('page controls focus, pause, resume and release the right page with success feedback', async t => {
   const f = await fixture(t, { tabs: [structuredClone(page)] })
   assert.equal(f.buttons('takeOver').length, 0)

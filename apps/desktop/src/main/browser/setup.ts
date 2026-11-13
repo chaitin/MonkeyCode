@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖浏览器桥接、账号、网站权限、能力服务与可信 IPC。
- * [OUTPUT]: 按宿主能力启用浏览器控制并同步辅助进程恢复状态；复核当前账号后重置网站权限，跨 Electron 版本等待路径复制完成；退出时仅关闭已启用的检索服务，并释放桥接与控制服务。
+ * [OUTPUT]: 按宿主能力启用浏览器控制并同步辅助进程恢复状态；部分浏览器登记失败时随状态回传警告，复核当前账号后重置网站权限，跨 Electron 版本等待路径复制完成；退出时仅关闭已启用的检索服务，并释放桥接与控制服务。
  * [POS]: 浏览器服务装配边界；停用不启动本机桥接或 MCP 服务。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -8,7 +8,7 @@ import { existsSync, rmSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { app, clipboard, dialog, shell } from 'electron'
-import { BROWSER_ID, type BrowserHostDescriptor, type BrowserHostStatus, type BrowserScope } from '@monkeyai/protocol/browser'
+import { BROWSER_ID, type BrowserHostDescriptor, type BrowserHostStatus, type BrowserHostWarning, type BrowserScope } from '@monkeyai/protocol/browser'
 import { currentAccount, isLoggedIn, profileDir } from '../accounts'
 import { handle, integer, liveWindows, none, record, text, trustedWindow } from '../ipc'
 import { resourcesDir } from '../paths'
@@ -24,6 +24,8 @@ import { BrowserOperationStore } from './operations'
 import { browserExtensionId, browserHostRegistered, hasBrowserHostRegistration, registerBrowserHost, unregisterBrowserHost, type NativeRegistrationOptions } from './native-registration'
 
 let service: BrowserService | null = null
+/** 上次登记时写不进去的浏览器；其余浏览器照常可用。 */
+let registrationWarnings: BrowserHostWarning[] = []
 let bridge: NativeBrowserBridge | HarmonyBrowserBridge | null = null
 let ready: Promise<void> | null = null
 let capabilityChanged: () => void = () => {}
@@ -96,7 +98,7 @@ export function setupBrowserControl(enabled = true): void {
   const status = (): BrowserHostStatus => {
     let extensionId = ''
     try { extensionId = browserExtensionId(extensionSource) } catch { /* Report the missing extension bundle below. */ }
-    return { available: bridgeReady && Boolean(extensionId), builtinAvailable: !ohos && Boolean(currentService.hostDescriptor), instance: currentService.instance, stateVersion: statusVersion, connections: currentService.listConnections(), extensionId, extensionPath: extensionDirectory || undefined, registered, helperVersion: currentBridge.version || undefined, reason: reason ?? (!extensionId ? 'browser_extension_missing' : undefined) }
+    return { available: bridgeReady && Boolean(extensionId), builtinAvailable: !ohos && Boolean(currentService.hostDescriptor), instance: currentService.instance, stateVersion: statusVersion, connections: currentService.listConnections(), extensionId, extensionPath: extensionDirectory || undefined, registered, warnings: registrationWarnings.length ? registrationWarnings : undefined, helperVersion: currentBridge.version || undefined, reason: reason ?? (!extensionId ? 'browser_extension_missing' : undefined) }
   }
   const publish = () => {
     statusVersion++
@@ -115,7 +117,7 @@ export function setupBrowserControl(enabled = true): void {
   bridge.on('unavailable', value => { bridgeReady = false; reason = value === 'version_mismatch' ? value : 'native_host_unavailable'; publish() })
   void start()
   if (!ohos && hasBrowserHostRegistration(registration)) {
-    try { registerBrowserHost(registration); registered = true } catch { /* A failed repair stays visible in Browser settings. */ }
+    try { registrationWarnings = registerBrowserHost(registration); registered = true } catch { /* A failed repair stays visible in Browser settings. */ }
   }
   const scope = (value: unknown): BrowserScope => {
     const input = record(value, 'invalid_browser_scope'), account = currentAccount()
@@ -139,7 +141,7 @@ export function setupBrowserControl(enabled = true): void {
       if (exportedDirectory && existsSync(exportedDirectory)) {
         try { publishHarmonyExtension(extensionSource, exportedDirectory, app.getVersion()) } catch { /* 目录暂时写不了时仍显示上次的路径 */ }
       }
-    } else registerBrowserHost(registration)
+    } else registrationWarnings = registerBrowserHost(registration)
     registered = true
     await start()
     return status()
@@ -148,7 +150,7 @@ export function setupBrowserControl(enabled = true): void {
     await currentBridge.stop()
     bridgeReady = false
     if (ohos) { reason = undefined; registered = true; publish(); return status() }
-    try { unregisterBrowserHost(registration); reason = undefined }
+    try { unregisterBrowserHost(registration); reason = undefined; registrationWarnings = [] }
     finally { registered = browserHostRegistered(registration); publish() }
     return status()
   })
