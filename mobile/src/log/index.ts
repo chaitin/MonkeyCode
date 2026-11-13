@@ -26,6 +26,7 @@ export {
   currentLogFile,
   LAUNCH_ID,
   listAppLogs,
+  resolveLaunchId,
   shareAppLog,
 } from './native';
 export type { AppLogFile, LogFields, LogLevel, LogRecord } from './types';

@@ -133,6 +133,26 @@ class MonkeyHoldingHandTurboModule : public ArkTSTurboModule {
   }
 };
 
+/**
+ * ArkTS 侧 MonkeyAppLogsTurboModule 的 CPP 包装。
+ *
+ * 三个同步方法用 ARK_METHOD_METADATA，两个返回 Promise 的用 ARK_ASYNC_METHOD_METADATA。
+ * argc 与 JS 实参一致：append 一个字符串、share 一个文件名，其余无参。
+ */
+class MonkeyAppLogsTurboModule : public ArkTSTurboModule {
+ public:
+  MonkeyAppLogsTurboModule(const ArkTSTurboModule::Context ctx, const std::string name)
+      : ArkTSTurboModule(ctx, name) {
+    methodMap_ = {
+        ARK_METHOD_METADATA(launchId, 0),
+        ARK_METHOD_METADATA(currentFile, 0),
+        ARK_METHOD_METADATA(append, 1),
+        ARK_ASYNC_METHOD_METADATA(list, 0),
+        ARK_ASYNC_METHOD_METADATA(share, 1),
+    };
+  }
+};
+
 class MonkeyTurboModuleFactoryDelegate : public TurboModuleFactoryDelegate {
  public:
   SharedTurboModule createTurboModule(Context ctx, const std::string& name) const override {
@@ -156,6 +176,9 @@ class MonkeyTurboModuleFactoryDelegate : public TurboModuleFactoryDelegate {
     }
     if (name == "MonkeyQrScanner") {
       return std::make_shared<MonkeyQrScannerTurboModule>(ctx, name);
+    }
+    if (name == "MonkeyAppLogs") {
+      return std::make_shared<MonkeyAppLogsTurboModule>(ctx, name);
     }
     return nullptr;
   }

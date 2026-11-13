@@ -7,6 +7,7 @@
 jest.mock('../src/log/native', () => ({
   appendLine: jest.fn(() => true),
   LAUNCH_ID: 'l-test',
+  resolveLaunchId: () => 'l-test',
   appLogsSupported: () => true,
   listAppLogs: async () => [],
   shareAppLog: async () => undefined,

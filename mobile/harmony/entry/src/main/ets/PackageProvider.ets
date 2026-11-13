@@ -58,6 +58,11 @@ import NativeNavigationPackage from './navigation/NativeNavigationPackage';
 */
 import MonkeyQrScannerPackage from './qrscanner/MonkeyQrScannerPackage';
 import MonkeyHoldingHandPackage from './holdinghand/MonkeyHoldingHandPackage';
+/*
+  运行日志：实时落盘 + 崩溃事件订阅。没有它时设置页的「APP 运行数据」
+  整节不显示，日志也不会落盘（JS 侧会退化成只输出到控制台）。
+*/
+import MonkeyAppLogsPackage from './applogs/MonkeyAppLogsPackage';
 
 export function getRNOHPackages(ctx: RNPackageContext): RNOHPackage[] {
   return [
@@ -73,5 +78,6 @@ export function getRNOHPackages(ctx: RNPackageContext): RNOHPackage[] {
     new NativeNavigationPackage(ctx),
     new MonkeyQrScannerPackage(ctx),
     new MonkeyHoldingHandPackage(ctx),
+    new MonkeyAppLogsPackage(ctx),
   ];
 }

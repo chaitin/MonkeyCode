@@ -76,7 +76,7 @@
 | `app.exit.summary` | 原生 | `reason`、`importance`、`timestamp`、`pre_launch_id` | 异常时 warn |
 | `app.foreground` | JS | `app_session_id`、`prev_state` | info |
 | `app.background` | JS | `app_session_id`、`dwell_ms` | info |
-| `app.crash` | 原生 | `kind`、`fatal`、`foreground` | error |
+| `app.crash` | 原生 | `kind`、`fatal`、`foreground`、`release_type`、`process_life_time`、`exception_name`、`frames_count`、`occurred_at` | error |
 | `sys.memory.pressure` | 原生 | `level`、`level_name`、`avail_mb` | warn |
 | `sys.network.change` | 原生 | `type`(`wifi`/`cellular`/`ethernet`/`none`)、`metered`、`vpn` | info |
 | `sys.thermal` | 原生 | `state`(`nominal`/`fair`/`serious`/`critical`)、`low_power` | info |
@@ -209,8 +209,9 @@ iOS MetricKit 归类。判定不出来就是 `unknown`，不猜。
 ## 6. 落盘、保留与读取
 
 - 目录：应用数据目录下的 `app-logs/`（Android `filesDir/app-logs`，
-  iOS `Application Support/AppLogs`）；iOS 设置 `NSURLIsExcludedFromBackupKey`，
-  Android 已 `allowBackup=false`。
+  iOS `Application Support/AppLogs`，鸿蒙 `filesDir/app-logs`）；
+  iOS 设置 `NSURLIsExcludedFromBackupKey`，Android 已 `allowBackup=false`，
+  鸿蒙目录在应用沙箱内。
 - 文件粒度：**一次进程启动一个文件**，命名 `app-<13 位毫秒>-<launch_id 前 8 位>.log`。
   文件名以毫秒时间开头，按字典序降序即时间降序，与崩溃归档一致。
 - 实时写入：JS 侧按 500ms 或 40 条批量过 bridge，`warn`/`error` 与切后台时立即 flush；
@@ -220,6 +221,10 @@ iOS MetricKit 归类。判定不出来就是 `unknown`，不猜。
   避免一次异常刷屏把磁盘写满（新启动会是新文件）。
 - 读取：设置页「APP 运行数据」按时间倒序列出全部日志文件（大小、时间）；
   点击把该文件打包成 ZIP（内含 `app.log`），通过系统分享框导出。
+- 三端导出差异：Android 用 `FileProvider` + `ACTION_SEND`，iOS 用
+  `UIActivityViewController`，鸿蒙用 `zlib.compressFile` + `DocumentViewPicker.save()`
+  （用户选择保存位置）。鸿蒙的 ShareKit 不在项目可核对的文档内，因此暂不调用
+  `systemShare`，避免猜签名；保存后可从文件管理继续分享。
 - 崩溃 ZIP 不重复附带运行日志：两者在同一目录，用户可分别分享。
 - 任何写入失败都不得影响业务调用，也不要重试刷屏。
 
@@ -256,18 +261,30 @@ iOS MetricKit 归类。判定不出来就是 `unknown`，不猜。
 8. Keychain 不可用：`keychain.op.result op=set code=-34018` + `auth.fail stage=keychain`。
 9. 连续启动 22 次：目录里只剩最近 20 个日志文件，且每个都能单独解压。
 10. 运行中直接杀进程再重启：上次日志的最后一行仍在，不需要正常退出。
+11. 鸿蒙触发一次 JsError 或 NativeCrash，重启后日志里出现 `app.crash`，
+    且 `crash-logs/` 下有对应的系统故障文件留档。
 
 每个场景都必须能只看日志回答「哪一步、什么码、多久、能不能重试」；
 只能靠界面显示推断的场景视为字段不足。
 
 ## 9. 平台边界
 
+- 鸿蒙：`MonkeyAppLogs` 走 RNOH TurboModule（ArkTS 实现 + C++ 胶水 + 两侧注册）。
+  写入方只有 RN worker 一个：TurboModule 跑在 worker 的 ArkTS 上下文，与 UIAbility
+  主线程不是同一个 VM，模块单例不共享；因此主线程不初始化日志，只在 `onDestroy`
+  删除哨兵文件（文件系统是两者唯一的共享介质）。
+  崩溃订阅按官方 HiAppEvent 文档（`dfx/hiappevent-watcher-crash-events-arkts.md`）
+  用 `addWatcher` + `onReceive` 订阅 `domain.OS` 的 `APP_CRASH`，覆盖
+  NativeCrash 与 JsError；事件在下次启动投递，因此写在新的日志文件里。
+  系统故障日志（`external_log`）复制到 `crash-logs/`（最多 5 份）后删除原文件，
+  避免占满系统 5 MB 配额。退出归类只有 `first_run` / `unknown`
+  ——鸿蒙没有 Android `ApplicationExitInfo` 的等价接口，判不出来不猜；
+  正常收尾会删掉哨兵，因此 `unknown` 表示上次没有走完 `onDestroy`。
 - Android：`ApplicationExitInfo` 需要 Android 11+，系统只保留有限条；OOM 与用户
   从最近任务划掉通常没有进程内日志。`onTrimMemory`、`ConnectivityManager`、
   `PowerManager` 提供内存、网络与温控信号。
 - iOS：`applicationWillTerminate` 在用户划掉或崩溃时不保证调用；MetricKit 延迟送达、
   调试器下不保证、不是所有 OOM 都有诊断。不用自行安装 POSIX 信号处理器。
-- 鸿蒙：本期不接入。`harmony/` 目前没有日志与崩溃模块，接入需按目标 API 版本单独验证。
 - 符号化：需要对应构建的 JS source map、Android R8 mapping、iOS dSYM；日志本身不含
   符号，导出后按版本匹配。
 

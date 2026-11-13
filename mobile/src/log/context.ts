@@ -9,7 +9,7 @@ import { AppState, Platform } from 'react-native';
 
 import { APP_VERSION } from '../build';
 import { describeMobileClient } from '../lib/client-info';
-import { appendLine, LAUNCH_ID } from './native';
+import { appendLine, resolveLaunchId } from './native';
 import type { LogScalar } from './types';
 
 export interface LogContext {
@@ -69,7 +69,8 @@ export function setLogScopeContext(next: { machineId?: string; server?: string }
 export function logContext(): LogContext {
   const info = readDevice();
   return {
-    launch_id: LAUNCH_ID,
+    // 每次都问一次原生：鸿蒙的 TurboModule 可能在模块加载后稍晚才就绪
+    launch_id: resolveLaunchId(),
     app_session_id: appSessionId,
     platform: info.platform,
     os_version: info.os_version,

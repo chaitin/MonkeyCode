@@ -8,7 +8,7 @@
 
 Android／iOS 本机崩溃日志由原生 `MonkeyCrashLogs` 管理，反馈页只列出和分享 ZIP，最多保留 10 份；不自动上传、不吞掉原错误处理。平台覆盖、隐私边界与验收见 [CRASH-LOGS.md](docs/CRASH-LOGS.md)。
 
-运行日志由原生 `MonkeyAppLogs` 实时写入应用数据目录的 `app-logs/`，一次启动一个文件、最多保留 20 份；JS 侧统一走 `src/log/`（`logEvent` / `createEventLogger`），字段先经 `redact` 脱敏再落盘。反馈页「APP 运行数据」按时间倒序列出文件，点击打包成 ZIP 通过系统分享，不自动上传。事件、字段与红线见 [APP-LOGGING.md](docs/APP-LOGGING.md)；新增事件先改文档再改代码。
+运行日志由原生 `MonkeyAppLogs`（Android / iOS / 鸿蒙三端）实时写入应用数据目录的 `app-logs/`，一次启动一个文件、最多保留 20 份；JS 侧统一走 `src/log/`（`logEvent` / `createEventLogger`），字段先经 `redact` 脱敏再落盘。反馈页「APP 运行数据」按时间倒序列出文件，点击打包成 ZIP 通过系统分享，不自动上传。事件、字段与红线见 [APP-LOGGING.md](docs/APP-LOGGING.md)；新增事件先改文档再改代码。鸿蒙侧崩溃订阅走 HiAppEvent 的 `APP_CRASH`（覆盖 NativeCrash / JsError），`external_log` 复制到 `crash-logs/` 留档后删除原文件，避免占满系统 5 MB 配额。
 
 `BootstrapApp` 与 `App` 的窗口根 `SafeAreaProvider` 使用 `initialWindowMetrics` 初始化，首次布局通知未送达也能渲染启动页和主界面；后续变化仍由 provider 更新。独立 sheet 保持宿主自己的安全区坐标。
 

@@ -52,8 +52,11 @@ export function AppLogsSection() {
     setSharing(true);
     try {
       await shareAppLog(file.name);
-    } catch {
-      showToast('分享失败，请重试');
+    } catch (error) {
+      // 鸿蒙走系统保存面板，用户取消不是失败，不该弹错误
+      const cancelled =
+        error instanceof Error && error.message === 'share_cancelled';
+      if (!cancelled) showToast('分享失败，请重试');
     } finally {
       shareInProgress.current = false;
       setSharing(false);
@@ -71,7 +74,7 @@ export function AppLogsSection() {
               key={file.name}
               testID={`app-log-${file.name}`}
               label={new Date(file.timestamp).toLocaleString()}
-              subtitle={`${file.name}\n${Math.max(1, Math.ceil(file.size / 1024))} KB · 点击打包分享`}
+              subtitle={`${file.name}\n${Math.max(1, Math.ceil(file.size / 1024))} KB · 点击打包导出`}
               subtitleLines={3}
               showChevron={!sharing}
               onPress={() => share(file)}
@@ -82,7 +85,7 @@ export function AppLogsSection() {
         )}
       </SettingsSection>
       <Text style={styles.note}>
-        每次启动一个文件，最多保留 20 份，超出自动删除最旧日志。点击后打包成 ZIP 通过系统分享；分享前请确认接收方。
+        每次启动一个文件，最多保留 20 份，超出自动删除最旧日志。点击后打包成 ZIP 导出（系统分享或保存到文件）；导出前请确认接收方。
       </Text>
     </>
   );

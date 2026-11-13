@@ -31,6 +31,7 @@ import { RNAbility } from '@rnoh/react-native-openharmony';
 import { window } from '@kit.ArkUI';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 
+import { markCleanExit } from '../applogs/AppLogs';
 import { applySystemBarTheme } from '../systembars/system-bars';
 
 const DOMAIN = 0x0000;
@@ -42,6 +43,18 @@ export default class EntryAbility extends RNAbility {
 
   override getRNOHWorkerScriptUrl() {
     return 'entry/ets/workers/RNOHWorker.ets';
+  }
+
+  /**
+   * 正常销毁：删掉崩溃哨兵。
+   *
+   * 运行日志的初始化与写入都在 RN worker 里（见 applogs/AppLogs.ets 的文件头），
+   * 这里不碰模块单例——主线程与 worker 是两个 ArkTS 上下文。
+   * 文件系统是两者唯一的共享介质，删哨兵这一步只需要路径。
+   */
+  override onDestroy(): void {
+    markCleanExit(this.context);
+    super.onDestroy();
   }
 
   /**
