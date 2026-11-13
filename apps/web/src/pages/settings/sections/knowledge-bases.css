@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖设置表面、主题文字与动效变量，以及知识库组件语义类名。
- * [OUTPUT]: 提供紧凑卡片与同布局骨架、创建者和默认开关同行的页脚、功能缺失空态、学习状态、固定窗口页面、顶部操作栏、两行批量选择工具栏及独立滚动的目录与正文。
+ * [OUTPUT]: 提供预留统计宽度的分类标签、紧凑卡片与同布局骨架、创建者和默认开关同行的页脚、功能缺失空态、学习状态、固定窗口页面、顶部操作栏、两行批量选择工具栏及独立滚动的目录与正文。
  * [POS]: 只作用于知识库；选中项背景高亮，拖放使用插入线和目标描边，滚动条复用共享显隐，减少动态效果时关闭动画。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -27,10 +27,10 @@
 .knowledge-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; }
 .knowledge-header > div:first-child { min-width: 0; flex: 1; }
 .knowledge-header h2 { margin: 0; font-size: 24px; line-height: 1.4; font-weight: 600; letter-spacing: -.025em; overflow-wrap: anywhere; }
-.knowledge-header p { max-width: 490px; margin-top: 10px; color: var(--knowledge-muted); font-size: 13px; line-height: 1.8; overflow-wrap: anywhere; }
 .knowledge-header-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; padding-top: 2px; }
 .knowledge-header h2[tabindex] { outline: none; }
 .knowledge-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--settings-divider); }
+.knowledge-category-count { display: inline-block; min-width: 2em; text-align: center; }
 .knowledge-search { min-width: 0; width: 230px; flex-shrink: 1; box-shadow: none; }
 .knowledge-search input { font-size: 13px; }
 
@@ -39,7 +39,7 @@
 .knowledge-card { display: flex; flex-direction: column; position: relative; min-width: 0; padding: 16px; border: 1px solid var(--settings-divider); border-radius: 12px; background: var(--settings-surface); transition: border-color 180ms, box-shadow 180ms, transform 180ms var(--motion-ease-invoke, ease-out); }
 .knowledge-card-top { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
 .knowledge-book { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; flex-shrink: 0; border-radius: 10px; background: var(--settings-group); color: var(--knowledge-success); }
-.knowledge-retrieval { flex-shrink: 0; color: var(--knowledge-muted); font-size: 11px; line-height: 1.5; }
+.knowledge-access { flex-shrink: 0; color: var(--knowledge-muted); font-size: 11px; line-height: 1.5; }
 .knowledge-card-subtitle { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 20px; }
 .knowledge-card-menu { position: relative; z-index: 2; margin-left: auto; margin-right: -7px; }
 .knowledge-card-title { min-width: 0; flex: 1; }
@@ -93,8 +93,8 @@
 .knowledge-card-skeleton > *, .knowledge-skeleton-row { animation: knowledge-pulse 1.6s ease-in-out infinite alternate; }
 .knowledge-skeleton-title { display: flex; align-items: center; height: 25.6px; }
 .knowledge-skeleton-title i { width: 60%; height: 16px; }
-.knowledge-card-skeleton .knowledge-retrieval { display: flex; align-items: center; height: 20px; }
-.knowledge-card-skeleton .knowledge-retrieval i { width: 64px; height: 10px; }
+.knowledge-card-skeleton .knowledge-access { display: flex; align-items: center; height: 20px; }
+.knowledge-card-skeleton .knowledge-access i { width: 32px; height: 10px; }
 .knowledge-card-skeleton .knowledge-description { display: flex; align-items: center; height: 20px; }
 .knowledge-card-skeleton .knowledge-description i { width: 85%; }
 .knowledge-card-skeleton .knowledge-progress-label { align-items: center; min-height: 18px; }
@@ -124,7 +124,7 @@
 @container (max-width: 400px) {
   .knowledge-toolbar [data-slot=tabs] { min-width: 0; width: 100%; }
   .knowledge-toolbar [data-slot=tabs-list] { width: 100%; gap: 0; padding-inline: 0; }
-  .knowledge-toolbar [data-slot=tabs-trigger] { padding-inline: 5px; font-size: 12px; }
+  .knowledge-toolbar [data-slot=tabs-trigger] { gap: 4px; padding-inline: 4px; font-size: 12px; }
 }
 @keyframes knowledge-enter { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes knowledge-spin { to { transform: rotate(360deg); } }

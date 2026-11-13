@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖账号知识库客户端、执行设备默认偏好、分类标签、资料卡片及共享资源分享弹窗。
- * [OUTPUT]: 提供知识库分类总数、搜索分页、新对话默认启用、按权限编辑与读写授权；服务端未开放时显示空态，卡片交给宿主打开原生窗口。
- * [POS]: 设置中的账号资源分区；切换账号重建视图，执行设备离线不影响查询。
+ * [OUTPUT]: 提供预留宽度的分类总数、搜索分页、新对话默认启用、按权限编辑与读写授权；首次统计加载留空，服务端未开放时显示空态，卡片交给宿主打开原生窗口。
+ * [POS]: 设置中的账号资源分区；标题与操作直接衔接分类列表，切换账号重建视图，执行设备离线不影响查询。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useCallback, useDeferredValue, useEffect, useState } from 'react'
@@ -70,11 +70,11 @@ function KnowledgeBases({ userId, serverUrl }: { userId: string; serverUrl: stri
   }
   return <div className="knowledge-page">
     <header className="knowledge-header">
-      <div><h2 className="settings-section-title">{t('settings.sections.knowledgeBases')}</h2>{!unavailable && <p>{t('settings.knowledgeBases.hint')}</p>}</div>
+      <div><h2 className="settings-section-title">{t('settings.sections.knowledgeBases')}</h2></div>
       {!unavailable && <div className="knowledge-header-actions"><KnowledgeRefresh loading={state.loading || counts.loading} onRefresh={refresh} /><ResourceCreateButton disabled={!state.data || Boolean(state.error)} label={t('settings.knowledgeBases.create')} onClick={() => setEditing({})} /></div>}
     </header>
     {!unavailable && <div className="knowledge-toolbar">
-      <Tabs value={owner} onValueChange={value => { setOwner(value as ResourceCategory); setQ(''); setPage(1) }}><TabsList variant="line" aria-label={t('settings.resources.categoriesLabel')}>{RESOURCE_CATEGORIES.map(category => <TabsTrigger key={category} value={category} aria-label={t('settings.resources.categories.' + category)} className="gap-2">{t('settings.resources.categories.' + category)}<span aria-hidden="true" className="text-xs tabular-nums text-muted-foreground">{counts.data?.[category] ?? '—'}</span></TabsTrigger>)}</TabsList></Tabs>
+      <Tabs value={owner} onValueChange={value => { setOwner(value as ResourceCategory); setQ(''); setPage(1) }}><TabsList variant="line" aria-label={t('settings.resources.categoriesLabel')}>{RESOURCE_CATEGORIES.map(category => <TabsTrigger key={category} value={category} aria-label={t('settings.resources.categories.' + category)} className="gap-2">{t('settings.resources.categories.' + category)}<span aria-hidden="true" className="knowledge-category-count text-xs tabular-nums text-muted-foreground">{counts.data?.[category] ?? (counts.error ? '—' : '')}</span></TabsTrigger>)}</TabsList></Tabs>
       <KnowledgeSearch label={t('settings.knowledgeBases.search')} value={q} onChange={value => { setQ(value); setPage(1) }} />
     </div>}
     {state.loading && !state.data && <KnowledgeLoading />}

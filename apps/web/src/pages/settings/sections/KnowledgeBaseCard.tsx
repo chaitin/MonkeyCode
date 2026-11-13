@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖知识库摘要、资料夹图标、共享资源菜单和创建者展示。
- * [OUTPUT]: 提供紧凑知识库卡片；标题下合并检索方式与标签，底部并列创建者和新对话默认开关。
+ * [OUTPUT]: 提供紧凑知识库卡片；标题下展示权限与标签，仅展示已填写的描述，底部并列创建者和新对话默认开关。
  * [POS]: 知识库目录的展示层；整卡打开详情，编辑、共享和删除动作由分区按独立管理权限注入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -28,15 +28,14 @@ export function KnowledgeBaseCard({ kb, onOpen, onEdit, onShare, onDelete, defau
       <span className="knowledge-book" aria-hidden="true"><HugeiconsIcon icon={LibraryIcon} size={22} strokeWidth={1.5} /></span>
       <div className="knowledge-card-title">
         <h3 id={labelId}><button type="button" className="knowledge-card-open" data-knowledge-id={kb.id} title={kb.name} onClick={onOpen}><span>{kb.name}</span></button></h3>
-        <div className="knowledge-card-subtitle">
-          {accessLabel && <span className="knowledge-retrieval">{accessLabel}</span>}
-          <span className="knowledge-retrieval">{t(kb.embedding_configured ? 'settings.knowledgeBases.hybrid' : 'settings.knowledgeBases.lexical')}</span>
+        {(accessLabel || kb.tags?.length || sharing) ? <div className="knowledge-card-subtitle">
+          {accessLabel && <span className="knowledge-access">{accessLabel}</span>}
           {(kb.tags?.length || sharing) ? <div className="knowledge-card-tags">{kb.tags?.map(tag => <span key={tag.id} title={tag.name}>{tag.name}</span>)}{sharing && <span title={sharing}>{sharing}</span>}</div> : null}
-        </div>
+        </div> : null}
       </div>
       {(onEdit || onShare || onDelete) && <div className="knowledge-card-menu"><ResourceActions name={kb.name} onEdit={onEdit} onShare={onShare} onDelete={onDelete} /></div>}
     </div>
-    <p className="knowledge-description" title={kb.description || undefined}>{kb.description || t('settings.knowledgeBases.noDescription')}</p>
+    {kb.description?.trim() && <p className="knowledge-description" title={kb.description}>{kb.description}</p>}
     <div className="knowledge-card-progress">
       <div className="knowledge-progress-label">
         <span>{t('settings.knowledgeBases.counts', { learned: kb.learned_count, total: kb.document_count })}</span>

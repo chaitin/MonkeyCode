@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖共享输入、按钮、图标、错误文案和知识库分页大小。
  * [OUTPUT]: 提供搜索、刷新、骨架、空态、分页和可重试的读取错误提示。
- * [POS]: 库与文档共用的无状态视图；骨架与紧凑卡片同布局，创建者与默认开关同行；分页只在多页时显示按钮。
+ * [POS]: 库与文档共用的无状态视图；骨架复用卡片的标题、权限、描述与页脚布局；分页只在多页时显示按钮。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useTranslation } from 'react-i18next'
@@ -34,7 +34,7 @@ export function KnowledgeLoading({ documents = false }: { documents?: boolean })
       : <div key={index} className="knowledge-card knowledge-card-skeleton" aria-hidden="true">
         <div className="knowledge-card-top">
           <span className="knowledge-book" />
-          <div className="knowledge-card-title"><div className="knowledge-skeleton-title"><i /></div><div className="knowledge-card-subtitle"><div className="knowledge-retrieval"><i /></div></div></div>
+          <div className="knowledge-card-title"><div className="knowledge-skeleton-title"><i /></div><div className="knowledge-card-subtitle"><div className="knowledge-access"><i /></div></div></div>
         </div>
         <div className="knowledge-description"><i /></div>
         <div className="knowledge-card-progress">
