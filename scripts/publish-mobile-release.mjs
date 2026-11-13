@@ -38,6 +38,46 @@ function storeUrl(base, path) { return new URL(safeRelativePath(path), base).hre
 function officialStore(url) {
   try { const value = new URL(url); return value.protocol === 'https:' && value.hostname === 'apps.apple.com' && !value.username && !value.password && /\/id\d+/.test(value.pathname) } catch { return false }
 }
+const IOS_BUNDLE_ID = 'com.chaitin.monkeyai'
+const IOS_CHANNELS = ['app-store', 'testflight']
+function testFlight(url) {
+  try { const value = new URL(url); return value.protocol === 'https:' && value.hostname === 'testflight.apple.com' && !value.username && !value.password && /^\/join\/[A-Za-z0-9]+$/.test(value.pathname) } catch { return false }
+}
+function iosChannel(value) {
+  if (value === undefined) return 'app-store'
+  if (!IOS_CHANNELS.includes(value)) throw new Error('iOS 渠道只允许 app-store 或 testflight')
+  return value
+}
+/**
+ * iOS 只有跳转链接，没有安装产物，bundleId 固定；渠道决定主链接。
+ * App Store 链接存在时一并保留：旧客户端不认 TestFlight 字段，至少还能打开商店页。
+ */
+function iosMetadata(environment, channel = 'app-store') {
+  if (!IOS_CHANNELS.includes(channel)) throw new Error('iOS 渠道只允许 app-store 或 testflight')
+  const store = environment.OTA_IOS_APP_STORE_URL || undefined
+  const beta = environment.OTA_IOS_TESTFLIGHT_URL || undefined
+  if (store && !officialStore(store)) throw new Error('OTA_IOS_APP_STORE_URL 必须是官方 App Store 应用链接')
+  if (beta && !testFlight(beta)) throw new Error('OTA_IOS_TESTFLIGHT_URL 必须是 TestFlight 邀请链接')
+  if (channel === 'testflight') {
+    if (!beta) throw new Error('testflight 渠道需要配置 OTA_IOS_TESTFLIGHT_URL')
+    return { bundleId: IOS_BUNDLE_ID, channel, ...(store ? { appStoreUrl: store } : {}), testFlightUrl: beta }
+  }
+  if (!store) throw new Error('app-store 渠道需要配置 OTA_IOS_APP_STORE_URL')
+  return { bundleId: IOS_BUNDLE_ID, channel, appStoreUrl: store }
+}
+function validateIos(value) {
+  if (!value || typeof value !== 'object' || value.bundleId !== IOS_BUNDLE_ID) throw new Error('iOS 下载元数据不完整')
+  const channel = iosChannel(value.channel)
+  if (value.appStoreUrl !== undefined && !officialStore(value.appStoreUrl)) throw new Error('iOS App Store 地址无效')
+  if (value.testFlightUrl !== undefined && !testFlight(value.testFlightUrl)) throw new Error('iOS TestFlight 地址无效')
+  if (channel === 'testflight' ? !value.testFlightUrl : !value.appStoreUrl) throw new Error('iOS 下载元数据未就绪')
+  return {
+    bundleId: value.bundleId, channel,
+    ...(value.appStoreUrl ? { appStoreUrl: value.appStoreUrl } : {}),
+    ...(value.testFlightUrl ? { testFlightUrl: value.testFlightUrl } : {}),
+  }
+}
+function iosReady(ios) { try { validateIos(ios); return true } catch { return false } }
 function validateInfo(info, version) {
   if (!info || info.version !== version || !validVersion(version) || info.tag !== `v${version}` || !/^[a-f\d]{40,64}$/.test(info.commit ?? '')) throw new Error('候选版本身份不合法')
   if (info.android) {
@@ -57,6 +97,7 @@ function validateInfo(info, version) {
     delete result.changelog.fromTag
     delete result.changelog.toTag
   }
+  if (result.ios !== undefined) result.ios = validateIos(result.ios)
   return result
 }
 /** CI 候选是 changelog 的唯一来源；校验其结构，但不写进发布状态。 */
@@ -71,7 +112,7 @@ function validateCandidate(value, version) {
 }
 function checkPlatform(info, platform) {
   if (platform === 'android' && info.android?.artifacts?.length) return
-  if (platform === 'ios' && officialStore(info.ios?.appStoreUrl) && info.ios?.bundleId) return
+  if (platform === 'ios' && iosReady(info.ios)) return
   if (platform === 'harmonyos' && /^https:\/\//.test(info.harmonyos?.downloadUrl ?? '')) return
   throw new Error(`${platform} 下载元数据未就绪，不能标注公开发布`)
 }
@@ -87,8 +128,9 @@ function getInfo(archive, version) {
  * - 完整版本列表：WebDAV release/ 下的 tag 目录
  */
 async function readArchive(store, { listTags, readCandidate, readPublished }) {
-  // 1. 三个公开快照只用来取最大 updatedAt，平台归属以各 tag 的标记为准。
+  // 1. 三个公开快照只用来取最大 updatedAt；release-ios.json 同时兜底旧版本的 iOS 跳转信息。
   let updatedAt = null
+  const snapshotIos = {}
   for (const platform of PLATFORMS) {
     const object = await store.get(`release-${platform}.json`)
     if (!object) continue
@@ -96,6 +138,11 @@ async function readArchive(store, { listTags, readCandidate, readPublished }) {
     const time = release?.updatedAt
     if (!Number.isFinite(Date.parse(time))) throw new Error('OSS 入口时间无效，不覆盖远端数据')
     if (!updatedAt || Date.parse(time) > Date.parse(updatedAt)) updatedAt = time
+    if (platform !== 'ios') continue
+    for (const [version, info] of Object.entries(release?.versions ?? {})) {
+      // 旧快照可能缺渠道或链接不完整，忽略后由发布标记或环境变量补齐。
+      try { snapshotIos[version] = validateIos(info?.ios) } catch { /* 忽略无效历史 */ }
+    }
   }
 
   // 2. tag 目录给出完整版本表，比公开五版窗口更全。
@@ -104,10 +151,10 @@ async function readArchive(store, { listTags, readCandidate, readPublished }) {
     .sort((a, b) => compareVersions(a.tag, b.tag))
   if (!entries.length) throw new Error('WebDAV release/ 下没有可比对的 tag 目录，拒绝发布')
 
-  // 3. 版本元数据来自 CI 候选，平台归属来自各 tag 自己的发布标记。
+  // 3. 版本元数据来自 CI 候选，平台归属与 iOS 渠道来自各 tag 自己的发布标记。
   const versions = {}
   for (const { tag, lastModified } of entries) {
-    const platforms = await readPublished(tag)
+    const { platforms, ios: markerIos } = await readPublished(tag)
     const record = await readCandidate(tag)
     if (!record) {
       // 标记说它发布过，却读不到候选：宁可失败也不能用空元数据覆盖线上快照。
@@ -117,7 +164,8 @@ async function readArchive(store, { listTags, readCandidate, readPublished }) {
     // 旧候选没有 publishedAt：退回目录修改时间，不让历史版本因为一个字段无法发布。
     const publishedAt = record.publishedAt ?? lastModified
     if (typeof publishedAt !== 'string' || !Number.isFinite(Date.parse(publishedAt))) throw new Error(`${tag} 无法确定首次发布时间（候选缺 publishedAt，目录也没有 Last-Modified）`)
-    versions[tag.slice(1)] = { ...record, publishedAt, platforms }
+    const ios = markerIos ?? snapshotIos[tag.slice(1)]
+    versions[tag.slice(1)] = { ...record, publishedAt, platforms, ...(ios ? { ios } : {}) }
   }
   return { updatedAt, versions }
 }
@@ -146,12 +194,14 @@ export function candidateReader(environment = process.env, read = readRemote) {
 }
 
 /**
- * 每个 tag 目录下的一份小标记：该版本已发布到哪些平台。
+ * 每个 tag 目录下的一份小标记：该版本已发布到哪些平台，以及 iOS 使用哪个渠道和链接。
  *
  * 不放在中心状态文件里，因为五版窗口外的版本仍要被记住；也不写进 CI 候选，
  * 否则重跑 tag 构建会覆盖人工发布状态。文件很小，随 tag 生命周期存在。
  */
 export const PUBLISHED_PATH = '.mobile-release-info/published.json'
+/** 固定下载入口：每次同步最新版本时覆盖，不进客户端协议。 */
+export const LATEST_APK_PATH = 'apk/MonkeyAI-latest.apk'
 export function publishedStore(environment = process.env, request = publicationRequest) {
   const config = webdavConfiguration(environment)
   const options = { authorization: config.authorization, insecure: config.insecure }
@@ -159,22 +209,23 @@ export function publishedStore(environment = process.env, request = publicationR
     async read(tag) {
       const url = new URL(`release/${tag}/`, config.base).href + PUBLISHED_PATH
       const result = await request(url, { method: 'GET', ...options })
-      if (result.status === 404) return []
+      if (result.status === 404) return { platforms: [] }
       if (result.status !== 200) throw new Error(`WebDAV 发布标记读取失败：HTTP ${result.status}`)
       let value
       try { value = JSON.parse(result.bytes.toString('utf8')) } catch { throw new Error(`${tag} 的发布标记不是有效 JSON`) }
       const platforms = value?.platforms
       if (!Array.isArray(platforms) || platforms.some(platform => !PLATFORMS.includes(platform)) || new Set(platforms).size !== platforms.length) throw new Error(`${tag} 的发布标记平台列表无效`)
-      return platforms
+      return { platforms, ...(value.ios === undefined ? {} : { ios: validateIos(value.ios) }) }
     },
-    async write(tag, platforms) {
+    async write(tag, { platforms, ios }) {
       const url = new URL(`release/${tag}/`, config.base).href + PUBLISHED_PATH
-      const body = Buffer.from(JSON.stringify({ platforms: [...platforms] }, null, 2) + '\n')
+      const record = { platforms: [...platforms], ...(ios ? { ios } : {}) }
+      const body = Buffer.from(JSON.stringify(record, null, 2) + '\n')
       const result = await request(url, { method: 'PUT', ...options, body, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } })
       if (![200, 201, 204].includes(result.status)) throw new Error(`WebDAV 发布标记写入失败：HTTP ${result.status}`)
       // 读回校验：写入成功但内容不符时不能继续更新快照。
       const saved = await this.read(tag)
-      if (JSON.stringify(saved) !== JSON.stringify([...platforms])) throw new Error(`${tag} 的发布标记读回校验失败`)
+      if (JSON.stringify(saved) !== JSON.stringify(record)) throw new Error(`${tag} 的发布标记读回校验失败`)
     },
   }
 }
@@ -217,6 +268,8 @@ export function platformRelease(archive, platform, updatedAt) {
     for (const item of source.changelog.items) items.push(item)
     if (!source.platforms.includes(platform)) continue
     const { platforms: _platforms, ...info } = source
+    // iOS 跳转链接只对本平台快照有意义，避免其他平台客户端解析到不支持的商店地址。
+    if (platform !== 'ios') delete info.ios
     releases.push([version, { ...info, changelog: { ...info.changelog, items } }])
     items = []
   }
@@ -303,10 +356,7 @@ export async function prepareCandidate(tag, { environment = process.env, inspect
       if (actual.certificateSha256 !== expectedCertificate || actual.certificateSha256 !== info.android.certificateSha256 || actual.applicationId !== info.android.applicationId || actual.version !== info.version || actual.versionCode !== info.android.versionCode || actual.minSdk !== info.android.minSdk || !actual.abis.includes(artifact.abi)) throw new Error('实际 APK 身份或正式签名与可信配置不一致')
       files.push({ file, artifact })
     }
-    if (environment.OTA_IOS_APP_STORE_URL) {
-      if (!officialStore(environment.OTA_IOS_APP_STORE_URL)) throw new Error('OTA_IOS_APP_STORE_URL 必须是官方 App Store 应用链接')
-      info.ios = { bundleId: 'com.chaitin.monkeyai', appStoreUrl: environment.OTA_IOS_APP_STORE_URL }
-    }
+    if (environment.OTA_IOS_APP_STORE_URL) info.ios = iosMetadata(environment, 'app-store')
     const final = structuredClone(info)
     final.android.artifacts = files.map(({ artifact }) => ({ ...artifact, path: `apk/${basename(artifact.path)}` }))
     const readPrevious = async previousTag => {
@@ -326,14 +376,18 @@ export async function publishMobileRelease(command, options, { store, prepare = 
   if (!validVersion(version ?? '')) throw new Error('请提供合法 --version 或 --tag')
   if (!['sync', 'alter-platforms'].includes(command)) throw new Error('未知移动端发布子命令；changelog 只认 CI 产物，不支持人工编辑')
   if (command === 'sync' ? (!options.tag || options.version) : (!options.version || options.tag)) throw new Error('sync 使用 --tag，其余命令使用 --version，不能同时传入')
+  // 显式渠道在标注 iOS 时按环境变量重新取链接；未指定则沿用发布标记里已记录的信息。
+  const channel = options['ios-channel'] === undefined ? undefined : iosChannel(options['ios-channel'])
+  if (channel && command === 'alter-platforms' && !(options.add ?? '').split(',').includes('ios')) throw new Error('--ios-channel 只能与 --add ios 一起使用')
   const dryRun = Boolean(options['dry-run'])
   listTags ??= tagLister(environment)
   readCandidate ??= candidateReader(environment, publicRead)
   const published = (readPublished || writePublished) ? null : publishedStore(environment)
   readPublished ??= tag => published.read(tag)
-  writePublished ??= (tag, platforms) => published.write(tag, platforms)
+  writePublished ??= (tag, record) => published.write(tag, record)
   notes ??= async record => (await readCandidate(record.tag))?.changelog.items ?? []
   let candidate
+  let latestApk = null
   try {
     // 建立完整本地快照再取得 OSS 锁，避免 WebDAV 下载长时间占锁。
     if (command === 'sync') candidate = await prepare(options.tag, { environment })
@@ -344,15 +398,18 @@ export async function publishMobileRelease(command, options, { store, prepare = 
         const initialPlatforms = platformList(options['published-platforms'])
         let info = validateInfo(candidate.info, version)
         const existing = archive.versions[version]
+        // iOS 跳转链接是分发元数据，可随渠道调整，不参与“同版本”身份比对。
+        const identity = value => { const clone = structuredClone(value); delete clone.changelog; delete clone.platforms; delete clone.publishedAt; delete clone.ios; return JSON.stringify(clone) }
         if (existing) {
           // 已登记过：只比身份和 APK。已发布过的以快照为准，未发布的采用本次参数。
-          const identity = value => { const clone = structuredClone(value); delete clone.changelog; delete clone.platforms; delete clone.publishedAt; return JSON.stringify(clone) }
           if (identity(existing) !== identity(info)) throw new Error('同版本身份或 APK 不同，拒绝覆盖正式版本')
-          const platforms = existing.platforms.length ? existing.platforms : initialPlatforms
-          info = { ...info, platforms }
+          info = { ...info, platforms: existing.platforms.length ? existing.platforms : initialPlatforms }
         } else {
-          for (const platform of initialPlatforms) checkPlatform(info, platform)
           info = { ...info, platforms: initialPlatforms }
+        }
+        if (channel && !info.platforms.includes('ios')) throw new Error('--ios-channel 只能用于发布到 iOS 的版本')
+        if (info.platforms.includes('ios') && (channel || !info.ios)) {
+          info = { ...info, ios: channel ? iosMetadata(environment, channel) : info.ios ?? existing?.ios ?? iosMetadata(environment) }
         }
         // 已经发布过才需要保护；未发布的版本允许 sync 设定初始平台列表。
         if (existing?.platforms.length && options['published-platforms'] !== undefined && JSON.stringify(initialPlatforms) !== JSON.stringify(existing.platforms)) throw new Error('已有版本请用 alter-platforms 修改平台，不通过 sync 重置')
@@ -368,19 +425,37 @@ export async function publishMobileRelease(command, options, { store, prepare = 
           if (verification.sha256 !== artifact.sha256 || verification.size !== artifact.size) throw new Error('OSS 公开下载 APK 校验失败，不推进索引')
         }
         archive.versions[version] = info
+        // 便捷下载别名始终指向已归档的最高版本；重跑旧 tag 不能把线上「最新」降级。
+        const newest = Object.keys(archive.versions)
+          .filter(name => archive.versions[name].android?.artifacts?.length)
+          .sort(compareVersions).at(-1)
+        if (newest !== version) {
+          if (files.length) log(`已归档更高版本的 APK，跳过 ${LATEST_APK_PATH}`)
+        } else if (files.length === 1) {
+          latestApk = { file: files[0].file, artifact: files[0].artifact }
+        }
       } else {
         const { info } = getInfo(archive, version)
         const add = platformList(options.add)
         const remove = platformList(options.remove)
         if (!add.length && !remove.length) throw new Error('请指定 --add 或 --remove 平台')
         if (add.some(platform => remove.includes(platform))) throw new Error('同一平台不能同时添加和移除')
-        for (const platform of add) checkPlatform(info, platform)
-        archive.versions[version] = { ...info, platforms: PLATFORMS.filter(platform => !remove.includes(platform) && (add.includes(platform) || info.platforms.includes(platform))) }
+        // 重新标注 iOS 时按本次渠道重新取链接；未指定渠道则沿用发布标记里已记录的信息。
+        const ios = add.includes('ios') ? (channel ? iosMetadata(environment, channel) : info.ios ?? iosMetadata(environment)) : info.ios
+        const target = { ...info, ...(ios ? { ios } : {}) }
+        for (const platform of add) checkPlatform(target, platform)
+        archive.versions[version] = { ...target, platforms: PLATFORMS.filter(platform => !remove.includes(platform) && (add.includes(platform) || info.platforms.includes(platform))) }
       }
       // 先把平台标记写进各自 tag（真源），再重建三个公开快照。
-      if (!dryRun) for (const record of Object.values(archive.versions)) await writePublished(record.tag, record.platforms)
+      if (!dryRun) for (const record of Object.values(archive.versions)) await writePublished(record.tag, { platforms: record.platforms, ios: record.ios })
       await commitRelease(store, archive, now, publicRead, environment, dryRun, notes)
       if (dryRun) { log(`预演：${command} ${version}，不写 OSS`); return }
+      // 别名放在快照之后：它只是给人工下载的固定入口，客户端更新仍只认平台快照里的带版本路径。
+      if (latestApk) {
+        await store.put(LATEST_APK_PATH, latestApk.file, { contentType: 'application/vnd.android.package-archive' })
+        const verification = await publicRead(storeUrl(environment.OTA_PUBLIC_BASE_URL, LATEST_APK_PATH), { limit: latestApk.artifact.size, discard: true })
+        if (verification.sha256 !== latestApk.artifact.sha256 || verification.size !== latestApk.artifact.size) throw new Error('OSS 最新 APK 别名校验失败，请重试发布')
+      }
       log(`${command} ${version} 完成`)
     }
     return await (dryRun ? mutate() : store.lock(mutate))
@@ -390,11 +465,11 @@ export async function publishMobileRelease(command, options, { store, prepare = 
 if (isMain(import.meta.url)) {
   try {
     const { values, positionals } = parseArgs({ allowPositionals: true, options: Object.fromEntries([
-      ...['tag', 'version', 'published-platforms', 'add', 'remove'].map(key => [key, { type: 'string' }]),
+      ...['tag', 'version', 'published-platforms', 'add', 'remove', 'ios-channel'].map(key => [key, { type: 'string' }]),
       ...['dry-run', 'help'].map(key => [key, { type: 'boolean' }]),
     ]) })
     if (values.help || !positionals.length) {
-      console.log('用法：node scripts/publish-mobile-release.mjs <sync|alter-platforms> [--tag vYY.MDD.N | --version YY.MDD.N] [--dry-run]\nchangelog 只认 CI 产物，不支持人工编辑；配置优先取环境变量，其次读 $cwd/.env；示例见 mobile/docs/OTA.md')
+      console.log('用法：node scripts/publish-mobile-release.mjs <sync|alter-platforms> [--tag vYY.MDD.N | --version YY.MDD.N] [--ios-channel app-store|testflight] [--dry-run]\nchangelog 只认 CI 产物，不支持人工编辑；iOS 链接取 OTA_IOS_APP_STORE_URL / OTA_IOS_TESTFLIGHT_URL；配置优先取环境变量，其次读 $cwd/.env；示例见 mobile/docs/OTA.md')
     } else {
       if (positionals.length !== 1) throw new Error('只允许一个子命令')
       // 先合并 .env 再取配置：命令行/CI 已设置的同名变量优先。

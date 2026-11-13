@@ -1,4 +1,4 @@
-import { decodeRelease, decodeVersionInfo, releaseFileUrl, selectArtifact, versionCode } from '../src/update/protocol';
+import { decodeRelease, decodeVersionInfo, iosDownloadUrl, releaseFileUrl, selectArtifact, versionCode } from '../src/update/protocol';
 
 const info = {
   version: '26.1111.1',
@@ -106,6 +106,30 @@ it('latest 必须内嵌正确详情、发布时间及本平台下载元数据', 
   }
   expect(Object.keys(decodeRelease(feed, 'ios')).sort()).toEqual(['latest', 'platform', 'updatedAt', 'versions']);
   expect(decodeVersionInfo(info, info.version)).not.toHaveProperty('platforms');
+});
+
+it('iOS 支持 TestFlight 内测渠道，旧快照缺渠道仍按 App Store 处理', () => {
+  const testflight = { bundleId: 'com.chaitin.monkeyai', channel: 'testflight', testFlightUrl: 'https://testflight.apple.com/join/AbCd1234' };
+  const decoded = decodeVersionInfo({ ...info, ios: testflight }, info.version);
+  expect(decoded.ios).toEqual(testflight);
+  expect(iosDownloadUrl(decoded.ios!)).toBe('https://testflight.apple.com/join/AbCd1234');
+  // 尚未上架时可以只给 TestFlight 邀请链接。
+  expect(decoded.ios?.appStoreUrl).toBeUndefined();
+  // 渠道缺省按 App Store，兼容旧快照。
+  expect(decodeVersionInfo(info, info.version).ios).toEqual({
+    bundleId: 'com.chaitin.monkeyai', channel: 'app-store', appStoreUrl: 'https://apps.apple.com/cn/app/id123',
+  });
+  for (const value of [
+    { ...testflight, testFlightUrl: undefined },
+    { ...testflight, testFlightUrl: 'https://evil.invalid/join/AbCd1234' },
+    { ...testflight, channel: 'beta' },
+    { bundleId: 'com.chaitin.monkeyai', channel: 'app-store', testFlightUrl: 'https://testflight.apple.com/join/AbCd1234' },
+    { ...testflight, appStoreUrl: 'https://evil.invalid/id123' },
+  ]) {
+    expect(() => decodeVersionInfo({ ...info, ios: value }, info.version)).toThrow();
+  }
+  // 商店渠道不能填 TestFlight 链接。
+  expect(() => decodeVersionInfo({ ...info, ios: { ...info.ios, channel: 'app-store', appStoreUrl: 'https://testflight.apple.com/join/AbCd1234' } }, info.version)).toThrow();
 });
 
 it('鸿蒙详情必须带可用的应用市场链接，latest 也要求该平台下载信息', () => {

@@ -117,6 +117,19 @@ it('平台 latest 即使不在最近五版中也能独立检查，不借用其�
   expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['https://download.example.invalid/mobile/release-ios.json']);
 });
 
+it('TestFlight 渠道打开内测邀请链接，而不是 App Store', async () => {
+  const beta = { ...info, ios: { bundleId: 'com.chaitin.monkeyai', channel: 'testflight', testFlightUrl: 'https://testflight.apple.com/join/AbCd1234' } };
+  global.fetch = (async (url: string) => ({
+    url, status: 200, headers: { get: () => '' },
+    text: async () => JSON.stringify({ platform: 'ios', updatedAt, latest, versions: { [info.version]: beta } }),
+  })) as unknown as typeof fetch;
+  const service = require('../src/update/service') as typeof import('../src/update/service');
+  const { Linking } = require('react-native');
+  expect((await service.checkForUpdates(true, true))?.version).toBe(info.version);
+  await service.beginUpdate();
+  expect(Linking.openURL).toHaveBeenCalledWith('https://testflight.apple.com/join/AbCd1234');
+});
+
 it('完整平台快照支持 ETag/304，直接复用包含日志与下载信息的缓存', async () => {
   const base = mockServer(true);
   const fetchMock = jest.fn(async (url: string) => ({ ...await base(url), headers: { get: () => '"snapshot-v1"' } }));

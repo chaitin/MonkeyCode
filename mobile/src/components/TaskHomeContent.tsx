@@ -9,12 +9,11 @@ import {
   View,
 } from 'react-native';
 import type { SessionStatus, SessionSummary } from '../types';
+import { getHomeGreeting, recentHomeTasks } from '../lib/task-home';
 import {
-  getHomeGreeting,
   LAUNCH_RECOMMENDATIONS,
   chooseHomeRecommendations,
-  recentHomeTasks,
-} from '../lib/task-home';
+} from '../lib/task-home-recommendations';
 import { relativeTime } from '../lib/time';
 import { archiveScopeFor } from '../store/devices';
 import { useUnreadTasks } from '../store/task-reads';

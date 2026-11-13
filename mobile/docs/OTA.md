@@ -4,7 +4,7 @@
 
 ## 分发边界
 
-CI 构建并暂存 WebDAV；人工脚本校验后同步到阿里云 OSS。客户端只读取 OSS 公开 HTTPS 入口，不接触 WebDAV 或写入凭据。Android 下载完整 APK 后由系统确认覆盖安装；iOS 跳转 App Store。本期不做 JS 热更新、差分包、强制升级或鸿蒙安装。
+CI 构建并暂存 WebDAV；人工脚本校验后同步到阿里云 OSS。客户端只读取 OSS 公开 HTTPS 入口，不接触 WebDAV 或写入凭据。Android 下载完整 APK 后由系统确认覆盖安装；iOS 只按渠道跳转 App Store 或 TestFlight。本期不做 JS 热更新、差分包、强制升级或鸿蒙安装。
 
 ### CI：只在 tag 注入更新入口
 
@@ -67,13 +67,14 @@ Android tag 正式签名成功后，`scripts/mobile-release-info.mjs` 用 SDK �
 | `ARTIFACTS_WEBDAV` | WebDAV 根 URL，不要带 `release/`。读取候选可匿名，写发布状态必须带凭据：`https://用户:密码@主机:端口`（特殊字符需 URL 编码） |
 | `ARTIFACTS_WEBDAV_INSECURE` | 仅显式 `1` 时容许内部 WebDAV 自签名，不影响 OSS 或公开下载 TLS |
 | `OTA_ANDROID_CERT_SHA256` | 可信正式 APK 签名证书 SHA256，可含冒号；不是私钥 |
-| `OTA_IOS_APP_STORE_URL` | 可选官方 `https://apps.apple.com/.../id...`；首次同步前配置，后续才能单独标注 iOS 发布 |
+| `OTA_IOS_APP_STORE_URL` | `--ios-channel app-store`（默认）使用的官方 `https://apps.apple.com/.../id...` 链接 |
+| `OTA_IOS_TESTFLIGHT_URL` | `--ios-channel testflight` 使用的 `https://testflight.apple.com/join/...` 邀请链接；发布内测版时配置。只配它而不配商店链接时，不认 `testFlightUrl` 的旧客户端会拒绝该快照，已上架时建议同时保留商店链接 |
 
-sync 主机需要 Java 和 Android SDK build-tools，通过 ANDROID_HOME / ANDROID_SDK_ROOT 定位，也可指定 ANDROID_AAPT / ANDROID_APKSIGNER。alter-platforms 不需要 SDK，但必须能访问 WebDAV 状态。写操作需要 WebDAV 返回强 ETag 并支持 If-Match/If-None-Match 条件 PUT；不满足时停止，不降级无条件覆盖。WebDAV 状态目录必须受认证保护，不能作为匿名分发目录。
+sync 主机需要 Java 和 Android SDK build-tools，通过 ANDROID_HOME / ANDROID_SDK_ROOT 定位，也可指定 ANDROID_AAPT / ANDROID_APKSIGNER。alter-platforms 不需要 SDK，但必须能读写 WebDAV 发布标记。写操作需要 WebDAV 返回强 ETag 并支持 If-Match/If-None-Match 条件 PUT；不满足时停止，不降级无条件覆盖。WebDAV 候选与标记目录必须受认证保护，不能作为匿名分发目录。
 
 WebDAV 的 `release/<tag>/.mobile-release-info/` 是 CI 原始候选，也是 changelog 的唯一来源：sync 从它读取并校验日志与实际 APK，生成平台快照时再按版本重新读取。候选不可被人工改写。
 
-发布状态目录默认是 WebDAV 根的 `.mobile-release-state/`；若账号只能写 `release/`，用 `OTA_WEBDAV_STATE_BASE` 指到可写目录（必须是无凭据的 HTTPS 目录，凭据仍由 `ARTIFACTS_WEBDAV` 提供）。WebDAV 的单个 `.mobile-release-state/<scope>.json` 只保存发布状态：结构为 `{publicBase,updatedAt,versions}`，`versions[version]` 含版本、tag、commit、发布平台列表、首次 publishedAt 和各平台下载元数据，**不含 changelog**。scope 是规范化 OTA_PUBLIC_BASE_URL（补末尾斜杠）的 SHA256，不同分发目录使用不同文件。此文件最多 32 MiB，读取失败不回退 OSS 或空状态；修改公开目录会改变 scope，须先受控迁移状态。
+发布状态没有中心文件，而是每个 tag 下的 `.mobile-release-info/published.json`：`{platforms:[...], ios?}`，只记录该版本发布到哪些平台以及 iOS 渠道链接（`{bundleId,channel,appStoreUrl?,testFlightUrl?}`）。版本表由 WebDAV `release/` 的 tag 目录、各 tag 的 CI 候选和发布标记共同重建；changelog 始终取自 CI 候选，不写进标记。标记读取或校验失败直接停止，不回退 OSS 或空状态。
 
 ### OSS 锁与权限要求
 
@@ -92,9 +93,9 @@ node scripts/publish-mobile-release.mjs sync --tag v26.1111.1 --dry-run
 node scripts/publish-mobile-release.mjs sync --tag v26.1111.1
 ```
 
-默认仅同步，WebDAV 状态中的新版本 platforms=[]、publishedAt=null，不触发更新。确认文案后再标注发布；首次同步 CLI 参数仍为 --published-platforms android。公开快照不输出 platforms，只通过本平台 latest 表示推荐版本。
+默认仅同步，新版本的发布标记 platforms=[]，不触发更新。确认文案后再标注发布；首次同步可用 --published-platforms android。首次就把 iOS 标成内测版时，在 sync 上加 `--published-platforms ios --ios-channel testflight`；默认渠道为 app-store。公开快照不输出 platforms，只通过本平台 latest 表示推荐版本。
 
-脚本校验真实 APK 的身份和可信签名，上传并验证匿名下载。中间 tag 只在发布状态里登记占位记录（platforms=[]、publishedAt=null，无 changelog），日志在生成快照时从前序 WebDAV 候选链逐版读取，不改写任何候选、不重构建中间 APK，缺失时失败。预构建并校验所有平台快照 ≤4 MiB 后，条件写入并读回核验 WebDAV 状态，最后逐个发布、匿名校验 OSS 平台快照。后续补齐真实 APK 只更新下载元数据，平台标记保持不变。OSS 不写独立版本 JSON。
+脚本校验真实 APK 的身份和可信签名，上传并验证匿名下载。中间 tag 只登记空的平台标记（platforms=[]，无 changelog），日志在生成快照时从前序 WebDAV 候选链逐版读取，不改写任何候选、不重构建中间 APK，缺失时失败。预构建并校验所有平台快照 ≤4 MiB 后，写入并读回核验各 tag 的发布标记，最后逐个发布、匿名校验 OSS 平台快照。后续补齐真实 APK 只更新下载元数据，平台标记保持不变。OSS 不写独立版本 JSON。
 
 ### 2. 按平台公开发布或撤回
 
@@ -104,9 +105,9 @@ node scripts/publish-mobile-release.mjs alter-platforms --version 26.1111.1 --ad
 node scripts/publish-mobile-release.mjs alter-platforms --version 26.1111.1 --remove ios
 ```
 
-`--add` / `--remove` 接受逗号分隔的 `android,ios,harmonyos`，同一平台不能同时增删。iOS 命令代表操作者已确认目标区域 App Store **实际可下载**；审核通过、上传 archive 或 TestFlight 不等于上架。平台下载元数据不完整时拒绝添加。协议保留 `harmonyos` 标记，但没有鸿蒙官方下载信息时不能标注，本期也不提供鸿蒙安装器。
+`--add` / `--remove` 接受逗号分隔的 `android,ios,harmonyos`，同一平台不能同时增删。iOS 命令代表操作者已确认目标链接**实际可下载**：`--add ios` 默认按 `app-store` 渠道取 `OTA_IOS_APP_STORE_URL`；发布内测版时加 `--ios-channel testflight` 取 `OTA_IOS_TESTFLIGHT_URL`。渠道链接记录在该 tag 的发布标记里，后续重建沿用，只有显式指定 `--ios-channel` 才重新取。审核通过或仅上传 archive 不等于已上架。平台下载元数据不完整时拒绝添加。协议保留 `harmonyos` 标记，但没有鸿蒙官方下载信息时不能标注，本期也不提供鸿蒙安装器。
 
-alter-platforms 每次从 WebDAV 完整发布状态读取原始版本和日志，修改其中的平台状态并条件写回，再重生成 OSS 三个平台快照；不下载 APK、不从其他平台快照复制日志、不回读 OSS 旧版本文件。目标版本必须先 sync。WebDAV 状态已经保存但 OSS 发布中断时，重跑原命令可恢复；三平台文件不保证原子同时更新。
+alter-platforms 每次从 WebDAV tag 目录、CI 候选和发布标记重建版本表，修改目标版本后写回标记，再重生成 OSS 三个平台快照；不下载 APK、不人工改写候选、不以旧版本 JSON 为真源。目标版本必须先 sync。标记已经保存但 OSS 发布中断时，重跑原命令可恢复；三平台文件不保证原子同时更新。
 
 自动按数值版本选取每个平台的最新已发布版本；补标旧版不会覆盖新版。`publishedAt` 只记录首次任一平台发布，后续增删平台不改时间。移除全部平台仍保留历史记录，但不向客户端推荐；不会要求高版本客户端降级。
 
@@ -122,26 +123,29 @@ changelog 只认 CI 产物，不提供任何人工编辑命令（`list-changelog
 ├── release-ios.json           # public-read，完整平台快照
 ├── release-harmonyos.json     # public-read，预留平台快照
 ├── .mobile-publish.lock      # private，临时发布锁
-└── apk/MonkeyAI-<version>-android-arm64.apk
+├── apk/MonkeyAI-<version>-android-arm64.apk   # 带版本，immutable 长缓存
+└── apk/MonkeyAI-latest.apk                    # 固定下载入口，每次 sync 覆盖
 ```
 
-所有相对 APK 路径基于 APP_RELEASE_URL 目录，不相对任何 JSON 文件。禁止越界、绝对 URL 和协议相对路径；官方 App Store URL 是明确例外。
+所有相对 APK 路径基于 APP_RELEASE_URL 目录，不相对任何 JSON 文件。禁止越界、绝对 URL 和协议相对路径；官方 App Store / TestFlight 跳转 URL 是明确例外。
 
-每份 `release-<platform>.json` 只含 `{platform,updatedAt,latest,versions}`，不含 recentVersions 或详情 platforms。platform 必须与请求平台相同；latest 为本平台 `{version,versionCode}`，无已发布版本时为 null，不含 versionInfo 路径。versionCode 采用 YYMMDDNN，与 Android code 和 iOS CFBundleVersion 共用规则。
+每份 `release-<platform>.json` 只含 `{platform,updatedAt,latest,versions}`，不含 recentVersions 或详情 platforms。iOS 跳转信息只出现在 `release-ios.json`，其他平台快照不携带 `ios` 字段，旧客户端不会解析到内测渠道。platform 必须与请求平台相同；latest 为本平台 `{version,versionCode}`，无已发布版本时为 null，不含 versionInfo 路径。versionCode 采用 YYMMDDNN，与 Android code 和 iOS CFBundleVersion 共用规则。
+
+`apk/MonkeyAI-latest.apk` 只是给人用的固定下载入口，不属于客户端协议，任何快照都不引用它：客户端始终按 JSON 里的带版本路径下载，避免别名被覆盖时拿到正在上传的对象。sync 在带版本 APK、发布标记和三份快照全部落地之后才覆盖它，并以 `no-cache` 写入、公开读和匿名大小/SHA256 校验；重跑较旧 tag 不会把它降级到旧 APK，旧 tag 的 APK 仍可从带版本路径下载。
 
 versions 是内嵌映射 `{ "26.1111.3": { version,publishedAt,changelog,...下载与审计信息 } }`。发布器先根据私有归档 platforms 筛选本平台已发布版本，再按数值版本降序取最近五版；未发布、只在其他平台发布或已撤回的版本不进入该平台快照。latest 为筛选后的最高版本，必在 versions 中；没有发布版本时 latest=null、versions={}。较旧平台发布不受其他平台的新版本挤出窗口。客户端自己排序展示，不依赖对象键顺序；校验 latest 详情、版本码、首次发布时间和下载信息，不从 publishedAt 推测平台状态。旧六版快照仍可被既有客户端解析，但新发布器最多输出五版。窗口截断不删除私有归档或 APK。
 
 完整历史只保存在 WebDAV 单份发布状态中，客户端完全不读 WebDAV。撤回不重置首次发布时间；合并快照不反写原始条目。新文件无 schemaVersion/revision，changelog 无 fromTag/toTag。OSS 不生成或读取独立 versions/*.json、release.json、version-history.json，也没有 versionInfo/versionHistory 引用字段。
 
-APK immutable 长缓存，公开快照 no-cache 并以 ETag/304 重验证，WebDAV 状态 PUT 带 no-store。WebDAV 原始状态先写，OSS 快照随后逐个更新并匿名核验；中断后重跑恢复，不假装跨系统事务。updatedAt 同时大于已有 WebDAV 状态和 OSS 平台快照时间至少 1 毫秒。OSS 已有非空发布而 WebDAV 状态缺失时禁止写入，防止清空历史。单平台 latest 与详情在同一个 JSON；下载/安装前重读本平台快照，离线或缓存客户端无法即时撤回。CDN 必须遵守重验证。
+APK immutable 长缓存，公开快照 no-cache 并以 ETag/304 重验证，WebDAV 标记 PUT 带 no-store。各 tag 的发布标记先写，OSS 快照随后逐个更新并匿名核验；中断后重跑恢复，不假装跨系统事务。updatedAt 同时大于已有 OSS 平台快照时间至少 1 毫秒。标记写入失败时在更新 OSS 前停止。单平台 latest 与详情在同一个 JSON；下载/安装前重读本平台快照，离线或缓存客户端无法即时撤回。CDN 必须遵守重验证。
 
-旧客户端切换到平台快照协议需要新 APK；此次将后台真源迁往 WebDAV 不改变客户端协议，无需重打。既有部署须先备份旧完整历史，把全部版本、APK 元数据、首次发布时间和平台状态受控迁入正确 scope 的 WebDAV 状态文件，再运行预演；changelog 不迁移，由各 tag 的 CI 候选提供。仅凭公开五版快照无法重建完整历史，禁止据此猜测。脚本不会自动读取、迁移或删除线上旧对象；旧 OSS 归档/索引在确认迁移后由运维单独处理。mock 的 webdav-state.json 是本地示例，不进入 OSS 公开包，且没有真实 tag/commit，不能直接作为正式发布状态上传。
+旧客户端切换到平台快照协议需要新 APK；发布状态改为 tag 级标记不改变公开协议，无需重打。发布状态不再有中心文件：版本表由 WebDAV `release/` 的 tag 目录、各 tag 的 CI 候选和发布标记重建；标记缺失时该版本视为未发布，需按平台重新标注。仅凭公开五版快照无法重建完整历史，禁止据此猜测。脚本不会自动读取、迁移或删除线上旧对象；旧 OSS 归档/索引在确认后由运维单独处理。
 
 ## 客户端与验收
 
 冷启动首屏就绪后静默检查，回前台距上次成功检查超过 6 小时再查，手动成功检查 30 秒内防重复。同一新版本 12 小时内不重复自动提示，记录保存在本机，重启不重置；到期后在下一次符合条件的检查时提示，不使用后台定时弹窗。
 
-更新提示只保留一个原生 sheet，没有二级更新页。sheet 显示版本、全部变更和按平台区分的主按钮；变更区域独立限高（屏高的 34%，120–320pt）超出后内部滚动，不截断条目：Android 先「下载新版本安装包」（按钮实时显示下载百分比），下载中「取消下载」位于进度按钮左侧、同一行排列，不另起一行；下载完成后同一按钮变为「安装新版本」，再次点击才拉起系统安装器；iOS 显示「前往 App Store 更新」并打开 JSON 里的 `ios.appStoreUrl`；鸿蒙显示「前往应用市场更新」并打开 JSON 里的 `harmonyos.downloadUrl`。iOS／鸿蒙跳转成功后关闭提示。
+更新提示只保留一个原生 sheet，没有二级更新页。sheet 显示版本、全部变更和按平台区分的主按钮；变更区域独立限高（屏高的 34%，120–320pt）超出后内部滚动，不截断条目：Android 先「下载新版本安装包」（按钮实时显示下载百分比），下载中「取消下载」位于进度按钮左侧、同一行排列，不另起一行；下载完成后同一按钮变为「安装新版本」，再次点击才拉起系统安装器；iOS 按 `ios.channel` 显示「前往 App Store 更新」或「前往 TestFlight 更新」，分别打开 `ios.appStoreUrl` 或 `ios.testFlightUrl`（缺省渠道按 `app-store`，兼容旧快照）；鸿蒙显示「前往应用市场更新」并打开 JSON 里的 `harmonyos.downloadUrl`。iOS／鸿蒙跳转成功后关闭提示。
 
 sheet 不接受点空白或下滑关闭，只能用右上角关闭；Android 自建宿主通过不接遮罩关闭实现，iOS 用 `gestureEnabled: false`（同步把 `modalInPresentation` 置真）。已有其他 sheet 或正在显示更新提示时不抢占、不消耗提示额度。空日志使用兜底说明。
 

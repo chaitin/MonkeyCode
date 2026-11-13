@@ -43,10 +43,9 @@ function fixture(t) {
     publishedAt: '2026-11-11T08:00:00Z',
     changelog: { items: notesOverride.get(version) ?? [`${version} 的 CI 日志。`] },
     android: { applicationId: 'com.chaitin.monkeyai', versionCode: versionCodeOf(version), minSdk: 24, certificateSha256: 'b'.repeat(64), artifacts: [{ abi: 'arm64-v8a', path: `apk/MonkeyAI-${version}-android-arm64.apk`, size: apk.length, sha256: sha256(apk) }] },
-    ios: { bundleId: 'com.chaitin.monkeyai', appStoreUrl: 'https://apps.apple.com/cn/app/id123456' },
   })
   const dependencies = {
-    store, environment: { OTA_PUBLIC_BASE_URL: 'https://download.example.invalid/mobile/' }, log() {}, now: () => '2026-11-11T08:00:00Z',
+    store, environment: { OTA_PUBLIC_BASE_URL: 'https://download.example.invalid/mobile/', OTA_IOS_APP_STORE_URL: 'https://apps.apple.com/cn/app/id123456' }, log() {}, now: () => '2026-11-11T08:00:00Z',
     // 真实流程里 CI 先上传候选，sync 才读得到；这里由 prepare 同步落盘。
     async prepare(tag) {
       const info = candidate(tag.slice(1))
@@ -56,9 +55,9 @@ function fixture(t) {
     async publicRead(url) { const path = new URL(url).pathname.replace('/mobile/', ''); const bytes = objects.get(path); if (!bytes) throw new Error('公开文件不存在'); return { bytes, size: bytes.length, sha256: sha256(bytes) } },
     async listTags() { return [...candidates.keys()].map(tag => ({ tag, lastModified: '2026-11-11T08:00:00Z' })) },
     async readCandidate(tag) { return candidates.has(tag) ? structuredClone(candidates.get(tag)) : null },
-    // 每个 tag 一份发布标记，替代中心状态文件。
-    async readPublished(tag) { return [...(published.get(tag) ?? [])] },
-    async writePublished(tag, platforms) { published.set(tag, [...platforms]) },
+    // 每个 tag 一份发布标记，替代中心状态文件；除平台外还记住 iOS 渠道链接。
+    async readPublished(tag) { const value = published.get(tag); return { platforms: [...(value?.platforms ?? [])], ...(value?.ios ? { ios: structuredClone(value.ios) } : {}) } },
+    async writePublished(tag, record) { published.set(tag, { platforms: [...record.platforms], ...(record.ios ? { ios: structuredClone(record.ios) } : {}) }) },
   }
   const seedCandidate = info => candidates.set(info.tag, structuredClone(info))
   const setNotes = (version, items) => { notesOverride.set(version, [...items]); const c = candidates.get(`v${version}`); if (c) c.changelog = { ...c.changelog, items } }
@@ -71,8 +70,8 @@ function fixture(t) {
     release: (platform = 'android') => JSON.parse(objects.get(`release-${platform}.json`).toString()),
     locks: () => locks,
     candidateOf: tag => structuredClone(candidates.get(tag)),
-    publishedOf: tag => [...(published.get(tag) ?? [])],
-    seedPublished: (tag, platforms) => published.set(tag, [...platforms]),
+    publishedOf: tag => [...(published.get(tag)?.platforms ?? [])],
+    seedPublished: (tag, platforms) => published.set(tag, { platforms: [...platforms] }),
   }
 }
 
@@ -82,7 +81,8 @@ test('同步不默认发布；索引最后提交，Android 和 iOS 发布状态�
   assert.equal(f.release().latest, null)
   for (const platform of ['android', 'ios', 'harmonyos']) assert.deepEqual(f.release(platform).versions, {})
   assert.equal(f.candidateOf('v26.1111.1').publishedAt, '2026-11-11T08:00:00Z')
-  assert.deepEqual(f.writes.slice(-3), ['release-android.json', 'release-ios.json', 'release-harmonyos.json'])
+  // 三份快照最后落地，固定下载别名紧随其后覆盖。
+  assert.deepEqual(f.writes.slice(-4), ['release-android.json', 'release-ios.json', 'release-harmonyos.json', 'apk/MonkeyAI-latest.apk'])
   assert.equal(f.objects.has('release.json'), false)
   assert.equal(f.objects.has('version-history.json'), false)
   await f.run('alter-platforms', { version: '26.1111.1', add: 'android' })
@@ -182,6 +182,7 @@ test('所有平台跳版均把中间日志按数值版本升序前置到下一�
     const archive = Object.fromEntries([10, 1, 3, 2].map(suffix => {
       const version = `26.1111.${suffix}`
       return [version, { ...f.candidate(version), harmonyos: { downloadUrl: 'https://download.example.invalid/app.hap' },
+        ios: { bundleId: 'com.chaitin.monkeyai', channel: 'app-store', appStoreUrl: 'https://apps.apple.com/cn/app/id123456' },
         platforms: suffix === 2 || suffix === 3 ? [] : ['android', 'ios', 'harmonyos'],
         publishedAt: suffix === 2 || suffix === 3 ? null : '2026-11-11T08:00:00Z',
         changelog: { items: suffix === 3 ? [] : [`${suffix}-第一条`, `${suffix}-第二条`] },
@@ -448,6 +449,11 @@ test('分发 JSON/APK 的 PUT 显式公共读，锁保持私有；写入 404 不
     assert.equal(calls.at(-1).headers['x-oss-object-acl'], 'public-read')
     assert.equal(calls.at(-1).headers['x-oss-forbid-overwrite'], 'true')
     assert.equal(calls.at(-1).headers['Cache-Control'], 'public, max-age=31536000, immutable')
+    // 最新别名每次发布都要覆盖，不能带防覆盖头，也不能被长缓存钉住旧文件。
+    await store.put('apk/MonkeyAI-latest.apk', Buffer.from('apk'), { contentType: 'application/vnd.android.package-archive' })
+    assert.equal(calls.at(-1).headers['x-oss-object-acl'], 'public-read')
+    assert.equal(calls.at(-1).headers['x-oss-forbid-overwrite'], undefined)
+    assert.equal(calls.at(-1).headers['Cache-Control'], 'no-cache')
     await assert.rejects(store.put('missing.json', Buffer.from('{}')), /404/)
   })
   assert.equal(objects.has('mobile/.mobile-publish.lock'), false)
@@ -469,4 +475,98 @@ test('源下载不跟随重定向，不转发认证，按大小流式拒绝过�
   const result = await readRemote(root + '/file', { discard: true })
   assert.equal(result.size, 9)
   assert.equal(result.bytes, undefined)
+})
+
+test('同步最新 APK 时额外写入固定下载别名，并在快照之后做匿名校验', async t => {
+  const f = fixture(t)
+  await f.run('sync', { tag: 'v26.1111.1' })
+  assert.deepEqual(f.objects.get('apk/MonkeyAI-latest.apk'), f.objects.get('apk/MonkeyAI-26.1111.1-android-arm64.apk'))
+  // 先写带版本 APK，再更新快照，最后才覆盖别名：失败时客户端协议仍是完整的。
+  assert.ok(f.writes.lastIndexOf('apk/MonkeyAI-26.1111.1-android-arm64.apk') < f.writes.lastIndexOf('apk/MonkeyAI-latest.apk'))
+  assert.ok(f.writes.lastIndexOf('release-android.json') < f.writes.lastIndexOf('apk/MonkeyAI-latest.apk'))
+  // 幂等重跑仍会刷新别名（覆盖，而不是防覆盖失败）。
+  await f.run('sync', { tag: 'v26.1111.1' })
+  assert.equal(f.writes.filter(path => path === 'apk/MonkeyAI-latest.apk').length, 2)
+  assert.deepEqual(f.objects.get('apk/MonkeyAI-latest.apk'), f.objects.get('apk/MonkeyAI-26.1111.1-android-arm64.apk'))
+})
+
+test('重跑较旧 tag 不把 MonkeyAI-latest.apk 降级到旧 APK', async t => {
+  const f = fixture(t)
+  await f.run('sync', { tag: 'v26.1111.2' })
+  const latest = f.objects.get('apk/MonkeyAI-latest.apk')
+  f.dependencies.now = () => '2026-11-12T08:00:00Z'
+  await f.run('sync', { tag: 'v26.1111.1' })
+  assert.equal(f.writes.filter(path => path === 'apk/MonkeyAI-latest.apk').length, 1)
+  assert.deepEqual(f.objects.get('apk/MonkeyAI-latest.apk'), latest)
+  assert.ok(f.objects.has('apk/MonkeyAI-26.1111.1-android-arm64.apk'))
+})
+
+test('别名校验失败时报错并可重跑，快照已按顺序落地', async t => {
+  const f = fixture(t)
+  const read = f.dependencies.publicRead
+  f.dependencies.publicRead = async url =>
+    url.endsWith('/apk/MonkeyAI-latest.apk') ? { bytes: Buffer.from('x'), size: 1, sha256: 'c'.repeat(64) } : read(url)
+  await assert.rejects(f.run('sync', { tag: 'v26.1111.1' }), /别名/)
+  assert.ok(f.objects.has('release-android.json'))
+})
+
+test('CI 候选没有 iOS 信息时按环境变量补齐，后续版本重建不丢已发布版本的跳转链接', async t => {
+  const f = fixture(t)
+  await f.run('sync', { tag: 'v26.1111.1', 'published-platforms': 'android' })
+  await f.run('alter-platforms', { version: '26.1111.1', add: 'ios' })
+  const expected = { bundleId: 'com.chaitin.monkeyai', channel: 'app-store', appStoreUrl: 'https://apps.apple.com/cn/app/id123456' }
+  assert.deepEqual(f.release('ios').versions['26.1111.1'].ios, expected)
+  assert.deepEqual(f.publishedOf('v26.1111.1'), ['android', 'ios'])
+  // 每个平台快照只带本平台跳转信息，Android 客户端不会解析 iOS 链接。
+  assert.equal(f.release().versions['26.1111.1'].ios, undefined)
+  // 回归：下一版 sync 重建 iOS 快照时，已发布版本的 iOS 链接不能丢。
+  f.dependencies.now = () => '2026-11-12T08:00:00Z'
+  await f.run('sync', { tag: 'v26.1111.2', 'published-platforms': 'android' })
+  assert.deepEqual(f.release('ios').versions['26.1111.1'].ios, expected)
+})
+
+test('旧发布标记没有 iOS 链接时，用现有 release-ios.json 兜底重建', async t => {
+  const f = fixture(t)
+  const updatedAt = '2026-11-11T08:00:00Z'
+  f.seedCandidate(f.candidate('26.1111.1'))
+  f.seedPublished('v26.1111.1', ['ios'])
+  f.objects.set('release-ios.json', Buffer.from(JSON.stringify({
+    platform: 'ios', updatedAt, latest: { version: '26.1111.1', versionCode: 26111101 },
+    versions: {
+      '26.1111.1': { version: '26.1111.1', publishedAt: updatedAt, changelog: { items: ['1'] },
+        ios: { bundleId: 'com.chaitin.monkeyai', appStoreUrl: 'https://apps.apple.com/cn/app/id123456' } },
+    },
+  })))
+  await f.run('sync', { tag: 'v26.1111.2', 'published-platforms': 'android' })
+  assert.deepEqual(f.release('ios').versions['26.1111.1'].ios, {
+    bundleId: 'com.chaitin.monkeyai', channel: 'app-store', appStoreUrl: 'https://apps.apple.com/cn/app/id123456',
+  })
+})
+
+test('TestFlight 渠道按 --ios-channel 取链接并持久化，缺商店链接时也能标注内测', async t => {
+  const f = fixture(t)
+  f.dependencies.environment.OTA_IOS_TESTFLIGHT_URL = 'https://testflight.apple.com/join/AbCd1234'
+  await f.run('sync', { tag: 'v26.1111.1', 'published-platforms': 'android' })
+  await f.run('alter-platforms', { version: '26.1111.1', add: 'ios', 'ios-channel': 'testflight' })
+  assert.deepEqual(f.release('ios').versions['26.1111.1'].ios, {
+    bundleId: 'com.chaitin.monkeyai', channel: 'testflight',
+    appStoreUrl: 'https://apps.apple.com/cn/app/id123456', testFlightUrl: 'https://testflight.apple.com/join/AbCd1234',
+  })
+  // 发布标记是渠道真源：不带渠道再次改动平台时不退回 App Store。
+  await f.run('alter-platforms', { version: '26.1111.1', add: 'android' })
+  assert.equal(f.release('ios').versions['26.1111.1'].ios.channel, 'testflight')
+  await assert.rejects(f.run('alter-platforms', { version: '26.1111.1', add: 'ios', 'ios-channel': 'beta' }), /渠道/)
+
+  const only = fixture(t)
+  only.dependencies.environment.OTA_IOS_APP_STORE_URL = ''
+  only.dependencies.environment.OTA_IOS_TESTFLIGHT_URL = 'https://testflight.apple.com/join/AbCd1234'
+  await only.run('sync', { tag: 'v26.1111.1' })
+  await only.run('alter-platforms', { version: '26.1111.1', add: 'ios', 'ios-channel': 'testflight' })
+  assert.deepEqual(only.release('ios').versions['26.1111.1'].ios, {
+    bundleId: 'com.chaitin.monkeyai', channel: 'testflight', testFlightUrl: 'https://testflight.apple.com/join/AbCd1234',
+  })
+  // 非 TestFlight 域名和非 iOS 平台使用渠道参数都被拒绝。
+  only.dependencies.environment.OTA_IOS_TESTFLIGHT_URL = 'https://evil.invalid/join/AbCd1234'
+  await assert.rejects(only.run('alter-platforms', { version: '26.1111.1', add: 'ios', 'ios-channel': 'testflight' }), /TestFlight/)
+  await assert.rejects(only.run('alter-platforms', { version: '26.1111.1', add: 'android', 'ios-channel': 'testflight' }), /--add ios/)
 })
