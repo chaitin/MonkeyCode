@@ -50,7 +50,8 @@
 | `OTA_OSS_ACCESS_KEY_ID`、`OTA_OSS_ACCESS_KEY_SECRET` | 受限 RAM 凭据；使用 STS 时还需 `OTA_OSS_SECURITY_TOKEN` |
 | `OTA_PUBLIC_BASE_URL` | 上述 prefix 对应的匿名公开 HTTPS 目录，例如 `https://download.example.com/mobile/` |
 | `OTA_ANDROID_CERT_SHA256` | 独立可信的正式签名证书 SHA256 公钥指纹，可含冒号；不是 APK 文件摘要，也不是私钥 |
-| `OTA_IOS_APP_STORE_URL` | 同版未来要发布 iOS 时，**首次 sync 前**配置官方 `https://apps.apple.com/.../id...` 链接 |
+| `OTA_IOS_APP_STORE_URL` | `--ios-channel app-store`（默认）使用的官方 `https://apps.apple.com/.../id...` 链接 |
+| `OTA_IOS_TESTFLIGHT_URL` | `--ios-channel testflight` 使用的 `https://testflight.apple.com/join/...` 邀请链接；发布内测版时配置 |
 
 凭据由受控环境注入；不要把真实密钥粘贴进仓库、文档或命令参数。脚本只读取进程环境，不自动加载 `.env` 或本机认证文件。非敏感配置示例：
 
@@ -68,7 +69,7 @@ OTA_PUBLIC_BASE_URL 与 APP_RELEASE_URL 指向同一公开 HTTPS 目录，不带
 
 1. bucket **必须从未启用版本控制**。已经启用或暂停版本控制均不符合发布锁要求，脚本会拒绝写入。
 2. RAM 需要 bucket 级 oss:GetBucketVersioning、目标 prefix 的 GetObject/PutObject；DeleteObject 可仅授予 .mobile-publish.lock。不再列举 OSS，不需要 oss:ListObjects。
-3. OSS 仅保存 APK、release-<platform>.json 和私有发布锁，不再读写 versions/*.json。版本历史与平台状态存于受认证保护的 WebDAV `.mobile-release-state/<scope>.json`，scope 为规范化 OTA_PUBLIC_BASE_URL 的 SHA256；文件不含 changelog，文案始终取自各 tag 的 CI 候选。写状态需强 ETag/条件 PUT，不能将该目录匿名公开；也不改 CI tag 候选。
+3. OSS 仅保存 APK、release-<platform>.json 和私有发布锁，不再读写 versions/*.json。版本历史与平台状态由 WebDAV tag 目录、各 tag 的 CI 候选和 `.mobile-release-info/published.json` 发布标记重建；标记只存 platforms 与 iOS 渠道链接，不含 changelog，文案始终取自各 tag 的 CI 候选。写标记需强 ETag/条件 PUT，不能将该目录匿名公开；也不改 CI tag 候选。
 4. APK 使用 immutable 长缓存；JSON 使用 `no-cache` 和 ETag。CDN 必须尊重 JSON 重验证，公开地址不得跳转到登录页或其他地址。
 
 ## 2. 准备两端日志并推送 tag
@@ -170,14 +171,16 @@ node scripts/publish-mobile-release.mjs sync --tag "$TAG"
 ```text
 apk/MonkeyAI-26.1111.2-android-arm64.apk
   └─ 验证 APK 公开下载内容
-WebDAV .mobile-release-state/<scope>.json（版本历史与平台状态，不含 changelog；条件写入后读回核验）
+WebDAV release/<tag>/.mobile-release-info/published.json（platforms 与 iOS 渠道链接，不含 changelog；写入后读回核验）
 release-android.json / release-ios.json / release-harmonyos.json
   └─ 内嵌最新版本及日志、下载元数据，每份上传后核验公开内容
+apk/MonkeyAI-latest.apk
+  └─ 覆盖为本次 APK（仅当它是已归档最高版本），再核验匿名下载内容
 ```
 
-OSS 对象位于 OTA_OSS_PREFIX 下，APK 路径以公开根目录为基准。OSS 不写版本归档、IPA、archive、HAP 或 Markdown 副本。WebDAV 状态先写入，随后逐个更新 OSS 快照；中断重跑原命令恢复，不承诺跨系统原子事务。
+OSS 对象位于 OTA_OSS_PREFIX 下，APK 路径以公开根目录为基准。OSS 不写版本归档、IPA、archive、HAP 或 Markdown 副本。各 tag 的发布标记先写入，随后逐个更新 OSS 快照；中断重跑原命令恢复，不承诺跨系统原子事务。
 
-**默认 sync 不推荐更新**：新归档 platforms=[]、publishedAt=null，不进入任何平台快照；标注对应平台发布后才内嵌该版。APK 同步后仍可匿名访问，“未推荐”不等于“APK 私密”。首次 sync 可加 --published-platforms android（CLI 名称不变）；建议先同步审阅，再标注发布。
+**默认 sync 不推荐更新**：新归档 platforms=[]，不进入任何平台快照；标注对应平台发布后才内嵌该版。APK 同步后仍可匿名访问，“未推荐”不等于“APK 私密”。首次 sync 可加 --published-platforms android（CLI 名称不变）；iOS 内测首发用 --published-platforms ios --ios-channel testflight。建议先同步审阅，再标注发布。
 
 ### 确认后开放 Android
 
@@ -186,7 +189,7 @@ node scripts/publish-mobile-release.mjs alter-platforms --version "$VERSION" --a
 node scripts/publish-mobile-release.mjs alter-platforms --version "$VERSION" --add android
 ```
 
-命令读取 WebDAV 完整发布状态，修改其中的 platforms/publishedAt 并条件写回，再重生成 OSS 三个平台快照。不下载 APK、不从其他平台 release 拷贝原始数据、不读 OSS 旧归档。版本需先 sync。筛选本平台已发布记录后数值降序取最近五版；无记录则 latest=null、versions={}。latest 必在窗口内；完整 WebDAV 历史不删，首次 publishedAt 保留。全部写命令都需要 WebDAV，只有 sync 需要 SDK。
+命令从 WebDAV tag 目录、CI 候选和发布标记重建版本表，修改目标版本的 platforms 并写回标记，再重生成 OSS 三个平台快照。不下载 APK、不人工改写候选、不读 OSS 旧归档。版本需先 sync。筛选本平台已发布记录后数值降序取最近五版；无记录则 latest=null、versions={}。latest 必在窗口内；完整 WebDAV 历史不删，首次 publishedAt 保留。全部写命令都需要 WebDAV，只有 sync 需要 SDK。
 
 Android/iOS/鸿蒙都按各自发布间隔合并日志：上一平台发布版之后、当前版之前的归档日志，按版本升序放在当前版本日志之前；例如跳过 .2 发布 .3，则 .3 的 changelog.items 为 .2 条目加 .3 条目，.2 不单独入列。首次平台发布汇总此前归档。原始归档不改写，重复 sync 不重复追加；勘误、补标和撤回会重新划分区间。先从完整归档合并，再取最近五次平台发布。
 
@@ -203,16 +206,19 @@ Android/iOS/鸿蒙都按各自发布间隔合并日志：上一平台发布版�
 }
 ```
 
-### App Store 实际可下载后开放 iOS
+### 开放 iOS：正式版或 TestFlight 内测
 
-先独立完成目标版本的 App Store 上传、审核与发布，并确认目标地区**实际可下载**；仅审核通过、TestFlight 可用或 CI 出 IPA 均不算。
+先确认目标链接**实际可用**：正式版需完成 App Store 上传、审核与发布，并确认目标地区实际可下载；内测版需 TestFlight 邀请链接对目标测试者有效。仅审核通过、上传 archive 或 CI 出 IPA 均不算。
 
 ```bash
+# 正式版：取 OTA_IOS_APP_STORE_URL（默认渠道）
 node scripts/publish-mobile-release.mjs alter-platforms --version "$VERSION" --add ios --dry-run
 node scripts/publish-mobile-release.mjs alter-platforms --version "$VERSION" --add ios
+# 内测版：取 OTA_IOS_TESTFLIGHT_URL
+node scripts/publish-mobile-release.mjs alter-platforms --version "$VERSION" --add ios --ios-channel testflight
 ```
 
-前提是首次 sync 已通过 OTA_IOS_APP_STORE_URL 写入商店链接。执行这一步后，若该版为最高 iOS 已发布版本，release-ios.json.latest 才推进。iOS 不下载 IPA，只跳官方 App Store；缺失下载信息不能用日志编辑补写，需另行处理，不要手改快照。
+渠道与链接记录在该 tag 的发布标记里：未显式传 --ios-channel 时沿用已记录信息，后续 sync/alter 不会退回其他渠道。执行后，若该版为最高 iOS 已发布版本，release-ios.json.latest 才推进。iOS 不下载 IPA，只跳商店或 TestFlight；缺失下载信息不能用日志编辑补写，需重新标注或修正环境变量，不要手改快照。
 
 ### 检查公开结果
 
@@ -224,7 +230,7 @@ curl -fsS -H 'Cache-Control: no-cache' "${OTA_PUBLIC_BASE_URL}release-ios.json" 
 curl -fsSI "${OTA_PUBLIC_BASE_URL}apk/MonkeyAI-${VERSION}-android-arm64.apk"
 ```
 
-确认 platform 与文件名一致，根级只有 platform/updatedAt/latest/versions；无 recentVersions 或详情 platforms。versions 最多五次本平台发布，latest 指向最高版，无记录则 latest=null、versions={}。目标详情的 publishedAt、身份和摘要正确，APK 可匿名读取。客户端只读平台快照，原始日志/人工状态仅来自 WebDAV，不从 OSS 独立版本 JSON 恢复。旧部署必须先受控迁移完整状态；若 WebDAV 状态缺失而 OSS 已有发布，脚本会拒绝覆盖。未自动迁移或删除旧对象。详见 [OTA.md](OTA.md#oss-协议与缓存)。
+确认 platform 与文件名一致，根级只有 platform/updatedAt/latest/versions；无 recentVersions 或详情 platforms。versions 最多五次本平台发布，latest 指向最高版，无记录则 latest=null、versions={}。目标详情的 publishedAt、身份和摘要正确，APK 可匿名读取；iOS 详情按渠道带 appStoreUrl 或 testFlightUrl。客户端只读平台快照，原始日志/平台标记仅来自 WebDAV，不从 OSS 独立版本 JSON 恢复。标记已指向某平台却缺少对应 CI 候选时，脚本会拒绝重建。详见 [OTA.md](OTA.md#oss-协议与缓存)。
 
 ## 5. 发布后勘误、撤回与失败处理
 

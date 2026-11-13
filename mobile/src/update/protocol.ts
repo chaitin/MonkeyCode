@@ -16,6 +16,15 @@ export interface ApkArtifact {
   size: number;
   sha256: string;
 }
+export type IosChannel = 'app-store' | 'testflight';
+export interface IosUpdate {
+  bundleId: string;
+  /** 旧快照没有该字段，按 app-store 处理。 */
+  channel: IosChannel;
+  /** 尚未上架时可能只有 TestFlight 链接。 */
+  appStoreUrl?: string;
+  testFlightUrl?: string;
+}
 export interface VersionInfo {
   version: string;
   publishedAt: string | null;
@@ -26,7 +35,8 @@ export interface VersionInfo {
     minSdk: number;
     artifacts: ApkArtifact[];
   };
-  ios?: { bundleId: string; appStoreUrl: string };
+  /** iOS 没有安装产物：按渠道跳 App Store 或 TestFlight。 */
+  ios?: IosUpdate;
   /** 鸿蒙没有应用内安装：只跳应用市场，链接由发布 JSON 提供。 */
   harmonyos?: { downloadUrl: string };
 }
@@ -41,6 +51,16 @@ function text(value: unknown): string {
 function integer(value: unknown): number {
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) throw new Error('更新信息包含无效数值');
   return value;
+}
+/** iOS 只接受官方商店或 TestFlight 邀请链接，其他域名一律拒绝。 */
+function appleUrl(value: unknown, kind: IosChannel): string {
+  const url = new URL(text(value));
+  const host = kind === 'testflight' ? 'testflight.apple.com' : 'apps.apple.com';
+  const pattern = kind === 'testflight' ? /^\/join\/[A-Za-z0-9]+$/ : /\/id\d+/;
+  if (url.protocol !== 'https:' || url.hostname !== host || url.username || url.password || !pattern.test(url.pathname)) {
+    throw new Error(kind === 'testflight' ? 'TestFlight 地址无效' : 'App Store 地址无效');
+  }
+  return text(value);
 }
 export function versionCode(versionName: string): number {
   const match = /^([1-9]\d)\.([1-9]\d{2,3})\.([1-9]\d?)$/.exec(versionName);
@@ -120,10 +140,16 @@ export function decodeVersionInfo(value: unknown, expectedVersion: string): Vers
   }
   if (root.ios !== undefined) {
     const ios = object(root.ios);
-    const appStoreUrl = text(ios.appStoreUrl);
-    const url = new URL(appStoreUrl);
-    if (url.protocol !== 'https:' || url.hostname !== 'apps.apple.com' || url.username || url.password || !/\/id\d+/.test(url.pathname)) throw new Error('App Store 地址无效');
-    result.ios = { bundleId: text(ios.bundleId), appStoreUrl };
+    const channel = ios.channel === undefined ? 'app-store' : ios.channel;
+    if (channel !== 'app-store' && channel !== 'testflight') throw new Error('iOS 更新渠道无效');
+    const appStoreUrl = ios.appStoreUrl === undefined ? undefined : appleUrl(ios.appStoreUrl, 'app-store');
+    const testFlightUrl = ios.testFlightUrl === undefined ? undefined : appleUrl(ios.testFlightUrl, 'testflight');
+    if (channel === 'testflight' ? !testFlightUrl : !appStoreUrl) throw new Error('iOS 下载地址缺失');
+    result.ios = {
+      bundleId: text(ios.bundleId), channel,
+      ...(appStoreUrl ? { appStoreUrl } : {}),
+      ...(testFlightUrl ? { testFlightUrl } : {}),
+    };
   }
   if (root.harmonyos !== undefined) {
     const harmonyos = object(root.harmonyos);
@@ -133,6 +159,13 @@ export function decodeVersionInfo(value: unknown, expectedVersion: string): Vers
     result.harmonyos = { downloadUrl };
   }
   return result;
+}
+
+/** 按渠道取实际跳转地址；校验已在 decodeVersionInfo 完成。 */
+export function iosDownloadUrl(ios: IosUpdate): string {
+  const url = ios.channel === 'testflight' ? ios.testFlightUrl : ios.appStoreUrl;
+  if (!url) throw new Error('iOS 下载地址缺失');
+  return url;
 }
 
 export function selectArtifact(info: VersionInfo, abis: string[], sdkVersion: number): ApkArtifact | null {

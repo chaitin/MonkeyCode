@@ -6,7 +6,7 @@ import { APP_RELEASE_URL, APP_VERSION } from '../build';
 import { uuidV4 } from '../lib/id';
 import { readIOSAppVersionCode } from '../lib/ios-device-info';
 import {
-  decodeRelease, releaseFileUrl, selectArtifact, versionCode,
+  decodeRelease, iosDownloadUrl, releaseFileUrl, selectArtifact, versionCode,
   type ApkArtifact, type VersionInfo, type UpdatePlatform,
 } from './protocol';
 
@@ -114,7 +114,7 @@ async function check(): Promise<VersionInfo | null> {
     set({ available: null, upgradeNotes: [], artifact: null, downloadedId: null, notice: '有新版本，但当前系统或设备架构暂不支持', permissionPending: false });
     return null;
   }
-  if (Platform.OS === 'ios' && !info.ios) throw new Error('此版本尚未提供 App Store 下载信息');
+  if (Platform.OS === 'ios' && !info.ios) throw new Error('此版本尚未提供 iOS 下载信息');
   if (String(Platform.OS) === 'harmony' && !info.harmonyos) throw new Error('此版本尚未提供应用市场下载信息');
   const upgradeNotes = [info];
   for (const version of Object.keys(index.versions).sort((a, b) => versionCode(b) - versionCode(a)).slice(0, 5)) {
@@ -168,7 +168,7 @@ async function performUpdate(): Promise<void> {
   const previousVersion = state.available?.version;
   const info = await check();
   if (!info || (previousVersion && info.version !== previousVersion)) throw new Error('目标版本已变化，请查看最新更新信息后重试');
-  if (Platform.OS === 'ios' && info.ios) { await Linking.openURL(info.ios.appStoreUrl); return; }
+  if (Platform.OS === 'ios' && info.ios) { await Linking.openURL(iosDownloadUrl(info.ios)); return; }
   if (info.harmonyos) { await Linking.openURL(info.harmonyos.downloadUrl); return; }
   const artifact = state.artifact;
   if (!native || !artifact || !info.android) throw new Error('当前平台不支持下载此更新');

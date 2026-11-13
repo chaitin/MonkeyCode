@@ -114,6 +114,7 @@ it('按钮文案按平台区分：商店只跳转，Android 先下载再安装',
   expect(updateActionLabel('android', true, false, 0.42)).toBe('正在下载 42%');
   expect(updateActionLabel('android', false, true, 1)).toBe('安装新版本');
   expect(updateActionLabel('ios', false, false, 0)).toBe('前往 App Store 更新');
+  expect(updateActionLabel('ios', false, false, 0, 'testflight')).toBe('前往 TestFlight 更新');
   expect(updateActionLabel('harmony', false, false, 0)).toBe('前往应用市场更新');
 });
 

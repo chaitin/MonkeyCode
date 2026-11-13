@@ -11,7 +11,7 @@ import { SettingsButton, SettingsScope } from '../ui/settings/controls';
 import { useStyles } from '../ui/ThemeProvider';
 import { showToast } from '../ui/toast';
 import type { Theme } from '../ui/theme';
-import type { VersionInfo } from '../update/protocol';
+import type { IosChannel, VersionInfo } from '../update/protocol';
 import { beginUpdate, cancelUpdateDownload, useAppUpdate } from '../update/service';
 import { SheetContent } from './SheetContent';
 
@@ -21,9 +21,10 @@ export function updateActionLabel(
   downloading: boolean,
   downloaded: boolean,
   progress: number,
+  iosChannel?: IosChannel,
 ) {
   if (platform === 'harmony') return '前往应用市场更新';
-  if (platform === 'ios') return '前往 App Store 更新';
+  if (platform === 'ios') return iosChannel === 'testflight' ? '前往 TestFlight 更新' : '前往 App Store 更新';
   if (downloading) return `正在下载 ${Math.round(progress * 100)}%`;
   if (downloaded) return '安装新版本';
   return '下载新版本安装包';
@@ -104,7 +105,7 @@ export function AppUpdateSheet({
                 style={styles.actionButton}
               >
                 <SettingsButton.Label>
-                  {updateActionLabel(os, downloading, downloaded, update.progress)}
+                  {updateActionLabel(os, downloading, downloaded, update.progress, info.ios?.channel)}
                 </SettingsButton.Label>
               </SettingsButton>
             </View>
@@ -114,7 +115,7 @@ export function AppUpdateSheet({
               onPress={run}
             >
               <SettingsButton.Label>
-                {updateActionLabel(os, downloading, downloaded, update.progress)}
+                {updateActionLabel(os, downloading, downloaded, update.progress, info.ios?.channel)}
               </SettingsButton.Label>
             </SettingsButton>
           )}
