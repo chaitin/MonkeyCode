@@ -4035,3 +4035,8 @@ button.media-project-media-available { display:flex; flex:0 0 auto; align-items:
   .media-project-library-hint { display:none }
   .media-project-preview .media-project-player-controls { min-height:40px }
 }
+
+/* 图片功能提示只占一处；原图入口与恢复操作继续可用。 */
+.design-image-capability-notice { position: absolute; top: 12px; left: 12px; right: 12px; z-index: 30; width: fit-content; max-width: calc(100% - 24px); padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--background); color: var(--foreground); font-size: 12px; }
+.design-image-capability-notice details { display: inline-block; margin-left: 8px; }
+.design-image-capability-notice a, .design-image-capability-notice button { text-decoration: underline; margin-left: 8px; }

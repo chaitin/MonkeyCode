@@ -40,7 +40,7 @@
 │  design-provider（TS，utilityProcess）                                    │
 │   ├─ ACP 客户端：注册能力 design                                          │
 │   ├─ MCP：monkeyai-canvas（引擎与界面）、monkeyai-media（引擎）             │
-│   └─ 画布、媒体、设计目录、模板、评审；sharp、VTracer 只在这里               │
+│   └─ 画布、媒体、设计目录、模板、评审；按需加载 sharp、VTracer                  │
 └──────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -49,8 +49,10 @@
 | main | 宿主；两项能力 | 操作系统 | 整个应用 |
 | renderer | 界面 | main | 页面重载 |
 | runtime | 内核 | main（`child_process.spawn`，TS 阶段为 `utilityProcess`） | 所有客户端断线重连；main 按现有 `restart-policy.ts` 退避重启 |
-| design-provider | 能力 | main（`utilityProcess`，打包后只有这条路能跑 Node） | 只有设计模式不可用 |
+| design-provider | 能力 | main（`utilityProcess`，打包后只有这条路能跑 Node） | 设计及普通会话中的媒体工具不可用；普通文字对话不依赖该子进程 |
 | ohmyagent | 引擎 | runtime | 会话收到明确错误，runtime 按预算重启 |
+
+图片依赖边界（2026-11-13）：main 监督独立图片 worker，PPT 排版校验和备用截图编码不在 main 加载 sharp。启动预检结果冻结后交给设计进程；之后两端各自维护图片状态。能力不可用不影响设计服务注册，原图检查点恢复不重新生成。实现和发行验收见 [sharp 可选图像能力技术方案](SHARP-OPTIONAL-CAPABILITY-PLAN.md)。
 
 连接方向只有两种：客户端连 runtime，引擎连能力的 MCP。main 和 design-provider 既是客户端（向 runtime 注册能力），又是 MCP 服务端（被引擎和界面调用）。
 
@@ -283,7 +285,7 @@ main 的 ACP 客户端用 ACP SDK 的 `createWebSocketStream`（Electron 主进�
 | `runCanvasLayerAgent` | 4.5 节的一次性会话 |
 | `canvas-mcp.ts`、`media-mcp.ts` 手写的 streamable HTTP | 换 `@modelcontextprotocol/sdk` 的服务端，才有给界面的通知与进度 |
 
-进程由 main 用 `utilityProcess` 在应用启动时拉起，`{httpBase, token}` 经 `postMessage` 传入，不走环境变量；sharp 在第一次媒体操作时才加载。runtime 重启后它重新连接并重新注册。将来服务器上的 runtime 若要设计能力，同一份代码随 Node 一起部署，或者改写。
+进程由 main 用 `utilityProcess` 在应用启动时拉起，`{httpBase, token}` 经 `postMessage` 传入，不走环境变量。sharp 通过 imageProcessing 按需加载；预检不通过时返回结构化能力错误，详见 [sharp 可选图像能力技术方案](SHARP-OPTIONAL-CAPABILITY-PLAN.md)。runtime 重启后它重新连接并重新注册。将来服务器上的 runtime 若要设计能力，同一份代码随 Node 一起部署，或者改写。
 
 ### 6.1 TS 阶段的落地
 
@@ -296,7 +298,7 @@ main 的 ACP 客户端用 ACP SDK 的 `createWebSocketStream`（Electron 主进�
 - **画布选区附件。** 发消息时界面向设计能力要 `canvas_selected_sources`（`{ name, uri, canvasNodeId }`），作为普通附件交给 `_monkeyai/session/queue`；`QueueInputAttachment` 多了 `canvasNodeId`。runtime 对消息里的画布节点引用只校验形状。
 - **截图。** 设计能力读画布文件、内联资源（`hydrateHtmlAssets` 挪到 `@monkeyai/protocol/html-artifact`，界面和它共用；合成预览搬进 `preview/composite.ts`），经 runtime 的 `/cap/monkeyai-render/mcp` 调渲染能力。`host.htmlPreview.render` 与 `_monkeyai/design/canvas/preview/*` 删除。
 - **一次性会话的工具调用。** 分层 Agent 的会话头是一次性会话自己的 ID，设计能力把它映射回主会话：读写主会话的画布，画布改动按主会话通知界面，媒体进度交给发起分层的那次界面调用。
-- **其他。** `_monkeyai/gateway/image-model` 只对 `_meta.role = capability` 的连接开放（带 Origin 的页面连接不能自称能力进程，`initialize` 以 `capability_role_not_allowed` 拒绝，网关密钥到不了 renderer）；`_monkeyai/session/workspace` 多返回 `model`、`supportsImages` 与 `capabilities`，能力进程重启后凭它找回会话上下文（自动分层据此拒绝不能看图的模型）。旧版本存在 `meta.design` 的设计会话，读取时迁成 `capabilities.design`。sharp 随进程启动加载，没有做成首次使用时才加载：进程独立，加载成本不落在对话上。设计能力崩溃后 main 按和 runtime 一样的策略重启（1 秒起、最长 30 秒退避，连续 5 次起不来就熔断，一分钟后再试）；它的输出在日志里标为 `design`。引擎重启换凭据后，旧凭据再认 30 秒，界面经 `/cap` 的调用在 runtime 换上新清单前不会被拒。
+- **其他。** `_monkeyai/gateway/image-model` 只对 `_meta.role = capability` 的连接开放（带 Origin 的页面连接不能自称能力进程，`initialize` 以 `capability_role_not_allowed` 拒绝，网关密钥到不了 renderer）；`_monkeyai/session/workspace` 多返回 `model`、`supportsImages` 与 `capabilities`，能力进程重启后凭它找回会话上下文（自动分层据此拒绝不能看图的模型）。旧版本存在 `meta.design` 的设计会话，读取时迁成 `capabilities.design`。sharp 在收到宿主预检通过且需要像素操作时加载。首次检测合并到同一 Promise，图片状态独立于整个设计服务的就绪状态。设计能力崩溃后 main 按和 runtime 一样的策略重启（1 秒起、最长 30 秒退避，连续 5 次起不来就熔断，一分钟后再试）；它的输出在日志里标为 `design`。引擎重启换凭据后，旧凭据再认 30 秒，界面经 `/cap` 的调用在 runtime 换上新清单前不会被拒。
 - **能力进程重启后的已知限制。** 进程里的东西会丢：画布选区（界面的通知流接回新进程后自动交回）、Logo 模板去重记录（退回模型给的 `exclude_ids`）、正在跑的自动分层（一次性会话还在引擎里跑，但它的工具调用在新进程里找不到主会话而失败，界面那次调用已经报错）。引擎侧，正在跑的设计会话里预加载的画布与媒体工具会退成"需要 ToolSearch/ToolLoad 才能用"：引擎断开重连一个 MCP 服务后不再提升预加载工具，runtime 也没有在 `session/resources/update` 里补发预加载列表的字段；新会话不受影响。渲染截图按 `/cap` 调用时刻的当前账号归属预览分区，切换账号的瞬间可能落到另一个账号的分区。
 
 引擎媒体工具把每次 MCP 调用的取消信号绑定到独立的 MediaService。上传、提交、轮询和下载共用该信号，保存产物前再次检查；不会把信号写到共享服务上。Go 引擎取消 HTTP 请求后，回环 MCP 服务关闭该请求并触发取消。同会话的其他工具调用继续使用自己的信号。

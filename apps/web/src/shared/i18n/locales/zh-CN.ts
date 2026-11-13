@@ -5,11 +5,13 @@
  * 专家删除提示只陈述删除事实，不指定替换角色；提供助手回复的提交反馈入口文案。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import { imageProcessingZh } from './image-processing.ts'
 import { browserControlZh } from './browser-control.ts'
 import { billingZh } from './billing.ts'
 import { settingsZh } from './settings-zh-CN.ts'
 
 export default {
+  imageProcessing: imageProcessingZh,
   goal: {
     usageUncertain: '部分调用未返回完整用量，继续前请先核对上一轮。', limitReached: '已达到目标的运行上限，当前版本不能在这里提高上限。',
     errors: { stale_goal: '目标状态与本次执行不一致。请核对当前目标后再继续。', goal_mode_unavailable: '当前会话暂不支持目标，请确认引擎已更新。', goal_exists: '当前已有目标，请编辑或清除后再创建。', invalid_limits: '目标已达到运行上限，暂时不能继续。', owner_changed: '目标的执行会话已变化，请重新打开会话。', invalid_transition: '当前目标状态不支持这个操作，请核对后重试。', confirmation_required: '这个操作需要你明确确认。', goal_not_found: '没有找到当前目标，请重新打开会话。', session_busy: '会话正在处理其他操作，请稍后再试。' },

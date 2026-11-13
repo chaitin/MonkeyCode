@@ -10,7 +10,7 @@
 - `chroma-key.ts`：色键选择与透明蒙版；`chromaBackgroundAlpha` 返回实际观测底色，`inferTransparentChromaKey` 以最多16K透明RGB采样识别稳定饱和色键，供前置去色及统一边缘精修复用。
 - `crop.test.ts`：验证 crop 的行为。
 - `crop.ts`：实现 crop 的模块边界；入口 cropCanvasImage、validateGridLines、sliceCanvasImage。
-- `cutout-refinement.ts`：抠图及透明图修复保存前的统一尽力精修；使用原始Alpha快照及截断距离带，仅检查透明边界内1–2像素，沿切向修孤立透明度突跳/部分缺口，并用固定邻域干净内部颜色清理低饱和黄绿过冲与中性亮边；不整体侵蚀、不新增/删除可见像素、不填透明孔洞；内部/细线/饱和彩色描边保护，过广蒙版改动或任何精修错误返回精修前结果，不新增模型调用。
+- `cutout-refinement.ts`：抠图及透明图修复保存前的统一尽力精修；使用原始Alpha快照及截断距离带，仅检查透明边界内1–2像素，沿切向修孤立透明度突跳/部分缺口，并用固定邻域干净内部颜色清理低饱和黄绿过冲与中性亮边；不整体侵蚀、不新增/删除可见像素、不填透明孔洞；内部/细线/饱和彩色描边保护，过广蒙版改动或普通精修错误返回精修前结果；图片能力错误原样返回，不新增模型调用。
 - `cutout-refinement.test.ts`：验证Alpha孤立异常、黄绿/白边、正常轮廓、细绒毛/彩色描边/透明孔洞及内部细节保护、扫描方向一致与安全回退。
 - `cutout.test.ts`：验证纯色快路径、原生 Alpha 保留、不同底色与覆盖率的边缘去色、贴边主体及横纵条纹评估；覆盖质量不足与空图区分，以及低于严格面积/轮廓门槛的尽力处理；原生 Alpha 去色覆盖多种色键、软/不透明污染边缘、真实同色主体及内部半透明细节保护、未知透明 RGB 不猜色。
 - `cutout.ts`：图片归一化、色键/纯色去底与透明度保留；抠图入口通过 `refineEdges` 启用固定 5×5 邻域混色反解，同时修正边缘 RGB 与 Alpha，仅处理可由邻近不透明主体解释的混色，不全图模糊、不修改可信原生 Alpha；已有 Alpha 的快路径及新色键结果仍检查透明 RGB 的稳定高饱和主色证据（最多约 16K 采样），在贴近透明背景且具有底色污染的边缘使用最多 7×7 邻域的干净主体颜色延展，仅改 RGB、不收缩蒙版，保护真实同色主体及内部细节；黑色/混杂透明 RGB 不推断底色；已知白底支持主体占据角落，自动底色识别仍保留置信门槛；`assessTransparentCutout` 将质量与是否含可见内容分开评估，严格 `validateTransparentCutout` 保持原契约；仅最终兜底启用 `bestEffort`，允许面积/轮廓置信不足但不返回程序删空的结果。
@@ -34,5 +34,13 @@
 - `video-backend.test.ts`：验证视频参考图（含把画布 webp/gif/svg 参考图转成 PNG 后上传、SVG 参考图显式允许读取）、任务轮询、输出保存和安全边界，以及临时错误恢复、任务重建、重试上限、失败原因、期限、永久错误不重试和模糊提交不重复扣费。
 - `cancellation.test.ts`：真实 MCP HTTP 验证并发调用取消隔离、迟到产物拒绝和视频受理后停止轮询。
 - `vectorize.ts`：实现 vectorize 的模块边界；入口 VectorizeMode、VectorizeDetail、vectorizeImage。
+
+- `image-processing.ts`：设计进程唯一 sharp 加载入口；等待宿主预检，合并首次检测、缓存状态并发布通知。
+
+- `image-processing.test.ts`：验证并发检测、零提交降级、原图检查点、受理上下文及严格信封。
+
+- `image-artifact.ts`：校验原图检查点的路径、MIME、字节数和摘要；缺失允许取回旧任务，变更文件拒绝覆盖。
+
+所有像素操作通过 image-processing 按需加载；vectorize 仅在矢量化操作中加载 @neplex/vectorizer。通用生成先保存原图和检查点，再读取像素；普通 Agent 仅在当前请求保留受理上下文。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

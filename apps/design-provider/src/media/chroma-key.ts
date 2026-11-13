@@ -1,4 +1,10 @@
-import sharp from 'sharp'
+/**
+ * [INPUT]: 依赖本地图片加载入口、媒体字节与现有业务参数。
+ * [OUTPUT]: 提供色键排序与透明像素分析；保留原像素算法与参数。
+ * [POS]: 设计图片操作；操作内获取 sharp，模块求值不加载原生绑定。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { imageProcessing } from './image-processing.ts'
 import type { GeneratedImage } from './types.ts'
 import type { LayerSpec } from './layer-plan.ts'
 import type { MediaSource } from './types.ts'
@@ -23,7 +29,7 @@ export function chromaKeyHex(key: ChromaKey): string {
 
 /** Ranks saturated key colors by their distance from the current layer's still-visible source pixels. */
 export async function rankChromaKeys(source: MediaSource, bounds?: LayerSpec['bounds'], exclusions: GeneratedImage[] = []): Promise<ChromaKey[]> {
-  const original = await sharp(source.data, { limitInputPixels: MAX_PIXELS }).rotate().toColourspace('srgb').ensureAlpha().raw().toBuffer({ resolveWithObject: true })
+  const original = await (await imageProcessing.require())(source.data, { limitInputPixels: MAX_PIXELS }).rotate().toColourspace('srgb').ensureAlpha().raw().toBuffer({ resolveWithObject: true })
   const { width, height, channels } = original.info
   const left = bounds ? Math.max(0, Math.floor(bounds.x * width)) : 0
   const top = bounds ? Math.max(0, Math.floor(bounds.y * height)) : 0
@@ -133,7 +139,7 @@ async function exclusionAlpha(images: GeneratedImage[], width: number, height: n
   if (!images.length) return undefined
   const output = Buffer.alloc(width * height)
   for (const image of images) {
-    const alpha = await sharp(image.data, { limitInputPixels: MAX_PIXELS }).ensureAlpha().extractChannel('alpha').resize(width, height, { fit: 'fill' }).raw().toBuffer()
+    const alpha = await (await imageProcessing.require())(image.data, { limitInputPixels: MAX_PIXELS }).ensureAlpha().extractChannel('alpha').resize(width, height, { fit: 'fill' }).raw().toBuffer()
     for (let pixel = 0; pixel < output.length; pixel++) output[pixel] = Math.max(output[pixel]!, alpha[pixel]!)
   }
   return output

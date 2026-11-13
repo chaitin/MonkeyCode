@@ -103,4 +103,6 @@ composer.recallHint、composer.historyHint 与 composer.historyNewestHint 同步
 两种语言均包含范围说明、空改动恢复入口和打开工作区目录。
 运行终端列表区分终端名、所属对话、状态和结束确认。
 
+- `image-processing.ts`：图片检测、CPU/平台/加载故障及原图恢复的中英文文案；不将 CPU 不兼容描述为重启可修复。
+
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

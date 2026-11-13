@@ -1,4 +1,10 @@
-import sharp from 'sharp'
+/**
+ * [INPUT]: 依赖本地图片加载入口、媒体字节与现有业务参数。
+ * [OUTPUT]: 提供分层识别前缩图与模型规划；保留原像素算法与参数。
+ * [POS]: 设计图片操作；操作内获取 sharp，模块求值不加载原生绑定。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { imageProcessing } from './image-processing.ts'
 import type { MediaSource } from './types.ts'
 
 /** 识别图层用的视觉模型接入信息（与引擎的模型配置同形） */
@@ -52,7 +58,7 @@ Return ONLY JSON: {"layers":[{"name":"...","kind":"object","description":"...","
 export async function identifyLayers(config: EngineModelConfig, source: MediaSource, fetchImpl: typeof fetch = fetch): Promise<LayerSpec[]> {
   if (!config.supports_images) throw new Error('当前会话模型不支持图片识别，请切换到支持视觉的模型后再分层')
   if (!config.model || !config.base_url || !config.api_key) throw new Error('当前视觉模型配置不完整，请重新选择模型')
-  const bytes = await sharp(source.data, { limitInputPixels: 20_000_000 }).rotate().resize({ width: 1536, height: 1536, fit: 'inside', withoutEnlargement: true }).png().toBuffer()
+  const bytes = await (await imageProcessing.require())(source.data, { limitInputPixels: 20_000_000 }).rotate().resize({ width: 1536, height: 1536, fit: 'inside', withoutEnlargement: true }).png().toBuffer()
   const base64 = bytes.toString('base64'), url = `data:image/png;base64,${base64}`
   const limit = Math.min(config.max_output ?? 4096, 4096)
   let endpoint: string, body: unknown

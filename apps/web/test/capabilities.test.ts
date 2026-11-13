@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实能力客户端与 MCP 传输、宿主票据替身。
- * [OUTPUT]: 验证动态凭据、会话复用、通知恢复、原始 HTTP 错误保留与变更请求不重放。
+ * [OUTPUT]: 验证动态凭据、会话复用、通知恢复、旧连接隔离、原始 HTTP 错误保留与变更请求不重放。
  * [POS]: Web MCP 客户端的连接和凭据生命周期回归。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -19,7 +19,7 @@ globalThis.fetch = async (_input, init) => { sentHeaders = new Headers(init?.hea
 after(() => { globalThis.fetch = originalFetch })
 type FakeTransportOptions = { fetch: (input: string | URL, init?: RequestInit) => Promise<Response> }
 
-function fixture() {
+function fixture(imageFeatures?: () => Promise<protocol.ImageProcessingStatus>) {
   let endpoint: protocol.RuntimeEndpoint | null = { httpBase: 'http://127.0.0.1:52011', token: 'first' }
   const opened: { url: string; headers: Record<string, string>; closed: boolean; client: FakeClient }[] = []
   const connection = new Set<(connected: boolean) => void>()
@@ -44,6 +44,8 @@ function fixture() {
       this.record.headers = { Authorization: sentHeaders.get('Authorization')! }
       calls.push(`${request.name}:${options?.timeout}`)
       if (failNext > 0) { failNext--; const error = new Error(failWith); this.onerror?.(error); throw error }
+      if (request.name === 'design_features' && imageFeatures) return { structuredContent: { result: { features: { imageProcessing: await imageFeatures() } } } }
+      if (request.name === 'image-unavailable') return { isError: true, structuredContent: { result: protocol.imageUnavailable('design_image', 'unsupported_cpu').failure } }
       if (request.name === 'broken') return { isError: true, content: [{ type: 'text', text: 'tool_failed' }] }
       return { structuredContent: { result: { tool: request.name, args: request.arguments } } }
     }
@@ -58,13 +60,53 @@ function fixture() {
     '@modelcontextprotocol/sdk/client/streamableHttp.js': { StreamableHTTPClientTransport: FakeTransport },
     '@monkeyai/protocol': protocol,
     '@/services/acp': { onConnection: (listener: (connected: boolean) => void) => { connection.add(listener); return () => connection.delete(listener) } },
-    '@/services/host': { host: { getRuntimeEndpoint: async () => endpoint } },
+    '@/services/host': { host: { getRuntimeEndpoint: async () => endpoint }, windowTarget: () => undefined },
   })
   const service = loader.load(loader.source('services/capabilities/index.ts')) as typeof import('../src/services/capabilities/index.ts')
-  return { service, opened, calls, failNext: (n: number, message = 'Session not found') => { failNext = n; failWith = message }, setEndpoint: (value: typeof endpoint) => { endpoint = value }, connected: (value: boolean) => { for (const listener of connection) listener(value) } }
+  return { service, loader, opened, calls, failNext: (n: number, message = 'Session not found') => { failNext = n; failWith = message }, setEndpoint: (value: typeof endpoint) => { endpoint = value }, connected: (value: boolean) => { for (const listener of connection) listener(value) } }
 }
 
 const tick = () => new Promise((resolve) => setImmediate(resolve))
+
+test('retired connection notifications cannot overwrite image features during or after reconnect', async t => {
+  const old: protocol.ImageProcessingStatus = { executor: 'design_image', instanceId: 'old', revision: 9, state: 'unavailable', reason: 'unsupported_cpu' }
+  const current: protocol.ImageProcessingStatus = { executor: 'design_image', instanceId: 'current', revision: 1, state: 'available' }
+  let status: protocol.ImageProcessingStatus = old
+  let hold = false
+  let complete: ((value: protocol.ImageProcessingStatus) => void) | undefined
+  const f = fixture(() => hold ? new Promise(resolve => { complete = resolve }) : Promise.resolve(status))
+  const { watchImageFeatures } = f.loader.load(f.loader.source('services/design/image-features.ts')) as typeof import('../src/services/design/image-features.ts')
+  const views: import('../src/services/design/image-features.ts').ImageFeaturesView[] = []
+  const stop = watchImageFeatures(value => views.push(value))
+  t.after(() => { stop(); f.connected(false) })
+  await tick()
+  assert.deepEqual(views.at(-1)?.status, old)
+  const retired = f.opened[0].client
+  hold = true
+  f.connected(false)
+  await tick()
+  f.connected(true)
+  await tick()
+  assert.equal(f.opened.length, 2)
+  assert.deepEqual(views.at(-1), { checking: true })
+  const notification = { method: protocol.DESIGN_FEATURES_CHANGED, params: { features: { imageProcessing: old } } }
+  await retired.fallbackNotificationHandler!(notification)
+  assert.deepEqual(views.at(-1), { checking: true }, '旧连接的迟到通知不能占据新查询的实例')
+  assert.ok(complete)
+  complete(current)
+  await tick()
+  assert.deepEqual(views.at(-1)?.status, current)
+  await retired.fallbackNotificationHandler!(notification)
+  assert.deepEqual(views.at(-1)?.status, current, '查询完成后仍拒绝旧连接的通知')
+  status = current
+  hold = false
+  f.connected(false)
+  await tick()
+  f.connected(true)
+  await tick()
+  assert.equal(f.opened.length, 3)
+  assert.deepEqual(views.at(-1)?.status, current, '同一设计实例重连后仍可恢复')
+})
 
 test('tool calls go through the runtime proxy with the local token and return structured results', async () => {
   const f = fixture()
@@ -259,4 +301,12 @@ test('a call that fails after reaching the capability is not repeated, and long 
   assert.equal(f.calls.filter(call => call.startsWith('canvas_apply')).length, 1, 'a mutation that may have run is not sent twice')
   await f.service.callCapability('monkeyai-design', 'canvas_media', {}, { timeout: 600_000 })
   assert.equal(f.calls.at(-1), 'canvas_media:600000')
+})
+
+test('typed image unavailability preserves details without reconnecting or replaying the tool', async () => {
+  const f = fixture()
+  await assert.rejects(f.service.callCapability('monkeyai-design', 'image-unavailable', {}), error => protocol.imageCapabilityFailure(error)?.reason === 'unsupported_cpu')
+  assert.equal(f.calls.length, 1)
+  assert.equal(f.opened.length, 1)
+  assert.equal(f.opened[0].closed, false)
 })

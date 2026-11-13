@@ -1,10 +1,12 @@
 /**
- * [INPUT]: 依赖画布、媒体、设计会话与 runtime 请求接口。
- * [OUTPUT]: 提供三阶段制作、片段卡片验收/下一段启动/整片预览与片段版本修订的可信确认入口，修订帧只接受原生UI提交并绑定实际入点，共享媒体恢复协调器，并提供 UI_TOOLS、uiTools 和不经 Agent 的可恢复画布媒体生成入口；视频容器异步复用 AI 标题流程，失败回退截取标题，保留手动名称并防止旧请求覆盖。媒体写回优先实际像素比例，无实际尺寸才用选定比例，不强制沿用1:1占位；工程可从工作区导入媒体资源而不创建画布容器或提前保存草稿；界面新建/导入接受收纳组归属，分组操作检查成员的实际活动状态。
- * [POS]: 设计界面的 MCP 工具入口；所有设计任务均可保存/清除风格，不以首次生成的风格门禁类型限制偏好；经 runtime 转发请求，由设计能力执行画布和媒体操作；音视频按块落盘后用会话绑定凭证导入，分离结果用单个批操作同时入画布。
+ * [INPUT]: 依赖画布、媒体、恢复协调器、图片状态及 runtime 请求接口。
+ * [OUTPUT]: 提供设计目录、画布、媒体生成与恢复工具，发布可选功能状态及结构化错误。
+ * [POS]: 可信 UI 的 MCP 入口；自动分层先检查图片能力再创建 Agent，图片标题在任务受理后生成，原任务恢复不发起新生成。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { pathToFileURL } from 'node:url'
+import { imageCapabilityFailure } from '@monkeyai/protocol'
+import { imageProcessing } from './media/image-processing.ts'
 import { RequestError } from '@agentclientprotocol/sdk'
 import { structuredResult, type ToolContext, type ToolHandler } from '@monkeyai/capability-kit'
 import type { Tool } from '@modelcontextprotocol/sdk/types.js'
@@ -32,6 +34,7 @@ const pointSchema = { type: 'object', properties: { x: { type: 'number' }, y: { 
 const strokeSchema = { type: 'object', properties: { points: { type: 'array', items: pointSchema }, radius: { type: 'number' } }, required: ['points', 'radius'] }
 const bezierAnchorSchema = { type: 'object', properties: { point: pointSchema, handleIn: pointSchema, handleOut: pointSchema }, required: ['point'] }
 export const UI_TOOLS: Tool[] = [
+  { name: 'design_features', description: '检测当前执行端的图片能力，不提交模型任务', inputSchema: object({}, []) },
   { name: 'design_catalog', description: '模板、视觉风格与设计系统目录', inputSchema: object({ designType: { type: 'string' }, query: { type: 'string' }, mode: { type: 'string' }, category: { type: 'string' }, resource: { type: 'string' }, context: { type: 'string' } }, []) },
   { name: 'design_catalog_detail', description: '模板详情（完整提示词）', inputSchema: object({ id: { type: 'string' } }, ['id']) },
   { name: 'design_state', description: '设计会话的状态：创建时的选择与之后的风格选择', inputSchema: object(session, ['sessionId']) },
@@ -129,8 +132,8 @@ export function uiTools(options: UiToolOptions): ToolHandler {
   const changed = (sessionId: string, result: { document: CanvasDocument; operation: CanvasOperation }) =>
     options.notify(DESIGN_CANVAS_CHANGED, { sessionId, canvasId: result.document.id, operation: result.operation, document: result.document })
 
-  const generations = options.generations ?? new CanvasGenerationService(canvas, media, sessions, changed, async (sessionId, prompt) => {
-    const result = await options.request<{ title?: string }>('_monkeyai/session/generate-title', { sessionId, prompt, contentOnly: true })
+  const generations = options.generations ?? new CanvasGenerationService(canvas, media, sessions, changed, async (sessionId, prompt, kind) => {
+    const result = await options.request<{ title?: string }>('_monkeyai/session/generate-title', { sessionId, prompt, ...(kind === 'image' ? {} : { contentOnly: true }) })
     return typeof result?.title === 'string' ? result.title : undefined
   })
 
@@ -159,6 +162,7 @@ export function uiTools(options: UiToolOptions): ToolHandler {
     if (params.action === 'extract_layers') {
       const progress = (value: { stage: 'identifying' | 'generating' | 'compositing'; current?: number; total?: number }) => { void context.progress(value.current ?? 0, value.total, value.stage) }
       if (!params.layers) {
+        await media.ensureImageProcessing(false)
         // 没给图层清单：让 Agent 看图规划，它自己调分层与写回画布
         await runLayerAgent({ request: options.request, sessions, context: await sessions.context(sessionId), target: { sourcePath: target.sourcePath, replaceNodeId: nodeId, x: target.node.x, y: target.node.y, width: target.node.width, height: target.node.height, ...(params.prompt?.trim() ? { prompt: params.prompt.trim() } : {}) }, progress })
         const completed = await canvas.get(sessionId)
@@ -226,10 +230,11 @@ export function uiTools(options: UiToolOptions): ToolHandler {
       options.notify(DESIGN_STATE_CHANGED, { sessionId, design })
       return design
     },
+    design_features: async () => ({ features: { imageProcessing: await imageProcessing.check() } }),
     canvas_get: async args => {
       const sessionId = text(args.sessionId, 'invalid_session_id')
       const result = await canvas.get(sessionId)
-      return { ...result, generationTasks: await generations.list(sessionId, result.document), activity: canvas.activity.snapshot(sessionId) }
+      return { ...result, generationTasks: await generations.list(sessionId, result.document), activity: canvas.activity.snapshot(sessionId), features: { imageProcessing: imageProcessing.snapshot() } }
     },
     canvas_apply: async args => {
       const sessionId = text(args.sessionId, 'invalid_session_id')
@@ -398,15 +403,9 @@ export function uiTools(options: UiToolOptions): ToolHandler {
       if (typeof args.prompt !== 'string' || node.type === 'image' && !args.prompt.trim()) throw RequestError.invalidParams({ reason: 'invalid_media_prompt' })
       const prompt = args.prompt
       if (!record(args.parameters)) throw RequestError.invalidParams({ reason: 'invalid_media_parameters' })
-      const generateTitle = () => {
-        void options.request('_monkeyai/session/generate-title', { sessionId, prompt }).catch(error => {
-          console.warn('canvas session title generation failed', error)
-        })
-      }
       if (node.type === 'image' && node.layerGroupId) throw RequestError.invalidParams({ reason: 'invalid_canvas_generation_target' })
       // 界面路径必须指定视频模型和模式，缺失时拒绝而不是悄悄使用默认模型。
       if (node.type === 'video') { text(args.model, 'invalid_media_video_model'); text(args.mode, 'invalid_media_generate_video') }
-      if (node.type === 'image') generateTitle()
       // 图片可以指定模型，也可以不指定（省略即按会话选择回落）
       const imageModel = node.type === 'image' && args.model !== undefined ? text(args.model, 'invalid_media_model') : undefined
       const referenceNodeId = args.referenceNodeId === undefined ? undefined : text(args.referenceNodeId, 'invalid_canvas_image_source')
@@ -447,6 +446,8 @@ export function uiTools(options: UiToolOptions): ToolHandler {
         : await handler(args, context)
       return structuredResult(result)
     } catch (error) {
+      const failure = imageCapabilityFailure(error)
+      if (failure) return { ...structuredResult(failure), isError: true }
       return { content: [{ type: 'text', text: errorReason(error) }], isError: true }
     }
   }

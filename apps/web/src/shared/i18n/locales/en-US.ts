@@ -5,6 +5,7 @@
  * 专家删除提示只陈述删除事实，不指定替换角色；提供助手回复的提交反馈入口文案。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import { imageProcessingEn } from './image-processing.ts'
 import type zhCN from './zh-CN'
 import { browserControlEn } from './browser-control.ts'
 import { billingEn } from './billing.ts'
@@ -13,6 +14,7 @@ import { settingsEn } from './settings-en-US.ts'
 type Resource = { [K in keyof typeof zhCN]: Record<string, unknown> }
 
 export default {
+  imageProcessing: imageProcessingEn,
   goal: {
     usageUncertain: 'Some calls did not return complete usage. Check the previous invocation before resuming.', limitReached: 'This goal reached its run limit. Raising limits here is not supported yet.',
     errors: { stale_goal: 'The goal state no longer matches this execution. Check the current goal before resuming.', goal_mode_unavailable: 'Goals are unavailable in this chat. Check that the engine is up to date.', goal_exists: 'A goal already exists. Edit or clear it first.', invalid_limits: 'The goal reached its run limit and cannot resume yet.', owner_changed: 'The goal execution session changed. Reopen the chat.', invalid_transition: 'This action is unavailable for the current goal state.', confirmation_required: 'This action requires your explicit confirmation.', goal_not_found: 'No current goal was found. Reopen the chat.', session_busy: 'The chat is handling another operation. Try again shortly.' },

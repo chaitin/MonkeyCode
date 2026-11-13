@@ -1,4 +1,10 @@
-import sharp from 'sharp'
+/**
+ * [INPUT]: 依赖本地图片加载入口、媒体字节与现有业务参数。
+ * [OUTPUT]: 提供图层蒙版与背景准备；保留原像素算法与参数。
+ * [POS]: 设计图片操作；操作内获取 sharp，模块求值不加载原生绑定。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { imageProcessing } from './image-processing.ts'
 import { chromaBackgroundAlpha, type ChromaKey } from './chroma-key.ts'
 import type { GeneratedImage } from './types.ts'
 import type { LayerSpec } from './layer-plan.ts'
@@ -8,8 +14,8 @@ const MAX_PIXELS = 20_000_000
 
 /** Original RGB is retained except where an excluded upper layer occluded reconstructed target pixels. */
 export async function extractMaskedLayer(source: MediaSource, isolated: GeneratedImage, expected?: LayerSpec['bounds'], exclusions: GeneratedImage[] = [], key?: ChromaKey): Promise<GeneratedImage> {
-  const original = await sharp(source.data, { limitInputPixels: MAX_PIXELS }).toColourspace('srgb').ensureAlpha().raw().toBuffer({ resolveWithObject: true })
-  const generated = await sharp(isolated.data, { limitInputPixels: MAX_PIXELS }).removeAlpha().toColourspace('srgb').raw().toBuffer({ resolveWithObject: true })
+  const original = await (await imageProcessing.require())(source.data, { limitInputPixels: MAX_PIXELS }).toColourspace('srgb').ensureAlpha().raw().toBuffer({ resolveWithObject: true })
+  const generated = await (await imageProcessing.require())(isolated.data, { limitInputPixels: MAX_PIXELS }).removeAlpha().toColourspace('srgb').raw().toBuffer({ resolveWithObject: true })
   const background = key
     ? chromaBackgroundAlpha(generated.data, generated.info.width, generated.info.height, generated.info.channels, key)
     : bestLegacyBackground(generated.data, generated.info.width, generated.info.height, generated.info.channels)
@@ -20,7 +26,7 @@ export async function extractMaskedLayer(source: MediaSource, isolated: Generate
   if (bounds.visible > alpha.length * 0.98) throw new Error('图层隔离结果混入过多内容：未形成单一元素')
   if (expected) validatePlacement(alpha, original.info.width, original.info.height, bounds, expected)
   if (exclusions.length) {
-    const replacement = await sharp(isolated.data, { limitInputPixels: MAX_PIXELS }).removeAlpha().toColourspace('srgb').resize(original.info.width, original.info.height, { fit: 'fill' }).raw().toBuffer()
+    const replacement = await (await imageProcessing.require())(isolated.data, { limitInputPixels: MAX_PIXELS }).removeAlpha().toColourspace('srgb').resize(original.info.width, original.info.height, { fit: 'fill' }).raw().toBuffer()
     const excluded = await combinedAlpha(exclusions, original.info.width, original.info.height)
     for (let pixel = 0; pixel < alpha.length; pixel++) if (excluded[pixel]! > 8 && alpha[pixel]! > 8) {
       original.data[pixel * 4] = replacement[pixel * 3]!
@@ -29,20 +35,20 @@ export async function extractMaskedLayer(source: MediaSource, isolated: Generate
     }
   }
   for (let pixel = 0; pixel < alpha.length; pixel++) original.data[pixel * 4 + 3] = Math.round(original.data[pixel * 4 + 3]! * alpha[pixel]! / 255)
-  return { data: await sharp(original.data, { raw: original.info }).png({ compressionLevel: 9, adaptiveFiltering: true }).toBuffer(), mimeType: 'image/png' }
+  return { data: await (await imageProcessing.require())(original.data, { raw: original.info }).png({ compressionLevel: 9, adaptiveFiltering: true }).toBuffer(), mimeType: 'image/png' }
 }
 
 async function combinedAlpha(images: GeneratedImage[], width: number, height: number): Promise<Buffer> {
   const result = Buffer.alloc(width * height)
   for (const image of images) {
-    const alpha = await sharp(image.data, { limitInputPixels: MAX_PIXELS }).ensureAlpha().extractChannel('alpha').resize(width, height, { fit: 'fill' }).raw().toBuffer()
+    const alpha = await (await imageProcessing.require())(image.data, { limitInputPixels: MAX_PIXELS }).ensureAlpha().extractChannel('alpha').resize(width, height, { fit: 'fill' }).raw().toBuffer()
     for (let pixel = 0; pixel < result.length; pixel++) result[pixel] = Math.max(result[pixel]!, alpha[pixel]!)
   }
   return result
 }
 
 export async function extractBoundedSubject(source: MediaSource, bounds: NonNullable<LayerSpec['bounds']>): Promise<GeneratedImage> {
-  const original = await sharp(source.data, { limitInputPixels: MAX_PIXELS }).toColourspace('srgb').ensureAlpha().raw().toBuffer({ resolveWithObject: true })
+  const original = await (await imageProcessing.require())(source.data, { limitInputPixels: MAX_PIXELS }).toColourspace('srgb').ensureAlpha().raw().toBuffer({ resolveWithObject: true })
   const { width, height } = original.info, margin = 0.025
   const left = Math.max(0, Math.floor((bounds.x - margin) * width)), top = Math.max(0, Math.floor((bounds.y - margin) * height))
   const right = Math.min(width, Math.ceil((bounds.x + bounds.width + margin) * width)), bottom = Math.min(height, Math.ceil((bounds.y + bounds.height + margin) * height))
@@ -79,7 +85,7 @@ export async function extractBoundedSubject(source: MediaSource, bounds: NonNull
   const visible = retainLargestComponent(alpha, width, height, left, top, right, bottom)
   if (visible < cropWidth * cropHeight * 0.005 || visible > cropWidth * cropHeight * 0.9) throw new Error('主体边界兜底未能区分前景和背景')
   for (let pixel = 0; pixel < alpha.length; pixel++) original.data[pixel * 4 + 3] = Math.round(original.data[pixel * 4 + 3]! * alpha[pixel]! / 255)
-  return { data: await sharp(original.data, { raw: original.info }).png({ compressionLevel: 9, adaptiveFiltering: true }).toBuffer(), mimeType: 'image/png' }
+  return { data: await (await imageProcessing.require())(original.data, { raw: original.info }).png({ compressionLevel: 9, adaptiveFiltering: true }).toBuffer(), mimeType: 'image/png' }
 }
 
 function retainLargestComponent(alpha: Buffer, width: number, height: number, left: number, top: number, right: number, bottom: number): number {
@@ -106,10 +112,10 @@ function retainLargestComponent(alpha: Buffer, width: number, height: number, le
 }
 
 export async function prepareBackgroundLayer(source: MediaSource, generated: GeneratedImage): Promise<GeneratedImage> {
-  const sourceSize = await sharp(source.data, { limitInputPixels: MAX_PIXELS }).metadata()
-  const generatedSize = await sharp(generated.data, { limitInputPixels: MAX_PIXELS }).metadata()
+  const sourceSize = await (await imageProcessing.require())(source.data, { limitInputPixels: MAX_PIXELS }).metadata()
+  const generatedSize = await (await imageProcessing.require())(generated.data, { limitInputPixels: MAX_PIXELS }).metadata()
   if (!sourceSize.width || !sourceSize.height || !generatedSize.width || !generatedSize.height) throw new Error('invalid_generated_image')
-  return { ...generated, data: await sharp(generated.data, { limitInputPixels: MAX_PIXELS }).resize(sourceSize.width, sourceSize.height, { fit: 'fill' }).png({ compressionLevel: 9, adaptiveFiltering: true }).toBuffer(), mimeType: 'image/png' }
+  return { ...generated, data: await (await imageProcessing.require())(generated.data, { limitInputPixels: MAX_PIXELS }).resize(sourceSize.width, sourceSize.height, { fit: 'fill' }).png({ compressionLevel: 9, adaptiveFiltering: true }).toBuffer(), mimeType: 'image/png' }
 }
 
 function bestLegacyBackground(data: Buffer, width: number, height: number, channels: number): { alpha: Buffer; backgroundRatio: number } {
@@ -159,7 +165,7 @@ function validatePlacement(alpha: Buffer, width: number, height: number, actual:
   if (outside > actual.visible * 0.25) throw new Error('图层隔离结果混入了目标区域外的元素')
 }
 
-function resizeAlpha(alpha: Buffer, width: number, height: number, targetWidth: number, targetHeight: number): Promise<Buffer> {
-  return sharp(alpha, { raw: { width, height, channels: 1 } }).resize(targetWidth, targetHeight, { fit: 'fill' }).toColourspace('b-w').raw().toBuffer()
+async function resizeAlpha(alpha: Buffer, width: number, height: number, targetWidth: number, targetHeight: number): Promise<Buffer> {
+  return (await imageProcessing.require())(alpha, { raw: { width, height, channels: 1 } }).resize(targetWidth, targetHeight, { fit: 'fill' }).toColourspace('b-w').raw().toBuffer()
 }
 

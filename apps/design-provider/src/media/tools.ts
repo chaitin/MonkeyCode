@@ -10,6 +10,8 @@ import type { Tool } from '@modelcontextprotocol/sdk/types.js'
 import type { LayerProgress } from '../sessions.ts'
 import { MediaService } from './media-service.ts'
 import { MediaTargetError } from './production-guard.ts'
+import { imageCapabilityFailure } from '@monkeyai/protocol'
+import type { MediaTaskOptions, MediaTaskReference, ImageArtifactCheckpoint } from './types.ts'
 
 // 引擎用的媒体工具（MCP 服务 monkeyai-media）：图片与视频能力只读查询、图片与视频生成、编辑、色键消除背景、分层、超分、矢量化。会话由请求头 X-MonkeyAI-Session-ID 给出。
 
@@ -95,20 +97,26 @@ export function mediaTools(options: MediaToolOptions): ToolHandler {
   return async (tool, args, context) => {
     const sessionId = options.session(context.headers)
     const media = options.media.withSignal(context.signal)
+    let task: MediaTaskReference | undefined
+    let artifact: ImageArtifactCheckpoint | undefined
+    const taskOptions: MediaTaskOptions = {
+      accepted: async value => { task = value },
+      artifactSaved: async value => { artifact = value },
+    }
     const handlers: Record<string, () => Promise<unknown>> = {
       media_generate_image: async () => {
         const prompt = typeof args.prompt === 'string' && args.prompt.trim() && options.imagePrompt
           ? await options.imagePrompt(sessionId, args.prompt) : args.prompt
-        return media.generate(sessionId, { ...args, prompt })
+        return media.generate(sessionId, { ...args, prompt }, taskOptions)
       },
       media_get_image_model: () => media.getImageModel(sessionId),
       media_generate_video: () => media.generateVideo(sessionId, args, (status, elapsedMs) => { void context.progress(elapsedMs, undefined, status) }),
       media_get_video_model: () => media.getVideoModel(sessionId, args),
       media_generate_user_prompt: async () => {
         if (!options.userPrompt || args.prompt !== undefined || Object.keys(args).some(key => key !== 'parameters' && key !== 'anchor_node_id')) throw new Error('invalid_user_prompt_generation')
-        return media.generate(sessionId, { ...args, prompt: await options.userPrompt(sessionId) })
+        return media.generate(sessionId, { ...args, prompt: await options.userPrompt(sessionId) }, taskOptions)
       },
-      media_edit_image: () => media.edit(sessionId, args),
+      media_edit_image: () => media.edit(sessionId, args, taskOptions),
       media_remove_background: () => media.removeBackground(sessionId, args, options.progress?.(sessionId)),
       media_extract_layers: () => media.extractLayers(sessionId, args, options.progress?.(sessionId)),
       media_upscale_image: () => media.upscale(sessionId, args),
@@ -133,6 +141,8 @@ export function mediaTools(options: MediaToolOptions): ToolHandler {
       log(`media tool complete session_id=${sessionId} tool=${tool} duration_ms=${Date.now() - startedAt} source_path=${typeof result.source_path === 'string' ? result.source_path : '-'} bytes=${typeof result.bytes === 'number' ? result.bytes : '-'}`)
       return agentResult(result)
     } catch (error) {
+      const failure = imageCapabilityFailure(error)
+      if (failure) return { ...agentResult({ ...failure, ...(task ? { submitted: true, task_id: task.id } : {}), ...(artifact ? { source_path: artifact.sourcePath } : {}) }), isError: true }
       const reason = error instanceof Error ? error.message.replace(/[\r\n]+/g, ' ') : 'media_operation_failed'
       log(`media tool failed session_id=${sessionId} tool=${tool} duration_ms=${Date.now() - startedAt} error=${reason}`)
       if (!workStarted && (error instanceof MediaTargetError || reason === 'invalid_canvas_anchor')) {
@@ -149,6 +159,7 @@ export function mediaTools(options: MediaToolOptions): ToolHandler {
         const model = await options.media.getVideoModel(sessionId, { model: args.model }).catch(() => null)
         return { ...agentResult({ error: reason, submitted: false, ...(model ?? {}), guidance: '请求在本地校验阶段被拒绝，尚未提交生成。按当前 video_config.params、模式规则和默认值修正参数；未声明的字段不能传。不得静默删掉用户明确要求的能力；不能满足时说明冲突。' }), isError: true }
       }
+      if (task) return { ...agentResult({ error: reason, submitted: true, task_id: task.id, ...(artifact ? { source_path: artifact.sourcePath } : {}) }), isError: true }
       return { content: [{ type: 'text', text: error instanceof Error ? error.message : 'media_operation_failed' }], isError: true }
     }
   }

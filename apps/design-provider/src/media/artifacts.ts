@@ -33,19 +33,23 @@ export class MediaArtifactStore {
     return { sourcePath, mimeType: input.mimeType, size: input.data.length }
   }
 
-  async read(sessionId: string, sourcePath: string, options: { allowCanvasSvg?: boolean; referenceMedia?: 'audio' | 'video' } = {}): Promise<MediaSource> {
+  async read(sessionId: string, sourcePath: string, options: { allowCanvasSvg?: boolean; referenceMedia?: 'audio' | 'video'; artifact?: true } = {}): Promise<MediaSource> {
     const session = await this.sessions.context(sessionId)
     if (!sourcePath || sourcePath.includes('\0') || isAbsolute(sourcePath)) throw new Error('invalid_media_source')
     const workspace = realpathSync(session.cwd)
     const requested = resolve(workspace, sourcePath)
-    if (!inside(workspace, requested) || !existsSync(requested)) throw new Error('invalid_media_source')
-    const stat = lstatSync(requested)
+    if (!inside(workspace, requested)) throw new Error('invalid_media_source')
+    let stat: ReturnType<typeof lstatSync>
+    try { stat = lstatSync(requested) } catch (error) {
+      if (options.artifact && (error as NodeJS.ErrnoException).code === 'ENOENT') throw new Error('media_artifact_missing')
+      throw new Error('invalid_media_source')
+    }
     if (stat.isSymbolicLink() || !stat.isFile() || stat.size > 30 * 1024 * 1024) throw new Error('invalid_media_source')
     const path = realpathSync(requested)
     if (!inside(workspace, path)) throw new Error('invalid_media_source')
     const data = readFileSync(path)
     const mimeType = (options.referenceMedia ? sniffReferenceMedia(data, options.referenceMedia) : sniffMime(data)) ?? (options.allowCanvasSvg && sourcePath.startsWith('.monkeyai/design/') && sourcePath.endsWith('.svg') && isSafeSvg(data) ? 'image/svg+xml' : null)
-    if (!mimeType) throw new Error('invalid_media_source')
+    if (!mimeType) throw new Error(options.artifact ? 'media_artifact_changed' : 'invalid_media_source')
     return { data, mimeType, sourcePath }
   }
 }

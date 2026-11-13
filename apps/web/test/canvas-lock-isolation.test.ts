@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 依赖真实画布状态、React DOM 和可控媒体任务。
+ * [INPUT]: 依赖真实画布状态、React DOM、账号订阅替身和可控媒体任务。
  * [OUTPUT]: 验证不同容器与会话的任务锁互不影响；生成中的图片不把标注画在点阵上面。
- * [POS]: 画布并发操作回归；媒体输入直接提供 Blob，隔离网络流的调度。
+ * [POS]: 画布并发操作回归；媒体输入直接提供 Blob，宿主显式提供本机设备目标。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import assert from 'node:assert/strict'
@@ -84,8 +84,8 @@ async function fixture(t: TestContext) {
       throw new Error(`Unexpected call: ${name}`)
     } },
     '@/services/acp': { connect: async () => ({ request: async (_name: string, input: any) => ({ url: input.path, kind: 'unavailable', reason: 'unsupported' }) }) },
-    '@/services/host': { host: { kind: 'web', platform: 'linux' } },
-    '@/entities/account/store': { useAuth: { getState: () => ({}) } },
+    '@/services/host': { windowTarget: () => undefined, host: { kind: 'web', platform: 'linux' } },
+    '@/entities/account/store': { useAuth: Object.assign((selector: (state: { account: null }) => unknown) => selector({ account: null }), { getState: () => ({ account: null }) }) },
     '@/shared/notify-error': { notifyError: (error: unknown) => errors.push(error) },
     'sonner': { toast: { success() {}, error() {}, info() {} } },
     '@hugeicons/react': { HugeiconsIcon: () => null },

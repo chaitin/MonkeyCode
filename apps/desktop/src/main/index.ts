@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 Electron 生命周期、已安装平台、账号与运行时、隔离设备工作台、界面协议、服务器证书策略及原生恢复策略。
+ * [INPUT]: 依赖 Electron 生命周期、已安装平台、账号与运行时、隔离设备工作台、图片 worker 监督器、界面协议、服务器证书策略及原生恢复策略。
  * [OUTPUT]: 启动宿主，在同窗口切换或独立窗口承载工作台与知识库并恢复界面缩放；新设备窗口在当前窗口所在屏幕错开，装配原生接口与退出清理；
  * 原生标题栏与页面共用高度；Windows / Linux 标题栏按钮按宿主采用透明或主题实色底色，符号色跟随主题；Windows 会话结束时这次退出不安装更新（只是要求关闭应用时不算），更新安装与数据位置迁移互斥。
  * [POS]: 桌面主进程装配入口；数据目录在 ready 前定下，安全存储检测和恢复界面不依赖 renderer 或 runtime。
@@ -58,6 +58,7 @@ import { DeviceWorkbenches } from './device-workbenches'
 import type { WorkspaceOwner } from './workbench-owner'
 import { addAccountChangeListener, currentAccount } from './accounts'
 import { setDesignRuntime, setupDesignProvider } from './design-provider'
+import { setupImageWorker } from './image-worker'
 import { onPrefsChanged, readPrefs, setupPrefs } from './prefs'
 import { initialRecoveryState, recordRendererCrash, recoveryAction } from './renderer-recovery'
 import { productName, resolveLocale } from './locale'
@@ -433,10 +434,11 @@ function onReady(): void {
   })
   setupUploads()
   setupFiles()
-  // 设计能力是独立进程：随应用启动，跟着 runtime 的地址重连
+  const imageWorker = setupImageWorker(platform.imageWorkerEntry)
+  // 设计能力先注册；一次加载结论异步交付，不转发桌面运行健康状态。
   if (platform.features.design) {
     if (!platform.designProviderEntry) throw new Error('Design provider entry is missing')
-    setupDesignProvider({ entry: platform.designProviderEntry, version: app.isPackaged ? app.getVersion() : 'dev', expertDir: app.isPackaged ? join(process.resourcesPath, 'design-expert') : join(app.getAppPath(), '../../packages/design-expert') })
+    setupDesignProvider({ entry: platform.designProviderEntry, version: app.isPackaged ? app.getVersion() : 'dev', expertDir: app.isPackaged ? join(process.resourcesPath, 'design-expert') : join(app.getAppPath(), '../../packages/design-expert'), imagePreflight: imageWorker.preflight() })
   }
   // runtime 就绪后：设计能力重连；鸿蒙还要恢复项目目录的持久授权（见 ohos-file-access.ts）
   setRuntimeEndpointListener((endpoint) => {

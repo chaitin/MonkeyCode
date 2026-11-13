@@ -22,7 +22,7 @@
 - `layers.ts`：临时会话归属到发起任务的设计会话；临时图层 Agent 的执行入口。
 - `layers.test.ts`：验证图层草案先复核再生成，临时 Agent 在同一轮完成复核与工具调用。
 - `sessions.ts`：设计会话的上下文：工作目录与创建时的负载由 runtime 保存（session/new 的 _meta.capabilities.design，creating 时补上画布）。
-- `ui.ts`：给界面的工具（MCP 服务 monkeyai-design，经 runtime 的 /cap 转发）；`design_style_decision` 支持全部设计任务选择/清除风格，保存资源并通知所有界面；风格保存不受网页/PPT 首次生成门禁类型限制，决策和资源引用仍严格校验；抠图质量不足仍原位写回可见结果，并在容器标题标注「消除背景（尽力处理）」，不把质量警告当作操作报错；`canvas_import_project_source` 接受工作区 sourcePath、本地上传 name/dataUrl 或分块上传 name/uploadId（三选一），工作区文件沿用安全路径校验，本地上传校验类型、文件头和大小后准备工程资产，保护目标锁定/忙碌状态，不创建画布容器或提前保存时间轴草稿；本地上传的 SVG 走 `media/artifacts.ts` 的 `isSafeSvg`，只接受 `<svg>` 根元素且不含脚本、事件属性、外部引用与 DTD 的纯图形，因为资源会以 `image/svg+xml` 下发给浏览器执行；工程片段的效果与转场由 `canvas/store.ts` 的 `parseProjectTracks` 白名单校验：`effects` 最多 17 条、kind 需在固定集合内且不重复、强度为 (0,1]，`transition` 的 kind 需在固定集合内、时长为 (0,10000]；画布输入框通过 `canvas_generate_media` 直接绑定模型、模式、参考图和参数，不经 Agent；图片提交时异步请求会话标题，视频接单后异步复用同一 AI 标题能力并独立返回当前提示词摘要，失败不影响媒体生成；视频先从首个非空短句提取最多 32 个字素作为回退名，AI 返回后按任务身份和原始/成片源再次核对再更新，手动名称保留；1:1空容器仅作占位；图片填充读取实际元数据并保持展示长边，视频有实际像素时精确按其比例重排且保留面积/中心，无实际尺寸才使用已选比例；图片衍生结果也不拉伸回旧比例，移动而未缩放的恢复写回不撤销自动比例。画布可信 canvas_production 仅保存分镜剧本采用与片长确认，prepare_video_plan 只登记方案文稿；旧媒体参数/生成确认不可执行。`canvas_get` 返回持久任务状态，`canvas_resume_media` 按原任务 ID 恢复查询，不重新提交生成；`canvas_generate_media` 的 retry 标志区分重试与主动新生成，已完成请求重试只返回原结果；聊天仍使用引擎媒体工具。
+- `ui.ts`：给界面的工具（MCP 服务 monkeyai-design，经 runtime 的 /cap 转发）；`design_style_decision` 支持全部设计任务选择/清除风格，保存资源并通知所有界面；风格保存不受网页/PPT 首次生成门禁类型限制，决策和资源引用仍严格校验；抠图质量不足仍原位写回可见结果，并在容器标题标注「消除背景（尽力处理）」，不把质量警告当作操作报错；`canvas_import_project_source` 接受工作区 sourcePath、本地上传 name/dataUrl 或分块上传 name/uploadId（三选一），工作区文件沿用安全路径校验，本地上传校验类型、文件头和大小后准备工程资产，保护目标锁定/忙碌状态，不创建画布容器或提前保存时间轴草稿；本地上传的 SVG 走 `media/artifacts.ts` 的 `isSafeSvg`，只接受 `<svg>` 根元素且不含脚本、事件属性、外部引用与 DTD 的纯图形，因为资源会以 `image/svg+xml` 下发给浏览器执行；工程片段的效果与转场由 `canvas/store.ts` 的 `parseProjectTracks` 白名单校验：`effects` 最多 17 条、kind 需在固定集合内且不重复、强度为 (0,1]，`transition` 的 kind 需在固定集合内、时长为 (0,10000]；画布输入框通过 `canvas_generate_media` 直接绑定模型、模式、参考图和参数，不经 Agent；图片受理后异步请求会话标题，视频接单后异步复用同一 AI 标题能力并独立返回当前提示词摘要，失败不影响媒体生成；视频先从首个非空短句提取最多 32 个字素作为回退名，AI 返回后按任务身份和原始/成片源再次核对再更新，手动名称保留；1:1空容器仅作占位；图片填充读取实际元数据并保持展示长边，视频有实际像素时精确按其比例重排且保留面积/中心，无实际尺寸才使用已选比例；图片衍生结果也不拉伸回旧比例，移动而未缩放的恢复写回不撤销自动比例。画布可信 canvas_production 仅保存分镜剧本采用与片长确认，prepare_video_plan 只登记方案文稿；旧媒体参数/生成确认不可执行。`canvas_get` 返回持久任务状态，`canvas_resume_media` 按原任务 ID 恢复查询，不重新提交生成；`canvas_generate_media` 的 retry 标志区分重试与主动新生成，已完成请求重试只返回原结果；聊天仍使用引擎媒体工具。
 
 子模块：
 
@@ -65,5 +65,19 @@
 文本节点默认紧凑备忘白板（280×180、14px、空 Markdown 正文）。Canvas MCP 向 Agent 开放 `canvas_create_text`，新建分镜等下游文稿传 `source_node_id`，Host 从当前来源文本继承未指定的宽高与字号等文字样式并记录正文快照，避免缩放后出现固定小卡片；无效或非文本来源不创建节点。`canvas_create_text(text_role)` 可将分镜正文、storyboard 角色与来源快照同一次原子保存；默认仍为 note，非法角色不能留下占位。分镜按镜即时保存，不先写整集临时工作稿，参数截断后先读真实画布按来源/镜号只补缺失，成功项不重放、不因失败删镜或改时长。已有文稿用 `canvas_update_node` 原位更新；工具按节点类型公开补丁字段，`patch.type` 必填且至少含一个改动字段，禁止额外字段，文本样式平铺而非嵌套 `style`；无效补丁返回缺失类型、非法字段或空补丁的纠正提示，不改动画布，Agent 修正后再继续而非相同结构批量重试；`contentFormat` 区分旧纯文本/Markdown，`textRole` 记录创作阶段，`sourceNodeId`/`sourceContent` 记录下游来源。正文及来源快照各限 20000 字符，Host 自动保存最近 10 个正文版本，首次填充及仅变更格式不归档尚无实际文稿的空白占位（包括纯空白字符），实际文稿之后的主动清空状态仍可恢复；`canvas/store.test.ts` 覆盖该历史边界；客户端不能直接篡改版本列表；空值补丁允许撤销可选元数据。`canvas/text.test.ts` 覆盖真实 MCP 创建/更新/验证。内置设计专家 1.12.4 固定 zenstory-ai/drama-skills 的创作资料与模板，附 MIT 许可，不分发上游 Dashboard/生产脚本；创作内部保留剧本、视觉设定、导演计划与逐镜分镜，原文和成果分别保留；文稿角色有专用工具，视频与工程独立发起，不使用全局阶段锁。媒体按用户本次明确范围使用通用工具，不附加旧逐段授权阶段；分镜每镜独立文本容器、标题含镜号，按来源 ID 与镜号复用单镜节点，不合并多镜或反复覆盖同一节点；方案或分镜保存不是媒体生成委托。
 
 画布节点运行保护：`canvas/activity.ts` 使用独立的临时任务计数，不修改用户的 `node.locked`；按会话发布带单调 revision 的 `CanvasActivityNotification` 并在 `canvas_get` 返回快照，任务失败/结束/会话释放均清理，旧任务不能释放新生命周期的保护。`ui.ts` 的媒体生成/恢复、图片处理、HTML 写入与视频素材追加只保护实际目标；UI 修改忙碌节点返回 `canvas_node_busy`，重复生成仍返回 `canvas_generation_in_progress`，恢复可以加入已有生成。HTML 属性保存必须携带界面上次读取到的真实文件正文 `expectedContent`，缺少该字段直接判为非法参数；存储层写入前重新读取 Artifact 入口文件并逐字比较，不一致时返回 `canvas_html_content_conflict` 且不改动画布版本，避免 Agent 直接写文件但尚未 commit 时被旧编辑面板的保存覆盖。Agent 媒体工具的可选 `anchor_node_id` 显式绑定目标，仅参考原图不绑定；子 Agent 任务按 owner 会话归属并允许嵌套写回，结束时不能提前解锁外层任务。`canvas/activity.test.ts` 覆盖隔离、嵌套计数、失败清理及旧任务迟到完成。
+
+- `canvas/image-assets.ts`：图片导入、裁剪、切片、空白图和图层写回；需要像素时先检查图片能力。
+
+- `canvas/media-assets.ts`：GIF 分帧及音视频/工程素材导入；按具体分支加载图片模块，工程图片导入保留能力错误，坏图仍返回输入错误；安全 SVG 与音视频分支不加载图片模块。
+
+- `canvas/previews.ts`：标注缓存、预览和评审保存；有效缓存直接复用，能力错误不静默回退原图。
+
+- `canvas/image-format.ts`：保留透明度、GIF 与 JPEG 兼容策略；图片编码统一经延迟加载入口。
+
+- `canvas/media-layout.ts`：素材尺寸、视频比例、放置范围和标题的纯计算，不加载图片模块。
+
+- `canvas/service-context.ts`：为素材与预览协作者提供共享存储和授权上下文；不创建第二套服务状态。
+
+画布 service 保留组合根和上层接口；素材、预览协作者共用 service-context。设计进程注册不加载 sharp，UI 发布 features 快照与通知；图片标题在模型受理后请求。`ui.ts` 自动分层在创建 Agent 前调用 MediaService 的图片能力检查，不兼容时返回 submitted=false，不查询或调用模型。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖真实画布、存储校验、DOM 与本机宿主替身。
+ * [OUTPUT]: 验证多图拖放、GIF 确认、输出比例与裁剪保存。
+ * [POS]: 图片序列的画布交互回归；图片能力订阅使用明确的本机设备目标。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import test, { type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
@@ -43,7 +49,7 @@ async function canvasSetup(t: TestContext, realEditor = false) {
       throw new Error(name)
     } },
     '@/services/acp': { connect: async () => ({ request: async () => ({ kind: 'image', imageUrl: 'data:image/png;base64,eA==' }) }) },
-    '@/services/host': { host: { kind: 'web', platform: 'linux' } },
+    '@/services/host': { windowTarget: () => undefined, host: { kind: 'web', platform: 'linux' } },
     '@/shared/notify-error': { notifyError: (error: unknown) => errors.push(error) },
     'sonner': { toast: { success() {}, error: (message: string) => messages.push(message), info: (message: string) => messages.push(message) } },
     '@hugeicons/react': { HugeiconsIcon: () => null }, '@hugeicons/core-free-icons': {},

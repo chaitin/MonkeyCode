@@ -26,4 +26,8 @@
 
 `ui-generation.test.ts` 另覆盖 Seedance 的音频 false、30 秒和条件空提示词贯穿 UI 网关、画布持久化与 Agent 导入；`design-expert.test.ts` 核对底层 1–30 秒与短剧默认 4–15 秒规划边界的区分。
 
+- `image-capability-boundary.test.ts`：经真实宿主渲染与设计 MCP 验证结构化图片错误、UI/Agent 信封及执行端状态隔离；自动分层不兼容时零 runtime/模型调用，工程导入保留能力错误、坏图错误及 SVG/音频入口。
+
+generation-recovery 增加零提交降级、原图阻塞投影、无凭据后处理恢复，以及缺失/变更原图不会重新生成的回归。
+
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

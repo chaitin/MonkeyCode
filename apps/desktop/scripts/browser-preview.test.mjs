@@ -21,6 +21,7 @@ function load(path, overrides = {}) {
   const module = { exports: {} }
   const local = id => {
     if (id in overrides) return overrides[id]
+    if (id === './image-worker') return { desktopImages: () => ({ ensure: async () => {}, request: imageOperations }) }
     if (id === '@monkeyai/capability-kit') return { ...load(join(desktop, '../../../../packages/capability-kit/src/preview-task.ts')), ...load(join(desktop, '../../../../packages/capability-kit/src/preview-trace.ts')) }
     if (id.startsWith('.')) return load(join(dirname(path), id + '.ts'), overrides)
     return require(id)
@@ -28,13 +29,14 @@ function load(path, overrides = {}) {
   new Function('require', 'exports', 'module', code)(local, module.exports, module)
   return module.exports
 }
+const imageOperations = load(join(desktop, '../image-worker/operations.ts')).createImageOperations(async () => sharp)
 const entry = join(desktop, 'browser-preview.ts')
 const html = '<style>html,body{margin:0;width:100%;height:100%;background:white}b{display:block;width:50%;height:100vh;background:#123456}</style><b></b>'
 const input = (extra = {}) => ({ content: html, width: 320, height: 180, requestId: 'test-browser', fontFamilies: [], fontCss: () => '', log() {}, ...extra })
 const pixels = Buffer.alloc(320 * 180 * 4, 255)
 for (let i = 0; i < pixels.length / 2; i += 4) { pixels[i] = 20; pixels[i + 1] = 30; pixels[i + 2] = 40 }
 const png = await sharp(pixels, { raw: { width: 320, height: 180, channels: 4 } }).png().toBuffer()
-function fixture(plans = ['ok'], fontError) {
+function fixture(plans = ['ok'], fontError, imageError, imageJobError) {
   const launches = [], servers = []
   let launched, resumeLaunch
   const spawned = new Promise(resolve => { launched = resolve })
@@ -73,7 +75,7 @@ function fixture(plans = ['ok'], fontError) {
       return { newContext: async options => { server.context = options; return context } }
     },
   }
-  const module = load(entry, { 'node:fs': { existsSync: () => true }, 'playwright-core': { chromium: driver }, './poster-fonts': { preparePosterFonts: async () => { if (fontError) throw fontError } } })
+  const module = load(entry, { 'node:fs': { existsSync: () => true }, 'playwright-core': { chromium: driver }, './poster-fonts': { preparePosterFonts: async () => { if (fontError) throw fontError } }, './image-worker': { desktopImages: () => ({ ensure: async () => { if (imageError) throw imageError }, request: async job => { if (imageJobError) throw imageJobError; return imageOperations(job) } }) } })
   return { ...module, launches, servers, capturing, spawned, resumeLaunch }
 }
 
@@ -226,4 +228,19 @@ test('real browser validates fonts inside srcdoc and rejects missing glyphs', { 
   const events = []
   await assert.rejects(real.renderBrowserPreview(input({ content: poster('Bebas Neue'), fontFamilies: ['Bebas Neue'], fontCss: () => css('Bebas Neue'), log: line => events.push(JSON.parse(line.slice('[preview-trace] '.length))) })), /缺字或发生回退/)
   assert.equal(events.filter(event => event.stage === 'browser-process' && event.status === 'started').length, 1)
+})
+
+test('image capability failure is returned before browser launch and never retried', async () => {
+  const { imageUnavailable } = require('@monkeyai/protocol')
+  const f = fixture(['ok'], undefined, imageUnavailable('desktop_image', 'unsupported_cpu'))
+  await assert.rejects(f.renderBrowserPreview(input()), error => error.failure?.reason === 'unsupported_cpu')
+  assert.equal(f.launches.length, 0)
+})
+
+test('image queue failure does not repeat browser capture', async () => {
+  const error = Object.assign(new Error('image_queue_full'), { code: 'image_queue_full' })
+  const f = fixture(['ok'], undefined, undefined, error)
+  await assert.rejects(f.renderBrowserPreview(input()), failure => failure === error)
+  assert.equal(f.launches.length, 1)
+  assert.equal(f.servers[0].kills, 1)
 })

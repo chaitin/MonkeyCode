@@ -1,5 +1,12 @@
+/**
+ * [INPUT]: 依赖媒体配置查询与图片状态快照。
+ * [OUTPUT]: 验证模型配置和本地能力分离，查询无上传或生成副作用。
+ * [POS]: 媒体能力查询的工具契约回归。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { imageProcessing } from './image-processing.ts'
 import { MediaService } from './media-service.ts'
 import { mediaTools } from './tools.ts'
 import type { ResolvedMediaModel } from './types.ts'
@@ -31,11 +38,11 @@ test('比例提问读取各会话实际选择的模型，切换后立即返回�
   const f = fixture()
   const first = await f.query('a')
   assert.notEqual(first.isError, true)
-  assert.deepEqual(first.structuredContent, { model: 'wide', image_config: f.wide })
-  assert.deepEqual((await f.query('b')).structuredContent, { model: 'portrait', image_config: f.portrait })
+  assert.deepEqual(first.structuredContent, { model: 'wide', image_config: f.wide, features: { imageProcessing: imageProcessing.snapshot() } })
+  assert.deepEqual((await f.query('b')).structuredContent, { model: 'portrait', image_config: f.portrait, features: { imageProcessing: imageProcessing.snapshot() } })
   f.selected.set('a', f.model('switched', f.portrait))
   const switched = await f.query('a')
-  assert.deepEqual(switched.structuredContent, { model: 'switched', image_config: f.portrait })
+  assert.deepEqual(switched.structuredContent, { model: 'switched', image_config: f.portrait, features: { imageProcessing: imageProcessing.snapshot() } })
   assert.deepEqual(f.calls, [['a', undefined], ['b', undefined], ['a', undefined]])
   assert.doesNotMatch(JSON.stringify([first, switched]), /private-key|Authorization|apiKey|baseUrl|gateway\.test/)
   assert.equal(f.effects(), 0)
@@ -54,7 +61,7 @@ test('图片能力查询不允许另选模型、输出目标或生成参数，�
 
 test('模型能力缺失或模型未配置时不编造比例、不回落到其他会话或产生生成费用', async () => {
   const f = fixture()
-  assert.deepEqual((await f.query('legacy')).structuredContent, { model: 'legacy', image_config: null })
+  assert.deepEqual((await f.query('legacy')).structuredContent, { model: 'legacy', image_config: null, features: { imageProcessing: imageProcessing.snapshot() } })
   const missing = await f.query('missing')
   assert.equal(missing.isError, true)
   assert.match(JSON.stringify(missing), /media_model_not_configured/)

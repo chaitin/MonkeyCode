@@ -41,4 +41,6 @@ PNG 类型与签名通过后转成 `logoDataUrl`，界面不直连图片地址�
 Electron 由主进程请求，渲染进程只经 HostApi 查询。
 该接口不依赖账号、OAuth 或运行时。
 
+SlideDeckValidationIssue 可携带 imageFailure；排版校验不可用与 PPTX 已生成分别表达。
+
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

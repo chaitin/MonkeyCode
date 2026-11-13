@@ -1,4 +1,10 @@
-import sharp from 'sharp'
+/**
+ * [INPUT]: 依赖本地图片加载入口、媒体字节与现有业务参数。
+ * [OUTPUT]: 提供画布标注、裁剪与遮罩合成；保留原像素算法与参数。
+ * [POS]: 设计图片操作；操作内获取 sharp，模块求值不加载原生绑定。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { imageProcessing } from '../media/image-processing.ts'
 import type { ImageCanvasNode, ImageMarkup } from '@monkeyai/protocol'
 
 const MAX_EDGE = 2048
@@ -63,7 +69,7 @@ function cropPixels(crop: NonNullable<ImageCanvasNode['crop']>, width: number, h
 
 /** 生成模型能看见的那一张：可见区域上叠着画笔、图形和文字，不改原文件。 */
 export async function compositeMarkedImage(data: Buffer, node: Pick<ImageCanvasNode, 'markups' | 'crop' | 'mask' | 'rotation' | 'flipX' | 'flipY'>): Promise<Buffer> {
-  let image = sharp(data, { limitInputPixels: 20_000_000, animated: false }).rotate().ensureAlpha()
+  let image = (await imageProcessing.require())(data, { limitInputPixels: 20_000_000, animated: false }).rotate().ensureAlpha()
   const sized = await image.metadata()
   if (!sized.width || !sized.height) throw new Error('invalid_marked_image')
   if (node.crop) image = image.extract(cropPixels(node.crop, sized.width, sized.height))
@@ -75,14 +81,14 @@ export async function compositeMarkedImage(data: Buffer, node: Pick<ImageCanvasN
   if (scale < 1) {
     width = Math.max(1, Math.round(width * scale))
     height = Math.max(1, Math.round(height * scale))
-    pixels = await sharp(pixels).resize(width, height).png().toBuffer()
+    pixels = await (await imageProcessing.require())(pixels).resize(width, height).png().toBuffer()
   }
   if (node.mask && node.mask.length >= 3) {
     const svg = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><polygon points="${node.mask.map(point => `${point.x * width},${point.y * height}`).join(' ')}" fill="white"/></svg>`)
-    pixels = await sharp(pixels).composite([{ input: svg, blend: 'dest-in' }]).png().toBuffer()
+    pixels = await (await imageProcessing.require())(pixels).composite([{ input: svg, blend: 'dest-in' }]).png().toBuffer()
   }
   const overlay = Buffer.from(markupOverlaySvg(node.markups ?? [], width, height))
-  let composed = sharp(pixels).composite([{ input: overlay }])
+  let composed = (await imageProcessing.require())(pixels).composite([{ input: overlay }])
   if (node.flipX) composed = composed.flop()
   if (node.flipY) composed = composed.flip()
   const rotation = ((node.rotation ?? 0) % 360 + 360) % 360

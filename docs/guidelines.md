@@ -41,6 +41,7 @@
 - `PENDING-MESSAGES-PLAN.md`：待发送列表的行为与职责划分。
 - `PPTX-VISUAL-RELEVANCE-BACKLOG.md`：PPTX 配图与官方页面、真实产品相关性的待改进项；记录已验证的规则冲突、来源校验缺口、改进方向和验收标准，尚未实施。
 - `RELIABILITY.md`：Go 内核与独立设计进程的现状、剩余降级目标、监督及发布验证。
+- `SHARP-OPTIONAL-CAPABILITY-PLAN.md`：已实现的图像能力隔离与尚待执行的实机验收；定义一次隔离加载检测、执行端独立状态、按任务阶段准入、画布产物检查点、Agent 恢复范围和完整错误链路。
 - `REMOTE-RUNTIME-PLAN.md`：跨设备任务方案；从设备入口接入自有环境及后续云电脑，定义互控、独立运行、Mobile 和状态归属。
 - `REMOTE-RUNTIME-BACKEND.md`：按设备键约定五类入口、带版本的 items 平铺目录、发布与只认证握手、授权族绑定、租约、文件代理及会话宿主；在线能力变化重新协商，传输协议跟随 server 的 HTTP/HTTPS 配置。
 - `REMOTE-RUNTIME-BACKEND-FIXES.md`：PR #1401 的当前联调状态；记录五组关键回归、开发来源及双机会话和文件读取通过，明确真实业务待验收范围。

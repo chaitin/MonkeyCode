@@ -139,4 +139,8 @@
 
 - [fixtures/guidelines.md](fixtures/guidelines.md)：隔离进程夹具与本地更新源。
 
+- `image-worker.test.mjs`：验证隔离预检、探测期与运行期的数量/字节预算、取消/超时释放预算、重建时保留队列、退出回收、冻结基线与原像素算法；已退出 PID 不安排信号。
+
+- `image-bundle.test.mjs`：按正式配置在临时目录构建；验证 main 无原生图片加载、设计注册不加载原生模块和 worker 独立报告不兼容。
+
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

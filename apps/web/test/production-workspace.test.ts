@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖真实画布、制作流程、协议节点与隔离 DOM。
  * [OUTPUT]: 验证制作请求、进度恢复、失败提示和工作区切换时的内容保留。
- * [POS]: 画布制作交互回归；服务调用由可观察的替身承接。
+ * [POS]: 画布制作交互回归；服务调用由可观察的替身承接，宿主显式提供本机设备目标。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import assert from 'node:assert/strict'
@@ -56,7 +56,7 @@ async function setup(t: { after(fn: () => Promise<void>): void }, options: { pro
     '@/services/acp': { connect: async () => ({ request: async () => ({ kind: 'unavailable' }) }) },
     '@/services/design': { onDesignNotification: () => () => {} },
     '@/features/sessions/store': { useSessions: { getState: () => ({ applyDesign() {}, reloadDesign() {} }) } },
-    '@/services/host': { host: { browser: { onResearch: () => () => {}, onBuiltinVisibility: () => () => {}, reportBuiltinVisibility: async () => {} } } },
+    '@/services/host': { windowTarget: () => undefined, host: { browser: { onResearch: () => () => {}, onBuiltinVisibility: () => () => {}, reportBuiltinVisibility: async () => {} } } },
     '@/features/workspace/BrowserPane': { BrowserPane: ({ surfaceNavigation }: { surfaceNavigation?: React.ReactNode }) => React.createElement('div', { 'data-browser': true }, surfaceNavigation, '浏览器内容') },
     './DesignBrowserSurface': { DesignBrowserSurface: () => null }, './CanvasNavigation': { CanvasNavigation: () => null }, './CanvasHelpMenu': { CanvasHelpMenu: () => null },
     './HtmlElementEditor': { HtmlElementEditor: () => null, installBundledFonts: () => {} }, './ImageTools': { ImagePromptComposer: () => null }, './audio-extraction': { extractAudioFromVideo: async () => {} },

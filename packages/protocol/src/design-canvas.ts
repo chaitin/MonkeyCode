@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖设计领域的节点、资源和图片能力类型。
+ * [OUTPUT]: 定义画布工具、通知、操作、媒体任务和可选功能状态。
+ * [POS]: 设计进程、宿主与界面的共享契约；恢复任务可携带原图和后处理阻塞原因。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import type { VideoMode } from './models.ts'
 import type { CanvasProduction } from './production.ts'
 
@@ -55,6 +61,7 @@ export const DESIGN_MEDIA_MCP_NAME = 'monkeyai-media'
 /** 给界面的服务（agent: false），经 runtime 的 /cap 调用；参数与原来的 ACP 方法同形，会话用 sessionId */
 export const DESIGN_UI_MCP_NAME = 'monkeyai-design'
 export const DESIGN_UI_TOOLS = [
+  'design_features',
   'design_catalog',
   'design_catalog_detail',
   'design_state',
@@ -638,13 +645,15 @@ export interface CanvasGenerationTask {
   resumable: boolean
   providerTask?: { id: string; modelId: string }
   error?: string
+  blocked?: { stage: 'postprocess'; reason: import('./image-processing.ts').ImageUnavailableReason }
+  sourcePath?: string
 }
 export interface CanvasActivityNotification {
   sessionId: string
   revision: number
   tasks: Array<{ nodeId: string; kind: 'generating' | 'processing' }>
 }
-export interface CanvasGetResponse { document: CanvasDocument; generationTasks?: CanvasGenerationTask[]; activity?: CanvasActivityNotification }
+export interface CanvasGetResponse { document: CanvasDocument; generationTasks?: CanvasGenerationTask[]; activity?: CanvasActivityNotification; features?: import('./image-processing.ts').DesignFeatures }
 export interface CanvasApplyRequest { sessionId: string; operation: CanvasOperation }
 export interface CanvasApplyResponse { document: CanvasDocument }
 export interface CanvasEraseStroke { points: CanvasPoint[]; radius: number }

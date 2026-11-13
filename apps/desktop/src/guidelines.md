@@ -12,4 +12,6 @@
 - [main/guidelines.md](main/guidelines.md)：共享主进程业务，从已安装平台取得原生能力。
 - [preload/guidelines.md](preload/guidelines.md)：隔离桥接与现代入口，文件路径能力由入口注入。
 
+- [image-worker/guidelines.md](image-worker/guidelines.md)：隔离图片加载、PPT 像素归一化与备用截图编码。
+
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

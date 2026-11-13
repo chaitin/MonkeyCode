@@ -1,17 +1,19 @@
 /**
  * [INPUT]: 依赖画布、媒体服务、会话工作区与原子文件写入。
- * [OUTPUT]: 未知结果只允许查询已保存的原任务ID，不能当失败重新提交；支持制作流程显式图片参考节点，持久保存图片/视频任务关联，视频接单时回退命名并异步复用 AI 标题，校验任务身份与视频源，制作归档恢复还核对完整原请求且必须验证持久写回结果，区分重试和新生成，恢复时合并最新展示属性（包括收纳组归属）并释放失效绑定；显式新生成复用空占位时先归档旧终态记录，保留原供应商请求且不制造第二个空壳。
+ * [OUTPUT]: 按任务阶段检查图片能力；持久化原图检查点和后处理阻塞原因，原图恢复不重复生成； 未知结果只允许查询已保存的原任务ID，不能当失败重新提交；支持制作流程显式图片参考节点，持久保存图片/视频任务关联，视频接单时回退命名并异步复用 AI 标题，校验任务身份与视频源，制作归档恢复还核对完整原请求且必须验证持久写回结果，区分重试和新生成，恢复时合并最新展示属性（包括收纳组归属）并释放失效绑定；显式新生成复用空占位时先归档旧终态记录，保留原供应商请求且不制造第二个空壳。
  * [POS]: 画布输入框生成的持久任务协调器；不保存 API Key，不自动重提接单结果不明的请求。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { randomUUID } from 'node:crypto'
+import { imageCapabilityFailure, type ImageUnavailableReason } from '@monkeyai/protocol'
+import { isImageArtifactCheckpoint } from '../media/image-artifact.ts'
 import { lstatSync, readFileSync, readdirSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import type { CanvasDocument, CanvasGenerationInput, CanvasGenerationTask, CanvasMediaResponse, CanvasOperation, ImageCanvasNode, VideoCanvasNode } from '@monkeyai/protocol'
 import { atomicWrite, safeDirectory } from '../media/artifacts.ts'
 import type { MediaService } from '../media/media-service.ts'
-import type { MediaTaskReference } from '../media/types.ts'
+import type { MediaTaskReference, ImageArtifactCheckpoint } from '../media/types.ts'
 import type { DesignSessions } from '../sessions.ts'
 import type { DesignCanvasService } from './service.ts'
 import { parseCanvasOperation } from './store.ts'
@@ -28,6 +30,8 @@ interface SavedTask {
   operation?: CanvasOperation
   writebackTarget?: ImageCanvasNode | VideoCanvasNode
   error?: string
+  generatedArtifact?: ImageArtifactCheckpoint
+  blocked?: { stage: 'postprocess'; reason: ImageUnavailableReason }
 }
 const ID = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/
 const terminalFailure = (error: string) => /^media_(?:video_)?generation_(?:failed|expired)(?::|$)|^canvas_generation_(?:target_changed|writeback_conflict)$/.test(error)
@@ -76,7 +80,7 @@ export class CanvasGenerationService {
   private readonly sessions: DesignSessions
   private readonly changed: (sessionId: string, result: { document: CanvasMediaResponse['document']; operation: CanvasOperation }) => void
 
-  private readonly generateTitle?: (sessionId: string, prompt: string) => Promise<string | undefined>
+  private readonly generateTitle?: (sessionId: string, prompt: string, kind?: 'image') => Promise<string | undefined>
 
   constructor(canvas: DesignCanvasService, media: MediaService, sessions: DesignSessions, changed: CanvasGenerationService['changed'], generateTitle?: CanvasGenerationService['generateTitle']) {
     this.canvas = canvas
@@ -111,6 +115,8 @@ export class CanvasGenerationService {
     if (saved.task && (typeof saved.task.id !== 'string' || !saved.task.id || typeof saved.task.baseUrl !== 'string' || typeof saved.task.modelId !== 'string' || typeof saved.task.providerModel !== 'string')) throw new Error('invalid_canvas_generation_record')
     if (saved.titleRequest && (typeof saved.titleRequest.id !== 'string' || !ID.test(saved.titleRequest.id) || typeof saved.titleRequest.started !== 'boolean' || saved.titleRequest.value !== undefined && typeof saved.titleRequest.value !== 'string')) throw new Error('invalid_canvas_generation_record')
     if (saved.operation) saved.operation = parseCanvasOperation(saved.operation)
+    if (saved.generatedArtifact && (!saved.task || !isImageArtifactCheckpoint(saved.generatedArtifact))) throw new Error('invalid_canvas_generation_record')
+    if (saved.blocked && (saved.blocked.stage !== 'postprocess' || !['unsupported_cpu', 'unsupported_platform', 'load_failed', 'probe_failed', 'runtime_failed'].includes(saved.blocked.reason))) throw new Error('invalid_canvas_generation_record')
     return saved
   }
 
@@ -135,7 +141,7 @@ export class CanvasGenerationService {
       const active = this.active.has(this.key(sessionId, saved.request.nodeId))
       if (!active) this.invalidateTarget(root, saved, document)
       const interrupted = saved.status === 'submitting' && !active
-      return [{ request: saved.request, status: interrupted || saved.status === 'failed' ? 'failed' : 'running', resumable: active || this.resumable(saved), ...(saved.task ? { providerTask: { id: saved.task.id, modelId: saved.task.modelId } } : {}), ...(interrupted ? { error: 'media_task_submission_interrupted' } : saved.error ? { error: saved.error } : {}) }]
+      return [{ request: saved.request, status: interrupted || saved.status === 'failed' ? 'failed' : 'running', resumable: active || this.resumable(saved), ...(saved.task ? { providerTask: { id: saved.task.id, modelId: saved.task.modelId } } : {}), ...(saved.blocked ? { blocked: saved.blocked } : {}), ...(saved.generatedArtifact ? { sourcePath: saved.generatedArtifact.sourcePath } : {}), ...(interrupted ? { error: 'media_task_submission_interrupted' } : saved.error ? { error: saved.error } : {}) }]
     })
   }
 
@@ -159,6 +165,7 @@ export class CanvasGenerationService {
       }
       const node = document.nodes.find(item => item.id === request.nodeId)
       if (!node || node.locked || node.type !== request.kind || (node.type !== 'image' && node.type !== 'video') || node.type === 'image' && node.layerGroupId) throw new Error('invalid_canvas_generation_target')
+      if (request.kind === 'image') await this.media.ensureImageProcessing(false)
       if (previous) {
         // 复用同一空容器也必须保留旧请求；未知/可恢复任务已在上面拦截，不能借归档重提。
         const history = safeDirectory(safeDirectory(root, 'history'), request.nodeId)
@@ -248,6 +255,7 @@ export class CanvasGenerationService {
         if (applied) {
           saved.status = 'completed'
           delete saved.error
+          delete saved.blocked
           this.write(root, saved)
           return { document, nodeIds: created.map(node => node.id) }
         }
@@ -269,6 +277,7 @@ export class CanvasGenerationService {
         this.changed(sessionId, result)
         saved.status = 'completed'
         delete saved.error
+        delete saved.blocked
         this.write(root, saved)
         return { document: result.document, nodeIds: createdNodes(saved.operation).map(node => node.id) }
       }
@@ -286,11 +295,17 @@ export class CanvasGenerationService {
       }
       const taskOptions = {
         ...(saved.task ? { resume: saved.task } : {}),
+        ...(saved.generatedArtifact ? { artifact: saved.generatedArtifact } : {}),
+        artifactSaved: async (artifact: ImageArtifactCheckpoint) => {
+          saved.generatedArtifact = artifact
+          this.write(root, saved)
+        },
         accepted: async (task: MediaTaskReference) => {
           saved.task = task
           saved.status = 'running'
           delete saved.error
           this.write(root, saved)
+          if (request.kind === 'image') void this.generateTitle?.(sessionId, request.prompt, 'image').catch(() => {})
           await updateVideoTitle()
         },
       }
@@ -326,6 +341,7 @@ export class CanvasGenerationService {
       } else throw new Error('invalid_canvas_generation_target')
       saved.status = 'completed'
       delete saved.error
+      delete saved.blocked
       this.write(root, saved)
       this.changed(sessionId, result)
       return { document: result.document, nodeIds: [result.node.id] }
@@ -333,6 +349,9 @@ export class CanvasGenerationService {
       if (saved.status !== 'completed') {
         saved.status = 'failed'
         saved.error = error instanceof Error ? error.message : String(error)
+        const failure = imageCapabilityFailure(error)
+        if (failure && saved.generatedArtifact) saved.blocked = { stage: 'postprocess', reason: failure.reason }
+        else delete saved.blocked
         this.write(root, saved)
       }
       throw error

@@ -1,10 +1,11 @@
 /**
- * [INPUT]: 依赖现代平台、设计进程产物路径、平台安装接口，以及本进程的 IPC 通道与 ELECTRON_RUN_AS_NODE。
+ * [INPUT]: 依赖现代平台、设计进程和图片 worker 产物路径、平台安装接口，以及本进程的 IPC 通道与 ELECTRON_RUN_AS_NODE。
  * [OUTPUT]: 在模块求值时安装现代平台；被主进程 fork 出来的实例直接退出。
  * [POS]: 现代主进程的首个副作用依赖；先安装，再求值主进程业务。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import designProviderEntry from '@monkeyai/design-provider?modulePath'
+import imageWorkerEntry from '../image-worker/index.ts?modulePath'
 import { installDesktopPlatform } from './index'
 import { modernPlatform } from './modern'
 
@@ -17,4 +18,4 @@ export function forkedChild(env: NodeJS.ProcessEnv = process.env, send: unknown 
 
 if (forkedChild()) process.exit(0)
 
-installDesktopPlatform({ ...modernPlatform, designProviderEntry })
+installDesktopPlatform({ ...modernPlatform, designProviderEntry, imageWorkerEntry })

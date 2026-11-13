@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 实际可编辑 PPTX、源页面、Office 预览服务、隔离 Chromium 与 sharp。
- * [OUTPUT]: 内部失败记录可读诊断并转为未完成状态；渲染真实 PPTX 并逐页对照 HTML，保存有具体页码及原稿/产物图片的校验报告。
+ * [INPUT]: 实际可编辑 PPTX、源页面、Office 预览服务、隔离 Chromium 与图片 worker。
+ * [OUTPUT]: 图片能力先于 Office 渲染检查；能力错误保留结构化原因，内部失败转为未完成状态；渲染真实 PPTX 并逐页对照 HTML，保存有具体页码及原稿/产物图片的校验报告。
  * [POS]: 桌面导出验收边界；只访问本机预览服务，失败不标为通过，检查不改变 PPTX 的可编辑性。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,7 +10,8 @@ import { mkdtemp, readFile, realpath, unlink, writeFile } from 'node:fs/promises
 import { dirname, join, relative, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { BrowserWindow, session } from 'electron'
-import sharp from 'sharp'
+import { desktopImages } from './image-worker'
+import { imageCapabilityFailure } from '@monkeyai/protocol'
 import type { SlideDeckValidation, SlideDeckValidationIssue } from '@monkeyai/host-bridge'
 import { ensureOfficePreview } from './office-preview-server'
 import { compareSlideLayout, visualDifference, type LayoutRect, type SlideLayout } from './pptx-layout-check'
@@ -167,6 +168,7 @@ export async function validatePptxLayout(input: {
   openSourcePage(ignoredFile: string): Promise<LayoutSourcePage>
   neutralize(html: string): string
 }): Promise<SlideDeckValidation> {
+  await desktopImages().ensure()
   const bytes = await readFile(input.outputFile)
   const outputDigest = createHash('sha256').update(bytes).digest('hex')
   const folder = await mkdtemp(join(dirname(input.manifestFile), 'pptx-validation-'))
@@ -197,15 +199,21 @@ export async function validatePptxLayout(input: {
         const rendered = await document.render(index + 1)
         const sourceImage = Buffer.from(await source.capture(original.bounds))
         const renderedImage = Buffer.from(rendered.image, 'base64')
-        const bitmap = (image: Buffer) => sharp(image).resize(960, 540, { fit: 'fill' }).flatten({ background: '#ffffff' }).removeAlpha().blur(1).raw().toBuffer()
-        const [a, b] = await Promise.all([bitmap(sourceImage), bitmap(renderedImage)])
+        const prepared = await desktopImages().request({ type: 'preparePptxImages', source: sourceImage, rendered: renderedImage })
+        const a = Buffer.from(prepared.sourceBitmap), b = Buffer.from(prepared.renderedBitmap)
         const masks = original.masks.map(mask => ({ x: mask.x / original.width, y: mask.y / original.height, width: mask.width / original.width, height: mask.height / original.height }))
         const difference = visualDifference(a, b, 960, 540, masks)
         issues.push(...compareSlideLayout(index + 1, original, rendered, difference))
-        await Promise.all([sharp(sourceImage).resize(960, 540).png().toFile(join(folder, `${index + 1}-source.png`)), writeFile(join(folder, `${index + 1}-pptx.png`), renderedImage)])
+        await Promise.all([writeFile(join(folder, `${index + 1}-source.png`), prepared.sourcePng), writeFile(join(folder, `${index + 1}-pptx.png`), renderedImage)])
         comparisons.push(`<section><h2>第 ${index + 1} 页</h2><div class="pair"><figure><figcaption>HTML 原稿</figcaption><img src="${index + 1}-source.png" alt="第 ${index + 1} 页 HTML 原稿"></figure><figure><figcaption>实际可编辑 PPTX 渲染</figcaption><img src="${index + 1}-pptx.png" alt="第 ${index + 1} 页实际 PPTX"></figure></div></section>`)
         checkedSlides++
       } catch (error) {
+        const imageFailure = imageCapabilityFailure(error)
+        if (imageFailure) {
+          unavailable = true
+          issues.push({ slide: index + 1, severity: 'warning', code: imageFailure.error, imageFailure, message: '图片组件不可用，本轮排版校验未完成；已有 PPTX 可以继续预览和下载。' })
+          break
+        }
         console.warn('[pptx-validation] page', index + 1, error instanceof Error ? error.message.replace(/https?:\/\/[^\s)]+/g, '[local preview]') : 'render failed')
         unavailable = true
         issues.push({ slide: index + 1, severity: 'error', code: 'page_validation_unavailable', message: '本页渲染或对照失败，未被标记为通过，请打开真实 PPTX 检查后重试。' })

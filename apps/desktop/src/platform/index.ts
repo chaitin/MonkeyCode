@@ -54,6 +54,7 @@ export interface DesktopPlatform {
   readonly userDataEnvironment: string
   readonly WebSocket: typeof WebSocket
   readonly designProviderEntry?: string
+  readonly imageWorkerEntry?: string
   createWorkbench(ownerId: number, windowId: number, preferences: WebPreferences): NativeWorkbench
   createView(ownerId: number, partition: string, options?: NativeViewOptions): NativeView
   registerAppProtocol(scheme: string, handler: ProtocolHandler): void

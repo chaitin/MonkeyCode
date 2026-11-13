@@ -10,6 +10,8 @@
 // 前端自己产生的错误（请求超时、通道关闭）也用这里的码，方便统一映射到 i18n。
 
 export const ErrorCode = {
+  imageProcessingUnavailable: 'image_processing_unavailable',
+  imageVectorizationUnavailable: 'image_vectorization_unavailable',
   // 运行时监督（main → renderer）
   runtimeFailed: 'runtime_failed', // 连续崩溃后熔断中，稍后自动恢复
   runtimeExited: 'runtime_exited', // 等待就绪期间运行时退出

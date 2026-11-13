@@ -16,4 +16,6 @@
 createView 的 detachWhenHidden 策略用于浏览器：隐藏时摘下，避免后台加载抢走键盘输入；预览保留既有挂载策略。
 平台不依赖 main 或 preload。能力、产品身份、Web 产物目录与传输构造器由各宿主提供；现代安装模块另注入设计进程入口。终端由 runtime 持有，平台不再提供终端选项。
 
+现代安装模块同时注入设计进程和图片 worker 路径。imageWorkerEntry 为可选字段，兼容版不注入原生图片入口。
+
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

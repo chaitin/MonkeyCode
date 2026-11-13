@@ -24,6 +24,7 @@ function load(name, dependencies = {}) {
   return module.exports
 }
 const checker = load('pptx-layout-check.ts')
+const imageOperations = load('../image-worker/operations.ts', { '../main/preview-image': load('preview-image.ts'), './protocol': load('../image-worker/protocol.ts') }).createImageOperations(async () => sharp)
 const text = (value = 'Editable title', x = 100, y = 100) => ({ text: value, x, y, width: 400, height: 60, lines: 1 })
 const layout = (texts = [text()], masks = []) => ({ width: 1920, height: 1080, texts, masks })
 
@@ -87,6 +88,7 @@ async function fixture(t, options = {}) {
     destroy() {}
   }
   const dependencies = {
+    './image-worker': { desktopImages: () => ({ ensure: async () => { if (options.imageError) throw options.imageError }, request: imageOperations }) },
     electron: { BrowserWindow, session: { fromPartition: () => ({ setPermissionRequestHandler() {}, webRequest: { onBeforeRequest(callback) { blocked.push(callback) } } }) } },
     './office-preview-server': { ensureOfficePreview: async () => {
       if (options.unavailable) throw new Error('unavailable')
@@ -219,4 +221,14 @@ test('quality-check failures finish with a previewable generated deck, not a gen
   assert.equal(steps.get('verify-repair-3').transitions.manual.revise, 'deliver-with-issues')
   assert.deepEqual(steps.get('deliver-with-issues').transitions.manual, { completed: 'completed' })
   for (const id of ['export', 'reexport-1', 'reexport-2', 'reexport-3']) assert.equal(steps.get(id).transitions.manual.blocked, 'deliver-blocker', '真实文件生成失败仍须如实报告')
+})
+
+test('unavailable image processing is checked before Office rendering and workspace changes', async t => {
+  const { imageUnavailable } = require('@monkeyai/protocol')
+  const f = await fixture(t, { imageError: imageUnavailable('desktop_image', 'unsupported_cpu') })
+  await assert.rejects(f.run(), error => error.failure?.reason === 'unsupported_cpu')
+  assert.deepEqual(f.uploads, [])
+  assert.deepEqual(f.sources, [])
+  assert.deepEqual(f.rendered, [])
+  assert.equal(f.windows.length, 0)
 })

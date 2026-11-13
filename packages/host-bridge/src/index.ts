@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖协议类型、工作区宿主契约和公开品牌读取函数。
- * [OUTPUT]: 提供 HostApi、可选的知识库原生窗口及本机目录打开接口、LoginRequest 的临时授权链接与取消归属、设备别名写入、手机配对、Linux x64/arm64 安装选择与下载命令回执、读取与 ACP 超时诊断、共享缩放与背景校验及可选宿主能力；PPTX 原样另存与生成校验分离。
+ * [OUTPUT]: 提供 HostApi、可选的知识库原生窗口及本机目录打开接口、LoginRequest 的临时授权链接与取消归属、设备别名写入、手机配对、Linux x64/arm64 安装选择与下载命令回执、读取与 ACP 超时诊断、共享缩放与背景校验及可选宿主能力；PPTX 原样另存与生成校验分离，校验问题可携带图片能力错误。
  * [POS]: 前端与 Electron preload 的宿主边界；更新状态包含安装复检与调度等待，会话数据另走 ACP 与 HTTP。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -17,6 +17,7 @@ import type { HostFiles } from './files'
 import type { AccountRequestMethod, AccountResponse } from './account'
 import type { RuntimeInstallArch, RuntimeInstallAvailability, RuntimeInstallOffer, RuntimeInstallDownloadResult } from './runtime-install'
 import type { PairingHost } from './pairing'
+import type { ImageCapabilityFailure } from '@monkeyai/protocol'
 export type { RuntimeInstallArch, RuntimeInstallAvailability, RuntimeInstallOffer, RuntimeInstallReason, RuntimeInstallDownloadResult } from './runtime-install'
 export type { PairingSession, PairingDevice, PairingPhase, PairingStatus, PairingHost } from './pairing.ts'
 export { ACCOUNT_REQUEST_METHODS, isAccountRequestMethod, type AccountRequestMethod, type AccountResponse } from './account.ts'
@@ -54,6 +55,7 @@ export interface SlideDeckValidationIssue {
   severity: 'error' | 'warning'
   code: string
   message: string
+  imageFailure?: ImageCapabilityFailure
 }
 
 export interface SlideDeckValidation {

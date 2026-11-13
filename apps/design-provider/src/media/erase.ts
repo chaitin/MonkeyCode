@@ -1,4 +1,10 @@
-import sharp from 'sharp'
+/**
+ * [INPUT]: 依赖本地图片加载入口、媒体字节与现有业务参数。
+ * [OUTPUT]: 提供擦除标记准备与修复合成；保留原像素算法与参数。
+ * [POS]: 设计图片操作；操作内获取 sharp，模块求值不加载原生绑定。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { imageProcessing } from './image-processing.ts'
 import type { CanvasPoint } from '@monkeyai/protocol'
 import type { GeneratedImage, MediaSource } from './types.ts'
 import { CanvasError } from '../canvas/store.ts'
@@ -29,7 +35,7 @@ function strokeSvg(width: number, height: number, selection: EraseSelection, opt
 }
 
 async function normalizedImage(data: Buffer): Promise<{ data: Buffer; width: number; height: number }> {
-  const output = await sharp(data, { limitInputPixels: MAX_PIXELS }).rotate().ensureAlpha().png().toBuffer({ resolveWithObject: true })
+  const output = await (await imageProcessing.require())(data, { limitInputPixels: MAX_PIXELS }).rotate().ensureAlpha().png().toBuffer({ resolveWithObject: true })
   if (!output.info.width || !output.info.height || output.info.width * output.info.height > MAX_PIXELS) throw new CanvasError('invalid_canvas_image')
   return { data: output.data, width: output.info.width, height: output.info.height }
 }
@@ -38,12 +44,12 @@ async function normalizedImage(data: Buffer): Promise<{ data: Buffer; width: num
 export async function prepareEraseEdit(source: MediaSource, selection: EraseSelection): Promise<{ source: MediaSource; marked: MediaSource; mask: Buffer; width: number; height: number }> {
   validateSelection(selection)
   const normalized = await normalizedImage(source.data)
-  const flattened = await sharp(normalized.data).flatten({ background: '#00ff00' }).png().toBuffer()
+  const flattened = await (await imageProcessing.require())(normalized.data).flatten({ background: '#00ff00' }).png().toBuffer()
   const marker = strokeSvg(normalized.width, normalized.height, selection, { color: '#ff00ff' })
-  const marked = await sharp(flattened).composite([{ input: marker, blend: 'over' }]).png().toBuffer()
+  const marked = await (await imageProcessing.require())(flattened).composite([{ input: marker, blend: 'over' }]).png().toBuffer()
   const maxRadius = Math.max(...selection.strokes.map(stroke => stroke.radius))
   const blur = Math.max(0.5, Math.min(4, maxRadius * Math.min(normalized.width, normalized.height) * 0.08))
-  const mask = await sharp(strokeSvg(normalized.width, normalized.height, selection, { scale: 1.35, background: 'black' }))
+  const mask = await (await imageProcessing.require())(strokeSvg(normalized.width, normalized.height, selection, { scale: 1.35, background: 'black' }))
     .greyscale()
     .blur(blur)
     .raw()
@@ -59,8 +65,8 @@ export async function prepareEraseEdit(source: MediaSource, selection: EraseSele
 
 /** Applies model pixels only inside the protected repair mask and retains the source alpha everywhere. */
 export async function compositeEraseResult(prepared: Awaited<ReturnType<typeof prepareEraseEdit>>, generated: GeneratedImage): Promise<GeneratedImage> {
-  const source = await sharp(prepared.source.data).ensureAlpha().raw().toBuffer({ resolveWithObject: true })
-  const repaired = await sharp(generated.data, { limitInputPixels: MAX_PIXELS }).rotate().resize(prepared.width, prepared.height, { fit: 'fill' }).removeAlpha().raw().toBuffer({ resolveWithObject: true })
+  const source = await (await imageProcessing.require())(prepared.source.data).ensureAlpha().raw().toBuffer({ resolveWithObject: true })
+  const repaired = await (await imageProcessing.require())(generated.data, { limitInputPixels: MAX_PIXELS }).rotate().resize(prepared.width, prepared.height, { fit: 'fill' }).removeAlpha().raw().toBuffer({ resolveWithObject: true })
   const overlay = Buffer.alloc(prepared.width * prepared.height * 4)
   for (let pixel = 0; pixel < prepared.width * prepared.height; pixel++) {
     const sourceOffset = pixel * source.info.channels, repairedOffset = pixel * repaired.info.channels, outputOffset = pixel * 4
@@ -69,10 +75,10 @@ export async function compositeEraseResult(prepared: Awaited<ReturnType<typeof p
     overlay[outputOffset + 2] = repaired.data[repairedOffset + 2]!
     overlay[outputOffset + 3] = Math.round(prepared.mask[pixel]! * source.data[sourceOffset + 3]! / 255)
   }
-  const patch = await sharp(overlay, { raw: { width: prepared.width, height: prepared.height, channels: 4 } }).png().toBuffer()
-  const composited = await sharp(prepared.source.data).composite([{ input: patch, blend: 'over' }]).removeAlpha().raw().toBuffer({ resolveWithObject: true })
+  const patch = await (await imageProcessing.require())(overlay, { raw: { width: prepared.width, height: prepared.height, channels: 4 } }).png().toBuffer()
+  const composited = await (await imageProcessing.require())(prepared.source.data).composite([{ input: patch, blend: 'over' }]).removeAlpha().raw().toBuffer({ resolveWithObject: true })
   const sourceAlpha = Buffer.alloc(prepared.width * prepared.height)
   for (let pixel = 0; pixel < sourceAlpha.length; pixel++) sourceAlpha[pixel] = source.data[pixel * source.info.channels + 3]!
-  const data = await sharp(composited.data, { raw: composited.info }).joinChannel(sourceAlpha, { raw: { width: prepared.width, height: prepared.height, channels: 1 } }).png().toBuffer()
+  const data = await (await imageProcessing.require())(composited.data, { raw: composited.info }).joinChannel(sourceAlpha, { raw: { width: prepared.width, height: prepared.height, channels: 1 } }).png().toBuffer()
   return { data, mimeType: 'image/png', ...(generated.revisedPrompt ? { revisedPrompt: generated.revisedPrompt } : {}) }
 }

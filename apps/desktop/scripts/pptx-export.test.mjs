@@ -14,7 +14,7 @@ import { join } from 'node:path'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
-import { ErrorCode } from '@monkeyai/protocol'
+import { ErrorCode, imageCapabilityFailure, imageUnavailable } from '@monkeyai/protocol'
 
 const require = createRequire(import.meta.url)
 const ts = require('typescript')
@@ -46,7 +46,7 @@ function fixture(options = {}) {
   const module = { exports: {} }
   const dependencies = {
     electron: { BrowserWindow, app: { getPath: () => tmpdir(), getAppPath: () => fileURLToPath(new URL('../', import.meta.url)), getVersion: () => 'test' }, dialog: options.dialog, shell: { showItemInFolder() {} }, session: { fromPartition: () => ({ webRequest: { onBeforeRequest() {} } }) } },
-    '@monkeyai/protocol': { ErrorCode },
+    '@monkeyai/protocol': { ErrorCode, imageCapabilityFailure },
     './ipc': { trustedWindow: () => ({}) },
     './pptx-delivery-cache': cacheModule.exports,
     './pptx-layout-validation': { validatePptxLayout: options.validatePptxLayout },
@@ -418,5 +418,19 @@ test('a thrown layout check or report-writing failure cannot turn generated PPTX
   assert.match(validation.issues[0].message, /PPTX 已生成，可继续预览/)
   const result = await saveExported({}, f.output, 'deck.pptx', 1, false, validation)
   assert.equal(result.workspacePath, f.output)
+  assert.deepEqual(await readFile(result.workspacePath), original)
+})
+
+test('image failure remains structured in an unavailable validation while preserving generated PPTX', async t => {
+  const f = await deliveryFixture(t)
+  const failure = imageUnavailable('desktop_image', 'unsupported_cpu')
+  const { checkExportedPptx, saveExported } = fixture({ validatePptxLayout: async () => { throw failure } })
+  const original = await readFile(f.output)
+  const validation = await checkExportedPptx({ outputFile: f.output }, 1)
+  assert.equal(validation.status, 'unavailable')
+  assert.equal(validation.issues[0].code, 'image_processing_unavailable')
+  assert.deepEqual(validation.issues[0].imageFailure, failure.failure)
+  assert.match(validation.issues[0].message, /图片组件不可用/)
+  const result = await saveExported({}, f.output, 'deck.pptx', 1, false, validation)
   assert.deepEqual(await readFile(result.workspacePath), original)
 })

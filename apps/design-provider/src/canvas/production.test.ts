@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖真实画布和可控媒体任务替身。
+ * [OUTPUT]: 验证历史制作任务按原 ID 恢复及目标变更边界。
+ * [POS]: 制作协调器回归；图片能力检查由替身显式实现。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import test from 'node:test'
@@ -33,6 +39,7 @@ async function fixture(t: { after(fn: () => void): void }, timeout: boolean | st
   const requests: Array<{ kind: string; prompt: string; mode?: string; source_path?: string; references?: any[]; parameters?: Record<string, unknown> }> = []
   const videoResult: { durationMs: number; wait?: () => Promise<void> } = { durationMs: 4000 }
   const media = {
+    ensureImageProcessing: async () => {},
     generate: async (_session: string, input: any, options: any) => {
       requests.push({ ...input, kind: 'image' })
       if (imageError?.startsWith('unsupported_')) throw new Error(imageError)

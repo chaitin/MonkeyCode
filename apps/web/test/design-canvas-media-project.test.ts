@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖画布组件、工程状态和 DOM 指针事件。
+ * [OUTPUT]: 验证素材拖入工程、保留原节点和撤销行为。
+ * [POS]: 媒体工程交互回归；设计图片状态不阻断非图片轨道编辑。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createRequire } from 'node:module'
@@ -34,7 +40,7 @@ test('real canvas pointer drags import media into the project without moving ori
       throw new Error(`Unexpected call: ${name}`)
     } },
     '@/services/acp': { connect: async () => ({ request: async () => ({ kind: 'unavailable', reason: 'missing' }) }) },
-    '@/services/host': { host: { kind: 'web', platform: 'linux' } },
+    '@/services/host': { windowTarget: () => undefined, host: { kind: 'web', platform: 'linux' } },
     '@/shared/notify-error': { notifyError: (error: unknown) => errors.push(error) },
     'sonner': { toast: { success() {}, error() {}, info() {} } },
     '@hugeicons/react': { HugeiconsIcon: () => null },

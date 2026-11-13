@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖画布分组函数、DOM 与宿主替身。
+ * [OUTPUT]: 验证分组、拖放、选区与父视口恢复。
+ * [POS]: 画布分组交互回归；设备目标由宿主替身明确提供。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createRequire } from 'node:module'
@@ -198,7 +204,7 @@ function storeFixture(initial: CanvasDocument) {
     } },
     '@/shared/notify-error': { notifyError: (error: unknown) => { throw error } },
     '@/services/acp': { connect: async () => ({ request: async () => ({ kind: 'unavailable', reason: 'missing' }) }) },
-    '@/services/host': { host: { kind: 'web', platform: 'linux' } },
+    '@/services/host': { windowTarget: () => undefined, host: { kind: 'web', platform: 'linux' } },
     'sonner': { toast: { success() {}, error() {}, info() {} } },
     '@hugeicons/react': { HugeiconsIcon: () => null },
     '@hugeicons/core-free-icons': {},
@@ -334,7 +340,7 @@ test('real canvas groups from the context menu, navigates isolated content, rest
     '@/entities/design-canvas/store': { useDesignCanvas: f.useDesignCanvas },
     '@/services/design': {},
     '@/services/acp': { connect: async () => ({ request: async () => ({ kind: 'unavailable', reason: 'missing' }) }) },
-    '@/services/host': { host: { kind: 'web', platform: 'linux' } },
+    '@/services/host': { windowTarget: () => undefined, host: { kind: 'web', platform: 'linux' } },
     '@/shared/notify-error': { notifyError: (error: unknown) => { throw error } },
     'sonner': { toast: { success() {}, error() {}, info() {} } },
     '@hugeicons/react': HugeiconsReact,

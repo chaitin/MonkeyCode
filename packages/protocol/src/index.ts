@@ -1,11 +1,12 @@
 /**
- * [INPUT]: 依赖协议包的领域类型、文件引用验证契约与常量。
+ * [INPUT]: 依赖协议包的领域类型、文件引用验证、图片状态/错误契约与常量。
  * [OUTPUT]: 提供知识库、云电脑控制面、设备与终端、设计画布及媒体制作契约的公共导出。 导出目标契约、默认预算设置与快照排序。 导出 SessionGoalSummary。
  * [POS]: 各客户端共享的协议入口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 // 客户端 ↔ 运行时（ACP 扩展）、main ↔ renderer（IPC contracts）的类型与 schema 放这里。
 export * from './environments.ts'
+export * from './image-processing.ts'
 export * from './knowledge-bases.ts'
 export { DIRECTORY_PAGE_ENTRIES, DIRECTORY_PATH_BYTES, checkedDirectoryPage, checkedDirectoryCreated } from './directories.ts'
 export type { DirectoryRequest, DirectoryCreateRequest, DirectoryCreated, DirectoryChoice, DirectorySupport, DirectoryPage } from './directories'

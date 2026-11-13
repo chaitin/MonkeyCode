@@ -10,7 +10,7 @@ import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { app, BrowserWindow, dialog, session, shell, type IpcMainInvokeEvent } from 'electron'
 import type { SlideDeckExportRequest, SlideDeckExportResult, SlideDeckValidation } from '@monkeyai/host-bridge'
-import { ErrorCode } from '@monkeyai/protocol'
+import { ErrorCode, imageCapabilityFailure } from '@monkeyai/protocol'
 import { trustedWindow } from './ipc'
 import { PptxDeliveryCache } from './pptx-delivery-cache'
 import { validatePptxLayout, type LayoutSourcePage } from './pptx-layout-validation'
@@ -192,9 +192,13 @@ async function exportSlideDeckNow(event: IpcMainInvokeEvent, cwdInput: string, r
 
 async function checkExportedPptx(input: Parameters<typeof validatePptxLayout>[0], slideCount: number): Promise<SlideDeckValidation> {
   try { return await validatePptxLayout(input) }
-  catch {
+  catch (error) {
+    const imageFailure = imageCapabilityFailure(error)
     // 排版检查是独立的质量结果，不能把已经生成的文件变成“生成失败”。
-    return { version: 1, status: 'unavailable', checkedSlides: 0, totalSlides: slideCount, outputDigest: createHash('sha256').update(await readFile(input.outputFile)).digest('hex'), reportPath: '', issues: [{ slide: 0, severity: 'warning', code: 'validation_unavailable', message: 'PPTX 已生成，可继续预览；排版检查或报告写入未完成，剩余问题尚未核实。' }] }
+    const message = imageFailure
+      ? '图片组件不可用，无法执行排版校验；已有 PPTX 可以继续预览和下载。'
+      : 'PPTX 已生成，可继续预览；排版检查或报告写入未完成，剩余问题尚未核实。'
+    return { version: 1, status: 'unavailable', checkedSlides: 0, totalSlides: slideCount, outputDigest: createHash('sha256').update(await readFile(input.outputFile)).digest('hex'), reportPath: '', issues: [{ slide: 0, severity: 'warning', code: imageFailure?.error ?? 'validation_unavailable', ...(imageFailure ? { imageFailure } : {}), message }] }
   }
 }
 

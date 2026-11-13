@@ -1,10 +1,10 @@
 /**
  * [INPUT]: 依赖协议错误码、RPC 错误信封与界面翻译函数。
- * [OUTPUT]: 提供错误解包、已报告标记与本地化；技能校验保留专家依赖名称及拒绝摘要，头像错误说明格式、存储或服务端支持缺口。 目标控制与执行停止原因码提供可操作提示，只识别已知的行首引擎错误，不匹配正文中的码。 模型错误详情只解包 JSON 的 error/message 字段，保留具体原文，不新增原因映射。
+ * [OUTPUT]: 根据图片错误执行端原因展示降级文案； 提供错误解包、已报告标记与本地化；技能校验保留专家依赖名称及拒绝摘要，头像错误说明格式、存储或服务端支持缺口。 目标控制与执行停止原因码提供可操作提示，只识别已知的行首引擎错误，不匹配正文中的码。 模型错误详情只解包 JSON 的 error/message 字段，保留具体原文，不新增原因映射。
  * [POS]: 界面错误展示边界；业务按代码判断，用户看到可理解的恢复提示。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { ErrorCode, errorCode } from '@monkeyai/protocol'
+import { ErrorCode, errorCode, imageCapabilityFailure } from '@monkeyai/protocol'
 
 /** Unwrap ACP's generic envelope and Electron's IPC prefix without showing stacks. */
 export function errorMessage(error: unknown): string {
@@ -57,6 +57,8 @@ export function isReportedError(error: unknown): boolean {
 
 /** 用户可能看到的错误码及其文案键；不在表里的码退回原始文案展示 */
 const CODE_KEYS: Partial<Record<ErrorCode, string>> = {
+  [ErrorCode.imageProcessingUnavailable]: 'imageProcessing.unavailable',
+  [ErrorCode.imageVectorizationUnavailable]: 'imageProcessing.vectorization',
   [ErrorCode.configurationConflict]: 'errors.codes.configuration_conflict',
   [ErrorCode.configurationVersionRequired]: 'errors.codes.configuration_version_required',
   [ErrorCode.remoteRequestTooLarge]: 'errors.codes.remote_request_too_large',
@@ -291,6 +293,8 @@ function skillErrorMessage(message: string, t: (key: string, options?: Record<st
 }
 
 export function friendlyError(error: unknown, t: (key: string, options?: Record<string, unknown>) => string): string {
+  const imageFailure = imageCapabilityFailure(error)
+  if (imageFailure) return t(imageFailure.error === ErrorCode.imageVectorizationUnavailable ? 'imageProcessing.vectorization' : 'imageProcessing.' + imageFailure.reason)
   // 跨 IPC 与前端异常共用原因码映射；旧运行时的固定错误文本保留兼容入口。
   const message = errorMessage(error)
   // 专家包在原因码外补充固定的依赖上下文；只识别合法技能名，并复用技能校验文案。

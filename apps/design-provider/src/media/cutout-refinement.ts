@@ -1,4 +1,11 @@
-import sharp from 'sharp'
+/**
+ * [INPUT]: 依赖本地图片加载入口、媒体字节与现有业务参数。
+ * [OUTPUT]: 提供抠图边缘精修及质量回退；保留原像素算法与参数。
+ * [POS]: 设计图片操作；操作内获取 sharp，模块求值不加载原生绑定。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { imageProcessing } from './image-processing.ts'
+import { imageCapabilityFailure } from '@monkeyai/protocol'
 import { inferTransparentChromaKey } from './chroma-key.ts'
 import type { GeneratedImage } from './types.ts'
 
@@ -7,7 +14,7 @@ const MAX_PIXELS = 20_000_000
 /** Best-effort finishing only: uncertain edges and any processing failure retain the pre-refinement result. */
 export async function refineRemovedBackground(image: GeneratedImage): Promise<GeneratedImage> {
   try {
-    const { data, info } = await sharp(image.data, { limitInputPixels: MAX_PIXELS }).rotate().toColourspace('srgb').ensureAlpha().raw().toBuffer({ resolveWithObject: true })
+    const { data, info } = await (await imageProcessing.require())(image.data, { limitInputPixels: MAX_PIXELS }).rotate().toColourspace('srgb').ensureAlpha().raw().toBuffer({ resolveWithObject: true })
     const { width, height, channels } = info, count = width * height
     const alpha = Buffer.allocUnsafe(count), band = new Uint8Array(count)
     let visible = 0, transparent = 0
@@ -56,8 +63,9 @@ export async function refineRemovedBackground(image: GeneratedImage): Promise<Ge
     }
     // No pixel is deleted/created; reject unexpectedly broad matte edits instead of risking fine details.
     if (!changed || alphaChanges > Math.max(8, visible * 0.02)) return image
-    return { ...image, data: await sharp(data, { raw: info }).png().toBuffer(), mimeType: 'image/png' }
-  } catch {
+    return { ...image, data: await (await imageProcessing.require())(data, { raw: info }).png().toBuffer(), mimeType: 'image/png' }
+  } catch (error) {
+    if (imageCapabilityFailure(error)) throw error
     return image
   }
 }

@@ -1,11 +1,12 @@
 /**
  * [INPUT]: 依赖能力工具包、宿主 WebSocket、内置 CA、设计能力与标准验证的 fetch。
- * [OUTPUT]: 启动设计能力进程；仅宿主选定服务端启用内置 CA，切换后销毁旧连接池，按 runtime 身份变化撤销旧凭据缓存。
+ * [OUTPUT]: 接收隔离图片预检结果，注册设计服务时不加载原生图片模块； 启动设计能力进程；仅宿主选定服务端启用内置 CA，切换后销毁旧连接池，按 runtime 身份变化撤销旧凭据缓存。
  * [POS]: 独立设计进程入口；传输由入口显式注入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { CapabilityHost } from '@monkeyai/capability-kit'
-import type { RuntimeEndpoint } from '@monkeyai/protocol'
+import { isSharpPreflight, type RuntimeEndpoint, type SharpPreflight } from '@monkeyai/protocol'
+import { imageProcessing } from './media/image-processing.ts'
 import { DesignCapability } from './capability.ts'
 import { runtimeIdentityChanged } from './runtime-endpoint.ts'
 import { createServerFetch } from './server-fetch.ts'
@@ -14,7 +15,7 @@ import { createServerFetch } from './server-fetch.ts'
 //   {type:'init', version, expertDir, ca}            启动参数
 //   {type:'runtime', endpoint: {httpBase, token} | null, serverUrl?}   本机 HTTP 面与服务端信任范围；null 表示停了
 // 进程自己连 runtime 的 /acp 注册设计能力，runtime 换了就重连、重新注册。token 只在内存里，不进日志。
-// 不 import Electron：sharp 等原生模块随它加载，崩了只影响设计，不影响对话。
+// 不 import Electron；收到隔离探测通过的结论后，图片操作才允许按需加载 sharp。
 
 interface ParentPort {
   on(event: 'message', listener: (event: { data: unknown }) => void): unknown
@@ -34,6 +35,14 @@ let host: CapabilityHost | null = null
 let network: ReturnType<typeof createServerFetch> | null = null
 let serverUrl: string | undefined
 let certificates: string | undefined
+let preflightTimer: ReturnType<typeof setTimeout> | undefined
+let finishPreflight: ((result: SharpPreflight) => void) | undefined
+imageProcessing.configure(new Promise<SharpPreflight>(resolve => { finishPreflight = resolve }), log)
+function acceptPreflight(result: SharpPreflight): void {
+  clearTimeout(preflightTimer)
+  finishPreflight?.(result)
+  finishPreflight = undefined
+}
 
 function validEndpoint(value: unknown): RuntimeEndpoint | null {
   const candidate = value as Partial<RuntimeEndpoint> | null
@@ -43,6 +52,7 @@ function validEndpoint(value: unknown): RuntimeEndpoint | null {
 }
 
 async function init(version: string, expertDir: string, debugAllowed: boolean, ca: string): Promise<void> {
+  if (finishPreflight) preflightTimer = setTimeout(() => acceptPreflight({ state: 'failed', reason: 'probe_failed' }), 10_000)
   certificates = ca
   network = createServerFetch(ca, serverUrl)
   const runtime = host = new CapabilityHost({
@@ -68,7 +78,8 @@ async function init(version: string, expertDir: string, debugAllowed: boolean, c
 }
 
 parentPort.on('message', ({ data }) => {
-  const message = (data ?? {}) as { type?: string; version?: unknown; expertDir?: unknown; endpoint?: unknown; debug?: unknown; ca?: unknown; serverUrl?: unknown }
+  const message = (data ?? {}) as { type?: string; version?: unknown; expertDir?: unknown; endpoint?: unknown; debug?: unknown; ca?: unknown; serverUrl?: unknown; result?: unknown }
+  if (message.type === 'image-preflight' && isSharpPreflight(message.result)) { acceptPreflight(message.result); return }
   if (message.type === 'init' && !capability && typeof message.version === 'string' && typeof message.expertDir === 'string' && typeof message.ca === 'string') {
     void init(message.version, message.expertDir, message.debug === true, message.ca).catch(error => { log(`start failed: ${(error as Error).message}`); process.exit(1) })
   } else if (message.type === 'runtime') {

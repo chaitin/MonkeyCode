@@ -1,12 +1,13 @@
 /**
- * [INPUT]: 依赖媒体后端、图像处理、会话模型与产物存储。
+ * [INPUT]: 依赖媒体后端、图像处理、会话模型与产物存储。 图片依赖通过 imageProcessing 按需加载。
  * [OUTPUT]: 提供图片、视频及派生媒体操作和无凭据的模型查询，区分显式视频模型解析失败与默认模型未配置，并按调用绑定取消信号。
  * [POS]: 媒体业务层；请求取消只作用于该调用的网络与后续保存，不修改共享服务状态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { MAX_VIDEO_REFERENCES, codePointLength, videoConditionMatches } from '@monkeyai/protocol'
+import { imageProcessing } from './image-processing.ts'
+import { MAX_VIDEO_REFERENCES, codePointLength, videoConditionMatches, ImageCapabilityError, imageCapabilityFailure } from '@monkeyai/protocol'
+import { imageArtifactCheckpoint, readImageArtifact } from './image-artifact.ts'
 import { randomUUID } from 'node:crypto'
-import sharp from 'sharp'
 import { backendEditParameters, backendUpscaleParameters, generateBackendImage } from './backend.ts'
 import { chromaKeyHex, rankChromaKeys, type ChromaKey } from './chroma-key.ts'
 import { assessTransparentCutout, chromaKeyToAlpha, imageDimensions, normalizeImage, prepareUpscaleSource, preserveSourceAlpha, tryLocalBackgroundRemoval } from './cutout.ts'
@@ -28,6 +29,15 @@ export class MediaService {
 
   constructor(deps: MediaServiceDeps) { this.deps = deps }
 
+  async ensureImageProcessing(submitted?: boolean): Promise<void> {
+    try { await (this.deps.ensureImageProcessing ? this.deps.ensureImageProcessing() : imageProcessing.require()) }
+    catch (error) {
+      const failure = imageCapabilityFailure(error)
+      if (failure && submitted !== undefined) throw new ImageCapabilityError({ ...failure, submitted }, error)
+      throw error
+    }
+  }
+
   /** 每次工具调用使用独立依赖，不把某一轮的取消信号存进共享服务。 */
   withSignal(signal: AbortSignal): MediaService {
     signal.throwIfAborted()
@@ -45,7 +55,7 @@ export class MediaService {
       saveArtifact: async (sessionId, input) => {
         signal.throwIfAborted()
         const saved = await this.deps.saveArtifact(sessionId, input)
-        signal.throwIfAborted()
+        // 文件已落盘时先让调用方保存检查点；取消不能抹掉已取得的产物。
         return saved
       },
     })
@@ -53,12 +63,12 @@ export class MediaService {
 
   async generate(sessionId: string, args: Record<string, unknown>, options: MediaTaskOptions & { preserveQuality?: boolean } = {}) {
     const prompt = requiredString(args.prompt, 20_000, 'invalid_media_generate_image')
-    return this.runAndSave(sessionId, args, { prompt, parameters: mediaParameters(args), preserveQuality: options.preserveQuality }, undefined, options)
+    return this.runAndSave(sessionId, args, { prompt, parameters: mediaParameters(args), preserveQuality: options.preserveQuality }, options)
   }
 
   async getImageModel(sessionId: string, modelId?: string) {
     const config = await this.model(sessionId, { model: modelId })
-    return { model: config.id, image_config: config.config ?? null }
+    return { model: config.id, image_config: config.config ?? null, features: { imageProcessing: imageProcessing.snapshot() } }
   }
 
   async getVideoModel(sessionId: string, args: Record<string, unknown>) {
@@ -95,7 +105,7 @@ export class MediaService {
     const sourcePath = requiredString(args.source_path, 2_000, 'invalid_media_edit_image')
     const prompt = requiredString(args.prompt, 20_000, 'invalid_media_edit_image')
     const images = options.resume ? [] : [await this.deps.readSource(sessionId, sourcePath)]
-    return this.runAndSave(sessionId, args, { prompt, parameters: mediaParameters(args), images, preserveQuality: options.preserveQuality }, undefined, options)
+    return this.runAndSave(sessionId, args, { prompt, parameters: mediaParameters(args), images, preserveQuality: options.preserveQuality }, options)
   }
 
   async eraseRegion(sessionId: string, args: Record<string, unknown>) {
@@ -208,7 +218,7 @@ export class MediaService {
           isolatedLayers[index] = image
           output[index] = { id: randomUUID(), name: layer.name, kind: layer.kind, z_index: index, source_path: artifact.source_path, ...dimensions }
           completed = true
-        } catch (error) { lastError = error }
+        } catch (error) { if (imageCapabilityFailure(error)) throw error; lastError = error }
       }
       if (!completed && layer.kind === 'object' && layer.bounds) {
         try {
@@ -219,7 +229,7 @@ export class MediaService {
           isolatedLayers[index] = image
           output[index] = { id: randomUUID(), name: layer.name, kind: layer.kind, z_index: index, source_path: artifact.source_path, ...dimensions }
           completed = true
-        } catch (error) { lastError = error }
+        } catch (error) { if (imageCapabilityFailure(error)) throw error; lastError = error }
       }
       if (!completed) output[index] = { id: randomUUID(), name: layer.name, kind: layer.kind, z_index: index, error: lastError instanceof Error ? lastError.message : 'media_layer_failed' }
     }
@@ -271,7 +281,7 @@ export class MediaService {
     const parameters = backendEditParameters(nearestRatio(aspect), processedParameters(args))
     const prompt = repairPrompt(detail, prepared.isCutout, key)
     const generated = await this.run(config, { prompt, parameters, images: [prepared.source] })
-    const resizedData = await sharp(generated.data).rotate().resize(dimensions.width, dimensions.height, { fit: 'fill' }).png().toBuffer()
+    const resizedData = await (await imageProcessing.require())(generated.data).rotate().resize(dimensions.width, dimensions.height, { fit: 'fill' }).png().toBuffer()
     const resized = { ...generated, data: resizedData, mimeType: 'image/png' }
     const image = prepared.isCutout
       ? await refineRemovedBackground(await chromaKeyToAlpha(resized, undefined, key, { trustNativeAlpha: 'validated', refineEdges: true }))
@@ -280,13 +290,36 @@ export class MediaService {
     return { ...artifact, ...dimensions }
   }
 
-  private async runAndSave(sessionId: string, args: Record<string, unknown>, input: GenerateImageInput, transform?: (image: GeneratedImage) => Promise<GeneratedImage>, taskOptions: MediaTaskOptions = {}) {
-    const config = resumeModel(await this.model(sessionId, args), taskOptions)
-    const generated = await generateBackendImage(config, input, this.deps.fetch, this.deps.log, taskOptions)
-    const image = transform ? await transform(generated) : generated
-    const artifact = await this.save(sessionId, config, input.prompt, image)
-    const dimensions = await imageDimensions(image.data)
-    return { ...artifact, ...dimensions }
+  private async runAndSave(sessionId: string, args: Record<string, unknown>, input: GenerateImageInput, taskOptions: MediaTaskOptions = {}) {
+    let task = taskOptions.resume
+    let submitted: boolean | undefined = task ? true : false
+    let checkpoint = taskOptions.artifact
+    try {
+      if (checkpoint && !task) throw new Error('invalid_media_artifact_checkpoint')
+      let image = checkpoint ? await readImageArtifact(this.deps, sessionId, checkpoint) : undefined
+      let model = task?.modelId, providerModel = task?.providerModel
+      if (!image) {
+        const config = resumeModel(await this.model(sessionId, task ? { model: task.modelId } : args), taskOptions)
+        if (!task) await this.ensureImageProcessing(false)
+        submitted = task ? true : undefined
+        image = await generateBackendImage(config, input, this.deps.fetch, this.deps.log, {
+          ...taskOptions,
+          accepted: async accepted => { task = accepted; submitted = true; await taskOptions.accepted?.(accepted) },
+        })
+        const saved = await this.save(sessionId, config, input.prompt, image)
+        checkpoint = imageArtifactCheckpoint(saved.source_path, image)
+        model = config.id; providerModel = config.model
+        // 先交付并记录原文件；原生后处理即使失败，也不丢失已经生成的结果。
+        await taskOptions.artifactSaved?.(checkpoint)
+      }
+      await this.ensureImageProcessing()
+      const dimensions = await imageDimensions(image.data)
+      return { source_path: checkpoint!.sourcePath, mime_type: checkpoint!.mimeType, bytes: checkpoint!.bytes, model: model!, provider_model: providerModel!, ...dimensions, ...('revisedPrompt' in image && image.revisedPrompt ? { revised_prompt: image.revisedPrompt } : {}), ...(task ? { task_id: task.id } : {}) }
+    } catch (error) {
+      const failure = imageCapabilityFailure(error)
+      if (failure) throw new ImageCapabilityError({ ...failure, ...(submitted === undefined ? {} : { submitted }), ...(task ? { submitted: true, task_id: task.id } : {}), ...(checkpoint ? { source_path: checkpoint.sourcePath } : {}) }, error)
+      throw error
+    }
   }
 
   private async model(sessionId: string, args: Record<string, unknown>): Promise<ResolvedMediaModel> {
@@ -304,6 +337,7 @@ export class MediaService {
   }
 
   private async run(config: ResolvedMediaModel, input: GenerateImageInput): Promise<GeneratedImage> {
+    await this.ensureImageProcessing(false)
     return generateBackendImage(config, input, this.deps.fetch, this.deps.log)
   }
 
@@ -381,7 +415,7 @@ function isCutoutQualityError(error: unknown): boolean {
 }
 
 async function whiteBackgroundToAlpha(image: GeneratedImage): Promise<GeneratedImage> {
-  const { data, info } = await sharp(image.data, { limitInputPixels: 20_000_000 }).rotate().removeAlpha().raw().toBuffer({ resolveWithObject: true })
+  const { data, info } = await (await imageProcessing.require())(image.data, { limitInputPixels: 20_000_000 }).rotate().removeAlpha().raw().toBuffer({ resolveWithObject: true })
   let border = 0, whiteBorder = 0
   for (let y = 0; y < info.height; y++) for (let x = 0; x < info.width; x++) {
     if (x !== 0 && y !== 0 && x !== info.width - 1 && y !== info.height - 1) continue

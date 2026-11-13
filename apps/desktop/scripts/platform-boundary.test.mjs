@@ -89,9 +89,9 @@ test('现代入口先安装平台，未安装和重复安装均报错', () => {
   const entry = ts.transpileModule(readFileSync(new URL('../src/main-entry.ts', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText
   let businessLoaded = false
   new Function('require', 'exports', entry)(id => {
-    if (id === './platform/install-modern') return loadPlatformModule('install-modern', { './index': registry, './modern': { modernPlatform: platform }, '@monkeyai/design-provider?modulePath': 'design-fixture' })
+    if (id === './platform/install-modern') return loadPlatformModule('install-modern', { './index': registry, './modern': { modernPlatform: platform }, '@monkeyai/design-provider?modulePath': 'design-fixture', '../image-worker/index.ts?modulePath': 'image-fixture' })
     assert.equal(id, './main/index')
-    assert.deepEqual(registry.desktopPlatform(), { ...platform, designProviderEntry: 'design-fixture' })
+    assert.deepEqual(registry.desktopPlatform(), { ...platform, designProviderEntry: 'design-fixture', imageWorkerEntry: 'image-fixture' })
     businessLoaded = true
   }, {})
   assert.equal(businessLoaded, true)
@@ -175,7 +175,7 @@ for (const backend of ['modern', 'legacy']) test(`${backend} 工作台按逻辑�
 test('被主进程 fork 出来的实例（带 IPC 通道和 ELECTRON_RUN_AS_NODE）不安装平台、不求值业务，直接退出；深链等正常启动不受影响', t => {
   const exits = []
   t.mock.method(process, 'exit', code => { exits.push(code); throw new Error('exited') })
-  const load = registry => loadPlatformModule('install-modern', { './index': registry, './modern': { modernPlatform: {} }, '@monkeyai/design-provider?modulePath': 'design-fixture' })
+  const load = registry => loadPlatformModule('install-modern', { './index': registry, './modern': { modernPlatform: {} }, '@monkeyai/design-provider?modulePath': 'design-fixture', '../image-worker/index.ts?modulePath': 'image-fixture' })
   // Electron 44 关闭 RunAsNode 后实测：fork 出来的实例是完整的主进程，带着 process.send 与 ELECTRON_RUN_AS_NODE=1
   const { forkedChild } = load(loadPlatformModule('index'))
   assert.equal(forkedChild({ ELECTRON_RUN_AS_NODE: '1' }, () => {}), true)

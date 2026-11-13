@@ -1,11 +1,11 @@
 /**
  * [INPUT]: 依赖 Electron utilityProcess、入口注入的设计能力路径、内置 CA 读取及共享重启策略。
- * [OUTPUT]: 提供设计能力进程启动、运行时端点与服务端 CA 范围交付、退出回收。
+ * [OUTPUT]: 向每个设计子进程交付同一份 SharpPreflight，不转发桌面 worker 健康状态； 提供设计能力进程启动、运行时端点与服务端 CA 范围交付、退出回收。
  * [POS]: main 的设计能力监督者；Go runtime 通过协议接入独立进程的能力。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { app, utilityProcess, type UtilityProcess } from 'electron'
-import type { RuntimeEndpoint } from '@monkeyai/protocol'
+import type { RuntimeEndpoint, SharpPreflight } from '@monkeyai/protocol'
 import { readBuiltinCertificates } from './server-certificates'
 import { runtimeOutputLogger } from './logging'
 import { initialRestartState, recordReady, recordUnexpectedExit, restartDelayMs, RESTART_COOLDOWN_MS, RESTART_BACKOFF_MAX_MS, type RestartState } from './restart-policy'
@@ -18,7 +18,8 @@ import { initialRestartState, recordReady, recordUnexpectedExit, restartDelayMs,
 const STOP_GRACE_MS = 3_000
 
 let child: UtilityProcess | null = null
-let options: { entry: string; version: string; expertDir: string } | null = null
+type DesignOptions = { entry: string; version: string; expertDir: string; imagePreflight?: Promise<SharpPreflight> }
+let options: DesignOptions | null = null
 let endpoint: RuntimeEndpoint | null = null
 let serverUrl: string | undefined
 let restart: RestartState = initialRestartState()
@@ -39,6 +40,11 @@ function start(): void {
     if (child === proc) proc.postMessage({ ...configuration, ca })
   }).catch(() => { stderr.write('bundled CA is unavailable\n'); proc.kill() })
   proc.postMessage({ type: 'runtime', endpoint, serverUrl })
+  void (options.imagePreflight ?? Promise.resolve<SharpPreflight>({ state: 'failed', reason: 'probe_failed' })).then(result => {
+    if (child === proc && !stopping) proc.postMessage({ type: 'image-preflight', result })
+  }).catch(() => {
+    if (child === proc && !stopping) proc.postMessage({ type: 'image-preflight', result: { state: 'failed', reason: 'probe_failed' } })
+  })
   // 起来一阵没崩就算稳定，之后的崩溃从第一级退避重新算
   const settled = setTimeout(() => { restart = recordReady() }, RESTART_BACKOFF_MAX_MS)
   proc.on('exit', code => {
@@ -62,7 +68,7 @@ function start(): void {
 }
 
 /** 应用启动时调用一次 */
-export function setupDesignProvider(next: { entry: string; version: string; expertDir: string }): void {
+export function setupDesignProvider(next: DesignOptions): void {
   options = next
   start()
   app.on('before-quit', () => void stopDesignProvider())

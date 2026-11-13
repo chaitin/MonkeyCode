@@ -1,4 +1,10 @@
-import sharp from 'sharp'
+/**
+ * [INPUT]: 依赖本地图片加载入口、媒体字节与现有业务参数。
+ * [OUTPUT]: 提供图片归一化、去背景与 Alpha 合成；保留原像素算法与参数。
+ * [POS]: 设计图片操作；操作内获取 sharp，模块求值不加载原生绑定。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { imageProcessing } from './image-processing.ts'
 import { MediaProviderError } from './errors.ts'
 import type { GeneratedImage } from './types.ts'
 import { chromaBackgroundAlpha, inferTransparentChromaKey, type ChromaKey } from './chroma-key.ts'
@@ -7,14 +13,14 @@ import type { MediaSource } from './types.ts'
 const MAX_PIXELS = 20_000_000
 
 export async function normalizeImage(source: MediaSource): Promise<MediaSource> {
-  const metadata = await sharp(source.data, { limitInputPixels: MAX_PIXELS }).metadata()
+  const metadata = await (await imageProcessing.require())(source.data, { limitInputPixels: MAX_PIXELS }).metadata()
   if (!metadata.width || !metadata.height || metadata.width * metadata.height > MAX_PIXELS) throw new MediaProviderError('invalid_media_source')
-  const data = await sharp(source.data, { limitInputPixels: MAX_PIXELS }).rotate().png().toBuffer()
+  const data = await (await imageProcessing.require())(source.data, { limitInputPixels: MAX_PIXELS }).rotate().png().toBuffer()
   return { data, mimeType: 'image/png', ...(source.sourcePath ? { sourcePath: source.sourcePath } : {}) }
 }
 
 export async function imageDimensions(data: Buffer): Promise<{ width: number; height: number }> {
-  const metadata = await sharp(data, { limitInputPixels: MAX_PIXELS }).metadata()
+  const metadata = await (await imageProcessing.require())(data, { limitInputPixels: MAX_PIXELS }).metadata()
   if (!metadata.width || !metadata.height) throw new MediaProviderError('invalid_generated_image')
   return { width: metadata.width, height: metadata.height }
 }
@@ -22,9 +28,9 @@ export async function imageDimensions(data: Buffer): Promise<{ width: number; he
 /** A chroma canvas gives image models an unambiguous background while the original alpha remains authoritative. */
 export async function prepareUpscaleSource(source: MediaSource, background: ChromaKey = [0, 255, 0]): Promise<{ source: MediaSource; isCutout: boolean }> {
   const normalized = await normalizeImage(source)
-  const alpha = await sharp(normalized.data, { limitInputPixels: MAX_PIXELS }).ensureAlpha().extractChannel('alpha').raw().toBuffer()
+  const alpha = await (await imageProcessing.require())(normalized.data, { limitInputPixels: MAX_PIXELS }).ensureAlpha().extractChannel('alpha').raw().toBuffer()
   if (!alpha.some(value => value < 255)) return { source: normalized, isCutout: false }
-  const data = await sharp(normalized.data, { limitInputPixels: MAX_PIXELS })
+  const data = await (await imageProcessing.require())(normalized.data, { limitInputPixels: MAX_PIXELS })
     .flatten({ background: { r: background[0], g: background[1], b: background[2] } })
     .png({ compressionLevel: 9, adaptiveFiltering: true })
     .toBuffer()
@@ -33,27 +39,27 @@ export async function prepareUpscaleSource(source: MediaSource, background: Chro
 
 /** Upscaling may refine color detail, but it must never add or remove visible regions from a cutout. */
 export async function preserveSourceAlpha(image: GeneratedImage, source: MediaSource): Promise<GeneratedImage> {
-  const generated = await sharp(image.data, { limitInputPixels: MAX_PIXELS }).rotate().removeAlpha().raw().toBuffer({ resolveWithObject: true })
+  const generated = await (await imageProcessing.require())(image.data, { limitInputPixels: MAX_PIXELS }).rotate().removeAlpha().raw().toBuffer({ resolveWithObject: true })
   if (!generated.info.width || !generated.info.height || generated.info.width * generated.info.height > MAX_PIXELS) throw new MediaProviderError('invalid_generated_image')
-  const sourceAlpha = await sharp(source.data, { limitInputPixels: MAX_PIXELS }).rotate().ensureAlpha().extractChannel('alpha').raw().toBuffer({ resolveWithObject: true })
+  const sourceAlpha = await (await imageProcessing.require())(source.data, { limitInputPixels: MAX_PIXELS }).rotate().ensureAlpha().extractChannel('alpha').raw().toBuffer({ resolveWithObject: true })
   const alpha = sourceAlpha.info.width === generated.info.width && sourceAlpha.info.height === generated.info.height
     ? sourceAlpha.data
-    : await sharp(sourceAlpha.data, { raw: sourceAlpha.info }).resize(generated.info.width, generated.info.height, { fit: 'fill', kernel: 'nearest' }).extractChannel(0).raw().toBuffer()
-  const data = await sharp(generated.data, { raw: generated.info }).joinChannel(alpha, { raw: { width: generated.info.width, height: generated.info.height, channels: 1 } }).png().toBuffer()
+    : await (await imageProcessing.require())(sourceAlpha.data, { raw: sourceAlpha.info }).resize(generated.info.width, generated.info.height, { fit: 'fill', kernel: 'nearest' }).extractChannel(0).raw().toBuffer()
+  const data = await (await imageProcessing.require())(generated.data, { raw: generated.info }).joinChannel(alpha, { raw: { width: generated.info.width, height: generated.info.height, channels: 1 } }).png().toBuffer()
   return { ...image, data, mimeType: 'image/png' }
 }
 
 export async function chromaKeyToAlpha(image: GeneratedImage, source?: MediaSource, key: ChromaKey = [0, 255, 0], options: { trustNativeAlpha?: boolean | 'validated'; refineEdges?: boolean } = {}): Promise<GeneratedImage> {
-  const metadata = await sharp(image.data, { limitInputPixels: MAX_PIXELS }).metadata()
+  const metadata = await (await imageProcessing.require())(image.data, { limitInputPixels: MAX_PIXELS }).metadata()
   if (!metadata.width || !metadata.height || metadata.width * metadata.height > MAX_PIXELS) throw new MediaProviderError('invalid_generated_image')
-  const { data, info } = await sharp(image.data, { limitInputPixels: MAX_PIXELS }).ensureAlpha().raw().toBuffer({ resolveWithObject: true })
+  const { data, info } = await (await imageProcessing.require())(image.data, { limitInputPixels: MAX_PIXELS }).ensureAlpha().raw().toBuffer({ resolveWithObject: true })
   // Native alpha is authoritative only when the caller permits it and the provider returned a usable matte.
   const hasNativeTransparency = metadata.hasAlpha && data.some((value, index) => index % info.channels === 3 && value === 0)
   const useNativeAlpha = hasNativeTransparency && options.trustNativeAlpha !== false
     && (options.trustNativeAlpha !== 'validated' || validNativeAlpha(data, info.width, info.height, info.channels))
   if (useNativeAlpha) {
     if (options.refineEdges && !source) refineNativeCutoutEdges(data, info.width, info.height, info.channels)
-    const output = source ? await applyAlphaToSource(source.data, data, info.width, info.height, info.channels) : await sharp(data, { raw: info }).png().toBuffer()
+    const output = source ? await applyAlphaToSource(source.data, data, info.width, info.height, info.channels) : await (await imageProcessing.require())(data, { raw: info }).png().toBuffer()
     return { ...image, data: output, mimeType: 'image/png' }
   }
   const matte = chromaBackgroundAlpha(data, info.width, info.height, info.channels, key)
@@ -69,13 +75,13 @@ export async function chromaKeyToAlpha(image: GeneratedImage, source?: MediaSour
     refineCutoutEdges(data, info.width, info.height, info.channels, matte.background)
     refineNativeCutoutEdges(data, info.width, info.height, info.channels)
   }
-  const output = source ? await applyAlphaToSource(source.data, data, info.width, info.height, info.channels) : await sharp(data, { raw: info }).png().toBuffer()
+  const output = source ? await applyAlphaToSource(source.data, data, info.width, info.height, info.channels) : await (await imageProcessing.require())(data, { raw: info }).png().toBuffer()
   return { data: output, mimeType: 'image/png', ...(image.revisedPrompt ? { revisedPrompt: image.revisedPrompt } : {}) }
 }
 
 /** Fast path for existing alpha or a flat, edge-connected background. Returns undefined when confidence is low. */
 export async function tryLocalBackgroundRemoval(source: MediaSource, options: { requireSingleForeground?: boolean; background?: ChromaKey; refineEdges?: boolean; bestEffort?: boolean } = {}): Promise<GeneratedImage | undefined> {
-  const original = await sharp(source.data, { limitInputPixels: MAX_PIXELS }).rotate().toColourspace('srgb').ensureAlpha().raw().toBuffer({ resolveWithObject: true })
+  const original = await (await imageProcessing.require())(source.data, { limitInputPixels: MAX_PIXELS }).rotate().toColourspace('srgb').ensureAlpha().raw().toBuffer({ resolveWithObject: true })
   const { width, height, channels } = original.info
   if (!width || !height || width * height > MAX_PIXELS) return undefined
   const count = width * height
@@ -90,7 +96,7 @@ export async function tryLocalBackgroundRemoval(source: MediaSource, options: { 
   if ((transparent >= count * 0.01 && opaque >= count * 0.01) || (options.bestEffort && visible > 0 && nonOpaque > 0)) {
     if (options.requireSingleForeground && !hasSingleForeground(original.data, width, height, channels)) return undefined
     if (options.refineEdges) refineNativeCutoutEdges(original.data, width, height, channels)
-    return { data: await sharp(original.data, { raw: original.info }).png({ compressionLevel: 9, adaptiveFiltering: true }).toBuffer(), mimeType: 'image/png' }
+    return { data: await (await imageProcessing.require())(original.data, { raw: original.info }).png({ compressionLevel: 9, adaptiveFiltering: true }).toBuffer(), mimeType: 'image/png' }
   }
 
   // A large subject may occupy most of the border (for example a rounded-square app icon), while the corners still reveal its flat background.
@@ -157,12 +163,12 @@ export async function tryLocalBackgroundRemoval(source: MediaSource, options: { 
     refineNativeCutoutEdges(original.data, width, height, channels)
   }
   if (options.requireSingleForeground && !hasSingleForeground(original.data, width, height, channels)) return undefined
-  return { data: await sharp(original.data, { raw: original.info }).png({ compressionLevel: 9, adaptiveFiltering: true }).toBuffer(), mimeType: 'image/png' }
+  return { data: await (await imageProcessing.require())(original.data, { raw: original.info }).png({ compressionLevel: 9, adaptiveFiltering: true }).toBuffer(), mimeType: 'image/png' }
 }
 
 /** Assess quality separately so removal can return an imperfect result instead of treating it as an operation error. */
 export async function assessTransparentCutout(image: GeneratedImage): Promise<{ valid: boolean; hasVisiblePixels: boolean }> {
-  const { data, info } = await sharp(image.data, { limitInputPixels: MAX_PIXELS }).rotate().ensureAlpha().raw().toBuffer({ resolveWithObject: true })
+  const { data, info } = await (await imageProcessing.require())(image.data, { limitInputPixels: MAX_PIXELS }).rotate().ensureAlpha().raw().toBuffer({ resolveWithObject: true })
   const count = info.width * info.height, channels = info.channels
   const columns = new Uint32Array(info.width)
   let transparent = 0, visible = 0, border = 0, transparentBorder = 0, rowRuns = 0, previousFullRow = false, hasVisiblePixels = false
@@ -296,15 +302,15 @@ function validNativeAlpha(data: Buffer, width: number, height: number, channels:
 }
 
 async function applyAlphaToSource(sourceData: Buffer, keyedData: Buffer, keyedWidth: number, keyedHeight: number, keyedChannels: number): Promise<Buffer> {
-  const source = await sharp(sourceData, { limitInputPixels: MAX_PIXELS }).rotate().ensureAlpha().raw().toBuffer({ resolveWithObject: true })
+  const source = await (await imageProcessing.require())(sourceData, { limitInputPixels: MAX_PIXELS }).rotate().ensureAlpha().raw().toBuffer({ resolveWithObject: true })
   const alpha = Buffer.allocUnsafe(keyedWidth * keyedHeight)
   for (let pixel = 0; pixel < alpha.length; pixel++) alpha[pixel] = keyedData[pixel * keyedChannels + 3]!
   const resizedAlpha = keyedWidth === source.info.width && keyedHeight === source.info.height
     ? alpha
-    : await sharp(alpha, { raw: { width: keyedWidth, height: keyedHeight, channels: 1 } }).resize(source.info.width, source.info.height, { fit: 'fill' }).raw().toBuffer()
+    : await (await imageProcessing.require())(alpha, { raw: { width: keyedWidth, height: keyedHeight, channels: 1 } }).resize(source.info.width, source.info.height, { fit: 'fill' }).raw().toBuffer()
   for (let pixel = 0; pixel < resizedAlpha.length; pixel++) {
     const offset = pixel * source.info.channels
     source.data[offset + 3] = Math.round(source.data[offset + 3]! * resizedAlpha[pixel]! / 255)
   }
-  return sharp(source.data, { raw: source.info }).png().toBuffer()
+  return (await imageProcessing.require())(source.data, { raw: source.info }).png().toBuffer()
 }

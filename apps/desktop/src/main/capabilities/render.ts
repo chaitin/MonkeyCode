@@ -1,4 +1,11 @@
+/**
+ * [INPUT]: 依赖已授权渲染回调、共享取消预算及图片错误契约。
+ * [OUTPUT]: 提供 render_html MCP；图片组件错误按 UI 信封完整传递。
+ * [POS]: 设计进程访问桌面渲染的边界，不暴露 worker 通用调用。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
+import { imageCapabilityFailure } from '@monkeyai/protocol'
 import type { CapabilityManifest } from '@monkeyai/protocol'
 import { createPreviewTask, previewError, type PreviewTask, createPreviewTrace, type PreviewTrace, startLoopbackMcp, statelessMcp, structuredResult, type CapabilityProvider, type LoopbackMcp } from '@monkeyai/capability-kit'
 
@@ -103,6 +110,10 @@ export function renderCapability(options: RenderOptions): CapabilityProvider & {
               trace.event('request', 'metadata', { backend: backend as string ?? 'desktop', width: width as number, height: height as number, html_bytes: Buffer.byteLength(html) })
               return structuredResult({ data_url: await slot(trace, task, () => trace.step('render-window', () => options.render(RENDER_OWNER, { accountId, sessionId }, path, html, width as number, height as number, requestId, task.signal, backend as 'desktop' | 'browser' | undefined))) })
             })
+          } catch (error) {
+            const failure = imageCapabilityFailure(error)
+            if (failure) return { ...structuredResult(failure), isError: true }
+            throw error
           } finally { tasks.delete(task); task.close(); trace.close() }
         } }) },
       }))

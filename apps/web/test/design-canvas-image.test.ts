@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖图片输入框、模型配置和 DOM。
+ * [OUTPUT]: 验证参数选择、提交、尺寸与图片能力禁用后草稿保留。
+ * [POS]: 图片生成交互回归；不调用实际模型。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
@@ -266,4 +272,36 @@ test('canvas image model survives node switches and composer remounts without le
   assert.deepEqual(useDesignCanvas.getState().imageGenerationModels, {}, '账号重置应清理所有画布的模型选择')
   await render()
   assert.equal(modelName(), 'Agnes')
+})
+
+test('unavailable image processing disables submission while retaining prompt and model settings', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  const loader = createSourceLoader({
+    '@/services/design': {},
+    '@hugeicons/react': { HugeiconsIcon: () => React.createElement('svg') },
+    '@hugeicons/core-free-icons': {},
+    '@monkeyai/ui/components/button': { Button: ({ children, ...props }: any) => React.createElement('button', props, children) },
+  })
+  const { ImagePromptComposer } = loader.load(loader.source('features/design-canvas/ImageTools.tsx'))
+  const container = document.createElement('div'); document.body.append(container)
+  const root = createRoot(container)
+  t.after(async () => { await React.act(() => root.unmount()); container.remove(); dom.close() })
+  const models = [{ id: 'image', kind: 'image', ready: true, display_name: 'Image', image_config: { qualities: ['1K'], aspect_ratios: ['1:1'], operations: ['generate'] } }]
+  const submissions: string[] = []
+  const render = (unavailable: boolean) => React.act(async () => root.render(React.createElement(ImagePromptComposer, { sessionId: 'unavailable', node: { id: 'image', type: 'image', empty: true, width: 100, height: 100 }, models, unavailable, onSubmit: async (prompt: string) => { submissions.push(prompt) } })))
+  await render(true)
+  const textarea = container.querySelector('textarea')!
+  await React.act(async () => {
+    Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')!.set!.call(textarea, '保留这份描述')
+    textarea.dispatchEvent(new window.Event('input', { bubbles: true }))
+    container.querySelector('form')!.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }))
+  })
+  assert.equal(container.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled, true)
+  assert.deepEqual(submissions, [])
+  await render(false)
+  assert.equal(textarea.value, '保留这份描述')
+  assert.equal(container.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled, false)
+  await React.act(async () => container.querySelector('form')!.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })))
+  assert.deepEqual(submissions, ['保留这份描述'])
 })

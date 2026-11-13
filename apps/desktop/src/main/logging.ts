@@ -18,7 +18,7 @@ import { flag, handle, integer, none, record, text, trustedWindow } from './ipc'
 // 不记任何凭据：token、网关密钥、MCP headers 从不经过这里；运行时的 init 消息也不打印。
 
 export type LogLevel = 'info' | 'warn' | 'error'
-export type LogSource = 'main' | 'runtime' | 'engine' | 'design'
+export type LogSource = 'main' | 'runtime' | 'engine' | 'design' | 'image'
 
 export const LOG_FILE = 'main.log'
 export const MAX_LOG_BYTES = 5 * 1024 * 1024

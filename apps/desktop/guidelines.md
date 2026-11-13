@@ -21,4 +21,6 @@
 - [scripts/guidelines.md](scripts/guidelines.md)
 - [src/guidelines.md](src/guidelines.md)：现代入口、平台边界、共享主进程与 preload。
 
+图片原生模块在构建时显式 external；设计进程和图片 worker 各自产生独立 modulePath 入口。
+
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

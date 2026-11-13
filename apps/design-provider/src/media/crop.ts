@@ -1,4 +1,10 @@
-import sharp from 'sharp'
+/**
+ * [INPUT]: 依赖本地图片加载入口、媒体字节与现有业务参数。
+ * [OUTPUT]: 提供画布裁剪、切片与路径遮罩；保留原像素算法与参数。
+ * [POS]: 设计图片操作；操作内获取 sharp，模块求值不加载原生绑定。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { imageProcessing } from './image-processing.ts'
 import type { CanvasBezierAnchor, CanvasCrop, CanvasPoint, ImageCanvasNode } from '@monkeyai/protocol'
 import { CanvasError } from '../canvas/store.ts'
 
@@ -72,25 +78,25 @@ export async function cropCanvasImage(data: Buffer, node: ImageCanvasNode, selec
   if ([selection.crop, selection.mask, selection.path].filter(Boolean).length !== 1) throw new CanvasError('invalid_canvas_image_crop')
   const curve = selection.path ? bezier(selection.path) : undefined
   const bounds = curve?.bounds ?? (selection.mask ? polygon(selection.mask) : rectangle(selection.crop!))
-  let image = await sharp(data, { limitInputPixels: 20_000_000 }).rotate().ensureAlpha().png().toBuffer()
-  let size = await sharp(image).metadata()
+  let image = await (await imageProcessing.require())(data, { limitInputPixels: 20_000_000 }).rotate().ensureAlpha().png().toBuffer()
+  let size = await (await imageProcessing.require())(image).metadata()
   if (node.crop) {
-    image = await sharp(image).extract(pixels(rectangle(node.crop), size.width!, size.height!)).png().toBuffer()
-    size = await sharp(image).metadata()
+    image = await (await imageProcessing.require())(image).extract(pixels(rectangle(node.crop), size.width!, size.height!)).png().toBuffer()
+    size = await (await imageProcessing.require())(image).metadata()
   }
   const width = size.width!, height = size.height!
   for (const points of [node.mask, selection.mask]) {
     if (!points) continue
     polygon(points)
     const svg = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><polygon points="${points.map(point => `${point.x * width},${point.y * height}`).join(' ')}" fill="white"/></svg>`)
-    image = await sharp(image).composite([{ input: svg, blend: 'dest-in' }]).png().toBuffer()
+    image = await (await imageProcessing.require())(image).composite([{ input: svg, blend: 'dest-in' }]).png().toBuffer()
   }
   if (curve) {
     const svg = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 1 1" preserveAspectRatio="none"><path d="${curve.path}" fill="white"/></svg>`)
-    image = await sharp(image).composite([{ input: svg, blend: 'dest-in' }]).png().toBuffer()
+    image = await (await imageProcessing.require())(image).composite([{ input: svg, blend: 'dest-in' }]).png().toBuffer()
   }
   const region = pixels(bounds, width, height)
-  const output = await sharp(image).extract(region).png().toBuffer()
+  const output = await (await imageProcessing.require())(image).extract(region).png().toBuffer()
   return { data: output, width: node.width * region.width / width, height: node.height * region.height / height }
 }
 
@@ -102,14 +108,14 @@ export function validateGridLines(lines: unknown): number[] {
 export async function sliceCanvasImage(data: Buffer, node: ImageCanvasNode, columns: number[], rows: number[]) {
   const xs = validateGridLines(columns), ys = validateGridLines(rows)
   const visible = await cropCanvasImage(data, node, { crop: { x: 0, y: 0, width: 1, height: 1 } })
-  const { width, height } = await sharp(visible.data).metadata()
+  const { width, height } = await (await imageProcessing.require())(visible.data).metadata()
   const xPixels = xs.map(value => Math.round(value * width!)), yPixels = ys.map(value => Math.round(value * height!))
   if (xPixels.some((value, index) => index > 0 && value <= xPixels[index - 1]!) || yPixels.some((value, index) => index > 0 && value <= yPixels[index - 1]!)) throw new CanvasError('invalid_canvas_image_grid')
   const slices = []
   for (let row = 0; row < ys.length - 1; row++) for (let col = 0; col < xs.length - 1; col++) {
     const x = xs[col]!, y = ys[row]!, cellWidth = xs[col + 1]! - x, cellHeight = ys[row + 1]! - y
     slices.push({ row, col, x, y, width: node.width * cellWidth, height: node.height * cellHeight,
-      data: await sharp(visible.data).extract({ left: xPixels[col]!, top: yPixels[row]!, width: xPixels[col + 1]! - xPixels[col]!, height: yPixels[row + 1]! - yPixels[row]! }).png().toBuffer() })
+      data: await (await imageProcessing.require())(visible.data).extract({ left: xPixels[col]!, top: yPixels[row]!, width: xPixels[col + 1]! - xPixels[col]!, height: yPixels[row + 1]! - yPixels[row]! }).png().toBuffer() })
   }
   return slices
 }

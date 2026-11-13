@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖窗口设备目标、能力服务和设计通知契约。
- * [OUTPUT]: 提供设计工具调用、二进制媒体分块上传与画布、评审、会话状态订阅。
+ * [OUTPUT]: 提供设计工具调用、二进制媒体分块上传与画布、评审、会话和图片功能状态订阅。
  * [POS]: 设计界面到 MCP 的边界；远程窗口尚未支持设计交互，调用前明确拒绝。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -8,6 +8,7 @@ import { CANVAS_UPLOAD_ID_HEADER, CANVAS_UPLOAD_OFFSET_HEADER, CAPABILITY_SESSIO
 import { callCapability, onCapabilityNotification, type CallOptions } from '@/services/capabilities'
 import { host, windowTarget } from '@/services/host'
 import { runtimeFetch } from '@/services/host/runtime-fetch'
+import { DESIGN_FEATURES_CHANGED, type DesignFeatures } from '@monkeyai/protocol'
 
 // 设计能力的界面接口（docs/RUNTIME-ARCHITECTURE.md 4.6）：画布、媒体、设计目录与设计状态经 runtime 的 /cap
 // 调设计能力（apps/design-provider）的 MCP 服务 monkeyai-design，参数与原来的 _monkeyai/design/* 方法同形。
@@ -45,6 +46,7 @@ export async function designUploadChunk(sessionId: string, uploadId: string, off
 }
 
 export interface DesignListeners {
+  featuresChanged?(value: DesignFeatures): void
   canvasChanged?(value: CanvasChangedNotification): void
   canvasActivity?(value: CanvasActivityNotification): void
   juryChanged?(value: CanvasJuryResult): void
@@ -56,6 +58,7 @@ export interface DesignListeners {
 /** 订阅设计能力推来的画布改动、评审结果与设计状态；返回取消函数 */
 export function onDesignNotification(listeners: DesignListeners): () => void {
   return onCapabilityNotification(DESIGN_UI_MCP_NAME, (method, params) => {
+    if (method === DESIGN_FEATURES_CHANGED) listeners.featuresChanged?.(params.features as DesignFeatures)
     if (method === DESIGN_CANVAS_CHANGED) listeners.canvasChanged?.(params as unknown as CanvasChangedNotification)
     else if (method === DESIGN_CANVAS_ACTIVITY) listeners.canvasActivity?.(params as unknown as CanvasActivityNotification)
     else if (method === DESIGN_JURY_CHANGED) listeners.juryChanged?.(params as unknown as CanvasJuryResult)

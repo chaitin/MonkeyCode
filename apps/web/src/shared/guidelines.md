@@ -64,4 +64,6 @@
 
 - [i18n/guidelines.md](i18n/guidelines.md)：语言切换与界面文案。
 
+errors 按图片能力原因码选择本地化提示，保留现有其他错误解包规则。
+
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

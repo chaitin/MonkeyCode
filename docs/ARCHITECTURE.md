@@ -430,7 +430,7 @@ ui, protocol           → 无
 | 8 | TanStack Query、OpenAPI 生成的 api-client、文件日志 | 未接入 |
 | 9 | apps/admin、apps/cli、apps/server | 不存在 |
 | 2 / 9 | 独立运行的密钥来源（stdio / 环境变量入口） | Go 内核只有 `serve`（stdin 交钥匙）；`packages/runtime` 已删除，Windows 补签在发布流程核验，CI 有 Windows job，profile 已有单实例锁 |
-| 2 | 可选能力故障只影响自身（[可靠性架构](RELIABILITY.md)） | sharp、引擎二进制、内置专家在 runtime 启动路径上，任一失败则对话全部不可用 |
+| 2 | 可选能力故障只影响自身（[可靠性架构](RELIABILITY.md)） | Go runtime 不链接 sharp，main 不加载 sharp；桌面图片 worker 隔离探测和运算，设计进程按需加载。原图恢复不重新生成，旧 CPU 与发行包实机验收待完成，见 [专项方案](SHARP-OPTIONAL-CAPABILITY-PLAN.md) |
 | 4.1 | 内嵌浏览器分区 `persist:<accountId>` | 实际为 `persist:monkeyai-browser-<accountId>` 与 `persist:monkeyai-preview-<accountId>` |
 
 

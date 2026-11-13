@@ -1,4 +1,11 @@
+/**
+ * [INPUT]: 依赖画布服务、宿主截图与结构化图片能力错误。
+ * [OUTPUT]: 提供工作区预览读取和节点截图；能力错误原样交回调用方。
+ * [POS]: 设计截图的编排入口；普通合成失败保存提示，能力缺失不伪造合成结果。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { randomUUID } from 'node:crypto'
+import { imageCapabilityFailure } from '@monkeyai/protocol'
 import { createPreviewTask, createPreviewTrace, type PreviewTrace } from '@monkeyai/capability-kit'
 import { lstatSync, readFileSync, realpathSync } from 'node:fs'
 import { extname, isAbsolute, relative, resolve, sep } from 'node:path'
@@ -99,6 +106,7 @@ export async function capturePreview(input: {
         const dataUrl = await trace.step('render-request', () => input.render({ requestId, sessionId, path: target.path, html, width, height, signal: task.signal, ...(input.backend ? { backend: input.backend } : {}) }))
         return trace.step('save-preview', () => canvas.savePreview(sessionId, nodeId, dataUrl, includeNodeIds?.length ? { width: target.width, height: target.height, sourceNodeIds: [nodeId, ...includeNodeIds], compositeMode: target.compositeMode ?? 'current' } : undefined))
       } catch (error) {
+        if (imageCapabilityFailure(error)) throw error
         task.check()
         if (!includeNodeIds?.length) throw error
         const structured = (error as { data?: { reason?: unknown } } | null)?.data?.reason

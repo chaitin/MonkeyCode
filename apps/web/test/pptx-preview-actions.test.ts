@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖真实画布、隔离 DOM 与可控的 PPT 导出和保存接口。
  * [OUTPUT]: 验证底部整稿预览、生成门禁、进度与重复点击保护，以及校对和下载相互独立。
- * [POS]: PPT 交付操作的组件回归；不执行真实导出或文件写入。
+ * [POS]: PPT 交付操作的组件回归；宿主显式提供本机设备目标，不执行真实导出或文件写入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import test from 'node:test'
@@ -28,7 +28,7 @@ for (const scenario of ['success', 'preview-failed', 'repair-failed', 'unavailab
     '@hugeicons/react': { HugeiconsIcon: () => null }, '@hugeicons/core-free-icons': {},
     'react-i18next': { useTranslation: () => ({ t: (key: string) => key.split('.').reduce<any>((value, part) => value?.[part], zhCN) ?? key }) },
     '@/entities/design-canvas/store': { useDesignCanvas },
-    '@/services/host': { host: { kind: 'electron', platform: 'darwin' } },
+    '@/services/host': { windowTarget: () => undefined, host: { kind: 'electron', platform: 'darwin' } },
     '@/shared/notify-error': { notifyError: (error: Error, title: string) => errors.push({ message: error.message, title }) },
     'sonner': { toast: Object.fromEntries(['success', 'warning', 'error'].map(kind => [kind, (message: string) => notices.push({ kind, message })])) },
     './export-pptx': {

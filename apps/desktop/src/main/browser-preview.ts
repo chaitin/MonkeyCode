@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 已内联素材的 HTML、目标尺寸、父级取消信号及随包字体加载器。
- * [OUTPUT]: 用独立无头浏览器截图，失败最多新建进程以软件渲染重试一次；退出时强制回收进程树与临时资料。
+ * [INPUT]: 已内联素材的 HTML、目标尺寸、父级取消信号、随包字体加载器与图片 worker。
+ * [OUTPUT]: 用独立无头浏览器截图，浏览器故障最多以软件渲染重试一次，图片能力错误直接返回；退出时强制回收进程树与临时资料。
  * [POS]: 可显式选择的截图备用通道；不复用客户端渲染器或用户浏览器资料，不自动下载浏览器；已有预览错误统一引用共享错误码。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -9,12 +9,11 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { BrowserServer, BrowserType, CDPSession } from 'playwright-core'
-import sharp from 'sharp'
 import { createPreviewTask, createPreviewTrace, previewError, type PreviewTrace } from '@monkeyai/capability-kit'
-import { ErrorCode } from '@monkeyai/protocol'
+import { ErrorCode, imageCapabilityFailure } from '@monkeyai/protocol'
 import { HTML_PREVIEW_POLICY, MAX_RENDER_BYTES } from './html-preview'
 import { preparePosterFonts, type PosterFontTarget } from './poster-fonts'
-import { visuallyBlank, isTransparent } from './preview-image'
+import { desktopImages } from './image-worker'
 
 export function previewBrowserExecutable(platform = process.platform, env = process.env, home = homedir()): string {
   if (env.MONKEYAI_PREVIEW_BROWSER) {
@@ -50,6 +49,7 @@ export async function renderBrowserPreview(input: BrowserPreviewOptions): Promis
   const base = createPreviewTrace(input.requestId, 'independent-browser', input.log)
   const trace: PreviewTrace = { ...base, step: (stage, run) => base.step(stage, () => task.run(run)) }
   try {
+    await desktopImages().ensure({ signal: task.signal })
     const executable = previewBrowserExecutable()
     const { chromium } = await trace.step('browser-driver', () => import('playwright-core'))
     for (let attempt = 0; attempt < 2; attempt++) {
@@ -59,7 +59,8 @@ export async function renderBrowserPreview(input: BrowserPreviewOptions): Promis
         return await browserAttempt(input, chromium, executable, attempt === 1, task.signal, trace, stage => { retryable = stage !== 'fonts' })
       } catch (error) {
         task.check()
-        if (attempt || !retryable || (error as { code?: string })?.code === 'canvas_preview_browser_cleanup_failed') throw error
+        const code = (error as { code?: string })?.code
+        if (attempt || !retryable || imageCapabilityFailure(error) || code?.startsWith('image_') || code === 'canvas_preview_browser_cleanup_failed') throw error
         trace.event('browser-software-retry', 'selected')
       }
     }
@@ -141,12 +142,8 @@ async function browserAttempt(input: BrowserPreviewOptions, chromium: BrowserTyp
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
     }))
     const png = await step('browser-screenshot', () => page.screenshot({ type: 'png', omitBackground: true, timeout: 18_000 }))
-    const decoded = await step('browser-image-check', () => sharp(png).ensureAlpha().raw().toBuffer({ resolveWithObject: true }))
-    if (decoded.info.width !== input.width || decoded.info.height !== input.height) throw previewError(ErrorCode.htmlPreviewUnavailable)
-    if (visuallyBlank(input.width, input.height, decoded.data)) throw previewError('canvas_preview_blank')
-    if (isTransparent(decoded.data)) return 'data:image/png;base64,' + png.toString('base64')
-    const jpeg = await step('browser-image-encode', () => sharp(png).jpeg({ quality: 95 }).toBuffer())
-    return 'data:image/jpeg;base64,' + jpeg.toString('base64')
+    const encoded = await step('browser-image-check', () => desktopImages().request({ type: 'prepareBrowserPreview', png, width: input.width, height: input.height }, { signal: task.signal }))
+    return `data:${encoded.mimeType};base64,${Buffer.from(encoded.data).toString('base64')}`
   } finally {
     task.signal.removeEventListener('abort', kill)
     kill()

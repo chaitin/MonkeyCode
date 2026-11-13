@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖媒体能力的数据边界。
- * [OUTPUT]: 提供带模式默认值/条件规则的媒体模型、多模态参考请求、产物、可恢复任务引用和依赖类型。
+ * [OUTPUT]: 提供带模式默认值/条件规则的媒体模型、多模态参考请求、产物、可恢复任务引用、原图检查点及 accepted/artifactSaved 回调。
  * [POS]: 媒体服务与后端适配器的共享契约。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -53,6 +53,15 @@ export interface MediaTaskReference {
 export interface MediaTaskOptions {
   resume?: MediaTaskReference
   accepted?(task: MediaTaskReference): Promise<void>
+  artifact?: ImageArtifactCheckpoint
+  artifactSaved?(artifact: ImageArtifactCheckpoint): Promise<void>
+}
+
+export interface ImageArtifactCheckpoint {
+  sourcePath: string
+  mimeType: string
+  bytes: number
+  sha256: string
 }
 
 export interface GenerateImageInput {
@@ -102,10 +111,11 @@ export interface SaveMediaArtifactInput {
 export interface MediaServiceDeps {
   resolveModel(sessionId: string, modelId?: string): ResolvedMediaModel | null | Promise<ResolvedMediaModel | null>
   resolveVideoModel?(sessionId: string, modelId?: string): ResolvedVideoModel | null | Promise<ResolvedVideoModel | null>
-  readSource(sessionId: string, sourcePath: string, options?: { allowCanvasSvg?: boolean; referenceMedia?: 'audio' | 'video' }): MediaSource | Promise<MediaSource>
+  readSource(sessionId: string, sourcePath: string, options?: { allowCanvasSvg?: boolean; referenceMedia?: 'audio' | 'video'; artifact?: true }): MediaSource | Promise<MediaSource>
   saveArtifact(sessionId: string, input: SaveMediaArtifactInput): GeneratedMediaArtifact | Promise<GeneratedMediaArtifact>
   fetch?: typeof globalThis.fetch
   log?: (line: string) => void
+  ensureImageProcessing?(): Promise<unknown>
 }
 
 /** @deprecated Use MediaServiceDeps; retained for API compatibility. */

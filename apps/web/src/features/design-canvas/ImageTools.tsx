@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖图片模型配置、画布选择和本地图片功能状态。
+ * [OUTPUT]: 提供图片生成输入框；不可用时保留设置并禁用提交。
+ * [POS]: 图片生成交互，不负责旧任务恢复或远端模型提交。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import type { ImageCanvasNode, ImageModelConfig, ModelListing } from '@monkeyai/protocol'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -42,10 +48,11 @@ function ratioPreviewStyle(value: string): CSSProperties {
   return { width: Math.max(6, Math.round((width ?? 1) * scale)), height: Math.max(6, Math.round((height ?? 1) * scale)) }
 }
 
-export function ImagePromptComposer({ sessionId, node, models = [], disabled, onSubmit, onAspectRatioChange }: {
+export function ImagePromptComposer({ sessionId, node, models = [], disabled, unavailable, onSubmit, onAspectRatioChange }: {
   sessionId: string
   node: ImageCanvasNode
   models?: ModelListing[]
+  unavailable?: boolean
   disabled?: boolean
   onSubmit?(prompt: string, parameters: ImageGenerationParameters): Promise<void> | void
   onAspectRatioChange?(aspectRatio: string): Promise<void> | void
@@ -117,7 +124,7 @@ export function ImagePromptComposer({ sessionId, node, models = [], disabled, on
 
   return <div className="conversation-composer" data-canvas-layout><form className={'composer-frame design-image-composer' + (expanded ? ' is-expanded' : '')} aria-label="重新生成图片" onPointerDown={event => event.stopPropagation()} onWheel={event => event.stopPropagation()} onSubmit={event => {
     event.preventDefault()
-    if (!prompt.trim() || !onSubmit || submitting || disabled || !imageModel || !operationSupported || !selectedAspectRatio || !selectedQuality) return
+    if (!prompt.trim() || !onSubmit || submitting || disabled || unavailable || !imageModel || !operationSupported || !selectedAspectRatio || !selectedQuality) return
     setSubmitting(true)
     void Promise.resolve().then(() => onSubmit(prompt.trim(), { aspectRatio: selectedAspectRatio, quality: selectedQuality as ImageGenerationParameters['quality'], ...(imageModel ? { model: imageModel.id } : {}) })).then(() => setPrompt('')).catch(() => {}).finally(() => setSubmitting(false))
   }}>
@@ -126,7 +133,7 @@ export function ImagePromptComposer({ sessionId, node, models = [], disabled, on
       <Button type="button" variant="ghost" size="icon-sm" className="design-image-expand" aria-label={expanded ? '收起输入框' : '展开输入框'} title={expanded ? '收起输入框' : '展开输入框'} onClick={() => setExpanded(value => !value)}>
         <HugeiconsIcon icon={expanded ? Minimize01Icon : Maximize01Icon} size={14} strokeWidth={1.6} aria-hidden="true" />
       </Button>
-      <textarea aria-label="图片生成描述" maxLength={20000} rows={3} placeholder="描述希望重新生成的图片内容…" value={prompt} disabled={disabled || submitting} onChange={event => setPrompt(event.target.value)} onKeyDown={submitOnEnter} />
+      <textarea aria-label="图片生成描述" maxLength={20000} rows={3} placeholder="描述希望重新生成的图片内容…" value={prompt} disabled={unavailable || disabled || submitting} onChange={event => setPrompt(event.target.value)} onKeyDown={submitOnEnter} />
       <div className="design-image-composer-meta"><button type="button" onClick={copyNodeId}>复制ID</button><span className="design-image-copy-icon" aria-hidden="true" /><span className="design-image-text-icon" aria-hidden="true">T</span><span>{prompt.length} / 20000</span></div>
     </div>
     {modelOpen && canChooseModel && <section ref={modelPanel} className="design-image-model-picker-popover" role="dialog" aria-label="选择图片模型"><div className="design-image-model-options">{imageModels.map(model => {
@@ -159,7 +166,7 @@ export function ImagePromptComposer({ sessionId, node, models = [], disabled, on
       <button ref={settingsTrigger} type="button" className="design-image-settings-trigger" aria-label={`图片生成参数：${aspectRatioLabel}，${selectedQuality || '不可用'}`} title={`容器尺寸：${node.width} × ${node.height}；生成比例：${selectedAspectRatio || '不可用'}`} aria-expanded={settingsOpen} onClick={() => { setSettingsOpen(value => !value); setModelOpen(false) }}><span className="design-image-ratio-summary"><span className="design-image-ratio-icon" aria-hidden="true" />{aspectRatioLabel}</span><span>·</span><span>{selectedQuality.toLowerCase() || '不可用'}</span></button>
       <span className="design-image-control-spacer" />
       {submitting && <span className="design-image-submit-status" role="status">正在创建图片…</span>}
-      <Button type="submit" size="icon-sm" className="composer-send" aria-label="开始重新生成图片" disabled={disabled || submitting || !prompt.trim() || !onSubmit || !imageModel || !operationSupported || !selectedAspectRatio || !selectedQuality}>{submitting ? '…' : <HugeiconsIcon icon={ArrowUp02Icon} size={19} strokeWidth={2} aria-hidden="true" />}</Button>
+      <Button type="submit" size="icon-sm" className="composer-send" aria-label="开始重新生成图片" disabled={unavailable || disabled || submitting || !prompt.trim() || !onSubmit || !imageModel || !operationSupported || !selectedAspectRatio || !selectedQuality}>{submitting ? '…' : <HugeiconsIcon icon={ArrowUp02Icon} size={19} strokeWidth={2} aria-hidden="true" />}</Button>
     </div>
   </form></div>
 }

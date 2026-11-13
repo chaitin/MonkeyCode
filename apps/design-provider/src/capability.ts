@@ -1,9 +1,11 @@
 /**
  * [INPUT]: 依赖能力协议、设计会话、runtime 网关配置与宿主网络策略。
- * [OUTPUT]: 组装独立于执行专家的任务画布及编码交接 profile，幂等恢复画布而不重建产物；组装共享的制作进度与媒体恢复协调器，提供设计能力及媒体依赖组装、制作计划缺省图片模型的会话绑定、按会话类型隔离的画布工具定义，媒体生成不依赖旧制作状态机，仅校验实际目标类型、锁定与忙碌状态，普通任务开放图片生成、图片编辑、视频能力只读查询与视频生成；已选设计资源准备失败时拒绝创建并透传原因；预览原始错误透传到调用方与日志；截图携带独立取消信号与显式通道选择。
+ * [OUTPUT]: 发布设计图片状态通知并保留宿主图片错误信封； 组装独立于执行专家的任务画布及编码交接 profile，幂等恢复画布而不重建产物；组装共享的制作进度与媒体恢复协调器，提供设计能力及媒体依赖组装、制作计划缺省图片模型的会话绑定、按会话类型隔离的画布工具定义，媒体生成不依赖旧制作状态机，仅校验实际目标类型、锁定与忙碌状态，普通任务开放图片生成、图片编辑、视频能力只读查询与视频生成；已选设计资源准备失败时拒绝创建并透传原因；预览原始错误透传到调用方与日志；截图携带独立取消信号与显式通道选择。
  * [POS]: 设计进程组合根；Agent 生图按会话追加当前视觉风格，界面媒体内容走独立有界二进制处理，凭据只在能力进程使用；身份变化同时清空资源身份与完整目录缓存。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import { DESIGN_FEATURES_CHANGED, ImageCapabilityError, imageCapabilityResultFailure } from '@monkeyai/protocol'
+import { imageProcessing } from './media/image-processing.ts'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { RequestError } from '@agentclientprotocol/sdk'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
@@ -75,6 +77,7 @@ export interface DesignCapabilityOptions {
 }
 
 export class DesignCapability implements CapabilityProvider {
+  private readonly unsubscribeImageFeatures: () => void
   readonly id = DESIGN_CAPABILITY_ID
   private readonly options: DesignCapabilityOptions
   private bearer = randomBytes(32).toString('base64url')
@@ -127,8 +130,8 @@ export class DesignCapability implements CapabilityProvider {
     })
     const notify = (method: string, params: Record<string, unknown>) => this.ui.notify(method, params)
     const changed = (sessionId: string, result: { operation: import('@monkeyai/protocol').CanvasOperation; document: import('@monkeyai/protocol').CanvasDocument }) => notify(DESIGN_CANVAS_CHANGED, { sessionId, canvasId: result.document.id, ...result })
-    const generations = new CanvasGenerationService(this.canvas, this.media, this.sessions, changed, async (sessionId, prompt) => {
-      const result = await options.request<{ title?: string }>('_monkeyai/session/generate-title', { sessionId, prompt, contentOnly: true })
+    const generations = new CanvasGenerationService(this.canvas, this.media, this.sessions, changed, async (sessionId, prompt, kind) => {
+      const result = await options.request<{ title?: string }>('_monkeyai/session/generate-title', { sessionId, prompt, ...(kind === 'image' ? {} : { contentOnly: true }) })
       return typeof result?.title === 'string' ? result.title : undefined
     })
     const production = new CanvasProductionService(this.canvas, generations, changed)
@@ -153,6 +156,7 @@ export class DesignCapability implements CapabilityProvider {
       json: false,
       call: uiTools({ canvas: this.canvas, production, generations, media: this.media, sessions: this.sessions, request: options.request, notify, mcpServers: () => this.mcpServers(), resolveStyleChoice: sessionId => this.canvasTools.resolveStyleChoice(sessionId), catalog: this.catalog, resources: this.resources, bundled: this.bundled, source: () => this.preferredSource() }),
     })
+    this.unsubscribeImageFeatures = imageProcessing.subscribe(status => notify(DESIGN_FEATURES_CHANGED, { features: { imageProcessing: status } }))
   }
 
   private readDebugConfig(): DesignDebugConfig | null {
@@ -203,6 +207,7 @@ export class DesignCapability implements CapabilityProvider {
   }
 
   async close(): Promise<void> {
+    this.unsubscribeImageFeatures()
     await this.ui.close()
     await this.server?.close()
     this.server = null
@@ -366,7 +371,11 @@ export class DesignCapability implements CapabilityProvider {
       trace.event('client-ready', 'metadata', { client_id: (client as Client & { previewClientId?: string }).previewClientId })
       const result = await trace.step('call-render-html', () => this.renderSignals.run(task.signal, () => client.callTool({ name: 'render_html', arguments: { request_id: input.requestId, session_id: input.sessionId, path: input.path, html: input.html, width: input.width, height: input.height, ...(input.backend ? { backend: input.backend } : {}) } }, undefined, { timeout: 60_000, signal: task.signal })))
       trace.event('render-response', 'received', { is_error: result.isError === true })
-      if (result.isError) throw new Error((result.content as { type: string; text?: string }[] | undefined)?.find(part => part.type === 'text')?.text || 'canvas_preview_failed')
+      if (result.isError) {
+        const failure = imageCapabilityResultFailure(result)
+        if (failure) throw new ImageCapabilityError(failure)
+        throw new Error((result.content as { type: string; text?: string }[] | undefined)?.find(part => part.type === 'text')?.text || 'canvas_preview_failed')
+      }
       const dataUrl = (result.structuredContent as { result?: { data_url?: unknown } } | undefined)?.result?.data_url
       if (typeof dataUrl !== 'string') throw new Error('canvas_preview_failed')
       return dataUrl

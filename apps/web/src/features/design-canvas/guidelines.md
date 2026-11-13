@@ -119,4 +119,10 @@
 - `video-subtitles.ts`：字幕数据、布局、可见时段与绘制。
 - `video-watermark.ts`：准备和绘制视频水印。
 
+- `ImageProcessingNotice.tsx`：展示单处图片功能状态、技术原因和已保存原图；显式继续只恢复原任务。
+
+- `use-image-processing.ts`：按账号、设备和会话订阅设计图片状态；禁用新图片操作，不限制旧任务入口。
+
+DesignCanvas 和 ImageTools 按设计执行端状态禁用新图片生成及像素编辑；原图下载、非图片节点与恢复入口保留。
+
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

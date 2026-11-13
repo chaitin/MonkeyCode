@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 Zustand、画布协议、设计服务与操作节点映射。
- * [OUTPUT]: 提供 useDesignCanvas，保存文档、选区、画布图片模型选择、撤销记录、媒体任务与制作问答状态。
- * [POS]: 画布实体的客户端状态；写入经设计服务，通知和重连读取同步外部变更。
+ * [OUTPUT]: 提供 useDesignCanvas，保存文档、选区、画布图片模型选择、撤销记录、媒体任务、原图恢复记录与制作问答状态。
+ * [POS]: 画布实体的客户端状态；写入经设计服务，通知和重连读取同步外部变更；原图后处理受阻时保留显式恢复入口，不自动重试。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { create } from 'zustand'
@@ -57,6 +57,7 @@ interface CanvasViewState {
   activityChanged(value: CanvasActivityNotification): void
   setAgentBusyNodes(sessionId: string, nodeIds: string[]): void
   isNodeBusy(sessionId: string, nodeId: string): boolean
+  imageGenerationTasks: Record<string, CanvasGenerationTask[] | undefined>
   videoGenerationTasks: Record<string, Record<string, VideoGenerationTask | undefined> | undefined>
   retryVideoGeneration(sessionId: string, nodeId: string): Promise<void>
   splitting: Record<string, Record<string, ImageTask> | undefined>
@@ -198,7 +199,7 @@ function mergeMediaDocument(sessionId: string, current: CanvasDocument | undefin
 }
 
 export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
-  documents: {}, loading: {}, processing: {}, generating: {}, activity: {}, agentProcessing: {}, videoGenerationTasks: {}, splitting: {}, errors: {}, selected: {}, imageGenerationModels: {}, jury: {}, past: {}, future: {},
+  documents: {}, loading: {}, processing: {}, generating: {}, activity: {}, agentProcessing: {}, videoGenerationTasks: {}, imageGenerationTasks: {}, splitting: {}, errors: {}, selected: {}, imageGenerationModels: {}, jury: {}, past: {}, future: {},
   selectImageGenerationModel: (sessionId, modelId) => set(state => ({ imageGenerationModels: { ...state.imageGenerationModels, [sessionId]: modelId } })),
   activityChanged: value => set(state => (state.activity[value.sessionId]?.revision ?? -1) > value.revision ? state : { activity: { ...state.activity, [value.sessionId]: value } }),
   setAgentBusyNodes: (sessionId, nodeIds) => set(state => ({ agentProcessing: { ...state.agentProcessing, [sessionId]: Object.fromEntries(nodeIds.map(id => [id, true as const])) } })),
@@ -315,6 +316,7 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
     await get().syncSelection(sessionId)
   },
   restoreGenerations: (sessionId, tasks) => {
+    set(state => ({ imageGenerationTasks: { ...state.imageGenerationTasks, [sessionId]: tasks?.filter(task => task.request.kind === 'image' && task.blocked && task.sourcePath) ?? [] } }))
     for (const task of tasks ?? []) {
       const { nodeId } = task.request
       const document = get().documents[sessionId]
@@ -322,7 +324,7 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
       if (!node || node.locked || node.type !== task.request.kind || get().processing[sessionId]?.[nodeId]) continue
       // 制作视频的恢复和付费重试仍由制作记录驱动，不转成自由生成任务。
       if (document?.nodes.some(root => root.type === 'text' && (task.request.kind === 'video' && root.production?.jobs.some(job => job.kind === 'video' && job.nodeId === nodeId) || root.production?.revisions?.some(revision => revision.baseJobs.some(job => job.nodeId === nodeId && job.submitted))))) continue
-      if (task.resumable && !/^media_(?:video_)?generation_unknown(?::|$)/.test(task.error ?? '')) {
+      if (task.resumable && !task.blocked && !/^media_(?:video_)?generation_unknown(?::|$)/.test(task.error ?? '')) {
         void get().generate(sessionId, task.request, 'resume').catch(() => {})
       } else if (task.status === 'failed') {
         set(state => ({
@@ -672,6 +674,7 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
         }
       }
       if (epoch !== generationEpoch) return
+      set(state => ({ imageGenerationTasks: { ...state.imageGenerationTasks, [sessionId]: state.imageGenerationTasks[sessionId]?.filter(task => task.request.nodeId !== nodeId) } }))
       // 图片编辑保留原图并旁置；视频替换或空容器填充沿用原节点 ID。
       const replaced = result.nodeIds.includes(nodeId) ? original : undefined
       const created = result.document.nodes.filter(node => result.nodeIds.includes(node.id))
@@ -694,6 +697,13 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
         ...(request.kind === 'video' ? { videoGenerationTasks: { ...state.videoGenerationTasks, [sessionId]: { ...state.videoGenerationTasks[sessionId], [nodeId]: { request: structuredClone(request), status, error: reason } } } } : {}),
         errors: { ...state.errors, [sessionId]: errorMessage(error) },
       }))
+      if (request.kind === 'image' && epoch === generationEpoch) {
+        // 只读取恢复记录；阻塞产物由用户继续，不在这里重复提交或自动恢复。
+        try {
+          const snapshot = await designCall<CanvasGetResponse>('canvas_get', { sessionId })
+          if (epoch === generationEpoch) set(state => ({ imageGenerationTasks: { ...state.imageGenerationTasks, [sessionId]: snapshot.generationTasks?.filter(task => task.request.kind === 'image' && task.blocked && task.sourcePath) ?? [] } }))
+        } catch {}
+      }
       throw error
     }
   },
@@ -768,7 +778,7 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
     applyQueues.clear()
     nodeRevisions.clear()
     selectionRevisions.clear()
-    set({ documents: {}, loading: {}, processing: {}, generating: {}, activity: {}, agentProcessing: {}, videoGenerationTasks: {}, splitting: {}, errors: {}, selected: {}, imageGenerationModels: {}, jury: {}, past: {}, future: {} })
+    set({ documents: {}, loading: {}, processing: {}, generating: {}, activity: {}, agentProcessing: {}, videoGenerationTasks: {}, imageGenerationTasks: {}, splitting: {}, errors: {}, selected: {}, imageGenerationModels: {}, jury: {}, past: {}, future: {} })
   },
 }))
 

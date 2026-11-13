@@ -1,9 +1,16 @@
+/**
+ * [INPUT]: 依赖真实画布、产物存储和受控图片/视频网关。
+ * [OUTPUT]: 验证已受理任务、原图检查点和画布操作在进程重建后的恢复。
+ * [POS]: 媒体恢复集成回归；覆盖不可用、缺失/变更原图及零重复 POST。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import assert from 'node:assert/strict'
 import test, { type TestContext } from 'node:test'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import sharp from 'sharp'
+import { imageUnavailable, imageCapabilityResultFailure } from '@monkeyai/protocol'
 import type { CanvasGetResponse, CanvasMediaResponse } from '@monkeyai/protocol'
 import { CanvasStore } from '../src/canvas/store.ts'
 import { DesignCanvasService } from '../src/canvas/service.ts'
@@ -23,6 +30,8 @@ async function fixture(t: TestContext) {
   writeFileSync(join(cwd, 'reference.mp4'), mp4)
   new CanvasStore().create(cwd, { id: 'canvas', title: 'Recovery' })
   const requests: Array<{ path: string; method: string }> = []
+  let imageUnavailableNow = false, failAfterDownload = false, credentialsUnavailable = false
+  let titleRequests = 0
   let interrupt = true
   let terminal = false
   let unknown = false
@@ -35,9 +44,10 @@ async function fixture(t: TestContext) {
     const canvas = new DesignCanvasService(sessions, store)
     const artifacts = new MediaArtifactStore(sessions)
     const media = new MediaService({
-      resolveModel: () => ({ id: 'image', protocol: 'monkeyai_image', baseUrl: gateway, apiKey: 'fresh-secret-key', model: 'image-provider' }),
+      ensureImageProcessing: async () => { if (imageUnavailableNow) throw imageUnavailable('design_image', 'unsupported_cpu') },
+      resolveModel: () => credentialsUnavailable ? null : ({ id: 'image', protocol: 'monkeyai_image', baseUrl: gateway, apiKey: 'fresh-secret-key', model: 'image-provider' }),
       resolveVideoModel: () => ({ id: 'video', protocol: 'monkeyai_video', baseUrl: gateway, apiKey: 'fresh-secret-key', model: 'video-provider' }),
-      readSource: (sessionId, sourcePath) => artifacts.read(sessionId, sourcePath),
+      readSource: (sessionId, sourcePath, options) => artifacts.read(sessionId, sourcePath, options),
       saveArtifact: (sessionId, input) => artifacts.save(sessionId, input),
       fetch: async (input, init) => {
         const path = new URL(String(input)).pathname
@@ -51,12 +61,13 @@ async function fixture(t: TestContext) {
         if (path === '/v1/image.png' || path === '/v1/video.mp4') {
           if (interrupt) throw new Error('simulated_process_interruption')
           await downloadBarrier?.()
+          if (path.endsWith('.png') && failAfterDownload) imageUnavailableNow = true
           return new Response(path.endsWith('.png') ? png : mp4, { headers: { 'content-type': path.endsWith('.png') ? 'image/png' : 'video/mp4' } })
         }
         throw new Error(`unexpected_request:${path}`)
       },
     })
-    const handler = uiTools({ canvas, media, sessions, request: async <T>() => ({} as T), notify: () => {}, mcpServers: async () => [], resolveStyleChoice: () => {}, catalog: designCatalogSource(createFixtureResources()), resources: createFixtureResources(), source: async () => 'respub' })
+    const handler = uiTools({ canvas, media, sessions, request: async <T>() => { titleRequests++; return {} as T }, notify: () => {}, mcpServers: async () => [], resolveStyleChoice: () => {}, catalog: designCatalogSource(createFixtureResources()), resources: createFixtureResources(), source: async () => 'respub' })
     const call = (tool: string, args: Record<string, unknown> = {}, sessionId = 'session') => handler(tool, { sessionId, ...args }, { headers: {}, signal: new AbortController().signal, progress: async () => {} })
     return { canvas, media, store, call }
   }
@@ -69,7 +80,7 @@ async function fixture(t: TestContext) {
       return apply(...args)
     })
   }
-  return { makeProvider, requests, recordPath, interruptWriteback, continue: () => { interrupt = false }, failTask: () => { terminal = true }, setUnknown: (value: boolean) => { unknown = value }, pauseDownloads: (barrier: () => Promise<void>) => { downloadBarrier = barrier }, pauseSubmissions: (barrier: () => Promise<void>) => { submissionBarrier = barrier }, changeGateway: () => { gateway = 'https://different-gateway.test/v1' } }
+  return { cwd, imageUnavailable: (value: boolean) => { imageUnavailableNow = value }, failAfterDownload: (value: boolean) => { failAfterDownload = value }, dropCredentials: () => { credentialsUnavailable = true }, titleRequests: () => titleRequests, makeProvider, requests, recordPath, interruptWriteback, continue: () => { interrupt = false }, failTask: () => { terminal = true }, setUnknown: (value: boolean) => { unknown = value }, pauseDownloads: (barrier: () => Promise<void>) => { downloadBarrier = barrier }, pauseSubmissions: (barrier: () => Promise<void>) => { submissionBarrier = barrier }, changeGateway: () => { gateway = 'https://different-gateway.test/v1' } }
 }
 
 for (const kind of ['image', 'video'] as const) {
@@ -463,4 +474,62 @@ test('writeback rebases edits arriving between the recovery read and the actual 
   assert.equal(node.title, '最后时刻的修改')
   assert.equal(node.x, 888)
   assert.equal(f.requests.length, requests)
+})
+
+test('unavailable fresh image generation creates no submitting record, title request or provider POST', async t => {
+  const f = await fixture(t), provider = f.makeProvider()
+  const original = await provider.canvas.createBlankImage('session', { x: 0, y: 0, width: 100, height: 100 })
+  f.imageUnavailable(true)
+  const result = await provider.call('canvas_generate_media', { kind: 'image', nodeId: original.node.id, prompt: 'draw', parameters: {} })
+  assert.equal(imageCapabilityResultFailure(result)?.submitted, false)
+  assert.deepEqual(f.requests, [])
+  assert.equal(f.titleRequests(), 0)
+  assert.equal(existsSync(f.recordPath(original.node.id)), false)
+})
+
+test('saved raw image survives restart; postprocess recovery uses no provider credentials or repeated generation', async t => {
+  const f = await fixture(t), first = f.makeProvider()
+  f.continue(); f.failAfterDownload(true)
+  const original = await first.canvas.createBlankImage('session', { x: 0, y: 0, width: 100, height: 100 })
+  const result = await first.call('canvas_generate_media', { kind: 'image', nodeId: original.node.id, prompt: 'draw', parameters: {} })
+  const failure = imageCapabilityResultFailure(result)
+  assert.equal(failure?.submitted, true); assert.equal(failure?.task_id, 'image-task')
+  const saved = JSON.parse(readFileSync(f.recordPath(original.node.id), 'utf8'))
+  assert.equal(saved.blocked.stage, 'postprocess')
+  assert.equal(saved.generatedArtifact.sourcePath, failure?.source_path)
+  assert.ok(existsSync(join(f.cwd, saved.generatedArtifact.sourcePath)))
+  const second = f.makeProvider(), before = [...f.requests]
+  const tasks = (await second.call('canvas_get')).structuredContent as { result: CanvasGetResponse }
+  assert.equal(tasks.result.generationTasks?.[0]?.blocked?.reason, 'unsupported_cpu')
+  assert.equal(tasks.result.generationTasks?.[0]?.sourcePath, saved.generatedArtifact.sourcePath)
+  assert.equal((await second.call('canvas_resume_media', { nodeId: original.node.id })).isError, true)
+  assert.deepEqual(f.requests, before)
+  f.imageUnavailable(false); f.dropCredentials()
+  assert.notEqual((await second.call('canvas_resume_media', { nodeId: original.node.id })).isError, true)
+  assert.deepEqual(f.requests, before)
+  assert.equal(f.requests.filter(request => request.method === 'POST' && request.path.endsWith('/generations')).length, 1)
+  assert.equal(JSON.parse(readFileSync(f.recordPath(original.node.id), 'utf8')).blocked, undefined)
+  f.imageUnavailable(true)
+  assert.notEqual((await f.makeProvider().call('canvas_resume_media', { nodeId: original.node.id })).isError, true, '完成操作重放不需要图片能力')
+})
+
+test('missing raw artifact fetches the original task; modified artifact is never overwritten', async t => {
+  const f = await fixture(t), first = f.makeProvider()
+  f.continue(); f.failAfterDownload(true)
+  const original = await first.canvas.createBlankImage('session', { x: 0, y: 0, width: 100, height: 100 })
+  await first.call('canvas_generate_media', { kind: 'image', nodeId: original.node.id, prompt: 'draw', parameters: {} })
+  const read = () => JSON.parse(readFileSync(f.recordPath(original.node.id), 'utf8'))
+  const path = join(f.cwd, read().generatedArtifact.sourcePath)
+  writeFileSync(path, 'changed by user')
+  const second = f.makeProvider(), before = [...f.requests]
+  const changed = await second.call('canvas_resume_media', { nodeId: original.node.id })
+  assert.match(JSON.stringify(changed), /media_artifact_changed/)
+  assert.equal(readFileSync(path, 'utf8'), 'changed by user')
+  assert.deepEqual(f.requests, before)
+  assert.equal(read().blocked, undefined, '普通输入错误清除旧能力阻塞原因')
+  rmSync(path)
+  assert.equal((await second.call('canvas_resume_media', { nodeId: original.node.id })).isError, true)
+  assert.equal(f.requests.slice(before.length).some(request => request.method === 'POST'), false)
+  assert.ok(f.requests.slice(before.length).some(request => request.path === '/v1/images/tasks/image-task'))
+  assert.ok(existsSync(join(f.cwd, read().generatedArtifact.sourcePath)))
 })

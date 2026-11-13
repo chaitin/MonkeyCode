@@ -4,6 +4,7 @@
  * [POS]: 设计能力面向引擎的画布工具入口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import { imageCapabilityFailure } from '@monkeyai/protocol'
 import { randomInt } from 'node:crypto'
 import { agentResult, type ToolContext, type ToolHandler } from '@monkeyai/capability-kit'
 import type { Tool } from '@modelcontextprotocol/sdk/types.js'
@@ -277,6 +278,8 @@ export class CanvasTools {
       const result = mutating ? await this.service.activity.run(sessionId, nodeIds, 'processing', () => this.call(sessionId, name, args, context), false) : await this.call(sessionId, name, args, context)
       return agentResult(result)
     } catch (error) {
+      const failure = imageCapabilityFailure(error)
+      if (failure) return { ...agentResult({ ...failure }), isError: true }
       let reason = errorReason(error)
       if (reason === 'invalid_canvas_anchor') {
         reason += ': anchor_node_id 只能是查询返回的真实已有媒体节点 ID；新建独立结果时省略或传 null，不传空字符串。不要原样重试，也不要重新生图。'

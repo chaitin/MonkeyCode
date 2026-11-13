@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖真实画布、菜单规则、DOM 与本机宿主替身。
+ * [OUTPUT]: 验证选区菜单、正文编辑入口和运行节点保护。
+ * [POS]: 画布右键交互回归；图片能力订阅使用明确的本机设备目标。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createRequire } from 'node:module'
@@ -29,7 +35,7 @@ test('only actual busy containers are protected during agent replies, independen
   const button = ({ children, disabled, onClick }: any) => React.createElement('button', { disabled, onClick }, children)
   const loader = createSourceLoader({
     '@/entities/design-canvas/store': { useDesignCanvas },
-    '@/services/host': { host: { kind: 'electron', platform: 'darwin' } },
+    '@/services/host': { windowTarget: () => undefined, host: { kind: 'electron', platform: 'darwin' } },
     '@/services/acp': { connect: async () => ({ request: async () => ({ kind: 'unavailable' }) }) },
     '@/shared/notify-error': { notifyError: (error: unknown) => { throw error } },
     'sonner': { toast: { success: () => {}, error: () => {} } },

@@ -1,9 +1,17 @@
+/**
+ * [INPUT]: 依赖真实标注合成、画布存储与可替换的图片加载入口。
+ * [OUTPUT]: 验证标注保留、缓存复用以及不可用时禁止发送未标注原图。
+ * [POS]: 画布图片输入的语义与像素回归。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import sharp from 'sharp'
+import { imageUnavailable } from '@monkeyai/protocol'
+import { imageProcessing } from '../media/image-processing.ts'
 import type { ImageCanvasNode, ImageMarkup } from '@monkeyai/protocol'
 import type { DesignSessions } from '../sessions.ts'
 import { assignImageMarkups } from './image-markups.ts'
@@ -83,4 +91,9 @@ test('the image sent to the model includes drawings and the original file stays 
   const node = selected.nodes.find(item => item.id === created.node.id)
   assert.equal(node?.type === 'image' && 'marked_source' in node && String(node.marked_source).includes('markup-views'), true)
   assert.equal(node?.type === 'image' ? node.source : '', created.node.source)
+  t.mock.method(imageProcessing, 'require', async () => { throw imageUnavailable('design_image', 'load_failed') })
+  assert.deepEqual(await service.selectedAttachmentSources('s'), attached, '有效标注缓存不依赖图片能力')
+  await service.apply('s', { type: 'node.update', nodeId: created.node.id, patch: { type: 'image', markups: [{ ...arrow, color: '#00FF00' }] } })
+  await assert.rejects(service.selectedAttachmentSources('s'), /image_processing_unavailable/, '缓存失效后不能静默发送未标注的原图')
+  assert.deepEqual(readFileSync(sourceFile), original)
 })

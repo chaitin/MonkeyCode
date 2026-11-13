@@ -1,12 +1,12 @@
 /**
  * [INPUT]: 依赖MCP 客户端、当前设备凭据和 ACP 连接事件。
- * [OUTPUT]: 提供能力调用与可恢复的通知订阅，单次请求错误不关闭共享客户端，超限保留 HTTP 413。
- * [POS]: 能力 HTTP 每次请求取得当前票据，续期不重建业务会话。
+ * [OUTPUT]: 提供能力调用与可恢复的通知订阅，单次请求错误不关闭共享客户端，超限保留 HTTP 413；图片能力错误保留稳定代码与上下文，不触发重连。
+ * [POS]: 能力 HTTP 每次请求取得当前票据，续期不重建业务会话；只分发当前客户端的通知。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import { ErrorCode, runtimeCapabilityUrl } from '@monkeyai/protocol'
+import { ErrorCode, runtimeCapabilityUrl, ImageCapabilityError, imageCapabilityResultFailure } from '@monkeyai/protocol'
 import { onConnection } from '@/services/acp'
 import { host } from '@/services/host'
 import { runtimeFetch } from '@/services/host/runtime-fetch'
@@ -63,6 +63,7 @@ async function open(server: string): Promise<Client> {
   const client = (async () => {
     const value = new Client({ name: 'monkeyai-web', version: '1' })
     value.fallbackNotificationHandler = async notification => {
+      if (clients.get(server)?.client !== client) return
       for (const listener of listeners.get(server) ?? []) listener(notification.method, (notification.params ?? {}) as Record<string, unknown>)
     }
     // SDK 在拒绝单次请求前也会触发 onerror；此时关闭客户端会把原始错误盖成 Connection closed。
@@ -149,6 +150,8 @@ export async function callCapability<T>(server: string, tool: string, args: Reco
   if ('error' in attempt) throw attempt.error
   const { result } = attempt
   if (result.isError) {
+    const failure = imageCapabilityResultFailure(result)
+    if (failure) throw new ImageCapabilityError(failure)
     const text = (result.content as { type: string; text?: string }[] | undefined)?.find(part => part.type === 'text')?.text
     throw new Error(text || 'capability_call_failed')
   }

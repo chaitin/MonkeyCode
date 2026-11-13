@@ -1,7 +1,14 @@
+/**
+ * [INPUT]: 依赖媒体工具、网关替身和真实图片算法。
+ * [OUTPUT]: 验证图片模型查询、生成、编辑、抠图及视频工具契约。
+ * [POS]: 媒体工具回归；模型配置响应同时携带只读图片状态。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import sharp from 'sharp'
 import type { VideoModelConfig } from '@monkeyai/protocol'
+import { imageProcessing } from './image-processing.ts'
 import { MediaService } from './media-service.ts'
 import { MEDIA_TOOLS, mediaTools } from './tools.ts'
 
@@ -115,10 +122,10 @@ test('internal image configuration queries use session selection without exposin
     saveArtifact: () => { throw new Error('must not save artifacts') },
     fetch: async () => { throw new Error('must not generate media') },
   })
-  assert.deepEqual(await service.getImageModel('a'), { model: 'a-image', image_config: config })
+  assert.deepEqual(await service.getImageModel('a'), { model: 'a-image', image_config: config, features: { imageProcessing: imageProcessing.snapshot() } })
   assert.equal((await service.getImageModel('b')).model, 'b-image')
   const explicit = await service.getImageModel('a', 'chosen')
-  assert.deepEqual(explicit, { model: 'chosen', image_config: config })
+  assert.deepEqual(explicit, { model: 'chosen', image_config: config, features: { imageProcessing: imageProcessing.snapshot() } })
   assert.doesNotMatch(JSON.stringify(explicit), /private-key|Authorization|apiKey|baseUrl/)
   assert.deepEqual(calls, [['a', undefined], ['b', undefined], ['a', 'chosen']])
   assert.equal((await service.getImageModel('a', 'legacy')).image_config, null)
