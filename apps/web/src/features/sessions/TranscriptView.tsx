@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖会话投影、分页状态、共享滚动活动监听、活动行可见条件、交互卡片、连接与会话模式、文件和浏览器打开回调、页面传入的摘要开关与本机 Markdown 展示偏好。
- * [OUTPUT]: 导出复用的本机用户气泡供创建页显示；展示消息、本地提交与上传进度、交互和运行提示；首条上传与提交占位保留日期分隔，避免创建交接时气泡跳动；切换会话优先显示已有历史，后台刷新不阻塞；初始定位交接两帧后整块淡入，不展示切换加载提示，首条创建交接无论是否已经提交均直接显示，后续分页和流式更新不重播；按任务停止时间展示用户手动停止分隔提示；提供正文与工具后台历史搜索、选择结果后的目标工具展开、避开搜索浮层的按需定位与可随异步正文更新并跨独立节点树的多段文字高亮；消费消息定位或主动发送的贴底请求，手动展开详情时退出贴底，结束时间随文档流自然移动；正文滚动条空闲 600ms 后隐藏；用户气泡按偏好排版标题、加粗和代码，长正文交给 UserMessageBubble 折叠；文件引用边框跟随气泡字色；保留历史和状态读取重试入口；回到最新仅显示圆形向下箭头，保留读屏名称。 活动行只取未结束的助手回复，准备阶段不复用历史正文；收到助手结束时间后默认折叠最终答复之前的过程，补充指令前的分段不冒充整轮结束。
+ * [OUTPUT]: 导出复用的本机用户气泡供创建页显示；展示消息、本地提交与上传进度、交互和运行提示；首条上传与提交占位保留日期分隔，避免创建交接时气泡跳动；切换会话优先显示已有历史，后台刷新不阻塞；初始定位交接两帧后整块淡入，不展示切换加载提示，首条创建交接无论是否已经提交均直接显示，后续分页和流式更新不重播；按任务停止时间展示用户手动停止分隔提示；提供正文与工具后台历史搜索、选择结果后的目标工具展开、避开搜索浮层的按需定位与可随异步正文更新并跨独立节点树的多段文字高亮；消费消息定位或主动发送的贴底请求，手动展开详情时退出贴底，结束时间随文档流自然移动；正文滚动条空闲 600ms 后隐藏；用户气泡按偏好排版标题、加粗和代码，目标发起消息在气泡上方显示图标与目标简名，长正文交给 UserMessageBubble 折叠；文件引用边框跟随气泡字色；保留历史和状态读取重试入口；回到最新仅显示圆形向下箭头，保留读屏名称。 活动行只取未结束的助手回复，准备阶段不复用历史正文；收到助手结束时间后默认折叠最终答复之前的过程，补充指令前的分段不冒充整轮结束。
  * [POS]: 会话转录视图；压缩记录使用无气泡和页脚的信息行，审批不等待无关配置，仅断线禁用；正文可选择复制，操作与元信息禁选；每行独立订阅消息，正文保留文件验证与打开入口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -37,6 +37,7 @@ import { CompactionNotice } from './CompactionNotice'
 import { ErrorNotice } from './ErrorNotice'
 import { AssistantMessageBoundary } from './AssistantMessageBoundary'
 import { UserMessageBubble } from './UserMessageBubble'
+import { GoalIcon } from './GoalPanel'
 import { MessageActivity, MessageDateSeparator, MessageFooter, messageDay } from './MessageMetadata'
 import { hasReplyActivity, replyActivity } from './reply-activity'
 import { ReplyFiles } from './ReplyFiles'
@@ -595,8 +596,8 @@ function TemplateChipPreview({ previewUrl }: { previewUrl?: string }) {
   return <img src={media.src} alt="" className="h-6 w-5 shrink-0 rounded object-cover" onError={media.retry} />
 }
 
-/** local：parts 来自本机草稿，没有设备引用的图片走宿主附件预览（和输入框缩略图同一份缓存），不向执行设备要文件 */
-export function UserMessage({ sessionId, id, parts, template, pending, local, onOpenWorkspaceFile, onBeforeToggle, children }: { sessionId: string; id: string; parts: ViewMessage['parts']; template?: { name: string; previewUrl?: string }; pending?: boolean; local?: boolean; onOpenWorkspaceFile?: OpenWorkspaceFile; onBeforeToggle?: () => void; children: ReactNode }) {
+/** local：parts 来自本机草稿，没有设备引用的图片走宿主附件预览；目标输入沿用运行时的 u-goal- 消息标识，标签不依赖当前目标是否仍在执行。 */
+export function UserMessage({ sessionId, id, parts, template, pending, local, goal = id.startsWith('u-goal-'), onOpenWorkspaceFile, onBeforeToggle, children }: { sessionId: string; id: string; parts: ViewMessage['parts']; goal?: boolean; template?: { name: string; previewUrl?: string }; pending?: boolean; local?: boolean; onOpenWorkspaceFile?: OpenWorkspaceFile; onBeforeToggle?: () => void; children: ReactNode }) {
   const { t } = useTranslation()
   const renderMarkdown = usePrefs(s => s.renderUserMarkdown)
   const searchMatch = useSessions(state => { const match = state.views[sessionId]?.searchMatch; return match?.messageId === id ? match : undefined })
@@ -644,6 +645,7 @@ export function UserMessage({ sessionId, id, parts, template, pending, local, on
         ))}
       </div>}
     </div>}
+    {goal && text.length > 0 && <div className="user-message-goal" role="note" aria-label={t('goal.label')}><GoalIcon /><span>{t('goal.label')}</span></div>}
     {text.length > 0 && <UserMessageBubble key={`${sessionId}:${id}`} text={text.join('\n\n')} markdown={renderMarkdown} onBeforeToggle={onBeforeToggle} revealKey={searchMatch}>
       {text.map((body, index) => renderMarkdown
         ? <UserMarkdownBody key={index} text={body} onOpen={onOpenWorkspaceFile} />

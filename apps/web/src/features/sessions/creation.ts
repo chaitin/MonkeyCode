@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 首页捕获的原始输入、附件、返回地址与创建进度。
+ * [INPUT]: 首页捕获的原始输入、附件、目标输入标记、返回地址与创建进度。
  * [OUTPUT]: 内存中的创建交接；临时标识不发送给运行时，按真实会话标识同步识别交接，供初次显示与历史读取使用；真实会话页挂载后回收交接，账号重置时清空；保留创建时间供日期分隔对齐，以及权限与模型名称供禁用输入框回显。
  * [POS]: 首页与创建中对话页之间的状态边界，不重放创建或发送请求。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -10,6 +10,7 @@ import type { FileAttachment } from '@monkeyai/host-bridge'
 interface Creation {
   createdAt: number
   text: string
+  goal?: boolean
   attachments: FileAttachment[]
   returnTo: string
   mode?: string

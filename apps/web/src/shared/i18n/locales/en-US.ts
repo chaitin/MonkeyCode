@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖中文资源键结构和模块英文文案；侧栏提供远程连接入口和当前设备文案。
- * [OUTPUT]: 提供英文界面资源和活动行的阶段、准备与等待文案、用户长消息展开收起文案、单操作技术详情分组、批次记录名称、批量执行简短标题及多对象分隔符、内置专家悬停名称；专家切换保留任务，未知结果提供恢复说明，提供带会话归属及搜索入口的工具菜单与工作台布局操作，以及输入历史位置、前后浏览与返回空草稿提示；输入框快捷键提示统一用「 · 」分隔；模型弹窗提供思考深度说明、上下文压缩说明与快满提示、压缩短按钮和执行中只看提示。 目标入口使用简名，模式标签随客户端语言显示，包含目标模式状态、停止原因、下一步操作、控制及预算与耗时统计文案。 会话错误提供详情展开、原始报错和复制入口文案。
+ * [OUTPUT]: 提供英文界面资源和活动行的阶段、准备与等待文案、用户长消息展开收起文案、单操作技术详情分组、批次记录名称、批量执行简短标题及多对象分隔符、内置专家悬停名称；专家切换保留任务，未知结果提供恢复说明，提供带会话归属及搜索入口的工具菜单与工作台布局操作，以及输入历史位置、前后浏览与返回空草稿提示；输入框快捷键提示统一用「 · 」分隔；模型弹窗提供思考深度说明、上下文压缩说明与快满提示、压缩短按钮和执行中只看提示。 目标入口使用简名，设置目标时显示简名与持续完成的输入提示，已启动模式标签随客户端语言显示，包含目标模式状态、停止原因、下一步操作、控制及预算与耗时统计文案。 会话错误提供详情展开、原始报错和复制入口文案。
  * [POS]: 与中文资源键结构保持一致的英文界面文案。
  * 专家删除提示只陈述删除事实，不指定替换角色。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -17,7 +17,7 @@ export default {
     usageUncertain: 'Some calls did not return complete usage. Check the previous invocation before resuming.', limitReached: 'This goal reached its run limit. Raising limits here is not supported yet.',
     errors: { stale_goal: 'The goal state no longer matches this execution. Check the current goal before resuming.', goal_mode_unavailable: 'Goals are unavailable in this chat. Check that the engine is up to date.', goal_exists: 'A goal already exists. Edit or clear it first.', invalid_limits: 'The goal reached its run limit and cannot resume yet.', owner_changed: 'The goal execution session changed. Reopen the chat.', invalid_transition: 'This action is unavailable for the current goal state.', confirmation_required: 'This action requires your explicit confirmation.', goal_not_found: 'No current goal was found. Reopen the chat.', session_busy: 'The chat is handling another operation. Try again shortly.' },
     label: 'Goal', start: 'Set a goal', mode: 'Goal', exitMode: 'Exit Goal mode',
-    description: 'Keep working until the goal is met or your input is needed', placeholder: 'Describe the outcome and what counts as done…',
+    description: 'Keep working until the goal is met or your input is needed', placeholder: 'Enter a goal to keep working until it is complete',
     pause: 'Pause goal', resume: 'Resume goal', edit: 'Edit goal', clear: 'Clear goal', clearHint: 'End this goal and keep the chat', details: 'Show goal details', collapse: 'Hide goal details',
     elapsed: 'Total active time', tokenUsage: 'Goal token usage', tokenBudget: '{{used}} / {{budget}}', tokensCompact: '{{value}} tokens', tokens: '{{count}} goal-metered tokens', tokensPartial: '{{count}} tokens recorded · usage incomplete', tokensUnknown: 'Token usage unconfirmed', requirements: 'Acceptance', report: 'Acceptance and output details',
     noAttachments: 'Goal text does not support attachments yet. Add context in the regular chat first.',
