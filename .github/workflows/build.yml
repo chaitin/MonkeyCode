@@ -543,7 +543,16 @@ jobs:
           OHOS_KEYSTORE_BASE64: ${{ steps.signing.outputs.unsigned != 'true' && secrets.OHOS_KEYSTORE_BASE64 || '' }}
           OHOS_KEY_PWD: ${{ steps.signing.outputs.unsigned != 'true' && secrets.OHOS_KEY_PWD || '' }}
           OHOS_STORE_PWD: ${{ steps.signing.outputs.unsigned != 'true' && secrets.OHOS_STORE_PWD || '' }}
-        run: node scripts/package-ohos.mjs --skip-gate ${{ steps.signing.outputs.unsigned == 'true' && '--unsigned' || '' }}
+        # hvigor 的 --no-parallel 即使加上，也只关任务级并行；原生 CMake 最终由 ninja 按
+        # 「CPU 数 + 2」开 jobs，容器里很容易打满内存。package-ohos 没有透传 hvigor 参数的开关，这里用
+        # taskset 把整个打包进程树收窄到 4 CPU（ninja 默认并发随之降到 6），与同一 job 的
+        # CARGO_BUILD_JOBS=8 同口径。CPU 不足 4 个或 taskset 不可用时退回不限制。
+        run: |
+          if command -v taskset >/dev/null 2>&1 && [ "$(nproc)" -ge 4 ] && taskset -c 0-3 true 2>/dev/null; then
+            taskset -c 0-3 node scripts/package-ohos.mjs --skip-gate ${{ steps.signing.outputs.unsigned == 'true' && '--unsigned' || '' }}
+          else
+            node scripts/package-ohos.mjs --skip-gate ${{ steps.signing.outputs.unsigned == 'true' && '--unsigned' || '' }}
+          fi
 
       - name: 上传鸿蒙产物到 WebDAV
         env:
