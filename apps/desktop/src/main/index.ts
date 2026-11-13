@@ -5,6 +5,7 @@
  * [POS]: 桌面主进程装配入口；数据目录在 ready 前定下，安全存储检测和恢复界面不依赖 renderer 或 runtime。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import {
   app,
@@ -44,7 +45,7 @@ import { setupBrowserControl } from './browser/setup'
 import { setupAccounts, setLoginStorageUnavailableHandler } from './accounts'
 import { configureSecureStorage } from './credentials'
 import { installLinuxDesktopEntry, linuxDesktopEntryStatus, promptLinuxDesktopEntry } from './desktop-entry'
-import { showSecureStorageHelp } from './secure-storage-dialog'
+import { launchPasswordStore, showSecureStorageHelp } from './secure-storage-dialog'
 import { setupHotkeys } from './hotkeys'
 import { resourcesDir } from './paths'
 import { bindRuntimeTarget, releaseRuntimeTarget, runtimeStatus, setRuntimeEndpointListener, setupRuntime, syncRuntimeToAccount } from './runtime'
@@ -437,8 +438,9 @@ function onReady(): void {
   handle('fonts:list', none, () => listSystemFonts())
   setupDataStorage({ source: startup.kind === 'env' ? 'env' : startup.kind === 'normal' ? startup.source : 'default', ...dataPaths, updateInstalling: () => updater?.getStatus().state === 'installing' })
   // Linux Wayland 的窗口图标要 .desktop，AppImage 不自带系统入口；查询随时可用，安装只在该平台成功
-  handle('linux:desktopEntry:status', none, () => linuxDesktopEntryStatus())
-  handle('linux:desktopEntry:create', none, () => installLinuxDesktopEntry())
+  // 入口与当前进程用同一个后端判断：再启动时 Chromium 未必选得到同一个密钥库
+  handle('linux:desktopEntry:status', none, () => linuxDesktopEntryStatus(process.env, process.platform, homedir(), launchPasswordStore()))
+  handle('linux:desktopEntry:create', none, () => installLinuxDesktopEntry(undefined, launchPasswordStore()))
   setupDiagnosticsIpc(runtimeStatus, () => ({ osName: platformOsName(), osVersion: osVersion(), hostname: deviceName() }))
 
   desktopPlatform().registerAppProtocol(WEB_SCHEME, createWebProtocolHandler({
@@ -554,7 +556,7 @@ function onReady(): void {
   // 和主窗口同一时刻提交，合成器会先映射对话框，用户看到的就是「先弹框、答完才出现窗口」。
   mainWindow?.once('show', () => {
     setTimeout(() => {
-      if (mainWindow) void promptLinuxDesktopEntry(mainWindow, resolveLocale(readPrefs().locale, app.getLocale()))
+      if (mainWindow) void promptLinuxDesktopEntry(mainWindow, resolveLocale(readPrefs().locale, app.getLocale()), { passwordStore: launchPasswordStore() })
     }, DESKTOP_ENTRY_PROMPT_DELAY_MS)
   })
   setupSessionNotifications()

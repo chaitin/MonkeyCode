@@ -118,6 +118,35 @@ test('.desktop 与 electron-builder 给 deb 装的那份同名同图标同 WM_CL
   assert.equal(config.linux.syncDesktopName, true)
 })
 
+test('确认需要时把 --password-store 写进 Exec，并能从入口读回', async () => {
+  const { api } = fixture()
+  const withSwitch = api.desktopEntryContents('/home/u/My Apps/MonkeyAI.AppImage', 'gnome-libsecret')
+  assert.match(withSwitch, /\nExec="\/home\/u\/My Apps\/MonkeyAI\.AppImage" --password-store=gnome-libsecret %U\n/, '只加在 %U 之前，路径仍然加引号')
+  assert.equal(api.readDesktopEntryPasswordStore(withSwitch), 'gnome-libsecret')
+  assert.equal(api.readDesktopEntryPasswordStore(api.desktopEntryContents('/a.AppImage')), null, '不需要时保持原样')
+  assert.equal(api.readDesktopEntryPasswordStore('[Desktop Entry]\nExec=/opt/monkeyai --password-store=kwallet6 %U\n'), 'kwallet6')
+  assert.equal(api.readDesktopEntryPasswordStore('[Desktop Entry]\nName=MonkeyAI\n'), null)
+
+  const f = fixture({ env: waylandAppImage })
+  await f.api.installLinuxDesktopEntry(f.run, 'kwallet6')
+  assert.match(readFileSync(f.entry, 'utf8'), /--password-store=kwallet6/)
+})
+
+test('需要的后端参数缺失或不同时，入口要被当成待更新，装好后不再提示', async () => {
+  const f = fixture({ env: waylandAppImage, dialogResponse: { response: 0, checkboxChecked: false } })
+  f.writeEntry(f.api.desktopEntryContents(waylandAppImage.APPIMAGE))
+  assert.equal(f.api.linuxDesktopEntryStatus(waylandAppImage, 'linux', f.home).current, true, '没有需求时旧入口照常有效')
+  assert.equal(f.api.linuxDesktopEntryStatus(waylandAppImage, 'linux', f.home, 'gnome-libsecret').current, false, '缺参数时从菜单打开仍拿不到安全存储')
+
+  await f.api.promptLinuxDesktopEntry(f.window, 'zh-CN', { env: waylandAppImage, run: f.run, passwordStore: 'gnome-libsecret' })
+  assert.equal(f.dialogs.length, 1)
+  assert.deepEqual(f.dialogs[0].buttons, ['更新', '稍后'])
+  assert.equal(readFileSync(f.entry, 'utf8'), f.api.desktopEntryContents(waylandAppImage.APPIMAGE, 'gnome-libsecret'))
+  assert.equal(f.api.linuxDesktopEntryStatus(waylandAppImage, 'linux', f.home, 'gnome-libsecret').current, true)
+  assert.equal(f.api.linuxDesktopEntryStatus(waylandAppImage, 'linux', f.home).current, true, '入口带了可用后端，本次不需要也不反复提示')
+  assert.equal(f.api.linuxDesktopEntryStatus(waylandAppImage, 'linux', f.home, 'kwallet6').current, false, '和当前需要的不一致仍要更新')
+})
+
 test('从已有入口里读回 Exec，引号、无引号和读不出来三种情况', () => {
   const { api } = fixture()
   assert.equal(api.desktopEntryExecutable(api.desktopEntryContents('/home/u/My Apps/MonkeyAI.AppImage')), '/home/u/My Apps/MonkeyAI.AppImage')

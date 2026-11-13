@@ -8,9 +8,10 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { randomBytes } from 'node:crypto'
-import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import * as secureStorageBackend from '../src/main/secure-storage-backend.ts'
 
 const require = createRequire(import.meta.url)
 const ts = require('typescript')
@@ -40,10 +41,13 @@ function fixture(t, platform = 'linux', env = {}, kernelRelease = '6.8.0-generic
   const module = { exports: {} }
   new Function('require', 'exports', 'module', 'process', code)(id => {
     if (id === 'electron') return { app, safeStorage }
+    if (id === './secure-storage-backend') return secureStorageBackend
     if (id === 'node:os') return { release: () => kernelRelease }
     return require(id)
   }, module.exports, module, { platform, env, pid: process.pid })
-  return { api: module.exports, dir, switches, path: join(dir, 'auth.json'), setAvailable: value => { available = value }, setBackend: value => { backend = value }, failEncryption: () => { encryptionFails = true } }
+  // 默认没有密钥库在跑：探测结果显式传入，测试不受本机进程影响
+  const probe = (running = null) => ({ desktops: module.exports.desktopMarkers(env), running })
+  return { api: module.exports, dir, probe, switches, path: join(dir, 'auth.json'), setAvailable: value => { available = value }, setBackend: value => { backend = value }, failEncryption: () => { encryptionFails = true } }
 }
 
 test('WSL without a desktop selects libsecret before startup, including launches without WSL environment variables', t => {
@@ -54,7 +58,7 @@ test('WSL without a desktop selects libsecret before startup, including launches
     [{}, '4.4.0-19041-Microsoft'],
   ]) {
     const f = fixture(t, 'linux', env, kernelRelease)
-    f.api.configureSecureStorage()
+    f.api.configureSecureStorage(f.probe())
     assert.equal(f.switches.get('password-store'), 'gnome-libsecret')
     f.setAvailable(false)
     assert.throws(() => f.api.requireSecureStorage(), /WSL.*D-Bus.*托盘/)
@@ -68,7 +72,7 @@ test('storage setup preserves explicit backends, desktop sessions and non-WSL pl
   for (const backend of ['kwallet6', 'gnome-libsecret', 'basic', '']) {
     const f = fixture(t, 'linux', { WSL_DISTRO_NAME: 'Ubuntu' })
     f.switches.set('password-store', backend)
-    f.api.configureSecureStorage()
+    f.api.configureSecureStorage(f.probe('gnome-libsecret'))
     assert.equal(f.switches.get('password-store'), backend)
   }
   for (const env of [
@@ -76,16 +80,68 @@ test('storage setup preserves explicit backends, desktop sessions and non-WSL pl
     { KDE_FULL_SESSION: 'true' }, { GNOME_DESKTOP_SESSION_ID: 'session' },
   ]) {
     const f = fixture(t, 'linux', { WSL_DISTRO_NAME: 'Ubuntu', ...env })
-    f.api.configureSecureStorage()
+    f.api.configureSecureStorage(f.probe('gnome-libsecret'))
     assert.equal(f.switches.size, 0)
   }
   for (const [platform, env] of [['linux', {}], ['win32', { WSL_DISTRO_NAME: 'Ubuntu' }], ['darwin', {}]]) {
     const f = fixture(t, platform, env)
-    f.api.configureSecureStorage()
-    assert.equal(f.switches.size, 0)
+    f.api.configureSecureStorage(f.probe())
+    assert.equal(f.switches.size, 0, '没有桌面标识也没有运行中的密钥库时不动后端')
     f.setAvailable(false)
     assert.throws(() => f.api.requireSecureStorage(), error => !error.message.includes('WSL'))
   }
+})
+
+test('unrecognized desktops get an explicit backend only when a keyring is actually running', t => {
+  // Hyprland / sway / i3 这类桌面 Chromium 认不出来，会落到 basic_text
+  for (const [env, running, expected] of [
+    [{ XDG_CURRENT_DESKTOP: 'Hyprland' }, 'gnome-libsecret', 'gnome-libsecret'],
+    [{ XDG_CURRENT_DESKTOP: 'Hyprland' }, 'kwallet6', 'kwallet6'],
+    [{ XDG_CURRENT_DESKTOP: 'Hyprland' }, 'kwallet5', 'kwallet5'],
+    [{ XDG_CURRENT_DESKTOP: 'Hyprland' }, null, undefined, '没有运行证据时不猜，交给应用提示用户解锁'],
+    [{}, 'gnome-libsecret', 'gnome-libsecret', '未设置桌面标识也算认不出'],
+    [{ XDG_CURRENT_DESKTOP: 'Hyprland:GNOME' }, 'kwallet6', undefined, '认得出手写片段就交给 Chromium'],
+    [{ XDG_CURRENT_DESKTOP: 'KDE' }, 'kwallet6', undefined],
+    [{ DESKTOP_SESSION: 'plasma' }, 'gnome-libsecret', undefined],
+  ]) {
+    const f = fixture(t, 'linux', env)
+    f.api.configureSecureStorage(f.probe(running))
+    const injected = f.switches.get('password-store')
+    if (expected === undefined) assert.equal(injected, undefined, JSON.stringify(env))
+    else assert.equal(injected, expected, JSON.stringify(env))
+  }
+  // 用户或桌面入口已经指定过后端：原样保留，不覆盖
+  const explicit = fixture(t, 'linux', { XDG_CURRENT_DESKTOP: 'Hyprland' })
+  explicit.switches.set('password-store', 'basic')
+  explicit.api.configureSecureStorage(explicit.probe('gnome-libsecret'))
+  assert.equal(explicit.switches.get('password-store'), 'basic')
+})
+
+test('desktop markers cover the variables Chromium reads plus KDE / GNOME session fallbacks', t => {
+  const f = fixture(t)
+  assert.deepEqual(f.api.desktopMarkers({ XDG_CURRENT_DESKTOP: 'Hyprland', DESKTOP_SESSION: 'hyprland' }), ['Hyprland', 'hyprland'], 'XDG_SESSION_DESKTOP 缺失时不影响')
+  assert.deepEqual(f.api.desktopMarkers({ KDE_FULL_SESSION: 'true' }), ['KDE'])
+  assert.deepEqual(f.api.desktopMarkers({ GNOME_DESKTOP_SESSION_ID: 'this-is-deprecated' }), ['GNOME'])
+  assert.deepEqual(f.api.desktopMarkers({}), [])
+})
+
+test('running keyrings are read from process names of the current user only', t => {
+  const f = fixture(t)
+  const proc = mkdtempSync(join(tmpdir(), 'monkeyai-fake-proc-'))
+  t.after(() => rmSync(proc, { recursive: true, force: true }))
+  const process_ = (pid, command) => {
+    mkdirSync(join(proc, String(pid)))
+    writeFileSync(join(proc, String(pid), 'comm'), `${command}\n`)
+  }
+  process_(1, 'systemd')
+  process_(2, 'gnome-keyring-d')
+  assert.equal(f.api.runningKeyring(proc), 'gnome-libsecret', '内核把进程名截到 15 个字符')
+  process_(3, 'kwalletd6')
+  assert.equal(f.api.runningKeyring(proc, process.getuid()), 'kwallet6', '正在跑的 KWallet 优先')
+  assert.equal(f.api.runningKeyring(proc, 999999), null, '别的用户的密钥库不算')
+  assert.equal(f.api.runningKeyring(join(proc, 'missing')), null, '读不到进程列表时不猜')
+  writeFileSync(join(proc, 'not-a-pid'), 'x')
+  assert.equal(f.api.runningKeyring(proc), 'kwallet6', '非数字条目跳过')
 })
 
 test('data key writes fail closed without secure storage, including Linux basic_text and unknown backends', t => {

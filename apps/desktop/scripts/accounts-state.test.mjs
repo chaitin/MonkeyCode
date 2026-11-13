@@ -51,7 +51,7 @@ function fixture(t) {
     safeStorage: { isEncryptionAvailable: () => true, getSelectedStorageBackend: () => 'gnome_libsecret', encryptString: value => Buffer.from(value), decryptString: bytes => bytes.toString('utf8') },
   }
   const ipc = loadModule(join(desktop, 'ipc.ts'), { electron })
-  const credentials = loadModule(join(desktop, 'credentials.ts'), { electron, 'node:fs': fs })
+  const credentials = loadModule(join(desktop, 'credentials.ts'), { electron, 'node:fs': fs, './secure-storage-backend': loadModule(join(desktop, 'secure-storage-backend.ts')) })
   const cli = {
     LoginError: class LoginError extends Error {},
     runLogin: async ({ target }) => { const user = { id: userId, name: 'User' }; const chosen = await target(user); realFs.writeFileSync(join(chosen.profileDir, 'credentials.enc.json'), '{"fixture":true}'); return user },
