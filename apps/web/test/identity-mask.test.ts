@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖账号身份打码模块与侧栏账号行源码、React DOM 与宿主、账号、登录流程替身。
- * [OUTPUT]: 验证打码规则、个人头像遮蔽后的服务器品牌回退、列表品牌归属、当前账号标签及偏好写入。
+ * [OUTPUT]: 验证打码规则、个人头像遮蔽后的服务器品牌回退、列表品牌归属、同名失效账号的服务器辨认、当前账号标签及偏好写入。
  * [POS]: 身份信息遮蔽的回归；不碰真实网络与宿主。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -34,6 +34,7 @@ test('the sidebar row masks on the preference or while a capture holds it, and t
   const base = account('u1', '李亚伟', 'yawei.li@chaitin.com', 'https://work.chaitin.net')
   const me = { ...base, user: { ...base.user, avatarUrl: 'https://sso.example/avatar/me' } }
   const other = account('u2', 'yawei.li', 'yawei.li@demo.com', 'https://demo.example.com')
+  const expired = [8443, 9443].map(port => ({ ...account(`admin-${port}`, 'admin', '', `https://work.example.com:${port}`), loggedIn: false }))
   const host = { openExternal: async () => {}, getPrefs: async () => ({}), setPrefs: async (patch: unknown) => { patches.push(patch) }, fetchRemoteImage: async () => ({ kind: 'image', dataUrl: PICTURE }) }
   const Pass = ({ children, className }: any) => React.createElement('div', { className }, children)
   const Button = ({ children, render, isActive, showOnHover, variant, size, closeOnClick, ...props }: any) => React.isValidElement(render)
@@ -55,7 +56,7 @@ test('the sidebar row masks on the preference or while a capture holds it, and t
     '@monkeyai/ui/components/sidebar': new Proxy({}, { get: (_, key) => key === 'SidebarMenuButton' ? Button : key === 'SidebarMenu' ? List : key === 'SidebarMenuItem' ? Item : Pass }),
     '@monkeyai/ui/components/dropdown-menu': new Proxy({}, { get: (_, key) => key === 'DropdownMenuItem' || key === 'DropdownMenuTrigger' ? Button : key === 'DropdownMenuCheckboxItem' ? CheckboxItem : Pass }),
     '@/entities/account/store': {
-      useAuth: (select: (state: unknown) => unknown) => select({ account: me, accounts: [me, other], logout: async () => {}, removeAccount: async () => {} }),
+      useAuth: (select: (state: unknown) => unknown) => select({ account: me, accounts: [me, other, ...expired], logout: async () => {}, removeAccount: async () => {} }),
       accountLabel: (a: any) => ({ name: a.user.name, host: new URL(a.server.url).host }),
     },
     '@/entities/branding/useBranding': { useBranding: (server?: { url: string } | null) => ({ productName: '产品', workspaceName: '', logoDataUrl: server === null ? undefined : server?.url === other.server.url ? BRAND_B : BRAND_A }) },
@@ -97,13 +98,20 @@ test('the sidebar row masks on the preference or while a capture holds it, and t
   assert.equal(otherName(), 'yawei.li')
   assert.equal(avatar(), PICTURE)
   assert.equal(container.querySelector('.sidebar-user-button')?.getAttribute('title'), 'yawei.li@chaitin.com')
+  const expiredRows = [...container.querySelectorAll('img.sidebar-user-avatar-sm')].slice(2).map(img => img.closest('button')!)
+  assert.equal(expiredRows.length, 2)
+  expiredRows.forEach((row, index) => {
+    assert.ok(row.textContent?.includes('admin'))
+    assert.ok(row.textContent?.includes(new URL(expired[index]!.server.url).host), '同名账号都需要重新登录时，仍须保留各自服务器和端口')
+    assert.ok(row.textContent?.includes('settings.account.signedOut'), '保留重新登录状态')
+  })
 
   // 偏好勾上：名字留首字，邮箱留首字和域名，列表里的其他账号一样
   await React.act(async () => usePrefs.setState({ hideIdentity: true }))
   assert.deepEqual(row(), ['李***', 'y***@chaitin.com'])
   assert.match(text('[aria-current="true"]') ?? '', /李\*\*\*settings\.account\.current/)
   assert.equal(avatar(), BRAND_A, '个人照片隐藏后使用该账号服务器的品牌')
-  assert.deepEqual([...container.querySelectorAll('img.sidebar-user-avatar-sm')].map(img => img.getAttribute('src')), [BRAND_A, BRAND_B], '切换列表逐行使用所属服务器，不能全部沿用当前服务器')
+  assert.deepEqual([...container.querySelectorAll('img.sidebar-user-avatar-sm')].map(img => img.getAttribute('src')), [BRAND_A, BRAND_B, BRAND_A, BRAND_A], '切换列表逐行使用所属服务器，不能全部沿用当前服务器')
   assert.equal(otherName(), 'y***')
   assert.equal(container.querySelector('.sidebar-user-button')?.getAttribute('title'), 'y***@chaitin.com')
   await React.act(async () => usePrefs.setState({ hideIdentity: false }))
