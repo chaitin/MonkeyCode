@@ -121,8 +121,11 @@ import {
 } from './src/ui/system-bars';
 import { showToast } from './src/ui/toast';
 import { showAccountNotice } from './src/lib/account-notice';
-import { RouteNavigator } from './src/ui/RouteNavigator';
-import { harmonyNativeNavigation } from './src/ui/harmony-native-navigation';
+import {
+  RouteNavigator,
+  usesSeparateNativePageStack,
+} from './src/ui/RouteNavigator';
+import { isSettingsRoute } from './src/ui/page-transition';
 import type { AuthSession } from './src/types';
 
 const log = createLogger('app');
@@ -799,7 +802,11 @@ function AppShell({
           dismissSheet();
           return true;
         }
-        if (drawerOpen) {
+        /*
+          设置栈打开时，抽屉只是留在下面；返回应先退页面，
+          不能把不可见的抽屉关掉，让用户按两次返回。
+        */
+        if (drawerOpen && !isSettingsRoute(route)) {
           setDrawerOpen(false);
           return true;
         }
@@ -1589,23 +1596,26 @@ function AppShell({
   const sidebarRoute = route.name === 'sheet' ? sheetOrigin.current : route;
 
   // 鸿蒙主页面在独立 Surface 中：抽屉必须跟页面一起发布，不能包住导航占位。
+  const separatePageStack = usesSeparateNativePageStack();
   const renderDrawer = (children: React.ReactNode) => (
     <ConversationDrawer
       open={drawerOpen}
       enabled={
         Boolean(session) &&
         /*
-          设置也算「可开着抽屉的页面」：点设置时先发起导航、抽屉同时继续收起。
-          不这样，路由一换 enabled 变 false，抽屉会被瞬间归零，露出一下硬跳。
+          设置栈也算「可开着抽屉的页面」：独立原生页平台点设置不收起抽屉，
+          设置页直接盖在仍打开的侧栏上；返回时侧栏保持原状态。
+          legacy 页面栈仍在点设置时收起，所以这里同时保留 settings 栈的 enabled。
         */
-        (['tasks', 'chat', 'newTask', 'settings'].includes(route.name) ||
+        (isSettingsRoute(route) ||
+          ['tasks', 'chat', 'newTask'].includes(route.name) ||
           sidebarDeviceSheet)
       }
       busy={bulkBusy}
       swipeEnabled={
         !selection.active &&
         route.name !== 'sheet' &&
-        route.name !== 'settings'
+        !isSettingsRoute(route)
       }
       onOpenChange={setDrawerOpen}
       renderSidebar={({ active, close, selectTask }) =>
@@ -1628,6 +1638,7 @@ function AppShell({
             createDisabled={deviceUnavailable}
             createDisabledHint={OFFLINE_READ_ONLY_HINT}
             busy={bulkBusy}
+            keepSidebarOnSettings={separatePageStack}
             onNavigate={close}
             onSelectTask={selectTask}
             onOpenSession={(sessionId, cwd, title) =>
@@ -1660,7 +1671,8 @@ function AppShell({
       renderMainPage={renderDrawer}
       motionReduced={motionReduced}
       gesturesEnabled={
-        !selection.active && (!drawerOpen || route.name === 'sheet')
+        !selection.active &&
+        (!drawerOpen || route.name === 'sheet' || isSettingsRoute(route))
       }
       onDismissSheet={dismissSheet}
     />
@@ -1675,7 +1687,7 @@ function AppShell({
     >
       <StatusBar {...systemStatusBarProps(darkStatusBar, theme.color.bg)} />
 
-      {harmonyNativeNavigation ? navigator : renderDrawer(navigator)}
+      {separatePageStack ? navigator : renderDrawer(navigator)}
 
       {/* 绝对定位以父级的内容盒为基准，根容器已经让出底部空间，这里贴 0 即可 */}
 

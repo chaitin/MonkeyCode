@@ -20,11 +20,14 @@ const Host = requireNativeComponent<
 export function AndroidPageNavigator({
   route,
   renderScene,
+  renderMainPage,
   motionReduced,
   onDismissSheet,
 }: {
   route: Route;
   renderScene: (route: Route) => React.ReactNode;
+  /** 主页面才包抽屉；设置等独立原生页必须盖在抽屉之上。 */
+  renderMainPage?: (children: React.ReactNode) => React.ReactNode;
   motionReduced: boolean;
   /** 点遮罩关闭弹层；授权页不传回调即不响应 */
   onDismissSheet?: () => void;
@@ -32,8 +35,13 @@ export function AndroidPageNavigator({
   const theme = useTheme();
   const key = routeIdentity(route);
   useLayoutEffect(() => {
-    publishNativePage(key, route, renderScene);
-  }, [key, route, renderScene]);
+    publishNativePage(key, route, pageRoute => {
+      const content = renderScene(pageRoute);
+      return navigationScreenName(pageRoute) === 'tasks' && renderMainPage
+        ? renderMainPage(content)
+        : content;
+    });
+  }, [key, route, renderScene, renderMainPage]);
   useLayoutEffect(() => () => clearNativePages(), []);
   const request = useMemo(
     () =>

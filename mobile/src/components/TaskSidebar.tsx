@@ -46,6 +46,8 @@ export type TaskSidebarProps = Omit<SidebarContentProps, 'onClose'> & {
   onNavigate(action?: () => void): void;
   /** Main conversation paints loading before closing; Modal fallback selects first. */
   onSelectTask?(action: () => void): void;
+  /** 独立原生页平台：设置页盖在抽屉上，点设置不需要先收起抽屉。 */
+  keepSidebarOnSettings?: boolean;
 };
 
 export function TaskSidebar({
@@ -65,6 +67,7 @@ export function TaskSidebar({
   onDelete,
   onNavigate,
   onSelectTask,
+  keepSidebarOnSettings = false,
 }: TaskSidebarProps) {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
@@ -202,12 +205,12 @@ export function TaskSidebar({
                   accessibilityLabel="打开设置"
                   onPress={() => {
                     /*
-                      立即导航、抽屉并行收起。
-                      顺序执行（先等抽屉收完再切页）会在中间露出约 300ms 的主页，
-                      和转场拼在一起就是「经过一个中间页」。
+                      独立原生页平台：设置页会盖在抽屉之上，抽屉不用收起，
+                      返回时仍保持原来的打开状态。legacy 页面栈仍在抽屉的
+                      位移/缩放层里，必须先收起再切页。
                     */
                     onSettings();
-                    close();
+                    if (!keepSidebarOnSettings) close();
                   }}
                   style={styles.iconButton}
                 >
