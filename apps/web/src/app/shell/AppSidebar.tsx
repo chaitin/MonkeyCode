@@ -2,7 +2,7 @@
  * [INPUT]: 依赖会话与项目投影、SidebarBrand、SidebarUserMenu、名称表单、搜索弹窗与设备快捷菜单、设置入口和壳层传入的宽度保存回调。
  * [OUTPUT]: 任务列表滚动时显示滚动条，停止 600ms 后隐藏；提供搜索与会话导航，展示执行中、待处理请求与未读结果，折叠项目按优先级汇总文字提醒，远程设计执行置灰但允许只读查看；会话工具由各自页头承载；新建入口使用消息气泡加号图标，仅展示图标与名称，沿用上一个对话所属项目，下方远程连接入口直达设备设置，行尾用系统图标加短名称标出当前设备，本机写「本机」，远程写窗口目标名，认不出系统时只留文字，过长截断并保留完整提示，行尾自身悬停或聚焦时原位显示三点，点击展开设备列表；整行导航入口共用 32px 高、7px 圆角的矩形高亮，点击请求聚焦输入框；SessionSidebarItem 在 20px 槽位内展示当前执行专家，标题与新建会话的文字对齐，通用助理头像 20px，设计与用户头像 16px，兜底不铺底色，悬停时长标题在行内向左滚动，不展示悬浮信息卡，鼠标移到另一条对话上时之前打开的菜单收起；归档行右侧按时间实际宽度占位，鼠标停在时间上才换成三个点；提供项目操作、项目标题的圆形三点与右侧创建菜单、批量选择、底部账号卡片与侧栏调宽。调宽手柄只留无障碍名称，不挂 title，避免系统提示盖住主题。
  * 标题使用 SidebarTitle，按实际距离加减速滚动，并将关系样式限定到标题节点。
- * 折叠列表的留白放在无内边距的裁切层内部，收起后高度归零，不露出首行高亮。
+ * 折叠列表的留白放在无内边距的裁切层内部，收起后高度归零，不露出首行高亮。项目与归档文件夹共用 15px 开合图标，收起时使用闭合轮廓，展开时使用前盖向右斜开的轮廓，不额外显示展开箭头。归档入口使用同尺寸的新版圆角归档箱，展开时仅盖子向上掀开，箱体保持不动。
  * [POS]: 工作台侧栏组合层；调宽手柄通过 rail 插槽挂在内容裁切层外，位于侧栏与主区间隙。品牌、账号卡片与名称表单由子组件承担，搜索在 SearchDialog 弹窗里。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -14,13 +14,13 @@ import {
   Alert02Icon,
   Archive02Icon,
   ArchiveRestoreIcon,
-  ArrowRight01Icon,
   Cancel01Icon,
   CheckmarkSquare02Icon,
   ComputerIcon,
   Delete02Icon,
   Edit02Icon,
   Folder01Icon,
+  Folder02Icon,
   FolderAddIcon,
   FolderOpenIcon,
   MessageAdd02Icon,
@@ -405,7 +405,7 @@ export function AppSidebar({ onResize }: { onResize?: (width: number) => void } 
         return (
           <SidebarMenuItem key={project.id} className="sidebar-folder">
             <SidebarMenuButton aria-label={[project.name, badge?.summary].filter(Boolean).join(' · ')} aria-expanded={open} title={[project.cwd, badge?.summary].filter(Boolean).join('\n')} className="sidebar-folder-toggle" onClick={() => toggleFolder(key)}>
-              <HugeiconsIcon icon={open ? FolderOpenIcon : Folder01Icon} size={13} strokeWidth={1.5} />
+              <HugeiconsIcon icon={open ? Folder02Icon : Folder01Icon} size={15} strokeWidth={1.5} />
               <SidebarTitle>{project.name}</SidebarTitle>
               {badge && <SidebarReminder status={badge.status} count={badge.count} />}
             </SidebarMenuButton>
@@ -566,9 +566,8 @@ export function AppSidebar({ onResize }: { onResize?: (width: number) => void } 
                       onClick={() => void setExpanded(project.id, !expanded).catch((err: unknown) => notifyError(err))}
                       className={cn('sidebar-project-toggle', active && 'font-medium', project.missing && 'is-missing')}
                     >
-                      <span className="sidebar-project-chevron" data-expanded={expanded || undefined}><HugeiconsIcon icon={ArrowRight01Icon} size={12} strokeWidth={1.6} /></span>
                       {/* 文件夹是在应用之外消失的，侧栏照常可点就只会让人一路点到发消息才失败 */}
-                      <HugeiconsIcon icon={project.missing ? Alert02Icon : FolderOpenIcon} size={15} strokeWidth={1.5} />
+                      <HugeiconsIcon icon={project.missing ? Alert02Icon : expanded ? Folder02Icon : Folder01Icon} size={15} strokeWidth={1.5} />
                       <SidebarTitle className={project.missing ? 'text-muted-foreground' : undefined}>{project.name}</SidebarTitle>
                       {projectBadges[position] && <SidebarReminder status={projectBadges[position].status} count={projectBadges[position].count} />}
                     </SidebarMenuButton>
@@ -612,8 +611,13 @@ export function AppSidebar({ onResize }: { onResize?: (width: number) => void } 
         {groups.archived.length > 0 && (
           <SidebarGroup className="sidebar-section sidebar-archived">
             <SidebarGroupLabel render={<button type="button" className="sidebar-archived-toggle" aria-expanded={archivedOpen} title={t('nav.archivedHint')} onClick={() => setArchivedOpen((open) => !open)} />}>
-              <HugeiconsIcon icon={ArrowRight01Icon} size={11} strokeWidth={1.6} aria-hidden="true" />
-              <span className="ml-1.5">{t('nav.archived')}</span>
+              {/* 网站新版归档箱与当前图标库的同名抽屉图标不同。 */}
+              <svg width={15} height={15} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <rect className="sidebar-archive-lid" x={3} y={3} width={18} height={5} rx={1.5} />
+                <path d="M4.5 8L5.7 18.8C5.84 20.05 6.89 21 8.15 21H15.85C17.11 21 18.16 20.05 18.3 18.8L19.5 8" />
+                <path d="M10 12H14" />
+              </svg>
+              <span>{t('nav.archived')}</span>
             </SidebarGroupLabel>
             <div className="sidebar-list-clip" data-expanded={archivedOpen || undefined}><div className="sidebar-list-clip-body"><SidebarGroupContent>{renderArchived(archivedTree)}</SidebarGroupContent></div></div>
           </SidebarGroup>
